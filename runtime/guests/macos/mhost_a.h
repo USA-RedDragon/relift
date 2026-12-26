@@ -10,6 +10,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "mhost.h"
+
 /** @brief One buffer of a vectored read or write, in host memory. */
 typedef struct mh_iov {
     void *base;
@@ -68,4 +70,19 @@ int64_t mh_rusage(bool children, mh_usage *out);
 int64_t mh_getrlimit(int res, uint64_t out[2]);
 /** @brief Sets the host's limit of Darwin resource res where the host enforces it for the guest (CPU, FSIZE, CORE). */
 int64_t mh_setrlimit(int res, const uint64_t lim[2]);
+/** @brief The process's ids where the host keeps none of its own (Windows): the ones the layer keeps. */
+int64_t mh_cred_get(mh_identity *out);
+/** @brief setresuid (gid false) or setresgid (gid true); -1 keeps an id. */
+int64_t mh_setres(bool gid, int64_t r, int64_t e, int64_t s);
+/** @brief setgroups(2). */
+int64_t mh_setgroups(const uint32_t *g, size_t n);
+/** @brief chroot(2). */
+int64_t mh_chroot(const char *path);
+/** @brief The host's platform UUID (16 bytes): the Mac's IOPlatformUUID, /etc/machine-id on Linux, the
+ * MachineGuid on Windows. */
+int64_t mh_host_uuid(uint8_t out[16]);
+/** @brief settimeofday(2) to sec and usec. */
+int64_t mh_settime(int64_t sec, int32_t usec);
+/** @brief adjtime(2) by delta microseconds; the adjustment still pending before in *old. */
+int64_t mh_adjtime(int64_t delta_us, int64_t *old);
 #endif

@@ -88,7 +88,7 @@ static int do_getlogin(uint64_t buf, uint64_t len)
         n = MAXLOGNAME;
     char name[MAXLOGNAME + 1];
     memset(name, 0, sizeof name);
-    if (mh_login(name, sizeof name) != 0)
+    if (!mac_login_name(name, sizeof name) && mh_login(name, sizeof name) != 0)
         name[0] = 0;
     return mac_copyout(buf, name, n) ? 0 : E_FAULT;
 }

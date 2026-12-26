@@ -215,4 +215,85 @@ int64_t mh_setrlimit(int res, const uint64_t lim[2])
     return 0;
 }
 
+
+int64_t mh_settime(int64_t sec, int32_t usec)
+{
+    (void)sec;
+    (void)usec;
+    return -1;
+}
+
+int64_t mh_adjtime(int64_t delta_us, int64_t *old)
+{
+    (void)delta_us;
+    (void)old;
+    return -1;
+}
+
+static struct {
+    bool set;
+    mh_identity id;
+} cred;
+
+int64_t mh_cred_get(mh_identity *out)
+{
+    if (!cred.set) {
+        cred.id.ruid = cred.id.euid = cred.id.suid = 501;
+        cred.id.rgid = cred.id.egid = cred.id.sgid = 20;
+        cred.id.pid = cred.id.pgrp = cred.id.sid = mh_pid();
+        cred.set = true;
+    }
+    *out = cred.id;
+    return 0;
+}
+
+int64_t mh_setres(bool gid, int64_t r, int64_t e, int64_t s)
+{
+    mh_identity id;
+    mh_cred_get(&id);
+    uint32_t *ids = gid ? &cred.id.rgid : &cred.id.ruid;
+    uint32_t *ef = gid ? &cred.id.egid : &cred.id.euid;
+    uint32_t *sv = gid ? &cred.id.sgid : &cred.id.suid;
+    if (r >= 0)
+        *ids = (uint32_t)r;
+    if (e >= 0)
+        *ef = (uint32_t)e;
+    if (s >= 0)
+        *sv = (uint32_t)s;
+    return 0;
+}
+
+int64_t mh_setgroups(const uint32_t *g, size_t n)
+{
+    (void)g;
+    (void)n;
+    return -1;
+}
+
+int64_t mh_chroot(const char *path)
+{
+    (void)path;
+    return -1;
+}
+
+int64_t mh_host_uuid(uint8_t out[16])
+{
+    char s[64];
+    DWORD n = sizeof s;
+    if (RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Cryptography", "MachineGuid", RRF_RT_REG_SZ, NULL, s, &n) !=
+        ERROR_SUCCESS)
+        return -35;
+    int k = 0;
+    for (const char *p = s; *p && k < 16; p++) {
+        if (*p == '-')
+            continue;
+        unsigned v;
+        if (sscanf(p, "%2x", &v) != 1)
+            return -35;
+        out[k++] = (uint8_t)v;
+        p++;
+    }
+    return k == 16 ? 0 : -35;
+}
+
 #endif

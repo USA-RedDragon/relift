@@ -16,8 +16,14 @@
 #include <sys/file.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/uio.h>
+#include <time.h>
 #include <unistd.h>
+#if defined(__linux__)
+#include <grp.h>
+#include <stdio.h>
+#endif
 
 static int64_t fail(void) { return -(int64_t)mac_errno(errno); }
 
@@ -209,6 +215,94 @@ int64_t mh_setrlimit(int res, const uint64_t lim[2])
     struct rlimit l = { lim[0] == MH_RLIM_INFINITY ? RLIM_INFINITY : (rlim_t)lim[0],
                         lim[1] == MH_RLIM_INFINITY ? RLIM_INFINITY : (rlim_t)lim[1] };
     return setrlimit(host_resource(res), &l) == 0 ? 0 : fail();
+}
+
+
+int64_t mh_settime(int64_t sec, int32_t usec)
+{
+    struct timeval tv = { (time_t)sec, (suseconds_t)usec };
+    return settimeofday(&tv, NULL) == 0 ? 0 : fail();
+}
+
+int64_t mh_adjtime(int64_t delta_us, int64_t *old)
+{
+#if defined(__ANDROID__)
+    (void)delta_us;
+    (void)old;
+    return -1;
+#else
+    struct timeval d = { (time_t)(delta_us / 1000000), (suseconds_t)(delta_us % 1000000) }, o;
+    if (adjtime(&d, &o) != 0)
+        return fail();
+    *old = (int64_t)o.tv_sec * 1000000 + o.tv_usec;
+    return 0;
+#endif
+}
+
+int64_t mh_cred_get(mh_identity *out)
+{
+    (void)out;
+    return -78;
+}
+
+int64_t mh_setres(bool gid, int64_t r, int64_t e, int64_t s)
+{
+#if defined(__APPLE__)
+    (void)s;
+    int rc = 0;
+    if (gid) {
+        if (r >= 0)
+            rc = setregid(r >= 0 ? (gid_t)r : (gid_t)-1, e >= 0 ? (gid_t)e : (gid_t)-1);
+        else if (e >= 0)
+            rc = setegid((gid_t)e);
+    } else {
+        if (r >= 0)
+            rc = setreuid(r >= 0 ? (uid_t)r : (uid_t)-1, e >= 0 ? (uid_t)e : (uid_t)-1);
+        else if (e >= 0)
+            rc = seteuid((uid_t)e);
+    }
+    return rc == 0 ? 0 : fail();
+#else
+    int rc = gid ? setresgid(r >= 0 ? (gid_t)r : (gid_t)-1, e >= 0 ? (gid_t)e : (gid_t)-1, s >= 0 ? (gid_t)s : (gid_t)-1)
+                 : setresuid(r >= 0 ? (uid_t)r : (uid_t)-1, e >= 0 ? (uid_t)e : (uid_t)-1, s >= 0 ? (uid_t)s : (uid_t)-1);
+    return rc == 0 ? 0 : fail();
+#endif
+}
+
+int64_t mh_setgroups(const uint32_t *g, size_t n)
+{
+    gid_t h[16];
+    for (size_t i = 0; i < n && i < 16; i++)
+        h[i] = (gid_t)g[i];
+    return setgroups((int)n, h) == 0 ? 0 : fail();
+}
+
+int64_t mh_chroot(const char *path) { return chroot(path) == 0 ? 0 : fail(); }
+
+int64_t mh_host_uuid(uint8_t out[16])
+{
+#if defined(__APPLE__)
+    struct timespec t = { 1, 0 };
+    return gethostuuid(out, &t) == 0 ? 0 : fail();
+#else
+    char hex[64] = { 0 };
+    FILE *f = fopen("/etc/machine-id", "r");
+    if (!f)
+        f = fopen("/var/lib/dbus/machine-id", "r");
+    if (!f)
+        return -35;
+    size_t k = fread(hex, 1, sizeof hex - 1, f);
+    fclose(f);
+    if (k < 32)
+        return -35;
+    for (int i = 0; i < 16; i++) {
+        unsigned v;
+        if (sscanf(hex + 2 * i, "%2x", &v) != 1)
+            return -35;
+        out[i] = (uint8_t)v;
+    }
+    return 0;
+#endif
 }
 
 #endif

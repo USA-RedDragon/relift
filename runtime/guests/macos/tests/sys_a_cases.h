@@ -6,6 +6,7 @@
  * second result register through r1), sc_at (the guest address of scratch byte off), sc_put and sc_get (scratch
  * bytes), sc_line (one line of output) and runs each case in a fresh empty working directory with umask 022.
  */
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -218,7 +219,107 @@ static void case_proc(void)
     sc_line("getlogin long %lld", (long long)S(49, sc_at(0x400), 1000, 0, 0));
 }
 
-#define SC_CASES(X) X(fds) X(pipe) X(files) X(proc)
+static int64_t S6(uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5)
+{
+    const uint64_t a[6] = { a0, a1, a2, a3, a4, a5 };
+    sc_r1 = 0;
+    return sc_sys(nr, a, &sc_r1);
+}
+
+static void case_cred(void)
+{
+    uint64_t uid = (uint64_t)S(24, 0, 0, 0, 0), euid = (uint64_t)S(25, 0, 0, 0, 0);
+    uint64_t gid = (uint64_t)S(47, 0, 0, 0, 0), egid = (uint64_t)S(43, 0, 0, 0, 0);
+    bool root = euid == 0;
+    sc_line("setuid self %lld seteuid self %lld", (long long)S(23, uid, 0, 0, 0), (long long)S(183, euid, 0, 0, 0));
+    sc_line("setgid self %lld setegid self %lld", (long long)S(181, gid, 0, 0, 0), (long long)S(182, egid, 0, 0, 0));
+    sc_line("setreuid keep %lld same %lld", (long long)S(126, 0xffffffffu, 0xffffffffu, 0, 0), (long long)S(126, uid, euid, 0, 0));
+    sc_line("setregid keep %lld same %lld", (long long)S(127, 0xffffffffu, 0xffffffffu, 0, 0), (long long)S(127, gid, egid, 0, 0));
+    sc_line("ids kept %d", (uint64_t)S(24, 0, 0, 0, 0) == uid && (uint64_t)S(25, 0, 0, 0, 0) == euid &&
+                               (uint64_t)S(47, 0, 0, 0, 0) == gid && (uint64_t)S(43, 0, 0, 0, 0) == egid);
+    sc_line("setuid other %d", root || S(23, 12345, 0, 0, 0) == -SC_EPERM);
+    sc_line("seteuid other %d", root || S(183, 12345, 0, 0, 0) == -SC_EPERM);
+    sc_line("setgid other %d", root || S(181, 12345, 0, 0, 0) == -SC_EPERM);
+    sc_line("setegid other %d", root || S(182, 12345, 0, 0, 0) == -SC_EPERM);
+    sc_line("setreuid other %d", root || S(126, 12345, 0xffffffffu, 0, 0) == -SC_EPERM);
+    sc_line("setregid other %d", root || S(127, 0xffffffffu, 12345, 0, 0) == -SC_EPERM);
+    uint32_t g[2] = { (uint32_t)gid, (uint32_t)gid };
+    sc_put(0x100, g, sizeof g);
+    sc_line("setgroups too many %lld", (long long)S(80, 17, sc_at(0x100), 0, 0));
+    sc_line("initgroups too many %lld", (long long)S(243, 100, sc_at(0x100), uid, 0));
+    sc_line("setgroups %d", root || S(80, 1, sc_at(0x100), 0, 0) == -SC_EPERM);
+    sc_line("initgroups %d", root || S(243, 1, sc_at(0x100), uid, 0) == -SC_EPERM);
+    sc_line("setlogin %d", root || S(50, sc_str(0x200, "nobody"), 0, 0, 0) == -SC_EPERM);
+    sc_line("chroot %d", root || S(61, sc_str(0x200, "/"), 0, 0, 0) == -SC_EPERM);
+    sc_line("chroot missing %d", root || S(61, sc_str(0x200, "/nonexistent-relift"), 0, 0, 0) == -SC_EPERM);
+    sc_line("setprivexec %lld %lld %lld", (long long)S(152, 0, 0, 0, 0), (long long)S(152, 7, 0, 0, 0), (long long)S(152, 0, 0, 0, 0));
+    int64_t ts[2] = { 1, 0 };
+    sc_put(0x300, ts, sizeof ts);
+    sc_put(0x400, "################", 16);
+    int64_t u = S(142, sc_at(0x400), sc_at(0x300), 0, 0);
+    uint8_t b[16];
+    sc_get(b, 0x400, 16);
+    int set = 0;
+    for (int i = 0; i < 16; i++)
+        set |= b[i] != '#';
+    sc_line("gethostuuid %lld filled %d", (long long)u, set);
+    sc_line("gethostuuid no timeout %lld", (long long)S(142, sc_at(0x400), 0, 0, 0));
+}
+
+static void case_sys(void)
+{
+    bool root = S(25, 0, 0, 0, 0) == 0;
+    sc_line("swapon %lld", (long long)S(85, 0, 0, 0, 0));
+    sc_line("reboot %d", root || S(55, 0, 0, 0, 0) == -SC_EPERM);
+    sc_line("acct %d", root || S(51, 0, 0, 0, 0) == -SC_EPERM);
+    sc_line("nfssvc %d getfh %d fhopen %d", root || S(155, 0, 0, 0, 0) == -SC_EPERM,
+            root || S(161, sc_str(0x100, "."), sc_at(0x200), 0, 0) == -SC_EPERM, root || S(248, sc_at(0x200), 0, 0, 0) == -SC_EPERM);
+    sc_line("oslog_coproc_reg %lld oslog_coproc %lld panic_with_data %lld", (long long)S(67, 0, 0, 0, 0), (long long)S(68, 0, 0, 0, 0),
+            (long long)S6(185, 0, 0, 0, 0, 0, 0));
+    int64_t tv[2] = { 0, 0 };
+    sc_put(0x300, tv, sizeof tv);
+    sc_line("settimeofday %d", root || S(122, sc_at(0x300), 0, 0, 0) == -SC_EPERM);
+    sc_line("adjtime %d", root || S(140, sc_at(0x300), 0, 0, 0) == -SC_EPERM);
+    sc_line("unmount missing %lld", (long long)S(159, sc_str(0x100, "nonexistent"), 0, 0, 0));
+    sc_line("unmount not a mount %lld", (long long)S(159, sc_str(0x100, "."), 0, 0, 0));
+    sc_line("unmount root %d", root || S(159, sc_str(0x100, "/"), 0, 0, 0) == -SC_EPERM);
+    sc_line("funmount bad %lld", (long long)S(164, 999, 0, 0, 0));
+    int64_t fd = S(5, sc_str(0x100, "."), 0x100000, 0, 0);
+    sc_line("funmount not a mount %lld", (long long)S(164, (uint64_t)fd, 0, 0, 0));
+    S(6, (uint64_t)fd, 0, 0, 0);
+    int64_t p = S(42, 0, 0, 0, 0);
+    sc_line("funmount pipe %lld", (long long)S(164, (uint64_t)p, 0, 0, 0));
+    S(6, (uint64_t)p, 0, 0, 0);
+    S(6, sc_r1, 0, 0, 0);
+    sc_line("mount missing %lld", (long long)S(167, sc_str(0x100, "apfs"), sc_str(0x200, "nonexistent"), 0, 0));
+    sc_line("mount unknown type %lld", (long long)S(167, sc_str(0x100, "nofs"), sc_str(0x200, "."), 0, 0));
+    sc_line("mount long type %lld", (long long)S(167, sc_str(0x100, "abcdefghijklmnopq"), sc_str(0x200, "."), 0, 0));
+    S(5, sc_str(0x100, "file"), SC_O_CREAT | SC_O_RDWR, 0644, 0);
+    sc_line("mount on a file %lld", (long long)S(167, sc_str(0x100, "apfs"), sc_str(0x200, "file"), 0, 0));
+    sc_line("mount apfs without arguments %lld", (long long)S(167, sc_str(0x100, "apfs"), sc_str(0x200, "."), 0, 0));
+    sc_line("mount nullfs %d", root || S(167, sc_str(0x100, "nullfs"), sc_str(0x200, "."), 0, sc_at(0x300)) == -SC_EPERM);
+    sc_line("quotactl %lld missing %lld", (long long)S(165, sc_str(0x100, "."), 0, 0, 0),
+            (long long)S(165, sc_str(0x100, "nonexistent"), 0, 0, 0));
+    sc_line("ptrace deny %lld trace_me %lld sigexc %lld", (long long)S(26, 31, 0, 0, 0), (long long)S(26, 0, 0, 0, 0),
+            (long long)S(26, 12, 0, 0, 0));
+    sc_line("ptrace init %lld missing %lld", (long long)S(26, 10, 1, 0, 0), (long long)S(26, 10, 0x7ffffff0, 0, 0));
+    sc_line("ptrace quota %d", root || S(26, 30, 0, 0, 0) == -SC_EPERM);
+    sc_line("typefilter null %lld %lld", (long long)S(177, 0, sc_at(0x100), 0, 0), (long long)S(177, sc_at(0x100), 0, 0, 0));
+    sc_line("typefilter %lld", (long long)S(177, sc_at(0x500), sc_at(0x508), 0, 0));
+    sc_line("kdebug_trace %lld trace64 %lld string %lld", (long long)S6(180, 0x12340000, 1, 2, 3, 4, 0),
+            (long long)S6(179, 0x12340000, 1, 2, 3, 4, 0), (long long)S(178, 0x12340000, 0, sc_str(0x100, "x"), 0));
+    sc_put(0x600, "################################################################", 64);
+    sc_line("selfcounts bad %lld", (long long)S(186, 0, sc_at(0x600), 16, 0));
+    sc_line("selfcounts cpi %lld short %lld", (long long)S(186, 1, sc_at(0x600), 16, 0), (long long)S(186, 1, sc_at(0x600), 8, 0));
+    sc_put(0x600, "################################################################", 64);
+    sc_line("selfcounts time %lld", (long long)S(186, 3, sc_at(0x600), 64, 0));
+    char tail[33] = { 0 };
+    sc_get(tail, 0x600 + 32, 32);
+    sc_line("selfcounts time wrote 32: %.32s", tail);
+    sc_line("selfcounts kinds 7 %lld", (long long)S(186, 7, sc_at(0x600), 16, 0));
+}
+
+#define SC_CASES(X) X(fds) X(pipe) X(files) X(proc) X(cred) X(sys)
 
 static const struct {
     const char *name;

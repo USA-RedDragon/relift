@@ -19,4 +19,10 @@ uint64_t mac_rlimit_cur(int res);
 int mac_sys_a_fd(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2]);
 /** @brief The process calls of sys_a_proc.c. */
 int mac_sys_a_proc(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
+/** @brief The credential calls of sys_a_cred.c. */
+int mac_sys_a_cred(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
+/** @brief The session's login name a privileged setlogin set; false when none was set. */
+bool mac_login_name(char *buf, size_t n);
+/** @brief The kernel-facing calls of sys_a_sys.c: tracing, time, mounts and the privileged administration calls. */
+int mac_sys_a_sys(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2]);
 #endif
