@@ -123,6 +123,8 @@ typedef enum vita_kind {
     VITA_K_EVF,
     VITA_K_MEMBLOCK,
     VITA_K_TTY,
+    VITA_K_FILE,
+    VITA_K_DIR,
 } vita_kind;
 
 /** @brief What every kernel object starts with. */
@@ -267,6 +269,8 @@ uint32_t vita_thread_create(uint32_t name, uint32_t entry, uint32_t prio, uint32
 uint32_t vita_thread_start(vita_thread *t, uint32_t arglen, uint32_t argp);
 /** @brief Ends the running thread t with status (from its body). */
 void vita_thread_end(vita_thread *t, int32_t status);
+/** @brief Starts the main thread at entry (under the lock). Returns 0 or -1. */
+int vita_start_main(uint32_t entry);
 /** @brief Runs the main thread at entry until the process ends; the exit code in *code. Returns 0 or -1. */
 int vita_run_main(uint32_t entry, uint32_t *code);
 /** @} */
@@ -313,6 +317,77 @@ extern const uint32_t vita_hle_process_count;
 extern const vita_hle vita_hle_io[];
 extern const uint32_t vita_hle_io_count;
 
+/** @brief The display (display.c), the controller and touch panels (ctrl.c) and the file system (fs.c). */
+extern const vita_hle vita_hle_display[];
+extern const uint32_t vita_hle_display_count;
+extern const vita_hle vita_hle_ctrl[];
+extern const uint32_t vita_hle_ctrl_count;
+extern const vita_hle vita_hle_fs[];
+extern const uint32_t vita_hle_fs_count;
+
+/** @name Display (display.c). */
+/** @{ */
+/** @brief The run's options. */
+typedef struct vita_display_opts {
+    /** @brief The window's title. */
+    const char *title;
+    /** @brief No window, even when the host has a display. */
+    bool headless;
+    /** @brief --png: the screen at the end of the run (as it last showed a picture). */
+    const char *png;
+    /** @brief --png-dir with --png-every: frames as DIR/frameNNNNNN.png. */
+    const char *png_dir;
+    uint32_t png_every;
+    /** @brief --frames: the run ends after this many frames (0: when the program ends). */
+    uint32_t frames;
+} vita_display_opts;
+/** @brief Starts the main thread at entry and refreshes the screen until the process ends; the exit code in *code. Returns 0 or -1. */
+int vita_display_run(const vita_display_opts *o, uint32_t entry, uint32_t *code);
+/** @brief The frames shown since the run began (the vertical blank count). */
+uint64_t vita_vcount(void);
+/** @brief The holder t waits until the vertical blank count reaches vcount. */
+void vita_vblank_wait(vita_thread *t, uint64_t vcount);
+/** @} */
+
+/** @name Controller (ctrl.c). */
+/** @{ */
+/** @brief Takes the pad and touch samples of vertical blank vcount (from the display's thread, under the lock). */
+void vita_ctrl_vblank(uint64_t vcount);
+/** @} */
+
+/** @name File system (fs.c). */
+/** @{ */
+/** @brief Sets the host folders: app0: (the app tree, read only) and the name the writable folders are saved under. */
+void vita_fs_configure(const char *app_dir, const char *name);
+/** @brief Whether path names a device fs.c serves (app0:, ux0:data, savedata0:). */
+bool vita_fs_serves(const char *path);
+/** @brief sceIoOpen of a path fs.c serves: a file descriptor or an error. */
+uint32_t vita_fs_open(const char *path, uint32_t flags, uint32_t mode);
+/** @brief sceIoRead, sceIoWrite and sceIoClose of a file fs.c opened; false when fd is not one. */
+bool vita_fs_read(uint32_t fd, uint32_t buf, uint32_t n, uint32_t *r);
+bool vita_fs_write(uint32_t fd, uint32_t buf, uint32_t n, uint32_t *r);
+bool vita_fs_close(uint32_t fd, uint32_t *r);
+/** @} */
+
+/** @name Error codes of the file system (SCE_ERROR_ERRNO_*: 0x80010000 plus newlib's errno). */
+/** @{ */
+#define VITA_ENOENT 0x80010002u
+#define VITA_EIO 0x80010005u
+#define VITA_EBADF 0x80010009u
+#define VITA_ENOMEM 0x8001000Cu
+#define VITA_EACCES 0x8001000Du
+#define VITA_EFAULT 0x8001000Eu
+#define VITA_EEXIST 0x80010011u
+#define VITA_ENOTDIR 0x80010014u
+#define VITA_EISDIR 0x80010015u
+#define VITA_EINVAL 0x80010016u
+#define VITA_EMFILE 0x80010018u
+#define VITA_ENOSPC 0x8001001Cu
+#define VITA_EROFS 0x8001001Eu
+#define VITA_ENOTEMPTY 0x8001005Au
+#define VITA_ENAMETOOLONG 0x8001005Bu
+/** @} */
+
 /** @brief Stops the program with a report saying what (imports.c): the process ends; returns what the import returns. */
 int vita_stop(rl_ctx *c, const char *what);
 
@@ -325,5 +400,9 @@ uint32_t vita_arg(rl_ctx *c, unsigned i);
 #define VITA_LIB_SCESYSMEM 0x37FE725Au
 #define VITA_LIB_SCEIOFILEMGR 0xF2FF276Eu
 #define VITA_LIB_SCEPROCESSMGR 0x2DD91812u
+#define VITA_LIB_SCEDISPLAY 0x5ED8F994u
+#define VITA_LIB_SCEDISPLAYUSER 0x4FAACD11u
+#define VITA_LIB_SCECTRL 0xD197E3C7u
+#define VITA_LIB_SCETOUCH 0x3E4F4A81u
 
 #endif

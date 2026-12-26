@@ -42,6 +42,8 @@ typedef struct rl_vita_program {
     /** @brief The module's imports with their names. */
     const rl_vita_import_name *imports;
     uint32_t import_count;
+    /** @brief The host folder app0: reads (the imported app tree), or NULL for none. */
+    const char *app_dir;
 } rl_vita_program;
 
 /**

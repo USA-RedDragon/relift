@@ -352,7 +352,8 @@ fn c_opt(s: Option<&str>) -> String {
     s.map_or_else(|| "NULL".to_owned(), c_string)
 }
 
-/// `program.c`: the module's description for `rl_vita_main` and `main`.
+/// `program.c`: the module's description for `rl_vita_main` and `main`,
+/// with `app_dir`, the host folder `app0:` reads.
 #[must_use]
 pub fn program_c(
     title: &str,
@@ -360,6 +361,7 @@ pub fn program_c(
     segs: &[Segment],
     start: u32,
     names: &[ImportName],
+    app_dir: Option<&str>,
 ) -> String {
     let mut s = String::from(
         "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"vitamain.h\"\n",
@@ -400,12 +402,13 @@ pub fn program_c(
     }
     let _ = write!(
         s,
-        "}};\nstatic const rl_vita_program prog = {{ {}, units, 1u, segs, {}u, {start:#x}u, imports, {}u }};\n\
+        "}};\nstatic const rl_vita_program prog = {{ {}, units, 1u, segs, {}u, {start:#x}u, imports, {}u, {} }};\n\
          extern int relift_info_main(void);\n\
          int main(int argc, char **argv)\n{{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    return rl_finish_main(rl_vita_main(&prog, argc, argv));\n}}\n",
         c_string(title),
         segs.len(),
         names.len(),
+        c_opt(app_dir),
     );
     s
 }

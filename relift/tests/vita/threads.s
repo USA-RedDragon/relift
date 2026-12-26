@@ -364,4 +364,4 @@ sema:
 	stub sceKernelFreeMemBlock
 	stub sceKernelExitProcess
 	stub sceClibPrintf
-	stub sceCtrlPeekBufferPositive
+	stub sceGxmInitialize

@@ -7,8 +7,10 @@
 //! module (`relift-vita-analyze`), finds its code and lifts it into one C
 //! unit (`relift-vita`), written under the build directory's `c/` with the
 //! module's segments, `module_start` and the names of its imports from the
-//! NID database (`relift-vita-nids`), and compiles and links it with the
-//! runtime's Vita layer (`runtime/guests/vita`). The program runs headless.
+//! NID database (`relift-vita-nids`) and the folder `app0:` reads (the app
+//! folder the import came from, or the import directory), and compiles and
+//! links it with the runtime's Vita layer (`runtime/guests/vita`).
+//! `relift run` runs the program headless.
 
 use std::path::{Path, PathBuf};
 
@@ -177,13 +179,24 @@ struct Project {
     image_id: [u8; 32],
     bytes: Vec<u8>,
     title: String,
+    app_dir: PathBuf,
 }
 
 fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
     let t = tk.manifest()?;
     let g = t.get("game").ok_or("relift.toml has no [game]")?;
     let file = tk.cartridge(g, MODULE_FILE, None)?;
+    let rom = g
+        .get("rom")
+        .and_then(toml::Value::as_str)
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir());
+    let app_dir = match rom {
+        Some(dir) => dir,
+        None => tk.import_dir_of(g.as_table())?,
+    };
     Ok(Project {
+        app_dir,
         image_id: tk.verify(&file, &file.bytes)?,
         bytes: file.bytes,
         title: g
@@ -316,6 +329,7 @@ pub fn build(
                 &segs,
                 program::module_start(&module),
                 &import_names(&module),
+                Some(&p.app_dir.display().to_string()),
             ),
         ),
     ] {

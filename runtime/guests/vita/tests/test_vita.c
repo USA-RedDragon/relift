@@ -8,7 +8,11 @@
 #include "vita.h"
 #include "runner.h"
 
+#include <relift/ports.h>
+#include <relift/settings.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #define TEXT 0x81000000u
 #define DATA 0x81001000u
@@ -20,7 +24,7 @@ static const rl_vita_segment g_segs[] = {
     { DATA, 0x2000, NULL, 0, 0 },
 };
 
-static const rl_vita_program g_prog = { "vita-test", NULL, 0, g_segs, 2, TEXT, NULL, 0 };
+static const rl_vita_program g_prog = { "vita-test", NULL, 0, g_segs, 2, TEXT, NULL, 0, NULL };
 
 static int call(rl_ctx *c, uint32_t lib, uint32_t fn) { return rl_vita_import(c, rl_mem_base(), lib, fn, TEXT); }
 
@@ -115,7 +119,7 @@ static uint64_t main_thread(rl_ctx *c, uint8_t *mem)
 static uint64_t main_missing(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
-    if (call(c, 0xD197E3C7u, 0xA9C3CED6u))
+    if (call(c, 0xF76B66BDu, 0xB0F1E4ECu))
         return RL_PENDING;
     return RL_OK;
 }
@@ -334,4 +338,175 @@ TEST(an_unimplemented_import_stops_the_program)
     uint32_t code = 0;
     CHECK_EQ(vita_run_main(TEXT + 0x200u, &code), 0);
     CHECK_EQ(code, RL_EXIT_SOFTWARE);
+}
+
+TEST(the_display_checks_the_full_pitch_before_latching)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    if (!T_FIXTURE(c))
+        return;
+    uint32_t fb[] = { 24, DATA, 0x40000000u, 0, 960, 544 };
+    CHECK(vita_write(DATA, fb, sizeof fb));
+    c->r[0] = DATA;
+    c->r[1] = 0;
+    CHECK_EQ(call(c, VITA_LIB_SCEDISPLAYUSER, 0x7A410B64u), RL_OK);
+    CHECK_EQ(c->r[0], 0x80290002u);
+}
+
+TEST(the_pad_and_touch_panel_report_the_script_at_vertical_blank)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    if (!T_FIXTURE(c))
+        return;
+    c->r[0] = 1;
+    CHECK_EQ(call(c, VITA_LIB_SCECTRL, 0xA497B150u), RL_OK);
+    c->r[0] = 0;
+    c->r[1] = 1;
+    CHECK_EQ(call(c, VITA_LIB_SCETOUCH, 0x1B9C5D14u), RL_OK);
+    CHECK(rl_ports_set_script("1+1:p1.cross,1+1:p1.lstick_x=1,2+1:p1.start,2+1:p1.select,2+1:p1.l,2+1:p1.r,"
+                              "1+2:touch.press,1+2:touch.x=0.25,1+1:touch.y=0.5,2+1:touch.y=1"));
+    for (unsigned i = 1; i <= 2; i++) {
+        rl_ports_script_frame(i);
+        vita_ctrl_vblank(i);
+        c->r[0] = 0;
+        c->r[1] = DATA;
+        c->r[2] = 1;
+        CHECK_EQ(call(c, VITA_LIB_SCECTRL, 0xA9C3CED6u), RL_OK);
+        CHECK_EQ(c->r[0], 1u);
+        CHECK_EQ(vita_read32(DATA + 8), i == 1 ? 0x4000u : 0x309u);
+        CHECK_EQ(vita_read32(DATA + 12), i == 1 ? 0x808080FFu : 0x80808080u);
+        c->r[0] = 0;
+        c->r[1] = DATA;
+        c->r[2] = 1;
+        CHECK_EQ(call(c, VITA_LIB_SCETOUCH, 0xFF082DF0u), RL_OK);
+        CHECK_EQ(c->r[0], 1u);
+        CHECK_EQ(vita_read32(DATA + 12), 1u);
+        CHECK_EQ(vita_read32(DATA + 16) >> 16, 480u);
+        CHECK_EQ(vita_read32(DATA + 20) & 0xFFFFu, i == 1 ? 544u : 1087u);
+    }
+}
+
+#if !defined(_WIN32)
+static uint32_t path_call(rl_ctx *c, uint32_t nid, const char *path)
+{
+    if (!vita_write(DATA, path, (uint32_t)strlen(path) + 1))
+        return 0;
+    c->r[0] = DATA;
+    c->r[1] = DATA + 512;
+    return call(c, VITA_LIB_SCELIBKERNEL, nid) == RL_OK ? (uint32_t)c->r[0] : 0;
+}
+
+TEST(device_operations_do_not_follow_host_links)
+{
+    char base[512], mount[600], other[600], sentinel[640], link[640], sub[640];
+    if (!T_FIXTURE(t_fixture_mkdtemp(base, sizeof base, "vita-links-XXXXXX")) || !T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    if (!T_FIXTURE(c))
+        return;
+    snprintf(mount, sizeof mount, "%s/test-savedata0", base);
+    snprintf(other, sizeof other, "%s/outside", base);
+    snprintf(sentinel, sizeof sentinel, "%s/keep", other);
+    snprintf(sub, sizeof sub, "%s/empty", other);
+    CHECK_EQ(mkdir(mount, 0700), 0);
+    CHECK_EQ(mkdir(other, 0700), 0);
+    CHECK_EQ(mkdir(sub, 0700), 0);
+    FILE *f = fopen(sentinel, "wb");
+    if (!T_FIXTURE(f))
+        return;
+    fputs("sentinel", f);
+    fclose(f);
+    snprintf(link, sizeof link, "%s/dir", mount);
+    CHECK_EQ(symlink("../outside", link), 0);
+    snprintf(link, sizeof link, "%s/file", mount);
+    CHECK_EQ(symlink("../outside/keep", link), 0);
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", base), RL_SETTING_OK);
+    vita_fs_configure(mount, "test");
+    CHECK(vita_fs_open("app0:dir/keep", 1, 0) & 0x80000000u);
+    CHECK(vita_fs_open("app0:file", 1, 0) & 0x80000000u);
+    CHECK(vita_fs_open("savedata0:file", 0x402, 0) & 0x80000000u);
+    CHECK(vita_fs_open("savedata0:dir/keep", 0x402, 0) & 0x80000000u);
+    CHECK(path_call(c, 0xBCA5B623u, "app0:file") & 0x80000000u);
+    CHECK(path_call(c, 0xA9283DD0u, "app0:dir") & 0x80000000u);
+    CHECK(path_call(c, 0x9670D39Fu, "savedata0:dir/new") & 0x80000000u);
+    CHECK(path_call(c, 0xE9F91EC8u, "savedata0:dir/empty") & 0x80000000u);
+    CHECK(path_call(c, 0xE20ED0F3u, "savedata0:dir/keep") & 0x80000000u);
+    CHECK(path_call(c, 0xE20ED0F3u, "savedata0:file") & 0x80000000u);
+    struct stat st;
+    CHECK_EQ(stat(sub, &st), 0);
+    CHECK_EQ(lstat(link, &st), 0);
+    snprintf(sub, sizeof sub, "%s/new", other);
+    CHECK(stat(sub, &st) != 0);
+    f = fopen(sentinel, "rb");
+    CHECK(f != NULL);
+    if (f) {
+        char bytes[9] = { 0 };
+        CHECK_EQ(fread(bytes, 1, sizeof bytes, f), 8u);
+        CHECK(!strcmp(bytes, "sentinel"));
+        fclose(f);
+    }
+}
+#endif
+
+TEST(the_file_system_keeps_each_device_inside_its_folder)
+{
+    char dir[512], app[600], text[16] = { 0 };
+    if (!T_FIXTURE(t_fixture_mkdtemp(dir, sizeof dir, "rl_vitafs_XXXXXX")) || !T_FIXTURE(boot()))
+        return;
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
+    snprintf(app, sizeof app, "%s/app", dir);
+    CHECK_EQ(mkdir(app, 0777), 0);
+    char file[700];
+    snprintf(file, sizeof file, "%s/data.txt", app);
+    FILE *f = fopen(file, "wb");
+    CHECK(f != NULL);
+    if (!f)
+        return;
+    fputs("app tree", f);
+    fclose(f);
+    vita_fs_configure(app, "fs test");
+    if (!T_FIXTURE(caller() != NULL))
+        return;
+    vita_lock();
+    CHECK(vita_fs_serves("app0:data.txt"));
+    CHECK(vita_fs_serves("ux0:data/x"));
+    CHECK(vita_fs_serves("savedata0:x"));
+    CHECK(!vita_fs_serves("ux0:app/x"));
+    CHECK(!vita_fs_serves("ux0:datafile"));
+    uint32_t fd = vita_fs_open("app0:/sub/../data.txt", 1, 0), r = 0;
+    CHECK(!(fd & 0x80000000u));
+    vita_write(DATA, "--------", 8);
+    CHECK(vita_fs_read(fd, DATA, 8, &r));
+    CHECK_EQ(r, 8u);
+    vita_read(DATA, text, 8);
+    CHECK(!strcmp(text, "app tree"));
+    CHECK(vita_fs_write(fd, DATA, 1, &r));
+    CHECK_EQ(r, VITA_EBADF);
+    CHECK(vita_fs_close(fd, &r));
+    CHECK_EQ(r, SCE_OK);
+    CHECK(!vita_fs_close(fd, &r));
+    CHECK_EQ(vita_fs_open("app0:data.txt", 2, 0), VITA_EROFS);
+    CHECK_EQ(vita_fs_open("app0:missing", 1, 0), VITA_ENOENT);
+    CHECK_EQ(vita_fs_open("app0:../app/data.txt", 1, 0), VITA_EACCES);
+    CHECK_EQ(vita_fs_open("ux0:data/a/../../b", 1, 0), VITA_EACCES);
+    CHECK_EQ(vita_fs_open("ux0:data/a\\b", 1, 0), VITA_EINVAL);
+    CHECK_EQ(vita_fs_open("savedata0:", 1, 0), VITA_EISDIR);
+    fd = vita_fs_open("savedata0:slot", 0x0202u, 0);
+    CHECK(!(fd & 0x80000000u));
+    CHECK(vita_fs_write(fd, DATA, 3, &r));
+    CHECK_EQ(r, 3u);
+    CHECK(vita_fs_read(fd, DATA, 1, &r));
+    CHECK_EQ(r, VITA_EBADF);
+    CHECK(vita_fs_close(fd, &r));
+    snprintf(file, sizeof file, "%s/fs_test-savedata0/slot", dir);
+    struct stat st;
+    CHECK_EQ(stat(file, &st), 0);
+    CHECK_EQ((long long)st.st_size, 3ll);
+    vita_unlock();
 }

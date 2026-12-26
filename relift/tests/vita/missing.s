@@ -21,11 +21,9 @@ module_start:
 	movw	r0, #:lower16:.LC0
 	movt	r0, #:upper16:.LC0
 	bl	sceClibPrintf
-	movs	r2, #1
-	movw	r1, #:lower16:.LANCHOR0
-	movt	r1, #:upper16:.LANCHOR0
-	movs	r0, #0
-	bl	sceCtrlPeekBufferPositive
+	movw	r0, #:lower16:.LANCHOR0
+	movt	r0, #:upper16:.LANCHOR0
+	bl	sceGxmInitialize
 	movw	r0, #:lower16:.LC1
 	movt	r0, #:upper16:.LC1
 	bl	sceClibPrintf
@@ -35,9 +33,9 @@ module_start:
 	.data
 	.align	2
 	.set	.LANCHOR0,. + 0
-	.type	pad, %object
-pad:
-	.space	16
+	.type	params, %object
+params:
+	.space	20
 	.syntax unified
 	.text
 	.arm
@@ -73,4 +71,4 @@ pad:
 	stub sceKernelFreeMemBlock
 	stub sceKernelExitProcess
 	stub sceClibPrintf
-	stub sceCtrlPeekBufferPositive
+	stub sceGxmInitialize

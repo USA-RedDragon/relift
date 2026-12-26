@@ -8,20 +8,17 @@
  * Text written to the terminal goes to the debug output and the log, as
  * sceClibPrintf's does; reading it returns 0 bytes (no console input).
  *
- * Any other path is the application tree and its devices, the next stage
- * of this layer: opening one stops the program with a report naming the
- * import and the path. Errors are SCE_ERROR_ERRNO_* (0x80010000 plus the
- * POSIX errno, as fcntl.h's documented 0x80010018 is EMFILE).
+ * Paths on app0:, ux0:data and savedata0: are files fs.c serves; read,
+ * write and close of their descriptors go there too. Any other path stops
+ * the program with a report naming the import and the path. Errors are
+ * SCE_ERROR_ERRNO_* (vita.h: 0x80010000 plus newlib's errno, as fcntl.h's
+ * documented 0x80010018 is EMFILE).
  */
 #include "vita.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-/** @brief SCE_ERROR_ERRNO_EBADF and SCE_ERROR_ERRNO_EINVAL. */
-#define VITA_EBADF 0x80010009u
-#define VITA_EINVAL 0x80010016u
 
 /** @brief The terminal handle with uid, or NULL. */
 static vita_obj *tty_of(uint32_t uid) { return vita_obj_get(uid, VITA_K_TTY); }
@@ -57,10 +54,14 @@ static int io_open(rl_ctx *c, vita_thread *t)
         c->r[0] = tty_new();
         return RL_OK;
     }
+    if (vita_fs_serves(path)) {
+        c->r[0] = vita_fs_open(path, c->r[1], c->r[2]);
+        return RL_OK;
+    }
     char what[384];
     snprintf(what, sizeof what,
              "import sceIoOpen of SceLibKernel (library NID 0xCAE9ACE6, function NID 0x6C60AC61) opens \"%s\": "
-             "files and devices other than tty0: are not implemented",
+             "devices other than tty0:, app0:, ux0:data and savedata0: are not implemented",
              path);
     return vita_stop(c, what);
 }
@@ -68,7 +69,11 @@ static int io_open(rl_ctx *c, vita_thread *t)
 static int io_write(rl_ctx *c, vita_thread *t)
 {
     (void)t;
-    uint32_t buf = c->r[1], n = c->r[2];
+    uint32_t buf = c->r[1], n = c->r[2], r;
+    if (vita_fs_write(c->r[0], buf, n, &r)) {
+        c->r[0] = r;
+        return RL_OK;
+    }
     if (!tty_of(c->r[0])) {
         c->r[0] = VITA_EBADF;
         return RL_OK;
@@ -93,6 +98,11 @@ static int io_write(rl_ctx *c, vita_thread *t)
 static int io_read(rl_ctx *c, vita_thread *t)
 {
     (void)t;
+    uint32_t r;
+    if (vita_fs_read(c->r[0], c->r[1], c->r[2], &r)) {
+        c->r[0] = r;
+        return RL_OK;
+    }
     c->r[0] = tty_of(c->r[0]) ? 0u : VITA_EBADF;
     return RL_OK;
 }
@@ -100,6 +110,11 @@ static int io_read(rl_ctx *c, vita_thread *t)
 static int io_close(rl_ctx *c, vita_thread *t)
 {
     (void)t;
+    uint32_t r;
+    if (vita_fs_close(c->r[0], &r)) {
+        c->r[0] = r;
+        return RL_OK;
+    }
     vita_obj *o = tty_of(c->r[0]);
     if (!o) {
         c->r[0] = VITA_EBADF;

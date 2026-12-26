@@ -187,6 +187,15 @@ fn the_psp_has_one_pad_with_a_stick() {
 }
 
 #[test]
+fn the_vita_has_one_pad_with_two_sticks_and_touch() {
+    let s = native_ports("vita").unwrap();
+    let ids: Vec<&str> = s.ports().iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["p1", "touch"]);
+    assert_eq!(s.port("p1").unwrap().controls.len(), 16);
+    assert!(touchpad_port("vita").is_none());
+}
+
+#[test]
 fn the_n64_has_one_controller_with_a_stick_and_c_buttons() {
     let s = native_ports("n64").unwrap();
     assert_eq!(s.ports().len(), 1);
@@ -257,6 +266,10 @@ fn generated_c_files_are_current() {
     check_file(
         "psp/ports_gen.c",
         native_c_file("psp", "rl_psp_ports").unwrap(),
+    );
+    check_file(
+        "vita/ports_gen.c",
+        native_c_file("vita", "rl_vita_ports").unwrap(),
     );
     let mut sms = String::new();
     for (platform, symbol) in [

@@ -411,17 +411,20 @@ void vita_process_exit(uint32_t code)
     pthread_cond_broadcast(&vita_p.exit_cv);
 }
 
+int vita_start_main(uint32_t entry)
+{
+    vita_thread *t = NULL;
+    uint32_t r = vita_thread_create(0, entry, VITA_PRIO_DEFAULT, VITA_MAIN_STACK, 0, &t);
+    if (r & 0x80000000u)
+        return -1;
+    snprintf(t->o.name, sizeof t->o.name, "main");
+    return vita_thread_start(t, 0, 0) == SCE_OK ? 0 : -1;
+}
+
 int vita_run_main(uint32_t entry, uint32_t *code)
 {
     vita_lock();
-    vita_thread *t = NULL;
-    uint32_t r = vita_thread_create(0, entry, VITA_PRIO_DEFAULT, VITA_MAIN_STACK, 0, &t);
-    if (r & 0x80000000u) {
-        vita_unlock();
-        return -1;
-    }
-    snprintf(t->o.name, sizeof t->o.name, "main");
-    if (vita_thread_start(t, 0, 0) != SCE_OK) {
+    if (vita_start_main(entry) != 0) {
         vita_unlock();
         return -1;
     }

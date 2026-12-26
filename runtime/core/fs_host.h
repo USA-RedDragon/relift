@@ -1,8 +1,8 @@
 /** @file fs_host.h
- * @brief Handle-relative host operations for an fsp mount. Names passed here are single components.
+ * @brief Handle-relative host operations for a mounted directory. Names are single components.
  */
-#ifndef RL_SWITCH_FS_HOST_H
-#define RL_SWITCH_FS_HOST_H
+#ifndef RL_FS_HOST_H
+#define RL_FS_HOST_H
 
 #include "hostio_win.h"
 
@@ -139,7 +139,8 @@ static inline int fs_host_file(fs_handle parent, const char *name, int flags)
     if (flags & (O_WRONLY | O_RDWR))
         access |= GENERIC_WRITE;
     fs_handle h;
-    if (fs_win_open(parent, name, access, flags & O_CREAT ? FILE_CREATE : FILE_OPEN, FILE_NON_DIRECTORY_FILE, &h))
+    ULONG disposition = flags & O_CREAT ? (flags & O_EXCL ? FILE_CREATE : FILE_OPEN_IF) : FILE_OPEN;
+    if (fs_win_open(parent, name, access, disposition, FILE_NON_DIRECTORY_FILE, &h))
         return -1;
     fs_entry entry;
     if (fs_win_stat(h, &entry) || !entry.regular) {
@@ -147,7 +148,7 @@ static inline int fs_host_file(fs_handle parent, const char *name, int flags)
         errno = ENOENT;
         return -1;
     }
-    int fd = _open_osfhandle((intptr_t)h, _O_BINARY | _O_NOINHERIT | (flags & (O_WRONLY | O_RDWR)));
+    int fd = _open_osfhandle((intptr_t)h, _O_BINARY | _O_NOINHERIT | (flags & (O_WRONLY | O_RDWR | O_APPEND)));
     if (fd < 0)
         fs_host_close(h);
     return fd;

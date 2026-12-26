@@ -22,9 +22,10 @@ uint32_t vita_arg(rl_ctx *c, unsigned i)
 /** @brief The implemented import of lib_nid and fn_nid, or NULL. */
 static const vita_hle *find(uint32_t lib_nid, uint32_t fn_nid)
 {
-    const vita_hle *const tables[] = { vita_hle_threads, vita_hle_sysmem, vita_hle_clib, vita_hle_process, vita_hle_io };
+    const vita_hle *const tables[] = { vita_hle_threads, vita_hle_sysmem, vita_hle_clib, vita_hle_process,
+                                       vita_hle_io,      vita_hle_display, vita_hle_ctrl, vita_hle_fs };
     const uint32_t counts[] = { vita_hle_threads_count, vita_hle_sysmem_count, vita_hle_clib_count, vita_hle_process_count,
-                                vita_hle_io_count };
+                                vita_hle_io_count,      vita_hle_display_count, vita_hle_ctrl_count, vita_hle_fs_count };
     for (unsigned k = 0; k < sizeof counts / sizeof counts[0]; k++)
         for (uint32_t i = 0; i < counts[k]; i++)
             if (tables[k][i].lib_nid == lib_nid && tables[k][i].fn_nid == fn_nid)
