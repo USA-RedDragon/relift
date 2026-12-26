@@ -77,6 +77,17 @@ typedef struct rl_orbis_pm4_packet {
     const uint32_t *body;
 } rl_orbis_pm4_packet;
 
+/** @brief GFX10.3 VGT_PRIMITIVE_TYPE subset, in hardware order. */
+typedef enum rl_orbis_primitive {
+    RL_ORBIS_PRIM_NONE,
+    RL_ORBIS_PRIM_POINTS,
+    RL_ORBIS_PRIM_LINES,
+    RL_ORBIS_PRIM_LINE_STRIP,
+    RL_ORBIS_PRIM_TRIANGLES,
+    RL_ORBIS_PRIM_TRIANGLE_FAN,
+    RL_ORBIS_PRIM_TRIANGLE_STRIP,
+} rl_orbis_primitive;
+
 /** @brief A draw as the callbacks see it. */
 typedef struct rl_orbis_pm4_draw {
     /** @brief The packet's guest address and opcode. */
@@ -88,6 +99,9 @@ typedef struct rl_orbis_pm4_draw {
     uint32_t index_max;
     /** @brief VGT_DRAW_INITIATOR as the packet gives it. */
     uint32_t initiator;
+    /** @brief GFX10 input assembly at this packet. Zero index stride means auto indices. */
+    rl_orbis_primitive primitive;
+    uint32_t instances, index_stride;
 } rl_orbis_pm4_draw;
 
 /** @brief A compute dispatch as the callbacks see it. */
@@ -117,6 +131,8 @@ typedef struct rl_orbis_pm4_profile {
     rl_orbis_pm4_handler *handlers[256];
     /** @brief The name of a register by dword offset, NULL when unknown; optional (reports only). */
     const char *(*reg_name)(uint32_t reg);
+    /** @brief Decode profile-specific state before passing a draw to its consumer. */
+    bool (*prepare_draw)(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d);
 } rl_orbis_pm4_profile;
 
 /** @brief Where draws and dispatches go; the state passed is the register file at the packet. */
@@ -142,6 +158,8 @@ struct rl_orbis_pm4 {
     uint32_t *regs[RL_PM4_SPACES];
     /** @brief The guest addresses SET_BASE set. */
     uint64_t base[RL_ORBIS_PM4_BASES];
+    /** @brief GFX10 auto-index draws require a new index type before the next DMA draw. */
+    bool index_type_invalid;
     /** @brief The indirect buffer depth of the walk and the chain hops of the submit. */
     unsigned depth, hops;
     /** @brief Packets the walk handled. */

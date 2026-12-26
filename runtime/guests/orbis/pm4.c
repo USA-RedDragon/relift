@@ -163,8 +163,10 @@ bool rl_orbis_pm4_indirect_buffer(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     return ok;
 }
 
-static bool draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
+static bool draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d)
 {
+    if (p->profile->prepare_draw && !p->profile->prepare_draw(p, k, d))
+        return false;
     if (!p->cb.draw)
         return rl_orbis_pm4_fail(p, k, "draw opcode %#" PRIx32 " with no draw callback", k->opcode);
     if (!p->cb.draw(p->cb.user, p, d))

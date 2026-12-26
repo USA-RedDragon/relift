@@ -112,8 +112,57 @@ static bool direct_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     return rl_orbis_pm4_draw_index_2(p, k);
 }
 
+/** @brief Mesa ac_cmdbuf.h and radv_cmd_buffer.c: the indexed packet
+ * selects the primitive and index type paths with indices 1 and 2. */
+static bool uconfig(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    uint32_t offset = k->body[0];
+    if (k->opcode == 0x7A && (k->count != 2 || (offset != 0x10000242 && offset != 0x20000243)))
+        return rl_orbis_pm4_fail(p, k, "unsupported SET_UCONFIG_REG_INDEX %#x with %u dwords", offset, k->count);
+    if (k->opcode == RL_PM4_SET_UCONFIG_REG && offset >> 16)
+        return rl_orbis_pm4_fail(p, k, "unsupported SET_UCONFIG_REG offset %#x", offset);
+    if (k->header & 0xFF)
+        return rl_orbis_pm4_fail(p, k, "unsupported SET_UCONFIG_REG control %#x", k->header & 0xFF);
+    if (!rl_orbis_pm4_set_uconfig_reg(p, k))
+        return false;
+    offset &= 0xFFFF;
+    if (offset <= 0x243 && 0x243 - offset < k->count - 1)
+        p->index_type_invalid = false;
+    return true;
+}
+
+/** @brief Mesa gfx103.json VGT_DI_PRIM_TYPE and VGT_INDEX_TYPE_MODE.
+ * Check the entire DMA span before the consumer can touch guest memory. */
+static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d)
+{
+    uint32_t primitive = rl_orbis_pm4_reg(p, 0xC242);
+    if (primitive > RL_ORBIS_PRIM_TRIANGLE_STRIP)
+        return rl_orbis_pm4_fail(p, k, "unsupported VGT_PRIMITIVE_TYPE %#x", primitive);
+    d->primitive = (rl_orbis_primitive)primitive;
+    d->instances = rl_orbis_pm4_reg(p, 0xC24D);
+    if (d->opcode == RL_PM4_DRAW_INDEX_AUTO) {
+        p->index_type_invalid = true;
+        return true;
+    }
+    if (p->index_type_invalid)
+        return rl_orbis_pm4_fail(p, k, "VGT_INDEX_TYPE not restored after DRAW_INDEX_AUTO");
+    uint32_t type = rl_orbis_pm4_reg(p, 0xC243);
+    if (type > 2)
+        return rl_orbis_pm4_fail(p, k, "unsupported VGT_INDEX_TYPE %#x", type);
+    d->index_stride = type == 0 ? 2 : type == 1 ? 4 : 1;
+    if (d->index_addr % d->index_stride)
+        return rl_orbis_pm4_fail(p, k, "DRAW_INDEX_2 INDEX_BASE alignment %u", d->index_stride);
+    if ((uint64_t)d->count * d->index_stride > (UINT64_C(1) << 48) - d->index_addr)
+        return rl_orbis_pm4_fail(p, k, "DRAW_INDEX_2 index address overflow");
+    uint32_t restart = rl_orbis_pm4_reg(p, 0xA2A5);
+    if (restart)
+        return rl_orbis_pm4_fail(p, k, "unsupported VGT_MULTI_PRIM_IB_RESET_EN %#x", restart);
+    return true;
+}
+
 const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
     .name = "gfx10.3",
+    .prepare_draw = input_assembly,
     .ranges = {
         [RL_PM4_SH] = { 0x2C00, 0x400 },
         [RL_PM4_CONTEXT] = { 0xA000, 0x2000 },
@@ -133,6 +182,7 @@ const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
         [ACQUIRE_MEM] = acquire_mem,
         [RL_PM4_SET_CONTEXT_REG] = rl_orbis_pm4_set_context_reg,
         [RL_PM4_SET_SH_REG] = rl_orbis_pm4_set_sh_reg,
-        [RL_PM4_SET_UCONFIG_REG] = rl_orbis_pm4_set_uconfig_reg,
+        [RL_PM4_SET_UCONFIG_REG] = uconfig,
+        [0x7A] = uconfig,
     },
 };

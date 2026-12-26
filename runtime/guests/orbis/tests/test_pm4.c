@@ -219,6 +219,61 @@ TEST(pm4_gfx10_direct_draws_validate_before_callbacks)
     rl_orbis_pm4_free(p);
 }
 
+TEST(pm4_gfx10_direct_draws_decode_input_assembly)
+{
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(p != NULL);
+    uint32_t words[] = {
+        hdr(0x2F, 1), 4,
+        hdr(RL_PM4_SET_UCONFIG_REG, 3), 0x242, 6, 1,
+        hdr(RL_PM4_DRAW_INDEX_2, 5), 20, BASE + 0x400, 1, 9, 0,
+    };
+    memcpy(g_mem, words, sizeof words);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK_EQ(s.draws, 1);
+    CHECK_EQ(s.draw.primitive, RL_ORBIS_PRIM_TRIANGLE_STRIP);
+    CHECK_EQ(s.draw.instances, 4);
+    CHECK_EQ(s.draw.index_stride, 4);
+    CHECK_EQ(s.draw.index_addr, (UINT64_C(1) << 32) + BASE + 0x400);
+    g_mem[5] = 3;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(strstr(p->error, "VGT_INDEX_TYPE") != NULL);
+    g_mem[5] = 1;
+    g_mem[8] += 2;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(strstr(p->error, "alignment") != NULL);
+    g_mem[5] = 0;
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    g_mem[4] = 9;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(strstr(p->error, "VGT_PRIMITIVE_TYPE") != NULL);
+    CHECK_EQ(s.draws, 2);
+    const uint32_t indexed[] = {
+        hdr(0x7A, 2), 0x10000242, 4,
+        hdr(0x7A, 2), 0x20000243, 2,
+        hdr(RL_PM4_DRAW_INDEX_2, 5), 9, 0xFFFFFFF7, 0xFFFF, 9, 0,
+    };
+    memcpy(g_mem, indexed, sizeof indexed);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof indexed / 4));
+    CHECK_EQ(s.draw.primitive, RL_ORBIS_PRIM_TRIANGLES);
+    CHECK_EQ(s.draw.index_stride, 1);
+    g_mem[8]++;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof indexed / 4));
+    CHECK(strstr(p->error, "overflow") != NULL);
+    g_mem[4] = 0x10000243;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof indexed / 4));
+    CHECK(strstr(p->error, "SET_UCONFIG_REG_INDEX") != NULL);
+    g_mem[0] = hdr(RL_PM4_DRAW_INDEX_AUTO, 2);
+    g_mem[1] = 3;
+    g_mem[2] = 2;
+    CHECK(rl_orbis_pm4_run(p, BASE, 3));
+    CHECK_EQ(s.draw.index_stride, 0);
+    CHECK(!rl_orbis_pm4_run(p, BASE + 24, 6));
+    CHECK(strstr(p->error, "VGT_INDEX_TYPE") != NULL);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_draws_and_dispatches_reach_the_callbacks_with_the_registers)
 {
     memset(g_mem, 0, sizeof g_mem);
@@ -227,6 +282,7 @@ TEST(pm4_draws_and_dispatches_reach_the_callbacks_with_the_registers)
         hdr(RL_PM4_SET_SH_REG, 2), 0x0C, 0x1234,
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0xA0, 0x5678,
         hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 36, 2,
+        hdr(0x7A, 2), 0x20000243, 0,
         hdr(RL_PM4_DRAW_INDEX_2, 5), 100, (uint32_t)(BASE + 0x400), 0, 30, 0,
         hdr(RL_PM4_DISPATCH_DIRECT, 4), 8, 4, 2, 1,
         hdr(RL_PM4_SET_BASE, 3), 1, (uint32_t)args, 0,
