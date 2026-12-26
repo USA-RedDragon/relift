@@ -15,7 +15,7 @@ syscalls	partial	272	SCE import only; enumerates regular files and subdirectorie
 syscalls	partial	475	SCE positional read only, not raw syscall dispatch; read-only regular file descriptors, no asynchronous I/O
 syscalls	partial	416	handlers run only for signals the program raises itself
 syscalls	partial	477	a shared writable file mapping is refused
-syscalls	partial	74 547 572	libkernel HLE serves CPU protection and mode-zero queries for anonymous flexible mappings only; virtual query has a synthetic name and no physical backing metadata
+syscalls	partial	74 547 572	libkernel HLE serves CPU protection and mode-zero queries for anonymous flexible mappings only; virtual query returns the supplied name or a synthetic anonymous name, with no physical backing metadata
 libraries	partial	libSceUserService	One pre-logged-in local user: initialize, terminate, initial ID, login list and one initial login event per initialization. User names, profile and accessibility settings, additional users and live login/logout events are not implemented.
 syscalls	partial	538 549	private FIFO objects only; priority, shared names and non-default options stop
 input	partial	pad-open	one standard local user and port; other types and users are not modeled

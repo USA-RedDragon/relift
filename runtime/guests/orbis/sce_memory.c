@@ -18,18 +18,37 @@ static uint32_t cpu_prot(const char *name, uint64_t arg)
     return prot;
 }
 
-uint64_t h_sceKernelMapFlexibleMemory(rl_orbis_call *k)
+static uint64_t map_flexible(rl_orbis_call *k, bool named)
 {
     enum { FLEX_FIXED = 0x10, FLEX_NO_OVERWRITE = 0x80, FLEX_REJECTED = 0x8000 };
-    const char *name = "sceKernelMapFlexibleMemory";
+    const char *name = named ? "sceKernelMapNamedFlexibleMemory" : "sceKernelMapFlexibleMemory";
     uint32_t flags = (uint32_t)k->a[3];
     if (flags == FLEX_REJECTED)
         return rl_orbis_sce_error(RL_ORBIS_EINVAL);
     if (flags & ~(FLEX_FIXED | FLEX_NO_OVERWRITE))
         rl_orbis_stop("orbis-memory", "%s: unsupported flags %#x", name, flags);
     uint32_t prot = cpu_prot(name, k->a[2]);
-    return checked_result(name, rl_orbis_flex_map(k->a[0], k->a[1], prot, flags & FLEX_FIXED, flags & FLEX_NO_OVERWRITE));
+    char text[RL_ORBIS_FLEX_NAME_SIZE] = { 0 };
+    if (named) {
+        for (size_t i = 0; ; i++) {
+            uint64_t at = k->a[4] + i;
+            if (i == sizeof text)
+                rl_orbis_stop("orbis-memory", "%s: name exceeds the query record", name);
+            if (!k->a[4] || at < k->a[4] || !rl_orbis_guest_accessible(at, 1, RL_VM_R) || !rl_orbis_read(at, text + i, 1))
+                rl_orbis_stop("orbis-memory", "%s: unreadable name", name);
+            if (!text[i]) {
+                if (!i)
+                    rl_orbis_stop("orbis-memory", "%s: empty name is not verified", name);
+                break;
+            }
+        }
+    }
+    int rc = rl_orbis_flex_map(k->a[0], k->a[1], prot, flags & FLEX_FIXED, flags & FLEX_NO_OVERWRITE, named ? text : NULL);
+    return checked_result(name, rc);
 }
+
+uint64_t h_sceKernelMapFlexibleMemory(rl_orbis_call *k) { return map_flexible(k, false); }
+uint64_t h_sceKernelMapNamedFlexibleMemory(rl_orbis_call *k) { return map_flexible(k, true); }
 
 uint64_t h_sceKernelMprotect(rl_orbis_call *k)
 {

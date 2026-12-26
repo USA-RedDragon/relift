@@ -4472,6 +4472,7 @@ sceKernelGetProcessTimeCounter	orbdata
 sceKernelGetProcessTimeCounterFrequency	orbdata
 sceKernelGetdents	relift
 sceKernelMapFlexibleMemory	relift
+sceKernelMapNamedFlexibleMemory	relift
 sceKernelMprotect	relift
 sceKernelMunmap	orbdata,relift
 sceKernelOpen	relift

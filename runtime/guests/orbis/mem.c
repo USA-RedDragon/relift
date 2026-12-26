@@ -35,6 +35,14 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static void (*g_stop_hook)(const char *kind, const char *text);
 static uint64_t g_flex_id;
 
+typedef struct flex_name {
+    struct flex_name *next;
+    uint64_t start, end, tag;
+    char text[RL_ORBIS_FLEX_NAME_SIZE];
+} flex_name;
+
+static flex_name *g_flex_names;
+
 enum { KERNEL_LO = 0x40000000ull, KERNEL_HI = 0x50000000ull, MMAP_LO = 0x100000000ull };
 enum { FLEX_TAG = 7, FLEX_TAG_SHIFT = 8, FLEX_TAG_MASK = (1 << FLEX_TAG_SHIFT) - 1 };
 
@@ -328,6 +336,33 @@ int rl_orbis_mmap(uint64_t addr, uint64_t len, int prot, int flags, int fd, int6
     return 0;
 }
 
+static const char *flex_name_find(uint64_t tag)
+{
+    for (flex_name *n = g_flex_names; n; n = n->next)
+        if (n->tag == tag)
+            return n->text;
+    return NULL;
+}
+
+static void flex_names_prune(uint64_t addr, uint64_t end)
+{
+    for (flex_name **p = &g_flex_names; *p;) {
+        flex_name *n = *p;
+        bool live = addr >= n->end || end <= n->start;
+        for (uint64_t a = n->start; !live && a < n->end;) {
+            rl_vm_block b = rl_vm_query(&g_vm, a);
+            live = b.tag == n->tag;
+            a = b.addr + b.size;
+        }
+        if (live) {
+            p = &n->next;
+        } else {
+            *p = n->next;
+            free(n);
+        }
+    }
+}
+
 int rl_orbis_munmap(uint64_t addr, uint64_t len)
 {
     if (addr % RL_ORBIS_PAGE || len == 0)
@@ -341,6 +376,8 @@ int rl_orbis_munmap(uint64_t addr, uint64_t len)
         rc = RL_ORBIS_EINVAL;
     else if (rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, RL_VM_DISCARD) != 0)
         rc = RL_ORBIS_ENOMEM;
+    else
+        flex_names_prune(addr, addr + size);
     pthread_mutex_unlock(&g_lock);
     return rc;
 }
@@ -374,7 +411,7 @@ static int flex_range(uint64_t addr, uint64_t len, bool allow_free)
     return 0;
 }
 
-int rl_orbis_flex_map(uint64_t out, uint64_t len, uint32_t prot, bool fixed, bool no_overwrite)
+int rl_orbis_flex_map(uint64_t out, uint64_t len, uint32_t prot, bool fixed, bool no_overwrite, const char *name)
 {
     if (!len || len % RL_ORBIS_PAGE)
         return RL_ORBIS_EINVAL;
@@ -407,10 +444,29 @@ int rl_orbis_flex_map(uint64_t out, uint64_t len, uint32_t prot, bool fixed, boo
         if (!addr)
             rc = RL_ORBIS_ENOMEM;
     }
-    if (!rc && rl_vm_set(&g_vm, addr, len, perm_of(prot), (++g_flex_id << FLEX_TAG_SHIFT) | FLEX_TAG, content) != 0)
+    flex_name *entry = !rc && name ? calloc(1, sizeof *entry) : NULL;
+    if (!rc && ((name && !entry) || g_flex_id == (UINT64_MAX >> FLEX_TAG_SHIFT)))
         rc = RL_ORBIS_ENOMEM;
-    if (!rc && !rl_orbis_write(out, &addr, sizeof addr))
-        rc = RL_ORBIS_EIO;
+    uint64_t tag = ((g_flex_id + 1) << FLEX_TAG_SHIFT) | FLEX_TAG;
+    if (!rc && rl_vm_set(&g_vm, addr, len, perm_of(prot), tag, content) != 0)
+        rc = RL_ORBIS_ENOMEM;
+    if (!rc) {
+        g_flex_id++;
+        if (content == RL_VM_DISCARD)
+            flex_names_prune(addr, addr + len);
+        if (entry) {
+            entry->start = addr;
+            entry->end = addr + len;
+            entry->tag = tag;
+            memcpy(entry->text, name, sizeof entry->text);
+            entry->next = g_flex_names;
+            g_flex_names = entry;
+        }
+        if (!rl_orbis_write(out, &addr, sizeof addr))
+            rc = RL_ORBIS_EIO;
+    } else {
+        free(entry);
+    }
     pthread_mutex_unlock(&g_lock);
     return rc;
 }
@@ -436,7 +492,7 @@ typedef struct flex_info {
     uint64_t start, end, offset;
     uint32_t protection, memory_type;
     uint8_t attributes;
-    char name[32];
+    char name[RL_ORBIS_FLEX_NAME_SIZE];
     uint8_t reserved[7];
 } flex_info;
 
@@ -456,7 +512,11 @@ static int query_flex(uint64_t addr, flex_info *info)
         info->protection |= RL_ORBIS_PROT_READ;
     if (b.perm & RL_VM_W)
         info->protection |= RL_ORBIS_PROT_WRITE;
-    snprintf(info->name, sizeof info->name, "anon:%012" PRIx64, b.tag >> FLEX_TAG_SHIFT);
+    const char *name = flex_name_find(b.tag);
+    if (name)
+        memcpy(info->name, name, sizeof info->name);
+    else
+        snprintf(info->name, sizeof info->name, "anon:%012" PRIx64, b.tag >> FLEX_TAG_SHIFT);
     return 0;
 }
 

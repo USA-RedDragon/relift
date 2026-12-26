@@ -66,6 +66,7 @@ uint64_t h_sceKernelDeleteSema(rl_orbis_call *k);
 uint64_t h_sceKernelFstat(rl_orbis_call *k);
 uint64_t h_sceKernelGetdents(rl_orbis_call *k);
 uint64_t h_sceKernelMapFlexibleMemory(rl_orbis_call *k);
+uint64_t h_sceKernelMapNamedFlexibleMemory(rl_orbis_call *k);
 uint64_t h_sceKernelMprotect(rl_orbis_call *k);
 uint64_t h_sceKernelMunmap(rl_orbis_call *k);
 uint64_t h_sceKernelOpen(rl_orbis_call *k);
