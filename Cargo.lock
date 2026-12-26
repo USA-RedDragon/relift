@@ -4477,6 +4477,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-segacd-formats"
+version = "0.0.0"
+dependencies = [
+ "chd",
+ "iso9660",
+ "rcue",
+ "relift-cache",
+]
+
+[[package]]
 name = "relift-sfo"
 version = "0.0.0"
 

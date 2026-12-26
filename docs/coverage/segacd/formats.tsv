@@ -1,0 +1,28 @@
+# title: Sega CD / Mega-CD disc inputs: the image containers, the CUE sheet keywords, the ISO 9660 structures and the Mega-CD system ID (boot header) that the formats crate reads
+# source: Sega Retro, ROM header, Mega-CD section, https://segaretro.org/ROM_header (retrieved 2026-12-25); Sega, Mega-CD Disc Format Specifications, https://segaretro.org/images/a/a5/Mega-CD_Disc_Format_Specifications.pdf (search result retrieved 2026-12-25); ECMA-119, Volume and file structure of CD-ROM (ISO 9660), https://www.ecma-international.org/publications-and-standards/standards/ecma-119/ (6th edition page retrieved 2026-12-25); CDRWIN cue sheet keywords (FILE, TRACK, INDEX, PREGAP, POSTGAP) as used by the rcue crate 0.1.3; CHD v5 CD track metadata as read by the chd crate 0.4.0
+# scope: One row per system ID field of the Sega Retro Mega-CD table that the crate decodes, per ISO 9660 structure used to find files, per CUE keyword and track mode, and per image container. Audio-only CD text, CD+G sub-code and multi-session TOCs are left out: Mega-CD software does not use them. The security block that follows the system ID is not a row: relift never reads or ships it.
+id	name	group
+boot.attribute	Disc attribute SEGADISCSYSTEM (offset $000)	System ID
+boot.volume	Volume name (offset $010)	System ID
+boot.system	System name and version (offset $020)	System ID
+boot.ip	IP address, load size, entry and work RAM size (offset $030)	System ID
+boot.sp	SP address, load size, entry and work RAM size (offset $040)	System ID
+boot.hardware	Hardware designation (offset $100)	System ID
+boot.copyright	Company and date (offset $110)	System ID
+boot.names	Domestic and overseas names (offsets $120 and $150)	System ID
+boot.serial	Software type, product code and version (offset $180)	System ID
+boot.devices	I/O device support (offset $190)	System ID
+boot.region	Regional compatibility letters (offset $1F0)	System ID
+iso.pvd	Primary volume descriptor at sector 16	ISO 9660
+iso.records	Directory records and file extents	ISO 9660
+iso.path	Path lookup through nested directories	ISO 9660
+cue.file	FILE with BINARY data	CUE sheet
+cue.mode1_2048	TRACK MODE1/2048	CUE sheet
+cue.mode1_2352	TRACK MODE1/2352	CUE sheet
+cue.mode2_2352	TRACK MODE2/2352	CUE sheet
+cue.audio	TRACK AUDIO	CUE sheet
+cue.index	INDEX 00 and INDEX 01	CUE sheet
+cue.gaps	PREGAP and POSTGAP	CUE sheet
+image.iso	Cooked image, 2048-byte sectors	Images
+image.bin	Raw image, 2352-byte sectors with sync detection	Images
+image.chd	CHD v5 CD image with track metadata	Images

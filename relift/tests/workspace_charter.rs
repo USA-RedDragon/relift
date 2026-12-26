@@ -223,6 +223,7 @@ const STANDALONE: &[&str] = &[
     "relift-sms-tools",
     "relift-saturn-formats",
     "relift-saturn-tools",
+    "relift-segacd-formats",
     "relift-switch-shaders",
     "relift-switch-tools",
     "relift-wiiu",
@@ -2000,6 +2001,13 @@ const CHARTERS: &[Charter] = &[
         why: "the Dreamcast disc and boot formats: GDI and cue sheets, raw and cooked sectors, the GD-ROM address map, ISO9660, the IP.BIN meta area, the boot program with MIL-CD descrambling, and SH-4 ELF; reads bytes only",
         normal: &["chd", "object", "rcue"],
         dev: &["chd"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-segacd-formats",
+        why: "the Sega CD disc format: CUE sheets (rcue), ISO and raw BIN, CHD (chd), the track table and sector access, the ISO 9660 tree (iso9660) and the Sega boot header; reads bytes only",
+        normal: &["chd", "iso9660", "rcue"],
+        dev: &["relift-cache"],
         build: NONE,
     },
     Charter {
