@@ -4445,6 +4445,8 @@ scandirat	freebsd
 scandirat_b	freebsd
 scanf	freebsd
 scanf_l	freebsd
+sceAgcDriverSetHsOffchipParam	relift
+sceAgcDriverSetTFRing	relift
 sceAgcDriverSubmitDcb	relift
 sceAudioOutClose	relift
 sceAudioOutOpen	relift

@@ -8,6 +8,7 @@
  * links the core, the x86-64 layer and the orbis layer only.
  */
 #include "orbis.h"
+#include "agc_tess.h"
 #include "compute.h"
 #include "surface_gfx10.h"
 #include "videoout.h"
@@ -44,6 +45,7 @@ static uint64_t table_nid(const char *name)
 }
 
 static const char *const g_imports[] = {
+    "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
     "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent", "sceVideoOutClose", "sceVideoOutOpen",
     "sceSystemServiceGetStatus",
@@ -926,6 +928,36 @@ static uint64_t tls_lookup_fn(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+enum { SLOT_TESS_RING = DATA + 0x700, SLOT_HS_OFFCHIP = DATA + 0x708, TESS_RING_BASE = 0x800000, TESS_RING_BYTES = 0x20000 };
+
+static uint64_t tess_state_fn(rl_ctx *c, uint8_t *mem)
+{
+    rl_orbis_agc_tess_state initial = rl_orbis_agc_tess_get();
+    if (!rl_ld32(mem, DATA + 0x714) &&
+        (initial.factor_base != UINT64_C(0xff0000000) || initial.factor_size != 0x20000 || initial.granularity || initial.buffering))
+        return rl_guest_fatal(c, "test", "wrong initial tessellation configuration");
+    uint64_t base = TESS_RING_BASE + rl_ld32(mem, DATA + 0x710);
+    uint32_t size = rl_ld32(mem, DATA + 0x718);
+    if (!size)
+        size = TESS_RING_BYTES;
+    c->r[RL_X64_RDI] = base;
+    c->r[RL_X64_RSI] = size;
+    CALL_SLOT(SLOT_TESS_RING, CODE + 0xb10, CODE + 0xb00);
+    if (c->r[RL_X64_RAX] != 0)
+        return rl_guest_fatal(c, "test", "the driver did not accept the mapped tessellation factor ring");
+    c->r[RL_X64_RDI] = 7;
+    c->r[RL_X64_RSI] = 1023;
+    CALL_SLOT(SLOT_HS_OFFCHIP, CODE + 0xb20, CODE + 0xb10);
+    if (c->r[RL_X64_RAX] != 0)
+        return rl_guest_fatal(c, "test", "the driver did not accept off-chip tessellation parameters");
+    rl_orbis_agc_tess_state value = rl_orbis_agc_tess_get();
+    if (value.factor_base != base || value.factor_size != size || value.granularity != 3 || value.buffering != 511)
+        return rl_guest_fatal(c, "test", "tessellation settings were not retained");
+    c->r[RL_X64_RDI] = 44;
+    CALL_SLOT(SLOT_EXIT, CODE + 0xb30, CODE + 0xb20);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
 static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
@@ -936,6 +968,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x700, 0x80, 0, video_scanout_fn },
     { CODE + 0x900, 0x30, 0, tls_lookup_fn },
     { CODE + 0xa00, 0x60, 0, video_output_status_fn },
+    { CODE + 0xb00, 0x40, 0, tess_state_fn },
 };
 
 static rl_unit g_unit;
@@ -1035,6 +1068,47 @@ static int run_it(void *a)
     if (r->reports)
         rl_report_set_dir(r->reports);
     return rl_orbis_run(r->p);
+}
+
+TEST(orbis_ps5_agc_stores_tessellation_configuration)
+{
+    rl_orbis_segment segs[3];
+    fill_segments(segs);
+    segs[2] = (rl_orbis_segment){ TESS_RING_BASE, 0x80000, NULL, 0, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE };
+    const rl_orbis_import imports[] = {
+        { SLOT_TESS_RING, UINT64_C(0x5e5369ee3cc688fa), "libSceAgcDriver", "libSceAgcDriver" },
+        { SLOT_HS_OFFCHIP, UINT64_C(0x30ce08652118cad4), "libSceAgcDriver", "libSceAgcDriver" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+    p.entry = CODE + 0xb00;
+    p.segment_count = sizeof segs / sizeof segs[0];
+    p.gfx10 = true;
+    run_args a = { &p, NULL };
+    char out[4096];
+    int status = in_child(run_it, &a, out, sizeof out);
+    if (status != 44)
+        fprintf(stderr, "%s", out);
+    CHECK_EQ(status, 44);
+    const uint32_t size[] = { 0x1b000, 0x3fff8, 0x40000 };
+    for (unsigned i = 0; i < sizeof size / sizeof size[0]; ++i) {
+        uint32_t offset = i == 1 ? 0x200 : 0;
+        memcpy(g_data + 0x710, &offset, sizeof offset);
+        memcpy(g_data + 0x718, &size[i], sizeof size[i]);
+        status = in_child(run_it, &a, out, sizeof out);
+        if (status != 44)
+            fprintf(stderr, "%s", out);
+        CHECK_EQ(status, 44);
+    }
+    memset(g_data + 0x710, 0, 12);
+    g_data[0x710] = 4;
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+    CHECK(strstr(out, "sceAgcDriverSetTFRing: unsupported ring size, alignment or mapping") != NULL);
+    g_data[0x710] = 0;
+    g_data[0x714] = 1;
+    p.gfx10 = false;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "orbis-nid"));
+    g_data[0x714] = 0;
 }
 
 TEST(orbis_ps5_video_open_can_close_and_reopen_primary_output)

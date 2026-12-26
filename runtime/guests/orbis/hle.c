@@ -21,6 +21,7 @@
 #include "draw.h"
 #include <relift/finish.h>
 #include <relift/window.h>
+#include "agc_tess.h"
 #include "hle_handlers.h"
 #include "user_service.h"
 #include "videoout.h"
@@ -369,6 +370,8 @@ static int start(const rl_orbis_program *p)
     if (rl_orbis_init(p->app0) != 0)
         return 64 + 1;
     rl_orbis_exit_reset();
+    if (p->gfx10)
+        rl_orbis_agc_tess_reset();
     if (p->gfx10)
         rl_orbis_pad_reset();
     for (size_t i = 0; i < p->segment_count; i++) {

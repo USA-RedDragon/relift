@@ -1,3 +1,5 @@
+sceAgcDriverSetHsOffchipParam
+sceAgcDriverSetTFRing
 sceAgcDriverSubmitDcb
 sceKernelUsleep
 sceVideoOutAddFlipEvent
