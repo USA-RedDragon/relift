@@ -13,7 +13,7 @@ use relift_ir::{Block, FpOp, Reg, RegFile, Width};
 
 use crate::lift::{
     CPUID, EIP, LOAD_IF, LOAD_SEG, PORT_IN, PORT_OUT, RDMSR, RDTSC, STORE_IF, STR, STRV, SYS,
-    WRMSR, lift_bytes, lift_bytes_sys,
+    WRMSR, lift_bytes, lift_bytes_sys, order,
 };
 use crate::regs;
 
@@ -91,8 +91,13 @@ const SYS_INTRINSICS: &[IntrinsicSig] = &[
 ];
 
 /// The IA-32 frontend.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct X86;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct X86 {
+    ordered: bool,
+}
+
+/// The IA-32 frontend with plain memory accesses, for x86 hosts.
+pub const X86: X86 = X86 { ordered: false };
 
 impl X86 {
     /// The frontend of CPL 0 code on the system profile's CPU (a Pentium
@@ -100,14 +105,44 @@ impl X86 {
     /// guest layer through `x86.port_in`, `x86.port_out`, `x86.rdmsr`,
     /// `x86.wrmsr` and `x86.sys`, and no SSE2 or later.
     pub fn system() -> X86Sys {
-        X86Sys
+        X86Sys { ordered: false }
+    }
+
+    /// This frontend with x86-TSO ordered memory accesses when `on`, for
+    /// weakly ordered hosts (see [`crate::lift::tso`]).
+    #[must_use]
+    pub const fn ordered(self, on: bool) -> X86 {
+        X86 { ordered: on }
+    }
+
+    /// Whether memory accesses are x86-TSO ordered.
+    #[must_use]
+    pub const fn is_ordered(self) -> bool {
+        self.ordered
     }
 }
 
 /// The IA-32 frontend of CPL 0 code ([`X86::system`]): [`X86`] but for
 /// lifting and the system intrinsics.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct X86Sys;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct X86Sys {
+    ordered: bool,
+}
+
+impl X86Sys {
+    /// This frontend with x86-TSO ordered memory accesses when `on`, for
+    /// weakly ordered hosts (see [`crate::lift::tso`]).
+    #[must_use]
+    pub const fn ordered(self, on: bool) -> X86Sys {
+        X86Sys { ordered: on }
+    }
+
+    /// Whether memory accesses are x86-TSO ordered.
+    #[must_use]
+    pub const fn is_ordered(self) -> bool {
+        self.ordered
+    }
+}
 
 /// The C of one of the system intrinsics.
 fn sys_intrinsic(name: &str, args: &[String]) -> Option<String> {
@@ -156,7 +191,7 @@ impl Frontend for X86Sys {
 
     fn lift(&self, bytes: &[u8], pc: u64) -> Result<Block, LiftFailure> {
         lift_bytes_sys(bytes, pc as u32)
-            .map(|l| l.block)
+            .map(|l| order(l.block, self.ordered))
             .map_err(|e| LiftFailure {
                 insn: insn_word(bytes),
                 message: e.to_string(),
@@ -276,7 +311,7 @@ impl Frontend for X86 {
 
     fn lift(&self, bytes: &[u8], pc: u64) -> Result<Block, LiftFailure> {
         lift_bytes(bytes, pc as u32)
-            .map(|l| l.block)
+            .map(|l| order(l.block, self.ordered))
             .map_err(|e| LiftFailure {
                 insn: insn_word(bytes),
                 message: e.to_string(),

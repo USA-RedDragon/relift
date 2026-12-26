@@ -14,7 +14,7 @@ use relift_ir::{BinOp, Block, Builder, CmpOp, FpOp, Op, Reg, RegFile, Value, Wid
 
 use crate::lift::{
     CPUID, DESC, EIP, FAULT_BASE, LOAD_IF, LOAD_SEG, RDTSC, STORE_IF, STR, STRV, lift_bytes64,
-    lift_bytes64_jaguar,
+    lift_bytes64_jaguar, order,
 };
 use crate::regs64 as regs;
 
@@ -109,12 +109,14 @@ impl Abi {
 pub struct X64 {
     abi: Abi,
     jaguar: bool,
+    ordered: bool,
 }
 
 /// The x86-64 frontend for System V guests (Linux).
 pub const X64: X64 = X64 {
     abi: Abi::SysV,
     jaguar: false,
+    ordered: false,
 };
 
 impl X64 {
@@ -122,6 +124,7 @@ impl X64 {
     pub const WIN64: X64 = X64 {
         abi: Abi::Win64,
         jaguar: false,
+        ordered: false,
     };
 
     /// The x86-64 frontend for the PlayStation 4's AMD Jaguar: System V
@@ -132,7 +135,24 @@ impl X64 {
         X64 {
             abi: Abi::SysV,
             jaguar: true,
+            ordered: false,
         }
+    }
+
+    /// This frontend with x86-TSO ordered memory accesses when `on`, for
+    /// weakly ordered hosts (see [`crate::lift::tso`]).
+    #[must_use]
+    pub const fn ordered(self, on: bool) -> X64 {
+        X64 {
+            ordered: on,
+            ..self
+        }
+    }
+
+    /// Whether memory accesses are x86-TSO ordered.
+    #[must_use]
+    pub const fn is_ordered(self) -> bool {
+        self.ordered
     }
 
     /// Its calling convention.
@@ -186,10 +206,12 @@ impl Frontend for X64 {
         } else {
             lift_bytes64(bytes, pc)
         };
-        lifted.map(|l| l.block).map_err(|e| LiftFailure {
-            insn: insn_word(bytes),
-            message: e.to_string(),
-        })
+        lifted
+            .map(|l| order(l.block, self.ordered))
+            .map_err(|e| LiftFailure {
+                insn: insn_word(bytes),
+                message: e.to_string(),
+            })
     }
 
     fn abi_headers(&self) -> &'static [&'static str] {

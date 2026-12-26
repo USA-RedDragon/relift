@@ -15,6 +15,9 @@ mod generated;
 mod generated64;
 mod generated_sys;
 mod hand;
+mod order;
+
+pub use order::tso;
 
 pub use relift_cpu_x86_rt::lift::*;
 
@@ -23,6 +26,13 @@ use relift_ir::{Block, Builder, CmpOp, Exit, Flow, Next, Reg, Width};
 use crate::decode::{Map, Mode, head_in, word};
 use crate::{regs, regs64};
 use rt::{End, St};
+
+/// `block` with x86-TSO ordered memory accesses ([`tso`]) when `ordered`,
+/// else `block` unchanged.
+#[must_use]
+pub fn order(block: Block, ordered: bool) -> Block {
+    if ordered { tso(&block) } else { block }
+}
 
 /// One lifted instruction.
 #[derive(Clone, Debug)]
