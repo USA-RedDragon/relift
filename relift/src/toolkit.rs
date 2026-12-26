@@ -307,6 +307,61 @@ impl Toolkit for Session<'_> {
         Ok(())
     }
 
+    fn originals(&self) -> std::collections::BTreeMap<String, PathBuf> {
+        crate::cli::originals().clone()
+    }
+
+    fn emit_settings(&self) -> relift_stage::EmitSettings {
+        let emit = &self.settings.emit;
+        relift_stage::EmitSettings {
+            trampoline: emit.trampoline,
+            cold: emit.cold,
+            shard_bytes: (emit.shard_kib as usize).max(1) << 10,
+        }
+    }
+
+    fn desktop_entry(&self, program: &Path, sysroot: Option<&Path>) -> Option<(PathBuf, bool)> {
+        crate::kind::desktop_entry(program, sysroot)
+    }
+
+    fn interpret_log(&self) -> &'static str {
+        crate::interpret::LOG
+    }
+
+    fn interpret_update(&self, modules: &[(String, u64, u64)]) -> Result<Vec<u64>, BoxError> {
+        crate::interpret::update(
+            Path::new("relift.toml"),
+            Path::new(crate::interpret::LOG),
+            modules,
+        )
+    }
+
+    fn rtcode_library(&self, rt: &Path, feature: &str) -> Result<PathBuf, BoxError> {
+        crate::rtcode::library(
+            self.settings,
+            rt,
+            self.cross.as_ref().map(cross::Build::triple),
+            feature,
+        )
+    }
+
+    fn code_map_c(
+        &self,
+        fe: &dyn relift_guest::Frontend,
+        module: &relift_guest::Module,
+        (hot, cold): (
+            &std::collections::BTreeSet<u64>,
+            &[&relift_analyze::Outline],
+        ),
+        (sym, hot_unit, cold_unit, name): (&str, &str, &str, &str),
+    ) -> Result<(String, String), String> {
+        let map = crate::total::code_map(fe, module, hot, cold)?;
+        Ok((
+            crate::total::code_map_c(fe.abi_headers(), &map, sym, hot_unit, cold_unit, name),
+            map.census.line(),
+        ))
+    }
+
     fn originals_bound(&self) -> bool {
         !crate::cli::originals().is_empty()
     }
@@ -393,6 +448,7 @@ impl Toolkit for Session<'_> {
             lifted_extra_flags: layers.lifted_extra_flags,
             omit_release_line_tables: layers.omit_release_line_tables,
             libraries: layers.libraries,
+            skip: layers.skip,
             far_cold: layers.far_cold,
             cache: layers.cache,
             release_compiler: layers.release_compiler,
@@ -408,7 +464,6 @@ impl Toolkit for Session<'_> {
             extra_inc: extra_inc.map(Path::to_path_buf),
             cx16: layers.cx16,
             share_lifted: layers.share_lifted,
-            ..crate::layers::Layers::BASE
         };
         crate::layers::compile_layers(
             self.settings,

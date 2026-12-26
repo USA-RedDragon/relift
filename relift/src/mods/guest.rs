@@ -394,6 +394,23 @@ impl relift_stage::HookMods for GuestMods {
         GuestMods::write_program_units(self, dir, bases, write_marks)
     }
 
+    fn table_c(&self, bases: &[(String, u64)]) -> Option<String> {
+        GuestMods::table_c(self, bases)
+    }
+
+    fn write_units(
+        &self,
+        dir: &Path,
+        bases: &[(String, u64)],
+        write_marks: bool,
+    ) -> Result<Vec<PathBuf>, BoxError> {
+        GuestMods::write_units(self, dir, bases, write_marks)
+    }
+
+    fn settings_c(&self) -> String {
+        GuestMods::settings_c(self)
+    }
+
     fn bundled_keys(&self) -> Vec<String> {
         GuestMods::bundled_keys(self)
     }

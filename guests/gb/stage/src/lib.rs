@@ -39,6 +39,7 @@ pub const STAGE: Stage = Stage {
     run: |tk, _, ui| run(tk, ui),
     check_original: Some(|tk| project(tk).map(drop)),
     wasi: Some(&WASI_RUNTIME),
+    wasi_command: false,
     root_module: None,
     rom_patches: Some(RomPatches {
         file: ROM_FILE,

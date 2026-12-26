@@ -39,6 +39,7 @@ pub const STAGE: Stage = Stage {
     run: |tk, _, ui| run(tk, ui),
     check_original: Some(|tk| project_rom(tk).map(drop)),
     wasi: Some(&WASI_RUNTIME),
+    wasi_command: false,
     root_module: Some(RootModule {
         module: ROM_MODULE,
         outside: "is not in the cartridge ROM; code in RAM is lifted from its copy, so no hint is added",

@@ -113,7 +113,7 @@ fn main() {
     }
     let gc = lift_hash::gc_hash(root).expect("the GameCube lifting sources can be read");
     let gc_hex: String = gc.iter().map(|b| format!("{b:02x}")).collect();
-    println!("cargo:rustc-env=RELIFT_GUEST_LIFT_HASHES=gc={hex}{gc_hex}");
+    let gc_lift_hash = format!("{hex}{gc_hex}");
     let out_dir = std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR");
     let out_dir = Path::new(&out_dir);
     let out = out_dir.join("runtime.pack");
@@ -146,6 +146,7 @@ fn main() {
     let h = lift_hash::linux_hash(root).expect("the Linux lifting sources can be read");
     let hex: String = h.iter().map(|b| format!("{b:02x}")).collect();
     println!("cargo:rustc-env=RELIFT_LIFT_HASH_LINUX={hex}");
+    println!("cargo:rustc-env=RELIFT_GUEST_LIFT_HASHES=gc={gc_lift_hash};linux={hex}");
     for c in lift_hash::switch_crates(root).expect("the Switch crates can be listed") {
         println!("cargo:rerun-if-changed=../{c}");
     }

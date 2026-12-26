@@ -3452,7 +3452,7 @@ pub fn run_build(
             None if !Path::new("relift.toml").exists() && Path::new("input.wasm").is_file() => {
                 crate::wasm_command::build(settings, ui)?;
             }
-            Some(_) if let Some(g) = guest.filter(|g| g.has_wasi()) => {
+            Some(_) if let Some(g) = guest.filter(|g| g.builds_wasi()) => {
                 g.build_wasi(settings, mods, !dev, ui)?;
             }
             Some("linux") => crate::wasm_linux::build(settings, ui)?,

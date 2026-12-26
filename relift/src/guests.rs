@@ -191,9 +191,19 @@ impl Guest {
         }
     }
 
-    /// Whether the guest builds a `wasm32-wasip1` program.
+    /// Whether the guest builds a cartridge `wasm32-wasip1` program, with
+    /// the web viewer, `--dev` and mods.
     #[must_use]
     pub fn has_wasi(&self) -> bool {
+        match &self.ops {
+            Ops::Stage(s) => s.wasi.is_some() && !s.wasi_command,
+            Ops::Cli { build_wasi, .. } => build_wasi.is_some(),
+        }
+    }
+
+    /// Whether the guest builds a `wasm32-wasip1` program of any kind.
+    #[must_use]
+    pub fn builds_wasi(&self) -> bool {
         match &self.ops {
             Ops::Stage(s) => s.wasi.is_some(),
             Ops::Cli { build_wasi, .. } => build_wasi.is_some(),

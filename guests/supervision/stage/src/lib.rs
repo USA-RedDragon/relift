@@ -40,6 +40,7 @@ pub const STAGE: Stage = Stage {
     run: |tk, args, ui| run(tk, args, ui),
     check_original: Some(|tk| check_original(tk)),
     wasi: None,
+    wasi_command: false,
     root_module: None,
     rom_patches: None,
     runtime_settings: None,

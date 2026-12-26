@@ -75,6 +75,26 @@ pub trait HookMods: Sync {
 
     /// The bundled half of the self-description's `mods` section.
     fn bundled_keys(&self) -> Vec<String>;
+
+    /// The C of the mods' hook table over the modules at `bases`, when
+    /// there are mods.
+    fn table_c(&self, bases: &[(String, u64)]) -> Option<String>;
+
+    /// Writes each mod's C into `dir` for the modules at `bases`, with the
+    /// write marks of a guest that keeps them; the files the build compiles.
+    ///
+    /// # Errors
+    ///
+    /// A file cannot be written.
+    fn write_units(
+        &self,
+        dir: &Path,
+        bases: &[(String, u64)],
+        write_marks: bool,
+    ) -> Result<Vec<PathBuf>, BoxError>;
+
+    /// The C that declares the mods' `mod.<name>` switches.
+    fn settings_c(&self) -> String;
 }
 
 /// The identity of a cartridge image, from its header.

@@ -4514,6 +4514,7 @@ dependencies = [
 name = "relift-stage"
 version = "0.0.0"
 dependencies = [
+ "relift-analyze",
  "relift-build",
  "relift-emit",
  "relift-guest",

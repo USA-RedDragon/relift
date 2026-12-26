@@ -81,6 +81,17 @@ pub fn read_program(
     Ok(bytes)
 }
 
+/// How lifted code is emitted.
+#[derive(Clone, Copy, Debug)]
+pub struct EmitSettings {
+    /// Whether returns always go through the trampoline.
+    pub trampoline: bool,
+    /// Whether a cold copy is emitted.
+    pub cold: bool,
+    /// The bytes of C per shard.
+    pub shard_bytes: usize,
+}
+
 /// How a guest checks a program bound with `--original game.program`
 /// before anything is cached: whether it checks every binding (or only a
 /// bound `game.program`), and the check.
@@ -211,6 +222,10 @@ pub struct Layers {
     pub runtime_extra: Option<RuntimeExtra>,
     /// Libraries the guest builds itself and the program links.
     pub libraries: Option<Libraries>,
+    /// Runtime files, as paths below the runtime root, that the layers do
+    /// not compile: another architecture's implementation of a file the
+    /// layer picks one of.
+    pub skip: &'static [&'static str],
 }
 
 fn no_defines(_: bool) -> Vec<String> {
@@ -248,6 +263,7 @@ impl Layers {
         file_opt: guest_opt,
         runtime_extra: None,
         libraries: None,
+        skip: &[],
     };
 
     /// The optimization of lifted code in a release build or a dev one.
@@ -635,6 +651,59 @@ pub trait Toolkit {
     /// Whether the build is the `wasm32-wasip1` program.
     fn wasi(&self) -> bool;
 
+    /// Every original bound with `--original` for this invocation, by slot.
+    fn originals(&self) -> std::collections::BTreeMap<String, PathBuf>;
+
+    /// How lifted code is emitted: whether returns always go through the
+    /// trampoline, whether a cold copy is emitted, and the bytes of C per
+    /// shard.
+    fn emit_settings(&self) -> EmitSettings;
+
+    /// The desktop entry of the program at `program` (in its folder, its
+    /// `share/applications` or the sysroot's), and whether it was found in
+    /// the sysroot.
+    fn desktop_entry(&self, program: &Path, sysroot: Option<&Path>) -> Option<(PathBuf, bool)>;
+
+    /// The file a dev program logs its lifted functions that write their own
+    /// code to, relative to the project.
+    fn interpret_log(&self) -> &'static str;
+
+    /// Moves the logged self-writing functions inside the `modules` (name,
+    /// base, size) into `relift.toml`'s `[interpret]` table; the table's
+    /// entries as guest addresses.
+    ///
+    /// # Errors
+    ///
+    /// A file cannot be read, parsed or written.
+    fn interpret_update(&self, modules: &[(String, u64, u64)]) -> Result<Vec<u64>, BoxError>;
+
+    /// The run-time code engine's static library with the CPU frontend
+    /// `feature`, for this host or the cross target, built from the
+    /// runtime root `rt` when no prebuilt one was handed over.
+    ///
+    /// # Errors
+    ///
+    /// The library cannot be found or built.
+    fn rtcode_library(&self, rt: &Path, feature: &str) -> Result<PathBuf, BoxError>;
+
+    /// The code map of `module` (hot entries `hot`, the `cold` functions)
+    /// as C with the names `(sym, hot unit, cold unit, module name)`, and
+    /// its census line.
+    ///
+    /// # Errors
+    ///
+    /// A word left a trap holds an instruction: coverage is not total.
+    fn code_map_c(
+        &self,
+        fe: &dyn relift_guest::Frontend,
+        module: &relift_guest::Module,
+        code: (
+            &std::collections::BTreeSet<u64>,
+            &[&relift_analyze::Outline],
+        ),
+        names: (&str, &str, &str, &str),
+    ) -> Result<(String, String), String>;
+
     /// The standalone command target the build is for, when it is one: the
     /// one named for this invocation, or an Android cross target's name.
     ///
@@ -807,6 +876,9 @@ pub struct Stage {
     /// The runtime of the guest's `wasm32-wasip1` program, for a guest that
     /// builds one.
     pub wasi: Option<&'static WasiRuntime<'static>>,
+    /// Whether the `wasm32-wasip1` program is a standalone release command
+    /// rather than a cartridge with the web viewer, `--dev` and mods.
+    pub wasi_command: bool,
     /// The module a stop report's target becomes a hint of, for a guest
     /// that reads hints.
     pub root_module: Option<RootModule>,

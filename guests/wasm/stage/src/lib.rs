@@ -22,6 +22,7 @@ pub const STAGE: Stage = Stage {
     run,
     check_original: None,
     wasi: None,
+    wasi_command: false,
     root_module: None,
     rom_patches: None,
     runtime_settings: None,
