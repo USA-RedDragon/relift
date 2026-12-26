@@ -146,6 +146,213 @@ TEST(a_threads_priorities_follow_its_qos_class_and_not_its_voucher)
     end(t);
 }
 
+/** @brief A host thread with a BSD record of its own (object, QoS class) that makes one ulock or psynch call. */
+typedef struct pusher {
+    pthread_t host;
+    uint64_t object;
+    uint32_t qos;
+    uint32_t nr;
+    uint64_t a[8];
+    uint64_t r[2];
+    int err;
+    atomic_int done;
+} pusher;
+
+static void *pusher_main(void *arg)
+{
+    pusher *p = arg;
+    mac_bthread *b = mac_bthread_add(p->object);
+    if (b) {
+        b->qos = p->qos;
+        mac_bthread_bind(b);
+        p->err = p->nr == 515 ? mac_sys_b_ulock(p->nr, p->a, p->r) : mac_sys_b_psynch(p->nr, p->a, p->r);
+        mac_bthread_remove(b);
+    }
+    atomic_store(&p->done, 1);
+    return NULL;
+}
+
+static void push_start(pusher *p, uint64_t object, uint32_t qos, uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2,
+                       uint64_t a3, uint64_t a4)
+{
+    memset(p, 0, sizeof *p);
+    p->object = object;
+    p->qos = qos;
+    p->nr = nr;
+    uint64_t a[8] = { a0, a1, a2, a3, a4, 0, 0, 0 };
+    memcpy(p->a, a, sizeof a);
+    CHECK_EQ(pthread_create(&p->host, NULL, pusher_main, p), 0);
+}
+
+/** @brief The calling thread's current priority as thread_info's extended flavor gives it, after waiting up to two
+ * seconds for it to become want. */
+static uint32_t pri_becomes(uint32_t want)
+{
+    uint32_t got = 0;
+    for (int i = 0; i < 2000; i++) {
+        msg m;
+        REQ(&m, MAC_NAME_THREAD, 5, 28);
+        if (call(&m, 3612) != 0 || mt_simple(&m, 3612, 0x1200u) != 0)
+            return 0;
+        got = W(&m, 40 + 4 * 10);
+        if (got == want || i == 1999)
+            break;
+        rl_sleep_ns(1000000);
+    }
+    return got;
+}
+
+TEST(a_thread_that_higher_threads_wait_on_runs_at_their_priority)
+{
+    g_c = NULL;
+    struct rl_thread *t = begin();
+    mac_bthread *b = mac_bthread_self();
+    CHECK(b != NULL);
+    b->qos = 1;
+    uint64_t l1 = mt_scratch() + 0x2000, l2 = l1 + 0x10, cw = l1 + 0x20, mx = l1 + 0x30;
+    uint32_t w1 = mac_ipc_kernel_send(MAC_KO_THREAD, 0x7101);
+    CHECK(w1 != 0);
+    *(uint32_t *)mac_host(l1) = MAC_NAME_THREAD;
+    *(uint32_t *)mac_host(l2) = w1;
+    *(uint32_t *)mac_host(cw) = 9;
+    msg m;
+    REQ(&m, MAC_NAME_THREAD, 10, 5);
+    CHECK_EQ(rc(&m, 3612), 0);
+    CHECK_EQ(W(&m, 44), 4u);
+    pusher p0, p1, p2, p3;
+    push_start(&p0, 0x7100, 0, 515, 1, cw, 9, 0, 0);
+    push_start(&p1, 0x7101, 1, 515, 2, l1, MAC_NAME_THREAD, 0, 0);
+    rl_sleep_ns(50000000);
+    CHECK_EQ(pri_becomes(4), 4u);
+    CHECK_EQ(p1.err, 0);
+    CHECK_EQ(p1.r[0], 0u);
+    CHECK_EQ(atomic_load(&p1.done), 0);
+    push_start(&p2, 0x7102, 5, 515, 2, l2, w1, 0, 0);
+    rl_sleep_ns(50000000);
+    CHECK_EQ(p2.err, 0);
+    CHECK_EQ(p2.r[0], 0u);
+    CHECK_EQ(atomic_load(&p2.done), 0);
+    CHECK_EQ(pri_becomes(37), 37u);
+    REQ(&m, MAC_NAME_THREAD, 10, 5);
+    CHECK_EQ(rc(&m, 3612), 0);
+    CHECK_EQ(W(&m, 44), 37u);
+    CHECK_EQ(W(&m, 48), 37u);
+    uint64_t a[8] = { 2 | 0x400, l2, 0, 0, 0, 0, 0, 0 }, r[2] = { 0, 0 };
+    CHECK_EQ(mac_sys_b_ulock(516, a, r), 0);
+    CHECK_EQ(pri_becomes(4), 4u);
+    pthread_join(p2.host, NULL);
+    CHECK_EQ(p2.err, 0);
+    a[0] = 2;
+    a[1] = l1;
+    CHECK_EQ(mac_sys_b_ulock(516, a, r), 0);
+    pthread_join(p1.host, NULL);
+    CHECK_EQ(p1.err, 0);
+    push_start(&p3, 0x7103, 0, 301, mx, 0x103, 0, 0x1000u + (uint64_t)mh_pid(), 0x80);
+    CHECK_EQ(pri_becomes(31), 31u);
+    uint64_t d[8] = { mx, 0x100, 0x100, 0, 0x80, 0, 0, 0 };
+    CHECK_EQ(mac_sys_b_psynch(302, d, r), 0);
+    CHECK_EQ(pri_becomes(4), 4u);
+    pthread_join(p3.host, NULL);
+    CHECK_EQ(p3.err, 0);
+    CHECK_EQ(p3.r[0], 0x103u);
+    a[0] = 1 | 0x100;
+    a[1] = cw;
+    CHECK_EQ(mac_sys_b_ulock(516, a, r), 0);
+    pthread_join(p0.host, NULL);
+    CHECK_EQ(p0.err, 0);
+    b->qos = 0;
+    end(t);
+}
+
+typedef struct {
+    mac_bthread *thread;
+    uint64_t addr;
+    uint64_t seq;
+    uint64_t owner;
+    atomic_bool entered;
+    atomic_bool returned;
+    atomic_bool release;
+    int err;
+    uint64_t result[2];
+} mutex_handoff;
+
+static void *mutex_handoff_wait(void *arg)
+{
+    mutex_handoff *w = arg;
+    mac_bthread_bind(w->thread);
+    uint64_t a[8] = { w->addr, w->seq, 0, w->owner, 0, 0, 0, 0 };
+    atomic_store(&w->entered, true);
+    w->err = mac_sys_b_psynch(301, a, w->result);
+    atomic_store(&w->returned, true);
+    while (!atomic_load(&w->release))
+        rl_sleep_ns(1000000);
+    mac_bthread_bind(NULL);
+    return NULL;
+}
+
+static void mutex_handoff_observe(atomic_bool *flag)
+{
+    for (int i = 0; i < 2000 && !atomic_load(flag); i++)
+        rl_sleep_ns(1000000);
+    CHECK(atomic_load(flag));
+}
+
+TEST(a_mutex_handoff_stops_a_waiter_with_an_unknown_owner_from_donating)
+{
+    g_c = NULL;
+    struct rl_thread *t = begin();
+    mac_bthread *current = mac_bthread_self();
+    CHECK(current != NULL);
+    current->qos = 1;
+    struct rl_thread *first = rl_thread_alloc();
+    CHECK(first != NULL);
+    uint32_t name;
+    uint64_t object;
+    CHECK(mac_thread_adopt(first, false, &name, &object));
+    mac_bthread *low = mac_bthread_add(object), *high = mac_bthread_add(0x7110);
+    CHECK(low && high);
+    low->qos = 3;
+    high->qos = 6;
+    uint64_t addr = mt_scratch() + 0x2030;
+    mutex_handoff a = { .thread = low, .addr = addr, .seq = 0x100,
+                        .owner = 0x1000u + (uint64_t)mh_pid() + current->object };
+    mutex_handoff b = { .thread = high, .addr = addr, .seq = 0x200, .owner = 0 };
+    pthread_t ta, tb;
+    CHECK_EQ(pthread_create(&ta, NULL, mutex_handoff_wait, &a), 0);
+    CHECK_EQ(pri_becomes(20), 20u);
+    CHECK_EQ(pthread_create(&tb, NULL, mutex_handoff_wait, &b), 0);
+    mutex_handoff_observe(&b.entered);
+    rl_sleep_ns(50000000);
+    uint64_t drop[8] = { addr, 0x200, 0, 0, 0, 0, 0, 0 }, r[2] = { 0, 0 };
+    CHECK_EQ(mac_sys_b_psynch(302, drop, r), 0);
+    mutex_handoff_observe(&a.returned);
+    CHECK_EQ(a.err, 0);
+    CHECK_EQ(a.result[0], 0x203u);
+    CHECK(!atomic_load(&b.returned));
+    msg m;
+    REQ(&m, name, 10, 5);
+    CHECK_EQ(rc(&m, 3612), 0);
+    CHECK_EQ(W(&m, 44), 37u);
+    drop[2] = 0x100;
+    CHECK_EQ(mac_sys_b_psynch(302, drop, r), 0);
+    mutex_handoff_observe(&b.returned);
+    CHECK_EQ(b.err, 0);
+    CHECK_EQ(b.result[0], 0x203u);
+    REQ(&m, name, 10, 5);
+    CHECK_EQ(rc(&m, 3612), 0);
+    uint32_t after = W(&m, 44);
+    atomic_store(&a.release, true);
+    atomic_store(&b.release, true);
+    CHECK_EQ(pthread_join(ta, NULL), 0);
+    CHECK_EQ(pthread_join(tb, NULL), 0);
+    mac_bthread_remove(high);
+    mac_bthread_remove(low);
+    mac_thread_release(object);
+    rl_thread_free(first);
+    end(t);
+    CHECK_EQ(after, 20u);
+}
+
 TEST(thread_get_state_of_the_calling_thread_reads_its_registers)
 {
     g_c = NULL;

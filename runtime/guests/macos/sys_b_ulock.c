@@ -139,6 +139,17 @@ static int result(int err, uint32_t flags, int64_t value, uint64_t r[2])
     return err;
 }
 
+/** @brief Points every waiter left on q at the lock's new owner, as the owner's turnstile moves with the lock. */
+static void follow_owner(const queue *q)
+{
+    uint32_t qi = qidx(q);
+    for (int i = 0; i < WAITERS; i++) {
+        const waiter *w = &g_w[i];
+        if (w->used && !w->woken && w->queue == qi)
+            mac_bthread_wait_for(w->thread, q->has_owner, q->owner);
+    }
+}
+
 static int wait(uint32_t op, uint64_t addr, uint64_t value, uint64_t timeout_ns, uint64_t r[2])
 {
     uint8_t opcode = (uint8_t)(op & D_UL_OPCODE_MASK);
@@ -231,6 +242,8 @@ static int wait(uint32_t op, uint64_t addr, uint64_t value, uint64_t timeout_ns,
         return result(E_NOMEM, flags, left, r);
     }
     *w = (waiter){ .used = true, .queue = qidx(q), .thread = self ? self->object : 0, .seq = ++g_seq };
+    if (owned)
+        follow_owner(q);
     int64_t end = left_ns >= 0 ? (int64_t)rl_clock_ns() + left_ns : 0;
     while (!w->woken) {
         int64_t rest = -1;
@@ -244,6 +257,8 @@ static int wait(uint32_t op, uint64_t addr, uint64_t value, uint64_t timeout_ns,
         mac_cond_wait(&g_cond, &g_lock, rest);
     }
     w->used = false;
+    if (owned)
+        mac_bthread_wait_for(w->thread, false, 0);
     uint32_t left = leave(q);
     mac_lock_drop(&g_lock);
     return result(err, flags, left, r);
@@ -326,6 +341,8 @@ static int wake(uint32_t op, uint64_t addr, uint64_t wake_value, uint64_t r[2])
         } else if (owned) {
             q->has_owner = false;
         }
+        if (owned)
+            follow_owner(q);
     }
     if (!err)
         mac_cond_wake(&g_cond);

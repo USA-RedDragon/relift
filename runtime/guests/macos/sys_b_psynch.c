@@ -13,6 +13,7 @@
 #include "bsync.h"
 #include "mac_priv.h"
 #include "mach_ipc.h"
+#include "mhost.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -328,6 +329,8 @@ static int32_t queue_find_seq(const kwq *k, int qi, uint32_t seq)
     return NONE;
 }
 
+/** @brief Ends waiter i's wait on k with ret. A mutex's waiters left behind now wait for the thread granted, as xnu
+ * moves the mutex's owner (and the turnstile push) to it. */
 static void grant(kwq *k, int qi, int32_t i, uint32_t ret)
 {
     elem *e = &g_el[i];
@@ -335,6 +338,10 @@ static void grant(kwq *k, int qi, int32_t i, uint32_t ret)
     e->ret = ret;
     e->woken = true;
     mac_cond_wake(&e->cond);
+    if (k->type == T_MTX)
+        for (int32_t at = k->q[qi].head; at != NONE; at = g_el[at].next)
+            if (g_el[at].state == W_WAIT)
+                mac_bthread_wait_for(g_el[at].thread, true, e->thread);
 }
 
 static void clear_prepost(kwq *k)
@@ -545,7 +552,17 @@ static int mutexdrop(uint64_t addr, uint32_t mgen, uint32_t ugen, uint32_t flags
     return 0;
 }
 
-static int mutexwait(uint64_t addr, uint32_t mgen, uint32_t ugen, uint32_t flags, uint64_t r[2])
+/** @brief The Mach thread object of the thread whose thread_selfid is tid, or false for a tid that names none. */
+static bool owner_of(uint64_t tid, uint64_t *object)
+{
+    uint64_t base = 0x1000u + (uint64_t)mh_pid();
+    if (tid < base || !mac_bthread_find(tid - base))
+        return false;
+    *object = tid - base;
+    return true;
+}
+
+static int mutexwait(uint64_t addr, uint32_t mgen, uint32_t ugen, uint64_t tid, uint32_t flags, uint64_t r[2])
 {
     bool firstfit = (flags & D_MTX_POLICY_MASK) == D_MTX_FIRSTFIT;
     uint32_t lseq = mgen & D_PTHRW_COUNT;
@@ -569,7 +586,13 @@ static int mutexwait(uint64_t addr, uint32_t mgen, uint32_t ugen, uint32_t flags
         return 0;
     }
     int32_t i;
+    mac_bthread *self = mac_bthread_self();
+    uint64_t owner = 0;
+    if (self && owner_of(tid, &owner))
+        mac_bthread_wait_for(self->object, true, owner);
     err = block(k, Q_WRITE, mgen, firstfit, -1, false, &i);
+    if (self)
+        mac_bthread_wait_for(self->object, false, 0);
     if (!err)
         r[0] = g_el[i].ret & ~(uint32_t)D_RWL_MTX_WAIT;
     if (i != NONE)
@@ -1066,7 +1089,7 @@ int mac_sys_b_psynch(uint32_t nr, const uint64_t a[8], uint64_t r[2])
         err = E_NOTSUP;
         break;
     case 301:
-        err = mutexwait(a[0], (uint32_t)a[1], (uint32_t)a[2], (uint32_t)a[4], r);
+        err = mutexwait(a[0], (uint32_t)a[1], (uint32_t)a[2], a[3], (uint32_t)a[4], r);
         break;
     case 302:
         err = mutexdrop(a[0], (uint32_t)a[1], (uint32_t)a[2], (uint32_t)a[4], r);

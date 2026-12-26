@@ -109,6 +109,60 @@ void mac_bthread_reset(void)
     t_self = NULL;
 }
 
+void mac_bthread_wait_for(uint64_t object, bool waits, uint64_t owner)
+{
+    bt_lock(&g_lock);
+    for (int i = 0; i < THREADS; i++)
+        if (g_threads[i].used && g_threads[i].object == object) {
+            g_threads[i].waits = waits && owner != object;
+            g_threads[i].waits_for = owner;
+            break;
+        }
+    bt_unlock(&g_lock);
+}
+
+/**
+ * @brief The scheduler priority the Mac gives a thread of QoS class qos in an ordinary process (oracle vsched1.c to
+ * vsched6.c on Mac14,3, macOS 26.4.1, arm64 and x86_64 under Rosetta): 4 for maintenance and background, 20 for
+ * utility, 31 for default or none, 37 for user initiated and user interactive (a process that is no foreground app).
+ * Vouchers change none of it, adopted or carried in messages, and a message gives its receiver no boost.
+ */
+static uint32_t qos_pri(uint32_t qos)
+{
+    static const uint8_t pri[7] = { 31, 4, 4, 20, 31, 37, 37 };
+    return qos < 7 ? pri[qos] : 31;
+}
+
+/** @brief mac_bthread_pri with the table's lock held and hops links of the chain still allowed. */
+static uint32_t pri_locked(uint64_t object, int hops)
+{
+    uint32_t best = 31;
+    for (int i = 0; i < THREADS; i++)
+        if (g_threads[i].used && g_threads[i].object == object) {
+            best = qos_pri(g_threads[i].qos);
+            break;
+        }
+    if (hops == 0)
+        return best;
+    for (int i = 0; i < THREADS; i++) {
+        const mac_bthread *w = &g_threads[i];
+        if (!w->used || !w->waits || w->waits_for != object || w->object == object)
+            continue;
+        uint32_t p = pri_locked(w->object, hops - 1);
+        if (p > best)
+            best = p;
+    }
+    return best;
+}
+
+uint32_t mac_bthread_pri(uint64_t object)
+{
+    bt_lock(&g_lock);
+    uint32_t p = pri_locked(object, 10);
+    bt_unlock(&g_lock);
+    return p;
+}
+
 mac_bthread *mac_bthread_self(void)
 {
     if (!t_self) {

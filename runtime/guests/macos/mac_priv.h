@@ -138,17 +138,20 @@ int mac_sys_b_at(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
 struct mac_worker;
 
 /** @brief A guest thread's BSD state (sys_b_proc.c): its Mach thread object, cancellation flags (xnu's UT_* bits),
- * override identity, QoS class and, for a workqueue thread, its worker (sys_b_workq.c). */
+ * override identity, QoS class, the thread it waits for while it waits on an owned lock or a join, and, for a
+ * workqueue thread, its worker (sys_b_workq.c). */
 typedef struct mac_bthread {
     bool used;
     bool assumed;
     bool abort_pending;
+    bool waits;
     uint32_t flags;
     uint32_t uid;
     uint32_t gid;
     uint32_t port;
     uint32_t qos;
     uint64_t object;
+    uint64_t waits_for;
     struct mac_worker *worker;
 } mac_bthread;
 
@@ -164,6 +167,15 @@ void mac_bthread_bind(mac_bthread *t);
 void mac_bthread_remove(mac_bthread *t);
 /** @brief Empties the table, as a new process has it. */
 void mac_bthread_reset(void);
+/** @brief Records that the thread whose object is object waits for the thread owner (the owner of a lock it waits on,
+ * or the thread it joins), or with waits false that it waits for none. */
+void mac_bthread_wait_for(uint64_t object, bool waits, uint64_t owner);
+/**
+ * @brief The scheduler priority of the thread whose object is object: its QoS class's, raised to the highest of the
+ * threads that wait for it, directly or through a chain of owners at most 10 long, as xnu's turnstiles push (oracle
+ * vsched7.c on Mac14,3, macOS 26.4.1).
+ */
+uint32_t mac_bthread_pri(uint64_t object);
 
 /** @brief Identity, cancellation, memory level, thread time and clock discipline calls (sys_b_proc.c): 78 for a
  * number it does not take. */

@@ -1035,18 +1035,6 @@ static uint32_t qos_of(const thr *e)
     return b ? b->qos : 0;
 }
 
-/**
- * @brief The scheduler priority the Mac gives a thread of QoS class qos in an ordinary process (oracle vsched1.c to
- * vsched6.c on Mac14,3, macOS 26.4.1, arm64 and x86_64 under Rosetta): 4 for maintenance and background, 20 for
- * utility, 31 for default or none, 37 for user initiated and user interactive (a process that is no foreground app).
- * Vouchers change none of it, adopted or carried in messages, and a message gives its receiver no boost.
- */
-static uint32_t qos_pri(uint32_t qos)
-{
-    static const uint8_t pri[7] = { 31, 4, 4, 20, 31, 37, 37 };
-    return qos < 7 ? pri[qos] : 31;
-}
-
 /** @brief The thread's CPU times in microseconds: the calling thread's from the host, 0 for any other. */
 static void times_of(const treq *r, uint64_t *user, uint64_t *sys)
 {
@@ -1071,7 +1059,7 @@ static uint32_t thread_info(treq *r)
     memset(w, 0, sizeof w);
     uint64_t user = 0, sys = 0;
     times_of(r, &user, &sys);
-    uint32_t pri = qos_pri(qos_of(r->e));
+    uint32_t pri = mac_bthread_pri((uint64_t)(r->e - g_thr));
     lock();
     thr *e = r->e;
     bool stopped = atomic_load(&e->in_trap) || e->parked;
