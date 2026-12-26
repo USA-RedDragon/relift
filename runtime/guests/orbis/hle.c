@@ -296,7 +296,10 @@ static int start(const rl_orbis_program *p)
         w[1 + i] = strs[i];
     if (!rl_orbis_write(block, w, words * 8))
         return 64 + 8;
-    c->r[RL_X64_RSP] = block;
+    uint64_t no_return = 0;
+    if (!rl_orbis_write(block - 8, &no_return, 8))
+        return 64 + 8;
+    c->r[RL_X64_RSP] = block - 8;
     c->r[RL_X64_RDI] = block;
     c->r[RL_X64_RDX] = 0;
     int rc = rl_x64_start_guest(c, rl_orbis_mem(), p->entry);
