@@ -108,6 +108,14 @@ function relift_mask_load(vl, eb, a, mask) = match vl {
 $relift patch dispatch_vex_0f38_arith let data : ymmword = read_mem(m); ==> let data : ymmword = relift_mask_load(256, if op == 44 then 32 else 64, seg_linear(m, 32), mask);
 $relift patch dispatch_vex_0f38_arith let data : xmmword = read_mem(m); ==> let data : xmmword = relift_mask_load(128, if op == 44 then 32 else 64, seg_linear(m, 16), mask);
 
+$relift patch dispatch_vex_0f3a let src : ymmword = decode_vex_src(256, src2); ==> let src = decode_vex_src(vl, src2);
+$relift patch dispatch_vex_0f3a src[(lane_base + sel * 64 + 63)..(lane_base + sel * 64)] ==> velem(64, src[(lane_base + 127)..lane_base], sel)
+$relift patch dispatch_vex_0f38_arith write_simd(vl, dst, read_mem(m)) ==> write_simd(vl, dst, read_mem(vl, m))
+$relift patch dispatch_vex_0f38_arith var result : ymmword = zeros();\n            foreach (i from 0 to 3) {\n              if mask[(i * 64 + 63)] == 0b1 then\n                result[(i * 64 + 63) .. (i * 64)] = read_mem(64, a + to_bits(64, i * 8))\n            }; ==> let result = relift_mask_load(256, 64, a, mask);
+$relift patch dispatch_vex_0f38_arith var result : xmmword = zeros();\n            foreach (i from 0 to 1) {\n              if mask[(i * 64 + 63)] == 0b1 then\n                result[(i * 64 + 63) .. (i * 64)] = read_mem(64, a + to_bits(64, i * 8))\n            }; ==> let result = relift_mask_load(128, 64, a, mask);
+$relift patch dispatch_vex_0f38_arith var result : ymmword = zeros();\n            foreach (i from 0 to 7) {\n              if mask[(i * 32 + 31)] == 0b1 then\n                result[(i * 32 + 31) .. (i * 32)] = read_mem(32, a + to_bits(64, i * 4))\n            }; ==> let result = relift_mask_load(256, 32, a, mask);
+$relift patch dispatch_vex_0f38_arith var result : xmmword = zeros();\n            foreach (i from 0 to 3) {\n              if mask[(i * 32 + 31)] == 0b1 then\n                result[(i * 32 + 31) .. (i * 32)] = read_mem(32, a + to_bits(64, i * 4))\n            }; ==> let result = relift_mask_load(128, 32, a, mask);
+
 val __X86Decode : bits(32) -> unit
 
 scattered function __X86Decode

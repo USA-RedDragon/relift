@@ -2497,6 +2497,8 @@ pub enum Encoding {
     OpV0f3828,
     /// `OpV0f3829`.
     OpV0f3829,
+    /// `OpV0f382A`.
+    OpV0f382A,
     /// `OpV0f382B`.
     OpV0f382B,
     /// `OpV0f382C`.
@@ -2691,6 +2693,8 @@ pub enum Encoding {
     OpV0f388A,
     /// `OpV0f388B`.
     OpV0f388B,
+    /// `OpV0f388C`.
+    OpV0f388C,
     /// `OpV0f388D`.
     OpV0f388D,
     /// `OpV0f388E`.
@@ -2911,6 +2915,8 @@ pub enum Encoding {
     OpV0f3a03,
     /// `OpV0f3a04`.
     OpV0f3a04,
+    /// `OpV0f3a05`.
+    OpV0f3a05,
     /// `OpV0f3a06`.
     OpV0f3a06,
     /// `OpV0f3a07`.

@@ -68,8 +68,8 @@ const FLAGS: u64 = 0xCD5;
 /// Each class's lifted-vector count at the last change.
 const FLOORS: &[(&str, usize)] = &[
     ("avx-int", 6088),
-    ("avx-move", 2464),
-    ("avx-mask", 480),
+    ("avx-move", 2672),
+    ("avx-mask", 640),
     ("avx-fma", 0),
     ("sse42-str", 3072),
     ("x87-env", 16),
