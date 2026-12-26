@@ -134,7 +134,7 @@ uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
     pthread_mutex_lock(&g_submit);
     if (!g_agc)
         rl_orbis_stop("orbis-agc", "submission outside a gfx10 program");
-    rl_orbis_pm4_callbacks cb = { .dispatch = agc_dispatch, .draw = agc_draw };
+    rl_orbis_pm4_callbacks cb = { .flip = rl_orbis_videoout_command_flip, .dispatch = agc_dispatch, .draw = agc_draw };
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
     if (!p)
         rl_orbis_stop("orbis-agc", "cannot allocate command processor");
@@ -442,11 +442,11 @@ static int run_program(void *arg)
     if (p->gfx10)
         rl_orbis_videoout_title(p->name);
     int r = start(p);
+    if (p->gfx10)
+        rl_orbis_videoout_reset();
     pthread_mutex_lock(&g_submit);
     g_agc = NULL;
     pthread_mutex_unlock(&g_submit);
-    if (p->gfx10)
-        rl_orbis_videoout_reset();
     rl_orbis_equeue_reset();
     rl_orbis_fs_reset();
     rl_orbis_user_service_reset();

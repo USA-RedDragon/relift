@@ -40,6 +40,8 @@ static pthread_mutex_t port_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t subscription_lock = PTHREAD_MUTEX_INITIALIZER;
 static video_subscription *subscriptions;
 static pthread_cond_t port_change = PTHREAD_COND_INITIALIZER;
+/** @brief Last process teardown epoch, retained after clearing the port. */
+static uint64_t shutdown_generation;
 static struct {
     pthread_t worker;
     bool started, shutdown, open, registered;
@@ -245,6 +247,7 @@ void rl_orbis_videoout_reset(void)
     pthread_mutex_lock(&port_lock);
     port.open = false;
     port.shutdown = true;
+    shutdown_generation = port.generation;
     pthread_cond_broadcast(&port_change);
     pthread_mutex_unlock(&port_lock);
     clear_subscriptions();
@@ -253,6 +256,7 @@ void rl_orbis_videoout_reset(void)
         pthread_join(port.worker, NULL);
     pthread_mutex_lock(&port_lock);
     memset(&port, 0, sizeof port);
+    port.generation = shutdown_generation;
     pthread_mutex_unlock(&port_lock);
 }
 
@@ -361,25 +365,47 @@ uint64_t h_sceVideoOutRegisterBuffers2(rl_orbis_call *k)
     return 0;
 }
 
-uint64_t h_sceVideoOutSubmitFlip(rl_orbis_call *k)
+static uint32_t queue_flip(uint64_t handle, uint32_t index, uint64_t marker, bool command)
 {
-    uint32_t index = (uint32_t)k->a[1];
-    if ((uint32_t)k->a[2] != 1)
-        rl_orbis_stop("orbis-videoout", "sceVideoOutSubmitFlip: unsupported flip mode %u", (uint32_t)k->a[2]);
     pthread_mutex_lock(&port_lock);
-    if (!active_handle(k->a[0]) || index >= MAX_BUFFERS || !port.buffers[index].addr) {
+    uint64_t generation = port.generation;
+    if (!active_handle(handle) || index >= MAX_BUFFERS || !port.buffers[index].addr) {
         pthread_mutex_unlock(&port_lock);
-        rl_orbis_stop("orbis-videoout", "sceVideoOutSubmitFlip: closed port or unregistered buffer");
+        rl_orbis_stop("orbis-videoout", "%s: closed port or unregistered buffer", command ? "AGC command-buffer flip" : "sceVideoOutSubmitFlip");
+    }
+    if (command) {
+        while (port.flip_count == MAX_FLIPS && !port.shutdown && active_handle(handle) && port.generation == generation)
+            pthread_cond_wait(&port_change, &port_lock);
+        if (generation <= shutdown_generation) {
+            pthread_mutex_unlock(&port_lock);
+            return 0;
+        }
+        if (!active_handle(handle) || port.generation != generation) {
+            pthread_mutex_unlock(&port_lock);
+            rl_orbis_stop("orbis-videoout", "AGC command-buffer flip: output closed while waiting for a free slot");
+        }
     }
     if (port.flip_count == MAX_FLIPS) {
         pthread_mutex_unlock(&port_lock);
         return 0x80290012u;
     }
     uint32_t tail = (port.flip_head + port.flip_count) % MAX_FLIPS;
-    port.flips[tail] = (video_flip){ k->a[3], index };
+    port.flips[tail] = (video_flip){ marker, index };
     ++port.flip_count;
     pthread_mutex_unlock(&port_lock);
     return 0;
+}
+
+uint32_t rl_orbis_videoout_command_flip(uint32_t index, uint64_t marker)
+{
+    return queue_flip(PRIMARY_HANDLE, index, marker, true);
+}
+
+uint64_t h_sceVideoOutSubmitFlip(rl_orbis_call *k)
+{
+    if ((uint32_t)k->a[2] != 1)
+        rl_orbis_stop("orbis-videoout", "sceVideoOutSubmitFlip: unsupported flip mode %u", (uint32_t)k->a[2]);
+    return queue_flip(k->a[0], (uint32_t)k->a[1], k->a[3], false);
 }
 
 uint64_t h_sceVideoOutGetFlipStatus(rl_orbis_call *k)

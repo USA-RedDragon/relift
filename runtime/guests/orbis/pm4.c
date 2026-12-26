@@ -11,6 +11,7 @@
  * chain bit: a chained buffer replaces the rest of the current one, so the
  * walk jumps to it in place (no recursion, no depth) and counts the hops.
  */
+#include "agc_flip.h"
 #include "pm4.h"
 
 #include "orbis.h"
@@ -249,6 +250,15 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
         if (!p->read(addr + 4, p->body, (size_t)k.count * 4))
             return rl_orbis_pm4_fail(p, &k, "the body of opcode %#" PRIx32 " is not mapped", k.opcode);
         k.body = p->body;
+        if (rl_orbis_agc_flip_starts(p, &k)) {
+            if (!rl_orbis_agc_flip_decode(p, &k, end))
+                return false;
+            addr += RL_ORBIS_AGC_FLIP_DWORDS * 4u;
+            p->packets += 4;
+            continue;
+        }
+        if (rl_orbis_agc_flip_waits_on_label(p, &k))
+            return rl_orbis_pm4_fail(p, &k, "AGC flip release-label wait is not implemented");
         rl_orbis_pm4_handler *h = p->profile->handlers[k.opcode];
         if (!h)
             return rl_orbis_pm4_fail(p, &k, "opcode %#" PRIx32 " in profile %s", k.opcode, p->profile->name);

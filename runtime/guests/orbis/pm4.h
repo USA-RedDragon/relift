@@ -175,6 +175,7 @@ typedef struct rl_orbis_pm4_profile {
 /** @brief Where draws and dispatches go; the state passed is the register file at the packet. */
 typedef struct rl_orbis_pm4_callbacks {
     void *user;
+    uint32_t (*flip)(uint32_t index, uint64_t marker);
     bool (*draw)(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
     bool (*dispatch)(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d);
     /** @brief The GPU clock counter an end-of-pipe timestamp writes; NULL when the runtime has none. */
