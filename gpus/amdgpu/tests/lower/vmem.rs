@@ -282,6 +282,22 @@ fn runtime_wave_rejects_unsupported_modes_and_shared_state() {
 }
 
 #[test]
+fn runtime_wave_reports_unresolved_register_jumps() {
+    let o = relift_gpu_amdgpu::lower::Options::compute_wave(10, [32, 1, 1], 0, 0);
+    for (op, name) in [(32, "S_SETPC_B64"), (33, "S_SWAPPC_B64")] {
+        let jump = sop1(op, if op == 32 { 0 } else { 16 }, 8);
+        for p in [jump.clone(), [jump.clone(), sopp(1, 0)].concat()] {
+            let err = lower_with(&p, &o).unwrap_err().to_string();
+            assert!(
+                err.contains(name) && err.contains("unresolved register jump"),
+                "{err}"
+            );
+        }
+        spirv_val(&lower_with(&[sopp(2, 1), jump, sopp(1, 0)].concat(), &o).unwrap());
+    }
+}
+
+#[test]
 fn runtime_wave_checks_only_reachable_exits() {
     let o = relift_gpu_amdgpu::lower::Options::compute_wave(0, [1, 1, 1], 0, 0);
     let code = [sopp(2, 1), sopp(1, 0), sopp(2, -2)].concat();

@@ -1008,6 +1008,9 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
             if std::mem::replace(&mut live[k], true) {
                 continue;
             }
+            if matches!(i.name(), "S_SETPC_B64" | "S_SWAPPC_B64") {
+                return unsupported(i, "unresolved register jump");
+            }
             if is_branch(i.name()) {
                 todo.push(target(p, &starts, len, k)?);
             }
