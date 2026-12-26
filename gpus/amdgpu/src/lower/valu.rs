@@ -136,7 +136,8 @@ impl Tx {
         } else {
             op::CONVERT_U_TO_F
         };
-        let r = self.m.emit(o, self.f32t, &[a]);
+        let f32t = self.m.t_f32();
+        let r = self.m.emit(o, f32t, &[a]);
         self.u(r)
     }
 
@@ -352,7 +353,8 @@ impl Tx {
                 let hi = self.m.c_i32(320);
                 let n = self.ext(self.i32t, glsl::S_CLAMP, &[n, lo, hi]);
                 let fa = self.f(a);
-                let r = self.ext(self.f32t, glsl::LDEXP, &[fa, n]);
+                let f32t = self.m.t_f32();
+                let r = self.ext(f32t, glsl::LDEXP, &[fa, n]);
                 self.u(r)
             }
             "V_MUL_I32_I24" | "V_MUL_U32_U24" => {

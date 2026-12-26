@@ -400,6 +400,12 @@ impl Module {
     pub fn t_f16(&mut self) -> u32 {
         self.ty(op::TYPE_FLOAT, &[16])
     }
+    /// Whether any lowering, including a shared helper, has declared
+    /// `OpTypeFloat 32`. Unlike [`Module::t_f32`], this never creates it.
+    pub fn has_f32(&self) -> bool {
+        self.cache
+            .contains_key([u32::from(op::TYPE_FLOAT), 32].as_slice())
+    }
     pub fn t_f32(&mut self) -> u32 {
         self.ty(op::TYPE_FLOAT, &[32])
     }

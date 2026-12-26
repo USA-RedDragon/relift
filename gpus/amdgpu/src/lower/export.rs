@@ -82,11 +82,8 @@ impl Tx {
         if let Some(&v) = self.outputs.get(&tgt) {
             return Ok(Some(v));
         }
-        let ty = if scalar {
-            self.f32t
-        } else {
-            self.m.t_vec(self.f32t, 4)
-        };
+        let f32t = self.m.t_f32();
+        let ty = if scalar { f32t } else { self.m.t_vec(f32t, 4) };
         let v = self.io_var(STORAGE_OUTPUT, ty, loc, builtin);
         self.outputs.insert(tgt, v);
         Ok(Some(v))
@@ -122,7 +119,8 @@ impl Tx {
                         let p = if scalar {
                             var
                         } else {
-                            let pt = t.m.t_ptr(STORAGE_OUTPUT, t.f32t);
+                            let f32t = t.m.t_f32();
+                            let pt = t.m.t_ptr(STORAGE_OUTPUT, f32t);
                             let k = t.cu(c);
                             t.m.emit(op::ACCESS_CHAIN, pt, &[var, k])
                         };
@@ -177,7 +175,8 @@ impl Tx {
         if let Some(&v) = self.attrs.get(&a) {
             return v;
         }
-        let v4 = self.m.t_vec(self.f32t, 4);
+        let f32t = self.m.t_f32();
+        let v4 = self.m.t_vec(f32t, 4);
         let arr = self.m.t_array(v4, 3);
         let v = self.io_var(STORAGE_INPUT, arr, Some(a), None);
         self.m.deco(v, DECO_PER_VERTEX, &[]);
@@ -203,20 +202,21 @@ impl Tx {
             let at = self.opk(op::I_ADD, k, KAT_PARAM + (a * 4 + c) * 3 + sel);
             return self.load_at(at);
         }
+        let f32t = self.m.t_f32();
         let var = self.attr_var(a);
-        let pt = self.m.t_ptr(STORAGE_INPUT, self.f32t);
+        let pt = self.m.t_ptr(STORAGE_INPUT, f32t);
         let ck = self.cu(c);
         let vert = |t: &mut Tx, k: u32| {
             let kk = t.cu(k);
             let p = t.m.emit(op::ACCESS_CHAIN, pt, &[var, kk, ck]);
-            t.m.emit(op::LOAD, t.f32t, &[p])
+            t.m.emit(op::LOAD, f32t, &[p])
         };
         let p0 = vert(self, 0);
         if sel == 0 {
             return self.u(p0);
         }
         let pk = vert(self, sel);
-        let d = self.m.emit(op::F_SUB, self.f32t, &[pk, p0]);
+        let d = self.m.emit(op::F_SUB, f32t, &[pk, p0]);
         self.m.deco(d, DECO_NO_CONTRACTION, &[]);
         self.u(d)
     }
@@ -285,7 +285,8 @@ impl Tx {
                     )));
                 }
             };
-            let v3 = self.m.t_vec(self.f32t, 3);
+            let f32t = self.m.t_f32();
+            let v3 = self.m.t_vec(f32t, 3);
             let var = self.io_var(STORAGE_INPUT, v3, None, Some(builtin));
             if let Some(d) = deco {
                 self.m.deco(var, d, &[]);
@@ -294,11 +295,11 @@ impl Tx {
                 }
             }
             self.barycentric = true;
-            let pt = self.m.t_ptr(STORAGE_INPUT, self.f32t);
+            let pt = self.m.t_ptr(STORAGE_INPUT, f32t);
             for k in 1..3 {
                 let kk = self.cu(k);
                 let p = self.m.emit(op::ACCESS_CHAIN, pt, &[var, kk]);
-                let w = self.m.emit(op::LOAD, self.f32t, &[p]);
+                let w = self.m.emit(op::LOAD, f32t, &[p]);
                 let w = self.u(w);
                 self.set_vreg(next + k - 1, zero, w);
             }

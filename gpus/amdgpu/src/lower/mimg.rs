@@ -221,11 +221,12 @@ impl Tx {
     /// 2 ClampLastTexel, 3 MirrorOnceLastTexel).
     fn texel_index(&mut self, c: u32, size: u32, unnorm: u32, mode: u32) -> u32 {
         let fc = self.f(c);
-        let fs = self.m.emit(op::CONVERT_U_TO_F, self.f32t, &[size]);
-        let scaled = self.m.emit(op::F_MUL, self.f32t, &[fc, fs]);
+        let f32t = self.m.t_f32();
+        let fs = self.m.emit(op::CONVERT_U_TO_F, f32t, &[size]);
+        let scaled = self.m.emit(op::F_MUL, f32t, &[fc, fs]);
         self.m.deco(scaled, super::tx::DECO_NO_CONTRACTION, &[]);
-        let x = self.m.select(self.f32t, unnorm, fc, scaled);
-        let fl = self.ext(self.f32t, glsl::FLOOR, &[x]);
+        let x = self.m.select(f32t, unnorm, fc, scaled);
+        let fl = self.ext(f32t, glsl::FLOOR, &[x]);
         let bits = self.u(fl);
         let i = self.m.f32_to_int_sat(self.glsl, bits, true);
         let two = self.opk(op::SHIFT_LEFT_LOGICAL, size, 1);

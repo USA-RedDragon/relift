@@ -64,7 +64,6 @@ pub(super) struct Tx {
     pub u32t: u32,
     pub i32t: u32,
     pub u64t: u32,
-    pub f32t: u32,
     pub boolt: u32,
     /// The known-answer form, else the graphics form.
     pub kat: bool,
@@ -112,7 +111,6 @@ impl Tx {
         let u32t = m.t_u32();
         let i32t = m.t_i32();
         let u64t = m.t_u64();
-        let f32t = m.t_f32();
         let boolt = m.t_bool();
         let len = m.c_u32(KAT_WORDS);
         let arr = m.id();
@@ -157,7 +155,6 @@ impl Tx {
             u32t,
             i32t,
             u64t,
-            f32t,
             boolt,
             kat: o.known_answer,
             stage: o.stage,
@@ -377,7 +374,8 @@ impl Tx {
     }
 
     pub fn f(&mut self, bits: u32) -> u32 {
-        self.m.bitcast(self.f32t, bits)
+        let f32t = self.m.t_f32();
+        self.m.bitcast(f32t, bits)
     }
 
     pub fn u(&mut self, f: u32) -> u32 {
@@ -393,7 +391,8 @@ impl Tx {
     pub fn farith(&mut self, o: u16, a: u32, b: u32) -> u32 {
         let fa = self.f(a);
         let fb = self.f(b);
-        let r = self.m.emit(o, self.f32t, &[fa, fb]);
+        let f32t = self.m.t_f32();
+        let r = self.m.emit(o, f32t, &[fa, fb]);
         self.m.deco(r, DECO_NO_CONTRACTION, &[]);
         self.u(r)
     }
@@ -401,7 +400,8 @@ impl Tx {
     /// GLSL.std.450 `e` of one float on bits.
     pub fn fext(&mut self, e: u32, a: u32) -> u32 {
         let fa = self.f(a);
-        let r = self.ext(self.f32t, e, &[fa]);
+        let f32t = self.m.t_f32();
+        let r = self.ext(f32t, e, &[fa]);
         self.u(r)
     }
 
@@ -410,7 +410,8 @@ impl Tx {
         let fa = self.f(a);
         let fb = self.f(b);
         let fc = self.f(c);
-        let r = self.ext(self.f32t, relift_gpu_nv::spirv::glsl::FMA, &[fa, fb, fc]);
+        let f32t = self.m.t_f32();
+        let r = self.ext(f32t, relift_gpu_nv::spirv::glsl::FMA, &[fa, fb, fc]);
         self.u(r)
     }
 
@@ -763,13 +764,11 @@ impl Tx {
             inst(&mut pro, op::STORE, &[v, z]);
         }
         self.m.body.splice(splice_at..splice_at, pro);
-        let mut caps = vec![
-            CAP_SHADER,
-            CAP_INT64,
-            CAP_DENORM_PRESERVE,
-            CAP_SZINP,
-            CAP_RTE,
-        ];
+        let mut caps = vec![CAP_SHADER, CAP_INT64];
+        let float = self.m.has_f32();
+        if float {
+            caps.extend([CAP_DENORM_PRESERVE, CAP_SZINP, CAP_RTE]);
+        }
         if self.sample_rate {
             caps.push(CAP_SAMPLE_RATE_SHADING);
         }
@@ -818,8 +817,10 @@ impl Tx {
             }
             _ => {}
         }
-        for mode in [MODE_DENORM_PRESERVE, MODE_SZINP, MODE_RTE] {
-            inst(&mut self.m.modes, op::EXECUTION_MODE, &[main, mode, 32]);
+        if float {
+            for mode in [MODE_DENORM_PRESERVE, MODE_SZINP, MODE_RTE] {
+                inst(&mut self.m.modes, op::EXECUTION_MODE, &[main, mode, 32]);
+            }
         }
         self.m.finish()
     }

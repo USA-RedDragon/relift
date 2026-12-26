@@ -12,3 +12,43 @@ mod salu;
 mod smem;
 mod valu;
 mod vmem;
+
+#[test]
+fn float_controls_follow_the_emitted_types() {
+    use common::*;
+    use relift_gpu_nv::spirv::op;
+
+    for (program, float) in [
+        (prog(&[vop2(3, 5, v(2), 3)]), true),
+        (prog(&[vop1(7, 6, v(2))]), true),
+        (
+            prog(&[vop1(1, 4, 242), global(28, 0, 2, 4, NULL, 0)]),
+            false,
+        ),
+    ] {
+        let module = lower_with(&program, &options()).unwrap();
+        spirv_val(&module);
+        let mut words = &module[5..];
+        let mut caps = Vec::new();
+        let mut modes = Vec::new();
+        while !words.is_empty() {
+            let (ins, rest) = words.split_at((words[0] >> 16) as usize);
+            match ins[0] as u16 {
+                op::CAPABILITY if matches!(ins[1], 4464 | 4466 | 4467) => caps.push(ins[1]),
+                op::EXECUTION_MODE if matches!(ins[2], 4459 | 4461 | 4462) => {
+                    assert_eq!(ins[3], 32);
+                    modes.push(ins[2]);
+                }
+                _ => {}
+            }
+            words = rest;
+        }
+        if float {
+            assert_eq!(caps, [4464, 4466, 4467]);
+            assert_eq!(modes, [4459, 4461, 4462]);
+        } else {
+            assert!(caps.is_empty(), "integer program requested {caps:?}");
+            assert!(modes.is_empty());
+        }
+    }
+}
