@@ -81,6 +81,14 @@ use relift_nds::LIFTED_OPT;
 /// What the program compiles.
 pub const NDS_LAYERS: Layers = Layers {
     dirs: &["core", "cpus/arm32", "guests/nds", "guests/nds/run"],
+    files: &[
+        "third_party/mbedtls/library/sha1.c",
+        "third_party/mbedtls/library/bignum.c",
+        "third_party/mbedtls/library/bignum_core.c",
+        "third_party/mbedtls/library/constant_time.c",
+        "third_party/mbedtls/library/platform.c",
+        "third_party/mbedtls/library/platform_util.c",
+    ],
     lifted_inc: &[
         "core/include",
         "cpus/arm32/include",
@@ -94,6 +102,8 @@ pub const NDS_LAYERS: Layers = Layers {
         "guests/nds",
         "guests/nds/run",
         "guests/nds/run/include",
+        "guests/nds/mbedtls_cfg",
+        "third_party/mbedtls/include",
     ],
     lifted_opt: LIFTED_OPT,
     far_cold: true,

@@ -669,9 +669,13 @@ int rl_nds_swi_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     case RL_NDS_SWI_INVALID:
         k->stats.unknown_swis++;
         return rl_guest_fatal(c, "nds", "%s SWI 0x%02x is no BIOS function: the console jumps to address 0", cpu_name(k), number);
+    case RL_NDS_SWI_BIOS_DATA:
+        return rl_guest_fatal(c, "nds",
+                              "%s SWI 0x%02x reads the BIOS ROM at 0x%08x, which relift does not have (a DSi BIOS RSA key or hash input there); no data is made up",
+                              cpu_name(k), number, reset.bios_addr);
     case RL_NDS_SWI_UNKNOWN_RESULT:
         rl_report_unknown(0x5357490000ull | (uint64_t)k->id << 8 | number, "nds",
-                          "%s SWI 0x%02x returns addresses of the BIOS's boot code, which are not known; it returns 0", cpu_name(k), number);
+                          "%s SWI 0x%02x returns data of the BIOS ROM that relift does not have; it returns 0", cpu_name(k), number);
         k->stats.unknown_swis++;
         break;
     case RL_NDS_SWI_OK:

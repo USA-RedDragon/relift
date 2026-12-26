@@ -255,9 +255,16 @@ static bool cpu_halt(const nds_bios_env *e, uint32_t haltcnt)
 /** @brief IntrWait: waits for one of the interrupts in r1 to set its bit in the BIOS flag word; r0 != 0 discards old flags first. */
 static rl_nds_swi_status swi_intr_wait(const nds_bios_env *e, uint32_t r[4])
 {
-    const uint32_t flags = flag_addr(e->m, e->cpu);
+    uint32_t flags = flag_addr(e->m, e->cpu);
     bool discard = r[0] != 0;
     uint32_t mask = r[1];
+    if (e->cpu == RL_NDS_ARM7 && r[2] != 0 && nds_bios_dsi(e)) {
+        /**
+         * coverage: nds/dsi irq.bios.intrwait
+         */
+        flags = 0x0380FFC0u;
+        mask = r[2];
+    }
     nds_bios_st(e, 0x04000208u, 4, 1, false);
     uint32_t old = nds_bios_ld(e, flags, 4, false);
     if (discard) {
@@ -314,8 +321,10 @@ static void swi_soft_reset(const nds_bios_env *e, rl_nds_bios_reset *out)
 }
 
 /** @brief Whether number is a function on cpu (GBATEK's summary: the rest jumps to 0). */
-static bool valid(unsigned cpu, unsigned n)
+static bool valid(unsigned cpu, unsigned n, bool dsi)
 {
+    if (dsi && ((n >= 0x20 && n <= 0x29) || n == 0x02 || n == 0x19))
+        return true;
     static const uint32_t nds9 = 1u << 0x00 | 1u << 0x03 | 1u << 0x04 | 1u << 0x05 | 1u << 0x06 | 1u << 0x09 | 1u << 0x0B | 1u << 0x0C |
                                  1u << 0x0D | 1u << 0x0E | 1u << 0x0F | 1u << 0x10 | 1u << 0x11 | 1u << 0x12 | 1u << 0x13 | 1u << 0x14 |
                                  1u << 0x15 | 1u << 0x16 | 1u << 0x18 | 1u << 0x1F;
@@ -330,7 +339,13 @@ rl_nds_swi_status rl_nds_bios_swi(rl_nds *m, unsigned cpu, unsigned number, uint
 {
     nds_bios_env e = {.m = m, .cpu = cpu, .hooks = hooks};
     number &= 0xFFu;
-    if (!valid(cpu, number))
+    bool dsi = nds_bios_dsi(&e);
+    if (dsi && number >= 0x40u)
+        /**
+         * coverage: nds/dsi bios.swi.changed
+         */
+        number &= 0x3Fu;
+    if (!valid(cpu, number, dsi))
         /* coverage: nds/modes swi.other */
         return RL_NDS_SWI_INVALID;
     nds_bios_cycles(&e, RL_NDS_BIOS_CALL_CYCLES);
@@ -347,7 +362,7 @@ rl_nds_swi_status rl_nds_bios_swi(rl_nds *m, unsigned cpu, unsigned number, uint
         /* coverage: nds/modes swi.arm9.0x04 swi.arm7.0x04 */
         return swi_intr_wait(&e, r);
     case 0x05: {
-        uint32_t args[4] = {1, 1, r[2], r[3]};
+        uint32_t args[4] = {1, 1, 0, r[3]};
         /* coverage: nds/modes swi.arm9.0x05 swi.arm7.0x05 */
         rl_nds_swi_status st = swi_intr_wait(&e, args);
         r[0] = args[0];
@@ -434,6 +449,8 @@ rl_nds_swi_status rl_nds_bios_swi(rl_nds *m, unsigned cpu, unsigned number, uint
         break;
     case 0x1B:
         /* coverage: nds/modes swi.arm7.0x1B */
+        if (dsi)
+            return nds_bios_dsi_pitch(r);
         r[0] = rl_nds_bios_pitch(r[0]);
         break;
     case 0x1C:
@@ -444,6 +461,21 @@ rl_nds_swi_status rl_nds_bios_swi(rl_nds *m, unsigned cpu, unsigned number, uint
         /* coverage: nds/modes swi.arm7.0x1D */
         nds_bios_boot_procs(&e, r);
         return RL_NDS_SWI_UNKNOWN_RESULT;
+    case 0x02:
+    case 0x19:
+        nds_bios_lz77(&e, r, true);
+        break;
+    case 0x20:
+    case 0x21:
+    case 0x22:
+    case 0x23:
+    case 0x24:
+    case 0x25:
+    case 0x26:
+    case 0x27:
+    case 0x28:
+    case 0x29:
+        return nds_bios_dsi_swi(&e, number, r, reset);
     case 0x1F:
         if (cpu == RL_NDS_ARM9)
             /* coverage: nds/modes swi.arm9.0x1F */

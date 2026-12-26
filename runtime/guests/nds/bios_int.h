@@ -18,6 +18,13 @@ typedef struct nds_bios_env {
     const rl_nds_bios_hooks *hooks;
 } nds_bios_env;
 
+/** @brief Whether the DSi BIOS answers cpu: DSi mode with SCFG_ROM not selecting the NDS BIOS for it. */
+bool nds_bios_dsi(const nds_bios_env *e);
+/** @brief SWI 0x20 to 0x29 of the DSi BIOS (bios_dsi.c); reset takes the address of a BIOS ROM read. */
+rl_nds_swi_status nds_bios_dsi_swi(const nds_bios_env *e, unsigned number, uint32_t r[4], rl_nds_bios_reset *out);
+/** @brief GetPitchTable of the DSi's ARM7 BIOS: it reads the sine table's place, so pitch entries sit at negative indices. */
+rl_nds_swi_status nds_bios_dsi_pitch(uint32_t r[4]);
+
 /** @brief A timed data read of size bytes at addr (aligned down); seq for the later words of a block. */
 uint32_t nds_bios_ld(const nds_bios_env *e, uint32_t addr, unsigned size, bool seq);
 /** @brief The write twin of nds_bios_ld. */

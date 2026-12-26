@@ -61,8 +61,10 @@ typedef enum rl_nds_swi_status {
     RL_NDS_SWI_RESET,
     /** @brief A number no routine answers: the console jumps to address 0. */
     RL_NDS_SWI_INVALID,
-    /** @brief It returned, but GBATEK gives no values for what it returns (GetBootProcs): the registers read 0. */
+    /** @brief It returned, but GBATEK gives no values for what it returns (GetBootProcs, a DSi GetPitchTable index past the tables): the registers read 0. */
     RL_NDS_SWI_UNKNOWN_RESULT,
+    /** @brief The call needs bytes of the BIOS ROM (an RSA key or hash input the program placed there): relift has no BIOS image and the call does not return; rl_nds_bios_reset.bios_addr is the address. */
+    RL_NDS_SWI_BIOS_DATA,
 } rl_nds_swi_status;
 
 /** @brief The CP15 control register value SoftReset sets on the ARM9. */
@@ -76,13 +78,17 @@ typedef struct rl_nds_bios_reset {
     bool cp15;
     /** @brief Stack pointers of system, IRQ and supervisor mode. */
     uint32_t sp_sys, sp_irq, sp_svc;
+    /** @brief With RL_NDS_SWI_BIOS_DATA: the first BIOS ROM address the call was to read. */
+    uint32_t bios_addr;
 } rl_nds_bios_reset;
 
 /**
  * @brief Runs SWI number (the comment field: bits 16 to 23 in ARM state,
  * bits 0 to 7 in Thumb state) of cpu. r[0] to r[3] are the arguments in and
  * the results out. SoftReset has done its memory work (zero fill, CP15
- * control) when it returns RL_NDS_SWI_RESET with reset filled in.
+ * control) when it returns RL_NDS_SWI_RESET with reset filled in. In DSi mode
+ * (with the DSi BIOS selected by SCFG_ROM) the calls 0x20 to 0x29 (RSA and
+ * SHA-1) exist and IntrWait and GetPitchTable answer as the DSi's ARM7 BIOS.
  */
 rl_nds_swi_status rl_nds_bios_swi(rl_nds *m, unsigned cpu, unsigned number, uint32_t r[4], const rl_nds_bios_hooks *hooks,
                                   rl_nds_bios_reset *reset);

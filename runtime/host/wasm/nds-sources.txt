@@ -27,3 +27,9 @@ core/mods.c
 cpus/arm32/arm32.c
 cpus/arm32/cp15.c
 guests/nds/run/cpu.c
+third_party/mbedtls/library/sha1.c
+third_party/mbedtls/library/bignum.c
+third_party/mbedtls/library/bignum_core.c
+third_party/mbedtls/library/constant_time.c
+third_party/mbedtls/library/platform.c
+third_party/mbedtls/library/platform_util.c

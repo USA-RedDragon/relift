@@ -232,7 +232,7 @@ XBOX_INC = $(X86_INC) -Iguests/xbox
 PS3_INC := $(PPC_INC) -Iguests/ps3 -Igpuapi/vk/gen $(if $(NV40_LIB),-DRL_PS3_NV40 -I../gpus/nv40c/include)
 PS3_SPU_INC := $(SPU_INC) -Iguests/ps3
 RSP_INC := $(CORE_INC) -Icpus/rsp/include -Icpus/rsp
-NDS_INC := $(ARM32_INC) -Iguests/nds
+NDS_INC := $(ARM32_INC) -Iguests/nds -Iguests/nds/mbedtls_cfg -Ithird_party/mbedtls/include
 CTR_INC := $(ARM32_INC) -Iguests/3ds -Iguests/3ds/include -I../gpus/picac/include
 ZSTD_DEFS := -DZSTDLIB_VISIBLE= -DZSTDLIB_HIDDEN=
 VK_INC := $(SWITCH_INC) -Iguests/switch/vk -Igpuapi/vk -Igpuapi/vk/gen -Iguests/switch/nvn -Ithird_party/zstd $(ZSTD_DEFS)
@@ -364,7 +364,8 @@ GB_HDRS := $(CORE_HDRS) $(wildcard guests/gb/*.h)
 GBDEV_SRCS := guests/gb/gbdev.c guests/gb/devtests/lockstep.c
 GBA_SRCS := $(wildcard guests/gba/*.c guests/gba/bios/*.c guests/gba/ppu/*.c)
 GBA_HDRS := $(CORE_HDRS) $(wildcard guests/gba/*.h guests/gba/bios/*.h guests/gba/ppu/*.h)
-NDS_SRCS := $(wildcard guests/nds/*.c)
+NDS_MBEDTLS := sha1 bignum bignum_core constant_time platform platform_util
+NDS_SRCS := $(wildcard guests/nds/*.c) $(addprefix third_party/mbedtls/library/,$(addsuffix .c,$(NDS_MBEDTLS)))
 CTR_SRCS := $(wildcard guests/3ds/*.c)
 CTR_HDRS := $(ARM32_HDRS) $(wildcard guests/3ds/*.h guests/3ds/include/relift/3ds/*.h ../gpus/picac/include/*.h)
 NDS_HDRS := $(ARM32_HDRS) $(wildcard guests/nds/*.h)
@@ -1736,9 +1737,13 @@ $(CTR_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(CTR_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(CTR_INC) $(RUNNER_INC) $(CFLAGS) -Iguests/3ds/tests -c $< -o $@
 
-$(NDS_OBJS): $(BUILD)/obj/%.o: %.c $(NDS_HDRS)
+$(filter-out $(BUILD)/obj/third_party/%,$(NDS_OBJS)): $(BUILD)/obj/%.o: %.c $(NDS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(NDS_INC) $(CFLAGS) -c $< -o $@
+
+$(filter $(BUILD)/obj/third_party/%,$(NDS_OBJS)): $(BUILD)/obj/%.o: %.c guests/nds/mbedtls_cfg/mbedtls/mbedtls_config.h
+	@mkdir -p $(dir $@)
+	$(CC) $(filter-out $(WARN),$(CFLAGS_BASE)) $(NDS_INC) $(CFLAGS) -c $< -o $@
 
 $(NDS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(NDS_HDRS) $(RUNNER_HDRS) $(NDS_TEST_HDRS)
 	@mkdir -p $(dir $@)

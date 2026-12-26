@@ -18,6 +18,7 @@
     "runtime/guests/sms/": "ares · Master System and Game Gear",
     "runtime/guests/wiiu/surface.c": "amd-addrlib",
     "runtime/third_party/emu2149/": "emu2149",
+    "runtime/third_party/mbedtls/": "Mbed TLS",
     "runtime/third_party/libuv/": "libuv",
     "runtime/third_party/libuv/src/inet.c": "libuv-extra",
     "runtime/third_party/uvwasi/": "uvwasi",
