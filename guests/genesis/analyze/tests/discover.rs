@@ -94,7 +94,33 @@ fn pc_relative_word_offset_table() {
         assert!(found(&r, t), "{t:#x}");
     }
     let site = &r.m68k.indirect[&(RESET + 12)];
+    assert_eq!(site.targets, [0x320, 0x330, 0x340].into());
+    assert_eq!(open_sites(&r), [RESET + 12]);
+    assert!(site.how.contains("unproven-table"));
+}
+
+#[test]
+fn a_bounds_check_ends_a_table_that_plausible_entries_continue() {
+    let mut c = cart();
+    c.words(
+        RESET,
+        &[
+            0x3039, 0x00FF, 0x0000, 0xB07C, 0x0002, 0x620A, 0xD040, 0x303B, 0x0010, 0x4EFB, 0x000C,
+        ],
+    );
+    c.words(RESET + 0x16, &STOP_MASKED);
+    c.words(0x320, &[0x20, 0x30, 0x40, 0x50, 0, 0, 0, 0]);
+    for t in [0x340, 0x350, 0x360, 0x370] {
+        c.words(t, &STOP_MASKED);
+    }
+    let r = run(&c);
+    for t in [0x340, 0x350, 0x360] {
+        assert!(found(&r, t), "{t:#x}");
+    }
+    assert!(!found(&r, 0x370), "past the bound");
+    let site = &r.m68k.indirect[&(RESET + 0x12)];
     assert_eq!(site.targets.len(), 3, "{site:?}");
+    assert!(site.how.contains("bounded"), "{site:?}");
     assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
 }
 
@@ -138,7 +164,9 @@ fn pushed_address_and_rts_is_a_jump() {
         assert!(found(&r, t), "{t:#x}");
     }
     assert!(r.m68k.indirect[&(RESET + 6)].how.contains("push-return"));
-    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+    assert_eq!(open_sites(&r), [0x300A]);
+    assert_eq!(r.m68k.indirect[&0x300A].targets, [0x3100, 0x3200].into());
+    assert!(r.m68k.indirect[&0x300A].how.contains("unproven-table"));
 }
 
 #[test]
@@ -367,7 +395,16 @@ fn word_offset_table_with_a_doubled_long_index() {
             r.m68k.instructions
         );
     }
-    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+    assert_eq!(open_sites(&r), [RESET + 16]);
+    assert_eq!(
+        r.m68k.indirect[&(RESET + 16)].targets,
+        [RESET + 0x24, RESET + 0x34, RESET + 0x44].into()
+    );
+    assert!(
+        r.m68k.indirect[&(RESET + 16)]
+            .how
+            .contains("unproven-table")
+    );
 }
 
 #[test]

@@ -49,6 +49,8 @@ pub struct Report {
     pub functions: BTreeMap<u32, String>,
     /// The roots of the last walk: address and kind.
     pub roots: Vec<(u32, String)>,
+    /// Plausible seeds for open transfers, not a complete target set.
+    pub candidates: BTreeMap<u32, BTreeSet<u32>>,
     /// Indirect transfers and their targets.
     pub resolved: BTreeMap<u32, BTreeSet<u32>>,
     /// Transfers left open and why: the lifted program stops there with a

@@ -69,7 +69,7 @@ fn code_of(arch: &dyn Arch, e: &Engine<'_>, roots: &BTreeSet<u32>) -> Code {
     for (pc, s) in &e.indirect {
         if let Some(a) = arch.insn_addr(*pc) {
             c.indirect.insert(a, s.clone());
-            if s.targets.is_empty() && s.kind != "exception" {
+            if s.unresolved() && s.kind != "exception" {
                 let how: Vec<&str> = s.how.iter().map(String::as_str).collect();
                 c.unresolved
                     .entry(a)
@@ -338,6 +338,7 @@ fn z80_code(
             let e = code.indirect.entry(k).or_insert_with(|| s.clone());
             e.how.extend(s.how);
             e.targets.extend(s.targets);
+            e.proven.extend(s.proven);
         }
         for (k, o) in c.unresolved {
             code.unresolved.entry(k).or_default().extend(o);
@@ -361,7 +362,7 @@ fn z80_code(
     let resolved: BTreeSet<u32> = code
         .indirect
         .iter()
-        .filter(|(_, s)| !s.targets.is_empty())
+        .filter(|(_, s)| !s.unresolved())
         .map(|(a, _)| *a)
         .collect();
     code.unresolved.retain(|a, _| !resolved.contains(a));

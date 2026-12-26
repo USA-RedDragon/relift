@@ -73,7 +73,7 @@ fn interrupt_modes(found: &BTreeMap<u32, u8>) -> BTreeSet<u8> {
 /// Discovers the code of `rom` on the board map `map` from `vectors`.
 #[must_use]
 pub fn analyze_rom(rom: &[u8], map: Map, vectors: Vectors, config: Config) -> Report {
-    let arch = Snes::new(rom, map);
+    let arch = Snes::new(rom, map, &vectors);
     let mut refs: Vec<u32> = Vec::new();
     let mut rounds = 0;
     let mut modes;
@@ -193,6 +193,7 @@ fn report(arch: &Snes, e: &Engine<'_>) -> Report {
             (a & 0xFF_0000) | (a.wrapping_add(u32::from(*len)) & 0xFFFF)
         });
         let moved = s.how.contains("return-moved");
+        let mut proven = BTreeSet::new();
         let mut targets = BTreeSet::new();
         for t in &s.targets {
             if moved && Some(*t & 0xFF_FFFF) == after {
@@ -202,6 +203,9 @@ fn report(arch: &Snes, e: &Engine<'_>) -> Report {
             if us.is_empty() {
                 rep.misses.entry(*t).or_default().insert(Miss::Mode);
             }
+            if s.proven.contains(t) {
+                proven.extend(us.iter().copied());
+            }
             targets.extend(us);
         }
         let how: BTreeSet<String> = s
@@ -210,7 +214,7 @@ fn report(arch: &Snes, e: &Engine<'_>) -> Report {
             .filter(|h| *h != "return-moved")
             .cloned()
             .collect();
-        if s.targets.is_empty() && s.kind != "exception" {
+        if s.unresolved() && s.kind != "exception" {
             let h: Vec<&str> = how.iter().map(String::as_str).collect();
             rep.misses
                 .entry(site)
@@ -223,6 +227,7 @@ fn report(arch: &Snes, e: &Engine<'_>) -> Report {
                 kind: s.kind,
                 how,
                 targets,
+                proven,
             },
         );
     }

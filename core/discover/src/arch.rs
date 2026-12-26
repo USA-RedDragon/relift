@@ -52,6 +52,19 @@ pub trait Arch {
     fn code(&self, a: u32) -> bool;
     /// The constant `size` bytes at `a`, when the bytes never change.
     fn rom(&self, a: u32, size: u8) -> Option<u32>;
+    /// Image bytes available to back distinct table entries or branch targets.
+    fn image_len(&self) -> usize {
+        0
+    }
+
+    /// A byte proven immutable. A snapshot of writable code is not enough.
+    fn immutable_byte(&self, _a: u32) -> Option<u8> {
+        None
+    }
+    /// True only for a complete callee known to leave the slot unchanged.
+    fn preserves(&self, _entry: u32, _slot: u16) -> bool {
+        false
+    }
     /// The canonical address of RAM at `a`.
     fn ram(&self, a: u32) -> Option<u32>;
     /// The state at a frame's entry before its context.

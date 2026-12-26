@@ -177,6 +177,18 @@ impl Arch for Sh4 {
         Some(v)
     }
 
+    fn image_len(&self) -> usize {
+        self.rom.len()
+    }
+
+    fn immutable_byte(&self, a: u32) -> Option<u8> {
+        let p = phys(a)?;
+        if p >= ROM_WINDOW {
+            return None;
+        }
+        self.rom.get(p as usize).copied()
+    }
+
     fn ram(&self, a: u32) -> Option<u32> {
         ram_phys(a).filter(|r| !(COPY_WINDOW..COPY_WINDOW + COPY_LEN).contains(r))
     }

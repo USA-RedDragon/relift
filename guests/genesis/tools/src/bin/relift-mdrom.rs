@@ -108,7 +108,8 @@ fn code_json(c: &Code) -> Value {
                 "site": pc,
                 "kind": s.kind,
                 "how": s.how,
-                "targets": s.targets,
+                "targets": s.proven,
+                "seeds": s.targets.difference(&s.proven).collect::<Vec<_>>(),
             })
         })
         .collect();
@@ -199,6 +200,17 @@ fn print_code(out: &mut dyn Write, name: &str, c: &Code) -> Result<(), BoxError>
         c.stops.len(),
         if c.truncated { ", TRUNCATED" } else { "" }
     )?;
+    for (pc, s) in &c.indirect {
+        if s.targets != s.proven {
+            writeln!(
+                out,
+                "  indirect {}: {} proven, {} heuristic seeds",
+                hex(*pc),
+                s.proven.len(),
+                s.targets.difference(&s.proven).count()
+            )?;
+        }
+    }
     for (pc, o) in &c.unresolved {
         let why: Vec<String> = o.iter().map(relift_genesis_analyze::Open::name).collect();
         writeln!(out, "  unresolved {}: {}", hex(*pc), why.join("; "))?;

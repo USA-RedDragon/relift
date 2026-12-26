@@ -1,9 +1,13 @@
-//! Memory operations on a little-endian test CPU.
+//! Compare-bounded jump tables on small programs of a CPU made of IR:
+//! the compare sets a flag slot in one instruction and a conditional
+//! branch reads it in another.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use relift_ir::{Builder, Endian, Flow, Next, Order, Reg, RegDecl, RegFile, Width};
+use relift_ir::{
+    BinOp, Builder, CmpOp, Endian, Flow, Next, Order, Reg, RegDecl, RegFile, Value, Width,
+};
 
 use crate::arch::{Arch, Insn, kind_of};
 use crate::engine::{Engine, Limits};
@@ -12,6 +16,7 @@ use crate::val::Val;
 const R0: Reg = Reg(0);
 const R1: Reg = Reg(1);
 const SP: Reg = Reg(2);
+const F: Reg = Reg(3);
 
 static DECLS: [RegDecl; 4] = [
     RegDecl {
@@ -32,8 +37,11 @@ static DECLS: [RegDecl; 4] = [
     },
 ];
 
+const TABLE: u64 = 0x1000;
 const CELL: u64 = 0x8000;
 const OUT: u64 = 0x200;
+const CASES: [u16; 5] = [0x300, 0x310, 0x320, 0x330, 0x340];
+
 fn regs() -> RegFile {
     RegFile::new("toy16", &DECLS)
 }
@@ -43,17 +51,31 @@ fn regs() -> RegFile {
 struct Toy {
     rom: Vec<u8>,
     code: HashMap<u64, Rc<Insn>>,
+    addr: Width,
 }
 
 impl Toy {
     fn new() -> Toy {
-        Toy {
-            rom: Vec::new(),
-            code: HashMap::new(),
+        let mut rom = vec![0u8; 0x8000];
+        let mut entries: Vec<u16> = CASES.to_vec();
+        entries.push(0x7FF0);
+        for (i, e) in entries.iter().enumerate() {
+            let a = TABLE as usize + 2 * i;
+            rom[a..a + 2].copy_from_slice(&e.to_le_bytes());
         }
+        let mut t = Toy {
+            rom,
+            code: HashMap::new(),
+            addr: Width::W16,
+        };
+        for pc in CASES.iter().map(|c| u64::from(*c)).chain([OUT]) {
+            t.put(pc, |b| (b, Next::Const(pc), Flow::Jump));
+        }
+        t
     }
+
     fn put(&mut self, pc: u64, f: impl FnOnce(Builder) -> (Builder, Next, Flow)) {
-        let (b, next, flow) = f(Builder::new(regs(), Width::W16, pc));
+        let (b, next, flow) = f(Builder::new(regs(), self.addr, pc));
         let block = b.finish(2, relift_ir::Exit { next, flow });
         let kind = kind_of(&block, pc, 2, false);
         self.code.insert(
@@ -65,11 +87,54 @@ impl Toy {
             }),
         );
     }
+
+    fn set_flag(&mut self, pc: u64, f: impl Fn(&mut Builder) -> Value) {
+        self.put(pc, |mut b| {
+            let c = f(&mut b);
+            b.set(F, c);
+            (b, Next::Const(pc + 2), Flow::Jump)
+        });
+    }
+
+    fn branch(&mut self, pc: u64, taken: u64, not_taken: u64) {
+        self.put(pc, |mut b| {
+            let cond = b.get(F);
+            (
+                b,
+                Next::Select {
+                    cond,
+                    taken,
+                    not_taken,
+                },
+                Flow::Jump,
+            )
+        });
+    }
+
+    fn jump_table(&mut self, pc: u64, index: impl Fn(&mut Builder) -> Value) {
+        self.put(pc, |mut b| {
+            let i = index(&mut b);
+            let one = b.konst(Width::W16, 1);
+            let off = b.bin(BinOp::Shl, i, one);
+            let base = b.konst(Width::W16, u128::from(TABLE));
+            let a = b.add(base, off);
+            let t = b.load(a, Width::W16, Endian::Little, Order::Plain);
+            (b, Next::Dynamic(t), Flow::Jump)
+        });
+    }
+
+    fn targets(&self, site: u64) -> (BTreeSet<u32>, BTreeSet<u32>) {
+        let mut e = Engine::new(self, Vec::new(), Limits { steps: 100_000 });
+        e.root(0x100, "reset");
+        e.run();
+        let t = e.indirect.get(&site).map(|s| s.targets.clone());
+        (t.unwrap_or_default(), e.found.keys().copied().collect())
+    }
 }
 
 impl Arch for Toy {
     fn aw(&self) -> u32 {
-        16
+        self.addr.bits()
     }
     fn big(&self) -> bool {
         false
@@ -97,6 +162,13 @@ impl Arch for Toy {
         let b = self.rom.get(a..a + usize::from(size))?;
         Some(b.iter().rev().fold(0, |v, x| (v << 8) | u32::from(*x)))
     }
+    fn image_len(&self) -> usize {
+        self.rom.len()
+    }
+
+    fn immutable_byte(&self, a: u32) -> Option<u8> {
+        self.rom.get(a as usize).copied()
+    }
     fn ram(&self, a: u32) -> Option<u32> {
         (0x8000..0x1_0000).contains(&a).then_some(a)
     }
@@ -113,6 +185,235 @@ impl Arch for Toy {
     fn low(&self) -> u32 {
         0
     }
+}
+
+fn cmp_k(b: &mut Builder, op: CmpOp, x: Value, k: u16) -> Value {
+    let k = b.konst(Width::W16, u128::from(k));
+    b.cmp(op, x, k)
+}
+
+fn as_flag(b: &mut Builder, c: Value) -> Value {
+    let one = b.konst(Width::W1, 1);
+    let zero = b.konst(Width::W1, 0);
+    b.select(c, one, zero)
+}
+
+fn cases(n: usize) -> BTreeSet<u32> {
+    CASES[..n].iter().map(|c| u32::from(*c)).collect()
+}
+
+#[test]
+fn byte_index_proof_distinguishes_surplus_discovery_seeds() {
+    let mut t = Toy::new();
+    for i in 0..257 {
+        let a = TABLE as usize + 2 * i;
+        let v = if i == 256 { CASES[2] } else { CASES[i % 2] };
+        t.rom[a..a + 2].copy_from_slice(&v.to_le_bytes());
+    }
+    t.jump_table(0x100, |b| {
+        let a = b.konst(Width::W16, u128::from(CELL));
+        let byte = b.load(a, Width::W8, Endian::Little, Order::Plain);
+        b.zext(byte, Width::W16)
+    });
+    let mut e = Engine::new(&t, vec![], Limits { steps: 100_000 });
+    e.root(0x100, "reset");
+    e.run();
+    let site = &e.indirect[&0x100];
+    assert_eq!(site.targets, cases(3));
+    assert_eq!(site.proven, cases(2));
+    assert!(e.found.contains_key(&0x320));
+    assert!(!site.unresolved());
+}
+
+#[test]
+fn a_pushed_table_entry_keeps_the_checked_index() {
+    for io in [false, true] {
+        let mut t = Toy::new();
+        t.set_flag(0x100, |b| {
+            let r = b.get(R0);
+            cmp_k(b, CmpOp::Ult, r, 2)
+        });
+        t.branch(0x102, 0x104, OUT);
+        t.put(0x104, |mut b| {
+            let r = b.get(R0);
+            let i = b.add(r, r);
+            let base = b.konst(Width::W16, u128::from(TABLE));
+            let addr = b.add(base, i);
+            let v = b.load(addr, Width::W16, Endian::Little, Order::Plain);
+            let sp = b.get(SP);
+            b.store(sp, v, Endian::Little, Order::Plain);
+            (b, Next::Const(0x106), Flow::Jump)
+        });
+        t.put(0x106, |mut b| {
+            let sp = b.get(SP);
+            let v = if io {
+                b.io_load(sp, Width::W16, Endian::Little, relift_ir::IoKind::Any)
+            } else {
+                b.load(sp, Width::W16, Endian::Little, Order::Plain)
+            };
+            (b, Next::Dynamic(v), Flow::Return)
+        });
+        let mut e = Engine::new(&t, vec![], Limits { steps: 100_000 });
+        e.root(0x100, "reset");
+        e.run();
+        let site = &e.indirect[&0x106];
+        assert_eq!(site.unresolved(), io);
+        if !io {
+            assert_eq!(site.proven, cases(2));
+        }
+    }
+}
+
+#[test]
+fn an_unbounded_table_reads_every_plausible_entry() {
+    let mut t = Toy::new();
+    t.jump_table(0x100, |b| b.get(R0));
+    let (got, _) = t.targets(0x100);
+    assert_eq!(got, cases(5));
+}
+
+#[test]
+fn an_unsigned_bound_in_a_register_reads_exactly_its_entries() {
+    let mut t = Toy::new();
+    t.set_flag(0x100, |b| {
+        let r = b.get(R0);
+        cmp_k(b, CmpOp::Ult, r, 3)
+    });
+    t.branch(0x102, 0x104, OUT);
+    t.jump_table(0x104, |b| b.get(R0));
+    let (got, found) = t.targets(0x104);
+    assert_eq!(got, cases(3));
+    assert!(
+        !found.contains(&0x330) && !found.contains(&0x340),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn an_inverted_unsigned_bound_constrains_the_not_taken_edge() {
+    let mut t = Toy::new();
+    t.set_flag(0x100, |b| {
+        let r = b.get(R0);
+        let c = cmp_k(b, CmpOp::Ule, r, 1);
+        let k = b.konst(Width::W1, 1);
+        b.xor(c, k)
+    });
+    t.branch(0x102, OUT, 0x104);
+    t.put(0x104, |mut b| {
+        let r = b.get(R0);
+        b.set(R1, r);
+        (b, Next::Const(0x106), Flow::Jump)
+    });
+    t.jump_table(0x106, |b| b.get(R1));
+    let (got, _) = t.targets(0x106);
+    assert_eq!(got, cases(2));
+}
+
+#[test]
+fn a_signed_bound_needs_both_checks() {
+    let mut t = Toy::new();
+    t.set_flag(0x100, |b| {
+        let r = b.get(R0);
+        let c = cmp_k(b, CmpOp::Slt, r, 0);
+        as_flag(b, c)
+    });
+    t.branch(0x102, OUT, 0x104);
+    t.set_flag(0x104, |b| {
+        let r = b.get(R0);
+        let c = cmp_k(b, CmpOp::Sle, r, 3);
+        as_flag(b, c)
+    });
+    t.branch(0x106, 0x108, OUT);
+    t.jump_table(0x108, |b| b.get(R0));
+    let (got, _) = t.targets(0x108);
+    assert_eq!(got, cases(4));
+
+    let mut half = Toy::new();
+    half.set_flag(0x100, |b| {
+        let r = b.get(R0);
+        let c = cmp_k(b, CmpOp::Sle, r, 1);
+        as_flag(b, c)
+    });
+    half.branch(0x102, 0x104, OUT);
+    half.jump_table(0x104, |b| b.get(R0));
+    let (got, _) = half.targets(0x104);
+    assert_eq!(got, cases(5), "a negative index is not excluded");
+}
+
+#[test]
+fn a_bound_on_a_memory_slot_reaches_a_later_load_of_it() {
+    let mut t = Toy::new();
+    t.set_flag(0x100, |b| {
+        let a = b.konst(Width::W16, u128::from(CELL));
+        let v = b.load(a, Width::W16, Endian::Little, Order::Plain);
+        cmp_k(b, CmpOp::Ult, v, 2)
+    });
+    t.branch(0x102, 0x104, OUT);
+    t.jump_table(0x104, |b| {
+        let a = b.konst(Width::W16, u128::from(CELL));
+        b.load(a, Width::W16, Endian::Little, Order::Plain)
+    });
+    let (got, _) = t.targets(0x104);
+    assert_eq!(got, cases(2));
+}
+
+#[test]
+fn a_store_to_the_slot_after_the_check_drops_the_bound() {
+    let mut t = Toy::new();
+    t.set_flag(0x100, |b| {
+        let a = b.konst(Width::W16, u128::from(CELL));
+        let v = b.load(a, Width::W16, Endian::Little, Order::Plain);
+        cmp_k(b, CmpOp::Ult, v, 2)
+    });
+    t.branch(0x102, 0x104, OUT);
+    t.put(0x104, |mut b| {
+        let a = b.konst(Width::W16, u128::from(CELL));
+        let r = b.get(R1);
+        b.store(a, r, Endian::Little, Order::Plain);
+        (b, Next::Const(0x106), Flow::Jump)
+    });
+    t.jump_table(0x106, |b| {
+        let a = b.konst(Width::W16, u128::from(CELL));
+        b.load(a, Width::W16, Endian::Little, Order::Plain)
+    });
+    let (got, _) = t.targets(0x106);
+    assert_eq!(got, cases(5));
+}
+
+#[test]
+fn a_register_written_after_the_check_drops_the_bound() {
+    let mut t = Toy::new();
+    t.set_flag(0x100, |b| {
+        let r = b.get(R0);
+        cmp_k(b, CmpOp::Ult, r, 2)
+    });
+    t.branch(0x102, 0x104, OUT);
+    t.put(0x104, |mut b| {
+        let r = b.get(R1);
+        b.set(R0, r);
+        (b, Next::Const(0x106), Flow::Jump)
+    });
+    t.jump_table(0x106, |b| b.get(R0));
+    let (got, _) = t.targets(0x106);
+    assert_eq!(got, cases(5));
+}
+
+#[test]
+fn paths_that_meet_with_different_bounds_read_the_whole_table() {
+    let mut t = Toy::new();
+    t.set_flag(0x100, |b| {
+        let r = b.get(R0);
+        cmp_k(b, CmpOp::Ult, r, 2)
+    });
+    t.branch(0x102, 0x10A, 0x104);
+    t.set_flag(0x104, |b| {
+        let r = b.get(R0);
+        cmp_k(b, CmpOp::Ult, r, 4)
+    });
+    t.branch(0x106, 0x10A, OUT);
+    t.jump_table(0x10A, |b| b.get(R0));
+    let (got, _) = t.targets(0x10A);
+    assert_eq!(got, cases(5));
 }
 
 fn reload(io: Option<bool>, endian: Endian) -> Val {
@@ -138,6 +439,7 @@ fn reload(io: Option<bool>, endian: Endian) -> Val {
     let mut st = crate::eval::State {
         regs: t.entry(),
         mem: Default::default(),
+        facts: Default::default(),
     };
     st.regs[1] = Val::In(1, 0);
     crate::eval::run(&t, &t.code[&0x100].block, &st, &mut e)
@@ -159,4 +461,145 @@ fn indirect_store_may_alias_saved_bytes() {
 #[test]
 fn indirect_io_store_may_alias_saved_bytes() {
     assert_ne!(reload(Some(true), Endian::Little), Val::K(0x1234));
+}
+
+#[test]
+fn or_of_ranges_selects_only_matching_entries() {
+    let mut t = Toy::new();
+    t.set_flag(0x100, |b| {
+        let x = b.get(R0);
+        let a = cmp_k(b, CmpOp::Ult, x, 2);
+        let b1 = cmp_k(b, CmpOp::Ule, x, 4);
+        let b2 = cmp_k(b, CmpOp::Ule, x, 2);
+        let d = b.xor(b1, b2);
+        b.bin(BinOp::Or, a, d)
+    });
+    t.branch(0x102, 0x104, OUT);
+    t.jump_table(0x104, |b| b.get(R0));
+    let mut want = cases(5);
+    want.remove(&0x320);
+    assert_eq!(t.targets(0x104).0, want);
+}
+
+#[test]
+fn a_different_endian_or_an_aliasing_write_invalidates_a_memory_guard() {
+    for write in [None, Some(false), Some(true)] {
+        let mut t = Toy::new();
+        t.set_flag(0x100, |b| {
+            let a = b.konst(Width::W16, u128::from(CELL));
+            let x = b.load(a, Width::W16, Endian::Little, Order::Plain);
+            cmp_k(b, CmpOp::Ult, x, 2)
+        });
+        t.branch(0x102, 0x104, OUT);
+        t.put(0x104, |mut b| {
+            if let Some(io) = write {
+                let alias = b.get(R1);
+                let v = b.get(R0);
+                if io {
+                    b.io_store(alias, v, Endian::Little, relift_ir::IoKind::Any);
+                } else {
+                    b.store(alias, v, Endian::Little, Order::Plain);
+                }
+            }
+            (b, Next::Const(0x106), Flow::Jump)
+        });
+        t.jump_table(0x106, |b| {
+            let a = b.konst(Width::W16, u128::from(CELL));
+            let order = if write.is_some() {
+                Endian::Little
+            } else {
+                Endian::Big
+            };
+            b.load(a, Width::W16, order, Order::Plain)
+        });
+        let mut e = Engine::new(&t, Vec::new(), Limits { steps: 100_000 });
+        e.root(0x100, "reset");
+        e.run();
+        let site = &e.indirect[&0x106];
+        assert!(site.unresolved(), "{write:?} {site:?}");
+        assert!(!site.how.contains("bounded"));
+        assert_eq!(site.targets, cases(5));
+    }
+}
+
+#[test]
+fn a_table_larger_than_a_probe_window_includes_its_last_target() {
+    let mut t = Toy::new();
+    let n = 5000;
+    for i in 0..n {
+        let addr = TABLE as usize + 2 * i;
+        let v = if i + 1 == n { CASES[1] } else { CASES[0] };
+        t.rom[addr..addr + 2].copy_from_slice(&v.to_le_bytes());
+    }
+    t.set_flag(0x100, |b| {
+        let x = b.get(R0);
+        cmp_k(b, CmpOp::Ult, x, n as u16)
+    });
+    t.branch(0x102, 0x104, OUT);
+    t.jump_table(0x104, |b| b.get(R0));
+    let (got, _) = t.targets(0x104);
+    assert_eq!(got, cases(2));
+}
+
+#[test]
+fn wide_pointer_checks_do_not_enumerate_the_address_space() {
+    for (op, k) in [(CmpOp::Ne, 0), (CmpOp::Ult, 0xF000_0000)] {
+        let mut t = Toy::new();
+        t.addr = Width::W32;
+        let ptr = |b: &mut Builder| {
+            let a = b.konst(Width::W32, u128::from(CELL));
+            let x = b.load(a, Width::W32, Endian::Little, Order::Plain);
+            let zero = b.konst(Width::W32, 0);
+            b.bin(BinOp::Xor, x, zero)
+        };
+        t.set_flag(0x100, |b| {
+            let x = ptr(b);
+            let bound = b.konst(Width::W32, k);
+            b.cmp(op, x, bound)
+        });
+        t.branch(0x102, 0x104, OUT);
+        t.put(0x104, |mut b| {
+            let x = ptr(&mut b);
+            (b, Next::Dynamic(x), Flow::Jump)
+        });
+        let mut e = Engine::new(&t, Vec::new(), Limits { steps: 100_000 });
+        e.root(0x100, "reset");
+        e.run();
+        assert!(e.indirect[&0x104].unresolved());
+    }
+}
+
+#[test]
+fn table_requires_a_proven_complete_extent_and_code() {
+    for (n, bound, invalid, known) in [
+        (3, 3, false, true),
+        (2, 3, false, false),
+        (3, 3, true, false),
+        (3, 0, false, false),
+    ] {
+        let mut t = Toy::new();
+        t.rom.truncate(TABLE as usize + 2 * n);
+        if invalid {
+            t.code.remove(&0x310);
+        }
+        if bound != 0 {
+            t.set_flag(0x100, |b| {
+                let x = b.get(R0);
+                cmp_k(b, CmpOp::Ult, x, bound)
+            });
+            t.branch(0x102, 0x104, OUT);
+        } else {
+            t.put(0x100, |b| (b, Next::Const(0x104), Flow::Jump));
+        }
+        t.jump_table(0x104, |b| b.get(R0));
+        let mut e = Engine::new(&t, Vec::new(), Limits { steps: 100_000 });
+        e.root(0x100, "reset");
+        e.run();
+        let site = &e.indirect[&0x104];
+        assert_eq!(site.how.contains("unproven-table"), !known, "{site:?}");
+        assert_eq!(site.how.contains("bounded"), known);
+        if known {
+            assert_eq!(site.targets, cases(3));
+        }
+    }
 }

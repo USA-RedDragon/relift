@@ -68,7 +68,7 @@ fn code_of(arch: &dyn Arch, e: &Engine<'_>, roots: &BTreeSet<u32>) -> Code {
     for (pc, s) in &e.indirect {
         if let Some(a) = arch.insn_addr(*pc) {
             c.indirect.insert(a, s.clone());
-            if s.targets.is_empty() && s.kind != "exception" {
+            if s.unresolved() && s.kind != "exception" {
                 let how: Vec<&str> = s.how.iter().map(String::as_str).collect();
                 c.unresolved
                     .entry(a)

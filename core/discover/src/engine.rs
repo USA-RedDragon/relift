@@ -12,6 +12,7 @@ use relift_ir::Flow;
 
 use crate::arch::{Arch, Kind};
 use crate::eval::{self, Done, Exit, Loc, Mem, State, Stop};
+use crate::sym::{Expr, Facts};
 use crate::val::{self, Tab, Val};
 
 /// The constant argument slots of a call context.
@@ -91,8 +92,24 @@ pub struct Site {
     pub kind: &'static str,
     /// How the targets were found, or why none were.
     pub how: BTreeSet<String>,
-    /// The targets.
+    /// All discovery seeds, including heuristic candidates.
     pub targets: BTreeSet<u32>,
+    /// Only targets justified by a complete table proof or a direct edge.
+    pub proven: BTreeSet<u32>,
+}
+
+impl Site {
+    /// Plausible entries are seeds, not a proof of completeness.
+    #[must_use]
+    pub fn unresolved(&self) -> bool {
+        self.targets.is_empty()
+            || self.how.contains("unproven-table")
+            || (self.how.contains("bounded")
+                && (self.proven.is_empty()
+                    || self.how.contains("unknown")
+                    || self.how.contains("value-set")
+                    || self.how.contains("odd-target-faults")))
+    }
 }
 
 /// A device or memory access at a constant address.
@@ -313,6 +330,7 @@ impl<'a> Engine<'a> {
         State {
             regs,
             mem: BTreeMap::new(),
+            facts: Facts::default(),
         }
     }
 
@@ -373,10 +391,13 @@ impl<'a> Engine<'a> {
         let ctx = match self.states.get(&k) {
             Some(old) => {
                 let v = self.visits.entry(k).or_insert(0);
-                *v += 1;
-                let nc = old.meet(&ctx, *v > MAX_VISITS);
+                let nc = old.meet(&ctx, *v + 1 > MAX_VISITS);
                 if nc == *old {
+                    *v += 1;
                     return false;
+                }
+                if nc.regs != old.regs || nc.mem != old.mem {
+                    *v += 1;
                 }
                 nc
             }
@@ -403,11 +424,12 @@ impl<'a> Engine<'a> {
         let mut any = false;
         let open = std::mem::take(&mut self.open_calls);
         for (fid, pc, ret, ctx) in &open {
-            let resolved = self.indirect.get(pc).is_some_and(|s| !s.targets.is_empty());
+            let resolved = self.indirect.get(pc).is_some_and(|s| !s.unresolved());
             if resolved || !self.arch.code(*ret as u32) {
                 continue;
             }
             let mut st = ctx.clone();
+            st.facts = Facts::default();
             let spi = usize::from(self.arch.sp());
             let pw = self.arch.aw() / 8;
             let Val::Sp(o) = st.regs[spi] else {
@@ -470,9 +492,17 @@ impl<'a> Engine<'a> {
                 exit,
                 flow,
                 stop,
+                cond,
+                target,
             } = eval::run(arch, &ins.block, &st, self);
             st = state;
+            let before = st.regs.clone();
             arch.fixup(&mut st.regs);
+            for (i, (a, b)) in before.iter().zip(&st.regs).enumerate() {
+                if a != b {
+                    st.facts.regs.remove(&(i as u16));
+                }
+            }
             if let Some(s) = stop {
                 self.stops.insert(pc, s);
                 return;
@@ -511,20 +541,26 @@ impl<'a> Engine<'a> {
                         taken, not_taken, ..
                     },
                 ) => {
-                    for t in [taken, not_taken] {
+                    for (t, held) in [(taken, true), (not_taken, false)] {
                         if Some(t) == arch.halt() {
                             self.stops.insert(pc, Stop::Halted);
                             continue;
                         }
                         if self.code_target(t, "jump") {
                             self.labels.insert(t);
-                            self.push(fid, t, st.clone());
+                            let mut s = st.clone();
+                            if let Some(c) = &cond {
+                                s.facts.constrain(c, held);
+                            }
+                            self.push(fid, t, s);
                         }
                     }
                     return;
                 }
                 (Flow::Jump, Exit::Dyn(v)) => {
-                    self.resolve(fid, pc, st, Via::Jump, &v);
+                    if !self.bounded(fid, pc, &st, Via::Jump, &v, target.as_deref()) {
+                        self.resolve(fid, pc, st, Via::Jump, &v);
+                    }
                     return;
                 }
                 (Flow::Call { ret }, Exit::To(t)) => {
@@ -542,7 +578,9 @@ impl<'a> Engine<'a> {
                     return;
                 }
                 (Flow::Call { ret }, Exit::Dyn(v)) => {
-                    self.resolve(fid, pc, st, Via::Call(ret), &v);
+                    if !self.bounded(fid, pc, &st, Via::Call(ret), &v, target.as_deref()) {
+                        self.resolve(fid, pc, st, Via::Call(ret), &v);
+                    }
                     return;
                 }
                 (
@@ -566,7 +604,9 @@ impl<'a> Engine<'a> {
                         self.ret(fid, st, v);
                     } else {
                         self.site(pc, "jump", "push-return");
-                        self.resolve(fid, pc, st, Via::Jump, &v);
+                        if !self.bounded(fid, pc, &st, Via::Jump, &v, target.as_deref()) {
+                            self.resolve(fid, pc, st, Via::Jump, &v);
+                        }
                     }
                     return;
                 }
@@ -750,8 +790,26 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-        let mut st = State { regs, mem };
+        let mut st = State {
+            regs,
+            mem,
+            facts: Facts::default(),
+        };
         self.apply_outs(callee, caller, &cctx, retpc, &mut st);
+        if let Some(call) = self.indirect.get(&site)
+            && call.how.contains("bounded")
+            && !call.unresolved()
+            && call.proven.contains(&self.frames[callee].entry)
+        {
+            for (&slot, expr) in &cctx.facts.regs {
+                if self.arch.preserves(self.frames[callee].entry, slot) {
+                    st.facts.regs.insert(slot, expr.clone());
+                }
+            }
+            if !st.facts.regs.is_empty() {
+                st.facts.cons.clone_from(&cctx.facts.cons);
+            }
+        }
         if target == Val::Ret(0) {
             self.push(caller, retpc, st);
             return;
@@ -1011,7 +1069,8 @@ impl<'a> Engine<'a> {
         }
     }
 
-    fn ret(&mut self, fid: Fid, st: State, target: Val) {
+    fn ret(&mut self, fid: Fid, mut st: State, target: Val) {
+        st.facts = Facts::default();
         let list = self.rets.entry(fid).or_default();
         let idx = match list.iter().position(|s| s.target == target) {
             Some(i) => {
@@ -1081,6 +1140,105 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// Resolves an indirect transfer through a table whose index the
+    /// path's branch conditions bound: its target is a function of one
+    /// unknown, and every value the conditions allow reads an entry that
+    /// gives code. False when it is not one.
+    fn bounded(
+        &mut self,
+        fid: Fid,
+        pc: u64,
+        ctx: &State,
+        via: Via,
+        tv: &Val,
+        target: Option<&Expr>,
+    ) -> bool {
+        let how = match tv {
+            Val::Tab(t) => format!("table{}", t.size),
+            Val::STab(_, _, stride) => format!("record-table{stride}"),
+            Val::Idx(b, 1) if self.arch.code(*b) => "branch-table".to_string(),
+            Val::Top => "computed".to_string(),
+            _ => return false,
+        };
+        let Some(target) = target else {
+            return false;
+        };
+        let arch = self.arch;
+        let m = self.mask();
+        let lowest = std::cell::Cell::new(u32::MAX);
+        let mut invalid = false;
+        let rom = |a: u128, n: u8, big: bool| -> Option<u128> {
+            let a = u32::try_from(a).ok()?;
+            let mut v = 0u128;
+            for i in 0..n {
+                let p = a.checked_add(u32::from(i))?;
+                if p > m {
+                    return None;
+                }
+                let shift = if big { n - i - 1 } else { i };
+                v |= u128::from(arch.immutable_byte(p)?) << (8 * shift);
+            }
+            lowest.set(lowest.get().min(a));
+            Some(v)
+        };
+        let Some((ts, implicit)) = ctx
+            .facts
+            .checked_targets(target, &rom, arch.image_len(), |v| {
+                let t = (v as u32) & m;
+                let valid = t >= arch.low()
+                    && (arch.aw() != 32 || t & 1 == 0)
+                    && arch.code(t)
+                    && arch.lift(u64::from(t)).is_some();
+                invalid = !valid;
+                valid.then_some(t)
+            })
+        else {
+            if invalid && matches!(tv, Val::Tab(_) | Val::STab(..)) {
+                let kind = match via {
+                    Via::Call(_) => "call",
+                    Via::Jump => "jump",
+                };
+                self.site(pc, kind, "invalid-table-target");
+            }
+            return false;
+        };
+        let mut seeds = ts.clone();
+        if implicit {
+            let Val::Tab(table) = tv else {
+                return false;
+            };
+            if lowest.get() == u32::MAX {
+                return false;
+            }
+            seeds.extend(self.enum_table(*table).iter().copied());
+        }
+        if lowest.get() != u32::MAX {
+            self.tab_bases.insert(lowest.get());
+        }
+        if let Via::Call(ret) = via {
+            self.open_calls.push((fid, pc, ret, ctx.clone()));
+        }
+        let kind = match via {
+            Via::Jump => "jump",
+            Via::Call(_) => "call",
+        };
+        let d = self.site(pc, kind, &how);
+        d.proven.extend(&ts);
+        if !d.how.contains("unproven-table") {
+            d.how.insert("bounded".into());
+        }
+        let mut next = ctx.clone();
+        if matches!(via, Via::Call(_)) {
+            next.facts
+                .regs
+                .retain(|slot, _| ts.iter().all(|&entry| arch.preserves(entry, *slot)));
+        }
+        for t in seeds {
+            self.take_target(fid, pc, &next, via, t, None);
+        }
+        true
+    }
+
     fn resolve(&mut self, fid: Fid, pc: u64, ctx: State, via: Via, tv: &Val) {
         if let Via::Call(ret) = via {
             self.open_calls.push((fid, pc, ret, ctx.clone()));
@@ -1090,7 +1248,14 @@ impl<'a> Engine<'a> {
             Via::Call(_) => "call",
         };
         match tv {
-            Val::K(t) => self.take_target(fid, pc, &ctx, via, *t, None),
+            Val::K(t) => {
+                let v = *t & self.mask();
+                self.take_target(fid, pc, &ctx, via, *t, None);
+                let site = self.site(pc, kind, "direct");
+                if site.targets.contains(&v) {
+                    site.proven.insert(v);
+                }
+            }
             Val::S(s) => {
                 self.site(pc, kind, "value-set");
                 for t in s.iter() {
@@ -1101,6 +1266,8 @@ impl<'a> Engine<'a> {
             Val::Tab(t) => {
                 let ts = self.enum_table(*t);
                 let d = self.site(pc, kind, &format!("table{}", t.size));
+                d.how.insert("unproven-table".into());
+                d.how.remove("bounded");
                 if ts.is_empty() {
                     d.how.insert("empty-table".into());
                 }
@@ -1111,6 +1278,8 @@ impl<'a> Engine<'a> {
             Val::STab(b, s, stride) => {
                 let ts = self.enum_stab(*b, *s, *stride);
                 let d = self.site(pc, kind, &format!("record-table{stride}"));
+                d.how.insert("unproven-table".into());
+                d.how.remove("bounded");
                 if ts.is_empty() {
                     d.how.insert("empty-table".into());
                 }
@@ -1121,6 +1290,8 @@ impl<'a> Engine<'a> {
             Val::Idx(b, 1) if self.arch.code(*b) => {
                 let ts = self.enum_branch_table(*b);
                 let d = self.site(pc, kind, "branch-table");
+                d.how.insert("unproven-table".into());
+                d.how.remove("bounded");
                 if ts.is_empty() {
                     d.how.insert("empty-branch-table".into());
                 }
@@ -1580,8 +1751,8 @@ impl<'a> Engine<'a> {
         let mut sign: Option<bool> = None;
         let mut seen: BTreeSet<u32> = BTreeSet::new();
         let size = u32::from(t.size);
-        for _ in 0..512 {
-            if p >= lim {
+        loop {
+            if p >= lim || size == 0 || p.checked_add(size).is_none() {
                 break;
             }
             let Some(w) = self.arch.rom(p, t.size) else {
@@ -1648,9 +1819,8 @@ impl<'a> Engine<'a> {
         }
         self.tab_bases.insert(base);
         let mut out = Vec::new();
-        if u32::from(size) * 8 == self.arch.aw() {
-            for k in 0..256u32 {
-                let p = base.wrapping_add(k.wrapping_mul(stride));
+        if u32::from(size) * 8 == self.arch.aw() && stride != 0 {
+            for (k, p) in (base..=u32::MAX).step_by(stride as usize).enumerate() {
                 let Some(w) = self.arch.rom(p, size) else {
                     break;
                 };
@@ -1681,12 +1851,11 @@ impl<'a> Engine<'a> {
         if let Some(i0) = self.arch.lift(u64::from(base)) {
             let stride = u32::from(i0.len);
             let want_branch = matches!(i0.kind, Kind::Bra | Kind::Jmp);
-            let mut p = base;
-            for _ in 0..512 {
+            for p in (base..=u32::MAX).step_by(stride.max(1) as usize) {
                 let Some(i) = self.arch.lift(u64::from(p)) else {
                     break;
                 };
-                if u32::from(i.len) != stride {
+                if stride == 0 || u32::from(i.len) != stride {
                     break;
                 }
                 let ok = if want_branch {
@@ -1698,7 +1867,6 @@ impl<'a> Engine<'a> {
                     break;
                 }
                 out.push(p);
-                p += stride;
             }
         }
         let out: Rc<[u32]> = Rc::from(out);

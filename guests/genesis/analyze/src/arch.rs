@@ -96,6 +96,14 @@ impl Arch for M68k {
         (a as usize) < self.rom.len() && a < 0x40_0000
     }
 
+    fn image_len(&self) -> usize {
+        self.rom.len()
+    }
+
+    fn immutable_byte(&self, a: u32) -> Option<u8> {
+        self.rom(a, 1).map(|v| v as u8)
+    }
+
     fn rom(&self, a: u32, size: u8) -> Option<u32> {
         let a = a & 0xFF_FFFF;
         let end = a as usize + usize::from(size);

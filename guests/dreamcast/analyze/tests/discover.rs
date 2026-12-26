@@ -1,6 +1,9 @@
 //! Discovery over synthetic boot ROMs assembled at test time.
 
-use relift_dreamcast_analyze::synth::{RAM_CODE, REPLY_BUFFER, boot_rom, ram_code};
+use relift_dreamcast_analyze::synth::{
+    Asm, NOP, RAM_CODE, REPLY_BUFFER, ROM_LEN, RTS, boot_rom, jmp, mov_b_ld, mov_i, mov_l_r0,
+    ram_code, shll2,
+};
 use relift_dreamcast_analyze::{Config, Report, analyze};
 
 fn run(cmd: u8, check: bool) -> Report {
@@ -125,4 +128,66 @@ fn another_command_leaves_the_0x71_trace_empty() {
         "{}",
         r.text()
     );
+}
+
+const fn cmp_hs(m: u8, n: u8) -> u16 {
+    0x3002 | (n as u16) << 8 | (m as u16) << 4
+}
+
+fn bounded_rom(entries: [u32; 4]) -> Asm {
+    let mut a = Asm::new(0xA000_0000);
+    a.label("reset")
+        .mov_l_pc(3, "p_flash")
+        .w(mov_b_ld(3, 1))
+        .w(mov_i(2, 3))
+        .w(cmp_hs(2, 1))
+        .bt("out")
+        .w(NOP)
+        .w(shll2(1))
+        .mova("tab")
+        .w(mov_l_r0(1, 0))
+        .w(jmp(0))
+        .w(NOP)
+        .label("c0")
+        .bra("out")
+        .w(NOP)
+        .label("c1")
+        .bra("out")
+        .w(NOP)
+        .label("c2")
+        .bra("out")
+        .w(NOP)
+        .label("past")
+        .bra("out")
+        .w(NOP)
+        .label("out")
+        .w(RTS)
+        .w(NOP)
+        .align4()
+        .long("tab", entries[0])
+        .long("tab1", entries[1])
+        .long("tab2", entries[2])
+        .long("tab3", entries[3])
+        .long("p_flash", 0xA020_0000);
+    a
+}
+
+#[test]
+fn a_cmp_hs_bound_ends_a_table_that_code_pointers_continue() {
+    let first = bounded_rom([0; 4]);
+    let p0 = |l: &str| first.at(l) & 0x1FFF_FFFF;
+    let a = bounded_rom([p0("c0"), p0("c1"), p0("c2"), p0("past")]);
+    let code = a.finish();
+    let mut img = vec![0u8; ROM_LEN];
+    img[..code.len()].copy_from_slice(&code);
+    let r = analyze(&img, Config::default());
+    let text = r.text();
+    let site = r
+        .resolved
+        .iter()
+        .find(|(p, _)| **p < a.at("c0"))
+        .unwrap_or_else(|| panic!("no table: {text}"));
+    let want: std::collections::BTreeSet<u32> = ["c0", "c1", "c2"].iter().map(|l| p0(l)).collect();
+    assert_eq!(*site.1, want, "{text}");
+    assert!(!r.instructions.contains_key(&p0("past")), "{text}");
 }

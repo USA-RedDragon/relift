@@ -10,7 +10,7 @@ use relift_cpu_w65c816::{MODE_SET, MODE_SHIFT, Mode, Options, STP, block_addr, l
 use relift_discover::arch::{Arch, Insn, kind_of};
 use relift_discover::val::Val;
 use relift_ir::IoMap;
-use relift_snes_formats::{Map, Target};
+use relift_snes_formats::{Map, Target, Vectors};
 
 use crate::rewrite::{Shape, dispatch, rewrite};
 
@@ -40,11 +40,15 @@ pub(crate) struct Snes {
     map: Map,
     cache: RefCell<HashMap<u64, Option<Rc<Insn>>>>,
     opts: Options,
+    interrupts: bool,
 }
 
 impl Snes {
-    pub(crate) fn new(rom: &[u8], map: Map) -> Snes {
+    pub(crate) fn new(rom: &[u8], map: Map, v: &Vectors) -> Snes {
         Snes {
+            interrupts: [v.nmi, v.irq, v.abort, v.emu_nmi, v.emu_irq, v.emu_abort]
+                .into_iter()
+                .any(|a| a != 0),
             rom: Rc::from(rom),
             map,
             cache: RefCell::new(HashMap::new()),
@@ -131,6 +135,31 @@ impl Arch for Snes {
             return false;
         }
         self.rom_byte(a).is_some()
+    }
+
+    fn image_len(&self) -> usize {
+        self.rom.len()
+    }
+
+    fn immutable_byte(&self, a: u32) -> Option<u8> {
+        self.rom_byte(a)
+    }
+
+    /// A ROM return stub (NOP* RTS) is mode-independent and has no
+    /// alternate exit or nested calls. Do not assume interrupt handlers
+    /// save either index.
+    fn preserves(&self, entry: u32, slot: u16) -> bool {
+        if self.interrupts || ![regs::X.0, regs::Y.0].contains(&slot) {
+            return false;
+        }
+        for pc in entry..=(entry | 0xFFFF) {
+            match self.rom_byte(pc) {
+                Some(0xEA) => (),
+                Some(0x60) => return true,
+                _ => return false,
+            }
+        }
+        false
     }
 
     fn rom(&self, a: u32, size: u8) -> Option<u32> {

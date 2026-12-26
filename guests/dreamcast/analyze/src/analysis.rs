@@ -174,15 +174,29 @@ fn finish(
         let Some(a) = arch.insn_addr(*pc) else {
             continue;
         };
-        if s.targets.is_empty() {
+        if !s.targets.is_empty() {
+            indirect.insert(a, s.targets.clone());
+        }
+        if s.unresolved() {
+            if !s.targets.is_empty() {
+                rep.candidates.insert(a, s.targets.clone());
+            }
             if s.kind != "exception" {
                 let how: Vec<&str> = s.how.iter().map(String::as_str).collect();
                 rep.unresolved
                     .insert(a, format!("indirect: {}", how.join(",")));
             }
         } else {
-            indirect.insert(a, s.targets.clone());
-            rep.resolved.insert(a, s.targets.clone());
+            let proven = if s.how.contains("bounded") {
+                &s.proven
+            } else {
+                &s.targets
+            };
+            rep.resolved.insert(a, proven.clone());
+            if s.targets != *proven {
+                rep.candidates
+                    .insert(a, s.targets.difference(proven).copied().collect());
+            }
         }
     }
     for pc in eng.invalid.keys() {

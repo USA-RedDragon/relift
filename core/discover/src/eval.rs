@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use relift_ir::{Block, Endian, ExtKind, Flow, Next, Op, Value};
 
 use crate::arch::Arch;
+use crate::sym::{Ex, Expr, Facts, LOAD, Node, Sym};
 use crate::val::{self, Val};
 
 /// A byte the path knows: on the frame's stack or at a RAM address.
@@ -24,6 +25,8 @@ const ABS_MAX: usize = 64;
 pub struct State {
     pub regs: Vec<Val>,
     pub mem: BTreeMap<Loc, Val>,
+    /// The expressions and branch conditions of the path.
+    pub facts: Facts,
 }
 
 impl State {
@@ -49,7 +52,11 @@ impl State {
             .filter(|(k, v)| o.mem.get(k) == Some(v))
             .map(|(k, v)| (*k, v.clone()))
             .collect();
-        State { regs, mem }
+        State {
+            regs,
+            mem,
+            facts: self.facts.meet(&o.facts),
+        }
     }
 }
 
@@ -96,6 +103,10 @@ pub struct Done {
     pub exit: Exit,
     pub flow: Flow,
     pub stop: Option<Stop>,
+    /// The expression of a conditional exit's condition.
+    pub cond: Option<Ex>,
+    /// The expression of a computed exit's target.
+    pub target: Option<Ex>,
 }
 
 /// Memory the path does not know itself.
@@ -156,8 +167,17 @@ pub fn run(arch: &dyn Arch, block: &Block, st: &State, mem: &mut dyn Mem) -> Don
     let mut idx: Vec<bool> = Vec::with_capacity(block.insts.len());
     let mut origin: Vec<Option<(u16, u8, u32)>> = Vec::with_capacity(block.insts.len());
     let mut out = st.clone();
-    let mut writes: Vec<(usize, Val)> = Vec::new();
+    let mut writes: Vec<(usize, Val, Option<Ex>)> = Vec::new();
     let mut stop = None;
+    let mut sc = Scope {
+        arch,
+        pc: block.pc,
+        facts: st.facts.clone(),
+        pins: Vec::new(),
+        loads: 0,
+    };
+    sc.facts.enter(block.pc);
+    let mut sh: Vec<Option<Ex>> = Vec::with_capacity(block.insts.len());
     for inst in &block.insts {
         let w = inst.width.map_or(8, relift_ir::Width::bits);
         let g = |x: &Value| -> &Val { &vals[x.index()] };
@@ -166,7 +186,7 @@ pub fn run(arch: &dyn Arch, block: &Block, st: &State, mem: &mut dyn Mem) -> Don
             Op::Const(c) => Val::K(c.get() as u32),
             Op::Get(r) => st.regs[r.index()].clone(),
             Op::Set(r, x) => {
-                writes.push((r.index(), g(x).clone()));
+                writes.push((r.index(), g(x).clone(), sh[x.index()].clone()));
                 Val::Top
             }
             Op::Un(op, x) => val::un(*op, g(x), w),
@@ -220,6 +240,21 @@ pub fn run(arch: &dyn Arch, block: &Block, st: &State, mem: &mut dyn Mem) -> Don
                 let x = g(value).clone();
                 let n = width_of(block, *value) / 8;
                 store(arch, &mut out, &a, n as u8, &x, *endian == Endian::Big, mem);
+                sc.facts.mem.clear();
+                if let Val::Sp(offset) = a
+                    && matches!(inst.op, Op::Store { .. })
+                    && let Some(expr) = &sh[value.index()]
+                {
+                    sc.facts.mem.insert(
+                        (Loc::Sp(offset), n as u8, *endian == Endian::Big),
+                        expr.clone(),
+                    );
+                }
+                Val::Top
+            }
+            Op::AtomicRmw { .. } | Op::StoreExclusive { .. } | Op::CompareSwap { .. } => {
+                sc.facts.mem.clear();
+                out.mem.clear();
                 Val::Top
             }
             Op::Guard(c, code) => {
@@ -233,10 +268,13 @@ pub fn run(arch: &dyn Arch, block: &Block, st: &State, mem: &mut dyn Mem) -> Don
                 if arch.halts(call.name, &args) && stop.is_none() {
                     stop = Some(Stop::Stopped);
                 }
+                sc.facts.mem.clear();
                 Val::Top
             }
             _ => Val::Top,
         };
+        let e = sc.shadow(&inst.op, w, &v, &vals, &sh);
+        sh.push(e);
         origin.push(match &inst.op {
             Op::Get(r) => Some((r.0, 0, w)),
             Op::Extract(x, lo) => origin[x.index()].map(|(r, l, _)| (r, l + lo, w)),
@@ -245,9 +283,20 @@ pub fn run(arch: &dyn Arch, block: &Block, st: &State, mem: &mut dyn Mem) -> Don
         vals.push(v);
         idx.push(is_idx || matches!(&inst.op, Op::Ext(ExtKind::Sign | ExtKind::Zero, _)));
     }
-    for (r, v) in writes {
-        out.regs[r] = v;
+    let mut facts = sc.facts;
+    for (r, e) in sc.pins {
+        facts.regs.entry(r).or_insert(e);
     }
+    for (r, v, e) in writes {
+        out.regs[r] = v;
+        match e {
+            Some(e) => facts.regs.insert(r as u16, e),
+            None => facts.regs.remove(&(r as u16)),
+        };
+    }
+    out.facts = facts;
+    let mut cond_ex = None;
+    let mut target = None;
     let exit = match block.exit.next {
         Next::Const(n) => Exit::To(n),
         Next::Select {
@@ -257,11 +306,17 @@ pub fn run(arch: &dyn Arch, block: &Block, st: &State, mem: &mut dyn Mem) -> Don
         } => match &vals[cond.index()] {
             Val::K(1) => Exit::To(taken),
             Val::K(_) => Exit::To(not_taken),
-            _ => Exit::Select { taken, not_taken },
+            _ => {
+                cond_ex = sh[cond.index()].clone();
+                Exit::Select { taken, not_taken }
+            }
         },
         Next::Dynamic(x) => match &vals[x.index()] {
             Val::K(n) => Exit::To(u64::from(*n)),
-            v => Exit::Dyn(v.clone()),
+            v => {
+                target = sh[x.index()].clone();
+                Exit::Dyn(v.clone())
+            }
         },
     };
     Done {
@@ -269,6 +324,111 @@ pub fn run(arch: &dyn Arch, block: &Block, st: &State, mem: &mut dyn Mem) -> Don
         exit,
         flow: block.exit.flow,
         stop,
+        cond: cond_ex,
+        target,
+    }
+}
+
+/// A cell is reusable only when every byte has the same canonical location.
+fn cell(arch: &dyn Arch, a: &Val, n: u8, big: bool) -> Option<(Loc, u8, bool)> {
+    let Val::K(k) = a else {
+        return None;
+    };
+    let start = arch.ram(*k)?;
+    for i in 1..u32::from(n) {
+        if arch.ram(k.checked_add(i)?)? != start.checked_add(i)? {
+            return None;
+        }
+    }
+    Some((Loc::Abs(start), n, big))
+}
+
+/// The path's facts while one block runs.
+struct Scope<'a> {
+    arch: &'a dyn Arch,
+    pc: u64,
+    facts: Facts,
+    pins: Vec<(u16, Ex)>,
+    loads: u32,
+}
+
+impl Scope<'_> {
+    /// The expression of one IR operation over the path's symbols.
+    fn shadow(&mut self, op: &Op, w: u32, v: &Val, vals: &[Val], sh: &[Option<Ex>]) -> Option<Ex> {
+        let wq = w as u16;
+        let s = |x: &Value| sh[x.index()].clone();
+        if w <= 32
+            && let Val::K(k) = v
+            && !matches!(op, Op::Set(..) | Op::Store { .. } | Op::IoStore { .. })
+        {
+            return Some(Expr::k(u128::from(*k), wq));
+        }
+        match op {
+            Op::Const(c) => Some(Expr::k(c.get(), wq)),
+            Op::Get(r) => {
+                if let Some(f) = self.facts.regs.get(&r.0) {
+                    return Some(f.clone());
+                }
+                let e = Expr::sym(
+                    Sym {
+                        pc: self.pc,
+                        n: u32::from(r.0),
+                    },
+                    wq,
+                );
+                self.pins.push((r.0, e.clone()));
+                Some(e)
+            }
+            Op::Un(o, x) => Expr::mk(Node::Un(*o, s(x)?), wq),
+            Op::Bin(o, x, y) => Expr::mk(Node::Bin(*o, s(x)?, s(y)?), wq),
+            Op::Cmp(o, x, y) => Expr::mk(Node::Cmp(*o, s(x)?, s(y)?), 1),
+            Op::Select(c, x, y) => Expr::mk(Node::Sel(s(c)?, s(x)?, s(y)?), wq),
+            Op::Ext(k, x) => Expr::mk(Node::Ext(*k, s(x)?), wq),
+            Op::Extract(x, lo) => Expr::mk(Node::Extract(s(x)?, *lo), wq),
+            Op::Concat(h, l) => Expr::mk(Node::Concat(s(h)?, s(l)?), wq),
+            Op::Load { addr, endian, .. } | Op::IoLoad { addr, endian, .. } => {
+                let n = (w / 8) as u8;
+                let a = &vals[addr.index()];
+                if let Val::Sp(offset) = a
+                    && matches!(op, Op::Load { .. })
+                    && let Some(expr) =
+                        self.facts
+                            .mem
+                            .get(&(Loc::Sp(*offset), n, *endian == Endian::Big))
+                {
+                    return Some(expr.clone());
+                }
+                if let Some(key) = cell(self.arch, a, n, *endian == Endian::Big) {
+                    if let Some(f) = self.facts.mem.get(&key) {
+                        return Some(f.clone());
+                    }
+                    let e = Expr::sym(
+                        Sym {
+                            pc: self.pc,
+                            n: LOAD + self.loads,
+                        },
+                        wq,
+                    );
+                    self.loads += 1;
+                    self.facts.mem.insert(key, e.clone());
+                    return Some(e);
+                }
+                let x = s(addr)?;
+                if x.syms().is_empty() || (w == 8 && !matches!(v, Val::Tab(_))) {
+                    let e = Expr::sym(
+                        Sym {
+                            pc: self.pc,
+                            n: LOAD + self.loads,
+                        },
+                        wq,
+                    );
+                    self.loads += 1;
+                    return Some(e);
+                }
+                Expr::mk(Node::Load(x, n, *endian == Endian::Big), wq)
+            }
+            _ => None,
+        }
     }
 }
 

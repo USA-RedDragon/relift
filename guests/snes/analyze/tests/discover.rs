@@ -192,8 +192,7 @@ fn hirom_long_calls_reach_the_upper_banks() {
     );
 }
 
-#[test]
-fn jump_and_call_tables_after_a_bounds_check() {
+fn call_then_jump(change_x: bool, vectors: &[(usize, u16)]) -> Report {
     let mut a = Asm::new();
     a.boot()
         .op(N11, &[0xA5, 0x10])
@@ -206,15 +205,38 @@ fn jump_and_call_tables_after_a_bounds_check() {
         .op(N11, &[0xDB]);
     a.org(0x8200).words(&[0x8206, 0x8208, 0x820A]);
     for t in [0x8206, 0x8208, 0x820A] {
-        a.org(t).op(N11, &[0xEA]).op(N11, &[0x60]);
+        let op = if change_x && t == 0x8208 { 0xE8 } else { 0xEA };
+        a.org(t).op(N11, &[op]).op(N11, &[0x60]);
     }
     a.org(0x8300).words(&[0x8306, 0x8307, 0x8308]);
     for t in [0x8306, 0x8307, 0x8308] {
         a.org(t).op(N11, &[0xDB]);
     }
-    let r = lorom(&a, &[]);
+    let r = lorom(&a, vectors);
     assert_eq!(r.instructions, a.want);
+    r
+}
+
+#[test]
+fn modifying_one_index_or_installing_an_interrupt_loses_the_proof() {
+    for r in [
+        call_then_jump(true, &[]),
+        call_then_jump(false, &[(0x2A, 0x8206)]),
+    ] {
+        assert!(r.misses.contains_key(&unit(0x800E, N11)));
+        assert_eq!(
+            targets(&r, unit(0x800E, N11)),
+            units(&[(0x8306, N11), (0x8307, N11), (0x8308, N11)])
+        );
+    }
+}
+
+#[test]
+fn jump_and_call_tables_after_a_bounds_check() {
+    let r = call_then_jump(false, &[]);
     assert_eq!(misses(&r), BTreeMap::new());
+    assert!(r.indirect[&unit(0x800E, N11)].how.contains("bounded"));
+    assert!(r.indirect[&unit(0x800B, N11)].how.contains("bounded"));
     assert_eq!(
         targets(&r, unit(0x800B, N11)),
         units(&[(0x8206, N11), (0x8208, N11), (0x820A, N11)])
@@ -224,6 +246,31 @@ fn jump_and_call_tables_after_a_bounds_check() {
         units(&[(0x8306, N11), (0x8307, N11), (0x8308, N11)])
     );
     assert_eq!(r.indirect.len(), 2, "{:x?}", r.indirect);
+}
+
+#[test]
+fn a_bounds_check_ends_a_table_that_plausible_entries_continue() {
+    let mut a = Asm::new();
+    a.boot()
+        .op(N11, &[0xA5, 0x10])
+        .op(N11, &[0xC9, 0x03])
+        .op(N11, &[0xB0, 0x05])
+        .op(N11, &[0x0A])
+        .op(N11, &[0xAA])
+        .op(N11, &[0x7C, 0x00, 0x82])
+        .op(N11, &[0xDB]);
+    a.org(0x8200).words(&[0x8210, 0x8212, 0x8214, 0x8216]);
+    for t in [0x8210, 0x8212, 0x8214] {
+        a.org(t).op(N11, &[0xDB]);
+    }
+    a.org(0x8216).data(&[0xDB]);
+    let r = lorom(&a, &[]);
+    assert_eq!(r.instructions, a.want);
+    assert_eq!(
+        targets(&r, unit(0x800B, N11)),
+        units(&[(0x8210, N11), (0x8212, N11), (0x8214, N11)])
+    );
+    assert!(r.indirect[&unit(0x800B, N11)].how.contains("bounded"));
 }
 
 #[test]
@@ -245,7 +292,15 @@ fn returns_to_pushed_addresses() {
     a.org(0x8406).op(N01, &[0xDB]);
     let r = lorom(&a, &[]);
     assert_eq!(r.instructions, a.want);
-    assert_eq!(misses(&r), BTreeMap::new());
+    assert_eq!(
+        misses(&r).into_keys().collect::<Vec<_>>(),
+        [unit(0x801A, N01)]
+    );
+    assert!(
+        r.indirect[&unit(0x801A, N01)]
+            .how
+            .contains("unproven-table")
+    );
     assert_eq!(targets(&r, unit(0x8006, N11)), units(&[(0x8010, N11)]));
     assert_eq!(
         targets(&r, unit(0x801A, N01)),
