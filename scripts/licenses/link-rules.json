@@ -11,6 +11,7 @@
     "runtime/guests/gba/": "ares · Game Boy Advance",
     "runtime/guests/genesis/": "ares · Mega Drive",
     "runtime/guests/segacd/": "ares · Mega-CD",
+    "runtime/guests/segacd/buram.c": "buram · Mega-CD back-up RAM",
     "runtime/guests/gba/bios/": "Cult-of-GBA BIOS",
     "runtime/guests/nds/": "ares · Nintendo DS timers",
     "runtime/guests/n64/": "ares · Nintendo 64",

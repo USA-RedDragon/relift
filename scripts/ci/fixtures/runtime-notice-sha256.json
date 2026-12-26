@@ -71,6 +71,9 @@
     "ares · Mega-CD": {
       "runtime/guests/segacd/NOTICE": "7ded5d39f78c1eeac8cfe8a1e71b2d1b4807207fb645461c665bdf4bd73a9331"
     },
+    "buram · Mega-CD back-up RAM": {
+      "runtime/guests/segacd/NOTICE-buram": "414af9873f0322765d3de358dd5a66f49734b9a269f84710ebf7cb839801c66d"
+    },
     "ares · TLCS-900/H interrupts and micro-DMA": {
       "runtime/cpus/tlcs900h/NOTICE": "131a76380709c95803ea3cb404e3f6f3b006b6e8483a71e63f513c0a8476cdce"
     },

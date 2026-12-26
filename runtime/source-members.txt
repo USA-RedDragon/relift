@@ -25,6 +25,7 @@ guests/pce/NOTICE
 guests/sms/NOTICE
 guests/vectrex/NOTICE
 guests/segacd/NOTICE
+guests/segacd/NOTICE-buram
 guests/switch/nvn/tools/check_spec.review
 guests/wiiu/LICENSE-addrlib
 guests/wiiu/NOTICE-addrlib
