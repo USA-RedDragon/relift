@@ -17,7 +17,8 @@ fn a_bundled_module_supplies_the_startup_import() {
         let main = synth::build(&Spec {
             ps5_tags: ps5,
             code: vec![
-                0xff, 0x15, 10, 0, 0, 0, 0x89, 0xc7, 0xff, 0x15, 10, 0, 0, 0, 0xc3, 0xcc,
+                0xe8, 15, 0, 0, 0, 0xff, 0x15, 21, 0, 0, 0, 0x89, 0xc7, 0xff, 0x15, 21, 0, 0, 0,
+                0xc3, 0xc3,
             ],
             imports: vec![
                 ImportSpec {
@@ -78,6 +79,47 @@ fn a_bundled_module_supplies_the_startup_import() {
         args.extend(["import", app.to_str().unwrap()]);
         let imported = tiny::relift(&project, &args);
         assert!(imported.status.success(), "{imported:?}");
+        args.truncate(4);
+        args.extend(["build", "--dev"]);
+        let built = tiny::relift(&project, &args);
+        assert!(built.status.success(), "{built:?}");
+        let progress = std::str::from_utf8(&built.stderr).unwrap();
+        let discovery: Vec<_> = progress
+            .lines()
+            .filter(|line| line.contains(" discover "))
+            .collect();
+        println!("discovery ({profile}):\n{}", discovery.join("\n"));
+        assert!(discovery.iter().all(|line| !line.contains('\x1b')));
+        let mut lines = discovery.into_iter();
+        for (label, expected) in [
+            (
+                "module 1",
+                [
+                    "discovering code",
+                    "1 entry explored  2 known",
+                    "1 function outlined  2 total",
+                    "2 functions,",
+                ],
+            ),
+            (
+                "module 2",
+                [
+                    "discovering code",
+                    "entry explored",
+                    "outlined",
+                    "instructions,",
+                ],
+            ),
+        ] {
+            for text in expected {
+                let line = lines
+                    .find(|line| line.contains(label) && line.contains(text))
+                    .unwrap_or_else(|| panic!("missing {label} {text}:\n{progress}"));
+                if text.contains("explored") {
+                    assert!(!line.contains('%'), "{line}");
+                }
+            }
+        }
         args.truncate(4);
         args.push("run");
         let ran = tiny::relift(&project, &args);

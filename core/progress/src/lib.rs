@@ -21,7 +21,7 @@ mod term;
 mod throttle;
 
 pub use clock::{Clock, ManualClock, SystemClock};
-pub use discovery::{Discovery, discover, discover_events};
+pub use discovery::{Discovery, discover, discover_events, track};
 pub use fmt::{bar, bytes, count, duration, noun};
 pub use line::{Line, Paint};
 pub use report::{Metrics, Mode, Observer, Reporter, Verbosity};

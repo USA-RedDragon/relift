@@ -122,6 +122,15 @@ pub fn discover(p: &Program) -> Discovered {
 
 /// Runs discovery over `p`, its blocks x86-TSO ordered when `ordered`.
 pub fn discover_ordered(p: &Program, ordered: bool) -> Discovered {
+    discover_ordered_with(p, ordered, &mut |_| {})
+}
+
+/// As [`discover_ordered`], reporting exploration and outline counts to `on`.
+pub fn discover_ordered_with(
+    p: &Program,
+    ordered: bool,
+    on: &mut dyn FnMut(relift_analyze::Progress),
+) -> Discovered {
     let fe = frontend(p, ordered);
     let mut roots = p.named_roots();
     let mut known: BTreeSet<u64> = roots.iter().map(|r| r.addr).collect();
@@ -155,11 +164,8 @@ pub fn discover_ordered(p: &Program, ordered: bool) -> Discovered {
     }
     let module = p.module(roots);
     let slots = p.import_slots();
-    let (mut layout, seen) = relift_analyze::outline_visit(
-        &fe,
-        &module,
-        &mut |_| {},
-        &|f: &relift_analyze::Function| {
+    let (mut layout, seen) =
+        relift_analyze::outline_visit(&fe, &module, on, &|f: &relift_analyze::Function| {
             let mut out = Vec::new();
             for (&pc, i) in &f.insts {
                 if let Insn::Lifted(b) = i
@@ -174,8 +180,7 @@ pub fn discover_ordered(p: &Program, ordered: bool) -> Discovered {
                 }
             }
             (f.entry, out)
-        },
-    );
+        });
     let bad: Vec<u64> = layout
         .functions
         .values()

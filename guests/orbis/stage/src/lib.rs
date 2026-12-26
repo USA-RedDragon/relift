@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 
 use relift_cache::write_if_changed;
 use relift_guest::{blob::blob_c, c_string};
-use relift_orbis::Program;
+use relift_orbis::{Program, Progress};
 use relift_orbis_formats::{Container, container, elf};
-use relift_progress::{Line, Paint, noun};
+use relift_progress::{Discovery, Line, Paint, count, discover_events, noun, track};
 use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
 
 mod modules;
@@ -153,16 +153,35 @@ fn build(
     if !mods.is_empty() || tk.cross_requested() {
         return Err("Orbis builds support native targets without mods".into());
     }
+    let load_row = ui.row("");
+    let (project, companions, encrypted) = track(
+        ui,
+        load_row,
+        "load",
+        "reading program and bundled modules",
+        |report| {
+            let mut project = project(tk)?;
+            report(Discovery::new(1, "executable loaded"));
+            let (mut companions, encrypted) = match project.app.as_deref() {
+                Some(path) => modules::load(&project.program, Path::new(path))?,
+                None => (Vec::new(), 0),
+            };
+            modules::bind(&mut project.program, &mut companions)?;
+            Ok::<_, BoxError>((project, companions, encrypted))
+        },
+    )?;
+    ui.done(
+        load_row,
+        Line::new().text(format!(
+            "1 executable, {}",
+            noun(companions.len() as u64, "bundled module"),
+        )),
+    );
     let Project {
-        mut program,
+        program,
         title,
         app,
-    } = project(tk)?;
-    let (mut companions, encrypted) = match app.as_deref() {
-        Some(path) => modules::load(&program, Path::new(path))?,
-        None => (Vec::new(), 0),
-    };
-    modules::bind(&mut program, &mut companions)?;
+    } = project;
     let (name, out) = tk.project_out()?;
     let cdir = out.join("c");
     ui.title(&format!("relift build: {name} ({title})"));
@@ -175,14 +194,14 @@ fn build(
     let ordered = tk.weakly_ordered();
     let mut notes = String::new();
     let mut files = Vec::new();
-    let mut segs = Vec::new();
     let mut imports = Vec::new();
     let mut units = Vec::new();
     let mut shaders = shaders::Shaders::default();
-    for (i, p) in std::iter::once(&program)
-        .chain(companions.iter())
-        .enumerate()
-    {
+    let programs = std::iter::once(&program).chain(&companions);
+    let rows: Vec<_> = (1..=companions.len() + 1)
+        .map(|number| ui.row(&format!("module {number}")))
+        .collect();
+    for (i, (p, row)) in programs.clone().zip(rows).enumerate() {
         let name = if i == 0 {
             "orbis".into()
         } else {
@@ -190,15 +209,14 @@ fn build(
         };
         let unit = cdir.join(&name);
         std::fs::create_dir_all(&unit)?;
-        let row = ui.row("lift");
-        let found = relift_orbis::discover_ordered(p, ordered);
-        for failure in &found.unlifted {
-            writeln!(
-                notes,
-                "{:#x}  {:016x}  {}",
-                failure.at, failure.raw, failure.message
-            )?;
-        }
+        let found = discover_events(
+            ui,
+            row,
+            "discover",
+            "",
+            |mut report| relift_orbis::discover_ordered_with(p, ordered, &mut report),
+            |ui, event| render_discovery(ui, row, event),
+        );
         ui.done(
             row,
             Line::new().text(format!(
@@ -209,61 +227,84 @@ fn build(
                 found.unresolved.len()
             )),
         );
-        let row = ui.row("emit");
         let before = files.len();
-        let mut wrote = Ok(());
-        found.emit_unit(p, ordered, None, &name, &mut |f: relift_emit::File| {
-            if wrote.is_ok() {
-                let path = unit.join(&f.name);
-                wrote = write_if_changed(&path, f.text.as_bytes()).map(drop);
-                if f.name.ends_with(".c") {
-                    files.push(path);
-                }
+        track(ui, row, "emit", "writing C files", |report| {
+            for failure in &found.unlifted {
+                writeln!(
+                    notes,
+                    "{:#x}  {:016x}  {}",
+                    failure.at, failure.raw, failure.message
+                )?;
             }
-        });
-        wrote?;
+            let mut wrote = Ok(());
+            found.emit_unit(p, ordered, None, &name, &mut |f: relift_emit::File| {
+                if wrote.is_ok() {
+                    let path = unit.join(&f.name);
+                    wrote = write_if_changed(&path, f.text.as_bytes()).map(drop);
+                    if wrote.is_ok() && f.name.ends_with(".c") {
+                        files.push(path);
+                        report(Discovery::new((files.len() - before) as u64, "C files"));
+                    }
+                }
+            });
+            wrote?;
+            Ok::<_, BoxError>(())
+        })?;
         ui.done(
             row,
             Line::new().text(noun((files.len() - before) as u64, "C file")),
         );
-        shaders.discover(p, &found)?;
-        drop(found);
-        segs.extend(segments(p)?);
+        track(ui, row, "shaders", "discovering shaders", |_| {
+            shaders.discover(p, &found)
+        })?;
+        ui.done(row, Line::new().text("shader discovery complete"));
         imports.extend(p.imports.iter().cloned());
         units.push(name);
     }
-    write_if_changed(&out.join("unlifted.txt"), notes.as_bytes())?;
-    let mut data = String::new();
-    for (i, s) in segs.iter().enumerate().filter(|(_, s)| !s.bytes.is_empty()) {
-        let file = format!("c/seg{i}.bin");
-        write_if_changed(&out.join(&file), &s.bytes)?;
-        data.push_str(&blob_c(&format!("orbis_seg{i}"), &file, &s.bytes));
-    }
-    let prog = program_c(
-        &program,
-        &shaders,
-        &title,
-        app.as_deref(),
-        &segs,
-        &imports,
-        &units,
-    )?;
-    let mut doc = tk.info();
-    doc.identity.platform = STAGE.key.into();
-    doc.identity.names = [("default".to_owned(), title.clone())]
-        .into_iter()
-        .collect();
-    doc.identity.default_language = doc.identity.first_language();
-    doc.input = relift_input::input_section(&relift_input::native_ports(STAGE.key)?);
-    doc.save.kind = "none".into();
-    tk.stamp(&mut doc)?;
-    let sources = [
-        cdir.join("data.c"),
-        cdir.join("program.c"),
-        tk.write_info(&cdir, &doc)?,
-    ];
-    write_if_changed(&sources[0], data.as_bytes())?;
-    write_if_changed(&sources[1], prog.as_bytes())?;
+    let row = ui.row("");
+    let (sources, blobs) = track(ui, row, "data", "writing data blobs", |report| {
+        write_if_changed(&out.join("unlifted.txt"), notes.as_bytes())?;
+        let mut segs = Vec::new();
+        for p in programs {
+            segs.extend(segments(p)?);
+        }
+        let mut blobs = 0u64;
+        let mut data = String::new();
+        for (i, s) in segs.iter().enumerate().filter(|(_, s)| !s.bytes.is_empty()) {
+            let file = format!("c/seg{i}.bin");
+            write_if_changed(&out.join(&file), &s.bytes)?;
+            data.push_str(&blob_c(&format!("orbis_seg{i}"), &file, &s.bytes));
+            blobs += 1;
+            report(Discovery::new(blobs, "data blobs"));
+        }
+        let prog = program_c(
+            &program,
+            &shaders,
+            &title,
+            app.as_deref(),
+            &segs,
+            &imports,
+            &units,
+        )?;
+        let mut doc = tk.info();
+        doc.identity.platform = STAGE.key.into();
+        doc.identity.names = [("default".to_owned(), title.clone())]
+            .into_iter()
+            .collect();
+        doc.identity.default_language = doc.identity.first_language();
+        doc.input = relift_input::input_section(&relift_input::native_ports(STAGE.key)?);
+        doc.save.kind = "none".into();
+        tk.stamp(&mut doc)?;
+        let sources = [
+            cdir.join("data.c"),
+            cdir.join("program.c"),
+            tk.write_info(&cdir, &doc)?,
+        ];
+        write_if_changed(&sources[0], data.as_bytes())?;
+        write_if_changed(&sources[1], prog.as_bytes())?;
+        Ok::<_, BoxError>((sources, blobs))
+    })?;
+    ui.done(row, Line::new().text(noun(blobs, "data blob")));
     let screenfx_llvm = tk.compile((&out, &cdir), (&files, &sources), &LAYERS, release, ui)?;
     let exe = out.join(tk.program());
     ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
@@ -273,6 +314,40 @@ fn build(
         title,
         screenfx_llvm,
     })
+}
+
+fn render_discovery(ui: &mut Ui, row: usize, event: Progress) {
+    let (observation, first) = match event {
+        Progress::Found { entries, explored } => (
+            Discovery::new(
+                explored as u64,
+                if explored == 1 {
+                    "entry explored"
+                } else {
+                    "entries explored"
+                },
+            )
+            .note(format!("{} known", count(entries as u64))),
+            explored == 1,
+        ),
+        Progress::Lifted { done, total, .. } => (
+            Discovery::new(
+                done as u64,
+                if done == 1 {
+                    "function outlined"
+                } else {
+                    "functions outlined"
+                },
+            )
+            .note(format!("{} total", count(total as u64))),
+            done == 1,
+        ),
+    };
+    if first {
+        observation.milestone().render(ui, row);
+    } else {
+        observation.render(ui, row);
+    }
 }
 
 fn run(tk: &mut dyn Toolkit, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {

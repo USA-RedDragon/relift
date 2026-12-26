@@ -82,11 +82,43 @@ pub fn discover_events<W: Write + Send, E: Send, R>(
     work: impl FnOnce(&(dyn Fn(E) + Sync)) -> R,
     render: impl FnMut(&mut Reporter<W>, E) + Send,
 ) -> R {
+    track_events(
+        ui,
+        row,
+        stage,
+        format!("discovering code {scope}").trim_end().to_owned(),
+        work,
+        render,
+    )
+}
+
+/// Show a stage immediately and refresh its elapsed time at the discovery
+/// cadence while `work` runs. Measurements replace `initial` when supplied.
+pub fn track<W: Write + Send, R>(
+    ui: &mut Reporter<W>,
+    row: usize,
+    stage: &str,
+    initial: &str,
+    work: impl FnOnce(&(dyn Fn(Discovery) + Sync)) -> R,
+) -> R {
+    track_events(ui, row, stage, initial.to_owned(), work, |ui, event| {
+        event.render(ui, row)
+    })
+}
+
+fn track_events<W: Write + Send, E: Send, R>(
+    ui: &mut Reporter<W>,
+    row: usize,
+    stage: &str,
+    initial: String,
+    work: impl FnOnce(&(dyn Fn(E) + Sync)) -> R,
+    render: impl FnMut(&mut Reporter<W>, E) + Send,
+) -> R {
     ui.begin_with(
         row,
         stage,
         Metrics {
-            note: Some(format!("discovering code {scope}").trim_end().to_owned()),
+            note: Some(initial),
             elapsed: true,
             ..Metrics::default()
         },

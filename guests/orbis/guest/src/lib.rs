@@ -12,6 +12,8 @@ pub mod lift;
 pub mod program;
 
 pub use lift::{
-    Discovered, Lifted, Unlifted, discover, discover_ordered, frontend, lift, lift_ordered,
+    Discovered, Lifted, Unlifted, discover, discover_ordered, discover_ordered_with, frontend,
+    lift, lift_ordered,
 };
 pub use program::{Import, LOAD_BASE, Program, ProgramError};
+pub use relift_analyze::Progress;
