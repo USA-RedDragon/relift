@@ -1,0 +1,27 @@
+[package]
+name = "relift-intv"
+description = "Intellivision guest: the CP1610 frontend under the console's map and the lifted units of a cartridge's code (the system ROM when given and every cartridge instruction discovery found, through the pages and banks it reached, as one unit with every instruction a dispatch entry, the interrupt and reset entries as another)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cpu-cp1610 = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-intv-analyze = { workspace = true }
+relift-ir = { workspace = true }
+
+[dev-dependencies]
+relift-intv-formats = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

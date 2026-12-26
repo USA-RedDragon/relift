@@ -5,7 +5,7 @@
 # cpus: CP1610
 area	kind	table	groups
 Cartridge image	formats	formats	*
-CP1610 instructions	cpu	-	-
+CP1610 instructions	cpu	census:cpus/cp1610/census.tsv	cp1610
 Graphics: STIC	gpu	-	-
 Audio: AY-3-8914 PSG	audio	-	-
 Input: hand controllers	input	-	-

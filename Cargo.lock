@@ -2495,6 +2495,7 @@ dependencies = [
 name = "relift-cpu-cp1610"
 version = "0.0.0"
 dependencies = [
+ "relift-cache",
  "relift-guest",
  "relift-ir",
  "serde_json",
@@ -3664,6 +3665,18 @@ dependencies = [
  "relift-cache",
  "relift-info",
  "toml",
+]
+
+[[package]]
+name = "relift-intv"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-cp1610",
+ "relift-emit",
+ "relift-guest",
+ "relift-intv-analyze",
+ "relift-intv-formats",
+ "relift-ir",
 ]
 
 [[package]]

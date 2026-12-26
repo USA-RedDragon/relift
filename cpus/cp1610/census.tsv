@@ -1,0 +1,7 @@
+# title: CP1610 decles (but 0x004, the jumps' first word), decles after SDBD, jump forms and the interrupt and reset entries, and how many have a template (the rest are undefined); cp1610 counts the defined forms and the entries
+# profile	lifting	defined
+cp1610	1425	1425
+Base	1023	1023
+Double	384	384
+Jump	16	16
+Accept	2	2

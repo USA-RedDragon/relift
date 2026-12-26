@@ -158,6 +158,7 @@ const STANDALONE: &[&str] = &[
     "relift-apple2-formats",
     "relift-apple2-tools",
     "relift-intv-analyze",
+    "relift-intv",
     "relift-intv-formats",
     "relift-intv-tools",
     "relift-atarist-formats",
@@ -828,7 +829,7 @@ const CHARTERS: &[Charter] = &[
         member: "relift-cpu-cp1610",
         why: "the CP1610 decoder, lifter and frontend over the templates generated from our Sail model; no guest uses it yet",
         normal: &["relift-guest", "relift-ir"],
-        dev: &["serde_json"],
+        dev: &["relift-cache", "serde_json"],
         build: NONE,
     },
     Charter {
@@ -1333,6 +1334,19 @@ const CHARTERS: &[Charter] = &[
         why: "build-time Intellivision code discovery over the lifted CP1610 IR: the system ROM entries when given, the cartridge header's start and code after the title, ISR addresses written to $100/$101, calls returning where the link register leads, Mattel page flips and Intellicart banks with known values; analysis only",
         normal: &["relift-cpu-cp1610", "relift-intv-formats", "relift-ir"],
         dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-intv",
+        why: "the Intellivision guest: the CP1610 frontend under the console's map and a cartridge's code lifted and emitted as one unit for the system ROM and the cartridge pages and banks discovery reached and one for the interrupt and reset entries, over the C emitter",
+        normal: &[
+            "relift-cpu-cp1610",
+            "relift-emit",
+            "relift-guest",
+            "relift-intv-analyze",
+            "relift-ir",
+        ],
+        dev: &["relift-intv-formats"],
         build: NONE,
     },
     Charter {
