@@ -100,6 +100,52 @@ TEST(thread_info_answers_each_flavor_as_the_mac)
     end(t);
 }
 
+TEST(a_threads_priorities_follow_its_qos_class_and_not_its_voucher)
+{
+    g_c = NULL;
+    struct rl_thread *t = begin();
+    mac_bthread *b = mac_bthread_self();
+    CHECK(b != NULL);
+    static const uint32_t want[7] = { 31, 4, 4, 20, 31, 37, 37 };
+    msg m;
+    for (uint32_t q = 0; q < 7; q++) {
+        b->qos = q;
+        REQ(&m, MAC_NAME_THREAD, 5, 28);
+        CHECK_EQ(rc(&m, 3612), 0);
+        CHECK_EQ(W(&m, 40 + 4 * 9), want[q]);
+        CHECK_EQ(W(&m, 40 + 4 * 10), want[q]);
+        CHECK_EQ(W(&m, 40 + 4 * 11), 63u);
+        REQ(&m, MAC_NAME_THREAD, 10, 5);
+        CHECK_EQ(rc(&m, 3612), 0);
+        CHECK_EQ(W(&m, 44), want[q]);
+        CHECK_EQ(W(&m, 48), want[q]);
+        REQ(&m, MAC_NAME_THREAD, 9, 2, 0);
+        CHECK_EQ(rc(&m, 3618), 0);
+        CHECK_EQ(W(&m, 40), q ? q : 4u);
+    }
+    b->qos = 3;
+    uint32_t r[5] = { 4, 710, 0, 4, 0x21ff };
+    memcpy(mac_host(mt_scratch()), r, sizeof r);
+    uint64_t a[8] = { MAC_NAME_HOST, mt_scratch(), 20, mt_scratch() + 0x100, 0, 0, 0, 0 };
+    CHECK_EQ(mac_mach(g_c, NULL, 70, a), 0u);
+    uint32_t v = *(uint32_t *)mac_host(mt_scratch() + 0x100);
+    CHECK(v != 0);
+    msg p;
+    memset(&p, 0, sizeof p);
+    p.dest = MAC_NAME_THREAD;
+    p.complex = true;
+    p.w[6] = 1;
+    p.w[7] = v;
+    p.w[9] = MAC_MSGT_COPY_SEND << 16 | 0u << 24;
+    p.len = 40;
+    CHECK_EQ(call(&p, 3626), 0u);
+    REQ(&m, MAC_NAME_THREAD, 5, 28);
+    CHECK_EQ(rc(&m, 3612), 0);
+    CHECK_EQ(W(&m, 40 + 4 * 9), 20u);
+    b->qos = 0;
+    end(t);
+}
+
 TEST(thread_get_state_of_the_calling_thread_reads_its_registers)
 {
     g_c = NULL;

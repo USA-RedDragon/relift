@@ -16,6 +16,10 @@
  * its string as fits, bank and user data answer empty for no room and KERN_NO_SPACE below their size (500 bytes for bank), the
  * priority KERN_INVALID_VALUE for no room and KERN_NO_SPACE below 4. mach_voucher_attr_command (5403) answers the bank
  * key's commands; mach_voucher_debug_info (5404) is KERN_NOT_SUPPORTED, as on a release kernel.
+ *
+ * No value changes scheduling: on the Mac an ordinary process's thread keeps its QoS tier and priority when it adopts a
+ * voucher with any importance, bank or pthread priority value, and a receiver gets none from a voucher a message
+ * carries (oracle vsched1.c to vsched6.c); the priorities it shows come from its QoS class (mig_thread.c).
  */
 #include "mhost.h"
 #include "mig_req.h"

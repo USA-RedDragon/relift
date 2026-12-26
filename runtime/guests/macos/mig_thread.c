@@ -1025,6 +1025,28 @@ static uint32_t set_special(treq *r)
     return fail(q, rd32(q, 48) == 1 ? KERN_NO_ACCESS : KERN_INVALID_ARGUMENT);
 }
 
+/**
+ * @brief The QoS class libpthread and the workqueue gave e (mac_bthread's, 1 maintenance to 6 user interactive; 0 for
+ * none). Called without the table's lock: the BSD table has a lock of its own.
+ */
+static uint32_t qos_of(const thr *e)
+{
+    const mac_bthread *b = mac_bthread_find((uint64_t)(e - g_thr));
+    return b ? b->qos : 0;
+}
+
+/**
+ * @brief The scheduler priority the Mac gives a thread of QoS class qos in an ordinary process (oracle vsched1.c to
+ * vsched6.c on Mac14,3, macOS 26.4.1, arm64 and x86_64 under Rosetta): 4 for maintenance and background, 20 for
+ * utility, 31 for default or none, 37 for user initiated and user interactive (a process that is no foreground app).
+ * Vouchers change none of it, adopted or carried in messages, and a message gives its receiver no boost.
+ */
+static uint32_t qos_pri(uint32_t qos)
+{
+    static const uint8_t pri[7] = { 31, 4, 4, 20, 31, 37, 37 };
+    return qos < 7 ? pri[qos] : 31;
+}
+
 /** @brief The thread's CPU times in microseconds: the calling thread's from the host, 0 for any other. */
 static void times_of(const treq *r, uint64_t *user, uint64_t *sys)
 {
@@ -1036,7 +1058,7 @@ static void times_of(const treq *r, uint64_t *user, uint64_t *sys)
 /**
  * @brief thread_info (3612; flavor at 32, count at 36): basic (3, 10 words), identifier (4, 6: the id thread_selfid
  * gives, the TSD base as the handle and the dispatch queue slot after it), extended (5, 28: times in nanoseconds,
- * priorities, the name) and timeshare scheduling (10, 5) as the Mac answers; the round-robin and FIFO flavors (11,
+ * the priorities of the thread's QoS class, the name) and timeshare scheduling (10, 5) as the Mac answers; the round-robin and FIFO flavors (11,
  * 12) KERN_INVALID_POLICY, 6 KERN_NOT_SUPPORTED, any other KERN_INVALID_ARGUMENT. A thread inside a trap is waiting
  * with its stack swapped, as the Mac shows a thread blocked in the kernel; one that never ran is uninterruptible.
  */
@@ -1049,6 +1071,7 @@ static uint32_t thread_info(treq *r)
     memset(w, 0, sizeof w);
     uint64_t user = 0, sys = 0;
     times_of(r, &user, &sys);
+    uint32_t pri = qos_pri(qos_of(r->e));
     lock();
     thr *e = r->e;
     bool stopped = atomic_load(&e->in_trap) || e->parked;
@@ -1089,15 +1112,15 @@ static uint32_t thread_info(treq *r)
         w[5] = 1;
         w[6] = run;
         w[7] = flags;
-        w[9] = 31;
-        w[10] = 31;
+        w[9] = pri;
+        w[10] = pri;
         w[11] = 63;
         break;
     case 10:
         need = n = 5;
         w[0] = 63;
-        w[1] = 31;
-        w[2] = 31;
+        w[1] = pri;
+        w[2] = pri;
         w[4] = 0xffffffffu;
         break;
     case 11:
@@ -1178,6 +1201,7 @@ static uint32_t policy_get(treq *r)
     uint32_t w[POLICY_MAX];
     memset(w, 0, sizeof w);
     uint64_t ms = mac_tick_hz() / 1000u;
+    uint32_t qos = qos_of(r->e);
     switch (flavor) {
     case 1:
         w[0] = def ? 1 : r->e->timeshare;
@@ -1200,7 +1224,7 @@ static uint32_t policy_get(treq *r)
         break;
     case 9:
         need = 2;
-        w[0] = def ? 0 : r->e->qos;
+        w[0] = def ? 0 : qos ? qos : r->e->qos;
         break;
     case 11:
         need = 1;

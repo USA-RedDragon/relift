@@ -49,7 +49,7 @@ mig	partial	3456	Dyld notification ports are kept but never sent to.
 mig	partial	3465	The hardened exception handler is accepted but not kept: exceptions go only to the ports set with 3413 and 3613.
 mig	partial	3601 3602 3603 3604	Another thread is kicked and read or written once it is inside a trap or parked at its next preemption check (the caller waits), as xnu's thread_stop; lifted code's call-free loops carry no preemption check (left out so they can vectorize), so a thread spinning in one is reached only when it leaves the loop. Debug state is stored, not applied.
 mig	partial	3605 3606 3632 3633	Another thread is kicked and the call waits until it has stopped (inside a trap, or parked at its next preemption check or trap return), as xnu's thread_wait; lifted code's call-free loops carry no preemption check (left out so they can vectorize), so a thread spinning in one is reached only when it leaves the loop.
-mig	partial	3612	CPU times are filled only for the calling thread; a thread inside a trap reports the waiting run state.
+mig	partial	3612	CPU times are filled only for the calling thread; a thread inside a trap reports the waiting run state; the priorities follow the thread's QoS class as on the Mac but take no turnstile push (on the Mac a thread that a higher-priority thread joins or waits on runs at the waiter's priority).
 mig	partial	3617 3618	Timeshare, precedence and latency QoS settings are stored and reported but change no host scheduling.
 mig	partial	4814 4815 4816 4819 4820 3800 3817 3821 3822 3824	Every mapped page counts as resident, referenced and dirty; private memory reports SM_PRIVATE with one reference where the Mac says SM_EMPTY for untouched pages; the shared cache shows as one submap only as far as relift's map holds it; object ids are hashes.
 mig	partial	4811 4813 4817 4821 3812 3814 3816 3825 3826	Sharing falls back to a copy when the object offset is not 0, when the host page is larger than the range's alignment, or when the host has no shared memory.
@@ -69,8 +69,6 @@ mig	partial	216 219	The counters are the host's own; expired-task and EXTMOD tot
 mig	partial	204	The host's CPU ticks are folded onto the Mac's 8 CPUs; PROCESSOR_BASIC_INFO is the M2's, constant.
 mig	partial	218 220 227 235	The Mac's own lock group, zone and memory-info names, element sizes and flags; every count, size and counter is 0, as relift's host has no kernel zones of its own.
 mig	partial	217	The registration is kept; no notification is ever sent, as relift never changes the host calendar.
-mig	partial	222 5400 5401 5402 5403	Vouchers are made, shared, extracted and carried in messages as on the Mac; their importance, bank and pthread-priority values change no host scheduling or importance donation.
-mach-traps	partial	70 72	Vouchers are made, shared and extracted as on the Mac; their importance, bank and pthread-priority values change no host scheduling or importance donation.
 mig	partial	5404	KERN_NOT_SUPPORTED, as the release kernel answers.
 mig	partial	203 215	A fresh anonymous named entry; the pager port is ignored, as on the Mac.
 mig	partial	4000	Task and thread counts are relift's own; the load is the host's.
