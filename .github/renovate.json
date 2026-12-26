@@ -57,6 +57,13 @@
       "enabled": false
     },
     {
+      "description": "The Servo host must use the same mozjs native library as the vendored Servo crates; upgrade them together.",
+      "matchManagers": ["cargo"],
+      "matchFileNames": ["runtime/host/wasm-servo/Cargo.toml"],
+      "matchPackageNames": ["mozjs"],
+      "enabled": false
+    },
+    {
       "description": "Rust itself is pinned through the rust-cross image's tags (above), never on its own: a Rust pin ahead of the image fails every cross job.",
       "matchManagers": [
         "rust-toolchain"
