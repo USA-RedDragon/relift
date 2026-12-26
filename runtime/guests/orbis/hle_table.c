@@ -61,7 +61,9 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x58a0172785c13d0eull, "scePthreadCondWait", h_scePthreadCondWait, NULL, RL_ORBIS_HLE_BOTH },
     { 0x5ab38bbc7534c903ull, "pthread_setspecific", h_pthread_setspecific, NULL, RL_ORBIS_HLE_BOTH },
     { 0x5b41e99b65f4b8f1ull, "scePthreadSetprio", h_scePthreadSetprio, NULL, RL_ORBIS_HLE_BOTH },
+    { 0x5b9cf8799ae311abull, "sceAgcDriverRegisterResource", h_sceAgcDriverRegisterResource, "libSceAgcDriver", RL_ORBIS_HLE_PS5 },
     { 0x5e5369ee3cc688faull, "sceAgcDriverSetTFRing", h_sceAgcDriverSetTFRing, "libSceAgcDriver", RL_ORBIS_HLE_PS5 },
+    { 0x5ff366e4a2d111e8ull, "sceAgcDriverRegisterOwner", h_sceAgcDriverRegisterOwner, "libSceAgcDriver", RL_ORBIS_HLE_PS5 },
     { 0x6121d10512e7da92ull, "_writev", h__writev, NULL, RL_ORBIS_HLE_BOTH },
     { 0x6277605ea41557b7ull, "scePadReadState", h_scePadReadState, "libScePad", RL_ORBIS_HLE_PS5 },
     { 0x64a26dc5d82fcf08ull, "sceUserServiceGetAccessibilityPressAndHoldDelay", h_sceUserServiceGetAccessibilityPressAndHoldDelay, "libSceUserService", RL_ORBIS_HLE_PS5 },
@@ -178,4 +180,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xff763918efbf8bbfull, "sceUserServiceGetAccessibilityTriggerEffect", h_sceUserServiceGetAccessibilityTriggerEffect, "libSceUserService", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 171;
+const size_t rl_orbis_hle_count = 173;

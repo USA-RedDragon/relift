@@ -46,7 +46,7 @@ static uint64_t table_nid(const char *name)
 }
 
 static const char *const g_imports[] = {
-    "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
+    "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
     "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent", "sceVideoOutClose", "sceVideoOutOpen",
     "sceSystemServiceGetStatus", "sceSystemServiceReceiveEvent",
@@ -1088,6 +1088,33 @@ static uint64_t tess_state_fn(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+enum { SLOT_AGC_OWNER = DATA + 0x720, SLOT_AGC_RESOURCE = DATA + 0x728, AGC_OWNER = DATA + 0x780, AGC_RESOURCE = DATA + 0x800 };
+
+static uint64_t agc_resource_fn(rl_ctx *c, uint8_t *mem)
+{
+    for (unsigned i = 0; i < 128; ++i)
+        rl_st8(mem, AGC_OWNER + i, 0xc7);
+    c->r[RL_X64_RDI] = AGC_OWNER;
+    CALL_SLOT(SLOT_AGC_OWNER, CODE + 0xc10, CODE + 0xc00);
+    if ((uint32_t)c->r[RL_X64_RAX] != 0x8a6c9018u)
+        return rl_guest_fatal(c, "test", "unexpected retail owner registration result");
+    for (unsigned i = 0; i < 128; ++i)
+        if (rl_ld8(mem, AGC_OWNER + i) != 0xc7)
+            return rl_guest_fatal(c, "test", "refused owner registration changed the output record");
+    c->r[RL_X64_RDI] = AGC_RESOURCE;
+    c->r[RL_X64_RSI] = 0;
+    c->r[RL_X64_RDX] = 0;
+    c->r[RL_X64_RCX] = 0;
+    c->r[RL_X64_R8] = DATA + 0x880;
+    rl_st32(mem, DATA + 0x880, 0x00747374);
+    CALL_SLOT(SLOT_AGC_RESOURCE, CODE + 0xc20, CODE + 0xc10);
+    if ((uint32_t)c->r[RL_X64_RAX] != 0x8a6c9018u)
+        return rl_guest_fatal(c, "test", "unexpected retail resource registration result");
+    c->r[RL_X64_RDI] = 45;
+    CALL_SLOT(SLOT_EXIT, CODE + 0xc30, CODE + 0xc20);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
 static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
@@ -1099,6 +1126,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x900, 0x30, 0, tls_lookup_fn },
     { CODE + 0xa00, 0x60, 0, video_output_status_fn },
     { CODE + 0xb00, 0x40, 0, tess_state_fn },
+    { CODE + 0xc00, 0x40, 0, agc_resource_fn },
 };
 
 static rl_unit g_unit;
@@ -1198,6 +1226,28 @@ static int run_it(void *a)
     if (r->reports)
         rl_report_set_dir(r->reports);
     return rl_orbis_run(r->p);
+}
+
+TEST(orbis_ps5_agc_refuses_retail_resource_registration)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOT_AGC_OWNER, UINT64_C(0x5ff366e4a2d111e8), "libSceAgcDriver", "libSceAgcDriver" },
+        { SLOT_AGC_RESOURCE, UINT64_C(0x5b9cf8799ae311ab), "libSceAgcDriver", "libSceAgcDriver" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+    p.entry = CODE + 0xc00;
+    p.gfx10 = true;
+    run_args a = { &p, NULL };
+    char out[4096];
+    int status = in_child(run_it, &a, out, sizeof out);
+    if (status != 45)
+        fprintf(stderr, "%s", out);
+    CHECK_EQ(status, 45);
+    p.gfx10 = false;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "orbis-nid"));
 }
 
 TEST(orbis_ps5_agc_stores_tessellation_configuration)
