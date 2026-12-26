@@ -111,3 +111,4 @@ sceImeDialogGetStatus
 sceImeDialogTerm
 sceImeDialogGetResult
 sceImeDialogInit
+scePadGetControllerInformation

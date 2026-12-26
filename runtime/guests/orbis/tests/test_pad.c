@@ -73,6 +73,20 @@ TEST(orbis_ps5_pad_lifecycle_and_scripted_state_wire)
     uint64_t again;
     CHECK(rl_orbis_read(OUT + 80, &again, sizeof again));
     CHECK(again >= stamp);
+    const char *info = "gjP9-KQzoUk";
+    CHECK_EQ(pad_call(info, handle, 0), 0x80920001u);
+    uint8_t details[29];
+    memset(details, 0xa5, sizeof details);
+    CHECK(rl_orbis_write(OUT + 256, details, sizeof details));
+    CHECK_EQ(pad_call(info, handle, OUT + 256), 0);
+    CHECK(rl_orbis_read(OUT + 256, details, sizeof details));
+    uint8_t expected_details[29] = {
+        [4] = 0x80, [5] = 0x07, [6] = 0x38, [7] = 0x04, [8] = 13, [9] = 13,
+        [11] = 1, [12] = 1, [28] = 0xa5,
+    };
+    const float density = 44.86f;
+    memcpy(expected_details, &density, sizeof density);
+    CHECK(memcmp(details, expected_details, sizeof details) == 0);
     CHECK_EQ(pad_call(read, handle, OUT + 0x4000 - 32), 0x80920001u);
 
     rl_input_publish(&(rl_input_snapshot){0});
@@ -85,6 +99,9 @@ TEST(orbis_ps5_pad_lifecycle_and_scripted_state_wire)
         [34] = 0x80, [35] = 0x3f, [76] = 1, [104] = 1, [BYTES] = 0xa5,
     };
     CHECK(memcmp(state, virtual_idle, sizeof state) == 0);
+    CHECK_EQ(pad_call(info, handle, OUT + 256), 0);
+    CHECK(rl_orbis_read(OUT + 256, details, sizeof details));
+    CHECK(memcmp(details, expected_details, sizeof details) == 0);
     rl_input_publish(&input);
     CHECK_EQ(pad_call(read, handle, OUT), 0);
     CHECK(rl_orbis_read(OUT, state, sizeof state));

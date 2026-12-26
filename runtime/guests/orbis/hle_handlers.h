@@ -71,6 +71,7 @@ uint64_t h_sceKernelWaitEqueue(rl_orbis_call *k);
 uint64_t h_sceKernelWaitEventFlag(rl_orbis_call *k);
 uint64_t h_sceKernelWaitSema(rl_orbis_call *k);
 uint64_t h_scePadClose(rl_orbis_call *k);
+uint64_t h_scePadGetControllerInformation(rl_orbis_call *k);
 uint64_t h_scePadInit(rl_orbis_call *k);
 uint64_t h_scePadOpen(rl_orbis_call *k);
 uint64_t h_scePadReadState(rl_orbis_call *k);

@@ -21,3 +21,4 @@ libraries	partial	libSceSystemService	GetStatus writes the native PS5 record for
 libraries	partial	libSceCommonDialog	Implements process-local initialization and repeat-initialization error, not a shared shell dialogue service.
 libraries	partial	libSceImeDialog	Implements idle status, result validation, and idle termination. Opening text entry requires a window integration and stops instead of returning invented input.
 libraries	partial	libSceVideoOut	primary PS5 output for the system user, uncompressed RGBA8 tiled buffer registration and vsync flips work; other layouts, modes, events, flip-status timestamps and AGC flips are not implemented
+input	partial	pad-info	standard local DualSense profile only; no special device classes, remote sessions or extension capabilities

@@ -142,6 +142,38 @@ static void encode_state(uint8_t out[120], const rl_input_snapshot *s)
     memcpy(out + 80, &stamp, sizeof stamp);
 }
 
+/** @brief The 28-byte wire layout (including the eight reserved tail bytes)
+ * follows s_ScePadInfo in MIT duaLib, WujekFoliarz/duaLib at
+ * 03bad1bea2a36561b520846776f2a07ced6773e0, src/include/duaLib.h.
+ * At that revision src/source/duaLib.cpp's scePadGetControllerInformation
+ * reports touch density 44.86, resolution 1920 by 1080, and stick dead zones 13 and 13 for
+ * DualSense. The same layout puts connectedCount and connected at bytes 11
+ * and 12. We report 1 and true for the persistent virtual local pad, as in
+ * ReadState, even when its host input comes from a keyboard or script.
+ */
+uint64_t h_scePadGetControllerInformation(rl_orbis_call *k)
+{
+    pthread_mutex_lock(&g_pad_lock);
+    uint32_t result = check_handle(k->a[0]);
+    if (!result) {
+        uint8_t info[28] = {0};
+        const float density = 44.86f;
+        const uint16_t resolution[] = {1920, 1080};
+        if (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], sizeof info, RL_VM_W))
+            result = PAD_INVALID_ARGUMENT;
+        else {
+            memcpy(info, &density, sizeof density);
+            memcpy(info + 4, resolution, sizeof resolution);
+            info[8] = info[9] = 13;
+            info[11] = info[12] = 1;
+            if (!rl_orbis_write(k->a[1], info, sizeof info))
+                result = PAD_INVALID_ARGUMENT;
+        }
+    }
+    pthread_mutex_unlock(&g_pad_lock);
+    return result;
+}
+
 uint64_t h_scePadReadState(rl_orbis_call *k)
 {
     rl_input_snapshot sample;

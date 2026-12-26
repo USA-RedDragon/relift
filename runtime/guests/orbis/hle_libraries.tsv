@@ -25,3 +25,4 @@ sceVideoOutRegisterBuffers2	libSceVideoOut	ps5
 sceVideoOutSetBufferAttribute2	libSceVideoOut	ps5
 sceVideoOutSubmitFlip	libSceVideoOut	ps5
 sceVideoOutWaitVblank	libSceVideoOut	ps5
+scePadGetControllerInformation	libScePad	ps5
