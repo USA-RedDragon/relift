@@ -449,6 +449,16 @@ impl SonyElf {
     /// with [`Error::Encrypted`].
     /// coverage: orbis/formats elf.header elf.segments self.refuse
     pub fn parse(b: &[u8]) -> Result<SonyElf> {
+        Self::from_file(&crate::fself::ElfFile::plain(b))
+    }
+
+    /// Parses an ELF with contiguous or sparse segment storage.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::parse`], including references to unbacked ranges.
+    pub fn from_file(file: &crate::fself::ElfFile<'_>) -> Result<SonyElf> {
+        let b = file.headers;
         match container(b) {
             Container::Elf => {}
             Container::SelfPs4 | Container::SelfPs5 => return Err(Error::Encrypted),
@@ -493,13 +503,13 @@ impl SonyElf {
             segments
                 .iter()
                 .find(|s| s.kind == kind)
-                .map(|s| slice(b, s.offset, s.filesz, what).map(<[u8]>::to_vec))
+                .map(|s| file.range(s.offset, s.filesz, what).map(<[u8]>::to_vec))
                 .transpose()
         };
         let proc_param = segments
             .iter()
             .find(|s| s.kind == PT_SCE_PROCPARAM)
-            .map(|s| read_proc_param(b, s))
+            .map(|s| read_proc_param(file, s))
             .transpose()?;
         let mut elf = SonyElf {
             e_type,
@@ -513,7 +523,7 @@ impl SonyElf {
             version: raw(PT_SCE_VERSION, "version segment")?,
             segments,
         };
-        elf.dynamic = elf.read_dynamic(b)?;
+        elf.dynamic = elf.read_dynamic(file)?;
         Ok(elf)
     }
 
@@ -553,11 +563,11 @@ impl SonyElf {
     }
 
     /// coverage: orbis/formats elf.dynamic elf.dynlibdata elf.standard-tables elf.modules elf.libraries
-    fn read_dynamic(&self, b: &[u8]) -> Result<Option<Dynamic>> {
+    fn read_dynamic(&self, b: &crate::fself::ElfFile<'_>) -> Result<Option<Dynamic>> {
         let Some(seg) = self.segment(PT_DYNAMIC) else {
             return Ok(None);
         };
-        let dynamic = slice(b, seg.offset, seg.filesz, "dynamic table")?;
+        let dynamic = b.range(seg.offset, seg.filesz, "dynamic table")?;
         if !seg.filesz.is_multiple_of(DYN_LEN) {
             return format("partial dynamic entry");
         }
@@ -591,7 +601,7 @@ impl SonyElf {
         };
         let dyndata = self
             .segment(PT_SCE_DYNLIBDATA)
-            .map(|s| slice(b, s.offset, s.filesz, "dynamic library data"))
+            .map(|s| b.range(s.offset, s.filesz, "dynamic library data"))
             .transpose()?;
         let in_dyndata = |off: u64, len: u64, what: &'static str| -> Result<&[u8]> {
             let d = dyndata.ok_or(Error::Range {
@@ -607,7 +617,7 @@ impl SonyElf {
                 offset: addr,
                 len,
             })?;
-            slice(b, off, len, what)
+            b.range(off, len, what)
         };
         let table = |sce: u64,
                      sce_size: u64,
@@ -729,7 +739,11 @@ impl SonyElf {
         Ok(Some(d))
     }
 
-    fn hash_nchain(&self, b: &[u8], get: &dyn Fn(u64) -> Option<u64>) -> Result<Option<u64>> {
+    fn hash_nchain(
+        &self,
+        b: &crate::fself::ElfFile<'_>,
+        get: &dyn Fn(u64) -> Option<u64>,
+    ) -> Result<Option<u64>> {
         let Some(addr) = get(dt::HASH) else {
             return Ok(None);
         };
@@ -739,19 +753,19 @@ impl SonyElf {
             len,
         };
         let off = self.file_offset(addr, 8).ok_or_else(|| range(8))?;
-        let header = slice(b, off, 8, "ELF hash header")?;
+        let header = b.range(off, 8, "ELF hash header")?;
         let buckets = u64::from(u32_at(header, 0, "hash nbucket")?);
         let chains = u64::from(u32_at(header, 4, "hash nchain")?);
         let len = 8 + 4 * (buckets + chains);
         let start = self.file_offset(addr, len).ok_or_else(|| range(len))?;
-        slice(b, start, len, "ELF hash table")?;
+        b.range(start, len, "ELF hash table")?;
         Ok(Some(chains))
     }
 }
 
 /// coverage: orbis/formats elf.procparam
-fn read_proc_param(b: &[u8], s: &Segment) -> Result<ProcParam> {
-    let p = slice(b, s.offset, s.filesz, "process parameter")?;
+fn read_proc_param(b: &crate::fself::ElfFile<'_>, s: &Segment) -> Result<ProcParam> {
+    let p = b.range(s.offset, s.filesz, "process parameter")?;
     Ok(ProcParam {
         size: u64_at(p, 0, "process parameter size")?,
         magic: u32_at(p, 8, "process parameter magic")?,

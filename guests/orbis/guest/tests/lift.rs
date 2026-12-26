@@ -62,6 +62,26 @@ fn invalid_load_ranges_are_rejected_before_allocating() {
     }
 }
 
+#[test]
+fn sparse_self_file_offsets_do_not_allocate_the_holes() {
+    let raw = synth::build(&spec());
+    let expected = Program::parse(&raw).unwrap();
+    for mut bytes in [synth::fake_self(&raw, 0, 0), synth::ps5_self(&raw, 0, 0)] {
+        let count = u16::from_le_bytes(bytes[24..26].try_into().unwrap());
+        let eh = 32 + 32 * usize::from(count);
+        let n = u16::from_le_bytes(bytes[eh + 56..eh + 58].try_into().unwrap());
+        for i in 0..usize::from(n) {
+            let at = eh + 64 + i * 56 + 8;
+            let off = u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+            bytes[at..at + 8].copy_from_slice(&(off + (1 << 44)).to_le_bytes());
+        }
+        let got = Program::parse(&bytes).unwrap();
+        assert_eq!(expected.image, got.image);
+        assert_eq!(expected.imports, got.imports);
+        assert_eq!(expected.entry(), got.entry());
+    }
+}
+
 fn program() -> Program {
     Program::parse(&synth::build(&spec())).expect("program")
 }

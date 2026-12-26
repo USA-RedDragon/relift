@@ -1,6 +1,4 @@
-use std::borrow::Cow;
-
-use relift_orbis_formats::fself::{FakeSelf, PROP_COMPRESSED, PROP_ENCRYPTED};
+use relift_orbis_formats::fself::{ElfFile, FakeSelf, PROP_COMPRESSED, PROP_ENCRYPTED};
 use relift_orbis_formats::synth::{self, ImportSpec, Spec};
 use relift_orbis_formats::{Error, SonyElf, to_elf};
 
@@ -19,13 +17,15 @@ fn elf() -> Vec<u8> {
     })
 }
 
-fn segment_bytes(f: &[u8]) -> Vec<(u32, Vec<u8>)> {
-    let e = SonyElf::parse(f).unwrap();
+fn segment_bytes(f: &ElfFile<'_>) -> Vec<(u32, Vec<u8>)> {
+    let e = SonyElf::from_file(f).unwrap();
     e.segments
         .iter()
         .map(|s| {
-            let at = s.offset as usize;
-            (s.kind, f[at..at + s.filesz as usize].to_vec())
+            (
+                s.kind,
+                f.range(s.offset, s.filesz, "segment").unwrap().to_vec(),
+            )
         })
         .collect()
 }
@@ -39,8 +39,8 @@ fn a_fake_self_unwraps_to_the_same_elf() {
     assert_eq!(fs.auth_id, AUTH);
     assert_eq!(fs.program_type, 1);
     assert!(fs.entries.iter().any(|e| e.has_blocks()));
-    assert_eq!(segment_bytes(&fs.elf), segment_bytes(&f));
-    let a = SonyElf::parse(&fs.elf).unwrap();
+    assert_eq!(segment_bytes(&fs.elf), segment_bytes(&ElfFile::plain(&f)));
+    let a = SonyElf::from_file(&fs.elf).unwrap();
     let b = SonyElf::parse(&f).unwrap();
     assert_eq!(a.entry, b.entry);
     assert_eq!(a.e_type, b.e_type);
@@ -48,8 +48,8 @@ fn a_fake_self_unwraps_to_the_same_elf() {
         a.dynamic.as_ref().map(|d| d.imports().len()),
         b.dynamic.as_ref().map(|d| d.imports().len())
     );
-    assert!(matches!(to_elf(&s), Ok(Cow::Owned(e)) if e == fs.elf));
-    assert!(matches!(to_elf(&f), Ok(Cow::Borrowed(e)) if e == &f[..]));
+    assert_eq!(to_elf(&s).unwrap(), fs.elf);
+    assert_eq!(to_elf(&f).unwrap(), ElfFile::plain(&f));
 }
 
 /// coverage-test: orbis/formats self.refuse
@@ -64,6 +64,31 @@ fn an_encrypted_segment_is_refused() {
 fn a_compressed_segment_is_refused() {
     let s = synth::fake_self(&elf(), AUTH, PROP_COMPRESSED);
     assert!(matches!(FakeSelf::parse(&s), Err(Error::Format(m)) if m.contains("compressed")));
+}
+
+#[test]
+fn self_ranges_cannot_overlap_or_run_past_the_input() {
+    let s = synth::fake_self(&elf(), AUTH, 0);
+    let parsed = FakeSelf::parse(&s).unwrap();
+    assert!(parsed.elf.range(0x400, 1, "hole").is_err());
+    let mut blocks = parsed
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.has_blocks());
+    let (_, first) = blocks.next().unwrap();
+    let (i, second) = blocks.next().unwrap();
+    let mut changed = s.clone();
+    let at = 32 + i * 32 + 8;
+    changed[at..at + 8].copy_from_slice(&first.offset.to_le_bytes());
+    assert!(FakeSelf::parse(&changed).is_err());
+    changed[at..at + 8].copy_from_slice(&u64::MAX.to_le_bytes());
+    assert!(FakeSelf::parse(&changed).is_err());
+    let headers = 32 + 32 * parsed.entries.len() + 64;
+    let off = |e: &relift_orbis_formats::fself::Entry| headers + usize::from(e.segment()) * 56 + 8;
+    let mut changed = s.clone();
+    changed[off(second)..off(second) + 8].copy_from_slice(&s[off(first)..off(first) + 8]);
+    assert!(FakeSelf::parse(&changed).is_err());
 }
 
 fn elf_with_version() -> Vec<u8> {
@@ -82,8 +107,8 @@ fn a_ps5_self_with_plain_segments_unwraps_to_the_same_elf() {
     let fs = FakeSelf::parse(&s).unwrap();
     assert!(fs.ps5);
     assert_eq!(fs.auth_id, AUTH);
-    assert_eq!(segment_bytes(&fs.elf), segment_bytes(&f));
-    assert!(matches!(to_elf(&s), Ok(Cow::Owned(e)) if e == fs.elf));
+    assert_eq!(segment_bytes(&fs.elf), segment_bytes(&ElfFile::plain(&f)));
+    assert_eq!(to_elf(&s).unwrap(), fs.elf);
     assert!(!FakeSelf::parse(&synth::fake_self(&f, AUTH, 0)).unwrap().ps5);
 }
 
@@ -94,8 +119,8 @@ fn the_version_segment_is_read_from_the_end_of_the_self() {
     assert_eq!(want.as_deref(), Some(&b"synthetic-version\0libSynth"[..]));
     for s in [synth::ps5_self(&f, AUTH, 0), synth::fake_self(&f, AUTH, 0)] {
         let fs = FakeSelf::parse(&s).unwrap();
-        assert_eq!(segment_bytes(&fs.elf), segment_bytes(&f));
-        assert_eq!(SonyElf::parse(&fs.elf).unwrap().version, want);
+        assert_eq!(segment_bytes(&fs.elf), segment_bytes(&ElfFile::plain(&f)));
+        assert_eq!(SonyElf::from_file(&fs.elf).unwrap().version, want);
     }
 }
 
@@ -150,7 +175,7 @@ fn single_byte_flips_never_panic() {
             let mut g = s.clone();
             g[i] ^= x;
             if let Ok(f) = FakeSelf::parse(&g) {
-                let _ = SonyElf::parse(&f.elf);
+                let _ = SonyElf::from_file(&f.elf);
             }
         }
     }
@@ -166,7 +191,7 @@ fn local_fake_selfs_unwrap() {
         let p = p.unwrap().path();
         let b = std::fs::read(&p).unwrap();
         let e = to_elf(&b).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-        SonyElf::parse(&e).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+        SonyElf::from_file(&e).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
         n += 1;
     }
     assert!(n > 0, "RELIFT_ORBIS_FSELF_DIR holds no files");

@@ -1,7 +1,7 @@
 //! The fake SELF of the PS4 and PS5: the SELF container (`eboot.bin`,
 //! `.prx`, `.sprx`) with every segment stored in the clear, as homebrew
 //! tool chains write it and as decryption tools leave it. Both consoles
-//! use the same layout under different magics. [`to_elf`] rebuilds the ELF
+//! use the same layout under different magics. [`to_elf`] borrows the ELF
 //! a fake SELF carries; a container with an encrypted segment is refused
 //! with [`Error::Encrypted`], and relift never decrypts one.
 //!
@@ -15,8 +15,6 @@
 //! entries hold digests and are skipped. The `PT_SCE_VERSION` segment has
 //! no entry: its bytes follow the container, from the header's file size to
 //! the end of the file.
-
-use std::borrow::Cow;
 
 use crate::bytes::{slice, u16_at, u32_at, u64_at};
 use crate::elf::{Container, ELF_MAGIC, PT_SCE_VERSION, container};
@@ -70,9 +68,57 @@ impl Entry {
     }
 }
 
+/// Borrowed ELF header table and file-backed segments at logical offsets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ElfFile<'a> {
+    pub(crate) headers: &'a [u8],
+    segments: Vec<(u64, &'a [u8])>,
+}
+
+impl<'a> ElfFile<'a> {
+    /// An ordinary contiguous file.
+    pub fn plain(bytes: &'a [u8]) -> Self {
+        Self {
+            headers: bytes,
+            segments: vec![(0, bytes)],
+        }
+    }
+
+    /// Borrows a range from one file-backed segment.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Range`] for holes and reads beyond the segment.
+    pub fn range(&self, offset: u64, len: u64, what: &'static str) -> Result<&'a [u8]> {
+        if len == 0 {
+            return Ok(&[]);
+        }
+        let end = self.segments.partition_point(|(at, _)| *at <= offset);
+        if let Some(&(start, bytes)) = self.segments[..end].last()
+            && let Ok(data) = slice(bytes, offset - start, len, what)
+        {
+            return Ok(data);
+        }
+        Err(Error::Range { what, offset, len })
+    }
+}
+
+fn disjoint(spans: impl IntoIterator<Item = (u64, u64)>) -> Result<()> {
+    let mut end = 0;
+    for (offset, len) in spans {
+        if offset < end {
+            return format("overlapping SELF segments");
+        }
+        end = offset
+            .checked_add(len)
+            .ok_or_else(|| Error::Format("segment end overflows".into()))?;
+    }
+    Ok(())
+}
+
 /// The parts of a fake SELF that are not the ELF.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FakeSelf {
+pub struct FakeSelf<'a> {
     /// Whether the container has the PS5 magic rather than the PS4's.
     pub ps5: bool,
     /// Header `version` byte.
@@ -95,16 +141,16 @@ pub struct FakeSelf {
     pub fw_version: u64,
     /// The ELF digest of the extended information, as stored (not checked).
     pub digest: [u8; 32],
-    /// The rebuilt ELF.
-    pub elf: Vec<u8>,
+    /// The logical ELF file.
+    pub elf: ElfFile<'a>,
 }
 
 fn ext_at(phoff_end: u64) -> u64 {
     (phoff_end + 15) & !15
 }
 
-impl FakeSelf {
-    /// Reads a PS4 or PS5 fake SELF and rebuilds the ELF it carries.
+impl<'a> FakeSelf<'a> {
+    /// Reads a PS4 or PS5 fake SELF and borrows the ELF it carries.
     ///
     /// # Errors
     ///
@@ -113,7 +159,7 @@ impl FakeSelf {
     /// match the program headers or the bytes after the container are not
     /// the version segment; [`Error::Range`] when a table runs past the end.
     /// coverage: orbis/formats self.unwrap self.refuse
-    pub fn parse(b: &[u8]) -> Result<FakeSelf> {
+    pub fn parse(b: &'a [u8]) -> Result<Self> {
         let ps5 = match container(b) {
             Container::SelfPs4 => false,
             Container::SelfPs5 => true,
@@ -169,7 +215,8 @@ impl FakeSelf {
         digest.copy_from_slice(slice(b, ext + 32, 32, "SELF extended information")?);
 
         let mut placed = Vec::new();
-        let mut size = EHDR_LEN + ph_len;
+        let mut sources = Vec::new();
+        let body = slice(b, 0, file_size, "SELF container")?;
         for e in entries.iter().filter(|e| e.has_blocks()) {
             let seg = u64::from(e.segment());
             if seg >= phnum {
@@ -184,12 +231,10 @@ impl FakeSelf {
                     e.filesz
                 ));
             }
-            let end = p_offset
-                .checked_add(p_filesz)
-                .ok_or_else(|| Error::Format("segment end overflows".into()))?;
-            let data = slice(b, e.offset, e.filesz, "SELF segment")?;
-            size = size.max(end);
-            placed.push((p_offset, data));
+            if e.filesz != 0 {
+                sources.push((e.offset, e.filesz));
+                placed.push((p_offset, slice(body, e.offset, e.filesz, "SELF segment")?));
+            }
         }
         if let Some(ph) = (0..phnum as usize)
             .map(|i| i * PHDR_LEN as usize)
@@ -204,31 +249,17 @@ impl FakeSelf {
                         "the SELF holds {held:#x} bytes; want its size {file_size:#x} plus the {p_filesz:#x}-byte version segment"
                     ));
                 }
-                let end = p_offset
-                    .checked_add(p_filesz)
-                    .ok_or_else(|| Error::Format("version segment end overflows".into()))?;
-                size = size.max(end);
                 placed.push((p_offset, slice(b, file_size, p_filesz, "version segment")?));
             }
         }
-        let size = usize::try_from(size).map_err(|_| Error::Range {
-            what: "rebuilt ELF",
-            offset: 0,
-            len: size,
-        })?;
-        if size as u64 > b.len() as u64 * 2 + (1 << 20) {
-            return format(format!(
-                "rebuilt ELF of {size:#x} bytes is far larger than its SELF"
-            ));
-        }
-        let mut elf = vec![0; size];
-        for (at, data) in placed {
-            elf[at as usize..at as usize + data.len()].copy_from_slice(data);
-        }
-        elf[..EHDR_LEN as usize].copy_from_slice(ehdr);
-        elf[0x28..0x30].fill(0);
-        elf[0x3A..0x40].fill(0);
-        elf[EHDR_LEN as usize..(EHDR_LEN + ph_len) as usize].copy_from_slice(phdrs);
+        sources.sort_unstable();
+        disjoint(sources)?;
+        placed.sort_unstable_by_key(|s| s.0);
+        disjoint(placed.iter().map(|(at, data)| (*at, data.len() as u64)))?;
+        let elf = ElfFile {
+            headers: slice(body, eh, EHDR_LEN + ph_len, "ELF headers")?,
+            segments: placed,
+        };
         Ok(FakeSelf {
             ps5,
             version,
@@ -246,16 +277,15 @@ impl FakeSelf {
     }
 }
 
-/// The ELF bytes of `b`: `b` itself when it is an ELF, the rebuilt ELF when
-/// it is a PS4 or PS5 fake SELF.
+/// The ELF file in a plain ELF or a clear PS4 or PS5 SELF.
 ///
 /// # Errors
 ///
 /// As [`FakeSelf::parse`]; [`Error::Format`] when `b` is neither.
-pub fn to_elf(b: &[u8]) -> Result<Cow<'_, [u8]>> {
+pub fn to_elf(b: &[u8]) -> Result<ElfFile<'_>> {
     match container(b) {
-        Container::Elf => Ok(Cow::Borrowed(b)),
-        Container::SelfPs4 | Container::SelfPs5 => Ok(Cow::Owned(FakeSelf::parse(b)?.elf)),
+        Container::Elf => Ok(ElfFile::plain(b)),
+        Container::SelfPs4 | Container::SelfPs5 => Ok(FakeSelf::parse(b)?.elf),
         Container::Unknown => format("neither an ELF nor a SELF"),
     }
 }

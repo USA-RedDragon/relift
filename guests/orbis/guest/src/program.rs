@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use relift_guest::{Module, Pad, Root, RootKind, Section, SectionKind};
 use relift_objfile::unwind;
 use relift_orbis_formats::elf::{PT_GNU_EH_FRAME, PT_LOAD, PT_SCE_RELRO, dt, r};
+use relift_orbis_formats::fself::ElfFile;
 use relift_orbis_formats::{Container, NidName, SonyElf, container, to_elf};
 
 /// Where a relocatable executable or module is loaded for analysis.
@@ -99,8 +100,8 @@ impl Program {
     /// not in code.
     pub fn parse(bytes: &[u8]) -> Result<Program, ProgramError> {
         let raw = to_elf(bytes).map_err(|e| ProgramError::Format(e.to_string()))?;
-        let elf = SonyElf::parse(&raw).map_err(|e| ProgramError::Format(e.to_string()))?;
-        let mut p = Program::load(elf, &raw)?;
+        let elf = SonyElf::from_file(&raw).map_err(|e| ProgramError::Format(e.to_string()))?;
+        let mut p = Program::load_file(elf, &raw)?;
         match container(bytes) {
             Container::SelfPs5 => p.ps5 = true,
             Container::SelfPs4 => p.ps5 = false,
@@ -115,6 +116,10 @@ impl Program {
     ///
     /// Nothing to load, or the entry is not in code.
     pub fn load(elf: SonyElf, raw: &[u8]) -> Result<Program, ProgramError> {
+        Self::load_file(elf, &ElfFile::plain(raw))
+    }
+
+    fn load_file(elf: SonyElf, raw: &ElfFile<'_>) -> Result<Program, ProgramError> {
         let bias = if elf.e_type == relift_orbis_formats::elf::ET_SCE_EXEC {
             0
         } else {
@@ -138,15 +143,9 @@ impl Program {
             }
             let start = loaded(s.vaddr)?;
             let end = start.checked_add(s.memsz).ok_or(ProgramError::Image)?;
-            let data = if s.filesz == 0 {
-                &[][..]
-            } else {
-                let offset = usize::try_from(s.offset).map_err(|_| ProgramError::Image)?;
-                let len = usize::try_from(s.filesz).map_err(|_| ProgramError::Image)?;
-                raw.get(offset..)
-                    .and_then(|rest| rest.get(..len))
-                    .ok_or(ProgramError::Image)?
-            };
+            let data = raw
+                .range(s.offset, s.filesz, "load segment")
+                .map_err(|_| ProgramError::Image)?;
             lo = lo.min(start);
             hi = hi.max(end);
             in_code |= s.kind == PT_LOAD && s.flags & 1 != 0 && (start..end).contains(&entry);
