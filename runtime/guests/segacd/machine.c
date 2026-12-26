@@ -593,7 +593,8 @@ int segacd_machine_attach(segacd_machine *m, rl_sched *s, rl_sched_cpu *main_cpu
     m->sub_cpu = rl_sched_add_cpu(s, m->sub_ratio);
     if (!m->sub_cpu)
         return -1;
-    if (rl_sched_attach(m->sub_cpu, m->sub_thread) != 0)
+    if (rl_sched_attach(m->sub_cpu, m->sub_thread) != 0 ||
+        rl_m68k_set_line_base(m->sub_thread->ctx, SEGACD_SUB_LINE_BASE) != 0)
         return -1;
     m->sched = s;
     m->main_cpu = main_cpu;
@@ -602,8 +603,6 @@ int segacd_machine_attach(segacd_machine *m, rl_sched *s, rl_sched_cpu *main_cpu
     m->ints.tas = sub_tas;
     m->sub_thread->ctx->ints = &m->ints;
     uint32_t index = rl_sched_index(m->sub_cpu);
-    for (unsigned n = 1; n <= 6u; n++)
-        rl_sched_route(s, SEGACD_SUB_LINE(n), index);
     rl_sched_route(s, SEGACD_SUB_RUN_LINE, index);
     rl_sched_set_mask(m->sub_cpu, sub_lines(m->sub_thread->ctx->ipl));
     rl_sched_set_irq(m->sub_cpu, sub_irq_enter);

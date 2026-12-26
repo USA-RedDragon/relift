@@ -250,7 +250,7 @@ TEST(m68k_descriptor_matches_the_context)
 {
     const rl_cpu_desc *d = rl_m68k_cpu();
     CHECK_EQ(d->ctx_size, sizeof(rl_ctx));
-    CHECK_EQ(d->ctx_size, 176);
+    CHECK_EQ(d->ctx_size, 184);
     CHECK_EQ(d->ctx_align, 8);
     CHECK_EQ(d->common_offset, offsetof(rl_ctx, pend));
     CHECK_EQ(d->time_offset, offsetof(rl_ctx, time));
@@ -288,6 +288,67 @@ TEST(m68k_lines_are_the_levels_above_the_mask)
     CHECK_EQ(rl_m68k_lines(6, 0), 0x40);
     CHECK_EQ(rl_m68k_lines(7, 0), 0);
     CHECK_EQ(rl_m68k_lines(7, 1), 0x40);
+}
+
+TEST(m68k_lines_at_a_base_are_shifted_up_by_it)
+{
+    CHECK_EQ(rl_m68k_lines_at(0, 3, 0), rl_m68k_lines(3, 0));
+    CHECK_EQ(rl_m68k_lines_at(8, 0, 0), 0x7Full << 8);
+    CHECK_EQ(rl_m68k_lines_at(8, 6, 0), 0x40ull << 8);
+    CHECK_EQ(rl_m68k_lines_at(8, 7, 1), 0x40ull << 8);
+    CHECK_EQ(rl_m68k_lines_at(RL_M68K_LINE_BASE_MAX, 0, 0), 0x7Full << RL_M68K_LINE_BASE_MAX);
+    CHECK_EQ(rl_m68k_lines_at(RL_M68K_LINE_BASE_MAX + 1u, 0, 0), 0u);
+    CHECK_EQ(RL_M68K_LINE_AT(8, 1), 8u);
+    CHECK_EQ(RL_M68K_LINE_AT(0, 7), RL_M68K_LINE(7));
+}
+
+TEST(m68k_two_contexts_on_one_scheduler_keep_their_own_lines)
+{
+    CHECK_EQ(rl_core_init(&test_guest, rl_m68k_cpu()), 0);
+    struct rl_thread *t = rl_thread_alloc();
+    struct rl_thread *t2 = rl_thread_alloc();
+    rl_sched *s = rl_sched_create(NULL);
+    CHECK(t != NULL && t2 != NULL && s != NULL);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    rl_sched_cpu *k2 = rl_sched_add_cpu(s, 1);
+    CHECK(k != NULL && k2 != NULL);
+    CHECK_EQ(rl_m68k_attach(k, t, NULL), 0);
+    CHECK_EQ(rl_m68k_attach(k2, t2, NULL), 0);
+    rl_ctx *main_cpu = t->ctx;
+    rl_ctx *sub = t2->ctx;
+    CHECK_EQ(sub->line_base, 0u);
+    CHECK_EQ(rl_m68k_set_line_base(sub, RL_M68K_LINE_BASE_MAX + 1u), -1);
+    rl_m68k_set_sr(main_cpu, 0x2000);
+    rl_m68k_irq(main_cpu, 2, RL_M68K_AUTOVECTOR);
+    CHECK_EQ(rl_m68k_set_line_base(sub, 8), 0);
+    CHECK_EQ(rl_sched_pending(k), 1ull << RL_M68K_LINE(2));
+    rl_m68k_irq(main_cpu, 0, 0);
+    CHECK_EQ(sub->line_base, 8u);
+    CHECK_EQ(main_cpu->line_base, 0u);
+    rl_m68k_set_sr(main_cpu, 0x2000);
+    rl_m68k_set_sr(sub, 0x2000);
+    rl_m68k_irq(sub, 4, RL_M68K_AUTOVECTOR);
+    CHECK_EQ(rl_sched_pending(k2), 1ull << RL_M68K_LINE_AT(8, 4));
+    CHECK_EQ(rl_sched_pending(k), 0u);
+    rl_m68k_irq(main_cpu, 2, RL_M68K_AUTOVECTOR);
+    CHECK_EQ(rl_sched_pending(k), 1ull << RL_M68K_LINE(2));
+    CHECK_EQ(rl_sched_pending(k2), 1ull << RL_M68K_LINE_AT(8, 4));
+    rl_m68k_set_sr(sub, 0x2700);
+    rl_m68k_irq(sub, 4, RL_M68K_AUTOVECTOR);
+    CHECK_EQ(rl_sched_pending(k2), 0u);
+    CHECK_EQ(rl_sched_pending(k), 1ull << RL_M68K_LINE(2));
+    rl_m68k_irq(sub, 0, 0);
+    CHECK_EQ(rl_m68k_set_line_base(sub, 16), 0);
+    rl_m68k_set_sr(sub, 0x2000);
+    rl_m68k_irq(sub, 5, RL_M68K_AUTOVECTOR);
+    CHECK_EQ(rl_sched_pending(k2), 1ull << RL_M68K_LINE_AT(16, 5));
+    CHECK_EQ(rl_sched_pending(k), 1ull << RL_M68K_LINE(2));
+    rl_m68k_irq(main_cpu, 0, 0);
+    CHECK_EQ(rl_sched_pending(k), 0u);
+    CHECK_EQ(rl_sched_pending(k2), 1ull << RL_M68K_LINE_AT(16, 5));
+    rl_sched_destroy(s);
+    rl_thread_free(t2);
+    rl_thread_free(t);
 }
 
 TEST(m68k_autovector_entry_with_the_return_address_and_level)

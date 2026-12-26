@@ -42,9 +42,8 @@
  *     000622  67F8                     beq.s  wait
  *     000624  4E75                     rts
  *
- * The thread ends at `end` (the lifted block returns to the thread entry
- * instead of stopping, since STOP on the sub CPU waits on the main CPU's
- * lines; see machine.h).
+ * The thread ends at `end` for these fixtures. Command 3 instead runs STOP
+ * with interrupt level 2 unmasked and publishes a marker after it resumes.
  */
 #include "machine.h"
 
@@ -155,6 +154,17 @@ static RL_LIFTED(main_loop)
         c->time.budget -= 18;
         if ((c->d1 & 0xFFu) == 0xFFu)
             return RL_OK;
+        if ((c->d1 & 0xFFu) == 0x03u) {
+            wr8(c, mem, 0xFF800Fu, 0x04);
+            c->time.budget -= 4;
+            rl_m68k_set_sr(c, 0x2000);
+            rl_m68k_stop(c, mem, 0);
+            int r = rl_sync(c, mem, 0x704);
+            if (r != RL_OK)
+                return (uint64_t)r;
+            wr8(c, mem, 0xFF800Fu, 0x03);
+            return RL_OK;
+        }
         if ((c->d1 & 0xFFu) == 0x02u) {
             c->time.budget -= 18;
             c->isp -= 4u;
@@ -394,6 +404,38 @@ static void run(harness *h, void (*body)(harness *))
     CHECK_EQ(rl_sched_spawn(h->k, main_body, h), 0);
     CHECK_EQ(segacd_machine_spawn(h->m), 0);
     CHECK_EQ(rl_sched_main(h->s), 0);
+}
+
+static bool stop_resumed;
+
+static void stop_body(harness *h)
+{
+    load_and_release(h, 1u << 2);
+    CHECK(until_cfs(h, 0x01, 200000));
+    wio(h, 0xA1200Eu, true, false, 0x0300);
+    CHECK(until_cfs(h, 0x04, 200000));
+    rl_ctx *sub = h->m->sub_thread->ctx;
+    settle(h);
+    CHECK_EQ(sub->pstate, 1u);
+    wio(h, 0xA12010u, true, true, 0x1234);
+    wio(h, 0xA12000u, true, true, 0x0101);
+    stop_resumed = until_cfs(h, 0x03, 4096);
+    if (!stop_resumed)
+        rl_sched_set_mask(h->m->sub_cpu, 1ull << SEGACD_SUB_LINE(2));
+    CHECK(stop_resumed);
+    CHECK_EQ(rio(h, 0xA12020u), 0x1235u);
+    CHECK_EQ(sub->pstate, 0u);
+}
+
+TEST(machine_ifl2_wakes_a_stopped_sub_cpu_and_runs_its_autovector)
+{
+    harness h;
+    CHECK_EQ(boot(&h), 0);
+    stop_resumed = false;
+    run(&h, stop_body);
+    CHECK(stop_resumed);
+    CHECK(h.m->sub_done);
+    finish(&h);
 }
 
 static uint16_t ifl2_status;

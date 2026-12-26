@@ -86,7 +86,18 @@ RL_RUNTIME_API int rl_m68k_run(rl_ctx *c, uint8_t *mem, uint64_t pc);
 /** @brief The condition codes of sr as "XNZVC" with '-' for a clear bit, into buf (at least 6 bytes). */
 RL_RUNTIME_API const char *rl_m68k_flags_str(uint16_t sr, char *buf);
 
-/** @brief The scheduler mask for interrupt mask ipl with the level 7 edge latched or not. */
+/** @brief The scheduler mask for interrupt mask ipl with the level 7 edge latched or not, on line base 0. */
 RL_RUNTIME_API uint64_t rl_m68k_lines(uint8_t ipl, uint8_t nmi_edge);
+
+/** @brief rl_m68k_lines for a context whose interrupt levels sit on the seven scheduler lines from base; zero for an invalid base. */
+RL_RUNTIME_API uint64_t rl_m68k_lines_at(uint8_t base, uint8_t ipl, uint8_t nmi_edge);
+
+/**
+ * @brief Moves c's interrupt levels to seven disjoint scheduler lines from base (RL_M68K_LINE_AT).
+ * Set before using IRQ on a secondary CPU. The lines from a nonzero base are routed to c's scheduler
+ * CPU here and at rl_m68k_attach; base 0 keeps the scheduler's existing routing. A level raised by
+ * rl_m68k_irq on an attached CPU moves with it. Returns -1 for a base above RL_M68K_LINE_BASE_MAX.
+ */
+RL_RUNTIME_API int rl_m68k_set_line_base(rl_ctx *c, uint32_t base);
 
 #endif

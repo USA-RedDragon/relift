@@ -48,11 +48,6 @@
  * through the line, so a write landing in the line in progress may be seen
  * up to 5 * (hdots - 1) clocks later than the hardware's read of that dot
  * (docs/coverage/segacd/notes.tsv).
- *
- * Limits: the 68000 layer's STOP sets the scheduler mask of the main
- * 68000's lines (RL_M68K_LINE), not SEGACD_SUB_LINE, so a lifted STOP on the
- * sub CPU would wait on the wrong lines; the sub CPU's lifted code must not
- * use rl_m68k_stop until the layer takes a per-context line base.
  */
 #ifndef RELIFT_SEGACD_MACHINE_H
 #define RELIFT_SEGACD_MACHINE_H
@@ -80,8 +75,10 @@ struct rl_md_expansion;
 #define SEGACD_SUB_SPACE (1ull << 32)
 /** @brief Bytes of the sub CPU's address space. */
 #define SEGACD_SUB_SPACE_SIZE (1ull << 24)
-/** @brief The scheduler line of sub interrupt level n (1 to 6); the main 68000 keeps lines 0 to 6. */
-#define SEGACD_SUB_LINE(n) (8u + (uint32_t)(n) - 1u)
+/** @brief The first scheduler line of the sub 68000; the main 68000 keeps lines 0 to 6. */
+#define SEGACD_SUB_LINE_BASE 8u
+/** @brief The scheduler line of sub interrupt level n (1 to 6). */
+#define SEGACD_SUB_LINE(n) RL_M68K_LINE_AT(SEGACD_SUB_LINE_BASE, n)
 /** @brief The scheduler line raised when the gate releases the sub CPU. */
 #define SEGACD_SUB_RUN_LINE 15u
 /** @brief Output frames per second of segacd_machine_audio_drain. */

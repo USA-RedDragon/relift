@@ -140,8 +140,12 @@ static inline uint64_t rl_m68k_entry(uint32_t v, uint32_t vector) { return rl_m6
 /** @brief The address a block goes to when it leaves variant v halted. */
 static inline uint64_t rl_m68k_halt_at(uint32_t v) { return rl_m68k_naming_of(v)->entry + 0x100u; }
 
-/** @brief The scheduler line of interrupt level n (1 to 7) is RL_M68K_LINE(n). */
+/** @brief The scheduler line of interrupt level n (1 to 7) of a context whose line base is 0 is RL_M68K_LINE(n). */
 #define RL_M68K_LINE(n) ((uint32_t)(n) - 1u)
+/** @brief The scheduler line of interrupt level n (1 to 7) of a context whose rl_ctx.line_base is base. */
+#define RL_M68K_LINE_AT(base, n) ((uint32_t)(base) + (uint32_t)(n) - 1u)
+/** @brief The highest line base: a context's seven lines must fit the scheduler's 64. */
+#define RL_M68K_LINE_BASE_MAX 57u
 
 /** @brief SR bits as the CPU has them. */
 #define RL_M68K_SR_T 0x8000u
@@ -233,6 +237,8 @@ struct rl_ctx {
     rl_time time;
     /** @brief The machine (rl_m68k_attach), or NULL. */
     RL_PTR(const rl_m68k_ints *, ints);
+    /** @brief The first of the seven scheduler lines of this CPU's interrupt levels (RL_M68K_LINE_AT); 0 unless a second 68000 shares the scheduler (rl_m68k_set_line_base). */
+    uint8_t line_base;
 };
 
 _Static_assert(offsetof(rl_ctx, d0) == 0, "d0");
@@ -250,7 +256,8 @@ _Static_assert(offsetof(rl_ctx, pc) == 88, "pc");
 _Static_assert(offsetof(rl_ctx, pend) == 96, "pend");
 _Static_assert(offsetof(rl_ctx, time) == 152, "time");
 _Static_assert(offsetof(rl_ctx, ints) == 168, "ints");
-_Static_assert(sizeof(rl_ctx) == 176, "rl_ctx size");
+_Static_assert(offsetof(rl_ctx, line_base) == 176, "line_base");
+_Static_assert(sizeof(rl_ctx) == 184, "rl_ctx size");
 _Static_assert(_Alignof(rl_ctx) == 8, "rl_ctx alignment");
 
 /** @brief Offset of the core's block (rl_ctx_common) in rl_ctx: pend to disp_count. */

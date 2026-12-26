@@ -2504,6 +2504,13 @@ is not in.
   symbols, and the core keeps a table per CPU descriptor (`rl_core_add_cpu`,
   `rl_thread_alloc_cpu`, `rl_cpu_table_build`). No context field moves.
   Version 30 is held for the 68EC020/020/030.
+- Version 32 appended `line_base` to the 68000 context (offset 176; the
+  context grows from 176 to 184 bytes): the first of the seven scheduler
+  lines of that CPU's interrupt levels (`RL_M68K_LINE_AT`), set with
+  `rl_m68k_set_line_base` so a second 68000 on the same scheduler, such as
+  the Mega-CD's sub CPU, keeps its own lines for `rl_m68k_irq`, STOP and
+  the interrupt entry. It is 0 by default, where every line is the one
+  `RL_M68K_LINE` names. No earlier offset moves.
 - Version 20 added host calls in trampoline mode (section 5.5): `host_floor`
   in the x86 and x86-64 contexts, `rl_host_floor` and `RL_HOST_SP`; the
   x86-64 field the Windows reverse stub uses as scratch is `rev_target`.
