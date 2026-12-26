@@ -288,14 +288,18 @@ static bool color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
         c->format = RL_ORBIS_RGBA8;
     }
     unsigned bytes = c->format == RL_ORBIS_RGBA8 || c->format == RL_ORBIS_R32F ? 4 : 8;
-    if (rl_orbis_pm4_reg(p, base + 3) || size >> 28)
+    uint32_t view = rl_orbis_pm4_reg(p, base + 3);
+    uint32_t slice = view & 0x1FFF, last = attr & 0x1FFF;
+    if ((view >> 13) != slice || slice > last || size >> 28)
         return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_VIEW slice or mip", i);
     if (rl_orbis_pm4_reg(p, base + 5))
         return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB samples or control", i);
     uint32_t mode = (attr >> 14) & 31;
     if (mode && (mode != RL_ORBIS_64KB_R_X || bytes != 4))
         return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3.COLOR_SW_MODE %u", i, (attr >> 14) & 31);
-    if ((attr & ~0x4C07C000u) != (1u << 24))
+    if (mode && last)
+        return rl_orbis_pm4_fail(p, k, "unsupported tiled CB_COLOR%u_VIEW slice", i);
+    if ((attr & ~0x4C07DFFFu) != (1u << 24))
         return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3 resource %#x", i, attr);
     c->srgb = type == 6;
     c->swap_rb = swap == 1;
@@ -313,8 +317,14 @@ static bool color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
         if ((blend & (1u << 29)) && !equation(p, k, i, blend >> 16, "ALPHA", &c->alpha))
             return false;
     }
-    return surface(p, k, &c->image, rl_orbis_pm4_reg(p, base), rl_orbis_pm4_reg(p, 0xA390 + i),
-                   1 + ((size >> 14) & 0x3FFF), 1 + (size & 0x3FFF), bytes, mode);
+    if (!surface(p, k, &c->image, rl_orbis_pm4_reg(p, base), rl_orbis_pm4_reg(p, 0xA390 + i),
+                 1 + ((size >> 14) & 0x3FFF), 1 + (size & 0x3FFF), bytes, mode))
+        return false;
+    uint64_t stride = (uint64_t)c->image.pitch * c->image.storage_rows;
+    if (stride * (last + 1) > (UINT64_C(1) << 48) - c->image.address)
+        return rl_orbis_pm4_fail(p, k, "CB_COLOR%u_VIEW slice address overflow", i);
+    c->image.address += stride * slice;
+    return true;
 }
 
 static bool attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d)

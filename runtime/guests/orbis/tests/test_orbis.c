@@ -486,7 +486,11 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
         done = c->r[RL_X64_RAX] == 0 && rl_ld32(mem, FENCE) == 0x12345678;
         for (unsigned y = 0; y < 16; y++) {
             for (unsigned x = 0; x < 64; x++) {
-                uint32_t value = rl_ld32(mem, DATA + 0x1000 + y * 256 + x * 4);
+                uint32_t off = y * 256 + x * 4;
+                bool slice = rl_ld32(mem, DATA + 0x58) != 0;
+                uint32_t value = rl_ld32(mem, DATA + (slice ? 0x5000 : 0x1000) + off);
+                if (slice && (rl_ld32(mem, DATA + 0x4000 + off) || rl_ld32(mem, DATA + 0x6000 + off)))
+                    done = false;
                 unsigned kind = rl_ld32(mem, DATA + 0x4C);
                 uint32_t expected = kind == 1 ? 0xFFFF00FFu : kind == 3 && x % 2 ? 0x3F000000 : 0x3F800000;
                 if (kind == 4)
@@ -1784,6 +1788,27 @@ TEST(orbis_gfx10_submit_graphics)
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, invalid[i].field));
         memcpy(word, sample + 10 + invalid[i].word, 4);
     }
+    uint32_t slice[] = {
+        0xC0016900, 0x318, (DATA + 0x4000) >> 8,
+        0xC0016900, 0x31B, 1 | (1 << 13),
+        0xC0016900, 0x3B8, (1 << 24) | 2,
+    };
+    uint32_t more = nwords + sizeof slice / 4;
+    memcpy(image + (DCB - DATA) + 8, &more, 4);
+    uint8_t *view = image + (tail - g_data) + sizeof sample;
+    memcpy(view, slice, sizeof slice);
+    memcpy(view + sizeof slice, commands + prefix, 44);
+    image[0x58] = 1;
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    slice[5] = 1 | (2 << 13);
+    memcpy(view, slice, sizeof slice);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "VIEW slice"));
+    slice[5] = 3 | (3 << 13);
+    memcpy(view, slice, sizeof slice);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "VIEW slice"));
+    image[0x58] = 0;
+    memcpy(image + (DCB - DATA) + 8, &nwords, 4);
+    memcpy(view, commands + prefix, 44);
     uint32_t mip[sizeof sample / sizeof *sample];
     memcpy(mip, sample, sizeof mip);
     mip[10] = (DATA + 0x4000) >> 8;
