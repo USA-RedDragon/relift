@@ -9,6 +9,7 @@
  */
 #include "orbis.h"
 #include "compute.h"
+#include "surface_gfx10.h"
 #include "vkdev.h"
 #include "runner.h"
 #include <relift/audio.h>
@@ -1296,7 +1297,8 @@ TEST(orbis_gfx10_submit_graphics)
         tail[sizeof unused + 25] ^= fmt >= 7 ? 1 : 7;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_SHADER_COL_FORMAT"));
     }
-    static uint8_t image[0x4000];
+    static uint8_t image[0x1C000];
+    segs[1].size = sizeof image;
     memset(image, 0, sizeof image);
     segs[1].data = image;
     segs[1].data_size = sizeof image;
@@ -1336,6 +1338,18 @@ TEST(orbis_gfx10_submit_graphics)
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, invalid[i].field));
         memcpy(word, sample + 10 + invalid[i].word, 4);
     }
+    sample[10] = 0x41CF;
+    sample[13] |= RL_ORBIS_64KB_R_X << 20;
+    sample[14] = 0;
+    memcpy(image + (tail - g_data), sample, sizeof sample);
+    for (unsigned y = 0; y < 8; y++) {
+        for (unsigned x = 0; x < 8; x++) {
+            uint64_t offset;
+            CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_R_X, 4, 128, x, y, 0xCF, &offset));
+            memcpy(image + 0xC000 + offset, image + 0x2000 + y * 256 + x * 4, 4);
+        }
+    }
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
 }
 
 TEST(orbis_a_program_starts_writes_through_imports_and_exits)
