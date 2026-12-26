@@ -22,6 +22,20 @@ uint64_t rl_orbis_fail_host(int host_errno);
 /** @brief The FreeBSD errno of a host errno value. */
 int rl_orbis_errno_from_host(int host_errno);
 
+/** @brief Encodes a guest FreeBSD errno without setting guest POSIX errno. */
+static inline uint32_t rl_orbis_sce_error(int e) { return e ? 0x80020000u | (uint32_t)e : 0; }
+
+/** @brief Creates an explicitly initialized guest condition variable. */
+int rl_orbis_cond_init(uint64_t addr);
+/** @brief Waits on a condition variable for a relative number of microseconds. */
+int rl_orbis_cond_timedwait(rl_orbis_call *k);
+/** @brief The maximum guest thread name storage including NUL. */
+enum { RL_ORBIS_THREAD_NAME = 32 };
+/** @brief Launches a lifted routine on a new guest thread. */
+int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *name);
+/** @brief Copies a live thread's guest name to addr. */
+int rl_orbis_thread_getname(uint64_t handle, uint64_t addr);
+
 /** @brief Keys a process holds. */
 #define RL_ORBIS_KEYS 256u
 
@@ -42,7 +56,9 @@ struct rl_orbis_thread {
     /** @brief What the routine returned. */
     uint64_t result;
     /** @brief Whether it ended, was detached, or is the main thread. */
-    bool finished, detached, is_main, spawned;
+    bool finished, detached, is_main, spawned, joining;
+    /** @brief Name supplied when the thread was created. */
+    char name[RL_ORBIS_THREAD_NAME];
     /** @brief The blocked signals and the raised ones held back (bit n - 1 of 128). */
     uint32_t mask[4], pending[4];
     /** @brief Values of pthread keys. */

@@ -321,7 +321,21 @@ uint64_t h_pthread_cond_signal(rl_orbis_call *k) { return cond_wake(k->a[0]); }
 
 uint64_t h_pthread_cond_broadcast(rl_orbis_call *k) { return cond_wake(k->a[0]); }
 
-static uint64_t cond_wait(rl_orbis_call *k, bool timed)
+int rl_orbis_cond_init(uint64_t addr)
+{
+    uint64_t h;
+    pthread_mutex_lock(&g_reg);
+    object *o = make(KIND_COND, &h);
+    int err = o ? 0 : RL_ORBIS_ENOMEM;
+    if (o && !rl_orbis_write(addr, &h, sizeof h)) {
+        drop(h);
+        err = RL_ORBIS_EFAULT;
+    }
+    pthread_mutex_unlock(&g_reg);
+    return err;
+}
+
+static uint64_t cond_wait(rl_orbis_call *k, bool timed, bool relative)
 {
     int err = 0;
     object *c = resolve(k->a[0], KIND_COND, 0, &err);
@@ -331,7 +345,14 @@ static uint64_t cond_wait(rl_orbis_call *k, bool timed)
     if (!m)
         return (uint64_t)err;
     struct timespec until = { 0, 0 };
-    if (timed) {
+    if (relative) {
+        if (!timespec_get(&until, TIME_UTC))
+            rl_orbis_stop("orbis-pthread", "scePthreadCondTimedwait: no host realtime clock");
+        uint32_t us = (uint32_t)k->a[2];
+        uint64_t nsec = (uint64_t)until.tv_nsec + (uint64_t)us * 1000;
+        until.tv_sec += (time_t)(nsec / 1000000000);
+        until.tv_nsec = (long)(nsec % 1000000000);
+    } else if (timed) {
         int64_t ts[2];
         if (!rl_orbis_read(k->a[2], ts, sizeof ts))
             return RL_ORBIS_EFAULT;
@@ -365,9 +386,11 @@ static uint64_t cond_wait(rl_orbis_call *k, bool timed)
     return (uint64_t)rc;
 }
 
-uint64_t h_pthread_cond_wait(rl_orbis_call *k) { return cond_wait(k, false); }
+uint64_t h_pthread_cond_wait(rl_orbis_call *k) { return cond_wait(k, false, false); }
 
-uint64_t h_pthread_cond_timedwait(rl_orbis_call *k) { return cond_wait(k, true); }
+uint64_t h_pthread_cond_timedwait(rl_orbis_call *k) { return cond_wait(k, true, false); }
+
+int rl_orbis_cond_timedwait(rl_orbis_call *k) { return (int)cond_wait(k, true, true); }
 
 static uint64_t rw_acquire(uint64_t addr, bool write)
 {

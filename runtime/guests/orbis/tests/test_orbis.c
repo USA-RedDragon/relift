@@ -43,6 +43,14 @@ static const char *const g_imports[] = {
     "pthread_detach", "pthread_mutexattr_init", "pthread_mutex_lock", "munmap", "pthread_mutex_destroy", "pthread_mutex_trylock",
     "sched_yield", "pthread_join", "pthread_getspecific", "pthread_mutexattr_destroy", "pthread_self", "pthread_mutexattr_settype",
     "pthread_key_create", "pthread_mutex_init", "madvise", "pthread_once", "pthread_cond_wait", "raise", "pthread_cond_signal",
+    "scePthreadAttrDestroy", "scePthreadAttrGetschedparam", "scePthreadAttrInit", "scePthreadAttrSetinheritsched",
+    "scePthreadAttrSetschedparam", "scePthreadAttrSetstacksize", "scePthreadCondBroadcast", "scePthreadCondDestroy",
+    "scePthreadCondInit", "scePthreadCondSignal", "scePthreadCondTimedwait", "scePthreadCondWait",
+    "scePthreadCreate", "scePthreadDetach", "scePthreadGetname", "scePthreadJoin",
+    "scePthreadMutexDestroy", "scePthreadMutexInit", "scePthreadMutexLock", "scePthreadMutexTrylock",
+    "scePthreadMutexUnlock", "scePthreadMutexattrDestroy", "scePthreadMutexattrInit", "scePthreadMutexattrSettype",
+    "scePthreadRwlockRdlock", "scePthreadRwlockUnlock", "scePthreadRwlockWrlock", "scePthreadSelf",
+    "scePthreadYield",
 };
 
 TEST(orbis_nid_text_matches_the_published_names)
@@ -644,6 +652,57 @@ static uint64_t scratch(void)
 {
     uint64_t a = rl_orbis_kernel_alloc(RL_ORBIS_PAGE);
     return a;
+}
+
+TEST(orbis_sce_pthread_attrs_and_synchronization_share_guest_state)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t a = scratch(), m = a + 8, cv = a + 16, tattr = a + 24, thread = a + 32, result = a + 40, prio = a + 48;
+    uint64_t name = a + 64;
+    CHECK(rl_orbis_write(name, "worker", sizeof "worker"));
+    const int32_t priority = 701;
+    CHECK(rl_orbis_write(prio, &priority, sizeof priority));
+    CHECK_EQ(H1("scePthreadMutexattrInit", a), 0);
+    CHECK_EQ(H2("scePthreadMutexattrSettype", a, 2), 0);
+    CHECK_EQ(H3("scePthreadMutexInit", m, a, name), 0);
+    CHECK_EQ(H1("scePthreadMutexattrDestroy", a), 0);
+    CHECK_EQ(H1("scePthreadMutexLock", m), 0);
+    CHECK_EQ(H1("pthread_mutex_lock", m), 0);
+    CHECK_EQ(H1("scePthreadMutexUnlock", m), 0);
+    CHECK_EQ((uint32_t)H1("scePthreadMutexDestroy", m), 0x80020010u);
+    CHECK_EQ(H1("scePthreadMutexUnlock", m), 0);
+    CHECK_EQ(H3("scePthreadCondInit", cv, 0, name), 0);
+    CHECK_EQ(H1("scePthreadCondSignal", cv), 0);
+    CHECK_EQ(H1("scePthreadCondBroadcast", cv), 0);
+    CHECK_EQ((uint32_t)H2("scePthreadCondWait", cv, m), 0x80020001u);
+    CHECK_EQ(H1("scePthreadMutexLock", m), 0);
+    CHECK_EQ((uint32_t)H3("scePthreadCondTimedwait", cv, m, 0), 0x8002003cu);
+    CHECK_EQ(H1("scePthreadMutexUnlock", m), 0);
+    CHECK_EQ(H1("scePthreadCondDestroy", cv), 0);
+    CHECK_EQ(H1("scePthreadMutexDestroy", m), 0);
+    CHECK_EQ(H1("scePthreadAttrInit", tattr), 0);
+    CHECK_EQ(H2("scePthreadAttrSetstacksize", tattr, 0x20000), 0);
+    CHECK_EQ(H2("scePthreadAttrSetschedparam", tattr, prio), 0);
+    CHECK_EQ(H2("scePthreadAttrGetschedparam", tattr, result), 0);
+    uint32_t actual_priority = 0;
+    CHECK(rl_orbis_read(result, &actual_priority, sizeof actual_priority));
+    CHECK_EQ(actual_priority, (uint32_t)priority);
+    const char long_name[] = "01234567890123456789012345678901";
+    CHECK(rl_orbis_write(name + 32, long_name, sizeof long_name));
+    CHECK_EQ((uint32_t)H6("scePthreadCreate", thread, tattr, CODE + 0x380, 23, name + 32, 0), 0x8002003fu);
+    CHECK_EQ(rl_orbis_ld64(thread), 0);
+    CHECK_EQ(H6("scePthreadCreate", thread, tattr, CODE + 0x380, 23, name, 0), 0);
+    uint64_t handle = rl_orbis_ld64(thread);
+    CHECK_EQ(H2("scePthreadGetname", handle, name + 32), 0);
+    char actual_name[32];
+    CHECK(rl_orbis_read_cstr(name + 32, actual_name, sizeof actual_name));
+    CHECK(!strcmp(actual_name, "worker"));
+    CHECK_EQ(H1("scePthreadAttrDestroy", tattr), 0);
+    CHECK_EQ(H2("scePthreadJoin", handle, result), 0);
+    CHECK_EQ(rl_orbis_ld64(result), 123);
+    CHECK_EQ((uint32_t)H1("scePthreadDetach", handle), 0x80020003u);
+    CHECK_EQ(H0("scePthreadSelf"), H0("pthread_self"));
 }
 
 TEST(orbis_memory_allocates_page_aligned_zeroed_blocks_and_frees_them)
