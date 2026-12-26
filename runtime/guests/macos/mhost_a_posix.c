@@ -14,6 +14,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#if defined(__APPLE__)
+#include <sys/xattr.h>
+#else
+#include <linux/fs.h>
+#include <sys/ioctl.h>
+#include <sys/xattr.h>
+#endif
 #include <sys/mman.h>
 #if defined(__APPLE__)
 #include <sys/mount.h>
@@ -361,6 +368,145 @@ bool mh_resident(const void *p, size_t n)
         if (v[i] & 1)
             return true;
     return false;
+}
+
+static int64_t xfail(void)
+{
+#if defined(__APPLE__)
+    if (errno == ENOATTR)
+        return -93;
+    if (errno == ENOTSUP)
+        return -45;
+#else
+    if (errno == ENODATA)
+        return -93;
+    if (errno == EOPNOTSUPP)
+        return -45;
+#endif
+    return fail();
+}
+
+#if defined(__APPLE__)
+int64_t mh_xattr(int op, int fd, const char *path, bool nofollow, const char *name, void *buf, size_t n, uint32_t flags)
+{
+    int o = nofollow ? XATTR_NOFOLLOW : 0;
+    ssize_t k;
+    switch (op) {
+    case MH_XATTR_GET:
+        k = fd >= 0 ? fgetxattr(fd, name, buf, n, 0, o) : getxattr(path, name, buf, n, 0, o);
+        break;
+    case MH_XATTR_SET:
+        k = fd >= 0 ? fsetxattr(fd, name, buf, n, 0, o | (int)flags) : setxattr(path, name, buf, n, 0, o | (int)flags);
+        break;
+    case MH_XATTR_REMOVE:
+        k = fd >= 0 ? fremovexattr(fd, name, o) : removexattr(path, name, o);
+        break;
+    default:
+        k = fd >= 0 ? flistxattr(fd, buf, n, o) : listxattr(path, buf, n, o);
+        break;
+    }
+    return k < 0 ? xfail() : k;
+}
+#else
+static const char user_prefix[] = "user.";
+
+int64_t mh_xattr(int op, int fd, const char *path, bool nofollow, const char *name, void *buf, size_t n, uint32_t flags)
+{
+    char full[sizeof user_prefix + 256];
+    if (name)
+        snprintf(full, sizeof full, "%s%s", user_prefix, name);
+    ssize_t k;
+    switch (op) {
+    case MH_XATTR_GET:
+        k = fd >= 0 ? fgetxattr(fd, full, buf, n) : nofollow ? lgetxattr(path, full, buf, n) : getxattr(path, full, buf, n);
+        return k < 0 ? xfail() : k;
+    case MH_XATTR_SET: {
+        int o = (flags & 2 ? XATTR_CREATE : 0) | (flags & 4 ? XATTR_REPLACE : 0);
+        int rc = fd >= 0 ? fsetxattr(fd, full, buf, n, o) : nofollow ? lsetxattr(path, full, buf, n, o) : setxattr(path, full, buf, n, o);
+        return rc < 0 ? xfail() : 0;
+    }
+    case MH_XATTR_REMOVE: {
+        int rc = fd >= 0 ? fremovexattr(fd, full) : nofollow ? lremovexattr(path, full) : removexattr(path, full);
+        return rc < 0 ? xfail() : 0;
+    }
+    default:
+        break;
+    }
+    ssize_t all = fd >= 0 ? flistxattr(fd, NULL, 0) : nofollow ? llistxattr(path, NULL, 0) : listxattr(path, NULL, 0);
+    if (all < 0)
+        return xfail();
+    char *names = malloc((size_t)all + 1);
+    if (!names)
+        return -12;
+    all = fd >= 0 ? flistxattr(fd, names, (size_t)all) : nofollow ? llistxattr(path, names, (size_t)all) : listxattr(path, names, (size_t)all);
+    if (all < 0) {
+        free(names);
+        return xfail();
+    }
+    size_t out = 0;
+    for (ssize_t at = 0; at < all;) {
+        size_t len = strlen(names + at);
+        if (strncmp(names + at, user_prefix, sizeof user_prefix - 1) == 0) {
+            size_t k2 = len - (sizeof user_prefix - 1) + 1;
+            if (buf && out + k2 <= n)
+                memcpy((char *)buf + out, names + at + sizeof user_prefix - 1, k2);
+            out += k2;
+        }
+        at += (ssize_t)len + 1;
+    }
+    free(names);
+    if (buf && out > n)
+        return -34;
+    return (int64_t)out;
+}
+#endif
+
+int64_t mh_chflags(int fd, const char *path, uint32_t flags)
+{
+#if defined(__APPLE__)
+    return (fd >= 0 ? fchflags(fd, flags) : chflags(path, flags)) == 0 ? 0 : fail();
+#else
+    if (flags & ~1u)
+        return -45;
+    int h = fd >= 0 ? fd : open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (h < 0)
+        return fail();
+    int f = 0;
+    int64_t rc = 0;
+    if (ioctl(h, FS_IOC_GETFLAGS, &f) != 0) {
+        rc = errno == ENOTTY || errno == EOPNOTSUPP || errno == EINVAL ? (flags ? -45 : 0) : fail();
+    } else {
+        f = (f & ~FS_NODUMP_FL) | (flags & 1 ? FS_NODUMP_FL : 0);
+        if (ioctl(h, FS_IOC_SETFLAGS, &f) != 0)
+            rc = errno == ENOTTY || errno == EOPNOTSUPP ? -45 : fail();
+    }
+    if (fd < 0)
+        close(h);
+    return rc;
+#endif
+}
+
+int64_t mh_utimes(int fd, const char *path, const int64_t *t)
+{
+    struct timespec ts[2];
+    if (t) {
+        ts[0].tv_sec = (time_t)t[0];
+        ts[0].tv_nsec = (long)t[1];
+        ts[1].tv_sec = (time_t)t[2];
+        ts[1].tv_nsec = (long)t[3];
+    }
+    int rc = fd >= 0 ? futimens(fd, t ? ts : NULL) : utimensat(AT_FDCWD, path, t ? ts : NULL, 0);
+    return rc == 0 ? 0 : fail();
+}
+
+int64_t mh_revoke(const char *path)
+{
+#if defined(__APPLE__)
+    return revoke(path) == 0 ? 0 : fail();
+#else
+    (void)path;
+    return -45;
+#endif
 }
 
 #endif

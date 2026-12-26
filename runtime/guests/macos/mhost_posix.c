@@ -59,6 +59,7 @@ static void from_host(const struct stat *s, mh_file *st)
     st->gid = (uint32_t)s->st_gid;
     st->blksize = (uint32_t)s->st_blksize;
 #if defined(__APPLE__)
+    st->flags = (uint32_t)s->st_flags;
     const struct timespec *t[4] = { &s->st_atimespec, &s->st_mtimespec, &s->st_ctimespec, &s->st_birthtimespec };
 #else
     const struct timespec *t[4] = { &s->st_atim, &s->st_mtim, &s->st_ctim, &s->st_ctim };

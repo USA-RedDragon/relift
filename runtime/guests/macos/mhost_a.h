@@ -91,4 +91,19 @@ int64_t mh_native_statfs(const char *path, void *buf);
 int64_t mh_pathconf(int fd, const char *path, int name, int64_t *out);
 /** @brief Whether any host page of the n bytes at p is resident. */
 bool mh_resident(const void *p, size_t n);
+/** @brief The operations of mh_xattr. */
+enum { MH_XATTR_GET, MH_XATTR_SET, MH_XATTR_REMOVE, MH_XATTR_LIST };
+/**
+ * @brief An extended-attribute operation on host descriptor fd, or on host path path when fd is negative (nofollow:
+ * the link itself), with the Darwin attribute name: get (n bytes into buf, NULL for the size), set (n bytes from buf,
+ * flags XATTR_CREATE 2 or XATTR_REPLACE 4), remove, or list (the names, each NUL-terminated, NULL for the size). The
+ * size, or minus the Darwin errno (ENOATTR 93 for a missing one).
+ */
+int64_t mh_xattr(int op, int fd, const char *path, bool nofollow, const char *name, void *buf, size_t n, uint32_t flags);
+/** @brief chflags (fd negative) or fchflags with Darwin flags. */
+int64_t mh_chflags(int fd, const char *path, uint32_t flags);
+/** @brief utimes (fd negative) or futimes: access and modification seconds and nanoseconds, or now when t is NULL. */
+int64_t mh_utimes(int fd, const char *path, const int64_t *t);
+/** @brief revoke(2) of a terminal or device at path. */
+int64_t mh_revoke(const char *path);
 #endif

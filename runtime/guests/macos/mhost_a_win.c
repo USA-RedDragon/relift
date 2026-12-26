@@ -340,4 +340,60 @@ bool mh_resident(const void *p, size_t n)
     return false;
 }
 
+int64_t mh_xattr(int op, int fd, const char *path, bool nofollow, const char *name, void *buf, size_t n, uint32_t flags)
+{
+    (void)op;
+    (void)fd;
+    (void)path;
+    (void)nofollow;
+    (void)name;
+    (void)buf;
+    (void)n;
+    (void)flags;
+    return -45;
+}
+
+int64_t mh_chflags(int fd, const char *path, uint32_t flags)
+{
+    (void)fd;
+    (void)path;
+    return flags ? -45 : 0;
+}
+
+int64_t mh_utimes(int fd, const char *path, const int64_t *t)
+{
+    int h = fd >= 0 ? fd : _open(path, _O_RDWR | _O_BINARY);
+    if (h < 0)
+        return fail();
+    HANDLE w = (HANDLE)_get_osfhandle(h);
+    FILETIME at, mt, *pa = NULL, *pm = NULL;
+    if (t) {
+        uint64_t a = (uint64_t)((t[0] + 11644473600ll) * 10000000ll + t[1] / 100);
+        uint64_t m = (uint64_t)((t[2] + 11644473600ll) * 10000000ll + t[3] / 100);
+        at.dwLowDateTime = (DWORD)a;
+        at.dwHighDateTime = (DWORD)(a >> 32);
+        mt.dwLowDateTime = (DWORD)m;
+        mt.dwHighDateTime = (DWORD)(m >> 32);
+        pa = &at;
+        pm = &mt;
+    } else {
+        SYSTEMTIME now;
+        GetSystemTime(&now);
+        SystemTimeToFileTime(&now, &at);
+        mt = at;
+        pa = &at;
+        pm = &mt;
+    }
+    BOOL ok = SetFileTime(w, NULL, pa, pm);
+    if (fd < 0)
+        _close(h);
+    return ok ? 0 : -1;
+}
+
+int64_t mh_revoke(const char *path)
+{
+    (void)path;
+    return -45;
+}
+
 #endif

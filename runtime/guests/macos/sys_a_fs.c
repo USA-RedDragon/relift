@@ -46,6 +46,7 @@ static void put_old_stat(uint8_t s[STAT_OLD], const mh_file *st)
     memcpy(s + 72, &st->size, 8);
     memcpy(s + 80, &st->blocks, 8);
     memcpy(s + 88, &blksize, 4);
+    memcpy(s + 92, &st->flags, 4);
 }
 
 static int out_stat(int err, const mh_file *st, uint64_t at)

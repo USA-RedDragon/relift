@@ -167,6 +167,7 @@ static int put_stat(uint64_t at, const mh_file *st)
     memcpy(s + 96, &st->size, 8);
     memcpy(s + 104, &st->blocks, 8);
     memcpy(s + 112, &blksize, 4);
+    memcpy(s + 116, &st->flags, 4);
     return mac_copyout(at, s, sizeof s) ? 0 : D_EFAULT;
 }
 

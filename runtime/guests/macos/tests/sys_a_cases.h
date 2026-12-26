@@ -475,7 +475,96 @@ static void case_mem(void)
     sc_line("msync gone %lld", (long long)S(65, m, pg, 0, 0));
 }
 
-#define SC_CASES(X) X(fds) X(pipe) X(files) X(proc) X(cred) X(sys) X(oldfs) X(olddir) X(mem)
+static void case_xattr(void)
+{
+    int64_t fd = sc_open("f", SC_O_CREAT | SC_O_RDWR, 0644);
+    sc_symlink("f", "l");
+    uint64_t f = sc_str(0x100, "f"), l = sc_str(0x110, "l"), nope = sc_str(0x120, "nope");
+    uint64_t a = sc_str(0x200, "user.a"), b = sc_str(0x210, "user.b"), c = sc_str(0x220, "user.c"), d = sc_str(0x230, "user.d");
+    uint64_t zz = sc_str(0x240, "user.zz"), s = sc_str(0x250, "user.s"), empty = sc_str(0x260, "");
+    uint64_t rf = sc_str(0x270, "com.apple.ResourceFork"), fi = sc_str(0x2a0, "com.apple.FinderInfo");
+    char big[200];
+    memset(big, 'a', 199);
+    big[199] = 0;
+    uint64_t longn = sc_str(0x300, big);
+    uint64_t hello = sc_str(0x400, "hello"), y = sc_str(0x410, "y"), x = sc_str(0x420, "x"), dd = sc_str(0x430, "dd");
+    uint64_t buf = sc_at(0x1000);
+    sc_line("set %lld create dup %lld replace missing %lld", (long long)S6(236, f, a, hello, 5, 0, 0), (long long)S6(236, f, a, x, 1, 0, 2),
+            (long long)S6(236, f, b, y, 1, 0, 4));
+    sc_line("replace %lld create %lld empty name %lld", (long long)S6(236, f, a, y, 1, 0, 4), (long long)S6(236, f, c, y, 1, 0, 2),
+            (long long)S6(236, f, empty, y, 1, 0, 0));
+    sc_line("both %lld nosecurity %lld nodefault %lld", (long long)S6(236, f, a, y, 1, 0, 6), (long long)S6(236, f, a, y, 1, 0, 8),
+            (long long)S6(236, f, a, y, 1, 0, 0x10));
+    sc_line("get %lld size %lld short %lld", (long long)S6(234, f, a, buf, 256, 0, 0), (long long)S6(234, f, a, 0, 0, 0, 0),
+            (long long)S6(234, f, a, buf, 0, 0, 0));
+    char got[8] = { 0 };
+    sc_get(got, 0x1000, 1);
+    sc_line("value %s", got);
+    sc_line("missing attr %lld path %lld position %lld", (long long)S6(234, f, zz, buf, 256, 0, 0), (long long)S6(234, nope, a, buf, 256, 0, 0),
+            (long long)S6(234, f, a, buf, 256, 1, 0));
+    sc_line("fset %lld fget %lld bad fd %lld", (long long)S6(237, (uint64_t)fd, d, dd, 2, 0, 0), (long long)S6(235, (uint64_t)fd, d, buf, 256, 0, 0),
+            (long long)S6(235, 99, d, buf, 256, 0, 0));
+    sc_put(0x1000, "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 32);
+    int64_t n = S6(240, f, buf, 256, 0, 0, 0);
+    char names[64] = { 0 };
+    sc_get(names, 0x1000, n > 0 && n < 64 ? (size_t)n : 0);
+    int has = 0;
+    for (int64_t i = 0; i < n;) {
+        const char *nm = names + i;
+        has |= !strcmp(nm, "user.a") ? 1 : !strcmp(nm, "user.c") ? 2 : !strcmp(nm, "user.d") ? 4 : 8;
+        i += (int64_t)strlen(nm) + 1;
+    }
+    sc_line("list %lld names %d size %lld short %lld", (long long)n, has, (long long)S6(240, f, 0, 0, 0, 0, 0), (long long)S6(240, f, buf, 3, 0, 0, 0));
+    sc_line("flist %lld", (long long)S6(241, (uint64_t)fd, buf, 256, 0, 0, 0));
+    sc_line("link list %lld", (long long)S6(240, l, buf, 256, 1, 0, 0));
+    int64_t sl = S6(236, l, s, y, 1, 0, 1);
+    sc_line("link set answered %d", sl == 0 || sl == -1 || sl == -SC_ENOTSUP);
+    sc_line("remove %lld again %lld", (long long)S6(238, f, a, 0, 0, 0, 0), (long long)S6(238, f, a, 0, 0, 0, 0));
+    sc_line("fremove %lld missing %lld bad %lld", (long long)S6(239, (uint64_t)fd, d, 0, 0, 0, 0), (long long)S6(239, (uint64_t)fd, zz, 0, 0, 0, 0),
+            (long long)S6(239, 99, d, 0, 0, 0, 0));
+    sc_line("finderinfo short %lld", (long long)S6(236, f, fi, hello, 3, 0, 0));
+    sc_line("long name set %lld get %lld", (long long)S6(236, f, longn, y, 1, 0, 0), (long long)S6(234, f, longn, buf, 256, 0, 0));
+    sc_line("position set %lld get %lld", (long long)S6(236, f, b, buf, 16, 7, 0), (long long)S6(234, f, c, buf, 256, 7, 0));
+    sc_line("null value %lld", (long long)S6(236, f, b, 0, 4, 0, 0));
+    (void)rf;
+    S(6, (uint64_t)fd, 0, 0, 0);
+}
+
+static void case_fattr(void)
+{
+    int64_t fd = sc_open("f", SC_O_CREAT | SC_O_RDWR, 0644);
+    bool root = S(25, 0, 0, 0, 0) == 0;
+    uint64_t f = sc_str(0x100, "f");
+    sc_line("chflags 0 %lld fchflags 0 %lld", (long long)S(34, f, 0, 0, 0), (long long)S(35, (uint64_t)fd, 0, 0, 0));
+    sc_line("chflags super %d", root || S(34, f, 0x20000, 0, 0) == -SC_EPERM);
+    sc_line("fchflags super %d", root || S(35, (uint64_t)fd, 0x20000, 0, 0) == -SC_EPERM);
+    sc_line("chflags missing %lld fchflags bad %lld", (long long)S(34, sc_str(0x200, "nope"), 0, 0, 0), (long long)S(35, 99, 0, 0, 0));
+    int64_t tv[4] = { 1000000000, 5, 1100000000, 7 };
+    sc_put(0x300, tv, sizeof tv);
+    sc_line("utimes %lld", (long long)S(138, f, sc_at(0x300), 0, 0));
+    S(338, f, sc_at(0x1000), 0, 0);
+    sc_line("times %lld.%lld %lld.%lld", (long long)rd64(0x1000 + 32), (long long)rd64(0x1000 + 40), (long long)rd64(0x1000 + 48),
+            (long long)rd64(0x1000 + 56));
+    int64_t carry[4] = { 5, 2500000, 6, -1 };
+    sc_put(0x300, carry, sizeof carry);
+    sc_line("utimes carry %lld", (long long)S(138, f, sc_at(0x300), 0, 0));
+    S(338, f, sc_at(0x1000), 0, 0);
+    sc_line("carried %lld.%lld %lld.%lld", (long long)rd64(0x1000 + 32), (long long)rd64(0x1000 + 40), (long long)rd64(0x1000 + 48),
+            (long long)rd64(0x1000 + 56));
+    sc_put(0x300, tv, sizeof tv);
+    sc_line("futimes %lld", (long long)S(139, (uint64_t)fd, sc_at(0x300), 0, 0));
+    sc_line("utimes now %lld", (long long)S(138, f, 0, 0, 0));
+    S(338, f, sc_at(0x1000), 0, 0);
+    sc_line("now %d", (int64_t)rd64(0x1000 + 48) > 1700000000);
+    sc_line("utimes missing %lld futimes bad %lld fault %lld", (long long)S(138, sc_str(0x200, "nope"), sc_at(0x300), 0, 0),
+            (long long)S(139, 99, sc_at(0x300), 0, 0), (long long)S(138, f, 16, 0, 0));
+    sc_line("revoke file %lld missing %lld", (long long)S(56, f, 0, 0, 0), (long long)S(56, sc_str(0x200, "nope"), 0, 0, 0));
+    sc_line("revoke null %d", root || S(56, sc_str(0x200, "/dev/null"), 0, 0, 0) == -SC_EPERM);
+    sc_line("undelete %lld", (long long)S(205, f, 0, 0, 0));
+    S(6, (uint64_t)fd, 0, 0, 0);
+}
+
+#define SC_CASES(X) X(fds) X(pipe) X(files) X(proc) X(cred) X(sys) X(oldfs) X(olddir) X(mem) X(xattr) X(fattr)
 
 static const struct {
     const char *name;

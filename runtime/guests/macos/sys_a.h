@@ -27,6 +27,10 @@ bool mac_login_name(char *buf, size_t n);
 int mac_sys_a_fs(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
 /** @brief The memory calls of sys_a_mem.c. */
 int mac_sys_a_mem(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
+/** @brief The extended-attribute calls of sys_a_xattr.c. */
+int mac_sys_a_xattr(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
+/** @brief The file flag, time, revoke and undelete calls of sys_a_file.c. */
+int mac_sys_a_file(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
 /** @brief The kernel-facing calls of sys_a_sys.c: tracing, time, mounts and the privileged administration calls. */
 int mac_sys_a_sys(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2]);
 #endif

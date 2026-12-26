@@ -88,3 +88,6 @@ bsd-syscalls	partial	50 61 80 122 140 243	On Windows the process has no Unix cre
 bsd-syscalls	partial	191 192	On Windows only the path, name and file-size limits come from the host; the other names give EINVAL.
 bsd-syscalls	partial	190	On Linux and Android hosts a symbolic link's permission bits read 0777, as those hosts keep no mode for a link; the Mac stores the creator's mode less its umask.
 bsd-syscalls	partial	78	A page mapped from a file reads as anonymous memory (MINCORE_ANONYMOUS), since the layer copies a file mapping's bytes in (197).
+bsd-syscalls	partial	34 35	On Linux only UF_NODUMP is kept (FS_NODUMP_FL); another flag a caller may set is ENOTSUP, as on a Mac volume without it. On Windows every flag but 0 is ENOTSUP.
+bsd-syscalls	partial	234 235 236 237 238 239 240 241	On Linux the attributes live in the host's user namespace (user.<name>), so a file system without user attributes answers ENOTSUP; on Windows every call is ENOTSUP, as on a Mac volume without extended attributes.
+bsd-syscalls	partial	56	Only the Mac host revokes a device; elsewhere a device the caller owns answers ENOTSUP.

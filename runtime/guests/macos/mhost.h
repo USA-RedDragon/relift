@@ -66,6 +66,7 @@ typedef struct mh_file {
     int64_t mtime[2];
     int64_t ctime[2];
     int64_t btime[2];
+    uint32_t flags;
 } mh_file;
 
 /** @brief A volume: where it is mounted, from what, its type and Darwin flags, its fsid and its sizes. */
