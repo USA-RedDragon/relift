@@ -144,7 +144,7 @@ What's still missing for each platform is listed in [GAPS.md](GAPS.md).
 
 **BBC Micro (`bbc`)**<br>Suites: not wired<br>State: The readers handle SSD, DSD, UEF and sideways ROM images. The BBC Micro has a 6502 discovery adapter and machine, display and keyboard code, but no runnable guest yet.
 
-**Commodore 64 (`c64`)**<br>Suites: not wired<br>State: The image formats are read (`formats`, `tools`), code is discovered over the PLA's banked space under the 6510 (`analyze`: KERNAL, BASIC, character ROM as data, a PRG in RAM, a type 0 cartridge; seeds are the RESET, NMI and IRQ vectors, a BASIC SYS target or load address, CBM80 autostart, the KERNAL jump table and RAM vectors stored as constants; stores to `$00` and `$01` set the mode; misses are reported, never run) and lifted into one unit per source plus the interrupt entries (`guest`), but there is no stage or run loop yet, so nothing runs end to end.
+**Commodore 64 (`c64`)**<br>Suites: not wired<br>State: The CLI imports, builds and runs PRG, P00, T64, D64 (first program) and type 0 cartridge images with the user's own KERNAL, BASIC and character ROMs; the 1541 drive, tape, banked cartridges and saves are missing, and only synthetic ROMs have been tested.
 
 **CD-i (`cdi`)**<br>Suites: not wired<br>State: relift reads Philips CD-i discs (Green Book sectors, the disc label, path table and directory records over raw 2352, stripped 2336 and cooked 2048-byte images) and OS-9/68K modules with header parity and CRC checks. The SCC68070 CPU frontend exists in `cpus/m68k`, but there is no CD-i guest or runtime yet.
 
@@ -168,7 +168,7 @@ What's still missing for each platform is listed in [GAPS.md](GAPS.md).
 
 **Intellivision (`intv`)**<br>Suites: not wired<br>State: The reader maps BIN+CFG, Intellicart .ROM and LUIGI images. Discovery and lifting use the CP1610 frontend. There is no console runtime yet.
 
-**iOS (`ios`)**<br>Suites: not wired<br>State: The app file reader (IPA or extracted .app, Info.plist, frameworks, Mach-O platform and encryption checks) exists, and so does the image closure of an app over the Mac's shared cache, `/System/iOSSupport` and the app's embedded frameworks (`closure` example); no program is lifted or run yet.
+**iOS (`ios`)**<br>Suites: not wired<br>State: The app file reader (IPA or extracted .app, Info.plist, frameworks, Mach-O platform and encryption checks) exists, and so does the image closure of an app over the Mac's shared cache, `/System/iOSSupport` and the app's embedded frameworks (`closure` example); `relift import` and `relift build` take a decrypted app and lift its closure through the macOS stage, tested with a synthetic app only; `relift run` refuses iOS apps.
 
 **Atari Jaguar (`jaguar`)**<br>Suites: not wired<br>State: The reader and info tool inspect cartridge images. There is no console runtime or runnable guest yet.
 
