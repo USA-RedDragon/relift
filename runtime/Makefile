@@ -201,6 +201,7 @@ VECTREX_INC := $(CORE_INC) -Iguests/vectrex -Ichips/via6522 -Ithird_party/emu214
 ATARI_CHIPS_INC := $(CORE_INC) -Ichips/atari
 A8_INC := $(CORE_INC) -Iguests/a8 -Ichips/atari -Icpus/mos6502/include -Icpus/mos6502
 SV_INC := $(CORE_INC) -Iguests/supervision -Icpus/mos6502/include -Icpus/mos6502
+APPLE2_INC := $(CORE_INC) -Iguests/apple2 -Icpus/mos6502/include -Icpus/mos6502
 PC98_INC := $(CORE_INC) -Iguests/pc98 -Ichips/i8259 -Ichips/i8253 -Ichips/i8237 -Ichips/i8255
 INTEL_CHIPS_INC := $(CORE_INC) -Ichips/i8259 -Ichips/i8253 -Ichips/i8237 -Ichips/i8255
 C64_INC := $(CORE_INC) -Iguests/c64 -Ichips/cia -Ichips/vic2 -Ichips/sid -Icpus/mos6502/include -Icpus/mos6502
@@ -278,6 +279,7 @@ VECTREX_SRCS := $(wildcard guests/vectrex/*.c) third_party/emu2149/emu2149.c
 ATARI_CHIPS_SRCS := $(wildcard chips/atari/*.c)
 A8_SRCS := $(wildcard guests/a8/*.c)
 SV_SRCS := $(wildcard guests/supervision/*.c)
+APPLE2_SRCS := $(wildcard guests/apple2/*.c)
 C64_SRCS := $(wildcard guests/c64/*.c)
 PC98_SRCS := $(wildcard guests/pc98/*.c)
 INTEL_CHIPS_SRCS := $(wildcard chips/i8259/*.c chips/i8253/*.c chips/i8237/*.c chips/i8255/*.c)
@@ -328,6 +330,7 @@ VECTREX_HDRS := $(CORE_HDRS) $(wildcard guests/vectrex/*.h chips/via6522/*.h thi
 ATARI_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/atari/*.h)
 A8_HDRS := $(CORE_HDRS) $(wildcard guests/a8/*.h) $(wildcard chips/atari/*.h) $(MOS6502_HDRS)
 SV_HDRS := $(CORE_HDRS) $(wildcard guests/supervision/*.h) $(MOS6502_HDRS)
+APPLE2_HDRS := $(CORE_HDRS) $(wildcard guests/apple2/*.h) $(MOS6502_HDRS)
 PC98_HDRS := $(CORE_HDRS) $(wildcard guests/pc98/*.h) $(wildcard chips/i8259/*.h chips/i8253/*.h chips/i8237/*.h chips/i8255/*.h)
 INTEL_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/i8259/*.h chips/i8253/*.h chips/i8237/*.h chips/i8255/*.h)
 C64_HDRS := $(CORE_HDRS) $(wildcard guests/c64/*.h) $(wildcard chips/cia/*.h) $(wildcard chips/vic2/*.h) $(wildcard chips/sid/*.h) $(MOS6502_HDRS)
@@ -487,6 +490,7 @@ VECTREX_TEST_SRCS := $(wildcard guests/vectrex/tests/*.c)
 ATARI_CHIPS_TEST_SRCS := $(wildcard chips/atari/tests/*.c)
 A8_TEST_SRCS := $(wildcard guests/a8/tests/*.c)
 SV_TEST_SRCS := $(wildcard guests/supervision/tests/*.c)
+APPLE2_TEST_SRCS := $(wildcard guests/apple2/tests/*.c)
 C64_TEST_SRCS := $(wildcard guests/c64/tests/*.c)
 PC98_TEST_SRCS := $(wildcard guests/pc98/tests/*.c)
 INTEL_CHIPS_TEST_SRCS := $(wildcard chips/i8259/tests/*.c chips/i8253/tests/*.c chips/i8237/tests/*.c chips/i8255/tests/*.c)
@@ -591,6 +595,7 @@ VECTREX_OBJS := $(call obj,$(VECTREX_SRCS))
 ATARI_CHIPS_OBJS := $(call obj,$(ATARI_CHIPS_SRCS))
 A8_OBJS := $(call obj,$(A8_SRCS))
 SV_OBJS := $(call obj,$(SV_SRCS))
+APPLE2_OBJS := $(call obj,$(APPLE2_SRCS))
 C64_OBJS := $(call obj,$(C64_SRCS))
 PC98_OBJS := $(call obj,$(PC98_SRCS))
 INTEL_CHIPS_OBJS := $(call obj,$(INTEL_CHIPS_SRCS))
@@ -725,6 +730,7 @@ VECTREX_TEST_OBJS := $(call obj,$(VECTREX_TEST_SRCS))
 ATARI_CHIPS_TEST_OBJS := $(call obj,$(ATARI_CHIPS_TEST_SRCS))
 A8_TEST_OBJS := $(call obj,$(A8_TEST_SRCS))
 SV_TEST_OBJS := $(call obj,$(SV_TEST_SRCS))
+APPLE2_TEST_OBJS := $(call obj,$(APPLE2_TEST_SRCS))
 C64_TEST_OBJS := $(call obj,$(C64_TEST_SRCS))
 PC98_TEST_OBJS := $(call obj,$(PC98_TEST_SRCS))
 INTEL_CHIPS_TEST_OBJS := $(call obj,$(INTEL_CHIPS_TEST_SRCS))
@@ -791,6 +797,7 @@ VECTREX_LIB := $(BUILD)/librelift_vectrex.a
 ATARI_CHIPS_LIB := $(BUILD)/librelift_chips_atari.a
 A8_LIB := $(BUILD)/librelift_a8.a
 SV_LIB := $(BUILD)/librelift_supervision.a
+APPLE2_LIB := $(BUILD)/librelift_apple2.a
 C64_LIB := $(BUILD)/librelift_c64.a
 PC98_LIB := $(BUILD)/librelift_pc98.a
 INTEL_CHIPS_LIB := $(BUILD)/librelift_chips_intel.a
@@ -880,6 +887,7 @@ VECTREX_TESTS := $(BUILD)/vectrex_tests
 ATARI_CHIPS_TESTS := $(BUILD)/atari_chips_tests
 A8_TESTS := $(BUILD)/a8_tests
 SV_TESTS := $(BUILD)/supervision_tests
+APPLE2_TESTS := $(BUILD)/apple2_tests
 C64_TESTS := $(BUILD)/c64_tests
 PC98_TESTS := $(BUILD)/pc98_tests
 INTEL_CHIPS_TESTS := $(BUILD)/intel_chips_tests
@@ -974,6 +982,7 @@ TESTS += $(VECTREX_TESTS)
 TESTS += $(ATARI_CHIPS_TESTS)
 TESTS += $(A8_TESTS)
 TESTS += $(SV_TESTS)
+TESTS += $(APPLE2_TESTS)
 TESTS += $(C64_TESTS)
 TESTS += $(PC98_TESTS)
 TESTS += $(INTEL_CHIPS_TESTS)
@@ -1051,6 +1060,7 @@ all: $(VECTREX_LIB)
 all: $(ATARI_CHIPS_LIB)
 all: $(A8_LIB)
 all: $(SV_LIB)
+all: $(APPLE2_LIB)
 all: $(C64_LIB)
 all: $(PC98_LIB)
 all: $(INTEL_CHIPS_LIB)
@@ -1098,6 +1108,7 @@ libs: $(VECTREX_LIB)
 libs: $(ATARI_CHIPS_LIB)
 libs: $(A8_LIB)
 libs: $(SV_LIB)
+libs: $(APPLE2_LIB)
 libs: $(C64_LIB)
 libs: $(PC98_LIB)
 libs: $(INTEL_CHIPS_LIB)
@@ -1290,6 +1301,9 @@ $(A8_OBJS): $(BUILD)/obj/%.o: %.c $(A8_HDRS)
 $(SV_OBJS): $(BUILD)/obj/%.o: %.c $(SV_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(SV_INC) $(CFLAGS) -c $< -o $@
+$(APPLE2_OBJS): $(BUILD)/obj/%.o: %.c $(APPLE2_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(APPLE2_INC) $(CFLAGS) -c $< -o $@
 $(C64_OBJS): $(BUILD)/obj/%.o: %.c $(C64_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(C64_INC) $(CFLAGS) -c $< -o $@
@@ -1437,6 +1451,9 @@ $(A8_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(A8_HDRS) $(RUNNER_HDRS)
 $(SV_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(SV_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(SV_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(APPLE2_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(APPLE2_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(APPLE2_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(C64_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(C64_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(C64_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -1911,6 +1928,9 @@ $(A8_LIB): $(A8_OBJS)
 $(SV_LIB): $(SV_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
+$(APPLE2_LIB): $(APPLE2_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 $(C64_LIB): $(C64_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
@@ -2051,6 +2071,7 @@ $(ATARIST_TESTS): $(ATARIST_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ATARIST_OBJ
 $(ATARI_CHIPS_TESTS): $(ATARI_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ATARI_CHIPS_OBJS)
 $(A8_TESTS): $(A8_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(A8_OBJS) $(ATARI_CHIPS_OBJS) $(MOS6502_OBJS)
 $(SV_TESTS): $(SV_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SV_OBJS) $(MOS6502_OBJS)
+$(APPLE2_TESTS): $(APPLE2_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(APPLE2_OBJS) $(MOS6502_OBJS)
 $(PC98_TESTS): $(PC98_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PC98_OBJS) $(INTEL_CHIPS_OBJS)
 $(INTEL_CHIPS_TESTS): $(INTEL_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(INTEL_CHIPS_OBJS)
 $(C64_TESTS): $(C64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(C64_OBJS) $(CIA_CHIPS_OBJS) $(VIC2_CHIPS_OBJS) $(SID_CHIPS_OBJS) $(MOS6502_OBJS)
@@ -2325,6 +2346,7 @@ TEST_RUN += $(VECTREX_TESTS)
 TEST_RUN += $(ATARI_CHIPS_TESTS)
 TEST_RUN += $(A8_TESTS)
 TEST_RUN += $(SV_TESTS)
+TEST_RUN += $(APPLE2_TESTS)
 TEST_RUN += $(C64_TESTS)
 TEST_RUN += $(PC98_TESTS)
 TEST_RUN += $(INTEL_CHIPS_TESTS)
@@ -2458,6 +2480,9 @@ test-a8: $(A8_TESTS)
 .PHONY: test-supervision
 test-supervision: $(SV_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(SV_TESTS))"
+.PHONY: test-apple2
+test-apple2: $(APPLE2_TESTS)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(APPLE2_TESTS))"
 .PHONY: test-c64
 test-c64: $(C64_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(C64_TESTS))"
