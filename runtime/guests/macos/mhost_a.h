@@ -89,4 +89,6 @@ int64_t mh_adjtime(int64_t delta_us, int64_t *old);
 int64_t mh_native_statfs(const char *path, void *buf);
 /** @brief pathconf (fd < 0) or fpathconf of Darwin name; the host's value, -1 with no limit, or minus the errno. */
 int64_t mh_pathconf(int fd, const char *path, int name, int64_t *out);
+/** @brief Whether any host page of the n bytes at p is resident. */
+bool mh_resident(const void *p, size_t n);
 #endif

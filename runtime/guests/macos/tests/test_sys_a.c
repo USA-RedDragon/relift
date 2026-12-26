@@ -6,6 +6,7 @@
  * on an Apple M2, macOS 26.4.1, 25E253).
  */
 #include "mac_priv.h"
+#include "mach_vm.h"
 #include "runner.h"
 
 #include <stdarg.h>
@@ -183,3 +184,45 @@ static int sa_run(const char *name, const char *want)
 #define SA_TEST(n)                                                                                                     \
     TEST(sys_a_##n##_matches_the_mac) { CHECK_EQ(sa_run(#n, sc_expect_##n), 0); }
 SC_CASES(SA_TEST)
+
+/** mmap and munmap drop the Mach VM attributes of the pages they replace and an anonymous mmap's VM_MAKE_TAG descriptor
+ * sets the user tag, as on the Mac (runtime/tools/macos/vmtagcap.c: after a MAP_FIXED mmap over a range allocated with
+ * tag 77, maximum protection read-write and inheritance share, mach_vm_region reports maximum VM_PROT_ALL, inheritance
+ * copy and tag 0; VM_MAKE_TAG(240) reports 240; a descriptor with other bits is EINVAL). */
+TEST(mmap_and_munmap_reset_the_mach_attributes_and_take_the_tag)
+{
+    CHECK(sa_space());
+    mac_vm_reset();
+    uint64_t at = 0, size = 4 * MAC_PAGE;
+    CHECK_EQ(mac_vm_allocate(&at, size, 1 | (77 << 24)), 0);
+    CHECK_EQ(mac_vm_protect(at, size, true, 3), 0);
+    CHECK_EQ(mac_vm_inherit(at, size, 0), 0);
+    mac_vm_info vi;
+    uint64_t q = at;
+    CHECK_EQ(mac_vm_region(&q, 0, &vi), 0);
+    CHECK_EQ(vi.max, 3);
+    CHECK_EQ(vi.inh, 0);
+    CHECK_EQ(vi.tag, 77);
+    const uint64_t a[6] = { at, size, 3, 0x1012, (uint64_t)-1, 0 };
+    CHECK_EQ(sc_sys(197, a, NULL), (int64_t)at);
+    q = at;
+    CHECK_EQ(mac_vm_region(&q, 0, &vi), 0);
+    CHECK_EQ(q, at);
+    CHECK_EQ(vi.max, 7);
+    CHECK_EQ(vi.inh, 1);
+    CHECK_EQ(vi.tag, 0);
+    const uint64_t t[6] = { 0, MAC_PAGE * 2, 3, 0x1002, 240u << 24, 0 };
+    int64_t tagged = sc_sys(197, t, NULL);
+    CHECK(tagged > 0);
+    q = (uint64_t)tagged;
+    CHECK_EQ(mac_vm_region(&q, 0, &vi), 0);
+    CHECK_EQ(vi.tag, 240);
+    const uint64_t bad[6] = { 0, MAC_PAGE, 3, 0x1002, (241u << 24) | 0x12, 0 };
+    CHECK_EQ(sc_sys(197, bad, NULL), -22);
+    const uint64_t u[6] = { at, size, 0, 0, 0, 0 };
+    CHECK_EQ(sc_sys(73, u, NULL), 0);
+    q = at;
+    int32_t kr = mac_vm_region(&q, 0, &vi);
+    CHECK(kr != 0 || q != at);
+    sa_done();
+}

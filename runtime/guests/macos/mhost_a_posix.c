@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/mman.h>
 #if defined(__APPLE__)
 #include <sys/mount.h>
 #endif
@@ -340,6 +341,26 @@ int64_t mh_pathconf(int fd, const char *path, int name, int64_t *out)
         return fail();
     *out = v;
     return 0;
+}
+
+bool mh_resident(const void *p, size_t n)
+{
+    size_t pg = (size_t)sysconf(_SC_PAGESIZE);
+    uintptr_t lo = (uintptr_t)p & ~(uintptr_t)(pg - 1), hi = ((uintptr_t)p + n + pg - 1) & ~(uintptr_t)(pg - 1);
+#if defined(__APPLE__)
+    char v[64];
+#else
+    unsigned char v[64];
+#endif
+    size_t k = (hi - lo) / pg;
+    if (k > sizeof v)
+        k = sizeof v;
+    if (mincore((void *)lo, k * pg, v) != 0)
+        return false;
+    for (size_t i = 0; i < k; i++)
+        if (v[i] & 1)
+            return true;
+    return false;
 }
 
 #endif

@@ -7,8 +7,6 @@ bsd-syscalls	partial	46	The action is accepted and dropped: no handler is stored
 bsd-syscalls	partial	48 329	Accepted and dropped: the mask is not kept and the old mask reads as zero.
 bsd-syscalls	partial	53	Accepted and dropped: no alternate stack is kept.
 bsd-syscalls	partial	54	Only one terminal request (0x40487413) is answered; every other request gives ENOTTY.
-bsd-syscalls	partial	73	Returns 0 and leaves the pages mapped.
-bsd-syscalls	partial	75	Returns 0 and ignores the advice.
 bsd-syscalls	partial	92 406	Only the descriptor-flag commands and F_GETPATH are answered; the rest give EINVAL.
 bsd-syscalls	partial	169 170	Answers success and zeroes the buffer: no code-signing status is reported.
 bsd-syscalls	partial	197	Copies a file's bytes in at map time: no shared mapping, no write-back, no alignment or overlap checks.
@@ -89,3 +87,4 @@ bsd-syscalls	partial	159 164 167	The path, type, descriptor and mount-point chec
 bsd-syscalls	partial	50 61 80 122 140 243	On Windows the process has no Unix credentials and the clock is not set, and on Android adjtime is not in the C library: a privileged caller's change is refused with EPERM.
 bsd-syscalls	partial	191 192	On Windows only the path, name and file-size limits come from the host; the other names give EINVAL.
 bsd-syscalls	partial	190	On Linux and Android hosts a symbolic link's permission bits read 0777, as those hosts keep no mode for a link; the Mac stores the creator's mode less its umask.
+bsd-syscalls	partial	78	A page mapped from a file reads as anonymous memory (MINCORE_ANONYMOUS), since the layer copies a file mapping's bytes in (197).

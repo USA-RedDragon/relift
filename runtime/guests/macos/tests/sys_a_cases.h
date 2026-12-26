@@ -433,7 +433,49 @@ static void case_olddir(void)
     S(6, (uint64_t)d, 0, 0, 0);
 }
 
-#define SC_CASES(X) X(fds) X(pipe) X(files) X(proc) X(cred) X(sys) X(oldfs) X(olddir)
+static void case_mem(void)
+{
+    uint64_t pg = 0, want = 8;
+    sc_put(0x108, &want, 8);
+    S6(274, sc_str(0x120, "hw.pagesize"), 11, sc_at(0x110), sc_at(0x108), 0, 0);
+    sc_get(&pg, 0x110, 8);
+    uint64_t m = (uint64_t)S6(197, 0, pg * 4, 3, 0x1002, (uint64_t)-1, 0);
+    sc_line("page %d mmap %d", pg == 4096 || pg == 16384, m != 0 && (m & (pg - 1)) == 0);
+    sc_line("mincore vec null %lld", (long long)S(78, m, pg * 4, 0, 0));
+    sc_line("mincore empty %lld", (long long)S(78, m, 0, sc_at(0x300), 0));
+    sc_line("munmap unaligned %lld empty %lld wrap %lld", (long long)S(73, m + 1, pg, 0, 0), (long long)S(73, m, 0, 0, 0),
+            (long long)S(73, (uint64_t)-4096, pg, 0, 0));
+    sc_line("munmap last %lld again %lld", (long long)S(73, m + pg * 3, pg, 0, 0), (long long)S(73, m + pg * 3, pg, 0, 0));
+    sc_put(0x300, "\xee\xee\xee\xee\xee", 5);
+    sc_line("mincore %lld", (long long)S(78, m, pg * 4, sc_at(0x300), 0));
+    uint8_t v[5];
+    sc_get(v, 0x300, 5);
+    sc_line("mincore anonymous %x %x %x last %x past %x", v[0] & 0x80, v[1] & 0x80, v[2] & 0x80, v[3], v[4]);
+    sc_line("mincore unaligned %lld unmapped %lld", (long long)S(78, m + 1, pg, sc_at(0x300), 0), (long long)S(78, 0x10, pg, sc_at(0x300), 0));
+    sc_get(v, 0x300, 1);
+    sc_line("mincore unmapped byte %x", v[0]);
+    sc_line("msync %lld %lld %lld both %lld", (long long)S(65, m, pg, 0, 0), (long long)S(65, m, pg, 1, 0), (long long)S(65, m, pg, 0x10, 0),
+            (long long)S(65, m, pg, 0x11, 0));
+    sc_line("msync unaligned %lld hole %lld empty %lld", (long long)S(65, m + 1, pg, 0, 0), (long long)S(65, m, pg * 4, 0, 0),
+            (long long)S(65, m, 0, 0, 0));
+    sc_line("msync flags %lld %lld %lld %lld", (long long)S(65, m, pg, 0x100, 0), (long long)S(65, m, pg, 2, 0), (long long)S(65, m, pg, 4, 0),
+            (long long)S(65, m, pg, 8, 0));
+    sc_line("mlock %lld munlock %lld unaligned %lld empty %lld", (long long)S(203, m, pg, 0, 0), (long long)S(204, m, pg, 0, 0),
+            (long long)S(203, m + 1, pg, 0, 0), (long long)S(203, m, 0, 0, 0));
+    sc_line("mlock hole %lld munlock hole %lld", (long long)S(203, m, pg * 4, 0, 0), (long long)S(204, m, pg * 4, 0, 0));
+    S(204, m, pg * 3, 0, 0);
+    for (int b = 0; b < 10; b++)
+        sc_line("madvise %d %lld", b, (long long)S(75, m, pg, (uint64_t)b, 0));
+    sc_line("madvise pageout %lld bad %lld", (long long)S(75, m, pg, 10, 0), (long long)S(75, m, pg, 12, 0));
+    sc_line("madvise unaligned %lld hole %lld empty %lld", (long long)S(75, m + 1, pg, 0, 0), (long long)S(75, m, pg * 4, 0, 0),
+            (long long)S(75, m, 0, 0, 0));
+    int64_t z = S(75, m, pg, 11, 0);
+    sc_line("madvise zero answered %d", z == 0 || z == -SC_ENOTSUP);
+    sc_line("munmap all %lld", (long long)S(73, m, pg * 3, 0, 0));
+    sc_line("msync gone %lld", (long long)S(65, m, pg, 0, 0));
+}
+
+#define SC_CASES(X) X(fds) X(pipe) X(files) X(proc) X(cred) X(sys) X(oldfs) X(olddir) X(mem)
 
 static const struct {
     const char *name;

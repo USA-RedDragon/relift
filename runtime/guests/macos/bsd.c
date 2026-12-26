@@ -7,6 +7,7 @@
  * -1 (DYLD_VM_END_MWL) only closes map-with-linking and writes nothing; any other bad address gives EFAULT.
  */
 #include "mac_priv.h"
+#include "mach_vm.h"
 #include "mhost.h"
 #include "sys_a.h"
 
@@ -355,6 +356,10 @@ static int replace_mapping(uint64_t at, uint64_t size, uint32_t prot, const void
     return 0;
 }
 
+/** @brief The Mach VM flags an anonymous mmap takes in its descriptor argument: the alias (user tag) in the top byte,
+ * the superpage size, VM_FLAGS_PURGABLE and VM_FLAGS_4GB_CHUNK; any other bit is EINVAL, as xnu's mmap answers. */
+#define MAC_MMAP_VM_FLAGS (0xff000000u | 0x70000u | 0x2u | 0x4u)
+
 static int do_mmap(const uint64_t a[8], uint64_t r[2], old_map **undo)
 {
     uint64_t len = a[1], flags = a[3], off = a[5];
@@ -369,7 +374,15 @@ static int do_mmap(const uint64_t a[8], uint64_t r[2], old_map **undo)
     uint8_t *staged = NULL;
     const uint8_t *data = NULL;
     uint64_t n = 0;
-    if (!(flags & D_MAP_ANON)) {
+    uint32_t tag = 0;
+    if (flags & D_MAP_ANON) {
+        int32_t fd = (int32_t)a[4];
+        if (fd != -1) {
+            if ((uint32_t)fd & ~MAC_MMAP_VM_FLAGS)
+                return D_EINVAL;
+            tag = (uint32_t)fd >> 24;
+        }
+    } else {
         mac_fd *f = fd_of((uint32_t)a[4]);
         if (!f)
             return D_EBADF;
@@ -403,6 +416,9 @@ static int do_mmap(const uint64_t a[8], uint64_t r[2], old_map **undo)
     free(staged);
     if (err)
         return err;
+    mac_vm_forget(at, size);
+    if (tag)
+        mac_vm_set_tag(at, size, tag);
     if (!(flags & D_MAP_FIXED))
         mac.heap_next = at + size + MAC_PAGE;
     r[0] = at;
@@ -836,11 +852,6 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     case 197:
         /* coverage: macos/bsd-syscalls 197 */
         return do_mmap(a, r, NULL);
-    /* coverage: macos/bsd-syscalls 73 */
-    case 73:
-    /* coverage: macos/bsd-syscalls 75 */
-    case 75:
-        return 0;
     /* coverage: macos/bsd-syscalls 74 */
     case 74: {
         uint64_t lo = a[0] & ~(MAC_PAGE - 1), hi = (a[0] + a[1] + MAC_PAGE - 1) & ~(MAC_PAGE - 1);

@@ -25,6 +25,8 @@ int mac_sys_a_cred(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
 bool mac_login_name(char *buf, size_t n);
 /** @brief The older stat, statfs, getfsstat, getdirentries and pathconf calls of sys_a_fs.c. */
 int mac_sys_a_fs(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
+/** @brief The memory calls of sys_a_mem.c. */
+int mac_sys_a_mem(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
 /** @brief The kernel-facing calls of sys_a_sys.c: tracing, time, mounts and the privileged administration calls. */
 int mac_sys_a_sys(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2]);
 #endif

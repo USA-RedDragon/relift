@@ -48,6 +48,13 @@ int mac_sys_a(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2], int *p
     case 183:
     case 243:
         return mac_sys_a_cred(nr, a, r);
+    case 65:
+    case 73:
+    case 75:
+    case 78:
+    case 203:
+    case 204:
+        return mac_sys_a_mem(nr, a, r);
     case 18:
     case 157:
     case 158:

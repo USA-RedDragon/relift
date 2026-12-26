@@ -19,6 +19,8 @@
 #include <sys/stat.h>
 #include <windows.h>
 
+#include <psapi.h>
+
 static int64_t fail(void) { return -(int64_t)mac_errno(errno); }
 
 int64_t mh_dup(int fd)
@@ -320,6 +322,22 @@ int64_t mh_pathconf(int fd, const char *path, int name, int64_t *out)
     default:
         return -22;
     }
+}
+
+bool mh_resident(const void *p, size_t n)
+{
+    PSAPI_WORKING_SET_EX_INFORMATION w[16];
+    size_t k = (n + 4095) / 4096;
+    if (k > 16)
+        k = 16;
+    for (size_t i = 0; i < k; i++)
+        w[i].VirtualAddress = (PVOID)((uintptr_t)p + i * 4096);
+    if (!K32QueryWorkingSetEx(GetCurrentProcess(), w, (DWORD)(k * sizeof w[0])))
+        return false;
+    for (size_t i = 0; i < k; i++)
+        if (w[i].VirtualAttributes.Valid)
+            return true;
+    return false;
 }
 
 #endif
