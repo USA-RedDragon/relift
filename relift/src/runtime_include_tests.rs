@@ -44,20 +44,6 @@ fn staged_sources(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// The headers Mbed TLS includes only when an alternative implementation is
-/// configured (MBEDTLS_*_ALT, which the DS runtime's config leaves off).
-const NDS_MBEDTLS_EXTERNAL: &[(&str, &str)] = &[
-    (
-        "third_party/mbedtls/include/mbedtls/platform.h",
-        "platform_alt.h",
-    ),
-    ("third_party/mbedtls/include/mbedtls/sha1.h", "sha1_alt.h"),
-    (
-        "third_party/mbedtls/include/mbedtls/threading.h",
-        "threading_alt.h",
-    ),
-];
-
 /// External quoted includes are exact `(includer, spelling)` pairs, not
 /// catch-all prefixes. libvpx supplies its upstream headers under sdk/libvpx;
 /// shader-table translation adds the optional gpus/xlate/include root.
@@ -207,12 +193,7 @@ fn each_browser_host_resolves_quoted_includes_from_its_packed_inputs() {
         if shared {
             files.extend(crate::wasm_c::browser_shared(&root));
         }
-        let external = if name == "nds" {
-            NDS_MBEDTLS_EXTERNAL
-        } else {
-            &[]
-        };
-        let missing = missing_quoted(&root, files, plan.include, external);
+        let missing = missing_quoted(&root, files, plan.include, plan.external_includes);
         assert!(missing.is_empty(), "{name}: {missing:#?}");
     }
 }

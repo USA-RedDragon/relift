@@ -118,6 +118,17 @@ pub const WASI_RUNTIME: WasiRuntime<'static> = WasiRuntime {
     sources: &[],
     list: include_str!("../../../../runtime/host/wasm/nds-sources.txt"),
     globs: &["guests/nds/*.c"],
+    external_includes: &[
+        (
+            "third_party/mbedtls/include/mbedtls/platform.h",
+            "platform_alt.h",
+        ),
+        ("third_party/mbedtls/include/mbedtls/sha1.h", "sha1_alt.h"),
+        (
+            "third_party/mbedtls/include/mbedtls/threading.h",
+            "threading_alt.h",
+        ),
+    ],
 };
 
 /// Whether `path` is a decrypted Nintendo DS cartridge image: a file whose

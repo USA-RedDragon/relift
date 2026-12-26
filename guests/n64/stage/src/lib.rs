@@ -817,6 +817,7 @@ pub const WASI_RUNTIME: WasiRuntime<'static> = WasiRuntime {
         "host/wasm/n64.c",
     ],
     globs: &["guests/n64/*.c"],
+    external_includes: &[],
 };
 
 const N64_LAYERS: Layers = Layers {

@@ -26,6 +26,10 @@ pub struct WasiRuntime<'a> {
     /// Patterns with one `*` in the file name, each adding the matching
     /// files of its directory in name order.
     pub globs: &'a [&'a str],
+    /// Quoted includes the plan's sources name but never reach, as exact
+    /// `(includer, spelling)` pairs below the runtime root: headers a vendored
+    /// library includes only under a configuration the plan leaves off.
+    pub external_includes: &'a [(&'a str, &'a str)],
 }
 
 impl WasiRuntime<'_> {

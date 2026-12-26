@@ -739,6 +739,7 @@ pub const WASI_RUNTIME: WasiRuntime<'static> = WasiRuntime {
     sources: &[],
     list: WASI_SOURCES,
     globs: &[],
+    external_includes: &[],
 };
 
 /// The Game Boy sources of the `wasm32-wasip1` program, below the

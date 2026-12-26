@@ -433,6 +433,7 @@ pub const WASI_RUNTIME: WasiRuntime<'static> = WasiRuntime {
         "guests/gba/ppu/*.c",
         "guests/gba/bios/*.c",
     ],
+    external_includes: &[],
 };
 
 const GBA_LAYERS: Layers = Layers {

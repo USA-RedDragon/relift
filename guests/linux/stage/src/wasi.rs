@@ -113,4 +113,5 @@ pub(crate) const WASI_RUNTIME: WasiRuntime<'static> = WasiRuntime {
     include: &["core/include", "cpus/x64/include"],
     sources: &["core/finish.c", "host/wasm/linux.c"],
     globs: &[],
+    external_includes: &[],
 };
