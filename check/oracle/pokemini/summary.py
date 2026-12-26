@@ -16,6 +16,7 @@ def report(lines, programs):
     entries = defaultdict(int)
     video = defaultdict(lambda: defaultdict(float))
     sound = defaultdict(float)
+    port = defaultdict(int)
     for line in lines:
         kv = dict(FIELD.findall(line))
         if line.startswith("reads class="):
@@ -45,6 +46,9 @@ def report(lines, programs):
                     sound[k] = max(sound[k], float(val))
                 elif k != "pcm-rms-error":
                     sound[k] += float(val)
+        elif line.startswith("port "):
+            for k, val in kv.items():
+                port[k] += int(val)
         elif line.startswith("entries "):
             for k in ("compared", "equal", "group-order", "latched-early", "other"):
                 entries[k] += int(kv[k])
@@ -63,6 +67,8 @@ def report(lines, programs):
     if sound:
         sound["pcm-rms-error"] = (sound["pcm-sq-sum"] / sound["pcm-compared"]) ** 0.5 if sound["pcm-compared"] else 0.0
         print("sound\t" + "\t".join(f"{k}={int(x) if x == int(x) else round(x, 3)}" for k, x in sound.items()))
+    if port:
+        print("port\t" + "\t".join(f"{k}={v}" for k, v in port.items()))
     for what in sorted(video):
         v = dict(video[what])
         if "clock-sum" in v:

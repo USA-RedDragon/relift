@@ -50,8 +50,20 @@
  * the low count's steps change the level between timer events, so the
  * machine is caught up clock by clock.
  *
- *     pokemini-compare TRACE.bin exact|oracle-rates|oracle|oracle-lcd=RULES|oracle-audio=RULES
- *                      [MAX_LISTED [IMAGE.min]]
+ * A port trace (harness.c port) also checks the input and I/O port
+ * devices: each key and shock event is applied to relift's machine at its
+ * clock, and the key and shock flags relift raises (sources $0F, $10,
+ * $15-$1C, never taken from the oracle) are paired with the oracle's as the
+ * timers' are; every rumble and IR transmitter change the oracle made is
+ * checked against relift's pins after the same write, the changes relift
+ * made are counted, and the EEPROM is compared byte by byte at the end.
+ * exact and oracle-rates run the datasheet's chip (eeprom.h) and relift's
+ * register rules, oracle PokeMini's (PM_EEPROM_PM_ALL and
+ * POKEMINI_PM_FALLTHROUGH), oracle-eeprom=RULES oracle with only the EEPROM
+ * rules in the mask RULES.
+ *
+ *     pokemini-compare TRACE.bin exact|oracle-rates|oracle|oracle-lcd=RULES|oracle-audio=RULES|
+ *                      oracle-eeprom=RULES [MAX_LISTED [IMAGE.min]]
  */
 #include "pokemini.h"
 
@@ -60,11 +72,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { CLASSES = 14, SOURCES = 0x20, MAX_EVENTS = 1u << 20, FB = 0x300, PANEL = PM_LCD_WIDTH * PM_LCD_HEIGHT };
+enum { CLASSES = 17, SOURCES = 0x20, MAX_EVENTS = 1u << 20, FB = 0x300, PANEL = PM_LCD_WIDTH * PM_LCD_HEIGHT };
 
 static const char *const class_name[CLASSES] = {"system", "rtc",      "timer-config", "irq",   "timer1",
                                                 "timer2", "256hz",    "timer3",       "open-bus", "later",
-                                                "other",  "prc",      "lcd",          "audio"};
+                                                "other",  "prc",      "lcd",          "audio", "input",
+                                                "port",   "unknown"};
 
 static unsigned class_of(uint8_t reg)
 {
@@ -76,6 +89,12 @@ static unsigned class_of(uint8_t reg)
         return 0;
     if (reg == 0x70u || reg == 0x71u)
         return 13;
+    if (pokemini_io_class(reg) == POKEMINI_IO_INPUT)
+        return 14;
+    if (pokemini_io_class(reg) == POKEMINI_IO_PORT)
+        return 15;
+    if (pokemini_io_class(reg) == POKEMINI_IO_UNKNOWN)
+        return 16;
     if (reg >= 0x08u && reg <= 0x0Bu)
         return 1;
     if (reg >= 0x18u && reg <= 0x1Du)
@@ -298,17 +317,37 @@ static void pair(unsigned s, uint64_t *paired_total, uint64_t *unpaired_total, u
     *sum_total += (double)sum;
 }
 
+static int input_source(uint8_t irq) { return irq == 0x0Fu || irq == 0x10u || (irq >= 0x15u && irq <= 0x1Cu); }
+
+static void input_flags(pokemini *mm, uint8_t act2, uint8_t act3, uint64_t when)
+{
+    for (unsigned s = 0x0F; s <= 0x1C; s++)
+        if (input_source((uint8_t)s) && pm_irq_active(&mm->irq, (uint8_t)s))
+            push(&ours_ev[s], when);
+    mm->irq.act[2] |= act2;
+    mm->irq.act[3] |= act3;
+}
+
+static void input_begin(pokemini *mm, uint8_t *act2, uint8_t *act3)
+{
+    *act2 = mm->irq.act[2];
+    *act3 = mm->irq.act[3] & 0xC0u;
+    mm->irq.act[2] = 0;
+    mm->irq.act[3] &= 0x3Fu;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 3 || argc > 5) {
         fprintf(stderr, "usage: pokemini-compare TRACE.bin exact|oracle-rates|oracle|oracle-lcd=RULES|"
-                        "oracle-audio=RULES [MAX_LISTED [IMAGE.min]]\n");
+                        "oracle-audio=RULES|oracle-eeprom=RULES [MAX_LISTED [IMAGE.min]]\n");
         return 2;
     }
     int lcd_rules = !strncmp(argv[2], "oracle-lcd=", 11);
     int audio_rules = !strncmp(argv[2], "oracle-audio=", 13);
+    int eeprom_rules = !strncmp(argv[2], "oracle-eeprom=", 14);
     if (strcmp(argv[2], "exact") != 0 && strcmp(argv[2], "oracle-rates") != 0 && strcmp(argv[2], "oracle") != 0 &&
-        !lcd_rules && !audio_rules) {
+        !lcd_rules && !audio_rules && !eeprom_rules) {
         fprintf(stderr, "pokemini-compare: unknown mode %s\n", argv[2]);
         return 2;
     }
@@ -339,10 +378,13 @@ int main(int argc, char **argv)
                                             .stall_step = 1u};
     if (!strcmp(argv[2], "oracle-rates"))
         m.prc.timing = &prc_rates;
-    else if (!strcmp(argv[2], "oracle") || lcd_rules || audio_rules) {
+    else if (!strcmp(argv[2], "oracle") || lcd_rules || audio_rules || eeprom_rules) {
         m.prc.timing = &pm_prc_timing_pokemini;
         pm_lcd_reset(&m.lcd, lcd_rules ? (uint8_t)strtoul(argv[2] + 11, NULL, 0) : PM_LCD_PM_ALL);
         m.audio.rules = audio_rules ? (uint8_t)strtoul(argv[2] + 13, NULL, 0) : PM_AUDIO_PM_ALL;
+        m.rules = POKEMINI_PM_FALLTHROUGH;
+        pm_port_reset(&m.port, m.port.dir, m.port.data, m.port.reg62,
+                      eeprom_rules ? (uint8_t)strtoul(argv[2] + 14, NULL, 0) : PM_EEPROM_PM_ALL);
     }
     if (pm_audio_start(&m.audio, UINT64_C(4000000) * 184969u, UINT64_C(1) << 24) != 0)
         return 1;
@@ -350,7 +392,7 @@ int main(int argc, char **argv)
     oracle_counting.step_at_once = 1u;
     if (!strcmp(argv[2], "oracle-rates"))
         m.timers.rates = &oracle_rates;
-    else if (!strcmp(argv[2], "oracle") || audio_rules)
+    else if (!strcmp(argv[2], "oracle") || audio_rules || eeprom_rules)
         m.timers.rates = &oracle_counting;
     uint64_t reads[CLASSES] = {0}, bad[CLASSES] = {0}, near[CLASSES] = {0};
     uint64_t writes = 0, raised = 0, last = 0;
@@ -360,6 +402,8 @@ int main(int argc, char **argv)
     int video = 0;
     uint64_t snd = 0, snd_level_bad = 0, snd_level_max = 0, pcm_n = 0, pcm_bad = 0, pcm_max = 0, pcm_ours = 0;
     double pcm_sq = 0;
+    int port = 0;
+    uint64_t rumble_n = 0, rumble_bad = 0, tx_n = 0, tx_bad = 0, keys_n = 0, shock_n = 0, ee_bad = 0;
     int16_t pcm[PM_AUDIO_RING];
     static uint8_t payload[PANEL];
     static uint8_t oracle_ram[PM_LCD_PAGES * PM_LCD_PITCH];
@@ -468,8 +512,58 @@ int main(int argc, char **argv)
             raised++;
             if (r[5] < SOURCES)
                 push(&oracle_ev[r[5]], t);
-            pokemini_raise(&m, r[5], t);
+            if (!input_source(r[5]))
+                pokemini_raise(&m, r[5], t);
             break;
+        case 'K':
+        case 'Q': {
+            uint8_t a2 = 0, a3 = 0;
+            port = 1;
+            pokemini_catch_up(&m, t);
+            input_begin(&m, &a2, &a3);
+            if (r[4] == 'K') {
+                keys_n++;
+                pokemini_keys(&m, r[6], t);
+            } else {
+                shock_n++;
+                pokemini_shock(&m, r[6], t);
+            }
+            input_flags(&m, a2, a3, t);
+            break;
+        }
+        case 'U':
+            port = 1;
+            rumble_n++;
+            if (pokemini_rumble(&m) != r[6]) {
+                rumble_bad++;
+                if (shown++ < listed)
+                    printf("rumble-mismatch clock=%llu ours=%d oracle=%d\n", (unsigned long long)t, pokemini_rumble(&m),
+                           r[6]);
+            }
+            break;
+        case 'T':
+            port = 1;
+            tx_n++;
+            if (m.port.ir_tx != r[6]) {
+                tx_bad++;
+                if (shown++ < listed)
+                    printf("ir-tx-mismatch clock=%llu ours=%d oracle=%d\n", (unsigned long long)t, m.port.ir_tx, r[6]);
+            }
+            break;
+        case 'X': {
+            static uint8_t oracle_ee[PM_EEPROM_SIZE];
+            port = 1;
+            if (fread(oracle_ee, 1, sizeof oracle_ee, f) != sizeof oracle_ee)
+                break;
+            const uint8_t *ours = pokemini_eeprom(&m);
+            for (unsigned i = 0; i < PM_EEPROM_SIZE; i++)
+                if (ours[i] != oracle_ee[i]) {
+                    if (shown++ < listed)
+                        printf("eeprom-mismatch addr=0x%04x ours=0x%02x oracle=0x%02x\n", i, ours[i], oracle_ee[i]);
+                    ee_bad++;
+                }
+            break;
+        }
         case 'E': {
             pokemini_catch_up(&m, t);
             uint8_t n = 0;
@@ -523,6 +617,23 @@ int main(int argc, char **argv)
     printf("prcflags total paired=%llu unpaired=%llu max-error=%llu mean-error=%.3f\n",
            (unsigned long long)prc_paired, (unsigned long long)prc_unpaired, (unsigned long long)prc_max,
            prc_paired ? prc_sum / (double)prc_paired : 0.0);
+    uint64_t in_paired = 0, in_unpaired = 0, in_max = 0;
+    double in_sum = 0;
+    for (unsigned s = 0x0F; s <= 0x1C; s++)
+        if (input_source((uint8_t)s) && (oracle_ev[s].n || ours_ev[s].n))
+            pair(s, &in_paired, &in_unpaired, &in_max, &in_sum);
+    if (port) {
+        printf("inputflags total paired=%llu unpaired=%llu max-error=%llu mean-error=%.3f\n",
+               (unsigned long long)in_paired, (unsigned long long)in_unpaired, (unsigned long long)in_max,
+               in_paired ? in_sum / (double)in_paired : 0.0);
+        printf("port keys=%llu shocks=%llu rumble-oracle=%llu rumble-equal=%llu rumble-ours=%u ir-tx-oracle=%llu "
+               "ir-tx-equal=%llu ir-tx-ours=%u eeprom-bytes=%u eeprom-differing=%llu eeprom-cycles=%u "
+               "eeprom-refused=%u\n",
+               (unsigned long long)keys_n, (unsigned long long)shock_n, (unsigned long long)rumble_n,
+               (unsigned long long)(rumble_n - rumble_bad), m.port.rumble_changes, (unsigned long long)tx_n,
+               (unsigned long long)(tx_n - tx_bad), m.port.tx_edges, PM_EEPROM_SIZE, (unsigned long long)ee_bad,
+               m.port.eeprom.cycles, m.port.eeprom.refused);
+    }
     if (video) {
         compare_shots("copies", &oracle_fb, &ours_fb, 0);
         compare_shots("frames", &oracle_panel, &ours_panel, 1);

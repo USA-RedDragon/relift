@@ -307,6 +307,13 @@ runtime/guests/pokemini/lcd.c	coverage	pokemini/io	reg:0xFE reg:0xFF
 runtime/guests/pokemini/audio.c	coverage	pokemini/io	reg:0x70 reg:0x71
 runtime/guests/pokemini/audio.c	coverage	pokemini/sound	reg:0x71.levels reg:0x71.cart reg:0x70.mute pwm.period pwm.duty pwm.mode16 pwm.mode8 pwm.osc pwm.edges output output.analog render.box
 runtime/guests/pokemini/lcd.c	coverage	pokemini/video	cmd:0xAE cmd:0x40 cmd:0xB0 cmd:0x10 cmd:0x00 lcd.status lcd.write lcd.read cmd:0xA0 cmd:0xA6 cmd:0xA4 cmd:0xA2 cmd:0xE0 cmd:0xEE cmd:0xE2 cmd:0xC0 cmd:0x28 cmd:0x20 cmd:0x81 cmd:0xAC lcd.power-save cmd:0xE3 cmd:0xF0 lcd.ram lcd.panel
+runtime/guests/pokemini/input.c	coverage	pokemini/io	reg:0x10 reg:0x52
+runtime/guests/pokemini/input.c	coverage	pokemini/port	keys.pad keys.irq keys.power shock.irq batt.adc batt.low
+runtime/guests/pokemini/pokemini.c	coverage	pokemini/io	reg:0x44 reg:0x45 reg:0x46 reg:0x47 reg:0x50 reg:0x51 reg:0x53 reg:0x54 reg:0x55
+runtime/guests/pokemini/pokemini.c	coverage	pokemini/port	keys.host shock.host cart.enable cart.eject cart.irq ee.save
+runtime/guests/pokemini/port.c	coverage	pokemini/io	reg:0x60 reg:0x61 reg:0x62
+runtime/guests/pokemini/port.c	coverage	pokemini/port	port.dir port.data port.float port.reg62 ir.tx ir.rx ir.disable ir.irq rumble.motor
+runtime/guests/pokemini/eeprom.c	coverage	pokemini/port	ee.bus ee.start-stop ee.byte ee.control ee.address ee.page ee.commit ee.twc ee.read-current ee.read-random ee.read-seq ee.nack ee.array
 runtime/guests/supervision/machine.c	coverage	supervision/hardware	mem.ram mem.vram mem.bank mem.openbus
 runtime/guests/supervision/machine.c	coverage	supervision/hardware	lcd.xsize lcd.ysize lcd.xscroll lcd.yscroll lcd.mirror lcd.scan lcd.fields lcd.greys lcd.enable lcd.restart
 runtime/guests/supervision/machine.c	coverage	supervision/hardware	dma.src dma.dst dma.len dma.start

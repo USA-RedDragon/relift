@@ -1,4 +1,4 @@
-"""Writes the synthetic Pokemon Mini timer, interrupt, PRC, LCD and sound programs the oracle runs.
+"""Writes the synthetic Pokemon Mini timer, interrupt, PRC, LCD, sound and port programs the oracle runs.
 
 Each program is a homebrew-style cartridge image: the header marker, a reset
 slot that jumps to its main code and one 6-byte slot per interrupt that jumps
@@ -10,7 +10,13 @@ writes, counts itself in RAM and returns.
     python3 -I gen.py OUT_DIR
 
 writes OUT_DIR/<name>.min for every program and OUT_DIR/programs.txt with
-one "name clocks [video|sound]" line each.
+one "name clocks [video|sound|port]" line each.
+
+A port program runs a straight-line script of register writes and reads
+(the I2C transfers to the EEPROM are bit-banged on $60 and $61) and then the
+sample loop. Its image carries the input events the harness injects at
+0x7E00: "EV", then 6-byte records (clock, u32 little endian; kind: K the
+keys held, active high, Q the shock sensor's level; value), ended by kind 0.
 """
 
 import sys
@@ -29,6 +35,10 @@ for n, bit in zip(range(0x03, 0x0B), range(7, -1, -1)):
     ACT[n] = (0x27, 1 << bit)
 for n, bit in zip(range(0x0B, 0x0F), range(5, 1, -1)):
     ACT[n] = (0x28, 1 << bit)
+ACT[0x0F] = (0x2A, 0x80)
+ACT[0x10] = (0x2A, 0x40)
+for n, bit in zip(range(0x15, 0x1D), range(7, -1, -1)):
+    ACT[n] = (0x29, 1 << bit)
 
 
 class Image:
@@ -431,6 +441,365 @@ def video_programs():
     return p
 
 
+PSIZE = 0x8000
+PMAIN = 0x3000
+EVENTS = 0x7E00
+DIR_BASE = 0x20
+DATA_BASE = 0x20
+
+
+class Bus:
+    """A script of port accesses that bit-bangs the I2C bus (SDA bit 2, SCL bit 3) as a program would."""
+
+    def __init__(self, dir_base=DIR_BASE, data_base=DATA_BASE):
+        self.s = []
+        self.dir_base = dir_base
+        self.data_base = data_base
+        self.scl = 1
+        self.sda = 1
+        self.out = 1
+        self.s.append(("w", 0x61, self.data()))
+        self.s.append(("w", 0x60, self.dirv()))
+
+    def data(self):
+        return self.data_base | self.scl << 3 | self.sda << 2
+
+    def dirv(self):
+        return self.dir_base | 0x08 | self.out << 2
+
+    def lines(self, scl=None, sda=None):
+        if scl is not None:
+            self.scl = scl
+        if sda is not None:
+            self.sda = sda
+        self.s.append(("w", 0x61, self.data()))
+
+    def drive(self, out):
+        if out != self.out:
+            self.out = out
+            self.s.append(("w", 0x60, self.dirv()))
+
+    def read(self):
+        self.s.append(("r", 0x61))
+
+    def start(self):
+        self.drive(1)
+        if not self.sda:
+            self.lines(sda=1)
+        if not self.scl:
+            self.lines(scl=1)
+        self.lines(sda=0)
+        self.lines(scl=0)
+
+    def stop(self):
+        self.drive(1)
+        if self.scl:
+            self.lines(scl=0)
+        self.lines(sda=0)
+        self.lines(scl=1)
+        self.lines(sda=1)
+
+    def bit(self, b):
+        self.lines(sda=b)
+        self.lines(scl=1)
+        self.lines(scl=0)
+
+    def send(self, byte, bits=8):
+        self.drive(1)
+        for i in range(7, 7 - bits, -1):
+            self.bit(byte >> i & 1)
+        if bits < 8:
+            return
+        self.drive(0)
+        self.lines(scl=1)
+        self.read()
+        self.lines(scl=0)
+        self.drive(1)
+
+    def recv(self, ack):
+        self.drive(0)
+        for _ in range(8):
+            self.lines(scl=1)
+            self.read()
+            self.lines(scl=0)
+        self.drive(1)
+        self.bit(0 if ack else 1)
+
+    def write(self, addr, data, stop=True):
+        self.start()
+        for b in [0xA0, addr >> 8, addr & 0xFF] + list(data):
+            self.send(b)
+        if stop:
+            self.stop()
+
+    def poll(self, tries):
+        for _ in range(tries):
+            self.start()
+            self.send(0xA0)
+        self.stop()
+
+    def random_read(self, addr, n):
+        self.start()
+        self.send(0xA0)
+        self.send(addr >> 8)
+        self.send(addr & 0xFF)
+        self.current_read(n)
+
+    def current_read(self, n):
+        self.start()
+        self.send(0xA1)
+        for i in range(n):
+            self.recv(i + 1 < n)
+        self.stop()
+
+
+def script_code(script):
+    """The bytes of a script: MOV [N+reg], #value for a write, MOV A, [N+reg] for a read."""
+    out = []
+    for item in script:
+        out += [0xDD, item[1], item[2]] if item[0] == "w" else [0x44, item[1]]
+    return out
+
+
+def pbuild(setup, script, sample, handlers, events=()):
+    """A port program: setup writes, interrupts on, the script, the sample loop; events for the harness."""
+    img = bytearray([0xFF] * PSIZE)
+    img[0x2100:0x2102] = b"MN"
+    img[0x2102:0x2105] = bytes(jmp_long(0x2102, PMAIN))
+    at = HANDLERS
+    for irq, extra in sorted(handlers.items()):
+        slot = SLOT0 + 6 * (irq - 3)
+        img[slot:slot + 3] = bytes(jmp_long(slot, at))
+        reg, mask = ACT[irq]
+        cnt = COUNTERS + 2 * irq
+        code = writes([(reg, mask)] + extra)
+        code += [0xA0, 0xB8, cnt & 0xFF, cnt >> 8, 0x90, 0xBC, cnt & 0xFF, cnt >> 8, 0xA8, 0xF9]
+        img[at:at + len(code)] = bytes(code)
+        at += len(code)
+    assert at <= PMAIN
+    code = [0xB4, 0x20] + writes(setup) + [0x9F, 0x00] + script_code(script)
+    code += [0xC5, RING & 0xFF, RING >> 8]
+    loop = PMAIN + len(code)
+    for reg in sample:
+        code += [0x44, reg, 0x68, 0x91]
+    code += [0xD5, RING_END & 0xFF, RING_END >> 8]
+    code += rel8(PMAIN + len(code), loop, 0xE4)
+    code += [0xC5, RING & 0xFF, RING >> 8]
+    code += rel8(PMAIN + len(code), loop, 0xF1)
+    assert PMAIN + len(code) <= EVENTS, len(code)
+    img[PMAIN:PMAIN + len(code)] = bytes(code)
+    ev = bytearray(b"EV")
+    for clock, kind, value in events:
+        ev += bytes([clock & 0xFF, clock >> 8 & 0xFF, clock >> 16 & 0xFF, clock >> 24 & 0xFF, ord(kind), value])
+    ev += bytes(6)
+    assert EVENTS + len(ev) <= PSIZE
+    img[EVENTS:EVENTS + len(ev)] = ev
+    return bytes(img)
+
+
+KEYS_IRQ = [(0x21, 0x0C), (0x25, 0xFF)]
+SHOCK_IRQ = [(0x22, 0x03), (0x26, 0x40)]
+KEY_SAMPLE = [0x52, 0x29, 0x2A]
+
+
+def key_events(seed, n, start, span):
+    """n key masks at pseudo-random clocks after start, every key and power among them."""
+    r = lcg(seed, 3 * n)
+    out = []
+    t = start
+    for i in range(n):
+        t += 200 + (r[3 * i] << 8 | r[3 * i + 1]) % span
+        out.append((t, "K", r[3 * i + 2]))
+    return out + [(t + 5000, "K", 0)]
+
+
+def port_programs():
+    """Every port program: name, clocks, builder arguments."""
+    p = []
+    unknown = [0x44, 0x45, 0x46, 0x47, 0x50, 0x51, 0x54, 0x55, 0x62]
+    regs = [(0x10, 0xFF), (0x52, 0x00)] + [(r, 0xFF) for r in unknown]
+    after = [(0x10, 0x00)] + [(r, 0x5A) for r in unknown]
+    script = [("r", r) for r in [0x10, 0x52, 0x60, 0x61] + unknown]
+    script += [("w", r, v) for r, v in regs] + [("r", r) for r in [0x10, 0x52] + unknown]
+    script += [("w", r, v) for r, v in after] + [("r", r) for r in [0x10] + unknown]
+    p.append(("port_regs", 600000, dict(setup=[], script=script, sample=[0x10, 0x52, 0x60, 0x61, 0x62], handlers={})))
+    script = [("w", 0x53, 0xFF), ("r", 0x53), ("r", 0x54), ("r", 0x55), ("r", 0x60), ("r", 0x61),
+              ("w", 0x54, 0x5A), ("r", 0x54), ("r", 0x55), ("r", 0x60), ("w", 0x55, 0x33), ("r", 0x55), ("r", 0x60),
+              ("w", 0x60, 0x32), ("r", 0x60)]
+    p.append(("port_fallthrough", 600000, dict(setup=[], script=script, sample=[0x53, 0x54, 0x55, 0x60], handlers={})))
+    script = []
+    for d in (0x00, 0xFF, 0x0F, 0xF0, 0x55, 0xAA, 0x32, 0x13):
+        for v in (0x00, 0xFF, 0x5A, 0xA5):
+            script += [("w", 0x60, d), ("w", 0x61, v), ("r", 0x60), ("r", 0x61)]
+    p.append(("port_dir_data", 600000, dict(setup=[], script=script, sample=[0x60, 0x61], handlers={})))
+    t1 = timer_8(0x30, 0xAA, 0, 0x37, 0x52)
+    ena = PRI_ALL + [(0x23, 0x3F)]
+    p.append(("port_rumble", 900000, dict(setup=ena + t1 + [(0x60, 0x32), (0x61, 0x20)], script=[],
+                                           sample=[0x61], handlers={0x07: [(0x61, 0x30)], 0x08: [(0x61, 0x20)]})))
+    p.append(("port_rumble_dir", 900000, dict(setup=ena + t1 + [(0x60, 0x22), (0x61, 0x30)], script=[],
+                                               sample=[0x60], handlers={0x07: [(0x60, 0x32)], 0x08: [(0x60, 0x22)]})))
+    p.append(("port_ir_tx", 900000, dict(setup=ena + t1 + [(0x60, 0x22), (0x61, 0x20)], script=[],
+                                          sample=[0x61], handlers={0x07: [(0x61, 0x22)], 0x08: [(0x61, 0x20)]})))
+    p.append(("port_ir_tx_dir", 900000, dict(setup=ena + t1 + [(0x60, 0x20), (0x61, 0x22)], script=[],
+                                              sample=[0x61], handlers={0x07: [(0x60, 0x22)], 0x08: [(0x60, 0x20)]})))
+    p.append(("port_ir_disable", 900000, dict(setup=ena + t1 + [(0x60, 0x23), (0x61, 0x00)], script=[],
+                                               sample=[0x61], handlers={0x07: [(0x61, 0x23)], 0x08: [(0x61, 0x01)]})))
+    key_handlers = {n: [] for n in range(0x15, 0x1D)}
+    p.append(("keys_scan", 1500000, dict(setup=[], script=[], sample=[0x52], handlers={},
+                                         events=key_events(3, 60, 360000, 20000))))
+    p.append(("keys_scan_fast", 600000, dict(setup=[], script=[], sample=[0x52], handlers={},
+                                              events=key_events(4, 70, 360000, 2000))))
+    p.append(("keys_irq", 1500000, dict(setup=KEYS_IRQ, script=[], sample=KEY_SAMPLE, handlers=key_handlers,
+                                        events=key_events(5, 60, 360000, 20000))))
+    p.append(("keys_irq_masked", 1500000, dict(setup=[(0x21, 0x0C), (0x25, 0xA5)], script=[], sample=KEY_SAMPLE,
+                                               handlers=key_handlers, events=key_events(6, 60, 360000, 20000))))
+    p.append(("keys_irq_off", 1500000, dict(setup=[(0x21, 0x00), (0x25, 0xFF)], script=[], sample=KEY_SAMPLE,
+                                            handlers={}, events=key_events(7, 60, 360000, 20000))))
+    p.append(("keys_flags_only", 1500000, dict(setup=[(0x25, 0x00)], script=[], sample=KEY_SAMPLE + [0x25],
+                                               handlers={}, events=key_events(8, 40, 360000, 30000))))
+    shocks = []
+    t = 380000
+    for w in lcg(9, 40):
+        shocks += [(t, "Q", 1), (t + 100 + w * 40, "Q", 0)]
+        t += 25000 + w * 50
+    p.append(("shock_irq", 1800000, dict(setup=SHOCK_IRQ, script=[], sample=[0x2A, 0x52], handlers={0x10: []},
+                                         events=shocks)))
+    p.append(("shock_flag_only", 1800000, dict(setup=[(0x22, 0x03)], script=[], sample=[0x2A], handlers={},
+                                               events=shocks)))
+    mixed = sorted(shocks[:30] + key_events(10, 40, 360000, 25000))
+    p.append(("keys_shock_mixed", 1500000, dict(setup=KEYS_IRQ + SHOCK_IRQ, script=[], sample=KEY_SAMPLE,
+                                                handlers={**key_handlers, 0x10: []}, events=mixed)))
+    data = lcg(21, 64)
+
+    def ee(name, bus, clocks=1500000):
+        p.append((name, clocks, dict(setup=[], script=bus.s, sample=[0x61], handlers={})))
+
+    b = Bus()
+    b.write(0x0123, [0x5A])
+    b.poll(3)
+    b.random_read(0x0122, 4)
+    ee("ee_byte", b)
+    b = Bus()
+    b.write(0x0040, data[:32])
+    b.poll(3)
+    b.random_read(0x0038, 48)
+    ee("ee_page", b)
+    b = Bus()
+    b.write(0x005C, data[:40])
+    b.poll(3)
+    b.random_read(0x0040, 64)
+    ee("ee_page_wrap", b)
+    b = Bus()
+    b.write(0x1FFE, data[:2])
+    b.poll(40)
+    b.write(0x0000, data[2:4])
+    b.poll(40)
+    b.random_read(0x1FFC, 8)
+    b.current_read(4)
+    ee("ee_read_wrap", b, 2500000)
+    b = Bus()
+    b.write(0x0300, data[:8])
+    b.poll(40)
+    b.random_read(0x0302, 2)
+    b.current_read(3)
+    b.current_read(1)
+    ee("ee_current_read", b, 2500000)
+    b = Bus()
+    b.write(0x0200, data[:4])
+    b.poll(45)
+    b.write(0x0210, data[4:6])
+    b.random_read(0x0200, 2)
+    b.poll(45)
+    b.random_read(0x0200, 20)
+    ee("ee_ack_poll", b, 2500000)
+    b = Bus()
+    b.start()
+    b.send(0xA2)
+    b.send(0x01)
+    b.send(0x00)
+    b.send(0x77)
+    b.stop()
+    b.start()
+    b.send(0x50)
+    b.send(0xA0)
+    b.send(0x01)
+    b.send(0x08)
+    b.send(0x66)
+    b.stop()
+    b.poll(40)
+    b.start()
+    b.send(0xB1)
+    b.recv(False)
+    b.stop()
+    b.random_read(0x0100, 12)
+    ee("ee_nack", b, 2500000)
+    b = Bus()
+    b.write(0x0500, data[:4])
+    b.poll(40)
+    b.start()
+    b.send(0xA0)
+    b.send(0x05)
+    b.send(0x00)
+    b.start()
+    b.send(0xA1)
+    b.recv(False)
+    for _ in range(3):
+        b.drive(0)
+        for _ in range(8):
+            b.lines(scl=1)
+            b.read()
+            b.lines(scl=0)
+        b.drive(1)
+        b.bit(0)
+    b.stop()
+    ee("ee_read_nack_go_on", b, 2500000)
+    b = Bus()
+    b.start()
+    b.send(0xA0, 4)
+    b.stop()
+    b.write(0x0600, data[:3], stop=False)
+    b.send(0x99, 3)
+    b.stop()
+    b.poll(40)
+    b.write(0x0610, data[3:5], stop=False)
+    b.send(0x42, 5)
+    b.start()
+    b.send(0xA0)
+    b.send(0x06)
+    b.send(0x20)
+    b.send(0x11)
+    b.stop()
+    b.poll(40)
+    b.random_read(0x05FC, 40)
+    ee("ee_mid_byte", b, 3000000)
+    b = Bus()
+    b.write(0x0700, data[:2], stop=False)
+    b.lines(scl=0, sda=0)
+    b.s.append(("w", 0x61, DATA_BASE | 0x0C))
+    b.scl, b.sda = 1, 1
+    b.poll(40)
+    b.start()
+    b.send(0xA0)
+    b.send(0x07)
+    b.send(0x00)
+    b.s.append(("w", 0x61, DATA_BASE | 0x0C))
+    b.s.append(("w", 0x61, DATA_BASE | 0x08))
+    b.s.append(("w", 0x61, DATA_BASE))
+    b.scl, b.sda = 0, 0
+    b.send(0xA1)
+    b.recv(True)
+    b.recv(False)
+    b.stop()
+    b.random_read(0x0700, 4)
+    ee("ee_both_lines", b, 2500000)
+    b = Bus(dir_base=0x30, data_base=0x30)
+    b.write(0x0800, data[:6])
+    b.poll(40)
+    b.random_read(0x0800, 6)
+    ee("ee_with_rumble", b, 2500000)
+    return p
+
+
 def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
@@ -444,6 +813,9 @@ def main():
     for name, clocks, setup, sample, handlers in sound_programs():
         (out / f"{name}.min").write_bytes(build(setup, sample, handlers))
         lines.append(f"{name} {clocks} sound\n")
+    for name, clocks, args in port_programs():
+        (out / f"{name}.min").write_bytes(pbuild(**args))
+        lines.append(f"{name} {clocks} port\n")
     (out / "programs.txt").write_text("".join(lines))
 
 

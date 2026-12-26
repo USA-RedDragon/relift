@@ -5,8 +5,10 @@
  * without a BIOS, the interrupt controller, the timer block, the program
  * rendering chip (prc.h) with the CPU stall it imposes, the LCD controller
  * (lcd.h) with the 96 x 64 luminance frame it shows, the sound device
- * (audio.h) that timer 3 drives, and the S1C88 runtime's bus and interrupt
- * hooks.
+ * (audio.h) that timer 3 drives, the keys, shock and battery sensors
+ * (input.h), the I/O port with the save EEPROM, the infrared transceiver and
+ * the rumble motor (port.h, eeprom.h), and the S1C88 runtime's bus and
+ * interrupt hooks.
  *
  * The memory window is the 24-bit bus as host memory: $000000-$000FFF the
  * BIOS area (0xFF: relift ships no BIOS and calls into it are high level),
@@ -19,9 +21,11 @@
  * Every register of $2000-$20FF has one class (pokemini_io_class): the
  * system control latches $00-$02, the timer block (timers.h), the interrupt
  * controller (irq.h), the PRC ($80-$8F), the LCD controller ($FE, $FF), the
- * sound device ($70, $71), a register a later device owns (battery, keys,
- * I/O port and the unknown ones the hardware answers),
- * which this machine keeps as a latch and counts in unhandled, and open bus
+ * sound device ($70, $71), the input device ($10, $52), the I/O port
+ * ($60-$62), the unknown registers ($44-$47, $50, $51, $53-$55: kept with
+ * the bits PokeMini keeps, $53 reading 0), a register a later device owns
+ * (the colour PRC's $F0-$F7), which this machine keeps as a latch and
+ * counts in unhandled, and open bus
  * for every address the hardware leaves unmapped, which reads the last byte
  * on the bus (open_bus, kept by the CPU layer).
  *
@@ -41,8 +45,11 @@
 #include <stdint.h>
 
 #include "audio.h"
+#include "eeprom.h"
+#include "input.h"
 #include "irq.h"
 #include "lcd.h"
+#include "port.h"
 #include "prc.h"
 #include "timers.h"
 
@@ -75,9 +82,28 @@ typedef enum pokemini_io {
     POKEMINI_IO_LCD,
     /** @brief The sound device. */
     POKEMINI_IO_AUDIO,
+    /** @brief The keys and the battery sensor. */
+    POKEMINI_IO_INPUT,
+    /** @brief The I/O port. */
+    POKEMINI_IO_PORT,
+    /** @brief A register whose use is unknown: kept with the bits PokeMini keeps. */
+    POKEMINI_IO_UNKNOWN,
     /** @brief A device of a later patch: kept as a latch, counted in unhandled. */
     POKEMINI_IO_LATER
 } pokemini_io;
+
+/**
+ * @brief PokeMini's rule: a write of $53 also writes $54, $55 and $60, one
+ * of $54 also $55 and $60, one of $55 also $60 (its register switch falls
+ * through, marked as a question in its source); relift's machine runs
+ * without it.
+ */
+#define POKEMINI_PM_FALLTHROUGH 0x01u
+/** @brief SYS_CTRL2 bit 5: cartridge interrupts enabled. */
+#define POKEMINI_SYS_CART_IRQ 0x20u
+/** @brief The cartridge's interrupt sources: ejected, and its own line. */
+#define POKEMINI_IRQ_CART_EJECT 0x13u
+#define POKEMINI_IRQ_CART 0x14u
 
 /** @brief The machine. */
 typedef struct pokemini {
@@ -95,6 +121,10 @@ typedef struct pokemini {
     pm_prc prc;
     pm_lcd lcd;
     pm_audio audio;
+    pm_input input;
+    pm_port port;
+    /** @brief POKEMINI_PM_* rules in force. */
+    uint8_t rules;
     rl_s1c88_bus bus;
     rl_s1c88_ints ints;
 } pokemini;
@@ -123,6 +153,31 @@ uint8_t pokemini_io_read(pokemini *m, uint8_t reg, uint64_t now);
 void pokemini_io_write(pokemini *m, uint8_t reg, uint8_t value, uint64_t now);
 /** @brief Source irq rises at clock now (a device outside the timer block: PRC, keys, IR, shock, cartridge). */
 void pokemini_raise(pokemini *m, uint8_t irq, uint64_t now);
+/**
+ * @brief The keys held become held (PM_KEY_* bits) at clock now; each key
+ * newly pressed raises its source.
+ */
+void pokemini_keys(pokemini *m, uint8_t held, uint64_t now);
+/** @brief The shock sensor's output becomes level at clock now; its rising edge raises source $10. */
+void pokemini_shock(pokemini *m, int level, uint64_t now);
+/** @brief The battery sensor reports low or not. */
+void pokemini_battery(pokemini *m, int low);
+/** @brief The IR receiver's output becomes level at clock now; a rising edge on the port's bit 0 raises source $0F. */
+void pokemini_ir_rx(pokemini *m, int level, uint64_t now);
+/** @brief Calls fn with each IR transmitter edge (its level and clock); NULL stops. */
+void pokemini_ir_tx_hook(pokemini *m, pm_port_tx_fn fn, void *opaque);
+/** @brief Whether the rumble motor runs. */
+int pokemini_rumble(const pokemini *m);
+/** @brief The save EEPROM's PM_EEPROM_SIZE bytes. */
+const uint8_t *pokemini_eeprom(const pokemini *m);
+/** @brief Loads len bytes (at most PM_EEPROM_SIZE) into the save EEPROM from offset 0. */
+void pokemini_eeprom_load(pokemini *m, const uint8_t *src, size_t len);
+/**
+ * @brief The cartridge is pulled out (source $13) or asserts its interrupt
+ * line (source $14, irq) at clock now: the source rises when SYS_CTRL2 bit
+ * 5 enables cartridge interrupts.
+ */
+void pokemini_cart_irq(pokemini *m, uint8_t irq, uint64_t now);
 /** @brief The bus of the register file for rl_s1c88_bus_map at POKEMINI_IO_BASE. */
 const rl_s1c88_bus *pokemini_bus(const pokemini *m);
 /** @brief The interrupt sources for rl_s1c88_attach. */

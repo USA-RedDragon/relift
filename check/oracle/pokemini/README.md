@@ -1,7 +1,8 @@
-# Pokémon Mini timer, interrupt, PRC, LCD and sound oracle (PokeMini)
+# Pokémon Mini timer, interrupt, PRC, LCD, sound and port oracle (PokeMini)
 
 Checks `runtime/guests/pokemini` (the interrupt controller, the timers,
-the register file, the PRC, the LCD controller and the sound device) against PokeMini, the GPL-3.0 reference emulator, which
+the register file, the PRC, the LCD controller, the sound device, the keys,
+shock and battery sensors and the I/O port with its EEPROM) against PokeMini, the GPL-3.0 reference emulator, which
 is built unmodified as a separate program that nothing in relift links.
 Only facts are taken from it.
 
@@ -14,7 +15,7 @@ file it compiles against `sources.txt` (sha256). `Hardware.c` is compiled
 with its three bus hooks renamed by `-D` so `harness.c` (MIT) can wrap them;
 no PokeMini file is changed. PokeMini runs with its own FreeBIOS.
 
-- `gen.py` writes the 147 synthetic homebrew-style programs (no retail data),
+- `gen.py` writes the 175 synthetic homebrew-style programs (no retail data),
   45 for the timers and interrupts:
   timers 1-3 in 8- and 16-bit modes at every oscillator 1 prescaler and
   several oscillator 2 ones, timer 3's pivot at several values, the 256 Hz
@@ -65,6 +66,30 @@ no PokeMini file is changed. PokeMini runs with its own FreeBIOS.
   = 44100.0 Hz) with PokeMini's samples in order. Extra mode
   `oracle-audio=RULES` turns PokeMini's output rules on one by one
   (`PM_AUDIO_PM_*` in `audio.h`).
+  And 28 port programs: every input, port and unknown register's read and
+  write mask (all at once and one by one), PokeMini's $53-$55 fall-through,
+  every IO_DIR x IO_DATA pattern of 8 x 4, rumble and IR transmitter
+  toggled by data and by direction from timer handlers, the IR disable bit,
+  key scans with 60 and 70 injected key masks (every key and power, slow and
+  fast), key interrupts enabled, partly masked, at priority 0 and flags only,
+  shock pulses with and without the interrupt, keys and shocks mixed; and
+  the EEPROM bit-banged as a program does it: a byte write, a page write, a
+  40-byte page write that wraps, writes at $1FFE and $0000 read across the
+  array's wrap, current-address reads, acknowledge polling during the write
+  cycle (and a write and a read issued inside it), a foreign control byte
+  ($A2, $50) and a read NACKed at once, a read that goes on after a NACK,
+  STOPs and STARTs in the middle of bytes, both lines changed by one write,
+  and writes with the rumble bit set.
+- With `port`, `harness.c` also injects the key and shock events gen.py
+  puts in the image at 0x7E00 through PokeMini's `MinxIO_Keypad`, before the
+  first instruction at or after each event's clock, and records each event,
+  each rumble and IR transmitter change after the write that made it, and
+  the 8 KB EEPROM at the end; `compare.c` applies the events to relift's
+  machine at the same clocks, pairs the key and shock flags relift raises
+  with the oracle's (they are not taken from the oracle), checks every
+  rumble and transmitter change and compares the EEPROM byte by byte. Extra
+  mode `oracle-eeprom=RULES` turns PokeMini's EEPROM rules on one by one
+  (`PM_EEPROM_PM_*` in `eeprom.h`).
 - `expected.txt`: program name, image digest prefix, trace sha256.
 
 ## Result (45 programs, 2026-12-25)
@@ -190,3 +215,40 @@ Departures, each a partial row of `docs/coverage/pokemini/notes.tsv`
   levels.
 - The speaker's analog response: no published measurement; relift models
   none, PokeMini's piezo filter (off here) is not a measurement either.
+
+## Port result (28 port programs, 2026-12-26)
+
+397 key masks and 190 shock levels injected; 489,525 port reads, 71,567
+keypad/battery reads and 5,607 unknown-register reads over all 175
+programs (the FreeBIOS reads $52, $60 and $61 in every program).
+
+| mode | port reads equal | input reads | unknown reads | key/shock flags | rumble / IR TX changes | EEPROM bytes differing |
+|---|---|---|---|---|---|---|
+| `oracle` | 489,525 / 489,525 | 71,567 / 71,567 | 5,607 / 5,607 | 908 paired, all on the same clock, 0 unpaired | 839 / 839, 1,252 / 1,252 | 0 of 229,376 |
+| `exact` (datasheet chip, registers apart) | 485,620 | 71,567 | 5,604 | 908, same clock | 839, 1,252 | 77 |
+
+Each EEPROM rule's share, port programs only (488,937 port reads), with
+only that rule relift's (`oracle-eeprom=` the others):
+
+| rule off | port reads differing | EEPROM bytes differing |
+|---|---|---|
+| none (`0x1f`) | 0 | 0 |
+| `PM_EEPROM_PM_NOWAIT` (`0x1e`) | 0 | 0 |
+| `PM_EEPROM_PM_ANYCHIP` (`0x1d`) | 16 | 2 |
+| `PM_EEPROM_PM_LINEAR` (`0x1b`) | 283 | 75 |
+| `PM_EEPROM_PM_PINS` (`0x17`) | 7 | 0 |
+| `PM_EEPROM_PM_NONACK` (`0x0f`) | 12 | 0 |
+| all (`0x00`) | 666 | 77 |
+
+With every rule off relift's chip refuses 315 polls over 11 write cycles.
+NOWAIT alone shows nothing because PokeMini's linear writes start no
+write cycle. The register fall-through accounts for 175 of the `exact`
+port read differences (one FreeBIOS read of $60 a program) and the 3
+unknown-register ones.
+
+Departures, each a partial row of `docs/coverage/pokemini/notes.tsv`
+(no published hardware recording on either side): the 24LC64 datasheet's
+page buffer and STOP commit, its 5 ms write cycle with acknowledge
+polling, its control byte check (A2-A0 = 000), its wired-AND bus, and its
+NACK; PokeMini's register fall-through; and, beyond PokeMini, which models
+neither, the IR receiver and the cartridge interrupts (unit tests only).

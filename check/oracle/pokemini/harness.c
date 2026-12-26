@@ -32,7 +32,18 @@
  * sound: 'P' a sample, stamped with the clock whose sync made it (low byte,
  * high byte of the signed 16-bit sample, 0).
  *
- *     pokemini-trace IMAGE.min CLOCKS TRACE.bin [video|sound]
+ * With port it also drives PokeMini's keys and shock sensor from the
+ * events gen.py puts in the image at 0x7E00 ("EV", then 6-byte records:
+ * clock u32, kind 'K' keys held or 'Q' shock level, value; kind 0 ends),
+ * through MinxIO_Keypad as PokeMini's frontends do, before the first
+ * instruction that starts at or after each event's clock; and records: 'K'
+ * and 'Q' each event as applied (value: keys held or level), 'U' each
+ * change of PokeMini's rumble output (value 1 running), 'T' each change of
+ * the IR transmitter pin the port registers drive (IO_DIR & IO_DATA bit 1;
+ * PokeMini has no infrared model), both after the write that made it, and,
+ * last, 'X' followed by the 8192 bytes of PokeMini's EEPROM.
+ *
+ *     pokemini-trace IMAGE.min CLOCKS TRACE.bin [video|sound|port]
  */
 #include "PokeMini.h"
 
@@ -95,7 +106,8 @@ extern int16_t (*MinxAudio_AudioProcess)(void);
 static FILE *trace;
 static uint64_t clock_now;
 static uint8_t bus_last;
-static int video, sound, in_cpu;
+static int video, sound, port, in_cpu;
+static int rumble_last, tx_last;
 
 static void emit(char kind, uint8_t reg, uint8_t value, uint8_t extra)
 {
@@ -121,6 +133,44 @@ void MinxCPU_OnWrite(int cpu, uint32_t addr, uint8_t data)
         emit('M', (uint8_t)addr, data, (uint8_t)(addr >> 8));
     bus_last = data;
     pm_hw_write(cpu, addr, data);
+    if (!port || addr < 0x2000u || addr >= 0x2100u)
+        return;
+    int rumble = PokeMini_Rumbling != 0;
+    if (rumble != rumble_last)
+        emit('U', 0, (uint8_t)rumble, 0);
+    rumble_last = rumble;
+    int tx = (PMR_IO_DIR & PMR_IO_DATA & 0x02u) != 0;
+    if (tx != tx_last)
+        emit('T', 0, (uint8_t)tx, 0);
+    tx_last = tx;
+}
+
+static const uint8_t *events;
+static long events_left;
+static uint8_t keys_held;
+
+static void apply_events(void)
+{
+    while (events_left >= 6 && events[4]) {
+        uint32_t at = (uint32_t)events[0] | (uint32_t)events[1] << 8 | (uint32_t)events[2] << 16 |
+                      (uint32_t)events[3] << 24;
+        if (at > clock_now)
+            return;
+        uint8_t kind = events[4], value = events[5];
+        emit((char)kind, 0, value, 0);
+        if (kind == 'K') {
+            for (int k = 0; k < 8; k++) {
+                uint8_t bit = (uint8_t)(1u << k);
+                if ((value ^ keys_held) & bit)
+                    MinxIO_Keypad((uint8_t)(MINX_KEY_A + k), (value & bit) != 0);
+            }
+            keys_held = value;
+        } else if (kind == 'Q') {
+            MinxIO_Keypad(MINX_KEY_SHOCK, value != 0);
+        }
+        events += 6;
+        events_left -= 6;
+    }
 }
 
 void MinxCPU_OnIRQAct(uint8_t intr)
@@ -177,12 +227,14 @@ static void step_clock(void)
 
 int main(int argc, char **argv)
 {
-    if (argc != 4 && !(argc == 5 && (!strcmp(argv[4], "video") || !strcmp(argv[4], "sound")))) {
-        fprintf(stderr, "usage: pokemini-trace IMAGE.min CLOCKS TRACE.bin [video|sound]\n");
+    if (argc != 4 &&
+        !(argc == 5 && (!strcmp(argv[4], "video") || !strcmp(argv[4], "sound") || !strcmp(argv[4], "port")))) {
+        fprintf(stderr, "usage: pokemini-trace IMAGE.min CLOCKS TRACE.bin [video|sound|port]\n");
         return 2;
     }
     video = argc == 5 && !strcmp(argv[4], "video");
     sound = argc == 5 && !strcmp(argv[4], "sound");
+    port = argc == 5 && !strcmp(argv[4], "port");
     uint8_t *rom = NULL;
     long size = load(argv[1], &rom);
     uint64_t clocks = strtoull(argv[2], NULL, 0);
@@ -200,6 +252,12 @@ int main(int argc, char **argv)
         return 1;
     memcpy(PM_ROM, rom, (size_t)size);
     PokeMini_Reset(1);
+    if (port && size >= 0x7E02 && rom[0x7E00] == 'E' && rom[0x7E01] == 'V') {
+        events = rom + 0x7E02;
+        events_left = size - 0x7E02;
+    }
+    rumble_last = PokeMini_Rumbling != 0;
+    tx_last = (PMR_IO_DIR & PMR_IO_DATA & 0x02u) != 0;
     if (sound) {
         MinxAudio_ChangeEngine(MINX_AUDIO_DIRECTPWM);
         MinxAudio_ChangeFilter(0);
@@ -217,6 +275,8 @@ int main(int argc, char **argv)
         if (stalled)
             emit('s', 0, 0, 0);
         stalled = 0;
+        if (port)
+            apply_events();
         if (MinxCPU.Status == MINX_STATUS_IRQ)
             emit('E', (uint8_t)(MinxCPU.IRQ_Vector >> 1), MinxCPU.IRQ_Vector, 0);
         in_cpu = 1;
@@ -228,6 +288,10 @@ int main(int argc, char **argv)
     if (video) {
         emit('L', 0, 0, 0);
         fwrite(LCDData, 1, 256 * 9, trace);
+    }
+    if (port) {
+        emit('X', 0, 0, 0);
+        fwrite(EEPROM, 1, 8192, trace);
     }
     fclose(trace);
     free(rom);

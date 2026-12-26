@@ -26,5 +26,6 @@ $cc $objs "$out/obj/Hardware.o" "$out/obj/harness.o" -lm -o "$out/pokemini-trace
 rt=$here/../../../runtime
 $cc -std=c11 -O2 -Wall -Wextra -Werror -I"$rt/guests/pokemini" -I"$rt/core/include" -I"$rt/cpus/s1c88/include" \
     "$here/compare.c" "$rt/guests/pokemini/pokemini.c" "$rt/guests/pokemini/irq.c" \
-    "$rt/guests/pokemini/timers.c" "$rt/guests/pokemini/prc.c" "$rt/guests/pokemini/lcd.c" "$rt/guests/pokemini/audio.c" -lm -o "$out/pokemini-compare"
+    "$rt/guests/pokemini/timers.c" "$rt/guests/pokemini/prc.c" "$rt/guests/pokemini/lcd.c" "$rt/guests/pokemini/audio.c" \
+    "$rt/guests/pokemini/input.c" "$rt/guests/pokemini/port.c" "$rt/guests/pokemini/eeprom.c" -lm -o "$out/pokemini-compare"
 echo "$out/pokemini-trace"

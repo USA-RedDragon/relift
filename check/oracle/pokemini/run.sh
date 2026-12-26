@@ -10,7 +10,7 @@ work=$2
 mkdir -p "$work"
 python3 -I "$here/gen.py" "$work"
 while read -r name clocks flags; do
-    if [ "$flags" = video ] || [ "$flags" = sound ]; then
+    if [ "$flags" = video ] || [ "$flags" = sound ] || [ "$flags" = port ]; then
         "$build/pokemini-trace" "$work/$name.min" "$clocks" "$work/$name.bin" "$flags"
     else
         "$build/pokemini-trace" "$work/$name.min" "$clocks" "$work/$name.bin"
@@ -19,6 +19,7 @@ while read -r name clocks flags; do
     modes="exact oracle-rates oracle"
     [ "$flags" = video ] && modes="$modes oracle-lcd=0x7e oracle-lcd=0x7d oracle-lcd=0x7b oracle-lcd=0x77 oracle-lcd=0x6f oracle-lcd=0x5f oracle-lcd=0x3f"
     [ "$flags" = sound ] && modes="$modes oracle-audio=0x6 oracle-audio=0x5 oracle-audio=0x3 oracle-audio=0x0"
+    [ "$flags" = port ] && modes="$modes oracle-eeprom=0x1e oracle-eeprom=0x1d oracle-eeprom=0x1b oracle-eeprom=0x17 oracle-eeprom=0x0f oracle-eeprom=0x00"
     for rates in $modes; do
         echo "-- $rates"
         if [ "$flags" = video ]; then

@@ -8,6 +8,7 @@ Cartridge image	formats	formats	*
 S1C88 instructions	cpu	census:cpus/s1c88/census.tsv	s1c88
 Graphics: PRC and LCD controller	gpu	video	*
 Audio: timer 3 PWM speaker	audio	sound	*
-Input: keys and shock sensor	input	-	-
+Input: keys and shock sensor	input	port	Keys|Shock sensor
 Hardware: timers, interrupts, EEPROM, IR and rumble	registers	io	*
+Hardware: timers, interrupts, EEPROM, IR and rumble	registers	port	*
 BIOS calls	os	-	-

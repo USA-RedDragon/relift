@@ -472,6 +472,7 @@ runtime/guests/enterprise	enterprise	Input
 runtime/guests/pokemini	pokemini	Graphics: PRC and LCD controller	
 runtime/guests/pokemini	pokemini	Audio: timer 3 PWM speaker	
 runtime/guests/pokemini	pokemini	Hardware: timers, interrupts, EEPROM, IR and rumble	
+runtime/guests/pokemini	pokemini	Input: keys and shock sensor	
 runtime/guests/supervision	supervision	Audio: sound channels	
 runtime/guests/supervision	supervision	Graphics: LCD controller	
 runtime/guests/supervision	supervision	Hardware: timers, DMA and registers	

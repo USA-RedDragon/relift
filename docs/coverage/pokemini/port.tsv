@@ -1,0 +1,38 @@
+# title: Pokémon Mini input and I/O port: keys, shock sensor, battery sensor, the I/O port's pins (infrared, rumble), the save EEPROM on its two-wire bus and the cartridge interrupts
+# source: pm-dev-docs PM_Registers, PM_I_O_Port, PM_IRQs, PM_Pinouts (github.com/pokemon-mini/pm-dev-docs, commit f35f0c6023795ce8b508a452720ebb17e1a57b07; retrieved 2026-12-25; facts only) and the Microchip 24AA64/24LC64 datasheet DS21189 (the part PM_I_O_Port names, ww1.microchip.com/downloads/en/devicedoc/21189f.pdf)
+# scope: Every behaviour of the keys, the shock and battery sensors, the I/O port's pins and the chips on them, the EEPROM's whole two-wire protocol and timing, and the cartridge interrupts as far as they exist without a cartridge bus. The registers themselves are rows of io.tsv.
+id	name	group
+keys.pad	KEY_PAD reads the eight keys active low (A, B, C, up, down, left, right, power); writes ignored	Keys
+keys.irq	Pressing a key raises its source ($1C A down to $16 right); releasing raises nothing	Keys
+keys.power	The power key reads in bit 7 and raises source $15 when pressed	Keys
+keys.host	Host: the held keys as one mask at a clock	Keys
+shock.irq	The shock sensor raises source $10 on its rising edge; no register	Shock sensor
+shock.host	Host: the sensor's level at a clock	Shock sensor
+batt.adc	SYS_BATT bits 4-0: battery ADC control and threshold, read and write	Battery sensor
+batt.low	SYS_BATT bit 5: battery low, read only, from the host	Battery sensor
+port.dir	IO_DIR: each pin an output (1) or an input (0)	I/O port
+port.data	IO_DATA: the output latch; reads the latch for outputs and the pin for inputs	I/O port
+port.float	An input pin nothing drives (bits 1, 3-7)	I/O port
+port.reg62	$62 bits 7-4 kept and read back, use unknown	I/O port
+ir.tx	Bit 1: the transmitter lit while an output driving 1; each edge to the host with its clock	Infrared
+ir.rx	Bit 0: the receiver's output as the host gives it	Infrared
+ir.disable	Bit 5 an output driving 1 disables the receiver (bit 0 reads 0)	Infrared
+ir.irq	A rising edge of the receiver's output on bit 0 raises source $0F	Infrared
+rumble.motor	Bit 4: the motor runs while an output driving 1; state and changes to the host	Rumble
+ee.bus	SDA (bit 2) and SCL (bit 3) wired-AND with pull-ups: the bus low when the CPU or the chip pulls it	EEPROM
+ee.start-stop	START (SDA falls, SCL high) from any state; STOP (SDA rises, SCL high) to standby	EEPROM
+ee.byte	Eight bits on SCL rising edges, most significant first, then the acknowledge clock	EEPROM
+ee.control	Control byte 1010 A2 A1 A0 R/W: only the chip's own code and address pins (000) are acknowledged	EEPROM
+ee.address	Two address bytes: A12-A8 (bits 7-5 don't care), A7-A0	EEPROM
+ee.page	Data bytes into a 32-byte page buffer, the low five address bits wrapping in the page	EEPROM
+ee.commit	A STOP at a byte boundary after data writes the page; a STOP or START anywhere else abandons it	EEPROM
+ee.twc	The write cycle (5 ms maximum): no acknowledge while it runs (acknowledge polling)	EEPROM
+ee.read-current	Current address read: the byte at the address counter	EEPROM
+ee.read-random	Random read: an address write with no data, a repeated START and a read	EEPROM
+ee.read-seq	Sequential read: the counter advances over the whole array, $1FFF wrapping to $0000	EEPROM
+ee.nack	The master's NACK ends a read; the chip releases SDA and waits for STOP or START	EEPROM
+ee.array	8 KB array, $FF before anything is written	EEPROM
+ee.save	Host: the array's bytes read and loaded (the saves layer)	EEPROM
+cart.enable	SYS_CTRL2 bit 5: cartridge interrupts enabled	Cartridge
+cart.eject	Pulling the cartridge raises source $13 and sets CARD_N ($53 bit 6)	Cartridge
+cart.irq	The cartridge's interrupt line raises source $14	Cartridge
