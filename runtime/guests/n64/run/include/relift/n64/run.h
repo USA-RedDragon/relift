@@ -11,6 +11,13 @@
 
 #include <relift/mips/abi.h>
 
+/**
+ * @brief From a guest hook, request a one-based 64DD disk at the next frame boundary.
+ * Returns 1 queued, 0 already selected or queued, -1 invalid or absent, -2 another
+ * change pending. A failed load leaves the current disk in place.
+ */
+RL_RUNTIME_API int rl_dd_insert(uint32_t disk);
+
 /** @brief A read of size bytes at physical address addr outside RDRAM, at the CPU's cycle: the bytes in host order, as the emitted C takes them (rl_mips_swap of the guest's value). */
 RL_RUNTIME_API uint64_t rl_n64_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size);
 /** @brief A write of size bytes at physical address addr outside RDRAM, at the CPU's cycle; value holds the bytes in host order. */

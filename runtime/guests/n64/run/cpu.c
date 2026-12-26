@@ -44,6 +44,21 @@ rl_n64_run *rl_n64_run_current(void)
     return binding;
 }
 
+int rl_dd_insert(uint32_t disk)
+{
+    rl_n64_run *r = rl_n64_run_current();
+    if (!r || !disk || disk > r->disk_count)
+        return -1;
+    if (r->disk_request)
+        return disk == r->disk_request ? 0 : -2;
+    if (disk == r->disk_selected)
+        return 0;
+    if (rl_n64_dd_swapping(r->m))
+        return -2;
+    r->disk_request = disk;
+    return 1;
+}
+
 static rl_n64 *machine(rl_ctx *c) { return c->machine; }
 
 uint64_t rl_n64_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)

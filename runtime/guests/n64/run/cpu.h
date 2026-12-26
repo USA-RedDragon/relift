@@ -22,6 +22,7 @@ typedef struct rl_n64_run {
     struct rl_thread *t;
     rl_ctx *c;
     uint64_t entry;
+    uint32_t disk_count, disk_selected, disk_request;
     rl_event timer;
     rl_n64_check_hook *check;
     void *check_user;

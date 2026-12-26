@@ -235,6 +235,7 @@ static void disk_swap(host *H, uint32_t to)
     free(H->disk);
     H->disk = next;
     H->disk_index = to;
+    H->run.disk_selected = to + 1u;
     disk_name(H, to);
 }
 
@@ -335,6 +336,10 @@ static void on_frame(void *user, rl_n64 *m)
 {
     host *H = user;
     H->frames++;
+    if (H->run.disk_request) {
+        disk_swap(H, H->run.disk_request - 1u);
+        H->run.disk_request = 0;
+    }
     rl_ports_script_frame(H->frames);
     while (H->swap_next < H->swap_count && H->swaps[H->swap_next].frame <= H->frames) {
         const uint32_t want = H->swaps[H->swap_next].to;
@@ -465,6 +470,8 @@ static int run_body(void *arg)
         fprintf(stderr, "relift-n64: cannot create the machine\n");
         return 1;
     }
+    H->run.disk_count = disk ? 1u + p->more_disk_count : 0;
+    H->run.disk_selected = disk ? 1u : 0;
     H->run.dump = H->dump;
 #ifdef RL_N64_TRACE
     const char *trace = getenv("RELIFT_N64_TRACE");

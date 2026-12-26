@@ -851,6 +851,174 @@ fn a_cartridge_swaps_disks_and_runs_code_from_each() {
     assert_eq!(&rdram[0x30_0004..0x30_0008], &[0u8; 4], "{text}");
 }
 
+#[test]
+fn a_cartridge_selects_its_next_disk_from_a_bundled_hook() {
+    if relift_build::find_tool("clang").is_none() || relift_build::find_tool("zig").is_none() {
+        relift_build::skip_test("clang or zig is not on PATH");
+        return;
+    }
+    let Some(node) = relift_build::find_tool("node") else {
+        relift_build::skip_test("node is not on PATH");
+        return;
+    };
+    let root = tiny::scratch("e2e-n64-hook-swap");
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).expect("the project dir is creatable");
+    let image = root.join("rom.z64");
+    relift_cache::write_if_changed(&image, &dd_rom_reading(2)).expect("the ROM is writable");
+    let first_bytes = dd_disk();
+    let first = root.join("one.ndd");
+    relift_cache::write_if_changed(&first, &first_bytes).expect("the disk is writable");
+    let second = root.join("two.ndd");
+    let second_bytes = dd_disk_marking(0x43, 4);
+    relift_cache::write_if_changed(&second, &second_bytes).expect("the disk is writable");
+    let cache = root.join("cache").display().to_string();
+    let out = tiny::relift(
+        &project,
+        &[
+            "--cache-dir",
+            &cache,
+            "import",
+            &image.display().to_string(),
+            "--disk",
+            &first.display().to_string(),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let physical = |bytes: &[u8]| {
+        relift_n64_formats::Disk::parse(bytes)
+            .expect("the disk parses")
+            .physical
+    };
+    let pin: String = relift_stage::sha256(&physical(&second_bytes))
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let toml_path = project.join("relift.toml");
+    let toml = std::fs::read_to_string(&toml_path).expect("relift.toml");
+    let toml = toml.replace(
+        "[game]\n",
+        &format!(
+            "[game]\ndisks = [{{ path = \"{}\", sha256 = \"{pin}\" }}]\n",
+            second.display()
+        ),
+    );
+    let site = 0x1000 + 4 * (3 + dd_read_block().len());
+    let hook = r#"#include <relift/mod.h>
+#include <relift/n64/run.h>
+#include <relift/menu.h>
+#include <string.h>
+RL_HOOK(rdram, SITE) {
+    static int once;
+    if (once) {
+        if (once == 1 && rl_dd_insert(1) == 0) {
+            rl_put_u32(0x300008, 2);
+            once = 2;
+        }
+        return;
+    }
+    once = 1;
+    char title[32], rows[16][128];
+    rl_menu_open(RL_MENU_PAUSE, false);
+    uint32_t count = rl_menu_test_rows(title, sizeof title, rows, 16);
+    rl_menu_close();
+    if (!count || strcmp(title, "Paused")) return;
+    for (uint32_t i = 0; i < count; i++)
+        if (!strncmp(rows[i], "Change disk", 11)) return;
+    if (rl_dd_insert(0) != -1 || rl_dd_insert(3) != -1 || rl_dd_insert(1) != 0) return;
+    if (rl_dd_insert(2) != 1 || rl_dd_insert(2) != 0 || rl_dd_insert(1) != -2 || rl_dd_insert(3) != -1)
+        rl_put_u32(0x300008, 1);
+}
+"#.replace("SITE", &format!("{site:#x}"));
+    relift_cache::write_if_changed(&project.join("select.c"), hook.as_bytes()).expect("hook");
+    let toml = format!(
+        "{toml}\n[[mods.bundled]]\nname = \"selectdisk\"\nsource = \"select.c\"\ndefault = true\n"
+    );
+    relift_cache::write_if_changed(&toml_path, toml.as_bytes()).expect("relift.toml is writable");
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let host = root.join("cache/projects/sample/build/host/sample");
+    let staged = root.join("cache/projects/sample/import/disk2.n64dd");
+    for (enabled, missing) in [(false, false), (true, false), (true, true)] {
+        if missing {
+            std::fs::rename(&staged, root.join("absent.n64dd")).expect("withhold disk two");
+        }
+        let dump = root.join("dump");
+        let mut cmd = relift_proc::command(&host);
+        cmd.args(["--headless", "--frames", "900", "--stats", "--dump"])
+            .arg(&dump);
+        if !enabled {
+            cmd.args(["--relift-set", "mod.selectdisk=false"]);
+        }
+        let out = cmd.output().expect("native cart");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            out.status.success() && text.contains("misses 0") && text.contains("interpreted 0,"),
+            "{text}"
+        );
+        let mem = std::fs::read(dump.with_extension("rdram")).expect("RDRAM");
+        if missing {
+            std::fs::rename(root.join("absent.n64dd"), &staged).expect("restore disk two");
+            assert!(text.contains("cannot open the disk"), "{text}");
+        }
+        let second = if enabled && !missing { 0x43 } else { 0 };
+        let unchanged = if missing { 2 } else { 0 };
+        assert_eq!(
+            &mem[0x300000..0x30000c],
+            &[0, 0, 0, 0x42, 0, 0, 0, second, 0, 0, 0, unchanged],
+            "{text}"
+        );
+        println!(
+            "native hook={enabled} missing={missing}: {:?}",
+            &mem[0x300000..0x30000c]
+        );
+    }
+    let out = tiny::relift(
+        &project,
+        &[
+            "--cache-dir",
+            &cache,
+            "-j",
+            "4",
+            "build",
+            "--target",
+            "wasm32-wasip1",
+        ],
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(stderr.contains("0 not lifted"), "{stderr}");
+    let wasm = project.join("program.wasm");
+    assert!(wasm.is_file(), "{stderr}");
+    let one = root.join("one.n64dd");
+    let two = root.join("two.n64dd");
+    relift_cache::write_if_changed(&one, &physical(&first_bytes)).expect("writable");
+    relift_cache::write_if_changed(&two, &physical(&second_bytes)).expect("writable");
+    let run = relift_proc::command(node)
+        .arg("../runtime/host/wasm/tests/n64-hook.mjs")
+        .arg(&wasm)
+        .arg(&one)
+        .arg(&two)
+        .output()
+        .expect("the launcher fixture runs");
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(run.status.success(), "{stdout}{stderr}");
+    println!("{stdout}");
+}
+
 /// A synthetic 64DD IPL image: boot code at `0x40` that loads `0x100` bytes
 /// from `0x06001000` to `0x80100000` by PI DMA and jumps there, and a main
 /// block at `0x1000` that stores `0x42` at `0x80300000` and spins.

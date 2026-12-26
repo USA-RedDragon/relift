@@ -101,6 +101,7 @@ static void disk_swap(rl_n64 *m, uint32_t n)
     }
     free(disk_image);
     disk_image = next;
+    run.disk_selected = n;
     rl_n64_dd_save_name(disk_save_path, sizeof disk_save_path, "/data/relift/save/cart.ndr", d ? d->sha256 : NULL);
 }
 
@@ -148,6 +149,10 @@ static bool send_audio(rl_n64 *m)
 static void on_frame(void *user, rl_n64 *m)
 {
     (void)user;
+    if (run.disk_request) {
+        disk_swap(m, run.disk_request);
+        run.disk_request = 0;
+    }
     if (swap_request) {
         disk_swap(m, swap_request);
         swap_request = 0;
@@ -204,6 +209,8 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
         rl_n64_destroy(m);
         return 1;
     }
+    run.disk_count = disk ? 1u + p->more_disk_count : 0;
+    run.disk_selected = disk ? 1u : 0;
     rl_wasm_input_declare(rl_n64_ports, rl_n64_ports_count);
     rl_wasm_menu_start("n64", "Nintendo 64", argc, argv);
     if (rl_mods_attach(p->mods, NULL, NULL, NULL)) {
