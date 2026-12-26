@@ -4,7 +4,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 #include <unistd.h>
 
@@ -125,7 +127,19 @@ struct Audio {
 
 uint64_t g_z80Writes = 0, g_cpuPsgWrites = 0;
 
+bool g_dropSamples = false;
+std::function<void()> g_snap;
+
+void onBoundary() {
+  if(!g_snap) return;
+  auto snap = std::move(g_snap);
+  g_snap = nullptr;
+  snap();
+  if(g_dropSamples) N::scheduler.exit(ares::Event::Step);
+}
+
 void onSample(double l, double r) {
+  if(g_dropSamples) return;
   g_mix.put(l, r);
   double sl = 0, sr = 0;
   if(g_shadow.enable) {
@@ -556,6 +570,7 @@ int main(int argc, char** argv) {
   }
   ares::ngpOracle.speed = opt.speed;
   ares::ngpOracle.insn = onInsn;
+  ares::ngpOracle.boundary = onBoundary;
   ares::ngpOracle.pixel = onPixel;
   ares::ngpOracle.sample = onSample;
   ares::ngpOracle.ioWrite = onIoWrite;
@@ -567,40 +582,58 @@ int main(int argc, char** argv) {
   FILE* ff = fopen((opt.out + "/frames.tsv").c_str(), "w");
   if(!ff || !g_mix.f || !g_cpu.f) { perror(opt.out.c_str()); return 2; }
   fputs("frame\tpicture\tram\tsamples\taudio_cpu\taudio_mix\n", ff);
-  std::vector<uint32_t> rgb(160 * 152);
   uint64_t framesRun = 0;
   for(g_frame = 0; g_frame < opt.frames && !g_stop; g_frame++) {
     g_mix.hash = g_cpu.hash = fnvStart();
     g_mix.n = g_cpu.n = 0;
     g_root->run();
+    if(g_snap) {
+      fprintf(stderr, "frame %llu: no CPU boundary before the next frame\n", (unsigned long long)(g_frame - 1));
+      fflush(nullptr);
+      _exit(4);
+    }
+    std::vector<uint32_t> rgb(160 * 152);
     auto& px = g_screen;
     uint64_t h = fnvStart();
     for(size_t i = 0; i < rgb.size(); i++) { rgb[i] = rgbOf(px[i]); fnv(h, rgb[i]); }
-    uint64_t rh = fnvStart();
-    for(uint32_t a = 0x4000; a < 0x8000; a++) fnv(rh, peek(a));
-    fprintf(ff, "%llu\t%016llx\t%016llx\t%llu\t%016llx\t%016llx\n", (unsigned long long)g_frame, (unsigned long long)h,
-            (unsigned long long)rh, (unsigned long long)g_cpu.n, (unsigned long long)g_cpu.hash, (unsigned long long)g_mix.hash);
-    if(g_pics) {
-      std::vector<uint8_t> line(160 * 3);
-      for(uint32_t y = 0; y < 152; y++) {
-        for(uint32_t x = 0; x < 160; x++) {
-          uint32_t p = rgb[y * 160 + x];
-          line[3 * x] = (uint8_t)(p >> 16); line[3 * x + 1] = (uint8_t)(p >> 8); line[3 * x + 2] = (uint8_t)p;
+    uint64_t frame = g_frame, n = g_cpu.n, ch = g_cpu.hash, mh = g_mix.hash;
+    g_snap = [ff, rgb = std::move(rgb), frame, h, n, ch, mh]() {
+      uint64_t rh = fnvStart();
+      for(uint32_t a = 0x4000; a < 0x8000; a++) fnv(rh, peek(a));
+      fprintf(ff, "%llu\t%016llx\t%016llx\t%llu\t%016llx\t%016llx\n", (unsigned long long)frame, (unsigned long long)h,
+              (unsigned long long)rh, (unsigned long long)n, (unsigned long long)ch, (unsigned long long)mh);
+      if(g_pics) {
+        std::vector<uint8_t> line(160 * 3);
+        for(uint32_t y = 0; y < 152; y++) {
+          for(uint32_t x = 0; x < 160; x++) {
+            uint32_t p = rgb[y * 160 + x];
+            line[3 * x] = (uint8_t)(p >> 16); line[3 * x + 1] = (uint8_t)(p >> 8); line[3 * x + 2] = (uint8_t)p;
+          }
+          fwrite(line.data(), line.size(), 1, g_pics);
         }
-        fwrite(line.data(), line.size(), 1, g_pics);
       }
-    }
-    if(g_frame >= opt.dumpFrom && g_frame <= opt.dumpTo) {
-      char name[64];
-      snprintf(name, sizeof name, "/f%06llu.png", (unsigned long long)g_frame);
-      writePng(opt.out + name, rgb, 160, 152);
-      snprintf(name, sizeof name, "/ram%06llu.bin", (unsigned long long)g_frame);
-      if(FILE* fr = fopen((opt.out + name).c_str(), "wb")) {
-        for(uint32_t a = 0x4000; a < 0x8000; a++) fputc(peek(a), fr);
-        fclose(fr);
+      if(frame >= opt.dumpFrom && frame <= opt.dumpTo) {
+        char name[64];
+        snprintf(name, sizeof name, "/f%06llu.png", (unsigned long long)frame);
+        writePng(opt.out + name, rgb, 160, 152);
+        snprintf(name, sizeof name, "/ram%06llu.bin", (unsigned long long)frame);
+        if(FILE* fr = fopen((opt.out + name).c_str(), "wb")) {
+          for(uint32_t a = 0x4000; a < 0x8000; a++) fputc(peek(a), fr);
+          fclose(fr);
+        }
       }
-    }
+    };
     framesRun = g_frame + 1;
+  }
+  if(g_snap) {
+    g_dropSamples = true;
+    g_traceLeft = 0;
+    g_root->run();
+    if(g_snap) {
+      fprintf(stderr, "frame %llu: no final CPU boundary\n", (unsigned long long)(framesRun - 1));
+      fflush(nullptr);
+      _exit(4);
+    }
   }
   fclose(ff);
   if(g_trace) fclose(g_trace);

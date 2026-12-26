@@ -23,7 +23,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 --- a/ares/ares/ares.hpp
 +++ b/ares/ares/ares.hpp
-@@ -94,3 +94,16 @@
+@@ -94,3 +94,17 @@
  #include <ares/memory/fixed-allocator.hpp>
  #include <ares/memory/readable.hpp>
  #include <ares/memory/writable.hpp>
@@ -37,9 +37,24 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 +    void (*z80Psg)(unsigned address, unsigned data) = nullptr;
 +    unsigned speed = 0;
 +    void (*pixel)(unsigned x, unsigned y, unsigned color) = nullptr;
++    void (*boundary)() = nullptr;
 +  };
 +  inline NgpOracleHooks ngpOracle;
 +}
+--- a/ares/component/processor/tlcs900h/instructions.cpp
++++ b/ares/component/processor/tlcs900h/instructions.cpp
+@@ -83,4 +83,5 @@
+   do {
+     prefetch(14);
+     instructionCompare<Size, Adjust>(target, source);
++    if(ngpOracle.boundary) ngpOracle.boundary();
+   } while(load(BC) && !ZF);
+@@ -246,4 +247,5 @@
+   do {
+     prefetch(14);
+     instructionLoad<Size, Adjust>(target, source);
++    if(ngpOracle.boundary) ngpOracle.boundary();
+   } while(load(BC));
 --- a/ares/ngp/apu/memory.cpp
 +++ b/ares/ngp/apu/memory.cpp
 @@ -18,8 +18,10 @@
@@ -55,7 +70,13 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
      port.data = data;
 --- a/ares/ngp/cpu/cpu.cpp
 +++ b/ares/ngp/cpu/cpu.cpp
-@@ -53,6 +53,7 @@
+@@ -43,4 +43,5 @@
+ auto CPU::main() -> void {
++  if(ngpOracle.boundary) ngpOracle.boundary();
+   if(interrupts.fire()) return (void)(HALT = 0);
+   if(HALT) {
+     //real hardware boots once batteries are connected and goes into a halt state.
+@@ -53,6 +54,7 @@
      }
      return step(16);
    }

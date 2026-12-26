@@ -116,6 +116,16 @@ columns with `--frame-log FILE`, `--audio-log FILE`, `--picture-log FILE`,
 `--ram-log FILE` (the work RAM of every frame, 16 KiB each) and
 `--sync-trace FILE N` (the first N sync points of the lifted code).
 
+The picture and audio belong to the frame edge. A device access can reach
+that edge partway through an instruction. For work RAM, relift waits for
+its next CPU sync and the oracle for its next CPU main-loop entry or
+completed repeat round, before interrupt acceptance there. During HALT,
+relift reads the idle CPU's RAM at the edge and ares at the next idle
+step. This is a sampling convention, not proof of clock or PC agreement.
+The oracle resumes after the last edge only to finish the pending row.
+If another edge arrives first, or the run ends without the required
+boundary, the comparison fails rather than publishing a partial row.
+
     python3 -I check/oracle/ares/ngp/parity.py --relift relift --work DIR \
         [--frames 300] [--input FILE | --no-input] [--no-bus-wait] CART...
 

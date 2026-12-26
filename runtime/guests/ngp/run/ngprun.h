@@ -104,7 +104,10 @@ typedef struct rl_ngp_options {
 } rl_ngp_options;
 
 struct rl_ngp;
-/** @brief Called at each frame edge after the picture is converted (h->picture). Return true to end the run. */
+/**
+ * @brief Called with the edge picture at the next instruction or repeat-round sync, or while the CPU
+ * is idle in HALT. Return true to end the run. An overlap or missing final sync fails the run.
+ */
 typedef bool rl_ngp_frame_fn(struct rl_ngp *h, uint64_t frame);
 /** @brief Called with each run of output samples as the frame edge drains them, before the audio output gets them. */
 typedef void rl_ngp_audio_fn(struct rl_ngp *h, const ngp_t6w28_sample *s, size_t n);
@@ -128,6 +131,12 @@ typedef struct rl_ngp {
     uint64_t audio_frames;
     /** @brief Interrupts taken between the rounds of a repeat (REP 1), where ares takes none (check/oracle/ares/ngp/README.md). */
     uint64_t repeat_irqs;
+    /**
+     * @brief Frame number plus one awaiting a CPU boundary, or zero. Never overwrite its picture
+     * with another frame before the callback.
+     */
+    uint64_t frame_due;
+    bool frame_overlap;
     /** @brief The change count of the modified flash blocks at the last save or load (ngpsave.c). */
     uint64_t saved_changes;
     uint32_t picture[NGP_KGE_WIDTH * NGP_KGE_HEIGHT];

@@ -88,9 +88,17 @@ static void fire(rl_sched *s, rl_event *e, uint64_t when)
     repost(h);
 }
 
+/**
+ * @brief A frame-limit stop must wake even a masked HALT. The wake source exists only while halted;
+ * irq_hook exits before interrupt acceptance, so it never enters a guest vector or starts DMA.
+ */
 static unsigned pending(void *opaque, rl_tlcs900h_source *out, unsigned max)
 {
     rl_ngp *h = opaque;
+    if (h->stop && h->ctx && h->ctx->halted && max) {
+        out[0] = (rl_tlcs900h_source){0, 0, RL_TLCS900H_SRC_NMI};
+        return 1;
+    }
     ngp_request req[SOURCES];
     unsigned n = ngp_pending(&h->m, req, max < SOURCES ? max : SOURCES);
     for (unsigned i = 0; i < n; i++)
@@ -169,17 +177,40 @@ static void drain_audio(rl_ngp *h)
     }
 }
 
-static void on_frame(void *user, uint64_t frame)
+static void frame_flush(rl_ngp *h)
 {
-    rl_ngp *h = user;
-    ngp_picture(&h->m, h->picture);
-    drain_audio(h);
-    if (h->ports)
-        rl_ports_script_frame(frame + 1u);
+    if (!h->frame_due)
+        return;
+    uint64_t frame = h->frame_due - 1u;
+    h->frame_due = 0;
     if (h->on_frame && h->on_frame(h, frame))
         h->stop = true;
     if (h->stop && h->cpu)
         rl_sched_break(h->cpu);
+}
+
+static void on_frame(void *user, uint64_t frame)
+{
+    rl_ngp *h = user;
+    if (h->frame_due) {
+        h->frame_overlap = true;
+        h->stop = true;
+        if (h->ctx && h->ctx->halted)
+            rl_tlcs900h_update(h->ctx);
+        return;
+    }
+    ngp_picture(&h->m, h->picture);
+    drain_audio(h);
+    if (h->ports)
+        rl_ports_script_frame(frame + 1u);
+    if (!h->on_frame)
+        return;
+    h->frame_due = frame + 1u;
+    if (h->ctx && h->ctx->halted) {
+        frame_flush(h);
+        if (h->stop)
+            rl_tlcs900h_update(h->ctx);
+    }
 }
 
 extern const rl_port_decl rl_ngp_ports[];
@@ -202,6 +233,13 @@ static uint32_t read_ports(void *user)
 static uint64_t irq_hook(rl_ctx *c, uint8_t *mem, uint64_t next)
 {
     rl_ngp *h = rl_ngp_of(c);
+    if (h && h->frame_overlap) {
+        h->frame_due = 0;
+        (void)rl_guest_fatal(c, "ngp", "two frame edges without a CPU boundary");
+        return RL_IRQ_REDIRECT;
+    }
+    if (h)
+        frame_flush(h);
     if (h && h->stop) {
         (void)rl_pend_exit_process(c, 0);
         return RL_IRQ_REDIRECT;
@@ -294,6 +332,8 @@ int rl_ngp_run(rl_ngp *h)
     rl_dispatch_view(h->ctx);
     rl_sched_run(h->cpu);
     int r = rl_tlcs900h_run(h->ctx, h->mem, entry);
+    if (h->frame_due)
+        return rl_guest_fatal(h->ctx, "ngp", "run ended before the frame's CPU boundary");
     drain_audio(h);
     return r;
 }

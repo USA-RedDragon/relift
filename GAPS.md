@@ -413,6 +413,38 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 - Read first: SMS Power's mapper and controller pages.
 - Verify: synthetic ROMs for the chosen mapper or port and a public device test where one exists.
 
+### Neo Geo Pocket
+
+#### Interrupts inside CPIR and CPDR are inferred, not hardware-confirmed (small, needs hardware)
+
+- Current: relift samples interrupt requests after every round of LDIR, LDDR, CPIR and CPDR. The TLCS-900 user's manual (1994, CPU900-104 and CPU900-105) says so for LDIR and LDDR; its CPIR and CPDR pages are silent, and relift treats them the same by inference. ares takes no interrupt inside any repeat.
+- Missing: a hardware result for CPIR and CPDR.
+- Why: if the hardware takes no interrupt inside a compare repeat, an interrupt during one returns to the wrong place in relift and pushes a different return address.
+- Where: `cpus/tlcs900h/src/lift/mod.rs` (`finish`, the repeat's sync point) and `runtime/cpus/tlcs900h/tlcs900h.c` (`irq_enter`, REP).
+- Read first: the LDIR/LDDR/CPIR/CPDR pages of the manual and the departure section of `check/oracle/ares/ngp/README.md`.
+- Verify: a homebrew test on a real Neo Geo Pocket Color that starts a long CPIR with a timer interrupt due inside it and records the return address the handler sees. Run the same test in relift.
+
+#### Work RAM that differs from ares and is not traced (medium, needs tracing or hardware)
+
+- Current: in the original 13-cart snapshot run (before missing-boundary rejection was added), 12 carts showed 300 of 300 equal pictures over 300 frames, and thieves 299 (frame 3, an interrupt between LDIR rounds, the documented departure). These work RAM differences have no traced cause yet; all are bytes just under the stack:
+
+  | Cart | First frame | Byte | relift | ares | Note |
+  |---|---|---|---|---|---|
+  | fractal-demo | 3 | 0x6BF6 | 04 | 00 | 5 of 300 frames differ |
+  | menu-v1-2 | 3 | 0x6BFC | 4a | 47 | 75 of 300 frames |
+  | pac-man | 8 | 0x6BEA | 82 | 73 | 268 of 300 frames; first matched register difference in frame 4 at INTT1 handler 0xFF2110 (XWA 0x210017 against 0x210018) |
+  | invader | 1 | 0x6BEA, 0x6BEB, 0x6BEE, 0x6BEF, 0x6BF2, 0x6BF3 | 5a 9d 53 01 5c 12 | 00 a0 00 00 02 15 | 1 interrupt between repeat rounds |
+  | mines | 2 | 0x6BF8 | 67 | 63 | 1 interrupt between repeat rounds |
+  | space-invaders | 17 | 0x6BF4 | 20 | 25 | 1 interrupt between repeat rounds |
+  | thieves | 1 | 0x6BFA, 0x6BFC | 04, bc | 00, be | 2 interrupts between repeat rounds |
+
+  The interrupt count is a note, not a cause: none of these is attributed until a differential trace shows the write.
+- Missing: for each, the instruction and clock at which relift and ares first write a different value, and which side the hardware agrees with.
+- Why: matching pictures cannot establish that a pushed value is correct.
+- Where: `check/oracle/ares/ngp/parity.py`, `--sync-trace` and `--ram-log` in relift, `ORACLE_TRACE` and `--dump` in the oracle.
+- Read first: the parity README and the TLCS-900/H interrupt acceptance in `runtime/cpus/tlcs900h/tlcs900h.c`.
+- Verify: a trace that names the first differing write for each row; where the cause is interrupt timing, a hardware run of the same cart that records the stack bytes at the frame.
+
 ### Linux
 
 Coordinate with the Linux and x86 work. The corpus runs in CI for both x86 and x86-64. Hosted auto jobs take static and static-PIE builds, including C++ inputs; that job is not a dynamic-link corpus.

@@ -508,8 +508,8 @@ static uint64_t pad_spin(rl_ctx *c, uint8_t *mem)
     rl_tlcs900h_iff(c, 0);
     for (;;) {
         c->time.budget -= 20;
-        if (frames_seen >= 0 && frames_seen < 8)
-            pad_by_frame[frames_seen] = ngp_bus_read(&h.m, 0xB0, rl_sched_now(h.cpu));
+        if (h.m.frames < 8)
+            pad_by_frame[h.m.frames] = ngp_bus_read(&h.m, 0xB0, rl_sched_now(h.cpu));
         if (c->time.budget <= 0) {
             int r = rl_sync(c, mem, ENTRY);
             if (r != RL_OK)
@@ -616,6 +616,115 @@ TEST(a_save_of_another_cartridge_or_a_damaged_save_is_refused)
     save_buf[0] = 'X';
     CHECK_EQ(rl_ngp_save_apply(&h, save_buf, n), -1);
     CHECK_EQ(f->rom[f->blocks[b].offset], before);
+    rl_ngp_free(&h);
+}
+
+static int boundary_frames;
+
+static bool count_frame(rl_ngp *hh, uint64_t frame)
+{
+    (void)hh;
+    (void)frame;
+    boundary_frames++;
+    return false;
+}
+
+TEST(a_frame_edge_inside_an_instruction_reaches_on_frame_at_the_next_boundary)
+{
+    CHECK(boot(true));
+    h.on_frame = count_frame;
+    boundary_frames = 0;
+    rl_tlcs900h_iff(h.ctx, 7);
+    uint64_t frames = h.m.frames;
+    (void)h.dev.read(&h.dev, 0x80, 1, h.m.now + 199u * 515u + 1u);
+    CHECK(h.m.frames > frames);
+    CHECK_EQ(boundary_frames, 0);
+    CHECK(h.frame_due != 0);
+    CHECK_EQ(rl_sync(h.ctx, h.mem, ENTRY), RL_OK);
+    CHECK_EQ(boundary_frames, 1);
+    CHECK_EQ(h.frame_due, 0);
+    rl_ngp_free(&h);
+}
+
+static uint8_t round_byte;
+
+static bool stop_at_round(rl_ngp *hh, uint64_t frame)
+{
+    if (hh->ctx->rep && frame == 0)
+        round_byte = hh->mem[NGP_RAM_BASE];
+    return true;
+}
+
+TEST(the_last_frame_sees_the_completed_repeat_round_before_irq_entry)
+{
+    CHECK(boot(true));
+    h.on_frame = stop_at_round;
+    round_byte = 0;
+    rl_tlcs900h_iff(h.ctx, 0);
+    h.ctx->rep = 1;
+    (void)h.dev.read(&h.dev, 0x80, 1, h.m.now + 199u * 515u);
+    h.mem[NGP_RAM_BASE] = 0x42;
+    CHECK_EQ(rl_sync(h.ctx, h.mem, ENTRY), RL_PENDING);
+    CHECK_EQ(round_byte, 0x42);
+    CHECK_EQ(h.repeat_irqs, 0);
+    CHECK_EQ(h.frame_due, 0);
+    CHECK_EQ(rl_common(h.ctx)->pend.kind, RL_PEND_EXIT_PROCESS);
+    CHECK_EQ(rl_common(h.ctx)->pend.code, 0);
+    rl_ngp_free(&h);
+}
+
+static uint64_t edge_then_return(rl_ctx *c, uint8_t *mem)
+{
+    (void)c;
+    (void)mem;
+    (void)h.dev.read(&h.dev, 0x80, 1, h.m.now + 199u * 515u);
+    return RL_OK;
+}
+
+TEST(return_without_a_boundary_does_not_publish_partial_ram)
+{
+    CHECK(boot(true));
+    CHECK_EQ(rl_dispatch_set(ENTRY, edge_then_return), 0);
+    h.on_frame = count_frame;
+    boundary_frames = 0;
+    CHECK_EQ(rl_ngp_run(&h), RL_PENDING);
+    CHECK_EQ(boundary_frames, 0);
+    CHECK_EQ(rl_common(h.ctx)->pend.code, RL_EXIT_SOFTWARE);
+    rl_ngp_free(&h);
+}
+
+TEST(two_edges_without_a_boundary_reject_the_snapshot)
+{
+    CHECK(boot(true));
+    h.on_frame = count_frame;
+    boundary_frames = 0;
+    (void)h.dev.read(&h.dev, 0x80, 1, h.m.now + 2u * 199u * 515u);
+    CHECK_EQ(h.m.frames, 2);
+    CHECK_EQ(boundary_frames, 0);
+    CHECK_EQ(rl_sync(h.ctx, h.mem, ENTRY), RL_PENDING);
+    CHECK_EQ(rl_common(h.ctx)->pend.code, RL_EXIT_SOFTWARE);
+    CHECK_EQ(boundary_frames, 0);
+    rl_ngp_free(&h);
+}
+
+static uint64_t halt_entry(rl_ctx *c, uint8_t *mem)
+{
+    rl_tlcs900h_iff(c, 7);
+    rl_tlcs900h_wait(c, mem);
+    return (uint64_t)rl_sync(c, mem, ENTRY);
+}
+
+TEST(masked_halt_delivers_idle_frames_and_stops_without_an_interrupt)
+{
+    CHECK(boot(true));
+    CHECK_EQ(rl_dispatch_set(ENTRY, halt_entry), 0);
+    h.on_frame = stop_after_three;
+    frames_seen = 0;
+    CHECK_EQ(rl_ngp_run(&h), RL_PENDING);
+    CHECK_EQ(frames_seen, 3);
+    CHECK_EQ(h.m.frames, 3);
+    CHECK_EQ(h.frame_due, 0);
+    CHECK_EQ(rl_common(h.ctx)->pend.code, 0);
     rl_ngp_free(&h);
 }
 
