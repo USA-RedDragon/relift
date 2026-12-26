@@ -7,6 +7,7 @@
 //! - [`fself`]: the PS4 and PS5 fake SELF (every segment in the clear),
 //!   unwrapped to its ELF.
 //! - [`nid`]: NIDs and the `NID#library#module` symbol name form.
+//! - [`names`]: the symbol names relift knows for NIDs, with their sources.
 //! - [`sfo`]: the PS4's `param.sfo`.
 //! - [`param`]: the PS5's `param.json`.
 //! - [`synth`]: small Sony ELF files built for tests.
@@ -20,6 +21,7 @@ mod bytes;
 pub mod elf;
 pub mod error;
 pub mod fself;
+pub mod names;
 pub mod nid;
 pub mod param;
 pub mod sfo;

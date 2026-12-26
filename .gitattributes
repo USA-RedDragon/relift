@@ -88,3 +88,4 @@ guests/a8/tools/altirraos/** linguist-vendored -text
 guests/a8/tools/altirraos/**/*.bin binary
 guests/vita/nids/src/generated.rs linguist-generated=true
 runtime/guests/c64/tests/pla_table.h linguist-generated=true
+guests/orbis/formats/src/names.tsv linguist-generated=true

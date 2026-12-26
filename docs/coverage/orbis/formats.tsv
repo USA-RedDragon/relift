@@ -15,6 +15,7 @@ elf.relocations	RELA and PLT relocations	elf
 elf.procparam	Process parameter (ORBI magic, SDK version)	elf
 nid.hash	NID of a symbol name (SHA-1 with the public suffix)	nid
 nid.decode	NID text form and library and module ids (the console's base64 alphabet)	nid
+nid.names	Names for NIDs from permissively licensed symbol lists and the runtime's own names, NIDs computed from names	nid
 self.refuse	SELF and SPRX containers (PS4 and PS5 magic) with an encrypted segment detected and refused	container
 param.sfo	PS4 param.sfo	param
 param.json	PS5 param.json	param
