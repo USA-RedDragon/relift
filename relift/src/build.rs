@@ -4208,9 +4208,9 @@ mod tests {
         std::fs::create_dir_all(sdk.join("System/Library/Frameworks")).unwrap();
         symlink(&exe, dir.join("zig")).unwrap();
         let xcrun = dir.join("xcrun");
-        std::fs::write(
+        relift_cache::write_if_changed(
             &xcrun,
-            "#!/bin/sh\n[ \"$*\" = '--sdk macosx --show-sdk-path' ] || exit 1\nprintf '%s\\n' \"$RELIFT_TEST_MACOS_ZIG_SDK\"\n",
+            b"#!/bin/sh\n[ \"$*\" = '--sdk macosx --show-sdk-path' ] || exit 1\nprintf '%s\\n' \"$RELIFT_TEST_MACOS_ZIG_SDK\"\n",
         )
         .unwrap();
         std::fs::set_permissions(&xcrun, std::fs::Permissions::from_mode(0o700)).unwrap();

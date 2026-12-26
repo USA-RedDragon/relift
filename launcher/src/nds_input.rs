@@ -1090,11 +1090,9 @@ mod tests {
             Path::new("picked.n64dd")
         );
         files.write(Path::new("other.n64dd"), &[8u8; 64]).unwrap();
-        assert!(
-            only[0]
-                .resolve(&files, Some(Path::new("other.n64dd")))
-                .is_err()
-        );
+        assert!(only[0]
+            .resolve(&files, Some(Path::new("other.n64dd")))
+            .is_err());
         files
             .write(
                 manifest,

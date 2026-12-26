@@ -160,7 +160,7 @@ fn assert_pad_bindings(root: &std::path::Path, host: &std::path::Path) {
     assert_eq!(pad.controls.len(), controls.len());
 
     let settings = root.join("settings.json");
-    std::fs::write(&settings, b"{}").expect("the settings file is writable");
+    relift_cache::write_if_changed(&settings, b"{}").expect("the settings file is writable");
     let check_frame = |script: &str, setting: Option<&str>, held| {
         let out = frame_command(root, host)
             .arg("--relift-settings")
