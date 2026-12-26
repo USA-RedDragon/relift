@@ -438,15 +438,16 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     const char *error = rl_orbis_graphics_select(program, p, &pair);
     if (error)
         return rl_orbis_pm4_fail(p, k, "%s", error);
-    if (pair.vertex->stage != 3)
-        return rl_orbis_pm4_fail(p, k, "unsupported NGG launch ABI");
+    bool ngg = pair.vertex->stage == 2;
+    if (ngg && d->instances != 1)
+        return rl_orbis_pm4_fail(p, k, "NGG layer export requires exactly one instance at base zero");
     if (pair.pixel->color_format != 9 || rl_orbis_pm4_reg(p, 0xA08F) != 15)
         return rl_orbis_pm4_fail(p, k, "unsupported SPI_SHADER_COL_FORMAT or CB_SHADER_MASK");
     if (pair.pixel->ps_input_addr)
         return rl_orbis_pm4_fail(p, k, "unsupported pixel input ABI");
     uint32_t abi[2][36] = { 0 };
     for (unsigned i = 0; i < pair.vertex->user_sgprs; i++)
-        abi[0][i] = rl_orbis_pm4_reg(p, 0x2C4C + i);
+        abi[0][i] = rl_orbis_pm4_reg(p, (ngg ? 0x2C8C : 0x2C4C) + i);
     for (unsigned i = 0; i < pair.pixel->user_sgprs; i++)
         abi[1][i] = rl_orbis_pm4_reg(p, 0x2C0C + i);
     rl_orbis_draw_programs modules = { pair.vertex->spv, pair.pixel->spv, pair.vertex->spv_bytes, pair.pixel->spv_bytes, rl_vkdev(), abi };

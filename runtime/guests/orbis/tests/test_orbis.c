@@ -979,6 +979,27 @@ TEST(orbis_gfx10_submit_graphics)
     if (rc != 33)
         fprintf(stderr, "%s", out);
     CHECK_EQ(rc, 33);
+    /** @brief Synthetic launch-only key reusing the translated fullscreen module.
+     * The stage compiler separately proves PRIM passthrough and layer zero. */
+    rl_orbis_graphics stages[] = { catalog[0], catalog[1] };
+    stages[0].stage = 2;
+    p.graphics = stages;
+    static const uint32_t launch[] = {
+        0xC0016900, 0x2D5, (1u << 25) | (1u << 22) | (1u << 13) | (2u << 3),
+        0xC0016900, 0x1B1, 0x80, 0xC0026900, 0x1C2, 1, 0x44,
+        0xC0016900, 0x207, (1u << 18) | (1u << 21) | (1u << 24),
+        0xC0016900, 0x2D3, 1, 0xC0027600, 0xC8, SHADER >> 8, 0,
+        0xC0027600, 0x8A, (3u << 29) | 0x8F0000, 3u << 16,
+    };
+    const uint32_t prefix = count - 11;
+    const uint32_t extended = count + sizeof launch / 4;
+    memcpy(g_data + (DCB - DATA) + 8, &extended, 4);
+    memcpy(g_data + (WORDS - DATA) + 4 * prefix, launch, sizeof launch);
+    memcpy(g_data + (WORDS - DATA) + 4 * prefix + sizeof launch, commands + prefix, 44);
+    g_data[WORDS - DATA + 4] = 2;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "NGG layer"));
+    g_data[WORDS - DATA + 4] = 1;
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
 }
 
 TEST(orbis_a_program_starts_writes_through_imports_and_exits)

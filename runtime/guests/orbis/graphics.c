@@ -24,6 +24,53 @@ static bool matches(const rl_orbis_pm4 *p, uint64_t pc, const rl_orbis_graphics 
     return true;
 }
 
+/** @brief GFX10 passthrough with POS0, layer in POS1.z and no parameters.
+ * Mesa d31140da radv_shader_graphics.c and ac_nir_prerast_utils.c. */
+static const char *ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2)
+{
+    if (rl_orbis_pm4_reg(p, 0xC25A))
+        return "VGT_INSTANCE_BASE_ID";
+    if (rl_orbis_pm4_reg(p, 0xC24A))
+        return "GE_INDX_OFFSET";
+    if (rl_orbis_pm4_reg(p, 0xA102))
+        return "VGT_INDX_OFFSET";
+    uint32_t out = rl_orbis_pm4_reg(p, 0xA207);
+    if (out & 0xFF)
+        return "PA_CL_VS_OUT_CNTL.CLIP_DIST_ENA";
+    if (out & 0xFF00)
+        return "PA_CL_VS_OUT_CNTL.CULL_DIST_ENA";
+    static const char *const fields[] = {
+        "USE_VTX_POINT_SIZE", "USE_VTX_EDGE_FLAG", "USE_VTX_RENDER_TARGET_INDX", "USE_VTX_VIEWPORT_INDX",
+        "USE_VTX_KILL_FLAG", "VS_OUT_MISC_VEC_ENA", "VS_OUT_CCDIST0_VEC_ENA", "VS_OUT_CCDIST1_VEC_ENA",
+        "VS_OUT_MISC_SIDE_BUS_ENA", "USE_VTX_GS_CUT_FLAG", "USE_VTX_SHD_OBJPRIM_ID", "USE_VTX_LINE_WIDTH",
+    };
+    uint32_t delta = out ^ ((1u << 18) | (1u << 21) | (1u << 24));
+    for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++)
+        if (delta & (1u << (16 + i)))
+            return fields[i];
+    if (delta)
+        return "PA_CL_VS_OUT_CNTL reserved bits";
+    if (rl_orbis_pm4_reg(p, 0xA1B1) != 0x80)
+        return "SPI_VS_OUT_CONFIG";
+    if (rl_orbis_pm4_reg(p, 0xA1C3) != 0x44)
+        return "SPI_SHADER_POS_FORMAT";
+    if (rl_orbis_pm4_reg(p, 0xA1C2) != 1)
+        return "SPI_SHADER_IDX_FORMAT";
+    if (rl_orbis_pm4_reg(p, 0xA2D3) != 1)
+        return "GE_NGG_SUBGRP_CNTL";
+    if (rl_orbis_pm4_reg(p, 0xA2E4))
+        return "VGT_GS_INSTANCE_CNT";
+    if (((rl_orbis_pm4_reg(p, 0x2C8A) >> 29) & 3) != 3)
+        return "GS_VGPR_COMP_CNT";
+    if (((r2 >> 16) & 3) != 3)
+        return "ES_VGPR_COMP_CNT";
+    if (r2 & 1)
+        return "SPI_SHADER_PGM_RSRC2_GS.SCRATCH_EN";
+    if (r2 & 0xF004FFC0)
+        return "SPI_SHADER_PGM_RSRC2_GS shared VGPR, off-chip LDS, trap or exception";
+    return NULL;
+}
+
 static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair, unsigned stage)
 {
     bool ps = stage == 1, ngg = stage == 2;
@@ -52,6 +99,8 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
         reason = "VGT_STRMOUT_CONFIG";
     else if (!ps && (stages & ~0xE78000u) != (ngg ? 0x02002010u : 0))
         reason = "VGT_SHADER_STAGES_EN";
+    else if (ngg)
+        reason = ngg_outputs(p, r2);
     const rl_orbis_graphics *found = NULL;
     size_t extent = 0;
     unsigned different = 0;
