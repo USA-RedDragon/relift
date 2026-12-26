@@ -30,6 +30,132 @@ pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 /// The progress reporter a stage writes to.
 pub type Ui = Reporter<Stderr>;
 
+fn system_file_slot(
+    g: &toml::Value,
+    key: &str,
+) -> Result<&'static relift_sysfiles::SystemFile, BoxError> {
+    let guest = g
+        .get("guest")
+        .and_then(toml::Value::as_str)
+        .unwrap_or_default();
+    let console = g.get("console").and_then(toml::Value::as_str);
+    Ok(relift_sysfiles::slot(
+        relift_sysfiles::lists::for_project(guest, console),
+        key,
+    )?)
+}
+
+/// Loads a bound or manifest-selected file for a registered guest slot.
+/// Returns `None` when neither source is selected.
+///
+/// # Errors
+///
+/// The slot is unknown, the file cannot be read or staged, or its size or pin is invalid.
+pub fn system_file_with(
+    bound: Option<&Path>,
+    g: &toml::Value,
+    dir: &Path,
+    key: &str,
+) -> Result<Option<relift_sysfiles::Loaded>, BoxError> {
+    Ok(system_file_with_checked(bound, g, dir, key, |_, _| Ok(()))?.map(|(file, ())| file))
+}
+
+/// Checks guest-specific content before publishing the staged copy.
+///
+/// # Errors
+/// As in [`system_file_with`], or the format check rejects the file.
+pub fn system_file_with_checked<T>(
+    bound: Option<&Path>,
+    g: &toml::Value,
+    dir: &Path,
+    key: &str,
+    check_format: impl FnOnce(&[u8], &Path) -> Result<T, BoxError>,
+) -> Result<Option<(relift_sysfiles::Loaded, T)>, BoxError> {
+    let slot = system_file_slot(g, key)?;
+    let text = |key: &str, expected: &str| -> Result<Option<&str>, BoxError> {
+        g.get(key)
+            .map(|v| {
+                v.as_str()
+                    .ok_or_else(|| format!("relift.toml: game.{key} must be {expected}").into())
+            })
+            .transpose()
+    };
+    relift_sysfiles::load_checked(
+        slot,
+        text(key, "a path")?,
+        text(&slot.pin_key(), "a 64-digit hexadecimal string")?,
+        bound,
+        dir,
+        check_format,
+    )
+}
+
+/// Loads a file with the current invocation's slot binding, if any.
+///
+/// # Errors
+///
+/// As in [`system_file_with`].
+pub fn system_file(
+    tk: &dyn Toolkit,
+    g: &toml::Value,
+    dir: &Path,
+    key: &str,
+) -> Result<Option<relift_sysfiles::Loaded>, BoxError> {
+    system_file_with(tk.system_file(key).as_deref(), g, dir, key)
+}
+
+/// Loads a required file with an explicit binding or the manifest.
+///
+/// # Errors
+///
+/// As in [`system_file_with`], or no file was selected.
+pub fn required_system_file_with(
+    bound: Option<&Path>,
+    g: &toml::Value,
+    dir: &Path,
+    key: &str,
+) -> Result<relift_sysfiles::Loaded, BoxError> {
+    let (file, ()) = required_system_file_with_checked(bound, g, dir, key, |_, _| Ok(()))?;
+    Ok(file)
+}
+
+/// Checks a required file's guest-specific content before publishing its staged copy.
+///
+/// # Errors
+/// As in [`system_file_with_checked`], or no file was selected.
+pub fn required_system_file_with_checked<T>(
+    bound: Option<&Path>,
+    g: &toml::Value,
+    dir: &Path,
+    key: &str,
+    check_format: impl FnOnce(&[u8], &Path) -> Result<T, BoxError>,
+) -> Result<(relift_sysfiles::Loaded, T), BoxError> {
+    if let Some(file) = system_file_with_checked(bound, g, dir, key, check_format)? {
+        return Ok(file);
+    }
+    let slot = system_file_slot(g, key)?;
+    Err(format!(
+        "missing required system file game.{key}: supply the {} ({}) in relift.toml or pass --system-file {key} PATH; relift ships none",
+        slot.name,
+        slot.sizes.describe(),
+    )
+    .into())
+}
+
+/// Loads a required file with the current invocation's slot binding, if any.
+///
+/// # Errors
+///
+/// As in [`required_system_file_with`].
+pub fn required_system_file(
+    tk: &dyn Toolkit,
+    g: &toml::Value,
+    dir: &Path,
+    key: &str,
+) -> Result<relift_sysfiles::Loaded, BoxError> {
+    required_system_file_with(tk.system_file(key).as_deref(), g, dir, key)
+}
+
 /// The SHA-256 of `data`.
 #[must_use]
 pub fn sha256(data: &[u8]) -> [u8; 32] {
@@ -453,6 +579,11 @@ pub trait Toolkit {
 
     /// The original bound to `slot` with `--original` for this invocation.
     fn original(&self, slot: &str) -> Option<PathBuf>;
+
+    /// The user-supplied system file bound to `key` for this invocation.
+    fn system_file(&self, _key: &str) -> Option<PathBuf> {
+        None
+    }
 
     /// An empty self-description of this relift's version.
     fn info(&self) -> Info;

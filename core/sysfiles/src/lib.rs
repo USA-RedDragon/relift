@@ -11,6 +11,7 @@
 pub mod lists;
 
 use sha2::{Digest, Sha256};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 /// The sizes a slot's file may have.
@@ -190,7 +191,7 @@ pub fn slot(list: &'static [SystemFile], key: &str) -> Result<&'static SystemFil
 }
 
 /// A system file read for a build.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Loaded {
     /// The file's bytes.
     pub bytes: Vec<u8>,
@@ -201,11 +202,22 @@ pub struct Loaded {
     pub record: Option<String>,
 }
 
+impl std::fmt::Debug for Loaded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Loaded")
+            .field("path", &self.path)
+            .field("record", &self.record)
+            .finish_non_exhaustive()
+    }
+}
+
+type LoadError = Box<dyn std::error::Error + Send + Sync>;
+
 /// Reads the file of `slot` for a build: the file bound for this run, else
 /// the one `game.<key>` names (`named`), else `None`. The file is checked
-/// against the slot's sizes and the project's pin (`pin`, 64 hex digits),
-/// copied into the import directory `dir` as the slot's staged name, and a
-/// project whose named file is gone builds from that copy.
+/// against the slot's sizes and the project's pin (`pin`, 64 hex digits).
+/// A manifest-selected file is copied into `dir` under the slot's staged name
+/// and may be reused when the original is gone. A bound file is transient.
 ///
 /// # Errors
 ///
@@ -218,13 +230,31 @@ pub fn load(
     bound: Option<&Path>,
     dir: &Path,
 ) -> Result<Option<Loaded>, String> {
+    load_checked(slot, named, pin, bound, dir, |_, _| Ok(()))
+        .map(|loaded| loaded.map(|(file, ())| file))
+        .map_err(|error| error.to_string())
+}
+
+/// Checks the file's guest-specific format before publishing the staged copy.
+///
+/// # Errors
+/// The selection cannot be loaded or staged, or the format check rejects it.
+pub fn load_checked<T>(
+    slot: &SystemFile,
+    named: Option<&str>,
+    pin: Option<&str>,
+    bound: Option<&Path>,
+    dir: &Path,
+    check_format: impl FnOnce(&[u8], &Path) -> Result<T, LoadError>,
+) -> Result<Option<(Loaded, T)>, LoadError> {
     let path = match (bound, named) {
         (Some(path), _) => path.to_path_buf(),
         (None, Some("")) => {
             return Err(format!(
                 "relift.toml: game.{} must be the nonempty path of the {}",
                 slot.key, slot.name
-            ));
+            )
+            .into());
         }
         (None, Some(name)) => PathBuf::from(name),
         (None, None) => return Ok(None),
@@ -232,35 +262,61 @@ pub fn load(
     if let Some(pin) = pin
         && !(pin.len() == 64 && pin.bytes().all(|b| b.is_ascii_hexdigit()))
     {
-        return Err(format!(
-            "relift.toml: game.{} must be 64 hex digits",
-            slot.pin_key()
-        ));
+        return Err(format!("relift.toml: game.{} must be 64 hex digits", slot.pin_key()).into());
     }
     let staged = dir.join(slot.staged);
-    let (bytes, from_copy) = match std::fs::read(&path) {
-        Ok(bytes) => (bytes, false),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && staged.is_file() => (
-            std::fs::read(&staged).map_err(|e| format!("{}: {e}", staged.display()))?,
-            true,
-        ),
+    let (source, metadata, from_copy) = match std::fs::metadata(&path) {
+        Ok(metadata) => (path.as_path(), metadata, false),
+        Err(e)
+            if bound.is_none() && e.kind() == std::io::ErrorKind::NotFound && staged.is_file() =>
+        {
+            let metadata =
+                std::fs::metadata(&staged).map_err(|e| format!("{}: {e}", staged.display()))?;
+            (staged.as_path(), metadata, true)
+        }
         Err(e) => {
-            return Err(format!(
-                "relift.toml: game.{} {}: {e}",
-                slot.key,
-                path.display()
-            ));
+            return Err(format!("relift.toml: game.{} {}: {e}", slot.key, path.display()).into());
         }
     };
-    if !slot.sizes.accepts(bytes.len()) {
-        return Err(format!(
+    let read_error = |e| format!("relift.toml: game.{} {}: {e}", slot.key, source.display());
+    let size_error = |len| {
+        format!(
             "relift.toml: game.{} {}: the {} is {} bytes; it must be {}",
             slot.key,
-            path.display(),
+            source.display(),
             slot.name,
-            bytes.len(),
+            len,
             slot.sizes.describe()
-        ));
+        )
+    };
+    if !metadata.is_file() {
+        return Err(format!(
+            "relift.toml: game.{} {} is not a file",
+            slot.key,
+            source.display()
+        )
+        .into());
+    }
+    let len = metadata.len();
+    if !usize::try_from(len).is_ok_and(|len| slot.sizes.accepts(len)) {
+        return Err(size_error(len).into());
+    }
+    let limit = match slot.sizes {
+        Sizes::OneOf(sizes) => sizes.iter().copied().max(),
+        Sizes::UpTo(max) => Some(max),
+        Sizes::Any => None,
+    };
+    let mut file = std::fs::File::open(source).map_err(read_error)?;
+    let mut bytes = Vec::new();
+    match limit {
+        Some(max) => file
+            .take((max as u64).saturating_add(1))
+            .read_to_end(&mut bytes),
+        None => file.read_to_end(&mut bytes),
+    }
+    .map_err(read_error)?;
+    if !slot.sizes.accepts(bytes.len()) {
+        return Err(size_error(bytes.len() as u64).into());
     }
     let sha = sha256_hex(&bytes);
     if pin.is_some_and(|p| !p.eq_ignore_ascii_case(&sha)) {
@@ -269,18 +325,27 @@ pub fn load(
             slot.key,
             path.display(),
             slot.pin_key()
-        ));
+        )
+        .into());
     }
-    if !from_copy && std::fs::read(&staged).ok().as_deref() != Some(bytes.as_slice()) {
+    let checked = check_format(&bytes, &path)?;
+    if bound.is_none() && !from_copy {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        relift_cache::write_if_changed(&staged, &bytes)
+        relift_cache::StreamWriter::new(&staged)
+            .and_then(|mut writer| {
+                writer.write_all(&bytes)?;
+                writer.finish()
+            })
             .map_err(|e| format!("{}: {e}", staged.display()))?;
     }
-    Ok(Some(Loaded {
-        bytes,
-        path,
-        record: pin.is_none().then_some(sha),
-    }))
+    Ok(Some((
+        Loaded {
+            bytes,
+            path,
+            record: (bound.is_none() && pin.is_none()).then_some(sha),
+        },
+        checked,
+    )))
 }
 
 #[cfg(test)]
@@ -394,6 +459,70 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn rejecting_candidate_keeps_the_staged_copy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let import = tmp.path().join("import");
+        let source = tmp.path().join("arbitrary-name");
+        let accepted = [7; 1024];
+        let name = source.to_str().unwrap();
+        relift_cache::write_if_changed(&source, &accepted).unwrap();
+        load(&BIOS, Some(name), None, None, &import).unwrap();
+        relift_cache::write_if_changed(&source, &[9; 1024]).unwrap();
+        let result = load_checked(&BIOS, Some(name), None, None, &import, |_, _| {
+            Err::<(), _>("wrong format".into())
+        });
+        assert_eq!(result.unwrap_err().to_string(), "wrong format");
+        assert!(std::fs::read(import.join("bios.bin")).unwrap() == accepted);
+    }
+
+    #[test]
+    fn an_explicit_binding_does_not_replace_or_pin_the_manifest_selection() {
+        let tmp = tempfile::tempdir().unwrap();
+        let import = tmp.path().join("import");
+        let source = tmp.path().join("manifest-source");
+        let manifest = [7; 1024];
+        relift_cache::write_if_changed(&source, &manifest).unwrap();
+        let name = source.to_str().unwrap();
+        load(&BIOS, Some(name), None, None, &import).unwrap();
+        let override_path = tmp.path().join("override-source");
+        let override_bytes = [9; 1024];
+        relift_cache::write_if_changed(&override_path, &override_bytes).unwrap();
+        let selected = load(&BIOS, Some(name), None, Some(&override_path), &import)
+            .unwrap()
+            .unwrap();
+        assert!(selected.bytes == override_bytes);
+        assert!(selected.record.is_none());
+        std::fs::remove_file(&source).unwrap();
+        let selected = load(&BIOS, Some(name), None, None, &import)
+            .unwrap()
+            .unwrap();
+        assert!(selected.bytes == manifest);
+    }
+
+    #[test]
+    fn an_explicit_missing_binding_does_not_reuse_the_staged_copy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("arbitrary-name");
+        relift_cache::write_if_changed(&tmp.path().join("bios.bin"), &[7; 1024]).unwrap();
+        assert!(load(&BIOS, None, None, Some(&source), tmp.path()).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn validates_metadata_before_reading_named_or_staged_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pseudo = Path::new("/proc/self/cmdline");
+        assert_eq!(std::fs::metadata(pseudo).unwrap().len(), 0);
+        assert!(!std::fs::read(pseudo).unwrap().is_empty());
+        let missing = tmp.path().join("missing-font");
+        std::os::unix::fs::symlink(pseudo, tmp.path().join(FONT.staged)).unwrap();
+        for named in [pseudo, &missing] {
+            let error = load(&FONT, named.to_str(), None, None, tmp.path()).unwrap_err();
+            assert!(error.contains("0 bytes"), "{error}");
+        }
     }
 
     #[test]

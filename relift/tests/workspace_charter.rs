@@ -478,6 +478,7 @@ const CHARTERS: &[Charter] = &[
             "relift-info",
             "relift-input",
             "relift-progress",
+            "relift-sysfiles",
             "sha2",
             "toml",
         ],
