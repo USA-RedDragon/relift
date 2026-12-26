@@ -1,6 +1,6 @@
 # title: RV32GC instructions (RV32IMAFDC with Zicsr and Zifencei), what the riscv32 Linux guest lifts
 # source: riscv/riscv-opcodes (BSD-3-Clause), https://github.com/riscv/riscv-opcodes/tree/a97ddb2afb310d34f681ef0e41845a4130b5decb/extensions, commit a97ddb2afb310d34f681ef0e41845a4130b5decb, the files rv_i, rv32_i, rv_m, rv_a, rv_f, rv_d, rv_c, rv32_c, rv32_c_f, rv_c_d, rv_zicsr, rv_zifencei
-# scope: Every instruction (not pseudo-instruction) of the extensions G and C give an RV32 user program. Left out: the privileged instructions (MRET, SRET, WFI, SFENCE.VMA: the kernel's), and extensions past GC (B, V, Zfa, Zicond and the rest), which a program built for rv32gc does not use. Status is read from relift's code: a mark in cpus/riscv for each instruction it lifts.
+# scope: Every instruction (not pseudo-instruction; the RV32 shifts by immediate, which the source lists as the RV64 encodings with a 5-bit shift, are counted) of the extensions G and C give an RV32 user program. Left out: the privileged instructions (MRET, SRET, WFI, SFENCE.VMA: the kernel's), and extensions past GC (B, V, Zfa, Zicond and the rest), which a program built for rv32gc does not use. Status is read from relift's code: a mark in cpus/riscv for each instruction it lifts.
 id	name	group
 lui	LUI	I base
 auipc	AUIPC	I base
@@ -34,6 +34,9 @@ sltu	SLTU	I base
 xor	XOR	I base
 srl	SRL	I base
 sra	SRA	I base
+slli	SLLI	I base
+srli	SRLI	I base
+srai	SRAI	I base
 or	OR	I base
 and	AND	I base
 fence	FENCE	I base
@@ -118,6 +121,9 @@ c.addi	C.ADDI	C
 c.li	C.LI	C
 c.addi16sp	C.ADDI16SP	C
 c.lui	C.LUI	C
+c.srli	C.SRLI	C
+c.srai	C.SRAI	C
+c.slli	C.SLLI	C
 c.andi	C.ANDI	C
 c.sub	C.SUB	C
 c.xor	C.XOR	C

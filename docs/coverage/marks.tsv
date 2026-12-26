@@ -385,7 +385,7 @@ cpus/riscv/src/lift/generated/rv64/ldst.rs	coverage	linux/isa-rv64gc	lbu lhu lwu
 cpus/riscv/src/lift/generated/rv64/system.rs	coverage	linux/isa-rv64gc	fence ecall ebreak fence.i
 cpus/riscv/src/lift/generated/rv64/mul.rs	coverage	linux/isa-rv64gc	mul mulh mulhsu mulhu divu div remu rem mulw divuw divw remuw remw
 cpus/riscv/src/lift/generated/rv64/csr.rs	coverage	linux/isa-rv64gc	csrrw csrrs csrrc csrrwi csrrsi csrrci
-cpus/riscv/src/lift/generated/rv32/int.rs	coverage	linux/isa-rv32gc	lui auipc addi slti sltiu andi ori xori add slt sltu and or xor sll srl sub sra
+cpus/riscv/src/lift/generated/rv32/int.rs	coverage	linux/isa-rv32gc	lui auipc addi slti sltiu andi ori xori slli srli srai add slt sltu and or xor sll srl sub sra
 cpus/riscv/src/lift/generated/rv32/branch.rs	coverage	linux/isa-rv32gc	jal jalr beq bne blt bge bltu bgeu
 cpus/riscv/src/lift/generated/rv32/ldst.rs	coverage	linux/isa-rv32gc	lbu lhu lb lh lw sb sh sw
 cpus/riscv/src/lift/generated/rv32/system.rs	coverage	linux/isa-rv32gc	fence ecall ebreak fence.i
