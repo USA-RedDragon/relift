@@ -59,6 +59,16 @@ static _Thread_local uint32_t t_place;
 
 static void put(const char *s) { (void)!write(STDERR_FILENO, s, strlen(s)); }
 
+static bool resend_after_default(const siginfo_t *si)
+{
+#ifdef __APPLE__
+    (void)si;
+    return true;
+#else
+    return si && si->si_code <= 0;
+#endif
+}
+
 static void on_crash(int sig, siginfo_t *si, void *uc)
 {
     place *j = g_journal ? g_journal->places : NULL;
@@ -82,7 +92,7 @@ static void on_crash(int sig, siginfo_t *si, void *uc)
         return;
     }
     signal(sig, SIG_DFL);
-    if (si && si->si_code <= 0)
+    if (resend_after_default(si))
         raise(sig);
 }
 

@@ -260,11 +260,21 @@ void rl_crash_signal_kind(int sig, void *siginfo, void *ucontext, const char *ki
 
 void rl_crash_signal(int sig, void *siginfo, void *ucontext) { rl_crash_signal_kind(sig, siginfo, ucontext, NULL); }
 
+static bool resend_after_default(const siginfo_t *si)
+{
+#ifdef __APPLE__
+    (void)si;
+    return true;
+#else
+    return si && si->si_code <= 0;
+#endif
+}
+
 static void handler(int sig, siginfo_t *si, void *uc)
 {
     rl_crash_signal(sig, si, uc);
     signal(sig, SIG_DFL);
-    if (si && si->si_code <= 0)
+    if (resend_after_default(si))
         raise(sig);
 }
 
