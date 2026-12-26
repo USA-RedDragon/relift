@@ -6,7 +6,7 @@
 area	kind	table	groups
 Disk and ROM images	formats	formats	*
 6502 instructions	cpu	census:cpus/mos6502/census.tsv	nmos
-Graphics: text, lo-res, hi-res and double modes	gpu	-	-
+Graphics: text, lo-res, hi-res and double modes	gpu	video	*
 Audio: speaker and Mockingboard	audio	-	-
 Input: keyboard, paddles and joysticks	input	-	-
 Hardware and registers: soft switches, language card, Disk II	registers	-	-

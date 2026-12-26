@@ -1,0 +1,24 @@
+# title: Apple II video: the scanner, every display mode, text attributes and the output renderers
+# source: Apple II Reference Manual, Apple IIe and IIc Technical Reference Manuals, Sather "Understanding the Apple II"; retrieved 2026-12-26
+# scope: The video scanner and its floating bus, each display mode of the II, II+, IIe and IIc, the character attributes, page selection, the three renderers and the effects of timing (mid-line changes, composite color). Out of scope: Video-7 and other RGB cards, the IIgs super hi-res and the PAL variants.
+id	name	group
+scan.address	Video scanner address sequence	Video
+scan.floatbus	Floating bus value from the scanner	Video
+mode.text40	40-column text	Video
+mode.text80	80-column text (IIe, IIc)	Video
+mode.lores	Lo-res graphics	Video
+mode.dlores	Double lo-res (IIe, IIc)	Video
+mode.hires	Hi-res graphics with the bit 7 delay	Video
+mode.dhires	Double hi-res (IIe, IIc)	Video
+mode.mixed	Mixed mode, four text rows	Video
+text.inverse	Inverse characters	Video
+text.flash	Flashing characters	Video
+text.altcharset	Alternate character set and MouseText	Video
+page.page2	Page 2 selection	Video
+page.80store	80STORE page selection	Video
+render.mono	Monochrome dot renderer	Video
+render.ideal	Ideal 16-color palette renderer	Video
+render.ntsc	NTSC composite renderer	Video
+line.midchange	Mode changes mid-line at the dot	Video
+dlores.rotation	Double lo-res auxiliary and main nibble phase	Video
+ntsc.composite	Composite color from the dot pattern	Video

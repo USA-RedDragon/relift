@@ -4,3 +4,6 @@
 table	status	ids	note
 formats	partial	woz.chunk.writ woz.chunk.flux	the chunk is found and listed, but its contents are not read: no WRIT replay, and FLUX timing is not used for tracks
 formats	partial	gcr.5and3	checked only by round trips of synthetic images, never against a real 13-sector disk
+video	partial	line.midchange	a mode switch takes effect at the next line, not at the dot; against MAME's apple2video a text, lo-res or hi-res switch at columns 5, 20 and 33 of a line differs in 29-42, 135-139 and 218-235 dots (all left of the switch), nothing else differs
+video	partial	dlores.rotation	the main half of a double lo-res cell lacks the one-dot nibble rotation MAME applies: 23.6% of the dots of double lo-res screens differ (1,013,996 of 4,300,800), the auxiliary half matches
+video	partial	ntsc.composite	the 4-dot box with a chroma rotation is not MAME's composite color: against its box filter the largest channel error is 38 on lo-res and hi-res, 128 on 40-column text, 192 on 80-column text and 255 on double modes
