@@ -25,9 +25,10 @@ typedef struct draw_job {
     DRAW_PROCS(FIELD)
 #undef FIELD
     VkDevice device;
-    VkImage image;
-    VkDeviceMemory memory;
-    VkImageView view;
+    VkImage image[2];
+    VkDeviceMemory memory[2];
+    VkImageView view[2];
+    size_t depth_offset;
     VkRenderPass pass;
     VkFramebuffer frame;
     VkShaderModule shader[2];
@@ -94,12 +95,14 @@ static void destroy(rlvk_retired *entry)
         j->DestroyFramebuffer(j->device, j->frame, NULL);
     if (j->pass)
         j->DestroyRenderPass(j->device, j->pass, NULL);
-    if (j->view)
-        j->DestroyImageView(j->device, j->view, NULL);
-    if (j->image)
-        v->vkDestroyImage(dev, (rlvk_handle)j->image, NULL);
-    if (j->memory)
-        v->vkFreeMemory(dev, (rlvk_handle)j->memory, NULL);
+    for (unsigned i = 0; i < 2; i++) {
+        if (j->view[i])
+            j->DestroyImageView(j->device, j->view[i], NULL);
+        if (j->image[i])
+            v->vkDestroyImage(dev, (rlvk_handle)j->image[i], NULL);
+        if (j->memory[i])
+            v->vkFreeMemory(dev, (rlvk_handle)j->memory[i], NULL);
+    }
     rl_vkdev_buf_free(v, &j->indices);
     rl_vkdev_buf_free(v, &j->staging);
     free(j->before);
@@ -107,40 +110,55 @@ static void destroy(rlvk_retired *entry)
     free(j);
 }
 
-static bool target(draw_job *j, const rl_orbis_color *c)
+static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, VkFormat fmt)
 {
-    const rl_orbis_attachment *a = &c->image;
-    VkFormat fmt = c->swap_rb ? (c->srgb ? VK_FORMAT_B8G8R8A8_SRGB : VK_FORMAT_B8G8R8A8_UNORM)
-                              : (c->srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM);
     VkImageCreateInfo image = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
         .format = fmt, .extent = { a->width, a->height, 1 }, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
-        .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT };
-    if (rl_vkdev_result(j->CreateImage(j->device, &image, NULL, &j->image)))
+        .usage = (i ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT };
+    if (rl_vkdev_result(j->CreateImage(j->device, &image, NULL, &j->image[i])))
         return false;
     VkMemoryRequirements req;
-    j->GetImageMemoryRequirements(j->device, j->image, &req);
+    j->GetImageMemoryRequirements(j->device, j->image[i], &req);
     int type = rl_vkdev_memory_type(j->v, req.memoryTypeBits, RLVK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
     if (type < 0)
         return false;
     VkMemoryAllocateInfo alloc = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size, .memoryTypeIndex = (unsigned)type };
-    VkImageViewCreateInfo view = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = j->image,
-        .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = fmt, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
-    if (rl_vkdev_result(j->AllocateMemory(j->device, &alloc, NULL, &j->memory)) ||
-        rl_vkdev_result(j->BindImageMemory(j->device, j->image, j->memory, 0)) ||
-        rl_vkdev_result(j->CreateImageView(j->device, &view, NULL, &j->view)))
+    VkImageViewCreateInfo view = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = j->image[i],
+        .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = fmt, .subresourceRange = { i ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+    if (rl_vkdev_result(j->AllocateMemory(j->device, &alloc, NULL, &j->memory[i])) ||
+        rl_vkdev_result(j->BindImageMemory(j->device, j->image[i], j->memory[i], 0)) ||
+        rl_vkdev_result(j->CreateImageView(j->device, &view, NULL, &j->view[i])))
         return false;
+    return true;
+}
+
+static bool target(draw_job *j, const rl_orbis_pm4_draw *d)
+{
+    const rl_orbis_color *c = d->color;
+    const rl_orbis_attachment *a = &c->image;
+    VkFormat fmt = c->swap_rb ? (c->srgb ? VK_FORMAT_B8G8R8A8_SRGB : VK_FORMAT_B8G8R8A8_UNORM)
+                              : (c->srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM);
+    VkFormat z = d->depth.image.bytes_per_pixel == 2 ? VK_FORMAT_D16_UNORM : VK_FORMAT_D32_SFLOAT;
+    if (!create_image(j, a, 0, fmt) || (d->depth.test && !create_image(j, &d->depth.image, 1, z)))
+        return false;
+    unsigned count = d->depth.test ? 2 : 1;
     VkAttachmentDescription attachment = { .format = fmt, .samples = VK_SAMPLE_COUNT_1_BIT, .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
         .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
         .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, .initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         .finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
+    VkAttachmentDescription attachments[] = { attachment, attachment };
+    attachments[1].format = z;
+    attachments[1].initialLayout = attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    VkAttachmentReference depth = { 1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL };
     VkAttachmentReference ref = { 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
-    VkSubpassDescription sub = { .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS, .colorAttachmentCount = 1, .pColorAttachments = &ref };
-    VkRenderPassCreateInfo pass = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, .attachmentCount = 1,
-        .pAttachments = &attachment, .subpassCount = 1, .pSubpasses = &sub };
+    VkSubpassDescription sub = { .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS, .colorAttachmentCount = 1, .pColorAttachments = &ref,
+        .pDepthStencilAttachment = d->depth.test ? &depth : NULL };
+    VkRenderPassCreateInfo pass = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, .attachmentCount = count,
+        .pAttachments = attachments, .subpassCount = 1, .pSubpasses = &sub };
     if (rl_vkdev_result(j->CreateRenderPass(j->device, &pass, NULL, &j->pass)))
         return false;
     VkFramebufferCreateInfo frame = { .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = j->pass,
-        .attachmentCount = 1, .pAttachments = &j->view, .width = a->width, .height = a->height, .layers = 1 };
+        .attachmentCount = count, .pAttachments = j->view, .width = a->width, .height = a->height, .layers = 1 };
     return !rl_vkdev_result(j->CreateFramebuffer(j->device, &frame, NULL, &j->frame));
 }
 
@@ -226,21 +244,33 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         .cullMode = (r->cull_front ? VK_CULL_MODE_FRONT_BIT : 0) | (r->cull_back ? VK_CULL_MODE_BACK_BIT : 0) };
     VkPipelineMultisampleStateCreateInfo ms = { .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
         .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT };
-    VkPipelineColorBlendAttachmentState state = { .colorWriteMask = d->color[0].write_mask };
+    static const VkBlendFactor factors[] = {
+        VK_BLEND_FACTOR_ZERO, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_SRC_COLOR, VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR,
+        VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_FACTOR_DST_ALPHA,
+        VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA, VK_BLEND_FACTOR_DST_COLOR, VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR,
+        VK_BLEND_FACTOR_SRC_ALPHA_SATURATE,
+    };
+    static const VkBlendOp ops[] = { VK_BLEND_OP_ADD, VK_BLEND_OP_SUBTRACT, VK_BLEND_OP_MIN, VK_BLEND_OP_MAX, VK_BLEND_OP_REVERSE_SUBTRACT };
+    const rl_orbis_color *c = d->color;
+    VkPipelineColorBlendAttachmentState state = { .colorWriteMask = c->write_mask, .blendEnable = c->blend,
+        .srcColorBlendFactor = factors[c->rgb.source], .dstColorBlendFactor = factors[c->rgb.destination], .colorBlendOp = ops[c->rgb.operation],
+        .srcAlphaBlendFactor = factors[c->alpha.source], .dstAlphaBlendFactor = factors[c->alpha.destination], .alphaBlendOp = ops[c->alpha.operation] };
     VkPipelineColorBlendStateCreateInfo cb = { .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
         .attachmentCount = 1, .pAttachments = &state };
+    VkPipelineDepthStencilStateCreateInfo ds = { .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+        .depthTestEnable = d->depth.test, .depthWriteEnable = d->depth.write, .depthCompareOp = (VkCompareOp)d->depth.compare };
     VkGraphicsPipelineCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .stageCount = 2, .pStages = stages,
         .pVertexInputState = &vi, .pInputAssemblyState = &ia, .pViewportState = &viewport, .pRasterizationState = &rs,
-        .pMultisampleState = &ms, .pColorBlendState = &cb, .layout = j->layout, .renderPass = j->pass };
+        .pMultisampleState = &ms, .pDepthStencilState = &ds, .pColorBlendState = &cb, .layout = j->layout, .renderPass = j->pass };
     return !rl_vkdev_result(j->CreateGraphicsPipelines(j->device, 0, 1, &ci, NULL, &j->pipeline));
 }
 
-static void transition(draw_job *j, VkCommandBuffer cmd, VkImageLayout from, VkImageLayout to, VkAccessFlags src,
+static void transition(draw_job *j, unsigned i, VkCommandBuffer cmd, VkImageLayout from, VkImageLayout to, VkAccessFlags src,
                        VkAccessFlags dst, VkPipelineStageFlags before, VkPipelineStageFlags after)
 {
     VkImageMemoryBarrier barrier = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = src, .dstAccessMask = dst,
         .oldLayout = from, .newLayout = to, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .image = j->image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+        .image = j->image[i], .subresourceRange = { i ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
     j->CmdPipelineBarrier(cmd, before, after, 0, 0, NULL, 0, NULL, 1, &barrier);
 }
 
@@ -258,12 +288,24 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
     const rl_orbis_attachment *a = &d->color[0].image;
     VkBufferImageCopy region = { .bufferRowLength = a->width, .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
         .imageExtent = { a->width, a->height, 1 } };
-    transition(j, cmd, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
+    transition(j, 0, cmd, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
                VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-    j->CmdCopyBufferToImage(cmd, (VkBuffer)j->staging.buffer, j->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-    transition(j, cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
+    j->CmdCopyBufferToImage(cmd, (VkBuffer)j->staging.buffer, j->image[0], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    transition(j, 0, cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
                VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+    VkBufferImageCopy depth = region;
+    depth.bufferOffset = j->depth_offset;
+    depth.imageSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    VkPipelineStageFlags tests = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+    if (d->depth.test) {
+        transition(j, 1, cmd, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
+                   VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        j->CmdCopyBufferToImage(cmd, (VkBuffer)j->staging.buffer, j->image[1], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &depth);
+        transition(j, 1, cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                   VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                   VK_PIPELINE_STAGE_TRANSFER_BIT, tests);
+    }
     VkRenderPassBeginInfo pass = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = j->pass, .framebuffer = j->frame,
         .renderArea = { { 0, 0 }, { a->width, a->height } } };
     j->CmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
@@ -277,9 +319,14 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
         j->CmdDraw(cmd, d->count, d->instances, 0, 0);
     }
     j->CmdEndRenderPass(cmd);
-    transition(j, cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+    transition(j, 0, cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-    j->CmdCopyImageToBuffer(cmd, j->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, (VkBuffer)j->staging.buffer, 1, &region);
+    j->CmdCopyImageToBuffer(cmd, j->image[0], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, (VkBuffer)j->staging.buffer, 1, &region);
+    if (d->depth.write) {
+        transition(j, 1, cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, tests, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        j->CmdCopyImageToBuffer(cmd, j->image[1], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, (VkBuffer)j->staging.buffer, 1, &depth);
+    }
     VkMemoryBarrier host = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
         .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT,
         .dstAccessMask = VK_ACCESS_HOST_READ_BIT };
@@ -289,20 +336,22 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
 
 /** @brief Each R_X row starts with four adjacent 32-bit elements. Guest
  * accesses are outside the Vulkan read guard and omit unchanged bytes. */
-static bool transfer(draw_job *j, const rl_orbis_pm4 *p, const rl_orbis_attachment *a, bool pack)
+static bool transfer(draw_job *j, const rl_orbis_pm4 *p, const rl_orbis_attachment *a, size_t base, bool pack)
 {
+    uint32_t bpp = a->bytes_per_pixel;
     for (uint32_t y = 0; y < a->height; y++) {
         for (uint32_t x = 0; x < a->width;) {
-            uint64_t offset = (uint64_t)y * a->pitch + x * 4;
+            uint64_t offset = (uint64_t)y * a->pitch + x * bpp;
             uint32_t n = a->width - x;
             if (a->mode) {
-                if (!rl_orbis_gfx10_offset(a->mode, 4, a->pitch / 4, x, y, a->pipe_bank_xor, &offset))
+                if (!rl_orbis_gfx10_offset(a->mode, bpp, a->pitch / bpp, x, y, a->pipe_bank_xor, &offset))
                     return false;
-                if (n > 4)
-                    n = 4;
+                uint32_t run = a->mode == RL_ORBIS_64KB_Z_X ? 2 : 4;
+                if (n > run)
+                    n = run;
             }
-            size_t i = ((size_t)y * a->width + x) * 4;
-            uint32_t bytes = n * 4;
+            size_t i = base + ((size_t)y * a->width + x) * bpp;
+            uint32_t bytes = n * bpp;
             if (!pack) {
                 if (!p->read(a->address + offset, j->before + i, bytes))
                     return false;
@@ -368,8 +417,10 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
     j->after = malloc(bytes);
     if (!j->before || !j->after)
         return rl_orbis_pm4_fail(p, k, "out of memory staging color target");
-    if (!transfer(j, p, a, false))
+    if (!transfer(j, p, a, 0, false))
         return rl_orbis_pm4_fail(p, k, "guest color target read failed");
+    if (d->depth.test && !transfer(j, p, &d->depth.image, j->depth_offset, false))
+        return rl_orbis_pm4_fail(p, k, "guest depth target read failed");
     memcpy(j->staging.map, j->before, bytes);
     if (!j->staging.coherent) {
         rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE, .memory = j->staging.memory, .size = UINT64_MAX };
@@ -377,7 +428,7 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
             return false;
     }
     rlvk_fence_create_info fi = { .sType = RLVK_ST_FENCE_CREATE_INFO };
-    return target(j, &d->color[0]) && pipeline(j, d, programs) && record(j, d, cmd) &&
+    return target(j, d) && pipeline(j, d, programs) && record(j, d, cmd) &&
            !rl_vkdev_result(v->vkCreateFence(v->device, &fi, NULL, &j->fence));
 }
 
@@ -415,10 +466,16 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
         return rl_orbis_pm4_fail(p, k, "unsupported draw opcode %#x or index stride %u", d->opcode, d->index_stride);
     if (d->primitive != RL_ORBIS_PRIM_TRIANGLES)
         return rl_orbis_pm4_fail(p, k, "unsupported primitive %u", d->primitive);
-    if (!d->color[0].write_mask || d->color[0].blend)
-        return rl_orbis_pm4_fail(p, k, "unsupported %s", d->color[0].blend ? "color blending" : "missing color target 0");
-    if (d->depth.test)
-        return rl_orbis_pm4_fail(p, k, "unsupported depth test");
+    if (!d->color[0].write_mask)
+        return rl_orbis_pm4_fail(p, k, "missing color target 0");
+    const rl_orbis_attachment *z = &d->depth.image;
+    if (d->depth.test) {
+        if (z->width != a->width || z->height != a->height)
+            return rl_orbis_pm4_fail(p, k, "unsupported depth target size mismatch");
+        if (a->address < z->address + (uint64_t)z->pitch * z->storage_rows &&
+            z->address < a->address + (uint64_t)a->pitch * a->storage_rows)
+            return rl_orbis_pm4_fail(p, k, "unsupported overlapping color and depth targets");
+    }
     if (!r->viewport_enabled || !r->dx_clip || !r->w0_format || r->width <= 0 || r->height == 0 ||
         r->min_depth < 0 || r->max_depth < 0 || r->min_depth > 1 || r->max_depth > 1)
         return rl_orbis_pm4_fail(p, k, "unsupported viewport or clip transform");
@@ -445,7 +502,8 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     if (!j)
         return rl_orbis_pm4_fail(p, k, "out of memory allocating Vulkan draw");
     j->v = v;
-    size_t bytes = (size_t)a->width * a->height * 4;
+    j->depth_offset = (size_t)a->width * a->height * 4;
+    size_t bytes = j->depth_offset + (d->depth.test ? (size_t)z->width * z->height * z->bytes_per_pixel : 0);
     VkCommandBuffer cmd;
     bool ok = false;
     const char *reason = "Vulkan draw preparation failed";
@@ -479,7 +537,11 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
                 memcpy(j->after, j->staging.map, bytes);
                 rl_vkdev_read_end();
                 reason = "guest color target write failed";
-                ok = transfer(j, p, a, true);
+                ok = transfer(j, p, a, 0, true);
+                if (ok && d->depth.write) {
+                    reason = "guest depth target write failed";
+                    ok = transfer(j, p, z, j->depth_offset, true);
+                }
             }
         }
     }
