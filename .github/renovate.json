@@ -32,6 +32,20 @@
   ],
   "packageRules": [
     {
+      "description": "CMS 0.2 uses DER 0.7 types; upgrade these APIs together with CMS.",
+      "matchManagers": ["cargo"],
+      "matchFileNames": ["Cargo.toml"],
+      "matchPackageNames": ["der"],
+      "allowedVersions": "<0.8.0"
+    },
+    {
+      "description": "CMS 0.2 uses x509-cert 0.2 types; upgrade these APIs together with CMS.",
+      "matchManagers": ["cargo"],
+      "matchFileNames": ["Cargo.toml"],
+      "matchPackageNames": ["x509-cert"],
+      "allowedVersions": "<0.3.0"
+    },
+    {
       "description": "The Flash runtime's vendored Cargo manifests move with their pinned upstream source trees.",
       "matchManagers": ["cargo"],
       "matchFileNames": [
