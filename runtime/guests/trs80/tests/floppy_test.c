@@ -105,6 +105,8 @@ TEST(model3_fd1793_read_sector_through_ports_and_nmi)
     got = 0;
     uint64_t stalled = 0;
     end = t + rl_trs80_cycle_at(&m, 1000 * MS);
+    while (t < end && !(rl_trs80_in(&m, 0xF0, t) & 0x02))
+        t = rl_trs80_next_event(&m, t);
     while (t < end && got < 256) {
         rl_trs80_out(&m, 0xF4, 0xC1, t);
         buf[got++] = rl_trs80_in(&m, 0xF3, t);
@@ -115,6 +117,18 @@ TEST(model3_fd1793_read_sector_through_ports_and_nmi)
     CHECK_EQ(got, 256u);
     CHECK(memcmp(buf, data[0][6], 256) == 0);
     CHECK(stalled > 1000u);
+
+    while (t < end && (rl_trs80_in(&m, 0xF0, t) & 0x01))
+        t = rl_trs80_next_event(&m, t);
+    rl_trs80_out(&m, 0xF2, 6, t);
+    rl_trs80_out(&m, 0xF0, 0x80, t + 100);
+    uint64_t set = t + 200;
+    rl_trs80_out(&m, 0xF4, 0xC1, set);
+    t = rl_trs80_cycle_at(&m, rl_trs80_ns(&m, set) + 500000);
+    rl_trs80_in(&m, 0xF3, t);
+    uint64_t waited = rl_trs80_take_stall(&m);
+    uint64_t held = rl_trs80_ns(&m, t + waited) - rl_trs80_ns(&m, set);
+    CHECK(held >= 1024000u && held < 1024500u);
     rl_trs80_free(&m);
     rl_floppy_image_free(&img);
 }

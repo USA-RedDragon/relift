@@ -21,9 +21,21 @@
  * draws relift's own font (font.c).
  *
  * Model III/4 FDC wait (port F4 bit 6): the next access after the wait is
- * set and before DRQ or INTRQ rises happens when one of them rises; the
- * T-states the CPU stood still accumulate in stall, which the caller adds
- * to its count (rl_trs80_take_stall).
+ * set and before DRQ or INTRQ rises happens when one of them rises, or
+ * when the 1,024 us watchdog ends it (Model III Technical Reference
+ * Manual, wait state generation and WAITIMOUT logic; Model 4 manual 4.1.4);
+ * the T-states the CPU stood still accumulate in stall, which the caller
+ * adds to its count (rl_trs80_take_stall).
+ *
+ * Heartbeat: the Model I Expansion Interface interrupts every 25 ms from
+ * its own 4 MHz oscillator (Expansion Interface Service Manual, real-time
+ * clock); the Model III divides the 60 Hz vertical sync by two (Model III
+ * manual, line printer and real time clock), and the Model 4 does too at
+ * 2 MHz but interrupts on every vertical sync at 4 MHz (Model 4 manual
+ * 3.1.9). The drive motor one-shot lasts 3 s on the Model I ("two or three
+ * seconds") and 2 s on the III and 4 ("approximately two seconds"); on the
+ * III and 4 any selected drive is ready and its head loaded (Model III
+ * manual, disk bus selector logic).
  */
 #ifndef RELIFT_TRS80_H
 #define RELIFT_TRS80_H
@@ -47,7 +59,6 @@ typedef enum {
 #define RL_TRS80_DRIVES 4
 #define RL_TRS80_ROM_MAX 0x3800u
 #define RL_TRS80_RAM_MAX 0x20000u
-#define RL_TRS80_MOTOR_NS 3000000000ull
 
 #define RL_TRS80_M1_IRQ_RTC 0x80u
 #define RL_TRS80_M1_IRQ_FDC 0x40u
@@ -85,8 +96,7 @@ typedef struct rl_trs80 {
     uint64_t cycle;
     uint64_t stall;
 
-    uint64_t heartbeat_period;
-    uint64_t next_heartbeat;
+    uint64_t tick;
     uint8_t irq;
     uint8_t irq_mask;
     uint8_t nmi_mask;
@@ -123,6 +133,7 @@ typedef struct rl_trs80 {
     uint64_t motor_off_ns;
     bool motor_on;
     bool wait;
+    uint64_t wait_ns;
     bool drq, intrq;
 } rl_trs80;
 

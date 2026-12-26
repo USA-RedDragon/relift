@@ -1,0 +1,846 @@
+# machine trs80m4 variant halt args
+state
+ow 84 00
+mfill 0000 FFFF 00
+ow 84 01
+mfill 0000 FFFF 01
+ow 84 02
+mfill 0000 FFFF 02
+ow 84 03
+mfill 0000 FFFF 03
+ow 84 10
+mfill 0000 FFFF 10
+ow 84 11
+mfill 0000 FFFF 11
+ow 84 12
+mfill 0000 FFFF 12
+ow 84 13
+mfill 0000 FFFF 13
+ow 84 20
+mfill 0000 FFFF 20
+ow 84 21
+mfill 0000 FFFF 21
+ow 84 22
+mfill 0000 FFFF 22
+ow 84 23
+mfill 0000 FFFF 23
+ow 84 30
+mfill 0000 FFFF 30
+ow 84 31
+mfill 0000 FFFF 31
+ow 84 32
+mfill 0000 FFFF 32
+ow 84 33
+mfill 0000 FFFF 33
+ow 84 40
+mfill 0000 FFFF 40
+ow 84 41
+mfill 0000 FFFF 41
+ow 84 42
+mfill 0000 FFFF 42
+ow 84 43
+mfill 0000 FFFF 43
+ow 84 50
+mfill 0000 FFFF 50
+ow 84 51
+mfill 0000 FFFF 51
+ow 84 52
+mfill 0000 FFFF 52
+ow 84 53
+mfill 0000 FFFF 53
+ow 84 60
+mfill 0000 FFFF 60
+ow 84 61
+mfill 0000 FFFF 61
+ow 84 62
+mfill 0000 FFFF 62
+ow 84 63
+mfill 0000 FFFF 63
+ow 84 70
+mfill 0000 FFFF 70
+ow 84 71
+mfill 0000 FFFF 71
+ow 84 72
+mfill 0000 FFFF 72
+ow 84 73
+mfill 0000 FFFF 73
+ow 84 00
+mrange 0000 FFFF 3
+ow 84 01
+mrange 0000 FFFF 3
+ow 84 02
+mrange 0000 FFFF 3
+ow 84 03
+mrange 0000 FFFF 3
+ow 84 10
+mrange 0000 FFFF 3
+ow 84 11
+mrange 0000 FFFF 3
+ow 84 12
+mrange 0000 FFFF 3
+ow 84 13
+mrange 0000 FFFF 3
+ow 84 20
+mrange 0000 FFFF 3
+ow 84 21
+mrange 0000 FFFF 3
+ow 84 22
+mrange 0000 FFFF 3
+ow 84 23
+mrange 0000 FFFF 3
+ow 84 30
+mrange 0000 FFFF 3
+ow 84 31
+mrange 0000 FFFF 3
+ow 84 32
+mrange 0000 FFFF 3
+ow 84 33
+mrange 0000 FFFF 3
+ow 84 40
+mrange 0000 FFFF 3
+ow 84 41
+mrange 0000 FFFF 3
+ow 84 42
+mrange 0000 FFFF 3
+ow 84 43
+mrange 0000 FFFF 3
+ow 84 50
+mrange 0000 FFFF 3
+ow 84 51
+mrange 0000 FFFF 3
+ow 84 52
+mrange 0000 FFFF 3
+ow 84 53
+mrange 0000 FFFF 3
+ow 84 60
+mrange 0000 FFFF 3
+ow 84 61
+mrange 0000 FFFF 3
+ow 84 62
+mrange 0000 FFFF 3
+ow 84 63
+mrange 0000 FFFF 3
+ow 84 70
+mrange 0000 FFFF 3
+ow 84 71
+mrange 0000 FFFF 3
+ow 84 72
+mrange 0000 FFFF 3
+ow 84 73
+mrange 0000 FFFF 3
+ow 84 00
+mrange 37E0 37EF
+ow 84 02
+key 0 0 1
+idle 35000000
+mr F401
+mr F4FF
+mr F409
+mr F400
+key 0 0 0
+key 0 1 1
+idle 35000000
+mr F401
+mr F4FF
+mr F409
+mr F400
+key 0 1 0
+key 0 2 1
+idle 35000000
+mr F401
+mr F4FF
+mr F409
+mr F400
+key 0 2 0
+key 0 3 1
+idle 35000000
+mr F401
+mr F4FF
+mr F409
+mr F400
+key 0 3 0
+key 0 4 1
+idle 35000000
+mr F401
+mr F4FF
+mr F409
+mr F400
+key 0 4 0
+key 0 5 1
+idle 35000000
+mr F401
+mr F4FF
+mr F409
+mr F400
+key 0 5 0
+key 0 6 1
+idle 35000000
+mr F401
+mr F4FF
+mr F409
+mr F400
+key 0 6 0
+key 0 7 1
+idle 35000000
+mr F401
+mr F4FF
+mr F409
+mr F400
+key 0 7 0
+key 1 0 1
+idle 35000000
+mr F402
+mr F4FF
+mr F412
+mr F400
+key 1 0 0
+key 1 1 1
+idle 35000000
+mr F402
+mr F4FF
+mr F412
+mr F400
+key 1 1 0
+key 1 2 1
+idle 35000000
+mr F402
+mr F4FF
+mr F412
+mr F400
+key 1 2 0
+key 1 3 1
+idle 35000000
+mr F402
+mr F4FF
+mr F412
+mr F400
+key 1 3 0
+key 1 4 1
+idle 35000000
+mr F402
+mr F4FF
+mr F412
+mr F400
+key 1 4 0
+key 1 5 1
+idle 35000000
+mr F402
+mr F4FF
+mr F412
+mr F400
+key 1 5 0
+key 1 6 1
+idle 35000000
+mr F402
+mr F4FF
+mr F412
+mr F400
+key 1 6 0
+key 1 7 1
+idle 35000000
+mr F402
+mr F4FF
+mr F412
+mr F400
+key 1 7 0
+key 2 0 1
+idle 35000000
+mr F404
+mr F4FF
+mr F424
+mr F400
+key 2 0 0
+key 2 1 1
+idle 35000000
+mr F404
+mr F4FF
+mr F424
+mr F400
+key 2 1 0
+key 2 2 1
+idle 35000000
+mr F404
+mr F4FF
+mr F424
+mr F400
+key 2 2 0
+key 2 3 1
+idle 35000000
+mr F404
+mr F4FF
+mr F424
+mr F400
+key 2 3 0
+key 2 4 1
+idle 35000000
+mr F404
+mr F4FF
+mr F424
+mr F400
+key 2 4 0
+key 2 5 1
+idle 35000000
+mr F404
+mr F4FF
+mr F424
+mr F400
+key 2 5 0
+key 2 6 1
+idle 35000000
+mr F404
+mr F4FF
+mr F424
+mr F400
+key 2 6 0
+key 2 7 1
+idle 35000000
+mr F404
+mr F4FF
+mr F424
+mr F400
+key 2 7 0
+key 3 0 1
+idle 35000000
+mr F408
+mr F4FF
+mr F448
+mr F400
+key 3 0 0
+key 3 1 1
+idle 35000000
+mr F408
+mr F4FF
+mr F448
+mr F400
+key 3 1 0
+key 3 2 1
+idle 35000000
+mr F408
+mr F4FF
+mr F448
+mr F400
+key 3 2 0
+key 3 3 1
+idle 35000000
+mr F408
+mr F4FF
+mr F448
+mr F400
+key 3 3 0
+key 3 4 1
+idle 35000000
+mr F408
+mr F4FF
+mr F448
+mr F400
+key 3 4 0
+key 3 5 1
+idle 35000000
+mr F408
+mr F4FF
+mr F448
+mr F400
+key 3 5 0
+key 3 6 1
+idle 35000000
+mr F408
+mr F4FF
+mr F448
+mr F400
+key 3 6 0
+key 3 7 1
+idle 35000000
+mr F408
+mr F4FF
+mr F448
+mr F400
+key 3 7 0
+key 4 0 1
+idle 35000000
+mr F410
+mr F4FF
+mr F490
+mr F400
+key 4 0 0
+key 4 1 1
+idle 35000000
+mr F410
+mr F4FF
+mr F490
+mr F400
+key 4 1 0
+key 4 2 1
+idle 35000000
+mr F410
+mr F4FF
+mr F490
+mr F400
+key 4 2 0
+key 4 3 1
+idle 35000000
+mr F410
+mr F4FF
+mr F490
+mr F400
+key 4 3 0
+key 4 4 1
+idle 35000000
+mr F410
+mr F4FF
+mr F490
+mr F400
+key 4 4 0
+key 4 5 1
+idle 35000000
+mr F410
+mr F4FF
+mr F490
+mr F400
+key 4 5 0
+key 4 6 1
+idle 35000000
+mr F410
+mr F4FF
+mr F490
+mr F400
+key 4 6 0
+key 4 7 1
+idle 35000000
+mr F410
+mr F4FF
+mr F490
+mr F400
+key 4 7 0
+key 5 0 1
+idle 35000000
+mr F420
+mr F4FF
+mr F421
+mr F400
+key 5 0 0
+key 5 1 1
+idle 35000000
+mr F420
+mr F4FF
+mr F421
+mr F400
+key 5 1 0
+key 5 2 1
+idle 35000000
+mr F420
+mr F4FF
+mr F421
+mr F400
+key 5 2 0
+key 5 3 1
+idle 35000000
+mr F420
+mr F4FF
+mr F421
+mr F400
+key 5 3 0
+key 5 4 1
+idle 35000000
+mr F420
+mr F4FF
+mr F421
+mr F400
+key 5 4 0
+key 5 5 1
+idle 35000000
+mr F420
+mr F4FF
+mr F421
+mr F400
+key 5 5 0
+key 5 6 1
+idle 35000000
+mr F420
+mr F4FF
+mr F421
+mr F400
+key 5 6 0
+key 5 7 1
+idle 35000000
+mr F420
+mr F4FF
+mr F421
+mr F400
+key 5 7 0
+key 6 0 1
+idle 35000000
+mr F440
+mr F4FF
+mr F442
+mr F400
+key 6 0 0
+key 6 1 1
+idle 35000000
+mr F440
+mr F4FF
+mr F442
+mr F400
+key 6 1 0
+key 6 2 1
+idle 35000000
+mr F440
+mr F4FF
+mr F442
+mr F400
+key 6 2 0
+key 6 3 1
+idle 35000000
+mr F440
+mr F4FF
+mr F442
+mr F400
+key 6 3 0
+key 6 4 1
+idle 35000000
+mr F440
+mr F4FF
+mr F442
+mr F400
+key 6 4 0
+key 6 5 1
+idle 35000000
+mr F440
+mr F4FF
+mr F442
+mr F400
+key 6 5 0
+key 6 6 1
+idle 35000000
+mr F440
+mr F4FF
+mr F442
+mr F400
+key 6 6 0
+key 6 7 1
+idle 35000000
+mr F440
+mr F4FF
+mr F442
+mr F400
+key 6 7 0
+key 7 0 1
+idle 35000000
+mr F480
+mr F4FF
+mr F484
+mr F400
+key 7 0 0
+key 7 1 1
+idle 35000000
+mr F480
+mr F4FF
+mr F484
+mr F400
+key 7 1 0
+key 7 2 1
+idle 35000000
+mr F480
+mr F4FF
+mr F484
+mr F400
+key 7 2 0
+key 7 3 1
+idle 35000000
+mr F480
+mr F4FF
+mr F484
+mr F400
+key 7 3 0
+key 7 4 1
+idle 35000000
+mr F480
+mr F4FF
+mr F484
+mr F400
+key 7 4 0
+key 7 5 1
+idle 35000000
+mr F480
+mr F4FF
+mr F484
+mr F400
+key 7 5 0
+key 7 6 1
+idle 35000000
+mr F480
+mr F4FF
+mr F484
+mr F400
+key 7 6 0
+key 7 7 1
+idle 35000000
+mr F480
+mr F4FF
+mr F484
+mr F400
+key 7 7 0
+key 0 0 1
+key 3 5 1
+key 7 7 1
+idle 35000000
+mr F400
+mr F401
+mr F402
+mr F403
+mr F404
+mr F405
+mr F406
+mr F407
+mr F408
+mr F409
+mr F40A
+mr F40B
+mr F40C
+mr F40D
+mr F40E
+mr F40F
+mr F410
+mr F411
+mr F412
+mr F413
+mr F414
+mr F415
+mr F416
+mr F417
+mr F418
+mr F419
+mr F41A
+mr F41B
+mr F41C
+mr F41D
+mr F41E
+mr F41F
+mr F420
+mr F421
+mr F422
+mr F423
+mr F424
+mr F425
+mr F426
+mr F427
+mr F428
+mr F429
+mr F42A
+mr F42B
+mr F42C
+mr F42D
+mr F42E
+mr F42F
+mr F430
+mr F431
+mr F432
+mr F433
+mr F434
+mr F435
+mr F436
+mr F437
+mr F438
+mr F439
+mr F43A
+mr F43B
+mr F43C
+mr F43D
+mr F43E
+mr F43F
+mr F440
+mr F441
+mr F442
+mr F443
+mr F444
+mr F445
+mr F446
+mr F447
+mr F448
+mr F449
+mr F44A
+mr F44B
+mr F44C
+mr F44D
+mr F44E
+mr F44F
+mr F450
+mr F451
+mr F452
+mr F453
+mr F454
+mr F455
+mr F456
+mr F457
+mr F458
+mr F459
+mr F45A
+mr F45B
+mr F45C
+mr F45D
+mr F45E
+mr F45F
+mr F460
+mr F461
+mr F462
+mr F463
+mr F464
+mr F465
+mr F466
+mr F467
+mr F468
+mr F469
+mr F46A
+mr F46B
+mr F46C
+mr F46D
+mr F46E
+mr F46F
+mr F470
+mr F471
+mr F472
+mr F473
+mr F474
+mr F475
+mr F476
+mr F477
+mr F478
+mr F479
+mr F47A
+mr F47B
+mr F47C
+mr F47D
+mr F47E
+mr F47F
+mr F480
+mr F481
+mr F482
+mr F483
+mr F484
+mr F485
+mr F486
+mr F487
+mr F488
+mr F489
+mr F48A
+mr F48B
+mr F48C
+mr F48D
+mr F48E
+mr F48F
+mr F490
+mr F491
+mr F492
+mr F493
+mr F494
+mr F495
+mr F496
+mr F497
+mr F498
+mr F499
+mr F49A
+mr F49B
+mr F49C
+mr F49D
+mr F49E
+mr F49F
+mr F4A0
+mr F4A1
+mr F4A2
+mr F4A3
+mr F4A4
+mr F4A5
+mr F4A6
+mr F4A7
+mr F4A8
+mr F4A9
+mr F4AA
+mr F4AB
+mr F4AC
+mr F4AD
+mr F4AE
+mr F4AF
+mr F4B0
+mr F4B1
+mr F4B2
+mr F4B3
+mr F4B4
+mr F4B5
+mr F4B6
+mr F4B7
+mr F4B8
+mr F4B9
+mr F4BA
+mr F4BB
+mr F4BC
+mr F4BD
+mr F4BE
+mr F4BF
+mr F4C0
+mr F4C1
+mr F4C2
+mr F4C3
+mr F4C4
+mr F4C5
+mr F4C6
+mr F4C7
+mr F4C8
+mr F4C9
+mr F4CA
+mr F4CB
+mr F4CC
+mr F4CD
+mr F4CE
+mr F4CF
+mr F4D0
+mr F4D1
+mr F4D2
+mr F4D3
+mr F4D4
+mr F4D5
+mr F4D6
+mr F4D7
+mr F4D8
+mr F4D9
+mr F4DA
+mr F4DB
+mr F4DC
+mr F4DD
+mr F4DE
+mr F4DF
+mr F4E0
+mr F4E1
+mr F4E2
+mr F4E3
+mr F4E4
+mr F4E5
+mr F4E6
+mr F4E7
+mr F4E8
+mr F4E9
+mr F4EA
+mr F4EB
+mr F4EC
+mr F4ED
+mr F4EE
+mr F4EF
+mr F4F0
+mr F4F1
+mr F4F2
+mr F4F3
+mr F4F4
+mr F4F5
+mr F4F6
+mr F4F7
+mr F4F8
+mr F4F9
+mr F4FA
+mr F4FB
+mr F4FC
+mr F4FD
+mr F4FE
+mr F4FF
+key 0 0 0
+key 3 5 0
+key 7 7 0
+idle 35000000
+ow 84 00

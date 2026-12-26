@@ -238,3 +238,123 @@ the fractional part of its bit cell (the MB8877's 998,400 Hz clock), which
 had drifted 1 ns per byte against MAME. Following Hatari's measurement on a
 520 STF (check/oracle/hatari/README.md), a WD177x seek that has nothing to do
 now takes at least 90 us where MAME ends it after the 6 us command commit.
+
+## TRS-80 Model I, III and 4 (trs80)
+
+`trs80/build.sh` builds MAME unmodified at a8572262e93dbc7125d34ba01ce05440044c5beb
+(the same tarball as wd) with only the BSD-3-Clause drivers
+src/mame/trs/trs80.cpp and trs80m3.cpp (with their trs80_m, trs80_v,
+trs80m3_m and trs80m3_v parts) as the `trs80oracle` subtarget. MAME has no
+separate Model 4 driver at that commit: trs80m4 lives in trs80m3.cpp.
+`trs80/stubs.py` writes stub ROMs (a pattern with DI and HALT at 0000,
+0038 and 0066, so the CPU stops) and a patterned character generator for
+the trs80 (Level I), trs80l2, trs80m3 and trs80m4 sets; no Tandy ROM is
+fetched or stored. `trs80/oracle.lua` drives the halted machine from Lua:
+memory and port writes and reads at chosen times, keys pressed through the
+keyboard matrix's input fields, the floppy option of the CONFIG port, the
+driver's latches read from its saved state (m_irq, m_mask, m_nmi_mask,
+m_nmi_data, m_cassette_data, m_mode, m_port_ec, m_wait, m_cpl, the CPU's
+INT, NMI and WAIT inputs and the cassette input level), polls of them on a
+grid that log every change, and frames from the screen. `trs80/gen_cas.py`
+writes the synthetic 250, 500 and 1500 baud CAS images MAME plays and
+`trs80/gen_scripts.py` the scripts. `trs80/relift-replay.c` (MIT) replays a
+log through runtime/guests/trs80 with the comparison in
+runtime/guests/trs80/tests/oracle_replay.h; `trs80/gen_test.py` condenses
+the logs (frames to hashes, the Model 4 map reads to every 111th address
+plus 37E0-37EF, the 500 baud tapes to 400 ms) into
+runtime/guests/trs80/tests/oracle_cases.h with the counts below, which
+`oracle_test.c` checks in `make -C runtime test-trs80`.
+
+    check/oracle/mame/trs80/build.sh [cache dir]     # about 3 min on top of the wd build at -j20
+    check/oracle/mame/trs80/run.sh [cache dir]       # 10 scripts, about 4 min
+    relift-replay 3 48 <cache>/trs80/out/m3.txt
+    REPLAY_TOLERANCE_NS=90703 relift-replay 3 48 <cache>/trs80/out/m3cas.txt <cache>/trs80/out/m3cas.cas
+    python3 check/oracle/mame/trs80/gen_test.py <cache>/trs80/out relift-replay runtime/guests/trs80/tests/oracle_cases.h
+
+Build relift-replay from runtime/ with
+`cc -O2 -std=c11 -D_GNU_SOURCE -Icore/include -Icore -Iguests/trs80 -Iguests/trs80/tests -Ichips/floppy -Ichips/wd ../check/oracle/mame/trs80/relift-replay.c guests/trs80/*.c chips/wd/*.c chips/floppy/*.c`.
+
+### Results (relift at the commit adding this section)
+
+Reads are memory and port reads; latch fields the driver variables at each
+S line; edges the changes in a poll (each matched in order with MAME's, in
+time within the poll step, or 90.7 us for the cassette, whose input MAME
+samples at 11,025 Hz).
+
+| Script | Machine | Reads | Latch fields | Edges | Pixels |
+|---|---|---|---|---|---|
+| m1 | Model I, 48K, floppy on | 12,418, 7 differ | 55, 1 | 16, 4 | 184,320 (3 frames), 0 |
+| m3 | Model III, 48K | 12,430, 6 | 256, 0 | 9, 1 | - |
+| m3video | Model III 64/32 columns, alternate set | 6, 0 | 48, 0 | - | 491,520 (6 frames), 0 |
+| m4video | Model 4 pages, 80x24, 40x24, inverse, CRTC start | - | 88, 0 | - | 2,217,984 (19 frames), 9,761 in 2 frames |
+| m4rtc | Model 4 heartbeat at 2 and 4 MHz | 16, 0 | 152, 0 | 16, 3 | - |
+| m4map64 | Model 4, 64K, OPREG 00-73 | 699,600, 10 | 8, 0 | - | - |
+| l1cas | Level I, 250 baud tape | - | 5, 2 | 1,510, 0 | - |
+| m1cas | Model I, 500 baud tape | - | 5, 1 | 2,230, 0 | - |
+| m3cas500 | Model III, 500 baud tape | - | 8, 0 | 2,230, 1 | - |
+| m3cas | Model III, 1500 baud tape and interrupts | - | 8, 1 | 3,499, 1,748 | - |
+
+Matched edges agree to 1 us on the heartbeat (the poll step), 2 us on the
+1500 baud tape and 46 us on the 500 and 250 baud tapes (MAME's 90.7 us
+cassette sampling). Every difference, and which side the Tandy manuals take:
+
+- Printer status with nothing attached (17 reads: 5 Model I, 2 Model III, 10 Model 4): relift 30
+  (selected, ready, paper, not busy, as xtrs), MAME 7F. The Model III
+  Technical Reference Manual defines bits 7-4 only (busy, out of paper,
+  unit select, fault; 1 = true); it does not say what the unconnected
+  inputs read. Unsettled: partial.
+- FDC status with an empty drive (1 Model I and 1 Model III read): relift's
+  Model III/4 READY and HLT are "any drive selected" (Model III manual, disk
+  bus selector logic); MAME takes not ready, write protect and index from
+  its drive model with no disk.
+- Port E4 (2 reads): relift shows the FDC's INTRQ line in bit 7, as the
+  Model III manual describes the port ("status of FDC interrupt request");
+  MAME shows only its latch. The motor timeout NMI (1 edge, 1 read) follows
+  the manuals' 2 s one-shot; MAME's is commented out.
+- Model 4 at 4 MHz (3 edges): relift interrupts on every 60 Hz vertical
+  sync (Model 4 Technical Reference Manual 3.1.9, p.21: 30 Hz at 2 MHz,
+  60 Hz at 4 MHz; xtrs TIMER_HZ_4 is 60); MAME stays at 30 Hz.
+- Model 4 CRTC start past the 2K video RAM (2 frames, 9,761 pixels): relift
+  wraps at 2K (the manual's 2K by 8 static video RAM, 3.1.8); MAME reads
+  past its 2K buffer.
+- 1500 baud port FF bit 7 (1,748 edges, 1 latch field): relift's 500 baud
+  detector sets bit 7 on every falling edge (Model III manual p.17: two
+  separate cassette circuits); MAME clears the whole byte when the falling
+  edge interrupt is enabled. Bit 0 and both interrupt latches agree on all
+  3,499 edges.
+- The Model I FD1771 raises INTRQ about 2.4 s after reset in MAME with no
+  disk (4 edges, 1 latch field, 1 read), not in relift's runtime/chips/wd:
+  reported to the chips/wd work.
+- l1cas's 2 latch fields: MAME's Level I machine has no Expansion
+  Interface, so no 25 ms heartbeat; relift's Model I always has one.
+- m3cas500's 1 edge: relift's bit 7 rises once at tape insertion (the
+  replay starts relift's tape at MAME's first sample).
+
+Fixed against the Tandy manuals while running this: the Model I heartbeat
+is exactly 25 ms from the Expansion Interface's own 4 MHz oscillator
+(Expansion Interface Service Manual, real-time clock; it was 44,352
+T-states, 24.9997 ms); the Model III/4 heartbeat runs on the 60 Hz vertical
+sync grid; the FDC wait watchdog ends a wait after 1,024 us (Model III
+manual, wait state generation and WAITIMOUT logic; Model 4 manual 4.1.4; it
+was 3 s); the Model III/4 motor one-shot is 2 s ("approximately two
+seconds"); the Model III/4 FDC READY and HLT follow the drive select; the
+1500 baud bit 0 latches only when its edge interrupt is enabled (Model III
+manual p.17, ENCASINTF and ENCASINTR enable the latches); and Model I
+addresses 37F0-37FF are not the FDC (the Expansion Interface decodes
+37EC-37EF).
+
+Not compared: the 128K Model 4 banks (MAME's RAM size option does not reach
+the Model 4's RAM device), cassette output and Model 4 port 90 sound edges
+(MAME's cassette output is not visible to Lua), side select, and the wait
+watchdog (MAME has none). trs80gp is closed freeware for Windows with a GUI
+and was not used. xtrs (Tim Mann, github.com/TimothyPMann/xtrs, master
+tarball sha256 428063db08de8bab26b178aa1ac64ae549c1c23a3db156a68cd06c956b342b16)
+is under a permissive licence (Clarendon Hill notice and MIT), not GPL; its
+source was read for the 60 Hz and printer facts, and it was not run (it
+needs a Tandy ROM and X11).
+
+Sources (tmp copies, not stored): TRS-80 Micro Computer Technical Reference
+Handbook, 2nd edition, 1982 (Model I); Expansion Interface Service Manual
+(Radio Shack, catalogue 26-1140/1141/1142); Model III Technical Reference
+Manual (Tandy, 1981); Model 4 Technical Reference Manual (Tandy, 1983); all
+from archive.org.

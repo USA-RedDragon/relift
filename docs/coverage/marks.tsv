@@ -276,11 +276,11 @@ guests/amiga/formats/src/hunk.rs	coverage	amiga/formats	hunk.load hunk.reloc32 h
 guests/amiga/formats/src/rdb.rs	coverage	amiga/formats	hd.rdb hd.bare
 guests/amiga/formats/src/kickstart.rs	coverage	amiga/formats	rom.kickstart rom.extended
 runtime/guests/trs80/trs80.c	coverage	trs80/registers	mem:0x0000 mem:0x3000 mem:0x37E0 mem:0x37E8 mem:0x37EC mem:0x37ED mem:0x37EE mem:0x37EF mem:0x3800 mem:0x3C00 mem:0xF800 mem:0x4000
-runtime/guests/trs80/trs80.c	coverage	trs80/registers	io:0x84 io:0x88 io:0x89 io:0x90 io:0xE0 io:0xE4 io:0xEC io:0xF0 io:0xF1 io:0xF2 io:0xF3 io:0xF4 io:0xFF
-runtime/guests/trs80/trs80.c	coverage	trs80/modes	keyboard.matrix cassette.motor cassette.sound fdc.sd fdc.dd fdc.wait fdc.irq rtc.40 rtc.30 rtc.60 irq.mask
+runtime/guests/trs80/trs80.c	coverage	trs80/registers	io:0x84 io:0x88 io:0x89 io:0x90 io:0xE0 io:0xE4 io:0xEC io:0xF0 io:0xF1 io:0xF2 io:0xF3 io:0xF4 io:0xF8 io:0xFF
+runtime/guests/trs80/trs80.c	coverage	trs80/modes	keyboard.matrix keyboard.shift cassette.motor cassette.sound fdc.sd fdc.dd fdc.side fdc.wait fdc.irq rtc.40 rtc.30 rtc.60 irq.mask
 runtime/guests/trs80/trs80.c	coverage	trs80/modes	map.model1 map.model3 map.model4.1 map.model4.2 map.model4.3 map.bank cpu.speed sound.port90
-runtime/guests/trs80/cassette.c	coverage	trs80/modes	cassette.500 cassette.1500
-runtime/guests/trs80/video.c	coverage	trs80/modes	video.64x16 video.32x16 video.80x24 video.inverse video.altchars video.blocks video.lowercase video.chargen
+runtime/guests/trs80/cassette.c	coverage	trs80/modes	cassette.250 cassette.500 cassette.1500
+runtime/guests/trs80/video.c	coverage	trs80/modes	video.64x16 video.32x16 video.80x24 video.40x24 video.inverse video.altchars video.blocks video.lowercase video.chargen
 relift/tests/e2e_n64.rs	coverage-test	n64/disk	boot.combo code.disk bm.read cmd.0x01 cmd.0x0B irq.bm ipl.import boot.ipl ipl.lift drive.disk-change save.disk-swap
 guests/vb/formats/src/header.rs	coverage	vb/formats	rom.size rom.mirror header.title header.reserved header.maker header.game_code header.version vector.fe00 vector.fe10 vector.fe20 vector.fe30 vector.fe40 vector.ff60 vector.ff80 vector.ff90 vector.ffa0 vector.ffb0 vector.ffc0 vector.ffd0 vector.fff0
 guests/pcfx/formats/src/disc.rs	coverage	pcfx/formats	disc.cue disc.iso disc.raw disc.toc

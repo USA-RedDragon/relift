@@ -14,10 +14,12 @@
 #define M3_NUM 20275200ull
 #define M3_SLOW 10ull
 #define M4_FAST 5ull
-#define M1_HEARTBEAT 44352ull
-#define M3_HEARTBEAT 67584ull
+#define M1_RTC_NS 25000000ull
+#define VSYNC_HZ 60ull
 #define FDC_HZ 1000000u
-#define WAIT_LIMIT_NS 3000000000ull
+#define WAIT_LIMIT_NS 1024000ull
+#define M1_MOTOR_NS 3000000000ull
+#define M3_MOTOR_NS 2000000000ull
 
 static const int CASS_LEVELS[4] = {0, 1, -1, 0};
 
@@ -83,16 +85,14 @@ static void cass_edge(rl_trs80 *m, int old, int level)
     bool fall = old != -1 && level == -1, rise = old == -1 && level != -1;
     if (fall) {
         m->cass_data |= 0x80;
-        if (m->model != RL_TRS80_MODEL1) {
+        if (m->model != RL_TRS80_MODEL1 && (m->irq_mask & RL_TRS80_IRQ_CASS_FALL)) {
             m->cass_data &= (uint8_t)~1u;
-            if (m->irq_mask & RL_TRS80_IRQ_CASS_FALL)
-                m->irq |= RL_TRS80_IRQ_CASS_FALL;
+            m->irq |= RL_TRS80_IRQ_CASS_FALL;
         }
     }
-    if (rise && m->model != RL_TRS80_MODEL1) {
+    if (rise && m->model != RL_TRS80_MODEL1 && (m->irq_mask & RL_TRS80_IRQ_CASS_RISE)) {
         m->cass_data |= 1;
-        if (m->irq_mask & RL_TRS80_IRQ_CASS_RISE)
-            m->irq |= RL_TRS80_IRQ_CASS_RISE;
+        m->irq |= RL_TRS80_IRQ_CASS_RISE;
     }
 }
 
@@ -119,12 +119,38 @@ static void motors_off(rl_trs80 *m, uint64_t ns)
     for (int i = 0; i < RL_TRS80_DRIVES; i++)
         rl_floppy_mon_w(&m->drives[i], ns, false);
     rl_wd_set_drive(m->fdc, ns, NULL);
+    if (m->model != RL_TRS80_MODEL1) {
+        rl_wd_set_ready_line(m->fdc, ns, false);
+        rl_wd_set_hlt(m->fdc, ns, false);
+    }
     m->selected = -1;
     m->motor_on = false;
     if (m->model != RL_TRS80_MODEL1 && (m->nmi_mask & RL_TRS80_NMI_MOTOR)) {
         m->nmi_latch |= RL_TRS80_NMI_MOTOR;
         m->nmi_pending = true;
     }
+}
+
+static uint64_t tick_cycle(const rl_trs80 *m, uint64_t k)
+{
+    if (m->model == RL_TRS80_MODEL1)
+        return rl_trs80_cycle_at(m, k * M1_RTC_NS);
+    uint64_t t = k * NS_PER_S, base = m->base_ns * VSYNC_HZ;
+    if (t <= base)
+        return m->base_cycle;
+    uint64_t d = t - base, unit = VSYNC_HZ * NS_PER_S * m->clock_den;
+    return m->base_cycle + d / unit * m->clock_num + (d % unit * m->clock_num + unit - 1) / unit;
+}
+
+static uint64_t next_tick(const rl_trs80 *m) { return tick_cycle(m, m->tick); }
+
+static bool tick_interrupts(const rl_trs80 *m)
+{
+    if (m->model == RL_TRS80_MODEL1)
+        return true;
+    if (m->model == RL_TRS80_MODEL4 && m->clock_den == M4_FAST)
+        return true;
+    return (m->tick & 1u) == 0;
 }
 
 static void heartbeat(rl_trs80 *m)
@@ -141,18 +167,20 @@ void rl_trs80_catch_up(rl_trs80 *m, uint64_t now)
         return;
     uint64_t from_ns = rl_trs80_ns(m, m->cycle);
     for (;;) {
-        uint64_t next = m->next_heartbeat;
+        uint64_t tick = next_tick(m);
         uint64_t motor = m->motor_on ? rl_trs80_cycle_at(m, m->motor_off_ns) : UINT64_MAX;
-        uint64_t step = next < motor ? next : motor;
+        bool is_tick = tick <= motor;
+        uint64_t step = is_tick ? tick : motor;
         if (step > now)
             break;
-        uint64_t ns = rl_trs80_ns(m, step);
+        uint64_t ns = is_tick ? rl_trs80_ns(m, step) : m->motor_off_ns;
         rl_wd_run(m->fdc, ns);
         tape_run(m, from_ns, ns);
         from_ns = ns;
-        if (step == next) {
-            heartbeat(m);
-            m->next_heartbeat += m->heartbeat_period;
+        if (is_tick) {
+            if (tick_interrupts(m))
+                heartbeat(m);
+            m->tick++;
         } else {
             motors_off(m, m->motor_off_ns);
         }
@@ -173,11 +201,15 @@ static uint64_t enter(rl_trs80 *m, uint64_t now)
     m->wait = false;
     if (m->drq || m->intrq)
         return now;
-    uint64_t t = rl_trs80_ns(m, now), limit = t + WAIT_LIMIT_NS;
+    uint64_t t = rl_trs80_ns(m, now), limit = m->wait_ns + WAIT_LIMIT_NS;
+    if (t >= limit)
+        return now;
     while (!m->drq && !m->intrq) {
         uint64_t n = rl_wd_next_event(m->fdc, t);
-        if (n == UINT64_MAX || n > limit)
-            return now;
+        if (n == UINT64_MAX || n > limit) {
+            t = limit;
+            break;
+        }
         rl_wd_run(m->fdc, n);
         t = n;
     }
@@ -262,8 +294,10 @@ static region decode(rl_trs80 *m, uint16_t a, uint8_t **p)
             return R_CASS_UNIT;
         if (a < 0x37EC)
             return R_PRINTER;
-        if (a < 0x3800)
+        if (a < 0x37F0)
             return R_FDC;
+        if (a < 0x3800)
+            return R_NONE;
         if (a < 0x3C00)
             return R_KEYS;
         if (a < 0x4000) {
@@ -353,6 +387,10 @@ static void select_drive(rl_trs80 *m, uint64_t now, uint8_t v)
         if ((v >> i) & 1u)
             sel = i;
     m->selected = sel;
+    if (m->model != RL_TRS80_MODEL1) {
+        rl_wd_set_ready_line(m->fdc, ns, sel >= 0);
+        rl_wd_set_hlt(m->fdc, ns, sel >= 0);
+    }
     if (sel < 0) {
         rl_wd_set_drive(m->fdc, ns, NULL);
         return;
@@ -363,7 +401,7 @@ static void select_drive(rl_trs80 *m, uint64_t now, uint8_t v)
     rl_floppy_ss_w(d, ns, (v >> 4) & 1u);
     rl_wd_set_side(m->fdc, ns, (v >> 4) & 1u);
     m->motor_on = true;
-    m->motor_off_ns = ns + RL_TRS80_MOTOR_NS;
+    m->motor_off_ns = ns + (m->model == RL_TRS80_MODEL1 ? M1_MOTOR_NS : M3_MOTOR_NS);
 }
 
 void rl_trs80_write(rl_trs80 *m, uint16_t addr, uint8_t value, uint64_t now)
@@ -488,6 +526,7 @@ static void m3_out(rl_trs80 *m, uint8_t p, uint8_t v, uint64_t now)
         select_drive(m, now, v);
         rl_wd_set_single_density(m->fdc, ns, !(v & 0x80u));
         m->wait = (v & 0x40u) && !m->drq && !m->intrq;
+        m->wait_ns = ns;
     } else if (p >= 0xF8 && p <= 0xFB) {
         m->printer_data = v;
     } else if (p >= 0xFC) {
@@ -535,7 +574,9 @@ void rl_trs80_ack(rl_trs80 *m, uint8_t pend_bit)
 uint64_t rl_trs80_next_event(rl_trs80 *m, uint64_t now)
 {
     rl_trs80_catch_up(m, now);
-    uint64_t best = m->next_heartbeat;
+    uint64_t best = next_tick(m);
+    if (best <= now)
+        best = now + 1;
     uint64_t ns = rl_trs80_ns(m, now);
     uint64_t w = rl_wd_next_event(m->fdc, ns);
     if (w != UINT64_MAX) {
@@ -615,8 +656,7 @@ void rl_trs80_reset(rl_trs80 *m, uint64_t now)
     m->base_cycle = now;
     m->base_ns = ns;
     m->stall = 0;
-    m->heartbeat_period = m->model == RL_TRS80_MODEL1 ? M1_HEARTBEAT : M3_HEARTBEAT;
-    m->next_heartbeat = now + m->heartbeat_period;
+    m->tick = m->model == RL_TRS80_MODEL1 ? ns / M1_RTC_NS + 1 : ns * VSYNC_HZ / NS_PER_S + 1;
     m->irq = 0;
     m->irq_mask = 0;
     m->nmi_mask = 0;

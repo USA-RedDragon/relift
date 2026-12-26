@@ -1,7 +1,9 @@
 /**
  * @file machine_test.c
  * @brief The TRS-80 memory maps of the Model I, III and 4 (with the
- * Model 4 maps and 128K banks), the keyboard matrix, the heartbeat and the
+ * Model 4 maps and 128K banks), the keyboard matrix, the heartbeat (25 ms
+ * on the Model I; every second 60 Hz vertical sync on the III and a slow
+ * 4, every one on a fast 4) and the
  * interrupt latches, and the cassette and sound outputs.
  */
 #include <stdlib.h>
@@ -130,21 +132,25 @@ TEST(keyboard_matrix_ors_selected_rows)
     rl_trs80_free(&m);
 }
 
-TEST(model1_heartbeat_latches_at_40_hz_until_37e0_read)
+TEST(model1_heartbeat_latches_every_25_ms_until_37e0_read)
 {
     rl_trs80 m;
     CHECK(rl_trs80_init(&m, RL_TRS80_MODEL1, NULL, 0, NULL, 0, 0x4000));
-    CHECK_EQ(rl_trs80_next_event(&m, 0), 44352u);
-    CHECK_EQ(rl_trs80_pending(&m, 44351), 0);
-    CHECK_EQ(rl_trs80_pending(&m, 44352), RL_TRS80_PEND_INT);
+    uint64_t first = rl_trs80_cycle_at(&m, 25000000u);
+    CHECK_EQ(first, 44353u);
+    CHECK_EQ(rl_trs80_next_event(&m, 0), first);
+    CHECK_EQ(rl_trs80_pending(&m, first - 1), 0);
+    CHECK_EQ(rl_trs80_pending(&m, first), RL_TRS80_PEND_INT);
     CHECK_EQ(rl_trs80_pending(&m, 50000), RL_TRS80_PEND_INT);
     CHECK_EQ(rl_trs80_read(&m, 0x37E0, 50000), 0x80);
     CHECK_EQ(rl_trs80_pending(&m, 50001), 0);
     uint64_t next = rl_trs80_next_event(&m, 50001);
-    CHECK(next > 50001u && next <= 88704u);
-    CHECK_EQ(m.next_heartbeat, 88704u);
-    uint64_t ns = rl_trs80_ns(&m, 44352u * 40);
-    CHECK(ns > 999995000u && ns < 1000005000u);
+    CHECK(next > 50001u && next <= rl_trs80_cycle_at(&m, 50000000u));
+    uint64_t forty = rl_trs80_cycle_at(&m, 1000000000u);
+    CHECK_EQ(rl_trs80_pending(&m, forty - 1), RL_TRS80_PEND_INT);
+    CHECK_EQ(rl_trs80_read(&m, 0x37E0, forty - 1), 0x80);
+    CHECK_EQ(rl_trs80_pending(&m, forty - 1), 0);
+    CHECK_EQ(rl_trs80_pending(&m, forty), RL_TRS80_PEND_INT);
     rl_trs80_free(&m);
 }
 
@@ -161,24 +167,28 @@ TEST(model3_heartbeat_masked_cleared_by_ec_and_fast_model4)
     rl_trs80_in(&m, 0xEC, 2 * 67584 + 30);
     CHECK_EQ(rl_trs80_pending(&m, 2 * 67584 + 40), 0);
     CHECK_EQ(rl_trs80_in(&m, 0xE0, 2 * 67584 + 50), 0xFF);
+    CHECK_EQ(rl_trs80_pending(&m, 3 * 67584 - 1), 0);
+    CHECK_EQ(rl_trs80_pending(&m, 3 * 67584), RL_TRS80_PEND_INT);
     uint64_t a = rl_trs80_ns(&m, 0), b = rl_trs80_ns(&m, 67584);
     CHECK_EQ(b - a, 33333333u);
     rl_trs80_free(&m);
 
     CHECK(rl_trs80_init(&m, RL_TRS80_MODEL4, NULL, 0, NULL, 0, 0x10000));
+    rl_trs80_out(&m, 0xE0, RL_TRS80_IRQ_RTC, 100);
     rl_trs80_out(&m, 0xEC, 0x40, 1000);
-    uint64_t t0 = rl_trs80_ns(&m, 67584), t1 = rl_trs80_ns(&m, 2 * 67584);
-    CHECK(t1 - t0 >= 16666666u && t1 - t0 <= 16666667u);
-    CHECK_EQ(rl_trs80_cycle_at(&m, t1), 2u * 67584u);
-    CHECK_EQ(rl_trs80_cycle_at(&m, t1 + 1), 2u * 67584u + 1u);
-    rl_trs80_out(&m, 0xE0, RL_TRS80_IRQ_RTC, 1100);
-    CHECK_EQ(rl_trs80_pending(&m, 67583), 0);
-    CHECK_EQ(rl_trs80_pending(&m, 67584), RL_TRS80_PEND_INT);
-    rl_trs80_in(&m, 0xEC, 67600);
-    CHECK_EQ(rl_trs80_pending(&m, 2 * 67584 - 1), 0);
-    CHECK_EQ(rl_trs80_pending(&m, 2 * 67584), RL_TRS80_PEND_INT);
-    uint64_t period = rl_trs80_ns(&m, 3 * 67584) - rl_trs80_ns(&m, 2 * 67584);
-    CHECK(period >= 16666666u && period <= 16666667u);
+    uint64_t v1 = 1000u + (rl_trs80_cycle_at(&m, 16666667u) - 1000u), v2 = rl_trs80_cycle_at(&m, 33333334u);
+    CHECK_EQ(v2 - v1, 67584u);
+    CHECK_EQ(rl_trs80_pending(&m, v1 - 1), 0);
+    CHECK_EQ(rl_trs80_pending(&m, v1), RL_TRS80_PEND_INT);
+    rl_trs80_in(&m, 0xEC, v1 + 10);
+    CHECK_EQ(rl_trs80_pending(&m, v2 - 1), 0);
+    CHECK_EQ(rl_trs80_pending(&m, v2), RL_TRS80_PEND_INT);
+    rl_trs80_in(&m, 0xEC, v2 + 10);
+    rl_trs80_out(&m, 0xEC, 0x00, v2 + 20);
+    uint64_t v3 = rl_trs80_cycle_at(&m, 50000000u), v4 = rl_trs80_cycle_at(&m, 66666667u);
+    CHECK_EQ(rl_trs80_pending(&m, v3), 0);
+    CHECK_EQ(rl_trs80_pending(&m, v4 - 1), 0);
+    CHECK_EQ(rl_trs80_pending(&m, v4), RL_TRS80_PEND_INT);
     rl_trs80_free(&m);
 }
 

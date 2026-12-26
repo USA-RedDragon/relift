@@ -1,0 +1,822 @@
+# machine trs80m3 variant halt args
+config 80 80
+state
+mrange 0000 37FF 7
+mrange 37E0 37EF
+mfill 4000 FFFF 22
+mrange 4000 FFFF 5
+key 0 0 1
+idle 35000000
+mr 3801
+mr 38FF
+mr 3809
+mr 3800
+key 0 0 0
+key 0 1 1
+idle 35000000
+mr 3801
+mr 38FF
+mr 3809
+mr 3800
+key 0 1 0
+key 0 2 1
+idle 35000000
+mr 3801
+mr 38FF
+mr 3809
+mr 3800
+key 0 2 0
+key 0 3 1
+idle 35000000
+mr 3801
+mr 38FF
+mr 3809
+mr 3800
+key 0 3 0
+key 0 4 1
+idle 35000000
+mr 3801
+mr 38FF
+mr 3809
+mr 3800
+key 0 4 0
+key 0 5 1
+idle 35000000
+mr 3801
+mr 38FF
+mr 3809
+mr 3800
+key 0 5 0
+key 0 6 1
+idle 35000000
+mr 3801
+mr 38FF
+mr 3809
+mr 3800
+key 0 6 0
+key 0 7 1
+idle 35000000
+mr 3801
+mr 38FF
+mr 3809
+mr 3800
+key 0 7 0
+key 1 0 1
+idle 35000000
+mr 3802
+mr 38FF
+mr 3812
+mr 3800
+key 1 0 0
+key 1 1 1
+idle 35000000
+mr 3802
+mr 38FF
+mr 3812
+mr 3800
+key 1 1 0
+key 1 2 1
+idle 35000000
+mr 3802
+mr 38FF
+mr 3812
+mr 3800
+key 1 2 0
+key 1 3 1
+idle 35000000
+mr 3802
+mr 38FF
+mr 3812
+mr 3800
+key 1 3 0
+key 1 4 1
+idle 35000000
+mr 3802
+mr 38FF
+mr 3812
+mr 3800
+key 1 4 0
+key 1 5 1
+idle 35000000
+mr 3802
+mr 38FF
+mr 3812
+mr 3800
+key 1 5 0
+key 1 6 1
+idle 35000000
+mr 3802
+mr 38FF
+mr 3812
+mr 3800
+key 1 6 0
+key 1 7 1
+idle 35000000
+mr 3802
+mr 38FF
+mr 3812
+mr 3800
+key 1 7 0
+key 2 0 1
+idle 35000000
+mr 3804
+mr 38FF
+mr 3824
+mr 3800
+key 2 0 0
+key 2 1 1
+idle 35000000
+mr 3804
+mr 38FF
+mr 3824
+mr 3800
+key 2 1 0
+key 2 2 1
+idle 35000000
+mr 3804
+mr 38FF
+mr 3824
+mr 3800
+key 2 2 0
+key 2 3 1
+idle 35000000
+mr 3804
+mr 38FF
+mr 3824
+mr 3800
+key 2 3 0
+key 2 4 1
+idle 35000000
+mr 3804
+mr 38FF
+mr 3824
+mr 3800
+key 2 4 0
+key 2 5 1
+idle 35000000
+mr 3804
+mr 38FF
+mr 3824
+mr 3800
+key 2 5 0
+key 2 6 1
+idle 35000000
+mr 3804
+mr 38FF
+mr 3824
+mr 3800
+key 2 6 0
+key 2 7 1
+idle 35000000
+mr 3804
+mr 38FF
+mr 3824
+mr 3800
+key 2 7 0
+key 3 0 1
+idle 35000000
+mr 3808
+mr 38FF
+mr 3848
+mr 3800
+key 3 0 0
+key 3 1 1
+idle 35000000
+mr 3808
+mr 38FF
+mr 3848
+mr 3800
+key 3 1 0
+key 3 2 1
+idle 35000000
+mr 3808
+mr 38FF
+mr 3848
+mr 3800
+key 3 2 0
+key 3 3 1
+idle 35000000
+mr 3808
+mr 38FF
+mr 3848
+mr 3800
+key 3 3 0
+key 3 4 1
+idle 35000000
+mr 3808
+mr 38FF
+mr 3848
+mr 3800
+key 3 4 0
+key 3 5 1
+idle 35000000
+mr 3808
+mr 38FF
+mr 3848
+mr 3800
+key 3 5 0
+key 3 6 1
+idle 35000000
+mr 3808
+mr 38FF
+mr 3848
+mr 3800
+key 3 6 0
+key 3 7 1
+idle 35000000
+mr 3808
+mr 38FF
+mr 3848
+mr 3800
+key 3 7 0
+key 4 0 1
+idle 35000000
+mr 3810
+mr 38FF
+mr 3890
+mr 3800
+key 4 0 0
+key 4 1 1
+idle 35000000
+mr 3810
+mr 38FF
+mr 3890
+mr 3800
+key 4 1 0
+key 4 2 1
+idle 35000000
+mr 3810
+mr 38FF
+mr 3890
+mr 3800
+key 4 2 0
+key 4 3 1
+idle 35000000
+mr 3810
+mr 38FF
+mr 3890
+mr 3800
+key 4 3 0
+key 4 4 1
+idle 35000000
+mr 3810
+mr 38FF
+mr 3890
+mr 3800
+key 4 4 0
+key 4 5 1
+idle 35000000
+mr 3810
+mr 38FF
+mr 3890
+mr 3800
+key 4 5 0
+key 4 6 1
+idle 35000000
+mr 3810
+mr 38FF
+mr 3890
+mr 3800
+key 4 6 0
+key 4 7 1
+idle 35000000
+mr 3810
+mr 38FF
+mr 3890
+mr 3800
+key 4 7 0
+key 5 0 1
+idle 35000000
+mr 3820
+mr 38FF
+mr 3821
+mr 3800
+key 5 0 0
+key 5 1 1
+idle 35000000
+mr 3820
+mr 38FF
+mr 3821
+mr 3800
+key 5 1 0
+key 5 2 1
+idle 35000000
+mr 3820
+mr 38FF
+mr 3821
+mr 3800
+key 5 2 0
+key 5 3 1
+idle 35000000
+mr 3820
+mr 38FF
+mr 3821
+mr 3800
+key 5 3 0
+key 5 4 1
+idle 35000000
+mr 3820
+mr 38FF
+mr 3821
+mr 3800
+key 5 4 0
+key 5 5 1
+idle 35000000
+mr 3820
+mr 38FF
+mr 3821
+mr 3800
+key 5 5 0
+key 5 6 1
+idle 35000000
+mr 3820
+mr 38FF
+mr 3821
+mr 3800
+key 5 6 0
+key 5 7 1
+idle 35000000
+mr 3820
+mr 38FF
+mr 3821
+mr 3800
+key 5 7 0
+key 6 0 1
+idle 35000000
+mr 3840
+mr 38FF
+mr 3842
+mr 3800
+key 6 0 0
+key 6 1 1
+idle 35000000
+mr 3840
+mr 38FF
+mr 3842
+mr 3800
+key 6 1 0
+key 6 2 1
+idle 35000000
+mr 3840
+mr 38FF
+mr 3842
+mr 3800
+key 6 2 0
+key 6 3 1
+idle 35000000
+mr 3840
+mr 38FF
+mr 3842
+mr 3800
+key 6 3 0
+key 6 4 1
+idle 35000000
+mr 3840
+mr 38FF
+mr 3842
+mr 3800
+key 6 4 0
+key 6 5 1
+idle 35000000
+mr 3840
+mr 38FF
+mr 3842
+mr 3800
+key 6 5 0
+key 6 6 1
+idle 35000000
+mr 3840
+mr 38FF
+mr 3842
+mr 3800
+key 6 6 0
+key 6 7 1
+idle 35000000
+mr 3840
+mr 38FF
+mr 3842
+mr 3800
+key 6 7 0
+key 7 0 1
+idle 35000000
+mr 3880
+mr 38FF
+mr 3884
+mr 3800
+key 7 0 0
+key 7 1 1
+idle 35000000
+mr 3880
+mr 38FF
+mr 3884
+mr 3800
+key 7 1 0
+key 7 2 1
+idle 35000000
+mr 3880
+mr 38FF
+mr 3884
+mr 3800
+key 7 2 0
+key 7 3 1
+idle 35000000
+mr 3880
+mr 38FF
+mr 3884
+mr 3800
+key 7 3 0
+key 7 4 1
+idle 35000000
+mr 3880
+mr 38FF
+mr 3884
+mr 3800
+key 7 4 0
+key 7 5 1
+idle 35000000
+mr 3880
+mr 38FF
+mr 3884
+mr 3800
+key 7 5 0
+key 7 6 1
+idle 35000000
+mr 3880
+mr 38FF
+mr 3884
+mr 3800
+key 7 6 0
+key 7 7 1
+idle 35000000
+mr 3880
+mr 38FF
+mr 3884
+mr 3800
+key 7 7 0
+key 0 0 1
+key 3 5 1
+key 7 7 1
+idle 35000000
+mr 3800
+mr 3801
+mr 3802
+mr 3803
+mr 3804
+mr 3805
+mr 3806
+mr 3807
+mr 3808
+mr 3809
+mr 380A
+mr 380B
+mr 380C
+mr 380D
+mr 380E
+mr 380F
+mr 3810
+mr 3811
+mr 3812
+mr 3813
+mr 3814
+mr 3815
+mr 3816
+mr 3817
+mr 3818
+mr 3819
+mr 381A
+mr 381B
+mr 381C
+mr 381D
+mr 381E
+mr 381F
+mr 3820
+mr 3821
+mr 3822
+mr 3823
+mr 3824
+mr 3825
+mr 3826
+mr 3827
+mr 3828
+mr 3829
+mr 382A
+mr 382B
+mr 382C
+mr 382D
+mr 382E
+mr 382F
+mr 3830
+mr 3831
+mr 3832
+mr 3833
+mr 3834
+mr 3835
+mr 3836
+mr 3837
+mr 3838
+mr 3839
+mr 383A
+mr 383B
+mr 383C
+mr 383D
+mr 383E
+mr 383F
+mr 3840
+mr 3841
+mr 3842
+mr 3843
+mr 3844
+mr 3845
+mr 3846
+mr 3847
+mr 3848
+mr 3849
+mr 384A
+mr 384B
+mr 384C
+mr 384D
+mr 384E
+mr 384F
+mr 3850
+mr 3851
+mr 3852
+mr 3853
+mr 3854
+mr 3855
+mr 3856
+mr 3857
+mr 3858
+mr 3859
+mr 385A
+mr 385B
+mr 385C
+mr 385D
+mr 385E
+mr 385F
+mr 3860
+mr 3861
+mr 3862
+mr 3863
+mr 3864
+mr 3865
+mr 3866
+mr 3867
+mr 3868
+mr 3869
+mr 386A
+mr 386B
+mr 386C
+mr 386D
+mr 386E
+mr 386F
+mr 3870
+mr 3871
+mr 3872
+mr 3873
+mr 3874
+mr 3875
+mr 3876
+mr 3877
+mr 3878
+mr 3879
+mr 387A
+mr 387B
+mr 387C
+mr 387D
+mr 387E
+mr 387F
+mr 3880
+mr 3881
+mr 3882
+mr 3883
+mr 3884
+mr 3885
+mr 3886
+mr 3887
+mr 3888
+mr 3889
+mr 388A
+mr 388B
+mr 388C
+mr 388D
+mr 388E
+mr 388F
+mr 3890
+mr 3891
+mr 3892
+mr 3893
+mr 3894
+mr 3895
+mr 3896
+mr 3897
+mr 3898
+mr 3899
+mr 389A
+mr 389B
+mr 389C
+mr 389D
+mr 389E
+mr 389F
+mr 38A0
+mr 38A1
+mr 38A2
+mr 38A3
+mr 38A4
+mr 38A5
+mr 38A6
+mr 38A7
+mr 38A8
+mr 38A9
+mr 38AA
+mr 38AB
+mr 38AC
+mr 38AD
+mr 38AE
+mr 38AF
+mr 38B0
+mr 38B1
+mr 38B2
+mr 38B3
+mr 38B4
+mr 38B5
+mr 38B6
+mr 38B7
+mr 38B8
+mr 38B9
+mr 38BA
+mr 38BB
+mr 38BC
+mr 38BD
+mr 38BE
+mr 38BF
+mr 38C0
+mr 38C1
+mr 38C2
+mr 38C3
+mr 38C4
+mr 38C5
+mr 38C6
+mr 38C7
+mr 38C8
+mr 38C9
+mr 38CA
+mr 38CB
+mr 38CC
+mr 38CD
+mr 38CE
+mr 38CF
+mr 38D0
+mr 38D1
+mr 38D2
+mr 38D3
+mr 38D4
+mr 38D5
+mr 38D6
+mr 38D7
+mr 38D8
+mr 38D9
+mr 38DA
+mr 38DB
+mr 38DC
+mr 38DD
+mr 38DE
+mr 38DF
+mr 38E0
+mr 38E1
+mr 38E2
+mr 38E3
+mr 38E4
+mr 38E5
+mr 38E6
+mr 38E7
+mr 38E8
+mr 38E9
+mr 38EA
+mr 38EB
+mr 38EC
+mr 38ED
+mr 38EE
+mr 38EF
+mr 38F0
+mr 38F1
+mr 38F2
+mr 38F3
+mr 38F4
+mr 38F5
+mr 38F6
+mr 38F7
+mr 38F8
+mr 38F9
+mr 38FA
+mr 38FB
+mr 38FC
+mr 38FD
+mr 38FE
+mr 38FF
+key 0 0 0
+key 3 5 0
+key 7 7 0
+idle 35000000
+ow E0 00
+ow E4 00
+idle 70000000
+state
+ow E0 04
+state
+poll 40000000 1000 m_irq cpu.m_irq_state
+ir EC
+idle 2000
+state
+poll 40000000 1000 m_irq cpu.m_irq_state
+ir EC
+idle 2000
+state
+poll 40000000 1000 m_irq cpu.m_irq_state
+ir EC
+idle 2000
+state
+poll 40000000 1000 m_irq cpu.m_irq_state
+ir EC
+idle 2000
+state
+poll 40000000 1000 m_irq cpu.m_irq_state
+ir EC
+idle 2000
+state
+poll 40000000 1000 m_irq cpu.m_irq_state
+ir EC
+idle 2000
+state
+poll 40000000 1000 m_irq cpu.m_irq_state
+ir EC
+idle 2000
+state
+poll 40000000 1000 m_irq cpu.m_irq_state
+ir EC
+idle 2000
+state
+ow E0 FF
+state
+ir E0
+ir E0
+ir EC
+ir E0
+idle 2000
+state
+ow E0 00
+poll 70000000 1000 m_irq cpu.m_irq_state
+ow E0 04
+state
+ir E0
+ir EC
+ir E0
+state
+ow E4 C0
+state
+ow F0 D8
+idle 200000
+state
+ir E4
+state
+ir E4
+ow F0 D0
+idle 200000
+ir E4
+ir F0
+state
+ow E4 00
+ow F0 D8
+idle 200000
+state
+ow E4 80
+state
+ir E4
+state
+ir F0
+idle 200000
+state
+ow F4 41
+state
+ow F4 01
+state
+ow F4 C1
+state
+ow F0 D8
+idle 200000
+state
+ow F4 41
+state
+ow F0 D0
+idle 200000
+ir F0
+ow F4 41
+state
+poll 3000000 1000 m_wait
+state
+ow F4 00
+state
+ow E4 40
+ow F4 01
+poll 4000000000 100000 m_nmi_data
+ir E4
+state

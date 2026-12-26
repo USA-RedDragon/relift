@@ -507,7 +507,6 @@ runtime/guests/ticalc	ticalc	Graphics: LCD
 runtime/guests/ticalc	ticalc	Input: keypad	
 runtime/guests/ticalc	ticalc	Hardware: link port and USB	
 runtime/guests/ticalc	ticalc	Hardware: memory, flash and timers	
-runtime/guests/trs80	trs80	Audio: cassette port and Model 4 sound	
 runtime/guests/trs80	trs80	Graphics: video and character generator	
 runtime/guests/trs80	trs80	Hardware: cassette, floppy, clock and memory maps	
 runtime/guests/trs80	trs80	Input: keyboard	

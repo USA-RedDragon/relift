@@ -1,0 +1,6 @@
+# machine trs80 variant halt args
+# cas 250
+tape
+ow FF 04
+poll 2600000000 2000 cass m_cassette_data
+state
