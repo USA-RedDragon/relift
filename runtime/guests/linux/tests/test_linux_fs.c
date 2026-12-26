@@ -1839,6 +1839,103 @@ TEST(a_guests_mounts_live_in_relifts_view_and_never_reach_the_host)
     CHECK_EQ(WEXITSTATUS(st), 0);
 #endif
 }
+/** @brief The mount flags a guest sets (noexec, nodev, nosuid) as the kernel enforces and reports them, in a child as the mount test runs: the answers a native program got in a user and mount namespace (oracle/mntflags.c). */
+static int guest_flags_child(t_scoped_dir *d)
+{
+    int bad = 0;
+#define EXPECT(cond)                                                    \
+    do {                                                                \
+        if (!(cond)) {                                                  \
+            fprintf(stderr, "  mount flags check failed: %s (line %d)\n", #cond, __LINE__); \
+            bad++;                                                      \
+        }                                                               \
+    } while (0)
+    rl_ctx *c = boot(d);
+    if (!c)
+        return 90;
+    const uint32_t ids[3] = { 0, 0, 0 };
+    lx_cred_seed(ids, ids, NULL, 0, true);
+    S4(c, NR_mkdirat, (uint64_t)-100, str(M, "t"), 0755, 0);
+    EXPECT(sys(c, NR_mount, str(M, "none"), str(M + 0x40, "t"), str(M + 0x80, "tmpfs"), 2 | 4 | 8, str(M + 0xc0, "size=1m")) == 0);
+    l_statfs sf;
+    EXPECT(S2(c, NR_statfs, str(M, "t"), M + 0x200) == 0);
+    memcpy(&sf, at(M + 0x200), sizeof sf);
+    EXPECT(sf.f_flags == 0x102e);
+    EXPECT(sf.f_type == 0x01021994);
+    int64_t f = gopen(c, "t/x", L_O_CREAT | L_O_RDWR);
+    EXPECT(f >= 0);
+    EXPECT(sys(c, NR_write, f, str(M + 0x100, "#!/bin/sh\n"), 10, 0, 0) == 10);
+    EXPECT(S2(c, NR_fstatfs, f, M + 0x200) == 0);
+    memcpy(&sf, at(M + 0x200), sizeof sf);
+    EXPECT(sf.f_flags == 0x102e);
+    EXPECT(S2(c, NR_statfs, str(M, "."), M + 0x200) == 0);
+    memcpy(&sf, at(M + 0x200), sizeof sf);
+    EXPECT(!(sf.f_flags & 8));
+    EXPECT(S4(c, NR_execve, str(M, "t/x"), 0, 0, 0) == -L_EACCES);
+    EXPECT(S4(c, NR_execve, str(M, "t/none"), 0, 0, 0) == -L_ENOENT);
+    EXPECT(sys6(c, NR_mmap, 0, 4096, 1 | 4, 2, f, 0) == -L_EPERM);
+    EXPECT(sys6(c, NR_mmap, 0, 4096, 1, 2, f, 0) > 0);
+    uint8_t sx[256];
+    memset(at(M + 0x400), 0, 256);
+    EXPECT(sys6(c, NR_statx, (uint64_t)-100, str(M, "t/x"), 0, 0x7ff, M + 0x400, 0) == 0);
+    memcpy(sx, at(M + 0x400), 256);
+    uint32_t mask;
+    uint64_t old_id, uniq_id, parent_id;
+    memcpy(&mask, sx, 4);
+    memcpy(&old_id, sx + 144, 8);
+    EXPECT((mask & 0x1000) && !(mask & 0x4000));
+    EXPECT(old_id > 0 && old_id < 0x80000000u);
+    EXPECT(sys6(c, NR_statx, (uint64_t)-100, str(M, "t/x"), 0, 0x5000, M + 0x400, 0) == 0);
+    memcpy(sx, at(M + 0x400), 256);
+    memcpy(&mask, sx, 4);
+    memcpy(&uniq_id, sx + 144, 8);
+    EXPECT((mask & 0x4000) && !(mask & 0x1000));
+    EXPECT(uniq_id > 0x80000000ull);
+    EXPECT(sys6(c, NR_statx, f, str(M, ""), 0x1000, 0x1000, M + 0x400, 0) == 0);
+    memcpy(sx, at(M + 0x400), 256);
+    uint64_t fd_id;
+    memcpy(&fd_id, sx + 144, 8);
+    EXPECT(fd_id == old_id);
+    EXPECT(sys6(c, NR_statx, (uint64_t)-100, str(M, "."), 0, 0x1000, M + 0x400, 0) == 0);
+    memcpy(sx, at(M + 0x400), 256);
+    memcpy(&parent_id, sx + 144, 8);
+    EXPECT(parent_id != old_id);
+#if !defined(_WIN32)
+    int64_t n = gopen(c, "t/n", L_O_CREAT | L_O_WRONLY);
+    S1(c, NR_close, n);
+    EXPECT(sys(c, NR_mount, str(M, "/dev/null"), str(M + 0x40, "t/n"), 0, 0x1000, 0) == 0);
+    n = gopen(c, "t/n", L_O_RDWR);
+    EXPECT(n >= 0);
+    S1(c, NR_close, n);
+    EXPECT(sys(c, NR_mount, 0, str(M + 0x40, "t/n"), 0, 0x20 | 0x1000 | 4, 0) == 0);
+    EXPECT(gopen(c, "t/n", L_O_RDWR) == -L_EACCES);
+    EXPECT(gopen(c, "t/n", L_O_RDONLY) == -L_EACCES);
+    EXPECT(S2(c, NR_umount2, str(M, "t/n"), 0) == 0);
+#endif
+    S1(c, NR_close, f);
+    EXPECT(S2(c, NR_umount2, str(M, "t"), 0) == 0);
+#undef EXPECT
+    return bad;
+}
+
+TEST(a_guests_noexec_nodev_and_nosuid_mounts_refuse_and_report_as_the_kernel_does)
+{
+    T_SCOPED_DIR(d);
+#if defined(_WIN32)
+    CHECK_EQ(guest_flags_child(&d), 0);
+#else
+    fflush(NULL);
+    pid_t p = fork();
+    if (p == 0)
+        _exit(guest_flags_child(&d));
+    CHECK(p > 0);
+    int st = 0;
+    CHECK_EQ(waitpid(p, &st, 0), p);
+    CHECK(WIFEXITED(st));
+    CHECK_EQ(WEXITSTATUS(st), 0);
+#endif
+}
+
 TEST(stat_of_a_deep_path_without_mounts_bench)
 {
     T_SCOPED_DIR(d);

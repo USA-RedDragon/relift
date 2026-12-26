@@ -428,7 +428,7 @@ int64_t lx_mnt_map(const char *guest, char *out, size_t cap, lx_mnt_hit *hit)
         return copy(out, cap, guest) ? 0 : -L_ENAMETOOLONG;
     }
     const mnt_ent *e = &T->e[i];
-    *hit = (lx_mnt_hit){ .id = e->id, .flags = effective(e), .kind = e->kind };
+    *hit = (lx_mnt_hit){ .id = e->id, .old = e->old, .flags = effective(e), .kind = e->kind };
     size_t plen = strlen(e->point);
     const char *rest = plen == 1 ? guest : guest + plen;
     bool host_root = e->backing[0] == '/' && !e->backing[1];
@@ -494,6 +494,26 @@ int64_t lx_mnt_write_ok(void)
     if (!lx_mnt_active())
         return 0;
     return (g_last.flags & LX_MS_RDONLY) ? -L_EROFS : 0;
+}
+
+int64_t lx_mnt_exec_ok(void) { return lx_mnt_active() && (g_last.flags & LX_MS_NOEXEC) ? -L_EACCES : 0; }
+
+int64_t lx_mnt_dev_ok(void) { return lx_mnt_active() && (g_last.flags & LX_MS_NODEV) ? -L_EACCES : 0; }
+
+bool lx_mnt_fd_hit(int h, lx_mnt_hit *hit)
+{
+    char host[PATH_CAP], guest[PATH_CAP], back[PATH_CAP];
+    if (!lx_mnt_active() || h < 0 || hio_fd_path(h, host, sizeof host) < 0 || !lx_mnt_guest_name(host, guest, sizeof guest))
+        return false;
+    return lx_mnt_map(guest, back, sizeof back, hit) == 0 && hit->id != 0;
+}
+
+int64_t lx_mnt_st_flags(const lx_mnt_hit *hit)
+{
+    enum { ST_VALID = 0x20, ST_RELATIME = 4096 };
+    uint32_t f = hit->flags;
+    int64_t st = ST_VALID | (f & (LX_MS_RDONLY | LX_MS_NOSUID | LX_MS_NODEV | LX_MS_NOEXEC | LX_MS_NOATIME | LX_MS_NODIRATIME));
+    return (f & (LX_MS_NOATIME | LX_MS_STRICTATIME)) ? st : st | ST_RELATIME;
 }
 
 /** @brief Whether a guest descriptor or the working directory is at or below the mount (the kernel's busy check): writers_only counts only descriptors open for writing. The backing is named as the host names an open descriptor's path, so the two compare whatever spelling the backing was made with (separators, links). Under the lock. */

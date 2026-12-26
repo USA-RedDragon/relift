@@ -36,6 +36,7 @@ enum {
 /** @brief What a lookup through the table found: the mount and its effective flags (the mount's and its file system's). */
 typedef struct lx_mnt_hit {
     uint64_t id;
+    uint32_t old;
     uint32_t flags;
     uint8_t kind;
 } lx_mnt_hit;
@@ -57,6 +58,12 @@ void lx_mnt_exit(void);
 /** @brief The host path of absolute normalized guest path guest through the deepest mount covering it, and that mount in *hit: 0 or -ENAMETOOLONG. */
 int64_t lx_mnt_map(const char *guest, char *out, size_t cap, lx_mnt_hit *hit);
 
+/** @brief The mount that holds the file open on host descriptor h, in *hit: false when the table is off or no mount holds it. */
+bool lx_mnt_fd_hit(int h, lx_mnt_hit *hit);
+
+/** @brief statfs's f_flags for a mount: ST_VALID and the mount's ST_ flags (RDONLY, NOSUID, NODEV, NOEXEC, NOATIME, NODIRATIME, RELATIME), as the kernel's flags_by_mnt; relatime is the default unless the mount is noatime or strictatime, as mountinfo shows it. */
+int64_t lx_mnt_st_flags(const lx_mnt_hit *hit);
+
 /** @brief The guest path of host path host (the deepest backing that holds it), or false when no mount holds it. */
 bool lx_mnt_guest_name(const char *host, char *out, size_t cap);
 
@@ -74,6 +81,12 @@ void lx_mnt_note(const lx_mnt_hit *hit);
 
 /** @brief -EROFS when the last lookup ended in a read-only mount, else 0. */
 int64_t lx_mnt_write_ok(void);
+
+/** @brief Whether the last path resolved on this thread may run a program: -EACCES on a noexec mount (path_noexec), else 0. */
+int64_t lx_mnt_exec_ok(void);
+
+/** @brief Whether a device node at the last path resolved on this thread may be opened: -EACCES on a nodev mount (may_open), else 0. */
+int64_t lx_mnt_dev_ok(void);
 
 /** @brief The mount(2) operations on guest paths, after sys_mount.c's argument checks and privilege: 0 or the kernel's -errno. */
 int64_t lx_mnt_bind(const char *src, const char *dst, bool rec, bool dst_dir, bool src_dir);

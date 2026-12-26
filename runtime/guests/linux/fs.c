@@ -1196,6 +1196,12 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
     rc = host_path(path, hp, sizeof hp, !(flags & L_O_NOFOLLOW) && (flags & (L_O_CREAT | L_O_EXCL)) != (L_O_CREAT | L_O_EXCL));
     if (rc < 0)
         return rc;
+    if (lx_mnt_dev_ok() < 0) {
+        l_stat st;
+        uint32_t t = hio_stat(dir, hp, (flags & L_O_NOFOLLOW) != 0, &st) == 0 ? (st.st_mode & L_S_IFMT) : 0;
+        if (t == L_S_IFCHR || t == L_S_IFBLK)
+            return -L_EACCES;
+    }
     if (lx_mnt_write_ok() < 0) {
         l_stat st;
         bool exists = hio_stat(dir, hp, (flags & L_O_NOFOLLOW) != 0, &st) == 0;
@@ -1674,6 +1680,9 @@ static uint32_t dev_minor(uint64_t d) { return (uint32_t)((d & 0xff) | ((d >> 12
 /** @brief The field layout of struct statx, 256 bytes: the header, four timestamps, the device numbers, the mount id and the spare words. */
 #define STATX_LAYOUT "2wq3w2h4qq2wq2wq2wq2w4wq2w12q"
 
+/** @brief statx's mount id bits: the old-style id, or the unique 64-bit one when it was asked for. */
+enum { STATX_MNT_ID = 0x1000, STATX_MNT_ID_UNIQUE = 0x4000 };
+
 static void put32(uint8_t *b, size_t o, uint32_t v) { memcpy(b + o, &v, 4); }
 static void put64(uint8_t *b, size_t o, uint64_t v) { memcpy(b + o, &v, 8); }
 
@@ -1688,12 +1697,28 @@ static int64_t sys_statx(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)c;
     (void)mem;
     l_stat st;
+    lx_mnt_hit hit = { 0 };
+    lx_mnt_note(&hit);
     int64_t rc = stat_of((int64_t)(int32_t)a[0], a[1], a[2], &st);
     if (rc < 0)
         return rc;
+    if (lx_mnt_active()) {
+        char p[2];
+        int h = lx_host_fd((int)(int32_t)a[0]);
+        if ((a[2] & L_AT_EMPTY_PATH) && (!a[1] || (lx_get(p, a[1], 1) && !p[0])) && h >= 0)
+            lx_mnt_fd_hit(h, &hit);
+        else
+            hit = lx_mnt_last();
+    }
     uint8_t x[256];
     memset(x, 0, sizeof x);
-    put32(x, 0, 0x7ffu);
+    uint32_t mask = 0x7ffu;
+    if (hit.id) {
+        bool unique = ((uint32_t)a[3] & STATX_MNT_ID_UNIQUE) != 0;
+        mask |= unique ? STATX_MNT_ID_UNIQUE : STATX_MNT_ID;
+        put64(x, 144, unique ? hit.id : hit.old);
+    }
+    put32(x, 0, mask);
     put32(x, 4, (uint32_t)st.st_blksize);
     put32(x, 16, st.st_nlink);
     put32(x, 20, st.st_uid);
@@ -2041,6 +2066,17 @@ static int64_t sys_mknodat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     }
 }
 
+/** @brief statfs answers for a file on a guest mount: the flags are the mount's (flags_by_mnt), and a tmpfs reports TMPFS_MAGIC whatever file system holds its backing. A path the table does not cover keeps the host's answer. */
+static int64_t statfs_from_table(l_statfs *st, const lx_mnt_hit *hit)
+{
+    if (!lx_mnt_active() || !hit->id)
+        return 0;
+    st->f_flags = lx_mnt_st_flags(hit);
+    if (hit->kind == LX_MNT_TMPFS)
+        st->f_type = 0x01021994;
+    return 0;
+}
+
 /** @brief The field layout of l_statfs, 120 bytes. */
 #define STATFS_LAYOUT "7q2w7q"
 
@@ -2052,14 +2088,21 @@ int64_t lx_statfs_path(uint64_t addr, l_statfs *st)
         strcpy(path, "/");
     if (rc == 0)
         rc = host_path(path, hp, sizeof hp, true);
-    return rc < 0 ? rc : hio_statfs(-1, hp, st);
+    if (rc < 0)
+        return rc;
+    lx_mnt_hit hit = lx_mnt_last();
+    rc = hio_statfs(-1, hp, st);
+    return rc < 0 ? rc : statfs_from_table(st, &hit);
 }
 
 int64_t lx_statfs_fd(int fd, l_statfs *st)
 {
     int h = lx_host_fd(fd);
-    if (h >= 0)
-        return hio_statfs(h, NULL, st);
+    if (h >= 0) {
+        int64_t rc = hio_statfs(h, NULL, st);
+        lx_mnt_hit hit;
+        return rc < 0 || !lx_mnt_fd_hit(h, &hit) ? rc : statfs_from_table(st, &hit);
+    }
     if (lx_virt_fd(fd) || lx_vdir_fd(fd))
         return hio_statfs(-1, "/", st);
     return -L_EBADF;

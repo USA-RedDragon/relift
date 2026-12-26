@@ -9,6 +9,7 @@
 #include "hostio.h"
 #include "linux_priv.h"
 #include "lxmisc.h"
+#include "mnt.h"
 
 #include <errno.h>
 #include <string.h>
@@ -256,6 +257,9 @@ int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     if (len > lx.vm.size)
         return -L_ENOMEM;
+    lx_mnt_hit hit;
+    if (!(flags & L_MAP_ANONYMOUS) && (prot & L_PROT_EXEC) && lx_mnt_fd_hit(lx_host_fd(fd), &hit) && (hit.flags & LX_MS_NOEXEC))
+        return -L_EPERM;
     if (exec_refused(c, prot))
         return LX_PENDING;
     uint64_t size = lx_page_up(len);

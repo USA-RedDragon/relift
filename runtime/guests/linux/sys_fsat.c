@@ -13,6 +13,7 @@
 #include "hostfs2.h"
 #include "hostfsat.h"
 #include "linux_priv.h"
+#include "mnt.h"
 #include "sys_proc.h"
 
 #include "gorder.h"
@@ -413,6 +414,7 @@ static int64_t sys_name_to_handle_at(rl_ctx *c, uint8_t *mem, const uint64_t a[6
         return -L_EINVAL;
     at_target t;
     bool follow = (flags & AT_FOLLOW) != 0;
+    lx_mnt_note(&(lx_mnt_hit){ 0 });
     int64_t rc = resolve((int32_t)a[0], a[1], flags, follow, &t);
     if (rc < 0)
         return rc;
@@ -433,7 +435,10 @@ static int64_t sys_name_to_handle_at(rl_ctx *c, uint8_t *mem, const uint64_t a[6
     }
     bool unique = (flags & AT_HANDLE_MNT_ID_UNIQUE) != 0;
     uint64_t mnt;
-    if (hfa_mnt_id(t.fd, t.path, follow, unique, &mnt) < 0)
+    lx_mnt_hit hit = lx_mnt_last();
+    if (lx_mnt_active() && (t.fd >= 0 ? lx_mnt_fd_hit(t.fd, &hit) : hit.id != 0))
+        mnt = unique ? hit.id : hit.old;
+    else if (hfa_mnt_id(t.fd, t.path, follow, unique, &mnt) < 0)
         mnt = fallback_mnt_id(unique);
     bool fits = bytes >= HANDLE_BYTES;
     uint8_t h[8 + HANDLE_BYTES];

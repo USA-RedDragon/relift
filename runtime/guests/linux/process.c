@@ -310,6 +310,8 @@ static int64_t sys_execve(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             return rc;
         if (!hio_realpath(hp, real, sizeof real))
             return -L_ENOENT;
+        if ((rc = lx_mnt_exec_ok()) < 0)
+            return rc;
     }
     if (!g_prog[0] || !g_self[0] || strcmp(real, g_prog) != 0) {
         rl_log(RL_LOG_WARN, "linux", "execve of %s: only the program itself (%s) runs here; ENOENT", path,
