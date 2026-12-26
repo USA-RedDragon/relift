@@ -30,7 +30,7 @@ impl Config {
         DriverConfig {
             nmi: self.nmi,
             irq: self.console != Console::Cv,
-            budget: self.budget,
+            budget: Some(self.budget),
             join_reset,
         }
     }

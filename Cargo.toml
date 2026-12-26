@@ -154,6 +154,7 @@ relift-supervision-analyze = { path = "guests/supervision/analyze" }
 relift-supervision = { path = "guests/supervision/guest" }
 relift-supervision-stage = { path = "guests/supervision/stage" }
 relift-ql-formats = { path = "guests/ql/formats" }
+relift-ticalc-analyze = { path = "guests/ticalc/analyze" }
 relift-ticalc-formats = { path = "guests/ticalc/formats" }
 relift-nes-formats = { path = "guests/nes/formats" }
 relift-sms = { path = "guests/sms/guest" }

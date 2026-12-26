@@ -27,7 +27,7 @@ const WORD_FORK_MAX: usize = 32;
 #[derive(Debug)]
 pub(crate) enum Need {
     Fork(Src, Vec<u32>),
-    Word(u16, Vec<u32>),
+    Word([u16; 2], Vec<u32>),
     Split(Src, Vec<u32>),
 }
 
@@ -54,6 +54,7 @@ pub(crate) struct Done {
     pub lost_store: bool,
     pub dead: bool,
     pub hint: Option<Need>,
+    pub touch: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -263,6 +264,7 @@ fn merge(a: Done, b: Done) -> Option<Done> {
         lost_store: a.lost_store || b.lost_store,
         dead: a.dead || b.dead,
         hint: None,
+        touch: a.touch || b.touch,
     })
 }
 
@@ -276,6 +278,12 @@ fn run_once(img: &dyn Machine, facts: &Facts, block: &Block, st: &State) -> Resu
     let mut lost_store = false;
     let mut dead = false;
     let mut hint: Option<Need> = None;
+    let mut touch = false;
+    let guarded = |at: u16, s: &State| -> bool {
+        block.exit.flow != Flow::Return
+            && s.guard
+                .is_some_and(|g| s.in_ram(at) && g.contains(&s.ram_cell(at)))
+    };
     let mut last_store: Option<(u16, Abs)> = None;
     let k = |a: Abs| V {
         a,
@@ -425,6 +433,7 @@ fn run_once(img: &dyn Machine, facts: &Facts, block: &Block, st: &State) -> Resu
                 let n = w.bytes().unwrap_or(1);
                 match av.a {
                     Abs::K(a) => {
+                        touch |= (0..n).any(|i| guarded((a as u16).wrapping_add(i as u16), &out));
                         let v = load(img, facts, &out, a as u16, n, *endian, &mut reads)?;
                         for i in 0..n {
                             if let Some(b) = img.read_select((a as u16).wrapping_add(i as u16)) {
@@ -484,6 +493,7 @@ fn run_once(img: &dyn Machine, facts: &Facts, block: &Block, st: &State) -> Resu
                             } else {
                                 bv
                             };
+                            touch |= guarded(at, &out);
                             store_byte(img, &mut out, at, &bv, &mut stores);
                             if out.in_ram(at) {
                                 let c = out.ram_cell(at);
@@ -512,12 +522,17 @@ fn run_once(img: &dyn Machine, facts: &Facts, block: &Block, st: &State) -> Resu
                 k(Abs::T)
             }
             Op::Intrinsic(call) if matches!(call.name, PORT_IN | PORT_OUT) => {
-                let port = call
-                    .args
-                    .first()
-                    .map(|x| val::extract(&get(x).a, 0, Width::W8))
-                    .as_ref()
-                    .and_then(Abs::k);
+                let low = |x: &relift_ir::Value| val::extract(&get(x).a, 0, Width::W8).k();
+                let port = call.args.first().and_then(|x| {
+                    low(x).or_else(|| match block.insts.get(x.index())?.op {
+                        Op::Concat(_, lo)
+                            if img.port_low_byte() && op_width(block, &lo).bits() >= 8 =>
+                        {
+                            low(&lo)
+                        }
+                        _ => None,
+                    })
+                });
                 let reg = port.and_then(|p| img.port_reg(p as u8));
                 match (call.name, reg, call.args.get(1)) {
                     (PORT_OUT, Some(reg), Some(x)) => {
@@ -529,8 +544,22 @@ fn run_once(img: &dyn Machine, facts: &Facts, block: &Block, st: &State) -> Resu
                         }
                         let v = if x.a.k().is_some() { x.a } else { Abs::T };
                         match reg {
-                            MapperReg::Bank(s) => out.banks[s] = v,
-                            MapperReg::Control => out.ctl = v,
+                            MapperReg::Bank(s) => {
+                                out.banks[s] = v;
+                                out.note_bank(s);
+                            }
+                            MapperReg::Control => {
+                                out.ctl = v;
+                                out.note_bank(4);
+                            }
+                        }
+                        k(Abs::T)
+                    }
+                    (PORT_OUT, None, _) if img.port_low_byte() && port.is_none() => {
+                        out.banks = [Abs::T, Abs::T, Abs::T, Abs::T];
+                        out.ctl = Abs::T;
+                        for slot in 0..=4 {
+                            out.note_bank(slot);
                         }
                         k(Abs::T)
                     }
@@ -566,6 +595,14 @@ fn run_once(img: &dyn Machine, facts: &Facts, block: &Block, st: &State) -> Resu
                 }
             }
         }
+    }
+    if lost_store && !out.code_cells.is_empty() {
+        out.code_cells = Default::default();
+    }
+    if out.eff.is_some() {
+        let set: Vec<usize> = writes.iter().map(|(r, _)| r.index()).collect();
+        let cells: Vec<u16> = stores.iter().map(|s: &(u16, Abs, bool)| s.0).collect();
+        out.note(&set, &cells, lost_store);
     }
     for (r, v) in writes {
         out.regs[r.index()] = v.a;
@@ -619,6 +656,7 @@ fn run_once(img: &dyn Machine, facts: &Facts, block: &Block, st: &State) -> Resu
         lost_store,
         dead,
         hint,
+        touch,
     })
 }
 
@@ -646,14 +684,29 @@ fn load(
             Byte::Value(v) => Abs::K(u32::from(v)),
             Byte::Ram(c) => {
                 if !st.ram.contains_key(c) {
-                    for lo in [c, c.wrapping_sub(1)] {
-                        if facts.words.contains_key(&lo)
-                            && !st.ram.contains_key(lo)
-                            && !st.ram.contains_key(lo.wrapping_add(1))
+                    for delta in [0, 1] {
+                        let lo = c.wrapping_sub(delta);
+                        let check_hi = lo.wrapping_add(1);
+                        if !facts.words.contains_key(&lo) {
+                            continue;
+                        }
+                        let hi = if img.static_copies() {
+                            let word_at = at.wrapping_sub(delta);
+                            if img.locate(st, word_at) != Byte::Ram(lo)
+                                || img.locate(st, word_at.wrapping_add(1)) != Byte::Ram(check_hi)
+                            {
+                                continue;
+                            }
+                            check_hi
+                        } else {
+                            st.ram_cell(check_hi)
+                        };
+                        if !st.ram.contains_key(lo)
+                            && !st.ram.contains_key(check_hi)
                             && facts.cells.get(&c).is_some_and(Abs::is_set)
-                            && let Some(ws) = word_values(facts, lo, st)
+                            && let Some(ws) = word_values(facts, lo, hi)
                         {
-                            return Err(Need::Word(lo, ws));
+                            return Err(Need::Word([lo, hi], ws));
                         }
                     }
                 }
@@ -686,9 +739,8 @@ fn load(
     })
 }
 
-fn word_values(facts: &Facts, lo: u16, st: &State) -> Option<Vec<u32>> {
+fn word_values(facts: &Facts, lo: u16, hi: u16) -> Option<Vec<u32>> {
     let mut out = facts.words.get(&lo)?.elems()?;
-    let hi = st.ram_cell(lo.wrapping_add(1));
     let all = |c: u16| facts.cells.get(&c).and_then(Abs::elems);
     let only = |c: u16| facts.bytes.get(&c).map(Abs::elems);
     let mut pairs = |l: Vec<u32>, h: Vec<u32>| -> Option<()> {
@@ -722,13 +774,22 @@ fn store_byte(
 ) {
     if let Some(reg) = img.mapper_write(st, at) {
         match reg {
-            MapperReg::Bank(s) => st.banks[s] = v.a.clone(),
-            MapperReg::Control => st.ctl = v.a.clone(),
+            MapperReg::Bank(s) => {
+                st.banks[s] = v.a.clone();
+                st.note_bank(s);
+            }
+            MapperReg::Control => {
+                st.ctl = v.a.clone();
+                st.note_bank(4);
+            }
         }
     }
     if st.in_ram(at) {
         let c = st.ram_cell(at);
         st.ram.insert(c, v.a.clone());
+        if st.code_cells.contains(&c) {
+            std::rc::Rc::make_mut(&mut st.code_cells).remove(&c);
+        }
         if v.a != Abs::B {
             stores.push((c, v.a.clone(), false));
         }

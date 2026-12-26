@@ -1,0 +1,28 @@
+[package]
+name = "relift-ticalc-analyze"
+description = "Discovers the code of a Z80 TI calculator OS image from reset, following the flash and RAM pages ports 5, 6 and 7 select"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cpu-z80-analyze = { workspace = true }
+relift-ticalc-formats = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+relift-cpu-z80 = { workspace = true }
+relift-emit = { workspace = true }
+relift-ir = { workspace = true }
+relift-proc = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

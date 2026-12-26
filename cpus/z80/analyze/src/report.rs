@@ -38,6 +38,15 @@ pub enum UnresolvedKind {
     BankUnknown,
     RamUnknown,
     CartRam,
+    /// Code in RAM that no block copy from code wrote.
+    RamUnwritten,
+    /// A return from an interrupt handler after it loaded the stack pointer
+    /// from memory: a switch to another thread's stack.
+    StackSwitch,
+    /// A jump into a shared epilogue whose `inc sp` and pops do not unwind
+    /// the function's frame to its return address: at run time it returns
+    /// into another frame.
+    StackImbalance,
 }
 
 impl UnresolvedKind {
@@ -50,6 +59,9 @@ impl UnresolvedKind {
             UnresolvedKind::BankUnknown => "bank-unknown",
             UnresolvedKind::RamUnknown => "ram-unknown",
             UnresolvedKind::CartRam => "cart-ram",
+            UnresolvedKind::RamUnwritten => "ram-unwritten",
+            UnresolvedKind::StackSwitch => "stack-switch",
+            UnresolvedKind::StackImbalance => "stack-imbalance",
         }
     }
 }
@@ -65,6 +77,9 @@ pub struct Stats {
 #[derive(Clone, Debug, Default)]
 pub struct Report {
     pub instructions: BTreeMap<Loc, u8>,
+    /// Concrete encodings for a machine with copied code. A flash instruction
+    /// may have multiple encodings when it spans a mapper window boundary.
+    pub encodings: BTreeMap<Loc, BTreeSet<Vec<u8>>>,
     pub entries: BTreeSet<Loc>,
     pub unresolved: BTreeMap<Loc, BTreeSet<UnresolvedKind>>,
     pub assumed_returns: BTreeSet<Loc>,

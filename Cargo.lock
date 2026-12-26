@@ -5055,6 +5055,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-ticalc-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-cpu-z80",
+ "relift-cpu-z80-analyze",
+ "relift-emit",
+ "relift-ir",
+ "relift-proc",
+ "relift-ticalc-formats",
+]
+
+[[package]]
 name = "relift-ticalc-formats"
 version = "0.0.0"
 

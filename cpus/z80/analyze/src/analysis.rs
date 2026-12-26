@@ -7,7 +7,7 @@ use relift_ir::{Block, Flow, IoMap, dce, simplify};
 use crate::eval::{self, Done, Exit, Facts, Need, Src, force, read_cell};
 use crate::image::{Byte, Machine};
 use crate::report::{CodeSrc, Loc, Report, UnresolvedKind};
-use crate::state::{Frame, Key, State, TAG_LIFE};
+use crate::state::{Effects, Frame, Key, State, TAG_LIFE};
 
 use crate::val::Abs;
 
@@ -25,7 +25,7 @@ const SHADOW_MAX: usize = 16;
 pub struct Config {
     pub nmi: bool,
     pub irq: bool,
-    pub budget: u64,
+    pub budget: Option<u64>,
     pub join_reset: bool,
 }
 
@@ -36,7 +36,7 @@ pub fn analyze_machine<'a>(machine: Box<dyn Machine + 'a>, config: Config) -> Re
     if config.join_reset {
         d.insert(d.reset());
     } else {
-        d.work.push_back(Work::Path(d.reset()));
+        d.work.push_back(Work::Path(Box::new(d.reset())));
     }
     d.run();
     d.report.stats.keys = d.keys.len();
@@ -61,7 +61,7 @@ enum Fetch {
 }
 
 enum Work {
-    Path(State),
+    Path(Box<State>),
     Root(Mapping, Entry),
 }
 
@@ -70,6 +70,22 @@ struct Slot {
     states: Vec<State>,
     widened: Option<State>,
 }
+
+/// A function analysed once per entry state for all its callers.
+struct Sum {
+    entry: u16,
+    callers: Vec<State>,
+    returns: Vec<State>,
+    inline: bool,
+}
+
+/// The context of an interrupt handler's path: its stack is keyed from the
+/// handler's entry.
+const IRQ_CTX: u32 = u32::MAX - 1;
+
+/// The context of a top-level path after an `ld sp,nn`: its stack is keyed
+/// from that load, as a callee's is from its entry.
+const TOP_CTX: u32 = u32::MAX - 2;
 
 struct Trail {
     pre: State,
@@ -90,6 +106,8 @@ struct Driver<'a> {
     irq_in: HashMap<Mapping, State>,
     nmi_in: HashMap<Mapping, State>,
     code_forks: HashSet<(u16, u32)>,
+    sums: Vec<Sum>,
+    sum_of: HashMap<Key, u32>,
     report: Report,
 }
 
@@ -118,6 +136,8 @@ impl<'a> Driver<'a> {
             irq_in: HashMap::new(),
             nmi_in: HashMap::new(),
             code_forks: HashSet::new(),
+            sums: Vec::new(),
+            sum_of: HashMap::new(),
             report: Report::default(),
         }
     }
@@ -152,13 +172,17 @@ impl<'a> Driver<'a> {
 
     fn drain(&mut self) {
         while let Some(w) = self.work.pop_front() {
-            if self.report.stats.steps >= self.config.budget {
+            if self
+                .config
+                .budget
+                .is_some_and(|budget| self.report.stats.steps >= budget)
+            {
                 self.report.stats.truncated = true;
                 return;
             }
             self.report.stats.runs += 1;
             match w {
-                Work::Path(s) => self.path(s),
+                Work::Path(s) => self.path(*s),
                 Work::Root(m, e) => self.root(m, e),
             }
         }
@@ -193,8 +217,18 @@ impl<'a> Driver<'a> {
                 Byte::Bios(off) => Some(self.img.bios_byte(off)),
                 Byte::Value(v) => Some(v),
                 Byte::Ram(c) => {
+                    if self.img.static_copies() && !st.code_cells.contains(&c) {
+                        if i == 0 {
+                            return Err(Some(Fetch::Open(UnresolvedKind::RamUnwritten)));
+                        }
+                        break;
+                    }
                     let mut scratch = Vec::new();
-                    let v = read_cell(st, &self.facts, c, &mut scratch);
+                    let v = if self.img.static_copies() {
+                        st.ram.get(c).cloned().unwrap_or(Abs::T)
+                    } else {
+                        read_cell(st, &self.facts, c, &mut scratch)
+                    };
                     if i == 0 && v == Abs::B {
                         return Err(None);
                     }
@@ -217,7 +251,11 @@ impl<'a> Driver<'a> {
         if bytes.is_empty() {
             return Err(Some(Fetch::Open(match first {
                 Byte::Ram(_) => UnresolvedKind::RamUnknown,
-                Byte::Unknown if st.pc >= 0x8000 && st.banks[2].k().is_some() => {
+                Byte::Unknown
+                    if !self.img.static_copies()
+                        && st.pc >= 0x8000
+                        && st.banks[2].k().is_some() =>
+                {
                     UnresolvedKind::CartRam
                 }
                 _ => UnresolvedKind::BankUnknown,
@@ -246,6 +284,21 @@ impl<'a> Driver<'a> {
 
     fn assume_return(&mut self, st: &State) {
         let Some(f) = st.calls.last().copied() else {
+            if st.ctx != 0 {
+                let mut r = st.clone();
+                for (i, v) in r.regs.iter_mut().enumerate() {
+                    let keep = [regs::IX, regs::IY, regs::IFF1, regs::IFF2, regs::IM]
+                        .iter()
+                        .any(|k| k.index() == i);
+                    if !keep {
+                        *v = Abs::T;
+                    }
+                }
+                let all: Vec<usize> = (0..r.regs.len()).collect();
+                r.note(&all, &[], false);
+                r.regs[regs::SP.index()] = Abs::K(u32::from(st.base.wrapping_add(2)));
+                self.return_to_callers(r);
+            }
             return;
         };
         let mut s = st.clone();
@@ -268,14 +321,180 @@ impl<'a> Driver<'a> {
         self.insert(s);
     }
 
-    fn insert(&mut self, s: State) {
+    fn enter(&mut self, caller: &State, t: u16, f: Frame) -> Option<State> {
+        let mut e = caller.clone();
+        e.pc = t;
+        e.calls.clear();
+        e.base = f.sp;
+        e.ctx = u32::MAX;
+        e.irq_sp = None;
+        let stack = [e.ram_cell(f.sp), e.ram_cell(f.sp.wrapping_add(1))];
+        e.guard = Some(stack);
+        for c in stack {
+            e.ram.insert(c, Abs::T);
+            Rc::make_mut(&mut e.code_cells).remove(&c);
+        }
+        e.eff = Some(Rc::new(Effects::default()));
+        let n = self.sums.len() as u32 + 1;
+        let id = *self.sum_of.entry(e.key()).or_insert(n);
+        if id == n {
+            self.sums.push(Sum {
+                entry: t,
+                callers: Vec::new(),
+                returns: Vec::new(),
+                inline: false,
+            });
+        }
+        let sum = &mut self.sums[id as usize - 1];
+        if sum.inline {
+            return None;
+        }
+        let mut c = caller.clone();
+        c.pc = f.ret;
+        if !sum.callers.contains(&c) {
+            sum.callers.push(c.clone());
+            let rets = sum.returns.clone();
+            for r in rets {
+                let s = Self::resume(&c, &r);
+                self.insert(s);
+            }
+        }
+        e.ctx = id;
+        Some(e)
+    }
+
+    fn paged_seed(&mut self, s: &State, bytes: &[u8]) {
+        let Some(p) = self.img.paged_call(s, s.pc, bytes) else {
+            return;
+        };
+        let mut e = self.reset();
+        e.banks = s.banks.clone();
+        e.banks[p.slot] = Abs::K(p.bank);
+        e.ctl = s.ctl.clone();
+        e.regs.fill(Abs::T);
+        e.pc = p.target;
+        if let Some(l) = self.loc_at(&e, e.pc) {
+            self.report.entries.insert(l);
+        }
+        self.insert(e);
+    }
+
+    /// The caller `c` (at its return address, SP below the return
+    /// address) after its callee returned in state `r`.
+    fn resume(c: &State, r: &State) -> State {
+        let mut s = c.clone();
+        let eff = r.eff.clone().unwrap_or_default();
+        let mut set = Vec::new();
+        for i in 0..s.regs.len() {
+            if eff.regs & (1 << i) != 0 && i != regs::SP.index() && i != regs::PC.index() {
+                s.regs[i] = r.regs[i].clone();
+                set.push(i);
+            }
+        }
+        if let Some(sp) = c.sp() {
+            s.regs[regs::SP.index()] = Abs::K(u32::from(sp.wrapping_add(2)));
+            let cs = s.ram_cell(sp);
+            let mut cells = Vec::new();
+            for &cell in &eff.cells {
+                if cell == cs || cell == s.ram_cell(sp.wrapping_add(1)) {
+                    continue;
+                }
+                s.ram
+                    .insert(cell, r.ram.get(cell).cloned().unwrap_or(Abs::T));
+                if r.code_cells.contains(&cell) {
+                    Rc::make_mut(&mut s.code_cells).insert(cell);
+                } else if s.code_cells.contains(&cell) {
+                    Rc::make_mut(&mut s.code_cells).remove(&cell);
+                }
+                cells.push(cell);
+            }
+            s.note(&set, &cells, eff.wild);
+        }
+        for i in 0..4 {
+            if eff.banks & (1 << i) != 0 {
+                s.banks[i] = r.banks[i].clone();
+                s.note_bank(i);
+            }
+        }
+        if eff.banks & (1 << 4) != 0 {
+            s.ctl = r.ctl.clone();
+            s.note_bank(4);
+        }
+        s
+    }
+
+    /// A return of the function analysed for all callers that `r` runs
+    /// in: every caller goes on after it.
+    fn return_to_callers(&mut self, r: State) {
+        let Some(sum) = self.sums.get_mut((r.ctx as usize).wrapping_sub(1)) else {
+            return;
+        };
+        if sum.inline {
+            return;
+        }
+        if sum.returns.contains(&r) {
+            return;
+        }
+        sum.returns.push(r.clone());
+        let callers = sum.callers.clone();
+        for c in callers {
+            let s = Self::resume(&c, &r);
+            if let Some(l) = self.loc_at(&s, s.pc) {
+                self.report.assumed_returns.remove(&l);
+            }
+            self.insert(s);
+        }
+    }
+
+    /// Runs the function of `ctx` inline in each caller from now on: it
+    /// touched its return address or left its frame.
+    fn unsummarize(&mut self, ctx: u32) {
+        let Some(sum) = self.sums.get_mut((ctx as usize).wrapping_sub(1)) else {
+            return;
+        };
+        if sum.inline {
+            return;
+        }
+        sum.inline = true;
+        let t = sum.entry;
+        let callers = std::mem::take(&mut sum.callers);
+        for mut s in callers {
+            let sp = s.sp();
+            let ret = s.pc;
+            s.pc = t;
+            s.track_calls(sp.map(|sp| Frame { ret, sp }));
+            self.insert(s);
+        }
+    }
+
+    fn escapes(s: &State, d: &Done) -> bool {
+        if s.ctx == 0 || s.ctx == IRQ_CTX || s.ctx == TOP_CTX {
+            return false;
+        }
+        d.touch
+            || d.lost_store
+            || (d.flow != Flow::Return
+                && match d.state.sp() {
+                    None => true,
+                    Some(sp) => {
+                        let r = sp.wrapping_sub(s.base);
+                        r != 0 && r < 0x8000
+                    }
+                })
+    }
+
+    fn insert(&mut self, mut s: State) {
+        if self.img.summaries() {
+            s.tag = None;
+            s.tag_age = 0;
+        }
         let key = s.key();
         let slot = self.keys.entry(key).or_default();
         if let Some(w) = &slot.widened {
             let n = w.widen(&s);
             if &n != w {
                 slot.widened = Some(n.clone());
-                self.work.push_back(Work::Path(n));
+                self.work.push_back(Work::Path(Box::new(n)));
             }
             return;
         }
@@ -284,19 +503,19 @@ impl<'a> Driver<'a> {
         }
         if slot.states.len() < KEY_STATES {
             slot.states.push(s.clone());
-            self.work.push_back(Work::Path(s));
+            self.work.push_back(Work::Path(Box::new(s)));
             return;
         }
         let w = slot.states.iter().fold(s, |acc, x| acc.widen(x));
         slot.states.clear();
         slot.widened = Some(w.clone());
-        self.work.push_back(Work::Path(w));
+        self.work.push_back(Work::Path(Box::new(w)));
     }
 
     fn requeue(&mut self, key: &Key) {
         if let Some(slot) = self.keys.get(key) {
             for s in slot.states.iter().chain(&slot.widened) {
-                self.work.push_back(Work::Path(s.clone()));
+                self.work.push_back(Work::Path(Box::new(s.clone())));
             }
         }
     }
@@ -389,6 +608,10 @@ impl<'a> Driver<'a> {
                 let mut r = st.clone();
                 r.ram = st.ram.empty_like();
                 r.calls.clear();
+                r.ctx = 0;
+                r.eff = None;
+                r.guard = None;
+                r.base = 0;
                 r.tag = None;
                 r.tag_age = 0;
                 r.irq = true;
@@ -454,6 +677,12 @@ impl<'a> Driver<'a> {
                     s.pc = t as u16;
                     s.calls.clear();
                     s.irq_sp = s.sp();
+                    if self.img.summaries()
+                        && let Some(sp) = s.sp()
+                    {
+                        s.base = sp;
+                        s.ctx = IRQ_CTX;
+                    }
                     if let Some(l) = self.loc_at(&s, s.pc) {
                         self.report.entries.insert(l);
                     }
@@ -489,12 +718,11 @@ impl<'a> Driver<'a> {
                 }
             }
             Need::Split(..) => {}
-            Need::Word(lo, ws) => {
+            Need::Word([lo, hi], ws) => {
                 for w in ws {
                     let mut s = st.clone();
                     s.ram.insert(lo, Abs::K(w & 0xFF));
-                    s.ram
-                        .insert(st.ram_cell(lo.wrapping_add(1)), Abs::K(w >> 8));
+                    s.ram.insert(hi, Abs::K(w >> 8));
                     s.tag = Some((st.pc, w));
                     s.tag_age = 0;
                     out.push(s);
@@ -584,10 +812,31 @@ impl<'a> Driver<'a> {
                 },
             };
             self.report.instructions.insert(loc.clone(), len);
+            if self.img.static_copies() {
+                self.report
+                    .encodings
+                    .entry(loc.clone())
+                    .or_default()
+                    .insert(bytes[..usize::from(len)].to_vec());
+            }
             if let Some(m) = Self::mapping(&s) {
                 self.report.mappings.insert([m.0[0], m.0[1], m.0[2]]);
             }
             self.contribute(&s);
+            if let Some(d) = self.block_copy(&s, &bytes) {
+                self.record(&d, s.irq, &start_key);
+                trail = None;
+                let count = visits.entry(pc).or_insert(0);
+                *count += 1;
+                let next = d.state;
+                if *count < self.img.run_visits() && n < RUN_STEPS {
+                    s = next;
+                    continue;
+                }
+                self.insert(next);
+                return;
+            }
+            self.paged_seed(&s, &bytes);
             let pre = s.clone();
             let d = match eval::run(&*self.img, &self.facts, &block, &s) {
                 Ok(d) => d,
@@ -598,11 +847,24 @@ impl<'a> Driver<'a> {
                     return;
                 }
             };
+            if Self::escapes(&s, &d) {
+                self.unsummarize(s.ctx);
+                return;
+            }
             if d.dead {
                 self.record(&d, s.irq, &start_key);
                 return;
             }
             self.record(&d, s.irq, &start_key);
+            let mut d = d;
+            if self.img.entry_stack()
+                && bytes.first() == Some(&0x31)
+                && (s.ctx == 0 || s.ctx == TOP_CTX)
+                && let Some(sp) = d.state.sp()
+            {
+                d.state.base = sp;
+                d.state.ctx = TOP_CTX;
+            }
             if d.wrote_flags {
                 trail = d.flag_leaf.map(|leaf| Trail {
                     pre,
@@ -647,6 +909,29 @@ impl<'a> Driver<'a> {
         let loc = at.loc;
         let mut out = Vec::new();
         let flow = d.flow;
+        let is_summary = !matches!(d.state.ctx, 0 | IRQ_CTX | TOP_CTX);
+        if flow == Flow::Return && is_summary && !matches!(d.exit, Exit::Select { .. }) {
+            let st = &d.state;
+            let same_cells = st.guard.is_some_and(|g| {
+                let hi = st.base.wrapping_add(1);
+                st.in_ram(st.base)
+                    && st.in_ram(hi)
+                    && g == [st.ram_cell(st.base), st.ram_cell(hi)]
+                    && g.iter().all(|&c| st.ram.get(c) == Some(&Abs::T))
+            });
+            if same_cells
+                && st.sp() == Some(st.base.wrapping_add(2))
+                && matches!(d.exit, Exit::Dyn(Abs::T))
+            {
+                self.return_to_callers(d.state);
+            } else {
+                if st.sp().is_some_and(|sp| sp != st.base.wrapping_add(2)) {
+                    self.unresolved(loc.clone(), UnresolvedKind::StackImbalance);
+                }
+                self.unsummarize(st.ctx);
+            }
+            return out;
+        }
         match d.exit.clone() {
             Exit::To(t) => self.go(at, d.state, t, flow, false, &mut out),
             Exit::Select {
@@ -682,15 +967,16 @@ impl<'a> Driver<'a> {
                 {
                     return out;
                 }
-                let shadow = st
-                    .calls
-                    .last()
-                    .copied()
-                    .filter(|f| ret && st.sp() == Some(f.sp.wrapping_add(2)));
+                let shadow = st.calls.last().copied().filter(|f| {
+                    ret && !self.img.summaries() && st.sp() == Some(f.sp.wrapping_add(2))
+                });
                 match shadow {
                     Some(f) => self.go(at, st, u64::from(f.ret), flow, true, &mut out),
                     None => {
                         let kind = match flow {
+                            Flow::Return if st.irq && st.sp().is_none() && self.img.summaries() => {
+                                UnresolvedKind::StackSwitch
+                            }
                             Flow::Call { .. } => UnresolvedKind::Call,
                             Flow::Return => UnresolvedKind::Return,
                             _ => UnresolvedKind::Jump,
@@ -724,13 +1010,10 @@ impl<'a> Driver<'a> {
             match eval::run(&*self.img, &self.facts, &half, &s) {
                 Ok(d) => {
                     self.record(&d, s.irq, &start);
-                    let f = d.flow;
-                    match d.exit.clone() {
-                        Exit::To(t) => self.go(at, d.state, t, f, false, out),
-                        _ => {
-                            let r = self.successors(at, d, None);
-                            out.extend(r);
-                        }
+                    if Self::escapes(&s, &d) {
+                        self.unsummarize(s.ctx);
+                    } else {
+                        out.extend(self.successors(at, d, None));
                     }
                 }
                 Err(need) => {
@@ -750,6 +1033,25 @@ impl<'a> Driver<'a> {
                 })
             })
             .flatten();
+        if let Some(f) = push
+            && self.img.summaries()
+            && st.in_ram(f.sp)
+            && st.in_ram(f.sp.wrapping_add(1))
+            && let Some(mut e) = self.enter(&st, t, f)
+        {
+            if e.tag.is_some() {
+                e.tag_age += 1;
+                if computed || e.tag_age > TAG_LIFE {
+                    e.tag = None;
+                    e.tag_age = 0;
+                }
+            }
+            if let Some(l) = self.loc_at(&e, t) {
+                self.report.entries.insert(l);
+            }
+            out.push(e);
+            return;
+        }
         st.pc = t;
         st.track_calls(push);
         if let Some((tpc, _)) = st.tag {
@@ -765,6 +1067,116 @@ impl<'a> Driver<'a> {
             self.report.entries.insert(l);
         }
         out.push(st);
+    }
+
+    /// An `ldir` or `lddr` at `s.pc` with known HL, DE and BC whose bytes are
+    /// all known and land in RAM, run to its end in one step. The cells it
+    /// fills from the image become code cells; a copy within RAM, such as a
+    /// fill, does not make code.
+    fn block_copy(&mut self, s: &State, bytes: &[u8]) -> Option<Done> {
+        if !self.img.static_copies()
+            || *s.reg(regs::IFF1) != Abs::K(0)
+            || bytes.len() < 2
+            || bytes[0] != 0xED
+        {
+            return None;
+        }
+        let step: u16 = match bytes[1] {
+            0xB0 => 1,
+            0xB8 => 0xFFFF,
+            _ => return None,
+        };
+        let pair = |h: relift_ir::Reg, l: relift_ir::Reg| -> Option<u16> {
+            Some((s.reg(h).k()? << 8 | s.reg(l).k()?) as u16)
+        };
+        let hl = pair(regs::H, regs::L)?;
+        let de = pair(regs::D, regs::E)?;
+        let bc = pair(regs::B, regs::C)?;
+        let n: u32 = if bc == 0 { 0x10000 } else { u32::from(bc) };
+        let mut st = s.clone();
+        let mut stores = Vec::new();
+        let mut reads = Vec::new();
+        for i in 0..n {
+            let off = (i as u16).wrapping_mul(step);
+            let (from, to) = (hl.wrapping_add(off), de.wrapping_add(off));
+            let (v, is_code) = match self.img.locate(&st, from) {
+                Byte::Rom(o) => (self.img.rom_byte(o), true),
+                Byte::Cart(o) => (self.img.cart_byte(o), true),
+                Byte::Bios(o) => (self.img.bios_byte(o), true),
+                Byte::Value(v) => (v, false),
+                Byte::Ram(c) => (read_cell(&st, &self.facts, c, &mut reads).k()? as u8, false),
+                Byte::Unknown => return None,
+            };
+            if self.img.mapper_write(&st, to).is_some() || !st.in_ram(to) {
+                return None;
+            }
+            let c = st.ram_cell(to);
+            st.ram.insert(c, Abs::K(u32::from(v)));
+            stores.push((c, Abs::K(u32::from(v)), false));
+            if is_code {
+                Rc::make_mut(&mut st.code_cells).insert(c);
+            } else if st.code_cells.contains(&c) {
+                Rc::make_mut(&mut st.code_cells).remove(&c);
+            }
+        }
+        let end = |r: u16| r.wrapping_add((n as u16).wrapping_mul(step));
+        let (h2, d2) = (end(hl), end(de));
+        for (r, v) in [
+            (regs::H, h2 >> 8),
+            (regs::L, h2 & 0xFF),
+            (regs::D, d2 >> 8),
+            (regs::E, d2 & 0xFF),
+            (regs::B, 0),
+            (regs::C, 0),
+            (regs::FH, 0),
+            (regs::FP, 0),
+            (regs::FN, 0),
+        ] {
+            st.regs[r.index()] = Abs::K(u32::from(v));
+        }
+        for r in [regs::FX, regs::FY, regs::WZ, regs::R, regs::Q] {
+            st.regs[r.index()] = Abs::T;
+        }
+        st.pc = s.pc.wrapping_add(2);
+        let cells: Vec<_> = stores.iter().map(|&(c, _, _)| c).collect();
+        let regs = [
+            regs::H,
+            regs::L,
+            regs::D,
+            regs::E,
+            regs::B,
+            regs::C,
+            regs::FH,
+            regs::FP,
+            regs::FN,
+            regs::FX,
+            regs::FY,
+            regs::WZ,
+            regs::R,
+            regs::Q,
+        ]
+        .map(relift_ir::Reg::index);
+        st.note(&regs, &cells, false);
+        if st
+            .guard
+            .is_some_and(|g| g.iter().any(|c| cells.contains(c)))
+        {
+            return None;
+        }
+        Some(Done {
+            state: st,
+            exit: Exit::To(u64::from(s.pc.wrapping_add(2))),
+            flow: Flow::Jump,
+            flag_leaf: None,
+            wrote_flags: true,
+            stores,
+            words: Vec::new(),
+            reads,
+            lost_store: false,
+            dead: false,
+            hint: None,
+            touch: false,
+        })
     }
 
     fn run_trail(&self, t: &Trail, mut st: State) -> Option<Done> {
@@ -863,7 +1275,7 @@ mod growth_tests {
         let config = Config {
             nmi: false,
             irq: true,
-            budget: 0,
+            budget: None,
             join_reset: false,
         };
         let mut driver = Driver::with_image(Box::new(TestMachine), config);
@@ -881,6 +1293,7 @@ mod growth_tests {
             lost_store: false,
             dead: false,
             hint: None,
+            touch: false,
         };
         for n in 0..16 {
             done.stores[0].1 = Abs::K(n);

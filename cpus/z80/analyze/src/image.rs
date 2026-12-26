@@ -41,6 +41,10 @@ pub trait Machine {
     fn port_reg(&self, _port: u8) -> Option<MapperReg> {
         None
     }
+    /// Whether the mapper decodes the low byte even if the high byte is unknown.
+    fn port_low_byte(&self) -> bool {
+        false
+    }
     /// The bank a read of `addr` selects at 0xC000.
     fn read_select(&self, _addr: u16) -> Option<u32> {
         None
@@ -61,6 +65,30 @@ pub trait Machine {
     fn fork_ram_bytes(&self) -> bool {
         false
     }
+    /// Track paths to code copied from ROM into RAM.
+    fn static_copies(&self) -> bool {
+        false
+    }
+    /// Discover a callee independently of its caller's return address.
+    fn summaries(&self) -> bool {
+        false
+    }
+    /// Use explicit SP initialization as the top-level stack base.
+    fn entry_stack(&self) -> bool {
+        false
+    }
+    /// Speculatively add code to lift without changing the actual RST edge.
+    fn paged_call(&self, _st: &State, _pc: u16, _bytes: &[u8]) -> Option<PagedCall> {
+        None
+    }
+}
+
+/// One optional paged discovery seed; not a resolved transfer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PagedCall {
+    pub slot: usize,
+    pub bank: u32,
+    pub target: u16,
 }
 
 /// A mapper register a store or port write sets.
