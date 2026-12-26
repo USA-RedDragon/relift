@@ -142,6 +142,7 @@ relift-samcoupe-formats = { path = "guests/samcoupe/formats" }
 relift-enterprise-formats = { path = "guests/enterprise/formats" }
 relift-jaguar-formats = { path = "guests/jaguar/formats" }
 relift-pce-formats = { path = "guests/pce/formats" }
+relift-pce-analyze = { path = "guests/pce/analyze" }
 relift-vb-formats = { path = "guests/vb/formats" }
 relift-vb-analyze = { path = "guests/vb/analyze" }
 relift-vb = { path = "guests/vb/guest" }
@@ -278,6 +279,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.relift-ngp-analyze]
+opt-level = 3
+
+[profile.dev.package.relift-pce-analyze]
 opt-level = 3
 
 [profile.dev.package.relift-pokemini-analyze]

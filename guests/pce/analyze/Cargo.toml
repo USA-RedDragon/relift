@@ -1,0 +1,22 @@
+[package]
+name = "relift-pce-analyze"
+description = "PC Engine and SuperGrafx code discovery over the lifted HuC6280 IR: the eight MPRs tracked per path through TAM, the 21-bit physical address of each instruction with its MPR context, the five interrupt vectors, the Street Fighter II mapper window, bounded jump tables; reports misses, never interprets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lib]
+doctest = false
+
+[dependencies]
+relift-cpu-mos6502 = { workspace = true }
+relift-ir = { workspace = true }
+relift-pce-formats = { workspace = true }
+
+[lints]
+workspace = true

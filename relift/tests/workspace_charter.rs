@@ -204,6 +204,7 @@ const STANDALONE: &[&str] = &[
     "relift-jaguar-formats",
     "relift-jaguar-tools",
     "relift-pce-formats",
+    "relift-pce-analyze",
     "relift-pce-tools",
     "relift-snes-formats",
     "relift-snes-tools",
@@ -1693,6 +1694,13 @@ const CHARTERS: &[Charter] = &[
             "relift-proc",
             "serde_json",
         ],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-pce-analyze",
+        why: "build-time PC Engine and SuperGrafx code discovery over the lifted HuC6280 IR: the MPRs through TAM, physical addresses with their MPR contexts, the interrupt vectors, the SF2 window, bounded jump tables and code in work RAM; analysis only",
+        normal: &["relift-cpu-mos6502", "relift-ir", "relift-pce-formats"],
+        dev: NONE,
         build: NONE,
     },
     Charter {

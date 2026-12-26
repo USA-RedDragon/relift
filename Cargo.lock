@@ -4210,6 +4210,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-pce-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-mos6502",
+ "relift-ir",
+ "relift-pce-formats",
+]
+
+[[package]]
 name = "relift-pce-formats"
 version = "0.0.0"
 
