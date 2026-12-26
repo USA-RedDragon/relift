@@ -29,6 +29,7 @@
  * thread can run, so the order depends only on what the guest did.
  */
 #include "gdbstub.h"
+#include "place.h"
 #include "hos.h"
 #include "vi.h"
 
@@ -548,6 +549,13 @@ static void fs_run(hos_thread *t)
     }
 }
 
+/** @brief Keeps the caller's host thread to the host CPUs of the emulated core t now holds (place.h), when t is the caller. */
+static void place_on_core(const hos_thread *t)
+{
+    if (t == hos_current())
+        rl_place_guest_core(t->cur_core, hos_cores());
+}
+
 void hos_sched_run(hos_thread *t)
 {
     hos_sched *s = &hos.sched;
@@ -569,10 +577,12 @@ void hos_sched_run(hos_thread *t)
         if (t->cur_core >= 0) {
             if (waited)
                 rl_trace_cpu('c', t->id);
+            place_on_core(t);
             return;
         }
         if (c >= 0 && s->cores[c].selected == t && !s->cores[c].holder) {
             grant(c, t);
+            place_on_core(t);
             return;
         }
         hos_park(t, &round);

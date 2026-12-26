@@ -127,6 +127,109 @@ TEST(place_only_counts_cores_the_process_may_run_on_wholly)
     CHECK_EQ(rl_place_pick(c, 16), -1);
 }
 
+#define W (RL_PLACE_CPUS / 64)
+
+/** @brief Whether the guest_cores sets are pairwise disjoint and each lies within allowed and outside avoid. */
+static bool sets_disjoint(const uint64_t *sets, int guest_cores, const uint64_t *allowed, const uint64_t *avoid)
+{
+    for (int w = 0; w < W; w++) {
+        uint64_t seen = 0;
+        for (int g = 0; g < guest_cores; g++) {
+            uint64_t s = sets[g * W + w];
+            if ((s & seen) || (s & ~allowed[w]) || (avoid && (s & avoid[w])))
+                return false;
+            seen |= s;
+        }
+    }
+    return true;
+}
+
+TEST(place_core_plan_gives_each_guest_core_its_own_physical_cores)
+{
+    rl_place_core c[16];
+    cores_of(c, 16, 16, NULL);
+    const uint64_t allowed[W] = { 0xffffffffull };
+    uint64_t sets[3 * W];
+    CHECK_EQ(rl_place_core_plan(c, 16, allowed, NULL, 3, sets), 3);
+    CHECK(sets_disjoint(sets, 3, allowed, NULL));
+    CHECK_EQ(sets[0], 0x92499249ull);
+    CHECK_EQ(sets[W], 0x24922492ull);
+    CHECK_EQ(sets[2 * W], 0x49244924ull);
+    CHECK_EQ(sets[0] | sets[W] | sets[2 * W], allowed[0]);
+}
+
+TEST(place_core_plan_keeps_guest_cores_off_the_render_core)
+{
+    rl_place_core c[16];
+    cores_of(c, 16, 16, NULL);
+    const uint64_t allowed[W] = { 0xffffffffull };
+    const uint64_t render[W] = { (1ull << 15) | (1ull << 31) };
+    uint64_t sets[3 * W];
+    CHECK_EQ(rl_place_core_plan(c, 16, allowed, render, 3, sets), 3);
+    CHECK(sets_disjoint(sets, 3, allowed, render));
+    CHECK_EQ(sets[0] | sets[W] | sets[2 * W], allowed[0] & ~render[0]);
+}
+
+TEST(place_core_plan_gives_every_guest_core_a_fast_core_on_big_little)
+{
+    rl_place_core c[8];
+    const uint32_t thor[8] = { 325, 325, 325, 825, 825, 825, 825, 1024 };
+    cores_of(c, 8, 0, thor);
+    const uint64_t allowed[W] = { 0xff };
+    const uint64_t render[W] = { 0x80 };
+    uint64_t sets[3 * W];
+    CHECK_EQ(rl_place_core_plan(c, 8, allowed, render, 3, sets), 3);
+    CHECK(sets_disjoint(sets, 3, allowed, render));
+    for (int g = 0; g < 3; g++)
+        CHECK(sets[g * W] & 0x78);
+    CHECK_EQ(sets[0] | sets[W] | sets[2 * W], 0x7f);
+}
+
+TEST(place_core_plan_never_uses_cpus_the_process_may_not_run_on)
+{
+    rl_place_core c[8];
+    cores_of(c, 8, 0, NULL);
+    const uint64_t allowed[W] = { 0x37 };
+    for (int i = 0; i < 8; i++)
+        c[i].allowed = (allowed[0] >> i) & 1;
+    uint64_t sets[3 * W];
+    CHECK_EQ(rl_place_core_plan(c, 8, allowed, NULL, 3, sets), 3);
+    CHECK(sets_disjoint(sets, 3, allowed, NULL));
+    CHECK_EQ(sets[0] | sets[W] | sets[2 * W], allowed[0]);
+    c[3].allowed = true;
+    CHECK_EQ(rl_place_core_plan(c, 8, allowed, NULL, 3, sets), 3);
+    CHECK_EQ((sets[0] | sets[W] | sets[2 * W]) & 0x8, 0);
+}
+
+TEST(place_core_plan_shares_the_cpus_when_too_few_cores_remain)
+{
+    rl_place_core c[4];
+    cores_of(c, 4, 4, NULL);
+    const uint64_t allowed[W] = { 0xff };
+    const uint64_t render[W] = { 0x88 };
+    uint64_t sets[4 * W];
+    memset(sets, 0xa5, sizeof sets);
+    CHECK_EQ(rl_place_core_plan(c, 4, allowed, render, 4, sets), 0);
+    for (int i = 0; i < 4 * W; i++)
+        CHECK_EQ(sets[i], 0);
+    CHECK_EQ(rl_place_core_plan(c, 4, allowed, render, 3, sets), 3);
+    CHECK(sets_disjoint(sets, 3, allowed, render));
+    CHECK_EQ(rl_place_core_plan(c, 4, allowed, NULL, 1, sets), 0);
+    CHECK_EQ(sets[0], 0);
+    CHECK_EQ(rl_place_core_plan(c, 4, allowed, NULL, 0, sets), 0);
+}
+
+TEST(place_core_plan_is_a_no_op_on_hosts_without_topology)
+{
+    rl_place_core c[1];
+    const uint64_t allowed[W] = { 0xff };
+    uint64_t sets[3 * W];
+    memset(sets, 0xa5, sizeof sets);
+    CHECK_EQ(rl_place_core_plan(c, 0, allowed, NULL, 3, sets), 0);
+    for (int i = 0; i < 3 * W; i++)
+        CHECK_EQ(sets[i], 0);
+}
+
 TEST(place_parses_cpu_lists)
 {
     uint64_t b[RL_PLACE_CPUS / 64];

@@ -17,6 +17,10 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include "place.h"
+#if defined(__linux__)
+#include <sched.h>
+#endif
 
 #define HAS_LISTENERS 0x40000000u
 #define SLEEP_FLAG_NS 10000000ull
@@ -41,6 +45,8 @@ static struct {
     int inside;
     int overlap;
     long tid[16];
+    uint64_t mask[3][RL_PLACE_WORDS];
+    int32_t host_cpu[3];
 } S;
 
 static uint32_t svc_c(rl_ctx *c, uint32_t imm, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3)
@@ -143,6 +149,86 @@ static uint64_t w_migrate(rl_ctx *c, uint8_t *mem)
     S.cpu[i + 2] = cpu_now(c);
     return RL_OK;
 }
+
+static void host_mask(int k)
+{
+#if defined(__linux__)
+    cpu_set_t m;
+    CPU_ZERO(&m);
+    sched_getaffinity(0, sizeof m, &m);
+    memset(S.mask[k], 0, sizeof S.mask[k]);
+    for (int i = 0; i < CPU_SETSIZE && i < RL_PLACE_WORDS * 64; i++)
+        if (CPU_ISSET(i, &m))
+            S.mask[k][i / 64] |= 1ull << (i % 64);
+    S.host_cpu[k] = sched_getcpu();
+#else
+    (void)k;
+#endif
+}
+
+/** Records its host thread's mask on core 1, after a move to core 2, and after a move back to core 1. */
+static uint64_t w_host_mask(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    int i = idx_of(c);
+    S.cpu[i] = cpu_now(c);
+    host_mask(0);
+    S.ok[i] = svc_c(c, SVC_SET_THREAD_CORE_MASK, HOS_CUR_THREAD, 2, 0x4, 0) == 0;
+    S.cpu[i + 1] = cpu_now(c);
+    host_mask(1);
+    S.ok[i + 1] = svc_c(c, SVC_SET_THREAD_CORE_MASK, HOS_CUR_THREAD, 1, 0x2, 0) == 0;
+    S.cpu[i + 2] = cpu_now(c);
+    host_mask(2);
+    return RL_OK;
+}
+
+#define STALL_ROUNDS 200
+#define STALL_NS 500000
+
+static uint64_t spin_ns(uint64_t ns)
+{
+    uint64_t end = rl_clock_ns() + ns;
+    while (rl_clock_ns() < end) {
+    }
+    return RL_OK;
+}
+
+/** Waits for the event of S.event STALL_ROUNDS times, each time clearing it, working 2 ms, then counting the round. */
+static uint64_t w_stall_wakee(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t r = *(uint32_t *)(void *)(t_mem() + S.event);
+    for (int k = 0; k < STALL_ROUNDS; k++) {
+        set(&S.flag[1], 1);
+        svc_c(c, SVC_WAIT_SYNCHRONIZATION, 0, S.event, 1, (uint64_t)-1);
+        set(&S.flag[1], 0);
+        svc_c(c, SVC_CLEAR_EVENT, r, 0, 0, 0);
+        spin_ns(2000000);
+        __atomic_add_fetch(&S.counter, 1, __ATOMIC_SEQ_CST);
+    }
+    return RL_OK;
+}
+
+/** Works 1 ms, then signals the waiting wakee on another core, STALL_ROUNDS times; counts signals that took over 0.5 ms. */
+static uint64_t w_stall_waker(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    for (int k = 0; k < STALL_ROUNDS; k++) {
+        while (!get(&S.flag[1]) || __atomic_load_n(&S.counter, __ATOMIC_SEQ_CST) != (uint32_t)k)
+            rl_host_yield();
+        spin_ns(1000000);
+        uint64_t t0 = rl_clock_ns();
+        svc_c(c, SVC_SIGNAL_EVENT, S.handles[15], 0, 0, 0);
+        uint64_t d = rl_clock_ns() - t0;
+        S.ok[0] += d >= STALL_NS;
+        if ((int)(d / 1000) > S.overlap)
+            S.overlap = (int)(d / 1000);
+    }
+    while (__atomic_load_n(&S.counter, __ATOMIC_SEQ_CST) != STALL_ROUNDS)
+        rl_host_yield();
+    return RL_OK;
+}
+
 
 static uint64_t w_yield(rl_ctx *c, uint8_t *mem)
 {
@@ -405,14 +491,14 @@ static uint64_t w_signal_keep(rl_ctx *c, uint8_t *mem)
     return RL_OK;
 }
 
-enum { F_COUNT, F_FLAG, F_WAIT_EVENT, F_PING, F_PONG, F_MIGRATE, F_YIELD, F_FLAG_SLEEP, F_HOST_WAIT, F_LOCK, F_SLEEP_FLAG, F_RET_TWICE, F_NVN_HOLDER, F_NVN_WAITER, F_WAIT_EVENT_TID, F_ROUNDS, F_OVERLAP, F_HOLD, F_NVN_DRAINER, F_FLAG2, F_DEVICE_WAIT, F_HOST_SLEEP, F_SIGNAL_KEEP, F_N };
+enum { F_COUNT, F_FLAG, F_WAIT_EVENT, F_PING, F_PONG, F_MIGRATE, F_YIELD, F_FLAG_SLEEP, F_HOST_WAIT, F_LOCK, F_SLEEP_FLAG, F_RET_TWICE, F_NVN_HOLDER, F_NVN_WAITER, F_WAIT_EVENT_TID, F_ROUNDS, F_OVERLAP, F_HOLD, F_NVN_DRAINER, F_FLAG2, F_DEVICE_WAIT, F_HOST_SLEEP, F_SIGNAL_KEEP, F_HOST_MASK, F_STALL_WAKEE, F_STALL_WAKER, F_N };
 
 static rl_ctx *setup_guest(rl_ctx *c, uint64_t *heap)
 {
     static rl_fn const fns[F_N] = { w_count,     w_flag, w_wait_event,     w_ping,     w_pong, w_migrate,
                                     w_yield,     w_flag_then_sleep, w_host_wait, w_lock, w_sleep_then_flag, w_ret_twice,
                                     w_nvn_holder, w_nvn_waiter, w_wait_event_tid, w_rounds, w_overlap, w_hold, w_nvn_drainer, w_flag2, w_device_wait, w_host_sleeps,
-                                    w_signal_keep };
+                                    w_signal_keep, w_host_mask, w_stall_wakee, w_stall_waker };
     uint64_t addrs[F_N];
     for (uint32_t k = 0; k < F_N; k++)
         addrs[k] = t_code(k);
@@ -720,6 +806,80 @@ TEST(set_thread_core_mask_migrates_the_thread)
     CHECK_EQ(t_svc(c, SVC_SET_THREAD_CORE_MASK, m, (uint64_t)-3, 0x1, 0, 0, 0), KR_INVALID_COMBINATION);
     CHECK_EQ(t_svc(c, SVC_SET_THREAD_CORE_MASK, m, 5, 0x1, 0, 0, 0), KR_INVALID_CPU_CORE);
     CHECK_EQ(t_svc(c, SVC_SET_THREAD_CORE_MASK, m, (uint64_t)-1, 0x3, 0, 0, 0), 0);
+}
+
+#if defined(__linux__)
+static bool in_set(const uint64_t *set, int32_t cpu) { return cpu >= 0 && cpu < RL_PLACE_WORDS * 64 && (set[cpu / 64] >> (cpu % 64)) & 1; }
+
+/** @brief Physical cores the process may run on wholly, as the placement reads them. */
+static int allowed_cores(void)
+{
+    uint64_t allowed[RL_PLACE_WORDS] = { 0 };
+    cpu_set_t m;
+    if (sched_getaffinity(0, sizeof m, &m) != 0)
+        return 0;
+    for (int i = 0; i < CPU_SETSIZE && i < RL_PLACE_WORDS * 64; i++)
+        if (CPU_ISSET(i, &m))
+            allowed[i / 64] |= 1ull << (i % 64);
+    static rl_place_core cores[512];
+    int n = rl_place_read_sysfs("/sys", allowed, cores, 512), k = 0;
+    for (int i = 0; i < n; i++)
+        k += cores[i].allowed;
+    return k;
+}
+
+TEST(a_guest_threads_host_thread_runs_on_its_emulated_cores_cpus_and_follows_a_move)
+{
+    int free_cores = allowed_cores();
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    uint32_t m = spawn(c, heap, F_HOST_MASK, 0, 44, 1);
+    CHECK_EQ(start(c, m), 0);
+    CHECK_EQ(join(c, heap, m), 0);
+    CHECK_EQ(S.cpu[0], 1);
+    CHECK_EQ(S.cpu[1], 2);
+    CHECK_EQ(S.cpu[2], 1);
+    CHECK_EQ(S.ok[0] + S.ok[1], 2);
+    uint64_t one[RL_PLACE_WORDS], two[RL_PLACE_WORDS];
+    bool split = rl_place_guest_core_set(1, hos_cores(), one);
+    CHECK_EQ(rl_place_guest_core_set(2, hos_cores(), two), split);
+    if (free_cores >= hos_cores() + 1)
+        CHECK(split);
+    if (split) {
+        CHECK(memcmp(S.mask[0], one, sizeof one) == 0);
+        CHECK(in_set(one, S.host_cpu[0]));
+        CHECK(memcmp(S.mask[1], two, sizeof two) == 0);
+        CHECK(in_set(two, S.host_cpu[1]));
+        CHECK(memcmp(S.mask[2], one, sizeof one) == 0);
+        for (int w = 0; w < RL_PLACE_WORDS; w++)
+            CHECK_EQ(one[w] & two[w], 0);
+    } else {
+        CHECK(memcmp(S.mask[0], S.mask[1], sizeof S.mask[0]) == 0);
+    }
+}
+#endif
+
+TEST(a_wake_to_another_core_measures_the_wakers_host_stalls)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    CHECK_EQ(t_svc(c, SVC_CREATE_EVENT, 0, 0, 0, 0, 0, 0), 0);
+    S.handles[15] = (uint32_t)c->x[1];
+    *(uint32_t *)(void *)(t_mem() + S.event) = (uint32_t)c->x[2];
+    uint32_t b = spawn(c, heap, F_STALL_WAKEE, 1, 44, 2), a = spawn(c, heap, F_STALL_WAKER, 0, 44, 1);
+    CHECK_EQ(start(c, b), 0);
+    CHECK_EQ(start(c, a), 0);
+    CHECK_EQ(join(c, heap, a), 0);
+    CHECK_EQ(join(c, heap, b), 0);
+    CHECK_EQ(S.counter, (uint32_t)STALL_ROUNDS);
+    double load = 0;
+    FILE *f = fopen("/proc/loadavg", "r");
+    if (f) {
+        if (fscanf(f, "%lf", &load) != 1)
+            load = 0;
+        fclose(f);
+    }
+    t_note("waker stalls over 0.5 ms: %d of %d signals (longest %d us; load %.1f)", S.ok[0], STALL_ROUNDS, S.overlap, load);
 }
 
 #if defined(RL_DEBUG_STUB)

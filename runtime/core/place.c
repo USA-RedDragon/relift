@@ -657,6 +657,121 @@ static int impure(bool on)
 }
 #endif
 
+int rl_place_core_plan(const rl_place_core *cores, int n, const uint64_t *allowed, const uint64_t *avoid,
+                       int guest_cores, uint64_t *sets)
+{
+    if (guest_cores <= 0)
+        return 0;
+    memset(sets, 0, sizeof(uint64_t) * WORDS * (size_t)guest_cores);
+    if (guest_cores < 2)
+        return 0;
+    int order[MAX_CORES], m = 0;
+    for (int i = 0; i < n && m < MAX_CORES; i++) {
+        const rl_place_core *c = &cores[i];
+        bool ok = c->allowed && c->n;
+        for (int k = 0; ok && k < c->n; k++)
+            ok = has(allowed, c->cpu[k]) && !(avoid && has(avoid, c->cpu[k]));
+        if (!ok)
+            continue;
+        int at = m++;
+        while (at > 0 && cores[order[at - 1]].capacity < c->capacity) {
+            order[at] = order[at - 1];
+            at--;
+        }
+        order[at] = i;
+    }
+    if (m < guest_cores)
+        return 0;
+    for (int j = 0; j < m; j++) {
+        const rl_place_core *c = &cores[order[j]];
+        for (int k = 0; k < c->n; k++)
+            put(sets + (size_t)(j % guest_cores) * WORDS, c->cpu[k]);
+    }
+    return guest_cores;
+}
+
+#define MAX_GUEST_CORES 8
+
+static struct {
+    atomic_int state;
+    int ncores;
+    atomic_int refused;
+    uint64_t sets[MAX_GUEST_CORES][WORDS];
+} C;
+
+static _Thread_local int t_core = -1;
+
+static void make_core_plan(int ncores)
+{
+    ensure_topology();
+    bool roles = false;
+#if defined(__linux__)
+    roles = (atomic_load(&P.arms) & RL_PLACE_AFFINITY) != 0;
+#endif
+    int got = 0;
+    if (!roles && ncores <= MAX_GUEST_CORES)
+        got = rl_place_core_plan(P.cores, P.ncores, P.allowed, P.reserved >= 0 ? P.keep : NULL, ncores, &C.sets[0][0]);
+    C.ncores = got;
+    if (got) {
+        char line[512];
+        int at = 0;
+        for (int i = 0; i < got && at < (int)sizeof line - 80; i++) {
+            char b[160];
+            describe(b, sizeof b, C.sets[i]);
+            at += snprintf(line + at, sizeof line - (size_t)at, "%s%d: %s", i ? "; " : "", i, b);
+        }
+        rl_log(RL_LOG_INFO, "place", "each emulated core runs on its own host CPUs (logical processors per core: %s)", line);
+    } else {
+        rl_log(RL_LOG_INFO, "place", "emulated cores share the host's CPUs: %s", roles ? "cpu.placement sets the guest threads' affinity" :
+               P.ncores ? "fewer whole cores the process may run on (beside the render thread's) than emulated cores" :
+               "no CPU topology on this host");
+    }
+}
+
+static bool core_plan(int ncores)
+{
+    int s = atomic_load(&C.state);
+    if (s != 2) {
+        int zero = 0;
+        if (atomic_compare_exchange_strong(&C.state, &zero, 1)) {
+            make_core_plan(ncores);
+            atomic_store(&C.state, 2);
+        } else {
+            while (atomic_load(&C.state) != 2)
+                ;
+        }
+    }
+    return C.ncores && C.ncores == ncores;
+}
+
+bool rl_place_guest_core_set(int core, int ncores, uint64_t *set)
+{
+    memset(set, 0, sizeof(uint64_t) * WORDS);
+    if (core < 0 || !core_plan(ncores) || core >= C.ncores)
+        return false;
+    memcpy(set, C.sets[core], sizeof(uint64_t) * WORDS);
+    return true;
+}
+
+void rl_place_guest_core(int core, int ncores)
+{
+    if (core == t_core || core < 0)
+        return;
+    t_core = core;
+    if (!core_plan(ncores) || core >= C.ncores || atomic_load(&C.refused))
+        return;
+    bool ok = true;
+#if defined(__linux__)
+    cpu_set_t s;
+    to_set(C.sets[core], &s);
+    ok = sched_setaffinity(0, sizeof s, &s) == 0;
+#elif defined(_WIN32)
+    ok = SetThreadAffinityMask(GetCurrentThread(), (DWORD_PTR)C.sets[core][0]) != 0;
+#endif
+    if (!ok && !atomic_exchange(&C.refused, 1))
+        rl_log(RL_LOG_WARN, "place", "the host refused to keep a guest thread to its emulated core's CPUs: they share them");
+}
+
 void rl_place_compile_thread(void)
 {
 #if defined(__linux__)

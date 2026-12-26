@@ -33,6 +33,8 @@
 #define RL_PLACE_SIBLINGS 8
 /** @brief Logical processors the placement knows (Linux's CPU_SETSIZE). */
 #define RL_PLACE_CPUS 1024
+/** @brief 64-bit words of a mask of RL_PLACE_CPUS bits. */
+#define RL_PLACE_WORDS (RL_PLACE_CPUS / 64)
 
 /** @brief One physical core: its logical processors, capacity (1024 = fastest kind) and whether the process may run on all of them. */
 typedef struct rl_place_core {
@@ -95,6 +97,31 @@ static inline void rl_place_role_leave(void) {}
 
 /** @brief A guest thread's host thread starts (rl_thread_bind): kept off the render thread's core while placement is on. */
 void rl_place_guest_thread(void);
+
+/**
+ * @brief Splits the host's cores among guest emulated cores, the way each core of the console is its own processor:
+ * a woken guest thread on one emulated core then never lands on, or displaces, the host CPU of a thread running on
+ * another. Usable are the cores the process may run on wholly with no logical processor in avoid (the render
+ * thread's core), taken fastest first and dealt in turn, so every set gets its share of the fast ones and SMT
+ * siblings stay together. sets holds guest_cores masks of RL_PLACE_CPUS bits, disjoint, each within allowed.
+ * Returns guest_cores, or 0 (sets cleared: the guest threads share the host's CPUs as before) when guest_cores is
+ * below 2 or fewer usable cores than guest_cores remain.
+ */
+int rl_place_core_plan(const rl_place_core *cores, int n, const uint64_t *allowed, const uint64_t *avoid,
+                       int guest_cores, uint64_t *sets);
+
+/**
+ * @brief The calling guest thread's host thread now runs guest code for emulated core core of ncores: it is kept
+ * to that core's host CPUs (rl_place_core_plan of the process's topology, allowed CPUs and render core, made once;
+ * the plan and any fallback are logged once). A call for the core the thread is already on costs nothing. Linux and
+ * Android: sched_setaffinity; Windows: SetThreadAffinityMask within the process's group. No effect where the plan
+ * falls back, where the OS refuses (logged once, then not tried again), where role placement (cpu.placement) owns
+ * the guest threads' affinity, and on hosts without thread affinity (macOS, iOS, WebAssembly).
+ */
+void rl_place_guest_core(int core, int ncores);
+
+/** @brief The host CPUs of emulated core core in the plan rl_place_guest_core uses; false when the plan falls back. */
+bool rl_place_guest_core_set(int core, int ncores, uint64_t *set);
 
 /** @brief Moves a new shader worker off the render core if it inherited exactly that core's mask. */
 void rl_place_compile_thread(void);
