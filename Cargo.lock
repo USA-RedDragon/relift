@@ -2254,6 +2254,7 @@ dependencies = [
  "relift-http",
  "relift-info",
  "relift-input",
+ "relift-ios-stage",
  "relift-ir",
  "relift-java-stage",
  "relift-liftcache",
@@ -4063,6 +4064,22 @@ dependencies = [
  "relift-cache",
  "relift-objfile",
  "zip",
+]
+
+[[package]]
+name = "relift-ios-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-ios",
+ "relift-ios-formats",
+ "relift-macos",
+ "relift-macos-formats",
+ "relift-objfile",
+ "relift-progress",
+ "relift-stage",
+ "sha2 0.11.3",
+ "toml",
 ]
 
 [[package]]
