@@ -627,22 +627,21 @@ static const uint32_t fullscreen[] = {
     g_mem[11] = g_mem[14] = (BASE + 4096) >> 8;
     CHECK(!rl_orbis_pm4_run(p, BASE, sizeof depth / 4));
     CHECK(strstr(p->error, "overlapping color and depth") != NULL);
+    uint32_t range[] = { hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x113, 0x3F000000, 0x3F000000 };
+    memcpy(g_mem, range, sizeof range);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof range / 4));
+    memcpy(g_mem, depth, sizeof depth);
     g_mem[11] = g_mem[14] = 0x2CF;
     g_mem[5] = 1 | (RL_ORBIS_64KB_Z_X << 4);
     memset(g_mem + 16384, 0xFF, 65536);
     CHECK(rl_orbis_pm4_run(p, BASE, sizeof depth / 4));
     uint16_t expected_depth[32768];
     memset(expected_depth, 0xFF, sizeof expected_depth);
-    uint64_t first;
-    CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_Z_X, 2, 256, 2, 3, 0xCF, &first));
-    uint16_t half = ((const uint16_t *)(g_mem + 16384))[first / 2];
-    /** @brief 0.5 lies halfway between two D16 values; Vulkan lets a device round it either way. */
-    CHECK(half == 0x7FFF || half == 0x8000);
     for (unsigned y = 3; y < 13; y++) {
         for (unsigned x = 2; x < 14; x++) {
             uint64_t offset;
             CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_Z_X, 2, 256, x, y, 0xCF, &offset));
-            expected_depth[offset / 2] = half;
+            expected_depth[offset / 2] = 0xBFFF;
         }
     }
     CHECK(!memcmp(g_mem + 16384, expected_depth, sizeof expected_depth));

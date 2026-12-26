@@ -1,6 +1,7 @@
 # title: ps5: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
+# host difference: D16 depth 0.5 rounds to 0x7fff on RTX 3090 and 0x8000 on Radeon 890M and llvmpipe. Console rounding is unverified; exact depth comparisons can differ.
 table	status	ids	note
 isa	partial	exp:0x00	compressed exports support only FP16_ABGR on MRT0 in the pixel graphics form; primitive exports and POS4 are not lowered
 libraries	partial	libSceAudioOut	legacy main and BGM playback support 48 kHz mono and stereo PCM with per-port timing and channel gain; a null buffer drains existing PCM and returns the grain size as in Kyty, unverified on hardware; port state, controller routing, surround, and AudioOut2 are not implemented
