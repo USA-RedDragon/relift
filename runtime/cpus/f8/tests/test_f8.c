@@ -4,7 +4,8 @@
  * synthetic machine that is no real computer: context layout, W, interrupt
  * gating by ICB and by the sync point after a privileged instruction, the
  * entry with PC1 and the vector, the return through PC1, a handler that
- * returns elsewhere, and the bus device. This binary links the core and the
+ * returns elsewhere, the bus device, and indirect calls and jumps into a
+ * fragment entry, which dispatches on pc. This binary links the core and the
  * F8 layer only.
  */
 #include "f8.h"
@@ -56,8 +57,27 @@ static uint64_t entry(rl_ctx *c, uint8_t *mem)
     return RL_OK;
 }
 
+static uint16_t part_ran;
+
+/** @brief A lifted function's part as the emitter shapes it: one body with an entry at 0x0900 and a fragment entry at 0x0940, picked by pc. */
+static uint64_t part(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    switch (c->pc) {
+    case 0x0940:
+        part_ran = 0x0940;
+        break;
+    default:
+        part_ran = 0x0900;
+        break;
+    }
+    return RL_OK;
+}
+
 static const rl_fn_entry fns[] = {
     {RL_F8_ENTRY + RL_F8_ENTRY_VECTORED, 1, 0, entry},
+    {0x0900, 0x40, 0, part},
+    {0x0940, 0x10, RL_FN_FRAGMENT, part},
 };
 
 typedef struct boot {
@@ -198,6 +218,40 @@ TEST(f8_a_handler_that_returns_elsewhere_redirects)
     CHECK_EQ(rl_sync(c, ram, 0x2000), RL_PENDING);
     CHECK_EQ(c->pend.kind, RL_PEND_REDIRECT);
     CHECK_EQ(c->pend.pc, 0x4321);
+    done(&b);
+}
+
+TEST(f8_an_indirect_call_into_a_fragment_runs_the_fragment)
+{
+    boot_t b;
+    CHECK_EQ(boot(&b), 0);
+    rl_ctx *c = b.c;
+    c->pc = 0x0802;
+    part_ran = 0;
+    rl_fn f = rl_indirect(c, 0x0940);
+    CHECK(f == part);
+    CHECK_EQ(f(c, ram), RL_OK);
+    CHECK_EQ(part_ran, 0x0940);
+    CHECK_EQ(c->target, 0x0940);
+    f = rl_indirect(c, 0x0900);
+    CHECK_EQ(f(c, ram), RL_OK);
+    CHECK_EQ(part_ran, 0x0900);
+    done(&b);
+}
+
+TEST(f8_a_jump_into_a_fragment_runs_the_fragment)
+{
+    boot_t b;
+    CHECK_EQ(boot(&b), 0);
+    rl_ctx *c = b.c;
+    c->pc = 0x0802;
+    part_ran = 0;
+    rl_fn f = rl_jump_find(c, 0x0940);
+    CHECK(f == part);
+    CHECK_EQ(f(c, ram), RL_OK);
+    CHECK_EQ(part_ran, 0x0940);
+    CHECK(rl_jump_find(c, 0x0A00) == NULL);
+    CHECK_EQ(c->target, 0x0A00);
     done(&b);
 }
 

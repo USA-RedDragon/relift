@@ -175,17 +175,19 @@ static inline rl_fn rl_lookup(const rl_ctx *c, uint64_t target)
     return f ? f : rl_dispatch_miss;
 }
 
-/** @brief Indirect call: records the target for the miss handler and returns the function to call. */
+/** @brief Indirect call: records the target for the miss handler and in pc for a fragment's dispatch, and returns the function to call. */
 static inline rl_fn rl_indirect(rl_ctx *c, uint64_t target)
 {
     c->target = (uint16_t)target;
+    c->pc = (uint16_t)target;
     return rl_lookup(c, target);
 }
 
-/** @brief The lookup of RL_JUMP: records the target and returns its function, or NULL on a miss. */
+/** @brief The lookup of RL_JUMP: records the target, also in pc for a fragment's dispatch, and returns its function, or NULL on a miss. */
 static inline rl_fn rl_jump_find(rl_ctx *c, uint64_t target)
 {
     c->target = (uint16_t)target;
+    c->pc = (uint16_t)target;
     return rl_find(c, target);
 }
 
