@@ -1372,7 +1372,62 @@ static void case_select(void)
     sc_line("close %lld %lld %lld", (long long)S(6, (uint64_t)t, 0, 0, 0), (long long)S(6, (uint64_t)a, 0, 0, 0), (long long)S(6, (uint64_t)l, 0, 0, 0));
 }
 
-#define SC_CASES(X) X(fds) X(pipe) X(files) X(proc) X(cred) X(sys) X(oldfs) X(olddir) X(mem) X(xattr) X(fattr) X(sock) X(tcp) X(udp) X(unix) X(poll) X(select)
+static void case_paths(void)
+{
+    bool root = S(25, 0, 0, 0, 0) == 0;
+    int64_t fd = sc_open("f", SC_O_CREAT | SC_O_RDWR, 0644);
+    uint64_t f = sc_str(0x100, "f"), g = sc_str(0x120, "g"), d = sc_str(0x140, "d"), l = sc_str(0x160, "l"), nope = sc_str(0x180, "nope/x");
+    sc_line("link %lld again %lld missing %lld", (long long)S(9, f, g, 0, 0), (long long)S(9, f, g, 0, 0), (long long)S(9, nope, g, 0, 0));
+    S(338, f, sc_at(0x1000), 0, 0);
+    sc_line("nlink %u", rd16(0x1000 + 6));
+    sc_line("unlink %lld again %lld", (long long)S(10, g, 0, 0, 0), (long long)S(10, g, 0, 0, 0));
+    sc_line("mkdir %lld again %lld mode %o", (long long)S(136, d, 0751, 0, 0), (long long)S(136, d, 0700, 0, 0), sc_mode("d"));
+    sc_line("unlink dir %lld rmdir file %lld", (long long)S(10, d, 0, 0, 0), (long long)S(137, f, 0, 0, 0));
+    S(5, sc_str(0x1a0, "d/inner"), SC_O_CREAT | SC_O_RDWR, 0644, 0);
+    sc_line("rmdir full %lld", (long long)S(137, d, 0, 0, 0));
+    S(10, sc_str(0x1a0, "d/inner"), 0, 0, 0);
+    sc_line("rmdir %lld again %lld", (long long)S(137, d, 0, 0, 0), (long long)S(137, d, 0, 0, 0));
+    sc_line("symlink %lld again %lld", (long long)S(57, sc_str(0x200, "f"), l, 0, 0), (long long)S(57, sc_str(0x200, "f"), l, 0, 0));
+    sc_put(0x300, "##########", 10);
+    sc_line("readlink %lld short %lld file %lld", (long long)S(58, l, sc_at(0x300), 64, 0), (long long)S(58, l, sc_at(0x300), 0, 0),
+            (long long)S(58, f, sc_at(0x300), 64, 0));
+    char b[11] = { 0 };
+    sc_get(b, 0x300, 10);
+    sc_line("readlink bytes %s", b);
+    sc_line("chmod %lld mode %o", (long long)S(15, f, 0600, 0, 0), sc_mode("f"));
+    sc_line("chmod link %lld mode %o", (long long)S(15, l, 0640, 0, 0), sc_mode("f"));
+    sc_line("fchmod %lld mode %o bad %lld", (long long)S(124, (uint64_t)fd, 04755, 0, 0), sc_mode("f"), (long long)S(124, 999, 0644, 0, 0));
+    S(124, (uint64_t)fd, 0644, 0, 0);
+    int64_t p = S(42, 0, 0, 0, 0);
+    int64_t pw = (int64_t)sc_r1;
+    uint64_t uid = (uint64_t)S(24, 0, 0, 0, 0), gid = (uint64_t)S(47, 0, 0, 0, 0);
+    sc_line("chown keep %lld fchown keep %lld", (long long)S(16, f, 0xffffffffu, 0xffffffffu, 0), (long long)S(123, (uint64_t)fd, 0xffffffffu, 0xffffffffu, 0));
+    sc_line("chown self %lld fchown self %lld", (long long)S(16, f, uid, gid, 0), (long long)S(123, (uint64_t)fd, uid, gid, 0));
+    sc_line("chown other %d fchown other %d", root || S(16, f, 0, 0xffffffffu, 0) == -SC_EPERM,
+            root || S(123, (uint64_t)fd, 0, 0xffffffffu, 0) == -SC_EPERM);
+    sc_line("fchown bad %lld chown missing %lld", (long long)S(123, 999, uid, gid, 0), (long long)S(16, nope, uid, gid, 0));
+    sc_line("rename %lld back %lld missing %lld", (long long)S(128, f, g, 0, 0), (long long)S(128, g, f, 0, 0), (long long)S(128, nope, g, 0, 0));
+    sc_line("rename onto dir %lld", (long long)(S(136, d, 0755, 0, 0), S(128, f, d, 0, 0)));
+    S(137, d, 0, 0, 0);
+    sc_line("mkfifo %lld mode %o again %lld", (long long)S(132, sc_str(0x220, "q"), 0640, 0, 0), sc_mode("q"), (long long)S(132, sc_str(0x220, "q"), 0640, 0, 0));
+    sc_line("mknod fifo %lld mode %o", (long long)S(14, sc_str(0x240, "q2"), 010600, 0, 0), sc_mode("q2"));
+    sc_line("mknod char %d", root || S(14, sc_str(0x260, "c"), 020600, 0, 0) == -SC_EPERM);
+    sc_put(0x400, "ABCDEFGH", 8);
+    sc_line("pwrite %lld offset %lld", (long long)S(154, (uint64_t)fd, sc_at(0x400), 4, 6), (long long)S(199, (uint64_t)fd, 0, 1, 0));
+    sc_line("size %lld", (long long)sc_size(fd));
+    sc_line("pwrite neg %lld pipe %lld bad %lld", (long long)S(154, (uint64_t)fd, sc_at(0x400), 4, (uint64_t)-1),
+            (long long)S(154, (uint64_t)pw, sc_at(0x400), 4, 0), (long long)S(154, 999, sc_at(0x400), 4, 0));
+    int64_t ro = sc_open("f", SC_O_RDONLY, 0);
+    sc_line("pwrite rdonly %lld fault %lld zero %lld", (long long)S(154, (uint64_t)ro, sc_at(0x400), 4, 0),
+            (long long)S(154, (uint64_t)fd, 16, 4, 0), (long long)S(154, (uint64_t)fd, sc_at(0x400), 0, 0));
+    sc_line("fchmod pipe %lld", (long long)S(124, (uint64_t)p, 0600, 0, 0));
+    S(6, (uint64_t)ro, 0, 0, 0);
+    S(6, (uint64_t)p, 0, 0, 0);
+    S(6, (uint64_t)pw, 0, 0, 0);
+    S(6, (uint64_t)fd, 0, 0, 0);
+}
+
+#define SC_CASES(X) X(fds) X(pipe) X(files) X(proc) X(cred) X(sys) X(oldfs) X(olddir) X(mem) X(xattr) X(fattr) X(sock) X(tcp) X(udp) X(unix) X(poll) X(select) X(paths)
 
 static const struct {
     const char *name;

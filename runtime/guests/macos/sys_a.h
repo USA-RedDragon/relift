@@ -35,6 +35,8 @@ int mac_sys_a_mem(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
 int mac_sys_a_xattr(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
 /** @brief The file flag, time, revoke and undelete calls of sys_a_file.c. */
 int mac_sys_a_file(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
+/** @brief The working-directory path calls, fchmod, fchown and pwrite of sys_a_path.c. */
+int mac_sys_a_path(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
 /** @brief The kernel-facing calls of sys_a_sys.c: tracing, time, mounts and the privileged administration calls. */
 int mac_sys_a_sys(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2]);
 /** @brief The socket calls of sys_a_sock.c. */
