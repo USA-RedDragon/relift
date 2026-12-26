@@ -1051,6 +1051,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case ARM_timer_getoverrun: id = NR_timer_getoverrun; break;
     case ARM_timer_delete: id = NR_timer_delete; break;
     case ARM_utimes: id = NR_lx_utimes; break;
+    case ARM_futimesat: id = NR_lx_futimesat; break;
     case ARM_mq_open: id = NR_mq_open; break;
     case ARM_mq_unlink: id = NR_mq_unlink; break;
     case ARM_mq_notify: id = NR_mq_notify; break;

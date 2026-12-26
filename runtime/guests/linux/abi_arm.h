@@ -289,6 +289,7 @@ enum {
     ARM_mkdirat = 323,
     ARM_mknodat = 324,
     ARM_fchownat = 325,
+    ARM_futimesat = 326,
     ARM_fstatat64 = 327,
     ARM_unlinkat = 328,
     ARM_renameat = 329,

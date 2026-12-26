@@ -808,6 +808,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_alarm: id = NR_lx_alarm; break;
     case I386_utime: id = NR_lx_utime; break;
     case I386_utimes: id = NR_lx_utimes; break;
+    case I386_futimesat: id = NR_lx_futimesat; break;
     case I386_settimeofday: id = NR_settimeofday; break;
     case I386_adjtimex:
         lx_ts32 = true;

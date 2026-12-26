@@ -72,7 +72,7 @@ int64_t hio_getcwd(char *buf, size_t n);
 int64_t hio_chdir(const char *path);
 /** @brief fchmodat(2). */
 int64_t hio_chmod(int dir, const char *path, uint32_t mode);
-/** @brief utimensat(2) with seconds and nanoseconds for access and modify times; nsec values of UTIME_NOW (0x3fffffff) and UTIME_OMIT (0x3ffffffe) are as Linux has them. */
+/** @brief utimensat(2) with seconds and nanoseconds for access and modify times; nsec values of UTIME_NOW (0x3fffffff) and UTIME_OMIT (0x3ffffffe) are as Linux has them. An empty path with a descriptor sets the times of the descriptor's own file (futimens). */
 int64_t hio_utimens(int dir, const char *path, const int64_t times[4], bool nofollow);
 /** @brief Whether the descriptor is a terminal. */
 bool hio_isatty(int fd);

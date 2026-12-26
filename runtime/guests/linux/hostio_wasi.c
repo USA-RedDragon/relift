@@ -322,6 +322,8 @@ int64_t hio_utimens(int dir, const char *path, const int64_t t[4], bool nofollow
         else
             ts[i].tv_nsec = (long)t[2 * i + 1];
     }
+    if (!path[0] && dir != HIO_CWD)
+        return futimens(dir, ts) < 0 ? fail() : 0;
     return utimensat(dirfd_of(dir), path, ts, nofollow ? AT_SYMLINK_NOFOLLOW : 0) < 0 ? fail() : 0;
 }
 

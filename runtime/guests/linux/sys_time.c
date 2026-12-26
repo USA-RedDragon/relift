@@ -492,8 +492,8 @@ static int64_t sys_clock_adjtime(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return r;
 }
 
-/** @brief utime and utimes: sets the times of the file at path (followed) to t (sec, nsec, sec, nsec; UTIME_NOW when NULL was passed). */
-static int64_t set_times(uint64_t path_addr, const int64_t t[4])
+/** @brief utime, utimes and futimesat: sets the times of the file at path (followed), relative to dirfd, to t (sec, nsec, sec, nsec; UTIME_NOW when NULL was passed). */
+static int64_t set_times_at(int64_t dirfd, uint64_t path_addr, const int64_t t[4])
 {
     char path[4096];
     int64_t n = lx_cstr(path_addr, path, sizeof path);
@@ -502,7 +502,7 @@ static int64_t set_times(uint64_t path_addr, const int64_t t[4])
     if (n == 0)
         return -L_ENOENT;
     int dir;
-    int64_t rc = lx_dir_arg((int64_t)L_AT_FDCWD, path, &dir);
+    int64_t rc = lx_dir_arg(dirfd, path, &dir);
     if (rc < 0)
         return rc;
     char hp[4096];
@@ -510,6 +510,25 @@ static int64_t set_times(uint64_t path_addr, const int64_t t[4])
     if (rc < 0)
         return rc;
     return hio_utimens(dir, hp, t, false);
+}
+
+static int64_t set_times(uint64_t path_addr, const int64_t t[4]) { return set_times_at((int64_t)L_AT_FDCWD, path_addr, t); }
+
+/** @brief The times of a struct timeval[2] at addr (seconds and microseconds, in the word size of the ABI) as sec, nsec, sec, nsec in t: 0, -EFAULT, or -EINVAL for microseconds out of range; a NULL addr leaves t at UTIME_NOW. */
+static int64_t get_timevals(uint64_t addr, int64_t t[4])
+{
+    if (!addr)
+        return 0;
+    int64_t v[4];
+    if (!lx_get_longs(addr, v, 4))
+        return -L_EFAULT;
+    if (v[1] >= 1000000 || v[1] < 0 || v[3] >= 1000000 || v[3] < 0)
+        return -L_EINVAL;
+    t[0] = v[0];
+    t[1] = v[1] * 1000;
+    t[2] = v[2];
+    t[3] = v[3] * 1000;
+    return 0;
 }
 
 /** @brief UTIME_NOW: the time a NULL times argument sets. */
@@ -537,18 +556,23 @@ static int64_t sys_utimes(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)c;
     (void)mem;
     int64_t t[4] = { 0, UTIME_NOW, 0, UTIME_NOW };
-    if (a[1]) {
-        int64_t v[4];
-        if (!lx_get_longs(a[1], v, 4))
-            return -L_EFAULT;
-        if (v[1] >= 1000000 || v[1] < 0 || v[3] >= 1000000 || v[3] < 0)
-            return -L_EINVAL;
-        t[0] = v[0];
-        t[1] = v[1] * 1000;
-        t[2] = v[2];
-        t[3] = v[3] * 1000;
-    }
-    return set_times(a[0], t);
+    int64_t rc = get_timevals(a[1], t);
+    return rc < 0 ? rc : set_times(a[0], t);
+}
+
+/** @brief futimesat(2): utimes relative to a directory descriptor, as the kernel runs it (do_futimesat): the times are read first, and a NULL path names dirfd's own file. */
+static int64_t sys_futimesat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    int64_t t[4] = { 0, UTIME_NOW, 0, UTIME_NOW };
+    int64_t rc = get_timevals(a[2], t);
+    if (rc < 0)
+        return rc;
+    if (a[1])
+        return set_times_at((int64_t)(int32_t)a[0], a[1], t);
+    int h = lx_host_fd((int)(int32_t)a[0]);
+    return h < 0 ? -L_EBADF : hio_utimens(h, "", t, false);
 }
 
 static int64_t sys_alarm(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -579,7 +603,7 @@ static int64_t sys_times(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 
 lx_sys_fn *lx_time_call(uint32_t nr)
 {
-    /// coverage:region linux/syscalls-arm64 internal=NR_lx_time,NR_lx_stime,NR_lx_alarm,NR_lx_utime,NR_lx_utimes
+    /// coverage:region linux/syscalls-arm64 internal=NR_lx_time,NR_lx_stime,NR_lx_alarm,NR_lx_utime,NR_lx_utimes,NR_lx_futimesat
     switch (nr) {
     case NR_times: return sys_times;
     case NR_clock_gettime: return sys_clock_gettime;
@@ -595,6 +619,7 @@ lx_sys_fn *lx_time_call(uint32_t nr)
     case NR_lx_alarm: return sys_alarm;
     case NR_lx_utime: return sys_utime;
     case NR_lx_utimes: return sys_utimes;
+    case NR_lx_futimesat: return sys_futimesat;
     default: return NULL;
     }
     /// coverage:end

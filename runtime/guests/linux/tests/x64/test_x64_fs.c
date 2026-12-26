@@ -329,6 +329,53 @@ TEST(x64_old_forms_of_epoll_create_inotify_init_and_eventfd)
     CHECK_EQ(S1(c, X64_close, mf), -L_EBADF);
 }
 
+TEST(x64_futimesat_sets_times_relative_to_a_directory_and_checks_its_timevals)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    CHECK_EQ(mkdir("dd", 0755), 0);
+    close(open("dd/f", O_CREAT | O_WRONLY, 0644));
+    int64_t dd = sys(c, X64_open, str(M, "dd"), L_O_RDONLY | L_O_DIRECTORY, 0, 0, 0, 0);
+    CHECK(dd >= 3);
+    int64_t tv[4] = { 1000000000, 250000, 1100000000, 500000 };
+    memcpy(at(M + 0x100), tv, sizeof tv);
+    CHECK_EQ(S3(c, X64_futimesat, dd, str(M + 0x40, "f"), M + 0x100), 0);
+    struct stat hs;
+    CHECK_EQ(stat("dd/f", &hs), 0);
+    CHECK_EQ((int64_t)hs.st_mtime, 1100000000);
+    CHECK_EQ((int64_t)hs.st_atime, 1000000000);
+    CHECK_EQ(S3(c, X64_futimesat, CWD, str(M + 0x40, "dd/f"), 0), 0);
+    CHECK_EQ(stat("dd/f", &hs), 0);
+    CHECK((int64_t)hs.st_mtime > 1100000000);
+    tv[1] = 1000000;
+    memcpy(at(M + 0x100), tv, sizeof tv);
+    CHECK_EQ(S3(c, X64_futimesat, dd, M + 0x40, M + 0x100), -L_EINVAL);
+    tv[1] = -1;
+    memcpy(at(M + 0x100), tv, sizeof tv);
+    CHECK_EQ(S3(c, X64_futimesat, dd, M + 0x40, M + 0x100), -L_EINVAL);
+    CHECK_EQ(S3(c, X64_futimesat, dd, M + 0x40, 8), -L_EFAULT);
+    CHECK_EQ(S3(c, X64_futimesat, 999, M + 0x40, 0), -L_EBADF);
+    CHECK_EQ(S3(c, X64_futimesat, dd, str(M + 0x80, "none"), 0), -L_ENOENT);
+    int64_t f = sys(c, X64_open, str(M + 0xc0, "dd/f"), L_O_RDWR, 0, 0, 0, 0);
+    CHECK(f >= 3);
+    tv[0] = 1200000000;
+    tv[1] = 0;
+    tv[2] = 1300000000;
+    tv[3] = 0;
+    memcpy(at(M + 0x100), tv, sizeof tv);
+    CHECK_EQ(S3(c, X64_futimesat, f, 0, M + 0x100), 0);
+    CHECK_EQ(stat("dd/f", &hs), 0);
+    CHECK_EQ((int64_t)hs.st_mtime, 1300000000);
+    CHECK_EQ(S3(c, X64_futimesat, 999, 0, 0), -L_EBADF);
+    CHECK_EQ(S3(c, X64_futimesat, 999, M + 0x40, 8), -L_EFAULT);
+    int64_t ts[4] = { 1400000000, 0, 1500000000, 0 };
+    memcpy(at(M + 0x200), ts, sizeof ts);
+    CHECK_EQ(S4(c, X64_utimensat, f, 0, M + 0x200, 0), 0);
+    CHECK_EQ(stat("dd/f", &hs), 0);
+    CHECK_EQ((int64_t)hs.st_mtime, 1500000000);
+}
+
 TEST(x64_truncate_sync_fallocate_renameat2_and_faccessat2_reach_the_shared_handlers)
 {
     T_SCOPED_DIR(d);

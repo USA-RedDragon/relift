@@ -199,7 +199,7 @@ enum {
 enum { I386_SYS_RECVMMSG = 19, I386_SYS_SENDMMSG = 20 };
 
 /** @brief relift's own numbers for calls the arm64 table lacks (i386 time and stime, alarm, utime, utimes): the x86 maps send them here. */
-enum { NR_lx_time = 1500, NR_lx_stime = 1501, NR_lx_alarm = 1502, NR_lx_utime = 1503, NR_lx_utimes = 1504 };
+enum { NR_lx_time = 1500, NR_lx_stime = 1501, NR_lx_alarm = 1502, NR_lx_utime = 1503, NR_lx_utimes = 1504, NR_lx_futimesat = 1505 };
 
 /** @brief Called on the host thread the guest's main thread runs on: records it, for the per-thread processor clocks other threads read. */
 void lx_time_main_here(void);

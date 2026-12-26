@@ -606,6 +606,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_alarm: id = NR_lx_alarm; break;
     case X64_utime: id = NR_lx_utime; break;
     case X64_utimes: id = NR_lx_utimes; break;
+    case X64_futimesat: id = NR_lx_futimesat; break;
     case X64_msync: id = NR_msync; break;
     case X64_mincore: id = NR_mincore; break;
     case X64_mlock: id = NR_mlock; break;
