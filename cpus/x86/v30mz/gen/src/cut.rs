@@ -7,9 +7,10 @@
 //!   time; in an interrupt entry PC is the IP the interrupt returns to, a
 //!   run-time value (`st.ret`).
 //! - PREFIX: PreRep and PreReps, what the prefix bytes leave, and SegOf, the
-//!   segment of the override prefix; known at lift time.
+//!   segment register number of the override prefix; known at lift time.
 //! - FETCH: `MemFetch`, the instruction's own bytes, known at lift time.
-//! - BUS: `MemRead` and `MemWrite` of a byte at segment and offset, and
+//! - BUS: `MemRead` and `MemWrite` of a byte at a segment register number
+//!   (known at lift time; 7 is no segment) and an offset, and
 //!   `PortRead` and `PortWrite` of a byte at a port, at the clock the model
 //!   gives; the second flag marks a word's second byte.
 //! - CLOCK: `Cycles`, the instruction's total; `SpendIf`, clocks under a
@@ -142,7 +143,7 @@ impl Cpu for V30 {
 }
 
 impl Stage for V30 {
-    const PURE_READS: &'static [&'static str] = &["st.fetch(", "st.seg_of("];
+    const PURE_READS: &'static [&'static str] = &["st.fetch("];
 
     fn setup(g: &mut Gen<'_, Self>) {
         if GROUP.with(Cell::get) != Group::Accept
@@ -160,9 +161,6 @@ impl Stage for V30 {
     }
 }
 
-/// A clock count: a constant, or a lift-time integer through `rt::clk`
-/// (a call, not a cast: a cast per access makes clippy's cast lints
-/// quadratic on templates this long).
 /// A clock count as `rt::at` takes it: the literal, or the lift-time value
 /// that `rt::at` converts.
 fn raw_count(g: &Gen<'_, V30>, v: &V) -> R<String> {
@@ -172,6 +170,9 @@ fn raw_count(g: &Gen<'_, V30>, v: &V) -> R<String> {
     })
 }
 
+/// A clock count: a constant, or a lift-time integer through `rt::clk`
+/// (a call, not a cast: a cast per access makes clippy's cast lints
+/// quadratic on templates this long).
 fn count(g: &Gen<'_, V30>, v: &V) -> R<String> {
     Ok(match v {
         V::Int(i) => format!("{i}u32"),
@@ -189,11 +190,12 @@ fn live(g: &Gen<'_, V30>) -> String {
     }
 }
 
-/// A register number as an index expression.
+/// A register number as an index expression (through `rt::idx`, not a
+/// cast, as for clock counts).
 fn index(g: &Gen<'_, V30>, v: &V) -> R<String> {
     Ok(match v {
         V::Bits(_, k) => format!("{k}"),
-        _ => format!("(({}) as usize)", g.sx(v)?),
+        _ => format!("rt::idx({})", g.sx(v)?),
     })
 }
 
@@ -212,14 +214,14 @@ fn cut(g: &mut Gen<'_, V30>, name: &str, a: &[V]) -> R<Option<V>> {
     g.used_cut.insert(key);
     let v = match name {
         "MemFetch" => {
-            let at = g.sx(&a[0])?;
-            let t = count(g, &a[1])?;
+            let at = g.sx(&a[1])?;
+            let t = count(g, &a[2])?;
             let gd = g.gd();
             g.effect(format!("st.fetched({at}, {t}, {gd});"));
             g.st(K::Bits(8), format!("st.fetch({at})"), 0)
         }
         "MemRead" => {
-            let seg = g.dx(&a[0])?;
+            let seg = index(g, &a[0])?;
             let off = g.dx(&a[1])?;
             let hi = second(g, &a[2])?;
             let t = raw_count(g, &a[3])?;
@@ -231,7 +233,7 @@ fn cut(g: &mut Gen<'_, V30>, name: &str, a: &[V]) -> R<Option<V>> {
             )
         }
         "MemWrite" => {
-            let seg = g.dx(&a[0])?;
+            let seg = index(g, &a[0])?;
             let off = g.dx(&a[1])?;
             let x = g.dx(&a[2])?;
             let hi = second(g, &a[3])?;
@@ -361,8 +363,8 @@ fn cut(g: &mut Gen<'_, V30>, name: &str, a: &[V]) -> R<Option<V>> {
             V::Enum("Variant".into(), i)
         }
         "SegOf" => {
-            let d = g.dx(&a[0])?;
-            g.dy(K::Bits(16), format!("st.seg_of(b, {d})"))
+            let d = g.sx(&a[0])?;
+            g.st(K::Bits(3), format!("st.seg_of({d})"), 0)
         }
         _ => {
             let gd = g.gd();

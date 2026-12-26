@@ -10,13 +10,69 @@ V30MZ core) by this crate on the shared Sail frontend `core/sail`. Neither
 the generator nor Sail is needed to build.
 
 The functions declared in `x86-16.sail` with `val` and no body are the
-cut line (`src/cut.rs`): the registers through `St` (also by number), the
-segment the override prefix names, the instruction's own bytes (known at
-lift time), memory and port reads and writes of a byte at their clock, the
-instruction's total, branches, the decisions whose taken path makes bus
-accesses, a repeat's branch back, and the per-CPU layer's wait. Their
-lift-time side is `cpus/x86/v30mz/src/lift/rt.rs`. In an interrupt entry
-PC is the return IP, read from the `ret` slot.
+cut line (`src/cut.rs`); their lift-time side is
+`cpus/x86/v30mz/src/lift/rt.rs`. A crate on the same base (`cpus/x86/x16`)
+writes its own cut layer and `St` for the same declarations:
+
+| Function | Meaning |
+|---|---|
+| `MemFetch(sreg, ip, clk)` | an instruction byte at `sreg:ip`, known at lift time (`sreg` is always `SR_CS`) |
+| `MemRead(sreg, off, second, clk)`, `MemWrite(sreg, off, byte, second, clk)` | one byte at segment register number `sreg` (`SR_ES` `SR_CS` `SR_SS` `SR_DS` = 0 to 3, 4 and 5 for FS and GS, `SR_ABS` = 7 for no segment) and offset `off`, after `clk` clocks; `second` marks a word's second byte. The cut side makes the address: in real mode the register times 16 plus `off`, modulo 1 MiB |
+| `PortRead(port, second, clk)`, `PortWrite(port, byte, second, clk)` | one byte of the port space |
+| `SpendIf(cond, n, clk)` | `n` clocks when `cond` holds at run time, outside the model's clock (the repeat prefixes' clocks) |
+| `Cycles(n)` | the instruction's clocks in all |
+| `BranchAt(cs:ip, kind, clk)` | a control transfer |
+| `Decide(cond)` | a run-time condition whose taken path makes bus accesses: two blocks |
+| `Again(cond)` | a repeated string instruction runs once more |
+| `V30_Halt()` | HLT, for the per-CPU layer |
+| `variant()` | the variant the templates are generated for, fixed at lift time |
+| `GetR8`, `SetR8`, `GetR16`, `SetR16`, `GetSeg`, `SetSeg` | registers by a number known at lift time |
+| `SegOf(sreg)` | the segment register number of the override prefix, or `sreg` without one |
+
+The base also reads the lift-time registers `PC` (the IP of the opcode
+byte; in an interrupt entry the return IP, read from the `ret` slot),
+`CSB` (the code segment), `PreRep` and `PreReps` (what the repeat prefixes
+leave).
+
+The profile functions are the base's places a variant changes, each with
+the real-mode 8086/80186 behaviour in the base; an overlay replaces them by
+name:
+
+| Function | Base | V30MZ overlay |
+|---|---|---|
+| `LoadSeg(sreg, value)` | every segment register write (MOV, POP, LES, LDS, far JMP, CALL and RET, IRET, interrupt entry): writes the register | base |
+| `IntVector(vector)` | the `(cs, ip)` of an interrupt: the vector table at 0:4n | base |
+| `IntFlags()` | the PSW bits an interrupt clears: IE, BRK | also sets MD |
+| `PSW_read()`, `PSW_write(v)` | bits 12 to 15 read as 1 | bit 15 is MD |
+| `RegAddr(rm)` | a ModRM register form where LEA, LES or LDS need an address: INT 6 | ares' register pairs |
+| `ShiftSix(x, n, sz)` | field 6 of the shift group: shift left | writes 0 |
+| `Grp3One(m, sz)` | field 1 of F6/F7: TEST | waits |
+| `Grp4Byte()`, `Grp4Seven()` | FE fields 2 to 6 and FE/FF field 7: INT 6 | FF's word forms; waits |
+| `MulFlags()`, `DaaV(v)`, `AaaFlags(adj)` | the flags the manuals leave undefined: kept | ares' values |
+| `Cost_*` lets | the cycle table: 0 | ares' clocks |
+
+### Operand width
+
+The operand helpers (`Tr`, `Sx`, `Msb`, `Msb2`, `SetSZP`, `Add`, `Sub`,
+`Logic`, `Alu`, `Inc`, `Dec`, `Neg`, `MulU`, `MulI` (twice the width),
+`Shift`, `ShiftSix`, `Grp3One`) are generic in the width of the value
+(`forall 'n. bits('n)`, widths from `length(x)`) and take the operand size
+`sz` (1, 2 or 4) separately. The base passes 16-bit values and sizes 1 and
+2; since `sz` is known at lift time, the size-4 branches generate nothing,
+and the V30MZ templates are the same as with 16-bit helpers.
+
+32-bit operands (the 66 prefix of 386-16 code) belong in the overlay of
+the crate that has them (`cpus/x86/x16`): it replaces the size-dependent
+accessors `Rsz`, `Rsz_write`, `Acc`, `Acc_write`, `Rd`, `Wr`, `GetReg`,
+`SetReg`, `GetMem`, `SetMem` and `ImmSz` (and `Push`/`Pop` for 32-bit
+stack words) with versions that carry `bits(32)` and handle `sz == 4`,
+declares the 32-bit registers and their cut functions, and passes 32-bit
+values to the generic helpers above, whose size-4 branches then apply.
+32-bit addressing (the 67 prefix) is likewise the overlay's: its ModRM and
+offset arithmetic, over the same `MemRead`/`MemWrite` cut by segment
+register number. The V30MZ never runs those paths, so the base keeps
+16-bit values (widening them to 32 bits added 42% to the V30MZ's IR
+operations with no way to fold it back).
 
 ## Variants
 
@@ -30,10 +86,8 @@ overlay files loaded over it in order, and a member of the base's
   runs for: a base clause tests it at lift time (`Has186()` gates the
   80186 forms), so no run-time code depends on it.
 - The base keeps the 8086/80186 behaviour; every place a CPU departs from
-  it is a profile function of the base (`RegAddr`, `IntFlags`,
-  `PSW_read`/`PSW_write`, `ShiftSix`, `Grp3One`, `Grp4Byte`, `Grp4Seven`,
-  `MulFlags`, `DaaV`, `AaaFlags`) or a decode clause, and the cycle table
-  is the base's `Cost_*` lets (0 there).
+  it is a profile function of the base (the table above) or a decode
+  clause, and the cycle table is the base's `Cost_*` lets (0 there).
 - An overlay (`Model::load_overlay`) replaces those functions and lets by
   name, adds registers and functions, and puts its `function clause
   __DecodeBase` clauses before the base's, so they win: `v30mz.sail`

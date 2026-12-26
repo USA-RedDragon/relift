@@ -12,7 +12,8 @@ generator fixes to the Variant it runs for, so a base clause can test it
 (Has186). An overlay gives its cycle table (the Cost lets, all 0 here), and replaces the
 profile functions where the CPU departs from the base behaviour:
 RegAddr (a ModRM register form where an address is needed: LEA, LES, LDS;
-the base takes INT 6), IntFlags (the PSW bits an interrupt clears),
+the base takes INT 6), IntFlags (the PSW bits an interrupt clears), LoadSeg (every segment
+register write) and IntVector (the CS and IP of an interrupt vector),
 PSW_read and PSW_write (bits 12 to 15), ShiftSix (field 6 of the shift
 group; the base shifts left), Grp3One (field 1 of F6/F7; the base tests),
 Grp4Byte (whether FE runs FF's word forms for its fields 2 to 6; the base
@@ -36,15 +37,17 @@ block address is CSB:PC); CS holds the same value at run time.
 
 The prefix bytes (26 2E 36 3E segment overrides, F0 LOCK, F2 F3 repeat)
 come before the opcode, and the decoder gives what they leave as lift-time
-values: the segment of the last override (SegOf), PreRep (0 none, 1 F2,
+values: the segment register of the last override (SegOf), PreRep (0 none, 1 F2,
 2 F3; the last wins) and PreReps (the number of repeat prefixes, each
 Cost_REP_PREFIX clocks, charged before the instruction's own and kept out
 of Clk, so the clock counts of every access stay lift-time constants).
 
 Every bus access is a cut call of one byte with the clock count of the
-model so far: MemRead and MemWrite take the segment and offset (the address
-is segment * 16 plus offset, modulo 1 MiB; a word's second byte is at the
-offset plus 1 modulo 64 KiB), PortRead and PortWrite the port. The per-CPU
+model so far: MemRead and MemWrite take a segment register number (SR_*;
+SR_ABS for no segment) and an offset, and the per-CPU side turns them into
+an address (in real mode the register times 16 plus the offset, modulo
+1 MiB; a word's second byte is at the offset plus 1 modulo 64 KiB);
+MemFetch takes SR_CS and the IP; PortRead and PortWrite take the port. The per-CPU
 layer adds the clocks of the bus itself. Cycles gives the clocks the model
 counts; SpendIf charges clocks under a run-time condition outside Clk.
 BranchAt is a control transfer to CS:IP (as a 32-bit value) at the clock so
@@ -54,8 +57,8 @@ division that faults, a repeated string instruction with CX not 0): it
 lifts as two blocks. Again says a repeated string instruction runs once
 more. V30_Halt is HLT, for the per-CPU layer. GetR8, SetR8, GetR16, SetR16,
 GetSeg and SetSeg are the registers by their number (known at lift time),
-SegOf the segment the override prefix names (its argument when there is
-none).
+SegOf the segment register number the override prefix names (its argument
+when there is none), known at lift time.
 */
 
 default Order dec
@@ -100,7 +103,7 @@ register ModF : bits(2)
 register RegF : bits(3)
 register Rm : bits(3)
 register UseAddr : bits(1)
-register EASeg : bits(16)
+register EASeg : bits(3)
 register EAOff : bits(16)
 
 enum BranchType = {BranchType_JMP, BranchType_CALL, BranchType_RET}
@@ -120,11 +123,11 @@ function Has186 () = match variant() {
     _ => true
 }
 
-val MemFetch : (bits(16), int) -> bits(8)
+val MemFetch : (bits(3), bits(16), int) -> bits(8)
 
-val MemRead : (bits(16), bits(16), bits(1), int) -> bits(8)
+val MemRead : (bits(3), bits(16), bits(1), int) -> bits(8)
 
-val MemWrite : (bits(16), bits(16), bits(8), bits(1), int) -> unit
+val MemWrite : (bits(3), bits(16), bits(8), bits(1), int) -> unit
 
 val PortRead : (bits(16), bits(1), int) -> bits(8)
 
@@ -150,11 +153,11 @@ val GetR16 : bits(3) -> bits(16)
 
 val SetR16 : (bits(3), bits(16)) -> unit
 
-val GetSeg : bits(2) -> bits(16)
+val GetSeg : bits(3) -> bits(16)
 
-val SetSeg : (bits(2), bits(16)) -> unit
+val SetSeg : (bits(3), bits(16)) -> unit
 
-val SegOf : bits(16) -> bits(16)
+val SegOf : bits(3) -> bits(3)
 
 val mult_bits = pure "mult_bits" : forall 'n. (bits('n), bits('n)) -> bits('n)
 
@@ -180,23 +183,26 @@ function Parity8 (x) = {
     not_vec(xor_vec([b[1]], [b[0]]))
 }
 
-/** Operands of 1 or 2 bytes, held in 16 bits, zero above their size. */
+/** Operands of 1, 2 or 4 bytes held in a value of any width (16 bits in
+   the base, 32 in a variant with 32-bit operands), zero above their size.
+   The operand helpers below are generic in that width; the size is known
+   at lift time, so the branches of the other sizes generate nothing. */
 
-val Tr : (bits(16), int) -> bits(16)
+val Tr : forall 'n. (bits('n), int) -> bits('n)
 
-function Tr (x, sz) = if sz == 1 then ZeroExtend(x[7 .. 0], 16) else x
+function Tr (x, sz) = if sz == 1 then ZeroExtend(x[7 .. 0], length(x)) else if 8 * sz == length(x) then x else ZeroExtend(x[15 .. 0], length(x))
 
-val Sx : (bits(16), int) -> bits(16)
+val Sx : forall 'n. (bits('n), int) -> bits('n)
 
-function Sx (x, sz) = if sz == 1 then SignExtend(x[7 .. 0], 16) else x
+function Sx (x, sz) = if sz == 1 then SignExtend(x[7 .. 0], length(x)) else if 8 * sz == length(x) then x else SignExtend(x[15 .. 0], length(x))
 
-val Msb : (bits(16), int) -> bits(1)
+val Msb : forall 'n. (bits('n), int) -> bits(1)
 
-function Msb (x, sz) = if sz == 1 then [x[7]] else [x[15]]
+function Msb (x, sz) = if sz == 1 then [x[7]] else if sz == 2 then [x[15]] else [x[31]]
 
-val Msb2 : (bits(16), int) -> bits(1)
+val Msb2 : forall 'n. (bits('n), int) -> bits(1)
 
-function Msb2 (x, sz) = if sz == 1 then [x[6]] else [x[14]]
+function Msb2 (x, sz) = if sz == 1 then [x[6]] else if sz == 2 then [x[14]] else [x[30]]
 
 /** The cycle table: clocks the model counts at each step, by name. The
    base has none; a CPU's overlay gives its own. */
@@ -317,12 +323,22 @@ val Tick : int -> unit
 
 function Tick (n) = Wait(n)
 
+/** The segment registers by number, as MemRead, MemWrite and MemFetch take
+   them: ES CS SS DS (4 and 5 are FS and GS where a variant has them), and
+   SR_ABS, no segment (base 0), for the interrupt vector table. */
+
+let SR_ES : bits(3) = 0b000
+let SR_CS : bits(3) = 0b001
+let SR_SS : bits(3) = 0b010
+let SR_DS : bits(3) = 0b011
+let SR_ABS : bits(3) = 0b111
+
 /** Instruction bytes. */
 
 val Imm8 : unit -> bits(8)
 
 function Imm8 () = {
-    let v = MemFetch(FetchAddr, Clk);
+    let v = MemFetch(SR_CS, FetchAddr, Clk);
     FetchAddr = FetchAddr + 0x0001;
     v
 }
@@ -345,11 +361,11 @@ function NextIP () = FetchAddr
 
 /** Memory and ports, at the clock so far. */
 
-val RdB : (bits(16), bits(16)) -> bits(16)
+val RdB : (bits(3), bits(16)) -> bits(16)
 
 function RdB (seg, off) = ZeroExtend(MemRead(seg, off, 0b0, Clk), 16)
 
-val RdW : (bits(16), bits(16)) -> bits(16)
+val RdW : (bits(3), bits(16)) -> bits(16)
 
 function RdW (seg, off) = {
     let lo = MemRead(seg, off, 0b0, Clk);
@@ -357,11 +373,11 @@ function RdW (seg, off) = {
     hi @ lo
 }
 
-val Rd : (bits(16), bits(16), int) -> bits(16)
+val Rd : (bits(3), bits(16), int) -> bits(16)
 
 function Rd (seg, off, sz) = if sz == 1 then RdB(seg, off) else RdW(seg, off)
 
-val Wr : (bits(16), bits(16), bits(16), int) -> unit
+val Wr : (bits(3), bits(16), bits(16), int) -> unit
 
 function Wr (seg, off, v, sz) = {
     MemWrite(seg, off, v[7 .. 0], 0b0, Clk);
@@ -389,19 +405,19 @@ val Push : bits(16) -> unit
 
 function Push (v) = {
     SP = SP - 0x0002;
-    Wr(SS, SP, v, 2)
+    Wr(SR_SS, SP, v, 2)
 }
 
 val Pop : unit -> bits(16)
 
 function Pop () = {
-    let v = RdW(SS, SP);
+    let v = RdW(SR_SS, SP);
     SP = SP + 0x0002;
     v
 }
 
 /** The registers by their 3-bit numbers: AL CL DL BL AH CH DH BH, AX CX DX
-   BX SP BP SI DI, and the segment registers ES CS SS DS by 2 bits. */
+   BX SP BP SI DI, and the segment registers ES CS SS DS (SR_*). */
 
 val R8 : bits(3) -> bits(8)
 
@@ -427,18 +443,23 @@ val Rsz_write : (bits(3), bits(16), int) -> unit
 
 function Rsz_write (i, v, sz) = if sz == 1 then R8_write(i, v[7 .. 0]) else R16_write(i, v)
 
-val SegR : bits(2) -> bits(16)
+val SegR : bits(3) -> bits(16)
 
 function SegR (i) = GetSeg(i)
 
-val SegR_write : (bits(2), bits(16)) -> unit
+/** Every write of a segment register (MOV, POP, LES and LDS, far JMP, CALL
+   and RET, IRET, interrupt entry) goes through LoadSeg, a profile function:
+   in real mode it only writes the register; a protected-mode variant loads
+   the descriptor. */
 
-function SegR_write (i, v) = SetSeg(i, v)
+val LoadSeg : (bits(3), bits(16)) -> unit
 
-/** The segment of an access whose default is d: the override prefix's,
-   when there is one. */
+function LoadSeg (i, v) = SetSeg(i, v)
 
-val Seg : bits(16) -> bits(16)
+/** The segment register of an access whose default is d: the override
+   prefix's, when there is one. */
+
+val Seg : bits(3) -> bits(3)
 
 function Seg (d) = SegOf(d)
 
@@ -478,7 +499,7 @@ function PSW_write (v) = {
 
 val Invalid : unit -> unit
 
-val Shift : (bits(3), bits(16), bits(5), int) -> bits(16)
+val Shift : forall 'n. (bits(3), bits('n), bits(5), int) -> bits('n)
 
 /** The profile functions (see the head of this file). */
 
@@ -493,7 +514,7 @@ function IntFlags () = {
     BRK = 0b0
 }
 
-val ShiftSix : (bits(16), bits(5), int) -> bits(16)
+val ShiftSix : forall 'n. (bits('n), bits(5), int) -> bits('n)
 
 function ShiftSix (x, n, sz) = Shift(0b100, x, n, sz)
 
@@ -522,7 +543,7 @@ function ModRM (force) = {
     Rm = m[2 .. 0];
     UseAddr = Bit(m[7 .. 6] != 0b11);
     if m[7 .. 6] == 0b00 & m[2 .. 0] == 0b110 then {
-        EASeg = Seg(DS);
+        EASeg = Seg(SR_DS);
         EAOff = Imm16()
     } else if m[7 .. 6] == 0b11 then {
         if force then {
@@ -531,14 +552,14 @@ function ModRM (force) = {
         }
     } else {
         match m[2 .. 0] {
-            0b000 => { EASeg = Seg(DS); EAOff = BX + SI; Tick(Cost_EA_PAIR) },
-            0b001 => { EASeg = Seg(DS); EAOff = BX + DI; Tick(Cost_EA_PAIR) },
-            0b010 => { EASeg = Seg(SS); EAOff = BP + SI; Tick(Cost_EA_PAIR) },
-            0b011 => { EASeg = Seg(SS); EAOff = BP + DI; Tick(Cost_EA_PAIR) },
-            0b100 => { EASeg = Seg(DS); EAOff = SI },
-            0b101 => { EASeg = Seg(DS); EAOff = DI },
-            0b110 => { EASeg = Seg(SS); EAOff = BP },
-            0b111 => { EASeg = Seg(DS); EAOff = BX }
+            0b000 => { EASeg = Seg(SR_DS); EAOff = BX + SI; Tick(Cost_EA_PAIR) },
+            0b001 => { EASeg = Seg(SR_DS); EAOff = BX + DI; Tick(Cost_EA_PAIR) },
+            0b010 => { EASeg = Seg(SR_SS); EAOff = BP + SI; Tick(Cost_EA_PAIR) },
+            0b011 => { EASeg = Seg(SR_SS); EAOff = BP + DI; Tick(Cost_EA_PAIR) },
+            0b100 => { EASeg = Seg(SR_DS); EAOff = SI },
+            0b101 => { EASeg = Seg(SR_DS); EAOff = DI },
+            0b110 => { EASeg = Seg(SR_SS); EAOff = BP },
+            0b111 => { EASeg = Seg(SR_DS); EAOff = BX }
         };
         if m[7 .. 6] == 0b01 then EAOff = EAOff + SignExtend(Imm8(), 16)
         else if m[7 .. 6] == 0b10 then EAOff = EAOff + Imm16()
@@ -563,39 +584,41 @@ function SetMem (v, sz) = if UseAddr == 0b0 then Rsz_write(Rm, v, sz) else Wr(EA
 
 /** Flags and the ALU. */
 
-val SetSZP : (bits(16), int) -> unit
+val SetSZP : forall 'n. (bits('n), int) -> unit
 
 function SetSZP (r, sz) = {
     P = Parity8(r[7 .. 0]);
-    Z = Bit(Tr(r, sz) == 0x0000);
+    Z = Bit(Tr(r, sz) == sail_zeros(length(r)));
     S = Msb(r, sz)
 }
 
-val Add : (bits(16), bits(16), bits(1), int) -> bits(16)
+val Add : forall 'n. (bits('n), bits('n), bits(1), int) -> bits('n)
 
 function Add (x, y, c, sz) = {
-    let r32 : bits(32) = ZeroExtend(x, 32) + ZeroExtend(y, 32) + ZeroExtend(c, 32);
-    let r = Tr(r32[15 .. 0], sz);
-    CY = if sz == 1 then Bit(r32[16 .. 8] != 0b000000000) else [r32[16]];
-    AC = [xor_vec(xor_vec(x, y), r32[15 .. 0])[4]];
+    let w : int = length(x);
+    let r32 = ZeroExtend(x, 2 * w) + ZeroExtend(y, 2 * w) + ZeroExtend(c, 2 * w);
+    let r = Tr(r32[w - 1 .. 0], sz);
+    CY = if sz == 1 then Bit(r32[16 .. 8] != 0b000000000) else if sz == 2 then [r32[16]] else [r32[32]];
+    AC = [xor_vec(xor_vec(x, y), r32[w - 1 .. 0])[4]];
     SetSZP(r, sz);
     V = Msb(xor_vec(r, x) & xor_vec(r, y), sz);
     r
 }
 
-val Sub : (bits(16), bits(16), bits(1), int) -> bits(16)
+val Sub : forall 'n. (bits('n), bits('n), bits(1), int) -> bits('n)
 
 function Sub (x, y, c, sz) = {
-    let r32 : bits(32) = ZeroExtend(x, 32) - ZeroExtend(y, 32) - ZeroExtend(c, 32);
-    let r = Tr(r32[15 .. 0], sz);
-    CY = [r32[31]];
-    AC = [xor_vec(xor_vec(x, y), r32[15 .. 0])[4]];
+    let w : int = length(x);
+    let r32 = ZeroExtend(x, 2 * w) - ZeroExtend(y, 2 * w) - ZeroExtend(c, 2 * w);
+    let r = Tr(r32[w - 1 .. 0], sz);
+    CY = [r32[2 * w - 1]];
+    AC = [xor_vec(xor_vec(x, y), r32[w - 1 .. 0])[4]];
     SetSZP(r, sz);
     V = Msb(xor_vec(x, y) & xor_vec(x, r), sz);
     r
 }
 
-val Logic : (bits(16), int) -> bits(16)
+val Logic : forall 'n. (bits('n), int) -> bits('n)
 
 function Logic (r, sz) = {
     let t = Tr(r, sz);
@@ -609,7 +632,7 @@ function Logic (r, sz) = {
 /** ADD OR ADC SBB AND SUB XOR CMP by their 3-bit number; CMP gives x
    back. */
 
-val Alu : (bits(3), bits(16), bits(16), int) -> bits(16)
+val Alu : forall 'n. (bits(3), bits('n), bits('n), int) -> bits('n)
 
 function Alu (op, x, y, sz) = match op {
     0b000 => Add(x, y, 0b0, sz),
@@ -625,55 +648,63 @@ function Alu (op, x, y, sz) = match op {
     }
 }
 
-val Inc : (bits(16), int) -> bits(16)
+/** The sign bit of an operand of size sz, in a value of width w. */
+
+val SignOf : forall 'w. (int('w), int) -> bits('w)
+
+function SignOf (w, sz) = if sz == 1 then ZeroExtend(0x80, w) else if sz == 2 then ZeroExtend(0x8000, w) else ZeroExtend(0x80000000, w)
+
+val Inc : forall 'n. (bits('n), int) -> bits('n)
 
 function Inc (x, sz) = {
-    let r = Tr(x + 0x0001, sz);
+    let r = Tr(x + ZeroExtend(0b1, length(x)), sz);
     AC = Bit(x[3 .. 0] == 0xF);
     SetSZP(r, sz);
-    V = Bit(r == (if sz == 1 then 0x0080 else 0x8000));
+    V = Bit(r == SignOf(length(x), sz));
     r
 }
 
-val Dec : (bits(16), int) -> bits(16)
+val Dec : forall 'n. (bits('n), int) -> bits('n)
 
 function Dec (x, sz) = {
-    let r = Tr(x - 0x0001, sz);
+    let r = Tr(x - ZeroExtend(0b1, length(x)), sz);
     AC = Bit(x[3 .. 0] == 0x0);
     SetSZP(r, sz);
-    V = Bit(r == (if sz == 1 then 0x007F else 0x7FFF));
+    V = Bit(r == SignOf(length(x), sz) - ZeroExtend(0b1, length(x)));
     r
 }
 
-val Neg : (bits(16), int) -> bits(16)
+val Neg : forall 'n. (bits('n), int) -> bits('n)
 
 function Neg (x, sz) = {
-    let r = Tr(0x0000 - x, sz);
-    CY = Bit(x != 0x0000);
+    let r = Tr(sail_zeros(length(x)) - x, sz);
+    CY = Bit(x != sail_zeros(length(x)));
     AC = Bit(x[3 .. 0] != 0x0);
     SetSZP(r, sz);
-    V = Bit(x == (if sz == 1 then 0x0080 else 0x8000));
+    V = Bit(x == SignOf(length(x), sz));
     r
 }
 
 /** Multiplies into twice the size, with ares' flags. */
 
-val MulU : (bits(16), bits(16), int) -> bits(32)
+val MulU : forall 'n. (bits('n), bits('n), int) -> bits(2 * 'n)
 
 function MulU (x, y, sz) = {
-    let r = mult_bits(ZeroExtend(Tr(x, sz), 32), ZeroExtend(Tr(y, sz), 32));
-    let hi : bool = if sz == 1 then r[15 .. 8] != 0x00 else r[31 .. 16] != 0x0000;
+    let w : int = 2 * length(x);
+    let r = mult_bits(ZeroExtend(Tr(x, sz), w), ZeroExtend(Tr(y, sz), w));
+    let hi : bool = if sz == 1 then r[15 .. 8] != 0x00 else if sz == 2 then r[31 .. 16] != 0x0000 else r[63 .. 32] != 0x00000000;
     CY = Bit(hi);
     V = Bit(hi);
     MulFlags();
     r
 }
 
-val MulI : (bits(16), bits(16), int) -> bits(32)
+val MulI : forall 'n. (bits('n), bits('n), int) -> bits(2 * 'n)
 
 function MulI (x, y, sz) = {
-    let r = mult_bits(SignExtend(Sx(x, sz), 32), SignExtend(Sx(y, sz), 32));
-    let t : bits(32) = if sz == 1 then SignExtend(r[7 .. 0], 32) else SignExtend(r[15 .. 0], 32);
+    let w : int = 2 * length(x);
+    let r = mult_bits(SignExtend(Sx(x, sz), w), SignExtend(Sx(y, sz), w));
+    let t = if sz == 1 then SignExtend(r[7 .. 0], w) else if sz == 2 then SignExtend(r[15 .. 0], w) else SignExtend(r[31 .. 0], w);
     CY = Bit(r != t);
     V = Bit(r != t);
     MulFlags();
@@ -691,36 +722,36 @@ function Shift (op, x, n, sz) = {
     let nz : bool = n != 0b00000;
     match op {
         0b000 => {
-            let m : int = if sz == 1 then unsigned(n[2 .. 0]) else unsigned(n[3 .. 0]);
+            let m : int = if sz == 1 then unsigned(n[2 .. 0]) else if sz == 2 then unsigned(n[3 .. 0]) else k;
             let v = sail_shiftleft(x64, m) | sail_shiftright(x64, w - m);
-            let r = Tr(v[15 .. 0], sz);
+            let r = Tr(v[length(x) - 1 .. 0], sz);
             if nz then CY = [r[0]];
             V = xor_vec(Msb(r, sz), CY);
             r
         },
         0b001 => {
-            let m : int = if sz == 1 then unsigned(n[2 .. 0]) else unsigned(n[3 .. 0]);
+            let m : int = if sz == 1 then unsigned(n[2 .. 0]) else if sz == 2 then unsigned(n[3 .. 0]) else k;
             let v = sail_shiftright(x64, m) | sail_shiftleft(x64, w - m);
-            let r = Tr(v[15 .. 0], sz);
+            let r = Tr(v[length(x) - 1 .. 0], sz);
             if nz then CY = Msb(r, sz);
             V = xor_vec(Msb(r, sz), Msb2(r, sz));
             r
         },
         0b010 => {
-            let m : int = if sz == 1 then (if k >= 27 then k - 27 else if k >= 18 then k - 18 else if k >= 9 then k - 9 else k) else (if k >= 17 then k - 17 else k);
+            let m : int = if sz == 1 then (if k >= 27 then k - 27 else if k >= 18 then k - 18 else if k >= 9 then k - 9 else k) else if sz == 2 then (if k >= 17 then k - 17 else k) else k;
             let v = x64 | sail_shiftleft(ZeroExtend(CY, 64), w);
             let u = sail_shiftleft(v, m) | sail_shiftright(v, w + 1 - m);
-            let r = Tr(u[15 .. 0], sz);
+            let r = Tr(u[length(x) - 1 .. 0], sz);
             let c = sail_shiftright(u, w);
             CY = [c[0]];
             V = xor_vec(Msb(r, sz), CY);
             r
         },
         0b011 => {
-            let m : int = if sz == 1 then (if k >= 27 then k - 27 else if k >= 18 then k - 18 else if k >= 9 then k - 9 else k) else (if k >= 17 then k - 17 else k);
+            let m : int = if sz == 1 then (if k >= 27 then k - 27 else if k >= 18 then k - 18 else if k >= 9 then k - 9 else k) else if sz == 2 then (if k >= 17 then k - 17 else k) else k;
             let v = x64 | sail_shiftleft(ZeroExtend(CY, 64), w);
             let u = sail_shiftright(v, m) | sail_shiftleft(v, w + 1 - m);
-            let r = Tr(u[15 .. 0], sz);
+            let r = Tr(u[length(x) - 1 .. 0], sz);
             let c = sail_shiftright(u, w);
             CY = [c[0]];
             V = xor_vec(Msb(r, sz), Msb2(r, sz));
@@ -728,7 +759,7 @@ function Shift (op, x, n, sz) = {
         },
         0b100 => {
             let v = sail_shiftleft(x64, k);
-            let r = Tr(v[15 .. 0], sz);
+            let r = Tr(v[length(x) - 1 .. 0], sz);
             let c = sail_shiftright(v, w);
             if nz then CY = [c[0]];
             AC = 0b0;
@@ -737,7 +768,7 @@ function Shift (op, x, n, sz) = {
             r
         },
         0b101 => {
-            let r = Tr(sail_shiftright(x64, k)[15 .. 0], sz);
+            let r = Tr(sail_shiftright(x64, k)[length(x) - 1 .. 0], sz);
             let c = sail_shiftright(x64, km);
             if nz then CY = [c[0]];
             AC = 0b0;
@@ -748,7 +779,7 @@ function Shift (op, x, n, sz) = {
         0b110 => ShiftSix(x, n, sz),
         0b111 => {
             let s64 : bits(64) = SignExtend(Sx(x, sz), 64);
-            let r = Tr(sail_arith_shiftright(s64, k)[15 .. 0], sz);
+            let r = Tr(sail_arith_shiftright(s64, k)[length(x) - 1 .. 0], sz);
             let c = sail_arith_shiftright(s64, km);
             if nz then CY = [c[0]];
             AC = 0b0;
@@ -768,17 +799,27 @@ function Jump (cs, ip, k) = BranchAt(cs @ ip, k, Clk)
 /** An interrupt after w clocks: the vector's IP and CS from the table at
    0:4n, the PSW, CS and ret pushed. */
 
+/** The CS and IP an interrupt of `vector` goes to, a profile function: in
+   real mode the vector table at 0:4n (IP first). */
+
+val IntVector : bits(8) -> (bits(16), bits(16))
+
+function IntVector (vector) = {
+    let ip = RdW(SR_ABS, 0b000000 @ vector @ 0b00);
+    let cs = RdW(SR_ABS, 0b000000 @ vector @ 0b10);
+    (cs, ip)
+}
+
 val Interrupt : (bits(8), bits(16), int) -> unit
 
 function Interrupt (vector, ret, w) = {
     Tick(w);
     REP = 0b0;
-    let ip = RdW(0x0000, 0b000000 @ vector @ 0b00);
-    let cs = RdW(0x0000, 0b000000 @ vector @ 0b10);
+    let (cs, ip) = IntVector(vector);
     Push(PSW_read());
     IntFlags();
     Push(CS);
-    CS = cs;
+    LoadSeg(SR_CS, cs);
     Push(ret);
     Jump(cs, ip, BranchType_CALL);
     Done()
@@ -795,7 +836,7 @@ function Trap (vector) = Interrupt(vector, NextIP(), Cost_TRAP)
 
 function Invalid () = Interrupt(0x06, PC, Cost_TRAP)
 
-val Grp3One : (bits(16), int) -> unit
+val Grp3One : forall 'n. (bits('n), int) -> unit
 
 function Grp3One (m, sz) = {
     let r = Logic(m & ImmSz(sz), sz);
@@ -851,14 +892,14 @@ function execute_ALU_AI (op : bits(3), sz : int) -> unit = {
 function execute_PUSH_SEG (s : bits(2)) -> unit = {
     Prefixes(false);
     Tick(Cost_PUSH_SEG);
-    Push(SegR(s));
+    Push(SegR(0b0 @ s));
     Done()
 }
 
 function execute_POP_SEG (s : bits(2)) -> unit = {
     Prefixes(false);
     Tick(Cost_POP_SEG);
-    SegR_write(s, Pop());
+    LoadSeg(0b0 @ s, Pop());
     Done()
 }
 
@@ -1025,32 +1066,32 @@ function StrRound (kind, sz) = {
     var cmp : bool = false;
     if kind == 0 then {
         let v = PIn(DX, sz);
-        Wr(ES, DI, v, sz);
+        Wr(SR_ES, DI, v, sz);
         DI = DI + d
     } else if kind == 1 then {
-        let v = Rd(Seg(DS), SI, sz);
+        let v = Rd(Seg(SR_DS), SI, sz);
         POut(DX, v, sz);
         SI = SI + d
     } else if kind == 2 then {
-        let v = Rd(Seg(DS), SI, sz);
-        Wr(ES, DI, v, sz);
+        let v = Rd(Seg(SR_DS), SI, sz);
+        Wr(SR_ES, DI, v, sz);
         SI = SI + d;
         DI = DI + d
     } else if kind == 3 then {
-        let x = Rd(Seg(DS), SI, sz);
-        let y = Rd(ES, DI, sz);
+        let x = Rd(Seg(SR_DS), SI, sz);
+        let y = Rd(SR_ES, DI, sz);
         SI = SI + d;
         DI = DI + d;
         let r = Sub(x, y, 0b0, sz);
         cmp = true
     } else if kind == 4 then {
-        Wr(ES, DI, Acc(sz), sz);
+        Wr(SR_ES, DI, Acc(sz), sz);
         DI = DI + d
     } else if kind == 5 then {
-        Acc_write(Rd(Seg(DS), SI, sz), sz);
+        Acc_write(Rd(Seg(SR_DS), SI, sz), sz);
         SI = SI + d
     } else {
-        let y = Rd(ES, DI, sz);
+        let y = Rd(SR_ES, DI, sz);
         DI = DI + d;
         let r = Sub(Acc(sz), y, 0b0, sz);
         cmp = true
@@ -1174,7 +1215,7 @@ function execute_MOV_MS () -> unit = {
     Prefixes(false);
     Tick(Cost_MOV_MS);
     ModRM(false);
-    SetMem(SegR(RegF[1 .. 0]), 2);
+    SetMem(SegR(0b0 @ RegF[1 .. 0]), 2);
     Done()
 }
 
@@ -1191,7 +1232,7 @@ function execute_MOV_SM () -> unit = {
     Tick(Cost_MOV_SM);
     ModRM(false);
     let v = GetMem(2, 0x0000);
-    SegR_write(RegF[1 .. 0], v);
+    LoadSeg(0b0 @ RegF[1 .. 0], v);
     if RegF[1 .. 0] == 0b01 then Jump(v, NextIP(), BranchType_JMP);
     Done()
 }
@@ -1237,7 +1278,7 @@ function execute_CALLF () -> unit = {
     let cs = Imm16();
     Push(CS);
     Push(NextIP());
-    CS = cs;
+    LoadSeg(SR_CS, cs);
     Jump(cs, ip, BranchType_CALL);
     Done()
 }
@@ -1279,7 +1320,7 @@ function execute_LAHF () -> unit = {
 function execute_MOV_AM (d : bits(1), sz : int) -> unit = {
     Prefixes(false);
     let a = Imm16();
-    if d == 0b0 then Acc_write(Rd(Seg(DS), a, sz), sz) else Wr(Seg(DS), a, Acc(sz), sz);
+    if d == 0b0 then Acc_write(Rd(Seg(SR_DS), a, sz), sz) else Wr(Seg(SR_DS), a, Acc(sz), sz);
     Done()
 }
 
@@ -1329,7 +1370,7 @@ function execute_LSEG (s : bits(2)) -> unit = {
     Tick(Cost_LSEG);
     ModRM(true);
     SetReg(GetMem(2, 0x0000), 2);
-    SegR_write(s, GetMem(2, 0x0002));
+    LoadSeg(0b0 @ s, GetMem(2, 0x0002));
     Done()
 }
 
@@ -1353,7 +1394,7 @@ function execute_ENTER () -> unit = {
         foreach (i from 1 to 31) {
             if i < length then {
                 Tick(Cost_ENTER_1);
-                let d = RdW(Seg(SS), BP - get_slice_int(16, 2 * i, 0));
+                let d = RdW(Seg(SR_SS), BP - get_slice_int(16, 2 * i, 0));
                 Push(d)
             }
         };
@@ -1378,7 +1419,7 @@ function execute_RETF (imm : bits(1)) -> unit = {
     let n = if imm == 0b1 then Imm16() else 0x0000;
     let ip = Pop();
     let cs = Pop();
-    CS = cs;
+    LoadSeg(SR_CS, cs);
     SP = SP + n;
     Jump(cs, ip, BranchType_RET);
     Done()
@@ -1411,7 +1452,7 @@ function execute_IRET () -> unit = {
     Tick(Cost_IRET);
     let ip = Pop();
     let cs = Pop();
-    CS = cs;
+    LoadSeg(SR_CS, cs);
     PSW_write(Pop());
     Jump(cs, ip, BranchType_RET);
     Done()
@@ -1455,7 +1496,7 @@ function execute_SALC () -> unit = {
 function execute_XLAT () -> unit = {
     Prefixes(false);
     Tick(Cost_XLAT);
-    let v = RdB(Seg(DS), BX + ZeroExtend(AX[7 .. 0], 16));
+    let v = RdB(Seg(SR_DS), BX + ZeroExtend(AX[7 .. 0], 16));
     AX = AX[15 .. 8] @ v[7 .. 0];
     Done()
 }
@@ -1499,7 +1540,7 @@ function execute_JMPF () -> unit = {
     Tick(Cost_JMPF);
     let ip = Imm16();
     let cs = Imm16();
-    CS = cs;
+    LoadSeg(SR_CS, cs);
     Jump(cs, ip, BranchType_JMP);
     Done()
 }
@@ -1647,7 +1688,7 @@ function execute_GRP4 (sz : int) -> unit = {
             Push(NextIP());
             let ip = GetMem(2, 0x0000);
             let cs = GetMem(2, 0x0002);
-            CS = cs;
+            LoadSeg(SR_CS, cs);
             Jump(cs, ip, BranchType_CALL);
             Done()
         },
@@ -1661,7 +1702,7 @@ function execute_GRP4 (sz : int) -> unit = {
             Tick(Cost_GRP4_5);
             let ip = GetMem(2, 0x0000);
             let cs = GetMem(2, 0x0002);
-            CS = cs;
+            LoadSeg(SR_CS, cs);
             Jump(cs, ip, BranchType_JMP);
             Done()
         },

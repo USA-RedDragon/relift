@@ -7,7 +7,9 @@
 //! then calls [`BUS`](super::BUS) or [`PORT`](super::PORT) with its address
 //! and whether it is a word's second byte, for the clocks of the bus
 //! itself, then makes the access: memory at the 20-bit address `segment *
-//! 16 + offset`, a port at [`PORTS`](super::PORTS) plus the port.
+//! 16 + offset`, the segment the value of the segment register the model
+//! names by number (real mode), a port at [`PORTS`](super::PORTS) plus the
+//! port.
 
 use relift_ir::{BinOp, Builder, Endian, Flow, IoKind, Next, Reg, Value, Width};
 
@@ -235,11 +237,21 @@ impl St {
         self.set(b, r, n, g);
     }
 
-    /// The segment the override prefix names, or `d` without one.
-    pub fn seg_of(&mut self, b: &mut Builder, d: Value) -> Value {
+    /// The segment register number the override prefix names, or `d`
+    /// without one.
+    pub fn seg_of(&self, d: u128) -> u128 {
         match self.pre.seg {
             0 => d,
-            n => self.get(b, regs::SEGS[usize::from(n - 1)]),
+            n => u128::from(n - 1),
+        }
+    }
+
+    /// The base of segment register `seg` (an index of
+    /// [`regs::SEGS`](crate::regs::SEGS); [`SR_ABS`] is no segment).
+    fn segment(&mut self, b: &mut Builder, seg: usize) -> Value {
+        match regs::SEGS.get(seg) {
+            Some(r) if seg != SR_ABS => self.get(b, *r),
+            _ => b.konst(Width::W16, 0),
         }
     }
 
@@ -295,18 +307,20 @@ impl St {
     /// Reads the byte at `seg:off` at `at`; `hi` 1 for a word's second
     /// byte. Nothing is read when the path is not live (one the
     /// instruction's bytes rule out).
-    pub fn read(&mut self, b: &mut Builder, seg: Value, off: Value, hi: u32, at: At) -> Value {
+    pub fn read(&mut self, b: &mut Builder, seg: usize, off: Value, hi: u32, at: At) -> Value {
         if !at.live || !self.bus(b, at.t, at.g) {
             return b.konst(Width::W8, 0);
         }
+        let seg = self.segment(b, seg);
         let a = Self::linear(b, seg, off);
         Self::clocks(b, BUS, a, hi);
         b.io_load(a, Width::W8, Endian::Little, IoKind::Any)
     }
 
     /// Writes the byte `v` at `seg:off` at `at`.
-    pub fn write(&mut self, b: &mut Builder, seg: Value, off: Value, v: Value, hi: u32, at: At) {
+    pub fn write(&mut self, b: &mut Builder, seg: usize, off: Value, v: Value, hi: u32, at: At) {
         if at.live && self.bus(b, at.t, at.g) {
+            let seg = self.segment(b, seg);
             let a = Self::linear(b, seg, off);
             let v = b.trunc(v, Width::W8);
             Self::clocks(b, BUS, a, hi);
@@ -489,6 +503,14 @@ pub struct At {
 /// run-time guard `g`.
 pub fn at<T: TryInto<u32>>(t: T, live: bool, g: Option<Value>) -> At {
     At { t: clk(t), live, g }
+}
+
+/// The segment register number of no segment (the vector table at 0).
+pub const SR_ABS: usize = 7;
+
+/// A register number the template computed at lift time.
+pub fn idx<T: TryInto<usize>>(x: T) -> usize {
+    x.try_into().unwrap_or(usize::MAX)
 }
 
 /// A clock count the template computed at lift time.

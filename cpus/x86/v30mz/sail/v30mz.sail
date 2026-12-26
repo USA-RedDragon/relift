@@ -144,18 +144,18 @@ function IntFlags () = {
 function RegAddr (r) = {
     Tick(Cost_EA_REG);
     match r {
-        0b000 => { EASeg = Seg(DS); EAOff = BX + AX },
-        0b001 => { EASeg = Seg(DS); EAOff = BX + CX },
-        0b010 => { EASeg = Seg(SS); EAOff = BP + DX },
-        0b011 => { EASeg = Seg(SS); EAOff = BP + BX },
-        0b100 => { EASeg = Seg(DS); EAOff = SI + SP },
-        0b101 => { EASeg = Seg(DS); EAOff = DI + BP },
-        0b110 => { EASeg = Seg(SS); EAOff = BP + SI },
-        0b111 => { EASeg = Seg(DS); EAOff = BX + DI }
+        0b000 => { EASeg = Seg(SR_DS); EAOff = BX + AX },
+        0b001 => { EASeg = Seg(SR_DS); EAOff = BX + CX },
+        0b010 => { EASeg = Seg(SR_SS); EAOff = BP + DX },
+        0b011 => { EASeg = Seg(SR_SS); EAOff = BP + BX },
+        0b100 => { EASeg = Seg(SR_DS); EAOff = SI + SP },
+        0b101 => { EASeg = Seg(SR_DS); EAOff = DI + BP },
+        0b110 => { EASeg = Seg(SR_SS); EAOff = BP + SI },
+        0b111 => { EASeg = Seg(SR_DS); EAOff = BX + DI }
     }
 }
 
-function ShiftSix (x, n, sz) = 0x0000
+function ShiftSix (x, n, sz) = sail_zeros(length(x))
 
 function Grp3One (m, sz) = Done()
 
