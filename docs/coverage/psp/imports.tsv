@@ -1,6 +1,6 @@
 # title: PlayStation Portable firmware functions a user-mode module imports, by library and NID
-# source: pspdev/pspsdk, src/user/*.S stub libraries (BSD), commit 9ca69fab7221d31571a08593b0638334e04a8be4, retrieved 2026-12-24
-# scope: Every IMPORT_FUNC of the twelve stub files of src/user (ThreadManForUser, IoFileMgrForUser, UtilsForUser, sceImpose, ModuleMgrForUser, InterruptManager, StdioForUser, SysMemUserForUser, Kernel_Library, sceSuspendForUser, LoadExecForUser, sceAudioRouting). id = library:NID. The display, controller, audio, graphics and network libraries live in other folders of the SDK and are not tabled yet.
+# source: pspdev/pspsdk, src/user/*.S, src/display/sceDisplay.S and src/ctrl/sceCtrl.S stub libraries (BSD), commit 9ca69fab7221d31571a08593b0638334e04a8be4, retrieved 2026-12-24
+# scope: Every IMPORT_FUNC of the twelve stub files of src/user (ThreadManForUser, IoFileMgrForUser, UtilsForUser, sceImpose, ModuleMgrForUser, InterruptManager, StdioForUser, SysMemUserForUser, Kernel_Library, sceSuspendForUser, LoadExecForUser, sceAudioRouting) and of src/display (sceDisplay) and src/ctrl (sceCtrl). id = library:NID. The audio, graphics and network libraries live in other folders of the SDK and are not tabled yet.
 id	name	group
 InterruptManager:0x5CB5A78B	sceKernelSuspendSubIntr	InterruptManager
 InterruptManager:0x7860E0DC	sceKernelResumeSubIntr	InterruptManager
@@ -247,6 +247,39 @@ sceAudioRouting:0x28235C56	sceAudioRoutingGetVolumeMode	sceAudioRouting
 sceAudioRouting:0x36FD8AA9	sceAudioRoutingSetMode	sceAudioRouting
 sceAudioRouting:0x39240E7D	sceAudioRoutingGetMode	sceAudioRouting
 sceAudioRouting:0xBB548475	sceAudioRoutingSetVolumeMode	sceAudioRouting
+sceCtrl:0x02BAAD91	sceCtrlGetSamplingCycle	sceCtrl
+sceCtrl:0x0B588501	sceCtrlReadLatch	sceCtrl
+sceCtrl:0x1F4011E6	sceCtrlSetSamplingMode	sceCtrl
+sceCtrl:0x1F803938	sceCtrlReadBufferPositive	sceCtrl
+sceCtrl:0x348D99D4	sceCtrlSetSuspendingExtraSamples	sceCtrl
+sceCtrl:0x3A622550	sceCtrlPeekBufferPositive	sceCtrl
+sceCtrl:0x60B81F86	sceCtrlReadBufferNegative	sceCtrl
+sceCtrl:0x6841BE1A	sceCtrlSetRapidFire	sceCtrl
+sceCtrl:0x687660FA	sceCtrlGetIdleCancelThreshold	sceCtrl
+sceCtrl:0x6A2774F3	sceCtrlSetSamplingCycle	sceCtrl
+sceCtrl:0xA68FD260	sceCtrlClearRapidFire	sceCtrl
+sceCtrl:0xA7144800	sceCtrlSetIdleCancelThreshold	sceCtrl
+sceCtrl:0xAF5960F3	sceCtrlGetSuspendingExtraSamples	sceCtrl
+sceCtrl:0xB1D0E5CD	sceCtrlPeekLatch	sceCtrl
+sceCtrl:0xC152080A	sceCtrlPeekBufferNegative	sceCtrl
+sceCtrl:0xDA6B76A1	sceCtrlGetSamplingMode	sceCtrl
+sceDisplay:0x0E20F177	sceDisplaySetMode	sceDisplay
+sceDisplay:0x210EAB3A	sceDisplayGetAccumulatedHcount	sceDisplay
+sceDisplay:0x289D82FE	sceDisplaySetFrameBuf	sceDisplay
+sceDisplay:0x31C4BAA8	sceDisplay_31C4BAA8	sceDisplay
+sceDisplay:0x36CDFADE	sceDisplayWaitVblank	sceDisplay
+sceDisplay:0x46F186C3	sceDisplayWaitVblankStartCB	sceDisplay
+sceDisplay:0x4D4E10EC	sceDisplayIsVblank	sceDisplay
+sceDisplay:0x773DD3A3	sceDisplayGetCurrentHcount	sceDisplay
+sceDisplay:0x7ED59BC4	sceDisplaySetHoldMode	sceDisplay
+sceDisplay:0x8EB9EC49	sceDisplayWaitVblankCB	sceDisplay
+sceDisplay:0x984C27E7	sceDisplayWaitVblankStart	sceDisplay
+sceDisplay:0x9C6EAAD7	sceDisplayGetVcount	sceDisplay
+sceDisplay:0xA544C486	sceDisplaySetResumeMode	sceDisplay
+sceDisplay:0xB4F378FA	sceDisplayIsForeground	sceDisplay
+sceDisplay:0xDBA6C4C4	sceDisplayGetFramePerSec	sceDisplay
+sceDisplay:0xDEA197D4	sceDisplayGetMode	sceDisplay
+sceDisplay:0xEEDA2E54	sceDisplayGetFrameBuf	sceDisplay
 sceImpose:0x0F341BE4	sceImposeGetHomePopup	sceImpose
 sceImpose:0x24FD7BCF	sceImposeGetLanguageMode	sceImpose
 sceImpose:0x36AA6E91	sceImposeSetLanguageMode	sceImpose

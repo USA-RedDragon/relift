@@ -184,6 +184,8 @@ guests/zx/formats/src/disk.rs	coverage	zx/formats	dsk.disk.signature dsk.disk.cr
 guests/pokemini/formats/src/header.rs	coverage	pokemini/formats	header.marker header.reset header.vectors header.maker header.code header.title header.tag header.reserved
 guests/pokemini/formats/src/map.rs	coverage	pokemini/formats	map.bios map.ram map.io map.cart map.mirror size.max
 runtime/guests/psp/hle.c	coverage	psp/imports	LoadExecForUser:0x05572A5F LoadExecForUser:0x2AC9954B LoadExecForUser:0x4AC57943 ThreadManForUser:0xE81CAF8F ThreadManForUser:0x82826F70 ThreadManForUser:0x9ACE131E IoFileMgrForUser:0x42EC03AC StdioForUser:0xA6BAB2E9 StdioForUser:0xF78BA90A
+runtime/guests/psp/display.c	coverage	psp/imports	sceDisplay:0x0E20F177 sceDisplay:0xDEA197D4 sceDisplay:0xDBA6C4C4 sceDisplay:0x7ED59BC4 sceDisplay:0xA544C486 sceDisplay:0x289D82FE sceDisplay:0xEEDA2E54 sceDisplay:0xB4F378FA sceDisplay:0x9C6EAAD7 sceDisplay:0x4D4E10EC sceDisplay:0x36CDFADE sceDisplay:0x8EB9EC49 sceDisplay:0x984C27E7 sceDisplay:0x46F186C3 sceDisplay:0x773DD3A3 sceDisplay:0x210EAB3A sceDisplay:0x31C4BAA8 InterruptManager:0xCA04A2B9 InterruptManager:0xD61E6961 InterruptManager:0xFB8E22EC InterruptManager:0x8A389411
+runtime/guests/psp/ctrl.c	coverage	psp/imports	sceCtrl:0x6A2774F3 sceCtrl:0x02BAAD91 sceCtrl:0x1F4011E6 sceCtrl:0xDA6B76A1 sceCtrl:0x3A622550 sceCtrl:0xC152080A sceCtrl:0x1F803938 sceCtrl:0x60B81F86 sceCtrl:0xB1D0E5CD sceCtrl:0x0B588501 sceCtrl:0x687660FA sceCtrl:0xA7144800
 guests/ps3/formats/src/elf.rs	coverage	ps3/modules	ppu.loader ppu.tls
 runtime/guests/ps3/lv2.c	region	ps3/syscalls	anchor=c->r[8];
 runtime/guests/ps3/ppu_sync.c	region	ps3/syscalls	anchor=rl_ps3_sync_call(

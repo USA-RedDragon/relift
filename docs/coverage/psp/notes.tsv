@@ -5,3 +5,6 @@ table	status	ids	note
 imports	partial	ThreadManForUser:0x82826F70 ThreadManForUser:0x9ACE131E	the program stops with a report: the only thread sleeps and nothing can wake it
 imports	partial	LoadExecForUser:0x4AC57943	the exit callback's address is kept and the callback is never run
 imports	partial	ThreadManForUser:0xE81CAF8F	a callback uid is returned and the callback is never run
+imports	partial	sceDisplay:0x7ED59BC4 sceDisplay:0xA544C486	accepted and ignored: the display has no hold or resume state
+imports	partial	sceCtrl:0x687660FA sceCtrl:0xA7144800	the thresholds are kept and read back; nothing cancels idle on them
+imports	partial	InterruptManager:0xCA04A2B9 InterruptManager:0xD61E6961 InterruptManager:0xFB8E22EC InterruptManager:0x8A389411	only the vertical blank interrupt's sub-interrupts; any other interrupt number returns SCE_KERNEL_ERROR_ILLEGAL_INTRCODE
