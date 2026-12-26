@@ -111,6 +111,12 @@ pub struct Config {
     pub light: LightConfig,
     /// The procedural texture's state (default when texture 3 is off).
     pub proctex: ProcTexConfig,
+    /// Bits per channel (R, G, B, A) the Vulkan form truncates its output
+    /// to, as the hardware writes an unblended colour into a narrower
+    /// buffer (`framebuffer::narrow`), written as `v / (2^n - 1)` so the
+    /// host's conversion to a target of those widths is exact; 0 (and 8)
+    /// writes all 8 bits. Set by the command processor from the target.
+    pub out_bits: [u8; 4],
 }
 
 impl Config {
@@ -141,6 +147,7 @@ impl Config {
             } else {
                 ProcTexConfig::default()
             },
+            out_bits: [0; 4],
         }
     }
 
@@ -179,6 +186,9 @@ impl Config {
         }
         if self.tex_enabled[3] {
             w.extend(self.proctex.words());
+        }
+        if self.out_bits.iter().any(|&n| n % 8 != 0) {
+            w.push(u32::from_le_bytes(self.out_bits) | 1 << 31);
         }
         w
     }
@@ -1208,11 +1218,23 @@ fn build(c: &Config, kat: bool) -> Result<Vec<u32>, Unsupported> {
         let out = g.m.global(pt, STORAGE_OUTPUT);
         g.m.deco(out, DECO_LOCATION, &[0]);
         g.interface.push(out);
-        let k = g.cf(1.0 / 255.0);
-        let comps = color.map(|x| {
+        let bits = g.c.out_bits;
+        let mut comps = [0u32; 4];
+        for (k, &x) in color.iter().enumerate() {
+            let n = u32::from(bits[k]);
+            let x = if n % 8 != 0 {
+                g.uk(op::SHIFT_RIGHT_LOGICAL, x, 8 - n)
+            } else {
+                x
+            };
+            let scale = g.cf(if n % 8 != 0 {
+                1.0 / ((1u32 << n) - 1) as f32
+            } else {
+                1.0 / 255.0
+            });
             let f = g.m.emit(op::CONVERT_U_TO_F, g.f32t, &[x]);
-            g.f2(op::F_MUL, f, k)
-        });
+            comps[k] = g.f2(op::F_MUL, f, scale);
+        }
         let v = g.m.emit(op::COMPOSITE_CONSTRUCT, v4, &comps);
         if let Some(p) = pass {
             let kill = g.m.id();

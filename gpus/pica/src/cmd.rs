@@ -1091,18 +1091,23 @@ impl Gpu {
             }
         };
         let fstate = self.regs.frag();
-        let cfg = frag::Config::of(&fstate);
-        let (fs_key, fs) = match self.fs(&cfg) {
-            (k, Ok(v)) => (k, v),
-            (_, Err(e)) => {
-                sink(Event::Stop(e));
-                return;
-            }
-        };
+        let mut cfg = frag::Config::of(&fstate);
         let vk = match merger::vulkan(&Merger::of(&self.regs), false) {
             Ok(v) => v,
             Err(e) => {
                 sink(Event::Stop(format!("output merger: {}", e.0)));
+                return;
+            }
+        };
+        if !vk.blend_enable
+            && let Some(f) = vk.color_format
+        {
+            cfg.out_bits = f.bits().map(|b| b as u8);
+        }
+        let (fs_key, fs) = match self.fs(&cfg) {
+            (k, Ok(v)) => (k, v),
+            (_, Err(e)) => {
+                sink(Event::Stop(e));
                 return;
             }
         };

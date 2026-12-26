@@ -2,11 +2,16 @@
  * @file pica.c
  * @brief The PICA200's draws on the host's Vulkan device (pica.h).
  *
- * Every render target is an RGBA8 colour image and a depth/stencil image (D24S8, or D32S8 where the device lacks
- * it) the size of the guest's buffer, made at the first draw of a list that renders to it and loaded from guest
- * memory each time a list starts using it. Draws record into one command buffer; the list's end ends the pass,
- * copies every target a draw wrote to a host buffer, submits, waits and stores the pixels back in the guest's tiled
- * format. Pipelines are kept by the programs' keys and the fixed-function state; textures by their decoded id.
+ * Every render target is a colour image and a depth image the size of the guest's buffer, each in the first format of
+ * rlpc_host_formats the device can use (colour: attachment, blending and transfers; depth: depth/stencil attachment
+ * and transfers): RGBA4, RGB565 and RGBA5551 in the packed 16-bit format of the same channel widths, so blending
+ * happens at the buffer's precision and a pixel moves between guest memory and the image unchanged; RGBA8 and RGB8 in
+ * R8G8B8A8 (RGB8 with alpha writes masked); D16 in D16, D24 in X8_D24, D24S8 in D24S8, each falling back to a wider
+ * format (D32, D32S8, and R8G8B8A8 for colour), which is quantized when it is written back. A target is made at the
+ * first draw of a list that renders to it and loaded from guest memory each time a list starts using it. Draws record
+ * into one command buffer; the list's end ends the pass, copies every target a draw wrote to a host buffer, submits,
+ * waits and stores the pixels back in the guest's tiled format. Render passes are kept per pair of formats, pipelines
+ * by the programs' keys, the fixed-function state and the formats; textures by their decoded id.
  *
  * Window coordinates are the guest buffer's: row y of the image is row y of the tiled buffer, and the viewport is
  * the guest's. Culling: GPUREG_FACECULLING_CONFIG 1 culls triangles counter-clockwise in those coordinates read
@@ -43,10 +48,15 @@
 #define ACCESS_VERTEX_ATTRIBUTE_READ 0x4u
 #define ACCESS_UNIFORM_READ 0x8u
 
-#define ST_FORMAT_PROPERTIES 0
+#define MAX_PASSES 16
+#define MAX_HOST_FORMATS 8
+#define FEATURE_COLOR_ATTACHMENT 0x80u
+#define FEATURE_COLOR_BLEND 0x100u
+#define FEATURE_DS_ATTACHMENT 0x200u
+#define FEATURE_TRANSFER_SRC 0x4000u
+#define FEATURE_TRANSFER_DST 0x8000u
 #define FORMAT_D24S8 129
 #define FORMAT_D32S8 130
-#define FEATURE_DS_ATTACHMENT 0x200u
 #define ASPECT_STENCIL 0x4u
 #define FILTER_LINEAR 1
 #define MIPMAP_LINEAR 1
@@ -58,9 +68,16 @@
 
 typedef struct target {
     rlpc_target key;
-    rlvk_handle color, color_mem, color_view, depth, depth_mem, depth_view, fb;
+    int32_t color_format, depth_format;
+    uint32_t depth_aspect;
+    rlvk_handle color, color_mem, color_view, depth, depth_mem, depth_view, fb, rp;
     bool loaded, color_dirty, depth_dirty;
 } target;
+
+typedef struct pass {
+    int32_t color_format, depth_format;
+    rlvk_handle rp;
+} pass;
 
 typedef struct pipe {
     uint64_t key;
@@ -80,8 +97,10 @@ typedef struct pica {
         GXV_FNS(PC_FIELD)
 #undef PC_FIELD
     } f;
-    int32_t depth_format;
-    rlvk_handle rp, dsl, layout, dpool, cpool, cmd, fence;
+    void(RLVK_CALL *format_props)(rlvk_handle phys, int32_t format, uint32_t *props);
+    pass passes[MAX_PASSES];
+    uint32_t npasses;
+    rlvk_handle dsl, layout, dpool, cpool, cmd, fence;
     rlvk_handle samplers[64];
     rlvk_buf arena, stage, rb, geo;
     size_t arena_used, stage_used, geo_used;
@@ -290,23 +309,24 @@ static bool submit(void)
                                          .imageSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
                                          .imageExtent = { w, h, 1 } };
             d->vkCmdCopyImageToBuffer(g->cmd, t->color, RLVK_IMAGE_LAYOUT_GENERAL, g->rb.buffer, 1, &c);
-            rb_used += (size_t)w * h * 4u;
+            rb_used += ((size_t)w * h * g_api->host_bytes((uint32_t)t->color_format) + 15u) & ~(size_t)15u;
         }
         if (t->depth_dirty) {
-            uint32_t both = RLVK_IMAGE_ASPECT_DEPTH_BIT | ASPECT_STENCIL;
-            barrier(t->depth, both, GXV_STAGE_LATE_FRAGMENT_TESTS, GXV_ACCESS_DEPTH_STENCIL_WRITE, GXV_STAGE_TRANSFER,
-                    GXV_ACCESS_TRANSFER_READ, RLVK_IMAGE_LAYOUT_GENERAL, RLVK_IMAGE_LAYOUT_GENERAL, 1);
+            barrier(t->depth, t->depth_aspect, GXV_STAGE_LATE_FRAGMENT_TESTS, GXV_ACCESS_DEPTH_STENCIL_WRITE,
+                    GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_READ, RLVK_IMAGE_LAYOUT_GENERAL, RLVK_IMAGE_LAYOUT_GENERAL, 1);
             b.depth_at = rb_used;
             rlvk_buffer_image_copy c = { .bufferOffset = rb_used,
                                          .imageSubresource = { RLVK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 },
                                          .imageExtent = { w, h, 1 } };
             d->vkCmdCopyImageToBuffer(g->cmd, t->depth, RLVK_IMAGE_LAYOUT_GENERAL, g->rb.buffer, 1, &c);
-            rb_used += (size_t)w * h * 4u;
-            b.stencil_at = rb_used;
-            c.bufferOffset = rb_used;
-            c.imageSubresource.aspectMask = ASPECT_STENCIL;
-            d->vkCmdCopyImageToBuffer(g->cmd, t->depth, RLVK_IMAGE_LAYOUT_GENERAL, g->rb.buffer, 1, &c);
-            rb_used += ((size_t)w * h + 3u) & ~(size_t)3u;
+            rb_used += ((size_t)w * h * g_api->host_bytes((uint32_t)t->depth_format) + 15u) & ~(size_t)15u;
+            if (t->depth_aspect & ASPECT_STENCIL) {
+                b.stencil_at = rb_used;
+                c.bufferOffset = rb_used;
+                c.imageSubresource.aspectMask = ASPECT_STENCIL;
+                d->vkCmdCopyImageToBuffer(g->cmd, t->depth, RLVK_IMAGE_LAYOUT_GENERAL, g->rb.buffer, 1, &c);
+                rb_used += ((size_t)w * h + 15u) & ~(size_t)15u;
+            }
         }
         backs[nb++] = b;
     }
@@ -345,26 +365,17 @@ static bool submit(void)
                 uint32_t n = w * h * g_api->format_bytes(t->key.color_format, 0);
                 uint8_t *dst = guest_write(t->key.color, n);
                 if (dst)
-                    g_api->rgba_to_color(t->key.color_format, w, h, base + backs[i].color_at, dst);
+                    g_api->host_to_color(t->key.color_format, (uint32_t)t->color_format, w, h,
+                                         base + backs[i].color_at, dst);
                 g->stats.writebacks++;
             }
             if (backs[i].depth_at != SIZE_MAX && t->key.depth) {
                 uint32_t n = w * h * g_api->format_bytes(t->key.depth_format, 1);
                 uint8_t *dst = guest_write(t->key.depth, n);
-                float *z = malloc((size_t)w * h * sizeof *z);
-                if (dst && z) {
-                    const uint8_t *src = base + backs[i].depth_at;
-                    for (size_t k = 0; k < (size_t)w * h; k++) {
-                        uint32_t word;
-                        memcpy(&word, src + 4u * k, 4);
-                        if (g->depth_format == FORMAT_D24S8)
-                            z[k] = (float)(word & 0xFFFFFFu) / 16777215.0f;
-                        else
-                            memcpy(&z[k], &word, 4);
-                    }
-                    g_api->float_to_depth(t->key.depth_format, w, h, z, base + backs[i].stencil_at, dst);
-                }
-                free(z);
+                const uint8_t *st = backs[i].stencil_at != SIZE_MAX ? base + backs[i].stencil_at : NULL;
+                if (dst)
+                    g_api->host_to_depth(t->key.depth_format, (uint32_t)t->depth_format, w, h,
+                                         base + backs[i].depth_at, st, dst);
             }
             t->color_dirty = t->depth_dirty = false;
         }
@@ -388,6 +399,66 @@ static void target_free(target *t)
     memset(t, 0, sizeof *t);
 }
 
+/** @brief The first of a PICA format's host formats whose optimal-tiling features hold all of @p need, or -1. */
+static int32_t host_format(uint32_t fmt, uint32_t is_depth, uint32_t need)
+{
+    uint32_t list[MAX_HOST_FORMATS];
+    uint32_t n = g_api->host_formats(fmt, is_depth, list, MAX_HOST_FORMATS);
+    for (uint32_t i = 0; i < n && i < MAX_HOST_FORMATS; i++) {
+        uint32_t props[3] = { 0 };
+        if (g->format_props)
+            g->format_props(g->d->phys, (int32_t)list[i], props);
+        if ((props[1] & need) == need)
+            return (int32_t)list[i];
+    }
+    return -1;
+}
+
+/** @brief The render pass of a colour and a depth format, made at first use. */
+static rlvk_handle pass_get(int32_t cf, int32_t df)
+{
+    for (uint32_t i = 0; i < g->npasses; i++)
+        if (g->passes[i].color_format == cf && g->passes[i].depth_format == df)
+            return g->passes[i].rp;
+    if (g->npasses == MAX_PASSES)
+        return 0;
+    bool stencil = df == FORMAT_D24S8 || df == FORMAT_D32S8;
+    gxv_attachment_description at[2] = {
+        { .format = cf, .samples = 1, .loadOp = GXV_LOAD_OP_LOAD, .storeOp = GXV_STORE_OP_STORE,
+          .stencilLoadOp = GXV_LOAD_OP_DONT_CARE, .stencilStoreOp = GXV_STORE_OP_DONT_CARE,
+          .initialLayout = RLVK_IMAGE_LAYOUT_GENERAL, .finalLayout = RLVK_IMAGE_LAYOUT_GENERAL },
+        { .format = df, .samples = 1, .loadOp = GXV_LOAD_OP_LOAD, .storeOp = GXV_STORE_OP_STORE,
+          .stencilLoadOp = stencil ? GXV_LOAD_OP_LOAD : GXV_LOAD_OP_DONT_CARE,
+          .stencilStoreOp = stencil ? GXV_STORE_OP_STORE : GXV_STORE_OP_DONT_CARE,
+          .initialLayout = RLVK_IMAGE_LAYOUT_GENERAL, .finalLayout = RLVK_IMAGE_LAYOUT_GENERAL },
+    };
+    gxv_attachment_reference cr = { 0, RLVK_IMAGE_LAYOUT_GENERAL }, dref = { 1, RLVK_IMAGE_LAYOUT_GENERAL };
+    gxv_subpass_description sp = { .pipelineBindPoint = GXV_PIPELINE_BIND_POINT_GRAPHICS,
+                                   .colorAttachmentCount = 1,
+                                   .pColorAttachments = &cr,
+                                   .pDepthStencilAttachment = &dref };
+    uint32_t stages = GXV_STAGE_COLOR_ATTACHMENT_OUTPUT | GXV_STAGE_EARLY_FRAGMENT_TESTS | GXV_STAGE_LATE_FRAGMENT_TESTS;
+    uint32_t access = GXV_ACCESS_COLOR_ATTACHMENT_READ | GXV_ACCESS_COLOR_ATTACHMENT_WRITE |
+                      GXV_ACCESS_DEPTH_STENCIL_READ | GXV_ACCESS_DEPTH_STENCIL_WRITE;
+    gxv_subpass_dependency dep[2] = {
+        { GXV_SUBPASS_EXTERNAL, 0, stages | GXV_STAGE_TRANSFER, stages, access | GXV_ACCESS_TRANSFER_WRITE, access, 0 },
+        { 0, GXV_SUBPASS_EXTERNAL, stages, stages | GXV_STAGE_TRANSFER, access, access | GXV_ACCESS_TRANSFER_READ, 0 },
+    };
+    gxv_render_pass_create_info rpi = { .sType = GXV_ST_RENDER_PASS_CREATE_INFO,
+                                        .attachmentCount = 2,
+                                        .pAttachments = at,
+                                        .subpassCount = 1,
+                                        .pSubpasses = &sp,
+                                        .dependencyCount = 2,
+                                        .pDependencies = dep };
+    rlvk_handle rp = 0;
+    if (!ok(g->f.vkCreateRenderPass(g->d->device, &rpi, NULL, &rp), "vkCreateRenderPass"))
+        return 0;
+    g->passes[g->npasses++] = (pass){ cf, df, rp };
+    rl_log(RL_LOG_INFO, "3ds-gpu", "render targets in VkFormat %d with depth VkFormat %d", (int)cf, (int)df);
+    return rp;
+}
+
 static target *target_get(const rlpc_target *k)
 {
     for (uint32_t i = 0; i < g->ntargets; i++)
@@ -402,18 +473,30 @@ static target *target_get(const rlpc_target *k)
     target *t = &g->targets[g->ntargets];
     memset(t, 0, sizeof *t);
     t->key = *k;
+    uint32_t xfer = FEATURE_TRANSFER_SRC | FEATURE_TRANSFER_DST;
+    t->color_format = host_format(k->color_format, 0, FEATURE_COLOR_ATTACHMENT | FEATURE_COLOR_BLEND | xfer);
+    t->depth_format = host_format(k->depth_format, 1, FEATURE_DS_ATTACHMENT | xfer);
+    if (t->color_format < 0 || t->depth_format < 0) {
+        rl_log(RL_LOG_ERROR, "3ds-gpu", "no host format for render target format %u / depth %u", k->color_format,
+               k->depth_format);
+        return NULL;
+    }
+    t->depth_aspect = RLVK_IMAGE_ASPECT_DEPTH_BIT |
+                      (t->depth_format == FORMAT_D24S8 || t->depth_format == FORMAT_D32S8 ? ASPECT_STENCIL : 0u);
+    t->rp = pass_get(t->color_format, t->depth_format);
     uint32_t cu = GXV_IMAGE_USAGE_COLOR_ATTACHMENT | GXV_IMAGE_USAGE_TRANSFER_SRC | RLVK_IMAGE_USAGE_TRANSFER_DST_BIT;
     uint32_t du = GXV_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT | GXV_IMAGE_USAGE_TRANSFER_SRC | RLVK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    if (!image_make(k->width, k->height, 1, RLVK_FORMAT_R8G8B8A8_UNORM, cu, RLVK_IMAGE_ASPECT_COLOR_BIT, &t->color,
+    if (!t->rp ||
+        !image_make(k->width, k->height, 1, t->color_format, cu, RLVK_IMAGE_ASPECT_COLOR_BIT, &t->color,
                     &t->color_mem, &t->color_view) ||
-        !image_make(k->width, k->height, 1, g->depth_format, du, RLVK_IMAGE_ASPECT_DEPTH_BIT | ASPECT_STENCIL,
-                    &t->depth, &t->depth_mem, &t->depth_view)) {
+        !image_make(k->width, k->height, 1, t->depth_format, du, t->depth_aspect, &t->depth, &t->depth_mem,
+                    &t->depth_view)) {
         target_free(t);
         return NULL;
     }
     rlvk_handle views[2] = { t->color_view, t->depth_view };
     gxv_framebuffer_create_info fi = { .sType = GXV_ST_FRAMEBUFFER_CREATE_INFO,
-                                       .renderPass = g->rp,
+                                       .renderPass = t->rp,
                                        .attachmentCount = 2,
                                        .pAttachments = views,
                                        .width = k->width,
@@ -425,8 +508,8 @@ static target *target_get(const rlpc_target *k)
     }
     barrier(t->color, RLVK_IMAGE_ASPECT_COLOR_BIT, GXV_STAGE_TOP_OF_PIPE, 0, GXV_STAGE_TRANSFER, 0,
             RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_GENERAL, 1);
-    barrier(t->depth, RLVK_IMAGE_ASPECT_DEPTH_BIT | ASPECT_STENCIL, GXV_STAGE_TOP_OF_PIPE, 0, GXV_STAGE_TRANSFER, 0,
-            RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_GENERAL, 1);
+    barrier(t->depth, t->depth_aspect, GXV_STAGE_TOP_OF_PIPE, 0, GXV_STAGE_TRANSFER, 0, RLVK_IMAGE_LAYOUT_UNDEFINED,
+            RLVK_IMAGE_LAYOUT_GENERAL, 1);
     g->ntargets++;
     return t;
 }
@@ -439,12 +522,13 @@ static bool target_load(target *t)
     size_t px = (size_t)w * h;
     uint32_t cn = (uint32_t)px * g_api->format_bytes(t->key.color_format, 0);
     const uint8_t *src = t->key.color ? guest_read(NULL, t->key.color, cn) : NULL;
-    size_t at = stage_alloc(px * 4u);
+    size_t cb = px * g_api->host_bytes((uint32_t)t->color_format);
+    size_t at = stage_alloc(cb);
     if (at == SIZE_MAX)
         return false;
-    uint8_t *rgba = (uint8_t *)g->stage.map + at;
-    if (!src || g_api->color_to_rgba(t->key.color_format, w, h, src, rgba) != 0)
-        memset(rgba, 0, px * 4u);
+    uint8_t *host = (uint8_t *)g->stage.map + at;
+    if (!src || g_api->color_to_host(t->key.color_format, (uint32_t)t->color_format, w, h, src, host) != 0)
+        memset(host, 0, cb);
     barrier(t->color, RLVK_IMAGE_ASPECT_COLOR_BIT, GXV_STAGE_COLOR_ATTACHMENT_OUTPUT | GXV_STAGE_TRANSFER,
             GXV_ACCESS_COLOR_ATTACHMENT_WRITE | GXV_ACCESS_TRANSFER_READ, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_WRITE,
             RLVK_IMAGE_LAYOUT_GENERAL, RLVK_IMAGE_LAYOUT_GENERAL, 1);
@@ -457,39 +541,26 @@ static bool target_load(target *t)
             RLVK_IMAGE_LAYOUT_GENERAL, RLVK_IMAGE_LAYOUT_GENERAL, 1);
     uint32_t dn = (uint32_t)px * g_api->format_bytes(t->key.depth_format, 1);
     const uint8_t *dsrc = t->key.depth && dn ? guest_read(NULL, t->key.depth, dn) : NULL;
-    size_t zat = stage_alloc(px * 4u), sat = stage_alloc(px);
+    size_t zb = px * g_api->host_bytes((uint32_t)t->depth_format);
+    size_t zat = stage_alloc(zb), sat = stage_alloc(px);
     if (zat == SIZE_MAX || sat == SIZE_MAX)
         return false;
-    float *z = malloc(px * sizeof *z);
-    if (!z)
-        return false;
-    uint8_t *st = (uint8_t *)g->stage.map + sat;
-    if (!dsrc || g_api->depth_to_float(t->key.depth_format, w, h, dsrc, z, st) != 0) {
-        for (size_t k = 0; k < px; k++)
-            z[k] = 0.0f;
+    uint8_t *zw = (uint8_t *)g->stage.map + zat, *st = (uint8_t *)g->stage.map + sat;
+    if (!dsrc ||
+        g_api->depth_to_host(t->key.depth_format, (uint32_t)t->depth_format, w, h, dsrc, zw, st) != 0) {
+        memset(zw, 0, zb);
         memset(st, 0, px);
     }
-    uint8_t *zw = (uint8_t *)g->stage.map + zat;
-    for (size_t k = 0; k < px; k++) {
-        uint32_t word;
-        if (g->depth_format == FORMAT_D24S8) {
-            float v = z[k] < 0.0f ? 0.0f : z[k] > 1.0f ? 1.0f : z[k];
-            word = (uint32_t)(v * 16777215.0f + 0.5f);
-        } else
-            memcpy(&word, &z[k], 4);
-        memcpy(zw + 4u * k, &word, 4);
-    }
-    free(z);
-    uint32_t both = RLVK_IMAGE_ASPECT_DEPTH_BIT | ASPECT_STENCIL;
-    barrier(t->depth, both, GXV_STAGE_LATE_FRAGMENT_TESTS | GXV_STAGE_TRANSFER,
+    barrier(t->depth, t->depth_aspect, GXV_STAGE_LATE_FRAGMENT_TESTS | GXV_STAGE_TRANSFER,
             GXV_ACCESS_DEPTH_STENCIL_WRITE | GXV_ACCESS_TRANSFER_READ, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_WRITE,
             RLVK_IMAGE_LAYOUT_GENERAL, RLVK_IMAGE_LAYOUT_GENERAL, 1);
     rlvk_buffer_image_copy dc[2] = {
         { .bufferOffset = zat, .imageSubresource = { RLVK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 }, .imageExtent = { w, h, 1 } },
         { .bufferOffset = sat, .imageSubresource = { ASPECT_STENCIL, 0, 0, 1 }, .imageExtent = { w, h, 1 } },
     };
-    d->vkCmdCopyBufferToImage(g->cmd, g->stage.buffer, t->depth, RLVK_IMAGE_LAYOUT_GENERAL, 2, dc);
-    barrier(t->depth, both, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_WRITE,
+    d->vkCmdCopyBufferToImage(g->cmd, g->stage.buffer, t->depth, RLVK_IMAGE_LAYOUT_GENERAL,
+                              t->depth_aspect & ASPECT_STENCIL ? 2u : 1u, dc);
+    barrier(t->depth, t->depth_aspect, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_WRITE,
             GXV_STAGE_EARLY_FRAGMENT_TESTS | GXV_STAGE_LATE_FRAGMENT_TESTS,
             GXV_ACCESS_DEPTH_STENCIL_READ | GXV_ACCESS_DEPTH_STENCIL_WRITE, RLVK_IMAGE_LAYOUT_GENERAL,
             RLVK_IMAGE_LAYOUT_GENERAL, 1);
@@ -512,18 +583,20 @@ static uint64_t mix(uint64_t h, uint64_t v)
     return h * 0xff51afd7ed558ccdull;
 }
 
-static uint64_t pipe_key(const rlpc_draw *dr)
+static uint64_t pipe_key(const rlpc_draw *dr, const target *t)
 {
     uint64_t h = mix(dr->vs_key, dr->fs_key);
     const uint32_t *w = (const uint32_t *)&dr->vk;
     for (size_t i = 0; i < sizeof dr->vk / 4; i++)
         h = mix(h, w[i]);
+    h = mix(h, (uint32_t)t->color_format);
+    h = mix(h, (uint32_t)t->depth_format);
     return mix(h, dr->cull);
 }
 
-static rlvk_handle pipe_get(const rlpc_draw *dr)
+static rlvk_handle pipe_get(const rlpc_draw *dr, const target *t)
 {
-    uint64_t key = pipe_key(dr);
+    uint64_t key = pipe_key(dr, t);
     for (uint32_t i = 0; i < g->npipes; i++)
         if (g->pipes[i].key == key)
             return g->pipes[i].p;
@@ -593,7 +666,7 @@ static rlvk_handle pipe_get(const rlpc_draw *dr)
                                                  .pColorBlendState = &cb,
                                                  .pDynamicState = &dy,
                                                  .layout = g->layout,
-                                                 .renderPass = g->rp,
+                                                 .renderPass = t->rp,
                                                  .basePipelineIndex = -1 };
         if (!ok(g->f.vkCreateGraphicsPipelines(d->device, 0, 1, &pi, NULL, &p), "vkCreateGraphicsPipelines"))
             p = 0;
@@ -706,7 +779,7 @@ static void pass_begin(target *t)
         return;
     pass_end();
     gxv_render_pass_begin_info rb = { .sType = GXV_ST_RENDER_PASS_BEGIN_INFO,
-                                      .renderPass = g->rp,
+                                      .renderPass = t->rp,
                                       .framebuffer = t->fb,
                                       .renderArea = { 0, 0, t->key.width, t->key.height } };
     g->f.vkCmdBeginRenderPass(g->cmd, &rb, GXV_SUBPASS_CONTENTS_INLINE);
@@ -882,7 +955,7 @@ static void on_draw(void *user, const rlpc_draw *dr)
         if (!target_load(t))
             return;
     }
-    rlvk_handle p = pipe_get(dr);
+    rlvk_handle p = pipe_get(dr, t);
     if (!p)
         return;
     uint32_t vcount = dr->vertex_count;
@@ -1023,43 +1096,7 @@ static bool setup(void)
     GXV_FNS(PC_LOAD)
 #undef PC_LOAD
     typedef void(RLVK_CALL * fmt_fn)(rlvk_handle, int32_t, uint32_t *);
-    fmt_fn fp = (fmt_fn)d->gipa(d->instance, "vkGetPhysicalDeviceFormatProperties");
-    g->depth_format = FORMAT_D32S8;
-    if (fp) {
-        uint32_t props[3] = { 0 };
-        fp(d->phys, FORMAT_D24S8, props);
-        if (props[1] & FEATURE_DS_ATTACHMENT)
-            g->depth_format = FORMAT_D24S8;
-    }
-    gxv_attachment_description at[2] = {
-        { .format = RLVK_FORMAT_R8G8B8A8_UNORM, .samples = 1, .loadOp = GXV_LOAD_OP_LOAD, .storeOp = GXV_STORE_OP_STORE,
-          .stencilLoadOp = GXV_LOAD_OP_DONT_CARE, .stencilStoreOp = GXV_STORE_OP_DONT_CARE,
-          .initialLayout = RLVK_IMAGE_LAYOUT_GENERAL, .finalLayout = RLVK_IMAGE_LAYOUT_GENERAL },
-        { .format = g->depth_format, .samples = 1, .loadOp = GXV_LOAD_OP_LOAD, .storeOp = GXV_STORE_OP_STORE,
-          .stencilLoadOp = GXV_LOAD_OP_LOAD, .stencilStoreOp = GXV_STORE_OP_STORE,
-          .initialLayout = RLVK_IMAGE_LAYOUT_GENERAL, .finalLayout = RLVK_IMAGE_LAYOUT_GENERAL },
-    };
-    gxv_attachment_reference cr = { 0, RLVK_IMAGE_LAYOUT_GENERAL }, dref = { 1, RLVK_IMAGE_LAYOUT_GENERAL };
-    gxv_subpass_description sp = { .pipelineBindPoint = GXV_PIPELINE_BIND_POINT_GRAPHICS,
-                                   .colorAttachmentCount = 1,
-                                   .pColorAttachments = &cr,
-                                   .pDepthStencilAttachment = &dref };
-    uint32_t stages = GXV_STAGE_COLOR_ATTACHMENT_OUTPUT | GXV_STAGE_EARLY_FRAGMENT_TESTS | GXV_STAGE_LATE_FRAGMENT_TESTS;
-    uint32_t access = GXV_ACCESS_COLOR_ATTACHMENT_READ | GXV_ACCESS_COLOR_ATTACHMENT_WRITE |
-                      GXV_ACCESS_DEPTH_STENCIL_READ | GXV_ACCESS_DEPTH_STENCIL_WRITE;
-    gxv_subpass_dependency dep[2] = {
-        { GXV_SUBPASS_EXTERNAL, 0, stages | GXV_STAGE_TRANSFER, stages, access | GXV_ACCESS_TRANSFER_WRITE, access, 0 },
-        { 0, GXV_SUBPASS_EXTERNAL, stages, stages | GXV_STAGE_TRANSFER, access, access | GXV_ACCESS_TRANSFER_READ, 0 },
-    };
-    gxv_render_pass_create_info rpi = { .sType = GXV_ST_RENDER_PASS_CREATE_INFO,
-                                        .attachmentCount = 2,
-                                        .pAttachments = at,
-                                        .subpassCount = 1,
-                                        .pSubpasses = &sp,
-                                        .dependencyCount = 2,
-                                        .pDependencies = dep };
-    if (!ok(g->f.vkCreateRenderPass(d->device, &rpi, NULL, &g->rp), "vkCreateRenderPass"))
-        return false;
+    g->format_props = (fmt_fn)d->gipa(d->instance, "vkGetPhysicalDeviceFormatProperties");
     rlvk_descriptor_set_layout_binding b[9] = {
         { RLPC_BIND_FRAG, RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, GXV_SHADER_STAGE_FRAGMENT, NULL },
         { RLPC_BIND_TEX, RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, GXV_SHADER_STAGE_FRAGMENT, NULL },
@@ -1202,8 +1239,8 @@ void ctr_pica_stop(void)
         d->vkDestroyPipelineLayout(d->device, g->layout, NULL);
     if (g->dsl)
         d->vkDestroyDescriptorSetLayout(d->device, g->dsl, NULL);
-    if (g->rp)
-        g->f.vkDestroyRenderPass(d->device, g->rp, NULL);
+    for (uint32_t i = 0; i < g->npasses; i++)
+        g->f.vkDestroyRenderPass(d->device, g->passes[i].rp, NULL);
     free(g);
     g = NULL;
 }

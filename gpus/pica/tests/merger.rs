@@ -499,3 +499,166 @@ fn the_first_row_in_memory_is_the_top_of_the_window() {
         &fb::encode_color(ColorFormat::Rgba8, [255, 0, 0, 255])[..]
     );
 }
+
+/// Host formats: each colour format renders in the packed Vulkan format of
+/// its own widths first (RGBA8 for RGBA8 and RGB8), every list ends with
+/// RGBA8, and each depth format starts with its own width.
+#[test]
+fn host_formats() {
+    use ColorFormat::*;
+    use fb::vk;
+    assert_eq!(Rgba8.host_formats(), [vk::R8G8B8A8]);
+    assert_eq!(Rgb8.host_formats(), [vk::R8G8B8A8]);
+    assert_eq!(Rgb565.host_formats()[0], vk::R5G6B5);
+    assert_eq!(Rgba5551.host_formats()[0], vk::R5G5B5A1);
+    assert_eq!(Rgba4.host_formats()[0], vk::R4G4B4A4);
+    for f in [Rgba8, Rgb8, Rgba5551, Rgb565, Rgba4] {
+        assert_eq!(f.host_formats().last(), Some(&vk::R8G8B8A8));
+        for &h in f.host_formats() {
+            let (n, widths, _) = fb::host_layout(h).expect("a known layout");
+            assert_eq!(fb::host_bytes(h), n);
+            assert!(h == vk::R8G8B8A8 || widths == f.bits(), "{f:?} {h}");
+        }
+    }
+    assert_eq!(DepthFormat::D16.host_formats()[0], vk::D16);
+    assert_eq!(DepthFormat::D24.host_formats()[0], vk::X8_D24);
+    assert_eq!(DepthFormat::D24S8.host_formats(), [vk::D24S8, vk::D32S8]);
+    assert!(fb::host_has_stencil(vk::D24S8) && !fb::host_has_stencil(vk::D16));
+}
+
+/// A pixel goes to its own packed host format unchanged: an RGBA4 word
+/// 0x1357 is the R4G4B4A4 word 0x1357 and the B4G4R4A4 word 0x5317, RGB565
+/// 0xfc08 is R5G6B5 0xfc08, RGBA5551 0xf83f is A1R5G5B5 0xfc1f; RGB8 in
+/// RGBA8 reads alpha 255; every format and host format round-trips.
+#[test]
+fn host_pixels() {
+    use ColorFormat::*;
+    use fb::vk;
+    let one = |f: ColorFormat, h: u32, word: u32| {
+        let tiled: Vec<u8> = (0..64)
+            .flat_map(|_| word.to_le_bytes()[..f.bytes()].to_vec())
+            .collect();
+        let host = fb::untile_host(f, h, 8, 8, &tiled).expect("known");
+        assert_eq!(fb::tile_host(f, h, 8, 8, &host).expect("known"), tiled);
+        host[..fb::host_bytes(h)].to_vec()
+    };
+    assert_eq!(one(Rgba4, vk::R4G4B4A4, 0x1357), 0x1357u16.to_le_bytes());
+    assert_eq!(one(Rgba4, vk::B4G4R4A4, 0x1357), 0x5317u16.to_le_bytes());
+    assert_eq!(one(Rgb565, vk::R5G6B5, 0xfc08), 0xfc08u16.to_le_bytes());
+    assert_eq!(one(Rgb565, vk::B5G6R5, 0xf800), 0x001fu16.to_le_bytes());
+    assert_eq!(one(Rgba5551, vk::A1R5G5B5, 0xf83f), 0xfc1fu16.to_le_bytes());
+    assert_eq!(one(Rgb8, vk::R8G8B8A8, 0x11_2233), [0x11, 0x22, 0x33, 255]);
+    assert_eq!(one(Rgb565, vk::R8G8B8A8, 0xfc08), [255, 130, 66, 255]);
+    let (w, h) = (16u32, 8u32);
+    for f in [Rgba8, Rgb8, Rgba5551, Rgb565, Rgba4] {
+        let tiled: Vec<u8> = (0..w * h * f.bytes() as u32)
+            .map(|i| (i * 29 + i / 7) as u8)
+            .collect();
+        for &hf in f.host_formats() {
+            let host = fb::untile_host(f, hf, w, h, &tiled).expect("known");
+            assert_eq!(host.len(), (w * h) as usize * fb::host_bytes(hf));
+            assert_eq!(
+                fb::tile_host(f, hf, w, h, &host).expect("known"),
+                tiled,
+                "{f:?} {hf}"
+            );
+        }
+        assert_eq!(
+            fb::untile_host(f, fb::vk::R8G8B8A8, w, h, &tiled).expect("known"),
+            fb::untile_color(f, w, h, &tiled),
+            "the RGBA8 host image is the old RGBA8 image"
+        );
+    }
+    assert_eq!(fb::untile_host(Rgba4, 999, w, h, &[0; 256]), None);
+}
+
+/// Depth in host formats: the same width keeps the value, D16 in D32 is
+/// `v / 65535`, D16 in X8_D24 is scaled, and all come back exactly with
+/// the stencil.
+#[test]
+fn host_depth() {
+    use DepthFormat::*;
+    use fb::vk;
+    let (w, h) = (8u32, 8u32);
+    for f in [D16, D24, D24S8] {
+        let px: Vec<(u32, u8)> = (0..w * h)
+            .map(|i| {
+                (
+                    (i * 40_009 + 7) & f.max(),
+                    if f.has_stencil() { i as u8 } else { 0 },
+                )
+            })
+            .collect();
+        let tiled = fb::tile_depth(f, w, h, &px);
+        for &hf in f.host_formats() {
+            let (z, s) = fb::untile_depth_host(f, hf, w, h, &tiled).expect("known");
+            assert_eq!(z.len(), (w * h) as usize * fb::host_bytes(hf));
+            let back = fb::tile_depth_host(f, hf, w, h, &z, &s).expect("known");
+            assert_eq!(back, tiled, "{f:?} {hf}");
+            let mut b = [0u8; 4];
+            b[..fb::host_bytes(hf)].copy_from_slice(&z[..fb::host_bytes(hf)]);
+            let first = u32::from_le_bytes(b);
+            let v = px[0].0;
+            match hf {
+                vk::D32 | vk::D32S8 => {
+                    assert_eq!(f32::from_bits(first), v as f32 / f.max() as f32)
+                }
+                vk::D16 => assert_eq!(first, v),
+                _ if f.depth_bits() == 24 => assert_eq!(first & 0xff_ffff, v),
+                _ => {}
+            }
+        }
+    }
+    let one = fb::tile_depth(D16, 8, 8, &[(0x1234, 0); 64]);
+    let (z, _) = fb::untile_depth_host(D16, vk::X8_D24, 8, 8, &one).expect("known");
+    assert_eq!(
+        &z[..4],
+        &((0x1234u64 * 0xff_ffff + 0x7fff) / 0xffff).to_le_bytes()[..4]
+    );
+}
+
+/// The hardware's precision between draws: two additive draws of 24 into
+/// an RGBA4 pixel of 0 store 2 (each draw blends at 8 bits and is written
+/// back at 4: 0 + 24 = 24 -> 1, 17 + 24 = 41 -> 2), not the 3 of blending
+/// twice at 8 bits (48) and quantizing once; RGB565's red 28 gives 6, not 7.
+#[test]
+fn blending_is_written_back_at_the_target_precision_each_draw() {
+    let one = eq(0, 1, 1);
+    let m = blending(one, one, [0; 4]);
+    let draw = |f: ColorFormat, stored: Vec<u8>, src: [u8; 4]| {
+        let c = merger::blend(&m, src, fb::decode_color(f, &stored));
+        fb::encode_color(f, c)
+    };
+    let mut p = fb::encode_color(ColorFormat::Rgba4, [0; 4]);
+    for _ in 0..2 {
+        p = draw(ColorFormat::Rgba4, p, [24, 40, 56, 24]);
+    }
+    assert_eq!(
+        fb::pack(ColorFormat::Rgba4, fb::decode_color(ColorFormat::Rgba4, &p)),
+        0x2462
+    );
+    let once = merger::blend(&m, [48, 80, 112, 48], [0; 4]);
+    assert_eq!(fb::pack(ColorFormat::Rgba4, once), 0x3573);
+    let mut p = fb::encode_color(ColorFormat::Rgb565, [0, 0, 0, 255]);
+    for _ in 0..2 {
+        p = draw(ColorFormat::Rgb565, p, [28, 22, 36, 255]);
+    }
+    assert_eq!(
+        fb::pack(
+            ColorFormat::Rgb565,
+            fb::decode_color(ColorFormat::Rgb565, &p)
+        ),
+        6 << 11 | 10 << 5 | 8
+    );
+}
+
+/// RGB8 has no alpha: its Vulkan state masks alpha writes, so the RGBA8
+/// image standing for it keeps alpha 255; RGBA8 keeps all four.
+#[test]
+fn an_rgb8_target_masks_alpha_writes() {
+    let mut m = blending(eq(0, 1, 0), eq(0, 1, 0), [0; 4]);
+    m.color_format = Some(ColorFormat::Rgb8);
+    assert_eq!(merger::vulkan(&m, false).expect("ok").write_mask, 7);
+    m.color_format = Some(ColorFormat::Rgba8);
+    assert_eq!(merger::vulkan(&m, false).expect("ok").write_mask, 15);
+}

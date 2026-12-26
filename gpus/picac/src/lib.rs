@@ -14,7 +14,7 @@ use std::ffi::CString;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// The version of this ABI; `rlpc.h`'s `RLPC_ABI` must equal it.
-pub const ABI: u32 = 3;
+pub const ABI: u32 = 4;
 
 const _: () = assert!(VERTEX_FLOATS == 64, "RLPC_VERTEX_FLOATS");
 const _: () = assert!(relift_gpu_pica::frag::DATA_BINDING == 0, "RLPC_BIND_FRAG");
@@ -540,6 +540,170 @@ pub unsafe extern "C" fn rlpc_float_to_depth(
     0
 }
 
+/// The Vulkan formats a host may keep format `fmt` (a depth format with
+/// `is_depth`) in, best first (`ColorFormat::host_formats`,
+/// `DepthFormat::host_formats`): up to `max` are written to `out`; returns
+/// how many there are (0 for an unknown format).
+///
+/// # Safety
+/// `out` is null or has room for `max` words.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlpc_host_formats(
+    fmt: u32,
+    is_depth: u32,
+    out: *mut u32,
+    max: u32,
+) -> u32 {
+    let list: &[u32] = if is_depth != 0 {
+        DepthFormat::from_raw(fmt).map_or(&[], DepthFormat::host_formats)
+    } else {
+        ColorFormat::from_raw(fmt).map_or(&[], ColorFormat::host_formats)
+    };
+    if !out.is_null() {
+        for (k, &f) in list.iter().take(max as usize).enumerate() {
+            unsafe { *out.add(k) = f };
+        }
+    }
+    list.len() as u32
+}
+
+/// Bytes a pixel of Vulkan format `vk_format` takes in a buffer copy (the
+/// depth aspect of a depth format); 0 for a format this does not know.
+#[unsafe(no_mangle)]
+pub extern "C" fn rlpc_host_bytes(vk_format: u32) -> u32 {
+    framebuffer::host_bytes(vk_format) as u32
+}
+
+/// A tiled colour buffer of format `fmt` to window rows (row 0, the
+/// bottom, first) of Vulkan format `vk_format`.
+///
+/// # Safety
+/// `src` holds `w * h` pixels of `fmt`; `dst` has room for `w * h` pixels of
+/// `vk_format`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlpc_color_to_host(
+    fmt: u32,
+    vk_format: u32,
+    w: u32,
+    h: u32,
+    src: *const u8,
+    dst: *mut u8,
+) -> c_int {
+    let Some(f) = ColorFormat::from_raw(fmt) else {
+        return -1;
+    };
+    let hb = framebuffer::host_bytes(vk_format);
+    if !sized(w, h) || src.is_null() || dst.is_null() || hb == 0 {
+        return -1;
+    }
+    let n = (w * h) as usize;
+    let s = unsafe { core::slice::from_raw_parts(src, n * f.bytes()) };
+    let Some(v) = framebuffer::untile_host(f, vk_format, w, h, s) else {
+        return -1;
+    };
+    unsafe { core::slice::from_raw_parts_mut(dst, n * hb) }.copy_from_slice(&v);
+    0
+}
+
+/// The reverse of [`rlpc_color_to_host`].
+///
+/// # Safety
+/// As [`rlpc_color_to_host`], the other way.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlpc_host_to_color(
+    fmt: u32,
+    vk_format: u32,
+    w: u32,
+    h: u32,
+    src: *const u8,
+    dst: *mut u8,
+) -> c_int {
+    let Some(f) = ColorFormat::from_raw(fmt) else {
+        return -1;
+    };
+    let hb = framebuffer::host_bytes(vk_format);
+    if !sized(w, h) || src.is_null() || dst.is_null() || hb == 0 {
+        return -1;
+    }
+    let n = (w * h) as usize;
+    let s = unsafe { core::slice::from_raw_parts(src, n * hb) };
+    let Some(v) = framebuffer::tile_host(f, vk_format, w, h, s) else {
+        return -1;
+    };
+    unsafe { core::slice::from_raw_parts_mut(dst, n * f.bytes()) }.copy_from_slice(&v);
+    0
+}
+
+/// A tiled depth buffer of format `fmt` to the depth aspect of Vulkan
+/// format `vk_format` (window rows, row 0 first) and a stencil byte a pixel.
+///
+/// # Safety
+/// `src` holds `w * h` pixels of `fmt`; `depth` has room for `w * h` pixels
+/// of the depth aspect, `stencil` (if not null) for `w * h` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlpc_depth_to_host(
+    fmt: u32,
+    vk_format: u32,
+    w: u32,
+    h: u32,
+    src: *const u8,
+    depth: *mut u8,
+    stencil: *mut u8,
+) -> c_int {
+    let Some(f) = DepthFormat::from_raw(fmt) else {
+        return -1;
+    };
+    let hb = framebuffer::host_bytes(vk_format);
+    if !sized(w, h) || src.is_null() || depth.is_null() || hb == 0 {
+        return -1;
+    }
+    let n = (w * h) as usize;
+    let s = unsafe { core::slice::from_raw_parts(src, n * f.bytes()) };
+    let Some((z, st)) = framebuffer::untile_depth_host(f, vk_format, w, h, s) else {
+        return -1;
+    };
+    unsafe { core::slice::from_raw_parts_mut(depth, n * hb) }.copy_from_slice(&z);
+    if !stencil.is_null() {
+        unsafe { core::slice::from_raw_parts_mut(stencil, n) }.copy_from_slice(&st);
+    }
+    0
+}
+
+/// The reverse of [`rlpc_depth_to_host`] (stencil null writes zero).
+///
+/// # Safety
+/// As [`rlpc_depth_to_host`], the other way.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlpc_host_to_depth(
+    fmt: u32,
+    vk_format: u32,
+    w: u32,
+    h: u32,
+    depth: *const u8,
+    stencil: *const u8,
+    dst: *mut u8,
+) -> c_int {
+    let Some(f) = DepthFormat::from_raw(fmt) else {
+        return -1;
+    };
+    let hb = framebuffer::host_bytes(vk_format);
+    if !sized(w, h) || depth.is_null() || dst.is_null() || hb == 0 {
+        return -1;
+    }
+    let n = (w * h) as usize;
+    let z = unsafe { core::slice::from_raw_parts(depth, n * hb) };
+    let st = if stencil.is_null() {
+        vec![0u8; n]
+    } else {
+        unsafe { core::slice::from_raw_parts(stencil, n) }.to_vec()
+    };
+    let Some(v) = framebuffer::tile_depth_host(f, vk_format, w, h, z, &st) else {
+        return -1;
+    };
+    unsafe { core::slice::from_raw_parts_mut(dst, n * f.bytes()) }.copy_from_slice(&v);
+    0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,6 +747,60 @@ mod tests {
             unsafe { rlpc_color_to_rgba(9, w, h, d.as_ptr(), back.as_mut_ptr()) },
             -1
         );
+    }
+
+    #[test]
+    fn host_formats_and_pixels_cross_the_abi() {
+        let mut list = [0u32; 8];
+        let n = unsafe { rlpc_host_formats(4, 0, list.as_mut_ptr(), 8) };
+        assert_eq!(&list[..n as usize], &[2, 3, 37]);
+        assert_eq!(
+            unsafe { rlpc_host_formats(0, 1, core::ptr::null_mut(), 0) },
+            3
+        );
+        assert_eq!(unsafe { rlpc_host_formats(7, 0, list.as_mut_ptr(), 8) }, 0);
+        assert_eq!(rlpc_host_bytes(4), 2);
+        assert_eq!(rlpc_host_bytes(124), 2);
+        let (w, h) = (8u32, 8u32);
+        let tiled: Vec<u8> = (0..w * h * 2).map(|i| (i * 13) as u8).collect();
+        let mut host = vec![0u8; tiled.len()];
+        let mut back = vec![0u8; tiled.len()];
+        unsafe {
+            assert_eq!(
+                rlpc_color_to_host(3, 4, w, h, tiled.as_ptr(), host.as_mut_ptr()),
+                0
+            );
+            assert_eq!(
+                rlpc_host_to_color(3, 4, w, h, host.as_ptr(), back.as_mut_ptr()),
+                0
+            );
+        }
+        assert_eq!(back, tiled);
+        let mut z = vec![0u8; tiled.len()];
+        let mut st = vec![0u8; 64];
+        unsafe {
+            assert_eq!(
+                rlpc_depth_to_host(
+                    0,
+                    124,
+                    w,
+                    h,
+                    tiled.as_ptr(),
+                    z.as_mut_ptr(),
+                    st.as_mut_ptr()
+                ),
+                0
+            );
+            assert_eq!(
+                rlpc_host_to_depth(0, 124, w, h, z.as_ptr(), st.as_ptr(), back.as_mut_ptr()),
+                0
+            );
+            assert_eq!(
+                rlpc_color_to_host(3, 999, w, h, tiled.as_ptr(), host.as_mut_ptr()),
+                -1
+            );
+        }
+        assert_eq!(back, tiled);
     }
 
     unsafe extern "C" fn count_stop(user: *mut c_void, _why: *const c_char) {

@@ -214,7 +214,9 @@ pub struct VkState {
     pub depth_format: Option<DepthFormat>,
 }
 
-/// The Vulkan state of `m`. With `logic_op_feature` false (the device lacks
+/// The Vulkan state of `m`. A colour format without alpha masks alpha
+/// writes (RGB8 renders in RGBA8, whose alpha must stay 255). With
+/// `logic_op_feature` false (the device lacks
 /// `logicOp`), the logic ops fixed function can express otherwise are used
 /// (COPY as no blending, NOOP as a zero write mask, CLEAR as ZERO/ZERO
 /// blending); the others are refused, as are the gas and shadow modes and
@@ -296,6 +298,9 @@ pub fn vulkan(m: &Merger, logic_op_feature: bool) -> Result<VkState, Unsupported
             }
         }
         s.write_mask = write_mask;
+    }
+    if m.color_format.is_some_and(|f| !f.has_alpha()) {
+        s.write_mask &= 7;
     }
     Ok(s)
 }

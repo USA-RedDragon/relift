@@ -24,6 +24,7 @@
 mod tiny;
 
 use relift_3ds_formats::synth::{X3dsxSpec, x3dsx};
+use relift_gpu_pica::framebuffer::{self as fb, ColorFormat};
 
 const SHADER: &str = "\
 .out outpos position
@@ -85,6 +86,97 @@ enum Kind {
     Plain,
     Procedural,
     Cube,
+    /// Two additive draws of [`Kind::src`] into a colour target of the
+    /// given raw format, over [`Kind::background`].
+    Blend(u32),
+    /// One unblended draw of [`Kind::src`] into a target of the format.
+    Narrow(u32),
+    /// A red draw at a depth, then a green one a 24-bit step nearer with
+    /// the less-than test, into a D16 depth buffer.
+    Depth16,
+}
+
+const RGBA4: u32 = 4;
+const RGB565: u32 = 3;
+
+impl Kind {
+    fn color_format(self) -> u32 {
+        match self {
+            Kind::Blend(f) | Kind::Narrow(f) => f,
+            _ => 0,
+        }
+    }
+
+    /// The display transfer's input format for the target (3dbrew's
+    /// framebuffer numbering: RGB565 is 2 there, 3 in the colour buffer).
+    fn transfer_format(self) -> u32 {
+        match self.color_format() {
+            RGB565 => 2,
+            f => f,
+        }
+    }
+
+    fn color_addr(self) -> u32 {
+        if self.background().is_some() {
+            BLOB + BG_AT
+        } else {
+            COLOR
+        }
+    }
+
+    fn draws(self) -> usize {
+        match self {
+            Kind::Blend(_) | Kind::Depth16 => 2,
+            _ => 1,
+        }
+    }
+
+    /// The vertex colour of the blend and narrow kinds, in 8-bit units.
+    fn src(self) -> [u8; 4] {
+        match self {
+            Kind::Blend(RGBA4) => [24, 40, 56, 24],
+            Kind::Blend(_) => [28, 22, 36, 255],
+            Kind::Narrow(_) => [15, 30, 47, 255],
+            _ => [255, 0, 0, 255],
+        }
+    }
+
+    /// The render target's tiled pixels before the list runs: zero under
+    /// the triangle and a pattern elsewhere, so the untouched half checks
+    /// the round trip through the renderer.
+    fn background(self) -> Option<Vec<u8>> {
+        let f = ColorFormat::from_raw(self.color_format())?;
+        if f == ColorFormat::Rgba8 {
+            return None;
+        }
+        let mut rgba = vec![0u8; (4 * W * H) as usize];
+        for y in 0..H {
+            for x in 0..W {
+                if !covered(x, y) {
+                    let v = (x * 37 + y * 101) as u8;
+                    let i = 4 * (y * W + x) as usize;
+                    rgba[i..i + 4].copy_from_slice(&[v, v ^ 0x5a, v.wrapping_mul(3), 255]);
+                }
+            }
+        }
+        Some(fb::tile_color(f, W, H, &rgba))
+    }
+}
+
+/// Whether window pixel (x, y) of the target is on the side of the
+/// diagonal of the triangle with clip corners (-1, -1), (1, -1), (-1, 1).
+fn covered(x: u32, y: u32) -> bool {
+    edge(x, y) < 0.0
+}
+
+/// The pixel's signed distance in pixels from the diagonal, negative
+/// inside the triangle.
+fn edge(x: u32, y: u32) -> f32 {
+    let (u, v) = (
+        (x as f32 + 0.5) / W as f32 * 2.0 - 1.0,
+        (y as f32 + 0.5) / H as f32 * 2.0 - 1.0,
+    );
+    (u + v) / (2.0 / W as f32 + 2.0 / H as f32)
 }
 
 const DATA: u32 = 0x0010_1000;
@@ -93,6 +185,9 @@ const FB_TOP: u32 = VRAM;
 const BLOB: u32 = VRAM + 0x20_0000;
 const VERTS_AT: u32 = 0x800;
 const COLOR: u32 = VRAM + 0x30_0000;
+/// Where a kind with a background puts its target: in the blob, which the
+/// program copies to VRAM.
+const BG_AT: u32 = 0x4000;
 const DEPTH: u32 = VRAM + 0x40_0000;
 const W: u32 = 240;
 const H: u32 = 400;
@@ -212,14 +307,21 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
     l.one(0x201, 0xFF);
     l.one(0x202, 1 << 28);
     l.put(0x203, &[0, 0x10, 2 << 28 | 32 << 16], true);
-    l.one(0x11D, phys(COLOR) >> 3);
+    let cf = kind.color_format();
+    l.one(0x11D, phys(kind.color_addr()) >> 3);
     l.one(0x11C, phys(DEPTH) >> 3);
-    l.one(0x117, 2);
-    l.one(0x116, 3);
+    l.one(0x117, cf << 16 | [2, 1, 0, 0, 0][cf as usize]);
+    l.one(0x116, if kind == Kind::Depth16 { 0 } else { 3 });
     l.one(0x11E, (H - 1) << 12 | W);
-    l.put(0x112, &[0xF, 0xF, 0, 0], true);
-    l.one(0x107, 0xF00);
-    l.one(0x100, 0x00E4_0000);
+    let depth_access = if kind == Kind::Depth16 { 3 } else { 0 };
+    l.put(0x112, &[0xF, 0xF, depth_access, depth_access], true);
+    l.one(0x107, if kind == Kind::Depth16 { 0x1F11 } else { 0xF00 });
+    if let Kind::Blend(_) = kind {
+        l.one(0x100, 0x00E4_0100);
+        l.one(0x101, 1 << 16 | 1 << 20 | 1 << 24 | 1 << 28);
+    } else {
+        l.one(0x100, 0x00E4_0000);
+    }
     l.one(0x102, 3);
     l.one(0x041, f24(W as f32 / 2.0));
     l.one(0x043, f24(H as f32 / 2.0));
@@ -232,14 +334,27 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
     l.one(0x065, 0);
     l.put(0x0C0, &[0, 0, 0, 0, 0], true);
     match kind {
-        Kind::Plain => {}
+        Kind::Plain | Kind::Blend(_) | Kind::Narrow(_) | Kind::Depth16 => {}
         Kind::Procedural => proctex(&mut l),
         Kind::Cube => cube(&mut l),
     }
     l.one(0x25E, 0);
-    l.one(0x228, vertices(kind).len() as u32 / 8);
-    l.one(0x22A, 0);
-    l.one(0x22E, 1);
+    let per_draw = vertices(kind).len() as u32 / 8 / if kind == Kind::Depth16 { 2 } else { 1 };
+    for n in 0..kind.draws() as u32 {
+        if kind == Kind::Depth16 && n == 1 {
+            l.one(0x107, 0x1F41);
+        }
+        l.one(0x228, per_draw);
+        l.one(
+            0x22A,
+            if kind == Kind::Depth16 {
+                n * per_draw
+            } else {
+                0
+            },
+        );
+        l.one(0x22E, 1);
+    }
     l.one(0x110, 1);
     l.one(0x010, 0x1234_5678);
     l.0
@@ -268,12 +383,33 @@ fn vertices(kind: Kind) -> Vec<u32> {
             .map(f32::to_bits)
             .collect();
     }
-    [[-1.0f32, -1.0], [1.0, -1.0], [-1.0, 1.0]]
-        .iter()
-        .flat_map(|&[x, y]| [x, y, -0.5, 1.0].into_iter().chain(red))
+    let tri = [[-1.0f32, -1.0], [1.0, -1.0], [-1.0, 1.0]];
+    if kind == Kind::Depth16 {
+        let green = [0.0f32, 1.0, 0.0, 1.0];
+        return [(DEPTH_FAR, red), (DEPTH_NEAR, green)]
+            .iter()
+            .flat_map(|&(z, c)| {
+                tri.iter()
+                    .flat_map(move |&[x, y]| [x, y, -z, 1.0].into_iter().chain(c))
+            })
+            .map(f32::to_bits)
+            .collect();
+    }
+    let color = if kind.color_format() == 0 {
+        red
+    } else {
+        kind.src().map(|v| f32::from(v) / 255.0)
+    };
+    tri.iter()
+        .flat_map(|&[x, y]| [x, y, -0.5, 1.0].into_iter().chain(color))
         .map(f32::to_bits)
         .collect()
 }
+
+/// The two depths of [`Kind::Depth16`]: one f24 step apart at 0.25 (2^-18,
+/// 64 units of a 24-bit buffer), both 16384 in a 16-bit one.
+const DEPTH_NEAR: f32 = 0.25;
+const DEPTH_FAR: f32 = 0.25 + 1.0 / 262_144.0;
 
 /// ARM words; requests go into the command buffer (TLS + 0x80, in r7).
 #[derive(Default)]
@@ -313,11 +449,11 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
     data.extend([list_bytes.div_ceil(8), 0, phys(BLOB) >> 3, 0, 1]);
     let xfer_at = DATA + 4 * data.len() as u32;
     data.extend([
-        phys(COLOR) >> 3,
+        phys(kind.color_addr()) >> 3,
         phys(FB_TOP) >> 3,
         H << 16 | W,
         H << 16 | W,
-        1 << 12,
+        kind.transfer_format() << 8 | 1 << 12,
         0,
         1,
         0,
@@ -333,6 +469,17 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
         );
         blob.resize(TEX_AT as usize / 4, 0);
         blob.extend(cube_texels());
+    }
+    if let Some(bg) = kind.background() {
+        assert!(
+            blob.len() <= BG_AT as usize / 4,
+            "the vertices fit before the target"
+        );
+        blob.resize(BG_AT as usize / 4, 0);
+        blob.extend(
+            bg.chunks(4)
+                .map(|c| u32::from_le_bytes(c.try_into().expect("4 bytes"))),
+        );
     }
     let blob_words = blob.len() as u32;
     data.extend(blob);
@@ -430,9 +577,17 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
         return None;
     }
     assert_eq!(out.status.code(), Some(0), "{err}");
-    let tris = vertices(kind).len() / 24;
+    let tris = vertices(kind).len() / 24
+        * if kind == Kind::Depth16 {
+            1
+        } else {
+            kind.draws()
+        };
     assert!(
-        err.contains(&format!("1 draws, {tris} triangles, 0 not drawn")),
+        err.contains(&format!(
+            "{} draws, {tris} triangles, 0 not drawn",
+            kind.draws()
+        )),
         "{err}"
     );
     let left = std::fs::read_dir(&reports).map_or(0, Iterator::count);
@@ -539,4 +694,133 @@ fn a_cube_texture_shows_each_face_where_its_direction_points() {
             want[k]
         );
     }
+}
+
+/// The top screen pixel showing window pixel (x, y) of the target: the
+/// target's top row is the screen's left column and window x = 0 its
+/// bottom row.
+fn screen_rgb(top: &[u8], x: u32, y: u32) -> [u8; 3] {
+    let (sx, sy) = (H - 1 - y, W - 1 - x);
+    let i = 3 * (400 * sy + sx) as usize;
+    [top[i], top[i + 1], top[i + 2]]
+}
+
+/// What the hardware's merger stores after `draws` draws of `src` over
+/// the stored pixel `dst` (in `f`), each blended at 8 bits and written
+/// back at the target's precision (`merger::blend`, `framebuffer`).
+fn reference(f: ColorFormat, blend: bool, draws: usize, src: [u8; 4], dst: &[u8]) -> [u8; 3] {
+    use relift_gpu_pica::merger::{self, BlendEq, Merger};
+    let one = BlendEq {
+        op: 0,
+        src: 1,
+        dst: 1,
+    };
+    let m = Merger {
+        blend: true,
+        rgb: one,
+        alpha: one,
+        ..Merger::default()
+    };
+    let mut stored = dst.to_vec();
+    for _ in 0..draws {
+        let c = if blend {
+            merger::blend(&m, src, fb::decode_color(f, &stored))
+        } else {
+            src
+        };
+        stored = fb::encode_color(f, c);
+    }
+    let c = fb::decode_color(f, &stored);
+    [c[0], c[1], c[2]]
+}
+
+/// Checks a capture of a blend or narrow kind: under the triangle each
+/// pixel is the reference's, away from it the background came back
+/// unchanged.
+fn check_target(kind: Kind, top: &[u8]) {
+    let f = ColorFormat::from_raw(kind.color_format()).expect("a colour format");
+    let bg = kind.background().expect("a background");
+    let n = f.bytes();
+    let mut bad = Vec::new();
+    for y in 0..H {
+        for x in 0..W {
+            let e = edge(x, y);
+            if e.abs() < 2.0 {
+                continue;
+            }
+            let o = fb::window_offset(x, y, W, H, n);
+            let stored = &bg[o..o + n];
+            let want = if e < 0.0 {
+                reference(
+                    f,
+                    matches!(kind, Kind::Blend(_)),
+                    kind.draws(),
+                    kind.src(),
+                    stored,
+                )
+            } else {
+                let c = fb::decode_color(f, stored);
+                [c[0], c[1], c[2]]
+            };
+            let got = screen_rgb(top, x, y);
+            if got != want {
+                bad.push((x, y, got, want));
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "{} pixels differ from the hardware's {f:?} result, first (x, y, got, want): {:?}",
+        bad.len(),
+        &bad[..bad.len().min(8)]
+    );
+}
+
+#[test]
+fn blending_into_an_rgba4_target_keeps_its_precision_between_draws() {
+    let Some(top) = draw("blend4", SHADER, Kind::Blend(RGBA4)) else {
+        return;
+    };
+    check_target(Kind::Blend(RGBA4), &top);
+}
+
+#[test]
+fn blending_into_an_rgb565_target_keeps_its_precision_between_draws() {
+    let Some(top) = draw("blend565", SHADER, Kind::Blend(RGB565)) else {
+        return;
+    };
+    check_target(Kind::Blend(RGB565), &top);
+}
+
+#[test]
+fn an_unblended_draw_into_an_rgba4_target_truncates_to_4_bits() {
+    let Some(top) = draw("narrow4", SHADER, Kind::Narrow(RGBA4)) else {
+        return;
+    };
+    check_target(Kind::Narrow(RGBA4), &top);
+}
+
+#[test]
+fn a_d16_depth_buffer_tests_at_16_bits() {
+    let Some(top) = draw("depth16", SHADER, Kind::Depth16) else {
+        return;
+    };
+    let (mut red, mut green, mut inside) = (0usize, 0usize, 0usize);
+    for y in 0..H {
+        for x in 0..W {
+            if edge(x, y) < -2.0 {
+                inside += 1;
+                match screen_rgb(&top, x, y) {
+                    [255, 0, 0] => red += 1,
+                    [0, 255, 0] => green += 1,
+                    p => panic!("pixel ({x}, {y}) is {p:?}"),
+                }
+            }
+        }
+    }
+    assert_eq!(
+        (red, green),
+        (inside, 0),
+        "the nearer draw is equal at 16 bits and fails the less-than test"
+    );
 }

@@ -21,7 +21,7 @@ extern "C" {
 #endif
 
 /** @brief The ABI version this header describes; rlpc_abi() must equal it. */
-#define RLPC_ABI 3
+#define RLPC_ABI 4
 
 /** @brief Floats a set-up vertex takes: the shader inputs v0..v15, four components each, at vertex locations 0..15. */
 #define RLPC_VERTEX_FLOATS 64
@@ -175,6 +175,27 @@ int rlpc_float_to_depth(uint32_t fmt, uint32_t w, uint32_t h, const float *depth
                         uint8_t *dst);
 /** @brief Bytes a pixel of colour format fmt (depth format with is_depth) takes, 0 for an unknown one. */
 uint32_t rlpc_format_bytes(uint32_t fmt, uint32_t is_depth);
+
+/** @brief The VkFormats a host may keep colour format fmt (depth format with is_depth) in, best first: the packed
+ * format of the same channel widths and its other channel orders, then R8G8B8A8 (RGBA8 and RGB8 have only that; RGB8
+ * renders with alpha writes masked); D16 then X8_D24 and D32; D24 then D32, D24S8 and D32S8; D24S8 then D32S8. Writes
+ * up to max of them to out (out may be NULL) and returns how many there are, 0 for an unknown format. */
+uint32_t rlpc_host_formats(uint32_t fmt, uint32_t is_depth, uint32_t *out, uint32_t max);
+/** @brief Bytes a pixel of a VkFormat from rlpc_host_formats takes in a buffer copy (the depth aspect of a depth
+ * format; its stencil aspect is one byte), 0 for another format. */
+uint32_t rlpc_host_bytes(uint32_t vk_format);
+/** @brief An 8x8-tiled colour buffer of format fmt to w by h pixels of vk_format (row 0 the window's bottom row, the
+ * buffer's last): a pixel keeps its bits when vk_format has its channel widths. 0, or -1 as rlpc_color_to_rgba. */
+int rlpc_color_to_host(uint32_t fmt, uint32_t vk_format, uint32_t w, uint32_t h, const uint8_t *src, uint8_t *dst);
+/** @brief The reverse of rlpc_color_to_host (a wider vk_format is truncated to fmt's widths). */
+int rlpc_host_to_color(uint32_t fmt, uint32_t vk_format, uint32_t w, uint32_t h, const uint8_t *src, uint8_t *dst);
+/** @brief An 8x8-tiled depth buffer to the depth aspect of vk_format (same width: the value; wider integer: scaled;
+ * D32: value / max) and one stencil byte a pixel (stencil may be NULL). */
+int rlpc_depth_to_host(uint32_t fmt, uint32_t vk_format, uint32_t w, uint32_t h, const uint8_t *src, uint8_t *depth,
+                       uint8_t *stencil);
+/** @brief The reverse of rlpc_depth_to_host (stencil NULL writes zero stencil). */
+int rlpc_host_to_depth(uint32_t fmt, uint32_t vk_format, uint32_t w, uint32_t h, const uint8_t *depth,
+                       const uint8_t *stencil, uint8_t *dst);
 
 #ifdef __cplusplus
 }

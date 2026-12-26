@@ -108,7 +108,8 @@ const PICA_BIND: &str = r#"#include "pica.h"
 
 static const ctr_pica_api api = {
     rlpc_abi, rlpc_new, rlpc_free, rlpc_run, rlpc_color_to_rgba, rlpc_rgba_to_color, rlpc_depth_to_float,
-    rlpc_float_to_depth, rlpc_format_bytes,
+    rlpc_float_to_depth, rlpc_format_bytes, rlpc_host_formats, rlpc_host_bytes, rlpc_color_to_host,
+    rlpc_host_to_color, rlpc_depth_to_host, rlpc_host_to_depth,
 };
 
 __attribute__((constructor)) static void bind(void) { ctr_pica_bind(&api); }

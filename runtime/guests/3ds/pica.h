@@ -36,6 +36,14 @@ typedef struct ctr_pica_api {
     int (*float_to_depth)(uint32_t fmt, uint32_t w, uint32_t h, const float *depth, const uint8_t *stencil,
                           uint8_t *dst);
     uint32_t (*format_bytes)(uint32_t fmt, uint32_t is_depth);
+    uint32_t (*host_formats)(uint32_t fmt, uint32_t is_depth, uint32_t *out, uint32_t max);
+    uint32_t (*host_bytes)(uint32_t vk_format);
+    int (*color_to_host)(uint32_t fmt, uint32_t vk_format, uint32_t w, uint32_t h, const uint8_t *src, uint8_t *dst);
+    int (*host_to_color)(uint32_t fmt, uint32_t vk_format, uint32_t w, uint32_t h, const uint8_t *src, uint8_t *dst);
+    int (*depth_to_host)(uint32_t fmt, uint32_t vk_format, uint32_t w, uint32_t h, const uint8_t *src, uint8_t *depth,
+                         uint8_t *stencil);
+    int (*host_to_depth)(uint32_t fmt, uint32_t vk_format, uint32_t w, uint32_t h, const uint8_t *depth,
+                         const uint8_t *stencil, uint8_t *dst);
 } ctr_pica_api;
 
 /** @brief Installs the command processor (before rl_3ds_main). */

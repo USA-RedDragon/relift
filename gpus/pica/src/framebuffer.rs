@@ -13,6 +13,14 @@
 //! first, the host image's order), reverse them. The 32x32
 //! block mode (`GPUREG_FRAMEBUFFER_BLOCK32`) is refused: its layout is not
 //! documented. Rules marked assumed are in README.md ("Output merger").
+//!
+//! A host keeps a buffer in the Vulkan format of [`ColorFormat::host_formats`]
+//! or [`DepthFormat::host_formats`] its device can render to: the packed
+//! 16-bit formats hold the same channels at the same widths, so a pixel
+//! moves between guest memory and the host image unchanged
+//! ([`untile_host`], [`tile_host`], [`untile_depth_host`],
+//! [`tile_depth_host`]); a fallback wider than the guest's format is
+//! quantized when it is written back.
 
 use crate::texture::morton;
 
@@ -61,6 +69,211 @@ impl ColorFormat {
     pub fn has_alpha(self) -> bool {
         self.bits()[3] != 0
     }
+
+    /// The Vulkan formats a host renders this format in, best first: the
+    /// packed format with the same channel widths, then its other channel
+    /// orders, then [`vk::R8G8B8A8`] (always renderable; RGB8 has no
+    /// common three-byte render format and is RGBA8 with alpha writes
+    /// masked).
+    pub fn host_formats(self) -> &'static [u32] {
+        match self {
+            ColorFormat::Rgba8 | ColorFormat::Rgb8 => &[vk::R8G8B8A8],
+            ColorFormat::Rgb565 => &[vk::R5G6B5, vk::B5G6R5, vk::R8G8B8A8],
+            ColorFormat::Rgba5551 => &[vk::R5G5B5A1, vk::B5G5R5A1, vk::A1R5G5B5, vk::R8G8B8A8],
+            ColorFormat::Rgba4 => &[vk::R4G4B4A4, vk::B4G4R4A4, vk::R8G8B8A8],
+        }
+    }
+}
+
+/// The `VkFormat` numbers of the host formats.
+pub mod vk {
+    pub const R4G4B4A4: u32 = 2;
+    pub const B4G4R4A4: u32 = 3;
+    pub const R5G6B5: u32 = 4;
+    pub const B5G6R5: u32 = 5;
+    pub const R5G5B5A1: u32 = 6;
+    pub const B5G5R5A1: u32 = 7;
+    pub const A1R5G5B5: u32 = 8;
+    pub const R8G8B8A8: u32 = 37;
+    pub const D16: u32 = 124;
+    pub const X8_D24: u32 = 125;
+    pub const D32: u32 = 126;
+    pub const D24S8: u32 = 129;
+    pub const D32S8: u32 = 130;
+}
+
+/// A host colour format's pixel: bytes, and per channel (R, G, B, A) the
+/// width and the shift in the little-endian word (width 0: absent).
+pub fn host_layout(format: u32) -> Option<(usize, [u32; 4], [u32; 4])> {
+    Some(match format {
+        vk::R4G4B4A4 => (2, [4; 4], [12, 8, 4, 0]),
+        vk::B4G4R4A4 => (2, [4; 4], [4, 8, 12, 0]),
+        vk::R5G6B5 => (2, [5, 6, 5, 0], [11, 5, 0, 0]),
+        vk::B5G6R5 => (2, [5, 6, 5, 0], [0, 5, 11, 0]),
+        vk::R5G5B5A1 => (2, [5, 5, 5, 1], [11, 6, 1, 0]),
+        vk::B5G5R5A1 => (2, [5, 5, 5, 1], [1, 6, 11, 0]),
+        vk::A1R5G5B5 => (2, [5, 5, 5, 1], [10, 5, 0, 15]),
+        vk::R8G8B8A8 => (4, [8; 4], [0, 8, 16, 24]),
+        _ => return None,
+    })
+}
+
+/// Bytes a pixel of a host format takes in a buffer copy: the colour, or
+/// the depth aspect of a depth format (its stencil aspect is one byte).
+pub fn host_bytes(format: u32) -> usize {
+    match format {
+        vk::D16 => 2,
+        vk::X8_D24 | vk::D32 | vk::D24S8 | vk::D32S8 => 4,
+        f => host_layout(f).map_or(0, |l| l.0),
+    }
+}
+
+/// Whether a host depth format has a stencil aspect.
+pub fn host_has_stencil(format: u32) -> bool {
+    matches!(format, vk::D24S8 | vk::D32S8)
+}
+
+/// Bits of depth a host depth format keeps as an integer (0 for float).
+fn host_depth_bits(format: u32) -> Option<u32> {
+    match format {
+        vk::D16 => Some(16),
+        vk::X8_D24 | vk::D24S8 => Some(24),
+        vk::D32 | vk::D32S8 => Some(0),
+        _ => None,
+    }
+}
+
+/// A channel of `from` bits as `to` bits: unchanged at equal widths, else
+/// through 8 bits ([`widen`], then [`narrow`]); absent channels read 255.
+fn convert(v: u32, from: u32, to: u32) -> u32 {
+    if from == to {
+        v
+    } else if to == 0 {
+        0
+    } else {
+        let e = if from == 0 { 255 } else { widen(v, from) };
+        narrow(e, to)
+    }
+}
+
+fn host_pixel(f: ColorFormat, l: (usize, [u32; 4], [u32; 4]), b: &[u8]) -> Vec<u8> {
+    let (n, hw, hs) = l;
+    let fb = f.bits();
+    let mut w = [0u8; 4];
+    w[..f.bytes()].copy_from_slice(&b[..f.bytes()]);
+    let v = u32::from_le_bytes(w);
+    let mut shift = 0;
+    let mut out = 0u32;
+    for k in (0..4).rev() {
+        let c = v >> shift & ((1u32 << fb[k]) - 1);
+        shift += fb[k];
+        out |= convert(c, fb[k], hw[k]) << hs[k];
+    }
+    out.to_le_bytes()[..n].to_vec()
+}
+
+fn guest_pixel(f: ColorFormat, l: (usize, [u32; 4], [u32; 4]), b: &[u8]) -> Vec<u8> {
+    let (n, hw, hs) = l;
+    let fb = f.bits();
+    let mut w = [0u8; 4];
+    w[..n].copy_from_slice(&b[..n]);
+    let v = u32::from_le_bytes(w);
+    let mut out = 0u32;
+    for k in 0..4 {
+        let c = v >> hs[k] & ((1u32 << hw[k]) - 1);
+        out = out << fb[k] | convert(c, hw[k], fb[k]);
+    }
+    out.to_le_bytes()[..f.bytes()].to_vec()
+}
+
+/// A tiled colour buffer as window rows (row 0 first) of host format
+/// `format`; `None` for a format this does not know.
+pub fn untile_host(f: ColorFormat, format: u32, w: u32, h: u32, d: &[u8]) -> Option<Vec<u8>> {
+    let l = host_layout(format)?;
+    let n = f.bytes();
+    let mut out = Vec::with_capacity((w * h) as usize * l.0);
+    for y in 0..h {
+        for x in 0..w {
+            let o = window_offset(x, y, w, h, n);
+            out.extend(host_pixel(f, l, &d[o..o + n]));
+        }
+    }
+    Some(out)
+}
+
+/// The reverse of [`untile_host`].
+pub fn tile_host(f: ColorFormat, format: u32, w: u32, h: u32, host: &[u8]) -> Option<Vec<u8>> {
+    let l = host_layout(format)?;
+    let n = f.bytes();
+    let mut out = vec![0u8; (w * h) as usize * n];
+    for y in 0..h {
+        for x in 0..w {
+            let i = l.0 * (y * w + x) as usize;
+            let o = window_offset(x, y, w, h, n);
+            out[o..o + n].copy_from_slice(&guest_pixel(f, l, &host[i..i + l.0]));
+        }
+    }
+    Some(out)
+}
+
+/// A tiled depth buffer as the depth aspect of host format `format`
+/// (window rows, row 0 first) and one stencil byte a pixel. Equal widths
+/// keep the value; a wider integer format scales it (`round(v (2^m - 1) /
+/// (2^n - 1))`); a float format holds `v / (2^n - 1)`.
+pub fn untile_depth_host(
+    f: DepthFormat,
+    format: u32,
+    w: u32,
+    h: u32,
+    d: &[u8],
+) -> Option<(Vec<u8>, Vec<u8>)> {
+    let bits = host_depth_bits(format)?;
+    let px = untile_depth(f, w, h, d);
+    let max = f64::from(f.max());
+    let mut depth = Vec::with_capacity(px.len() * host_bytes(format));
+    for &(z, _) in &px {
+        let v = match bits {
+            0 => ((f64::from(z) / max) as f32).to_bits(),
+            b if b == f.depth_bits() => z,
+            b => (f64::from(z) * f64::from((1u32 << b) - 1) / max + 0.5).floor() as u32,
+        };
+        depth.extend(&v.to_le_bytes()[..host_bytes(format)]);
+    }
+    Some((depth, px.iter().map(|p| p.1).collect()))
+}
+
+/// The reverse of [`untile_depth_host`]; a float depth is quantized
+/// ([`DepthFormat::quantize`]).
+pub fn tile_depth_host(
+    f: DepthFormat,
+    format: u32,
+    w: u32,
+    h: u32,
+    depth: &[u8],
+    stencil: &[u8],
+) -> Option<Vec<u8>> {
+    let bits = host_depth_bits(format)?;
+    let n = host_bytes(format);
+    let px: Vec<(u32, u8)> = (0..(w * h) as usize)
+        .map(|k| {
+            let mut b = [0u8; 4];
+            b[..n].copy_from_slice(&depth[n * k..n * k + n]);
+            let v = u32::from_le_bytes(b);
+            let z = match bits {
+                0 => f.quantize(f32::from_bits(v)),
+                b => {
+                    let m = (1u32 << b) - 1;
+                    if b == f.depth_bits() {
+                        v & m
+                    } else {
+                        f.quantize((f64::from(v & m) / f64::from(m)) as f32)
+                    }
+                }
+            };
+            (z, stencil.get(k).copied().unwrap_or(0))
+        })
+        .collect();
+    Some(tile_depth(f, w, h, &px))
 }
 
 /// A depth buffer format.
@@ -99,6 +312,18 @@ impl DepthFormat {
 
     pub fn has_stencil(self) -> bool {
         self == DepthFormat::D24S8
+    }
+
+    /// The Vulkan depth formats a host keeps this format in, best first:
+    /// the one of the same width, then wider ones. A device supports D16,
+    /// at least one of X8_D24 and D32, and at least one of D24S8 and
+    /// D32S8 as attachments (Vulkan's required format support).
+    pub fn host_formats(self) -> &'static [u32] {
+        match self {
+            DepthFormat::D16 => &[vk::D16, vk::X8_D24, vk::D32],
+            DepthFormat::D24 => &[vk::X8_D24, vk::D32, vk::D24S8, vk::D32S8],
+            DepthFormat::D24S8 => &[vk::D24S8, vk::D32S8],
+        }
     }
 
     /// The largest depth value.

@@ -456,10 +456,31 @@ What fixed function cannot do exactly, and how it is handled:
   many Android drivers). Without it COPY, NOOP and CLEAR are expressed with
   blend state and the other 13 are refused with `Unsupported`; a
   framebuffer-fetch path is the way to cover them.
-- RGBA5551, RGB565 and RGBA4 targets blend at the host's precision for
-  that format (`VK_FORMAT_R5G5B5A1_UNORM_PACK16` and friends); RGB8 has no
-  common Vulkan render format and is rendered as RGBA8 with alpha writes
-  masked (the runtime's job).
+- Render targets are host images in the format of the PICA200's buffer
+  (`framebuffer::ColorFormat::host_formats`, `DepthFormat::host_formats`;
+  the runtime takes the first its device supports):
+
+  | PICA200 | Host format, then fallbacks |
+  |---|---|
+  | RGBA8 | R8G8B8A8_UNORM |
+  | RGB8 | R8G8B8A8_UNORM, alpha writes masked (`merger::vulkan`): no common three-byte render format |
+  | RGB565 | R5G6B5_UNORM_PACK16, B5G6R5, R8G8B8A8 |
+  | RGBA5551 | R5G5B5A1_UNORM_PACK16, B5G5R5A1, A1R5G5B5, R8G8B8A8 |
+  | RGBA4 | R4G4B4A4_UNORM_PACK16, B4G4R4A4, R8G8B8A8 |
+  | D16 | D16_UNORM, X8_D24_UNORM_PACK32, D32_SFLOAT |
+  | D24 | X8_D24_UNORM_PACK32, D32_SFLOAT, D24_UNORM_S8_UINT, D32_SFLOAT_S8_UINT |
+  | D24S8 | D24_UNORM_S8_UINT, D32_SFLOAT_S8_UINT |
+
+  A packed format of the buffer's own widths holds its pixels bit for bit
+  (`framebuffer::untile_host`, `tile_host`), so loading and writing back
+  are exact and the host blends and depth-tests at the buffer's precision:
+  each draw's result is stored at 4, 5 or 6 bits before the next one reads
+  it, as on the hardware, where an RGBA8 image quantized once at the end
+  of the list was off by one step after two blended draws. A wider fallback
+  is quantized when it is written back (the old behaviour). Without
+  blending the fragment form truncates its output to the buffer's widths
+  (`frag::Config::out_bits`, written as `v / (2^n - 1)`), so the host's
+  round-to-nearest conversion stores the hardware's truncation.
 - Gas and shadow fragment operation modes are refused.
 
 ## Geometry shaders
@@ -522,9 +543,11 @@ but the table (index bookkeeping).
 
 - Drawing (`cmd`, `runtime/guests/3ds/pica.c`): the render targets are
   loaded from guest memory when a list starts drawing to them and written
-  back when it ends, so CPU writes during a list are not seen; RGBA8 host
-  colour images stand for every colour format (narrow formats are
-  quantized on write-back); the attribute loaders' fixed per-buffer
+  back when it ends, so CPU writes during a list are not seen; a device
+  without a buffer's own packed format falls back to a wider one
+  (quantized on write-back), and the host's 8-bit-in, n-bit-out blend
+  rounding is the host's, not the assumed `(x + 127) / 255` then
+  truncation (equal on the tested cases); the attribute loaders' fixed per-buffer
   layout follows libctru's `GPUREG_ATTRIBBUFFERi_CONFIG` reading; texture
   units 1 and 2 use their own coordinates; shadow, projection and
   disabled unit-0 types stop the draw.
