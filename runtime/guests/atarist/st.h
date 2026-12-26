@@ -9,8 +9,8 @@
  * with its GPIP wiring, the keyboard and MIDI ACIAs (runtime/chips/acia6850)
  * with the IKBD in front of the keyboard one, the YM2149, and the DMA chip
  * with the WD1772 and two 3.5" drives (runtime/chips/wd, runtime/chips/floppy).
- * No pixels: the Shifter chunk reads the counters, the base registers and
- * the palette kept here.
+ * The Shifter (shifter.h) draws each line at its end from the words at the
+ * line's video counter, with every palette write placed at its pixel.
  *
  * Time. Every call that touches a device takes the time in nanoseconds since
  * reset, monotonic; the CPU's clock is the crystal over 4 (8021247 Hz PAL,
@@ -59,6 +59,7 @@
 #include "floppy.h"
 #include "ikbd.h"
 #include "mfp68901.h"
+#include "shifter.h"
 #include "ser.h"
 #include "wd.h"
 #include "ym.h"
@@ -186,6 +187,8 @@ typedef struct rl_st {
 
     rl_st_pin pins[64];
     unsigned pin_n;
+
+    rl_shifter shifter;
 } rl_st;
 
 /** Builds a machine in reset. False when out of memory or the config is not an ST's. */
@@ -227,6 +230,11 @@ void rl_st_beam(rl_st *m, uint64_t ns, unsigned *line, unsigned *cycle);
 bool rl_st_display_enable(rl_st *m, uint64_t ns);
 /** The MMU's video address counter at ns. */
 uint32_t rl_st_video_counter(rl_st *m, uint64_t ns);
+/**
+ * The last finished video frame (rl_shifter levels 0x0RGB, see shifter.h)
+ * with its size, NULL before the first frame ends.
+ */
+const uint16_t *rl_st_frame(const rl_st *m, unsigned *width, unsigned *height);
 /** The CPU clocks of the current line and frame. */
 unsigned rl_st_line_cycles(const rl_st *m);
 unsigned rl_st_frame_lines(const rl_st *m);

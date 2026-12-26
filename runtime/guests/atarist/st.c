@@ -10,7 +10,7 @@
 #define PIN_GPIP 0u
 #define PIN_TBI 1u
 #define STATE_MAGIC 0x54534C52u
-#define STATE_VERSION 2u
+#define STATE_VERSION 3u
 
 #define IO_BASE 0xFF8000u
 #define VBL_CYCLE 64u
@@ -258,6 +258,30 @@ static bool glue_peek(const rl_st *m, uint8_t *stage, uint64_t *cycle)
     return false;
 }
 
+static void render_line(rl_st *m)
+{
+    rl_st_glue *g = &m->glue;
+    uint8_t buf[160];
+    bool mono = m->cfg.mono;
+    unsigned n = mono ? 80u : 160u;
+    rl_shifter_line l = {.frame_start = g->line == 0, .end = g->line_start + g->line_cycles, .mode = m->shift_mode & 3u};
+    if (de_line(g)) {
+        for (unsigned i = 0; i < n; i++) {
+            const uint8_t *p = rl_st_ram_ptr(m, (g->counter + i) & RL_ST_ADDR_MASK);
+            buf[i] = p ? *p : 0xFFu;
+        }
+        l.data = buf;
+    }
+    if (mono) {
+        l.row = (int)g->line - (int)g->de_first;
+        l.w = g->line_start + g->de_start + COUNTER_LAG;
+    } else {
+        l.row = (int)g->line - ((int)g->de_first - (int)RL_SHIFTER_TOP);
+        l.w = g->line_start + g->de_start + COUNTER_LAG - RL_SHIFTER_LEAD;
+    }
+    rl_shifter_render(&m->shifter, &l);
+}
+
 /// coverage: atarist/hardware glue.hbl glue.vbl glue.de
 static void glue_event(rl_st *m, uint8_t stage, uint64_t cycle)
 {
@@ -290,6 +314,7 @@ static void glue_event(rl_st *m, uint8_t stage, uint64_t cycle)
         g->stage = 5;
         break;
     default:
+        render_line(m);
         if (de_line(g))
             g->counter = (g->counter + line_bytes(g) + (uint32_t)m->line_offset * 2u) & RL_ST_ADDR_MASK;
         m->hbl_pend = true;
@@ -445,6 +470,11 @@ unsigned rl_st_line_cycles(const rl_st *m)
 unsigned rl_st_frame_lines(const rl_st *m)
 {
     return m->glue.lines;
+}
+
+const uint16_t *rl_st_frame(const rl_st *m, unsigned *width, unsigned *height)
+{
+    return rl_shifter_frame(&m->shifter, width, height);
 }
 
 uint8_t *rl_st_ram_ptr(rl_st *m, uint32_t addr)
@@ -613,6 +643,7 @@ static void io_video_write(rl_st *m, uint32_t a, uint8_t v, uint64_t ns)
         uint16_t w = m->palette[i];
         w = (a & 1u) ? (uint16_t)((w & 0xFF00u) | v) : (uint16_t)((w & 0x00FFu) | (uint16_t)(v & palette_mask_hi(m)) << 8);
         m->palette[i] = w & palette_mask(m);
+        rl_shifter_palette(&m->shifter, rl_st_cycle(m, ns), i, m->palette[i]);
     }
 }
 
@@ -883,7 +914,8 @@ bool rl_st_init(rl_st *m, const rl_st_config *cfg)
     m->kbd = rl_acia_new(RL_ST_ACIA_HZ);
     m->midi = rl_acia_new(RL_ST_ACIA_HZ);
     m->wd = rl_wd_new(RL_WD_WD1772, RL_ST_FDC_HZ, 0x57A7u);
-    if (!m->ram || !m->mfp || !m->kbd || !m->midi || !m->wd) {
+    if (!m->ram || !m->mfp || !m->kbd || !m->midi || !m->wd ||
+        !rl_shifter_init(&m->shifter, cfg->mono, cfg->model == RL_ST_MODEL_STE)) {
         rl_st_free(m);
         return false;
     }
@@ -920,6 +952,7 @@ void rl_st_free(rl_st *m)
         rl_acia_free(m->kbd);
     if (m->midi)
         rl_acia_free(m->midi);
+    rl_shifter_free(&m->shifter);
     free(m->ram);
     free(m->rom);
     free(m->cart);
@@ -944,6 +977,7 @@ void rl_st_reset(rl_st *m, uint64_t ns)
     m->glue.counter = 0;
     m->shift_mode = m->cfg.mono ? 2u : 0u;
     memset(m->palette, 0, sizeof m->palette);
+    rl_shifter_reset(&m->shifter);
     memset(m->ste_io, 0, sizeof m->ste_io);
     rl_mfp_reset(m->mfp, ns);
     rl_acia_reset(m->kbd, ns);
@@ -1174,6 +1208,11 @@ static void save_all(const rl_st *m, rl_stw *w)
                 rl_floppy_image_dirty_save(m->disks[i], p, n);
         }
     }
+    n = rl_shifter_state_size(&m->shifter);
+    stw_u32(w, (uint32_t)n);
+    p = reserve(w, n);
+    if (p)
+        rl_shifter_save(&m->shifter, p, n);
     stw_u32(w, m->ram_size);
     stw_bytes(w, m->ram, m->ram_size);
 }
@@ -1262,7 +1301,7 @@ bool rl_st_load(rl_st *m, const uint8_t *in, size_t len)
     d->sector_bytes = str_u16(&r);
     d->drq = str_u8(&r) != 0;
     m->pin_n = str_u8(&r);
-    if (r.bad || m->pin_n > sizeof m->pins / sizeof m->pins[0] || sel < -1 || sel >= RL_ST_DRIVES || g->stage > 4 ||
+    if (r.bad || m->pin_n > sizeof m->pins / sizeof m->pins[0] || sel < -1 || sel >= RL_ST_DRIVES || g->stage > 5 ||
         d->fifo_n > 16 || d->fifo_pos > 16)
         return false;
     for (unsigned i = 0; i < m->pin_n; i++) {
@@ -1297,6 +1336,9 @@ bool rl_st_load(rl_st *m, const uint8_t *in, size_t len)
                 return false;
         }
     }
+    n = str_u32(&r);
+    if (!(p = take(&r, n)) || rl_shifter_load(&m->shifter, p, n) != n)
+        return false;
     if (str_u32(&r) != m->ram_size || !(p = take(&r, m->ram_size)))
         return false;
     memcpy(m->ram, p, m->ram_size);

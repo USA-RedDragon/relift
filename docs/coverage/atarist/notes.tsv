@@ -7,3 +7,4 @@ hardware	partial	ikbd.timing	bytes leave at once with no command response delay;
 hardware	partial	hdc.acsi	a stub: the HDC reads $FF and drops writes; ACSI comes in a later chunk
 hardware	partial	ste.dmasound ste.microwire blitter ste.video.lineoffset ste.video.hscroll	the registers are stored and read back; the hardware behind them comes in later chunks
 ikbd	partial	0x17 0x18 0x19	answered like interrogation; the continuous monitoring and keycode streams are not modelled
+hardware	partial	shifter.high ste.palette	monochrome pixels match Hatari but a colour 0 write inside a frame is placed by the published rule (Hatari applies it once a frame); the STE 12-bit levels are not yet compared with an STE oracle frame
