@@ -60,6 +60,8 @@ pub struct Spec {
     pub sdk_version: Option<u64>,
     /// Bytes of a `PT_SCE_VERSION` segment, or none.
     pub version: Option<Vec<u8>>,
+    /// Whether the module and library tags take their PS5 numbers.
+    pub ps5_tags: bool,
 }
 
 impl Default for Spec {
@@ -74,6 +76,7 @@ impl Default for Spec {
             exports: Vec::new(),
             sdk_version: Some(0x0100_0000),
             version: None,
+            ps5_tags: false,
         }
     }
 }
@@ -172,9 +175,16 @@ pub fn build(spec: &Spec) -> Vec<u8> {
     });
 
     let mut dynamic: Vec<(u64, u64)> = Vec::new();
+    let tag = |t: u64| match (spec.ps5_tags, t) {
+        (true, dt::SCE_MODULE_INFO) => dt::SCE_MODULE_INFO_PS5,
+        (true, dt::SCE_NEEDED_MODULE) => dt::SCE_NEEDED_MODULE_PS5,
+        (true, dt::SCE_IMPORT_LIB) => dt::SCE_IMPORT_LIB_PS5,
+        (true, dt::SCE_EXPORT_LIB) => dt::SCE_EXPORT_LIB_PS5,
+        _ => t,
+    };
     let module_name = strs.add(&spec.module.0);
     dynamic.push((
-        dt::SCE_MODULE_INFO,
+        tag(dt::SCE_MODULE_INFO),
         (u64::from(spec.module.1) << 48) | (1 << 40) | module_name,
     ));
     let mut seen_modules = Vec::new();
@@ -183,13 +193,13 @@ pub fn build(spec: &Spec) -> Vec<u8> {
             seen_modules.push(imp.module_id);
             let at = strs.add(&imp.module);
             dynamic.push((
-                dt::SCE_NEEDED_MODULE,
+                tag(dt::SCE_NEEDED_MODULE),
                 (u64::from(imp.module_id) << 48) | (1 << 40) | at,
             ));
         }
         let at = strs.add(&imp.library);
         dynamic.push((
-            dt::SCE_IMPORT_LIB,
+            tag(dt::SCE_IMPORT_LIB),
             (u64::from(imp.library_id) << 48) | (1 << 32) | at,
         ));
         dynamic.push((
@@ -200,7 +210,7 @@ pub fn build(spec: &Spec) -> Vec<u8> {
     for exp in &spec.exports {
         let at = strs.add(&exp.library);
         dynamic.push((
-            dt::SCE_EXPORT_LIB,
+            tag(dt::SCE_EXPORT_LIB),
             (u64::from(exp.library_id) << 48) | (1 << 32) | at,
         ));
     }
@@ -257,6 +267,7 @@ pub fn build(spec: &Spec) -> Vec<u8> {
                 (dt::RELASZ, relas.len() as u64),
                 (dt::JMPREL, j),
                 (dt::PLTRELSZ, jmprel.len() as u64),
+                (dt::PLTGOT, BASE + got),
             ]);
         }
     }

@@ -59,10 +59,11 @@ fn ids_round_trip_through_text() {
     assert_eq!(n.text(), "Ou3iL1abvng#B#C");
 }
 
-fn check_imports(layout: Layout) {
+fn check_imports(layout: Layout, ps5_tags: bool) {
     let file = synth::build(&Spec {
         layout,
         imports: libc_kernel(),
+        ps5_tags,
         ..Spec::default()
     });
     let e = SonyElf::parse(&file).expect("synthetic ELF");
@@ -106,6 +107,7 @@ fn check_imports(layout: Layout) {
     assert_eq!(d.rela.len(), 1);
     assert_eq!(d.rela[0].kind, r::RELATIVE);
     assert_eq!(d.init, Some(BASE));
+    assert!(d.pltgot.is_some_and(|g| g > BASE));
     let p = e.proc_param.expect("process parameter");
     assert_eq!(p.magic, PROC_PARAM_MAGIC);
     assert_eq!(p.sdk_version, 0x0100_0000);
@@ -114,13 +116,28 @@ fn check_imports(layout: Layout) {
 /// coverage-test: orbis/formats elf.header elf.segments elf.dynamic elf.dynlibdata elf.modules elf.libraries elf.symbols elf.relocations elf.procparam
 #[test]
 fn ps4_style_dynlibdata_tables_read() {
-    check_imports(Layout::Dynlibdata);
+    check_imports(Layout::Dynlibdata, false);
 }
 
 /// coverage-test: orbis/formats elf.standard-tables
 #[test]
 fn standard_tag_tables_read() {
-    check_imports(Layout::Standard);
+    check_imports(Layout::Standard, false);
+}
+
+/// coverage-test: orbis/formats elf.modules elf.libraries
+#[test]
+fn ps5_module_and_library_tag_numbers_read() {
+    check_imports(Layout::Standard, true);
+    let file = synth::build(&Spec {
+        layout: Layout::Standard,
+        imports: libc_kernel(),
+        ps5_tags: true,
+        ..Spec::default()
+    });
+    let d = SonyElf::parse(&file).unwrap().dynamic.unwrap();
+    assert!(d.entries.iter().any(|e| e.0 == elf::dt::SCE_IMPORT_LIB_PS5));
+    assert!(!d.entries.iter().any(|e| e.0 == elf::dt::SCE_IMPORT_LIB));
 }
 
 #[test]

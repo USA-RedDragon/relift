@@ -7,7 +7,9 @@
 //! `PT_SCE_DYNLIBDATA` segment, which the Sony `DT_SCE_*` tags address by
 //! offset. A file that has standard tags instead (`DT_STRTAB` and the like,
 //! addressed by virtual address) is read through its load segments; which
-//! form a file uses is [`Dynamic::layout`].
+//! form a file uses is [`Dynamic::layout`]. PS5 files use the standard
+//! form and renumber the module and library tags (the `dt::*_PS5`
+//! constants); both numberings are read.
 
 use crate::bytes::{cstr_at, slice, u16_at, u32_at, u64_at};
 use crate::error::{Error, Result, format};
@@ -64,6 +66,8 @@ pub mod dt {
     pub const NEEDED: u64 = 1;
     /// Size of the PLT relocations.
     pub const PLTRELSZ: u64 = 2;
+    /// The global offset table of the PLT.
+    pub const PLTGOT: u64 = 3;
     /// Symbol hash table.
     pub const HASH: u64 = 4;
     /// String table.
@@ -142,6 +146,16 @@ pub mod dt {
     pub const SCE_HASHSZ: u64 = 0x6100_003D;
     /// Size of the symbol table.
     pub const SCE_SYMTABSZ: u64 = 0x6100_003F;
+    /// PS5 number of [`SCE_ORIGINAL_FILENAME`].
+    pub const SCE_ORIGINAL_FILENAME_PS5: u64 = 0x6100_0041;
+    /// PS5 number of [`SCE_MODULE_INFO`].
+    pub const SCE_MODULE_INFO_PS5: u64 = 0x6100_0043;
+    /// PS5 number of [`SCE_NEEDED_MODULE`].
+    pub const SCE_NEEDED_MODULE_PS5: u64 = 0x6100_0045;
+    /// PS5 number of [`SCE_EXPORT_LIB`].
+    pub const SCE_EXPORT_LIB_PS5: u64 = 0x6100_0047;
+    /// PS5 number of [`SCE_IMPORT_LIB`].
+    pub const SCE_IMPORT_LIB_PS5: u64 = 0x6100_0049;
 }
 
 /// Relocation types of x86-64 the console's files use.
@@ -555,6 +569,21 @@ impl SonyElf {
         }
         let get = |t: u64| entries.iter().find(|e| e.0 == t).map(|e| e.1);
         let all = |t: u64| entries.iter().filter(move |e| e.0 == t).map(|e| e.1);
+        let ps5 = |t: u64| match t {
+            dt::SCE_ORIGINAL_FILENAME => dt::SCE_ORIGINAL_FILENAME_PS5,
+            dt::SCE_MODULE_INFO => dt::SCE_MODULE_INFO_PS5,
+            dt::SCE_NEEDED_MODULE => dt::SCE_NEEDED_MODULE_PS5,
+            dt::SCE_EXPORT_LIB => dt::SCE_EXPORT_LIB_PS5,
+            dt::SCE_IMPORT_LIB => dt::SCE_IMPORT_LIB_PS5,
+            _ => t,
+        };
+        let get_either = |t: u64| get(t).or_else(|| get(ps5(t)));
+        let all_either = |t: u64| {
+            entries
+                .iter()
+                .filter(move |e| e.0 == t || e.0 == ps5(t))
+                .map(|e| e.1)
+        };
         let dyndata = self
             .segment(PT_SCE_DYNLIBDATA)
             .map(|s| slice(b, s.offset, s.filesz, "dynamic library data"))
@@ -607,7 +636,9 @@ impl SonyElf {
             d.needed.push(name(v)?);
         }
         d.soname = get(dt::SONAME).map(name).transpose()?;
-        d.original_filename = get(dt::SCE_ORIGINAL_FILENAME).map(name).transpose()?;
+        d.original_filename = get_either(dt::SCE_ORIGINAL_FILENAME)
+            .map(name)
+            .transpose()?;
         d.fingerprint = get(dt::SCE_FINGERPRINT)
             .map(|o| slice(strs, o, 20, "fingerprint").map(<[u8]>::to_vec))
             .transpose()?;
@@ -619,8 +650,8 @@ impl SonyElf {
                 id: (v >> 48) as u16,
             })
         };
-        d.module = get(dt::SCE_MODULE_INFO).map(module).transpose()?;
-        for v in all(dt::SCE_NEEDED_MODULE) {
+        d.module = get_either(dt::SCE_MODULE_INFO).map(module).transpose()?;
+        for v in all_either(dt::SCE_NEEDED_MODULE) {
             d.needed_modules.push(module(v)?);
         }
         let library = |v: u64, attr_tag: u64| -> Result<LibraryRef> {
@@ -634,10 +665,10 @@ impl SonyElf {
                     .map(|a| a & 0xFFFF_FFFF_FFFF),
             })
         };
-        for v in all(dt::SCE_IMPORT_LIB) {
+        for v in all_either(dt::SCE_IMPORT_LIB) {
             d.import_libs.push(library(v, dt::SCE_IMPORT_LIB_ATTR)?);
         }
-        for v in all(dt::SCE_EXPORT_LIB) {
+        for v in all_either(dt::SCE_EXPORT_LIB) {
             d.export_libs.push(library(v, dt::SCE_EXPORT_LIB_ATTR)?);
         }
         let rela = table(
@@ -676,7 +707,7 @@ impl SonyElf {
         if let Some(t) = symtab {
             d.symbols = read_symbols(t, strs)?;
         }
-        d.pltgot = get(dt::SCE_PLTGOT);
+        d.pltgot = get(dt::SCE_PLTGOT).or_else(|| get(dt::PLTGOT));
         d.init = get(dt::INIT);
         d.fini = get(dt::FINI);
         let pair = |a: u64, s: u64| get(a).zip(get(s));

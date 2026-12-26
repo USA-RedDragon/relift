@@ -8,8 +8,8 @@ elf.segments	Program headers with the Sony types (PT_SCE_RELA, DYNLIBDATA, PROCP
 elf.dynamic	Dynamic section: standard and DT_SCE_* tags	elf
 elf.dynlibdata	String, symbol and relocation tables in PT_SCE_DYNLIBDATA addressed by DT_SCE_* offsets	elf
 elf.standard-tables	String, symbol and relocation tables in load segments under standard tags	elf
-elf.modules	Module info and needed modules (DT_SCE_MODULE_INFO, DT_SCE_NEEDED_MODULE)	elf
-elf.libraries	Import and export libraries with attributes (DT_SCE_IMPORT_LIB, EXPORT_LIB, *_ATTR)	elf
+elf.modules	Module info and needed modules (DT_SCE_MODULE_INFO, DT_SCE_NEEDED_MODULE; PS4 and PS5 tag numbers)	elf
+elf.libraries	Import and export libraries with attributes (DT_SCE_IMPORT_LIB, EXPORT_LIB, *_ATTR; PS4 and PS5 tag numbers)	elf
 elf.symbols	Dynamic symbols in NID#library#module form	elf
 elf.relocations	RELA and PLT relocations	elf
 elf.procparam	Process parameter (ORBI magic, SDK version)	elf
