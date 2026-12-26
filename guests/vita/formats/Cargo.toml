@@ -11,7 +11,7 @@ publish.workspace = true
 band = "2"
 
 [dependencies]
-object = { version = "=0.40.0", default-features = false, features = ["elf", "read_core", "std"] }
+object = { version = "=0.41.1", default-features = false, features = ["elf", "read_core", "std"] }
 relift-sfo = { workspace = true }
 
 [lints]

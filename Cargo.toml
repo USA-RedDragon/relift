@@ -33,12 +33,12 @@ hashbrown = { version = "=0.17.2", default-features = false }
 libm = "=0.2.16"
 iso9660 = "=0.1.1"
 rcue = "=0.1.3"
-siphasher = { version = "=1.0.5", default-features = false }
+siphasher = { version = "=1.0.6", default-features = false }
 relift-gpu-sm53 = { path = "gpus/sm53" }
 relift-gpu-sm86 = { path = "gpus/sm86" }
 relift-gpu-table = { path = "gpus/table" }
 relift-cpu-x86 = { path = "cpus/x86" }
-object = { version = "=0.40.0", default-features = false, features = ["elf", "read_core", "std"] }
+object = { version = "=0.41.1", default-features = false, features = ["elf", "read_core", "std"] }
 chd = { version = "=0.4.0", default-features = false, features = ["std", "fast_lzma"] }
 relift-gpu-spvi = { path = "gpus/spvi" }
 relift-cpu-x86-rt = { path = "cpus/x86/rt" }
@@ -220,12 +220,12 @@ cpp_demangle = "=0.6.0"
 encoding_rs = "=0.8.44"
 bzip2 = { version = "=0.6.1", default-features = false, features = ["bzip2-sys", "static"] }
 lzma-rs = { version = "=0.3.0", default-features = false }
-lzma-rust2 = { version = "=0.16.5", default-features = false, features = ["std", "xz"] }
+lzma-rust2 = { version = "=0.27.0", default-features = false, features = ["std", "xz"] }
 lz4_flex = { version = "=0.14.2", default-features = false, features = ["safe-decode", "safe-encode", "std"] }
 jpeg-decoder = { version = "=0.3.2", default-features = false }
 image-webp = "=0.2.5"
 nod = { version = "=2.0.0-alpha.9", default-features = false, features = ["compress-bzip2-static", "compress-lzma-static", "compress-zlib-static", "compress-zstd-static"] }
-plist = { version = "=1.10.3", default-features = false }
+plist = { version = "=1.11.0", default-features = false }
 cab = { version = "=0.6.0" }
 png = "=0.18.1"
 read-fonts = "=0.47.0"
@@ -233,31 +233,31 @@ roxmltree = "=0.21.3"
 serde = { version = "=1.0.230", features = ["derive"] }
 # The in-process code generator of relift-rtjit (2026-12-05: shipped
 # for the JIT tier, never on iOS); the versions wasmtime already locks.
-cranelift-codegen = { version = "=0.138.1", default-features = false, features = ["std", "unwind", "host-arch"] }
-cranelift-frontend = { version = "=0.138.1", default-features = false, features = ["std"] }
+cranelift-codegen = { version = "=0.139.1", default-features = false, features = ["std", "unwind", "host-arch"] }
+cranelift-frontend = { version = "=0.139.1", default-features = false, features = ["std"] }
 serde_json = "=1.0.157"
 uds_windows = "=1.2.1"
 cms = "=0.2.3"
-der = { version = "=0.7.10", features = ["derive", "std", "pem"] }
+der = { version = "=0.8.3", features = ["derive", "std", "pem"] }
 rsa = { version = "=0.10.0", default-features = false, features = ["std", "encoding", "pkcs1v15"] }
-x509-cert = "=0.2.5"
+x509-cert = "=0.3.2"
 sha1 = "=0.11.0"
 sha2 = "=0.11.3"
 md-5 = "=0.11.0"
-crc32fast = "=1.5.5"
+crc32fast = "=1.5.6"
 format198x-tzx = "=0.2.1"
 format198x-sinclair-zx-spectrum-tap = "=0.4.1"
 format198x-sinclair-zx-spectrum-z80 = "=0.4.2"
 format198x-sinclair-zx-spectrum-sna = "=0.2.1"
 flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
-tar = { version = "=0.4.46", default-features = false }
-rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+tar = { version = "=0.4.47", default-features = false }
+rustls = { version = "=0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-native-certs = "=0.8.5"
-ureq = { version = "=3.5.0", default-features = false, features = ["rustls-no-provider"] }
+ureq = { version = "=3.6.0", default-features = false, features = ["rustls-no-provider"] }
 tempfile = "=3.27.0"
 apk-info-axml = "=1.1.1"
 apk-info-xml = "=1.1.1"
-zip = { version = "=9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "=9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 skera = { version = "=0.10.0", default-features = false }
 skrifa = "=0.50.0"
 target-lexicon = "=0.13.6"
@@ -266,10 +266,10 @@ toml = "=1.2.3"
 wasm-encoder = { version = "=0.264.0", default-features = false }
 adler2 = { version = "=2.0.1", default-features = false }
 swf = { version = "=0.5.0", default-features = false, features = ["flate2", "lzma"] }
-wasmparser = { version = "=0.261.0", default-features = false, features = ["std", "validate", "features", "simd"] }
+wasmparser = { version = "=0.264.0", default-features = false, features = ["std", "validate", "features", "simd"] }
 wasmtime = { version = "=50.0.5", default-features = false, features = ["cranelift", "runtime", "std"] }
 write-fonts = "=0.56.0"
-zstd = { version = "=0.14.5", default-features = false }
+zstd = { version = "=0.14.6", default-features = false }
 
 [patch.crates-io]
 nod = { path = "vendor/nod" }

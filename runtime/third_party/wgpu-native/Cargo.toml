@@ -119,17 +119,17 @@ workspace = true
 optional = true
 
 [dependencies.serde]
-version = "=1.0.228"
+version = "=1.0.230"
 optional = true
 
 [dependencies]
 raw-window-handle = "=0.6.2"
 paste = "=1.0.15"
-log = "=0.4.33"
-thiserror = "=2.0.18"
-parking_lot = "=0.12.5"
-smallvec = "=1.15.2"
-bitflags = "=2.13.0"
+log = "=0.4.35"
+thiserror = "=2.0.24"
+parking_lot = "=0.13.0"
+smallvec = "=1.16.7"
+bitflags = "=2.13.2"
 
 [build-dependencies]
-bindgen = "0.72"
+bindgen = "0.73.2"
