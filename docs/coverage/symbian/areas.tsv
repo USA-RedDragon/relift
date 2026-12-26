@@ -7,6 +7,7 @@ area	kind	table	groups
 E32 images	formats	e32	*
 SIS installers	formats	sis	*
 Multi-bitmap files	formats	mbm	*
+Resource files	formats	rsc	*
 Drive trees and resources	formats	drive	*
 ARMv4T instructions (ARM920T)	cpu	census:cpus/arm32/census.tsv	armv4t
 Kernel calls: EKA1 executive calls	os	-	-	Kernel calls

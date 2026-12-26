@@ -7,3 +7,5 @@ drive	partial	drive.apps	the .app image is read and checked; the folder's other 
 mbm	partial	store.rom	recognised by UID1 and refused with a named error; ROM-image bitmaps are not read
 mbm	partial	palette.color256 mode.color256	computed from the documented cube and shades; a device whose ROM installs another 256-colour table (some S60 releases) needs that table, which is not modelled yet
 mbm	partial	palette.color16 mode.color16	the set is documented, but the exact levels and index order are not yet checked against the S60 SDK or a run on the device firmware
+rsc	partial	kind.dictionary	recognised by UID1 and refused with a named error; no released compiler writes this layout, so it is not decoded
+rsc	partial	runs.lengths runs.scsu	decoded from the published layout and UTS #6 with synthetic files only; no rcomp-built compressed file has been checked (two-byte run lengths read high byte first with the top bit as the marker, text runs padded to an even position)

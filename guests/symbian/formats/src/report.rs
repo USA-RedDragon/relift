@@ -1,9 +1,11 @@
 //! Text and JSON summaries of an E32 image, a SIS installer, a
-//! multi-bitmap file or a drive tree, for the `info` example and for tests.
+//! multi-bitmap file, a resource file or a drive tree, for the `info`
+//! example and for tests.
 
 use crate::drive::Drive;
 use crate::e32::{E32Image, ImageKind};
 use crate::mbm::Mbm;
+use crate::rsc::Rsc;
 use crate::sis::{Line, Sis};
 use std::fmt::Write as _;
 
@@ -292,5 +294,61 @@ pub fn mbm_json(mbm: &Mbm) -> String {
     format!(
         "{{\"format\":\"mbm\",\"bitmaps\":[{}]}}\n",
         bitmaps.join(",")
+    )
+}
+
+/// A text summary of a resource file.
+pub fn rsc_text(rsc: &Rsc) -> String {
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "resource file: {:?}, {} resources",
+        rsc.kind,
+        rsc.count()
+    );
+    if let Some(u) = rsc.uids {
+        let _ = writeln!(s, "  UIDs {:#010x} {:#010x} {:#010x}", u[0], u[1], u[2]);
+    }
+    if let Some(o) = rsc.offset() {
+        let _ = writeln!(s, "  offset {o:#x}");
+    }
+    for i in 1..=rsc.count() {
+        let unicode = if rsc.is_compressed(i) {
+            " (compressed Unicode)"
+        } else {
+            ""
+        };
+        let _ = match rsc.resource(i) {
+            Ok(d) => writeln!(s, "  {i}: {} bytes{unicode}", d.len()),
+            Err(e) => writeln!(s, "  {i}: {e}"),
+        };
+    }
+    s
+}
+
+/// A JSON summary of a resource file.
+pub fn rsc_json(rsc: &Rsc) -> String {
+    let resources: Vec<String> = (1..=rsc.count())
+        .map(|i| {
+            let d = rsc.resource(i);
+            format!(
+                "{{\"size\":{},\"unicode\":{},\"decodes\":{}}}",
+                d.as_ref().map_or(0, Vec::len),
+                rsc.is_compressed(i),
+                d.is_ok()
+            )
+        })
+        .collect();
+    let uids = match rsc.uids {
+        Some(u) => format!("[{},{},{}]", u[0], u[1], u[2]),
+        None => "null".to_string(),
+    };
+    let offset = rsc.offset().map_or("null".to_string(), |o| o.to_string());
+    format!(
+        "{{\"format\":\"rsc\",\"kind\":{},\"uids\":{},\"offset\":{},\"resources\":[{}]}}\n",
+        json_str(&format!("{:?}", rsc.kind)),
+        uids,
+        offset,
+        resources.join(",")
     )
 }
