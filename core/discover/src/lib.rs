@@ -13,3 +13,6 @@ pub mod engine;
 pub mod eval;
 pub mod upload;
 pub mod val;
+
+#[cfg(test)]
+mod tests;

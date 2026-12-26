@@ -187,9 +187,22 @@ pub fn run(arch: &dyn Arch, block: &Block, st: &State, mem: &mut dyn Mem) -> Don
             }
             Op::Extract(x, lo) => val::extract_with(g(x), *lo, w, aw, &aligned),
             Op::Concat(h, l) => val::concat(g(h), g(l), width_of(block, *l), w, aw),
-            Op::Load { addr, .. } | Op::IoLoad { addr, .. } => {
-                let a = g(addr).clone();
-                load_at(arch, &out, &a, (w / 8) as u8, mem)
+            Op::Load { addr, endian, .. } | Op::IoLoad { addr, endian, .. } => {
+                let v = load_at(arch, &out, g(addr), (w / 8) as u8, mem);
+                if w <= 8 || (*endian == Endian::Big) == big {
+                    v
+                } else if w <= 32
+                    && let Some(values) = v.elems()
+                {
+                    Val::of(
+                        values
+                            .into_iter()
+                            .map(|k| k.swap_bytes() >> (32 - w))
+                            .collect(),
+                    )
+                } else {
+                    Val::Top
+                }
             }
             Op::Store {
                 addr,
@@ -251,7 +264,6 @@ pub fn run(arch: &dyn Arch, block: &Block, st: &State, mem: &mut dyn Mem) -> Don
             v => Exit::Dyn(v.clone()),
         },
     };
-    let _ = big;
     Done {
         state: out,
         exit,
@@ -404,21 +416,7 @@ fn store(arch: &dyn Arch, st: &mut State, a: &Val, n: u8, v: &Val, big: bool, me
             }
         }
         Val::K(_) => {}
-        _ => {
-            if !matches!(
-                a,
-                Val::Idx(..)
-                    | Val::Unk(_)
-                    | Val::In(..)
-                    | Val::S(_)
-                    | Val::RamOff(..)
-                    | Val::Arg(..)
-                    | Val::ArgOff(..)
-                    | Val::AIdx(_)
-            ) {
-                st.mem.retain(|l, _| matches!(l, Loc::Sp(_)));
-            }
-        }
+        _ => st.mem.retain(|l, _| matches!(l, Loc::Sp(_))),
     }
     mem.store(a, n, v);
 }
