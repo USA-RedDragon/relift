@@ -18,6 +18,13 @@
  * TI-89 or TI-92 Plus is HW1 or HW2, the Voyage 200 is HW2, the TI-89
  * Titanium is HW3. Flash sizes (2 MiB, 4 MiB on the Voyage 200 and the
  * Titanium) are the public product specifications; J89hw.txt documents 2 MiB.
+ *
+ * eZ80 facts: WikiTI 84PCE:Ports:0001 (CPU speed 6, 12, 24 or 48 MHz),
+ * :0003 (hardware ID: 00 TI-84 Plus CE, 01 TI-83 Premium CE, bit 4 the
+ * serial flash chip of revision M and later) and 84PCE:Wait_States (4 MiB
+ * flash, 256 KiB RAM, the LCD frame buffer). The TI-83 Premium CE is the same
+ * hardware as the TI-84 Plus CE; the unit, not the model, says parallel or
+ * serial flash.
  */
 #ifndef RELIFT_TICALC_MODEL_H
 #define RELIFT_TICALC_MODEL_H
@@ -26,7 +33,25 @@
 #include <stdint.h>
 
 /** @brief The models this device layer serves. */
-typedef enum ticalc_model { TICALC_83P, TICALC_83PSE, TICALC_84P, TICALC_84PSE } ticalc_model;
+typedef enum ticalc_model { TICALC_83P, TICALC_83PSE, TICALC_84P, TICALC_84PSE, TICALC_84PCE, TICALC_83PCE } ticalc_model;
+
+/** @brief True for the eZ80 models (TI-84 Plus CE and TI-83 Premium CE). */
+static inline bool ticalc_is_ce(ticalc_model m)
+{
+    return m == TICALC_84PCE || m == TICALC_83PCE;
+}
+
+/** @brief Hardware ID of port 0003 bits 0-3: 0 for the TI-84 Plus CE, 1 for the TI-83 Premium CE. */
+static inline uint8_t ticalc_ce_hardware_id(ticalc_model m)
+{
+    return m == TICALC_83PCE ? 1 : 0;
+}
+
+/** @brief CPU clock in Hz for the two-bit speed value of port 0001: 6, 12, 24 or 48 MHz. */
+static inline uint32_t ticalc_ce_cpu_hz(unsigned speed)
+{
+    return 6000000u << (speed & 3);
+}
 
 /** @brief True for the TI-83 Plus (no crystal, no ports 20 and up). */
 static inline bool ticalc_basic(ticalc_model m)

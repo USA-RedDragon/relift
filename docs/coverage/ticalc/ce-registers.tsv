@@ -4,13 +4,18 @@
 id	name	group
 0x0000	System Config	System
 0x0001	CPU Speed	System
+0x0002	Battery Level	System
 0x0003	Hardware ID	System
+0x0005	Port Access Controls	System
+0x0006	Display Refresh and Unlock	System
 0x0007	GPIO A DIR	System
 0x0008	GPIO A IN	System
 0x0009	GPIO A OUT	System
 0x000A	GPIO B DIR	System
 0x000B	GPIO B IN	System
 0x000C	GPIO B OUT	System
+0x000D	Power Control	System
+0x000F	Port 000F	System
 0x001D	Privileged Region	System
 0x0020	Memory Protection	System
 0x0028	Flash Protection Status	System
