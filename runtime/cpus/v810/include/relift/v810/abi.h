@@ -388,6 +388,27 @@ static inline uint32_t rl_v810_fetch(rl_ctx *c, uint32_t pc, uint32_t len, uint3
 }
 
 /**
+ * @brief Whether every rl_v810_fetch of a straight run of instructions,
+ * whose fetches look up the n subblocks from address a on (n at most 256),
+ * takes no clock and changes nothing, with CHCW at chcw: CHCW's ICE set and
+ * either no cache model or each of those subblocks valid for its address.
+ * Lifted code then runs a copy of the run without its fetches.
+ */
+static inline int rl_v810_icache_run(const rl_ctx *c, uint32_t chcw, uint32_t a, uint32_t n)
+{
+    if (!(chcw & 2u))
+        return 0;
+    const rl_v810_icache *k = c->icache;
+    if (!k)
+        return 1;
+    uint32_t s = a >> 2;
+    for (uint32_t i = 0; i < n; i++)
+        if (k->sub[(s + i) & (2u * RL_V810_ICACHE_BLOCKS - 1u)] != s + i + 1u)
+            return 0;
+    return 1;
+}
+
+/**
  * @brief A CHCW write of v: with ICC alone it clears CEC blocks from CEN
  * (bits 8 to 19 and 20 to 31, as far as block 127), with ICD alone it dumps
  * the cache to SA (v & ~0xFF: 128 blocks of 8 bytes, then 128 tag words of

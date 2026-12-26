@@ -68,7 +68,24 @@ fn build(name: &str, rom: &[u8]) -> Option<(PathBuf, String, usize)> {
         for f in &u.output.files {
             let p = dir.join(&u.dir).join(&f.name);
             std::fs::create_dir_all(p.parent().expect("a parent")).expect("mkdir");
-            relift_cache::write_if_changed(&p, f.text.as_bytes()).expect("writes");
+            let text = if name == "vb-runs" && f.text.contains("rl_v810_icache_run(") {
+                format!(
+                    r#"#include <stdio.h>
+#include <stdlib.h>
+static int test_hit(int ok) {{
+    static int seen;
+    if (!ok || getenv("VB_TEST_SLOW")) return 0;
+    if (!seen) {{ seen = 1; fputs("cache hit\n", stderr); }}
+    return 1;
+}}
+#define VB_TEST_RUN(...) test_hit(rl_v810_icache_run(__VA_ARGS__))
+{}"#,
+                    f.text.replace("rl_v810_icache_run(", "VB_TEST_RUN(")
+                )
+            } else {
+                f.text.clone()
+            };
+            relift_cache::write_if_changed(&p, text.as_bytes()).expect("writes");
             if f.name.ends_with(".c") {
                 sources.push(p);
             }
@@ -186,6 +203,38 @@ fn the_homebrew_image_lifts_ahead_of_time_and_runs_headless() {
     assert_eq!(word(2), 0x5A, "FRAMESTART was seen");
     assert!(word(3) >= 6, "a timer interrupt ended the HALT");
     assert_eq!(word(4), 0x12, "the pad reads 2 (bit 1 of SDLR is set)");
+    let _ = std::fs::remove_dir_all(exe.parent().expect("dir"));
+}
+
+#[test]
+fn cached_runs_preserve_interrupt_clocks_and_tags() {
+    let mut rom = synth::homebrew(LEN);
+    let mut reset = Asm::new(0xFFFF_FFF0);
+    reset.mov_i(2, 1).ldsr(1, 24).li(0x0700_0100, 1).jmp(1);
+    reset.place(&mut rom);
+    let Some((exe, _, undefined)) = build("vb-runs", &rom) else {
+        relift_build::skip_test("no clang or zig on PATH");
+        return;
+    };
+    assert_eq!(undefined, 0);
+    let trace = |slow: bool| {
+        let log = exe.with_file_name(if slow { "slow.log" } else { "fast.log" });
+        let mut cmd = relift_proc::command(&exe);
+        cmd.args(["--headless", "--frames", "3", "--no-save"])
+            .env("RELIFT_VB_IRQ_LOG", &log)
+            .env_remove("VB_TEST_SLOW");
+        if slow {
+            cmd.env("VB_TEST_SLOW", "1");
+        }
+        let out = cmd.output().expect("runs");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{err}");
+        assert_eq!(err.contains("cache hit"), !slow, "{err}");
+        let irqs = std::fs::read_to_string(log).expect("interrupt trace");
+        assert!(irqs.lines().count() >= 6);
+        (out.stdout, irqs)
+    };
+    assert_eq!(trace(true), trace(false));
     let _ = std::fs::remove_dir_all(exe.parent().expect("dir"));
 }
 

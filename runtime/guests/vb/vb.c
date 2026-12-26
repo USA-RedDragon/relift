@@ -370,8 +370,11 @@ static void ints_mem_write(void *o, uint32_t addr, uint32_t value)
 static void ints_ack(void *o, unsigned kind, unsigned level)
 {
     rl_vb *h = o;
-    if (kind == RL_V810_ENTRY_INTERRUPT)
+    if (kind == RL_V810_ENTRY_INTERRUPT) {
         h->irqs[level & 15u]++;
+        if (h->on_irq)
+            h->on_irq(h, level & 15u, rl_sched_now(h->cpu));
+    }
 }
 
 static uint64_t irq_hook(rl_ctx *c, uint8_t *mem, uint64_t next)
