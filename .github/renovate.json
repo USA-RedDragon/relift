@@ -77,7 +77,12 @@
           "cargo update --manifest-path gpus/xlate/Cargo.toml --workspace",
           "cargo update --manifest-path check/Cargo.toml --workspace",
           "cargo update --manifest-path guests/gb/devices/Cargo.toml --workspace",
-          "cargo update --manifest-path cpus/rtcode/Cargo.toml --workspace"
+          "cargo update --manifest-path cpus/rtcode/Cargo.toml --workspace",
+          "cargo update --manifest-path gpus/flipperc/Cargo.toml --workspace",
+          "cargo update --manifest-path gpus/nv40c/Cargo.toml --workspace",
+          "cargo update --manifest-path gpus/picac/Cargo.toml --workspace",
+          "cargo update --manifest-path gpus/r700c/Cargo.toml --workspace",
+          "cargo update --manifest-path launcher/Cargo.toml --workspace"
         ],
         "fileFilters": [
           "**/Cargo.lock"
