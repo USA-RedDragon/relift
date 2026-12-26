@@ -1263,6 +1263,13 @@ static void tl_probe_release(VkSemaphore hold)
  * pending is invalid usage (VUID-vkSetEvent-event-09543), and under GPU contention the NVIDIA driver faulted on it
  * (Xid 13 and 32).
  */
+/**
+ * @brief Whether the timeline probe may still submit: set by tl_start before it starts the probe thread, cleared by
+ * the probe at its one exit, after it joined its signal thread (tl_probe_signal), and by tl_start when the thread
+ * does not start. Tests read it (nvn_vk_test_probe_done) before they replace the queue's submit entry.
+ */
+static bool tl_probing;
+
 static void *tl_probe(void *arg)
 {
     rl_thread_name("relift-probe");
@@ -1334,6 +1341,7 @@ out:
                "a timeline signal waits for the GPU's older batches (the driver's emulated timeline): the host signals "
                "the timeline after each batch's fence");
     __atomic_store_n(&tl.found, found, __ATOMIC_RELEASE);
+    __atomic_store_n(&tl_probing, false, __ATOMIC_RELEASE);
     return NULL;
 }
 
@@ -1438,6 +1446,7 @@ bool nvn_vk_import_revalidates_now(void)
     return p12.driverID == VK_DRIVER_ID_MESA_RADV || p12.driverID == VK_DRIVER_ID_AMD_OPEN_SOURCE;
 }
 
+
 /** @brief Sets who signals the timeline from RELIFT_NVN_TIMELINE_SIGNAL, else starts the probe; at bring-up. */
 static void tl_start(void)
 {
@@ -1461,10 +1470,13 @@ static void tl_start(void)
         return;
     }
     pthread_t th;
-    if (pthread_create(&th, NULL, tl_probe, NULL) == 0)
+    __atomic_store_n(&tl_probing, true, __ATOMIC_RELEASE);
+    if (pthread_create(&th, NULL, tl_probe, NULL) == 0) {
         pthread_detach(th);
-    else
+    } else {
         tl.found = TL_HOST;
+        __atomic_store_n(&tl_probing, false, __ATOMIC_RELEASE);
+    }
 }
 
 
@@ -6156,6 +6168,8 @@ bool nvn_vk_test_handed(uint64_t value)
 {
     return submit_handed_to(value);
 }
+
+bool nvn_vk_test_probe_done(void) { return !__atomic_load_n(&tl_probing, __ATOMIC_ACQUIRE); }
 #endif
 
 uint64_t nvn_vk_test_submit_batch(void)

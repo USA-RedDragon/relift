@@ -38,6 +38,16 @@ TEST(nvn_rejected_threaded_submit_has_no_fence_to_wait_for)
     nvn_probes probes;
     if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("timeline signals", g.timeline_ok))
         return;
+    int waited_ms = 0;
+    while (!nvn_vk_test_probe_done() && waited_ms < 10000) {
+        rl_sleep_ns(1000000);
+        waited_ms++;
+    }
+    if (!nvn_vk_test_probe_done()) {
+        t_note("the timeline probe still ran 10 s after bring-up");
+        CHECK(nvn_vk_test_probe_done());
+        return;
+    }
     CHECK(nvn_vk_test_submit_batch());
     nvn_lock();
     CHECK(nvn_vk_settle());

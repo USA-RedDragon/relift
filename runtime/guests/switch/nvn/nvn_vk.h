@@ -1812,6 +1812,9 @@ void nvn_vk_missing_signal(const char *kind, uintptr_t object, const char *unit,
 void nvn_vk_test_fail_submit(uint32_t n);
 #ifdef RL_CHECKS
 bool nvn_vk_test_handed(uint64_t value);
+/** @brief Tests only: whether bring-up's timeline probe can no longer submit (it never ran, did not start, or ended
+ * after joining its signal thread). */
+bool nvn_vk_test_probe_done(void);
 #endif
 /** @brief Test only, before device creation: exercise the KHR fallback even on a device with native NV palettes. */
 void nvn_vk_test_prefer_khr(void);
