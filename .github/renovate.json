@@ -32,6 +32,17 @@
   ],
   "packageRules": [
     {
+      "description": "The Flash runtime's vendored Cargo manifests move with their pinned upstream source trees.",
+      "matchManagers": ["cargo"],
+      "matchFileNames": [
+        "runtime/third_party/flash-lso/**",
+        "runtime/third_party/h263-rs-yuv/**",
+        "runtime/third_party/regress/**",
+        "runtime/third_party/ruffle/**"
+      ],
+      "enabled": false
+    },
+    {
       "description": "Rust itself is pinned through the rust-cross image's tags (above), never on its own: a Rust pin ahead of the image fails every cross job.",
       "matchManagers": [
         "cargo"
