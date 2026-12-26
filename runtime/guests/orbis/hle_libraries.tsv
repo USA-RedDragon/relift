@@ -11,6 +11,8 @@ sceImeDialogGetResult	libSceImeDialog	ps5
 sceImeDialogGetStatus	libSceImeDialog	ps5
 sceImeDialogInit	libSceImeDialog	ps5
 sceImeDialogTerm	libSceImeDialog	ps5
+sceAppContentAppParamGetInt	libSceAppContent	ps5
+sceAppContentInitialize	libSceAppContent	ps5
 sceSystemServiceGetStatus	libSceSystemService	ps5
 sceSystemServiceReceiveEvent	libSceSystemService	ps5
 sceUserServiceGetEvent	libSceUserService	ps5

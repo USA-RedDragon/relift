@@ -49,6 +49,7 @@ static const char *const g_imports[] = {
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
     "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent", "sceVideoOutClose", "sceVideoOutOpen",
     "sceSystemServiceGetStatus", "sceSystemServiceReceiveEvent",
+    "sceAppContentAppParamGetInt", "sceAppContentInitialize",
     "scePadInit", "scePadOpen", "scePadClose", "scePadReadState",
     "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
     "sceVideoOutGetFlipStatus", "sceVideoOutGetOutputStatus", "sceVideoOutRegisterBuffers2", "sceVideoOutSetBufferAttribute2",

@@ -50,6 +50,8 @@ uint64_t h_raise(rl_orbis_call *k);
 uint64_t h_sceAgcDriverSetHsOffchipParam(rl_orbis_call *k);
 uint64_t h_sceAgcDriverSetTFRing(rl_orbis_call *k);
 uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k);
+uint64_t h_sceAppContentAppParamGetInt(rl_orbis_call *k);
+uint64_t h_sceAppContentInitialize(rl_orbis_call *k);
 uint64_t h_sceAudioOutClose(rl_orbis_call *k);
 uint64_t h_sceAudioOutOpen(rl_orbis_call *k);
 uint64_t h_sceAudioOutOutput(rl_orbis_call *k);

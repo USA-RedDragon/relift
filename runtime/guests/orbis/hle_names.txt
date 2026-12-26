@@ -97,6 +97,8 @@ sceAudioOutOpen
 sceAudioOutOutput
 sceAudioOutClose
 sceAudioOutSetVolume
+sceAppContentAppParamGetInt
+sceAppContentInitialize
 sceSystemServiceGetStatus
 sceSystemServiceReceiveEvent
 sceKernelCreateEqueue

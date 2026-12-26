@@ -42,6 +42,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x42fb19c689af507bull, "sceKernelNanosleep", h_sceKernelNanosleep, NULL, RL_ORBIS_HLE_BOTH },
     { 0x4575ea8b80ad17ccull, "pthread_cond_destroy", h_pthread_cond_destroy, NULL, RL_ORBIS_HLE_BOTH },
     { 0x47526f9fc6d2096full, "sceKernelDeleteSema", h_sceKernelDeleteSema, NULL, RL_ORBIS_HLE_BOTH },
+    { 0x47d940f363ab68dbull, "sceAppContentInitialize", h_sceAppContentInitialize, "libSceAppContent", RL_ORBIS_HLE_PS5 },
     { 0x49b537770a7cd254ull, "sceVideoOutGetFlipStatus", h_sceVideoOutGetFlipStatus, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
     { 0x4fbda1cfa7dfab4full, "scePthreadYield", h_scePthreadYield, NULL, RL_ORBIS_HLE_BOTH },
     { 0x50ad939760d6527bull, "sceKernelClose", h_sceKernelClose, "libkernel", RL_ORBIS_HLE_PS5 },
@@ -154,6 +155,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xf41703ca43e6a352ull, "__error", h___error, NULL, RL_ORBIS_HLE_BOTH },
     { 0xf542b5bcb6507edeull, "scePthreadMutexLock", h_scePthreadMutexLock, NULL, RL_ORBIS_HLE_BOTH },
     { 0xf65be3e438c76620ull, "sceKernelPollEventFlag", h_sceKernelPollEventFlag, NULL, RL_ORBIS_HLE_BOTH },
+    { 0xf7d6fcd88297a47eull, "sceAppContentAppParamGetInt", h_sceAppContentAppParamGetInt, "libSceAppContent", RL_ORBIS_HLE_PS5 },
     { 0xf8bf7c3c86c6b6d9ull, "scePthreadRwlockUnlock", h_scePthreadRwlockUnlock, NULL, RL_ORBIS_HLE_BOTH },
     { 0xf94d51e16b57be87ull, "pthread_detach", h_pthread_detach, NULL, RL_ORBIS_HLE_BOTH },
     { 0xfabdeb305c08b55eull, "sceKernelPread", h_sceKernelPread, "libkernel", RL_ORBIS_HLE_PS5 },
@@ -161,4 +163,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xff62115023bffcf3ull, "sceKernelReadTsc", h_sceKernelReadTsc, NULL, RL_ORBIS_HLE_BOTH },
 };
 
-const size_t rl_orbis_hle_count = 154;
+const size_t rl_orbis_hle_count = 156;
