@@ -24,6 +24,11 @@ computed. Every opcode that reads an operand has a live template (718 of
 every opcode on the IR interpreter and finds them equal, with the bytes
 lifted and with other operand bytes in memory.
 
+A variant (`Options::variant`: Z80, R800, eZ80) lifts from its own
+templates where its overlay (`sail/r800.sail`, `sail/ez80.sail`) changes
+one, and from the Z80's elsewhere (`gen/README.md`); the R800 overlay is
+empty so far.
+
 ```sh
 cargo test -p relift-cpu-z80
 ```
