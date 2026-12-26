@@ -34,9 +34,8 @@ fn the_census_is_current() {
 /// (`census_r800.tsv`); none until its overlay changes one.
 #[test]
 fn the_r800_census_is_current() {
-    let mut out = String::from(
-        "# title: R800 templates that differ from the Z80 model's\n# group\topcode\n",
-    );
+    let mut out =
+        String::from("# title: R800 templates that differ from the Z80 model's\n# group\topcode\n");
     for g in [
         Group::Base,
         Group::Cb,

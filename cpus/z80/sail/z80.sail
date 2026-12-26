@@ -497,6 +497,19 @@ function PopW (width, t) = {
     hi @ lo
 }
 
+/** PushRet pushes the return address PC of an interrupt entry as PushW
+    pushes a value, reading PC after the stack addresses. */
+
+val PushRet : (int, int) -> unit
+
+function PushRet (width, t) = {
+    let hi_at = SP - 0x0001;
+    let lo_at = SP - 0x0002;
+    MemWrite(MemAddr(hi_at), PC[15 .. 8], t);
+    MemWrite(MemAddr(lo_at), PC[7 .. 0], t + 3);
+    SP = lo_at
+}
+
 val Push16 : (bits(16), int) -> unit
 
 function Push16 (v, k) = PushW(v, 16, T0() + k)
@@ -1608,7 +1621,7 @@ function TakeNMI () = {
     LDAIR = 0b0;
     EIDelay = 0b0;
     Q = 0b0;
-    PushW(PC, 16, 5);
+    PushRet(16, 5);
     WZ = 0x0066;
     BranchTo(0x0066, BranchType_CALL);
     Cycles(11)
@@ -1628,7 +1641,7 @@ function TakeIRQ (mode, bus) = {
     Q = 0b0;
     if mode == 0b10 then {
         let v = ReadI(8) @ bus;
-        PushW(PC, 16, 7);
+        PushRet(16, 7);
         let lo = MemRead(MemAddr(v), 13);
         let hi = MemRead(MemAddr(v + 0x0001), 16);
         WZ = hi @ lo;
@@ -1636,7 +1649,7 @@ function TakeIRQ (mode, bus) = {
         Cycles(19)
     } else {
         let t = 0x00 @ (bus & 0x38);
-        PushW(PC, 16, 7);
+        PushRet(16, 7);
         WZ = t;
         BranchTo(t, BranchType_CALL);
         Cycles(13)

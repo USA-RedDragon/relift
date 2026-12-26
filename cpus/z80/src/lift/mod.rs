@@ -208,7 +208,10 @@ pub fn has_variant_template(variant: Variant, group: Group, code: u8) -> bool {
 /// The register file of `variant`: the base model's slots, then those its
 /// overlay adds.
 pub fn regs_of(variant: Variant) -> RegFile {
-    fn extended(cell: &'static OnceLock<&'static [RegDecl]>, extra: &[RegDecl]) -> &'static [RegDecl] {
+    fn extended(
+        cell: &'static OnceLock<&'static [RegDecl]>,
+        extra: &[RegDecl],
+    ) -> &'static [RegDecl] {
         cell.get_or_init(|| {
             let mut all = regs::DECLS.to_vec();
             all.extend_from_slice(extra);

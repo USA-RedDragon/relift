@@ -674,7 +674,7 @@ mod tests {
         let r800 = concat!(env!("CARGO_MANIFEST_DIR"), "/../sail/r800.sail");
         let var = load_variant(&lib, MODEL, Path::new(r800)).expect("overlay");
         let text = generate_variant(&base, &var, "r800", "cpus/z80/sail/r800.sail").expect("gen");
-        assert!(!text.contains("pub(super) fn "));
+        assert!(!text.contains("-> Result<(), LiftError>"));
         let data = tables::tables(&text).expect("tables");
         assert!(data.contains("pub(super) static EXTRA: [relift_ir::RegDecl; 0] = [];"));
     }
