@@ -313,8 +313,8 @@ TEST(unhandled_faults_become_the_macs_signals)
     CHECK_EQ(rl_align_fault(g_c, mac.vm.base, PC, 0xc85f7c20u), RL_PENDING);
     check_siginfo(10, 1, mt_scratch() + 1);
     uint64_t fault_addr;
-    memcpy(&far, mac_host(g_c->x[4] + 56), 8);
-    CHECK_EQ(far, mt_scratch() + 1);
+    memcpy(&fault_addr, mac_host(g_c->x[4] + 56), 8);
+    CHECK_EQ(fault_addr, mt_scratch() + 1);
     g_c->sp = mt_scratch() + 4 * MAC_PAGE - 0x100;
     mac.signal_mask = 1u << 4;
     brk_at();
