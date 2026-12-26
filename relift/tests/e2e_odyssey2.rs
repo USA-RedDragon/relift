@@ -107,6 +107,49 @@ fn build(name: &str, rom: &[u8]) -> (std::path::PathBuf, std::path::PathBuf, Str
     (root, host, stderr)
 }
 
+#[test]
+fn a_runtime_selected_page_executes_a_run_of_zero_bytes() {
+    assert_runtime_selected_page_fill(0x00, "zero");
+}
+
+#[test]
+fn a_runtime_selected_page_executes_a_run_of_ff_bytes() {
+    assert_runtime_selected_page_fill(0xFF, "ff");
+}
+
+fn assert_runtime_selected_page_fill(fill: u8, name: &str) {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let mut rom = vec![0; 0x2000];
+    for p in 0..3 {
+        let page = &mut rom[p * 0x800..(p + 1) * 0x800];
+        page[0x004..0x00C].fill(fill);
+        page[0x00C..0x00E].copy_from_slice(&[0x84, 0x20]);
+        page[0x020..0x02D].copy_from_slice(&[
+            0xB8, 0xA3, 0x23, 0x20, 0x90, 0xB8, 0xA0, 0x23, 0x08, 0x90, 0x09, 0x84, 0x2A,
+        ]);
+    }
+    rom[0x1800..0x1806].copy_from_slice(&[0x09, 0x53, 0x36, 0x39, 0x84, 0x04]);
+    let (root, host, stderr) = build(&format!("e2e-odyssey2-fill-{name}"), &rom);
+    assert!(stderr.contains("0 not lifted"), "{stderr}");
+    assert!(stderr.contains("0 unresolved"), "{stderr}");
+    let out = relift_proc::command(host.join("sample"))
+        .args(["--headless", "--frames", "4", "--no-audio"])
+        .env("RELIFT_REPORT_DIR", &root)
+        .output()
+        .expect("the program runs");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{name}: {stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(stdout.trim_end(), format!("frames 4 hash {HASH}"), "{name}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 fn toml_string(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
