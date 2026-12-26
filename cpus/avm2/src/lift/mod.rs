@@ -19,8 +19,8 @@
 //! Operands of tags the model does not compute on (and domain memory out
 //! of bounds) leave the instruction's block through a guard with
 //! [`TRAP_SLOW`], before any effect; execution continues at the
-//! instruction's slow block ([`Site::Slow`], the block's address with
-//! [`SLOW`] set), lifted from the same templates with the primitive called
+//! instruction's slow block ([`Site::Slow`], the block's address with the
+//! kind bits [`SLOW`] set), lifted from the same templates with the primitive called
 //! and every other effect dropped. The object-model instructions call
 //! their `rl_avm2_*` primitive in their own block.
 //!
@@ -92,9 +92,9 @@ pub(crate) fn run(t: GenFn, word: u32, b: &mut Builder, st: &mut St) {
     }
 }
 
-/// The bit of a slow block's address: the instruction's address with it
-/// set.
-pub const SLOW: u64 = 1 << 63;
+/// The kind bits of a slow block's address: the instruction's address
+/// with them set.
+pub const SLOW: u64 = 4 << KIND;
 
 const KIND: u32 = 56;
 const STEP: u32 = 48;
@@ -139,14 +139,14 @@ impl Site {
     /// The site at `addr` in a body at `base`.
     pub fn of(addr: u64, base: u64) -> Option<Site> {
         let off = u32::try_from((addr & LOW).wrapping_sub(base & LOW) & LOW).ok();
-        let kind = (addr >> KIND) & 0x7f;
+        let kind = addr >> KIND;
         let step = ((addr >> STEP) & 0xff) as u8;
-        Some(match (addr & SLOW != 0, kind) {
-            (false, 0) if step == 0 => Site::Insn(off?),
-            (true, 0) if step == 0 => Site::Slow(off?),
-            (false, 1) => Site::Dispatch { key: off?, step },
-            (false, 2) if step == 0 => Site::Catch(off?),
-            (false, 3) if step == 0 => Site::Unwind,
+        Some(match kind {
+            0 if step == 0 => Site::Insn(off?),
+            4 if step == 0 => Site::Slow(off?),
+            1 => Site::Dispatch { key: off?, step },
+            2 if step == 0 => Site::Catch(off?),
+            3 if step == 0 => Site::Unwind,
             _ => return None,
         })
     }

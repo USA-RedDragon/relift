@@ -765,8 +765,8 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-cpu-avm2",
-        why: "the AVM2 frontend of the Flash guest: ABC files read with Ruffle's swf crate, every method body verified to reachable instructions, a control-flow graph and the stack and scope heights, and instructions decoded by the templates generated from our Sail model; no guest uses it yet",
-        normal: &["relift-ir", "swf"],
+        why: "the AVM2 frontend of the Flash guest: ABC verification, Sail-based lifting, and C lowering over the AVM2 method ABI",
+        normal: &["relift-guest", "relift-ir", "swf"],
         dev: NONE,
         build: NONE,
     },
