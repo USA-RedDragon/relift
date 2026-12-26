@@ -3,9 +3,9 @@
 //! An instruction's identity is the ROM bank (or work RAM contents) its
 //! page shows and the logical address it runs at, which its lifted block
 //! names. Each ROM bank as one logical page shows it is a unit of its own,
-//! and so is each work RAM page with one set of contents: a direct
-//! transfer inside a unit stays in the page, where the same MPR holds, and
-//! every other transfer goes through dispatch. Those units are not
+//! and each distinct work RAM instruction has its own unit. Dispatch checks
+//! its bytes on every entry, including a fallthrough from RAM: adjacent
+//! instructions can change independently. Those units are not
 //! registered with the core: the program gives their entries to the
 //! runtime (`pce_code`: source, logical address, function, and for RAM code
 //! the bytes it was lifted from) and its dispatch picks the function of the
@@ -54,7 +54,7 @@ pub enum UnitTag {
         /// The logical page.
         page: u8,
         /// The contents.
-        copy: u16,
+        copy: usize,
     },
 }
 
@@ -222,19 +222,6 @@ fn functions<'a>(tag: UnitTag, blocks: &'a Blocks, code: &[(u16, Vec<u8>)]) -> V
     out
 }
 
-fn runs(code: &[(u16, Vec<u8>)]) -> Vec<(u16, Vec<u8>)> {
-    let mut out: Vec<(u16, Vec<u8>)> = Vec::new();
-    for (a, bytes) in code {
-        match out.last_mut() {
-            Some((at, run)) if u32::from(*at) + run.len() as u32 == u32::from(*a) => {
-                run.extend_from_slice(bytes);
-            }
-            _ => out.push((*a, bytes.clone())),
-        }
-    }
-    out
-}
-
 fn emit_unit(
     system: System,
     tag: UnitTag,
@@ -303,7 +290,7 @@ pub type Code = BTreeMap<UnitTag, Vec<(u16, Vec<u8>, Loc)>>;
 #[must_use]
 pub fn code(report: &Report, rom: &[u8]) -> Code {
     let mut out = Code::new();
-    let mut taken: BTreeMap<(u8, u16), Vec<Vec<u8>>> = BTreeMap::new();
+    let mut taken = BTreeMap::new();
     for (loc, insn) in &report.instructions {
         let page = (loc.logical >> 13) as u8;
         let (tag, bytes) = match &loc.src {
@@ -319,21 +306,9 @@ pub fn code(report: &Report, rom: &[u8]) -> Code {
                 )
             }
             CodeSrc::Ram { bytes } => {
-                let seen = taken.entry((page, loc.logical)).or_default();
-                let copy = match seen.iter().position(|b| b == bytes) {
-                    Some(i) => i,
-                    None => {
-                        seen.push(bytes.clone());
-                        seen.len() - 1
-                    }
-                };
-                (
-                    UnitTag::Ram {
-                        page,
-                        copy: copy as u16,
-                    },
-                    bytes.clone(),
-                )
+                let next = taken.len();
+                let copy = *taken.entry((loc.logical, bytes)).or_insert(next);
+                (UnitTag::Ram { page, copy }, bytes.clone())
             }
         };
         out.entry(tag)
@@ -368,7 +343,7 @@ pub fn lift(report: &Report, rom: &[u8], system: System, image_id: [u8; 32]) -> 
         }
         let plain: Vec<(u16, Vec<u8>)> = list.into_iter().map(|(a, b, _)| (a, b)).collect();
         let r = match tag {
-            UnitTag::Ram { .. } => runs(&plain),
+            UnitTag::Ram { .. } => plain.clone(),
             _ => Vec::new(),
         };
         units.push(emit_unit(

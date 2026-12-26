@@ -54,7 +54,8 @@ fn every_instruction_found_is_lifted_into_the_unit_of_its_bank_and_page() {
         .iter()
         .find(|u| matches!(u.tag, UnitTag::Ram { .. }))
         .expect("a RAM unit");
-    assert_eq!(ram.runs, vec![(0x2200, vec![0xEA, 0x60])]);
+    assert_eq!(ram.runs, vec![(0x2200, vec![0xEA])]);
+    assert!(l.code.iter().any(|u| u.runs == [(0x2201, vec![0x60])]));
     let c: String = l
         .code
         .iter()
@@ -91,10 +92,11 @@ fn the_program_file_names_the_units_their_banks_and_ram_runs() {
         "{0u, &rl_unit_pce_b000p7, NULL, 0u}",
         "{3u, &rl_unit_pce_b003p2, NULL, 0u}",
         "{PCE_SRC_RAM, &rl_unit_pce_ram0p1, ram",
-        "0xea,0x60,",
+        "0xea,",
+        "0x60,",
         "rl_pce_main",
         "PCE_SYSTEM_PCE, PCE_MAPPER_PLAIN",
-        "banked, 3u",
+        "banked, 4u",
     ] {
         assert!(p.contains(s), "{s}: {p}");
     }
@@ -113,4 +115,39 @@ fn the_supergrafx_map_keeps_its_32_kib_of_work_ram_as_memory() {
     assert_eq!(pce.class_of(0x00_4000, false), AddrClass::Memory);
     assert_eq!(pce.class_of(0x00_4000, true), AddrClass::Device);
     assert_eq!(pce.class_of(0x1F_E000, false), AddrClass::Device);
+}
+
+#[test]
+fn ram_versions_match_their_own_bytes_and_share_the_return_instruction() {
+    use relift_pce_analyze::{CodeSrc, Insn, Loc};
+    let rom = card();
+    let mut report = analyze(&rom, Config::new(Mapper::Plain, System::Pce));
+    for phys in [0x1f0200, 0x1f2200] {
+        report.instructions.insert(
+            Loc {
+                phys,
+                logical: 0x2200,
+                src: CodeSrc::Ram { bytes: vec![0xe8] },
+            },
+            Insn {
+                len: 1,
+                ..Insn::default()
+            },
+        );
+    }
+    let lifted = program::lift(&report, &rom, System::Pce, [0; 32]);
+    let mut guards: Vec<_> = lifted
+        .code
+        .iter()
+        .flat_map(|unit| unit.runs.clone())
+        .collect();
+    guards.sort();
+    assert_eq!(
+        guards,
+        [
+            (0x2200, vec![0xe8]),
+            (0x2200, vec![0xea]),
+            (0x2201, vec![0x60])
+        ]
+    );
 }

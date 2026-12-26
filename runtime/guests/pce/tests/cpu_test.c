@@ -112,6 +112,7 @@ static const rl_fn_entry fns[] = {
 };
 
 static const uint8_t ram_bytes[] = {0xEA, 0x60};
+static const uint8_t ram_inx[] = {0xE8};
 
 static rl_unit unit;
 
@@ -135,6 +136,9 @@ static void boot(size_t banks, pce_mapper mapper)
         {0, 0xE100, NULL, 0, 0, bank_a},
         {1, 0xE100, NULL, 0, 0, bank_b},
         {0, 0x10000u | 0xE100, NULL, 0, 0, bank_b},
+        {PCE_SRC_RAM, 0x2300, ram_bytes, 0x2300, 1, bank_a},
+        {PCE_SRC_RAM, 0x2300, ram_inx, 0x2300, 1, bank_b},
+        {PCE_SRC_RAM, 0x2301, ram_bytes + 1, 0x2301, 1, ram_code},
         {PCE_SRC_RAM, 0x2201, ram_bytes, 0x2200, 2, ram_code},
     };
     CHECK_EQ(pce_cpu_init(&h, &m, mem, list, 1, code, sizeof code / sizeof code[0]), 0);
@@ -267,6 +271,21 @@ TEST(pce_cpu_ram_code_runs_only_with_its_bytes)
     CHECK(pce_cpu_find(&h, 0x2200) == NULL);
     h.ctx->mpr1 = 0;
     CHECK(pce_cpu_find(&h, 0x2201) == NULL);
+    pce_cpu_free(&h);
+}
+
+TEST(pce_cpu_ram_versions_share_their_return)
+{
+    boot(2, PCE_MAPPER_PLAIN);
+    mem[PCE_RAM_BASE + 0x301] = 0x60;
+    mem[PCE_RAM_BASE + 0x300] = 0xEA;
+    CHECK(pce_cpu_find(&h, 0x2300) == bank_a);
+    CHECK(pce_cpu_find(&h, 0x2301) == ram_code);
+    mem[PCE_RAM_BASE + 0x300] = 0xE8;
+    CHECK(pce_cpu_find(&h, 0x2300) == bank_b);
+    CHECK(pce_cpu_find(&h, 0x2301) == ram_code);
+    mem[PCE_RAM_BASE + 0x300] = 0xCA;
+    CHECK(pce_cpu_find(&h, 0x2300) == NULL);
     pce_cpu_free(&h);
 }
 
