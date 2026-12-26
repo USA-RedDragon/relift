@@ -90,7 +90,9 @@ fn tls_config() -> TlsConfig {
     TLS.get_or_init(|| {
         TlsConfig::builder()
             .root_certs(RootCerts::from(native_certs()))
-            .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .unversioned_rustls_crypto_provider(Arc::new(
+                rustls::crypto::aws_lc_rs::default_provider(),
+            ))
             .build()
     })
     .clone()
@@ -139,4 +141,28 @@ pub fn limited(body: Body, limit: u64) -> io::Result<Vec<u8>> {
         return Err(io::Error::other("HTTP response body is too large"));
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn tls_offers_hybrid_and_classical_key_exchange() {
+        let config = super::tls_config();
+        let provider = config
+            .unversioned_rustls_crypto_provider()
+            .as_ref()
+            .unwrap();
+        for group in [
+            rustls::NamedGroup::X25519MLKEM768,
+            rustls::NamedGroup::X25519,
+        ] {
+            assert!(
+                provider
+                    .kx_groups
+                    .iter()
+                    .any(|supported| supported.name() == group),
+                "missing {group:?}"
+            );
+        }
+    }
 }

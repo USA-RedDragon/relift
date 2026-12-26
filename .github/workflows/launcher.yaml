@@ -124,6 +124,19 @@ jobs:
           echo "$digest  appimagetool" | sha256sum -c -
           chmod +x appimagetool
           command -v magick || ln -s "$(command -v convert)" magick
+      - name: Check the Windows ARM64 TLS compiler
+        if: matrix.rust == 'aarch64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          $compiler = Get-Command clang-cl.exe -ErrorAction SilentlyContinue
+          if (-not $compiler) {
+            throw 'Windows ARM64 launcher TLS requires clang-cl.exe from the runner LLVM toolchain.'
+          }
+          & $compiler.Source --version
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Windows ARM64 launcher TLS could not run clang-cl.exe.'
+          }
+          'CC_aarch64_pc_windows_msvc=clang-cl.exe' >> $env:GITHUB_ENV
       - name: Build only the launcher workspace
         run: |
           rustup target add "$TARGET"
