@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 HERE = Path(__file__).resolve().parent
-FUNCTIONS = "sb_t0 sb_t1 sbf_t0 sbf_t1 mp_t0 mp_t1 lb_t0 lb_t1 iriw_t0 iriw_t1 iriw_t2 iriw_t3 w22_t0 w22_t1 k_copy k_repmovs k_xxh32 k_mutex".split()
+FUNCTIONS = "sb_t0 sb_t1 sbf_t0 sbf_t1 mp_t0 mp_t1 lb_t0 lb_t1 iriw_t0 iriw_t1 iriw_t2 iriw_t3 w22_t0 w22_t1 mpu_t0 mpu_t1 mpx_t0 mpx_t1 k_copy k_repmovs k_xxh32 k_mutex".split()
 
 
 class BundleTest(unittest.TestCase):

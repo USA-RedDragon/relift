@@ -67,6 +67,7 @@ int rl_x86_trap(rl_ctx *c, uint8_t *m, uint32_t code) { (void)c; (void)m; fprint
 int rl_x86_guard_trap(rl_ctx *c, uint8_t *m, uint32_t code, uint64_t pc) { (void)c; (void)m; (void)pc; fprintf(stderr, "guard %u\n", code); abort(); }
 int rl_undefined(rl_ctx *c, uint8_t *m, uint64_t pc, uint64_t insn) { (void)c; (void)m; (void)insn; fprintf(stderr, "undefined at 0x%llx\n", (unsigned long long)pc); abort(); }
 uint64_t rl_counted_insns;
+void rl_preempt(rl_ctx *c) { c->time.budget = INT64_MAX; }
 
 static uint32_t str_n(uint8_t *m, uint32_t spec, uint32_t esi, uint32_t edi, uint32_t n, uint32_t df)
 {
@@ -191,7 +192,12 @@ static const struct test tests[] = {
     T2("LB", lb_t0, lb_t1),
     { "IRIW", 4, { F_iriw_t0, F_iriw_t1, F_iriw_t2, F_iriw_t3 }, { G_iriw_t0, G_iriw_t1, G_iriw_t2, G_iriw_t3 } },
     T2("2+2W", w22_t0, w22_t1),
+    T2("MPU", mpu_t0, mpu_t1),
+    T2("MPX", mpx_t0, mpx_t1),
 };
+
+/** The data word of the unaligned MP tests (litmus.c). */
+#define UVAL 0x04030201u
 
 /** Whether round i of test k shows an outcome x86-TSO forbids. */
 static int forbidden(unsigned k, uint32_t i)
@@ -203,6 +209,8 @@ static int forbidden(unsigned k, uint32_t i)
     case 3: return a == 1 && b == 1;
     case 4: return a == 1 && b == 0 && cc == 1 && d == 0;
     case 5: return g32(G_x + 4 * i) == 1 && g32(G_y + 4 * i) == 1;
+    case 6: return a == 1 && b != UVAL;
+    case 7: return a == 1 && b == 0;
     default: return 0;
     }
 }
@@ -214,6 +222,7 @@ static void outcome(unsigned k, uint32_t i, char *out)
     case 0: case 1: case 3: sprintf(out, "r0=%u r1=%u", a, b); break;
     case 2: sprintf(out, "r0(y)=%u r1(x)=%u", a, b); break;
     case 4: sprintf(out, "x,y=%u,%u y,x=%u,%u", a, b, cc, d); break;
+    case 6: case 7: sprintf(out, "r0(f)=%u r1(d)=%08x", a, b); break;
     default: sprintf(out, "x=%u y=%u", g32(G_x + 4 * i), g32(G_y + 4 * i)); break;
     }
 }
@@ -227,13 +236,18 @@ static int litmus(uint32_t rounds)
         memset(mem + G_x, 0, 4 * (size_t)rounds);
         memset(mem + G_y, 0, 4 * (size_t)rounds);
         memset(mem + G_bar, 0, 20);
+        memset(mem + G_ul, 0, 128 * (size_t)rounds);
         run_threads(t->n, t->fn, t->entry);
         char seen[16][40];
-        unsigned count[16] = { 0 }, kinds = 0, nbad = 0;
+        unsigned count[16] = { 0 }, kinds = 0, nbad = 0, torn = 0;
         for (uint32_t i = 0; i < rounds; i++) {
             char o[40];
             outcome(k, i, o);
             nbad += (unsigned)forbidden(k, i);
+            if (k >= 6) {
+                uint32_t d = g32(G_r1 + 4 * i);
+                torn += (unsigned)(d != 0 && d != UVAL);
+            }
             unsigned m = 0;
             while (m < kinds && strcmp(seen[m], o))
                 m++;
@@ -243,6 +257,8 @@ static int litmus(uint32_t rounds)
         }
         for (unsigned m = 0; m < kinds; m++)
             printf("%s %s %u\n", t->name, seen[m], count[m]);
+        if (torn)
+            printf("%s TORN %u\n", t->name, torn);
         if (nbad) {
             printf("%s FORBIDDEN %u\n", t->name, nbad);
             bad = 1;

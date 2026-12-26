@@ -71,6 +71,24 @@ BODY(iriw_t3, 0, 4, { r2[i] = y[i]; r3[i] = x[i]; })
 BODY(w22_t0, 0, 2, { x[i] = 1; y[i] = 2; })
 BODY(w22_t1, 0, 2, { y[i] = 1; x[i] = 2; })
 
+/**
+ * MP on unaligned words: round i's flag is the word at byte 1 of a 64-byte
+ * line, the data the word at byte 9 of the same line (MPU: x86 keeps both
+ * accesses atomic and ordered, so r0=1 with any r1 but UVAL is forbidden)
+ * or the word at byte 62, which crosses into the next line (MPX: not atomic
+ * on x86 either, so a torn r1 is recorded, not forbidden).
+ */
+#define UVAL 0x04030201u
+/** The lines of the unaligned MP tests, one per round. */
+V uint8_t ul[ITER][128] __attribute__((aligned(64)));
+#define UF(i) (*(V uint32_t *)&ul[i][1])
+#define UD(i) (*(V uint32_t *)&ul[i][9])
+#define UX(i) (*(V uint32_t *)&ul[i][62])
+BODY(mpu_t0, 0, 2, { UD(i) = UVAL; UF(i) = 1; })
+BODY(mpu_t1, 0, 2, { r0[i] = UF(i); r1[i] = UD(i); })
+BODY(mpx_t0, 0, 2, { UX(i) = UVAL; UF(i) = 1; })
+BODY(mpx_t1, 0, 2, { r0[i] = UF(i); r1[i] = UX(i); })
+
 /* Kernels. */
 #define BUF (64 * 1024)
 V uint32_t k_src[BUF / 4], k_dst[BUF / 4];
@@ -157,6 +175,8 @@ static const struct test tests[] = {
     { "LB", 2, { lb_t0, lb_t1 } },
     { "IRIW", 4, { iriw_t0, iriw_t1, iriw_t2, iriw_t3 } },
     { "2+2W", 2, { w22_t0, w22_t1 } },
+    { "MPU", 2, { mpu_t0, mpu_t1 } },
+    { "MPX", 2, { mpx_t0, mpx_t1 } },
 };
 
 static void *run_body(void *f)
@@ -173,6 +193,7 @@ static void outcome(unsigned k, uint32_t i, char *out)
     case 2: sprintf(out, "r0(y)=%u r1(x)=%u", r0[i], r1[i]); break;
     case 3: sprintf(out, "r0=%u r1=%u", r0[i], r1[i]); break;
     case 4: sprintf(out, "x,y=%u,%u y,x=%u,%u", r0[i], r1[i], r2[i], r3[i]); break;
+    case 6: case 7: sprintf(out, "r0(f)=%u r1(d)=%08x", r0[i], r1[i]); break;
     default: sprintf(out, "x=%u y=%u", x[i], y[i]); break;
     }
 }
@@ -184,6 +205,7 @@ int main(void)
         memset((void *)x, 0, sizeof x);
         memset((void *)y, 0, sizeof y);
         memset((void *)bar, 0, sizeof bar);
+        memset((void *)ul, 0, sizeof ul);
         pthread_t th[4];
         for (unsigned j = 0; j < t->n; j++)
             pthread_create(&th[j], 0, run_body, (void *)t->t[j]);

@@ -10,7 +10,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 RUNTIME = HERE.parents[3] / "runtime"
-FUNCTIONS = "sb_t0 sb_t1 sbf_t0 sbf_t1 mp_t0 mp_t1 lb_t0 lb_t1 iriw_t0 iriw_t1 iriw_t2 iriw_t3 w22_t0 w22_t1 k_copy k_repmovs k_xxh32 k_mutex".split()
+FUNCTIONS = "sb_t0 sb_t1 sbf_t0 sbf_t1 mp_t0 mp_t1 lb_t0 lb_t1 iriw_t0 iriw_t1 iriw_t2 iriw_t3 w22_t0 w22_t1 mpu_t0 mpu_t1 mpx_t0 mpx_t1 k_copy k_repmovs k_xxh32 k_mutex".split()
 
 
 class RoundsTest(unittest.TestCase):
@@ -23,7 +23,7 @@ class RoundsTest(unittest.TestCase):
         cls.guest = root / "guest.elf"
         cls.guest.write_bytes(b"\0" * 52)  # ELF32-sized stub, no loadable segments.
         # Layout with 100000 uint32_t words per result array, as in litmus.c.
-        data = "lt_iter bar x y r0 r1 r2 r3 k_src k_rounds k_hash k_count k_lock_iter".split()
+        data = "lt_iter bar x y r0 r1 r2 r3 k_src k_rounds k_hash k_count k_lock_iter ul".split()
         header = "".join(f"#define G_{name} {i * 400000}u\n" for i, name in enumerate(data, 1))
         for i, name in enumerate(FUNCTIONS, 1):
             body = ""
@@ -64,7 +64,7 @@ void *__wrap_mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off
         for line in result.stdout.splitlines():
             name, *_, count = line.split()
             totals[name] += int(count)
-        self.assertEqual(totals, dict.fromkeys(("SB", "SB+mfences", "MP", "LB", "IRIW", "2+2W"), 100000))
+        self.assertEqual(totals, dict.fromkeys(("SB", "SB+mfences", "MP", "LB", "IRIW", "2+2W", "MPU", "MPX"), 100000))
 
     def test_rejects_invalid_rounds_before_mapping_guest_memory(self):
         for count in ("100001", "-1", "0", "garbage", "12junk", "", " 1", "+1", "9999999999999999999999999"):
