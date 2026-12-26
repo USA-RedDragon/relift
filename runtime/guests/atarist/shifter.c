@@ -94,7 +94,7 @@ static int64_t first_column(const rl_shifter *s, unsigned mode, int64_t rel)
     return mode == 1 ? 2 * rel + 3 : 2 * rel;
 }
 
-/// coverage: atarist/hardware shifter.low shifter.med
+/// coverage: atarist/hardware shifter.low shifter.med shifter.borders
 static uint16_t color_pixel(const rl_shifter *s, const rl_shifter_line *l, unsigned col)
 {
     if (!l->data || col < RL_SHIFTER_DISPLAY_COL || col >= RL_SHIFTER_DISPLAY_COL + 640u)
