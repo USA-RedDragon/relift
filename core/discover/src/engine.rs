@@ -515,7 +515,7 @@ impl<'a> Engine<'a> {
                 stop,
                 cond,
                 target,
-            } = eval::run(arch, &ins.block, &st, self);
+            } = eval::run_owned(arch, &ins.block, st, self);
             st = state;
             let before = st.regs.clone();
             arch.fixup(&mut st.regs);

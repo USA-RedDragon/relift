@@ -93,7 +93,7 @@ impl Expr {
             w,
             node: Node::S(s),
             size: 1,
-            syms: Rc::from(vec![s]),
+            syms: Rc::from([s]),
         })
     }
 
@@ -136,24 +136,33 @@ impl Expr {
                 }
             }
         }
-        let kids: Vec<&Ex> = match &node {
-            Node::K(_) | Node::S(_) => Vec::new(),
-            Node::Un(_, a) | Node::Ext(_, a) | Node::Extract(a, _) | Node::Load(a, ..) => vec![a],
-            Node::Bin(_, a, b) | Node::Cmp(_, a, b) | Node::Concat(a, b) => vec![a, b],
-            Node::Sel(c, a, b) => vec![c, a, b],
+        let kids: &[&Ex] = match &node {
+            Node::K(_) | Node::S(_) => &[],
+            Node::Un(_, a) | Node::Ext(_, a) | Node::Extract(a, _) | Node::Load(a, ..) => &[a],
+            Node::Bin(_, a, b) | Node::Cmp(_, a, b) | Node::Concat(a, b) => &[a, b],
+            Node::Sel(c, a, b) => &[c, a, b],
         };
         let size = kids.iter().fold(1u16, |n, k| n.saturating_add(k.size));
         if size > NODES {
             return None;
         }
-        let mut syms: Vec<Sym> = kids.iter().flat_map(|k| k.syms.iter().copied()).collect();
-        syms.sort_unstable();
-        syms.dedup();
+        let syms = if let Some(first) = kids.iter().max_by_key(|k| k.syms.len())
+            && kids
+                .iter()
+                .all(|k| k.syms.is_empty() || k.syms == first.syms)
+        {
+            first.syms.clone()
+        } else {
+            let mut syms: Vec<Sym> = kids.iter().flat_map(|k| k.syms.iter().copied()).collect();
+            syms.sort_unstable();
+            syms.dedup();
+            Rc::from(syms)
+        };
         let e = Expr {
             w,
             node,
             size,
-            syms: Rc::from(syms),
+            syms,
         };
         if e.syms.is_empty()
             && !matches!(e.node, Node::Load(..))

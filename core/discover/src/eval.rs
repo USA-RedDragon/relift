@@ -161,19 +161,22 @@ fn join_bytes(b: &[Val], big: bool, aw: u32) -> Val {
 
 /// Runs `block` from `st`.
 pub fn run(arch: &dyn Arch, block: &Block, st: &State, mem: &mut dyn Mem) -> Done {
+    run_owned(arch, block, st.clone(), mem)
+}
+
+pub(crate) fn run_owned(arch: &dyn Arch, block: &Block, mut out: State, mem: &mut dyn Mem) -> Done {
     let aw = arch.aw();
     let big = arch.big();
     let aligned = |r: u8| arch.aligned(r);
     let mut vals: Vec<Val> = Vec::with_capacity(block.insts.len());
     let mut idx: Vec<bool> = Vec::with_capacity(block.insts.len());
     let mut origin: Vec<Option<(u16, u8, u32)>> = Vec::with_capacity(block.insts.len());
-    let mut out = st.clone();
     let mut writes: Vec<(usize, Val, Option<Ex>)> = Vec::new();
     let mut stop = None;
     let mut sc = Scope {
         arch,
         pc: block.pc,
-        facts: st.facts.clone(),
+        facts: std::mem::take(&mut out.facts),
         pins: Vec::new(),
         loads: 0,
     };
@@ -185,7 +188,7 @@ pub fn run(arch: &dyn Arch, block: &Block, st: &State, mem: &mut dyn Mem) -> Don
         let mut is_idx = false;
         let v = match &inst.op {
             Op::Const(c) => Val::K(c.get() as u32),
-            Op::Get(r) => st.regs[r.index()].clone(),
+            Op::Get(r) => out.regs[r.index()].clone(),
             Op::Set(r, x) => {
                 writes.push((r.index(), g(x).clone(), sh[x.index()].clone()));
                 Val::Top

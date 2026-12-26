@@ -263,6 +263,11 @@ pub fn part(x: &Val, lo: u8, bits: u8, aw: u32) -> Val {
 }
 
 fn lift(args: &[&Val], f: &dyn Fn(&[u32]) -> u32) -> Option<Val> {
+    match args {
+        [Val::K(a)] => return Some(Val::K(f(&[*a]))),
+        [Val::K(a), Val::K(b)] => return Some(Val::K(f(&[*a, *b]))),
+        _ => {}
+    }
     let mut sets = Vec::with_capacity(args.len());
     let mut n = 1usize;
     for a in args {
