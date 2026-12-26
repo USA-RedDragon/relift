@@ -231,6 +231,7 @@ const STANDALONE: &[&str] = &[
     "relift-saturn-formats",
     "relift-saturn-tools",
     "relift-segacd-formats",
+    "relift-segacd-analyze",
     "relift-switch-shaders",
     "relift-switch-tools",
     "relift-wiiu",
@@ -2124,6 +2125,13 @@ const CHARTERS: &[Charter] = &[
         why: "the Sega CD disc format: CUE sheets (rcue), ISO and raw BIN, CHD (chd), the track table and sector access, the ISO 9660 tree (iso9660) and the Sega boot header; reads bytes only",
         normal: &["chd", "iso9660", "rcue"],
         dev: &["relift-cache"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-segacd-analyze",
+        why: "build-time Mega-CD BIOS code discovery for the user's own boot ROM: main 68000 code from its vectors, the sub BIOS image the boot code writes into PRG-RAM recovered by running the writer, and sub 68000 code from its vectors and the $5F00 jump table, over abstract values of the lifted IR; analysis only",
+        normal: &["relift-cpu-m68k", "relift-discover", "relift-ir", "sha2"],
+        dev: NONE,
         build: NONE,
     },
     Charter {

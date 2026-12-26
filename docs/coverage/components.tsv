@@ -261,6 +261,7 @@ guests/ql/tools	-		command line tool over the formats crate
 guests/samcoupe/formats	samcoupe	Disk and file formats	
 guests/samcoupe/tools	-		command line tool over the formats crate
 guests/saturn/formats	-		disc image import, no spec table for Saturn yet
+guests/segacd/analyze	-		function discovery tool for lifting, no platform part
 guests/segacd/formats	segacd	Disc formats: ISO, CUE and BIN	
 guests/saturn/tools	-		command line tool over the disc formats crate
 guests/sms/analyze	-		function discovery tool for lifting, no platform part

@@ -4582,6 +4582,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-segacd-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-m68k",
+ "relift-discover",
+ "relift-ir",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "relift-segacd-formats"
 version = "0.0.0"
 dependencies = [

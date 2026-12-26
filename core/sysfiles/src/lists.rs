@@ -101,8 +101,33 @@ pub const N64: &[SystemFile] = &[SystemFile {
     staged: "ipl.n64",
 }];
 
+/// The Mega-CD and Sega CD boot ROM: the main 68000's vectors and boot
+/// code and the sub 68000's BIOS program, lifted ahead of time on both
+/// CPUs. The ROM is 1 Mbit (128 KiB) on every model (Sega Retro, "Sega
+/// Mega-CD/Technical specifications", System Boot ROM); no larger dump is
+/// documented.
+pub const SEGACD: &[SystemFile] = &[SystemFile {
+    key: "bios",
+    name: "BIOS",
+    what: "The Mega-CD's built-in start-up program and CD system.",
+    required: true,
+    sizes: Sizes::OneOf(&[128 * KIB]),
+    pins: &[],
+    fallback: None,
+    staged: "bios.bin",
+}];
+
 /// Every guest's list.
-pub const ALL: &[&[SystemFile]] = &[ODYSSEY2, CHANNELF, COLECOVISION, MSX1, N3DS, ATARI8, N64];
+pub const ALL: &[&[SystemFile]] = &[
+    ODYSSEY2,
+    CHANNELF,
+    COLECOVISION,
+    MSX1,
+    N3DS,
+    ATARI8,
+    N64,
+    SEGACD,
+];
 
 /// Whether some guest has a slot named `key`.
 #[must_use]
@@ -123,6 +148,7 @@ pub fn for_project(guest: &str, console: Option<&str>) -> &'static [SystemFile] 
         ("3ds", _) => N3DS,
         ("a8", _) => ATARI8,
         ("n64", _) => N64,
+        ("segacd", _) => SEGACD,
         _ => &[],
     }
 }
@@ -154,5 +180,16 @@ mod tests {
         assert!(for_project("sms", Some("sms")).is_empty());
         assert_eq!(for_project("sms", Some("cv")).len(), 1);
         assert_eq!(for_project("odyssey2", None).len(), 2);
+        assert_eq!(for_project("segacd", None), SEGACD);
+    }
+
+    #[test]
+    fn the_segacd_bios_is_required_and_128_kib() {
+        let bios = crate::slot(SEGACD, "bios").unwrap();
+        assert!(bios.required && bios.fallback.is_none());
+        assert!(bios.sizes.accepts(128 * KIB));
+        assert!(!bios.sizes.accepts(64 * KIB) && !bios.sizes.accepts(256 * KIB));
+        assert_eq!(bios.staged, "bios.bin");
+        assert!(ALL.contains(&SEGACD));
     }
 }
