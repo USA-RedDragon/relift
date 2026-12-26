@@ -35,6 +35,15 @@ fn p00_wraps_a_prg() {
 }
 
 #[test]
+fn t64_rejects_a_program_extending_past_ram() {
+    let t64 = synth::t64(&[(b"EDGE", 0xffff, &[0x60, 0x60])], true);
+    let err = T64::parse(&t64).unwrap_err();
+    assert!(err.to_string().contains("past $FFFF"), "{err}");
+    let exact = synth::t64(&[(b"EDGE", 0xffff, &[0x60])], true);
+    assert_eq!(T64::parse(&exact).unwrap().entries[0].data, [0x60]);
+}
+
+#[test]
 fn t64_records_and_bad_end_address() {
     let a = synth::pattern(100, 1);
     let b = synth::pattern(40, 2);

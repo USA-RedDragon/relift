@@ -297,8 +297,6 @@ static void inject(host *h)
         return;
     unsigned load = (unsigned)p->prg[0] | (unsigned)p->prg[1] << 8;
     size_t n = p->prg_len - 2;
-    if (load + n > 0x10000u)
-        n = 0x10000u - load;
     memcpy(h->m.ram + load, p->prg + 2, n);
     unsigned end = (unsigned)(load + n) & 0xFFFFu;
     put_word(h->m.ram, 0xAE, end);
@@ -469,6 +467,17 @@ static int run_body(void *arg)
 
 int rl_c64_main(const rl_c64_program *p, int argc, char **argv)
 {
+    if (p->prg) {
+        if (p->prg_len < 2) {
+            fprintf(stderr, "relift-c64: PRG is missing its load address\n");
+            return 1;
+        }
+        unsigned load = (unsigned)p->prg[0] | (unsigned)p->prg[1] << 8;
+        if (p->prg_len - 2 > sizeof H.m.ram - load) {
+            fprintf(stderr, "relift-c64: PRG at $%04X runs past $FFFF\n", load);
+            return 1;
+        }
+    }
     memset(&H, 0, sizeof H);
     H.p = p;
     H.want_audio = true;

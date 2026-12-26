@@ -115,7 +115,12 @@ impl T64 {
             } else {
                 (stated, false)
             };
-            let len = len.min(0x1_0000 - usize::from(start));
+            if len > 0x1_0000 - usize::from(start) {
+                return Err(Error::malformed(
+                    "T64",
+                    format!("{len} bytes at ${start:04X} run past $FFFF"),
+                ));
+            }
             let data = bytes[offset as usize..offset as usize + len].to_vec();
             entries.push(Entry {
                 kind,

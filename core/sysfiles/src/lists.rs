@@ -117,6 +117,40 @@ pub const SEGACD: &[SystemFile] = &[SystemFile {
     staged: "bios.bin",
 }];
 
+/// The Commodore 64's KERNAL, BASIC and character ROMs.
+pub const C64: &[SystemFile] = &[
+    SystemFile {
+        key: "kernal",
+        name: "KERNAL ROM",
+        what: "Starts the Commodore 64 unless an Ultimax cartridge starts it instead.",
+        required: false,
+        sizes: Sizes::OneOf(&[8 * KIB]),
+        pins: &[],
+        fallback: None,
+        staged: "kernal.bin",
+    },
+    SystemFile {
+        key: "basic",
+        name: "BASIC ROM",
+        what: "Starts programs loaded from a program, disk or tape file.",
+        required: false,
+        sizes: Sizes::OneOf(&[8 * KIB]),
+        pins: &[],
+        fallback: None,
+        staged: "basic.bin",
+    },
+    SystemFile {
+        key: "chargen",
+        name: "Character ROM",
+        what: "Supplies the letters and symbols used by the built-in character set.",
+        required: false,
+        sizes: Sizes::OneOf(&[4 * KIB]),
+        pins: &[],
+        fallback: None,
+        staged: "chargen.bin",
+    },
+];
+
 /// Every guest's list.
 pub const ALL: &[&[SystemFile]] = &[
     ODYSSEY2,
@@ -127,6 +161,7 @@ pub const ALL: &[&[SystemFile]] = &[
     ATARI8,
     N64,
     SEGACD,
+    C64,
 ];
 
 /// Whether some guest has a slot named `key`.
@@ -149,6 +184,7 @@ pub fn for_project(guest: &str, console: Option<&str>) -> &'static [SystemFile] 
         ("a8", _) => ATARI8,
         ("n64", _) => N64,
         ("segacd", _) => SEGACD,
+        ("c64", _) => C64,
         _ => &[],
     }
 }
@@ -165,7 +201,7 @@ mod tests {
             keys.dedup();
             assert_eq!(keys.len(), list.len());
             for slot in *list {
-                assert_eq!(slot.required, slot.fallback.is_none(), "{}", slot.key);
+                assert!(!slot.required || slot.fallback.is_none(), "{}", slot.key);
                 assert!(slot.what.ends_with('.'));
                 for pin in slot.pins {
                     assert!(pin.len() == 64 && pin.bytes().all(|b| b.is_ascii_hexdigit()));
@@ -181,6 +217,10 @@ mod tests {
         assert_eq!(for_project("sms", Some("cv")).len(), 1);
         assert_eq!(for_project("odyssey2", None).len(), 2);
         assert_eq!(for_project("segacd", None), SEGACD);
+        assert_eq!(for_project("c64", None), C64);
+        for key in ["kernal", "basic", "chargen"] {
+            assert!(is_slot(key));
+        }
     }
 
     #[test]

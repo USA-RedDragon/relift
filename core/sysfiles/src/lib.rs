@@ -3,10 +3,9 @@
 //!
 //! A slot says what the file is, whether the build needs it, which sizes it
 //! may have, which dumps are known good, the `[game]` key of `relift.toml`
-//! that names it and, for an optional file, the built-in file used when the
-//! project names none. The command, the desktop, web and Android launchers
-//! and the stages all read these lists; a guest that takes a system file
-//! adds its list in [`lists`]. relift ships none of these files.
+//! that names it and any built-in replacement used when no file is selected.
+//! The command, launchers and stages can use these lists; a guest adds its
+//! list in [`lists`]. relift ships none of the user-supplied files.
 
 pub mod lists;
 
@@ -75,7 +74,7 @@ pub struct SystemFile {
     pub sizes: Sizes,
     /// SHA-256 digests (lower-case hex) of dumps known to be good.
     pub pins: &'static [&'static str],
-    /// The built-in file an optional slot falls back to, for people.
+    /// The built-in replacement, if any.
     pub fallback: Option<&'static str>,
     /// The file's name in the project's import directory.
     pub staged: &'static str,
@@ -106,6 +105,8 @@ pub enum Status {
     Missing,
     /// An optional file is not there and the built-in file is used.
     Fallback,
+    /// No optional file was selected and there is no built-in replacement.
+    Absent,
     /// The file is there and is not the one the project pins, or is not an
     /// accepted size.
     Mismatch,
@@ -115,7 +116,11 @@ impl Status {
     /// Whether the slot stops the build from starting.
     #[must_use]
     pub fn blocks(self, slot: &SystemFile) -> bool {
-        matches!(self, Status::Mismatch) || (slot.required && self == Status::Missing)
+        match self {
+            Status::Missing => slot.required,
+            Status::Mismatch => true,
+            Status::Present | Status::Unpinned | Status::Fallback | Status::Absent => false,
+        }
     }
 }
 
@@ -162,7 +167,8 @@ pub fn check(slot: &SystemFile, bytes: &[u8], pin: Option<&str>) -> Result<Statu
 pub fn status(slot: &SystemFile, bytes: Option<&[u8]>, pin: Option<&str>) -> Status {
     match bytes {
         None if slot.required => Status::Missing,
-        None => Status::Fallback,
+        None if slot.fallback.is_some() => Status::Fallback,
+        None => Status::Absent,
         Some(bytes) => check(slot, bytes, pin).unwrap_or(Status::Mismatch),
     }
 }
@@ -398,6 +404,17 @@ mod tests {
         assert_eq!(status(&BIOS, Some(&[0u8; 3]), None), Status::Mismatch);
         assert_eq!(status(&BIOS, None, None), Status::Missing);
         assert_eq!(status(&FONT, None, None), Status::Fallback);
+    }
+
+    #[test]
+    fn an_optional_file_without_a_replacement_is_not_a_fallback() {
+        let optional = SystemFile {
+            required: false,
+            ..BIOS
+        };
+        let absent = status(&optional, None, None);
+        assert_eq!(absent, Status::Absent);
+        assert!(!absent.blocks(&optional));
     }
 
     #[test]

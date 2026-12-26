@@ -332,15 +332,20 @@ fn cartridge_rom() -> Vec<u8> {
 }
 
 fn crt(rom: &[u8]) -> Vec<u8> {
+    crt_at(rom, 0x8000, false, true)
+}
+
+fn crt_at(rom: &[u8], load: u16, exrom: bool, game: bool) -> Vec<u8> {
     let mut bytes = b"C64 CARTRIDGE   ".to_vec();
     bytes.extend_from_slice(&0x40u32.to_be_bytes());
-    bytes.extend_from_slice(&[1, 0, 0, 0, 0, 1, 0, 0]);
+    bytes.extend_from_slice(&[1, 0, 0, 0, u8::from(exrom), u8::from(game), 0, 0]);
     bytes.resize(0x20, 0);
     bytes.extend_from_slice(b"synthetic");
     bytes.resize(0x40, 0);
     bytes.extend_from_slice(b"CHIP");
     bytes.extend_from_slice(&(0x10 + rom.len() as u32).to_be_bytes());
-    bytes.extend_from_slice(&[0, 0, 0, 0, 0x80, 0]);
+    bytes.extend_from_slice(&[0; 4]);
+    bytes.extend_from_slice(&load.to_be_bytes());
     bytes.extend_from_slice(&(rom.len() as u16).to_be_bytes());
     bytes.extend_from_slice(rom);
     bytes
@@ -350,23 +355,48 @@ struct Built {
     root: PathBuf,
     host: PathBuf,
     stderr: String,
+    bindings: Vec<String>,
 }
 
-fn build(name: &str, file: &str, image: &[u8]) -> Built {
+fn build(name: &str, file: &str, image: &[u8], bind: bool) -> Built {
+    let (b, status) = build_with(name, file, image, bind, &[]);
+    assert!(status.success(), "{}", b.stderr);
+    b
+}
+
+fn build_with(
+    name: &str,
+    file: &str,
+    image: &[u8],
+    bind: bool,
+    absent: &[&str],
+) -> (Built, std::process::ExitStatus) {
     let root = tiny::scratch(name);
     let project = root.join("sample");
     std::fs::create_dir_all(&project).expect("the project dir is creatable");
     let roms = root.join("roms");
     std::fs::create_dir_all(&roms).expect("the rom dir is creatable");
     let mut keys = String::new();
+    let mut bindings = Vec::new();
     for (key, rom) in [
         ("kernal", kernal()),
         ("basic", basic()),
         ("chargen", chargen()),
     ] {
+        if absent.contains(&key) {
+            continue;
+        }
         let path = roms.join(format!("{key}.rom"));
         relift_cache::write_if_changed(&path, &rom).expect("the rom is writable");
-        keys.push_str(&format!("{key} = {:?}\n", path.display().to_string()));
+        if bind {
+            bindings.extend([
+                "--system-file".into(),
+                key.into(),
+                path.display().to_string(),
+            ]);
+        } else {
+            keys.push_str(&format!("{key} = {:?}\n", path.display().to_string()));
+        }
     }
     let input = root.join(file);
     relift_cache::write_if_changed(&input, image).expect("the image is writable");
@@ -384,28 +414,33 @@ fn build(name: &str, file: &str, image: &[u8]) -> Built {
     toml.push_str(&keys);
     toml.push_str("\n[package]\nappimage = \"never\"\n");
     relift_cache::write_if_changed(&manifest, toml.as_bytes()).expect("relift.toml is writable");
-    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    if absent.contains(&"kernal") {
+        let dir = root.join("cache/projects/sample/import");
+        relift_cache::write_if_changed(&dir.join("kernal.bin"), &kernal()).unwrap();
+    }
+    let mut args = vec!["--cache-dir", &cache, "-j", "4"];
+    args.extend(bindings.iter().map(String::as_str));
+    args.push("build");
+    let out = tiny::relift(&project, &args);
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
-    assert!(out.status.success(), "{stderr}");
     let host = root.join("cache/projects/sample/build/host");
-    Built { root, host, stderr }
+    (
+        Built {
+            root,
+            host,
+            stderr,
+            bindings,
+        },
+        out.status,
+    )
 }
 
 fn run(b: &Built, frames: &str, dump: Option<&Path>) -> std::process::Output {
     let cache = b.root.join("cache");
     let project = b.root.join("sample");
-    let mut args = vec![
-        "--cache-dir",
-        cache.to_str().unwrap(),
-        "-j",
-        "4",
-        "run",
-        "--",
-        "--headless",
-        "--frames",
-        frames,
-        "--no-audio",
-    ];
+    let mut args = vec!["--cache-dir", cache.to_str().unwrap(), "-j", "4"];
+    args.extend(b.bindings.iter().map(String::as_str));
+    args.extend(["run", "--", "--headless", "--frames", frames, "--no-audio"]);
     if let Some(path) = dump {
         args.extend(["--dump", path.to_str().unwrap()]);
     }
@@ -494,11 +529,11 @@ fn window_origin(f: &Frame, border: u8) -> (usize, usize) {
 }
 
 #[test]
-fn a_prg_with_a_sys_stub_is_started_by_run_and_draws_its_screen() {
+fn a_prg_with_cli_firmware_bindings_draws_its_screen() {
     if no_clang() {
         return;
     }
-    let b = build("e2e-c64-prg", "draw.prg", &prg(&drawing_code()));
+    let b = build("e2e-c64-prg", "draw.prg", &prg(&drawing_code()), true);
     assert!(b.stderr.contains("0 not lifted"), "{}", b.stderr);
     let unresolved = read(&b.host, "unresolved.txt");
     assert!(unresolved.contains("02:a080"), "{unresolved}");
@@ -537,7 +572,14 @@ fn a_type_0_cartridge_is_started_by_the_kernal_through_its_signature() {
     if no_clang() {
         return;
     }
-    let b = build("e2e-c64-crt", "start.crt", &crt(&cartridge_rom()));
+    let (b, status) = build_with(
+        "e2e-c64-crt",
+        "start.crt",
+        &crt(&cartridge_rom()),
+        false,
+        &["basic"],
+    );
+    assert!(status.success(), "{}", b.stderr);
     assert!(b.stderr.contains("0 not lifted"), "{}", b.stderr);
     let dump = b.root.join("frame.bin");
     let out = run(&b, "40", Some(&dump));
@@ -561,7 +603,7 @@ fn a_computed_jump_to_code_nothing_lifted_stops_with_the_report() {
     if no_clang() {
         return;
     }
-    let b = build("e2e-c64-stray", "stray.prg", &prg(&stray_code()));
+    let b = build("e2e-c64-stray", "stray.prg", &prg(&stray_code()), false);
     let unresolved = read(&b.host, "unresolved.txt");
     assert!(unresolved.contains("00:0819"), "{unresolved}");
     let out = run(&b, "90", None);
@@ -569,4 +611,74 @@ fn a_computed_jump_to_code_nothing_lifted_stops_with_the_report() {
     assert!(!out.status.success(), "{stderr}");
     assert!(stderr.contains("0xc0"), "{stderr}");
     let _ = std::fs::remove_dir_all(&b.root);
+}
+
+#[test]
+fn a_non_ultimax_cartridge_needs_a_kernal() {
+    let (b, status) = build_with(
+        "e2e-c64-no-kernal",
+        "start.crt",
+        &crt(&cartridge_rom()),
+        false,
+        &["kernal"],
+    );
+    assert!(!status.success());
+    assert!(
+        b.stderr.contains("game.kernal") && b.stderr.contains("Ultimax"),
+        "{}",
+        b.stderr
+    );
+    std::fs::remove_dir_all(&b.root).unwrap();
+}
+
+#[test]
+fn starting_a_program_needs_basic() {
+    let (b, status) = build_with(
+        "e2e-c64-no-basic",
+        "draw.prg",
+        &prg(&drawing_code()),
+        false,
+        &["basic"],
+    );
+    assert!(!status.success());
+    assert!(
+        b.stderr.contains("game.basic") && b.stderr.contains("program"),
+        "{}",
+        b.stderr
+    );
+    std::fs::remove_dir_all(&b.root).unwrap();
+}
+
+#[test]
+fn an_ultimax_cartridge_needs_no_firmware() {
+    if no_clang() {
+        return;
+    }
+    let mut rom = vec![0; 0x2000];
+    rom[..3].copy_from_slice(&[JMP_ABS, 0, 0xE0]);
+    rom[0x1FFA..].copy_from_slice(&[0, 0xE0, 0, 0xE0, 0, 0xE0]);
+    let (b, status) = build_with(
+        "e2e-c64-ultimax",
+        "start.crt",
+        &crt_at(&rom, 0xE000, true, false),
+        false,
+        &["kernal", "basic", "chargen"],
+    );
+    assert!(status.success(), "{}", b.stderr);
+    assert!(
+        b.root
+            .join("cache/projects/sample/import/kernal.bin")
+            .is_file()
+    );
+    for key in ["kernal", "basic", "chargen"] {
+        assert!(!b.host.join(format!("c/{key}.bin")).exists());
+    }
+    let out = run(&b, "2", None);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("frames 2 hash "));
+    std::fs::remove_dir_all(&b.root).unwrap();
 }

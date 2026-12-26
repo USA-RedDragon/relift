@@ -7,14 +7,15 @@
 //! and writes `relift.toml` with `guest = "c64"`. The firmware is the
 //! user's: `kernal`, `basic` and `chargen` in `[game]` of `relift.toml` name
 //! the KERNAL (8192 bytes), BASIC (8192 bytes) and character generator
-//! (4096 bytes) images, which the import and the build copy into the import
-//! directory beside the game and check against `kernal_sha256`,
-//! `basic_sha256` and `chargen_sha256` when the project has them. No ROM is
-//! shipped. The KERNAL and BASIC are discovered and lifted like the game
-//! (`relift-c64-analyze`, `relift-c64`); a build without a KERNAL stops with
-//! a message, as a cartridge in Ultimax mode is the one program that has
-//! none. `model = "ntsc"` in `[game]` selects the NTSC machine, PAL is the
-//! default.
+//! (4096 bytes) images. The shared loader checks their sizes and any
+//! `kernal_sha256`, `basic_sha256` or `chargen_sha256` pins before staging
+//! named files. A named file that goes missing can use its staged copy;
+//! without a declaration that copy is not selected. `--system-file` binds
+//! a path for one invocation without staging it. No ROM is shipped. The
+//! KERNAL and BASIC are discovered and lifted like the game. An Ultimax
+//! cartridge can start without KERNAL, and only a loaded program needs
+//! BASIC. The character ROM is optional. `model = "ntsc"` in `[game]`
+//! selects the NTSC machine, PAL is the default.
 //!
 //! A program or disk or tape file is not run by the machine's own loader
 //! yet: there is no 1541 or datasette, so the runtime places the file in RAM
@@ -26,7 +27,7 @@ use std::path::{Path, PathBuf};
 
 use relift_c64::program::{self, Program};
 use relift_c64_analyze::{CartError, Config, Image};
-use relift_c64_formats::{Cartridge, ChipKind, Kind, Prg};
+use relift_c64_formats::{Cartridge, ChipKind, Kind, Mode, Prg};
 use relift_progress::{Line, Paint, duration, noun};
 use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
 
@@ -65,12 +66,6 @@ pub const STAGE: Stage = Stage {
 /// The image's file name in the import directory.
 const ROM_FILE: &str = "rom.bin";
 
-/// The size of the KERNAL and BASIC images.
-const ROM_8K: usize = 0x2000;
-
-/// The size of the character generator image.
-const CHARGEN_LEN: usize = 0x1000;
-
 /// The runtime directories the program compiles, below the runtime root.
 const LAYERS: [&str; 7] = [
     "core",
@@ -103,32 +98,6 @@ const C64_LAYERS: Layers = Layers {
 
 /// The kinds of file the import takes.
 const KINDS: [Kind; 5] = [Kind::Prg, Kind::P00, Kind::T64, Kind::D64, Kind::Crt];
-
-/// One firmware image of the user's: its `[game]` key, its file in the
-/// import directory and its size.
-struct Firmware {
-    key: &'static str,
-    file: &'static str,
-    len: usize,
-}
-
-const KERNAL: Firmware = Firmware {
-    key: "kernal",
-    file: "kernal.bin",
-    len: ROM_8K,
-};
-
-const BASIC: Firmware = Firmware {
-    key: "basic",
-    file: "basic.bin",
-    len: ROM_8K,
-};
-
-const CHARGEN: Firmware = Firmware {
-    key: "chargen",
-    file: "chargen.bin",
-    len: CHARGEN_LEN,
-};
 
 fn kind_of_path(path: &Path) -> Option<Kind> {
     let ext = path.extension()?.to_str()?;
@@ -230,71 +199,24 @@ fn game_dir(tk: &dyn Toolkit, g: &toml::Value) -> Result<PathBuf, BoxError> {
     tk.import_dir_of(g.as_table())
 }
 
-/// The firmware image `fw` names in `[game]` `g`: copied into the import
-/// directory `dir` like the game file and checked against its
-/// `<key>_sha256`, or the copy of an earlier build when the named file is
-/// gone, or `None` when the project names none.
-fn read_firmware(g: &toml::Value, dir: &Path, fw: &Firmware) -> Result<Option<Vec<u8>>, BoxError> {
-    let staged = dir.join(fw.file);
-    let pin = g
-        .get(format!("{}_sha256", fw.key))
-        .map(|v| {
-            v.as_str()
-                .filter(|p| p.len() == 64 && p.bytes().all(|b| b.is_ascii_hexdigit()))
-                .ok_or(format!(
-                    "relift.toml: game.{}_sha256 must be 64 hex digits",
-                    fw.key
-                ))
-        })
-        .transpose()?;
-    let named = g
-        .get(fw.key)
-        .map(|v| {
-            v.as_str().filter(|p| !p.is_empty()).ok_or(format!(
-                "relift.toml: game.{} must be the nonempty path of a ROM image",
-                fw.key
-            ))
-        })
-        .transpose()?;
-    let bytes = match named {
-        Some(path) => match std::fs::read(path) {
-            Ok(b) => {
-                std::fs::create_dir_all(dir)?;
-                relift_cache::write_if_changed(&staged, &b)?;
-                b
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && staged.is_file() => {
-                std::fs::read(&staged).map_err(|e| format!("{}: {e}", staged.display()))?
-            }
-            Err(e) => return Err(format!("relift.toml: game.{} {path}: {e}", fw.key).into()),
-        },
-        None if staged.is_file() => {
-            std::fs::read(&staged).map_err(|e| format!("{}: {e}", staged.display()))?
+fn firmware(
+    bound: Option<&Path>,
+    g: &toml::Value,
+    dir: &Path,
+    key: &str,
+    needed: Option<&str>,
+) -> Result<Option<Vec<u8>>, BoxError> {
+    match needed {
+        Some(why) => {
+            relift_stage::required_system_file_with_checked(bound, g, dir, key, |_, _| Ok(()))
+                .map(|(file, ())| Some(file.bytes))
+                .map_err(|error| format!("{error}; {why}").into())
         }
-        None => return Ok(None),
-    };
-    if bytes.len() != fw.len {
-        return Err(format!(
-            "relift.toml: game.{} is {} bytes, a {} image has {}",
-            fw.key,
-            bytes.len(),
-            fw.key.to_uppercase(),
-            fw.len
-        )
-        .into());
+        None => relift_stage::system_file_with_checked(bound, g, dir, key, |_, _| Ok(()))
+            .map(|file| file.map(|(file, ())| file.bytes)),
     }
-    if pin.is_some_and(|p| !p.eq_ignore_ascii_case(&sha_hex(&bytes))) {
-        return Err(format!(
-            "relift.toml: game.{} does not match game.{}_sha256",
-            fw.key, fw.key
-        )
-        .into());
-    }
-    Ok(Some(bytes))
 }
 
-/// At import: the firmware a `relift.toml` already names is copied into the
-/// import directory, as the build would.
 fn stage_named_roms(tk: &dyn Toolkit, manifest: &Path, dir: &Path) -> Result<(), BoxError> {
     let Ok(table) = tk.merged(manifest) else {
         return Ok(());
@@ -302,9 +224,9 @@ fn stage_named_roms(tk: &dyn Toolkit, manifest: &Path, dir: &Path) -> Result<(),
     let Some(g) = table.get("game") else {
         return Ok(());
     };
-    for fw in [&KERNAL, &BASIC, &CHARGEN] {
-        if g.get(fw.key).is_some() {
-            read_firmware(g, dir, fw)?;
+    for key in ["kernal", "basic", "chargen"] {
+        if g.get(key).is_some() {
+            firmware(tk.system_file(key).as_deref(), g, dir, key, None)?;
         }
     }
     Ok(())
@@ -322,10 +244,10 @@ struct Project {
 }
 
 fn check_original(tk: &mut dyn Toolkit) -> Result<(), BoxError> {
-    project(tk).map(drop)
+    project(tk, false).map(drop)
 }
 
-fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
+fn project(tk: &dyn Toolkit, require_firmware: bool) -> Result<Project, BoxError> {
     let t = tk.manifest()?;
     let g = t.get("game").ok_or("relift.toml has no [game]")?;
     let s = |k: &str| g.get(k).and_then(|v| v.as_str()).map(String::from);
@@ -345,10 +267,20 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
         Some(o) => return Err(format!("relift.toml: model {o:?} is not pal or ntsc").into()),
     };
     let dir = game_dir(tk, g)?;
+    let ultimax = contents
+        .cart
+        .as_ref()
+        .is_some_and(|cart| cart.mode() == Mode::Ultimax);
+    let kernal_needed = (require_firmware && !ultimax).then_some(
+        "the Commodore 64 starts from KERNAL unless an Ultimax cartridge provides reset",
+    );
+    let basic_needed = (require_firmware && contents.prg.is_some())
+        .then_some("BASIC is needed to start the program");
+    let load = |key, needed| firmware(tk.system_file(key).as_deref(), g, &dir, key, needed);
     Ok(Project {
-        kernal: read_firmware(g, &dir, &KERNAL)?,
-        basic: read_firmware(g, &dir, &BASIC)?,
-        chargen: read_firmware(g, &dir, &CHARGEN)?,
+        kernal: load("kernal", kernal_needed)?,
+        basic: load("basic", basic_needed)?,
+        chargen: load("chargen", None)?,
         bytes,
         contents,
         ntsc,
@@ -382,12 +314,6 @@ fn image(p: &Project) -> Result<Image, BoxError> {
                 )
             }
         })?;
-    }
-    if p.kernal.is_none() && !img.ultimax() {
-        return Err("no KERNAL: name your KERNAL ROM image (8192 bytes) with kernal = \"FILE\" in [game] of relift.toml; relift ships none".into());
-    }
-    if p.basic.is_none() && p.contents.prg.is_some() {
-        return Err("no BASIC: name your BASIC ROM image (8192 bytes) with basic = \"FILE\" in [game] of relift.toml; a program starts through it".into());
     }
     Ok(img)
 }
@@ -504,7 +430,7 @@ fn data_c(
 /// No import, no KERNAL, a target whose tools are missing, or a failed
 /// compile or link.
 pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxError> {
-    let p = project(tk)?;
+    let p = project(tk, true)?;
     let img = image(&p)?;
     let (name, host_out) = tk.project_out()?;
     tk.prepare_cross(&name, 0)?;
@@ -699,10 +625,19 @@ mod tests {
         let dir = scratch("firmware");
         let rom = dir.join("k.rom");
         relift_cache::write_if_changed(&rom, &[0u8; 100]).unwrap();
-        let g: toml::Value =
-            toml::from_str(&format!("kernal = {}", quote(&rom.display().to_string()))).unwrap();
-        let err = read_firmware(&g, &dir.join("import"), &KERNAL).unwrap_err();
-        assert!(err.to_string().contains("8192"), "{err}");
+        let g: toml::Value = toml::from_str(&format!(
+            "guest = \"c64\"\nkernal = {}",
+            quote(&rom.display().to_string())
+        ))
+        .unwrap();
+        let import = dir.join("import");
+        std::fs::create_dir_all(&import).unwrap();
+        let staged = import.join("kernal.bin");
+        let good = vec![7; 8192];
+        relift_cache::write_if_changed(&staged, &good).unwrap();
+        let err = firmware(None, &g, &import, "kernal", None).unwrap_err();
+        assert!(err.to_string().contains("game.kernal"), "{err}");
+        assert_eq!(std::fs::read(staged).unwrap(), good);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -710,48 +645,43 @@ mod tests {
     fn a_named_firmware_is_staged_and_pinned() {
         let dir = scratch("staged");
         let rom = dir.join("k.rom");
-        let bytes = vec![7u8; ROM_8K];
+        let bytes = vec![7u8; 8192];
         relift_cache::write_if_changed(&rom, &bytes).unwrap();
         let import = dir.join("import");
         let text = format!(
-            "kernal = {}\nkernal_sha256 = \"{}\"",
+            "guest = \"c64\"\nkernal = {}\nkernal_sha256 = \"{}\"",
             quote(&rom.display().to_string()),
             sha_hex(&bytes)
         );
         let g: toml::Value = toml::from_str(&text).unwrap();
         assert_eq!(
-            read_firmware(&g, &import, &KERNAL).unwrap(),
+            firmware(None, &g, &import, "kernal", None).unwrap(),
             Some(bytes.clone())
         );
         assert_eq!(std::fs::read(import.join("kernal.bin")).unwrap(), bytes);
         let bad: toml::Value = toml::from_str(&format!(
-            "kernal = {}\nkernal_sha256 = \"{}\"",
+            "guest = \"c64\"\nkernal = {}\nkernal_sha256 = \"{}\"",
             quote(&rom.display().to_string()),
             "0".repeat(64)
         ))
         .unwrap();
-        assert!(read_firmware(&bad, &import, &KERNAL).is_err());
-        let none: toml::Value = toml::from_str("title = \"x\"").unwrap();
-        assert_eq!(read_firmware(&none, &import, &KERNAL).unwrap(), Some(bytes));
+        relift_cache::write_if_changed(&rom, &[8; 8192]).unwrap();
+        assert!(firmware(None, &bad, &import, "kernal", None).is_err());
+        assert_eq!(std::fs::read(import.join("kernal.bin")).unwrap(), bytes);
+        std::fs::remove_file(&rom).unwrap();
         assert_eq!(
-            read_firmware(&none, &dir.join("empty"), &KERNAL).unwrap(),
+            firmware(None, &g, &import, "kernal", None).unwrap(),
+            Some(bytes)
+        );
+        let none: toml::Value = toml::from_str("guest = \"c64\"").unwrap();
+        assert_eq!(
+            firmware(None, &none, &import, "kernal", None).unwrap(),
+            None
+        );
+        assert_eq!(
+            firmware(None, &none, &dir.join("empty"), "kernal", None).unwrap(),
             None
         );
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_build_without_a_kernal_says_so() {
-        let p = Project {
-            bytes: vec![1, 8, 0x60],
-            contents: contents(&[1, 8, 0x60], Kind::Prg, "x").unwrap(),
-            kernal: None,
-            basic: None,
-            chargen: None,
-            ntsc: false,
-            title: String::new(),
-        };
-        let err = image(&p).unwrap_err();
-        assert!(err.to_string().contains("no KERNAL"), "{err}");
     }
 }
