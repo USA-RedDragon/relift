@@ -3295,7 +3295,7 @@ Status read from: none.
 
 ### PlayStation 4
 
-<!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest ps4" code=false -->
+<!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest orbis" code=false -->
 #### ps4 `gpu-isa`
 
 PlayStation 4 GPU shader instructions (AMD GCN, Sea Islands). Source: AMD Sea Islands Series Instruction Set Architecture, Reference Guide, Revision 1.3, December 2013, https://docs.amd.com/v/u/en-US/sea-islands-instruction-set-architecture_0 (read from the mirror https://github.com/olvaffe/gpu-docs/blob/dcb1305b139f1d2dfffb6159012453a0d48401b3/amd-open-gpu-docs/AMD_Sea_Islands_Instruction_Set_Architecture1.pdf, retrieved 2026-12-07). Scope: The PS4 GPU's shader ISA: GCN 1.1 (Sea Islands; that the console GPU matches this document exactly is not confirmed by a public Sony source). One row per opcode listed in chapter 13 (Microcode Formats). id is <encoding>:<opcode hex>, group is the encoding (sop2, sopk, sop1, sopc, sopp, smrd, vop2, vop1, vopc, vop3, vintrp, ds, mubuf, mtbuf, mimg, flat; exp has no opcode field and is the single row exp). vopc rows are expanded from the document's compare families (OP16/OP8 times base). vop3 rows are the opcodes 256 and up that chapter 13 lists, which include the VOP3 forms of VOP2 and VOP1; the VOP3 forms of the VOPC opcodes (vop3 0-255 = vopc opcode) are not repeated. Reserved opcodes are left out. Gnm/GNMX, PM4 packets and GPU registers are left out (no public Sony spec). No ps4 guest in relift yet: every entry is missing.
