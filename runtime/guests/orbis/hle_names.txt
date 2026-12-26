@@ -43,3 +43,8 @@ pthread_once
 pthread_cond_wait
 raise
 pthread_cond_signal
+sceUserServiceInitialize
+sceUserServiceTerminate
+sceUserServiceGetInitialUser
+sceUserServiceGetLoginUserIdList
+sceUserServiceGetEvent

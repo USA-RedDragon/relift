@@ -420,3 +420,4 @@ guests/mac68k/formats/src/rsrc.rs	coverage	mac68k/formats	rsrc.map rsrc.attrs rs
 guests/mac68k/formats/src/code.rs	coverage	mac68k/formats	code.0 code.near code.far
 guests/mac68k/formats/src/meta.rs	coverage	mac68k/formats	boot vers size finfo
 guests/mac68k/formats/src/rom.rs	coverage	mac68k/formats	rom
+runtime/guests/orbis/user_service.c	coverage	ps5/libraries	libSceUserService

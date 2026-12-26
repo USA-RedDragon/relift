@@ -69,5 +69,7 @@ bool rl_orbis_read_sigset(uint64_t addr, uint32_t out[4]);
 const char *rl_orbis_or_unknown(const char *s);
 /** @brief The imports bound. */
 size_t rl_orbis_import_count(void);
+/** @brief Whether a whole guest range has the requested access permissions. */
+bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm);
 
 #endif

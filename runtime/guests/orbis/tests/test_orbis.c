@@ -35,7 +35,8 @@ static uint64_t table_nid(const char *name)
 }
 
 static const char *const g_imports[] = {
-    "sceAgcDriverSubmitDcb",
+    "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
+    "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
     "pthread_setspecific", "pthread_equal", "pthread_mutex_unlock", "pthread_cond_timedwait", "poll", "pthread_rwlock_unlock",
@@ -60,7 +61,6 @@ TEST(orbis_nid_text_matches_the_published_names)
 TEST(orbis_the_nid_table_holds_the_imports_sorted)
 {
     CHECK_EQ(rl_orbis_hle_count, sizeof g_imports / sizeof g_imports[0]);
-    CHECK_EQ(rl_orbis_hle_count, 45);
     for (size_t i = 0; i < rl_orbis_hle_count; i++) {
         CHECK(rl_orbis_hle_table[i].fn != NULL);
         if (i)
@@ -70,6 +70,55 @@ TEST(orbis_the_nid_table_holds_the_imports_sorted)
     for (size_t i = 0; i < sizeof g_imports / sizeof g_imports[0]; i++)
         CHECK(table_nid(g_imports[i]) != 0);
     CHECK(rl_orbis_hle_find(0x1122334455667788ull) == NULL);
+}
+
+TEST(orbis_user_service_reports_one_local_login)
+{
+    const char *const names[] = {
+        "sceUserServiceInitialize", "sceUserServiceGetInitialUser", "sceUserServiceGetLoginUserIdList",
+        "sceUserServiceGetEvent", "sceUserServiceTerminate"
+    };
+    const rl_orbis_hle *h[sizeof names / sizeof names[0]];
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+        h[i] = rl_orbis_hle_find(table_nid(names[i]));
+        CHECK(h[i] != NULL);
+        CHECK(!strcmp(h[i]->name, names[i]));
+    }
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    uint32_t words[] = { 0xaaaaaaaa, 0xaaaaaaaa, 0xaaaaaaaa, 0xaaaaaaaa, 0xaaaaaaaa };
+    CHECK(rl_orbis_write(DATA, words, sizeof words));
+    rl_orbis_call k = { .a = { DATA } };
+    CHECK_EQ(h[1]->fn(&k), 0x80960002u);
+    CHECK_EQ(h[2]->fn(&k), 0x80960002u);
+    CHECK_EQ(h[3]->fn(&k), 0x80960002u);
+    CHECK_EQ(h[4]->fn(&k), 0x80960002u);
+    CHECK_EQ(h[0]->fn(&k), 0x80960005u);
+    k.a[0] = 0;
+    CHECK_EQ(h[0]->fn(&k), 0);
+    CHECK_EQ(h[0]->fn(&k), 0x80960003u);
+    k.a[0] = DATA;
+    CHECK_EQ(h[3]->fn(&k), 0x80960007u);
+    CHECK(rl_orbis_read(DATA, words, sizeof words));
+    for (size_t i = 0; i < sizeof words / sizeof words[0]; i++)
+        CHECK_EQ(words[i], 0xaaaaaaaau);
+    CHECK_EQ(h[1]->fn(&k), 0);
+    CHECK(rl_orbis_read(DATA, words, sizeof words));
+    CHECK_EQ(words[0], 1);
+    CHECK_EQ(words[1], 0xaaaaaaaau);
+    CHECK_EQ(h[2]->fn(&k), 0);
+    CHECK(rl_orbis_read(DATA, words, sizeof words));
+    CHECK_EQ(words[0], 1);
+    CHECK_EQ(words[1], UINT32_MAX);
+    CHECK_EQ(words[2], UINT32_MAX);
+    CHECK_EQ(words[3], UINT32_MAX);
+    CHECK_EQ(words[4], 0xaaaaaaaau);
+    CHECK_EQ(h[4]->fn(&k), 0);
+    CHECK_EQ(h[2]->fn(&k), 0x80960002u);
+    const uint32_t priority = 0x2ff;
+    CHECK(rl_orbis_write(DATA, &priority, sizeof priority));
+    CHECK_EQ(h[0]->fn(&k), 0);
+    CHECK_EQ(h[4]->fn(&k), 0);
 }
 
 TEST(orbis_jaguar_cpuid_hides_avx2_bmi2_adx_sha_and_xsavec)

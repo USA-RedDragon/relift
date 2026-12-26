@@ -4464,6 +4464,11 @@ sceKernelStat	orbdata
 sceKernelUnlink	orbdata
 sceKernelUsleep	relift
 sceRandomGetRandomNumber	orbdata
+sceUserServiceGetEvent	relift
+sceUserServiceGetInitialUser	relift
+sceUserServiceGetLoginUserIdList	relift
+sceUserServiceInitialize	relift
+sceUserServiceTerminate	relift
 sched_getaffinity	freebsd
 sched_setaffinity	freebsd
 sched_yield	relift

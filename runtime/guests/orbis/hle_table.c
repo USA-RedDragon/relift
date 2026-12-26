@@ -6,6 +6,7 @@
 
 const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x04f13db3dbd0417aull, "mmap", h_mmap },
+    { 0x09d5a9d281d61abdull, "sceUserServiceGetInitialUser", h_sceUserServiceGetInitialUser },
     { 0x12098ba3a11682caull, "pthread_rwlock_unlock", h_pthread_rwlock_unlock },
     { 0x128b51f1adc049feull, "pthread_self", h_pthread_self },
     { 0x171559a81000ee4bull, "_write", h__write },
@@ -23,9 +24,12 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x678428b15b80b00dull, "pthread_once", h_pthread_once },
     { 0x68f732a6d6ce899bull, "sigprocmask", h_sigprocmask },
     { 0x6d8fcf3ba261ce14ull, "close", h_close },
+    { 0x6f01634be6d7f660ull, "sceUserServiceTerminate", h_sceUserServiceTerminate },
     { 0x7501d612c26da04eull, "pthread_mutexattr_init", h_pthread_mutexattr_init },
+    { 0x7cf87298a36f2bf0ull, "sceUserServiceGetLoginUserIdList", h_sceUserServiceGetLoginUserIdList },
     { 0x87d09c3f7274a153ull, "pthread_join", h_pthread_join },
     { 0x8868ecaf5580b48dull, "pthread_rwlock_rdlock", h_pthread_rwlock_rdlock },
+    { 0x8f760cbb531534daull, "sceUserServiceInitialize", h_sceUserServiceInitialize },
     { 0x92eec3e2ad58f4f2ull, "poll", h_poll },
     { 0x96d09f686af62461ull, "pthread_mutex_destroy", h_pthread_mutex_destroy },
     { 0x9839a030e19552a8ull, "pthread_mutexattr_settype", h_pthread_mutexattr_settype },
@@ -37,6 +41,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xb6d1cd7d4faa0c15ull, "pthread_mutex_init", h_pthread_mutex_init },
     { 0xc16fa4db57266f04ull, "_ioctl", h__ioctl },
     { 0xc2e0aba081a3b768ull, "open", h_open },
+    { 0xc87d7b43a356b558ull, "sceUserServiceGetEvent", h_sceUserServiceGetEvent },
     { 0xc92f14d931827b50ull, "nanosleep", h_nanosleep },
     { 0xd2dd3f33140dc0aeull, "raise", h_raise },
     { 0xd3f297692ef4c72eull, "pthread_getspecific", h_pthread_getspecific },
@@ -52,4 +57,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xf94d51e16b57be87ull, "pthread_detach", h_pthread_detach },
 };
 
-const size_t rl_orbis_hle_count = 45;
+const size_t rl_orbis_hle_count = 50;

@@ -19,6 +19,7 @@
 #include "compute.h"
 #include <relift/finish.h>
 #include "hle_handlers.h"
+#include "user_service.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -37,7 +38,7 @@ static size_t g_nbound;
 static const rl_orbis_program *g_agc;
 static pthread_mutex_t g_submit = PTHREAD_MUTEX_INITIALIZER;
 
-static bool accessible(uint64_t addr, size_t n, uint32_t perm)
+bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm)
 {
     if (!rl_orbis_mapped(addr, n))
         return false;
@@ -52,12 +53,12 @@ static bool accessible(uint64_t addr, size_t n, uint32_t perm)
 
 static bool agc_read(uint64_t addr, void *dst, size_t n)
 {
-    return accessible(addr, n, RL_VM_R) && rl_orbis_read(addr, dst, n);
+    return rl_orbis_guest_accessible(addr, n, RL_VM_R) && rl_orbis_read(addr, dst, n);
 }
 
 static bool agc_write(uint64_t addr, const void *src, size_t n)
 {
-    return accessible(addr, n, RL_VM_W) && rl_orbis_write(addr, src, n);
+    return rl_orbis_guest_accessible(addr, n, RL_VM_W) && rl_orbis_write(addr, src, n);
 }
 
 static _Noreturn void shader_miss(const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d, const char *reason)
@@ -94,7 +95,7 @@ static bool agc_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_d
     const char *reason = rl_orbis_compute_bind(&bound_kernel, p);
     if (reason)
         shader_miss(p, d, reason);
-    if (kernel->raw_buffer && !accessible(bound_kernel.base, kernel->bytes, RL_VM_R | RL_VM_W))
+    if (kernel->raw_buffer && !rl_orbis_guest_accessible(bound_kernel.base, kernel->bytes, RL_VM_R | RL_VM_W))
         shader_miss(p, d, "V# base is not accessible");
     return rl_orbis_compute_dispatch(&bound_kernel, p, d);
 }
@@ -117,7 +118,7 @@ uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
         rl_orbis_stop("orbis-agc", "unsupported DCB dword count %u", count);
     if (record[12])
         rl_orbis_stop("orbis-agc", "unsupported DCB flags %#x", record[12]);
-    if ((addr & 3) || !accessible(addr, count * 4, RL_VM_R))
+    if ((addr & 3) || !rl_orbis_guest_accessible(addr, count * 4, RL_VM_R))
         rl_orbis_stop("orbis-agc", "unaligned or unreadable command buffer at %#" PRIx64, addr);
     pthread_mutex_lock(&g_submit);
     if (!g_agc)
@@ -222,6 +223,9 @@ int rl_orbis_bind_imports(const rl_orbis_import *imports, size_t count)
         g_bound[i].hle = rl_orbis_hle_find(imports[i].nid);
         if (g_bound[i].hle && g_bound[i].hle->fn == h_sceAgcDriverSubmitDcb &&
             (!g_agc || !imports[i].library || strcmp(imports[i].library, "libSceAgcDriver")))
+            g_bound[i].hle = NULL;
+        if (g_bound[i].hle && !strncmp(g_bound[i].hle->name, "sceUserService", sizeof "sceUserService" - 1) &&
+            (!g_agc || !imports[i].library || strcmp(imports[i].library, "libSceUserService")))
             g_bound[i].hle = NULL;
         g_nbound = i + 1;
         uint64_t stub = rl_orbis_stub_address(i);
@@ -427,5 +431,6 @@ int rl_orbis_run(const rl_orbis_program *p)
     g_agc = NULL;
     pthread_mutex_unlock(&g_submit);
     rl_orbis_fs_reset();
+    rl_orbis_user_service_reset();
     return r;
 }
