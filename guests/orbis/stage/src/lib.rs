@@ -237,7 +237,15 @@ fn build(
         write_if_changed(&out.join(&file), &s.bytes)?;
         data.push_str(&blob_c(&format!("orbis_seg{i}"), &file, &s.bytes));
     }
-    let prog = program_c(&program, &title, app.as_deref(), &segs, &imports, &units)?;
+    let prog = program_c(
+        &program,
+        &companions,
+        &title,
+        app.as_deref(),
+        &segs,
+        &imports,
+        &units,
+    )?;
     let mut doc = tk.info();
     doc.identity.platform = STAGE.key.into();
     doc.identity.names = [("default".to_owned(), title.clone())]
@@ -332,6 +340,7 @@ fn optional(value: Option<&str>) -> String {
 
 fn program_c(
     p: &Program,
+    companions: &[Program],
     title: &str,
     app: Option<&str>,
     segs: &[Segment],
@@ -398,7 +407,7 @@ extern int relift_info_main(void);
         c.push_str("};\n");
         "imports"
     };
-    let (kernels, count) = shaders::emit(p, &mut c)?;
+    let (kernels, count) = shaders::emit(p, companions, &mut c)?;
     c.push_str(
         r#"int main(int argc, char **argv)
 {

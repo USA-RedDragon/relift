@@ -309,11 +309,7 @@ fn referenced(p: &Program, loads: &[(u64, &[u8])], catalog: &mut Catalog) {
     }
 }
 
-fn discover(p: &Program) -> Result<Catalog, BoxError> {
-    let mut catalog = Catalog::new();
-    if !p.ps5 {
-        return Ok(catalog);
-    }
+fn discover(p: &Program, catalog: &mut Catalog) -> Result<(), BoxError> {
     let mut loads = Vec::new();
     for s in &p.elf.segments {
         if matches!(s.kind, elf::PT_LOAD | elf::PT_SCE_RELRO) && s.filesz != 0 {
@@ -327,7 +323,7 @@ fn discover(p: &Program) -> Result<Catalog, BoxError> {
             loads.push((addr, data));
         }
     }
-    referenced(p, &loads, &mut catalog);
+    referenced(p, &loads, catalog);
     let mut entries = BTreeSet::new();
     let mut seen = BTreeSet::new();
     for &(_, data) in &loads {
@@ -350,16 +346,25 @@ fn discover(p: &Program) -> Result<Catalog, BoxError> {
     }
     for (pc, users, mode) in entries {
         if let Some(data) = at(&loads, pc)
-            && let Err(e) = add(&mut catalog, pc, data, users, mode)
+            && let Err(e) = add(catalog, pc, data, users, mode)
         {
             eprintln!("warning: PS5 gfx10.3 compute at {pc:#x} omitted: {e}");
         }
     }
-    Ok(catalog)
+    Ok(())
 }
 
-pub(super) fn emit(p: &Program, c: &mut String) -> Result<(&'static str, usize), BoxError> {
-    let catalog = discover(p)?;
+pub(super) fn emit(
+    p: &Program,
+    companions: &[Program],
+    c: &mut String,
+) -> Result<(&'static str, usize), BoxError> {
+    let mut catalog = Catalog::new();
+    if p.ps5 {
+        for image in std::iter::once(p).chain(companions) {
+            discover(image, &mut catalog)?;
+        }
+    }
     if catalog.is_empty() {
         return Ok(("NULL", 0));
     }

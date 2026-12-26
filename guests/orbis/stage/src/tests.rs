@@ -16,6 +16,7 @@ fn the_container_selects_the_cpu_and_gpu_together() {
         let p = Program::parse(&bytes).unwrap();
         let text = program_c(
             &p,
+            &[],
             "sample",
             None,
             &segments(&p).unwrap(),

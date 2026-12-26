@@ -4,12 +4,18 @@ fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
     let base = (synth::BASE * 2) as u32;
     let buffer = name.starts_with("buffer");
     let mixed = name == "mixed";
-    let paired = name.starts_with("paired");
+    let companion = name == "companion";
+    let paired = name.starts_with("paired") || companion;
+    let shader_base = if companion {
+        base + 0x4000 + synth::BASE as u32
+    } else {
+        base
+    };
     let mut code = Vec::new();
     if paired {
         for (offset, value) in [
             (0x80, base + 0x100),
-            (0x128, (base + 0x200) >> 8),
+            (0x128, (shader_base + 0x200) >> 8),
             (0x154, 0xc0031502),
         ] {
             code.extend([0xc7, 0x04, 0x25]);
@@ -144,7 +150,10 @@ fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
         code.extend(0xbf921234_u32.to_le_bytes());
         code.extend(0xbf810000_u32.to_le_bytes());
     }
-    if paired {
+    if companion {
+        code.truncate(0x200);
+    }
+    if paired && !companion {
         code.resize(0x340, 0);
         code.extend(*b"1234\x18\0\0\0");
         code.resize(0x360, 0);
@@ -193,7 +202,7 @@ fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
         },
         if name == "paired_unlinked" {
             &[(0x300, 0x340)]
-        } else if paired {
+        } else if paired && !companion {
             &[(0x300, 0x340), (0x308, 0x200)]
         } else {
             &[]
@@ -206,6 +215,7 @@ fn gfx10_compute() {
     let root = tiny::scratch("orbis-compute");
     let cache = root.join("cache");
     for (name, first, change, warning) in [
+        ("companion", 0x7e080202, false, ""),
         ("buffer", 0, false, ""),
         ("buffer_base", 0, false, ""),
         ("buffer_stride", 0, false, ""),
@@ -227,8 +237,40 @@ fn gfx10_compute() {
     ] {
         let project = root.join(name);
         std::fs::create_dir_all(&project).unwrap();
-        let input = root.join("eboot.bin");
-        relift_cache::write_if_changed(&input, &compute_image(first, change, name)).unwrap();
+        let input = if name == "companion" {
+            let app = root.join("app");
+            let modules = app.join("sce_module");
+            std::fs::create_dir_all(&modules).unwrap();
+            let fixture = compute_image(first, false, "paired");
+            let offset = relift_orbis_formats::SonyElf::parse(&fixture)
+                .unwrap()
+                .segment(relift_orbis_formats::elf::PT_LOAD)
+                .unwrap()
+                .offset as usize;
+            let mut code = vec![0xc3; 0x200];
+            code.extend_from_slice(&fixture[offset + 0x200..offset + 0x400]);
+            let module = synth::build_with_pointers(
+                &Spec {
+                    code,
+                    e_type: relift_orbis_formats::elf::ET_SCE_DYNAMIC,
+                    module: ("compute_lib".into(), 4),
+                    sdk_version: None,
+                    ..Spec::default()
+                },
+                &[(0x300, 0x340), (0x308, 0x200)],
+            );
+            relift_cache::write_if_changed(&modules.join("compute.sprx"), &module).unwrap();
+            relift_cache::write_if_changed(
+                &app.join("eboot.bin"),
+                &compute_image(first, change, name),
+            )
+            .unwrap();
+            app
+        } else {
+            let input = root.join("eboot.bin");
+            relift_cache::write_if_changed(&input, &compute_image(first, change, name)).unwrap();
+            input
+        };
         for args in [
             vec!["import", input.to_str().unwrap()],
             vec!["build"],
