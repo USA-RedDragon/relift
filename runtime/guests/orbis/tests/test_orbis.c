@@ -393,6 +393,10 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                     expected = x % 2 ? 0x3C003C00 : 0x38003C00;
                 if (kind == 5)
                     expected = x % 2 ? 0xFFFFFFFF : 0x1234FFFF;
+                if (kind == 7)
+                    expected = x % 2 ? 0x00078000 : 0xFFFF0000;
+                if (kind == 8)
+                    expected = x % 2 ? 0x00077FFF : 0xFFFF8000;
                 if (value != (x < (kind >= 3 ? 32 : 16) ? expected : 0))
                     done = false;
             }
@@ -1129,6 +1133,7 @@ TEST(orbis_gfx10_submit_dcb_import)
 TEST(orbis_gfx10_submit_graphics)
 {
 #include "graphics_spv.inc"
+#include "integer_spv.inc"
     static const uint32_t vs[] = {
         0x36020081, 0x2c040081, 0x4c020280, 0x4c040480, 0x360202ff, 0xffc00000, 0x360404ff, 0xffc00000,
         0x3a0202f3, 0x3a0404f3, 0x7e060280, 0x7e0802f2, 0xf80008cf, 0x04030201, 0xbf810000,
@@ -1246,10 +1251,17 @@ TEST(orbis_gfx10_submit_graphics)
         tail[sizeof unused + 12] ^= 1;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
     }
-    for (unsigned fmt = 4; fmt <= 5; fmt++) {
+    static const unsigned types[] = { 7, 0, 1, 4, 5 };
+    for (unsigned fmt = 4; fmt <= 8; fmt++) {
+        if (fmt == 6)
+            continue;
+        if (fmt >= 7) {
+            stages[1].spv = fmt == 7 ? PixelUint : PixelSint;
+            stages[1].spv_bytes = fmt == 7 ? sizeof PixelUint : sizeof PixelSint;
+        }
         float green = fmt == 4 ? 0.5f : 0x1234 / 65535.0f;
         uint32_t target[] = {
-            0xC0026900, 0x8E, 15, 15, 0xC0016900, 0x31C, (fmt == 4 ? 7 << 8 : 0) | (12 << 2),
+            0xC0026900, 0x8E, 15, 15, 0xC0016900, 0x31C, (fmt >= 7 ? 7 << 16 : 0) | (types[fmt - 4] << 8) | (12 << 2),
             0xC0017600, 0x0D, 0,
         };
         memcpy(target + 9, &green, 4);
@@ -1261,7 +1273,7 @@ TEST(orbis_gfx10_submit_graphics)
         tail[4 * 6] = fmt;
         stages[1].color_format = fmt;
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-        tail[sizeof unused + 25] ^= 7;
+        tail[sizeof unused + 25] ^= fmt >= 7 ? 1 : 7;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_SHADER_COL_FORMAT"));
     }
 }

@@ -280,6 +280,8 @@ static bool color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     case (7 << 8) | (11 << 2): c->format = RL_ORBIS_RG32F; break;
     case (7 << 8) | (12 << 2): c->format = RL_ORBIS_RGBA16F; break;
     case 12 << 2: c->format = RL_ORBIS_RGBA16_UNORM; break;
+    case (7 << 16) | (4 << 8) | (12 << 2): c->format = RL_ORBIS_RGBA16_UINT; break;
+    case (7 << 16) | (5 << 8) | (12 << 2): c->format = RL_ORBIS_RGBA16_SINT; break;
     default:
         if ((info & 0xFF) != (10 << 2) || (type != 0 && type != 6) || swap > 1 || (info & ~0x21FFFu))
             return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO format or control %#x", i, info);

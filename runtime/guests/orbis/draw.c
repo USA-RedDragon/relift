@@ -144,6 +144,8 @@ static bool target(draw_job *j, const rl_orbis_pm4_draw *d)
     case RL_ORBIS_RG32F: fmt = VK_FORMAT_R32G32_SFLOAT; break;
     case RL_ORBIS_RGBA16F: fmt = VK_FORMAT_R16G16B16A16_SFLOAT; break;
     case RL_ORBIS_RGBA16_UNORM: fmt = VK_FORMAT_R16G16B16A16_UNORM; break;
+    case RL_ORBIS_RGBA16_UINT: fmt = VK_FORMAT_R16G16B16A16_UINT; break;
+    case RL_ORBIS_RGBA16_SINT: fmt = VK_FORMAT_R16G16B16A16_SINT; break;
     }
     VkFormat z = d->depth.image.bytes_per_pixel == 2 ? VK_FORMAT_D16_UNORM : VK_FORMAT_D32_SFLOAT;
     if (!create_image(j, a, 0, fmt) || (d->depth.test && !create_image(j, &d->depth.image, 1, z)))
@@ -460,6 +462,8 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     case RL_ORBIS_RG32F: match = format == 2 && mask == 3; break;
     case RL_ORBIS_RGBA16F: match = format == 4 && mask == 15; break;
     case RL_ORBIS_RGBA16_UNORM: match = format == 5 && mask == 15; break;
+    case RL_ORBIS_RGBA16_UINT: match = format == 7 && mask == 15; break;
+    case RL_ORBIS_RGBA16_SINT: match = format == 8 && mask == 15; break;
     }
     if (!match)
         return rl_orbis_pm4_fail(p, k, "unsupported SPI_SHADER_COL_FORMAT %#x or CB_SHADER_MASK %#x for target", format, mask);
