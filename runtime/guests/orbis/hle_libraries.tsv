@@ -3,6 +3,7 @@ sceAudioOutClose	libSceAudioOut	both
 sceAudioOutOpen	libSceAudioOut	both
 sceAudioOutOutput	libSceAudioOut	both
 sceAudioOutSetVolume	libSceAudioOut	both
+sceSystemServiceGetStatus	libSceSystemService	ps5
 sceUserServiceGetEvent	libSceUserService	ps5
 sceUserServiceGetInitialUser	libSceUserService	ps5
 sceUserServiceGetLoginUserIdList	libSceUserService	ps5

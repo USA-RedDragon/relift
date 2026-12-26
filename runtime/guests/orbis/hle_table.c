@@ -60,6 +60,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x9aa74da2bac1fa02ull, "scePthreadRwlockWrlock", h_scePthreadRwlockWrlock, NULL, RL_ORBIS_HLE_BOTH },
     { 0x9ec628351cb0c0d8ull, "scePthreadAttrInit", h_scePthreadAttrInit, NULL, RL_ORBIS_HLE_BOTH },
     { 0xa27358f41ca7fd6full, "scePthreadJoin", h_scePthreadJoin, NULL, RL_ORBIS_HLE_BOTH },
+    { 0xacfa3ab55f03f5b3ull, "sceSystemServiceGetStatus", h_sceSystemServiceGetStatus, "libSceSystemService", RL_ORBIS_HLE_PS5 },
     { 0xb08951bd0aac3766ull, "pthread_rwlock_wrlock", h_pthread_rwlock_wrlock, NULL, RL_ORBIS_HLE_BOTH },
     { 0xb2658492d8b2c86dull, "scePthreadMutexattrDestroy", h_scePthreadMutexattrDestroy, NULL, RL_ORBIS_HLE_BOTH },
     { 0xb35fffb84f66045cull, "sceAudioOutClose", h_sceAudioOutClose, "libSceAudioOut", RL_ORBIS_HLE_BOTH },
@@ -92,4 +93,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xf94d51e16b57be87ull, "pthread_detach", h_pthread_detach, NULL, RL_ORBIS_HLE_BOTH },
 };
 
-const size_t rl_orbis_hle_count = 85;
+const size_t rl_orbis_hle_count = 86;

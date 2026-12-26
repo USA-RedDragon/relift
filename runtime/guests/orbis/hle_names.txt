@@ -83,3 +83,4 @@ sceAudioOutOpen
 sceAudioOutOutput
 sceAudioOutClose
 sceAudioOutSetVolume
+sceSystemServiceGetStatus

@@ -81,6 +81,7 @@ uint64_t h_scePthreadRwlockUnlock(rl_orbis_call *k);
 uint64_t h_scePthreadRwlockWrlock(rl_orbis_call *k);
 uint64_t h_scePthreadSelf(rl_orbis_call *k);
 uint64_t h_scePthreadYield(rl_orbis_call *k);
+uint64_t h_sceSystemServiceGetStatus(rl_orbis_call *k);
 uint64_t h_sceUserServiceGetEvent(rl_orbis_call *k);
 uint64_t h_sceUserServiceGetInitialUser(rl_orbis_call *k);
 uint64_t h_sceUserServiceGetLoginUserIdList(rl_orbis_call *k);

@@ -39,6 +39,7 @@ static uint64_t table_nid(const char *name)
 static const char *const g_imports[] = {
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
     "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent", "sceVideoOutClose", "sceVideoOutOpen",
+    "sceSystemServiceGetStatus",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
     "pthread_setspecific", "pthread_equal", "pthread_mutex_unlock", "pthread_cond_timedwait", "poll", "pthread_rwlock_unlock",
@@ -148,6 +149,24 @@ TEST(orbis_user_service_reports_one_local_login)
     CHECK_EQ(words[1], 1);
     CHECK_EQ(h[3]->fn(&k), 0x80960007u);
     CHECK_EQ(h[4]->fn(&k), 0);
+}
+
+TEST(orbis_system_service_status_writes_the_ps5_record)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(table_nid("sceSystemServiceGetStatus"));
+    CHECK(h != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    uint8_t bytes[138];
+    memset(bytes, 0xa5, sizeof bytes);
+    CHECK(rl_orbis_write(DATA, bytes, sizeof bytes));
+    rl_orbis_call k = { .a = { DATA + 1 } };
+    CHECK_EQ(h->fn(&k), 0);
+    CHECK(rl_orbis_read(DATA, bytes, sizeof bytes));
+    CHECK_EQ(bytes[0], 0xa5u);
+    for (size_t i = 1; i <= 136; i++)
+        CHECK_EQ(bytes[i], 0);
+    CHECK_EQ(bytes[137], 0xa5u);
 }
 
 TEST(orbis_jaguar_cpuid_hides_avx2_bmi2_adx_sha_and_xsavec)

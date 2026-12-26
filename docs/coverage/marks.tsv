@@ -360,6 +360,7 @@ runtime/guests/orbis/kernel.c	coverage	orbis/syscalls	1 73 75 240 331 340 416 47
 runtime/guests/orbis/fs.c	coverage	ps5/syscalls	4 5 6 54 121 189 209 478
 runtime/guests/orbis/kernel.c	coverage	ps5/syscalls	1 73 75 240 331 340 416 477
 runtime/guests/orbis/audio_out.c	coverage	ps5/libraries	libSceAudioOut
+runtime/guests/orbis/system_service.c	coverage	ps5/libraries	libSceSystemService
 runtime/guests/pc98/machine.c	coverage	pc98/hardware	pic.master.cmd pic.master.data pic.slave.cmd pic.slave.data
 runtime/guests/pc98/machine.c	coverage	pc98/hardware	nmi.disable nmi.enable a20.f2 a20.f6 rtc.latch22
 runtime/guests/pc98/machine.c	coverage	pc98/hardware	pit.counter0 pit.counter1 pit.counter2 pit.control
