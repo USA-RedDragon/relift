@@ -555,7 +555,7 @@ const CHARTERS: &[Charter] = &[
         member: "relift-gpu-amdgpu",
         why: "AMD GCN and RDNA shader microcode, one crate with the generation in the type: ISA tables generated from a neutral table (RDNA 2 from AMD's MIT machine-readable ISA XML), a table-driven decoder and a disassembler in LLVM's spelling checked against llvm-mc known answers, and lowering of RDNA 2 compute programs to SPIR-V with relift-gpu-nv's module builder; its tests run the programs on relift-gpu-spvi; no guest runtime calls it yet",
         normal: &["relift-gpu-nv"],
-        dev: &["relift-gpu-spvi", "relift-proc"],
+        dev: &["relift-cache", "relift-gpu-spvi", "relift-proc"],
         build: NONE,
     },
     Charter {
