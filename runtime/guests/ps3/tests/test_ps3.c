@@ -712,3 +712,26 @@ TEST(ps3_a_named_rsx_stop_ends_the_process_while_a_ppu_thread_spins)
     check_stop_report(rsx_stop_while_spinning, "ps3", "RSX: channel method 0x0080 (data 0x00005555) is not modelled");
     CHECK(rl_clock_ns() - t0 < 10ull * 1000000000ull);
 }
+
+/** @brief A 3-word inline transfer padded to 4 words, as librsx sends a float3 constant: the pad word lies outside the
+ * 3x1 image and writes nothing (it must not land a row further on). */
+TEST(ps3_the_rsx_image_from_cpu_drops_words_past_its_image)
+{
+    rsx_up();
+    rl_ps3_st32(0x30003000u, 0xC0FFEEu);
+    rl_ps3_st32(0x3000200cu, 0xBEEFu);
+    const uint32_t w[] = {
+        (1u << 18) | (3u << 13) | 0x184u, 0xFEED0001u,
+        (1u << 18) | (3u << 13) | 0x188u, 0xFEED0001u,
+        (1u << 18) | (3u << 13) | 0x30cu, 0x2000u,
+        (2u << 18) | (3u << 13) | 0x300u, 0x0bu, 0x10001000u,
+        (3u << 18) | (5u << 13) | 0x304u, 0u, (1u << 16) | 3u, (1u << 16) | 3u,
+        (4u << 18) | (5u << 13) | 0x400u, 0x11111111u, 0x22222222u, 0x33333333u, 0u,
+    };
+    rsx_run(0x1000, w, sizeof w / sizeof w[0]);
+    CHECK_EQ(rl_ps3_ld32(0x30002000u), 0x11111111u);
+    CHECK_EQ(rl_ps3_ld32(0x30002008u), 0x33333333u);
+    CHECK_EQ(rl_ps3_ld32(0x3000200cu), 0xBEEFu);
+    CHECK_EQ(rl_ps3_ld32(0x30003000u), 0xC0FFEEu);
+    rl_ps3_rsx_reset();
+}

@@ -586,9 +586,11 @@ static bool method_2d(uint32_t subch, uint32_t m, uint32_t data)
             stop("RSX: image from CPU into a 2D surface of format 0x%x (only Y32 0xb and A8R8G8B8 0xa)", fmt);
             return false;
         }
-        uint32_t w = s[0x30c / 4] & 0xFFFFu, i = g_rsx.sifc_word++;
+        uint32_t w = s[0x30c / 4] & 0xFFFFu, h = s[0x30c / 4] >> 16, i = g_rsx.sifc_word++;
         if (!w)
             w = 1;
+        if (i >= w * (h ? h : 1u))
+            return true;
         uint32_t x = (s[0x304 / 4] & 0xFFFFu) + i % w, y = (s[0x304 / 4] >> 16) + i / w, ea = 0;
         uint32_t off = surf[0x30c / 4] + y * (surf[0x304 / 4] & 0xFFFFu) + x * 4u;
         if (!surface_address(surf[0x188 / 4], off, 4, &ea)) {
