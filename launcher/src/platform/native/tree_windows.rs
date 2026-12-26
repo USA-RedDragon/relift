@@ -28,7 +28,6 @@ use windows_sys::Win32::System::Threading::{
 pub(super) struct Tree {
     job: OwnedHandle,
     suspended: HashMap<u32, OwnedHandle>,
-    held: bool,
 }
 
 pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, Tree)> {
@@ -129,7 +128,6 @@ impl Tree {
         Ok(Self {
             job,
             suspended: HashMap::new(),
-            held: false,
         })
     }
 
@@ -224,12 +222,8 @@ impl Tree {
 
     pub(super) fn pause(&mut self, paused: bool) -> bool {
         if paused {
-            if !self.held {
-                self.held = self.suspend_pass().unwrap_or(false);
-            }
-            self.held
+            self.suspend_pass().unwrap_or(false)
         } else {
-            self.held = false;
             self.suspended.retain(|_, handle| {
                 !exited(handle) && unsafe { ResumeThread(handle.as_raw_handle()) } == u32::MAX
             });
@@ -254,5 +248,72 @@ impl Tree {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Stdio;
+    use std::time::Instant;
+
+    #[test]
+    fn late_job_member_is_suspended_without_taking_its_initial_suspend_count() {
+        let (mut root, mut tree) = spawn(
+            Command::new("cmd.exe")
+                .args(["/d", "/c", "pause"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null()),
+        )
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !tree.pause(true) {
+            assert!(Instant::now() < deadline, "initial pause did not settle");
+            thread::sleep(Duration::from_millis(10));
+        }
+        let mut late = Command::new("cmd.exe")
+            .args(["/d", "/c", "exit 0"])
+            .creation_flags(CREATE_SUSPENDED)
+            .spawn()
+            .unwrap();
+        if unsafe { AssignProcessToJobObject(tree.job.as_raw_handle(), late.as_raw_handle()) } == 0
+        {
+            let error = io::Error::last_os_error();
+            let _ = late.kill();
+            let _ = late.wait();
+            panic!("assign late fixture: {error}");
+        }
+        let mut initial = None;
+        thread_snapshot(|entry| {
+            if entry.th32OwnerProcessID == late.id() {
+                initial = open_handle(unsafe {
+                    OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID)
+                })?;
+                return Ok(false);
+            }
+            Ok(true)
+        })
+        .unwrap();
+        let initial = initial.unwrap();
+        assert!(
+            !tree.pause(true),
+            "a new job member must trigger another pass"
+        );
+        assert!(tree.pause(true), "the newly suspended member must settle");
+        assert_eq!(unsafe { SuspendThread(initial.as_raw_handle()) }, 2);
+        assert_eq!(unsafe { ResumeThread(initial.as_raw_handle()) }, 3);
+        assert!(tree.pause(false));
+        assert_eq!(unsafe { ResumeThread(initial.as_raw_handle()) }, 1);
+        assert_eq!(
+            unsafe { WaitForSingleObject(late.as_raw_handle(), 5000) },
+            WAIT_OBJECT_0
+        );
+        assert!(late.wait().unwrap().success());
+        tree.stop();
+        assert_eq!(
+            unsafe { WaitForSingleObject(root.as_raw_handle(), 5000) },
+            WAIT_OBJECT_0
+        );
+        let _ = root.wait().unwrap();
     }
 }
