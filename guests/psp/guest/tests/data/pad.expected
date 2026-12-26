@@ -1,0 +1,48 @@
+cycle 0x00000000
+mode 0x00000000
+bad mode 0x80000107
+bad cycle 0x800001fe
+frame 0x00000001
+  buttons 0x00000000
+  stick 0x00008080
+frame 0x00000008
+  buttons 0x00004000
+  stick 0x00008080
+frame 0x0000000c
+  buttons 0x00000000
+  stick 0x00008080
+frame 0x0000000e
+  buttons 0x00000108
+  stick 0x00008080
+frame 0x00000011
+  buttons 0x00000000
+  stick 0x00008080
+frame 0x00000014
+  buttons 0x00000000
+  stick 0x0000ff80
+frame 0x00000016
+  buttons 0x00000010
+  stick 0x0000ff80
+frame 0x00000018
+  buttons 0x00000000
+  stick 0x0000ff80
+frame 0x0000001a
+  buttons 0x00000000
+  stick 0x00008080
+frame 0x0000001e
+  buttons 0x00000000
+  stick 0x000080ff
+frame 0x00000020
+  buttons 0x00000000
+  stick 0x00008080
+first read 0x00000008
+read waits for one sample 0x00000001
+read after 3 vblanks 0x00000003
+peek 8 0x00000008
+peek 65 0x80000104
+negative buttons 0xffffdfff
+latch samples 0x00000002
+  make 0x00000000
+  break 0x00000000
+  press 0x00002000
+  release 0xffffdfff

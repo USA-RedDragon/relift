@@ -36,10 +36,17 @@ psp-fixup-imports hello.elf
 psp-prxgen hello.elf hello.prx
 ```
 
-`kernel.prx`, `files.prx`, `timeouts.prx`, `alarms.prx`, `callbacks.prx` and `dispatch.prx` are built the same way with
+`frame.c` draws an 8888 and a 565 picture into VRAM with plain stores and
+shows each through a latched `sceDisplaySetFrameBuf`; `tests/run.rs` compares
+the pictures the harness reads back (`RELIFT_PSP_FRAMES`) pixel for pixel.
+`pad.c` prints the pad's samples at each vertical blank while `tests/run.rs`
+holds buttons and the stick through `RELIFT_INPUT_SCRIPT`, then the ring
+buffer and latch reads. Both link `-lpspdisplay -lpspctrl` before `-lpspuser`.
+
+`kernel.prx`, `files.prx`, `timeouts.prx`, `alarms.prx`, `callbacks.prx`, `dispatch.prx`, `frame.prx` and `pad.prx` are built the same way with
 `-fno-builtin -fno-tree-loop-distribute-patterns` added (so the compiler emits
 no calls to the firmware's `strlen` or `memset`), with `kernel.c`, `files.c`,
-`timeouts.c`, `alarms.c`, `callbacks.c` or `dispatch.c` for `hello.c`; `callbacks.prx` also
+`timeouts.c`, `alarms.c`, `callbacks.c`, `dispatch.c`, `frame.c` or `pad.c` for `hello.c`; `callbacks.prx` also
 links `threadman-imports.S` (the SDK's stub libraries have no mutex calls)
 after `callbacks.c`.
 
@@ -52,3 +59,5 @@ SHA-256:
 - `alarms.prx`: `0f17110d5d878cc74dd9d2387e59fc0bc1d050a3eb8d53f65df0841bfa0b6b45`
 - `callbacks.prx`: `0e2d65633fd1176bad8e0162d551c3ebdb9266f56794d330ddb8646bb1db83f2`
 - `dispatch.prx`: `5d985851f0f3e01e91025994e075a49abe7abba8810b6d476047a5bec1d8422a`
+- `frame.prx`: `57d950968c20be5ef90e2cd5cbde24f84aba235d60689004ce7be581c0015d65`
+- `pad.prx`: `76ea96616e1673682530eb9e988120f44a3d491095f513c0c539b59428f97dce`

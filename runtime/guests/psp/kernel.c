@@ -2079,3 +2079,32 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         return false;
     }
 }
+
+int32_t rl_psp_wait_until(rl_psp *m, rl_ctx *c, uint64_t at, bool cb)
+{
+    rl_psp_thread *me = m->cur;
+    if (m->dispatch_off)
+        return (int32_t)PSP_CAN_NOT_WAIT;
+    if (at <= m->now) {
+        if (cb && !me->in_callback)
+            run_callbacks(m, c, me);
+        return 0;
+    }
+    me->waiting = true;
+    me->woken = false;
+    me->wait_type = PSP_WAIT_DELAY;
+    me->wait_id = 0;
+    me->cb_wait = cb;
+    me->deadline = at;
+    for (;;) {
+        if (cb && !me->in_callback)
+            run_callbacks(m, c, me);
+        if (me->woken)
+            break;
+        me->status = PSP_WAITING;
+        reschedule(m);
+    }
+    me->wait_type = PSP_WAIT_NONE;
+    me->woken = false;
+    return me->wait_result;
+}

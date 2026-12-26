@@ -279,4 +279,11 @@ void rl_psp_enter(rl_psp *m);
 /** @brief Advances virtual time by us microseconds and wakes the waits that time out. */
 void rl_psp_tick(rl_psp *m, uint64_t us);
 
+/**
+ * @brief The current thread waits until virtual time at (a CB wait runs its
+ * notified callbacks meanwhile); returns 0, or PSP_CAN_NOT_WAIT while
+ * dispatch is suspended.
+ */
+int32_t rl_psp_wait_until(rl_psp *m, rl_ctx *c, uint64_t at, bool cb);
+
 #endif

@@ -6,7 +6,7 @@
  * kernel.c, the files in io.c. Error codes are the firmware's (pspsdk's
  * pspkerror.h).
  */
-#include "psp_int.h"
+#include "display.h"
 
 #include <stdio.h>
 
@@ -45,7 +45,8 @@ int rl_psp_hle(rl_ctx *c, uint8_t *mem, uint32_t id, uint32_t nid, const char *l
         rl_psp_arm(m);
         return 0;
     default:
-        if (id != RL_PSP_HLE_UNKNOWN && (rl_psp_kernel_hle(m, c, id, &rc) || rl_psp_io_hle(m, c, id, &rc))) {
+        if (id != RL_PSP_HLE_UNKNOWN && (rl_psp_kernel_hle(m, c, id, &rc) || rl_psp_io_hle(m, c, id, &rc) ||
+                                         rl_psp_display_hle(m, c, id, &rc) || rl_psp_ctrl_hle(m, c, id, &rc))) {
             rl_psp_arm(m);
             return rc;
         }

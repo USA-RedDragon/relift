@@ -1,0 +1,24 @@
+setmode 0x00000000
+vblank after setmode 0x00000001
+immediate format change 0x80000107
+misaligned 0x80000103
+stride 480 0x80000104
+latched 8888 0x00000000
+latched 0x04000000 0x00000200 0x00000003
+shown 0x00000000 0x00000200 0x00000003
+foreground 0x00000000
+wait 0x00000000
+shown after vblank 0x04000000 0x00000200 0x00000003
+foreground 0x00000001
+vblank 0x00000001
+hcount 0x00000004
+vcount after 3 waits 0x00000003
+vblank 2 ms later 0x00000000
+waitvblank outside the blank 0x00000001
+waitvblank inside the blank 0x00000000
+latched 565 0x00000000
+shown after vblank 0x04088000 0x00000200 0x00000000
+frames per second (float bits) 0x426fc29f
+mode 0x00000000
+width 0x000001e0
+height 0x00000110
