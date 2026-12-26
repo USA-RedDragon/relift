@@ -2112,6 +2112,8 @@ dependencies = [
  "relift-ngp-stage",
  "relift-objfile",
  "relift-odyssey2-stage",
+ "relift-orbis-formats",
+ "relift-orbis-stage",
  "relift-patch",
  "relift-pce-stage",
  "relift-proc",
@@ -4332,6 +4334,22 @@ version = "0.0.0"
 dependencies = [
  "serde_json",
  "sha1 0.11.0",
+]
+
+[[package]]
+name = "relift-orbis-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-emit",
+ "relift-guest",
+ "relift-info",
+ "relift-orbis",
+ "relift-orbis-formats",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "toml",
 ]
 
 [[package]]

@@ -1,0 +1,405 @@
+//! Native builds of decrypted PS4 and PS5 programs.
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use relift_cache::write_if_changed;
+use relift_guest::{blob::blob_c, c_string};
+use relift_orbis::Program;
+use relift_orbis_formats::{Container, container, elf};
+use relift_progress::{Line, Paint, noun};
+use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
+
+#[cfg(test)]
+mod tests;
+
+pub const STAGE: Stage = Stage {
+    key: "orbis",
+    label: "PlayStation 4 / 5",
+    input: "a decrypted Sony x86-64 ELF, fake SELF or extracted app folder",
+    dev_build: true,
+    package: Package::Never,
+    sysroot: false,
+    commands: false,
+    companion: false,
+    is_input,
+    import: |tk, p, _, ui| import(tk, p, ui),
+    build,
+    run,
+    check_original: Some(|tk| project(tk).map(drop)),
+    wasi: None,
+    wasi_command: false,
+    root_module: None,
+    rom_patches: None,
+    runtime_settings: None,
+    learned_file: None,
+    rom_len: None,
+    system_data: None,
+    program_check: None,
+    mod_includes: None,
+};
+
+const MODULE: &str = "eboot.bin";
+const LAYERS: Layers = Layers {
+    dirs: &["core", "cpus/x64", "guests/orbis"],
+    lifted_inc: &["core/include", "cpus/x64/include"],
+    rt_inc: &[
+        "core/include",
+        "core",
+        "cpus/x64/include",
+        "cpus/x64",
+        "guests/orbis",
+        "gpuapi/vk/gen",
+    ],
+    cache: "orbis-runtime",
+    ..Layers::BASE
+};
+
+fn recognizes(head: &[u8]) -> bool {
+    match container(head) {
+        Container::SelfPs4 | Container::SelfPs5 => true,
+        Container::Elf if head.len() >= 20 && head[4..6] == [2, 1] => {
+            u16::from_le_bytes([head[18], head[19]]) == elf::EM_X86_64
+                && matches!(
+                    u16::from_le_bytes([head[16], head[17]]),
+                    elf::ET_SCE_EXEC | elf::ET_SCE_RELEXEC | elf::ET_SCE_DYNEXEC
+                )
+        }
+        _ => false,
+    }
+}
+
+fn executable(path: &Path) -> PathBuf {
+    if path.is_dir() {
+        path.join(MODULE)
+    } else {
+        path.to_owned()
+    }
+}
+
+fn is_input(path: &Path) -> bool {
+    relift_stage::header::<20>(&executable(path)).is_some_and(|(h, _)| recognizes(&h))
+}
+
+fn parse(bytes: &[u8]) -> Result<Program, BoxError> {
+    let p = Program::parse(bytes)?;
+    if !p.elf.is_sony_type() || p.elf.is_module() {
+        return Err("expected a Sony executable, not a library or ordinary ELF".into());
+    }
+    Ok(p)
+}
+
+fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
+    let bytes = std::fs::read(executable(path))?;
+    let ps5 = parse(&bytes)?.ps5;
+    let out = tk.import_dir(Path::new("."))?;
+    std::fs::create_dir_all(&out)?;
+    write_if_changed(&out.join(MODULE), &bytes)?;
+    let title = path.file_stem().unwrap_or_default().to_string_lossy();
+    let mut game = toml::Table::new();
+    game.insert("guest".into(), STAGE.key.into());
+    game.insert("title".into(), title.as_ref().into());
+    game.insert("import_dir".into(), out.display().to_string().into());
+    game.insert(
+        "rom".into(),
+        relift_stage::canonical(path)?.display().to_string().into(),
+    );
+    game.insert("rom_sha256".into(), relift_stage::sha256_hex(&bytes).into());
+    tk.write_stub(
+        Path::new("relift.toml"),
+        &format!("[game]\n{}", toml::to_string(&game)?),
+    )?;
+    ui.summary(
+        &Line::new()
+            .paint(Paint::Green, "imported")
+            .text(format!(" {title} ({})", if ps5 { "PS5" } else { "PS4" })),
+    );
+    Ok(())
+}
+
+struct Project {
+    program: Program,
+    title: String,
+    app: Option<String>,
+}
+
+fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
+    let manifest = tk.manifest()?;
+    let game = manifest.get("game").ok_or("relift.toml has no [game]")?;
+    let file = tk.cartridge(game, MODULE, None)?;
+    tk.verify(&file, &file.bytes)?;
+    Ok(Project {
+        program: parse(&file.bytes)?,
+        title: game
+            .get("title")
+            .and_then(toml::Value::as_str)
+            .unwrap_or(MODULE)
+            .to_owned(),
+        app: file
+            .source
+            .is_dir()
+            .then(|| file.source.display().to_string()),
+    })
+}
+
+fn build(
+    tk: &mut dyn Toolkit,
+    mods: &[PathBuf],
+    release: bool,
+    ui: &mut Ui,
+) -> Result<Built, BoxError> {
+    if !mods.is_empty() || tk.cross_requested() {
+        return Err("Orbis builds support native targets without mods".into());
+    }
+    let Project {
+        program,
+        title,
+        app,
+    } = project(tk)?;
+    let (name, out) = tk.project_out()?;
+    let cdir = out.join("c");
+    let unit = cdir.join("orbis");
+    std::fs::create_dir_all(&unit)?;
+    ui.title(&format!("relift build: {name} ({title})"));
+    let row = ui.row("lift");
+    let lifted = relift_orbis::lift_ordered(&program, tk.weakly_ordered());
+    let mut notes = String::new();
+    for failure in &lifted.found.unlifted {
+        writeln!(
+            notes,
+            "{:#x}  {:016x}  {}",
+            failure.at, failure.raw, failure.message
+        )?;
+    }
+    write_if_changed(&out.join("unlifted.txt"), notes.as_bytes())?;
+    ui.done(
+        row,
+        Line::new().text(format!(
+            "{}, {} instructions, {} not lifted",
+            noun(lifted.found.layout.functions.len() as u64, "function"),
+            lifted.found.instructions,
+            lifted.found.unlifted.len()
+        )),
+    );
+    let mut files = Vec::new();
+    for f in lifted.output.files {
+        let path = unit.join(&f.name);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        write_if_changed(&path, f.text.as_bytes())?;
+        if f.name.ends_with(".c") {
+            files.push(path);
+        }
+    }
+    write_if_changed(
+        &unit.join(relift_emit::PRELUDE_NAME),
+        relift_emit::PRELUDE.as_bytes(),
+    )?;
+    let segs = segments(&program)?;
+    let mut data = String::new();
+    for (i, s) in segs.iter().enumerate().filter(|(_, s)| !s.bytes.is_empty()) {
+        let file = format!("c/seg{i}.bin");
+        write_if_changed(&out.join(&file), &s.bytes)?;
+        data.push_str(&blob_c(&format!("orbis_seg{i}"), &file, &s.bytes));
+    }
+    let prog = program_c(&program, &title, app.as_deref(), &segs)?;
+    let mut doc = tk.info();
+    doc.identity.platform = STAGE.key.into();
+    doc.identity.names = [("default".to_owned(), title.clone())]
+        .into_iter()
+        .collect();
+    doc.identity.default_language = doc.identity.first_language();
+    doc.save.kind = "none".into();
+    tk.stamp(&mut doc)?;
+    let sources = [
+        cdir.join("data.c"),
+        cdir.join("program.c"),
+        tk.write_info(&cdir, &doc)?,
+    ];
+    write_if_changed(&sources[0], data.as_bytes())?;
+    write_if_changed(&sources[1], prog.as_bytes())?;
+    let screenfx_llvm = tk.compile((&out, &cdir), (&files, &sources), &LAYERS, release, ui)?;
+    let exe = out.join(tk.program());
+    ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
+    Ok(Built {
+        exe,
+        source: PathBuf::new(),
+        title,
+        screenfx_llvm,
+    })
+}
+
+fn run(tk: &mut dyn Toolkit, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
+    let built = build(tk, &[], false, ui)?;
+    Ok(relift_proc::command(&built.exe)
+        .args(args)
+        .status()?
+        .code()
+        .unwrap_or(128))
+}
+struct Segment {
+    addr: u64,
+    size: u64,
+    prot: u32,
+    bytes: Vec<u8>,
+}
+
+fn segments(p: &Program) -> Result<Vec<Segment>, BoxError> {
+    const PAGE: u64 = 0x4000;
+    let mut pages = std::collections::BTreeMap::new();
+    for s in &p.elf.segments {
+        if !matches!(s.kind, elf::PT_LOAD | elf::PT_SCE_RELRO) || s.memsz == 0 {
+            continue;
+        }
+        let addr = s
+            .vaddr
+            .checked_add(p.bias)
+            .ok_or("invalid segment address")?;
+        let end = addr.checked_add(s.memsz).ok_or("invalid segment size")?;
+        let prot = ((s.flags & 4) >> 2) | (s.flags & 2) | ((s.flags & 1) << 2);
+        for page in addr / PAGE..end.div_ceil(PAGE) {
+            *pages.entry(page * PAGE).or_insert(0) |= prot;
+        }
+    }
+    let mut segs: Vec<Segment> = Vec::new();
+    for (addr, prot) in pages {
+        if let Some(last) = segs.last_mut()
+            && last.prot == prot
+            && last.addr + last.size == addr
+        {
+            last.size += PAGE;
+        } else {
+            segs.push(Segment {
+                addr,
+                size: PAGE,
+                prot,
+                bytes: Vec::new(),
+            });
+        }
+    }
+    for s in &mut segs {
+        let start = usize::try_from(s.addr.saturating_sub(p.base))?;
+        let pad = usize::try_from(p.base.saturating_sub(s.addr))?;
+        let count = usize::try_from(s.size)? - pad;
+        let image = &p.image[start..p.image.len().min(start + count)];
+        if let Some(last) = image.iter().rposition(|&b| b != 0) {
+            s.bytes.resize(pad, 0);
+            s.bytes.extend_from_slice(&image[..=last]);
+        }
+    }
+    Ok(segs)
+}
+
+fn optional(value: Option<&str>) -> String {
+    value.map_or_else(|| "NULL".into(), c_string)
+}
+
+fn program_c(
+    p: &Program,
+    title: &str,
+    app: Option<&str>,
+    segs: &[Segment],
+) -> Result<String, BoxError> {
+    let mut c = String::from(
+        r#"#include "orbis.h"
+#include <relift/finish.h>
+#include <string.h>
+extern int relift_info_main(void);
+extern const rl_unit rl_unit_orbis;
+static const rl_unit *const units[] = { &rl_unit_orbis };
+"#,
+    );
+    for (i, s) in segs.iter().enumerate() {
+        if !s.bytes.is_empty() {
+            writeln!(c, "extern const uint8_t orbis_seg{i}[];")?;
+        }
+    }
+    c.push_str("static const rl_orbis_segment segments[] = {\n");
+    let mut lo = u64::MAX;
+    let mut hi = 0;
+    for (i, s) in segs.iter().enumerate() {
+        if s.prot & 4 != 0 {
+            lo = lo.min(s.addr);
+            hi = hi.max(s.addr.checked_add(s.size).ok_or("invalid code range")?);
+        }
+        let data = if s.bytes.is_empty() {
+            "NULL".into()
+        } else {
+            format!("orbis_seg{i}")
+        };
+        writeln!(
+            c,
+            "    {{ {:#x}ull, {:#x}ull, {data}, {}ull, {}u }},",
+            s.addr,
+            s.size,
+            s.bytes.len(),
+            s.prot
+        )?;
+    }
+    c.push_str("};\n");
+    let imports = if p.imports.is_empty() {
+        "NULL"
+    } else {
+        c.push_str("static const rl_orbis_import imports[] = {\n");
+        for imp in &p.imports {
+            writeln!(
+                c,
+                "    {{ {:#x}ull, {:#x}ull, {}, {} }},",
+                imp.slot,
+                imp.nid.nid,
+                optional(imp.library.as_deref()),
+                optional(imp.module.as_deref())
+            )?;
+        }
+        c.push_str("};\n");
+        "imports"
+    };
+    c.push_str(
+        r#"int main(int argc, char **argv)
+{
+    if (argc > 1 && strcmp(argv[1], "--relift-info") == 0)
+        return rl_finish_main(relift_info_main());
+    const rl_orbis_program program = {
+"#,
+    );
+    if let Some(s) = p.elf.segment(elf::PT_TLS) {
+        writeln!(
+            c,
+            "        .tls_init = {:#x}ull, .tls_init_size = {}ull, .tls_size = {}ull, .tls_align = {}ull,",
+            s.vaddr.checked_add(p.bias).ok_or("invalid TLS address")?,
+            s.filesz,
+            s.memsz,
+            s.align
+        )?;
+    }
+    if let Some(s) = p.elf.segment(elf::PT_SCE_PROCPARAM) {
+        writeln!(
+            c,
+            "        .proc_param = {:#x}ull,",
+            s.vaddr
+                .checked_add(p.bias)
+                .ok_or("invalid process parameter address")?
+        )?;
+    }
+    writeln!(
+        c,
+        r#"        .name = {}, .app0 = {},
+        .segments = segments, .segment_count = {}, .entry = {:#x}ull,
+        .imports = {imports}, .import_count = {},
+        .units = units, .unit_count = 1, .code_lo = {lo:#x}ull, .code_hi = {hi:#x}ull,
+        .argc = argc, .argv = (const char *const *)argv,
+        .gfx10 = {},
+        .kernels = NULL, .kernel_count = 0
+    }};
+    return rl_finish_main(rl_orbis_run(&program));
+}}"#,
+        c_string(title),
+        optional(app),
+        segs.len(),
+        p.entry(),
+        p.imports.len(),
+        p.ps5
+    )?;
+    Ok(c)
+}

@@ -67,6 +67,7 @@ relift-gc-stage = { workspace = true }
 relift-gba-stage = { workspace = true }
 relift-ps1-stage = { workspace = true }
 relift-ps3-stage = { workspace = true }
+relift-orbis-stage = { workspace = true }
 relift-ngp-stage = { workspace = true }
 relift-odyssey2-stage = { workspace = true }
 relift-channelf-stage = { workspace = true }
@@ -90,6 +91,7 @@ toml = { workspace = true }
 zstd = { workspace = true }
 
 [dev-dependencies]
+relift-orbis-formats = { workspace = true }
 relift-3ds-formats = { workspace = true }
 relift-gb-formats = { workspace = true }
 relift-n64-formats = { workspace = true }

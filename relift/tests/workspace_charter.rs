@@ -72,8 +72,6 @@ const OWN_FRONTEND: &[&str] = &["cpus/x86/v30mz"];
 /// (`relift-emit-wasm` until a browser build uses it), so the reachability controls skip them; the
 /// absence walks still cover them.
 const STANDALONE: &[&str] = &[
-    "relift-orbis",
-    "relift-orbis-formats",
     "relift-testguest",
     "relift-cpu-arm32",
     "relift-cpu-mips",
@@ -2916,6 +2914,24 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-orbis-stage",
+        why: "the PS4 and PS5 command stage, over the shared Orbis loader and x86-64 lifter",
+        normal: &[
+            "relift-cache",
+            "relift-emit",
+            "relift-guest",
+            "relift-info",
+            "relift-orbis",
+            "relift-orbis-formats",
+            "relift-proc",
+            "relift-progress",
+            "relift-stage",
+            "toml",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-vita-stage",
         why: "the PS Vita stage of the command: import, build and run of a decrypted eboot.bin, ELF or app folder over the stage contract, the guest, its discovery, its formats and the NID names of its imports, with the emitter's prelude and the self-description",
         normal: &[
@@ -3354,6 +3370,7 @@ const CHARTERS: &[Charter] = &[
             "relift-progress",
             "relift-prompts",
             "relift-ps1-stage",
+            "relift-orbis-stage",
             "relift-ps3-stage",
             "relift-sms-stage",
             "relift-stage",
@@ -3401,6 +3418,7 @@ const CHARTERS: &[Charter] = &[
             "relift-n64-formats",
             "relift-nds",
             "relift-nds-formats",
+            "relift-orbis-formats",
             "relift-ps3-formats",
             "relift-sms",
             "relift-sms-formats",
@@ -4466,7 +4484,7 @@ const GUEST_WORD_CEILINGS: &[(&str, usize)] = &[
     ("game_settings/schema_tests.rs", 27),
     ("gamedata.rs", 7),
     ("guest_settings.rs", 19),
-    ("guests.rs", 39),
+    ("guests.rs", 27),
     ("handheld_patch.rs", 6),
     ("hints.rs", 1),
     ("hot.rs", 3),
