@@ -270,6 +270,18 @@ impl Discovered {
         store: Option<&dyn relift_emit::Store>,
         sink: &mut dyn FnMut(relift_emit::File),
     ) -> usize {
+        self.emit_unit(p, ordered, store, "orbis", sink)
+    }
+
+    /// As [`Self::emit_c`], with a distinct C unit name for a companion.
+    pub fn emit_unit(
+        &self,
+        p: &Program,
+        ordered: bool,
+        store: Option<&dyn relift_emit::Store>,
+        unit: &str,
+        sink: &mut dyn FnMut(relift_emit::File),
+    ) -> usize {
         let fe = frontend(p, ordered);
         let outlines: Vec<_> = self.layout.functions.values().collect();
         let heads: Vec<_> = outlines
@@ -317,8 +329,8 @@ impl Discovered {
             });
         };
         let opts = Options {
-            unit_name: "orbis".into(),
-            unit_symbol: "rl_unit_orbis".into(),
+            unit_name: unit.into(),
+            unit_symbol: format!("rl_unit_{unit}"),
             module_base: p.base,
             ..Options::default()
         };

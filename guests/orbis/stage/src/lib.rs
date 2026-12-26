@@ -10,6 +10,7 @@ use relift_orbis_formats::{Container, container, elf};
 use relift_progress::{Line, Paint, noun};
 use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
 
+mod modules;
 mod shaders;
 #[cfg(test)]
 mod tests;
@@ -153,60 +154,90 @@ fn build(
         return Err("Orbis builds support native targets without mods".into());
     }
     let Project {
-        program,
+        mut program,
         title,
         app,
     } = project(tk)?;
+    let (mut companions, encrypted) = match app.as_deref() {
+        Some(path) => modules::load(&program, Path::new(path))?,
+        None => (Vec::new(), 0),
+    };
+    modules::bind(&mut program, &mut companions)?;
     let (name, out) = tk.project_out()?;
     let cdir = out.join("c");
-    let unit = cdir.join("orbis");
-    std::fs::create_dir_all(&unit)?;
     ui.title(&format!("relift build: {name} ({title})"));
-    let row = ui.row("lift");
+    if encrypted != 0 {
+        ui.summary(&Line::new().text(format!(
+            "warning: decrypted input required for {}",
+            noun(encrypted as u64, "bundled module")
+        )));
+    }
     let ordered = tk.weakly_ordered();
-    let found = relift_orbis::discover_ordered(&program, ordered);
     let mut notes = String::new();
-    for failure in &found.unlifted {
-        writeln!(
-            notes,
-            "{:#x}  {:016x}  {}",
-            failure.at, failure.raw, failure.message
-        )?;
+    let mut files = Vec::new();
+    let mut segs = Vec::new();
+    let mut imports = Vec::new();
+    let mut units = Vec::new();
+    for (i, p) in std::iter::once(&program)
+        .chain(companions.iter())
+        .enumerate()
+    {
+        let name = if i == 0 {
+            "orbis".into()
+        } else {
+            format!("orbis_{i}")
+        };
+        let unit = cdir.join(&name);
+        std::fs::create_dir_all(&unit)?;
+        let row = ui.row("lift");
+        let found = relift_orbis::discover_ordered(p, ordered);
+        for failure in &found.unlifted {
+            writeln!(
+                notes,
+                "{:#x}  {:016x}  {}",
+                failure.at, failure.raw, failure.message
+            )?;
+        }
+        ui.done(
+            row,
+            Line::new().text(format!(
+                "{}, {} instructions, {} not lifted, {} unresolved transfers",
+                noun(found.layout.functions.len() as u64, "function"),
+                found.instructions,
+                found.unlifted.len(),
+                found.unresolved.len()
+            )),
+        );
+        let row = ui.row("emit");
+        let before = files.len();
+        let mut wrote = Ok(());
+        found.emit_unit(p, ordered, None, &name, &mut |f: relift_emit::File| {
+            if wrote.is_ok() {
+                let path = unit.join(&f.name);
+                wrote = write_if_changed(&path, f.text.as_bytes()).map(drop);
+                if f.name.ends_with(".c") {
+                    files.push(path);
+                }
+            }
+        });
+        wrote?;
+        ui.done(
+            row,
+            Line::new().text(noun((files.len() - before) as u64, "C file")),
+        );
+        drop(found);
+        segs.extend(segments(p)?);
+        imports.extend(p.imports.iter().cloned());
+        units.push(name);
     }
     write_if_changed(&out.join("unlifted.txt"), notes.as_bytes())?;
-    ui.done(
-        row,
-        Line::new().text(format!(
-            "{}, {} instructions, {} not lifted, {} unresolved transfers",
-            noun(found.layout.functions.len() as u64, "function"),
-            found.instructions,
-            found.unlifted.len(),
-            found.unresolved.len()
-        )),
-    );
-    let row = ui.row("emit");
-    let mut files = Vec::new();
-    let mut wrote = Ok(());
-    found.emit_c(&program, ordered, None, &mut |f: relift_emit::File| {
-        if wrote.is_ok() {
-            let path = unit.join(&f.name);
-            wrote = write_if_changed(&path, f.text.as_bytes()).map(drop);
-            if f.name.ends_with(".c") {
-                files.push(path);
-            }
-        }
-    });
-    wrote?;
-    ui.done(row, Line::new().text(noun(files.len() as u64, "C file")));
-    drop(found);
-    let segs = segments(&program)?;
     let mut data = String::new();
     for (i, s) in segs.iter().enumerate().filter(|(_, s)| !s.bytes.is_empty()) {
         let file = format!("c/seg{i}.bin");
         write_if_changed(&out.join(&file), &s.bytes)?;
         data.push_str(&blob_c(&format!("orbis_seg{i}"), &file, &s.bytes));
     }
-    let prog = program_c(&program, &title, app.as_deref(), &segs)?;
+    let prog = program_c(&program, &title, app.as_deref(), &segs, &imports, &units)?;
     let mut doc = tk.info();
     doc.identity.platform = STAGE.key.into();
     doc.identity.names = [("default".to_owned(), title.clone())]
@@ -304,16 +335,24 @@ fn program_c(
     title: &str,
     app: Option<&str>,
     segs: &[Segment],
+    imports: &[relift_orbis::Import],
+    units: &[String],
 ) -> Result<String, BoxError> {
     let mut c = String::from(
         r#"#include "orbis.h"
 #include <relift/finish.h>
 #include <string.h>
 extern int relift_info_main(void);
-extern const rl_unit rl_unit_orbis;
-static const rl_unit *const units[] = { &rl_unit_orbis };
 "#,
     );
+    for unit in units {
+        writeln!(c, "extern const rl_unit rl_unit_{unit};")?;
+    }
+    c.push_str("static const rl_unit *const units[] = {\n");
+    for unit in units {
+        writeln!(c, "    &rl_unit_{unit},")?;
+    }
+    c.push_str("};\n");
     for (i, s) in segs.iter().enumerate() {
         if !s.bytes.is_empty() {
             writeln!(c, "extern const uint8_t orbis_seg{i}[];")?;
@@ -342,11 +381,11 @@ static const rl_unit *const units[] = { &rl_unit_orbis };
         )?;
     }
     c.push_str("};\n");
-    let imports = if p.imports.is_empty() {
+    let bound = if imports.is_empty() {
         "NULL"
     } else {
         c.push_str("static const rl_orbis_import imports[] = {\n");
-        for imp in &p.imports {
+        for imp in imports {
             writeln!(
                 c,
                 "    {{ {:#x}ull, {:#x}ull, {}, {} }},",
@@ -391,8 +430,8 @@ static const rl_unit *const units[] = { &rl_unit_orbis };
         c,
         r#"        .name = {}, .app0 = {},
         .segments = segments, .segment_count = {}, .entry = {:#x}ull,
-        .imports = {imports}, .import_count = {},
-        .units = units, .unit_count = 1, .code_lo = {lo:#x}ull, .code_hi = {hi:#x}ull,
+        .imports = {bound}, .import_count = {},
+        .units = units, .unit_count = {}, .code_lo = {lo:#x}ull, .code_hi = {hi:#x}ull,
         .argc = argc, .argv = (const char *const *)argv,
         .gfx10 = {},
         .kernels = {kernels}, .kernel_count = {count}
@@ -403,7 +442,8 @@ static const rl_unit *const units[] = { &rl_unit_orbis };
         optional(app),
         segs.len(),
         p.entry(),
-        p.imports.len(),
+        imports.len(),
+        units.len(),
         p.ps5
     )?;
     Ok(c)

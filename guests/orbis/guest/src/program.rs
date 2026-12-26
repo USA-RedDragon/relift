@@ -36,6 +36,8 @@ pub struct Import {
 pub enum ProgramError {
     /// The file is neither a decrypted Sony ELF nor a fake SELF.
     Format(String),
+    /// The container needs decryption, which is not supported.
+    Encrypted,
     /// No loadable segment, or an invalid address or file range.
     Image,
     /// The host could not reserve space for the flat image.
@@ -47,7 +49,8 @@ pub enum ProgramError {
 impl std::fmt::Display for ProgramError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ProgramError::Format(e) => write!(f, "{e}"),
+            Self::Format(e) => write!(f, "{e}"),
+            Self::Encrypted => write!(f, "{}", relift_orbis_formats::Error::Encrypted),
             ProgramError::Image => f.write_str("missing or invalid loadable image range"),
             ProgramError::Allocation(size) => {
                 write!(f, "cannot reserve {size} bytes for the program image")
@@ -99,9 +102,24 @@ impl Program {
     /// The bytes are not such a file, have nothing to load, or the entry is
     /// not in code.
     pub fn parse(bytes: &[u8]) -> Result<Program, ProgramError> {
-        let raw = to_elf(bytes).map_err(|e| ProgramError::Format(e.to_string()))?;
+        Self::parse_with_bias(bytes, None)
+    }
+
+    /// Reads an image using a load bias at or above `bias` for a relocatable file.
+    ///
+    /// # Errors
+    /// The file or the requested placement is invalid.
+    pub fn parse_at(bytes: &[u8], bias: u64) -> Result<Program, ProgramError> {
+        Self::parse_with_bias(bytes, Some(bias))
+    }
+
+    fn parse_with_bias(bytes: &[u8], bias: Option<u64>) -> Result<Program, ProgramError> {
+        let raw = to_elf(bytes).map_err(|e| match e {
+            relift_orbis_formats::Error::Encrypted => ProgramError::Encrypted,
+            other => ProgramError::Format(other.to_string()),
+        })?;
         let elf = SonyElf::from_file(&raw).map_err(|e| ProgramError::Format(e.to_string()))?;
-        let mut p = Program::load_file(elf, &raw)?;
+        let mut p = Program::load_file(elf, &raw, bias)?;
         match container(bytes) {
             Container::SelfPs5 => p.ps5 = true,
             Container::SelfPs4 => p.ps5 = false,
@@ -116,12 +134,32 @@ impl Program {
     ///
     /// Nothing to load, or the entry is not in code.
     pub fn load(elf: SonyElf, raw: &[u8]) -> Result<Program, ProgramError> {
-        Self::load_file(elf, &ElfFile::plain(raw))
+        Self::load_file(elf, &ElfFile::plain(raw), None)
     }
 
-    fn load_file(elf: SonyElf, raw: &ElfFile<'_>) -> Result<Program, ProgramError> {
+    fn load_file(
+        elf: SonyElf,
+        raw: &ElfFile<'_>,
+        minimum: Option<u64>,
+    ) -> Result<Program, ProgramError> {
         let bias = if elf.e_type == relift_orbis_formats::elf::ET_SCE_EXEC {
             0
+        } else if let Some(minimum) = minimum {
+            let alignment = elf
+                .segments
+                .iter()
+                .filter(|s| s.kind == PT_LOAD)
+                .map(|s| s.align)
+                .max()
+                .unwrap_or(0)
+                .max(0x4000);
+            if !alignment.is_power_of_two() {
+                return Err(ProgramError::Image);
+            }
+            minimum
+                .checked_add(alignment - 1)
+                .ok_or(ProgramError::Image)?
+                & !(alignment - 1)
         } else {
             LOAD_BASE
         };
@@ -152,7 +190,8 @@ impl Program {
             loads.push((start, data));
         }
         let span = hi.checked_sub(lo).ok_or(ProgramError::Image)?;
-        if !in_code {
+        let has_entry = !elf.is_module() || elf.entry != 0;
+        if has_entry && !in_code {
             return Err(ProgramError::Entry(entry));
         }
         if let Some(d) = &elf.dynamic {
@@ -318,11 +357,14 @@ impl Program {
     /// The known entries: the entry point, `DT_INIT` and `DT_FINI`, the
     /// preinit, init and fini arrays, and the defined function exports.
     pub fn named_roots(&self) -> Vec<Root> {
-        let mut roots = vec![Root {
-            addr: self.entry(),
-            kind: RootKind::Entry,
-            name: Some("entry".into()),
-        }];
+        let mut roots = Vec::new();
+        if !self.elf.is_module() || self.elf.entry != 0 {
+            roots.push(Root {
+                addr: self.entry(),
+                kind: RootKind::Entry,
+                name: Some("entry".into()),
+            });
+        }
         let push = |roots: &mut Vec<Root>, addr: u64, kind: RootKind, name: Option<String>| {
             if self.is_code(addr) && roots.iter().all(|r| r.addr != addr) {
                 roots.push(Root { addr, kind, name });
