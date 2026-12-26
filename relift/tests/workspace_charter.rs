@@ -174,6 +174,7 @@ const STANDALONE: &[&str] = &[
     "relift-a7800-formats",
     "relift-a7800-tools",
     "relift-bbc-formats",
+    "relift-bbc-analyze",
     "relift-bbc-tools",
     "relift-c64-formats",
     "relift-c64-tools",
@@ -1571,6 +1572,13 @@ const CHARTERS: &[Charter] = &[
             "relift-proc",
             "serde_json",
         ],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-bbc-analyze",
+        why: "BBC Micro discovery inputs for the shared 6502 discovery: entry points of the user's MOS and sideways ROMs, the indirection vector table, the bank and page model of the B, B+ and Master, and the stop report",
+        normal: &["relift-bbc-formats"],
+        dev: NONE,
         build: NONE,
     },
     Charter {

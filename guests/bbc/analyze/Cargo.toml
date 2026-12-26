@@ -1,0 +1,20 @@
+[package]
+name = "relift-bbc-analyze"
+description = "BBC Micro discovery inputs for the shared 6502 discovery: the entry points of the user's MOS and sideways ROMs, the indirection vector table, the bank and page model of the B, B+ and Master (ROMSEL, paged RAM, shadow RAM, ACCCON) and the stop report; no code of its own is walked here"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lib]
+doctest = false
+
+[dependencies]
+relift-bbc-formats = { workspace = true }
+
+[lints]
+workspace = true

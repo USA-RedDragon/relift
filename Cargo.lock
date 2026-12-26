@@ -2317,6 +2317,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-bbc-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-bbc-formats",
+]
+
+[[package]]
 name = "relift-bbc-formats"
 version = "0.0.0"
 dependencies = [
