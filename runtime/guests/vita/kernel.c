@@ -439,5 +439,6 @@ void vita_process_init(const rl_vita_program *p)
     pthread_cond_init(&vita_p.exit_cv, NULL);
     vita_p.prog = p;
     vita_p.arena = VITA_ARENA_BASE;
+    vita_p.start_ns = rl_clock_ns();
     rl_set_preempt_hook(preempted);
 }

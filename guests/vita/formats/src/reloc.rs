@@ -17,6 +17,9 @@
 //! The ARM codes are the ELF for the ARM Architecture ones; the numbers come
 //! from the `object` crate. [`apply`] computes from `target`, the final
 //! value of symbol plus addend, and `place`, the final address of the word.
+//! The format 0 layout and the addend convention were checked against
+//! every relocation VitaSDK 2026.08 wrote for its samples (each result
+//! equals the word the linker had resolved).
 
 use object::elf as e;
 
@@ -131,12 +134,10 @@ fn field24(code: u8, delta: i64) -> Result<u32> {
 
 fn arm_branch(code: u8, mem: &mut [u8], at: usize, target: u32, place: u32) -> Result<()> {
     let ins = get32(mem, at, code)?;
-    let thumb = target & 1 != 0;
-    let delta = i64::from(target & !1) - i64::from(place) - 8;
-    let top = ins >> 24;
-    let word = if thumb {
-        if u32::from(code) == R_ARM_JUMP24 || (top != 0xeb && top >> 4 != 0xf) {
-            return Err(Error::Reloc(code, "Thumb target needs a BL or BLX"));
+    let delta = i64::from(target.wrapping_sub(place) as i32);
+    let word = if ins >> 28 == 0xf {
+        if u32::from(code) == R_ARM_JUMP24 {
+            return Err(Error::Reloc(code, "a BLX has no R_ARM_JUMP24 form"));
         }
         let half = ((delta >> 1) & 1) as u32;
         0xfa00_0000 | (half << 24) | field24(code, delta & !1)?
@@ -144,12 +145,7 @@ fn arm_branch(code: u8, mem: &mut [u8], at: usize, target: u32, place: u32) -> R
         if delta & 3 != 0 {
             return Err(Error::Reloc(code, "ARM target is not word aligned"));
         }
-        let keep = if top >> 4 == 0xf {
-            0xeb00_0000
-        } else {
-            ins & 0xff00_0000
-        };
-        keep | field24(code, delta)?
+        (ins & 0xff00_0000) | field24(code, delta)?
     };
     put32(mem, at, word);
     Ok(())
@@ -159,16 +155,12 @@ fn thumb_call(mem: &mut [u8], at: usize, target: u32, place: u32) -> Result<()> 
     let code = R_ARM_THM_CALL as u8;
     let hw1 = get16(mem, at, code)?;
     let hw2 = get16(mem, at + 2, code)?;
-    if hw1 & 0xf800 != 0xf000 || hw2 & 0xc000 != 0xc000 {
-        return Err(Error::Reloc(code, "site is not a BL or BLX"));
+    if hw1 & 0xf800 != 0xf000 || hw2 & 0x8000 == 0 || hw2 & 0x5000 == 0 {
+        return Err(Error::Reloc(code, "site is not a BL, BLX or B.W"));
     }
-    let thumb = target & 1 != 0;
-    let pc = i64::from(place) + 4;
-    let base = if thumb { pc } else { pc & !3 };
-    let delta = i64::from(target & !1) - base;
-    if !thumb && delta & 3 != 0 {
-        return Err(Error::Reloc(code, "ARM target is not word aligned"));
-    }
+    let bl = hw2 & 0x1000 != 0;
+    let x = i64::from(target.wrapping_sub(place) as i32);
+    let delta = if bl { x & !1 } else { (x + 2) & !3 };
     if !(-(1 << 24)..(1 << 24)).contains(&delta) {
         return Err(Error::Reloc(code, "branch out of range"));
     }
@@ -184,7 +176,7 @@ fn thumb_call(mem: &mut [u8], at: usize, target: u32, place: u32) -> Result<()> 
     put16(
         mem,
         at + 2,
-        (0xc000 | (j1 << 13) | (u32::from(thumb) << 12) | (j2 << 11) | imm11) as u16,
+        ((u32::from(hw2) & 0xd000) | (j1 << 13) | (j2 << 11) | imm11) as u16,
     );
     Ok(())
 }
@@ -228,10 +220,16 @@ fn thumb_mov16(code: u8, mem: &mut [u8], at: usize, imm: u32, top: bool) -> Resu
 
 /// Applies one ARM relocation to the bytes of `mem` at `at`.
 ///
-/// `target` is the final value of symbol plus addend (bit 0 set for a Thumb
-/// target) and `place` the final address of the word. `R_ARM_TARGET1` acts as
-/// `R_ARM_ABS32`. `R_ARM_TARGET2` acts as `R_ARM_REL32`, the bare-metal
-/// default; that choice is inferred, not read from the toolchain.
+/// `target` is the final value of symbol plus addend as the toolchain
+/// stores it (VitaSDK's `vita-elf-create` keeps the ELF addend, so a branch
+/// target already carries the pipeline offset: 8 for ARM, 4 for Thumb) and
+/// `place` the final address of the word. Branches take the ELF formula
+/// `target - place` into the instruction the linker chose (BL, BLX or a
+/// Thumb B.W tail call, which VitaSDK also marks `R_ARM_THM_CALL`), as
+/// measured on VitaSDK 2026.08 output; a BLX rounds the distance up to a word as the BFD linker does. `R_ARM_TARGET1` and `R_ARM_TARGET2`
+/// act as `R_ARM_ABS32` (that toolchain links both as absolute words).
+/// `R_ARM_PREL31` keeps the low 31 bits of `target - place` and bit 31 of
+/// the word.
 ///
 /// # Errors
 ///
@@ -240,23 +238,20 @@ fn thumb_mov16(code: u8, mem: &mut [u8], at: usize, imm: u32, top: bool) -> Resu
 pub fn apply(code: u8, mem: &mut [u8], at: usize, target: u32, place: u32) -> Result<()> {
     match u32::from(code) {
         R_ARM_NONE | R_ARM_V4BX => Ok(()),
-        R_ARM_ABS32 | R_ARM_TARGET1 => {
+        R_ARM_ABS32 | R_ARM_TARGET1 | R_ARM_TARGET2 => {
             get32(mem, at, code)?;
             put32(mem, at, target);
             Ok(())
         }
-        R_ARM_REL32 | R_ARM_TARGET2 => {
+        R_ARM_REL32 => {
             get32(mem, at, code)?;
             put32(mem, at, target.wrapping_sub(place));
             Ok(())
         }
         R_ARM_PREL31 => {
             let ins = get32(mem, at, code)?;
-            let delta = target.wrapping_sub(place) as i32;
-            if !(-(1 << 30)..(1 << 30)).contains(&delta) {
-                return Err(Error::Reloc(code, "value does not fit 31 bits"));
-            }
-            put32(mem, at, (ins & 0x8000_0000) | (delta as u32 & 0x7fff_ffff));
+            let delta = target.wrapping_sub(place);
+            put32(mem, at, (ins & 0x8000_0000) | (delta & 0x7fff_ffff));
             Ok(())
         }
         R_ARM_CALL | R_ARM_JUMP24 => arm_branch(code, mem, at, target, place),

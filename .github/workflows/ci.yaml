@@ -956,6 +956,43 @@ jobs:
       - name: Build the ROM in the devkitPro image, run it through relift and compare
         run: NDS_BUILD_DIR="$RUNNER_TEMP/nds-build" scripts/ci/nds-timing-sdk.sh ${{ matrix.part }}
 
+  vita-sdk-samples:
+    name: PS Vita VitaSDK samples through relift
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RELIFT_CI: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+          clang --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
+          shared-key: vita-sdk-samples
+
+      - name: Restore the settings screen's font source
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/relift/sdk/fonts
+          key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
+
+      - name: Build the samples with the pinned VitaSDK and run them through relift
+        run: scripts/ci/vita-sdk-samples.sh
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   ps4:
     name: GameCube host on PS4 (OpenOrbis and opengnm)
     runs-on: ubuntu-24.04

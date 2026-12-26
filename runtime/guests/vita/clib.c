@@ -5,10 +5,16 @@
  * stack, 64-bit values in an even register pair or at an 8-byte aligned
  * stack slot as the ARM procedure call standard passes them) and writes the
  * text to the debug output and the log. Returns the number of bytes.
+ *
+ * And the memory and string functions of psp2/kernel/clib.h that newlib's
+ * start-up calls: sceClibMemset, sceClibMemcpy, sceClibMemmove (each returns
+ * dst) and sceClibStrnlen. They run on guest memory; a range that is not
+ * mapped stops the program with a report, as the console's fault would.
  */
 #include "vita.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /** @brief The variadic arguments of the running import, from argument index i on. */
@@ -162,8 +168,79 @@ static int clib_printf(rl_ctx *c, vita_thread *t)
     return RL_OK;
 }
 
-/// coverage: vita/imports SceLibKernel:0xFA26BC62
+/** @brief Stops for a bad range of fn at addr (size bytes). */
+static int bad_range(rl_ctx *c, const char *fn, uint32_t addr, uint32_t size)
+{
+    char what[160];
+    snprintf(what, sizeof what, "%s touches unmapped memory: 0x%08x, 0x%x bytes", fn, addr, size);
+    return vita_stop(c, what);
+}
+
+static int clib_memset(rl_ctx *c, vita_thread *t)
+{
+    (void)t;
+    uint32_t dst = c->r[0], n = c->r[2];
+    if (!vita_mem_ok(dst, n, true))
+        return bad_range(c, "sceClibMemset", dst, n);
+    uint8_t chunk[1024];
+    memset(chunk, (int)(c->r[1] & 0xFFu), sizeof chunk);
+    for (uint32_t done = 0; done < n;) {
+        uint32_t k = n - done < sizeof chunk ? n - done : (uint32_t)sizeof chunk;
+        vita_write(dst + done, chunk, k);
+        done += k;
+    }
+    return RL_OK;
+}
+
+/** @brief Copies n bytes from src to dst in guest memory as memmove does. */
+static int move(rl_ctx *c, const char *fn)
+{
+    uint32_t dst = c->r[0], src = c->r[1], n = c->r[2];
+    if (!vita_mem_ok(src, n, false))
+        return bad_range(c, fn, src, n);
+    if (!vita_mem_ok(dst, n, true))
+        return bad_range(c, fn, dst, n);
+    uint8_t *buf = n ? malloc(n) : NULL;
+    if (n && !buf)
+        return bad_range(c, fn, src, n);
+    vita_read(src, buf, n);
+    vita_write(dst, buf, n);
+    free(buf);
+    return RL_OK;
+}
+
+static int clib_memcpy(rl_ctx *c, vita_thread *t)
+{
+    (void)t;
+    return move(c, "sceClibMemcpy");
+}
+
+static int clib_memmove(rl_ctx *c, vita_thread *t)
+{
+    (void)t;
+    return move(c, "sceClibMemmove");
+}
+
+static int clib_strnlen(rl_ctx *c, vita_thread *t)
+{
+    (void)t;
+    uint32_t s = c->r[0], max = c->r[1], n = 0;
+    for (char ch; n < max; n++) {
+        if (!vita_read(s + n, &ch, 1))
+            return bad_range(c, "sceClibStrnlen", s + n, 1);
+        if (!ch)
+            break;
+    }
+    c->r[0] = n;
+    return RL_OK;
+}
+
+/// coverage: vita/imports SceLibKernel:0xFA26BC62 SceLibKernel:0x632980D7 SceLibKernel:0x14E9DBD7 SceLibKernel:0x736753C8 SceLibKernel:0xAC595E68
 const vita_hle vita_hle_clib[] = {
     { VITA_LIB_SCELIBKERNEL, 0xFA26BC62u, "sceClibPrintf", clib_printf },
+    { VITA_LIB_SCELIBKERNEL, 0x632980D7u, "sceClibMemset", clib_memset },
+    { VITA_LIB_SCELIBKERNEL, 0x14E9DBD7u, "sceClibMemcpy", clib_memcpy },
+    { VITA_LIB_SCELIBKERNEL, 0x736753C8u, "sceClibMemmove", clib_memmove },
+    { VITA_LIB_SCELIBKERNEL, 0xAC595E68u, "sceClibStrnlen", clib_strnlen },
 };
 const uint32_t vita_hle_clib_count = sizeof vita_hle_clib / sizeof vita_hle_clib[0];

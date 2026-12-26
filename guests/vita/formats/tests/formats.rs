@@ -61,9 +61,9 @@ fn abs32_and_target1_store_the_target() {
 }
 
 #[test]
-fn rel32_and_target2_store_the_distance() {
+fn rel32_stores_the_distance_and_target2_the_target() {
     assert_eq!(run(R_ARM_REL32, &w(0), 0x8100_0104), w(0xffff_ff04));
-    assert_eq!(run(R_ARM_TARGET2, &w(0), 0x8100_0300), w(0x100));
+    assert_eq!(run(R_ARM_TARGET2, &w(0), 0x8100_0300), w(0x8100_0300));
 }
 
 #[test]
@@ -73,7 +73,7 @@ fn prel31_keeps_bit_31() {
         w(0x8000_0100)
     );
     assert_eq!(run(R_ARM_PREL31, &w(0), 0x8100_0104), w(0x7fff_ff04));
-    assert!(fails(R_ARM_PREL31, &w(0), 0x2000_0000));
+    assert_eq!(run(R_ARM_PREL31, &w(0), 0x0100_0300), w(0x0000_0100));
 }
 
 #[test]
@@ -115,14 +115,16 @@ fn thumb_movw_and_movt_set_the_immediate() {
 }
 
 #[test]
-fn thm_call_picks_bl_for_thumb_and_blx_for_arm() {
+fn thm_call_keeps_the_linkers_bl_or_blx() {
     let bl = hw(0xf000, 0xf800);
-    assert_eq!(run(R_ARM_THM_CALL, &bl, 0x8100_0301), hw(0xf000, 0xf87e));
-    assert_eq!(run(R_ARM_THM_CALL, &bl, 0x8100_0300), hw(0xf000, 0xe87e));
-    assert_eq!(run(R_ARM_THM_CALL, &bl, 0x8100_0101), hw(0xf7ff, 0xff7e));
+    assert_eq!(run(R_ARM_THM_CALL, &bl, 0x8100_02fd), hw(0xf000, 0xf87e));
+    assert_eq!(run(R_ARM_THM_CALL, &bl, 0x8100_00fd), hw(0xf7ff, 0xff7e));
     let blx = hw(0xf000, 0xe800);
-    assert_eq!(run(R_ARM_THM_CALL, &blx, 0x8100_0301), hw(0xf000, 0xf87e));
-    assert!(fails(R_ARM_THM_CALL, &bl, 0x8100_0302));
+    assert_eq!(run(R_ARM_THM_CALL, &blx, 0x8100_02fc), hw(0xf000, 0xe87e));
+    assert_eq!(run(R_ARM_THM_CALL, &blx, 0x8100_02fe), hw(0xf000, 0xe880));
+    let bw = hw(0xf000, 0xb800);
+    assert_eq!(run(R_ARM_THM_CALL, &bw, 0x8100_02fd), hw(0xf000, 0xb87e));
+    assert!(fails(R_ARM_THM_CALL, &hw(0xf000, 0x8000), 0x8100_02fd));
     assert!(fails(R_ARM_THM_CALL, &bl, 0x9100_0301));
     assert!(fails(R_ARM_THM_CALL, &hw(0xbf00, 0xbf00), 0x8100_0301));
 }
@@ -130,35 +132,31 @@ fn thm_call_picks_bl_for_thumb_and_blx_for_arm() {
 #[test]
 fn call_and_jump24_encode_arm_branches() {
     assert_eq!(
-        run(R_ARM_CALL, &w(0xeb00_0000), 0x8100_0300),
+        run(R_ARM_CALL, &w(0xeb00_0000), 0x8100_02f8),
         w(0xeb00_003e)
     );
     assert_eq!(
-        run(R_ARM_JUMP24, &w(0xea00_0000), 0x8100_0300),
+        run(R_ARM_JUMP24, &w(0xea00_0000), 0x8100_02f8),
         w(0xea00_003e)
     );
     assert_eq!(
-        run(R_ARM_CALL, &w(0x1b00_0000), 0x8100_0300),
+        run(R_ARM_CALL, &w(0x1b00_0000), 0x8100_02f8),
         w(0x1b00_003e)
     );
     assert_eq!(
-        run(R_ARM_CALL, &w(0xeb00_0000), 0x8100_0301),
+        run(R_ARM_CALL, &w(0xfa00_0000), 0x8100_02f9),
         w(0xfa00_003e)
     );
     assert_eq!(
-        run(R_ARM_CALL, &w(0xeb00_0000), 0x8100_0303),
+        run(R_ARM_CALL, &w(0xfa00_0000), 0x8100_02fb),
         w(0xfb00_003e)
     );
     assert_eq!(
-        run(R_ARM_CALL, &w(0xfa00_0000), 0x8100_0300),
-        w(0xeb00_003e)
-    );
-    assert_eq!(
-        run(R_ARM_CALL, &w(0xeb00_0000), 0x8100_0100),
+        run(R_ARM_CALL, &w(0xeb00_0000), 0x8100_00f8),
         w(0xebff_ffbe)
     );
-    assert!(fails(R_ARM_JUMP24, &w(0xea00_0000), 0x8100_0301));
-    assert!(fails(R_ARM_CALL, &w(0xeb00_0000), 0x8100_0302));
+    assert!(fails(R_ARM_JUMP24, &w(0xfa00_0000), 0x8100_02f9));
+    assert!(fails(R_ARM_CALL, &w(0xeb00_0000), 0x8100_02fa));
     assert!(fails(R_ARM_CALL, &w(0xeb00_0000), 0x9200_0300));
 }
 

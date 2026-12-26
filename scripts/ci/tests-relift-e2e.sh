@@ -198,7 +198,8 @@ esac
 # The devkitPro build of the NDS arbitration cartridge runs in its own job
 # (nds-timing-sdk.sh arb, which builds the ROM in the devkitPro image); here
 # it is left out by name, not skipped, so RELIFT_CI can fail every skip.
-cargo test -p relift --locked "${args[@]}" -- --skip main_ram_waits_for_the_other_cpus_stream_to_end_as_on_the_consoles
+cargo test -p relift --locked "${args[@]}" -- --skip main_ram_waits_for_the_other_cpus_stream_to_end_as_on_the_consoles \
+  --skip the_basic_program_sample_prints_and_starts --skip the_newlib_heap_sample_allocates_within_its_heap
 
 # The targets whose programs exercise control flow that trampoline mode changes (unwinding,
 # returns to rewritten addresses, missed calls, the tiny program) run again with every return

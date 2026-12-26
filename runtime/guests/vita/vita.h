@@ -122,6 +122,7 @@ typedef enum vita_kind {
     VITA_K_LWMUTEX,
     VITA_K_EVF,
     VITA_K_MEMBLOCK,
+    VITA_K_TTY,
 } vita_kind;
 
 /** @brief What every kernel object starts with. */
@@ -219,6 +220,10 @@ typedef struct vita_process {
     uint32_t exit_code;
     pthread_cond_t exit_cv;
     const rl_vita_program *prog;
+    /** @brief The host clock (rl_clock_ns) when the process started: process time 0. */
+    uint64_t start_ns;
+    /** @brief The terminal handles sceKernelGetStdin, GetStdout and GetStderr return (0 until first asked). */
+    uint32_t std[3];
     /** @brief Where debug output goes besides the log (NULL for the log only). */
     void (*debug_out)(const char *s, size_t n);
 } vita_process;
@@ -296,13 +301,20 @@ typedef struct vita_hle {
     vita_hle_fn *fn;
 } vita_hle;
 
-/** @brief The implemented imports of the kernel libraries (threads.c), the memory ones (sysmem.c) and the C library ones (clib.c). */
+/** @brief The implemented imports of the kernel libraries (threads.c), the memory ones (sysmem.c), the C library ones (clib.c), the process ones (process.c) and the debug terminal (io.c). */
 extern const vita_hle vita_hle_threads[];
 extern const uint32_t vita_hle_threads_count;
 extern const vita_hle vita_hle_sysmem[];
 extern const uint32_t vita_hle_sysmem_count;
 extern const vita_hle vita_hle_clib[];
 extern const uint32_t vita_hle_clib_count;
+extern const vita_hle vita_hle_process[];
+extern const uint32_t vita_hle_process_count;
+extern const vita_hle vita_hle_io[];
+extern const uint32_t vita_hle_io_count;
+
+/** @brief Stops the program with a report saying what (imports.c): the process ends; returns what the import returns. */
+int vita_stop(rl_ctx *c, const char *what);
 
 /** @brief Argument i of an import under the procedure call standard: r0 to r3, then the stack. */
 uint32_t vita_arg(rl_ctx *c, unsigned i);
@@ -311,5 +323,7 @@ uint32_t vita_arg(rl_ctx *c, unsigned i);
 #define VITA_LIB_SCELIBKERNEL 0xCAE9ACE6u
 #define VITA_LIB_SCETHREADMGR 0x859A24B1u
 #define VITA_LIB_SCESYSMEM 0x37FE725Au
+#define VITA_LIB_SCEIOFILEMGR 0xF2FF276Eu
+#define VITA_LIB_SCEPROCESSMGR 0x2DD91812u
 
 #endif

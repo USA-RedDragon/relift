@@ -22,9 +22,10 @@ uint32_t vita_arg(rl_ctx *c, unsigned i)
 /** @brief The implemented import of lib_nid and fn_nid, or NULL. */
 static const vita_hle *find(uint32_t lib_nid, uint32_t fn_nid)
 {
-    const vita_hle *const tables[] = { vita_hle_threads, vita_hle_sysmem, vita_hle_clib };
-    const uint32_t counts[] = { vita_hle_threads_count, vita_hle_sysmem_count, vita_hle_clib_count };
-    for (unsigned k = 0; k < 3; k++)
+    const vita_hle *const tables[] = { vita_hle_threads, vita_hle_sysmem, vita_hle_clib, vita_hle_process, vita_hle_io };
+    const uint32_t counts[] = { vita_hle_threads_count, vita_hle_sysmem_count, vita_hle_clib_count, vita_hle_process_count,
+                                vita_hle_io_count };
+    for (unsigned k = 0; k < sizeof counts / sizeof counts[0]; k++)
         for (uint32_t i = 0; i < counts[k]; i++)
             if (tables[k][i].lib_nid == lib_nid && tables[k][i].fn_nid == fn_nid)
                 return &tables[k][i];
@@ -41,8 +42,7 @@ static const rl_vita_import_name *names(uint32_t lib_nid, uint32_t fn_nid)
     return NULL;
 }
 
-/** @brief Stops the program: the report and the process's end. */
-static int stop(rl_ctx *c, const char *what)
+int vita_stop(rl_ctx *c, const char *what)
 {
     uint32_t code = rl_stop_code(c, "vita", "%s", what);
     vita_process_exit(code);
@@ -72,7 +72,7 @@ int rl_vita_import(rl_ctx *c, uint8_t *mem, uint32_t lib_nid, uint32_t fn_nid, u
         snprintf(what, sizeof what,
                  "import %s of %s (library NID 0x%08X, function NID 0x%08X) called from stub 0x%08x is not implemented",
                  fn, lib, lib_nid, fn_nid, stub);
-        r = stop(c, what);
+        r = vita_stop(c, what);
     } else {
         r = h->fn(c, t);
         if (r == RL_OK)
@@ -89,7 +89,7 @@ int rl_vita_svc(rl_ctx *c, uint8_t *mem, uint32_t code)
     char what[128];
     snprintf(what, sizeof what, "SVC #0x%02X in %s state: a user module calls the kernel through its imports",
              code & 0xFFu, (code & 0x100u) ? "Thumb" : "ARM");
-    int r = stop(c, what);
+    int r = vita_stop(c, what);
     vita_unlock();
     return r;
 }
