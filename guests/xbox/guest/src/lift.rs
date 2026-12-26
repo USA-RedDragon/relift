@@ -13,9 +13,11 @@ use relift_ir::{Block, Flow, Next, Op, Value};
 
 use crate::program::Program;
 
-/// The frontend every lift of an XBE goes through.
-pub fn frontend() -> X86 {
-    X86
+/// The frontend every lift of an XBE goes through; its memory accesses
+/// x86-TSO ordered when `ordered`, for a weakly ordered host
+/// ([`relift_cpu_x86::lift::tso`]).
+pub fn frontend(ordered: bool) -> X86 {
+    X86.ordered(ordered)
 }
 
 /// An instruction that did not lift.
@@ -135,7 +137,12 @@ fn root(addr: u32) -> Root {
 
 /// Runs discovery over `p`.
 pub fn discover(p: &Program) -> Discovered {
-    let fe = frontend();
+    discover_ordered(p, false)
+}
+
+/// Runs discovery over `p`, its blocks x86-TSO ordered when `ordered`.
+pub fn discover_ordered(p: &Program, ordered: bool) -> Discovered {
+    let fe = frontend(ordered);
     let candidates = p.pointer_candidates();
     let mut roots = p.named_roots();
     let known: BTreeSet<u64> = roots.iter().map(|r| r.addr).collect();
@@ -218,8 +225,14 @@ fn host_name(entry: u64) -> String {
 
 /// Discovers and emits `p` as C.
 pub fn lift(p: &Program) -> Lifted {
-    let fe = frontend();
-    let found = discover(p);
+    lift_ordered(p, false)
+}
+
+/// Discovers and emits `p` as C, its memory accesses x86-TSO ordered when
+/// `ordered`.
+pub fn lift_ordered(p: &Program, ordered: bool) -> Lifted {
+    let fe = frontend(ordered);
+    let found = discover_ordered(p, ordered);
     let funcs: Vec<relift_emit::Function<'_>> = found
         .analysis
         .functions

@@ -605,7 +605,8 @@ pub fn build(settings: &Settings, release: bool, ui: &mut Ui) -> Result<Built, B
             }
         };
         let l = discover_pe(ui, row, |on| {
-            lift::lift_module_with(&images[i], i, id, &write, on)
+            let ordered = crate::cross::weakly_ordered(Some(TARGET));
+            lift::lift_module_with(&images[i], i, id, &write, ordered, on)
         });
         if let Some(e) = failed
             .into_inner()

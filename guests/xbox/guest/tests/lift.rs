@@ -1,6 +1,6 @@
 mod common;
 
-use relift_xbox::{Program, discover, lift};
+use relift_xbox::{Program, discover, lift, lift_ordered};
 
 fn program() -> Program {
     let mut s = common::spec();
@@ -41,6 +41,29 @@ fn privileged_instructions_are_reported_not_fatal() {
     for u in &l.found.unlifted {
         assert_eq!(u.privileged, matches!(u.raw >> 56, 0xFA | 0xE4));
     }
+}
+
+fn c_of(l: &relift_xbox::Lifted) -> String {
+    l.output.files.iter().map(|f| f.text.as_str()).collect()
+}
+
+/// Ordered, a guest store (`mov [eax], ecx`) lowers to a release store and a
+/// load (`mov edx, [eax]`) to an acquire load; unordered, neither appears
+/// and the C is the plain lift's.
+#[test]
+fn an_ordered_lift_stores_release_and_loads_acquire() {
+    let mut s = common::spec();
+    s.sections[0].data[0..5].copy_from_slice(&[0x89, 0x08, 0x8B, 0x10, 0xC3]);
+    let p = Program::parse(&common::build_xbe(&s)).expect("program");
+    let on = c_of(&lift_ordered(&p, true));
+    assert!(on.contains("rl_stlr("), "{on}");
+    assert!(on.contains("rl_ldapr("), "{on}");
+    let off = c_of(&lift_ordered(&p, false));
+    assert!(
+        !off.contains("rl_stlr(") && !off.contains("rl_ldapr("),
+        "{off}"
+    );
+    assert_eq!(off, c_of(&lift(&p)));
 }
 
 #[test]

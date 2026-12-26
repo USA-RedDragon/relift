@@ -545,6 +545,7 @@ fn build(
                         image,
                         &sink,
                         &redirects.keys().copied().collect(),
+                        crate::cross::weakly_ordered(None),
                         on,
                     )
                 });

@@ -76,15 +76,20 @@ impl Target for Arm64 {
     }
 }
 
-/// The frontend of `isa`.
-pub fn frontend(isa: Isa) -> &'static dyn Target {
+/// The frontend of `isa`; x86 code with x86-TSO ordered memory accesses
+/// when `ordered`, for a weakly ordered host ([`relift_cpu_x86::lift::tso`]).
+pub fn frontend(isa: Isa, ordered: bool) -> &'static dyn Target {
     static X: X64 = X64::WIN64;
+    static XO: X64 = X64::WIN64.ordered(true);
     static A: Arm64 = Arm64 { cpu: ARM64_CPU };
     static I: X86 = X86;
-    match isa {
-        Isa::X64 => &X,
-        Isa::Arm64 => &A,
-        Isa::X86 => &I,
+    static IO: X86 = X86.ordered(true);
+    match (isa, ordered) {
+        (Isa::X64, false) => &X,
+        (Isa::X64, true) => &XO,
+        (Isa::Arm64, _) => &A,
+        (Isa::X86, false) => &I,
+        (Isa::X86, true) => &IO,
     }
 }
 
@@ -281,31 +286,35 @@ pub fn lift_redirected(
     sink: &Sink<'_>,
     redirects: &BTreeSet<u64>,
 ) -> Lifted {
-    lift_redirected_with(img, index, image_id, sink, redirects, &mut |_, _| {})
+    lift_redirected_with(img, index, image_id, sink, redirects, false, &mut |_, _| {})
 }
 
-/// As [`lift_module`], reporting analyzer events with the one-based discovery
-/// pass. Each reanalysis starts its counts over with the expanded root set.
+/// As [`lift_module`], x86 code ordered when `ordered`, reporting analyzer
+/// events with the one-based discovery pass. Each reanalysis starts its
+/// counts over with the expanded root set.
 pub fn lift_module_with(
     img: &Image,
     index: usize,
     image_id: [u8; 32],
     sink: &Sink<'_>,
+    ordered: bool,
     on: &mut dyn FnMut(usize, Progress),
 ) -> Lifted {
-    lift_redirected_with(img, index, image_id, sink, &BTreeSet::new(), on)
+    lift_redirected_with(img, index, image_id, sink, &BTreeSet::new(), ordered, on)
 }
 
-/// As [`lift_redirected`], reporting analyzer events with the one-based pass.
+/// As [`lift_redirected`], x86 code x86-TSO ordered when `ordered`,
+/// reporting analyzer events with the one-based pass.
 pub fn lift_redirected_with(
     img: &Image,
     index: usize,
     image_id: [u8; 32],
     sink: &Sink<'_>,
     redirects: &BTreeSet<u64>,
+    ordered: bool,
     on: &mut dyn FnMut(usize, Progress),
 ) -> Lifted {
-    let fe = frontend(img.isa());
+    let fe = frontend(img.isa(), ordered);
     let mut pass = 0;
     let mut analyze = |module: &Module| {
         pass += 1;
@@ -440,7 +449,7 @@ mod tests {
                 passes.insert(pass);
             }
         };
-        let _ = lift_module_with(&img, 0, [0; 32], &|_, _| {}, &mut observe);
+        let _ = lift_module_with(&img, 0, [0; 32], &|_, _| {}, false, &mut observe);
         assert_eq!(passes, BTreeSet::from([1, 2]));
     }
 
@@ -486,7 +495,53 @@ mod tests {
         assert!(l.entries.contains(&0x1_4000_1000));
         assert_eq!(l.instructions, 2);
         assert!(l.unlifted.is_empty(), "{:?}", l.unlifted);
-        assert_eq!(frontend(Isa::Arm64).as_frontend().granule(), 4);
+        assert_eq!(frontend(Isa::Arm64, true).as_frontend().granule(), 4);
+    }
+
+    /// The C an i386 image `code` lifts to, x86-TSO ordered when `ordered`.
+    fn i386_c(code: &[u8], ordered: bool) -> String {
+        let img =
+            Image::parse("a.exe", crate::program::tests::i386_pe(code, 0, 0)).expect("parses");
+        let text = std::sync::Mutex::new(String::new());
+        let sink = |_: usize, f: File| {
+            text.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push_str(&f.text);
+        };
+        let l = lift_module_with(&img, 0, [0; 32], &sink, ordered, &mut |_, _| {});
+        assert!(l.unlifted.is_empty(), "{:?}", l.unlifted);
+        text.into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Ordered, a guest store (`mov [eax], ecx`) lowers to a release store
+    /// and a load (`mov edx, [eax]`) to an acquire load; unordered, neither
+    /// appears and the C is the default frontend's.
+    #[test]
+    fn an_ordered_i386_image_stores_release_and_loads_acquire() {
+        let code = [0x89, 0x08, 0x8B, 0x10, 0xC3];
+        let on = i386_c(&code, true);
+        assert!(on.contains("rl_stlr("), "{on}");
+        assert!(on.contains("rl_ldapr("), "{on}");
+        let off = i386_c(&code, false);
+        assert!(
+            !off.contains("rl_stlr(") && !off.contains("rl_ldapr("),
+            "{off}"
+        );
+        let img =
+            Image::parse("a.exe", crate::program::tests::i386_pe(&code, 0, 0)).expect("parses");
+        let text = std::sync::Mutex::new(String::new());
+        let sink = |_: usize, f: File| {
+            text.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push_str(&f.text);
+        };
+        let _ = lift_module(&img, 0, [0; 32], &sink);
+        assert_eq!(
+            off,
+            text.into_inner()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        );
     }
 
     /// An i386 image lifts with the IA-32 frontend: its entry, the
