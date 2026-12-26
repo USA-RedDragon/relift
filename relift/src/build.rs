@@ -1559,7 +1559,7 @@ pub(crate) fn tool(setting: &Path, name: &str) -> Option<PathBuf> {
 /// the host's mode (docs/abi.md section 10.1). The Linux guest's
 /// `rl_svc` does not, and the other guests lift no A64 code.
 fn fp_mxcsr_refusal(guest: Option<&crate::guests::Guest>) -> Option<String> {
-    let g = guest?;
+    let g = guest.filter(|g| !g.a64_tuning)?;
     Some(if g.key == "linux" {
         "emit.fp-mxcsr-entry is for Switch projects: the Linux guest's system calls do not run on the host's MXCSR yet; turn the setting off".to_string()
     } else {
@@ -3445,17 +3445,17 @@ pub fn run_build(
 ) -> Result<(), BoxError> {
     let guest = crate::guests::of_project()?;
     if targets == ["wasm32-wasip1"] {
-        if (dev || !mods.is_empty()) && !guest.is_some_and(crate::guests::Guest::has_wasi) {
+        if (dev || !mods.is_empty()) && !guest.has_wasi() {
             return Err("--dev and --mods require a cartridge project for wasm32-wasip1".into());
         }
-        match guest.map(|g| g.key) {
-            None if !Path::new("relift.toml").exists() && Path::new("input.wasm").is_file() => {
+        match () {
+            () if !Path::new("relift.toml").exists() && Path::new("input.wasm").is_file() => {
                 crate::wasm_command::build(settings, ui)?;
             }
-            Some(_) if let Some(g) = guest.filter(|g| g.builds_wasi()) => {
-                g.build_wasi(settings, mods, !dev, ui)?;
+            () if guest.builds_wasi() => {
+                guest.build_wasi(settings, mods, !dev, ui)?;
             }
-            _ => return Err(
+            () => return Err(
                 "wasm32-wasip1 needs a Game Boy, Game Boy Advance, Nintendo DS or Nintendo 64 project, a static x86_64 Linux project or input.wasm"
                     .into(),
             ),
@@ -3463,78 +3463,94 @@ pub fn run_build(
         // The native CLI leaves a linked module here. The WASI CLI emits C
         // for a separate linker; keep the same notices available to it.
         crate::runtime_notices::stage_dir(Path::new("licenses"))?;
-        if guest.is_some_and(crate::guests::Guest::has_wasi) {
+        if guest.has_wasi() {
             web::stage_viewer(Path::new("."))?;
         }
         return Ok(());
     }
-    check_fp_mxcsr(settings, guest)?;
+    check_fp_mxcsr(settings, Some(guest))?;
     check_toolchain(settings)?;
     for (name, dir) in
         crate::sdkfetch::ensure_project(Path::new(crate::projectfile::FILE), &settings.cache_dir)?
     {
         ui.note(&Line::new().text(format!("sdk {name}: {}", dir.display())));
     }
-    if dev && !guest.is_some_and(|g| g.dev_build) {
+    if dev && !guest.dev_build {
         return Err(
             "--dev is for a cartridge ROM project; `relift run` makes the dev build of others"
                 .into(),
         );
     }
-    if let Some(guest) = guest {
-        if targets.len() > 1 {
-            return Err(format!("one target at a time for a {} build", guest.label).into());
-        }
-        if guest.builds_commands()
-            && let Some(name) = targets.first().filter(|n| *n != "host")
-        {
-            return guest
-                .build_command(settings, mods, !dev, name, ui)
-                .map(drop);
-        }
-        let target = match targets.first() {
-            Some(t) => crate::cross::target(t)?,
-            None => None,
-        };
-        let built = guest.build(settings, mods, !dev, target, ui)?;
-        if built.cross.is_none() {
-            let dir = built.exe.parent().ok_or("the program has no folder")?;
-            crate::mods::data::install(Path::new("data-mods"), dir)?;
-        }
-        let packaged = match guest.package {
-            crate::guests::Package::Always => true,
-            crate::guests::Package::Cross => built.cross.is_some(),
-            crate::guests::Package::Never => false,
-        };
-        let fonts = menu_font(
-            settings,
-            built.exe.parent().ok_or("the program has no folder")?,
-        )?;
-        if !packaged {
-            if cfg!(windows) && !dev && built.cross.is_none() && guest.key != "windows" {
-                crate::runtime_notices::beside(&built.exe, built.screenfx_llvm)?;
-            }
-            return Ok(());
-        }
-        let name = crate::progname::project_name();
-        let request = PackageRequest {
-            name: &name,
-            label: &built.title,
-            exe: &built.exe,
-            screenfx_llvm: built.screenfx_llvm,
-            import: None,
-            fonts: Some(&fonts),
-            android: match &built.cross {
-                Some(crate::cross::Build::Android(a)) => Some(a.as_ref()),
-                _ => None,
-            },
-            ios: match &built.cross {
-                Some(crate::cross::Build::Ios(i)) => Some(i.as_ref()),
-                _ => None,
-            },
-        };
-        return package(settings, &request, ui);
+    if let Some(whole) = guest.whole() {
+        return (whole.build)(settings, targets, mods, dev, ui);
     }
+    if targets.len() > 1 {
+        return Err(format!("one target at a time for a {} build", guest.label).into());
+    }
+    if guest.builds_commands()
+        && let Some(name) = targets.first().filter(|n| *n != "host")
+    {
+        return guest
+            .build_command(settings, mods, !dev, name, ui)
+            .map(drop);
+    }
+    let target = match targets.first() {
+        Some(t) => crate::cross::target(t)?,
+        None => None,
+    };
+    let built = guest.build(settings, mods, !dev, target, ui)?;
+    if built.cross.is_none() {
+        let dir = built.exe.parent().ok_or("the program has no folder")?;
+        crate::mods::data::install(Path::new("data-mods"), dir)?;
+    }
+    let packaged = match guest.package {
+        crate::guests::Package::Always => true,
+        crate::guests::Package::Cross => built.cross.is_some(),
+        crate::guests::Package::Never => false,
+    };
+    let fonts = menu_font(
+        settings,
+        built.exe.parent().ok_or("the program has no folder")?,
+    )?;
+    if !packaged {
+        if cfg!(windows) && !dev && built.cross.is_none() && guest.key != "windows" {
+            crate::runtime_notices::beside(&built.exe, built.screenfx_llvm)?;
+        }
+        return Ok(());
+    }
+    let name = crate::progname::project_name();
+    let request = PackageRequest {
+        name: &name,
+        label: &built.title,
+        exe: &built.exe,
+        screenfx_llvm: built.screenfx_llvm,
+        import: None,
+        fonts: Some(&fonts),
+        android: match &built.cross {
+            Some(crate::cross::Build::Android(a)) => Some(a.as_ref()),
+            _ => None,
+        },
+        ios: match &built.cross {
+            Some(crate::cross::Build::Ios(i)) => Some(i.as_ref()),
+            _ => None,
+        },
+    };
+    package(settings, &request, ui)
+}
+
+/// `relift build` of a dump project: the release program for the targets,
+/// with the mods, packaged with the dump's data.
+///
+/// # Errors
+///
+/// As [`build_project`], or the packaging fails.
+pub(crate) fn build_dump(
+    settings: &Settings,
+    targets: &[String],
+    mods: &[PathBuf],
+    _: bool,
+    ui: &mut Ui,
+) -> Result<(), BoxError> {
     let built = build_project(settings, targets, mods, Mode::Shipped, ui)?;
     if let Some(c) = &built.cross {
         target_shaders(settings, c.name(), ui)?;
@@ -3771,14 +3787,30 @@ pub fn run_run(
     ui: &mut Ui,
 ) -> Result<i32, BoxError> {
     let guest = crate::guests::of_project()?;
-    check_fp_mxcsr(settings, guest)?;
+    check_fp_mxcsr(settings, Some(guest))?;
     check_toolchain(settings)?;
-    if let Some(guest) = guest {
-        if target.is_some_and(|t| t != "host") {
-            return Err("only the host target runs so far".into());
-        }
-        return guest.run(settings, args, ui);
+    if let Some(whole) = guest.whole() {
+        return (whole.run)(settings, target, (trace_os, trace), args, ui);
     }
+    if target.is_some_and(|t| t != "host") {
+        return Err("only the host target runs so far".into());
+    }
+    guest.run(settings, args, ui)
+}
+
+/// `relift run` of a dump project: builds the dev program for the target
+/// and runs it under the dev server with the traces; its exit code.
+///
+/// # Errors
+///
+/// As [`build_project`], or the program cannot start.
+pub(crate) fn run_dump(
+    settings: &Settings,
+    target: Option<&str>,
+    (trace_os, trace): (bool, &[String]),
+    _: &[String],
+    ui: &mut Ui,
+) -> Result<i32, BoxError> {
     let targets: Vec<String> = target.map(String::from).into_iter().collect();
     let built = build_project(settings, &targets, &[], Mode::Dev, ui)?;
     let import = import_dir(settings)?;
@@ -4045,9 +4077,15 @@ mod fp_mxcsr_tests {
     #[test]
     fn only_a_switch_project_takes_the_mxcsr_mode() {
         assert_eq!(fp_mxcsr_refusal(None), None);
+        assert!(
+            GUESTS
+                .iter()
+                .filter(|g| g.a64_tuning)
+                .all(|g| fp_mxcsr_refusal(Some(g)).is_none())
+        );
         let linux = fp_mxcsr_refusal(by_key("linux")).expect("linux refuses");
         assert!(linux.contains("Linux guest's system calls"), "{linux}");
-        for g in GUESTS {
+        for g in GUESTS.iter().filter(|g| !g.a64_tuning) {
             let why = fp_mxcsr_refusal(Some(g)).expect("every other guest refuses");
             assert!(
                 why.starts_with("emit.fp-mxcsr-entry is for Switch projects"),

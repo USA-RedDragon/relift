@@ -239,49 +239,62 @@ pub fn run(
 ) -> Result<(), BoxError> {
     let guest = match guest {
         None => crate::guests::of_input(dump),
-        Some("switch") if crate::guests::of_input(dump).is_none() => None,
-        Some("switch") => return Err("source does not match guest `switch`".into()),
         Some(key) => {
             let guest =
                 crate::guests::by_key(key).ok_or_else(|| format!("unknown guest `{key}`"))?;
             if !guest.is_input(dump) {
                 return Err(format!("source does not match guest `{key}`").into());
             }
-            Some(guest)
+            guest
         }
     };
-    if disk.is_some() && !guest.is_some_and(|g| g.companion) {
+    if disk.is_some() && !guest.companion {
         return Err("--disk is for a cartridge ROM whose title also uses a disk".into());
     }
     let sysroot = disk.or(sysroot);
-    if sysroot.is_some() && disk.is_none() && !guest.is_some_and(|g| g.sysroot) {
+    if sysroot.is_some() && disk.is_none() && !guest.sysroot {
         return Err("--sysroot is for a dynamically linked Linux program".into());
     }
-    if system_data.as_ref().is_some_and(|data| data.replace)
-        && !guest.is_some_and(crate::guests::Guest::takes_system_data)
-    {
+    if system_data.as_ref().is_some_and(|data| data.replace) && !guest.takes_system_data() {
         return Err("--replace-system-data is only for Wii DSP coefficient tables".into());
     }
-    if let Some(guest) = guest {
-        let what = guest.input;
-        if program.is_some() || (system_data.is_some() && !guest.takes_system_data()) {
-            let has = what
-                .strip_suffix(" ROM")
-                .or_else(|| what.strip_suffix(" image"))
-                .unwrap_or(what);
-            return Err(format!(
-                "--system-data and --program are for Switch dumps; {has} has no system fonts"
-            )
-            .into());
-        }
-        if update.is_some() {
-            return Err(format!("--update is for Switch dumps; {what} has no updates").into());
-        }
-        if let Some(data) = system_data {
-            return guest.import_system_data(settings, dump, &data, ui);
-        }
-        return guest.import(settings, dump, (sysroot, extra), ui);
+    if let Some(whole) = guest.whole() {
+        return (whole.import)(settings, dump, (update, program), system_data, ui);
     }
+    let what = guest.input;
+    if program.is_some() || (system_data.is_some() && !guest.takes_system_data()) {
+        let has = what
+            .strip_suffix(" ROM")
+            .or_else(|| what.strip_suffix(" image"))
+            .unwrap_or(what);
+        return Err(format!(
+            "--system-data and --program are for Switch dumps; {has} has no system fonts"
+        )
+        .into());
+    }
+    if update.is_some() {
+        return Err(format!("--update is for Switch dumps; {what} has no updates").into());
+    }
+    if let Some(data) = system_data {
+        return guest.import_system_data(settings, dump, &data, ui);
+    }
+    guest.import(settings, dump, (sysroot, extra), ui)
+}
+
+/// `relift import` of the decrypted `dump` (a `.nup` or a dump directory)
+/// with `--update`, `--program` and `--system-data`.
+///
+/// # Errors
+///
+/// Settings, format or write errors, or an encrypted dump, each as one
+/// line.
+pub(crate) fn import_dump(
+    settings: &Settings,
+    dump: &Path,
+    (update, program): (Option<&str>, Option<&str>),
+    system_data: Option<SystemData<'_>>,
+    ui: &mut Ui,
+) -> Result<(), BoxError> {
     let opts = Options {
         update: match update {
             Some(u) => UpdateSelect::parse(u)?,

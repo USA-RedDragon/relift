@@ -1,8 +1,8 @@
-//! The guests relift builds besides the Switch: one table of what each
-//! imports, builds and runs, which `relift import`, `relift build` and
-//! `relift run` read instead of asking every guest in turn. A project
-//! whose `relift.toml` names no guest of the table is a Switch project and
-//! goes through [`crate::build`]'s pipeline.
+//! The guests relift builds: one table of what each imports, builds and
+//! runs, which `relift import`, `relift build` and `relift run` read
+//! instead of asking every guest in turn. The table's last guest takes
+//! every input no other guest claims and every project that names no
+//! guest.
 
 use std::path::{Path, PathBuf};
 
@@ -48,6 +48,38 @@ pub type CheckFn = fn(&Settings) -> Result<(), BoxError>;
 /// whether the build is a release one, and the screen.
 pub type WasiFn = fn(&Settings, &[PathBuf], bool, &mut Ui) -> Result<(), BoxError>;
 
+/// Imports a whole guest's input with `--update`, `--program` and
+/// `--system-data`.
+pub type WholeImportFn = fn(
+    &Settings,
+    &Path,
+    (Option<&str>, Option<&str>),
+    Option<crate::import::SystemData<'_>>,
+    &mut Ui,
+) -> Result<(), BoxError>;
+
+/// Builds a whole guest's project for the targets, with the mods, as a dev
+/// build or not.
+pub type WholeBuildFn = fn(&Settings, &[String], &[PathBuf], bool, &mut Ui) -> Result<(), BoxError>;
+
+/// Builds and runs a whole guest's dev program for the target, with the
+/// traces and the program's arguments; its exit code.
+pub type WholeRunFn =
+    fn(&Settings, Option<&str>, (bool, &[String]), &[String], &mut Ui) -> Result<i32, BoxError>;
+
+/// The command's own `relift import`, `relift build` and `relift run` for
+/// a guest that takes their arguments whole.
+pub struct Whole {
+    /// Imports `path` with `--update`, `--program` and `--system-data`.
+    pub import: WholeImportFn,
+    /// Builds the project for the targets, with the mods, as a dev build or
+    /// not.
+    pub build: WholeBuildFn,
+    /// Builds and runs the dev program for the target, with the traces and
+    /// the program's arguments; its exit code.
+    pub run: WholeRunFn,
+}
+
 /// How the command reaches a guest: through its stage crate, or through a
 /// module of the command that has not moved to one yet.
 pub enum Ops {
@@ -71,6 +103,9 @@ pub enum Ops {
         /// binding, and the check.
         program_check: Option<(bool, CheckFn)>,
     },
+    /// The command's own commands for the guest, which take every input no
+    /// other guest claims.
+    Whole(&'static Whole),
 }
 
 /// One guest of the table.
@@ -99,6 +134,9 @@ pub struct Guest {
     pub root_module: Option<&'static RootModule>,
     /// How the guest takes ROM patches, for a guest that does.
     pub rom_patches: Option<&'static RomPatches>,
+    /// Whether the guest's A64 builds take profile builds and
+    /// `emit.fp-mxcsr-entry`.
+    pub a64_tuning: bool,
     /// How the command reaches the guest.
     pub ops: Ops,
 }
@@ -118,6 +156,7 @@ impl Guest {
             report_root: None,
             root_module: stage.root_module.as_ref(),
             rom_patches: stage.rom_patches.as_ref(),
+            a64_tuning: false,
             ops: Ops::Stage(stage),
         }
     }
@@ -128,6 +167,16 @@ impl Guest {
         match &self.ops {
             Ops::Stage(s) => (s.is_input)(path),
             Ops::Cli { is_input, .. } => is_input(path),
+            Ops::Whole(_) => unclaimed(path),
+        }
+    }
+
+    /// The command's own commands, for a guest that takes them whole.
+    #[must_use]
+    pub fn whole(&self) -> Option<&'static Whole> {
+        match &self.ops {
+            Ops::Whole(w) => Some(w),
+            _ => None,
         }
     }
 
@@ -146,6 +195,7 @@ impl Guest {
         match &self.ops {
             Ops::Stage(s) => crate::toolkit::import(s, settings, path, sysroot, ui),
             Ops::Cli { import, .. } => import(settings, path, sysroot, ui),
+            Ops::Whole(_) => Err(format!("no table import for {}", self.label).into()),
         }
     }
 
@@ -166,6 +216,7 @@ impl Guest {
         match &self.ops {
             Ops::Stage(s) => crate::toolkit::build(s, settings, mods, release, target, ui),
             Ops::Cli { build, .. } => build(settings, mods, release, target, ui),
+            Ops::Whole(_) => Err(format!("no table build for {}", self.label).into()),
         }
     }
 
@@ -178,6 +229,7 @@ impl Guest {
         match &self.ops {
             Ops::Stage(s) => crate::toolkit::run(s, settings, args, ui),
             Ops::Cli { run, .. } => run(settings, args, ui),
+            Ops::Whole(_) => Err(format!("no table run for {}", self.label).into()),
         }
     }
 
@@ -187,7 +239,7 @@ impl Guest {
     pub fn wasi_runtime(&self) -> Option<&'static WasiRuntime<'static>> {
         match &self.ops {
             Ops::Stage(s) => s.wasi,
-            Ops::Cli { .. } => None,
+            Ops::Cli { .. } | Ops::Whole(_) => None,
         }
     }
 
@@ -198,6 +250,7 @@ impl Guest {
         match &self.ops {
             Ops::Stage(s) => s.wasi.is_some() && !s.wasi_command,
             Ops::Cli { build_wasi, .. } => build_wasi.is_some(),
+            Ops::Whole(_) => false,
         }
     }
 
@@ -207,6 +260,7 @@ impl Guest {
         match &self.ops {
             Ops::Stage(s) => s.wasi.is_some(),
             Ops::Cli { build_wasi, .. } => build_wasi.is_some(),
+            Ops::Whole(_) => false,
         }
     }
 
@@ -274,6 +328,7 @@ impl Guest {
             Ops::Cli { program_check, .. } => {
                 program_check.map(|(any, check)| (any, ProgramRun::Cli(check)))
             }
+            Ops::Whole(_) => None,
         }
     }
 
@@ -318,7 +373,7 @@ impl Guest {
                 check_original: Some(check),
                 ..
             } => check(settings),
-            Ops::Cli { .. } => Ok(()),
+            Ops::Cli { .. } | Ops::Whole(_) => Ok(()),
         }
     }
 }
@@ -331,7 +386,7 @@ pub fn runtime_settings() -> Vec<relift_info::Setting> {
         .iter()
         .filter_map(|g| match &g.ops {
             Ops::Stage(s) => s.runtime_settings,
-            Ops::Cli { .. } => None,
+            Ops::Cli { .. } | Ops::Whole(_) => None,
         })
         .flat_map(|f| f(&crate::game_settings::runtime_ui))
         .collect()
@@ -344,8 +399,8 @@ pub fn runtime_settings() -> Vec<relift_info::Setting> {
 ///
 /// No project, a guest that learns nothing, or the guest's own error.
 pub fn learned_file(settings: &Settings) -> Result<PathBuf, BoxError> {
-    match of_project()?.map(|g| &g.ops) {
-        Some(Ops::Stage(s)) if let Some(learned) = s.learned_file => {
+    match &of_project()?.ops {
+        Ops::Stage(s) if let Some(learned) = s.learned_file => {
             learned(&mut crate::toolkit::Session::new(s.key, settings, None))
         }
         _ => Err("the project's guest keeps no learned file".into()),
@@ -380,7 +435,7 @@ pub fn preflight_program(settings: &Settings) -> Result<(), BoxError> {
     if originals.is_empty() {
         return Ok(());
     }
-    let check = of_project()?.and_then(Guest::program_check);
+    let check = of_project()?.program_check();
     if let Some((true, _)) = check {
         return check.map_or(Ok(()), |(_, run)| run.run(settings));
     }
@@ -454,6 +509,7 @@ pub const GUESTS: &[Guest] = &[
         report_root: None,
         root_module: None,
         rom_patches: None,
+        a64_tuning: false,
         ops: Ops::Cli {
             is_input: crate::windows::is_input,
             import: |s, p, _, ui| crate::windows::import(s, p, ui),
@@ -469,7 +525,41 @@ pub const GUESTS: &[Guest] = &[
             program_check: None,
         },
     },
+    Guest {
+        key: "switch",
+        label: "Switch",
+        input: "a Switch dump",
+        dev_build: false,
+        package: Package::Always,
+        sysroot: false,
+        companion: false,
+        report_root: Some(crate::report::dump_root),
+        root_module: None,
+        rom_patches: None,
+        a64_tuning: true,
+        ops: Ops::Whole(&Whole {
+            import: crate::import::import_dump,
+            build: crate::build::build_dump,
+            run: crate::build::run_dump,
+        }),
+    },
 ];
+
+/// Whether no guest of the table but the one that takes the rest claims
+/// `path`.
+fn unclaimed(path: &Path) -> bool {
+    !GUESTS
+        .iter()
+        .any(|g| g.whole().is_none() && g.is_input(path))
+}
+
+/// The guest that takes every input and project no other guest claims.
+fn rest() -> &'static Guest {
+    match GUESTS.iter().find(|g| g.whole().is_some()) {
+        Some(g) => g,
+        None => unreachable!("the table ends with the guest that takes the rest"),
+    }
+}
 
 /// The guest `key` names, if it is one of the table.
 #[must_use]
@@ -478,37 +568,36 @@ pub fn by_key(key: &str) -> Option<&'static Guest> {
 }
 
 /// The guest of the project in the working directory (`[game] guest` of
-/// its `relift.toml`); `None` for a Switch project.
-pub fn of_project() -> Result<Option<&'static Guest>, BoxError> {
+/// its `relift.toml`), or the guest that takes the rest when it names none
+/// or there is no project.
+pub fn of_project() -> Result<&'static Guest, BoxError> {
     let manifest = crate::projectfile::FILE;
     let text = match std::fs::read_to_string(manifest) {
         Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(rest()),
         Err(e) => return Err(format!("{manifest}: {e}").into()),
     };
     let project: toml::Table = text.parse().map_err(|e| format!("{manifest}: {e}"))?;
     let Some(game) = project.get("game") else {
-        return Ok(None);
+        return Ok(rest());
     };
     let game = game.as_table().ok_or("relift.toml: game must be a table")?;
     let Some(key) = game.get("guest") else {
-        return Ok(None);
+        return Ok(rest());
     };
     let key = key
         .as_str()
         .ok_or("relift.toml: game.guest must be a string")?;
-    if key == "switch" {
-        return Ok(None);
-    }
-    by_key(key)
-        .map(Some)
-        .ok_or_else(|| format!("{manifest}: unknown guest {key:?}").into())
+    by_key(key).ok_or_else(|| format!("{manifest}: unknown guest {key:?}").into())
 }
 
-/// The guest whose input `path` is; `None` for a Switch dump.
+/// The guest whose input `path` is: the first of the table that claims it.
 #[must_use]
-pub fn of_input(path: &Path) -> Option<&'static Guest> {
-    GUESTS.iter().find(|g| g.is_input(path))
+pub fn of_input(path: &Path) -> &'static Guest {
+    GUESTS
+        .iter()
+        .find(|g| g.is_input(path))
+        .unwrap_or_else(rest)
 }
 
 #[cfg(test)]
@@ -585,6 +674,6 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), GUESTS.len());
         assert!(by_key("gba").is_some_and(|g| g.label == "Game Boy Advance"));
-        assert!(by_key("switch").is_none());
+        assert!(by_key("switch").is_some_and(|g| g.whole().is_some()));
     }
 }

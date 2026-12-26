@@ -242,7 +242,8 @@ pub fn preflight(settings: &Settings, targets: &[String], dev: bool) -> Result<(
     if targets == ["wasm32-wasip1"] {
         return Err("profile builds are not available for wasm32-wasip1".into());
     }
-    if let Some(guest) = crate::guests::of_project()? {
+    let guest = crate::guests::of_project()?;
+    if !guest.a64_tuning {
         return Err(format!(
             "profile builds are for Switch projects, not {} projects",
             guest.label

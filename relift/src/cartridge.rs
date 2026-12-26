@@ -99,10 +99,7 @@ pub fn preflight(settings: &crate::settings::Settings) -> Result<(), BoxError> {
     if crate::cli::originals().is_empty() {
         return Ok(());
     }
-    match crate::guests::of_project()? {
-        Some(guest) => guest.check_original(settings),
-        None => Ok(()),
-    }
+    crate::guests::of_project()?.check_original(settings)
 }
 
 #[cfg(test)]

@@ -56,21 +56,22 @@ pub(crate) fn workload(source: &Path) -> Option<(&'static str, u64)> {
 }
 
 /// An existing project determines the build. Before import, use the same
-/// input probe as `import`. Switch and generic probes have no table entry.
+/// input probe as `import`. The guest that takes the rest counts as none.
 fn host_guest(
     manifest: Option<&toml::Table>,
     source: Option<&Path>,
 ) -> Result<Option<&'static guests::Guest>, BoxError> {
-    if manifest.is_some_and(|doc| doc.contains_key("game")) {
-        guests::of_project()
+    let guest = if manifest.is_some_and(|doc| doc.contains_key("game")) {
+        Some(guests::of_project()?)
     } else {
-        Ok(source.and_then(guests::of_input))
-    }
+        source.map(guests::of_input)
+    };
+    Ok(guest.filter(|g| g.whole().is_none()))
 }
 
 fn switch_build(manifest: Option<&toml::Table>, source: Option<&Path>) -> bool {
     if manifest.is_some_and(|doc| doc.contains_key("game")) {
-        return matches!(guests::of_project(), Ok(None));
+        return guests::of_project().is_ok_and(|g| g.whole().is_some());
     }
     let has_main = |root: &Path| {
         let main = root.join("exefs/main");

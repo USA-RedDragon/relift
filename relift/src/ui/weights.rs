@@ -83,9 +83,8 @@ impl Stream {
             .unwrap_or_default();
         let package = cfg!(target_os = "linux")
             && settings.package.appimage != "never"
-            && crate::guests::of_project().is_ok_and(|guest| {
-                guest.is_none_or(|g| g.package == crate::guests::Package::Always)
-            });
+            && crate::guests::of_project()
+                .is_ok_and(|guest| guest.package == crate::guests::Package::Always);
         Self {
             compile: file.as_ref().and_then(|_| compile_work(settings)),
             json: cli.progress.is_some(),

@@ -792,19 +792,17 @@ pub fn add_hint(
                 r.get("build").unwrap_or("?")
             )
         });
-    let rooted = match r.guest() {
-        Some("switch") => switch_root(r, &target, project, learned)?,
-        other => match other.and_then(crate::guests::by_key) {
-            Some(g) if let Some(root) = g.report_root => root(r, &target, project, learned)?,
-            Some(g) if let Some(m) = g.root_module => module_root(m, &target, project)?,
-            _ => {
-                return Ok(format!(
-                    "the {} build reads no root hints yet; lift 0x{:x} by hand",
-                    other.unwrap_or("?"),
-                    target.addr
-                ));
-            }
-        },
+    let other = r.guest();
+    let rooted = match other.and_then(crate::guests::by_key) {
+        Some(g) if let Some(root) = g.report_root => root(r, &target, project, learned)?,
+        Some(g) if let Some(m) = g.root_module => module_root(m, &target, project)?,
+        _ => {
+            return Ok(format!(
+                "the {} build reads no root hints yet; lift 0x{:x} by hand",
+                other.unwrap_or("?"),
+                target.addr
+            ));
+        }
     };
     let added = match rooted {
         Ok(added) => added,
@@ -822,7 +820,7 @@ pub type Rooted = Result<String, String>;
 pub type ReportRoot = fn(&Report, &Place, &Path, Option<&Path>) -> Result<Rooted, BoxError>;
 
 /// A Switch report's target as a hint, when it is in a module's text.
-fn switch_root(
+pub(crate) fn dump_root(
     r: &Report,
     target: &Place,
     project: &Path,
