@@ -56,8 +56,6 @@ pub const STAGE: Stage = Stage {
 const X3DSX_FILE: &str = "program.3dsx";
 /// The CXI file name in the import directory.
 const CXI_FILE: &str = "program.cxi";
-/// The user's shared font's file name in the import directory.
-const FONT_FILE: &str = "font.bin";
 
 /// What the program compiles: the core, the ARM32 layer and the 3DS kernel.
 pub const CTR_LAYERS: Layers = Layers {
@@ -248,67 +246,32 @@ struct UserFont {
     record: Option<String>,
 }
 
-fn sha_hex(bytes: &[u8]) -> String {
-    relift_stage::hex(&relift_stage::sha256(bytes))
-}
-
-/// The shared font `game.font` names, copied into the import directory
-/// (`dir`) as `font.bin` and checked against `game.font_sha256` when the
-/// project has one; `None` when the project names none. A project whose
-/// named file is gone builds from the copy.
-fn read_font(g: &toml::Value, dir: &Path) -> Result<Option<UserFont>, BoxError> {
-    let Some(path) = g.get("font") else {
-        return Ok(None);
-    };
-    let path = path
-        .as_str()
-        .filter(|p| !p.is_empty())
-        .ok_or("relift.toml: game.font must be the nonempty path of a shared font dump")?;
-    let path = Path::new(path);
-    let pin = g
-        .get("font_sha256")
-        .map(|v| {
-            v.as_str()
-                .filter(|p| p.len() == 64 && p.bytes().all(|b| b.is_ascii_hexdigit()))
-                .ok_or("relift.toml: game.font_sha256 must be 64 hex digits")
-        })
-        .transpose()?;
-    let staged = dir.join(FONT_FILE);
-    let max = u64::from(relift_3ds_formats::shared_font::BLOCK_SIZE) * 4;
-    let bytes = match std::fs::metadata(path) {
-        Ok(m) if m.len() > max => {
+fn read_font(
+    bound: Option<&Path>,
+    g: &toml::Value,
+    dir: &Path,
+) -> Result<Option<UserFont>, BoxError> {
+    let loaded = relift_stage::system_file_with_checked(bound, g, dir, "font", |bytes, path| {
+        use relift_3ds_formats::shared_font::{BLOCK_SIZE, prepare};
+        if bytes.len() > BLOCK_SIZE as usize * 4 {
             return Err(format!(
                 "relift.toml: game.font {} is larger than a shared font dump",
                 path.display()
             )
             .into());
         }
-        Ok(_) => std::fs::read(path)
-            .map_err(|e| format!("relift.toml: game.font {}: {e}", path.display()))?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && staged.is_file() => {
-            std::fs::read(&staged).map_err(|e| format!("{}: {e}", staged.display()))?
-        }
-        Err(e) => return Err(format!("relift.toml: game.font {}: {e}", path.display()).into()),
-    };
-    if pin.is_some_and(|p| !p.eq_ignore_ascii_case(&sha_hex(&bytes))) {
-        return Err(format!(
-            "relift.toml: game.font {} does not match game.font_sha256",
-            path.display()
-        )
-        .into());
-    }
-    let font = relift_3ds_formats::shared_font::prepare(&bytes).map_err(|e| {
-        format!(
-            "relift.toml: game.font {} is not a 3DS shared font: {e}",
-            path.display()
-        )
+        prepare(bytes).map_err(|e| {
+            format!(
+                "relift.toml: game.font {} is not a 3DS shared font: {e}",
+                path.display()
+            )
+            .into()
+        })
     })?;
-    std::fs::create_dir_all(dir)?;
-    relift_cache::write_if_changed(&staged, &bytes)?;
-    Ok(Some(UserFont {
+    Ok(loaded.map(|(file, font)| UserFont {
         font,
-        path: path.to_path_buf(),
-        record: pin.is_none().then(|| sha_hex(&bytes)),
+        path: file.path,
+        record: file.record,
     }))
 }
 
@@ -345,7 +308,8 @@ fn stage_named_font(tk: &dyn Toolkit, manifest: &Path, dir: &Path) -> Result<(),
     let Some(g) = table.get("game") else {
         return Ok(());
     };
-    if let Some(sha) = read_font(g, dir)?.and_then(|f| f.record) {
+    if let Some(sha) = read_font(tk.system_file("font").as_deref(), g, dir)?.and_then(|f| f.record)
+    {
         record_font_sha(manifest, &sha)?;
     }
     Ok(())
@@ -371,7 +335,7 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
         .and_then(toml::Value::as_str)
         .map(PathBuf::from)
         .ok_or("relift.toml has no game.import_dir")?;
-    let font = read_font(g, &dir)?;
+    let font = read_font(tk.system_file("font").as_deref(), g, &dir)?;
     Ok(Project {
         font,
         image_id: tk.verify(&file, &file.bytes)?,
@@ -679,18 +643,43 @@ mod tests {
     }
 
     fn game(text: &str) -> toml::Value {
-        toml::from_str::<toml::Table>(text).expect("toml")["game"].clone()
+        let mut game = toml::from_str::<toml::Table>(text).expect("toml")["game"].clone();
+        game.as_table_mut()
+            .expect("game table")
+            .insert("guest".into(), "3ds".into());
+        game
     }
 
     #[test]
     fn without_game_font_relifts_own_font_is_served() {
         let dir = std::env::temp_dir().join(format!("relift-3ds-font-none-{}", std::process::id()));
         assert!(
-            read_font(&game("[game]\nguest = \"3ds\"\n"), &dir)
+            read_font(None, &game("[game]\nguest = \"3ds\"\n"), &dir)
                 .expect("no font is fine")
                 .is_none()
         );
-        assert!(!dir.join(FONT_FILE).exists());
+        assert!(!dir.join("font.bin").exists());
+    }
+
+    #[test]
+    fn a_bound_font_does_not_require_a_manifest_path() {
+        let root =
+            std::env::temp_dir().join(format!("relift-3ds-font-bound-{}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("scratch dir");
+        let path = root.join("bound-font.bin");
+        let (bytes, ptrs) = test_font();
+        let dump = relift_3ds_formats::synth::shared_font_block(
+            &bytes,
+            &ptrs,
+            2,
+            relift_3ds_formats::shared_font::CONSOLE_BASE,
+        );
+        relift_cache::write_if_changed(&path, &dump).expect("font fixture");
+        let game = game("[game]\nguest = \"3ds\"\n");
+        let result =
+            read_font(Some(&path), &game, &root.join("import")).expect("valid system file");
+        std::fs::remove_dir_all(&root).expect("cleanup");
+        assert_eq!(result.expect("bound font").font.bytes, bytes);
     }
 
     #[test]
@@ -708,15 +697,15 @@ mod tests {
         std::fs::create_dir_all(&root).expect("dir");
         relift_cache::write_if_changed(&file, &dump).expect("write");
         let named = format!("[game]\nfont = {}\n", quote(&file.display().to_string()));
-        let f = read_font(&game(&named), &dir)
+        let f = read_font(None, &game(&named), &dir)
             .expect("reads")
             .expect("a font");
         assert_eq!(f.font.bytes, bytes);
         assert_eq!(f.font.pointers, ptrs);
         assert_eq!(f.font.region, 2);
-        let sha = sha_hex(&dump);
+        let sha = relift_stage::hex(&relift_stage::sha256(&dump));
         assert_eq!(f.record.as_deref(), Some(sha.as_str()));
-        assert_eq!(std::fs::read(dir.join(FONT_FILE)).expect("staged"), dump);
+        assert_eq!(std::fs::read(dir.join("font.bin")).expect("staged"), dump);
 
         let manifest = root.join("relift.toml");
         relift_cache::write_if_changed(&manifest, named.as_bytes()).expect("write");
@@ -726,20 +715,20 @@ mod tests {
             pinned.contains(&format!("font_sha256 = \"{sha}\"")),
             "{pinned}"
         );
-        let f = read_font(&game(&pinned), &dir)
+        let f = read_font(None, &game(&pinned), &dir)
             .expect("pinned")
             .expect("font");
         assert!(f.record.is_none());
 
         std::fs::remove_file(&file).expect("remove");
-        let f = read_font(&game(&pinned), &dir)
+        let f = read_font(None, &game(&pinned), &dir)
             .expect("the staged copy")
             .expect("font");
         assert_eq!(f.font.bytes, bytes);
 
         let other = relift_3ds_formats::synth::shared_font_block(&bytes, &ptrs, 3, 0x1800_0000);
         relift_cache::write_if_changed(&file, &other).expect("write");
-        let err = read_font(&game(&pinned), &dir)
+        let err = read_font(None, &game(&pinned), &dir)
             .err()
             .expect("a mismatch")
             .to_string();
@@ -747,18 +736,22 @@ mod tests {
 
         relift_cache::write_if_changed(&file, b"just some bytes, no font here at all")
             .expect("write");
-        let err = read_font(&game(&named), &dir)
+        let err = read_font(None, &game(&named), &dir)
             .err()
             .expect("refused")
             .to_string();
         assert!(err.contains("is not a 3DS shared font"), "{err}");
-        let err = read_font(&game("[game]\nfont = \"\"\n"), &dir)
+        assert_eq!(
+            std::fs::read(dir.join("font.bin")).expect("valid staged copy"),
+            dump
+        );
+        let err = read_font(None, &game("[game]\nfont = \"\"\n"), &dir)
             .err()
             .expect("refused")
             .to_string();
         assert!(err.contains("game.font must be"), "{err}");
         let bad_pin = format!("{named}font_sha256 = \"abc\"\n");
-        let err = read_font(&game(&bad_pin), &dir)
+        let err = read_font(None, &game(&bad_pin), &dir)
             .err()
             .expect("refused")
             .to_string();

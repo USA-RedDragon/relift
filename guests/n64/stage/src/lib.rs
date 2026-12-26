@@ -76,9 +76,6 @@ const RDP_VARIANTS: &str = "rdp-variants.txt";
 /// The ROM's file name in the import directory (big-endian).
 const ROM_FILE: &str = "rom.z64";
 
-/// The user's 64DD IPL ROM's file name in the import directory.
-const IPL_FILE: &str = "ipl.n64";
-
 /// The runtime directories the program compiles, below the runtime root.
 const LAYERS: [&str; 5] = [
     "core",
@@ -123,13 +120,6 @@ fn title_of(rom: &Rom) -> String {
 pub fn is_input(path: &Path) -> bool {
     is_rom(path) || formats::disk::is_disk_file(path)
 }
-
-/// The `--original` slot that binds an IPL picked outside the import
-/// directory.
-const IPL_SLOT: &str = "game.ipl";
-
-/// The largest IPL the drive maps: 4 MiB at `0x06000000`.
-const IPL_MAX: usize = 4 << 20;
 
 /// The disk's file name in the import directory (the physical image).
 const DISK_FILE: &str = "disk.n64dd";
@@ -289,45 +279,12 @@ struct Project {
     disk_menu: bool,
 }
 
-/// The 64DD IPL ROM `game.ipl` names, copied into `dir` as [`IPL_FILE`] and
-/// checked against `game.ipl_sha256` when the project has one; `None` when
-/// the project names none. The file is the user's: relift ships no IPL.
-fn read_ipl(tk: &dyn Toolkit, g: &toml::Value, dir: &Path) -> Result<Option<Vec<u8>>, BoxError> {
-    let Some(name) = g
-        .get("ipl")
-        .and_then(toml::Value::as_str)
-        .filter(|p| !p.is_empty())
-    else {
-        return Ok(None);
-    };
-    let staged = dir.join(IPL_FILE);
-    let path = tk.original(IPL_SLOT).unwrap_or_else(|| PathBuf::from(name));
-    let bytes = match std::fs::read(&path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && staged.is_file() => {
-            std::fs::read(&staged).map_err(|e| format!("{}: {e}", staged.display()))?
-        }
-        Err(e) => return Err(format!("relift.toml: game.ipl {}: {e}", path.display()).into()),
-    };
-    if bytes.is_empty() || bytes.len() > IPL_MAX {
-        return Err(format!(
-            "relift.toml: game.ipl {} must be 1 to {IPL_MAX} bytes (the drive's 4 MiB ROM)",
-            path.display()
-        )
-        .into());
-    }
-    if let Some(pin) = g.get("ipl_sha256").and_then(toml::Value::as_str)
-        && !pin.eq_ignore_ascii_case(&hex(&sha256(&bytes)))
-    {
-        return Err(format!(
-            "relift.toml: game.ipl {} does not match game.ipl_sha256",
-            path.display()
-        )
-        .into());
-    }
-    std::fs::create_dir_all(dir)?;
-    relift_cache::write_if_changed(&staged, &bytes)?;
-    Ok(Some(bytes))
+fn read_ipl(
+    bound: Option<&Path>,
+    g: &toml::Value,
+    dir: &Path,
+) -> Result<Option<Vec<u8>>, BoxError> {
+    Ok(relift_stage::system_file_with(bound, g, dir, "ipl")?.map(|file| file.bytes))
 }
 
 fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
@@ -406,7 +363,7 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
             disks.push((parsed, staged));
         }
     }
-    let ipl = read_ipl(tk, g, &dir)?;
+    let ipl = read_ipl(tk.system_file("ipl").as_deref(), g, &dir)?;
     Ok(Project {
         rom,
         disks,
@@ -985,6 +942,20 @@ mod tests {
 
     fn boot() -> Vec<u8> {
         0x0800_0000u32.to_be_bytes().repeat(8)
+    }
+
+    #[test]
+    fn a_bound_ipl_does_not_require_a_manifest_path() {
+        let root =
+            std::env::temp_dir().join(format!("relift-n64-ipl-bound-{}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("scratch dir");
+        let path = root.join("bound-ipl.bin");
+        relift_cache::write_if_changed(&path, &boot()).expect("IPL fixture");
+        let import = root.join("import");
+        let game: toml::Value = toml::from_str("guest = \"n64\"").expect("TOML");
+        let result = read_ipl(Some(&path), &game, &import).expect("valid system file");
+        std::fs::remove_dir_all(&root).expect("cleanup");
+        assert_eq!(result, Some(boot()));
     }
 
     #[test]

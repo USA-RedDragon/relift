@@ -71,7 +71,7 @@ pub const N3DS: &[SystemFile] = &[SystemFile {
     name: "System font",
     what: "The text style games use for menus and messages.",
     required: false,
-    sizes: Sizes::Any,
+    sizes: Sizes::UpTo(4 * 0x33_2000),
     pins: &[],
     fallback: Some("the font built into relift"),
     staged: "font.bin",
