@@ -87,6 +87,7 @@ def compiler(unit):
         "switch": "arm64",
         "nds": "arm32",
         "3ds": "arm32",
+        "vita": "arm32",
         "ps1": "r3000a",
         "ps2": "r5900",
         "psp": "allegrex",

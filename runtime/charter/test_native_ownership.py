@@ -16,6 +16,7 @@ class NativeOwnershipTest(unittest.TestCase):
             "guests/gc/gxvk.c",
             "guests/sms/sms.c",
             "guests/sms/run/run.c",
+            "guests/vita/display.c",
             "core/menu.c",
         ]
         result = subprocess.run(
