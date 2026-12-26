@@ -427,8 +427,9 @@ static uint32_t ports_lookup(req *q)
 }
 
 /**
- * @brief task_suspend (3407) and task_suspend2 (3436) of the calling task: the suspend count goes up and every thread
- * of the task, the caller too, parks at its next trap return or safe point until the task is resumed; with only the
+ * @brief task_suspend (3407) and task_suspend2 (3436) of the calling task: the suspend count goes up, every other
+ * thread is kicked and the call waits until each has stopped running guest code (xnu's task_wait), and every thread,
+ * the caller too, parks at its next preemption check or trap return until the task is resumed; with only the
  * calling thread running nothing ever resumes it, as on the Mac (oracle: the process stays stopped until killed).
  */
 /// coverage: macos/mig 3407 3436
@@ -436,6 +437,7 @@ static uint32_t task_suspend(req *q)
 {
     T.suspend++;
     mac_thread_pending(1);
+    mac_thread_stop_others();
     return simple(q, 0);
 }
 

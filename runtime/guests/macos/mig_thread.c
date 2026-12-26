@@ -7,9 +7,11 @@
  * Every guest thread is a host thread with its own context. A thread joins the table the first time it traps (the
  * first one holds the task's first thread port, 0x103); thread_create adds one that has not run. A thread's context
  * is whole while it is inside a trap (from the trap's entry until it leaves mac_signal_check) or parked there, so
- * another thread reads or writes its state only then: thread_get_state of a running thread holds it until it next
- * traps or reaches a safe point, as xnu's thread_stop waits for it. Suspension is a count honored at the same points:
- * a suspended thread parks at its next trap return or safe point (with the task's own count, task_suspend's). A state
+ * another thread reads or writes its state only then: thread_get_state of a running thread holds it and ends its
+ * preemption budget, so it parks at its next preemption check (every loop back edge with a call, trap or computed
+ * jump, every call) or trap, as xnu's thread_stop interrupts it. Suspension is a count honored at the same points,
+ * and thread_suspend and task_suspend wait until the threads have stopped (with the task's own count,
+ * task_suspend's). A state
  * set on the calling thread takes effect when its trap returns: its registers at once, a new pc by a redirect.
  */
 #include "mac_priv.h"
@@ -358,6 +360,11 @@ void mac_thread_enter(rl_ctx *c, uint64_t resume)
     }
     e->resume = resume;
     atomic_store(&e->in_trap, true);
+    if (atomic_load(&g_pending)) {
+        lock();
+        wake_all();
+        unlock();
+    }
 }
 
 static uint32_t live_threads_locked(void)
@@ -381,6 +388,7 @@ int mac_thread_point(rl_ctx *c, uint64_t *resume, bool *moved)
     lock();
     if (!was_in_trap)
         e->resume = *resume;
+    rl_preempt_clear(c);
     e->parked = true;
     wake_all();
     while (e->suspend || e->hold || mac_task_suspended())
@@ -416,8 +424,27 @@ int mac_thread_point(rl_ctx *c, uint64_t *resume, bool *moved)
 }
 
 /**
+ * @brief Ends the preemption budget of e's running thread (the lock held), so its lifted code leaves for the safe
+ * point at its next preemption check (a loop's back edge, a call, a computed jump) instead of at its next trap.
+ */
+static void kick_locked(thr *e)
+{
+    if (e->t && !e->created && !e->dead)
+        rl_preempt_request(e->t->ctx);
+}
+
+/** @brief Waits (the lock held) until e, kicked, has stopped running guest code: inside a trap, parked or dead. */
+static void wait_stopped_locked(thr *e)
+{
+    kick_locked(e);
+    while (!atomic_load(&e->in_trap) && !e->parked && !e->dead)
+        cond_wait();
+}
+
+/**
  * @brief Waits (the lock held) until the context of e is whole: e is the caller, has never run, or is inside a trap
- * or parked. A running thread is held meanwhile, so it parks at its next trap return or safe point.
+ * or parked. A running thread is held meanwhile and kicked, so it parks at its next preemption check, trap return or
+ * safe point, as xnu's thread_stop interrupts it.
  */
 static void stop_locked(thr *e, bool self)
 {
@@ -425,8 +452,19 @@ static void stop_locked(thr *e, bool self)
         return;
     e->hold++;
     mac_thread_pending(1);
-    while (!atomic_load(&e->in_trap) && !e->parked && !e->dead)
-        cond_wait();
+    wait_stopped_locked(e);
+}
+
+void mac_thread_stop_others(void)
+{
+    lock();
+    thr *me = self_locked();
+    for (int i = 0; i < THREADS; i++) {
+        thr *e = &g_thr[i];
+        if (e->used && !e->dead && !e->created && e != me)
+            wait_stopped_locked(e);
+    }
+    unlock();
 }
 
 static void unstop_locked(thr *e, bool self)
@@ -878,14 +916,17 @@ int32_t mac_thread_exc_state(rl_ctx *c, bool set, int32_t flavor, uint32_t *w, u
 }
 
 /**
- * @brief thread_suspend (3605): one count more. The thread parks at its next trap return or safe point (the calling
- * thread when this very call returns) until thread_resume takes the count back to 0.
+ * @brief thread_suspend (3605): one count more. Another thread is kicked and the call waits until it has stopped
+ * running guest code (inside a trap, or parked at its next preemption check or trap return), as xnu's thread_wait;
+ * the calling thread parks when this very call returns. Either stays until thread_resume takes the count back to 0.
  */
 /// coverage: macos/mig 3605
 static uint32_t thread_suspend(treq *r)
 {
     lock();
     susp_add(r->e, 1);
+    if (!r->self && !r->e->created)
+        wait_stopped_locked(r->e);
     unlock();
     return ret_only(&r->q, 0);
 }
@@ -1259,6 +1300,8 @@ static uint32_t suspend2(treq *r)
 {
     lock();
     susp_add(r->e, 1);
+    if (!r->self && !r->e->created)
+        wait_stopped_locked(r->e);
     unlock();
     return port_reply(&r->q, kernel_right(MAC_KO_OPAQUE, OPAQUE_TOKEN + (uint64_t)(r->e - g_thr)));
 }

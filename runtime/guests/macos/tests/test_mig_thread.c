@@ -326,6 +326,99 @@ TEST(another_thread_is_held_at_its_safe_point_for_its_state_and_suspension)
     end(t);
 }
 
+/** @brief A guest thread that traps once, then loops in guest code with no trap, checking only its preemption budget
+ * as lifted code's back edges do and taking the safe point (mac_signal_check) when the budget has run out. */
+typedef struct spinner {
+    struct rl_thread *t;
+    pthread_t host;
+    atomic_int ready;
+    atomic_int stop;
+    atomic_long spins;
+    atomic_int points;
+} spinner;
+
+static void *spinner_main(void *arg)
+{
+    spinner *p = arg;
+    rl_thread_bind(p->t);
+    rl_ctx *c = p->t->ctx;
+    rl_preempt_clear(c);
+    c->x[20] = 0x2020;
+    c->sp = 0x16e000000;
+    c->pc = 0x100005000;
+    mac_thread_enter(c, 0x100005004);
+    uint64_t r = 0x100005004;
+    bool moved = false;
+    mac_thread_point(c, &r, &moved);
+    atomic_store(&p->ready, 1);
+    while (!atomic_load(&p->stop)) {
+        atomic_fetch_add(&p->spins, 1);
+        c->x[21] = (uint64_t)atomic_load(&p->spins);
+        if (rl_time_spent(rl_ctx_time(c))) {
+            atomic_fetch_add(&p->points, 1);
+            c->pc = 0x100005010;
+            if (mac_signal_check(c, c->pc) != RL_OK)
+                break;
+        }
+    }
+    rl_thread_bind(NULL);
+    return NULL;
+}
+
+TEST(a_thread_spinning_without_traps_is_stopped_at_its_next_preemption_check)
+{
+    g_c = NULL;
+    struct rl_thread *t = begin();
+    spinner p;
+    memset(&p, 0, sizeof p);
+    p.t = rl_thread_alloc();
+    CHECK(p.t != NULL);
+    CHECK_EQ(pthread_create(&p.host, NULL, spinner_main, &p), 0);
+    while (!atomic_load(&p.ready))
+        rl_host_yield();
+    uint32_t th = peer_name();
+    CHECK(th != 0 && th != MAC_NAME_THREAD);
+    msg m;
+    REQ(&m, th, 6, 68);
+    CHECK_EQ(rc(&m, 3603), 0);
+    CHECK_EQ(W64(&m, 40 + 8 * 20), 0x2020u);
+    CHECK_EQ(W64(&m, 40 + 8 * 32), 0x100005010u);
+    CHECK(atomic_load(&p.points) >= 1);
+    EMPTY(&m, th);
+    CHECK_EQ(rc(&m, 3605), 0);
+    long a = atomic_load(&p.spins);
+    for (int i = 0; i < 2000; i++)
+        rl_host_yield();
+    CHECK_EQ(atomic_load(&p.spins), a);
+    REQ(&m, th, 6, 68);
+    CHECK_EQ(rc(&m, 3603), 0);
+    CHECK_EQ(W64(&m, 40 + 8 * 21), (uint64_t)a);
+    uint32_t st[2 + 68] = { 6, 68 };
+    memcpy(st + 2, &m.w[10], 4 * 68);
+    st[2 + 2 * 22] = 0x2222;
+    mt_body(&m, th, st, 70);
+    CHECK_EQ(rc(&m, 3604), 0);
+    CHECK_EQ(p.t->ctx->x[22], 0x2222u);
+    EMPTY(&m, th);
+    CHECK_EQ(rc(&m, 3606), 0);
+    while (atomic_load(&p.spins) == a)
+        rl_host_yield();
+    EMPTY(&m, MAC_NAME_TASK);
+    CHECK_EQ(rc(&m, 3407), 0);
+    long b = atomic_load(&p.spins);
+    for (int i = 0; i < 2000; i++)
+        rl_host_yield();
+    CHECK_EQ(atomic_load(&p.spins), b);
+    EMPTY(&m, MAC_NAME_TASK);
+    CHECK_EQ(rc(&m, 3408), 0);
+    while (atomic_load(&p.spins) == b)
+        rl_host_yield();
+    atomic_store(&p.stop, 1);
+    pthread_join(p.host, NULL);
+    rl_thread_free(p.t);
+    end(t);
+}
+
 TEST(a_thread_create_thread_waits_unstarted_and_terminates_into_a_dead_name)
 {
     g_c = NULL;

@@ -287,6 +287,10 @@ uint32_t mac_task_suspended(void);
 /** @brief Wakes threads parked at their safe points to look at their counts again. */
 void mac_thread_wake(void);
 
+/** @brief Kicks every other thread that runs guest code and waits until each is inside a trap or parked (task_suspend's
+ * wait for the task's threads to stop). */
+void mac_thread_stop_others(void);
+
 /** @brief Counts work the threads' safe points must look at (a suspension, a hold, an exit or a new pc); a safe point
  * takes the table's lock only while there is some. */
 void mac_thread_pending(int delta);
