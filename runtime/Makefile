@@ -192,6 +192,7 @@ NES_INC := $(CORE_INC) -Iguests/nes
 NES_INC += $(filter-out $(CORE_INC),$(MOS6502_INC))
 PCE_INC := $(MOS6502_INC) -Iguests/pce
 ODYSSEY2_INC := $(MCS48_INC) -Iguests/odyssey2
+INTV_INC := $(CP1610_INC) -Iguests/intv -Ichips/ay8910 -Ithird_party/emu2149
 TICALC_INC := $(CORE_INC) -Iguests/ticalc
 TRS80_INC := $(CORE_INC) -Iguests/trs80 -Ichips/floppy -Ichips/wd
 SAMCOUPE_INC := $(CORE_INC) -Iguests/samcoupe -Ichips/saa1099 -Ichips/floppy -Ichips/wd
@@ -276,6 +277,7 @@ A2600_SRCS := $(wildcard guests/a2600/*.c)
 NES_SRCS := $(wildcard guests/nes/*.c)
 PCE_SRCS := $(wildcard guests/pce/*.c)
 ODYSSEY2_SRCS := $(wildcard guests/odyssey2/*.c)
+INTV_SRCS := $(wildcard guests/intv/*.c)
 TICALC_SRCS := $(wildcard guests/ticalc/*.c)
 TRS80_SRCS := $(wildcard guests/trs80/*.c)
 SAMCOUPE_SRCS := $(wildcard guests/samcoupe/*.c chips/saa1099/*.c)
@@ -331,6 +333,7 @@ NES_HDRS := $(CORE_HDRS) $(wildcard guests/nes/*.h)
 NES_HDRS += $(MOS6502_HDRS)
 PCE_HDRS := $(MOS6502_HDRS) $(wildcard guests/pce/*.h)
 ODYSSEY2_HDRS := $(MCS48_HDRS) $(wildcard guests/odyssey2/*.h)
+INTV_HDRS := $(CP1610_HDRS) $(wildcard guests/intv/*.h chips/ay8910/*.h third_party/emu2149/*.h)
 TICALC_HDRS := $(CORE_HDRS) $(wildcard guests/ticalc/*.h)
 TRS80_HDRS := $(CORE_HDRS) $(wildcard guests/trs80/*.h) $(wildcard chips/floppy/*.h chips/wd/*.h)
 SAMCOUPE_HDRS := $(CORE_HDRS) $(wildcard guests/samcoupe/*.h chips/saa1099/*.h) $(wildcard chips/floppy/*.h chips/wd/*.h)
@@ -499,6 +502,7 @@ NES_TEST_SRCS := $(wildcard guests/nes/tests/*.c)
 NES_TOOL_SRCS := $(wildcard guests/nes/tests/tool/*.c)
 PCE_TEST_SRCS := $(wildcard guests/pce/tests/*.c)
 ODYSSEY2_TEST_SRCS := $(wildcard guests/odyssey2/tests/*.c)
+INTV_TEST_SRCS := $(wildcard guests/intv/tests/*.c)
 TICALC_TEST_SRCS := $(wildcard guests/ticalc/tests/*.c)
 TRS80_TEST_SRCS := $(wildcard guests/trs80/tests/*.c)
 SAMCOUPE_TEST_SRCS := $(wildcard guests/samcoupe/tests/*.c)
@@ -607,6 +611,7 @@ NES_OBJS := $(call obj,$(NES_SRCS))
 PCE_OBJS := $(call obj,$(PCE_SRCS))
 ORBIS_OBJS := $(call obj,$(ORBIS_SRCS))
 ODYSSEY2_OBJS := $(call obj,$(ODYSSEY2_SRCS))
+INTV_OBJS := $(call obj,$(INTV_SRCS))
 TICALC_OBJS := $(call obj,$(TICALC_SRCS))
 TRS80_OBJS := $(call obj,$(TRS80_SRCS))
 SAMCOUPE_OBJS := $(call obj,$(SAMCOUPE_SRCS))
@@ -750,6 +755,7 @@ NES_TOOL_OBJS := $(call obj,$(NES_TOOL_SRCS))
 PCE_TEST_OBJS := $(call obj,$(PCE_TEST_SRCS))
 ORBIS_TEST_OBJS := $(call obj,$(ORBIS_TEST_SRCS))
 ODYSSEY2_TEST_OBJS := $(call obj,$(ODYSSEY2_TEST_SRCS))
+INTV_TEST_OBJS := $(call obj,$(INTV_TEST_SRCS))
 TICALC_TEST_OBJS := $(call obj,$(TICALC_TEST_SRCS))
 TRS80_TEST_OBJS := $(call obj,$(TRS80_TEST_SRCS))
 SAMCOUPE_TEST_OBJS := $(call obj,$(SAMCOUPE_TEST_SRCS))
@@ -819,6 +825,7 @@ NES_LIB := $(BUILD)/librelift_nes.a
 PCE_LIB := $(BUILD)/librelift_pce.a
 ORBIS_LIB := $(BUILD)/librelift_orbis.a
 ODYSSEY2_LIB := $(BUILD)/librelift_odyssey2.a
+INTV_LIB := $(BUILD)/librelift_intv.a
 TICALC_LIB := $(BUILD)/librelift_ticalc.a
 TRS80_LIB := $(BUILD)/librelift_trs80.a
 SAMCOUPE_LIB := $(BUILD)/librelift_samcoupe.a
@@ -916,6 +923,7 @@ NES_MAPPER_SCRIPT := $(BUILD)/nes_mapper_script
 PCE_TESTS := $(BUILD)/pce_tests
 ORBIS_TESTS := $(BUILD)/orbis_tests
 ODYSSEY2_TESTS := $(BUILD)/odyssey2_tests
+INTV_TESTS := $(BUILD)/intv_tests
 TICALC_TESTS := $(BUILD)/ticalc_tests
 TRS80_TESTS := $(BUILD)/trs80_tests
 SAMCOUPE_TESTS := $(BUILD)/samcoupe_tests
@@ -1017,6 +1025,7 @@ TESTS += $(NES_MAPPER_SCRIPT)
 TESTS += $(PCE_TESTS)
 TESTS += $(ORBIS_TESTS)
 TESTS += $(ODYSSEY2_TESTS)
+TESTS += $(INTV_TESTS)
 TESTS += $(TICALC_TESTS)
 TESTS += $(TRS80_TESTS)
 TESTS += $(SAMCOUPE_TESTS)
@@ -1098,6 +1107,7 @@ all: $(NES_LIB)
 all: $(PCE_LIB)
 all: $(ORBIS_LIB)
 all: $(ODYSSEY2_LIB)
+all: $(INTV_LIB)
 all: $(TICALC_LIB)
 all: $(TRS80_LIB)
 all: $(SAMCOUPE_LIB)
@@ -1149,6 +1159,7 @@ libs: $(NES_LIB)
 libs: $(PCE_LIB)
 libs: $(ORBIS_LIB)
 libs: $(ODYSSEY2_LIB)
+libs: $(INTV_LIB)
 libs: $(TICALC_LIB)
 libs: $(TRS80_LIB)
 libs: $(SAMCOUPE_LIB)
@@ -1297,6 +1308,9 @@ $(ORBIS_OBJS): $(BUILD)/obj/%.o: %.c $(ORBIS_HDRS)
 $(ODYSSEY2_OBJS): $(BUILD)/obj/%.o: %.c $(ODYSSEY2_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(ODYSSEY2_INC) $(CFLAGS) -c $< -o $@
+$(INTV_OBJS): $(BUILD)/obj/%.o: %.c $(INTV_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(INTV_INC) $(CFLAGS) -c $< -o $@
 $(TICALC_OBJS): $(BUILD)/obj/%.o: %.c $(TICALC_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(TICALC_INC) $(CFLAGS) -c $< -o $@
@@ -1456,6 +1470,9 @@ $(ORBIS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ORBIS_HDRS) $(RUNNER_HDRS) guests/or
 $(ODYSSEY2_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ODYSSEY2_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(ODYSSEY2_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(INTV_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(INTV_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(INTV_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(TICALC_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(TICALC_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(TICALC_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -1974,6 +1991,9 @@ $(ORBIS_LIB): $(ORBIS_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
 $(ODYSSEY2_LIB): $(ODYSSEY2_OBJS)
+$(INTV_LIB): $(INTV_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 $(TICALC_LIB): $(TICALC_OBJS)
 $(SAMCOUPE_LIB): $(SAMCOUPE_OBJS)
 $(ENTERPRISE_LIB): $(ENTERPRISE_OBJS)
@@ -2160,6 +2180,7 @@ $(NES_MAPPER_SCRIPT): $(BUILD)/obj/guests/nes/tests/tool/mapper_script.o $(NES_O
 $(NES_MAPPER_SCRIPT): $(MOS6502_OBJS) $(CORE_OBJS)
 $(ORBIS_TESTS): $(ORBIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X64_OBJS) $(ORBIS_OBJS)
 $(ODYSSEY2_TESTS): $(ODYSSEY2_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MCS48_OBJS) $(ODYSSEY2_OBJS)
+$(INTV_TESTS): $(INTV_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(CP1610_OBJS) $(AY_CHIPS_OBJS) $(INTV_OBJS)
 $(TICALC_TESTS): $(TICALC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(TICALC_OBJS)
 $(TRS80_TESTS): $(TRS80_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(TRS80_OBJS) $(FLOPPY_CHIPS_OBJS)
 $(SAMCOUPE_TESTS): $(SAMCOUPE_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SAMCOUPE_OBJS) $(FLOPPY_CHIPS_OBJS)
@@ -2449,6 +2470,7 @@ TEST_RUN += $(NES_TESTS)
 TEST_RUN += $(PCE_TESTS)
 TEST_RUN += $(ORBIS_TESTS)
 TEST_RUN += $(ODYSSEY2_TESTS)
+TEST_RUN += $(INTV_TESTS)
 TEST_RUN += $(TICALC_TESTS)
 TEST_RUN += $(TRS80_TESTS)
 TEST_RUN += $(SAMCOUPE_TESTS)
@@ -2539,6 +2561,9 @@ test-orbis: orbis-nids-check $(ORBIS_TESTS)
 .PHONY: test-odyssey2
 test-odyssey2: $(ODYSSEY2_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(ODYSSEY2_TESTS))"
+.PHONY: test-intv
+test-intv: $(INTV_TESTS)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(INTV_TESTS))"
 .PHONY: test-ticalc
 test-ticalc: $(TICALC_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(TICALC_TESTS))"
