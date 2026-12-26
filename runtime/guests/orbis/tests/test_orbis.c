@@ -36,7 +36,7 @@ static uint64_t table_nid(const char *name)
 
 static const char *const g_imports[] = {
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
-    "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent",
+    "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent", "sceVideoOutClose", "sceVideoOutOpen",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
     "pthread_setspecific", "pthread_equal", "pthread_mutex_unlock", "pthread_cond_timedwait", "poll", "pthread_rwlock_unlock",
@@ -267,11 +267,37 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+enum { SLOT_VIDEO_OPEN = SLOTS + 0x68, SLOT_VIDEO_CLOSE = SLOTS + 0x70 };
+
+static uint64_t video_open_fn(rl_ctx *c, uint8_t *mem)
+{
+    c->r[RL_X64_RDI] = 0xff;
+    c->r[RL_X64_RSI] = rl_ld32(mem, DATA + 0x80);
+    c->r[RL_X64_RDX] = 0;
+    c->r[RL_X64_RCX] = 0;
+    CALL_SLOT(SLOT_VIDEO_OPEN, CODE + 0x610, CODE + 0x600);
+    uint32_t handle = (uint32_t)c->r[RL_X64_RAX];
+    if (handle && handle <= INT32_MAX) {
+        c->r[RL_X64_RDI] = handle;
+        CALL_SLOT(SLOT_VIDEO_CLOSE, CODE + 0x620, CODE + 0x610);
+        c->r[RL_X64_RDI] = 0xff;
+        c->r[RL_X64_RSI] = 0;
+        c->r[RL_X64_RDX] = 0;
+        c->r[RL_X64_RCX] = 0;
+        CALL_SLOT(SLOT_VIDEO_OPEN, CODE + 0x630, CODE + 0x620);
+    }
+    uint32_t reopened = (uint32_t)c->r[RL_X64_RAX];
+    c->r[RL_X64_RDI] = handle && handle <= INT32_MAX && reopened && reopened <= INT32_MAX ? 37 : 38;
+    CALL_SLOT(SLOT_EXIT, CODE + 0x640, CODE + 0x630);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
 static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
     { CODE + 0x400, 0x20, 0, gpu_entry },
     { CODE + 0x500, 0x30, 0, submit_fn },
+    { CODE + 0x600, 0x50, 0, video_open_fn },
 };
 
 static rl_unit g_unit;
@@ -371,6 +397,35 @@ static int run_it(void *a)
     if (r->reports)
         rl_report_set_dir(r->reports);
     return rl_orbis_run(r->p);
+}
+
+TEST(orbis_ps5_video_open_can_close_and_reopen_primary_output)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_import imports[] = {
+        { SLOT_VIDEO_OPEN, 0x529dfa3d393af3b1ull, "libSceVideoOut", "libSceVideoOut" },
+        { SLOT_VIDEO_CLOSE, UINT64_C(0xbaab951f8fc3bbbf), "libSceVideoOut", "libSceVideoOut" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+    p.entry = CODE + 0x600;
+    p.gfx10 = true;
+    run_args a = { &p, NULL };
+    char out[2048];
+    int status = in_child(run_it, &a, out, sizeof out);
+    if (status != 37)
+        fprintf(stderr, "%s", out);
+    CHECK_EQ(status, 37);
+    uint32_t bus = 1;
+    memcpy(g_data + 0x80, &bus, sizeof bus);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "orbis-videoout") && strstr(out, "bus"));
+    memset(g_data + 0x80, 0, sizeof bus);
+    p.gfx10 = false;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "orbis-nid"));
+    p.gfx10 = true;
+    imports[0].library = "libSceUnknown";
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "orbis-nid"));
 }
 
 TEST(orbis_only_gfx10_registers_compute_before_guest_entry)

@@ -4469,6 +4469,8 @@ sceUserServiceGetInitialUser	relift
 sceUserServiceGetLoginUserIdList	relift
 sceUserServiceInitialize	relift
 sceUserServiceTerminate	relift
+sceVideoOutClose	relift
+sceVideoOutOpen	relift
 sched_getaffinity	freebsd
 sched_setaffinity	freebsd
 sched_yield	relift

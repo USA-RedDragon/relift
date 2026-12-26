@@ -20,6 +20,7 @@
 #include <relift/finish.h>
 #include "hle_handlers.h"
 #include "user_service.h"
+#include "videoout.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -429,6 +430,8 @@ int rl_orbis_run(const rl_orbis_program *p)
     pthread_mutex_lock(&g_submit);
     g_agc = NULL;
     pthread_mutex_unlock(&g_submit);
+    if (p->gfx10)
+        rl_orbis_videoout_reset();
     rl_orbis_fs_reset();
     rl_orbis_user_service_reset();
     return r;

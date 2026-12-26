@@ -1,5 +1,7 @@
 sceAgcDriverSubmitDcb
 sceKernelUsleep
+sceVideoOutClose
+sceVideoOutOpen
 sysconf
 open
 __error

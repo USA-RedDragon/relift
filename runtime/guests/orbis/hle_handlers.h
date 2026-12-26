@@ -53,6 +53,8 @@ uint64_t h_sceUserServiceGetInitialUser(rl_orbis_call *k);
 uint64_t h_sceUserServiceGetLoginUserIdList(rl_orbis_call *k);
 uint64_t h_sceUserServiceInitialize(rl_orbis_call *k);
 uint64_t h_sceUserServiceTerminate(rl_orbis_call *k);
+uint64_t h_sceVideoOutClose(rl_orbis_call *k);
+uint64_t h_sceVideoOutOpen(rl_orbis_call *k);
 uint64_t h_sched_yield(rl_orbis_call *k);
 uint64_t h_sigaction(rl_orbis_call *k);
 uint64_t h_sigprocmask(rl_orbis_call *k);

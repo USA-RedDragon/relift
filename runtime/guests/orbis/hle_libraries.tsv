@@ -4,3 +4,5 @@ sceUserServiceGetInitialUser	libSceUserService	ps5
 sceUserServiceGetLoginUserIdList	libSceUserService	ps5
 sceUserServiceInitialize	libSceUserService	ps5
 sceUserServiceTerminate	libSceUserService	ps5
+sceVideoOutClose	libSceVideoOut	ps5
+sceVideoOutOpen	libSceVideoOut	ps5
