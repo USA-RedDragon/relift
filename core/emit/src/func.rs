@@ -138,9 +138,6 @@ struct Ctx<'a> {
     resume: bool,
     /// The function's alternatives.
     alts: Option<&'a Expanded>,
-    /// Whether the code being written is a guarded run's copy, which leaves
-    /// out the frontend's run intrinsics ([`crate::runs`]).
-    in_run: bool,
 }
 
 /// The label of the slow path that the `n`th guard (from 0) of `class`
@@ -1078,9 +1075,9 @@ pub(crate) struct Env<'a> {
     pub(crate) f: &'a Function<'a>,
     pub(crate) targets: &'a Targets<'a>,
     pub(crate) blocks: &'a BTreeMap<u64, Block>,
-    pub(crate) resumes: &'a BTreeSet<u64>,
+    resumes: &'a BTreeSet<u64>,
     io: &'a IoMap,
-    pub(crate) anywhere: bool,
+    anywhere: bool,
     /// The address bits of continuation blocks, which are never piece entries.
     continuation: u64,
     in_context: bool,
@@ -1096,7 +1093,7 @@ pub(crate) struct Env<'a> {
     marks: bool,
     /// The entries a trampoline-mode function has besides its first: the
     /// instructions the table enters at with the context up to date.
-    pub(crate) extras: &'a BTreeSet<u64>,
+    extras: &'a BTreeSet<u64>,
     opts: &'a Options,
     /// The function's alternatives: it is one piece that takes the
     /// switches at its start.
@@ -1360,9 +1357,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         host_calls,
         resume,
         alts,
-        in_run: false,
     };
-    let runs = crate::runs::runs(env, pcs, &entries);
     let own: BTreeSet<u64> = pcs.iter().copied().collect();
     let more: Vec<u64> = extras
         .iter()
@@ -1424,9 +1419,6 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
             if used_o {
                 let _ = writeln!(t, "O_{pc:x}:;");
             }
-        }
-        if let Some(run) = runs.get(&k) {
-            t.push_str(&run_copy(&mut cx, blocks, pcs, k, run, count));
         }
         let mut guarded = None;
         if let Some(hs) = env.hooks_at(pc) {
@@ -1582,59 +1574,6 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         },
         sizes,
     }
-}
-
-/// The guarded copy of the run of `pcs` from index `k` to `run.last`: the
-/// instructions without the frontend's run intrinsics, each but the last
-/// going on to the next in the copy, entered when the run's guard holds;
-/// empty when an instruction of the run cannot be written that way. The
-/// copy leaves for the per-instruction code wherever an instruction leaves
-/// the run (the last's exit, a guard's slow path).
-fn run_copy(
-    cx: &mut Ctx<'_>,
-    blocks: &BTreeMap<u64, Block>,
-    pcs: &[u64],
-    k: usize,
-    run: &crate::runs::Run,
-    count: bool,
-) -> String {
-    let dirty = cx.dirty.clone();
-    let (slow, sync_slow) = (cx.slow.len(), cx.sync_slow.len());
-    cx.in_run = true;
-    let mut copy = String::new();
-    let mut whole = true;
-    for j in k..=run.last {
-        let pc = pcs[j];
-        let written = match (&cx.f.insts[&pc], blocks.get(&pc)) {
-            (Insn::Lifted { raw, .. }, Some(b)) => block(cx, b, *raw, pc, None, None).ok(),
-            _ => None,
-        };
-        let body = match written {
-            Some(s) if j == run.last => Some(s),
-            Some(s) => s
-                .strip_suffix(&format!("    goto {};\n", label(pcs[j + 1])))
-                .map(str::to_string),
-            None => None,
-        };
-        let Some(body) = body else {
-            whole = false;
-            break;
-        };
-        copy.push_str("    {\n");
-        if count && j > k {
-            copy.push_str("    rl_count_insn();\n");
-        }
-        copy.push_str(&body);
-        copy.push_str("    }\n");
-    }
-    cx.in_run = false;
-    cx.dirty = dirty;
-    if !whole {
-        cx.slow.truncate(slow);
-        cx.sync_slow.truncate(sync_slow);
-        return String::new();
-    }
-    format!("    if (RL_LIKELY({})) {{\n{copy}    }}\n", run.guard)
 }
 
 /// The C that goes from the instruction at `pc` to the one `c` chooses:
@@ -2012,10 +1951,7 @@ fn block(
     let locals_stable_until_sets = cx.clock.is_none() && !cx.in_context;
     let uses = locals_stable_until_sets.then(|| crate::value::integer_uses(b));
     for (i, inst) in b.insts.iter().enumerate() {
-        if inl[i].is_some()
-            || uses.as_ref().is_some_and(|u| u[i] == 0)
-            || (cx.in_run && matches!(&inst.op, Op::Intrinsic(c) if cx.fe.run_intrinsic(c.name)))
-        {
+        if inl[i].is_some() || uses.as_ref().is_some_and(|u| u[i] == 0) {
             continue;
         }
         let call = cx.clock.filter(|_| match &inst.op {

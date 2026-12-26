@@ -408,29 +408,6 @@ pub trait Frontend {
         false
     }
 
-    /// Whether intrinsic `name` may be left out of the instructions of a
-    /// straight run whose [`Frontend::run_guard`] holds where the run
-    /// starts. Such an intrinsic gives no value. `false` by default, which
-    /// keeps every instruction's code as it is.
-    fn run_intrinsic(&self, name: &str) -> bool {
-        let _ = name;
-        false
-    }
-
-    /// An `int` C expression without effects that holds only when every
-    /// [`Frontend::run_intrinsic`] call of `run` would do nothing, as the
-    /// state stands where the run starts: the emitter then runs a copy of
-    /// the run without those calls. `run` holds blocks in the order they
-    /// run, each but the last going on to the next with no sync point, all
-    /// of them jumps (no call, trap or return) whose only intrinsics are
-    /// [`Frontend::run_intrinsic`] ones; the last may end in a sync point
-    /// or any jump. `local` names the C local of a register the run's
-    /// first block reads. `None`, the default, keeps the run's own code.
-    fn run_guard(&self, run: &[&Block], local: fn(Reg) -> String) -> Option<String> {
-        let _ = (run, local);
-        None
-    }
-
     /// The locals that [`Frontend::clocked_intrinsic`] expressions keep
     /// beside the budget, as their C declarations with initial values and
     /// the statements that reset them: the function declares them with the

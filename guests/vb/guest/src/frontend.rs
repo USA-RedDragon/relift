@@ -98,14 +98,6 @@ impl Frontend for Vb {
         self.inner.clocked_intrinsic(name)
     }
 
-    fn run_intrinsic(&self, name: &str) -> bool {
-        self.inner.run_intrinsic(name)
-    }
-
-    fn run_guard(&self, run: &[&Block], local: fn(Reg) -> String) -> Option<String> {
-        self.inner.run_guard(run, local)
-    }
-
     fn clock(&self) -> Option<&'static str> {
         self.inner.clock()
     }

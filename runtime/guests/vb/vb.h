@@ -164,8 +164,6 @@ typedef struct rl_vb {
     uint64_t frames, timer_zeros, irqs[16];
     /** @brief Runs at each VSU write with its tick of the 5 MHz base clock since power on, when set. */
     void (*on_vsu_write)(struct rl_vb *h, uint64_t tick, uint32_t off, uint8_t v);
-    /** @brief Runs as the CPU enters each interrupt, with its level and the CPU clock then, when set. */
-    void (*on_irq)(struct rl_vb *h, unsigned level, uint64_t clock);
     /** @brief Runs at each frame start once the sound unit has caught up, with user. */
     void (*on_frame)(struct rl_vb *h);
     void *user;

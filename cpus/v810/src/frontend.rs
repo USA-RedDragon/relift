@@ -7,7 +7,7 @@
 //! and `il` are fields of their own.
 
 use relift_guest::{BUDGET, Frontend, Home, LiftFailure, WasmIntrinsic};
-use relift_ir::{Block, CryptoOp, FpOp, IoMap, Op, Reg, RegFile, Value, Width};
+use relift_ir::{Block, CryptoOp, FpOp, IoMap, Reg, RegFile, Width};
 
 use crate::{
     Bus, CACHE, FATAL_STOP, FETCH, HALT, IN, IoSpace, OUT, Options, SyncPolicy, Variant,
@@ -141,19 +141,6 @@ impl Frontend for V810 {
         matches!(name, FETCH | CACHE)
     }
 
-    fn run_intrinsic(&self, name: &str) -> bool {
-        name == FETCH
-    }
-
-    fn run_guard(&self, run: &[&Block], local: fn(Reg) -> String) -> Option<String> {
-        let (lo, n) = fetched_subblocks(run)?;
-        Some(format!(
-            "rl_v810_icache_run(c, (uint32_t)({}), {:#x}u, {n}u)",
-            local(regs::CHCW),
-            lo << 2
-        ))
-    }
-
     fn clock(&self) -> Option<&'static str> {
         Some("c->time")
     }
@@ -196,36 +183,6 @@ impl Frontend for V810 {
     fn guard_slow(&self, _code: u32, _pc: u64, _insn: u64) -> Option<String> {
         None
     }
-}
-
-/// The subblocks the [`FETCH`] calls of `run` look up, as the first one's
-/// number (address over 4) and how many follow on from it, when they are
-/// one unbroken range of at most the cache's 256 and no block of the run
-/// writes CHCW; `None` otherwise.
-fn fetched_subblocks(run: &[&Block]) -> Option<(u64, u64)> {
-    let mut subs = std::collections::BTreeSet::new();
-    for b in run {
-        let konst = |v: Value| match &b.insts[v.index()].op {
-            Op::Const(k) => u64::try_from(k.get()).ok(),
-            _ => None,
-        };
-        for i in &b.insts {
-            match &i.op {
-                Op::Set(r, _) if *r == regs::CHCW => return None,
-                Op::Intrinsic(c) if c.name == FETCH => {
-                    let (pc, len) = (konst(*c.args.first()?)?, konst(*c.args.get(1)?)?);
-                    subs.insert(pc >> 2);
-                    if len == 4 {
-                        subs.insert((pc + 2) >> 2);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    let (&lo, &hi) = (subs.first()?, subs.last()?);
-    let n = hi - lo + 1;
-    (n == subs.len() as u64 && n <= 256).then_some((lo, n))
 }
 
 #[cfg(test)]

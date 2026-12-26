@@ -117,7 +117,7 @@ static uint64_t fnv(const uint8_t *p, size_t n)
 
 typedef struct sound {
     rl_audio_out *out;
-    FILE *sums, *writes, *irqs;
+    FILE *sums, *writes;
     uint64_t frames, hash;
     char save[RL_FILE_SAVE_PATH_CAP];
 } sound;
@@ -162,13 +162,6 @@ static void log_write(rl_vb *h, uint64_t tick, uint32_t off, uint8_t v)
 {
     sound *s = h->user;
     fprintf(s->writes, "%llu %03x %02x\n", (unsigned long long)tick, (unsigned)off, (unsigned)v);
-}
-
-static void log_irq(rl_vb *h, unsigned level, uint64_t clock)
-{
-    sound *s = h->user;
-    fprintf(s->irqs, "%llu %u %016llx\n", (unsigned long long)clock, level,
-            (unsigned long long)fnv((const uint8_t *)&h->icache, sizeof h->icache));
 }
 
 int rl_vb_main(const rl_vb_program *p, int argc, char **argv)
@@ -240,13 +233,6 @@ int rl_vb_main(const rl_vb_program *p, int argc, char **argv)
     }
     if (snd.writes)
         h.on_vsu_write = log_write;
-    const char *irqs_path = getenv("RELIFT_VB_IRQ_LOG");
-    if (irqs_path && *irqs_path && !(snd.irqs = fopen(irqs_path, "w"))) {
-        fprintf(stderr, "relift-vb: cannot write %s\n", irqs_path);
-        return 2;
-    }
-    if (snd.irqs)
-        h.on_irq = log_irq;
     if (snd.out)
         rl_audio_pause(snd.out, false);
     h.user = &snd;
@@ -270,8 +256,6 @@ int rl_vb_main(const rl_vb_program *p, int argc, char **argv)
         fclose(snd.sums);
     if (snd.writes)
         fclose(snd.writes);
-    if (snd.irqs)
-        fclose(snd.irqs);
     rl_vb_free(&h);
     return code;
 }
