@@ -4515,6 +4515,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-supervision-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-mos6502",
+ "relift-ir",
+]
+
+[[package]]
 name = "relift-supervision-formats"
 version = "0.0.0"
 

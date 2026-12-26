@@ -1,0 +1,137 @@
+//! Discovery on synthetic 65SC02 cartridges assembled here.
+
+use relift_supervision_analyze::{Config, Image, Loc, Miss, RAM_SOURCE, Report, analyze};
+
+const BANK: usize = 0x4000;
+
+fn cart(banks: usize) -> Vec<u8> {
+    let mut rom = vec![0xFFu8; banks * BANK];
+    let fixed = (banks - 1) * BANK;
+    put(&mut rom, fixed + 0x3F00, &[0x40]);
+    put(&mut rom, fixed + 0x3FFA, &[0x00, 0xFF, 0x00, 0xE0, 0x00, 0xFF]);
+    rom
+}
+
+fn put(rom: &mut [u8], off: usize, bytes: &[u8]) {
+    rom[off..off + bytes.len()].copy_from_slice(bytes);
+}
+
+fn fixed(rom: &mut [u8], addr: u16, bytes: &[u8]) {
+    let off = rom.len() - BANK + usize::from(addr - 0xC000);
+    put(rom, off, bytes);
+}
+
+fn banked(rom: &mut [u8], bank: usize, addr: u16, bytes: &[u8]) {
+    put(rom, bank * BANK + usize::from(addr - 0x8000), bytes);
+}
+
+fn has(r: &Report, src: u32, addr: u16) -> bool {
+    r.code.contains_key(&Loc { src, addr })
+}
+
+#[test]
+fn a_call_into_a_bank_selected_by_a_constant_finds_that_bank_only() {
+    let mut rom = cart(4);
+    fixed(
+        &mut rom,
+        0xE000,
+        &[
+            0xA2, 0xFF, 0x9A, 0xA9, 0x40, 0x8D, 0x26, 0x20, 0x20, 0x00, 0x80, 0x4C, 0x0B, 0xE0,
+        ],
+    );
+    banked(&mut rom, 2, 0x8000, &[0xE8, 0x60]);
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(r.complete(), "{:?}", r.unresolved);
+    assert!(has(&r, 3, 0xE000) && has(&r, 3, 0xE00B) && has(&r, 3, 0xFF00));
+    assert!(has(&r, 2, 0x8000) && has(&r, 2, 0x8001));
+    for b in [0, 1, 3] {
+        assert!(!has(&r, b, 0x8000), "bank {b}");
+    }
+    assert!(r.all_banks.is_empty());
+}
+
+#[test]
+fn a_window_target_under_an_unknown_bank_is_found_in_every_bank() {
+    let mut rom = cart(4);
+    fixed(
+        &mut rom,
+        0xE000,
+        &[
+            0xA2, 0xFF, 0x9A, 0xA5, 0x10, 0x8D, 0x26, 0x20, 0x20, 0x00, 0x80, 0x4C, 0x0B, 0xE0,
+        ],
+    );
+    for b in 0..4 {
+        banked(&mut rom, b, 0x8000, &[0x60]);
+    }
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(r.complete(), "{:?}", r.unresolved);
+    assert!(r.all_banks.contains(&0x8000));
+    for b in 0..4 {
+        assert!(has(&r, b, 0x8000), "bank {b}");
+    }
+}
+
+#[test]
+fn a_jump_table_in_rom_and_an_indexed_one_give_their_targets() {
+    let mut rom = cart(1);
+    fixed(
+        &mut rom,
+        0xE000,
+        &[0xA2, 0x02, 0x7C, 0x00, 0xE1],
+    );
+    fixed(&mut rom, 0xE100, &[0x00, 0xE2, 0x10, 0xE2]);
+    fixed(&mut rom, 0xE210, &[0x6C, 0x00, 0xE3]);
+    fixed(&mut rom, 0xE300, &[0x20, 0xE2]);
+    fixed(&mut rom, 0xE220, &[0x4C, 0x20, 0xE2]);
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(r.complete(), "{:?}", r.unresolved);
+    assert!(has(&r, 0, 0xE210) && has(&r, 0, 0xE220));
+    assert!(!has(&r, 0, 0xE200));
+}
+
+#[test]
+fn a_jump_into_work_ram_is_reported_not_run() {
+    let mut rom = cart(1);
+    fixed(&mut rom, 0xE000, &[0x4C, 0x00, 0x02]);
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    let at = Loc {
+        src: 0,
+        addr: 0xE000,
+    };
+    assert_eq!(
+        r.unresolved.get(&at).map(|s| s.iter().copied().collect::<Vec<_>>()),
+        Some(vec![Miss::NoCode(0x0200)])
+    );
+}
+
+#[test]
+fn a_jump_through_an_unknown_pointer_is_reported() {
+    let mut rom = cart(1);
+    fixed(&mut rom, 0xE000, &[0x6C, 0x80, 0x00]);
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    let at = Loc {
+        src: 0,
+        addr: 0xE000,
+    };
+    assert!(r.unresolved[&at].contains(&Miss::Computed));
+    assert!(!r.complete());
+}
+
+#[test]
+fn an_unknown_return_goes_back_after_each_call() {
+    let mut rom = cart(1);
+    fixed(
+        &mut rom,
+        0xE000,
+        &[0x20, 0x00, 0xE1, 0xE8, 0x4C, 0x03, 0xE0],
+    );
+    fixed(&mut rom, 0xE100, &[0x60]);
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(r.complete(), "{:?}", r.unresolved);
+    assert!(has(&r, 0, 0xE003) && has(&r, 0, 0xE004));
+    assert!(r.returns.contains(&Loc {
+        src: 0,
+        addr: 0xE003
+    }));
+    let _ = RAM_SOURCE;
+}
