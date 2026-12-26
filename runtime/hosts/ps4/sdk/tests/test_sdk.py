@@ -190,6 +190,33 @@ class Sdk(unittest.TestCase):
         image = out.read_bytes()
         self.assertEqual(struct.unpack_from("<QI", image, off), (0x50, 0x4942524F))
 
+    def test_relift_sdk_link_inventory_rejects_foreign_stubs(self):
+        source = self.work / "inventory.c"
+        source.write_text("int sceKernelUsleep(unsigned); int sceGnmSubmitDone(void);\n"
+                          "int scePadInit(void); int sceVideoOutOpen(void); int sceUserServiceInitialize(void);\n"
+                          "int main(void) { return sceKernelUsleep(1) + sceGnmSubmitDone() + scePadInit()\n"
+                          "    + sceVideoOutOpen() + sceUserServiceInitialize(); }\n"
+                          "int __libc_start_main(void) { return main(); }\n")
+        obj = self.work / "inventory.o"
+        run("clang", TARGET, "-fPIC", "-c", source, "-o", obj)
+        runtime = self.work / "runtime"
+        runtime.mkdir()
+        archives = [runtime / n for n in ("libunwind.a", "libc.a", "libclang_rt.builtins.a")]
+        for archive in archives:
+            run("llvm-ar", "rcs", archive)
+        elf = self.work / "inventory.elf"
+        deps = elf.with_suffix(".d")
+        libs = [self.work / "stubs" / f"lib{n}.so" for n in
+                ("kernel", "SceGnmDriver", "SceVideoOut", "ScePad", "SceUserService")]
+        run("ld.lld", "-pie", "--eh-frame-hdr", "--gc-sections", "-z", "max-page-size=0x4000", "-T", SDK / "link.ld",
+            f"--dependency-file={deps}", self.work / "crt1.o", obj, *archives, *libs, "-o", elf)
+        checker = SDK.parent / "tests/check_link.py"
+        command = [sys.executable, "-IB", checker, elf, runtime, "--relift-sdk"]
+        run(*command)
+        deps.write_text(deps.read_text().replace(str(libs[0]), str(self.work / libs[0].name)))
+        with self.assertRaisesRegex(AssertionError, "unexpected SDK link inputs"):
+            run(*command)
+
     def test_module_layout_matches_what_the_loader_needs(self):
         src = self.work / "m.c"
         src.write_text("int sceKernelUsleep(unsigned);\nint g = 5;\n"

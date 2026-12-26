@@ -71,9 +71,11 @@ scripts/ci/ps4.sh
 
 The script verifies download checksums, builds the shader compiler and runs
 native tests with stand-ins for console calls. It then links a synthetic
-GameCube program into `gamecube.elf`, using source-built startup code, OpenOrbis
-musl and libunwind, and LLVM compiler-rt builtins. The pinned OpenOrbis SDK
-still supplies headers, the linker script and the five import libraries.
+GameCube program into `gamecube.elf`, using relift's startup object, linker
+script and five generated import stubs. These stubs describe platform imports;
+their code is not part of the ELF. The build still uses headers from the
+pinned OpenOrbis SDK, source-built OpenOrbis musl and libunwind, and LLVM
+compiler-rt builtins.
 Flipper uses Rust's FreeBSD target for the x86-64 calling convention, without
 the Rust standard library. Rust panics abort. The prebuilt `alloc` library still
 references exception handling routines, so the host links the source-built

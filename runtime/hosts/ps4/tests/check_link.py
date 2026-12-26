@@ -7,6 +7,7 @@ import subprocess
 
 
 RUNTIME = {"crt1.o", "libc.a", "libunwind.a", "libclang_rt.builtins.a"}
+IMPORTS = ["libkernel.so", "libSceGnmDriver.so", "libSceVideoOut.so", "libScePad.so", "libSceUserService.so"]
 
 
 def need(condition, message):
@@ -38,6 +39,25 @@ def check_inputs(candidate, runtime, reference):
             "link input order differs",
         )
     print(f"verified link input inventory ({len(inputs)} files)")
+
+
+def check_relift_sdk(candidate, runtime):
+    build = candidate.parent.resolve()
+    sdk = Path(__file__).resolve().parent.parent / "sdk"
+    inputs = read_dependencies(candidate)
+    sdk_inputs = [p for p in inputs if p.name in RUNTIME or p.suffix in (".ld", ".x", ".so")]
+    expected = [sdk / "link.ld", build / "crt1.o"]
+    expected += [runtime / name for name in ("libunwind.a", "libc.a", "libclang_rt.builtins.a")]
+    expected += [build / "stubs" / name for name in IMPORTS]
+    need(sdk_inputs == expected, f"unexpected SDK link inputs: {sdk_inputs}")
+    imports = needed(candidate)
+    need(imports == IMPORTS, f"unexpected DT_NEEDED: {imports}")
+    undefined = {s[-1] for s in symbol_inventory(candidate, "--dyn-syms") if s[3]}
+    defined = {s[-1] for s in symbol_inventory(candidate, "--syms") if not s[3]}
+    need("_start" in defined and "_sceProcessParam" in defined, "missing relift startup symbols")
+    need({"scePadInit", "sceGnmSubmitDone", "sceVideoOutOpen", "sceUserServiceInitialize"} <= undefined,
+         "platform calls are not dynamic imports")
+    print(f"verified relift startup, linker script and {len(imports)} import stubs")
 
 
 def archive_members(path):
@@ -104,7 +124,11 @@ def main():
     parser.add_argument("candidate", type=Path)
     parser.add_argument("runtime", type=lambda path: Path(path).resolve())
     parser.add_argument("--reference", type=Path)
+    parser.add_argument("--relift-sdk", action="store_true")
     args = parser.parse_args()
+    if args.relift_sdk:
+        check_relift_sdk(args.candidate, args.runtime)
+        return
     check_inputs(args.candidate, args.runtime, args.reference)
     if args.reference:
         reference_inputs = read_dependencies(args.reference)

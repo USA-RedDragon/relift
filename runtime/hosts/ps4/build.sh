@@ -67,7 +67,7 @@ for stage in vert frag; do
   spirv-val --target-env vulkan1.2 "$BUILD/$stage.spv"
 done
 clang "${orbis[@]}" "${base[@]}" -c "$host/tests/link.c" -o "$BUILD/link.o"
-link() {
+link_control() {
   local out=$1 crt=$2
   shift 2
   ld.lld -pie --gc-sections -z max-page-size=0x4000 -T "$sdk/link.x" -L"$sdk/lib" \
@@ -75,21 +75,22 @@ link() {
     -l:libkernel.so -l:libSceGnmDriver.so -l:libSceVideoOut.so -l:libScePad.so -l:libSceUserService.so \
     --Map="$BUILD/$out.map" --dependency-file="$BUILD/$out.d" -o "$BUILD/$out.elf"
 }
-link gamecube "$ps4_runtime/crt1.o" "$ps4_runtime/libunwind.a" "$ps4_runtime/libc.a" \
-  "$ps4_runtime/libclang_rt.builtins.a"
-reference=()
 if [[ -n ${PS4_SDK_REFERENCE:-} ]]; then
-  link sdk-reference "$PS4_SDK_REFERENCE/crt1.o" -L"$PS4_SDK_REFERENCE" \
+  link_control runtime-reference "$ps4_runtime/crt1.o" "$ps4_runtime/libunwind.a" "$ps4_runtime/libc.a" \
+    "$ps4_runtime/libclang_rt.builtins.a"
+  link_control sdk-reference "$PS4_SDK_REFERENCE/crt1.o" -L"$PS4_SDK_REFERENCE" \
     "$PS4_SDK_REFERENCE/libunwind.a" "$PS4_SDK_REFERENCE/libc.a"
-  reference=(--reference "$BUILD/sdk-reference.elf")
+  python3 -IB "$host/tests/check_link.py" "$BUILD/runtime-reference.elf" "$ps4_runtime" \
+    --reference "$BUILD/sdk-reference.elf"
 fi
-python3 -IB "$host/tests/check_link.py" "$BUILD/gamecube.elf" "$ps4_runtime" "${reference[@]}"
 python3 -IB "$host/sdk/gen_stubs.py" "$host/sdk/imports.txt" "$BUILD/stubs"
 clang "${orbis[@]}" -c "$host/sdk/crt1.S" -o "$BUILD/crt1.o"
-ld.lld -pie --gc-sections --eh-frame-hdr -z max-page-size=0x4000 -T "$host/sdk/link.ld" \
+ld.lld -pie --gc-sections --eh-frame-hdr -z max-page-size=0x4000 -T "$host/sdk/link.ld" -L"$BUILD/stubs" \
   "$BUILD/crt1.o" "$BUILD/link.o" "$BUILD/librelift-ps4.a" "$OPENGNM/libopengnm.a" "$flipper" \
   "$ps4_runtime/libunwind.a" "$ps4_runtime/libc.a" "$ps4_runtime/libclang_rt.builtins.a" \
-  "$BUILD/stubs/"*.so -o "$BUILD/gamecube-sdk.elf"
+  -l:libkernel.so -l:libSceGnmDriver.so -l:libSceVideoOut.so -l:libScePad.so -l:libSceUserService.so \
+  --Map="$BUILD/gamecube.map" --dependency-file="$BUILD/gamecube.d" -o "$BUILD/gamecube.elf"
+python3 -IB "$host/tests/check_link.py" "$BUILD/gamecube.elf" "$ps4_runtime" --relift-sdk
 python3 -IB "$host/tests/console/build.py" "$sdk/include" "$ps4_runtime" "$BUILD/console"
 bash scripts/stage-runtime-notices.sh "$BUILD/licenses"
 cp -- "$ps4_runtime/ps4-runtime-NOTICES.txt" "$BUILD/licenses/"
