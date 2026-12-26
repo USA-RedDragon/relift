@@ -65,6 +65,7 @@ static const char *const g_imports[] = {
     "sceVideoOutAddFlipEvent", "sceVideoOutDeleteFlipEvent", "sceVideoOutGetEventCount", "sceVideoOutGetEventData", "sceVideoOutGetEventId",
     "sceKernelOpen", "sceKernelClose", "sceKernelStat", "sceKernelFstat", "sceKernelRead", "sceKernelGetdents", "sceKernelPread",
     "__tls_get_addr",
+    "scePadSetVibration", "scePadSetLightBar", "scePadResetLightBar", "scePadSetTriggerEffect", "scePadGetTriggerEffectState",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
     "pthread_setspecific", "pthread_equal", "pthread_mutex_unlock", "pthread_cond_timedwait", "poll", "pthread_rwlock_unlock",

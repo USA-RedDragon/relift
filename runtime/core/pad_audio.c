@@ -114,6 +114,25 @@ static int64_t setting_int(const char *key, int64_t def)
     return rl_settings_def(key) ? rl_setting_int(key) : def;
 }
 
+rl_pad_output_result rl_pad_output(uint32_t player, rl_pad_output_kind kind, const uint8_t *value, size_t bytes)
+{
+    pthread_mutex_lock(&g.lock);
+    const rl_pad_hw *hw = g.hw;
+    pthread_mutex_unlock(&g.lock);
+    if (!hw || !hw->output)
+        return RL_PAD_OUTPUT_NO_DEVICE;
+    if (!value)
+        return RL_PAD_OUTPUT_FAILED;
+    if (kind == RL_PAD_OUTPUT_RUMBLE && bytes == 2) {
+        const uint32_t strength = (uint32_t)setting_int("input.rumble_strength", 100);
+        const uint64_t low = (uint64_t)value[0] * strength / 100;
+        const uint64_t high = (uint64_t)value[1] * strength / 100;
+        const uint8_t scaled[2] = { low > 255 ? 255 : (uint8_t)low, high > 255 ? 255 : (uint8_t)high };
+        return hw->output(player, kind, scaled, sizeof scaled);
+    }
+    return hw->output(player, kind, value, bytes);
+}
+
 static uint32_t sync_frames(uint32_t rate, bool pad_side)
 {
     int64_t ms = setting_int("audio.pad_sync", 0);

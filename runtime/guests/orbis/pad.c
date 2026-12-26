@@ -4,6 +4,7 @@
 #include "user_service.h"
 
 #include <relift/input.h>
+#include <relift/pad_audio.h>
 #include <relift/ports.h>
 
 enum {
@@ -11,6 +12,7 @@ enum {
     PAD_INVALID_HANDLE = 0x80920003u,
     PAD_ALREADY_OPEN = 0x80920004u,
     PAD_NOT_INITIALIZED = 0x80920005u,
+    PAD_NOT_PERMITTED = 0x80920101u,
 };
 
 static pthread_mutex_t g_pad_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -35,6 +37,10 @@ static const struct {
 void rl_orbis_pad_reset(void)
 {
     pthread_mutex_lock(&g_pad_lock);
+    if (g_handle) {
+        const uint8_t unused = 0;
+        (void)rl_pad_output(0, RL_PAD_OUTPUT_CLEAR, &unused, 0);
+    }
     g_initialized = false;
     g_handle = g_next_handle = 0;
     pthread_mutex_unlock(&g_pad_lock);
@@ -80,8 +86,11 @@ uint64_t h_scePadClose(rl_orbis_call *k)
 {
     pthread_mutex_lock(&g_pad_lock);
     const uint32_t result = check_handle(k->a[0]);
-    if (!result)
+    if (!result) {
+        const uint8_t unused = 0;
+        (void)rl_pad_output(0, RL_PAD_OUTPUT_CLEAR, &unused, 0);
         g_handle = 0;
+    }
     pthread_mutex_unlock(&g_pad_lock);
     return result;
 }
@@ -168,6 +177,185 @@ uint64_t h_scePadGetControllerInformation(rl_orbis_call *k)
             info[11] = info[12] = 1;
             if (!rl_orbis_write(k->a[1], info, sizeof info))
                 result = PAD_INVALID_ARGUMENT;
+        }
+    }
+    pthread_mutex_unlock(&g_pad_lock);
+    return result;
+}
+
+static void output_notice(unsigned feature, unsigned reason, const char *name, const char *why)
+{
+    static uint32_t warned[4];
+    const uint32_t flag = UINT32_C(1) << reason;
+    if (!(warned[feature] & flag)) {
+        warned[feature] |= flag;
+        rl_log(RL_LOG_WARN, "orbis-pad", "%s: %s", name, why);
+    }
+}
+
+static void feedback(unsigned feature, rl_pad_output_kind kind, const uint8_t *value, size_t bytes, const char *name)
+{
+    switch (rl_pad_output(0, kind, value, bytes)) {
+    case RL_PAD_OUTPUT_ACCEPTED: break;
+    case RL_PAD_OUTPUT_NO_DEVICE: output_notice(feature, 0, name, "no physical controller; feedback was not sent"); break;
+    case RL_PAD_OUTPUT_UNSUPPORTED: output_notice(feature, 1, name, "host lacks the feature; feedback was not sent"); break;
+    case RL_PAD_OUTPUT_FAILED: output_notice(feature, 2, name, "host rejected feedback"); break;
+    }
+}
+
+static uint64_t output(rl_orbis_call *k, rl_pad_output_kind kind, size_t input_size, const char *name)
+{
+    uint8_t value[3] = {0};
+    pthread_mutex_lock(&g_pad_lock);
+    uint32_t result = check_handle(k->a[0]);
+    if (!result && input_size &&
+        (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], input_size, RL_VM_R) ||
+         !rl_orbis_read(k->a[1], value, input_size)))
+        result = PAD_INVALID_ARGUMENT;
+    if (!result)
+        feedback(kind == RL_PAD_OUTPUT_RUMBLE ? 0 : 1, kind, value, kind == RL_PAD_OUTPUT_RUMBLE ? 2 : 3, name);
+    pthread_mutex_unlock(&g_pad_lock);
+    return result;
+}
+
+/** @brief Motor and RGB bytes and reset color follow the pinned MIT duaLib.
+ * Relift accepts feedback on the virtual pad even when the host cannot play it;
+ * ignored requests are logged separately and are not treated as host playback.
+ */
+uint64_t h_scePadSetVibration(rl_orbis_call *k)
+{
+    return output(k, RL_PAD_OUTPUT_RUMBLE, 2, "scePadSetVibration");
+}
+
+uint64_t h_scePadSetLightBar(rl_orbis_call *k)
+{
+    return output(k, RL_PAD_OUTPUT_LED, 3, "scePadSetLightBar");
+}
+
+uint64_t h_scePadResetLightBar(rl_orbis_call *k)
+{
+    return output(k, RL_PAD_OUTPUT_LED, 0, "scePadResetLightBar");
+}
+
+static void put_trigger_zones(uint8_t *effect, const uint8_t zones[10], unsigned frequency, bool vibration)
+{
+    uint32_t active = 0;
+    uint32_t power = 0;
+    for (unsigned i = 0; i < 10; i++) {
+        if (!zones[i])
+            continue;
+        active |= 1u << i;
+        power |= ((uint32_t)zones[i] - 1) << (3 * i);
+    }
+    if (!active || (vibration && !frequency))
+        return;
+    effect[0] = vibration ? 0x26 : 0x21;
+    effect[1] = (uint8_t)active;
+    effect[2] = (uint8_t)(active >> 8);
+    for (unsigned i = 0; i < 4; i++)
+        effect[3 + i] = (uint8_t)(power >> (8 * i));
+    if (vibration)
+        effect[9] = (uint8_t)frequency;
+}
+
+static bool trigger_command(uint8_t *effect, uint32_t mode, const uint8_t *data)
+{
+    effect[0] = 0x05;
+    uint8_t zone[10] = {0};
+    unsigned freq = 0;
+    switch (mode) {
+    case 0: return true;
+    case 1:
+    case 3:
+        if (data[0] > 9 || data[1] > 8)
+            return false;
+        memset(zone + data[0], data[1], 10u - data[0]);
+        freq = mode == 3 ? data[2] : 0;
+        break;
+    case 2: {
+        if (data[0] < 2 || data[0] > 7 || data[1] <= data[0] || data[1] > 8 || data[2] > 8)
+            return false;
+        if (data[2]) {
+            const unsigned active = (1u << data[0]) | (1u << data[1]);
+            effect[0] = 0x25;
+            effect[1] = (uint8_t)active;
+            effect[2] = (uint8_t)(active >> 8);
+            effect[3] = (uint8_t)(data[2] - 1);
+        }
+        return true;
+    }
+    case 4:
+    case 6:
+        freq = mode == 6 ? *data++ : 0;
+        for (unsigned i = 0; i < 10; i++) {
+            if (data[i] > 8)
+                return false;
+            zone[i] = data[i];
+        }
+        break;
+    case 5: {
+        const unsigned start = data[0], end = data[1], low = data[2], high = data[3];
+        if (start >= end || end > 9 || !low || low > 8 || !high || high > 8)
+            return false;
+        for (unsigned i = start; i < end; i++) {
+            const unsigned span = end - start;
+            const unsigned level = low * (end - i) + high * (i - start);
+            zone[i] = (uint8_t)((level + span / 2) / span);
+        }
+        memset(zone + end, high, 10u - end);
+        break;
+    }
+    default: return false;
+    }
+    put_trigger_zones(effect, zone, freq, mode == 3 || mode == 6);
+    return true;
+}
+
+/** @brief The guest mask and two 56-byte commands are from the pinned MIT
+ * duaLib header. Its MIT triggerFactory (John Klein) specifies mode encodings;
+ * the zlib SDL ee578c013d20f275fdf14d51dd5d23b2a9b31b53 PS5 HID backend and
+ * duaLib dataStructures.h agree on the 47-byte report and effect offsets.
+ */
+uint64_t h_scePadSetTriggerEffect(rl_orbis_call *k)
+{
+    uint8_t commands[120], report[47] = {0};
+    pthread_mutex_lock(&g_pad_lock);
+    uint32_t result = check_handle(k->a[0]);
+    if (!result && (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], sizeof commands, RL_VM_R) ||
+                    !rl_orbis_read(k->a[1], commands, sizeof commands)))
+        result = PAD_INVALID_ARGUMENT;
+    if (!result) {
+        for (unsigned side = 0; side < 2; side++) {
+            if (!(commands[0] & (1u << side)))
+                continue;
+            const uint8_t *command = commands + 8 + 56 * side;
+            uint32_t mode;
+            memcpy(&mode, command, sizeof mode);
+            if (trigger_command(report + (side ? 10 : 21), mode, command + 8))
+                report[0] |= side ? 0x04 : 0x08;
+            else
+                output_notice(2, 3, "scePadSetTriggerEffect", "unknown or invalid trigger command; left unchanged");
+        }
+        if (report[0])
+            feedback(2, RL_PAD_OUTPUT_EFFECT, report, sizeof report, "scePadSetTriggerEffect");
+    }
+    pthread_mutex_unlock(&g_pad_lock);
+    return result;
+}
+
+/** @brief SDL does not expose adaptive trigger readback; use the MIT duaLib
+ * unsupported-controller error without changing the caller's result buffer.
+ */
+uint64_t h_scePadGetTriggerEffectState(rl_orbis_call *k)
+{
+    pthread_mutex_lock(&g_pad_lock);
+    uint32_t result = check_handle(k->a[0]);
+    if (!result) {
+        if (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], 2 * sizeof(uint32_t), RL_VM_W))
+            result = PAD_INVALID_ARGUMENT;
+        else {
+            output_notice(3, 0, "scePadGetTriggerEffectState", "host does not expose trigger readback");
+            result = PAD_NOT_PERMITTED;
         }
     }
     pthread_mutex_unlock(&g_pad_lock);

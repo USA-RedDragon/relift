@@ -103,13 +103,29 @@ typedef struct sdl_win {
 static const rl_window_backend g_sdl;
 static void pad_rumble(uint32_t player, float low, float high);
 static void pad_speaker(float volume);
-static const rl_pad_hw g_pad_hw = { pad_rumble, pad_speaker };
+static rl_pad_output_result pad_output(uint32_t player, rl_pad_output_kind kind, const uint8_t *value, size_t bytes);
+static void pad_output_cancel(void);
+static void pad_output_focus(bool focus);
+static const rl_pad_hw g_pad_hw = { .rumble = pad_rumble, .speaker = pad_speaker, .output = pad_output };
 static SDL_ThreadID g_loop;
 static Uint32 g_wake_event;
 static const char **g_exts;
 static SDL_Mutex *g_lock;
 static sdl_win *g_wins;
 static SDL_Gamepad *g_pads[RL_INPUT_PADS];
+typedef struct pad_wanted {
+    Uint8 motors[2], led[3], effect[47];
+    bool has_motors, has_led;
+} pad_wanted;
+
+static pad_wanted g_wanted[RL_INPUT_PADS];
+static struct {
+    Uint64 renew;
+    unsigned player_plus_one;
+    bool triggers;
+} g_outputs[RL_INPUT_PADS];
+static bool g_pad_focus = true;
+static bool g_pad_menu;
 static uint64_t g_keys[4];
 /** @brief Per pad: Minus and the right stick were both down at the last publish (the snapshot chord). */
 static bool g_chord[RL_INPUT_PADS];
@@ -725,7 +741,6 @@ static int sdl_init(void)
 #endif
     rl_text_entry_set_host(&g_te_host);
     rl_warmup_set_host(&g_wu_host);
-    rl_pad_hw_set(&g_pad_hw);
     /* SDL's video init and SDL_Vulkan_LoadLibrary (which enumerates instance extensions) load the GPU driver, and
      * the driver reads its cache variables once, at load: set them first, not at the first instance. */
     rl_driver_cache_setup();
@@ -746,6 +761,8 @@ static int sdl_init(void)
         SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD);
         return -1;
     }
+    rl_pad_hw_set(&g_pad_hw);
+    (void)rl_at_runtime_finish(pad_output_cancel);
 #if defined(__APPLE__) && TARGET_OS_IPHONE && !defined(RL_VULKAN_LINKED)
     rl_log(RL_LOG_INFO, "window", "SDL %s video driver, no Vulkan", SDL_GetCurrentVideoDriver());
     return 0;
@@ -902,12 +919,16 @@ static void window_event(const SDL_Event *e)
             rl_window_emit(&w->head, RL_WINDOW_CLOSE);
         break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
+        if (!w->head.extra)
+            pad_output_focus(true);
         rl_audio_set_focus(true);
         rl_window_emit(&w->head, RL_WINDOW_FOCUS_GAINED);
         break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         if (g_grab == w)
             mouse_release();
+        if (!w->head.extra)
+            pad_output_focus(false);
         rl_audio_set_focus(false);
         rl_window_emit(&w->head, RL_WINDOW_FOCUS_LOST);
         break;
@@ -959,7 +980,166 @@ static void pad_speaker(float volume)
     }
 }
 
-static void pad_event(const SDL_Event *e)
+/** @brief PS5 HID payload: flag bits 2/3 select the right/left 11-byte records.
+ * SDL ee578c013d20f275fdf14d51dd5d23b2a9b31b53 gives offsets 10/21;
+ * duaLib at 03bad1bea2a36561b520846776f2a07ced6773e0 gives flags and Off 0x05.
+ */
+static void stop_rumble_locked(unsigned slot)
+{
+    if (g_pads[slot] && g_outputs[slot].renew)
+        SDL_RumbleGamepad(g_pads[slot], 0, 0, 0);
+    g_outputs[slot].renew = 0;
+}
+
+static void suspend_outputs_locked(unsigned slot)
+{
+    const Uint8 reset[47] = { [0] = 0x0c, [10] = 0x05, [21] = 0x05 };
+    stop_rumble_locked(slot);
+    if (g_pads[slot] && g_outputs[slot].triggers && SDL_SendGamepadEffect(g_pads[slot], reset, sizeof reset))
+        g_outputs[slot].triggers = false;
+}
+
+static rl_pad_output_result send_output_locked(unsigned slot, rl_pad_output_kind kind, const pad_wanted *wanted)
+{
+    SDL_Gamepad *pad = g_pads[slot];
+    const SDL_PropertiesID caps = SDL_GetGamepadProperties(pad);
+    if (kind == RL_PAD_OUTPUT_RUMBLE && SDL_GetBooleanProperty(caps, SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false)) {
+        const Uint16 low = wanted->motors[0] * 257u, high = wanted->motors[1] * 257u;
+        const bool active = (low || high) && !g_pad_menu;
+        if (!SDL_RumbleGamepad(pad, active ? low : 0, active ? high : 0, active ? 250 : 0))
+            return RL_PAD_OUTPUT_FAILED;
+        g_outputs[slot].renew = active ? SDL_GetTicks() + 100 : 0;
+        return RL_PAD_OUTPUT_ACCEPTED;
+    }
+    if (kind == RL_PAD_OUTPUT_LED && SDL_GetBooleanProperty(caps, SDL_PROP_GAMEPAD_CAP_RGB_LED_BOOLEAN, false))
+        return SDL_SetGamepadLED(pad, wanted->led[0], wanted->led[1], wanted->led[2]) ? RL_PAD_OUTPUT_ACCEPTED : RL_PAD_OUTPUT_FAILED;
+    if (kind == RL_PAD_OUTPUT_EFFECT && SDL_GetGamepadType(pad) == SDL_GAMEPAD_TYPE_PS5) {
+        if (!SDL_SendGamepadEffect(pad, wanted->effect, sizeof wanted->effect))
+            return RL_PAD_OUTPUT_FAILED;
+        g_outputs[slot].triggers = true;
+        return RL_PAD_OUTPUT_ACCEPTED;
+    }
+    return RL_PAD_OUTPUT_UNSUPPORTED;
+}
+
+static void replay_outputs_locked(unsigned slot, const pad_wanted *wanted)
+{
+    if (!g_pad_focus)
+        return;
+    if (wanted->has_motors)
+        send_output_locked(slot, RL_PAD_OUTPUT_RUMBLE, wanted);
+    if (wanted->has_led)
+        send_output_locked(slot, RL_PAD_OUTPUT_LED, wanted);
+    if (wanted->effect[0])
+        send_output_locked(slot, RL_PAD_OUTPUT_EFFECT, wanted);
+}
+
+static void assign_outputs_locked(void)
+{
+    unsigned player = 0;
+    for (unsigned i = 0; i < RL_INPUT_PADS; ++i) {
+        if (!g_pads[i] || !SDL_GamepadConnected(g_pads[i]))
+            continue;
+        if (g_outputs[i].player_plus_one != player + 1) {
+            suspend_outputs_locked(i);
+            g_outputs[i].player_plus_one = player + 1;
+            replay_outputs_locked(i, &g_wanted[player]);
+        }
+        ++player;
+    }
+}
+
+static void pad_output_cancel(void)
+{
+    if (!SDL_WasInit(SDL_INIT_GAMEPAD))
+        return;
+    SDL_LockJoysticks();
+    SDL_zeroa(g_wanted);
+    for (unsigned i = 0; i < RL_INPUT_PADS; ++i)
+        suspend_outputs_locked(i);
+    SDL_UnlockJoysticks();
+}
+
+static void pad_output_focus(bool focus)
+{
+    const bool menu = rl_menu_state() != RL_MENU_CLOSED;
+    SDL_LockJoysticks();
+    if (g_pad_focus != focus) {
+        g_pad_focus = focus;
+        g_pad_menu = menu;
+        for (unsigned i = 0; i < RL_INPUT_PADS; ++i) {
+            if (!g_pads[i] || !g_outputs[i].player_plus_one)
+                continue;
+            if (focus && SDL_GamepadConnected(g_pads[i]))
+                replay_outputs_locked(i, &g_wanted[g_outputs[i].player_plus_one - 1]);
+            else
+                suspend_outputs_locked(i);
+        }
+    }
+    SDL_UnlockJoysticks();
+}
+
+static void pad_output_tick(void)
+{
+    const Uint64 now = SDL_GetTicks();
+    const bool menu = rl_menu_state() != RL_MENU_CLOSED;
+    SDL_LockJoysticks();
+    const bool menu_changed = g_pad_menu != menu;
+    g_pad_menu = menu;
+    for (unsigned i = 0; i < RL_INPUT_PADS; ++i) {
+        if (!g_pad_focus || !g_pads[i] || !g_outputs[i].player_plus_one)
+            continue;
+        if (menu) {
+            stop_rumble_locked(i);
+            continue;
+        }
+        const pad_wanted *wanted = &g_wanted[g_outputs[i].player_plus_one - 1];
+        const Uint64 renew = g_outputs[i].renew;
+        if (wanted->has_motors && (menu_changed || (renew && now >= renew)))
+            if (send_output_locked(i, RL_PAD_OUTPUT_RUMBLE, wanted) != RL_PAD_OUTPUT_ACCEPTED)
+                g_outputs[i].renew = 0;
+    }
+    SDL_UnlockJoysticks();
+}
+
+static rl_pad_output_result pad_output(uint32_t player, rl_pad_output_kind kind, const uint8_t *value, size_t bytes)
+{
+    if (kind == RL_PAD_OUTPUT_CLEAR) {
+        pad_output_cancel();
+        return RL_PAD_OUTPUT_ACCEPTED;
+    }
+    if (player >= RL_INPUT_PADS || !value)
+        return RL_PAD_OUTPUT_UNSUPPORTED;
+    SDL_LockJoysticks();
+    pad_wanted *wanted = &g_wanted[player];
+    if (kind == RL_PAD_OUTPUT_RUMBLE && bytes == sizeof wanted->motors) {
+        SDL_memcpy(wanted->motors, value, bytes);
+        wanted->has_motors = true;
+    } else if (kind == RL_PAD_OUTPUT_LED && bytes == sizeof wanted->led) {
+        SDL_memcpy(wanted->led, value, bytes);
+        wanted->has_led = true;
+    } else if (kind == RL_PAD_OUTPUT_EFFECT && bytes == sizeof wanted->effect && (value[0] & 0x0c) && !(value[0] & ~0x0c)) {
+        wanted->effect[0] |= value[0];
+        if (value[0] & 0x04)
+            SDL_memcpy(wanted->effect + 10, value + 10, 11);
+        if (value[0] & 0x08)
+            SDL_memcpy(wanted->effect + 21, value + 21, 11);
+    } else {
+        SDL_UnlockJoysticks();
+        return RL_PAD_OUTPUT_UNSUPPORTED;
+    }
+    rl_pad_output_result result = g_pad_focus ? RL_PAD_OUTPUT_NO_DEVICE : RL_PAD_OUTPUT_ACCEPTED;
+    if (g_pad_focus)
+        for (unsigned i = 0; i < RL_INPUT_PADS; ++i)
+            if (g_pads[i] && SDL_GamepadConnected(g_pads[i]) && g_outputs[i].player_plus_one == player + 1) {
+                result = send_output_locked(i, kind, wanted);
+                break;
+            }
+    SDL_UnlockJoysticks();
+    return result;
+}
+
+static void pad_event_locked(const SDL_Event *e)
 {
     char name[128] = "";
     if (e->type == SDL_EVENT_GAMEPAD_ADDED) {
@@ -970,6 +1150,7 @@ static void pad_event(const SDL_Event *e)
                     return;
                 const char *n = SDL_GetGamepadName(g_pads[i]);
                 SDL_strlcpy(name, n ? n : "", sizeof name);
+                assign_outputs_locked();
                 rl_touchpad_gamepad(true, name, pad_count());
                 return;
             }
@@ -979,10 +1160,20 @@ static void pad_event(const SDL_Event *e)
         if (g_pads[i] && SDL_GetGamepadID(g_pads[i]) == e->gdevice.which) {
             const char *n = SDL_GetGamepadName(g_pads[i]);
             SDL_strlcpy(name, n ? n : "", sizeof name);
+            suspend_outputs_locked((unsigned)i);
+            SDL_zero(g_outputs[i]);
             SDL_CloseGamepad(g_pads[i]);
             g_pads[i] = NULL;
+            assign_outputs_locked();
             rl_touchpad_gamepad(false, name, pad_count());
         }
+}
+
+static void pad_event(const SDL_Event *e)
+{
+    SDL_LockJoysticks();
+    pad_event_locked(e);
+    SDL_UnlockJoysticks();
 }
 
 static void finger_event(const SDL_Event *e)
@@ -2110,6 +2301,8 @@ static void handle(const SDL_Event *e)
         mouse_release();
         return;
     }
+    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND)
+        pad_output_focus(false);
     if (e->type == SDL_EVENT_WINDOW_FOCUS_LOST || e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
         memset(g_menu_keys, 0, sizeof g_menu_keys);
         g_repeat.deadline = 0;
@@ -2198,6 +2391,7 @@ static void sdl_run(bool (*done)(void *user), void *user)
             while (SDL_PollEvent(&e))
                 handle(&e);
         }
+        pad_output_tick();
         const char *menu_bindings = rl_setting_binding("input.menu");
         if (got || g_steam_hold_pending || rl_input_measuring() || rl_mouse_captured() || rl_mouse_pointing() ||
             (menu_bindings && strchr(menu_bindings, '@')))
@@ -2223,6 +2417,8 @@ static void sdl_run(bool (*done)(void *user), void *user)
                                                             TE_BLINK_NS))
             te_draw();
     }
+    pad_output_cancel();
+    rl_pad_hw_set(NULL);
 }
 
 static void sdl_wake(void)
@@ -2401,6 +2597,10 @@ static rl_window *sdl_open_secondary(const char *title, uint32_t width, uint32_t
 static void do_close(void *p)
 {
     sdl_win *w = p;
+    if (!w->head.extra) {
+        pad_output_focus(false);
+        pad_output_cancel();
+    }
     if (g_grab == w)
         mouse_release();
     SDL_LockMutex(g_lock);

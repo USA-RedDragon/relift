@@ -2,6 +2,7 @@
 #include "runner.h"
 
 #include <relift/input.h>
+#include <relift/pad_audio.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
 #include <string.h>
@@ -16,6 +17,26 @@ static uint64_t pad_call(const char *text, uint64_t a0, uint64_t a1)
         return UINT64_MAX;
     rl_orbis_call k = { .mem = rl_orbis_mem(), .a = { a0, a1 } };
     return h->fn(&k);
+}
+
+static uint8_t sent[47];
+static size_t sent_bytes;
+static uint32_t sent_player;
+static rl_pad_output_kind sent_kind;
+
+static rl_pad_output_result accept_feedback(uint32_t player, rl_pad_output_kind kind, const uint8_t *value, size_t bytes)
+{
+    sent_player = player;
+    sent_kind = kind;
+    memset(sent, 0, sizeof sent);
+    sent_bytes = bytes;
+    if (bytes <= sizeof sent)
+        memcpy(sent, value, bytes);
+    if (kind == RL_PAD_OUTPUT_LED && value[0] == 1)
+        return RL_PAD_OUTPUT_UNSUPPORTED;
+    if (kind == RL_PAD_OUTPUT_RUMBLE && value[0] == 2)
+        return RL_PAD_OUTPUT_FAILED;
+    return RL_PAD_OUTPUT_ACCEPTED;
 }
 
 TEST(orbis_ps5_pad_lifecycle_and_scripted_state_wire)
@@ -118,7 +139,55 @@ TEST(orbis_ps5_pad_lifecycle_and_scripted_state_wire)
     CHECK_EQ(state[76], 1);
     CHECK_EQ(state[104], 1);
 
+    const uint8_t feedback[8] = { 192, 64, 16, 0, 0, 0, 0, 0 };
+    CHECK(rl_orbis_write(OUT + 512, feedback, sizeof feedback));
+    CHECK_EQ(pad_call("yFVnOdGxvZY", handle, OUT + 512), 0);
+    CHECK_EQ(pad_call("RR4novUEENY", handle, OUT + 512), 0);
+    CHECK_EQ(pad_call("DscD1i9HX1w", handle, 0), 0);
+    const uint8_t trigger[120] = {[0] = 1, [8] = 1, [16] = 3, [17] = 5};
+    CHECK(rl_orbis_write(OUT + 640, trigger, sizeof trigger));
+    CHECK_EQ(pad_call("2JgFB2n9oUM", handle, OUT + 640), 0);
+    uint8_t unchanged[sizeof feedback];
+    CHECK(rl_orbis_read(OUT + 512, unchanged, sizeof unchanged));
+    CHECK(memcmp(unchanged, feedback, sizeof feedback) == 0);
+
+    static const rl_pad_hw actuator = { .output = accept_feedback };
+    rl_pad_hw_set(&actuator);
+    CHECK_EQ(pad_call("yFVnOdGxvZY", handle, OUT + 512), 0);
+    CHECK_EQ(sent_player, 0);
+    CHECK_EQ(sent_kind, RL_PAD_OUTPUT_RUMBLE);
+    CHECK_EQ(sent[0], 192);
+    CHECK_EQ(sent[1], 64);
+    CHECK_EQ(sent[2], 0);
+    CHECK_EQ(pad_call("RR4novUEENY", handle, OUT + 512), 0);
+    CHECK_EQ(sent_kind, RL_PAD_OUTPUT_LED);
+    CHECK_EQ(sent_bytes, 3);
+    CHECK(memcmp(sent, feedback, sent_bytes) == 0);
+    CHECK_EQ(pad_call("DscD1i9HX1w", handle, 0), 0);
+    CHECK_EQ(sent_kind, RL_PAD_OUTPUT_LED);
+    CHECK_EQ(sent_bytes, 3);
+    CHECK(memcmp(sent, (uint8_t[3]){0}, sent_bytes) == 0);
+    CHECK_EQ(pad_call("2JgFB2n9oUM", handle, OUT + 640), 0);
+    CHECK_EQ(sent_kind, RL_PAD_OUTPUT_EFFECT);
+    const uint8_t report[47] = { [0] = 0x08, [21] = 0x21, [22] = 0xf8, [23] = 0x03, [25] = 0x48, [26] = 0x92, [27] = 0x24 };
+    CHECK_EQ(sent_bytes, sizeof report);
+    CHECK(memcmp(sent, report, sizeof report) == 0);
+    const uint8_t bad_mode = 255;
+    CHECK(rl_orbis_write(OUT + 648, &bad_mode, 1));
+    CHECK_EQ(pad_call("2JgFB2n9oUM", handle, OUT + 640), 0);
+    CHECK(memcmp(sent, report, sizeof report) == 0);
+    CHECK_EQ(pad_call("2JgFB2n9oUM", handle, OUT + 0x3fff), 0x80920001u);
+    CHECK_EQ(pad_call("znaWI0gpuo8", handle, OUT + 0x3fff), 0x80920001u);
+    CHECK_EQ(pad_call("znaWI0gpuo8", handle, OUT + 512), 0x80920101u);
+    const uint8_t unavailable[3] = {1, 2, 3};
+    CHECK(rl_orbis_write(OUT + 768, unavailable, sizeof unavailable));
+    CHECK_EQ(pad_call("RR4novUEENY", handle, OUT + 768), 0);
+    CHECK_EQ(pad_call("yFVnOdGxvZY", handle, OUT + 769), 0);
+    CHECK(rl_orbis_read(OUT + 512, unchanged, sizeof unchanged));
+    CHECK(memcmp(unchanged, feedback, sizeof feedback) == 0);
     CHECK_EQ(pad_call(close, handle, 0), 0);
+    CHECK_EQ(sent_kind, RL_PAD_OUTPUT_CLEAR);
+    rl_pad_hw_set(NULL);
     CHECK_EQ(pad_call(read, handle, OUT), 0x80920003u);
     CHECK_EQ(pad_call(close, handle, 0), 0x80920003u);
     rl_ports_script_reset();

@@ -4519,9 +4519,14 @@ sceNetCtlUnregisterCallback	relift
 sceNpGetAccountIdA	relift
 scePadClose	relift
 scePadGetControllerInformation	relift
+scePadGetTriggerEffectState	relift
 scePadInit	relift
 scePadOpen	relift
 scePadReadState	relift
+scePadResetLightBar	relift
+scePadSetLightBar	relift
+scePadSetTriggerEffect	relift
+scePadSetVibration	relift
 scePthreadAttrDestroy	relift
 scePthreadAttrGet	relift
 scePthreadAttrGetaffinity	relift

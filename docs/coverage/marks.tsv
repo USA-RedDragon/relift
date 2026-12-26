@@ -372,6 +372,7 @@ runtime/guests/orbis/dialogs.c	coverage	ps5/libraries	libSceCommonDialog libSceI
 runtime/guests/orbis/pad.c	coverage	ps5/input	pad-init pad-open pad-close pad-read-state connection face dpad options shoulders stick-clicks sticks triggers touch-click pad-info
 runtime/guests/orbis/sce_time.c	coverage	orbis/syscalls	116 232
 runtime/guests/orbis/sce_time.c	coverage	ps5/syscalls	116 232
+runtime/guests/orbis/pad.c	coverage	ps5/input	pad-init pad-open pad-close pad-read-state connection face dpad options shoulders stick-clicks sticks triggers touch-click pad-info vibration light-bar trigger-effects
 runtime/guests/pc98/machine.c	coverage	pc98/hardware	pic.master.cmd pic.master.data pic.slave.cmd pic.slave.data
 runtime/guests/pc98/machine.c	coverage	pc98/hardware	nmi.disable nmi.enable a20.f2 a20.f6 rtc.latch22
 runtime/guests/pc98/machine.c	coverage	pc98/hardware	pit.counter0 pit.counter1 pit.counter2 pit.control

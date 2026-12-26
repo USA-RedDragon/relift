@@ -432,6 +432,156 @@ static void keyboard_without_a_background(void)
     SDL_DestroyWindow(window.w);
 }
 
+typedef struct feedback_fixture {
+    SDL_JoystickID joystick;
+    SDL_WindowID window;
+    int phase, close_requests;
+    bool ok, close_ok;
+    Uint16 rumble;
+    Uint8 red;
+    uint8_t trigger[47];
+} feedback_fixture;
+
+static bool SDLCALL record_rumble(void *user, Uint16 low, Uint16 high)
+{
+    (void)high;
+    ((feedback_fixture *)user)->rumble = low;
+    return true;
+}
+
+static bool SDLCALL record_led(void *user, Uint8 red, Uint8 green, Uint8 blue)
+{
+    (void)green;
+    (void)blue;
+    ((feedback_fixture *)user)->red = red;
+    return true;
+}
+
+static bool SDLCALL record_effect(void *user, const void *payload, int bytes)
+{
+    feedback_fixture *f = user;
+    if (bytes != (int)sizeof f->trigger)
+        return false;
+    SDL_memcpy(f->trigger, payload, sizeof f->trigger);
+    return true;
+}
+
+static SDL_JoystickID virtual_pad(feedback_fixture *f)
+{
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    desc.vendor_id = 0x054c;
+    desc.product_id = 0x0ce6;
+    desc.name = "Synthetic DualSense";
+    desc.userdata = f;
+    desc.Rumble = record_rumble;
+    desc.SetLED = record_led;
+    desc.SendEffect = record_effect;
+    SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
+    if (id) {
+        char guid[33], mapping[176];
+        SDL_GUIDToString(SDL_GetJoystickGUIDForID(id), guid, sizeof guid);
+        SDL_snprintf(mapping, sizeof mapping, "%s,Synthetic DualSense,a:b0,b:b1,leftx:a0,lefty:a1,type:ps5,", guid);
+        if (SDL_AddGamepadMapping(mapping) < 0) {
+            SDL_DetachVirtualJoystick(id);
+            return 0;
+        }
+    }
+    return id;
+}
+
+static bool focus_event(SDL_WindowID window, Uint32 type)
+{
+    SDL_Event event = {.window = { .type = type, .windowID = window }};
+    return SDL_PushEvent(&event);
+}
+
+static void keep_window(void *user, rl_window *w, int event)
+{
+    (void)w;
+    if (event == RL_WINDOW_CLOSE)
+        ++((feedback_fixture *)user)->close_requests;
+}
+
+static bool feedback_next(void *user)
+{
+    feedback_fixture *f = user;
+    const uint8_t motor[2] = {100, 0};
+    const uint8_t led[3] = {16, 0, 0};
+    const uint8_t next_led[3] = {32, 0, 0};
+    const uint8_t trigger[47] = { [0] = 8, [21] = 0x21, [22] = 0xf0, [23] = 3 };
+    const uint8_t next_trigger[47] = { [0] = 4, [10] = 0x21, [11] = 0xe0, [12] = 3 };
+    switch (f->phase++) {
+    case 0: return false;
+    case 1:
+        f->ok &= rl_pad_output(0, RL_PAD_OUTPUT_RUMBLE, motor, sizeof motor) == RL_PAD_OUTPUT_ACCEPTED;
+        f->ok &= rl_pad_output(0, RL_PAD_OUTPUT_LED, led, sizeof led) == RL_PAD_OUTPUT_ACCEPTED;
+        f->ok &= rl_pad_output(0, RL_PAD_OUTPUT_EFFECT, trigger, sizeof trigger) == RL_PAD_OUTPUT_ACCEPTED;
+        f->ok &= f->rumble == 25700 && f->red == 16 && f->trigger[21] == 0x21;
+        f->ok &= focus_event(f->window, SDL_EVENT_WINDOW_FOCUS_LOST);
+        return false;
+    case 2:
+        f->ok &= f->rumble == 0 && f->trigger[10] == 5 && f->trigger[21] == 5;
+        f->ok &= rl_pad_output(0, RL_PAD_OUTPUT_LED, next_led, sizeof next_led) == RL_PAD_OUTPUT_ACCEPTED;
+        f->ok &= rl_pad_output(0, RL_PAD_OUTPUT_EFFECT, next_trigger, sizeof next_trigger) == RL_PAD_OUTPUT_ACCEPTED;
+        f->ok &= f->red == 16 && f->trigger[10] == 5 && f->trigger[21] == 5;
+        f->ok &= focus_event(f->window, SDL_EVENT_WINDOW_FOCUS_GAINED);
+        return false;
+    case 3:
+        f->ok &= f->rumble == 25700 && f->red == 32 && f->trigger[0] == 12 && f->trigger[10] == 0x21 && f->trigger[21] == 0x21;
+        rl_menu_open(RL_MENU_PAUSE, false);
+        return false;
+    case 4:
+        f->ok &= f->rumble == 0;
+        rl_menu_close();
+        return false;
+    case 5:
+        f->ok &= f->rumble == 25700;
+        f->ok &= SDL_DetachVirtualJoystick(f->joystick);
+        return false;
+    case 6:
+        f->rumble = f->red = 0;
+        SDL_zero(f->trigger);
+        f->joystick = virtual_pad(f);
+        f->ok &= f->joystick != 0;
+        return false;
+    case 7:
+        f->ok &= f->rumble == 25700 && f->red == 32 && f->trigger[0] == 12 && f->trigger[10] == 0x21 && f->trigger[21] == 0x21;
+        f->ok &= focus_event(f->window, SDL_EVENT_WINDOW_CLOSE_REQUESTED);
+        return false;
+    default:
+        f->close_ok = rl_pad_output(0, RL_PAD_OUTPUT_LED, led, sizeof led) == RL_PAD_OUTPUT_ACCEPTED;
+        f->close_ok &= f->close_requests == 1 && f->rumble == 25700 && f->red == 16 && f->trigger[10] == 0x21 && f->trigger[21] == 0x21;
+        return true;
+    }
+}
+
+static void pad_feedback_lifecycle(void)
+{
+    open_req request = { .title = "Feedback", .width = 320, .height = 240 };
+    do_open(&request);
+    assert(request.out);
+    feedback_fixture f = { .window = SDL_GetWindowID(request.out->w), .ok = true };
+    assert(!pad_count());
+    pad_output_focus(true);
+    rl_pad_hw_set(&g_pad_hw);
+    f.joystick = virtual_pad(&f);
+    assert(f.joystick);
+    rl_window_set_events(keep_window, &f);
+    sdl_run(feedback_next, &f);
+    rl_window_set_events(NULL, NULL);
+    assert(f.rumble == 0 && f.trigger[10] == 5 && f.trigger[21] == 5);
+    assert(SDL_DetachVirtualJoystick(f.joystick));
+    tick(9100);
+    do_close(request.out);
+    assert(f.ok);
+    assert(f.close_ok);
+    puts("SDL pad feedback lifecycle passed");
+}
+
 int main(void)
 {
     assert(SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy"));
@@ -463,6 +613,7 @@ int main(void)
     assert(SDL_DetachVirtualJoystick(id));
     tick(5900);
     steam_owned_guide_uses_a_hold();
+    pad_feedback_lifecycle();
     SDL_DestroyMutex(g_lock);
     SDL_Quit();
     return 0;

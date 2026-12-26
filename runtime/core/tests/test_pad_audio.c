@@ -154,7 +154,7 @@ static void fake_rumble(uint32_t player, float low, float high)
 }
 
 static const rl_pad_audio_backend g_backend = { "fake", fake_open, fake_close, fake_write, fake_queued };
-static const rl_pad_hw g_hw = { fake_rumble, fake_speaker };
+static const rl_pad_hw g_hw = { .rumble = fake_rumble, .speaker = fake_speaker };
 
 TEST(the_pad_stream_has_volume_sync_and_coil_channels)
 {

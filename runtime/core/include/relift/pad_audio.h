@@ -98,12 +98,31 @@ typedef struct rl_pad_audio_backend {
 } rl_pad_audio_backend;
 
 /** @brief What the window layer does to a pad itself (its controller handle is there, not in the sound card's backend). */
+typedef enum rl_pad_output_kind {
+    RL_PAD_OUTPUT_RUMBLE,
+    RL_PAD_OUTPUT_LED,
+    RL_PAD_OUTPUT_EFFECT,
+    RL_PAD_OUTPUT_CLEAR,
+} rl_pad_output_kind;
+
+typedef enum rl_pad_output_result {
+    RL_PAD_OUTPUT_ACCEPTED,
+    RL_PAD_OUTPUT_NO_DEVICE,
+    RL_PAD_OUTPUT_UNSUPPORTED,
+    RL_PAD_OUTPUT_FAILED,
+} rl_pad_output_result;
+
 typedef struct rl_pad_hw {
     /** @brief Sets the two motors of player's pad (0 to 1 each); NULL: none. */
     void (*rumble)(uint32_t player, float low, float high);
     /** @brief Routes the pad's sound to its speaker at volume (0 to 1; 0 off); NULL: nothing to set. */
     void (*speaker)(float volume);
+    /** @brief Device acknowledgement; bytes are rumble low/high, LED RGB, or an effect payload. */
+    rl_pad_output_result (*output)(uint32_t player, rl_pad_output_kind kind, const uint8_t *value, size_t bytes);
 } rl_pad_hw;
+
+/** @brief Requests host output and returns the backend acknowledgement. */
+RL_RUNTIME_API rl_pad_output_result rl_pad_output(uint32_t player, rl_pad_output_kind kind, const uint8_t *value, size_t bytes);
 
 /** @brief Sets the window layer's pad controls (at start); NULL: none. */
 RL_RUNTIME_API void rl_pad_hw_set(const rl_pad_hw *hw);

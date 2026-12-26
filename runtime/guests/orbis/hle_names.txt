@@ -180,3 +180,8 @@ sceKernelGetTscFrequency
 sceKernelGettimeofday
 sceKernelNanosleep
 sceKernelReadTsc
+scePadSetVibration
+scePadSetLightBar
+scePadResetLightBar
+scePadSetTriggerEffect
+scePadGetTriggerEffectState
