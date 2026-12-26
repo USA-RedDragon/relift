@@ -488,12 +488,84 @@ typedef struct nds_gpio {
     uint64_t id;
 } nds_gpio;
 
+/** @brief One memory card behind the SD/MMC host (sdmmc.c): its storage and its protocol state. */
+typedef struct nds_sdcard {
+    rl_nds_blockdev *dev;
+    /** @brief The card is an MMC (the onboard eMMC) rather than an SD card. */
+    bool mmc;
+    /** @brief Block addressing (SDHC, or an eMMC in sector mode); else byte addresses (SDSC, a small eMMC). */
+    bool block;
+    /** @brief The card state of GBATEK's CSR bits 9 to 12, the RCA, the pending APP_CMD, the block length, the bus width. */
+    uint8_t state;
+    uint16_t rca;
+    bool app;
+    uint32_t blocklen;
+    uint8_t width;
+    /** @brief OCR busy bit: the card finished its power-up (ACMD41 or CMD1). */
+    bool ready;
+    /** @brief CSR error bits not reported yet, and the blocks the last write wrote. */
+    uint32_t errors;
+    uint32_t written;
+    /** @brief The MMC EXT_CSD bytes the program can switch (bus width 183, high speed 185). */
+    uint8_t ext_width, ext_hs;
+    /** @brief Writes not flushed yet, and the tick of the last one. */
+    bool unflushed;
+    uint64_t wrote_at;
+} nds_sdcard;
+
+/** @brief The SD/MMC host controller at 0x04004800 (sdmmc.c). */
+typedef struct nds_sdmmc {
+    uint16_t cmd, port, stop, blkcnt16, blklen16, clk, option, data_ctl, soft, card_irq_ctl, card_irq_stat, card_irq_mask;
+    uint16_t data32_irq, blklen32, blkcnt32, unk_f2, unk_f4;
+    uint32_t param, irq_stat, irq_mask, ext_irq_mask, err;
+    uint16_t resp[8];
+    nds_sdcard card[2];
+    /** @brief The IRQ line (IRQ_STATUS against IRQ_MASK) and the DATA32 flags as last seen: IF2 bit 8 rises on an edge. */
+    bool line, rx32, tx32;
+    /** @brief The command in flight: its end tick (NDS_NEVER when idle), the response it leaves and whether it timed out. */
+    uint64_t cmd_at;
+    uint8_t rkind;
+    bool timeout;
+    uint32_t rval[4];
+    rl_event ev_cmd;
+    /** @brief The data block in flight: its end tick (NDS_NEVER when none). */
+    uint64_t data_at;
+    rl_event ev_data;
+    /** @brief The data transfer: its card, direction, the blocks left (0 for no limit), the next sector or byte address. */
+    bool active, reading, last;
+    uint8_t xcard;
+    uint32_t left;
+    uint64_t addr;
+    /** @brief A register's data (SCR, SD status, EXT_CSD, switch status, written block count) rather than storage. */
+    bool regdata;
+    /** @brief A successful eMMC storage read and the provenance of this NDMA beat only. */
+    bool emmc_block, fifo_word, forwarding;
+    /** @brief The FIFO: one block, its length and the bytes the CPU has moved (pos), and whether it holds a block. */
+    uint8_t buf[512];
+    uint32_t len, pos;
+    bool full;
+} nds_sdmmc;
+
+/** @brief The AES engine at 0x04004400 (aes.c): its FIFOs and counters, and no key of any kind. */
+typedef struct nds_aes {
+    uint32_t cnt;
+    uint32_t blkcnt;
+    /** @brief The key slot AES_CNT bit 24 applied last. */
+    uint8_t slot;
+    uint32_t wr[16], rd[16];
+    uint8_t wr_head, wr_n, rd_head, rd_n;
+    /** @brief Payload words still to pass through in the running operation. */
+    uint32_t left;
+} nds_aes;
+
 /** @brief The DSi's ARM7 control devices. */
 typedef struct nds_dsidev {
     nds_i2c i2c;
     nds_tsc tsc;
     nds_mic mic;
     nds_gpio gpio;
+    nds_sdmmc sd;
+    nds_aes aes;
 } nds_dsidev;
 
 /** @brief The machine. */
@@ -573,6 +645,10 @@ struct rl_nds {
     rl_event slot1_ireq;
     nds_spi spi;
     nds_dsidev dd;
+    /** @brief The stop hook and the first stop's reason (empty while none). */
+    rl_nds_stop_fn *stop_fn;
+    void *stop_user;
+    char stop_why[256];
     nds_rtc rtc;
     nds_sound snd;
     nds_gx gx;
@@ -1159,5 +1235,31 @@ enum { NDS_EXT7_MIC = 1u << 20, NDS_EXT7_SNDEX = 1u << 21, NDS_EXT7_I2C = 1u << 
 #define NDS_ROM_NOID 0x400u
 /** @brief IF2 bits of the I2C and microphone interrupts, and the NDMA start mode of the microphone. */
 enum { NDS_IE2_I2C = 1u << 13, NDS_IE2_MIC = 1u << 14, NDS_NDMA_MIC = 0xC };
+/** @brief SCFG_EXT7 bits 17 and 18: access to the AES and the SD/MMC registers. */
+enum { NDS_EXT7_AES = 1u << 17, NDS_EXT7_SDMMC = 1u << 18 };
+/** @brief IF2 bits of the SD/MMC host and the AES engine, and the ARM7's NDMA start modes of SD/MMC, AES in and AES out. */
+enum { NDS_IE2_SDMMC = 1u << 8, NDS_IE2_AES = 1u << 12, NDS_NDMA_SDMMC = 0x8, NDS_NDMA_AES_IN = 0xA, NDS_NDMA_AES_OUT = 0xB };
+
+/** @brief The SD/MMC host (sdmmc.c): registers at word offsets 0x4800 to 0x49FC. */
+void nds_sdmmc_reset(rl_nds *m);
+void nds_sdmmc_attach(rl_nds *m);
+uint32_t nds_sdmmc_read(rl_nds *m, uint32_t off, uint64_t now, bool peek);
+void nds_sdmmc_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now);
+/** @brief An NDMA logical block of start mode 08h ended at t: the next one starts when the FIFO is ready. */
+void nds_sdmmc_poke(rl_nds *m, uint64_t t);
+/** @brief The eMMC is attached and SD_CARD_PORT_SELECT selects it: the eMMC data path of the AES pass-through. */
+bool nds_sdmmc_on_emmc(const rl_nds *m);
+/** @brief Closes both slots' storage. */
+void nds_sdmmc_free(rl_nds *m);
+/** @brief The AES engine (aes.c): registers at word offsets 0x4400 to 0x44FC. */
+void nds_aes_reset(rl_nds *m);
+uint32_t nds_aes_read(rl_nds *m, uint32_t off, uint64_t now, bool peek);
+void nds_aes_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now);
+/** @brief An NDMA logical block of start mode 0Ah or 0Bh ended at t. */
+void nds_aes_poke(rl_nds *m, uint64_t t);
+/** @brief Stops the machine once: keeps why and calls the stop hook. */
+void nds_stop(rl_nds *m, const char *why);
+/** @brief A host folder as a FAT volume (fatdir.c): one FAT32 partition for the SD card, or the NAND's two partitions. */
+rl_nds_blockdev *nds_fatdir_open(const char *path, bool nand, char *err, size_t errlen);
 
 #endif

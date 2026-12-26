@@ -295,6 +295,7 @@ void rl_nds_destroy(rl_nds *m)
     nds_slot1_dispose(m);
     nds_bk_free(&m->cart.bk);
     nds_spi_free(m);
+    nds_sdmmc_free(m);
     free(m);
 }
 

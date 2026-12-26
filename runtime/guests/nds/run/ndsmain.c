@@ -287,6 +287,41 @@ static void save_now(void)
 {
     if (H.save[0] && rl_nds_save_dirty(H.run.m) && rl_nds_save_write(H.run.m, H.save) < 0)
         rl_log(RL_LOG_WARN, "nds", "could not write the save %s", H.save);
+    if (rl_nds_dsi_storage_flush(H.run.m) != 0)
+        rl_log(RL_LOG_WARN, "nds", "DSi storage commit failed; recent SD card or NAND changes are not saved");
+}
+
+/** @brief The machine stopped on something relift does not do (such as an AES use other than the eMMC pass-through). */
+static void on_stop(void *user, const char *why)
+{
+    (void)user;
+    rl_process_exit(rl_stop_code(NULL, "nds", "%s", why));
+}
+
+/**
+ * @brief Puts the DSi's SD card and eMMC in place from the dsi.sd and dsi.nand settings (DSi mode only). A NAND image
+ * that is not decrypted is refused. Returns false when a path is set but cannot be used.
+ */
+static bool attach_storage(rl_nds *m)
+{
+    static const char *const keys[2] = {"dsi.sd", "dsi.nand"};
+    for (int slot = 0; slot < 2; slot++) {
+        const char *path = rl_setting_str(keys[slot]);
+        if (!path || !*path)
+            continue;
+        if (!rl_nds_is_dsi(m)) {
+            rl_log(RL_LOG_WARN, "nds", "%s is set but the cartridge runs in DS mode; it is not used", keys[slot]);
+            continue;
+        }
+        char err[512] = "";
+        rl_nds_blockdev *d = rl_nds_blockdev_open(path, slot, err, sizeof err);
+        if (!d) {
+            fprintf(stderr, "relift-nds: %s: %s\n", keys[slot], err);
+            return false;
+        }
+        rl_nds_dsi_attach_storage(m, slot, d);
+    }
+    return true;
 }
 
 /**
@@ -313,8 +348,10 @@ static void save_tick(rl_sched *s, rl_event *e, uint64_t when)
 {
     if (__atomic_exchange_n(&H.save_requested, false, __ATOMIC_ACQUIRE))
         save_now();
-    else if (rl_nds_save_poll(H.run.m, H.save, RL_NDS_TICK_HZ) < 0)
+    else if (H.save[0] && rl_nds_save_poll(H.run.m, H.save, RL_NDS_TICK_HZ) < 0)
         rl_log(RL_LOG_WARN, "nds", "could not write the save %s", H.save);
+    if (rl_nds_dsi_storage_poll(H.run.m, RL_NDS_TICK_HZ) < 0)
+        rl_log(RL_LOG_WARN, "nds", "DSi storage commit failed; recent SD card or NAND changes are not saved");
     rl_sched_post(s, e, when + RL_NDS_FRAME_TICKS);
 }
 
@@ -639,7 +676,13 @@ int rl_nds_main_with_slot1(const rl_nds_program *p, int argc, char **argv, int (
     } else {
         H.save[0] = 0;
     }
-    if (H.save[0]) {
+    if (!attach_storage(H.run.m)) {
+        rl_nds_run_free(&H.run);
+        free_options();
+        return 2;
+    }
+    rl_nds_set_stop_hook(H.run.m, on_stop, NULL);
+    if (H.save[0] || rl_nds_is_dsi(H.run.m)) {
         H.save_ev = (rl_event){.fire = save_tick};
         rl_sched_post(H.run.s, &H.save_ev, RL_NDS_FRAME_TICKS);
     }

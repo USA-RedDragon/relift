@@ -104,6 +104,18 @@ static void finish(rl_nds *m, nds_ndma *d, unsigned i, uint64_t t)
         nds_irq_set(m, d->cpu, 1u << (28 + i), t);
 }
 
+/** @brief Tells the device of a hardware start mode that a logical block ended: it starts the next one when ready. */
+static void poke(rl_nds *m, const nds_ndma *d, const nds_ndma_ch *c, uint64_t t)
+{
+    unsigned mode = mode_of(c);
+    if (mode == NDS_NDMA_CARD)
+        nds_cart_poke(m, t);
+    else if (d->cpu == RL_NDS_ARM7 && mode == NDS_NDMA_SDMMC)
+        nds_sdmmc_poke(m, t);
+    else if (d->cpu == RL_NDS_ARM7 && (mode == NDS_NDMA_AES_IN || mode == NDS_NDMA_AES_OUT))
+        nds_aes_poke(m, t);
+}
+
 /** @brief The end of a logical block of channel i at tick t: reloads, the IRQ of the infinite mode, the end of the transfer. */
 static void block_done(rl_nds *m, nds_ndma *d, unsigned i, uint64_t t)
 {
@@ -121,8 +133,7 @@ static void block_done(rl_nds *m, nds_ndma *d, unsigned i, uint64_t t)
         c->armed = true;
         if (c->cnt & 0x40000000u)
             nds_irq_set(m, d->cpu, 1u << (28 + i), t);
-        if (mode_of(c) == NDS_NDMA_CARD)
-            nds_cart_poke(m, t);
+        poke(m, d, c, t);
         return;
     }
     uint32_t done = c->total < logical(c) ? c->total : logical(c);
@@ -133,8 +144,7 @@ static void block_done(rl_nds *m, nds_ndma *d, unsigned i, uint64_t t)
     }
     c->active = false;
     c->armed = true;
-    if (mode_of(c) == NDS_NDMA_CARD)
-        nds_cart_poke(m, t);
+    poke(m, d, c, t);
 }
 
 /** @brief Ticks of BCNT's interval timer: the count at the prescaler's rate (33 MHz shr 2n), in ticks. */
@@ -156,13 +166,17 @@ static uint64_t move_block(rl_nds *m, nds_ndma *d, unsigned i, uint64_t t)
     for (uint32_t w = 0; w < words; w++) {
         bool seq = w != 0, got = false, smain = false;
         uint32_t v = c->fdata;
+        m->dd.sd.fifo_word = false;
         if (sm != 3) {
             smain = nds_decode_bus(m, cpu, c->src, false).main;
             v = nds_bus_load(m, cpu, c->src, 4, t, &got);
             t = nds_dma_access(m, cpu, c->src, 4, seq, smain, t, 0);
         }
         bool dmain = nds_decode_bus(m, cpu, c->dst, true).main;
+        m->dd.sd.forwarding = cpu == RL_NDS_ARM7 && sm != 3 && c->src == 0x0400490Cu &&
+                              c->dst == 0x04004408u && m->dd.sd.fifo_word;
         nds_bus_store(m, cpu, c->dst, 4, v, t, &got);
+        m->dd.sd.forwarding = false;
         t = nds_dma_access(m, cpu, c->dst, 4, seq, dmain, t, 0);
         if (sm == 0)
             c->src += 4;

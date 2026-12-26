@@ -790,7 +790,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         ),
-        "rtc.time" | "save.type" | "console.mode" => {
+        "rtc.time" | "save.type" | "console.mode" | "dsi.sd" | "dsi.nand" => {
             ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[])
         }
         "vk.device" => ui(
@@ -2416,6 +2416,24 @@ pub fn nds_settings() -> Vec<Setting> {
                 choices: ["auto", "ds", "dsi"].map(String::from).into(),
             },
             ui: runtime_ui("console.mode"),
+        },
+        Setting {
+            key: "dsi.sd".into(),
+            label: "DSi SD card".into(),
+            description: "DSi SD card: image file or native FAT32 seed folder. Empty: no card. Image edits are in place. Folder edits persist only in .relift-sd inside the folder, not in seed files. Reopening requires the same seed.".into(),
+            apply: Apply::Start,
+            default: Value::String(String::new()),
+            kind: SettingKind::String,
+            ui: runtime_ui("dsi.sd"),
+        },
+        Setting {
+            key: "dsi.nand".into(),
+            label: "DSi NAND".into(),
+            description: "DSi eMMC: decrypted NAND image or native seed folder with main and photo. Empty: no eMMC. Image edits are in place. Folder edits persist only in .relift-nand inside the folder, not in seed files. Reopening requires the same seed.".into(),
+            apply: Apply::Start,
+            default: Value::String(String::new()),
+            kind: SettingKind::String,
+            ui: runtime_ui("dsi.nand"),
         },
         Setting {
             key: "save.type".into(),
@@ -4058,6 +4076,8 @@ shown_when = "layout=Custom"
             [
                 "rtc.time",
                 "console.mode",
+                "dsi.sd",
+                "dsi.nand",
                 "save.type",
                 "video.nds_layout",
                 "video.nds_displays",
@@ -4078,9 +4098,12 @@ shown_when = "layout=Custom"
         );
         assert_eq!(ds[1].default, Value::String("auto".into()));
         assert_eq!(ds[1].ui.audience, Audience::Debug);
-        assert_eq!(ds[2].apply, Apply::Start);
-        assert_eq!(ds[2].kind, SettingKind::String);
-        assert_eq!(ds[2].default, Value::String(String::new()));
+        for path in &ds[2..5] {
+            assert_eq!(path.apply, Apply::Start);
+            assert_eq!(path.kind, SettingKind::String);
+            assert_eq!(path.default, Value::String(String::new()));
+            assert_eq!(path.ui.audience, Audience::Debug);
+        }
         assert_eq!(
             parse_defaults("[defaults]\nrtc.time = '2024-02-29 12:34:56'", &nds.runtime).unwrap(),
             [("rtc.time".into(), "2024-02-29 12:34:56".into())]

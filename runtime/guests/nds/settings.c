@@ -52,6 +52,26 @@ static const rl_setting_def g_defs[] = {
         .audience = RL_AUDIENCE_DEBUG,
     },
     {
+        .key = "dsi.sd",
+        .type = RL_SETTING_STRING,
+        .label = "DSi SD card",
+        .description = "DSi SD card: image file or native FAT32 seed folder. Empty: no card. "
+                       "Image edits are in place. Folder edits persist only in .relift-sd inside the folder, "
+                       "not in seed files. Reopening requires the same seed.",
+        .env = "RELIFT_NDS_SD",
+        .audience = RL_AUDIENCE_DEBUG,
+    },
+    {
+        .key = "dsi.nand",
+        .type = RL_SETTING_STRING,
+        .label = "DSi NAND",
+        .description = "DSi eMMC: decrypted NAND image or native seed folder with main and photo. Empty: no eMMC. "
+                       "Image edits are in place. Folder edits persist only in .relift-nand inside the folder, "
+                       "not in seed files. Reopening requires the same seed.",
+        .env = "RELIFT_NDS_NAND",
+        .audience = RL_AUDIENCE_DEBUG,
+    },
+    {
         .key = "save.type",
         .type = RL_SETTING_STRING,
         .label = "Backup chip",

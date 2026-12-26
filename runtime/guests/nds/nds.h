@@ -228,6 +228,59 @@ bool rl_nds_dsi_reset_requested(const rl_nds *m);
 /** @brief True when the machine is in DSi mode. */
 bool rl_nds_is_dsi(const rl_nds *m);
 
+/**
+ * @brief The one storage interface of the DSi's SD/MMC host: a disk of 512-byte sectors that the host controller
+ * reads and writes. relift makes one from an image file or from a host folder (rl_nds_blockdev_open); a host with
+ * its own storage fills in the calls itself. There is no browser OPFS backend yet. Each I/O call returns 0 on
+ * success. read and write move count whole sectors from sector lba; a sector past the end reads as zeros. flush
+ * makes every write so far durable; close flushes and frees the device.
+ */
+typedef struct rl_nds_blockdev rl_nds_blockdev;
+struct rl_nds_blockdev {
+    uint64_t sectors;
+    bool readonly;
+    int (*read)(rl_nds_blockdev *d, uint64_t lba, uint32_t count, uint8_t *out);
+    int (*write)(rl_nds_blockdev *d, uint64_t lba, uint32_t count, const uint8_t *in);
+    int (*flush)(rl_nds_blockdev *d);
+    void (*close)(rl_nds_blockdev *d);
+};
+
+/** @brief The two memory cards of the SD/MMC host: the external SD card slot (port 0) and the onboard eMMC (port 1). */
+enum { RL_NDS_STORAGE_SD = 0, RL_NDS_STORAGE_EMMC = 1 };
+
+/**
+ * @brief Opens path as the storage of slot (RL_NDS_STORAGE_): an image file (read and write, or read-only when the
+ * file is), or a native seed folder. Its files stay untouched; flush publishes a sector journal in .relift-sd or
+ * .relift-nand under that folder. Reopen checks the seed layout and content CRC before replay. For the SD slot the
+ * folder becomes one FAT32 partition; for the eMMC the folder holds the NAND's two FAT partitions as the subfolders
+ * main (or twln) and photo (or twlp). An eMMC image must be a decrypted NAND (rl_nds_nand_check). On failure
+ * returns NULL with the reason in err.
+ */
+rl_nds_blockdev *rl_nds_blockdev_open(const char *path, int slot, char *err, size_t errlen);
+/**
+ * @brief Checks that d holds a decrypted NAND image by its structure in the clear: the MBR signature 55AAh at 1FEh,
+ * a partition table whose entries are FAT partitions inside the disk, and the FAT boot sector of the first one. No
+ * decryption is tried and no data is guessed at. Returns 0, or -1 with "relift needs a decrypted NAND image: " and
+ * what failed in err.
+ */
+int rl_nds_nand_check(rl_nds_blockdev *d, char *err, size_t errlen);
+/**
+ * @brief Puts d in slot (the machine owns it from then on and closes it in rl_nds_destroy); NULL empties the slot.
+ * In DSi mode a change of the SD slot raises the card insert or remove interrupt. Returns 0, or -1 for a bad slot.
+ */
+int rl_nds_dsi_attach_storage(rl_nds *m, int slot, rl_nds_blockdev *d);
+/** @brief Flushes both slots' storage; returns 0 when every flush succeeded. */
+int rl_nds_dsi_storage_flush(rl_nds *m);
+/** @brief Flushes the storage once quiet ticks passed since its last write: 1 when it flushed, 0 when nothing was due, -1 on failure. */
+int rl_nds_dsi_storage_poll(rl_nds *m, uint64_t quiet);
+
+/** @brief A stop of the machine: something the program asked for that relift does not do; why names it. */
+typedef void rl_nds_stop_fn(void *user, const char *why);
+/** @brief Sets the stop hook (NULL for none). */
+void rl_nds_set_stop_hook(rl_nds *m, rl_nds_stop_fn *fn, void *user);
+/** @brief The reason of the first stop, or NULL when there was none. */
+const char *rl_nds_stop_reason(const rl_nds *m);
+
 /** @brief The backing store of a region and its length. */
 uint8_t *rl_nds_mem(rl_nds *m, rl_nds_region r, size_t *len);
 

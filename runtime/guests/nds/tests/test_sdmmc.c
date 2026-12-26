@@ -1,0 +1,1131 @@
+/**
+ * @file test_sdmmc.c
+ * @brief The DSi's SD/MMC host with the SD card and the eMMC behind the one storage interface: the SD and MMC init
+ * sequences with their responses, single and multiple block reads and writes through FIFO16 and FIFO32, SDHC block
+ * addresses, NDMA start mode 08h, a small FAT image built here and a host folder shown as a FAT volume with its
+ * write-back, the decrypted NAND check, the AES key slot 3 pass-through for eMMC data and the stops for every other
+ * AES use, the SCFG_EXT7 gates and the DS mode.
+ */
+#include "ndst.h"
+
+#include "nds_int.h"
+
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#define SD(o) (0x04004800u + (o))
+#define AES_CNT 0x04004400u
+#define AES_BLKCNT 0x04004404u
+#define AES_WRFIFO 0x04004408u
+#define AES_RDFIFO 0x0400440Cu
+#define AES_KEY3 0x040044D0u
+#define IF2 0x0400021Cu
+#define NDMA7(r) (0x04004104u + 4u * (r))
+
+enum { RESPEND = 1, DATAEND = 4, CMDTIMEOUT = 1u << 22, RXRDY = 1u << 24, TXRQ = 1u << 25, ACMD = 0x40 };
+
+typedef struct ramdev {
+    rl_nds_blockdev b;
+    uint8_t *data;
+    unsigned flush_calls;
+    bool fail_flush;
+} ramdev;
+
+static int ram_read(rl_nds_blockdev *d, uint64_t lba, uint32_t count, uint8_t *out)
+{
+    ramdev *r = (ramdev *)d;
+    for (uint32_t i = 0; i < count; i++) {
+        uint8_t *o = out + (size_t)i * 512;
+        if (lba + i >= d->sectors)
+            memset(o, 0, 512);
+        else if (r->data)
+            memcpy(o, r->data + (lba + i) * 512, 512);
+        else
+            for (unsigned k = 0; k < 512; k++)
+                o[k] = (uint8_t)((lba + i) * 7 + k);
+    }
+    return 0;
+}
+
+static int ram_write(rl_nds_blockdev *d, uint64_t lba, uint32_t count, const uint8_t *in)
+{
+    ramdev *r = (ramdev *)d;
+    if (!r->data || lba + count > d->sectors)
+        return -1;
+    memcpy(r->data + lba * 512, in, (size_t)count * 512);
+    return 0;
+}
+
+static int ram_flush(rl_nds_blockdev *d)
+{
+    ramdev *r = (ramdev *)d;
+    r->flush_calls++;
+    return r->fail_flush ? -1 : 0;
+}
+
+static void ram_close(rl_nds_blockdev *d)
+{
+    free(((ramdev *)d)->data);
+    free(d);
+}
+
+static ramdev *ram(uint64_t sectors, bool backed)
+{
+    ramdev *r = calloc(1, sizeof *r);
+    r->b = (rl_nds_blockdev){.sectors = sectors, .read = ram_read, .write = ram_write, .flush = ram_flush, .close = ram_close};
+    if (backed)
+        r->data = calloc(sectors, 512);
+    return r;
+}
+
+static void put16(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+}
+
+static void put32(uint8_t *p, uint32_t v)
+{
+    put16(p, v);
+    put16(p + 2, v >> 16);
+}
+
+static uint32_t get16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
+static uint32_t get32(const uint8_t *p) { return get16(p) | get16(p + 2) << 16; }
+
+static const char hello[] = "Hello, relift";
+
+/**
+ * @brief A 4 MiB disk with an MBR and one FAT12 partition at sector 64 (4-sector clusters, two 6-sector FATs, 512 root
+ * entries) holding HELLO.TXT in cluster 2. A second partition entry is added when two is set.
+ */
+static ramdev *fat_image(bool two)
+{
+    ramdev *r = ram(8192, true);
+    uint8_t *d = r->data;
+    uint8_t *e = d + 0x1BE;
+    e[4] = 0x01;
+    put32(e + 8, 64);
+    put32(e + 12, two ? 4000 : 8128);
+    if (two) {
+        e[16 + 4] = 0x01;
+        put32(e + 16 + 8, 4064);
+        put32(e + 16 + 12, 4128);
+    }
+    d[0x1FE] = 0x55;
+    d[0x1FF] = 0xAA;
+    uint8_t *v = d + 64 * 512;
+    memcpy(v, "\xEB\x3C\x90TESTFAT ", 11);
+    put16(v + 0x0B, 512);
+    v[0x0D] = 4;
+    put16(v + 0x0E, 1);
+    v[0x10] = 2;
+    put16(v + 0x11, 512);
+    put16(v + 0x13, two ? 4000 : 8128);
+    v[0x15] = 0xF8;
+    put16(v + 0x16, 6);
+    put32(v + 0x1C, 64);
+    v[0x26] = 0x29;
+    v[0x1FE] = 0x55;
+    v[0x1FF] = 0xAA;
+    for (unsigned f = 0; f < 2; f++) {
+        uint8_t *fat = d + (65 + 6 * f) * 512;
+        fat[0] = 0xF8;
+        fat[1] = 0xFF;
+        fat[2] = 0xFF;
+        fat[3] = 0xFF;
+        fat[4] = 0x0F;
+    }
+    uint8_t *root = d + 77 * 512;
+    memcpy(root, "HELLO   TXT", 11);
+    root[11] = 0x20;
+    put16(root + 26, 2);
+    put32(root + 28, sizeof hello - 1);
+    memcpy(d + 109 * 512, hello, sizeof hello - 1);
+    return r;
+}
+
+static ndst *machine(bool dsi)
+{
+    ndst *t = ndst_new();
+    if (dsi)
+        rl_nds_set_dsi(t->m, true);
+    ndst_to(t, RL_NDS_ARM9, 1ull << 40);
+    return t;
+}
+
+static void advance(ndst *t, uint64_t ticks) { ndst_to(t, RL_NDS_ARM7, rl_sched_now(t->k[RL_NDS_ARM7]) + ticks); }
+
+static uint32_t status(ndst *t) { return r7(t, SD(0x1C), 4); }
+
+static void ack(ndst *t, uint32_t bits) { w7(t, SD(0x1C), 4, ~bits); }
+
+/** @brief Sends command idx (with ACMD in the type bits for an ACMD) and lets it finish; returns IRQ_STATUS. */
+static uint32_t cmd(ndst *t, unsigned idx, uint32_t arg)
+{
+    ack(t, 0xFFFFFFFFu);
+    w7(t, SD(0x04), 4, arg);
+    w7(t, SD(0x00), 2, idx);
+    advance(t, 20000);
+    return status(t);
+}
+
+static uint32_t resp(ndst *t, unsigned word) { return r7(t, SD(0x0C) + 4 * word, 4); }
+
+/** @brief Port port (0 SD, 1 eMMC) selected, the clock on at HCLK/2, 512-byte blocks. */
+static void host(ndst *t, unsigned port)
+{
+    w7(t, SD(0x02), 2, 0x400u | port);
+    w7(t, SD(0x24), 2, 0x100);
+    w7(t, SD(0x26), 2, 0x200);
+}
+
+/** @brief The SD init sequence to the transfer state; returns the OCR. */
+static uint32_t sd_init(ndst *t)
+{
+    host(t, 0);
+    cmd(t, 0, 0);
+    cmd(t, 8, 0x1AA);
+    cmd(t, 55, 0);
+    cmd(t, ACMD | 41, 0x40FF8000u);
+    uint32_t ocr = resp(t, 0);
+    cmd(t, 2, 0);
+    cmd(t, 3, 0);
+    uint32_t rca = resp(t, 0) >> 16;
+    cmd(t, 7, rca << 16);
+    return ocr;
+}
+
+static void emmc_init(ndst *t)
+{
+    host(t, 1);
+    cmd(t, 0, 0);
+    cmd(t, 1, 0x40FF8080u);
+    cmd(t, 2, 0);
+    cmd(t, 3, 1u << 16);
+    cmd(t, 7, 1u << 16);
+}
+
+TEST(sd_init_sequence_answers_with_relifts_card_registers)
+{
+    ndst *t = machine(true);
+    rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &fat_image(false)->b);
+    host(t, 0);
+    CHECK(status(t) & 1u << 5);
+    CHECK(status(t) & 1u << 7);
+    CHECK_EQ(cmd(t, 0, 0) & RESPEND, RESPEND);
+    CHECK_EQ(cmd(t, 8, 0x1AA) & (RESPEND | CMDTIMEOUT), RESPEND);
+    CHECK_EQ(resp(t, 0), 0x1AA);
+    CHECK_EQ(cmd(t, 1, 0) & CMDTIMEOUT, CMDTIMEOUT);
+    CHECK(r7(t, SD(0x2C), 4) & 0x10000);
+    CHECK_EQ(cmd(t, 55, 0) & RESPEND, RESPEND);
+    CHECK(resp(t, 0) & 1u << 5);
+    cmd(t, ACMD | 41, 0x40FF8000u);
+    CHECK(resp(t, 0) & 0x80000000u);
+    CHECK_EQ(resp(t, 0) & 0x40000000u, 0);
+    cmd(t, 2, 0);
+    CHECK_EQ(resp(t, 3) & 0xFFFF, ('R' << 8) | 'L');
+    CHECK_EQ(resp(t, 2) >> 24, 'R');
+    CHECK_EQ(resp(t, 2) & 0xFF, 'D');
+    cmd(t, 3, 0);
+    CHECK_EQ(resp(t, 0) >> 16, 1);
+    cmd(t, 9, 1u << 16);
+    CHECK_EQ(resp(t, 3) >> 22 & 3, 0);
+    CHECK_EQ(resp(t, 2) >> 8 & 0xF, 9);
+    cmd(t, 7, 1u << 16);
+    cmd(t, 13, 1u << 16);
+    CHECK_EQ(resp(t, 0) >> 9 & 0xF, 4);
+    cmd(t, 55, 1u << 16);
+    cmd(t, ACMD | 6, 2);
+    CHECK(resp(t, 0) & 1u << 5);
+}
+
+TEST(a_command_while_one_is_busy_is_an_illegal_access)
+{
+    ndst *t = machine(true);
+    rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &fat_image(false)->b);
+    host(t, 0);
+    ack(t, 0xFFFFFFFFu);
+    w7(t, SD(0x00), 2, 0);
+    CHECK(status(t) & 1u << 30);
+    w7(t, SD(0x00), 2, 0);
+    CHECK(status(t) & 0x80000000u);
+    advance(t, 20000);
+    CHECK(status(t) & 1u << 29);
+}
+
+TEST(single_block_read_through_fifo16_gives_the_mbr)
+{
+    ndst *t = machine(true);
+    rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &fat_image(false)->b);
+    sd_init(t);
+    uint32_t st = cmd(t, 17, 0);
+    CHECK(st & RESPEND);
+    CHECK(st & RXRDY);
+    CHECK(st & DATAEND);
+    uint8_t got[512];
+    for (unsigned i = 0; i < 256; i++)
+        put16(got + 2 * i, r7(t, SD(0x30), 2));
+    CHECK_EQ(got[0x1FE], 0x55);
+    CHECK_EQ(got[0x1FF], 0xAA);
+    CHECK_EQ(got[0x1BE + 4], 0x01);
+    CHECK_EQ(get32(got + 0x1BE + 8), 64);
+    cmd(t, 17, 109 * 512);
+    char text[16] = {0};
+    for (unsigned i = 0; i < 8; i++)
+        put16((uint8_t *)text + 2 * i, r7(t, SD(0x30), 2));
+    CHECK_EQ(memcmp(text, hello, sizeof hello - 1), 0);
+}
+
+static void data32(ndst *t)
+{
+    w7(t, SD(0xD8), 2, 2);
+    w7(t, SD(0x100), 2, 2);
+    w7(t, SD(0x104), 2, 0x200);
+}
+
+TEST(multi_block_write_and_read_through_fifo32_with_the_automatic_stop)
+{
+    ndst *t = machine(true);
+    ramdev *r = fat_image(false);
+    rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &r->b);
+    sd_init(t);
+    data32(t);
+    w7(t, SD(0x08), 2, 0x100);
+    w7(t, SD(0x0A), 2, 3);
+    w7(t, SD(0x108), 2, 3);
+    uint32_t st = cmd(t, 25, 1000 * 512);
+    CHECK(st & TXRQ);
+    for (unsigned b = 0; b < 3; b++) {
+        for (unsigned i = 0; i < 128; i++)
+            w7(t, SD(0x10C), 4, 0xA5000000u | b << 16 | i);
+        advance(t, 20000);
+    }
+    CHECK(status(t) & DATAEND);
+    for (unsigned b = 0; b < 3; b++)
+        CHECK_EQ(get32(r->data + (1000 + b) * 512 + 4 * 5), 0xA5000000u | b << 16 | 5);
+    cmd(t, 13, 1u << 16);
+    CHECK_EQ(resp(t, 0) >> 9 & 0xF, 4);
+    w7(t, SD(0x0A), 2, 2);
+    st = cmd(t, 18, 1001 * 512);
+    CHECK(st & RXRDY);
+    CHECK(r7(t, SD(0x100), 2) & 0x100);
+    for (unsigned b = 0; b < 2; b++) {
+        for (unsigned i = 0; i < 128; i++)
+            CHECK_EQ(r7(t, SD(0x10C), 4), 0xA5000000u | (b + 1) << 16 | i);
+        advance(t, 20000);
+    }
+    CHECK(status(t) & DATAEND);
+    cmd(t, 55, 1u << 16);
+    w7(t, SD(0x26), 2, 4);
+    w7(t, SD(0x104), 2, 4);
+    cmd(t, ACMD | 22, 0);
+    CHECK_EQ(r7(t, SD(0x10C), 4), 0x03000000u);
+}
+
+TEST(a_larger_card_is_sdhc_with_block_addresses)
+{
+    ndst *t = machine(true);
+    rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &ram(0x800000, false)->b);
+    uint32_t ocr = sd_init(t);
+    CHECK(ocr & 0x40000000u);
+    CHECK_EQ(cmd(t, 7, 0) & CMDTIMEOUT, CMDTIMEOUT);
+    cmd(t, 9, 1u << 16);
+    CHECK_EQ(resp(t, 3) >> 22 & 3, 1);
+    CHECK_EQ((resp(t, 1) >> 8 & 0x3FFFFF) + 1, 0x800000u / 1024);
+    cmd(t, 7, 1u << 16);
+    cmd(t, 17, 0x700001);
+    uint32_t w = r7(t, SD(0x30), 2);
+    CHECK_EQ(w & 0xFF, (uint8_t)(0x700001u * 7));
+    CHECK_EQ(cmd(t, 17, 0x800000) & DATAEND, 0);
+    CHECK(resp(t, 0) & 0x80000000u);
+}
+
+TEST(port_select_reaches_the_emmc_and_its_ext_csd)
+{
+    ndst *t = machine(true);
+    rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_EMMC, &fat_image(true)->b);
+    host(t, 0);
+    CHECK_EQ(cmd(t, 0, 0) & (RESPEND | CMDTIMEOUT), CMDTIMEOUT);
+    CHECK_EQ(status(t) & 1u << 5, 0);
+    emmc_init(t);
+    CHECK_EQ(r7(t, SD(0x02), 2), 0x201);
+    CHECK_EQ(r7(t, SD(0xF8), 2) & 4, 4);
+    cmd(t, 6, 0x03B70100u);
+    cmd(t, 8, 0);
+    uint8_t ext[512];
+    for (unsigned i = 0; i < 256; i++)
+        put16(ext + 2 * i, r7(t, SD(0x30), 2));
+    CHECK_EQ(ext[183], 1);
+    CHECK_EQ(ext[192], 2);
+    cmd(t, 17, 0);
+    uint8_t mbr[512];
+    for (unsigned i = 0; i < 256; i++)
+        put16(mbr + 2 * i, r7(t, SD(0x30), 2));
+    CHECK_EQ(get16(mbr + 0x1FE), 0xAA55);
+    CHECK_EQ(get32(mbr + 0x1CE + 8), 4064);
+    w7(t, SD(0x02), 2, 0x400);
+    CHECK_EQ(cmd(t, 13, 1u << 16) & CMDTIMEOUT, CMDTIMEOUT);
+}
+
+TEST(ndma_start_mode_08h_moves_a_block_from_fifo32)
+{
+    ndst *t = machine(true);
+    rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &fat_image(false)->b);
+    sd_init(t);
+    data32(t);
+    for (unsigned i = 0; i < 128; i++)
+        w7(t, 0x02000000u + 4 * i, 4, 0);
+    w7(t, NDMA7(0), 4, SD(0x10C));
+    w7(t, NDMA7(1), 4, 0x02000000u);
+    w7(t, NDMA7(2), 4, 128);
+    w7(t, NDMA7(3), 4, 128);
+    w7(t, NDMA7(6), 4, 0x80000000u | 0x8u << 24 | 2u << 13 | 7u << 16);
+    cmd(t, 17, 64 * 512);
+    advance(t, 20000);
+    CHECK_EQ(r7(t, NDMA7(6), 4) & 0x80000000u, 0);
+    CHECK_EQ(r7(t, 0x02000000u, 4), 0x54903CEBu);
+    CHECK_EQ(r7(t, 0x020001FCu, 4) >> 16, 0xAA55);
+    CHECK_EQ(r7(t, SD(0x100), 2) & 0x100, 0);
+}
+
+TEST(the_nand_check_takes_a_plain_mbr_and_fat_and_refuses_random_bytes)
+{
+    char err[256] = "";
+    ramdev *good = fat_image(true);
+    CHECK_EQ(rl_nds_nand_check(&good->b, err, sizeof err), 0);
+    ramdev *bad = ram(8192, true);
+    uint32_t x = 12345;
+    for (size_t i = 0; i < 8192u * 512; i++) {
+        x = x * 1103515245u + 12345u;
+        bad->data[i] = (uint8_t)(x >> 16);
+    }
+    bad->data[0x1FE] = 0x13;
+    CHECK_EQ(rl_nds_nand_check(&bad->b, err, sizeof err), -1);
+    CHECK_EQ(strncmp(err, "relift needs a decrypted NAND image: no MBR signature", 53), 0);
+    bad->data[0x1FE] = 0x55;
+    bad->data[0x1FF] = 0xAA;
+    CHECK_EQ(rl_nds_nand_check(&bad->b, err, sizeof err), -1);
+    CHECK_EQ(strncmp(err, "relift needs a decrypted NAND image: ", 37), 0);
+    good->data[64 * 512 + 0x0D] = 3;
+    CHECK_EQ(rl_nds_nand_check(&good->b, err, sizeof err), -1);
+    CHECK(strstr(err, "FAT boot sector") != NULL);
+
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "nds_nand_XXXXXX"));
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/nand.bin", dir.path);
+    CHECK(rl_file_save_complete(rl_file_save_write(path, bad->data, 8192u * 512)));
+    CHECK(rl_nds_blockdev_open(path, RL_NDS_STORAGE_EMMC, err, sizeof err) == NULL);
+    CHECK_EQ(strncmp(err, "relift needs a decrypted NAND image: ", 37), 0);
+    rl_nds_blockdev *sd = rl_nds_blockdev_open(path, RL_NDS_STORAGE_SD, err, sizeof err);
+    CHECK(sd != NULL);
+    CHECK_EQ(sd->sectors, 8192);
+    sd->close(sd);
+    ram_close(&bad->b);
+    ram_close(&good->b);
+}
+
+TEST(an_image_file_is_read_and_written_in_place)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "nds_sdimg_XXXXXX"));
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/sd.img", dir.path);
+    ramdev *img = fat_image(false);
+    CHECK(rl_file_save_complete(rl_file_save_write(path, img->data, 8192u * 512)));
+    char err[256] = "";
+    rl_nds_blockdev *d = rl_nds_blockdev_open(path, RL_NDS_STORAGE_SD, err, sizeof err);
+    CHECK(d != NULL);
+    ndst *t = machine(true);
+    rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, d);
+    sd_init(t);
+    cmd(t, 24, 2000 * 512);
+    for (unsigned i = 0; i < 256; i++)
+        w7(t, SD(0x30), 2, 0x1234 + i);
+    advance(t, 40000);
+    CHECK(status(t) & DATAEND);
+    CHECK_EQ(rl_nds_dsi_storage_flush(t->m), 0);
+    FILE *f = fopen(path, "rb");
+    CHECK(f != NULL);
+    uint8_t sec[512];
+    CHECK_EQ(fseek(f, 2000L * 512, SEEK_SET), 0);
+    CHECK_EQ(fread(sec, 1, 512, f), 512);
+    fclose(f);
+    CHECK_EQ(get16(sec + 2 * 7), 0x1234 + 7);
+    ram_close(&img->b);
+}
+
+static void write_file(const char *dir, const char *name, const void *data, size_t n)
+{
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    CHECK(rl_file_save_complete(rl_file_save_write(path, data, n)));
+}
+
+/** @brief The geometry of the FAT32 volume of a folder SD card. */
+typedef struct vol {
+    rl_nds_blockdev *d;
+    uint32_t part, spc, fat, data, root;
+} vol;
+
+static void vol_open(vol *v, rl_nds_blockdev *d)
+{
+    uint8_t s[512];
+    v->d = d;
+    CHECK_EQ(d->read(d, 0, 1, s), 0);
+    CHECK_EQ(s[0x1BE + 4], 0x0C);
+    v->part = get32(s + 0x1BE + 8);
+    CHECK_EQ(d->read(d, v->part, 1, s), 0);
+    CHECK_EQ(get16(s + 0x1FE), 0xAA55);
+    CHECK_EQ(memcmp(s + 0x52, "FAT32   ", 8), 0);
+    v->spc = s[0x0D];
+    v->fat = v->part + get16(s + 0x0E);
+    v->data = v->fat + s[0x10] * get32(s + 0x24);
+    v->root = get32(s + 0x2C);
+}
+
+static uint32_t cl_lba(const vol *v, uint32_t c) { return v->data + (c - 2) * v->spc; }
+
+/** @brief The root folder's entry with short name sfn (its offset in the first root sector), or -1. */
+static int find(const vol *v, const char *sfn, uint8_t *sec)
+{
+    v->d->read(v->d, cl_lba(v, v->root), 1, sec);
+    for (int at = 0; at < 512; at += 32)
+        if (!memcmp(sec + at, sfn, 11))
+            return at;
+    return -1;
+}
+
+static bool host_text(const char *dir, const char *name, const char *want)
+{
+    char path[PATH_MAX], got[64] = {0};
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return false;
+    size_t n = fread(got, 1, sizeof got - 1, f);
+    fclose(f);
+    return n == strlen(want) && !memcmp(got, want, n);
+}
+
+TEST(a_host_folder_is_a_fat32_card_and_takes_the_programs_writes_back)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "nds_sdfold_XXXXXX"));
+    write_file(dir.path, "hello.txt", "hi there", 8);
+    char sub[PATH_MAX];
+    snprintf(sub, sizeof sub, "%s/Long Folder Name", dir.path);
+    CHECK_EQ(mkdir(sub, 0755), 0);
+    static uint8_t big[40000];
+    for (size_t i = 0; i < sizeof big; i++)
+        big[i] = (uint8_t)(i * 13);
+    write_file(sub, "a.bin", big, sizeof big);
+    char err[256] = "";
+    rl_nds_blockdev *d = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_SD, err, sizeof err);
+    CHECK(d != NULL);
+    CHECK(d->sectors > 0x400000u);
+    vol v;
+    vol_open(&v, d);
+    uint8_t sec[512], data[512];
+    int at = find(&v, "HELLO   TXT", sec);
+    CHECK(at >= 0);
+    CHECK_EQ(sec[at + 12], 0x18);
+    CHECK_EQ(get32(sec + at + 28), 8);
+    uint32_t hc = get16(sec + at + 26) | get16(sec + at + 20) << 16;
+    CHECK_EQ(d->read(d, cl_lba(&v, hc), 1, data), 0);
+    CHECK_EQ(memcmp(data, "hi there", 8), 0);
+    at = find(&v, "LONGFO~1   ", sec);
+    CHECK(at >= 32);
+    CHECK_EQ(sec[at - 32 + 11], 0x0F);
+    CHECK_EQ(sec[at + 11], 0x10);
+    uint32_t dc = get16(sec + at + 26) | get16(sec + at + 20) << 16;
+    CHECK_EQ(d->read(d, cl_lba(&v, dc), 1, data), 0);
+    CHECK_EQ(memcmp(data, ".          ", 11), 0);
+    CHECK_EQ(memcmp(data + 64, "A       BIN", 11), 0);
+    uint32_t ac = get16(data + 64 + 26) | get16(data + 64 + 20) << 16;
+    CHECK_EQ(d->read(d, cl_lba(&v, ac) + 64, 1, data), 0);
+    CHECK_EQ(data[5], (uint8_t)((64 * 512 + 5) * 13));
+
+    ndst *t = machine(true);
+    rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, d);
+    CHECK(sd_init(t) & 0x40000000u);
+    cmd(t, 24, cl_lba(&v, hc));
+    const char *up = "HI THERE";
+    for (unsigned i = 0; i < 256; i++)
+        w7(t, SD(0x30), 2, i < 4 ? get16((const uint8_t *)up + 2 * i) : 0);
+    advance(t, 40000);
+    CHECK(status(t) & DATAEND);
+    CHECK_EQ(rl_nds_dsi_storage_flush(t->m), 0);
+    CHECK(host_text(dir.path, "hello.txt", "hi there"));
+    rl_nds_blockdev *again = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_SD, err, sizeof err);
+    CHECK(again != NULL);
+    CHECK_EQ(again->read(again, cl_lba(&v, hc), 1, data), 0);
+    CHECK_EQ(memcmp(data, "HI THERE", 8), 0);
+    again->close(again);
+
+    uint32_t free_c = 100;
+    memset(data, 0, sizeof data);
+    memcpy(data, "abcde", 5);
+    CHECK_EQ(d->write(d, cl_lba(&v, free_c), 1, data), 0);
+    uint8_t fat[512];
+    CHECK_EQ(d->read(d, v.fat, 1, fat), 0);
+    put32(fat + 4 * free_c, 0x0FFFFFFF);
+    CHECK_EQ(d->write(d, v.fat, 1, fat), 0);
+    at = find(&v, "HELLO   TXT", sec);
+    int slot = at;
+    while (slot < 512 && sec[slot])
+        slot += 32;
+    CHECK(slot < 512);
+    memcpy(sec + slot, "NEW     TXT", 11);
+    sec[slot + 11] = 0x20;
+    put16(sec + slot + 26, free_c);
+    put32(sec + slot + 28, 5);
+    sec[at] = 0xE5;
+    CHECK_EQ(d->write(d, cl_lba(&v, v.root), 1, sec), 0);
+    CHECK_EQ(d->flush(d), 0);
+    again = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_SD, err, sizeof err);
+    CHECK(again != NULL);
+    vol saved;
+    vol_open(&saved, again);
+    CHECK(find(&saved, "HELLO   TXT", sec) < 0);
+    CHECK(find(&saved, "NEW     TXT", sec) >= 0);
+    CHECK_EQ(again->read(again, cl_lba(&saved, free_c), 1, data), 0);
+    CHECK_EQ(memcmp(data, "abcde", 5), 0);
+    again->close(again);
+    char gone[PATH_MAX];
+    snprintf(gone, sizeof gone, "%s/hello.txt", dir.path);
+    struct stat st;
+    CHECK_EQ(stat(gone, &st), 0);
+    snprintf(gone, sizeof gone, "%s/a.bin", sub);
+    CHECK_EQ(stat(gone, &st), 0);
+    CHECK_EQ(st.st_size, sizeof big);
+    CHECK_EQ(d->read(d, cl_lba(&v, free_c), 1, data), 0);
+    CHECK_EQ(memcmp(data, "abcde", 5), 0);
+}
+
+TEST(a_nand_folder_has_the_twl_partitions_and_passes_the_check)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "nds_nandf_XXXXXX"));
+    char sub[PATH_MAX];
+    snprintf(sub, sizeof sub, "%s/main", dir.path);
+    CHECK_EQ(mkdir(sub, 0755), 0);
+    write_file(sub, "x.txt", "main", 4);
+    char err[256] = "";
+    rl_nds_blockdev *d = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_EMMC, err, sizeof err);
+    CHECK(d != NULL);
+    CHECK_EQ(d->sectors, 0x78000);
+    uint8_t s[512];
+    CHECK_EQ(d->read(d, 0, 1, s), 0);
+    CHECK_EQ(get32(s + 0x1BE + 8), 0x877);
+    CHECK_EQ(get32(s + 0x1BE + 12), 0x66F89);
+    CHECK_EQ(get32(s + 0x1CE + 8), 0x6784D);
+    CHECK_EQ(s[0x1BE + 4], 0x06);
+    CHECK_EQ(d->read(d, 0x877, 1, s), 0);
+    CHECK_EQ(memcmp(s + 3, "TWL     ", 8), 0);
+    CHECK_EQ(s[0x0D], 0x20);
+    CHECK_EQ(get16(s + 0x16), 0x34);
+    CHECK_EQ(d->read(d, 0x877 + 1 + 2 * 0x34, 1, s), 0);
+    CHECK_EQ(memcmp(s, "X       TXT", 11), 0);
+    CHECK_EQ(s[12], 0x18);
+    d->close(d);
+}
+
+/** @brief A DSi machine with the eMMC selected, and key slot 3 applied. */
+static ndst *aes_machine(void)
+{
+    ndst *t = machine(true);
+    rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_EMMC, &fat_image(true)->b);
+    host(t, 1);
+    return t;
+}
+
+TEST(aes_key_slot_3_ctr_passes_emmc_data_through_unchanged)
+{
+    ndst *t = aes_machine();
+    for (unsigned i = 0; i < 12; i++)
+        w7(t, AES_KEY3 + 4 * i, 4, 0x11111111u * i);
+    CHECK_EQ(r7(t, AES_KEY3, 4), 0);
+    w7(t, AES_CNT, 4, 1u << 24 | 3u << 26);
+    w7(t, AES_BLKCNT, 4, 2u << 16);
+    w7(t, AES_CNT, 4, 0x80000000u | 1u << 30 | 2u << 28 | 3u << 26);
+    CHECK(r7(t, AES_CNT, 4) & 0x80000000u);
+    emmc_init(t);
+    data32(t);
+    w7(t, NDMA7(0), 4, SD(0x10C));
+    w7(t, NDMA7(1), 4, AES_WRFIFO);
+    w7(t, NDMA7(2), 4, 8);
+    w7(t, NDMA7(3), 4, 8);
+    w7(t, NDMA7(6), 4, 0x80000000u | 0x8u << 24 | 2u << 13 | 2u << 10 | 3u << 16);
+    cmd(t, 17, 64 * 512);
+    advance(t, 20000);
+    CHECK_EQ(r7(t, AES_CNT, 4) & 0x80000000u, 0);
+    CHECK_EQ(r7(t, AES_CNT, 4) >> 5 & 0x1F, 8);
+    CHECK_EQ(r7(t, AES_RDFIFO, 4), 0x54903CEBu);
+    CHECK_EQ(r7(t, AES_RDFIFO, 4), 0x46545345u);
+    CHECK_EQ(r7(t, IF2, 4) & 0x1000, 0x1000);
+    CHECK(rl_nds_stop_reason(t->m) == NULL);
+}
+
+static unsigned stops;
+
+static void count_stop(void *user, const char *why)
+{
+    (void)user;
+    (void)why;
+    stops++;
+}
+
+TEST(aes_with_another_key_slot_ccm_or_away_from_the_emmc_stops_with_a_named_report)
+{
+    ndst *t = aes_machine();
+    stops = 0;
+    rl_nds_set_stop_hook(t->m, count_stop, NULL);
+    w7(t, AES_CNT, 4, 1u << 24 | 0u << 26);
+    w7(t, AES_BLKCNT, 4, 1u << 16);
+    w7(t, AES_CNT, 4, 0x80000000u | 2u << 28);
+    CHECK_EQ(stops, 1);
+    const char *why = rl_nds_stop_reason(t->m);
+    CHECK(why && strstr(why, "AES_CNT (0x04004400") && strstr(why, "AES-CTR with key slot 0"));
+    CHECK_EQ(r7(t, AES_CNT, 4) & 0x80000000u, 0);
+
+    t = aes_machine();
+    w7(t, AES_CNT, 4, 1u << 24 | 3u << 26);
+    w7(t, AES_CNT, 4, 0x80000000u | 0u << 28 | 3u << 26);
+    why = rl_nds_stop_reason(t->m);
+    CHECK(why && strstr(why, "AES-CCM decrypt with key slot 3"));
+
+    t = aes_machine();
+    w7(t, AES_CNT, 4, 1u << 24 | 3u << 26);
+    w7(t, AES_CNT, 4, 0x80000000u | 1u << 28 | 3u << 26);
+    why = rl_nds_stop_reason(t->m);
+    CHECK(why && strstr(why, "AES-CCM encrypt"));
+
+    t = aes_machine();
+    w7(t, SD(0x02), 2, 0x400);
+    w7(t, AES_CNT, 4, 1u << 24 | 3u << 26);
+    w7(t, AES_CNT, 4, 0x80000000u | 2u << 28 | 3u << 26);
+    why = rl_nds_stop_reason(t->m);
+    CHECK(why && strstr(why, "key slot 3") && strstr(why, "eMMC port is not selected"));
+}
+
+TEST(aes_and_sdmmc_registers_close_with_scfg_ext7_bits_17_and_18)
+{
+    ndst *t = aes_machine();
+    rl_nds_dsi_set_ext(t->m, 0x8307F100u, 0x93FFFB06u & ~(3u << 17));
+    w7(t, AES_CNT, 4, 0x80000000u | 2u << 28);
+    CHECK_EQ(r7(t, AES_CNT, 4), 0);
+    CHECK(rl_nds_stop_reason(t->m) == NULL);
+    CHECK_EQ(r7(t, SD(0x02), 2), 0);
+    rl_nds_dsi_set_ext(t->m, 0x8307F100u, 0x93FFFB06u);
+    CHECK_EQ(r7(t, SD(0x02), 2), 0x201);
+    w7(t, AES_CNT, 4, 2u << 14);
+    CHECK_EQ(r7(t, AES_CNT, 4), 2u << 14);
+}
+
+TEST(sd_card_insert_and_soft_reset_set_and_clear_the_irq_flags)
+{
+    ndst *t = machine(true);
+    w7(t, 0x04000218u, 4, 0x100);
+    w7(t, SD(0x20), 4, ~(uint32_t)0x18);
+    rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &fat_image(false)->b);
+    CHECK(status(t) & 0x10);
+    CHECK_EQ(r7(t, IF2, 4) & 0x100, 0x100);
+    w7(t, SD(0xE0), 2, 0);
+    CHECK_EQ(status(t) & 0x18, 0);
+    CHECK_EQ(r7(t, SD(0x2C), 4), 0x2000);
+    CHECK_EQ(r7(t, SD(0x28), 2), 0x40EE);
+    w7(t, SD(0xE0), 2, 1);
+    rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, NULL);
+    CHECK(status(t) & 0x08);
+    CHECK_EQ(status(t) & 0x20, 0);
+}
+
+TEST(ds_mode_has_no_sdmmc_or_aes_registers)
+{
+    ndst *t = machine(false);
+    w7(t, SD(0x02), 2, 0x401);
+    w7(t, AES_CNT, 4, 0x80000000u | 2u << 28);
+    CHECK_EQ(r7(t, SD(0x02), 2), 0);
+    CHECK_EQ(r7(t, SD(0x1C), 4), 0);
+    CHECK_EQ(r7(t, AES_CNT, 4), 0);
+    CHECK(rl_nds_stop_reason(t->m) == NULL);
+}
+TEST(folder_corrupt_root_cannot_remove_seed_files)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "nds_seed_XXXXXX"));
+    write_file(dir.path, "keep.txt", "safe", 4);
+    char err[256] = "";
+    rl_nds_blockdev *d = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_SD, err, sizeof err);
+    CHECK(d != NULL);
+    vol v;
+    vol_open(&v, d);
+    uint8_t s[512] = {0};
+    CHECK_EQ(d->write(d, cl_lba(&v, v.root), 1, s), 0);
+    CHECK_EQ(d->flush(d), 0);
+    d->close(d);
+    CHECK(host_text(dir.path, "keep.txt", "safe"));
+}
+
+#if !defined(_WIN32) && !defined(__wasi__)
+TEST(folder_rejects_links_before_import)
+{
+    T_SCOPED_DIR(dir);
+    T_SCOPED_DIR(outside);
+    CHECK(t_scoped_dir_make(&dir, "nds_link_XXXXXX"));
+    CHECK(t_scoped_dir_make(&outside, "nds_out_XXXXXX"));
+    write_file(outside.path, "keep.txt", "safe", 4);
+    char path[PATH_MAX], err[256] = "";
+    snprintf(path, sizeof path, "%s/link", dir.path);
+    CHECK_EQ(symlink(outside.path, path), 0);
+    rl_nds_blockdev *d = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_SD, err, sizeof err);
+    if (d)
+        d->close(d);
+    CHECK_EQ(unlink(path), 0);
+    CHECK(d == NULL);
+    CHECK(host_text(outside.path, "keep.txt", "safe"));
+}
+#endif
+TEST(aes_selected_port_is_not_fifo_provenance)
+{
+    ndst *t = aes_machine();
+    w7(t, AES_CNT, 4, 1u << 24 | 3u << 26);
+    w7(t, AES_BLKCNT, 4, 1u << 16);
+    w7(t, AES_CNT, 4, 0x80000000u | 2u << 28 | 3u << 26);
+    w7(t, AES_WRFIFO, 4, 0x1234);
+    const char *why = rl_nds_stop_reason(t->m);
+    CHECK(why && strstr(why, "eMMC FIFO"));
+    CHECK_EQ(r7(t, AES_CNT, 4) & 0x3ff, 0);
+}
+
+TEST(folder_rejects_changed_seed_even_if_size_is_unchanged)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "nds_changed_XXXXXX"));
+    write_file(dir.path, "keep.txt", "seed", 4);
+    char err[256] = "";
+    rl_nds_blockdev *d = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_SD, err, sizeof err);
+    CHECK(d != NULL);
+    uint8_t s[512] = {1};
+    CHECK_EQ(d->write(d, 100, 1, s), 0);
+    CHECK_EQ(d->flush(d), 0);
+    d->close(d);
+    write_file(dir.path, "keep.txt", "edit", 4);
+    d = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_SD, err, sizeof err);
+    if (d)
+        d->close(d);
+    CHECK(d == NULL && strstr(err, "seed"));
+    CHECK(host_text(dir.path, "keep.txt", "edit"));
+}
+
+TEST(folder_rejects_an_unowned_journal_directory)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "nds_owned_XXXXXX"));
+    char path[PATH_MAX], err[256] = "";
+    snprintf(path, sizeof path, "%s/.relift-sd", dir.path);
+    CHECK_EQ(mkdir(path, 0755), 0);
+    write_file(path, "keep.txt", "safe", 4);
+    rl_nds_blockdev *d = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_SD, err, sizeof err);
+    if (d)
+        d->close(d);
+    CHECK(d == NULL);
+    CHECK(host_text(path, "keep.txt", "safe"));
+}
+
+TEST(folder_pending_or_conflicting_commit_cannot_replace_a_generation)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "nds_pending_XXXXXX"));
+    write_file(dir.path, "keep.txt", "safe", 4);
+    char path[PATH_MAX], err[256] = "";
+    rl_nds_blockdev *d = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_SD, err, sizeof err);
+    CHECK(d != NULL);
+    uint8_t both[1024] = {1}, got[1024];
+    both[512] = 2;
+    CHECK_EQ(d->write(d, 100, 2, both), 0);
+    CHECK_EQ(d->flush(d), 0);
+    snprintf(path, sizeof path, "%s/.relift-sd/pending-00000002-00000001", dir.path);
+    CHECK_EQ(mkdir(path, 0755), 0);
+    write_file(path, "delta", "torn", 4);
+    rl_nds_blockdev *other = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_SD, err, sizeof err);
+    CHECK(other != NULL);
+    CHECK_EQ(other->read(other, 100, 2, got), 0);
+    CHECK_EQ(memcmp(got, both, sizeof both), 0);
+    both[0] = 3;
+    both[512] = 4;
+    CHECK_EQ(other->write(other, 100, 2, both), 0);
+    CHECK_EQ(other->flush(other), 0);
+    other->close(other);
+    memset(got, 5, sizeof got);
+    CHECK_EQ(d->write(d, 100, 2, got), 0);
+    CHECK(d->flush(d) != 0);
+    d->close(d);
+    d = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_SD, err, sizeof err);
+    CHECK(d != NULL);
+    CHECK_EQ(d->read(d, 100, 2, got), 0);
+    CHECK_EQ(memcmp(got, both, sizeof both), 0);
+    d->close(d);
+    CHECK(host_text(path, "delta", "torn"));
+    CHECK(host_text(dir.path, "keep.txt", "safe"));
+}
+
+#if !defined(_WIN32) && !defined(__wasi__)
+TEST(folder_readonly_and_journal_link_swap_cannot_write)
+{
+    T_SCOPED_DIR(dir);
+    T_SCOPED_DIR(outside);
+    CHECK(t_scoped_dir_make(&dir, "nds_ro_XXXXXX"));
+    CHECK(t_scoped_dir_make(&outside, "nds_ext_XXXXXX"));
+    write_file(outside.path, "keep.txt", "safe", 4);
+    char path[PATH_MAX], err[256] = "";
+    uint8_t s[512] = {1};
+    snprintf(path, sizeof path, "%s/.relift-sd", dir.path);
+    if (geteuid() != 0) {
+        CHECK_EQ(chmod(dir.path, 0555), 0);
+        rl_nds_blockdev *ro = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_SD, err, sizeof err);
+        CHECK_EQ(chmod(dir.path, 0755), 0);
+        CHECK(ro && ro->readonly);
+        CHECK(ro->write(ro, 1, 1, s) != 0);
+        ro->close(ro);
+        CHECK(access(path, F_OK) != 0);
+    }
+    rl_nds_blockdev *d = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_SD, err, sizeof err);
+    CHECK(d != NULL);
+    CHECK_EQ(symlink(outside.path, path), 0);
+    CHECK_EQ(d->write(d, 1, 1, s), 0);
+    int rc = d->flush(d);
+    d->close(d);
+    CHECK_EQ(unlink(path), 0);
+    CHECK(rc != 0);
+    CHECK(host_text(outside.path, "keep.txt", "safe"));
+    snprintf(path, sizeof path, "%s/00000001", outside.path);
+    CHECK(access(path, F_OK) != 0);
+}
+#endif
+
+TEST(folder_guest_names_and_reformat_are_only_sectors)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "nds_paths_XXXXXX"));
+    char root[PATH_MAX], err[256] = "";
+    snprintf(root, sizeof root, "%s/card", dir.path);
+    CHECK_EQ(mkdir(root, 0755), 0);
+    write_file(dir.path, "keep", "safe", 4);
+    write_file(root, "keep", "seed", 4);
+    rl_nds_blockdev *d = rl_nds_blockdev_open(root, RL_NDS_STORAGE_SD, err, sizeof err);
+    CHECK(d != NULL);
+    vol v;
+    vol_open(&v, d);
+    uint8_t s[512], got[512];
+    CHECK(find(&v, "KEEP       ", s) >= 0);
+    static const char *const bad[] = {"..", "../keep", "..\\keep", "C:keep", "/keep"};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        memcpy(s + 32, s, 32);
+        memset(s, 0, 32);
+        s[0] = 0x41;
+        s[11] = 0x0F;
+        for (unsigned j = 0; j < 11; j++)
+            s[13] = (uint8_t)((s[13] >> 1) + (s[13] << 7) + s[32 + j]);
+        for (size_t j = 0; bad[i][j]; j++)
+            put16(s + (j < 5 ? 1 : 4) + j * 2, (uint8_t)bad[i][j]);
+        CHECK_EQ(d->write(d, cl_lba(&v, v.root), 1, s), 0);
+        CHECK_EQ(d->flush(d), 0);
+        CHECK_EQ(d->read(d, cl_lba(&v, v.root), 1, got), 0);
+        CHECK_EQ(memcmp(got, s, 512), 0);
+        CHECK(host_text(dir.path, "keep", "safe"));
+        CHECK(host_text(root, "keep", "seed"));
+        memcpy(s, s + 32, 32);
+    }
+    memset(s, 0, sizeof s);
+    CHECK_EQ(d->write(d, 0, 1, s), 0);
+    CHECK_EQ(d->write(d, v.fat, 1, s), 0);
+    CHECK_EQ(d->flush(d), 0);
+    d->close(d);
+    CHECK(host_text(root, "keep", "seed"));
+    CHECK(host_text(dir.path, "keep", "safe"));
+}
+
+TEST(storage_poll_waits_before_retrying_a_failed_flush)
+{
+    ndst *t = machine(true);
+    ramdev *r = ram(16, true);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &r->b), 0);
+    t->m->dd.sd.card[RL_NDS_STORAGE_SD].unflushed = true;
+    r->fail_flush = true;
+    const uint64_t quiet = 2048;
+    advance(t, quiet);
+    CHECK_EQ(rl_nds_dsi_storage_poll(t->m, quiet), -1);
+    CHECK_EQ(r->flush_calls, 1);
+    uint64_t failed_at = nds_now(t->m, RL_NDS_ARM7);
+    r->fail_flush = false;
+    advance(t, quiet - 64);
+    CHECK(nds_now(t->m, RL_NDS_ARM7) - failed_at < quiet);
+    CHECK_EQ(rl_nds_dsi_storage_poll(t->m, quiet), 0);
+    CHECK_EQ(r->flush_calls, 1);
+    advance(t, 64);
+    CHECK(nds_now(t->m, RL_NDS_ARM7) - failed_at >= quiet);
+    CHECK_EQ(rl_nds_dsi_storage_poll(t->m, quiet), 1);
+    CHECK_EQ(r->flush_calls, 2);
+    CHECK_EQ(rl_nds_dsi_storage_poll(t->m, quiet), 0);
+}
+
+#if defined(__linux__)
+#include <dirent.h>
+#include <signal.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+
+static int count_pending(const char *path)
+{
+    DIR *dir = opendir(path);
+    if (!dir)
+        return -1;
+    int count = 0;
+    for (struct dirent *e; (e = readdir(dir));)
+        count += !strncmp(e->d_name, "pending-", 8);
+    closedir(dir);
+    return count;
+}
+
+TEST(folder_failed_flush_cleans_its_stage_and_interrupted_flush_replays_old)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "nds_torn_XXXXXX"));
+    write_file(dir.path, "keep.txt", "seed", 4);
+    char err[256] = "";
+    rl_nds_blockdev *d = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_SD, err, sizeof err);
+    CHECK(d != NULL);
+    uint8_t old[1024] = {1}, latest[1024] = {3}, got[1024];
+    old[512] = 2;
+    latest[512] = 4;
+    CHECK_EQ(d->write(d, 100, 2, old), 0);
+    CHECK_EQ(d->flush(d), 0);
+    CHECK_EQ(d->write(d, 100, 2, latest), 0);
+    char store[PATH_MAX];
+    snprintf(store, sizeof store, "%s/.relift-sd", dir.path);
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (!pid) {
+        struct rlimit limit = {600, 600};
+        if (signal(SIGXFSZ, SIG_IGN) == SIG_ERR || setrlimit(RLIMIT_FSIZE, &limit))
+            _exit(2);
+        for (unsigned retry = 0; retry < 3; retry++)
+            if (d->flush(d) == 0 || count_pending(store) != 0)
+                _exit(1);
+        _exit(0);
+    }
+    int status_code;
+    CHECK_EQ(waitpid(pid, &status_code, 0), pid);
+    CHECK(WIFEXITED(status_code) && WEXITSTATUS(status_code) == 0);
+    CHECK_EQ(count_pending(store), 0);
+    pid = fork();
+    CHECK(pid >= 0);
+    if (!pid) {
+        struct rlimit limit = {16 + 516, 16 + 516};
+        if (signal(SIGXFSZ, SIG_DFL) == SIG_ERR || setrlimit(RLIMIT_FSIZE, &limit))
+            _exit(2);
+        (void)d->flush(d);
+        _exit(1);
+    }
+    CHECK_EQ(waitpid(pid, &status_code, 0), pid);
+    CHECK(WIFSIGNALED(status_code) && WTERMSIG(status_code) == SIGXFSZ);
+    CHECK_EQ(count_pending(store), 1);
+    rl_nds_blockdev *again = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_SD, err, sizeof err);
+    CHECK(again != NULL);
+    CHECK_EQ(again->read(again, 100, 2, got), 0);
+    CHECK_EQ(memcmp(got, old, sizeof old), 0);
+    again->close(again);
+    CHECK_EQ(d->flush(d), 0);
+    d->close(d);
+    again = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_SD, err, sizeof err);
+    CHECK(again != NULL);
+    CHECK_EQ(again->read(again, 100, 2, got), 0);
+    CHECK_EQ(memcmp(got, latest, sizeof latest), 0);
+    again->close(again);
+    CHECK(host_text(dir.path, "keep.txt", "seed"));
+}
+#endif
+
+#if !defined(_WIN32) && !defined(__wasi__)
+TEST(folder_root_link_with_trailing_separator_is_not_a_card)
+{
+    T_SCOPED_DIR(dir);
+    T_SCOPED_DIR(outside);
+    CHECK(t_scoped_dir_make(&dir, "nds_path_XXXXXX"));
+    CHECK(t_scoped_dir_make(&outside, "nds_dest_XXXXXX"));
+    char link[PATH_MAX], path[PATH_MAX], err[256] = "";
+    snprintf(link, sizeof link, "%s/link", dir.path);
+    CHECK_EQ(symlink(outside.path, link), 0);
+    snprintf(path, sizeof path, "%s/link/", dir.path);
+    rl_nds_blockdev *d = rl_nds_blockdev_open(path, RL_NDS_STORAGE_SD, err, sizeof err);
+    if (d)
+        d->close(d);
+    CHECK(d == NULL);
+    snprintf(path, sizeof path, "%s/link/.", dir.path);
+    d = rl_nds_blockdev_open(path, RL_NDS_STORAGE_SD, err, sizeof err);
+    if (d)
+        d->close(d);
+    CHECK_EQ(unlink(link), 0);
+    CHECK(d == NULL);
+}
+#endif
+
+TEST(folder_refuses_parent_components_in_card_path)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "nds_parent_XXXXXX"));
+    char path[PATH_MAX], err[256] = "";
+    snprintf(path, sizeof path, "%s/sub", dir.path);
+    CHECK_EQ(mkdir(path, 0755), 0);
+    snprintf(path, sizeof path, "%s/sub/..", dir.path);
+    rl_nds_blockdev *d = rl_nds_blockdev_open(path, RL_NDS_STORAGE_SD, err, sizeof err);
+    if (d)
+        d->close(d);
+    CHECK(d == NULL);
+    CHECK(strstr(err, "without following links"));
+}
+
+TEST(folder_missing_generation_is_not_a_silent_rewind)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "nds_gap_XXXXXX"));
+    char path[PATH_MAX], saved[PATH_MAX], err[256] = "";
+    rl_nds_blockdev *d = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_SD, err, sizeof err);
+    CHECK(d != NULL);
+    uint8_t s[512] = {0};
+    for (unsigned i = 1; i <= 3; i++) {
+        s[0] = (uint8_t)i;
+        CHECK_EQ(d->write(d, 100, 1, s), 0);
+        CHECK_EQ(d->flush(d), 0);
+    }
+    d->close(d);
+    snprintf(path, sizeof path, "%s/.relift-sd/00000002", dir.path);
+    snprintf(saved, sizeof saved, "%s/.relift-sd/pending-lost", dir.path);
+    CHECK_EQ(rename(path, saved), 0);
+    d = rl_nds_blockdev_open(dir.path, RL_NDS_STORAGE_SD, err, sizeof err);
+    if (d)
+        d->close(d);
+    CHECK(d == NULL);
+}
+
+TEST(aes_ndma_from_ram_stops_even_on_emmc_port)
+{
+    ndst *t = aes_machine();
+    w7(t, AES_CNT, 4, 1u << 24 | 3u << 26);
+    w7(t, AES_BLKCNT, 4, 1u << 16);
+    w7(t, AES_CNT, 4, 0x80000000u | 2u << 28 | 3u << 26);
+    w7(t, 0x02000000u, 4, 0x12345678u);
+    w7(t, NDMA7(0), 4, 0x02000000u);
+    w7(t, NDMA7(1), 4, AES_WRFIFO);
+    w7(t, NDMA7(3), 4, 4);
+    w7(t, NDMA7(6), 4, 0x90000000u | 2u << 10 | 2u << 16);
+    advance(t, 20000);
+    CHECK_EQ(r7(t, NDMA7(6), 4) & 0x80000000u, 0);
+    const char *why = rl_nds_stop_reason(t->m);
+    CHECK(why && strstr(why, "eMMC FIFO"));
+    CHECK_EQ(r7(t, AES_CNT, 4) & 0x3ff, 0);
+}
