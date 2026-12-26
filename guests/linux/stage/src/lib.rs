@@ -25,13 +25,46 @@ use relift_linux::sysroot::{self, Sysroot};
 use relift_linux::{lift, reservation};
 use relift_objfile::{Machine, elf};
 
+use relift_info::Save;
 use relift_progress::{Line, Paint, duration, noun};
+use relift_stage::{BoxError, Built, HookCpu, Layers, Package, ProgramCheck, Stage, Toolkit, Ui};
 
-use crate::cross;
-use crate::import::BoxError;
-use crate::layers::{Layers, compile_layers};
-use crate::settings::Settings;
-use crate::ui::Ui;
+mod wasi;
+
+/// The stage of the guest table. `--sysroot` names the guest's root file
+/// system for a dynamically linked program.
+pub const STAGE: Stage = Stage {
+    key: "linux",
+    label: "Linux",
+    input: "a Linux program",
+    dev_build: true,
+    package: Package::Never,
+    sysroot: true,
+    commands: false,
+    companion: false,
+    is_input: is_executable,
+    import: |tk, p, (root, extra), ui| import(tk, p, root, extra, ui),
+    build: |tk, mods, release, ui| {
+        if tk.wasi() {
+            return wasi::build(tk, mods, release, ui);
+        }
+        build(tk, release, ui)
+    },
+    run,
+    check_original: None,
+    wasi: Some(&wasi::WASI_RUNTIME),
+    wasi_command: true,
+    root_module: None,
+    rom_patches: None,
+    runtime_settings: None,
+    learned_file: None,
+    rom_len: None,
+    system_data: None,
+    program_check: Some(ProgramCheck {
+        any_original: true,
+        check: |tk| project(&*tk).map(drop),
+    }),
+};
 
 /// The executable's file name in the import directory.
 const PROGRAM_FILE: &str = "program";
@@ -57,7 +90,7 @@ const LAYERS_X64: [&str; 3] = ["core", "cpus/x64", "guests/linux"];
 const LAYERS_PPC: [&str; 3] = ["core", "cpus/ppc", "guests/linux"];
 
 /// The optimization of lifted code in a dev build (`relift run`); a release
-/// build uses [`crate::build::RELEASE_LIFTED_OPT`].
+/// build uses the release optimization.
 const LIFTED_OPT: &str = "-O0";
 
 const LINUX_LAYERS: Layers = Layers {
@@ -216,7 +249,7 @@ fn layers_of(arch: relift_linux::cpu::Arch) -> &'static Layers {
 /// executable or shared object.
 #[must_use]
 pub fn is_executable(path: &Path) -> bool {
-    if !crate::guests::header::<8>(path).is_some_and(|(b, _)| elf::is_elf(&b)) {
+    if !relift_stage::header::<8>(path).is_some_and(|(b, _)| elf::is_elf(&b)) {
         return false;
     }
     std::fs::read(path).is_ok_and(|b| {
@@ -241,7 +274,7 @@ fn quote(s: &str) -> String {
 
 /// The guest path of the executable: where the program was imported from.
 fn guest_path(path: &Path) -> Result<Vec<u8>, BoxError> {
-    let bytes = crate::paths::canonical(path)?
+    let bytes = relift_stage::canonical(path)?
         .into_os_string()
         .into_encoded_bytes();
     #[cfg(windows)]
@@ -292,7 +325,7 @@ fn read_guest_path(value: &toml::Value) -> Result<Vec<u8>, BoxError> {
 /// dynamically linked one has no sysroot or a file it needs is not in it, or
 /// the import directory or `relift.toml` cannot be written.
 pub fn import(
-    settings: &Settings,
+    tk: &mut dyn Toolkit,
     path: &Path,
     sysroot_dir: Option<&Path>,
     extra: &[String],
@@ -336,7 +369,7 @@ pub fn import(
         let root =
             Sysroot::new(dir)?.with_overlay(origin, path.parent().unwrap_or(Path::new(".")))?;
         let extra = sysroot::expand_extra(&root, extra, object.machine)?;
-        let wrapped = wrapped_sonames(settings, &object)?;
+        let wrapped = wrapped_sonames(&*tk, &object)?;
         sysroot::closure_with(&object, &bytes, origin, &root, &extra, &wrapped)
             .map_err(|e| format!("{}: {e}", path.display()))?
     } else {
@@ -361,13 +394,13 @@ pub fn import(
         bytes: l.bytes.clone(),
     }));
     let wrapped = wrapped_libs(
-        settings,
+        &*tk,
         object.machine,
-        &with_split(settings, object.machine, &closure)?,
+        &with_split(&*tk, object.machine, &closure)?,
     )?;
     program::place_with(inputs, Vec::new(), &wrapped)
         .map_err(|e| format!("{}: {e}", path.display()))?;
-    let out = crate::import::import_dir(settings, Path::new("."))?;
+    let out = tk.import_dir(Path::new("."))?;
     std::fs::create_dir_all(&out)?;
     relift_cache::write_if_changed(&out.join(PROGRAM_FILE), &bytes)?;
     let mods = out.join(MODULES_DIR);
@@ -378,7 +411,7 @@ pub fn import(
     if dynamic && let Some(r) = &root {
         manifest.push_str(&format!("sysroot = {}\n", write_guest_path(r)));
     }
-    let all_wrapped = with_split(settings, object.machine, &closure)?;
+    let all_wrapped = with_split(&*tk, object.machine, &closure)?;
     if !all_wrapped.is_empty() {
         let sonames: Vec<String> = all_wrapped.iter().map(|w| quote(w)).collect();
         manifest.push_str(&format!("wrapped = [{}]\n", sonames.join(", ")));
@@ -417,7 +450,7 @@ pub fn import(
         .and_then(|s| s.to_str())
         .unwrap_or("program")
         .to_string();
-    let entry = crate::kind::desktop_entry(path, sysroot_dir);
+    let entry = tk.desktop_entry(path, sysroot_dir);
     let kind = match &entry {
         Some((file, game)) => {
             format!(
@@ -433,7 +466,7 @@ pub fn import(
         quote(&out.display().to_string()),
         write_guest_path(&exec),
     );
-    let wrote = crate::projectfile::write_stub(Path::new(crate::projectfile::FILE), &text)?;
+    let wrote = tk.write_stub(Path::new("relift.toml"), &text)?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
             " {title} ({} bytes, {} Linux{}), into {}{}, {}",
             bytes.len(),
@@ -472,9 +505,9 @@ pub(crate) struct Project {
     pub(crate) cpu: relift_linux::cpu::GuestCpu,
 }
 
-pub(crate) fn project() -> Result<Project, BoxError> {
+fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
     let g = project_table().ok_or("relift.toml has no [game]")?;
-    load_project(&g, crate::cli::originals())
+    load_project(&g, &tk.originals())
 }
 
 fn load_project(
@@ -678,10 +711,10 @@ fn check_modules(inputs: &[Input], wrapped: &[String]) -> Result<(), BoxError> {
 /// The sonames of the libraries the runtime wraps, for an i386 program
 /// (none for any other).
 fn wrapped_sonames(
-    settings: &Settings,
+    tk: &dyn Toolkit,
     object: &relift_objfile::Object,
 ) -> Result<Vec<String>, BoxError> {
-    Ok(manifests_of(settings, object.machine)?
+    Ok(manifests_of(tk, object.machine)?
         .into_iter()
         .filter(|w| !w.split())
         .flat_map(|w| {
@@ -698,11 +731,11 @@ fn wrapped_sonames(
 /// The libraries the runtime wraps for a program of `machine`: the thunkgen
 /// tables for i386, the generated GL and EGL thunks for x86-64 and AArch64.
 fn manifests_of(
-    settings: &Settings,
+    tk: &dyn Toolkit,
     machine: Machine,
 ) -> Result<Vec<relift_linux::thunks::Wrapped>, BoxError> {
     use relift_linux::thunks::{Lp64, manifests, manifests64};
-    let rt = crate::build::runtime_dir(settings)?;
+    let rt = tk.runtime_dir()?;
     Ok(match machine {
         Machine::X86 => manifests(&rt)?,
         Machine::X86_64 => manifests64(&rt, Lp64::X86_64)?,
@@ -714,7 +747,7 @@ fn manifests_of(
 /// The sonames of the wrapped libraries a closure uses: the ones it left out
 /// and the split ones whose own copy it holds.
 fn with_split(
-    settings: &Settings,
+    tk: &dyn Toolkit,
     machine: Machine,
     closure: &sysroot::Closure,
 ) -> Result<Vec<String>, BoxError> {
@@ -722,7 +755,7 @@ fn with_split(
     if closure.libraries.is_empty() {
         return Ok(v);
     }
-    for w in manifests_of(settings, machine)? {
+    for w in manifests_of(tk, machine)? {
         if w.split() && closure.libraries.iter().any(|l| l.name == w.soname) {
             v.push(w.soname);
         }
@@ -732,14 +765,14 @@ fn with_split(
 
 /// The wrapped libraries named `sonames`, in slot order (sorted by soname).
 fn wrapped_libs(
-    settings: &Settings,
+    tk: &dyn Toolkit,
     machine: Machine,
     sonames: &[String],
 ) -> Result<Vec<relift_linux::thunks::Wrapped>, BoxError> {
     if sonames.is_empty() {
         return Ok(Vec::new());
     }
-    let all = manifests_of(settings, machine)?;
+    let all = manifests_of(tk, machine)?;
     let mut wanted: Vec<_> = relift_linux::thunks::wanted(&all, sonames)
         .into_iter()
         .cloned()
@@ -838,6 +871,7 @@ struct ColdMade {
 /// where an address is not a hot entry, so a target that only data names
 /// (a return address Go computes from a table) runs lifted code too.
 fn emit_cold<T: lift::Target>(
+    tk: &dyn Toolkit,
     fe: &T,
     placed: &program::Placed,
     (index, lifted): (usize, &lift::Lifted),
@@ -957,21 +991,15 @@ fn emit_cold<T: lift::Target>(
         &dir.join(relift_emit::PRELUDE_NAME),
         relift_emit::PRELUDE.as_bytes(),
     )?;
-    let map = crate::total::code_map(fe, module, &hot, &all)?;
     let sym = format!("rl_code_{}", lift::unit_symbol(index));
-    let map_c = dir.join("codemap.c");
-    relift_cache::write_if_changed(
-        &map_c,
-        crate::total::code_map_c(
-            relift_guest::Frontend::abi_headers(fe),
-            &map,
-            &sym,
-            &lift::unit_symbol(index),
-            &unit,
-            &placed.name,
-        )
-        .as_bytes(),
+    let (map_text, census) = tk.code_map_c(
+        fe,
+        module,
+        (&hot, &all),
+        (&sym, &lift::unit_symbol(index), &unit, &placed.name),
     )?;
+    let map_c = dir.join("codemap.c");
+    relift_cache::write_if_changed(&map_c, map_text.as_bytes())?;
     files.push(map_c);
     ui.done(
         row,
@@ -980,7 +1008,7 @@ fn emit_cold<T: lift::Target>(
             noun(all.len() as u64, "function"),
             sup.layout.functions.len(),
             noun(sup.roots as u64, "root"),
-            map.census.line(),
+            census,
             reuse.map_or_else(String::new, |r| format!(
                 "; {} of {} functions' C reused",
                 r.reused, r.total
@@ -1011,40 +1039,28 @@ fn module_name(p: &program::Placed) -> String {
     name
 }
 
-/// What a build made.
-pub struct Built {
-    /// The program.
-    pub exe: PathBuf,
-}
-
 /// `relift build` of the project in the working directory, for this host or
-/// for `target`; a `release` build for this host takes the release
-/// compiler.
+/// the toolkit's cross target; a `release` build for this host takes the
+/// release compiler.
 ///
 /// # Errors
 ///
 /// No import, a file that does not parse, a target whose tools are missing,
 /// or a failed compile or link.
-pub fn build(
-    settings: &Settings,
-    release: bool,
-    target: Option<cross::Target>,
-    ui: &mut Ui,
-) -> Result<Built, BoxError> {
-    let p = project()?;
-    let (name, host_out) = crate::build::project_out(settings)?;
-    let cross = target
-        .map(|t| {
-            let machine = p
-                .inputs
-                .first()
-                .and_then(|i| elf::parse(&i.bytes).ok())
-                .map_or(Machine::Aarch64, |o| o.machine);
-            cross::Build::prepare(settings, t, &name, reservation(machine))
-        })
-        .transpose()?;
-    let out = match &cross {
-        Some(c) => host_out.with_file_name(c.name()),
+pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxError> {
+    let p = project(&*tk)?;
+    let (name, host_out) = tk.project_out()?;
+    if tk.cross_requested() {
+        let machine = p
+            .inputs
+            .first()
+            .and_then(|i| elf::parse(&i.bytes).ok())
+            .map_or(Machine::Aarch64, |o| o.machine);
+        tk.prepare_cross(&name, reservation(machine))?;
+    }
+    let cross = tk.cross_name();
+    let out = match cross {
+        Some(c) => host_out.with_file_name(c),
         None => host_out,
     };
     let cdir = out.join("c");
@@ -1053,9 +1069,9 @@ pub fn build(
         "relift build: {name} ({}, {} KiB, {})",
         p.title,
         p.inputs.iter().map(|i| i.bytes.len()).sum::<usize>() / 1024,
-        cross.as_ref().map_or_else(
+        cross.map_or_else(
             || format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
-            |c| c.name().to_string()
+            str::to_string
         )
     ));
     let machine = p
@@ -1063,7 +1079,7 @@ pub fn build(
         .first()
         .and_then(|i| elf::parse(&i.bytes).ok())
         .map_or(Machine::Aarch64, |o| o.machine);
-    let wrapped = wrapped_libs(settings, machine, &p.wrapped)?;
+    let wrapped = wrapped_libs(&*tk, machine, &p.wrapped)?;
     let mut program =
         program::place_with(p.inputs, p.data, &wrapped).map_err(|e| format!("{}: {e}", p.title))?;
     program.root = p.root.clone();
@@ -1073,7 +1089,7 @@ pub fn build(
         .map(|p| (module_name(p), p.image.base, p.image.bytes.len() as u64))
         .collect();
     let names: Vec<_> = named_modules.iter().map(|(n, _, _)| n.as_str()).collect();
-    let mods = crate::mods::guest::read_project(crate::mods::cpus::A64, &names)?;
+    let mods = tk.hook_mods(HookCpu::A64, &names)?;
     if !mods.is_empty() {
         if machine != Machine::Aarch64 {
             return Err("Linux bundled code hooks support only AArch64".into());
@@ -1101,12 +1117,12 @@ pub fn build(
     for m in placed {
         all.extend_from_slice(m.name.as_bytes());
         all.push(0);
-        all.extend_from_slice(&relift_switch_formats::sha256(&m.file));
+        all.extend_from_slice(&relift_stage::sha256(&m.file));
     }
     for d in &program.data {
-        all.extend_from_slice(&relift_switch_formats::sha256(&d.bytes));
+        all.extend_from_slice(&relift_stage::sha256(&d.bytes));
     }
-    let id = relift_switch_formats::sha256(&all);
+    let id = relift_stage::sha256(&all);
     let spans: Vec<(String, u64, u64)> = placed
         .iter()
         .map(|m| (m.name.clone(), m.image.base, m.image.bytes.len() as u64))
@@ -1134,17 +1150,18 @@ pub fn build(
             first.get_or_insert_with(|| format!("{}: {e}", udir.join(&f.name).display()));
         }
     };
+    let settings = tk.emit_settings();
     let emit = lift::Emit {
         hooks: program
             .bundled_mods
             .then_some(&hook_src as relift_emit::HookSource<'_>),
         redirects: Default::default(),
-        force_trampoline: settings.emit.trampoline,
-        cold: settings.emit.cold,
-        shard_bytes: (settings.emit.shard_kib as usize).max(1) << 10,
+        force_trampoline: settings.trampoline,
+        cold: settings.cold,
+        shard_bytes: settings.shard_bytes,
         cache: Some(relift_liftcache::Dir {
             path: out.clone(),
-            tool: crate::mods::cache::lift_hash_linux(),
+            tool: relift_liftcache::sha256(tk.lift_hash("linux").unwrap_or_default().as_bytes()),
         }),
     };
     relift_proc::memlog::phase("load");
@@ -1194,9 +1211,10 @@ pub fn build(
             ));
         }
         units.push(lift::unit_symbol(i));
-        if settings.emit.cold {
+        if settings.cold {
             let made = match program.arch {
                 relift_linux::cpu::Arch::Aarch64 => emit_cold(
+                    &*tk,
                     &lift::frontend(p.cpu),
                     &placed[i],
                     (i, lifted),
@@ -1204,6 +1222,7 @@ pub fn build(
                     ui,
                 )?,
                 relift_linux::cpu::Arch::I386 => emit_cold(
+                    &*tk,
                     &lift::frontend_i386(),
                     &placed[i],
                     (i, lifted),
@@ -1211,6 +1230,7 @@ pub fn build(
                     ui,
                 )?,
                 relift_linux::cpu::Arch::X64 => emit_cold(
+                    &*tk,
                     &lift::frontend_x64(),
                     &placed[i],
                     (i, lifted),
@@ -1218,6 +1238,7 @@ pub fn build(
                     ui,
                 )?,
                 relift_linux::cpu::Arch::Ppc => emit_cold(
+                    &*tk,
                     &lift::frontend_ppc(),
                     &placed[i],
                     (i, lifted),
@@ -1225,6 +1246,7 @@ pub fn build(
                     ui,
                 )?,
                 relift_linux::cpu::Arch::Arm => emit_cold(
+                    &*tk,
                     &relift_linux::arm::ArmLinux::for_object(&placed[0].object)?,
                     &placed[i],
                     (i, lifted),
@@ -1280,7 +1302,7 @@ pub fn build(
         }
     }
     prog.extend(thunk_sources(
-        &crate::build::runtime_dir(settings)?,
+        &tk.runtime_dir()?,
         &program.wrapped,
         program.arch,
     ));
@@ -1293,18 +1315,18 @@ pub fn build(
         )?;
         prog.push(path);
     }
-    let mut doc = crate::info::linux_document(&p.title);
+    let mut doc = tk.info();
+    doc.identity.platform = "linux".into();
+    doc.identity.names = std::iter::once(("default".to_string(), p.title.clone())).collect();
+    doc.identity.default_language = doc.identity.first_language();
+    doc.save = Save {
+        kind: "none".into(),
+        ..Save::default()
+    };
     doc.mods.bundled = mods.bundled_keys();
-    crate::kind::stamp(&mut doc)?;
-    crate::cpu::stamp(&mut doc, settings, cross.is_none())?;
-    let info_c = cdir.join(crate::info::C_FILE);
-    relift_cache::write_if_changed(&info_c, crate::info::c_file(&doc).as_bytes())?;
-    prog.push(info_c);
-    let interpret = crate::interpret::update(
-        Path::new("relift.toml"),
-        Path::new(crate::interpret::LOG),
-        &spans,
-    )?;
+    tk.stamp(&mut doc)?;
+    prog.push(tk.write_info(&cdir, &doc)?);
+    let interpret = tk.interpret_update(&spans)?;
     if !interpret.is_empty() {
         ui.note(&Line::new().text(format!(
             "interpreted: {} lifted functions that write their own code ([interpret] in relift.toml)",
@@ -1313,7 +1335,7 @@ pub fn build(
     }
     // The run-time code engine: A64 and IA-32 programs link it; x86-64
     // and PowerPC Linux programs have none yet (no glue, no library).
-    let rt = crate::build::runtime_dir(settings)?;
+    let rt = tk.runtime_dir()?;
     let engine = match program.arch {
         relift_linux::cpu::Arch::Aarch64 => Some((
             relift_rtcode::glue::c_glue(
@@ -1335,44 +1357,40 @@ pub fn build(
         let glue = cdir.join("rtcode.c");
         relift_cache::write_if_changed(&glue, text.as_bytes())?;
         prog.push(glue);
-        libs.push(crate::rtcode::library(
-            settings,
-            &rt,
-            cross.as_ref().map(cross::Build::triple),
-            feature,
-        )?);
+        libs.push(tk.rtcode_library(&rt, feature)?);
     }
-    compile_layers(
-        settings,
-        &out,
-        &cdir,
+    tk.compile_with(
+        (&out, &cdir),
         (&files, &prog),
-        (layers_of(program.arch), &libs),
-        (release, cross.as_ref()),
+        layers_of(program.arch),
+        (None, &libs),
+        release,
         ui,
     )?;
-    let exe = match &cross {
-        Some(c) => out.join(c.program(&crate::progname::stem())),
-        None => out.join(crate::progname::program()),
-    };
+    let exe = out.join(tk.program());
     ui.summary(&Line::new().paint(Paint::Green, "built").text(format!(
         " {functions} functions, {instructions} instructions lifted, {not_lifted} not lifted, {} in all",
         duration(ui.elapsed())
     )));
     ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
-    Ok(Built { exe })
+    Ok(Built {
+        exe,
+        source: PathBuf::new(),
+        title: String::new(),
+        screenfx_llvm: false,
+    })
 }
 
 /// `relift run`: builds, then runs the program with `args`, with the log of
-/// lifted functions that write their own code ([`crate::interpret`]) in the
+/// lifted functions that write their own code in the
 /// project directory. Returns the program's exit code.
 ///
 /// # Errors
 ///
 /// As [`build`], or the program cannot start.
-pub fn run(settings: &Settings, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
-    let built = build(settings, false, None, ui)?;
-    let log = std::env::current_dir()?.join(crate::interpret::LOG);
+pub fn run(tk: &mut dyn Toolkit, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
+    let built = build(tk, false, ui)?;
+    let log = std::env::current_dir()?.join(tk.interpret_log());
     let status = relift_proc::command(&built.exe)
         .args(args)
         .env("RELIFT_SELF_WRITE_LOG", &log)
@@ -1548,7 +1566,7 @@ mod layer_tests {
 
     #[test]
     fn the_i386_build_compiles_the_x86_layer_and_skips_the_arm64_files() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../runtime");
         assert!(root.join("cpus/x86/x86.c").is_file());
         assert!(LINUX_LAYERS_I386.dirs.contains(&"cpus/x86"));
         assert!(!LINUX_LAYERS_I386.dirs.contains(&"cpus/arm64"));
@@ -1567,7 +1585,7 @@ mod layer_tests {
 
     #[test]
     fn the_x86_64_build_compiles_the_x64_layer_and_skips_the_other_architectures_files() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../runtime");
         assert!(root.join("cpus/x64/x64.c").is_file());
         assert!(LINUX_LAYERS_X64.dirs.contains(&"cpus/x64"));
         for s in LINUX_LAYERS_X64.skip {
@@ -1590,7 +1608,7 @@ mod layer_tests {
 
     #[test]
     fn the_aarch64_build_skips_the_i386_files_and_they_exist() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../runtime");
         for s in LINUX_LAYERS.skip {
             assert!(root.join(s).is_file(), "{s}");
         }
@@ -1621,7 +1639,7 @@ mod thunk_tests {
 
     #[test]
     fn the_thunk_sources_are_the_support_code_and_each_wrapped_librarys_table() {
-        let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../runtime");
         assert!(thunk_sources(&rt, &[], relift_linux::cpu::Arch::I386).is_empty());
         assert!(thunk_sources(&rt, &[lib("gl")], relift_linux::cpu::Arch::Ppc).is_empty());
         let sources = thunk_sources(
@@ -1653,7 +1671,7 @@ mod thunk_tests {
 
     #[test]
     fn a_64_bit_guest_links_every_support_file_of_the_lp64_thunks() {
-        let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../runtime");
         let core = rt.join("gpuapi/lp64");
         for (arch, own, other) in [
             (relift_linux::cpu::Arch::X64, "arch_x64.c", "arch_a64.c"),

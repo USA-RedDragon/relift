@@ -161,7 +161,7 @@ pub const LINUX_CRATES: &[&str] = &[
 
 /// The files of the `relift` crate that feed the Linux guest's lifting: its
 /// driver (emit options, the cold copy) and the cold superset's discovery.
-pub const LINUX_GLUE_FILES: &[&str] = &["relift/src/linux.rs", "relift/src/total.rs"];
+pub const LINUX_GLUE_FILES: &[&str] = &["guests/linux/stage/src/lib.rs", "relift/src/total.rs"];
 
 /// The crates whose dependency closure decides what the Switch guest's
 /// analysis and emit make. The closure, not a list, is hashed

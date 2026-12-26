@@ -181,7 +181,13 @@ fn each_browser_host_resolves_quoted_includes_from_its_packed_inputs() {
         ("gba", &relift_gba_stage::WASI_RUNTIME, true),
         ("n64", &relift_n64_stage::WASI_RUNTIME, true),
         ("nds", nds, false),
-        ("linux", &crate::wasm_linux::WASI_RUNTIME, false),
+        (
+            "linux",
+            crate::guests::by_key("linux")
+                .and_then(crate::guests::Guest::wasi_runtime)
+                .unwrap(),
+            false,
+        ),
     ] {
         let mut files = plan.files(&root).unwrap();
         if shared {

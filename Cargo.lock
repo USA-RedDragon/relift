@@ -2068,6 +2068,7 @@ dependencies = [
  "relift-ir",
  "relift-liftcache",
  "relift-linux",
+ "relift-linux-stage",
  "relift-macos-stage",
  "relift-manifest",
  "relift-n64-formats",
@@ -3785,6 +3786,27 @@ dependencies = [
  "relift-objfile",
  "relift-proc",
  "relift-progress",
+]
+
+[[package]]
+name = "relift-linux-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-analyze",
+ "relift-cache",
+ "relift-cpu-arm64",
+ "relift-cpu-x86",
+ "relift-emit",
+ "relift-guest",
+ "relift-info",
+ "relift-liftcache",
+ "relift-linux",
+ "relift-objfile",
+ "relift-proc",
+ "relift-progress",
+ "relift-rtcode",
+ "relift-stage",
+ "toml",
 ]
 
 [[package]]

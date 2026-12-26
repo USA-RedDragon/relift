@@ -191,6 +191,7 @@ guests/linux/guest	linux	ARMv6K instructions
 guests/linux/guest	linux	PowerPC 750 instructions	
 guests/linux/guest	linux	x86 opcodes	
 guests/linux/guest	linux	x86-64 opcodes	
+guests/linux/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/linux/thunkgen	-		generator of library thunks, a tool
 guests/lynx/formats	-		Atari Lynx cartridge format reader: the guest has no spec tables or runtime yet, so no area measures it
 guests/lynx/tools	-		command line tool over the formats crate

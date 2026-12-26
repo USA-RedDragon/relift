@@ -161,6 +161,7 @@ relift-ir = { path = "core/ir" }
 relift-manifest = { path = "core/manifest" }
 relift-stage = { path = "core/stage" }
 relift-linux = { path = "guests/linux/guest" }
+relift-linux-stage = { path = "guests/linux/stage" }
 relift-ios-formats = { path = "guests/ios/formats" }
 relift-macos = { path = "guests/macos/guest" }
 relift-macos-formats = { path = "guests/macos/formats" }

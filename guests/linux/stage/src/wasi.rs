@@ -5,15 +5,18 @@ use std::sync::Mutex;
 
 use relift_linux::{cpu::Arch, lift, program};
 use relift_progress::Line;
+use relift_stage::{BoxError, Built, Toolkit, Ui, WasiRuntime};
 
-use crate::build::{runtime_dir, tool};
-use crate::import::BoxError;
-use crate::settings::Settings;
-use crate::ui::Ui;
-
-pub(crate) fn build(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
-    let project = crate::linux::project()?;
-    let zig = tool(&settings.toolchain.zig, "zig").ok_or("wasm32-wasip1 needs zig cc")?;
+/// The `wasm32-wasip1` command of the project's static x86-64 executable,
+/// `command.wasm` in the project.
+pub(crate) fn build(
+    tk: &mut dyn Toolkit,
+    _: &[std::path::PathBuf],
+    _: bool,
+    ui: &mut Ui,
+) -> Result<Built, BoxError> {
+    let project = super::project(&*tk)?;
+    let zig = tk.zig().ok_or("wasm32-wasip1 needs zig cc")?;
     if project.inputs.len() != 1 {
         return Err("wasm32-wasip1 needs a statically linked Linux executable".into());
     }
@@ -33,7 +36,7 @@ pub(crate) fn build(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
         lift::lift_program_progress(
             std::slice::from_ref(main),
             (program.arch, project.cpu),
-            relift_switch_formats::sha256(&main.file),
+            relift_stage::sha256(&main.file),
             &lift::Emit::default(),
             &|_, file| {
                 files
@@ -61,7 +64,7 @@ pub(crate) fn build(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
         &dir.join(relift_emit::PRELUDE_NAME),
         relift_emit::PRELUDE.as_bytes(),
     )?;
-    let runtime = runtime_dir(settings)?;
+    let runtime = tk.runtime_dir()?;
     let mut cc = relift_proc::command(zig);
     cc.args([
         "cc",
@@ -91,15 +94,21 @@ pub(crate) fn build(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
         }
     }
     sources.extend(WASI_RUNTIME.files(&runtime)?);
-    crate::wasm_c::link(&mut cc, dir, &sources, &[], Path::new("command.wasm"))?;
+    tk.wasi_link(&mut cc, dir, &sources, &[], Path::new("command.wasm"))?;
     ui.summary(&Line::new().text(format!(
         "built command.wasm ({} Linux instructions)",
         units[0].instructions
     )));
-    Ok(())
+    Ok(Built {
+        exe: std::path::PathBuf::from("command.wasm"),
+        source: std::path::PathBuf::new(),
+        title: String::new(),
+        screenfx_llvm: false,
+    })
 }
 
-pub(crate) const WASI_RUNTIME: crate::wasm_c::RuntimePlan<'static> = crate::wasm_c::RuntimePlan {
+/// The runtime of a Linux `wasm32-wasip1` command.
+pub(crate) const WASI_RUNTIME: WasiRuntime<'static> = WasiRuntime {
     list: "",
     include: &["core/include", "cpus/x64/include"],
     sources: &["core/finish.c", "host/wasm/linux.c"],

@@ -49,6 +49,7 @@ relift-ir = { workspace = true }
 relift-manifest = { workspace = true }
 relift-liftcache = { workspace = true }
 relift-linux = { workspace = true }
+relift-linux-stage = { workspace = true }
 relift-wasm = { workspace = true }
 relift-wasm-stage = { workspace = true }
 relift-windows = { workspace = true }

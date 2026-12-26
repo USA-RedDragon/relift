@@ -3455,7 +3455,6 @@ pub fn run_build(
             Some(_) if let Some(g) = guest.filter(|g| g.builds_wasi()) => {
                 g.build_wasi(settings, mods, !dev, ui)?;
             }
-            Some("linux") => crate::wasm_linux::build(settings, ui)?,
             _ => return Err(
                 "wasm32-wasip1 needs a Game Boy, Game Boy Advance, Nintendo DS or Nintendo 64 project, a static x86_64 Linux project or input.wasm"
                     .into(),

@@ -458,36 +458,7 @@ pub const GUESTS: &[Guest] = &[
     Guest::stage(&relift_channelf_stage::STAGE),
     Guest::stage(&relift_supervision_stage::STAGE),
     Guest::stage(&relift_vb_stage::STAGE),
-    Guest {
-        key: "linux",
-        label: "Linux",
-        input: "a Linux program",
-        dev_build: true,
-        package: Package::Never,
-        sysroot: true,
-        companion: false,
-        report_root: None,
-        root_module: None,
-        rom_patches: None,
-        ops: Ops::Cli {
-            is_input: crate::linux::is_executable,
-            import: |s, p, (root, extra), ui| crate::linux::import(s, p, root, extra, ui),
-            build: |s, _, release, target, ui| {
-                let built = crate::linux::build(s, release, target, ui)?;
-                Ok(Built {
-                    exe: built.exe,
-                    source: PathBuf::new(),
-                    title: String::new(),
-                    cross: None,
-                    screenfx_llvm: false,
-                })
-            },
-            run: crate::linux::run,
-            check_original: None,
-            build_wasi: None,
-            program_check: Some((true, |_| crate::linux::project().map(drop))),
-        },
-    },
+    Guest::stage(&relift_linux_stage::STAGE),
     Guest::stage(&relift_macos_stage::STAGE),
     Guest::stage(&relift_n64_stage::STAGE),
     Guest {
@@ -590,7 +561,9 @@ mod tests {
             probe("big.gb", &[0; 0x150], relift_gb_stage::is_rom),
             probe("big.nds", &nds, relift_nds_stage::is_rom),
             probe("big.z64", &n64, relift_n64_stage::is_rom),
-            probe("big.elf", elf, crate::linux::is_executable),
+            probe("big.elf", elf, |p| {
+                by_key("linux").is_some_and(|g| g.is_input(p))
+            }),
             probe("big.macho", macho, |p| {
                 by_key("macos").is_some_and(|g| g.is_input(p))
             }),
