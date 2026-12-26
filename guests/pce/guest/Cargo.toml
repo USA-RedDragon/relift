@@ -1,0 +1,25 @@
+[package]
+name = "relift-pce"
+description = "PC Engine and SuperGrafx guest: the HuC6280 frontend under the console's physical map, the lifted units of a HuCard's code (one per ROM bank and logical page, and per work RAM page and contents, dispatched by the bank the page's MPR shows at run time, and the five interrupt entries) and the program file that runs them on the runtime's PC Engine layer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cpu-mos6502 = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+relift-pce-analyze = { workspace = true }
+relift-pce-formats = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

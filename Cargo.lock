@@ -4369,6 +4369,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-pce"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-mos6502",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+ "relift-pce-analyze",
+ "relift-pce-formats",
+]
+
+[[package]]
 name = "relift-pce-analyze"
 version = "0.0.0"
 dependencies = [

@@ -22,7 +22,7 @@ mod image;
 mod report;
 mod val;
 
-pub use analysis::{Config, analyze, io_map, options};
+pub use analysis::{Config, analyze, io_map, io_map_for, options, options_for};
 pub use eval::{Frame, Mprs, State};
 pub use image::{BANK, Byte, Image, PHYS, RAM, SF2_REG};
 pub use report::{CodeSrc, FORMS_MAX, Insn, Loc, Report, Site, Stats, UnresolvedKind, Vector};

@@ -47,22 +47,43 @@ impl Config {
     }
 }
 
-/// The address map of the console after the MMU: the I/O page is a
-/// device, the SF2 window registers read as ROM and write to the mapper,
-/// ROM and work RAM are memory.
+/// The address map of a PC Engine after the MMU ([`io_map_for`] of
+/// [`System::Pce`]).
 #[must_use]
 pub fn io_map() -> IoMap {
+    io_map_for(System::Pce)
+}
+
+/// The address map of `system` after the MMU. ROM banks `$00-$7F` read
+/// as memory and write to the device (the SF2 window register; any other
+/// write is dropped), as does every bank no device or memory holds
+/// (`$80-$F7`, `$FC-$FE`: writes dropped, reads `$FF`, which is what
+/// memory holds there). Work RAM is memory: 8 KiB at `$1F0000` on a PC
+/// Engine, whose mirrors in banks `$F9-$FB` reach the device, and 32 KiB
+/// on the SuperGrafx. The I/O page `$1FE000-$1FFFFF` is the device.
+#[must_use]
+pub fn io_map_for(system: System) -> IoMap {
+    let ram_end = match system {
+        System::SuperGrafx => 0x1F7FFF,
+        System::Pce => 0x1F1FFF,
+    };
     IoMap {
         ranges: vec![
             IoRange {
-                first: 0x1FF0,
-                last: 0x1FF3,
+                first: 0x00_0000,
+                last: 0x0F_FFFF,
                 read: AddrClass::Memory,
                 write: AddrClass::Device,
             },
             IoRange {
-                first: 0x1FE000,
-                last: 0x1FFFFF,
+                first: 0x1F_0000,
+                last: ram_end,
+                read: AddrClass::Memory,
+                write: AddrClass::Memory,
+            },
+            IoRange {
+                first: 0x10_0000,
+                last: 0x1F_FFFF,
                 read: AddrClass::Device,
                 write: AddrClass::Device,
             },
@@ -71,11 +92,18 @@ pub fn io_map() -> IoMap {
     }
 }
 
-/// The lift options discovery and the guest share.
+/// The lift options discovery and the guest share, for a PC Engine
+/// ([`options_for`] of [`System::Pce`]).
 #[must_use]
 pub fn options() -> Options {
+    options_for(System::Pce)
+}
+
+/// The lift options discovery and the guest share for `system`.
+#[must_use]
+pub fn options_for(system: System) -> Options {
     Options {
-        map: io_map(),
+        map: io_map_for(system),
         sync: SyncPolicy::IoStores,
         variant: Variant::HuC6280,
     }
@@ -136,7 +164,7 @@ impl<'a> Driver<'a> {
         Driver {
             img,
             config,
-            opts: options(),
+            opts: options_for(config.system),
             lifted: HashMap::new(),
             keys: HashMap::new(),
             work: VecDeque::new(),

@@ -243,6 +243,7 @@ guests/pc98/tools	-		command line tool over the formats crate
 guests/win16/formats	win16	Executable format	
 guests/pce/analyze	-		function discovery tool for lifting, no platform part
 guests/pce/formats	-		PC Engine cartridge format reader: the guest has no spec tables or runtime yet, so no area measures it
+guests/pce/guest	pce	HuC6280 instructions	wraps cpus/mos6502
 guests/pce/tools	-		command line tool over the formats crate
 guests/pcfx/formats	pcfx	Disc image	
 guests/pcfx/tools	-		command line tool over the formats crate
