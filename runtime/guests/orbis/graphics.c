@@ -34,6 +34,22 @@ static const char *ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2)
         return "GE_INDX_OFFSET";
     if (rl_orbis_pm4_reg(p, 0xA102))
         return "VGT_INDX_OFFSET";
+    if (rl_orbis_pm4_reg(p, 0xA210))
+        return "PA_STEREO_CNTL";
+    if (rl_orbis_pm4_reg(p, 0xC25F))
+        return "GE_STEREO_CNTL";
+    if (rl_orbis_pm4_reg(p, 0xC262))
+        return "GE_USER_VGPR_EN";
+    uint32_t capacity = rl_orbis_pm4_reg(p, 0xA1FF);
+    if (capacity < 3 || capacity > 256)
+        return "GE_MAX_OUTPUT_PER_SUBGROUP";
+    uint32_t group = rl_orbis_pm4_reg(p, 0xC25B);
+    if (!(group & 511))
+        return "GE_CNTL.PRIM_GRP_SIZE";
+    if (((group >> 9) & 511) < 3 || ((group >> 9) & 511) > 256)
+        return "GE_CNTL.VERT_GRP_SIZE";
+    if (group >> 20)
+        return "GE_CNTL reserved bits";
     uint32_t out = rl_orbis_pm4_reg(p, 0xA207);
     if (out & 0xFF)
         return "PA_CL_VS_OUT_CNTL.CLIP_DIST_ENA";

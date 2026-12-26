@@ -74,6 +74,8 @@ TEST(orbis_graphics_exact_variants)
     set(p, 0xA1C2, 1);
     set(p, 0xA207, (1u << 18) | (1u << 21) | (1u << 24));
     set(p, 0xA2D3, 1);
+    set(p, 0xA1FF, 3);
+    set(p, 0xC25B, 1 | (3 << 9));
     set(p, 0x2C8A, 3u << 29);
     set(p, 0x2C8B, 3u << 16);
     CHECK(!rl_orbis_graphics_select(&program, p, &pair));
@@ -86,6 +88,9 @@ TEST(orbis_graphics_exact_variants)
         { 0xA2D3, 1, "GE_NGG_SUBGRP_CNTL" }, { 0xA2E4, 0, "VGT_GS_INSTANCE_CNT" },
         { 0x2C8A, 29, "GS_VGPR_COMP_CNT" }, { 0x2C8B, 16, "ES_VGPR_COMP_CNT" }, { 0x2C8B, 0, "SCRATCH_EN" },
         { 0xA2E5, 0, "VGT_STRMOUT_CONFIG" },
+        { 0xA1FF, 0, "GE_MAX_OUTPUT_PER_SUBGROUP" }, { 0xC25B, 0, "PRIM_GRP_SIZE" },
+        { 0xC25B, 9, "VERT_GRP_SIZE" }, { 0xA210, 0, "PA_STEREO_CNTL" },
+        { 0xC25F, 0, "GE_STEREO_CNTL" }, { 0xC262, 0, "GE_USER_VGPR_EN" },
         { 0xC25A, 0, "VGT_INSTANCE_BASE_ID" }, { 0xC24A, 0, "GE_INDX_OFFSET" }, { 0xA102, 0, "VGT_INDX_OFFSET" },
     };
     for (size_t i = 0; i < sizeof invalid / sizeof *invalid; i++) {

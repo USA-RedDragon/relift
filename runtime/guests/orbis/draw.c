@@ -450,6 +450,10 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     bool ngg = pair.vertex->stage == 2;
     if (ngg && d->instances != 1)
         return rl_orbis_pm4_fail(p, k, "NGG layer export requires exactly one instance at base zero");
+    if (ngg && (d->opcode != RL_PM4_DRAW_INDEX_AUTO || d->count != 3 || d->primitive != RL_ORBIS_PRIM_TRIANGLES))
+        return rl_orbis_pm4_fail(p, k, "NGG single triangle requires non-indexed triangle list with three vertices");
+    if (ngg && rl_orbis_pm4_reg(p, 0xA2A5))
+        return rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
     if ((pair.pixel->requirements & ~4u) || (pair.pixel->ps_input_addr && pair.pixel->requirements != 4))
         return rl_orbis_pm4_fail(p, k, "unsupported live pixel inputs or resources: SPI_PS_INPUT_ADDR %#x, requirements %#x",
                                  pair.pixel->ps_input_addr, pair.pixel->requirements);

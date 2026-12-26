@@ -1204,6 +1204,7 @@ TEST(orbis_gfx10_submit_graphics)
         0xC0016900, 0x1B1, 0x80, 0xC0026900, 0x1C2, 1, 0x44,
         0xC0016900, 0x207, (1u << 18) | (1u << 21) | (1u << 24),
         0xC0016900, 0x2D3, 1, 0xC0027600, 0xC8, SHADER >> 8, 0,
+        0xC0016900, 0x1FF, 3, 0xC0017900, 0x25B, (3 << 9) | 1,
         0xC0027600, 0x8A, (3u << 29) | 0x8F0000, 3u << 16,
     };
     const uint32_t prefix = count - 11;
@@ -1215,6 +1216,19 @@ TEST(orbis_gfx10_submit_graphics)
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "NGG layer"));
     g_data[WORDS - DATA + 4] = 1;
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    uint8_t *draw = g_data + (WORDS - DATA) + 4 * prefix + sizeof launch;
+    draw[4] = 6;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "NGG single triangle"));
+    draw[4] = 3;
+    uint32_t qualified = extended + 3;
+    memcpy(g_data + (DCB - DATA) + 8, &qualified, 4);
+    memcpy(draw + 12, commands + prefix, 44);
+    uint32_t state[] = { 0xC0016900, 0x102, 1 };
+    memcpy(draw, state, sizeof state);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "VGT_INDX_OFFSET"));
+    state[1] = 0x2A5;
+    memcpy(draw, state, sizeof state);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "VGT_MULTI_PRIM_IB_RESET_EN"));
     static const uint32_t unused[] = { 0xC0026900, 0x1B3, 2, 2, 0xC0016900, 0x1C5, 4 };
     const uint32_t final = extended + sizeof unused / 4;
     memcpy(g_data + (DCB - DATA) + 8, &final, 4);
