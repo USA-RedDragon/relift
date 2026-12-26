@@ -149,6 +149,7 @@ const STANDALONE: &[&str] = &[
     "relift-amiga-tools",
     "relift-zx-formats",
     "relift-zx-tools",
+    "relift-dreamcast-analyze",
     "relift-genesis-analyze",
     "relift-discover",
     "relift-genesis-formats",
@@ -2016,6 +2017,13 @@ const CHARTERS: &[Charter] = &[
             "sha2",
         ],
         dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-dreamcast-analyze",
+        why: "build-time Dreamcast boot ROM code discovery: SH-4 code from the reset vector over abstract values of the lifted IR, the code the ROM copies to RAM recovered by running its writers, the device registers it touches and the GD-ROM SPI 0x71 reply trace",
+        normal: &["relift-cpu-sh", "relift-discover", "relift-ir"],
+        dev: &["relift-dreamcast-formats"],
         build: NONE,
     },
     Charter {

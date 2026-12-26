@@ -3251,6 +3251,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-dreamcast-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-sh",
+ "relift-discover",
+ "relift-dreamcast-formats",
+ "relift-ir",
+]
+
+[[package]]
 name = "relift-dreamcast-formats"
 version = "0.0.0"
 dependencies = [

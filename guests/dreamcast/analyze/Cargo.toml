@@ -1,0 +1,25 @@
+[package]
+name = "relift-dreamcast-analyze"
+description = "Build-time Dreamcast boot ROM code discovery: SH-4 code from the reset vector over abstract values of the lifted IR, the code the ROM copies to RAM recovered by running its writers, the device registers it touches and what it does with the GD-ROM reply to SPI 0x71"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lib]
+doctest = false
+
+[dependencies]
+relift-cpu-sh = { workspace = true }
+relift-discover = { workspace = true }
+relift-ir = { workspace = true }
+
+[dev-dependencies]
+relift-dreamcast-formats = { workspace = true }
+
+[lints]
+workspace = true

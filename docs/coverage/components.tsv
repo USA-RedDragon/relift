@@ -134,6 +134,7 @@ guests/android/formats	android	Native ABIs
 guests/atarist/analyze	-		function discovery tool for lifting, no platform part
 guests/atarist/formats	atarist	Boot, file system and program formats	
 guests/atarist/tools	-		command line tool over the formats crate
+guests/dreamcast/analyze	-		boot ROM code discovery tool for lifting, no platform part
 guests/dreamcast/formats	-		disc and boot readers: GDI, CUE, CHD, ISO 9660, IP.BIN and ELF; no spec table measures them
 guests/esp32/formats	esp32	Firmware images	
 guests/esp32/tools	-		command line tool over the formats crate
