@@ -1,0 +1,259 @@
+/**
+ * @file cpu.c
+ * @brief The BBC machine on the device scheduler and the 6502 layer (cpu.h).
+ */
+#include "cpu.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+uint8_t rl_bbc_code_bank(const rl_bbc_machine *m, uint16_t pc)
+{
+    if (pc < 0x8000u)
+        return RL_BBC_BANK_RAM;
+    if (pc < 0xC000u) {
+        if (m->cfg.model != RL_BBC_B && m->ram_page && pc < (m->cfg.model == RL_BBC_MASTER ? 0x9000u : 0xB000u))
+            return RL_BBC_BANK_RAM;
+        return (uint8_t)(RL_BBC_BANK_SLOT0 + m->romsel);
+    }
+    if (m->cfg.model == RL_BBC_MASTER && (m->acccon & RL_BBC_ACC_Y) && pc < 0xE000u)
+        return RL_BBC_BANK_RAM;
+    return RL_BBC_BANK_MOS;
+}
+
+static uint64_t now_cycle(const rl_bbc_cpu *h) { return rl_sched_cycles(h->cpu); }
+
+static void repost(rl_bbc_cpu *h)
+{
+    uint64_t clock = now_cycle(h);
+    uint64_t next = rl_bbc_next_event(h->m, clock);
+    if (next == RL_BBC_NEVER) {
+        rl_sched_cancel(h->sched, &h->wake);
+        return;
+    }
+    uint64_t at = next + 1u;
+    if (at > clock + RL_BBC_CPU_HORIZON)
+        at = clock + RL_BBC_CPU_HORIZON;
+    if (at <= clock)
+        at = clock + 1u;
+    rl_sched_post(h->sched, &h->wake, at);
+}
+
+static void wake(rl_sched *s, rl_event *e, uint64_t when)
+{
+    (void)s;
+    (void)when;
+    rl_bbc_cpu *h = e->opaque;
+    h->wakes++;
+    rl_bbc_run_to(h->m, now_cycle(h));
+}
+
+static uint64_t dev_read(rl_device *d, uint64_t addr, uint32_t size, uint64_t now)
+{
+    (void)now;
+    rl_bbc_cpu *h = d->opaque;
+    uint64_t v = 0;
+    for (uint32_t i = 0; i < size; i++) {
+        uint16_t a = (uint16_t)(addr + i);
+        v |= (uint64_t)rl_bbc_read(h->m, a, now_cycle(h)) << (8 * i);
+        if (h->m->stretch)
+            rl_sched_stall(h->cpu, h->m->stretch);
+        if (a >= 0xFC00u && a <= 0xFEFFu)
+            repost(h);
+    }
+    return v;
+}
+
+static void dev_write(rl_device *d, uint64_t addr, uint32_t size, uint64_t value, uint64_t now)
+{
+    (void)now;
+    rl_bbc_cpu *h = d->opaque;
+    for (uint32_t i = 0; i < size; i++) {
+        uint16_t a = (uint16_t)(addr + i);
+        rl_bbc_write(h->m, a, (uint8_t)(value >> (8 * i)), now_cycle(h));
+        if (h->m->stretch)
+            rl_sched_stall(h->cpu, h->m->stretch);
+        if (a >= 0xFC00u && a <= 0xFEFFu)
+            repost(h);
+    }
+}
+
+static uint64_t dev_peek(rl_device *d, uint64_t addr, uint32_t size, uint64_t now)
+{
+    (void)now;
+    rl_bbc_cpu *h = d->opaque;
+    uint64_t v = 0;
+    for (uint32_t i = 0; i < size; i++)
+        v |= (uint64_t)rl_bbc_peek(h->m, (uint16_t)(addr + i)) << (8 * i);
+    return v;
+}
+
+static uint8_t pending(void *opaque)
+{
+    rl_bbc_cpu *h = opaque;
+    return (uint8_t)((h->m->irq ? RL_MOS6502_PEND_IRQ : 0u) | (h->m->nmi_pending ? RL_MOS6502_PEND_NMI : 0u) |
+                     (h->reset ? RL_MOS6502_PEND_RESET : 0u));
+}
+
+static void ack(void *opaque, uint32_t bit)
+{
+    rl_bbc_cpu *h = opaque;
+    if (bit == RL_MOS6502_PEND_NMI) {
+        rl_bbc_take_nmi(h->m);
+    } else if (bit == RL_MOS6502_PEND_RESET) {
+        h->reset = false;
+        rl_sched_lower(h->sched, RL_MOS6502_LINE_RESET);
+        rl_bbc_break(h->m, now_cycle(h));
+    }
+}
+
+static rl_bbc_cpu *cpu_of(rl_ctx *c)
+{
+    struct rl_thread *t = rl_common(c)->thread;
+    return t ? t->guest : NULL;
+}
+
+static uint64_t irq_hook(rl_ctx *c, uint8_t *mem, uint64_t next)
+{
+    rl_bbc_cpu *h = cpu_of(c);
+    rl_sched_run(h->cpu);
+    rl_bbc_run_to(h->m, now_cycle(h));
+    repost(h);
+    return rl_mos6502_irq_hook()(c, mem, next);
+}
+
+static int code_cmp(const void *a, const void *b)
+{
+    const rl_bbc_code *x = a, *y = b;
+    if (x->bank != y->bank)
+        return x->bank < y->bank ? -1 : 1;
+    return x->addr < y->addr ? -1 : x->addr > y->addr;
+}
+
+rl_fn rl_bbc_cpu_find(rl_bbc_cpu *h, uint64_t pc)
+{
+    if (pc > 0xFFFFu)
+        return NULL;
+    rl_bbc_code key = {rl_bbc_code_bank(h->m, (uint16_t)pc), (uint16_t)pc, NULL};
+    const rl_bbc_code *f = bsearch(&key, h->code, h->code_count, sizeof *h->code, code_cmp);
+    return f ? f->fn : NULL;
+}
+
+static rl_fn lookup(rl_bbc_cpu *h, rl_ctx *c, uint64_t pc)
+{
+    h->dispatches++;
+    if (pc <= 0xFFFFu)
+        rl_bbc_set_pc(h->m, (uint16_t)pc);
+    rl_fn f = rl_bbc_cpu_find(h, pc);
+    if (f)
+        return f;
+    if (pc > 0xFFFFu || rl_bbc_code_bank(h->m, (uint16_t)pc) == RL_BBC_BANK_RAM)
+        return rl_dispatch_find_ctx(c, pc);
+    return NULL;
+}
+
+static uint64_t miss(rl_ctx *c, uint8_t *mem)
+{
+    rl_bbc_cpu *h = cpu_of(c);
+    rl_fn f = h ? lookup(h, c, c->pc) : NULL;
+    if (f)
+        RL_MUSTTAIL return f(c, mem);
+    return (uint64_t)rl_core_miss(c, mem, c->pc, 0);
+}
+
+int rl_bbc_cpu_init(rl_bbc_cpu *h, rl_bbc_machine *m, const rl_bbc_config *cfg, const rl_unit *const *units,
+                    uint32_t unit_count, const rl_bbc_code *code, size_t code_count)
+{
+    memset(h, 0, sizeof *h);
+    h->m = m;
+    h->guest = (rl_guest_desc){.name = "bbc", .page_size = 0x1000, .address_bits = 26, .tick_hz = 2000000,
+                               .tick_hz_denominator = 1};
+    if (rl_core_init(&h->guest, rl_mos6502_cpu()) != 0)
+        return -1;
+    rl_units_reset();
+    if (unit_count && rl_units_register(units, unit_count) != 0)
+        return -1;
+    h->code = malloc((code_count ? code_count : 1) * sizeof *h->code);
+    h->sched = rl_sched_create(NULL);
+    h->thread = rl_thread_alloc();
+    if (!h->code || !h->sched || !h->thread)
+        goto fail;
+    rl_bbc_config c = *cfg;
+    c.sched = h->sched;
+    if (!rl_bbc_power_on(m, &c))
+        goto fail;
+    h->win = m->ram;
+    if (code_count)
+        memcpy(h->code, code, code_count * sizeof *code);
+    h->code_count = code_count;
+    qsort(h->code, code_count, sizeof *h->code, code_cmp);
+    h->thread->guest = h;
+    h->ctx = h->thread->ctx;
+    h->cpu = rl_sched_add_cpu(h->sched, 1);
+    h->ints = (rl_mos6502_ints){.opaque = h, .pending = pending, .ack = ack};
+    if (!h->cpu || rl_mos6502_attach(h->cpu, h->thread, &h->ints) != 0)
+        goto fail;
+    rl_sched_set_irq(h->cpu, irq_hook);
+    h->dev = (rl_device){.name = "bbc", .read = dev_read, .write = dev_write, .opaque = h, .line = RL_LINE_NONE,
+                         .peek = dev_peek};
+    if (rl_sched_add_device(h->sched, &h->dev) != 0 || rl_sched_map(h->sched, 0, 0x10000, &h->dev, 0) != 0)
+        goto fail;
+    h->wake = (rl_event){.fire = wake, .opaque = h};
+    rl_mos6502_set_miss(miss);
+    rl_dispatch_view(h->ctx);
+    return 0;
+fail:
+    rl_bbc_cpu_free(h);
+    return -1;
+}
+
+int rl_bbc_cpu_run(rl_bbc_cpu *h, uint64_t pc)
+{
+    rl_ctx *c = h->ctx;
+    rl_thread_bind(h->thread);
+    rl_mos6502_set_miss(miss);
+    rl_sched_run(h->cpu);
+    repost(h);
+    for (;;) {
+        c->pc = pc;
+        rl_fn fn = lookup(h, c, pc);
+        int r = fn ? (int)fn(c, h->win) : rl_core_miss(c, h->win, pc, 0);
+        rl_pending *p = &rl_common(c)->pend;
+        if (r == RL_OK || p->kind != RL_PEND_REDIRECT)
+            return r;
+        pc = p->pc;
+        p->kind = RL_PEND_NONE;
+        p->sp = RL_SP_NONE;
+    }
+}
+
+uint64_t rl_bbc_cpu_now(const rl_bbc_cpu *h) { return now_cycle(h); }
+
+void rl_bbc_cpu_changed(rl_bbc_cpu *h)
+{
+    rl_bbc_run_to(h->m, now_cycle(h));
+    rl_sched_break(h->cpu);
+    repost(h);
+}
+
+void rl_bbc_cpu_reset(rl_bbc_cpu *h)
+{
+    if (!h->reset) {
+        h->reset = true;
+        rl_sched_raise(h->sched, RL_MOS6502_LINE_RESET);
+    }
+    repost(h);
+}
+
+void rl_bbc_cpu_free(rl_bbc_cpu *h)
+{
+    rl_mos6502_set_miss(NULL);
+    if (h->sched)
+        rl_sched_destroy(h->sched);
+    if (h->thread)
+        rl_thread_free(h->thread);
+    if (h->m)
+        rl_bbc_power_off(h->m);
+    free(h->code);
+    memset(h, 0, sizeof *h);
+}
