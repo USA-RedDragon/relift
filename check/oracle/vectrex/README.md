@@ -90,6 +90,37 @@ Where MAME and vectrexy disagree (all analog inputs 12.75 clocks late and
 /BLANK immediate against ramp up 5 / down 10, X 6, blank delayed), no
 published scope measurement was found, so MAME is the oracle.
 
+## Corner gaps
+
+`corners.py` runs a box and a triangle (the lane's PNG demo program) as a VIA write stream (ACR $18,
+PCR via CA2 /ZERO and CB2 /BLANK, PB mux and S/H, PB7 /RAMP, port A DAC) through both steppers:
+
+    python3 -I check/oracle/vectrex/corners.py <build dir>/bin
+
+Stream `early` asserts /BLANK 2 clocks after /RAMP is released; stream `late` keeps /BLANK released
+14 clocks after it, past the 12.75 clock analog delay, which is how the executive's Draw_VL sequences
+a line (the ramp is still running in the analog circuit when the software releases it, so the beam
+must stay lit until the delay has passed; see the programming notes cited above). Gap is the
+distance from one lit line's end to the next one's start; fraction is of the screen width
+(606,000 beam units).
+
+| joint | early MAME | early relift | late MAME | late relift |
+|---|---|---|---|---|
+| box (sq,-sy) | 21928 (0.0361) | 21930 (0.0361) | 0 | 0 |
+| box (sq,sy) | 21928 (0.0361) | 21930 (0.0361) | 0 | 0 |
+| box (-sq,sy) | 21745 (0.0358) | 21747 (0.0358) | 0 | 0 |
+| box closing at the start | 21564 (0.0355) | 21565 (0.0355) | 511 (0.0008) | 511 (0.0008) |
+| tri 1 | 21563 (0.0355) | 21564 (0.0355) | 0 | 0 |
+| tri 2 | 23448 (0.0386) | 23450 (0.0386) | 0 | 0 |
+| tri 3 | 25747 (0.0424) | 25750 (0.0424) | 0 | 0 |
+| tri 4 | 25848 (0.0425) | 25851 (0.0425) | 0 | 0 |
+| tri end vs its first point | 8388 (0.0138) | 8393 (0.0138) | 656 (0.0011) | 653 (0.0011) |
+
+MAME and relift agree within 3 units (0.000005 of the width) in both streams. Early /BLANK leaves
+every corner open by the ramp's 10.75 unblanked-clock overrun (about 0.036 of the width) in MAME
+exactly as in relift; late /BLANK closes every joint in both. The residual closing gaps are the demo's
+own integer velocity rounding.
+
 ## Screen edge
 
 `beam.h` carries `VECTREX_SCREEN_HALF_W` (303826) and `VECTREX_SCREEN_HALF_H`

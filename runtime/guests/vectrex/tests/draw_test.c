@@ -107,6 +107,63 @@ TEST(vectrex_draw_lines_run_edge_to_edge_by_the_screen_constants)
     end();
 }
 
+static void pixel_of(int32_t x, int32_t y, double *px, double *py)
+{
+    *px = ((double)x / VECTREX_SCREEN_HALF_W + 1.0) * 0.5 * FW;
+    *py = (1.0 - (double)y / VECTREX_SCREEN_HALF_H) * 0.5 * FH;
+}
+
+static int unlit_samples(const vectrex_segment *s, uint32_t radius)
+{
+    double ax, ay, bx, by;
+    pixel_of(s->x0, s->y0, &ax, &ay);
+    pixel_of(s->x1, s->y1, &bx, &by);
+    int bad = 0;
+    for (int i = 0; i <= 400; i++) {
+        double t = i / 400.0;
+        int px = (int)(ax + (bx - ax) * t), py = (int)(ay + (by - ay) * t);
+        int lit = 0;
+        for (int oy = -(int)radius; oy <= (int)radius; oy++)
+            for (int ox = -(int)radius; ox <= (int)radius; ox++) {
+                int qx = px + ox, qy = py + oy;
+                if (qx >= 0 && qy >= 0 && qx < (int)FW && qy < (int)FH && at(g_rgb, (uint32_t)qx, (uint32_t)qy) > 60)
+                    lit = 1;
+            }
+        if (!lit)
+            bad++;
+    }
+    return bad;
+}
+
+TEST(vectrex_draw_segments_sharing_an_endpoint_leave_no_unlit_pixel_between)
+{
+    begin();
+    vectrex_segment box[4] = {
+        seg(-90000, -120000, 90000, -120000, 127, 0, 100),
+        seg(90000, -120000, 90000, 120000, 127, 100, 200),
+        seg(90000, 120000, -90000, 120000, 127, 200, 300),
+        seg(-90000, 120000, -90000, -120000, 127, 300, 400),
+    };
+    vectrex_draw_render(&g_d, VECTREX_STYLE_SHARP, box, 4, 400, 400, g_rgb);
+    for (int i = 0; i < 4; i++)
+        CHECK_EQ(unlit_samples(&box[i], 0), 0);
+    for (int i = 0; i < 4; i++) {
+        double cx, cy;
+        pixel_of(box[i].x1, box[i].y1, &cx, &cy);
+        CHECK(at(g_rgb, (uint32_t)cx, (uint32_t)cy) > 60);
+    }
+
+    vectrex_segment tri[3] = {
+        seg(0, 60000, 60000, -90000, 127, 0, 100),
+        seg(60000, -90000, -60000, -90000, 127, 100, 200),
+        seg(-60000, -90000, 0, 60000, 127, 200, 300),
+    };
+    vectrex_draw_render(&g_d, VECTREX_STYLE_SHARP, tri, 3, 300, 300, g_rgb);
+    for (int i = 0; i < 3; i++)
+        CHECK_EQ(unlit_samples(&tri[i], 0), 0);
+    end();
+}
+
 TEST(vectrex_draw_brightness_is_the_beams_z_level)
 {
     begin();

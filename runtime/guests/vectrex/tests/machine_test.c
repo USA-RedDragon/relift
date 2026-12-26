@@ -202,6 +202,39 @@ TEST(blank_acts_at_once_and_unblank_starts_a_segment_mid_line)
     CHECK_EQ(s->x1, 16 * 17 * 50);
 }
 
+static void corner_pair(uint64_t blank_after_ramp_off, int32_t *gap_x)
+{
+    boot();
+    wr(PCR, 0xCE, 5);
+    set_brightness(10, 0x40);
+    wr(PCR, 0xEE, 18);
+    set_vel(20, 16, 0);
+    ramp(40, 60);
+    wr(PCR, 0xCE, 60 + blank_after_ramp_off);
+    wr(ORB, 0x80, 130);
+    wr(ORA, 0, 131);
+    wr(ORB, 0x81, 132);
+    wr(PCR, 0xEE, 150);
+    wr(ORB, 0x80, 151);
+    wr(ORA, 0, 152);
+    wr(ORB, 0x81, 153);
+    wr(ORA, (uint8_t)-16, 154);
+    wr(ORB, 0x01, 160);
+    wr(ORB, 0x81, 180);
+    vectrex_catch_up(&m, 400);
+    CHECK_EQ(moving_count(), 2u);
+    *gap_x = segs[moving(1)].x0 - segs[moving(0)].x1;
+}
+
+TEST(a_line_blanked_before_the_ramp_delay_ends_stops_short_of_the_corner)
+{
+    int32_t early, late;
+    corner_pair(2, &early);
+    corner_pair(14, &late);
+    CHECK(early > 16 * 17 * 9 && early < 16 * 17 * 11);
+    CHECK_EQ(late, 0);
+}
+
 TEST(brightness_zero_and_negative_levels_hide_the_beam)
 {
     boot();
