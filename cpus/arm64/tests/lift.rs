@@ -763,3 +763,32 @@ fn estimates_and_steps_flush_under_fz() {
     let (s, _) = run_fp(0x4e23fc41, &[(2, 1), (3, 0x7f80_0000)], 0);
     assert_eq!(s1(&s), 0xff80_0000);
 }
+
+#[test]
+fn rmif_rotates_and_sets_only_the_masked_flags() {
+    for value in [0x8421_c639_5af0_1e2du64, 1, 1 << 63, u64::MAX, 0] {
+        for shift in 0..64u32 {
+            for mask in 0..16u32 {
+                for old in [0u32, 0b1111, 0b1010] {
+                    let mut s = state();
+                    setx(&mut s, 7, value);
+                    for (bit, r) in [(3, N), (2, Z), (1, C), (0, V)] {
+                        s.regs[r.index()] = u128::from(old >> bit & 1);
+                    }
+                    step(
+                        0xba00_0400 | (shift << 15) | (7 << 5) | mask,
+                        &mut s,
+                        &mut mem(),
+                    );
+                    let new = value.rotate_right(shift) as u32 & 0xf;
+                    let want = (new & mask) | (old & !mask);
+                    assert_eq!(
+                        flags(&s),
+                        [3, 2, 1, 0].map(|bit| u128::from(want >> bit & 1)),
+                        "value {value:#x} shift {shift} mask {mask:#x} old {old:#x}"
+                    );
+                }
+            }
+        }
+    }
+}

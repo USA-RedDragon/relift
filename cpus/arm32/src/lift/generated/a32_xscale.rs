@@ -36113,630 +36113,311 @@ pub(super) fn TINSR_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
 
 /// `TEXTRC_A1`.
 ///
-/// Split on the word bits `0x00c00007`.
-///
 /// Cut: ConditionPassed, PSTATE.NZCV, WMMX.
 pub(super) fn TEXTRC_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::TEXTRC_A1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    match word & 0x00c00007 {
-        0x00000000 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 0, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00000001 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 4, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00000002 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 8, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00000003 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 12, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00000004 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 16, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00000005 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 20, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00000006 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 24, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00000007 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 28, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00400000 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 4, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00400001 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 12, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00400002 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 20, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00400003 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 28, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00400004 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 4, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00400005 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 12, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00400006 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 20, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00400007 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 28, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00800000 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 12, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00800001 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 28, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00800002 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 12, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00800003 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 28, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00800004 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 12, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00800005 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 28, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00800006 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 12, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00800007 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 28, Width::new(4));
-            let v3 = b.konst(Width::new(28), 0x0);
-            let v4 = b.concat(v2, v3);
-            let v5 = b.extract(v4, 31, Width::new(1));
-            st.set(b, regs::N, v5, None);
-            let v6 = b.extract(v4, 30, Width::new(1));
-            st.set(b, regs::Z, v6, None);
-            let v7 = b.extract(v4, 29, Width::new(1));
-            st.set(b, regs::C, v7, None);
-            let v8 = b.extract(v4, 28, Width::new(1));
-            st.set(b, regs::V, v8, None);
-            Ok(())
-        }
-        0x00c00000 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00c00001 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00c00002 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00c00003 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00c00004 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00c00005 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00c00006 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00c00007 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        _ => unreachable!(),
+    let s1: u128 = (w >> 22) & 0x3;
+    let s2: u128 = (w >> 0) & 0x7;
+    st.cond_guard(b, ((w >> 28) & 0xf));
+    let s3: bool = s1 == 0x3u128;
+    if s3 {
+        return Err(LiftError::Undefined(ENC));
     }
+    let s4: bool = !s3;
+    let s5: i128 = s1 as i128;
+    let s6: i128 = rt::pow2(s5);
+    let s7: i128 = (8i128).wrapping_mul(s6);
+    let s8: i128 = s2 as i128;
+    let s9: i128 = rt::fdiv((64i128), s7);
+    let s10: i128 = rt::fmod(s8, s9);
+    let s11: i128 = s10.wrapping_add((1i128));
+    let s12: i128 = s11.wrapping_mul(s7);
+    let s13: i128 = rt::fdiv(s12, (8i128));
+    let s14: i128 = s13.wrapping_sub((1i128));
+    let v15 = st.wc_read(b, 3);
+    let s18: i128 = (4i128).wrapping_mul(s14);
+    let v23 = b.konst(Width::new(128), (s18) as u128);
+    let v24 = b.bin(BinOp::LShr, v15, v23);
+    let v25 = b.extract(v24, 0, Width::new(4));
+    let v26 = b.konst(Width::new(28), 0x0);
+    let v27 = b.concat(v25, v26);
+    let v28 = b.extract(v27, 31, Width::new(1));
+    if s4 {
+        st.set(b, regs::N, v28, None);
+    }
+    let v29 = b.extract(v27, 30, Width::new(1));
+    if s4 {
+        st.set(b, regs::Z, v29, None);
+    }
+    let v30 = b.extract(v27, 29, Width::new(1));
+    if s4 {
+        st.set(b, regs::C, v30, None);
+    }
+    let v31 = b.extract(v27, 28, Width::new(1));
+    if s4 {
+        st.set(b, regs::V, v31, None);
+    }
+    Ok(())
 }
 
 /// `TANDC_A1`.
-///
-/// Split on the word bits `0x00c00000`.
 ///
 /// Cut: ConditionPassed, PSTATE.NZCV, WMMX.
 pub(super) fn TANDC_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::TANDC_A1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    match word & 0x00c00000 {
-        0x00000000 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 0, Width::new(4));
-            let v3 = b.konst(Width::new(4), 0xf);
-            let v4 = b.bin(BinOp::And, v3, v2);
-            let v5 = b.extract(v1, 4, Width::new(4));
-            let v6 = b.bin(BinOp::And, v4, v5);
-            let v7 = b.extract(v1, 8, Width::new(4));
-            let v8 = b.bin(BinOp::And, v6, v7);
-            let v9 = b.extract(v1, 12, Width::new(4));
-            let v10 = b.bin(BinOp::And, v8, v9);
-            let v11 = b.extract(v1, 16, Width::new(4));
-            let v12 = b.bin(BinOp::And, v10, v11);
-            let v13 = b.extract(v1, 20, Width::new(4));
-            let v14 = b.bin(BinOp::And, v12, v13);
-            let v15 = b.extract(v1, 24, Width::new(4));
-            let v16 = b.bin(BinOp::And, v14, v15);
-            let v17 = b.extract(v1, 28, Width::new(4));
-            let v18 = b.bin(BinOp::And, v16, v17);
-            let v19 = b.konst(Width::new(28), 0x0);
-            let v20 = b.concat(v18, v19);
-            let v21 = b.extract(v20, 31, Width::new(1));
-            st.set(b, regs::N, v21, None);
-            let v22 = b.extract(v20, 30, Width::new(1));
-            st.set(b, regs::Z, v22, None);
-            let v23 = b.extract(v20, 29, Width::new(1));
-            st.set(b, regs::C, v23, None);
-            let v24 = b.extract(v20, 28, Width::new(1));
-            st.set(b, regs::V, v24, None);
-            Ok(())
-        }
-        0x00400000 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 4, Width::new(4));
-            let v3 = b.konst(Width::new(4), 0xf);
-            let v4 = b.bin(BinOp::And, v3, v2);
-            let v5 = b.extract(v1, 12, Width::new(4));
-            let v6 = b.bin(BinOp::And, v4, v5);
-            let v7 = b.extract(v1, 20, Width::new(4));
-            let v8 = b.bin(BinOp::And, v6, v7);
-            let v9 = b.extract(v1, 28, Width::new(4));
-            let v10 = b.bin(BinOp::And, v8, v9);
-            let v11 = b.konst(Width::new(28), 0x0);
-            let v12 = b.concat(v10, v11);
-            let v13 = b.extract(v12, 31, Width::new(1));
-            st.set(b, regs::N, v13, None);
-            let v14 = b.extract(v12, 30, Width::new(1));
-            st.set(b, regs::Z, v14, None);
-            let v15 = b.extract(v12, 29, Width::new(1));
-            st.set(b, regs::C, v15, None);
-            let v16 = b.extract(v12, 28, Width::new(1));
-            st.set(b, regs::V, v16, None);
-            Ok(())
-        }
-        0x00800000 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 12, Width::new(4));
-            let v3 = b.konst(Width::new(4), 0xf);
-            let v4 = b.bin(BinOp::And, v3, v2);
-            let v5 = b.extract(v1, 28, Width::new(4));
-            let v6 = b.bin(BinOp::And, v4, v5);
-            let v7 = b.konst(Width::new(28), 0x0);
-            let v8 = b.concat(v6, v7);
-            let v9 = b.extract(v8, 31, Width::new(1));
-            st.set(b, regs::N, v9, None);
-            let v10 = b.extract(v8, 30, Width::new(1));
-            st.set(b, regs::Z, v10, None);
-            let v11 = b.extract(v8, 29, Width::new(1));
-            st.set(b, regs::C, v11, None);
-            let v12 = b.extract(v8, 28, Width::new(1));
-            st.set(b, regs::V, v12, None);
-            Ok(())
-        }
-        0x00c00000 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        _ => unreachable!(),
+    let s1: u128 = (w >> 22) & 0x3;
+    st.cond_guard(b, ((w >> 28) & 0xf));
+    let s2: bool = s1 == 0x3u128;
+    if s2 {
+        return Err(LiftError::Undefined(ENC));
     }
+    let s3: bool = !s2;
+    let s4: i128 = s1 as i128;
+    let s5: i128 = rt::pow2(s4);
+    let s6: i128 = (8i128).wrapping_mul(s5);
+    let v7 = st.wc_read(b, 3);
+    let s8: i128 = (0i128).wrapping_mul(s6);
+    let s9: bool = s8 < (64i128);
+    let s11: i128 = (1i128).wrapping_mul(s6);
+    let s12: i128 = rt::fdiv(s11, (8i128));
+    let s13: i128 = s12.wrapping_sub((1i128));
+    let s16: i128 = (4i128).wrapping_mul(s13);
+    let v21 = b.konst(Width::new(128), (s16) as u128);
+    let v22 = b.bin(BinOp::LShr, v7, v21);
+    let v23 = b.extract(v22, 0, Width::new(4));
+    let v24 = b.konst(Width::new(4), 0xf);
+    let v25 = b.bin(BinOp::And, v24, v23);
+    let v28 = b.konst(Width::new(4), 0xf);
+    let v29 = if s9 { v25 } else { v28 };
+    let s30: i128 = (1i128).wrapping_mul(s6);
+    let s31: bool = s30 < (64i128);
+    let s33: i128 = (2i128).wrapping_mul(s6);
+    let s34: i128 = rt::fdiv(s33, (8i128));
+    let s35: i128 = s34.wrapping_sub((1i128));
+    let s38: i128 = (4i128).wrapping_mul(s35);
+    let v43 = b.konst(Width::new(128), (s38) as u128);
+    let v44 = b.bin(BinOp::LShr, v7, v43);
+    let v45 = b.extract(v44, 0, Width::new(4));
+    let v46 = b.bin(BinOp::And, v29, v45);
+    let v49 = if s31 { v46 } else { v29 };
+    let s50: i128 = (2i128).wrapping_mul(s6);
+    let s51: bool = s50 < (64i128);
+    let s53: i128 = (3i128).wrapping_mul(s6);
+    let s54: i128 = rt::fdiv(s53, (8i128));
+    let s55: i128 = s54.wrapping_sub((1i128));
+    let s58: i128 = (4i128).wrapping_mul(s55);
+    let v63 = b.konst(Width::new(128), (s58) as u128);
+    let v64 = b.bin(BinOp::LShr, v7, v63);
+    let v65 = b.extract(v64, 0, Width::new(4));
+    let v66 = b.bin(BinOp::And, v49, v65);
+    let v69 = if s51 { v66 } else { v49 };
+    let s70: i128 = (3i128).wrapping_mul(s6);
+    let s71: bool = s70 < (64i128);
+    let s73: i128 = (4i128).wrapping_mul(s6);
+    let s74: i128 = rt::fdiv(s73, (8i128));
+    let s75: i128 = s74.wrapping_sub((1i128));
+    let s78: i128 = (4i128).wrapping_mul(s75);
+    let v83 = b.konst(Width::new(128), (s78) as u128);
+    let v84 = b.bin(BinOp::LShr, v7, v83);
+    let v85 = b.extract(v84, 0, Width::new(4));
+    let v86 = b.bin(BinOp::And, v69, v85);
+    let v89 = if s71 { v86 } else { v69 };
+    let s90: i128 = (4i128).wrapping_mul(s6);
+    let s91: bool = s90 < (64i128);
+    let s93: i128 = (5i128).wrapping_mul(s6);
+    let s94: i128 = rt::fdiv(s93, (8i128));
+    let s95: i128 = s94.wrapping_sub((1i128));
+    let s98: i128 = (4i128).wrapping_mul(s95);
+    let v103 = b.konst(Width::new(128), (s98) as u128);
+    let v104 = b.bin(BinOp::LShr, v7, v103);
+    let v105 = b.extract(v104, 0, Width::new(4));
+    let v106 = b.bin(BinOp::And, v89, v105);
+    let v109 = if s91 { v106 } else { v89 };
+    let s110: i128 = (5i128).wrapping_mul(s6);
+    let s111: bool = s110 < (64i128);
+    let s113: i128 = (6i128).wrapping_mul(s6);
+    let s114: i128 = rt::fdiv(s113, (8i128));
+    let s115: i128 = s114.wrapping_sub((1i128));
+    let s118: i128 = (4i128).wrapping_mul(s115);
+    let v123 = b.konst(Width::new(128), (s118) as u128);
+    let v124 = b.bin(BinOp::LShr, v7, v123);
+    let v125 = b.extract(v124, 0, Width::new(4));
+    let v126 = b.bin(BinOp::And, v109, v125);
+    let v129 = if s111 { v126 } else { v109 };
+    let s130: i128 = (6i128).wrapping_mul(s6);
+    let s131: bool = s130 < (64i128);
+    let s133: i128 = (7i128).wrapping_mul(s6);
+    let s134: i128 = rt::fdiv(s133, (8i128));
+    let s135: i128 = s134.wrapping_sub((1i128));
+    let s138: i128 = (4i128).wrapping_mul(s135);
+    let v143 = b.konst(Width::new(128), (s138) as u128);
+    let v144 = b.bin(BinOp::LShr, v7, v143);
+    let v145 = b.extract(v144, 0, Width::new(4));
+    let v146 = b.bin(BinOp::And, v129, v145);
+    let v149 = if s131 { v146 } else { v129 };
+    let s150: i128 = (7i128).wrapping_mul(s6);
+    let s151: bool = s150 < (64i128);
+    let s153: i128 = (8i128).wrapping_mul(s6);
+    let s154: i128 = rt::fdiv(s153, (8i128));
+    let s155: i128 = s154.wrapping_sub((1i128));
+    let s158: i128 = (4i128).wrapping_mul(s155);
+    let v163 = b.konst(Width::new(128), (s158) as u128);
+    let v164 = b.bin(BinOp::LShr, v7, v163);
+    let v165 = b.extract(v164, 0, Width::new(4));
+    let v166 = b.bin(BinOp::And, v149, v165);
+    let v169 = if s151 { v166 } else { v149 };
+    let v170 = b.konst(Width::new(28), 0x0);
+    let v171 = b.concat(v169, v170);
+    let v172 = b.extract(v171, 31, Width::new(1));
+    if s3 {
+        st.set(b, regs::N, v172, None);
+    }
+    let v173 = b.extract(v171, 30, Width::new(1));
+    if s3 {
+        st.set(b, regs::Z, v173, None);
+    }
+    let v174 = b.extract(v171, 29, Width::new(1));
+    if s3 {
+        st.set(b, regs::C, v174, None);
+    }
+    let v175 = b.extract(v171, 28, Width::new(1));
+    if s3 {
+        st.set(b, regs::V, v175, None);
+    }
+    Ok(())
 }
 
 /// `TORC_A1`.
-///
-/// Split on the word bits `0x00c00000`.
 ///
 /// Cut: ConditionPassed, PSTATE.NZCV, WMMX.
 pub(super) fn TORC_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::TORC_A1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    match word & 0x00c00000 {
-        0x00000000 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 0, Width::new(4));
-            let v3 = b.konst(Width::new(4), 0x0);
-            let v4 = b.bin(BinOp::Or, v3, v2);
-            let v5 = b.extract(v1, 4, Width::new(4));
-            let v6 = b.bin(BinOp::Or, v4, v5);
-            let v7 = b.extract(v1, 8, Width::new(4));
-            let v8 = b.bin(BinOp::Or, v6, v7);
-            let v9 = b.extract(v1, 12, Width::new(4));
-            let v10 = b.bin(BinOp::Or, v8, v9);
-            let v11 = b.extract(v1, 16, Width::new(4));
-            let v12 = b.bin(BinOp::Or, v10, v11);
-            let v13 = b.extract(v1, 20, Width::new(4));
-            let v14 = b.bin(BinOp::Or, v12, v13);
-            let v15 = b.extract(v1, 24, Width::new(4));
-            let v16 = b.bin(BinOp::Or, v14, v15);
-            let v17 = b.extract(v1, 28, Width::new(4));
-            let v18 = b.bin(BinOp::Or, v16, v17);
-            let v19 = b.konst(Width::new(28), 0x0);
-            let v20 = b.concat(v18, v19);
-            let v21 = b.extract(v20, 31, Width::new(1));
-            st.set(b, regs::N, v21, None);
-            let v22 = b.extract(v20, 30, Width::new(1));
-            st.set(b, regs::Z, v22, None);
-            let v23 = b.extract(v20, 29, Width::new(1));
-            st.set(b, regs::C, v23, None);
-            let v24 = b.extract(v20, 28, Width::new(1));
-            st.set(b, regs::V, v24, None);
-            Ok(())
-        }
-        0x00400000 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 4, Width::new(4));
-            let v3 = b.konst(Width::new(4), 0x0);
-            let v4 = b.bin(BinOp::Or, v3, v2);
-            let v5 = b.extract(v1, 12, Width::new(4));
-            let v6 = b.bin(BinOp::Or, v4, v5);
-            let v7 = b.extract(v1, 20, Width::new(4));
-            let v8 = b.bin(BinOp::Or, v6, v7);
-            let v9 = b.extract(v1, 28, Width::new(4));
-            let v10 = b.bin(BinOp::Or, v8, v9);
-            let v11 = b.konst(Width::new(28), 0x0);
-            let v12 = b.concat(v10, v11);
-            let v13 = b.extract(v12, 31, Width::new(1));
-            st.set(b, regs::N, v13, None);
-            let v14 = b.extract(v12, 30, Width::new(1));
-            st.set(b, regs::Z, v14, None);
-            let v15 = b.extract(v12, 29, Width::new(1));
-            st.set(b, regs::C, v15, None);
-            let v16 = b.extract(v12, 28, Width::new(1));
-            st.set(b, regs::V, v16, None);
-            Ok(())
-        }
-        0x00800000 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let v1 = st.wc_read(b, 3);
-            let v2 = b.extract(v1, 12, Width::new(4));
-            let v3 = b.konst(Width::new(4), 0x0);
-            let v4 = b.bin(BinOp::Or, v3, v2);
-            let v5 = b.extract(v1, 28, Width::new(4));
-            let v6 = b.bin(BinOp::Or, v4, v5);
-            let v7 = b.konst(Width::new(28), 0x0);
-            let v8 = b.concat(v6, v7);
-            let v9 = b.extract(v8, 31, Width::new(1));
-            st.set(b, regs::N, v9, None);
-            let v10 = b.extract(v8, 30, Width::new(1));
-            st.set(b, regs::Z, v10, None);
-            let v11 = b.extract(v8, 29, Width::new(1));
-            st.set(b, regs::C, v11, None);
-            let v12 = b.extract(v8, 28, Width::new(1));
-            st.set(b, regs::V, v12, None);
-            Ok(())
-        }
-        0x00c00000 => {
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        _ => unreachable!(),
+    let s1: u128 = (w >> 22) & 0x3;
+    st.cond_guard(b, ((w >> 28) & 0xf));
+    let s2: bool = s1 == 0x3u128;
+    if s2 {
+        return Err(LiftError::Undefined(ENC));
     }
+    let s3: bool = !s2;
+    let s4: i128 = s1 as i128;
+    let s5: i128 = rt::pow2(s4);
+    let s6: i128 = (8i128).wrapping_mul(s5);
+    let v7 = st.wc_read(b, 3);
+    let s8: i128 = (0i128).wrapping_mul(s6);
+    let s9: bool = s8 < (64i128);
+    let s11: i128 = (1i128).wrapping_mul(s6);
+    let s12: i128 = rt::fdiv(s11, (8i128));
+    let s13: i128 = s12.wrapping_sub((1i128));
+    let s16: i128 = (4i128).wrapping_mul(s13);
+    let v21 = b.konst(Width::new(128), (s16) as u128);
+    let v22 = b.bin(BinOp::LShr, v7, v21);
+    let v23 = b.extract(v22, 0, Width::new(4));
+    let v24 = b.konst(Width::new(4), 0x0);
+    let v25 = b.bin(BinOp::Or, v24, v23);
+    let v28 = b.konst(Width::new(4), 0x0);
+    let v29 = if s9 { v25 } else { v28 };
+    let s30: i128 = (1i128).wrapping_mul(s6);
+    let s31: bool = s30 < (64i128);
+    let s33: i128 = (2i128).wrapping_mul(s6);
+    let s34: i128 = rt::fdiv(s33, (8i128));
+    let s35: i128 = s34.wrapping_sub((1i128));
+    let s38: i128 = (4i128).wrapping_mul(s35);
+    let v43 = b.konst(Width::new(128), (s38) as u128);
+    let v44 = b.bin(BinOp::LShr, v7, v43);
+    let v45 = b.extract(v44, 0, Width::new(4));
+    let v46 = b.bin(BinOp::Or, v29, v45);
+    let v49 = if s31 { v46 } else { v29 };
+    let s50: i128 = (2i128).wrapping_mul(s6);
+    let s51: bool = s50 < (64i128);
+    let s53: i128 = (3i128).wrapping_mul(s6);
+    let s54: i128 = rt::fdiv(s53, (8i128));
+    let s55: i128 = s54.wrapping_sub((1i128));
+    let s58: i128 = (4i128).wrapping_mul(s55);
+    let v63 = b.konst(Width::new(128), (s58) as u128);
+    let v64 = b.bin(BinOp::LShr, v7, v63);
+    let v65 = b.extract(v64, 0, Width::new(4));
+    let v66 = b.bin(BinOp::Or, v49, v65);
+    let v69 = if s51 { v66 } else { v49 };
+    let s70: i128 = (3i128).wrapping_mul(s6);
+    let s71: bool = s70 < (64i128);
+    let s73: i128 = (4i128).wrapping_mul(s6);
+    let s74: i128 = rt::fdiv(s73, (8i128));
+    let s75: i128 = s74.wrapping_sub((1i128));
+    let s78: i128 = (4i128).wrapping_mul(s75);
+    let v83 = b.konst(Width::new(128), (s78) as u128);
+    let v84 = b.bin(BinOp::LShr, v7, v83);
+    let v85 = b.extract(v84, 0, Width::new(4));
+    let v86 = b.bin(BinOp::Or, v69, v85);
+    let v89 = if s71 { v86 } else { v69 };
+    let s90: i128 = (4i128).wrapping_mul(s6);
+    let s91: bool = s90 < (64i128);
+    let s93: i128 = (5i128).wrapping_mul(s6);
+    let s94: i128 = rt::fdiv(s93, (8i128));
+    let s95: i128 = s94.wrapping_sub((1i128));
+    let s98: i128 = (4i128).wrapping_mul(s95);
+    let v103 = b.konst(Width::new(128), (s98) as u128);
+    let v104 = b.bin(BinOp::LShr, v7, v103);
+    let v105 = b.extract(v104, 0, Width::new(4));
+    let v106 = b.bin(BinOp::Or, v89, v105);
+    let v109 = if s91 { v106 } else { v89 };
+    let s110: i128 = (5i128).wrapping_mul(s6);
+    let s111: bool = s110 < (64i128);
+    let s113: i128 = (6i128).wrapping_mul(s6);
+    let s114: i128 = rt::fdiv(s113, (8i128));
+    let s115: i128 = s114.wrapping_sub((1i128));
+    let s118: i128 = (4i128).wrapping_mul(s115);
+    let v123 = b.konst(Width::new(128), (s118) as u128);
+    let v124 = b.bin(BinOp::LShr, v7, v123);
+    let v125 = b.extract(v124, 0, Width::new(4));
+    let v126 = b.bin(BinOp::Or, v109, v125);
+    let v129 = if s111 { v126 } else { v109 };
+    let s130: i128 = (6i128).wrapping_mul(s6);
+    let s131: bool = s130 < (64i128);
+    let s133: i128 = (7i128).wrapping_mul(s6);
+    let s134: i128 = rt::fdiv(s133, (8i128));
+    let s135: i128 = s134.wrapping_sub((1i128));
+    let s138: i128 = (4i128).wrapping_mul(s135);
+    let v143 = b.konst(Width::new(128), (s138) as u128);
+    let v144 = b.bin(BinOp::LShr, v7, v143);
+    let v145 = b.extract(v144, 0, Width::new(4));
+    let v146 = b.bin(BinOp::Or, v129, v145);
+    let v149 = if s131 { v146 } else { v129 };
+    let s150: i128 = (7i128).wrapping_mul(s6);
+    let s151: bool = s150 < (64i128);
+    let s153: i128 = (8i128).wrapping_mul(s6);
+    let s154: i128 = rt::fdiv(s153, (8i128));
+    let s155: i128 = s154.wrapping_sub((1i128));
+    let s158: i128 = (4i128).wrapping_mul(s155);
+    let v163 = b.konst(Width::new(128), (s158) as u128);
+    let v164 = b.bin(BinOp::LShr, v7, v163);
+    let v165 = b.extract(v164, 0, Width::new(4));
+    let v166 = b.bin(BinOp::Or, v149, v165);
+    let v169 = if s151 { v166 } else { v149 };
+    let v170 = b.konst(Width::new(28), 0x0);
+    let v171 = b.concat(v169, v170);
+    let v172 = b.extract(v171, 31, Width::new(1));
+    if s3 {
+        st.set(b, regs::N, v172, None);
+    }
+    let v173 = b.extract(v171, 30, Width::new(1));
+    if s3 {
+        st.set(b, regs::Z, v173, None);
+    }
+    let v174 = b.extract(v171, 29, Width::new(1));
+    if s3 {
+        st.set(b, regs::C, v174, None);
+    }
+    let v175 = b.extract(v171, 28, Width::new(1));
+    if s3 {
+        st.set(b, regs::V, v175, None);
+    }
+    Ok(())
 }
 
 /// `TEXTRM_A1`.

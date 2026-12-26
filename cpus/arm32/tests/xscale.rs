@@ -222,3 +222,40 @@ fn oracle_rules_from_qemu() {
     c.run(0xee41_2148);
     assert_eq!(c.get(regs::wr(2)), 0x7fff_7fff_0000_7fff, "WSRAHG by 17");
 }
+
+#[test]
+fn simd_flag_transfers_read_the_field_of_each_element() {
+    for casf in [0x8421_c639u32, 0xffff_ffff, 0, 0x7fff_ffff, 0x0000_0008] {
+        for size in 0..3u32 {
+            let bytes = 1usize << size;
+            let fields: Vec<u32> = (0..8 / bytes)
+                .map(|e| casf >> (4 * ((e + 1) * bytes - 1)) & 0xf)
+                .collect();
+            let and = fields.iter().fold(0xf, |a, f| a & f);
+            let or = fields.iter().fold(0, |a, f| a | f);
+            let mut cases = vec![(0xee13_f130, and), (0xee13_f150, or)];
+            for imm in 0..8usize {
+                cases.push((0xee13_f170 | imm as u32, fields[imm % fields.len()]));
+            }
+            for (word, want) in cases {
+                let mut c = Cpu::new();
+                c.put(regs::wc(2), u64::from(casf));
+                c.run(word | (size << 22));
+                let got = [regs::N, regs::Z, regs::C, regs::V]
+                    .iter()
+                    .fold(0, |a, &r| a << 1 | c.get(r) as u32);
+                assert_eq!(got, want, "{word:#x} size {size} wCASF {casf:#x}");
+            }
+        }
+    }
+    for word in [0xeed3_f130u32, 0xeed3_f150, 0xeed3_f170] {
+        assert!(matches!(
+            lift::lift_for(word, PC, false, Profile::Xscale),
+            Err(LiftError::Undefined(_))
+        ));
+    }
+    let mut c = Cpu::new();
+    c.put(regs::wc(2), 0xffff_ffff);
+    c.run(0x0e13_f130);
+    assert_eq!(c.get(regs::N), 0, "TANDCEQ with Z clear");
+}
