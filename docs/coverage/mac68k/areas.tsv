@@ -2,6 +2,15 @@
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
 # class: console
-# cpus: M68000
+# cpus: M68000|M68020|M68030|M68040
 area	kind	table	groups
 Disk and code formats	formats	formats	*
+M68000 instructions	cpu	census:cpus/m68k/census.tsv	m68000
+M68020 instructions	cpu	-	-
+M68030 instructions	cpu	-	-
+M68040 instructions	cpu	-	-
+Graphics: QuickDraw and framebuffer	gpu	-	-
+Audio: sound buffer and Apple Sound Chip	audio	-	-
+Input: mouse and keyboard (ADB)	input	-	-
+Hardware: VIA, IWM and SWIM, SCSI, SCC	registers	-	-
+Macintosh Toolbox and system calls (HLE)	os	-	-
