@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-pub(crate) use relift_discover::arch::{Arch, Insn, Kind, kind_of};
+pub(crate) use relift_discover::arch::{Arch, Insn, kind_of};
 use relift_discover::val::Val;
 use relift_ir::IoMap;
 

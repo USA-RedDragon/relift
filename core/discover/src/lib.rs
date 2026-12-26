@@ -3,9 +3,13 @@
 //! function with a context of constant argument registers), follows direct
 //! branches and calls, resolves indirect transfers through constants, ROM
 //! tables, pushed return addresses and code pointers stored to RAM, and
-//! reports every transfer it cannot resolve. It knows no CPU and no guest.
+//! reports every transfer it cannot resolve. [`upload`] recovers the
+//! memory images a program builds at run time (code copied to RAM, a
+//! sound driver uploaded) by running their writers concretely on the
+//! lifted blocks. It knows no CPU and no guest.
 
 pub mod arch;
 pub mod engine;
 pub mod eval;
+pub mod upload;
 pub mod val;
