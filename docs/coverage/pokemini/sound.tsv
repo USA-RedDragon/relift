@@ -1,0 +1,16 @@
+# title: Pokémon Mini sound: timer 3's pulse-width drive, the volume and mute registers and the speaker output
+# source: pm-dev-docs PM_Audio, PM_Registers and Timers (github.com/pokemon-mini/pm-dev-docs, commit f35f0c6023795ce8b508a452720ebb17e1a57b07; retrieved 2026-12-25; facts only)
+# scope: Every rule PM_Audio gives (levels, frequency from the preset, pulse width from the pivot, both timer modes and oscillators), the AUD_CTRL mute and AUD_VOL bits of PM_Registers, the speaker output, and relift's rendering of it at a host rate. The registers themselves are rows of io.tsv.
+id	name	group
+reg:0x71.levels	AUD_VOL bits 1-0: 0 silence, 1 and 2 half (PM_AUDIO_HALF), 3 full (PM_AUDIO_FULL)	Registers
+reg:0x71.cart	AUD_VOL bit 2: cartridge power latch (1 off), kept and read back	Registers
+reg:0x70.mute	AUD_CTRL bits 1-0: either set mutes the speaker; bits 2-0 kept and read back	Registers
+pwm.period	Frequency: timer 3 rate / (preset + 1), the preset of TMR3_PRE	PWM drive
+pwm.duty	Pulse width: drive high while the count is at or below the pivot (pivot + 1 of preset + 1 counts)	PWM drive
+pwm.mode16	16-bit mode: the whole count against the whole pivot	PWM drive
+pwm.mode8	8-bit mode: the high count against the pivot's high byte	PWM drive
+pwm.osc	Either oscillator and every prescaler clocks the drive; a stopped timer holds the drive	PWM drive
+pwm.edges	Edges at timer 3's own clocks: preset, pivot, mode and enable changes take effect at their write's clock	PWM drive
+output	Speaker output level: the volume's level while the drive is high and unmuted, else silence	Output
+output.analog	Speaker and analog path behind the volume switch (response, filtering)	Output
+render.box	Host stream: each sample the exact mean of the level over its span of 4 MHz clocks (every edge integrated), any rate num/den Hz	Output

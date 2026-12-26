@@ -8,7 +8,11 @@
  * CPU stall the PRC imposes (honoured as PokeMini's own frame loop does:
  * 32 clocks a step while StallCPU is set), the frame buffer at each frame
  * copy, the panel at each LCD refresh and the LCD controller's display RAM
- * at the end.
+ * at the end. With sound it also runs PokeMini's direct PWM sound engine
+ * (MinxAudio_Sync, piezo filter off) one clock at a time and records each
+ * sample it makes: the engine's sample function at each clock its sample
+ * counter wraps, which is the value MinxAudio_Sync queues (PokeMini's FIFO
+ * reads as full while empty, so it is not read back).
  *
  * The core runs one instruction at a time (MinxCPU_Exec), then its timers
  * and PRC one clock at a time, so no event is late by PokeMini's sync batch.
@@ -24,9 +28,11 @@
  * the CPU stalls and 's' it runs again, 'C' a frame copy followed by the
  * $300 bytes of $1000-$12FF, 'F' an LCD refresh followed by the 96 x 64
  * bytes of PokeMini's panel (LCDPixelsA: 0 unlit to 255 lit), and, last,
- * 'L' followed by the 9 x 256 bytes of the display RAM (LCDData).
+ * 'L' followed by the 9 x 256 bytes of the display RAM (LCDData). With
+ * sound: 'P' a sample, stamped with the clock whose sync made it (low byte,
+ * high byte of the signed 16-bit sample, 0).
  *
- *     pokemini-trace IMAGE.min CLOCKS TRACE.bin [video]
+ *     pokemini-trace IMAGE.min CLOCKS TRACE.bin [video|sound]
  */
 #include "PokeMini.h"
 
@@ -83,10 +89,13 @@ void pm_hw_write(int cpu, uint32_t addr, uint8_t data);
 void pm_hw_irq_act(uint8_t intr);
 void pm_hw_refresh(int prcrender);
 
+/** @brief PokeMini's sound engine's sample function (a MinxAudio.c global its header does not declare). */
+extern int16_t (*MinxAudio_AudioProcess)(void);
+
 static FILE *trace;
 static uint64_t clock_now;
 static uint8_t bus_last;
-static int video, in_cpu;
+static int video, sound, in_cpu;
 
 static void emit(char kind, uint8_t reg, uint8_t value, uint8_t extra)
 {
@@ -150,13 +159,30 @@ static long load(const char *path, uint8_t **out)
     return n;
 }
 
+static void step_clock(void)
+{
+    clock_now++;
+    PokeHWCycles = 1;
+    MinxTimers_Sync();
+    MinxPRC_Sync();
+    if (!sound)
+        return;
+    int32_t before = MinxAudio.AudioCCnt;
+    MinxAudio_Sync();
+    if (MinxAudio.AudioCCnt < before) {
+        int16_t v = MinxAudio_AudioProcess();
+        emit('P', (uint8_t)((uint16_t)v & 0xFFu), (uint8_t)((uint16_t)v >> 8), 0);
+    }
+}
+
 int main(int argc, char **argv)
 {
-    if (argc != 4 && !(argc == 5 && !strcmp(argv[4], "video"))) {
-        fprintf(stderr, "usage: pokemini-trace IMAGE.min CLOCKS TRACE.bin [video]\n");
+    if (argc != 4 && !(argc == 5 && (!strcmp(argv[4], "video") || !strcmp(argv[4], "sound")))) {
+        fprintf(stderr, "usage: pokemini-trace IMAGE.min CLOCKS TRACE.bin [video|sound]\n");
         return 2;
     }
-    video = argc == 5;
+    video = argc == 5 && !strcmp(argv[4], "video");
+    sound = argc == 5 && !strcmp(argv[4], "sound");
     uint8_t *rom = NULL;
     long size = load(argv[1], &rom);
     uint64_t clocks = strtoull(argv[2], NULL, 0);
@@ -174,18 +200,18 @@ int main(int argc, char **argv)
         return 1;
     memcpy(PM_ROM, rom, (size_t)size);
     PokeMini_Reset(1);
+    if (sound) {
+        MinxAudio_ChangeEngine(MINX_AUDIO_DIRECTPWM);
+        MinxAudio_ChangeFilter(0);
+    }
     int stalled = 0;
     while (clock_now < clocks) {
         if (video && StallCPU) {
             if (!stalled)
                 emit('S', 0, 0, 0);
             stalled = 1;
-            for (int i = 0; i < StallCycles; i++) {
-                clock_now++;
-                PokeHWCycles = 1;
-                MinxTimers_Sync();
-                MinxPRC_Sync();
-            }
+            for (int i = 0; i < StallCycles; i++)
+                step_clock();
             continue;
         }
         if (stalled)
@@ -196,12 +222,8 @@ int main(int argc, char **argv)
         in_cpu = 1;
         int n = MinxCPU_Exec();
         in_cpu = 0;
-        for (int i = 0; i < n; i++) {
-            clock_now++;
-            PokeHWCycles = 1;
-            MinxTimers_Sync();
-            MinxPRC_Sync();
-        }
+        for (int i = 0; i < n; i++)
+            step_clock();
     }
     if (video) {
         emit('L', 0, 0, 0);

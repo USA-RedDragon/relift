@@ -39,19 +39,32 @@
  * (PM_LCD_PM_ALL); oracle-lcd=RULES is oracle with only the LCD rules in
  * the mask RULES, so each rule's share of the difference can be measured.
  *
- *     pokemini-compare TRACE.bin exact|oracle-rates|oracle|oracle-lcd=RULES [MAX_LISTED [IMAGE.min]]
+ * A sound trace (harness.c sound) also checks the sound device: at each
+ * sample PokeMini's direct PWM engine made, relift's level at that clock
+ * (pm_audio_level) against PokeMini's sample, and relift's stream at
+ * PokeMini's rate (4000000 x 184969 / 2^24 Hz, started at clock 0, each
+ * sample the mean of the level over its span) against PokeMini's samples in
+ * order: max abs error and RMS error. exact and oracle-rates use relift's
+ * output rules, oracle PokeMini's (PM_AUDIO_PM_ALL), oracle-audio=RULES
+ * oracle with only the rules in the mask RULES. With PM_AUDIO_PM_COUNT16
+ * the low count's steps change the level between timer events, so the
+ * machine is caught up clock by clock.
+ *
+ *     pokemini-compare TRACE.bin exact|oracle-rates|oracle|oracle-lcd=RULES|oracle-audio=RULES
+ *                      [MAX_LISTED [IMAGE.min]]
  */
 #include "pokemini.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { CLASSES = 13, SOURCES = 0x20, MAX_EVENTS = 1u << 20, FB = 0x300, PANEL = PM_LCD_WIDTH * PM_LCD_HEIGHT };
+enum { CLASSES = 14, SOURCES = 0x20, MAX_EVENTS = 1u << 20, FB = 0x300, PANEL = PM_LCD_WIDTH * PM_LCD_HEIGHT };
 
 static const char *const class_name[CLASSES] = {"system", "rtc",      "timer-config", "irq",   "timer1",
                                                 "timer2", "256hz",    "timer3",       "open-bus", "later",
-                                                "other",  "prc",      "lcd"};
+                                                "other",  "prc",      "lcd",          "audio"};
 
 static unsigned class_of(uint8_t reg)
 {
@@ -61,6 +74,8 @@ static unsigned class_of(uint8_t reg)
         return 12;
     if (reg <= 0x02u)
         return 0;
+    if (reg == 0x70u || reg == 0x71u)
+        return 13;
     if (reg >= 0x08u && reg <= 0x0Bu)
         return 1;
     if (reg >= 0x18u && reg <= 0x1Du)
@@ -285,12 +300,16 @@ static void pair(unsigned s, uint64_t *paired_total, uint64_t *unpaired_total, u
 
 int main(int argc, char **argv)
 {
+    if (argc < 3 || argc > 5) {
+        fprintf(stderr, "usage: pokemini-compare TRACE.bin exact|oracle-rates|oracle|oracle-lcd=RULES|"
+                        "oracle-audio=RULES [MAX_LISTED [IMAGE.min]]\n");
+        return 2;
+    }
     int lcd_rules = !strncmp(argv[2], "oracle-lcd=", 11);
-    if (argc < 3 || argc > 5 ||
-        (strcmp(argv[2], "exact") != 0 && strcmp(argv[2], "oracle-rates") != 0 && strcmp(argv[2], "oracle") != 0 &&
-         !lcd_rules)) {
-        fprintf(stderr, "usage: pokemini-compare TRACE.bin exact|oracle-rates|oracle|oracle-lcd=RULES "
-                        "[MAX_LISTED [IMAGE.min]]\n");
+    int audio_rules = !strncmp(argv[2], "oracle-audio=", 13);
+    if (strcmp(argv[2], "exact") != 0 && strcmp(argv[2], "oracle-rates") != 0 && strcmp(argv[2], "oracle") != 0 &&
+        !lcd_rules && !audio_rules) {
+        fprintf(stderr, "pokemini-compare: unknown mode %s\n", argv[2]);
         return 2;
     }
     listed = argc > 3 ? (unsigned)strtoul(argv[3], NULL, 0) : 10u;
@@ -320,15 +339,18 @@ int main(int argc, char **argv)
                                             .stall_step = 1u};
     if (!strcmp(argv[2], "oracle-rates"))
         m.prc.timing = &prc_rates;
-    else if (!strcmp(argv[2], "oracle") || lcd_rules) {
+    else if (!strcmp(argv[2], "oracle") || lcd_rules || audio_rules) {
         m.prc.timing = &pm_prc_timing_pokemini;
         pm_lcd_reset(&m.lcd, lcd_rules ? (uint8_t)strtoul(argv[2] + 11, NULL, 0) : PM_LCD_PM_ALL);
+        m.audio.rules = audio_rules ? (uint8_t)strtoul(argv[2] + 13, NULL, 0) : PM_AUDIO_PM_ALL;
     }
+    if (pm_audio_start(&m.audio, UINT64_C(4000000) * 184969u, UINT64_C(1) << 24) != 0)
+        return 1;
     oracle_counting = oracle_rates;
     oracle_counting.step_at_once = 1u;
     if (!strcmp(argv[2], "oracle-rates"))
         m.timers.rates = &oracle_rates;
-    else if (!strcmp(argv[2], "oracle"))
+    else if (!strcmp(argv[2], "oracle") || audio_rules)
         m.timers.rates = &oracle_counting;
     uint64_t reads[CLASSES] = {0}, bad[CLASSES] = {0}, near[CLASSES] = {0};
     uint64_t writes = 0, raised = 0, last = 0;
@@ -336,12 +358,18 @@ int main(int argc, char **argv)
     uint64_t stalls = 0, stall_paired = 0, stall_max = 0, stall_sum = 0, stall_unmatched = 0, in_stall = 0;
     uint64_t stall_ours = PM_NEVER, stall_at = 0;
     int video = 0;
+    uint64_t snd = 0, snd_level_bad = 0, snd_level_max = 0, pcm_n = 0, pcm_bad = 0, pcm_max = 0, pcm_ours = 0;
+    double pcm_sq = 0;
+    int16_t pcm[PM_AUDIO_RING];
     static uint8_t payload[PANEL];
     static uint8_t oracle_ram[PM_LCD_PAGES * PM_LCD_PITCH];
     uint8_t r[8];
     while (fread(r, 1, sizeof r, f) == sizeof r) {
         uint64_t t = (uint64_t)r[0] | (uint64_t)r[1] << 8 | (uint64_t)r[2] << 16 | (uint64_t)r[3] << 24;
         last = t;
+        if (m.audio.rules & PM_AUDIO_PM_COUNT16)
+            for (uint64_t c = m.timers.now + 1u; c < t; c++)
+                pokemini_catch_up(&m, c);
         if ((r[4] == 'R' || r[4] == 'W' || r[4] == 'M') && t >= m.prc.stall_from && t < m.prc.stall_to)
             in_stall++;
         switch (r[4]) {
@@ -387,6 +415,33 @@ int main(int argc, char **argv)
             if (fread(oracle_ram, 1, sizeof oracle_ram, f) != sizeof oracle_ram)
                 break;
             break;
+        case 'P': {
+            int32_t want = (int16_t)(uint16_t)(r[5] | r[6] << 8);
+            pokemini_catch_up(&m, t);
+            int32_t level = (int32_t)pm_audio_level(&m.audio);
+            uint64_t e = (uint64_t)(level > want ? level - want : want - level);
+            snd++;
+            if (e) {
+                snd_level_bad++;
+                if (e > snd_level_max)
+                    snd_level_max = e;
+                if (shown++ < listed)
+                    printf("sound-level-mismatch clock=%llu ours=%d oracle=%d\n", (unsigned long long)t, (int)level,
+                           (int)want);
+            }
+            size_t got = pm_audio_take(&m.audio, pcm, PM_AUDIO_RING);
+            pcm_ours += got;
+            for (size_t i = 0; i < got; i++) {
+                int32_t d = (int32_t)pcm[i] - want;
+                uint64_t ad = (uint64_t)(d < 0 ? -d : d);
+                pcm_n++;
+                pcm_bad += ad != 0;
+                pcm_sq += (double)d * (double)d;
+                if (ad > pcm_max)
+                    pcm_max = ad;
+            }
+            break;
+        }
         case 'R': {
             unsigned k = class_of(r[5]);
             m.open_bus = r[7];
@@ -482,6 +537,12 @@ int main(int argc, char **argv)
                 ram_bad += oracle_ram[p * PM_LCD_PITCH + c] != m.lcd.ram[p][c];
         printf("video lcd-ram cells=%u differing=%zu\n", PM_LCD_PAGES * (PM_LCD_LAST_COLUMN + 1u), ram_bad);
     }
+    if (snd)
+        printf("sound samples=%llu level-equal=%llu level-max-error=%llu pcm-ours=%llu pcm-compared=%llu "
+               "pcm-equal=%llu pcm-max-error=%llu pcm-sq-sum=%.0f pcm-rms-error=%.3f\n",
+               (unsigned long long)snd, (unsigned long long)(snd - snd_level_bad), (unsigned long long)snd_level_max,
+               (unsigned long long)pcm_ours, (unsigned long long)pcm_n, (unsigned long long)(pcm_n - pcm_bad),
+               (unsigned long long)pcm_max, pcm_sq, pcm_n ? sqrt(pcm_sq / (double)pcm_n) : 0.0);
     free(mem);
     free(rom);
     return 0;

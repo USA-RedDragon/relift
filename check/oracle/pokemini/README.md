@@ -1,7 +1,7 @@
-# Pokémon Mini timer, interrupt, PRC and LCD oracle (PokeMini)
+# Pokémon Mini timer, interrupt, PRC, LCD and sound oracle (PokeMini)
 
 Checks `runtime/guests/pokemini` (the interrupt controller, the timers,
-the register file, the PRC and the LCD controller) against PokeMini, the GPL-3.0 reference emulator, which
+the register file, the PRC, the LCD controller and the sound device) against PokeMini, the GPL-3.0 reference emulator, which
 is built unmodified as a separate program that nothing in relift links.
 Only facts are taken from it.
 
@@ -14,7 +14,7 @@ file it compiles against `sources.txt` (sha256). `Hardware.c` is compiled
 with its three bus hooks renamed by `-D` so `harness.c` (MIT) can wrap them;
 no PokeMini file is changed. PokeMini runs with its own FreeBIOS.
 
-- `gen.py` writes the 92 synthetic homebrew-style programs (no retail data),
+- `gen.py` writes the 147 synthetic homebrew-style programs (no retail data),
   45 for the timers and interrupts:
   timers 1-3 in 8- and 16-bit modes at every oscillator 1 prescaler and
   several oscillator 2 ones, timer 3's pivot at several values, the 256 Hz
@@ -49,6 +49,22 @@ no PokeMini file is changed. PokeMini runs with its own FreeBIOS.
   $300 bytes, every refresh's 96 x 64 luminances pixel by pixel, stall ends
   and the display RAM. Extra mode `oracle-lcd=RULES` turns PokeMini's LCD
   rules on one by one (`PM_LCD_PM_*` in `lcd.h`) to size each departure.
+  And 55 sound programs: every AUD_VOL value 0-7, every AUD_CTRL value
+  1-7, 19 preset/pivot pairs in 16-bit mode (pivot 0, 1, mid, preset - 1,
+  preset, above preset, $FFFF; presets 0, 1, $7F, $80, $FF, $100, $1234;
+  oscillator 1 prescalers 0, 1, 2, 3, 7), 8 in 8-bit mode (high pivot
+  below, equal and above the high preset, low pivot bytes that only the
+  16-bit compare sees), oscillator 2 in both modes, and changes from
+  interrupt handlers: pivot at the underflow and pivot interrupts, volume
+  up/down and to 0, mute, timer enable, reset, preset, pivot mid-period,
+  prescaler off and on, 8/16-bit mode switch.
+- With `sound`, `harness.c` also runs PokeMini's direct PWM engine (piezo
+  filter off) every clock and records each sample with its clock;
+  `compare.c` compares relift's level at that clock with the sample, and
+  relift's box-filtered stream at PokeMini's rate (4000000 x 184969 / 2^24
+  = 44100.0 Hz) with PokeMini's samples in order. Extra mode
+  `oracle-audio=RULES` turns PokeMini's output rules on one by one
+  (`PM_AUDIO_PM_*` in `audio.h`).
 - `expected.txt`: program name, image digest prefix, trace sha256.
 
 ## Result (45 programs, 2026-12-25)
@@ -142,3 +158,35 @@ so each id is marked partial in `docs/coverage/pokemini/notes.tsv`:
 The panel's luminance (the levels of each contrast value and the blend
 of the last four refreshes) has no published hardware data and follows
 PokeMini's analog output; it matches exactly in `oracle` mode.
+
+## Sound result (55 sound programs, 2026-12-25)
+
+88,225 AUD_CTRL/AUD_VOL reads, all equal in every mode. 347,262 PokeMini
+samples.
+
+| mode | output level at PokeMini's sample clocks | PCM at 44100 Hz: equal | max abs error | RMS error |
+|---|---|---|---|---|
+| `oracle` | 347,262 / 347,262 equal | 309,173 | 30,795 | 2,686.3 |
+| `oracle-audio=0x6` (8-bit 16-bit compare off) | 346,871 (max 16,384) | 310,704 | 30,795 | 2,690.0 |
+| `oracle-audio=0x5` (preset < 128 rule off) | 340,756 (max 16,384) | 301,019 | 30,795 | 3,429.4 |
+| `oracle-audio=0x3` (offset off) | 232,638 (max 16,382) | 232,264 | 31,779 | 5,491.5 |
+| `oracle-audio=0x0` (relift's output rules) | 232,097 (max 28,670) | 230,661 | 31,779 | 6,162.3 |
+| `exact` (also relift's timers) | 231,824 (max 32,682) | 230,658 | 31,779 | 6,621.8 |
+
+In `oracle` mode relift's level equals PokeMini's at every sample clock,
+so the whole PCM difference there is the sampling method: PokeMini takes
+one point a sample, relift the exact mean over the sample's 90.7 clocks,
+so every sample that holds an edge differs (by up to the full step). That
+is the aliasing the box filter removes, not an error of the drive.
+
+Departures, each a partial row of `docs/coverage/pokemini/notes.tsv`
+(neither side has a published hardware recording):
+
+- 8-bit mode: relift compares the high count with the pivot's high byte
+  (pm-dev-docs Timers), PokeMini the 16-bit count with the 16-bit pivot.
+- PokeMini holds the drive high while the 16-bit preset is below 128.
+- PokeMini adds pivot x $1FFF / preset (x 0, 1 or 2 by its last unmuted
+  volume) to every sample, muted or not; pm-dev-docs gives only the three
+  levels.
+- The speaker's analog response: no published measurement; relift models
+  none, PokeMini's piezo filter (off here) is not a measurement either.

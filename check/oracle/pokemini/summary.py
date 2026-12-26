@@ -15,6 +15,7 @@ def report(lines, programs):
     flags = defaultdict(lambda: defaultdict(float))
     entries = defaultdict(int)
     video = defaultdict(lambda: defaultdict(float))
+    sound = defaultdict(float)
     for line in lines:
         kv = dict(FIELD.findall(line))
         if line.startswith("reads class="):
@@ -38,6 +39,12 @@ def report(lines, programs):
                     v["sum"] += float(val) * int(kv["paired"])
                 else:
                     v[k] += float(val)
+        elif line.startswith("sound "):
+            for k, val in kv.items():
+                if k.endswith("max-error"):
+                    sound[k] = max(sound[k], float(val))
+                elif k != "pcm-rms-error":
+                    sound[k] += float(val)
         elif line.startswith("entries "):
             for k in ("compared", "equal", "group-order", "latched-early", "other"):
                 entries[k] += int(kv[k])
@@ -53,6 +60,9 @@ def report(lines, programs):
         print(f"{name}\t{int(f['oracle'])}\t{int(f['ours'])}\t{int(f['paired'])}\t{int(f['exact'])}\t"
               f"{int(f['max'])}\t{mean:.2f}\t{int(f['only-oracle'])}\t{int(f['only-ours'])}")
     print("entries\t" + "\t".join(f"{k}={v}" for k, v in entries.items()))
+    if sound:
+        sound["pcm-rms-error"] = (sound["pcm-sq-sum"] / sound["pcm-compared"]) ** 0.5 if sound["pcm-compared"] else 0.0
+        print("sound\t" + "\t".join(f"{k}={int(x) if x == int(x) else round(x, 3)}" for k, x in sound.items()))
     for what in sorted(video):
         v = dict(video[what])
         if "clock-sum" in v:

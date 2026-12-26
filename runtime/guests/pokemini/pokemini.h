@@ -4,8 +4,9 @@
  * the I/O register file at $2000-$20FF with its dispatch, the power-on state
  * without a BIOS, the interrupt controller, the timer block, the program
  * rendering chip (prc.h) with the CPU stall it imposes, the LCD controller
- * (lcd.h) with the 96 x 64 luminance frame it shows, and the S1C88
- * runtime's bus and interrupt hooks.
+ * (lcd.h) with the 96 x 64 luminance frame it shows, the sound device
+ * (audio.h) that timer 3 drives, and the S1C88 runtime's bus and interrupt
+ * hooks.
  *
  * The memory window is the 24-bit bus as host memory: $000000-$000FFF the
  * BIOS area (0xFF: relift ships no BIOS and calls into it are high level),
@@ -17,16 +18,17 @@
  *
  * Every register of $2000-$20FF has one class (pokemini_io_class): the
  * system control latches $00-$02, the timer block (timers.h), the interrupt
- * controller (irq.h), the PRC ($80-$8F), the LCD controller ($FE, $FF), a
- * register a later device owns (battery, keys, I/O port, audio and the
- * unknown ones the hardware answers),
+ * controller (irq.h), the PRC ($80-$8F), the LCD controller ($FE, $FF), the
+ * sound device ($70, $71), a register a later device owns (battery, keys,
+ * I/O port and the unknown ones the hardware answers),
  * which this machine keeps as a latch and counts in unhandled, and open bus
  * for every address the hardware leaves unmapped, which reads the last byte
  * on the bus (open_bus, kept by the CPU layer).
  *
  * Time is in oscillator 1 clocks (rl_ctx.time, 4 MHz) from power on. The
- * machine is lazy: pokemini_catch_up runs the timers and the PRC to a clock,
- * raising their interrupts at their own clocks, pokemini_next_event gives
+ * machine is lazy: pokemini_catch_up runs the timers, the sound device and
+ * the PRC to a clock, raising their interrupts at their own clocks and
+ * handing the sound device every timer event, pokemini_next_event gives
  * the first clock at which one may rise, and pokemini_stall_end the clock
  * the CPU may run again while the PRC holds the bus.
  */
@@ -38,6 +40,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio.h"
 #include "irq.h"
 #include "lcd.h"
 #include "prc.h"
@@ -70,6 +73,8 @@ typedef enum pokemini_io {
     POKEMINI_IO_PRC,
     /** @brief The LCD controller. */
     POKEMINI_IO_LCD,
+    /** @brief The sound device. */
+    POKEMINI_IO_AUDIO,
     /** @brief A device of a later patch: kept as a latch, counted in unhandled. */
     POKEMINI_IO_LATER
 } pokemini_io;
@@ -89,6 +94,7 @@ typedef struct pokemini {
     pm_timers timers;
     pm_prc prc;
     pm_lcd lcd;
+    pm_audio audio;
     rl_s1c88_bus bus;
     rl_s1c88_ints ints;
 } pokemini;
@@ -101,7 +107,7 @@ typedef struct pokemini {
 int pokemini_init(pokemini *m, uint8_t *mem, const uint8_t *rom, size_t rom_len);
 /** @brief The class of register reg (the low byte of $20xx). */
 pokemini_io pokemini_io_class(uint8_t reg);
-/** @brief Runs the timers and the PRC to clock now. */
+/** @brief Runs the timers, the sound device and the PRC to clock now. */
 void pokemini_catch_up(pokemini *m, uint64_t now);
 /** @brief Catches up to now: the clock the CPU may run again, now when the PRC does not stall it. */
 uint64_t pokemini_stall_end(pokemini *m, uint64_t now);

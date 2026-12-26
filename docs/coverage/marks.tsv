@@ -302,6 +302,8 @@ runtime/guests/pokemini/timers.c	coverage	pokemini/io	reg:0x08 reg:0x09 reg:0x0A
 runtime/guests/pokemini/prc.c	coverage	pokemini/io	reg:0x80 reg:0x81 reg:0x82 reg:0x83 reg:0x84 reg:0x85 reg:0x86 reg:0x87 reg:0x88 reg:0x89 reg:0x8A reg:0x8B reg:0x8C reg:0x8D reg:0x8E reg:0x8F
 runtime/guests/pokemini/prc.c	coverage	pokemini/video	prc.counter prc.frame prc.divider prc.map prc.scroll prc.invert prc.sprites prc.sprite-flags prc.copy prc.stall prc.irq-copy prc.irq-frame
 runtime/guests/pokemini/lcd.c	coverage	pokemini/io	reg:0xFE reg:0xFF
+runtime/guests/pokemini/audio.c	coverage	pokemini/io	reg:0x70 reg:0x71
+runtime/guests/pokemini/audio.c	coverage	pokemini/sound	reg:0x71.levels reg:0x71.cart reg:0x70.mute pwm.period pwm.duty pwm.mode16 pwm.mode8 pwm.osc pwm.edges output output.analog render.box
 runtime/guests/pokemini/lcd.c	coverage	pokemini/video	cmd:0xAE cmd:0x40 cmd:0xB0 cmd:0x10 cmd:0x00 lcd.status lcd.write lcd.read cmd:0xA0 cmd:0xA6 cmd:0xA4 cmd:0xA2 cmd:0xE0 cmd:0xEE cmd:0xE2 cmd:0xC0 cmd:0x28 cmd:0x20 cmd:0x81 cmd:0xAC lcd.power-save cmd:0xE3 cmd:0xF0 lcd.ram lcd.panel
 runtime/guests/supervision/machine.c	coverage	supervision/hardware	mem.ram mem.vram mem.bank mem.openbus
 runtime/guests/supervision/machine.c	coverage	supervision/hardware	lcd.xsize lcd.ysize lcd.xscroll lcd.yscroll lcd.mirror lcd.scan lcd.fields lcd.greys lcd.enable lcd.restart

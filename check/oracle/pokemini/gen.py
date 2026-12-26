@@ -1,4 +1,4 @@
-"""Writes the synthetic Pokemon Mini timer, interrupt, PRC and LCD programs the oracle runs.
+"""Writes the synthetic Pokemon Mini timer, interrupt, PRC, LCD and sound programs the oracle runs.
 
 Each program is a homebrew-style cartridge image: the header marker, a reset
 slot that jumps to its main code and one 6-byte slot per interrupt that jumps
@@ -10,7 +10,7 @@ writes, counts itself in RAM and returns.
     python3 -I gen.py OUT_DIR
 
 writes OUT_DIR/<name>.min for every program and OUT_DIR/programs.txt with
-one "name clocks" line each.
+one "name clocks [video|sound]" line each.
 """
 
 import sys
@@ -189,6 +189,74 @@ def programs():
     p.append(("enable_mask", 1500000,
               PRI_ALL + [(0x23, 0x08)] + timer_8(0x30, 0xAA, 0, 0x10, 0x18), [0x27, 0x23],
               {0x07: [(0x23, 0x04)], 0x08: [(0x23, 0x08)]}))
+    return p
+
+
+SND = [0x70, 0x71, 0x4E, 0x4F, 0x27]
+
+
+def tone16(scale, pre, piv, vol, osc=0, ctrl=0x00):
+    """Timer 3 in 16-bit mode on prescaler scale, the volume and AUD_CTRL."""
+    out = [OSC_ALL, (0x1C, scale)]
+    if osc:
+        out.append((0x1D, osc))
+    return out + [(0x4A, pre & 0xFF), (0x4B, pre >> 8), (0x4C, piv & 0xFF), (0x4D, piv >> 8), (0x48, 0x86),
+                  (0x70, ctrl), (0x71, vol)]
+
+
+def tone8(scale, pre, piv, vol, osc=0):
+    """Timer 3 in 8-bit mode, both halves running, and the volume."""
+    out = [OSC_ALL, (0x1C, scale)]
+    if osc:
+        out.append((0x1D, osc))
+    return out + [(0x4A, pre[0]), (0x4B, pre[1]), (0x4C, piv[0]), (0x4D, piv[1]), (0x48, 0x06), (0x49, 0x06),
+                  (0x70, 0x00), (0x71, vol)]
+
+
+def sound_programs():
+    """Every sound program: name, clocks, setup, sample registers, handlers."""
+    p = []
+    for v in range(8):
+        p.append((f"snd_vol{v}", 500000, PRI_ALL + tone16(0x08, 199, 99, v), SND, {}))
+    for c in range(1, 8):
+        p.append((f"snd_ctrl{c}", 500000, PRI_ALL + tone16(0x08, 199, 99, 3, ctrl=c), SND, {}))
+    for scale, pre, piv in ((0x08, 199, 0), (0x08, 199, 1), (0x08, 199, 100), (0x08, 199, 198), (0x08, 199, 199),
+                            (0x08, 199, 200), (0x08, 199, 0xFFFF), (0x09, 0x400, 0x200), (0x08, 0x80, 0x40),
+                            (0x08, 0x7F, 0x20), (0x08, 0, 0), (0x08, 1, 0), (0x08, 1, 1), (0x08, 0x1234, 0x0FFF),
+                            (0x08, 0x00FF, 0x0080), (0x08, 0x0100, 0x00FF), (0x0A, 0x0055, 0x0011),
+                            (0x0B, 0x0040, 0x0030), (0x0F, 0x0003, 0x0001)):
+        p.append((f"snd16_s{scale & 7}_{pre:04x}_{piv:04x}", 500000, PRI_ALL + tone16(scale, pre, piv, 3), SND, {}))
+    for scale, pre, piv in ((0x88, (0x10, 0x20), (0x00, 0x10)), (0x88, (0xFF, 0x09), (0xFF, 0x04)),
+                            (0x88, (0x05, 0x31), (0x80, 0x00)), (0x88, (0x05, 0x31), (0x00, 0x31)),
+                            (0x88, (0x05, 0x31), (0x00, 0x40)), (0x98, (0x03, 0x60), (0x7F, 0x30)),
+                            (0x89, (0x20, 0x07), (0x10, 0x03)), (0x80, (0x00, 0x90), (0x00, 0x48))):
+        name = f"snd8_{scale:02x}_{pre[1]:02x}{pre[0]:02x}_{piv[1]:02x}{piv[0]:02x}"
+        p.append((name, 500000, PRI_ALL + tone8(scale, pre, piv, 3), SND, {}))
+    for s in (0, 2):
+        p.append((f"snd16_osc2_p{s}", 600000, PRI_ALL + tone16(0x08 | s, 0x20, 0x10, 3, osc=0x01), SND, {}))
+    p.append(("snd8_osc2", 600000, PRI_ALL + tone8(0x88, (0x03, 0x08), (0x00, 0x04), 3, osc=0x03), SND, {}))
+    t1 = timer_8(0x30, 0xAA, 0, 0x37, 0x52)
+    ena = [(0x23, 0x3F)]
+    p.append(("snd_irq_pivot_duty", 600000, PRI_ALL + ena + tone16(0x09, 0x0180, 0x0040, 3), SND,
+              {0x09: [(0x4C, 0x30)], 0x0A: [(0x4C, 0xA0)]}))
+    p.append(("snd_irq_volume", 900000, PRI_ALL + ena + t1 + tone16(0x08, 0x00C7, 0x0050, 1), SND,
+              {0x07: [(0x71, 0x01)], 0x08: [(0x71, 0x03)]}))
+    p.append(("snd_irq_volume_off", 900000, PRI_ALL + ena + t1 + tone16(0x08, 0x00C7, 0x0050, 2), SND,
+              {0x07: [(0x71, 0x00)], 0x08: [(0x71, 0x02)]}))
+    p.append(("snd_irq_mute", 900000, PRI_ALL + ena + t1 + tone16(0x08, 0x00C7, 0x0050, 3), SND,
+              {0x07: [(0x70, 0x03)], 0x08: [(0x70, 0x00)]}))
+    p.append(("snd_irq_enable", 900000, PRI_ALL + ena + t1 + tone16(0x08, 0x00C7, 0x0050, 3), SND,
+              {0x07: [(0x48, 0x80)], 0x08: [(0x48, 0x84)]}))
+    p.append(("snd_irq_reset", 900000, PRI_ALL + ena + t1 + tone16(0x08, 0x00C7, 0x0050, 3), SND,
+              {0x07: [(0x48, 0x86)], 0x08: []}))
+    p.append(("snd_irq_preset", 900000, PRI_ALL + ena + t1 + tone16(0x08, 0x00C7, 0x0050, 3), SND,
+              {0x07: [(0x4A, 0x63)], 0x08: [(0x4A, 0xF0), (0x4B, 0x01)]}))
+    p.append(("snd_irq_pivot_mid", 900000, PRI_ALL + ena + t1 + tone16(0x09, 0x0300, 0x0100, 3), SND,
+              {0x07: [(0x4C, 0x80), (0x4D, 0x02)], 0x08: [(0x4C, 0x10), (0x4D, 0x00)]}))
+    p.append(("snd_irq_osc", 900000, PRI_ALL + ena + t1 + tone16(0x08, 0x00C7, 0x0050, 3), SND,
+              {0x07: [(0x1C, 0x00)], 0x08: [(0x1C, 0x08)]}))
+    p.append(("snd_irq_mode", 900000, PRI_ALL + ena + t1 + tone16(0x88, 0x2010, 0x1000, 3), SND,
+              {0x07: [(0x48, 0x06), (0x49, 0x06)], 0x08: [(0x48, 0x86)]}))
     return p
 
 
@@ -373,6 +441,9 @@ def main():
     for name, clocks, args in video_programs():
         (out / f"{name}.min").write_bytes(vbuild(**args))
         lines.append(f"{name} {clocks} video\n")
+    for name, clocks, setup, sample, handlers in sound_programs():
+        (out / f"{name}.min").write_bytes(build(setup, sample, handlers))
+        lines.append(f"{name} {clocks} sound\n")
     (out / "programs.txt").write_text("".join(lines))
 
 

@@ -10,14 +10,15 @@ work=$2
 mkdir -p "$work"
 python3 -I "$here/gen.py" "$work"
 while read -r name clocks flags; do
-    if [ "$flags" = video ]; then
-        "$build/pokemini-trace" "$work/$name.min" "$clocks" "$work/$name.bin" video
+    if [ "$flags" = video ] || [ "$flags" = sound ]; then
+        "$build/pokemini-trace" "$work/$name.min" "$clocks" "$work/$name.bin" "$flags"
     else
         "$build/pokemini-trace" "$work/$name.min" "$clocks" "$work/$name.bin"
     fi
     echo "== $name $(sha256sum < "$work/$name.min" | cut -c1-16) $(sha256sum < "$work/$name.bin" | cut -c1-64)"
     modes="exact oracle-rates oracle"
     [ "$flags" = video ] && modes="$modes oracle-lcd=0x7e oracle-lcd=0x7d oracle-lcd=0x7b oracle-lcd=0x77 oracle-lcd=0x6f oracle-lcd=0x5f oracle-lcd=0x3f"
+    [ "$flags" = sound ] && modes="$modes oracle-audio=0x6 oracle-audio=0x5 oracle-audio=0x3 oracle-audio=0x0"
     for rates in $modes; do
         echo "-- $rates"
         if [ "$flags" = video ]; then
