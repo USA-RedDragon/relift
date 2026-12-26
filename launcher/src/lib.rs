@@ -79,6 +79,7 @@ pub use appimage_runtime::{AppImageCheck, AppImageRuntime};
 mod backend;
 mod components;
 mod downloads;
+mod guest_catalog;
 mod inspect;
 mod jobs;
 mod library;
@@ -112,7 +113,8 @@ pub use downloads::{
     bytes, eta_ms, totals, AnyTransport, DownloadId, DownloadQueue, FileTransport,
     State as DownloadState, Totals, Transport, View as DownloadView,
 };
-pub use inspect::{inspect_in, inspect_source, SourceInspection, SOURCE_GUESTS};
+pub use guest_catalog::SOURCE_GUESTS;
+pub use inspect::{inspect_in, inspect_source, SourceInspection};
 pub use jobs::{BuildQueue, BuildRequest, Job, JobId, JobState};
 pub use library::{Entry, LibrarySource, LibraryView};
 #[cfg(not(target_arch = "wasm32"))]

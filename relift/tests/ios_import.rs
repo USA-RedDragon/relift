@@ -452,7 +452,15 @@ fn build_lifts_the_app_and_its_embedded_framework() {
         Some(&sysroot),
     );
     assert!(run.out.status.success(), "{}", run.err());
-    let out = build(&run);
+    let out = relift_proc::command(env!("CARGO_BIN_EXE_relift"))
+        .args(["--cache-dir", run.cache.to_str().unwrap(), "--original"])
+        .arg("game.import_dir")
+        .arg(run.dir())
+        .args(["build", "--dev"])
+        .env_remove("RELIFT_CACHE_DIR")
+        .current_dir(&run.project)
+        .output()
+        .unwrap();
     let text = format!(
         "{}\n{}",
         String::from_utf8_lossy(&out.stdout),

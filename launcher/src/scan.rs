@@ -456,6 +456,10 @@ pub(crate) fn scan_with(dirs: &[PathBuf], mut supplemental: BTreeMap<PathBuf, Bu
             .map_or_else(|| inspect(&p), Ok)
             .and_then(|b| identity(&b.info).map(|id| (id, b)));
         match found {
+            Ok((_, b))
+                if crate::guest_catalog::IMPORTED_ONLY_GUESTS
+                    .iter()
+                    .any(|&(key, can_run)| key == b.info.identity.platform && !can_run) => {}
             Ok((id, b)) => {
                 games.entry(id.clone()).or_insert_with(|| Entry {
                     id: id.clone(),
@@ -556,6 +560,28 @@ mod tests {
             crate::fixture_file(&path, elf(ELF_SECTION, &doc("AAAA", "Game", "1"))).unwrap();
             assert!(matches!(inspect(&path), Err(Error::NotAGame)), "{name}");
         }
+    }
+
+    #[test]
+    fn build_only_ios_output_cannot_register_for_launch() {
+        use crate::QueueSink as _;
+
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("game");
+        let mut backend = crate::Backend::startup(vec![], None, None, None);
+        let mut info = Info::from_bytes(&doc("AAAA", "Game", "1")).unwrap();
+        info.identity.platform = "ios".into();
+        crate::fixture_file(&path, elf(ELF_SECTION, &info.to_bytes())).unwrap();
+        assert!(backend.register_output(&path).is_none());
+        assert!(backend.library().entries.is_empty());
+        let mut cold = crate::Backend::startup(vec![path.clone()], None, None, None);
+        assert!(cold.library().entries.is_empty());
+
+        info.identity.platform = "gb".into();
+        crate::fixture_file(&path, elf(ELF_SECTION, &info.to_bytes())).unwrap();
+        let (id, _) = cold.register_output(&path).expect("Game Boy can launch");
+        assert_eq!(cold.library().entries.len(), 1);
+        assert_eq!(cold.library().entries[0].id.to_string(), id);
     }
 
     #[test]

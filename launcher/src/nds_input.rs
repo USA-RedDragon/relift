@@ -442,6 +442,11 @@ fn cartridge_inputs(
         "java" => ("rom", &["suite.jar"]),
         "3ds" => ("rom", &["program.3dsx", "program.cxi"]),
         "ps3" => ("program", &["EBOOT.ELF"]),
+        "ios" => {
+            let mut input = import_directory(guest, local_import);
+            input.sha256 = game_pin(game, "program_sha256")?;
+            return Ok(vec![input]);
+        }
         "linux" | "macos" => ("program", &["program"]),
         "ps1" if game.contains_key("disc") => {
             return Ok(vec![InputRequirement {
@@ -689,6 +694,7 @@ impl InputRequirement {
                 "windows" => &["modules.txt"],
                 "linux" => &["modules.toml", "program"],
                 "macos" => &["macos.toml", "dyld", "featureflags.shm"],
+                "ios" => &["ios.toml", "program", "dyld", "featureflags.shm"],
                 "gc" => &["main.dol"],
                 "wasm" => &["module.wasm"],
                 "ps1" => &["boot.exe"],
@@ -704,6 +710,12 @@ impl InputRequirement {
             }
             if let Some(expected) = self.linux_program_sha256 {
                 verify(files, &path.join("program"), expected, "linux")?;
+            }
+            if self.format == "ios" {
+                if let Some(expected) = self.sha256 {
+                    verify(files, &path.join("program"), expected, "ios")?;
+                }
+                check_ios_bundle(files, path)?;
             }
             if self.format == "xbox" {
                 let xbe = path.join("default.xbe");
@@ -811,6 +823,25 @@ pub(crate) fn resolve(
         .ok_or_else(|| invalid("SHA-256 in game.rom_sha256"))?
         .resolve(files, selected)
         .map(Some)
+}
+
+fn check_ios_bundle(files: &dyn Files, import: &Path) -> Result<(), Failure> {
+    let manifest = files.read(&import.join("ios.toml")).map_err(input_error)?;
+    let doc: toml::Table = toml::from_slice(&manifest).map_err(|_| Failure::Mismatch)?;
+    if let Some(embedded) = doc.get("embedded") {
+        let bundle = import.join("bundle");
+        for image in embedded.as_array().ok_or(Failure::Mismatch)? {
+            let path = image.get("path").and_then(toml::Value::as_str);
+            let file = path
+                .and_then(|p| bundled(&bundle, p))
+                .ok_or(Failure::Mismatch)?;
+            if !files.safe_input(&file) || files.is_dir(&file) {
+                return Err(Failure::Mismatch);
+            }
+            files.len(&file).map_err(input_error)?;
+        }
+    }
+    Ok(())
 }
 
 fn verify(files: &dyn Files, path: &Path, expected: [u8; 32], guest: &str) -> Result<(), Failure> {
@@ -939,6 +970,73 @@ mod tests {
         assert_eq!(files.read(manifest).unwrap(), recipe.as_bytes());
         assert_eq!(files.read(picked).unwrap(), image);
         assert_eq!(files.read(cached).unwrap(), modified);
+    }
+
+    #[test]
+    fn ios_project_uses_the_pinned_program_and_imported_closure() {
+        let files = MemFiles::default();
+        let manifest = Path::new("p/relift.toml");
+        let program = Path::new("p/import/program");
+        let pin = crate::web_library::hash(b"extracted Mach-O");
+        let recipe = format!(
+            "[game]\nguest='ios'\nprogram='/private/App.app/App'\nimport_dir='import'\nprogram_sha256='{pin}'"
+        );
+        files.write(manifest, recipe.as_bytes()).unwrap();
+        let source = crate::inspect_in(&files, manifest).unwrap();
+        assert!(source.is_project);
+        assert_eq!(source.detected, Some("ios"));
+        assert_eq!(crate::inspect::guest_name("ios"), "iOS");
+        files.write(program, b"unrelated bytes").unwrap();
+        files
+            .write(Path::new("p/import/rom.bin"), b"extracted Mach-O")
+            .unwrap();
+        let inputs = project_inputs(&files, manifest).unwrap();
+        let [input] = inputs.as_slice() else {
+            panic!("expected only the stage's imported closure");
+        };
+        assert_eq!(input.key, "game.import_dir");
+        assert_eq!(input.kind, InputKind::Directory);
+        for name in ["dyld", "featureflags.shm"] {
+            files
+                .write(&Path::new("p/import").join(name), b"data")
+                .unwrap();
+        }
+        let closure = Path::new("p/import/ios.toml");
+        files
+            .write(closure, b"[[embedded]]\npath='Frameworks/Test'\nbias=0")
+            .unwrap();
+        assert!(input.resolve(&files, None).is_err());
+        files
+            .write(Path::new("p/import/bundle/Frameworks/Test"), b"data")
+            .unwrap();
+        assert!(input.resolve(&files, None).is_err());
+        files.write(program, b"extracted Mach-O").unwrap();
+        assert_eq!(input.resolve(&files, None).unwrap(), Path::new("p/import"));
+        files
+            .write(closure, b"[[embedded]]\npath='../outside'")
+            .unwrap();
+        assert!(matches!(
+            input.resolve(&files, None),
+            Err(InputError::Mismatch)
+        ));
+        files
+            .write(closure, b"[[embedded]]\npath='Frameworks/Test'\nbias=0")
+            .unwrap();
+
+        files
+            .write(
+                manifest,
+                recipe.replace("'import'", "'/external/import'").as_bytes(),
+            )
+            .unwrap();
+        let inputs = project_inputs(&files, manifest).unwrap();
+        assert!(inputs[0].candidates.is_empty());
+        assert_eq!(
+            inputs[0]
+                .resolve(&files, Some(Path::new("p/import")))
+                .unwrap(),
+            Path::new("p/import")
+        );
     }
 
     #[test]

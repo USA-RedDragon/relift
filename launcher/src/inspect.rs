@@ -1,37 +1,15 @@
 //! Read-only source identification for New build, not import validation.
+use crate::guest_catalog::{IMPORTED_ONLY_GUESTS, SOURCE_GUESTS};
 use crate::platform::{Disk, Files};
 use std::{io, path::Path};
 
 pub(crate) mod original;
 
-/// Import keys from `relift/src/guests.rs`, plus the Switch pipeline.
-/// Color, Game Gear and Switch 2 share their respective family importers.
-pub const SOURCE_GUESTS: &[&str] = &[
-    "switch", "gb", "gba", "nds", "n64", "gc", "sms", "linux", "macos", "windows", "wasm",
-];
-
-const IMPORTED_ONLY_GUESTS: &[&str] = &[
-    "ps1",
-    "orbis",
-    "ps3",
-    "3ds",
-    "ngp",
-    "odyssey2",
-    "channelf",
-    "supervision",
-    "c64",
-    "pce",
-    "vectrex",
-    "vb",
-    "java",
-    "vita",
-    "xbox",
-];
-
 pub(crate) fn guest_name(id: &str) -> &str {
     match id {
         "switch" => "Nintendo Switch",
         "linux" => "Linux",
+        "ios" => "iOS",
         "macos" => "macOS",
         "windows" => "Windows",
         "gb" => "Game Boy",
@@ -380,8 +358,8 @@ fn project_header(h: &[u8]) -> Option<SourceInspection> {
             // Imported projects carry the guest key even when the raw picker doesn't offer it.
             SOURCE_GUESTS
                 .iter()
-                .chain(IMPORTED_ONLY_GUESTS)
                 .copied()
+                .chain(IMPORTED_ONLY_GUESTS.iter().map(|&(key, _)| key))
                 .find(|name| *name == id)
         });
     Some(SourceInspection {
@@ -751,6 +729,7 @@ mod tests {
             "java",
             "vita",
             "xbox",
+            "ios",
         ] {
             let recipe = format!("[game]\nguest='{guest}'\n");
             let info = project_header(recipe.as_bytes()).unwrap();

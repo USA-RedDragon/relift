@@ -22,6 +22,21 @@ use std::sync::OnceLock;
 /// The workspace root: this test's manifest dir is `relift/`.
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 
+#[path = "../../launcher/src/guest_catalog.rs"]
+mod launcher_guests;
+
+#[test]
+fn every_registered_guest_is_in_the_launcher_catalog() {
+    let mut keys: BTreeSet<_> = launcher_guests::SOURCE_GUESTS.iter().copied().collect();
+    for &(key, _) in launcher_guests::IMPORTED_ONLY_GUESTS {
+        assert!(keys.insert(key), "duplicate launcher guest {key}");
+    }
+    for guest in relift::guests::GUESTS {
+        assert!(keys.remove(guest.key), "launcher is missing {}", guest.key);
+    }
+    assert!(keys.is_empty(), "unregistered launcher guests: {keys:?}");
+}
+
 /// A dependency kind as `cargo metadata` spells it; `null` is normal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {
