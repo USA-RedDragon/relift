@@ -1470,7 +1470,122 @@ static void case_kqfd(void)
             (long long)S(6, (uint64_t)kq2, 0, 0, 0), (long long)S(6, (uint64_t)pw, 0, 0, 0));
 }
 
-#define SC_CASES(X) X(fds) X(pipe) X(files) X(proc) X(cred) X(sys) X(oldfs) X(olddir) X(mem) X(xattr) X(fattr) X(sock) X(tcp) X(udp) X(unix) X(poll) X(select) X(paths) X(kqfd)
+static uint32_t sc_pending(void)
+{
+    uint32_t v = 0xdeadbeef;
+    sc_put(0x700, &v, 4);
+    S(52, sc_at(0x700), 0, 0, 0);
+    sc_get(&v, 0x700, 4);
+    return v;
+}
+
+static uint32_t sc_mask(uint64_t how, uint32_t set, bool change)
+{
+    uint32_t old = 0xdeadbeef;
+    sc_put(0x710, &set, 4);
+    sc_put(0x720, &old, 4);
+    S(48, how, change ? sc_at(0x710) : 0, sc_at(0x720), 0);
+    sc_get(&old, 0x720, 4);
+    return old;
+}
+
+static int64_t sc_handler(int sig, uint64_t h)
+{
+    uint8_t sa[24] = { 0 };
+    memcpy(sa, &h, 8);
+    sc_put(0x740, sa, sizeof sa);
+    return S(46, (uint64_t)sig, sc_at(0x740), 0, 0);
+}
+
+static void sc_itv(size_t off, int64_t isec, int32_t iusec, int64_t vsec, int32_t vusec)
+{
+    uint8_t b[32] = { 0 };
+    memcpy(b, &isec, 8);
+    memcpy(b + 8, &iusec, 4);
+    memcpy(b + 16, &vsec, 8);
+    memcpy(b + 24, &vusec, 4);
+    sc_put(off, b, sizeof b);
+}
+
+static void sc_itv_get(size_t off, int64_t v[4])
+{
+    uint8_t b[32];
+    int32_t u;
+    sc_get(b, off, sizeof b);
+    memcpy(&v[0], b, 8);
+    memcpy(&u, b + 8, 4);
+    v[1] = u;
+    memcpy(&v[2], b + 16, 8);
+    memcpy(&u, b + 24, 4);
+    v[3] = u;
+}
+
+static void case_signals(void)
+{
+    int64_t me = S(20, 0, 0, 0, 0);
+    sc_line("kill self 0 %lld", (long long)S(37, (uint64_t)me, 0, 1, 0));
+    sc_line("kill bad sig %lld %lld", (long long)S(37, (uint64_t)me, 32, 1, 0), (long long)S(37, (uint64_t)me, (uint64_t)-1, 1, 0));
+    sc_line("pending none %x", sc_pending());
+    sc_line("block %x", sc_mask(1, (1u << 29) | (1u << 30) | (1u << 8) | (1u << 16), true));
+    sc_line("mask now %x", sc_mask(1, 0, false));
+    sc_line("kill self usr1 %lld", (long long)S(37, (uint64_t)me, 30, 1, 0));
+    sc_line("kill self usr2 %lld", (long long)S(37, (uint64_t)me, 31, 0, 0));
+    sc_line("pending %x", sc_pending());
+    sc_line("sigpending null %lld bad %lld", (long long)S(52, 0, 0, 0, 0), (long long)S(52, 16, 0, 0, 0));
+    sc_line("ignore usr1 %lld", (long long)sc_handler(30, 1));
+    sc_line("pending after ignore %x", sc_pending());
+    sc_line("kill ignored %lld", (long long)S(37, (uint64_t)me, 30, 1, 0));
+    sc_line("pending still %x", sc_pending());
+    sc_line("ignore usr2 %lld", (long long)sc_handler(31, 1));
+    sc_line("pending cleared %x", sc_pending());
+    sc_line("default %lld %lld", (long long)sc_handler(30, 0), (long long)sc_handler(31, 0));
+    sc_line("mask bad how %lld", (long long)S(48, 4, sc_at(0x710), 0, 0));
+    sc_line("mask bad set %lld", (long long)S(48, 1, 16, 0, 0));
+    sc_line("mask bad old %lld", (long long)S(48, 1, 0, 16, 0));
+    sc_line("restore %x", sc_mask(3, 0, true));
+    sc_line("mask cleared %x", sc_mask(1, 0, false));
+    sc_line("getitimer which %lld null %lld", (long long)S(86, 3, sc_at(0x800), 0, 0), (long long)S(86, 0, 0, 0, 0));
+    sc_itv(0x800, 2, 0, 5, 0);
+    sc_itv(0x820, 9, 9, 9, 9);
+    sc_line("setitimer %lld", (long long)S(83, 0, sc_at(0x800), sc_at(0x820), 0));
+    int64_t v[4];
+    sc_itv_get(0x820, v);
+    sc_line("old %lld %lld %lld %lld", (long long)v[0], (long long)v[1], (long long)v[2], (long long)v[3]);
+    sc_line("getitimer %lld", (long long)S(86, 0, sc_at(0x840), 0, 0));
+    sc_itv_get(0x840, v);
+    sc_line("real interval %lld %lld value near %d", (long long)v[0], (long long)v[1], v[2] == 4 || (v[2] == 5 && v[3] == 0));
+    sc_itv(0x800, 0, 1000000, 1, 0);
+    sc_itv(0x820, 9, 9, 9, 9);
+    sc_line("setitimer bad usec %lld", (long long)S(83, 0, sc_at(0x800), sc_at(0x820), 0));
+    sc_itv_get(0x820, v);
+    sc_line("old written %lld %lld", (long long)v[0], (long long)v[1]);
+    sc_itv(0x800, 0, 0, 100000001, 0);
+    sc_line("setitimer big %lld", (long long)S(83, 0, sc_at(0x800), 0, 0));
+    sc_line("setitimer bad new %lld bad old %lld", (long long)S(83, 0, 16, 0, 0), (long long)S(83, 0, sc_at(0x800), 16, 0));
+    sc_itv(0x800, 3, 0, 0, 0);
+    sc_line("disarm keeps interval %lld", (long long)S(83, 0, sc_at(0x800), 0, 0));
+    S(86, 0, sc_at(0x840), 0, 0);
+    sc_itv_get(0x840, v);
+    sc_line("real %lld %lld %lld %lld", (long long)v[0], (long long)v[1], (long long)v[2], (long long)v[3]);
+    for (uint64_t w = 1; w <= 2; w++) {
+        sc_itv(0x800, 0, 500000, 100, 0);
+        sc_line("cpu timer %llu set %lld", (unsigned long long)w, (long long)S(83, w, sc_at(0x800), 0, 0));
+        S(86, w, sc_at(0x840), 0, 0);
+        sc_itv_get(0x840, v);
+        sc_line("cpu timer %llu interval %lld %lld armed %d", (unsigned long long)w, (long long)v[0], (long long)v[1],
+                v[2] == 99 || (v[2] == 100 && v[3] == 0));
+        sc_itv(0x800, 0, 0, 0, 0);
+        sc_line("cpu timer %llu off %lld", (unsigned long long)w, (long long)S(83, w, sc_at(0x800), 0, 0));
+        S(86, w, sc_at(0x840), 0, 0);
+        sc_itv_get(0x840, v);
+        sc_line("cpu timer %llu %lld %lld %lld %lld", (unsigned long long)w, (long long)v[0], (long long)v[1],
+                (long long)v[2], (long long)v[3]);
+    }
+    sc_itv(0x800, 0, 0, 0, 0);
+    S(83, 0, sc_at(0x800), 0, 0);
+}
+
+#define SC_CASES(X) X(signals) X(fds) X(pipe) X(files) X(proc) X(cred) X(sys) X(oldfs) X(olddir) X(mem) X(xattr) X(fattr) X(sock) X(tcp) X(udp) X(unix) X(poll) X(select) X(paths) X(kqfd)
 
 static const struct {
     const char *name;

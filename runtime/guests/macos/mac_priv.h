@@ -355,7 +355,7 @@ void mac_signal_reset(void);
 void mac_signal_restore_mask(uint32_t mask);
 int mac_timer_call(rl_ctx *c, bool set, const uint64_t a[8]);
 void mac_timer_reset(rl_ctx *c);
-bool mac_timer_take(void);
+uint32_t mac_timer_take(void);
 void mac_timer_wait(void);
 /** @brief Waits up to ns (UINT64_MAX: no limit) for the interval timer to expire or a signal to be posted since the
  * count of posts was seen (mac_timer_kicks), and counts a post, waking such waiters (sigtimer.c). */

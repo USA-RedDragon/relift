@@ -1,4 +1,5 @@
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,6 +85,11 @@ int main(int argc, char **argv)
     printf("/** @file sys_a_expect.h\n * @brief What sys_a_cases.h prints run natively on the Mac: runtime/tools/macos/sysa_oracle.c "
            "on an Apple M2, macOS 26.4.1 (25E253). Regenerate with that program; never edit by hand. */\n");
     for (size_t i = 0; i < sizeof sc_cases / sizeof sc_cases[0]; i++) {
+        bool want = argc <= 2;
+        for (int k = 2; k < argc; k++)
+            want = want || strcmp(argv[k], sc_cases[i].name) == 0;
+        if (!want)
+            continue;
         char dir[1024];
         snprintf(dir, sizeof dir, "%s/sc-%s-XXXXXX", root, sc_cases[i].name);
         if (!mkdtemp(dir) || chdir(dir) != 0)
@@ -96,6 +102,7 @@ int main(int argc, char **argv)
         memset(scratch, 0, sizeof scratch);
         sc_cases[i].fn();
         emit(sc_cases[i].name);
+        fflush(stdout);
         if (chdir(root) != 0)
             return 1;
         char cmd[1100];

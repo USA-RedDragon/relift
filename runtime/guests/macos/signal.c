@@ -18,7 +18,6 @@ enum {
     D_S_ILL = 4,
     D_S_TRAP = 5,
     D_S_KILL = 9,
-    D_S_ALRM = 14,
     D_S_STOP = 17,
     D_S_TSTP = 18,
     D_S_CONT = 19,
@@ -169,8 +168,12 @@ static void mac_signal_post(int sig, int32_t pid, uint32_t uid)
 
 static void drain_timer(void)
 {
-    if (mac_timer_take())
-        signal_post(D_S_ALRM, 0, 0);
+    uint32_t expired = mac_timer_take();
+    while (expired) {
+        int sig = __builtin_ctz(expired);
+        expired &= expired - 1;
+        signal_post(sig, 0, 0);
+    }
 }
 
 bool mac_signal_ready(void)
@@ -742,10 +745,9 @@ int mac_signal_call(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2])
     case 329:
         return do_sigmask(nr, a);
     case 52: {
-        uint32_t l = S.list;
-        if (!mac_signal_span(a[0], 4, RL_VM_W))
-            return D_E_FAULT;
-        rl_vm_kernel_write(&mac.vm, a[0], &l, 4);
+        uint32_t l = S.list & ~CANTMASK;
+        if (a[0] && mac_signal_span(a[0], 4, RL_VM_W))
+            rl_vm_kernel_write(&mac.vm, a[0], &l, 4);
         return 0;
     }
     case 53:
