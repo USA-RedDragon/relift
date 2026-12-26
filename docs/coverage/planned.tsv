@@ -4,7 +4,6 @@
 guest	name	cpu	state	branch
 ps5	PlayStation 5	Zen 2	In progress; not on main yet as its own guest. PS5 files read through the shared `guests/orbis` formats, and the RDNA 2 decoder, disassembler and SPIR-V lowering are on main in `gpus/amdgpu`; no PS5 kernel, library or graphics layer yet. Library functions and the AGC graphics API have no public spec yet.	
 xboxone	Xbox One	Jaguar	Planned; not on main. Only the CPU and GPU ISAs are tabled; the OS and graphics have no public spec yet.	
-xboxseries	Xbox Series X and S	Zen 2	Planned; not on main. Only the CPU and GPU ISAs are tabled; the OS and graphics have no public spec yet.	
 mac68k	Classic Macintosh (68k)	M68000|M68020|M68030|M68040	In progress; not on main yet. The classic Mac container formats (resource forks, MacBinary, HFS, Disk Copy) are written and in review; no CPU model, machine or Toolbox yet.	
 cpc	Amstrad CPC	Z80	In progress; not on main as its own guest. The CPC tape and disk formats are read by `guests/zx` (the Spectrum guest, one lane for both machines); the Z80 frontend is on main in `cpus/z80`, with no CPC machine yet.	
 fmtowns	FM Towns	i386	In progress; not on main yet. The IPL, executable and disc formats are written and in review; no CPU mode, machine or runtime yet.	

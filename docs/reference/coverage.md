@@ -11,11 +11,11 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 |---|---|---:|---:|---:|---:|---:|---:|
 | 3do | formats | 56 | 49 | 3 | 2 | 2 | 90% |
 | **3do** | all | **56** | **49** | **3** | **2** | **2** | **90%** |
-| 3ds | gpu | 871 | 383 | 6 | 482 | 0 | 43% |
+| 3ds | gpu | 871 | 384 | 5 | 482 | 0 | 44% |
 | 3ds | ipc | 1227 | 145 | 9 | 1073 | 0 | 11% |
 | 3ds | registers | 63 | 0 | 0 | 63 | 0 | 0% |
 | 3ds | svc | 111 | 42 | 5 | 64 | 0 | 37% |
-| **3ds** | all | **2272** | **570** | **20** | **1682** | **0** | **25%** |
+| **3ds** | all | **2272** | **571** | **19** | **1682** | **0** | **25%** |
 | a2600 | formats | 20 | 0 | 0 | 20 | 0 | 0% |
 | **a2600** | all | **20** | **0** | **0** | **20** | **0** | **0%** |
 | a5200 | formats | 6 | 0 | 0 | 6 | 0 | 0% |
@@ -274,8 +274,6 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **xbox360** | all | **5389** | **1** | **0** | **5388** | **0** | **<1%** |
 | xboxone | isa | 1006 | 0 | 0 | 1006 | 0 | 0% |
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
-| xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
-| **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
 | zx | formats | 124 | 104 | 16 | 0 | 4 | 86% |
 | **zx** | all | **124** | **104** | **16** | **0** | **4** | **86%** |
 | mac68k | no public spec table yet | 0 | 0 | 0 | 0 | 0 | 0% |
@@ -283,7 +281,7 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | fmtowns | no public spec table yet | 0 | 0 | 0 | 0 | 0 | 0% |
 | x68k | no public spec table yet | 0 | 0 | 0 | 0 | 0 | 0% |
 | cdi | no public spec table yet | 0 | 0 | 0 | 0 | 0 | 0% |
-| **all** | all | **53197** | **10985** | **1900** | **39088** | **1224** | **21%** |
+| **all** | all | **51705** | **10986** | **1899** | **37596** | **1224** | **21%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -511,7 +509,6 @@ How to read the numbers per guest:
 | xbox360 | Xbox 360 kernel and GPU conformance | missing | unclear | no public suite | No public test set exists for xboxkrnl/xam exports or Xenos register behavior; xenia records GPU traces (xenia-gpu-trace-viewer) but publishes no trace corpus with expected output |
 | xbox360 | libxenon homebrew samples | missing | unclear | bare-metal programs (no xboxkrnl); would need the device layer of devices.tsv and a console capture as the reference; no harness | Exercises SMC, UART, SATA, USB, audio DMA and Xenos registers directly; not what retail titles use, so low priority |
 | xboxone | none known | missing |  | no public suite | no public known-answer tests for the Xbox One OS or GPU; the x86-64 side can use the generic x86-64 test material relift picks for PC guests |
-| xboxseries | none known | missing |  | no public suite | no public known-answer tests for the Xbox Series OS or GPU; RDNA 2 instructions have no public known-answer suite either |
 <!-- /docgen:output -->
 
 ## Plan per guest
@@ -541,7 +538,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | Guest | Applicable | Implemented | Partial | Missing | Suites used / partial / not wired | Most missing (group: entries) |
 |---|---:|---:|---:|---:|---|---|
 | 3do | 54 | 49 | 3 | 2 | 0 / 0 / 0 | formats AIF header: 2 |
-| 3ds | 2272 | 570 | 20 | 1682 | 0 / 0 / 9 | ipc fs:USER: 113, gpu pica fragment lighting registers: 86, gpu pica geometry pipeline registers: 74 |
+| 3ds | 2272 | 571 | 19 | 1682 | 0 / 0 / 9 | ipc fs:USER: 113, gpu pica fragment lighting registers: 86, gpu pica geometry pipeline registers: 74 |
 | a2600 | 20 | 0 | 0 | 20 | 0 / 0 / 0 | formats Formats: 20 |
 | a5200 | 6 | 0 | 0 | 6 | 0 / 0 / 0 | formats Formats: 6 |
 | a7800 | 10 | 0 | 0 | 10 | 0 / 0 / 0 | formats Formats: 10 |
@@ -609,7 +606,6 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | xbox | 1239 | 192 | 0 | 1047 | 0 / 0 / 7 | gpu nv2a.pgraph: 139, gpu kelvin.state: 52, devices apu.vp.pio: 47 |
 | xbox360 | 5389 | 1 | 0 | 5388 | 0 / 0 / 3 | gpu shader.float_constants: 2048, xam Xui: 204, gpu shader.fetch_constants: 192 |
 | xboxone | 1006 | 0 | 0 | 1006 | 0 / 0 / 1 | isa gcn.vopc: 196, isa gcn.vop3: 163, isa gcn.ds: 140 |
-| xboxseries | 1492 | 0 | 0 | 1492 | 0 / 0 / 1 | isa rdna2.vop3: 426, isa rdna2.vopc: 190, isa rdna2.mimg: 130 |
 | zx | 120 | 104 | 16 | 0 | 0 / 0 / 0 |  |
 <!-- /docgen:output -->
 
@@ -2747,7 +2743,7 @@ Nintendo 3DS PICA200 GPU: internal registers (command-list ids) and external (AR
 
 Status read from: 50 `coverage:` marks.
 
-871 entries: 383 implemented, 6 partial, 482 missing, 0 n/a.
+871 entries: 384 implemented, 5 partial, 482 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -2759,7 +2755,7 @@ Status read from: 50 `coverage:` marks.
 | gpu transfer engine | 11 | 9 | 0 | 2 | 0 |
 | pica fragment lighting registers | 192 | 106 | 0 | 86 | 0 |
 | pica framebuffer registers | 64 | 19 | 0 | 45 | 0 |
-| pica geometry pipeline registers | 128 | 51 | 3 | 74 | 0 |
+| pica geometry pipeline registers | 128 | 52 | 2 | 74 | 0 |
 | pica miscellaneous registers | 64 | 1 | 0 | 63 | 0 |
 | pica rasterizer registers | 64 | 18 | 0 | 46 | 0 |
 | pica shader registers | 96 | 70 | 3 | 23 | 0 |
@@ -3637,42 +3633,4 @@ Status read from: none.
 | x86-64.base | 2 | 0 | 0 | 2 | 0 |
 | x86-64.misc | 7 | 0 | 0 | 7 | 0 |
 | x86-64.simd | 10 | 0 | 0 | 10 | 0 |
-<!-- /docgen:output -->
-
-### Xbox Series X and S
-
-<!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest xboxseries" code=false -->
-#### xboxseries `isa`
-
-Xbox Series X|S CPU and GPU instruction sets (AMD Zen 2 x86-64 extensions, AMD RDNA 2). Source: Software Optimization Guide for AMD Family 17h Models 30h and Greater Processors, publication 56305, Revision 3.02, March 2020, https://www.amd.com/en/search/documentation/hub.html (publication 56305; read from the mirror https://www.audentia-gestion.fr/AMD/PDF/56305-3.02.pdf, retrieved 2026-12-07), sections 2.1 and 2.11.2; AMD machine-readable GPU ISA, amdgpu_isa_rdna2.xml (AMD RDNA 2, release date 2026-02-20, schema 1.1.1, license MIT), https://gpuopen.com/machine-readable-isa/ (zip from https://gpuopen.com/download/machine-readable-isa/latest/ = AMD_GPU_MR_ISA_XML_2026_08_06.zip, retrieved 2026-12-07); the same instruction set as the RDNA 2 Shader Instruction Set Architecture reference guide, https://docs.amd.com/v/u/en-US/rdna2-shader-instruction-set-architecture. Scope: CPU and GPU ISA only. CPU: the Zen 2 (AMD Family 17h models 30h+) x86-64 instruction subsets the guide lists as supported (FMA from its section 2.11.2), one row per extension (id x86:<extension>; group x86-64.base, x86-64.simd or x86-64.misc); AMD-V, UMIP and the privileged WBNOINVD are left out because game code cannot use them. Individual x86 instructions are not listed. GPU: every RDNA 2 shader instruction in AMD's XML, one row per base encoding and opcode (id <encoding>:<opcode hex>, group rdna2.<encoding>; VOP3b (SDST) forms are vop3; flat, global and scratch are the three FLAT segments; the XML's literal, DPP, SDWA and NSA variant encodings are forms of these rows and not repeated; vop3 includes the VOP3 forms of VOPC, VOP1 and VOP2 opcodes as the XML lists them). That the console GPU (reported as gfx1013-class by third parties) matches this document exactly is not confirmed by a public Microsoft source. The OS and graphics interfaces (GameOS system libraries, D3D12.X, the hypervisor boundary) have no public spec yet and are not listed. No xboxseries guest in relift yet: every entry is missing.
-
-Status read from: none.
-
-1492 entries: 0 implemented, 0 partial, 1492 missing, 0 n/a.
-
-| Group | Entries | Implemented | Partial | Missing | n/a |
-|---|---:|---:|---:|---:|---:|
-| rdna2.ds | 123 | 0 | 0 | 123 | 0 |
-| rdna2.exp | 1 | 0 | 0 | 1 | 0 |
-| rdna2.flat | 54 | 0 | 0 | 54 | 0 |
-| rdna2.global | 57 | 0 | 0 | 57 | 0 |
-| rdna2.mimg | 130 | 0 | 0 | 130 | 0 |
-| rdna2.mtbuf | 16 | 0 | 0 | 16 | 0 |
-| rdna2.mubuf | 75 | 0 | 0 | 75 | 0 |
-| rdna2.scratch | 22 | 0 | 0 | 22 | 0 |
-| rdna2.smem | 14 | 0 | 0 | 14 | 0 |
-| rdna2.sop1 | 65 | 0 | 0 | 65 | 0 |
-| rdna2.sop2 | 51 | 0 | 0 | 51 | 0 |
-| rdna2.sopc | 18 | 0 | 0 | 18 | 0 |
-| rdna2.sopk | 27 | 0 | 0 | 27 | 0 |
-| rdna2.sopp | 36 | 0 | 0 | 36 | 0 |
-| rdna2.vintrp | 3 | 0 | 0 | 3 | 0 |
-| rdna2.vop1 | 81 | 0 | 0 | 81 | 0 |
-| rdna2.vop2 | 47 | 0 | 0 | 47 | 0 |
-| rdna2.vop3 | 426 | 0 | 0 | 426 | 0 |
-| rdna2.vop3p | 29 | 0 | 0 | 29 | 0 |
-| rdna2.vopc | 190 | 0 | 0 | 190 | 0 |
-| x86-64.base | 2 | 0 | 0 | 2 | 0 |
-| x86-64.misc | 13 | 0 | 0 | 13 | 0 |
-| x86-64.simd | 12 | 0 | 0 | 12 | 0 |
 <!-- /docgen:output -->
