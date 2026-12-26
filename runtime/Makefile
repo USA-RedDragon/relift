@@ -1297,7 +1297,7 @@ $(ACIA_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(ACIA_CHIPS_HDRS)
 $(CIA_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(CIA_CHIPS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(CIA_CHIPS_INC) $(CFLAGS) -c $< -o $@
-$(AY_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(AY_CHIPS_HDRS)
+$(filter-out $(BUILD)/obj/third_party/%,$(AY_CHIPS_OBJS)): $(BUILD)/obj/%.o: %.c $(AY_CHIPS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(AY_CHIPS_INC) $(CFLAGS) -c $< -o $@
 $(GCR1541_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(GCR1541_CHIPS_HDRS)
