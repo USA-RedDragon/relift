@@ -19,6 +19,7 @@ const IMPORTED_ONLY_GUESTS: &[&str] = &[
     "odyssey2",
     "channelf",
     "supervision",
+    "c64",
     "pce",
     "vectrex",
     "vb",
@@ -48,6 +49,7 @@ pub(crate) fn guest_name(id: &str) -> &str {
         "odyssey2" => "Odyssey²",
         "channelf" => "Channel F",
         "supervision" => "Supervision",
+        "c64" => "Commodore 64",
         "pce" => "PC Engine",
         "vectrex" => "Vectrex",
         "vb" => "Virtual Boy",
@@ -743,6 +745,7 @@ mod tests {
         for guest in [
             "orbis",
             "supervision",
+            "c64",
             "pce",
             "vectrex",
             "java",

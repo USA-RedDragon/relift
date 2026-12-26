@@ -436,9 +436,8 @@ fn cartridge_inputs(
         "gb" => ("rom", &["rom.gb"]),
         "gba" => ("rom", &["rom.gba"]),
         "n64" => ("rom", &["rom.z64"]),
-        "sms" | "ngp" | "vb" | "odyssey2" | "channelf" | "supervision" | "pce" | "vectrex" => {
-            ("rom", &["rom.bin"])
-        }
+        "sms" | "ngp" | "vb" | "odyssey2" | "channelf" | "supervision" | "c64" | "pce"
+        | "vectrex" => ("rom", &["rom.bin"]),
         "orbis" | "vita" => ("rom", &["eboot.bin"]),
         "java" => ("rom", &["suite.jar"]),
         "3ds" => ("rom", &["program.3dsx", "program.cxi"]),
@@ -480,6 +479,7 @@ fn cartridge_inputs(
             | "ps3"
             | "orbis"
             | "supervision"
+            | "c64"
             | "pce"
             | "vectrex"
             | "java"
@@ -1342,6 +1342,7 @@ mod tests {
             ("3ds", "program.cxi"),
             ("orbis", "eboot.bin"),
             ("supervision", "rom.bin"),
+            ("c64", "rom.bin"),
             ("pce", "rom.bin"),
             ("vectrex", "rom.bin"),
             ("java", "suite.jar"),
