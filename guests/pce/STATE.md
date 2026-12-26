@@ -1,5 +1,3 @@
 # PC Engine / TurboGrafx-16
 
-The cartridge image format is read and described by a reader with synthetic tests and an info tool. The HuC6280 lifts through cpus/mos6502. The runtime devices in runtime/guests/pce (HuC6270 VDC, HuC6260 VCE, PSG, timer, interrupt controller, joypad and multitap, HuCard and SF2 mappers, and the SuperGrafx's HuC6202 VPC with its second VDC and 32 KiB work RAM, chosen by pce_system from the formats crate's System) pass register-level C tests.
-
-The native CLI imports a HuCard, discovers and lifts code by ROM bank and logical page or by work RAM instruction bytes, and links the machine with a frame loop, joypad and PSG output. A synthetic PC Engine card calls two versions of a RAM routine, programs the background and changes the backdrop during vblank. Its fourth headless frame matches an independently constructed pixel pattern. A jump into unwritten RAM stops with a missed-code report. This does not establish commercial compatibility, SuperGrafx gameplay, audio fidelity or CD support.
+HuCards import, lift by ROM bank or by the code copied to work RAM, and run with video, joypad and PSG sound. The SuperGrafx video hardware has register tests. The end-to-end proof is a synthetic card's headless frame; commercial games, SuperGrafx play, sound accuracy and CD-ROM discs aren't covered.
