@@ -348,8 +348,8 @@ TEST(index_every_revolution_and_ready_after_spin_up)
     CHECK_EQ(rl_floppy_next_index(&d, 10 * MS + 1), 210 * MS);
     CHECK(rl_floppy_idx_r(&d, 11 * MS));
     CHECK(!rl_floppy_idx_r(&d, 20 * MS));
-    CHECK(!rl_floppy_ready_r(&d, 300 * MS));
-    CHECK(rl_floppy_ready_r(&d, 410 * MS));
+    CHECK(!rl_floppy_ready_r(&d, 209 * MS));
+    CHECK(rl_floppy_ready_r(&d, 211 * MS));
     CHECK(!rl_floppy_ready_r(&d, 5 * MS));
     rl_floppy_mon_w(&d, 500 * MS, false);
     CHECK(!rl_floppy_ready_r(&d, 501 * MS));

@@ -1,0 +1,140 @@
+poll 1000
+cmd 0B
+r 0
+r 1
+w 3 05
+cmd 1B
+r 0
+r 1
+cmd 5B
+r 1
+cmd 7B
+r 1
+cmd 3B
+r 1
+cmd 4B
+r 1
+cmd 23
+r 1
+w 3 02
+cmd 1F
+r 0
+r 1
+w 3 20
+w 0 1B
+idle 9000000
+w 0 D0
+r 0
+r 1
+idle 1000000
+cmd 0B
+r 0
+w 3 02
+cmd 1F
+r 0
+r 1
+poll 250
+w 2 01
+cmd 88
+r 0
+r 2
+w 2 02
+cmd 88
+r 0
+r 2
+w 2 03
+cmd 88
+r 0
+r 2
+w 2 04
+cmd 88
+r 0
+r 2
+w 2 05
+cmd 88
+r 0
+r 2
+w 2 06
+cmd 88
+r 0
+r 2
+w 2 07
+cmd 88
+r 0
+r 2
+w 2 08
+cmd 88
+r 0
+r 2
+w 2 09
+cmd 88
+r 0
+r 2
+w 2 0A
+cmd 88
+r 0
+r 2
+w 3 03
+cmd 18
+r 0
+w 2 05
+cmd 88
+r 0
+w 2 04
+cmd 88
+r 0
+w 3 00
+cmd 18
+r 0
+w 2 03
+cmdw A8 pat:3:512
+r 0
+w 2 03
+cmd 88
+r 0
+w 2 01
+cmd 98 400000000
+w 0 D0
+r 0
+r 2
+cmd C0
+r 0
+r 2
+cmd C0
+r 0
+r 2
+cmd E0
+r 0
+w 3 04
+cmd 18
+r 0
+fill 4E
+cmdw F0 80x4E,12x00,3xF6,FC,50x4E,12x00,3xF5,FE,04000102,F7,22x4E,12x00,3xF5,FB,512xE6,F7,54x4E,12x00,3xF5,FE,04000202,F7,22x4E,12x00,3xF5,FB,512xE7,F7,54x4E
+r 0
+w 2 01
+cmd 88
+r 0
+w 2 02
+cmd 88
+r 0
+cmd C0
+r 0
+poll 1000
+cmd D8
+r 0
+w 0 D0
+r 0
+cmd D4
+r 0
+w 0 D0
+r 0
+w 3 00
+cmd 18
+r 0
+poll 250
+w 2 07
+cmdw A8 pat:7:512
+r 0
+w 2 07
+cmd 88
+r 0

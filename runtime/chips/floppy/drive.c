@@ -124,8 +124,19 @@ static void restart_rotation(rl_floppy_drive *d, uint64_t ns)
 {
     int64_t k = revs_at(d, ns);
     d->rev += (uint64_t)(k > 0 ? k : 0) + 1;
-    d->rev_start = ns;
-    d->revs_since_motor = 0;
+    uint64_t back = ((uint64_t)d->stopped_pos * d->rev_ns + RL_FLOPPY_ROTATION / 2) / RL_FLOPPY_ROTATION;
+    d->rev_start = ns >= back ? ns - back : ns + d->rev_ns - back;
+    d->revs_since_motor = d->stopped_pos < INDEX_UNITS ? 1u : 0u;
+}
+
+static void stop_rotation(rl_floppy_drive *d, uint64_t ns)
+{
+    if (!d->disk)
+        return;
+    int64_t k = revs_at(d, ns);
+    uint64_t base = rev_base(d, k);
+    uint64_t p = ((ns - base) * RL_FLOPPY_ROTATION + d->rev_ns / 2) / d->rev_ns;
+    d->stopped_pos = p >= RL_FLOPPY_ROTATION ? (uint32_t)(p - RL_FLOPPY_ROTATION) : (uint32_t)p;
 }
 
 void rl_floppy_drive_insert(rl_floppy_drive *d, uint64_t ns, rl_floppy_image *disk)
@@ -134,6 +145,7 @@ void rl_floppy_drive_insert(rl_floppy_drive *d, uint64_t ns, rl_floppy_image *di
         rl_floppy_drive_eject(d, ns);
     advance(d, ns);
     d->disk = disk;
+    d->stopped_pos = 0;
     restart_rotation(d, ns);
     signal_lines(d, ns);
 }
@@ -155,6 +167,8 @@ void rl_floppy_mon_w(rl_floppy_drive *d, uint64_t ns, bool on)
         return;
     if (d->writing)
         commit_write(d, ns);
+    if (!on)
+        stop_rotation(d, ns);
     d->motor = on;
     if (on)
         restart_rotation(d, ns);
@@ -545,6 +559,10 @@ void rl_floppy_drive_state_save(const rl_floppy_drive *d, uint8_t *out)
     out[59] = d->cylinder;
     out[60] = d->side;
     out[61] = 1;
+    out[62] = (uint8_t)d->stopped_pos;
+    out[63] = (uint8_t)(d->stopped_pos >> 8);
+    out[64] = (uint8_t)(d->stopped_pos >> 16);
+    out[65] = (uint8_t)(d->stopped_pos >> 24);
 }
 
 bool rl_floppy_drive_state_load(rl_floppy_drive *d, const uint8_t *in, size_t len)
@@ -567,6 +585,9 @@ bool rl_floppy_drive_state_load(rl_floppy_drive *d, const uint8_t *in, size_t le
     d->writing = in[58] & 32;
     d->cylinder = in[59] < d->type->max_cylinders ? in[59] : 0;
     d->side = in[60] & 1;
+    d->stopped_pos = (uint32_t)in[62] | (uint32_t)in[63] << 8 | (uint32_t)in[64] << 16 | (uint32_t)in[65] << 24;
+    if (d->stopped_pos >= RL_FLOPPY_ROTATION)
+        d->stopped_pos = 0;
     d->write_count = 0;
     return true;
 }

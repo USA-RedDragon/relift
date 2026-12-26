@@ -52,7 +52,15 @@
  * Time: every call takes the time in nanoseconds since machine reset,
  * monotonic, in steps of any size (a +3 at 3,546,900 Hz steps unevenly).
  * The drive catches its motor and head up to each call. Results are integer,
- * seeded and the same on every host.
+ * seeded and the same on every host. A drive keeps its rotation phase while
+ * its motor is off (MAME's stopped position) and is ready two index pulses
+ * after the motor starts, counting one it stopped on; a revolution is
+ * 60 / rpm s exactly, where MAME's is 2.98 ns longer at 300 rpm.
+ *
+ * Drives: 300 rpm 5.25" and 3.5" DD drives with 2 ms index pulses (MAME;
+ * Hatari measured 3.71 ms on an Atari STF drive, 1.5 to 4 ms across
+ * drives). Proven with runtime/chips/wd against MAME's floppy_image_device
+ * (check/oracle/mame/README.md, wd section).
  */
 #ifndef RELIFT_CHIPS_FLOPPY_H
 #define RELIFT_CHIPS_FLOPPY_H
@@ -229,6 +237,7 @@ typedef struct {
     uint64_t seed;
     rl_floppy_line_fn on_index, on_ready;
     void *user;
+    uint32_t stopped_pos;
 } rl_floppy_drive;
 
 void rl_floppy_drive_init(rl_floppy_drive *d, const rl_floppy_drive_type *type, uint64_t seed);

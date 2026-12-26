@@ -155,3 +155,86 @@ by `check/oracle/saa1099/build.sh` and `run.sh`, beside SAASound and relift.
 
 relift follows SAASound, which implements Hooper's real-chip measurements
 and Jepael's noise recording (check/oracle/saa1099/README.md).
+
+## WD floppy controllers (wd)
+
+`wd/build.sh` builds MAME unmodified at a8572262e93dbc7125d34ba01ce05440044c5beb,
+the commit runtime/chips/wd and runtime/chips/floppy port wd_fdc.cpp,
+fdc_pll.cpp and imagedev/floppy.cpp from (tarball SHA-256
+eab663064172214cd8bcbb33064de32f359bdf3de85390d8fc487cf8e66f6c1d), with
+four BSD-3-Clause drivers, one per controller family: ampro (WD1772 at
+8 MHz), rm380z (FD1771 at 1 MHz), kaypro (FD1793 at 1 MHz) and osborne1
+(MB8877 at 998,400 Hz). The drivers' ROMs are replaced by stub files of DI;
+HALT (the CPU only halts; MAME warns of the checksums); no ROM is fetched or
+stored. `wd/oracle.lua` writes the FDC registers from Lua at chosen times
+(the machine's own CPU is halted), and on a grid (every 250 ns, 1,000 ns for
+type I, at 3 mod the poll) samples DRQ, INTRQ and the status variable from
+the controller's saved state, taking or giving each data byte at the first
+poll that sees DRQ, and logs every register access, every change and the
+drive's cylinder. `wd/gen_disk.py` writes the synthetic disks as MAME MFI
+and as RLFLOPPY with the same flux cells: 40 tracks, FM (8 sectors of 256)
+and MFM (9 of 512), cylinder 2 with sizes 128 to 1024, deleted marks (F8,
+FA, F9 in FM), a data CRC error, an ID CRC error, a sector without a data
+mark and one with another cylinder in its ID, and cylinder 3 with an
+unformatted (weak) zone in sector 5. `script-mfm.txt` and `script-fm.txt`
+run restore, seek, step in, step out, step with update, seek with verify,
+a force interrupt during a seek, read sector on every sector, multi-sector
+read, write sector and read back, read address, read track, write track of a
+new format and reads of it, and force interrupts on index and immediate.
+`wd/relift-replay.c` (MIT) makes the same accesses at the same times on
+runtime/chips/wd and counts differences; `wd/gen_test.py` pins the logs as
+runtime/chips/wd/tests/wd_mame_steps.h, replayed by `wd_mame_test.c` (which
+builds the same disk itself) in `make -C runtime test-floppy-chips`.
+
+    check/oracle/mame/wd/build.sh [cache dir]       # about 1.8 GB, 8 min at -j20
+    check/oracle/mame/wd/run.sh [cache dir]         # 6 runs, about 15 min each
+    relift-replay fd1793 1000000 <cache>/wd/mfm.rlfloppy ds40 <cache>/wd/out/fd1793.txt
+
+Needs curl, sha256sum, python3, a C++ compiler and the SDL2, SDL2_ttf, ALSA,
+fontconfig and X11 development packages.
+
+MAME's drive turns once in 200,000,002.98 ns (60 / 300 rpm computed in
+single precision) while it places flux at whole-ns positions from each
+revolution's start; relift's drive turns in exactly 200 ms. The replay moves
+its drive's revolution start by 2.98 ns per revolution to compare the
+controllers rather than that rounding (wd_mame_test gives its drive a
+200,000,003 ns revolution, within the allowed error).
+
+### Results (relift at the commit adding this section)
+
+Edges are DRQ rises and INTRQ changes; one agrees when relift's exact time
+lies in the poll window MAME saw it in, and the error is its distance outside
+that window. Reads are every status, track, sector and data register read.
+The weak sector reads random bytes on both sides and is counted apart.
+
+| Model, encoding | I restore/seek/step | II read/write sector | III read address/track, write track | IV force interrupt | Reads |
+|---|---|---|---|---|---|
+| FD1771 FM, 1 MHz | 13 edges, 0 differ | 4,495, 0 differ | 6,261, 6 differ, 0 ns | 2, 0 differ | 7,417, 0 differ |
+| FD1793 FM, 1 MHz | 13, 0 | 4,495, 0 | 6,261, 6, 0 ns | 2, 0 | 7,417, 0 |
+| FD1793 MFM, 1 MHz | 13, 0 | 9,873, 0 | 12,512, 4, 0 ns | 2, 0 | 15,665, 0 |
+| MB8877 FM, 998,400 Hz | 13, 0 | 4,495, 12 differ by up to 2 ns | 6,256, 6, 0 ns | 2, 0 | 7,417, 0 |
+| MB8877 MFM, 998,400 Hz | 13, 0 | 9,873, 0 | 12,502, 4, 0 ns | 2, 0 | 15,665, 0 |
+| WD1772 MFM, 8 MHz | 13, 0 | 9,873, 1 differ by 1 ns | 12,513, 4,230 differ: 2,265 by 18 ns, 1,954 by 108 ns, 5 by 31.6 to 32 us (a byte) | 2, 0 | 15,665, 0 |
+
+The 4 to 6 type III differences of the analog models are a DRQ and INTRQ
+that fall in one poll slot at the end of a read address or read track and
+are counted twice; wd_mame_test allows and counts the same 7 cases (the last
+byte of a write or read track coinciding with INTRQ). The 1 and 2 ns ones are
+rounding of MAME's attosecond times to whole nanoseconds. The WD1772's are
+its digital separator: it samples flux in 125 ns slots, and relift's drive
+API gives flux times in whole nanoseconds where MAME's are attoseconds, so a
+transition within a nanosecond of a slot edge falls in the other slot and the
+counter phase, and then the byte boundary, moves. Matching that needs flux
+times finer than a nanosecond from runtime/chips/floppy (an API change, not
+made); it is the remaining error for the WD177x family and a partial in the
+coverage notes.
+
+The comparison found and fixed four differences in relift: the drive now
+keeps its rotation phase while the motor is off (MAME's stopped position)
+and counts the index it stops on towards spin-up; a WD177x command with the
+h flag that starts the motor no longer takes an index pulse at that instant
+as the first of its 5-revolution search; and the analog data separator keeps
+the fractional part of its bit cell (the MB8877's 998,400 Hz clock), which
+had drifted 1 ns per byte against MAME. Following Hatari's measurement on a
+520 STF (check/oracle/hatari/README.md), a WD177x seek that has nothing to do
+now takes at least 90 us where MAME ends it after the 6 us command commit.

@@ -25,6 +25,7 @@ typedef struct {
     uint64_t ctime;
     int64_t period, min_period, max_period, period_adjust_base, phase_adjust;
     int32_t freq_hist;
+    uint32_t period_frac, ctime_frac;
 } rl_fdc_pll;
 
 /** The next flux transition strictly after from, or RL_FDC_NEVER. */
@@ -34,6 +35,12 @@ typedef void (*rl_fdc_write_fn)(void *user, uint64_t at);
 
 /** Set the nominal bit cell period and its 3/4 to 5/4 bounds. */
 void rl_fdc_pll_set_clock(rl_fdc_pll *p, uint64_t period);
+/** As rl_fdc_pll_set_clock with frac / 2^32 of a time unit more, for a
+ * controller clock whose period is not a whole number of units (a
+ * 998,400 Hz MB8877): the fraction carries from cell to cell so the PLL
+ * does not drift against an exact one. Frequency corrections keep the
+ * same fraction and round down, as MAME's attosecond arithmetic does. */
+void rl_fdc_pll_set_clock_frac(rl_fdc_pll *p, uint64_t period, uint32_t frac);
 /** Restart the PLL at when with no phase or frequency history. */
 void rl_fdc_pll_reset(rl_fdc_pll *p, uint64_t when);
 /** Read the next bit cell: 1 when a transition falls in it, 0 when none,

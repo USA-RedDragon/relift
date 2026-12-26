@@ -17,7 +17,8 @@
 #define PS_PER_S 1000000000000ull
 #define AS_PER_S 1000000000000000000ull
 #define STATE_MAGIC 0x31445752u
-#define STATE_VERSION 1u
+#define STATE_VERSION 2u
+#define NOOP_TYPE_I_PS 90000000ull
 
 enum {
     IDLE,
@@ -189,6 +190,7 @@ typedef struct {
 typedef struct {
     uint64_t now;
     uint64_t t_gen, t_cmd, t_track, t_sector;
+    uint64_t cmd_written;
     uint64_t idx_from;
     uint64_t rng;
     uint32_t clock;
@@ -330,7 +332,10 @@ static void pll_reset(rl_wd *w, bool fm, bool enmf, uint64_t when)
         if (enmf)
             clocks *= 2;
         rl_fdc_pll_reset(&p->analog, when);
-        rl_fdc_pll_set_clock(&p->analog, clocks_to_ps(w, (uint64_t)clocks));
+        uint64_t clock = w->s.clock ? w->s.clock : 1;
+        uint64_t rem = (uint64_t)clocks * PS_PER_S % clock;
+        rl_fdc_pll_set_clock_frac(&p->analog, (uint64_t)clocks * PS_PER_S / clock,
+                                  (uint32_t)((rem << 32) / clock));
     }
 }
 
@@ -1177,6 +1182,11 @@ static void spinup(rl_wd *w)
     }
     s->status |= S_MON | S_SPIN;
     fl_mon(w, true);
+    if ((s->command & 0x08) && w->floppy) {
+        uint64_t now = (s->now + PS_PER_NS - 1) / PS_PER_NS;
+        if (rl_floppy_next_index(w->floppy, now) == now && s->idx_from <= now)
+            s->idx_from = now + 1;
+    }
 }
 
 static void seek_continue(rl_wd *w)
@@ -1207,6 +1217,10 @@ static void seek_continue(rl_wd *w)
                     set_hld(w);
                     s->sub_state = SEEK_WAIT_STABILIZATION_TIME;
                     delay_cycles(w, &s->t_gen, 30000);
+                    return;
+                } else if (w->cfg->motor_control && s->now < s->cmd_written + NOOP_TYPE_I_PS) {
+                    s->sub_state = SEEK_WAIT_STABILIZATION_TIME;
+                    s->t_gen = s->cmd_written + NOOP_TYPE_I_PS;
                     return;
                 } else
                     s->sub_state = SEEK_DONE;
@@ -2103,6 +2117,7 @@ static void cmd_w(rl_wd *w, uint8_t val)
     if (s->cmd_buffer != -1 && ((val & 0xf0) != 0xd0))
         return;
     s->cmd_buffer = val;
+    s->cmd_written = s->now;
     if ((val & 0xf0) == 0xd0)
         delay_cycles(w, &s->t_cmd, s->dden ? w->cfg->delay_register_commit * 2 : w->cfg->delay_register_commit);
     else {

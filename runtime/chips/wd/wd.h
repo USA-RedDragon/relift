@@ -20,6 +20,18 @@
  * chip (the Atari ST's) can take each byte as it comes; a CPU polling the
  * status register sees the same lines. rl_wd_next_event bounds a run of
  * lifted code: no line changes before it.
+ *
+ * Sources: Western Digital FD179X-02 Floppy Disk Formatter/Controller
+ * Family data sheet (FD1791 to FD1797: commands, status bits, step rates,
+ * 15 ms head settle, 5-revolution ID search); Western Digital WD177X-00
+ * Floppy Disk Formatter/Controller data sheet (WD1770, WD1772, WD1773:
+ * motor-on with 6-revolution spin-up and 9-revolution spin-down, the h
+ * flag, the digital data separator); Western Digital FD1771 A/B-01 data
+ * sheet (single density, the inverted bus, its data mark types); Fujitsu
+ * MB8876A/MB8877A data sheet (FD1793 compatible, side compare). Proven
+ * against MAME's wd_fdc and compared with Hatari's WD1772 (measured on an
+ * Atari 520 STF): check/oracle/mame/README.md (wd) and
+ * check/oracle/hatari/README.md give the remaining error per model.
  */
 #ifndef RELIFT_CHIPS_WD_H
 #define RELIFT_CHIPS_WD_H
