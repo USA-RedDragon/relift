@@ -5,9 +5,9 @@
 #![allow(dead_code)]
 
 use relift_gpu_pica::translate::{
-    GATHER_BINDING, IN_BINDING, KAT_BINDING, KAT_EMIT_CAP, KAT_EMITS, KAT_LEN, KAT_OUTPUTS,
-    KAT_STATE, KAT_TEMPS, KAT_UNIFORMS, OUT_BINDING, Options, RECORD_WORDS, UNIFORM_BINDING,
-    UNIFORM_LEN,
+    COUNT_PASS, GATHER_BINDING, IN_BINDING, KAT_BINDING, KAT_EMIT_CAP, KAT_EMITS, KAT_LEN,
+    KAT_OUTPUTS, KAT_STATE, KAT_TEMPS, KAT_UNIFORMS, OUT_BINDING, Options, RECORD_WORDS,
+    UNIFORM_BINDING, UNIFORM_LEN,
 };
 use relift_gpu_pica::{Program, translate};
 use relift_gpu_spvi::{Denorm, Env, Memory, Module, Run};
@@ -525,7 +525,8 @@ pub fn words(w: &[u32]) -> Vec<u8> {
 }
 
 /// Runs the geometry form of `p` entered at `main` for each invocation of `gather` over
-/// `records` (16 registers each), returning the output words.
+/// `records` (16 registers each), returning the output words and the table as the pass
+/// left it (a counting pass writes its counts there).
 pub fn run_geometry(
     p: &Program,
     main: u32,
@@ -533,7 +534,7 @@ pub fn run_geometry(
     uniforms: &[(u32, [u32; 4])],
     records: &[[[u32; 4]; 16]],
     gather: &[u32],
-) -> Vec<u32> {
+) -> (Vec<u32>, Vec<u32>) {
     let o = Options {
         form: relift_gpu_pica::translate::Form::Geometry,
         stage: relift_gpu_pica::shbin::Stage::Geometry,
@@ -550,9 +551,14 @@ pub fn run_geometry(
         u[4 * n as usize..4 * n as usize + 4].copy_from_slice(&v);
     }
     let rec: Vec<u32> = records.iter().flatten().flatten().copied().collect();
-    let tris = gather[0] * gather[1];
+    let n = gather[0];
+    let tris = match gather[1] {
+        COUNT_PASS => 1,
+        _ => gather[2 + 2 * n as usize],
+    };
     let mut out = words(&vec![0u32; (3 * tris * RECORD_WORDS) as usize]);
-    for i in 0..gather[0] {
+    let mut table = words(gather);
+    for i in 0..n {
         let env = Env {
             denorm: Denorm::Preserve,
             canonical_nan: false,
@@ -581,7 +587,7 @@ pub fn run_geometry(
                     (UNI, words(&u)),
                     (INB, words(&rec)),
                     (OUTB, out.clone()),
-                    (GATH, words(gather)),
+                    (GATH, table.clone()),
                 ],
             },
         );
@@ -589,10 +595,16 @@ pub fn run_geometry(
         out = (0..out.len() as u64)
             .map(|k| run.mem.read(OUTB + k, 1) as u8)
             .collect();
+        table = (0..table.len() as u64)
+            .map(|k| run.mem.read(GATH + k, 1) as u8)
+            .collect();
     }
-    out.as_chunks::<4>()
-        .0
-        .iter()
-        .map(|b| u32::from_le_bytes(*b))
-        .collect()
+    let back = |b: &[u8]| -> Vec<u32> {
+        b.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|w| u32::from_le_bytes(*w))
+            .collect()
+    };
+    (back(&out), back(&table))
 }

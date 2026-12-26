@@ -21,7 +21,7 @@ extern "C" {
 #endif
 
 /** @brief The ABI version this header describes; rlpc_abi() must equal it. */
-#define RLPC_ABI 4
+#define RLPC_ABI 5
 
 /** @brief Floats a set-up vertex takes: the shader inputs v0..v15, four components each, at vertex locations 0..15. */
 #define RLPC_VERTEX_FLOATS 64
@@ -43,6 +43,11 @@ extern "C" {
 /** @brief A compute pass's invocation i runs as workgroup (i % RLPC_DISPATCH_ROW, i / RLPC_DISPATCH_ROW); each
  * workgroup is one invocation. */
 #define RLPC_DISPATCH_ROW 65535u
+/** @brief Gather table word 1 (rlpc_geometry): a counting pass, which writes no triangle and leaves each
+ * invocation's primitive count at its place word; then a placing pass, which writes each invocation's triangles
+ * from its place on, those under the limit. */
+#define RLPC_GS_COUNT_PASS 0xFFFFFFFFu
+#define RLPC_GS_PLACED_PASS 0xFFFFFFFEu
 
 /** @brief The command processor; opaque. */
 typedef struct rlpc rlpc;
@@ -86,14 +91,21 @@ typedef struct rlpc_target {
     uint32_t color, depth, width, height, color_format, depth_format;
 } rlpc_target;
 
-/** @brief A draw's geometry stage, as two compute passes before it.
+/** @brief A draw's geometry stage, as compute passes before it.
  *
  * Pass 1 runs vs once per vertex of rlpc_draw.vertices (vertex_count of them; RLPC_BIND_GS_IN) and writes one
- * record of RLPC_RECORD_WORDS words per vertex (RLPC_BIND_GS_OUT). Pass 2 runs gs for `invocations` invocations
- * with those records at RLPC_BIND_GS_IN, the gather table at RLPC_BIND_GS_GATHER and `uniforms` at
- * RLPC_BIND_VERT, writing 3 * invocations * capacity vertices of RLPC_RECORD_WORDS words to RLPC_BIND_GS_OUT,
- * which must start zeroed (slots no primitive filled then have no area). The draw then binds that buffer as its
- * vertex buffer (RLPC_VERTEX_FLOATS floats a vertex) and draws all of them with rlpc_draw.vs. */
+ * record of RLPC_RECORD_WORDS words per vertex (RLPC_BIND_GS_OUT). Pass 2 runs gs for `invocations` (N)
+ * invocations with those records at RLPC_BIND_GS_IN, the gather table at RLPC_BIND_GS_GATHER (writable) and
+ * `uniforms` at RLPC_BIND_VERT. Gather word 1 is the pass, word 2 + N + i invocation i's place and word 2 + 2N the
+ * limit L. A placing pass (RLPC_GS_PLACED_PASS) writes invocation i's t-th triangle, as 3 vertices of
+ * RLPC_RECORD_WORDS words, at triangle place + t (wrapping) of RLPC_BIND_GS_OUT when that is under L; the buffer
+ * must start zeroed (places no primitive filled then have no area). With capacity > 0 (every invocation emits at
+ * most that many) the table comes placed: invocation i from i * capacity, L = N * capacity. With capacity 0 it
+ * comes as RLPC_GS_COUNT_PASS: run it once (it writes each invocation's count at its place word), make each place
+ * the sum of the counts before it and L the total, set RLPC_GS_PLACED_PASS and run pass 2 again. When L triangles
+ * do not fit, run the placing pass and the draw once per window of triangles [s, s + W): places less s, L = the
+ * window's size. The draw binds the triangles as its vertex buffer (RLPC_VERTEX_FLOATS floats a vertex) and
+ * draws all L * 3 of them with rlpc_draw.vs. */
 typedef struct rlpc_geometry {
     uint64_t vs_key, gs_key;
     const uint32_t *vs;

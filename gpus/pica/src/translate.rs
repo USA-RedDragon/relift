@@ -114,20 +114,33 @@ pub const RECORD_WORDS: u32 = 64;
 /// vertex pass, vertex records for the geometry pass.
 pub const IN_BINDING: u32 = 7;
 /// The compute passes' output storage buffer. The vertex pass writes
-/// vertex `i`'s record at word `RECORD_WORDS i`; the geometry pass writes
-/// invocation `i`'s `t`-th triangle at vertex `3 (i C + t)` (`C` the
-/// capacity, gather word 1), each vertex [`RECORD_WORDS`] words with
-/// register `r` of [`out_regs`] at word `4 r`. Triangles past the capacity
-/// are dropped; slots the program leaves unused keep what the buffer held
-/// (the runtime clears it to zero, which has no area).
+/// vertex `i`'s record at word `RECORD_WORDS i`; a placing geometry pass
+/// writes invocation `i`'s `t`-th triangle at triangle `P i + t` (`P i`
+/// its place, see [`GATHER_BINDING`]; the sum wraps) when that is under
+/// the pass's limit `L`, each vertex [`RECORD_WORDS`] words with register
+/// `r` of [`out_regs`] at word `4 r`. Places the program leaves unused
+/// keep what the buffer held (the runtime clears it to zero, which has no
+/// area). A runtime that cannot hold every triangle at once runs the
+/// placing pass once per window of `L` triangles, each place less the
+/// window's first triangle, and draws after each.
 pub const OUT_BINDING: u32 = 8;
-/// The geometry pass's input table, `u32` words: 0 the invocation count,
-/// 1 the capacity in triangles, then for invocation `i` at word `2 + i`
-/// the word offset of its entry list: a count `n` and `n` pairs
-/// (target, source). Target `t < 16` is `v t`, `16 + n` is `c n`; source
-/// `s` is vertex record register `s` (record `s / 16`, register `s % 16`)
-/// or, with bit 31 set, the value `s & 0x7fff_ffff` in all components.
+/// The geometry pass's input table, `u32` words: 0 the invocation count
+/// `N`, 1 the pass ([`COUNT_PASS`] or [`PLACED_PASS`]), then for
+/// invocation `i` at word `2 + i` the word offset of its entry list, at
+/// word `2 + N + i` its place `P i`, and at word `2 + 2 N` the limit `L`
+/// (see [`OUT_BINDING`]). An entry list is a count `n` and `n` pairs (target, source). Target
+/// `t < 16` is `v t`, `16 + n` is `c n`; source `s` is vertex record
+/// register `s` (record `s / 16`, register `s % 16`) or, with bit 31 set,
+/// the value `s & 0x7fff_ffff` in all components.
 pub const GATHER_BINDING: u32 = 9;
+/// Gather word 1 of a counting pass: each invocation runs to its end,
+/// writes no triangle and leaves the primitives it emitted at its place
+/// word, so the runtime can place them all (a running sum) for the
+/// placing pass.
+pub const COUNT_PASS: u32 = u32::MAX;
+/// Gather word 1 of a placing pass: each invocation writes the
+/// primitives it emits from its place on, those under the limit.
+pub const PLACED_PASS: u32 = u32::MAX - 1;
 /// Invocations a dispatch row holds: invocation `y * DISPATCH_ROW + x`
 /// for workgroup `(x, y)`.
 pub const DISPATCH_ROW: u32 = 65535;
@@ -160,7 +173,8 @@ pub const KAT_TEMPS: u32 = 144;
 pub const KAT_STATE: u32 = 160;
 /// Known-answer form of EMIT: triangle `n < KAT_EMIT_CAP` stores the o0
 /// of its three vertices at `KAT_EMITS + 3 n + k`, in emission order
-/// (slots 0, 1, 2, or 0, 2, 1 with the winding flag).
+/// (slots 0, 1, 2, or 0, 2, 1 with the winding flag); every primitive
+/// counts in `KAT_STATE + 1`.
 pub const KAT_EMITS: u32 = 168;
 pub const KAT_EMIT_CAP: u32 = 8;
 /// The vertex form's uniforms: set 0, this binding, a block of
@@ -255,6 +269,7 @@ struct Tx<'a> {
     emit_inv: u32,
     prims: u32,
     capacity: u32,
+    base: u32,
     slots: u32,
     oregs: Vec<u16>,
 }
@@ -330,6 +345,7 @@ impl<'a> Tx<'a> {
             emit_inv: 0,
             prims: 0,
             capacity: 0,
+            base: 0,
             slots: 0,
             oregs: if o.form == Form::Kat {
                 vec![0]
@@ -355,6 +371,7 @@ impl<'a> Tx<'a> {
         t.emit_inv = t.fvar(0);
         t.prims = t.fvar(0);
         t.capacity = t.fvar(0);
+        t.base = t.fvar(0);
         if o.form == Form::Kat {
             let cap = t.cu(KAT_EMIT_CAP);
             t.inits.push((t.capacity, cap));
@@ -960,8 +977,10 @@ impl<'a> Tx<'a> {
     }
 
     /// EMIT: the output registers to the SETEMIT slot and, with its
-    /// primitive flag, the triangle of slots 0, 1, 2 (0, 2, 1 with the
-    /// winding flag) to the output, while the invocation has capacity.
+    /// primitive flag, one more primitive and its triangle of slots 0, 1,
+    /// 2 (0, 2, 1 with the winding flag) to the output at `base` plus the
+    /// primitives before it (wrapping), when that is under `capacity`
+    /// (the pass's limit; 0 in a counting pass).
     fn emit(&mut self) {
         let prim = self.ld(self.emit_prim);
         let prim = self.bk(op::I_NOT_EQUAL, prim, 0);
@@ -978,8 +997,13 @@ impl<'a> Tx<'a> {
             }
         }
         let n = self.ld(self.prims);
+        let n1 = self.uk(op::I_ADD, n, 1);
+        let counted = self.sel(prim, n1, n);
+        self.st(self.prims, counted);
         let cap = self.ld(self.capacity);
-        let room = self.b2(op::U_LESS_THAN, n, cap);
+        let base = self.ld(self.base);
+        let tri = self.u2(op::I_ADD, base, n);
+        let room = self.b2(op::U_LESS_THAN, tri, cap);
         let go = self.m.emit(op::LOGICAL_AND, self.boolt, &[prim, room]);
         self.when(go, &mut |t| {
             let inv = t.ld(t.emit_inv);
@@ -989,9 +1013,6 @@ impl<'a> Tx<'a> {
             let s1 = t.sel(inv, two, one);
             let s2 = t.sel(inv, one, two);
             let s0 = t.cu(0);
-            let i = t.ld(t.invocation);
-            let ic = t.u2(op::I_MUL, i, cap);
-            let tri = t.u2(op::I_ADD, ic, n);
             let first = t.uk(op::I_MUL, tri, 3);
             let regs = t.oregs.clone();
             for (j, s) in [s0, s1, s2].into_iter().enumerate() {
@@ -1014,8 +1035,6 @@ impl<'a> Tx<'a> {
                     }
                 }
             }
-            let n1 = t.uk(op::I_ADD, n, 1);
-            t.st(t.prims, n1);
         });
     }
 
@@ -1729,18 +1748,54 @@ pub fn translate(p: &Program, o: &Options) -> Result<Vec<u32>, Error> {
         }
     } else if o.form == Form::Vertex {
         outputs(&mut t)?;
+    } else if o.form == Form::Geometry {
+        counted(&mut t, index);
     }
     t.m.emit_void(op::RETURN, &[]);
     t.m.emit_void(op::FUNCTION_END, &[]);
     Ok(finish(t, splice_at))
 }
 
-/// The geometry form's inputs: the uniforms, then the gather table's
-/// entries for invocation `index`.
+/// The word of the gather table holding invocation `index`'s place.
+fn place_word(t: &mut Tx<'_>, index: u32) -> u32 {
+    let z = t.cu(0);
+    let n = t.sb_load(GATHER_BINDING, z);
+    let at = t.u2(op::I_ADD, n, index);
+    t.uk(op::I_ADD, at, 2)
+}
+
+/// A counting pass's end: the primitives invocation `index` emitted at
+/// its place word.
+fn counted(t: &mut Tx<'_>, index: u32) {
+    let one = t.cu(1);
+    let pass = t.sb_load(GATHER_BINDING, one);
+    let counting = t.bk(op::I_EQUAL, pass, COUNT_PASS);
+    t.when(counting, &mut |t| {
+        let at = place_word(t, index);
+        let n = t.ld(t.prims);
+        t.sb_store(GATHER_BINDING, at, n);
+    });
+}
+
+/// The geometry form's inputs: the place and the limit (0 unless a
+/// placing pass), the uniforms, then the gather table's entries for
+/// invocation `index`.
 fn gather(t: &mut Tx<'_>, index: u32) {
     let one = t.cu(1);
-    let cap = t.sb_load(GATHER_BINDING, one);
+    let pass = t.sb_load(GATHER_BINDING, one);
+    let placing = t.bk(op::I_EQUAL, pass, PLACED_PASS);
+    let at = place_word(t, index);
+    let place = t.sb_load(GATHER_BINDING, at);
+    let z = t.cu(0);
+    let n = t.sb_load(GATHER_BINDING, z);
+    let lw = t.uk(op::I_ADD, n, 1);
+    let lw = t.u2(op::I_ADD, lw, n);
+    let lw = t.uk(op::I_ADD, lw, 1);
+    let limit = t.sb_load(GATHER_BINDING, lw);
+    let none = t.cu(0);
+    let cap = t.sel(placing, limit, none);
     t.st(t.capacity, cap);
+    t.st(t.base, place);
     for n in 0..96 {
         for c in 0..4 {
             let v = t.uniform_k(n, c);

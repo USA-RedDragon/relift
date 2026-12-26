@@ -9,6 +9,10 @@
 //! from a geometry-unit constant (green). The input triangle covers half
 //! the render target, so the capture must be half red and half green,
 //! with no black: the second half exists only if the geometry program ran.
+//! A second geometry shader uses two byte-sized loop bounds (4 × 250
+//! iterations) to emit that pair 1000 times, red until the last pass,
+//! 2000 triangles from one invocation. The last pair is green:
+//! the capture is green only if every triangle was kept.
 //! Skipped with a note without clang or a Vulkan device; without picasso
 //! it fails, naming the paths searched.
 
@@ -58,6 +62,51 @@ const GSH: &str = "\
     setemit 2, prim
     mul outpos, flip, v4
     emit
+    end
+.end
+";
+
+const LOOP_GSH: &str = "\
+.gsh point c0
+.constf flip(-1.0, -1.0, 1.0, 1.0)
+.constf k(0.0, 1.0, 999.0, 0.0)
+.consti outer(3, 0, 1, 0)
+.consti inner(249, 0, 1, 0)
+.out outpos position
+.out outclr color
+.entry gmain
+.proc gmain
+    mov r0, k.xxxx
+    for outer
+        for inner
+            sge r1, r0, k.zzzz
+            add r2, k.yyyy, -r1
+            mov outclr.x, r2
+            mov outclr.y, r1
+            mov outclr.z, k.x
+            mov outclr.w, k.y
+            setemit 0
+            mov outpos, v0
+            emit
+            setemit 1
+            mov outpos, v2
+            emit
+            setemit 2, prim
+            mov outpos, v4
+            emit
+            setemit 0
+            mul outpos, flip, v0
+            emit
+            setemit 1
+            mul outpos, flip, v2
+            emit
+            setemit 2, prim
+            mul outpos, flip, v4
+            emit
+            add r0, k.yyyy, r0
+        .end
+        nop
+    .end
     end
 .end
 ";
@@ -155,9 +204,15 @@ fn command_list(shbin: &[u8]) -> Vec<u32> {
     l.one(0x28A, 0x7FFF_0000 | gs.main);
     l.one(0x28D, gused);
     for c in &gs.constants {
-        if let Constant::Float { reg, value } = *c {
-            let w = pack_f24(value);
-            l.put(0x290, &[u32::from(reg), w[0], w[1], w[2]], true);
+        match *c {
+            Constant::Float { reg, value } => {
+                let w = pack_f24(value);
+                l.put(0x290, &[u32::from(reg), w[0], w[1], w[2]], true);
+            }
+            Constant::Int { reg, value } => {
+                l.one(0x281 + u16::from(reg), u32::from_le_bytes(value))
+            }
+            Constant::Bool { .. } => {}
         }
     }
     l.one(0x04F, total);
@@ -298,21 +353,23 @@ fn program(list: &[u32]) -> Vec<u8> {
     })
 }
 
-#[test]
-fn a_geometry_shader_doubles_a_triangle_on_the_pica200() {
+/// The geometry stage's run: picasso assembles `gsh` with the vertex
+/// shader, the 3DSX draws with it, and the run's log and the top screen's
+/// pixels (RGB) come back; `None` when the run is skipped.
+fn capture(name: &str, gsh: &str) -> Option<(String, Vec<u8>)> {
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");
-        return;
+        return None;
     }
     let picasso = tiny::picasso();
-    let root = tiny::scratch("e2e-3ds-geometry");
+    let root = tiny::scratch(name);
     let project = root.join("draw");
     std::fs::create_dir_all(&project).expect("the project dir is creatable");
     let vsrc = root.join("tri.v.pica");
     let gsrc = root.join("tri.g.pica");
     let shbin = root.join("tri.shbin");
     relift_cache::write_if_changed(&vsrc, VSH.as_bytes()).expect("the shader is writable");
-    relift_cache::write_if_changed(&gsrc, GSH.as_bytes()).expect("the shader is writable");
+    relift_cache::write_if_changed(&gsrc, gsh.as_bytes()).expect("the shader is writable");
     let out = relift_proc::command(&picasso)
         .arg("-o")
         .arg(&shbin)
@@ -349,13 +406,12 @@ fn a_geometry_shader_doubles_a_triangle_on_the_pica200() {
         .env("RELIFT_REPORT_DIR", &reports)
         .output()
         .expect("the program runs");
-    let err = String::from_utf8_lossy(&out.stderr);
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
     if err.contains("no Vulkan device") {
         relift_build::skip_test("no Vulkan device");
-        return;
+        return None;
     }
     assert_eq!(out.status.code(), Some(0), "{err}");
-    assert!(err.contains("1 draws, 2 triangles, 0 not drawn"), "{err}");
     let left = std::fs::read_dir(&reports).map_or(0, Iterator::count);
     assert_eq!(left, 0, "{err}");
     let file = std::fs::File::open(&png).expect("the capture was written");
@@ -365,7 +421,12 @@ fn a_geometry_shader_doubles_a_triangle_on_the_pica200() {
     let mut px = vec![0u8; reader.output_buffer_size().expect("a size")];
     let info = reader.next_frame(&mut px).expect("the capture decodes");
     assert_eq!((info.width, info.height), (400, 480));
-    let top = &px[..400 * 240 * 3];
+    px.truncate(400 * 240 * 3);
+    Some((err, px))
+}
+
+/// Red, green and black pixels of a capture; any other colour fails.
+fn census(top: &[u8]) -> (usize, usize, usize) {
     let (mut red, mut green, mut black) = (0usize, 0usize, 0usize);
     for (i, p) in top.chunks(3).enumerate() {
         match p {
@@ -375,10 +436,38 @@ fn a_geometry_shader_doubles_a_triangle_on_the_pica200() {
             _ => panic!("pixel ({}, {}) is {p:?}", i % 400, i / 400),
         }
     }
+    (red, green, black)
+}
+
+#[test]
+fn a_geometry_shader_doubles_a_triangle_on_the_pica200() {
+    let Some((err, top)) = capture("e2e-3ds-geometry", GSH) else {
+        return;
+    };
+    assert!(err.contains("1 draws, 2 triangles, 0 not drawn"), "{err}");
+    let (red, green, black) = census(&top);
     let half = 400 * 240 / 2;
     assert!(
         red.abs_diff(half) < half / 100 && green.abs_diff(half) < half / 100,
         "{red} red and {green} green pixels, about {half} each expected"
     );
     assert!(black < half / 100, "{black} black pixels");
+}
+
+#[test]
+fn a_looping_geometry_shader_draws_all_2000_of_its_triangles() {
+    let Some((err, top)) = capture("e2e-3ds-geometry-loop", LOOP_GSH) else {
+        return;
+    };
+    let (red, green, black) = census(&top);
+    eprintln!("{red} red, {green} green, {black} black\n{err}");
+    assert!(
+        err.contains("1 draws, 2000 triangles, 0 not drawn"),
+        "{err}"
+    );
+    let all = 400 * 240;
+    assert!(
+        green > all - all / 100,
+        "{green} green, {red} red and {black} black pixels: the last pair is green"
+    );
 }

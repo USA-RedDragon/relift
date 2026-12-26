@@ -140,14 +140,15 @@ fn emission_in_a_called_procedure_and_a_loop() {
 }
 
 #[test]
-fn primitives_past_the_capacity_are_dropped() {
+fn every_primitive_counts_past_the_stored_ones() {
     let mut a = Asm::default();
     for _ in 0..12 {
         put(&mut a, 1, 0, true, false);
     }
     a.plain(END);
     let out = run(&a, &vertices());
-    assert_eq!(out.prims, translate::KAT_EMIT_CAP);
+    assert_eq!(out.prims, 12);
+    assert_eq!(out.tris.len(), translate::KAT_EMIT_CAP as usize);
 }
 
 #[test]
@@ -196,8 +197,26 @@ fn the_geometry_form_reads_its_gather_table_and_writes_triangles() {
     for (k, r) in records.iter_mut().enumerate() {
         r[5] = [f(k as f32 + 1.0), f(10.0), 0, ONE];
     }
-    let gather = [2, 1, 4, 9, 2, 0, 5, 1, 37, 2, 17, 1 << 31 | 7, 0, 21];
-    let w = run_geometry(
+    let gather = [
+        2,
+        translate::PLACED_PASS,
+        7,
+        12,
+        0,
+        1,
+        2,
+        2,
+        0,
+        5,
+        1,
+        37,
+        2,
+        17,
+        1 << 31 | 7,
+        0,
+        21,
+    ];
+    let (w, _) = run_geometry(
         &a.program(),
         0,
         &[pos(2)],
@@ -214,6 +233,95 @@ fn the_geometry_form_reads_its_gather_table_and_writes_triangles() {
     assert_eq!(vtx(3), [102.0, 10.0, 0.0, 1.0]);
     assert_eq!(vtx(4), [7.0, 7.0, 7.0, 7.0]);
     assert_eq!(vtx(5), [100.0, 0.0, 0.0, 0.0]);
+}
+
+/// `r0 = 0; do { o0 = r0; emit a triangle; r0 += 1 } while r0 < c0`: as
+/// many triangles as `c0` says, a count no walk of the program can bound.
+fn emit_c0_triangles() -> Asm {
+    let mut a = Asm::default();
+    a.f1u(MOV, rd(0), "xyzw", c(21));
+    let top = a.pc();
+    a.f1u(MOV, o(0), "xyzw", r(0))
+        .setemit(0, true, false)
+        .plain(EMIT)
+        .f1(ADD, rd(0), "xyzw", c(20), r(0))
+        .cmp(c(0), 4, 4, r(0))
+        .f2(JMPC, X, top, 0)
+        .plain(END);
+    a
+}
+
+#[test]
+fn a_counting_pass_then_a_placed_pass_keep_every_triangle() {
+    let a = emit_c0_triangles();
+    assert_eq!(emit_bound(&a.program(), 0), None);
+    let uniforms = [(20, [f(1.0); 4])];
+    let gather = [
+        2,
+        translate::COUNT_PASS,
+        7,
+        10,
+        0,
+        0,
+        0,
+        1,
+        16,
+        1 << 31 | 3,
+        1,
+        16,
+        1 << 31 | 40,
+    ];
+    let (w, counted) = run_geometry(
+        &a.program(),
+        0,
+        &[pos(0)],
+        &uniforms,
+        &[[[0; 4]; 16]],
+        &gather,
+    );
+    assert_eq!(counted[4..6], [3, 40], "each invocation's primitive count");
+    assert!(
+        w.iter().all(|&x| x == 0),
+        "a counting pass writes no triangle"
+    );
+    let mut placed = counted.clone();
+    placed[1] = translate::PLACED_PASS;
+    placed[4..7].copy_from_slice(&[0, 3, 43]);
+    let (w, _) = run_geometry(
+        &a.program(),
+        0,
+        &[pos(0)],
+        &uniforms,
+        &[[[0; 4]; 16]],
+        &placed,
+    );
+    assert_eq!(w.len(), 43 * 3 * RECORD_WORDS as usize);
+    let first: Vec<f32> = (0..43)
+        .map(|t| f32::from_bits(w[3 * t * RECORD_WORDS as usize]))
+        .collect();
+    let want: Vec<f32> = (0..3).chain(0..40).map(|k| k as f32).collect();
+    assert_eq!(
+        first, want,
+        "invocation 0's 3 triangles, then invocation 1's 40"
+    );
+    let mut window = placed.clone();
+    window[4..7].copy_from_slice(&[10u32.wrapping_neg(), 3u32.wrapping_sub(10), 20]);
+    let (w, _) = run_geometry(
+        &a.program(),
+        0,
+        &[pos(0)],
+        &uniforms,
+        &[[[0; 4]; 16]],
+        &window,
+    );
+    let first: Vec<f32> = (0..20)
+        .map(|t| f32::from_bits(w[3 * t * RECORD_WORDS as usize]))
+        .collect();
+    let want: Vec<f32> = (7..27).map(|k| k as f32).collect();
+    assert_eq!(
+        first, want,
+        "a window of 20 from triangle 10: invocation 1's 7th on"
+    );
 }
 
 #[test]

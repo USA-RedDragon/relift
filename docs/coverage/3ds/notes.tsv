@@ -9,5 +9,5 @@ ipc	partial	APT:U:0x000D APT:U:0x000E APT:U:0x0035 APT:U:0x004B	parameters and d
 ipc	partial	APT:U:0x0044	without game.font the shared font is relift's own, Latin only (printable ASCII, Latin-1 and a few punctuation marks); CJK, Greek, Cyrillic and the button symbols map to its replacement glyph and need the user's own font dump (game.font)
 ipc	partial	fs:USER:0x0803 fs:USER:0x080C	the RomFS, SD card, save data and extra data archives; any other archive stops with a report
 ipc	partial	fs:USER:0x080D	the save data commit action; any other action stops with a report
-gpu	partial	pica:0x0229 pica:0x0252 pica:0x0254	geometry stage: a looping geometry program gets an even share of a 32768-triangle output buffer and overflow drops primitives; the reserved hardware subdivision mode (GSH_MISC0 = 1 with no program) is not modelled
+gpu	partial	pica:0x0252 pica:0x0254	geometry subdivision mode: MISC0 = 1 and MISC1 (2 Loop, 3 Catmull-Clark) select the variable-size input layout of the loaded geometry program; what the unit does in that mode with no program loaded is undocumented and not modelled
 gpu	partial	pica:0x0289 pica:0x028B pica:0x028C	geometry input layout: the point- and variable-mode register order and the EMIT slot order (0,1,2 or 0,2,1 by winding) are assumed, not yet confirmed by a hardware capture or homebrew test

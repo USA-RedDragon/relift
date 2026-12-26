@@ -3,6 +3,7 @@
 //! textures a draw carries (row order, cube faces).
 
 use relift_gpu_pica::cmd::{Event, Gpu, Memory, VERTEX_FLOATS, id, unpack_f24x4};
+use relift_gpu_pica::translate;
 
 struct Ram(Vec<u8>);
 
@@ -158,6 +159,7 @@ fn a_point_mode_geometry_draw_carries_its_passes() {
     let geo = d.geometry.as_ref().expect("geometry passes");
     assert_eq!(geo.invocations, 2);
     assert_eq!(geo.capacity, 1, "the program emits one primitive");
+    assert_eq!(geo.gather[1], translate::PLACED_PASS);
     assert_eq!(
         d.vertices.len(),
         6 * VERTEX_FLOATS,
@@ -165,8 +167,30 @@ fn a_point_mode_geometry_draw_carries_its_passes() {
     );
     assert_eq!(
         geo.gather,
-        [2, 1, 4, 11, 3, 0, 0, 1, 16, 2, 32, 3, 0, 48, 1, 64, 2, 80],
-        "invocation n takes records 3n..3n+2, register o0, as v0..v2"
+        [
+            2,
+            translate::PLACED_PASS,
+            7,
+            14,
+            0,
+            1,
+            2,
+            3,
+            0,
+            0,
+            1,
+            16,
+            2,
+            32,
+            3,
+            0,
+            48,
+            1,
+            64,
+            2,
+            80
+        ],
+        "invocation n takes records 3n..3n+2, register o0, as v0..v2, and triangle n"
     );
     assert!(!geo.gs.is_empty() && !geo.vs.is_empty() && !d.vs.is_empty());
 }
@@ -187,6 +211,129 @@ fn a_geometry_program_that_cannot_emit_draws_nothing() {
         }
     });
     assert_eq!(n, 0);
+}
+
+/// The geometry draw of `l`, or what stopped it.
+fn geometry_of(l: &[u32], mem: &Ram) -> relift_gpu_pica::cmd::Geometry {
+    let mut g = Gpu::new();
+    let mut seen = Vec::new();
+    g.run(l, mem, &mut |e| match e {
+        Event::Draw(d) => seen.push(Ok(d.geometry.clone())),
+        Event::Stop(s) => seen.push(Err(s)),
+        Event::Flush => {}
+    });
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    seen.remove(0).expect("a draw").expect("geometry passes")
+}
+
+#[test]
+fn a_geometry_program_that_loops_is_counted_before_it_is_placed() {
+    let mut l = gs_list(6);
+    let at = l
+        .iter()
+        .rposition(|&w| w == gs_words()[9])
+        .expect("program upload");
+    l[at] = 0x2c << 26 | 2 << 22 | 1 << 24 | 1 << 25;
+    let geo = geometry_of(&l, &ram());
+    assert_eq!(geo.capacity, 0, "no walk bounds a loop");
+    assert_eq!(geo.gather[1], translate::COUNT_PASS);
+    assert_eq!(geo.invocations, 2);
+    assert_eq!(
+        geo.gather[2..7],
+        [7, 14, 0, 0, 0],
+        "the entry lists start after the placement table"
+    );
+}
+
+/// The entries of invocation `i` of a gather table as (target, source).
+fn entries(gather: &[u32], i: usize) -> Vec<(u32, u32)> {
+    let off = gather[2 + i] as usize;
+    let n = gather[off] as usize;
+    gather[off + 1..off + 1 + 2 * n]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[t, s]| (t, s))
+        .collect()
+}
+
+/// [`gs_list`] in the subdivision mode (3dbrew: `GPUREG_GSH_MISC0` = 1,
+/// `GPUREG_GEOSTAGE_CONFIG` bit 31, `GPUREG_GSH_MISC1` the type), two
+/// output registers a vertex, stride 2, drawing the index list
+/// `[5, 0, 1, 2, 3, 4]`: one primitive of five vertices.
+fn subdivision(misc1: u32) -> (Vec<u32>, Ram) {
+    let mut l = gs_list(6);
+    let draw = l.split_off(l.len() - 4);
+    cmd(&mut l, id::GEOSTAGE_CONFIG, &[1 << 31 | 2]);
+    cmd(&mut l, id::VSH_OUTMAP_MASK, &[3]);
+    cmd(&mut l, id::VSH_OUTMAP_TOTAL1, &[1]);
+    cmd(&mut l, id::GSH_INPUTBUFFER_CONFIG, &[0x0800_0101]);
+    cmd(&mut l, id::GSH_MISC0, &[1]);
+    cmd(&mut l, id::GSH_MISC1, &[misc1]);
+    cmd(&mut l, id::INDEXBUFFER_CONFIG, &[0x200]);
+    l.extend(draw);
+    let n = l.len();
+    l[n - 2] = 1;
+    l[n - 1] = u32::from(id::DRAWELEMENTS) | 0xf << 16 | 1 << 31;
+    let mut mem = ram();
+    mem.0[0x300..0x306].copy_from_slice(&[5, 0, 1, 2, 3, 4]);
+    (l, mem)
+}
+
+#[test]
+fn loop_subdivision_gives_three_vertices_full_registers() {
+    let (l, mem) = subdivision(2);
+    let geo = geometry_of(&l, &mem);
+    assert_eq!(geo.invocations, 1);
+    assert_eq!(
+        entries(&geo.gather, 0),
+        [
+            (16, 1 << 31 | 5),
+            (17, 0),
+            (18, 1),
+            (19, 16),
+            (20, 17),
+            (21, 32),
+            (22, 33),
+            (23, 48),
+            (24, 64)
+        ],
+        "c0 = 5, then o0 and o1 of vertices 0-2, then o0 of vertices 3 and 4"
+    );
+}
+
+#[test]
+fn catmull_clark_subdivision_gives_four_vertices_full_registers() {
+    let (l, mem) = subdivision(3);
+    let geo = geometry_of(&l, &mem);
+    assert_eq!(
+        entries(&geo.gather, 0),
+        [
+            (16, 1 << 31 | 5),
+            (17, 0),
+            (18, 1),
+            (19, 16),
+            (20, 17),
+            (21, 32),
+            (22, 33),
+            (23, 48),
+            (24, 49),
+            (25, 64)
+        ],
+        "c0 = 5, then o0 and o1 of vertices 0-3, then o0 of vertex 4"
+    );
+}
+
+#[test]
+fn the_subdivision_mode_without_the_geometry_stage_draws_the_list() {
+    let mut l = list(3, 3);
+    let draw = l.split_off(l.len() - 4);
+    cmd(&mut l, id::GSH_MISC0, &[1]);
+    cmd(&mut l, id::GSH_MISC1, &[2]);
+    l.extend(draw);
+    let seen = run(&l);
+    let v = seen[0].as_ref().expect("a draw");
+    assert_eq!(v.len(), 3 * VERTEX_FLOATS);
 }
 
 #[test]

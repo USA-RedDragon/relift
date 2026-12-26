@@ -210,6 +210,7 @@ type Uniforms = Vec<(u32, [u32; 4])>;
 #[test]
 fn geometry_fixtures_emit_through_the_gather_table() {
     use relift_gpu_pica::shbin::GshMode;
+    use relift_gpu_pica::translate::PLACED_PASS;
     let f = |x: f32| x.to_bits();
     for (name, text) in fixtures() {
         let sh = build(&name, &text, false);
@@ -227,15 +228,36 @@ fn geometry_fixtures_emit_through_the_gather_table() {
         let records: Vec<_> = (0..5).map(rec).collect();
         let (gather, mut uniforms, tris): (Vec<u32>, Uniforms, usize) = match d.gsh_mode {
             GshMode::Point => (
-                vec![1, 2, 3, 6, 0, 0, 1, 1, 2, 16, 3, 17, 4, 32, 5, 33],
+                vec![
+                    1,
+                    PLACED_PASS,
+                    5,
+                    0,
+                    2,
+                    6,
+                    0,
+                    0,
+                    1,
+                    1,
+                    2,
+                    16,
+                    3,
+                    17,
+                    4,
+                    32,
+                    5,
+                    33,
+                ],
                 vec![],
                 2,
             ),
             GshMode::Variable => (
                 vec![
                     1,
+                    PLACED_PASS,
+                    5,
+                    0,
                     2,
-                    3,
                     6,
                     16,
                     1 << 31,
@@ -254,7 +276,7 @@ fn geometry_fixtures_emit_through_the_gather_table() {
                 2,
             ),
             GshMode::Fixed => {
-                let mut g = vec![1, 2, 3, 8];
+                let mut g = vec![1, PLACED_PASS, 5, 0, 2, 8];
                 for k in 0..4u32 {
                     g.extend([16 + 3 * k, 16 * k, 17 + 3 * k, 16 * k + 1]);
                 }
@@ -267,7 +289,7 @@ fn geometry_fixtures_emit_through_the_gather_table() {
                 uniforms.push((u32::from(reg), value.map(relift_gpu_pica::f24::to_f32)));
             }
         }
-        let w = run_geometry(
+        let (w, _) = run_geometry(
             &sh.program,
             d.main,
             &d.outputs,

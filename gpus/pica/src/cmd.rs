@@ -143,9 +143,13 @@ pub struct Target {
 /// writes one record ([`translate::RECORD_WORDS`] words: `o0..o15`) per
 /// vertex; the geometry pass runs `gs` for `invocations` invocations over
 /// those records with `gather` as its input table and `uniforms` as its
-/// uniform block, and writes `3 invocations capacity` vertices of
-/// [`VERTEX_FLOATS`] floats; the draw then reads that buffer as its
-/// vertex buffer through [`Draw::vs`].
+/// uniform block, and writes every triangle the program emits, each
+/// three vertices of [`translate::RECORD_WORDS`] words, at the places the
+/// table gives; the draw then reads that buffer as its vertex buffer
+/// through [`Draw::vs`]. With a known bound the places are filled in
+/// (invocation `i` from triangle `i capacity`); without one the table
+/// asks for a [`translate::COUNT_PASS`] first and the runtime places
+/// each invocation after the primitives of those before it.
 #[derive(Clone, Debug)]
 pub struct Geometry {
     pub vs_key: u64,
@@ -157,7 +161,8 @@ pub struct Geometry {
     /// [`translate::GATHER_BINDING`]'s table.
     pub gather: Vec<u32>,
     pub invocations: u32,
-    /// Triangles an invocation may emit.
+    /// The most triangles an invocation can emit ([`emit_bound`]), or 0
+    /// when no walk of the program bounds it (it loops).
     pub capacity: u32,
 }
 
@@ -982,8 +987,8 @@ impl Gpu {
         }
         let mut records: HashMap<u32, u32> = HashMap::new();
         let mut vertices = Vec::new();
-        let mut gather = vec![prims.len() as u32, 0];
-        gather.extend(std::iter::repeat_n(0, prims.len()));
+        let mut gather = vec![prims.len() as u32, translate::COUNT_PASS];
+        gather.extend(std::iter::repeat_n(0, 2 * prims.len() + 1));
         for (i, p) in prims.iter().enumerate() {
             gather[2 + i] = gather.len() as u32;
             gather.push(p.len() as u32);
@@ -1018,12 +1023,20 @@ impl Gpu {
             let p = self.units[1].program();
             emit_bound(&p, gentry)
         };
-        let capacity = match bound {
-            Some(0) => return Ok(None),
-            Some(n) => n,
-            None => (GS_TRIANGLES / invocations).clamp(1, 1024),
+        let placed = bound.and_then(|n| n.checked_mul(invocations).map(|all| (n, all)));
+        let capacity = match placed {
+            Some((0, _)) => return Ok(None),
+            Some((n, all)) => {
+                gather[1] = translate::PLACED_PASS;
+                let n_inv = invocations as usize;
+                for i in 0..n_inv {
+                    gather[2 + n_inv + i] = i as u32 * n;
+                }
+                gather[2 + 2 * n_inv] = all;
+                n
+            }
+            None => 0,
         };
-        gather[1] = capacity;
         Ok(Some(Staged {
             vs_key,
             vs,
@@ -1227,10 +1240,6 @@ impl Loaders<'_> {
         out
     }
 }
-
-/// Triangles a geometry draw may emit in all when the program's own
-/// bound is unknown (it loops): split evenly between its invocations.
-const GS_TRIANGLES: u32 = 1 << 15;
 
 /// Where a geometry shader input comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
