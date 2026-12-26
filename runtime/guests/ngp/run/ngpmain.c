@@ -348,9 +348,12 @@ static int run_body(void *arg)
         fflush(stdout);
     }
     if (H->stats)
-        fprintf(stderr, "relift-ngp: frames %llu, RAM dispatches %llu, RAM redirects %llu, return redirects %llu\n",
+        fprintf(stderr,
+                "relift-ngp: frames %llu, RAM dispatches %llu, RAM redirects %llu, return redirects %llu, repeat "
+                "interrupts %llu\n",
                 (unsigned long long)g_stats.frames, (unsigned long long)g_stats.ram_dispatches,
-                (unsigned long long)g_stats.ram_redirects, (unsigned long long)g_stats.return_redirects);
+                (unsigned long long)g_stats.ram_redirects, (unsigned long long)g_stats.return_redirects,
+                (unsigned long long)h.repeat_irqs);
     rl_ngp_free(&h);
     if (H->frame_log)
         fclose(H->frame_log);

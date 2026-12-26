@@ -259,6 +259,7 @@ static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
             continue;
         }
         c->ret = (uint32_t)(next & RL_TLCS900H_ADDR_MASK);
+        c->rep = 0;
         c->iff_next = (uint8_t)(priority == 7 ? 7 : priority + 1);
         c->iff_due = 1;
         rl_sched_break(k);

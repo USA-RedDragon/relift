@@ -56,6 +56,29 @@ own system font (`runtime/guests/ngp/run/sysfont.c`, built into the oracle)
 in the colour codes of RA3, as `bios.c` does; calls the BIOS in C leaves out
 (link calls report no link) do the same on both sides.
 
+## Known departure: interrupts between the rounds of a repeat
+
+The TLCS-900 user's manual (1994), pages CPU900-104 (LDDR) and CPU900-105
+(LDIR), says: "Interrupt requests are sampled every time 1 item of data is
+loaded." relift takes an interrupt between the rounds of LDIR and LDDR, and
+the handler returns to the repeat; ares takes no interrupt inside a repeat.
+
+CPIR and CPDR are handled the same way, but the manual says nothing about
+interrupts inside them: that part is our inference, not hardware-confirmed.
+
+relift's `--stats` line counts the interrupts it takes between repeat
+rounds ("repeat interrupts"), and `parity.py` prints that count beside each
+cart. The count is a note only: a cart where it is nonzero still counts as
+unexplained, because other causes can give the same difference. A difference
+is put down to this departure only when a trace shows it, case by case.
+
+Traced case: in `thieves` the VBlank interrupt comes between the rounds of
+an LDIR at 0x2000BC that clears a buffer. relift pushes 0x2000BC as the
+return address and ares 0x2000BE, the handler runs before the copy ends, and
+frame 3 differs from ares (picture hash e2af86c6ad702e92 against ares's
+92eaed862c410cf6). Without this change relift drew ares's frame 3; frames
+0 to 2 are equal either way.
+
 ## Build
 
     check/oracle/ares/ngp/build.sh [cache dir] [build dir]

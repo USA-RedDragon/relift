@@ -126,6 +126,8 @@ typedef struct rl_ngp {
     bool ports;
     bool stop;
     uint64_t audio_frames;
+    /** @brief Interrupts taken between the rounds of a repeat (REP 1), where ares takes none (check/oracle/ares/ngp/README.md). */
+    uint64_t repeat_irqs;
     /** @brief The change count of the modified flash blocks at the last save or load (ngpsave.c). */
     uint64_t saved_changes;
     uint32_t picture[NGP_KGE_WIDTH * NGP_KGE_HEIGHT];

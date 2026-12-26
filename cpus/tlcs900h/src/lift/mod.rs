@@ -20,8 +20,12 @@
 //!
 //! Control transfers end in a sync point, and so do `HALT` and the
 //! instructions that set IFF, which call [`IFF`] with the new level just
-//! before it; other instructions follow the [`SyncPolicy`]. A repeat's
-//! branch back to itself has none: ares takes no interrupt inside one.
+//! before it; other instructions follow the [`SyncPolicy`]. A repeat ends
+//! in one like any control transfer, both on its branch back to itself and
+//! when it ends: the CPU samples interrupt requests after every item a
+//! repeat loads (TLCS-900 user's manual, LDIR and LDDR). An interrupt taken
+//! at the branch back returns to the repeat, which the per-CPU layer starts
+//! over by clearing REP.
 //!
 //! With [`Options::prefetch`] the clock goes through the per-CPU layer's
 //! model of the prefetch queue and the bus ([`SPEND`], [`FETCH`],
@@ -272,13 +276,7 @@ fn finish(mut l: Lifted, opts: &Options, half: bool, control: bool) -> Lifted {
             .iter()
             .any(|i| matches!(&i.op, Op::IoStore { .. }))
     };
-    let repeat = block
-        .insts
-        .iter()
-        .any(|i| matches!(i.op, Op::Set(r, _) if r == regs::REP))
-        && matches!(block.exit.next, relift_ir::Next::Select { taken, .. } if taken == block.pc);
     let sync = !half
-        && !repeat
         && (control
             || iff.is_some()
             || match opts.sync {

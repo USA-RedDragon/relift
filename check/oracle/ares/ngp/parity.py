@@ -12,6 +12,7 @@ redistributable. Run with python3 -I.
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -110,6 +111,8 @@ def run_cart(a, cart, work):
         [str(exe), "--headless", "--frames", str(a.frames), "--no-audio", "--stats", "--frame-log", str(w / "relift.tsv"),
          "--audio-log", str(w / "relift.s16"), "--picture-log", str(w / "relift.rgb")], cwd=w, env=env, capture_output=True, text=True, timeout=a.timeout)
     res["relift_rc"] = rr.returncode
+    m = re.search(r"repeat interrupts (\d+)", rr.stderr)
+    res["repeat_irqs"] = int(m.group(1)) if m else None
     rows_r = read_log(w / "relift.tsv")
     rows_a = read_log(w / "ares" / "frames.tsv")
     res["frames"] = [len(rows_r), len(rows_a)]
@@ -156,12 +159,17 @@ def main():
         note = r.get("error", "") or r.get("oracle_stop", "")
         if r.get("relift_rc"):
             note = (note + " relift rc %d" % r["relift_rc"]).strip()
+        if r.get("repeat_irqs"):
+            note = (note + " %d interrupts between repeat rounds" % r["repeat_irqs"]).strip()
         fr = r.get("frames", [0, 0])
         sm = r.get("samples", [0, 0])
         print("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s" % (
             r["cart"], "%d/%d" % (fr[0], fr[1]), fmt(r.get("picture")), fmt(r.get("pictures_equal")), fmt(r.get("ram")),
             fmt(r.get("audio_sample")), "%d/%d" % (sm[0], sm[1]), fmt(r.get("cpu_psg_writes")), fmt(r.get("z80_psg_writes")),
             note), flush=True)
+    differ = [r for r in results if r.get("pictures_equal") != r.get("frames", [0, 0])[0] or r.get("ram") is not None]
+    print("# %d carts differ from ares, all unexplained until traced; the repeat-interrupt count is a note, not a cause"
+          % len(differ), flush=True)
     if a.json:
         a.json.write_text(json.dumps(results, indent=1) + "\n")
     return 0 if all("error" not in r for r in results) else 1

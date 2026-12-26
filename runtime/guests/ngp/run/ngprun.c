@@ -206,7 +206,11 @@ static uint64_t irq_hook(rl_ctx *c, uint8_t *mem, uint64_t next)
         (void)rl_pend_exit_process(c, 0);
         return RL_IRQ_REDIRECT;
     }
-    return rl_tlcs900h_irq_hook()(c, mem, next);
+    bool rep = c->rep != 0;
+    uint64_t pc = rl_tlcs900h_irq_hook()(c, mem, next);
+    if (h && rep && pc >= RL_TLCS900H_ENTRY && pc < RL_TLCS900H_ENTRY + RL_TLCS900H_ENTRIES)
+        h->repeat_irqs++;
+    return pc;
 }
 
 static int map_ranges(rl_ngp *h)

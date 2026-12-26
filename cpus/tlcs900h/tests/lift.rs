@@ -340,6 +340,11 @@ fn ldir_repeats() {
     assert_eq!(cpu.get(regs::XBC), 0);
     assert_eq!(cpu.get(regs::VF), 0);
     assert_eq!(cpu.clock(), 3 * 14 + 2);
+    let l = lift_bytes(&[0x83, 0x11], 0, &opts()).expect("lifts LDIR");
+    assert!(
+        l.block.insts.iter().any(|i| matches!(i.op, Op::Sync)),
+        "a repeat ends in a sync point, so the interrupt waiting for its end is taken right after it"
+    );
 }
 
 #[test]

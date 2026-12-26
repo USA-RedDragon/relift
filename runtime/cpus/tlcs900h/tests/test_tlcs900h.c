@@ -498,6 +498,22 @@ TEST(tlcs900h_a_request_held_by_iff_is_taken_when_iff_drops)
     done(&b);
 }
 
+TEST(tlcs900h_an_interrupt_between_repeat_rounds_returns_to_the_repeat)
+{
+    boot_t b;
+    CHECK_EQ(boot(&b), 0);
+    rl_ctx *c = b.c;
+    rl_tlcs900h_iff(c, 2);
+    int a = add_source(0x28, 4, 0);
+    set_on(a, 1);
+    c->rep = 1;
+    CHECK_EQ(rl_sync(c, ram, 0x2000), RL_OK);
+    CHECK_EQ(hs.runs, 1);
+    CHECK_EQ(hs.ret[0], 0x2000u);
+    CHECK_EQ(c->rep, 0);
+    done(&b);
+}
+
 TEST(tlcs900h_a_higher_request_nests_at_the_entry_sync_point)
 {
     boot_t b;
