@@ -2220,6 +2220,7 @@ dependencies = [
  "relift-3ds-stage",
  "relift-analyze",
  "relift-build",
+ "relift-c64-stage",
  "relift-cache",
  "relift-channelf-stage",
  "relift-cpu-arm32-analyze",
@@ -2586,6 +2587,23 @@ dependencies = [
 [[package]]
 name = "relift-c64-formats"
 version = "0.0.0"
+
+[[package]]
+name = "relift-c64-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-c64",
+ "relift-c64-analyze",
+ "relift-c64-formats",
+ "relift-cache",
+ "relift-emit",
+ "relift-guest",
+ "relift-input",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "toml",
+]
 
 [[package]]
 name = "relift-c64-tools"

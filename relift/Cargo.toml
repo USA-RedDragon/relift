@@ -74,6 +74,7 @@ relift-odyssey2-stage = { workspace = true }
 relift-channelf-stage = { workspace = true }
 relift-vectrex-stage = { workspace = true }
 relift-supervision-stage = { workspace = true }
+relift-c64-stage = { workspace = true }
 relift-pce-stage = { workspace = true }
 relift-vb-stage = { workspace = true }
 relift-xbox-stage = { workspace = true }

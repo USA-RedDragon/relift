@@ -78,6 +78,7 @@ def compiler(unit):
         "odyssey2": "mcs48",
         "channelf": "f8",
         "supervision": "mos6502",
+        "c64": "mos6502",
         "pce": "mos6502",
         "apple2": "mos6502",
         "nes": "mos6502",
@@ -101,6 +102,8 @@ def compiler(unit):
         args += ["-Ithird_party/emu2149"]
     if guest == "vectrex":
         args += ["-Ichips/via6522"]
+    if guest == "c64":
+        args += ["-Ichips/cia", "-Ichips/vic2", "-Ichips/sid"]
     args += [
         f"-Iguests/{guest}",
         f"-Iguests/{guest}/run",

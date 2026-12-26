@@ -141,6 +141,8 @@ relift-x68k-formats = { path = "guests/x68k/formats" }
 relift-bbc-formats = { path = "guests/bbc/formats" }
 relift-c64-formats = { path = "guests/c64/formats" }
 relift-c64-analyze = { path = "guests/c64/analyze" }
+relift-c64 = { path = "guests/c64/guest" }
+relift-c64-stage = { path = "guests/c64/stage" }
 relift-a8-formats = { path = "guests/a8/formats" }
 relift-odyssey2-formats = { path = "guests/odyssey2/formats" }
 relift-odyssey2-analyze = { path = "guests/odyssey2/analyze" }
