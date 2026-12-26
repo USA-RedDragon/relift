@@ -66,8 +66,7 @@ relift-gb-stage = { workspace = true }
 relift-gc-stage = { workspace = true }
 relift-gba-stage = { workspace = true }
 relift-ps1-stage = { workspace = true }
-relift-ps3 = { workspace = true }
-relift-ps3-formats = { workspace = true }
+relift-ps3-stage = { workspace = true }
 relift-ngp-stage = { workspace = true }
 relift-odyssey2-stage = { workspace = true }
 relift-channelf-stage = { workspace = true }
@@ -93,6 +92,7 @@ relift-gb-formats = { workspace = true }
 relift-n64-formats = { workspace = true }
 relift-nds = { workspace = true }
 relift-nds-formats = { workspace = true }
+relift-ps3-formats = { workspace = true }
 relift-sms = { workspace = true }
 relift-sms-formats = { workspace = true }
 relift-gba-formats = { workspace = true }

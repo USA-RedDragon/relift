@@ -13,13 +13,33 @@ use std::path::{Path, PathBuf};
 
 use relift_progress::{Line, Paint, duration};
 use relift_ps3::program::{Program, lift};
+use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
 
-use crate::cross;
-use crate::guests::Built;
-use crate::import::BoxError;
-use crate::layers::{Layers, compile_layers};
-use crate::settings::Settings;
-use crate::ui::Ui;
+/// The stage of the guest table.
+pub const STAGE: Stage = Stage {
+    key: "ps3",
+    label: "PlayStation 3",
+    input: "a decrypted PPU ELF or an extracted PS3_GAME tree",
+    dev_build: true,
+    package: Package::Never,
+    sysroot: false,
+    commands: false,
+    companion: false,
+    is_input,
+    import: |tk, p, _, ui| import(tk, p, ui),
+    build,
+    run,
+    check_original: None,
+    wasi: None,
+    wasi_command: false,
+    root_module: None,
+    rom_patches: None,
+    runtime_settings: None,
+    learned_file: None,
+    rom_len: None,
+    system_data: None,
+    program_check: None,
+};
 
 const ELF: &str = "EBOOT.ELF";
 const SELF_MAGIC: &[u8; 4] = b"SCE\0";
@@ -49,16 +69,16 @@ const LAYERS: Layers = Layers {
 /// the runtime's source tree into the cache, and its include folder. The
 /// RSX draws translate the guest's vertex and fragment programs through
 /// it; a runtime built without it stops at the first draw.
-fn nv40c(settings: &Settings) -> Result<(PathBuf, PathBuf), BoxError> {
+fn nv40c(tk: &dyn Toolkit) -> Result<(PathBuf, PathBuf), BoxError> {
     const NAME: &str = if cfg!(all(windows, target_env = "msvc")) {
         "relift_gpu_nv40c.lib"
     } else {
         "librelift_gpu_nv40c.a"
     };
-    let dir = crate::build::runtime_dir(settings)?.join("../gpus/nv40c");
-    let cache = crate::import::cache_root(settings)?;
+    let dir = tk.runtime_dir()?.join("../gpus/nv40c");
+    let cache = tk.cache_root()?;
     std::fs::create_dir_all(&cache)?;
-    let target = crate::paths::canonical(&cache)?.join("nv40c");
+    let target = relift_stage::canonical(&cache)?.join("nv40c");
     let out = relift_proc::command("cargo")
         .args(["build", "--locked", "--release", "--quiet", "--target-dir"])
         .arg(&target)
@@ -84,7 +104,7 @@ fn nv40c(settings: &Settings) -> Result<(PathBuf, PathBuf), BoxError> {
 /// 21) with the LV2 OS ABI, or the generic one when the whole file parses
 /// as a PPU program with a process or PRX parameter block.
 fn is_ppu(path: &Path) -> bool {
-    let Some((h, _)) = crate::guests::header::<20>(path) else {
+    let Some((h, _)) = relift_stage::header::<20>(path) else {
         return false;
     };
     if &h[..4] != b"\x7fELF" || h[4] != 2 || h[5] != 2 {
@@ -101,7 +121,7 @@ fn is_ppu(path: &Path) -> bool {
 }
 
 fn is_self(path: &Path) -> bool {
-    crate::guests::header::<4>(path).is_some_and(|(h, _)| &h == SELF_MAGIC)
+    relift_stage::header::<4>(path).is_some_and(|(h, _)| &h == SELF_MAGIC)
 }
 
 /// The `PS3_GAME` folder of a game tree: `path` itself, or its
@@ -152,10 +172,6 @@ fn quote(s: &str) -> String {
     toml::Value::String(s.into()).to_string()
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    relift_switch_formats::hex(&relift_switch_formats::sha256(bytes))
-}
-
 /// Imports a decrypted PPU ELF or an extracted game tree into the working
 /// project: the ELF is copied into the import folder, and `relift.toml`
 /// records it with the tree and the title and title ID of its
@@ -164,13 +180,13 @@ fn sha256_hex(bytes: &[u8]) -> String {
 /// # Errors
 /// The input is a SELF or not a PS3 program, or the project cannot be
 /// written.
-pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
+pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
     let (program, tree) = if path.is_dir() {
         let game = game_dir(path)
             .ok_or_else(|| format!("{}: no PS3_GAME/USRDIR folder", path.display()))?;
         let program = tree_program(&game)
             .ok_or_else(|| format!("{}: USRDIR holds no EBOOT.ELF or EBOOT.BIN", game.display()))?;
-        (program, Some(crate::paths::canonical(&game)?))
+        (program, Some(relift_stage::canonical(&game)?))
     } else {
         (path.to_path_buf(), None)
     };
@@ -197,10 +213,10 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
                 .map(String::from)
         })
         .transpose()?;
-    let sha = sha256_hex(&bytes);
+    let sha = relift_stage::sha256_hex(&bytes);
     let manifest = Path::new("relift.toml");
     let existing = if manifest.is_file() {
-        crate::projectfile::merged(manifest)?
+        tk.merged(manifest)?
     } else {
         toml::Table::new()
     };
@@ -220,7 +236,7 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
             return Err("PPU ELF content differs from the relift.toml pin".into());
         }
     }
-    let out = crate::import::import_dir_of(settings, game)?;
+    let out = tk.import_dir_of(game)?;
     let title = sfo_title.unwrap_or_else(|| {
         program
             .file_stem()
@@ -231,7 +247,7 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
     let mut text = format!(
         "# Written by relift import.\n\n[game]\nguest = \"ps3\"\ntitle = {}\nimport_dir = {}\nprogram_sha256 = \"{sha}\"\n",
         quote(&title),
-        quote(&crate::import::import_dir_value(settings, &out)?),
+        quote(&tk.import_dir_value(&out)?),
     );
     if let Some(id) = &title_id {
         let _ = writeln!(text, "title_id = {}", quote(id));
@@ -241,7 +257,7 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
     }
     std::fs::create_dir_all(&out)?;
     relift_cache::write_if_changed(&out.join(ELF), &bytes)?;
-    crate::projectfile::write_stub(manifest, &text)?;
+    tk.write_stub(manifest, &text)?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
         " {title} (PPU ELF{}), into {}, {}",
         if tree.is_some() {
@@ -313,22 +329,21 @@ fn write_unit(dir: &Path, files: &[relift_emit::File]) -> Result<Vec<PathBuf>, B
 /// Mods or a cross target were asked for, the import is missing or
 /// changed, or the lift or build failed.
 pub fn build(
-    settings: &Settings,
+    tk: &mut dyn Toolkit,
     mods: &[PathBuf],
     release: bool,
-    target: Option<cross::Target>,
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
     if !mods.is_empty() {
         return Err("mods are not supported for PlayStation 3 projects yet".into());
     }
-    if target.is_some() {
+    if tk.cross_requested() {
         return Err(
             "cross compilation is not supported for PlayStation 3 projects yet; build on the target host (the NV40 shader translator is built for this host only)"
                 .into(),
         );
     }
-    let manifest = crate::projectfile::merged(Path::new("relift.toml"))?;
+    let manifest = tk.merged(Path::new("relift.toml"))?;
     let game = manifest
         .get("game")
         .and_then(toml::Value::as_table)
@@ -337,26 +352,27 @@ pub fn build(
         .get("title")
         .and_then(toml::Value::as_str)
         .unwrap_or("PlayStation 3");
-    let bdvd = match crate::cli::originals().get("game.dev_bdvd") {
+    let bound = tk.original("game.dev_bdvd");
+    let bdvd = match &bound {
         Some(path) => Some(path.to_str().ok_or("dev_bdvd path is not UTF-8")?),
         None => game.get("dev_bdvd").and_then(toml::Value::as_str),
     };
-    let elf = crate::import::import_dir_of(settings, Some(game))?.join(ELF);
+    let elf = tk.import_dir_of(Some(game))?.join(ELF);
     let bytes = std::fs::read(&elf)
         .map_err(|e| format!("{}: {e}; run relift import again", elf.display()))?;
     if let Some(expected) = game.get("program_sha256").and_then(toml::Value::as_str)
-        && sha256_hex(&bytes) != expected
+        && relift_stage::sha256_hex(&bytes) != expected
     {
         return Err("cached PPU ELF does not match relift.toml; run relift import again".into());
     }
     let program = Program::load(&bytes).map_err(|e| format!("{}: {e}", elf.display()))?;
-    let project = crate::paths::canonical(Path::new("."))?;
+    let project = relift_stage::canonical(Path::new("."))?;
     let root = project
         .to_str()
         .ok_or("project path is not UTF-8")?
         .to_string();
     std::fs::create_dir_all(project.join("dev_hdd0/tmp"))?;
-    let (name, out) = crate::build::project_out(settings)?;
+    let (name, out) = tk.project_out()?;
     let cdir = out.join("c");
     std::fs::create_dir_all(&cdir)?;
     ui.title(&format!("relift build: {name} ({title})"));
@@ -392,7 +408,7 @@ pub fn build(
     relift_cache::write_if_changed(&cdir.join(ELF), &bytes)?;
     let entry = cdir.join("program.c");
     relift_cache::write_if_changed(&entry, program_c(&bytes, &spu, &root, bdvd).as_bytes())?;
-    let mut info = relift_info::Info::new(crate::cli::VERSION);
+    let mut info = tk.info();
     info.identity.platform = "ps3".into();
     info.identity.title_id = game
         .get("title_id")
@@ -400,27 +416,23 @@ pub fn build(
         .map(String::from);
     info.identity.names.insert("default".into(), title.into());
     info.identity.default_language = info.identity.first_language();
-    crate::kind::stamp(&mut info)?;
-    crate::cpu::stamp(&mut info, settings, true)?;
-    let info_c = cdir.join(crate::info::C_FILE);
-    relift_cache::write_if_changed(&info_c, crate::info::c_file(&info).as_bytes())?;
-    let (nv40, include) = nv40c(settings)?;
+    tk.stamp(&mut info)?;
+    let info_c = tk.write_info(&cdir, &info)?;
+    let (nv40, include) = nv40c(&*tk)?;
     let layers = Layers {
-        extra_inc: Some(include),
         rt_defines: |_| vec!["-DRL_PS3_NV40".into()],
         windows_system_libs: &["-lunwind"],
         ..LAYERS
     };
-    let screenfx_llvm = compile_layers(
-        settings,
-        &out,
-        &cdir,
+    let screenfx_llvm = tk.compile_with(
+        (&out, &cdir),
         (&units, &[entry, info_c]),
-        (&layers, &[nv40]),
-        (release, None),
+        &layers,
+        (Some(&include), &[nv40]),
+        release,
         ui,
     )?;
-    let exe = out.join(crate::progname::program());
+    let exe = out.join(tk.program());
     ui.summary(&Line::new().paint(Paint::Green, "built").text(format!(
         " {}, {failed} instructions not lifted, {} in all",
         exe.display(),
@@ -430,7 +442,6 @@ pub fn build(
         exe,
         source: PathBuf::new(),
         title: title.into(),
-        cross: None,
         screenfx_llvm,
     })
 }
@@ -441,8 +452,8 @@ pub fn build(
 ///
 /// # Errors
 /// The build fails or the program cannot start.
-pub fn run(settings: &Settings, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
-    let built = build(settings, &[], false, None, ui)?;
+pub fn run(tk: &mut dyn Toolkit, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
+    let built = build(tk, &[], false, ui)?;
     let status = relift_proc::command(&built.exe).args(args).status()?;
     Ok(status.code().unwrap_or(128))
 }

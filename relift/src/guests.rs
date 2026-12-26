@@ -424,27 +424,7 @@ pub const GUESTS: &[Guest] = &[
     Guest::stage(&relift_gc_stage::STAGE),
     Guest::stage(&relift_wasm_stage::STAGE),
     Guest::stage(&relift_ps1_stage::STAGE),
-    Guest {
-        key: "ps3",
-        label: "PlayStation 3",
-        input: "a decrypted PPU ELF or an extracted PS3_GAME tree",
-        dev_build: true,
-        package: Package::Never,
-        sysroot: false,
-        companion: false,
-        report_root: None,
-        root_module: None,
-        rom_patches: None,
-        ops: Ops::Cli {
-            is_input: crate::ps3::is_input,
-            import: |s, p, _, ui| crate::ps3::import(s, p, ui),
-            build: crate::ps3::build,
-            run: crate::ps3::run,
-            check_original: None,
-            build_wasi: None,
-            program_check: None,
-        },
-    },
+    Guest::stage(&relift_ps3_stage::STAGE),
     Guest {
         report_root: Some(crate::report::gb_root),
         ..Guest::stage(&relift_gb_stage::STAGE)
@@ -488,8 +468,6 @@ pub const GUESTS: &[Guest] = &[
         },
     },
 ];
-
-pub(crate) use relift_stage::header;
 
 /// The guest `key` names, if it is one of the table.
 #[must_use]

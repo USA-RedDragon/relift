@@ -2086,8 +2086,8 @@ dependencies = [
  "relift-progress",
  "relift-prompts",
  "relift-ps1-stage",
- "relift-ps3",
  "relift-ps3-formats",
+ "relift-ps3-stage",
  "relift-rtcode",
  "relift-sms",
  "relift-sms-formats",
@@ -4392,6 +4392,21 @@ name = "relift-ps3-formats"
 version = "0.0.0"
 dependencies = [
  "sha1 0.11.0",
+]
+
+[[package]]
+name = "relift-ps3-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-emit",
+ "relift-guest",
+ "relift-proc",
+ "relift-progress",
+ "relift-ps3",
+ "relift-ps3-formats",
+ "relift-stage",
+ "toml",
 ]
 
 [[package]]

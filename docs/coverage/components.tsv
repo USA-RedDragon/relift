@@ -248,6 +248,7 @@ guests/ps2/guest	ps2	R5900 instructions
 guests/ps3/formats	ps3	Libraries and loader	
 guests/ps3/guest	ps3	Cell PPE instructions	
 guests/ps3/guest	ps3	Cell SPU instructions	
+guests/ps3/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/psp/formats	-		PBP, SFO, ELF, PRX and UMD readers: the PSP reference tables list firmware imports only
 guests/psp/guest	psp	Allegrex instructions	
 guests/ql/formats	ql	Media and code images	
