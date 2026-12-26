@@ -59,6 +59,8 @@ $cxx $flags "$here/ym2612-step.cpp" "$src/ares/component/audio/ym2612/ym2612.cpp
     "$cache/build/nall.o" -o "$cache/bin/ym2612-step" -lpthread
 $cxx -I"$here/apu-stub" $flags "$here/apu-step.cpp" "$here/ares.gen.cpp" \
     "$cache/build/nall.o" -o "$cache/bin/apu-step" -lpthread
+$cxx -I"$here/ppu-stub" $flags "$here/ppu-step.cpp" "$here/ares.gen.cpp" \
+    "$cache/build/nall.o" -o "$cache/bin/ppu-step" -lpthread
 echo "$cache/bin/z80-step"
 echo "$cache/bin/psg-step"
 echo "$cache/bin/ym2413-step"
@@ -70,3 +72,4 @@ echo "$cache/bin/kge-step"
 echo "$cache/bin/ay-step"
 echo "$cache/bin/ym2612-step"
 echo "$cache/bin/apu-step"
+echo "$cache/bin/ppu-step"

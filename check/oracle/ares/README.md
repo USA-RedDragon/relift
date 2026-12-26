@@ -163,6 +163,28 @@ frame counter modes and a DMC sample with its DMA, for at least a million
 cycles on NTSC and on PAL, followed by random register scripts. All lines
 must be identical.
 
+## 2C02 and 2C07 PPU oracle (ppu-step)
+
+`ppu-step` builds ares' `fc/ppu/*.cpp` unmodified against a stand-in
+`fc/fc.hpp` (`ppu-stub/`) and drives it from a script of timed register
+writes and reads, OAM DMA bytes and mirroring changes, with CHR RAM given by
+the script. ares runs the picture unit as a per-scanline coroutine; the
+stepper runs it on a `ucontext` that yields after every dot, which is where
+ares yields to the CPU thread. Every CPU cycle it prints the NMI line and the
+A12 rises seen on the address bus; each read prints the value and the NMI
+line; each frame prints a hash of the 256 by 240 9-bit pixels. The Dendy has
+no oracle: ares' Famicom has no Dendy CPU timing.
+
+    check/oracle/ares/build-step.sh [cache dir]
+    make -C runtime BUILD=<dir> <dir>/nes_ppu_script
+    python3 -I check/oracle/ares/ppu-compare.py --ares <cache>/bin/ppu-step \
+        --relift <dir>/nes_ppu_script [--frames N] [--random-scripts N] [--seed N]
+
+Fixed scripts cover mid-frame scroll writes, mask toggling, sprite 0 hit,
+sprite overflow, mirroring with `$2007` reads, mid-line register writes, the
+vblank read race and the odd-frame skip, for at least 60 frames on NTSC and
+on PAL, followed by random register scripts. All lines must be identical.
+
 ## YM2413 oracle (ym2413-step)
 
 `ym2413-step` drives ares' YM2413 (the FM unit of the Japanese Master

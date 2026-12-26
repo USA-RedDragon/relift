@@ -371,6 +371,7 @@ runtime/guests/dreamcast	dreamcast	Graphics: PowerVR2 and Holly
 runtime/guests/dreamcast	dreamcast	Registers: SH-4, Holly and G1/G2	
 runtime/guests/a2600	-		Atari 2600 TIA and RIOT devices: the guest has no spec tables yet, so no area measures them
 runtime/guests/nes	-		NES 2A03 APU device: the nes spec tables carry no implemented APU area yet, so no area measures it
+runtime/guests/nes	-		NES 2C02 PPU device: the nes spec tables carry no implemented PPU area yet, so no area measures it
 runtime/guests/a8	a8	Audio: POKEY	
 runtime/guests/a8	a8	Cartridges: banking	
 runtime/guests/a8	a8	Graphics: ANTIC and GTIA	

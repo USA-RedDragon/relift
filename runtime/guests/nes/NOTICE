@@ -14,6 +14,14 @@ apu.c     the 2A03 sound unit: the two pulse channels with their sweep and
                                    noise.cpp, dmc.cpp, framecounter.cpp,
                                    fc/cpu/timing.cpp (the DMC part of dma())
 
+ppu.c     the 2C02, 2C07 and Dendy picture unit: the register file with its
+          open bus and decay, background and sprite fetching and rendering,
+          sprite evaluation with the overflow bug, the loopy scroll registers
+          and their transfer delay, the nametable mirroring hooks, the NMI
+          output, the odd-frame dot skip and the per-model frame geometry
+                                   fc/ppu/ppu.cpp, render.cpp, scroll.cpp,
+                                   sprite.cpp, memory.cpp, model.cpp
+
 ares license:
 
 Copyright (c) 2004-2025 ares team, Near et al
