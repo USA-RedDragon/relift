@@ -11,17 +11,35 @@ ATI Xenos (Xbox 360 GPU) shader microcode (`relift-gpu-xenos`):
   stage lacks are errors with their CF index or slot.
 - `disasm`: a stable one-line-per-instruction listing (`listing`), used by
   the golden tests.
+- `interp`: a reference CPU interpreter of one vertex or pixel shader
+  invocation on `f32` registers. It runs the whole control-flow program
+  (exec, conditional and predicated exec, loops with `aL`, calls, returns,
+  jumps), co-issued vector and scalar ALU operations with swizzles,
+  abs/neg, clamping, predication, `a0`/`aL`-relative registers and
+  constants, kills and exports. Fetches go through the caller's `Fetcher`
+  (vertex element conversion and texture sampling are the caller's).
+  Every numeric choice (legacy `0 * inf`, `RECIP`/`RECIPSQ`/`LOG` of 0,
+  `EXP`, `SIN`/`COS` range, `MAX`/`MIN` with NaN) is documented in the
+  module with its source. It is a test oracle, never a run-time path:
+  the SPIR-V translator (next, through `gpus/xlate`) is checked against
+  it.
 
 Public API: `decode(words, Stage) -> Result<Program, Error>`,
 `words_from_be_bytes`, `listing(&Program)`, `Program::exec_instrs`, the
 per-instruction `decode_cf`/`decode_alu`/`decode_fetch` and `cf_pair`,
-`disasm::{cf_line, alu_line, fetch_line}`, and the `isa` types.
+`disasm::{cf_line, alu_line, fetch_line}`, the `isa` types, and
+`interp::run(&Program, &Inputs, &mut dyn Fetcher) -> Result<Outcome, Stop>`
+with `Fetcher`, `NoFetch`, `VertexAddress` and the numeric helpers
+`legacy_mul`, `recip`, `recip_sqrt`, `log2`, `exp2`, `flush`.
 
 ```sh
 cargo test -p relift-gpu-xenos
 XENOS_BLESS=1 cargo test -p relift-gpu-xenos --test decode
 ```
 
+`tests/xenos/interp.rs` holds the interpreter's known-answer tests (every
+opcode, each scalar special case, a matrix-transformed vertex, a textured
+pixel, kills, loops, predicated branches, calls).
 `tests/xenos/mesa.rs` needs a C compiler (`cc`, or `$CC`); it builds into
 Cargo's test scratch directory.
 

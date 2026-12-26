@@ -1,6 +1,6 @@
 [package]
 name = "relift-gpu-xenos"
-description = "ATI Xenos (Xbox 360 GPU) shader microcode: opcode tables, decoder and disassembly"
+description = "ATI Xenos (Xbox 360 GPU) shader microcode: opcode tables, decoder, disassembly and reference interpreter"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
