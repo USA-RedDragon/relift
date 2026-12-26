@@ -1,4 +1,8 @@
 sceAgcDriverSubmitDcb	libSceAgcDriver	ps5
+sceAudioOutClose	libSceAudioOut	both
+sceAudioOutOpen	libSceAudioOut	both
+sceAudioOutOutput	libSceAudioOut	both
+sceAudioOutSetVolume	libSceAudioOut	both
 sceUserServiceGetEvent	libSceUserService	ps5
 sceUserServiceGetInitialUser	libSceUserService	ps5
 sceUserServiceGetLoginUserIdList	libSceUserService	ps5

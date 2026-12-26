@@ -79,3 +79,7 @@ scePthreadRwlockUnlock
 scePthreadRwlockWrlock
 scePthreadSelf
 scePthreadYield
+sceAudioOutOpen
+sceAudioOutOutput
+sceAudioOutClose
+sceAudioOutSetVolume

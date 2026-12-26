@@ -4446,6 +4446,10 @@ scandirat_b	freebsd
 scanf	freebsd
 scanf_l	freebsd
 sceAgcDriverSubmitDcb	relift
+sceAudioOutClose	relift
+sceAudioOutOpen	relift
+sceAudioOutOutput	relift
+sceAudioOutSetVolume	relift
 sceCommonDialogInitialize	orbdata
 sceImeClose	orbdata
 sceImeDialogGetStatus	orbdata

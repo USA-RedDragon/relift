@@ -1,0 +1,195 @@
+/** @file audio_out.c
+ * @brief Legacy AudioOut PCM ports over the shared host audio stream.
+ * Legacy ABI reference: Kyty 4733b7e1c91b10554a52007903d74dc76c39a230,
+ * Audio.cpp and Libs/Errno.h (MIT). This is a native relift implementation.
+ */
+#include "orbis_int.h"
+#include "hle_handlers.h"
+
+#include <relift/audio.h>
+
+#include <inttypes.h>
+#include <math.h>
+
+#define AUDIO_INVALID_PORT UINT64_C(0x80260003)
+#define AUDIO_INVALID_POINTER UINT64_C(0x80260004)
+#define AUDIO_PORT_FULL UINT64_C(0x80260005)
+#define AUDIO_OUT_OF_MEMORY UINT64_C(0x8026000d)
+
+enum { PORTS = 32, MAX_FRAMES = 4096, UNITY = 32768, AUDIO_RATE = 48000 };
+
+typedef struct audio_port {
+    pthread_mutex_t lock;
+    rl_audio_out *out;
+    uint64_t ready_ns, generation;
+    uint32_t frames, channels;
+    int32_t volume[2];
+    bool floating, playing;
+} audio_port;
+
+static audio_port g_ports[PORTS];
+static pthread_once_t g_once = PTHREAD_ONCE_INIT;
+
+static void setup_ports(void)
+{
+    for (size_t i = 0; i < PORTS; i++)
+        if (pthread_mutex_init(&g_ports[i].lock, NULL))
+            rl_orbis_stop("orbis-audioout", "cannot initialize port locks");
+}
+
+static audio_port *lock_port(uint32_t handle)
+{
+    if (!handle || handle > PORTS)
+        return NULL;
+    pthread_once(&g_once, setup_ports);
+    audio_port *p = &g_ports[handle - 1];
+    pthread_mutex_lock(&p->lock);
+    if (p->out)
+        return p;
+    pthread_mutex_unlock(&p->lock);
+    return NULL;
+}
+
+static void close_locked(audio_port *p)
+{
+    rl_audio_out *out = p->out;
+    p->out = NULL;
+    pthread_mutex_unlock(&p->lock);
+    rl_audio_close(out);
+}
+
+void rl_orbis_audio_out_reset(void)
+{
+    pthread_once(&g_once, setup_ports);
+    for (size_t i = 0; i < PORTS; i++) {
+        pthread_mutex_lock(&g_ports[i].lock);
+        close_locked(&g_ports[i]);
+    }
+}
+
+uint64_t h_sceAudioOutOpen(rl_orbis_call *k)
+{
+    uint32_t type = (uint32_t)k->a[1], index = (uint32_t)k->a[2];
+    uint32_t frames = (uint32_t)k->a[3], rate = (uint32_t)k->a[4], format = (uint32_t)k->a[5];
+    if (type > 1 || index || !frames || frames > MAX_FRAMES || rate != AUDIO_RATE)
+        rl_orbis_stop("orbis-audioout", "unsupported sceAudioOutOpen port type %u, index %u, frame count %u or rate %u",
+                      type, index, frames, rate);
+    if (format != 0 && format != 1 && format != 3 && format != 4)
+        rl_orbis_stop("orbis-audioout", "unsupported sceAudioOutOpen format %u", format);
+    pthread_once(&g_once, setup_ports);
+    for (uint32_t i = 0; i < PORTS; i++) {
+        audio_port *p = &g_ports[i];
+        pthread_mutex_lock(&p->lock);
+        if (p->out) {
+            pthread_mutex_unlock(&p->lock);
+            continue;
+        }
+        p->channels = (format == 0 || format == 3) ? 1u : 2u;
+        p->floating = format >= 3;
+        p->out = rl_audio_open(rate, p->channels);
+        p->frames = frames;
+        p->generation++;
+        p->ready_ns = 0;
+        p->volume[0] = UNITY;
+        p->volume[1] = UNITY;
+        p->playing = false;
+        bool opened = p->out != NULL;
+        pthread_mutex_unlock(&p->lock);
+        return opened ? i + 1 : AUDIO_OUT_OF_MEMORY;
+    }
+    return AUDIO_PORT_FULL;
+}
+
+uint64_t h_sceAudioOutClose(rl_orbis_call *k)
+{
+    audio_port *p = lock_port((uint32_t)k->a[0]);
+    if (!p)
+        return AUDIO_INVALID_PORT;
+    close_locked(p);
+    return 0;
+}
+
+static int16_t pcm_sample(double sample, int32_t volume)
+{
+    double scaled = sample * volume / UNITY;
+    if (scaled >= INT16_MAX)
+        return INT16_MAX;
+    if (scaled <= INT16_MIN)
+        return INT16_MIN;
+    return isnan(scaled) ? 0 : (int16_t)(scaled + (scaled < 0 ? -0.5 : 0.5));
+}
+
+static uint64_t output(audio_port *p, uint64_t data)
+{
+    if (!data)
+        rl_orbis_stop("orbis-audioout", "sceAudioOutOutput null PCM buffer behavior is unverified");
+    uint64_t interval = (UINT64_C(1000000000) * p->frames + AUDIO_RATE - 1) / AUDIO_RATE;
+    union {
+        float f32[MAX_FRAMES * 2];
+        int16_t s16[MAX_FRAMES * 2];
+    } input;
+    int16_t pcm[MAX_FRAMES * 2];
+    uint32_t samples = p->frames * p->channels;
+    size_t bytes = samples * (p->floating ? sizeof input.f32[0] : sizeof input.s16[0]);
+    if (!rl_orbis_guest_accessible(data, bytes, RL_VM_R) || !rl_orbis_read(data, &input, bytes))
+        return AUDIO_INVALID_POINTER;
+    uint64_t generation = p->generation;
+    uint64_t now = rl_clock_ns();
+    while (now < p->ready_ns) {
+        uint64_t delay = p->ready_ns - now;
+        pthread_mutex_unlock(&p->lock);
+        rl_sleep_ns(delay);
+        pthread_mutex_lock(&p->lock);
+        if (!p->out || p->generation != generation)
+            return AUDIO_INVALID_PORT;
+        now = rl_clock_ns();
+    }
+    for (uint32_t i = 0; i < samples; i++) {
+        double sample = p->floating ? (double)input.f32[i] * UNITY : input.s16[i];
+        pcm[i] = pcm_sample(sample, p->volume[i % p->channels]);
+    }
+    uint64_t base = now - p->ready_ns >= interval ? now : p->ready_ns;
+    p->ready_ns = base + interval;
+    rl_audio_write(p->out, pcm, p->frames);
+    if (!p->playing) {
+        rl_audio_pause(p->out, false);
+        p->playing = true;
+    }
+    return p->frames;
+}
+
+uint64_t h_sceAudioOutOutput(rl_orbis_call *k)
+{
+    audio_port *p = lock_port((uint32_t)k->a[0]);
+    if (!p)
+        return AUDIO_INVALID_PORT;
+    uint64_t r = output(p, k->a[1]);
+    pthread_mutex_unlock(&p->lock);
+    return r;
+}
+
+uint64_t h_sceAudioOutSetVolume(rl_orbis_call *k)
+{
+    audio_port *p = lock_port((uint32_t)k->a[0]);
+    if (!p)
+        return AUDIO_INVALID_PORT;
+    uint32_t flags = (uint32_t)k->a[1];
+    int32_t volume[2] = { p->volume[0], p->volume[1] };
+    uint64_t result = 0;
+    for (uint32_t i = 0; i < p->channels; i++) {
+        if (!(flags & (1u << i)))
+            continue;
+        uint64_t at = k->a[2] + i * sizeof volume[i];
+        if (!k->a[2] || at < k->a[2] || !rl_orbis_guest_accessible(at, sizeof volume[i], RL_VM_R) ||
+            !rl_orbis_read(at, &volume[i], sizeof volume[i])) {
+            result = AUDIO_INVALID_POINTER;
+            break;
+        }
+        if (volume[i] < 0 || volume[i] > UNITY)
+            rl_orbis_stop("orbis-audioout", "unsupported sceAudioOutSetVolume gain %" PRId32, volume[i]);
+    }
+    if (!result)
+        memcpy(p->volume, volume, sizeof volume);
+    pthread_mutex_unlock(&p->lock);
+    return result;
+}

@@ -88,4 +88,7 @@ size_t rl_orbis_import_count(void);
 /** @brief Whether a whole guest range has the requested access permissions. */
 bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm);
 
+/** @brief Closes the process's legacy audio output streams. */
+void rl_orbis_audio_out_reset(void);
+
 #endif
