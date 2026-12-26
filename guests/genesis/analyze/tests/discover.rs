@@ -24,6 +24,19 @@ fn open_sites(r: &Report) -> Vec<u32> {
     r.m68k.unresolved.keys().copied().collect()
 }
 
+fn watcher_seeds(r: &Report, expected: &[(u32, &[u32])]) {
+    assert_eq!(
+        open_sites(r),
+        expected.iter().map(|(pc, _)| *pc).collect::<Vec<_>>()
+    );
+    for &(pc, targets) in expected {
+        let site = &r.m68k.indirect[&pc];
+        assert!(site.unresolved());
+        assert_eq!(site.targets, targets.iter().copied().collect());
+        assert!(targets.iter().all(|&t| found(r, t)));
+    }
+}
+
 #[test]
 fn every_vector_is_a_root_and_a_trap_comes_back() {
     let mut c = cart();
@@ -192,7 +205,7 @@ fn code_pointers_stored_to_ram_reach_the_calls_through_them() {
     assert!(r.m68k.indirect[&0x606].how.contains("via-ram"));
     assert!(r.m68k.indirect[&0x612].how.contains("via-field"));
     assert!(found(&r, 0x614));
-    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+    watcher_seeds(&r, &[(0x606, &[0x4000]), (0x612, &[0x4100])]);
 }
 
 #[test]
@@ -336,7 +349,7 @@ fn a_handler_passed_on_the_stack_and_stored_to_ram() {
     let r = run(&c);
     assert!(found(&r, 0x4300), "{:?}", r.m68k.unresolved);
     assert!(r.m68k.indirect[&0x706].how.contains("via-ram"));
-    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+    watcher_seeds(&r, &[(0x706, &[0x4300])]);
 }
 
 #[test]
@@ -350,7 +363,7 @@ fn a_handler_passed_in_a_register_and_stored_to_ram() {
     c.words(0x4400, &[0x4E75]);
     let r = run(&c);
     assert!(found(&r, 0x4400), "{:?}", r.m68k.unresolved);
-    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+    watcher_seeds(&r, &[(0x706, &[0x4400])]);
 }
 
 #[test]
@@ -421,7 +434,7 @@ fn callbacks_in_a_rom_record_a_ram_cell_points_at() {
     let r = run(&c);
     assert!(found(&r, 0x4500), "{:?}", r.m68k.unresolved);
     assert!(r.m68k.indirect[&0x70A].how.contains("via-ram-record"));
-    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+    watcher_seeds(&r, &[(0x70A, &[0x4500])]);
 }
 
 #[test]
@@ -519,7 +532,7 @@ fn a_callee_fills_a_stack_local_array_whose_objects_are_called_through() {
     let r = run(&c);
     assert!(found(&r, 0x4600), "{:?}", r.m68k.indirect);
     assert!(found(&r, RESET + 56));
-    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+    watcher_seeds(&r, &[(0x1B08, &[0x4600])]);
 }
 
 #[test]
@@ -538,7 +551,7 @@ fn a_ram_object_whose_field_holds_a_callback() {
     c.words(0x4700, &[0x4E75]);
     let r = run(&c);
     assert!(found(&r, 0x4700), "{:?}", r.m68k.indirect);
-    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+    watcher_seeds(&r, &[(0x70A, &[0x4700])]);
 }
 
 #[test]
@@ -572,7 +585,7 @@ fn a_callee_fills_the_callers_array_with_ram_records_called_through() {
         r.m68k.indirect
     );
     assert!(found(&r, RESET + 58));
-    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+    watcher_seeds(&r, &[(0x338, &[0x4800, 0x4900])]);
 }
 
 #[test]
@@ -592,7 +605,7 @@ fn a_pool_object_passed_on_the_stack_is_called_through_its_field() {
     c.words(0x4B00, &[0x4E75]);
     let r = run(&c);
     assert!(found(&r, 0x4B00), "{:?}", r.m68k.indirect);
-    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+    watcher_seeds(&r, &[(0x1D08, &[0x4B00])]);
 }
 
 #[test]
@@ -615,7 +628,7 @@ fn a_callback_field_copied_by_longs_at_another_alignment() {
     c.words(0x4A00, &[0x4E75]);
     let r = run(&c);
     assert!(found(&r, 0x4A00), "{:?}", r.m68k.indirect);
-    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+    watcher_seeds(&r, &[(0x70A, &[0x4A00])]);
 }
 
 #[test]

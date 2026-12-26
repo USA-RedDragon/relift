@@ -542,6 +542,27 @@ fn a_table_larger_than_a_probe_window_includes_its_last_target() {
 }
 
 #[test]
+fn a_watched_slot_has_seeds_but_no_complete_write_set() {
+    let mut t = Toy::new();
+    t.put(0x100, |mut b| {
+        let a = b.konst(Width::W16, u128::from(CELL));
+        let x = b.load(a, Width::W16, Endian::Little, Order::Plain);
+        (b, Next::Dynamic(x), Flow::Jump)
+    });
+    let mut e = Engine::new(&t, Vec::new(), Limits { steps: 100_000 });
+    e.stores
+        .entry(crate::engine::Key::Ram(CELL as u32, 2))
+        .or_default()
+        .insert(0x300);
+    e.root(0x100, "reset");
+    e.run();
+    let site = &e.indirect[&0x100];
+    assert_eq!(site.targets, BTreeSet::from([0x300]));
+    assert!(e.found.contains_key(&0x300));
+    assert!(site.unresolved());
+}
+
+#[test]
 fn wide_pointer_checks_do_not_enumerate_the_address_space() {
     for (op, k) in [(CmpOp::Ne, 0), (CmpOp::Ult, 0xF000_0000)] {
         let mut t = Toy::new();

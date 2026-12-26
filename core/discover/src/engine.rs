@@ -102,6 +102,10 @@ impl Site {
     /// Plausible entries are seeds, not a proof of completeness.
     #[must_use]
     pub fn unresolved(&self) -> bool {
+        self.how.contains("unproven-writes") || self.missing_return_path()
+    }
+
+    fn missing_return_path(&self) -> bool {
         self.targets.is_empty()
             || self.how.contains("unproven-table")
             || (self.how.contains("bounded")
@@ -424,8 +428,11 @@ impl<'a> Engine<'a> {
         let mut any = false;
         let open = std::mem::take(&mut self.open_calls);
         for (fid, pc, ret, ctx) in &open {
-            let resolved = self.indirect.get(pc).is_some_and(|s| !s.unresolved());
-            if resolved || !self.arch.code(*ret as u32) {
+            let seeded = self
+                .indirect
+                .get(pc)
+                .is_some_and(|s| !s.missing_return_path());
+            if seeded || !self.arch.code(*ret as u32) {
                 continue;
             }
             let mut st = ctx.clone();
@@ -798,7 +805,7 @@ impl<'a> Engine<'a> {
         self.apply_outs(callee, caller, &cctx, retpc, &mut st);
         if let Some(call) = self.indirect.get(&site)
             && call.how.contains("bounded")
-            && !call.unresolved()
+            && !call.missing_return_path()
             && call.proven.contains(&self.frames[callee].entry)
         {
             for (&slot, expr) in &cctx.facts.regs {
@@ -1320,7 +1327,9 @@ impl<'a> Engine<'a> {
                     Val::ALd(o, ..) => Val::Arg(*o, *n),
                     _ => Val::Top,
                 };
-                self.site(pc, kind, "argument-pointer");
+                self.site(pc, kind, "argument-pointer")
+                    .how
+                    .insert("unproven-writes".into());
                 self.watch_ptr(
                     PtrWatch {
                         fid,
@@ -1335,7 +1344,9 @@ impl<'a> Engine<'a> {
                 );
             }
             Val::In(r, 0) => {
-                self.site(pc, kind, "argument");
+                self.site(pc, kind, "argument")
+                    .how
+                    .insert("unproven-writes".into());
                 self.argwatch
                     .entry(fid)
                     .or_default()
@@ -1433,7 +1444,9 @@ impl<'a> Engine<'a> {
             Via::Jump => "jump",
             Via::Call(_) => "call",
         };
-        self.site(pc, kind, "ram-record");
+        self.site(pc, kind, "ram-record")
+            .how
+            .insert("unproven-writes".into());
         let w = Watch {
             fid,
             pc,
@@ -1527,7 +1540,9 @@ impl<'a> Engine<'a> {
             Via::Jump => "jump",
             Via::Call(_) => "call",
         };
-        self.site(pc, kind, &format!("{pre}{}", key_name(key)));
+        self.site(pc, kind, &format!("{pre}{}", key_name(key)))
+            .how
+            .insert("unproven-writes".into());
         let w = Watch {
             fid,
             pc,
