@@ -9,6 +9,7 @@ pub mod catalogue;
 pub mod cfs;
 pub mod disc;
 pub mod error;
+pub mod rlfloppy;
 pub mod rom;
 pub mod synth;
 pub mod uef;
@@ -17,6 +18,7 @@ pub use catalogue::{Boot, Catalogue, Entry};
 pub use cfs::{Block, TapeFile};
 pub use disc::{Disc, Sides};
 pub use error::{Error, Result};
+pub use rlfloppy::{from_rlfloppy, to_rlfloppy};
 pub use rom::{Cpu, RomHeader};
 pub use uef::{Chunk, Machine, Uef};
 

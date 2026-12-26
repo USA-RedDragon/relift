@@ -10,6 +10,7 @@
  */
 #include "machine.h"
 #include "runner.h"
+#include "fixture_bytes.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -277,4 +278,31 @@ TEST(clearing_the_run_bit_resets_the_controller_and_drops_its_lines)
     CHECK_EQ(rd(reg_addr(RL_BBC_BPLUS, 0)) & 0x01, 0);
     CHECK(!m.fdc_drq);
     unboot();
+}
+
+TEST(converted_ssd_catalogue_sector_reads_through_the_full_path)
+{
+    memset(os, 0xEA, sizeof os);
+    rl_bbc_config cfg = {RL_BBC_BPLUS, os, sizeof os, NULL};
+    CHECK(rl_bbc_power_on(&m, &cfg));
+    now = 0;
+    memset(&img[0], 0, sizeof img[0]);
+    CHECK(rl_floppy_image_load(&img[0], bbc_disc, sizeof bbc_disc));
+    CHECK_EQ(img[0].cylinders, 2u);
+    CHECK_EQ(img[0].heads, 1u);
+    rl_bbc_insert_disc(&m, 0, &img[0], 0);
+    wr(latch_addr(RL_BBC_BPLUS), latch_value(RL_BBC_BPLUS, 0, 0));
+    restore(RL_BBC_BPLUS);
+    uint8_t got[SECLEN];
+    unsigned nmis;
+    CHECK_EQ(read_sector(RL_BBC_BPLUS, 0, got, &nmis), SECLEN);
+    CHECK(!memcmp(got, "SYNTHETI", 8));
+    CHECK_EQ(read_sector(RL_BBC_BPLUS, 1, got, &nmis), SECLEN);
+    CHECK_EQ(got[4], 0x01);
+    CHECK_EQ(got[6], 0x20);
+    seek(RL_BBC_BPLUS, 1);
+    CHECK_EQ(read_sector(RL_BBC_BPLUS, 2, got, &nmis), SECLEN);
+    CHECK_EQ(got[0], 3);
+    rl_bbc_power_off(&m);
+    rl_floppy_image_free(&img[0]);
 }
