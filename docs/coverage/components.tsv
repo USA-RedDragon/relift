@@ -35,7 +35,7 @@ cpus/mips	ps1	R3000A and GTE instructions
 cpus/mips	ps2	CPU: COP0, COP1, COP2, MMI, VU	
 cpus/mips	ps2	R5900 instructions	
 cpus/mips	psp	Allegrex instructions	
-cpus/m6809	-		the 6809 frontend, not yet used by a guest; it moves to the Vectrex guest's CPU area when it lands
+cpus/m6809	vectrex	6809 instructions	
 cpus/mos6502	a2600	6507 instructions	
 cpus/mos6502	a5200	6502C instructions	
 cpus/mos6502	a7800	6502C instructions	
@@ -283,7 +283,9 @@ guests/trs80/formats	trs80	Files: CMD, cassette and disk images
 guests/trs80/tools	-		command line tool over the formats crate
 guests/ticalc/formats	ticalc	Formats: link files	
 guests/ticalc/tools	-		command line tool over the formats crate
+guests/vectrex/analyze	-		function discovery tool for lifting, no platform part
 guests/vectrex/formats	vectrex	Cartridge image	
+guests/vectrex/guest	vectrex	6809 instructions	
 guests/vectrex/tools	-		command line tool over the formats crate
 guests/symbian/formats	symbian	Drive trees and resources	
 guests/symbian/formats	symbian	E32 images	

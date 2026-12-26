@@ -15,5 +15,5 @@ pub use decode::{DecodeError, Group, decode};
 pub use frontend::M6809;
 pub use lift::{
     ENTRY, Entry, HALF, LiftError, Lifted, OTHER, Options, SyncPolicy, WAIT_CWAI, WAIT_SYNC,
-    lift_bytes,
+    has_template, lift_bytes,
 };

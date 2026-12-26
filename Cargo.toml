@@ -159,6 +159,8 @@ relift-vb = { path = "guests/vb/guest" }
 relift-vb-stage = { path = "guests/vb/stage" }
 relift-pcfx-formats = { path = "guests/pcfx/formats" }
 relift-vectrex-formats = { path = "guests/vectrex/formats" }
+relift-vectrex-analyze = { path = "guests/vectrex/analyze" }
+relift-vectrex = { path = "guests/vectrex/guest" }
 relift-pokemini-formats = { path = "guests/pokemini/formats" }
 relift-snes-formats = { path = "guests/snes/formats" }
 relift-snes-analyze = { path = "guests/snes/analyze" }

@@ -1,3 +1,3 @@
 # Vectrex
 
-The cartridge image format is read and described by a reader with synthetic tests and an info tool, and a user-supplied system ROM's shape is checked; there is no CPU model, runtime or guest yet, so nothing runs.
+The cartridge image format is read and described by a reader with synthetic tests and an info tool, and a user-supplied system ROM's shape is checked. Discovery and lifting of the 6809 code work on synthetic cartridges: `relift-vectrex-analyze` follows the code from each bank's entry (and from the vectors of a user's system ROM), and `relift-vectrex` lifts every instruction it found into units (one per cartridge bank, one for code run from RAM, one for the system ROM, one for the interrupt entries). Nothing runs yet: the runner, the runtime glue (interrupt lines, the memory map in C), the stage crate and the executive's high-level emulation are not built, and calls into the system ROM's range with no ROM are only recorded.

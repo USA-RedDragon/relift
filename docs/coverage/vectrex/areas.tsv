@@ -5,7 +5,7 @@
 # cpus: 6809
 area	kind	table	groups
 Cartridge image	formats	formats	*
-6809 instructions	cpu	-	-
+6809 instructions	cpu	census:cpus/m6809/census.tsv	m6809
 Graphics: vector beam and integrators	gpu	-	-
 Audio: AY-3-8912	audio	-	-
 Input: controllers and analog sticks	input	-	-

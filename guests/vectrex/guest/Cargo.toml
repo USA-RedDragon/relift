@@ -1,0 +1,27 @@
+[package]
+name = "relift-vectrex"
+description = "Vectrex guest: the 6809 frontend under the console's map and the lifted units of a cartridge's code (one per bank, one for code run from RAM, one for a user's system ROM, one for the interrupt entries), from what discovery found"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cpu-m6809 = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+relift-vectrex-analyze = { workspace = true }
+
+[dev-dependencies]
+relift-vectrex-formats = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

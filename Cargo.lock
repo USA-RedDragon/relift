@@ -2587,6 +2587,7 @@ dependencies = [
 name = "relift-cpu-m6809"
 version = "0.0.0"
 dependencies = [
+ "relift-cache",
  "relift-guest",
  "relift-ir",
  "serde_json",
@@ -4891,6 +4892,27 @@ dependencies = [
  "relift-proc",
  "relift-vb-formats",
  "serde_json",
+]
+
+[[package]]
+name = "relift-vectrex"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-m6809",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+ "relift-vectrex-analyze",
+ "relift-vectrex-formats",
+]
+
+[[package]]
+name = "relift-vectrex-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-m6809",
+ "relift-ir",
+ "relift-vectrex-formats",
 ]
 
 [[package]]
