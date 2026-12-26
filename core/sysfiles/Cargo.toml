@@ -1,0 +1,24 @@
+[package]
+name = "relift-sysfiles"
+description = "The system files a guest takes from the user's original console (BIOS, character ROM, font, OS ROM): one list of slots per guest, read by the command, the launchers and the stages"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "0"
+
+[dependencies]
+relift-cache = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

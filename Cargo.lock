@@ -4745,6 +4745,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-sysfiles"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "sha2 0.11.3",
+ "tempfile",
+]
+
+[[package]]
 name = "relift-testguest"
 version = "0.0.0"
 dependencies = [

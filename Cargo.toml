@@ -181,6 +181,7 @@ relift-psp-formats = { path = "guests/psp/formats" }
 relift-vita-analyze = { path = "guests/vita/analyze" }
 relift-vita-formats = { path = "guests/vita/formats" }
 relift-sfo = { path = "core/sfo" }
+relift-sysfiles = { path = "core/sysfiles" }
 relift-proc = { path = "core/proc" }
 relift-rtcode = { path = "core/rtcode" }
 relift-diff = { path = "core/diff" }

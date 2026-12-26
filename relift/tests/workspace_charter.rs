@@ -243,6 +243,13 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-sysfiles",
+        why: "the system-file slots of each guest, read by the command, the launchers and the stages, a leaf",
+        normal: &["relift-cache", "sha2"],
+        dev: &["tempfile"],
+        build: NONE,
+    },
+    Charter {
         member: "relift-info",
         why: "the self-description types shared by the tool and launchers, a leaf",
         normal: &["serde", "serde_json"],
