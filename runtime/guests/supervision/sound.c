@@ -30,27 +30,36 @@ uint32_t sv_square_period(const sv_square *q)
 uint32_t sv_noise_divisor(uint8_t f)
 {
     f &= 15u;
-    if (f == 0)
-        return 8u;
     if (f >= 14u)
-        return f == 14u ? 65536u : 131072u;
-    return 16u << f;
+        return f == 14u ? 32768u : 65536u;
+    return 8u << f;
+}
+
+uint8_t sv_lfsr_out(uint16_t lfsr, bool long_mode)
+{
+    return long_mode ? (uint8_t)((lfsr >> 14 ^ lfsr >> 13) & 1u) : (uint8_t)((lfsr >> 6 ^ lfsr >> 5) & 1u);
 }
 
 uint16_t sv_lfsr_step(uint16_t lfsr, bool long_mode)
 {
-    if (long_mode) {
-        uint16_t fb = (uint16_t)((lfsr >> 14 ^ lfsr >> 13) & 1u);
-        return (uint16_t)((lfsr << 1 | fb) & 0x7FFFu);
-    }
-    uint16_t fb = (uint16_t)((lfsr >> 6 ^ lfsr >> 5) & 1u);
-    return (uint16_t)((lfsr << 1 | fb) & 0x7Fu);
+    return (uint16_t)((lfsr << 1 | sv_lfsr_out(lfsr, long_mode)) & 0x7FFFu);
 }
 
-static uint64_t length_stop(uint64_t w, uint8_t len)
+static uint64_t tick_after(uint64_t w) { return (w / SV_PRESCALER + 1u) * SV_PRESCALER; }
+
+static uint64_t length_write(uint64_t stop_at, uint64_t w, uint8_t len)
 {
-    uint64_t first = (w + SV_PRESCALER - 1u) / SV_PRESCALER * SV_PRESCALER;
-    return first + ((uint64_t)len + 1u) * SV_PRESCALER;
+    if (len)
+        return tick_after(w) + (uint64_t)len * SV_PRESCALER;
+    return w < stop_at ? tick_after(w) : stop_at;
+}
+
+static uint32_t half_period(const sv_square *q) { return sv_square_period(q) / 16u; }
+
+static void square_reload(sv_square *q, uint64_t now)
+{
+    q->steps += (now - q->div_at) / half_period(q);
+    q->div_at = now;
 }
 
 static uint8_t square_level(const sv_square *q, uint64_t now)
@@ -58,10 +67,9 @@ static uint8_t square_level(const sv_square *q, uint64_t now)
     bool on = (q->vol_duty & 0x40u) || now < q->stop_at;
     if (!on)
         return 0;
-    uint32_t period = sv_square_period(q);
-    uint64_t pos = (now - q->phase_at) % period;
-    uint32_t high = period / 8u * g_duty_eighths[q->vol_duty >> 4 & 3u];
-    return pos < high ? (uint8_t)(q->vol_duty & 15u) : 0u;
+    uint64_t u = q->steps + (now - q->div_at) / half_period(q);
+    uint32_t step = (uint32_t)(u >> 1) & 7u;
+    return step < g_duty_eighths[q->vol_duty >> 4 & 3u] ? (uint8_t)(q->vol_duty & 15u) : 0u;
 }
 
 static void lfsr_to(sv_sound *s, uint64_t now)
@@ -88,8 +96,7 @@ static uint8_t noise_level(sv_sound *s, uint64_t now)
     bool on = (s->noise_ctl & 0x10u) && ((s->noise_ctl & 2u) || now < s->noise_stop_at);
     if (!on)
         return 0;
-    bool bit = s->noise_ctl & 1u ? s->lfsr >> 14 & 1u : s->lfsr >> 6 & 1u;
-    return bit ? (uint8_t)(s->noise_fv & 15u) : 0u;
+    return sv_lfsr_out(s->lfsr, s->noise_ctl & 1u) ? (uint8_t)(s->noise_fv & 15u) : 0u;
 }
 
 uint64_t sv_sound_dma_end(const sv_sound *s)
@@ -123,6 +130,19 @@ static uint8_t dma_level(sv_sound *s, uint64_t now)
         s->dma_fetched = i;
     }
     return k & 1u ? (uint8_t)(s->dma_byte & 15u) : (uint8_t)(s->dma_byte >> 4);
+}
+
+static void dma_halt(sv_sound *s, uint64_t now)
+{
+    uint64_t p = s->dma_period;
+    uint64_t got = now >= s->dma_start + p ? (now - s->dma_start - p) / (2u * p) + 1u : 0u;
+    if (got > s->dma_bytes)
+        got = s->dma_bytes;
+    uint16_t addr = (uint16_t)(s->dma_addr + got);
+    s->dma_lo = (uint8_t)addr;
+    s->dma_hi = (uint8_t)(addr >> 8);
+    s->dma_len = (uint8_t)((s->dma_bytes - got + 15u) / 16u);
+    s->dma_on = false;
 }
 
 void sv_sound_level(sv_sound *s, uint64_t now, uint8_t *left, uint8_t *right)
@@ -182,19 +202,21 @@ void sv_sound_write(sv_sound *s, uint64_t now, uint16_t reg, uint8_t v)
         sv_square *q = &s->sq[(reg - 0x2010u) >> 2];
         switch (reg & 3u) {
         case 0:
+            square_reload(q, now);
             q->flo = v;
-            q->phase_at = now;
             break;
         case 1:
+            square_reload(q, now);
             q->fhi = v;
-            q->phase_at = now;
             break;
         case 2:
+            if ((v & 0x40u) && !(now + SV_PRESCALER < q->stop_at))
+                square_reload(q, now);
             q->vol_duty = v;
             break;
         default:
             q->len = v;
-            q->stop_at = length_stop(now, v);
+            q->stop_at = length_write(q->stop_at, now, v);
             break;
         }
         return;
@@ -222,6 +244,8 @@ void sv_sound_write(sv_sound *s, uint64_t now, uint16_t reg, uint8_t v)
             s->dma_bytes = s->dma_len ? 16u * s->dma_len : 4096u;
             s->dma_period = 256u << (s->dma_ctl & 3u);
             s->dma_fetched = -1;
+        } else if (s->dma_on) {
+            dma_halt(s, now);
         }
         break;
     case 0x2028u:
@@ -229,11 +253,11 @@ void sv_sound_write(sv_sound *s, uint64_t now, uint16_t reg, uint8_t v)
         break;
     case 0x2029u:
         s->noise_len = v;
-        s->noise_stop_at = length_stop(now, v);
+        s->noise_stop_at = length_write(s->noise_stop_at, now, v);
         break;
     case 0x202Au:
         s->noise_ctl = v;
-        s->lfsr = (v & 1u) ? 0x7FFFu : 0x7Fu;
+        s->lfsr = 0x7FFFu;
         break;
     default:
         break;

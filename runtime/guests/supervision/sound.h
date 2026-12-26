@@ -6,23 +6,27 @@
  * stereo at a host rate.
  *
  * Relift's own code from Kevin Horton's public reverse engineering notes
- * (Supervision_Tech.txt V4.00, 2011). Time is in CPU clocks (4 MHz) from
- * power on. The length counters of channels 1, 2 and 4 count expiries of
- * the free running 16-bit prescaler (every clock that is a multiple of
- * 65536); a length L loaded at clock w stops the channel at the
- * (L+2)th expiry at or after w, so it plays (L+1)*65536 to
- * (L+1)*65536+65535 clocks. The noise LFSR steps on the clocks that are
- * multiples of its divisor (the same divider chain), the state at a clock
- * including the step on it; a write to CH4_Control at a clock sets all ones
- * after that clock's step. Square period is
- * 32*(F+1) clocks (Fout = 125 kHz / (F+1)), restarted by a write to either
- * frequency register; the high part (12.5, 25, 50 or 75 percent) comes
- * first. The audio DMA fetches byte i at trigger + (2i+1)*P and plays its
- * high nibble, its low nibble at trigger + (2i+2)*P, and finishes (sets its
- * IRQ flag) at trigger + (2n+1)*P with P = 256 << rate.
- *
- * Output frame k is the DAC level at CPU clock floor(k * 4000000 / rate),
- * scaled by SV_SOUND_SCALE.
+ * (Supervision_Tech.txt V4.00, 2011) and Osman Celimli's notes
+ * (EQU_WATARA.asm, tailchao.com/Wataroo/EQU_WATARA.asm), facts only. Time is
+ * in CPU clocks (4 MHz) from power on. A frame tick is every clock that is a
+ * multiple of 65536 (the NMI's). A nonzero length X written at a clock
+ * loads the counter and turns the channel on; each tick turns it off when
+ * the counter is 0 and else counts it down, so it plays X to X+1 frames; a
+ * 0 write turns it off at the next tick. The force bit (0x2012 / 0x2016
+ * bit 6, 0x202A bit 1) keeps the channel on while the counter runs. The
+ * square divider underflows every 2*(D+1) clocks (11-bit D) and the 8-step
+ * duty pattern advances every second underflow, so the period is 32*(D+1)
+ * clocks; a write of either divider register, or of the config with the
+ * force bit while the counter is not counting, reloads the divider and keeps
+ * the step. The noise LFSR is 15 bits, shifted up with the XOR of bits 14 and
+ * 13 (or 6 and 5) entering bit 0 and sounding as the output; it steps on the
+ * clocks that are multiples of its divisor (8 << n, 32768 for 14, 65536 for
+ * 15), the state at a clock including the step on it, and any 0x202A write
+ * sets it to 0x7FFF. The audio DMA fetches byte i at trigger + (2i+1)*P and
+ * plays its high nibble, its low nibble at trigger + (2i+2)*P, and finishes
+ * (sets its IRQ flag) at trigger + (2n+1)*P with P = 256 << rate; a 0x201C
+ * write without bit 7 halts it without the flag, keeping the address and
+ * the segments left for the next start.
  */
 #ifndef RELIFT_SV_SOUND_H
 #define RELIFT_SV_SOUND_H
@@ -39,7 +43,7 @@
 #define SV_SOUND_SCALE 2184
 /** @brief Stereo frames made and not yet taken. */
 #define SV_SOUND_HELD 4096u
-/** @brief The free running prescaler the length counters and the NMI use. */
+/** @brief Clocks per frame tick: the length counters and the NMI. */
 #define SV_PRESCALER 65536u
 
 /** @brief Reads a byte of the CPU bus for the audio DMA: the bank its control register selects shows at 0x8000-0xBFFF. */
@@ -48,7 +52,9 @@ typedef uint8_t sv_sound_fetch(void *opaque, uint16_t addr, uint8_t bank);
 /** @brief One square channel. */
 typedef struct sv_square {
     uint8_t flo, fhi, vol_duty, len;
-    uint64_t phase_at;
+    /** @brief The divider's last reload clock and the underflows counted before it. */
+    uint64_t div_at, steps;
+    /** @brief The frame tick that turns the channel off unless forced. */
     uint64_t stop_at;
 } sv_square;
 
@@ -86,7 +92,9 @@ void sv_sound_init(sv_sound *s, uint32_t rate, sv_sound_fetch *fetch, void *opaq
 uint32_t sv_square_period(const sv_square *q);
 /** @brief The noise divisor of a CH4_Freq_Vol frequency field (0-15). */
 uint32_t sv_noise_divisor(uint8_t f);
-/** @brief Steps an LFSR of 15 (long) or 7 bits once and returns it. */
+/** @brief The LFSR's feedback, its output: bits 14^13 (long) or 6^5. */
+uint8_t sv_lfsr_out(uint16_t lfsr, bool long_mode);
+/** @brief Shifts the 15-bit LFSR once with the long or short taps and returns it. */
 uint16_t sv_lfsr_step(uint16_t lfsr, bool long_mode);
 /** @brief The left and right DAC levels (0-15) at clock now; the clock must not go back. */
 void sv_sound_level(sv_sound *s, uint64_t now, uint8_t *left, uint8_t *right);
