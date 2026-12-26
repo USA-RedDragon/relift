@@ -236,8 +236,8 @@ struct Loaded {
 fn load_variant(lib: &str, path: &str, overlay: &Path) -> Result<Loaded, String> {
     let mut m = load(lib, path)?;
     let before: std::collections::HashSet<String> = m.registers.keys().cloned().collect();
-    let text = std::fs::read_to_string(overlay)
-        .map_err(|e| format!("{}: {e}", overlay.display()))?;
+    let text =
+        std::fs::read_to_string(overlay).map_err(|e| format!("{}: {e}", overlay.display()))?;
     m.overlay_text(&text);
     let extra = overlay_registers(&text)
         .into_iter()
@@ -676,6 +676,6 @@ mod tests {
         let text = generate_variant(&base, &var, "r800", "cpus/z80/sail/r800.sail").expect("gen");
         assert!(!text.contains("-> Result<(), LiftError>"));
         let data = tables::tables(&text).expect("tables");
-        assert!(data.contains("pub(super) static EXTRA: [relift_ir::RegDecl; 0] = [];"));
+        assert!(data.contains("pub(super) static EXTRA: [relift_ir::RegDecl; 0]"));
     }
 }

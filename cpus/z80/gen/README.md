@@ -40,6 +40,7 @@ templates do not change; an overlay redefines them:
     val PushW : (bits(16), int, int) -> unit
     val PopW : (int, int) -> bits(16)
     val PushRet : (int, int) -> unit
+    val PushRetVec : (bits(8), int, int) -> bits(16)
     val WriteRP : (bits(2), bits(16), int) -> unit
     val ReadI : int -> bits(8)
     val WriteI : (bits(8), int) -> unit
@@ -51,7 +52,8 @@ immediate (every 16-bit immediate is `ImmW(16, t)`), `PushW(v, width, t)`
 and `PopW(width, t)` every push and pop (instructions and interrupt
 entries, `t` the T-state of the first access; an interrupt entry pushes
 its return address with `PushRet(width, t)`, which reads PC after the stack
-addresses as the Z80 does), `WriteRP(rp, v, width)` every
+addresses as the Z80 does, and an IM 2 entry with `PushRetVec(bus, width,
+t)`, which also gives the vector address), `WriteRP(rp, v, width)` every
 register-pair write, `ReadI(width)` and `WriteI(v, width)` the I register.
 
 An overlay clause wins over the base clause for the same opcodes, the ED

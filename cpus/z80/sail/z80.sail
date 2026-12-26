@@ -510,6 +510,21 @@ function PushRet (width, t) = {
     SP = lo_at
 }
 
+/** PushRetVec is PushRet for an IM 2 entry: it also gives the vector
+    address, I and the bus byte `bus`, read after the stack addresses. */
+
+val PushRetVec : (bits(8), int, int) -> bits(16)
+
+function PushRetVec (bus, width, t) = {
+    let hi_at = SP - 0x0001;
+    let lo_at = SP - 0x0002;
+    let v = ReadI(8) @ bus;
+    MemWrite(MemAddr(hi_at), PC[15 .. 8], t);
+    MemWrite(MemAddr(lo_at), PC[7 .. 0], t + 3);
+    SP = lo_at;
+    v
+}
+
 val Push16 : (bits(16), int) -> unit
 
 function Push16 (v, k) = PushW(v, 16, T0() + k)
@@ -1640,8 +1655,7 @@ function TakeIRQ (mode, bus) = {
     EIDelay = 0b0;
     Q = 0b0;
     if mode == 0b10 then {
-        let v = ReadI(8) @ bus;
-        PushRet(16, 7);
+        let v = PushRetVec(bus, 16, 7);
         let lo = MemRead(MemAddr(v), 13);
         let hi = MemRead(MemAddr(v + 0x0001), 16);
         WZ = hi @ lo;
