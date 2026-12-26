@@ -251,6 +251,8 @@ static bool equation(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned slo
     out->source = bits & 31;
     out->destination = (bits >> 8) & 31;
     out->operation = (bits >> 5) & 7;
+    if ((out->operation == 2 || out->operation == 3) && (out->source != 1 || out->destination != 1))
+        return rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL.%s_MIN/MAX factors %u, %u", slot, channel, out->source, out->destination);
     if (out->source > 10 || out->destination > 10 || out->operation > 4) {
         const char *field = out->source > 10 ? "SRCBLEND" : out->destination > 10 ? "DESTBLEND" : "COMB_FCN";
         return rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL.%s_%s %#x", slot, channel, field, bits & 0x1FFF);

@@ -404,6 +404,19 @@ TEST(pm4_gfx10_attachment_state_at_draw)
         CHECK(strstr(p->error, bad[i].field) != NULL);
     }
     CHECK_EQ(s.draws, 1);
+    for (unsigned op = 2; op <= 3; op++) {
+        for (unsigned shift = 0; shift <= 16; shift += 16) {
+            memcpy(g_mem, words, sizeof words);
+            g_mem[23] = (3u << 29) | (((op << 5) | 0x101) << shift);
+            CHECK(rl_orbis_pm4_run(p, BASE, count));
+            for (unsigned bit = 0; bit <= 8; bit += 8) {
+                g_mem[23] ^= 1u << (shift + bit);
+                CHECK(!rl_orbis_pm4_run(p, BASE, count));
+                CHECK(strstr(p->error, shift ? "ALPHA_MIN/MAX" : "COLOR_MIN/MAX") != NULL);
+                g_mem[23] ^= 1u << (shift + bit);
+            }
+        }
+    }
     memcpy(g_mem, words, sizeof words);
     g_mem[14] |= (6 << 8) | (1 << 11);
     g_mem[17] = (64 << 14) | 2;
