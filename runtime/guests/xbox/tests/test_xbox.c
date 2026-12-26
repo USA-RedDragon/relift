@@ -12,6 +12,7 @@
 
 #include <relift/finish.h>
 
+#include <stdio.h>
 #include <string.h>
 
 #define STACK 0x00008000u
@@ -616,6 +617,48 @@ static uint32_t create_thread(rl_ctx *c, uint32_t start, uint32_t context)
 {
     const uint32_t a[] = {OUT, 0, 0, 0, OUT + 4u, start, context, 0, 0, 0};
     return kc(c, 255, a, 10) == 0 ? rl_ld32(mem, OUT) : 0;
+}
+
+static uint64_t g_finish_after_entry(rl_ctx *c, uint8_t *mem_)
+{
+    const uint32_t primary = rl_ld32(mem_, c->r[4] + 4u);
+    if (wait1(c, primary) != 0)
+        rl_stop("test", "the entry thread did not signal its termination");
+    fputs("worker finished\n", stderr);
+    c->r[4] -= 8u;
+    rl_st32(mem_, c->r[4], KRET);
+    rl_st32(mem_, c->r[4] + 4, 2);
+    return rl_xbox_kcall(c, mem_, 49);
+}
+
+static uint64_t g_entry_starts_worker(rl_ctx *c, uint8_t *mem_)
+{
+    mem = mem_;
+    if (!create_thread(c, G_PONG, kc(c, 104, NULL, 0)))
+        rl_stop("test", "the entry did not create its worker");
+    return tg_i386_return(c, mem_, 0);
+}
+
+static int entry_returns(const char *arg)
+{
+    (void)arg;
+    static const uint8_t image[32];
+    static const rl_fn_entry fns[] = {
+        {G_PING, 16, 0, g_entry_starts_worker}, {G_PONG, 16, 0, g_finish_after_entry},
+    };
+    static const rl_unit unit = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 2,
+                                 .fns = fns, .name = "xbox returning entry test"};
+    const rl_xbox_program program = {.unit = &unit, .image = image, .base = G_PING, .size = sizeof image,
+                                     .entry = G_PING, .code_hi = G_PONG + 16};
+    return rl_xbox_main(&program, 0, NULL);
+}
+
+TEST(returning_title_entry_leaves_its_worker_running)
+{
+    char error[4096];
+    const int status = t_child(entry_returns, "", error, sizeof error);
+    T_CHECK_CHILD(status, error);
+    CHECK(strstr(error, "worker finished\n") != NULL);
 }
 
 TEST(two_threads_ping_pong_through_events)
