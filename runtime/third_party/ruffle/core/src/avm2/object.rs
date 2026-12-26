@@ -202,7 +202,9 @@ use crate::font::Font;
 /// Represents an object that can be directly interacted with by the AVM2
 /// runtime.
 #[enum_trait_object(
-    #[expect(clippy::enum_variant_names)]
+    // Clippy only checks variant names of unexported enums, and `Object` is
+    // exported with the `aot` feature.
+    #[cfg_attr(not(feature = "aot"), expect(clippy::enum_variant_names))]
     #[derive(Clone, Collect, Debug, Copy)]
     #[collect(no_drop)]
     pub enum Object<'gc> {

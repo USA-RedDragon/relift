@@ -252,6 +252,20 @@
       "runtime/chips/i8253/NOTICE": "d284846117558ec361968a47c97d69387b1e18fbb234070c9619ce3d1d71f49a",
       "runtime/chips/i8237/NOTICE": "d284846117558ec361968a47c97d69387b1e18fbb234070c9619ce3d1d71f49a",
       "runtime/chips/i8255/NOTICE": "66b09cda9e9b7575e383989779f96ccf7d3fe3ed4895b1f6324a9604ce577df2"
+    },
+    "Ruffle": {
+      "runtime/third_party/ruffle/NOTICE": "beb8628a4af132ab159d74e45d0636006efb48befc7dd6e24023fa634789e0cf",
+      "runtime/third_party/ruffle/LICENSE.md": "e39a2fa3dfd7238f0924f568fabb659ee1a9d95ea6460dbae4bc9b67017a1c71"
+    },
+    "rust-flash-lso": {
+      "runtime/third_party/flash-lso/LICENSE": "14b8f0125346072b19f89f9056067962b6512092ec6304c86036d36eda66599d"
+    },
+    "h263-rs-yuv": {
+      "runtime/third_party/h263-rs-yuv/LICENSE.md": "f7e454fb3ab6d563d13f0df521957d4f30a759cdf639456d4271c4c9c2fa05f7"
+    },
+    "regress (regras3)": {
+      "runtime/third_party/regress/LICENSE-MIT": "3f8a05fc8617c5ce569fa5a4f2301cd847fe00fa011bdaa8f353fd55a2691a54",
+      "runtime/third_party/regress/LICENSE-APACHE": "e36d55837170195cdf934aa6a48c0ad6efba1bde3f5b4a1b9259c171d5aeb647"
     }
   }
 }

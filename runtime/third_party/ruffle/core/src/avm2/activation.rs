@@ -5,20 +5,15 @@ use crate::avm2::Namespace;
 use crate::avm2::array::ArrayStorage;
 use crate::avm2::class::Class;
 use crate::avm2::domain::Domain;
-use crate::avm2::e4x::{escape_attribute_value, escape_element_value};
-use crate::avm2::error::{
-    make_error_1016, make_error_1040, make_error_1041, make_error_1063, make_error_1065,
-    make_error_1108, make_error_1119, make_error_1123, make_error_1127, make_error_1506,
-    make_null_or_undefined_error,
-};
+use crate::avm2::error::{make_error_1063, make_error_1506};
 use crate::avm2::function::FunctionArgs;
 use crate::avm2::method::{Method, NativeMethodImpl, ResolvedParamConfig};
 use crate::avm2::object::TObject;
 use crate::avm2::object::{
-    ArrayObject, ByteArrayObject, ClassObject, FunctionObject, NamespaceObject, ScriptObject,
-    XmlListObject,
+    ArrayObject, ByteArrayObject, ClassObject, FunctionObject, NamespaceObject,
 };
 use crate::avm2::op::{LookupSwitch, Op};
+use crate::avm2::operations;
 use crate::avm2::scope::{Scope, ScopeChain, search_scope_stack};
 use crate::avm2::script::Script;
 use crate::avm2::stack::StackFrame;
@@ -433,21 +428,6 @@ impl<'a, 'gc> Activation<'a, 'gc> {
         Ok(())
     }
 
-    /// Call the superclass's instance initializer.
-    ///
-    /// This method may panic if called with a Null or Undefined receiver.
-    fn super_init(
-        &mut self,
-        receiver: Value<'gc>,
-        args: FunctionArgs<'_, 'gc>,
-    ) -> Result<Value<'gc>, Error<'gc>> {
-        let bound_superclass_object = self
-            .bound_superclass_object
-            .expect("Superclass object is required to run super_init");
-
-        bound_superclass_object.call_init(receiver, args, self)
-    }
-
     /// Retrieve a local register.
     pub fn local_register(&mut self, id: u32) -> Value<'gc> {
         // Verification guarantees that this points to a local register
@@ -557,6 +537,19 @@ impl<'a, 'gc> Activation<'a, 'gc> {
             .collect()
     }
 
+    /// Pops the runtime parts of `multiname` off the operand stack, the name
+    /// first, then the namespace. Returns them as `(namespace, name)`.
+    #[inline]
+    fn pop_runtime_parts(
+        &self,
+        multiname: &Multiname<'gc>,
+    ) -> (Option<Value<'gc>>, Option<Value<'gc>>) {
+        let name = multiname.has_lazy_name().then(|| self.pop_stack());
+        let ns = multiname.has_lazy_ns().then(|| self.pop_stack());
+
+        (ns, name)
+    }
+
     /// Pops multiple values off the operand stack.
     #[inline]
     #[must_use]
@@ -617,6 +610,11 @@ impl<'a, 'gc> Activation<'a, 'gc> {
         let opcodes = verified_info.parsed_code.as_slice();
 
         self.timeout_check()?;
+
+        #[cfg(feature = "aot")]
+        if let Some(aot_impl) = method.aot_impl() {
+            return aot_impl(self, method);
+        }
 
         let mut ip = 0;
 
@@ -877,39 +875,33 @@ impl<'a, 'gc> Activation<'a, 'gc> {
 
         let last_ip = ip - 1;
         for e in exception_list {
-            if last_ip >= e.from_offset && last_ip < e.to_offset {
-                let matches = if let Some(target_class) = e.target_class {
-                    // This ensures null and undefined don't match
-                    error.is_of_type(target_class)
-                } else {
-                    // A typeless catch block (i.e. `catch(err:*) { ... }`) will
-                    // always match.
-                    true
-                };
-
-                if matches {
-                    #[cfg(feature = "avm2_debug")]
-                    {
-                        let stringified = original_error.to_string(self);
-                        tracing::warn!("Caught exception: {}", stringified);
-                    }
-
-                    // Reset stack pointer to the first stack entry.
-                    let body = method.body().expect("non-native method should have a body");
-                    self.stack.set_stack_pointer(body.num_locals as usize);
-
-                    self.push_stack(error);
-                    self.clear_scope();
-                    return Ok(e.target_offset);
+            if last_ip >= e.from_offset
+                && last_ip < e.to_offset
+                && operations::exception_matches(error, e.target_class)
+            {
+                #[cfg(feature = "avm2_debug")]
+                {
+                    let stringified = original_error.to_string(self);
+                    tracing::warn!("Caught exception: {}", stringified);
                 }
+
+                // Reset stack pointer to the first stack entry.
+                let body = method.body().expect("non-native method should have a body");
+                self.stack.set_stack_pointer(body.num_locals as usize);
+
+                self.push_stack(error);
+                self.clear_scope();
+                return Ok(e.target_offset);
             }
         }
 
         Err(original_error)
     }
 
+    /// Counts an action towards the script timeout, and throws once the
+    /// player's maximum execution duration has passed.
     #[inline(always)]
-    fn timeout_check(&mut self) -> Result<(), Error<'gc>> {
+    pub fn timeout_check(&mut self) -> Result<(), Error<'gc>> {
         *self.context.actions_since_timeout_check += 1;
         if *self.context.actions_since_timeout_check >= 10000 {
             *self.context.actions_since_timeout_check = 0;
@@ -1074,10 +1066,10 @@ impl<'a, 'gc> Activation<'a, 'gc> {
         arg_count: u32,
     ) -> Result<(), Error<'gc>> {
         let args = self.get_args(arg_count);
-        let multiname = multiname.fill_with_runtime_params(self)?;
-        let receiver = self.pop_stack().null_check(self, Some(&multiname))?;
+        let (ns, name) = self.pop_runtime_parts(&multiname);
+        let receiver = self.pop_stack();
 
-        let value = receiver.call_property(&multiname, args, self)?;
+        let value = operations::call_property(self, receiver, &multiname, ns, name, args)?;
 
         self.push_stack(value);
 
@@ -1090,10 +1082,10 @@ impl<'a, 'gc> Activation<'a, 'gc> {
         arg_count: u32,
     ) -> Result<(), Error<'gc>> {
         let args = self.get_args(arg_count);
-        let multiname = multiname.fill_with_runtime_params(self)?;
-        let receiver = self.pop_stack().null_check(self, Some(&multiname))?;
-        let function = receiver.get_property(&multiname, self)?;
-        let value = function.call(self, Value::Null, args)?;
+        let (ns, name) = self.pop_runtime_parts(&multiname);
+        let receiver = self.pop_stack();
+
+        let value = operations::call_prop_lex(self, receiver, &multiname, ns, name, args)?;
 
         self.push_stack(value);
 
@@ -1106,10 +1098,10 @@ impl<'a, 'gc> Activation<'a, 'gc> {
         arg_count: u32,
     ) -> Result<(), Error<'gc>> {
         let args = self.get_args(arg_count);
-        let multiname = multiname.fill_with_runtime_params(self)?;
-        let receiver = self.pop_stack().null_check(self, Some(&multiname))?;
+        let (ns, name) = self.pop_runtime_parts(&multiname);
+        let receiver = self.pop_stack();
 
-        receiver.call_property(&multiname, args, self)?;
+        operations::call_property(self, receiver, &multiname, ns, name, args)?;
 
         Ok(())
     }
@@ -1118,21 +1110,7 @@ impl<'a, 'gc> Activation<'a, 'gc> {
         let args = self.get_args(arg_count);
         let receiver = self.pop_stack();
 
-        // Ensure receiver is of the correct type
-        let bound_class = method
-            .bound_class()
-            .expect("Verifier ensures callstatic methods are classbound");
-
-        let receiver = receiver.coerce_to_type(self, bound_class)?;
-
-        let superclass_object = method.default_superclass_object();
-
-        // TODO: Use the correct scope
-        let scope = self.create_scopechain();
-
-        let function =
-            FunctionObject::from_method(self.context, method, scope, None, superclass_object);
-        let value = function.call(self, receiver, args)?;
+        let value = operations::call_static(self, method, receiver, args)?;
 
         self.push_stack(value);
 
@@ -1145,23 +1123,10 @@ impl<'a, 'gc> Activation<'a, 'gc> {
         arg_count: u32,
     ) -> Result<(), Error<'gc>> {
         let args = self.get_args(arg_count);
-        let multiname = multiname.fill_with_runtime_params(self)?;
+        let (ns, name) = self.pop_runtime_parts(&multiname);
+        let receiver = self.pop_stack();
 
-        let bound_superclass_object = self
-            .bound_superclass_object()
-            .expect("Expected a superclass when running callsuper");
-
-        // Ensure the receiver is of the correct type
-        let receiver = self
-            .pop_stack()
-            .coerce_to_type(self, bound_superclass_object.inner_class_definition())?;
-
-        let receiver = receiver
-            .null_check(self, Some(&multiname))?
-            .as_object()
-            .expect("Super ops should not appear in primitive functions");
-
-        let value = bound_superclass_object.call_super(&multiname, receiver, args, self)?;
+        let value = operations::call_super(self, receiver, &multiname, ns, name, args)?;
 
         self.push_stack(value);
 
@@ -1171,29 +1136,11 @@ impl<'a, 'gc> Activation<'a, 'gc> {
     fn return_value(&mut self, return_type: Option<Class<'gc>>) -> Result<Value<'gc>, Error<'gc>> {
         let return_value = self.pop_stack();
 
-        if let Some(return_type) = return_type {
-            return_value.coerce_to_type(self, return_type)
-        } else {
-            Ok(return_value)
-        }
+        operations::return_value(self, return_value, return_type)
     }
 
     fn return_void(&mut self, return_type: Option<Class<'gc>>) -> Value<'gc> {
-        // Manual coerce_to_type
-
-        if let Some(return_type) = return_type {
-            if return_type.is_builtin_void() {
-                Value::Undefined
-            } else if return_type.is_builtin_numeric() {
-                0.into()
-            } else if return_type.is_builtin_boolean() {
-                false.into()
-            } else {
-                Value::Null
-            }
-        } else {
-            Value::Undefined
-        }
+        operations::return_void(return_type)
     }
 
     fn op_get_property_static(
@@ -1201,9 +1148,9 @@ impl<'a, 'gc> Activation<'a, 'gc> {
         multiname: Gc<'gc, Multiname<'gc>>,
     ) -> Result<(), Error<'gc>> {
         // default path for static names
-        let object = self.pop_stack().null_check(self, Some(&multiname))?;
+        let object = self.pop_stack();
 
-        let value = object.get_property(&multiname, self)?;
+        let value = operations::get_property_static(self, object, &multiname)?;
         self.push_stack(value);
 
         Ok(())
@@ -1214,72 +1161,13 @@ impl<'a, 'gc> Activation<'a, 'gc> {
         multiname: Gc<'gc, Multiname<'gc>>,
     ) -> Result<(), Error<'gc>> {
         // (fast) side path for dictionary/array-likes
+        let name = self.pop_stack();
+        let object = self.pop_stack();
 
-        // `MultinameL` is the only form of multiname that allows fast-path
-        // or alternate-path lookups based on the local name *value*,
-        // rather than it's string representation.
+        let value = operations::get_property_fast(self, object, &multiname, name)?;
+        self.push_stack(value);
 
-        let name_value = self.stack.peek(0);
-        let object_value = self.stack.peek(1);
-
-        if let Value::Object(object) = object_value {
-            match name_value {
-                Value::Integer(_) | Value::Number(_) => {
-                    if let Some(index) = name_value.try_as_index()
-                        && let Some(value) = object.get_index_property(index)
-                    {
-                        let _ = self.pop_stack();
-                        let _ = self.pop_stack();
-                        self.push_stack(value);
-
-                        return Ok(());
-                    }
-                }
-                Value::Object(name_object) => {
-                    if let Some(dictionary) = object.as_dictionary_object() {
-                        // In JIT mode, indexing into a dictionary with a QName
-                        // results in the QName being parsed into a Multiname as
-                        // usual, as it would be in `get_property_slow`. For
-                        // example, the following code:
-                        //
-                        // ```
-                        // var dict:Dictionary = new Dictionary();
-                        // dict[new QName("", "hello")] = "value";
-                        // trace(dict["hello"]);
-                        // for (var key in dict) {
-                        //     trace(getQualifiedClassName(key));
-                        // }
-                        // ```
-                        // traces "value", "String".
-                        //
-                        // This behavior only appears in JIT mode, not in
-                        // interpreter mode. It seems that avmplus intended for
-                        // the JIT mode behavior to be the "expected" behavior,
-                        // as it asserts in Dictionary code that QNames never
-                        // get processed as Dictionary keys. However, this
-                        // assert is skipped in non-debug builds of avmplus,
-                        // which makes it possible to insert a QName into a
-                        // Dictionary in interpreter mode.
-
-                        let disable_fast_path =
-                            !self.is_interpreter() && name_object.as_qname_object().is_some();
-
-                        if !disable_fast_path {
-                            let _ = self.pop_stack();
-                            let _ = self.pop_stack();
-                            let value = dictionary.get_property_by_object(name_object);
-                            self.push_stack(value);
-
-                            return Ok(());
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-
-        // If it wasn't actually a fast-path access, fall back to the slow version
-        self.op_get_property_slow(multiname)
+        Ok(())
     }
 
     fn op_get_property_slow(
@@ -1287,10 +1175,10 @@ impl<'a, 'gc> Activation<'a, 'gc> {
         multiname: Gc<'gc, Multiname<'gc>>,
     ) -> Result<(), Error<'gc>> {
         // main path for dynamic names
-        let multiname = multiname.fill_with_runtime_params(self)?;
-        let object = self.pop_stack().null_check(self, Some(&multiname))?;
+        let (ns, name) = self.pop_runtime_parts(&multiname);
+        let object = self.pop_stack();
 
-        let value = object.get_property(&multiname, self)?;
+        let value = operations::get_property_slow(self, object, &multiname, ns, name)?;
         self.push_stack(value);
 
         Ok(())
@@ -1301,14 +1189,10 @@ impl<'a, 'gc> Activation<'a, 'gc> {
         multiname: Gc<'gc, Multiname<'gc>>,
     ) -> Result<(), Error<'gc>> {
         // default path for static names
-
         let value = self.pop_stack();
+        let object = self.pop_stack();
 
-        let object = self.pop_stack().null_check(self, Some(&multiname))?;
-
-        object.set_property(&multiname, value, self)?;
-
-        Ok(())
+        operations::set_property_static(self, object, &multiname, value)
     }
 
     fn op_set_property_fast(
@@ -1316,52 +1200,11 @@ impl<'a, 'gc> Activation<'a, 'gc> {
         multiname: Gc<'gc, Multiname<'gc>>,
     ) -> Result<(), Error<'gc>> {
         // side path for dictionary/arrays
+        let value = self.pop_stack();
+        let name = self.pop_stack();
+        let object = self.pop_stack();
 
-        let value = self.stack.peek(0);
-
-        // `MultinameL` is the only form of multiname that allows fast-path
-        // or alternate-path lookups based on the local name *value*,
-        // rather than it's string representation.
-
-        let name_value = self.stack.peek(1);
-        let object_value = self.stack.peek(2);
-
-        if let Value::Object(object) = object_value {
-            match name_value {
-                Value::Integer(_) | Value::Number(_) => {
-                    if let Some(index) = name_value.try_as_index()
-                        && let Some(result) = object.set_index_property(self, index, value)
-                    {
-                        let _ = self.pop_stack();
-                        let _ = self.pop_stack();
-                        let _ = self.pop_stack();
-
-                        return result;
-                    }
-                }
-                Value::Object(name_object) => {
-                    if let Some(dictionary) = object.as_dictionary_object() {
-                        // See comment in `Activation::op_get_property_fast`
-
-                        let disable_fast_path =
-                            !self.is_interpreter() && name_object.as_qname_object().is_some();
-
-                        if !disable_fast_path {
-                            let _ = self.pop_stack();
-                            let _ = self.pop_stack();
-                            let _ = self.pop_stack();
-                            dictionary.set_property_by_object(name_object, value, self.gc());
-
-                            return Ok(());
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-
-        // If it wasn't actually a fast-path access, fall back to the slow version
-        self.op_set_property_slow(multiname)
+        operations::set_property_fast(self, object, &multiname, name, value)
     }
 
     fn op_set_property_slow(
@@ -1369,79 +1212,26 @@ impl<'a, 'gc> Activation<'a, 'gc> {
         multiname: Gc<'gc, Multiname<'gc>>,
     ) -> Result<(), Error<'gc>> {
         // main path for dynamic names
-
         let value = self.pop_stack();
+        let (ns, name) = self.pop_runtime_parts(&multiname);
+        let object = self.pop_stack();
 
-        let multiname = multiname.fill_with_runtime_params(self)?;
-        let object = self.pop_stack().null_check(self, Some(&multiname))?;
-
-        object.set_property(&multiname, value, self)?;
-
-        Ok(())
+        operations::set_property_slow(self, object, &multiname, ns, name, value)
     }
 
     fn op_init_property(&mut self, multiname: Gc<'gc, Multiname<'gc>>) -> Result<(), Error<'gc>> {
         let value = self.pop_stack();
+        let (ns, name) = self.pop_runtime_parts(&multiname);
+        let object = self.pop_stack();
 
-        let multiname = multiname.fill_with_runtime_params(self)?;
-
-        let object = self.pop_stack().null_check(self, Some(&multiname))?;
-
-        object.init_property(&multiname, value, self)?;
-
-        Ok(())
+        operations::init_property(self, object, &multiname, ns, name, value)
     }
 
     fn op_delete_property(&mut self, multiname: Gc<'gc, Multiname<'gc>>) -> Result<(), Error<'gc>> {
-        // default path for static names
-        if !multiname.has_lazy_component() {
-            let object = self.pop_stack().null_check(self, Some(&multiname))?;
+        let (ns, name) = self.pop_runtime_parts(&multiname);
+        let object = self.pop_stack();
 
-            let did_delete = object.delete_property(self, &multiname)?;
-            self.push_stack(did_delete);
-
-            return Ok(());
-        }
-
-        // side path for dictionary/arrays (TODO)
-        if multiname.has_lazy_name() && !multiname.has_lazy_ns() {
-            // `MultinameL` is the only form of multiname that allows fast-path
-            // or alternate-path lookups based on the local name *value*,
-            // rather than it's string representation.
-
-            let name_value = self.stack.peek(0);
-            let object = self.stack.peek(1);
-            if let Some(name_object) = name_value.as_object()
-                && let Some(dictionary) = object.as_object().and_then(|o| o.as_dictionary_object())
-            {
-                let _ = self.pop_stack();
-                let _ = self.pop_stack();
-                dictionary.delete_property_by_object(name_object, self.gc());
-
-                self.push_stack(true);
-                return Ok(());
-            }
-        }
-
-        // main path for dynamic names
-        if multiname.has_lazy_name() {
-            let name_value = self.stack.peek(0);
-
-            if name_value
-                .as_object()
-                .and_then(|o| o.as_xml_list_object())
-                .is_some()
-            {
-                // ECMA-357 11.3.1 The delete Operator
-                // If the type of the operand is XMLList, then a TypeError exception is thrown.
-                return Err(make_error_1119(self));
-            }
-        }
-
-        let multiname = multiname.fill_with_runtime_params(self)?;
-        let object = self.pop_stack().null_check(self, Some(&multiname))?;
-
-        let did_delete = object.delete_property(self, &multiname)?;
+        let did_delete = operations::delete_property(self, object, &multiname, ns, name)?;
 
         self.push_stack(did_delete);
 
@@ -1449,23 +1239,10 @@ impl<'a, 'gc> Activation<'a, 'gc> {
     }
 
     fn op_get_super(&mut self, multiname: Gc<'gc, Multiname<'gc>>) -> Result<(), Error<'gc>> {
-        let multiname = multiname.fill_with_runtime_params(self)?;
+        let (ns, name) = self.pop_runtime_parts(&multiname);
+        let receiver = self.pop_stack();
 
-        let bound_superclass_object = self
-            .bound_superclass_object()
-            .expect("Expected a superclass when running callsuper");
-
-        // Ensure the receiver is of the correct type
-        let receiver = self
-            .pop_stack()
-            .coerce_to_type(self, bound_superclass_object.inner_class_definition())?;
-
-        let receiver = receiver
-            .null_check(self, Some(&multiname))?
-            .as_object()
-            .expect("Super ops should not appear in primitive functions");
-
-        let value = bound_superclass_object.get_super(&multiname, receiver, self)?;
+        let value = operations::get_super(self, receiver, &multiname, ns, name)?;
 
         self.push_stack(value);
 
@@ -1474,61 +1251,17 @@ impl<'a, 'gc> Activation<'a, 'gc> {
 
     fn op_set_super(&mut self, multiname: Gc<'gc, Multiname<'gc>>) -> Result<(), Error<'gc>> {
         let value = self.pop_stack();
-        let multiname = multiname.fill_with_runtime_params(self)?;
+        let (ns, name) = self.pop_runtime_parts(&multiname);
+        let receiver = self.pop_stack();
 
-        let bound_superclass_object = self
-            .bound_superclass_object()
-            .expect("Expected a superclass when running callsuper");
-
-        // Ensure the receiver is of the correct type
-        let receiver = self
-            .pop_stack()
-            .coerce_to_type(self, bound_superclass_object.inner_class_definition())?;
-
-        let receiver = receiver
-            .null_check(self, Some(&multiname))?
-            .as_object()
-            .expect("Super ops should not appear in primitive functions");
-
-        bound_superclass_object.set_super(&multiname, value, receiver, self)?;
-
-        Ok(())
+        operations::set_super(self, receiver, &multiname, ns, name, value)
     }
 
     fn op_in(&mut self) -> Result<(), Error<'gc>> {
-        let value = self.pop_stack().null_check(self, None)?;
+        let value = self.pop_stack();
         let name_value = self.pop_stack();
 
-        let has_prop = match value {
-            Value::Object(obj) => {
-                if let Some(dictionary) = obj.as_dictionary_object()
-                    && let Some(name_object) = name_value.as_object()
-                {
-                    self.push_stack(dictionary.has_property_by_object(name_object));
-
-                    return Ok(());
-                }
-
-                let name = name_value.coerce_to_string(self)?;
-                let multiname = Multiname::new(self.avm2().find_public_namespace(), name);
-
-                obj.has_property_via_in(self, &multiname)?
-            }
-            _ => {
-                let name = name_value.coerce_to_string(self)?;
-                let multiname = Multiname::new(self.avm2().find_public_namespace(), name);
-
-                if value.has_trait(self, &multiname) {
-                    true
-                } else if let Some(proto) = value.proto(self) {
-                    proto.has_property(&multiname)
-                } else {
-                    // This condition can't be met, since `Value::proto` always
-                    // returns `Some` for primitives)
-                    unreachable!()
-                }
-            }
-        };
+        let has_prop = operations::has_property_in(self, name_value, value)?;
 
         self.push_stack(has_prop);
 
@@ -1536,21 +1269,7 @@ impl<'a, 'gc> Activation<'a, 'gc> {
     }
 
     fn op_newcatch(&mut self, method: Method<'gc>, index: usize) -> Result<(), Error<'gc>> {
-        // TODO can we store the catch class in the op?
-        let verified_info = method.get_verified_info();
-        let exception_list = &verified_info.exceptions;
-
-        let catch_class = &exception_list[index].catch_class;
-
-        let so = if let Some(catch_class) = catch_class {
-            // Catch objects don't have prototypes, and we can give it the
-            // Class's vtable because the only trait on the vtable is a single
-            // const-slot.
-            ScriptObject::custom_object(self.gc(), *catch_class, None, catch_class.vtable())
-        } else {
-            // for `finally` scopes, FP just creates a normal object.
-            ScriptObject::new_object(self.context)
-        };
+        let so = operations::new_catch(self, method, index);
 
         self.push_stack(so);
 
@@ -1600,17 +1319,14 @@ impl<'a, 'gc> Activation<'a, 'gc> {
     fn op_find_def(&mut self, multiname: Gc<'gc, Multiname<'gc>>) -> Result<(), Error<'gc>> {
         // Verifier ensures that multiname is non-lazy
 
-        let (_, script) = self.domain().find_defining_script(self, &multiname)?;
-        let obj = script.globals(self.context)?;
+        let obj = operations::find_def(self, &multiname)?;
         self.push_stack(obj);
         Ok(())
     }
 
     fn op_find_property(&mut self, multiname: Gc<'gc, Multiname<'gc>>) -> Result<(), Error<'gc>> {
-        let multiname = multiname.fill_with_runtime_params(self)?;
-        let result = self
-            .find_definition(&multiname)?
-            .unwrap_or_else(|| self.global_scope());
+        let (ns, name) = self.pop_runtime_parts(&multiname);
+        let result = operations::find_property(self, &multiname, ns, name)?;
 
         self.push_stack(result);
 
@@ -1621,10 +1337,8 @@ impl<'a, 'gc> Activation<'a, 'gc> {
         &mut self,
         multiname: Gc<'gc, Multiname<'gc>>,
     ) -> Result<(), Error<'gc>> {
-        let multiname = multiname.fill_with_runtime_params(self)?;
-        let result = self
-            .find_definition(&multiname)?
-            .ok_or_else(|| make_error_1065(self, &multiname))?;
+        let (ns, name) = self.pop_runtime_parts(&multiname);
+        let result = operations::find_prop_strict(self, &multiname, ns, name)?;
 
         self.push_stack(result);
 
@@ -1640,20 +1354,11 @@ impl<'a, 'gc> Activation<'a, 'gc> {
     }
 
     fn op_get_descendants(&mut self, multiname: Gc<'gc, Multiname<'gc>>) -> Result<(), Error<'gc>> {
-        let multiname = multiname.fill_with_runtime_params(self)?;
-        let object = self.pop_stack().null_check(self, None)?;
+        let (ns, name) = self.pop_runtime_parts(&multiname);
+        let object = self.pop_stack();
 
-        if let Some(descendants) = object
-            .as_object()
-            .and_then(|o| o.xml_descendants(self, &multiname))
-        {
-            self.push_stack(descendants);
-        } else {
-            // Even if it's an object with the "descendants" property, we won't support it.
-            let class = object.instance_class(self);
-
-            return Err(make_error_1016(self, class));
-        }
+        let descendants = operations::get_descendants(self, object, &multiname, ns, name)?;
+        self.push_stack(descendants);
 
         Ok(())
     }
@@ -1746,10 +1451,11 @@ impl<'a, 'gc> Activation<'a, 'gc> {
         arg_count: u32,
     ) -> Result<(), Error<'gc>> {
         let args = self.get_args(arg_count);
-        let multiname = multiname.fill_with_runtime_params(self)?;
-        let source = self.pop_stack().null_check(self, Some(&multiname))?;
+        let (ns, name) = self.pop_runtime_parts(&multiname);
+        let source = self.pop_stack();
 
-        let constructed_object = source.construct_prop(self, &multiname, args)?;
+        let constructed_object =
+            operations::construct_prop(self, source, &multiname, ns, name, args)?;
 
         self.push_stack(constructed_object);
 
@@ -1774,23 +1480,13 @@ impl<'a, 'gc> Activation<'a, 'gc> {
 
     fn op_construct_super(&mut self, arg_count: u32) -> Result<(), Error<'gc>> {
         let args = self.get_args(arg_count);
-        let receiver = self.pop_stack().null_check(self, None)?;
+        let receiver = self.pop_stack();
 
-        self.super_init(receiver, args)?;
-
-        Ok(())
+        operations::construct_super(self, receiver, args)
     }
 
     fn op_new_activation(&mut self, activation_class: Class<'gc>) -> Result<(), Error<'gc>> {
-        // Create the activation object. Activation objects don't have prototypes,
-        // and we can give it the Class's vtable because `Class::for_activation`
-        // ensures there are only slots on the vtable.
-        let instance = ScriptObject::custom_object(
-            self.gc(),
-            activation_class,
-            None,
-            activation_class.vtable(),
-        );
+        let instance = operations::new_activation(self, activation_class);
 
         self.push_stack(instance);
 
@@ -1798,14 +1494,8 @@ impl<'a, 'gc> Activation<'a, 'gc> {
     }
 
     fn op_new_object(&mut self, num_args: u32) -> Result<(), Error<'gc>> {
-        let object = ScriptObject::new_object(self.context);
-
-        for _ in 0..num_args {
-            let value = self.pop_stack();
-            let name = self.pop_stack();
-
-            object.set_dynamic_property(name.coerce_to_string(self)?, value, self.gc());
-        }
+        let entries = self.get_args(num_args * 2);
+        let object = operations::new_object(self, entries)?;
 
         self.push_stack(object);
 
@@ -1813,9 +1503,7 @@ impl<'a, 'gc> Activation<'a, 'gc> {
     }
 
     fn op_new_function(&mut self, method: Method<'gc>) -> Result<(), Error<'gc>> {
-        let scope = self.create_scopechain();
-
-        let new_fn = FunctionObject::from_method(self.context, method, scope, None, None);
+        let new_fn = operations::new_function(self, method);
 
         self.push_stack(new_fn);
 
@@ -1825,44 +1513,7 @@ impl<'a, 'gc> Activation<'a, 'gc> {
     fn op_new_class(&mut self, class: Class<'gc>) -> Result<(), Error<'gc>> {
         let base_value = self.pop_stack();
 
-        // When constructing the early classes `Object` and `Class` during globals
-        // initialization, we reuse the ClassObject already constructed in
-        // `globals::init_early_classes` so that we don't create duplicate
-        // ClassObjects for them. We do still run their class initializers now.
-        if class == self.avm2().class_defs().object {
-            let object_class = self.avm2().classes().object;
-            object_class.run_class_initializer(self)?;
-
-            self.push_stack(object_class);
-            return Ok(());
-        } else if class == self.avm2().class_defs().class {
-            let class_class = self.avm2().classes().class;
-            class_class.run_class_initializer(self)?;
-
-            self.push_stack(class_class);
-            return Ok(());
-        }
-
-        // Otherwise, go through the regular ClassObject construction logic
-
-        let class_class = self.avm2().class_defs().class;
-        let base_class = base_value.coerce_to_type(self, class_class)?;
-
-        let base_class = match base_class {
-            Value::Object(o) if let Some(class_obj) = o.as_class_object() => Some(class_obj),
-            Value::Null => None,
-            _ => unreachable!("Coercion to Class must return Class or null"),
-        };
-
-        // Ensure the provided superclass matches the declared superclass
-        if base_class.is_none() && class.super_class().is_some() {
-            return Err(make_null_or_undefined_error(self, Value::Null, None));
-        } else if base_class.map(|c| c.inner_class_definition()) != class.super_class() {
-            return Err(make_error_1108(self));
-        }
-
-        // Finally, actually construct the ClassObject
-        let new_class = ClassObject::from_class(self, class, base_class)?;
+        let new_class = operations::new_class(self, base_value, class)?;
 
         self.push_stack(new_class);
 
@@ -1871,12 +1522,9 @@ impl<'a, 'gc> Activation<'a, 'gc> {
 
     fn op_apply_type(&mut self, num_types: u32) -> Result<(), Error<'gc>> {
         let args: Vec<_> = self.pop_stack_args(num_types);
-        let base = self
-            .pop_stack()
-            .as_object()
-            .ok_or_else(|| make_error_1127(self))?;
+        let base = self.pop_stack();
 
-        let applied = base.apply(self, &args)?;
+        let applied = operations::apply_type(self, base, &args)?;
 
         self.push_stack(applied);
 
@@ -1995,17 +1643,11 @@ impl<'a, 'gc> Activation<'a, 'gc> {
     }
 
     fn op_check_filter(&mut self) -> Result<(), Error<'gc>> {
-        let xml = self.avm2().class_defs().xml;
-        let xml_list = self.avm2().class_defs().xml_list;
-        let value = self.pop_stack().null_check(self, None)?;
+        let value = self.pop_stack();
 
-        if value.is_of_type(xml) || value.is_of_type(xml_list) {
-            self.push_stack(value);
-        } else {
-            let class = value.instance_class(self);
+        let value = operations::check_filter(self, value)?;
+        self.push_stack(value);
 
-            return Err(make_error_1123(self, class));
-        }
         Ok(())
     }
 
@@ -2013,59 +1655,7 @@ impl<'a, 'gc> Activation<'a, 'gc> {
         let value2 = self.pop_stack();
         let value1 = self.pop_stack();
 
-        let sum_value = match (value1, value2) {
-            (Value::Integer(n1), Value::Integer(n2)) => {
-                if let Some(res) = n1.checked_add(n2) {
-                    res.into()
-                } else {
-                    ((n1 as i64 + n2 as i64) as f64).into()
-                }
-            }
-            (Value::Integer(n1), Value::Number(n2)) => (n1 as f64 + n2).into(),
-            (Value::Number(n1), Value::Integer(n2)) => (n1 + n2 as f64).into(),
-            (Value::Number(n1), Value::Number(n2)) => (n1 + n2).into(),
-            (Value::String(s), value2) => Value::String(AvmString::concat(
-                self.gc(),
-                s,
-                value2.coerce_to_string(self)?,
-            )),
-            (value1, Value::String(s)) => Value::String(AvmString::concat(
-                self.gc(),
-                value1.coerce_to_string(self)?,
-                s,
-            )),
-            (Value::Object(value1), Value::Object(value2))
-                if (value1.as_xml_list_object().is_some() || value1.as_xml_object().is_some())
-                    && (value2.as_xml_list_object().is_some()
-                        || value2.as_xml_object().is_some()) =>
-            {
-                let list = XmlListObject::new(self, None, None);
-                // NOTE: Use append here since that correctly sets target property/object.
-                list.append(value1.into(), self.gc());
-                list.append(value2.into(), self.gc());
-                list.into()
-            }
-            (value1, value2) => {
-                let prim_value1 = value1.coerce_to_primitive(None, self)?;
-                let prim_value2 = value2.coerce_to_primitive(None, self)?;
-
-                match (prim_value1, prim_value2) {
-                    (Value::String(s), value2) => Value::String(AvmString::concat(
-                        self.gc(),
-                        s,
-                        value2.coerce_to_string(self)?,
-                    )),
-                    (value1, Value::String(s)) => Value::String(AvmString::concat(
-                        self.gc(),
-                        value1.coerce_to_string(self)?,
-                        s,
-                    )),
-                    (value1, value2) => Value::Number(
-                        value1.coerce_to_number(self)? + value2.coerce_to_number(self)?,
-                    ),
-                }
-            }
-        };
+        let sum_value = operations::add(self, value1, value2)?;
 
         self.push_stack(sum_value);
 
@@ -2418,28 +2008,12 @@ impl<'a, 'gc> Activation<'a, 'gc> {
     }
 
     fn op_has_next(&mut self) -> Result<(), Error<'gc>> {
-        let cur_index = self.pop_stack().coerce_to_i32(self)?;
+        let cur_index = self.pop_stack();
         let value = self.pop_stack();
 
-        if cur_index < 0 {
-            self.push_stack(0);
+        let next_index = operations::has_next(self, value, cur_index)?;
 
-            return Ok(());
-        }
-
-        let object = match value {
-            Value::Undefined | Value::Null => None,
-            Value::Object(obj) => Some(obj),
-            _ => value.proto(self),
-        };
-
-        if let Some(object) = object {
-            let next_index = object.get_next_enumerant(cur_index as u32, self)?;
-
-            self.push_stack(next_index);
-        } else {
-            self.push_stack(0);
-        }
+        self.push_stack(next_index);
 
         Ok(())
     }
@@ -2448,96 +2022,35 @@ impl<'a, 'gc> Activation<'a, 'gc> {
         object_register: u32,
         index_register: u32,
     ) -> Result<(), Error<'gc>> {
-        let cur_index = self.local_register(index_register).coerce_to_i32(self)?;
-
-        if cur_index < 0 {
-            self.push_stack(false);
-
-            return Ok(());
-        }
-
-        let mut cur_index = cur_index as u32;
-
         let object_reg = self.local_register(object_register);
-        let mut result_value = object_reg;
-        let mut object = None;
+        let index_reg = self.local_register(index_register);
 
-        match object_reg {
-            Value::Undefined | Value::Null => {
-                cur_index = 0;
-            }
-            Value::Object(obj) => {
-                object = obj.proto();
-                cur_index = obj.get_next_enumerant(cur_index, self)?;
-            }
-            value => {
-                let proto = value.proto(self);
-                if let Some(proto) = proto {
-                    object = proto.proto();
-                    cur_index = proto.get_next_enumerant(cur_index, self)?;
-                }
-            }
-        };
-
-        while let (Some(cur_object), 0) = (object, cur_index) {
-            cur_index = cur_object.get_next_enumerant(cur_index, self)?;
-            result_value = cur_object.into();
-
-            object = cur_object.proto();
+        if let Some((object, index)) = operations::has_next_2(self, object_reg, index_reg)? {
+            self.push_stack(index != 0);
+            self.set_local_register(index_register, index);
+            self.set_local_register(object_register, object);
+        } else {
+            self.push_stack(false);
         }
-
-        if cur_index == 0 {
-            result_value = Value::Null;
-        }
-
-        self.push_stack(cur_index != 0);
-        self.set_local_register(index_register, cur_index);
-        self.set_local_register(object_register, result_value);
 
         Ok(())
     }
 
     fn op_next_name(&mut self) -> Result<(), Error<'gc>> {
-        let cur_index = self.pop_stack().coerce_to_i32(self)?;
+        let cur_index = self.pop_stack();
         let value = self.pop_stack();
 
-        if cur_index <= 0 {
-            self.push_stack(Value::Null);
-
-            return Ok(());
-        }
-
-        let object = match value.null_check(self, None)? {
-            Value::Object(obj) => obj,
-            value => value
-                .proto(self)
-                .expect("Primitives always have a prototype"),
-        };
-
-        let name = object.get_enumerant_name(cur_index as u32, self)?;
+        let name = operations::next_name(self, value, cur_index)?;
         self.push_stack(name);
 
         Ok(())
     }
 
     fn op_next_value(&mut self) -> Result<(), Error<'gc>> {
-        let cur_index = self.pop_stack().coerce_to_i32(self)?;
+        let cur_index = self.pop_stack();
         let value = self.pop_stack();
 
-        if cur_index <= 0 {
-            self.push_stack(Value::Undefined);
-
-            return Ok(());
-        }
-
-        let object = match value.null_check(self, None)? {
-            Value::Object(obj) => obj,
-            value => value
-                .proto(self)
-                .expect("Primitives always have a prototype"),
-        };
-
-        let value = object.get_enumerant_value(cur_index as u32, self)?;
+        let value = operations::next_value(self, value, cur_index)?;
         self.push_stack(value);
 
         Ok(())
@@ -2553,16 +2066,10 @@ impl<'a, 'gc> Activation<'a, 'gc> {
     }
 
     fn op_is_type_late(&mut self) -> Result<(), Error<'gc>> {
-        let Some(type_object) = self
-            .pop_stack()
-            .as_object()
-            .and_then(|o| o.as_class_object())
-        else {
-            return Err(make_error_1041(self));
-        };
+        let type_value = self.pop_stack();
         let value = self.pop_stack();
 
-        let is_instance_of = value.is_of_type(type_object.inner_class_definition());
+        let is_instance_of = operations::is_type_late(self, value, type_value)?;
         self.push_stack(is_instance_of);
 
         Ok(())
@@ -2582,51 +2089,21 @@ impl<'a, 'gc> Activation<'a, 'gc> {
 
     fn op_as_type_late(&mut self) -> Result<(), Error<'gc>> {
         let class = self.pop_stack();
+        let value = self.pop_stack();
 
-        if matches!(class, Value::Undefined) {
-            return Err(make_null_or_undefined_error(self, class, None));
-        }
+        let value = operations::as_type_late(self, value, class)?;
+        self.push_stack(value);
 
-        if let Some(class) = class.as_object() {
-            let Some(class) = class.as_class_object() else {
-                return Err(make_error_1041(self));
-            };
-
-            let value = self.pop_stack();
-
-            if value.is_of_type(class.inner_class_definition()) {
-                self.push_stack(value);
-            } else {
-                self.push_stack(Value::Null);
-            }
-
-            Ok(())
-        } else {
-            // Primitive values and null both throw this error
-            Err(make_null_or_undefined_error(self, Value::Null, None))
-        }
+        Ok(())
     }
 
     fn op_instance_of(&mut self) -> Result<(), Error<'gc>> {
-        let Some(type_object) = self.pop_stack().as_object() else {
-            return Err(make_error_1040(self));
-        };
-
-        if type_object.as_class_object().is_none() && type_object.as_function_object().is_none() {
-            return Err(make_error_1040(self));
-        };
-
+        let type_value = self.pop_stack();
         let value = self.pop_stack();
 
-        match value {
-            Value::Undefined => return Err(make_null_or_undefined_error(self, value, None)),
-            Value::Null => self.push_stack(false),
-            value => {
-                let is_instance_of = value.is_instance_of(self, type_object);
+        let is_instance_of = operations::instance_of(self, value, type_value)?;
 
-                self.push_stack(is_instance_of);
-            }
-        }
+        self.push_stack(is_instance_of);
 
         Ok(())
     }
@@ -2634,34 +2111,7 @@ impl<'a, 'gc> Activation<'a, 'gc> {
     fn op_type_of(&mut self) -> Result<(), Error<'gc>> {
         let value = self.pop_stack();
 
-        let type_name = match value {
-            Value::Undefined => istr!(self, "undefined"),
-            Value::Null => istr!(self, "object"),
-            Value::Bool(_) => istr!(self, "boolean"),
-            Value::Number(_) | Value::Integer(_) => istr!(self, "number"),
-            Value::Object(o) => {
-                let classes = self.avm2().class_defs();
-
-                if o.as_function_object().is_some() {
-                    if o.instance_class() == classes.function {
-                        istr!(self, "function")
-                    } else {
-                        // Subclasses always have a typeof = "object"
-                        istr!(self, "object")
-                    }
-                } else if o.as_xml_object().is_some() || o.as_xml_list_object().is_some() {
-                    if o.instance_class() == classes.xml_list || o.instance_class() == classes.xml {
-                        istr!(self, "xml")
-                    } else {
-                        // Subclasses always have a typeof = "object"
-                        istr!(self, "object")
-                    }
-                } else {
-                    istr!(self, "object")
-                }
-            }
-            Value::String(_) => istr!(self, "string"),
-        };
+        let type_name = operations::type_of(self, value);
 
         self.push_stack(Value::String(type_name));
 
@@ -2684,24 +2134,19 @@ impl<'a, 'gc> Activation<'a, 'gc> {
 
     /// Implements `Op::EscXAttr`
     fn op_esc_xattr(&mut self) -> Result<(), Error<'gc>> {
-        let s = self.pop_stack().coerce_to_string(self)?;
+        let value = self.pop_stack();
 
-        // Implementation of `EscapeAttributeValue` from ECMA-357(10.2.1.2)
-        let r = escape_attribute_value(s);
-        self.push_stack(AvmString::new(self.gc(), r));
+        let r = operations::esc_xattr(self, value)?;
+        self.push_stack(r);
 
         Ok(())
     }
 
     /// Implements `Op::EscXElem`
     fn op_esc_elem(&mut self) -> Result<(), Error<'gc>> {
-        // We explicitly call toXMLString on Xml/XmlListObject since the toString of these objects have special handling for simple content, which is not used here.
-        let r = match self.pop_stack() {
-            Value::Object(o) if let Some(x) = o.as_xml_object() => x.as_xml_string(self),
-            Value::Object(o) if let Some(x) = o.as_xml_list_object() => x.as_xml_string(self),
-            // contrary to the avmplus documentation, this escapes the value on the top of the stack using EscapeElementValue from ECMA-357 *NOT* EscapeAttributeValue.
-            x => AvmString::new(self.gc(), escape_element_value(x.coerce_to_string(self)?)),
-        };
+        let value = self.pop_stack();
+
+        let r = operations::esc_elem(self, value)?;
 
         self.push_stack(r);
 

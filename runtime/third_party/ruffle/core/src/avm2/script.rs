@@ -79,6 +79,11 @@ struct TranslationUnitData<'gc> {
 
     /// The movie that this TranslationUnit was loaded from.
     movie: SwfMovie<'gc>,
+
+    /// Native code for this unit's methods, by method index.
+    #[cfg(feature = "aot")]
+    #[collect(require_static)]
+    aot_methods: std::cell::OnceCell<Rc<crate::avm2::aot::AotMethodTable>>,
 }
 
 impl<'gc> TranslationUnit<'gc> {
@@ -103,6 +108,8 @@ impl<'gc> TranslationUnit<'gc> {
             multinames: repeat_n(OnceLock::new(), abc.constant_pool.multinames.len() + 1).collect(),
             movie,
             abc: Rc::new(abc),
+            #[cfg(feature = "aot")]
+            aot_methods: Default::default(),
         };
 
         Self(Gc::new(mc, this))
@@ -155,6 +162,29 @@ impl<'gc> TranslationUnit<'gc> {
 
     pub fn movie(self) -> SwfMovie<'gc> {
         self.0.movie
+    }
+
+    /// Sets the native code for this unit's methods. This must be done once,
+    /// before any of its methods are loaded.
+    #[cfg(feature = "aot")]
+    pub fn set_aot_methods(self, methods: Rc<crate::avm2::aot::AotMethodTable>) {
+        assert!(
+            self.0.methods.iter().all(|m| m.get().is_none()),
+            "AOT methods must be set before methods are loaded"
+        );
+        assert!(
+            self.0.aot_methods.set(methods).is_ok(),
+            "AOT methods can only be set once"
+        );
+    }
+
+    /// The native code installed for method `method_index`, if any.
+    #[cfg(feature = "aot")]
+    pub fn aot_method(self, method_index: u32) -> Option<crate::avm2::aot::AotMethodImpl> {
+        self.0
+            .aot_methods
+            .get()
+            .and_then(|methods| methods.get(&method_index).copied())
     }
 
     pub fn api_version(self, avm2: &Avm2<'gc>) -> ApiVersion {

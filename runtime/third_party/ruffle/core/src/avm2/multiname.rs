@@ -4,6 +4,7 @@ use crate::avm2::activation::Activation;
 use crate::avm2::error::{make_error_1032, make_error_1080, make_error_1107};
 use crate::avm2::namespace::Namespace;
 use crate::avm2::script::TranslationUnit;
+use crate::avm2::value::Value;
 use crate::string::{AvmString, StringContext, WStr, WString};
 use bitflags::bitflags;
 use gc_arena::Gc;
@@ -291,17 +292,40 @@ impl<'gc> Multiname<'gc> {
         Ok(multiname)
     }
 
+    /// Fill the runtime components of this multiname from the operand stack.
+    ///
+    /// The name, if any, is popped first, then the namespace.
     pub fn fill_with_runtime_params(
         &self,
         activation: &mut Activation<'_, 'gc>,
     ) -> Result<Self, Error<'gc>> {
         let name = if self.has_lazy_name() {
-            let name_value = activation.pop_stack();
+            Some(activation.pop_stack())
+        } else {
+            None
+        };
+        let ns = if self.has_lazy_ns() {
+            Some(activation.pop_stack())
+        } else {
+            None
+        };
 
+        self.fill_with_runtime_parts(activation, ns, name)
+    }
+
+    /// Fill the runtime components of this multiname with the given values.
+    ///
+    /// `ns` must be `Some` exactly when this multiname has a runtime
+    /// namespace, and must then hold a `Namespace` object; `name` must be
+    /// `Some` exactly when it has a runtime name.
+    pub fn fill_with_runtime_parts(
+        &self,
+        activation: &mut Activation<'_, 'gc>,
+        ns: Option<Value<'gc>>,
+        name: Option<Value<'gc>>,
+    ) -> Result<Self, Error<'gc>> {
+        let name = if let Some(name_value) = name.filter(|_| self.has_lazy_name()) {
             if let Some(qname_object) = name_value.as_object().and_then(|o| o.as_qname_object()) {
-                if self.has_lazy_ns() {
-                    let _ = activation.pop_stack(); // ignore the ns component
-                }
                 let mut name = qname_object.name().clone();
 
                 if self.is_attribute() {
@@ -317,9 +341,8 @@ impl<'gc> Multiname<'gc> {
         };
 
         let ns = if self.has_lazy_ns() {
-            let ns_value = activation.pop_stack();
-            let ns = ns_value
-                .as_object()
+            let ns = ns
+                .and_then(|v| v.as_object())
                 .and_then(|o| o.as_namespace())
                 .expect("Guaranteed by verifier");
 

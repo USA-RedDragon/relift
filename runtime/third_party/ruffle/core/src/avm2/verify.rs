@@ -7,6 +7,7 @@ use crate::avm2::error::{
 };
 use crate::avm2::method::Method;
 use crate::avm2::op::{LookupSwitch, Op};
+use crate::avm2::operations;
 use crate::avm2::script::TranslationUnit;
 use crate::avm2::{Activation, Error, QName};
 use crate::string::AvmString;
@@ -26,6 +27,10 @@ pub struct VerifiedMethodInfo<'gc> {
     pub parsed_code: Vec<Op<'gc>>,
 
     pub exceptions: Vec<Exception<'gc>>,
+
+    /// The class of this method's activation object, if it has the
+    /// `NEED_ACTIVATION` flag.
+    pub activation_class: Option<Class<'gc>>,
 }
 
 #[derive(Collect)]
@@ -516,6 +521,7 @@ pub fn verify_method<'gc>(
     Ok(VerifiedMethodInfo {
         parsed_code: verified_code,
         exceptions: new_exceptions,
+        activation_class,
     })
 }
 
@@ -583,7 +589,10 @@ fn op_can_throw_error(op: &AbcOp) -> bool {
     )
 }
 
-fn lookup_class<'gc>(
+/// Resolves the class named by multiname `multiname_index` of
+/// `translation_unit`, as the verifier does for `coerce`, `astype` and
+/// `istype`.
+pub fn lookup_class<'gc>(
     activation: &mut Activation<'_, 'gc>,
     translation_unit: TranslationUnit<'gc>,
     multiname_index: Index<AbcMultiname>,
@@ -799,16 +808,8 @@ fn translate_op<'gc>(
 
             if !multiname.has_lazy_component() {
                 Op::GetPropertyStatic { multiname }
-            } else if multiname.has_lazy_name() && !multiname.has_lazy_ns() {
-                // The fast-path path usually doesn't activate when the public
-                // namespace isn't included in the multiname's namespace set.
-                // However, it does still activate when this Activation is
-                // running in interpreter mode
-                if multiname.valid_dynamic_name() || activation.is_interpreter() {
-                    Op::GetPropertyFast { multiname }
-                } else {
-                    Op::GetPropertySlow { multiname }
-                }
+            } else if operations::uses_fast_path(&multiname, activation.is_interpreter()) {
+                Op::GetPropertyFast { multiname }
             } else {
                 Op::GetPropertySlow { multiname }
             }
@@ -819,16 +820,8 @@ fn translate_op<'gc>(
 
             if !multiname.has_lazy_component() {
                 Op::SetPropertyStatic { multiname }
-            } else if multiname.has_lazy_name() && !multiname.has_lazy_ns() {
-                // The fast-path path usually doesn't activate when the public
-                // namespace isn't included in the multiname's namespace set.
-                // However, it does still activate when this Activation is
-                // running in interpreter mode
-                if multiname.valid_dynamic_name() || activation.is_interpreter() {
-                    Op::SetPropertyFast { multiname }
-                } else {
-                    Op::SetPropertySlow { multiname }
-                }
+            } else if operations::uses_fast_path(&multiname, activation.is_interpreter()) {
+                Op::SetPropertyFast { multiname }
             } else {
                 Op::SetPropertySlow { multiname }
             }

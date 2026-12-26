@@ -1,0 +1,23 @@
+[package]
+name = "relift-flash-runtime"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+ruffle_core = { path = "../../third_party/ruffle/core", default-features = false, features = ["aot"] }
+
+[patch."https://github.com/ruffle-rs/rust-flash-lso"]
+flash-lso = { path = "../../third_party/flash-lso" }
+
+[patch."https://github.com/ruffle-rs/h263-rs"]
+h263-rs-yuv = { path = "../../third_party/h263-rs-yuv" }
+
+[patch."https://github.com/ruffle-rs/regras3"]
+regress = { path = "../../third_party/regress" }

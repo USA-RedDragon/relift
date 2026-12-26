@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["core/*", "cpus/*", "gpus/*", "cpus/arm64/gen", "cpus/arm32/analyze", "cpus/arm32/gen", "cpus/mips/gen", "cpus/spu/gen", "cpus/rsp/gen", "cpus/sm83/gen", "cpus/z80/gen", "cpus/dalvik/gen", "cpus/jvm/gen", "cpus/jvm/testkit", "cpus/tlcs900h/gen", "cpus/x86/v30mz", "cpus/x86/v30mz/gen", "cpus/mcs48/gen", "cpus/f8/gen", "cpus/f8/asm", "cpus/s1c88/gen", "cpus/m68k/gen", "cpus/mos6502/gen", "cpus/m6809/gen", "cpus/avm2/gen", "cpus/w65c816/gen", "cpus/spc700/gen", "cpus/sh/gen", "cpus/v810/gen", "guests/vita/nids/gen", "cpus/x86/gen", "cpus/x86/rt", "cpus/x86/templates/*", "guests/*/*", "relift", "relift/keyguard", "testguest", "cpus/ppc/gen", "cpus/cp1610/gen"]
-exclude = ["check", "guests/gb/devices", "cpus/rtcode", "gpus/flipperc", "gpus/nv40c", "gpus/picac", "gpus/r700c", "gpus/screenfx", "gpus/xlate"]
+exclude = ["check", "guests/gb/devices", "cpus/rtcode", "gpus/flipperc", "gpus/nv40c", "gpus/picac", "gpus/r700c", "gpus/screenfx", "gpus/xlate", "runtime/guests/flash", "runtime/third_party/regress", "runtime/third_party/ruffle"]
 
 [workspace.package]
 version = "0.0.0"

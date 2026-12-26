@@ -78,6 +78,10 @@
     {"name": "opus-1.6.1", "notice": "relift/licenses/upstream/opus-COPYING", "license": "See opus-COPYING"},
     {"name": "RmlUi-6.3", "notice": "relift/licenses/upstream/RmlUi-LICENSE", "license": "MIT"},
     {"name": "bcdec", "notice": "runtime/gpuapi/vk/NOTICE", "license": "MIT"},
-    {"name": "AMD FidelityFX Frame Interpolation and Optical Flow", "notice": "runtime/third_party/ffxfi/NOTICE", "license": "MIT (same license as FidelityFX Super Resolution 3)"}
+    {"name": "AMD FidelityFX Frame Interpolation and Optical Flow", "notice": "runtime/third_party/ffxfi/NOTICE", "license": "MIT (same license as FidelityFX Super Resolution 3)"},
+    {"name": "Ruffle", "notice": "runtime/third_party/ruffle/NOTICE", "group": "Flash runtime", "license": "MIT OR Apache-2.0", "links": [["Ruffle 8ac301c9 source", "https://github.com/ruffle-rs/ruffle/tree/8ac301c9348f11229d988b301eec4727d758e2fe"]], "also": ["runtime/third_party/ruffle/LICENSE.md"]},
+    {"name": "rust-flash-lso", "notice": "runtime/third_party/flash-lso/LICENSE", "group": "Flash runtime", "license": "MIT", "links": [["rust-flash-lso 11a0836a source", "https://github.com/ruffle-rs/rust-flash-lso/tree/11a0836a52c4aacbca96d8299bffd12f9715eec2"]]},
+    {"name": "h263-rs-yuv", "notice": "runtime/third_party/h263-rs-yuv/LICENSE.md", "group": "Flash runtime", "license": "MIT OR Apache-2.0", "links": [["h263-rs 8215bc7a source", "https://github.com/ruffle-rs/h263-rs/tree/8215bc7a716f0aa7e0a9bbe97af76c97ac0bfb82"]]},
+    {"name": "regress (regras3)", "notice": "runtime/third_party/regress/LICENSE-MIT", "group": "Flash runtime", "license": "MIT OR Apache-2.0", "links": [["regras3 1500b967 source", "https://github.com/ruffle-rs/regras3/tree/1500b967d66515c35bd79e35bf2ff3197a7cd4c4"]], "also": ["runtime/third_party/regress/LICENSE-APACHE"]}
   ]
 }

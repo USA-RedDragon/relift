@@ -1,0 +1,33 @@
+Provenance of the vendored Ruffle (runtime/third_party/ruffle)
+
+Ruffle, the Flash Player emulator (https://github.com/ruffle-rs/ruffle,
+commit 8ac301c9348f11229d988b301eec4727d758e2fe), with the crates its
+Cargo.lock takes from git vendored beside it:
+
+  runtime/third_party/flash-lso    rust-flash-lso commit
+                                   11a0836a52c4aacbca96d8299bffd12f9715eec2, MIT
+  runtime/third_party/h263-rs-yuv  h263-rs commit
+                                   8215bc7a716f0aa7e0a9bbe97af76c97ac0bfb82,
+                                   MIT OR Apache-2.0
+  runtime/third_party/regress      regras3 commit
+                                   1500b967d66515c35bd79e35bf2ff3197a7cd4c4,
+                                   MIT OR Apache-2.0
+
+Each folder's UPSTREAM file names the upstream archive and tree hashes.
+Ruffle is unchanged except for SCRUB.tsv, which rewrites a few upstream
+comment lines that named published games, and RELIFT.patch beside this
+file, described in
+RELIFT.md: an `aot` feature that runs ABC methods as native code, a
+prebuilt playerglobal in core/prebuilt (generated from Ruffle's own
+ActionScript sources by Ruffle's build_playerglobal, so it is covered by
+Ruffle's license), and a workspace trimmed to the vendored crates.
+
+Ruffle is offered under the MIT license or the Apache License 2.0;
+relift uses it under the MIT license, whose text is in LICENSE.md beside
+this file (with the Apache License 2.0). The licenses of flash-lso,
+h263-rs-yuv and regress are in their own folders. Only the files a
+build reads are vendored, with the licenses and READMEs: no tests,
+benchmarks, test data or build-only tools (asc.jar, build_playerglobal).
+
+relift's Flash runtime (runtime/guests/flash) runs SWF movies on Ruffle's
+player core, built without a renderer.

@@ -408,6 +408,7 @@ runtime/guests/apple2	apple2	Graphics: text, lo-res, hi-res and double modes	App
 runtime/guests/c64	c64	Hardware: CIAs, PLA banking, 1541 drive	
 runtime/guests/channelf	-		Channel F VRAM, tone, ports, 3853 and cartridge devices: the guest has no spec tables yet, so no area measures them
 runtime/guests/channelf/run	-		the program's main, frame loop, window, audio and input over the machine, no spec table measures it
+runtime/guests/flash	-		Flash runtime crate over the vendored Ruffle core, so far only build wiring and a smoke test: no lifted AVM2 code runs through it yet, so no area measures it
 runtime/guests/gb	gb	Audio: APU	
 runtime/guests/gb	gb	Cartridge: mappers and header	
 runtime/guests/gb	gb	Graphics: PPU and CGB	

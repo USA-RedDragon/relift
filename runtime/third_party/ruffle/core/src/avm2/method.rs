@@ -146,6 +146,11 @@ struct MethodData<'gc> {
     /// This is true when the method is a free-standing function and none of the
     /// declared arguments have a type or a default value.
     is_unchecked: bool,
+
+    /// Native code that runs instead of this method's bytecode.
+    #[cfg(feature = "aot")]
+    #[collect(require_static)]
+    aot_impl: Option<crate::avm2::aot::AotMethodImpl>,
 }
 
 impl PartialEq for Method<'_> {
@@ -215,6 +220,13 @@ impl<'gc> Method<'gc> {
             }
         }
 
+        #[cfg(feature = "aot")]
+        let aot_impl = if native_info.is_none() && abc_method_body.is_some() {
+            txunit.aot_method(abc_method.0)
+        } else {
+            None
+        };
+
         let method_kind = if let Some((native_method, fast_call)) = native_info {
             MethodKind::Native {
                 native_method,
@@ -241,6 +253,8 @@ impl<'gc> Method<'gc> {
                 bound_methods: RefLock::new(HashMap::new()),
                 is_function,
                 is_unchecked: is_function && all_params_unchecked,
+                #[cfg(feature = "aot")]
+                aot_impl,
             },
         )))
     }
@@ -473,6 +487,13 @@ impl<'gc> Method<'gc> {
 
     pub fn is_function(self) -> bool {
         self.0.is_function
+    }
+
+    /// The native code that runs instead of this method's bytecode, if an
+    /// embedder installed one.
+    #[cfg(feature = "aot")]
+    pub fn aot_impl(self) -> Option<crate::avm2::aot::AotMethodImpl> {
+        self.0.aot_impl
     }
 
     /// Determine if a given method is unchecked.

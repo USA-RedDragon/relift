@@ -2662,6 +2662,8 @@ pub struct PlayerBuilder {
     stub_report_output: Option<std::path::PathBuf>,
     avm2_early_binding_enabled: bool,
     avm2_dse_enabled: bool,
+    #[cfg(feature = "aot")]
+    aot_method_source: Option<std::rc::Rc<dyn crate::avm2::aot::AotMethodSource>>,
     #[cfg(feature = "default_font")]
     default_font: bool,
 }
@@ -2723,6 +2725,8 @@ impl PlayerBuilder {
             stub_report_output: None,
             avm2_early_binding_enabled: true,
             avm2_dse_enabled: true,
+            #[cfg(feature = "aot")]
+            aot_method_source: None,
             #[cfg(feature = "default_font")]
             default_font: true,
         }
@@ -2976,6 +2980,17 @@ impl PlayerBuilder {
         self
     }
 
+    /// Sets the source of native code that runs instead of the bytecode of
+    /// ABC methods. See [`crate::avm2::aot`].
+    #[cfg(feature = "aot")]
+    pub fn with_aot_method_source(
+        mut self,
+        source: std::rc::Rc<dyn crate::avm2::aot::AotMethodSource>,
+    ) -> Self {
+        self.aot_method_source = Some(source);
+        self
+    }
+
     #[cfg(feature = "default_font")]
     pub fn with_default_font(mut self, value: bool) -> Self {
         self.default_font = value;
@@ -3214,6 +3229,11 @@ impl PlayerBuilder {
                     early_binding_enabled: self.avm2_early_binding_enabled,
                     dse_enabled: self.avm2_dse_enabled,
                 });
+
+            #[cfg(feature = "aot")]
+            context
+                .avm2
+                .set_aot_method_source(self.aot_method_source.clone());
 
             Avm1::load_player_globals(context);
             Avm2::load_player_globals(context);

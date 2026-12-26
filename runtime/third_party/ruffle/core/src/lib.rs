@@ -15,6 +15,8 @@ extern crate num_derive;
 #[macro_use]
 mod avm1;
 mod avm2;
+#[cfg(feature = "aot")]
+pub use avm2::aot;
 mod avm_rng;
 mod binary_data;
 pub mod bitmap;

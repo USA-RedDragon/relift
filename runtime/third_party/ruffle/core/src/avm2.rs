@@ -34,6 +34,8 @@ use swf::error::AbcParseError;
 
 pub mod activation;
 mod amf;
+#[cfg(feature = "aot")]
+pub mod aot;
 pub mod api_version;
 mod array;
 pub mod bytearray;
@@ -56,6 +58,7 @@ mod multiname;
 mod namespace;
 pub mod object;
 mod op;
+mod operations;
 mod optimizer;
 mod parameters;
 pub mod property;
@@ -192,6 +195,11 @@ pub struct Avm2<'gc> {
 
     #[collect(require_static)]
     pub optimizer_settings: OptimizerSettings,
+
+    /// Native code for ABC methods, installed by an embedder.
+    #[cfg(feature = "aot")]
+    #[collect(require_static)]
+    aot_method_source: Option<std::rc::Rc<dyn aot::AotMethodSource>>,
 }
 
 impl<'gc> Avm2<'gc> {
@@ -241,6 +249,9 @@ impl<'gc> Avm2<'gc> {
             root_api_version: ApiVersion::AllVersions,
 
             optimizer_settings: OptimizerSettings::enable_all(),
+
+            #[cfg(feature = "aot")]
+            aot_method_source: None,
         }
     }
 
@@ -555,6 +566,12 @@ impl<'gc> Avm2<'gc> {
 
         let num_scripts = abc.scripts.len();
         let tunit = TranslationUnit::from_abc(abc, domain, name, movie, activation.gc());
+        #[cfg(feature = "aot")]
+        if let Some(source) = activation.avm2().aot_method_source.clone()
+            && let Some(methods) = source.methods_for_abc(data)
+        {
+            tunit.set_aot_methods(methods);
+        }
         tunit.load_classes(&mut activation)?;
         for i in 0..num_scripts {
             tunit.load_script(i as u32, &mut activation)?;
@@ -677,6 +694,12 @@ impl<'gc> Avm2<'gc> {
 
     pub fn set_optimizer_settings(&mut self, settings: OptimizerSettings) {
         self.optimizer_settings = settings;
+    }
+
+    /// Sets the source of native code for the ABC files loaded from now on.
+    #[cfg(feature = "aot")]
+    pub fn set_aot_method_source(&mut self, source: Option<std::rc::Rc<dyn aot::AotMethodSource>>) {
+        self.aot_method_source = source;
     }
 
     // Report an uncaught AVM2 error.

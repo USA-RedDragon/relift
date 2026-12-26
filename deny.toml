@@ -10,6 +10,13 @@ ignore = [
     # at build time; nod 2.0.0-alpha.9 and texture2ddecoder 0.1.2 are the
     # newest releases.
     { id = "RUSTSEC-2024-0436", reason = "unmaintained proc-macro reached only through nod and texture2ddecoder" },
+    # chrono and ttf-parser reach relift only through the vendored Ruffle
+    # (runtime/third_party/ruffle, used by runtime/guests/flash). Ruffle
+    # master 406411b2 still uses chrono 0.4.46 and ttf-parser 0.25.1; the
+    # advisories' replacements (jiff or time, skrifa) would mean patching
+    # Ruffle's date and font code.
+    { id = "RUSTSEC-2026-0543", reason = "chrono through the vendored Ruffle core; upstream Ruffle has not moved to jiff or time" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser through the vendored Ruffle core; upstream Ruffle has not moved to skrifa" },
 ]
 
 [licenses]
