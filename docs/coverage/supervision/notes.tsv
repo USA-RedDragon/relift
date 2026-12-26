@@ -2,13 +2,8 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
-hardware	partial	lcd.xsize lcd.scan	the line period (246 clocks at 0xA0, not 984) is from the notes; the MAME 0.289 oracle draws a whole frame per 61 Hz refresh, so it cannot settle the line timing
-hardware	partial	lcd.greys	the levels FF/AA/55/00 are a choice; MAME 0.289 shows E0/B9/54/12 for the same 2-bit levels (0 of 25600 pixels differ after the level map) and neither is a panel measurement
-hardware	partial	mem.openbus	unmapped reads return the last byte on the bus; not compared with an oracle
-hardware	partial	dma.stall	the CPU stalls 1 clock per LCD DMA byte; MAME 0.289 shows no stall for 16, 256 and 4096 bytes (6 clocks around the start write in each case); unsettled
-hardware	partial	nmi.frame	the NMI is every 65536 clocks from the notes; MAME 0.289 ties it to its 61 Hz frame (65572 to 65575 clocks apart)
-hardware	partial	snd.sq.freq snd.sq.vol	period 32*(F+1) clocks and duty 1/8 2/8 4/8 6/8 high from the notes; MAME 0.289 gives 1297 Hz for F=99 (relift 1250) and 436.6 Hz for F=287 (relift 434.0), whole-sample periods, and the opposite polarity (high 0.88 0.75 0.53 0.29); unsettled
-hardware	partial	snd.sq.len	length (L+1)*65536 clocks after the next prescaler tick from the notes; for L=2 at 436 Hz relift sounds 29 cycles and MAME 0.289 18
-hardware	partial	snd.noise.freq snd.noise.lfsr	divisor and taps (14^13, 6^5) from the notes; MAME 0.289 steps much faster (rising edges per second at frequency 10: 345 against relift 39; at frequency 0: 3906 against relift 11013 aliased); unsettled
-hardware	partial	snd.mix	levels scale 2184 per step, 15 max per side; MAME 0.289 uses 128 per step (1920 at volume 15); only the ratio is compared
-hardware	partial	adma.addr adma.len adma.ctl adma.start	the audio DMA is not compared with an oracle
+hardware	partial	lcd.greys	the levels FF/AA/55/00 are a choice: Celimli's notes give the two fields of opposite polarity that make the four tones but no panel levels; MAME 0.289 shows E0/B9/54/12 (0 of 25600 pixels differ after the level map) and neither is a panel measurement
+hardware	partial	mem.openbus	unmapped reads return the last byte on the bus; neither Horton's nor Celimli's notes describe 0x2030-0x3FFF or 0x6000-0x7FFF reads, and no oracle compared
+hardware	partial	lcd.quirk	the 0x1FE0 jump of 0x40 and its effect on the next start follow Celimli's formula, which the notes say replicates the hardware without a hardware explanation; wide step mode (X size 0xC4 and up) beyond the 0x70 step is not investigated in the notes
+hardware	partial	snd.mix	the clamp at 15 per side is from Celimli's notes; the host scale (2184 per step) is a choice, the DAC's analog output is not measured, and MAME 0.289 uses 128 per step
+hardware	partial	dma.stall	the stall clocks (1 per byte with the display off, 6 per 5 bytes with it on) are from Celimli's notes; which clock of the 6 is the display's is not given (relift takes the slot's first) and MAME 0.289 shows no stall

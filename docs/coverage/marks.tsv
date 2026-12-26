@@ -315,6 +315,8 @@ runtime/guests/supervision/machine.c	coverage	supervision/hardware	timer.count t
 runtime/guests/supervision/sound.c	coverage	supervision/hardware	snd.sq.freq snd.sq.vol snd.sq.len snd.noise.freq snd.noise.len snd.noise.ctl snd.noise.lfsr snd.mirror snd.mix
 runtime/guests/supervision/sound.c	coverage	supervision/hardware	adma.addr adma.len adma.ctl adma.start
 runtime/guests/supervision/machine.c	coverage	supervision/hardware	in.pad link.ddr link.data
+runtime/guests/supervision/machine.c	coverage	supervision/hardware	lcd.quirk lcd.latch dma.dir dma.speed irq.adma.enable timer.edge timer.zero adma.vram
+runtime/guests/supervision/sound.c	coverage	supervision/hardware	snd.sq.reload adma.halt
 runtime/chips/sid/sid.c	coverage	c64/sid	osc.accumulator osc.sync osc.ring osc.test wave.triangle wave.sawtooth wave.pulse wave.noise wave.ts wave.tp wave.sp wave.tsp wave.noise-combined env.adsr env.exponential env.delay-bug env.gate read.osc3 read.env3 read.pot read.bus filter.6581 filter.8580 filter.routing dac.6581 dac.8580 volume.dac model.select
 cpus/m68k/sail/m68008.sail	coverage	ql/hardware	cpu.68008 cpu.addr20
 runtime/guests/xbox/hal.c	coverage	xbox/kernel	1 2 3 4 9 24 45 47 49 50 358 360 365 366

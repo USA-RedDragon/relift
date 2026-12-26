@@ -1,5 +1,5 @@
 # title: Watara Supervision hardware: memory and bus, LCD controller, LCD DMA, timer and interrupts, sound, input and link port
-# source: Kevin Horton's public Supervision notes (Supervision_Tech.txt V4.00, 2011, github.com/GrenderG/supervision_reveng_notes), facts only, retrieved 2026-12-24; ids are the notes' register addresses and names
+# source: Kevin Horton's public Supervision notes (Supervision_Tech.txt V4.00, 2011, github.com/GrenderG/supervision_reveng_notes), retrieved 2026-12-24, and Osman Celimli's notes (EQU_WATARA.asm, tailchao.com/Wataroo/EQU_WATARA.asm, sha256 0e40720a441051ee48042fd7538bd67818d97fbd1e60a6c59ff104d94baefb3d), retrieved 2026-12-25, facts only; ids are the notes' register addresses and names
 # scope: Every part of the console a cartridge program can reach, as relift's runtime layer (runtime/guests/supervision) models it. The 65C02 is its own area (the mos6502 census); the cartridge image is the formats table.
 id	name	group
 mem.ram	8 KiB work RAM at 0x0000-0x1FFF	Memory and bus
@@ -11,22 +11,29 @@ lcd.ysize	0x2001 LCD_Y_Size: lines per field	LCD controller
 lcd.xscroll	0x2002 X_Scroll: byte offset and 2-pixel delay	LCD controller
 lcd.yscroll	0x2003 Y_Scroll: first VRAM line	LCD controller
 lcd.mirror	0x2004-0x2007 mirror 0x2000-0x2003	LCD controller
-lcd.scan	the line scan: 0x30 bytes per line (0x60 above X size 0xC3), wrap at 0x1FE0	LCD controller
+lcd.scan	the field fetch: START from the scrolls, 0x30 bytes per line (0x70 from X size 0xC4), the wrap rules	LCD controller
 lcd.fields	two fields per frame, odd and even bits, four grey levels	LCD controller
+lcd.quirk	a fetch reaching 0x1FE0 jumps 0x40 and moves the next line's start	LCD controller
+lcd.latch	coarse X and Y scroll taken per field, fine X per line	LCD controller
 lcd.greys	the grey level the panel shows for each 2-bit pixel	LCD controller
-lcd.enable	0x2026 bit 3: display on	LCD controller
-lcd.restart	a write to 0x2026 restarts the scan	LCD controller
+lcd.enable	0x2026 bit 3: display on from the next frame, the scan timing kept while off	LCD controller
+lcd.restart	a write to 0x2026 blanks the panel until the next frame without restarting the scan	LCD controller
 dma.src	0x2008-0x2009 LCD DMA source	LCD DMA
 dma.dst	0x200A-0x200B LCD DMA destination	LCD DMA
 dma.len	0x200C LCD DMA length in 16-byte units (0 is 4096)	LCD DMA
 dma.start	0x200D bit 7: start the LCD DMA	LCD DMA
 dma.stall	the CPU stall while the LCD DMA runs	LCD DMA
+dma.dir	0x200B bit 14 and CBUS from 0x8000: the copy direction; the VRAM cursor wraps in 8 KiB	LCD DMA
+dma.speed	1 byte per clock with the display off, 5 per 6 clocks with it on	LCD DMA
 timer.count	0x2023 timer count, down to 0	Timer and interrupts
 timer.prescale	0x2026 bit 4: timer prescaler 256 or 16384	Timer and interrupts
-irq.timer.ack	0x2024 read: acknowledge the timer IRQ	Timer and interrupts
-irq.dma.ack	0x2025 read: acknowledge the audio DMA IRQ	Timer and interrupts
+irq.timer.ack	0x2024 read or write: acknowledge the timer IRQ	Timer and interrupts
+irq.dma.ack	0x2025 read or write: acknowledge the audio DMA IRQ	Timer and interrupts
 irq.status	0x2027 IRQ status (timer bit 0, audio DMA bit 1)	Timer and interrupts
-irq.enable	0x2026 bit 1: IRQ enable	Timer and interrupts
+irq.enable	0x2026 bit 1: timer IRQ enable	Timer and interrupts
+irq.adma.enable	0x2026 bit 2: audio DMA IRQ enable	Timer and interrupts
+timer.edge	the free running prescaler: the timer counts on rising edges of bit 7 or 13, a tap change can clock it	Timer and interrupts
+timer.zero	the flag at count 0 while the tap is low, writing 0 fires at once or at the next fall	Timer and interrupts
 nmi.frame	0x2026 bit 0: the NMI every 65536 clocks	Timer and interrupts
 snd.sq.freq	0x2010-0x2011 and 0x2014-0x2015 square channel periods	Sound
 snd.sq.vol	0x2012 and 0x2016 volume and duty	Sound
@@ -36,11 +43,14 @@ snd.noise.len	0x2029 noise length	Sound
 snd.noise.ctl	0x202A noise control: LFSR length, continuous, outputs, enable	Sound
 snd.noise.lfsr	the noise LFSR taps and output bit	Sound
 snd.mirror	0x202C-0x202E mirror the square channel registers	Sound
+snd.sq.reload	square divider reload by divider writes and force writes, keeping the duty step	Sound
 snd.mix	the output levels and the stereo mix	Sound
 adma.addr	0x2018-0x2019 audio DMA address	Audio DMA
 adma.len	0x201A audio DMA length	Audio DMA
 adma.ctl	0x201B audio DMA rate, bank and outputs	Audio DMA
 adma.start	0x201C bit 7: start the audio DMA	Audio DMA
+adma.halt	0x201C write without bit 7: halt without the flag, resume where it stopped	Audio DMA
+adma.vram	audio DMA reads of VRAM give 0	Audio DMA
 in.pad	0x2020 joypad	Input
-link.ddr	0x2021 link port direction	Link port
-link.data	0x2022 link port data	Link port
+link.ddr	0x2022 link port direction (1 input)	Link port
+link.data	0x2021 link port data	Link port
