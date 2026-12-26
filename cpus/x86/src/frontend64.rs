@@ -14,7 +14,7 @@ use relift_ir::{BinOp, Block, Builder, CmpOp, FpOp, Op, Reg, RegFile, Value, Wid
 
 use crate::lift::{
     CPUID, DESC, EIP, FAULT_BASE, LOAD_IF, LOAD_SEG, RDTSC, STORE_IF, STR, STRV, lift_bytes64,
-    lift_bytes64_jaguar, order,
+    lift_bytes64_jaguar, lift_bytes64_zen2, order,
 };
 use crate::regs64 as regs;
 
@@ -104,18 +104,30 @@ impl Abi {
     }
 }
 
+/// The console CPU whose missing extensions a frontend refuses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Cpu {
+    /// Every extension a template lifts.
+    #[default]
+    Any,
+    /// The PlayStation 4's AMD Jaguar.
+    Jaguar,
+    /// The PlayStation 5's AMD Zen 2.
+    Zen2,
+}
+
 /// The x86-64 frontend, for one calling convention.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct X64 {
     abi: Abi,
-    jaguar: bool,
+    cpu: Cpu,
     ordered: bool,
 }
 
 /// The x86-64 frontend for System V guests (Linux).
 pub const X64: X64 = X64 {
     abi: Abi::SysV,
-    jaguar: false,
+    cpu: Cpu::Any,
     ordered: false,
 };
 
@@ -123,7 +135,7 @@ impl X64 {
     /// The x86-64 frontend for Windows guests.
     pub const WIN64: X64 = X64 {
         abi: Abi::Win64,
-        jaguar: false,
+        cpu: Cpu::Any,
         ordered: false,
     };
 
@@ -134,7 +146,20 @@ impl X64 {
     pub const fn jaguar() -> X64 {
         X64 {
             abi: Abi::SysV,
-            jaguar: true,
+            cpu: Cpu::Jaguar,
+            ordered: false,
+        }
+    }
+
+    /// The x86-64 frontend for the PlayStation 5's AMD Zen 2: System V
+    /// calls, and instructions of extensions Zen 2 does not have (AVX-512,
+    /// AVX-VNNI, GFNI, VAES and VPCLMULQDQ on 256 bits, MOVDIRI and later)
+    /// refused at lift time.
+    #[must_use]
+    pub const fn zen2() -> X64 {
+        X64 {
+            abi: Abi::SysV,
+            cpu: Cpu::Zen2,
             ordered: false,
         }
     }
@@ -201,10 +226,10 @@ impl Frontend for X64 {
     }
 
     fn lift(&self, bytes: &[u8], pc: u64) -> Result<Block, LiftFailure> {
-        let lifted = if self.jaguar {
-            lift_bytes64_jaguar(bytes, pc)
-        } else {
-            lift_bytes64(bytes, pc)
+        let lifted = match self.cpu {
+            Cpu::Any => lift_bytes64(bytes, pc),
+            Cpu::Jaguar => lift_bytes64_jaguar(bytes, pc),
+            Cpu::Zen2 => lift_bytes64_zen2(bytes, pc),
         };
         lifted
             .map(|l| order(l.block, self.ordered))

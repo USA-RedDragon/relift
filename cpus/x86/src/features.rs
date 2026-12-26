@@ -261,6 +261,49 @@ pub fn jaguar_refuses(h: &crate::decode::Head) -> Result<(), LiftError> {
     if refused { no } else { Ok(()) }
 }
 
+/// Refuses, for the AMD Zen 2 of the PlayStation 5 (Jaguar's extensions
+/// plus AVX2, FMA3, BMI2, ADX, SHA, RDRAND, RDSEED, RDPID, CLFLUSHOPT, CLWB
+/// and XSAVEC), an instruction of an extension Zen 2 does not have:
+/// AVX-VNNI, AVX-IFMA, AVX-NE-CONVERT, AMX, CMPccXADD, GFNI, the VEX.256
+/// forms of AES and PCLMULQDQ (VAES, VPCLMULQDQ), MOVDIRI, MOVDIR64B,
+/// ENQCMD and Key Locker. EVEX (AVX-512) is not decoded at all.
+///
+/// # Errors
+///
+/// [`LiftError::NotInProfile`] for such an instruction.
+pub fn zen2_refuses(h: &crate::decode::Head) -> Result<(), LiftError> {
+    use crate::decode::{Map, word};
+    let (map, op) = (h.map(), h.opcode());
+    let no = Err(LiftError::NotInProfile(map, op));
+    let p66 = h.word & word::OPSIZE != 0;
+    let f3 = h.word & word::REP != 0;
+    let refused = if h.vex() {
+        let wide = h.word & word::VEX_L != 0;
+        match map {
+            Map::M0f38 => {
+                matches!(
+                    op,
+                    0x49 | 0x4B | 0x50..=0x53 | 0x5C | 0x5E | 0x72 | 0xB0 | 0xB1 | 0xB4 | 0xB5
+                ) || matches!(op, 0xCF | 0xDA | 0xE0..=0xEF)
+                    || (wide && matches!(op, 0xDC..=0xDF))
+            }
+            Map::M0f3a => matches!(op, 0xCE | 0xCF | 0xDE) || (wide && op == 0x44),
+            _ => false,
+        }
+    } else {
+        match map {
+            Map::M0f38 => {
+                (op == 0xCF && p66)
+                    || matches!(op, 0xF8 | 0xF9)
+                    || (f3 && matches!(op, 0xD8..=0xDF | 0xFA | 0xFB))
+            }
+            Map::M0f3a => p66 && matches!(op, 0xCE | 0xCF),
+            _ => false,
+        }
+    };
+    if refused { no } else { Ok(()) }
+}
+
 /// Whether every form of `f` lifts.
 pub fn lifts(f: &Feature) -> bool {
     f.forms.iter().all(|b| lift_bytes(b, 0x1000).is_ok())
@@ -345,6 +388,60 @@ mod tests {
         ("clflushopt", &[0x66, 0x0F, 0xAE, 0x38]),
         ("xsavec [rax]", &[0x0F, 0xC7, 0x20]),
     ];
+
+    const ZEN2_LACKS: &[(&str, &[u8])] = &[
+        ("vpdpbusd (AVX-VNNI)", &[0xC4, 0xE2, 0x71, 0x50, 0xC2]),
+        ("vpmadd52luq (AVX-IFMA)", &[0xC4, 0xE2, 0xF1, 0xB4, 0xC2]),
+        ("tileloadd (AMX)", &[0xC4, 0xE2, 0x7B, 0x4B, 0x04, 0x08]),
+        ("cmpoxadd", &[0xC4, 0xE2, 0x71, 0xE0, 0x00]),
+        ("gf2p8mulb", &[0x66, 0x0F, 0x38, 0xCF, 0xC1]),
+        ("vgf2p8mulb xmm", &[0xC4, 0xE2, 0x71, 0xCF, 0xC2]),
+        ("gf2p8affineqb", &[0x66, 0x0F, 0x3A, 0xCE, 0xC1, 0x00]),
+        ("vaesenc ymm", &[0xC4, 0xE2, 0x75, 0xDC, 0xC2]),
+        ("vpclmulqdq ymm", &[0xC4, 0xE3, 0x75, 0x44, 0xC2, 0x00]),
+        ("movdiri", &[0x0F, 0x38, 0xF9, 0x01]),
+        ("movdir64b", &[0x66, 0x0F, 0x38, 0xF8, 0x01]),
+        ("aesenc128kl", &[0xF3, 0x0F, 0x38, 0xDC, 0x01]),
+    ];
+
+    fn zen2(bytes: &[u8]) -> Result<(), LiftError> {
+        let h = crate::decode::head_in(bytes, crate::decode::Mode::Long).expect("decodes");
+        zen2_refuses(&h)
+    }
+
+    #[test]
+    fn zen2_keeps_jaguars_extensions_and_its_own() {
+        for (name, bytes) in JAGUAR_HAS.iter().chain(JAGUAR_LACKS) {
+            if *name == "vaesenc ymm" {
+                continue;
+            }
+            assert!(zen2(bytes).is_ok(), "{name} refused");
+        }
+    }
+
+    #[test]
+    fn zen2_refuses_later_extensions() {
+        for (name, bytes) in ZEN2_LACKS {
+            assert!(
+                matches!(zen2(bytes), Err(LiftError::NotInProfile(..))),
+                "{name} accepted"
+            );
+        }
+    }
+
+    #[test]
+    fn the_zen2_frontend_refuses_at_lift_time() {
+        use relift_guest::Frontend;
+        let f = crate::X64::zen2();
+        assert!(f.lift(&[0xC5, 0xF5, 0xFE, 0xC2], 0x1000).is_ok());
+        assert!(f.lift(&[0xC4, 0xE2, 0x73, 0xF6, 0xC1], 0x1000).is_ok());
+        assert!(f.lift(&[0xC4, 0xE2, 0x75, 0xDC, 0xC2], 0x1000).is_err());
+        assert!(
+            crate::X64::jaguar()
+                .lift(&[0xC4, 0xE2, 0x73, 0xF6, 0xC1], 0x1000)
+                .is_err()
+        );
+    }
 
     fn jaguar(bytes: &[u8]) -> Result<(), LiftError> {
         let h = crate::decode::head_in(bytes, crate::decode::Mode::Long).expect("decodes");

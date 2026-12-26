@@ -95,6 +95,19 @@ pub fn lift_bytes64_jaguar(bytes: &[u8], pc: u64) -> Result<Lifted, LiftError> {
     lift_in(bytes, pc, Mode::Long)
 }
 
+/// Lifts the 64-bit instruction at `pc` for the AMD Zen 2: as
+/// [`lift_bytes64`], but an instruction of an extension Zen 2 does not have
+/// is refused (see [`crate::features::zen2_refuses`]).
+///
+/// # Errors
+///
+/// The bytes do not hold an instruction a template lifts, or one Zen 2
+/// does not have.
+pub fn lift_bytes64_zen2(bytes: &[u8], pc: u64) -> Result<Lifted, LiftError> {
+    crate::features::zen2_refuses(&head_in(bytes, Mode::Long)?)?;
+    lift_in(bytes, pc, Mode::Long)
+}
+
 /// Lifts the 32-bit instruction at `pc` as CPL 0 code of the system
 /// profile (a Pentium III): the system set's templates first, then the
 /// user set's; SSE2 and later extensions are refused.
