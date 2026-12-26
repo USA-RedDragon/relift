@@ -1,0 +1,28 @@
+# title: Classic Macintosh (68k) containers, volumes and code formats
+# source: Inside Macintosh (Files, More Macintosh Toolbox, Operating System Utilities), Macintosh Technical Notes, Mac OS Runtime Architectures (Apple, public documentation; facts only)
+# scope: The disk image and file containers, partition map, volume formats, resource fork, CODE resources, boot blocks, vers, SIZE and ROM identification read from bytes. Nothing is lifted or run.
+id	name	group
+raw	Raw 400K, 800K, 1440K block image	Containers
+dc42	Disk Copy 4.2 with data and tag checksums	Containers
+dart	DART disk image	Containers
+macbinary1	MacBinary I	Containers
+macbinary2	MacBinary II	Containers
+macbinary3	MacBinary III	Containers
+applesingle	AppleSingle	Containers
+appledouble	AppleDouble	Containers
+binhex	BinHex 4.0	Containers
+apm	Apple Partition Map	Volumes
+mfs	Macintosh File System	Volumes
+hfs	Hierarchical File System	Volumes
+hfsplus	HFS+ volume	Volumes
+rsrc.map	Resource map: types, signed ids, names	Resources
+rsrc.attrs	Resource attributes, including compressed	Resources
+rsrc.ext	Extended resource header	Resources
+code.0	CODE 0 jump table and A5 world	Code
+code.near	CODE n near model header	Code
+code.far	CODE n far model header and jump table marker	Code
+boot	Boot blocks	Structures
+vers	vers resource	Structures
+size	SIZE resource	Structures
+finfo	Finder info type and creator	Structures
+rom	ROM identification by size and checksum	Structures

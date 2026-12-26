@@ -197,6 +197,8 @@ guests/gc/guest	gc	Gekko/Broadway instructions
 guests/gc/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/jaguar/formats	-		Atari Jaguar cartridge format reader: the guest has no spec tables or runtime yet, so no area measures it
 guests/jaguar/tools	-		command line tool over the formats crate
+guests/mac68k/formats	mac68k	Disk and code formats	readers only: nothing is lifted or run yet
+guests/mac68k/tools	-		command line tool over the formats crate
 guests/ios/formats	ios	App platforms	
 guests/java/formats	java	Program formats: JAR, JAD and class files	
 guests/java/guest	java	JVM bytecode	wraps cpus/jvm

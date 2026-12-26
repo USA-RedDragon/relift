@@ -1,0 +1,23 @@
+[package]
+name = "relift-mac68k-formats"
+description = "Classic Macintosh (68k) containers and volumes: Disk Copy 4.2, DART, MacBinary, AppleSingle/Double, BinHex, Apple Partition Map, MFS and HFS, resource forks, CODE segments, boot blocks, vers and SIZE, ROM identification; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+disk-core = { workspace = true }
+dsk-apple = { workspace = true }
+fs-mac = { workspace = true }
+part-tables = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

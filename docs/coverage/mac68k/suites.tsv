@@ -1,0 +1,4 @@
+# title: Classic Macintosh (68k) conformance suites
+# source: none fetched
+# scope: No public conformance suite for the formats has been wired; tests use synthetic fixtures. No mac68k guest in relift yet.
+suite	source	license	status	runs	results	note

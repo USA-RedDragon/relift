@@ -167,6 +167,7 @@ relift-trs80-formats = { path = "guests/trs80/formats" }
 relift-samcoupe-formats = { path = "guests/samcoupe/formats" }
 relift-enterprise-formats = { path = "guests/enterprise/formats" }
 relift-jaguar-formats = { path = "guests/jaguar/formats" }
+relift-mac68k-formats = { path = "guests/mac68k/formats" }
 relift-pce-formats = { path = "guests/pce/formats" }
 relift-macppc-formats = { path = "guests/macppc/formats" }
 relift-pce-analyze = { path = "guests/pce/analyze" }
@@ -248,6 +249,10 @@ image-webp = "=0.2.5"
 nod = { version = "=2.0.0-alpha.9", default-features = false, features = ["compress-bzip2-static", "compress-lzma-static", "compress-zlib-static", "compress-zstd-static"] }
 plist = { version = "=1.11.0", default-features = false }
 cab = { version = "=0.6.0" }
+fs-mac = { version = "=0.2.10", default-features = false, features = ["hfs", "mfs", "codecs"] }
+dsk-apple = { version = "=0.2.4", default-features = false, features = ["dc42", "dart"] }
+part-tables = { version = "=0.3.1", default-features = false, features = ["apm"] }
+disk-core = { version = "=0.3.3", default-features = false, features = ["fs"] }
 png = "=0.18.1"
 read-fonts = "=0.47.0"
 roxmltree = "=0.21.3"
