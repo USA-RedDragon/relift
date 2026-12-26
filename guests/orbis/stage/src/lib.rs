@@ -178,6 +178,7 @@ fn build(
     let mut segs = Vec::new();
     let mut imports = Vec::new();
     let mut units = Vec::new();
+    let mut shaders = shaders::Shaders::default();
     for (i, p) in std::iter::once(&program)
         .chain(companions.iter())
         .enumerate()
@@ -225,6 +226,7 @@ fn build(
             row,
             Line::new().text(noun((files.len() - before) as u64, "C file")),
         );
+        shaders.discover(p, &found)?;
         drop(found);
         segs.extend(segments(p)?);
         imports.extend(p.imports.iter().cloned());
@@ -239,7 +241,7 @@ fn build(
     }
     let prog = program_c(
         &program,
-        &companions,
+        &shaders,
         &title,
         app.as_deref(),
         &segs,
@@ -340,7 +342,7 @@ fn optional(value: Option<&str>) -> String {
 
 fn program_c(
     p: &Program,
-    companions: &[Program],
+    shaders: &shaders::Shaders,
     title: &str,
     app: Option<&str>,
     segs: &[Segment],
@@ -407,7 +409,7 @@ extern int relift_info_main(void);
         c.push_str("};\n");
         "imports"
     };
-    let (kernels, count) = shaders::emit(p, companions, &mut c)?;
+    let bindings = shaders.emit(&mut c)?;
     c.push_str(
         r#"int main(int argc, char **argv)
 {
@@ -443,7 +445,7 @@ extern int relift_info_main(void);
         .units = units, .unit_count = {}, .code_lo = {lo:#x}ull, .code_hi = {hi:#x}ull,
         .argc = argc, .argv = (const char *const *)argv,
         .gfx10 = {},
-        .kernels = {kernels}, .kernel_count = {count}
+        {bindings}
     }};
     return rl_finish_main(rl_orbis_run(&program));
 }}"#,

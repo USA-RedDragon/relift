@@ -1,0 +1,203 @@
+//! Direct x64 call arguments and AGC v24 pixel variants. Only accept a
+//! lane-local sequence that overwrites every exported VGPR before use.
+
+use super::{BoxError, Inst, Isa, Lower, Options, at, reachable, word};
+use relift_gpu_amdgpu::lower::Stage;
+use std::collections::BTreeMap;
+use std::fmt::Write;
+
+type Loads<'a> = &'a [(u64, &'a [u8])];
+
+#[derive(Ord, PartialOrd, Eq, PartialEq)]
+struct Pixel {
+    code: Vec<u32>,
+    users: u32,
+    mode: u32,
+    inputs: u32,
+    colour: u32,
+    wave: u32,
+}
+
+#[derive(Default)]
+pub(super) struct Catalog(BTreeMap<Pixel, (u64, Vec<u32>)>);
+
+fn arguments(loads: Loads<'_>, ret: u64) -> Option<(u64, u64)> {
+    let d = at(loads, ret.checked_sub(19)?)?.get(..19)?;
+    if d[..3] != [0x48, 0x8d, 0x35] || d[7..10] != [0x48, 0x8d, 0x15] || d[14] != 0xe8 {
+        return None;
+    }
+    let relative =
+        |next: u64, disp: usize| next.checked_add_signed(i64::from(word(&d[disp..]) as i32));
+    Some((relative(ret - 12, 3)?, relative(ret - 5, 10)?))
+}
+
+fn table(
+    loads: Loads<'_>,
+    addr: u64,
+    h: &[u8],
+    field: usize,
+    count: usize,
+) -> Option<BTreeMap<u32, u32>> {
+    let delta = i64::from_le_bytes(h[field..field + 8].try_into().ok()?);
+    let data = at(
+        loads,
+        addr.checked_add(field as u64)?.checked_add_signed(delta)?,
+    )?
+    .get(..count * 8)?;
+    let mut regs = BTreeMap::new();
+    for pair in data.as_chunks::<8>().0 {
+        let reg = word(pair);
+        if reg != 6 && regs.insert(reg, word(&pair[4..])).is_some() {
+            return None;
+        }
+    }
+    Some(regs)
+}
+
+/// No arithmetic, lane masks, or initial VGPRs. Independent of wave
+/// width, float mode and pixel interpolation; retain all three in the key.
+fn independent(program: &[Inst], users: u32, colour: u32) -> Result<(), String> {
+    let [moves @ .., export, end] = program else {
+        return Err("missing export".into());
+    };
+    if end.name() != "S_ENDPGM"
+        || export.name() != "EXP"
+        || export.field("TGT") != Some(0)
+        || export.field("VM") != Some(1)
+        || export.field("DONE") != Some(1)
+    {
+        return Err("expected a final MRT0 export with VM and DONE".into());
+    }
+    if export.field("COMPR") != Some(0) {
+        return Err("EXP COMPR".into());
+    }
+    let mask = match colour {
+        1 => 1,
+        2 => 3,
+        3 => 9,
+        9 => 15,
+        _ => return Err("SPI_SHADER_COL_FORMAT".into()),
+    };
+    if export.field("EN") != Some(mask) {
+        return Err("EXP channel mask".into());
+    }
+    let mut defined = [false; 256];
+    for i in moves {
+        if i.name() != "V_MOV_B32" || i.raw[0] & 0xfe01_fe00 != 0x7e00_0200 {
+            return Err(format!("{} outside lane-independent moves", i.name()));
+        }
+        let src = i.raw[0] & 511;
+        if !(src < users
+            || matches!(src,128..=208 | 240..=248 | 255)
+            || src >= 256 && defined[(src - 256) as usize])
+        {
+            return Err("V_MOV_B32 reads an undefined or special register".into());
+        }
+        defined[((i.raw[0] >> 17) & 255) as usize] = true;
+    }
+    for c in 0..4 {
+        if mask >> c & 1 != 0 && !defined[((export.raw[1] >> (c * 8)) & 255) as usize] {
+            return Err("EXP reads an undefined VGPR".into());
+        }
+    }
+    Ok(())
+}
+
+impl Catalog {
+    fn add(&mut self, loads: Loads<'_>, addr: u64, pc: u64, h: &[u8]) -> Result<(), String> {
+        if h[90] != 1 {
+            return Err("NGG primitive stage".into());
+        }
+        let len = word(&h[68..]) as usize;
+        if !pc.is_multiple_of(256) || len == 0 || !len.is_multiple_of(4) {
+            return Err("unaligned entry or invalid code extent".into());
+        }
+        let data = at(loads, pc)
+            .and_then(|b| b.get(..len))
+            .ok_or("code outside file-backed load")?;
+        let sh = table(loads, addr, h, 32, usize::from(h[92])).ok_or("invalid SH table")?;
+        let ctx = table(loads, addr, h, 24, 6).ok_or("invalid context prefix")?;
+        if sh.get(&8) != Some(&0) || sh.get(&9) != Some(&0) {
+            return Err("PS program registers".into());
+        }
+        let rsrc2 = *sh.get(&11).ok_or("SPI_SHADER_PGM_RSRC2_PS")?;
+        let users = ((rsrc2 >> 1) & 31) | ((rsrc2 >> 22) & 32);
+        let inputs = *ctx.get(&0x1b4).ok_or("SPI_PS_INPUT_ADDR")?;
+        if ctx.get(&0x1b3) != Some(&inputs)
+            || ctx.get(&0x1c4) != Some(&0)
+            || !ctx.contains_key(&0x1b8)
+        {
+            return Err("PS input enable or depth export".into());
+        }
+        let colour = *ctx.get(&0x1c5).ok_or("SPI_SHADER_COL_FORMAT")?;
+        let wave = if ctx.get(&0x1b6).ok_or("SPI_PS_IN_CONTROL")? & 0x8000 != 0 {
+            32
+        } else {
+            64
+        };
+        let mode = sh.get(&10).ok_or("SPI_SHADER_PGM_RSRC1_PS")? & 0x8ff000;
+        let (code, program) = reachable(data)?;
+        independent(&program, users, colour)?;
+        let key = Pixel {
+            code,
+            users,
+            mode,
+            inputs,
+            colour,
+            wave,
+        };
+        if let std::collections::btree_map::Entry::Vacant(slot) = self.0.entry(key) {
+            let options = Options::graphics(Stage::Pixel, users, 0);
+            let spv = Isa::Gfx10_3
+                .lower(&program, &options)
+                .map_err(|e| e.to_string())?;
+            slot.insert((pc, spv));
+        }
+        Ok(())
+    }
+
+    pub(super) fn discover(&mut self, loads: Loads<'_>, found: &relift_orbis::Discovered) {
+        for f in found.layout.functions.values() {
+            for &(_, ret) in &f.calls {
+                if let Some((addr, pc)) = arguments(loads, ret)
+                    && let Some(h) = at(loads, addr).and_then(|d| d.get(..96))
+                    && &h[..8] == b"1234\x18\0\0\0"
+                    && matches!(h[90], 1 | 2)
+                    && [19, 12, 5].into_iter().all(|d| f.contains(ret - d))
+                    && let Err(e) = self.add(loads, addr, pc, h)
+                {
+                    eprintln!("warning: PS5 gfx10.3 graphics omitted: {e}");
+                }
+            }
+        }
+    }
+
+    pub(super) fn emit(&self, c: &mut String) -> Result<(&'static str, usize), BoxError> {
+        if self.0.is_empty() {
+            return Ok(("NULL", 0));
+        }
+        let mut rows = String::new();
+        for (i, (key, (source, spv))) in self.0.iter().enumerate() {
+            for (name, words) in [("ps_code", &key.code), ("ps_spv", spv)] {
+                writeln!(c, "static const uint32_t {name}{i}[] = {{")?;
+                for row in words.chunks(8) {
+                    for w in row {
+                        write!(c, "0x{w:08x},")?;
+                    }
+                    c.push('\n');
+                }
+                c.push_str("};\n");
+            }
+            writeln!(
+                rows,
+                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = 1, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull }},",
+                key.users, key.mode, key.inputs, key.colour, key.wave
+            )?;
+        }
+        writeln!(
+            c,
+            "static const rl_orbis_graphics graphics[] = {{\n{rows}}};"
+        )?;
+        Ok(("graphics", self.0.len()))
+    }
+}

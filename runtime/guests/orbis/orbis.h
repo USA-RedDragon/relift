@@ -248,6 +248,15 @@ typedef struct rl_orbis_segment {
     uint32_t prot;
 } rl_orbis_segment;
 
+/** @brief Immutable PS5 shader and its exact draw-state key. Source is diagnostic only. */
+typedef struct rl_orbis_graphics {
+    const uint32_t *code, *spv;
+    size_t code_bytes, spv_bytes;
+    /** @brief Stage 1 is pixel. Match RSRC1 bits 0x8ff000 and wave size 32 or 64. */
+    uint32_t stage, user_sgprs, rsrc1_mode, ps_input_addr, color_format, wave_size;
+    uint64_t source;
+} rl_orbis_graphics;
+
 /** @brief Everything the start needs of a lifted program. */
 typedef struct rl_orbis_program {
     /** @brief Name for reports. */
@@ -285,6 +294,9 @@ typedef struct rl_orbis_program {
     /** @brief Trusted AOT kernels and their exclusive windows, valid for the entire run. */
     const struct rl_orbis_compute *kernels;
     size_t kernel_count;
+    /** @brief Graphics variants selected by stage, code bytes and register state. */
+    const rl_orbis_graphics *graphics;
+    size_t graphics_count;
 } rl_orbis_program;
 
 /** @brief Runs a program from its entry until it exits; returns its exit status (64 and up: the start failed). */

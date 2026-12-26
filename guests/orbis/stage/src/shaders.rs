@@ -1,4 +1,4 @@
-//! PS5 compute discovery from relocated, file-backed DCBs and AGC headers. Only the build
+//! PS5 shader discovery from relocated, file-backed DCBs and AGC headers. Only the build
 //! handles guest instructions; the runtime selects immutable byte matches.
 
 use super::{BoxError, Program, elf};
@@ -7,8 +7,36 @@ use relift_gpu_amdgpu::{Decode, Inst, Isa, decode::MAX_WORDS};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
+mod graphics;
 #[cfg(test)]
 mod tests;
+
+#[derive(Default)]
+pub(super) struct Shaders {
+    compute: Catalog,
+    graphics: graphics::Catalog,
+}
+
+impl Shaders {
+    pub(super) fn discover(
+        &mut self,
+        p: &Program,
+        found: &relift_orbis::Discovered,
+    ) -> Result<(), BoxError> {
+        if p.ps5 {
+            discover(p, &mut self.compute, &mut self.graphics, found)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn emit(&self, c: &mut String) -> Result<String, BoxError> {
+        let (kernels, count) = emit(&self.compute, c)?;
+        let (graphics, n) = self.graphics.emit(c)?;
+        Ok(format!(
+            ".kernels = {kernels}, .kernel_count = {count},\n        .graphics = {graphics}, .graphics_count = {n}"
+        ))
+    }
+}
 
 fn word(data: &[u8]) -> u32 {
     u32::from_le_bytes(data[..4].try_into().unwrap())
@@ -309,7 +337,12 @@ fn referenced(p: &Program, loads: &[(u64, &[u8])], catalog: &mut Catalog) {
     }
 }
 
-fn discover(p: &Program, catalog: &mut Catalog) -> Result<(), BoxError> {
+fn discover(
+    p: &Program,
+    catalog: &mut Catalog,
+    graphics: &mut graphics::Catalog,
+    found: &relift_orbis::Discovered,
+) -> Result<(), BoxError> {
     let mut loads = Vec::new();
     for s in &p.elf.segments {
         if matches!(s.kind, elf::PT_LOAD | elf::PT_SCE_RELRO) && s.filesz != 0 {
@@ -323,6 +356,7 @@ fn discover(p: &Program, catalog: &mut Catalog) -> Result<(), BoxError> {
             loads.push((addr, data));
         }
     }
+    graphics.discover(&loads, found);
     referenced(p, &loads, catalog);
     let mut entries = BTreeSet::new();
     let mut seen = BTreeSet::new();
@@ -354,17 +388,7 @@ fn discover(p: &Program, catalog: &mut Catalog) -> Result<(), BoxError> {
     Ok(())
 }
 
-pub(super) fn emit(
-    p: &Program,
-    companions: &[Program],
-    c: &mut String,
-) -> Result<(&'static str, usize), BoxError> {
-    let mut catalog = Catalog::new();
-    if p.ps5 {
-        for image in std::iter::once(p).chain(companions) {
-            discover(image, &mut catalog)?;
-        }
-    }
+fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxError> {
     if catalog.is_empty() {
         return Ok(("NULL", 0));
     }
