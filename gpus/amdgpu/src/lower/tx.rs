@@ -983,9 +983,9 @@ fn target(p: &[Inst], starts: &[usize], len: usize, k: usize) -> Res<usize> {
     if to == len as i64 {
         return Ok(p.len());
     }
-    match starts.iter().position(|&s| s as i64 == to) {
-        Some(t) => Ok(t),
-        None => unsupported(
+    match starts.binary_search(&(to as usize)) {
+        Ok(t) => Ok(t),
+        Err(_) => unsupported(
             i,
             "branch target outside the program or inside an instruction",
         ),
@@ -997,11 +997,23 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     if o.workgroup.is_some() && (o.known_answer || o.stage != Stage::Compute) {
         return form("gfx10_3: workgroup requires runtime compute");
     }
+    let (starts, len) = layout(p);
+    let mut live = vec![o.workgroup.is_none(); p.len()];
     if o.workgroup.is_some() {
-        if p.last().map(Inst::name) != Some("S_ENDPGM") {
-            return form("gfx10_3: wave32 compute requires a final S_ENDPGM");
-        }
-        for i in p {
+        let mut todo = vec![0usize];
+        while let Some(k) = todo.pop() {
+            let Some(i) = p.get(k) else {
+                return form("gfx10_3: reachable path past end of wave32 compute");
+            };
+            if std::mem::replace(&mut live[k], true) {
+                continue;
+            }
+            if is_branch(i.name()) {
+                todo.push(target(p, &starts, len, k)?);
+            }
+            if !matches!(i.name(), "S_BRANCH" | "S_ENDPGM") {
+                todo.push(k + 1);
+            }
             if i.name() == "S_CODE_END"
                 || i.name().contains("_F64")
                 || i.name().contains("_F16")
@@ -1047,23 +1059,21 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     if o.wave64 {
         return form("gfx10_3: only wave32");
     }
-    let (starts, len) = layout(p);
     let mut leader = vec![false; p.len() + 1];
     leader[0] = true;
     for (k, i) in p.iter().enumerate() {
+        if !live[k] {
+            continue;
+        }
         let name = i.name();
         if is_branch(name) {
-            let to = target(p, &starts, len, k)?;
-            if o.workgroup.is_some() && to == p.len() {
-                return unsupported(i, "branch past end of wave32 compute");
-            }
-            leader[to] = true;
+            leader[target(p, &starts, len, k)?] = true;
         }
         if ends_block(name) {
             leader[k + 1] = true;
         }
     }
-    let firsts: Vec<usize> = (0..p.len()).filter(|&k| leader[k]).collect();
+    let firsts: Vec<usize> = (0..p.len()).filter(|&k| leader[k] && live[k]).collect();
     let block_of = |k: usize| {
         if k == p.len() {
             firsts.len()
@@ -1103,6 +1113,9 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
         let last = firsts.get(b + 1).copied().unwrap_or(p.len());
         let mut end = End::Next;
         for k in first..last {
+            if !live[k] {
+                break;
+            }
             let i = &p[k];
             let name = i.name();
             end = match name {
@@ -1183,10 +1196,11 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
                     | "S_ENDPGM"
             )
         });
-    let float_ops = p.iter().any(|i| {
+    let reachable = || p.iter().zip(&live).filter_map(|(i, &yes)| yes.then_some(i));
+    let float_ops = reachable().any(|i| {
         i.name().contains("_F32") || i.op().operands.iter().any(|arg| arg.format == "NUM_F32")
     });
-    let explicit_flush = p.iter().all(|i| {
+    let explicit_flush = reachable().all(|i| {
         matches!(
             i.name(),
             "V_MAC_F32"

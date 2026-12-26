@@ -282,6 +282,23 @@ fn runtime_wave_rejects_unsupported_modes_and_shared_state() {
 }
 
 #[test]
+fn runtime_wave_checks_only_reachable_exits() {
+    let o = relift_gpu_amdgpu::lower::Options::compute_wave(0, [1, 1, 1], 0, 0);
+    let code = [sopp(2, 1), sopp(1, 0), sopp(2, -2)].concat();
+    spirv_val(&lower_with(&code, &o).unwrap());
+    let dead = [sopp(1, 0), sopp(2, 0)].concat();
+    spirv_val(&lower_with(&dead, &o).unwrap());
+    for bad in [
+        vec![],
+        [sopp(2, 1), sopp(1, 0), sopp(5, -2)].concat(),
+        sopp(2, 0),
+        sopp(12, 0),
+    ] {
+        assert!(lower_with(&bad, &o).is_err());
+    }
+}
+
+#[test]
 fn runtime_wave_ids_and_tail_mask() {
     let code = prog(&[
         vop2(26, 3, int(2), 0),
