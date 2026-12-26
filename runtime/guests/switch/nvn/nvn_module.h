@@ -189,6 +189,12 @@ typedef struct nvn_module {
      * PixelInterlockOrderedEXT execution mode; with the lock and without the mode the draw takes the fallback.
      */
     bool interlock, interlock_native;
+    /**
+     * @brief Conservative spans with provoking-vertex inputs: the flat vec4 input locations of a fragment program, and
+     * whether it has another input than those, FragCoord and FrontFacing; a vertex program's plain vec4 outputs.
+     */
+    uint32_t span_flat, vec4_outputs;
+    bool span_flat_refused, span_frag_w;
 } nvn_module;
 
 
@@ -336,6 +342,16 @@ uint64_t nvn_module_handles_made(void);
  */
 nvn_shader_id nvn_module_wrap(VkShaderModule m);
 bool nvn_module_spans(nvn_shader_id id, bool affine, bool require_unused_depth);
+int nvn_module_span_why(nvn_shader_id id, char *out, size_t size);
+/** @brief Locations below this are the flat inputs the conservative span geometry program can carry. */
+#define NVN_SPAN_FLAT_LOCATIONS 31u
+/**
+ * @brief A fragment program the span geometry program can feed with provoking-vertex values: inputs only at flat vec4
+ * locations (set in *flat), FragCoord x and y and FrontFacing, and no depth output.
+ */
+bool nvn_module_span_flat(nvn_shader_id id, uint32_t *flat);
+/** @brief A vertex program's vec4 outputs at single locations, with no component packing. */
+uint32_t nvn_module_vec4_outputs(nvn_shader_id id);
 
 
 /**

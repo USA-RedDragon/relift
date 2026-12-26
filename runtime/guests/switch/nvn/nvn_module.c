@@ -22,7 +22,7 @@ typedef struct spv_var {
     uint8_t component;
     bool f32, vec4, vec4_ptr, one, unit_position, interpolated;
     uint32_t set, binding, location, storage, builtin;
-    bool has_set, has_binding, has_location, has_builtin, flat, word, word_ptr;
+    bool has_set, has_binding, has_location, has_builtin, flat, word, word_ptr, packed, vec4_var;
 } spv_var;
 
 uint32_t nvn_spirv_writes(const uint32_t *w, size_t n)
@@ -238,6 +238,7 @@ static bool patch_spirv(uint32_t *w, size_t n, int stage, nvn_module *m)
                             uint32_t channel = (op == 65 || op == 66) && len == 5 && j == 3 && p[4] < bound
                                                    ? v[p[4]].component : 0;
                             m->span_depth_unused &= channel == 1 || channel == 2 || channel == 4;
+                            m->span_frag_w |= channel == 4;
                         }
             }
             if (op == 15 && len >= 4)
@@ -316,6 +317,8 @@ static bool patch_spirv(uint32_t *w, size_t n, int stage, nvn_module *m)
                 x->location = w[i + 3], x->has_location = true;
             else if (w[i + 2] == 11)
                 x->builtin = w[i + 3], x->has_builtin = true;
+            else if (w[i + 2] == 31)
+                x->packed = true;
             else if (w[i + 2] == 1 && w[i + 3] == ALPHA_FUNC_SPEC)
                 m->alpha_test = true;
             else if (w[i + 2] == 1 && w[i + 3] == A2C_SPEC)
@@ -332,6 +335,7 @@ static bool patch_spirv(uint32_t *w, size_t n, int stage, nvn_module *m)
             v[w[i + 2]].component = (uint8_t)(w[i + 3] + 1);
         } else if (op == 59 && len >= 4 && w[i + 2] < bound) {
             v[w[i + 2]].storage = w[i + 3] + 1u;
+            v[w[i + 2]].vec4_var = w[i + 1] < bound && v[w[i + 1]].vec4_ptr;
             m->fixed_push |= w[i + 3] == 9;
         }
         i += len;
@@ -415,6 +419,15 @@ static bool patch_spirv(uint32_t *w, size_t n, int stage, nvn_module *m)
     for (uint32_t id = 0; id < bound; id++) {
         if (stage == 1 && v[id].storage == 2 && (!v[id].has_builtin || v[id].builtin != 17))
             m->span_incompatible = true;
+        bool plain_vec4 = v[id].has_location && v[id].vec4_var && !v[id].packed && v[id].location < 32;
+        if (stage == 1 && v[id].storage == 2 && !(v[id].has_builtin && (v[id].builtin == 15 || v[id].builtin == 17))) {
+            if (plain_vec4 && v[id].flat && v[id].location < NVN_SPAN_FLAT_LOCATIONS)
+                m->span_flat |= 1u << v[id].location;
+            else
+                m->span_flat_refused = true;
+        }
+        if (stage == 0 && v[id].storage == 4 && plain_vec4)
+            m->vec4_outputs |= 1u << v[id].location;
         if (stage == 0 && v[id].storage == 4 && v[id].has_builtin &&
             (v[id].builtin == 3 || v[id].builtin == 4 || v[id].builtin == 9 || v[id].builtin == 10))
             m->span_incompatible = true;
@@ -1423,6 +1436,44 @@ bool nvn_module_spans(nvn_shader_id id, bool affine, bool require_unused_depth)
               (!m->span_incompatible || (affine && m->stage == 1)) && (m->stage != 1 || !nvn_draw_module_writes(m));
     pthread_mutex_unlock(&g_lock);
     return ok;
+}
+
+bool nvn_module_span_flat(nvn_shader_id id, uint32_t *flat)
+{
+    VkShaderModule *h;
+    uint32_t *refs, mask;
+    pthread_mutex_lock(&g_lock);
+    nvn_module *m = slot_locked(id, &h, &refs, &mask);
+    bool ok = m && !m->external && m->stage == 1 && !m->span_flat_refused && m->span_depth_unused && !m->span_frag_w;
+    *flat = ok ? m->span_flat : 0;
+    pthread_mutex_unlock(&g_lock);
+    return ok;
+}
+
+uint32_t nvn_module_vec4_outputs(nvn_shader_id id)
+{
+    VkShaderModule *h;
+    uint32_t *refs, mask;
+    pthread_mutex_lock(&g_lock);
+    nvn_module *m = slot_locked(id, &h, &refs, &mask);
+    uint32_t outputs = m && !m->external && m->stage == 0 ? m->vec4_outputs : 0;
+    pthread_mutex_unlock(&g_lock);
+    return outputs;
+}
+
+int nvn_module_span_why(nvn_shader_id id, char *out, size_t size)
+{
+    VkShaderModule *h;
+    uint32_t *refs, mask;
+    pthread_mutex_lock(&g_lock);
+    nvn_module *m = slot_locked(id, &h, &refs, &mask);
+    int n = !m ? snprintf(out, size, "unknown")
+               : snprintf(out, size, "%.8s stage %d%s%s%s%s%s%s flat 0x%x vec4 out 0x%x", m->key, m->stage, m->external ? " external" : "",
+                          m->affine_span ? " affine" : "", m->span_depth_unused ? " depth-unused" : "",
+                          m->span_incompatible ? " incompatible" : "", m->span_flat_refused ? " not-flat" : "",
+                          m->stage == 1 && nvn_draw_module_writes(m) ? " writes" : "", m->span_flat, m->vec4_outputs);
+    pthread_mutex_unlock(&g_lock);
+    return n;
 }
 
 bool nvn_module_key(nvn_shader_id id, char key[65])

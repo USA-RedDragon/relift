@@ -427,7 +427,10 @@ typedef struct fixed_push {
          * PUSH_FIRST_TASKS (draw_mesh_gpu); 0 for every other draw.
          */
         uint64_t first_tasks;
-        float raster_viewport[4];
+        struct {
+            float raster_viewport[4];
+            int32_t raster_clip[4];
+        };
         /**
          * @brief A geometry program run as compute (gscomp.rs), whose push words from offset 32 are not a mesh
          * program's: the device addresses of the vertex pass's records (PUSH_GS_RECORDS), of the primitive vertex
@@ -456,6 +459,7 @@ typedef struct fixed_push {
     nvn_vertex_range vertex_ranges[VERTEX_PULL_SLOTS];
 } fixed_push;
 _Static_assert(offsetof(fixed_push, raster_viewport) == 32, "conservative raster viewport");
+_Static_assert(offsetof(fixed_push, raster_clip) == 48, "conservative raster clip rectangle");
 _Static_assert(offsetof(fixed_push, gs_out) == 56, "PUSH_GS_OUT");
 _Static_assert(offsetof(fixed_push, word_mask) == 64, "PUSH_WORD_MASK");
 _Static_assert(offsetof(fixed_push, word_window) == 72, "PUSH_WORD_WINDOW");
@@ -3548,6 +3552,14 @@ static void apply_dynamic_state(replay *r, VkRect2D area, const nvn_pipe_key *k,
         nvn_motion_native_scale(vp, sc, count);
     else if (!full_viewport && !nvn_subpixel_active(k))
         nvn_motion_jitter_viewports(st, vp, count, k->depth_test);
+    if (nvn_subpixel_flat(k)) {
+        int32_t clip[4];
+        nvn_subpixel_clip(&vp[0], sc[0], area.extent, clip);
+        vp[0].x = (float)clip[0];
+        vp[0].y = (float)clip[1];
+        vp[0].width = clip[2] > clip[0] ? (float)(clip[2] - clip[0]) : 1.0f;
+        vp[0].height = clip[3] > clip[1] ? (float)(clip[3] - clip[1]) : 1.0f;
+    }
     if (!native && !nvn_vk_range_worker())
         nvn_ssaa_viewports(vp, sc, count);
     if (full_viewport) {
@@ -5572,8 +5584,12 @@ static int draw_record_one(replay *r, uint32_t mode, bool indexed, uint32_t ityp
         if (nvn_motion_native_area(&guest))
             return nvn_vk_stop(r, "conservative spans require an unscaled render target");
         nvn_draw_viewports(st, area, modes.origin, vp, clips);
-        if (vp[0].x != 0 || vp[0].width != area.extent.width || fabsf(vp[0].height) != area.extent.height ||
-            vp[0].y != (vp[0].height < 0 ? area.extent.height : 0) || area.extent.width > 16384 || area.extent.height > 2048)
+        if ((rc = nvn_subpixel_area(r, &k, area.extent, &vp[0], clips[0], fp.raster_clip)) != RL_OK)
+            return rc;
+        if (!nvn_subpixel_flat(&k) &&
+            (vp[0].x != 0 || vp[0].width != area.extent.width || fabsf(vp[0].height) != area.extent.height ||
+             vp[0].y != (vp[0].height < 0 ? area.extent.height : 0) || area.extent.width > 16384 ||
+             area.extent.height > 2048))
             return nvn_vk_stop(r, "conservative spans require a full viewport up to 16384 x 2048");
         if (nvn_subpixel_affine(&k) && area.extent.height > 1024)
             return nvn_vk_stop(r, "conservative interpolated spans require a viewport height up to 1024");

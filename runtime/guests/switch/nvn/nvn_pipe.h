@@ -141,7 +141,23 @@ static inline bool nvn_subpixel_affine(const nvn_pipe_key *k)
 {
     return nvn_subpixel_active(k) && (k->spec[2][3] & 2u);
 }
-VkShaderModule nvn_subpixel_shader(bool affine);
+static inline bool nvn_subpixel_flat(const nvn_pipe_key *k)
+{
+    return nvn_subpixel_active(k) && (k->spec[2][3] & 8u);
+}
+/**
+ * @brief The pixels a draw through viewport vp can touch, as Maxwell's viewport clip rectangle (the NVN driver writes
+ * floor of the viewport's low edges and ceiling of its high edges), within the scissor and the render area: x0, y0, x1,
+ * y1 with x1 and y1 exclusive, all 0 when empty.
+ */
+void nvn_subpixel_clip(const VkViewport *vp, VkRect2D scissor, VkExtent2D area, int32_t out[4]);
+/**
+ * @brief Checks a span draw of k against its viewport vp and render area and fills clip (nvn_subpixel_clip): a draw
+ * with flat inputs takes any viewport; the others need one that fills the area. Stops naming what fails.
+ */
+int nvn_subpixel_area(replay *r, const nvn_pipe_key *k, VkExtent2D area, const VkViewport *vp, VkRect2D scissor,
+                      int32_t clip[4]);
+VkShaderModule nvn_subpixel_shader(const nvn_pipe_key *k);
 void nvn_draw_push_fixed(const void *data, uint32_t bytes);
 /** @brief Emit the validated dynamic width into the current command buffer. */
 void nvn_draw_line_width(const nvn_gfx *st);

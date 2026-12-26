@@ -846,7 +846,7 @@ static bool fill_state(state *s, const nvn_pipe_key *k)
         }
     s->ns = 0;
     if (nvn_subpixel_active(k)) {
-        s->spans = nvn_subpixel_shader(nvn_subpixel_affine(k));
+        s->spans = nvn_subpixel_shader(k);
         if (!s->spans) {
             release_modules(s);
             return false;
