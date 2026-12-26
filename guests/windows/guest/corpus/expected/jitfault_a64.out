@@ -1,0 +1,4 @@
+read: 5, null: 77, faults 1 at +8, kind 0, address 0, x19 1234
+second: 77, faults 2, address 8
+flags: 66, faults 3 at +54, nzcv 9, x0 0, x2 80000000
+exit 0
