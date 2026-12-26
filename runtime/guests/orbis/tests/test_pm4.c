@@ -185,6 +185,40 @@ TEST(pm4_chained_buffers_jump_in_place_and_a_self_chain_stops)
     rl_orbis_pm4_free(p);
 }
 
+TEST(pm4_gfx10_direct_draws_validate_before_callbacks)
+{
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(p != NULL);
+    uint32_t words[] = { hdr(0x2F, 1), 7, hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 6, 2 };
+    memcpy(g_mem, words, sizeof words);
+    CHECK(rl_orbis_pm4_run(p, BASE, 5));
+    CHECK_EQ(rl_orbis_pm4_reg(p, 0xC24D), 7);
+    CHECK_EQ(s.draws, 1);
+    const struct {
+        uint32_t w[6];
+        const char *reason;
+    } bad[] = {
+        { { hdr(0x2F, 2), 8, 0 }, "NUM_INSTANCES" },
+        { { hdr(0x2F, 1) | 1, 8 }, "NUM_INSTANCES" },
+        { { hdr(RL_PM4_DRAW_INDEX_AUTO, 2) | 1, 3, 2 }, "predicate" },
+        { { hdr(RL_PM4_DRAW_INDEX_AUTO, 3), 3, 2, 0 }, "DRAW_INDEX_AUTO" },
+        { { hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 0 }, "SOURCE_SELECT" },
+        { { hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 66 }, "USE_OPAQUE" },
+        { { hdr(RL_PM4_DRAW_INDEX_2, 5), 3, 0, 0x10000, 3, 0 }, "INDEX_BASE_HI" },
+        { { hdr(RL_PM4_DRAW_INDEX_2, 5), 3, 0, 0, 4, 0 }, "MAX_SIZE" },
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        memcpy(g_mem, bad[i].w, sizeof bad[i].w);
+        CHECK(!rl_orbis_pm4_run(p, BASE, 6));
+        CHECK(strstr(p->error, bad[i].reason) != NULL);
+        CHECK(strstr(p->error, "at 0x10000") != NULL);
+        CHECK_EQ(rl_orbis_pm4_reg(p, 0xC24D), 7);
+        CHECK_EQ(s.draws, 1);
+    }
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_draws_and_dispatches_reach_the_callbacks_with_the_registers)
 {
     memset(g_mem, 0, sizeof g_mem);

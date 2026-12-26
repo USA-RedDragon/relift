@@ -78,6 +78,40 @@ static bool write_data(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     return rl_orbis_pm4_write_data(p, k, (15u << 8) | (1u << 16) | (1u << 20) | (3u << 25));
 }
 
+/** @brief Direct ME draws only. Register fields follow Mesa gfx103.json
+ * (MIT, facts only); sid.h and radv_cmd_buffer.c specify NUM_INSTANCES. */
+static bool num_instances(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    if (k->count != 1 || (k->header & 0xFF))
+        return rl_orbis_pm4_fail(p, k, "NUM_INSTANCES with %" PRIu32 " dwords and control %#x", k->count, k->header & 0xFF);
+    return rl_orbis_pm4_set(p, RL_PM4_UCONFIG, 0xC24D, k->body, 1);
+}
+
+static bool direct_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    bool indexed = k->opcode == RL_PM4_DRAW_INDEX_2;
+    const char *name = indexed ? "DRAW_INDEX_2" : "DRAW_INDEX_AUTO";
+    if (k->count != (indexed ? 5u : 2u))
+        return rl_orbis_pm4_fail(p, k, "%s with %" PRIu32 " dwords", name, k->count);
+    if (k->header & 0xFF)
+        return rl_orbis_pm4_fail(p, k, "%s unsupported %s", name, k->predicate ? "predicate" : k->compute ? "shader type" : "header control");
+    uint32_t init = k->body[k->count - 1];
+    if ((init & 3) != (indexed ? 0u : 2u))
+        return rl_orbis_pm4_fail(p, k, "%s VGT_DRAW_INITIATOR.SOURCE_SELECT %u", name, init & 3);
+    if (init & ~3u) {
+        const char *field = init & 12 ? "MAJOR_MODE" : init & 16 ? "SPRITE_EN_R6XX" : init & 32 ? "NOT_EOP" :
+                            init & 64 ? "USE_OPAQUE" : init >> 29 ? "REG_RT_INDEX" : "reserved";
+        return rl_orbis_pm4_fail(p, k, "%s VGT_DRAW_INITIATOR.%s (%#x)", name, field, init);
+    }
+    if (!indexed)
+        return rl_orbis_pm4_draw_index_auto(p, k);
+    if (k->body[2] >> 16)
+        return rl_orbis_pm4_fail(p, k, "DRAW_INDEX_2 unsupported INDEX_BASE_HI %#x", k->body[2]);
+    if (k->body[3] > k->body[0])
+        return rl_orbis_pm4_fail(p, k, "DRAW_INDEX_2 count %u exceeds MAX_SIZE %u", k->body[3], k->body[0]);
+    return rl_orbis_pm4_draw_index_2(p, k);
+}
+
 const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
     .name = "gfx10.3",
     .ranges = {
@@ -90,8 +124,9 @@ const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
         [RL_PM4_SET_BASE] = rl_orbis_pm4_set_base,
         [RL_PM4_DISPATCH_DIRECT] = rl_orbis_pm4_dispatch_direct,
         [RL_PM4_DISPATCH_INDIRECT] = rl_orbis_pm4_dispatch_indirect,
-        [RL_PM4_DRAW_INDEX_2] = rl_orbis_pm4_draw_index_2,
-        [RL_PM4_DRAW_INDEX_AUTO] = rl_orbis_pm4_draw_index_auto,
+        [RL_PM4_DRAW_INDEX_2] = direct_draw,
+        [RL_PM4_DRAW_INDEX_AUTO] = direct_draw,
+        [0x2F] = num_instances,
         [RL_PM4_WRITE_DATA] = write_data,
         [RL_PM4_INDIRECT_BUFFER] = rl_orbis_pm4_indirect_buffer,
         [RELEASE_MEM] = release_mem,
