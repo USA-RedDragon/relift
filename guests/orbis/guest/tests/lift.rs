@@ -1,4 +1,4 @@
-use relift_orbis::{LOAD_BASE, Program, discover, lift};
+use relift_orbis::{LOAD_BASE, Program, discover, lift, lift_ordered};
 use relift_orbis_formats::elf::ET_SCE_DYNEXEC;
 use relift_orbis_formats::nid::nid;
 use relift_orbis_formats::synth::{self, BASE, ExportSpec, ImportSpec, Spec};
@@ -79,6 +79,30 @@ fn lifting_emits_c() {
     let l = lift(&program());
     assert_eq!(l.found.instructions, 5);
     assert!(!l.output.files.is_empty());
+}
+
+fn c_of(l: &relift_orbis::Lifted) -> String {
+    l.output.files.iter().map(|f| f.text.as_str()).collect()
+}
+
+/// Ordered, a guest store (`mov [rax], ecx`) lowers to a release store and a
+/// load (`mov edx, [rax]`) to an acquire load, on the Jaguar profile too;
+/// unordered, neither appears and the C is the plain lift's.
+#[test]
+fn an_ordered_lift_stores_release_and_loads_acquire() {
+    let mut s = spec();
+    s.code[0x38..0x3d].copy_from_slice(&[0x89, 0x08, 0x8B, 0x10, 0xC3]);
+    s.exports[0].funcs.push(("mem".into(), 0x38));
+    let p = Program::parse(&synth::build(&s)).expect("program");
+    let on = c_of(&lift_ordered(&p, true));
+    assert!(on.contains("rl_stlr("), "{on}");
+    assert!(on.contains("rl_ldapr("), "{on}");
+    let off = c_of(&lift_ordered(&p, false));
+    assert!(
+        !off.contains("rl_stlr(") && !off.contains("rl_ldapr("),
+        "{off}"
+    );
+    assert_eq!(off, c_of(&lift(&p)));
 }
 
 #[test]

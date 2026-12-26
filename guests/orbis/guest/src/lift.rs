@@ -19,9 +19,11 @@ use relift_ir::{BinOp, Block, Flow, Next, Op, Value};
 
 use crate::program::{Import, Program};
 
-/// The frontend every lift goes through: x86-64 for the PS4's AMD Jaguar.
-pub fn frontend() -> X64 {
-    X64::jaguar()
+/// The frontend every lift goes through: x86-64 for the PS4's AMD Jaguar,
+/// its memory accesses x86-TSO ordered when `ordered`, for a weakly
+/// ordered host ([`relift_cpu_x86::lift::tso`]).
+pub fn frontend(ordered: bool) -> X64 {
+    X64::jaguar().ordered(ordered)
 }
 
 /// An instruction that did not lift.
@@ -109,7 +111,12 @@ fn slot_target(b: &Block, slots: &BTreeSet<u64>) -> Option<u64> {
 
 /// Runs discovery over `p`.
 pub fn discover(p: &Program) -> Discovered {
-    let fe = frontend();
+    discover_ordered(p, false)
+}
+
+/// Runs discovery over `p`, its blocks x86-TSO ordered when `ordered`.
+pub fn discover_ordered(p: &Program, ordered: bool) -> Discovered {
+    let fe = frontend(ordered);
     let mut roots = p.named_roots();
     let mut known: BTreeSet<u64> = roots.iter().map(|r| r.addr).collect();
     for &a in &p.unwind_roots() {
@@ -210,8 +217,14 @@ fn host_name(entry: u64) -> String {
 
 /// Discovers and emits `p` as C.
 pub fn lift(p: &Program) -> Lifted {
-    let fe = frontend();
-    let found = discover(p);
+    lift_ordered(p, false)
+}
+
+/// Discovers and emits `p` as C, its memory accesses x86-TSO ordered when
+/// `ordered`.
+pub fn lift_ordered(p: &Program, ordered: bool) -> Lifted {
+    let fe = frontend(ordered);
+    let found = discover_ordered(p, ordered);
     let funcs: Vec<relift_emit::Function<'_>> = found
         .analysis
         .functions
