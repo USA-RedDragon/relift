@@ -59,7 +59,7 @@
     {
       "description": "Rust itself is pinned through the rust-cross image's tags (above), never on its own: a Rust pin ahead of the image fails every cross job.",
       "matchManagers": [
-        "cargo"
+        "rust-toolchain"
       ],
       "matchDepTypes": [
         "toolchain"
