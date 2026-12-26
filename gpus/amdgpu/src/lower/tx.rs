@@ -744,16 +744,15 @@ impl Tx {
     /// The condition of a conditional branch.
     fn branch_cond(&mut self, i: &Inst) -> Res<u32> {
         let name = i.name();
-        let (reg, zero) = match name {
-            "S_CBRANCH_SCC0" => (KAT_SCC, true),
-            "S_CBRANCH_SCC1" => (KAT_SCC, false),
-            "S_CBRANCH_VCCZ" => (KAT_SGPR + VCC_LO, true),
-            "S_CBRANCH_VCCNZ" => (KAT_SGPR + VCC_LO, false),
-            "S_CBRANCH_EXECZ" => (KAT_SGPR + EXEC_LO, true),
-            "S_CBRANCH_EXECNZ" => (KAT_SGPR + EXEC_LO, false),
+        let (v, zero) = match name {
+            "S_CBRANCH_SCC0" => (self.scc(), true),
+            "S_CBRANCH_SCC1" => (self.scc(), false),
+            "S_CBRANCH_VCCZ" => (self.sreg(VCC_LO), true),
+            "S_CBRANCH_VCCNZ" => (self.sreg(VCC_LO), false),
+            "S_CBRANCH_EXECZ" => (self.sreg(EXEC_LO), true),
+            "S_CBRANCH_EXECNZ" => (self.sreg(EXEC_LO), false),
             _ => return unsupported(i, "branch"),
         };
-        let v = self.load_word(reg);
         let o = if zero { op::I_EQUAL } else { op::I_NOT_EQUAL };
         Ok(self.testk(o, v, 0))
     }
@@ -923,7 +922,9 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
                     if i.field("SADDR").is_some_and(|s| {
                         s == NULL || (s.is_multiple_of(2) && s + 1 < o.user_sgprs)
                     }) => {}
-                "S_WAITCNT" => (),
+                "S_WAITCNT" | "S_ENDPGM" => (),
+                "S_BRANCH" | "S_CBRANCH_EXECZ" | "S_CBRANCH_EXECNZ"
+                    if i.field("SIMM16").is_some_and(|d| d < 0x8000) => {}
                 _ => return unsupported(i, "single-work-item compute"),
             }
         }

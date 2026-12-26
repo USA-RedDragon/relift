@@ -60,12 +60,36 @@ static bool agc_write(uint64_t addr, const void *src, size_t n)
     return accessible(addr, n, RL_VM_W) && rl_orbis_write(addr, src, n);
 }
 
+static _Noreturn void shader_miss(const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
+{
+    uint64_t pc = ((uint64_t)rl_orbis_pm4_reg(p, 0x2e0d) << 40) | ((uint64_t)rl_orbis_pm4_reg(p, 0x2e0c) << 8);
+    size_t bytes = 0;
+    for (size_t i = 0; g_agc->kernels && i < g_agc->kernel_count; i++) {
+        const rl_orbis_compute *k = &g_agc->kernels[i];
+        if (pc == k->source && k->code_bytes > bytes)
+            bytes = k->code_bytes;
+    }
+    uint64_t hash = UINT64_C(14695981039346656037);
+    size_t n = 0;
+    while (n < (bytes ? bytes : 256)) {
+        uint8_t word[4];
+        if (!p->read(pc + n, word, sizeof word))
+            break;
+        for (size_t i = 0; i < sizeof word; i++)
+            hash = (hash ^ word[i]) * UINT64_C(1099511628211);
+        n += sizeof word;
+    }
+    rl_orbis_stop("orbis-agc", "no unique supported AOT shader: compute at %#" PRIx64 ", code hash fnv1a64=%016" PRIx64
+                              " (%zu bytes%s), RSRC1=%#x RSRC2=%#x, dispatch at %#" PRIx64,
+                  pc, hash, n, !n ? ", unreadable" : n == bytes ? "" : ", prefix", rl_orbis_pm4_reg(p, 0x2e12), rl_orbis_pm4_reg(p, 0x2e13), d->addr);
+}
+
 static bool agc_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
 {
     (void)user;
     const rl_orbis_compute *kernel = rl_orbis_compute_select(g_agc->kernels, g_agc->kernel_count, p, d);
     if (!kernel)
-        rl_orbis_stop("orbis-agc", "no unique supported AOT shader for dispatch at %#" PRIx64, d->addr);
+        shader_miss(p, d);
     rl_orbis_compute bound_kernel = *kernel;
     return rl_orbis_compute_dispatch(&bound_kernel, p, d);
 }

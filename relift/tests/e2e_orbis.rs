@@ -1,5 +1,202 @@
 mod tiny;
 
+fn compute_image(first: u32, change: bool, mixed: bool) -> Vec<u8> {
+    let base = (synth::BASE * 2) as u32;
+    let mut code = Vec::new();
+    if change {
+        code.extend([0xc6, 0x04, 0x25]);
+        code.extend((base + 0x200).to_le_bytes());
+        code.push(3);
+    }
+    code.push(0xbf);
+    code.extend((base + 0x80).to_le_bytes());
+    code.extend([0xff, 0x15]);
+    code.extend((0x600 - code.len() as u32 - 4).to_le_bytes());
+    code.extend([0xbf, 1, 0, 0, 0]);
+    for (addr, value) in [(0x240, 0x76543210_u32), (0x244, 0x12345678)] {
+        code.extend([0x81, 0x3c, 0x25]);
+        code.extend((base + addr).to_le_bytes());
+        code.extend(value.to_le_bytes());
+        code.extend([0x74, 6, 0xff, 0x15]);
+        code.extend((0x608 - code.len() as u32 - 4).to_le_bytes());
+    }
+    code.extend([0xbf, 33, 0, 0, 0, 0xff, 0x15]);
+    code.extend((0x608 - code.len() as u32 - 4).to_le_bytes());
+    code.push(0xc3);
+    let words = [
+        0xc0067602,
+        0x204,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0xc0027602,
+        0x20c,
+        (base + 0x200) >> 8,
+        0,
+        0xc0027602,
+        0x212,
+        0x8f0000,
+        6,
+        0xc0037602,
+        0x240,
+        base + 0x240,
+        0,
+        0x76543210,
+        0xc0031502,
+        1,
+        1,
+        1,
+        0x8001,
+        0xc0064900,
+        0x514,
+        1 << 29,
+        base + 0x244,
+        0,
+        0x12345678,
+        0,
+        0,
+    ];
+    code.resize(0x80, 0);
+    code.extend(u64::from(base + 0x100).to_le_bytes());
+    code.extend((words.len() as u32).to_le_bytes());
+    if mixed {
+        code.resize(0x90, 0);
+        code.extend(u64::from(base + 0x280).to_le_bytes());
+        code.extend((words.len() as u32).to_le_bytes());
+    }
+    code.resize(0x100, 0);
+    code.extend(words.into_iter().flat_map(u32::to_le_bytes));
+    code.resize(0x200, 0);
+    code.extend(
+        [0xbf890001, 0xbf810000, first, 0xdc708000, 0x400, 0xbf810000]
+            .into_iter()
+            .flat_map(u32::to_le_bytes),
+    );
+    if mixed {
+        let mut unused = words;
+        unused[10] = (base + 0x500) >> 8;
+        code.resize(0x280, 0);
+        code.extend(unused.into_iter().flat_map(u32::to_le_bytes));
+        code.resize(0x500, 0);
+        code.extend(0xbf921234_u32.to_le_bytes());
+        code.extend(0xbf810000_u32.to_le_bytes());
+    }
+    code.resize(0x600, 0);
+    synth::build(&Spec {
+        code,
+        imports: [
+            (1, "libSceAgcDriver", "sceAgcDriverSubmitDcb"),
+            (2, "libkernel", "_exit"),
+        ]
+        .into_iter()
+        .map(|(id, lib, func)| ImportSpec {
+            library: lib.into(),
+            library_id: id,
+            module: lib.into(),
+            module_id: id,
+            funcs: vec![func.into()],
+        })
+        .collect(),
+        ps5_tags: true,
+        ..Spec::default()
+    })
+}
+
+#[test]
+fn gfx10_compute() {
+    let root = tiny::scratch("orbis-compute");
+    let cache = root.join("cache");
+    for (name, first, change, warning) in [
+        ("unsupported", 0xbf921234, false, "0x800200"),
+        ("changed", 0x7e080202, true, ""),
+        ("mixed", 0x7e080202, false, "0x800500"),
+        ("store", 0x7e080202, false, ""),
+    ] {
+        let project = root.join(name);
+        std::fs::create_dir_all(&project).unwrap();
+        let input = root.join("eboot.bin");
+        relift_cache::write_if_changed(&input, &compute_image(first, change, name == "mixed"))
+            .unwrap();
+        for args in [
+            vec!["import", input.to_str().unwrap()],
+            vec!["build"],
+            vec!["run"],
+        ] {
+            let mut cmd = vec!["--cache-dir", cache.to_str().unwrap(), "-j", "4"];
+            cmd.extend(&args);
+            let out = tiny::relift(&project, &cmd);
+            let text = format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            if args[0] == "build" && !warning.is_empty() {
+                eprintln!("{name}: {text}");
+                assert!(
+                    out.status.success()
+                        && text.contains("warning")
+                        && text.contains(warning)
+                        && text.contains("S_TRAP"),
+                    "{text}"
+                );
+            }
+            if args[0] == "run" && (name == "unsupported" || change) {
+                eprintln!("{name}: {text}");
+                assert!(
+                    !out.status.success()
+                        && text.contains("compute at 0x800200, code hash fnv1a64="),
+                    "{text}"
+                );
+                break;
+            }
+            if args[0] == "run" {
+                eprintln!("{text}");
+                let want = std::env::var("RELIFT_VK_DEVICE").unwrap_or_default();
+                if want.is_empty()
+                    && out.status.code() == Some(70)
+                    && let Some(reason) = text.lines().find_map(|line| {
+                        let (_, why) = line.split_once("the core's Vulkan device is off: ")?;
+                        matches!(
+                            why,
+                            "no Vulkan loader"
+                                | "no compatible Vulkan driver"
+                                | "no Vulkan physical device"
+                                | "no Vulkan physical device has the required queues"
+                                | "Orbis RDNA2 compute failed (VkResult 0)"
+                        )
+                        .then_some(why)
+                    })
+                {
+                    std::fs::remove_dir_all(&root).unwrap();
+                    relift_build::skip_test(reason);
+                    return;
+                }
+                assert_eq!(out.status.code(), Some(33), "{text}");
+                if !want.is_empty() {
+                    let device = text
+                        .lines()
+                        .find_map(|line| line.split_once("core device up on "))
+                        .and_then(|(_, rest)| rest.split_once(", queue family "))
+                        .map(|(name, _)| name)
+                        .expect("missing Vulkan device report");
+                    assert!(
+                        device
+                            .to_ascii_lowercase()
+                            .contains(&want.to_ascii_lowercase()),
+                        "expected {want}, opened {device}"
+                    );
+                }
+            } else {
+                assert!(out.status.success(), "{cmd:?}: {text}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 use relift_orbis_formats::synth::{self, ImportSpec, Spec};
 
 #[test]

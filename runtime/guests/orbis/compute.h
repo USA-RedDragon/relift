@@ -18,6 +18,13 @@ typedef struct rl_orbis_compute {
     uint32_t user_sgprs;
     uint64_t base;
     size_t bytes;
+    /** @brief AOT source address for diagnostics only. With a nonzero
+     * pointer_pair, binding 1 starts at the live user SGPR pair (index + 1)
+     * plus the first accessed displacement; bytes covers the access span.
+     */
+    uint64_t source;
+    uint32_t pointer_pair;
+    int32_t displacement;
 } rl_orbis_compute;
 
 /** @brief Register once at startup before creating the shared Vulkan device. */

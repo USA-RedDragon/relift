@@ -4447,6 +4447,7 @@ version = "0.0.0"
 dependencies = [
  "relift-cache",
  "relift-emit",
+ "relift-gpu-amdgpu",
  "relift-guest",
  "relift-info",
  "relift-input",

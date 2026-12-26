@@ -13,6 +13,7 @@ band = "2"
 [dependencies]
 relift-cache = { workspace = true }
 relift-emit = { workspace = true }
+relift-gpu-amdgpu = { workspace = true }
 relift-guest = { workspace = true }
 relift-info = { workspace = true }
 relift-input = { workspace = true }

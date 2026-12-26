@@ -402,6 +402,7 @@ TEST(orbis_gfx10_submit_dcb_import)
     memcpy(g_data + (WORDS - DATA), commands, sizeof commands);
     g_data[SHADER - DATA] ^= 1;
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "AOT shader"));
+    CHECK(strstr(out, "code hash") && strstr(out, "compute") && strstr(out, "RSRC1") && strstr(out, "RSRC2"));
     g_data[SHADER - DATA] ^= 1;
     rl_orbis_compute table[] = { kernel, kernel };
     p.kernels = table;

@@ -10,6 +10,7 @@ use relift_orbis_formats::{Container, container, elf};
 use relift_progress::{Line, Paint, noun};
 use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
 
+mod shaders;
 #[cfg(test)]
 mod tests;
 
@@ -358,6 +359,7 @@ static const rl_unit *const units[] = { &rl_unit_orbis };
         c.push_str("};\n");
         "imports"
     };
+    let (kernels, count) = shaders::emit(p, &mut c)?;
     c.push_str(
         r#"int main(int argc, char **argv)
 {
@@ -393,7 +395,7 @@ static const rl_unit *const units[] = { &rl_unit_orbis };
         .units = units, .unit_count = 1, .code_lo = {lo:#x}ull, .code_hi = {hi:#x}ull,
         .argc = argc, .argv = (const char *const *)argv,
         .gfx10 = {},
-        .kernels = NULL, .kernel_count = 0
+        .kernels = {kernels}, .kernel_count = {count}
     }};
     return rl_finish_main(rl_orbis_run(&program));
 }}"#,

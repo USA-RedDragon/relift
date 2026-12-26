@@ -311,6 +311,32 @@ fn abi(user: &[u32], base: u64) -> [u32; ABI_WORDS as usize] {
     a
 }
 
+#[test]
+fn native_branches_read_the_live_exec_mask() {
+    let options = Options::graphics(Stage::Vertex, 3, 0);
+    let code = prog(&[
+        sop1(3, EXEC_LO, int(0)),
+        sop1(3, EXEC_LO, 2),
+        sop1(3, 3, int(7)),
+        sopp(9, 1),
+        sop1(3, 3, int(5)),
+        sop1(3, EXEC_LO, int(1)),
+        vop1(1, 4, 3),
+        global(28, 0, 0, 4, 0, 0),
+    ]);
+    for mask in [0, 1] {
+        let inv = Invocation {
+            abi: abi(&[0x4000, 0, mask], 0x4000),
+            mem: vec![0],
+            inputs: vec![(builtin(1, 42), vec![0]), (builtin(1, 43), vec![0])],
+            outputs: vec![],
+        };
+        let r = run_graphics(&code, &options, &inv);
+        assert_eq!(r.abi[ABI_FAULT as usize], 0);
+        assert_eq!(r.mem, [if mask == 0 { 5 } else { 7 }]);
+    }
+}
+
 /// A single work-item uses the runtime's two-buffer ABI, not the oracle wave.
 #[test]
 fn compute_one_invocation_stores_through_user_sgprs() {
@@ -330,6 +356,11 @@ fn compute_one_invocation_stores_through_user_sgprs() {
     );
     assert!(lower_with(&prog(&[vop1(2, 1, v(0))]), &o).is_err());
     assert!(lower_with(&code, &Options::compute_one(17)).is_err());
+    let mut early = vec![0xbf89_0001, 0xbf81_0000];
+    early.extend_from_slice(&code);
+    assert!(lower_with(&early, &o).is_ok());
+    early[0] = 0xbf89_ffff;
+    assert!(lower_with(&early, &o).is_err());
     for (offset, ok) in [(4, true), (16, false)] {
         let inv = Invocation {
             abi: abi(&[base as u32 + offset, 1, 0x7654_3210], base),

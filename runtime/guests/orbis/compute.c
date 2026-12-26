@@ -236,6 +236,17 @@ bool rl_orbis_compute_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis
     const rl_orbis_compute *k = user;
     if (!registered || !matches(k, p, d) || !rl_vkdev() || k->bytes > max_storage_range)
         return false;
+    rl_orbis_compute bound = *k;
+    if (k->pointer_pair) {
+        if (k->pointer_pair >= k->user_sgprs)
+            return false;
+        uint32_t reg = USER_DATA + k->pointer_pair - 1;
+        uint64_t addr = rl_orbis_pm4_reg(p, reg) | ((uint64_t)rl_orbis_pm4_reg(p, reg + 1) << 32);
+        bound.base = addr + (uint64_t)(int64_t)k->displacement;
+        if ((k->displacement < 0 ? bound.base > addr : bound.base < addr) || bound.base % 4 || bound.base > UINT64_MAX - k->bytes)
+            return false;
+        k = &bound;
+    }
     uint32_t abi[ABI_WORDS] = { 0 };
     for (unsigned i = 0; i < k->user_sgprs; i++)
         abi[i] = rl_orbis_pm4_reg(p, USER_DATA + i);

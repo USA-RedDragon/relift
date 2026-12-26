@@ -27,6 +27,7 @@ relift-cpu-ppc = { path = "cpus/ppc" }
 relift-cpu-rsp = { path = "cpus/rsp" }
 relift-cpu-sm83 = { path = "cpus/sm83" }
 relift-gpu-flipper = { path = "gpus/flipper" }
+relift-gpu-amdgpu = { path = "gpus/amdgpu" }
 relift-gpu-nv = { path = "gpus/nv", default-features = false }
 relift-gpu-pica = { path = "gpus/pica" }
 hashbrown = { version = "=0.17.2", default-features = false }
