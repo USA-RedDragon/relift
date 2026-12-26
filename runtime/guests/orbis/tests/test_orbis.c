@@ -51,6 +51,9 @@ static const char *const g_imports[] = {
     "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent", "sceVideoOutClose", "sceVideoOutOpen",
     "sceSystemServiceGetStatus", "sceSystemServiceReceiveEvent",
     "sceAppContentAppParamGetInt", "sceAppContentInitialize",
+    "sceUserServiceGetAccessibilityChatTranscription", "sceUserServiceGetAccessibilityPressAndHoldDelay",
+    "sceUserServiceGetAccessibilityTriggerEffect", "sceUserServiceGetAccessibilityVibration",
+    "sceUserServiceGetAccessibilityZoomEnabled", "sceUserServiceGetUserName",
     "scePadInit", "scePadOpen", "scePadClose", "scePadReadState",
     "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
     "sceVideoOutGetFlipStatus", "sceVideoOutGetOutputStatus", "sceVideoOutRegisterBuffers2", "sceVideoOutSetBufferAttribute2",
@@ -183,6 +186,78 @@ TEST(orbis_user_service_reports_one_local_login)
     CHECK_EQ(words[1], 1);
     CHECK_EQ(h[3]->fn(&k), 0x80960007u);
     CHECK_EQ(h[4]->fn(&k), 0);
+}
+
+TEST(orbis_user_service_gets_the_local_profile_name)
+{
+    const rl_orbis_hle *name = rl_orbis_hle_find(table_nid("sceUserServiceGetUserName"));
+    const rl_orbis_hle *init = rl_orbis_hle_find(table_nid("sceUserServiceInitialize"));
+    CHECK(name != NULL && init != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    char out[19];
+    memset(out, 0xa5, sizeof out);
+    CHECK(rl_orbis_write(DATA, out, sizeof out));
+    rl_orbis_call k = { 0 };
+    CHECK_EQ(init->fn(&k), 0);
+    k = (rl_orbis_call){ .a = { 1, DATA + 1, 17 } };
+    CHECK_EQ(name->fn(&k), 0);
+    CHECK(rl_orbis_read(DATA, out, sizeof out));
+    CHECK_EQ((uint8_t)out[0], 0xa5u);
+    CHECK_EQ((uint8_t)out[18], 0xa5u);
+    const char expected[17] = "User1";
+    CHECK_EQ(memcmp(out + 1, expected, sizeof expected), 0);
+    k.a[0] = UINT32_MAX;
+    CHECK_EQ(name->fn(&k), 0x80960009u);
+    CHECK(rl_orbis_read(DATA, out, sizeof out));
+    CHECK_EQ(memcmp(out + 1, expected, sizeof expected), 0);
+}
+
+static void check_accessibility_default(const char *name, uint32_t value)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(table_nid(name));
+    const rl_orbis_hle *init = rl_orbis_hle_find(table_nid("sceUserServiceInitialize"));
+    CHECK(h != NULL && init != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint64_t guard = UINT64_C(0xa5a5a5a5a5a5a5a5);
+    CHECK(rl_orbis_write(DATA, &guard, sizeof guard));
+    rl_orbis_call k = { .a = { 1, DATA } };
+    CHECK_EQ(h->fn(&k), 0x80960002u);
+    CHECK_EQ(rl_orbis_ld64(DATA), guard);
+    k = (rl_orbis_call){ 0 };
+    CHECK_EQ(init->fn(&k), 0);
+    k = (rl_orbis_call){ .a = { 1, DATA } };
+    CHECK_EQ(h->fn(&k), 0);
+    CHECK_EQ(rl_orbis_ld64(DATA), UINT64_C(0xa5a5a5a500000000) | value);
+    k.a[0] = UINT32_MAX;
+    CHECK_EQ(h->fn(&k), 0x80960009u);
+    CHECK_EQ(rl_orbis_ld64(DATA), UINT64_C(0xa5a5a5a500000000) | value);
+}
+
+TEST(orbis_user_service_gets_local_accessibility_chat_transcription)
+{
+    check_accessibility_default("sceUserServiceGetAccessibilityChatTranscription", 0);
+}
+
+TEST(orbis_user_service_gets_local_accessibility_hold_delay)
+{
+    check_accessibility_default("sceUserServiceGetAccessibilityPressAndHoldDelay", 0);
+}
+
+TEST(orbis_user_service_gets_local_accessibility_trigger_effect)
+{
+    check_accessibility_default("sceUserServiceGetAccessibilityTriggerEffect", 1);
+}
+
+TEST(orbis_user_service_gets_local_accessibility_vibration)
+{
+    check_accessibility_default("sceUserServiceGetAccessibilityVibration", 1);
+}
+
+TEST(orbis_user_service_gets_local_accessibility_zoom_enabled)
+{
+    check_accessibility_default("sceUserServiceGetAccessibilityZoomEnabled", 0);
 }
 
 TEST(orbis_system_service_status_writes_the_ps5_record)

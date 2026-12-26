@@ -18,6 +18,11 @@ void rl_orbis_user_service_reset(void)
     atomic_store(&g_state, USER_STOPPED);
 }
 
+bool rl_orbis_user_service_initialized(void)
+{
+    return atomic_load(&g_state) != USER_STOPPED;
+}
+
 uint64_t h_sceUserServiceInitialize(rl_orbis_call *k)
 {
     if (k->a[0]) {

@@ -17,7 +17,7 @@ syscalls	partial	475	SCE positional read only, not raw syscall dispatch; read-on
 syscalls	partial	416	handlers run only for signals the program raises itself
 syscalls	partial	477	a shared writable file mapping is refused
 syscalls	partial	74 547 572	libkernel HLE serves CPU protection and mode-zero queries for anonymous flexible mappings only; virtual query returns the supplied name or a synthetic anonymous name, with no physical backing metadata
-libraries	partial	libSceUserService	One pre-logged-in local user: initialize, terminate, initial ID, login list and one initial login event per initialization. User names, profile and accessibility settings, additional users and live login/logout events are not implemented.
+libraries	partial	libSceUserService	One pre-logged-in local user, with startup event, fixed anonymous name in the verified 17-byte ABI, and five initial accessibility preferences. PS5 12.40 output measurements: project-oops/obSCEne de5efc406319ade18df00654025494804405a7fb (MIT OR Apache-2.0), report-20261013-172400.log lines 2967-3004, 3247-3248 and 9612-9618; PS5 13.60 accessibility lifecycle returns: orbkit-dev/orbdata 6fc5a31e6d0040c5b523c4a38c14b276bbaacb62 (Unlicense). Age restrictions, game presets, zoom follow focus, additional users and live login/logout events are not implemented.
 syscalls	partial	538 549	private FIFO objects only; priority, shared names and non-default options stop
 input	partial	pad-open	one standard local user and port; other types and users are not modeled
 input	partial	pad-read-state	latest shared-input snapshot only; no physical touch coordinates, orientation fusion, device identity or extension data

@@ -61,6 +61,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x5e5369ee3cc688faull, "sceAgcDriverSetTFRing", h_sceAgcDriverSetTFRing, "libSceAgcDriver", RL_ORBIS_HLE_PS5 },
     { 0x6121d10512e7da92ull, "_writev", h__writev, NULL, RL_ORBIS_HLE_BOTH },
     { 0x6277605ea41557b7ull, "scePadReadState", h_scePadReadState, "libScePad", RL_ORBIS_HLE_PS5 },
+    { 0x64a26dc5d82fcf08ull, "sceUserServiceGetAccessibilityPressAndHoldDelay", h_sceUserServiceGetAccessibilityPressAndHoldDelay, "libSceUserService", RL_ORBIS_HLE_PS5 },
     { 0x6716b45614154ec9ull, "sceKernelWaitSema", h_sceKernelWaitSema, NULL, RL_ORBIS_HLE_BOTH },
     { 0x678428b15b80b00dull, "pthread_once", h_pthread_once, NULL, RL_ORBIS_HLE_BOTH },
     { 0x688f8e782cfcc6b4ull, "scePthreadSelf", h_scePthreadSelf, NULL, RL_ORBIS_HLE_BOTH },
@@ -82,6 +83,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x8233fdfca433a149ull, "scePadGetControllerInformation", h_scePadGetControllerInformation, "libScePad", RL_ORBIS_HLE_PS5 },
     { 0x8324f2567f9b5cccull, "sceImeDialogTerm", h_sceImeDialogTerm, "libSceImeDialog", RL_ORBIS_HLE_PS5 },
     { 0x83e3d977686269c8ull, "scePthreadCondDestroy", h_scePthreadCondDestroy, NULL, RL_ORBIS_HLE_BOTH },
+    { 0x843fc7f3510df558ull, "sceUserServiceGetAccessibilityZoomEnabled", h_sceUserServiceGetAccessibilityZoomEnabled, "libSceUserService", RL_ORBIS_HLE_PS5 },
     { 0x86fd65ba226ba903ull, "scePadInit", h_scePadInit, "libScePad", RL_ORBIS_HLE_PS5 },
     { 0x87d09c3f7274a153ull, "pthread_join", h_pthread_join, NULL, RL_ORBIS_HLE_BOTH },
     { 0x8868ecaf5580b48dull, "pthread_rwlock_rdlock", h_pthread_rwlock_rdlock, NULL, RL_ORBIS_HLE_BOTH },
@@ -104,11 +106,13 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x9aa74da2bac1fa02ull, "scePthreadRwlockWrlock", h_scePthreadRwlockWrlock, NULL, RL_ORBIS_HLE_BOTH },
     { 0x9ec628351cb0c0d8ull, "scePthreadAttrInit", h_scePthreadAttrInit, NULL, RL_ORBIS_HLE_BOTH },
     { 0xa27358f41ca7fd6full, "scePthreadJoin", h_scePthreadJoin, NULL, RL_ORBIS_HLE_BOTH },
+    { 0xa96607385c2a0b16ull, "sceUserServiceGetAccessibilityVibration", h_sceUserServiceGetAccessibilityVibration, "libSceUserService", RL_ORBIS_HLE_PS5 },
     { 0xaca054b6046bb5b9ull, "sceVideoOutRegisterBuffers2", h_sceVideoOutRegisterBuffers2, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
     { 0xacfa3ab55f03f5b3ull, "sceSystemServiceGetStatus", h_sceSystemServiceGetStatus, "libSceSystemService", RL_ORBIS_HLE_PS5 },
     { 0xad58d1bc72745fa7ull, "sceKernelVirtualQuery", h_sceKernelVirtualQuery, NULL, RL_ORBIS_HLE_BOTH },
     { 0xad651370a7645334ull, "sceVideoOutGetEventData", h_sceVideoOutGetEventData, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
     { 0xadcad5149b105916ull, "scePthreadGetaffinity", h_scePthreadGetaffinity, NULL, RL_ORBIS_HLE_BOTH },
+    { 0xae71211ea1bfe31aull, "sceUserServiceGetAccessibilityChatTranscription", h_sceUserServiceGetAccessibilityChatTranscription, "libSceUserService", RL_ORBIS_HLE_PS5 },
     { 0xb08951bd0aac3766ull, "pthread_rwlock_wrlock", h_pthread_rwlock_wrlock, NULL, RL_ORBIS_HLE_BOTH },
     { 0xb2658492d8b2c86dull, "scePthreadMutexattrDestroy", h_scePthreadMutexattrDestroy, NULL, RL_ORBIS_HLE_BOTH },
     { 0xb35fffb84f66045cull, "sceAudioOutClose", h_sceAudioOutClose, "libSceAudioOut", RL_ORBIS_HLE_BOTH },
@@ -134,6 +138,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xd637d72d15738ac7ull, "sceKernelUsleep", h_sceKernelUsleep, NULL, RL_ORBIS_HLE_BOTH },
     { 0xd63dd2de7fed4d6eull, "sceKernelGetTscFrequency", h_sceKernelGetTscFrequency, NULL, RL_ORBIS_HLE_BOTH },
     { 0xd6d2b21bb465309aull, "scePthreadGetprio", h_scePthreadGetprio, NULL, RL_ORBIS_HLE_BOTH },
+    { 0xd71c5c3221aed9faull, "sceUserServiceGetUserName", h_sceUserServiceGetUserName, "libSceUserService", RL_ORBIS_HLE_PS5 },
     { 0xd76c0e1e4f32c1bdull, "sceKernelPollSema", h_sceKernelPollSema, NULL, RL_ORBIS_HLE_BOTH },
     { 0xd7cf31e7b258a748ull, "sceKernelCreateSema", h_sceKernelCreateSema, NULL, RL_ORBIS_HLE_BOTH },
     { 0xd8c3b2fab51fba14ull, "pthread_cond_signal", h_pthread_cond_signal, NULL, RL_ORBIS_HLE_BOTH },
@@ -165,6 +170,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xfabdeb305c08b55eull, "sceKernelPread", h_sceKernelPread, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0xfcece7d05d401518ull, "sceVideoOutDeleteFlipEvent", h_sceVideoOutDeleteFlipEvent, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
     { 0xff62115023bffcf3ull, "sceKernelReadTsc", h_sceKernelReadTsc, NULL, RL_ORBIS_HLE_BOTH },
+    { 0xff763918efbf8bbfull, "sceUserServiceGetAccessibilityTriggerEffect", h_sceUserServiceGetAccessibilityTriggerEffect, "libSceUserService", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 160;
+const size_t rl_orbis_hle_count = 166;
