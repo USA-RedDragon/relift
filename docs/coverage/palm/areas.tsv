@@ -10,7 +10,7 @@ App resources	formats	resources	*
 Bitmaps and fonts	formats	bitmaps	*
 Bitmaps and fonts	formats	fonts	*
 M68000 instructions (DragonBall)	cpu	census:cpus/m68k/census.tsv	m68000
-Kernel calls: system traps	os	-	-	Kernel calls
+Kernel calls: system traps	os	traps	*	Kernel calls
 Palm OS libraries: managers and shared libraries	os	-	-	OS libraries and frameworks
 Graphics API: Window and Bitmap managers	gpu	-	-
 Audio: Sound Manager	audio	-	-

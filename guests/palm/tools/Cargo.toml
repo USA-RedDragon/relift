@@ -1,6 +1,6 @@
 [package]
 name = "relift-palm-tools"
-description = "`relift-palmdb`: `info`, `records`, `resources`, `code`, `bitmaps` and `fonts` print a Palm OS database's header, entries, 68k app resources, bitmap families and fonts as text or JSON; `bitmap` writes one bitmap as a PNG"
+description = "`relift-palmdb`: `info`, `records`, `resources`, `code`, `bitmaps` and `fonts` print a Palm OS database's header, entries, 68k app resources, bitmap families and fonts as text or JSON; `functions` prints discovered code; `bitmap` writes one bitmap as a PNG"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,6 +14,7 @@ band = "2"
 clap = { workspace = true }
 png = { workspace = true }
 relift-cache = { workspace = true }
+relift-palm-analyze = { workspace = true }
 serde_json = { workspace = true }
 relift-palm-formats = { workspace = true }
 
@@ -22,6 +23,7 @@ workspace = true
 
 [dev-dependencies]
 relift-cache = { workspace = true }
+relift-palm-analyze = { workspace = true }
 relift-proc = { workspace = true }
 relift-palm-formats = { workspace = true }
 serde_json = { workspace = true }

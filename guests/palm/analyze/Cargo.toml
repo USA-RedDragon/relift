@@ -1,0 +1,24 @@
+[package]
+name = "relift-palm-analyze"
+description = "Build-time Palm OS code discovery: 68k code segments from code 1 and the code 0 jump table over constant values of the lifted IR (jump table calls, PC-relative switch tables, callbacks passed to system traps, library dispatch tables), trap call sites by trap word, and ARMC/armc PNOlets through relift-cpu-arm32-analyze"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lib]
+doctest = false
+
+[dependencies]
+relift-cpu-arm32-analyze = { workspace = true }
+relift-cpu-m68k = { workspace = true }
+relift-ir = { workspace = true }
+relift-palm-formats = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

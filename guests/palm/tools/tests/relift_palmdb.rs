@@ -242,3 +242,37 @@ fn pqa_info_decodes_the_icons() {
     assert_eq!(v["pqa"]["icons"]["icon"][0]["width"], 32);
     assert_eq!(v["pqa"]["icons"]["small_icon"][0]["height"], 9);
 }
+
+#[test]
+fn functions_of_synthetic_apps() {
+    let d = dir("palmdb-functions");
+    let f = put(
+        &d,
+        "patterns.prc",
+        &synth::database(&relift_palm_analyze::synth::patterns()),
+    );
+    let v = json(&tool(&d, &["functions", path(&f), "--json"]));
+    assert_eq!(v["functions"].as_array().unwrap().len(), 6);
+    assert_eq!(v["unresolved"][0]["bank"], "code 1");
+    assert!(v["summary"].as_str().unwrap().starts_with("functions 6 "));
+    let t = text(&tool(&d, &["functions", path(&f)]));
+    assert!(t.contains("trap A19F FrmSetEventHandler sites 1"), "{t}");
+    assert!(t.lines().last().unwrap().starts_with("functions 6 "), "{t}");
+    let a = put(
+        &d,
+        "native.prc",
+        &synth::database(&relift_palm_analyze::synth::arm_app()),
+    );
+    let v = json(&tool(&d, &["functions", path(&a), "--json"]));
+    let arm = |v: &serde_json::Value| {
+        v["functions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["bank"] == "ARMC 1")
+            .count()
+    };
+    assert_eq!(arm(&v), 3);
+    let v = json(&tool(&d, &["functions", path(&a), "--v4t", "--json"]));
+    assert_eq!(arm(&v), 2);
+}

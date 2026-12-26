@@ -95,6 +95,18 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Discover the code: functions by bank and offset, trap call sites
+    /// and the transfers discovery could not resolve.
+    Functions {
+        /// The database, or - for stdin.
+        file: PathBuf,
+        /// Walk ARM resources as ARMv4T instead of ARMv5TE.
+        #[arg(long)]
+        v4t: bool,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn load(file: &Path) -> Result<(Vec<u8>, Database), BoxError> {
@@ -289,7 +301,54 @@ fn main() -> ExitCode {
             let v = code(&app)?;
             if json { print_json(&v) } else { text_code(&v) }
         }
+        Command::Functions { file, v4t, json } => {
+            let (_, db) = load(&file)?;
+            let mut config = relift_palm_analyze::Config::default();
+            if v4t {
+                config.arm = relift_palm_analyze::arm::Profile::V4t;
+            }
+            let r = relift_palm_analyze::analyze(&db, config)
+                .map_err(|e| format!("{}: {e}", file.display()))?;
+            if json {
+                let mut v = r.to_json();
+                v["summary"] = Value::String(r.summary());
+                print_json(&v)
+            } else {
+                text_functions(&r)
+            }
+        }
     })
+}
+
+fn text_functions(r: &relift_palm_analyze::Report) -> Result<(), BoxError> {
+    let mut out = std::io::stdout().lock();
+    for ((bank, off), f) in &r.functions {
+        let origins: Vec<String> = f.origins.iter().map(|o| o.name()).collect();
+        let state = if f.thumb { " thumb" } else { "" };
+        writeln!(
+            out,
+            "{} {off:#06x} size {}{state} {}",
+            bank.name(),
+            f.size,
+            origins.join(",")
+        )?;
+    }
+    for t in r.trap_words() {
+        let n = r.traps.iter().filter(|s| s.trap == t).count();
+        let name = relift_palm_analyze::traps::name(t).unwrap_or("-");
+        writeln!(out, "trap {t:04X} {name} sites {n}")?;
+    }
+    for u in &r.unresolved {
+        writeln!(
+            out,
+            "unresolved {} {:#06x} {}",
+            u.bank.name(),
+            u.offset,
+            u.shape
+        )?;
+    }
+    writeln!(out, "{}", r.summary())?;
+    Ok(())
 }
 
 fn fourcc(s: &str) -> Result<FourCc, BoxError> {

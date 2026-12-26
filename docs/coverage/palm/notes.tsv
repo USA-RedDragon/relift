@@ -2,10 +2,11 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
-resources	partial	rloc ARMC armc	listed by id and size only: relocations and ARM code are read by discovery later
+resources	partial	rloc	listed by id and size only: GCC relocations are read by a later stage
 formats	partial	data0.xrefs	kept as bytes: the layout of the cross-reference sections is not public
 bitmaps	partial	flag.indirect flag.indirect-color-table	recognised and refused with a named error: a resource cannot hold the pointer these flags put in place of the bits or colour table
 bitmaps	partial	format.indexed-le	recognised and refused: the little-endian indexed layout is unpublished and the 68k OS never writes it
 bitmaps	partial	flag.for-screen flag.no-dither	read and named only: they steer the blitter, which arrives with the Window manager (stage 4)
 bitmaps	partial	family.select	the documented order for single and double density windows; 1.5x, triple and quadruple windows reuse the double-density rule, which the docs do not spell out
+traps	partial	A19F A1B0 A1D5 A1D8 A1D9 A238 A353 A3D8 A45A A45B A08C A087	discovery only: the code pointer each callback trap takes is followed (A238 only with almProcAlarmCardNo, A45B only for a 68k callback, A45A's ARM entry is each ARM resource's offset 0) and the walk ends after A08C and A087; the trap itself runs in a later stage
 fonts	partial	density.108	read like the others; no published 1.5x font to compare its scaled image size against

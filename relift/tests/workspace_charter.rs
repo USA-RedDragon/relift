@@ -140,6 +140,7 @@ const STANDALONE: &[&str] = &[
     "relift-ngp-formats",
     "relift-ngp-tools",
     "relift-diskimg",
+    "relift-palm-analyze",
     "relift-palm-formats",
     "relift-palm-tools",
     "relift-pc98-formats",
@@ -1267,6 +1268,19 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-palm-analyze",
+        why: "build-time Palm OS code discovery: 68k code segments from code 1 and the code 0 jump table over constant values of the lifted IR, trap call sites, library dispatch tables, and ARMC/armc PNOlets through relift-cpu-arm32-analyze",
+        normal: &[
+            "relift-cpu-arm32-analyze",
+            "relift-cpu-m68k",
+            "relift-ir",
+            "relift-palm-formats",
+            "serde_json",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-palm-formats",
         why: "Palm OS database files: the PDB, PRC and PQA header, attributes, record and resource lists, app info, categories, dates and the 68k app resources (code 0, data 0, pref), bitmap families and fonts; reads bytes only",
         normal: NONE,
@@ -1275,16 +1289,18 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-palm-tools",
-        why: "`relift-palmdb`: `info`, `records`, `resources`, `code`, `bitmaps` and `fonts` print a Palm OS database's header, entries, 68k app resources, bitmap families and fonts as text or JSON; `bitmap` writes one bitmap as a PNG",
+        why: "`relift-palmdb`: `info`, `records`, `resources`, `code`, `bitmaps` and `fonts` print a Palm OS database's header, entries, 68k app resources, bitmap families and fonts as text or JSON; `functions` prints discovered code; `bitmap` writes one bitmap as a PNG",
         normal: &[
             "clap",
             "png",
             "relift-cache",
+            "relift-palm-analyze",
             "relift-palm-formats",
             "serde_json",
         ],
         dev: &[
             "relift-cache",
+            "relift-palm-analyze",
             "relift-palm-formats",
             "relift-proc",
             "serde_json",

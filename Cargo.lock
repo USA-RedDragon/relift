@@ -4320,6 +4320,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-palm-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-arm32-analyze",
+ "relift-cpu-m68k",
+ "relift-ir",
+ "relift-palm-formats",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-palm-formats"
 version = "0.0.0"
 
@@ -4330,6 +4341,7 @@ dependencies = [
  "clap",
  "png",
  "relift-cache",
+ "relift-palm-analyze",
  "relift-palm-formats",
  "relift-proc",
  "serde_json",
