@@ -104,3 +104,43 @@ fn the_multicart_banks_are_units_of_their_own_given_by_bank() {
         assert!(p.contains(s), "{s}: {p}");
     }
 }
+
+#[test]
+fn banks_with_the_same_code_share_one_unit() {
+    let mut bios = vec![0xFFu8; 0x800];
+    bios[..4].copy_from_slice(&[0x1A, 0x29, 0x08, 0x02]);
+    let mut rom: Vec<u8> = [0x90u8, 0xFF]
+        .iter()
+        .copied()
+        .cycle()
+        .take(0x4_0000)
+        .collect();
+    rom[..12].copy_from_slice(&[
+        0x55, 0x2B, 0x2A, 0x28, 0x00, 0x16, 0x2A, 0x30, 0x00, 0x17, 0x2B, 0x2B,
+    ]);
+    let img = Image::new(Some(&bios), &rom, Board::Multi);
+    let r = analyze(&img, &[], Config::default());
+    assert!(r.complete(), "{:?}", r.unresolved);
+    let l = program::lift(&img, &r.code, &r.switches, [0; 32]);
+    let dirs: Vec<&str> = l.code.iter().map(|u| u.dir.as_str()).collect();
+    assert_eq!(dirs, vec!["bank0", "bank1", "code"]);
+    assert_eq!(l.code[1].sources.len(), 63);
+    assert_eq!(l.code[1].sources[0], 1);
+    let p = program::program_c(
+        &Program {
+            title: "synthetic",
+            board: Board::Multi,
+            pal: false,
+            entry: Entry::Main,
+        },
+        &l,
+    );
+    for s in [
+        "{0u, &rl_unit_channelf_bank0}",
+        "{1u, &rl_unit_channelf_bank1}",
+        "{63u, &rl_unit_channelf_bank1}",
+        "units, 2u, banked, 64u",
+    ] {
+        assert!(p.contains(s), "{s}: {p}");
+    }
+}

@@ -1,8 +1,7 @@
 //! A cartridge's code as lifted units and the program file that runs them.
 //!
-//! Each source of code (each bank as the window at `0x8000` shows it, and
-//! the fixed region at `0xC000`) is a unit of its own, with every
-//! instruction a dispatch entry. Those units are not registered with the
+//! Every instruction is a dispatch entry. Banks with identical instructions
+//! at the same addresses share a unit. Code units are not registered with the
 //! core: the program gives their entries to the runtime as `sv_code`
 //! (source, offset, function), and its dispatch picks the function of the
 //! source `sv_code_source` names at run time, so the same address in two
@@ -45,6 +44,10 @@ pub struct Unit {
     pub output: Output,
     /// Instructions lifted.
     pub instructions: usize,
+    /// The sources whose dispatch entries name this unit: its own and each
+    /// other source whose code is the same instructions at the same
+    /// addresses, so lifts to the same functions.
+    pub sources: Vec<Source>,
 }
 
 /// An instruction that did not lift.
@@ -116,6 +119,9 @@ fn raw(bytes: &[u8]) -> u64 {
         .take(3)
         .fold(0u64, |acc, b| (acc << 8) | u64::from(*b))
 }
+
+/// A source's exact instruction addresses and bytes.
+type Sig = Vec<(u16, Vec<u8>)>;
 
 type Blocks = BTreeMap<u64, (Result<Block, LiftFailure>, u64)>;
 
@@ -213,6 +219,10 @@ fn emit_unit(tag: UnitTag, fns: &[Function<'_>], image_id: [u8; 32]) -> Unit {
                     .count()
             })
             .sum(),
+        sources: match tag {
+            UnitTag::Code(s) => vec![s],
+            UnitTag::Entries => Vec::new(),
+        },
     }
 }
 
@@ -240,14 +250,18 @@ fn entries(image_id: [u8; 32]) -> Unit {
     emit_unit(UnitTag::Entries, &fns, image_id)
 }
 
-/// Lifts the instructions of `code` into one unit per source; `image_id`
+/// Lifts `code`, sharing units across exact bank matches. `image_id`
 /// identifies the image to the runtime.
 #[must_use]
 pub fn lift(code: &Code, image_id: [u8; 32]) -> Lifted {
     let fe = frontend();
     let mut by_src: BTreeMap<Source, (Blocks, Vec<(u16, usize)>)> = BTreeMap::new();
+    let mut sigs: BTreeMap<Source, Sig> = BTreeMap::new();
     let mut unlifted = Vec::new();
     for (loc, bytes) in code {
+        sigs.entry(loc.src)
+            .or_default()
+            .push((loc.addr, bytes.clone()));
         let (blocks, list) = by_src.entry(loc.src).or_default();
         lift_paths(&fe, bytes, loc.addr, blocks);
         if let Some((Err(e), _)) = blocks.get(&u64::from(loc.addr)) {
@@ -258,13 +272,18 @@ pub fn lift(code: &Code, image_id: [u8; 32]) -> Lifted {
         }
         list.push((loc.addr, bytes.len()));
     }
-    let units = by_src
-        .iter()
-        .map(|(src, (blocks, list))| {
-            let tag = UnitTag::Code(*src);
-            emit_unit(tag, &functions(tag, blocks, list), image_id)
-        })
-        .collect();
+    let mut units: Vec<Unit> = Vec::new();
+    let mut shared: BTreeMap<&Sig, usize> = BTreeMap::new();
+    for (src, (blocks, list)) in &by_src {
+        let sig = &sigs[src];
+        if let Some(&i) = shared.get(sig) {
+            units[i].sources.push(*src);
+            continue;
+        }
+        shared.insert(sig, units.len());
+        let tag = UnitTag::Code(*src);
+        units.push(emit_unit(tag, &functions(tag, blocks, list), image_id));
+    }
     Lifted {
         entries: entries(image_id),
         code: units,
@@ -307,7 +326,7 @@ pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
     );
     s.push_str("static const rl_sv_banked banked[] = {\n");
     for u in &l.code {
-        if let UnitTag::Code(src) = u.tag {
+        for &src in &u.sources {
             let _ = writeln!(s, "    {{{}, &{}}},", src_c(src), u.symbol);
         }
     }
@@ -342,7 +361,7 @@ pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
         s,
         "    rl_sv_program prog = {{ {}, rl_sv_rom, rl_sv_rom_len, units, 1u, banked, {}u }};\n    return rl_finish_main(rl_sv_main(&prog, argc, argv));\n}}\n",
         relift_guest::c_string(p.title),
-        l.code.len(),
+        l.code.iter().map(|u| u.sources.len()).sum::<usize>(),
     );
     s
 }

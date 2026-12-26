@@ -1,8 +1,8 @@
 //! A console's code as lifted units and the program file that runs them.
 //!
-//! Each source of code (the bytes no bank changes, and on the multicart
-//! each bank of its window) is a unit of its own, with every instruction a
-//! dispatch entry. The unit of the bytes no bank changes is registered
+//! Every instruction is a dispatch entry. Multicart banks with identical
+//! instructions, addresses and bank-switch fall-throughs share a unit.
+//! The unit of the bytes no bank changes is registered
 //! with the core; the bank units are not: the program gives them to the
 //! runtime as `rl_channelf_banked` (bank, unit), and its dispatch picks the
 //! function of the bank the register selects at run time, so the same
@@ -47,6 +47,10 @@ pub struct Unit {
     pub output: Output,
     /// Instructions lifted.
     pub instructions: usize,
+    /// The sources whose dispatch entries name this unit: its own and each
+    /// other source whose code is the same instructions at the same
+    /// addresses, so lifts to the same functions.
+    pub sources: Vec<Source>,
 }
 
 /// An instruction that did not lift.
@@ -123,6 +127,11 @@ fn raw(bytes: &[u8]) -> u64 {
         .fold(0u64, |acc, b| (acc << 8) | u64::from(*b))
 }
 
+/// The instructions of one source as the unit lifts them: each address,
+/// its bytes and whether its fall-through goes through dispatch. Two
+/// sources with the same list lift to the same functions.
+type Sig = Vec<(u16, Vec<u8>, bool)>;
+
 type Blocks = BTreeMap<u64, (Result<Block, LiftFailure>, u64)>;
 
 fn functions<'a>(tag: UnitTag, blocks: &'a Blocks, code: &[(u16, usize)]) -> Vec<Function<'a>> {
@@ -174,6 +183,10 @@ fn emit_unit(tag: UnitTag, board: Board, fns: &[Function<'_>], image_id: [u8; 32
         dir: unit_dir(tag),
         output,
         instructions: fns.iter().map(|f| f.insts.len()).sum(),
+        sources: match tag {
+            UnitTag::Code(s) => vec![s],
+            UnitTag::Entries => Vec::new(),
+        },
     }
 }
 
@@ -215,15 +228,19 @@ fn redispatch(block: &mut Block) {
     }
 }
 
-/// Lifts the instructions of `code` on `img`'s board into one unit per
-/// source, sending the fall-through of each of `switches` through
-/// dispatch; `image_id` identifies the image set to the runtime.
+/// Lifts `code` on `img`'s board, sharing units across exact bank matches.
+/// The fall-through of each `switches` location goes through dispatch;
+/// `image_id` identifies the image set to the runtime.
 #[must_use]
 pub fn lift(img: &Image, code: &Code, switches: &BTreeSet<Loc>, image_id: [u8; 32]) -> Lifted {
     let fe = frontend(img.board);
     let mut by_src: BTreeMap<Source, (Blocks, Vec<(u16, usize)>)> = BTreeMap::new();
+    let mut sigs: BTreeMap<Source, Sig> = BTreeMap::new();
     let mut unlifted = Vec::new();
     for (loc, bytes) in code {
+        sigs.entry(loc.src)
+            .or_default()
+            .push((loc.addr, bytes.clone(), switches.contains(loc)));
         let (blocks, list) = by_src.entry(loc.src).or_default();
         let mut r = fe.lift(bytes, u64::from(loc.addr));
         match &mut r {
@@ -237,13 +254,23 @@ pub fn lift(img: &Image, code: &Code, switches: &BTreeSet<Loc>, image_id: [u8; 3
         blocks.insert(u64::from(loc.addr), (r, raw(bytes)));
         list.push((loc.addr, bytes.len()));
     }
-    let units = by_src
-        .iter()
-        .map(|(src, (blocks, list))| {
-            let tag = UnitTag::Code(*src);
-            emit_unit(tag, img.board, &functions(tag, blocks, list), image_id)
-        })
-        .collect();
+    let mut units: Vec<Unit> = Vec::new();
+    let mut shared: BTreeMap<&Sig, usize> = BTreeMap::new();
+    for (src, (blocks, list)) in &by_src {
+        let sig = &sigs[src];
+        if let Some(&i) = shared.get(sig) {
+            units[i].sources.push(*src);
+            continue;
+        }
+        shared.insert(sig, units.len());
+        let tag = UnitTag::Code(*src);
+        units.push(emit_unit(
+            tag,
+            img.board,
+            &functions(tag, blocks, list),
+            image_id,
+        ));
+    }
     Lifted {
         entries: entries(img.board, image_id),
         code: units,
@@ -306,7 +333,7 @@ pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
     }
     s.push_str("};\nstatic const rl_channelf_banked banked[] = {\n");
     for u in &banks {
-        if let UnitTag::Code(src) = u.tag {
+        for src in &u.sources {
             let _ = writeln!(s, "    {{{src}u, &{}}},", u.symbol);
         }
     }
@@ -348,7 +375,7 @@ pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
             "CHANNELF_NTSC"
         },
         1 + fixed.len(),
-        banks.len(),
+        banks.iter().map(|u| u.sources.len()).sum::<usize>(),
     );
     s
 }

@@ -1,9 +1,9 @@
 //! A console's code as lifted units and the program file that runs them.
 //!
-//! Each source of code (the BIOS, and each cartridge page) is a unit of its
-//! own, with every instruction a dispatch entry. Those units are not
-//! registered with the core: the program gives them to the runtime as
-//! `rl_odyssey2_paged` (source, unit), and its dispatch picks the function
+//! Every instruction is a dispatch entry. Cartridge pages with identical
+//! instructions, addresses and page-switch fall-throughs share a unit.
+//! Code units are not registered with the core: the program gives them
+//! to the runtime as `rl_odyssey2_paged` (source, unit), and its dispatch picks the function
 //! of the source `o2_code_source` names at run time, so the same address in
 //! two pages runs the code of the page mapped. A direct transfer inside one
 //! unit stays in that unit, except the fall-through after an instruction
@@ -47,6 +47,10 @@ pub struct Unit {
     pub output: Output,
     /// Instructions lifted.
     pub instructions: usize,
+    /// The sources whose dispatch entries name this unit: its own and each
+    /// other source whose code is the same instructions at the same
+    /// addresses, so lifts to the same functions.
+    pub sources: Vec<Source>,
 }
 
 /// An instruction that did not lift.
@@ -122,6 +126,11 @@ fn raw(bytes: &[u8]) -> u64 {
         .fold(0u64, |acc, b| (acc << 8) | u64::from(*b))
 }
 
+/// The instructions of one source as the unit lifts them: each address,
+/// its bytes and whether its fall-through goes through dispatch. Two
+/// sources with the same list lift to the same functions.
+type Sig = Vec<(u16, Vec<u8>, bool)>;
+
 type Blocks = BTreeMap<u64, (Result<Block, LiftFailure>, u64)>;
 
 fn new_function<'a>(entry: u64, name: String) -> Function<'a> {
@@ -190,6 +199,10 @@ fn emit_unit(tag: UnitTag, fns: &[Function<'_>], image_id: [u8; 32]) -> Unit {
         dir: unit_dir(tag),
         output,
         instructions: fns.iter().map(|f| f.insts.len()).sum(),
+        sources: match tag {
+            UnitTag::Code(s) => vec![s],
+            UnitTag::Entries => Vec::new(),
+        },
     }
 }
 
@@ -217,15 +230,19 @@ fn entries(image_id: [u8; 32]) -> Unit {
     emit_unit(UnitTag::Entries, &fns, image_id)
 }
 
-/// Lifts the instructions of `code` into one unit per source, sending the
-/// fall-through of each of `switches` through dispatch; `image_id`
-/// identifies the image set to the runtime.
+/// Lifts `code`, sharing units across exact page matches. The
+/// fall-through of each `switches` location goes through dispatch;
+/// `image_id` identifies the image set to the runtime.
 #[must_use]
 pub fn lift(code: &Code, switches: &BTreeSet<Loc>, image_id: [u8; 32]) -> Lifted {
     let fe = frontend();
     let mut by_src: BTreeMap<Source, (Blocks, Vec<(u16, usize)>)> = BTreeMap::new();
+    let mut sigs: BTreeMap<Source, Sig> = BTreeMap::new();
     let mut unlifted = Vec::new();
     for (loc, bytes) in code {
+        sigs.entry(loc.src)
+            .or_default()
+            .push((loc.addr, bytes.clone(), switches.contains(loc)));
         let (blocks, list) = by_src.entry(loc.src).or_default();
         let mut r = fe.lift(bytes, u64::from(loc.addr));
         match &mut r {
@@ -239,13 +256,18 @@ pub fn lift(code: &Code, switches: &BTreeSet<Loc>, image_id: [u8; 32]) -> Lifted
         blocks.insert(u64::from(loc.addr), (r, raw(bytes)));
         list.push((loc.addr, bytes.len()));
     }
-    let units = by_src
-        .iter()
-        .map(|(src, (blocks, list))| {
-            let tag = UnitTag::Code(*src);
-            emit_unit(tag, &functions(tag, blocks, list), image_id)
-        })
-        .collect();
+    let mut units: Vec<Unit> = Vec::new();
+    let mut shared: BTreeMap<&Sig, usize> = BTreeMap::new();
+    for (src, (blocks, list)) in &by_src {
+        let sig = &sigs[src];
+        if let Some(&i) = shared.get(sig) {
+            units[i].sources.push(*src);
+            continue;
+        }
+        shared.insert(sig, units.len());
+        let tag = UnitTag::Code(*src);
+        units.push(emit_unit(tag, &functions(tag, blocks, list), image_id));
+    }
     Lifted {
         entries: entries(image_id),
         code: units,
@@ -300,7 +322,7 @@ pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
     );
     s.push_str("static const rl_odyssey2_paged paged[] = {\n");
     for u in &l.code {
-        if let UnitTag::Code(src) = u.tag {
+        for &src in &u.sources {
             let c = if src == BIOS_SOURCE {
                 "O2_SRC_BIOS".to_string()
             } else {
@@ -342,7 +364,7 @@ pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
         relift_guest::c_string(p.title),
         board_c(p.board),
         if p.pal { "O2_PAL" } else { "O2_NTSC" },
-        l.code.len(),
+        l.code.iter().map(|u| u.sources.len()).sum::<usize>(),
     );
     s
 }

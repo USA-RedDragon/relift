@@ -80,3 +80,41 @@ fn the_program_file_names_the_units_the_board_and_the_blobs() {
     assert!(rom.contains("rl_odyssey2_rom_len = 16u"));
     assert!(rom.contains("rl_odyssey2_charset"));
 }
+
+#[test]
+fn pages_with_the_same_code_share_one_unit() {
+    let mut rom = vec![0xFFu8; 0x2000];
+    rom[0x1800..0x1803].copy_from_slice(&[0x39, 0x84, 0x04]);
+    for p in 0..3 {
+        rom[p * 0x800 + 4..p * 0x800 + 6].copy_from_slice(&[0x84, 0x04]);
+    }
+    let mut bios = vec![0u8; 0x400];
+    bios[..2].copy_from_slice(&[0x84, 0x00]);
+    bios[3] = 0x93;
+    bios[7] = 0x93;
+    let img = Image::new(Some(&bios), &rom, Board::Standard);
+    let r = analyze(&img, &[], Config::default());
+    assert!(r.complete(), "{:?}", r.unresolved);
+    let l = program::lift(&r.code, &r.switches, [0; 32]);
+    let dirs: Vec<&str> = l.code.iter().map(|u| u.dir.as_str()).collect();
+    assert_eq!(dirs, vec!["page0", "page3", "bios"]);
+    assert_eq!(l.code[0].sources, vec![0, 1, 2]);
+    let p = program::program_c(
+        &Program {
+            title: "synthetic",
+            board: Board::Standard,
+            pal: false,
+            entry: Entry::Main,
+        },
+        &l,
+    );
+    for s in [
+        "{0u, &rl_unit_odyssey2_page0}",
+        "{1u, &rl_unit_odyssey2_page0}",
+        "{2u, &rl_unit_odyssey2_page0}",
+        "{3u, &rl_unit_odyssey2_page3}",
+        "paged, 5u }",
+    ] {
+        assert!(p.contains(s), "{s}: {p}");
+    }
+}
