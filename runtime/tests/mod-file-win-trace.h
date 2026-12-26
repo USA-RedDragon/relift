@@ -1,7 +1,59 @@
 #include <windows.h>
 #include <stdio.h>
+#ifdef TEST_FORCE_NT_PLAIN
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+#include <winternl.h>
+extern unsigned test_win32_ex, test_win32_plain, test_nt_ex, test_nt_plain;
+static inline NTSTATUS NTAPI force_nt_plain(HANDLE h, PIO_STATUS_BLOCK io, PVOID info, ULONG bytes,
+                                          FILE_INFORMATION_CLASS op)
+{
+    if ((int)op == 65) {
+        ++test_nt_ex;
+        return (NTSTATUS)0xc0000003;
+    }
+    assert(op == FileRenameInformation);
+    typedef NTSTATUS (NTAPI *set_fn)(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, FILE_INFORMATION_CLASS);
+    set_fn set = (set_fn)(uintptr_t)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtSetInformationFile");
+    assert(set);
+    NTSTATUS status = set(h, io, info, bytes, op);
+    if (status == 0)
+        ++test_nt_plain;
+    return status;
+}
+static inline FARPROC test_get_proc_address(HMODULE module, LPCSTR name)
+{
+    if (!strcmp(name, "NtSetInformationFile"))
+        return (FARPROC)(uintptr_t)force_nt_plain;
+    return GetProcAddress(module, name);
+}
+#define GetProcAddress test_get_proc_address
+#endif
+
+#ifdef TEST_STAGE_VISIBILITY
+void test_observe_stage(void);
+static inline BOOL test_stage_write(HANDLE h, const void *data, DWORD bytes, DWORD *wrote, OVERLAPPED *overlapped)
+{
+    BOOL ok = WriteFile(h, data, bytes, wrote, overlapped);
+    if (ok && *wrote)
+        test_observe_stage();
+    return ok;
+}
+#endif
+
 static inline BOOL traced_file_info(HANDLE h, FILE_INFO_BY_HANDLE_CLASS op, void *info, DWORD bytes)
 {
+#ifdef TEST_FORCE_NT_PLAIN
+    if ((int)op == 22 || op == FileRenameInfo) {
+        if ((int)op == 22)
+            ++test_win32_ex;
+        else
+            ++test_win32_plain;
+        SetLastError(ERROR_NOT_SUPPORTED);
+        return FALSE;
+    }
+#endif
     BOOL result = SetFileInformationByHandle(h, op, info, bytes);
     DWORD error = GetLastError();
     if ((int)op == 22 || op == FileRenameInfo)
@@ -55,8 +107,13 @@ extern unsigned write_calls;
 extern int write_stall;
 static inline BOOL bounded_write(HANDLE h, const void *data, DWORD bytes, DWORD *wrote, OVERLAPPED *overlapped)
 {
-    if (!write_base)
+    if (!write_base) {
+#ifdef TEST_STAGE_VISIBILITY
+        return test_stage_write(h, data, bytes, wrote, overlapped);
+#else
         return WriteFile(h, data, bytes, wrote, overlapped);
+#endif
+    }
     assert(data == write_base + write_total);
     assert(bytes && bytes <= 16u * 1024 * 1024);
     assert(write_total + bytes <= (size_t)MAXDWORD + 2);
@@ -80,4 +137,6 @@ static inline BOOL bounded_write(HANDLE h, const void *data, DWORD bytes, DWORD 
     return TRUE;
 }
 #define WriteFile bounded_write
+#elif defined(TEST_STAGE_VISIBILITY)
+#define WriteFile test_stage_write
 #endif

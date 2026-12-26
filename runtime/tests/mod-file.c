@@ -66,13 +66,43 @@ bool rl_file_save_path(char *out, size_t n, const char *rom, const char *suffix)
     (void)suffix;
     return snprintf(out, n, "save/mod-data") > 0;
 }
+#ifdef TEST_FORCE_NT_PLAIN
+unsigned test_win32_ex, test_win32_plain, test_nt_ex, test_nt_plain;
+#endif
+#ifdef TEST_STAGE_VISIBILITY
+static rl_mod_file_scope *observe_stage;
+void test_observe_stage(void)
+{
+    if (!observe_stage)
+        return;
+    char old[3];
+    size_t n;
+    assert(rl_mod_file_read(observe_stage, "side.bin", old, sizeof old, &n) == RL_MOD_FILE_OK);
+    assert(n == 1 && old[0] == 'a');
+    observe_stage = NULL;
+}
+#endif
 static void roundtrip(rl_mod_file_scope *s)
 {
     char b[5];
     size_t n;
     assert(rl_mod_file_read(s, "side.bin", b, sizeof b, &n) == RL_MOD_FILE_NOT_FOUND);
     for (int i = 1; i <= 2; i++) {
+#ifdef TEST_STAGE_VISIBILITY
+        if (i == 2)
+            observe_stage = s;
+#endif
+#ifdef TEST_FORCE_NT_PLAIN
+        unsigned before = test_nt_plain;
+#endif
         rl_mod_file_result rc = rl_mod_file_write(s, "side.bin", "abc", i);
+#ifdef TEST_STAGE_VISIBILITY
+        assert(!observe_stage && "the old sidecar must be read during the replacement write");
+#endif
+#ifdef TEST_FORCE_NT_PLAIN
+        assert(test_nt_plain == before + 1 && "legacy NT rename must publish the sidecar");
+        assert(test_win32_ex == test_nt_plain && test_win32_plain == test_nt_plain && test_nt_ex == test_nt_plain);
+#endif
 #ifdef RL_TEST_RENAME_TRACE
         fprintf(stderr, "publication=%s\n",rc==RL_MOD_FILE_OK?"flushed":rc==RL_MOD_FILE_COMMITTED_UNCERTAIN?"committed-uncertain":"failed");
 #endif
@@ -317,6 +347,12 @@ int main(void)
         rl_mod_file_scope_close(s);
     }
     rl_save_close(mount);
+#endif
+#ifdef TEST_STAGE_VISIBILITY
+    puts("old sidecar remained visible during each staged replacement");
+#endif
+#ifdef TEST_FORCE_NT_PLAIN
+    printf("legacy NT rename published %u times after all extended paths were rejected\n", test_nt_plain);
 #endif
     puts("mod file roundtrip passed");
 }

@@ -1,6 +1,23 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+if [ "${1:-}" = --build-windows ]; then
+    out=${2:?set an absolute output directory}
+    case $out in /*) ;; *) exit 2 ;; esac
+    mkdir -p "$out"
+    wincc=${WINCC:-x86_64-w64-mingw32-gcc}
+    set -- -DRL_STATIC_RUNTIME -Icore/include -Icore -ffunction-sections -fdata-sections -Wl,--gc-sections -static
+    "$wincc" "$@" -mcx16 -flto -O2 -Icpus/arm64/include -Icpus/arm64 -Iguests/switch -Igpuapi/vk \
+        tests/mod-file-commit.c core/mod_file.c core/mod_save.c core/datacheck.c -lwinpthread -o "$out/commit.exe"
+    for variant in ex nt-plain; do
+        flags=
+        if [ "$variant" = nt-plain ]; then flags=-DTEST_FORCE_NT_PLAIN; fi
+        "$wincc" "$@" -include tests/mod-file-win-trace.h -DRL_TEST_RENAME_TRACE -DTEST_STABLE_PARENT \
+            -DTEST_STAGE_VISIBILITY $flags tests/mod-file.c core/mod_file.c core/mod_save.c core/datacheck.c \
+            -lwinpthread -o "$out/$variant.exe"
+    done
+    exit
+fi
 scratch=$(mktemp -d "${TMPDIR:?set TMPDIR}/mod-file.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 set -- -Icore/include -Icore tests/mod-file.c core/mod_file.c core/mod_save.c core/datacheck.c \
