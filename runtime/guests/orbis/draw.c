@@ -29,6 +29,8 @@ typedef struct draw_job {
     VkDeviceMemory memory[2];
     VkImageView view[2];
     size_t depth_offset;
+    uint8_t *texels;
+    size_t texture_bytes;
     VkRenderPass pass;
     VkFramebuffer frame;
     VkShaderModule shader[2];
@@ -107,6 +109,7 @@ static void destroy(rlvk_retired *entry)
     rl_vkdev_buf_free(v, &j->staging);
     free(j->before);
     free(j->after);
+    free(j->texels);
     free(j);
 }
 
@@ -171,18 +174,21 @@ static bool target(draw_job *j, const rl_orbis_pm4_draw *d)
     return !rl_vkdev_result(j->CreateFramebuffer(j->device, &frame, NULL, &j->frame));
 }
 
-/** @brief The bitwise stages declare binding one but never access guest memory. */
+/** @brief Binding one is either the private texture snapshot or an unused placeholder. */
 static bool bind_stages(draw_job *j, const uint32_t abi[2][36])
 {
     const rlvk_dev *v = j->v;
     rlvk_handle dev = v->device;
     const uint32_t empty = 0;
     for (unsigned i = 0; i < 3; i++) {
-        size_t n = i == 2 ? sizeof empty : sizeof abi[i];
+        size_t n = i == 2 ? (j->texels ? j->texture_bytes : sizeof empty) : sizeof abi[i];
         rlvk_buf *b = &j->storage[i];
         if (!rl_vkdev_buf_make(v, b, n, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true))
             return false;
-        memcpy(b->map, i == 2 ? &empty : abi[i], n);
+        if (i == 2 && j->texels)
+            memcpy(b->map, j->texels, n);
+        else
+            memcpy(b->map, i == 2 ? &empty : abi[i], n);
         if (!b->coherent) {
             rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE, .memory = b->memory, .size = UINT64_MAX };
             if (rl_vkdev_result(v->vkFlushMappedMemoryRanges(dev, 1, &range)))
@@ -441,6 +447,58 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
            !rl_vkdev_result(v->vkCreateFence(v->device, &fi, NULL, &j->fence));
 }
 
+static bool overlaps(const rl_orbis_attachment *a, const rl_orbis_attachment *b)
+{
+    return a->address < b->address + (uint64_t)b->pitch * b->storage_rows &&
+           b->address < a->address + (uint64_t)a->pitch * a->storage_rows;
+}
+
+/** @brief GFX10.3 direct T# and S# in PS user data. See Mesa gfx10-rsrc.json,
+ * ac_descriptors.c and gpus/amdgpu/src/lower/mimg.rs. Only the private ABI
+ * copy receives the dense pitch; the guest descriptor stays unchanged. */
+static const char *sampled_image(uint32_t *t, const rl_orbis_pm4_draw *d, rl_orbis_attachment *image)
+{
+    if ((t[3] >> 28) != 9)
+        return "texture TYPE";
+    if (t[6] & (3 << 20))
+        return "texture COMPRESSION_EN or WRITE_COMPRESS_ENABLE";
+    if (t[6] || t[7])
+        return "texture metadata or control";
+    if (t[3] & 0xFF000 || t[5] & 0xF0)
+        return "texture BASE_LEVEL, LAST_LEVEL or MAX_MIP";
+    if ((t[1] & 0x3FFFFF00) != (56 << 20))
+        return "texture FORMAT or MIN_LOD";
+    if ((t[2] & 0xF0003000) != 0x80000000 || (t[5] & ~0x700000u))
+        return "texture RESOURCE_LEVEL or WORD5";
+    if ((t[3] & 0xE000FFF) != 0xFAC)
+        return "texture DST_SEL or BC_SWIZZLE";
+    if (t[4] >> 14)
+        return "texture BASE_ARRAY";
+    if ((t[3] >> 20) & 31)
+        return "texture SW_MODE";
+    if ((t[8] & 63) != 18)
+        return "sampler CLAMP_X or CLAMP_Y";
+    if ((t[8] & ~0x81FFu) != (1u << 27))
+        return "sampler TRUNC_COORD, anisotropy or control";
+    if (t[9] || t[10] || t[11])
+        return "sampler LOD, FILTER or border control";
+    uint32_t w = 1 + ((t[1] >> 30) | ((t[2] & 4095) << 2));
+    uint32_t h = 1 + ((t[2] >> 14) & 16383);
+    uint32_t pitch = t[4] ? t[4] + 1 : (w + 63) & ~63u;
+    if (pitch < w || pitch % 64)
+        return "texture PITCH";
+    uint64_t address = ((uint64_t)(t[1] & 255) << 40) | ((uint64_t)t[0] << 8);
+    if ((uint64_t)pitch * h * 4 > (UINT64_C(1) << 48) - address)
+        return "texture address overflow";
+    *image = (rl_orbis_attachment){ address, w, h, pitch * 4, 4, 0, 0, h };
+    if (overlaps(image, &d->color[0].image) || (d->depth.test && overlaps(image, &d->depth.image)))
+        return "texture overlaps active attachment";
+    t[4] = w - 1;
+    t[34] = (uint32_t)address;
+    t[35] = (uint32_t)(address >> 32);
+    return NULL;
+}
+
 bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
 {
     rl_orbis_graphics_pair pair;
@@ -454,7 +512,10 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
         return rl_orbis_pm4_fail(p, k, "NGG single triangle requires non-indexed triangle list with three vertices");
     if (ngg && rl_orbis_pm4_reg(p, 0xA2A5))
         return rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
-    if ((pair.pixel->requirements & ~4u) || (pair.pixel->ps_input_addr && pair.pixel->requirements != 4))
+    bool sampled = pair.pixel->requirements == 3;
+    if (sampled && (pair.pixel->user_sgprs < 12 || pair.pixel->ps_input_addr != 0x302 || pair.pixel->color_format != 4))
+        return rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
+    if (!sampled && ((pair.pixel->requirements & ~4u) || (pair.pixel->ps_input_addr && pair.pixel->requirements != 4)))
         return rl_orbis_pm4_fail(p, k, "unsupported live pixel inputs or resources: SPI_PS_INPUT_ADDR %#x, requirements %#x",
                                  pair.pixel->ps_input_addr, pair.pixel->requirements);
     unsigned format = pair.pixel->color_format;
@@ -476,7 +537,11 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
         abi[0][i] = rl_orbis_pm4_reg(p, (ngg ? 0x2C8C : 0x2C4C) + i);
     for (unsigned i = 0; i < pair.pixel->user_sgprs; i++)
         abi[1][i] = rl_orbis_pm4_reg(p, 0x2C0C + i);
-    rl_orbis_draw_programs modules = { pair.vertex->spv, pair.pixel->spv, pair.vertex->spv_bytes, pair.pixel->spv_bytes, rl_vkdev(), abi };
+    rl_orbis_attachment texture;
+    if (sampled && (error = sampled_image(abi[1], d, &texture)))
+        return rl_orbis_pm4_fail(p, k, "unsupported %s", error);
+    rl_orbis_draw_programs modules = { pair.vertex->spv, pair.pixel->spv, pair.vertex->spv_bytes, pair.pixel->spv_bytes,
+                                       rl_vkdev(), abi, sampled ? &texture : NULL };
     if (!writable_stages)
         return rl_orbis_pm4_fail(p, k, "graphics ABI requires Vulkan vertex and fragment stores");
     return rl_orbis_draw_execute(&modules, p, k, d);
@@ -499,8 +564,7 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     if (d->depth.test) {
         if (z->width != a->width || z->height != a->height)
             return rl_orbis_pm4_fail(p, k, "unsupported depth target size mismatch");
-        if (a->address < z->address + (uint64_t)z->pitch * z->storage_rows &&
-            z->address < a->address + (uint64_t)a->pitch * a->storage_rows)
+        if (overlaps(a, z))
             return rl_orbis_pm4_fail(p, k, "unsupported overlapping color and depth targets");
     }
     if (!r->viewport_enabled || !r->dx_clip || !r->w0_format || r->width <= 0 || r->height == 0 ||
@@ -529,6 +593,21 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     if (!j)
         return rl_orbis_pm4_fail(p, k, "out of memory allocating Vulkan draw");
     j->v = v;
+    if (pair->texture) {
+        const rl_orbis_attachment *tex = pair->texture;
+        j->texture_bytes = (size_t)tex->width * tex->height * 4;
+        if (j->texture_bytes > l->maxStorageBufferRange || !(j->texels = malloc(j->texture_bytes))) {
+            free(j);
+            return rl_orbis_pm4_fail(p, k, "texture allocation or maxStorageBufferRange");
+        }
+        for (unsigned y = 0; y < tex->height; y++) {
+            if (!p->read(tex->address + y * tex->pitch, j->texels + y * tex->width * 4, tex->width * 4)) {
+                free(j->texels);
+                free(j);
+                return rl_orbis_pm4_fail(p, k, "guest texture read failed");
+            }
+        }
+    }
     j->depth_offset = (size_t)a->width * a->height * a->bytes_per_pixel;
     size_t bytes = j->depth_offset + (d->depth.test ? (size_t)z->width * z->height * z->bytes_per_pixel : 0);
     VkCommandBuffer cmd;

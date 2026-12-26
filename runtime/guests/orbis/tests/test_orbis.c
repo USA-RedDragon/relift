@@ -397,7 +397,12 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                     expected = x % 2 ? 0x00078000 : 0xFFFF0000;
                 if (kind == 8)
                     expected = x % 2 ? 0x00077FFF : 0xFFFF8000;
-                if (value != (x < (kind >= 3 ? 32 : 16) ? expected : 0))
+                if (kind == 9) {
+                    unsigned u = !x ? 0 : x > 8 ? 7 : x - 1;
+                    unsigned v = !y ? 0 : y > 8 ? 7 : y - 1;
+                    expected = 0xFF220000 | (v << 13) | (u << 5);
+                }
+                if (value != (x < (kind >= 3 && kind != 9 ? 32 : 16) ? expected : 0))
                     done = false;
             }
         }
@@ -1134,6 +1139,7 @@ TEST(orbis_gfx10_submit_graphics)
 {
 #include "graphics_spv.inc"
 #include "integer_spv.inc"
+#include "point_spv.inc"
     static const uint32_t vs[] = {
         0x36020081, 0x2c040081, 0x4c020280, 0x4c040480, 0x360202ff, 0xffc00000, 0x360404ff, 0xffc00000,
         0x3a0202f3, 0x3a0404f3, 0x7e060280, 0x7e0802f2, 0xf80008cf, 0x04030201, 0xbf810000,
@@ -1289,6 +1295,46 @@ TEST(orbis_gfx10_submit_graphics)
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
         tail[sizeof unused + 25] ^= fmt >= 7 ? 1 : 7;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_SHADER_COL_FORMAT"));
+    }
+    static uint8_t image[0x4000];
+    memset(image, 0, sizeof image);
+    segs[1].data = image;
+    segs[1].data_size = sizeof image;
+    stages[1].spv = Point;
+    stages[1].spv_bytes = sizeof Point;
+    stages[1].ps_input_addr = 0x302;
+    stages[1].color_format = 4;
+    stages[1].user_sgprs = 12;
+    stages[1].requirements = 3;
+    uint32_t sample[] = {
+        0xC0026900, 0x1B3, 0x302, 0x302, 0xC0016900, 0x1C5, 4,
+        0xC00D7600, 0x0B, 24, (DATA + 0x2000) >> 8, (3u << 30) | (56 << 20),
+        0x80000001 | (7 << 14), 0x90000FAC, 63, 0, 0, 0, (1 << 27) | 18, 0, 0, 0,
+    };
+    uint32_t nwords = extended + sizeof sample / 4;
+    g_data[0x4C] = 9;
+    memcpy(g_data + (DCB - DATA) + 8, &nwords, 4);
+    memcpy(tail, sample, sizeof sample);
+    memcpy(tail + sizeof sample, commands + prefix, 44);
+    memcpy(image, g_data, sizeof g_data);
+    for (unsigned y = 0; y < 8; y++) {
+        for (unsigned x = 0; x < 8; x++) {
+            uint32_t pixel = 0xFF220000 | (y << 13) | (x << 5);
+            memcpy(image + 0x2000 + y * 256 + x * 4, &pixel, 4);
+        }
+    }
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    const struct { unsigned word; uint32_t value; const char *field; } invalid[] = {
+        { 0, (DATA + 0x1000) >> 8, "texture overlaps" }, { 0, 0xFFFFFF, "texture read failed" },
+        { 3, 0x90010FAC, "LAST_LEVEL" }, { 3, 0xA0000FAC, "texture TYPE" },
+        { 4, 7, "texture PITCH" }, { 4, 1 << 16, "BASE_ARRAY" }, { 6, 1 << 21, "COMPRESSION_EN" },
+        { 8, 1 << 27, "CLAMP_X" }, { 10, 5 << 20, "FILTER" },
+    };
+    for (unsigned i = 0; i < sizeof invalid / sizeof *invalid; i++) {
+        uint8_t *word = image + (tail - g_data) + 4 * (10 + invalid[i].word);
+        memcpy(word, &invalid[i].value, 4);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, invalid[i].field));
+        memcpy(word, sample + 10 + invalid[i].word, 4);
     }
 }
 

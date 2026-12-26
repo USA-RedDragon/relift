@@ -1,5 +1,5 @@
 /** @file draw.h
- * @brief A pair of build-time vertex and pixel programs without resources.
+ * @brief A pair of build-time vertex and pixel programs and a private texture snapshot.
  */
 #ifndef RELIFT_ORBIS_DRAW_H
 #define RELIFT_ORBIS_DRAW_H
@@ -14,6 +14,7 @@ typedef struct rl_orbis_draw_programs {
     size_t vertex_bytes, pixel_bytes;
     const struct rlvk_dev *device;
     const uint32_t (*abi)[36];
+    const rl_orbis_attachment *texture;
 } rl_orbis_draw_programs;
 
 bool rl_orbis_draw_require(void);
