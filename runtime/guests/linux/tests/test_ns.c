@@ -106,7 +106,7 @@ static int64_t open_path(rl_ctx *c, const char *p)
     return ns_sys(c, NR_openat, (uint64_t)-100, PATH, 0, 0);
 }
 
-TEST(unshare_takes_what_one_thread_can_and_a_guest_root_only_a_uts_namespace)
+TEST(unshare_takes_what_one_thread_can_and_a_guest_root_a_uts_and_a_mount_namespace)
 {
     rl_ctx *c = ns_boot();
     CHECK(c != NULL);
@@ -120,7 +120,7 @@ TEST(unshare_takes_what_one_thread_can_and_a_guest_root_only_a_uts_namespace)
         CHECK_EQ(ns_sys(c, NR_unshare, L_CLONE_SIGHAND, 0, 0, 0), 0);
         CHECK_EQ(ns_sys(c, NR_unshare, L_CLONE_THREAD, 0, 0, 0), 0);
         CHECK_EQ(ns_sys(c, NR_unshare, NEWUTS, 0, 0, 0), r ? 0 : -L_EPERM);
-        CHECK_EQ(ns_sys(c, NR_unshare, NEWNS, 0, 0, 0), -L_EPERM);
+        CHECK_EQ(ns_sys(c, NR_unshare, NEWNS, 0, 0, 0), r ? 0 : -L_EPERM);
         CHECK_EQ(ns_sys(c, NR_unshare, NEWPID, 0, 0, 0), -L_EPERM);
         CHECK_EQ(ns_sys(c, NR_unshare, NEWNET, 0, 0, 0), -L_EPERM);
         CHECK_EQ(ns_sys(c, NR_unshare, NEWIPC, 0, 0, 0), -L_EPERM);

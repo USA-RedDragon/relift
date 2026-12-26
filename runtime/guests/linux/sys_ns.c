@@ -17,6 +17,7 @@
 #include "hostio.h"
 #include "hostns.h"
 #include "linux_priv.h"
+#include "mnt.h"
 #include "sys_proc.h"
 
 #include <string.h>
@@ -71,14 +72,14 @@ static int64_t sys_unshare(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (f & C_NEW_ALL) {
         if (!lx_cred_capable(CAP_SYS_ADMIN))
             return -L_EPERM;
-        if (f & C_NEW_ALL & ~(uint64_t)C_NEWUTS)
+        if (f & C_NEW_ALL & ~(uint64_t)(C_NEWUTS | C_NEWNS))
             return -L_EPERM;
     }
     if ((f & (L_CLONE_FS | L_CLONE_FILES)) && multi) {
         rl_report_unknown(0x4c58554e5348ull, "linux", "unshare of 0x%llx in a process with several threads: they share one descriptor table and working directory", (unsigned long long)f);
         return -L_EINVAL;
     }
-    return 0;
+    return (f & C_NEWNS) ? lx_mnt_unshare() : 0;
 }
 
 static bool own_pid(int32_t pid) { return pid > 0 && (pid == lx.pid || lx_signal_find_thread(pid)); }

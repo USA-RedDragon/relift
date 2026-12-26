@@ -28,6 +28,7 @@ enum {
     MNT_STR = 256,
     FSTYPE_LEN = 32,
     PATH_CAP = 4096,
+    MNT_REG = 1024,
     MS_REC = 1 << 14,
     MS_UNBINDABLE = 1 << 17,
     MS_PRIVATE = 1 << 18,
@@ -45,6 +46,7 @@ enum {
 /** @brief One mount. */
 typedef struct mnt_ent {
     uint64_t id;
+    uint64_t over;
     uint64_t parent;
     uint32_t old, parent_old;
     uint32_t sb;
@@ -63,6 +65,7 @@ typedef struct mnt_ent {
 typedef struct mnt_sb {
     uint32_t id;
     uint32_t flags;
+    uint32_t reg;
     uint8_t tmpfs;
     char data[MNT_STR];
     char dir[MNT_PATH];
@@ -85,9 +88,16 @@ typedef struct mnt_table {
     mnt_sb s[MNT_MAX];
 } mnt_table;
 
+/** @brief How many mount tables use each tmpfs backing, shared by every process of the program (fork) whatever namespace it is in: a namespace copy shares its file systems, as the kernel's does, so a backing goes only when no table uses it. */
+typedef struct mnt_registry {
+    uint32_t lock;
+    uint32_t refs[MNT_REG];
+} mnt_registry;
+
 uint32_t *lx_mnt_on;
 
 static mnt_table *T;
+static mnt_registry *R;
 static char g_cwd[PATH_CAP];
 static bool g_cwd_set;
 static lx_mutex g_cwd_lock = LX_MUTEX_INIT;
@@ -110,6 +120,52 @@ static void unlock(void)
         g_dirty = false;
     }
     __atomic_store_n(&T->lock, 0, __ATOMIC_RELEASE);
+}
+
+static void reg_lock(void)
+{
+    while (__atomic_exchange_n(&R->lock, 1, __ATOMIC_ACQUIRE))
+        hio_yield();
+}
+
+static void reg_unlock(void) { __atomic_store_n(&R->lock, 0, __ATOMIC_RELEASE); }
+
+/** @brief A registry slot for a new tmpfs backing, used by one table: its index from 1, or 0 when there is no registry or no free slot (the backing then belongs to that table alone). */
+static uint32_t reg_new(void)
+{
+    if (!R)
+        return 0;
+    reg_lock();
+    uint32_t slot = 0;
+    for (uint32_t i = 1; i < MNT_REG && !slot; i++)
+        if (!R->refs[i]) {
+            R->refs[i] = 1;
+            slot = i;
+        }
+    reg_unlock();
+    return slot;
+}
+
+/** @brief One more table uses registry slot r. */
+static void reg_ref(uint32_t r)
+{
+    if (!R || !r)
+        return;
+    reg_lock();
+    R->refs[r]++;
+    reg_unlock();
+}
+
+/** @brief One table no longer uses registry slot r: whether no table does, so the backing may go. A backing outside the registry is one table's alone. */
+static bool reg_drop(uint32_t r)
+{
+    if (!R || !r)
+        return true;
+    reg_lock();
+    bool last = R->refs[r] <= 1;
+    R->refs[r] = last ? 0 : R->refs[r] - 1;
+    reg_unlock();
+    return last;
 }
 
 /** @brief Whether path p lies at or below mount point m (component-wise). */
@@ -216,6 +272,7 @@ void lx_mnt_init(const char *program)
     T = hio_shared_alloc(sizeof *T);
     if (!T)
         return;
+    R = hio_shared_alloc(sizeof *R);
     T->procs = 1;
     T->owner = hio_pid();
     T->next_id = 0x80000001ull;
@@ -247,7 +304,8 @@ void lx_mnt_exit(void)
     lock();
     for (int i = 0; i < MNT_MAX; i++)
         if (T->s[i].id && T->s[i].tmpfs && T->s[i].dir[0]) {
-            rm_tree(T->s[i].dir);
+            if (reg_drop(T->s[i].reg))
+                rm_tree(T->s[i].dir);
             T->s[i].dir[0] = 0;
         }
     unlock();
@@ -268,7 +326,7 @@ static int top_at(const char *p)
 {
     int best = -1;
     for (int i = 0; i < MNT_MAX; i++)
-        if (T->e[i].used && !strcmp(T->e[i].point, p) && (best < 0 || T->e[i].id > T->e[best].id))
+        if (T->e[i].used && !strcmp(T->e[i].point, p) && (best < 0 || T->e[i].over > T->e[best].over))
             best = i;
     return best;
 }
@@ -284,7 +342,7 @@ static int covering(const char *p)
         if (!e->used || !under(e->point, p))
             continue;
         size_t n = strlen(e->point);
-        if (best < 0 || n > blen || (n == blen && e->id > T->e[best].id)) {
+        if (best < 0 || n > blen || (n == blen && e->over > T->e[best].over)) {
             best = i;
             blen = n;
         }
@@ -339,6 +397,7 @@ static mnt_ent *add(const char *point, uint8_t kind, const char *backing, uint32
     T->live[T->count++] = (uint8_t)slot;
     e->kind = kind;
     e->id = T->next_id++;
+    e->over = e->id;
     e->old = T->next_old++;
     e->parent = parent >= 0 ? T->e[parent].id : e->id;
     e->parent_old = parent >= 0 ? T->e[parent].old : 1;
@@ -553,7 +612,7 @@ static void sb_release(uint32_t sb)
     mnt_sb *s = sb_of(sb);
     if (!s)
         return;
-    if (s->tmpfs && s->dir[0])
+    if (s->tmpfs && s->dir[0] && reg_drop(s->reg))
         rm_tree(s->dir);
     memset(s, 0, sizeof *s);
 }
@@ -704,6 +763,7 @@ int64_t lx_mnt_new(const char *fstype, const char *source, const char *dst, uint
         }
         snprintf(backing, sizeof backing, "%s/%d-%u", T->tmpbase, (int)T->owner, s->id);
         s->tmpfs = 1;
+        s->reg = reg_new();
         copy(s->dir, sizeof s->dir, backing);
     } else {
         copy(backing, sizeof backing, view);
@@ -901,6 +961,166 @@ int64_t lx_mnt_umount(const char *dst, uint32_t flags)
     for (int k = 0; k < nsb; k++)
         sb_release(sbs[k]);
     unlock();
+    return 0;
+}
+
+/** @brief Gives every entry a fresh id and old id, as a namespace copy (copy_tree) gives its mounts, and the parents the new ids. Under the lock. */
+static void renumber(void)
+{
+    uint64_t was[MNT_MAX];
+    for (int i = 0; i < MNT_MAX; i++)
+        was[i] = T->e[i].used ? T->e[i].id : 0;
+    for (int i = 0; i < MNT_MAX; i++) {
+        mnt_ent *e = &T->e[i];
+        if (!e->used)
+            continue;
+        e->id = T->next_id++;
+        e->old = T->next_old++;
+    }
+    for (int i = 0; i < MNT_MAX; i++) {
+        mnt_ent *e = &T->e[i];
+        if (!e->used)
+            continue;
+        bool self = e->parent == was[i];
+        for (int k = 0; k < MNT_MAX && !self; k++)
+            if (was[k] && was[k] == e->parent) {
+                e->parent = T->e[k].id;
+                e->parent_old = T->e[k].old;
+                break;
+            }
+        if (self) {
+            e->parent = e->id;
+            e->parent_old = 1;
+        }
+    }
+}
+
+int64_t lx_mnt_unshare(void)
+{
+    if (!T)
+        return -L_ENOMEM;
+    if (__atomic_load_n(&T->procs, __ATOMIC_ACQUIRE) <= 1) {
+        lock();
+        renumber();
+        unlock();
+        return 0;
+    }
+    mnt_table *n = hio_shared_alloc(sizeof *n);
+    if (!n)
+        return -L_ENOMEM;
+    lock();
+    memcpy(n, T, sizeof *n);
+    for (int i = 0; i < MNT_MAX; i++)
+        if (T->s[i].id && T->s[i].tmpfs && T->s[i].dir[0])
+            reg_ref(T->s[i].reg);
+    unlock();
+    __atomic_sub_fetch(&T->procs, 1, __ATOMIC_ACQ_REL);
+    n->lock = 0;
+    n->procs = 1;
+    n->owner = hio_pid();
+    T = n;
+    lx_mnt_on = &T->on;
+    lock();
+    renumber();
+    unlock();
+    return 0;
+}
+
+/** @brief The new point of mount point p when new_root becomes the root and the old root goes to put_old (a path under the new root, "" for the new root itself): what lay under new_root loses that prefix, everything else gains put_old's, and the old root lands on "/" when put_old is the new root. False when the result is too long. */
+static bool pivoted(const char *p, const char *new_root, const char *put_old, char *out, size_t cap)
+{
+    size_t nl = strlen(new_root);
+    int w;
+    if (under(new_root, p))
+        w = snprintf(out, cap, "%s", p[nl] ? p + nl : "/");
+    else
+        w = snprintf(out, cap, "%s%s", put_old, strcmp(p, "/") ? p : "");
+    if (w == 0)
+        w = snprintf(out, cap, "/");
+    return w > 0 && (size_t)w < cap;
+}
+
+int64_t lx_mnt_pivot(const char *new_root, const char *put_old)
+{
+    int64_t rc = lx_mnt_activate();
+    if (rc < 0)
+        return rc;
+    lock();
+    int nm = covering(new_root), om = covering(put_old), rm = covering("/");
+    if (nm < 0 || om < 0 || rm < 0) {
+        unlock();
+        return -L_EINVAL;
+    }
+    int np = -1, rp = -1;
+    for (int i = 0; i < MNT_MAX; i++) {
+        if (!T->e[i].used)
+            continue;
+        if (T->e[i].id == T->e[nm].parent && i != nm)
+            np = i;
+        if (T->e[i].id == T->e[rm].parent && i != rm)
+            rp = i;
+    }
+    bool shared = T->e[om].prop == MS_SHARED || (np >= 0 && T->e[np].prop == MS_SHARED) || (rp >= 0 && T->e[rp].prop == MS_SHARED);
+    rc = 0;
+    if (shared || T->e[nm].locked)
+        rc = -L_EINVAL;
+    else if (nm == rm || om == rm)
+        rc = -L_EBUSY;
+    else if (strcmp(T->e[nm].point, new_root) || !under(new_root, put_old))
+        rc = -L_EINVAL;
+    if (rc < 0) {
+        unlock();
+        return rc;
+    }
+    char old_rel[MNT_PATH];
+    if (!pivoted(put_old, new_root, "", old_rel, sizeof old_rel)) {
+        unlock();
+        return -L_ENAMETOOLONG;
+    }
+    const char *prefix = strcmp(old_rel, "/") ? old_rel : "";
+    char points[MNT_MAX][MNT_PATH];
+    for (int i = 0; i < MNT_MAX; i++)
+        if (T->e[i].used && !pivoted(T->e[i].point, new_root, prefix, points[i], sizeof points[i])) {
+            unlock();
+            return -L_ENAMETOOLONG;
+        }
+    uint64_t top = 0;
+    for (int i = 0; i < MNT_MAX; i++)
+        if (T->e[i].used && T->e[i].over > top)
+            top = T->e[i].over;
+    for (int i = 0; i < MNT_MAX; i++) {
+        if (!T->e[i].used)
+            continue;
+        if (!under(new_root, T->e[i].point))
+            T->e[i].over += top;
+        copy(T->e[i].point, sizeof T->e[i].point, points[i]);
+    }
+    if (T->e[rm].locked) {
+        T->e[nm].locked = 1;
+        T->e[rm].locked = 0;
+    }
+    for (int i = 0; i < MNT_MAX; i++) {
+        mnt_ent *e = &T->e[i];
+        if (!e->used)
+            continue;
+        if (i == nm) {
+            e->parent = e->id;
+            e->parent_old = 1;
+            continue;
+        }
+        e->used = 0;
+        int parent = covering(e->point);
+        e->used = 1;
+        e->parent = parent >= 0 ? T->e[parent].id : e->id;
+        e->parent_old = parent >= 0 ? T->e[parent].old : 1;
+    }
+    g_dirty = true;
+    unlock();
+    lx_mutex_lock(&g_cwd_lock);
+    char cwd[PATH_CAP];
+    if (g_cwd_set && pivoted(g_cwd, new_root, prefix, cwd, sizeof cwd))
+        copy(g_cwd, sizeof g_cwd, strcmp(g_cwd, "/") ? cwd : "/");
+    lx_mutex_unlock(&g_cwd_lock);
     return 0;
 }
 

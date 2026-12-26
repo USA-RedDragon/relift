@@ -34,14 +34,17 @@
 #include "mnt.h"
 #include "lxmisc.h"
 #include "sys_keys.h"
+#include "sys_proc.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 enum {
+    CLONE_NEWNS_ = 0x20000,
+    CAP_SYS_ADMIN_ = 21,
     FORK_FLAGS = 0xff | L_CLONE_VM | L_CLONE_VFORK | L_CLONE_SETTLS | L_CLONE_PARENT_SETTID | L_CLONE_CHILD_CLEARTID |
-                 L_CLONE_DETACHED | L_CLONE_CHILD_SETTID,
+                 L_CLONE_DETACHED | L_CLONE_CHILD_SETTID | CLONE_NEWNS_,
     PATH_CAP = 4096,
     MAX_ARGS = 1 << 16,
     MAX_ARG_BYTES = 1 << 22,
@@ -193,6 +196,10 @@ int64_t lx_fork(rl_ctx *c, const uint64_t a[6])
         rl_report_unknown(0x4c58464f524bull, "linux", "clone with flags 0x%llx shares what a host fork cannot", (unsigned long long)flags);
         return -L_EINVAL;
     }
+    if ((flags & (CLONE_NEWNS_ | L_CLONE_FS)) == (CLONE_NEWNS_ | L_CLONE_FS))
+        return -L_EINVAL;
+    if ((flags & CLONE_NEWNS_) && !lx_cred_capable(CAP_SYS_ADMIN_))
+        return -L_EPERM;
     bool vfork = (flags & L_CLONE_VFORK) != 0;
     int vp[2] = { -1, -1 };
     if (vfork && hio_pipe(vp) < 0)
@@ -236,6 +243,8 @@ int64_t lx_fork(rl_ctx *c, const uint64_t a[6])
     lx_px_fork_child();
     lx_keys_fork_child();
     lx_mnt_forked();
+    if (flags & CLONE_NEWNS_)
+        lx_mnt_unshare();
     start_helper();
     if (vfork)
         hio_close(vp[0]);

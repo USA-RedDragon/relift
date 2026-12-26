@@ -209,7 +209,7 @@ int64_t lx_fs_umount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return umount_path(a[0], 0);
 }
 
-/** @brief pivot_root(2): both directories looked up, the new root first, then the privilege. */
+/** @brief pivot_root(2): both directories looked up, the new root first, then the privilege; then the guest's mount table pivots (lx_mnt_pivot). */
 static int64_t sys_pivot_root(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -219,7 +219,14 @@ static int64_t sys_pivot_root(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int64_t rc = lookup(L_AT_FDCWD, a[0], true, true, false, nhp, &nd);
     if (rc < 0 || (rc = lookup(L_AT_FDCWD, a[1], true, true, false, ohp, &od)) < 0)
         return rc;
-    return refused();
+    if (!lx_cred_capable(CAP_SYS_ADMIN))
+        return refused();
+    char ng[PATH_CAP], og[PATH_CAP], nt[PATH_CAP], ot[PATH_CAP], host[PATH_CAP];
+    if ((rc = lx_cstr(a[0], ng, sizeof ng)) < 0 || (rc = lx_cstr(a[1], og, sizeof og)) < 0 || (rc = lx_mnt_activate()) < 0)
+        return rc;
+    if ((rc = lx_mnt_resolve(ng, true, nt, host, sizeof host)) < 0 || (rc = lx_mnt_resolve(og, true, ot, host, sizeof host)) < 0)
+        return rc;
+    return lx_mnt_pivot(nt, ot);
 }
 
 /** @brief swapon(2): the flags, then the privilege (CAP_SYS_ADMIN is checked before the path); swap is the host's, so it is refused. */

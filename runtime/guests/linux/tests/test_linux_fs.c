@@ -1234,7 +1234,12 @@ static long slurp(const char *path, char *buf, size_t cap)
     ssize_t r;
     while (n + 1 < cap && (r = read(f, buf + n, cap - 1 - n)) > 0)
         n += (size_t)r;
+    int saved = errno;
     close(f);
+    if (n + 1 < cap && r < 0) {
+        errno = saved;
+        return -1;
+    }
     buf[n] = 0;
     return (long)n;
 }
@@ -1266,6 +1271,14 @@ static bool become_ns_root(void)
 }
 
 /** @brief In a child where relift itself is privileged: a guest with every capability runs the mount, swap and quota-set calls, and none changes the host. The exit status is the count of failed checks, 77 when user namespaces are off. */
+/** @brief Counts a failed check of privileged_child, naming it on stderr: 1 when cond is true, else 0. */
+static int failed(bool cond, const char *what, int line)
+{
+    if (cond)
+        fprintf(stderr, "  privileged check failed: %s (line %d)\n", what, line);
+    return cond;
+}
+
 static int privileged_child(t_scoped_dir *d)
 {
     if (!become_ns_root())
@@ -1283,32 +1296,32 @@ static int privileged_child(t_scoped_dir *d)
     fixture();
     S4(c, NR_mkdirat, (uint64_t)-100, str(M, "dir"), 0755, 0);
     const uint64_t DIR = str(M, "dir"), ROOT = str(M + 0x20, "/"), TMPFS = str(M + 0x40, "tmpfs"), NONE = str(M + 0x60, "none"), F = str(M + 0x80, "f");
-    bad += sys(c, NR_mount, NONE, DIR, TMPFS, 0, 0) != 0;
-    bad += sys(c, NR_mount, DIR, DIR, 0, 0x1000, 0) != 0;
-    bad += sys(c, NR_mount, 0, ROOT, 0, 0x21, 0) != -L_EPERM;
-    bad += S2(c, NR_umount2, ROOT, 2) != -L_EINVAL;
-    bad += S2(c, NR_umount2, DIR, 2) != 0;
-    bad += S2(c, NR_pivot_root, DIR, DIR) != -L_EPERM;
-    bad += S2(c, NR_swapon, F, 0) != -L_EPERM;
-    bad += S1(c, NR_swapoff, F) != -L_EPERM;
-    bad += S2(c, NR_fsopen, TMPFS, 0) != -L_EPERM;
-    bad += sys(c, NR_fspick, (uint64_t)-100, ROOT, 0, 0, 0) != -L_EPERM;
-    bad += sys(c, NR_fsmount, 3, 0, 0, 0, 0) != -L_EPERM;
-    bad += sys(c, NR_move_mount, (uint64_t)-100, DIR, (uint64_t)-100, ROOT, 0) != -L_EPERM;
+    bad += failed(sys(c, NR_mount, NONE, DIR, TMPFS, 0, 0) != 0, "sys(c, NR_mount, NONE, DIR, TMPFS, 0, 0) != 0", __LINE__);
+    bad += failed(sys(c, NR_mount, DIR, DIR, 0, 0x1000, 0) != 0, "sys(c, NR_mount, DIR, DIR, 0, 0x1000, 0) != 0", __LINE__);
+    bad += failed(sys(c, NR_mount, 0, ROOT, 0, 0x21, 0) != -L_EPERM, "sys(c, NR_mount, 0, ROOT, 0, 0x21, 0) != -L_EPERM", __LINE__);
+    bad += failed(S2(c, NR_umount2, ROOT, 2) != -L_EINVAL, "S2(c, NR_umount2, ROOT, 2) != -L_EINVAL", __LINE__);
+    bad += failed(S2(c, NR_umount2, DIR, 2) != 0, "S2(c, NR_umount2, DIR, 2) != 0", __LINE__);
+    bad += failed(S2(c, NR_pivot_root, DIR, DIR) != 0, "S2(c, NR_pivot_root, DIR, DIR) != 0", __LINE__);
+    bad += failed(S2(c, NR_swapon, F, 0) != -L_EPERM, "S2(c, NR_swapon, F, 0) != -L_EPERM", __LINE__);
+    bad += failed(S1(c, NR_swapoff, F) != -L_EPERM, "S1(c, NR_swapoff, F) != -L_EPERM", __LINE__);
+    bad += failed(S2(c, NR_fsopen, TMPFS, 0) != -L_EPERM, "S2(c, NR_fsopen, TMPFS, 0) != -L_EPERM", __LINE__);
+    bad += failed(sys(c, NR_fspick, (uint64_t)-100, ROOT, 0, 0, 0) != -L_EPERM, "sys(c, NR_fspick, (uint64_t)-100, ROOT, 0, 0, 0) != -L_EPERM", __LINE__);
+    bad += failed(sys(c, NR_fsmount, 3, 0, 0, 0, 0) != -L_EPERM, "sys(c, NR_fsmount, 3, 0, 0, 0, 0) != -L_EPERM", __LINE__);
+    bad += failed(sys(c, NR_move_mount, (uint64_t)-100, DIR, (uint64_t)-100, ROOT, 0) != -L_EPERM, "sys(c, NR_move_mount, (uint64_t)-100, DIR, (uint64_t)-100, ROOT, 0) != -L_EPERM", __LINE__);
     uint64_t attr[4] = { 1, 0, 0, 0 };
     memcpy(at(M + 0x200), attr, 32);
-    bad += sys(c, NR_mount_setattr, (uint64_t)-100, ROOT, 0x8000, M + 0x200, 32) != -L_EPERM;
+    bad += failed(sys(c, NR_mount_setattr, (uint64_t)-100, ROOT, 0x8000, M + 0x200, 32) != -L_EPERM, "sys(c, NR_mount_setattr, (uint64_t)-100, ROOT, 0x8000, M + 0x200, 32) != -L_EPERM", __LINE__);
     int64_t dfd = gopen(c, ".", L_O_RDONLY | L_O_DIRECTORY);
-    bad += S4(c, NR_quotactl_fd, dfd, 0x800002u << 8, 2, 0) != -L_EPERM;
-    bad += S4(c, NR_quotactl_fd, dfd, 0x800003u << 8, 0, 0) != -L_EPERM;
-    bad += S4(c, NR_quotactl_fd, dfd, 0x800008u << 8, 0, M + 0x300) != -L_EPERM;
-    bad += S4(c, NR_quotactl_fd, dfd, 0x800006u << 8, 0, M + 0x300) != -L_EPERM;
-    bad += S4(c, NR_quotactl_fd, dfd, 0x800099u << 8, 0, M + 0x300) != -L_EINVAL;
+    bad += failed(S4(c, NR_quotactl_fd, dfd, 0x800002u << 8, 2, 0) != -L_EPERM, "S4(c, NR_quotactl_fd, dfd, 0x800002u << 8, 2, 0) != -L_EPERM", __LINE__);
+    bad += failed(S4(c, NR_quotactl_fd, dfd, 0x800003u << 8, 0, 0) != -L_EPERM, "S4(c, NR_quotactl_fd, dfd, 0x800003u << 8, 0, 0) != -L_EPERM", __LINE__);
+    bad += failed(S4(c, NR_quotactl_fd, dfd, 0x800008u << 8, 0, M + 0x300) != -L_EPERM, "S4(c, NR_quotactl_fd, dfd, 0x800008u << 8, 0, M + 0x300) != -L_EPERM", __LINE__);
+    bad += failed(S4(c, NR_quotactl_fd, dfd, 0x800006u << 8, 0, M + 0x300) != -L_EPERM, "S4(c, NR_quotactl_fd, dfd, 0x800006u << 8, 0, M + 0x300) != -L_EPERM", __LINE__);
+    bad += failed(S4(c, NR_quotactl_fd, dfd, 0x800099u << 8, 0, M + 0x300) != -L_EINVAL, "S4(c, NR_quotactl_fd, dfd, 0x800099u << 8, 0, M + 0x300) != -L_EINVAL", __LINE__);
     if (slurp("/proc/self/mountinfo", after, sizeof after) < 0)
         return 92;
     slurp("/proc/swaps", swaps1, sizeof swaps1);
-    bad += strcmp(before, after) != 0;
-    bad += strcmp(swaps0, swaps1) != 0;
+    bad += failed(strcmp(before, after) != 0, "strcmp(before, after) != 0", __LINE__);
+    bad += failed(strcmp(swaps0, swaps1) != 0, "strcmp(swaps0, swaps1) != 0", __LINE__);
     return bad;
 }
 #endif
@@ -1989,6 +2002,138 @@ TEST(a_guests_noexec_nodev_and_nosuid_mounts_refuse_and_report_as_the_kernel_doe
     pid_t p = fork();
     if (p == 0)
         _exit(guest_flags_child(&d));
+    CHECK(p > 0);
+    int st = 0;
+    CHECK_EQ(waitpid(p, &st, 0), p);
+    CHECK(WIFEXITED(st));
+    CHECK_EQ(WEXITSTATUS(st), 0);
+#endif
+}
+
+/** @brief statx's old-style mount id of guest path p, or 0. */
+static uint64_t mount_id_of(rl_ctx *c, const char *p)
+{
+    memset(at(M + 0x700), 0, 256);
+    if (sys6(c, NR_statx, (uint64_t)-100, str(M + 0x680, p), 0, 0x1000, M + 0x700, 0) != 0)
+        return 0;
+    uint64_t id;
+    memcpy(&id, at(M + 0x700 + 144), 8);
+    return id;
+}
+
+/** @brief pivot_root, unshare(CLONE_NEWNS) and clone(CLONE_NEWNS) on the guest's table, in a child as the mount test runs: the answers a native program got in a user and mount namespace (oracle/pivot.c). put_old on the root's own mount is EBUSY, as the kernel answers when it lies on the root file system (the oracle's lay on another mount, so it got EINVAL). */
+static int guest_pivot_child(t_scoped_dir *d)
+{
+    int bad = 0;
+#define EXPECT(cond)                                                    \
+    do {                                                                \
+        if (!(cond)) {                                                  \
+            fprintf(stderr, "  pivot check failed: %s (line %d)\n", #cond, __LINE__); \
+            bad++;                                                      \
+        }                                                               \
+    } while (0)
+#if defined(__linux__)
+    char host_before[1 << 20], host_after[1 << 20];
+    long host_len = slurp("/proc/self/mountinfo", host_before, sizeof host_before);
+    EXPECT(host_len > 0 && (size_t)host_len < sizeof host_before - 1);
+#endif
+    rl_ctx *c = boot(d);
+    if (!c)
+        return 90;
+    if (hio_uid() != 0) {
+        EXPECT(S1(c, NR_unshare, 0x20000) == -L_EPERM);
+        EXPECT(S2(c, NR_pivot_root, str(M, "."), str(M + 0x40, ".")) == -L_EPERM);
+    }
+    const uint32_t ids[3] = { 0, 0, 0 };
+    lx_cred_seed(ids, ids, NULL, 0, true);
+    S4(c, NR_mkdirat, (uint64_t)-100, str(M, "r"), 0755, 0);
+    S4(c, NR_mkdirat, (uint64_t)-100, str(M, "plain"), 0755, 0);
+    EXPECT(S2(c, NR_pivot_root, str(M, "plain"), str(M + 0x40, "plain")) == -L_EINVAL);
+    EXPECT(S2(c, NR_pivot_root, str(M, "none"), str(M + 0x40, "none")) == -L_ENOENT);
+    EXPECT(sys(c, NR_mount, str(M, "r"), str(M + 0x40, "r"), 0, 0x1000, 0) == 0);
+    S4(c, NR_mkdirat, (uint64_t)-100, str(M, "r/old"), 0755, 0);
+    S4(c, NR_mkdirat, (uint64_t)-100, str(M, "r/inner"), 0755, 0);
+    S4(c, NR_mkdirat, (uint64_t)-100, str(M, "r/shared"), 0755, 0);
+    S1(c, NR_close, gopen(c, "r/f", L_O_CREAT | L_O_WRONLY));
+    EXPECT(S2(c, NR_pivot_root, str(M, "r"), str(M + 0x40, "plain")) == -L_EBUSY);
+    EXPECT(S2(c, NR_pivot_root, str(M, "r"), str(M + 0x40, "r/f")) == -L_ENOTDIR);
+    EXPECT(S2(c, NR_pivot_root, str(M, "r"), str(M + 0x40, "r/nope")) == -L_ENOENT);
+    EXPECT(S2(c, NR_pivot_root, str(M, "/"), str(M + 0x40, "/")) == -L_EINVAL);
+    EXPECT(sys(c, NR_mount, 0, str(M + 0x40, "r"), 0, 1 << 20, 0) == 0);
+    EXPECT(S2(c, NR_pivot_root, str(M, "r"), str(M + 0x40, "r/old")) == -L_EINVAL);
+    EXPECT(sys(c, NR_mount, 0, str(M + 0x40, "r"), 0, 1 << 18, 0) == 0);
+    uint64_t before = mount_id_of(c, "r");
+    EXPECT(before != 0);
+    EXPECT(S1(c, NR_unshare, 0x80000000u) == -L_EINVAL);
+    EXPECT(S1(c, NR_unshare, 0x20000) == 0);
+    uint64_t after = mount_id_of(c, "r");
+    EXPECT(after != 0 && after != before);
+    EXPECT(guest_slurp(c, "r/f", (char[8]){ 0 }, 8) == 0);
+#if !defined(_WIN32)
+    int64_t pid = sys(c, NR_clone, 0x20000 | 17, 0, 0, 0, 0);
+    if (pid == 0) {
+        int ok = sys(c, NR_mount, str(M, "none"), str(M + 0x40, "r/inner"), str(M + 0x80, "tmpfs"), 0, 0) == 0;
+        int64_t w = gopen(c, "r/inner/c", L_O_CREAT | L_O_WRONLY);
+        _Exit(ok && w >= 0 ? 0 : 1);
+    }
+    EXPECT(pid > 0);
+    int st = 0;
+    EXPECT(waitpid((pid_t)pid, &st, 0) == (pid_t)pid && WIFEXITED(st) && WEXITSTATUS(st) == 0);
+    EXPECT(gopen(c, "r/inner/c", L_O_RDONLY) == -L_ENOENT);
+    pid = sys(c, NR_clone, 17, 0, 0, 0, 0);
+    if (pid == 0) {
+        int ok = sys(c, NR_mount, str(M, "none"), str(M + 0x40, "r/shared"), str(M + 0x80, "tmpfs"), 0, 0) == 0;
+        int64_t w = gopen(c, "r/shared/c", L_O_CREAT | L_O_WRONLY);
+        _Exit(ok && w >= 0 ? 0 : 1);
+    }
+    EXPECT(pid > 0);
+    st = 0;
+    EXPECT(waitpid((pid_t)pid, &st, 0) == (pid_t)pid && WIFEXITED(st) && WEXITSTATUS(st) == 0);
+    EXPECT(gopen(c, "r/shared/c", L_O_RDONLY) >= 0);
+    EXPECT(sys(c, NR_clone, 0x20000 | 0x200 | 17, 0, 0, 0, 0) == -L_EINVAL);
+#endif
+    char base[4096] = "";
+    if (S2(c, NR_getcwd, M + 0x400, 2048) > 0)
+        snprintf(base, sizeof base, "%s", (const char *)at(M + 0x400));
+    EXPECT(base[0] == '/');
+    EXPECT(S1(c, NR_chdir, str(M, "r")) == 0);
+    EXPECT(S2(c, NR_pivot_root, str(M, "."), str(M + 0x40, "old")) == 0);
+    EXPECT(S2(c, NR_getcwd, M + 0x100, 256) == 2);
+    EXPECT(!strcmp((const char *)at(M + 0x100), "/"));
+    l_stat ls;
+    EXPECT(sys(c, NR_newfstatat, (uint64_t)-100, str(M, "/f"), M + 0x200, 0, 0) == 0);
+    EXPECT(sys(c, NR_newfstatat, (uint64_t)-100, str(M, "/old"), M + 0x200, 0, 0) == 0);
+    char old_plain[4200];
+    snprintf(old_plain, sizeof old_plain, "/old%s/plain", base);
+    EXPECT(sys(c, NR_newfstatat, (uint64_t)-100, str(M + 0x300, old_plain), M + 0x200, 0, 0) == 0);
+    memcpy(&ls, at(M + 0x200), sizeof ls);
+    EXPECT((ls.st_mode & L_S_IFMT) == L_S_IFDIR);
+    char info[1 << 14];
+    EXPECT(guest_slurp(c, "/proc/self/mountinfo", info, sizeof info) > 0);
+    EXPECT(strstr(info, "/r / ") != NULL);
+    EXPECT(strstr(info, " / /old ") != NULL);
+    EXPECT(S2(c, NR_umount2, str(M, "/old"), 2) == 0);
+    EXPECT(sys(c, NR_newfstatat, (uint64_t)-100, str(M + 0x300, old_plain), M + 0x200, 0, 0) == -L_ENOENT);
+    EXPECT(sys(c, NR_newfstatat, (uint64_t)-100, str(M, "/f"), M + 0x200, 0, 0) == 0);
+#if defined(__linux__)
+    long after_len = slurp("/proc/self/mountinfo", host_after, sizeof host_after);
+    EXPECT(after_len > 0 && (size_t)after_len < sizeof host_after - 1 && after_len == host_len &&
+           memcmp(host_before, host_after, (size_t)after_len) == 0);
+#endif
+#undef EXPECT
+    return bad;
+}
+
+TEST(pivot_root_and_mount_namespaces_follow_the_kernel_in_the_guests_view)
+{
+    T_SCOPED_DIR(d);
+#if defined(_WIN32)
+    CHECK_EQ(guest_pivot_child(&d), 0);
+#else
+    fflush(NULL);
+    pid_t p = fork();
+    if (p == 0)
+        _exit(guest_pivot_child(&d));
     CHECK(p > 0);
     int st = 0;
     CHECK_EQ(waitpid(p, &st, 0), p);
