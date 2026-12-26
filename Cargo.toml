@@ -100,6 +100,9 @@ relift-esp32-formats = { path = "guests/esp32/formats" }
 relift-zx-formats = { path = "guests/zx/formats" }
 relift-ngp-analyze = { path = "guests/ngp/analyze" }
 relift-ngp = { path = "guests/ngp/guest" }
+relift-ws-formats = { path = "guests/ws/formats" }
+relift-ws-analyze = { path = "guests/ws/analyze" }
+relift-ws = { path = "guests/ws/guest" }
 relift-3ds-stage = { path = "guests/3ds/stage" }
 relift-gb-stage = { path = "guests/gb/stage" }
 relift-gc-stage = { path = "guests/gc/stage" }
@@ -290,6 +293,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.relift-pce-analyze]
+opt-level = 3
+
+[profile.dev.package.relift-ws-analyze]
 opt-level = 3
 
 [profile.dev.package.relift-pokemini-analyze]

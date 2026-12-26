@@ -1,0 +1,22 @@
+[package]
+name = "relift-ws-analyze"
+description = "WonderSwan code discovery over the lifted V30MZ IR: value sets of registers, the ROM bank registers and internal RAM from the footer's reset jump, near and far calls and jumps resolved through the bank windows, interrupt vectors stored to the vector table, bounded jump tables and code copied to internal RAM; reports misses, never interprets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lib]
+doctest = false
+
+[dependencies]
+relift-cpu-x86-v30mz = { workspace = true }
+relift-ir = { workspace = true }
+relift-ws-formats = { workspace = true }
+
+[lints]
+workspace = true

@@ -5046,6 +5046,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-ws"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-x86-v30mz",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+ "relift-ws-analyze",
+ "relift-ws-formats",
+]
+
+[[package]]
+name = "relift-ws-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-x86-v30mz",
+ "relift-ir",
+ "relift-ws-formats",
+]
+
+[[package]]
 name = "relift-ws-formats"
 version = "0.0.0"
 

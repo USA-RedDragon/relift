@@ -1,0 +1,27 @@
+[package]
+name = "relift-ws"
+description = "WonderSwan guest: the V30MZ frontend under the machine's address map and the lifted units of a cartridge (one per 64 KiB ROM bank, the 256 interrupt entries and each form of the code in internal RAM) with their dispatch entries, over the C emitter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cpu-x86-v30mz = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+relift-ws-analyze = { workspace = true }
+
+[dev-dependencies]
+relift-ws-formats = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
