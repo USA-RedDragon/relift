@@ -1513,6 +1513,7 @@ static bool license_page(void)
 
 static void close_screen(int next)
 {
+    g.disk_list = false;
     g.leave_armed = false;
     g.down = false;
     g.state = RL_MENU_CLOSED;
@@ -1782,17 +1783,67 @@ static void flush(void)
 
 /* ---- the pause sheet */
 
+static uint32_t (*g_disks_count)(uint32_t *);
+static void (*g_disks_insert)(uint32_t);
+
+void rl_menu_set_disks(uint32_t (*count)(uint32_t *inserted), void (*insert)(uint32_t index))
+{
+    pthread_mutex_lock(&g.lock);
+    g_disks_count = count;
+    g_disks_insert = insert;
+    pthread_mutex_unlock(&g.lock);
+}
+
+static uint32_t disk_count(uint32_t *inserted)
+{
+    uint32_t at = 0, n = g_disks_count ? g_disks_count(&at) : 0;
+    if (inserted)
+        *inserted = at;
+    return n;
+}
+
+static bool disk_scroll(bool down, uint32_t rows)
+{
+    uint32_t count = disk_count(NULL);
+    uint32_t last = count > DISK_ROWS ? count - DISK_ROWS : 0;
+    uint32_t old = g.disk_top;
+    if (down)
+        g.disk_top = old >= last || rows > last - old ? last : old + rows;
+    else
+        g.disk_top = rows > old ? 0 : old - rows;
+    return old != g.disk_top;
+}
+
 static int pause_items(pitem *it)
 {
     int n = 0;
-    it[n++] = (pitem){ "Resume", "Esc", PI_RESUME };
-    it[n++] = (pitem){ "Settings", rl_menu_key_shortcut(), PI_SETTINGS };
+    if (g.disk_list) {
+        uint32_t at, count = disk_count(&at);
+        while (n < DISK_ROWS && g.disk_top < count && (uint32_t)n < count - g.disk_top) {
+            uint32_t i = g.disk_top + (uint32_t)n + 1u;
+            pitem *p = &it[n++];
+            memset(p, 0, sizeof *p);
+            snprintf(p->text, sizeof p->text, "Disk %u", i);
+            p->label = p->text;
+            p->key = "";
+            p->id = PI_DISK + n;
+            p->inserted = i == at;
+        }
+        it[n++] = (pitem){ "Back", "Esc", .id = PI_BACK };
+        if (!g.keyboard)
+            it[n - 1].key = "";
+        return n;
+    }
+    it[n++] = (pitem){ "Resume", "Esc", .id = PI_RESUME };
+    it[n++] = (pitem){ "Settings", rl_menu_key_shortcut(), .id = PI_SETTINGS };
+    if (disk_count(NULL) >= 2)
+        it[n++] = (pitem){ "Change disk\xe2\x80\xa6", "", .id = PI_DISKS, .chevron = true };
     if (rl_settings_def("system.console_mode"))
         it[n++] = (pitem){ rl_setting_enum("system.console_mode") == 1 ? "Switch to Handheld mode" : "Switch to TV mode",
-                           "F2", PI_CONSOLE };
+                           "F2", .id = PI_CONSOLE };
     if (g.host_bit == RL_HOST_DESKTOP && (g.caps & RL_CAP_FULLSCREEN) && rl_settings_def("video.fullscreen"))
-        it[n++] = (pitem){ rl_setting_bool("video.fullscreen") ? "Leave fullscreen" : "Fullscreen", "F11", PI_FULL };
-    it[n++] = (pitem){ g.leave_armed ? "Press again to leave" : "Leave game", "", PI_LEAVE };
+        it[n++] = (pitem){ rl_setting_bool("video.fullscreen") ? "Leave fullscreen" : "Fullscreen", "F11", .id = PI_FULL };
+    it[n++] = (pitem){ g.leave_armed ? "Press again to leave" : "Leave game", "", .id = PI_LEAVE };
     if (!g.keyboard)
         for (int i = 0; i < n; i++)
             it[i].key = "";
@@ -1803,7 +1854,36 @@ static void pause_choose(int id)
 {
     if (id != PI_LEAVE)
         g.leave_armed = false;
+    if (id > PI_DISK) {
+        uint32_t at;
+        uint32_t count = disk_count(&at);
+        uint32_t to = g.disk_top + (uint32_t)(id - PI_DISK);
+        if (to && to <= count && to != at && g_disks_insert) {
+            void (*insert)(uint32_t) = g_disks_insert;
+            g.disk_list = false;
+            close_screen(RL_MENU_NEXT_RESUME);
+            pthread_mutex_unlock(&g.lock);
+            insert(to);
+            pthread_mutex_lock(&g.lock);
+        }
+        return;
+    }
     switch (id) {
+    case PI_DISKS: {
+        uint32_t at;
+        g.disk_total = disk_count(&at);
+        g.disk_list = true;
+        g.disk_top = 0;
+        uint32_t index = at && at <= g.disk_total ? at - 1 : 0;
+        if (index > DISK_ROWS / 2)
+            disk_scroll(true, index - DISK_ROWS / 2);
+        g.pause_focus = (int)(index - g.disk_top);
+        break;
+    }
+    case PI_BACK:
+        g.disk_list = false;
+        g.pause_focus = 2;
+        break;
     case PI_RESUME:
         close_screen(RL_MENU_NEXT_RESUME);
         break;
@@ -2074,6 +2154,7 @@ void rl_menu_open(int what, bool launcher)
     g.from_pause = false;
     g.changed_start = false;
     g.pause_focus = PI_SETTINGS;
+    g.disk_list = false;
     g.leave_armed = false;
     g.focus = 0;
     g.sidebar = false;
@@ -2485,16 +2566,22 @@ void rl_menu_nav(int nav)
     if (nav != RL_MENU_ACCEPT)
         g.armed_key = NULL;
     if (g.state == RL_MENU_PAUSE) {
-        pitem it[6];
+        pitem it[PITEMS_MAX];
         int n = pause_items(it);
         if (nav != RL_MENU_ACCEPT)
             g.leave_armed = false;
-        if (nav == RL_MENU_UP)
-            g.pause_focus = g.pause_focus > 0 ? g.pause_focus - 1 : 0;
-        else if (nav == RL_MENU_DOWN)
-            g.pause_focus = g.pause_focus < n - 1 ? g.pause_focus + 1 : n - 1;
-        else if (nav == RL_MENU_ACCEPT && g.pause_focus < n)
+        if (nav == RL_MENU_UP) {
+            if (g.pause_focus > 0)
+                --g.pause_focus;
+            else if (g.disk_list)
+                disk_scroll(false, 1);
+        } else if (nav == RL_MENU_DOWN) {
+            if (g.pause_focus < n - 1 && !(g.disk_list && g.pause_focus == n - 2 && disk_scroll(true, 1)))
+                ++g.pause_focus;
+        } else if (nav == RL_MENU_ACCEPT && g.pause_focus < n)
             pause_choose(it[g.pause_focus].id);
+        else if (nav == RL_MENU_BACK && g.disk_list)
+            pause_choose(PI_BACK);
         else if (nav == RL_MENU_BACK)
             close_screen(RL_MENU_NEXT_RESUME);
         wake();
@@ -2686,6 +2773,12 @@ void rl_menu_pointer(int phase, float x, float y)
         g.down = true;
         g.down_kind = kind;
         g.down_index = index;
+        if (g.disk_list)
+            g.disk_drag_y = y;
+    } else if (g.disk_list && g.down && g.down_kind == H_PAUSE && (phase == 1 || phase == 2) &&
+               fabsf(y - g.disk_drag_y) >= 32) {
+        disk_scroll(y < g.disk_drag_y, DISK_ROWS);
+        g.down = false;
     }
     bool cards = g.grid_cols > 0 && *g.sub;
     bool slide = !cards && g.down && g.down_kind == H_ROW && g.down_index >= 0 && g.down_index < n &&
@@ -2699,7 +2792,7 @@ void rl_menu_pointer(int phase, float x, float y)
         g.sidebar = false;
     } else if (phase == 2 && g.down && kind == g.down_kind && index == g.down_index && kind >= 0) {
         if (g.state == RL_MENU_PAUSE && kind == H_PAUSE) {
-            pitem it[6];
+            pitem it[PITEMS_MAX];
             int np = pause_items(it);
             if (index < np) {
                 g.pause_focus = index;
@@ -2740,7 +2833,11 @@ void rl_menu_pointer(int phase, float x, float y)
 void rl_menu_wheel(float dy)
 {
     pthread_mutex_lock(&g.lock);
-    if (license_page()) {
+    if (g.disk_list && dy != 0) {
+        disk_scroll(dy > 0, 1);
+        g.down = false;
+        wake();
+    } else if (license_page()) {
         notice_scroll(dy * 60);
         wake();
     } else if (g.state == RL_MENU_SETTINGS) {
@@ -2914,9 +3011,9 @@ uint32_t rl_menu_test_rows(char *title, size_t title_size, char (*out)[128], uin
     pthread_mutex_lock(&g.lock);
     uint32_t k = 0;
     if (g.state == RL_MENU_PAUSE) {
-        pitem it[6];
+        pitem it[PITEMS_MAX];
         int n = pause_items(it);
-        snprintf(title, title_size, "Paused");
+        snprintf(title, title_size, g.disk_list ? "Change disk" : "Paused");
         for (int i = 0; i < n && k < max; i++)
             snprintf(out[k++], 128, "%s", it[i].label);
     } else if (license_page()) {

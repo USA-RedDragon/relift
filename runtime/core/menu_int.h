@@ -109,9 +109,14 @@ enum { DLG_RESTART = 1, DLG_CAPTURE = 2 };
 typedef struct rl_menu_pitem {
     const char *label, *key;
     int id;
+    bool inserted, chevron;
+    char text[16];
 } rl_menu_pitem;
 
-enum { PI_RESUME, PI_SETTINGS, PI_CONSOLE, PI_FULL, PI_LEAVE };
+#define PITEMS_MAX 6
+#define DISK_ROWS (PITEMS_MAX - 1)
+
+enum { PI_RESUME, PI_SETTINGS, PI_CONSOLE, PI_FULL, PI_LEAVE, PI_DISKS, PI_BACK, PI_DISK = 100 };
 
 /** @brief The menu's state. */
 struct rl_menu_model {
@@ -158,6 +163,9 @@ struct rl_menu_model {
     float notice_top, notice_bottom, notice_left, notice_right; /* pointer coordinates in pixels */
     float notice_down_y, notice_last_y;
     int pause_focus;
+    bool disk_list;
+    uint32_t disk_top, disk_total;
+    float disk_drag_y;
     /** @brief The compact bar shows: the focused row alone over the game (a presenter without one draws the screen). */
     bool compact;
     /** @brief On a page the presenter filters (rl_menu_presenter.filters): its sections, and the one shown (0: all). */

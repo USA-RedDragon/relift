@@ -1097,18 +1097,28 @@ static void draw_dialog(const dc *d, float uw, float uh)
     }
 }
 
+static void notice_scrollbar(const dc *d, float x, float y, float view, float full, float offset);
+
 /**
  * @brief The pause sheet: the buttons in a card, and the hint lines below the card, on one line where the window is
  * wide enough for both and on two where it is not (the approved mockup).
  */
 static void draw_pause(float k, float uw, float uh)
 {
-    pitem it[6];
+    pitem it[PITEMS_MAX];
     int n = pause_items(it);
     const char *pad = rl_menu_pad_shortcut();
     const char *h1[] = { rl_menu_key_shortcut(), pad ? pad : "opens this" };
+    if (M->disk_list) {
+        h1[0] = "Enter";
+        h1[1] = "insert";
+    }
     const char *action = NULL;
     const char *extra = rl_menu_extra_shortcut(&action);
+    if (M->disk_list) {
+        extra = "Esc";
+        action = "back";
+    }
     const char *h2[] = { extra, action };
     float w = 1000;
     float l1 = tw(h1[0], 28, true, k) + 28 + 12 + tw(h1[1], 28, false, k);
@@ -1131,16 +1141,26 @@ static void draw_pause(float k, float uw, float uh)
     total = h + (M->keyboard ? 40 + hint_h : 0);
     float x = uw / 2 - w / 2, y = uh / 2 - total / 2;
     rect(&d, x, y, w, h, 36, M->dark ? 0x1b1d22 : 0xffffff, 1, 0x555555, 4);
-    text(&d, uw / 2, y + 90, "Paused", 52, d.c->text, AC, false);
+    text(&d, uw / 2, y + 90, M->disk_list ? "Change disk" : "Paused", 52, d.c->text, AC, false);
     for (int i = 0; i < n; i++) {
         float yy = y + 220 + (float)i * 140;
         bool f = i == M->pause_focus;
-        rect(&d, x + 80, yy - 55, w - 160, 110, 26, d.c->card2, 1, d.c->acc, f ? 5 : 0);
-        text(&d, uw / 2, yy, it[i].label, 40, d.c->text, AC, false);
-        if (*it[i].key)
+        rect(&d, x + 80, yy - 55, w - 160, 110, 26, d.c->card2, 1, it[i].inserted && !f ? d.c->green : d.c->acc, f || it[i].inserted ? 5 : 0);
+        const char *label = it[i].id == PI_DISKS && !rl_wu_has_font() ? "Change disk..." : it[i].label;
+        text(&d, uw / 2, yy, label, 40, d.c->text, AC, false);
+        if (it[i].inserted) {
+            float tx = tw("Inserted", 28, true, k) + 44;
+            rect(&d, x + w - 80 - 30 - tx, yy - 21, tx, 42, 21, d.c->green, 1, 0, 0);
+            text(&d, x + w - 80 - 30 - tx / 2, yy, "Inserted", 28, d.c->ongreen, AC, true);
+        } else if (it[i].chevron)
+            chevron(&d, x + w - 80 - 50, yy, d.c->sub, false);
+        else if (*it[i].key)
             keycap(&d, x + w - 80 - 30 - tw(it[i].key, 28, true, k) - 28, yy, it[i].key);
         add_hit(&d, x + 80, yy - 55, w - 160, 110, H_PAUSE, i);
     }
+    if (M->disk_list && M->disk_total > DISK_ROWS)
+        notice_scrollbar(&d, x + w - 44, y + 165, DISK_ROWS * 140 - 30,
+                         (float)M->disk_total * 140 - 30, (float)M->disk_top * 140);
     if (M->keyboard) {
         float hy = y + h + 40;
         if (one) {

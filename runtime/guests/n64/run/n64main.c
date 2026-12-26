@@ -17,11 +17,13 @@
 #include <relift/audio.h>
 #include "frame_pacing.h"
 #include <relift/frame.h>
+#include <relift/menu.h>
 #include <relift/ports.h>
 #include <relift/post.h>
 #include <relift/settings.h>
 #include <relift/window.h>
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,7 +70,7 @@ typedef struct host {
     char save[RL_FILE_SAVE_PATH_CAP];
     char disk_save[RL_FILE_SAVE_PATH_CAP];
     uint8_t *disk;
-    uint32_t disk_index;
+    _Atomic uint32_t disk_index;
     uint32_t swap_count;
     uint32_t swap_next;
     struct {
@@ -332,10 +334,26 @@ static void report(host *H, rl_ctx *c)
     free(rdram);
 }
 
+static host *g_menu_disks;
+static _Atomic uint32_t g_menu_swap;
+
+static uint32_t menu_disks(uint32_t *inserted)
+{
+    if (!g_menu_disks)
+        return 0;
+    *inserted = g_menu_disks->disk_index + 1u;
+    return 1u + g_menu_disks->p->more_disk_count;
+}
+
+static void menu_insert(uint32_t index) { g_menu_swap = index; }
+
 static void on_frame(void *user, rl_n64 *m)
 {
     host *H = user;
     H->frames++;
+    const uint32_t asked = atomic_exchange(&g_menu_swap, 0);
+    if (asked)
+        (void)rl_dd_insert(asked);
     if (H->run.disk_request) {
         disk_swap(H, H->run.disk_request - 1u);
         H->run.disk_request = 0;
@@ -646,8 +664,15 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
     }
     if (headless)
         rl_settings_set("video", "headless");
+    if (p->disk_menu && p->more_disk_count) {
+        g_menu_swap = 0;
+        g_menu_disks = &H;
+        rl_menu_set_disks(menu_disks, menu_insert);
+    }
     rl_window_set_events(on_window, &H);
     int r = rl_window_main(run_body, &H);
+    rl_menu_set_disks(NULL, NULL);
+    g_menu_disks = NULL;
     rl_window_set_events(NULL, NULL);
     rl_n64_run_free(&H.run);
     if (H.machine)

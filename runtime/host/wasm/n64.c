@@ -7,6 +7,7 @@
 #include "channel.h"
 #include "menu_host.h"
 #include <relift/audio.h>
+#include <relift/menu.h>
 #include <relift/touchpad.h>
 #include "cpu.h"
 #include "n64.h"
@@ -76,6 +77,14 @@ static void flush_save(void)
 
 /** @brief Asks for disk n (1-based) to be swapped in: the disk goes out now and the next at the next frame boundary, as the drive does it. */
 __attribute__((export_name("relift_swap_disk"))) void relift_swap_disk(uint32_t n) { swap_request = n; }
+
+static uint32_t disk_menu_count(uint32_t *inserted)
+{
+    *inserted = run.disk_selected;
+    return run.disk_count;
+}
+
+static void disk_menu_insert(uint32_t index) { (void)rl_dd_insert(index); }
 
 static void disk_inserted(void *user, rl_n64 *m)
 {
@@ -223,6 +232,8 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
     if (rl_n64_save_load(m, save_path) < 0)
         fprintf(stderr, "relift: could not read %s\n", save_path);
     rl_wasm_menu_save(flush_save);
+    if (disk && p->disk_menu && p->more_disk_count)
+        rl_menu_set_disks(disk_menu_count, disk_menu_insert);
     rl_n64_set_frame_hook(m, on_frame, NULL);
     run.check = rl_wasm_scheduled_check;
     run.check_user = &stop;
@@ -235,6 +246,7 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
         r = rl_n64_run_start(&run);
     flush_save();
     rl_wasm_menu_save(NULL);
+    rl_menu_set_disks(NULL, NULL);
     rl_n64_run_free(&run);
     rl_n64_destroy(m);
     free(disk_image);

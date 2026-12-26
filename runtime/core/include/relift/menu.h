@@ -104,6 +104,12 @@ RL_RUNTIME_API uint64_t rl_menu_notice_context(void);
 /** @brief Tests: read the current license scroll and its laid-out maximum, in layout units. */
 RL_RUNTIME_API float rl_menu_test_notice_scroll(float *maximum);
 
+/**
+ * @brief Shows the pause sheet's Change disk entry (2 or more disks): count returns the disks and sets the inserted
+ * one (1-based); insert swaps disk index (1-based) in. NULL count: no entry.
+ */
+RL_RUNTIME_API void rl_menu_set_disks(uint32_t (*count)(uint32_t *inserted), void (*insert)(uint32_t index));
+
 /** @brief Sets the host (the pointer must outlive the run). */
 RL_RUNTIME_API void rl_menu_set_host(const rl_menu_host *h);
 /** @brief Sets the rows the host adds (the array must outlive the run, or until the next call). */

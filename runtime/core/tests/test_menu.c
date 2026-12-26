@@ -1339,6 +1339,187 @@ TEST(menu_leave_requires_a_second_press_and_moving_disarms_it)
     cleanup();
 }
 
+static uint32_t g_disk_at = 1, g_disk_count = 2, g_disk_asked;
+
+static uint32_t disks_now(uint32_t *inserted)
+{
+    *inserted = g_disk_at;
+    return g_disk_count;
+}
+
+static void disk_asked(uint32_t index) { g_disk_asked = index; }
+
+TEST(menu_change_disk_shows_only_with_two_disks_lists_them_and_swaps)
+{
+    fresh(false, "disks");
+    rl_menu_open(RL_MENU_PAUSE, false);
+    look();
+    CHECK(find("Change disk\xe2\x80\xa6") < 0);
+    rl_menu_set_disks(disks_now, disk_asked);
+    g_disk_count = 1;
+    look();
+    CHECK(find("Change disk\xe2\x80\xa6") < 0);
+    g_disk_count = 2;
+    g_disk_at = 1;
+    look();
+    CHECK(find("Change disk\xe2\x80\xa6") == 2);
+    for (int dark = 0; dark < 2; dark++) {
+        rl_menu_set_dark(dark);
+        rl_menu_view(1920, 1080, 0);
+        shot(dark ? "change-disk-pause-desktop-dark" : "change-disk-pause-desktop-light");
+        rl_menu_set_host_kind(RL_HOST_ANDROID, false);
+        rl_menu_view(1080, 2400, 1.0f);
+        shot(dark ? "change-disk-pause-phone-dark" : "change-disk-pause-phone-light");
+        rl_menu_set_host_kind(RL_HOST_DESKTOP, true);
+    }
+    rl_menu_view(1920, 1080, 0);
+    rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    look();
+    CHECK(find("Disk 1") == 0 && find("Disk 2") == 1 && find("Back") == 2);
+    CHECK(!strcmp(g_title, "Change disk"));
+    rl_menu_nav(RL_MENU_DOWN);
+    for (int dark = 0; dark < 2; dark++) {
+        rl_menu_set_dark(dark);
+        rl_menu_view(1920, 1080, 0);
+        shot(dark ? "change-disk-list-desktop-dark" : "change-disk-list-desktop-light");
+        rl_menu_set_host_kind(RL_HOST_ANDROID, false);
+        rl_menu_view(1080, 2400, 1.0f);
+        shot(dark ? "change-disk-list-phone-dark" : "change-disk-list-phone-light");
+        rl_menu_set_host_kind(RL_HOST_DESKTOP, true);
+    }
+    rl_menu_nav(RL_MENU_BACK);
+    look();
+    CHECK(find("Change disk\xe2\x80\xa6") == 2 && rl_menu_state() == RL_MENU_PAUSE);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ(g_disk_asked, 0u);
+    CHECK_EQ(rl_menu_state(), RL_MENU_PAUSE);
+    rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ(g_disk_asked, 2u);
+    CHECK_EQ(rl_menu_state(), RL_MENU_CLOSED);
+    rl_menu_set_disks(NULL, NULL);
+    g_disk_asked = 0;
+    cleanup();
+}
+
+static void open_disk_list(uint32_t count, uint32_t at)
+{
+    fresh(false, "disk_window");
+    g_disk_count = count;
+    g_disk_at = at;
+    rl_menu_set_disks(disks_now, disk_asked);
+    rl_menu_set_host_kind(RL_HOST_ANDROID, false);
+    rl_menu_view(1080, 2400, 1.0f);
+    rl_menu_set_dark(true);
+    rl_menu_open(RL_MENU_PAUSE, false);
+    rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    look();
+}
+
+TEST(menu_change_disk_opens_on_inserted_disk)
+{
+    open_disk_list(23, 22);
+    CHECK_EQ(find("Disk 22"), 3);
+    CHECK_EQ(rl_menu_test_focus(), 3);
+    CHECK_EQ(find("Back"), 5);
+    rl_menu_set_disks(NULL, NULL);
+    cleanup();
+}
+
+TEST(menu_change_disk_scrollbar_tracks_window_only_for_long_lists)
+{
+    for (int i = 0; i < 4; ++i) {
+        open_disk_list(i ? 23 : 5, i < 2 ? 1 : i == 2 ? 12 : 23);
+        uint32_t w, h;
+        int32_t dirty[4];
+        const uint8_t *pixels = rl_menu_pixels(&w, &h, dirty);
+        CHECK(pixels && w == 1080 && h == 2400);
+        /* Sample the scrollbar gutter beside the rows, never the buttons. */
+        for (int j = 1; j <= 3; ++j) {
+            int y = j == 1 ? 860 : j == 2 ? 1145 : 1430;
+            CHECK_EQ(pixels[((size_t)y * w + 1000) * 4 + 2] == 255, i == j);
+        }
+        if (i)
+            shot(i == 1 ? "disk-window-top" : i == 2 ? "disk-window-middle" : "disk-window-end");
+        rl_menu_set_disks(NULL, NULL);
+        cleanup();
+    }
+}
+
+TEST(menu_change_disk_reaches_last_disk_without_scrolling_back_offscreen)
+{
+    fresh(false, "many_disks");
+    g_disk_count = 23;
+    g_disk_at = 1;
+    rl_menu_set_disks(disks_now, disk_asked);
+    for (int mode = 0; mode < 3; ++mode) {
+        bool phone = mode == 2;
+        rl_menu_set_host_kind(phone ? RL_HOST_ANDROID : RL_HOST_DESKTOP, mode == 0);
+        rl_menu_view(phone ? 1080 : 1920, phone ? 2400 : 1080, phone ? 1.0f : 0);
+        g_disk_asked = 0;
+        rl_menu_open(RL_MENU_PAUSE, false);
+        rl_menu_nav(RL_MENU_DOWN);
+        rl_menu_nav(RL_MENU_ACCEPT);
+        for (int i = 1; i < 23; ++i) {
+            rl_menu_nav(RL_MENU_DOWN);
+            look();
+            CHECK(find("Back") >= 0);
+        }
+        CHECK(find("Disk 23") == rl_menu_test_focus());
+        CHECK_EQ(find("Back"), 5);
+        for (int i = 1; i < 23; ++i)
+            rl_menu_nav(RL_MENU_UP);
+        look();
+        CHECK_EQ(find("Disk 1"), 0);
+        for (int i = 1; i < 23; ++i)
+            rl_menu_nav(RL_MENU_DOWN);
+        shot(phone ? "many-disks-phone" : mode ? "many-disks-pad" : "many-disks-desktop");
+        rl_menu_nav(RL_MENU_DOWN);
+        CHECK_EQ(rl_menu_test_focus(), find("Back"));
+        rl_menu_nav(RL_MENU_UP);
+        rl_menu_nav(RL_MENU_ACCEPT);
+        CHECK_EQ(g_disk_asked, 23u);
+        CHECK_EQ(rl_menu_state(), RL_MENU_CLOSED);
+    }
+    for (int phone = 0; phone < 2; ++phone) {
+        g_disk_asked = 0;
+        rl_menu_set_host_kind(phone ? RL_HOST_ANDROID : RL_HOST_DESKTOP, !phone);
+        rl_menu_view(phone ? 1080 : 1920, phone ? 2400 : 1080, phone ? 1.0f : 0);
+        rl_menu_open(RL_MENU_PAUSE, false);
+        rl_menu_nav(RL_MENU_DOWN);
+        rl_menu_nav(RL_MENU_ACCEPT);
+        uint32_t w, h;
+        int32_t dirty[4];
+        CHECK(rl_menu_pixels(&w, &h, dirty));
+        float x = (float)w / 2, y = (float)h / 2;
+        for (int i = 0; i < (phone ? 4 : 18); ++i) {
+            if (phone) {
+                rl_menu_pointer(0, x, y - 55);
+                rl_menu_pointer(1, x, y - 300);
+                rl_menu_pointer(2, x, y - 300);
+            } else {
+                rl_menu_wheel(1);
+            }
+            CHECK(rl_menu_pixels(&w, &h, dirty));
+            CHECK_EQ(g_disk_asked, 0u);
+        }
+        look();
+        CHECK_EQ(find("Disk 23"), 4);
+        CHECK_EQ(find("Back"), 5);
+        float last = y + (phone ? 225 : 111);
+        rl_menu_pointer(0, x, last);
+        rl_menu_pointer(2, x, last);
+        CHECK_EQ(g_disk_asked, 23u);
+    }
+    rl_menu_set_disks(NULL, NULL);
+    g_disk_asked = 0;
+    g_disk_count = 2;
+    cleanup();
+}
+
 TEST(menu_slider_cancel_leaves_game_value_unset_under_env)
 {
     volume_slider_left(NULL, "80");

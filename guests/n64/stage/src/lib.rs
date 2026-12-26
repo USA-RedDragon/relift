@@ -286,6 +286,7 @@ struct Project {
     ipl: Option<Vec<u8>>,
     title: String,
     source: PathBuf,
+    disk_menu: bool,
 }
 
 /// The 64DD IPL ROM `game.ipl` names, copied into `dir` as [`IPL_FILE`] and
@@ -412,6 +413,10 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
         ipl,
         title: s("title").unwrap_or_default(),
         source,
+        disk_menu: g
+            .get("disk_menu")
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(false),
     })
 }
 
@@ -440,6 +445,7 @@ pub fn build(
         ipl,
         title: project_title,
         source,
+        disk_menu,
     } = project(tk)?;
     let rom_bytes: &[u8] = rom.as_ref().map_or(&[], |r| &r.bytes);
     let disk = disks.first().map(|(d, _)| d);
@@ -636,6 +642,7 @@ pub fn build(
         .transpose()
         .map_err(|e| format!("disk boot: {e}"))?;
     if let Some(dd) = &mut dd {
+        dd.menu = disk_menu;
         dd.more = dd_paths
             .iter()
             .zip(&disk_shas)

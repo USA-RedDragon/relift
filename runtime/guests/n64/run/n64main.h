@@ -62,6 +62,8 @@ typedef struct rl_n64_program {
     /** @brief Disks 2 and up (NULL for none); disk_path is disk 1. */
     const rl_n64_disk *more_disks;
     uint32_t more_disk_count;
+    /** @brief Whether the pause sheet offers Change disk (2 or more disks). */
+    bool disk_menu;
     /** @brief The user's 64DD IPL ROM, kept not copied (NULL for none: a disk title then boots at a high level). */
     const uint8_t *ipl;
     size_t ipl_len;

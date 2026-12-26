@@ -562,6 +562,8 @@ pub struct DdBoot<'a> {
     /// Disks 2 and up as (path, SHA-256 in hex); the runtime can swap them
     /// in, and the hash names each one's save.
     pub more: Vec<(String, String)>,
+    /// Whether the pause sheet offers Change disk (`game.disk_menu`).
+    pub menu: bool,
 }
 
 /// The boot copies of `disk` for the high-level disk boot: for each LBA of
@@ -593,6 +595,7 @@ pub fn dd_boot<'a>(
         entry: info.load_addr,
         disk_path,
         more: Vec::new(),
+        menu: false,
     })
 }
 
@@ -765,8 +768,9 @@ pub fn program_c_with_mods(p: &Program<'_>, bundled: bool) -> String {
                 }
                 s.push_str("};\n");
                 format!(
-                    ", .more_disks = more_disks, .more_disk_count = {}u",
-                    dd.more.len()
+                    ", .more_disks = more_disks, .more_disk_count = {}u{}",
+                    dd.more.len(),
+                    if dd.menu { ", .disk_menu = true" } else { "" }
                 )
             });
     let ipl_tail = p.ipl_len.map_or_else(String::new, |n| {
