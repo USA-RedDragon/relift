@@ -138,8 +138,13 @@ static bool target(draw_job *j, const rl_orbis_pm4_draw *d)
     const rl_orbis_attachment *a = &c->image;
     VkFormat fmt = c->swap_rb ? (c->srgb ? VK_FORMAT_B8G8R8A8_SRGB : VK_FORMAT_B8G8R8A8_UNORM)
                               : (c->srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM);
-    if (c->float_channels)
-        fmt = c->float_channels == 1 ? VK_FORMAT_R32_SFLOAT : VK_FORMAT_R32G32_SFLOAT;
+    switch (c->format) {
+    case RL_ORBIS_RGBA8: break;
+    case RL_ORBIS_R32F: fmt = VK_FORMAT_R32_SFLOAT; break;
+    case RL_ORBIS_RG32F: fmt = VK_FORMAT_R32G32_SFLOAT; break;
+    case RL_ORBIS_RGBA16F: fmt = VK_FORMAT_R16G16B16A16_SFLOAT; break;
+    case RL_ORBIS_RGBA16_UNORM: fmt = VK_FORMAT_R16G16B16A16_UNORM; break;
+    }
     VkFormat z = d->depth.image.bytes_per_pixel == 2 ? VK_FORMAT_D16_UNORM : VK_FORMAT_D32_SFLOAT;
     if (!create_image(j, a, 0, fmt) || (d->depth.test && !create_image(j, &d->depth.image, 1, z)))
         return false;
@@ -446,10 +451,17 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     if ((pair.pixel->requirements & ~4u) || (pair.pixel->ps_input_addr && pair.pixel->requirements != 4))
         return rl_orbis_pm4_fail(p, k, "unsupported live pixel inputs or resources: SPI_PS_INPUT_ADDR %#x, requirements %#x",
                                  pair.pixel->ps_input_addr, pair.pixel->requirements);
-    unsigned channels = d->color[0].float_channels;
     unsigned format = pair.pixel->color_format;
     unsigned mask = rl_orbis_pm4_reg(p, 0xA08F);
-    if (channels ? (format != channels || mask != (1u << channels) - 1) : ((format != 9 && format != 4) || mask != 15))
+    bool match = false;
+    switch (d->color[0].format) {
+    case RL_ORBIS_RGBA8: match = (format == 4 || format == 9) && mask == 15; break;
+    case RL_ORBIS_R32F: match = format == 1 && mask == 1; break;
+    case RL_ORBIS_RG32F: match = format == 2 && mask == 3; break;
+    case RL_ORBIS_RGBA16F: match = format == 4 && mask == 15; break;
+    case RL_ORBIS_RGBA16_UNORM: match = format == 5 && mask == 15; break;
+    }
+    if (!match)
         return rl_orbis_pm4_fail(p, k, "unsupported SPI_SHADER_COL_FORMAT %#x or CB_SHADER_MASK %#x for target", format, mask);
     uint32_t abi[2][36] = { 0 };
     for (unsigned i = 0; i < pair.vertex->user_sgprs; i++)

@@ -111,7 +111,7 @@ typedef struct rl_orbis_color {
     rl_orbis_attachment image;
     unsigned write_mask;
     bool srgb, swap_rb, blend;
-    unsigned float_channels;
+    enum { RL_ORBIS_RGBA8, RL_ORBIS_R32F, RL_ORBIS_RG32F, RL_ORBIS_RGBA16F, RL_ORBIS_RGBA16_UNORM } format;
     rl_orbis_equation rgb, alpha;
 } rl_orbis_color;
 

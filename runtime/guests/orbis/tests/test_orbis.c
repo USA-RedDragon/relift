@@ -389,7 +389,11 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 uint32_t value = rl_ld32(mem, DATA + 0x1000 + y * 256 + x * 4);
                 unsigned kind = rl_ld32(mem, DATA + 0x4C);
                 uint32_t expected = kind == 1 ? 0xFFFF00FFu : kind == 3 && x % 2 ? 0x3F000000 : 0x3F800000;
-                if (value != (x < (kind == 3 ? 32 : 16) ? expected : 0))
+                if (kind == 4)
+                    expected = x % 2 ? 0x3C003C00 : 0x38003C00;
+                if (kind == 5)
+                    expected = x % 2 ? 0xFFFFFFFF : 0x1234FFFF;
+                if (value != (x < (kind >= 3 ? 32 : 16) ? expected : 0))
                     done = false;
             }
         }
@@ -1241,6 +1245,24 @@ TEST(orbis_gfx10_submit_graphics)
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
         tail[sizeof unused + 12] ^= 1;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
+    }
+    for (unsigned fmt = 4; fmt <= 5; fmt++) {
+        float green = fmt == 4 ? 0.5f : 0x1234 / 65535.0f;
+        uint32_t target[] = {
+            0xC0026900, 0x8E, 15, 15, 0xC0016900, 0x31C, (fmt == 4 ? 7 << 8 : 0) | (12 << 2),
+            0xC0017600, 0x0D, 0,
+        };
+        memcpy(target + 9, &green, 4);
+        uint32_t length = final + sizeof target / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+        memcpy(tail + sizeof unused, target, sizeof target);
+        memcpy(tail + sizeof unused + sizeof target, commands + prefix, 44);
+        g_data[0x4C] = fmt;
+        tail[4 * 6] = fmt;
+        stages[1].color_format = fmt;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        tail[sizeof unused + 25] ^= 7;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_SHADER_COL_FORMAT"));
     }
 }
 
