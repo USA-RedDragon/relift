@@ -83,6 +83,11 @@ enum BranchType = {BranchType_JMP, BranchType_CALL, BranchType_RET}
 
 type addr = bits(16)
 
+/** A register-pair or program-counter word: 16 bits on the Z80; an
+    overlay redefines it (24 bits on the eZ80). */
+
+type word = bits(16)
+
 val MemFetch : (addr, int) -> bits(8)
 
 val MemRead : (addr, int) -> bits(8)
@@ -95,7 +100,7 @@ val PortWrite : (bits(16), bits(8), int) -> unit
 
 val Cycles : int -> unit
 
-val BranchTo : (bits(16), BranchType) -> unit
+val BranchTo : (word, BranchType) -> unit
 
 val Decide : bool -> bool
 
@@ -122,11 +127,11 @@ val MemAddr : bits(16) -> addr
 
 function MemAddr (a) = ZeroExtend(a, 16)
 
-val FetchAddr : bits(16) -> addr
+val FetchAddr : word -> addr
 
 function FetchAddr (pc) = MemAddr(pc)
 
-val NextPC : (bits(16), int) -> bits(16)
+val NextPC : (word, int) -> word
 
 function NextPC (pc, n) = pc + get_slice_int(16, n, 0)
 
@@ -253,7 +258,7 @@ function Imm8 (k) = {
 /** An immediate of `width` bits (16 on the Z80, low byte first), read from
    T-state k of the instruction's work. */
 
-val ImmW : (int, int) -> bits(16)
+val ImmW : (int, int) -> word
 
 function ImmW (width, k) = {
     let lo = Imm8(k);
@@ -263,7 +268,7 @@ function ImmW (width, k) = {
 
 /* The address of the next instruction. */
 
-val NextInsn : unit -> bits(16)
+val NextInsn : unit -> word
 
 function NextInsn () = FetchAt
 
@@ -302,7 +307,7 @@ function HL_write (v) = {
     L = v[7 .. 0]
 }
 
-val HLX_read : unit -> bits(16)
+val HLX_read : unit -> word
 
 function HLX_read () = match Page {
     0b011 => IX,
@@ -310,7 +315,7 @@ function HLX_read () = match Page {
     _ => H @ L
 }
 
-val HLX_write : bits(16) -> unit
+val HLX_write : word -> unit
 
 function HLX_write (v) = match Page {
     0b011 => IX = v,
@@ -337,7 +342,7 @@ function F_write (v) = {
 
 /* rp: BC, DE, HL (IX, IY), SP. */
 
-val RP_read : bits(2) -> bits(16)
+val RP_read : bits(2) -> word
 
 function RP_read (p) = match p {
     0b00 => BC_read(),
@@ -346,7 +351,7 @@ function RP_read (p) = match p {
     0b11 => SP
 }
 
-val RP_write : (bits(2), bits(16)) -> unit
+val RP_write : (bits(2), word) -> unit
 
 function RP_write (p, v) = match p {
     0b00 => BC_write(v),
@@ -358,7 +363,7 @@ function RP_write (p, v) = match p {
 /** WriteRP writes register pair rp (as RP_write) with a value of `width`
    bits (16 on the Z80). */
 
-val WriteRP : (bits(2), bits(16), int) -> unit
+val WriteRP : (bits(2), word, int) -> unit
 
 function WriteRP (rp, v, width) = RP_write(rp, v)
 
@@ -376,14 +381,14 @@ function WriteI (v, width) = {
 
 /* rp2: BC, DE, HL (IX, IY), AF. */
 
-val RP2_read : bits(2) -> bits(16)
+val RP2_read : bits(2) -> word
 
 function RP2_read (p) = match p {
     0b11 => A @ F_read(),
     _ => RP_read(p)
 }
 
-val RP2_write : (bits(2), bits(16)) -> unit
+val RP2_write : (bits(2), word) -> unit
 
 function RP2_write (p, v) = match p {
     0b11 => {
@@ -449,7 +454,7 @@ function Reg8True_write (r, v) = match r {
    address and the offset its access cycles move by (the displacement read
    and five more T-states). The displacement is read at k. */
 
-val EA : int -> (bits(16), int)
+val EA : int -> (word, int)
 
 function EA (k) = {
     if XYPage() then {
@@ -483,7 +488,7 @@ function CondValue (cc) = match cc {
 /** PushW and PopW push and pop a value of `width` bits (16 on the Z80),
     their first access at T-state t of the instruction. */
 
-val PushW : (bits(16), int, int) -> unit
+val PushW : (word, int, int) -> unit
 
 function PushW (v, width, t) = {
     let hi_at = SP - 0x0001;
@@ -493,7 +498,7 @@ function PushW (v, width, t) = {
     SP = lo_at
 }
 
-val PopW : (int, int) -> bits(16)
+val PopW : (int, int) -> word
 
 function PopW (width, t) = {
     let lo = MemRead(MemAddr(SP), t);
@@ -518,7 +523,7 @@ function PushRet (width, t) = {
 /** PushRetVec is PushRet for an IM 2 entry: it also gives the vector
     address, I and the bus byte `bus`, read after the stack addresses. */
 
-val PushRetVec : (bits(8), int, int) -> bits(16)
+val PushRetVec : (bits(8), int, int) -> word
 
 function PushRetVec (bus, width, t) = {
     let hi_at = SP - 0x0001;
@@ -530,11 +535,11 @@ function PushRetVec (bus, width, t) = {
     v
 }
 
-val Push16 : (bits(16), int) -> unit
+val Push16 : (word, int) -> unit
 
 function Push16 (v, k) = PushW(v, 16, T0() + k)
 
-val Pop16 : int -> bits(16)
+val Pop16 : int -> word
 
 function Pop16 (k) = PopW(16, T0() + k)
 
@@ -1336,7 +1341,7 @@ function execute_ED_NOP () -> unit = Done(0)
    five more T-states, sets WZ to its address plus one, and takes X and Y
    from bits 11 and 13 of that address. */
 
-val Step16 : (bits(16), bits(1)) -> bits(16)
+val Step16 : (word, bits(1)) -> word
 
 function Step16 (x, dn) = if dn == 0b1 then x - 0x0001 else x + 0x0001
 

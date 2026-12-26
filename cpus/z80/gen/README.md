@@ -34,21 +34,26 @@ model calls hooks whose bodies are the Z80's and fold away, so the base
 templates do not change; an overlay redefines them:
 
     type addr = bits(16)
+    type word = bits(16)
     val MemAddr : bits(16) -> addr
-    val FetchAddr : bits(16) -> addr
-    val NextPC : (bits(16), int) -> bits(16)
-    val ImmW : (int, int) -> bits(16)
-    val PushW : (bits(16), int, int) -> unit
-    val PopW : (int, int) -> bits(16)
+    val FetchAddr : word -> addr
+    val NextPC : (word, int) -> word
+    val ImmW : (int, int) -> word
+    val PushW : (word, int, int) -> unit
+    val PopW : (int, int) -> word
     val PushRet : (int, int) -> unit
-    val PushRetVec : (bits(8), int, int) -> bits(16)
-    val WriteRP : (bits(2), bits(16), int) -> unit
+    val PushRetVec : (bits(8), int, int) -> word
+    val WriteRP : (bits(2), word, int) -> unit
     val ReadI : int -> bits(8)
     val WriteI : (bits(8), int) -> unit
 
 `addr` is the bus address type of `MemAddr`, `FetchAddr` and the cut
 line's `MemFetch`, `MemRead` and `MemWrite`; an overlay with wider addresses
-(the eZ80's 24 bits) redefines `type addr` and those `val`s. `MemAddr` gives
+(the eZ80's 24 bits) redefines `type addr` and those `val`s. `word` is the
+type of register pairs, immediates, pushed and popped values, effective
+addresses and branch targets (`RP_read`, `RP2_read`, `RP2_write`,
+`HLX_read`, `HLX_write`, `EA`, `Step16`, `BranchTo` and the hooks); an
+overlay with 24-bit pairs redefines it and the functions that slice it. `MemAddr` gives
 the bus address of every data access (stack and interrupt
 vector included), `FetchAddr` that of every opcode and operand byte,
 `NextPC(pc, n)` the address `n` bytes after `pc`, `ImmW(width, t)` an
