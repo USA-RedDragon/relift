@@ -2185,6 +2185,7 @@ dependencies = [
  "relift-testguest",
  "relift-vb-formats",
  "relift-vb-stage",
+ "relift-vectrex-stage",
  "relift-vita-analyze",
  "relift-vita-stage",
  "relift-wasm",
@@ -5196,6 +5197,22 @@ dependencies = [
 [[package]]
 name = "relift-vectrex-formats"
 version = "0.0.0"
+
+[[package]]
+name = "relift-vectrex-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-emit",
+ "relift-input",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "relift-vectrex",
+ "relift-vectrex-analyze",
+ "relift-vectrex-formats",
+ "toml",
+]
 
 [[package]]
 name = "relift-vectrex-tools"

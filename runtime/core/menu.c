@@ -3080,6 +3080,7 @@ bool rl_menu_window_shot(const char *path, uint32_t timeout_ms)
     rl_menu_window_shot_fn fn = __atomic_load_n(&g_window_shot, __ATOMIC_ACQUIRE);
     if (fn)
         return fn(path, timeout_ms);
+#if !defined(__wasi__)
     if (rl_window_backend_current()) {
         uint32_t w = 0, h = 0;
         uint8_t *img = rl_present_last_picture(timeout_ms, &w, &h);
@@ -3088,6 +3089,7 @@ bool rl_menu_window_shot(const char *path, uint32_t timeout_ms)
         if (img)
             return ok;
     }
+#endif
     uint32_t mw, mh;
     int32_t d[4];
     const uint8_t *px = rl_menu_pixels(&mw, &mh, d);

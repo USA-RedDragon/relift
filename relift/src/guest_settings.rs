@@ -41,6 +41,7 @@ pub fn section_for(key: &str, game: Vec<Setting>) -> relift_info::Settings {
         "switch" | "switch2" => game_settings::switch_section(game),
         "gb" | "gbc" => game_settings::gb_section(game),
         "nds" => game_settings::nds_section(game),
+        "vectrex" => game_settings::vectrex_section(game),
         _ => game_settings::section(game),
     }
 }
@@ -163,6 +164,9 @@ mod tests {
             }
             for s in game_settings::nds_settings() {
                 assert_eq!(k.contains(&s.key), g == "nds", "{g} {}", s.key);
+            }
+            for s in game_settings::vectrex_settings() {
+                assert_eq!(k.contains(&s.key), g == "vectrex", "{g} {}", s.key);
             }
         }
     }

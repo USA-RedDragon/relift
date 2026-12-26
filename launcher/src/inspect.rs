@@ -20,6 +20,7 @@ const IMPORTED_ONLY_GUESTS: &[&str] = &[
     "channelf",
     "supervision",
     "pce",
+    "vectrex",
     "vb",
     "java",
     "vita",
@@ -48,6 +49,7 @@ pub(crate) fn guest_name(id: &str) -> &str {
         "channelf" => "Channel F",
         "supervision" => "Supervision",
         "pce" => "PC Engine",
+        "vectrex" => "Vectrex",
         "vb" => "Virtual Boy",
         "java" => "Java ME",
         "vita" => "PlayStation Vita",
@@ -460,13 +462,13 @@ fn identify(h: &[u8]) -> SourceInspection {
                 return n64(
                     |b| b.chunks(2).flat_map(|c| c.iter().rev().copied()).collect(),
                     "PI header · v64 byte order",
-                )
+                );
             }
             [0x40, 0x12, 0x37, 0x80] => {
                 return n64(
                     |b| b.chunks(4).flat_map(|c| c.iter().rev().copied()).collect(),
                     "PI header · n64 byte order",
-                )
+                );
             }
             _ => {}
         }
@@ -738,7 +740,15 @@ mod tests {
 
     #[test]
     fn imported_projects_keep_their_guest_even_without_a_raw_picker() {
-        for guest in ["orbis", "supervision", "pce", "java", "vita", "xbox"] {
+        for guest in [
+            "orbis",
+            "supervision",
+            "pce",
+            "vectrex",
+            "java",
+            "vita",
+            "xbox",
+        ] {
             let recipe = format!("[game]\nguest='{guest}'\n");
             let info = project_header(recipe.as_bytes()).unwrap();
             assert_eq!(info.detected, Some(guest));
@@ -1044,7 +1054,9 @@ mod tests {
             checked += 1;
         }
         if checked == 0 {
-            eprintln!("No local ROM checks requested; set RELIFT_TEST_N64_ROM, RELIFT_TEST_GBA_ROM, RELIFT_TEST_SWITCH_NUP or RELIFT_TEST_SWITCH2_NUP to opt in.");
+            eprintln!(
+                "No local ROM checks requested; set RELIFT_TEST_N64_ROM, RELIFT_TEST_GBA_ROM, RELIFT_TEST_SWITCH_NUP or RELIFT_TEST_SWITCH2_NUP to opt in."
+            );
         }
     }
 

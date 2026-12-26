@@ -988,6 +988,20 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         ),
+        "video.vectrex_style" => ui(
+            Audience::Player,
+            "Picture",
+            10,
+            &[],
+            Scope::Game,
+            "How the lines of the picture look",
+            &["Sharp", "Glow", "Phosphor"],
+            &[
+                "Thin lines, as bright as the beam was",
+                "Sharp lines with a soft halo; dots and corners where the beam lingers shine more",
+                "Glow, and lines fade after the beam has passed",
+            ],
+        ),
         "n64.picture.mode" => ui(
             Audience::Debug,
             "",
@@ -2383,6 +2397,23 @@ pub fn gb_settings() -> Vec<Setting> {
     }]
 }
 
+/// The setting of the Vectrex layer (`runtime/guests/vectrex/draw.c`), which
+/// a test keeps equal to its declaration.
+#[must_use]
+pub fn vectrex_settings() -> Vec<Setting> {
+    vec![Setting {
+        key: "video.vectrex_style".into(),
+        label: "Vector style".into(),
+        description: "How the lines the beam draws look. sharp: thin lines at the brightness of the beam; glow: the same with a soft halo, where the beam lingers shining more; phosphor: glow, with lines fading after the beam has passed".into(),
+        apply: Apply::Live,
+        default: Value::String("glow".into()),
+        kind: SettingKind::Enum {
+            choices: ["sharp", "glow", "phosphor"].map(String::from).into(),
+        },
+        ui: runtime_ui("video.vectrex_style"),
+    }]
+}
+
 /// The settings of the Nintendo DS layer (`runtime/guests/nds/settings.c`),
 /// which a test keeps equal to their declaration.
 #[must_use]
@@ -2719,6 +2750,15 @@ pub fn section(game: Vec<Setting>) -> relift_info::Settings {
 pub fn gb_section(game: Vec<Setting>) -> relift_info::Settings {
     let mut s = section(game);
     s.runtime.extend(gb_settings());
+    s
+}
+
+/// [`section`] for a Vectrex game, whose runtime also declares
+/// [`vectrex_settings`].
+#[must_use]
+pub fn vectrex_section(game: Vec<Setting>) -> relift_info::Settings {
+    let mut s = section(game);
+    s.runtime.extend(vectrex_settings());
     s
 }
 
@@ -3856,6 +3896,7 @@ mod tests {
         all.extend(touch_pad_settings());
         all.extend(gb_settings());
         all.extend(nds_settings());
+        all.extend(vectrex_settings());
         all.extend(crate::guests::runtime_settings());
         for s in &all {
             if s.ui.audience == Audience::Player {

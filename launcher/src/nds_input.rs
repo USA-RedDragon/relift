@@ -436,7 +436,7 @@ fn cartridge_inputs(
         "gb" => ("rom", &["rom.gb"]),
         "gba" => ("rom", &["rom.gba"]),
         "n64" => ("rom", &["rom.z64"]),
-        "sms" | "ngp" | "vb" | "odyssey2" | "channelf" | "supervision" | "pce" => {
+        "sms" | "ngp" | "vb" | "odyssey2" | "channelf" | "supervision" | "pce" | "vectrex" => {
             ("rom", &["rom.bin"])
         }
         "orbis" | "vita" => ("rom", &["eboot.bin"]),
@@ -454,7 +454,7 @@ fn cartridge_inputs(
                 revision: None,
                 linux_import: None,
                 linux_program_sha256: None,
-            }])
+            }]);
         }
         "windows" | "switch" | "gc" | "wasm" | "ps1" | "xbox" => {
             let mut input = import_directory(guest, import);
@@ -481,6 +481,7 @@ fn cartridge_inputs(
             | "orbis"
             | "supervision"
             | "pce"
+            | "vectrex"
             | "java"
             | "vita"
     ) {
@@ -1089,9 +1090,11 @@ mod tests {
             Path::new("picked.n64dd")
         );
         files.write(Path::new("other.n64dd"), &[8u8; 64]).unwrap();
-        assert!(only[0]
-            .resolve(&files, Some(Path::new("other.n64dd")))
-            .is_err());
+        assert!(
+            only[0]
+                .resolve(&files, Some(Path::new("other.n64dd")))
+                .is_err()
+        );
         files
             .write(
                 manifest,
@@ -1163,7 +1166,10 @@ mod tests {
         let files = MemFiles::default();
         let manifest = Path::new("p/relift.toml");
         let local = Path::new("p/relift.local.toml");
-        let recipe = format!("cache-dir='project'\n[game]\nguest='gb'\nimport_dir='old'\nrom='source'\nrom_sha256='{}'\n[mods]\norder=['one']", hex(&sha256(b"correct")));
+        let recipe = format!(
+            "cache-dir='project'\n[game]\nguest='gb'\nimport_dir='old'\nrom='source'\nrom_sha256='{}'\n[mods]\norder=['one']",
+            hex(&sha256(b"correct"))
+        );
         let overlay = b"cache-dir='ignored'\n[game]\nimport_dir='local'";
         files.write(manifest, recipe.as_bytes()).unwrap();
         files.write(local, overlay).unwrap();
@@ -1339,6 +1345,7 @@ mod tests {
             ("orbis", "eboot.bin"),
             ("supervision", "rom.bin"),
             ("pce", "rom.bin"),
+            ("vectrex", "rom.bin"),
             ("java", "suite.jar"),
             ("vita", "eboot.bin"),
         ] {
@@ -1365,6 +1372,38 @@ mod tests {
             assert!(inputs[0].resolve(&files, Some(picked)).is_err());
             files.write(picked, b"image").unwrap();
             assert_eq!(inputs[0].resolve(&files, Some(picked)).unwrap(), picked);
+        }
+    }
+
+    #[test]
+    fn vectrex_cartridge_original_is_independent_of_optional_system_rom() {
+        let files = MemFiles::default();
+        let project = Path::new("p");
+        let imported = project.join("import/rom.bin");
+        let image = b"cartridge fixture";
+        files.write(&imported, image).unwrap();
+        for bios in [
+            "",
+            "bios='firmware.bin'\n",
+            "bios='firmware.bin'\nbios_sha256='unused'\n",
+        ] {
+            files
+                .write(
+                    &project.join("relift.toml"),
+                    format!(
+                        "[game]\nguest='vectrex'\nimport_dir='import'\nrom_sha256='{}'\n{bios}",
+                        hex(&sha256(image))
+                    )
+                    .as_bytes(),
+                )
+                .unwrap();
+            let inputs = project_inputs(&files, project).unwrap();
+            let [rom] = inputs.as_slice() else {
+                panic!("expected just the cartridge original")
+            };
+            assert_eq!(rom.format, "data");
+            assert_eq!(rom.key, "game.rom");
+            assert_eq!(rom.resolve(&files, None).unwrap(), imported);
         }
     }
 

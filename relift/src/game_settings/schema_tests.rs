@@ -267,6 +267,23 @@ fn the_game_boy_schema_in_c_equals_the_lists_in_rust() {
 }
 
 #[test]
+fn the_vectrex_schema_in_c_equals_the_lists_in_rust() {
+    let Some(c) = declared(
+        "settings-schema-vectrex",
+        "vectrex_draw_declare_settings",
+        false,
+        &["guests/vectrex"],
+        &["guests/vectrex/draw.c"],
+    ) else {
+        return;
+    };
+    let mut rust = core_settings();
+    rust.retain(|s| !SWITCH_ONLY.contains(&s.key.as_str()));
+    rust.extend(super::vectrex_settings());
+    assert_schema_parity(&c, &as_json(&rust));
+}
+
+#[test]
 fn the_ds_schema_in_c_equals_the_lists_in_rust() {
     let Some(c) = declared(
         "settings-schema-nds",

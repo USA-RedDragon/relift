@@ -73,6 +73,7 @@ def compiler(unit):
         "n64": "mips",
         "gc": "ppc",
         "sms": "z80",
+        "vectrex": "m6809",
         "ngp": "tlcs900h",
         "odyssey2": "mcs48",
         "channelf": "f8",
@@ -96,8 +97,10 @@ def compiler(unit):
     }.get(guest)
     if cpu:
         args += [f"-Icpus/{cpu}", f"-Icpus/{cpu}/include"]
-    if guest == "sms":
+    if guest in {"sms", "vectrex"}:
         args += ["-Ithird_party/emu2149"]
+    if guest == "vectrex":
+        args += ["-Ichips/via6522"]
     args += [
         f"-Iguests/{guest}",
         f"-Iguests/{guest}/run",

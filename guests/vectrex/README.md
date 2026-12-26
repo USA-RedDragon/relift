@@ -1,6 +1,6 @@
 # guests/vectrex
 
-The Vectrex crates. They read `.vec`, `.bin` and `.gam` cartridge images, check a user-supplied system ROM, find the 6809 code of a cartridge and lift it; discovery and lifting work on synthetic cartridges. The runner, the runtime glue and the stage are not here yet.
+The Vectrex crates read cartridge images, check a user-supplied system ROM, and lift 6809 code for native and WASI targets. The CLI imports `.vec` images.
 
 | Crate | Folder | Does |
 |---|---|---|
@@ -11,7 +11,17 @@ The Vectrex crates. They read `.vec`, `.bin` and `.gam` cartridge images, check 
 
 A cartridge is a plain dump of the bytes at 0x0000. Its header starts with the copyright string `g GCE` and the year, ended by 0x80, then a big-endian pointer to the title music, then title lines (height, width, relative Y and X, text ended by 0x80) and a 0 byte; the code starts right after. Images up to 32 KiB map at 0x0000-0x7FFF; a 64 KiB image is two 32 KiB banks that the VIA's PB6 line switches.
 
-relift never ships the system ROM. A user who has one imports it like a game file; `rom` only checks that it is 8 KiB with its RESET vector inside the ROM.
+relift never ships the system ROM. To lift one with the cartridge, set `bios` under `[game]` in `relift.toml` to your own 8 KiB image. `relift-vecrom rom` checks its shape and vectors. With no system ROM, execution starts at the cartridge entry and stops with a diagnostic if it transfers to a system ROM address.
+
+```sh
+relift import /path/to/game.vec
+relift build
+relift run
+relift build --target wasm32-wasip1
+relift serve-web
+```
+
+Vector style defaults to Glow; set `video.vectrex_style` to `sharp`, `glow`, or `phosphor` to change it.
 
 ```sh
 cargo test -p relift-vectrex-formats -p relift-vectrex-tools

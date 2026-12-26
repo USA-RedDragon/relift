@@ -326,3 +326,133 @@ pub fn lift(img: &Image, report: &Report, image_id: [u8; 32]) -> Lifted {
         function_entries: report.functions.clone(),
     }
 }
+
+pub use relift_guest::Entry;
+
+/// What the program file needs besides the lifted units.
+#[derive(Clone, Copy, Debug)]
+pub struct Program<'a> {
+    /// The title, for the window and reports.
+    pub title: &'a str,
+    /// Whether the cartridge is two PB6 banks.
+    pub banked: bool,
+    /// Whether the user supplied a system ROM.
+    pub system: bool,
+    /// How the program enters.
+    pub entry: Entry,
+}
+
+/// `rom.c`: the cartridge image and, when the user supplied one, the
+/// system ROM, as constant data.
+#[must_use]
+pub fn rom_c(cart: &[u8], system: Option<&[u8]>) -> String {
+    use std::fmt::Write as _;
+    let mut t = relift_guest::blob::blob_c("rl_vectrex_rom", "c/rom.bin", cart);
+    if let Some(s) = system {
+        t.push_str(&relift_guest::blob::blob_c(
+            "rl_vectrex_sys",
+            "c/system.bin",
+            s,
+        ));
+    }
+    t.push_str("#include <stddef.h>\nextern const size_t rl_vectrex_rom_len;\n");
+    let _ = writeln!(t, "const size_t rl_vectrex_rom_len = {}u;", cart.len());
+    t
+}
+
+/// `program.c`: the unit table, the entry points, the RAM code to check and
+/// the system ROM transfers the build found, and `main`.
+#[must_use]
+pub fn program_c(p: &Program<'_>, l: &Lifted, report: &Report) -> String {
+    use std::fmt::Write as _;
+    let mut s = String::from(
+        "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"vectrexmain.h\"\n",
+    );
+    for u in &l.units {
+        let _ = writeln!(s, "extern const rl_unit {};", u.symbol);
+    }
+    s.push_str("extern const uint8_t rl_vectrex_rom[];\nextern const size_t rl_vectrex_rom_len;\n");
+    if p.system {
+        s.push_str("extern const uint8_t rl_vectrex_sys[];\n");
+    }
+    let registered = |u: &&Unit| !(p.banked && matches!(u.tag, UnitTag::Bank(_)));
+    let regs: Vec<&Unit> = l.units.iter().filter(registered).collect();
+    let banks: Vec<(u8, &Unit)> = l
+        .units
+        .iter()
+        .filter_map(|u| match u.tag {
+            UnitTag::Bank(b) if p.banked => Some((b, u)),
+            _ => None,
+        })
+        .collect();
+    s.push_str("static const rl_unit *const units[] = {\n");
+    for u in &regs {
+        let _ = writeln!(s, "    &{},", u.symbol);
+    }
+    s.push_str("};\nstatic const rl_vectrex_banked banked[] = {\n");
+    for (b, u) in &banks {
+        let _ = writeln!(s, "    {{{b}u, &{}}},", u.symbol);
+    }
+    if banks.is_empty() {
+        s.push_str("    {0u, NULL},\n");
+    }
+    s.push_str("};\nstatic const rl_vectrex_entry entries[] = {\n");
+    for e in &l.entry_points.cartridge {
+        let _ = writeln!(s, "    {{{}u, 0x{:04x}u}},", e.bank, e.addr);
+    }
+    if l.entry_points.cartridge.is_empty() {
+        s.push_str("    {0u, 0u},\n");
+    }
+    s.push_str("};\nstatic const rl_vectrex_ram_code ram_code[] = {\n");
+    for (a, bytes) in &report.ram_code {
+        let n = bytes.len().min(5);
+        let list: Vec<String> = bytes.iter().take(5).map(|b| format!("0x{b:02x}")).collect();
+        let _ = writeln!(s, "    {{0x{a:04x}u, {n}u, {{{}}}}},", list.join(", "));
+    }
+    if report.ram_code.is_empty() {
+        s.push_str("    {0u, 0u, {0}},\n");
+    }
+    s.push_str("};\nstatic const uint16_t external[] = {\n");
+    for t in l.external.keys() {
+        let _ = writeln!(s, "    0x{t:04x}u,");
+    }
+    if l.external.is_empty() {
+        s.push_str("    0u,\n");
+    }
+    s.push_str("};\nRL_TEXT_BOUNDS_DEFINE()\nextern int relift_info_main(void);\n");
+    let mobile = |s: &mut String, header: &str, sig: &str, init: &str| {
+        let _ = write!(
+            s,
+            "#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n"
+        );
+    };
+    match p.entry {
+        Entry::Android => mobile(
+            &mut s,
+            "android.h",
+            "__attribute__((visibility(\"default\"))) int SDL_main(int argc, char **argv)",
+            "rl_android_init",
+        ),
+        Entry::Ios => mobile(
+            &mut s,
+            "ios.h",
+            "int rl_ios_main(int argc, char **argv)",
+            "rl_ios_init",
+        ),
+        Entry::Main => s.push_str(
+            "int main(int argc, char **argv)\n{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n",
+        ),
+    }
+    let _ = write!(
+        s,
+        "    rl_vectrex_program prog = {{ {}, {}, rl_vectrex_rom, rl_vectrex_rom_len, units, {}u, banked, {}u, entries, {}u, ram_code, {}u, external, {}u }};\n    return rl_finish_main(rl_vectrex_main(&prog, argc, argv));\n}}\n",
+        relift_guest::c_string(p.title),
+        if p.system { "rl_vectrex_sys" } else { "NULL" },
+        regs.len(),
+        banks.len(),
+        l.entry_points.cartridge.len(),
+        report.ram_code.len(),
+        l.external.len(),
+    );
+    s
+}

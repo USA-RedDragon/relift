@@ -199,6 +199,7 @@ ENTERPRISE_INC := $(CORE_INC) -Iguests/enterprise -Ichips/floppy -Ichips/wd
 CHANNELF_INC := $(F8_INC) -Iguests/channelf
 POKEMINI_INC := $(S1C88_INC) -Iguests/pokemini
 VECTREX_INC := $(CORE_INC) -Iguests/vectrex -Ichips/via6522 -Ithird_party/emu2149
+VECTREXR_INC := $(M6809_INC) $(VECTREX_INC) -Iguests/vectrex/run
 ATARI_CHIPS_INC := $(CORE_INC) -Ichips/atari
 A8_INC := $(CORE_INC) -Iguests/a8 -Ichips/atari -Icpus/mos6502/include -Icpus/mos6502
 SV_INC := $(CORE_INC) -Iguests/supervision -Icpus/mos6502/include -Icpus/mos6502
@@ -282,6 +283,7 @@ ENTERPRISE_SRCS := $(wildcard guests/enterprise/*.c)
 CHANNELF_SRCS := $(wildcard guests/channelf/*.c)
 POKEMINI_SRCS := $(wildcard guests/pokemini/*.c)
 VECTREX_SRCS := $(wildcard guests/vectrex/*.c) third_party/emu2149/emu2149.c
+VECTREXR_SRCS := $(wildcard guests/vectrex/run/*.c)
 ATARI_CHIPS_SRCS := $(wildcard chips/atari/*.c)
 A8_SRCS := $(wildcard guests/a8/*.c)
 SV_SRCS := $(wildcard guests/supervision/*.c)
@@ -336,6 +338,7 @@ ENTERPRISE_HDRS := $(CORE_HDRS) $(wildcard guests/enterprise/*.h) $(wildcard chi
 CHANNELF_HDRS := $(F8_HDRS) $(wildcard guests/channelf/*.h)
 POKEMINI_HDRS := $(S1C88_HDRS) $(wildcard guests/pokemini/*.h)
 VECTREX_HDRS := $(CORE_HDRS) $(wildcard guests/vectrex/*.h chips/via6522/*.h third_party/emu2149/*.h)
+VECTREXR_HDRS := $(M6809_HDRS) $(VECTREX_HDRS) $(wildcard guests/vectrex/run/*.h)
 ATARI_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/atari/*.h)
 A8_HDRS := $(CORE_HDRS) $(wildcard guests/a8/*.h) $(wildcard chips/atari/*.h) $(MOS6502_HDRS)
 SV_HDRS := $(CORE_HDRS) $(wildcard guests/supervision/*.h) $(MOS6502_HDRS)
@@ -502,7 +505,7 @@ SAMCOUPE_TEST_SRCS := $(wildcard guests/samcoupe/tests/*.c)
 ENTERPRISE_TEST_SRCS := $(wildcard guests/enterprise/tests/*.c)
 CHANNELF_TEST_SRCS := $(wildcard guests/channelf/tests/*.c)
 POKEMINI_TEST_SRCS := $(wildcard guests/pokemini/tests/*.c)
-VECTREX_TEST_SRCS := $(wildcard guests/vectrex/tests/*.c)
+VECTREX_TEST_SRCS := $(wildcard guests/vectrex/tests/*.c guests/vectrex/run/tests/*.c)
 ATARI_CHIPS_TEST_SRCS := $(wildcard chips/atari/tests/*.c)
 A8_TEST_SRCS := $(wildcard guests/a8/tests/*.c)
 SV_TEST_SRCS := $(wildcard guests/supervision/tests/*.c)
@@ -611,6 +614,7 @@ ENTERPRISE_OBJS := $(call obj,$(ENTERPRISE_SRCS))
 CHANNELF_OBJS := $(call obj,$(CHANNELF_SRCS))
 POKEMINI_OBJS := $(call obj,$(POKEMINI_SRCS))
 VECTREX_OBJS := $(call obj,$(VECTREX_SRCS))
+VECTREXR_OBJS := $(call obj,$(VECTREXR_SRCS))
 ATARI_CHIPS_OBJS := $(call obj,$(ATARI_CHIPS_SRCS))
 A8_OBJS := $(call obj,$(A8_SRCS))
 SV_OBJS := $(call obj,$(SV_SRCS))
@@ -822,6 +826,7 @@ ENTERPRISE_LIB := $(BUILD)/librelift_enterprise.a
 CHANNELF_LIB := $(BUILD)/librelift_channelf.a
 POKEMINI_LIB := $(BUILD)/librelift_pokemini.a
 VECTREX_LIB := $(BUILD)/librelift_vectrex.a
+VECTREXR_LIB := $(BUILD)/librelift_vectrex_run.a
 ATARI_CHIPS_LIB := $(BUILD)/librelift_chips_atari.a
 A8_LIB := $(BUILD)/librelift_a8.a
 SV_LIB := $(BUILD)/librelift_supervision.a
@@ -1099,7 +1104,7 @@ all: $(SAMCOUPE_LIB)
 all: $(ENTERPRISE_LIB)
 all: $(CHANNELF_LIB)
 all: $(POKEMINI_LIB)
-all: $(VECTREX_LIB)
+all: $(VECTREX_LIB) $(VECTREXR_LIB)
 all: $(VITA_LIB)
 all: $(ATARI_CHIPS_LIB)
 all: $(A8_LIB)
@@ -1150,7 +1155,7 @@ libs: $(SAMCOUPE_LIB)
 libs: $(ENTERPRISE_LIB)
 libs: $(CHANNELF_LIB)
 libs: $(POKEMINI_LIB)
-libs: $(VECTREX_LIB)
+libs: $(VECTREX_LIB) $(VECTREXR_LIB)
 libs: $(VITA_LIB)
 libs: $(ATARI_CHIPS_LIB)
 libs: $(A8_LIB)
@@ -1313,6 +1318,9 @@ $(POKEMINI_OBJS): $(BUILD)/obj/%.o: %.c $(POKEMINI_HDRS)
 $(filter-out $(BUILD)/obj/third_party/%,$(VECTREX_OBJS)): $(BUILD)/obj/%.o: %.c $(VECTREX_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(VECTREX_INC) $(CFLAGS) -c $< -o $@
+$(VECTREXR_OBJS): $(BUILD)/obj/%.o: %.c $(VECTREXR_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(VECTREXR_INC) $(CFLAGS) -c $< -o $@
 $(FLOPPY_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(FLOPPY_CHIPS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(FLOPPY_CHIPS_INC) $(CFLAGS) -c $< -o $@
@@ -1466,9 +1474,9 @@ $(CHANNELF_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(CHANNELF_HDRS) $(RUNNER_HDRS)
 $(POKEMINI_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(POKEMINI_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(POKEMINI_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
-$(VECTREX_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(VECTREX_HDRS) $(RUNNER_HDRS)
+$(VECTREX_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(VECTREXR_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS_BASE) $(VECTREX_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS_BASE) $(VECTREXR_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(FLOPPY_CHIPS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(FLOPPY_CHIPS_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(FLOPPY_CHIPS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -1975,6 +1983,9 @@ $(TRS80_LIB): $(TRS80_OBJS)
 $(VECTREX_LIB): $(VECTREX_OBJS) $(VIA_CHIPS_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
+$(VECTREXR_LIB): $(VECTREXR_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 $(VITA_LIB): $(VITA_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
@@ -2155,7 +2166,7 @@ $(SAMCOUPE_TESTS): $(SAMCOUPE_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SAMCOUPE_
 $(ENTERPRISE_TESTS): $(ENTERPRISE_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ENTERPRISE_OBJS) $(FLOPPY_CHIPS_OBJS)
 $(CHANNELF_TESTS): $(CHANNELF_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(F8_OBJS) $(CHANNELF_OBJS)
 $(POKEMINI_TESTS): $(POKEMINI_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(S1C88_OBJS) $(POKEMINI_OBJS)
-$(VECTREX_TESTS): $(VECTREX_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(VECTREX_OBJS) $(VIA_CHIPS_OBJS)
+$(VECTREX_TESTS): $(VECTREX_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(M6809_OBJS) $(VECTREXR_OBJS) $(VECTREX_OBJS) $(VIA_CHIPS_OBJS)
 $(FLOPPY_CHIPS_TESTS): $(FLOPPY_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(FLOPPY_CHIPS_OBJS)
 $(ACIA_CHIPS_TESTS): $(ACIA_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ACIA_CHIPS_OBJS)
 $(CIA_CHIPS_TESTS): $(CIA_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(CIA_CHIPS_OBJS)
