@@ -4,7 +4,9 @@
 //! The eight word registers, the four segment registers, one one-bit slot
 //! per PSW flag and REP, 1 while a repeated string instruction goes on.
 //! `ret` is read only by the interrupt entries: the IP the interrupt returns
-//! to (at CS), which the runtime stores before it runs an entry.
+//! to (at CS), which the runtime stores before it runs an entry. `bcdi`,
+//! `bcdnz` and `bcdcy` carry the V30's ADD4S, SUB4S and CMP4S from one
+//! round to the next.
 
 use relift_ir::{Reg, RegDecl, RegFile, Width};
 
@@ -39,6 +41,20 @@ pub static DECLS: [RegDecl; 24] = [
     d("rep", Width::W1),
     d("ret", Width::W16),
 ];
+
+static V30_DECLS: [RegDecl; 28] = {
+    let mut all = [d("", Width::W1); 28];
+    let mut i = 0;
+    while i < DECLS.len() {
+        all[i] = d(DECLS[i].name, DECLS[i].width);
+        i += 1;
+    }
+    all[24] = d("bcdi", Width::W8);
+    all[25] = d("bcdnz", Width::W1);
+    all[26] = d("bcdcy", Width::W1);
+    all[27] = d("bitfield", Width::W64);
+    all
+};
 
 /// Accumulator AX (AW).
 pub const AX: Reg = Reg(0);
@@ -89,6 +105,14 @@ pub const MD: Reg = Reg(21);
 pub const REP: Reg = Reg(22);
 /// The IP an interrupt entry returns to (slot `ret`).
 pub const RET: Reg = Reg(23);
+/// The V30 packed BCD instructions' byte pair index between rounds.
+pub const BCDI: Reg = Reg(24);
+/// Whether a V30 packed BCD instruction has written a nonzero byte so far.
+pub const BCDNZ: Reg = Reg(25);
+/// The running carry of a V30 packed BCD instruction.
+pub const BCDCY: Reg = Reg(26);
+/// INS/EXT operands and the first word retained across a lifted continuation.
+pub const BITFIELD: Reg = Reg(27);
 
 /// The word registers by their 3-bit number.
 pub const R16: [Reg; 8] = [AX, CX, DX, BX, SP, BP, SI, DI];
@@ -120,4 +144,14 @@ pub const PSW_BITS: [Option<Reg>; 16] = [
 /// The register file.
 pub fn regs() -> RegFile {
     RegFile::new("v30mz", &DECLS)
+}
+
+impl crate::Profile {
+    /// The register file used by this profile's lifted blocks.
+    pub fn regs(self) -> RegFile {
+        match self {
+            Self::V30mz => regs(),
+            Self::V30 => RegFile::new("v30", &V30_DECLS),
+        }
+    }
 }

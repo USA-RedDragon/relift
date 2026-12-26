@@ -54224,3 +54224,6 @@ pub(super) fn template(group: u8, code: u8) -> Option<super::GenFn> {
         _ => return None,
     })
 }
+
+#[path = "v30.rs"]
+pub(super) mod v30;

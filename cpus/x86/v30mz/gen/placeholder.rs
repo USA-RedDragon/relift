@@ -6,6 +6,6 @@
 pub enum Encoding {}
 
 /// No template.
-pub(super) fn template(_group: u8, _code: u8) -> Option<super::GenFn> {
+pub(in crate::lift) fn template(_group: u8, _code: u8) -> Option<crate::lift::GenFn> {
     None
 }

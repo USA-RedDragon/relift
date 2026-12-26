@@ -52,6 +52,7 @@ pub struct St {
     cs: u16,
     ip: u16,
     pre: Prefix,
+    opcode_len: u16,
     taken: bool,
     live: bool,
     cond: Option<Value>,
@@ -84,6 +85,7 @@ impl St {
         cs: u16,
         ip: u16,
         pre: Prefix,
+        opcode_len: u16,
         taken: bool,
         elapsed: u32,
     ) -> St {
@@ -92,6 +94,7 @@ impl St {
             cs,
             ip,
             pre,
+            opcode_len,
             taken,
             live: !taken,
             cond: None,
@@ -100,13 +103,16 @@ impl St {
             cur: Vec::new(),
             exit: None,
             bad: None,
-            len: u32::from(pre.len) + 1,
+            len: u32::from(pre.len) + u32::from(opcode_len),
         }
     }
 
-    /// The IP of the opcode byte.
+    /// The IP of the last opcode byte.
     pub fn pc(&self) -> u128 {
-        u128::from(self.ip.wrapping_add(u16::from(self.pre.len)))
+        u128::from(
+            self.ip
+                .wrapping_add(u16::from(self.pre.len) + self.opcode_len - 1),
+        )
     }
 
     /// The code segment.
@@ -114,7 +120,7 @@ impl St {
         u128::from(self.cs)
     }
 
-    /// The repeat prefix: 0 none, 1 `F2`, 2 `F3`.
+    /// The repeat prefix selected by the decoder.
     pub fn pre_rep(&self) -> u128 {
         u128::from(self.pre.rep)
     }
@@ -534,6 +540,11 @@ pub fn mask(w: u32) -> u128 {
     } else {
         (1u128 << w) - 1
     }
+}
+
+/// Left shift within `w` bits, evaluated while lifting.
+pub fn shl(x: u128, n: i128, w: u32) -> u128 {
+    x.checked_shl(n.clamp(0, 128) as u32).unwrap_or(0) & mask(w)
 }
 
 /// The low `w` bits of `x` sign-extended to `n` bits.

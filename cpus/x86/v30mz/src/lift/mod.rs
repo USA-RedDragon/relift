@@ -36,7 +36,7 @@ use core::fmt;
 
 use relift_ir::{Block, Builder, Exit, Flow, IoMap, Next, Op, Width, classify_io};
 
-use crate::decode::{DecodeError, Group, Prefix, decode};
+use crate::decode::{DecodeError, Group, Prefix, Profile, decode_for};
 use crate::regs;
 use rt::{MAX_LEN, St};
 
@@ -149,6 +149,8 @@ pub struct Lifted {
 }
 
 struct Insn {
+    profile: Profile,
+    available: usize,
     group: Group,
     code: u8,
     bytes: [u8; MAX_LEN],
@@ -158,12 +160,16 @@ struct Insn {
 }
 
 fn run(i: &Insn, taken: bool) -> Result<Lifted, LiftError> {
-    let template =
-        generated::template(i.group as u8, i.code).ok_or(LiftError::Undefined(i.group, i.code))?;
+    let template = match i.profile {
+        Profile::V30mz => generated::template(i.group as u8, i.code),
+        Profile::V30 => generated::v30::template(i.group as u8, i.code),
+    }
+    .ok_or(LiftError::Undefined(i.group, i.code))?;
+    let opcode_len = if i.group == Group::Nec { 2 } else { 1 };
     let at = u64::from(i.cs) << 16 | u64::from(i.ip);
     let elapsed = if taken {
-        let mut probe = Builder::new(regs::regs(), Width::W32, at);
-        let mut st = St::new(i.bytes, i.cs, i.ip, i.pre, false, 0);
+        let mut probe = Builder::new(i.profile.regs(), Width::W32, at);
+        let mut st = St::new(i.bytes, i.cs, i.ip, i.pre, opcode_len, false, 0);
         template(u32::from(i.code), &mut probe, &mut st)
             .map_err(|_| LiftError::Undefined(i.group, i.code))?;
         st.finish(&mut probe)
@@ -172,12 +178,15 @@ fn run(i: &Insn, taken: bool) -> Result<Lifted, LiftError> {
     } else {
         0
     };
-    let mut b = Builder::new(regs::regs(), Width::W32, at);
-    let mut st = St::new(i.bytes, i.cs, i.ip, i.pre, taken, elapsed);
+    let mut b = Builder::new(i.profile.regs(), Width::W32, at);
+    let mut st = St::new(i.bytes, i.cs, i.ip, i.pre, opcode_len, taken, elapsed);
     template(u32::from(i.code), &mut b, &mut st)
         .map_err(|_| LiftError::Undefined(i.group, i.code))?;
     let fin = st.finish(&mut b).map_err(LiftError::Unsupported)?;
     let entry = i.group == Group::Accept;
+    if i.profile == Profile::V30 && !entry && fin.len as usize > i.available {
+        return Err(DecodeError::Short.into());
+    }
     let len = if taken || entry { 0 } else { fin.len };
     let mut block = b.finish(
         len,
@@ -234,9 +243,24 @@ fn finish(mut l: Lifted, opts: &Options, half: bool, control: bool) -> Lifted {
 /// The bytes are not an instruction, the opcode is undefined, or the
 /// address names no block.
 pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftError> {
+    lift_bytes_for(Profile::V30mz, bytes, pc, opts)
+}
+
+/// Lifts one block in the selected CPU profile, with the address convention of [`lift_bytes`].
+///
+/// # Errors
+/// The instruction is truncated, undefined, unsupported, or the address names no block.
+pub fn lift_bytes_for(
+    profile: Profile,
+    bytes: &[u8],
+    pc: u64,
+    opts: &Options,
+) -> Result<Lifted, LiftError> {
     if pc & !0xFFFF_FFFF == ENTRY {
         let code = u8::try_from(pc & 0xFFFF_FFFF).map_err(|_| LiftError::Address(pc))?;
         let i = Insn {
+            profile,
+            available: MAX_LEN,
             group: Group::Accept,
             code,
             bytes: [0; MAX_LEN],
@@ -253,13 +277,33 @@ pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftE
         HALF => true,
         _ => return Err(LiftError::Address(pc)),
     };
-    let (pre, code) = decode(bytes)?;
+    let (pre, code) = decode_for(profile, bytes)?;
+    let (group, code) = match (profile, code) {
+        (Profile::V30, 0x0F) => {
+            let at = usize::from(pre.len) + 1;
+            let &code = bytes.get(at).ok_or(DecodeError::Short)?;
+            if code == 0xFF {
+                bytes.get(at + 1).ok_or(DecodeError::Short)?;
+                return Err(LiftError::Unsupported("BRKEM (8080 emulation mode)"));
+            }
+            if matches!(code, 0x31 | 0x33 | 0x39 | 0x3B)
+                && bytes.get(at + 1).ok_or(DecodeError::Short)? & 0xC0 != 0xC0
+            {
+                return Err(LiftError::Unsupported("INS/EXT with a nonregister ModRM"));
+            }
+            (Group::Nec, code)
+        }
+        (Profile::V30, 0x66 | 0x67) => return Err(LiftError::Unsupported("NEC FPO")),
+        _ => (Group::Base, code),
+    };
     let mut window = [0u8; MAX_LEN];
     for (w, b) in window.iter_mut().zip(bytes) {
         *w = *b;
     }
     let i = Insn {
-        group: Group::Base,
+        profile,
+        available: bytes.len(),
+        group,
         code,
         bytes: window,
         cs: (pc >> 16) as u16,

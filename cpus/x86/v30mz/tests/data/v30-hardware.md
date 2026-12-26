@@ -1,0 +1,7 @@
+# NEC V30 hardware fixture
+
+The 63 rows in `v30-hardware.tsv` are from [SingleStepTests/v30 v1 minimal core](https://github.com/SingleStepTests/v30/tree/2ba1d259fa3fc9a334f2825595454d7fc70e539a/v1/minimal/core), captured on NEC V30 hardware and distributed under the included `LICENSE-SingleStepTests`. Each case retains its original archive path, zero-based index, and MOO HASH. The fixture covers 25 native NEC `0F` encodings and both NEC carry-repeat prefixes on 10 non-I/O string opcodes. Bit operations and nibble rotates cover both register and memory operands.
+
+The first line is `v30-sst-1` and the row count, separated by a tab. Each remaining tab-separated row contains its ID, replay mode, instruction count, hex instruction bytes, initial register words, final register words, register masks, initial RAM, and final RAM delta. Register order is AX, BX, CX, DX, CS, SS, DS, ES, SP, BP, SI, DI, IP, FLAGS. Each register is four hex digits. RAM is comma-separated `physical_address=byte` in hex, or `-` when empty. The harness merges the final RAM delta onto the initial RAM. Mode `run` is mandatory in this embedded fixture; external fixtures may designate `io`, `exception`, or `prefetch` cases as unsupported.
+
+For a locally converted external fixture, run `RELIFT_V30_HARDWARE_TSV=/absolute/path/to/vectors.tsv cargo test --offline -p relift-cpu-x86-v30mz --test v30_hardware v30_hardware_external -- --ignored --nocapture`. Expected CPU state is compared through the capture's masks. This is not a timing, prefetch, or PC-98 device test.

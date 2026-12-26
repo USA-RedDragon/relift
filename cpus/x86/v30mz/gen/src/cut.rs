@@ -71,6 +71,10 @@ const REGS: &[(&str, u32)] = &[
     ("V", 1),
     ("MD", 1),
     ("REP", 1),
+    ("BCDI", 8),
+    ("BCDNZ", 1),
+    ("BCDCY", 1),
+    ("BITFIELD", 64),
 ];
 
 /// Every cut function.
@@ -112,7 +116,12 @@ impl Cpu for V30 {
             "CSB" => Some(Ok(V::S(K::Bits(16), "st.cs()".into(), 0))),
             "PreRep" => {
                 g.used_cut.insert("PREFIX");
-                Some(Ok(V::S(K::Bits(2), "st.pre_rep()".into(), 0)))
+                let width = if VARIANT.with(|v| v.get() == "V30") {
+                    3
+                } else {
+                    2
+                };
+                Some(Ok(V::S(K::Bits(width), "st.pre_rep()".into(), 0)))
             }
             "PreReps" => {
                 g.used_cut.insert("PREFIX");

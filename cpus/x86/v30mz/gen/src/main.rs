@@ -22,19 +22,20 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
-use relift_cpu_x86_v30mz::{Group, is_prefix};
+use relift_cpu_x86_v30mz::{Group, Profile, is_prefix};
 use relift_sail::model::Model;
 use relift_sail::stage::{self, Form};
 
 use cut::{GROUP, V30, VARIANT};
 
 /// Every group, in the order of their numbers.
-const ALL: [Group; 2] = [Group::Base, Group::Accept];
+const ALL: [Group; 3] = [Group::Base, Group::Accept, Group::Nec];
 
 fn name(g: Group) -> &'static str {
     match g {
         Group::Base => "Op",
         Group::Accept => "Irq",
+        Group::Nec => "Nec",
     }
 }
 
@@ -42,13 +43,19 @@ fn decoder(g: Group) -> &'static str {
     match g {
         Group::Base => "__DecodeBase",
         Group::Accept => "__Accept",
+        Group::Nec => "__DecodeNec",
     }
 }
 
 fn codes(g: Group) -> Vec<u8> {
     match g {
+        Group::Base if VARIANT.with(|v| v.get() == "V30") => (0..=255u8)
+            .filter(|c| *c != 0x0F && !Profile::V30.is_prefix(*c))
+            .collect(),
         Group::Base => (0..=255u8).filter(|c| !is_prefix(*c)).collect(),
         Group::Accept => (0..=255u8).collect(),
+        Group::Nec if VARIANT.with(|v| v.get() == "V30") => (0..=255u8).collect(),
+        Group::Nec => Vec::new(),
     }
 }
 
@@ -70,7 +77,9 @@ impl Op {
         let s = s.to_ascii_lowercase();
         let (group, rest) = match s.strip_prefix("irq") {
             Some(r) => (Group::Accept, r),
-            None => (Group::Base, s.as_str()),
+            None => s
+                .strip_prefix("0f:")
+                .map_or((Group::Base, s.as_str()), |r| (Group::Nec, r)),
         };
         let code = u8::from_str_radix(rest, 16).ok()?;
         codes(group).contains(&code).then_some(Op { group, code })
@@ -131,6 +140,11 @@ use crate::regs;
 
 fn generate(m: &Model, variant: &str) -> Result<String, String> {
     let mut out = HEADER.replace("VARIANT", variant);
+    if variant == "V30" {
+        out = out
+            .replace("#![allow(non_snake_case, unused, clippy::all)]\n\n", "")
+            .replace("super::rt", "crate::lift::rt");
+    }
     let mut body = String::new();
     let mut failed = Vec::new();
     let mut have = Vec::new();
@@ -146,8 +160,10 @@ fn generate(m: &Model, variant: &str) -> Result<String, String> {
         }
     }
     for g in ALL {
-        let n = have.iter().filter(|o| o.group == g).count();
-        eprintln!("{}: {n} templates", name(g));
+        if g != Group::Nec || variant == "V30" {
+            let n = have.iter().filter(|o| o.group == g).count();
+            eprintln!("{}: {n} templates", name(g));
+        }
     }
     eprintln!(
         "{} templates generated, {} failed",
@@ -179,6 +195,13 @@ fn generate(m: &Model, variant: &str) -> Result<String, String> {
         );
     }
     out.push_str("        _ => return None,\n    })\n}\n");
+    if variant == "V30MZ" {
+        out.push_str("\n#[path = \"v30.rs\"]\npub(super) mod v30;\n");
+    } else if variant == "V30" {
+        out = out
+            .replace("pub(super) fn template", "pub(in crate::lift) fn template")
+            .replace("Option<super::GenFn>", "Option<crate::lift::GenFn>");
+    }
     Ok(out)
 }
 

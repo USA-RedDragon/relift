@@ -11,6 +11,24 @@ pub enum Group {
     Base = 0,
     /// The interrupt entries; no bytes select them.
     Accept = 1,
+    /// The native NEC V20/V30 `0F` page.
+    Nec = 2,
+}
+
+/// Which 16-bit NEC instruction set and register file to lift.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Profile {
+    /// The WonderSwan CPU.
+    V30mz,
+    /// Native x86 mode of NEC V30; neither V20-specific quirks nor 8080 mode.
+    V30,
+}
+
+impl Profile {
+    /// Whether `byte` is a prefix in this profile.
+    pub fn is_prefix(self, byte: u8) -> bool {
+        is_prefix(byte) || self == Self::V30 && matches!(byte, 0x64 | 0x65)
+    }
 }
 
 /// The most prefix bytes before an opcode.
@@ -23,7 +41,7 @@ pub struct Prefix {
     /// 4 DS.
     pub seg: u8,
     /// The repeat prefix, the last one given: 0 none, 1 REPNE (`F2`), 2 REP
-    /// (`F3`).
+    /// (`F3`), 3 REPNC (`64`) or 4 REPC (`65`) on V30.
     pub rep: u8,
     /// The number of repeat prefixes, which take clocks.
     pub reps: u8,
@@ -64,9 +82,13 @@ pub fn is_prefix(b: u8) -> bool {
 /// The bytes end before the opcode byte, or it has more than
 /// [`MAX_PREFIXES`] prefixes.
 pub fn decode(bytes: &[u8]) -> Result<(Prefix, u8), DecodeError> {
+    decode_for(Profile::V30mz, bytes)
+}
+
+pub(crate) fn decode_for(profile: Profile, bytes: &[u8]) -> Result<(Prefix, u8), DecodeError> {
     let mut p = Prefix::default();
     for &b in bytes {
-        if !is_prefix(b) {
+        if !profile.is_prefix(b) {
             return Ok((p, b));
         }
         if usize::from(p.len) == MAX_PREFIXES {
@@ -80,6 +102,14 @@ pub fn decode(bytes: &[u8]) -> Result<(Prefix, u8), DecodeError> {
             0x3E => p.seg = 4,
             0xF2 => {
                 p.rep = 1;
+                p.reps += 1;
+            }
+            0x64 => {
+                p.rep = 3;
+                p.reps += 1;
+            }
+            0x65 => {
+                p.rep = 4;
                 p.reps += 1;
             }
             0xF3 => {
