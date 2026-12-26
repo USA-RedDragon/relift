@@ -1,21 +1,27 @@
 //! A console's code as lifted units and the program file that runs them.
 //!
-//! The instructions discovery found in the BIOS and the cartridge are one
-//! unit, registered at their own addresses with every instruction a
-//! dispatch entry, so a transfer to any instruction found finds lifted
-//! code. The interrupt entry block is a unit of its own. Nothing is lifted
-//! from RAM: a transfer there is a discovery miss, and the runtime stops
-//! with a report when one is reached.
+//! Each source of code (the bytes no bank changes, and on the multicart
+//! each bank of its window) is a unit of its own, with every instruction a
+//! dispatch entry. The unit of the bytes no bank changes is registered
+//! with the core; the bank units are not: the program gives them to the
+//! runtime as `rl_channelf_banked` (bank, unit), and its dispatch picks the
+//! function of the bank the register selects at run time, so the same
+//! address in two banks runs the code of the bank selected. A direct transfer inside one
+//! unit stays in that unit, except the fall-through after a window
+//! instruction that may write the bank register, which goes through
+//! dispatch. The interrupt entry block is a registered unit. Nothing is
+//! lifted from RAM: a transfer there is a discovery miss, and the runtime
+//! stops with a report when one is reached.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use relift_channelf_analyze::{Image, frontend};
+use relift_channelf_analyze::{FIXED_SOURCE, Image, Loc, Source, frontend};
 use relift_channelf_formats::Board;
 use relift_cpu_f8::Entry as IrqEntry;
 use relift_emit::{Function, Insn, Options, Output};
 use relift_guest::{Frontend, LiftFailure};
-use relift_ir::Block;
+use relift_ir::{Block, Inst, Next, Op, Value};
 
 pub use relift_guest::Entry;
 
@@ -24,8 +30,8 @@ pub use relift_guest::Entry;
 pub enum UnitTag {
     /// The interrupt entry block.
     Entries,
-    /// The BIOS and cartridge code.
-    Code,
+    /// The code of one source: a multicart bank or [`FIXED_SOURCE`].
+    Code(Source),
 }
 
 /// One lifted unit.
@@ -47,7 +53,7 @@ pub struct Unit {
 #[derive(Clone, Debug)]
 pub struct Unlifted {
     /// Where.
-    pub at: u16,
+    pub at: Loc,
     /// Why.
     pub failure: LiftFailure,
 }
@@ -57,15 +63,15 @@ pub struct Unlifted {
 pub struct Lifted {
     /// The interrupt entry block.
     pub entries: Unit,
-    /// The code unit.
-    pub code: Unit,
+    /// The code units, by source.
+    pub code: Vec<Unit>,
     /// Instructions that did not lift.
     pub unlifted: Vec<Unlifted>,
 }
 
-/// The instructions a build lifts: address and length, as discovery
-/// found them.
-pub type Code = BTreeMap<u16, u8>;
+/// The instructions a build lifts: location and bytes, as discovery found
+/// them (`Report::code`).
+pub type Code = BTreeMap<Loc, Vec<u8>>;
 
 /// What the program file needs besides the units.
 #[derive(Clone, Debug)]
@@ -80,12 +86,20 @@ pub struct Program<'a> {
     pub entry: Entry,
 }
 
+fn src_name(src: Source) -> String {
+    match src {
+        FIXED_SOURCE => "code".into(),
+        b => format!("bank{b}"),
+    }
+}
+
 /// The host name of the function that starts at `addr` in `tag`.
 #[must_use]
 pub fn host_name(tag: UnitTag, addr: u64) -> String {
     match tag {
         UnitTag::Entries => format!("channelf_entry_{}", addr & 0xFF),
-        UnitTag::Code => format!("channelf_{:04x}", addr & 0xFFFF),
+        UnitTag::Code(FIXED_SOURCE) => format!("channelf_{:04x}", addr & 0xFFFF),
+        UnitTag::Code(s) => format!("channelf_{}_{:04x}", src_name(s), addr & 0xFFFF),
     }
 }
 
@@ -98,7 +112,7 @@ pub fn unit_symbol(tag: UnitTag) -> String {
 fn unit_dir(tag: UnitTag) -> String {
     match tag {
         UnitTag::Entries => "entries".into(),
-        UnitTag::Code => "code".into(),
+        UnitTag::Code(s) => src_name(s),
     }
 }
 
@@ -111,15 +125,15 @@ fn raw(bytes: &[u8]) -> u64 {
 
 type Blocks = BTreeMap<u64, (Result<Block, LiftFailure>, u64)>;
 
-fn functions<'a>(blocks: &'a Blocks, code: &Code) -> Vec<Function<'a>> {
+fn functions<'a>(tag: UnitTag, blocks: &'a Blocks, code: &[(u16, usize)]) -> Vec<Function<'a>> {
     let mut out: Vec<Function<'a>> = Vec::new();
     let mut end = u32::MAX;
-    for (&a, &n) in code {
+    for &(a, n) in code {
         let a32 = u32::from(a);
         if a32 != end || out.is_empty() {
             out.push(Function {
                 entry: u64::from(a),
-                name: host_name(UnitTag::Code, u64::from(a)),
+                name: host_name(tag, u64::from(a)),
                 guest_name: None,
                 span: 0,
                 insts: BTreeMap::new(),
@@ -129,7 +143,7 @@ fn functions<'a>(blocks: &'a Blocks, code: &Code) -> Vec<Function<'a>> {
                 entries: BTreeMap::new(),
             });
         }
-        end = a32 + u32::from(n.max(1));
+        end = a32 + n.max(1) as u32;
         let f = out.last_mut().expect("a function");
         f.span = u64::from(end) - f.entry;
         if let Some((r, raw)) = blocks.get(&u64::from(a)) {
@@ -150,7 +164,7 @@ fn emit_unit(tag: UnitTag, board: Board, fns: &[Function<'_>], image_id: [u8; 32
         unit_symbol: symbol.clone(),
         io_map: relift_channelf_analyze::io_map(board),
         image_id,
-        enter_anywhere: (tag == UnitTag::Code).then_some(0xFFFF),
+        enter_anywhere: matches!(tag, UnitTag::Code(_)).then_some(0xFFFF),
         ..Options::default()
     };
     let output = relift_emit::emit(&frontend(board), fns, &[], &opts);
@@ -188,33 +202,51 @@ fn entries(board: Board, image_id: [u8; 32]) -> Unit {
     emit_unit(UnitTag::Entries, board, &[f], image_id)
 }
 
-/// Lifts the instructions of `code` in `img` into units; `image_id`
-/// identifies the image set to the runtime.
-#[must_use]
-pub fn lift(img: &Image, code: &Code, image_id: [u8; 32]) -> Lifted {
-    let fe = frontend(img.board);
-    let mut blocks = Blocks::new();
-    let mut unlifted = Vec::new();
-    for &a in code.keys() {
-        let bytes = img.window(a);
-        let r = fe.lift(&bytes, u64::from(a));
-        if let Err(e) = &r {
-            unlifted.push(Unlifted {
-                at: a,
-                failure: e.clone(),
-            });
-        }
-        blocks.insert(u64::from(a), (r, raw(&bytes)));
+/// Sends the fall-through of a block that may change the bank through
+/// dispatch, so the next instruction comes from the bank then selected.
+fn redispatch(block: &mut Block) {
+    if let Next::Const(t) = block.exit.next {
+        let v = Value(block.insts.len() as u32);
+        block.insts.push(Inst {
+            op: Op::konst(u128::from(t)),
+            width: Some(block.addr_width),
+        });
+        block.exit.next = Next::Dynamic(v);
     }
-    let code_unit = emit_unit(
-        UnitTag::Code,
-        img.board,
-        &functions(&blocks, code),
-        image_id,
-    );
+}
+
+/// Lifts the instructions of `code` on `img`'s board into one unit per
+/// source, sending the fall-through of each of `switches` through
+/// dispatch; `image_id` identifies the image set to the runtime.
+#[must_use]
+pub fn lift(img: &Image, code: &Code, switches: &BTreeSet<Loc>, image_id: [u8; 32]) -> Lifted {
+    let fe = frontend(img.board);
+    let mut by_src: BTreeMap<Source, (Blocks, Vec<(u16, usize)>)> = BTreeMap::new();
+    let mut unlifted = Vec::new();
+    for (loc, bytes) in code {
+        let (blocks, list) = by_src.entry(loc.src).or_default();
+        let mut r = fe.lift(bytes, u64::from(loc.addr));
+        match &mut r {
+            Err(e) => unlifted.push(Unlifted {
+                at: *loc,
+                failure: e.clone(),
+            }),
+            Ok(b) if switches.contains(loc) => redispatch(b),
+            Ok(_) => {}
+        }
+        blocks.insert(u64::from(loc.addr), (r, raw(bytes)));
+        list.push((loc.addr, bytes.len()));
+    }
+    let units = by_src
+        .iter()
+        .map(|(src, (blocks, list))| {
+            let tag = UnitTag::Code(*src);
+            emit_unit(tag, img.board, &functions(tag, blocks, list), image_id)
+        })
+        .collect();
     Lifted {
         entries: entries(img.board, image_id),
-        code: code_unit,
+        code: units,
         unlifted,
     }
 }
@@ -254,16 +286,34 @@ pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
     let mut s = String::from(
         "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"channelfmain.h\"\n",
     );
-    for u in [&l.entries, &l.code] {
+    for u in std::iter::once(&l.entries).chain(&l.code) {
         let _ = writeln!(s, "extern const rl_unit {};", u.symbol);
     }
     s.push_str("extern const uint8_t rl_channelf_bios[];\nextern const size_t rl_channelf_bios_len;\nextern const uint8_t rl_channelf_rom[];\nextern const size_t rl_channelf_rom_len;\n");
-    let _ = writeln!(
-        s,
-        "static const rl_unit *const units[] = {{\n    &{},\n    &{},\n}};",
-        l.entries.symbol, l.code.symbol
-    );
-    s.push_str("RL_TEXT_BOUNDS_DEFINE()\nextern int relift_info_main(void);\n");
+    let fixed: Vec<&Unit> = l
+        .code
+        .iter()
+        .filter(|u| u.tag == UnitTag::Code(FIXED_SOURCE))
+        .collect();
+    let banks: Vec<&Unit> = l
+        .code
+        .iter()
+        .filter(|u| u.tag != UnitTag::Code(FIXED_SOURCE))
+        .collect();
+    s.push_str("static const rl_unit *const units[] = {\n");
+    for u in std::iter::once(&l.entries).chain(fixed.iter().copied()) {
+        let _ = writeln!(s, "    &{},", u.symbol);
+    }
+    s.push_str("};\nstatic const rl_channelf_banked banked[] = {\n");
+    for u in &banks {
+        if let UnitTag::Code(src) = u.tag {
+            let _ = writeln!(s, "    {{{src}u, &{}}},", u.symbol);
+        }
+    }
+    if banks.is_empty() {
+        s.push_str("    {0u, NULL},\n");
+    }
+    s.push_str("};\nRL_TEXT_BOUNDS_DEFINE()\nextern int relift_info_main(void);\n");
     let mobile = |s: &mut String, header: &str, sig: &str, init: &str| {
         let _ = write!(
             s,
@@ -289,7 +339,7 @@ pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
     }
     let _ = write!(
         s,
-        "    rl_channelf_program prog = {{ {}, rl_channelf_bios, rl_channelf_bios_len, rl_channelf_rom, rl_channelf_rom_len, {}, {}, units, 2u }};\n    return rl_finish_main(rl_channelf_main(&prog, argc, argv));\n}}\n",
+        "    rl_channelf_program prog = {{ {}, rl_channelf_bios, rl_channelf_bios_len, rl_channelf_rom, rl_channelf_rom_len, {}, {}, units, {}u, banked, {}u }};\n    return rl_finish_main(rl_channelf_main(&prog, argc, argv));\n}}\n",
         relift_guest::c_string(p.title),
         board_c(p.board),
         if p.pal {
@@ -297,6 +347,8 @@ pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
         } else {
             "CHANNELF_NTSC"
         },
+        1 + fixed.len(),
+        banks.len(),
     );
     s
 }

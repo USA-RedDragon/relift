@@ -6,9 +6,10 @@
  * the ports and the vector, and one event at the machine's next change
  * that presents each frame, feeds the tone generator to the audio output,
  * polls the input ports and keeps INT REQ on the F8's line. Runs from the
- * reset vector 0x0000 in the lifted BIOS. A transfer to an address with no
- * lifted code writes the stop report and ends the run; nothing is
- * interpreted.
+ * reset vector 0x0000 in the lifted BIOS. On the multicart, an address in
+ * the window at 0x0800 dispatches to the code of the bank the register
+ * selects at run time. A transfer to an address with no lifted code writes
+ * the stop report and ends the run; nothing is interpreted.
  */
 #include "channelfmain.h"
 
@@ -29,6 +30,11 @@
 #define AUDIO_CHUNK 1024u
 #define SCALE 4u
 
+typedef struct cf_code {
+    uint32_t bank, off, rank;
+    rl_fn fn;
+} cf_code;
+
 typedef struct host {
     const rl_channelf_program *p;
     channelf m;
@@ -42,6 +48,8 @@ typedef struct host {
     rl_event ev;
     rl_audio_out *audio;
     rl_window *win;
+    cf_code *code;
+    size_t code_count;
     uint64_t frames, stop_frames, hash;
     bool headless, want_audio, stop, quit, line;
     uint32_t picture[CHANNELF_SCREEN_W * CHANNELF_SCREEN_H];
@@ -178,7 +186,97 @@ static int missed(rl_ctx *c, uint8_t *mem, uint32_t pc)
     return rl_pend_exit_process(c, RL_EXIT_SOFTWARE);
 }
 
-static uint64_t miss_fn(rl_ctx *c, uint8_t *mem) { return (uint64_t)missed(c, mem, (uint32_t)c->target & 0xFFFFu); }
+static int code_cmp(const void *a, const void *b)
+{
+    const cf_code *x = a, *y = b;
+    if (x->bank != y->bank)
+        return x->bank < y->bank ? -1 : 1;
+    if (x->off != y->off)
+        return x->off < y->off ? -1 : 1;
+    return 0;
+}
+
+static int code_rank_cmp(const void *a, const void *b)
+{
+    int r = code_cmp(a, b);
+    if (r)
+        return r;
+    const cf_code *x = a, *y = b;
+    return x->rank < y->rank ? -1 : x->rank > y->rank;
+}
+
+static rl_fn find(const host *h, uint64_t pc)
+{
+    if (!h->code_count || h->m.board != CHANNELF_BOARD_MULTI || pc < CHANNELF_CART_BASE ||
+        pc >= CHANNELF_CART_BASE + CHANNELF_MULTI_WINDOW)
+        return NULL;
+    cf_code key = {h->m.bank & 0x3Fu, (uint32_t)pc, 0u, NULL};
+    const cf_code *f = bsearch(&key, h->code, h->code_count, sizeof *h->code, code_cmp);
+    return f ? f->fn : NULL;
+}
+
+static uint64_t miss_fn(rl_ctx *c, uint8_t *mem)
+{
+    uint32_t pc = (uint32_t)c->target & 0xFFFFu;
+    rl_fn f = find(&H, pc);
+    if (f) {
+        c->pc = (uint16_t)pc;
+        RL_MUSTTAIL return f(c, mem);
+    }
+    return (uint64_t)missed(c, mem, pc);
+}
+
+static int code_table(host *h)
+{
+    const rl_channelf_program *p = h->p;
+    size_t n = 0;
+    for (uint32_t u = 0; u < p->banked_count; u++)
+        if (p->banked[u].unit)
+            for (uint32_t i = 0; i < p->banked[u].unit->fn_count; i++) {
+                const rl_fn_entry *f = &p->banked[u].unit->fns[i];
+                n += (f->flags & RL_FN_RANGE) ? f->guest_size : 1u;
+            }
+    h->code = calloc(n ? n : 1, sizeof *h->code);
+    if (!h->code)
+        return -1;
+    size_t k = 0;
+    for (uint32_t u = 0; u < p->banked_count; u++) {
+        const rl_channelf_banked *b = &p->banked[u];
+        if (!b->unit)
+            continue;
+        for (uint32_t i = 0; i < b->unit->fn_count; i++) {
+            const rl_fn_entry *f = &b->unit->fns[i];
+            bool range = (f->flags & RL_FN_RANGE) != 0;
+            uint32_t len = range ? f->guest_size : 1u;
+            for (uint32_t a = 0; a < len && f->guest_addr + a < 0x10000u; a++)
+                h->code[k++] = (cf_code){b->bank, (uint32_t)f->guest_addr + a, range ? 1u : 0u, f->fn};
+        }
+    }
+    qsort(h->code, k, sizeof *h->code, code_rank_cmp);
+    for (size_t i = 0; i < k; i++)
+        if (!h->code_count || code_cmp(&h->code[h->code_count - 1u], &h->code[i]) != 0)
+            h->code[h->code_count++] = h->code[i];
+    return 0;
+}
+
+static int run_from(host *h, uint64_t pc)
+{
+    rl_ctx *c = h->ctx;
+    for (;;) {
+        c->target = (uint16_t)pc;
+        c->pc = (uint16_t)pc;
+        rl_fn fn = find(h, pc);
+        if (!fn)
+            fn = rl_dispatch_find_ctx(c, pc);
+        int r = fn ? (int)fn(c, h->mem) : missed(c, h->mem, (uint32_t)pc);
+        rl_pending *pend = &rl_common(c)->pend;
+        if (r == RL_OK || pend->kind != RL_PEND_REDIRECT)
+            return r;
+        pc = pend->pc;
+        pend->kind = RL_PEND_NONE;
+        pend->sp = RL_SP_NONE;
+    }
+}
 
 static void on_window(void *user, rl_window *w, int event)
 {
@@ -200,6 +298,8 @@ static int start(host *h)
     h->mem = calloc(1, RL_F8_WINDOW);
     if (!h->mem || channelf_init(&h->m, h->mem, p->bios, p->bios_len, p->rom, p->rom_len, p->board, p->region,
                                  AUDIO_RATE) != 0)
+        return -1;
+    if (code_table(h) != 0)
         return -1;
     h->sched = rl_sched_create(NULL);
     h->thread = rl_thread_alloc();
@@ -244,7 +344,7 @@ static int run_body(void *arg)
     rl_thread_bind(h->thread);
     rl_dispatch_view(h->ctx);
     rl_sched_run(h->cpu);
-    (void)rl_f8_run(h->ctx, h->mem, 0x0000u);
+    (void)run_from(h, 0x0000u);
     rl_pending *pend = &rl_common(h->ctx)->pend;
     int code = pend->kind == RL_PEND_EXIT_PROCESS ? (int)pend->code : 0;
     if (h->stop_frames && h->frames >= h->stop_frames) {
@@ -256,6 +356,7 @@ static int run_body(void *arg)
     rl_sched_destroy(h->sched);
     rl_thread_free(h->thread);
     free(h->mem);
+    free(h->code);
     if (h->win)
         b->close(h->win);
     return code;

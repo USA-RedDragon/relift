@@ -1,11 +1,14 @@
-//! One lifted block run on abstract values: each register, scratchpad byte
-//! and IR value is a known constant or unknown.
+//! One lifted block run on abstract values: each register, scratchpad byte,
+//! the multicart's bank register and IR value is a known constant or
+//! unknown.
 
 use relift_cpu_f8::regs;
 use relift_ir::interp::{eval_bin, eval_cmp, eval_un};
 use relift_ir::{BinOp, Block, ExtKind, Next, Op, Width};
 
-use crate::image::Image;
+use relift_channelf_formats::Board;
+
+use crate::image::{BANK_REGISTER, Image};
 
 /// The scratchpad bytes.
 pub const SCRATCH_LEN: usize = 64;
@@ -17,6 +20,11 @@ pub struct State {
     pub regs: Vec<Option<u64>>,
     /// The scratchpad.
     pub scratch: [Option<u8>; SCRATCH_LEN],
+    /// The multicart's bank register (bits 0-5).
+    pub bank: Option<u8>,
+    /// Whether the path rests on an assumed bank, so its bytes may not be
+    /// code.
+    pub guess: bool,
 }
 
 impl State {
@@ -26,6 +34,18 @@ impl State {
         State {
             regs: vec![None; regs::DECLS.len()],
             scratch: [None; SCRATCH_LEN],
+            bank: None,
+            guess: false,
+        }
+    }
+
+    /// The state at power on: everything unknown but the bank register,
+    /// which is 0.
+    #[must_use]
+    pub fn reset() -> State {
+        State {
+            bank: Some(0),
+            ..State::unknown()
         }
     }
 
@@ -42,6 +62,10 @@ impl State {
                 *a = None;
             }
         }
+        if s.bank != o.bank {
+            s.bank = None;
+        }
+        s.guess = self.guess && o.guess;
         s
     }
 }
@@ -64,6 +88,8 @@ pub struct Step {
     pub next: Vec<Option<u64>>,
     /// The port writes with a known port.
     pub outs: Vec<PortOut>,
+    /// Whether the block may write the multicart's bank register.
+    pub banked: bool,
 }
 
 fn sext(v: u128, w: Width) -> u128 {
@@ -98,7 +124,7 @@ fn load(st: &State, img: &Image, addr: Option<u128>, w: Width) -> Option<u128> {
         return st.scratch[n].map(u128::from);
     }
     let a = u16::try_from(a).ok()?;
-    img.fixed(a).map(u128::from)
+    img.byte(a, st.bank).map(u128::from)
 }
 
 /// Runs `block` on `st`.
@@ -108,6 +134,9 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
     let mut writes: Vec<(usize, Option<u128>)> = Vec::new();
     let mut scratch = st.scratch;
     let mut outs = Vec::new();
+    let mut bank = st.bank;
+    let mut banked = false;
+    let multi = img.board == Board::Multi;
     for inst in &block.insts {
         let width = inst.width.unwrap_or(Width::W1);
         let v = |x: relift_ir::Value| vals.get(x.index()).copied().flatten();
@@ -160,6 +189,8 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
                 let cur = State {
                     regs: st.regs.clone(),
                     scratch,
+                    bank,
+                    guess: st.guess,
                 };
                 load(&cur, img, v(*addr), width)
             }
@@ -173,9 +204,18 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
                                 port: p,
                                 value: v(*value).map(|x| x as u8),
                             });
+                        } else if multi && a == u128::from(BANK_REGISTER) {
+                            banked = true;
+                            bank = v(*value).map(|x| (x & 0x3F) as u8);
                         }
                     }
-                    None => scratch = [None; SCRATCH_LEN],
+                    None => {
+                        scratch = [None; SCRATCH_LEN];
+                        if multi {
+                            banked = true;
+                            bank = None;
+                        }
+                    }
                 }
                 None
             }
@@ -185,6 +225,7 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
     }
     let mut state = st.clone();
     state.scratch = scratch;
+    state.bank = bank;
     for (i, x) in writes {
         state.regs[i] = x.map(|x| (x & regs::DECLS[i].width.mask()) as u64);
     }
@@ -201,5 +242,10 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
         },
         Next::Dynamic(x) => vec![vals.get(x.index()).copied().flatten().map(|t| t as u64)],
     };
-    Step { state, next, outs }
+    Step {
+        state,
+        next,
+        outs,
+        banked,
+    }
 }

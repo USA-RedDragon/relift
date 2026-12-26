@@ -14,6 +14,12 @@
 
 #include "channelf.h"
 
+/** @brief A unit of lifted code of one multicart bank (the bank register's bits 0-5) in the window at 0x0800. */
+typedef struct rl_channelf_banked {
+    uint32_t bank;
+    const rl_unit *unit;
+} rl_channelf_banked;
+
 /** @brief What the build gives the program. */
 typedef struct rl_channelf_program {
     /** @brief The title, for the window and reports. */
@@ -26,9 +32,12 @@ typedef struct rl_channelf_program {
     size_t rom_len;
     channelf_board board;
     channelf_region region;
-    /** @brief The units that hold the code and the interrupt entry, registered for dispatch. */
+    /** @brief The units registered for dispatch: the interrupt entry and the code no bank changes. */
     const rl_unit *const *units;
     uint32_t unit_count;
+    /** @brief The multicart's bank units, dispatched by the bank register's value at run time. */
+    const rl_channelf_banked *banked;
+    uint32_t banked_count;
 } rl_channelf_program;
 
 /**

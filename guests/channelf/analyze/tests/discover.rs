@@ -1,12 +1,43 @@
 //! Discovery on synthetic F8 programs assembled here.
 
-use relift_channelf_analyze::{CART_ENTRY, Config, Image, Miss, analyze};
+use relift_channelf_analyze::{
+    CART_ENTRY, Config, FIXED_SOURCE, Image, Loc, MULTI_BANKS, Miss, Report, Source, analyze,
+};
 use relift_channelf_formats::Board;
 
 fn cart(code: &[u8]) -> Vec<u8> {
     let mut rom = vec![0x55, 0x2B];
     rom.extend_from_slice(code);
     rom.resize(0x800, 0xFF);
+    rom
+}
+
+fn misses(r: &Report, addr: u16) -> Option<Vec<Miss>> {
+    r.unresolved
+        .iter()
+        .find(|(l, _)| l.addr == addr)
+        .map(|(_, s)| s.iter().copied().collect())
+}
+
+fn fixed(addr: u16) -> Loc {
+    Loc {
+        src: FIXED_SOURCE,
+        addr,
+    }
+}
+
+fn multi_offset(bank: usize, addr: u16) -> usize {
+    usize::from(addr - 0x0800) + (bank & 0x1F) * 0x2000 + (bank >> 5) * 0x1000
+}
+
+fn multi(code: &[u8]) -> Vec<u8> {
+    let mut rom: Vec<u8> = [0x90u8, 0xFF]
+        .iter()
+        .copied()
+        .cycle()
+        .take(0x4_0000)
+        .collect();
+    rom[..code.len()].copy_from_slice(code);
     rom
 }
 
@@ -26,7 +57,8 @@ fn the_bios_reset_reaches_the_cartridge_entry() {
         Config::default(),
     );
     assert!(r.complete(), "{:?}", r.unresolved);
-    let found: Vec<u16> = r.instructions.keys().copied().collect();
+    let found: Vec<u16> = r.code.keys().map(|l| l.addr).collect();
+    assert!(r.code.keys().all(|l| l.src == FIXED_SOURCE));
     assert_eq!(found, vec![0x0000, 0x0001, 0x0802, 0x0804, 0x0805]);
 }
 
@@ -41,7 +73,7 @@ fn a_call_returns_to_the_caller_and_a_jump_table_gives_its_targets() {
     let r = analyze(&Image::new(None, &rom, Board::Rom), &[], Config::default());
     assert!(r.complete(), "{:?}", r.unresolved);
     for a in [CART_ENTRY, 0x0805, 0x080C, 0x0900, 0x0902, 0x0A00] {
-        assert!(r.instructions.contains_key(&a), "{a:04x}");
+        assert!(r.code.contains_key(&fixed(a)), "{a:04x}");
     }
     assert!(r.returns.contains(&0x0805));
 }
@@ -51,12 +83,7 @@ fn a_jump_through_an_unknown_value_is_reported_not_guessed() {
     let rom = cart(&[0xA4, 0x07, 0x0D]);
     let r = analyze(&Image::new(None, &rom, Board::Rom), &[], Config::default());
     assert!(!r.complete());
-    assert_eq!(
-        r.unresolved
-            .get(&0x0804)
-            .map(|s| s.iter().copied().collect::<Vec<_>>()),
-        Some(vec![Miss::Computed])
-    );
+    assert_eq!(misses(&r, 0x0804), Some(vec![Miss::Computed]));
 }
 
 #[test]
@@ -67,12 +94,7 @@ fn a_jump_into_ram_is_reported() {
         &[],
         Config::default(),
     );
-    assert_eq!(
-        r.unresolved
-            .get(&CART_ENTRY)
-            .map(|s| s.iter().copied().collect::<Vec<_>>()),
-        Some(vec![Miss::NoCode(0x2800)])
-    );
+    assert_eq!(misses(&r, CART_ENTRY), Some(vec![Miss::NoCode(0x2800)]));
 }
 
 #[test]
@@ -88,26 +110,79 @@ fn the_vector_written_to_the_3853_is_an_interrupt_root() {
     );
     assert!(r.complete(), "{:?}", r.unresolved);
     assert!(r.vectors.contains(&0x0A40));
-    assert!(r.instructions.contains_key(&0x0A40));
+    assert!(r.code.contains_key(&fixed(0x0A40)));
     let plain = analyze(&Image::new(None, &rom, Board::Rom), &[], Config::default());
     assert!(plain.vectors.is_empty());
 }
 
 #[test]
-fn a_write_to_the_multicart_bank_register_is_reported() {
-    let mut rom = vec![0xFFu8; 0x4_0000];
-    let code = [0x55, 0x2B, 0x2A, 0x30, 0x00, 0x20, 0x01, 0x17, 0x90, 0xFF];
-    rom[..code.len()].copy_from_slice(&code);
+fn a_known_write_to_the_multicart_bank_register_goes_on_in_that_bank() {
+    let mut rom = multi(&[0x55, 0x2B, 0x2A, 0x30, 0x00, 0x20, 0x01, 0x17, 0x2B]);
+    let o = multi_offset(1, 0x0808);
+    rom[o..o + 2].copy_from_slice(&[0x90, 0xFF]);
     let r = analyze(
         &Image::new(None, &rom, Board::Multi),
         &[],
         Config::default(),
     );
-    assert!(
-        r.unresolved
-            .get(&0x0807)
-            .is_some_and(|s| s.contains(&Miss::BankSwitch)),
-        "{:?}",
-        r.unresolved
+    assert!(r.complete(), "{:?}", r.unresolved);
+    assert!(r.switches.contains(&Loc {
+        src: 0,
+        addr: 0x0807
+    }));
+    assert!(r.code.contains_key(&Loc {
+        src: 1,
+        addr: 0x0808
+    }));
+    assert!(r.all_banks.is_empty());
+    assert_eq!(r.banks.iter().copied().collect::<Vec<_>>(), vec![0, 1]);
+}
+
+#[test]
+fn a_bank_not_known_is_followed_in_every_bank() {
+    let rom = multi(&[
+        0x55, 0x2B, 0x2A, 0x28, 0x00, 0x16, 0x2A, 0x30, 0x00, 0x17, 0x2B, 0x2B,
+    ]);
+    let r = analyze(
+        &Image::new(None, &rom, Board::Multi),
+        &[],
+        Config::default(),
     );
+    assert!(r.complete(), "{:?}", r.unresolved);
+    assert!(r.all_banks.contains(&0x080A));
+    for b in 0..MULTI_BANKS as Source {
+        assert!(
+            r.code.contains_key(&Loc {
+                src: b,
+                addr: 0x080A
+            }),
+            "bank {b}"
+        );
+    }
+    assert_eq!(r.banks.len(), MULTI_BANKS);
+}
+
+#[test]
+fn one_address_with_different_bytes_in_two_banks_is_two_instructions() {
+    let mut rom = multi(&[0x55, 0x2B, 0x2A, 0x30, 0x00, 0x20, 0x01, 0x17, 0x2B]);
+    let o = multi_offset(1, 0x0808);
+    rom[o..o + 3].copy_from_slice(&[0x29, 0x08, 0x08]);
+    rom[multi_offset(0, 0x0808)] = 0x2B;
+    rom[multi_offset(0, 0x0809)..multi_offset(0, 0x0809) + 2].copy_from_slice(&[0x90, 0xFF]);
+    let r = analyze(
+        &Image::new(None, &rom, Board::Multi),
+        &[0x0808],
+        Config::default(),
+    );
+    assert!(r.complete(), "{:?}", r.unresolved);
+    let b0 = r.code.get(&Loc {
+        src: 0,
+        addr: 0x0808,
+    });
+    let b1 = r.code.get(&Loc {
+        src: 1,
+        addr: 0x0808,
+    });
+    assert_eq!(b0, Some(&vec![0x2B]));
+    assert_eq!(b1, Some(&vec![0x29, 0x08, 0x08]));
 }

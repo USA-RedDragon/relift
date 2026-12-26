@@ -13,9 +13,15 @@
 //! code writes to the vector ports `0x0C` and `0x0D` give an interrupt
 //! handler root. A return whose address is not known goes back to the
 //! instruction after one of the calls found (all of which are roots of
-//! their own); any other transfer with no known target, a target with no
-//! fixed bytes (RAM, missing BIOS) and a write to the multicart's bank
-//! register are reported, never run.
+//! their own). On the multicart each path also carries the bank register,
+//! which stores to `0x3000` set and a store through an unknown address
+//! forgets; each instruction is keyed by its address and its source (the
+//! bank for the window at `0x0800-0x27FF`, as the runtime's
+//! `channelf_code_source` names it), and a window target under an unknown
+//! bank is followed in every bank, the runtime's dispatch picking the one
+//! the register selects. Misses on such assumed paths are kept apart
+//! ([`Report::guessed`]). Any other transfer with no known target and a
+//! target with no fixed bytes (RAM, missing BIOS) are reported, never run.
 
 mod eval;
 mod image;
@@ -27,7 +33,10 @@ use relift_cpu_f8::{Entry, F8, Options, SyncPolicy, lift_bytes};
 use relift_ir::Flow;
 
 pub use eval::{PortOut, State, step};
-pub use image::{BIOS_LEN, Image, RAM3853, io_map};
+pub use image::{
+    BANK_REGISTER, BIOS_LEN, FIXED_SOURCE, Image, MULTI_BANKS, MULTI_WINDOW, RAM3853, Source,
+    io_map,
+};
 
 /// Where the BIOS enters the cartridge.
 pub const CART_ENTRY: u16 = 0x0802;
@@ -40,9 +49,6 @@ pub const VECTOR_HI_PORT: u8 = 0x0C;
 
 /// The 3853 port that takes the vector's low byte.
 pub const VECTOR_LO_PORT: u8 = 0x0D;
-
-/// The multicart's bank register.
-pub const BANK_REGISTER: u16 = 0x3000;
 
 /// The lift options discovery and the guest share.
 #[must_use]
@@ -89,21 +95,38 @@ pub enum Miss {
     NoCode(u16),
     /// The bytes there do not lift.
     Unlifted,
-    /// A write to the multicart's bank register: the other banks' code
-    /// is not discovered.
-    BankSwitch,
     /// A vector with a byte not known written to a 3853 vector port.
     Vector,
+}
+
+/// A code location: the address and where its bytes come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Loc {
+    /// The source, as `channelf_code_source` names it.
+    pub src: Source,
+    /// The CPU address.
+    pub addr: u16,
 }
 
 /// What discovery found.
 #[derive(Clone, Debug, Default)]
 pub struct Report {
-    /// Each instruction found: address and length.
-    pub instructions: BTreeMap<u16, u8>,
-    /// Transfers and accesses discovery could not follow, by the address
-    /// of the instruction.
-    pub unresolved: BTreeMap<u16, BTreeSet<Miss>>,
+    /// Each instruction found, with its bytes.
+    pub code: BTreeMap<Loc, Vec<u8>>,
+    /// The multicart banks window code was found in.
+    pub banks: BTreeSet<Source>,
+    /// Window targets followed in every bank because the bank was not
+    /// known.
+    pub all_banks: BTreeSet<u16>,
+    /// Window instructions that may write the bank register, after which
+    /// the next instruction comes from the bank then selected.
+    pub switches: BTreeSet<Loc>,
+    /// Transfers and accesses discovery could not follow, by the
+    /// instruction's location.
+    pub unresolved: BTreeMap<Loc, BTreeSet<Miss>>,
+    /// Misses on paths that assume a bank: kept apart, not lifted, and a
+    /// stop if the runtime ever reaches them.
+    pub guessed: BTreeMap<Loc, BTreeSet<Miss>>,
     /// The interrupt handler roots from the 3853 vector writes.
     pub vectors: BTreeSet<u16>,
     /// The instructions after a call, where unknown returns go.
@@ -121,8 +144,19 @@ impl Report {
         self.unresolved.is_empty() && !self.truncated
     }
 
-    fn miss(&mut self, at: u16, m: Miss) {
-        self.unresolved.entry(at).or_default().insert(m);
+    /// Whether an instruction was found at `addr` in any source.
+    #[must_use]
+    pub fn has(&self, addr: u16) -> bool {
+        self.code.keys().any(|l| l.addr == addr)
+    }
+
+    fn miss(&mut self, at: Loc, m: Miss, guess: bool) {
+        let set = if guess {
+            &mut self.guessed
+        } else {
+            &mut self.unresolved
+        };
+        set.entry(at).or_default().insert(m);
     }
 }
 
@@ -135,7 +169,7 @@ struct Walk<'a> {
     img: &'a Image,
     opts: Options,
     cfg: Config,
-    seen: BTreeMap<u16, Seen>,
+    seen: BTreeMap<Loc, Seen>,
     work: VecDeque<(u16, State)>,
     report: Report,
     vec_hi: BTreeSet<Option<u8>>,
@@ -145,8 +179,11 @@ struct Walk<'a> {
 
 impl Walk<'_> {
     fn push(&mut self, at: u16, st: State) {
+        let Some(src) = self.img.source(at, st.bank) else {
+            return;
+        };
         let limit = self.cfg.states;
-        let seen = self.seen.entry(at).or_insert(Seen {
+        let seen = self.seen.entry(Loc { src, addr: at }).or_insert(Seen {
             states: Vec::new(),
             joined: None,
         });
@@ -175,16 +212,29 @@ impl Walk<'_> {
         self.work.push_back((at, j));
     }
 
-    fn target(&mut self, from: u16, t: u64, st: &State) {
+    fn target(&mut self, from: Loc, t: u64, st: &State) {
         if t == Entry::Interrupt.addr() {
             return;
         }
         let Ok(a) = u16::try_from(t) else {
-            self.report.miss(from, Miss::Computed);
+            self.report.miss(from, Miss::Computed, st.guess);
             return;
         };
-        if self.img.fixed(a).is_none() {
-            self.report.miss(from, Miss::NoCode(a));
+        if self.img.banked(a) && st.bank.is_none() {
+            self.report.all_banks.insert(a);
+            for b in 0..self.img.banks() {
+                let b = b as u8;
+                if self.img.byte(a, Some(b)).is_some() {
+                    let mut s = st.clone();
+                    s.bank = Some(b);
+                    s.guess = true;
+                    self.push(a, s);
+                }
+            }
+            return;
+        }
+        if self.img.byte(a, st.bank).is_none() {
+            self.report.miss(from, Miss::NoCode(a), st.guess);
             return;
         }
         self.push(a, st.clone());
@@ -197,19 +247,27 @@ impl Walk<'_> {
                 return;
             }
             self.report.steps += 1;
-            let bytes = self.img.window(at);
+            let Some(src) = self.img.source(at, st.bank) else {
+                continue;
+            };
+            let loc = Loc { src, addr: at };
+            let bytes = self.img.window_in(at, st.bank);
             let l = match lift_bytes(&bytes, u64::from(at), &self.opts) {
                 Ok(l) => l,
                 Err(_) => {
-                    self.report.miss(at, Miss::Unlifted);
+                    self.report.miss(loc, Miss::Unlifted, st.guess);
                     continue;
                 }
             };
-            self.report.instructions.insert(at, l.len as u8);
+            let used = bytes[..usize::from(l.len).min(bytes.len())].to_vec();
+            self.report.code.insert(loc, used);
+            if src != FIXED_SOURCE {
+                self.report.banks.insert(src);
+            }
             let s = step(&l.block, &st, self.img);
-            self.note_outs(at, &s.outs);
-            if self.img.board == Board::Multi && writes_bank(&l.block, &st, self.img) {
-                self.report.miss(at, Miss::BankSwitch);
+            self.note_outs(loc, &s.outs, st.guess);
+            if s.banked && src != FIXED_SOURCE {
+                self.report.switches.insert(loc);
             }
             let flow = l.block.exit.flow;
             if let Flow::Call { ret } = flow
@@ -220,15 +278,15 @@ impl Walk<'_> {
             }
             for n in &s.next {
                 match n {
-                    Some(t) => self.target(at, *t, &s.state),
+                    Some(t) => self.target(loc, *t, &s.state),
                     None if matches!(flow, Flow::Return) => {}
-                    None => self.report.miss(at, Miss::Computed),
+                    None => self.report.miss(loc, Miss::Computed, st.guess),
                 }
             }
         }
     }
 
-    fn note_outs(&mut self, at: u16, outs: &[PortOut]) {
+    fn note_outs(&mut self, at: Loc, outs: &[PortOut], guess: bool) {
         if !matches!(self.img.board, Board::Ram3853 | Board::Multi) {
             return;
         }
@@ -239,27 +297,11 @@ impl Walk<'_> {
                 _ => continue,
             };
             if o.value.is_none() {
-                self.report.miss(at, Miss::Vector);
+                self.report.miss(at, Miss::Vector, guess);
             }
             set.insert(o.value);
         }
     }
-}
-
-fn writes_bank(block: &relift_ir::Block, st: &State, img: &Image) -> bool {
-    use relift_ir::Op;
-    let probe = |addr: relift_ir::Value| {
-        let mut b = block.clone();
-        b.insts.truncate(addr.index() + 1);
-        b.exit.next = relift_ir::Next::Dynamic(addr);
-        step(&b, st, img).next.first().copied().flatten()
-    };
-    block.insts.iter().any(|i| match &i.op {
-        Op::IoStore { addr, .. } | Op::Store { addr, .. } => {
-            probe(*addr) == Some(u64::from(BANK_REGISTER))
-        }
-        _ => false,
-    })
 }
 
 /// Discovers the code of `img` from the reset vector, the cartridge entry
@@ -277,15 +319,19 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
         vec_lo: BTreeSet::new(),
         returns_pending: Vec::new(),
     };
-    let mut roots: Vec<u16> = Vec::new();
-    for r in [RESET, CART_ENTRY].into_iter().chain(extra.iter().copied()) {
-        if img.fixed(r).is_some() {
-            roots.push(r);
+    for r in [RESET, CART_ENTRY] {
+        if img.byte(r, Some(0)).is_some() {
+            w.push(r, State::reset());
         }
     }
-    for r in roots {
-        w.push(r, State::unknown());
+    for r in extra {
+        let from = Loc {
+            src: FIXED_SOURCE,
+            addr: *r,
+        };
+        w.target(from, u64::from(*r), &State::unknown());
     }
+    let mut returned: BTreeSet<u16> = BTreeSet::new();
     loop {
         w.run();
         if w.report.truncated {
@@ -293,10 +339,18 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
         }
         let mut more = false;
         for (_, r) in std::mem::take(&mut w.returns_pending) {
-            if img.fixed(r).is_some() && !w.seen.contains_key(&r) {
-                w.push(r, State::unknown());
-                more = true;
+            if w.seen.keys().any(|l| l.addr == r)
+                || (img.fixed(r).is_none() && !img.banked(r))
+                || !returned.insert(r)
+            {
+                continue;
             }
+            let from = Loc {
+                src: FIXED_SOURCE,
+                addr: r,
+            };
+            w.target(from, u64::from(r), &State::unknown());
+            more = true;
         }
         let his: Vec<u8> = w.vec_hi.iter().flatten().copied().collect();
         let los: Vec<u8> = w.vec_lo.iter().flatten().copied().collect();
@@ -304,12 +358,12 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
             for l in &los {
                 let v = u16::from_be_bytes([*h, *l]);
                 if w.report.vectors.insert(v) {
-                    if img.fixed(v).is_some() {
-                        w.push(v, State::unknown());
-                        more = true;
-                    } else {
-                        w.report.miss(v, Miss::NoCode(v));
-                    }
+                    let from = Loc {
+                        src: FIXED_SOURCE,
+                        addr: v,
+                    };
+                    w.target(from, u64::from(v), &State::unknown());
+                    more = true;
                 }
             }
         }

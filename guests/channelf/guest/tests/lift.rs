@@ -18,11 +18,17 @@ fn every_instruction_found_is_lifted_into_the_code_unit() {
     let img = image();
     let r = analyze(&img, &[], Config::default());
     assert!(r.complete(), "{:?}", r.unresolved);
-    let l = program::lift(&img, &r.instructions, [0; 32]);
+    let l = program::lift(&img, &r.code, &r.switches, [0; 32]);
     assert!(l.unlifted.is_empty());
-    assert_eq!(l.code.instructions, r.instructions.len());
+    assert_eq!(l.code.len(), 1);
+    assert_eq!(l.code[0].instructions, r.code.len());
     assert_eq!(l.entries.instructions, 1);
-    let c: String = l.code.output.files.iter().map(|f| f.text.clone()).collect();
+    let c: String = l.code[0]
+        .output
+        .files
+        .iter()
+        .map(|f| f.text.clone())
+        .collect();
     assert!(c.contains("channelf_0802"), "{c}");
     assert!(c.contains("rl_unit_channelf_code"));
 }
@@ -31,7 +37,7 @@ fn every_instruction_found_is_lifted_into_the_code_unit() {
 fn the_program_file_names_the_units_the_board_and_the_blobs() {
     let img = image();
     let r = analyze(&img, &[], Config::default());
-    let l = program::lift(&img, &r.instructions, [0; 32]);
+    let l = program::lift(&img, &r.code, &r.switches, [0; 32]);
     let p = program::program_c(
         &Program {
             title: "synthetic",
@@ -53,4 +59,48 @@ fn the_program_file_names_the_units_the_board_and_the_blobs() {
     let rom = program::rom_c(&[0; 0x800], &[0x55; 16]);
     assert!(rom.contains("rl_channelf_bios_len = 2048u"));
     assert!(rom.contains("rl_channelf_rom_len = 16u"));
+}
+
+#[test]
+fn the_multicart_banks_are_units_of_their_own_given_by_bank() {
+    let mut bios = vec![0xFFu8; 0x800];
+    bios[..4].copy_from_slice(&[0x1A, 0x29, 0x08, 0x02]);
+    let mut rom: Vec<u8> = [0x90u8, 0xFF]
+        .iter()
+        .copied()
+        .cycle()
+        .take(0x4_0000)
+        .collect();
+    rom[..9].copy_from_slice(&[0x55, 0x2B, 0x2A, 0x30, 0x00, 0x20, 0x01, 0x17, 0x2B]);
+    rom[0x2008..0x200A].copy_from_slice(&[0x90, 0xFF]);
+    let img = Image::new(Some(&bios), &rom, Board::Multi);
+    let r = analyze(&img, &[], Config::default());
+    assert!(r.complete(), "{:?}", r.unresolved);
+    let l = program::lift(&img, &r.code, &r.switches, [0; 32]);
+    let dirs: Vec<&str> = l.code.iter().map(|u| u.dir.as_str()).collect();
+    assert_eq!(dirs, vec!["bank0", "bank1", "code"]);
+    let bank0: String = l.code[0]
+        .output
+        .files
+        .iter()
+        .map(|f| f.text.clone())
+        .collect();
+    assert!(bank0.contains("RL_JUMP"), "{bank0}");
+    let p = program::program_c(
+        &Program {
+            title: "synthetic",
+            board: Board::Multi,
+            pal: false,
+            entry: Entry::Main,
+        },
+        &l,
+    );
+    for s in [
+        "{0u, &rl_unit_channelf_bank0}",
+        "{1u, &rl_unit_channelf_bank1}",
+        "&rl_unit_channelf_code,",
+        "units, 2u, banked, 2u",
+    ] {
+        assert!(p.contains(s), "{s}: {p}");
+    }
 }
