@@ -111,6 +111,21 @@ int rl_place_core_plan(const rl_place_core *cores, int n, const uint64_t *allowe
                        int guest_cores, uint64_t *sets);
 
 /**
+ * @brief Windows processor groups: a mask of RL_PLACE_CPUS bits numbers group g's processor k as bit g * 64 + k. The
+ * group holding most of set's processors goes in *group and its processors of set in *mask, the form
+ * SetThreadGroupAffinity takes. False when set is empty.
+ */
+bool rl_place_core_group(const uint64_t *set, uint16_t *group, uint64_t *mask);
+
+/**
+ * @brief rl_place_core_plan within the one processor group (64 processors, a word of the masks) that has the most
+ * usable cores, the lowest such word on a tie, so every emulated core's set lies in one group, as a Windows thread's
+ * affinity must. Returns 0 (sets cleared) when that group has fewer usable cores than guest_cores.
+ */
+int rl_place_core_plan_grouped(const rl_place_core *cores, int n, const uint64_t *allowed, const uint64_t *avoid,
+                               int guest_cores, uint64_t *sets);
+
+/**
  * @brief The calling guest thread's host thread now runs guest code for emulated core core of ncores: it is kept
  * to that core's host CPUs (rl_place_core_plan of the process's topology, allowed CPUs and render core, made once;
  * the plan and any fallback are logged once). A call for the core the thread is already on costs nothing. Linux and

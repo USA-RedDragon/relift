@@ -230,6 +230,102 @@ TEST(place_core_plan_is_a_no_op_on_hosts_without_topology)
         CHECK_EQ(sets[i], 0);
 }
 
+/** @brief 64 cores in two Windows processor groups of 32 SMT cores each: core i in group i / 32, siblings 2k, 2k+1. */
+static void two_groups(rl_place_core *c)
+{
+    for (int i = 0; i < 64; i++) {
+        memset(&c[i], 0, sizeof c[i]);
+        unsigned base = (unsigned)(i / 32) * 64u + (unsigned)(i % 32) * 2u;
+        c[i].cpu[c[i].n++] = (uint16_t)base;
+        c[i].cpu[c[i].n++] = (uint16_t)(base + 1u);
+        c[i].capacity = 1024;
+        c[i].allowed = true;
+    }
+}
+
+TEST(place_core_group_names_the_group_holding_most_of_a_set)
+{
+    uint64_t set[W] = { 0 };
+    uint16_t group = 9;
+    uint64_t mask = 9;
+    CHECK(!rl_place_core_group(set, &group, &mask));
+    set[0] = 0x3;
+    set[1] = 0xf0;
+    CHECK(rl_place_core_group(set, &group, &mask));
+    CHECK_EQ(group, 1);
+    CHECK_EQ(mask, 0xf0);
+    set[0] = 0xff;
+    CHECK(rl_place_core_group(set, &group, &mask));
+    CHECK_EQ(group, 0);
+    CHECK_EQ(mask, 0xff);
+}
+
+TEST(place_grouped_plan_gives_every_core_a_whole_set_in_one_processor_group)
+{
+    rl_place_core c[64];
+    two_groups(c);
+    const uint64_t allowed[W] = { ~0ull, ~0ull };
+    const uint64_t render[W] = { 0x3ull << 62 };
+    uint64_t sets[3 * W];
+    CHECK_EQ(rl_place_core_plan_grouped(c, 64, allowed, render, 3, sets), 3);
+    CHECK(sets_disjoint(sets, 3, allowed, render));
+    for (int g = 0; g < 3; g++) {
+        uint16_t group = 9;
+        uint64_t mask = 0;
+        CHECK(rl_place_core_group(&sets[g * W], &group, &mask));
+        CHECK(mask != 0);
+        int words = 0;
+        for (int w = 0; w < W; w++)
+            words += sets[g * W + w] != 0;
+        CHECK_EQ(words, 1);
+        CHECK_EQ(mask, sets[g * W + group]);
+    }
+}
+
+TEST(place_flat_plan_spreads_a_core_over_both_processor_groups)
+{
+    rl_place_core c[64];
+    two_groups(c);
+    const uint64_t allowed[W] = { ~0ull, ~0ull };
+    uint64_t sets[3 * W];
+    CHECK_EQ(rl_place_core_plan(c, 64, allowed, NULL, 3, sets), 3);
+    CHECK(sets[0] != 0 && sets[1] != 0);
+}
+
+TEST(place_grouped_plan_uses_the_group_with_most_usable_cores)
+{
+    rl_place_core c[64];
+    two_groups(c);
+    const uint64_t allowed[W] = { 0xf, ~0ull };
+    for (int i = 2; i < 32; i++)
+        c[i].allowed = false;
+    uint64_t sets[3 * W];
+    CHECK_EQ(rl_place_core_plan_grouped(c, 64, allowed, NULL, 3, sets), 3);
+    for (int g = 0; g < 3; g++) {
+        uint16_t group = 9;
+        uint64_t mask = 0;
+        CHECK(rl_place_core_group(&sets[g * W], &group, &mask));
+        CHECK_EQ(group, 1);
+        CHECK(mask != 0);
+        CHECK_EQ(sets[g * W], 0);
+    }
+    CHECK_EQ(sets[W + 1] | sets[1] | sets[2 * W + 1], allowed[1]);
+}
+
+TEST(place_grouped_plan_shares_when_no_group_has_enough_cores)
+{
+    rl_place_core c[64];
+    two_groups(c);
+    const uint64_t allowed[W] = { 0xf, 0xf };
+    for (int i = 0; i < 64; i++)
+        c[i].allowed = i % 32 < 2;
+    uint64_t sets[3 * W];
+    memset(sets, 0xa5, sizeof sets);
+    CHECK_EQ(rl_place_core_plan_grouped(c, 64, allowed, NULL, 3, sets), 0);
+    for (int i = 0; i < 3 * W; i++)
+        CHECK_EQ(sets[i], 0);
+}
+
 TEST(place_parses_cpu_lists)
 {
     uint64_t b[RL_PLACE_CPUS / 64];

@@ -218,6 +218,11 @@ static struct {
     uint32_t floor;
 #endif
     atomic_int on; /* what guest threads starting now get */
+#if defined(_WIN32)
+    rl_place_core gcores[MAX_CORES];
+    int ngcores;
+    uint64_t gallowed[WORDS], gavoid[WORDS];
+#endif
 } P = { .on = 1, .reserved = -1 };
 
 static _Thread_local bool t_placed, t_render;
@@ -230,6 +235,31 @@ static void describe(char *buf, size_t size, const uint64_t *bits)
         if (has(bits, i))
             at += (size_t)snprintf(buf + at, size - at, "%s%u", at ? "," : "", i);
 }
+
+#if defined(_WIN32)
+/**
+ * @brief Whether the process may run on all of processor group g's processors: g is one of its groups
+ * (GetProcessGroupAffinity; every group by default from Windows 11 and Server 2022), and its affinity in its own group
+ * is the whole group, so a user's restriction there is never widened into other groups.
+ */
+static bool group_allowed(WORD g)
+{
+    static int whole = -1;
+    if (whole < 0) {
+        DWORD_PTR proc = 0, sys = 0;
+        whole = GetProcessAffinityMask(GetCurrentProcess(), &proc, &sys) && proc == sys;
+    }
+    if (!whole)
+        return false;
+    USHORT groups[64], count = 64;
+    if (!GetProcessGroupAffinity(GetCurrentProcess(), &count, groups))
+        return false;
+    for (USHORT i = 0; i < count; i++)
+        if (groups[i] == g)
+            return true;
+    return false;
+}
+#endif
 
 static void read_topology(void)
 {
@@ -274,6 +304,19 @@ static void read_topology(void)
             const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *e = (const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *)(buf + at);
             if (!e->Size)
                 break;
+            if (e->Processor.GroupCount && P.ngcores < MAX_CORES) {
+                WORD g = e->Processor.GroupMask[0].Group;
+                uint64_t m = (uint64_t)e->Processor.GroupMask[0].Mask;
+                rl_place_core *c = &P.gcores[P.ngcores++];
+                memset(c, 0, sizeof *c);
+                c->allowed = g == group ? (m & ~P.allowed[0]) == 0 : group_allowed(g);
+                c->capacity = 512u + 256u * e->Processor.EfficiencyClass;
+                for (unsigned k = 0; k < 64 && g < WORDS; k++)
+                    if (m >> k & 1 && c->n < RL_PLACE_SIBLINGS)
+                        c->cpu[c->n++] = (uint16_t)(g * 64u + k);
+                if (c->allowed && g < WORDS)
+                    P.gallowed[g] |= m;
+            }
             if (e->Processor.GroupCount && e->Processor.GroupMask[0].Group == group) {
                 uint64_t m = (uint64_t)e->Processor.GroupMask[0].Mask;
                 rl_place_core *c = &P.cores[n++];
@@ -299,6 +342,12 @@ static void read_topology(void)
                     put(P.big, P.cores[i].cpu[k]);
         for (int k = 0; k < P.cores[P.reserved].n; k++)
             put(P.keep, P.cores[P.reserved].cpu[k]);
+#if defined(_WIN32)
+        GROUP_AFFINITY cur;
+        WORD own = GetThreadGroupAffinity(GetCurrentThread(), &cur) ? cur.Group : 0;
+        if (own < WORDS)
+            P.gavoid[own] = P.keep[0];
+#endif
         char a[256], b[64];
         describe(a, sizeof a, P.allowed);
         describe(b, sizeof b, P.keep);
@@ -690,6 +739,57 @@ int rl_place_core_plan(const rl_place_core *cores, int n, const uint64_t *allowe
     return guest_cores;
 }
 
+bool rl_place_core_group(const uint64_t *set, uint16_t *group, uint64_t *mask)
+{
+    int best = -1, most = 0;
+    for (int w = 0; w < WORDS; w++) {
+        int k = __builtin_popcountll(set[w]);
+        if (k > most) {
+            most = k;
+            best = w;
+        }
+    }
+    *group = best < 0 ? 0 : (uint16_t)best;
+    *mask = best < 0 ? 0 : set[best];
+    return best >= 0;
+}
+
+/** @brief Whether every logical processor of core c lies in mask word w. */
+static bool core_in_word(const rl_place_core *c, int w)
+{
+    for (int k = 0; k < c->n; k++)
+        if (c->cpu[k] / 64 != w)
+            return false;
+    return c->n > 0;
+}
+
+int rl_place_core_plan_grouped(const rl_place_core *cores, int n, const uint64_t *allowed, const uint64_t *avoid,
+                               int guest_cores, uint64_t *sets)
+{
+    int best = -1, most = 0;
+    for (int w = 0; w < WORDS; w++) {
+        int k = 0;
+        for (int i = 0; i < n; i++)
+            k += cores[i].allowed && core_in_word(&cores[i], w);
+        if (k > most) {
+            most = k;
+            best = w;
+        }
+    }
+    if (best < 0 || most < guest_cores)
+        return rl_place_core_plan(cores, 0, allowed, avoid, guest_cores, sets);
+    rl_place_core *in = malloc(sizeof *in * (size_t)most);
+    if (!in)
+        return rl_place_core_plan(cores, 0, allowed, avoid, guest_cores, sets);
+    int m = 0;
+    for (int i = 0; i < n && m < most; i++)
+        if (cores[i].allowed && core_in_word(&cores[i], best))
+            in[m++] = cores[i];
+    int got = rl_place_core_plan(in, m, allowed, avoid, guest_cores, sets);
+    free(in);
+    return got;
+}
+
 #define MAX_GUEST_CORES 8
 
 static struct {
@@ -709,8 +809,14 @@ static void make_core_plan(int ncores)
     roles = (atomic_load(&P.arms) & RL_PLACE_AFFINITY) != 0;
 #endif
     int got = 0;
+#if defined(_WIN32)
+    if (!roles && ncores <= MAX_GUEST_CORES)
+        got = rl_place_core_plan_grouped(P.gcores, P.ngcores, P.gallowed, P.reserved >= 0 ? P.gavoid : NULL, ncores,
+                                         &C.sets[0][0]);
+#else
     if (!roles && ncores <= MAX_GUEST_CORES)
         got = rl_place_core_plan(P.cores, P.ncores, P.allowed, P.reserved >= 0 ? P.keep : NULL, ncores, &C.sets[0][0]);
+#endif
     C.ncores = got;
     if (got) {
         char line[512];
@@ -766,7 +872,12 @@ void rl_place_guest_core(int core, int ncores)
     to_set(C.sets[core], &s);
     ok = sched_setaffinity(0, sizeof s, &s) == 0;
 #elif defined(_WIN32)
-    ok = SetThreadAffinityMask(GetCurrentThread(), (DWORD_PTR)C.sets[core][0]) != 0;
+    GROUP_AFFINITY ga;
+    memset(&ga, 0, sizeof ga);
+    uint64_t mask = 0;
+    ok = rl_place_core_group(C.sets[core], &ga.Group, &mask) && mask;
+    ga.Mask = (KAFFINITY)mask;
+    ok = ok && SetThreadGroupAffinity(GetCurrentThread(), &ga, NULL) != 0;
 #endif
     if (!ok && !atomic_exchange(&C.refused, 1))
         rl_log(RL_LOG_WARN, "place", "the host refused to keep a guest thread to its emulated core's CPUs: they share them");
