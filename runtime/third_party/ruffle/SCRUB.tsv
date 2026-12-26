@@ -1,0 +1,4 @@
+core/src/avm2/globals/flash/text/engine/text_block.rs	526	ff21d589d808b7c91bfcf3db2cc948fe30fd952a23c1c5b20f2333eb94a29ab7	    // Some content depends on this.
+core/src/character.rs	87	eed84271da2e9fe7a9d8214b4593195bcc321d746bfc8018689d30cfe89c6f12	/// have thousands of highly-compressed (mostly empty) bitmaps, which can
+core/src/display_object/movie_clip.rs	1902	698b2de614c99810aab9978486fb31ebda309414bbf73494d17b4c7f7d32f11f	            // then do *not* run sounds. Some SWFs
+core/src/display_object/movie_clip.rs	4296	2aa05d66456911d3e91ffb7f267458f20e8c43a71d18a5b46b8c7155d5c2ed14	    // We need to match this behavior exactly, in order for flascc/crossbridge content

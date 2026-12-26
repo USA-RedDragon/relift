@@ -1,0 +1,29 @@
+[package]
+name = "swf"
+version = "0.5.0"
+description = "Read and write the Adobe Flash SWF file format."
+authors.workspace = true
+edition.workspace = true
+homepage.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bitflags = { workspace = true }
+bitter = { workspace = true }
+encoding_rs = { workspace = true }
+enum-map = { workspace = true }
+flate2 = { workspace = true, optional = true }
+log = { workspace = true }
+lzma-rs = { workspace = true, optional = true }
+num-derive = { workspace = true }
+num-traits = { workspace = true }
+simple_asn1 = "0.6.4"
+
+[features]
+default = ["flate2", "lzma"]
+lzma = ["lzma-rs"]

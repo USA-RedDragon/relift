@@ -1,0 +1,7 @@
+repository: https://github.com/ruffle-rs/regras3
+commit: 1500b967d66515c35bd79e35bf2ff3197a7cd4c4
+license: MIT OR Apache-2.0
+archive: `git archive --format=tar 1500b967d66515c35bd79e35bf2ff3197a7cd4c4` sha256 285a9b6dcaa791d3627bc0d812ac0ab2a265c3f4eee7fc3c2ed31d9d742d7d12 (the whole repository)
+paths: from .: Cargo.toml LICENSE-APACHE LICENSE-MIT README.md src
+tree: sha256 over `sha256sum` of every file but this one, sorted by path: f5c78cc2f8a372ec0e3589b7b1d664b5c2e9d9f235b3caa82600f7d422da31c7
+used by: Ruffle 8ac301c9 (runtime/third_party/ruffle/Cargo.lock pins this rev)

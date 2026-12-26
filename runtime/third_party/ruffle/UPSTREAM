@@ -1,0 +1,10 @@
+repository: https://github.com/ruffle-rs/ruffle
+commit: 8ac301c9348f11229d988b301eec4727d758e2fe
+date: 2026-12-24
+license: MIT OR Apache-2.0 (LICENSE.md)
+archive: `git archive --format=tar 8ac301c9348f11229d988b301eec4727d758e2fe` sha256 1659cdde6293c5a4ad299b569dd59cbbb500669c913545692257eb6294de7a7a (the whole repository)
+paths: Cargo.toml Cargo.lock LICENSE.md clippy.toml rustfmt.toml core/Cargo.toml core/build.rs core/assets/notosans.subset.ttf.gz core/assets/texts core/common core/macros core/src flv render/Cargo.toml render/src render/naga-agal/Cargo.toml render/naga-agal/src render/pixel_bender/Cargo.toml render/pixel_bender/src swf/Cargo.toml swf/LICENSE-APACHE swf/LICENSE-MIT swf/README.md swf/src video/Cargo.toml video/src wstr
+upstream tree: sha256 over `sha256sum` of every file but UPSTREAM and SCRUB.tsv, with the upstream bytes, sorted by path: c4097bcb917c427448c8378cdcd25e1b8eb098000951ab29ee492887f6d5e548
+scrub: SCRUB.tsv (sha256 4683397300102aab483e5c0ec3dc7c7f517c78c5f210fcfee35361e40ff1de56) rewrites upstream comment lines that named published games, in: core/src/avm2/globals/flash/text/engine/text_block.rs core/src/character.rs core/src/display_object/movie_clip.rs
+kept tree: sha256 over `sha256sum` of every file but UPSTREAM and SCRUB.tsv, after the scrub, sorted by path: 2688ceb3433e949fabc6380b8f063a1e1099e1ab482f90d06e37d7faa6d2531b
+git dependencies: flash-lso, h263-rs-yuv and regress are vendored beside this folder at the revisions Cargo.lock pins, each with its own UPSTREAM

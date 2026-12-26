@@ -1,0 +1,21 @@
+[package]
+name = "ruffle_video"
+authors.workspace = true
+edition.workspace = true
+homepage.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ruffle_render = { path = "../render" }
+slotmap = { workspace = true }
+swf = { path = "../swf" }
+thiserror = { workspace = true }
+
+[features]
+default = []

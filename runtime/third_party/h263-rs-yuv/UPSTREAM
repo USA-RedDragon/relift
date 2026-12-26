@@ -1,0 +1,7 @@
+repository: https://github.com/ruffle-rs/h263-rs
+commit: 8215bc7a716f0aa7e0a9bbe97af76c97ac0bfb82
+license: MIT OR Apache-2.0
+archive: `git archive --format=tar 8215bc7a716f0aa7e0a9bbe97af76c97ac0bfb82` sha256 62316c763d31bd96db8f94689bb92d26bda6f52bd45f6d85c0e3f470b828f231 (the whole repository)
+paths: from yuv: Cargo.toml src; from the repository root: LICENSE.md
+tree: sha256 over `sha256sum` of every file but this one, sorted by path: 0295c83152719d8d2e863bd8d13964fa0b8b63a8d20f1b0b29f3c0fde1194b05
+used by: Ruffle 8ac301c9 (runtime/third_party/ruffle/Cargo.lock pins this rev)

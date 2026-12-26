@@ -1,0 +1,7 @@
+repository: https://github.com/ruffle-rs/rust-flash-lso
+commit: 11a0836a52c4aacbca96d8299bffd12f9715eec2
+license: MIT
+archive: `git archive --format=tar 11a0836a52c4aacbca96d8299bffd12f9715eec2` sha256 e355ceb20e27a5f231618588dc73486dee4e7f07556ca7d3a5e34fef12b165b2 (the whole repository)
+paths: from flash-lso: Cargo.toml README.md src; from the repository root: LICENSE
+tree: sha256 over `sha256sum` of every file but this one, sorted by path: 41e4ac7718c6a91e139d1ad5100fd7dc774606c0c5ddc78bb218ba52f3a5c207
+used by: Ruffle 8ac301c9 (runtime/third_party/ruffle/Cargo.lock pins this rev)
