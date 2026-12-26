@@ -11,3 +11,7 @@ sceUserServiceInitialize	libSceUserService	ps5
 sceUserServiceTerminate	libSceUserService	ps5
 sceVideoOutClose	libSceVideoOut	ps5
 sceVideoOutOpen	libSceVideoOut	ps5
+scePadInit	libScePad	ps5
+scePadOpen	libScePad	ps5
+scePadClose	libScePad	ps5
+scePadReadState	libScePad	ps5

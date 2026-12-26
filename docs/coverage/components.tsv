@@ -500,6 +500,7 @@ runtime/guests/odyssey2/run	-		the program's main, frame loop, window, audio and
 runtime/guests/intv	-		Intellivision bus decode, RAMs, GRAM, cartridge paging and bankswitching, AY-3-8914 PSG and hand controllers: the guest's areas have no spec tables yet, so no area measures them
 runtime/guests/orbis	orbis	Kernel calls: FreeBSD and Sony syscalls	kernel and system library HLE by NID; the library area has no function table yet
 runtime/guests/orbis	ps5	Kernel calls: FreeBSD and Sony syscalls	the PS5 guest shares the Orbis runtime
+runtime/guests/orbis	ps5	Input	standard DualSense pad state and local-user handles
 runtime/guests/pc98	pc98	Hardware and registers	
 runtime/guests/ps1	ps1	Audio: SPU	
 runtime/guests/ps1	ps1	BIOS calls	

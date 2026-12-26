@@ -4480,6 +4480,10 @@ sceKernelUsleep	relift
 sceKernelWaitEqueue	relift
 sceKernelWaitEventFlag	relift
 sceKernelWaitSema	relift
+scePadClose	relift
+scePadInit	relift
+scePadOpen	relift
+scePadReadState	relift
 scePthreadAttrDestroy	relift
 scePthreadAttrGetschedparam	relift
 scePthreadAttrInit	relift

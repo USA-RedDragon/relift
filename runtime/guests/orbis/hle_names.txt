@@ -97,3 +97,7 @@ sceKernelSignalSema
 sceKernelWaitEqueue
 sceKernelWaitEventFlag
 sceKernelWaitSema
+scePadInit
+scePadOpen
+scePadClose
+scePadReadState

@@ -1,0 +1,31 @@
+# title: Standard PS5 DualSense input and output surfaces
+# source: Sony, DualSense wireless controller and CFI-ZCT1W instruction manual (playstation.com/en-us/accessories/dualsense-wireless-controller/); API and wire facts: github.com/WujekFoliarz/duaLib at 03bad1bea2a36561b520846776f2a07ced6773e0, src/include/duaLib.h (MIT); github.com/orbkit-dev/orbdata at 6fc5a31e6d0040c5b523c4a38c14b276bbaacb62, measured/ps5/libScePad (Unlicense)
+# scope: 27 relift-defined surfaces grouped from Sony's standard DualSense manual and public pad interface facts, not an official Sony total; excludes DualSense Edge, licensed accessories, third-party peripherals and host-device transport
+id	name	group
+pad-init	Initialize pad library	Library
+pad-open	Open a local user pad handle	Library
+pad-close	Close a pad handle	Library
+pad-read	Read buffered pad records	State
+pad-read-state	Read the latest pad state	State
+pad-info	Controller information and connection type	State
+connection	Connection state, count and sample timestamp	State
+face	Cross, Circle, Square and Triangle	Digital input
+dpad	Directional buttons	Digital input
+options	Options button	Digital input
+create	Create button	Digital input
+ps	PS button	Digital input
+shoulders	L1 and R1	Digital input
+stick-clicks	L3 and R3	Digital input
+sticks	Left and right stick positions	Analog input
+triggers	Analog L2 and R2 pressure and button state	Analog input
+touch-click	Touch pad button	Digital input
+touch-points	Touch pad points and identifiers	Analog input
+motion	Accelerometer, gyroscope and orientation	Analog input
+motion-settings	Motion sensor enable, orientation reset and correction	Analog input
+vibration	Dual-actuator feedback	Feedback
+vibration-mode	Vibration mode	Feedback
+light-bar	Light bar color and reset	Feedback
+player-indicator	Player indicator lights	Feedback
+trigger-effects	Adaptive trigger effects and effect state	Feedback
+speaker	Built-in speaker and headset output	Audio
+microphone	Built-in microphone and mute button	Audio

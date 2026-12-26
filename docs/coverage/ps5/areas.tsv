@@ -10,5 +10,5 @@ OS libraries: libSce modules	os	libraries	*	OS libraries and frameworks
 PS5 shader instructions	gpu	isa	rdna2.
 Graphics API: AGC	gpu	-	-
 Audio	audio	-	-
-Input	input	-	-
+Input	input	input	*
 Binary formats: SELF and PKG	formats	-	-

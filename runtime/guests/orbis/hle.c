@@ -22,6 +22,7 @@
 #include "hle_handlers.h"
 #include "user_service.h"
 #include "videoout.h"
+#include "pad.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -360,6 +361,8 @@ static int start(const rl_orbis_program *p)
     if (rl_orbis_init(p->app0) != 0)
         return 64 + 1;
     rl_orbis_exit_reset();
+    if (p->gfx10)
+        rl_orbis_pad_reset();
     for (size_t i = 0; i < p->segment_count; i++) {
         const rl_orbis_segment *s = &p->segments[i];
         if (rl_orbis_map_fixed(s->addr, s->size, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE) != 0)
