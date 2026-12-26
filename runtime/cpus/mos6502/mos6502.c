@@ -91,8 +91,17 @@ void rl_mos6502_wai(rl_ctx *c, uint8_t *mem)
     rl_sched_break(k);
 }
 
+void rl_mos6502_poll(rl_ctx *c, uint8_t *mem, uint8_t i)
+{
+    (void)mem;
+    c->ipoll = (uint8_t)(2u | (i & 1u));
+    end_budget(c);
+}
+
 static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
 {
+    uint8_t masked = c->ipoll ? (uint8_t)(c->ipoll & 1u) : c->fi;
+    c->ipoll = 0;
     rl_pending *p = &rl_common(c)->pend;
     if (c->state == RL_MOS6502_JAMMED && p->kind != RL_PEND_EXIT_PROCESS) {
         uint16_t at = (uint16_t)next;
@@ -120,7 +129,7 @@ static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
     }
     if (!(pend & RL_MOS6502_PEND_IRQ))
         return RL_NO_IRQ;
-    if (c->fi) {
+    if (masked) {
         rl_sched_cpu *k = clock_of(c);
         if (k)
             rl_sched_break(k);
@@ -144,6 +153,8 @@ rl_irq_hook *rl_mos6502_irq_hook(void) { return irq_enter; }
 uint64_t rl_huc6280_irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
 {
     (void)mem;
+    uint8_t masked = c->ipoll ? (uint8_t)(c->ipoll & 1u) : c->fi;
+    c->ipoll = 0;
     rl_pending *p = &rl_common(c)->pend;
     if (p->kind == RL_PEND_EXIT_PROCESS)
         return RL_IRQ_REDIRECT;
@@ -171,7 +182,7 @@ uint64_t rl_huc6280_irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
     for (unsigned i = 0; i < 3; i++) {
         if (!(pend & order[i].bit))
             continue;
-        if (c->fi) {
+        if (masked) {
             rl_sched_cpu *k = clock_of(c);
             if (k)
                 rl_sched_break(k);

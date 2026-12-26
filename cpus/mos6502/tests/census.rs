@@ -11,6 +11,7 @@ fn the_census_is_current() {
         ("6510", Variant::Mos6510),
         ("rp2a03", Variant::Rp2a03),
         ("65sc02", Variant::Sc02),
+        ("synertek", Variant::Synertek),
         ("rockwell", Variant::Rockwell),
         ("wdc", Variant::Wdc),
         ("huc6280", Variant::HuC6280),

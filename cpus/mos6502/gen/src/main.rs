@@ -31,13 +31,14 @@ use relift_sail::stage::{self, Form};
 use cut::{GROUP, Mos6502, VARIANT};
 
 /// The template sets: a variant of each and the prefix of its templates.
-const SETS: [(Variant, &str); 6] = [
+const SETS: [(Variant, &str); 7] = [
     (Variant::Nmos, "Nmos"),
     (Variant::Sc02, "Sc02"),
     (Variant::Rockwell, "Rockwell"),
     (Variant::Wdc, "Wdc"),
     (Variant::HuC6280, "Huc"),
     (Variant::Rp2a03, "Rp2a03"),
+    (Variant::Synertek, "Synertek"),
 ];
 
 /// The interrupt entries of a set: IRQ, NMI and RESET, and on the HuC6280

@@ -8,12 +8,13 @@ pub enum Variant {
     /// The NMOS 6502 (and the 6507, which has fewer address pins).
     #[default]
     Nmos,
-    /// The 65SC02: the CMOS instructions without the bit instructions
-    /// (RMB SMB BBR BBS), WAI and STP. The same template set as
-    /// [`Variant::Synertek`].
+    /// The 65SC02 (GTE, CMD and VLSI parts): the CMOS instructions without
+    /// the bit instructions (RMB SMB BBR BBS), WAI and STP, whose opcodes
+    /// are one-byte, one-cycle NOPs.
     Sc02,
     /// The Synertek 65C02, which SingleStepTests 65x02 also calls the
-    /// 65SC02.
+    /// 65SC02: as [`Variant::Sc02`], but with the NOP widths of its
+    /// SingleStepTests data for the bit instruction, WAI and STP opcodes.
     Synertek,
     /// The Rockwell 65C02: the 65SC02 with RMB SMB BBR BBS.
     Rockwell,
@@ -48,17 +49,18 @@ impl Variant {
         Variant::Rp2a03,
     ];
 
-    /// The generated template set: 0 NMOS and 6510, 1 65SC02 and Synertek, 2
-    /// Rockwell, 3 WDC, 4 HuC6280, 5 RP2A03. It is the value of the model's
+    /// The generated template set: 0 NMOS and 6510, 1 65SC02, 2 Rockwell, 3
+    /// WDC, 4 HuC6280, 5 RP2A03, 6 Synertek. It is the value of the model's
     /// `Variant` register.
     pub fn set(self) -> u8 {
         match self {
             Variant::Nmos | Variant::Mos6510 => 0,
-            Variant::Sc02 | Variant::Synertek => 1,
+            Variant::Sc02 => 1,
             Variant::Rockwell => 2,
             Variant::Wdc => 3,
             Variant::HuC6280 => 4,
             Variant::Rp2a03 => 5,
+            Variant::Synertek => 6,
         }
     }
 

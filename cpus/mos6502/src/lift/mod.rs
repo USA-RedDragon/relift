@@ -21,7 +21,10 @@
 //! access, and the rest at the end.
 //!
 //! Control transfers end in a sync point, and so do the instructions that
-//! write I; other instructions follow the [`SyncPolicy`].
+//! write I; other instructions follow the [`SyncPolicy`]. CLI, SEI and PLP
+//! call [`POLL`] with the I flag from before them, which that sync point's
+//! interrupt poll uses, so their change of I counts from the next
+//! instruction on, as on the CPU.
 
 mod generated;
 mod rt;
@@ -89,8 +92,13 @@ pub const STP: &str = "mos6502_stp";
 /// interrupt; the block goes on to the next instruction.
 pub const WAI: &str = "mos6502_wai";
 
+/// The intrinsic CLI, SEI and PLP call: `(i)`, the I flag from before the
+/// instruction. The per-CPU layer's interrupt poll at the block's sync point
+/// uses it in place of I.
+pub const POLL: &str = "mos6502_poll";
+
 /// The intrinsics that end a block.
-const INTRINSICS: [&str; 3] = [JAM, STP, WAI];
+const INTRINSICS: [&str; 4] = [JAM, STP, WAI, POLL];
 
 /// An interrupt entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

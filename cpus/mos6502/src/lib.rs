@@ -17,7 +17,7 @@ mod variant;
 pub use decode::{DecodeError, Group, decode};
 pub use frontend::Mos6502;
 pub use lift::{
-    ENTRY, Entry, HALF, JAM, LiftError, Lifted, MAX_PATH, Options, STP, SyncPolicy, WAI,
+    ENTRY, Entry, HALF, JAM, LiftError, Lifted, MAX_PATH, Options, POLL, STP, SyncPolicy, WAI,
     lift_bytes, path_addr,
 };
 pub use variant::Variant;

@@ -58,7 +58,13 @@ The 65C02 family is in the same model as the NMOS part, the way
 
 - The model's `Variant` register is fixed per template set, as `Page` is in
   the Z80 model (a lift-time value, not guest state): 0 NMOS and 6510, 1
-  65SC02 and Synertek, 2 Rockwell, 3 WDC, 4 HuC6280, 5 RP2A03.
+  65SC02, 2 Rockwell, 3 WDC, 4 HuC6280, 5 RP2A03, 6 Synertek.
+- The 65SC02 runs the bit instruction opcodes (x7, xF), WAI (0xCB) and STP
+  (0xDB) as one-byte, one-cycle NOPs: the G65SC02 data sheet's opcode
+  matrix leaves them empty, the 6502.org 65C02 opcode table gives them so
+  for the older 65C02s, and an unmodified MAME 65SC02 (the Supervision
+  guest's oracle) runs them so. The Synertek set keeps the widths of its
+  SingleStepTests data (RMB/SMB two bytes, BBR/BBS three, STP a zp,X read).
 - The 6510 (Commodore 64) runs the NMOS set: its I/O port at `$0000` and
   `$0001` (`Variant::io_port`) and the RDY/AEC stalls are the machine's
   bus, served by the guest's `IoMap` and its runtime, so the port's
@@ -72,6 +78,13 @@ The 65C02 family is in the same model as the NMOS part, the way
   `NmosDecimal` is false on it, so ADC, SBC and ARR are binary while D is
   still kept in P and pushed; every other template is the NMOS one.
   SST runs `nes6502` (`RELIFT_SST_NES6502`).
+- CLI, SEI and PLP change I after the CPU's interrupt poll of that
+  instruction: they call the intrinsic `mos6502_poll` with the I from
+  before them, which the sync point that ends their block uses, so an IRQ
+  pending at CLI is taken after the next instruction and one pending at SEI
+  is still taken (with I set in the pushed P). RTI's change counts at once.
+  `tests/irq_poll.rs` checks the templates; the runtime keeps the flag in
+  `rl_ctx.ipoll`.
 - The generator writes every set into `src/lift/generated.rs` with
   `template(set, group, code)`, a template that sets share written once;
   the frontend takes the variant from `Options`.

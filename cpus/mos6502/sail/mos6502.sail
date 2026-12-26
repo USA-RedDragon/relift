@@ -67,9 +67,9 @@ register MPR6 : bits(8)
 register MPR7 : bits(8)
 
 /** Lift-time value of the model: the CPU, fixed per template set. 0 NMOS
-   6502, 1 65SC02 and Synertek 65C02, 2 Rockwell 65C02, 3 WDC 65C02, 4
-   HuC6280, 5 Ricoh RP2A03 and RP2A07 (the NES CPU: the NMOS 6502 without
-   decimal mode). */
+   6502, 1 65SC02, 2 Rockwell 65C02, 3 WDC 65C02, 4 HuC6280, 5 Ricoh RP2A03
+   and RP2A07 (the NES CPU: the NMOS 6502 without decimal mode), 6 Synertek
+   65C02. */
 register Variant : bits(8)
 
 /** The NMOS opcode set: the 6502 and the RP2A03. */
@@ -117,6 +117,13 @@ val Jam : unit -> unit
 val Stop : unit -> unit
 
 val Wait : unit -> unit
+
+/** The I flag the interrupt poll at the end of this instruction sees: CLI,
+   SEI and PLP change I after the poll, so a pending IRQ is taken (or kept
+   back) by the I of before them, and the change counts from the next
+   instruction on. RTI's change is seen at once. */
+
+val PollWith : bits(1) -> unit
 
 val ZeroExtend : forall 'n 'm, 'm >= 'n. (bits('n), int('m)) -> bits('m)
 
@@ -546,8 +553,8 @@ function ImpOp (op) = {
         0x0A => S = X,
         0x0B => FC = 0b0,
         0x0C => FC = 0b1,
-        0x0D => FI = 0b0,
-        0x0E => FI = 0b1,
+        0x0D => { PollWith(FI); FI = 0b0 },
+        0x0E => { PollWith(FI); FI = 0b1 },
         0x0F => FV = 0b0,
         0x10 => FD = 0b0,
         _ => FD = 0b1
@@ -571,7 +578,10 @@ function execute_PULL (p) = {
     let _ = Rd(Stack(), 2);
     S = S + 0x01;
     let v = Rd(Stack(), 3);
-    if p == 0b1 then P_write(v) else {
+    if p == 0b1 then {
+        PollWith(FI);
+        P_write(v)
+    } else {
         A = v;
         SetNZ(v)
     };
@@ -734,7 +744,16 @@ function execute_JAM () = {
 /** The 65C02 family (variants 1 to 4). The variant decides what the
    opcodes that differ do: the bit instructions RMB SMB BBR BBS (Rockwell,
    WDC, HuC6280; NOPs on the 65SC02 and Synertek), WAI and STP (WDC; NOPs
-   on the others). */
+   on the others). On the 65SC02 all of them are one-byte, one-cycle NOPs:
+   the G65SC02 data sheet's opcode matrix leaves the slots empty (unused
+   opcodes are no operation), the 6502.org 65C02 opcode table gives the
+   older 65C02s' x7, xF, CB and DB as one byte and one cycle, and an
+   unmodified MAME 65SC02 runs them so. The Synertek NOPs follow
+   SingleStepTests 65x02. */
+
+val Sc02 : unit -> bool
+
+function Sc02 () = Variant == 0x01
 
 val BitOps : unit -> bool
 
@@ -1049,7 +1068,7 @@ function execute_CPULL (r) = {
     let v = Rd(Stack(), 3);
     match r {
         0b00 => { A = v; SetNZ(v) },
-        0b01 => P_write(v),
+        0b01 => { PollWith(FI); P_write(v) },
         0b10 => { X = v; SetNZ(v) },
         _ => { Y = v; SetNZ(v) }
     };
@@ -1133,7 +1152,8 @@ function execute_RSMB (s, n) = {
         let r = if s == 0b1 then v | m else v & not_vec(m);
         Wr(a, r, 4);
         Cycles(5)
-    } else if n[0] == bitone then execute_CREAD(0x02, 0x0D)
+    } else if Sc02() then execute_NOP1()
+    else if n[0] == bitone then execute_CREAD(0x02, 0x0D)
     else execute_CREAD(0x01, 0x0D)
 }
 
@@ -1163,7 +1183,8 @@ function execute_BBRS (s, n) = {
                 Cycles(7)
             }
         } else Cycles(5)
-    } else if n[0] == bitone then execute_NOP8()
+    } else if Sc02() then execute_NOP1()
+    else if n[0] == bitone then execute_NOP8()
     else {
         let _ = Fetch(1);
         let _ = Fetch(2);
@@ -1181,7 +1202,8 @@ function execute_WAI () = {
         let _ = Rd(FetchAddr, 2);
         Wait();
         Cycles(3)
-    } else execute_IMPLIED(0x00)
+    } else if Sc02() then execute_NOP1()
+    else execute_IMPLIED(0x00)
 }
 
 /** WDC STP: stops the clock until RESET. Elsewhere a zp,X NOP. */
@@ -1194,7 +1216,8 @@ function execute_STP () = {
         let _ = Rd(FetchAddr, 2);
         Stop();
         Cycles(3)
-    } else execute_CREAD(0x02, 0x0D)
+    } else if Sc02() then execute_NOP1()
+    else execute_CREAD(0x02, 0x0D)
 }
 
 val __Decode6502 : bits(8) -> unit
@@ -2489,7 +2512,7 @@ function execute_HPULL (r) = {
     let v = HPull(3);
     match r {
         0b00 => { A = v; SetNZ(v) },
-        0b01 => HP_write(v),
+        0b01 => { PollWith(FI); HP_write(v) },
         0b10 => { X = v; SetNZ(v) },
         _ => { Y = v; SetNZ(v) }
     };

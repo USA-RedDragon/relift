@@ -17,6 +17,8 @@
 //!   as a block of their own, which `St` handles from the condition).
 //! - JAM: `Jam`, `Stop` and `Wait`, the per-CPU layer's stops (JAM, WDC
 //!   STP and WAI).
+//! - POLL: `PollWith`, the I flag the interrupt poll at the end of the
+//!   instruction sees (CLI, SEI and PLP), a call into the per-CPU layer.
 //! - PHYS: `PhysRead` and `PhysWrite`, the HuC6280's bus cycles at a 21-bit
 //!   physical address (after its MMU), as `MemRead` and `MemWrite`.
 //! - LOOP: `Loop`, a decision whose taken path is the block itself (the
@@ -84,6 +86,7 @@ pub const CUT: &[&str] = &[
     "Jam",
     "Stop",
     "Wait",
+    "PollWith",
     "PhysRead",
     "PhysWrite",
     "Loop",
@@ -233,6 +236,12 @@ fn cut(g: &mut Gen<'_, Mos6502>, name: &str, a: &[V]) -> R<Option<V>> {
         "Wait" => {
             let gd = g.gd();
             g.effect(format!("st.wait(b, {gd});"));
+            V::Unit
+        }
+        "PollWith" => {
+            let i = g.dx(&a[0])?;
+            let gd = g.gd();
+            g.effect(format!("st.poll(b, {i}, {gd});"));
             V::Unit
         }
         _ => {

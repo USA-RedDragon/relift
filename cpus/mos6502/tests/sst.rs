@@ -19,7 +19,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use relift_cpu_mos6502::{HALF, JAM, MAX_PATH, Options, STP, Variant, WAI, lift_bytes, regs};
+use relift_cpu_mos6502::{HALF, JAM, MAX_PATH, Options, POLL, STP, Variant, WAI, lift_bytes, regs};
 use relift_ir::interp::{self, Devices, Error, Fault, GuestMemory, Intrinsics, State};
 use relift_ir::{AddrClass, IoMap};
 use serde_json::Value as J;
@@ -108,7 +108,7 @@ struct Intr;
 impl Intrinsics for Intr {
     fn call(&mut self, name: &'static str, _args: &[u128]) -> Result<u128, Error> {
         match name {
-            JAM | STP | WAI => Ok(0),
+            JAM | STP | WAI | POLL => Ok(0),
             _ => Err(Error::UnknownIntrinsic(name)),
         }
     }

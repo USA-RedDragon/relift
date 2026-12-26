@@ -12,7 +12,7 @@
 
 use std::cell::RefCell;
 
-use relift_cpu_mos6502::{ENTRY, Entry, HALF, Options, Variant, lift_bytes, regs};
+use relift_cpu_mos6502::{ENTRY, Entry, HALF, Options, POLL, Variant, lift_bytes, regs};
 use relift_ir::interp::{self, Devices, Error, Fault, GuestMemory, Intrinsics, State};
 use relift_ir::{AddrClass, IoMap};
 
@@ -969,7 +969,10 @@ struct Intr;
 
 impl Intrinsics for Intr {
     fn call(&mut self, name: &'static str, _args: &[u128]) -> Result<u128, Error> {
-        Err(Error::UnknownIntrinsic(name))
+        match name {
+            POLL => Ok(0),
+            _ => Err(Error::UnknownIntrinsic(name)),
+        }
     }
 }
 

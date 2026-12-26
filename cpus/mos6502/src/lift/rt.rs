@@ -15,7 +15,7 @@
 
 use relift_ir::{BinOp, Builder, Endian, Flow, IoKind, Next, Op, Reg, UnOp, Value, Width};
 
-use super::{JAM, STP, WAI, path_addr};
+use super::{JAM, POLL, STP, WAI, path_addr};
 use crate::regs;
 
 /// Why a template did not lift: never, as the model throws no exception.
@@ -387,6 +387,14 @@ impl St {
     pub fn wait(&mut self, b: &mut Builder, g: Option<Value>) {
         if let Active::Always = self.active(b, g) {
             b.intrinsic(WAI, &[], None);
+        }
+    }
+
+    /// CLI, SEI and PLP: the interrupt poll at the end of the instruction
+    /// sees `i`, the I flag from before it.
+    pub fn poll(&mut self, b: &mut Builder, i: Value, g: Option<Value>) {
+        if let Active::Always = self.active(b, g) {
+            b.intrinsic(POLL, &[i], None);
         }
     }
 

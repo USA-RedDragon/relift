@@ -147,8 +147,10 @@ struct rl_ctx {
     uint8_t mpr0, mpr1, mpr2, mpr3, mpr4, mpr5, mpr6, mpr7;
     /** @brief An RL_MOS6502_RUN, WAIT, STOP or JAMMED. */
     uint8_t state;
+    /** @brief The I flag the next interrupt poll sees, set by rl_mos6502_poll: 0 none (it sees fi), 2 or 3 for I 0 or 1. */
+    uint8_t ipoll;
     /** @brief Reserved, zero. */
-    uint8_t reserved0[6];
+    uint8_t reserved0[5];
     /** @brief Target guest address of the current indirect call or jump; read by rl_dispatch_miss. */
     uint64_t pc;
     /** @brief Pending record, valid while lifted frames return RL_PENDING. First field of the core's block (rl_ctx_common). */
@@ -179,6 +181,7 @@ _Static_assert(offsetof(rl_ctx, spd) == 16, "spd");
 _Static_assert(offsetof(rl_ctx, mpr0) == 17, "mpr0");
 _Static_assert(offsetof(rl_ctx, mpr7) == 24, "mpr7");
 _Static_assert(offsetof(rl_ctx, state) == 25, "state");
+_Static_assert(offsetof(rl_ctx, ipoll) == 26, "ipoll");
 _Static_assert(offsetof(rl_ctx, pc) == 32, "pc");
 _Static_assert(offsetof(rl_ctx, pend) == 40, "pend");
 _Static_assert(offsetof(rl_ctx, time) == 96, "time");
@@ -315,5 +318,12 @@ RL_RUNTIME_API void rl_mos6502_stp(rl_ctx *c, uint8_t *mem);
  * report.
  */
 RL_RUNTIME_API void rl_mos6502_wai(rl_ctx *c, uint8_t *mem);
+/**
+ * @brief CLI, SEI and PLP (intrinsic mos6502_poll): the interrupt poll at
+ * the sync point that ends the block sees i, the I flag from before the
+ * instruction, in place of fi. It ends the budget so that poll runs there,
+ * and the poll clears it, so the new I counts from the next instruction on.
+ */
+RL_RUNTIME_API void rl_mos6502_poll(rl_ctx *c, uint8_t *mem, uint8_t i);
 
 #endif

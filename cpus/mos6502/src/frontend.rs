@@ -8,7 +8,7 @@
 use relift_guest::{Frontend, Home, LiftFailure, WasmIntrinsic};
 use relift_ir::{Block, CryptoOp, FpOp, IoMap, Reg, RegFile, Width};
 
-use crate::{JAM, Options, STP, SyncPolicy, Variant, WAI, lift_bytes, regs};
+use crate::{JAM, Options, POLL, STP, SyncPolicy, Variant, WAI, lift_bytes, regs};
 
 /// The 6502 frontend for a machine whose address space is classified by
 /// `map` (the guest's [`IoMap`]).
@@ -88,12 +88,13 @@ impl Frontend for Mos6502 {
             (JAM, []) => "rl_mos6502_jam(c, mem)".to_string(),
             (STP, []) => "rl_mos6502_stp(c, mem)".to_string(),
             (WAI, []) => "rl_mos6502_wai(c, mem)".to_string(),
+            (POLL, [i]) => format!("rl_mos6502_poll(c, mem, {i})"),
             _ => return None,
         })
     }
 
     fn wasm_intrinsic(&self, name: &str) -> Option<WasmIntrinsic> {
-        [JAM, STP, WAI]
+        [JAM, STP, WAI, POLL]
             .contains(&name)
             .then_some(WasmIntrinsic::Import)
     }

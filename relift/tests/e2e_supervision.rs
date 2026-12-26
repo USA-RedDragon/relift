@@ -213,7 +213,7 @@ fn a_jump_into_ram_it_never_copied_to_stops_with_the_report() {
 }
 
 #[test]
-#[ignore = "cpus/mos6502 syncs right after CLI, so the pending IRQ is taken before the following instruction"]
+#[ignore = "supervision-analyze keeps zero page values across a sync point, so it folds the branch on the byte the IRQ handler writes and never lifts 0xc030"]
 fn a_pending_irq_is_taken_after_the_instruction_following_cli() {
     if no_clang() {
         return;

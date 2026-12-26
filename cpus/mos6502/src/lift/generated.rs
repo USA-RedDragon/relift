@@ -473,8 +473,6 @@ pub enum Encoding {
     Sc02Op0C,
     /// `Sc02Op0E`.
     Sc02Op0E,
-    /// `Sc02Op0F`.
-    Sc02Op0F,
     /// `Sc02Op11`.
     Sc02Op11,
     /// `Sc02Op12`.
@@ -493,8 +491,6 @@ pub enum Encoding {
     Sc02Op1D,
     /// `Sc02Op1E`.
     Sc02Op1E,
-    /// `Sc02Op1F`.
-    Sc02Op1F,
     /// `Sc02Op26`.
     Sc02Op26,
     /// `Sc02Op2E`.
@@ -531,6 +527,8 @@ pub enum Encoding {
     Sc02Op59,
     /// `Sc02Op5A`.
     Sc02Op5A,
+    /// `Sc02Op5C`.
+    Sc02Op5C,
     /// `Sc02Op5D`.
     Sc02Op5D,
     /// `Sc02Op5E`.
@@ -1263,6 +1261,8 @@ pub enum Encoding {
     Rp2a03OpFD,
     /// `Rp2a03OpFF`.
     Rp2a03OpFF,
+    /// `SynertekOp0F`.
+    SynertekOp0F,
 }
 
 /// `NmosOp00`.
@@ -2750,7 +2750,7 @@ pub(super) fn NmosOp27(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
 
 /// `NmosOp28`.
 ///
-/// Cut: Cycles, MemFetch, MemRead, STATE.
+/// Cut: Cycles, MemFetch, MemRead, PollWith, STATE.
 pub(super) fn NmosOp28(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::NmosOp28;
     let w = u128::from(word);
@@ -2771,18 +2771,20 @@ pub(super) fn NmosOp28(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v13 = b.konst(Width::new(8), 0x1);
     let v14 = b.concat(v13, v12);
     let v15 = st.read(b, v14, 3, None);
-    let v16 = b.extract(v15, 7, Width::new(1));
-    st.set(b, regs::FN, v16, None);
-    let v17 = b.extract(v15, 6, Width::new(1));
-    st.set(b, regs::FV, v17, None);
-    let v18 = b.extract(v15, 3, Width::new(1));
-    st.set(b, regs::FD, v18, None);
-    let v19 = b.extract(v15, 2, Width::new(1));
-    st.set(b, regs::FI, v19, None);
-    let v20 = b.extract(v15, 1, Width::new(1));
-    st.set(b, regs::FZ, v20, None);
-    let v21 = b.extract(v15, 0, Width::new(1));
-    st.set(b, regs::FC, v21, None);
+    let v16 = st.get(b, regs::FI);
+    st.poll(b, v16, None);
+    let v17 = b.extract(v15, 7, Width::new(1));
+    st.set(b, regs::FN, v17, None);
+    let v18 = b.extract(v15, 6, Width::new(1));
+    st.set(b, regs::FV, v18, None);
+    let v19 = b.extract(v15, 3, Width::new(1));
+    st.set(b, regs::FD, v19, None);
+    let v20 = b.extract(v15, 2, Width::new(1));
+    st.set(b, regs::FI, v20, None);
+    let v21 = b.extract(v15, 1, Width::new(1));
+    st.set(b, regs::FZ, v21, None);
+    let v22 = b.extract(v15, 0, Width::new(1));
+    st.set(b, regs::FC, v22, None);
     st.cycles(b, 4, None);
     Ok(())
 }
@@ -4341,7 +4343,7 @@ pub(super) fn NmosOp57(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
 
 /// `NmosOp58`.
 ///
-/// Cut: Cycles, MemFetch, MemRead, STATE.
+/// Cut: Cycles, MemFetch, MemRead, PollWith, STATE.
 pub(super) fn NmosOp58(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::NmosOp58;
     let w = u128::from(word);
@@ -4350,8 +4352,10 @@ pub(super) fn NmosOp58(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
     let v3 = b.konst(Width::new(16), s2);
     let v4 = st.read(b, v3, 1, None);
-    let v5 = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::FI, v5, None);
+    let v5 = st.get(b, regs::FI);
+    st.poll(b, v5, None);
+    let v6 = b.konst(Width::new(1), 0x0);
+    st.set(b, regs::FI, v6, None);
     st.cycles(b, 2, None);
     Ok(())
 }
@@ -6471,7 +6475,7 @@ pub(super) fn NmosOp77(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
 
 /// `NmosOp78`.
 ///
-/// Cut: Cycles, MemFetch, MemRead, STATE.
+/// Cut: Cycles, MemFetch, MemRead, PollWith, STATE.
 pub(super) fn NmosOp78(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::NmosOp78;
     let w = u128::from(word);
@@ -6480,8 +6484,10 @@ pub(super) fn NmosOp78(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
     let v3 = b.konst(Width::new(16), s2);
     let v4 = st.read(b, v3, 1, None);
-    let v5 = b.konst(Width::new(1), 0x1);
-    st.set(b, regs::FI, v5, None);
+    let v5 = st.get(b, regs::FI);
+    st.poll(b, v5, None);
+    let v6 = b.konst(Width::new(1), 0x1);
+    st.set(b, regs::FI, v6, None);
     st.cycles(b, 2, None);
     Ok(())
 }
@@ -12721,22 +12727,6 @@ pub(super) fn Sc02Op0E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     Ok(())
 }
 
-/// `Sc02Op0F`.
-///
-/// Cut: Cycles, MemFetch.
-pub(super) fn Sc02Op0F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    const ENC: Encoding = Encoding::Sc02Op0F;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    st.fetched(st.pc(), 0, None);
-    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    st.fetched(s2, 1, None);
-    let s4: u128 = s2.wrapping_add(0x1u128) & 0xffff;
-    st.fetched(s4, 2, None);
-    st.cycles(b, 3, None);
-    Ok(())
-}
-
 /// `Sc02Op11`.
 ///
 /// Cut: Cycles, Decide, MemFetch, MemRead, STATE.
@@ -13172,25 +13162,6 @@ pub(super) fn Sc02Op1E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     st.set(b, regs::FZ, v55, Some(v39));
     st.write(b, v40, v46, 5, Some(v39));
     st.cycles(b, 6, Some(v39));
-    Ok(())
-}
-
-/// `Sc02Op1F`.
-///
-/// Cut: Cycles, MemFetch, MemRead.
-pub(super) fn Sc02Op1F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    const ENC: Encoding = Encoding::Sc02Op1F;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    st.fetched(st.pc(), 0, None);
-    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    st.fetched(s2, 1, None);
-    let s4: u128 = s2.wrapping_add(0x1u128) & 0xffff;
-    st.fetched(s4, 2, None);
-    let s7: u128 = st.pc().wrapping_add(0x2u128) & 0xffff;
-    let v8 = b.konst(Width::new(16), s7);
-    let v9 = st.read(b, v8, 3, None);
-    st.cycles(b, 4, None);
     Ok(())
 }
 
@@ -14037,6 +14008,25 @@ pub(super) fn Sc02Op5A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v11 = b.bin(BinOp::Sub, v9, v10);
     st.set(b, regs::S, v11, None);
     st.cycles(b, 3, None);
+    Ok(())
+}
+
+/// `Sc02Op5C`.
+///
+/// Cut: Cycles, MemFetch, MemRead.
+pub(super) fn Sc02Op5C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Sc02Op5C;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s4: u128 = s2.wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s4, 2, None);
+    let s7: u128 = st.pc().wrapping_add(0x2u128) & 0xffff;
+    let v8 = b.konst(Width::new(16), s7);
+    let v9 = st.read(b, v8, 3, None);
+    st.cycles(b, 4, None);
     Ok(())
 }
 
@@ -28358,7 +28348,7 @@ pub(super) fn HucOp27(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
 
 /// `HucOp28`.
 ///
-/// Cut: Cycles, MemFetch, PhysRead, STATE.
+/// Cut: Cycles, MemFetch, PhysRead, PollWith, STATE.
 pub(super) fn HucOp28(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::HucOp28;
     let w = u128::from(word);
@@ -28410,20 +28400,22 @@ pub(super) fn HucOp28(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let v62 = b.extract(v12, 0, Width::new(13));
     let v63 = b.concat(v61, v62);
     let v64 = st.read(b, v63, 3, None);
-    let v65 = b.extract(v64, 7, Width::new(1));
-    st.set(b, regs::FN, v65, None);
-    let v66 = b.extract(v64, 6, Width::new(1));
-    st.set(b, regs::FV, v66, None);
-    let v67 = b.extract(v64, 3, Width::new(1));
-    st.set(b, regs::FD, v67, None);
-    let v68 = b.extract(v64, 2, Width::new(1));
-    st.set(b, regs::FI, v68, None);
-    let v69 = b.extract(v64, 1, Width::new(1));
-    st.set(b, regs::FZ, v69, None);
-    let v70 = b.extract(v64, 0, Width::new(1));
-    st.set(b, regs::FC, v70, None);
-    let v71 = b.extract(v64, 5, Width::new(1));
-    st.set(b, regs::FT, v71, None);
+    let v65 = st.get(b, regs::FI);
+    st.poll(b, v65, None);
+    let v66 = b.extract(v64, 7, Width::new(1));
+    st.set(b, regs::FN, v66, None);
+    let v67 = b.extract(v64, 6, Width::new(1));
+    st.set(b, regs::FV, v67, None);
+    let v68 = b.extract(v64, 3, Width::new(1));
+    st.set(b, regs::FD, v68, None);
+    let v69 = b.extract(v64, 2, Width::new(1));
+    st.set(b, regs::FI, v69, None);
+    let v70 = b.extract(v64, 1, Width::new(1));
+    st.set(b, regs::FZ, v70, None);
+    let v71 = b.extract(v64, 0, Width::new(1));
+    st.set(b, regs::FC, v71, None);
+    let v72 = b.extract(v64, 5, Width::new(1));
+    st.set(b, regs::FT, v72, None);
     st.cycles(b, 4, None);
     Ok(())
 }
@@ -33586,7 +33578,7 @@ pub(super) fn HucOp57(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
 
 /// `HucOp58`.
 ///
-/// Cut: Cycles, MemFetch, STATE.
+/// Cut: Cycles, MemFetch, PollWith, STATE.
 pub(super) fn HucOp58(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::HucOp58;
     let w = u128::from(word);
@@ -33598,8 +33590,10 @@ pub(super) fn HucOp58(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     st.set(b, regs::DL, v5, None);
     let v6 = b.konst(Width::new(1), 0x0);
     st.set(b, regs::FT, v6, None);
-    let v7 = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::FI, v7, None);
+    let v7 = st.get(b, regs::FI);
+    st.poll(b, v7, None);
+    let v8 = b.konst(Width::new(1), 0x0);
+    st.set(b, regs::FI, v8, None);
     st.cycles(b, 2, None);
     Ok(())
 }
@@ -38730,7 +38724,7 @@ pub(super) fn HucOp77(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
 
 /// `HucOp78`.
 ///
-/// Cut: Cycles, MemFetch, STATE.
+/// Cut: Cycles, MemFetch, PollWith, STATE.
 pub(super) fn HucOp78(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::HucOp78;
     let w = u128::from(word);
@@ -38742,8 +38736,10 @@ pub(super) fn HucOp78(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     st.set(b, regs::DL, v5, None);
     let v6 = b.konst(Width::new(1), 0x0);
     st.set(b, regs::FT, v6, None);
-    let v7 = b.konst(Width::new(1), 0x1);
-    st.set(b, regs::FI, v7, None);
+    let v7 = st.get(b, regs::FI);
+    st.poll(b, v7, None);
+    let v8 = b.konst(Width::new(1), 0x1);
+    st.set(b, regs::FI, v8, None);
     st.cycles(b, 2, None);
     Ok(())
 }
@@ -52230,6 +52226,22 @@ pub(super) fn Rp2a03OpFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     Ok(())
 }
 
+/// `SynertekOp0F`.
+///
+/// Cut: Cycles, MemFetch.
+pub(super) fn SynertekOp0F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::SynertekOp0F;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s4: u128 = s2.wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s4, 2, None);
+    st.cycles(b, 3, None);
+    Ok(())
+}
+
 /// The template of `code` in group `group` (0 opcode, 1 interrupt entry) of
 /// template set `set` (`Variant::set`).
 pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
@@ -52500,7 +52512,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x04) => Sc02Op04,
         (1, 0, 0x05) => NmosOp05,
         (1, 0, 0x06) => Sc02Op06,
-        (1, 0, 0x07) => NmosOp04,
+        (1, 0, 0x07) => Sc02Op03,
         (1, 0, 0x08) => NmosOp08,
         (1, 0, 0x09) => NmosOp09,
         (1, 0, 0x0a) => NmosOp0A,
@@ -52508,7 +52520,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x0c) => Sc02Op0C,
         (1, 0, 0x0d) => NmosOp0D,
         (1, 0, 0x0e) => Sc02Op0E,
-        (1, 0, 0x0f) => Sc02Op0F,
+        (1, 0, 0x0f) => Sc02Op03,
         (1, 0, 0x10) => NmosOp10,
         (1, 0, 0x11) => Sc02Op11,
         (1, 0, 0x12) => Sc02Op12,
@@ -52516,7 +52528,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x14) => Sc02Op14,
         (1, 0, 0x15) => NmosOp15,
         (1, 0, 0x16) => Sc02Op16,
-        (1, 0, 0x17) => NmosOp14,
+        (1, 0, 0x17) => Sc02Op03,
         (1, 0, 0x18) => NmosOp18,
         (1, 0, 0x19) => Sc02Op19,
         (1, 0, 0x1a) => Sc02Op1A,
@@ -52524,7 +52536,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x1c) => Sc02Op1C,
         (1, 0, 0x1d) => Sc02Op1D,
         (1, 0, 0x1e) => Sc02Op1E,
-        (1, 0, 0x1f) => Sc02Op1F,
+        (1, 0, 0x1f) => Sc02Op03,
         (1, 0, 0x20) => NmosOp20,
         (1, 0, 0x21) => NmosOp21,
         (1, 0, 0x22) => NmosOp80,
@@ -52532,7 +52544,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x24) => NmosOp24,
         (1, 0, 0x25) => NmosOp25,
         (1, 0, 0x26) => Sc02Op26,
-        (1, 0, 0x27) => NmosOp04,
+        (1, 0, 0x27) => Sc02Op03,
         (1, 0, 0x28) => NmosOp28,
         (1, 0, 0x29) => NmosOp29,
         (1, 0, 0x2a) => NmosOp2A,
@@ -52540,7 +52552,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x2c) => NmosOp2C,
         (1, 0, 0x2d) => NmosOp2D,
         (1, 0, 0x2e) => Sc02Op2E,
-        (1, 0, 0x2f) => Sc02Op0F,
+        (1, 0, 0x2f) => Sc02Op03,
         (1, 0, 0x30) => NmosOp30,
         (1, 0, 0x31) => Sc02Op31,
         (1, 0, 0x32) => Sc02Op32,
@@ -52548,7 +52560,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x34) => Sc02Op34,
         (1, 0, 0x35) => NmosOp35,
         (1, 0, 0x36) => Sc02Op36,
-        (1, 0, 0x37) => NmosOp14,
+        (1, 0, 0x37) => Sc02Op03,
         (1, 0, 0x38) => NmosOp38,
         (1, 0, 0x39) => Sc02Op39,
         (1, 0, 0x3a) => Sc02Op3A,
@@ -52556,7 +52568,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x3c) => Sc02Op3C,
         (1, 0, 0x3d) => Sc02Op3D,
         (1, 0, 0x3e) => Sc02Op3E,
-        (1, 0, 0x3f) => Sc02Op1F,
+        (1, 0, 0x3f) => Sc02Op03,
         (1, 0, 0x40) => NmosOp40,
         (1, 0, 0x41) => NmosOp41,
         (1, 0, 0x42) => NmosOp80,
@@ -52564,7 +52576,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x44) => NmosOp04,
         (1, 0, 0x45) => NmosOp45,
         (1, 0, 0x46) => Sc02Op46,
-        (1, 0, 0x47) => NmosOp04,
+        (1, 0, 0x47) => Sc02Op03,
         (1, 0, 0x48) => NmosOp48,
         (1, 0, 0x49) => NmosOp49,
         (1, 0, 0x4a) => NmosOp4A,
@@ -52572,7 +52584,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x4c) => NmosOp4C,
         (1, 0, 0x4d) => NmosOp4D,
         (1, 0, 0x4e) => Sc02Op4E,
-        (1, 0, 0x4f) => Sc02Op0F,
+        (1, 0, 0x4f) => Sc02Op03,
         (1, 0, 0x50) => NmosOp50,
         (1, 0, 0x51) => Sc02Op51,
         (1, 0, 0x52) => Sc02Op52,
@@ -52580,15 +52592,15 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x54) => NmosOp14,
         (1, 0, 0x55) => NmosOp55,
         (1, 0, 0x56) => Sc02Op56,
-        (1, 0, 0x57) => NmosOp14,
+        (1, 0, 0x57) => Sc02Op03,
         (1, 0, 0x58) => NmosOp58,
         (1, 0, 0x59) => Sc02Op59,
         (1, 0, 0x5a) => Sc02Op5A,
         (1, 0, 0x5b) => Sc02Op03,
-        (1, 0, 0x5c) => Sc02Op1F,
+        (1, 0, 0x5c) => Sc02Op5C,
         (1, 0, 0x5d) => Sc02Op5D,
         (1, 0, 0x5e) => Sc02Op5E,
-        (1, 0, 0x5f) => Sc02Op1F,
+        (1, 0, 0x5f) => Sc02Op03,
         (1, 0, 0x60) => NmosOp60,
         (1, 0, 0x61) => Sc02Op61,
         (1, 0, 0x62) => NmosOp80,
@@ -52596,7 +52608,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x64) => Sc02Op64,
         (1, 0, 0x65) => Sc02Op65,
         (1, 0, 0x66) => Sc02Op66,
-        (1, 0, 0x67) => NmosOp04,
+        (1, 0, 0x67) => Sc02Op03,
         (1, 0, 0x68) => NmosOp68,
         (1, 0, 0x69) => Sc02Op69,
         (1, 0, 0x6a) => NmosOp6A,
@@ -52604,7 +52616,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x6c) => Sc02Op6C,
         (1, 0, 0x6d) => Sc02Op6D,
         (1, 0, 0x6e) => Sc02Op6E,
-        (1, 0, 0x6f) => Sc02Op0F,
+        (1, 0, 0x6f) => Sc02Op03,
         (1, 0, 0x70) => NmosOp70,
         (1, 0, 0x71) => Sc02Op71,
         (1, 0, 0x72) => Sc02Op72,
@@ -52612,7 +52624,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x74) => Sc02Op74,
         (1, 0, 0x75) => Sc02Op75,
         (1, 0, 0x76) => Sc02Op76,
-        (1, 0, 0x77) => NmosOp14,
+        (1, 0, 0x77) => Sc02Op03,
         (1, 0, 0x78) => NmosOp78,
         (1, 0, 0x79) => Sc02Op79,
         (1, 0, 0x7a) => Sc02Op7A,
@@ -52620,7 +52632,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x7c) => Sc02Op7C,
         (1, 0, 0x7d) => Sc02Op7D,
         (1, 0, 0x7e) => Sc02Op7E,
-        (1, 0, 0x7f) => Sc02Op1F,
+        (1, 0, 0x7f) => Sc02Op03,
         (1, 0, 0x80) => Sc02Op80,
         (1, 0, 0x81) => NmosOp81,
         (1, 0, 0x82) => NmosOp80,
@@ -52628,7 +52640,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x84) => NmosOp84,
         (1, 0, 0x85) => NmosOp85,
         (1, 0, 0x86) => NmosOp86,
-        (1, 0, 0x87) => NmosOp04,
+        (1, 0, 0x87) => Sc02Op03,
         (1, 0, 0x88) => NmosOp88,
         (1, 0, 0x89) => Sc02Op89,
         (1, 0, 0x8a) => NmosOp8A,
@@ -52636,7 +52648,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x8c) => NmosOp8C,
         (1, 0, 0x8d) => NmosOp8D,
         (1, 0, 0x8e) => NmosOp8E,
-        (1, 0, 0x8f) => Sc02Op0F,
+        (1, 0, 0x8f) => Sc02Op03,
         (1, 0, 0x90) => NmosOp90,
         (1, 0, 0x91) => Sc02Op91,
         (1, 0, 0x92) => Sc02Op92,
@@ -52644,7 +52656,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x94) => NmosOp94,
         (1, 0, 0x95) => NmosOp95,
         (1, 0, 0x96) => NmosOp96,
-        (1, 0, 0x97) => NmosOp14,
+        (1, 0, 0x97) => Sc02Op03,
         (1, 0, 0x98) => NmosOp98,
         (1, 0, 0x99) => Sc02Op99,
         (1, 0, 0x9a) => NmosOp9A,
@@ -52652,7 +52664,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0x9c) => Sc02Op9C,
         (1, 0, 0x9d) => Sc02Op9D,
         (1, 0, 0x9e) => Sc02Op9E,
-        (1, 0, 0x9f) => Sc02Op1F,
+        (1, 0, 0x9f) => Sc02Op03,
         (1, 0, 0xa0) => NmosOpA0,
         (1, 0, 0xa1) => NmosOpA1,
         (1, 0, 0xa2) => NmosOpA2,
@@ -52660,7 +52672,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0xa4) => NmosOpA4,
         (1, 0, 0xa5) => NmosOpA5,
         (1, 0, 0xa6) => NmosOpA6,
-        (1, 0, 0xa7) => NmosOp04,
+        (1, 0, 0xa7) => Sc02Op03,
         (1, 0, 0xa8) => NmosOpA8,
         (1, 0, 0xa9) => NmosOpA9,
         (1, 0, 0xaa) => NmosOpAA,
@@ -52668,7 +52680,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0xac) => NmosOpAC,
         (1, 0, 0xad) => NmosOpAD,
         (1, 0, 0xae) => NmosOpAE,
-        (1, 0, 0xaf) => Sc02Op0F,
+        (1, 0, 0xaf) => Sc02Op03,
         (1, 0, 0xb0) => NmosOpB0,
         (1, 0, 0xb1) => Sc02OpB1,
         (1, 0, 0xb2) => Sc02OpB2,
@@ -52676,7 +52688,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0xb4) => NmosOpB4,
         (1, 0, 0xb5) => NmosOpB5,
         (1, 0, 0xb6) => NmosOpB6,
-        (1, 0, 0xb7) => NmosOp14,
+        (1, 0, 0xb7) => Sc02Op03,
         (1, 0, 0xb8) => NmosOpB8,
         (1, 0, 0xb9) => Sc02OpB9,
         (1, 0, 0xba) => NmosOpBA,
@@ -52684,7 +52696,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0xbc) => Sc02OpBC,
         (1, 0, 0xbd) => Sc02OpBD,
         (1, 0, 0xbe) => Sc02OpBE,
-        (1, 0, 0xbf) => Sc02Op1F,
+        (1, 0, 0xbf) => Sc02Op03,
         (1, 0, 0xc0) => NmosOpC0,
         (1, 0, 0xc1) => NmosOpC1,
         (1, 0, 0xc2) => NmosOp80,
@@ -52692,15 +52704,15 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0xc4) => NmosOpC4,
         (1, 0, 0xc5) => NmosOpC5,
         (1, 0, 0xc6) => Sc02OpC6,
-        (1, 0, 0xc7) => NmosOp04,
+        (1, 0, 0xc7) => Sc02Op03,
         (1, 0, 0xc8) => NmosOpC8,
         (1, 0, 0xc9) => NmosOpC9,
         (1, 0, 0xca) => NmosOpCA,
-        (1, 0, 0xcb) => NmosOp1A,
+        (1, 0, 0xcb) => Sc02Op03,
         (1, 0, 0xcc) => NmosOpCC,
         (1, 0, 0xcd) => NmosOpCD,
         (1, 0, 0xce) => Sc02OpCE,
-        (1, 0, 0xcf) => Sc02Op0F,
+        (1, 0, 0xcf) => Sc02Op03,
         (1, 0, 0xd0) => NmosOpD0,
         (1, 0, 0xd1) => Sc02OpD1,
         (1, 0, 0xd2) => Sc02OpD2,
@@ -52708,15 +52720,15 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0xd4) => NmosOp14,
         (1, 0, 0xd5) => NmosOpD5,
         (1, 0, 0xd6) => Sc02OpD6,
-        (1, 0, 0xd7) => NmosOp14,
+        (1, 0, 0xd7) => Sc02Op03,
         (1, 0, 0xd8) => NmosOpD8,
         (1, 0, 0xd9) => Sc02OpD9,
         (1, 0, 0xda) => Sc02OpDA,
-        (1, 0, 0xdb) => NmosOp14,
-        (1, 0, 0xdc) => Sc02Op1F,
+        (1, 0, 0xdb) => Sc02Op03,
+        (1, 0, 0xdc) => Sc02Op5C,
         (1, 0, 0xdd) => Sc02OpDD,
         (1, 0, 0xde) => Sc02OpDE,
-        (1, 0, 0xdf) => Sc02Op1F,
+        (1, 0, 0xdf) => Sc02Op03,
         (1, 0, 0xe0) => NmosOpE0,
         (1, 0, 0xe1) => Sc02OpE1,
         (1, 0, 0xe2) => NmosOp80,
@@ -52724,7 +52736,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0xe4) => NmosOpE4,
         (1, 0, 0xe5) => Sc02OpE5,
         (1, 0, 0xe6) => Sc02OpE6,
-        (1, 0, 0xe7) => NmosOp04,
+        (1, 0, 0xe7) => Sc02Op03,
         (1, 0, 0xe8) => NmosOpE8,
         (1, 0, 0xe9) => Sc02OpE9,
         (1, 0, 0xea) => NmosOp1A,
@@ -52732,7 +52744,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0xec) => NmosOpEC,
         (1, 0, 0xed) => Sc02OpED,
         (1, 0, 0xee) => Sc02OpEE,
-        (1, 0, 0xef) => Sc02Op0F,
+        (1, 0, 0xef) => Sc02Op03,
         (1, 0, 0xf0) => NmosOpF0,
         (1, 0, 0xf1) => Sc02OpF1,
         (1, 0, 0xf2) => Sc02OpF2,
@@ -52740,15 +52752,15 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (1, 0, 0xf4) => NmosOp14,
         (1, 0, 0xf5) => Sc02OpF5,
         (1, 0, 0xf6) => Sc02OpF6,
-        (1, 0, 0xf7) => NmosOp14,
+        (1, 0, 0xf7) => Sc02Op03,
         (1, 0, 0xf8) => NmosOpF8,
         (1, 0, 0xf9) => Sc02OpF9,
         (1, 0, 0xfa) => Sc02OpFA,
         (1, 0, 0xfb) => Sc02Op03,
-        (1, 0, 0xfc) => Sc02Op1F,
+        (1, 0, 0xfc) => Sc02Op5C,
         (1, 0, 0xfd) => Sc02OpFD,
         (1, 0, 0xfe) => Sc02OpFE,
-        (1, 0, 0xff) => Sc02Op1F,
+        (1, 0, 0xff) => Sc02Op03,
         (1, 1, 0x00) => Sc02Irq0,
         (1, 1, 0x01) => Sc02Irq1,
         (1, 1, 0x02) => Sc02Irq2,
@@ -52844,7 +52856,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (2, 0, 0x59) => Sc02Op59,
         (2, 0, 0x5a) => Sc02Op5A,
         (2, 0, 0x5b) => Sc02Op03,
-        (2, 0, 0x5c) => Sc02Op1F,
+        (2, 0, 0x5c) => Sc02Op5C,
         (2, 0, 0x5d) => Sc02Op5D,
         (2, 0, 0x5e) => Sc02Op5E,
         (2, 0, 0x5f) => RockwellOp5F,
@@ -52972,7 +52984,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (2, 0, 0xd9) => Sc02OpD9,
         (2, 0, 0xda) => Sc02OpDA,
         (2, 0, 0xdb) => NmosOp14,
-        (2, 0, 0xdc) => Sc02Op1F,
+        (2, 0, 0xdc) => Sc02Op5C,
         (2, 0, 0xdd) => Sc02OpDD,
         (2, 0, 0xde) => Sc02OpDE,
         (2, 0, 0xdf) => RockwellOpDF,
@@ -53004,7 +53016,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (2, 0, 0xf9) => Sc02OpF9,
         (2, 0, 0xfa) => Sc02OpFA,
         (2, 0, 0xfb) => Sc02Op03,
-        (2, 0, 0xfc) => Sc02Op1F,
+        (2, 0, 0xfc) => Sc02Op5C,
         (2, 0, 0xfd) => Sc02OpFD,
         (2, 0, 0xfe) => Sc02OpFE,
         (2, 0, 0xff) => RockwellOpFF,
@@ -53103,7 +53115,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (3, 0, 0x59) => Sc02Op59,
         (3, 0, 0x5a) => Sc02Op5A,
         (3, 0, 0x5b) => Sc02Op03,
-        (3, 0, 0x5c) => Sc02Op1F,
+        (3, 0, 0x5c) => Sc02Op5C,
         (3, 0, 0x5d) => Sc02Op5D,
         (3, 0, 0x5e) => Sc02Op5E,
         (3, 0, 0x5f) => RockwellOp5F,
@@ -53231,7 +53243,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (3, 0, 0xd9) => Sc02OpD9,
         (3, 0, 0xda) => Sc02OpDA,
         (3, 0, 0xdb) => WdcOpDB,
-        (3, 0, 0xdc) => Sc02Op1F,
+        (3, 0, 0xdc) => Sc02Op5C,
         (3, 0, 0xdd) => Sc02OpDD,
         (3, 0, 0xde) => Sc02OpDE,
         (3, 0, 0xdf) => RockwellOpDF,
@@ -53263,7 +53275,7 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (3, 0, 0xf9) => Sc02OpF9,
         (3, 0, 0xfa) => Sc02OpFA,
         (3, 0, 0xfb) => Sc02Op03,
-        (3, 0, 0xfc) => Sc02Op1F,
+        (3, 0, 0xfc) => Sc02Op5C,
         (3, 0, 0xfd) => Sc02OpFD,
         (3, 0, 0xfe) => Sc02OpFE,
         (3, 0, 0xff) => RockwellOpFF,
@@ -53790,6 +53802,265 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (5, 1, 0x00) => NmosIrq0,
         (5, 1, 0x01) => NmosIrq1,
         (5, 1, 0x02) => NmosIrq2,
+        (6, 0, 0x00) => Sc02Op00,
+        (6, 0, 0x01) => NmosOp01,
+        (6, 0, 0x02) => NmosOp80,
+        (6, 0, 0x03) => Sc02Op03,
+        (6, 0, 0x04) => Sc02Op04,
+        (6, 0, 0x05) => NmosOp05,
+        (6, 0, 0x06) => Sc02Op06,
+        (6, 0, 0x07) => NmosOp04,
+        (6, 0, 0x08) => NmosOp08,
+        (6, 0, 0x09) => NmosOp09,
+        (6, 0, 0x0a) => NmosOp0A,
+        (6, 0, 0x0b) => Sc02Op03,
+        (6, 0, 0x0c) => Sc02Op0C,
+        (6, 0, 0x0d) => NmosOp0D,
+        (6, 0, 0x0e) => Sc02Op0E,
+        (6, 0, 0x0f) => SynertekOp0F,
+        (6, 0, 0x10) => NmosOp10,
+        (6, 0, 0x11) => Sc02Op11,
+        (6, 0, 0x12) => Sc02Op12,
+        (6, 0, 0x13) => Sc02Op03,
+        (6, 0, 0x14) => Sc02Op14,
+        (6, 0, 0x15) => NmosOp15,
+        (6, 0, 0x16) => Sc02Op16,
+        (6, 0, 0x17) => NmosOp14,
+        (6, 0, 0x18) => NmosOp18,
+        (6, 0, 0x19) => Sc02Op19,
+        (6, 0, 0x1a) => Sc02Op1A,
+        (6, 0, 0x1b) => Sc02Op03,
+        (6, 0, 0x1c) => Sc02Op1C,
+        (6, 0, 0x1d) => Sc02Op1D,
+        (6, 0, 0x1e) => Sc02Op1E,
+        (6, 0, 0x1f) => Sc02Op5C,
+        (6, 0, 0x20) => NmosOp20,
+        (6, 0, 0x21) => NmosOp21,
+        (6, 0, 0x22) => NmosOp80,
+        (6, 0, 0x23) => Sc02Op03,
+        (6, 0, 0x24) => NmosOp24,
+        (6, 0, 0x25) => NmosOp25,
+        (6, 0, 0x26) => Sc02Op26,
+        (6, 0, 0x27) => NmosOp04,
+        (6, 0, 0x28) => NmosOp28,
+        (6, 0, 0x29) => NmosOp29,
+        (6, 0, 0x2a) => NmosOp2A,
+        (6, 0, 0x2b) => Sc02Op03,
+        (6, 0, 0x2c) => NmosOp2C,
+        (6, 0, 0x2d) => NmosOp2D,
+        (6, 0, 0x2e) => Sc02Op2E,
+        (6, 0, 0x2f) => SynertekOp0F,
+        (6, 0, 0x30) => NmosOp30,
+        (6, 0, 0x31) => Sc02Op31,
+        (6, 0, 0x32) => Sc02Op32,
+        (6, 0, 0x33) => Sc02Op03,
+        (6, 0, 0x34) => Sc02Op34,
+        (6, 0, 0x35) => NmosOp35,
+        (6, 0, 0x36) => Sc02Op36,
+        (6, 0, 0x37) => NmosOp14,
+        (6, 0, 0x38) => NmosOp38,
+        (6, 0, 0x39) => Sc02Op39,
+        (6, 0, 0x3a) => Sc02Op3A,
+        (6, 0, 0x3b) => Sc02Op03,
+        (6, 0, 0x3c) => Sc02Op3C,
+        (6, 0, 0x3d) => Sc02Op3D,
+        (6, 0, 0x3e) => Sc02Op3E,
+        (6, 0, 0x3f) => Sc02Op5C,
+        (6, 0, 0x40) => NmosOp40,
+        (6, 0, 0x41) => NmosOp41,
+        (6, 0, 0x42) => NmosOp80,
+        (6, 0, 0x43) => Sc02Op03,
+        (6, 0, 0x44) => NmosOp04,
+        (6, 0, 0x45) => NmosOp45,
+        (6, 0, 0x46) => Sc02Op46,
+        (6, 0, 0x47) => NmosOp04,
+        (6, 0, 0x48) => NmosOp48,
+        (6, 0, 0x49) => NmosOp49,
+        (6, 0, 0x4a) => NmosOp4A,
+        (6, 0, 0x4b) => Sc02Op03,
+        (6, 0, 0x4c) => NmosOp4C,
+        (6, 0, 0x4d) => NmosOp4D,
+        (6, 0, 0x4e) => Sc02Op4E,
+        (6, 0, 0x4f) => SynertekOp0F,
+        (6, 0, 0x50) => NmosOp50,
+        (6, 0, 0x51) => Sc02Op51,
+        (6, 0, 0x52) => Sc02Op52,
+        (6, 0, 0x53) => Sc02Op03,
+        (6, 0, 0x54) => NmosOp14,
+        (6, 0, 0x55) => NmosOp55,
+        (6, 0, 0x56) => Sc02Op56,
+        (6, 0, 0x57) => NmosOp14,
+        (6, 0, 0x58) => NmosOp58,
+        (6, 0, 0x59) => Sc02Op59,
+        (6, 0, 0x5a) => Sc02Op5A,
+        (6, 0, 0x5b) => Sc02Op03,
+        (6, 0, 0x5c) => Sc02Op5C,
+        (6, 0, 0x5d) => Sc02Op5D,
+        (6, 0, 0x5e) => Sc02Op5E,
+        (6, 0, 0x5f) => Sc02Op5C,
+        (6, 0, 0x60) => NmosOp60,
+        (6, 0, 0x61) => Sc02Op61,
+        (6, 0, 0x62) => NmosOp80,
+        (6, 0, 0x63) => Sc02Op03,
+        (6, 0, 0x64) => Sc02Op64,
+        (6, 0, 0x65) => Sc02Op65,
+        (6, 0, 0x66) => Sc02Op66,
+        (6, 0, 0x67) => NmosOp04,
+        (6, 0, 0x68) => NmosOp68,
+        (6, 0, 0x69) => Sc02Op69,
+        (6, 0, 0x6a) => NmosOp6A,
+        (6, 0, 0x6b) => Sc02Op03,
+        (6, 0, 0x6c) => Sc02Op6C,
+        (6, 0, 0x6d) => Sc02Op6D,
+        (6, 0, 0x6e) => Sc02Op6E,
+        (6, 0, 0x6f) => SynertekOp0F,
+        (6, 0, 0x70) => NmosOp70,
+        (6, 0, 0x71) => Sc02Op71,
+        (6, 0, 0x72) => Sc02Op72,
+        (6, 0, 0x73) => Sc02Op03,
+        (6, 0, 0x74) => Sc02Op74,
+        (6, 0, 0x75) => Sc02Op75,
+        (6, 0, 0x76) => Sc02Op76,
+        (6, 0, 0x77) => NmosOp14,
+        (6, 0, 0x78) => NmosOp78,
+        (6, 0, 0x79) => Sc02Op79,
+        (6, 0, 0x7a) => Sc02Op7A,
+        (6, 0, 0x7b) => Sc02Op03,
+        (6, 0, 0x7c) => Sc02Op7C,
+        (6, 0, 0x7d) => Sc02Op7D,
+        (6, 0, 0x7e) => Sc02Op7E,
+        (6, 0, 0x7f) => Sc02Op5C,
+        (6, 0, 0x80) => Sc02Op80,
+        (6, 0, 0x81) => NmosOp81,
+        (6, 0, 0x82) => NmosOp80,
+        (6, 0, 0x83) => Sc02Op03,
+        (6, 0, 0x84) => NmosOp84,
+        (6, 0, 0x85) => NmosOp85,
+        (6, 0, 0x86) => NmosOp86,
+        (6, 0, 0x87) => NmosOp04,
+        (6, 0, 0x88) => NmosOp88,
+        (6, 0, 0x89) => Sc02Op89,
+        (6, 0, 0x8a) => NmosOp8A,
+        (6, 0, 0x8b) => Sc02Op03,
+        (6, 0, 0x8c) => NmosOp8C,
+        (6, 0, 0x8d) => NmosOp8D,
+        (6, 0, 0x8e) => NmosOp8E,
+        (6, 0, 0x8f) => SynertekOp0F,
+        (6, 0, 0x90) => NmosOp90,
+        (6, 0, 0x91) => Sc02Op91,
+        (6, 0, 0x92) => Sc02Op92,
+        (6, 0, 0x93) => Sc02Op03,
+        (6, 0, 0x94) => NmosOp94,
+        (6, 0, 0x95) => NmosOp95,
+        (6, 0, 0x96) => NmosOp96,
+        (6, 0, 0x97) => NmosOp14,
+        (6, 0, 0x98) => NmosOp98,
+        (6, 0, 0x99) => Sc02Op99,
+        (6, 0, 0x9a) => NmosOp9A,
+        (6, 0, 0x9b) => Sc02Op03,
+        (6, 0, 0x9c) => Sc02Op9C,
+        (6, 0, 0x9d) => Sc02Op9D,
+        (6, 0, 0x9e) => Sc02Op9E,
+        (6, 0, 0x9f) => Sc02Op5C,
+        (6, 0, 0xa0) => NmosOpA0,
+        (6, 0, 0xa1) => NmosOpA1,
+        (6, 0, 0xa2) => NmosOpA2,
+        (6, 0, 0xa3) => Sc02Op03,
+        (6, 0, 0xa4) => NmosOpA4,
+        (6, 0, 0xa5) => NmosOpA5,
+        (6, 0, 0xa6) => NmosOpA6,
+        (6, 0, 0xa7) => NmosOp04,
+        (6, 0, 0xa8) => NmosOpA8,
+        (6, 0, 0xa9) => NmosOpA9,
+        (6, 0, 0xaa) => NmosOpAA,
+        (6, 0, 0xab) => Sc02Op03,
+        (6, 0, 0xac) => NmosOpAC,
+        (6, 0, 0xad) => NmosOpAD,
+        (6, 0, 0xae) => NmosOpAE,
+        (6, 0, 0xaf) => SynertekOp0F,
+        (6, 0, 0xb0) => NmosOpB0,
+        (6, 0, 0xb1) => Sc02OpB1,
+        (6, 0, 0xb2) => Sc02OpB2,
+        (6, 0, 0xb3) => Sc02Op03,
+        (6, 0, 0xb4) => NmosOpB4,
+        (6, 0, 0xb5) => NmosOpB5,
+        (6, 0, 0xb6) => NmosOpB6,
+        (6, 0, 0xb7) => NmosOp14,
+        (6, 0, 0xb8) => NmosOpB8,
+        (6, 0, 0xb9) => Sc02OpB9,
+        (6, 0, 0xba) => NmosOpBA,
+        (6, 0, 0xbb) => Sc02Op03,
+        (6, 0, 0xbc) => Sc02OpBC,
+        (6, 0, 0xbd) => Sc02OpBD,
+        (6, 0, 0xbe) => Sc02OpBE,
+        (6, 0, 0xbf) => Sc02Op5C,
+        (6, 0, 0xc0) => NmosOpC0,
+        (6, 0, 0xc1) => NmosOpC1,
+        (6, 0, 0xc2) => NmosOp80,
+        (6, 0, 0xc3) => Sc02Op03,
+        (6, 0, 0xc4) => NmosOpC4,
+        (6, 0, 0xc5) => NmosOpC5,
+        (6, 0, 0xc6) => Sc02OpC6,
+        (6, 0, 0xc7) => NmosOp04,
+        (6, 0, 0xc8) => NmosOpC8,
+        (6, 0, 0xc9) => NmosOpC9,
+        (6, 0, 0xca) => NmosOpCA,
+        (6, 0, 0xcb) => NmosOp1A,
+        (6, 0, 0xcc) => NmosOpCC,
+        (6, 0, 0xcd) => NmosOpCD,
+        (6, 0, 0xce) => Sc02OpCE,
+        (6, 0, 0xcf) => SynertekOp0F,
+        (6, 0, 0xd0) => NmosOpD0,
+        (6, 0, 0xd1) => Sc02OpD1,
+        (6, 0, 0xd2) => Sc02OpD2,
+        (6, 0, 0xd3) => Sc02Op03,
+        (6, 0, 0xd4) => NmosOp14,
+        (6, 0, 0xd5) => NmosOpD5,
+        (6, 0, 0xd6) => Sc02OpD6,
+        (6, 0, 0xd7) => NmosOp14,
+        (6, 0, 0xd8) => NmosOpD8,
+        (6, 0, 0xd9) => Sc02OpD9,
+        (6, 0, 0xda) => Sc02OpDA,
+        (6, 0, 0xdb) => NmosOp14,
+        (6, 0, 0xdc) => Sc02Op5C,
+        (6, 0, 0xdd) => Sc02OpDD,
+        (6, 0, 0xde) => Sc02OpDE,
+        (6, 0, 0xdf) => Sc02Op5C,
+        (6, 0, 0xe0) => NmosOpE0,
+        (6, 0, 0xe1) => Sc02OpE1,
+        (6, 0, 0xe2) => NmosOp80,
+        (6, 0, 0xe3) => Sc02Op03,
+        (6, 0, 0xe4) => NmosOpE4,
+        (6, 0, 0xe5) => Sc02OpE5,
+        (6, 0, 0xe6) => Sc02OpE6,
+        (6, 0, 0xe7) => NmosOp04,
+        (6, 0, 0xe8) => NmosOpE8,
+        (6, 0, 0xe9) => Sc02OpE9,
+        (6, 0, 0xea) => NmosOp1A,
+        (6, 0, 0xeb) => Sc02Op03,
+        (6, 0, 0xec) => NmosOpEC,
+        (6, 0, 0xed) => Sc02OpED,
+        (6, 0, 0xee) => Sc02OpEE,
+        (6, 0, 0xef) => SynertekOp0F,
+        (6, 0, 0xf0) => NmosOpF0,
+        (6, 0, 0xf1) => Sc02OpF1,
+        (6, 0, 0xf2) => Sc02OpF2,
+        (6, 0, 0xf3) => Sc02Op03,
+        (6, 0, 0xf4) => NmosOp14,
+        (6, 0, 0xf5) => Sc02OpF5,
+        (6, 0, 0xf6) => Sc02OpF6,
+        (6, 0, 0xf7) => NmosOp14,
+        (6, 0, 0xf8) => NmosOpF8,
+        (6, 0, 0xf9) => Sc02OpF9,
+        (6, 0, 0xfa) => Sc02OpFA,
+        (6, 0, 0xfb) => Sc02Op03,
+        (6, 0, 0xfc) => Sc02Op5C,
+        (6, 0, 0xfd) => Sc02OpFD,
+        (6, 0, 0xfe) => Sc02OpFE,
+        (6, 0, 0xff) => Sc02Op5C,
+        (6, 1, 0x00) => Sc02Irq0,
+        (6, 1, 0x01) => Sc02Irq1,
+        (6, 1, 0x02) => Sc02Irq2,
         _ => return None,
     })
 }

@@ -247,6 +247,50 @@ TEST(mos6502_descriptor_matches_the_context)
     CHECK_EQ(c->state, RL_MOS6502_RUN);
     rl_thread_free(t);
 }
+TEST(mos6502_irq_after_cli_waits_for_the_next_instruction)
+{
+    struct rl_thread *t;
+    rl_sched *s;
+    rl_sched_cpu *k;
+    CHECK_EQ(boot(&t, &s, &k), 0);
+    rl_ctx *c = t->ctx;
+    CHECK_EQ(c->fi, 1);
+    mc.release_on_ack = 1;
+    raise_irq();
+    c->fi = 0;
+    rl_mos6502_poll(c, ram, 1);
+    CHECK(rl_sched_clock(k)->budget <= 0);
+    CHECK_EQ(rl_sync(c, ram, 0x0301), RL_OK);
+    CHECK_EQ(hs.runs, 0);
+    CHECK_EQ(c->ipoll, 0);
+    CHECK_EQ(rl_sync(c, ram, 0x0303), RL_OK);
+    CHECK_EQ(hs.runs, 1);
+    CHECK_EQ(hs.ret, 0x0303);
+    rl_sched_destroy(s);
+    rl_thread_free(t);
+}
+
+TEST(mos6502_irq_pending_at_sei_is_taken_after_it_with_i_pushed_set)
+{
+    struct rl_thread *t;
+    rl_sched *s;
+    rl_sched_cpu *k;
+    CHECK_EQ(boot(&t, &s, &k), 0);
+    rl_ctx *c = t->ctx;
+    c->fi = 0;
+    mc.release_on_ack = 1;
+    raise_irq();
+    c->fi = 1;
+    rl_mos6502_poll(c, ram, 0);
+    CHECK_EQ(rl_sync(c, ram, 0x0401), RL_OK);
+    CHECK_EQ(hs.runs, 1);
+    CHECK_EQ(hs.ret, 0x0401);
+    CHECK_EQ(hs.pushed_p & 0x04, 0x04);
+    CHECK_EQ(c->ipoll, 0);
+    rl_sched_destroy(s);
+    rl_thread_free(t);
+}
+
 
 /** @brief The register slots of cpus/mos6502/src/regs.rs, in order: name, offset and size in the context. */
 TEST(mos6502_context_holds_the_slots_in_the_model_order)
