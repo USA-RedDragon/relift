@@ -3,12 +3,13 @@
 #include <relift/mutex.h>
 #include <stdlib.h>
 
-enum { SCHED_EXPLICIT = 0, SCHED_INHERIT = 4, SCHED_OTHER_GUEST = 2, SCHED_RR_GUEST = 3 };
+enum { SCHED_EXPLICIT = 0, SCHED_OTHER_GUEST = 2, SCHED_RR_GUEST = 3 };
 
 typedef struct thread_attr {
     struct thread_attr *next;
     uint64_t handle;
-    uint64_t stack;
+    uint64_t stack, stack_addr;
+    uint32_t detached;
     rl_orbis_sched sched;
     uint32_t inherit;
 } thread_attr;
@@ -37,7 +38,7 @@ uint64_t h_scePthreadAttrInit(rl_orbis_call *k)
         return rl_orbis_sce_error(RL_ORBIS_ENOMEM);
     rl_mutex_lock(&g_attrs_lock);
     *a = (thread_attr){ .handle = ++g_next_attr, .stack = 2u << 20,
-        .sched = { RL_ORBIS_PRIO_DEFAULT, RL_ORBIS_SCHED_FIFO, 0 }, .inherit = SCHED_INHERIT };
+        .sched = { RL_ORBIS_PRIO_DEFAULT, RL_ORBIS_SCHED_FIFO, 0 }, .inherit = RL_ORBIS_SCHED_INHERIT };
     bool ok = rl_orbis_write(k->a[0], &a->handle, sizeof a->handle);
     if (ok) {
         a->next = g_attrs;
@@ -111,7 +112,7 @@ uint64_t h_scePthreadAttrGetschedparam(rl_orbis_call *k)
 uint64_t h_scePthreadAttrSetinheritsched(rl_orbis_call *k)
 {
     uint32_t inherit = (uint32_t)k->a[1];
-    if (inherit != SCHED_EXPLICIT && inherit != SCHED_INHERIT)
+    if (inherit != SCHED_EXPLICIT && inherit != RL_ORBIS_SCHED_INHERIT)
         return rl_orbis_sce_error(RL_ORBIS_EINVAL);
     rl_mutex_lock(&g_attrs_lock);
     thread_attr **p = attr_slot(k->a[0]);
@@ -121,7 +122,24 @@ uint64_t h_scePthreadAttrSetinheritsched(rl_orbis_call *k)
     return rl_orbis_sce_error(p ? 0 : RL_ORBIS_EINVAL);
 }
 
-enum attr_field { ATTR_INHERIT, ATTR_POLICY, ATTR_MASK };
+uint64_t h_scePthreadAttrGet(rl_orbis_call *k)
+{
+    rl_mutex_lock(&g_attrs_lock);
+    thread_attr **p = attr_slot(k->a[1]);
+    rl_orbis_thread_attrs info;
+    int e = p ? rl_orbis_thread_attrs_get(k->a[0], &info) : RL_ORBIS_EINVAL;
+    if (!e) {
+        (*p)->sched = info.sched;
+        (*p)->stack = info.stack_size;
+        (*p)->stack_addr = info.stack_addr;
+        (*p)->inherit = info.inherit;
+        (*p)->detached = info.detached;
+    }
+    rl_mutex_unlock(&g_attrs_lock);
+    return rl_orbis_sce_error(e);
+}
+
+enum attr_field { ATTR_INHERIT, ATTR_POLICY, ATTR_MASK, ATTR_STACK_ADDR, ATTR_DETACHED };
 
 static uint64_t get_attr_field(rl_orbis_call *k, enum attr_field field)
 {
@@ -132,18 +150,25 @@ static uint64_t get_attr_field(rl_orbis_call *k, enum attr_field field)
     bool valid = p && k->a[1];
     if (valid) {
         scalar = field == ATTR_POLICY ? (*p)->sched.policy : (*p)->inherit;
-        mask = (*p)->sched.affinity ? (*p)->sched.affinity : RL_ORBIS_CPUMASK;
+        if (field == ATTR_DETACHED)
+            scalar = (*p)->detached;
+        mask = field == ATTR_STACK_ADDR ? (*p)->stack_addr : (*p)->sched.affinity ? (*p)->sched.affinity : RL_ORBIS_CPUMASK;
     }
     rl_mutex_unlock(&g_attrs_lock);
     if (!valid)
         return rl_orbis_sce_error(RL_ORBIS_EINVAL);
-    bool written = field == ATTR_MASK ? rl_orbis_write(k->a[1], &mask, sizeof mask) : rl_orbis_write(k->a[1], &scalar, sizeof scalar);
+    bool wide = field == ATTR_MASK || field == ATTR_STACK_ADDR;
+    size_t n = wide ? sizeof mask : sizeof scalar;
+    const void *value = wide ? (const void *)&mask : (const void *)&scalar;
+    bool written = rl_orbis_guest_accessible(k->a[1], n, RL_VM_W) && rl_orbis_write(k->a[1], value, n);
     return rl_orbis_sce_error(written ? 0 : RL_ORBIS_EFAULT);
 }
 
 uint64_t h_scePthreadAttrGetinheritsched(rl_orbis_call *k) { return get_attr_field(k, ATTR_INHERIT); }
 uint64_t h_scePthreadAttrGetschedpolicy(rl_orbis_call *k) { return get_attr_field(k, ATTR_POLICY); }
 uint64_t h_scePthreadAttrGetaffinity(rl_orbis_call *k) { return get_attr_field(k, ATTR_MASK); }
+uint64_t h_scePthreadAttrGetstackaddr(rl_orbis_call *k) { return get_attr_field(k, ATTR_STACK_ADDR); }
+uint64_t h_scePthreadAttrGetdetachstate(rl_orbis_call *k) { return get_attr_field(k, ATTR_DETACHED); }
 
 uint64_t h_scePthreadAttrSetschedpolicy(rl_orbis_call *k)
 {
@@ -215,7 +240,7 @@ uint64_t h_scePthreadCreate(rl_orbis_call *k)
         }
         return rl_orbis_sce_error(rc);
     }
-    thread_attr attr = { .stack = 2u << 20, .inherit = SCHED_INHERIT };
+    thread_attr attr = { .stack = 2u << 20, .inherit = RL_ORBIS_SCHED_INHERIT };
     if (k->a[1]) {
         rl_mutex_lock(&g_attrs_lock);
         thread_attr **p = attr_slot(k->a[1]);
@@ -230,12 +255,14 @@ uint64_t h_scePthreadCreate(rl_orbis_call *k)
     rl_orbis_thread *self = rl_orbis_self();
     if (self)
         (void)rl_orbis_thread_sched_get(rl_orbis_thread_handle(self), &parent);
-    rl_orbis_sched sched = attr.inherit == SCHED_INHERIT ? parent : attr.sched;
+    rl_orbis_sched sched = attr.inherit == RL_ORBIS_SCHED_INHERIT ? parent : attr.sched;
     if (attr.sched.affinity)
         sched.affinity = attr.sched.affinity;
     else
         sched.affinity = parent.affinity;
-    return rl_orbis_sce_error(rl_orbis_thread_spawn(k, attr.stack, name, sched));
+    if (attr.stack_addr || attr.detached)
+        rl_orbis_stop("orbis-pthread", "scePthreadCreate: cannot reuse a running thread's stack or detach attributes");
+    return rl_orbis_sce_error(rl_orbis_thread_spawn(k, attr.stack, name, sched, attr.inherit));
 }
 
 uint64_t h_scePthreadSelf(rl_orbis_call *k) { return h_pthread_self(k); }

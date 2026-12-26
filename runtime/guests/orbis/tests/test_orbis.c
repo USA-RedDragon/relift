@@ -82,6 +82,7 @@ static const char *const g_imports[] = {
     "sceKernelWaitSema",
     "sceKernelMapFlexibleMemory", "sceKernelMapNamedFlexibleMemory", "sceKernelMprotect",
     "sceKernelMunmap", "sceKernelQueryMemoryProtection", "sceKernelVirtualQuery",
+    "scePthreadAttrGet", "scePthreadAttrGetstackaddr", "scePthreadAttrGetdetachstate",
     "scePthreadAttrGetaffinity", "scePthreadAttrGetinheritsched", "scePthreadAttrGetschedpolicy",
     "scePthreadAttrSetaffinity", "scePthreadAttrSetschedpolicy", "scePthreadGetaffinity",
     "scePthreadGetprio", "scePthreadSetaffinity", "scePthreadSetprio",
@@ -2232,6 +2233,34 @@ TEST(orbis_audioout_close_wakes_a_draining_thread_and_leaves_gain_accessible)
     rl_menu_close();
     CHECK_EQ(H1("sceAudioOutClose", reopened), 0);
     rl_audio_set_backend(NULL);
+}
+
+TEST(orbis_sce_pthread_attr_get_snapshots_live_thread)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t attr = scratch(), out = attr + 16;
+    uint64_t self = H0("scePthreadSelf");
+    CHECK_EQ(H1("scePthreadAttrInit", attr), 0);
+    CHECK_EQ(H2("scePthreadSetprio", self, 611), 0);
+    CHECK_EQ(H2("scePthreadSetaffinity", self, 2), 0);
+    CHECK_EQ(H2("scePthreadAttrGet", self, attr), 0);
+    CHECK_EQ(H2("scePthreadAttrGetstackaddr", attr, out), 0);
+    uint64_t base = rl_orbis_ld64(out), top = g_c->r[RL_X64_RSP];
+    CHECK(base && base < top && base % RL_ORBIS_PAGE == 0);
+    CHECK(rl_orbis_mapped(base, top - base));
+    CHECK(!rl_orbis_mapped(base - RL_ORBIS_PAGE, RL_ORBIS_PAGE) ||
+          rl_vm_query(rl_orbis_vm(), base - RL_ORBIS_PAGE).perm == RL_VM_NONE);
+    CHECK_EQ(H2("scePthreadAttrGetdetachstate", attr, out), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), out), 0);
+    CHECK_EQ(H2("scePthreadAttrGetaffinity", attr, out), 0);
+    CHECK_EQ(rl_orbis_ld64(out), 2);
+    CHECK_EQ(H2("scePthreadSetprio", self, 700), 0);
+    CHECK_EQ(H2("scePthreadAttrGetschedparam", attr, out), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), out), 611);
+    CHECK_EQ((uint32_t)H2("scePthreadAttrGet", UINT64_MAX, attr), 0x80020003u);
+    CHECK_EQ(H1("scePthreadAttrDestroy", attr), 0);
+    CHECK_EQ((uint32_t)H2("scePthreadAttrGet", self, attr), 0x80020016u);
 }
 
 TEST(orbis_sce_pthread_explicit_and_inherited_policy_reaches_the_worker)

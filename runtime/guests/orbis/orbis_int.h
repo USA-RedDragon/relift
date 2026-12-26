@@ -50,11 +50,20 @@ typedef struct rl_orbis_sched {
 } rl_orbis_sched;
 
 /** @brief Priority numbers decrease with priority. */
-enum { RL_ORBIS_PRIO_MIN = 256, RL_ORBIS_PRIO_MAX = 767, RL_ORBIS_PRIO_DEFAULT = 700, RL_ORBIS_SCHED_FIFO = 1 };
+enum { RL_ORBIS_PRIO_MIN = 256, RL_ORBIS_PRIO_MAX = 767, RL_ORBIS_PRIO_DEFAULT = 700, RL_ORBIS_SCHED_FIFO = 1, RL_ORBIS_SCHED_INHERIT = 4 };
 #define RL_ORBIS_CPUMASK ((UINT64_C(1) << RL_ORBIS_CPUS) - 1)
 
+/** @brief Snapshot of the thread attributes observable by the guest. */
+typedef struct rl_orbis_thread_attrs {
+    rl_orbis_sched sched;
+    uint64_t stack_addr, stack_size;
+    uint32_t inherit, detached;
+} rl_orbis_thread_attrs;
+
 /** @brief Launches a lifted routine on a new guest thread. */
-int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *name, rl_orbis_sched sched);
+int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *name, rl_orbis_sched sched, uint32_t inherit);
+/** @brief Takes a snapshot while the target handle still refers to a live thread. */
+int rl_orbis_thread_attrs_get(uint64_t handle, rl_orbis_thread_attrs *out);
 /** @brief Reads scheduler parameters by guest thread handle. */
 int rl_orbis_thread_sched_get(uint64_t handle, rl_orbis_sched *out);
 /** @brief Updates guest priority and attempts a host priority hint. */
@@ -91,6 +100,7 @@ struct rl_orbis_thread {
     char name[RL_ORBIS_THREAD_NAME];
     /** @brief Scheduler parameters visible to the guest. */
     rl_orbis_sched sched;
+    uint32_t inherit;
     /** @brief The blocked signals and the raised ones held back (bit n - 1 of 128). */
     uint32_t mask[4], pending[4];
     /** @brief Values of pthread keys. */

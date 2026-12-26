@@ -152,6 +152,7 @@ rl_orbis_thread *rl_orbis_thread_main(struct rl_thread *rt, uint64_t stack_size)
     t->rt = rt;
     t->ctx = rt->ctx;
     t->is_main = true;
+    t->inherit = RL_ORBIS_SCHED_INHERIT;
     t->sched = (rl_orbis_sched){ RL_ORBIS_PRIO_DEFAULT, RL_ORBIS_SCHED_FIFO, RL_ORBIS_CPUMASK };
     t->stack_len = stack_size ? stack_size : RL_ORBIS_MAIN_STACK;
     t->stack = rl_orbis_stack_alloc(t->stack_len);
@@ -268,7 +269,7 @@ static void run_thread(struct rl_thread *rt)
     t_self = NULL;
 }
 
-int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *name, rl_orbis_sched sched)
+int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *name, rl_orbis_sched sched, uint32_t inherit)
 {
     if (!k->a[0] || !k->a[2])
         return RL_ORBIS_EINVAL;
@@ -289,6 +290,7 @@ int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *nam
     t->arg = k->a[3];
     t->stack_len = stack_size;
     t->sched = sched;
+    t->inherit = inherit;
     memcpy(t->name, name, strlen(name) + 1);
     t->stack = rl_orbis_stack_alloc(stack_size);
     if (!t->stack || !rl_orbis_thread_block(t)) {
@@ -314,6 +316,19 @@ int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *nam
     if (ec)
         dispose_thread(t);
     return ec;
+}
+
+int rl_orbis_thread_attrs_get(uint64_t handle, rl_orbis_thread_attrs *out)
+{
+    if (!handle)
+        return RL_ORBIS_EINVAL;
+    pthread_mutex_lock(&g_lock);
+    rl_orbis_thread *t = find(handle);
+    bool live = t && !t->finished;
+    if (live)
+        *out = (rl_orbis_thread_attrs){ t->sched, t->stack, t->stack_len, t->inherit, t->detached ? 1u : 0u };
+    pthread_mutex_unlock(&g_lock);
+    return live ? 0 : RL_ORBIS_ESRCH;
 }
 
 int rl_orbis_thread_sched_get(uint64_t handle, rl_orbis_sched *out)

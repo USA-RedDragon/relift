@@ -138,6 +138,9 @@ sceKernelFstat
 sceKernelRead
 sceKernelGetdents
 sceKernelPread
+scePthreadAttrGet
+scePthreadAttrGetstackaddr
+scePthreadAttrGetdetachstate
 scePthreadAttrGetaffinity
 scePthreadAttrGetinheritsched
 scePthreadAttrGetschedpolicy

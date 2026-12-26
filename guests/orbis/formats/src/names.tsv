@@ -4508,10 +4508,13 @@ scePadInit	relift
 scePadOpen	relift
 scePadReadState	relift
 scePthreadAttrDestroy	relift
+scePthreadAttrGet	relift
 scePthreadAttrGetaffinity	relift
+scePthreadAttrGetdetachstate	relift
 scePthreadAttrGetinheritsched	relift
 scePthreadAttrGetschedparam	relift
 scePthreadAttrGetschedpolicy	relift
+scePthreadAttrGetstackaddr	relift
 scePthreadAttrInit	relift
 scePthreadAttrSetaffinity	relift
 scePthreadAttrSetinheritsched	relift
