@@ -174,7 +174,7 @@ fn arity(m: &Module, bt: BlockType) -> (u32, u32) {
 fn effect(m: &Module, op: &Operator<'_>) -> Option<(u32, u32)> {
     use Operator as O;
     Some(match op {
-        O::Nop => (0, 0),
+        O::Nop | O::AtomicFence { .. } => (0, 0),
         O::Drop => (1, 0),
         O::Select | O::TypedSelect { .. } => (3, 1),
         O::LocalGet { .. } | O::GlobalGet { .. } => (0, 1),
@@ -201,7 +201,6 @@ fn effect(m: &Module, op: &Operator<'_>) -> Option<(u32, u32)> {
         _ => {
             if let Some((a, ..)) = atomic_op(op) {
                 return Some(match a {
-                    Atomic::Fence => (0, 0),
                     Atomic::Load => (1, 1),
                     Atomic::Store => (2, 0),
                     Atomic::Rmw(_) | Atomic::Notify => (2, 1),
@@ -309,7 +308,6 @@ enum Atomic {
     Cmpxchg,
     Wait,
     Notify,
-    Fence,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -327,19 +325,6 @@ enum Rmw {
 fn atomic_op(op: &Operator<'_>) -> Option<(Atomic, u32, Width, MemArg)> {
     use Operator as O;
     match *op {
-        O::AtomicFence => {
-            return Some((
-                Atomic::Fence,
-                0,
-                Width::W32,
-                MemArg {
-                    align: 0,
-                    max_align: 0,
-                    offset: 0,
-                    memory: 0,
-                },
-            ));
-        }
         O::MemoryAtomicNotify { memarg } => return Some((Atomic::Notify, 4, Width::W32, memarg)),
         O::MemoryAtomicWait32 { memarg } => return Some((Atomic::Wait, 4, Width::W32, memarg)),
         O::MemoryAtomicWait64 { memarg } => return Some((Atomic::Wait, 8, Width::W64, memarg)),
@@ -795,7 +780,6 @@ fn lift_atomic(cx: &Ctx<'_>, b: &mut Builder, a: Atomic, n: u32, w: Width, arg: 
     let narrow = |b: &mut Builder, v: Value| if aw == Width::W64 { v } else { b.trunc(v, aw) };
     let widen = |b: &mut Builder, v: Value| if aw == w { v } else { b.zext(v, w) };
     match a {
-        Atomic::Fence => b.fence(sc),
         Atomic::Load => {
             let ea = atomic_address(cx, b, h - 1, arg, n);
             let v = b.load(ea, aw, Endian::Little, sc);
@@ -1028,6 +1012,9 @@ fn lift_op(
     let top = |k: u32| h - 1 - k;
     match &o.op {
         O::Nop | O::Drop | O::Block { .. } | O::Loop { .. } => {}
+        O::AtomicFence {
+            ordering: wasmparser::Ordering::SeqCst,
+        } => b.fence(Order::SeqCst),
         O::End if inf.func_end => {
             for k in 0..cx.results {
                 let v = b.get(cx.slot(h - cx.results + k));

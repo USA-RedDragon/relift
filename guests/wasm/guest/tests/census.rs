@@ -52,7 +52,9 @@ wasmparser::for_each_operator!(reference);
 fn arity(ann: &str) -> Option<(usize, usize)> {
     let t: Vec<&str> = ann.split_whitespace().collect();
     match t.as_slice() {
-        ["arity", a, "->", b] => Some((a.parse().ok()?, b.parse().ok()?)),
+        ["arity", a, "->", b] | ["arity", "memarg", a, "->", b] => {
+            Some((a.parse().ok()?, b.parse().ok()?))
+        }
         _ => None,
     }
 }
@@ -190,6 +192,20 @@ fn bodies(r: &Reference, encs: &[Vec<u8>]) -> Option<Vec<u8>> {
             i += 1;
         }
     }
+}
+
+#[test]
+fn atomic_fence_is_a_sequentially_consistent_barrier() {
+    let bytes = module(&[0xfe, 0x03, 0x00]);
+    let m = relift_wasm_formats::parse(&bytes).expect("valid atomic.fence");
+    let (_, funcs) = relift_wasm::lift::lift_module(&m, &bytes).expect("module lifts");
+    let pc = m.funcs[0].body.ops.start as u64;
+    let block = funcs[0].blocks[&pc].as_ref().expect("fence lifts");
+    assert_eq!(block.insts.len(), 1);
+    assert!(matches!(
+        block.insts[0].op,
+        relift_ir::Op::Fence(relift_ir::Order::SeqCst)
+    ));
 }
 
 #[test]
