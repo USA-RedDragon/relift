@@ -778,6 +778,7 @@ static void dsi_settings(rl_nds *m, const rl_nds_program *p)
     }
     rl_nds_dsi_set_mbk(m, 9, RL_NDS_ARM7, hdr32(p, 0x1AC) & 0x00FFFFFFu);
     rl_nds_write(m, RL_NDS_ARM9, 0x04000247u, 1, p->rom[0x1AF]);
+    rl_nds_dsi_set_tsc_mode(m, p->rom_len > 0x1BF && (p->rom[0x1BF] & 1));
 }
 
 /**

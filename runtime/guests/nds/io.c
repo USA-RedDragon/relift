@@ -4,6 +4,7 @@
  * dispatch with byte lanes to the interrupt controllers (irq.c), IPC
  * (ipc.c), the timers (timer.c), DMA (dma.c) and the DSi's NDMA (ndma.c), the ARM9's math unit (math.c),
  * the display timing (lcd.c), the
+ * DSi's ARM7 control devices (i2c.c, mic.c, gpio.c), the
  * system registers (EXMEMCNT and EXMEMSTAT,
  * WRAMCNT and WRAMSTAT, VRAMCNT, POSTFLG, HALTCNT) and register file stubs
  * for the registers no device models yet.
@@ -58,6 +59,8 @@ static bool dma_reg(unsigned cpu, uint32_t off) { return off >= 0xB0 && off < (c
  */
 static uint32_t read32(rl_nds *m, unsigned cpu, uint32_t off, uint64_t now, bool peek)
 {
+    if (m->dsi.on && cpu == RL_NDS_ARM7 && nds_dsidev_has(off))
+        return nds_dsidev_read(m, off, now, peek);
     if (m->dsi.on && nds_scfg_has(off))
         return nds_scfg_read(m, cpu, off);
     if (m->dsi.on && nds_ndma_has(off))
@@ -123,6 +126,10 @@ static uint32_t read32(rl_nds *m, unsigned cpu, uint32_t off, uint64_t now, bool
 
 static void write32(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t mask, uint64_t now)
 {
+    if (m->dsi.on && cpu == RL_NDS_ARM7 && nds_dsidev_has(off)) {
+        nds_dsidev_write(m, off, v, mask, now);
+        return;
+    }
     if (m->dsi.on && nds_scfg_has(off)) {
         nds_scfg_write(m, cpu, off, v, mask);
         return;
@@ -297,6 +304,7 @@ void nds_io_reset(rl_nds *m)
     nds_snd_reset(m);
     nds_cart_reset(m);
     nds_spi_reset(m);
+    nds_dsidev_reset(m);
     nds_rtc_reset(m);
     nds_math_reset(m);
     nds_lcd_reset(m);

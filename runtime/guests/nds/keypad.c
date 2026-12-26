@@ -40,7 +40,7 @@ uint16_t nds_extkeyin(const rl_nds *m)
         v &= (uint16_t)~1u;
     if (in->y)
         v &= (uint16_t)~2u;
-    if (in->touch)
+    if (in->touch || (m->dsi.on && m->dd.tsc.dsi))
         v &= (uint16_t)~0x40u;
     if (in->lid_closed)
         v |= 0x80;
@@ -82,9 +82,11 @@ static void publish(const rl_nds_input *in)
 void rl_nds_set_input(rl_nds *m, const rl_nds_input *in)
 {
     uint16_t before = m->pad.in.keys;
+    rl_nds_input was = m->pad.in;
     m->pad.in = *in;
     m->pad.in.keys &= KEY_MASK;
     publish(&m->pad.in);
+    nds_i2c_buttons(m, &was, &m->pad.in, nds_now(m, RL_NDS_ARM7));
     if (m->pad.in.keys == before)
         return;
     for (unsigned cpu = 0; cpu < 2; cpu++)

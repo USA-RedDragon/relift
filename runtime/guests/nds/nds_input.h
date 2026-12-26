@@ -32,6 +32,8 @@ typedef struct rl_nds_input {
     /** @brief The pen is on the touch screen at pixel (touch_x, touch_y) of the lower screen (0..255, 0..191). */
     bool touch;
     uint8_t touch_x, touch_y;
+    /** @brief The DSi's power button and its volume up and down buttons (DSi mode only; no host control sets them yet). */
+    bool power, vol_up, vol_down;
 } rl_nds_input;
 
 #endif

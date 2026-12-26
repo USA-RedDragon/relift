@@ -1,0 +1,164 @@
+/**
+ * @file tsc_dsi.c
+ * @brief The touch screen and sound controller (a TSC2117-style chip) in its DSi mode, as the ARM7's SPI bus reaches
+ * it: the first byte of a transfer is the register index and the direction, index 0 selects the page, and reads and
+ * writes step the index. Page 3 gives the touch status and the converted pen position, pressure, auxiliary and
+ * temperature readings, page 0FCh the buffer of five X and five Y samples with the pen state, page 0FFh switches
+ * the chip to the NDS compatibility mode (spi.c). Every other page is register storage that reads back what was
+ * written; the codec behind it (PLL, DAC, ADC, microphone path) does nothing.
+ *
+ * Fresh C from GBATEK ("DSi Touchscreen/Sound Controller", "DSi TSC, Register Summary", "DSi TSC[3:xxh]").
+ */
+#include "nds_int.h"
+
+#include <string.h>
+
+enum { PAGE_TOUCH = 3, PAGE_BUFFER = 0xFC, PAGE_MODE = 0xFF, IDX_MODE = 5 };
+
+/** @brief The register values GBATEK gives for page 0 and page 3 after a reset. */
+void nds_tsc_reset(rl_nds *m)
+{
+    nds_tsc *t = &m->dd.tsc;
+    bool dsi = t->dsi;
+    memset(t, 0, sizeof *t);
+    t->dsi = dsi;
+    static const uint8_t page0[][2] = {{0x05, 0x11}, {0x06, 0x04}, {0x0B, 0x01}, {0x0C, 0x01}, {0x0E, 0x80}, {0x0F, 0x80}, {0x10, 0x08},
+                                       {0x12, 0x01}, {0x13, 0x01}, {0x14, 0x80}, {0x15, 0x80}, {0x16, 0x04}, {0x1A, 0x01}};
+    for (unsigned i = 0; i < sizeof page0 / sizeof page0[0]; i++)
+        t->regs[0][page0[i][0]] = page0[i][1];
+    static const uint8_t page3[][2] = {{0x06, 0x20}, {0x0D, 0x03}, {0x0E, 0x0F}, {0x0F, 0x40}, {0x10, 0x81}, {0x11, 0x81}};
+    for (unsigned i = 0; i < sizeof page3 / sizeof page3[0]; i++)
+        t->regs[PAGE_TOUCH][page3[i][0]] = page3[i][1];
+}
+
+/**
+ * @brief The 12-bit conversion of a touch channel as the NDS mode's controller gives it (spi.c): the pen position
+ * scaled to 12 bits, pressure 400h and 800h while the pen is down, the readings of the other inputs fixed.
+ */
+static uint16_t value(const rl_nds *m, unsigned what)
+{
+    const rl_nds_input *in = &m->pad.in;
+    switch (what) {
+    case 0:
+        return in->touch ? (uint16_t)((unsigned)in->touch_x << 4) : 0;
+    case 1:
+        return in->touch ? (uint16_t)((unsigned)in->touch_y << 4) : 0;
+    case 2:
+        return in->touch ? 0x400 : 0;
+    case 3:
+        return in->touch ? 0x800 : 0xFFF;
+    case 4:
+        return 0x2EE;
+    case 5:
+        return 0x800;
+    default:
+        return 0x380;
+    }
+}
+
+static uint8_t touch_read(rl_nds *m, uint8_t i)
+{
+    nds_tsc *t = &m->dd.tsc;
+    bool pen = m->pad.in.touch;
+    uint8_t *r = t->regs[PAGE_TOUCH];
+    unsigned half = (i & 1) ? 0 : 8;
+    if (i == 0x09)
+        return pen ? 0x80 : 0x40;
+    if (i == 0x0E)
+        return (uint8_t)((r[i] & ~3u) | (pen ? 0u : 3u));
+    if (i >= 0x2A && i <= 0x2D)
+        return (uint8_t)(value(m, (i - 0x2Au) >> 1) >> half);
+    if (i >= 0x2E && i <= 0x31)
+        return (uint8_t)(value(m, 2 + ((i - 0x2Eu) >> 1)) >> half);
+    if (i >= 0x36 && i <= 0x39)
+        return (uint8_t)(value(m, 5) >> half);
+    if (i == 0x3A || i == 0x3B)
+        return (uint8_t)(value(m, 6) >> half);
+    if (i == 0x42 || i == 0x43)
+        return (uint8_t)(value(m, 4) >> half);
+    return r[i];
+}
+
+/**
+ * @brief The buffer page: indices 1 to 10 are five X samples (high byte, low byte) and 11 to 20 five Y samples. A sample
+ * has the 12-bit coordinate, the state in bits 12 to 14 (0 pressed, 7 released) and, in the first high byte only, bit 15
+ * for a change of the pen since the last read.
+ */
+static uint8_t buffer_read(rl_nds *m, uint8_t i)
+{
+    nds_tsc *t = &m->dd.tsc;
+    if (i < 1 || i > 20)
+        return 0;
+    bool pen = m->pad.in.touch;
+    if (i == 1) {
+        t->changed = t->changed || pen != t->pen_seen;
+        t->pen_seen = pen;
+    }
+    uint16_t s = (uint16_t)((pen ? 0u : 0x7000u) | value(m, (i - 1) / 10) * (pen ? 1u : 0u));
+    if (i == 1 && t->changed) {
+        s |= 0x8000;
+        t->changed = false;
+    }
+    return (uint8_t)(((i - 1) & 1) ? s : s >> 8);
+}
+
+static uint8_t reg_read(rl_nds *m, uint8_t page, uint8_t i)
+{
+    nds_tsc *t = &m->dd.tsc;
+    if (i == 0)
+        return page;
+    if (page == PAGE_TOUCH)
+        return touch_read(m, i);
+    if (page == PAGE_BUFFER)
+        return buffer_read(m, i);
+    return t->regs[page][i];
+}
+
+static bool read_only(uint8_t page, uint8_t i)
+{
+    if (page == PAGE_TOUCH)
+        return i == 0x09 || i == 0x0A || i == 0x15 || (i >= 0x2A && i <= 0x45);
+    return page == PAGE_BUFFER;
+}
+
+static void reg_write(rl_nds *m, uint8_t i, uint8_t in)
+{
+    nds_tsc *t = &m->dd.tsc;
+    if (i == 0) {
+        t->page = in;
+        return;
+    }
+    if (t->page == 0 && i == 1 && (in & 1)) {
+        nds_tsc_reset(m);
+        return;
+    }
+    if (t->page == PAGE_MODE && i == IDX_MODE && in == 0)
+        t->dsi = false;
+    if (!read_only(t->page, i))
+        t->regs[t->page][i] = in;
+}
+
+/**
+ * coverage: nds/dsi tsc.mode.select tsc.mode.dsi tsc.spi.access tsc.spi.clock tsc.page0.pll tsc.page0.codec
+ * coverage: nds/dsi tsc.page0.status tsc.page0.pins tsc.page0.dacadc tsc.page0.agc tsc.page1 tsc.page3.touch
+ * coverage: nds/dsi tsc.pagefc.buffer tsc.page4.adccoef tsc.page8.daccoef tsc.page20.instr tsc.touch.xy
+ * coverage: nds/dsi tsc.touch.pen tsc.touch.pressure tsc.touch.temp tsc.touch.aux tsc.init tsc.mode.nds tsc.dac tsc.adc.mic
+ */
+uint8_t nds_tsc_byte(rl_nds *m, unsigned pos, uint8_t in)
+{
+    nds_tsc *t = &m->dd.tsc;
+    if (pos == 0) {
+        t->read = in & 1;
+        t->index = in >> 1;
+        return 0;
+    }
+    uint8_t i = t->index & 0x7F, out = 0;
+    t->index = (uint8_t)((i + 1) & 0x7F);
+    if (t->read)
+        out = reg_read(m, t->page, i);
+    else
+        reg_write(m, i, in);
+    return out;
+}
+
+void rl_nds_dsi_set_tsc_mode(rl_nds *m, bool dsi) { m->dd.tsc.dsi = dsi && m->dsi.on; }

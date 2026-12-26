@@ -121,6 +121,16 @@ static uint8_t touch_byte(nds_spi *s, uint8_t in)
     return out;
 }
 
+void nds_spi_power_off(rl_nds *m, uint64_t now)
+{
+    nds_spi *s = &m->spi;
+    if (s->off)
+        return;
+    s->off = true;
+    if (s->off_fn)
+        s->off_fn(s->off_user, now);
+}
+
 static uint8_t power_byte(nds_spi *s, unsigned pos, uint8_t in, uint64_t now)
 {
     if (pos == 0) {
@@ -133,11 +143,8 @@ static uint8_t power_byte(nds_spi *s, unsigned pos, uint8_t in, uint64_t now)
     static const uint8_t mask[8] = {0x7F, 0, 0x01, 0x03, 0x0F, 0, 0, 0};
     if (pos == 1 && mask[reg])
         s->pm[reg] = (uint8_t)((reg == 4 ? 0x40 : 0) | (in & mask[reg]));
-    if (pos == 1 && reg == 0 && (in & 0x40) && !s->off) {
-        s->off = true;
-        if (s->off_fn)
-            s->off_fn(s->off_user, now);
-    }
+    if (pos == 1 && reg == 0 && (in & 0x40))
+        nds_spi_power_off(s->m, now);
     return 0;
 }
 
@@ -235,7 +242,7 @@ void nds_spi_write(rl_nds *m, uint32_t v, uint32_t mask, uint64_t now)
         out = flash_byte(s, pos, in);
         break;
     default:
-        out = touch_byte(s, in);
+        out = m->dsi.on && m->dd.tsc.dsi ? nds_tsc_byte(m, pos, in) : touch_byte(s, in);
         break;
     }
     bool hold = (s->cnt & CNT_HOLD) != 0;

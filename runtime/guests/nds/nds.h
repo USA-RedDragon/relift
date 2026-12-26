@@ -219,6 +219,12 @@ void rl_nds_dsi_set_ext(rl_nds *m, uint32_t ext9, uint32_t ext7);
  * names the address map the window belongs to. DSi mode only.
  */
 void rl_nds_dsi_set_mbk(rl_nds *m, unsigned n, unsigned cpu, uint32_t v);
+/** @brief Puts the touch screen controller in its DSi mode (page and index SPI protocol) or its NDS compatibility mode; DSi mode of the machine only. */
+void rl_nds_dsi_set_tsc_mode(rl_nds *m, bool dsi);
+/** @brief Sets the 64-bit console ID the ARM7 reads at 0x04004D00 (default: relift's own synthetic value, not a real console's). */
+void rl_nds_dsi_set_console_id(rl_nds *m, uint64_t id);
+/** @brief True once the program wrote 1 to the BPTWL's reset register (I2C device 4Ah, register 11h); the host decides what a reset does. */
+bool rl_nds_dsi_reset_requested(const rl_nds *m);
 /** @brief True when the machine is in DSi mode. */
 bool rl_nds_is_dsi(const rl_nds *m);
 

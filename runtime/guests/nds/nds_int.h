@@ -437,6 +437,65 @@ typedef struct nds_dsi {
     uint32_t win[2][3], mbk9;
 } nds_dsi;
 
+/** @brief The DSi's I2C bus (i2c.c): its registers, the byte in flight and the BPTWL power micro behind it. */
+typedef struct nds_i2c {
+    /** @brief I2C_CNT as written (bits 0 to 2, 4 to 6) and the ack of the last data write. */
+    uint8_t cnt;
+    uint8_t data;
+    /** @brief A start was sent and no stop yet, and the device the address byte named answers. */
+    bool started, present;
+    /** @brief The register the next byte of the BPTWL reads or writes, and whether an index byte set it in this transaction. */
+    uint8_t index;
+    bool indexed;
+    /** @brief The tick the byte in flight ends (NDS_NEVER when idle), the I2C_DATA and ack it leaves, and its end event. */
+    uint64_t end;
+    uint8_t out, ack;
+    rl_event ev;
+    /** @brief The BPTWL register file, the power button's state and its hold timer. */
+    uint8_t reg[256];
+    bool down, reset_req;
+    rl_event hold;
+} nds_i2c;
+
+/** @brief The touch screen controller in its DSi mode (tsc_dsi.c). */
+typedef struct nds_tsc {
+    /** @brief The SPI protocol is the DSi's page and index one; false is the NDS compatibility mode (spi.c). */
+    bool dsi;
+    uint8_t page, index;
+    bool read;
+    /** @brief The pen state the program last saw in the buffer page, and a change it has not seen. */
+    bool pen_seen, changed;
+    uint8_t regs[256][128];
+} nds_tsc;
+
+/** @brief The microphone interface and SNDEXCNT (mic.c). */
+typedef struct nds_mic {
+    uint16_t cnt, sndex;
+    uint32_t fifo[16];
+    uint8_t head, count;
+    /** @brief The first sample of a word in the making. */
+    uint16_t half;
+    bool half_full, overrun;
+    uint32_t last;
+    rl_event ev;
+} nds_mic;
+
+/** @brief GPIO, GPIO_WIFI and the console ID (gpio.c). */
+typedef struct nds_gpio {
+    uint8_t out, dir, edge, enable, in;
+    uint8_t ext;
+    uint16_t wifi;
+    uint64_t id;
+} nds_gpio;
+
+/** @brief The DSi's ARM7 control devices. */
+typedef struct nds_dsidev {
+    nds_i2c i2c;
+    nds_tsc tsc;
+    nds_mic mic;
+    nds_gpio gpio;
+} nds_dsidev;
+
 /** @brief The machine. */
 struct rl_nds {
     uint8_t main[RL_NDS_DSI_MAIN_SIZE];
@@ -513,6 +572,7 @@ struct rl_nds {
     bool slot1_selected;
     rl_event slot1_ireq;
     nds_spi spi;
+    nds_dsidev dd;
     nds_rtc rtc;
     nds_sound snd;
     nds_gx gx;
@@ -1055,5 +1115,49 @@ void nds_bus_store(rl_nds *m, unsigned cpu, uint32_t addr, unsigned size, uint32
 
 /** @brief The scheduler address of cpu's I/O address addr: the ARM7's registers sit 4 GiB above the ARM9's. */
 static inline uint64_t nds_io_key(unsigned cpu, uint32_t addr) { return (uint64_t)cpu << 32 | addr; }
+
+
+/** @brief The registers of the DSi ARM7 control devices: word offsets 0x4500 (I2C), 0x4600 and 0x4604 (microphone), 0x4700 (SNDEXCNT), 0x4C00 and 0x4C04 (GPIO), 0x4D00 to 0x4D08 (console ID). */
+bool nds_dsidev_has(uint32_t off);
+/** @brief The word at off as the ARM7 reads it (a peek takes nothing from the microphone FIFO). */
+uint32_t nds_dsidev_read(rl_nds *m, uint32_t off, uint64_t now, bool peek);
+/** @brief A write of the mask bits of v at off. */
+void nds_dsidev_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now);
+/** @brief Power-on state of all of them. */
+void nds_dsidev_reset(rl_nds *m);
+/** @brief Hooks their events into the scheduler. */
+void nds_dsidev_attach(rl_nds *m);
+/** @brief The BPTWL reset state, and the bus (i2c.c). */
+void nds_i2c_reset(rl_nds *m);
+void nds_i2c_attach(rl_nds *m);
+uint32_t nds_i2c_read(rl_nds *m, uint64_t now);
+void nds_i2c_write(rl_nds *m, uint32_t v, uint32_t mask, uint64_t now);
+/** @brief The power and volume buttons changed from before to now at tick (DSi mode). */
+void nds_i2c_buttons(rl_nds *m, const rl_nds_input *before, const rl_nds_input *now, uint64_t tick);
+/** @brief The TSC in DSi mode: one SPI byte at position pos of a transfer. */
+uint8_t nds_tsc_byte(rl_nds *m, unsigned pos, uint8_t in);
+void nds_tsc_reset(rl_nds *m);
+/** @brief The microphone interface (mic.c). */
+void nds_mic_reset(rl_nds *m);
+void nds_mic_attach(rl_nds *m);
+uint32_t nds_mic_read(rl_nds *m, uint32_t off, bool peek);
+void nds_mic_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now);
+/** @brief GPIO (gpio.c): re-reads the inputs and raises the IF2 bit of each enabled edge. */
+void nds_gpio_reset(rl_nds *m);
+uint32_t nds_gpio_read(rl_nds *m, uint32_t off);
+void nds_gpio_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now);
+/** @brief Sets the external level of GPIO bit n (0 to 7) and evaluates the edge. */
+void nds_gpio_ext(rl_nds *m, unsigned n, bool level, uint64_t tick);
+/** @brief A short low pulse on the BPTWL's interrupt line (GPIO33[2]). */
+void nds_gpio_pulse_power(rl_nds *m, uint64_t tick);
+/** @brief Powers the console off through the hook once (the SPI power management device's bit, or the held power button). */
+void nds_spi_power_off(rl_nds *m, uint64_t now);
+
+/** @brief SCFG_EXT7 bits 20 to 23: access to the microphone, SNDEXCNT, I2C and GPIO registers. */
+enum { NDS_EXT7_MIC = 1u << 20, NDS_EXT7_SNDEX = 1u << 21, NDS_EXT7_I2C = 1u << 22, NDS_EXT7_GPIO = 1u << 23 };
+/** @brief SCFG_ROM bit 10: the console ID is hidden from the ARM7. */
+#define NDS_ROM_NOID 0x400u
+/** @brief IF2 bits of the I2C and microphone interrupts, and the NDMA start mode of the microphone. */
+enum { NDS_IE2_I2C = 1u << 13, NDS_IE2_MIC = 1u << 14, NDS_NDMA_MIC = 0xC };
 
 #endif
