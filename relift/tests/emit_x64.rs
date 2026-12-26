@@ -613,3 +613,106 @@ fn zen2_f16c_c_matches_the_interpreter_and_hardware() {
     }
     eprintln!("{header}; {count} vectors");
 }
+
+#[test]
+fn zen2_vptest_c_matches_the_interpreter_and_hardware() {
+    use relift_cpu_x86::regs64 as regs;
+    use relift_ir::interp::{FlatMemory, NoIntrinsics, State, run};
+    use std::io::Write as _;
+    use std::process::Stdio;
+
+    let Some(cc) = relift_build::find_tool("clang") else {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    };
+    let fe = X64::zen2();
+    let mut cases = Vec::new();
+    let mut input = String::new();
+    let mut expected = String::new();
+    let flags = [regs::CF, regs::PF, regs::AF, regs::ZF, regs::SF, regs::OF];
+    for (id, (vex, modrm)) in [(0x79, 0xc1), (0x79, 0), (0x7d, 0xc1), (0x7d, 0)]
+        .into_iter()
+        .enumerate()
+    {
+        let code = vec![0xc4, 0xe2, vex, 0x17, modrm];
+        let pc = CODE + id as u64 * 0x1000;
+        let block = fe.lift(&code, pc).expect("Zen 2 VPTEST");
+        for a in 0..4u128 {
+            for b in 0..4u128 {
+                let (al, ah, bl, bh) = (a & 1, a >> 1, b & 1, b >> 1);
+                let mut st = State::new(regs::regs().len());
+                for flag in flags {
+                    st.regs[flag.index()] = 1;
+                }
+                let vectors = [regs::xmm(0), regs::ymmh(0), regs::xmm(1), regs::ymmh(1)];
+                let memory = modrm == 0;
+                let poison = u128::from(memory);
+                for (reg, value) in vectors.into_iter().zip([al, ah, bl ^ poison, bh ^ poison]) {
+                    st.regs[reg.index()] = value;
+                }
+                st.regs[regs::MXCSR.index()] = 0x1fa5;
+                st.regs[regs::gpr(0).index()] = 16;
+                let before = st.regs.clone();
+                let mut data = vec![0; 48];
+                data[0] = (bl ^ 1) as u8;
+                data[16] = bl as u8;
+                data[32] = bh as u8;
+                let mut mem = FlatMemory {
+                    base: 0,
+                    bytes: data.clone(),
+                };
+                let step =
+                    run(&block, &mut st, &mut mem, &mut NoIntrinsics).expect("interpret VPTEST");
+                assert_eq!(step.flow, Flow::Jump);
+                assert_eq!(step.next, pc + code.len() as u64);
+                assert_eq!(mem.bytes, data);
+                for (index, val) in before.into_iter().enumerate() {
+                    if !flags.iter().any(|f| f.index() == index) {
+                        assert_eq!(st.regs[index], val, "case {id}, register {index}");
+                    }
+                }
+                let m = if vex == 0x79 { 1 } else { 3 };
+                let cf = (b & m & !a == 0) as u8;
+                let zf = (b & m & a == 0) as u8;
+                for (reg, want) in flags.into_iter().zip([cf, 0, 0, zf, 0, 0]) {
+                    assert_eq!(st.regs[reg.index()], u128::from(want));
+                }
+                writeln!(input, "{id} {al:x} {ah:x} {bl:x} {bh:x}").unwrap();
+                writeln!(expected, "{:x} {:x}", cf | zf << 6, step.next).unwrap();
+            }
+        }
+        cases.push((pc, code, block));
+    }
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("emit-x64-vptest");
+    let exe = compile(
+        &cc,
+        &fe,
+        &cases,
+        &dir,
+        include_str!("emit_x64_vptest.c"),
+        false,
+    );
+    let mut child = relift_proc::command(exe)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("VPTEST harness runs");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let (header, records) = stdout.split_once('\n').unwrap();
+    assert!(matches!(header, "native-avx=0" | "native-avx=1"));
+    assert_eq!(records, expected);
+    eprintln!("{header}; {} vectors", expected.lines().count());
+}

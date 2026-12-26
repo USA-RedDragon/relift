@@ -105,6 +105,13 @@ function relift_mask_load(vl, eb, a, mask) = match vl {
   128 => relift_mask_load128(eb, a, mask[127..0]),
   _ => relift_mask_load128(eb, a + 0x0000000000000010, mask[255..128]) @ relift_mask_load128(eb, a, mask[127..0])
 }
+val relift_vptest_zero : forall 'vl, 'vl in {128, 256}. (int('vl), bits('vl), bits('vl)) -> bit
+function relift_vptest_zero(vl, a, b) = match vl {
+  128 => is_zero(a & b),
+  _ => is_zero((a[127..0] & b[127..0]) | (a[255..128] & b[255..128]))
+}
+$relift patch dispatch_vex_0f38_arith ZF = is_zero(src1 & src2);\n    CF = is_zero(~(src1) & src2); ==> ZF = relift_vptest_zero(vl, src1, src2);\n    CF = relift_vptest_zero(vl, ~(src1), src2);
+
 $relift patch dispatch_vex_0f38_arith let data : ymmword = read_mem(m); ==> let data : ymmword = relift_mask_load(256, if op == 44 then 32 else 64, seg_linear(m, 32), mask);
 $relift patch dispatch_vex_0f38_arith let data : xmmword = read_mem(m); ==> let data : xmmword = relift_mask_load(128, if op == 44 then 32 else 64, seg_linear(m, 16), mask);
 
