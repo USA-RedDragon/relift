@@ -700,6 +700,52 @@ pub(in crate::ui) mod tests {
     }
 
     #[test]
+    fn keyboard_reorders_focused_bundled_mod_control() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut v = view(dir.path());
+        let ctx = egui::Context::default();
+        crate::ui::install_fonts(&ctx);
+        let mut later = egui::Id::NULL;
+        let mut draw = |events| {
+            crate::test_frame(
+                &ctx,
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.set_max_width(720.);
+                    let row = egui::IdSalt::new(("bundled", 0usize));
+                    later = ui
+                        .make_persistent_id(row)
+                        .with((Role::Button, "Move later"));
+                    v.bundled_rows(ui, false);
+                },
+            );
+            later
+        };
+        let later = draw(vec![]);
+        assert!(ctx.read_response(later).is_some_and(|r| r.enabled()));
+        ctx.memory_mut(|m| m.request_focus(later));
+        assert!(ctx.memory(|m| m.has_focus(later)));
+        draw(vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: Some(egui::Key::Enter),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        assert_eq!(
+            v.catalog
+                .iter()
+                .map(|m| m.name.as_str())
+                .collect::<Vec<_>>(),
+            ["g", "s"]
+        );
+        assert_eq!(crate::options::load_order(dir.path()), ["g", "s"]);
+    }
+
+    #[test]
     fn discard_restores_the_opening_bundled_order() {
         for original in [None, Some(&b"[ \"g\", \"s\" ]\n"[..])] {
             let dir = tempfile::tempdir().unwrap();

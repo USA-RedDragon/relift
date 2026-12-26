@@ -211,6 +211,61 @@ fn capture_build_queue() {
     });
 }
 
+#[test]
+#[ignore = "requires headless Vulkan"]
+fn texture_updates_are_consumed_and_retired() {
+    use crate::platform::picture::{free_textures, upload_textures};
+    use egui::{Color32, ColorImage, Context, TextureOptions};
+
+    pollster::block_on(async {
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.backends = wgpu::Backends::VULKAN;
+        let instance = wgpu::Instance::new(desc);
+        let adapter = instance.request_adapter(&Default::default()).await.unwrap();
+        let (device, queue) = adapter.request_device(&Default::default()).await.unwrap();
+        let mut renderer = egui_wgpu::Renderer::new(&device, FORMAT, Default::default());
+        let ctx = Context::default();
+        let load = |name| {
+            ctx.load_texture(
+                name,
+                ColorImage::filled([2, 2], Color32::BLACK),
+                TextureOptions::NEAREST,
+            )
+        };
+        let old = load("old");
+        let old_id = old.id();
+        let mut first = ctx.run_ui(Default::default(), |_| {}).textures_delta;
+        upload_textures(&mut renderer, &device, &queue, &mut first);
+        free_textures(&mut renderer, &mut first);
+        assert!(first.is_empty());
+        assert!(renderer.texture(&old_id).is_some());
+
+        let mut new = load("new");
+        let new_id = new.id();
+        for (x, color) in [Color32::RED, Color32::GREEN].into_iter().enumerate() {
+            new.set_partial(
+                [x, 0],
+                ColorImage::filled([1, 1], color),
+                TextureOptions::NEAREST,
+            );
+        }
+        drop(old);
+        let mut frame = ctx.run_ui(Default::default(), |_| {}).textures_delta;
+        assert_eq!(frame.set[&new_id].len(), 3);
+        assert!(frame.free.contains(&old_id));
+        upload_textures(&mut renderer, &device, &queue, &mut frame);
+        assert!(frame.set.is_empty());
+        assert!(renderer.texture(&new_id).is_some());
+        assert!(renderer.texture(&old_id).is_some());
+        free_textures(&mut renderer, &mut frame);
+        assert!(frame.is_empty());
+        assert!(renderer.texture(&old_id).is_none());
+        assert!(renderer.texture(&new_id).is_some());
+        queue.submit([]);
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    });
+}
+
 fn screenshot(
     w: &mut Walk,
     device: &wgpu::Device,
@@ -234,11 +289,7 @@ fn screenshot(
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
-    for (id, deltas) in w.textures.set.drain() {
-        for delta in deltas {
-            renderer.update_texture(device, queue, id, &delta);
-        }
-    }
+    crate::platform::picture::upload_textures(renderer, device, queue, &mut w.textures);
     let mut enc = device.create_command_encoder(&Default::default());
     let screen = egui_wgpu::ScreenDescriptor {
         size_in_pixels: [width, height],
@@ -286,9 +337,7 @@ fn screenshot(
         size,
     );
     queue.submit(extra.into_iter().chain(Some(enc.finish())));
-    for id in w.textures.free.drain() {
-        renderer.free_texture(&id);
-    }
+    crate::platform::picture::free_textures(renderer, &mut w.textures);
     let slice = buffer.slice(..);
     slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();

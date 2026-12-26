@@ -1,8 +1,29 @@
 //! The game picture alone needs a pixel-exact sampler. Overlays and the rest
 //! of the UI continue through egui's regular image pipeline.
 
-use egui::{epaint::ClippedPrimitive, Painter, Rect, TextureId};
+use egui::{epaint::ClippedPrimitive, Painter, Rect, TextureId, TexturesDelta};
 use egui_wgpu::{Renderer, ScreenDescriptor};
+
+/// Upload whole images and ordered partial updates before painting.
+pub fn upload_textures(
+    renderer: &mut Renderer,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    textures: &mut TexturesDelta,
+) {
+    for (id, deltas) in textures.set.drain() {
+        for delta in deltas {
+            renderer.update_texture(device, queue, id, &delta);
+        }
+    }
+}
+
+/// Release textures after painting or when the frame will not be submitted.
+pub fn free_textures(renderer: &mut Renderer, textures: &mut TexturesDelta) {
+    for id in textures.free.drain() {
+        renderer.free_texture(&id);
+    }
+}
 
 /// Keep the browser shader's texture view and bind group across frames.
 pub(crate) const REUSE_TEXTURE: bool = cfg!(target_arch = "wasm32");

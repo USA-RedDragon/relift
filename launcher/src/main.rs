@@ -307,11 +307,12 @@ impl App {
                 g.last_game_paint = None;
             }
         }
-        for (id, deltas) in out.textures_delta.set.drain() {
-            for delta in deltas {
-                g.renderer.update_texture(&g.device, &g.queue, id, &delta);
-            }
-        }
+        relift_launcher::platform::picture::upload_textures(
+            &mut g.renderer,
+            &g.device,
+            &g.queue,
+            &mut out.textures_delta,
+        );
         let mut prims = self.ctx.tessellate(out.shapes, out.pixels_per_point);
         let sd = ScreenDescriptor {
             size_in_pixels: [g.config.width, g.config.height],
@@ -330,9 +331,10 @@ impl App {
             | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             _ => {
                 g.surface.configure(&g.device, &g.config);
-                for id in out.textures_delta.free.drain() {
-                    g.renderer.free_texture(&id);
-                }
+                relift_launcher::platform::picture::free_textures(
+                    &mut g.renderer,
+                    &mut out.textures_delta,
+                );
                 #[cfg(target_arch = "wasm32")]
                 {
                     g.last_game_paint = None;
@@ -392,9 +394,7 @@ impl App {
         });
         g.queue.submit(extra.into_iter().chain(Some(enc.finish())));
         g.queue.present(frame);
-        for id in out.textures_delta.free.drain() {
-            g.renderer.free_texture(&id);
-        }
+        relift_launcher::platform::picture::free_textures(&mut g.renderer, &mut out.textures_delta);
         if launcher.presented() {
             el.exit();
             return;
