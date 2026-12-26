@@ -22,7 +22,6 @@ relift-ir = { workspace = true }
 relift-liftcache = { workspace = true }
 relift-objfile = { workspace = true }
 relift-proc = { workspace = true }
-relift-progress = { workspace = true }
 
 [dev-dependencies]
 relift-cache = { workspace = true }

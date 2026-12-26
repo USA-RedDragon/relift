@@ -332,6 +332,16 @@ impl Guest {
         }
     }
 
+    /// The include folders a bundled mod's C compiles with, for a guest
+    /// whose mods are C.
+    #[must_use]
+    pub fn mod_includes(&self) -> Option<&'static [&'static str]> {
+        match &self.ops {
+            Ops::Stage(s) => s.mod_includes,
+            Ops::Cli { .. } | Ops::Whole(_) => None,
+        }
+    }
+
     /// Whether the guest's import takes `--system-data`.
     #[must_use]
     pub fn takes_system_data(&self) -> bool {

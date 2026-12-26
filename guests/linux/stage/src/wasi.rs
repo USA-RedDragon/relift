@@ -32,7 +32,7 @@ pub(crate) fn build(
     }
     let files = Mutex::new(Vec::new());
     let row = ui.row(&main.name);
-    let units = lift::discover_elf(ui, &[row], |on| {
+    let units = super::discover_elf(ui, &[row], |on| {
         lift::lift_program_progress(
             std::slice::from_ref(main),
             (program.arch, project.cpu),

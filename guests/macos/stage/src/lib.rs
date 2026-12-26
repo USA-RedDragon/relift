@@ -52,6 +52,7 @@ pub const STAGE: Stage = Stage {
         any_original: false,
         check: preflight_original,
     }),
+    mod_includes: None,
 };
 
 const PROGRAM_FILE: &str = "program";

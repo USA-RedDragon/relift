@@ -51,6 +51,7 @@ pub const STAGE: Stage = Stage {
     rom_len: None,
     system_data: None,
     program_check: None,
+    mod_includes: None,
 };
 
 /// The image's file name in the import directory.

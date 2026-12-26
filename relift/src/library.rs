@@ -493,7 +493,7 @@ fn build(
         Input::Elf(placed) => {
             let arch = relift_linux::cpu::Arch::of(placed.object.machine)
                 .ok_or("unsupported ELF machine")?;
-            let results = lift::discover_elf(ui, &[], |on| {
+            let results = relift_linux_stage::discover_elf(ui, &[], |on| {
                 lift::lift_program_progress(
                     std::slice::from_ref(&**placed),
                     (arch, relift_linux::cpu::GuestCpu::CortexA57),

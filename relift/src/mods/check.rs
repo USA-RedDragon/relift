@@ -674,7 +674,9 @@ fn compile_source(
         "gb" => (
             super::cpus::SM83,
             false,
-            relift_gb_stage::GB_LAYERS.lifted_inc,
+            crate::guests::by_key("gb")
+                .and_then(crate::guests::Guest::mod_includes)
+                .ok_or("the gb stage names no mod includes")?,
         ),
         "nds" => (
             super::cpus::ARM32,

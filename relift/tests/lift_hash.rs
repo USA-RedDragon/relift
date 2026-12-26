@@ -17,6 +17,7 @@ const SWITCH_GLUE_OTHER: &[&str] = &[
     "relift-gb-formats",
     "relift-info",
     "relift-progress",
+    "relift-stage",
 ];
 
 fn workspace() -> PathBuf {

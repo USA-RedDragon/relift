@@ -901,6 +901,9 @@ pub struct Stage {
     /// Checks a program bound with `--original game.program`, for a guest
     /// that takes one.
     pub program_check: Option<ProgramCheck>,
+    /// The include folders a bundled mod's C compiles with, below the
+    /// runtime root, for a guest whose mods are C.
+    pub mod_includes: Option<&'static [&'static str]>,
     /// Imports `path` with system data from a folder (`--system-data`,
     /// `--replace-system-data`), for a guest that takes it.
     pub system_data: Option<SystemDataFn>,

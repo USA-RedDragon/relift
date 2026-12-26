@@ -30,6 +30,7 @@ pub const STAGE: Stage = Stage {
     rom_len: None,
     system_data: None,
     program_check: None,
+    mod_includes: None,
 };
 
 const INCLUDE: &[&str] = &["core/include", "cpus/wasm/include", "cpus/wasm"];

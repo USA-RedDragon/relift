@@ -119,6 +119,7 @@ pub const LINUX_CRATES: &[&str] = &[
     "core/objfile",
     "core/proc",
     "core/rtables",
+    "cpus/arm32",
     "cpus/arm64",
     "cpus/ppc",
     "cpus/x86",
