@@ -4071,10 +4071,11 @@ name = "relift-ios-stage"
 version = "0.0.0"
 dependencies = [
  "relift-cache",
+ "relift-guest",
  "relift-ios",
  "relift-ios-formats",
  "relift-macos",
- "relift-macos-formats",
+ "relift-macos-stage",
  "relift-objfile",
  "relift-progress",
  "relift-stage",

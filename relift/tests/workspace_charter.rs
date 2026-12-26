@@ -2813,13 +2813,14 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-ios-stage",
-        why: "the iOS stage of the command: import of an iOS or iPadOS app with the player's shared cache over the stage contract, the iOS guest and its formats; its build waits on the macOS stage",
+        why: "the iOS stage of the command: import of an iOS or iPadOS app with the player's shared cache over the stage contract, the iOS guest and its formats; lift and link its closure with the macOS stage",
         normal: &[
             "relift-cache",
+            "relift-guest",
             "relift-ios",
             "relift-ios-formats",
             "relift-macos",
-            "relift-macos-formats",
+            "relift-macos-stage",
             "relift-objfile",
             "relift-progress",
             "relift-stage",

@@ -1,6 +1,6 @@
 [package]
 name = "relift-ios-stage"
-description = "The iOS stage of the command: import of an iOS or iPadOS app (an IPA, an extracted app folder or a Mach-O file) with the player's macOS shared cache, over the stage contract; its build waits on the macOS stage"
+description = "The iOS stage of the command: import of an iOS or iPadOS app (an IPA, an extracted app folder or a Mach-O file) with the player's macOS shared cache, over the stage contract, and lift and link with the macOS stage"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,10 +12,11 @@ band = "2"
 
 [dependencies]
 relift-cache = { workspace = true }
+relift-guest = { workspace = true }
 relift-ios = { workspace = true }
 relift-ios-formats = { workspace = true }
 relift-macos = { workspace = true }
-relift-macos-formats = { workspace = true }
+relift-macos-stage = { workspace = true }
 relift-objfile = { workspace = true }
 relift-progress = { workspace = true }
 relift-stage = { workspace = true }

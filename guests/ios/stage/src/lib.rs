@@ -12,8 +12,8 @@
 //! player's own and is never copied. A library no image provides fails the
 //! import unless every link to it is weak.
 //!
-//! The build waits on the macOS stage (`guests/macos/stage`), which lifts
-//! the executable, dyld, the embedded binaries and the cache images.
+//! The build uses [`relift_macos_stage`] to lift the executable, dyld,
+//! the embedded binaries and the cache images.
 //! Running an iOS app is not wired yet: it needs the runtime's start-up
 //! for iOS processes.
 
@@ -22,20 +22,21 @@ mod sysroot;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use relift_guest::Module;
 use relift_ios::closure::{Closure, Source, closure};
 use relift_ios_formats::bundle::App;
 use relift_ios_formats::macho::{
     PLATFORM_IOS, PLATFORM_IOS_SIMULATOR, PLATFORM_MACCATALYST, check_binary,
 };
-use relift_macos::slice;
+use relift_macos::{image, slice};
+use relift_macos_stage::{Sysroot, open_sysroot};
 use relift_objfile::macho;
 use relift_progress::{Line, Paint, duration, noun};
 use relift_stage::{BoxError, Built, Package, Stage, Toolkit, Ui};
 use sha2::{Digest, Sha256};
 
 use sysroot::{
-    DYLD_FILE, FEATURE_FLAGS_FILE, PROGRAM_FILE, Sysroot, hex, high_end, open_sysroot, place_above,
-    project_stub, quote,
+    DYLD_FILE, FEATURE_FLAGS_FILE, PROGRAM_FILE, hex, high_end, place_above, project_stub, quote,
 };
 
 /// The stage of the guest table. It is probed before the macOS stage, so a
@@ -229,7 +230,7 @@ pub fn import(
         cache_path,
         cache,
         dyld,
-        flags,
+        feature_flags: flags,
     } = open_sysroot(path, sysroot)?;
     let c = closure(path, &cache).map_err(|e| format!("{}: {e}", path.display()))?;
     if let Some(list) = unresolved(&c) {
@@ -385,14 +386,77 @@ fn require_decrypted(name: &str, bytes: &[u8]) -> Result<(), BoxError> {
     Ok(())
 }
 
-/// `relift build`: iOS builds wait on the macOS stage.
+fn embedded_modules(
+    dir: &Path,
+    manifest: &toml::Table,
+    executable: &[u8],
+    _: &str,
+) -> Result<Vec<Module>, BoxError> {
+    let exec = manifest
+        .get("exec")
+        .and_then(toml::Value::as_str)
+        .ok_or("ios.toml names no executable; run relift import again")?;
+    check_binary(exec, executable)?;
+    let Some(embedded) = manifest.get("embedded") else {
+        return Ok(Vec::new());
+    };
+    let embedded = embedded
+        .as_array()
+        .ok_or("ios.toml: embedded must be an array")?;
+    let bundle = dir.join(BUNDLE_DIR).canonicalize()?;
+    embedded
+        .iter()
+        .map(|entry| {
+            let rel = entry
+                .get("path")
+                .and_then(toml::Value::as_str)
+                .ok_or("ios.toml: an embedded binary has no path")?;
+            if Path::new(rel)
+                .components()
+                .any(|part| !matches!(part, std::path::Component::Normal(_)))
+            {
+                return Err(format!("ios.toml: invalid embedded path {rel}").into());
+            }
+            let bias = entry
+                .get("bias")
+                .and_then(toml::Value::as_integer)
+                .and_then(|bias| u64::try_from(bias).ok())
+                .ok_or("ios.toml: an embedded binary has no valid bias")?;
+            let file = bundle.join(rel);
+            let file = file
+                .canonicalize()
+                .map_err(|e| format!("{}: {e}; run relift import again", file.display()))?;
+            if !file.starts_with(&bundle) {
+                return Err(format!("ios.toml: embedded path {rel} leaves the bundle").into());
+            }
+            let bytes =
+                std::fs::read(file).map_err(|e| format!("{rel}: {e}; run relift import again"))?;
+            require_decrypted(rel, &bytes)?;
+            let (_, thin) =
+                slice::thin(&bytes, slice::Host::Arm64, None).map_err(|e| format!("{rel}: {e}"))?;
+            check_binary(rel, &thin)?;
+            let binary = macho::parse_macho(&thin).map_err(|e| format!("{rel}: {e}"))?;
+            let exports = binary
+                .exports(thin.as_slice())
+                .into_iter()
+                .filter_map(|(_, addr, _)| addr)
+                .collect::<Vec<_>>();
+            Ok(image::module_at(rel, &binary, &exports, bias)?)
+        })
+        .collect()
+}
+
+/// Lifts and links an imported iOS app and its dependency closure for this host.
 ///
 /// # Errors
-///
-/// Always: the lift and link of an iOS app are the macOS stage's, which
-/// is not built yet.
-pub fn build(_: &mut dyn Toolkit, _: &[PathBuf], _: bool, _: &mut Ui) -> Result<Built, BoxError> {
-    Err("iOS builds wait on the macOS stage (guests/macos/stage): relift import keeps the app, its closure and the load biases, and nothing is built yet".into())
+/// Missing or incompatible import data, or a failed lift, compile or link.
+pub fn build(
+    tk: &mut dyn Toolkit,
+    _: &[PathBuf],
+    release: bool,
+    ui: &mut Ui,
+) -> Result<Built, BoxError> {
+    relift_macos_stage::build_with_modules(tk, release, (&STAGE, MANIFEST), embedded_modules, ui)
 }
 
 /// `relift run`: not wired yet.

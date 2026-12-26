@@ -339,6 +339,8 @@ pub fn import(
 }
 
 struct Project {
+    dir: PathBuf,
+    manifest: toml::Table,
     bytes: Vec<u8>,
     dyld: Vec<u8>,
     feature_flags: PathBuf,
@@ -350,7 +352,7 @@ struct Project {
     slice: Option<String>,
 }
 
-fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
+fn project(tk: &dyn Toolkit, manifest: &str) -> Result<Project, BoxError> {
     let t: toml::Table = std::fs::read_to_string("relift.toml")?.parse()?;
     let g = t
         .get("game")
@@ -360,12 +362,13 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
         .into_iter()
         .filter_map(|slot| tk.original(slot).map(|p| (slot.to_string(), p)))
         .collect();
-    load_project(g, &originals)
+    load_project(g, &originals, manifest)
 }
 
 fn load_project(
     g: &toml::Table,
     originals: &std::collections::BTreeMap<String, PathBuf>,
+    manifest: &str,
 ) -> Result<Project, BoxError> {
     let original = originals.get("game.program").map(PathBuf::as_path);
     let s = |k: &str| g.get(k).and_then(|v| v.as_str()).map(String::from);
@@ -373,8 +376,15 @@ fn load_project(
         .get("game.import_dir")
         .cloned()
         .or_else(|| s("import_dir").map(PathBuf::from));
+    if manifest != MANIFEST && original.is_some() && !g.contains_key("program_sha256") {
+        return Err(
+            "the imported closure needs a pinned game.program; run relift import again".into(),
+        );
+    }
     let bytes = relift_stage::read_program(g, original, dir.as_deref(), PROGRAM_FILE)?;
-    let dir = dir.ok_or("macOS needs game.import_dir for dyld, feature flags and macos.toml")?;
+    let dir = dir.ok_or_else(|| {
+        format!("game.import_dir is required for dyld, feature flags and {manifest}")
+    })?;
     let dyld = std::fs::read(dir.join(DYLD_FILE)).map_err(|e| {
         format!(
             "{}: {e}; run relift import again",
@@ -389,16 +399,17 @@ fn load_project(
         )
         .into());
     }
-    let m: toml::Table = std::fs::read_to_string(dir.join(MANIFEST))
+    let m: toml::Table = std::fs::read_to_string(dir.join(manifest))
         .map_err(|e| {
             format!(
                 "{}: {e}; run relift import again",
-                dir.join(MANIFEST).display()
+                dir.join(manifest).display()
             )
         })?
         .parse()?;
     let ms = |k: &str| m.get(k).and_then(|v| v.as_str()).map(String::from);
     Ok(Project {
+        dir,
         bytes,
         dyld,
         feature_flags,
@@ -407,7 +418,8 @@ fn load_project(
             .unwrap_or_else(|| "/program".into()),
         title: s("title").unwrap_or_else(|| "program".into()),
         cache: PathBuf::from(
-            ms("cache").ok_or("macos.toml names no cache; run relift import again")?,
+            ms("cache")
+                .ok_or_else(|| format!("{manifest} names no cache; run relift import again"))?,
         ),
         cache_uuid: ms("cache_uuid").unwrap_or_default(),
         images: m
@@ -420,6 +432,7 @@ fn load_project(
             })
             .unwrap_or_default(),
         slice: s("slice"),
+        manifest: m,
     })
 }
 
@@ -431,7 +444,7 @@ fn load_project(
 /// The bound program does not read, has no slice relift lifts, or its
 /// shared cache does not fit it.
 pub fn preflight_original(tk: &mut dyn Toolkit) -> Result<(), BoxError> {
-    let p = project(&*tk)?;
+    let p = project(&*tk, MANIFEST)?;
     let (s, thin) = slice::thin(&p.bytes, slice::Host::this(), p.slice.as_deref())?;
     let m = macho::parse_macho(&thin).map_err(|e| format!("game.program: {e}"))?;
     checked_cache(
@@ -487,11 +500,18 @@ fn checked_cache(
 /// No import, a cache that changed or is gone, a slice this build cannot
 /// lift, or a failed compile or link.
 pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxError> {
-    build_with_modules(tk, release, Vec::new(), ui)
+    build_with_modules(
+        tk,
+        release,
+        (&STAGE, MANIFEST),
+        |_, _, _, _| Ok(Vec::new()),
+        ui,
+    )
 }
 
-/// [`build`] with `extra` modules lifted and linked after the cache's
-/// images, for a stage that builds on the macOS layer (iOS).
+/// Builds using the named stage's import manifest. `extra` receives the
+/// import directory, manifest, selected thin executable and its architecture
+/// and returns modules to lift after the cache images.
 ///
 /// # Errors
 ///
@@ -499,18 +519,20 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
 pub fn build_with_modules(
     tk: &mut dyn Toolkit,
     release: bool,
-    extra: Vec<Module>,
+    (stage, manifest): (&Stage, &str),
+    extra: impl FnOnce(&Path, &toml::Table, &[u8], &str) -> Result<Vec<Module>, BoxError>,
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
     if tk.cross_requested() {
-        return Err("macOS programs build for this host only so far".into());
+        return Err(format!("{} programs build for this host only so far", stage.label).into());
     }
-    let mut p = project(&*tk)?;
-    let bound = tk.original("game.program").is_some();
+    let mut p = project(&*tk, manifest)?;
+    let bound = manifest == MANIFEST && tk.original("game.program").is_some();
     let (s, thin) = slice::thin(&p.bytes, slice::Host::this(), p.slice.as_deref())?;
     let x64 = s.cpu_type == macho::CPU_TYPE_X86_64;
     let ordered = tk.weakly_ordered();
     let m = macho::parse_macho(&thin).map_err(|e| format!("{}: {e}", p.title))?;
+    let extra = extra(&p.dir, &p.manifest, &thin, &s.arch_name())?;
     let cache = checked_cache(&p, x64, &s.arch_name(), (&m.dylibs, bound))?;
     if bound {
         let roots: Vec<_> = m.dylibs.iter().map(|d| d.name.as_str()).collect();
@@ -524,7 +546,7 @@ pub fn build_with_modules(
         "relift build: {name} ({}, {}, {} images)",
         p.title,
         s.arch_name(),
-        p.images.len() + 3
+        p.images.len() + 3 + extra.len()
     ));
     let mut modules = vec![image::module(
         &p.title,
@@ -565,7 +587,6 @@ pub fn build_with_modules(
         let im = cache.image(i.addr)?;
         modules.push(image::module(path, &im, &cache.exports(&im))?);
     }
-    modules.extend(extra);
     let cdir = out.join("c");
     std::fs::create_dir_all(&cdir)?;
     let mut all = thin.clone();
@@ -578,6 +599,13 @@ pub fn build_with_modules(
     if ordered {
         all.extend_from_slice(b"x86-tso");
     }
+    for module in &extra {
+        all.extend_from_slice(&(module.name.len() as u64).to_le_bytes());
+        all.extend_from_slice(module.name.as_bytes());
+        all.extend_from_slice(&module.base.to_le_bytes());
+        all.extend_from_slice(&relift_stage::sha256(&module.image));
+    }
+    modules.extend(extra);
     let id = relift_stage::sha256(&all);
     let failed: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
     let write = |i: usize, f: relift_emit::File| {
@@ -717,7 +745,7 @@ pub fn build_with_modules(
         }
     }
     let mut doc = tk.info();
-    doc.identity.platform = "macos".into();
+    doc.identity.platform = stage.key.into();
     doc.identity.names = std::iter::once(("default".to_string(), p.title.clone())).collect();
     doc.identity.default_language = doc.identity.first_language();
     doc.save = Save {
@@ -780,7 +808,7 @@ mod tests {
             .parse()
             .unwrap();
         let originals = [("game.program".into(), path)].into();
-        let error = load_project(&game, &originals).err().unwrap();
+        let error = load_project(&game, &originals, MANIFEST).err().unwrap();
         assert!(error.to_string().contains("game.program_sha256"));
     }
 
@@ -800,7 +828,7 @@ mod tests {
             ("game.import_dir".into(), dir.clone()),
         ]
         .into();
-        let p = load_project(&game, &originals).unwrap();
+        let p = load_project(&game, &originals, MANIFEST).unwrap();
         assert_eq!(p.bytes, b"selected");
         assert_eq!(p.exec_path, "/bin/example");
         assert_eq!(p.dyld, b"loader");

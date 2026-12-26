@@ -331,8 +331,17 @@ fn only_ios_and_catalyst_binaries_are_ios_input() {
     assert!(!(relift_ios_stage::STAGE.is_input)(&dir.join("none")));
 }
 
+fn build(run: &Run) -> Output {
+    relift_proc::command(env!("CARGO_BIN_EXE_relift"))
+        .args(["--cache-dir", run.cache.to_str().unwrap(), "build", "--dev"])
+        .env_remove("RELIFT_CACHE_DIR")
+        .current_dir(&run.project)
+        .output()
+        .unwrap()
+}
+
 #[test]
-fn build_says_it_waits_on_the_macos_stage() {
+fn build_refuses_an_encrypted_embedded_binary() {
     let files = app_files(main_binary(), &embedded());
     let run = import(
         "ios-build",
@@ -340,14 +349,27 @@ fn build_says_it_waits_on_the_macos_stage() {
         Some(&sysroot("build")),
     );
     assert!(run.out.status.success(), "{}", run.err());
-    let out = relift_proc::command(env!("CARGO_BIN_EXE_relift"))
-        .args(["--cache-dir", run.cache.to_str().unwrap(), "build"])
-        .env_remove("RELIFT_CACHE_DIR")
-        .current_dir(&run.project)
-        .output()
-        .unwrap();
+    let path = "Frameworks/Engine.framework/Engine";
+    write(
+        &run.dir().join("bundle"),
+        path,
+        &thin(
+            6,
+            &[
+                common::build_version(2),
+                words(0x2c, &[0x1000, 0x1000, 1, 0]),
+            ],
+        ),
+    );
+    let out = build(&run);
+    let err = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("guests/macos/stage"));
+    assert!(
+        err.contains(&format!(
+            "{path}: encrypted; relift reads only decrypted apps"
+        )),
+        "{err}"
+    );
 }
 
 fn arm64_code(file_type: u32, platform: u32, vm: u64, data: &[Vec<u8>]) -> Vec<u8> {
@@ -384,6 +406,60 @@ fn arm64_code(file_type: u32, platform: u32, vm: u64, data: &[Vec<u8>]) -> Vec<u
     bytes[offset as usize..offset as usize + 8]
         .copy_from_slice(&[0xe0, 0x00, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6]);
     bytes
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn build_lifts_the_app_and_its_embedded_framework() {
+    if ["clang", "zig"]
+        .iter()
+        .all(|name| relift_build::find_tool(name).is_none())
+    {
+        relift_build::skip_test("no clang or zig on PATH");
+        return;
+    }
+    let sysroot = sysroot("build-arm64");
+    let cache_path = sysroot.join("dyld_shared_cache_arm64e");
+    let mut bytes = std::fs::read(&cache_path).unwrap();
+    let cache_dyld = bytes[0x1120..0x1128].to_vec();
+    bytes[0x78..0x80].copy_from_slice(&cache_dyld);
+    write(&sysroot, "dyld_shared_cache_arm64e", &bytes);
+    write(&sysroot, "dyld", &arm64_code(7, 1, 0, &[]));
+    let main = arm64_code(
+        2,
+        2,
+        0x1_0000_0000,
+        &[
+            common::dylib(LOAD, SYS),
+            common::dylib(LOAD, "@rpath/Engine.framework/Engine"),
+            common::rpath("@executable_path/Frameworks"),
+        ],
+    );
+    let framework = arm64_code(6, 2, 0, &[]);
+    let files = app_files(
+        main,
+        &[
+            ("Frameworks/Engine.framework/Engine", framework),
+            (
+                "Frameworks/Engine.framework/Info.plist",
+                framework_plist("Engine"),
+            ),
+        ],
+    );
+    let run = import(
+        "ios-build-arm64",
+        &app_dir("ios-build-arm64-in", &files),
+        Some(&sysroot),
+    );
+    assert!(run.out.status.success(), "{}", run.err());
+    let out = build(&run);
+    let text = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("3 functions"), "{text}");
 }
 
 #[test]
