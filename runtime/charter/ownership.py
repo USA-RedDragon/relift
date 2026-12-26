@@ -77,6 +77,7 @@ def compiler(unit):
         "odyssey2": "mcs48",
         "channelf": "f8",
         "supervision": "mos6502",
+        "pce": "mos6502",
         "apple2": "mos6502",
         "nes": "mos6502",
         "vb": "v810",
