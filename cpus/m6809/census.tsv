@@ -1,7 +1,7 @@
-# title: 6809 opcode bytes of page 0 (the prefix bytes 0x10 and 0x11 included, as templates of the page they open), the opcodes of pages 2 and 3 the model defines (any other byte after a prefix runs as page 0) and the five interrupt entries, and how many have a template; m6809 counts them all
+# title: 6809 opcode bytes of page 0 (the prefix bytes 0x10 and 0x11 are not instructions: they select page 2 or 3), the opcodes of pages 2 and 3 the model defines (any other byte after a prefix runs as page 0) and the five interrupt entries, and how many have a template; m6809 counts them all
 # profile	lifting	defined
-m6809	325	327
-Base	254	256
+m6809	325	325
+Base	254	254
 Page2	48	48
 Page3	18	18
 Accept	5	5

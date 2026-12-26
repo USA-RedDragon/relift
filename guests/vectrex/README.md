@@ -5,7 +5,7 @@ The Vectrex crates. They read `.vec`, `.bin` and `.gam` cartridge images, check 
 | Crate | Folder | Does |
 |---|---|---|
 | `relift-vectrex-formats` | `formats` | The header the executive reads (copyright, music pointer, title lines), the code start, plain and 64 KiB PB6-banked images, the system ROM's size and vectors |
-| `relift-vectrex-analyze` | `analyze` | Discovery over the lifted 6809 IR: constant values of registers, RAM and the PB6 bank from each bank's `code_start` and, with a system ROM, its vectors; calls, returns, SWI, jump tables, code copied to RAM, the RAM vectors; calls into `0xE000` with no ROM are recorded as external; a miss is reported, never interpreted |
+| `relift-vectrex-analyze` | `analyze` | Discovery over the lifted 6809 IR: constant values of registers, RAM and the PB6 bank from each bank's `code_start` and, with a system ROM, its vectors; calls, returns, SWI, jump tables, code copied to RAM, the RAM vectors; calls into `0xE000` with no ROM are recorded as external (a named stop at run time: the user's system ROM is lifted when supplied, never emulated); a miss is reported, never interpreted |
 | `relift-vectrex` | `guest` | The 6809 frontend under the console's map and the lifted units: one per bank, one for code run from RAM, one for the system ROM, one for the interrupt entries, with the entry points |
 | `relift-vectrex-tools` | `tools` | `relift-vecrom`: `info` prints a cartridge as text or JSON; `rom` checks a system ROM |
 

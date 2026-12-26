@@ -15,8 +15,9 @@
 //! reaches IRQ, FIRQ, SWI and NMI through are roots once the cartridge
 //! writes a `JMP` there. A write to VIA port B moves the bank. With no
 //! system ROM, a transfer into `0xE000`-`0xFFFF` (and the vector of an SWI)
-//! is recorded as an external target for the executive's high-level
-//! emulation. A return whose address is not known goes back to the
+//! is recorded as an external target: the system ROM is the user's own and
+//! is lifted when supplied, so with none such a transfer is a named stop at
+//! run time, not emulated. A return whose address is not known goes back to the
 //! instruction after one of the calls found; any other transfer with no
 //! known target, a target with no fixed bytes, an unknown bank, RAM code
 //! that changes and bytes that do not lift are reported, never run.

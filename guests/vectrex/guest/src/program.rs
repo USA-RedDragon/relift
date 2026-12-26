@@ -8,8 +8,9 @@
 //! to any instruction found finds lifted code. A transfer to an address
 //! discovery did not find is a miss at run time and the runtime stops with
 //! a report; nothing is interpreted. Calls into the system ROM's range with
-//! no ROM are kept in [`Lifted::external`] for the executive's high-level
-//! emulation.
+//! no ROM are kept in [`Lifted::external`]: the runtime stops at them with
+//! a report naming the missing system ROM. The executive is never emulated;
+//! a user who supplies the ROM gets it lifted like the cartridge.
 
 use std::collections::{BTreeMap, BTreeSet};
 
