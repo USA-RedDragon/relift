@@ -11,9 +11,11 @@ OPS = {
     "mdump": "OP_MDUMP",
     "park": "OP_PARK",
     "cpu": "OP_CPU",
+    "lines": "OP_LINES",
+    "kbprog": "OP_KBPROG",
 }
 
-PIC, PIT, DMA, PPI, NONE = 1, 2, 3, 4, 0
+PIC, PIT, DMA, PPI, IRQ, NONE = 1, 2, 3, 4, 5, 0
 
 
 def num(x):
@@ -21,6 +23,8 @@ def num(x):
 
 
 def tag_io(kind, cpu, port):
+    if kind == "irq":
+        return IRQ if port in (0x20, 0x21) else NONE
     if kind == "xt":
         if port < 0x10 or 0x80 <= port < 0x90:
             return DMA
@@ -64,6 +68,8 @@ def load(scenario, results):
         if op in ("tk", "align"):
             op = "t"
             words = ["t", "0"]
+        if op in ("item", "kbpc"):
+            continue
         if r[1] != op:
             raise SystemExit(f"step {idx} mismatch {r[1]} vs {op}")
         t = int(r[4])
@@ -77,10 +83,14 @@ def load(scenario, results):
         elif op == "rc":
             ch, rw, period = num(words[1]), num(words[2]), num(words[3])
             steps.append((op, ch, num(r[3]), (rw << 24) | period, 0, t, PIT))
+        elif op == "lines":
+            steps.append((op, num(r[2]), num(r[3]), 0, 0, t, IRQ))
+        elif op == "kbprog":
+            steps.append((op, num(words[1]), 0, 0, 0, t, NONE))
         elif op == "mw":
             steps.append((op, num(words[1]), num(words[2]), 0, 0, t, NONE))
         elif op == "mr":
-            steps.append((op, num(words[1]), num(r[3]), 0xFF, 0, t, PIC))
+            steps.append((op, num(words[1]), num(r[3]), 0xFF, 0, t, IRQ if KIND == "irq" else PIC))
         elif op == "mfill":
             steps.append((op, num(words[1]), num(words[2]), num(words[3]), 0, t, NONE))
         elif op == "mdump":

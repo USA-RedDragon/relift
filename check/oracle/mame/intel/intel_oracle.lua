@@ -88,6 +88,58 @@ local function park(mode, arg)
     end
 end
 
+
+local pic_items = {}
+
+local function pic_item(suffix)
+    if pic_items[suffix] ~= nil then
+        return pic_items[suffix]
+    end
+    local dev = manager.machine.devices[":mb:pic8259"]
+    for key, index in pairs(dev.items) do
+        if key:sub(-#suffix) == suffix then
+            pic_items[suffix] = emu.item(index)
+            return pic_items[suffix]
+        end
+    end
+    error("no pic item " .. suffix)
+end
+
+local function load_keyboard_program(payload)
+    local region = manager.machine.memory.regions[":kbd:pcxt:i8048"]
+    if region == nil then
+        error("no keyboard rom region")
+    end
+    local code = {}
+    local function emit(byte)
+        code[#code + 1] = byte
+    end
+    local bits = { 1 }
+    for i = 0, 7 do
+        bits[#bits + 1] = (payload >> i) & 1
+    end
+    for _, b in ipairs(bits) do
+        emit(0x23)
+        emit(b << 5)
+        emit(0x02)
+        emit(0x23)
+        emit((b << 5) | 0x40)
+        emit(0x02)
+    end
+    local loop = #code
+    emit(0x04)
+    emit(loop)
+    for i, byte in ipairs(code) do
+        region:write_u8(i - 1, byte)
+    end
+    local kb = manager.machine.devices[":kbd:pcxt:i8048"]
+    if kb == nil then
+        error("no keyboard cpu")
+    end
+    kb.state["PC"].value = 0
+    info("keyboard program " .. #code .. " bytes, payload " .. payload)
+end
+
 local function hexs(bytes)
     local t = {}
     for i, v in ipairs(bytes) do
@@ -146,6 +198,27 @@ local function run_step(words)
             v = iosp:read_u8(port) << 8
         end
         log("rc", ch, v)
+    elseif op == "lines" then
+        local lines = pic_item("m_irq_lines"):read(0)
+        local irr = pic_item("m_irr"):read(0)
+        local isr = pic_item("m_isr"):read(0)
+        log("lines", lines, irr | (isr << 8))
+    elseif op == "item" then
+        local dev = manager.machine.devices[words[2]]
+        local value = -1
+        for key, index in pairs(dev.items) do
+            if key:sub(-#words[3]) == words[3] then
+                value = emu.item(index):read(0)
+            end
+        end
+        log("item", words[3], value)
+    elseif op == "kbpc" then
+        local kb = manager.machine.devices[":kbd:pcxt:i8048"]
+        local region = manager.machine.memory.regions[":kbd:pcxt:i8048"]
+        log("kbpc", kb.state["PC"].value, region:read_u8(0) | (region:read_u8(1) << 8))
+    elseif op == "kbprog" then
+        load_keyboard_program(tonumber(words[2]))
+        log("kbprog", words[2], 0)
     elseif op == "mw" then
         local a, v = tonumber(words[2]), tonumber(words[3])
         prog:write_u8(a, v)

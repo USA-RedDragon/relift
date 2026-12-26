@@ -307,6 +307,171 @@ def xt():
     pic_section()
 
 
+
+def LL(*a):
+    op(*a)
+    op("lines")
+
+
+def irq_state(tag, vectors=(0x809, 0x80B, 0x80C)):
+    op("note", tag)
+    op("w", 0x20, 0x0A)
+    op("r", 0x20, 0xFF)
+    op("w", 0x20, 0x0B)
+    op("r", 0x20, 0xFF)
+    op("r", 0x21, 0xFF)
+    for v in vectors:
+        op("mr", v)
+    op("lines")
+
+
+def settle(n, step=100000):
+    for _ in range(n):
+        t(step)
+        op("lines")
+
+
+def irq_reset(icw1, mask):
+    op("park", "x86", "cli")
+    op("w", 0x21, 0xFF)
+    op("w", 0x20, icw1)
+    op("w", 0x21, 0x08)
+    op("w", 0x21, 0x09)
+    op("w", 0x21, mask)
+    op("lines")
+
+
+def cli_wait():
+    op("park", "x86", "cli")
+    t(5000)
+
+
+def sti_wait():
+    op("park", "x86", "sti")
+    op("lines")
+    settle(2, 20000)
+
+
+def uart_section(base, tag):
+    op("note", tag)
+    LL("w", base + 3, 0x83)
+    LL("w", base, 12)
+    LL("w", base + 1, 0)
+    LL("w", base + 3, 0x03)
+    LL("w", base + 4, 0x08)
+    irq_state(tag + " idle")
+    LL("w", base + 1, 0x02)
+    settle(2, 20000)
+    irq_state(tag + " thre enabled, cli")
+    sti_wait()
+    irq_state(tag + " thre taken")
+    LL("r", base + 2, 0)
+    irq_state(tag + " iir read clears thre")
+    LL("w", 0x20, 0x20)
+    irq_state(tag + " eoi")
+    cli_wait()
+    LL("w", base, 0x41)
+    settle(3, 200000)
+    irq_state(tag + " thr write: thre returns, cli")
+    sti_wait()
+    irq_state(tag + " thr write: taken")
+    LL("r", base + 2, 0)
+    LL("w", 0x20, 0x20)
+    LL("w", base + 1, 0x00)
+    settle(1, 1000000)
+    LL("w", base + 4, 0x18)
+    LL("w", base + 1, 0x01)
+    cli_wait()
+    LL("w", base, 0x55)
+    settle(14, 100000)
+    irq_state(tag + " loopback byte received, cli")
+    sti_wait()
+    irq_state(tag + " loopback byte taken")
+    LL("r", base, 0)
+    irq_state(tag + " rbr read clears rda")
+    LL("w", 0x20, 0x20)
+    irq_state(tag + " eoi after rda")
+    LL("w", base + 1, 0x08)
+    LL("r", base + 6, 0)
+    LL("w", base + 4, 0x11)
+    settle(2, 20000)
+    irq_state(tag + " modem status after dtr in loopback")
+    LL("r", base + 6, 0)
+    irq_state(tag + " msr read drops the line")
+    LL("w", 0x20, 0x20)
+    LL("w", base + 4, 0x13)
+    settle(2, 20000)
+    LL("r", base + 6, 0)
+    LL("w", base + 1, 0x00)
+    LL("w", base + 4, 0x00)
+    LL("w", 0x20, 0x20)
+    cli_wait()
+    LL("w", base + 1, 0x02)
+    LL("w", 0x20, 0x0C)
+    LL("r", 0x20, 0xFF)
+    irq_state(tag + " polled with the cpu masked")
+    LL("w", 0x20, 0x20)
+    LL("r", base + 2, 0)
+    LL("w", base + 1, 0x00)
+    LL("w", base + 4, 0x00)
+    irq_state(tag + " poll done")
+
+
+def kbd_section(first=0xA5, second=0x3C):
+    op("note", "keyboard")
+    cli_wait()
+    LL("w", 0x61, 0xC0)
+    irq_state("kbd idle, clear held")
+    LL("w", 0x61, 0x40)
+    op("kbprog", first)
+    settle(40, 20000)
+    irq_state("kbd byte shifted in, cli")
+    LL("r", 0x60, 0)
+    sti_wait()
+    irq_state("kbd irq taken")
+    LL("w", 0x20, 0x20)
+    irq_state("kbd eoi, line still high")
+    LL("w", 0x61, 0xC0)
+    irq_state("kbd clear drops the line")
+    cli_wait()
+    LL("w", 0x61, 0x40)
+    op("kbprog", second)
+    settle(40, 20000)
+    irq_state("kbd second byte, cli")
+    LL("r", 0x60, 0)
+    LL("w", 0x61, 0xC0)
+    LL("w", 0x21, 0xE7)
+    LL("w", 0x61, 0x40)
+    op("kbprog", first)
+    settle(40, 20000)
+    irq_state("kbd masked, request held")
+    LL("w", 0x21, 0xE5)
+    sti_wait()
+    irq_state("kbd unmasked and taken")
+    LL("w", 0x20, 0x20)
+    LL("w", 0x61, 0xC0)
+    cli_wait()
+
+
+def irq():
+    op("cpu", ":maincpu")
+    op("park", "x86", "cli")
+    t(5000)
+    t(2000000)
+    op("w", 0x63, 0x99)
+    irq_reset(0x13, 0xE5)
+    uart_section(0x3F8, "com1 ir4")
+    irq_reset(0x13, 0xE5)
+    uart_section(0x2F8, "com2 ir3")
+    irq_reset(0x13, 0xE5)
+    kbd_section()
+    irq_reset(0x1B, 0xE5)
+    uart_section(0x3F8, "com1 ir4 level")
+    irq_reset(0x1B, 0xE5)
+    kbd_section()
+    op("w", 0x21, 0xFF)
+
+
 def ppi_section():
     op("cpu", ":maincpu")
     op("park", "z80", "0xC000")
@@ -549,7 +714,16 @@ def main():
         probe()
         sys.stdout.write("\n".join(L) + "\n")
         return
-    if which == "xt":
+    if which == "irq":
+        irq()
+        out = []
+        for line in L:
+            w = line.split()
+            if w[0] in ("w", "r") and not (out and out[-1] == "lines"):
+                out.append("lines")
+            out.append(line)
+        L[:] = out
+    elif which == "xt":
         xt()
     else:
         ppi_section()

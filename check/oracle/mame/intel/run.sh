@@ -45,7 +45,8 @@ done
 python3 -I oracle/intel/gen_scenarios.py xt > work/scenario-xt.txt
 python3 -I oracle/intel/gen_scenarios.py ppi > work/scenario-ppi.txt
 python3 -I oracle/intel/gen_scenarios.py probe > work/scenario-probe.txt
-cp work/scenario-xt.txt work/scenario-ppi.txt results/intel/
+python3 -I oracle/intel/gen_scenarios.py irq > work/scenario-irq.txt
+cp work/scenario-xt.txt work/scenario-ppi.txt work/scenario-irq.txt results/intel/
 run() {
   ORACLE_KIND="$1" ORACLE_SCENARIO="work/scenario-$1.txt" ORACLE_OUT="results/intel/$1.txt" SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
     timeout 900 "$bin" "$2" -rompath work/roms -autoboot_script oracle/intel/intel_oracle.lua -video none -sound none \
@@ -54,6 +55,7 @@ run() {
   echo "== $1"; grep '^#' "results/intel/$1.txt" | head -40 || true; wc -l "results/intel/$1.txt" || true; tail -8 "results/intel/$1.log"
 }
 run xt ibm5160
+run irq ibm5160
 run probe ibm5160
 run ppi mrflea
 cp work/listroms-ibm5160.txt work/listroms-mrflea.txt results/intel/

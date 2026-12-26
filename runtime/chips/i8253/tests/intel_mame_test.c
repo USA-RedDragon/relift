@@ -15,8 +15,8 @@
 
 #include <stdlib.h>
 
-enum { OP_T, OP_W, OP_R, OP_RC, OP_MW, OP_MR, OP_MFILL, OP_MDUMP, OP_PARK, OP_CPU };
-enum { CHIP_NONE, CHIP_PIC, CHIP_PIT, CHIP_DMA, CHIP_PPI, CHIPS };
+enum { OP_T, OP_W, OP_R, OP_RC, OP_MW, OP_MR, OP_MFILL, OP_MDUMP, OP_PARK, OP_CPU, OP_LINES, OP_KBPROG };
+enum { CHIP_NONE, CHIP_PIC, CHIP_PIT, CHIP_DMA, CHIP_PPI, CHIP_IRQ, CHIPS };
 
 typedef struct rl_oracle_step {
     uint8_t op, chip;
@@ -24,10 +24,11 @@ typedef struct rl_oracle_step {
     uint64_t t;
 } rl_oracle_step;
 
+#include "intel_mame_irq.h"
 #include "intel_mame_ppi.h"
 #include "intel_mame_xt.h"
 
-enum { PPI_IBF_DEPARTURES = 11, PPI_INTR_DEPARTURES = 78, PIT_NUM = 4772727, PIT_DEN = 4, MEM_SIZE = 1u << 20, COUNTERS = 0x800, MAX_NOTES = 400 };
+enum { IRQ_COMPARED = 2155, IRQ_DEPARTURES = 14, PPI_IBF_DEPARTURES = 11, PPI_INTR_DEPARTURES = 78, PIT_NUM = 4772727, PIT_DEN = 4, MEM_SIZE = 1u << 20, COUNTERS = 0x800, MAX_NOTES = 400 };
 
 typedef struct oracle_stat {
     unsigned compared, equal, noted;
@@ -37,7 +38,7 @@ typedef struct oracle_stat {
 } oracle_stat;
 
 static oracle_stat stats[CHIPS];
-static const char *const chip_names[CHIPS] = { "none", "i8259", "i8253", "i8237", "i8255" };
+static const char *const chip_names[CHIPS] = { "none", "i8259", "i8253", "i8237", "i8255", "i8259 IR1 IR3 IR4" };
 
 static void compare(unsigned chip, unsigned step, const char *what, unsigned exp, unsigned got)
 {
@@ -78,8 +79,6 @@ typedef struct xt_state {
     uint8_t *mem;
     bool sti;
     uint64_t last;
-    uint8_t ier[2];
-    bool thre[2];
 } xt_state;
 
 static xt_state xt;
@@ -140,12 +139,6 @@ static void xt_init(void)
     rl_i8237_attach(&xt.dma, 1, &d1);
 }
 
-static void xt_uart_line(unsigned u)
-{
-    rl_i8259_set_line(&xt.pic, u == 0 ? 4 : 3, (xt.ier[u] & 2) && xt.thre[u]);
-    xt_pump_int();
-}
-
 static void xt_write(unsigned port, unsigned v, uint64_t t)
 {
     if (port < 0x10) {
@@ -183,13 +176,7 @@ static void xt_write(unsigned port, unsigned v, uint64_t t)
         rl_i8253_set_gate(&xt.pit, 2, (v & 1) != 0, t);
     } else if (port == 0x63 && (v & 0x80)) {
         rl_i8253_set_gate(&xt.pit, 2, false, t);
-    } else if (port == 0x3F9 || port == 0x2F9) {
-        unsigned u = port == 0x3F9 ? 0 : 1;
-        bool was = xt.ier[u] & 2;
-        xt.ier[u] = (uint8_t)v;
-        xt.thre[u] = (v & 2) ? (was ? xt.thre[u] : true) : false;
-        xt_uart_line(u);
-    }
+}
 }
 
 static unsigned xt_read(unsigned port, unsigned expected, uint64_t t)
@@ -202,12 +189,6 @@ static unsigned xt_read(unsigned port, unsigned expected, uint64_t t)
         return rl_i8259_read1(&xt.pic);
     if (port >= 0x40 && port <= 0x42)
         return rl_i8253_read_data(&xt.pit, port - 0x40, t);
-    if (port == 0x3FA || port == 0x2FA) {
-        unsigned u = port == 0x3FA ? 0 : 1;
-        xt.thre[u] = false;
-        xt_uart_line(u);
-        return expected;
-    }
     if (port == 0x62)
         return rl_i8253_output(&xt.pit, 2, t) ? 0x20 : 0;
     return expected;
@@ -266,6 +247,53 @@ static void xt_run(void)
         } else if (s->op == OP_MDUMP) {
             for (unsigned k = 0; k < s->c; k++)
                 compare(CHIP_DMA, i, "dumped byte", xt_pool[s->b + k], xt.mem[(s->a + k) & (MEM_SIZE - 1)]);
+        }
+    }
+    free(xt.mem);
+}
+
+static void irq_set_lines(unsigned bits)
+{
+    static const unsigned pins[] = { 1, 3, 4 };
+    for (unsigned k = 0; k < 3; k++)
+        rl_i8259_set_line(&xt.pic, pins[k], ((bits >> pins[k]) & 1u) != 0);
+}
+
+static void irq_run(void)
+{
+    xt_init();
+    for (unsigned i = 0; i < irq_step_count; i++) {
+        const rl_oracle_step *s = &irq_steps[i];
+        switch (s->op) {
+        case OP_PARK:
+            xt.sti = s->a == 1;
+            memset(xt.mem + COUNTERS, 0, 256);
+            break;
+        case OP_T:
+            xt_pump_int();
+            break;
+        case OP_W:
+            if (s->a == 0x20)
+                rl_i8259_write0(&xt.pic, (uint8_t)s->b);
+            else if (s->a == 0x21)
+                rl_i8259_write1(&xt.pic, (uint8_t)s->b);
+            break;
+        case OP_R:
+            if (s->chip == CHIP_IRQ)
+                compare(CHIP_IRQ, i, "port read", s->b & s->c, (s->a == 0x20 ? rl_i8259_read0(&xt.pic) : rl_i8259_read1(&xt.pic)) & s->c);
+            break;
+        case OP_MR:
+            compare(CHIP_IRQ, i, "vector count", s->b, xt.mem[s->a & (MEM_SIZE - 1)]);
+            break;
+        case OP_LINES: {
+            irq_set_lines(s->a);
+            unsigned irr = xt.pic.irr | ((xt.pic.icw[0] & 8u) ? xt.pic.lines : 0u);
+            compare(CHIP_IRQ, i, "irr", s->b & 0xFF, irr);
+            compare(CHIP_IRQ, i, "isr", s->b >> 8, xt.pic.isr);
+            break;
+        }
+        default:
+            break;
         }
     }
     free(xt.mem);
@@ -381,6 +409,13 @@ TEST(mame_oracle_xt_chips_match)
     pin(CHIP_PIC, 64, 0);
     pin(CHIP_PIT, 772, 0);
     pin(CHIP_DMA, 1164, 0);
+}
+
+TEST(mame_oracle_serial_and_keyboard_irq_lines_match)
+{
+    irq_run();
+    report(CHIP_IRQ);
+    pin(CHIP_IRQ, IRQ_COMPARED, IRQ_DEPARTURES);
 }
 
 TEST(mame_oracle_ppi_pair_matches)
