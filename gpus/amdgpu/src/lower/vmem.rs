@@ -218,13 +218,38 @@ impl Tx {
         if let Some(n) = i.name().strip_prefix("BUFFER_LOAD_FORMAT_") {
             return self.mubuf_format(i, n.len() as u32);
         }
-        let k = kind(i, "BUFFER_")?;
+        let atomic = match i.name() {
+            "BUFFER_ATOMIC_SWAP" => Some(op::ATOMIC_EXCHANGE),
+            "BUFFER_ATOMIC_CMPSWAP" => Some(op::ATOMIC_COMPARE_EXCHANGE),
+            "BUFFER_ATOMIC_ADD" | "BUFFER_ATOMIC_SUB" => Some(op::ATOMIC_I_ADD),
+            "BUFFER_ATOMIC_SMIN" => Some(op::ATOMIC_S_MIN),
+            "BUFFER_ATOMIC_UMIN" => Some(op::ATOMIC_U_MIN),
+            "BUFFER_ATOMIC_SMAX" => Some(op::ATOMIC_S_MAX),
+            "BUFFER_ATOMIC_UMAX" => Some(op::ATOMIC_U_MAX),
+            "BUFFER_ATOMIC_AND" => Some(op::ATOMIC_AND),
+            "BUFFER_ATOMIC_OR" => Some(op::ATOMIC_OR),
+            "BUFFER_ATOMIC_XOR" => Some(op::ATOMIC_XOR),
+            _ => None,
+        };
+        let k = if atomic.is_some() {
+            Kind {
+                load: false,
+                size: 4,
+                count: 1,
+                signed: false,
+            }
+        } else {
+            kind(i, "BUFFER_")?
+        };
         let b = self.buffer(i)?;
         let not_raw = self.testk(op::I_NOT_EQUAL, b.oob, 3);
         let bad = self.or_b(b.bad, not_raw);
         self.resource_fault(&b, bad, fault::RESOURCE);
         let good = self.not_b(bad);
         let data = b.data;
+        if atomic == Some(op::ATOMIC_COMPARE_EXCHANGE) && data == 255 {
+            return unsupported(i, "compare pair crosses VGPR range");
+        }
         self.lanes(b.exec, |t, lane| {
             let (idx, off) = t.buffer_lane(&b, lane);
             let st = t.zext(b.stride);
@@ -241,6 +266,35 @@ impl Tx {
                 let inside = t.test(op::U_LESS_THAN_EQUAL, end, limit);
                 t.and_b(inside, good)
             };
+            if let Some(o) = atomic {
+                let in_range = valid(t, 0);
+                let (ok, word) = t.checked(a, 4, in_range);
+                let x = t.vreg(data, lane);
+                let zero = t.cu(0);
+                let x = if i.name() == "BUFFER_ATOMIC_SUB" {
+                    t.op(op::I_SUB, zero, x)
+                } else {
+                    x
+                };
+                let glc = i.field("GLC") == Some(1);
+                if glc {
+                    t.set_vreg(data, lane, zero);
+                }
+                return t.when(ok, |t| {
+                    let p = t.window_ptr(word);
+                    let old = if o == op::ATOMIC_COMPARE_EXCHANGE {
+                        let cmp = t.vreg(data + 1, lane);
+                        let scope = t.cu(1);
+                        t.m.emit(o, t.u32t, &[p, scope, zero, zero, x, cmp])
+                    } else {
+                        t.atomic(o, p, x)
+                    };
+                    if glc {
+                        t.set_vreg(data, lane, old);
+                    }
+                    Ok(())
+                });
+            }
             if k.load {
                 for c in 0..k.count {
                     let zero = t.cu(0);

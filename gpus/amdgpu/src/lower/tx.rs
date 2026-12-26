@@ -496,10 +496,10 @@ impl Tx {
     }
 
     /// An atomic read-modify-write of `p` with `v` at device scope.
-    fn atomic(&mut self, o: u16, p: u32, v: u32) {
+    pub(super) fn atomic(&mut self, o: u16, p: u32, v: u32) -> u32 {
         let scope = self.cu(1);
         let sem = self.cu(0);
-        self.m.emit(o, self.u32t, &[p, scope, sem, v]);
+        self.m.emit(o, self.u32t, &[p, scope, sem, v])
     }
 
     /// The buffer index of `v[n]` at the `u32` value `lane`.
@@ -619,7 +619,7 @@ impl Tx {
     }
 
     /// The pointer to word `k` (a `u32` value) of the memory window.
-    fn window_ptr(&mut self, k: u32) -> u32 {
+    pub(super) fn window_ptr(&mut self, k: u32) -> u32 {
         if self.kat {
             let i = self.opk(op::I_ADD, k, KAT_MEMORY);
             self.ptr(i)
@@ -718,7 +718,7 @@ impl Tx {
         (ok, w)
     }
 
-    fn checked(&mut self, addr: u32, size: u32, valid: u32) -> (u32, u32) {
+    pub(super) fn checked(&mut self, addr: u32, size: u32, valid: u32) -> (u32, u32) {
         let al = self.cu(size);
         let sz = self.cu64(u64::from(size));
         self.checked_range(addr, al, sz, valid)

@@ -178,6 +178,53 @@ fn raw_resource(w: &mut Wave, quad: usize, base: u32, num_records: u32) {
 }
 
 #[test]
+fn buffer_atomics_return_previous_value_only_with_glc() {
+    let mut w = wave_with_memory();
+    raw_resource(&mut w, 1, 0x400, 4);
+    w.s[EXEC_LO as usize] = 1;
+    w.splat(6, 7);
+    w.splat(7, 0xfffffffe);
+    w.splat(2, 0);
+    w.mem[256] = 0xfffffffe;
+    for (op, expected) in [
+        (48, 7),
+        (49, 7),
+        (50, 5),
+        (51, 0xfffffff7),
+        (53, 0xfffffffe),
+        (54, 7),
+        (55, 7),
+        (56, 0xfffffffe),
+        (57, 6),
+        (58, 0xffffffff),
+        (59, 0xfffffff9),
+    ] {
+        for glc in [false, true] {
+            let mut code = mubuf(op, 6, 2, 1, int(0), 0);
+            code[0] |= u32::from(glc) << 14;
+            let out = run(&prog(&[code]), &w);
+            assert_eq!(out.mem[256], expected);
+            assert_eq!(out.v[6][0], if glc { 0xfffffffe } else { 7 });
+            assert_eq!(out.v[6][1], 7);
+            assert_eq!(out.fault, 0);
+        }
+    }
+    w.splat(7, 0);
+    let out = run(&prog(&[mubuf(49, 6, 2, 1, int(0), 0)]), &w);
+    assert_eq!(out.mem, w.mem);
+    w.s[EXEC_LO as usize] = u32::MAX;
+    let out = run(&prog(&[mubuf(50, 6, 2, 1, int(0), 0)]), &w);
+    assert_eq!(out.mem[256], 222);
+    w.splat(2, 4);
+    let mut code = mubuf(50, 6, 2, 1, int(0), 0);
+    code[0] |= 1 << 14;
+    let out = run(&prog(&[code]), &w);
+    assert_eq!(out.mem, w.mem);
+    assert_eq!(out.v[6], [0; 32]);
+    assert_eq!(out.fault, 0);
+}
+
+#[test]
 fn buffer_raw_offsets_and_range() {
     let mut w = wave_with_memory();
     raw_resource(&mut w, 1, 0x400, 0x48);
