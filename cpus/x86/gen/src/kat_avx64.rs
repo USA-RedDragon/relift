@@ -71,6 +71,26 @@ impl Rng {
 /// and the top bit of vvvv name registers 8 to 15.
 fn to_long(b: &[u8], high: bool) -> Vec<u8> {
     let mut b = b.to_vec();
+    if b[0] != 0xC4 && b[0] != 0xC5 {
+        let pre = b.iter().take_while(|x| **x == 0x66).count();
+        let modrm_at = match b[pre] {
+            0x0F => pre + 3,
+            _ => pre + 1,
+        };
+        if b[modrm_at] & 0xC7 == 0x05 {
+            b[modrm_at] = (b[modrm_at] & 0x38) | 0x04;
+            b.insert(modrm_at + 1, 0x25);
+        }
+        if high {
+            let rex = if b[modrm_at] & 0xC0 == 0xC0 {
+                0x45
+            } else {
+                0x44
+            };
+            b.insert(pre, rex);
+        }
+        return b;
+    }
     let c4 = b[0] == 0xC4;
     let op_at = if c4 { 3 } else { 2 };
     let modrm_at = op_at + 1;
@@ -152,9 +172,35 @@ pub fn run(
             for b in &mut mem {
                 *b = rng.byte();
             }
+            let mut mx = 0x1F80u32;
+            match class {
+                "avx-fma" => {
+                    let mut nx = || rng.next();
+                    for k in 0..16 {
+                        xmm[k] = kat_avx::fp_vec(&mut nx);
+                        ymmh[k] = kat_avx::fp_vec(&mut nx);
+                    }
+                    for c in mem.chunks_mut(16) {
+                        c.copy_from_slice(&kat_avx::fp_vec(&mut nx).to_le_bytes());
+                    }
+                    mx = kat_avx::MXCSRS[(nx() % kat_avx::MXCSRS.len() as u64) as usize];
+                }
+                "sse42-str" => {
+                    let mut nx = || rng.next();
+                    for k in 0..16 {
+                        xmm[k] = kat_avx::str_vec(&mut nx);
+                    }
+                    for c in mem.chunks_mut(16) {
+                        c.copy_from_slice(&kat_avx::str_vec(&mut nx).to_le_bytes());
+                    }
+                    regs[0] = u64::from(kat_avx::str_len(&mut nx));
+                    regs[2] = u64::from(kat_avx::str_len(&mut nx));
+                }
+                _ => {}
+            }
             let mut fx = [0u8; 512];
             fx[0..2].copy_from_slice(&0x037Fu16.to_le_bytes());
-            fx[24..28].copy_from_slice(&0x1F80u32.to_le_bytes());
+            fx[24..28].copy_from_slice(&mx.to_le_bytes());
             fx[28..32].copy_from_slice(&0xFFFFu32.to_le_bytes());
             for (k, x) in xmm.iter().enumerate() {
                 fx[160 + 16 * k..176 + 16 * k].copy_from_slice(&x.to_le_bytes());
@@ -172,7 +218,7 @@ pub fn run(
                 input.extend_from_slice(&h.to_le_bytes());
             }
             input.extend_from_slice(&mem);
-            recs.push((code, regs, flags, xmm, ymmh, mem));
+            recs.push((code, regs, flags, mx, xmm, ymmh, mem));
         }
     }
     let mut child = relift_proc::command(runner)
@@ -194,8 +240,9 @@ pub fn run(
         ));
     }
     let mut text = format!(
-        "# {class}: {} vectors, 64-bit mode (relift-cpu-x86-gen kat-avx64)\n",
-        recs.len()
+        "# {class}: {} vectors from {}, 64-bit mode (relift-cpu-x86-gen kat-avx64)\n",
+        recs.len(),
+        crate::runner_cpu()
     );
     let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
     let at = |s: &[u8], o: usize| {
@@ -203,7 +250,7 @@ pub fn run(
         x.copy_from_slice(&s[o..o + 16]);
         u128::from_le_bytes(x)
     };
-    for (i, (code, regs, flags, xmm, ymmh, mem)) in recs.iter().enumerate() {
+    for (i, (code, regs, flags, mx_in, xmm, ymmh, mem)) in recs.iter().enumerate() {
         let o = &out.stdout[i * rec..(i + 1) * rec];
         let q = |k: usize| {
             let mut x = [0u8; 8];
@@ -222,7 +269,7 @@ pub fn run(
         }
         let _ = write!(
             text,
-            "{flags:x} 1f80 {} {} {} ->",
+            "{flags:x} {mx_in:x} {} {} {} ->",
             list(xmm),
             list(ymmh),
             hex(mem)

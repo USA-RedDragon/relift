@@ -176,7 +176,14 @@ fn vx_at(p: P, op: u8, reg: u8, addr: u32, n: usize, out: &mut Vec<Form>) {
 }
 
 /// The classes.
-pub const CLASSES: &[&str] = &["avx-int", "avx-move", "avx-mask"];
+pub const CLASSES: &[&str] = &[
+    "avx-int",
+    "avx-move",
+    "avx-mask",
+    "avx-fma",
+    "sse42-str",
+    "x87-env",
+];
 
 /// The forms of class `class`.
 pub fn forms(class: &str) -> Option<Vec<Form>> {
@@ -368,9 +375,165 @@ pub fn forms(class: &str) -> Option<Vec<Form>> {
                 }
             }
         }
+        "avx-fma" => {
+            for w in both {
+                for op in (0x96u8..=0x9F).chain(0xA6..=0xAF).chain(0xB6..=0xBF) {
+                    let scalar = op & 1 == 1 && op & 0x0F >= 9;
+                    for l in both {
+                        if scalar && l {
+                            continue;
+                        }
+                        vx(P(2, 1, w, l, 3), op, 2, 0, Rm::Both, &mut f);
+                    }
+                }
+            }
+        }
+        "sse42-str" => {
+            for _ in 0..16 {
+                for op in 0x60u8..=0x63 {
+                    legacy(&[0x66, 0x0F, 0x3A], op, 2, 1, &mut f);
+                    vx(P(3, 1, false, false, 0), op, 2, 1, Rm::Both, &mut f);
+                }
+            }
+        }
+        "x87-env" => {
+            for pre in [&[][..], &[0x66][..]] {
+                let mut b = pre.to_vec();
+                b.extend_from_slice(&[0xD9, (6 << 3) | 5]);
+                b.extend_from_slice(&OPERAND.to_le_bytes());
+                f.push(Form { bytes: b, imm: 0 });
+            }
+        }
         _ => return None,
     }
     Some(f)
+}
+
+/// The register and memory forms of the legacy-encoded opcode `op` after
+/// `pre` (mandatory prefix and escape bytes), as [`vx`] makes VEX ones.
+fn legacy(pre: &[u8], op: u8, reg: u8, imm: usize, out: &mut Vec<Form>) {
+    for m in [1u8, 6] {
+        let mut b = pre.to_vec();
+        b.push(op);
+        b.push(0xC0 | (reg << 3) | m);
+        out.push(Form { bytes: b, imm });
+    }
+    let mut b = pre.to_vec();
+    b.push(op);
+    b.push((reg << 3) | 5);
+    b.extend_from_slice(&OPERAND.to_le_bytes());
+    out.push(Form { bytes: b, imm });
+}
+
+/// The MXCSR values the FP classes start from: every rounding mode, DAZ
+/// and FTZ, all exceptions masked, some with flags already set.
+pub const MXCSRS: [u32; 10] = [
+    0x1F80, 0x3F80, 0x5F80, 0x7F80, 0x1FC0, 0x9F80, 0x9FC0, 0xFFC0, 0x1FA1, 0xDF80,
+];
+
+const SPECIAL32: [u32; 18] = [
+    0,
+    0x8000_0000,
+    0x3F80_0000,
+    0xBF80_0000,
+    0x7F80_0000,
+    0xFF80_0000,
+    0x7FC0_0001,
+    0xFFC0_0002,
+    0x7F80_0003,
+    0xFF80_0004,
+    1,
+    0x8000_0001,
+    0x007F_FFFF,
+    0x0080_0000,
+    0x7F7F_FFFF,
+    0x3380_0000,
+    0x0C00_0000,
+    0x3F80_0001,
+];
+
+const SPECIAL64: [u64; 18] = [
+    0,
+    0x8000_0000_0000_0000,
+    0x3FF0_0000_0000_0000,
+    0xBFF0_0000_0000_0000,
+    0x7FF0_0000_0000_0000,
+    0xFFF0_0000_0000_0000,
+    0x7FF8_0000_0000_0001,
+    0xFFF8_0000_0000_0002,
+    0x7FF0_0000_0000_0003,
+    0xFFF0_0000_0000_0004,
+    1,
+    0x8000_0000_0000_0001,
+    0x000F_FFFF_FFFF_FFFF,
+    0x0010_0000_0000_0000,
+    0x7FEF_FFFF_FFFF_FFFF,
+    0x3CA0_0000_0000_0000,
+    0x0180_0000_0000_0000,
+    0x3FF0_0000_0000_0001,
+];
+
+/// A vector of floating-point lanes for the FMA forms: four singles or two
+/// doubles, each a special value (zeros, infinities, NaNs, denormals, the
+/// edges of the range and of rounding), a value near 1 or tiny ones, or
+/// random bits.
+pub fn fp_vec(r: &mut dyn FnMut() -> u64) -> u128 {
+    let mut v = 0u128;
+    if r() % 2 == 0 {
+        for k in 0..4 {
+            let x = r();
+            let e = match x % 6 {
+                0 | 1 => SPECIAL32[(x >> 8) as usize % SPECIAL32.len()],
+                2 => 0x3F00_0000 | ((x >> 16) as u32 & 0x80FF_FFFF),
+                3 => (x >> 16) as u32 & 0x80FF_FFFF,
+                _ => (x >> 24) as u32,
+            };
+            v |= u128::from(e) << (32 * k);
+        }
+    } else {
+        for k in 0..2 {
+            let x = r();
+            let e = match x % 6 {
+                0 | 1 => SPECIAL64[(x >> 8) as usize % SPECIAL64.len()],
+                2 => 0x3FE0_0000_0000_0000 | (r() & 0x801F_FFFF_FFFF_FFFF),
+                3 => r() & 0x801F_FFFF_FFFF_FFFF,
+                _ => r(),
+            };
+            v |= u128::from(e) << (64 * k);
+        }
+    }
+    v
+}
+
+/// A string operand for the string compares: bytes or words from a small
+/// alphabet so elements match, with zeros that end implicit strings.
+pub fn str_vec(r: &mut dyn FnMut() -> u64) -> u128 {
+    const ALPHA: [u8; 8] = [0, b'a', b'b', b'c', b'z', 0x80, 0xFF, b'a'];
+    let mut v = 0u128;
+    let zero_odds = 4 + r() % 28;
+    for k in 0..16 {
+        let x = r();
+        let b = if x % zero_odds == 0 {
+            0
+        } else if x % 5 == 0 {
+            (x >> 8) as u8
+        } else {
+            ALPHA[(x >> 16) as usize % ALPHA.len()]
+        };
+        v |= u128::from(b) << (8 * k);
+    }
+    v
+}
+
+/// An explicit string length (EAX or EDX): small, negative, or past 16.
+pub fn str_len(r: &mut dyn FnMut() -> u64) -> u32 {
+    let x = r();
+    match x % 6 {
+        0 => 0x8000_0000,
+        1 => (x >> 8) as u32,
+        2 => (-((x >> 8) as i32 % 20)) as u32,
+        _ => (x >> 8) as u32 % 20,
+    }
 }
 
 /// The machine state a record gives and the runner gives back.
@@ -499,6 +662,31 @@ pub fn run(
             let mut mem = [0u8; MEM];
             for b in &mut mem {
                 *b = rng.byte();
+            }
+            match class {
+                "avx-fma" => {
+                    let mut nx = || rng.next();
+                    for k in 0..8 {
+                        fx.xmm[k] = fp_vec(&mut nx);
+                        fx.ymmh[k] = fp_vec(&mut nx);
+                    }
+                    for c in mem.chunks_mut(16) {
+                        c.copy_from_slice(&fp_vec(&mut nx).to_le_bytes());
+                    }
+                    fx.mxcsr = MXCSRS[(nx() % MXCSRS.len() as u64) as usize];
+                }
+                "sse42-str" => {
+                    let mut nx = || rng.next();
+                    for k in 0..8 {
+                        fx.xmm[k] = str_vec(&mut nx);
+                    }
+                    for c in mem.chunks_mut(16) {
+                        c.copy_from_slice(&str_vec(&mut nx).to_le_bytes());
+                    }
+                    regs[0] = str_len(&mut nx);
+                    regs[2] = str_len(&mut nx);
+                }
+                _ => {}
             }
             let mut c16 = [0u8; 16];
             c16[..code.len()].copy_from_slice(&code);

@@ -350,6 +350,58 @@ rl_u128 rl_x86_f64_round(rl_u128 a, rl_u128 imm, rl_u128 ctl)
     return pack(r.v, x86_flags(softfloat_exceptionFlags));
 }
 
+/**
+ * @brief The FMA3 operations, one rounding of a*b+c with the product and
+ * the addend negated as `neg` says (bit 0 the addend, bit 1 the product),
+ * by flipping the signs of a and c (SoftFloat's subC drops the addend's
+ * negation when the product is zero). A NaN operand gives the first NaN of a, b and c quieted, unnegated, as
+ * the model passes the operands in that order for every 132/213/231 form;
+ * a NaN addend alone wins over an invalid product (infinity times zero),
+ * invalid only when it signals.
+ */
+static rl_u128 fma32(rl_u128 a, rl_u128 b, rl_u128 c, rl_u128 ctl, unsigned neg)
+{
+    uint32_t mx = (uint32_t)ctl;
+    bool de = false;
+    uint32_t x = in32((uint32_t)a, mx, &de), y = in32((uint32_t)b, mx, &de), z = in32((uint32_t)c, mx, &de);
+    sse_begin(mx);
+    bool nan = is_nan32(x) || is_nan32(y) || is_nan32(z);
+    if (!nan) {
+        x ^= (neg & 2u) ? 0x80000000u : 0u;
+        z ^= (neg & 1u) ? 0x80000000u : 0u;
+    }
+    if (nan && !is_nan32(x) && !is_nan32(y))
+        return pack(z | 0x00400000u, is_snan32(z) ? FL_IE : 0u);
+    float32_t r = softfloat_mulAddF32(x, y, z, 0);
+    return out32(r.v, mx, de && !nan);
+}
+
+static rl_u128 fma64(rl_u128 a, rl_u128 b, rl_u128 c, rl_u128 ctl, unsigned neg)
+{
+    uint32_t mx = (uint32_t)ctl;
+    bool de = false;
+    uint64_t x = in64((uint64_t)a, mx, &de), y = in64((uint64_t)b, mx, &de), z = in64((uint64_t)c, mx, &de);
+    sse_begin(mx);
+    bool nan = is_nan64(x) || is_nan64(y) || is_nan64(z);
+    if (!nan) {
+        x ^= (neg & 2u) ? UINT64_C(0x8000000000000000) : 0u;
+        z ^= (neg & 1u) ? UINT64_C(0x8000000000000000) : 0u;
+    }
+    if (nan && !is_nan64(x) && !is_nan64(y))
+        return pack(z | UINT64_C(0x0008000000000000), is_snan64(z) ? FL_IE : 0u);
+    float64_t r = softfloat_mulAddF64(x, y, z, 0);
+    return out64(r.v, mx, de && !nan);
+}
+
+rl_u128 rl_x86_f32_fmadd(rl_u128 a, rl_u128 b, rl_u128 c, rl_u128 ctl) { return fma32(a, b, c, ctl, 0); }
+rl_u128 rl_x86_f32_fmsub(rl_u128 a, rl_u128 b, rl_u128 c, rl_u128 ctl) { return fma32(a, b, c, ctl, 1); }
+rl_u128 rl_x86_f32_fnmadd(rl_u128 a, rl_u128 b, rl_u128 c, rl_u128 ctl) { return fma32(a, b, c, ctl, 2); }
+rl_u128 rl_x86_f32_fnmsub(rl_u128 a, rl_u128 b, rl_u128 c, rl_u128 ctl) { return fma32(a, b, c, ctl, 3); }
+rl_u128 rl_x86_f64_fmadd(rl_u128 a, rl_u128 b, rl_u128 c, rl_u128 ctl) { return fma64(a, b, c, ctl, 0); }
+rl_u128 rl_x86_f64_fmsub(rl_u128 a, rl_u128 b, rl_u128 c, rl_u128 ctl) { return fma64(a, b, c, ctl, 1); }
+rl_u128 rl_x86_f64_fnmadd(rl_u128 a, rl_u128 b, rl_u128 c, rl_u128 ctl) { return fma64(a, b, c, ctl, 2); }
+rl_u128 rl_x86_f64_fnmsub(rl_u128 a, rl_u128 b, rl_u128 c, rl_u128 ctl) { return fma64(a, b, c, ctl, 3); }
+
 /* x87: the operands and results are 80-bit values in the low bits (bits 63
  * to 0 the significand with its explicit integer bit, 78 to 64 the
  * exponent, 79 the sign); the control word gives the rounding (RC) and, for

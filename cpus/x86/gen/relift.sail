@@ -550,7 +550,6 @@ function __f80_log2_10() = x87_const(0x4000D49A784BCD1B8AFE, false)
 function __f80_log10_2() = x87_const(0x3FFD9A209A84FBCFF798, true)
 function __f80_ln_2() = x87_const(0x3FFEB17217F7D1CF79AB, true)
 
-
 // The tag word as FSTENV and FSAVE store it, with the widths written out.
 function x87_tag_word() = {
   var tw : word = x87_tw;
@@ -760,3 +759,190 @@ $relift patch dispatch_2byte_gpr RM_mem(m) => v(m) = CR0[15..0], ==> RM_mem(m) =
 $relift patch dispatch_2byte_gpr var new_cr0 = CR0; ==> let old_cr0 : qword = relift_cr0();\n              var new_cr0 = old_cr0;
 $relift patch dispatch_2byte_gpr new_cr0[0] = msw[0] | CR0[0]; ==> new_cr0[0] = msw[0] | old_cr0[0];
 $relift patch dispatch_2byte_gpr CR0 = new_cr0; ==> if relift_system() then {\n                let _ : qword = relift_sys(2, zeros(64), new_cr0);\n                ()\n              } else CR0 = new_cr0;
+
+val relift_pcmp_core : (xmmword, range(0, 16), xmmword, range(0, 16), byte, range(0, 15)) -> (bits(16), bit, bit, bit, bit)
+function relift_pcmp_core(a, la, b, lb, imm8, ub) = {
+  var bool_res : bits(256) = zeros();
+  foreach (j from 0 to 15) {
+    foreach (i from 0 to 15) {
+      if i <= ub & j <= ub then {
+        let elem_bits = if ub == 7 then 16 else 8;
+        let a_lo = i * elem_bits;
+        let b_lo = j * elem_bits;
+        let eq : bit = if ub == 7
+          then is_eq(a[(a_lo + 15) .. a_lo], b[(b_lo + 15) .. b_lo])
+          else is_eq(a[(a_lo + 7) .. a_lo], b[(b_lo + 7) .. b_lo]);
+        bool_res[j * 16 + i] = eq
+      }
+    }
+  };
+
+  var int_res1 : bits(16) = zeros();
+  match imm8[3..2] {
+    0b00 => {
+      let va : bits(16) = ~(0xFFFF << la);
+      let vb : bits(16) = ~(0xFFFF << lb);
+      foreach (j from 0 to 15) {
+        if j <= ub then {
+          var any_match : bit = bitzero;
+          foreach (i from 0 to 15) {
+            if i <= ub then {
+              let valid : bit = va[i] & vb[j];
+              any_match = any_match | (bool_res[j * 16 + i] & valid)
+            }
+          };
+          int_res1[j] = any_match
+        }
+      }
+    },
+    0b01 => {
+      let va : bits(16) = ~(0xFFFF << la);
+      let vb : bits(16) = ~(0xFFFF << lb);
+      foreach (j from 0 to 15) {
+        if j <= ub then {
+          var in_range : bit = bitzero;
+          foreach (i_half from 0 to 7) {
+            let i = i_half * 2;
+            if i + 1 <= ub then {
+              let elem_bits = if ub == 7 then 16 else 8;
+              let a_lo_lo = i * elem_bits;
+              let a_hi_lo = (i + 1) * elem_bits;
+              let b_lo = j * elem_bits;
+              let ge_lo : bit = if ub == 7 then {
+                let bw : word = b[(b_lo + 15) .. b_lo];
+                let aw : word = a[(a_lo_lo + 15) .. a_lo_lo];
+                blend(~(is_gt_u(aw, bw)), ~(is_gt(aw, bw)), imm8[1])
+              } else {
+                let bb : byte = b[(b_lo + 7) .. b_lo];
+                let ab : byte = a[(a_lo_lo + 7) .. a_lo_lo];
+                blend(~(is_gt_u(ab, bb)), ~(is_gt(ab, bb)), imm8[1])
+              };
+              let le_hi : bit = if ub == 7 then {
+                let bw : word = b[(b_lo + 15) .. b_lo];
+                let aw : word = a[(a_hi_lo + 15) .. a_hi_lo];
+                blend(~(is_gt_u(bw, aw)), ~(is_gt(bw, aw)), imm8[1])
+              } else {
+                let bb : byte = b[(b_lo + 7) .. b_lo];
+                let ab : byte = a[(a_hi_lo + 7) .. a_hi_lo];
+                blend(~(is_gt_u(bb, ab)), ~(is_gt(bb, ab)), imm8[1])
+              };
+              let valid : bit = va[i] & va[i + 1] & vb[j];
+              in_range = in_range | (ge_lo & le_hi & valid)
+            }
+          };
+          int_res1[j] = in_range
+        }
+      }
+    },
+    0b10 => {
+      let va : bits(16) = ~(0xFFFF << la);
+      let vb : bits(16) = ~(0xFFFF << lb);
+      foreach (i from 0 to 15) {
+        if i <= ub then
+          int_res1[i] = (bool_res[i * 16 + i] & va[i] & vb[i]) | (~(va[i]) & ~(vb[i]))
+      }
+    },
+    0b11 => {
+      let va : bits(16) = ~(0xFFFF << la);
+      let vb : bits(16) = ~(0xFFFF << lb);
+      foreach (j from 0 to 15) {
+        if j <= ub then {
+          var all_match : bit = bitone;
+          foreach (k_off from 0 to 15) {
+            let k = j + k_off;
+            if k_off <= ub & k <= ub then
+              all_match = all_match & (~(va[k_off]) | (bool_res[k * 16 + k_off] & vb[k]))
+          };
+          int_res1[j] = all_match
+        }
+      }
+    },
+  };
+
+  if ub == 7 then int_res1 = int_res1 & 0x00FF;
+
+  let ub_mask : bits(16) = if ub == 7 then 0x00FF else 0xFFFF;
+  let int_res2 : bits(16) = match imm8[5..4] {
+    0b00 => int_res1,
+    0b01 => int_res1 ^ ub_mask,
+    0b10 => int_res1,
+    0b11 => {
+      let vb : bits(16) = ~(0xFFFF << lb);
+      int_res1 ^ (vb & ub_mask)
+    },
+  };
+
+  let cf : bit = is_nonzero(int_res2);
+  let ub1 : bits(5) = to_bits(5, ub + 1);
+  let zf : bit = is_gt_u(ub1, to_bits(5, lb));
+  let sf : bit = is_gt_u(ub1, to_bits(5, la));
+  let of : bit = int_res2[0];
+
+  (int_res2, cf, zf, sf, of)
+}
+
+val relift_pcmp_mask : (bits(16), range(0, 15), bit) -> xmmword
+function relift_pcmp_mask(r, ub, expand) = {
+  if expand == bitone then {
+    var m : xmmword = zeros();
+    foreach (i from 0 to 15) {
+      if i <= ub then {
+        if ub == 7 then
+          m[(i * 16 + 15) .. (i * 16)] = if r[i] == bitone then 0xFFFF else 0x0000
+        else
+          m[(i * 8 + 7) .. (i * 8)] = if r[i] == bitone then 0xFF else 0x00
+      }
+    };
+    m
+  } else {
+    zero_extend(r)
+  }
+}
+
+val relift_pcmp : (bool, xmmword, dword, xmmword, dword, byte) -> (xmmword, dword, bit, bit, bit, bit)
+function relift_pcmp(implicit, a, raw_la, b, raw_lb, imm8) = {
+  if imm8[0] == bitone then {
+    let la = if implicit then pcmp_implicit_len(a, 7) else pcmp_clamp_len(raw_la, 8);
+    let lb = if implicit then pcmp_implicit_len(b, 7) else pcmp_clamp_len(raw_lb, 8);
+    let (r, cf, zf, sf, of) = relift_pcmp_core(a, la, b, lb, imm8, 7);
+    (relift_pcmp_mask(r, 7, imm8[6]), to_bits(32, pcmp_bit_index(r, 7, imm8[6])), cf, zf, sf, of)
+  } else {
+    let la = if implicit then pcmp_implicit_len(a, 15) else pcmp_clamp_len(raw_la, 16);
+    let lb = if implicit then pcmp_implicit_len(b, 15) else pcmp_clamp_len(raw_lb, 16);
+    let (r, cf, zf, sf, of) = relift_pcmp_core(a, la, b, lb, imm8, 15);
+    (relift_pcmp_mask(r, 15, imm8[6]), to_bits(32, pcmp_bit_index(r, 15, imm8[6])), cf, zf, sf, of)
+  }
+}
+
+val relift_pcmpestrm : (xmmword, dword, xmmword, dword, byte) -> (xmmword, bit, bit, bit, bit)
+function relift_pcmpestrm(a, la, b, lb, imm8) = {
+  let (m, _, cf, zf, sf, of) = relift_pcmp(false, a, la, b, lb, imm8);
+  (m, cf, zf, sf, of)
+}
+
+val relift_pcmpestri : (xmmword, dword, xmmword, dword, byte) -> (dword, bit, bit, bit, bit)
+function relift_pcmpestri(a, la, b, lb, imm8) = {
+  let (_, x, cf, zf, sf, of) = relift_pcmp(false, a, la, b, lb, imm8);
+  (x, cf, zf, sf, of)
+}
+
+val relift_pcmpistrm : (xmmword, xmmword, byte) -> (xmmword, bit, bit, bit, bit)
+function relift_pcmpistrm(a, b, imm8) = {
+  let (m, _, cf, zf, sf, of) = relift_pcmp(true, a, zeros(), b, zeros(), imm8);
+  (m, cf, zf, sf, of)
+}
+
+val relift_pcmpistri : (xmmword, xmmword, byte) -> (dword, bit, bit, bit, bit)
+function relift_pcmpistri(a, b, imm8) = {
+  let (_, x, cf, zf, sf, of) = relift_pcmp(true, a, zeros(), b, zeros(), imm8);
+  (x, cf, zf, sf, of)
+}
+$relift patch dispatch_3byte_3a_sse_int = pcmpestrm(read_simd(xreg), ==> = relift_pcmpestrm(read_simd(xreg),
+$relift patch dispatch_3byte_3a_sse_int = pcmpestri(read_simd(xreg), ==> = relift_pcmpestri(read_simd(xreg),
+$relift patch dispatch_3byte_3a_sse_int = pcmpistrm(read_simd(xreg), ==> = relift_pcmpistrm(read_simd(xreg),
+$relift patch dispatch_3byte_3a_sse_int = pcmpistri(read_simd(xreg), ==> = relift_pcmpistri(read_simd(xreg),
+$relift patch dispatch_vex_0f3a let la = if op >= 98 then pcmp_implicit_len(a, ub) else pcmp_clamp_len(v(RAX), ub + 1); ==> let raw_la : dword = if op >= 98 then zeros() else v(RAX);
+$relift patch dispatch_vex_0f3a let lb = if op >= 98 then pcmp_implicit_len(b, ub) else pcmp_clamp_len(v(RDX), ub + 1); ==> let raw_lb : dword = if op >= 98 then zeros() else v(RDX);
+$relift patch dispatch_vex_0f3a let (int_res2, cf, zf, sf, of) = pcmpxstrx_core(a, la, b, lb, imm); ==> let (mask, idx, cf, zf, sf, of) = relift_pcmp(op >= 98, a, raw_la, b, raw_lb, imm);
+$relift patch dispatch_vex_0f3a then write_simd(128, 0, pcmp_expand_mask(int_res2, ub, imm[6])) ==> then write_simd(128, 0, mask)
+$relift patch dispatch_vex_0f3a else v(RCX) = to_bits(32, pcmp_bit_index(int_res2, ub, imm[6])); ==> else v(RCX) = idx;

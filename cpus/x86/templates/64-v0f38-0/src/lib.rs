@@ -30,7 +30,7 @@ pub fn OpV0f3800(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h710(
+            xh::h796(
                 b,
                 st,
                 w,
@@ -54,7 +54,7 @@ pub fn OpV0f3800(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h708(
+            xh::h794(
                 b,
                 st,
                 w,
@@ -68,7 +68,7 @@ pub fn OpV0f3800(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[199, 200],
             );
             tab::run(b, st, &mut v, &T0);
-            xh::h74(
+            xh::h102(
                 b,
                 st,
                 &mut v,
@@ -90,7 +90,7 @@ pub fn OpV0f3800(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     429, 430, 431, 432, 433, 434,
                 ],
             );
-            xh::h546(
+            xh::h614(
                 b,
                 st,
                 &mut v,
@@ -100,7 +100,7 @@ pub fn OpV0f3800(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     462, 463, 464,
                 ],
             );
-            xh::h1312(
+            xh::h1441(
                 b,
                 st,
                 &mut v,
@@ -114,7 +114,7 @@ pub fn OpV0f3800(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h711(
+            xh::h797(
                 b,
                 st,
                 w,
@@ -139,7 +139,7 @@ pub fn OpV0f3800(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1276(
+            xh::h1403(
                 b,
                 st,
                 w,
@@ -151,7 +151,7 @@ pub fn OpV0f3800(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 197, 199],
             );
             tab::run(b, st, &mut v, &T1);
-            xh::h74(
+            xh::h102(
                 b,
                 st,
                 &mut v,
@@ -173,7 +173,7 @@ pub fn OpV0f3800(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     425, 426, 427, 428, 429, 430,
                 ],
             );
-            xh::h546(
+            xh::h614(
                 b,
                 st,
                 &mut v,
@@ -183,7 +183,7 @@ pub fn OpV0f3800(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     458, 459, 460,
                 ],
             );
-            xh::h1312(
+            xh::h1441(
                 b,
                 st,
                 &mut v,
@@ -197,7 +197,7 @@ pub fn OpV0f3800(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h712(
+            xh::h798(
                 b,
                 st,
                 w,
@@ -225,7 +225,7 @@ pub fn OpV0f3800(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[184] = (w >> 11) & 0x7;
             s_u128[185] = (s_u128[10] << 3) | s_u128[184];
             s_i128[186] = s_u128[185] as i128;
-            xh::h709(
+            xh::h795(
                 b,
                 st,
                 &mut s_i128,
@@ -237,7 +237,7 @@ pub fn OpV0f3800(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h33(
+            xh::h59(
                 b,
                 st,
                 &mut v,
@@ -277,7 +277,7 @@ pub fn OpV0f3800(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     714, 715, 716, 717,
                 ],
             );
-            xh::h1012(
+            xh::h1121(
                 b,
                 st,
                 &mut v,
@@ -292,7 +292,7 @@ pub fn OpV0f3800(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h713(
+            xh::h799(
                 b,
                 st,
                 w,
@@ -317,7 +317,7 @@ pub fn OpV0f3800(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1256(
+            xh::h1380(
                 b,
                 st,
                 w,
@@ -329,7 +329,7 @@ pub fn OpV0f3800(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 196, 197],
             );
             v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
-            xh::h33(
+            xh::h59(
                 b,
                 st,
                 &mut v,
@@ -369,7 +369,7 @@ pub fn OpV0f3800(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     707, 708, 709, 710,
                 ],
             );
-            xh::h1012(
+            xh::h1121(
                 b,
                 st,
                 &mut v,
@@ -402,7 +402,7 @@ pub fn OpV0f3801(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h710(
+            xh::h796(
                 b,
                 st,
                 w,
@@ -426,7 +426,7 @@ pub fn OpV0f3801(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h708(
+            xh::h794(
                 b,
                 st,
                 w,
@@ -439,7 +439,7 @@ pub fn OpV0f3801(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h387(
+            xh::h433(
                 b,
                 st,
                 &mut v,
@@ -449,7 +449,7 @@ pub fn OpV0f3801(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247,
                 ],
             );
-            xh::h1494(
+            xh::h1624(
                 b,
                 st,
                 &mut v,
@@ -463,7 +463,7 @@ pub fn OpV0f3801(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h711(
+            xh::h797(
                 b,
                 st,
                 w,
@@ -488,7 +488,7 @@ pub fn OpV0f3801(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1532(
+            xh::h1664(
                 b,
                 st,
                 w,
@@ -500,7 +500,7 @@ pub fn OpV0f3801(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195],
             );
             v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
-            xh::h387(
+            xh::h433(
                 b,
                 st,
                 &mut v,
@@ -510,7 +510,7 @@ pub fn OpV0f3801(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243,
                 ],
             );
-            xh::h1494(
+            xh::h1624(
                 b,
                 st,
                 &mut v,
@@ -524,7 +524,7 @@ pub fn OpV0f3801(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h712(
+            xh::h798(
                 b,
                 st,
                 w,
@@ -552,7 +552,7 @@ pub fn OpV0f3801(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[184] = (w >> 11) & 0x7;
             s_u128[185] = (s_u128[10] << 3) | s_u128[184];
             s_i128[186] = s_u128[185] as i128;
-            xh::h709(
+            xh::h795(
                 b,
                 st,
                 &mut s_i128,
@@ -564,7 +564,7 @@ pub fn OpV0f3801(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h232(
+            xh::h264(
                 b,
                 st,
                 &mut v,
@@ -583,7 +583,7 @@ pub fn OpV0f3801(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h713(
+            xh::h799(
                 b,
                 st,
                 w,
@@ -608,7 +608,7 @@ pub fn OpV0f3801(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1256(
+            xh::h1380(
                 b,
                 st,
                 w,
@@ -620,7 +620,7 @@ pub fn OpV0f3801(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 196, 197],
             );
             v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
-            xh::h232(
+            xh::h264(
                 b,
                 st,
                 &mut v,
@@ -657,7 +657,7 @@ pub fn OpV0f3802(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h710(
+            xh::h796(
                 b,
                 st,
                 w,
@@ -681,7 +681,7 @@ pub fn OpV0f3802(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h708(
+            xh::h794(
                 b,
                 st,
                 w,
@@ -695,7 +695,7 @@ pub fn OpV0f3802(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[199, 200],
             );
             tab::run(b, st, &mut v, &T4);
-            xh::h770(
+            xh::h870(
                 b,
                 st,
                 &mut v,
@@ -704,7 +704,7 @@ pub fn OpV0f3802(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     219, 220, 221, 222, 223, 224,
                 ],
             );
-            xh::h1756(
+            xh::h1908(
                 b,
                 st,
                 &mut v,
@@ -715,7 +715,7 @@ pub fn OpV0f3802(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h711(
+            xh::h797(
                 b,
                 st,
                 w,
@@ -740,7 +740,7 @@ pub fn OpV0f3802(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1276(
+            xh::h1403(
                 b,
                 st,
                 w,
@@ -752,7 +752,7 @@ pub fn OpV0f3802(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 197, 199],
             );
             v[200] = b.bin(BinOp::LShr, v[195], v[199]);
-            xh::h770(
+            xh::h870(
                 b,
                 st,
                 &mut v,
@@ -761,7 +761,7 @@ pub fn OpV0f3802(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     215, 216, 217, 218, 219, 220,
                 ],
             );
-            xh::h1756(
+            xh::h1908(
                 b,
                 st,
                 &mut v,
@@ -772,7 +772,7 @@ pub fn OpV0f3802(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h712(
+            xh::h798(
                 b,
                 st,
                 w,
@@ -800,7 +800,7 @@ pub fn OpV0f3802(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[184] = (w >> 11) & 0x7;
             s_u128[185] = (s_u128[10] << 3) | s_u128[184];
             s_i128[186] = s_u128[185] as i128;
-            xh::h709(
+            xh::h795(
                 b,
                 st,
                 &mut s_i128,
@@ -812,7 +812,7 @@ pub fn OpV0f3802(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h681(
+            xh::h750(
                 b,
                 st,
                 &mut v,
@@ -822,7 +822,7 @@ pub fn OpV0f3802(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     235,
                 ],
             );
-            xh::h1221(
+            xh::h1344(
                 b,
                 st,
                 &mut v,
@@ -835,7 +835,7 @@ pub fn OpV0f3802(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h713(
+            xh::h799(
                 b,
                 st,
                 w,
@@ -860,7 +860,7 @@ pub fn OpV0f3802(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1256(
+            xh::h1380(
                 b,
                 st,
                 w,
@@ -872,7 +872,7 @@ pub fn OpV0f3802(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 196, 197],
             );
             v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
-            xh::h681(
+            xh::h750(
                 b,
                 st,
                 &mut v,
@@ -882,7 +882,7 @@ pub fn OpV0f3802(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     228,
                 ],
             );
-            xh::h1221(
+            xh::h1344(
                 b,
                 st,
                 &mut v,
@@ -913,7 +913,7 @@ pub fn OpV0f3803(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h710(
+            xh::h796(
                 b,
                 st,
                 w,
@@ -937,7 +937,7 @@ pub fn OpV0f3803(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h708(
+            xh::h794(
                 b,
                 st,
                 w,
@@ -950,7 +950,7 @@ pub fn OpV0f3803(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h154(
+            xh::h183(
                 b,
                 st,
                 &mut v,
@@ -972,7 +972,7 @@ pub fn OpV0f3803(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h711(
+            xh::h797(
                 b,
                 st,
                 w,
@@ -997,7 +997,7 @@ pub fn OpV0f3803(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1532(
+            xh::h1664(
                 b,
                 st,
                 w,
@@ -1009,7 +1009,7 @@ pub fn OpV0f3803(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195],
             );
             v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
-            xh::h154(
+            xh::h183(
                 b,
                 st,
                 &mut v,
@@ -1031,7 +1031,7 @@ pub fn OpV0f3803(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h712(
+            xh::h798(
                 b,
                 st,
                 w,
@@ -1059,7 +1059,7 @@ pub fn OpV0f3803(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[184] = (w >> 11) & 0x7;
             s_u128[185] = (s_u128[10] << 3) | s_u128[184];
             s_i128[186] = s_u128[185] as i128;
-            xh::h709(
+            xh::h795(
                 b,
                 st,
                 &mut s_i128,
@@ -1071,7 +1071,7 @@ pub fn OpV0f3803(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h97(
+            xh::h125(
                 b,
                 st,
                 &mut v,
@@ -1093,7 +1093,7 @@ pub fn OpV0f3803(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     426, 427, 428, 429, 430, 431, 432, 433,
                 ],
             );
-            xh::h492(
+            xh::h554(
                 b,
                 st,
                 &mut v,
@@ -1105,7 +1105,7 @@ pub fn OpV0f3803(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 ],
             );
             tab::run(b, st, &mut v, &T5);
-            xh::h1099(
+            xh::h1204(
                 b,
                 st,
                 &mut v,
@@ -1120,7 +1120,7 @@ pub fn OpV0f3803(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h713(
+            xh::h799(
                 b,
                 st,
                 w,
@@ -1145,7 +1145,7 @@ pub fn OpV0f3803(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1256(
+            xh::h1380(
                 b,
                 st,
                 w,
@@ -1157,7 +1157,7 @@ pub fn OpV0f3803(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 196, 197],
             );
             v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
-            xh::h97(
+            xh::h125(
                 b,
                 st,
                 &mut v,
@@ -1179,7 +1179,7 @@ pub fn OpV0f3803(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     419, 420, 421, 422, 423, 424, 425, 426,
                 ],
             );
-            xh::h492(
+            xh::h554(
                 b,
                 st,
                 &mut v,
@@ -1191,7 +1191,7 @@ pub fn OpV0f3803(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 ],
             );
             tab::run(b, st, &mut v, &T6);
-            xh::h1099(
+            xh::h1204(
                 b,
                 st,
                 &mut v,
@@ -1224,7 +1224,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h710(
+            xh::h796(
                 b,
                 st,
                 w,
@@ -1248,7 +1248,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h708(
+            xh::h794(
                 b,
                 st,
                 w,
@@ -1261,7 +1261,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h75(
+            xh::h103(
                 b,
                 st,
                 &mut v,
@@ -1283,7 +1283,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     425, 426, 427, 428, 429, 430,
                 ],
             );
-            xh::h547(
+            xh::h615(
                 b,
                 st,
                 &mut v,
@@ -1293,7 +1293,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     457, 458, 459, 460,
                 ],
             );
-            xh::h1313(
+            xh::h1442(
                 b,
                 st,
                 &mut v,
@@ -1307,7 +1307,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h711(
+            xh::h797(
                 b,
                 st,
                 w,
@@ -1332,7 +1332,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1532(
+            xh::h1664(
                 b,
                 st,
                 w,
@@ -1344,7 +1344,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195],
             );
             v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
-            xh::h75(
+            xh::h103(
                 b,
                 st,
                 &mut v,
@@ -1366,7 +1366,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     421, 422, 423, 424, 425, 426,
                 ],
             );
-            xh::h547(
+            xh::h615(
                 b,
                 st,
                 &mut v,
@@ -1376,7 +1376,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     453, 454, 455, 456,
                 ],
             );
-            xh::h1313(
+            xh::h1442(
                 b,
                 st,
                 &mut v,
@@ -1390,7 +1390,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h712(
+            xh::h798(
                 b,
                 st,
                 w,
@@ -1418,7 +1418,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[184] = (w >> 11) & 0x7;
             s_u128[185] = (s_u128[10] << 3) | s_u128[184];
             s_i128[186] = s_u128[185] as i128;
-            xh::h709(
+            xh::h795(
                 b,
                 st,
                 &mut s_i128,
@@ -1430,7 +1430,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h55(
+            xh::h82(
                 b,
                 st,
                 &mut v,
@@ -1459,7 +1459,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     538, 539, 540, 541, 542, 543, 544, 545,
                 ],
             );
-            xh::h233(
+            xh::h265(
                 b,
                 st,
                 &mut v,
@@ -1473,7 +1473,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     636, 637, 638, 639, 640, 641, 642, 643, 644, 645,
                 ],
             );
-            xh::h682(
+            xh::h751(
                 b,
                 st,
                 &mut v,
@@ -1484,7 +1484,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 ],
             );
             v[676] = b.concat(v[584], v[675]);
-            xh::h1725(
+            xh::h1873(
                 b,
                 st,
                 &mut v,
@@ -1495,7 +1495,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h713(
+            xh::h799(
                 b,
                 st,
                 w,
@@ -1520,7 +1520,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1256(
+            xh::h1380(
                 b,
                 st,
                 w,
@@ -1532,7 +1532,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 196, 197],
             );
             v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
-            xh::h55(
+            xh::h82(
                 b,
                 st,
                 &mut v,
@@ -1561,7 +1561,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     531, 532, 533, 534, 535, 536, 537, 538,
                 ],
             );
-            xh::h233(
+            xh::h265(
                 b,
                 st,
                 &mut v,
@@ -1575,7 +1575,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     629, 630, 631, 632, 633, 634, 635, 636, 637, 638,
                 ],
             );
-            xh::h682(
+            xh::h751(
                 b,
                 st,
                 &mut v,
@@ -1586,7 +1586,7 @@ pub fn OpV0f3804(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 ],
             );
             v[669] = b.concat(v[577], v[668]);
-            xh::h1725(
+            xh::h1873(
                 b,
                 st,
                 &mut v,
@@ -1615,7 +1615,7 @@ pub fn OpV0f3805(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h710(
+            xh::h796(
                 b,
                 st,
                 w,
@@ -1639,7 +1639,7 @@ pub fn OpV0f3805(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h708(
+            xh::h794(
                 b,
                 st,
                 w,
@@ -1652,7 +1652,7 @@ pub fn OpV0f3805(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h388(
+            xh::h434(
                 b,
                 st,
                 &mut v,
@@ -1662,7 +1662,7 @@ pub fn OpV0f3805(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247,
                 ],
             );
-            xh::h1495(
+            xh::h1625(
                 b,
                 st,
                 &mut v,
@@ -1676,7 +1676,7 @@ pub fn OpV0f3805(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h711(
+            xh::h797(
                 b,
                 st,
                 w,
@@ -1701,7 +1701,7 @@ pub fn OpV0f3805(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1532(
+            xh::h1664(
                 b,
                 st,
                 w,
@@ -1713,7 +1713,7 @@ pub fn OpV0f3805(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195],
             );
             v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
-            xh::h388(
+            xh::h434(
                 b,
                 st,
                 &mut v,
@@ -1723,7 +1723,7 @@ pub fn OpV0f3805(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243,
                 ],
             );
-            xh::h1495(
+            xh::h1625(
                 b,
                 st,
                 &mut v,
@@ -1737,7 +1737,7 @@ pub fn OpV0f3805(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h712(
+            xh::h798(
                 b,
                 st,
                 w,
@@ -1765,7 +1765,7 @@ pub fn OpV0f3805(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[184] = (w >> 11) & 0x7;
             s_u128[185] = (s_u128[10] << 3) | s_u128[184];
             s_i128[186] = s_u128[185] as i128;
-            xh::h709(
+            xh::h795(
                 b,
                 st,
                 &mut s_i128,
@@ -1777,7 +1777,7 @@ pub fn OpV0f3805(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h234(
+            xh::h266(
                 b,
                 st,
                 &mut v,
@@ -1796,7 +1796,7 @@ pub fn OpV0f3805(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h713(
+            xh::h799(
                 b,
                 st,
                 w,
@@ -1821,7 +1821,7 @@ pub fn OpV0f3805(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1256(
+            xh::h1380(
                 b,
                 st,
                 w,
@@ -1833,7 +1833,7 @@ pub fn OpV0f3805(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 196, 197],
             );
             v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
-            xh::h234(
+            xh::h266(
                 b,
                 st,
                 &mut v,
@@ -1870,7 +1870,7 @@ pub fn OpV0f3806(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h710(
+            xh::h796(
                 b,
                 st,
                 w,
@@ -1894,7 +1894,7 @@ pub fn OpV0f3806(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h708(
+            xh::h794(
                 b,
                 st,
                 w,
@@ -1908,7 +1908,7 @@ pub fn OpV0f3806(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[199, 200],
             );
             tab::run(b, st, &mut v, &T4);
-            xh::h772(
+            xh::h872(
                 b,
                 st,
                 &mut v,
@@ -1917,7 +1917,7 @@ pub fn OpV0f3806(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     219, 220, 221, 222, 223, 224,
                 ],
             );
-            xh::h1756(
+            xh::h1908(
                 b,
                 st,
                 &mut v,
@@ -1928,7 +1928,7 @@ pub fn OpV0f3806(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h711(
+            xh::h797(
                 b,
                 st,
                 w,
@@ -1953,7 +1953,7 @@ pub fn OpV0f3806(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1276(
+            xh::h1403(
                 b,
                 st,
                 w,
@@ -1965,7 +1965,7 @@ pub fn OpV0f3806(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 197, 199],
             );
             v[200] = b.bin(BinOp::LShr, v[195], v[199]);
-            xh::h772(
+            xh::h872(
                 b,
                 st,
                 &mut v,
@@ -1974,7 +1974,7 @@ pub fn OpV0f3806(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     215, 216, 217, 218, 219, 220,
                 ],
             );
-            xh::h1756(
+            xh::h1908(
                 b,
                 st,
                 &mut v,
@@ -1985,7 +1985,7 @@ pub fn OpV0f3806(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h712(
+            xh::h798(
                 b,
                 st,
                 w,
@@ -2013,7 +2013,7 @@ pub fn OpV0f3806(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[184] = (w >> 11) & 0x7;
             s_u128[185] = (s_u128[10] << 3) | s_u128[184];
             s_i128[186] = s_u128[185] as i128;
-            xh::h709(
+            xh::h795(
                 b,
                 st,
                 &mut s_i128,
@@ -2025,7 +2025,7 @@ pub fn OpV0f3806(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h683(
+            xh::h752(
                 b,
                 st,
                 &mut v,
@@ -2035,7 +2035,7 @@ pub fn OpV0f3806(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     235,
                 ],
             );
-            xh::h1222(
+            xh::h1345(
                 b,
                 st,
                 &mut v,
@@ -2048,7 +2048,7 @@ pub fn OpV0f3806(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h713(
+            xh::h799(
                 b,
                 st,
                 w,
@@ -2073,7 +2073,7 @@ pub fn OpV0f3806(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1256(
+            xh::h1380(
                 b,
                 st,
                 w,
@@ -2085,7 +2085,7 @@ pub fn OpV0f3806(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 196, 197],
             );
             v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
-            xh::h683(
+            xh::h752(
                 b,
                 st,
                 &mut v,
@@ -2095,7 +2095,7 @@ pub fn OpV0f3806(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     228,
                 ],
             );
-            xh::h1222(
+            xh::h1345(
                 b,
                 st,
                 &mut v,
@@ -2126,7 +2126,7 @@ pub fn OpV0f3807(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h710(
+            xh::h796(
                 b,
                 st,
                 w,
@@ -2150,7 +2150,7 @@ pub fn OpV0f3807(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h708(
+            xh::h794(
                 b,
                 st,
                 w,
@@ -2163,7 +2163,7 @@ pub fn OpV0f3807(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h155(
+            xh::h184(
                 b,
                 st,
                 &mut v,
@@ -2185,7 +2185,7 @@ pub fn OpV0f3807(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h711(
+            xh::h797(
                 b,
                 st,
                 w,
@@ -2210,7 +2210,7 @@ pub fn OpV0f3807(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1532(
+            xh::h1664(
                 b,
                 st,
                 w,
@@ -2222,7 +2222,7 @@ pub fn OpV0f3807(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195],
             );
             v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
-            xh::h155(
+            xh::h184(
                 b,
                 st,
                 &mut v,
@@ -2244,7 +2244,7 @@ pub fn OpV0f3807(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h712(
+            xh::h798(
                 b,
                 st,
                 w,
@@ -2272,7 +2272,7 @@ pub fn OpV0f3807(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[184] = (w >> 11) & 0x7;
             s_u128[185] = (s_u128[10] << 3) | s_u128[184];
             s_i128[186] = s_u128[185] as i128;
-            xh::h709(
+            xh::h795(
                 b,
                 st,
                 &mut s_i128,
@@ -2284,7 +2284,7 @@ pub fn OpV0f3807(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h98(
+            xh::h126(
                 b,
                 st,
                 &mut v,
@@ -2306,7 +2306,7 @@ pub fn OpV0f3807(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     426, 427, 428, 429, 430, 431, 432, 433,
                 ],
             );
-            xh::h493(
+            xh::h555(
                 b,
                 st,
                 &mut v,
@@ -2318,7 +2318,7 @@ pub fn OpV0f3807(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 ],
             );
             tab::run(b, st, &mut v, &T7);
-            xh::h1099(
+            xh::h1204(
                 b,
                 st,
                 &mut v,
@@ -2333,7 +2333,7 @@ pub fn OpV0f3807(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h713(
+            xh::h799(
                 b,
                 st,
                 w,
@@ -2358,7 +2358,7 @@ pub fn OpV0f3807(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1256(
+            xh::h1380(
                 b,
                 st,
                 w,
@@ -2370,7 +2370,7 @@ pub fn OpV0f3807(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 196, 197],
             );
             v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
-            xh::h98(
+            xh::h126(
                 b,
                 st,
                 &mut v,
@@ -2392,7 +2392,7 @@ pub fn OpV0f3807(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     419, 420, 421, 422, 423, 424, 425, 426,
                 ],
             );
-            xh::h493(
+            xh::h555(
                 b,
                 st,
                 &mut v,
@@ -2404,7 +2404,7 @@ pub fn OpV0f3807(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 ],
             );
             tab::run(b, st, &mut v, &T8);
-            xh::h1099(
+            xh::h1204(
                 b,
                 st,
                 &mut v,
@@ -2437,7 +2437,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h710(
+            xh::h796(
                 b,
                 st,
                 w,
@@ -2461,7 +2461,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h708(
+            xh::h794(
                 b,
                 st,
                 w,
@@ -2474,7 +2474,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h76(
+            xh::h104(
                 b,
                 st,
                 &mut v,
@@ -2496,7 +2496,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     425, 426, 427, 428, 429, 430,
                 ],
             );
-            xh::h389(
+            xh::h435(
                 b,
                 st,
                 &mut v,
@@ -2507,7 +2507,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     475,
                 ],
             );
-            xh::h1223(
+            xh::h1346(
                 b,
                 st,
                 &mut v,
@@ -2520,7 +2520,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h711(
+            xh::h797(
                 b,
                 st,
                 w,
@@ -2545,7 +2545,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1532(
+            xh::h1664(
                 b,
                 st,
                 w,
@@ -2557,7 +2557,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195],
             );
             v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
-            xh::h76(
+            xh::h104(
                 b,
                 st,
                 &mut v,
@@ -2579,7 +2579,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     421, 422, 423, 424, 425, 426,
                 ],
             );
-            xh::h389(
+            xh::h435(
                 b,
                 st,
                 &mut v,
@@ -2590,7 +2590,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     471,
                 ],
             );
-            xh::h1223(
+            xh::h1346(
                 b,
                 st,
                 &mut v,
@@ -2603,7 +2603,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h712(
+            xh::h798(
                 b,
                 st,
                 w,
@@ -2631,7 +2631,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[184] = (w >> 11) & 0x7;
             s_u128[185] = (s_u128[10] << 3) | s_u128[184];
             s_i128[186] = s_u128[185] as i128;
-            xh::h709(
+            xh::h795(
                 b,
                 st,
                 &mut s_i128,
@@ -2643,7 +2643,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h56(
+            xh::h83(
                 b,
                 st,
                 &mut v,
@@ -2672,7 +2672,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     538, 539, 540, 541, 542, 543, 544, 545,
                 ],
             );
-            xh::h235(
+            xh::h267(
                 b,
                 st,
                 &mut v,
@@ -2686,7 +2686,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     636, 637, 638, 639, 640, 641, 642, 450, 435, 643, 465, 644, 480, 645, 495,
                 ],
             );
-            xh::h1271(
+            xh::h1398(
                 b,
                 st,
                 &mut v,
@@ -2701,7 +2701,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h713(
+            xh::h799(
                 b,
                 st,
                 w,
@@ -2726,7 +2726,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1256(
+            xh::h1380(
                 b,
                 st,
                 w,
@@ -2738,7 +2738,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 196, 197],
             );
             v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
-            xh::h56(
+            xh::h83(
                 b,
                 st,
                 &mut v,
@@ -2767,7 +2767,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     531, 532, 533, 534, 535, 536, 537, 538,
                 ],
             );
-            xh::h235(
+            xh::h267(
                 b,
                 st,
                 &mut v,
@@ -2781,7 +2781,7 @@ pub fn OpV0f3808(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     629, 630, 631, 632, 633, 634, 635, 443, 428, 636, 458, 637, 473, 638, 488,
                 ],
             );
-            xh::h1271(
+            xh::h1398(
                 b,
                 st,
                 &mut v,
@@ -2814,7 +2814,7 @@ pub fn OpV0f3809(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h710(
+            xh::h796(
                 b,
                 st,
                 w,
@@ -2838,7 +2838,7 @@ pub fn OpV0f3809(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h708(
+            xh::h794(
                 b,
                 st,
                 w,
@@ -2851,7 +2851,7 @@ pub fn OpV0f3809(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h176(
+            xh::h206(
                 b,
                 st,
                 &mut v,
@@ -2865,7 +2865,7 @@ pub fn OpV0f3809(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     297, 298, 299, 300, 301, 302,
                 ],
             );
-            xh::h548(
+            xh::h616(
                 b,
                 st,
                 &mut v,
@@ -2875,7 +2875,7 @@ pub fn OpV0f3809(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     330, 331, 332,
                 ],
             );
-            xh::h1314(
+            xh::h1443(
                 b,
                 st,
                 &mut v,
@@ -2889,7 +2889,7 @@ pub fn OpV0f3809(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h711(
+            xh::h797(
                 b,
                 st,
                 w,
@@ -2914,7 +2914,7 @@ pub fn OpV0f3809(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1532(
+            xh::h1664(
                 b,
                 st,
                 w,
@@ -2926,7 +2926,7 @@ pub fn OpV0f3809(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195],
             );
             v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
-            xh::h176(
+            xh::h206(
                 b,
                 st,
                 &mut v,
@@ -2940,7 +2940,7 @@ pub fn OpV0f3809(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     293, 294, 295, 296, 297, 298,
                 ],
             );
-            xh::h548(
+            xh::h616(
                 b,
                 st,
                 &mut v,
@@ -2950,7 +2950,7 @@ pub fn OpV0f3809(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     326, 327, 328,
                 ],
             );
-            xh::h1314(
+            xh::h1443(
                 b,
                 st,
                 &mut v,
@@ -2964,7 +2964,7 @@ pub fn OpV0f3809(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h712(
+            xh::h798(
                 b,
                 st,
                 w,
@@ -2992,7 +2992,7 @@ pub fn OpV0f3809(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[184] = (w >> 11) & 0x7;
             s_u128[185] = (s_u128[10] << 3) | s_u128[184];
             s_i128[186] = s_u128[185] as i128;
-            xh::h709(
+            xh::h795(
                 b,
                 st,
                 &mut s_i128,
@@ -3004,7 +3004,7 @@ pub fn OpV0f3809(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h156(
+            xh::h185(
                 b,
                 st,
                 &mut v,
@@ -3021,7 +3021,7 @@ pub fn OpV0f3809(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357,
                 ],
             );
-            xh::h331(
+            xh::h363(
                 b,
                 st,
                 &mut v,
@@ -3039,7 +3039,7 @@ pub fn OpV0f3809(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h713(
+            xh::h799(
                 b,
                 st,
                 w,
@@ -3064,7 +3064,7 @@ pub fn OpV0f3809(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1256(
+            xh::h1380(
                 b,
                 st,
                 w,
@@ -3076,7 +3076,7 @@ pub fn OpV0f3809(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 196, 197],
             );
             v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
-            xh::h156(
+            xh::h185(
                 b,
                 st,
                 &mut v,
@@ -3093,7 +3093,7 @@ pub fn OpV0f3809(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350,
                 ],
             );
-            xh::h331(
+            xh::h363(
                 b,
                 st,
                 &mut v,
@@ -3129,7 +3129,7 @@ pub fn OpV0f380A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h710(
+            xh::h796(
                 b,
                 st,
                 w,
@@ -3153,7 +3153,7 @@ pub fn OpV0f380A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h708(
+            xh::h794(
                 b,
                 st,
                 w,
@@ -3166,7 +3166,7 @@ pub fn OpV0f380A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h259(
+            xh::h291(
                 b,
                 st,
                 &mut v,
@@ -3184,7 +3184,7 @@ pub fn OpV0f380A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h711(
+            xh::h797(
                 b,
                 st,
                 w,
@@ -3209,7 +3209,7 @@ pub fn OpV0f380A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1532(
+            xh::h1664(
                 b,
                 st,
                 w,
@@ -3221,7 +3221,7 @@ pub fn OpV0f380A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195],
             );
             v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
-            xh::h259(
+            xh::h291(
                 b,
                 st,
                 &mut v,
@@ -3239,7 +3239,7 @@ pub fn OpV0f380A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h712(
+            xh::h798(
                 b,
                 st,
                 w,
@@ -3267,7 +3267,7 @@ pub fn OpV0f380A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[184] = (w >> 11) & 0x7;
             s_u128[185] = (s_u128[10] << 3) | s_u128[184];
             s_i128[186] = s_u128[185] as i128;
-            xh::h709(
+            xh::h795(
                 b,
                 st,
                 &mut s_i128,
@@ -3279,7 +3279,7 @@ pub fn OpV0f380A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h236(
+            xh::h268(
                 b,
                 st,
                 &mut v,
@@ -3299,7 +3299,7 @@ pub fn OpV0f380A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h713(
+            xh::h799(
                 b,
                 st,
                 w,
@@ -3324,7 +3324,7 @@ pub fn OpV0f380A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1256(
+            xh::h1380(
                 b,
                 st,
                 w,
@@ -3336,7 +3336,7 @@ pub fn OpV0f380A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 196, 197],
             );
             v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
-            xh::h236(
+            xh::h268(
                 b,
                 st,
                 &mut v,
@@ -3374,7 +3374,7 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h710(
+            xh::h796(
                 b,
                 st,
                 w,
@@ -3398,7 +3398,7 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h708(
+            xh::h794(
                 b,
                 st,
                 w,
@@ -3411,7 +3411,7 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h77(
+            xh::h105(
                 b,
                 st,
                 &mut v,
@@ -3433,7 +3433,7 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     425, 426, 427, 428, 429, 430,
                 ],
             );
-            xh::h390(
+            xh::h436(
                 b,
                 st,
                 &mut v,
@@ -3444,7 +3444,7 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     474, 475,
                 ],
             );
-            xh::h1013(
+            xh::h1122(
                 b,
                 st,
                 &mut v,
@@ -3458,7 +3458,7 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h711(
+            xh::h797(
                 b,
                 st,
                 w,
@@ -3483,7 +3483,7 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1532(
+            xh::h1664(
                 b,
                 st,
                 w,
@@ -3495,7 +3495,7 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195],
             );
             v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
-            xh::h77(
+            xh::h105(
                 b,
                 st,
                 &mut v,
@@ -3517,7 +3517,7 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     421, 422, 423, 424, 425, 426,
                 ],
             );
-            xh::h390(
+            xh::h436(
                 b,
                 st,
                 &mut v,
@@ -3528,7 +3528,7 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     470, 471,
                 ],
             );
-            xh::h1013(
+            xh::h1122(
                 b,
                 st,
                 &mut v,
@@ -3542,7 +3542,7 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h712(
+            xh::h798(
                 b,
                 st,
                 w,
@@ -3570,7 +3570,7 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[184] = (w >> 11) & 0x7;
             s_u128[185] = (s_u128[10] << 3) | s_u128[184];
             s_i128[186] = s_u128[185] as i128;
-            xh::h709(
+            xh::h795(
                 b,
                 st,
                 &mut s_i128,
@@ -3582,7 +3582,7 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h34(
+            xh::h60(
                 b,
                 st,
                 &mut v,
@@ -3622,7 +3622,7 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     714, 715, 716, 717,
                 ],
             );
-            xh::h1496(
+            xh::h1626(
                 b,
                 st,
                 &mut v,
@@ -3637,7 +3637,7 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h713(
+            xh::h799(
                 b,
                 st,
                 w,
@@ -3662,7 +3662,7 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1256(
+            xh::h1380(
                 b,
                 st,
                 w,
@@ -3674,7 +3674,7 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 196, 197],
             );
             v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
-            xh::h34(
+            xh::h60(
                 b,
                 st,
                 &mut v,
@@ -3714,7 +3714,7 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     707, 708, 709, 710,
                 ],
             );
-            xh::h1496(
+            xh::h1626(
                 b,
                 st,
                 &mut v,
@@ -3726,6 +3726,574 @@ pub fn OpV0f380B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             v[721] = b.concat(v[713], v[720]);
             st.set(b, regs::xmm((s_i128[186]) as u32), v[480], None);
             st.set(b, regs::ymmh((s_i128[186]) as u32), v[721], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `OpV0f380C`.
+///
+/// Split on the word bits `0x0200c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn OpV0f380C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 1024];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 256];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 256];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 256];
+    const ENC: Encoding = Encoding::OpV0f380C;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0200c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            xh::h843(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 37, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used_op(1);
+            s_u128[184] = (w >> 11) & 0x7;
+            s_u128[185] = (s_u128[10] << 3) | s_u128[184];
+            s_i128[186] = s_u128[185] as i128;
+            xh::h795(
+                b,
+                st,
+                &mut s_i128,
+                &[187, 13],
+                &mut v,
+                &[
+                    188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 202, 203, 204, 205,
+                ],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h364(
+                b,
+                st,
+                &mut v,
+                &[
+                    206, 202, 207, 214, 215, 216, 217, 229, 230, 231, 232, 233, 189, 234, 235, 236,
+                    237, 238, 239, 240, 190, 241, 242, 243, 244, 245, 246, 253, 254, 255, 256, 268,
+                    269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284,
+                    285, 292, 293, 294, 295, 307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317,
+                    318, 319, 320, 321, 322, 323, 324,
+                ],
+            );
+            xh::h1123(
+                b,
+                st,
+                &mut v,
+                &[
+                    325, 324, 332, 333, 334, 335, 347, 348, 349, 350, 351, 189, 352, 353, 354, 355,
+                    356, 357, 358, 190, 359, 360, 361,
+                ],
+            );
+            tab::run(b, st, &mut v, &T11);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[364], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[365], None);
+            Ok(())
+        }
+        0x0000c000 => {
+            xh::h844(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 37, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1380(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195, 196, 197],
+            );
+            xh::h364(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 197, 200, 207, 208, 209, 210, 222, 223, 224, 225, 226, 195, 227, 228, 229,
+                    230, 231, 232, 233, 196, 234, 235, 236, 237, 238, 239, 246, 247, 248, 249, 261,
+                    262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277,
+                    278, 285, 286, 287, 288, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310,
+                    311, 312, 313, 314, 315, 316, 317,
+                ],
+            );
+            xh::h1123(
+                b,
+                st,
+                &mut v,
+                &[
+                    318, 317, 325, 326, 327, 328, 340, 341, 342, 343, 344, 195, 345, 346, 347, 348,
+                    349, 350, 351, 196, 352, 353, 354,
+                ],
+            );
+            tab::run(b, st, &mut v, &T12);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[357], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[358], None);
+            Ok(())
+        }
+        0x02000000 | 0x02004000 | 0x02008000 => {
+            xh::h845(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 37, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used_op(1);
+            s_u128[184] = (w >> 11) & 0x7;
+            s_u128[185] = (s_u128[10] << 3) | s_u128[184];
+            s_i128[186] = s_u128[185] as i128;
+            xh::h795(
+                b,
+                st,
+                &mut s_i128,
+                &[187, 13],
+                &mut v,
+                &[
+                    188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 202, 203, 204, 205,
+                ],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h186(
+                b,
+                st,
+                &mut v,
+                &[
+                    206, 202, 207, 214, 215, 216, 217, 229, 230, 231, 232, 233, 189, 234, 235, 236,
+                    237, 238, 239, 240, 190, 241, 242, 243, 244, 245, 246, 253, 254, 255, 256, 268,
+                    269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284,
+                    285, 292, 293, 294, 295, 307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317,
+                    318, 319, 320, 321, 322, 323, 324, 325, 332, 333, 334, 335, 347, 348, 349, 350,
+                    351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 205, 365,
+                    372, 373, 374, 375, 387, 388, 389, 390, 391, 392, 393, 394, 395, 396, 397, 398,
+                    399, 400, 401, 402, 403, 404, 405, 406, 407, 414, 415, 416, 417, 429, 430, 431,
+                    432, 433, 434, 435, 436, 437, 438, 439, 440, 441, 442, 443, 444, 445, 446, 447,
+                    448, 449, 456, 457, 458, 459, 471, 472, 473, 474, 475, 476,
+                ],
+            );
+            xh::h753(
+                b,
+                st,
+                &mut v,
+                &[
+                    477, 475, 476, 478, 479, 459, 480, 481, 482, 190, 483, 484, 485, 486, 487, 446,
+                    488, 489, 490, 205, 491, 498, 499, 500, 501, 513, 514, 515, 516, 517, 189, 518,
+                    519, 520, 521, 522, 523,
+                ],
+            );
+            xh::h1627(
+                b,
+                st,
+                &mut v,
+                &[
+                    524, 190, 521, 525, 523, 526, 527, 519, 528, 529, 488, 530, 489, 447, 531, 532,
+                    405,
+                ],
+                &mut s_i128,
+                &[186],
+            );
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[532], None);
+            Ok(())
+        }
+        0x0200c000 => {
+            xh::h846(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 37, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1380(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195, 196, 197],
+            );
+            v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
+            xh::h186(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 197, 200, 207, 208, 209, 210, 222, 223, 224, 225, 226, 195, 227, 228, 229,
+                    230, 231, 232, 233, 196, 234, 235, 236, 237, 238, 239, 246, 247, 248, 249, 261,
+                    262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277,
+                    278, 285, 286, 287, 288, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310,
+                    311, 312, 313, 314, 315, 316, 317, 318, 325, 326, 327, 328, 340, 341, 342, 343,
+                    344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 198, 358,
+                    365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391,
+                    392, 393, 394, 395, 396, 397, 398, 399, 400, 407, 408, 409, 410, 422, 423, 424,
+                    425, 426, 427, 428, 429, 430, 431, 432, 433, 434, 435, 436, 437, 438, 439, 440,
+                    441, 442, 449, 450, 451, 452, 464, 465, 466, 467, 468, 469,
+                ],
+            );
+            xh::h753(
+                b,
+                st,
+                &mut v,
+                &[
+                    470, 468, 469, 471, 472, 452, 473, 474, 475, 196, 476, 477, 478, 479, 480, 439,
+                    481, 482, 483, 198, 484, 491, 492, 493, 494, 506, 507, 508, 509, 510, 195, 511,
+                    512, 513, 514, 515, 516,
+                ],
+            );
+            xh::h1627(
+                b,
+                st,
+                &mut v,
+                &[
+                    517, 196, 514, 518, 516, 519, 520, 512, 521, 522, 481, 523, 482, 440, 524, 525,
+                    398,
+                ],
+                &mut s_i128,
+                &[186],
+            );
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[525], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `OpV0f380D`.
+///
+/// Split on the word bits `0x0200c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn OpV0f380D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 256];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 256];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 256];
+    const ENC: Encoding = Encoding::OpV0f380D;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0200c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            xh::h843(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 38, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h365(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10],
+                &mut s_i128,
+                &[186, 187, 13],
+                &mut v,
+                &[
+                    188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 202, 203, 204, 205, 206,
+                    207, 214, 215, 216, 217, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239,
+                    240, 241, 242, 243, 244, 245, 246, 253, 254, 255, 256, 268, 269, 270, 271, 272,
+                    273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283,
+                ],
+                &mut s_bool,
+                &[199, 200],
+            );
+            tab::run(b, st, &mut v, &T13);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[284], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[285], None);
+            Ok(())
+        }
+        0x0000c000 => {
+            xh::h844(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 38, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1380(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195, 196, 197],
+            );
+            xh::h754(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 197, 200, 207, 208, 209, 210, 222, 223, 224, 225, 226, 195, 227, 228, 229,
+                    230, 231, 232, 233, 196, 234, 235, 236, 237, 238, 239, 246, 247, 248, 249, 261,
+                    262,
+                ],
+            );
+            xh::h1347(
+                b,
+                st,
+                &mut v,
+                &[
+                    263, 264, 262, 265, 195, 266, 267, 268, 269, 249, 270, 271, 272, 196, 273, 274,
+                    275, 276,
+                ],
+            );
+            tab::run(b, st, &mut v, &T14);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[277], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[278], None);
+            Ok(())
+        }
+        0x02000000 | 0x02004000 | 0x02008000 => {
+            xh::h845(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 38, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h365(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10],
+                &mut s_i128,
+                &[186, 187, 13],
+                &mut v,
+                &[
+                    188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 202, 203, 204, 205, 206,
+                    207, 214, 215, 216, 217, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239,
+                    240, 241, 242, 243, 244, 245, 246, 253, 254, 255, 256, 268, 269, 270, 271, 272,
+                    273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283,
+                ],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h556(
+                b,
+                st,
+                &mut v,
+                &[
+                    284, 205, 285, 292, 293, 294, 295, 307, 308, 309, 310, 311, 189, 312, 313, 314,
+                    315, 316, 317, 318, 190, 319, 320, 321, 322, 323, 324, 325, 283, 244, 326, 327,
+                    334, 335, 336, 337, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360,
+                    361, 362,
+                ],
+            );
+            tab::run(b, st, &mut v, &T15);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[325], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[366], None);
+            Ok(())
+        }
+        0x0200c000 => {
+            xh::h846(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 38, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1380(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195, 196, 197],
+            );
+            v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
+            xh::h754(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 197, 200, 207, 208, 209, 210, 222, 223, 224, 225, 226, 195, 227, 228, 229,
+                    230, 231, 232, 233, 196, 234, 235, 236, 237, 238, 239, 246, 247, 248, 249, 261,
+                    262,
+                ],
+            );
+            xh::h1347(
+                b,
+                st,
+                &mut v,
+                &[
+                    263, 264, 262, 265, 195, 266, 267, 268, 269, 249, 270, 271, 272, 196, 273, 274,
+                    275, 276,
+                ],
+            );
+            xh::h556(
+                b,
+                st,
+                &mut v,
+                &[
+                    277, 198, 278, 285, 286, 287, 288, 300, 301, 302, 303, 304, 195, 305, 306, 307,
+                    308, 309, 310, 311, 196, 312, 313, 314, 315, 316, 317, 318, 276, 237, 319, 320,
+                    327, 328, 329, 330, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353,
+                    354, 355,
+                ],
+            );
+            tab::run(b, st, &mut v, &T16);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[318], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[359], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -3747,7 +4315,7 @@ pub fn OpV0f380E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h738(
+            xh::h837(
                 b,
                 st,
                 w,
@@ -3764,7 +4332,7 @@ pub fn OpV0f380E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[166] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1730(
+            xh::h1879(
                 b,
                 st,
                 &mut s_i128,
@@ -3776,7 +4344,7 @@ pub fn OpV0f380E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[184] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h826(
+            xh::h929(
                 b,
                 st,
                 w,
@@ -3789,7 +4357,7 @@ pub fn OpV0f380E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[202, 203],
             );
-            xh::h494(
+            xh::h557(
                 b,
                 st,
                 &mut v,
@@ -3799,11 +4367,11 @@ pub fn OpV0f380E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     236, 237, 238, 239, 240, 241,
                 ],
             );
-            xh::h1320(b, st, &mut v, &[242, 239, 241, 243, 244, 245, 246]);
+            xh::h1449(b, st, &mut v, &[242, 239, 241, 243, 244, 245, 246]);
             Ok(())
         }
         0x0000c000 => {
-            xh::h739(
+            xh::h838(
                 b,
                 st,
                 w,
@@ -3821,7 +4389,7 @@ pub fn OpV0f380E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[166] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1730(
+            xh::h1879(
                 b,
                 st,
                 &mut s_i128,
@@ -3833,7 +4401,7 @@ pub fn OpV0f380E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[184] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1564(
+            xh::h1698(
                 b,
                 st,
                 w,
@@ -3845,7 +4413,7 @@ pub fn OpV0f380E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[198],
             );
             v[200] = st.get(b, regs::xmm((s_i128[197]) as u32));
-            xh::h494(
+            xh::h557(
                 b,
                 st,
                 &mut v,
@@ -3855,11 +4423,11 @@ pub fn OpV0f380E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     232, 233, 234, 235, 236, 237,
                 ],
             );
-            xh::h1320(b, st, &mut v, &[238, 235, 237, 239, 240, 241, 242]);
+            xh::h1449(b, st, &mut v, &[238, 235, 237, 239, 240, 241, 242]);
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h740(
+            xh::h839(
                 b,
                 st,
                 w,
@@ -3876,7 +4444,7 @@ pub fn OpV0f380E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[166] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1730(
+            xh::h1879(
                 b,
                 st,
                 &mut s_i128,
@@ -3892,7 +4460,7 @@ pub fn OpV0f380E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[187] = (w >> 11) & 0x7;
             s_u128[188] = (s_u128[10] << 3) | s_u128[187];
             s_i128[189] = s_u128[188] as i128;
-            xh::h709(
+            xh::h795(
                 b,
                 st,
                 &mut s_i128,
@@ -3904,7 +4472,7 @@ pub fn OpV0f380E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[202, 203],
             );
-            xh::h332(
+            xh::h366(
                 b,
                 st,
                 &mut v,
@@ -3915,7 +4483,7 @@ pub fn OpV0f380E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263,
                 ],
             );
-            xh::h684(
+            xh::h755(
                 b,
                 st,
                 &mut v,
@@ -3927,7 +4495,7 @@ pub fn OpV0f380E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h741(
+            xh::h840(
                 b,
                 st,
                 w,
@@ -3945,7 +4513,7 @@ pub fn OpV0f380E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[166] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1730(
+            xh::h1879(
                 b,
                 st,
                 &mut s_i128,
@@ -3957,7 +4525,7 @@ pub fn OpV0f380E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[184] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1497(
+            xh::h1628(
                 b,
                 st,
                 w,
@@ -3969,7 +4537,7 @@ pub fn OpV0f380E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[198, 199, 200],
             );
             v[201] = st.get(b, regs::ymmh((s_i128[197]) as u32));
-            xh::h332(
+            xh::h366(
                 b,
                 st,
                 &mut v,
@@ -3980,7 +4548,7 @@ pub fn OpV0f380E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256,
                 ],
             );
-            xh::h684(
+            xh::h755(
                 b,
                 st,
                 &mut v,
@@ -4010,7 +4578,7 @@ pub fn OpV0f380F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h738(
+            xh::h837(
                 b,
                 st,
                 w,
@@ -4027,7 +4595,7 @@ pub fn OpV0f380F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[166] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1730(
+            xh::h1879(
                 b,
                 st,
                 &mut s_i128,
@@ -4039,7 +4607,7 @@ pub fn OpV0f380F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[184] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h826(
+            xh::h929(
                 b,
                 st,
                 w,
@@ -4052,7 +4620,7 @@ pub fn OpV0f380F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[202, 203],
             );
-            xh::h685(
+            xh::h756(
                 b,
                 st,
                 &mut v,
@@ -4061,11 +4629,11 @@ pub fn OpV0f380F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     220, 221, 222, 223, 224, 225, 226, 227, 228,
                 ],
             );
-            tab::run(b, st, &mut v, &T11);
+            tab::run(b, st, &mut v, &T17);
             Ok(())
         }
         0x0000c000 => {
-            xh::h739(
+            xh::h838(
                 b,
                 st,
                 w,
@@ -4083,7 +4651,7 @@ pub fn OpV0f380F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[166] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1730(
+            xh::h1879(
                 b,
                 st,
                 &mut s_i128,
@@ -4095,7 +4663,7 @@ pub fn OpV0f380F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[184] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1564(
+            xh::h1698(
                 b,
                 st,
                 w,
@@ -4107,7 +4675,7 @@ pub fn OpV0f380F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[198],
             );
             v[200] = st.get(b, regs::xmm((s_i128[197]) as u32));
-            xh::h685(
+            xh::h756(
                 b,
                 st,
                 &mut v,
@@ -4116,11 +4684,11 @@ pub fn OpV0f380F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     216, 217, 218, 219, 220, 221, 222, 223, 224,
                 ],
             );
-            tab::run(b, st, &mut v, &T12);
+            tab::run(b, st, &mut v, &T18);
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h740(
+            xh::h839(
                 b,
                 st,
                 w,
@@ -4137,7 +4705,7 @@ pub fn OpV0f380F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[166] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1730(
+            xh::h1879(
                 b,
                 st,
                 &mut s_i128,
@@ -4153,7 +4721,7 @@ pub fn OpV0f380F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[187] = (w >> 11) & 0x7;
             s_u128[188] = (s_u128[10] << 3) | s_u128[187];
             s_i128[189] = s_u128[188] as i128;
-            xh::h709(
+            xh::h795(
                 b,
                 st,
                 &mut s_i128,
@@ -4165,7 +4733,7 @@ pub fn OpV0f380F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[202, 203],
             );
-            xh::h495(
+            xh::h558(
                 b,
                 st,
                 &mut v,
@@ -4175,12 +4743,12 @@ pub fn OpV0f380F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     237, 238, 239, 240, 241, 242, 243, 244,
                 ],
             );
-            tab::run(b, st, &mut v, &T13);
-            xh::h1320(b, st, &mut v, &[248, 245, 247, 249, 250, 251, 252]);
+            tab::run(b, st, &mut v, &T19);
+            xh::h1449(b, st, &mut v, &[248, 245, 247, 249, 250, 251, 252]);
             Ok(())
         }
         0x0200c000 => {
-            xh::h741(
+            xh::h840(
                 b,
                 st,
                 w,
@@ -4198,7 +4766,7 @@ pub fn OpV0f380F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[166] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1730(
+            xh::h1879(
                 b,
                 st,
                 &mut s_i128,
@@ -4210,7 +4778,7 @@ pub fn OpV0f380F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[184] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1497(
+            xh::h1628(
                 b,
                 st,
                 w,
@@ -4222,7 +4790,7 @@ pub fn OpV0f380F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[198, 199, 200],
             );
             v[201] = st.get(b, regs::ymmh((s_i128[197]) as u32));
-            xh::h495(
+            xh::h558(
                 b,
                 st,
                 &mut v,
@@ -4232,8 +4800,8 @@ pub fn OpV0f380F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     230, 231, 232, 233, 234, 235, 236, 237,
                 ],
             );
-            tab::run(b, st, &mut v, &T14);
-            xh::h1320(b, st, &mut v, &[241, 238, 240, 242, 243, 244, 245]);
+            tab::run(b, st, &mut v, &T20);
+            xh::h1449(b, st, &mut v, &[241, 238, 240, 242, 243, 244, 245]);
             Ok(())
         }
         _ => unreachable!(),
@@ -4295,7 +4863,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_bool[5] = (w & 0x40000) != 0;
             s_bool[7] = (w & 0x10000) != 0;
             s_u128[10] = (w >> 35) & 0x1;
-            xh::h1224(
+            xh::h1348(
                 b,
                 st,
                 w,
@@ -4307,7 +4875,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[148],
             );
             s_i128[165] = if s_bool[161] { (2i128) } else { (0i128) };
-            xh::h1717(
+            xh::h1865(
                 b,
                 st,
                 &mut s_i128,
@@ -4320,7 +4888,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[171] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1718(
+            xh::h1866(
                 b,
                 st,
                 &mut s_i128,
@@ -4331,7 +4899,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[188] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1007(
+            xh::h1116(
                 b,
                 st,
                 w,
@@ -4349,7 +4917,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             } else {
                 b.konst(Width::new(128), 0)
             };
-            xh::h35(
+            xh::h61(
                 b,
                 st,
                 &mut v,
@@ -4389,7 +4957,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     721,
                 ],
             );
-            xh::h57(
+            xh::h84(
                 b,
                 st,
                 &mut v,
@@ -4419,7 +4987,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     1052, 1053, 1054, 1055, 1056, 1057, 1058, 1059, 1060, 1061,
                 ],
             );
-            xh::h237(
+            xh::h269(
                 b,
                 st,
                 &mut v,
@@ -4435,7 +5003,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     1158, 1159, 1160, 1161,
                 ],
             );
-            xh::h686(
+            xh::h757(
                 b,
                 st,
                 &mut v,
@@ -4445,7 +5013,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     1184, 1185, 1186, 1187, 1188, 1189, 1090, 1092, 1190, 1098, 1191,
                 ],
             );
-            xh::h1498(
+            xh::h1629(
                 b,
                 st,
                 &mut v,
@@ -4462,7 +5030,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 st.set(b, regs::ymmh((s_i128[193]) as u32), v[1200], None);
             }
             s_bool[1201] = !s_bool[13];
-            xh::h1052(
+            xh::h1156(
                 b,
                 st,
                 &mut v,
@@ -4477,7 +5045,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             } else {
                 b.konst(Width::new(128), 0)
             };
-            xh::h58(
+            xh::h85(
                 b,
                 st,
                 &mut v,
@@ -4511,7 +5079,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     1553, 1554, 1555,
                 ],
             );
-            xh::h157(
+            xh::h187(
                 b,
                 st,
                 &mut v,
@@ -4531,7 +5099,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     1702, 1703, 1704, 1705, 1706, 1707,
                 ],
             );
-            xh::h1225(
+            xh::h1349(
                 b,
                 st,
                 &mut v,
@@ -4554,7 +5122,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_bool[7] = (w & 0x10000) != 0;
             s_u128[10] = (w >> 35) & 0x1;
             s_u128[12] = (w >> 33) & 0x1;
-            xh::h1224(
+            xh::h1348(
                 b,
                 st,
                 w,
@@ -4566,7 +5134,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[148],
             );
             s_i128[165] = if s_bool[161] { (2i128) } else { (0i128) };
-            xh::h1713(
+            xh::h1861(
                 b,
                 st,
                 &mut s_i128,
@@ -4579,7 +5147,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[171] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1718(
+            xh::h1866(
                 b,
                 st,
                 &mut s_i128,
@@ -4590,7 +5158,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[188] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1535(
+            xh::h1667(
                 b,
                 st,
                 w,
@@ -4601,7 +5169,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut v,
                 &[202],
             );
-            xh::h35(
+            xh::h61(
                 b,
                 st,
                 &mut v,
@@ -4641,7 +5209,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     715,
                 ],
             );
-            xh::h57(
+            xh::h84(
                 b,
                 st,
                 &mut v,
@@ -4671,7 +5239,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     1047, 1048, 1049, 1050, 1051, 1052, 1053, 1054, 1055,
                 ],
             );
-            xh::h237(
+            xh::h269(
                 b,
                 st,
                 &mut v,
@@ -4687,7 +5255,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     1152, 1153, 1154, 1155,
                 ],
             );
-            xh::h686(
+            xh::h757(
                 b,
                 st,
                 &mut v,
@@ -4697,7 +5265,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     1178, 1179, 1180, 1181, 1182, 1183, 1084, 1086, 1184, 1092, 1185,
                 ],
             );
-            xh::h1498(
+            xh::h1629(
                 b,
                 st,
                 &mut v,
@@ -4715,7 +5283,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             }
             s_bool[1195] = !s_bool[13];
             v[1196] = st.get(b, regs::xmm((s_i128[201]) as u32));
-            xh::h58(
+            xh::h85(
                 b,
                 st,
                 &mut v,
@@ -4749,7 +5317,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     1535, 1536, 1537,
                 ],
             );
-            xh::h157(
+            xh::h187(
                 b,
                 st,
                 &mut v,
@@ -4769,7 +5337,7 @@ pub fn OpV0f3813(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     1684, 1685, 1686, 1687, 1688, 1689,
                 ],
             );
-            xh::h1225(
+            xh::h1349(
                 b,
                 st,
                 &mut v,
@@ -4829,7 +5397,7 @@ pub fn OpV0f3816(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0000c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h747(
+            xh::h850(
                 b,
                 st,
                 w,
@@ -4864,7 +5432,7 @@ pub fn OpV0f3816(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[192] = (w >> 11) & 0x7;
             s_u128[193] = (s_u128[10] << 3) | s_u128[192];
             s_i128[194] = s_u128[193] as i128;
-            xh::h709(
+            xh::h795(
                 b,
                 st,
                 &mut s_i128,
@@ -4876,7 +5444,7 @@ pub fn OpV0f3816(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[207, 208],
             );
-            xh::h114(
+            xh::h143(
                 b,
                 st,
                 &mut v,
@@ -4893,7 +5461,7 @@ pub fn OpV0f3816(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 407,
                 ],
             );
-            xh::h797(
+            xh::h898(
                 b,
                 st,
                 &mut v,
@@ -4902,7 +5470,7 @@ pub fn OpV0f3816(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     210, 421, 422, 423, 424, 425, 426, 213, 427,
                 ],
             );
-            xh::h1576(
+            xh::h1710(
                 b,
                 st,
                 &mut v,
@@ -4916,7 +5484,7 @@ pub fn OpV0f3816(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h748(
+            xh::h851(
                 b,
                 st,
                 w,
@@ -4927,7 +5495,7 @@ pub fn OpV0f3816(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_i128,
                 &[14, 23, 24, 25, 155, 159, 160, 165],
             );
-            xh::h1713(
+            xh::h1861(
                 b,
                 st,
                 &mut s_i128,
@@ -4952,7 +5520,7 @@ pub fn OpV0f3816(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[189] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1256(
+            xh::h1380(
                 b,
                 st,
                 w,
@@ -4964,7 +5532,7 @@ pub fn OpV0f3816(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[203, 204, 205],
             );
             v[206] = st.get(b, regs::ymmh((s_i128[202]) as u32));
-            xh::h114(
+            xh::h143(
                 b,
                 st,
                 &mut v,
@@ -4981,7 +5549,7 @@ pub fn OpV0f3816(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     383, 384, 385, 386, 387, 388, 389, 390, 391, 392, 393, 400,
                 ],
             );
-            xh::h797(
+            xh::h898(
                 b,
                 st,
                 &mut v,
@@ -4990,7 +5558,7 @@ pub fn OpV0f3816(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     205, 414, 415, 416, 417, 418, 419, 206, 420,
                 ],
             );
-            xh::h1576(
+            xh::h1710(
                 b,
                 st,
                 &mut v,
@@ -5023,7 +5591,7 @@ pub fn OpV0f3817(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h717(
+            xh::h811(
                 b,
                 st,
                 w,
@@ -5040,7 +5608,7 @@ pub fn OpV0f3817(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[166] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1718(
+            xh::h1866(
                 b,
                 st,
                 &mut s_i128,
@@ -5051,7 +5619,7 @@ pub fn OpV0f3817(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h826(
+            xh::h929(
                 b,
                 st,
                 w,
@@ -5064,7 +5632,7 @@ pub fn OpV0f3817(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[201, 202],
             );
-            xh::h1226(
+            xh::h1350(
                 b,
                 st,
                 &mut v,
@@ -5072,11 +5640,11 @@ pub fn OpV0f3817(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     205, 191, 204, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215,
                 ],
             );
-            tab::run(b, st, &mut v, &T15);
+            tab::run(b, st, &mut v, &T21);
             Ok(())
         }
         0x0000c000 => {
-            xh::h718(
+            xh::h812(
                 b,
                 st,
                 w,
@@ -5094,7 +5662,7 @@ pub fn OpV0f3817(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[166] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1718(
+            xh::h1866(
                 b,
                 st,
                 &mut s_i128,
@@ -5105,7 +5673,7 @@ pub fn OpV0f3817(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1564(
+            xh::h1698(
                 b,
                 st,
                 w,
@@ -5117,7 +5685,7 @@ pub fn OpV0f3817(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[197],
             );
             v[199] = st.get(b, regs::xmm((s_i128[196]) as u32));
-            xh::h1226(
+            xh::h1350(
                 b,
                 st,
                 &mut v,
@@ -5125,7 +5693,7 @@ pub fn OpV0f3817(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     201, 197, 199, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211,
                 ],
             );
-            tab::run(b, st, &mut v, &T16);
+            tab::run(b, st, &mut v, &T22);
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 | 0x0200c000 => {
@@ -5151,7 +5719,7 @@ pub fn OpV0f3818(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h738(
+            xh::h837(
                 b,
                 st,
                 w,
@@ -5179,7 +5747,7 @@ pub fn OpV0f3818(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h687(
+            xh::h758(
                 b,
                 st,
                 w,
@@ -5195,13 +5763,13 @@ pub fn OpV0f3818(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            tab::run(b, st, &mut v, &T17);
+            tab::run(b, st, &mut v, &T23);
             st.set(b, regs::xmm((s_i128[188]) as u32), v[214], None);
             st.set(b, regs::ymmh((s_i128[188]) as u32), v[215], None);
             Ok(())
         }
         0x0000c000 => {
-            xh::h739(
+            xh::h838(
                 b,
                 st,
                 w,
@@ -5230,7 +5798,7 @@ pub fn OpV0f3818(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1014(
+            xh::h1124(
                 b,
                 st,
                 w,
@@ -5243,13 +5811,13 @@ pub fn OpV0f3818(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     197, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210,
                 ],
             );
-            tab::run(b, st, &mut v, &T18);
+            tab::run(b, st, &mut v, &T24);
             st.set(b, regs::xmm((s_i128[188]) as u32), v[211], None);
             st.set(b, regs::ymmh((s_i128[188]) as u32), v[212], None);
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h740(
+            xh::h839(
                 b,
                 st,
                 w,
@@ -5277,7 +5845,7 @@ pub fn OpV0f3818(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h688(
+            xh::h759(
                 b,
                 st,
                 w,
@@ -5293,7 +5861,7 @@ pub fn OpV0f3818(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h1728(
+            xh::h1877(
                 b,
                 st,
                 &mut v,
@@ -5304,7 +5872,7 @@ pub fn OpV0f3818(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h741(
+            xh::h840(
                 b,
                 st,
                 w,
@@ -5333,7 +5901,7 @@ pub fn OpV0f3818(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1015(
+            xh::h1125(
                 b,
                 st,
                 w,
@@ -5346,7 +5914,7 @@ pub fn OpV0f3818(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     197, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210,
                 ],
             );
-            xh::h1728(
+            xh::h1877(
                 b,
                 st,
                 &mut v,
@@ -5375,7 +5943,7 @@ pub fn OpV0f3819(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h1227(
+            xh::h1351(
                 b,
                 st,
                 w,
@@ -5387,7 +5955,7 @@ pub fn OpV0f3819(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[147],
             );
             s_i128[160] = if s_bool[156] { (2i128) } else { (0i128) };
-            xh::h1717(
+            xh::h1865(
                 b,
                 st,
                 &mut s_i128,
@@ -5411,7 +5979,7 @@ pub fn OpV0f3819(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h1227(
+            xh::h1351(
                 b,
                 st,
                 w,
@@ -5423,7 +5991,7 @@ pub fn OpV0f3819(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[147],
             );
             s_i128[160] = if s_bool[156] { (2i128) } else { (0i128) };
-            xh::h1713(
+            xh::h1861(
                 b,
                 st,
                 &mut s_i128,
@@ -5451,7 +6019,7 @@ pub fn OpV0f3819(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_bool[5] = (w & 0x40000) != 0;
             s_bool[7] = (w & 0x10000) != 0;
             s_u128[10] = (w >> 35) & 0x1;
-            xh::h1228(
+            xh::h1352(
                 b,
                 st,
                 w,
@@ -5481,7 +6049,7 @@ pub fn OpV0f3819(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h827(
+            xh::h930(
                 b,
                 st,
                 w,
@@ -5494,7 +6062,7 @@ pub fn OpV0f3819(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            tab::run(b, st, &mut v, &T19);
+            tab::run(b, st, &mut v, &T25);
             st.set(b, regs::xmm((s_i128[188]) as u32), v[205], None);
             st.set(b, regs::ymmh((s_i128[188]) as u32), v[207], None);
             Ok(())
@@ -5505,7 +6073,7 @@ pub fn OpV0f3819(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_bool[7] = (w & 0x10000) != 0;
             s_u128[10] = (w >> 35) & 0x1;
             s_u128[12] = (w >> 33) & 0x1;
-            xh::h1228(
+            xh::h1352(
                 b,
                 st,
                 w,
@@ -5535,7 +6103,7 @@ pub fn OpV0f3819(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1229(
+            xh::h1353(
                 b,
                 st,
                 w,
@@ -5569,7 +6137,7 @@ pub fn OpV0f381A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0000c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h1016(
+            xh::h1126(
                 b,
                 st,
                 w,
@@ -5588,7 +6156,7 @@ pub fn OpV0f381A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[171] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1718(
+            xh::h1866(
                 b,
                 st,
                 &mut s_i128,
@@ -5603,7 +6171,7 @@ pub fn OpV0f381A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[190] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1017(
+            xh::h1127(
                 b,
                 st,
                 w,
@@ -5620,7 +6188,7 @@ pub fn OpV0f381A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h1018(
+            xh::h1128(
                 b,
                 st,
                 w,
@@ -5638,7 +6206,7 @@ pub fn OpV0f381A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[171] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1718(
+            xh::h1866(
                 b,
                 st,
                 &mut s_i128,
@@ -5688,7 +6256,7 @@ pub fn OpV0f381C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h717(
+            xh::h811(
                 b,
                 st,
                 w,
@@ -5720,7 +6288,7 @@ pub fn OpV0f381C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[186] = (w >> 11) & 0x7;
             s_u128[187] = (s_u128[10] << 3) | s_u128[186];
             s_i128[188] = s_u128[187] as i128;
-            xh::h1053(
+            xh::h1155(
                 b,
                 st,
                 &mut s_i128,
@@ -5731,7 +6299,7 @@ pub fn OpV0f381C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[199, 200],
             );
             v[202] = st.load(b, v[192], 128, None);
-            xh::h113(
+            xh::h141(
                 b,
                 st,
                 &mut v,
@@ -5748,7 +6316,7 @@ pub fn OpV0f381C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     346, 347, 348, 349, 350, 351, 352, 353, 354,
                 ],
             );
-            xh::h774(
+            xh::h874(
                 b,
                 st,
                 &mut v,
@@ -5763,7 +6331,7 @@ pub fn OpV0f381C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h718(
+            xh::h812(
                 b,
                 st,
                 w,
@@ -5792,7 +6360,7 @@ pub fn OpV0f381C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1535(
+            xh::h1667(
                 b,
                 st,
                 w,
@@ -5803,7 +6371,7 @@ pub fn OpV0f381C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut v,
                 &[197],
             );
-            xh::h113(
+            xh::h141(
                 b,
                 st,
                 &mut v,
@@ -5820,7 +6388,7 @@ pub fn OpV0f381C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     342, 343, 344, 345, 346, 347, 348, 349, 350,
                 ],
             );
-            xh::h774(
+            xh::h874(
                 b,
                 st,
                 &mut v,
@@ -5835,7 +6403,7 @@ pub fn OpV0f381C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h719(
+            xh::h813(
                 b,
                 st,
                 w,
@@ -5863,7 +6431,7 @@ pub fn OpV0f381C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h752(
+            xh::h856(
                 b,
                 st,
                 w,
@@ -5878,7 +6446,7 @@ pub fn OpV0f381C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             );
             v[204] = b.bin(BinOp::Add, v[192], v[203]);
             v[205] = st.load(b, v[204], 128, None);
-            xh::h99(
+            xh::h127(
                 b,
                 st,
                 &mut v,
@@ -5900,7 +6468,7 @@ pub fn OpV0f381C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     428, 429, 430, 431, 432, 433,
                 ],
             );
-            xh::h689(
+            xh::h760(
                 b,
                 st,
                 &mut v,
@@ -5911,7 +6479,7 @@ pub fn OpV0f381C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 ],
             );
             v[464] = b.concat(v[429], v[463]);
-            xh::h1725(
+            xh::h1873(
                 b,
                 st,
                 &mut v,
@@ -5922,7 +6490,7 @@ pub fn OpV0f381C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h720(
+            xh::h814(
                 b,
                 st,
                 w,
@@ -5951,7 +6519,7 @@ pub fn OpV0f381C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1535(
+            xh::h1667(
                 b,
                 st,
                 w,
@@ -5963,7 +6531,7 @@ pub fn OpV0f381C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[197],
             );
             v[198] = st.get(b, regs::ymmh((s_i128[196]) as u32));
-            xh::h99(
+            xh::h127(
                 b,
                 st,
                 &mut v,
@@ -5985,7 +6553,7 @@ pub fn OpV0f381C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     421, 422, 423, 424, 425, 426,
                 ],
             );
-            xh::h689(
+            xh::h760(
                 b,
                 st,
                 &mut v,
@@ -5996,7 +6564,7 @@ pub fn OpV0f381C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 ],
             );
             v[457] = b.concat(v[422], v[456]);
-            xh::h1725(
+            xh::h1873(
                 b,
                 st,
                 &mut v,
@@ -6025,7 +6593,7 @@ pub fn OpV0f381D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h717(
+            xh::h811(
                 b,
                 st,
                 w,
@@ -6057,7 +6625,7 @@ pub fn OpV0f381D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[186] = (w >> 11) & 0x7;
             s_u128[187] = (s_u128[10] << 3) | s_u128[186];
             s_i128[188] = s_u128[187] as i128;
-            xh::h1053(
+            xh::h1155(
                 b,
                 st,
                 &mut s_i128,
@@ -6068,7 +6636,7 @@ pub fn OpV0f381D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[199, 200],
             );
             v[202] = st.load(b, v[192], 128, None);
-            xh::h260(
+            xh::h292(
                 b,
                 st,
                 &mut v,
@@ -6080,7 +6648,7 @@ pub fn OpV0f381D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     266, 267, 268, 269, 270,
                 ],
             );
-            xh::h1092(
+            xh::h1197(
                 b,
                 st,
                 &mut v,
@@ -6089,13 +6657,13 @@ pub fn OpV0f381D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     283, 284,
                 ],
             );
-            tab::run(b, st, &mut v, &T20);
+            tab::run(b, st, &mut v, &T26);
             st.set(b, regs::xmm((s_i128[188]) as u32), v[286], None);
             st.set(b, regs::ymmh((s_i128[188]) as u32), v[287], None);
             Ok(())
         }
         0x0000c000 => {
-            xh::h718(
+            xh::h812(
                 b,
                 st,
                 w,
@@ -6124,7 +6692,7 @@ pub fn OpV0f381D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1535(
+            xh::h1667(
                 b,
                 st,
                 w,
@@ -6135,7 +6703,7 @@ pub fn OpV0f381D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut v,
                 &[197],
             );
-            xh::h260(
+            xh::h292(
                 b,
                 st,
                 &mut v,
@@ -6147,7 +6715,7 @@ pub fn OpV0f381D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     262, 263, 264, 265, 266,
                 ],
             );
-            xh::h1092(
+            xh::h1197(
                 b,
                 st,
                 &mut v,
@@ -6156,13 +6724,13 @@ pub fn OpV0f381D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     279, 280,
                 ],
             );
-            tab::run(b, st, &mut v, &T21);
+            tab::run(b, st, &mut v, &T27);
             st.set(b, regs::xmm((s_i128[188]) as u32), v[282], None);
             st.set(b, regs::ymmh((s_i128[188]) as u32), v[283], None);
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h719(
+            xh::h813(
                 b,
                 st,
                 w,
@@ -6190,7 +6758,7 @@ pub fn OpV0f381D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h752(
+            xh::h856(
                 b,
                 st,
                 w,
@@ -6205,7 +6773,7 @@ pub fn OpV0f381D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             );
             v[204] = b.bin(BinOp::Add, v[192], v[203]);
             v[205] = st.load(b, v[204], 128, None);
-            xh::h238(
+            xh::h270(
                 b,
                 st,
                 &mut v,
@@ -6219,7 +6787,7 @@ pub fn OpV0f381D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     300, 301, 302, 303, 304, 305,
                 ],
             );
-            xh::h1019(
+            xh::h1129(
                 b,
                 st,
                 &mut v,
@@ -6229,7 +6797,7 @@ pub fn OpV0f381D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 ],
             );
             v[326] = b.concat(v[283], v[274]);
-            xh::h1542(
+            xh::h1674(
                 b,
                 st,
                 &mut v,
@@ -6242,7 +6810,7 @@ pub fn OpV0f381D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h720(
+            xh::h814(
                 b,
                 st,
                 w,
@@ -6271,7 +6839,7 @@ pub fn OpV0f381D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1535(
+            xh::h1667(
                 b,
                 st,
                 w,
@@ -6283,7 +6851,7 @@ pub fn OpV0f381D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[197],
             );
             v[198] = st.get(b, regs::ymmh((s_i128[196]) as u32));
-            xh::h238(
+            xh::h270(
                 b,
                 st,
                 &mut v,
@@ -6297,7 +6865,7 @@ pub fn OpV0f381D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     293, 294, 295, 296, 297, 298,
                 ],
             );
-            xh::h1019(
+            xh::h1129(
                 b,
                 st,
                 &mut v,
@@ -6307,7 +6875,7 @@ pub fn OpV0f381D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 ],
             );
             v[319] = b.concat(v[276], v[267]);
-            xh::h1542(
+            xh::h1674(
                 b,
                 st,
                 &mut v,
@@ -6338,7 +6906,7 @@ pub fn OpV0f381E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h717(
+            xh::h811(
                 b,
                 st,
                 w,
@@ -6366,7 +6934,7 @@ pub fn OpV0f381E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1722(
+            xh::h1870(
                 b,
                 st,
                 w,
@@ -6377,7 +6945,7 @@ pub fn OpV0f381E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut v,
                 &[190],
             );
-            xh::h467(
+            xh::h528(
                 b,
                 st,
                 &mut v,
@@ -6391,7 +6959,7 @@ pub fn OpV0f381E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h1662(
+            xh::h1806(
                 b,
                 st,
                 &mut v,
@@ -6403,7 +6971,7 @@ pub fn OpV0f381E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h718(
+            xh::h812(
                 b,
                 st,
                 w,
@@ -6433,7 +7001,7 @@ pub fn OpV0f381E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 return Err(LiftError::Undefined64(ENC));
             }
             st.used_op(1);
-            xh::h468(
+            xh::h529(
                 b,
                 st,
                 w,
@@ -6448,13 +7016,13 @@ pub fn OpV0f381E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     230, 231, 232, 233, 234, 235, 236,
                 ],
             );
-            tab::run(b, st, &mut v, &T22);
+            tab::run(b, st, &mut v, &T28);
             st.set(b, regs::xmm((s_i128[188]) as u32), v[238], None);
             st.set(b, regs::ymmh((s_i128[188]) as u32), v[239], None);
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h719(
+            xh::h813(
                 b,
                 st,
                 w,
@@ -6482,7 +7050,7 @@ pub fn OpV0f381E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h752(
+            xh::h856(
                 b,
                 st,
                 w,
@@ -6497,7 +7065,7 @@ pub fn OpV0f381E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             );
             v[204] = b.bin(BinOp::Add, v[192], v[203]);
             v[205] = st.load(b, v[204], 128, None);
-            xh::h496(
+            xh::h559(
                 b,
                 st,
                 &mut v,
@@ -6507,7 +7075,7 @@ pub fn OpV0f381E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250,
                 ],
             );
-            xh::h1230(
+            xh::h1354(
                 b,
                 st,
                 &mut v,
@@ -6521,7 +7089,7 @@ pub fn OpV0f381E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h720(
+            xh::h814(
                 b,
                 st,
                 w,
@@ -6550,7 +7118,7 @@ pub fn OpV0f381E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1535(
+            xh::h1667(
                 b,
                 st,
                 w,
@@ -6562,7 +7130,7 @@ pub fn OpV0f381E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[197],
             );
             v[198] = st.get(b, regs::ymmh((s_i128[196]) as u32));
-            xh::h496(
+            xh::h559(
                 b,
                 st,
                 &mut v,
@@ -6572,7 +7140,7 @@ pub fn OpV0f381E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243,
                 ],
             );
-            xh::h1230(
+            xh::h1354(
                 b,
                 st,
                 &mut v,
@@ -6616,7 +7184,7 @@ pub fn OpV0f3820(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h717(
+            xh::h811(
                 b,
                 st,
                 w,
@@ -6644,7 +7212,7 @@ pub fn OpV0f3820(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1020(
+            xh::h1130(
                 b,
                 st,
                 w,
@@ -6657,13 +7225,13 @@ pub fn OpV0f3820(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            tab::run(b, st, &mut v, &T23);
+            tab::run(b, st, &mut v, &T29);
             st.set(b, regs::xmm((s_i128[188]) as u32), v[246], None);
             st.set(b, regs::ymmh((s_i128[188]) as u32), v[247], None);
             Ok(())
         }
         0x0000c000 => {
-            xh::h718(
+            xh::h812(
                 b,
                 st,
                 w,
@@ -6692,7 +7260,7 @@ pub fn OpV0f3820(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1535(
+            xh::h1667(
                 b,
                 st,
                 w,
@@ -6703,7 +7271,7 @@ pub fn OpV0f3820(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut v,
                 &[197],
             );
-            xh::h405(
+            xh::h465(
                 b,
                 st,
                 &mut v,
@@ -6719,7 +7287,7 @@ pub fn OpV0f3820(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h719(
+            xh::h813(
                 b,
                 st,
                 w,
@@ -6751,7 +7319,7 @@ pub fn OpV0f3820(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[186] = (w >> 11) & 0x7;
             s_u128[187] = (s_u128[10] << 3) | s_u128[186];
             s_i128[188] = s_u128[187] as i128;
-            xh::h1053(
+            xh::h1155(
                 b,
                 st,
                 &mut s_i128,
@@ -6762,7 +7330,7 @@ pub fn OpV0f3820(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[199, 200],
             );
             v[202] = st.load(b, v[192], 128, None);
-            xh::h333(
+            xh::h367(
                 b,
                 st,
                 &mut v,
@@ -6780,7 +7348,7 @@ pub fn OpV0f3820(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h720(
+            xh::h814(
                 b,
                 st,
                 w,
@@ -6809,7 +7377,7 @@ pub fn OpV0f3820(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1535(
+            xh::h1667(
                 b,
                 st,
                 w,
@@ -6820,7 +7388,7 @@ pub fn OpV0f3820(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut v,
                 &[197],
             );
-            xh::h333(
+            xh::h367(
                 b,
                 st,
                 &mut v,
@@ -6856,7 +7424,7 @@ pub fn OpV0f3821(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h717(
+            xh::h811(
                 b,
                 st,
                 w,
@@ -6888,7 +7456,7 @@ pub fn OpV0f3821(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[186] = (w >> 11) & 0x7;
             s_u128[187] = (s_u128[10] << 3) | s_u128[186];
             s_i128[188] = s_u128[187] as i128;
-            xh::h1053(
+            xh::h1155(
                 b,
                 st,
                 &mut s_i128,
@@ -6899,7 +7467,7 @@ pub fn OpV0f3821(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[199, 200],
             );
             v[202] = st.load(b, v[192], 32, None);
-            xh::h776(
+            xh::h876(
                 b,
                 st,
                 &mut v,
@@ -6914,7 +7482,7 @@ pub fn OpV0f3821(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h718(
+            xh::h812(
                 b,
                 st,
                 w,
@@ -6943,7 +7511,7 @@ pub fn OpV0f3821(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1535(
+            xh::h1667(
                 b,
                 st,
                 w,
@@ -6955,7 +7523,7 @@ pub fn OpV0f3821(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[197],
             );
             v[199] = b.extract(v[197], 0, Width::new(32));
-            xh::h776(
+            xh::h876(
                 b,
                 st,
                 &mut v,
@@ -6970,7 +7538,7 @@ pub fn OpV0f3821(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h719(
+            xh::h813(
                 b,
                 st,
                 w,
@@ -7002,7 +7570,7 @@ pub fn OpV0f3821(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[186] = (w >> 11) & 0x7;
             s_u128[187] = (s_u128[10] << 3) | s_u128[186];
             s_i128[188] = s_u128[187] as i128;
-            xh::h1053(
+            xh::h1155(
                 b,
                 st,
                 &mut s_i128,
@@ -7013,7 +7581,7 @@ pub fn OpV0f3821(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[199, 200],
             );
             v[202] = st.load(b, v[192], 64, None);
-            xh::h690(
+            xh::h761(
                 b,
                 st,
                 &mut v,
@@ -7028,7 +7596,7 @@ pub fn OpV0f3821(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h720(
+            xh::h814(
                 b,
                 st,
                 w,
@@ -7057,7 +7625,7 @@ pub fn OpV0f3821(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1535(
+            xh::h1667(
                 b,
                 st,
                 w,
@@ -7069,7 +7637,7 @@ pub fn OpV0f3821(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[197],
             );
             v[199] = b.extract(v[197], 0, Width::new(64));
-            xh::h690(
+            xh::h761(
                 b,
                 st,
                 &mut v,
@@ -7102,7 +7670,7 @@ pub fn OpV0f3822(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h717(
+            xh::h811(
                 b,
                 st,
                 w,
@@ -7130,7 +7698,7 @@ pub fn OpV0f3822(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1021(
+            xh::h1131(
                 b,
                 st,
                 w,
@@ -7143,7 +7711,7 @@ pub fn OpV0f3822(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h1499(
+            xh::h1630(
                 b,
                 st,
                 &mut v,
@@ -7154,7 +7722,7 @@ pub fn OpV0f3822(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h718(
+            xh::h812(
                 b,
                 st,
                 w,
@@ -7183,7 +7751,7 @@ pub fn OpV0f3822(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1500(
+            xh::h1631(
                 b,
                 st,
                 w,
@@ -7194,7 +7762,7 @@ pub fn OpV0f3822(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut v,
                 &[197, 199, 200],
             );
-            xh::h1499(
+            xh::h1630(
                 b,
                 st,
                 &mut v,
@@ -7205,7 +7773,7 @@ pub fn OpV0f3822(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h719(
+            xh::h813(
                 b,
                 st,
                 w,
@@ -7233,7 +7801,7 @@ pub fn OpV0f3822(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h798(
+            xh::h899(
                 b,
                 st,
                 w,
@@ -7246,7 +7814,7 @@ pub fn OpV0f3822(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h1231(
+            xh::h1355(
                 b,
                 st,
                 &mut v,
@@ -7259,7 +7827,7 @@ pub fn OpV0f3822(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h720(
+            xh::h814(
                 b,
                 st,
                 w,
@@ -7288,7 +7856,7 @@ pub fn OpV0f3822(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1501(
+            xh::h1632(
                 b,
                 st,
                 w,
@@ -7299,7 +7867,7 @@ pub fn OpV0f3822(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut v,
                 &[197, 199, 200],
             );
-            xh::h1231(
+            xh::h1355(
                 b,
                 st,
                 &mut v,
@@ -7330,7 +7898,7 @@ pub fn OpV0f3823(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h717(
+            xh::h811(
                 b,
                 st,
                 w,
@@ -7362,7 +7930,7 @@ pub fn OpV0f3823(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[186] = (w >> 11) & 0x7;
             s_u128[187] = (s_u128[10] << 3) | s_u128[186];
             s_i128[188] = s_u128[187] as i128;
-            xh::h1053(
+            xh::h1155(
                 b,
                 st,
                 &mut s_i128,
@@ -7373,7 +7941,7 @@ pub fn OpV0f3823(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[199, 200],
             );
             v[202] = st.load(b, v[192], 64, None);
-            xh::h777(
+            xh::h877(
                 b,
                 st,
                 &mut v,
@@ -7388,7 +7956,7 @@ pub fn OpV0f3823(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h718(
+            xh::h812(
                 b,
                 st,
                 w,
@@ -7417,7 +7985,7 @@ pub fn OpV0f3823(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1535(
+            xh::h1667(
                 b,
                 st,
                 w,
@@ -7429,7 +7997,7 @@ pub fn OpV0f3823(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[197],
             );
             v[199] = b.extract(v[197], 0, Width::new(64));
-            xh::h777(
+            xh::h877(
                 b,
                 st,
                 &mut v,
@@ -7444,7 +8012,7 @@ pub fn OpV0f3823(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h719(
+            xh::h813(
                 b,
                 st,
                 w,
@@ -7476,7 +8044,7 @@ pub fn OpV0f3823(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[186] = (w >> 11) & 0x7;
             s_u128[187] = (s_u128[10] << 3) | s_u128[186];
             s_i128[188] = s_u128[187] as i128;
-            xh::h1053(
+            xh::h1155(
                 b,
                 st,
                 &mut s_i128,
@@ -7487,7 +8055,7 @@ pub fn OpV0f3823(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[199, 200],
             );
             v[202] = st.load(b, v[192], 128, None);
-            xh::h691(
+            xh::h762(
                 b,
                 st,
                 &mut v,
@@ -7502,7 +8070,7 @@ pub fn OpV0f3823(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h720(
+            xh::h814(
                 b,
                 st,
                 w,
@@ -7531,7 +8099,7 @@ pub fn OpV0f3823(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1535(
+            xh::h1667(
                 b,
                 st,
                 w,
@@ -7542,7 +8110,7 @@ pub fn OpV0f3823(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut v,
                 &[197],
             );
-            xh::h691(
+            xh::h762(
                 b,
                 st,
                 &mut v,
@@ -7575,7 +8143,7 @@ pub fn OpV0f3824(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h717(
+            xh::h811(
                 b,
                 st,
                 w,
@@ -7603,7 +8171,7 @@ pub fn OpV0f3824(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1022(
+            xh::h1132(
                 b,
                 st,
                 w,
@@ -7616,7 +8184,7 @@ pub fn OpV0f3824(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h1502(
+            xh::h1633(
                 b,
                 st,
                 &mut v,
@@ -7627,7 +8195,7 @@ pub fn OpV0f3824(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h718(
+            xh::h812(
                 b,
                 st,
                 w,
@@ -7656,7 +8224,7 @@ pub fn OpV0f3824(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1503(
+            xh::h1634(
                 b,
                 st,
                 w,
@@ -7667,7 +8235,7 @@ pub fn OpV0f3824(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut v,
                 &[197, 199, 200],
             );
-            xh::h1502(
+            xh::h1633(
                 b,
                 st,
                 &mut v,
@@ -7678,7 +8246,7 @@ pub fn OpV0f3824(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h719(
+            xh::h813(
                 b,
                 st,
                 w,
@@ -7706,7 +8274,7 @@ pub fn OpV0f3824(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h799(
+            xh::h900(
                 b,
                 st,
                 w,
@@ -7719,7 +8287,7 @@ pub fn OpV0f3824(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h1232(
+            xh::h1356(
                 b,
                 st,
                 &mut v,
@@ -7732,7 +8300,7 @@ pub fn OpV0f3824(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h720(
+            xh::h814(
                 b,
                 st,
                 w,
@@ -7761,7 +8329,7 @@ pub fn OpV0f3824(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1504(
+            xh::h1635(
                 b,
                 st,
                 w,
@@ -7772,7 +8340,7 @@ pub fn OpV0f3824(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut v,
                 &[197, 199, 200],
             );
-            xh::h1232(
+            xh::h1356(
                 b,
                 st,
                 &mut v,
@@ -7803,7 +8371,7 @@ pub fn OpV0f3825(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h717(
+            xh::h811(
                 b,
                 st,
                 w,
@@ -7831,7 +8399,7 @@ pub fn OpV0f3825(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1023(
+            xh::h1133(
                 b,
                 st,
                 w,
@@ -7844,7 +8412,7 @@ pub fn OpV0f3825(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h1505(
+            xh::h1636(
                 b,
                 st,
                 &mut v,
@@ -7855,7 +8423,7 @@ pub fn OpV0f3825(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h718(
+            xh::h812(
                 b,
                 st,
                 w,
@@ -7884,7 +8452,7 @@ pub fn OpV0f3825(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1506(
+            xh::h1637(
                 b,
                 st,
                 w,
@@ -7895,7 +8463,7 @@ pub fn OpV0f3825(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut v,
                 &[197, 199, 200],
             );
-            xh::h1505(
+            xh::h1636(
                 b,
                 st,
                 &mut v,
@@ -7906,7 +8474,7 @@ pub fn OpV0f3825(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h719(
+            xh::h813(
                 b,
                 st,
                 w,
@@ -7934,7 +8502,7 @@ pub fn OpV0f3825(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1024(
+            xh::h1134(
                 b,
                 st,
                 w,
@@ -7947,7 +8515,7 @@ pub fn OpV0f3825(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h1233(
+            xh::h1357(
                 b,
                 st,
                 &mut v,
@@ -7960,7 +8528,7 @@ pub fn OpV0f3825(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h720(
+            xh::h814(
                 b,
                 st,
                 w,
@@ -7989,7 +8557,7 @@ pub fn OpV0f3825(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1535(
+            xh::h1667(
                 b,
                 st,
                 w,
@@ -8001,7 +8569,7 @@ pub fn OpV0f3825(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[197],
             );
             v[199] = b.extract(v[197], 0, Width::new(32));
-            xh::h1233(
+            xh::h1357(
                 b,
                 st,
                 &mut v,
@@ -8056,7 +8624,7 @@ pub fn OpV0f3828(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h710(
+            xh::h796(
                 b,
                 st,
                 w,
@@ -8080,7 +8648,7 @@ pub fn OpV0f3828(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h708(
+            xh::h794(
                 b,
                 st,
                 w,
@@ -8093,7 +8661,7 @@ pub fn OpV0f3828(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h692(
+            xh::h763(
                 b,
                 st,
                 &mut v,
@@ -8108,7 +8676,7 @@ pub fn OpV0f3828(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h711(
+            xh::h797(
                 b,
                 st,
                 w,
@@ -8133,7 +8701,7 @@ pub fn OpV0f3828(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1532(
+            xh::h1664(
                 b,
                 st,
                 w,
@@ -8145,7 +8713,7 @@ pub fn OpV0f3828(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195],
             );
             v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
-            xh::h692(
+            xh::h763(
                 b,
                 st,
                 &mut v,
@@ -8160,7 +8728,7 @@ pub fn OpV0f3828(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h712(
+            xh::h798(
                 b,
                 st,
                 w,
@@ -8188,7 +8756,7 @@ pub fn OpV0f3828(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[184] = (w >> 11) & 0x7;
             s_u128[185] = (s_u128[10] << 3) | s_u128[184];
             s_i128[186] = s_u128[185] as i128;
-            xh::h709(
+            xh::h795(
                 b,
                 st,
                 &mut s_i128,
@@ -8200,7 +8768,7 @@ pub fn OpV0f3828(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h693(
+            xh::h764(
                 b,
                 st,
                 &mut v,
@@ -8210,7 +8778,7 @@ pub fn OpV0f3828(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     234, 235,
                 ],
             );
-            xh::h1692(
+            xh::h1836(
                 b,
                 st,
                 &mut v,
@@ -8222,7 +8790,7 @@ pub fn OpV0f3828(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h713(
+            xh::h799(
                 b,
                 st,
                 w,
@@ -8247,7 +8815,7 @@ pub fn OpV0f3828(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1256(
+            xh::h1380(
                 b,
                 st,
                 w,
@@ -8259,7 +8827,7 @@ pub fn OpV0f3828(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 196, 197],
             );
             v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
-            xh::h693(
+            xh::h764(
                 b,
                 st,
                 &mut v,
@@ -8269,7 +8837,7 @@ pub fn OpV0f3828(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     227, 228,
                 ],
             );
-            xh::h1692(
+            xh::h1836(
                 b,
                 st,
                 &mut v,
@@ -8299,7 +8867,7 @@ pub fn OpV0f3829(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h710(
+            xh::h796(
                 b,
                 st,
                 w,
@@ -8323,7 +8891,7 @@ pub fn OpV0f3829(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h708(
+            xh::h794(
                 b,
                 st,
                 w,
@@ -8337,7 +8905,7 @@ pub fn OpV0f3829(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[199, 200],
             );
             tab::run(b, st, &mut v, &T4);
-            xh::h778(
+            xh::h878(
                 b,
                 st,
                 &mut v,
@@ -8347,7 +8915,7 @@ pub fn OpV0f3829(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 ],
             );
             v[225] = b.not(v[224]);
-            xh::h1757(
+            xh::h1909(
                 b,
                 st,
                 &mut v,
@@ -8358,7 +8926,7 @@ pub fn OpV0f3829(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h711(
+            xh::h797(
                 b,
                 st,
                 w,
@@ -8383,7 +8951,7 @@ pub fn OpV0f3829(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1276(
+            xh::h1403(
                 b,
                 st,
                 w,
@@ -8395,7 +8963,7 @@ pub fn OpV0f3829(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 197, 199],
             );
             v[200] = b.bin(BinOp::LShr, v[195], v[199]);
-            xh::h778(
+            xh::h878(
                 b,
                 st,
                 &mut v,
@@ -8405,7 +8973,7 @@ pub fn OpV0f3829(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 ],
             );
             v[221] = b.not(v[220]);
-            xh::h1757(
+            xh::h1909(
                 b,
                 st,
                 &mut v,
@@ -8416,7 +8984,7 @@ pub fn OpV0f3829(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h712(
+            xh::h798(
                 b,
                 st,
                 w,
@@ -8444,7 +9012,7 @@ pub fn OpV0f3829(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[184] = (w >> 11) & 0x7;
             s_u128[185] = (s_u128[10] << 3) | s_u128[184];
             s_i128[186] = s_u128[185] as i128;
-            xh::h709(
+            xh::h795(
                 b,
                 st,
                 &mut s_i128,
@@ -8456,7 +9024,7 @@ pub fn OpV0f3829(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h694(
+            xh::h765(
                 b,
                 st,
                 &mut v,
@@ -8466,13 +9034,13 @@ pub fn OpV0f3829(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     234, 235,
                 ],
             );
-            tab::run(b, st, &mut v, &T24);
+            tab::run(b, st, &mut v, &T30);
             st.set(b, regs::xmm((s_i128[186]) as u32), v[229], None);
             st.set(b, regs::ymmh((s_i128[186]) as u32), v[238], None);
             Ok(())
         }
         0x0200c000 => {
-            xh::h713(
+            xh::h799(
                 b,
                 st,
                 w,
@@ -8497,7 +9065,7 @@ pub fn OpV0f3829(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1256(
+            xh::h1380(
                 b,
                 st,
                 w,
@@ -8509,7 +9077,7 @@ pub fn OpV0f3829(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 196, 197],
             );
             v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
-            xh::h694(
+            xh::h765(
                 b,
                 st,
                 &mut v,
@@ -8519,7 +9087,7 @@ pub fn OpV0f3829(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     227, 228,
                 ],
             );
-            tab::run(b, st, &mut v, &T25);
+            tab::run(b, st, &mut v, &T31);
             st.set(b, regs::xmm((s_i128[186]) as u32), v[222], None);
             st.set(b, regs::ymmh((s_i128[186]) as u32), v[231], None);
             Ok(())
@@ -8543,7 +9111,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h710(
+            xh::h796(
                 b,
                 st,
                 w,
@@ -8567,7 +9135,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h708(
+            xh::h794(
                 b,
                 st,
                 w,
@@ -8580,7 +9148,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h177(
+            xh::h207(
                 b,
                 st,
                 &mut v,
@@ -8594,7 +9162,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     297, 298, 299, 300, 301, 302,
                 ],
             );
-            xh::h550(
+            xh::h618(
                 b,
                 st,
                 &mut v,
@@ -8604,7 +9172,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     329, 330, 331, 332,
                 ],
             );
-            xh::h1316(
+            xh::h1445(
                 b,
                 st,
                 &mut v,
@@ -8618,7 +9186,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h711(
+            xh::h797(
                 b,
                 st,
                 w,
@@ -8643,7 +9211,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1532(
+            xh::h1664(
                 b,
                 st,
                 w,
@@ -8655,7 +9223,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195],
             );
             v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
-            xh::h177(
+            xh::h207(
                 b,
                 st,
                 &mut v,
@@ -8669,7 +9237,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     293, 294, 295, 296, 297, 298,
                 ],
             );
-            xh::h550(
+            xh::h618(
                 b,
                 st,
                 &mut v,
@@ -8679,7 +9247,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     325, 326, 327, 328,
                 ],
             );
-            xh::h1316(
+            xh::h1445(
                 b,
                 st,
                 &mut v,
@@ -8693,7 +9261,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h712(
+            xh::h798(
                 b,
                 st,
                 w,
@@ -8721,7 +9289,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[184] = (w >> 11) & 0x7;
             s_u128[185] = (s_u128[10] << 3) | s_u128[184];
             s_i128[186] = s_u128[185] as i128;
-            xh::h709(
+            xh::h795(
                 b,
                 st,
                 &mut s_i128,
@@ -8733,7 +9301,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h100(
+            xh::h128(
                 b,
                 st,
                 &mut v,
@@ -8755,7 +9323,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     426, 427, 428, 429, 430, 431, 432, 433,
                 ],
             );
-            xh::h695(
+            xh::h766(
                 b,
                 st,
                 &mut v,
@@ -8765,7 +9333,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     460, 461, 462, 463,
                 ],
             );
-            xh::h1234(
+            xh::h1358(
                 b,
                 st,
                 &mut v,
@@ -8779,7 +9347,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h713(
+            xh::h799(
                 b,
                 st,
                 w,
@@ -8804,7 +9372,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[181] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1256(
+            xh::h1380(
                 b,
                 st,
                 w,
@@ -8816,7 +9384,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[195, 196, 197],
             );
             v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
-            xh::h100(
+            xh::h128(
                 b,
                 st,
                 &mut v,
@@ -8838,7 +9406,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     419, 420, 421, 422, 423, 424, 425, 426,
                 ],
             );
-            xh::h695(
+            xh::h766(
                 b,
                 st,
                 &mut v,
@@ -8848,7 +9416,7 @@ pub fn OpV0f382B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     453, 454, 455, 456,
                 ],
             );
-            xh::h1234(
+            xh::h1358(
                 b,
                 st,
                 &mut v,
@@ -8880,7 +9448,7 @@ pub fn OpV0f382C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0000c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h800(
+            xh::h901(
                 b,
                 st,
                 w,
@@ -8907,7 +9475,7 @@ pub fn OpV0f382C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[187] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1025(
+            xh::h1135(
                 b,
                 st,
                 w,
@@ -8924,8 +9492,8 @@ pub fn OpV0f382C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[208] {
                 st.fault(b, 13u8, Some(v[204]));
             }
-            tab::run(b, st, &mut v, &T26);
-            xh::h407(
+            tab::run(b, st, &mut v, &T32);
+            xh::h467(
                 b,
                 st,
                 &mut v,
@@ -8938,7 +9506,7 @@ pub fn OpV0f382C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[13],
             );
             v[261] = b.select(v[252], v[259], v[249]);
-            xh::h407(
+            xh::h467(
                 b,
                 st,
                 &mut v,
@@ -8951,7 +9519,7 @@ pub fn OpV0f382C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[13],
             );
             v[311] = b.select(v[302], v[309], v[299]);
-            xh::h1117(
+            xh::h1234(
                 b,
                 st,
                 &mut v,
@@ -8959,8 +9527,8 @@ pub fn OpV0f382C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     312, 261, 313, 196, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325,
                 ],
             );
-            tab::run(b, st, &mut v, &T27);
-            xh::h1117(
+            tab::run(b, st, &mut v, &T33);
+            xh::h1234(
                 b,
                 st,
                 &mut v,
@@ -8968,7 +9536,7 @@ pub fn OpV0f382C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     331, 311, 332, 195, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344,
                 ],
             );
-            tab::run(b, st, &mut v, &T28);
+            tab::run(b, st, &mut v, &T34);
             if s_bool[13] {
                 st.set(b, regs::xmm((s_i128[192]) as u32), v[349], None);
             }
@@ -8977,7 +9545,7 @@ pub fn OpV0f382C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             }
             s_bool[350] = !s_bool[13];
             v[351] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h1052(
+            xh::h1156(
                 b,
                 st,
                 &mut v,
@@ -8987,7 +9555,7 @@ pub fn OpV0f382C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[361, 362, 350, 363, 364],
             );
-            xh::h407(
+            xh::h467(
                 b,
                 st,
                 &mut v,
@@ -9000,7 +9568,7 @@ pub fn OpV0f382C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[350],
             );
             v[415] = b.select(v[406], v[413], v[403]);
-            xh::h1117(
+            xh::h1234(
                 b,
                 st,
                 &mut v,
@@ -9008,7 +9576,7 @@ pub fn OpV0f382C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                     416, 415, 417, 351, 418, 419, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429,
                 ],
             );
-            tab::run(b, st, &mut v, &T29);
+            tab::run(b, st, &mut v, &T35);
             if s_bool[350] {
                 st.set(b, regs::xmm((s_i128[192]) as u32), v[434], None);
             }
@@ -9018,7 +9586,7 @@ pub fn OpV0f382C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h801(
+            xh::h902(
                 b,
                 st,
                 w,
@@ -9066,7 +9634,7 @@ pub fn OpV0f382D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0000c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h800(
+            xh::h901(
                 b,
                 st,
                 w,
@@ -9093,7 +9661,7 @@ pub fn OpV0f382D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[187] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1025(
+            xh::h1135(
                 b,
                 st,
                 w,
@@ -9110,8 +9678,8 @@ pub fn OpV0f382D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[208] {
                 st.fault(b, 13u8, Some(v[204]));
             }
-            tab::run(b, st, &mut v, &T26);
-            xh::h828(
+            tab::run(b, st, &mut v, &T32);
+            xh::h931(
                 b,
                 st,
                 &mut v,
@@ -9122,8 +9690,8 @@ pub fn OpV0f382D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[13],
             );
-            tab::run(b, st, &mut v, &T30);
-            xh::h828(
+            tab::run(b, st, &mut v, &T36);
+            xh::h931(
                 b,
                 st,
                 &mut v,
@@ -9134,15 +9702,15 @@ pub fn OpV0f382D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[13],
             );
-            tab::run(b, st, &mut v, &T31);
-            xh::h1593(
+            tab::run(b, st, &mut v, &T37);
+            xh::h1729(
                 b,
                 st,
                 &mut v,
                 &[264, 237, 265, 196, 266, 267, 268, 269, 270, 271],
             );
             v[272] = b.concat(v[267], v[271]);
-            xh::h1593(
+            xh::h1729(
                 b,
                 st,
                 &mut v,
@@ -9157,7 +9725,7 @@ pub fn OpV0f382D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             }
             s_bool[282] = !s_bool[13];
             v[283] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h1052(
+            xh::h1156(
                 b,
                 st,
                 &mut v,
@@ -9167,7 +9735,7 @@ pub fn OpV0f382D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[293, 294, 282, 295, 296],
             );
-            xh::h828(
+            xh::h931(
                 b,
                 st,
                 &mut v,
@@ -9178,14 +9746,14 @@ pub fn OpV0f382D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[282],
             );
-            tab::run(b, st, &mut v, &T32);
-            xh::h1593(
+            tab::run(b, st, &mut v, &T38);
+            xh::h1729(
                 b,
                 st,
                 &mut v,
                 &[324, 323, 325, 283, 326, 327, 328, 329, 330, 331],
             );
-            tab::run(b, st, &mut v, &T33);
+            tab::run(b, st, &mut v, &T39);
             if s_bool[282] {
                 st.set(b, regs::xmm((s_i128[192]) as u32), v[332], None);
             }
@@ -9195,7 +9763,7 @@ pub fn OpV0f382D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h801(
+            xh::h902(
                 b,
                 st,
                 w,
@@ -9243,7 +9811,7 @@ pub fn OpV0f382E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0000c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h800(
+            xh::h901(
                 b,
                 st,
                 w,
@@ -9274,7 +9842,7 @@ pub fn OpV0f382E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[190] = (w >> 11) & 0x7;
             s_u128[191] = (s_u128[10] << 3) | s_u128[190];
             s_i128[192] = s_u128[191] as i128;
-            xh::h1053(
+            xh::h1155(
                 b,
                 st,
                 &mut s_i128,
@@ -9288,72 +9856,72 @@ pub fn OpV0f382E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_i128[210] = rt::tdiv(s_i128[209], (32i128));
             s_bool[211] = (0i128) < s_i128[210];
             v[212] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            tab::run(b, st, &mut v, &T34);
+            tab::run(b, st, &mut v, &T40);
             v[217] = b.konst(Width::new(1), u128::from(s_bool[211]));
-            tab::run(b, st, &mut v, &T35);
+            tab::run(b, st, &mut v, &T41);
             v[221] = st.get(b, regs::xmm((s_i128[192]) as u32));
             v[223] = b.extract(v[221], 0, Width::new(32));
             st.store(b, v[220], v[223], Some(v[218]));
             s_bool[225] = (1i128) < s_i128[210];
             v[226] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            tab::run(b, st, &mut v, &T36);
+            tab::run(b, st, &mut v, &T42);
             v[231] = b.konst(Width::new(1), u128::from(s_bool[225]));
-            tab::run(b, st, &mut v, &T37);
+            tab::run(b, st, &mut v, &T43);
             v[235] = st.get(b, regs::xmm((s_i128[192]) as u32));
             v[237] = b.extract(v[235], 32, Width::new(32));
             st.store(b, v[234], v[237], Some(v[232]));
             s_bool[239] = (2i128) < s_i128[210];
             v[240] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            tab::run(b, st, &mut v, &T38);
+            tab::run(b, st, &mut v, &T44);
             v[245] = b.konst(Width::new(1), u128::from(s_bool[239]));
-            tab::run(b, st, &mut v, &T39);
+            tab::run(b, st, &mut v, &T45);
             v[249] = st.get(b, regs::xmm((s_i128[192]) as u32));
             v[251] = b.extract(v[249], 64, Width::new(32));
             st.store(b, v[248], v[251], Some(v[246]));
             s_bool[253] = (3i128) < s_i128[210];
             v[254] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            tab::run(b, st, &mut v, &T40);
+            tab::run(b, st, &mut v, &T46);
             v[259] = b.konst(Width::new(1), u128::from(s_bool[253]));
-            tab::run(b, st, &mut v, &T41);
+            tab::run(b, st, &mut v, &T47);
             v[263] = st.get(b, regs::xmm((s_i128[192]) as u32));
             v[265] = b.extract(v[263], 96, Width::new(32));
             st.store(b, v[262], v[265], Some(v[260]));
             s_bool[267] = (4i128) < s_i128[210];
             v[269] = st.get(b, regs::ymmh((s_i128[14]) as u32));
-            tab::run(b, st, &mut v, &T42);
+            tab::run(b, st, &mut v, &T48);
             v[273] = b.konst(Width::new(1), u128::from(s_bool[267]));
-            tab::run(b, st, &mut v, &T43);
+            tab::run(b, st, &mut v, &T49);
             v[278] = st.get(b, regs::ymmh((s_i128[192]) as u32));
             v[279] = b.extract(v[278], 0, Width::new(32));
             st.store(b, v[276], v[279], Some(v[274]));
             s_bool[281] = (5i128) < s_i128[210];
             v[283] = st.get(b, regs::ymmh((s_i128[14]) as u32));
-            tab::run(b, st, &mut v, &T44);
+            tab::run(b, st, &mut v, &T50);
             v[287] = b.konst(Width::new(1), u128::from(s_bool[281]));
-            tab::run(b, st, &mut v, &T45);
+            tab::run(b, st, &mut v, &T51);
             v[292] = st.get(b, regs::ymmh((s_i128[192]) as u32));
             v[293] = b.extract(v[292], 32, Width::new(32));
             st.store(b, v[290], v[293], Some(v[288]));
             s_bool[295] = (6i128) < s_i128[210];
             v[297] = st.get(b, regs::ymmh((s_i128[14]) as u32));
-            tab::run(b, st, &mut v, &T46);
+            tab::run(b, st, &mut v, &T52);
             v[301] = b.konst(Width::new(1), u128::from(s_bool[295]));
-            tab::run(b, st, &mut v, &T47);
+            tab::run(b, st, &mut v, &T53);
             v[306] = st.get(b, regs::ymmh((s_i128[192]) as u32));
             v[307] = b.extract(v[306], 64, Width::new(32));
             st.store(b, v[304], v[307], Some(v[302]));
             s_bool[309] = (7i128) < s_i128[210];
             v[311] = st.get(b, regs::ymmh((s_i128[14]) as u32));
-            tab::run(b, st, &mut v, &T48);
+            tab::run(b, st, &mut v, &T54);
             v[315] = b.konst(Width::new(1), u128::from(s_bool[309]));
-            tab::run(b, st, &mut v, &T49);
+            tab::run(b, st, &mut v, &T55);
             v[320] = st.get(b, regs::ymmh((s_i128[192]) as u32));
             v[321] = b.extract(v[320], 96, Width::new(32));
             st.store(b, v[318], v[321], Some(v[316]));
             Ok(())
         }
         0x0000c000 => {
-            xh::h801(
+            xh::h902(
                 b,
                 st,
                 w,
@@ -9401,7 +9969,7 @@ pub fn OpV0f382F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0000c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h800(
+            xh::h901(
                 b,
                 st,
                 w,
@@ -9432,7 +10000,7 @@ pub fn OpV0f382F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[190] = (w >> 11) & 0x7;
             s_u128[191] = (s_u128[10] << 3) | s_u128[190];
             s_i128[192] = s_u128[191] as i128;
-            xh::h1053(
+            xh::h1155(
                 b,
                 st,
                 &mut s_i128,
@@ -9446,40 +10014,40 @@ pub fn OpV0f382F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_i128[210] = rt::tdiv(s_i128[209], (64i128));
             s_bool[211] = (0i128) < s_i128[210];
             v[212] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            tab::run(b, st, &mut v, &T50);
+            tab::run(b, st, &mut v, &T56);
             v[217] = b.konst(Width::new(1), u128::from(s_bool[211]));
-            tab::run(b, st, &mut v, &T35);
+            tab::run(b, st, &mut v, &T41);
             v[221] = st.get(b, regs::xmm((s_i128[192]) as u32));
             v[223] = b.extract(v[221], 0, Width::new(64));
             st.store(b, v[220], v[223], Some(v[218]));
             s_bool[225] = (1i128) < s_i128[210];
             v[226] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            tab::run(b, st, &mut v, &T51);
+            tab::run(b, st, &mut v, &T57);
             v[231] = b.konst(Width::new(1), u128::from(s_bool[225]));
-            tab::run(b, st, &mut v, &T52);
+            tab::run(b, st, &mut v, &T58);
             v[235] = st.get(b, regs::xmm((s_i128[192]) as u32));
             v[237] = b.extract(v[235], 64, Width::new(64));
             st.store(b, v[234], v[237], Some(v[232]));
             s_bool[239] = (2i128) < s_i128[210];
             v[241] = st.get(b, regs::ymmh((s_i128[14]) as u32));
-            tab::run(b, st, &mut v, &T53);
+            tab::run(b, st, &mut v, &T59);
             v[245] = b.konst(Width::new(1), u128::from(s_bool[239]));
-            tab::run(b, st, &mut v, &T54);
+            tab::run(b, st, &mut v, &T60);
             v[250] = st.get(b, regs::ymmh((s_i128[192]) as u32));
             v[251] = b.extract(v[250], 0, Width::new(64));
             st.store(b, v[248], v[251], Some(v[246]));
             s_bool[253] = (3i128) < s_i128[210];
             v[255] = st.get(b, regs::ymmh((s_i128[14]) as u32));
-            tab::run(b, st, &mut v, &T55);
+            tab::run(b, st, &mut v, &T61);
             v[259] = b.konst(Width::new(1), u128::from(s_bool[253]));
-            tab::run(b, st, &mut v, &T56);
+            tab::run(b, st, &mut v, &T62);
             v[264] = st.get(b, regs::ymmh((s_i128[192]) as u32));
             v[265] = b.extract(v[264], 64, Width::new(64));
             st.store(b, v[262], v[265], Some(v[260]));
             Ok(())
         }
         0x0000c000 => {
-            xh::h801(
+            xh::h902(
                 b,
                 st,
                 w,
@@ -9527,7 +10095,7 @@ pub fn OpV0f3830(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h717(
+            xh::h811(
                 b,
                 st,
                 w,
@@ -9555,7 +10123,7 @@ pub fn OpV0f3830(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1020(
+            xh::h1130(
                 b,
                 st,
                 w,
@@ -9568,13 +10136,13 @@ pub fn OpV0f3830(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            tab::run(b, st, &mut v, &T57);
+            tab::run(b, st, &mut v, &T63);
             st.set(b, regs::xmm((s_i128[188]) as u32), v[246], None);
             st.set(b, regs::ymmh((s_i128[188]) as u32), v[247], None);
             Ok(())
         }
         0x0000c000 => {
-            xh::h718(
+            xh::h812(
                 b,
                 st,
                 w,
@@ -9603,7 +10171,7 @@ pub fn OpV0f3830(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1535(
+            xh::h1667(
                 b,
                 st,
                 w,
@@ -9614,7 +10182,7 @@ pub fn OpV0f3830(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut v,
                 &[197],
             );
-            xh::h406(
+            xh::h466(
                 b,
                 st,
                 &mut v,
@@ -9630,7 +10198,7 @@ pub fn OpV0f3830(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h719(
+            xh::h813(
                 b,
                 st,
                 w,
@@ -9662,7 +10230,7 @@ pub fn OpV0f3830(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[186] = (w >> 11) & 0x7;
             s_u128[187] = (s_u128[10] << 3) | s_u128[186];
             s_i128[188] = s_u128[187] as i128;
-            xh::h1053(
+            xh::h1155(
                 b,
                 st,
                 &mut s_i128,
@@ -9673,7 +10241,7 @@ pub fn OpV0f3830(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[199, 200],
             );
             v[202] = st.load(b, v[192], 128, None);
-            xh::h334(
+            xh::h368(
                 b,
                 st,
                 &mut v,
@@ -9691,7 +10259,7 @@ pub fn OpV0f3830(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h720(
+            xh::h814(
                 b,
                 st,
                 w,
@@ -9720,7 +10288,7 @@ pub fn OpV0f3830(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1535(
+            xh::h1667(
                 b,
                 st,
                 w,
@@ -9731,7 +10299,7 @@ pub fn OpV0f3830(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut v,
                 &[197],
             );
-            xh::h334(
+            xh::h368(
                 b,
                 st,
                 &mut v,
@@ -9767,7 +10335,7 @@ pub fn OpV0f3831(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h717(
+            xh::h811(
                 b,
                 st,
                 w,
@@ -9799,7 +10367,7 @@ pub fn OpV0f3831(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[186] = (w >> 11) & 0x7;
             s_u128[187] = (s_u128[10] << 3) | s_u128[186];
             s_i128[188] = s_u128[187] as i128;
-            xh::h1053(
+            xh::h1155(
                 b,
                 st,
                 &mut s_i128,
@@ -9810,7 +10378,7 @@ pub fn OpV0f3831(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[199, 200],
             );
             v[202] = st.load(b, v[192], 32, None);
-            xh::h779(
+            xh::h879(
                 b,
                 st,
                 &mut v,
@@ -9825,7 +10393,7 @@ pub fn OpV0f3831(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h718(
+            xh::h812(
                 b,
                 st,
                 w,
@@ -9854,7 +10422,7 @@ pub fn OpV0f3831(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1535(
+            xh::h1667(
                 b,
                 st,
                 w,
@@ -9866,7 +10434,7 @@ pub fn OpV0f3831(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[197],
             );
             v[199] = b.extract(v[197], 0, Width::new(32));
-            xh::h779(
+            xh::h879(
                 b,
                 st,
                 &mut v,
@@ -9881,7 +10449,7 @@ pub fn OpV0f3831(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h719(
+            xh::h813(
                 b,
                 st,
                 w,
@@ -9913,7 +10481,7 @@ pub fn OpV0f3831(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             s_u128[186] = (w >> 11) & 0x7;
             s_u128[187] = (s_u128[10] << 3) | s_u128[186];
             s_i128[188] = s_u128[187] as i128;
-            xh::h1053(
+            xh::h1155(
                 b,
                 st,
                 &mut s_i128,
@@ -9924,7 +10492,7 @@ pub fn OpV0f3831(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[199, 200],
             );
             v[202] = st.load(b, v[192], 64, None);
-            xh::h696(
+            xh::h767(
                 b,
                 st,
                 &mut v,
@@ -9939,7 +10507,7 @@ pub fn OpV0f3831(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h720(
+            xh::h814(
                 b,
                 st,
                 w,
@@ -9968,7 +10536,7 @@ pub fn OpV0f3831(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1535(
+            xh::h1667(
                 b,
                 st,
                 w,
@@ -9980,7 +10548,7 @@ pub fn OpV0f3831(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &[197],
             );
             v[199] = b.extract(v[197], 0, Width::new(64));
-            xh::h696(
+            xh::h767(
                 b,
                 st,
                 &mut v,
@@ -10013,7 +10581,7 @@ pub fn OpV0f3832(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
     let pc = u128::from(b.pc());
     match word & 0x0200c000 {
         0x00000000 | 0x00004000 | 0x00008000 => {
-            xh::h717(
+            xh::h811(
                 b,
                 st,
                 w,
@@ -10041,7 +10609,7 @@ pub fn OpV0f3832(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1021(
+            xh::h1131(
                 b,
                 st,
                 w,
@@ -10054,7 +10622,7 @@ pub fn OpV0f3832(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h1507(
+            xh::h1638(
                 b,
                 st,
                 &mut v,
@@ -10065,7 +10633,7 @@ pub fn OpV0f3832(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0000c000 => {
-            xh::h718(
+            xh::h812(
                 b,
                 st,
                 w,
@@ -10094,7 +10662,7 @@ pub fn OpV0f3832(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1500(
+            xh::h1631(
                 b,
                 st,
                 w,
@@ -10105,7 +10673,7 @@ pub fn OpV0f3832(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut v,
                 &[197, 199, 200],
             );
-            xh::h1507(
+            xh::h1638(
                 b,
                 st,
                 &mut v,
@@ -10116,7 +10684,7 @@ pub fn OpV0f3832(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x02000000 | 0x02004000 | 0x02008000 => {
-            xh::h719(
+            xh::h813(
                 b,
                 st,
                 w,
@@ -10144,7 +10712,7 @@ pub fn OpV0f3832(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h798(
+            xh::h899(
                 b,
                 st,
                 w,
@@ -10157,7 +10725,7 @@ pub fn OpV0f3832(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_bool,
                 &[199, 200],
             );
-            xh::h1235(
+            xh::h1359(
                 b,
                 st,
                 &mut v,
@@ -10170,7 +10738,7 @@ pub fn OpV0f3832(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             Ok(())
         }
         0x0200c000 => {
-            xh::h720(
+            xh::h814(
                 b,
                 st,
                 w,
@@ -10199,7 +10767,7 @@ pub fn OpV0f3832(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
             if s_bool[183] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1501(
+            xh::h1632(
                 b,
                 st,
                 w,
@@ -10210,7 +10778,7 @@ pub fn OpV0f3832(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut v,
                 &[197, 199, 200],
             );
-            xh::h1235(
+            xh::h1359(
                 b,
                 st,
                 &mut v,
@@ -10220,6 +10788,4352 @@ pub fn OpV0f3832(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Lift
                 &mut s_i128,
                 &[188],
             );
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `OpV0f3833`.
+///
+/// Split on the word bits `0x0200c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn OpV0f3833(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 256];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 256];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 256];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 256];
+    const ENC: Encoding = Encoding::OpV0f3833;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0200c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            xh::h811(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 67, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_bool[183] = s_i128[13] != (0i128);
+            if s_bool[183] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used_op(1);
+            s_u128[186] = (w >> 11) & 0x7;
+            s_u128[187] = (s_u128[10] << 3) | s_u128[186];
+            s_i128[188] = s_u128[187] as i128;
+            xh::h1155(
+                b,
+                st,
+                &mut s_i128,
+                &[189],
+                &mut v,
+                &[190, 191, 192, 193, 194, 195, 196, 197, 198],
+                &mut s_bool,
+                &[199, 200],
+            );
+            v[202] = st.load(b, v[192], 64, None);
+            xh::h880(
+                b,
+                st,
+                &mut v,
+                &[
+                    203, 202, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217,
+                    218, 219, 220, 221, 222,
+                ],
+            );
+            v[223] = b.konst(Width::new(128), 0x0);
+            st.set(b, regs::xmm((s_i128[188]) as u32), v[222], None);
+            st.set(b, regs::ymmh((s_i128[188]) as u32), v[223], None);
+            Ok(())
+        }
+        0x0000c000 => {
+            xh::h812(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 67, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_bool[183] = s_i128[13] != (0i128);
+            if s_bool[183] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1667(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[186, 187, 10, 194, 195, 12],
+                &mut s_i128,
+                &[188, 196],
+                &mut v,
+                &[197],
+            );
+            v[199] = b.extract(v[197], 0, Width::new(64));
+            xh::h880(
+                b,
+                st,
+                &mut v,
+                &[
+                    200, 199, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214,
+                    215, 216, 217, 218, 219,
+                ],
+            );
+            v[220] = b.konst(Width::new(128), 0x0);
+            st.set(b, regs::xmm((s_i128[188]) as u32), v[219], None);
+            st.set(b, regs::ymmh((s_i128[188]) as u32), v[220], None);
+            Ok(())
+        }
+        0x02000000 | 0x02004000 | 0x02008000 => {
+            xh::h813(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 67, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_bool[183] = s_i128[13] != (0i128);
+            if s_bool[183] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used_op(1);
+            s_u128[186] = (w >> 11) & 0x7;
+            s_u128[187] = (s_u128[10] << 3) | s_u128[186];
+            s_i128[188] = s_u128[187] as i128;
+            xh::h1155(
+                b,
+                st,
+                &mut s_i128,
+                &[189],
+                &mut v,
+                &[190, 191, 192, 193, 194, 195, 196, 197, 198],
+                &mut s_bool,
+                &[199, 200],
+            );
+            v[202] = st.load(b, v[192], 128, None);
+            xh::h768(
+                b,
+                st,
+                &mut v,
+                &[
+                    203, 202, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217,
+                    218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232,
+                ],
+            );
+            v[233] = b.concat(v[229], v[232]);
+            st.set(b, regs::xmm((s_i128[188]) as u32), v[217], None);
+            st.set(b, regs::ymmh((s_i128[188]) as u32), v[233], None);
+            Ok(())
+        }
+        0x0200c000 => {
+            xh::h814(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 67, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_bool[183] = s_i128[13] != (0i128);
+            if s_bool[183] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1667(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[186, 187, 10, 194, 195, 12],
+                &mut s_i128,
+                &[188, 196],
+                &mut v,
+                &[197],
+            );
+            xh::h768(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 197, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213,
+                    214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                ],
+            );
+            v[229] = b.concat(v[225], v[228]);
+            st.set(b, regs::xmm((s_i128[188]) as u32), v[213], None);
+            st.set(b, regs::ymmh((s_i128[188]) as u32), v[229], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `OpV0f3834`.
+///
+/// Split on the word bits `0x0200c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn OpV0f3834(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 256];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 256];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 256];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 256];
+    const ENC: Encoding = Encoding::OpV0f3834;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0200c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            xh::h811(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 68, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_bool[183] = s_i128[13] != (0i128);
+            if s_bool[183] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1132(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[186, 187, 10],
+                &mut s_i128,
+                &[188, 189],
+                &mut v,
+                &[190, 191, 192, 193, 194, 195, 196, 197, 198, 202, 203],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h1639(
+                b,
+                st,
+                &mut v,
+                &[204, 203, 205, 206, 207, 202, 208, 209, 210, 211],
+                &mut s_i128,
+                &[188],
+            );
+            Ok(())
+        }
+        0x0000c000 => {
+            xh::h812(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 68, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_bool[183] = s_i128[13] != (0i128);
+            if s_bool[183] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1634(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[186, 187, 10, 194, 195, 12],
+                &mut s_i128,
+                &[188, 196],
+                &mut v,
+                &[197, 199, 200],
+            );
+            xh::h1639(
+                b,
+                st,
+                &mut v,
+                &[201, 200, 202, 203, 204, 199, 205, 206, 207, 208],
+                &mut s_i128,
+                &[188],
+            );
+            Ok(())
+        }
+        0x02000000 | 0x02004000 | 0x02008000 => {
+            xh::h813(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 68, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_bool[183] = s_i128[13] != (0i128);
+            if s_bool[183] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h900(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[186, 187, 10],
+                &mut s_i128,
+                &[188, 189],
+                &mut v,
+                &[190, 191, 192, 193, 194, 195, 196, 197, 198, 202, 203],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h1360(
+                b,
+                st,
+                &mut v,
+                &[
+                    204, 203, 205, 202, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215,
+                ],
+                &mut s_i128,
+                &[188],
+            );
+            Ok(())
+        }
+        0x0200c000 => {
+            xh::h814(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 68, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_bool[183] = s_i128[13] != (0i128);
+            if s_bool[183] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1635(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[186, 187, 10, 194, 195, 12],
+                &mut s_i128,
+                &[188, 196],
+                &mut v,
+                &[197, 199, 200],
+            );
+            xh::h1360(
+                b,
+                st,
+                &mut v,
+                &[
+                    201, 200, 202, 199, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                ],
+                &mut s_i128,
+                &[188],
+            );
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `OpV0f3835`.
+///
+/// Split on the word bits `0x0200c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn OpV0f3835(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 256];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 256];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 256];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 256];
+    const ENC: Encoding = Encoding::OpV0f3835;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0200c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            xh::h811(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 69, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_bool[183] = s_i128[13] != (0i128);
+            if s_bool[183] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1133(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[186, 187, 10],
+                &mut s_i128,
+                &[188, 189],
+                &mut v,
+                &[190, 191, 192, 193, 194, 195, 196, 197, 198, 202, 203],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h1640(
+                b,
+                st,
+                &mut v,
+                &[204, 203, 205, 206, 207, 202, 208, 209, 210, 211],
+                &mut s_i128,
+                &[188],
+            );
+            Ok(())
+        }
+        0x0000c000 => {
+            xh::h812(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 69, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_bool[183] = s_i128[13] != (0i128);
+            if s_bool[183] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1637(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[186, 187, 10, 194, 195, 12],
+                &mut s_i128,
+                &[188, 196],
+                &mut v,
+                &[197, 199, 200],
+            );
+            xh::h1640(
+                b,
+                st,
+                &mut v,
+                &[201, 200, 202, 203, 204, 199, 205, 206, 207, 208],
+                &mut s_i128,
+                &[188],
+            );
+            Ok(())
+        }
+        0x02000000 | 0x02004000 | 0x02008000 => {
+            xh::h813(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 69, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_bool[183] = s_i128[13] != (0i128);
+            if s_bool[183] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1134(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[186, 187, 10],
+                &mut s_i128,
+                &[188, 189],
+                &mut v,
+                &[190, 191, 192, 193, 194, 195, 196, 197, 198, 202, 203],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h1361(
+                b,
+                st,
+                &mut v,
+                &[
+                    204, 203, 205, 202, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215,
+                ],
+                &mut s_i128,
+                &[188],
+            );
+            Ok(())
+        }
+        0x0200c000 => {
+            xh::h814(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 69, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_bool[183] = s_i128[13] != (0i128);
+            if s_bool[183] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1667(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[186, 187, 10, 194, 195, 12],
+                &mut s_i128,
+                &[188, 196],
+                &mut v,
+                &[197],
+            );
+            v[199] = b.extract(v[197], 0, Width::new(32));
+            xh::h1361(
+                b,
+                st,
+                &mut v,
+                &[
+                    200, 199, 201, 197, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211,
+                ],
+                &mut s_i128,
+                &[188],
+            );
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `OpV0f3836`.
+///
+/// Split on the word bits `0x0000c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn OpV0f3836(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 256];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 256];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 256];
+    const ENC: Encoding = Encoding::OpV0f3836;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0000c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            xh::h850(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 13, 15, 71, 149, 161],
+                &mut s_u128,
+                &[10, 148],
+                &mut s_i128,
+                &[14, 23, 24, 25, 155, 159, 160, 165, 166],
+            );
+            s_i128[167] = s_i128[166].wrapping_add((1i128));
+            s_u128[168] = rt::lshr(s_u128[148], s_i128[167]) & 0x1;
+            s_bool[169] = s_u128[168] == 0x1u128;
+            s_bool[170] = if s_bool[149] { false } else { s_bool[169] };
+            s_bool[171] = !s_bool[170];
+            if s_bool[171] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[183] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[184] = if s_bool[5] { (3i128) } else { s_i128[183] };
+            s_i128[185] = if s_bool[4] { (2i128) } else { s_i128[184] };
+            s_bool[186] = s_i128[185] != (1i128);
+            s_bool[187] = s_bool[186] || s_bool[15];
+            if s_bool[187] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_bool[189] = !s_bool[13];
+            if s_bool[189] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used_op(1);
+            s_u128[192] = (w >> 11) & 0x7;
+            s_u128[193] = (s_u128[10] << 3) | s_u128[192];
+            s_i128[194] = s_u128[193] as i128;
+            xh::h795(
+                b,
+                st,
+                &mut s_i128,
+                &[195, 14],
+                &mut v,
+                &[
+                    196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 210, 211, 212, 213,
+                ],
+                &mut s_bool,
+                &[207, 208],
+            );
+            xh::h143(
+                b,
+                st,
+                &mut v,
+                &[
+                    214, 197, 215, 216, 217, 218, 219, 220, 221, 222, 223, 210, 224, 225, 226, 227,
+                    228, 229, 213, 230, 231, 232, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248,
+                    249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 266, 267, 268, 269, 270,
+                    271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286,
+                    293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308,
+                    309, 310, 311, 312, 313, 320, 321, 322, 198, 323, 324, 325, 326, 327, 328, 329,
+                    330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 347, 348, 349, 350, 351,
+                    352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367,
+                    368, 369, 370, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389,
+                    390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 407,
+                ],
+            );
+            xh::h898(
+                b,
+                st,
+                &mut v,
+                &[
+                    408, 379, 409, 407, 410, 411, 198, 412, 413, 414, 415, 416, 417, 418, 419, 420,
+                    210, 421, 422, 423, 424, 425, 426, 213, 427,
+                ],
+            );
+            xh::h1710(
+                b,
+                st,
+                &mut v,
+                &[
+                    428, 426, 427, 429, 422, 436, 437, 409, 438, 410, 380, 439, 440, 350,
+                ],
+                &mut s_i128,
+                &[194],
+            );
+            st.set(b, regs::ymmh((s_i128[194]) as u32), v[440], None);
+            Ok(())
+        }
+        0x0000c000 => {
+            xh::h851(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 13, 15, 71, 149, 161],
+                &mut s_u128,
+                &[10, 12, 148],
+                &mut s_i128,
+                &[14, 23, 24, 25, 155, 159, 160, 165],
+            );
+            xh::h1861(
+                b,
+                st,
+                &mut s_i128,
+                &[166, 160, 165, 167],
+                &mut s_u128,
+                &[168, 148],
+                &mut s_bool,
+                &[169, 170, 149, 171],
+            );
+            if s_bool[171] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[183] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[184] = if s_bool[5] { (3i128) } else { s_i128[183] };
+            s_i128[185] = if s_bool[4] { (2i128) } else { s_i128[184] };
+            s_bool[186] = s_i128[185] != (1i128);
+            s_bool[187] = s_bool[186] || s_bool[15];
+            if s_bool[187] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_bool[189] = !s_bool[13];
+            if s_bool[189] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1380(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[192, 193, 10, 200, 201, 12],
+                &mut s_i128,
+                &[194, 202, 14],
+                &mut v,
+                &[203, 204, 205],
+            );
+            v[206] = st.get(b, regs::ymmh((s_i128[202]) as u32));
+            xh::h143(
+                b,
+                st,
+                &mut v,
+                &[
+                    207, 203, 208, 209, 210, 211, 212, 213, 214, 215, 216, 205, 217, 218, 219, 220,
+                    221, 222, 206, 223, 224, 225, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241,
+                    242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 259, 260, 261, 262, 263,
+                    264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279,
+                    286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301,
+                    302, 303, 304, 305, 306, 313, 314, 315, 204, 316, 317, 318, 319, 320, 321, 322,
+                    323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 340, 341, 342, 343, 344,
+                    345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360,
+                    361, 362, 363, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382,
+                    383, 384, 385, 386, 387, 388, 389, 390, 391, 392, 393, 400,
+                ],
+            );
+            xh::h898(
+                b,
+                st,
+                &mut v,
+                &[
+                    401, 372, 402, 400, 403, 404, 204, 405, 406, 407, 408, 409, 410, 411, 412, 413,
+                    205, 414, 415, 416, 417, 418, 419, 206, 420,
+                ],
+            );
+            xh::h1710(
+                b,
+                st,
+                &mut v,
+                &[
+                    421, 419, 420, 422, 415, 429, 430, 402, 431, 403, 373, 432, 433, 343,
+                ],
+                &mut s_i128,
+                &[194],
+            );
+            st.set(b, regs::ymmh((s_i128[194]) as u32), v[433], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `OpV0f3837`.
+///
+/// Split on the word bits `0x0200c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn OpV0f3837(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 256];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 256];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 256];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 256];
+    const ENC: Encoding = Encoding::OpV0f3837;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0200c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            xh::h796(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 71, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h794(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10],
+                &mut s_i128,
+                &[186, 187, 13],
+                &mut v,
+                &[188, 189, 191, 192, 193, 194, 195, 196, 197, 198, 202],
+                &mut s_bool,
+                &[199, 200],
+            );
+            tab::run(b, st, &mut v, &T4);
+            xh::h881(
+                b,
+                st,
+                &mut v,
+                &[
+                    205, 204, 206, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 189,
+                    218, 219, 220, 221, 222, 223, 224,
+                ],
+            );
+            v[225] = b.extract(v[224], 64, Width::new(1));
+            xh::h1909(
+                b,
+                st,
+                &mut v,
+                &[226, 225, 227, 215, 228, 229],
+                &mut s_i128,
+                &[186],
+            );
+            Ok(())
+        }
+        0x0000c000 => {
+            xh::h797(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 71, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1403(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195, 197, 199],
+            );
+            v[200] = b.bin(BinOp::LShr, v[195], v[199]);
+            xh::h881(
+                b,
+                st,
+                &mut v,
+                &[
+                    201, 200, 202, 203, 197, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 195,
+                    214, 215, 216, 217, 218, 219, 220,
+                ],
+            );
+            v[221] = b.extract(v[220], 64, Width::new(1));
+            xh::h1909(
+                b,
+                st,
+                &mut v,
+                &[222, 221, 223, 211, 224, 225],
+                &mut s_i128,
+                &[186],
+            );
+            Ok(())
+        }
+        0x02000000 | 0x02004000 | 0x02008000 => {
+            xh::h798(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 71, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used_op(1);
+            s_u128[184] = (w >> 11) & 0x7;
+            s_u128[185] = (s_u128[10] << 3) | s_u128[184];
+            s_i128[186] = s_u128[185] as i128;
+            xh::h795(
+                b,
+                st,
+                &mut s_i128,
+                &[187, 13],
+                &mut v,
+                &[
+                    188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 202, 203, 204, 205,
+                ],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h769(
+                b,
+                st,
+                &mut v,
+                &[
+                    206, 189, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219,
+                    220, 190, 221, 205, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233,
+                    234, 235,
+                ],
+            );
+            tab::run(b, st, &mut v, &T30);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[229], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[238], None);
+            Ok(())
+        }
+        0x0200c000 => {
+            xh::h799(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 71, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1380(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195, 196, 197],
+            );
+            v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
+            xh::h769(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 195, 200, 197, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 196, 214, 198, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226,
+                    227, 228,
+                ],
+            );
+            tab::run(b, st, &mut v, &T31);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[222], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[231], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `OpV0f3838`.
+///
+/// Split on the word bits `0x0200c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn OpV0f3838(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 1024];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 256];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 256];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 256];
+    const ENC: Encoding = Encoding::OpV0f3838;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0200c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            xh::h796(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 72, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h794(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10],
+                &mut s_i128,
+                &[186, 187, 13],
+                &mut v,
+                &[188, 189, 191, 192, 193, 194, 195, 196, 197, 198, 202],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h106(
+                b,
+                st,
+                &mut v,
+                &[
+                    203, 204, 189, 205, 206, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216,
+                    217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232,
+                    233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248,
+                    249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264,
+                    265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280,
+                    281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296,
+                    297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312,
+                    313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328,
+                    329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344,
+                    345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360,
+                    361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376,
+                    377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391, 392,
+                    393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 405, 406, 407, 408,
+                    409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424,
+                    425, 426, 427, 428, 429, 430,
+                ],
+            );
+            xh::h1641(
+                b,
+                st,
+                &mut v,
+                &[431, 430, 432, 433, 428, 434, 435, 436, 437, 425, 438, 439],
+                &mut s_i128,
+                &[186],
+            );
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[439], None);
+            Ok(())
+        }
+        0x0000c000 => {
+            xh::h797(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 72, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1664(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195],
+            );
+            v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
+            xh::h106(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 200, 195, 201, 202, 203, 197, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244,
+                    245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260,
+                    261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276,
+                    277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292,
+                    293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308,
+                    309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324,
+                    325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340,
+                    341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356,
+                    357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372,
+                    373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388,
+                    389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404,
+                    405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420,
+                    421, 422, 423, 424, 425, 426,
+                ],
+            );
+            xh::h1641(
+                b,
+                st,
+                &mut v,
+                &[427, 426, 428, 429, 424, 430, 431, 432, 433, 421, 434, 435],
+                &mut s_i128,
+                &[186],
+            );
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[435], None);
+            Ok(())
+        }
+        0x02000000 | 0x02004000 | 0x02008000 => {
+            xh::h798(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 72, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used_op(1);
+            s_u128[184] = (w >> 11) & 0x7;
+            s_u128[185] = (s_u128[10] << 3) | s_u128[184];
+            s_i128[186] = s_u128[185] as i128;
+            xh::h795(
+                b,
+                st,
+                &mut s_i128,
+                &[187, 13],
+                &mut v,
+                &[
+                    188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 202, 203, 204, 205,
+                ],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h86(
+                b,
+                st,
+                &mut v,
+                &[
+                    206, 189, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219,
+                    220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235,
+                    236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251,
+                    252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267,
+                    268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283,
+                    284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299,
+                    300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315,
+                    316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331,
+                    332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 347,
+                    348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 190, 361, 205,
+                    362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377,
+                    378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391, 392, 393,
+                    394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 405, 406, 407, 408, 409,
+                    410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424, 425,
+                    426, 427, 428, 429, 430, 431, 432, 433, 434, 435, 436, 437, 438, 439, 440, 441,
+                    442, 443, 444, 445, 446, 447, 448, 449, 450, 451, 452, 453, 454, 455, 456, 457,
+                    458, 459, 460, 461, 462, 463, 464, 465, 466, 467, 468, 469, 470, 471, 472, 473,
+                    474, 475, 476, 477, 478, 479, 480, 481, 482, 483, 484, 485, 486, 487, 488, 489,
+                    490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 500, 501, 502, 503, 504, 505,
+                    506, 507, 508, 509, 510, 511, 512, 513, 514, 515, 516, 517, 518, 519, 520, 521,
+                    522, 523, 524, 525, 526, 527, 528, 529, 530, 531, 532, 533, 534, 535, 536, 537,
+                    538, 539, 540, 541, 542, 543, 544, 545,
+                ],
+            );
+            xh::h1158(
+                b,
+                st,
+                &mut v,
+                &[
+                    546, 393, 381, 547, 405, 548, 417, 549, 429, 550, 441, 551, 453, 552, 465, 553,
+                    477, 554, 489, 555, 501, 556, 513, 557, 525, 558, 537, 559, 545,
+                ],
+            );
+            v[560] = b.concat(v[544], v[559]);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[369], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[560], None);
+            Ok(())
+        }
+        0x0200c000 => {
+            xh::h799(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 72, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1380(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195, 196, 197],
+            );
+            v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
+            xh::h86(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 195, 200, 197, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244,
+                    245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260,
+                    261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276,
+                    277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292,
+                    293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308,
+                    309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324,
+                    325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340,
+                    341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 196, 354, 198,
+                    355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370,
+                    371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386,
+                    387, 388, 389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402,
+                    403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418,
+                    419, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429, 430, 431, 432, 433, 434,
+                    435, 436, 437, 438, 439, 440, 441, 442, 443, 444, 445, 446, 447, 448, 449, 450,
+                    451, 452, 453, 454, 455, 456, 457, 458, 459, 460, 461, 462, 463, 464, 465, 466,
+                    467, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481, 482,
+                    483, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498,
+                    499, 500, 501, 502, 503, 504, 505, 506, 507, 508, 509, 510, 511, 512, 513, 514,
+                    515, 516, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 527, 528, 529, 530,
+                    531, 532, 533, 534, 535, 536, 537, 538,
+                ],
+            );
+            xh::h1158(
+                b,
+                st,
+                &mut v,
+                &[
+                    539, 386, 374, 540, 398, 541, 410, 542, 422, 543, 434, 544, 446, 545, 458, 546,
+                    470, 547, 482, 548, 494, 549, 506, 550, 518, 551, 530, 552, 538,
+                ],
+            );
+            v[553] = b.concat(v[537], v[552]);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[362], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[553], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `OpV0f3839`.
+///
+/// Split on the word bits `0x0200c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn OpV0f3839(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 256];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 256];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 256];
+    const ENC: Encoding = Encoding::OpV0f3839;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0200c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            xh::h796(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 73, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h794(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10],
+                &mut s_i128,
+                &[186, 187, 13],
+                &mut v,
+                &[188, 189, 191, 192, 193, 194, 195, 196, 197, 198, 202],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h437(
+                b,
+                st,
+                &mut v,
+                &[
+                    203, 204, 189, 205, 206, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216,
+                    217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232,
+                    233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247,
+                ],
+            );
+            xh::h1362(
+                b,
+                st,
+                &mut v,
+                &[
+                    248, 247, 249, 250, 202, 251, 252, 253, 254, 255, 256, 257, 245, 258, 259,
+                ],
+                &mut s_i128,
+                &[186],
+            );
+            Ok(())
+        }
+        0x0000c000 => {
+            xh::h797(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 73, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1664(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195],
+            );
+            v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
+            xh::h437(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 200, 195, 201, 202, 203, 197, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243,
+                ],
+            );
+            xh::h1362(
+                b,
+                st,
+                &mut v,
+                &[
+                    244, 243, 245, 246, 197, 247, 248, 249, 250, 251, 252, 253, 241, 254, 255,
+                ],
+                &mut s_i128,
+                &[186],
+            );
+            Ok(())
+        }
+        0x02000000 | 0x02004000 | 0x02008000 => {
+            xh::h798(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 73, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used_op(1);
+            s_u128[184] = (w >> 11) & 0x7;
+            s_u128[185] = (s_u128[10] << 3) | s_u128[184];
+            s_i128[186] = s_u128[185] as i128;
+            xh::h795(
+                b,
+                st,
+                &mut s_i128,
+                &[187, 13],
+                &mut v,
+                &[
+                    188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 202, 203, 204, 205,
+                ],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h369(
+                b,
+                st,
+                &mut v,
+                &[
+                    206, 189, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219,
+                    220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235,
+                    236, 237, 238, 239, 240, 190, 241, 205, 242, 243, 244, 245, 246, 247, 248, 249,
+                    250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265,
+                    266, 267, 268, 269, 270, 271, 272, 273,
+                ],
+            );
+            xh::h1642(
+                b,
+                st,
+                &mut v,
+                &[
+                    274, 190, 275, 205, 276, 277, 278, 279, 280, 281, 272, 282, 273, 261, 283,
+                ],
+            );
+            v[284] = b.concat(v[280], v[283]);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[249], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[284], None);
+            Ok(())
+        }
+        0x0200c000 => {
+            xh::h799(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 73, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1380(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195, 196, 197],
+            );
+            v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
+            xh::h369(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 195, 200, 197, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                    229, 230, 231, 232, 233, 196, 234, 198, 235, 236, 237, 238, 239, 240, 241, 242,
+                    243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258,
+                    259, 260, 261, 262, 263, 264, 265, 266,
+                ],
+            );
+            xh::h1642(
+                b,
+                st,
+                &mut v,
+                &[
+                    267, 196, 268, 198, 269, 270, 271, 272, 273, 274, 265, 275, 266, 254, 276,
+                ],
+            );
+            v[277] = b.concat(v[273], v[276]);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[242], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[277], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `OpV0f383A`.
+///
+/// Split on the word bits `0x0200c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn OpV0f383A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 256];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 256];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 256];
+    const ENC: Encoding = Encoding::OpV0f383A;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0200c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            xh::h796(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 74, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h794(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10],
+                &mut s_i128,
+                &[186, 187, 13],
+                &mut v,
+                &[188, 189, 191, 192, 193, 194, 195, 196, 197, 198, 202],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h208(
+                b,
+                st,
+                &mut v,
+                &[
+                    203, 204, 189, 205, 206, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216,
+                    217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232,
+                    233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248,
+                    249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264,
+                    265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280,
+                    281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296,
+                    297, 298, 299, 300, 301, 302,
+                ],
+            );
+            xh::h1198(
+                b,
+                st,
+                &mut v,
+                &[
+                    303, 302, 301, 304, 290, 305, 306, 307, 189, 308, 309, 310, 202, 311, 312, 313,
+                    314, 315, 316,
+                ],
+            );
+            tab::run(b, st, &mut v, &T64);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[318], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[319], None);
+            Ok(())
+        }
+        0x0000c000 => {
+            xh::h797(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 74, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1664(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195],
+            );
+            v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
+            xh::h208(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 200, 195, 201, 202, 203, 197, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244,
+                    245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260,
+                    261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276,
+                    277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292,
+                    293, 294, 295, 296, 297, 298,
+                ],
+            );
+            xh::h1198(
+                b,
+                st,
+                &mut v,
+                &[
+                    299, 298, 297, 300, 286, 301, 302, 303, 195, 304, 305, 306, 197, 307, 308, 309,
+                    310, 311, 312,
+                ],
+            );
+            tab::run(b, st, &mut v, &T65);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[314], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[315], None);
+            Ok(())
+        }
+        0x02000000 | 0x02004000 | 0x02008000 => {
+            xh::h798(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 74, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used_op(1);
+            s_u128[184] = (w >> 11) & 0x7;
+            s_u128[185] = (s_u128[10] << 3) | s_u128[184];
+            s_i128[186] = s_u128[185] as i128;
+            xh::h795(
+                b,
+                st,
+                &mut s_i128,
+                &[187, 13],
+                &mut v,
+                &[
+                    188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 202, 203, 204, 205,
+                ],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h188(
+                b,
+                st,
+                &mut v,
+                &[
+                    206, 189, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219,
+                    220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235,
+                    236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251,
+                    252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267,
+                    268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 190, 281, 205,
+                    282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297,
+                    298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313,
+                    314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329,
+                    330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345,
+                    346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357,
+                ],
+            );
+            xh::h1136(
+                b,
+                st,
+                &mut v,
+                &[
+                    358, 357, 353, 351, 359, 348, 360, 361, 362, 190, 363, 205, 364, 365, 366, 367,
+                    368, 369, 370, 313, 301, 371, 325, 372, 337, 373, 349, 374, 375, 376, 289,
+                ],
+                &mut s_i128,
+                &[186],
+            );
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[376], None);
+            Ok(())
+        }
+        0x0200c000 => {
+            xh::h799(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 74, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1380(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195, 196, 197],
+            );
+            v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
+            xh::h188(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 195, 200, 197, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244,
+                    245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260,
+                    261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 196, 274, 198,
+                    275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290,
+                    291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306,
+                    307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322,
+                    323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338,
+                    339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350,
+                ],
+            );
+            xh::h1136(
+                b,
+                st,
+                &mut v,
+                &[
+                    351, 350, 346, 344, 352, 341, 353, 354, 355, 196, 356, 198, 357, 358, 359, 360,
+                    361, 362, 363, 306, 294, 364, 318, 365, 330, 366, 342, 367, 368, 369, 282,
+                ],
+                &mut s_i128,
+                &[186],
+            );
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[369], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `OpV0f383B`.
+///
+/// Split on the word bits `0x0200c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn OpV0f383B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 256];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 256];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 256];
+    const ENC: Encoding = Encoding::OpV0f383B;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0200c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            xh::h796(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 75, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h794(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10],
+                &mut s_i128,
+                &[186, 187, 13],
+                &mut v,
+                &[188, 189, 191, 192, 193, 194, 195, 196, 197, 198, 202],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h438(
+                b,
+                st,
+                &mut v,
+                &[
+                    203, 204, 189, 205, 206, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216,
+                    217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232,
+                    233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247,
+                ],
+            );
+            xh::h1363(
+                b,
+                st,
+                &mut v,
+                &[
+                    248, 247, 249, 250, 202, 251, 252, 253, 254, 255, 256, 257, 245, 258, 259,
+                ],
+                &mut s_i128,
+                &[186],
+            );
+            Ok(())
+        }
+        0x0000c000 => {
+            xh::h797(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 75, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1664(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195],
+            );
+            v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
+            xh::h438(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 200, 195, 201, 202, 203, 197, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243,
+                ],
+            );
+            xh::h1363(
+                b,
+                st,
+                &mut v,
+                &[
+                    244, 243, 245, 246, 197, 247, 248, 249, 250, 251, 252, 253, 241, 254, 255,
+                ],
+                &mut s_i128,
+                &[186],
+            );
+            Ok(())
+        }
+        0x02000000 | 0x02004000 | 0x02008000 => {
+            xh::h798(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 75, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used_op(1);
+            s_u128[184] = (w >> 11) & 0x7;
+            s_u128[185] = (s_u128[10] << 3) | s_u128[184];
+            s_i128[186] = s_u128[185] as i128;
+            xh::h795(
+                b,
+                st,
+                &mut s_i128,
+                &[187, 13],
+                &mut v,
+                &[
+                    188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 202, 203, 204, 205,
+                ],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h370(
+                b,
+                st,
+                &mut v,
+                &[
+                    206, 189, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219,
+                    220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235,
+                    236, 237, 238, 239, 240, 190, 241, 205, 242, 243, 244, 245, 246, 247, 248, 249,
+                    250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265,
+                    266, 267, 268, 269, 270, 271, 272, 273,
+                ],
+            );
+            xh::h1643(
+                b,
+                st,
+                &mut v,
+                &[
+                    274, 190, 275, 205, 276, 277, 278, 279, 280, 281, 272, 282, 273, 261, 283,
+                ],
+            );
+            v[284] = b.concat(v[280], v[283]);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[249], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[284], None);
+            Ok(())
+        }
+        0x0200c000 => {
+            xh::h799(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 75, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1380(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195, 196, 197],
+            );
+            v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
+            xh::h370(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 195, 200, 197, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                    229, 230, 231, 232, 233, 196, 234, 198, 235, 236, 237, 238, 239, 240, 241, 242,
+                    243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258,
+                    259, 260, 261, 262, 263, 264, 265, 266,
+                ],
+            );
+            xh::h1643(
+                b,
+                st,
+                &mut v,
+                &[
+                    267, 196, 268, 198, 269, 270, 271, 272, 273, 274, 265, 275, 266, 254, 276,
+                ],
+            );
+            v[277] = b.concat(v[273], v[276]);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[242], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[277], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `OpV0f383C`.
+///
+/// Split on the word bits `0x0200c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn OpV0f383C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 1024];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 256];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 256];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 256];
+    const ENC: Encoding = Encoding::OpV0f383C;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0200c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            xh::h796(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 76, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h794(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10],
+                &mut s_i128,
+                &[186, 187, 13],
+                &mut v,
+                &[188, 189, 191, 192, 193, 194, 195, 196, 197, 198, 202],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h107(
+                b,
+                st,
+                &mut v,
+                &[
+                    203, 204, 189, 205, 206, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216,
+                    217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232,
+                    233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248,
+                    249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264,
+                    265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280,
+                    281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296,
+                    297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312,
+                    313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328,
+                    329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344,
+                    345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360,
+                    361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376,
+                    377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391, 392,
+                    393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 405, 406, 407, 408,
+                    409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424,
+                    425, 426, 427, 428, 429, 430,
+                ],
+            );
+            xh::h1644(
+                b,
+                st,
+                &mut v,
+                &[431, 430, 432, 428, 433, 434, 435, 436, 437, 425, 438, 439],
+                &mut s_i128,
+                &[186],
+            );
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[439], None);
+            Ok(())
+        }
+        0x0000c000 => {
+            xh::h797(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 76, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1664(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195],
+            );
+            v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
+            xh::h107(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 200, 195, 201, 202, 203, 197, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244,
+                    245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260,
+                    261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276,
+                    277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292,
+                    293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308,
+                    309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324,
+                    325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340,
+                    341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356,
+                    357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372,
+                    373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388,
+                    389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404,
+                    405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420,
+                    421, 422, 423, 424, 425, 426,
+                ],
+            );
+            xh::h1644(
+                b,
+                st,
+                &mut v,
+                &[427, 426, 428, 424, 429, 430, 431, 432, 433, 421, 434, 435],
+                &mut s_i128,
+                &[186],
+            );
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[435], None);
+            Ok(())
+        }
+        0x02000000 | 0x02004000 | 0x02008000 => {
+            xh::h798(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 76, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used_op(1);
+            s_u128[184] = (w >> 11) & 0x7;
+            s_u128[185] = (s_u128[10] << 3) | s_u128[184];
+            s_i128[186] = s_u128[185] as i128;
+            xh::h795(
+                b,
+                st,
+                &mut s_i128,
+                &[187, 13],
+                &mut v,
+                &[
+                    188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 202, 203, 204, 205,
+                ],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h87(
+                b,
+                st,
+                &mut v,
+                &[
+                    206, 189, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219,
+                    220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235,
+                    236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251,
+                    252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267,
+                    268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283,
+                    284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299,
+                    300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315,
+                    316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331,
+                    332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 347,
+                    348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 190, 361, 205,
+                    362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377,
+                    378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391, 392, 393,
+                    394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 405, 406, 407, 408, 409,
+                    410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424, 425,
+                    426, 427, 428, 429, 430, 431, 432, 433, 434, 435, 436, 437, 438, 439, 440, 441,
+                    442, 443, 444, 445, 446, 447, 448, 449, 450, 451, 452, 453, 454, 455, 456, 457,
+                    458, 459, 460, 461, 462, 463, 464, 465, 466, 467, 468, 469, 470, 471, 472, 473,
+                    474, 475, 476, 477, 478, 479, 480, 481, 482, 483, 484, 485, 486, 487, 488, 489,
+                    490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 500, 501, 502, 503, 504, 505,
+                    506, 507, 508, 509, 510, 511, 512, 513, 514, 515, 516, 517, 518, 519, 520, 521,
+                    522, 523, 524, 525, 526, 527, 528, 529, 530, 531, 532, 533, 534, 535, 536, 537,
+                    538, 539, 540, 541, 542, 543, 544, 545,
+                ],
+            );
+            xh::h1158(
+                b,
+                st,
+                &mut v,
+                &[
+                    546, 393, 381, 547, 405, 548, 417, 549, 429, 550, 441, 551, 453, 552, 465, 553,
+                    477, 554, 489, 555, 501, 556, 513, 557, 525, 558, 537, 559, 545,
+                ],
+            );
+            v[560] = b.concat(v[544], v[559]);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[369], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[560], None);
+            Ok(())
+        }
+        0x0200c000 => {
+            xh::h799(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 76, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1380(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195, 196, 197],
+            );
+            v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
+            xh::h87(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 195, 200, 197, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244,
+                    245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260,
+                    261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276,
+                    277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292,
+                    293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308,
+                    309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324,
+                    325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340,
+                    341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 196, 354, 198,
+                    355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370,
+                    371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386,
+                    387, 388, 389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402,
+                    403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418,
+                    419, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429, 430, 431, 432, 433, 434,
+                    435, 436, 437, 438, 439, 440, 441, 442, 443, 444, 445, 446, 447, 448, 449, 450,
+                    451, 452, 453, 454, 455, 456, 457, 458, 459, 460, 461, 462, 463, 464, 465, 466,
+                    467, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481, 482,
+                    483, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498,
+                    499, 500, 501, 502, 503, 504, 505, 506, 507, 508, 509, 510, 511, 512, 513, 514,
+                    515, 516, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 527, 528, 529, 530,
+                    531, 532, 533, 534, 535, 536, 537, 538,
+                ],
+            );
+            xh::h1158(
+                b,
+                st,
+                &mut v,
+                &[
+                    539, 386, 374, 540, 398, 541, 410, 542, 422, 543, 434, 544, 446, 545, 458, 546,
+                    470, 547, 482, 548, 494, 549, 506, 550, 518, 551, 530, 552, 538,
+                ],
+            );
+            v[553] = b.concat(v[537], v[552]);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[362], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[553], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `OpV0f383D`.
+///
+/// Split on the word bits `0x0200c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn OpV0f383D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 256];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 256];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 256];
+    const ENC: Encoding = Encoding::OpV0f383D;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0200c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            xh::h796(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 77, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h794(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10],
+                &mut s_i128,
+                &[186, 187, 13],
+                &mut v,
+                &[188, 189, 191, 192, 193, 194, 195, 196, 197, 198, 202],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h439(
+                b,
+                st,
+                &mut v,
+                &[
+                    203, 204, 189, 205, 206, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216,
+                    217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232,
+                    233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247,
+                ],
+            );
+            xh::h1364(
+                b,
+                st,
+                &mut v,
+                &[
+                    248, 247, 249, 250, 202, 251, 252, 253, 254, 255, 256, 257, 245, 258, 259,
+                ],
+                &mut s_i128,
+                &[186],
+            );
+            Ok(())
+        }
+        0x0000c000 => {
+            xh::h797(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 77, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1664(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195],
+            );
+            v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
+            xh::h439(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 200, 195, 201, 202, 203, 197, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243,
+                ],
+            );
+            xh::h1364(
+                b,
+                st,
+                &mut v,
+                &[
+                    244, 243, 245, 246, 197, 247, 248, 249, 250, 251, 252, 253, 241, 254, 255,
+                ],
+                &mut s_i128,
+                &[186],
+            );
+            Ok(())
+        }
+        0x02000000 | 0x02004000 | 0x02008000 => {
+            xh::h798(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 77, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used_op(1);
+            s_u128[184] = (w >> 11) & 0x7;
+            s_u128[185] = (s_u128[10] << 3) | s_u128[184];
+            s_i128[186] = s_u128[185] as i128;
+            xh::h795(
+                b,
+                st,
+                &mut s_i128,
+                &[187, 13],
+                &mut v,
+                &[
+                    188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 202, 203, 204, 205,
+                ],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h371(
+                b,
+                st,
+                &mut v,
+                &[
+                    206, 189, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219,
+                    220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235,
+                    236, 237, 238, 239, 240, 190, 241, 205, 242, 243, 244, 245, 246, 247, 248, 249,
+                    250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265,
+                    266, 267, 268, 269, 270, 271, 272, 273,
+                ],
+            );
+            xh::h1645(
+                b,
+                st,
+                &mut v,
+                &[
+                    274, 190, 275, 205, 276, 277, 278, 279, 280, 281, 272, 282, 273, 261, 283,
+                ],
+            );
+            v[284] = b.concat(v[280], v[283]);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[249], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[284], None);
+            Ok(())
+        }
+        0x0200c000 => {
+            xh::h799(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 77, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1380(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195, 196, 197],
+            );
+            v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
+            xh::h371(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 195, 200, 197, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                    229, 230, 231, 232, 233, 196, 234, 198, 235, 236, 237, 238, 239, 240, 241, 242,
+                    243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258,
+                    259, 260, 261, 262, 263, 264, 265, 266,
+                ],
+            );
+            xh::h1645(
+                b,
+                st,
+                &mut v,
+                &[
+                    267, 196, 268, 198, 269, 270, 271, 272, 273, 274, 265, 275, 266, 254, 276,
+                ],
+            );
+            v[277] = b.concat(v[273], v[276]);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[242], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[277], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `OpV0f383E`.
+///
+/// Split on the word bits `0x0200c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn OpV0f383E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 256];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 256];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 256];
+    const ENC: Encoding = Encoding::OpV0f383E;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0200c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            xh::h796(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 78, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h794(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10],
+                &mut s_i128,
+                &[186, 187, 13],
+                &mut v,
+                &[188, 189, 191, 192, 193, 194, 195, 196, 197, 198, 202],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h209(
+                b,
+                st,
+                &mut v,
+                &[
+                    203, 204, 189, 205, 206, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216,
+                    217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232,
+                    233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248,
+                    249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264,
+                    265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280,
+                    281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296,
+                    297, 298, 299, 300, 301, 302,
+                ],
+            );
+            xh::h1199(
+                b,
+                st,
+                &mut v,
+                &[
+                    303, 302, 301, 304, 290, 305, 306, 307, 189, 308, 309, 310, 202, 311, 312, 313,
+                    314, 315, 316,
+                ],
+            );
+            tab::run(b, st, &mut v, &T64);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[318], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[319], None);
+            Ok(())
+        }
+        0x0000c000 => {
+            xh::h797(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 78, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1664(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195],
+            );
+            v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
+            xh::h209(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 200, 195, 201, 202, 203, 197, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244,
+                    245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260,
+                    261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276,
+                    277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292,
+                    293, 294, 295, 296, 297, 298,
+                ],
+            );
+            xh::h1199(
+                b,
+                st,
+                &mut v,
+                &[
+                    299, 298, 297, 300, 286, 301, 302, 303, 195, 304, 305, 306, 197, 307, 308, 309,
+                    310, 311, 312,
+                ],
+            );
+            tab::run(b, st, &mut v, &T65);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[314], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[315], None);
+            Ok(())
+        }
+        0x02000000 | 0x02004000 | 0x02008000 => {
+            xh::h798(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 78, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used_op(1);
+            s_u128[184] = (w >> 11) & 0x7;
+            s_u128[185] = (s_u128[10] << 3) | s_u128[184];
+            s_i128[186] = s_u128[185] as i128;
+            xh::h795(
+                b,
+                st,
+                &mut s_i128,
+                &[187, 13],
+                &mut v,
+                &[
+                    188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 202, 203, 204, 205,
+                ],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h189(
+                b,
+                st,
+                &mut v,
+                &[
+                    206, 189, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219,
+                    220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235,
+                    236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251,
+                    252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267,
+                    268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 190, 281, 205,
+                    282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297,
+                    298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313,
+                    314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329,
+                    330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345,
+                    346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357,
+                ],
+            );
+            xh::h1137(
+                b,
+                st,
+                &mut v,
+                &[
+                    358, 357, 353, 351, 359, 348, 360, 361, 362, 190, 363, 205, 364, 365, 366, 367,
+                    368, 369, 370, 313, 301, 371, 325, 372, 337, 373, 349, 374, 375, 376, 289,
+                ],
+                &mut s_i128,
+                &[186],
+            );
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[376], None);
+            Ok(())
+        }
+        0x0200c000 => {
+            xh::h799(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 78, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1380(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195, 196, 197],
+            );
+            v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
+            xh::h189(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 195, 200, 197, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244,
+                    245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260,
+                    261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 196, 274, 198,
+                    275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290,
+                    291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306,
+                    307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322,
+                    323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338,
+                    339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350,
+                ],
+            );
+            xh::h1137(
+                b,
+                st,
+                &mut v,
+                &[
+                    351, 350, 346, 344, 352, 341, 353, 354, 355, 196, 356, 198, 357, 358, 359, 360,
+                    361, 362, 363, 306, 294, 364, 318, 365, 330, 366, 342, 367, 368, 369, 282,
+                ],
+                &mut s_i128,
+                &[186],
+            );
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[369], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `OpV0f383F`.
+///
+/// Split on the word bits `0x0200c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn OpV0f383F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 256];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 256];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 256];
+    const ENC: Encoding = Encoding::OpV0f383F;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0200c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            xh::h796(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 79, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h794(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10],
+                &mut s_i128,
+                &[186, 187, 13],
+                &mut v,
+                &[188, 189, 191, 192, 193, 194, 195, 196, 197, 198, 202],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h440(
+                b,
+                st,
+                &mut v,
+                &[
+                    203, 204, 189, 205, 206, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216,
+                    217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232,
+                    233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247,
+                ],
+            );
+            xh::h1365(
+                b,
+                st,
+                &mut v,
+                &[
+                    248, 247, 249, 250, 202, 251, 252, 253, 254, 255, 256, 257, 245, 258, 259,
+                ],
+                &mut s_i128,
+                &[186],
+            );
+            Ok(())
+        }
+        0x0000c000 => {
+            xh::h797(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 79, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1664(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195],
+            );
+            v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
+            xh::h440(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 200, 195, 201, 202, 203, 197, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243,
+                ],
+            );
+            xh::h1365(
+                b,
+                st,
+                &mut v,
+                &[
+                    244, 243, 245, 246, 197, 247, 248, 249, 250, 251, 252, 253, 241, 254, 255,
+                ],
+                &mut s_i128,
+                &[186],
+            );
+            Ok(())
+        }
+        0x02000000 | 0x02004000 | 0x02008000 => {
+            xh::h798(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 79, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used_op(1);
+            s_u128[184] = (w >> 11) & 0x7;
+            s_u128[185] = (s_u128[10] << 3) | s_u128[184];
+            s_i128[186] = s_u128[185] as i128;
+            xh::h795(
+                b,
+                st,
+                &mut s_i128,
+                &[187, 13],
+                &mut v,
+                &[
+                    188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 202, 203, 204, 205,
+                ],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h372(
+                b,
+                st,
+                &mut v,
+                &[
+                    206, 189, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219,
+                    220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235,
+                    236, 237, 238, 239, 240, 190, 241, 205, 242, 243, 244, 245, 246, 247, 248, 249,
+                    250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265,
+                    266, 267, 268, 269, 270, 271, 272, 273,
+                ],
+            );
+            xh::h1646(
+                b,
+                st,
+                &mut v,
+                &[
+                    274, 190, 275, 205, 276, 277, 278, 279, 280, 281, 272, 282, 273, 261, 283,
+                ],
+            );
+            v[284] = b.concat(v[280], v[283]);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[249], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[284], None);
+            Ok(())
+        }
+        0x0200c000 => {
+            xh::h799(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 79, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1380(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195, 196, 197],
+            );
+            v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
+            xh::h372(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 195, 200, 197, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                    229, 230, 231, 232, 233, 196, 234, 198, 235, 236, 237, 238, 239, 240, 241, 242,
+                    243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258,
+                    259, 260, 261, 262, 263, 264, 265, 266,
+                ],
+            );
+            xh::h1646(
+                b,
+                st,
+                &mut v,
+                &[
+                    267, 196, 268, 198, 269, 270, 271, 272, 273, 274, 265, 275, 266, 254, 276,
+                ],
+            );
+            v[277] = b.concat(v[273], v[276]);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[242], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[277], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `OpV0f3840`.
+///
+/// Split on the word bits `0x0200c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn OpV0f3840(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 256];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 256];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 256];
+    const ENC: Encoding = Encoding::OpV0f3840;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0200c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            xh::h796(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 80, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h794(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10],
+                &mut s_i128,
+                &[186, 187, 13],
+                &mut v,
+                &[188, 189, 191, 192, 193, 194, 195, 196, 197, 198, 202],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h441(
+                b,
+                st,
+                &mut v,
+                &[
+                    203, 204, 189, 205, 206, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216,
+                    217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232,
+                    233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247,
+                ],
+            );
+            xh::h1647(
+                b,
+                st,
+                &mut v,
+                &[248, 247, 249, 245, 250, 251, 252, 253, 242, 254, 255],
+                &mut s_i128,
+                &[186],
+            );
+            Ok(())
+        }
+        0x0000c000 => {
+            xh::h797(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 80, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1664(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195],
+            );
+            v[197] = st.get(b, regs::xmm((s_i128[194]) as u32));
+            xh::h441(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 200, 195, 201, 202, 203, 197, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243,
+                ],
+            );
+            xh::h1647(
+                b,
+                st,
+                &mut v,
+                &[244, 243, 245, 241, 246, 247, 248, 249, 238, 250, 251],
+                &mut s_i128,
+                &[186],
+            );
+            Ok(())
+        }
+        0x02000000 | 0x02004000 | 0x02008000 => {
+            xh::h798(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 80, 148, 156],
+                &mut s_u128,
+                &[10, 147, 163],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used_op(1);
+            s_u128[184] = (w >> 11) & 0x7;
+            s_u128[185] = (s_u128[10] << 3) | s_u128[184];
+            s_i128[186] = s_u128[185] as i128;
+            xh::h795(
+                b,
+                st,
+                &mut s_i128,
+                &[187, 13],
+                &mut v,
+                &[
+                    188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 202, 203, 204, 205,
+                ],
+                &mut s_bool,
+                &[199, 200],
+            );
+            xh::h373(
+                b,
+                st,
+                &mut v,
+                &[
+                    206, 189, 207, 202, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219,
+                    220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235,
+                    236, 190, 237, 205, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249,
+                    250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265,
+                    266, 267, 268, 269, 270, 271, 272, 273,
+                ],
+            );
+            tab::run(b, st, &mut v, &T66);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[244], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[276], None);
+            Ok(())
+        }
+        0x0200c000 => {
+            xh::h799(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 14, 80, 148, 156],
+                &mut s_u128,
+                &[10, 12, 147],
+                &mut s_i128,
+                &[13, 22, 23, 24, 154, 155, 160, 161, 162],
+            );
+            s_u128[163] = rt::lshr(s_u128[147], s_i128[162]) & 0x1;
+            s_bool[164] = s_u128[163] == 0x1u128;
+            s_bool[165] = if s_bool[148] { false } else { s_bool[164] };
+            s_bool[166] = !s_bool[165];
+            if s_bool[166] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[178] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[179] = if s_bool[5] { (3i128) } else { s_i128[178] };
+            s_i128[180] = if s_bool[4] { (2i128) } else { s_i128[179] };
+            s_bool[181] = s_i128[180] != (1i128);
+            if s_bool[181] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1380(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[184, 185, 10, 192, 193, 12],
+                &mut s_i128,
+                &[186, 194, 13],
+                &mut v,
+                &[195, 196, 197],
+            );
+            v[198] = st.get(b, regs::ymmh((s_i128[194]) as u32));
+            xh::h373(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 195, 200, 197, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
+                    229, 196, 230, 198, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242,
+                    243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258,
+                    259, 260, 261, 262, 263, 264, 265, 266,
+                ],
+            );
+            tab::run(b, st, &mut v, &T67);
+            st.set(b, regs::xmm((s_i128[186]) as u32), v[237], None);
+            st.set(b, regs::ymmh((s_i128[186]) as u32), v[269], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `OpV0f3841`.
+///
+/// Split on the word bits `0x0000c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn OpV0f3841(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 256];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 256];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 256];
+    const ENC: Encoding = Encoding::OpV0f3841;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0000c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            xh::h815(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 13, 15, 82, 149, 161],
+                &mut s_u128,
+                &[10, 148],
+                &mut s_i128,
+                &[14, 23, 24, 25, 155, 159, 160, 165, 166],
+            );
+            s_i128[167] = s_i128[166].wrapping_add((1i128));
+            s_u128[168] = rt::lshr(s_u128[148], s_i128[167]) & 0x1;
+            s_bool[169] = s_u128[168] == 0x1u128;
+            s_bool[170] = if s_bool[149] { false } else { s_bool[169] };
+            s_bool[171] = !s_bool[170];
+            if s_bool[171] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1866(
+                b,
+                st,
+                &mut s_i128,
+                &[183, 184, 185, 14],
+                &mut s_bool,
+                &[7, 5, 4, 186, 187, 188],
+            );
+            if s_bool[188] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            if s_bool[13] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used_op(1);
+            s_u128[192] = (w >> 11) & 0x7;
+            s_u128[193] = (s_u128[10] << 3) | s_u128[192];
+            s_i128[194] = s_u128[193] as i128;
+            xh::h1155(
+                b,
+                st,
+                &mut s_i128,
+                &[195],
+                &mut v,
+                &[196, 197, 198, 199, 200, 201, 202, 203, 204],
+                &mut s_bool,
+                &[205, 206],
+            );
+            v[208] = st.load(b, v[198], 128, None);
+            xh::h210(
+                b,
+                st,
+                &mut v,
+                &[
+                    209, 208, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223,
+                    224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239,
+                    240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255,
+                    256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271,
+                    272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287,
+                    288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303,
+                    304, 305, 306, 307, 308,
+                ],
+            );
+            xh::h619(
+                b,
+                st,
+                &mut v,
+                &[
+                    309, 310, 298, 311, 308, 312, 313, 314, 306, 315, 316, 317, 318, 319, 320, 321,
+                    322, 323, 305, 324, 325, 208, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335,
+                    336, 337, 338,
+                ],
+            );
+            xh::h1648(
+                b,
+                st,
+                &mut v,
+                &[
+                    339, 338, 337, 340, 332, 341, 342, 324, 343, 344, 336, 345, 346, 347,
+                ],
+                &mut s_i128,
+                &[194],
+            );
+            st.set(b, regs::ymmh((s_i128[194]) as u32), v[347], None);
+            Ok(())
+        }
+        0x0000c000 => {
+            s_bool[4] = (w & 0x80000) != 0;
+            s_bool[5] = (w & 0x40000) != 0;
+            s_bool[7] = (w & 0x10000) != 0;
+            s_u128[10] = (w >> 35) & 0x1;
+            s_u128[12] = (w >> 33) & 0x1;
+            xh::h824(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[13, 15, 7, 5, 4, 82, 149, 161, 169, 170],
+                &mut s_i128,
+                &[14, 23, 24, 25, 155, 159, 160, 165, 166, 167],
+                &mut s_u128,
+                &[148, 168],
+            );
+            s_bool[171] = !s_bool[170];
+            if s_bool[171] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1866(
+                b,
+                st,
+                &mut s_i128,
+                &[183, 184, 185, 14],
+                &mut s_bool,
+                &[7, 5, 4, 186, 187, 188],
+            );
+            if s_bool[188] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            if s_bool[13] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1667(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[192, 193, 10, 200, 201, 12],
+                &mut s_i128,
+                &[194, 202],
+                &mut v,
+                &[203],
+            );
+            xh::h210(
+                b,
+                st,
+                &mut v,
+                &[
+                    205, 203, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219,
+                    220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235,
+                    236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251,
+                    252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267,
+                    268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283,
+                    284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299,
+                    300, 301, 302, 303, 304,
+                ],
+            );
+            xh::h619(
+                b,
+                st,
+                &mut v,
+                &[
+                    305, 306, 294, 307, 304, 308, 309, 310, 302, 311, 312, 313, 314, 315, 316, 317,
+                    318, 319, 301, 320, 321, 203, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331,
+                    332, 333, 334,
+                ],
+            );
+            xh::h1648(
+                b,
+                st,
+                &mut v,
+                &[
+                    335, 334, 333, 336, 328, 337, 338, 320, 339, 340, 332, 341, 342, 343,
+                ],
+                &mut s_i128,
+                &[194],
+            );
+            st.set(b, regs::ymmh((s_i128[194]) as u32), v[343], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `OpV0f3842`.
+///
+/// Cut: CONFIG, DECODE, FAULT.
+pub fn OpV0f3842(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::OpV0f3842;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.used_op(0);
+    return Err(LiftError::Undefined64(ENC));
+    Ok(())
+}
+
+/// `OpV0f3843`.
+///
+/// Cut: CONFIG, DECODE, FAULT.
+pub fn OpV0f3843(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::OpV0f3843;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.used_op(0);
+    return Err(LiftError::Undefined64(ENC));
+    Ok(())
+}
+
+/// `OpV0f3844`.
+///
+/// Cut: CONFIG, DECODE, FAULT.
+pub fn OpV0f3844(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::OpV0f3844;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.used_op(0);
+    return Err(LiftError::Undefined64(ENC));
+    Ok(())
+}
+
+/// `OpV0f3845`.
+///
+/// Split on the word bits `0x0600c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn OpV0f3845(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 256];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 256];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 256];
+    const ENC: Encoding = Encoding::OpV0f3845;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0600c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            xh::h803(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 80, 146, 149, 157, 158, 159],
+                &mut s_u128,
+                &[9, 145, 156],
+                &mut s_i128,
+                &[12, 20, 21, 22, 153, 154, 155],
+            );
+            if s_bool[159] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[171] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[172] = if s_bool[5] { (3i128) } else { s_i128[171] };
+            s_i128[173] = if s_bool[4] { (2i128) } else { s_i128[172] };
+            s_bool[174] = s_i128[173] != (1i128);
+            if s_bool[174] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h794(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[177, 178, 9],
+                &mut s_i128,
+                &[179, 180, 12],
+                &mut v,
+                &[181, 182, 184, 185, 186, 187, 188, 189, 190, 191, 195],
+                &mut s_bool,
+                &[192, 193],
+            );
+            xh::h374(
+                b,
+                st,
+                &mut v,
+                &[
+                    196, 197, 182, 198, 199, 200, 195, 201, 202, 203, 204, 206, 207, 208, 209, 210,
+                    211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 223, 224, 225, 226, 227,
+                    228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 242, 243, 244,
+                    245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 261,
+                    262, 263, 264, 265, 266, 267,
+                ],
+            );
+            v[268] = b.konst(Width::new(128), 0x0);
+            st.set(b, regs::xmm((s_i128[179]) as u32), v[267], None);
+            st.set(b, regs::ymmh((s_i128[179]) as u32), v[268], None);
+            Ok(())
+        }
+        0x0000c000 => {
+            xh::h804(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 80, 146, 149, 157, 158],
+                &mut s_u128,
+                &[9, 11, 145, 156],
+                &mut s_i128,
+                &[12, 20, 21, 22, 153, 154, 155],
+            );
+            s_bool[159] = !s_bool[158];
+            if s_bool[159] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[171] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[172] = if s_bool[5] { (3i128) } else { s_i128[171] };
+            s_i128[173] = if s_bool[4] { (2i128) } else { s_i128[172] };
+            s_bool[174] = s_i128[173] != (1i128);
+            if s_bool[174] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1664(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[177, 178, 9, 185, 186, 11],
+                &mut s_i128,
+                &[179, 187, 12],
+                &mut v,
+                &[188],
+            );
+            v[190] = st.get(b, regs::xmm((s_i128[187]) as u32));
+            xh::h374(
+                b,
+                st,
+                &mut v,
+                &[
+                    192, 193, 188, 194, 195, 196, 190, 197, 198, 199, 200, 202, 203, 204, 205, 206,
+                    207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 219, 220, 221, 222, 223,
+                    224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 238, 239, 240,
+                    241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 257,
+                    258, 259, 260, 261, 262, 263,
+                ],
+            );
+            v[264] = b.konst(Width::new(128), 0x0);
+            st.set(b, regs::xmm((s_i128[179]) as u32), v[263], None);
+            st.set(b, regs::ymmh((s_i128[179]) as u32), v[264], None);
+            Ok(())
+        }
+        0x02000000 | 0x02004000 | 0x02008000 => {
+            xh::h805(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 80, 146, 149, 157, 158, 159],
+                &mut s_u128,
+                &[9, 145, 156],
+                &mut s_i128,
+                &[12, 20, 21, 22, 153, 154, 155],
+            );
+            if s_bool[159] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[171] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[172] = if s_bool[5] { (3i128) } else { s_i128[171] };
+            s_i128[173] = if s_bool[4] { (2i128) } else { s_i128[172] };
+            s_bool[174] = s_i128[173] != (1i128);
+            if s_bool[174] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used_op(1);
+            s_u128[177] = (w >> 11) & 0x7;
+            s_u128[178] = (s_u128[9] << 3) | s_u128[177];
+            s_i128[179] = s_u128[178] as i128;
+            xh::h795(
+                b,
+                st,
+                &mut s_i128,
+                &[180, 12],
+                &mut v,
+                &[
+                    181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 195, 196, 197, 198,
+                ],
+                &mut s_bool,
+                &[192, 193],
+            );
+            xh::h271(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 182, 200, 195, 201, 202, 203, 205, 206, 207, 208, 209, 210, 211, 212, 213,
+                    214, 215, 216, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 231,
+                    232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 243, 244, 245, 246, 247, 248,
+                    249, 183, 250, 198, 251, 252, 253, 255, 256, 257, 258, 259, 260, 261, 262, 263,
+                    264, 265, 266, 267, 268, 269, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280,
+                    281, 282, 283, 284, 285, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297,
+                    298, 299, 301, 302, 303, 304, 305, 306,
+                ],
+            );
+            tab::run(b, st, &mut v, &T68);
+            st.set(b, regs::xmm((s_i128[179]) as u32), v[262], None);
+            st.set(b, regs::ymmh((s_i128[179]) as u32), v[309], None);
+            Ok(())
+        }
+        0x0200c000 => {
+            xh::h806(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 80, 146, 149, 157, 158],
+                &mut s_u128,
+                &[9, 11, 145, 156],
+                &mut s_i128,
+                &[12, 20, 21, 22, 153, 154, 155],
+            );
+            s_bool[159] = !s_bool[158];
+            if s_bool[159] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[171] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[172] = if s_bool[5] { (3i128) } else { s_i128[171] };
+            s_i128[173] = if s_bool[4] { (2i128) } else { s_i128[172] };
+            s_bool[174] = s_i128[173] != (1i128);
+            if s_bool[174] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1380(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[177, 178, 9, 185, 186, 11],
+                &mut s_i128,
+                &[179, 187, 12],
+                &mut v,
+                &[188, 189, 190],
+            );
+            v[191] = st.get(b, regs::ymmh((s_i128[187]) as u32));
+            xh::h271(
+                b,
+                st,
+                &mut v,
+                &[
+                    192, 188, 193, 190, 194, 195, 196, 198, 199, 200, 201, 202, 203, 204, 205, 206,
+                    207, 208, 209, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 224,
+                    225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 236, 237, 238, 239, 240, 241,
+                    242, 189, 243, 191, 244, 245, 246, 248, 249, 250, 251, 252, 253, 254, 255, 256,
+                    257, 258, 259, 260, 261, 262, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273,
+                    274, 275, 276, 277, 278, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290,
+                    291, 292, 294, 295, 296, 297, 298, 299,
+                ],
+            );
+            tab::run(b, st, &mut v, &T69);
+            st.set(b, regs::xmm((s_i128[179]) as u32), v[255], None);
+            st.set(b, regs::ymmh((s_i128[179]) as u32), v[302], None);
+            Ok(())
+        }
+        0x04000000 | 0x04004000 | 0x04008000 => {
+            xh::h807(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 80, 146, 149, 157, 158, 159],
+                &mut s_u128,
+                &[9, 145, 156],
+                &mut s_i128,
+                &[12, 20, 21, 22, 153, 154, 155],
+            );
+            if s_bool[159] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[171] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[172] = if s_bool[5] { (3i128) } else { s_i128[171] };
+            s_i128[173] = if s_bool[4] { (2i128) } else { s_i128[172] };
+            s_bool[174] = s_i128[173] != (1i128);
+            if s_bool[174] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h770(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[177, 178, 9],
+                &mut s_i128,
+                &[179, 180, 12],
+                &mut v,
+                &[
+                    181, 182, 184, 185, 186, 187, 188, 189, 190, 191, 195, 196, 197, 198, 199, 200,
+                    201, 202, 203, 204, 206,
+                ],
+                &mut s_bool,
+                &[192, 193],
+            );
+            xh::h1138(
+                b,
+                st,
+                &mut v,
+                &[
+                    207, 206, 208, 198, 209, 210, 204, 211, 212, 213, 214, 182, 215, 216, 217, 195,
+                    218, 219, 220, 221, 223, 224, 225, 226, 227,
+                ],
+            );
+            tab::run(b, st, &mut v, &T70);
+            st.set(b, regs::xmm((s_i128[179]) as u32), v[229], None);
+            st.set(b, regs::ymmh((s_i128[179]) as u32), v[230], None);
+            Ok(())
+        }
+        0x0400c000 => {
+            xh::h808(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 80, 146, 149, 157, 158],
+                &mut s_u128,
+                &[9, 11, 145, 156],
+                &mut s_i128,
+                &[12, 20, 21, 22, 153, 154, 155],
+            );
+            s_bool[159] = !s_bool[158];
+            if s_bool[159] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[171] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[172] = if s_bool[5] { (3i128) } else { s_i128[171] };
+            s_i128[173] = if s_bool[4] { (2i128) } else { s_i128[172] };
+            s_bool[174] = s_i128[173] != (1i128);
+            if s_bool[174] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1366(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[177, 178, 9, 185, 186, 11],
+                &mut s_i128,
+                &[179, 187, 12],
+                &mut v,
+                &[188, 190, 192, 193, 194, 195, 196],
+            );
+            tab::run(b, st, &mut v, &T71);
+            xh::h1138(
+                b,
+                st,
+                &mut v,
+                &[
+                    203, 202, 204, 194, 205, 206, 200, 207, 208, 209, 210, 188, 211, 212, 213, 190,
+                    214, 215, 216, 217, 219, 220, 221, 222, 223,
+                ],
+            );
+            tab::run(b, st, &mut v, &T72);
+            st.set(b, regs::xmm((s_i128[179]) as u32), v[225], None);
+            st.set(b, regs::ymmh((s_i128[179]) as u32), v[226], None);
+            Ok(())
+        }
+        0x06000000 | 0x06004000 | 0x06008000 => {
+            xh::h809(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 80, 146, 149, 157, 158, 159],
+                &mut s_u128,
+                &[9, 145, 156],
+                &mut s_i128,
+                &[12, 20, 21, 22, 153, 154, 155],
+            );
+            if s_bool[159] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[171] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[172] = if s_bool[5] { (3i128) } else { s_i128[171] };
+            s_i128[173] = if s_bool[4] { (2i128) } else { s_i128[172] };
+            s_bool[174] = s_i128[173] != (1i128);
+            if s_bool[174] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used_op(1);
+            s_u128[177] = (w >> 11) & 0x7;
+            s_u128[178] = (s_u128[9] << 3) | s_u128[177];
+            s_i128[179] = s_u128[178] as i128;
+            xh::h795(
+                b,
+                st,
+                &mut s_i128,
+                &[180, 12],
+                &mut v,
+                &[
+                    181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 195, 196, 197, 198,
+                ],
+                &mut s_bool,
+                &[192, 193],
+            );
+            xh::h560(
+                b,
+                st,
+                &mut v,
+                &[
+                    199, 182, 200, 195, 201, 202, 203, 205, 206, 207, 208, 209, 210, 211, 212, 213,
+                    214, 216, 217, 218, 219, 220, 221, 183, 222, 198, 223, 224, 225, 227, 228, 229,
+                    230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 241, 242, 243, 244, 245, 246,
+                    247,
+                ],
+            );
+            st.set(b, regs::xmm((s_i128[179]) as u32), v[234], None);
+            st.set(b, regs::ymmh((s_i128[179]) as u32), v[247], None);
+            Ok(())
+        }
+        0x0600c000 => {
+            xh::h810(
+                b,
+                st,
+                w,
+                &mut s_bool,
+                &[4, 5, 7, 80, 146, 149, 157, 158],
+                &mut s_u128,
+                &[9, 11, 145, 156],
+                &mut s_i128,
+                &[12, 20, 21, 22, 153, 154, 155],
+            );
+            s_bool[159] = !s_bool[158];
+            if s_bool[159] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_i128[171] = if s_bool[7] { (1i128) } else { (0i128) };
+            s_i128[172] = if s_bool[5] { (3i128) } else { s_i128[171] };
+            s_i128[173] = if s_bool[4] { (2i128) } else { s_i128[172] };
+            s_bool[174] = s_i128[173] != (1i128);
+            if s_bool[174] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1380(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[177, 178, 9, 185, 186, 11],
+                &mut s_i128,
+                &[179, 187, 12],
+                &mut v,
+                &[188, 189, 190],
+            );
+            v[191] = st.get(b, regs::ymmh((s_i128[187]) as u32));
+            xh::h560(
+                b,
+                st,
+                &mut v,
+                &[
+                    192, 188, 193, 190, 194, 195, 196, 198, 199, 200, 201, 202, 203, 204, 205, 206,
+                    207, 209, 210, 211, 212, 213, 214, 189, 215, 191, 216, 217, 218, 220, 221, 222,
+                    223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 234, 235, 236, 237, 238, 239,
+                    240,
+                ],
+            );
+            st.set(b, regs::xmm((s_i128[179]) as u32), v[227], None);
+            st.set(b, regs::ymmh((s_i128[179]) as u32), v[240], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -10310,7 +15224,51 @@ static T10: [Op; 3] = [
 ];
 
 /// Table 11.
-static T11: [Op; 5] = [
+static T11: [Op; 4] = [
+    Op::Extract(362, 361, 0, Width::new(32)),
+    Op::Concat(363, 322, 323),
+    Op::Concat(364, 362, 363),
+    Op::Konst(365, Width::new(128), 0x0u128),
+];
+
+/// Table 12.
+static T12: [Op; 4] = [
+    Op::Extract(355, 354, 0, Width::new(32)),
+    Op::Concat(356, 315, 316),
+    Op::Concat(357, 355, 356),
+    Op::Konst(358, Width::new(128), 0x0u128),
+];
+
+/// Table 13.
+static T13: [Op; 2] = [
+    Op::Concat(284, 283, 244),
+    Op::Konst(285, Width::new(128), 0x0u128),
+];
+
+/// Table 14.
+static T14: [Op; 2] = [
+    Op::Concat(277, 276, 237),
+    Op::Konst(278, Width::new(128), 0x0u128),
+];
+
+/// Table 15.
+static T15: [Op; 4] = [
+    Op::Bin(363, BinOp::Or, 355, 362),
+    Op::Extract(364, 363, 0, Width::new(64)),
+    Op::Extract(365, 324, 0, Width::new(64)),
+    Op::Concat(366, 364, 365),
+];
+
+/// Table 16.
+static T16: [Op; 4] = [
+    Op::Bin(356, BinOp::Or, 348, 355),
+    Op::Extract(357, 356, 0, Width::new(64)),
+    Op::Extract(358, 317, 0, Width::new(64)),
+    Op::Concat(359, 357, 358),
+];
+
+/// Table 17.
+static T17: [Op; 5] = [
     Op::Set(regs::AF, 228),
     Op::Konst(229, Width::new(1), 0x0u128),
     Op::Set(regs::PF, 229),
@@ -10318,8 +15276,8 @@ static T11: [Op; 5] = [
     Op::Set(regs::SF, 230),
 ];
 
-/// Table 12.
-static T12: [Op; 5] = [
+/// Table 18.
+static T18: [Op; 5] = [
     Op::Set(regs::AF, 224),
     Op::Konst(225, Width::new(1), 0x0u128),
     Op::Set(regs::PF, 225),
@@ -10327,22 +15285,22 @@ static T12: [Op; 5] = [
     Op::Set(regs::SF, 226),
 ];
 
-/// Table 13.
-static T13: [Op; 3] = [
+/// Table 19.
+static T19: [Op; 3] = [
     Op::Get(245, regs::CF),
     Op::Extract(246, 214, 127, Width::new(1)),
     Op::Not(247, 246),
 ];
 
-/// Table 14.
-static T14: [Op; 3] = [
+/// Table 20.
+static T20: [Op; 3] = [
     Op::Get(238, regs::CF),
     Op::Extract(239, 207, 127, Width::new(1)),
     Op::Not(240, 239),
 ];
 
-/// Table 15.
-static T15: [Op; 5] = [
+/// Table 21.
+static T21: [Op; 5] = [
     Op::Set(regs::AF, 215),
     Op::Konst(216, Width::new(1), 0x0u128),
     Op::Set(regs::PF, 216),
@@ -10350,8 +15308,8 @@ static T15: [Op; 5] = [
     Op::Set(regs::SF, 217),
 ];
 
-/// Table 16.
-static T16: [Op; 5] = [
+/// Table 22.
+static T22: [Op; 5] = [
     Op::Set(regs::AF, 211),
     Op::Konst(212, Width::new(1), 0x0u128),
     Op::Set(regs::PF, 212),
@@ -10359,49 +15317,49 @@ static T16: [Op; 5] = [
     Op::Set(regs::SF, 213),
 ];
 
-/// Table 17.
-static T17: [Op; 2] = [
+/// Table 23.
+static T23: [Op; 2] = [
     Op::Concat(214, 202, 213),
     Op::Konst(215, Width::new(128), 0x0u128),
 ];
 
-/// Table 18.
-static T18: [Op; 2] = [
+/// Table 24.
+static T24: [Op; 2] = [
     Op::Concat(211, 199, 210),
     Op::Konst(212, Width::new(128), 0x0u128),
 ];
 
-/// Table 19.
-static T19: [Op; 4] = [
+/// Table 25.
+static T25: [Op; 4] = [
     Op::Concat(204, 203, 202),
     Op::Concat(205, 202, 202),
     Op::Extract(206, 204, 0, Width::new(64)),
     Op::Concat(207, 202, 206),
 ];
 
-/// Table 20.
-static T20: [Op; 3] = [
+/// Table 26.
+static T26: [Op; 3] = [
     Op::Extract(285, 277, 0, Width::new(112)),
     Op::Concat(286, 284, 285),
     Op::Konst(287, Width::new(128), 0x0u128),
 ];
 
-/// Table 21.
-static T21: [Op; 3] = [
+/// Table 27.
+static T27: [Op; 3] = [
     Op::Extract(281, 273, 0, Width::new(112)),
     Op::Concat(282, 280, 281),
     Op::Konst(283, Width::new(128), 0x0u128),
 ];
 
-/// Table 22.
-static T22: [Op; 3] = [
+/// Table 28.
+static T28: [Op; 3] = [
     Op::Extract(237, 229, 0, Width::new(96)),
     Op::Concat(238, 236, 237),
     Op::Konst(239, Width::new(128), 0x0u128),
 ];
 
-/// Table 23.
-static T23: [Op; 44] = [
+/// Table 29.
+static T29: [Op; 44] = [
     Op::Sext(204, 203, Width::new(16)),
     Op::Konst(205, Width::new(112), 0x0u128),
     Op::Concat(206, 205, 204),
@@ -10448,28 +15406,28 @@ static T23: [Op; 44] = [
     Op::Konst(247, Width::new(128), 0x0u128),
 ];
 
-/// Table 24.
-static T24: [Op; 3] = [
+/// Table 30.
+static T30: [Op; 3] = [
     Op::Sext(236, 235, Width::new(64)),
     Op::Extract(237, 228, 0, Width::new(64)),
     Op::Concat(238, 236, 237),
 ];
 
-/// Table 25.
-static T25: [Op; 3] = [
+/// Table 31.
+static T31: [Op; 3] = [
     Op::Sext(229, 228, Width::new(64)),
     Op::Extract(230, 221, 0, Width::new(64)),
     Op::Concat(231, 229, 230),
 ];
 
-/// Table 26.
-static T26: [Op; 2] = [
+/// Table 32.
+static T32: [Op; 2] = [
     Op::Konst(210, Width::new(64), 0x10u128),
     Op::Bin(211, BinOp::Add, 198, 210),
 ];
 
-/// Table 27.
-static T27: [Op; 5] = [
+/// Table 33.
+static T33: [Op; 5] = [
     Op::Sext(326, 325, Width::new(32)),
     Op::Bin(327, BinOp::And, 324, 326),
     Op::Concat(328, 323, 327),
@@ -10477,8 +15435,8 @@ static T27: [Op; 5] = [
     Op::Concat(330, 315, 329),
 ];
 
-/// Table 28.
-static T28: [Op; 5] = [
+/// Table 34.
+static T34: [Op; 5] = [
     Op::Sext(345, 344, Width::new(32)),
     Op::Bin(346, BinOp::And, 343, 345),
     Op::Concat(347, 342, 346),
@@ -10486,8 +15444,8 @@ static T28: [Op; 5] = [
     Op::Concat(349, 334, 348),
 ];
 
-/// Table 29.
-static T29: [Op; 6] = [
+/// Table 35.
+static T35: [Op; 6] = [
     Op::Sext(430, 429, Width::new(32)),
     Op::Bin(431, BinOp::And, 428, 430),
     Op::Concat(432, 427, 431),
@@ -10496,199 +15454,199 @@ static T29: [Op; 6] = [
     Op::Konst(435, Width::new(128), 0x0u128),
 ];
 
-/// Table 30.
-static T30: [Op; 4] = [
+/// Table 36.
+static T36: [Op; 4] = [
     Op::Konst(233, Width::new(128), 64u128),
     Op::Bin(234, BinOp::Shl, 232, 233),
     Op::Bin(235, BinOp::Or, 225, 234),
     Op::Select(237, 228, 235, 225),
 ];
 
-/// Table 31.
-static T31: [Op; 4] = [
+/// Table 37.
+static T37: [Op; 4] = [
     Op::Konst(259, Width::new(128), 64u128),
     Op::Bin(260, BinOp::Shl, 258, 259),
     Op::Bin(261, BinOp::Or, 251, 260),
     Op::Select(263, 254, 261, 251),
 ];
 
-/// Table 32.
-static T32: [Op; 4] = [
+/// Table 38.
+static T38: [Op; 4] = [
     Op::Konst(319, Width::new(128), 64u128),
     Op::Bin(320, BinOp::Shl, 318, 319),
     Op::Bin(321, BinOp::Or, 311, 320),
     Op::Select(323, 314, 321, 311),
 ];
 
-/// Table 33.
-static T33: [Op; 2] = [
+/// Table 39.
+static T39: [Op; 2] = [
     Op::Concat(332, 327, 331),
     Op::Konst(333, Width::new(128), 0x0u128),
 ];
 
-/// Table 34.
-static T34: [Op; 3] = [
+/// Table 40.
+static T40: [Op; 3] = [
     Op::Extract(214, 212, 31, Width::new(1)),
     Op::Konst(215, Width::new(1), 0x1u128),
     Op::Cmp(216, CmpOp::Eq, 214, 215),
 ];
 
-/// Table 35.
-static T35: [Op; 3] = [
+/// Table 41.
+static T41: [Op; 3] = [
     Op::And(218, 217, 216),
     Op::Konst(219, Width::new(64), 0x0u128),
     Op::Bin(220, BinOp::Add, 198, 219),
 ];
 
-/// Table 36.
-static T36: [Op; 3] = [
+/// Table 42.
+static T42: [Op; 3] = [
     Op::Extract(228, 226, 63, Width::new(1)),
     Op::Konst(229, Width::new(1), 0x1u128),
     Op::Cmp(230, CmpOp::Eq, 228, 229),
 ];
 
-/// Table 37.
-static T37: [Op; 3] = [
+/// Table 43.
+static T43: [Op; 3] = [
     Op::And(232, 231, 230),
     Op::Konst(233, Width::new(64), 0x4u128),
     Op::Bin(234, BinOp::Add, 198, 233),
 ];
 
-/// Table 38.
-static T38: [Op; 3] = [
+/// Table 44.
+static T44: [Op; 3] = [
     Op::Extract(242, 240, 95, Width::new(1)),
     Op::Konst(243, Width::new(1), 0x1u128),
     Op::Cmp(244, CmpOp::Eq, 242, 243),
 ];
 
-/// Table 39.
-static T39: [Op; 3] = [
+/// Table 45.
+static T45: [Op; 3] = [
     Op::And(246, 245, 244),
     Op::Konst(247, Width::new(64), 0x8u128),
     Op::Bin(248, BinOp::Add, 198, 247),
 ];
 
-/// Table 40.
-static T40: [Op; 3] = [
+/// Table 46.
+static T46: [Op; 3] = [
     Op::Extract(256, 254, 127, Width::new(1)),
     Op::Konst(257, Width::new(1), 0x1u128),
     Op::Cmp(258, CmpOp::Eq, 256, 257),
 ];
 
-/// Table 41.
-static T41: [Op; 3] = [
+/// Table 47.
+static T47: [Op; 3] = [
     Op::And(260, 259, 258),
     Op::Konst(261, Width::new(64), 0xcu128),
     Op::Bin(262, BinOp::Add, 198, 261),
 ];
 
-/// Table 42.
-static T42: [Op; 3] = [
+/// Table 48.
+static T48: [Op; 3] = [
     Op::Extract(270, 269, 31, Width::new(1)),
     Op::Konst(271, Width::new(1), 0x1u128),
     Op::Cmp(272, CmpOp::Eq, 270, 271),
 ];
 
-/// Table 43.
-static T43: [Op; 3] = [
+/// Table 49.
+static T49: [Op; 3] = [
     Op::And(274, 273, 272),
     Op::Konst(275, Width::new(64), 0x10u128),
     Op::Bin(276, BinOp::Add, 198, 275),
 ];
 
-/// Table 44.
-static T44: [Op; 3] = [
+/// Table 50.
+static T50: [Op; 3] = [
     Op::Extract(284, 283, 63, Width::new(1)),
     Op::Konst(285, Width::new(1), 0x1u128),
     Op::Cmp(286, CmpOp::Eq, 284, 285),
 ];
 
-/// Table 45.
-static T45: [Op; 3] = [
+/// Table 51.
+static T51: [Op; 3] = [
     Op::And(288, 287, 286),
     Op::Konst(289, Width::new(64), 0x14u128),
     Op::Bin(290, BinOp::Add, 198, 289),
 ];
 
-/// Table 46.
-static T46: [Op; 3] = [
+/// Table 52.
+static T52: [Op; 3] = [
     Op::Extract(298, 297, 95, Width::new(1)),
     Op::Konst(299, Width::new(1), 0x1u128),
     Op::Cmp(300, CmpOp::Eq, 298, 299),
 ];
 
-/// Table 47.
-static T47: [Op; 3] = [
+/// Table 53.
+static T53: [Op; 3] = [
     Op::And(302, 301, 300),
     Op::Konst(303, Width::new(64), 0x18u128),
     Op::Bin(304, BinOp::Add, 198, 303),
 ];
 
-/// Table 48.
-static T48: [Op; 3] = [
+/// Table 54.
+static T54: [Op; 3] = [
     Op::Extract(312, 311, 127, Width::new(1)),
     Op::Konst(313, Width::new(1), 0x1u128),
     Op::Cmp(314, CmpOp::Eq, 312, 313),
 ];
 
-/// Table 49.
-static T49: [Op; 3] = [
+/// Table 55.
+static T55: [Op; 3] = [
     Op::And(316, 315, 314),
     Op::Konst(317, Width::new(64), 0x1cu128),
     Op::Bin(318, BinOp::Add, 198, 317),
 ];
 
-/// Table 50.
-static T50: [Op; 3] = [
+/// Table 56.
+static T56: [Op; 3] = [
     Op::Extract(214, 212, 63, Width::new(1)),
     Op::Konst(215, Width::new(1), 0x1u128),
     Op::Cmp(216, CmpOp::Eq, 214, 215),
 ];
 
-/// Table 51.
-static T51: [Op; 3] = [
+/// Table 57.
+static T57: [Op; 3] = [
     Op::Extract(228, 226, 127, Width::new(1)),
     Op::Konst(229, Width::new(1), 0x1u128),
     Op::Cmp(230, CmpOp::Eq, 228, 229),
 ];
 
-/// Table 52.
-static T52: [Op; 3] = [
+/// Table 58.
+static T58: [Op; 3] = [
     Op::And(232, 231, 230),
     Op::Konst(233, Width::new(64), 0x8u128),
     Op::Bin(234, BinOp::Add, 198, 233),
 ];
 
-/// Table 53.
-static T53: [Op; 3] = [
+/// Table 59.
+static T59: [Op; 3] = [
     Op::Extract(242, 241, 63, Width::new(1)),
     Op::Konst(243, Width::new(1), 0x1u128),
     Op::Cmp(244, CmpOp::Eq, 242, 243),
 ];
 
-/// Table 54.
-static T54: [Op; 3] = [
+/// Table 60.
+static T60: [Op; 3] = [
     Op::And(246, 245, 244),
     Op::Konst(247, Width::new(64), 0x10u128),
     Op::Bin(248, BinOp::Add, 198, 247),
 ];
 
-/// Table 55.
-static T55: [Op; 3] = [
+/// Table 61.
+static T61: [Op; 3] = [
     Op::Extract(256, 255, 127, Width::new(1)),
     Op::Konst(257, Width::new(1), 0x1u128),
     Op::Cmp(258, CmpOp::Eq, 256, 257),
 ];
 
-/// Table 56.
-static T56: [Op; 3] = [
+/// Table 62.
+static T62: [Op; 3] = [
     Op::And(260, 259, 258),
     Op::Konst(261, Width::new(64), 0x18u128),
     Op::Bin(262, BinOp::Add, 198, 261),
 ];
 
-/// Table 57.
-static T57: [Op; 44] = [
+/// Table 63.
+static T63: [Op; 44] = [
     Op::Zext(204, 203, Width::new(16)),
     Op::Konst(205, Width::new(112), 0x0u128),
     Op::Concat(206, 205, 204),
@@ -10733,4 +15691,69 @@ static T57: [Op; 44] = [
     Op::Extract(245, 242, 0, Width::new(112)),
     Op::Concat(246, 244, 245),
     Op::Konst(247, Width::new(128), 0x0u128),
+];
+
+/// Table 64.
+static T64: [Op; 3] = [
+    Op::Extract(317, 305, 0, Width::new(112)),
+    Op::Concat(318, 316, 317),
+    Op::Konst(319, Width::new(128), 0x0u128),
+];
+
+/// Table 65.
+static T65: [Op; 3] = [
+    Op::Extract(313, 301, 0, Width::new(112)),
+    Op::Concat(314, 312, 313),
+    Op::Konst(315, Width::new(128), 0x0u128),
+];
+
+/// Table 66.
+static T66: [Op; 3] = [
+    Op::Concat(274, 266, 255),
+    Op::Concat(275, 273, 274),
+    Op::Concat(276, 272, 275),
+];
+
+/// Table 67.
+static T67: [Op; 3] = [
+    Op::Concat(267, 259, 248),
+    Op::Concat(268, 266, 267),
+    Op::Concat(269, 265, 268),
+];
+
+/// Table 68.
+static T68: [Op; 3] = [
+    Op::Concat(307, 294, 278),
+    Op::Concat(308, 306, 307),
+    Op::Concat(309, 305, 308),
+];
+
+/// Table 69.
+static T69: [Op; 3] = [
+    Op::Concat(300, 287, 271),
+    Op::Concat(301, 299, 300),
+    Op::Concat(302, 298, 301),
+];
+
+/// Table 70.
+static T70: [Op; 3] = [
+    Op::Extract(228, 212, 0, Width::new(64)),
+    Op::Concat(229, 227, 228),
+    Op::Konst(230, Width::new(128), 0x0u128),
+];
+
+/// Table 71.
+static T71: [Op; 5] = [
+    Op::Extract(197, 196, 0, Width::new(64)),
+    Op::Zext(198, 197, Width::W128),
+    Op::Konst(199, Width::new(128), 64u128),
+    Op::Cmp(200, CmpOp::Sle, 199, 198),
+    Op::Zext(202, 197, Width::W128),
+];
+
+/// Table 72.
+static T72: [Op; 3] = [
+    Op::Extract(224, 208, 0, Width::new(64)),
+    Op::Concat(225, 223, 224),
+    Op::Konst(226, Width::new(128), 0x0u128),
 ];

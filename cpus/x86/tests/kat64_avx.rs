@@ -66,7 +66,14 @@ const CODE: u64 = 0x2000_0000;
 const FLAGS: u64 = 0xCD5;
 
 /// Each class's lifted-vector count at the last change.
-const FLOORS: &[(&str, usize)] = &[("avx-int", 6088), ("avx-move", 2464), ("avx-mask", 480)];
+const FLOORS: &[(&str, usize)] = &[
+    ("avx-int", 6088),
+    ("avx-move", 2464),
+    ("avx-mask", 480),
+    ("avx-fma", 0),
+    ("sse42-str", 3072),
+    ("x87-env", 16),
+];
 
 const FLAG_SLOTS: [(u32, relift_ir::Reg); 7] = [
     (0, regs::CF),
@@ -131,6 +138,8 @@ fn check(line: &str) -> Option<Result<(), String>> {
         st.regs[r.index()] = u128::from((fl >> bit) & 1);
     }
     st.regs[regs::MXCSR.index()] = num(i[18]);
+    st.regs[regs::FCW.index()] = 0x037F;
+    st.regs[regs::FTW.index()] = 0xFFFF;
     for (k, v) in list(i[19]).into_iter().enumerate() {
         st.regs[regs::xmm(k as u32).index()] = v;
     }

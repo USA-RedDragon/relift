@@ -68,6 +68,13 @@ pub fn feature(name: &str) -> Option<bool> {
 /// it restrict it to the template's form with or without an F3 prefix. A site not listed refuses to lift
 /// (`LiftError::Unmeasured`), so no undefined value is ever assumed.
 /// Every rule is checked by the native vectors of `tests/kat`.
+///
+/// `x87_save_env#0` to `#3` are the reserved upper words of FCW, FSW, FTW
+/// and FDS in the 28-byte environment FNSTENV and FNSAVE store: FFFFH
+/// whatever memory held, in 32-bit and 64-bit mode, measured on Zen 4
+/// (Ryzen 9 7950X) and Zen 5 (Ryzen 7 9800X3D) alike
+/// (`tests/kat64-avx/x87-env.txt`). Zen 2 (the PS5) is inferred from those
+/// two later generations, not measured.
 pub const UNDEFINED: &[(&str, &str)] = &[
     // XSAVEC with RFBM[1] and MXCSR other than 1F80H may save the SSE
     // component either way (save[1] or 1). With XINUSE = XCR0 (relift.sail)
@@ -266,6 +273,10 @@ pub const UNDEFINED: &[(&str, &str)] = &[
     ),
     ("exec_shld:AF", "bitone"),
     ("exec_shrd:AF", "bitone"),
+    ("x87_save_env#0", "0xFFFF"),
+    ("x87_save_env#1", "0xFFFF"),
+    ("x87_save_env#2", "0xFFFF"),
+    ("x87_save_env#3", "0xFFFF"),
 ];
 
 /// CR0 as Linux sets it for user code: PE, MP, ET, NE, WP, AM and PG; EM
