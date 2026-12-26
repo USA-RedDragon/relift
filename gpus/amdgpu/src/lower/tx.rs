@@ -121,7 +121,8 @@ impl Tx {
         m.member_deco(st, 0, DECO_OFFSET, &[0]);
         let pt = m.t_ptr(STORAGE_BUFFER, st);
         let buf = m.global(pt, STORAGE_BUFFER);
-        m.deco(buf, DECO_DESCRIPTOR_SET, &[0]);
+        let set = u32::from(!o.known_answer && o.stage == Stage::Pixel);
+        m.deco(buf, DECO_DESCRIPTOR_SET, &[set]);
         m.deco(
             buf,
             DECO_BINDING,
@@ -144,7 +145,7 @@ impl Tx {
             m.member_deco(st, 0, DECO_OFFSET, &[0]);
             let pt = m.t_ptr(STORAGE_BUFFER, st);
             let v = m.global(pt, STORAGE_BUFFER);
-            m.deco(v, DECO_DESCRIPTOR_SET, &[0]);
+            m.deco(v, DECO_DESCRIPTOR_SET, &[set]);
             m.deco(v, DECO_BINDING, &[MEMORY_BINDING]);
             interface.push(v);
             v
@@ -757,14 +758,14 @@ impl Tx {
         Ok(self.testk(o, v, 0))
     }
 
-    fn finish(mut self, main: u32, splice_at: usize) -> Vec<u32> {
+    fn finish(mut self, main: u32, splice_at: usize, bitwise_exports: bool) -> Vec<u32> {
         let mut pro = std::mem::take(&mut self.prologue);
         for (v, z) in std::mem::take(&mut self.inits) {
             inst(&mut pro, op::STORE, &[v, z]);
         }
         self.m.body.splice(splice_at..splice_at, pro);
         let mut caps = vec![CAP_SHADER, CAP_INT64];
-        let float = self.m.has_f32();
+        let float = self.m.has_f32() && !bitwise_exports;
         if float {
             caps.extend([CAP_DENORM_PRESERVE, CAP_SZINP, CAP_RTE]);
         }
@@ -1079,5 +1080,19 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     }
     t.m.emit_void(op::RETURN, &[]);
     t.m.emit_void(op::FUNCTION_END, &[]);
-    Ok(t.finish(main, splice_at))
+    let bitwise_exports = !o.known_answer
+        && matches!(o.stage, Stage::Vertex | Stage::Pixel)
+        && p.iter().all(|i| {
+            matches!(
+                i.name(),
+                "V_MOV_B32"
+                    | "V_AND_B32"
+                    | "V_XOR_B32"
+                    | "V_LSHRREV_B32"
+                    | "V_SUB_NC_U32"
+                    | "EXP"
+                    | "S_ENDPGM"
+            )
+        });
+    Ok(t.finish(main, splice_at, bitwise_exports))
 }

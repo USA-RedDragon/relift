@@ -295,8 +295,9 @@ pub fn run_graphics(words: &[u32], o: &Options, inv: &Invocation) -> Ran {
     let abi_at = 0x1_0000u64;
     let mem_at = 0x10_0000u64;
     let mut env = env();
-    env.uniforms.insert((0, ABI_BINDING), abi_at);
-    env.uniforms.insert((0, MEMORY_BINDING), mem_at);
+    let set = u32::from(o.stage == relift_gpu_amdgpu::lower::Stage::Pixel);
+    env.uniforms.insert((set, ABI_BINDING), abi_at);
+    env.uniforms.insert((set, MEMORY_BINDING), mem_at);
     let mut regions = vec![(abi_at, bytes(&inv.abi)), (mem_at, bytes(&inv.mem))];
     let mut at = 0x100_0000u64;
     for (key, data) in &inv.inputs {

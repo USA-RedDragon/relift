@@ -381,6 +381,40 @@ fn compute_one_invocation_stores_through_user_sgprs() {
     }
 }
 
+#[test]
+fn only_bitwise_colour_exports_can_skip_float_controls() {
+    let o = Options::graphics(Stage::Pixel, 1, 0);
+    let export = exp(0, 0xf, true, true, [0; 4]);
+    for (inst, preserve) in [(vop1(1, 0, 0), false), (vop1(6, 0, 0), true)] {
+        let code = prog(&[inst, export.clone()]);
+        let spv = lower_with(&code, &o).unwrap();
+        spirv_val(&spv);
+        assert_eq!(spv.windows(2).any(|w| w == [0x20011, 4464]), preserve);
+    }
+}
+
+#[test]
+fn separate_graphics_descriptor_sets() {
+    for (stage, code, set) in [
+        (Stage::Vertex, vertex_program(), 0),
+        (Stage::Pixel, pixel_program(), 1),
+    ] {
+        let o = Options::graphics(stage, 3, 2);
+        let spv = lower_with(&code, &o).unwrap();
+        spirv_val(&spv);
+        let mut words = &spv[5..];
+        let mut sets = Vec::new();
+        while !words.is_empty() {
+            let (i, rest) = words.split_at((words[0] >> 16) as usize);
+            if i[0] & 0xffff == 71 && i[2] == 34 {
+                sets.push(i[3]);
+            }
+            words = rest;
+        }
+        assert_eq!(sets, [set, set]);
+    }
+}
+
 /// Graphics form: one vertex per invocation; VertexIndex in v0,
 /// InstanceIndex less the ABI's base instance in v3, user SGPRs from the
 /// ABI buffer, guest memory from 0x1_0000 in the memory window; POS0 is

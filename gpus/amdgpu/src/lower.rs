@@ -196,7 +196,7 @@ pub const KAT_PARAM: u32 = KAT_EXPORTED + 64;
 /// Length of the known-answer buffer in words.
 pub const KAT_WORDS: u32 = KAT_PARAM + KAT_PRIMS * KAT_ATTRS * 4 * 3;
 
-/// Graphics form: the descriptor set 0 binding of the ABI buffer, a
+/// The graphics ABI buffer binding in set 0 (vertex) or set 1 (pixel), a
 /// storage buffer of [`ABI_WORDS`] words.
 pub const ABI_BINDING: u32 = 0;
 /// Graphics form: the binding of the memory window, a storage buffer of
