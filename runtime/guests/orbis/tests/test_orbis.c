@@ -387,7 +387,9 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
         for (unsigned y = 0; y < 16; y++) {
             for (unsigned x = 0; x < 64; x++) {
                 uint32_t value = rl_ld32(mem, DATA + 0x1000 + y * 256 + x * 4);
-                if (value != (x < 16 ? 0xFFFF00FFu : 0))
+                unsigned kind = rl_ld32(mem, DATA + 0x4C);
+                uint32_t expected = kind == 1 ? 0xFFFF00FFu : kind == 3 && x % 2 ? 0x3F000000 : 0x3F800000;
+                if (value != (x < (kind == 3 ? 32 : 16) ? expected : 0))
                     done = false;
             }
         }
@@ -1223,6 +1225,23 @@ TEST(orbis_gfx10_submit_graphics)
     tail[4 * 6] = 1;
     stages[1].color_format = 1;
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
+    for (unsigned n = 1; n <= 2; n++) {
+        uint32_t mask = (1u << n) - 1;
+        uint32_t target[] = {
+            0xC0026900, 0x8E, mask, mask, 0xC0016900, 0x31C, (7 << 8) | ((n == 1 ? 4 : 11) << 2),
+            0xC0017600, 0x0D, 0x3F000000,
+        };
+        uint32_t length = final + sizeof target / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+        memcpy(tail + sizeof unused, target, sizeof target);
+        memcpy(tail + sizeof unused + sizeof target, commands + prefix, 44);
+        g_data[0x4C] = n + 1;
+        tail[4 * 6] = n;
+        stages[1].color_format = n;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        tail[sizeof unused + 12] ^= 1;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
+    }
 }
 
 TEST(orbis_a_program_starts_writes_through_imports_and_exits)

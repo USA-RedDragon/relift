@@ -138,6 +138,8 @@ static bool target(draw_job *j, const rl_orbis_pm4_draw *d)
     const rl_orbis_attachment *a = &c->image;
     VkFormat fmt = c->swap_rb ? (c->srgb ? VK_FORMAT_B8G8R8A8_SRGB : VK_FORMAT_B8G8R8A8_UNORM)
                               : (c->srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM);
+    if (c->float_channels)
+        fmt = c->float_channels == 1 ? VK_FORMAT_R32_SFLOAT : VK_FORMAT_R32G32_SFLOAT;
     VkFormat z = d->depth.image.bytes_per_pixel == 2 ? VK_FORMAT_D16_UNORM : VK_FORMAT_D32_SFLOAT;
     if (!create_image(j, a, 0, fmt) || (d->depth.test && !create_image(j, &d->depth.image, 1, z)))
         return false;
@@ -444,8 +446,11 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     if ((pair.pixel->requirements & ~4u) || (pair.pixel->ps_input_addr && pair.pixel->requirements != 4))
         return rl_orbis_pm4_fail(p, k, "unsupported live pixel inputs or resources: SPI_PS_INPUT_ADDR %#x, requirements %#x",
                                  pair.pixel->ps_input_addr, pair.pixel->requirements);
-    if ((pair.pixel->color_format != 9 && pair.pixel->color_format != 4) || rl_orbis_pm4_reg(p, 0xA08F) != 15)
-        return rl_orbis_pm4_fail(p, k, "unsupported SPI_SHADER_COL_FORMAT or CB_SHADER_MASK for RGBA8");
+    unsigned channels = d->color[0].float_channels;
+    unsigned format = pair.pixel->color_format;
+    unsigned mask = rl_orbis_pm4_reg(p, 0xA08F);
+    if (channels ? (format != channels || mask != (1u << channels) - 1) : ((format != 9 && format != 4) || mask != 15))
+        return rl_orbis_pm4_fail(p, k, "unsupported SPI_SHADER_COL_FORMAT %#x or CB_SHADER_MASK %#x for target", format, mask);
     uint32_t abi[2][36] = { 0 };
     for (unsigned i = 0; i < pair.vertex->user_sgprs; i++)
         abi[0][i] = rl_orbis_pm4_reg(p, (ngg ? 0x2C8C : 0x2C4C) + i);
@@ -504,7 +509,7 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     if (!j)
         return rl_orbis_pm4_fail(p, k, "out of memory allocating Vulkan draw");
     j->v = v;
-    j->depth_offset = (size_t)a->width * a->height * 4;
+    j->depth_offset = (size_t)a->width * a->height * a->bytes_per_pixel;
     size_t bytes = j->depth_offset + (d->depth.test ? (size_t)z->width * z->height * z->bytes_per_pixel : 0);
     VkCommandBuffer cmd;
     bool ok = false;

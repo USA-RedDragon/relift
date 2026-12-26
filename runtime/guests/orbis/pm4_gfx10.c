@@ -275,14 +275,15 @@ static bool color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
         return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO.DCC_ENABLE", i);
     if (info & 0x6000)
         return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO.%s", i, info & 0x2000 ? "FAST_CLEAR" : "COMPRESSION");
-    if ((info & 0xFF) != (10 << 2) || (type != 0 && type != 6) || swap > 1 || (info & ~0x21FFFu))
+    c->float_channels = info == ((7 << 8) | (4 << 2)) ? 1 : info == ((7 << 8) | (11 << 2)) ? 2 : 0;
+    if (!c->float_channels && ((info & 0xFF) != (10 << 2) || (type != 0 && type != 6) || swap > 1 || (info & ~0x21FFFu)))
         return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO format or control %#x", i, info);
     if (rl_orbis_pm4_reg(p, base + 3) || size >> 28)
         return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_VIEW slice or mip", i);
     if (rl_orbis_pm4_reg(p, base + 5))
         return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB samples or control", i);
     uint32_t mode = (attr >> 14) & 31;
-    if (mode && mode != RL_ORBIS_64KB_R_X)
+    if (mode && (mode != RL_ORBIS_64KB_R_X || c->float_channels == 2))
         return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3.COLOR_SW_MODE %u", i, (attr >> 14) & 31);
     if ((attr & ~0x4C07C000u) != (1u << 24))
         return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3 resource %#x", i, attr);
@@ -292,6 +293,8 @@ static bool color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     if (blend & 0x8000E000u)
         return rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL %#x", i, blend);
     c->blend = (blend & (1u << 30)) != 0;
+    if (c->float_channels && (c->blend || (c->write_mask >> c->float_channels)))
+        return rl_orbis_pm4_fail(p, k, "unsupported float CB_BLEND%u_CONTROL or CB_TARGET_MASK", i);
     if (c->blend) {
         if (!equation(p, k, i, blend, "COLOR", &c->rgb))
             return false;
@@ -300,7 +303,7 @@ static bool color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
             return false;
     }
     return surface(p, k, &c->image, rl_orbis_pm4_reg(p, base), rl_orbis_pm4_reg(p, 0xA390 + i),
-                   1 + ((size >> 14) & 0x3FFF), 1 + (size & 0x3FFF), 4, mode);
+                   1 + ((size >> 14) & 0x3FFF), 1 + (size & 0x3FFF), c->float_channels == 2 ? 8 : 4, mode);
 }
 
 static bool attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d)
