@@ -186,6 +186,9 @@ relift-n64-formats = { path = "guests/n64/formats" }
 relift-psp-formats = { path = "guests/psp/formats" }
 relift-vita-analyze = { path = "guests/vita/analyze" }
 relift-vita-formats = { path = "guests/vita/formats" }
+relift-vita = { path = "guests/vita/guest" }
+relift-vita-nids = { path = "guests/vita/nids" }
+relift-vita-stage = { path = "guests/vita/stage" }
 relift-sfo = { path = "core/sfo" }
 relift-sysfiles = { path = "core/sysfiles" }
 relift-proc = { path = "core/proc" }

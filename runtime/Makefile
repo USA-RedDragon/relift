@@ -236,6 +236,7 @@ PS3_SPU_INC := $(SPU_INC) -Iguests/ps3
 RSP_INC := $(CORE_INC) -Icpus/rsp/include -Icpus/rsp
 NDS_INC := $(ARM32_INC) -Iguests/nds -Iguests/nds/mbedtls_cfg -Ithird_party/mbedtls/include
 CTR_INC := $(ARM32_INC) -Iguests/3ds -Iguests/3ds/include -I../gpus/picac/include
+VITA_INC := $(ARM32_INC) -Iguests/vita -Iguests/vita/include
 ZSTD_DEFS := -DZSTDLIB_VISIBLE= -DZSTDLIB_HIDDEN=
 VK_INC := $(SWITCH_INC) -Iguests/switch/vk -Igpuapi/vk -Igpuapi/vk/gen -Iguests/switch/nvn -Ithird_party/zstd $(ZSTD_DEFS)
 RUNNER_INC := -Icore/tests
@@ -372,7 +373,9 @@ GBA_HDRS := $(CORE_HDRS) $(wildcard guests/gba/*.h guests/gba/bios/*.h guests/gb
 NDS_MBEDTLS := sha1 bignum bignum_core constant_time platform platform_util
 NDS_SRCS := $(wildcard guests/nds/*.c) $(addprefix third_party/mbedtls/library/,$(addsuffix .c,$(NDS_MBEDTLS)))
 CTR_SRCS := $(wildcard guests/3ds/*.c)
+VITA_SRCS := $(wildcard guests/vita/*.c)
 CTR_HDRS := $(ARM32_HDRS) $(wildcard guests/3ds/*.h guests/3ds/include/relift/3ds/*.h ../gpus/picac/include/*.h)
+VITA_HDRS := $(ARM32_HDRS) $(wildcard guests/vita/*.h guests/vita/include/relift/vita/*.h)
 NDS_HDRS := $(ARM32_HDRS) $(wildcard guests/nds/*.h)
 GBX_INC := $(SM83_INC) -Iguests/gb -Iguests/gb/exact -Iguests/gb/exact/include
 GBX_SRCS := $(wildcard guests/gb/exact/*.c)
@@ -550,6 +553,7 @@ N64R_TEST_SRCS := $(wildcard guests/n64/run/tests/*.c)
 NDSR_TEST_SRCS := $(wildcard guests/nds/run/tests/*.c)
 NDS_TEST_SRCS := $(wildcard guests/nds/tests/*.c)
 CTR_TEST_SRCS := $(wildcard guests/3ds/tests/*.c)
+VITA_TEST_SRCS := $(wildcard guests/vita/tests/*.c)
 NDS_TEST_HDRS := $(wildcard guests/nds/tests/*.h)
 VK_TEST_SRCS := $(wildcard guests/switch/vk/tests/*.c guests/switch/nvn/tests/*.c)
 VK_DEMO_SRCS := guests/switch/vk/demo/vk_present.c
@@ -692,7 +696,9 @@ NDSR_TEST_OBJS := $(call obj,$(NDSR_TEST_SRCS))
 NDS_OBJS := $(call obj,$(NDS_SRCS))
 NDS_TEST_OBJS := $(call obj,$(NDS_TEST_SRCS))
 CTR_OBJS := $(call obj,$(CTR_SRCS))
+VITA_OBJS := $(call obj,$(VITA_SRCS))
 CTR_TEST_OBJS := $(call obj,$(CTR_TEST_SRCS))
+VITA_TEST_OBJS := $(call obj,$(VITA_TEST_SRCS))
 RUNNER_OBJS := $(call obj,$(RUNNER_SRCS))
 CORE_TEST_OBJS := $(call obj,$(CORE_TEST_SRCS))
 ARM64_TEST_OBJS := $(call obj,$(ARM64_TEST_SRCS))
@@ -847,6 +853,7 @@ N64R_LIB := $(BUILD)/librelift_n64_run.a
 NDSR_LIB := $(BUILD)/librelift_nds_run.a
 NDS_LIB := $(BUILD)/librelift_nds.a
 CTR_LIB := $(BUILD)/librelift_3ds.a
+VITA_LIB := $(BUILD)/librelift_vita.a
 STATIC := $(BUILD)/librelift_rt.a
 SHARED := $(BUILD)/librelift_rt.$(SHLIB_EXT)
 CORE_TESTS := $(BUILD)/core_tests
@@ -947,6 +954,7 @@ N64R_TESTS := $(BUILD)/n64_run_tests
 NDSR_TESTS := $(BUILD)/nds_run_tests
 NDS_TESTS := $(BUILD)/nds_tests
 CTR_TESTS := $(BUILD)/3ds_tests
+VITA_TESTS := $(BUILD)/vita_tests
 VK_PRESENT := $(BUILD)/vk_present
 VK_CHECK := $(BUILD)/relift_compile_check
 TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(SPU_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(BUILD)/warm_tests $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(LINUX_ARM_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS3_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(GC_TESTS) $(GCR_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(SMS_AY_SCRIPT) $(NEOGEO_TESTS) $(NEOGEO_YM2610_SCRIPT) $(NGP_TESTS) $(NGP_T6W28_SCRIPT) $(NGP_KGE_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(CTR_TESTS) $(VK_PRESENT)
@@ -981,6 +989,7 @@ TESTS += $(ENTERPRISE_TESTS)
 TESTS += $(CHANNELF_TESTS)
 TESTS += $(POKEMINI_TESTS)
 TESTS += $(VECTREX_TESTS)
+TESTS += $(VITA_TESTS)
 TESTS += $(ATARI_CHIPS_TESTS)
 TESTS += $(A8_TESTS)
 TESTS += $(SV_TESTS)
@@ -1059,6 +1068,7 @@ all: $(ENTERPRISE_LIB)
 all: $(CHANNELF_LIB)
 all: $(POKEMINI_LIB)
 all: $(VECTREX_LIB)
+all: $(VITA_LIB)
 all: $(ATARI_CHIPS_LIB)
 all: $(A8_LIB)
 all: $(SV_LIB)
@@ -1107,6 +1117,7 @@ libs: $(ENTERPRISE_LIB)
 libs: $(CHANNELF_LIB)
 libs: $(POKEMINI_LIB)
 libs: $(VECTREX_LIB)
+libs: $(VITA_LIB)
 libs: $(ATARI_CHIPS_LIB)
 libs: $(A8_LIB)
 libs: $(SV_LIB)
@@ -1131,19 +1142,21 @@ portable: $(PORTABLE)
 .PHONY: jobj_tests
 jobj_tests: $(JOBJ_TESTS)
 
-.PHONY: cross-gb cross-gba cross-sms cross-n64 cross-nds cross-3ds cross-tests-gb cross-tests-gba cross-tests-sms cross-tests-n64 cross-tests-nds cross-tests-3ds
+.PHONY: cross-gb cross-gba cross-sms cross-n64 cross-nds cross-3ds cross-vita cross-tests-gb cross-tests-gba cross-tests-sms cross-tests-n64 cross-tests-nds cross-tests-3ds cross-tests-vita
 cross-gb: $(CORE_LIB) $(SM83_LIB) $(GB_LIB) $(GBX_LIB)
 cross-gba: $(CORE_LIB) $(ARM32_LIB) $(GBA_LIB) $(GBAR_LIB)
 cross-sms: $(CORE_LIB) $(Z80_LIB) $(SMS_LIB) $(SMSR_LIB)
 cross-n64: $(CORE_LIB) $(MIPS_LIB) $(RSP_LIB) $(N64_LIB) $(N64R_LIB)
 cross-nds: $(CORE_LIB) $(ARM32_LIB) $(NDS_LIB) $(NDSR_LIB)
 cross-3ds: $(CORE_LIB) $(ARM32_LIB) $(CTR_LIB)
+cross-vita: $(CORE_LIB) $(ARM32_LIB) $(VITA_LIB)
 cross-tests-gb: $(SM83_TESTS) $(GB_TESTS)
 cross-tests-gba: $(ARM32_TESTS) $(GBA_TESTS) $(GBAR_TESTS)
 cross-tests-sms: $(Z80_TESTS) $(SMS_TESTS)
 cross-tests-n64: $(MIPS_TESTS) $(RSP_TESTS) $(N64_TESTS) $(N64R_TESTS)
 cross-tests-nds: $(ARM32_TESTS) $(NDS_TESTS) $(NDSR_TESTS)
 cross-tests-3ds: $(ARM32_TESTS) $(CTR_TESTS)
+cross-tests-vita: $(ARM32_TESTS) $(VITA_TESTS)
 
 $(BUILD)/obj/host/metalfx.o: host/metalfx.m $(CORE_HDRS)
 	@mkdir -p $(dir $@)
@@ -1756,6 +1769,14 @@ $(CTR_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(CTR_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(CTR_INC) $(RUNNER_INC) $(CFLAGS) -Iguests/3ds/tests -c $< -o $@
 
+$(VITA_OBJS): $(BUILD)/obj/%.o: %.c $(VITA_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(VITA_INC) $(CFLAGS) -c $< -o $@
+
+$(VITA_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(VITA_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(VITA_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+
 $(filter-out $(BUILD)/obj/third_party/%,$(NDS_OBJS)): $(BUILD)/obj/%.o: %.c $(NDS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(NDS_INC) $(CFLAGS) -c $< -o $@
@@ -1891,6 +1912,9 @@ $(TRS80_LIB): $(TRS80_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
 $(VECTREX_LIB): $(VECTREX_OBJS) $(VIA_CHIPS_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
+$(VITA_LIB): $(VITA_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
 $(CHANNELF_LIB): $(CHANNELF_OBJS)
@@ -2189,6 +2213,7 @@ $(NDS_TESTS): $(NDS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(NDS_O
 $(NDSR_TESTS): $(NDSR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(NDS_OBJS) $(NDSR_OBJS)
 $(XBOX_TESTS): $(XBOX_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X86_OBJS) $(XBOX_OBJS)
 $(CTR_TESTS): $(CTR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(CTR_OBJS)
+$(VITA_TESTS): $(VITA_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(VITA_OBJS)
 $(GBDEV_LOCKSTEP): $(GBDEV_OBJS) $(CORE_OBJS) $(GB_OBJS)
 	$(if $(GBDEV_LIB),,$(error set GBDEV_LIB to librelift_gb_devices.a))
 	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $^ $(GBDEV_LIB) -o $@ $(LDLIBS) -lm -ldl
@@ -2346,6 +2371,7 @@ TEST_RUN += $(ENTERPRISE_TESTS)
 TEST_RUN += $(CHANNELF_TESTS)
 TEST_RUN += $(POKEMINI_TESTS)
 TEST_RUN += $(VECTREX_TESTS)
+TEST_RUN += $(VITA_TESTS)
 TEST_RUN += $(ATARI_CHIPS_TESTS)
 TEST_RUN += $(A8_TESTS)
 TEST_RUN += $(SV_TESTS)
@@ -2380,6 +2406,10 @@ test-xbox: $(XBOX_TESTS)
 .PHONY: test-3ds
 test-3ds: $(CTR_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(CTR_TESTS))"
+
+.PHONY: test-vita
+test-vita: $(VITA_TESTS)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(VITA_TESTS))"
 
 .PHONY: test-genesis
 test-genesis: $(GENESIS_TESTS)

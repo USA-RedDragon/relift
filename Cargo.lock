@@ -2102,6 +2102,8 @@ dependencies = [
  "relift-testguest",
  "relift-vb-formats",
  "relift-vb-stage",
+ "relift-vita-analyze",
+ "relift-vita-stage",
  "relift-wasm",
  "relift-wasm-stage",
  "relift-windows",
@@ -4938,6 +4940,23 @@ name = "relift-vita-nids-gen"
 version = "0.0.0"
 dependencies = [
  "relift-cache",
+]
+
+[[package]]
+name = "relift-vita-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-emit",
+ "relift-info",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "relift-vita",
+ "relift-vita-analyze",
+ "relift-vita-formats",
+ "relift-vita-nids",
+ "toml",
 ]
 
 [[package]]

@@ -293,6 +293,7 @@ guests/vita/analyze	-		function discovery tool for lifting, no platform part
 guests/vita/formats	vita	Executable relocations	
 guests/vita/guest	-		frontend and lifting over cpus/arm32; the vita ARMv7 instruction area has no census row yet
 guests/vita/nids	-		NID name tables for the import tables, no platform part until the guest maps imports
+guests/vita/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/wasm/formats	wasm	Module sections	
 guests/wasm/formats	wasm	Module sections	
 guests/wasm/guest	wasm	WebAssembly operators	
@@ -512,6 +513,7 @@ runtime/guests/trs80	trs80	Hardware: cassette, floppy, clock and memory maps
 runtime/guests/trs80	trs80	Input: keyboard	
 runtime/guests/trs80	trs80	Registers: memory map and ports	
 runtime/guests/vectrex	-		Vectrex memory map, 6522 wiring, AY-3-8912, controllers and beam model: the guest has no spec tables yet, so no area measures them
+runtime/guests/vita	vita	Kernel and module imports (HLE)	
 runtime/guests/wasm	wasm	WASI calls	
 runtime/guests/wiiu	wiiu	Cafe OS exports	
 runtime/guests/wiiu	wiiu	Graphics: Latte registers	

@@ -73,6 +73,7 @@ relift-channelf-stage = { workspace = true }
 relift-supervision-stage = { workspace = true }
 relift-vb-stage = { workspace = true }
 relift-java-stage = { workspace = true }
+relift-vita-stage = { workspace = true }
 relift-sms-stage = { workspace = true }
 relift-switch = { workspace = true }
 relift-switch-fonts = { workspace = true }
@@ -98,6 +99,7 @@ relift-sms = { workspace = true }
 relift-sms-formats = { workspace = true }
 relift-gba-formats = { workspace = true }
 relift-vb-formats = { workspace = true }
+relift-vita-analyze = { workspace = true }
 lzma-rust2 = { workspace = true, features = ["encoder"] }
 sha1 = { workspace = true }
 nod = { workspace = true }
