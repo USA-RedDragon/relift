@@ -1,0 +1,22 @@
+/**
+ * @file sys_a.h
+ * @brief The BSD system calls 0 to 249 that live outside bsd.c: descriptors (sys_a_fd.c) and the process's groups,
+ * priority, resource use and limits (sys_a_proc.c), reached through mac_sys_a (sys_a.c).
+ */
+#ifndef RL_MACOS_SYS_A_H
+#define RL_MACOS_SYS_A_H
+#include "mac_priv.h"
+
+/** @brief BSD call nr when this part of the layer answers it: 0 or the Darwin errno; -1 when it is not one of its. */
+int mac_sys_a(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2], int *pend);
+/** @brief The lowest free guest descriptor at or above from, below the descriptor limit; -1 (EMFILE) when none. */
+int mac_fd_alloc(int from);
+/** @brief The number of descriptors the process may have open: MIN(RLIMIT_NOFILE, kern.maxfilesperproc). */
+int mac_nofile(void);
+/** @brief The soft limit of Darwin resource res (RLIMIT_CPU 0 to RLIMIT_NOFILE 8) the process has now. */
+uint64_t mac_rlimit_cur(int res);
+/** @brief The descriptor-table and file calls of sys_a_fd.c. */
+int mac_sys_a_fd(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2]);
+/** @brief The process calls of sys_a_proc.c. */
+int mac_sys_a_proc(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
+#endif

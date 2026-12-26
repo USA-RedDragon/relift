@@ -8,6 +8,7 @@
  */
 #include "mac_priv.h"
 #include "mhost.h"
+#include "sys_a.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,17 +54,7 @@ const char *mac_host_path(const char *guest, char *buf, size_t n)
 
 static mac_fd *fd_of(uint64_t fd) { return fd < MAC_FDS && mac.fds[fd].used ? &mac.fds[fd] : NULL; }
 
-static int fd_new(void)
-{
-    for (int i = 0; i < MAC_FDS; i++)
-        if (!mac.fds[i].used) {
-            memset(&mac.fds[i], 0, sizeof mac.fds[i]);
-            mac.fds[i].used = true;
-            mac.fds[i].host = -1;
-            return i;
-        }
-    return -1;
-}
+static int fd_new(void) { return mac_fd_alloc(0); }
 
 /**
  * @brief shm_open of the Mac's feature-flags object: a descriptor of the bytes the import stored, read once and kept
@@ -962,15 +953,6 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     case 309:
     case 312:
         return mac_sys_b_psynch(nr, a, r);
-    /* coverage: macos/bsd-syscalls 194 */
-    case 194: {
-        uint64_t lim[2] = { 0x7fffffffffffffffull, 0x7fffffffffffffffull };
-        if ((a[0] & 0xff) == 3)
-            lim[0] = MAC_STACK_SIZE;
-        if (!mac_copyout(a[1], lim, 16))
-            return D_EFAULT;
-        return 0;
-    }
     case 381:
         /* coverage: macos/bsd-syscalls 381 */
         return do_mac_syscall(a[0], a[1], a[2]);
@@ -1111,11 +1093,15 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     case 528:
     case 534:
         return mac_sys_b_proc(nr, a, r);
-    default:
+    default: {
+        int own = mac_sys_a(c, nr, a, r, pend);
+        if (own >= 0)
+            return own;
         if (rl_report_unknown(0x4253440000000000ull | nr, "macos", "system call %u (%s) is not implemented (returns ENOSYS)", nr,
                               mac_bsd_name(nr) ? mac_bsd_name(nr) : "?"))
             rl_log(RL_LOG_WARN, "macos", "arguments 0x%llx 0x%llx 0x%llx 0x%llx", (unsigned long long)a[0], (unsigned long long)a[1],
                    (unsigned long long)a[2], (unsigned long long)a[3]);
         return D_ENOSYS;
+    }
     }
 }

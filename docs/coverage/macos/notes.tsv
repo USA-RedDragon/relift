@@ -11,7 +11,6 @@ bsd-syscalls	partial	73	Returns 0 and leaves the pages mapped.
 bsd-syscalls	partial	75	Returns 0 and ignores the advice.
 bsd-syscalls	partial	92 406	Only the descriptor-flag commands and F_GETPATH are answered; the rest give EINVAL.
 bsd-syscalls	partial	169 170	Answers success and zeroes the buffer: no code-signing status is reported.
-bsd-syscalls	partial	194	Gives one fixed answer: unlimited, with the stack limit the layer's stack size.
 bsd-syscalls	partial	197	Copies a file's bytes in at map time: no shared mapping, no write-back, no alignment or overlap checks.
 bsd-syscalls	partial	336	Only the dyld-images set call and PROC_PIDT_SHORTBSDINFO for the process itself are answered.
 bsd-syscalls	partial	360	A QoS class or scheduling policy in the flags is checked as xnu checks it and the class is kept on the thread's record, but the host thread's priority is not changed.

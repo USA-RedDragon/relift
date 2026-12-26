@@ -366,3 +366,4 @@ guests/macppc/formats/src/datafork.rs	coverage	macppc/formats	cfrg.datafork
 guests/macppc/formats/src/oldworld.rs	coverage	macppc/formats	rom.oldworld rom.oldworld.configinfo
 guests/macppc/formats/src/newworld.rs	coverage	macppc/formats	rom.newworld.script rom.newworld.parcels
 guests/macppc/formats/src/lzss.rs	coverage	macppc/formats	rom.newworld.lzss
+runtime/guests/macos/sys_a.c	region	macos/bsd-syscalls	anchor=mac_sys_a(rl_ctx

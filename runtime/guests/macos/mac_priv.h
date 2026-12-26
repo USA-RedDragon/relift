@@ -62,13 +62,17 @@
 #endif
 
 /** @brief Guest file descriptors. */
-#define MAC_FDS 256
+#define MAC_FDS 10240
+
+/** @brief What a descriptor's open file is, as xnu's DTYPE_*: a vnode, a pipe, a socket, a kqueue. */
+enum { MAC_DTYPE_VNODE, MAC_DTYPE_PIPE, MAC_DTYPE_SOCKET, MAC_DTYPE_KQUEUE };
 
 struct kq;
 
 /** @brief A guest file descriptor: a host one, a file held in memory (the executable), or a kqueue (sys_b_kevent.c). */
 typedef struct mac_fd {
     bool used;
+    uint8_t dtype;
     int host;
     const uint8_t *mem;
     uint64_t size;

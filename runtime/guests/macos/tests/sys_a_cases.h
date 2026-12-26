@@ -1,0 +1,230 @@
+/**
+ * @file sys_a_cases.h
+ * @brief Scenarios of BSD calls 0 to 249, written once and run two ways: natively on a Mac by
+ * runtime/tools/macos/sysa_oracle.c, which prints sys_a_expect.h, and through the macOS layer by test_sys_a.c, which
+ * checks it prints the same lines. The includer gives sc_sys (a call: its result, or minus the Darwin errno; the
+ * second result register through r1), sc_at (the guest address of scratch byte off), sc_put and sc_get (scratch
+ * bytes), sc_line (one line of output) and runs each case in a fresh empty working directory with umask 022.
+ */
+#include <stdint.h>
+#include <string.h>
+
+enum {
+    SC_O_RDONLY = 0,
+    SC_O_WRONLY = 1,
+    SC_O_RDWR = 2,
+    SC_O_CREAT = 0x200,
+    SC_O_TRUNC = 0x400,
+    SC_EPERM = 1,
+    SC_ENOENT = 2,
+    SC_ESRCH = 3,
+    SC_EBADF = 9,
+    SC_EACCES = 13,
+    SC_EINVAL = 22,
+    SC_EMFILE = 24,
+    SC_ENOTSUP = 45,
+    SC_EWOULDBLOCK = 35,
+};
+
+static uint64_t sc_r1;
+
+static int64_t S(uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3)
+{
+    const uint64_t a[6] = { a0, a1, a2, a3, 0, 0 };
+    sc_r1 = 0;
+    return sc_sys(nr, a, &sc_r1);
+}
+
+static uint64_t sc_str(size_t off, const char *s)
+{
+    sc_put(off, s, strlen(s) + 1);
+    return sc_at(off);
+}
+
+static int64_t sc_open(const char *path, uint64_t flags, uint64_t mode) { return S(5, sc_str(0x3f000, path), flags, mode, 0); }
+
+static int64_t sc_size(int64_t fd)
+{
+    if (S(339, (uint64_t)fd, sc_at(0x3e000), 0, 0) != 0)
+        return -1;
+    int64_t size;
+    sc_get(&size, 0x3e000 + 96, 8);
+    return size;
+}
+
+static uint32_t sc_mode(const char *path)
+{
+    if (S(338, sc_str(0x3f000, path), sc_at(0x3e000), 0, 0) != 0)
+        return 0;
+    uint16_t mode;
+    sc_get(&mode, 0x3e000 + 4, 2);
+    return mode;
+}
+
+static void case_fds(void)
+{
+    sc_line("dup bad %lld", (long long)S(41, 1234, 0, 0, 0));
+    int64_t fd = sc_open("f", SC_O_CREAT | SC_O_RDWR, 0644);
+    sc_line("open %lld", (long long)fd);
+    int64_t d = S(41, (uint64_t)fd, 0, 0, 0);
+    sc_line("dup %lld", (long long)d);
+    sc_line("dup2 %lld", (long long)S(90, (uint64_t)fd, 20, 0, 0));
+    sc_line("dup2 same %lld", (long long)S(90, (uint64_t)fd, (uint64_t)fd, 0, 0));
+    sc_line("dup2 far %lld", (long long)S(90, (uint64_t)fd, 100000, 0, 0));
+    sc_line("dup2 bad %lld", (long long)S(90, 999, 7, 0, 0));
+    sc_put(0, "abcdef", 6);
+    sc_line("write %lld", (long long)S(4, (uint64_t)fd, sc_at(0), 6, 0));
+    sc_line("shared offset %lld %lld", (long long)S(199, (uint64_t)d, 0, 1, 0), (long long)S(199, 20, 0, 1, 0));
+    sc_line("dup2 over %lld", (long long)S(90, (uint64_t)d, 20, 0, 0));
+    sc_line("close %lld %lld %lld", (long long)S(6, 20, 0, 0, 0), (long long)S(6, (uint64_t)d, 0, 0, 0),
+            (long long)S(6, 20, 0, 0, 0));
+    uint64_t old[2];
+    sc_line("getrlimit %lld", (long long)S(194, 8, sc_at(0x100), 0, 0));
+    sc_get(old, 0x100, 16);
+    uint64_t lim[2] = { 64, old[1] };
+    sc_put(0x110, lim, 16);
+    sc_line("setrlimit 64 %lld", (long long)S(195, 8, sc_at(0x110), 0, 0));
+    sc_line("getdtablesize %lld", (long long)S(89, 0, 0, 0, 0));
+    sc_line("dup2 at limit %lld below %lld", (long long)S(90, (uint64_t)fd, 64, 0, 0), (long long)S(90, (uint64_t)fd, 63, 0, 0));
+    S(6, 63, 0, 0, 0);
+    lim[0] = (uint64_t)fd + 2;
+    sc_put(0x110, lim, 16);
+    sc_line("setrlimit small %lld", (long long)S(195, 8, sc_at(0x110), 0, 0));
+    int64_t e = S(41, (uint64_t)fd, 0, 0, 0);
+    sc_line("dup to fill %lld", (long long)(e - fd));
+    sc_line("dup past %lld", (long long)S(41, (uint64_t)fd, 0, 0, 0));
+    sc_line("pipe past %lld", (long long)S(42, 0, 0, 0, 0));
+    S(6, (uint64_t)e, 0, 0, 0);
+    sc_put(0x110, old, 16);
+    sc_line("restore %lld", (long long)S(195, 8, sc_at(0x110), 0, 0));
+    S(6, (uint64_t)fd, 0, 0, 0);
+}
+
+static void case_pipe(void)
+{
+    int64_t r = S(42, 0, 0, 0, 0);
+    int64_t w = (int64_t)sc_r1;
+    sc_line("pipe %lld %lld", (long long)(r >= 3), (long long)(w - r));
+    sc_put(0x1000, "hello world", 11);
+    uint64_t iov[6] = { sc_at(0x1000), 5, sc_at(0x1005), 0, sc_at(0x1005), 6 };
+    sc_put(0x100, iov, sizeof iov);
+    sc_line("writev %lld", (long long)S(121, (uint64_t)w, sc_at(0x100), 3, 0));
+    uint64_t riov[4] = { sc_at(0x2000), 3, sc_at(0x2010), 20 };
+    sc_put(0x200, riov, sizeof riov);
+    sc_line("readv %lld", (long long)S(120, (uint64_t)r, sc_at(0x200), 2, 0));
+    char got[32] = { 0 };
+    sc_get(got, 0x2000, 3);
+    sc_get(got + 3, 0x2010, 8);
+    sc_line("readv bytes %.11s", got);
+    sc_line("readv zero %lld big %lld", (long long)S(120, (uint64_t)r, sc_at(0x200), 0, 0),
+            (long long)S(120, (uint64_t)r, sc_at(0x200), 1025, 0));
+    sc_line("readv bad fd %lld", (long long)S(120, 777, sc_at(0x200), 1, 0));
+    sc_line("writev bad fd %lld", (long long)S(121, 777, sc_at(0x100), 1, 0));
+    sc_line("fsync pipe %lld fdatasync %lld", (long long)S(95, (uint64_t)r, 0, 0, 0), (long long)S(187, (uint64_t)r, 0, 0, 0));
+    sc_line("flock pipe %lld", (long long)S(131, (uint64_t)r, 2, 0, 0));
+    sc_line("ftruncate pipe %lld", (long long)S(201, (uint64_t)w, 0, 0, 0));
+    sc_line("fsync bad %lld", (long long)S(95, 777, 0, 0, 0));
+    sc_line("close %lld %lld", (long long)S(6, (uint64_t)r, 0, 0, 0), (long long)S(6, (uint64_t)w, 0, 0, 0));
+}
+
+static void case_files(void)
+{
+    int64_t fd = sc_open("t", SC_O_CREAT | SC_O_RDWR, 0666);
+    sc_line("mode %o", sc_mode("t"));
+    sc_line("ftruncate %lld size %lld", (long long)S(201, (uint64_t)fd, 100, 0, 0), (long long)sc_size(fd));
+    sc_line("truncate %lld size %lld", (long long)S(200, sc_str(0x100, "t"), 7, 0, 0), (long long)sc_size(fd));
+    sc_line("truncate neg %lld ftruncate neg %lld", (long long)S(200, sc_str(0x100, "t"), (uint64_t)-1, 0, 0),
+            (long long)S(201, (uint64_t)fd, (uint64_t)-1, 0, 0));
+    sc_line("truncate missing %lld", (long long)S(200, sc_str(0x100, "nope"), 0, 0, 0));
+    sc_line("ftruncate bad %lld", (long long)S(201, 777, 0, 0, 0));
+    int64_t ro = sc_open("t", SC_O_RDONLY, 0);
+    sc_line("ftruncate rdonly %lld", (long long)S(201, (uint64_t)ro, 0, 0, 0));
+    sc_line("fsync %lld fdatasync %lld", (long long)S(95, (uint64_t)fd, 0, 0, 0), (long long)S(187, (uint64_t)ro, 0, 0, 0));
+    sc_line("flock ex nb %lld", (long long)S(131, (uint64_t)fd, 2 | 4, 0, 0));
+    sc_line("flock other %lld", (long long)S(131, (uint64_t)ro, 1 | 4, 0, 0));
+    sc_line("flock none %lld", (long long)S(131, (uint64_t)fd, 0, 0, 0));
+    sc_line("flock nb only %lld", (long long)S(131, (uint64_t)fd, 4, 0, 0));
+    sc_line("flock un %lld", (long long)S(131, (uint64_t)fd, 8, 0, 0));
+    sc_line("flock other sh %lld", (long long)S(131, (uint64_t)ro, 1 | 4, 0, 0));
+    sc_line("flock un sh %lld", (long long)S(131, (uint64_t)ro, 8 | 1, 0, 0));
+    sc_line("flock bad %lld", (long long)S(131, 777, 2, 0, 0));
+    sc_line("umask %llo", (long long)S(60, 077, 0, 0, 0));
+    int64_t u = sc_open("u", SC_O_CREAT | SC_O_RDWR, 0666);
+    sc_line("umask again %llo", (long long)S(60, 0x7fff022, 0, 0, 0));
+    sc_line("mode under 077 %o", sc_mode("u"));
+    sc_line("umask now %llo", (long long)S(60, 022, 0, 0, 0));
+    sc_line("sync %lld", (long long)S(36, 0, 0, 0, 0));
+    S(6, (uint64_t)u, 0, 0, 0);
+    S(6, (uint64_t)ro, 0, 0, 0);
+    S(6, (uint64_t)fd, 0, 0, 0);
+}
+
+static void case_proc(void)
+{
+    int64_t g = S(81, 0, 0, 0, 0);
+    sc_line("getpgrp is getpgid %d", g == S(151, 0, 0, 0, 0));
+    sc_line("getpgid missing %lld", (long long)S(151, 0x7ffffff0, 0, 0, 0));
+    int64_t neg = S(82, 0, (uint64_t)-1, 0, 0);
+    sc_line("setpgid neg refused %d", neg == -SC_EPERM || neg == -SC_EINVAL);
+    sc_line("setpgid missing %lld", (long long)S(82, 0x7ffffff0, 0, 0, 0));
+    int64_t s = S(147, 0, 0, 0, 0);
+    sc_line("setsid refused or leads %d", s == -SC_EPERM || s == S(20, 0, 0, 0, 0));
+    int64_t n = S(100, 0, 0, 0, 0);
+    sc_line("getpriority in range %d", n >= -20 && n <= 20);
+    sc_line("setpriority same %lld", (long long)S(96, 0, 0, (uint64_t)n, 0));
+    int64_t up = S(96, 0, 0, (uint64_t)(n - 1), 0);
+    int64_t uid = S(25, 0, 0, 0, 0);
+    sc_line("setpriority raise refused %d", uid == 0 ? up == 0 : up == -SC_EACCES);
+    S(96, 0, 0, (uint64_t)n, 0);
+    sc_line("getpriority who big %lld which bad %lld", (long long)S(100, 0, 0x80000000ull, 0, 0), (long long)S(100, 99, 0, 0, 0));
+    sc_line("thread bg %lld", (long long)S(100, 3, 0, 0, 0));
+    sc_line("thread bg set %lld get %lld", (long long)S(96, 3, 0, 0x1000, 0), (long long)S(100, 3, 0, 0, 0));
+    sc_line("thread bg clear %lld get %lld", (long long)S(96, 3, 0, 0, 0), (long long)S(100, 3, 0, 0, 0));
+    sc_line("thread who %lld", (long long)S(100, 3, 5, 0, 0));
+    sc_line("process bg %lld", (long long)S(100, 4, 0, 0, 0));
+    sc_line("process missing %lld", (long long)S(100, 4, 0x7ffffff0, 0, 0));
+    sc_line("getrusage %lld", (long long)S(117, 0, sc_at(0x100), 0, 0));
+    int64_t t[4];
+    sc_get(&t[0], 0x100, 8);
+    int32_t us;
+    sc_get(&us, 0x108, 4);
+    sc_line("rusage sane %d", t[0] >= 0 && us >= 0 && us < 1000000);
+    sc_line("getrusage children %lld bad %lld", (long long)S(117, (uint64_t)-1, sc_at(0x100), 0, 0),
+            (long long)S(117, 5, sc_at(0x100), 0, 0));
+    sc_line("getrlimit bad %lld posix %lld", (long long)S(194, 9, sc_at(0x100), 0, 0), (long long)S(194, 0x1008, sc_at(0x100), 0, 0));
+    uint64_t lim[2] = { 10, 5 };
+    sc_put(0x200, lim, 16);
+    sc_line("setrlimit soft above hard %lld bad %lld", (long long)S(195, 4, sc_at(0x200), 0, 0), (long long)S(195, 9, sc_at(0x200), 0, 0));
+    lim[0] = 0;
+    lim[1] = 0;
+    sc_put(0x200, lim, 16);
+    sc_line("core zero %lld", (long long)S(195, 4, sc_at(0x200), 0, 0));
+    lim[1] = 4096;
+    sc_put(0x200, lim, 16);
+    int64_t e = S(195, 4, sc_at(0x200), 0, 0);
+    sc_line("core raise refused %d", uid == 0 ? e == 0 : e == -SC_EPERM);
+    S(194, 4, sc_at(0x200), 0, 0);
+    sc_get(lim, 0x200, 16);
+    sc_line("core now %llu %llu", (unsigned long long)lim[0], (unsigned long long)(uid == 0 ? 0 : lim[1]));
+    int64_t ng = S(79, 0, 0, 0, 0);
+    sc_line("getgroups count %d", ng >= 1 && ng <= 16);
+    sc_line("getgroups all %d", S(79, (uint64_t)ng, sc_at(0x300), 0, 0) == ng);
+    sc_line("getgroups short %d", ng == 1 || S(79, (uint64_t)(ng - 1), sc_at(0x300), 0, 0) == -SC_EINVAL);
+    sc_put(0x400, "########", 8);
+    sc_line("getlogin %lld", (long long)S(49, sc_at(0x400), 2, 0, 0));
+    char b[8];
+    sc_get(b, 0x400, 8);
+    sc_line("getlogin short keeps %.6s", b + 2);
+    sc_line("getlogin long %lld", (long long)S(49, sc_at(0x400), 1000, 0, 0));
+}
+
+#define SC_CASES(X) X(fds) X(pipe) X(files) X(proc)
+
+static const struct {
+    const char *name;
+    void (*fn)(void);
+} sc_cases[] = {
+#define SC_ROW(n) { #n, case_##n },
+    SC_CASES(SC_ROW)
+#undef SC_ROW
+};
