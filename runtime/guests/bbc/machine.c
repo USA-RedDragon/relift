@@ -120,11 +120,22 @@ static void on_latch(void *ctx, uint64_t time, uint8_t latch)
     m->latch = latch;
 }
 
+static void on_line(void *ctx, const bbc_crtc_line *line)
+{
+    rl_bbc_machine *m = ctx;
+    bool shadow = m->cfg.model == RL_BBC_BPLUS ? m->vdusel : (m->cfg.model == RL_BBC_MASTER && (m->acccon & RL_BBC_ACC_D));
+    const uint8_t *ram = shadow ? m->ram + SHADOW_BASE - 0x3000u : m->ram;
+    bbc_display_line(&m->disp, &m->ula, ram, line, m->crtc.s.mode, m->crtc.s.field, (m->latch & 0x10u) != 0,
+                     (m->latch & 0x20u) != 0, false);
+}
+
 static void on_vsync(void *ctx, uint64_t time, bool level)
 {
     rl_bbc_machine *m = ctx;
-    if (level)
+    if (level) {
         vidula_vsync(&m->ula);
+        bbc_display_vsync(&m->disp);
+    }
     rl_via6522_set_ca1(&m->sys, time / 2, level);
 }
 
@@ -161,6 +172,7 @@ static void bind(rl_bbc_machine *m)
     m->bus.out_latch = on_latch;
     m->crtc.ctx = m;
     m->crtc.out_vsync = on_vsync;
+    m->crtc.on_line = on_line;
 }
 
 bool rl_bbc_power_on(rl_bbc_machine *m, const rl_bbc_config *cfg)
@@ -593,6 +605,12 @@ void rl_bbc_key(rl_bbc_machine *m, uint64_t cycle, unsigned col, unsigned row, b
 {
     rl_bbc_run_to(m, cycle);
     bbc_slowbus_key(&m->bus, cycle, col, row, down);
+}
+
+void rl_bbc_set_frame_hook(rl_bbc_machine *m, bbc_display_frame_fn fn, void *ctx)
+{
+    m->disp.on_frame = fn;
+    m->disp.ctx = ctx;
 }
 
 void rl_bbc_insert_disc(rl_bbc_machine *m, unsigned unit, rl_floppy_image *image, uint64_t cycle)

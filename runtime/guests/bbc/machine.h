@@ -71,6 +71,7 @@
 #include <relift/sched.h>
 
 #include "crtc6845.h"
+#include "display.h"
 #include "slowbus.h"
 #include "via6522.h"
 #include "vidula.h"
@@ -127,6 +128,7 @@ typedef struct rl_bbc_machine {
     rl_via6522 sys, user;
     bbc_crtc crtc;
     vidula ula;
+    bbc_display disp;
     bbc_slowbus bus;
     rl_wd *wd;
     rl_floppy_drive drive[2];
@@ -196,6 +198,8 @@ void rl_bbc_set_adlc_irq(rl_bbc_machine *m, bool level);
 void rl_bbc_set_bus_nmi(rl_bbc_machine *m, bool level);
 /** @brief Presses or releases a key (slow bus) at cycle. */
 void rl_bbc_key(rl_bbc_machine *m, uint64_t cycle, unsigned col, unsigned row, bool down);
+/** @brief Sets the function that takes each finished frame (display.h); NULL stops them. */
+void rl_bbc_set_frame_hook(rl_bbc_machine *m, bbc_display_frame_fn fn, void *ctx);
 /** @brief Inserts a disc image in drive 0 or 1 (NULL ejects); see runtime/chips/floppy. */
 void rl_bbc_insert_disc(rl_bbc_machine *m, unsigned unit, rl_floppy_image *image, uint64_t cycle);
 
