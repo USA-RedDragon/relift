@@ -140,10 +140,11 @@ static int code_cmp(const void *a, const void *b)
 
 rl_fn sv_cpu_find(sv_cpu *h, uint64_t pc)
 {
-    if (pc > 0xFFFFu)
+    if (pc >= RL_MOS6502_ENTRY)
         return NULL;
     sv_code key = {0, 0, NULL};
     key.src = sv_code_source(h->m, (uint16_t)pc, &key.off);
+    key.off |= (uint32_t)(pc & ~(uint64_t)0xFFFFu);
     const sv_code *f = bsearch(&key, h->code, h->code_count, sizeof *h->code, code_cmp);
     return f ? f->fn : NULL;
 }

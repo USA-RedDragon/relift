@@ -28,7 +28,7 @@
 #include "machine.h"
 #include "mos6502.h"
 
-/** @brief Lifted code of a source: the window bank, SV_SRC_FIXED or SV_SRC_RAM (sv_code_source), the offset there and the function. */
+/** @brief Lifted code of a source: the window bank, SV_SRC_FIXED or SV_SRC_RAM (sv_code_source), the offset there (with the path bits above 0xFFFF of a block inside an instruction) and the function. */
 typedef struct sv_code {
     uint32_t src;
     uint32_t off;

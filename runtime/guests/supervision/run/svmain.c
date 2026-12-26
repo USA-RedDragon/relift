@@ -150,9 +150,10 @@ static int code_table(host *h)
         uint32_t base = b->src == SV_SRC_FIXED ? 0xC000u : b->src == SV_SRC_RAM ? 0u : 0x8000u;
         for (uint32_t i = 0; i < b->unit->fn_count; i++) {
             const rl_fn_entry *f = &b->unit->fns[i];
-            if (f->guest_addr < base || f->guest_addr > 0xFFFFu)
+            uint64_t low = f->guest_addr & 0xFFFFu, path = f->guest_addr & ~(uint64_t)0xFFFFu;
+            if (low < base || f->guest_addr >= RL_MOS6502_ENTRY)
                 continue;
-            h->code[h->code_count++] = (sv_code){b->src, (uint32_t)f->guest_addr - base, f->fn};
+            h->code[h->code_count++] = (sv_code){b->src, (uint32_t)(path | (low - base)), f->fn};
         }
     }
     return 0;
