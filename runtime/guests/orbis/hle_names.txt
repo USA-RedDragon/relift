@@ -130,3 +130,12 @@ sceKernelFstat
 sceKernelRead
 sceKernelGetdents
 sceKernelPread
+scePthreadAttrGetaffinity
+scePthreadAttrGetinheritsched
+scePthreadAttrGetschedpolicy
+scePthreadAttrSetaffinity
+scePthreadAttrSetschedpolicy
+scePthreadGetaffinity
+scePthreadGetprio
+scePthreadSetaffinity
+scePthreadSetprio

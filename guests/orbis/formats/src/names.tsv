@@ -4498,10 +4498,15 @@ scePadInit	relift
 scePadOpen	relift
 scePadReadState	relift
 scePthreadAttrDestroy	relift
+scePthreadAttrGetaffinity	relift
+scePthreadAttrGetinheritsched	relift
 scePthreadAttrGetschedparam	relift
+scePthreadAttrGetschedpolicy	relift
 scePthreadAttrInit	relift
+scePthreadAttrSetaffinity	relift
 scePthreadAttrSetinheritsched	relift
 scePthreadAttrSetschedparam	relift
+scePthreadAttrSetschedpolicy	relift
 scePthreadAttrSetstacksize	relift
 scePthreadCondBroadcast	relift
 scePthreadCondDestroy	relift
@@ -4511,7 +4516,9 @@ scePthreadCondTimedwait	relift
 scePthreadCondWait	relift
 scePthreadCreate	relift
 scePthreadDetach	relift
+scePthreadGetaffinity	relift
 scePthreadGetname	relift
+scePthreadGetprio	relift
 scePthreadJoin	relift
 scePthreadMutexDestroy	relift
 scePthreadMutexInit	relift
@@ -4525,6 +4532,8 @@ scePthreadRwlockRdlock	relift
 scePthreadRwlockUnlock	relift
 scePthreadRwlockWrlock	relift
 scePthreadSelf	relift
+scePthreadSetaffinity	relift
+scePthreadSetprio	relift
 scePthreadYield	relift
 sceRandomGetRandomNumber	orbdata
 sceSystemServiceGetStatus	relift

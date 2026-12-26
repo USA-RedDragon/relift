@@ -1,0 +1,5 @@
+# PS5 libkernel scheduling
+
+The imported SCE pthread scheduling calls keep the guest's priority, policy and affinity mask separately from the host scheduler. Explicit creation uses the attribute priority and policy; inherited creation reads the caller's values. A supplied affinity mask overrides the caller's mask in either mode. The guest can read its exact values back.
+
+Host enforcement is partial. The runtime does not select a host real-time scheduling class, raise privileges or pin threads to host CPUs. It attempts a priority change within the existing host scheduling class when that class offers a priority range. Guest priority 700 maps to the class default or, for a nondefault POSIX class, its minimum supported priority. The translation cannot invert guest priority order within a host class. The guest call still succeeds if the host refuses the hint or cannot represent it. These are library functions, not direct syscall entry points; this note does not add them to the syscall coverage meter.

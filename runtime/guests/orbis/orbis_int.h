@@ -42,8 +42,25 @@ int rl_orbis_cond_init(uint64_t addr);
 int rl_orbis_cond_timedwait(rl_orbis_call *k);
 /** @brief The maximum guest thread name storage including NUL. */
 enum { RL_ORBIS_THREAD_NAME = 32 };
+/** @brief Guest thread scheduler parameters, kept independently of host policy. */
+typedef struct rl_orbis_sched {
+    int32_t priority;
+    uint32_t policy;
+    uint64_t affinity;
+} rl_orbis_sched;
+
+/** @brief Priority numbers decrease with priority. */
+enum { RL_ORBIS_PRIO_MIN = 256, RL_ORBIS_PRIO_MAX = 767, RL_ORBIS_PRIO_DEFAULT = 700, RL_ORBIS_SCHED_FIFO = 1 };
+#define RL_ORBIS_CPUMASK ((UINT64_C(1) << RL_ORBIS_CPUS) - 1)
+
 /** @brief Launches a lifted routine on a new guest thread. */
-int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *name);
+int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *name, rl_orbis_sched sched);
+/** @brief Reads scheduler parameters by guest thread handle. */
+int rl_orbis_thread_sched_get(uint64_t handle, rl_orbis_sched *out);
+/** @brief Updates guest priority and attempts a host priority hint. */
+int rl_orbis_thread_sched_setprio(uint64_t handle, int32_t priority);
+/** @brief Updates a guest-visible affinity mask without pinning the host. */
+int rl_orbis_thread_sched_setaffinity(uint64_t handle, uint64_t mask);
 /** @brief Copies a live thread's guest name to addr. */
 int rl_orbis_thread_getname(uint64_t handle, uint64_t addr);
 /** @brief Keys a process holds. */
@@ -69,6 +86,8 @@ struct rl_orbis_thread {
     bool finished, detached, is_main, spawned, joining;
     /** @brief Name supplied when the thread was created. */
     char name[RL_ORBIS_THREAD_NAME];
+    /** @brief Scheduler parameters visible to the guest. */
+    rl_orbis_sched sched;
     /** @brief The blocked signals and the raised ones held back (bit n - 1 of 128). */
     uint32_t mask[4], pending[4];
     /** @brief Values of pthread keys. */

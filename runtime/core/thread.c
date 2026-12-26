@@ -57,6 +57,51 @@ void rl_thread_bind(struct rl_thread *t)
         cpu->bind(t->ctx);
 }
 
+int rl_thread_priority_scale(uint32_t rank, uint32_t normal_rank, uint32_t max_rank, int low, int normal, int high)
+{
+    if (rank > max_rank || normal_rank > max_rank || low > normal || normal > high || rank == normal_rank)
+        return normal;
+    if (rank < normal_rank)
+        return (int)((int64_t)normal - (int64_t)((uint64_t)(normal_rank - rank) * (uint64_t)((int64_t)normal - low) / normal_rank));
+    return (int)((int64_t)normal + (int64_t)((uint64_t)(rank - normal_rank) * (uint64_t)((int64_t)high - normal) / (max_rank - normal_rank)));
+}
+
+bool rl_thread_priority_hint(struct rl_thread *t, uint32_t rank, uint32_t normal_rank, uint32_t max_rank)
+{
+    if (!t || !max_rank || normal_rank > max_rank || rank > max_rank)
+        return false;
+#if defined(RL_CARTRIDGE) || defined(__wasi__)
+    return false;
+#elif defined(_WIN32)
+    HANDLE target = t == t_self ? GetCurrentThread() : (HANDLE)t->host;
+    int priority = rl_thread_priority_scale(rank, normal_rank, max_rank, THREAD_PRIORITY_LOWEST, THREAD_PRIORITY_NORMAL, THREAD_PRIORITY_HIGHEST);
+    return target && SetThreadPriority(target, priority) != 0;
+#else
+    if (t != t_self && !t->host)
+        return false;
+    pthread_t target = t == t_self ? pthread_self() : *(pthread_t *)t->host;
+    struct sched_param param;
+    int policy;
+    if (pthread_getschedparam(target, &policy, &param) != 0)
+        return false;
+    int low = sched_get_priority_min(policy), high = sched_get_priority_max(policy);
+    if (low < 0 || high <= low)
+        return false;
+    int normal = low;
+    pthread_attr_t attrs;
+    if (pthread_attr_init(&attrs) == 0) {
+        int default_policy;
+        struct sched_param defaults;
+        if (pthread_attr_getschedpolicy(&attrs, &default_policy) == 0 && default_policy == policy &&
+            pthread_attr_getschedparam(&attrs, &defaults) == 0 && defaults.sched_priority >= low && defaults.sched_priority <= high)
+            normal = defaults.sched_priority;
+        pthread_attr_destroy(&attrs);
+    }
+    param.sched_priority = rl_thread_priority_scale(rank, normal_rank, max_rank, low, normal, high);
+    return pthread_setschedparam(target, policy, &param) == 0;
+#endif
+}
+
 struct rl_thread *rl_thread_alloc(void) { return rl_thread_alloc_cpu(0); }
 
 struct rl_thread *rl_thread_alloc_cpu(uint32_t id)

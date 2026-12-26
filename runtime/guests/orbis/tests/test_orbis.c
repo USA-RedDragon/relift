@@ -74,6 +74,9 @@ static const char *const g_imports[] = {
     "sceKernelWaitSema",
     "sceKernelMapFlexibleMemory", "sceKernelMapNamedFlexibleMemory", "sceKernelMprotect",
     "sceKernelMunmap", "sceKernelQueryMemoryProtection", "sceKernelVirtualQuery",
+    "scePthreadAttrGetaffinity", "scePthreadAttrGetinheritsched", "scePthreadAttrGetschedpolicy",
+    "scePthreadAttrSetaffinity", "scePthreadAttrSetschedpolicy", "scePthreadGetaffinity",
+    "scePthreadGetprio", "scePthreadSetaffinity", "scePthreadSetprio",
 };
 
 TEST(orbis_nid_text_matches_the_published_names)
@@ -280,6 +283,24 @@ static uint64_t once_fn(rl_ctx *c, uint8_t *mem)
 static uint64_t counter_fn(rl_ctx *c, uint8_t *mem)
 {
     c->r[RL_X64_RAX] = c->r[RL_X64_RDI] + 100;
+    return pop64(c, mem);
+}
+
+static uint64_t policy_probe_fn(rl_ctx *c, uint8_t *mem)
+{
+    const rl_orbis_hle *self = rl_orbis_hle_find(table_nid("scePthreadSelf"));
+    const rl_orbis_hle *prio = rl_orbis_hle_find(table_nid("scePthreadGetprio"));
+    const rl_orbis_hle *aff = rl_orbis_hle_find(table_nid("scePthreadGetaffinity"));
+    rl_orbis_call k = { .c = c, .mem = mem };
+    if (self && prio && aff) {
+        k.a[0] = self->fn(&k);
+        k.a[1] = c->r[RL_X64_RDI];
+        uint64_t status = prio->fn(&k);
+        k.a[1] += 8;
+        c->r[RL_X64_RAX] = status | aff->fn(&k);
+    } else {
+        c->r[RL_X64_RAX] = 0xdeadbeef;
+    }
     return pop64(c, mem);
 }
 
@@ -688,6 +709,7 @@ static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
 static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
+    { CODE + 0x3c0, 8, 0, policy_probe_fn },
     { CODE + 0x400, 0x20, 0, gpu_entry },
     { CODE + 0x500, 0x30, 0, submit_fn },
     { CODE + 0x600, 0x50, 0, video_open_fn },
@@ -1553,6 +1575,49 @@ TEST(orbis_audioout_close_wakes_a_draining_thread_and_leaves_gain_accessible)
     rl_menu_close();
     CHECK_EQ(H1("sceAudioOutClose", reopened), 0);
     rl_audio_set_backend(NULL);
+}
+
+TEST(orbis_sce_pthread_explicit_and_inherited_policy_reaches_the_worker)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t a = scratch(), thread = a + 8, result = a + 16, worker = a + 24, scalar = a + 40;
+    uint64_t self = H0("scePthreadSelf");
+    CHECK_EQ(H2("scePthreadSetprio", self, 612), 0);
+    CHECK_EQ(H2("scePthreadSetaffinity", self, 9), 0);
+    CHECK_EQ((uint32_t)H2("scePthreadSetprio", self, 255), 0x80020016u);
+    CHECK_EQ((uint32_t)H2("scePthreadSetaffinity", self, 0), 0x80020016u);
+    CHECK_EQ(H1("scePthreadAttrInit", a), 0);
+    CHECK_EQ(H2("scePthreadAttrSetinheritsched", a, 0), 0);
+    CHECK_EQ(H2("scePthreadAttrSetschedpolicy", a, 3), 0);
+    CHECK_EQ((uint32_t)H2("scePthreadAttrSetschedpolicy", a, 99), 0x80020016u);
+    CHECK_EQ(H2("scePthreadAttrGetschedpolicy", a, scalar), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), scalar), 3);
+    CHECK_EQ(H2("scePthreadAttrGetinheritsched", a, scalar), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), scalar), 0);
+    uint32_t explicit_prio = 487;
+    CHECK(rl_orbis_write(scalar, &explicit_prio, sizeof explicit_prio));
+    CHECK_EQ(H2("scePthreadAttrSetschedparam", a, scalar), 0);
+    CHECK_EQ(H2("scePthreadAttrSetaffinity", a, 5), 0);
+    CHECK_EQ(H2("scePthreadAttrGetaffinity", a, scalar), 0);
+    CHECK_EQ(rl_orbis_ld64(scalar), 5);
+    CHECK_EQ(H6("scePthreadCreate", thread, a, CODE + 0x3c0, worker, 0, 0), 0);
+    CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(thread), result), 0);
+    CHECK_EQ(rl_orbis_ld64(result), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), worker), explicit_prio);
+    CHECK_EQ(rl_orbis_ld64(worker + 8), 5);
+    CHECK_EQ(H2("scePthreadAttrSetinheritsched", a, 4), 0);
+    CHECK_EQ(H6("scePthreadCreate", thread, a, CODE + 0x3c0, worker, 0, 0), 0);
+    CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(thread), result), 0);
+    CHECK_EQ(rl_orbis_ld64(result), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), worker), 612);
+    CHECK_EQ(rl_orbis_ld64(worker + 8), 5);
+    CHECK_EQ(H6("scePthreadCreate", thread, 0, CODE + 0x3c0, worker, 0, 0), 0);
+    CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(thread), result), 0);
+    CHECK_EQ(rl_orbis_ld64(result), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), worker), 612);
+    CHECK_EQ(rl_orbis_ld64(worker + 8), 9);
+    CHECK_EQ(H1("scePthreadAttrDestroy", a), 0);
 }
 
 TEST(orbis_memory_allocates_page_aligned_zeroed_blocks_and_frees_them)

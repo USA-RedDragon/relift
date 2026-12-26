@@ -1104,6 +1104,11 @@ RL_RUNTIME_API int rl_thread_spawn(struct rl_thread *t, rl_thread_body *body);
 RL_RUNTIME_API void rl_thread_join(struct rl_thread *t);
 /** @brief Detaches the host thread: it frees itself when it ends. */
 RL_RUNTIME_API void rl_thread_detach(struct rl_thread *t);
+/** @brief Scales a priority range monotonically, mapping normal_rank exactly to normal. */
+RL_RUNTIME_API int rl_thread_priority_scale(uint32_t rank, uint32_t normal_rank, uint32_t max_rank, int low, int normal, int high);
+/** @brief Makes an unprivileged best-effort priority hint within the host thread's existing scheduling class.
+ * rank is 0 (lowest) to max_rank (highest). False means the platform did not apply a hint. */
+RL_RUNTIME_API bool rl_thread_priority_hint(struct rl_thread *t, uint32_t rank, uint32_t normal_rank, uint32_t max_rank);
 /** @brief Sleeps ns nanoseconds on the host. */
 RL_RUNTIME_API void rl_sleep_ns(uint64_t ns);
 /** @brief Yields the host thread. */

@@ -91,6 +91,12 @@ bool rl_orbis_thread_block(rl_orbis_thread *t)
     return true;
 }
 
+static void priority_hint(struct rl_thread *rt, int32_t priority)
+{
+    (void)rl_thread_priority_hint(rt, (uint32_t)(RL_ORBIS_PRIO_MAX - priority),
+                                  RL_ORBIS_PRIO_MAX - RL_ORBIS_PRIO_DEFAULT, RL_ORBIS_PRIO_MAX - RL_ORBIS_PRIO_MIN);
+}
+
 rl_orbis_thread *rl_orbis_thread_main(struct rl_thread *rt, uint64_t stack_size)
 {
     rl_orbis_thread *t = calloc(1, sizeof *t);
@@ -99,6 +105,7 @@ rl_orbis_thread *rl_orbis_thread_main(struct rl_thread *rt, uint64_t stack_size)
     t->rt = rt;
     t->ctx = rt->ctx;
     t->is_main = true;
+    t->sched = (rl_orbis_sched){ RL_ORBIS_PRIO_DEFAULT, RL_ORBIS_SCHED_FIFO, RL_ORBIS_CPUMASK };
     t->stack_len = stack_size ? stack_size : RL_ORBIS_MAIN_STACK;
     t->stack = rl_orbis_stack_alloc(t->stack_len);
     if (!t->stack || !rl_orbis_thread_block(t)) {
@@ -106,6 +113,7 @@ rl_orbis_thread *rl_orbis_thread_main(struct rl_thread *rt, uint64_t stack_size)
         return NULL;
     }
     t->ctx->r[RL_X64_RSP] = t->stack + t->stack_len;
+    priority_hint(rt, t->sched.priority);
     pthread_mutex_lock(&g_lock);
     t->next = g_threads;
     g_threads = t;
@@ -197,6 +205,9 @@ static void run_thread(struct rl_thread *rt)
 {
     rl_orbis_thread *t = rt->guest;
     t_self = t;
+    pthread_mutex_lock(&g_lock);
+    priority_hint(rt, t->sched.priority);
+    pthread_mutex_unlock(&g_lock);
     uint64_t result = rl_orbis_call_guest(t->ctx, t->start, t->arg, 0, 0);
     if (rl_common(t->ctx)->pend.kind == RL_PEND_EXIT_PROCESS)
         rl_orbis_exit((int)rl_common(t->ctx)->pend.code);
@@ -210,7 +221,7 @@ static void run_thread(struct rl_thread *rt)
     t_self = NULL;
 }
 
-int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *name)
+int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *name, rl_orbis_sched sched)
 {
     if (!k->a[0] || !k->a[2])
         return RL_ORBIS_EINVAL;
@@ -230,6 +241,7 @@ int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *nam
     t->rt->entry = t->start = k->a[2];
     t->arg = k->a[3];
     t->stack_len = stack_size;
+    t->sched = sched;
     memcpy(t->name, name, strlen(name) + 1);
     t->stack = rl_orbis_stack_alloc(stack_size);
     if (!t->stack || !rl_orbis_thread_block(t)) {
@@ -255,6 +267,41 @@ int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *nam
     if (ec)
         dispose_thread(t);
     return ec;
+}
+
+int rl_orbis_thread_sched_get(uint64_t handle, rl_orbis_sched *out)
+{
+    pthread_mutex_lock(&g_lock);
+    rl_orbis_thread *t = find(handle);
+    if (t)
+        *out = t->sched;
+    bool found = t != NULL;
+    pthread_mutex_unlock(&g_lock);
+    return found ? 0 : RL_ORBIS_ESRCH;
+}
+
+int rl_orbis_thread_sched_setprio(uint64_t handle, int32_t priority)
+{
+    pthread_mutex_lock(&g_lock);
+    rl_orbis_thread *t = find(handle);
+    int error = !t || t->finished ? RL_ORBIS_ESRCH : priority < RL_ORBIS_PRIO_MIN || priority > RL_ORBIS_PRIO_MAX ? RL_ORBIS_EINVAL : 0;
+    if (!error) {
+        t->sched.priority = priority;
+        priority_hint(t->rt, priority);
+    }
+    pthread_mutex_unlock(&g_lock);
+    return error;
+}
+
+int rl_orbis_thread_sched_setaffinity(uint64_t handle, uint64_t mask)
+{
+    pthread_mutex_lock(&g_lock);
+    rl_orbis_thread *t = find(handle);
+    int error = !t || t->finished ? RL_ORBIS_ESRCH : !mask || (mask & ~RL_ORBIS_CPUMASK) ? RL_ORBIS_EINVAL : 0;
+    if (!error)
+        t->sched.affinity = mask;
+    pthread_mutex_unlock(&g_lock);
+    return error;
 }
 
 int rl_orbis_thread_getname(uint64_t handle, uint64_t addr)
