@@ -12,6 +12,8 @@ struct mh_iov;
 typedef struct mac_sock mac_sock;
 
 /** @brief BSD call nr when this part of the layer answers it: 0 or the Darwin errno; -1 when it is not one of its. */
+/** @brief Whether descriptor f is an open file system object (a vnode): not a pipe, socket or kqueue. */
+static inline bool mac_fd_vnode(const mac_fd *f) { return f->dtype == MAC_DTYPE_VNODE && !f->kq; }
 int mac_sys_a(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2], int *pend);
 /** @brief The lowest free guest descriptor at or above from, below the descriptor limit; -1 (EMFILE) when none. */
 int mac_fd_alloc(int from);

@@ -119,7 +119,7 @@ static int do_funmount(uint64_t fd)
     if (fd >= MAC_FDS || !mac.fds[fd].used)
         return E_BADF;
     mac_fd *f = &mac.fds[fd];
-    if (f->dtype != MAC_DTYPE_VNODE || f->mem || f->host < 0)
+    if (!mac_fd_vnode(f) || f->mem || f->host < 0)
         return E_NOTSUP;
     char real[1024];
     mh_volume v;

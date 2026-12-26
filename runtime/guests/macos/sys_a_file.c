@@ -37,7 +37,7 @@ static int fd_host(uint64_t fd, int *h)
     if (fd >= MAC_FDS || !mac.fds[fd].used)
         return E_BADF;
     mac_fd *f = &mac.fds[fd];
-    if (f->mem || f->host < 0 || f->dtype != MAC_DTYPE_VNODE)
+    if (f->mem || f->host < 0 || !mac_fd_vnode(f))
         return E_NOTSUP;
     *h = f->host;
     return 0;

@@ -40,16 +40,20 @@ int mac_fd_alloc(int from)
     return -1;
 }
 
-static void fd_release(int g)
+static int fd_release(int g)
 {
     mac_fd *f = &mac.fds[g];
+    int err = mac_kevent_close((uint64_t)g);
+    if (err)
+        return err;
     if (f->dtype == MAC_DTYPE_SOCKET) {
         mac_sock_close(f);
-        return;
+        return 0;
     }
     if (f->host > 2)
         mh_close(f->host);
     f->used = false;
+    return 0;
 }
 
 static int dup_into(const mac_fd *from, int g)
@@ -95,8 +99,11 @@ static int do_dup2(uint64_t from, uint64_t to, uint64_t r[2])
     if ((uint32_t)from == (uint32_t)to)
         return 0;
     mac_fd copy = *f;
-    if (mac.fds[(uint32_t)to].used)
-        fd_release((int)(uint32_t)to);
+    if (mac.fds[(uint32_t)to].used) {
+        int err = fd_release((int)(uint32_t)to);
+        if (err)
+            return err;
+    }
     mac.fds[(uint32_t)to].used = true;
     return dup_into(&copy, (int)(uint32_t)to);
 }
@@ -128,7 +135,7 @@ static int do_pipe(uint64_t r[2])
 static bool is_file(const mac_fd *f)
 {
     mh_file st;
-    return f->host >= 0 && f->dtype == MAC_DTYPE_VNODE && mh_fstat(f->host, &st) == 0 && (st.mode & 0170000) == 0100000;
+    return f->host >= 0 && mac_fd_vnode(f) && mh_fstat(f->host, &st) == 0 && (st.mode & 0170000) == 0100000;
 }
 
 static int check_length(int64_t len)
@@ -177,7 +184,7 @@ static int do_sync_fd(uint64_t fd, bool data)
     mac_fd *f = fd_get(fd);
     if (!f)
         return E_BADF;
-    if (f->dtype != MAC_DTYPE_VNODE)
+    if (!mac_fd_vnode(f))
         return E_INVAL;
     if (f->mem)
         return 0;
@@ -190,7 +197,7 @@ static int do_flock(uint64_t fd, uint64_t how)
     mac_fd *f = fd_get(fd);
     if (!f)
         return E_BADF;
-    if (f->mem || f->host < 0 || f->dtype != MAC_DTYPE_VNODE)
+    if (f->mem || f->host < 0 || !mac_fd_vnode(f))
         return E_NOTSUP;
     int op = (int)(uint32_t)how;
     if (!(op & 8) && !(op & 3))

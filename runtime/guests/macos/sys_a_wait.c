@@ -39,7 +39,9 @@ static uint32_t fd_ready(int g)
     mac_fd *f = &mac.fds[g];
     if (f->dtype == MAC_DTYPE_SOCKET && f->sock)
         return mac_sock_ready(f);
-    if (f->mem || f->host < 0 || f->dtype == MAC_DTYPE_VNODE) {
+    if (f->kq)
+        return 0;
+    if (f->mem || f->host < 0 || mac_fd_vnode(f)) {
         uint32_t r = 0;
         if (f->host >= 0 && !f->mem && f->host <= 2)
             mhs_ready(f->host, MHS_KIND_OTHER, &r);

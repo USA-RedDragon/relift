@@ -35,7 +35,7 @@ static int do_fdmode(bool own, uint64_t fd, uint64_t x, uint64_t y)
     mac_fd *f = mac_fd_of(fd);
     if (!f)
         return E_BADF;
-    if (f->mem || f->host < 0 || f->dtype != MAC_DTYPE_VNODE)
+    if (f->mem || f->host < 0 || !mac_fd_vnode(f))
         return E_INVAL;
     int64_t rc = own ? mh_fchown(f->host, (uint32_t)x, (uint32_t)y) : mh_fchmod(f->host, (uint32_t)x & 07777);
     return rc < 0 ? (int)-rc : 0;

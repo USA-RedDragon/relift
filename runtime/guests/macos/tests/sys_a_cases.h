@@ -1427,7 +1427,50 @@ static void case_paths(void)
     S(6, (uint64_t)fd, 0, 0, 0);
 }
 
-#define SC_CASES(X) X(fds) X(pipe) X(files) X(proc) X(cred) X(sys) X(oldfs) X(olddir) X(mem) X(xattr) X(fattr) X(sock) X(tcp) X(udp) X(unix) X(poll) X(select) X(paths)
+static void case_kqfd(void)
+{
+    int64_t ts[2] = { 0, 0 };
+    sc_put(0x100, ts, sizeof ts);
+    uint64_t t0 = sc_at(0x100);
+    int64_t kq = S(362, 0, 0, 0, 0);
+    sc_line("kqueue %d", kq >= 3);
+    int64_t d = S(41, (uint64_t)kq, 0, 0, 0);
+    sc_line("dup %lld", (long long)(d - kq));
+    uint8_t ev[32];
+    memset(ev, 0, sizeof ev);
+    uint64_t ident = 7;
+    int16_t filter = -10;
+    uint16_t flags = 0x1 | 0x10;
+    memcpy(ev, &ident, 8);
+    memcpy(ev + 8, &filter, 2);
+    memcpy(ev + 10, &flags, 2);
+    sc_put(0x200, ev, sizeof ev);
+    sc_line("register on dup %lld", (long long)S6(363, (uint64_t)d, sc_at(0x200), 1, 0, 0, t0));
+    sc_line("close kqueue %lld", (long long)S(6, (uint64_t)kq, 0, 0, 0));
+    uint32_t fflags = 0x01000000;
+    memcpy(ev + 12, &fflags, 4);
+    flags = 0;
+    memcpy(ev + 10, &flags, 2);
+    sc_put(0x200, ev, sizeof ev);
+    sc_line("trigger through dup %lld", (long long)S6(363, (uint64_t)d, sc_at(0x200), 1, sc_at(0x300), 1, t0));
+    sc_line("closed one %lld", (long long)S6(363, (uint64_t)kq, 0, 0, sc_at(0x300), 1, t0));
+    sc_line("fsync %lld flock %lld ftruncate %lld fchmod %lld", (long long)S(95, (uint64_t)d, 0, 0, 0), (long long)S(131, (uint64_t)d, 2, 0, 0),
+            (long long)S(201, (uint64_t)d, 0, 0, 0), (long long)S(124, (uint64_t)d, 0600, 0, 0));
+    uint64_t iov[2] = { sc_at(0x400), 8 };
+    sc_put(0x500, iov, sizeof iov);
+    sc_line("readv %lld writev %lld", (long long)S(120, (uint64_t)d, sc_at(0x500), 1, 0), (long long)S(121, (uint64_t)d, sc_at(0x500), 1, 0));
+    int64_t kq2 = S(362, 0, 0, 0, 0);
+    int64_t p = S(42, 0, 0, 0, 0);
+    int64_t pw = (int64_t)sc_r1;
+    sc_line("dup2 over kqueue %lld", (long long)(S(90, (uint64_t)p, (uint64_t)kq2, 0, 0) - kq2));
+    sc_line("kevent on it now %lld", (long long)S6(363, (uint64_t)kq2, 0, 0, sc_at(0x300), 1, t0));
+    sc_line("dup2 kqueue over pipe %lld", (long long)(S(90, (uint64_t)d, (uint64_t)p, 0, 0) - p));
+    sc_line("kevent on copy %lld", (long long)S6(363, (uint64_t)p, 0, 0, sc_at(0x300), 1, t0));
+    sc_line("close %lld %lld %lld %lld", (long long)S(6, (uint64_t)d, 0, 0, 0), (long long)S(6, (uint64_t)p, 0, 0, 0),
+            (long long)S(6, (uint64_t)kq2, 0, 0, 0), (long long)S(6, (uint64_t)pw, 0, 0, 0));
+}
+
+#define SC_CASES(X) X(fds) X(pipe) X(files) X(proc) X(cred) X(sys) X(oldfs) X(olddir) X(mem) X(xattr) X(fattr) X(sock) X(tcp) X(udp) X(unix) X(poll) X(select) X(paths) X(kqfd)
 
 static const struct {
     const char *name;

@@ -94,4 +94,4 @@ bsd-syscalls	partial	56	Only the Mac host revokes a device; elsewhere a device t
 bsd-syscalls	partial	97 135	On Windows a socket pair is two loopback sockets reported with AF_UNIX's unnamed address, and AF_UNIX datagram sockets give EPROTONOSUPPORT (Winsock has stream only).
 bsd-syscalls	partial	27 28	SCM_RIGHTS passes descriptors on POSIX hosts; on Windows it gives EINVAL, as an inet socket answers control data.
 bsd-syscalls	partial	105 118	SO_RANDOMPORT, SO_DEFUNCTOK, the IPv6 unicast hop limit, TCP_NOPUSH and TCP_NOOPT are kept and read back but not applied to the host socket; on Windows LOCAL_PEERCRED and LOCAL_PEERPID give ENOTSUP and SO_NWRITE reads 0.
-bsd-syscalls	partial	93 230	On Windows only sockets are waited on by the host; pipes and files are checked in 10 to 50 ms steps.
+bsd-syscalls	partial	93 230	A kqueue descriptor reads as never ready (sys_b_kevent.c gives no readiness to wait on), where the Mac reports it readable with events pending; on Windows only sockets are waited on by the host, pipes and files are checked in 10 to 50 ms steps.

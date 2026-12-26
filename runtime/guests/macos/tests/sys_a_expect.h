@@ -504,3 +504,18 @@ static const char sc_expect_paths[] =
     "pwrite rdonly -9 fault -14 zero 0\n"
     "fchmod pipe -22\n"
     "";
+static const char sc_expect_kqfd[] =
+    "kqueue 1\n"
+    "dup 1\n"
+    "register on dup 0\n"
+    "close kqueue 0\n"
+    "trigger through dup 1\n"
+    "closed one -9\n"
+    "fsync -22 flock -45 ftruncate -22 fchmod -22\n"
+    "readv -6 writev -6\n"
+    "dup2 over kqueue 0\n"
+    "kevent on it now -9\n"
+    "dup2 kqueue over pipe 0\n"
+    "kevent on copy 0\n"
+    "close 0 0 0 0\n"
+    "";

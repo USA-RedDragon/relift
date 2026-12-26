@@ -135,7 +135,7 @@ static int do_getdirentries(uint64_t fd, uint64_t buf, uint64_t count, uint64_t 
     if (fd >= MAC_FDS || !mac.fds[fd].used)
         return E_BADF;
     mac_fd *f = &mac.fds[fd];
-    if (f->host < 0 || f->mem || f->dtype != MAC_DTYPE_VNODE)
+    if (f->host < 0 || f->mem || !mac_fd_vnode(f))
         return E_BADF;
     mh_file st;
     if (mh_fstat(f->host, &st) != 0 || (st.mode & 0170000) != 0040000)
@@ -281,7 +281,7 @@ static int do_fpathconf(uint64_t fd, uint64_t name, uint64_t r[2])
         r[0] = 512;
         return 0;
     }
-    if (f->dtype != MAC_DTYPE_VNODE)
+    if (!mac_fd_vnode(f))
         return E_BADF;
     if (f->mem) {
         char hp[1024];
