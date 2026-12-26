@@ -1784,6 +1784,23 @@ TEST(orbis_gfx10_submit_graphics)
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, invalid[i].field));
         memcpy(word, sample + 10 + invalid[i].word, 4);
     }
+    uint32_t mip[sizeof sample / sizeof *sample];
+    memcpy(mip, sample, sizeof mip);
+    mip[10] = (DATA + 0x4000) >> 8;
+    mip[12] = 0x80000003 | (15 << 14);
+    mip[13] |= 0x11000;
+    mip[14] = 0;
+    mip[15] = 4 << 4;
+    memcpy(image + (tail - g_data), mip, sizeof mip);
+    memcpy(image + 0x4700, image + 0x2000, 8 * 256);
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    mip[14] = 63;
+    memcpy(image + (tail - g_data), mip, sizeof mip);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "mip PITCH"));
+    mip[14] = 0;
+    mip[15] = 5 << 4;
+    memcpy(image + (tail - g_data), mip, sizeof mip);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "MAX_MIP"));
     sample[10] = 0x41CF;
     sample[13] |= RL_ORBIS_64KB_R_X << 20;
     sample[14] = 0;

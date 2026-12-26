@@ -1,5 +1,6 @@
 surface_gfx10.c and the test offset folds use GFX10 address equations from
-Mesa src/amd/addrlib/src/gfx10/gfx10SwizzlePattern.h at
+Mesa src/amd/addrlib/src/gfx10/gfx10SwizzlePattern.h; draw.c uses the linear
+mip layout from gfx10addrlib.cpp and gfx10addrlib.h in the same directory at
 https://gitlab.freedesktop.org/mesa/mesa/-/commit/d31140da86c68e665afb20119f9248beab56c65b
 
 Copyright (C) 2007-2026 Advanced Micro Devices, Inc. All rights reserved.

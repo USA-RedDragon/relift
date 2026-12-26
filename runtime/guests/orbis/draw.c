@@ -464,11 +464,12 @@ static const char *sampled_image(uint32_t *t, const rl_orbis_pm4_draw *d, rl_orb
         return "texture COMPRESSION_EN or WRITE_COMPRESS_ENABLE";
     if (t[6] || t[7])
         return "texture metadata or control";
-    if (t[3] & 0xFF000 || t[5] & 0xF0)
+    uint32_t level = (t[3] >> 12) & 15, last = (t[3] >> 16) & 15, max_mip = (t[5] >> 4) & 15;
+    if (level != last || last > max_mip)
         return "texture BASE_LEVEL, LAST_LEVEL or MAX_MIP";
     if ((t[1] & 0x3FFFFF00) != (56 << 20))
         return "texture FORMAT or MIN_LOD";
-    if ((t[2] & 0xF0003000) != 0x80000000 || (t[5] & ~0x700000u))
+    if ((t[2] & 0xF0003000) != 0x80000000 || (t[5] & ~0x7000F0u))
         return "texture RESOURCE_LEVEL or WORD5";
     if ((t[3] & 0xE000FFF) != 0xFAC)
         return "texture DST_SEL or BC_SWIZZLE";
@@ -491,6 +492,31 @@ static const char *sampled_image(uint32_t *t, const rl_orbis_pm4_draw *d, rl_orb
     if (pitch < w || pitch % 64)
         return "texture PITCH";
     uint64_t address = ((uint64_t)(t[1] & 255) << 40) | ((uint64_t)t[0] << 8);
+    if (max_mip) {
+        if (mode)
+            return "tiled texture MAX_MIP";
+        if (t[4])
+            return "linear texture mip PITCH";
+        if ((w & (w - 1)) || (h & (h - 1)))
+            return "non-power-of-two texture MAX_MIP";
+        if (!((w | h) >> max_mip))
+            return "texture MAX_MIP exceeds dimensions";
+        for (uint32_t i = max_mip; i > level; i--) {
+            uint32_t cols = (w >> i) ? w >> i : 1;
+            uint32_t lines = (h >> i) ? h >> i : 1;
+            address += (uint64_t)((cols + 63) & ~63u) * lines * 4;
+        }
+        if (address >= (UINT64_C(1) << 48))
+            return "texture mip address overflow";
+        w = (w >> level) ? w >> level : 1;
+        h = (h >> level) ? h >> level : 1;
+        pitch = (w + 63) & ~63u;
+        t[0] = (uint32_t)(address >> 8);
+        t[1] = ((w - 1) << 30) | (56 << 20) | (uint32_t)(address >> 40);
+        t[2] = 0x80000000u | ((h - 1) << 14) | ((w - 1) >> 2);
+        t[3] &= ~0xFF000u;
+        t[5] &= ~0xF0u;
+    }
     uint32_t rows = h, pipe_bank = 0;
     if (mode) {
         pipe_bank = t[0] & 255;
