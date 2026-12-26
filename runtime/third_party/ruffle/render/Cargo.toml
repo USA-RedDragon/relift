@@ -22,8 +22,8 @@ guillotiere = "=0.7.0"
 h263-rs-yuv = { git = "https://github.com/ruffle-rs/h263-rs", rev = "9cdfc4b011277b4714d51def64d0288aa2df9de1" }
 indexmap = { workspace = true }
 jxr = { workspace = true, optional = true }
-lyon = { version = "=1.0.1", optional = true }
-lyon_geom = "=1.0.6"
+lyon = { version = "=1.0.19", optional = true }
+lyon_geom = "=1.0.20"
 naga-agal = { path = "naga-agal" }
 num-derive = { workspace = true }
 num-traits = { workspace = true }
@@ -37,7 +37,7 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 wasm-bindgen = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
-zune-jpeg = "=0.5.15"
+zune-jpeg = "=0.5.19"
 
 # This crate has a `compile_error!` on apple platforms
 [target.'cfg(not(target_vendor = "apple"))'.dependencies.renderdoc]
