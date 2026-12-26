@@ -790,7 +790,9 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         ),
-        "rtc.time" | "save.type" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        "rtc.time" | "save.type" | "console.mode" => {
+            ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[])
+        }
         "vk.device" => ui(
             Audience::Player,
             "Graphics",
@@ -2403,6 +2405,17 @@ pub fn nds_settings() -> Vec<Setting> {
             default: Value::String(String::new()),
             kind: SettingKind::String,
             ui: runtime_ui("rtc.time"),
+        },
+        Setting {
+            key: "console.mode".into(),
+            label: "Console mode".into(),
+            description: "The console a DSi cartridge starts as. auto: DSi mode, which both DSi-enhanced and DSi-exclusive cartridges run in; ds: DS mode, for a DSi-enhanced cartridge only (a DSi-exclusive one does not run in DS mode); dsi: DSi mode. A DS cartridge always runs in DS mode".into(),
+            apply: Apply::Start,
+            default: Value::String("auto".into()),
+            kind: SettingKind::Enum {
+                choices: ["auto", "ds", "dsi"].map(String::from).into(),
+            },
+            ui: runtime_ui("console.mode"),
         },
         Setting {
             key: "save.type".into(),
@@ -4044,6 +4057,7 @@ shown_when = "layout=Custom"
             keys,
             [
                 "rtc.time",
+                "console.mode",
                 "save.type",
                 "video.nds_layout",
                 "video.nds_displays",
@@ -4056,8 +4070,17 @@ shown_when = "layout=Custom"
         assert_eq!(ds[0].default, Value::String(String::new()));
         assert_eq!(ds[0].ui.audience, Audience::Debug);
         assert_eq!(ds[1].apply, Apply::Start);
-        assert_eq!(ds[1].kind, SettingKind::String);
-        assert_eq!(ds[1].default, Value::String(String::new()));
+        assert_eq!(
+            ds[1].kind,
+            SettingKind::Enum {
+                choices: ["auto", "ds", "dsi"].map(String::from).into()
+            }
+        );
+        assert_eq!(ds[1].default, Value::String("auto".into()));
+        assert_eq!(ds[1].ui.audience, Audience::Debug);
+        assert_eq!(ds[2].apply, Apply::Start);
+        assert_eq!(ds[2].kind, SettingKind::String);
+        assert_eq!(ds[2].default, Value::String(String::new()));
         assert_eq!(
             parse_defaults("[defaults]\nrtc.time = '2024-02-29 12:34:56'", &nds.runtime).unwrap(),
             [("rtc.time".into(), "2024-02-29 12:34:56".into())]
