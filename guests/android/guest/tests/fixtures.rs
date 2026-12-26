@@ -266,6 +266,37 @@ fn a_method_that_does_not_lift_names_itself() {
 }
 
 #[test]
+fn the_entry_requires_a_static_main() {
+    let lib = relift_android::read_dex(&dex("library")).expect("reads the library");
+    let mut fx = relift_android::read_dex(&dex("Arith")).expect("reads");
+    let cls = fx
+        .classes
+        .iter_mut()
+        .find(|c| c.descriptor == "LArith;")
+        .expect("Arith");
+    let index = cls
+        .direct_methods
+        .iter()
+        .position(|m| m.name == "main")
+        .expect("main");
+    let mut main = cls.direct_methods.remove(index);
+    main.access_flags &= !relift_android::link::ACC_STATIC;
+    let code = main.code.as_mut().expect("method body");
+    code.registers = 2;
+    code.ins = 2;
+    code.outs = 0;
+    code.insns = vec![0x000e];
+    code.tries.clear();
+    code.lines.clear();
+    cls.virtual_methods.push(main);
+    let result = relift_android::build(vec![lib, fx], "Arith");
+    let Err(relift_android::BuildError::Link(message)) = result else {
+        panic!("instance main should cause a link error");
+    };
+    assert_eq!(message, "Arith has no static main(String[])");
+}
+
+#[test]
 fn a_missing_native_stops_the_build() {
     let mut lib = relift_android::read_dex(&dex("library")).expect("reads the library");
     let fx = relift_android::read_dex(&dex("Arith")).expect("reads");

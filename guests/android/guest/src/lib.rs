@@ -131,9 +131,14 @@ pub fn build(files: Vec<DexFile>, main_class: &str) -> Result<Built, BuildError>
     let p = Program::link(files)?;
     let main = p
         .id(main_class)
-        .and_then(|c| p.find_method(c, "main", "([Ljava/lang/String;)V"))
-        .filter(|m| p.methods[*m as usize].class == p.id(main_class).unwrap_or(u32::MAX))
-        .ok_or_else(|| BuildError::Link(format!("{main_class} has no main(String[])")))?;
+        .and_then(|class| {
+            p.find_method(class, "main", "([Ljava/lang/String;)V")
+                .filter(|&id| {
+                    let method = &p.methods[id as usize];
+                    method.class == class && method.access.has(link::Access::STATIC)
+                })
+        })
+        .ok_or_else(|| BuildError::Link(format!("{main_class} has no static main(String[])")))?;
     let words = p
         .methods
         .iter()
