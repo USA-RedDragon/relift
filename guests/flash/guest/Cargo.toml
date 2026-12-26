@@ -1,0 +1,30 @@
+[package]
+name = "relift-flash"
+description = "The Flash guest's AVM2 build: every method body of every ABC file in a SWF (and in the SWFs its binary data embeds) verified and lifted by cpus/avm2, emitted as C through relift-emit, with one method table per ABC file keyed by the SHA-256 of its bytes and a named stop for each method that does not lift; not wired into relift yet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cpu-avm2 = { workspace = true }
+relift-emit = { workspace = true }
+relift-flash-formats = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+swf = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

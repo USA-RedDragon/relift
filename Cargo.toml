@@ -83,6 +83,7 @@ relift-gba-analyze = { path = "guests/gba/analyze" }
 relift-gba-formats = { path = "guests/gba/formats" }
 relift-saturn-formats = { path = "guests/saturn/formats" }
 relift-wasm = { path = "guests/wasm/guest" }
+relift-flash-formats = { path = "guests/flash/formats" }
 relift-java-formats = { path = "guests/java/formats" }
 relift-java = { path = "guests/java/guest" }
 relift-android-formats = { path = "guests/android/formats" }

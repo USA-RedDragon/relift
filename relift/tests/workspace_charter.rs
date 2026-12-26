@@ -101,6 +101,7 @@ const STANDALONE: &[&str] = &[
     "relift-emit-wasm",
     "relift-wasm",
     "relift-wasm-formats",
+    "relift-flash",
     "relift-flash-formats",
     "relift-dreamcast-formats",
     "relift-android-formats",
@@ -997,6 +998,20 @@ const CHARTERS: &[Charter] = &[
             "wasmparser",
         ],
         dev: &["relift-cache", "relift-proc", "serde_json"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-flash",
+        why: "the Flash build-time AVM2 emitter, with method tables keyed by the SHA-256 of the ABC bytes and named stops for bodies that do not lift; not wired into relift yet",
+        normal: &[
+            "relift-cpu-avm2",
+            "relift-emit",
+            "relift-flash-formats",
+            "relift-guest",
+            "relift-ir",
+            "sha2",
+        ],
+        dev: &["relift-cache", "relift-proc", "swf"],
         build: NONE,
     },
     Charter {

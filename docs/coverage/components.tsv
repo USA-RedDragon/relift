@@ -150,7 +150,8 @@ guests/dreamcast/analyze	-		boot ROM code discovery tool for lifting, no platfor
 guests/dreamcast/formats	-		disc and boot readers: GDI, CUE, CHD, ISO 9660, IP.BIN and ELF; no spec table measures them
 guests/esp32/formats	esp32	Firmware images	
 guests/esp32/tools	-		command line tool over the formats crate
-guests/flash/formats	-		SWF format reader and census: the flash guest has no lifter or runtime yet, so no area measures it
+guests/flash/formats	-		SWF format reader and census; the Flash runtime does not run lifted movies yet
+guests/flash/guest	-		AVM2 build: method bodies lifted and emitted as C with per-ABC method tables, but no runtime runs them yet, so no area measures it
 guests/odyssey2/analyze	-		function discovery tool for lifting, no platform part
 guests/odyssey2/formats	odyssey2	Cartridge image	
 guests/odyssey2/guest	odyssey2	8048 (MCS-48) instructions	

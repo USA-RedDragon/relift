@@ -3510,6 +3510,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-flash"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-cpu-avm2",
+ "relift-emit",
+ "relift-flash-formats",
+ "relift-guest",
+ "relift-ir",
+ "relift-proc",
+ "sha2 0.11.3",
+ "swf",
+]
+
+[[package]]
 name = "relift-flash-formats"
 version = "0.0.0"
 dependencies = [
