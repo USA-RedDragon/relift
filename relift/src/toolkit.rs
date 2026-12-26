@@ -71,6 +71,10 @@ impl Toolkit for Session<'_> {
         crate::cli::originals().get(slot).cloned()
     }
 
+    fn system_file(&self, key: &str) -> Option<PathBuf> {
+        crate::cli::system_files().get(key).cloned()
+    }
+
     fn info(&self) -> Info {
         Info::new(crate::cli::VERSION)
     }

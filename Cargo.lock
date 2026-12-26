@@ -2290,6 +2290,7 @@ dependencies = [
  "relift-switch-fonts",
  "relift-switch-formats",
  "relift-switch-shaders",
+ "relift-sysfiles",
  "relift-testguest",
  "relift-vb-formats",
  "relift-vb-stage",

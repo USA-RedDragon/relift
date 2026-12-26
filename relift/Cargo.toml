@@ -60,6 +60,7 @@ relift-proc = { workspace = true }
 relift-rtcode = { workspace = true }
 relift-progress = { workspace = true }
 relift-stage = { workspace = true }
+relift-sysfiles = { workspace = true }
 relift-prompts = { workspace = true }
 relift-3ds-stage = { workspace = true }
 relift-gb-stage = { workspace = true }

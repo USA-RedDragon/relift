@@ -40,16 +40,64 @@ pub struct Cli {
     /// Bind a local original for this invocation. Repeat before the command for each slot.
     #[arg(long, num_args = 2, value_names = ["SLOT", "PATH"], allow_hyphen_values = true)]
     original: Vec<OsString>,
+    /// Bind a local system file from your own console. Repeat before the command for each slot.
+    #[arg(long, num_args = 2, value_names = ["SLOT", "PATH"], allow_hyphen_values = true)]
+    system_file: Vec<OsString>,
     #[command(subcommand)]
     pub command: Command,
 }
 
-static ORIGINALS: OnceLock<BTreeMap<String, PathBuf>> = OnceLock::new();
+#[derive(Default)]
+struct InputBindings {
+    originals: BTreeMap<String, PathBuf>,
+    system_files: BTreeMap<String, PathBuf>,
+}
+
+impl InputBindings {
+    fn check_system_files(&self) -> Result<(), String> {
+        if self.system_files.is_empty() {
+            return Ok(());
+        }
+        let guest = crate::guests::of_project().map_err(|e| format!("--system-file: {e}"))?;
+        let manifest = crate::cartridge::manifest_with_originals(!self.originals.is_empty())
+            .map_err(|e| format!("--system-file: {e}"))?;
+        let console = manifest
+            .get("game")
+            .and_then(|game| game.get("console"))
+            .and_then(toml::Value::as_str);
+        let slots = relift_sysfiles::lists::for_project(guest.key, console);
+        if let Some(key) = self
+            .system_files
+            .keys()
+            .find(|key| !slots.iter().any(|slot| slot.key == key.as_str()))
+        {
+            let accepted = if slots.is_empty() {
+                "the project takes no system files".into()
+            } else {
+                let keys = slots.iter().map(|slot| slot.key).collect::<Vec<_>>();
+                format!("the project takes {}", keys.join(", "))
+            };
+            return Err(format!("--system-file {key}: {accepted}"));
+        }
+        Ok(())
+    }
+}
+
+static INPUT_BINDINGS: OnceLock<InputBindings> = OnceLock::new();
+
+fn input_bindings() -> &'static InputBindings {
+    static EMPTY: std::sync::LazyLock<InputBindings> =
+        std::sync::LazyLock::new(InputBindings::default);
+    INPUT_BINDINGS.get().unwrap_or(&EMPTY)
+}
 
 /// Absolute native paths for this CLI invocation. Library callers without a CLI have no overrides.
 pub fn originals() -> &'static BTreeMap<String, PathBuf> {
-    static EMPTY: BTreeMap<String, PathBuf> = BTreeMap::new();
-    ORIGINALS.get().unwrap_or(&EMPTY)
+    &input_bindings().originals
+}
+
+pub(crate) fn system_files() -> &'static BTreeMap<String, PathBuf> {
+    &input_bindings().system_files
 }
 
 fn original_slot(key: &str) -> bool {
@@ -98,11 +146,46 @@ impl Cli {
         Ok(bindings)
     }
 
+    fn system_file_bindings(&self) -> Result<BTreeMap<String, PathBuf>, String> {
+        if !self.system_file.is_empty()
+            && !matches!(self.command, Command::Build { .. } | Command::Run { .. })
+        {
+            return Err(format!(
+                "--system-file cannot be used with {}",
+                self.command.name()
+            ));
+        }
+        let mut bindings = BTreeMap::new();
+        for pair in self.system_file.chunks(2) {
+            let [key, path] = pair else {
+                return Err("--system-file requires a slot and path".into());
+            };
+            let key = key.to_str().ok_or("--system-file slot must be UTF-8")?;
+            if !relift_sysfiles::lists::is_slot(key) {
+                return Err(format!("invalid --system-file slot {key:?}"));
+            }
+            if path.is_empty() {
+                return Err(format!("empty --system-file path for {key}"));
+            }
+            let path =
+                std::path::absolute(path).map_err(|e| format!("--system-file {key}: {e}"))?;
+            if bindings.insert(key.to_owned(), path).is_some() {
+                return Err(format!("duplicate --system-file slot {key}"));
+            }
+        }
+        Ok(bindings)
+    }
+
     /// Validate the complete selection before making any paths visible to build workers.
     pub fn install_originals(&self) -> Result<(), String> {
-        ORIGINALS
-            .set(self.original_bindings()?)
-            .map_err(|_| "original inputs already installed".into())
+        let bindings = InputBindings {
+            originals: self.original_bindings()?,
+            system_files: self.system_file_bindings()?,
+        };
+        bindings.check_system_files()?;
+        INPUT_BINDINGS
+            .set(bindings)
+            .map_err(|_| "inputs already installed".into())
     }
 }
 
@@ -528,6 +611,53 @@ fn cli_and_info_report_the_release_or_dev() {
 
 #[cfg(test)]
 mod original_tests {
+    #[test]
+    fn repeatable_system_file_bindings_keep_absolute_paths() {
+        let cwd = std::env::current_dir().unwrap();
+        let cli = Cli::try_parse_from([
+            "relift",
+            "--system-file",
+            "bios",
+            "arbitrary-name",
+            "--system-file",
+            "font",
+            "another-name",
+            "build",
+        ])
+        .unwrap();
+        let bindings = cli.system_file_bindings().unwrap();
+        assert_eq!(bindings["bios"], cwd.join("arbitrary-name"));
+        assert_eq!(bindings["font"], cwd.join("another-name"));
+    }
+
+    #[test]
+    fn invalid_system_file_selections_are_rejected() {
+        for (args, expected) in [
+            (&["--system-file", "rom", "a", "build"][..], "invalid"),
+            (&["--system-file", "bios", "", "build"][..], "empty"),
+            (
+                &[
+                    "--system-file",
+                    "bios",
+                    "a",
+                    "--system-file",
+                    "bios",
+                    "b",
+                    "build",
+                ][..],
+                "duplicate",
+            ),
+            (
+                &["--system-file", "bios", "a", "import", "b"][..],
+                "cannot be used with import",
+            ),
+        ] {
+            let cli =
+                Cli::try_parse_from(std::iter::once("relift").chain(args.iter().copied())).unwrap();
+            let error = cli.system_file_bindings().unwrap_err();
+            assert!(error.contains(expected), "{error}");
+        }
+    }
     use super::*;
 
     #[test]

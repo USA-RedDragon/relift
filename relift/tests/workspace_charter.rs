@@ -3511,6 +3511,7 @@ const CHARTERS: &[Charter] = &[
             "relift-ps3-stage",
             "relift-sms-stage",
             "relift-stage",
+            "relift-sysfiles",
             "relift-switch",
             "relift-switch-fonts",
             "relift-switch-formats",

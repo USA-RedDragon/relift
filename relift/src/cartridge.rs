@@ -6,8 +6,12 @@ use crate::import::BoxError;
 
 /// An explicit binding must match the shared recipe, not a local pin override.
 pub(crate) fn manifest() -> Result<toml::Table, BoxError> {
+    manifest_with_originals(!crate::cli::originals().is_empty())
+}
+
+pub(crate) fn manifest_with_originals(bound: bool) -> Result<toml::Table, BoxError> {
     let path = Path::new(crate::projectfile::FILE);
-    if crate::cli::originals().is_empty() {
+    if !bound {
         return crate::projectfile::merged(path);
     }
     let text = std::fs::read_to_string(path).map_err(|e| format!("relift.toml: {e}"))?;
