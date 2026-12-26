@@ -31,7 +31,7 @@ jobs:
           key: wasm-host
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '26.13.0'
+          node-version: '26.15.1'
       - uses: ./.github/actions/install-zig
       - name: Check browser preflight against the locally built WASI CLI
         run: |
@@ -88,7 +88,7 @@ jobs:
           key: wasm-console-links
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '26.13.0'
+          node-version: '26.15.1'
       - uses: ./.github/actions/install-zig
       - name: Link GB, GBA, N64 and NDS with the production driver
         run: |

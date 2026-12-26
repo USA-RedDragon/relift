@@ -19,10 +19,10 @@ doctest = false
 # Larger Work (MPL-2.0 section 3.3); see DESIGN in runtime/README.md
 # 'Screen shaders' for the source-availability notice a package carries.
 librashader = { version = "=0.12.1", default-features = false, features = ["runtime-vk", "presets"] }
-ash = { version = "0.38", default-features = false }
+ash = { version = "=0.38.0", default-features = false }
 
 [dev-dependencies]
-ash = { version = "0.38", features = ["loaded"] }
+ash = { version = "=0.38.0", features = ["loaded"] }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

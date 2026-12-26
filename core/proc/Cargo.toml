@@ -11,7 +11,7 @@ publish.workspace = true
 band = "0"
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "=0.31.4", default-features = false, features = ["resource"] }
+nix = { version = "=0.32.0", default-features = false, features = ["resource"] }
 
 [lints]
 workspace = true
