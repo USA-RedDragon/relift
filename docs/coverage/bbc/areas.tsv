@@ -10,5 +10,5 @@ Disc, tape and ROM images	formats	formats	*
 Graphics: 6845 CRTC, video ULA and teletext	gpu	-	-
 Audio: SN76489	audio	-	-
 Input: keyboard matrix and analogue port	input	-	-
-Hardware: VIAs, memory paging, disc and tape interfaces	hardware	-	-
+Hardware: VIAs, memory paging, disc and tape interfaces	hardware	registers	*
 System software: MOS calls	os	-	-

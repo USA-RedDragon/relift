@@ -367,7 +367,7 @@ runtime/guests/3ds	3ds	Services: system, files and network
 runtime/guests/atarist	atarist	Audio: YM2149 and STE DMA sound	
 runtime/guests/atarist	atarist	Hardware: MMU, GLUE, MFP, ACIA, FDC and Blitter	
 runtime/guests/atarist	atarist	Input: IKBD keyboard, mouse and joysticks	
-runtime/guests/bbc	-		BBC Micro VIA, CRTC, video ULA, teletext, keyboard and slow-bus devices: the guest has no spec tables yet, so no area measures them
+runtime/guests/bbc	bbc	Hardware: VIAs, memory paging, disc and tape interfaces	
 runtime/guests/dreamcast	dreamcast	Graphics: PowerVR2 and Holly	
 runtime/guests/dreamcast	dreamcast	Registers: SH-4, Holly and G1/G2	
 runtime/guests/a2600	-		Atari 2600 TIA and RIOT devices: the guest has no spec tables yet, so no area measures them

@@ -1,0 +1,38 @@
+# title: BBC Micro hardware: memory map and paging, SHEILA devices, interrupt wiring, disc and tape interfaces
+# source: BBC Micro Advanced User Guide (memory map, paging, SHEILA addresses), BBC Master 128 Reference Manual (ACCCON, ANDY, HAZEL, LYNNE, TST, the 1770 latch), WD1770 data sheet; facts only, retrieved 2026-12-26
+# scope: Every part of the machine a program can reach through the CPU bus as relift's runtime models it, on the B, B+ and Master. The 6502 is its own area (the census), the CRTC, video ULA and SAA5050 are the graphics area, the SN76489 the audio area, the keyboard matrix the input area. The MOS is the user's own image and is not a row.
+id	name	group
+mem.ram.b	Model B 32 KiB RAM at $0000-$7FFF	Memory and paging
+mem.os	MOS ROM image at $C000-$FFFF, the user's own	Memory and paging
+mem.sideways.rom	Sideways ROM slots: ROMSEL selects one of 16 16 KiB images at $8000	Memory and paging
+mem.sideways.empty	Empty sideways slot reads $FF	Memory and paging
+mem.sideways.ram	Sideways RAM in a slot (Master slots 4-7 at power on)	Memory and paging
+mem.fred-jim	FRED and JIM pages $FC00-$FDFF open	Memory and paging
+mem.pagedram.bplus	B+ 12 KiB paged RAM at $8000-$AFFF by ROMSEL bit 7	Memory and paging
+mem.shadow.bplus	B+ 20 KiB shadow RAM selected by VDUSEL and the running code	Memory and paging
+mem.andy	Master ANDY RAM at $8000-$8FFF by ROMSEL bit 7	Memory and paging
+mem.hazel	Master HAZEL RAM at $C000-$DFFF by ACCCON Y	Memory and paging
+mem.lynne	Master LYNNE shadow RAM at $3000-$7FFF by ACCCON X, E and D	Memory and paging
+romsel	ROMSEL latch $FE30	Memory and paging
+acccon	ACCCON register $FE34 (Master) and VDUSEL $FE34/$FE3C (B+)	Memory and paging
+acccon.tst	ACCCON TST: reads of $FC00-$FEFF come from the MOS ROM	Memory and paging
+acccon.irr	ACCCON IRR: an IRQ to the CPU	Interrupts
+sheila.crtc	6845 CRTC address and data at $FE00-$FE01	SHEILA
+sheila.acia	6850 ACIA at $FE08-$FE09 (serial and cassette)	SHEILA
+sheila.serial-ula	Serial ULA control at $FE10	SHEILA
+sheila.adc	uPD7002 analogue to digital converter at $FEC0 (B, B+) or $FE18 (Master)	SHEILA
+sheila.video-ula	Video ULA control and palette at $FE20	SHEILA
+sheila.sysvia	System 6522 VIA at $FE40-$FE5F	SHEILA
+sheila.uservia	User 6522 VIA at $FE60-$FE7F	SHEILA
+sheila.tube	Tube interface at $FEE0	SHEILA
+sheila.econet	Econet ADLC at $FEA0 and its NMI enable (INTOFF, INTON)	SHEILA
+sheila.8271	Intel 8271 disc controller of the Model B at $FE80	SHEILA
+sheila.stretch	1 MHz bus: CPU cycle stretched to the next 1 MHz edge on FRED, JIM and slow SHEILA blocks	SHEILA
+fdc.latch	1770 control latch: drive select, side, density, reset	Disc and tape
+fdc.1770	WD1770 registers at $FE84 (B+) and $FE28 (Master), two 80 track 5.25 inch drives	Disc and tape
+fdc.nmi	1770 INTRQ and DRQ to the NMI line	Interrupts
+tape.cassette	Cassette interface: motor relay, ACIA and serial ULA data path	Disc and tape
+irq.wiring	IRQ line: system VIA, user VIA, ACIA and ACCCON IRR wired-or	Interrupts
+irq.vsync	CRTC VSYNC to system VIA CA1	Interrupts
+irq.keyboard	Keyboard scan to system VIA CA2 through the slow bus	Interrupts
+break	BREAK resets the user VIA and the 1770, keeps the paging latches	Interrupts

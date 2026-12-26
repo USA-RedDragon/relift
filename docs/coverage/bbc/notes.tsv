@@ -2,3 +2,8 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
+registers	partial	sheila.acia	a stub: status reads transmit-empty and nothing is sent or received; the serial and cassette path is not modelled
+registers	partial	sheila.serial-ula	a stub: writes are kept, reads give $FE, no baud rates or cassette motor
+registers	partial	sheila.adc	a stub: the status reads $40 and the channels read centred, no conversions or fire-button interrupts
+registers	partial	sheila.tube	absent: reads give $FE and writes are dropped, no second processor
+registers	partial	sheila.stretch	taken from MAME bbc.cpp timing as facts, not yet measured against hardware
