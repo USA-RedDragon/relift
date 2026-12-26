@@ -11,13 +11,13 @@ pub mod frontend;
 pub mod input;
 pub mod lift;
 pub mod link;
-pub mod natives;
 pub mod resolve;
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
 
+use relift_cpu_jvm::natives;
 use relift_emit::{Function, Insn, Options, emit};
 use relift_java_formats::class::ClassFile;
 

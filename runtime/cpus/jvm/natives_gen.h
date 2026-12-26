@@ -1,9 +1,9 @@
 /**
  * @file natives_gen.h
- * @brief The native methods of the Java ME class library: their prototypes and the dispatch table.
+ * @brief The native methods of the class libraries that run on runtime/cpus/jvm: their prototypes and the dispatch table.
  *
- * Generated from guests/java/guest/natives.tsv by
- * `cargo run -p relift-java --bin relift-java-natives -- runtime/cpus/jvm`; do not edit.
+ * Generated from cpus/jvm/natives.tsv by
+ * `cargo run -p relift-cpu-jvm-gen --bin relift-jvm-natives -- runtime/cpus/jvm`; do not edit.
  */
 #ifndef RELIFT_JVM_NATIVES_GEN_H
 #define RELIFT_JVM_NATIVES_GEN_H

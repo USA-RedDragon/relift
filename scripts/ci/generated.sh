@@ -51,7 +51,7 @@ guests/vita/nids/gen/regen.sh "$CI_WORK/vita-nids/db"
 guests/orbis/formats/gen/fetch.sh "$CI_WORK/orbis-nid-names" >/dev/null
 guests/orbis/formats/gen/regen.sh "$CI_WORK/orbis-nid-names"
 cpus/jvm/gen/regen.sh "$CI_WORK/sail/lib"
-cargo run --locked -q -p relift-java --bin relift-java-natives -- runtime/cpus/jvm
+cargo run --locked -q -p relift-cpu-jvm-gen --bin relift-jvm-natives -- runtime/cpus/jvm
 
 fail=0
 for p in cpus/arm64/src/lift/sail/generated cpus/sm83/src/lift/sail/generated.rs \

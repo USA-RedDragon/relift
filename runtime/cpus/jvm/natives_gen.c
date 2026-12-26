@@ -2,8 +2,8 @@
  * @file natives_gen.c
  * @brief The dispatch table of the native methods.
  *
- * Generated from guests/java/guest/natives.tsv by
- * `cargo run -p relift-java --bin relift-java-natives -- runtime/cpus/jvm`; do not edit.
+ * Generated from cpus/jvm/natives.tsv by
+ * `cargo run -p relift-cpu-jvm-gen --bin relift-jvm-natives -- runtime/cpus/jvm`; do not edit.
  */
 #include "natives_gen.h"
 

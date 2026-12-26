@@ -1,6 +1,8 @@
 //! The native methods runtime/cpus/jvm implements, from one table:
-//! `natives.tsv` (class, name, descriptor, C symbol). The build binds a
-//! native method by it ([`symbol`]); the `relift-java-natives` tool writes
+//! `cpus/jvm/natives.tsv` (class, name, descriptor, C symbol), shared by
+//! every guest whose lifted code runs on runtime/cpus/jvm (the Java ME and
+//! Android guests). The build binds a native method by it ([`symbol`]); the
+//! `relift-jvm-natives` tool of `cpus/jvm/gen` writes
 //! the C prototypes and dispatch table from it ([`header_c`],
 //! [`table_c`]) into `runtime/cpus/jvm/natives_gen.{h,c}`, which
 //! `scripts/ci/generated.sh` checks are current. The bodies are in
@@ -68,7 +70,7 @@ pub fn symbol(class: &str, name: &str, desc: &str) -> Option<&'static str> {
 
 fn file_doc(name: &str, what: &str) -> String {
     format!(
-        "/**\n * @file {name}\n * @brief {what}\n *\n * Generated from guests/java/guest/natives.tsv by\n * `cargo run -p relift-java --bin relift-java-natives -- runtime/cpus/jvm`; do not edit.\n */\n"
+        "/**\n * @file {name}\n * @brief {what}\n *\n * Generated from cpus/jvm/natives.tsv by\n * `cargo run -p relift-cpu-jvm-gen --bin relift-jvm-natives -- runtime/cpus/jvm`; do not edit.\n */\n"
     )
 }
 
@@ -81,7 +83,7 @@ fn file_doc(name: &str, what: &str) -> String {
 pub fn header_c() -> Result<String, BadLine> {
     let mut t = file_doc(
         C_HEADER,
-        "The native methods of the Java ME class library: their prototypes and the dispatch table.",
+        "The native methods of the class libraries that run on runtime/cpus/jvm: their prototypes and the dispatch table.",
     );
     t.push_str("#ifndef RELIFT_JVM_NATIVES_GEN_H\n#define RELIFT_JVM_NATIVES_GEN_H\n\n#include <relift/jvm/abi.h>\n\n");
     t.push_str("/** @brief One native method: its class, name and descriptor, and its code. */\ntypedef struct rl_jvm_native {\n    const char *cls;\n    const char *name;\n    const char *desc;\n    rl_fn fn;\n} rl_jvm_native;\n\n");

@@ -2591,6 +2591,7 @@ dependencies = [
 name = "relift-cpu-jvm-gen"
 version = "0.0.0"
 dependencies = [
+ "relift-cache",
  "relift-cpu-jvm",
  "relift-cpu-jvm-testkit",
  "relift-proc",

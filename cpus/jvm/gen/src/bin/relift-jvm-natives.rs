@@ -1,14 +1,14 @@
 //! Writes the native methods' C prototypes and dispatch table
-//! (`natives_gen.h`, `natives_gen.c`) from `guests/java/guest/natives.tsv`
+//! (`natives_gen.h`, `natives_gen.c`) from `cpus/jvm/natives.tsv`
 //! into the directory given, `runtime/cpus/jvm`.
 
 use std::process::ExitCode;
 
-use relift_java::natives;
+use relift_cpu_jvm::natives;
 
 fn main() -> ExitCode {
     let Some(dir) = std::env::args_os().nth(1) else {
-        eprintln!("usage: relift-java-natives DIR");
+        eprintln!("usage: relift-jvm-natives DIR");
         return ExitCode::from(2);
     };
     let dir = std::path::PathBuf::from(dir);

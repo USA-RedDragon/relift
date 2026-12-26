@@ -32,6 +32,7 @@
 mod decode;
 mod frontend;
 pub mod lift;
+pub mod natives;
 pub mod pool;
 pub mod regs;
 pub mod stack;

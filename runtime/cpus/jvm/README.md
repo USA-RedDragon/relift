@@ -21,6 +21,6 @@ back edges.
 |---|---|
 | `include/relift/jvm/abi.h` | The contract with emitted C: `rl_ctx`, the program image, Java floating point |
 | `jvm.c` | Frame stacks, calls, the frame scan, the body of a started thread, `rl_jvm_main` |
-| `natives.c` | One lifted-signature function per native method, one per row of `guests/java/guest/natives.tsv` |
-| `natives_gen.h`, `natives_gen.c` | Generated from `natives.tsv` (`relift-java-natives`): prototypes and the dispatch table |
+| `natives.c` | One lifted-signature function per native method, one per row of `cpus/jvm/natives.tsv` |
+| `natives_gen.h`, `natives_gen.c` | Generated from `cpus/jvm/natives.tsv` (`relift-jvm-natives` of cpus/jvm/gen): prototypes and the dispatch table |
 | `support.c` | Class names, output, `Float.toString` and `Double.toString`, Java's `Math.min` and `max` |

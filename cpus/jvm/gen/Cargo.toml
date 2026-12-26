@@ -1,6 +1,6 @@
 [package]
 name = "relift-cpu-jvm-gen"
-description = "Generates the JVM lifting templates (`cpus/jvm/src/lift/generated.rs`) from our Sail model `cpus/jvm/sail/jvm.sail`: the JVM cut and `Form` over `relift-sail`; run by hand, linked by nothing"
+description = "Generates the JVM lifting templates (`cpus/jvm/src/lift/generated.rs`) from our Sail model `cpus/jvm/sail/jvm.sail`: the JVM cut and `Form` over `relift-sail`; and `relift-jvm-natives`, which writes runtime/cpus/jvm's native-method prototypes and dispatch table from `cpus/jvm/natives.tsv`; run by hand, linked by nothing"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,6 +11,7 @@ publish.workspace = true
 band = "3"
 
 [dependencies]
+relift-cache = { workspace = true }
 relift-cpu-jvm = { workspace = true }
 relift-sail = { workspace = true }
 

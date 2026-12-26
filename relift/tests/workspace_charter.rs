@@ -1000,9 +1000,8 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-java",
-        why: "the Java ME guest's build-time linker: the closed class table, layouts, vtables, itables and string table of the shared Java object model, every method lifted by cpus/jvm with no interpreter, emitted as C with the program's tables, and the generator of the runtime's native-method table, writing through relift-cache",
+        why: "the Java ME guest's build-time linker: the closed class table, layouts, vtables, itables and string table of the shared Java object model, every method lifted by cpus/jvm with no interpreter, emitted as C with the program's tables, natives bound through cpus/jvm's table",
         normal: &[
-            "relift-cache",
             "relift-cpu-jvm",
             "relift-emit",
             "relift-guest",
@@ -1010,7 +1009,7 @@ const CHARTERS: &[Charter] = &[
             "relift-java-formats",
             "relift-jlink",
         ],
-        dev: &["relift-proc"],
+        dev: &["relift-cache", "relift-proc"],
         build: NONE,
     },
     Charter {
@@ -3122,8 +3121,8 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-cpu-jvm-gen",
-        why: "the JVM template generator over the lifter's template groups and the Sail frontend, run by hand; nothing links it",
-        normal: &["relift-cpu-jvm", "relift-sail"],
+        why: "the JVM template generator over the lifter's template groups and the Sail frontend, and the writer of runtime/cpus/jvm's native-method table through relift-cache, run by hand; nothing links it",
+        normal: &["relift-cache", "relift-cpu-jvm", "relift-sail"],
         dev: &["relift-cpu-jvm-testkit", "relift-proc"],
         build: NONE,
     },

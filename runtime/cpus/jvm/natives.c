@@ -1,6 +1,6 @@
 /**
  * @file natives.c
- * @brief The native methods of the Java ME class library, one function per row of guests/java/guest/natives.tsv
+ * @brief The native methods of the class libraries that run on runtime/cpus/jvm, one function per row of cpus/jvm/natives.tsv
  * (natives_gen.h declares them), each with the lifted signature over its frame: the arguments in a[0], a[1] and on,
  * a long or double as two words with the low half first, the result in c->res.
  */

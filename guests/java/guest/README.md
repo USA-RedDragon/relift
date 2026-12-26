@@ -34,10 +34,11 @@ deterministic scheduler, a suspend or a stop. jobj's blocking calls
 
 ## Natives
 
-`natives.tsv` is the one list of the native methods the runtime
-implements: class, name, descriptor and C symbol. The build binds every
-`native` method of the program by it and stops with `native method ... has
-no implementation` for one it lacks. `relift-java-natives` writes
+`cpus/jvm/natives.tsv` (`relift_cpu_jvm::natives`, shared with the Android
+guest) is the one list of the native methods the runtime implements:
+class, name, descriptor and C symbol. The build binds every `native`
+method of the program by it and stops with `native method ... has no
+implementation` for one it lacks. `relift-jvm-natives` (cpus/jvm/gen) writes
 `runtime/cpus/jvm/natives_gen.{h,c}` (prototypes and the dispatch table)
 from it; `scripts/ci/generated.sh` regenerates them and fails when the
 committed files differ. The bodies are in `runtime/cpus/jvm/natives.c`.
