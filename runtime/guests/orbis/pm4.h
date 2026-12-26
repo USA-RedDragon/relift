@@ -95,6 +95,30 @@ typedef struct rl_orbis_raster {
     uint32_t left, top, right, bottom;
 } rl_orbis_raster;
 
+/** @brief GFX10 attachment addresses are in bytes, pitch in bytes per row. */
+typedef struct rl_orbis_attachment {
+    uint64_t address;
+    uint32_t width, height, pitch, bytes_per_pixel;
+} rl_orbis_attachment;
+
+/** @brief GFX10 BlendOp factors and CombFunc equation. */
+typedef struct rl_orbis_equation {
+    unsigned source, destination, operation;
+} rl_orbis_equation;
+
+typedef struct rl_orbis_color {
+    rl_orbis_attachment image;
+    unsigned write_mask;
+    bool srgb, swap_rb, blend;
+    rl_orbis_equation rgb, alpha;
+} rl_orbis_color;
+
+typedef struct rl_orbis_depth {
+    rl_orbis_attachment image;
+    bool test, write;
+    unsigned compare;
+} rl_orbis_depth;
+
 /** @brief A draw as the callbacks see it. */
 typedef struct rl_orbis_pm4_draw {
     /** @brief The packet's guest address and opcode. */
@@ -110,6 +134,8 @@ typedef struct rl_orbis_pm4_draw {
     rl_orbis_primitive primitive;
     uint32_t instances, index_stride;
     rl_orbis_raster raster;
+    rl_orbis_color color[8];
+    rl_orbis_depth depth;
 } rl_orbis_pm4_draw;
 
 /** @brief A compute dispatch as the callbacks see it. */

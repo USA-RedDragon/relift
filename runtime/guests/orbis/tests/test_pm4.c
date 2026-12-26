@@ -325,6 +325,78 @@ TEST(pm4_gfx10_raster_state_at_draw)
     rl_orbis_pm4_free(p);
 }
 
+TEST(pm4_gfx10_attachment_state_at_draw)
+{
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(p != NULL);
+    uint32_t words[] = {
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x202, 0xCC0010,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x8E, 0xF,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x318, 0x12345678,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x390, 0x65,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x31C, 10 << 2,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x3B0, (63 << 14) | 31,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x3B8, 1 << 24,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x1E0, (1 << 30) | (5 << 8) | 4,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x200, 0x36,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x10, 3,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 7, (31 << 16) | 63,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x12, 0x500,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x14, 0x500,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+    };
+    size_t count = sizeof words / 4;
+    memcpy(g_mem, words, sizeof words);
+    CHECK(rl_orbis_pm4_run(p, BASE, count));
+    const rl_orbis_color *c = &s.draw.color[0];
+    CHECK_EQ(c->image.address, UINT64_C(0x651234567800));
+    CHECK_EQ(c->image.width, 64);
+    CHECK_EQ(c->image.height, 32);
+    CHECK_EQ(c->image.pitch, 256);
+    CHECK_EQ(c->write_mask, 15);
+    CHECK(c->blend && !c->srgb && !c->swap_rb);
+    CHECK_EQ(c->rgb.source, 4);
+    CHECK_EQ(c->alpha.destination, 5);
+    CHECK(s.draw.depth.test && s.draw.depth.write);
+    CHECK_EQ(s.draw.depth.compare, 3);
+    CHECK_EQ(s.draw.depth.image.address, 0x50000);
+    CHECK_EQ(s.draw.depth.image.pitch, 256);
+    const struct {
+        unsigned offset, bit;
+        const char *field;
+    } bad[] = {
+        { 14, 28, "DCC_ENABLE" }, { 14, 13, "FAST_CLEAR" }, { 14, 14, "COMPRESSION" },
+        { 20, 14, "COLOR_SW_MODE" }, { 23, 4, "COLOR_SRCBLEND" }, { 26, 0, "STENCIL_ENABLE" },
+        { 29, 29, "HTILE" }, { 29, 2, "NUM_SAMPLES" }, { 38, 2, "DB_Z_WRITE_BASE" },
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        memcpy(g_mem, words, sizeof words);
+        g_mem[bad[i].offset] |= 1u << bad[i].bit;
+        CHECK(!rl_orbis_pm4_run(p, BASE, count));
+        CHECK(strstr(p->error, bad[i].field) != NULL);
+    }
+    CHECK_EQ(s.draws, 1);
+    memcpy(g_mem, words, sizeof words);
+    g_mem[14] |= (6 << 8) | (1 << 11);
+    g_mem[17] = (64 << 14) | 2;
+    g_mem[23] |= (1 << 29) | (1 << 16);
+    g_mem[29] = 1;
+    CHECK(rl_orbis_pm4_run(p, BASE, count));
+    CHECK(c->srgb && c->swap_rb);
+    CHECK_EQ(c->image.width, 65);
+    CHECK_EQ(c->image.pitch, 512);
+    CHECK_EQ(c->image.height, 3);
+    CHECK_EQ(c->alpha.source, 1);
+    CHECK_EQ(c->alpha.destination, 0);
+    CHECK_EQ(s.draw.depth.image.bytes_per_pixel, 2);
+    g_mem[8] = UINT32_MAX;
+    g_mem[11] = 255;
+    CHECK(!rl_orbis_pm4_run(p, BASE, count));
+    CHECK(strstr(p->error, "attachment address overflow") != NULL);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_draws_and_dispatches_reach_the_callbacks_with_the_registers)
 {
     memset(g_mem, 0, sizeof g_mem);
