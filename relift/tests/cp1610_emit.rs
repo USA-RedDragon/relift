@@ -278,12 +278,130 @@ fn compiler() -> Option<(PathBuf, Vec<String>)> {
     relift_build::find_tool("zig").map(|z| (z, vec!["cc".to_string()]))
 }
 
+const CHILD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+fn drain(
+    mut pipe: impl std::io::Read + Send + 'static,
+) -> std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>> {
+    let (send, recv) = std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let result = pipe.read_to_end(&mut bytes).map(|_| bytes);
+        let _ = send.send(result);
+    });
+    recv
+}
+
+fn child_output(
+    command: &mut std::process::Command,
+    timeout: std::time::Duration,
+) -> std::io::Result<std::process::Output> {
+    use std::io::{Error, ErrorKind};
+    use std::process::{Output, Stdio};
+    use std::sync::mpsc::RecvTimeoutError;
+    use std::time::{Duration, Instant};
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+
+    let started = Instant::now();
+    let remaining = || timeout.saturating_sub(started.elapsed());
+    let label = format!("{command:?}");
+    let expired = || Error::new(ErrorKind::TimedOut, format!("{label} exceeded {timeout:?}"));
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stdout = drain(child.stdout.take().expect("stdout is piped"));
+    let stderr = drain(child.stderr.take().expect("stderr is piped"));
+    let receive = |pipe: std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>>| {
+        pipe.recv_timeout(remaining()).map_err(|err| match err {
+            RecvTimeoutError::Timeout => expired(),
+            RecvTimeoutError::Disconnected => Error::other("output reader disconnected"),
+        })?
+    };
+    let result = (|| {
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+            let left = remaining();
+            if left.is_zero() {
+                return Err(expired());
+            }
+            std::thread::sleep(left.min(Duration::from_millis(10)));
+        };
+        Ok(Output {
+            status,
+            stdout: receive(stdout)?,
+            stderr: receive(stderr)?,
+        })
+    })();
+    if result.is_err() {
+        #[cfg(unix)]
+        if let Some(group) = rustix::process::Pid::from_raw(child.id() as i32) {
+            let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+        }
+        if child.try_wait()?.is_none() {
+            if let Err(err) = child.kill()
+                && child.try_wait()?.is_none()
+            {
+                return Err(err);
+            }
+            child.wait()?;
+        }
+    }
+    result
+}
+
+#[test]
+fn child_that_never_exits_reaches_its_deadline() {
+    const MARKER: &str = "RELIFT_CP1610_DEADLINE_CHILD";
+    if let Some(marker) = std::env::var_os(MARKER) {
+        relift_cache::write_if_changed(Path::new(&marker), b"ready").unwrap();
+        loop {
+            std::thread::park();
+        }
+    }
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    std::fs::create_dir_all(root).unwrap();
+    let marker = root.join(format!("cp1610-deadline-{}", std::process::id()));
+    let _ = std::fs::remove_file(&marker);
+    let err = child_output(
+        relift_proc::command(std::env::current_exe().unwrap())
+            .args(["--exact", "child_that_never_exits_reaches_its_deadline"])
+            .env(MARKER, &marker),
+        std::time::Duration::from_secs(3),
+    )
+    .expect_err("an infinite child must time out");
+    assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+    assert_eq!(std::fs::read(&marker).unwrap(), b"ready");
+    std::fs::remove_file(marker).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn inherited_pipes_do_not_extend_the_deadline() {
+    let err = child_output(
+        relift_proc::command("sh").args(["-c", "printf ready; sleep 15 &"]),
+        std::time::Duration::from_secs(1),
+    )
+    .expect_err("an inherited output pipe must reach the deadline");
+    assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+}
+
 fn run_cc(cc: &(PathBuf, Vec<String>), args: &[String]) {
-    let out = relift_proc::command(&cc.0)
-        .args(&cc.1)
-        .args(args)
-        .output()
-        .expect("the C compiler runs");
+    let out = child_output(
+        relift_proc::command(&cc.0)
+            .args(&cc.1)
+            .args(args)
+            .stdin(std::process::Stdio::null()),
+        CHILD_TIMEOUT,
+    )
+    .unwrap_or_else(|e| panic!("the C compiler failed: {e}"));
     assert!(
         out.status.success(),
         "{} {}:\n{}",
@@ -685,10 +803,11 @@ fn every_cp1610_template_matches_the_interpreter_as_emitted_c() {
         }
     }
     relift_cache::write_if_changed(&dir.join("in.txt"), input.as_bytes()).expect("writes");
-    let run = relift_proc::command(&exe)
-        .stdin(std::fs::File::open(dir.join("in.txt")).expect("opens"))
-        .output()
-        .expect("runs");
+    let run = child_output(
+        relift_proc::command(&exe).stdin(std::fs::File::open(dir.join("in.txt")).expect("opens")),
+        CHILD_TIMEOUT,
+    )
+    .unwrap_or_else(|e| panic!("the CP1610 harness failed: {e}"));
     let got = String::from_utf8_lossy(&run.stdout).to_string();
     println!(
         "[cp1610-emit] harness ran in {:.1} s",
