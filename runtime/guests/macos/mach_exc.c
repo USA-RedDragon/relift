@@ -261,7 +261,7 @@ static int fault_hook(rl_ctx *c, uint8_t *mem, int kind, uint64_t pc, uint32_t i
     if (kind == RL_ARM64_FAULT_ALIGN) {
         uint64_t a = align_address(c, insn);
         mac_fault f = { .sig = MAC_SIGBUS, .code = 1, .addr = a, .pc = pc, .esr = align_write(insn) ? 0x92000061u : 0x92000021u,
-                        .far = a };
+                        .fault_addr = a };
         return mac_exc_raise(c, EXC_BAD_ACCESS, 0x101, (int64_t)a, &f);
     }
     return -1;

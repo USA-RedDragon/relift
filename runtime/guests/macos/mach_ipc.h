@@ -575,7 +575,7 @@ typedef struct mac_fault {
     uint64_t addr;
     uint64_t pc;
     uint32_t esr;
-    uint64_t far;
+    uint64_t fault_addr;
 } mac_fault;
 
 /** @brief Delivers the signal of f to the handler the program installed for it (signal.c), resuming at f->pc after it;

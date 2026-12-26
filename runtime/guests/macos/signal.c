@@ -284,7 +284,7 @@ static void mac_mcontext_get(const rl_ctx *c, uint64_t pc, uint8_t m[MAC_MCONTEX
     memset(m, 0, MAC_MCONTEXT_BYTES);
     wr32(m + 8, f ? f->esr : MAC_ESR_SVC80);
     if (f)
-        wr64(m, f->far);
+        wr64(m, f->fault_addr);
     uint8_t *ss = m + 16;
     memcpy(ss, c->x, 31 * 8);
     wr64(ss + 31 * 8, c->sp);
@@ -343,7 +343,7 @@ static void mac_mcontext_get(const rl_ctx *c, uint64_t pc, uint8_t *m, const mac
     memset(m, 0, MAC_MCONTEXT_AVX_BYTES);
     m[0] = f ? (uint8_t)f->esr : MAC_X86_TRAPNO;
     if (f)
-        wr64(m + 8, f->far);
+        wr64(m + 8, f->fault_addr);
     rl_x64_regs r;
     rl_x64_regs_get(c, &r);
     static const unsigned order[16] = {RL_X64_RAX, RL_X64_RBX, RL_X64_RCX, RL_X64_RDX, RL_X64_RDI, RL_X64_RSI,
