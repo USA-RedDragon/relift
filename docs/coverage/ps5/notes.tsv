@@ -19,3 +19,5 @@ input	partial	pad-read-state	latest shared-input snapshot only; no physical touc
 input	partial	connection	the virtual first pad stays connected across host hotplug; no host disconnects reported to the guest; guest monotonic sample time, not controller hardware time
 libraries	partial	libSceVideoOut	only opening and closing the primary PS5 output for the system user are handled; buffer registration, scanout, timing, events and alternate output modes are not implemented
 libraries	partial	libSceSystemService	GetStatus writes the native PS5 record for a foreground guest with no shell overlay or pending system events. Receiving live events, display and power settings, and system parameters are not implemented.
+libraries	partial	libSceCommonDialog	Implements process-local initialization and repeat-initialization error, not a shared shell dialogue service.
+libraries	partial	libSceImeDialog	Implements idle status, result validation, and idle termination. Opening text entry requires a window integration and stops instead of returning invented input.

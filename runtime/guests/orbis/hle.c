@@ -440,5 +440,6 @@ int rl_orbis_run(const rl_orbis_program *p)
     rl_orbis_fs_reset();
     rl_orbis_user_service_reset();
     rl_orbis_audio_out_reset();
+    rl_orbis_dialogs_reset();
     return r;
 }

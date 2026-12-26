@@ -101,3 +101,8 @@ scePadInit
 scePadOpen
 scePadClose
 scePadReadState
+sceCommonDialogInitialize
+sceImeDialogGetStatus
+sceImeDialogTerm
+sceImeDialogGetResult
+sceImeDialogInit

@@ -4450,10 +4450,12 @@ sceAudioOutClose	relift
 sceAudioOutOpen	relift
 sceAudioOutOutput	relift
 sceAudioOutSetVolume	relift
-sceCommonDialogInitialize	orbdata
+sceCommonDialogInitialize	orbdata,relift
 sceImeClose	orbdata
-sceImeDialogGetStatus	orbdata
-sceImeDialogTerm	orbdata
+sceImeDialogGetResult	relift
+sceImeDialogGetStatus	orbdata,relift
+sceImeDialogInit	relift
+sceImeDialogTerm	orbdata,relift
 sceImeGetPanelSize	orbdata
 sceImeOpen	orbdata
 sceKernelCreateEqueue	relift

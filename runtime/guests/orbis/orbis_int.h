@@ -87,6 +87,8 @@ const char *rl_orbis_or_unknown(const char *s);
 size_t rl_orbis_import_count(void);
 /** @brief Whether a whole guest range has the requested access permissions. */
 bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm);
+/** @brief Discards process-local dialog initialization state. */
+void rl_orbis_dialogs_reset(void);
 
 /** @brief Closes the process's legacy audio output streams. */
 void rl_orbis_audio_out_reset(void);

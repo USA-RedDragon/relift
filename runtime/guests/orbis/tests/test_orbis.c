@@ -41,6 +41,7 @@ static const char *const g_imports[] = {
     "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent", "sceVideoOutClose", "sceVideoOutOpen",
     "sceSystemServiceGetStatus",
     "scePadInit", "scePadOpen", "scePadClose", "scePadReadState",
+    "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
     "pthread_setspecific", "pthread_equal", "pthread_mutex_unlock", "pthread_cond_timedwait", "poll", "pthread_rwlock_unlock",
@@ -173,6 +174,34 @@ TEST(orbis_system_service_status_writes_the_ps5_record)
     for (size_t i = 1; i <= 136; i++)
         CHECK_EQ(bytes[i], 0);
     CHECK_EQ(bytes[137], 0xa5u);
+}
+
+TEST(orbis_dialog_calls_distinguish_initialized_and_idle_state)
+{
+    const rl_orbis_hle *common = rl_orbis_hle_find(table_nid("sceCommonDialogInitialize"));
+    const rl_orbis_hle *status = rl_orbis_hle_find(table_nid("sceImeDialogGetStatus"));
+    const rl_orbis_hle *term = rl_orbis_hle_find(table_nid("sceImeDialogTerm"));
+    const rl_orbis_hle *result = rl_orbis_hle_find(table_nid("sceImeDialogGetResult"));
+    const rl_orbis_hle *init = rl_orbis_hle_find(table_nid("sceImeDialogInit"));
+    CHECK(common && status && term && result && init);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    rl_orbis_call k = { 0 };
+    CHECK_EQ(common->fn(&k), 0);
+    CHECK_EQ(common->fn(&k), 0x80b80002u);
+    CHECK_EQ(status->fn(&k), 0);
+    CHECK_EQ(term->fn(&k), 0x80bc0107u);
+    CHECK_EQ(init->fn(&k), 0x80bc0031u);
+    CHECK_EQ(result->fn(&k), 0x80bc0031u);
+    uint8_t bytes[16] = { 0x5a };
+    CHECK(rl_orbis_write(DATA, bytes, sizeof bytes));
+    k.a[0] = DATA;
+    CHECK_EQ(result->fn(&k), 0x80bc0107u);
+    CHECK(rl_orbis_read(DATA, bytes, sizeof bytes));
+    CHECK_EQ(bytes[0], 0x5au);
+    bytes[15] = 1;
+    CHECK(rl_orbis_write(DATA, bytes, sizeof bytes));
+    CHECK_EQ(result->fn(&k), 0x80bc0032u);
 }
 
 TEST(orbis_jaguar_cpuid_hides_avx2_bmi2_adx_sha_and_xsavec)
