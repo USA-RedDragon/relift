@@ -1,0 +1,773 @@
+/**
+ * @file machine.c
+ * @brief The Mega-CD machine: device wiring, the main side's expansion
+ * hooks, the sub 68000 on the multi-CPU core, device catch-up from sub
+ * clocks and the audio mixer. See machine.h.
+ */
+#include "machine.h"
+
+#include "bus.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+static uint32_t master_hz(const segacd_machine *m) { return m->cfg.master_hz ? m->cfg.master_hz : SEGACD_MASTER_NTSC; }
+
+static uint64_t scale(uint64_t v, uint64_t mul, uint64_t div, bool up)
+{
+    uint64_t q = v / div, r = v % div;
+    uint64_t p = r * mul;
+    return q * mul + p / div + (up && p % div ? 1u : 0u);
+}
+
+uint64_t segacd_machine_clock_of(const segacd_machine *m, uint64_t tick)
+{
+    return scale(tick, SEGACD_SUB_HZ, master_hz(m), false);
+}
+
+static uint64_t tick_of(const segacd_machine *m, uint64_t clock) { return scale(clock, master_hz(m), SEGACD_SUB_HZ, true); }
+
+static void mirror_prg(segacd_machine *m, uint32_t index)
+{
+    if (!m->sub_mem || index >= SEGACD_PRG_WORDS)
+        return;
+    uint16_t w = m->gate.prg[index];
+    m->sub_mem[index * 2u] = (uint8_t)(w >> 8);
+    m->sub_mem[index * 2u + 1u] = (uint8_t)w;
+}
+
+static uint16_t memory_mode(const segacd_gate *g) { return (uint16_t)(g->word_mode << 2 | (g->word_priority & 3u) << 3); }
+
+static void sync_modes(segacd_machine *m)
+{
+    segacd_asic_set_memory_mode(&m->asic, memory_mode(&m->gate));
+    m->cdc.wram_1m = m->gate.word_mode;
+    m->cdc.irq.enable = m->gate.irq_enable[SEGACD_IRQ_CDC];
+    m->cdd.irq.enable = m->gate.irq_enable[SEGACD_IRQ_CDD];
+}
+
+static void poll_lines(segacd_machine *m)
+{
+    sync_modes(m);
+    segacd_cdc_poll(&m->cdc);
+    bool c5 = m->cdc.irq.pending;
+    if (c5 && !m->cdc_line)
+        segacd_gate_raise_sub_irq(&m->gate, SEGACD_IRQ_CDC);
+    m->cdc_line = c5;
+    bool c4 = m->cdd.irq.pending;
+    if (c4 && !m->cdd_line)
+        segacd_gate_raise_sub_irq(&m->gate, SEGACD_IRQ_CDD);
+    m->cdd_line = c4;
+}
+
+static void words_to_bytes(segacd_machine *m)
+{
+    for (uint32_t i = 0; i < SEGACD_WORD_WORDS; i++) {
+        m->asic_wram[i * 2u] = (uint8_t)(m->gate.word[i] >> 8);
+        m->asic_wram[i * 2u + 1u] = (uint8_t)m->gate.word[i];
+    }
+}
+
+static void bytes_to_words(segacd_machine *m, uint32_t lo, uint32_t hi)
+{
+    for (uint32_t b = lo & ~1u; b < hi && b + 1u < SEGACD_ASIC_WRAM_SIZE; b += 2u)
+        m->gate.word[b >> 1] = (uint16_t)(m->asic_wram[b] << 8 | m->asic_wram[b + 1u]);
+}
+
+static void asic_range(segacd_machine *m)
+{
+    const segacd_asic *a = &m->asic;
+    uint32_t column = ((uint32_t)a->vcells + 1u) * 32u;
+    uint32_t columns = ((uint32_t)a->hdots + (a->offset & 7u) + 7u) / 8u + 1u;
+    uint32_t lo = a->image_base & (SEGACD_ASIC_WRAM_SIZE - 1u);
+    uint64_t hi = (uint64_t)lo + (uint64_t)(columns + 1u) * column + 256u * 4u;
+    if (hi > SEGACD_ASIC_WRAM_SIZE) {
+        lo = 0;
+        hi = SEGACD_ASIC_WRAM_SIZE;
+    }
+    m->asic_lo = lo;
+    m->asic_hi = (uint32_t)hi;
+}
+
+static void advance(segacd_machine *m, uint64_t clocks)
+{
+    while (clocks) {
+        uint32_t n = 384u - m->divider;
+        if (n > clocks)
+            n = (uint32_t)clocks;
+        m->clock += n;
+        m->divider += n;
+        clocks -= n;
+        segacd_pcm_catch_up(&m->pcm, m->clock);
+        segacd_cdd_step(&m->cdd, n);
+        segacd_cdc_step(&m->cdc, n);
+        if (m->asic.active) {
+            uint8_t lines = m->asic.lines;
+            segacd_asic_run(&m->asic, n);
+            if (m->asic.lines != lines || !m->asic.active)
+                bytes_to_words(m, m->asic_lo, m->asic_hi);
+        }
+        if (m->divider >= 384u) {
+            m->divider = 0;
+            segacd_gate_clock(&m->gate);
+        }
+        poll_lines(m);
+    }
+}
+
+void segacd_machine_catch_up(segacd_machine *m, uint64_t tick)
+{
+    if (tick <= m->tick)
+        return;
+    m->tick = tick;
+    uint64_t to = segacd_machine_clock_of(m, tick);
+    if (to > m->clock)
+        advance(m, to - m->clock);
+}
+
+static bool sub_held(const segacd_machine *m) { return segacd_gate_sub_halted(&m->gate); }
+
+static void post_event(segacd_machine *m)
+{
+    if (!m->sched || sub_held(m))
+        return;
+    uint64_t n;
+    const segacd_gate *g = &m->gate;
+    if (g->timer_frequency || m->asic.active || m->cdc.transfer.active)
+        n = 384u - m->divider;
+    else
+        n = (uint64_t)(SEGACD_CDD_COUNTER - 1u - m->cdd.counter) * SEGACD_CDD_DIVIDER +
+            (SEGACD_CDD_DIVIDER - m->cdd.divider % SEGACD_CDD_DIVIDER);
+    if (n == 0)
+        n = 1;
+    uint64_t when = tick_of(m, m->clock + n);
+    if (when <= m->tick)
+        when = m->tick + 1u;
+    rl_sched_post(m->sched, &m->event, when);
+}
+
+static void event_fire(rl_sched *s, rl_event *e, uint64_t when)
+{
+    (void)s;
+    segacd_machine *m = e->opaque;
+    segacd_machine_catch_up(m, when);
+    post_event(m);
+}
+
+static void set_sub_ipl(void *user, unsigned level)
+{
+    segacd_machine *m = user;
+    if (!m->sub_thread)
+        return;
+    rl_ctx *c = m->sub_thread->ctx;
+    c->irq_level = (uint8_t)level;
+    c->irq_vector = RL_M68K_AUTOVECTOR;
+    if (!m->sched)
+        return;
+    for (unsigned n = 1; n <= 6u; n++)
+        if (n != level)
+            rl_sched_lower(m->sched, SEGACD_SUB_LINE(n));
+    if (level)
+        rl_sched_raise(m->sched, SEGACD_SUB_LINE(level));
+}
+
+static void main_irq2(void *user)
+{
+    segacd_machine *m = user;
+    if (m->cfg.main_irq2)
+        m->cfg.main_irq2(m->cfg.user);
+}
+
+static void sub_reset(void *user)
+{
+    segacd_machine *m = user;
+    m->sub_reset_pending = true;
+    if (m->sub_cpu)
+        rl_sched_break(m->sub_cpu);
+}
+
+static void peripheral_reset(void *user)
+{
+    segacd_machine *m = user;
+    segacd_cdc_reset(&m->cdc);
+    segacd_disc_ops disc = m->cdd.disc;
+    bool loaded = m->cdd.loaded;
+    segacd_cdd_reset(&m->cdd, loaded ? &disc : NULL);
+    m->cdc_line = m->cdd_line = false;
+}
+
+static uint16_t cdc_read(void *user, uint32_t address, bool upper, bool lower, uint16_t data)
+{
+    (void)upper;
+    (void)lower;
+    (void)data;
+    segacd_machine *m = user;
+    if (address == 0xA12004u)
+        return segacd_cdc_main_ctrl(&m->cdc);
+    uint16_t v = segacd_cdc_io_read(&m->cdc, address & 0x1FFu);
+    poll_lines(m);
+    return v;
+}
+
+static void cdc_write(void *user, uint32_t address, bool upper, bool lower, uint16_t data)
+{
+    segacd_machine *m = user;
+    segacd_cdc_io_write(&m->cdc, address & 0x1FFu, data, upper, lower);
+    poll_lines(m);
+}
+
+static uint16_t cdd_read(void *user, uint32_t address, bool upper, bool lower, uint16_t data)
+{
+    (void)upper;
+    (void)lower;
+    (void)data;
+    segacd_machine *m = user;
+    return segacd_cdd_io_read(&m->cdd, address & 0x1FFu);
+}
+
+static void cdd_write(void *user, uint32_t address, bool upper, bool lower, uint16_t data)
+{
+    segacd_machine *m = user;
+    segacd_cdd_io_write(&m->cdd, address & 0x1FFu, data, upper, lower);
+    poll_lines(m);
+}
+
+static uint16_t asic_read(void *user, uint32_t address, bool upper, bool lower, uint16_t data)
+{
+    (void)upper;
+    (void)lower;
+    (void)data;
+    segacd_machine *m = user;
+    return segacd_asic_read_reg(&m->asic, address & 0xFFu);
+}
+
+static void asic_write(void *user, uint32_t address, bool upper, bool lower, uint16_t data)
+{
+    segacd_machine *m = user;
+    uint32_t reg = address & 0xFFu;
+    unsigned lanes = (upper ? SEGACD_ASIC_UPPER : 0u) | (lower ? SEGACD_ASIC_LOWER : 0u);
+    bool start = reg == SEGACD_ASIC_REG_VECTOR_BASE && !m->gate.word_mode;
+    if (start)
+        words_to_bytes(m);
+    segacd_asic_write_reg(&m->asic, reg, data, lanes);
+    if (start && m->asic.active)
+        asic_range(m);
+    if (m->sched)
+        post_event(m);
+}
+
+static void asic_irq(segacd_asic *asic, void *user)
+{
+    (void)asic;
+    segacd_machine *m = user;
+    segacd_gate_raise_sub_irq(&m->gate, SEGACD_IRQ_ASIC);
+}
+
+static uint16_t pcm_read(void *user, uint32_t address, uint16_t data)
+{
+    segacd_machine *m = user;
+    return (uint16_t)((data & 0xFF00u) | segacd_pcm_read(&m->pcm, address << 1 | 1u));
+}
+
+static void pcm_write(void *user, uint32_t address, uint8_t data)
+{
+    segacd_machine *m = user;
+    segacd_pcm_write(&m->pcm, address << 1 | 1u, data);
+}
+
+static void dma_pcm(void *user, uint16_t addr, uint8_t value)
+{
+    segacd_machine *m = user;
+    segacd_pcm_write(&m->pcm, (uint32_t)addr << 1 | 1u, value);
+}
+
+static void dma_prg(void *user, uint32_t addr, uint16_t value)
+{
+    segacd_machine *m = user;
+    uint32_t i = (addr & 0x7FFFFu) >> 1;
+    m->gate.prg[i] = value;
+    mirror_prg(m, i);
+}
+
+static void dma_wram(void *user, uint32_t addr, uint16_t value)
+{
+    segacd_machine *m = user;
+    (void)segacd_gate_sub_write(&m->gate, addr, true, true, value);
+}
+
+int segacd_machine_init(segacd_machine *m, const segacd_machine_config *cfg)
+{
+    memset(m, 0, sizeof *m);
+    if (cfg)
+        m->cfg = *cfg;
+    m->sub_mem = calloc(1, (size_t)SEGACD_SUB_SPACE_SIZE);
+    if (!m->sub_mem)
+        return -1;
+    segacd_gate_ops ops = {
+        .user = m,
+        .set_sub_ipl = set_sub_ipl,
+        .main_irq2 = main_irq2,
+        .sub_reset = sub_reset,
+        .peripheral_reset = peripheral_reset,
+        .cdc_read = cdc_read,
+        .cdc_write = cdc_write,
+        .cdd_read = cdd_read,
+        .cdd_write = cdd_write,
+        .asic_read = asic_read,
+        .asic_write = asic_write,
+        .pcm_read = pcm_read,
+        .pcm_write = pcm_write,
+    };
+    segacd_gate_init(&m->gate, &ops);
+    segacd_asic_init(&m->asic, m->asic_wram, asic_irq, m);
+    m->cdc.bus = (segacd_cdc_bus){.user = m, .pcm_write = dma_pcm, .prg_write = dma_prg, .wram_write = dma_wram};
+    m->cdd.cdc = &m->cdc;
+    m->cdd.dac = &m->cdda;
+    m->ints.opaque = m;
+    segacd_machine_power(m, false);
+    return 0;
+}
+
+void segacd_machine_free(segacd_machine *m)
+{
+    if (m->sub_thread)
+        rl_thread_free(m->sub_thread);
+    rl_cpu_table_free(&m->sub_table);
+    free(m->sub_mem);
+    m->sub_thread = NULL;
+    m->sub_mem = NULL;
+}
+
+void segacd_machine_power(segacd_machine *m, bool reset)
+{
+    segacd_gate_power(&m->gate, reset);
+    segacd_asic_init(&m->asic, m->asic_wram, asic_irq, m);
+    segacd_pcm_reset(&m->pcm);
+    segacd_cdc_reset(&m->cdc);
+    segacd_cdda_reset(&m->cdda);
+    segacd_cdd_reset(&m->cdd, m->disc.toc ? &m->disc : NULL);
+    m->clock = segacd_machine_clock_of(m, m->tick);
+    m->divider = 0;
+    m->cdc_line = m->cdd_line = false;
+    m->mix_frames = 0;
+    m->mix_pcm = 0;
+    m->mix_hold = (segacd_pcm_sample){0, 0};
+    for (uint32_t i = 0; i < SEGACD_PRG_WORDS; i++)
+        mirror_prg(m, i);
+    sync_modes(m);
+}
+
+void segacd_machine_set_bios(segacd_machine *m, const uint8_t *bios, size_t size) { segacd_gate_set_bios(&m->gate, bios, size); }
+
+void segacd_machine_insert_disc(segacd_machine *m, const segacd_disc_ops *disc)
+{
+    if (!disc) {
+        memset(&m->disc, 0, sizeof m->disc);
+        segacd_cdd_eject(&m->cdd);
+        return;
+    }
+    m->disc = *disc;
+    segacd_cdd_insert(&m->cdd, &m->disc);
+}
+
+uint16_t segacd_machine_sub_read(segacd_machine *m, uint32_t addr, bool upper, bool lower)
+{
+    uint16_t v = segacd_gate_sub_read(&m->gate, addr & 0xFFFFFEu, upper, lower, m->sub_open);
+    m->sub_open = v;
+    poll_lines(m);
+    return v;
+}
+
+bool segacd_machine_sub_write(segacd_machine *m, uint32_t addr, bool upper, bool lower, uint16_t data)
+{
+    addr &= 0xFFFFFEu;
+    if (!segacd_gate_sub_write(&m->gate, addr, upper, lower, data))
+        return false;
+    m->sub_open = data;
+    if (addr <= 0x07FFFFu)
+        mirror_prg(m, addr >> 1);
+    poll_lines(m);
+    if (m->sched && addr >= 0xFF8000u)
+        post_event(m);
+    return true;
+}
+
+static bool wram_blocked(const segacd_gate *g, uint32_t addr)
+{
+    return addr >= 0x080000u && addr <= 0x0BFFFFu && !g->word_mode && !g->word_switch;
+}
+
+static bool sub_shared(uint32_t addr)
+{
+    return (addr >= 0x080000u && addr <= 0x0DFFFFu) || (addr >= 0xFF8002u && addr <= 0xFF800Bu) ||
+           (addr >= 0xFF800Eu && addr <= 0xFF802Fu);
+}
+
+static uint64_t dev_read(rl_device *d, uint64_t addr, uint32_t size, uint64_t now)
+{
+    (void)now;
+    segacd_machine *m = d->opaque;
+    uint32_t a = (uint32_t)(addr - SEGACD_SUB_SPACE) & 0xFFFFFFu;
+    if (size == 1) {
+        uint16_t w = segacd_machine_sub_read(m, a, !(a & 1u), a & 1u);
+        return a & 1u ? (w & 0xFFu) : (uint64_t)(w >> 8);
+    }
+    uint64_t v = 0;
+    for (uint32_t i = 0; i < size; i += 2u) {
+        uint16_t w = segacd_machine_sub_read(m, (a + i) & 0xFFFFFFu, true, true);
+        v |= (uint64_t)(w >> 8) << (8u * i) | (uint64_t)(w & 0xFFu) << (8u * (i + 1u));
+    }
+    return v;
+}
+
+static void dev_write(rl_device *d, uint64_t addr, uint32_t size, uint64_t value, uint64_t now)
+{
+    (void)now;
+    segacd_machine *m = d->opaque;
+    uint32_t a = (uint32_t)(addr - SEGACD_SUB_SPACE) & 0xFFFFFFu;
+    if (size == 1) {
+        uint16_t b = (uint16_t)(value & 0xFFu);
+        (void)segacd_machine_sub_write(m, a, !(a & 1u), a & 1u, (uint16_t)(b << 8 | b));
+        return;
+    }
+    for (uint32_t i = 0; i < size; i += 2u) {
+        uint16_t w = (uint16_t)(((value >> (8u * i)) & 0xFFu) << 8 | ((value >> (8u * (i + 1u))) & 0xFFu));
+        (void)segacd_machine_sub_write(m, (a + i) & 0xFFFFFFu, true, true, w);
+    }
+}
+
+static void dev_catch_up(rl_device *d, uint64_t from, uint64_t to)
+{
+    (void)from;
+    segacd_machine_catch_up(d->opaque, to);
+}
+
+static segacd_machine *machine_of(const rl_ctx *c) { return c->ints ? c->ints->opaque : NULL; }
+
+static rl_sched_cpu *clock_of(const rl_ctx *c)
+{
+    struct rl_thread *t = rl_common((rl_ctx *)c)->thread;
+    return t ? t->clock : NULL;
+}
+
+uint64_t segacd_sub_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
+{
+    (void)mem;
+    rl_sched_cpu *k = clock_of(c);
+    if (!k)
+        return 0;
+    uint32_t a = (uint32_t)addr & 0xFFFFFFu;
+    if (sub_shared(a))
+        rl_sched_order(k);
+    return rl_sched_read(k, SEGACD_SUB_SPACE + a, size);
+}
+
+void segacd_sub_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64_t value)
+{
+    (void)mem;
+    rl_sched_cpu *k = clock_of(c);
+    segacd_machine *m = machine_of(c);
+    if (!k || !m)
+        return;
+    uint32_t a = (uint32_t)addr & 0xFFFFFFu;
+    if (sub_shared(a))
+        rl_sched_order(k);
+    for (uint32_t spins = 0; wram_blocked(&m->gate, a); spins++) {
+        if (spins >= (1u << 20))
+            return;
+        rl_sched_stall(k, 4);
+        rl_sched_order(k);
+        rl_sched_sync(m->sched, rl_device_bit(&m->dev), rl_sched_now(k));
+    }
+    rl_sched_write(k, SEGACD_SUB_SPACE + a, size, value);
+}
+
+static uint64_t sub_lines(uint8_t ipl)
+{
+    uint64_t mask = 0;
+    for (uint32_t n = (uint32_t)ipl + 1u; n <= 6u; n++)
+        mask |= 1ull << SEGACD_SUB_LINE(n);
+    return mask;
+}
+
+static int wait_released(segacd_machine *m)
+{
+    rl_sched_cpu *k = m->sub_cpu;
+    if (!sub_held(m))
+        return 0;
+    if (rl_event_queued(&m->event))
+        rl_sched_cancel(m->sched, &m->event);
+    rl_sched_lower(m->sched, SEGACD_SUB_RUN_LINE);
+    rl_sched_set_mask(k, 1ull << SEGACD_SUB_RUN_LINE);
+    while (sub_held(m)) {
+        if (!rl_sched_halt(k))
+            return -1;
+        rl_sched_lower(m->sched, SEGACD_SUB_RUN_LINE);
+    }
+    uint64_t cy = rl_sched_cycles_to_inline(k, m->release_tick);
+    if (cy)
+        rl_sched_stall(k, cy);
+    rl_sched_set_mask(k, sub_lines(m->sub_thread->ctx->ipl));
+    post_event(m);
+    return 0;
+}
+
+static uint64_t redirect(rl_ctx *c, uint64_t pc)
+{
+    rl_pending *p = &rl_common(c)->pend;
+    p->kind = RL_PEND_REDIRECT;
+    p->pc = pc;
+    p->sp = RL_SP_NONE;
+    p->code = 0;
+    return RL_IRQ_REDIRECT;
+}
+
+static uint64_t sub_irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
+{
+    (void)mem;
+    segacd_machine *m = machine_of(c);
+    rl_sched_cpu *k = m->sub_cpu;
+    rl_sched_order(k);
+    if (wait_released(m) != 0) {
+        m->sub_done = true;
+        rl_pending *p = &rl_common(c)->pend;
+        p->kind = RL_PEND_EXIT_THREAD;
+        p->sp = RL_SP_NONE;
+        return RL_IRQ_REDIRECT;
+    }
+    if (m->sub_reset_pending) {
+        m->sub_reset_pending = false;
+        return redirect(c, rl_m68k_entry(c->variant, 0));
+    }
+    uint32_t level = c->irq_level;
+    if (level <= c->ipl) {
+        rl_sched_set_mask(k, sub_lines(c->ipl));
+        return RL_NO_IRQ;
+    }
+    rl_sched_sync(m->sched, rl_device_bit(&m->dev), rl_sched_now(k));
+    segacd_gate_lower_sub_irq(&m->gate, level);
+    if (level == SEGACD_IRQ_CDD) {
+        m->cdd.irq.pending = false;
+        m->cdd_line = false;
+    }
+    c->ret = (uint32_t)next;
+    c->level = (uint8_t)level;
+    c->pstate = 0;
+    rl_sched_set_mask(k, sub_lines((uint8_t)level));
+    return rl_m68k_entry(c->variant, RL_M68K_AUTOVECTOR_BASE + level);
+}
+
+static uint64_t sub_irq_return(rl_ctx *c, uint8_t *mem, uint64_t expected)
+{
+    (void)mem;
+    (void)expected;
+    segacd_machine *m = machine_of(c);
+    rl_sched_set_mask(m->sub_cpu, sub_lines(c->ipl));
+    uint32_t a = (c->isp - 4u) & 0xFFFFFEu;
+    uint32_t hi = segacd_gate_sub_read(&m->gate, a, true, true, 0);
+    uint32_t lo = segacd_gate_sub_read(&m->gate, (a + 2u) & 0xFFFFFEu, true, true, 0);
+    return (hi << 16 | lo) & 0xFFFFFFu;
+}
+
+static uint32_t sub_ack(void *opaque, uint32_t level)
+{
+    (void)opaque;
+    (void)level;
+    return RL_M68K_AUTOVECTOR;
+}
+
+static void sub_reset_line(void *opaque)
+{
+    segacd_machine *m = opaque;
+    peripheral_reset(m);
+}
+
+static uint8_t sub_tas(void *opaque, uint32_t addr)
+{
+    segacd_machine *m = opaque;
+    uint16_t w = segacd_machine_sub_read(m, addr, !(addr & 1u), addr & 1u);
+    uint8_t v = (uint8_t)(addr & 1u ? w : w >> 8);
+    uint8_t s = (uint8_t)(v | 0x80u);
+    (void)segacd_machine_sub_write(m, addr, !(addr & 1u), addr & 1u, (uint16_t)(s << 8 | s));
+    return v;
+}
+
+int segacd_machine_add_sub(void) { return rl_core_add_cpu(rl_m68k_cpu()); }
+
+int segacd_machine_attach(segacd_machine *m, rl_sched *s, rl_sched_cpu *main_cpu, uint32_t id,
+                          const rl_unit *const *units, uint32_t count)
+{
+    if (!s || m->sub_thread)
+        return -1;
+    if (rl_cpu_table_build(id, units, count, &m->sub_table) != 0)
+        return -1;
+    m->sub_thread = rl_thread_alloc_cpu(id);
+    if (!m->sub_thread)
+        return -1;
+    m->sub_id = id;
+    rl_dispatch_own(m->sub_thread->ctx, m->sub_table.table, m->sub_table.lo, m->sub_table.count);
+    m->sub_cpu = rl_sched_add_cpu(s, SEGACD_SUB_RATE);
+    if (!m->sub_cpu)
+        return -1;
+    rl_sched_set_rate(m->sub_cpu, SEGACD_SUB_RATE, SEGACD_SUB_RATE_SHIFT);
+    if (rl_sched_attach(m->sub_cpu, m->sub_thread) != 0)
+        return -1;
+    m->sched = s;
+    m->main_cpu = main_cpu;
+    m->ints.ack = sub_ack;
+    m->ints.reset = sub_reset_line;
+    m->ints.tas = sub_tas;
+    m->sub_thread->ctx->ints = &m->ints;
+    uint32_t index = rl_sched_index(m->sub_cpu);
+    for (unsigned n = 1; n <= 6u; n++)
+        rl_sched_route(s, SEGACD_SUB_LINE(n), index);
+    rl_sched_route(s, SEGACD_SUB_RUN_LINE, index);
+    rl_sched_set_mask(m->sub_cpu, sub_lines(m->sub_thread->ctx->ipl));
+    rl_sched_set_irq(m->sub_cpu, sub_irq_enter);
+    rl_sched_set_irq_return(m->sub_cpu, sub_irq_return);
+    m->dev = (rl_device){
+        .name = "segacd",
+        .catch_up = dev_catch_up,
+        .read = dev_read,
+        .write = dev_write,
+        .opaque = m,
+        .line = RL_LINE_NONE,
+    };
+    if (rl_sched_add_device(s, &m->dev) != 0)
+        return -1;
+    if (rl_sched_map(s, SEGACD_SUB_SPACE, SEGACD_SUB_SPACE_SIZE, &m->dev, 0) != 0)
+        return -1;
+    m->event = (rl_event){.fire = event_fire, .dev = &m->dev, .opaque = m};
+    m->dev.now = m->tick;
+    post_event(m);
+    return 0;
+}
+
+static void sub_body(rl_sched_cpu *k, void *arg)
+{
+    segacd_machine *m = arg;
+    rl_sched_run(k);
+    rl_ctx *c = m->sub_thread->ctx;
+    if (wait_released(m) != 0) {
+        m->sub_done = true;
+        return;
+    }
+    m->sub_reset_pending = false;
+    m->sub_rc = rl_m68k_run(c, m->sub_mem, rl_m68k_entry(c->variant, 0));
+    m->sub_done = true;
+    if (rl_event_queued(&m->event))
+        rl_sched_cancel(m->sched, &m->event);
+}
+
+int segacd_machine_spawn(segacd_machine *m)
+{
+    if (!m->sub_cpu)
+        return -1;
+    return rl_sched_spawn(m->sub_cpu, sub_body, m);
+}
+
+static bool on_main(const segacd_machine *m)
+{
+    return m->sched && m->main_cpu && rl_sched_current(m->sched) == m->main_cpu;
+}
+
+static void main_sync(segacd_machine *m, uint64_t now, bool shared)
+{
+    if (!shared)
+        return;
+    if (on_main(m))
+        rl_sched_order(m->main_cpu);
+    if (m->sched)
+        rl_sched_sync(m->sched, rl_device_bit(&m->dev), now);
+    else
+        segacd_machine_catch_up(m, now);
+}
+
+static uint32_t window(const segacd_machine *m, uint32_t addr)
+{
+    (void)m;
+    return addr & 0x3FFFFFu;
+}
+
+static uint16_t exp_read(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t open)
+{
+    (void)upper;
+    (void)lower;
+    segacd_machine *m = opaque;
+    uint32_t a = window(m, addr);
+    main_sync(m, now, (a & ~(7u << 18)) > 0x01FFFFu);
+    return segacd_gate_main_read(&m->gate, a, open);
+}
+
+static void exp_write(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t data)
+{
+    segacd_machine *m = opaque;
+    uint32_t a = window(m, addr);
+    main_sync(m, now, true);
+    segacd_gate_main_write(&m->gate, a, upper, lower, data);
+    uint32_t w = a & ~(7u << 18) & ~1u;
+    if (w >= 0x020000u && w <= 0x03FFFFu && m->gate.request)
+        mirror_prg(m, (((uint32_t)m->gate.prg_bank << 17) | (w & 0x1FFFFu)) >> 1);
+}
+
+static uint16_t exp_read_io(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t open)
+{
+    (void)upper;
+    (void)lower;
+    segacd_machine *m = opaque;
+    main_sync(m, now, true);
+    uint16_t v = segacd_gate_main_io_read(&m->gate, addr, open);
+    poll_lines(m);
+    return v;
+}
+
+static void exp_write_io(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t data)
+{
+    segacd_machine *m = opaque;
+    main_sync(m, now, true);
+    bool held = sub_held(m);
+    segacd_gate_main_io_write(&m->gate, addr, upper, lower, data);
+    poll_lines(m);
+    bool now_held = sub_held(m);
+    if (held && !now_held) {
+        m->release_tick = now;
+        if (m->sched)
+            rl_sched_raise(m->sched, SEGACD_SUB_RUN_LINE);
+    } else if (!held && now_held && m->sub_cpu) {
+        rl_sched_break(m->sub_cpu);
+    }
+}
+
+void segacd_machine_expansion(segacd_machine *m, rl_md_expansion *out, bool boot)
+{
+    *out = (rl_md_expansion){
+        .opaque = m,
+        .boot = boot,
+        .read = exp_read,
+        .write = exp_write,
+        .read_io = exp_read_io,
+        .write_io = exp_write_io,
+    };
+}
+
+static int16_t sat16(int32_t v) { return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); }
+
+size_t segacd_machine_audio_drain(segacd_machine *m, int16_t *out, size_t max)
+{
+    size_t n = 0;
+    while (n < max && m->cdda.count) {
+        int16_t f[2];
+        if (segacd_cdda_drain(&m->cdda, f, 1) != 1)
+            break;
+        uint64_t want = scale(m->mix_frames, SEGACD_SUB_HZ, (uint64_t)SEGACD_MIX_RATE * SEGACD_PCM_DIV, false);
+        while (m->mix_pcm <= want && m->pcm.count) {
+            segacd_pcm_drain(&m->pcm, &m->mix_hold, 1);
+            m->mix_pcm++;
+        }
+        out[2 * n] = sat16(f[0] + (int32_t)(m->mix_hold.left * 32768.0));
+        out[2 * n + 1] = sat16(f[1] + (int32_t)(m->mix_hold.right * 32768.0));
+        m->mix_frames++;
+        n++;
+    }
+    return n;
+}

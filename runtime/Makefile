@@ -214,7 +214,7 @@ BBC_INC := $(CORE_INC) -Iguests/bbc -Ichips/via6522 -Iguests/sms -Icpus/mos6502/
 VIC2_CHIPS_INC := $(CORE_INC) -Ichips/vic2
 MFP_CHIPS_INC := $(CORE_INC) -Ichips/mfp68901
 ATARIST_INC := $(CORE_INC) -Iguests/atarist -Ichips/mfp68901 -Ichips/acia6850 -Ichips/floppy -Ichips/wd -Ithird_party/emu2149
-SEGACD_INC := $(CORE_INC) -Iguests/segacd
+SEGACD_INC := $(CORE_INC) -Iguests/segacd -Iguests/genesis -Icpus/m68k/include -Icpus/m68k
 X86_INC := $(CORE_INC) -Icpus/x86/include -Icpus/x86
 X64_INC := $(CORE_INC) -Icpus/x64/include -Icpus/x64
 ORBIS_INC := $(X64_INC) -Iguests/orbis
@@ -341,7 +341,7 @@ BBC_HDRS := $(CORE_HDRS) $(wildcard guests/bbc/*.h) chips/via6522/via6522.h gues
 VIC2_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/vic2/*.h)
 MFP_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/mfp68901/*.h)
 ATARIST_HDRS := $(CORE_HDRS) $(wildcard guests/atarist/*.h chips/mfp68901/*.h chips/acia6850/*.h chips/floppy/*.h chips/wd/*.h third_party/emu2149/*.h)
-SEGACD_HDRS := $(CORE_HDRS) $(wildcard guests/segacd/*.h)
+SEGACD_HDRS := $(CORE_HDRS) $(wildcard guests/segacd/*.h) guests/genesis/bus.h $(M68K_HDRS)
 X86_HDRS := $(CORE_HDRS) $(wildcard cpus/x86/include/relift/x86/*.h cpus/x86/*.h)
 X64_HDRS := $(CORE_HDRS) $(wildcard cpus/x64/include/relift/x64/*.h cpus/x64/*.h)
 ORBIS_SRCS := $(wildcard guests/orbis/*.c)
@@ -2049,7 +2049,7 @@ $(SV_TESTS): $(SV_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SV_OBJS) $(MOS6502_OB
 $(PC98_TESTS): $(PC98_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PC98_OBJS) $(INTEL_CHIPS_OBJS)
 $(INTEL_CHIPS_TESTS): $(INTEL_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(INTEL_CHIPS_OBJS)
 $(C64_TESTS): $(C64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(C64_OBJS) $(CIA_CHIPS_OBJS) $(VIC2_CHIPS_OBJS) $(SID_CHIPS_OBJS) $(MOS6502_OBJS)
-$(SEGACD_TESTS): $(SEGACD_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SEGACD_OBJS)
+$(SEGACD_TESTS): $(SEGACD_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SEGACD_OBJS) $(M68K_OBJS) $(call obj,guests/genesis/bus.c)
 $(X86_TESTS): $(X86_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X86_OBJS)
 $(X64_TESTS): $(X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X64_OBJS)
 $(ARM32_TESTS): $(ARM32_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS)
