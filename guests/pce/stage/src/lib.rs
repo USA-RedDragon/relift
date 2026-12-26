@@ -298,7 +298,7 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
         &p.title,
         "pce",
         game_settings.clone(),
-        &relift_input::PortSet::default(),
+        &relift_input::native_ports(STAGE.key)?,
     );
     let defaults = tk.take_defaults(&mut doc.settings.runtime)?;
     tk.stamp(&mut doc)?;

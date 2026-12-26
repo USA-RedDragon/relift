@@ -80,6 +80,18 @@ fn string(value: &toml::Value) -> Result<&str, InputError> {
         .ok_or_else(|| invalid("input path or guest"))
 }
 
+fn game_pin(game: &toml::Table, key: &str) -> Result<Option<[u8; 32]>, InputError> {
+    game.get(key)
+        .map(|value| {
+            value
+                .as_str()
+                .filter(|s| s.bytes().all(|b| b.is_ascii_hexdigit()))
+                .and_then(parse_sha256)
+                .ok_or_else(|| invalid(&format!("SHA-256 in game.{key}")))
+        })
+        .transpose()
+}
+
 // Match projectfile::merged: replace arrays/scalars as units, merge tables
 // recursively. Settings (notably cache-dir) come only from the shared file.
 fn overlay(base: &mut toml::Table, local: toml::Table) {
@@ -117,7 +129,13 @@ fn document(files: &dyn Files, dir: &Path) -> Result<toml::Table, InputError> {
                 // A local path may locate the shared input. It must not replace
                 // the identity the CLI checks against the shared manifest.
                 if let Some(game) = local.get_mut("game").and_then(toml::Value::as_table_mut) {
-                    for field in ["guest", "rom_sha256", "program_sha256", "version"] {
+                    for field in [
+                        "guest",
+                        "rom_sha256",
+                        "program_sha256",
+                        "xbe_sha256",
+                        "version",
+                    ] {
                         game.remove(field);
                     }
                 }
@@ -402,7 +420,10 @@ fn cartridge_inputs(
 ) -> Result<Vec<InputRequirement>, InputError> {
     // Only the CLI consumers of import_dir_of use cache-relative paths.
     // Other manifests store an absolute import or a path relative to cwd.
-    let cached_import = matches!(guest, "gb" | "switch" | "gc" | "wasm" | "ps1" | "ps3");
+    let cached_import = matches!(
+        guest,
+        "gb" | "switch" | "gc" | "wasm" | "ps1" | "ps3" | "xbox"
+    );
     let import_name = game.get("import_dir").map(string).transpose()?;
     let local_import = import_name.and_then(|name| bundled(dir, name));
     let import = if cached_import {
@@ -415,7 +436,11 @@ fn cartridge_inputs(
         "gb" => ("rom", &["rom.gb"]),
         "gba" => ("rom", &["rom.gba"]),
         "n64" => ("rom", &["rom.z64"]),
-        "sms" | "ngp" | "vb" | "odyssey2" | "channelf" => ("rom", &["rom.bin"]),
+        "sms" | "ngp" | "vb" | "odyssey2" | "channelf" | "supervision" | "pce" => {
+            ("rom", &["rom.bin"])
+        }
+        "orbis" | "vita" => ("rom", &["eboot.bin"]),
+        "java" => ("rom", &["suite.jar"]),
         "3ds" => ("rom", &["program.3dsx", "program.cxi"]),
         "ps3" => ("program", &["EBOOT.ELF"]),
         "linux" | "macos" => ("program", &["program"]),
@@ -431,46 +456,39 @@ fn cartridge_inputs(
                 linux_program_sha256: None,
             }])
         }
-        "windows" | "switch" | "gc" | "wasm" | "ps1" => {
-            return Ok(import_name
-                .into_iter()
-                .map(|_| InputRequirement {
-                    key: "game.import_dir".into(),
-                    kind: InputKind::Directory,
-                    candidates: import
-                        .clone()
-                        .into_iter()
-                        .chain(local_import.clone())
-                        .collect(),
-                    sha256: None,
-                    format: guest.into(),
-                    revision: None,
-                    linux_import: None,
-                    linux_program_sha256: None,
-                })
-                .collect())
+        "windows" | "switch" | "gc" | "wasm" | "ps1" | "xbox" => {
+            let mut input = import_directory(guest, import);
+            if guest == "xbox" {
+                input.sha256 = game_pin(game, "xbe_sha256")?;
+            }
+            if import_name.is_none() && input.sha256.is_none() {
+                return Ok(Vec::new());
+            }
+            input.candidates.extend(local_import);
+            return Ok(vec![input]);
         }
         _ => return Err(invalid("game.guest")),
     };
     let cached = names[0];
     let format = if matches!(
         guest,
-        "ngp" | "vb" | "odyssey2" | "channelf" | "3ds" | "ps3"
+        "ngp"
+            | "vb"
+            | "odyssey2"
+            | "channelf"
+            | "3ds"
+            | "ps3"
+            | "orbis"
+            | "supervision"
+            | "pce"
+            | "java"
+            | "vita"
     ) {
         "data"
     } else {
         guest
     };
-    let pin = format!("{key}_sha256");
-    let sha256 = game
-        .get(&pin)
-        .map(|v| {
-            v.as_str()
-                .filter(|s| s.bytes().all(|b| b.is_ascii_hexdigit()))
-                .and_then(parse_sha256)
-                .ok_or_else(|| invalid(&format!("SHA-256 in game.{pin}")))
-        })
-        .transpose()?;
+    let sha256 = game_pin(game, &format!("{key}_sha256"))?;
     let original = game.get(key).map(string).transpose()?;
     // An absolute executable path names the guest's filesystem, not the host's.
     // Keep the slot even when there is no safe automatic candidate.
@@ -673,6 +691,7 @@ impl InputRequirement {
                 "gc" => &["main.dol"],
                 "wasm" => &["module.wasm"],
                 "ps1" => &["boot.exe"],
+                "xbox" => &["default.xbe"],
                 _ => &["modules.toml"],
             };
             for marker in markers {
@@ -684,6 +703,14 @@ impl InputRequirement {
             }
             if let Some(expected) = self.linux_program_sha256 {
                 verify(files, &path.join("program"), expected, "linux")?;
+            }
+            if self.format == "xbox" {
+                let xbe = path.join("default.xbe");
+                if let Some(expected) = self.sha256 {
+                    verify(files, &xbe, expected, "xbox")?;
+                } else if files.read_at(&xbe, 0, 4).map_err(input_error)? != b"XBEH" {
+                    return Err(Failure::Mismatch);
+                }
             }
             if self.format == "windows" {
                 let bytes = files.read(&path.join("modules.txt")).map_err(input_error)?;
@@ -1285,27 +1312,18 @@ mod tests {
     fn every_registered_guest_has_a_launcher_input() {
         let guests = registered_guests();
         assert!(guests.len() > 12, "{guests:?}");
-        let pin = hex(&sha256(b"image"));
         for guest in guests {
             let files = MemFiles::default();
             let manifest = Path::new("p/relift.toml");
-            let field = if matches!(guest.as_str(), "ps3" | "linux" | "macos" | "windows") {
-                "program"
-            } else {
-                "rom"
-            };
             files
                 .write(
                     manifest,
-                    format!("[game]\nguest='{guest}'\nimport_dir='import'\n{field}_sha256='{pin}'")
-                        .as_bytes(),
+                    format!("[game]\nguest='{guest}'\nimport_dir='import'").as_bytes(),
                 )
                 .unwrap();
-            let result = project_inputs(&files, manifest);
-            assert!(
-                !matches!(&result, Err(InputError::Invalid(e)) if e.to_string().contains("game.guest")),
-                "{guest}"
-            );
+            let inputs =
+                project_inputs(&files, manifest).unwrap_or_else(|e| panic!("{guest}: {e}"));
+            assert!(!inputs.is_empty(), "{guest}");
         }
     }
 
@@ -1318,6 +1336,11 @@ mod tests {
             ("channelf", "rom.bin"),
             ("3ds", "program.3dsx"),
             ("3ds", "program.cxi"),
+            ("orbis", "eboot.bin"),
+            ("supervision", "rom.bin"),
+            ("pce", "rom.bin"),
+            ("java", "suite.jar"),
+            ("vita", "eboot.bin"),
         ] {
             let files = MemFiles::default();
             let dir = Path::new("p");
@@ -1340,6 +1363,51 @@ mod tests {
             let picked = Path::new("uploads/other");
             files.write(picked, b"changed").unwrap();
             assert!(inputs[0].resolve(&files, Some(picked)).is_err());
+            files.write(picked, b"image").unwrap();
+            assert_eq!(inputs[0].resolve(&files, Some(picked)).unwrap(), picked);
         }
+    }
+
+    #[test]
+    fn xbox_original_is_the_import_directory_with_its_pinned_xbe() {
+        let files = MemFiles::default();
+        let manifest = Path::new("p/relift.toml");
+        let image = b"XBEH fixture";
+        files
+            .write(
+                manifest,
+                format!(
+                    "[game]\nguest='xbox'\nimport_dir='projects/xbox/import'\nxbe_sha256='{}'",
+                    hex(&sha256(image))
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        let inputs = project_inputs_with_cache(&files, manifest, Some(Path::new("cache"))).unwrap();
+        let [input] = inputs.as_slice() else {
+            panic!("expected one Xbox original input");
+        };
+        assert_eq!(input.key, "game.import_dir");
+        assert_eq!(input.kind, InputKind::Directory);
+        assert_eq!(input.sha256, Some(sha256(image)));
+
+        let cached = Path::new("p/cache/projects/xbox/import");
+        let xbe = cached.join("default.xbe");
+        files.write(&xbe, image).unwrap();
+        assert_eq!(input.resolve(&files, None).unwrap(), cached);
+        assert!(input.resolve(&files, Some(&xbe)).is_err());
+
+        let picked = Path::new("uploads/import");
+        files.write(&picked.join("other.xbe"), image).unwrap();
+        assert!(input.resolve(&files, Some(picked)).is_err());
+        files
+            .write(&picked.join("default.xbe"), b"XBEH wrong")
+            .unwrap();
+        assert!(matches!(
+            input.resolve(&files, Some(picked)),
+            Err(InputError::Mismatch)
+        ));
+        files.write(&picked.join("default.xbe"), image).unwrap();
+        assert_eq!(input.resolve(&files, Some(picked)).unwrap(), picked);
     }
 }

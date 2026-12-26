@@ -2849,22 +2849,7 @@ fn source_system(info: &SourceInspection, id: &'static str) -> &'static str {
     }
 }
 
-pub(super) fn guest_name(id: &str) -> &str {
-    match id {
-        "switch" => "Nintendo Switch",
-        "linux" => "Linux",
-        "macos" => "macOS",
-        "windows" => "Windows",
-        "gb" => "Game Boy",
-        "gba" => "Game Boy Advance",
-        "nds" => "Nintendo DS",
-        "n64" => "Nintendo 64",
-        "gc" => "GameCube",
-        "sms" => "Master System",
-        "wasm" => "WebAssembly",
-        _ => id,
-    }
-}
+pub(super) use crate::inspect::guest_name;
 
 fn action(ui: &mut Ui, label: &str, primary: bool, focus: bool) -> bool {
     action_response(ui, label, primary, focus).clicked()

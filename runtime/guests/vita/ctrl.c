@@ -80,14 +80,19 @@ static struct {
     uint64_t boot;
 } K;
 
+bool vita_ctrl_declare(void)
+{
+    return rl_ports_find("p1", "cross") != RL_PORT_NONE || rl_ports_declare(rl_vita_ports, rl_vita_ports_count);
+}
+
 static void resolve(void)
 {
     if (K.resolved && K.boot == vita_p.start_ns)
         return;
     memset(&K, 0, sizeof K);
     K.boot = vita_p.start_ns;
-    if (rl_ports_find("p1", "cross") == RL_PORT_NONE)
-        rl_ports_declare(rl_vita_ports, rl_vita_ports_count);
+    if (!vita_ctrl_declare())
+        return;
     K.resolved = true;
     for (unsigned i = 0; i < BUTTONS + AXES; i++)
         K.ref[i] = rl_ports_find("p1", g_names[i]);

@@ -50,12 +50,14 @@ fn program() -> Vec<u8> {
     ]);
     assert_eq!(main.len(), 0x82);
     let irq1: &[u8] = &[
-        0x48, 0xAD, 0x00, 0x00, 0xE6, 0x00, 0x9C, 0x02, 0x04, 0x9C, 0x03, 0x04, 0xA9, 0x07, 0x8D,
-        0x04, 0x04, 0x9C, 0x05, 0x04, 0x68, 0x40,
+        0x48, 0xAD, 0x00, 0x00, 0xE6, 0x00, 0x9C, 0x00, 0x10, 0xAD, 0x00, 0x10, 0x29, 0x0F, 0x85,
+        0x01, 0xA9, 0x01, 0x8D, 0x00, 0x10, 0xAD, 0x00, 0x10, 0x29, 0x0F, 0x0A, 0x0A, 0x0A, 0x0A,
+        0x05, 0x01, 0x49, 0xF8, 0x9C, 0x02, 0x04, 0x9C, 0x03, 0x04, 0x8D, 0x04, 0x04, 0x9C, 0x05,
+        0x04, 0x68, 0x40,
     ];
     card(
-        &[(0xE000, &main), (0xE090, irq1), (0xE0B0, &[0x40])],
-        [0xE0B0, 0xE090, 0xE0B0, 0xE0B0, 0xE000],
+        &[(0xE000, &main), (0xE090, irq1), (0xE0D0, &[0x40])],
+        [0xE0D0, 0xE090, 0xE0D0, 0xE0D0, 0xE000],
     )
 }
 
@@ -63,7 +65,7 @@ fn program() -> Vec<u8> {
 /// in both low planes, then that byte plus eight in both high planes.
 /// Each pair contributes either zero or both bits. Palette entry n is
 /// GRB=n<<3, except entry zero, which IRQ1 changes to blue.
-fn expected_frame() -> String {
+fn expected_frame(held: u8) -> String {
     let width = 32_u64 * 8;
     let height = 240_u64;
     let mix = |hash: u64, word: u64| (hash ^ word).wrapping_mul(1_099_511_628_211);
@@ -75,11 +77,14 @@ fn expected_frame() -> String {
             let low = if row & mask == 0 { 0 } else { 3 };
             let high = if (row + 8) & mask == 0 { 0 } else { 12 };
             let index: u64 = low + high;
-            let rgb = if index == 0 {
-                0x0000ff
+            let grb = if index == 0 {
+                u64::from(held ^ 7)
             } else {
-                ((index % 8 * 255 / 7) << 16) | ((index / 8 * 255 / 7) << 8)
+                index << 3
             };
+            let rgb = (((grb >> 3) & 7) * 255 / 7) << 16
+                | (((grb >> 6) & 7) * 255 / 7) << 8
+                | ((grb & 7) * 255 / 7);
             hash = mix(hash, rgb);
         }
     }
@@ -123,16 +128,79 @@ fn build(name: &str, rom: &[u8]) -> Option<(std::path::PathBuf, std::path::PathB
     Some((root, host, stderr))
 }
 
-fn run(root: &std::path::Path, host: &std::path::Path) -> std::process::Output {
-    relift_proc::command(host.join("sample"))
-        .args(["--headless", "--frames", "4", "--no-audio"])
-        .env("RELIFT_REPORT_DIR", root)
-        .output()
-        .expect("the program runs")
+fn frame_command(root: &std::path::Path, host: &std::path::Path) -> std::process::Command {
+    let mut cmd = relift_proc::command(host.join("sample"));
+    cmd.args(["--headless", "--frames", "4", "--no-audio"])
+        .env("RELIFT_REPORT_DIR", root);
+    cmd
 }
 
 fn read(host: &std::path::Path, f: &str) -> String {
     std::fs::read_to_string(host.join(f)).unwrap_or_else(|e| panic!("{f}: {e}"))
+}
+
+fn assert_pad_bindings(root: &std::path::Path, host: &std::path::Path) {
+    let out = relift_proc::command(host.join("sample"))
+        .arg("--relift-info")
+        .output()
+        .expect("the program prints its document");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let info = relift_info::Info::from_bytes(&out.stdout).expect("embedded info");
+    let ports = relift_input::native_ports("pce").expect("native PC Engine ports");
+    assert_eq!(info.input, relift_input::input_section(&ports));
+    let [pad] = info.input.ports.as_slice() else {
+        panic!("expected one native pad");
+    };
+    assert_eq!(pad.id, "pad");
+    let controls = ["i", "ii", "select", "run", "up", "right", "down", "left"];
+    assert_eq!(pad.controls.len(), controls.len());
+
+    let settings = root.join("settings.json");
+    std::fs::write(&settings, b"{}").expect("the settings file is writable");
+    let check_frame = |script: &str, setting: Option<&str>, held| {
+        let out = frame_command(root, host)
+            .arg("--relift-settings")
+            .arg(&settings)
+            .args(
+                setting
+                    .into_iter()
+                    .flat_map(|value| ["--relift-set", value]),
+            )
+            .env("RELIFT_INPUT_SCRIPT", script)
+            .output()
+            .expect("the program runs");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            out.status.success(),
+            "{script:?} {setting:?}: {stdout}\n{stderr}"
+        );
+        assert_eq!(
+            stdout.trim(),
+            expected_frame(held),
+            "{script:?} {setting:?}: {stderr}"
+        );
+    };
+    check_frame("", None, 0);
+    for (bit, id) in controls.into_iter().enumerate() {
+        let control = pad.controls.iter().find(|c| c.id == id).expect(id);
+        let key = control
+            .defaults
+            .iter()
+            .find_map(|s| s.strip_prefix("key:"))
+            .expect(id);
+        let script = format!("0+10:key.{key}");
+        check_frame(&script, None, 1 << bit);
+        if bit == 0 {
+            let setting = format!("bind.{}.{}=key:f", pad.id, control.id);
+            check_frame(&script, Some(&setting), 0);
+            check_frame("0+10:key.f", Some(&setting), 1 << bit);
+        }
+    }
 }
 
 #[test]
@@ -144,15 +212,7 @@ fn the_synthetic_hucard_builds_through_the_cli_and_runs_headless() {
     assert!(stderr.contains("0 unresolved"), "{stderr}");
     assert!(read(&host, "unresolved.txt").is_empty());
     assert!(read(&host, "unlifted.txt").is_empty());
-    let out = run(&root, &host);
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    eprintln!("{stdout}");
-    assert!(
-        out.status.success(),
-        "{stdout}\n{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert_eq!(stdout.trim(), expected_frame());
+    assert_pad_bindings(&root, &host);
     for value in ["-1", " -1", "0", "18446744073709551616", "12x"] {
         let bad = relift_proc::command(host.join("sample"))
             .args(["--headless", "--frames", value, "--invalid"])
@@ -175,7 +235,9 @@ fn a_jump_into_ram_it_never_wrote_stops_with_the_report() {
     };
     let unresolved = read(&host, "unresolved.txt");
     assert_eq!(unresolved.trim(), "2200 1f0200  ram-unknown");
-    let out = run(&root, &host);
+    let out = frame_command(&root, &host)
+        .output()
+        .expect("the program runs");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(70), "{stderr}");
     for field in ["kind: missed code", "guest layer: pce", "target: 0x2200"] {

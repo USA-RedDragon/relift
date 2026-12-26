@@ -187,6 +187,61 @@ fn the_psp_has_one_pad_with_a_stick() {
 }
 
 #[test]
+fn cartridge_joypads_match_the_runtime_bindings() {
+    for (guest, kind, source) in [
+        (
+            "supervision",
+            "Supervision joypad",
+            include_str!("../../../runtime/guests/supervision/ports.c"),
+        ),
+        (
+            "pce",
+            "PC Engine joypad",
+            include_str!("../../../runtime/guests/pce/run/pcemain.c"),
+        ),
+    ] {
+        let set = native_ports(guest).unwrap();
+        let [pad] = set.ports() else {
+            panic!("{guest}: expected one joypad")
+        };
+        assert_eq!(pad.id, "pad");
+        assert_eq!(pad.kind, kind);
+        let rows: Vec<_> = source
+            .split_once("static const rl_control_decl g_pad[] = {")
+            .unwrap()
+            .1
+            .split_once("};")
+            .unwrap()
+            .0
+            .lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        assert_eq!(rows.len(), pad.controls.len());
+        for (control, row) in pad.controls.iter().zip(rows) {
+            let defaults = control
+                .defaults
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            assert_eq!(
+                row,
+                format!("{{\"{}\", RL_CONTROL_BUTTON, \"{defaults}\"}},", control.id)
+            );
+        }
+    }
+}
+
+#[test]
+fn headless_guests_explicitly_have_no_controls() {
+    for guest in ["orbis", "java"] {
+        assert!(native_ports(guest).unwrap().ports().is_empty());
+    }
+    assert!(native_ports("unknown-guest").is_err());
+}
+
+#[test]
 fn the_vita_has_one_pad_with_two_sticks_and_touch() {
     let s = native_ports("vita").unwrap();
     let ids: Vec<&str> = s.ports().iter().map(|p| p.id.as_str()).collect();

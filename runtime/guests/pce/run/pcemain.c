@@ -226,8 +226,6 @@ static int start(host *h)
     if (rl_sched_add_device(h->cpu.sched, &h->dev) != 0)
         return -1;
     h->ev = (rl_event){.fire = fire, .dev = &h->dev, .opaque = h};
-    if (!rl_ports_declare(g_ports, 1))
-        return -1;
     if (h->want_audio && h->win)
         h->audio = rl_audio_open(AUDIO_RATE, 2);
     if (h->audio)
@@ -272,6 +270,8 @@ int rl_pce_main(const rl_pce_program *p, int argc, char **argv)
     memset(&H, 0, sizeof H);
     H.p = p;
     H.want_audio = true;
+    if (!rl_ports_declare(g_ports, 1))
+        return 1;
     rl_settings_args(argc, argv);
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];

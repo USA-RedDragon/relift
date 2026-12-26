@@ -607,6 +607,49 @@ const VITA_PAD: &[Row] = &[
     ("rstick_y", X, "Right stick vertical", "gamepad:right_y"),
 ];
 
+const PAD_RIGHT: Row = (
+    "right",
+    B,
+    "Right",
+    "gamepad:dpad_right,gamepad:left_x+,key:right",
+);
+const PAD_LEFT: Row = (
+    "left",
+    B,
+    "Left",
+    "gamepad:dpad_left,gamepad:left_x-,key:left",
+);
+const PAD_DOWN: Row = (
+    "down",
+    B,
+    "Down",
+    "gamepad:dpad_down,gamepad:left_y-,key:down",
+);
+const PAD_UP: Row = ("up", B, "Up", "gamepad:dpad_up,gamepad:left_y+,key:up");
+const PAD_SELECT: Row = ("select", B, "Select", "gamepad:back,key:right_shift");
+
+const SUPERVISION_PAD: &[Row] = &[
+    PAD_RIGHT,
+    PAD_LEFT,
+    PAD_DOWN,
+    PAD_UP,
+    ("b", B, "B", "gamepad:west,key:z"),
+    ("a", B, "A", "gamepad:south,key:x"),
+    PAD_SELECT,
+    ("start", B, "Start", "gamepad:start,key:enter"),
+];
+
+const PC_ENGINE_PAD: &[Row] = &[
+    ("i", B, "I", "gamepad:east,key:x"),
+    ("ii", B, "II", "gamepad:south,key:z"),
+    PAD_SELECT,
+    ("run", B, "Run", "gamepad:start,key:enter"),
+    PAD_UP,
+    PAD_RIGHT,
+    PAD_DOWN,
+    PAD_LEFT,
+];
+
 /// The platform's native ports. Platforms: `switch` (eight players, each a
 /// Pro Controller, plus touch), `gb`, `gbc`, `gba` (one pad), `nds` (one
 /// pad plus touch), `3ds` (one pad with the Circle Pad, the C-stick and ZL
@@ -653,6 +696,19 @@ pub fn native_ports(platform: &str) -> Result<PortSet, Error> {
         "cv" => vec![cv_pad()],
         "msx1" => msx1_ports(),
         "ngp" => vec![ngp_pad()],
+        "supervision" => vec![
+            Port::new(
+                "pad",
+                "Supervision joypad",
+                controls(&[SUPERVISION_PAD], true),
+            )
+            .labeled("Player 1"),
+        ],
+        "pce" => vec![
+            Port::new("pad", "PC Engine joypad", controls(&[PC_ENGINE_PAD], true))
+                .labeled("Player 1"),
+        ],
+        "orbis" | "java" => Vec::new(),
         "psp" => vec![
             Port::new("p1", "PlayStation Portable", controls(&[PSP_PAD], true)).labeled("Player 1"),
         ],

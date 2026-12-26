@@ -341,6 +341,7 @@ pub fn build(
     doc.identity.platform = "vita".into();
     doc.identity.names = std::iter::once(("default".to_string(), title.clone())).collect();
     doc.identity.default_language = doc.identity.first_language();
+    doc.input = relift_input::input_section(&relift_input::native_ports(STAGE.key)?);
     doc.save = Save {
         kind: "none".into(),
         ..Save::default()

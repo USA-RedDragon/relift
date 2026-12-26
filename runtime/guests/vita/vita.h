@@ -351,6 +351,8 @@ void vita_vblank_wait(vita_thread *t, uint64_t vcount);
 
 /** @name Controller (ctrl.c). */
 /** @{ */
+bool vita_ctrl_declare(void);
+
 /** @brief Takes the pad and touch samples of vertical blank vcount (from the display's thread, under the lock). */
 void vita_ctrl_vblank(uint64_t vcount);
 /** @} */

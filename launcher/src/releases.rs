@@ -774,20 +774,7 @@ fn identify(name: &str) -> Option<(Kind, Option<&str>, &str)> {
 }
 
 pub(crate) fn guest_label(guest: &str) -> String {
-    match guest {
-        "gb" => "Game Boy",
-        "switch" => "Nintendo Switch",
-        "gba" => "Game Boy Advance",
-        "nds" => "Nintendo DS",
-        "n64" => "Nintendo 64",
-        "gc" => "GameCube",
-        "sms" => "Master System",
-        "linux" => "Linux",
-        "macos" => "macOS",
-        "windows" => "Windows",
-        other => other,
-    }
-    .into()
+    crate::inspect::guest_name(guest).into()
 }
 
 /// The whole releases list: every page when `source` is a web address, else the file.

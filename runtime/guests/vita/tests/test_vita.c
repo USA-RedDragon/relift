@@ -390,6 +390,38 @@ TEST(the_pad_and_touch_panel_report_the_script_at_vertical_blank)
     }
 }
 
+TEST(the_pad_reports_configured_host_bindings_to_the_guest)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    if (!T_FIXTURE(c))
+        return;
+    CHECK(vita_ctrl_declare());
+    static char *argv[] = {
+        "vita-input-test", "--relift-settings=", "--relift-set=bind.p1.cross=key:g",
+        "--relift-set=bind.p1.rstick_x=key:h+,key:f-",
+    };
+    CHECK_EQ(rl_settings_args(4, argv), 2);
+    c->r[0] = 1;
+    CHECK_EQ(call(c, VITA_LIB_SCECTRL, 0xA497B150u), RL_OK);
+    CHECK_EQ(c->r[0], 0u);
+    CHECK(rl_ports_set_script("1+1:key.z,2+1:key.g,2+1:key.h,3+1:key.f"));
+    static const uint32_t buttons[] = { 0u, 0x4000u, 0u, 0u };
+    static const uint32_t sticks[] = { 0x80808080u, 0x80FF8080u, 0x80008080u, 0x80808080u };
+    for (unsigned i = 0; i < sizeof buttons / sizeof buttons[0]; i++) {
+        rl_ports_script_frame(i + 1);
+        vita_ctrl_vblank(i + 1);
+        c->r[0] = 0;
+        c->r[1] = DATA;
+        c->r[2] = 1;
+        CHECK_EQ(call(c, VITA_LIB_SCECTRL, 0xA9C3CED6u), RL_OK);
+        CHECK_EQ(c->r[0], 1u);
+        CHECK_EQ(vita_read32(DATA + 8), buttons[i]);
+        CHECK_EQ(vita_read32(DATA + 12), sticks[i]);
+    }
+}
+
 #if !defined(_WIN32)
 static uint32_t path_call(rl_ctx *c, uint32_t nid, const char *path)
 {

@@ -15,6 +15,7 @@ relift-cache = { workspace = true }
 relift-emit = { workspace = true }
 relift-guest = { workspace = true }
 relift-info = { workspace = true }
+relift-input = { workspace = true }
 relift-orbis = { workspace = true }
 relift-orbis-formats = { workspace = true }
 relift-proc = { workspace = true }

@@ -109,6 +109,26 @@ fn cli_irq() -> Vec<u8> {
 /// The picture's hash after four frames of [`program`].
 const HASH: &str = "062dc13cc811b343";
 
+fn expected_frame(held: u8) -> String {
+    let mut hash = 1_469_598_103_934_665_603_u64;
+    for y in 0..160 {
+        for x in 0..160 {
+            let addr = y * 0x30 + x / 4;
+            let packed = match addr {
+                0..0x200 => addr as u8,
+                0x200 => 0x55,
+                0x201 => 0xAA,
+                0x202 => !held,
+                _ => 0,
+            };
+            let shade = (packed >> (2 * (x % 4))) & 3;
+            let pixel = [0xFFFFFF, 0xAAAAAA, 0x555555, 0][usize::from(shade)];
+            hash = (hash ^ pixel).wrapping_mul(1_099_511_628_211);
+        }
+    }
+    format!("frames 4 hash {hash:016x}")
+}
+
 fn build(name: &str, rom: &[u8]) -> (std::path::PathBuf, std::path::PathBuf, String) {
     let root = tiny::scratch(name);
     let project = root.join("sample");
@@ -132,10 +152,15 @@ fn build(name: &str, rom: &[u8]) -> (std::path::PathBuf, std::path::PathBuf, Str
     (root, host, stderr)
 }
 
+fn frame_command(root: &std::path::Path, host: &std::path::Path) -> std::process::Command {
+    let mut cmd = relift_proc::command(host.join("sample"));
+    cmd.args(["--headless", "--frames", "4", "--no-audio"])
+        .env("RELIFT_REPORT_DIR", root);
+    cmd
+}
+
 fn run(root: &std::path::Path, host: &std::path::Path) -> std::process::Output {
-    relift_proc::command(host.join("sample"))
-        .args(["--headless", "--frames", "4", "--no-audio"])
-        .env("RELIFT_REPORT_DIR", root)
+    frame_command(root, host)
         .output()
         .expect("the program runs")
 }
@@ -152,6 +177,71 @@ fn no_clang() -> bool {
     false
 }
 
+fn assert_pad_bindings(root: &std::path::Path, host: &std::path::Path) {
+    let out = relift_proc::command(host.join("sample"))
+        .arg("--relift-info")
+        .output()
+        .expect("the program prints its document");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let info = relift_info::Info::from_bytes(&out.stdout).expect("embedded info");
+    let ports = relift_input::native_ports("supervision").expect("native Supervision ports");
+    assert_eq!(info.input, relift_input::input_section(&ports));
+    let [pad] = info.input.ports.as_slice() else {
+        panic!("expected one native pad");
+    };
+    assert_eq!(pad.id, "pad");
+    let controls = ["right", "left", "down", "up", "b", "a", "select", "start"];
+    assert_eq!(pad.controls.len(), controls.len());
+
+    let settings = root.join("settings.json");
+    std::fs::write(&settings, b"{}").expect("the settings file is writable");
+    let check_frame = |script: &str, setting: Option<&str>, held| {
+        let out = frame_command(root, host)
+            .arg("--relift-settings")
+            .arg(&settings)
+            .args(
+                setting
+                    .into_iter()
+                    .flat_map(|value| ["--relift-set", value]),
+            )
+            .env("RELIFT_INPUT_SCRIPT", script)
+            .output()
+            .expect("the program runs");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            out.status.success(),
+            "{script:?} {setting:?}: {stdout}\n{stderr}"
+        );
+        assert_eq!(
+            stdout.trim(),
+            expected_frame(held),
+            "{script:?} {setting:?}: {stderr}"
+        );
+    };
+    assert_eq!(expected_frame(0), format!("frames 4 hash {HASH}"));
+    check_frame("", None, 0);
+    for (bit, id) in controls.into_iter().enumerate() {
+        let control = pad.controls.iter().find(|c| c.id == id).expect(id);
+        let key = control
+            .defaults
+            .iter()
+            .find_map(|s| s.strip_prefix("key:"))
+            .expect(id);
+        let script = format!("0+10:key.{key}");
+        check_frame(&script, None, 1 << bit);
+        if id == "a" {
+            let setting = format!("bind.{}.{}=key:f", pad.id, control.id);
+            check_frame(&script, Some(&setting), 0);
+            check_frame("0+10:key.f", Some(&setting), 1 << bit);
+        }
+    }
+}
+
 #[test]
 fn the_synthetic_cartridge_builds_through_the_cli_and_runs_headless() {
     if no_clang() {
@@ -162,19 +252,7 @@ fn the_synthetic_cartridge_builds_through_the_cli_and_runs_headless() {
     assert!(stderr.contains("0 unresolved"), "{stderr}");
     assert!(read(&host, "unresolved.txt").is_empty());
     assert!(read(&host, "unlifted.txt").is_empty());
-    let out = run(&root, &host);
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    eprintln!("{stdout}");
-    assert!(
-        out.status.success(),
-        "{stdout}\n{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert_eq!(
-        stdout.trim_end(),
-        format!("frames 4 hash {HASH}"),
-        "{stdout}"
-    );
+    assert_pad_bindings(&root, &host);
     let _ = std::fs::remove_dir_all(&root);
 }
 

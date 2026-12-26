@@ -10,6 +10,52 @@ pub const SOURCE_GUESTS: &[&str] = &[
     "switch", "gb", "gba", "nds", "n64", "gc", "sms", "linux", "macos", "windows", "wasm",
 ];
 
+const IMPORTED_ONLY_GUESTS: &[&str] = &[
+    "ps1",
+    "orbis",
+    "ps3",
+    "3ds",
+    "ngp",
+    "odyssey2",
+    "channelf",
+    "supervision",
+    "pce",
+    "vb",
+    "java",
+    "vita",
+    "xbox",
+];
+
+pub(crate) fn guest_name(id: &str) -> &str {
+    match id {
+        "switch" => "Nintendo Switch",
+        "linux" => "Linux",
+        "macos" => "macOS",
+        "windows" => "Windows",
+        "gb" => "Game Boy",
+        "gba" => "Game Boy Advance",
+        "nds" => "Nintendo DS",
+        "n64" => "Nintendo 64",
+        "gc" => "GameCube",
+        "sms" => "Master System",
+        "wasm" => "WebAssembly",
+        "ps1" => "PlayStation",
+        "orbis" => "PlayStation 4 / 5",
+        "ps3" => "PlayStation 3",
+        "3ds" => "Nintendo 3DS",
+        "ngp" => "Neo Geo Pocket",
+        "odyssey2" => "Odyssey²",
+        "channelf" => "Channel F",
+        "supervision" => "Supervision",
+        "pce" => "PC Engine",
+        "vb" => "Virtual Boy",
+        "java" => "Java ME",
+        "vita" => "PlayStation Vita",
+        "xbox" => "Xbox",
+        _ => id,
+    }
+}
+
 /// Evidence stays attached to the original selection, even after an override.
 #[derive(Clone, Debug)]
 pub struct SourceInspection {
@@ -330,8 +376,8 @@ fn project_header(h: &[u8]) -> Option<SourceInspection> {
             // Imported projects carry the guest key even when the raw picker doesn't offer it.
             SOURCE_GUESTS
                 .iter()
+                .chain(IMPORTED_ONLY_GUESTS)
                 .copied()
-                .chain(["ps1"])
                 .find(|name| *name == id)
         });
     Some(SourceInspection {
@@ -688,6 +734,17 @@ mod tests {
         assert_eq!(info.selected(None), Some("linux"));
         assert_eq!(info.selected(Some("gb")), Some("gb"));
         assert_eq!(info.detected, Some("linux"));
+    }
+
+    #[test]
+    fn imported_projects_keep_their_guest_even_without_a_raw_picker() {
+        for guest in ["orbis", "supervision", "pce", "java", "vita", "xbox"] {
+            let recipe = format!("[game]\nguest='{guest}'\n");
+            let info = project_header(recipe.as_bytes()).unwrap();
+            assert_eq!(info.detected, Some(guest));
+            assert_eq!(info.selected(Some("gba")), Some(guest));
+            assert_ne!(guest_name(guest), guest);
+        }
     }
 
     #[test]

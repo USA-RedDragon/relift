@@ -98,6 +98,8 @@ int rl_vita_main(const rl_vita_program *p, int argc, char **argv)
         screen.png_every = 1;
     if (!rl_cfg()->loaded)
         rl_config_load();
+    if (!vita_ctrl_declare())
+        return fail("cannot declare the input ports");
     rl_settings_args(argc, argv);
     static const rl_guest_desc guest = { .name = "vita", .page_size = VITA_PAGE, .address_bits = 32, .tick_hz = 1000000 };
     if (rl_core_init(&guest, rl_arm32_cpu()) != 0)
