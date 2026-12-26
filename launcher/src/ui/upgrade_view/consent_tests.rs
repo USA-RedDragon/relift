@@ -23,7 +23,10 @@ impl Index {
 
     fn accept(&self) -> Option<TcpStream> {
         match self.0.accept() {
-            Ok((socket, _)) => Some(socket),
+            Ok((socket, _)) => {
+                socket.set_nonblocking(false).unwrap();
+                Some(socket)
+            }
             Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => None,
             Err(err) => panic!("{err}"),
         }
