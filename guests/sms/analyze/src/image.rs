@@ -20,6 +20,9 @@ impl Machine for Image<'_> {
     fn port_reg(&self, port: u8) -> Option<MapperReg> {
         (self.is_msx() && port == 0xA8).then_some(MapperReg::Control)
     }
+    fn port_read_low_byte(&self) -> bool {
+        self.is_msx()
+    }
     fn read_select(&self, addr: u16) -> Option<u32> {
         Image::read_select(self, addr)
     }

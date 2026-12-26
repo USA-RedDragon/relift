@@ -45,6 +45,10 @@ pub trait Machine {
     fn port_low_byte(&self) -> bool {
         false
     }
+    /// Whether an IN can read its mapper register with an unknown high byte.
+    fn port_read_low_byte(&self) -> bool {
+        self.port_low_byte()
+    }
     /// The bank a read of `addr` selects at 0xC000.
     fn read_select(&self, _addr: u16) -> Option<u32> {
         None

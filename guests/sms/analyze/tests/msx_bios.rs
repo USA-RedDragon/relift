@@ -104,3 +104,81 @@ fn dump_plain() {
     }
     println!("entries {:?}", rep.entries);
 }
+
+#[test]
+fn in_a_reads_the_power_on_slots_with_unknown_a() {
+    let bios = image(
+        0x8000,
+        &[
+            (0, "DBA8 FEE4 C21000 C32000"),
+            (0x10, "76 18FD"),
+            (0x20, "76 18FD"),
+        ],
+    );
+    let rep = analyze_with_bios(&[], &bios, Config::msx1(MapperKind::None));
+    let loc = |addr| relift_sms_analyze::Loc {
+        addr,
+        src: CodeSrc::Bios,
+    };
+    assert!(rep.instructions.contains_key(&loc(0x20)));
+    assert!(!rep.instructions.contains_key(&loc(0x10)));
+}
+
+#[test]
+fn out_c_with_unknown_b_keeps_existing_slot_discovery_behavior() {
+    let bios = image(0x8000, &[(0, "0EA8 3EFF ED79 76 18FD")]);
+    let rep = analyze_with_bios(&[], &bios, Config::msx1(MapperKind::None));
+    assert!(rep.instructions.contains_key(&relift_sms_analyze::Loc {
+        addr: 6,
+        src: CodeSrc::Bios,
+    }));
+}
+
+#[test]
+fn discovery_reaches_the_scc_cartridge_after_slot_selection() {
+    let scc = image(
+        0x8000,
+        &[
+            (0x0000, "4142 1040 0000 0000 0000 0000 0000 0000"),
+            (
+                0x0010,
+                "DBA8 E6CF F610 D3A8 3E3F 320090 210098 0610 3E7F 77 23 10FC 0610 3E80 77 23 10FC 3E0F 328A98 3E01 328F98 3EFF 328098 AF 328198 FB 76 3A00E0 3C 3200E0 D399 3E87 D399 18EE",
+            ),
+        ],
+    );
+    let rep = analyze(&scc, MapperKind::KonamiScc);
+    assert!(!rep.stats.truncated, "{:?}", rep.stats);
+    let cart = units(&rep);
+    assert!(cart.contains(&(0x4010, 0)), "{cart:?}");
+    assert!(cart.contains(&(0x4049, 0)), "{cart:?}");
+    let bios = |r: &Report| -> std::collections::BTreeSet<u16> {
+        r.instructions
+            .keys()
+            .filter(|l| l.src == CodeSrc::Bios)
+            .map(|l| l.addr)
+            .collect()
+    };
+    let plain = bios(&analyze(&plain(), MapperKind::None));
+    let missing: Vec<u16> = plain.difference(&bios(&rep)).copied().collect();
+    assert!(missing.is_empty(), "missing BIOS addresses: {missing:x?}");
+}
+
+#[test]
+fn jump_using_an_untracked_port_read_remains_open() {
+    use relift_sms_analyze::{Loc, UnresolvedKind};
+
+    let bios = image(0x8000, &[(0, "DBA9 67 2E00 E9")]);
+    let report = analyze_with_bios(&[], &bios, Config::msx1(MapperKind::None));
+    let jump = Loc {
+        addr: 0x0005,
+        src: CodeSrc::Bios,
+    };
+    assert!(
+        report
+            .unresolved
+            .get(&jump)
+            .is_some_and(|kinds| kinds.contains(&UnresolvedKind::Jump)),
+        "{:?}",
+        report.unresolved
+    );
+}

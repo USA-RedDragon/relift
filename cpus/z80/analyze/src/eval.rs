@@ -522,14 +522,15 @@ fn run_once(img: &dyn Machine, facts: &Facts, block: &Block, st: &State) -> Resu
                 k(Abs::T)
             }
             Op::Intrinsic(call) if matches!(call.name, PORT_IN | PORT_OUT) => {
+                let by_low = if call.name == PORT_IN {
+                    img.port_read_low_byte()
+                } else {
+                    img.port_low_byte()
+                };
                 let low = |x: &relift_ir::Value| val::extract(&get(x).a, 0, Width::W8).k();
                 let port = call.args.first().and_then(|x| {
                     low(x).or_else(|| match block.insts.get(x.index())?.op {
-                        Op::Concat(_, lo)
-                            if img.port_low_byte() && op_width(block, &lo).bits() >= 8 =>
-                        {
-                            low(&lo)
-                        }
+                        Op::Concat(_, lo) if by_low && op_width(block, &lo).bits() >= 8 => low(&lo),
                         _ => None,
                     })
                 });
