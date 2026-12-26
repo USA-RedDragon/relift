@@ -1,7 +1,12 @@
 sceAgcDriverSubmitDcb
 sceKernelUsleep
 sceVideoOutClose
+sceVideoOutGetFlipStatus
 sceVideoOutOpen
+sceVideoOutRegisterBuffers2
+sceVideoOutSetBufferAttribute2
+sceVideoOutSubmitFlip
+sceVideoOutWaitVblank
 sysconf
 open
 __error

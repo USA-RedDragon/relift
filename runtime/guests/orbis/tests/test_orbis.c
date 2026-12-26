@@ -12,6 +12,10 @@
 #include "vkdev.h"
 #include "runner.h"
 #include <relift/audio.h>
+#include "png.h"
+#include "present.h"
+#include <relift/settings.h>
+#include <relift/window.h>
 
 #include <errno.h>
 #include <stdatomic.h>
@@ -42,6 +46,8 @@ static const char *const g_imports[] = {
     "sceSystemServiceGetStatus",
     "scePadInit", "scePadOpen", "scePadClose", "scePadReadState",
     "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
+    "sceVideoOutGetFlipStatus", "sceVideoOutRegisterBuffers2", "sceVideoOutSetBufferAttribute2",
+    "sceVideoOutSubmitFlip", "sceVideoOutWaitVblank",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
     "pthread_setspecific", "pthread_equal", "pthread_mutex_unlock", "pthread_cond_timedwait", "poll", "pthread_rwlock_unlock",
@@ -375,12 +381,183 @@ static uint64_t video_open_fn(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+enum {
+    SCAN_W = 1920, SCAN_H = 1080, SCAN_BASE = 0x800000, SCAN_LENGTH = 0xa00000,
+    SLOT_VIDEO_ATTR = DATA + 0x88, SLOT_VIDEO_BUFFERS = DATA + 0x90,
+    SLOT_VIDEO_FLIP = DATA + 0x98, SLOT_VIDEO_STATUS = DATA + 0xa0, SLOT_VIDEO_VBLANK = DATA + 0xa8,
+    SCAN_ATTR = DATA + 0x100, SCAN_DESC = DATA + 0x180, SCAN_STATUS = DATA + 0x200,
+};
+
+static uint32_t scan_color(uint32_t x, uint32_t y)
+{
+    return 0xff800000u | ((x >> 8) << 16) | ((y >> 8) << 19) | ((y & 255u) << 8) | (x & 255u);
+}
+
+static uint64_t scan_reference_address(uint32_t x, uint32_t y)
+{
+    uint32_t tile = (y / 128u) * 128u * SCAN_W + (x / 512u) * 65536u;
+    uint32_t bit = (x & 3u) | ((y & 7u) << 2) | ((x & 4u) << 3) |
+                   (((x ^ y) & 0x18u) << 3) | (((x ^ (y << 1)) & 0x40u) << 2) |
+                   (((x ^ (y >> 1)) & 0x20u) << 4) | ((y & 8u) << 7) |
+                   ((x & 16u) << 7) | ((y & 64u) << 6) | ((x & 0x1c0u) << 7);
+    return SCAN_BASE + (uint64_t)(tile + bit) * 4u;
+}
+
+static bool scan_capture, scan_default_aa;
+static unsigned scan_close_after;
+static unsigned scan_draws;
+static bool scan_idle;
+static rl_window scan_window;
+static const rl_window_backend scan_backend;
+
+static int scan_fake_init(void) { return 0; }
+static void scan_fake_wake(void) {}
+static rl_window *scan_fake_open(const char *title, uint32_t width, uint32_t height)
+{
+    (void)title;
+    (void)width;
+    (void)height;
+    scan_window = (rl_window){ .b = &scan_backend };
+    return &scan_window;
+}
+
+static void scan_fake_draw(rl_window *win, const uint8_t *rgb, uint32_t w, uint32_t h, uint32_t dw, uint32_t dh)
+{
+    (void)win;
+    (void)rgb;
+    (void)w;
+    (void)h;
+    (void)dw;
+    (void)dh;
+    unsigned draws = __atomic_add_fetch(&scan_draws, 1, __ATOMIC_RELEASE);
+    if (scan_close_after == 2 && draws == 2) {
+        uint64_t end = rl_clock_ns() + 1000000000;
+        while (!__atomic_load_n(&scan_window.close_requested, __ATOMIC_ACQUIRE) && rl_clock_ns() < end)
+            rl_sleep_ns(1000000);
+    }
+}
+
+static void scan_fake_loop(bool (*done)(void *), void *user)
+{
+    bool fired = false;
+    while (!done(user)) {
+        bool idle = __atomic_load_n(&scan_idle, __ATOMIC_ACQUIRE);
+        unsigned draws = __atomic_load_n(&scan_draws, __ATOMIC_ACQUIRE);
+        if (!fired && (scan_close_after == 1 ? idle : draws >= scan_close_after)) {
+            fputs("fake window requested close\n", stderr);
+            __atomic_store_n(&scan_window.close_requested, true, __ATOMIC_RELEASE);
+            fired = true;
+        }
+        rl_sleep_ns(1000000);
+    }
+}
+
+static const rl_window_backend scan_backend = {
+    .name = "scanout-test", .init = scan_fake_init, .run = scan_fake_loop, .wake = scan_fake_wake,
+    .open = scan_fake_open, .present_rgb = scan_fake_draw,
+};
+
+static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t marker = UINT64_C(0x123456789abcdef0);
+    uint64_t stack = c->r[RL_X64_RSP];
+    c->r[RL_X64_RDI] = 0xff;
+    c->r[RL_X64_RSI] = 0;
+    c->r[RL_X64_RDX] = 0;
+    c->r[RL_X64_RCX] = 0;
+    CALL_SLOT(SLOT_VIDEO_OPEN, CODE + 0x710, CODE + 0x700);
+    uint64_t handle = c->r[RL_X64_RAX];
+    c->r[RL_X64_RDI] = SCAN_ATTR;
+    c->r[RL_X64_RSI] = UINT64_C(0x8000000022000000);
+    c->r[RL_X64_RDX] = 0;
+    c->r[RL_X64_RCX] = SCAN_W;
+    c->r[RL_X64_R8] = SCAN_H;
+    c->r[RL_X64_R9] = 0;
+    c->r[RL_X64_RSP] = stack - 24;
+    rl_st64(mem, stack - 24, 0);
+    rl_st64(mem, stack - 16, 0);
+    for (unsigned i = 0; i < 96; ++i)
+        rl_st8(mem, SCAN_ATTR + i, 0x5a);
+    CALL_SLOT(SLOT_VIDEO_ATTR, CODE + 0x720, CODE + 0x710);
+    if (rl_ld32(mem, SCAN_ATTR + 4) != 0 || rl_ld32(mem, SCAN_ATTR + 12) != SCAN_W ||
+        rl_ld32(mem, SCAN_ATTR + 16) != SCAN_H || rl_ld64(mem, SCAN_ATTR + 32) != UINT64_C(0x8000000022000000))
+        return rl_guest_fatal(c, "test", "buffer attribute fields are misplaced");
+    for (unsigned i = 80; i < 96; ++i)
+        if (rl_ld8(mem, SCAN_ATTR + i) != 0x5a)
+            return rl_guest_fatal(c, "test", "buffer attribute overwrote its 80-byte record");
+    c->r[RL_X64_RDI] = handle;
+    c->r[RL_X64_RSI] = 0;
+    c->r[RL_X64_RDX] = 2;
+    c->r[RL_X64_RCX] = SCAN_DESC;
+    c->r[RL_X64_R8] = 1;
+    c->r[RL_X64_R9] = SCAN_ATTR;
+    rl_st64(mem, SCAN_DESC, SCAN_BASE);
+    CALL_SLOT(SLOT_VIDEO_BUFFERS, CODE + 0x730, CODE + 0x720);
+    c->r[RL_X64_RSP] = stack;
+    if (c->r[RL_X64_RAX] != 0)
+        return rl_guest_fatal(c, "test", "sceVideoOutRegisterBuffers2 failed");
+    for (uint32_t y = 0; y < SCAN_H; ++y)
+        for (uint32_t x = 0; x < SCAN_W; ++x)
+            rl_st32(mem, scan_reference_address(x, y), scan_color(x, y));
+    c->r[RL_X64_RDI] = handle;
+    c->r[RL_X64_RSI] = 2;
+    c->r[RL_X64_RDX] = 1;
+    c->r[RL_X64_RCX] = marker;
+    CALL_SLOT(SLOT_VIDEO_FLIP, CODE + 0x740, CODE + 0x730);
+    if (c->r[RL_X64_RAX] != 0)
+        return rl_guest_fatal(c, "test", "sceVideoOutSubmitFlip failed");
+    for (unsigned i = 0; i < 4; ++i) {
+        c->r[RL_X64_RDI] = handle;
+        CALL_SLOT(SLOT_VIDEO_VBLANK, CODE + 0x750, CODE + 0x740);
+        if (c->r[RL_X64_RAX] != 0)
+            return rl_guest_fatal(c, "test", "sceVideoOutWaitVblank failed");
+    }
+    for (unsigned i = 0; i < 128; ++i)
+        rl_st8(mem, SCAN_STATUS + i, 0x7d);
+    c->r[RL_X64_RDI] = handle;
+    c->r[RL_X64_RSI] = SCAN_STATUS;
+    CALL_SLOT(SLOT_VIDEO_STATUS, CODE + 0x760, CODE + 0x750);
+    bool shown = c->r[RL_X64_RAX] == 0 && rl_ld64(mem, SCAN_STATUS) == 1 &&
+                 rl_ld64(mem, SCAN_STATUS + 24) == marker && rl_ld32(mem, SCAN_STATUS + 52) == 0 &&
+                 rl_ld32(mem, SCAN_STATUS + 56) == 2;
+    for (unsigned i = 64; i < 128; ++i)
+        if (rl_ld8(mem, SCAN_STATUS + i) != 0x7d)
+            return rl_guest_fatal(c, "test", "flip status overwrote its 64-byte record");
+    if (scan_close_after) {
+        if (scan_close_after == 2 && shown) {
+            c->r[RL_X64_RDI] = handle;
+            c->r[RL_X64_RSI] = 2;
+            c->r[RL_X64_RDX] = 1;
+            c->r[RL_X64_RCX] = marker;
+            CALL_SLOT(SLOT_VIDEO_FLIP, CODE + 0x780, CODE + 0x760);
+        } else if (scan_close_after == 1 && shown) {
+            __atomic_store_n(&scan_idle, true, __ATOMIC_RELEASE);
+        }
+        for (unsigned i = 0; i < 16; ++i) {
+            c->r[RL_X64_RDI] = handle;
+            CALL_SLOT(SLOT_VIDEO_VBLANK, CODE + 0x790, CODE + 0x780);
+        }
+    }
+    if (scan_capture && shown) {
+        uint32_t w = 0, h = 0;
+        uint8_t *picture = rl_present_last_picture(3000, &w, &h);
+        shown = picture && w == SCAN_W && h == SCAN_H;
+        free(picture);
+    }
+    if (scan_default_aa && rl_setting_enum("picture.aa") != (uint32_t)rl_setting_choice("picture.aa", "cmaa2"))
+        shown = false;
+    c->r[RL_X64_RDI] = shown ? 39 : 40;
+    CALL_SLOT(SLOT_EXIT, CODE + 0x770, CODE + 0x760);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
 static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
     { CODE + 0x400, 0x20, 0, gpu_entry },
     { CODE + 0x500, 0x30, 0, submit_fn },
     { CODE + 0x600, 0x50, 0, video_open_fn },
+    { CODE + 0x700, 0x80, 0, video_scanout_fn },
 };
 
 static rl_unit g_unit;
@@ -509,6 +686,129 @@ TEST(orbis_ps5_video_open_can_close_and_reopen_primary_output)
     p.gfx10 = true;
     imports[0].library = "libSceUnknown";
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "orbis-nid"));
+}
+
+typedef struct scan_run {
+    const rl_orbis_program *program;
+    const char *capture;
+    bool default_aa;
+    unsigned close_after;
+} scan_run;
+
+static int run_scanout(void *arg)
+{
+    const scan_run *r = arg;
+    rl_settings_declare_runtime();
+    scan_close_after = r->close_after;
+    if (r->close_after) {
+        unsetenv(RL_WINDOW_ENV);
+        rl_window_set_backend(&scan_backend);
+    }
+    const char *mode = r->close_after ? "auto" : r->capture || r->default_aa ? "offscreen" : "headless";
+    if (rl_settings_set("video", mode) != RL_SETTING_OK)
+        return 41;
+    if (r->capture && (rl_settings_set("picture.filter", "integer") != RL_SETTING_OK ||
+                       rl_settings_set("picture.aa", "off") != RL_SETTING_OK ||
+                       rl_settings_set("picture.upscaler", "off") != RL_SETTING_OK ||
+                       rl_settings_set("present.capture", r->capture) != RL_SETTING_OK))
+        return 42;
+    scan_capture = r->capture != NULL || r->default_aa;
+    scan_default_aa = r->default_aa;
+    return rl_orbis_run(r->program);
+}
+
+static void check_video_scanout(const char *capture, bool default_aa, unsigned close_after)
+{
+    rl_orbis_segment segs[3];
+    fill_segments(segs);
+    segs[2] = (rl_orbis_segment){ SCAN_BASE, SCAN_LENGTH, NULL, 0, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE };
+    const rl_orbis_import imports[] = {
+        { SLOT_VIDEO_OPEN, UINT64_C(0x529dfa3d393af3b1), "libSceVideoOut", "libSceVideoOut" },
+        { SLOT_VIDEO_ATTR, UINT64_C(0x3e34b9b804b0715f), "libSceVideoOut", "libSceVideoOut" },
+        { SLOT_VIDEO_BUFFERS, UINT64_C(0xaca054b6046bb5b9), "libSceVideoOut", "libSceVideoOut" },
+        { SLOT_VIDEO_FLIP, UINT64_C(0x538e8dc0e889a72b), "libSceVideoOut", "libSceVideoOut" },
+        { SLOT_VIDEO_STATUS, UINT64_C(0x49b537770a7cd254), "libSceVideoOut", "libSceVideoOut" },
+        { SLOT_VIDEO_VBLANK, UINT64_C(0x8fa45a01495a2efd), "libSceVideoOut", "libSceVideoOut" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+    p.entry = CODE + 0x700;
+    p.segment_count = sizeof segs / sizeof segs[0];
+    p.gfx10 = true;
+    scan_run run = { &p, capture, default_aa, close_after };
+    char out[8192];
+    int status = in_child(run_scanout, &run, out, sizeof out);
+    if (close_after) {
+        if (status != 0)
+            fprintf(stderr, "%s", out);
+        CHECK(strstr(out, "fake window requested close") != NULL);
+        CHECK(strstr(out, "stop report") == NULL);
+        CHECK_EQ(status, 0);
+        return;
+    }
+    if (status != 39 || capture)
+        fprintf(stderr, "%s", out);
+    CHECK_EQ(status, 39);
+    if (!capture)
+        return;
+    char path[4096];
+    int len = snprintf(path, sizeof path, "%s/present-000001-d000001.png", capture);
+    CHECK(len > 0 && (size_t)len < sizeof path);
+    FILE *file = fopen(path, "rb");
+    CHECK(file != NULL);
+    const size_t limit = SCAN_W * SCAN_H * 4u;
+    uint8_t *png = malloc(limit);
+    if (!png)
+        fclose(file);
+    CHECK(png != NULL);
+    size_t size = fread(png, 1, limit, file);
+    bool complete = !ferror(file) && feof(file);
+    fclose(file);
+    uint32_t w = 0, h = 0;
+    uint8_t *rgba = complete ? rl_png_read_rgba(png, size, &w, &h) : NULL;
+    free(png);
+    CHECK(rgba != NULL);
+    size_t bad = 0;
+    if (w == SCAN_W && h == SCAN_H) {
+        for (uint32_t y = 0; y < h; ++y)
+            for (uint32_t x = 0; x < w; ++x) {
+                uint32_t u = scan_color(x, y);
+                const uint8_t *pixel = rgba + ((size_t)y * w + x) * 4u;
+                if (pixel[0] != (uint8_t)u || pixel[1] != (uint8_t)(u >> 8) || pixel[2] != (uint8_t)(u >> 16))
+                    ++bad;
+            }
+    }
+    free(rgba);
+    CHECK_EQ(w, SCAN_W);
+    CHECK_EQ(h, SCAN_H);
+    printf("PS5 VideoOut capture: %ux%u, %zu RGB pixel mismatches\n", w, h, bad);
+    CHECK_EQ(bad, 0);
+}
+
+TEST(orbis_ps5_video_scanout_retires_the_guest_flip_headless)
+{
+    check_video_scanout(NULL, false, 0);
+}
+
+TEST(orbis_ps5_video_closes_without_another_flip)
+{
+    check_video_scanout(NULL, false, 1);
+}
+
+TEST(orbis_ps5_video_closes_during_a_flip)
+{
+    check_video_scanout(NULL, false, 2);
+}
+
+TEST(orbis_ps5_video_scanout_matches_every_gpu_pixel)
+{
+    const char *capture = getenv("RELIFT_TEST_ORBIS_SCANOUT_DIR");
+    if (!capture || !*capture) {
+        t_skip("set RELIFT_TEST_ORBIS_SCANOUT_DIR to an empty absolute capture directory and select a Vulkan device");
+        return;
+    }
+    check_video_scanout(capture, false, 0);
+    check_video_scanout(NULL, true, 0);
 }
 
 TEST(orbis_only_gfx10_registers_compute_before_guest_entry)

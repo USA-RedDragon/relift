@@ -2,17 +2,186 @@
 #include "orbis_int.h"
 #include "videoout.h"
 
+#include <relift/frame.h>
+#include <relift/pacing.h>
+#include <relift/ports.h>
+#include <relift/window.h>
+
 #include <inttypes.h>
+#include <stdlib.h>
+
+#define PIXEL_RGBA8 UINT64_C(0x8000000022000000)
+#define VBLANK_NS_NUM UINT64_C(1001000000000)
+#define VBLANK_NS_DEN 60000u
+
+enum { PRIMARY_HANDLE = 1, SYSTEM_USER = 0xff, ATTR_BYTES = 80, DESC_BYTES = 32, MAX_BUFFERS = 16 };
+enum { TILE_WIDTH = 512, TILE_HEIGHT = 128, TILE_WORDS = TILE_WIDTH * TILE_HEIGHT };
+
+typedef struct video_buffer {
+    uint64_t addr;
+    size_t bytes;
+    uint32_t width, height;
+} video_buffer;
 
 static pthread_mutex_t port_lock = PTHREAD_MUTEX_INITIALIZER;
-static bool port_open;
+static pthread_cond_t port_change = PTHREAD_COND_INITIALIZER;
+static struct {
+    pthread_t worker;
+    bool started, shutdown, open, pending, registered;
+    uint64_t generation, opened_ns, vblank, count, marker, pending_marker;
+    uint32_t pending_index, current_index;
+    const char *title;
+    video_buffer buffers[MAX_BUFFERS];
+} port;
 
-enum { PRIMARY_HANDLE = 1, SYSTEM_USER = 0xff };
+static uint32_t get32(const uint8_t *p)
+{
+    uint32_t n;
+    memcpy(&n, p, sizeof n);
+    return n;
+}
+
+static uint64_t get64(const uint8_t *p)
+{
+    uint64_t n;
+    memcpy(&n, p, sizeof n);
+    return n;
+}
+
+static void set32(uint8_t *p, uint32_t n) { memcpy(p, &n, sizeof n); }
+static void set64(uint8_t *p, uint64_t n) { memcpy(p, &n, sizeof n); }
+
+static void stack_pair(const rl_orbis_call *k, uint64_t pair[2], const char *name)
+{
+    uint64_t sp = k->c->r[RL_X64_RSP];
+    if (!sp || !rl_orbis_guest_accessible(sp, sizeof(uint64_t) * 2, RL_VM_R) || !rl_orbis_read(sp, pair, sizeof(uint64_t) * 2))
+        rl_orbis_stop("orbis-videoout", "%s: unreadable stack arguments", name);
+}
+
+static bool active_handle(uint64_t handle) { return port.open && (uint32_t)handle == PRIMARY_HANDLE; }
+
+static uint32_t tiled_word(uint32_t x, uint32_t y, uint32_t width)
+{
+    static const uint16_t x_bit[9] = { 1, 2, 32, 64, 2176, 512, 8448, 16384, 32768 };
+    static const uint16_t y_bit[7] = { 4, 8, 16, 1088, 128, 256, 4608 };
+    uint32_t in_tile = 0;
+    for (unsigned i = 0; i < sizeof x_bit / sizeof x_bit[0]; ++i)
+        if (x & (1u << i))
+            in_tile ^= x_bit[i];
+    for (unsigned i = 0; i < sizeof y_bit / sizeof y_bit[0]; ++i)
+        if (y & (1u << i))
+            in_tile ^= y_bit[i];
+    return (y / TILE_HEIGHT) * TILE_HEIGHT * width + (x / TILE_WIDTH) * TILE_WORDS + in_tile;
+}
+
+static bool request_window_close(rl_window *win)
+{
+    if (!win || !__atomic_exchange_n(&win->close_requested, false, __ATOMIC_ACQ_REL))
+        return false;
+    rl_window_emit(win, RL_WINDOW_CLOSE);
+    return true;
+}
+
+static void present_buffer(const video_buffer *b, const char *title, rl_window **win)
+{
+    const rl_window_backend *backend = rl_window_backend_current();
+    if (!backend) {
+        rl_frame_presented();
+        return;
+    }
+    uint8_t *tiled = malloc(b->bytes), *rgb = malloc((size_t)b->width * b->height * 3u);
+    if (!tiled || !rgb || !b->addr || !rl_orbis_guest_accessible(b->addr, b->bytes, RL_VM_R) || !rl_orbis_read(b->addr, tiled, b->bytes))
+        rl_orbis_stop("orbis-videoout", "scanout: cannot read registered buffer");
+    for (uint32_t y = 0; y < b->height; ++y)
+        for (uint32_t x = 0; x < b->width; ++x)
+            memcpy(rgb + ((size_t)y * b->width + x) * 3u, tiled + (size_t)tiled_word(x, y, b->width) * 4u, 3);
+    if (!*win && backend->open)
+        *win = backend->open(title && *title ? title : "relift", b->width, b->height);
+    if (!request_window_close(*win)) {
+        bool shown = *win && rl_window_present_rgb(*win, rgb, b->width, b->height);
+        if (!request_window_close(*win)) {
+            if (!shown)
+                rl_orbis_stop("orbis-videoout", "scanout: host presentation unavailable");
+            rl_frame_presented();
+        }
+    }
+    free(rgb);
+    free(tiled);
+}
+
+static void *video_clock(void *unused)
+{
+    (void)unused;
+    rl_window *win = NULL;
+    uint64_t input_frame = 0;
+    pthread_mutex_lock(&port_lock);
+    while (!port.shutdown) {
+        if (!port.open) {
+            if (!win) {
+                pthread_cond_wait(&port_change, &port_lock);
+            } else {
+                pthread_mutex_unlock(&port_lock);
+                request_window_close(win);
+                rl_sleep_ns(VBLANK_NS_NUM / VBLANK_NS_DEN);
+                pthread_mutex_lock(&port_lock);
+            }
+            continue;
+        }
+        uint64_t when = port.opened_ns + rl_pacing_period_elapsed_ns(port.vblank + 1, VBLANK_NS_NUM, VBLANK_NS_DEN);
+        uint64_t now = rl_clock_ns();
+        if (now < when) {
+            pthread_mutex_unlock(&port_lock);
+            rl_sleep_ns(when - now);
+            pthread_mutex_lock(&port_lock);
+            continue;
+        }
+        uint64_t generation = port.generation;
+        uint64_t next = rl_pacing_period_index_ns(now - port.opened_ns, VBLANK_NS_NUM, VBLANK_NS_DEN);
+        input_frame += next - port.vblank;
+        bool pending = port.pending;
+        uint32_t index = port.pending_index;
+        uint64_t marker = port.pending_marker;
+        video_buffer buffer = port.buffers[index];
+        const char *title = port.title;
+        pthread_mutex_unlock(&port_lock);
+        rl_ports_script_frame(input_frame);
+        if (!request_window_close(win) && pending)
+            present_buffer(&buffer, title, &win);
+        pthread_mutex_lock(&port_lock);
+        if (port.open && port.generation == generation) {
+            port.vblank = next;
+            if (pending) {
+                port.pending = false;
+                port.marker = marker;
+                port.current_index = index;
+                ++port.count;
+            }
+            pthread_cond_broadcast(&port_change);
+        }
+    }
+    pthread_mutex_unlock(&port_lock);
+    rl_window_close_display(win);
+    return NULL;
+}
+
+void rl_orbis_videoout_title(const char *title)
+{
+    pthread_mutex_lock(&port_lock);
+    port.title = title;
+    pthread_mutex_unlock(&port_lock);
+}
 
 void rl_orbis_videoout_reset(void)
 {
     pthread_mutex_lock(&port_lock);
-    port_open = false;
+    port.open = false;
+    port.shutdown = true;
+    pthread_cond_broadcast(&port_change);
+    pthread_mutex_unlock(&port_lock);
+    if (port.started)
+        pthread_join(port.worker, NULL);
+    pthread_mutex_lock(&port_lock);
+    memset(&port, 0, sizeof port);
     pthread_mutex_unlock(&port_lock);
 }
 
@@ -23,24 +192,144 @@ uint64_t h_sceVideoOutOpen(rl_orbis_call *k)
         rl_orbis_stop("orbis-videoout", "sceVideoOutOpen: unsupported user %#x, bus %#x, index %u or parameter %#" PRIx64,
                       user, bus, index, k->a[3]);
     pthread_mutex_lock(&port_lock);
-    if (port_open) {
+    if (port.open || port.shutdown) {
         pthread_mutex_unlock(&port_lock);
-        rl_orbis_stop("orbis-videoout", "sceVideoOutOpen: primary bus is already open");
+        rl_orbis_stop("orbis-videoout", "sceVideoOutOpen: primary bus cannot be opened");
     }
-    port_open = true;
+    if (!port.started && pthread_create(&port.worker, NULL, video_clock, NULL) != 0) {
+        pthread_mutex_unlock(&port_lock);
+        rl_orbis_stop("orbis-videoout", "sceVideoOutOpen: cannot start vblank clock");
+    }
+    port.started = true;
+    port.open = true;
+    port.pending = false;
+    port.registered = false;
+    port.opened_ns = rl_clock_ns();
+    port.count = port.vblank = 0;
+    port.marker = UINT64_MAX;
+    port.current_index = UINT32_MAX;
+    ++port.generation;
+    memset(port.buffers, 0, sizeof port.buffers);
+    pthread_cond_broadcast(&port_change);
     pthread_mutex_unlock(&port_lock);
     return PRIMARY_HANDLE;
 }
 
 uint64_t h_sceVideoOutClose(rl_orbis_call *k)
 {
-    uint32_t handle = (uint32_t)k->a[0];
     pthread_mutex_lock(&port_lock);
-    if (!port_open || handle != PRIMARY_HANDLE) {
+    if (!active_handle(k->a[0])) {
         pthread_mutex_unlock(&port_lock);
-        rl_orbis_stop("orbis-videoout", "sceVideoOutClose: invalid handle %#x", handle);
+        rl_orbis_stop("orbis-videoout", "sceVideoOutClose: invalid handle %#x", (uint32_t)k->a[0]);
     }
-    port_open = false;
+    port.open = false;
+    pthread_cond_broadcast(&port_change);
     pthread_mutex_unlock(&port_lock);
+    return 0;
+}
+
+uint64_t h_sceVideoOutSetBufferAttribute2(rl_orbis_call *k)
+{
+    uint64_t stack[2];
+    stack_pair(k, stack, "sceVideoOutSetBufferAttribute2");
+    uint8_t a[ATTR_BYTES] = { 0 };
+    set32(a + 4, (uint32_t)k->a[2]);
+    set32(a + 12, (uint32_t)k->a[3]);
+    set32(a + 16, (uint32_t)k->a[4]);
+    set64(a + 24, k->a[5]);
+    set64(a + 32, k->a[1]);
+    set64(a + 40, stack[1]);
+    set32(a + 48, (uint32_t)stack[0]);
+    if (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], sizeof a, RL_VM_W) || !rl_orbis_write(k->a[0], a, sizeof a))
+        rl_orbis_stop("orbis-videoout", "sceVideoOutSetBufferAttribute2: invalid output address");
+    return 0;
+}
+
+uint64_t h_sceVideoOutRegisterBuffers2(rl_orbis_call *k)
+{
+    uint64_t stack[2];
+    stack_pair(k, stack, "sceVideoOutRegisterBuffers2");
+    uint32_t set = (uint32_t)k->a[1], first = (uint32_t)k->a[2], count = (uint32_t)k->a[4];
+    if (set || (uint32_t)stack[0] || stack[1] || !count || first >= MAX_BUFFERS || count > MAX_BUFFERS - first)
+        rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: unsupported set, buffer range, category or option");
+    uint8_t a[ATTR_BYTES], d[DESC_BYTES * MAX_BUFFERS];
+    size_t size = (size_t)count * DESC_BYTES;
+    if (!k->a[5] || !rl_orbis_guest_accessible(k->a[5], sizeof a, RL_VM_R) || !rl_orbis_read(k->a[5], a, sizeof a) ||
+        !k->a[3] || !rl_orbis_guest_accessible(k->a[3], size, RL_VM_R) || !rl_orbis_read(k->a[3], d, size))
+        rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: unreadable attribute or descriptors");
+    uint32_t tiling = get32(a + 4), width = get32(a + 12), height = get32(a + 16);
+    uint64_t format = get64(a + 32);
+    if (tiling != 0 || format != PIXEL_RGBA8 || get64(a + 24) || get64(a + 40) || get32(a + 48) ||
+        get32(a + 8) || get32(a + 20))
+        rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: unsupported scanout layout %#x or format %#" PRIx64,
+                      tiling, format);
+    if ((width != 1920 || height != 1080) && (width != 3840 || height != 2160))
+        rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: unsupported scanout size %ux%u", width, height);
+    size_t words = (size_t)((height - 1) / TILE_HEIGHT) * TILE_HEIGHT * width +
+                   (size_t)((width - 1) / TILE_WIDTH + 1) * TILE_WORDS;
+    video_buffer buffers[MAX_BUFFERS];
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint8_t *p = d + (size_t)i * DESC_BYTES;
+        uint64_t addr = get64(p);
+        if (get64(p + 8) || get64(p + 16) || get64(p + 24) || !addr || !rl_orbis_guest_accessible(addr, words * 4u, RL_VM_R))
+            rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: invalid buffer descriptor %u", i);
+        buffers[i] = (video_buffer){ addr, words * 4u, width, height };
+    }
+    pthread_mutex_lock(&port_lock);
+    if (!active_handle(k->a[0]) || port.registered) {
+        pthread_mutex_unlock(&port_lock);
+        rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: closed port or already registered set");
+    }
+    memcpy(port.buffers + first, buffers, count * sizeof buffers[0]);
+    port.registered = true;
+    pthread_mutex_unlock(&port_lock);
+    return 0;
+}
+
+uint64_t h_sceVideoOutSubmitFlip(rl_orbis_call *k)
+{
+    uint32_t index = (uint32_t)k->a[1];
+    if ((uint32_t)k->a[2] != 1)
+        rl_orbis_stop("orbis-videoout", "sceVideoOutSubmitFlip: unsupported flip mode %u", (uint32_t)k->a[2]);
+    pthread_mutex_lock(&port_lock);
+    if (!active_handle(k->a[0]) || index >= MAX_BUFFERS || !port.buffers[index].addr || port.pending) {
+        pthread_mutex_unlock(&port_lock);
+        rl_orbis_stop("orbis-videoout", "sceVideoOutSubmitFlip: closed port, unregistered buffer or full flip queue");
+    }
+    port.pending = true;
+    port.pending_index = index;
+    port.pending_marker = k->a[3];
+    pthread_mutex_unlock(&port_lock);
+    return 0;
+}
+
+uint64_t h_sceVideoOutGetFlipStatus(rl_orbis_call *k)
+{
+    uint8_t status[64] = { 0 };
+    pthread_mutex_lock(&port_lock);
+    if (!active_handle(k->a[0])) {
+        pthread_mutex_unlock(&port_lock);
+        return 0x8029000bu;
+    }
+    set64(status, port.count);
+    set64(status + 24, port.marker);
+    set32(status + 52, port.pending ? 1u : 0u);
+    set32(status + 56, port.current_index);
+    pthread_mutex_unlock(&port_lock);
+    if (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], sizeof status, RL_VM_W) || !rl_orbis_write(k->a[1], status, sizeof status))
+        return 0x80290002u;
+    return 0;
+}
+
+uint64_t h_sceVideoOutWaitVblank(rl_orbis_call *k)
+{
+    pthread_mutex_lock(&port_lock);
+    uint64_t generation = port.generation, count = port.vblank;
+    while (active_handle(k->a[0]) && generation == port.generation && count == port.vblank)
+        pthread_cond_wait(&port_change, &port_lock);
+    bool open = active_handle(k->a[0]) && generation == port.generation;
+    pthread_mutex_unlock(&port_lock);
+    if (!open)
+        rl_orbis_stop("orbis-videoout", "sceVideoOutWaitVblank: port is closed");
     return 0;
 }

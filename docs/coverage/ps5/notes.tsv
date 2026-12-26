@@ -17,7 +17,7 @@ syscalls	partial	538 549	private FIFO objects only; priority, shared names and n
 input	partial	pad-open	one standard local user and port; other types and users are not modeled
 input	partial	pad-read-state	latest shared-input snapshot only; no physical touch coordinates, orientation fusion, device identity or extension data
 input	partial	connection	the virtual first pad stays connected across host hotplug; no host disconnects reported to the guest; guest monotonic sample time, not controller hardware time
-libraries	partial	libSceVideoOut	only opening and closing the primary PS5 output for the system user are handled; buffer registration, scanout, timing, events and alternate output modes are not implemented
 libraries	partial	libSceSystemService	GetStatus writes the native PS5 record for a foreground guest with no shell overlay or pending system events. Receiving live events, display and power settings, and system parameters are not implemented.
 libraries	partial	libSceCommonDialog	Implements process-local initialization and repeat-initialization error, not a shared shell dialogue service.
 libraries	partial	libSceImeDialog	Implements idle status, result validation, and idle termination. Opening text entry requires a window integration and stops instead of returning invented input.
+libraries	partial	libSceVideoOut	primary PS5 output for the system user, uncompressed RGBA8 tiled buffer registration and vsync flips work; other layouts, modes, events, flip-status timestamps and AGC flips are not implemented

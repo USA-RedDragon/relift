@@ -21,6 +21,7 @@ guests/ngp/NOTICE
 guests/ngp/NOTICE-machine
 guests/odyssey2/NOTICE
 guests/orbis/LICENSE-addrlib
+guests/orbis/NOTICE-videoout
 guests/pc98/NOTICE-neetan
 guests/pce/NOTICE
 guests/sms/NOTICE

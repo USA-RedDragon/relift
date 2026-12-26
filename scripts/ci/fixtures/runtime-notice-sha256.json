@@ -5,6 +5,9 @@
     "relift/src/runtime_link.rs": "d977298bb6147610e5984d5db85ddf284020d655a8713913f6982074f1dbdede"
   },
   "components": {
+    "SDL PS5 tiled scanout": {
+      "runtime/guests/orbis/NOTICE-videoout": "c3f32de33f0bf2da06675b52386d142af52ebcd40e3f4031652dfd9e96144a5e"
+    },
     "librashader and slang-shaders": {
       "relift/licenses/screen-shader-NOTICE": "a7c5ab2afd11a871e2c6fa374c88cc0b79b64544e46699f1abe29664d95ec6d7",
       "relift/licenses/slang-shaders-NOTICE": "01e18fc42fa9d1e944f5834add29e6d99e8c77ab4bbc8c07693985d10b6c72af"

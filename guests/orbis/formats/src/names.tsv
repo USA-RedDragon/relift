@@ -4523,7 +4523,12 @@ sceUserServiceGetLoginUserIdList	relift
 sceUserServiceInitialize	relift
 sceUserServiceTerminate	relift
 sceVideoOutClose	relift
+sceVideoOutGetFlipStatus	relift
 sceVideoOutOpen	relift
+sceVideoOutRegisterBuffers2	relift
+sceVideoOutSetBufferAttribute2	relift
+sceVideoOutSubmitFlip	relift
+sceVideoOutWaitVblank	relift
 sched_getaffinity	freebsd
 sched_setaffinity	freebsd
 sched_yield	relift

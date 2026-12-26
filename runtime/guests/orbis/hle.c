@@ -19,6 +19,7 @@
 #include "equeue.h"
 #include "compute.h"
 #include <relift/finish.h>
+#include <relift/window.h>
 #include "hle_handlers.h"
 #include "user_service.h"
 #include "videoout.h"
@@ -428,8 +429,11 @@ static int start(const rl_orbis_program *p)
     return 1;
 }
 
-int rl_orbis_run(const rl_orbis_program *p)
+static int run_program(void *arg)
 {
+    const rl_orbis_program *p = arg;
+    if (p->gfx10)
+        rl_orbis_videoout_title(p->name);
     int r = start(p);
     pthread_mutex_lock(&g_submit);
     g_agc = NULL;
@@ -442,4 +446,9 @@ int rl_orbis_run(const rl_orbis_program *p)
     rl_orbis_audio_out_reset();
     rl_orbis_dialogs_reset();
     return r;
+}
+
+int rl_orbis_run(const rl_orbis_program *p)
+{
+    return p->gfx10 ? rl_window_main(run_program, (void *)p) : run_program((void *)p);
 }

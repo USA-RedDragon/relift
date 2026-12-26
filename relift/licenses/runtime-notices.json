@@ -76,6 +76,7 @@
     {"name": "AMD GFX10 addrlib swizzle equations", "notice": "runtime/guests/orbis/LICENSE-addrlib", "group": "Other game notices", "license": "MIT"},
     {"name": "dav1d", "notice": "runtime/host/dav1d/NOTICE", "group": "Other game notices", "license": "BSD 2-Clause"},
     {"name": "AppImage type 2 runtime", "notice": "relift/licenses/type2-runtime-LICENSE", "group": "Other game notices", "license": "MIT and third-party terms"},
+    {"name": "SDL PS5 tiled scanout", "notice": "runtime/guests/orbis/NOTICE-videoout", "group": "Other game notices", "license": "Zlib", "links": [["SDL PS5 tile map source", "https://github.com/ps5-payload-dev/SDL/blob/ee4c47dc0d617b3bc8f35108f9956baf228a1322/src/video/ps5/SDL_ps5tilemap.c"]]},
     {"name": "libvpx-1.17.0", "notice": "relift/licenses/upstream/libvpx-LICENSE", "license": "See libvpx-LICENSE and libvpx-PATENTS", "also": ["relift/licenses/upstream/libvpx-PATENTS"]},
     {"name": "opus-1.6.1", "notice": "relift/licenses/upstream/opus-COPYING", "license": "See opus-COPYING"},
     {"name": "RmlUi-6.3", "notice": "relift/licenses/upstream/RmlUi-LICENSE", "license": "MIT"},
