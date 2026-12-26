@@ -1,6 +1,7 @@
 //! Decoding: the A32 and Thumb clause tables of sail-arm and an overlay per
 //! profile (ARMv4T `armv4t.sail`, ARMv5TE `armv5te.sail`, ARMv6K
-//! `armv6k.sail`, ARMv3 `armv3.sail`), in the Sail
+//! `armv6k.sail`, ARMv3 `armv3.sail`, ARMv7 `armv7.sail`, XScale
+//! `xscale.sail`), in the Sail
 //! decoder's order, generated into `decode/generated.rs`.
 //! A word goes to the first clause whose fixed bits match; a clause outside
 //! the profile (or no clause) makes it undefined. The condition field of an
@@ -25,6 +26,8 @@ pub enum Profile {
     V3,
     /// ARMv7-A: the Cortex-A9 in user mode, with VFPv3-D32.
     V7,
+    /// XScale: ARMv5TE with the XScale DSP accumulator and iWMMXt (PXA2xx/PXA27x)
+    Xscale,
 }
 
 type Table = &'static [(u32, u32, Option<Encoding>, &'static str)];
@@ -110,6 +113,19 @@ static V7: Groups = Groups {
     forms: generated::V7_FORMS,
 };
 
+static XSCALE: Groups = Groups {
+    data_pro_misc: generated::XSCALE_A32_DATAPROMISC,
+    load_store_imm_lit: generated::XSCALE_A32_LOADSTOREIMMLIT,
+    load_store_reg: generated::XSCALE_A32_LOADSTOREREG,
+    media: generated::XSCALE_A32_MEDIA,
+    branch_block: generated::XSCALE_A32_BRANCHBLOCK,
+    sys_asimd_fp: generated::XSCALE_A32_SYSASIMDFP,
+    unconditional: Some(generated::XSCALE_A32_UNCONDITIONAL),
+    t16: generated::XSCALE_T16,
+    t32: None,
+    forms: generated::XSCALE_FORMS,
+};
+
 fn groups(p: Profile) -> &'static Groups {
     match p {
         Profile::V4t => &V4T,
@@ -117,6 +133,7 @@ fn groups(p: Profile) -> &'static Groups {
         Profile::V6k => &V6K,
         Profile::V3 => &V3,
         Profile::V7 => &V7,
+        Profile::Xscale => &XSCALE,
     }
 }
 

@@ -88,8 +88,61 @@ pub fn regs_v6k() -> RegFile {
 pub fn regs_for(profile: crate::decode::Profile) -> RegFile {
     match profile {
         crate::decode::Profile::V6k | crate::decode::Profile::V7 => regs_v6k(),
-        _ => regs(),
+        crate::decode::Profile::Xscale => regs_xscale(),
+        crate::decode::Profile::V4t | crate::decode::Profile::V5te | crate::decode::Profile::V3 => {
+            regs()
+        }
     }
+}
+
+/// The XScale register file, the PXA27x one: [`regs`] (the same slots at
+/// the same indices), then the iWMMXt data registers `wr0` to `wr15` (64
+/// bits) and the control registers `wcon`, `wcssf`, `wcasf` and `wcgr0` to
+/// `wcgr3`. wCID is a constant and has no slot. The XScale DSP accumulator
+/// acc0 is `wr0`, as on the PXA27x, where MIA, MIAPH, MIAxy, MAR and MRA
+/// are the encodings of TMIA, TMIAPH, TMIAxy, TMCRR and TMRRC with wR0;
+/// the PXA25x's separate 40-bit acc0 is not modelled. There are no VFP
+/// slots.
+pub fn regs_xscale() -> RegFile {
+    RegFile::new("xscale", &XSCALE_DECLS)
+}
+
+const fn xscale_decls() -> [RegDecl; 74] {
+    const W: [&str; 16] = [
+        "wr0", "wr1", "wr2", "wr3", "wr4", "wr5", "wr6", "wr7", "wr8", "wr9", "wr10", "wr11",
+        "wr12", "wr13", "wr14", "wr15",
+    ];
+    const C: [&str; 7] = ["wcon", "wcssf", "wcasf", "wcgr0", "wcgr1", "wcgr2", "wcgr3"];
+    let mut out = [decl("wcon", Width::W32); 74];
+    let mut i = 0;
+    while i < 51 {
+        out[i] = DECLS[i];
+        i += 1;
+    }
+    while i < 67 {
+        out[i] = decl(W[i - 51], Width::W64);
+        i += 1;
+    }
+    while i < 74 {
+        out[i] = decl(C[i - 67], Width::W32);
+        i += 1;
+    }
+    out
+}
+
+static XSCALE_DECLS: [RegDecl; 74] = xscale_decls();
+
+/// iWMMXt data register `wR[n]` (0 to 15) of the XScale file.
+pub fn wr(n: u32) -> Reg {
+    assert!(n < 16, "wr{n} is not a slot");
+    Reg(51 + n as u16)
+}
+
+/// iWMMXt control register slot `n` of the XScale file: 0 wCon, 1 wCSSF,
+/// 2 wCASF, 3 to 6 wCGR0 to wCGR3.
+pub fn wc(n: u32) -> Reg {
+    assert!(n < 7, "wc slot {n} does not exist");
+    Reg(67 + n as u16)
 }
 
 const fn v6k_decls() -> [RegDecl; 85] {

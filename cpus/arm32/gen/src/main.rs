@@ -1,5 +1,5 @@
 //! `relift-cpu-arm32-gen`: generates the decode tables and lifting
-//! templates of the ARMv3, ARMv4T, ARMv5TE, ARMv6K and ARMv7 profiles from
+//! templates of the ARMv3, ARMv4T, ARMv5TE, ARMv6K, ARMv7 and XScale profiles from
 //! sail-arm's AArch32 model plus one overlay per profile, with the shared Sail
 //! frontend (`relift-sail`).
 //!
@@ -308,6 +308,7 @@ fn configure(e: &Enc) {
             reg_shift: !e.thumb && e.name.contains("_rr_"),
             v6: PROFILE.with(|p| matches!(p.borrow().as_str(), "v6k" | "v7")),
             v7: PROFILE.with(|p| t32::has_t32(&p.borrow())),
+            xs: PROFILE.with(|p| p.borrow().as_str() == "xscale"),
         }
     });
 }
@@ -353,6 +354,9 @@ fn profile_of(overlay: &str) -> String {
 }
 
 fn profile_title(p: &str) -> String {
+    if p == "xscale" {
+        return "XScale".into();
+    }
     format!("ARM{}", p.to_uppercase().replacen('V', "v", 1))
 }
 

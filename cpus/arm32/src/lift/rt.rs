@@ -218,10 +218,24 @@ impl St {
             bus: Vec::new(),
             force_n: false,
             sync: false,
-            v5: matches!(profile, Profile::V5te | Profile::V6k | Profile::V7),
-            v6: matches!(profile, Profile::V6k | Profile::V7),
-            t_bit: profile != Profile::V3,
-            v7: profile == Profile::V7,
+            v5: match profile {
+                Profile::V5te | Profile::V6k | Profile::V7 | Profile::Xscale => true,
+                Profile::V4t | Profile::V3 => false,
+            },
+            v6: match profile {
+                Profile::V6k | Profile::V7 => true,
+                Profile::V4t | Profile::V5te | Profile::V3 | Profile::Xscale => false,
+            },
+            t_bit: match profile {
+                Profile::V3 => false,
+                Profile::V4t | Profile::V5te | Profile::V6k | Profile::V7 | Profile::Xscale => true,
+            },
+            v7: match profile {
+                Profile::V7 => true,
+                Profile::V4t | Profile::V5te | Profile::V6k | Profile::V3 | Profile::Xscale => {
+                    false
+                }
+            },
             vec: VecMode::SCALAR,
             vec_used: false,
             vec_bad: false,
@@ -891,6 +905,40 @@ impl St {
         r
     }
 
+    /// iWMMXt data register `wR[n]` (XScale; past wR15 as
+    /// [`St::s_read`]).
+    pub fn wr_read(&mut self, b: &mut Builder, n: u32) -> Value {
+        if n >= 16 {
+            return b.konst(Width::W64, 0);
+        }
+        self.get(b, regs::wr(n))
+    }
+
+    /// Writes `wR[n]`.
+    pub fn wr_set(&mut self, b: &mut Builder, n: u32, v: Value, g: Option<Value>) {
+        if n < 16 {
+            self.set(b, regs::wr(n), v, g);
+        }
+    }
+
+    /// iWMMXt control register `n` by its architected number: 0 wCID (the
+    /// PXA27x's constant, [`WCID`]), 1 wCon, 2 wCSSF, 3 wCASF, 8 to 11
+    /// wCGR0 to wCGR3; any other number reads as 0.
+    pub fn wc_read(&mut self, b: &mut Builder, n: u32) -> Value {
+        match wc_slot(n) {
+            Some(r) => self.get(b, r),
+            None if n == 0 => b.konst(Width::W32, u128::from(WCID)),
+            None => b.konst(Width::W32, 0),
+        }
+    }
+
+    /// Writes control register `n` (wCID and unnamed numbers ignore it).
+    pub fn wc_set(&mut self, b: &mut Builder, n: u32, v: Value, g: Option<Value>) {
+        if let Some(r) = wc_slot(n) {
+            self.set(b, r, v, g);
+        }
+    }
+
     /// Ends the block at a sync point after the instruction.
     pub fn sync(&mut self) {
         self.sync = true;
@@ -1196,6 +1244,20 @@ impl St {
             },
         };
         (exit, bus)
+    }
+}
+
+/// wCID of the PXA27x's iWMMXt coprocessor, as `qemu-arm -cpu pxa270`
+/// (QEMU 8.2.10) reads it; no Intel document was at hand to confirm it.
+pub const WCID: u32 = 0x6905_1051;
+
+fn wc_slot(n: u32) -> Option<Reg> {
+    match n {
+        1 => Some(regs::wc(0)),
+        2 => Some(regs::wc(1)),
+        3 => Some(regs::wc(2)),
+        8..=11 => Some(regs::wc(n - 5)),
+        _ => None,
     }
 }
 

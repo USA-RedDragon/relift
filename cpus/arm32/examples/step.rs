@@ -21,6 +21,8 @@
 //! ones: a Thumb instruction is the first halfword in the low half and the
 //! second in the high half, and the third field is an IT instruction (0 for
 //! none) that runs at the address before it and sets its IT state.
+//! `--xscale` lifts with the XScale ones (74 slots: the ARMv4T ones, wR0
+//! to wR15, wCon, wCSSF, wCASF and wCGR0 to wCGR3).
 
 use std::cell::RefCell;
 use std::io::{BufRead, Write};
@@ -161,7 +163,10 @@ fn step(
     st: &mut State,
     mem: &RefCell<Mem>,
 ) -> Result<u32, String> {
-    let vec = if matches!(p, Profile::V6k | Profile::V7) {
+    let vec = if match p {
+        Profile::V6k | Profile::V7 => true,
+        Profile::V4t | Profile::V5te | Profile::V3 | Profile::Xscale => false,
+    } {
         let ctrl = st.regs[regs::FPSCR_CTRL.index()] as u32;
         VecMode::of(ctrl).ok_or("reserved FPSCR.STRIDE")?
     } else {
@@ -231,7 +236,9 @@ fn line(p: Profile, l: &str) -> Result<String, String> {
 }
 
 fn main() {
-    let p = if std::env::args().any(|a| a == "--v7") {
+    let p = if std::env::args().any(|a| a == "--xscale") {
+        Profile::Xscale
+    } else if std::env::args().any(|a| a == "--v7") {
         Profile::V7
     } else if std::env::args().any(|a| a == "--v6k") {
         Profile::V6k

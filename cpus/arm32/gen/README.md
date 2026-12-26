@@ -1,10 +1,11 @@
-# ARMv3, ARMv4T, ARMv5TE, ARMv6K and ARMv7 lifting templates from Sail
+# ARMv3, ARMv4T, ARMv5TE, ARMv6K, ARMv7 and XScale lifting templates from Sail
 
 `src/decode/generated.rs` (the decode tables of every profile, one
 `Encoding` for all) and `src/lift/generated/a32.rs` and `t16.rs` (ARMv4T),
 `a32_v5te.rs` and `t16_v5te.rs` (ARMv5TE), `a32_v6k.rs` and `t16_v6k.rs`
 (ARMv6K), `a32_v3.rs` (ARMv3, which has no Thumb state) and `a32_v7.rs`,
-`t16_v7.rs` and `t32_v7.rs` (ARMv7), one Rust
+`t16_v7.rs` and `t32_v7.rs` (ARMv7), `a32_xscale.rs` and `t16_xscale.rs`
+(XScale), one Rust
 function per
 encoding, are generated from the AArch32 part of the Sail model of the Arm
 architecture (sail-arm, BSD-3-Clause-Clear, see `NOTICE-sail-arm`) plus the
@@ -127,6 +128,22 @@ them) an unrecoverable state, which lifted code does not model: it keeps
 the ARMv4T run-time mode rules. The other rules (R15 reads, the LDM and STM
 edge cases, unaligned loads, SWP) are the ARM7TDMI's of `armv4t.sail` and
 are not measured on an ARM60.
+
+`xscale.sail` is a delta overlay on `armv5te.sail` for the Intel PXA27x,
+its changes marked "xs:". `$relift profile xscale` keeps the ARMv5TE rules
+and adds Intel Wireless MMX technology (iWMMXt) on coprocessors 0 and 1:
+the data processing, transfer and load/store encodings as decode clauses
+ahead of the model's coprocessor clauses (they fix the coprocessor field,
+so other coprocessors keep the MCR and MRC hooks), with the wR0 to wR15
+and control registers as cut functions (`__xs_WR`, `__xs_WRSet`,
+`__xs_WC`, `__xs_WCSet`). The XScale DSP accumulator acc0 is wR0, as on
+the PXA27x: MIA, MIAPH, MIAxy, MAR and MRA are TMIA, TMIAPH, TMIAxy, TMCRR
+and TMRRC with wR0. Intel's Wireless MMX Developer Guide was not at hand:
+rules that the PXA27x manual, Arm's DUI 0204H and sail-arm leave open are
+the ones an unmodified QEMU 8.2.10 `qemu-arm -cpu pxa270` shows, marked
+[oracle]; where one of those sources fixes a rule and QEMU differs, the
+overlay follows the source, marked [qemu differs]. WLDR and WSTR come
+before the generic LDC and STC clauses of `armv5te.sail`.
 
 The functions in `src/cut.rs` are written by hand: register access in the
 current mode and the user bank, the PSRs (the mode is a run-time value; a

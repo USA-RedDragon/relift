@@ -323,7 +323,7 @@ enum Coproc {
 pub fn has_vfp(profile: Profile) -> bool {
     match profile {
         Profile::V6k | Profile::V7 => true,
-        Profile::V3 | Profile::V4t | Profile::V5te => false,
+        Profile::V3 | Profile::V4t | Profile::V5te | Profile::Xscale => false,
     }
 }
 

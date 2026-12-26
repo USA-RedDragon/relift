@@ -31,6 +31,9 @@
 //!   `__v5_CPRead`), MCRR and MRRC, and LDC and STC (`__v5_CPLoad` takes
 //!   the word an LDC loaded, `__v5_CPStore` gives the word an STC stores;
 //!   the template does the memory access). `ThisInstr` is the word.
+//! - WMMX (XScale): the iWMMXt data registers (`__xs_WR`, `__xs_WRSet`)
+//!   and control registers by architected number (`__xs_WC`,
+//!   `__xs_WCSet`; wCID reads as the PXA27x's constant).
 
 use std::rc::Rc;
 
@@ -54,6 +57,8 @@ pub struct Arm32 {
     pub v6: bool,
     /// The overlay is of the ARMv7 profile (Thumb-2 and the IT state).
     pub v7: bool,
+    /// The overlay is of the XScale profile (the iWMMXt registers).
+    pub xs: bool,
 }
 
 const ENV_NOOPS: &[&str] = &[
@@ -240,6 +245,8 @@ impl Stage for Arm32 {
         "st.s_read(",
         "st.d_read(",
         "st.fpscr(",
+        "st.wr_read(",
+        "st.wc_read(",
     ];
 
     fn merge_arms() -> bool {
@@ -255,6 +262,7 @@ impl Stage for Arm32 {
                 reg_shift: c.reg_shift,
                 v6: c.v6,
                 v7: c.v7,
+                xs: c.xs,
             };
         });
     }
@@ -330,6 +338,7 @@ fn cut(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<Option<V>> {
         "__v7_Barrier" if g.cpu.v6 => "CP",
         "__v7_InIT" | "__v7_LastInIT" | "__v7_IT" if g.cpu.v7 => "IT",
         "__v7_DIn" | "__v7_SetQC" if g.cpu.v7 => "VFP",
+        "__xs_WR" | "__xs_WRSet" | "__xs_WC" | "__xs_WCSet" if g.cpu.xs => "WMMX",
         "__v6_SRead" | "__v6_SSet" | "__v6_DRead" | "__v6_DSet" | "__v6_FPSCR"
         | "__v6_SetFPSCR" | "__v6_FPEXC" | "__v6_SetFPEXC" | "__v6_VecLen" | "__v6_VecReg"
         | "__v6_VecRegM"
@@ -692,6 +701,27 @@ fn cut(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<Option<V>> {
             V::Unit
         }
         "__v6_FPSCR" => g.dy(K::Bits(32), "st.fpscr(b)".to_string()),
+        "__xs_WR" => {
+            let n = reg_no(&a[0])?;
+            g.dy(K::Bits(64), format!("st.wr_read(b, {n})"))
+        }
+        "__xs_WC" => {
+            let n = reg_no(&a[0])?;
+            g.dy(K::Bits(32), format!("st.wc_read(b, {n})"))
+        }
+        "__xs_WRSet" | "__xs_WCSet" => {
+            let n = reg_no(&a[0])?;
+            let v = g.bitify(&a[1])?;
+            let x = g.dx(&v)?;
+            let gd = g.gd();
+            let f = if name == "__xs_WRSet" {
+                "wr_set"
+            } else {
+                "wc_set"
+            };
+            g.effect(format!("st.{f}(b, {n}, {x}, {gd});"));
+            V::Unit
+        }
         "__v6_SetFPSCR" | "__v6_SetFPEXC" => {
             let v = g.bitify(&a[0])?;
             let x = g.dx(&v)?;

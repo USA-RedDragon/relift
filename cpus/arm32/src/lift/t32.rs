@@ -94,7 +94,11 @@ pub fn lift_thumb(
     it: u8,
 ) -> Result<ThumbLifted, LiftError> {
     let h1 = word & 0xffff;
-    let wide = decode::is_t32(h1 as u16) && profile == Profile::V7;
+    let wide = decode::is_t32(h1 as u16)
+        && match profile {
+            Profile::V7 => true,
+            Profile::V4t | Profile::V5te | Profile::V6k | Profile::V3 | Profile::Xscale => false,
+        };
     let (w, enc) = if wide {
         let w = h1 << 16 | word >> 16;
         (w, decode::decode_t32_for(w, profile))

@@ -11,6 +11,7 @@ fn the_census_is_current() {
         ("armv5te", Profile::V5te),
         ("armv6k", Profile::V6k),
         ("armv3", Profile::V3),
+        ("xscale", Profile::Xscale),
     ] {
         let set: Vec<_> = forms_for(p).iter().map(|f| f.0).collect();
         let have = set.iter().filter(|e| has_template_for(**e, p)).count();
