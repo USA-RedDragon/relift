@@ -186,7 +186,10 @@ TEST(fchdir_takes_directories_and_chroot_needs_a_privilege_the_guest_lacks)
     CHECK_EQ(S1(c, NR_fchdir, dd), 0);
     char cwd[PATH_MAX];
     CHECK(getcwd(cwd, sizeof cwd) != NULL);
-    CHECK(strcmp(strrchr(cwd, '/'), "/dd") == 0);
+    for (char *s = cwd; *s; s++)
+        if (*s == '\\')
+            *s = '/';
+    CHECK(strrchr(cwd, '/') && strcmp(strrchr(cwd, '/'), "/dd") == 0);
     CHECK_EQ(chdir(".."), 0);
     CHECK_EQ(S1(c, NR_chroot, str(M, "nofile")), -L_ENOENT);
     CHECK_EQ(S1(c, NR_chroot, str(M, "f")), -L_ENOTDIR);
@@ -243,9 +246,11 @@ TEST(fallocate_allocates_punches_and_zeroes_with_the_kernels_errors)
     CHECK_EQ(S4(c, NR_fallocate, ro, 0, 0, 10), -L_EBADF);
     CHECK_EQ(S4(c, NR_fallocate, pp[1], 0, 0, 10), -L_ESPIPE);
     CHECK_EQ(S4(c, NR_fallocate, dd, 0, 0, 10), -L_EBADF);
+#if !defined(_WIN32)
     int s = socket(AF_UNIX, SOCK_STREAM, 0);
     int64_t gs = lx_fd_install(s, false);
     CHECK_EQ(S4(c, NR_fallocate, gs, 0, 0, 10), -L_ENODEV);
+#endif
     CHECK_EQ(S4(c, NR_fallocate, f, 0, 0x7ffffffffffff000ll, 0x2000), -L_EFBIG);
     CHECK_EQ(S4(c, NR_fallocate, 999, 0, 0, 10), -L_EBADF);
     CHECK_EQ(S4(c, NR_fallocate, f, 9, 0, 4096), -L_ENOTSUP);

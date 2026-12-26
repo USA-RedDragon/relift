@@ -165,12 +165,25 @@ TEST(x64_ownership_and_mode_calls_follow_the_kernel)
     CHECK(c != NULL);
     int64_t fd = S2(c, X64_creat, str(M, "f"), 0600);
     CHECK(fd >= 3);
+#if defined(_WIN32)
+    CHECK_EQ(S2(c, X64_symlink, M, str(M + 0x40, "s")), -L_EPERM);
+    CHECK_EQ(S2(c, X64_link, M, M + 0x40), 0);
+#else
     CHECK_EQ(S2(c, X64_symlink, M, str(M + 0x40, "s")), 0);
+#endif
     CHECK_EQ(S2(c, X64_fchmod, 999, 0600), -L_EBADF);
     CHECK_EQ(S2(c, X64_fchmod, fd, 0640), 0);
     struct stat hs;
     CHECK_EQ(stat("f", &hs), 0);
+#if defined(_WIN32)
+    CHECK(hs.st_mode & 0200);
+    CHECK_EQ(S2(c, X64_fchmod, fd, 0440), 0);
+    CHECK_EQ(stat("f", &hs), 0);
+    CHECK(!(hs.st_mode & 0200));
+    CHECK_EQ(S2(c, X64_fchmod, fd, 0640), 0);
+#else
     CHECK_EQ(hs.st_mode & 0777, 0640);
+#endif
     CHECK_EQ(S3(c, X64_chown, str(M + 0x80, "nofile"), NONE, NONE), -L_ENOENT);
     CHECK_EQ(S3(c, X64_chown, M, NONE, NONE), 0);
     CHECK_EQ(S3(c, X64_lchown, M + 0x40, NONE, NONE), 0);
@@ -187,6 +200,19 @@ TEST(x64_mknod_makes_fifos_and_files_and_refuses_devices_and_unknown_types)
     T_SCOPED_DIR(d);
     rl_ctx *c = boot(&d);
     CHECK(c != NULL);
+#if defined(_WIN32)
+    CHECK_EQ(S3(c, X64_mknod, str(M, "p"), L_S_IFIFO | 0600, 0), -L_EPERM);
+    CHECK_EQ(S3(c, X64_mknod, str(M, "r"), 0600, 0), 0);
+    CHECK_EQ(S3(c, X64_mknod, M, L_S_IFIFO | 0600, 0), -L_EEXIST);
+    CHECK_EQ(S3(c, X64_mknod, str(M, "c"), L_S_IFCHR | 0600, 0x103), -L_EPERM);
+    CHECK_EQ(S3(c, X64_mknod, str(M, "b2"), 0170000 | 0600, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, X64_mknodat, CWD, str(M, "p2"), L_S_IFIFO | 0600, 0), -L_EPERM);
+    struct stat ws;
+    CHECK_EQ(stat("r", &ws), 0);
+    CHECK(S_ISREG(ws.st_mode));
+    CHECK(stat("p", &ws) != 0);
+    return;
+#endif
     CHECK_EQ(S3(c, X64_mknod, str(M, "p"), L_S_IFIFO | 0600, 0), 0);
     CHECK_EQ(S3(c, X64_mknod, M, L_S_IFIFO | 0600, 0), -L_EEXIST);
     CHECK_EQ(S3(c, X64_mknod, str(M, "c"), L_S_IFCHR | 0600, 0x103), -L_EPERM);
@@ -452,9 +478,6 @@ TEST(x64_epoll_pwait2_reads_packed_events_with_a_timespec)
     rl_ctx *c = boot(&d);
     CHECK(c != NULL);
     int64_t ep = S1(c, X64_epoll_create1, 0);
-#if defined(_WIN32)
-    CHECK_EQ(ep, -L_ENOSYS);
-#else
     CHECK(ep >= 3);
     CHECK_EQ(S1(c, X64_pipe, M), 0);
     int32_t p[2];
@@ -467,7 +490,6 @@ TEST(x64_epoll_pwait2_reads_packed_events_with_a_timespec)
     memcpy(at(M + 0xc0), ts, 16);
     CHECK_EQ(sys(c, X64_epoll_pwait2, ep, M + 0x100, 4, M + 0xc0, 0, 8), 1);
     CHECK_EQ(rd64(M + 0x104), 55);
-#endif
 }
 
 TEST(x64_aio_and_ioprio_reach_the_shared_handlers)

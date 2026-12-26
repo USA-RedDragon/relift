@@ -6,7 +6,8 @@
  * first. A flush writes the file's buffers (FlushFileBuffers); a flush of
  * every file or a whole file system needs administrator rights on Windows,
  * so sync and syncfs flush the file given, or nothing. Space is allocated
- * with the file's allocation size, holes and zeroed ranges are written as
+ * with the file's allocation size where the file system takes one (a file
+ * system that has none still grows the file), holes and zeroed ranges are written as
  * zeros, an exchange of two names goes through a third name, and a
  * descriptor's access is read from its attributes.
  */
@@ -146,8 +147,11 @@ int64_t hio_fallocate(int fd, uint32_t mode, int64_t off, int64_t len)
         if (end > cur) {
             FILE_ALLOCATION_INFO a;
             a.AllocationSize.QuadPart = end;
-            if (!SetFileInformationByHandle(h, FileAllocationInfo, &a, sizeof a))
-                return win_error();
+            if (!SetFileInformationByHandle(h, FileAllocationInfo, &a, sizeof a)) {
+                DWORD e = GetLastError();
+                if (e == ERROR_DISK_FULL || e == ERROR_HANDLE_DISK_FULL || e == ERROR_ACCESS_DENIED || e == ERROR_INVALID_HANDLE)
+                    return win_error();
+            }
         }
         break;
     case FL_PUNCH:

@@ -9,13 +9,19 @@
  * C: and `getcwd` answers in that form, so the paths a Linux program sees
  * are absolute. There are no directory
  * descriptors to open relative to: a path relative to one is joined to the
- * directory's own path. Symbolic links, `O_NONBLOCK` and ownership have no
- * Windows form here: a link is followed, the descriptor stays blocking, and
- * every file belongs to user and group 1000.
+ * directory's own path. Symbolic links and ownership have no Windows form
+ * here: a link is followed and every file belongs to user and group 1000.
+ * Windows keeps no status flags on a descriptor, so the access mode,
+ * O_APPEND and O_NONBLOCK are kept beside it (shared by its duplicates); a
+ * read of an empty pipe with O_NONBLOCK answers EAGAIN, and a positioned read
+ * or write leaves the file position where it was. A pipe's two ends share an
+ * inode number of their own. An epoll instance polls its watches, as
+ * Windows has no readiness queue for files and anonymous pipes.
  */
 #if defined(_WIN32)
 
 #include "hostio.h"
+#include "hostfs2.h"
 
 #include <winsock2.h>
 #include <direct.h>
@@ -84,6 +90,54 @@ static int64_t last_error(void) { return map_error(GetLastError()); }
 
 static HANDLE handle_of(int fd) { return (HANDLE)_get_osfhandle(fd); }
 
+enum { WFD_MAX = 4096 };
+
+/** @brief What Windows keeps nowhere for a descriptor: its open file description's id (shared by dups), access mode, O_APPEND and O_NONBLOCK, and the pipe it is an end of. */
+typedef struct wfd {
+    uint32_t desc;
+    uint32_t pipe;
+    uint8_t known;
+    uint8_t acc;
+    uint8_t append;
+    uint8_t nonblock;
+} wfd;
+
+static wfd g_wfd[WFD_MAX];
+static volatile LONG g_ids;
+
+static wfd *wfd_of(int fd) { return fd >= 0 && fd < WFD_MAX && g_wfd[fd].known ? &g_wfd[fd] : NULL; }
+
+static void wfd_note(int fd, uint32_t acc, bool append, uint32_t pipe)
+{
+    if (fd < 0 || fd >= WFD_MAX)
+        return;
+    g_wfd[fd] = (wfd){ .desc = (uint32_t)InterlockedIncrement(&g_ids), .pipe = pipe, .known = 1, .acc = (uint8_t)acc, .append = append };
+}
+
+static void wfd_copy(int from, int to)
+{
+    if (to < 0 || to >= WFD_MAX)
+        return;
+    wfd *f = wfd_of(from);
+    g_wfd[to] = f ? *f : (wfd){ 0 };
+}
+
+typedef LONG(NTAPI *nt_query_file_fn)(HANDLE, void *, void *, ULONG, int);
+
+/** @brief The access mode of a handle relift did not open, from the access it was granted (FileAccessInformation); O_RDWR when Windows will not say. */
+static uint32_t granted_access(HANDLE h)
+{
+    static nt_query_file_fn query;
+    if (!query)
+        query = (nt_query_file_fn)(void (*)(void))GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationFile");
+    ULONG_PTR io[2];
+    ACCESS_MASK mask = 0;
+    if (!query || query(h, io, &mask, sizeof mask, 8) < 0)
+        return L_O_RDWR;
+    bool r = (mask & (FILE_READ_DATA | GENERIC_READ)) != 0, w = (mask & (FILE_WRITE_DATA | FILE_APPEND_DATA | GENERIC_WRITE)) != 0;
+    return r && !w ? L_O_RDONLY : w && !r ? L_O_WRONLY : L_O_RDWR;
+}
+
 static bool is_letter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
 
 static bool widen(const char *s, wchar_t *out, size_t cap)
@@ -130,6 +184,33 @@ static int64_t wpath(int dir, const char *path, wchar_t *out)
     return 0;
 }
 
+/** @brief The errno of a failed call on path w: Windows answers ENOENT where a leading component is a file, which the kernel answers ENOTDIR. */
+static int64_t path_error(const wchar_t *w)
+{
+    DWORD e = GetLastError();
+    if (e != ERROR_PATH_NOT_FOUND && e != ERROR_FILE_NOT_FOUND && e != ERROR_DIRECTORY && e != ERROR_INVALID_NAME)
+        return map_error(e);
+    wchar_t p[PATH_MAX_W];
+    size_t n = wcslen(w);
+    if (n >= PATH_MAX_W)
+        return map_error(e);
+    wcscpy(p, w);
+    for (size_t i = wcsncmp(w, L"\\\\?\\", 4) == 0 ? 4 : 1; i < n; i++) {
+        if (p[i] != L'/' && p[i] != L'\\')
+            continue;
+        if (p[i - 1] == L':')
+            continue;
+        p[i] = 0;
+        DWORD a = GetFileAttributesW(p);
+        p[i] = w[i];
+        if (a == INVALID_FILE_ATTRIBUTES)
+            break;
+        if (!(a & FILE_ATTRIBUTE_DIRECTORY))
+            return -L_ENOTDIR;
+    }
+    return map_error(e);
+}
+
 void hio_init(void) {}
 
 int64_t hio_open(int dir, const char *path, uint32_t lf, uint32_t mode)
@@ -165,7 +246,7 @@ int64_t hio_open(int dir, const char *path, uint32_t lf, uint32_t mode)
         attrs |= FILE_FLAG_OPEN_REPARSE_POINT;
     HANDLE h = CreateFileW(w, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, disp, attrs, NULL);
     if (h == INVALID_HANDLE_VALUE)
-        return last_error();
+        return path_error(w);
     if (lf & L_O_DIRECTORY) {
         BY_HANDLE_FILE_INFORMATION info;
         if (!GetFileInformationByHandle(h, &info) || !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
@@ -178,14 +259,39 @@ int64_t hio_open(int dir, const char *path, uint32_t lf, uint32_t mode)
         CloseHandle(h);
         return -L_EMFILE;
     }
+    wfd_note(fd, lf & L_O_ACCMODE, (lf & L_O_APPEND) != 0, 0);
+    if (fd < WFD_MAX)
+        g_wfd[fd].nonblock = (lf & L_O_NONBLOCK) != 0;
     return fd;
 }
 
-int64_t hio_close(int fd) { return _close(fd) < 0 ? -L_EBADF : 0; }
+static void ep_forget(int fd);
+
+int64_t hio_close(int fd)
+{
+    ep_forget(fd);
+    if (fd >= 0 && fd < WFD_MAX)
+        g_wfd[fd] = (wfd){ 0 };
+    return _close(fd) < 0 ? -L_EBADF : 0;
+}
+
+/** @brief Whether a read of h would block: a pipe with nothing in it and its writer still open, or a console with no input. */
+static bool would_block(HANDLE h)
+{
+    DWORD type = GetFileType(h), avail = 0;
+    if (type == FILE_TYPE_PIPE)
+        return PeekNamedPipe(h, NULL, 0, NULL, &avail, NULL) && avail == 0;
+    if (type == FILE_TYPE_CHAR)
+        return WaitForSingleObject(h, 0) != WAIT_OBJECT_0;
+    return false;
+}
 
 int64_t hio_read(int fd, void *buf, size_t n)
 {
     HANDLE h = handle_of(fd);
+    wfd *f = wfd_of(fd);
+    if (f && f->nonblock && n && would_block(h))
+        return -L_EAGAIN;
     DWORD got = 0;
     if (!ReadFile(h, buf, (DWORD)(n > 0x7fffffffu ? 0x7fffffffu : n), &got, NULL)) {
         DWORD e = GetLastError();
@@ -211,7 +317,13 @@ static int64_t at_offset(int fd, uint64_t off, void *rbuf, const void *wbuf, siz
     o.OffsetHigh = (DWORD)(off >> 32);
     DWORD done = 0;
     DWORD len = (DWORD)(n > 0x7fffffffu ? 0x7fffffffu : n);
+    LARGE_INTEGER zero = { 0 }, pos;
+    bool kept = SetFilePointerEx(h, zero, &pos, FILE_CURRENT) != 0;
     BOOL ok = rbuf ? ReadFile(h, rbuf, len, &done, &o) : WriteFile(h, wbuf, len, &done, &o);
+    DWORD err = ok ? 0 : GetLastError();
+    if (kept)
+        SetFilePointerEx(h, pos, NULL, FILE_BEGIN);
+    SetLastError(err);
     if (!ok) {
         DWORD e = GetLastError();
         if (e == ERROR_HANDLE_EOF)
@@ -345,7 +457,19 @@ static int64_t stat_handle(HANDLE h, l_stat *st)
     return 0;
 }
 
-int64_t hio_fstat(int fd, l_stat *st) { return stat_handle(handle_of(fd), st); }
+int64_t hio_fstat(int fd, l_stat *st)
+{
+    HANDLE h = handle_of(fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return -L_EBADF;
+    int64_t rc = stat_handle(h, st);
+    if (rc == 0 && (st->st_mode & L_S_IFMT) == L_S_IFIFO) {
+        wfd *f = wfd_of(fd);
+        st->st_dev = 0xc;
+        st->st_ino = f && f->pipe ? f->pipe : (uint64_t)(uintptr_t)h | (1ull << 40);
+    }
+    return rc;
+}
 
 int64_t hio_stat(int dir, const char *path, bool nofollow, l_stat *st)
 {
@@ -356,7 +480,7 @@ int64_t hio_stat(int dir, const char *path, bool nofollow, l_stat *st)
     HANDLE h = CreateFileW(w, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
                            FILE_FLAG_BACKUP_SEMANTICS | (nofollow ? FILE_FLAG_OPEN_REPARSE_POINT : 0), NULL);
     if (h == INVALID_HANDLE_VALUE)
-        return last_error();
+        return path_error(w);
     rc = stat_handle(h, st);
     CloseHandle(h);
     return rc;
@@ -373,12 +497,27 @@ int64_t hio_dup(int fd, int min)
     if (r < 0)
         return -L_EMFILE;
     _setmode(r, _O_BINARY);
+    wfd_copy(fd, r);
     return r;
 }
 
-int64_t hio_dup2(int fd, int target) { return _dup2(fd, target) < 0 ? -L_EBADF : target; }
+int64_t hio_dup2(int fd, int target)
+{
+    if (_dup2(fd, target) < 0)
+        return -L_EBADF;
+    wfd_copy(fd, target);
+    return target;
+}
 
-int64_t hio_pipe(int fds[2]) { return _pipe(fds, 65536, _O_BINARY) < 0 ? -L_EMFILE : 0; }
+int64_t hio_pipe(int fds[2])
+{
+    if (_pipe(fds, 65536, _O_BINARY) < 0)
+        return -L_EMFILE;
+    uint32_t id = (uint32_t)InterlockedIncrement(&g_ids);
+    wfd_note(fds[0], L_O_RDONLY, false, id);
+    wfd_note(fds[1], L_O_WRONLY, false, id);
+    return 0;
+}
 
 int64_t hio_mkdir(int dir, const char *path, uint32_t mode)
 {
@@ -410,21 +549,36 @@ int64_t hio_link(int od, const char *op, int nd, const char *np, bool follow)
     return CreateHardLinkW(wn, wo, NULL) ? 0 : last_error();
 }
 
-int64_t hio_mkfifo(int dir, const char *path, uint32_t mode)
-{
-    (void)dir;
-    (void)path;
-    (void)mode;
-    return -L_EPERM;
-}
+/** @brief Windows file systems hold no FIFO nodes: the name is checked as for any node (EEXIST, ENOENT, ENOTDIR), then refused with EPERM, as Linux refuses one on vfat. */
+int64_t hio_mkfifo(int dir, const char *path, uint32_t mode) { return hio_mknod(dir, path, L_S_IFIFO | mode, 0, 0); }
 
 int64_t hio_statfs(int fd, const char *path, l_statfs *out)
 {
-    (void)fd;
-    (void)path;
+    wchar_t w[PATH_MAX_W], root[PATH_MAX_W];
+    const wchar_t *at = NULL;
+    if (path) {
+        int64_t rc = wpath(HIO_CWD, path, w);
+        if (rc < 0)
+            return rc;
+        if (GetFileAttributesW(w) == INVALID_FILE_ATTRIBUTES)
+            return path_error(w);
+        at = w;
+    } else if (fd >= 0) {
+        HANDLE h = handle_of(fd);
+        if (h == INVALID_HANDLE_VALUE)
+            return -L_EBADF;
+        DWORD n = GetFileType(h) == FILE_TYPE_DISK ? GetFinalPathNameByHandleW(h, w, PATH_MAX_W, FILE_NAME_NORMALIZED) : 0;
+        if (n && n < PATH_MAX_W)
+            at = w;
+    }
+    if (at && !GetVolumePathNameW(at, root, PATH_MAX_W))
+        at = NULL;
     ULARGE_INTEGER avail, total, freeb;
-    if (!GetDiskFreeSpaceExW(NULL, &avail, &total, &freeb))
+    if (!GetDiskFreeSpaceExW(at ? root : NULL, &avail, &total, &freeb))
         return last_error();
+    DWORD serial = 0, namelen = 255;
+    if (at)
+        GetVolumeInformationW(root, NULL, 0, &serial, &namelen, NULL, NULL, 0);
     memset(out, 0, sizeof *out);
     out->f_type = 0x5346544e;
     out->f_bsize = 4096;
@@ -432,7 +586,8 @@ int64_t hio_statfs(int fd, const char *path, l_statfs *out)
     out->f_blocks = total.QuadPart / 4096;
     out->f_bfree = freeb.QuadPart / 4096;
     out->f_bavail = avail.QuadPart / 4096;
-    out->f_namelen = 255;
+    out->f_namelen = namelen;
+    out->f_fsid[0] = (int32_t)serial;
     return 0;
 }
 
@@ -627,22 +782,54 @@ int64_t hio_nread(int fd, int32_t *n)
     return 0;
 }
 
+/** @brief The record of a descriptor, made from what Windows says of its handle when relift did not open it: NULL for no descriptor. */
+static wfd *wfd_known(int fd)
+{
+    wfd *f = wfd_of(fd);
+    if (f)
+        return f;
+    HANDLE h = handle_of(fd);
+    if (h == INVALID_HANDLE_VALUE || fd < 0 || fd >= WFD_MAX)
+        return NULL;
+    wfd_note(fd, granted_access(h), false, 0);
+    return &g_wfd[fd];
+}
+
+/** @brief Sets O_APPEND and O_NONBLOCK on every descriptor of the open file description, as the kernel keeps them on the description. */
+static void wfd_set(wfd *f, bool append, bool nonblock)
+{
+    uint32_t d = f->desc;
+    for (int i = 0; i < WFD_MAX; i++)
+        if (g_wfd[i].known && g_wfd[i].desc == d) {
+            g_wfd[i].append = append;
+            g_wfd[i].nonblock = nonblock;
+        }
+}
+
 int64_t hio_set_nonblock(int fd, bool on)
 {
-    (void)fd;
-    return on ? -L_EINVAL : 0;
+    wfd *f = wfd_known(fd);
+    if (!f)
+        return -L_EBADF;
+    wfd_set(f, f->append, on);
+    return 0;
 }
 
 int64_t hio_get_status_flags(int fd)
 {
-    (void)fd;
-    return L_O_RDWR;
+    wfd *f = wfd_known(fd);
+    if (!f)
+        return -L_EBADF;
+    return f->acc | (f->append ? L_O_APPEND : 0) | (f->nonblock ? L_O_NONBLOCK : 0);
 }
 
 int64_t hio_set_status_flags(int fd, uint32_t flags)
 {
-    (void)fd;
-    return (flags & L_O_NONBLOCK) ? -L_EINVAL : 0;
+    wfd *f = wfd_known(fd);
+    if (!f)
+        return -L_EBADF;
+    wfd_set(f, f->append, (flags & L_O_NONBLOCK) != 0);
+    return 0;
 }
 
 int64_t hio_poll(int fd, uint32_t events, int64_t timeout_ns)
@@ -892,25 +1079,173 @@ uint32_t hio_umask(uint32_t mask)
     return (uint32_t)old;
 }
 
-int64_t hio_epoll_create(void) { return -L_ENOSYS; }
+enum { EP_MAX = 64, EP_WATCH = 256 };
+
+enum { EP_IN = 0x1, EP_OUT = 0x4, EP_ERR = 0x8, EP_HUP = 0x10, EP_RDHUP = 0x2000, EP_ONESHOT = 1u << 30, EP_ET = 1u << 31 };
+
+/** @brief One watched descriptor of an epoll instance: the Linux events asked for, the data word, and for edge-triggered watches the events last seen ready. */
+typedef struct ep_watch {
+    int fd;
+    uint32_t events;
+    uint32_t seen;
+    uint64_t data;
+} ep_watch;
+
+/** @brief An epoll instance: Windows has no readiness queue for files and pipes, so its descriptor is the NUL device's and its watches are polled. */
+typedef struct ep_set {
+    int fd;
+    int n;
+    ep_watch w[EP_WATCH];
+} ep_set;
+
+static ep_set *g_eps[EP_MAX];
+static SRWLOCK g_ep_lock = SRWLOCK_INIT;
+
+static ep_set *ep_find(int ep)
+{
+    for (int i = 0; i < EP_MAX; i++)
+        if (g_eps[i] && g_eps[i]->fd == ep)
+            return g_eps[i];
+    return NULL;
+}
+
+/** @brief Drops a closed descriptor: from every instance's watches, as the kernel drops a file's last reference, and the instance itself when it is one. */
+static void ep_forget(int fd)
+{
+    AcquireSRWLockExclusive(&g_ep_lock);
+    for (int i = 0; i < EP_MAX; i++) {
+        ep_set *e = g_eps[i];
+        if (!e)
+            continue;
+        if (e->fd == fd) {
+            free(e);
+            g_eps[i] = NULL;
+            continue;
+        }
+        for (int k = 0; k < e->n; k++)
+            if (e->w[k].fd == fd)
+                e->w[k--] = e->w[--e->n];
+    }
+    ReleaseSRWLockExclusive(&g_ep_lock);
+}
+
+int64_t hio_epoll_create(void)
+{
+    HANDLE h = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return last_error();
+    int fd = _open_osfhandle((intptr_t)h, _O_BINARY);
+    if (fd < 0) {
+        CloseHandle(h);
+        return -L_EMFILE;
+    }
+    ep_set *e = calloc(1, sizeof *e);
+    int64_t rc = e ? -L_EMFILE : -L_ENOMEM;
+    AcquireSRWLockExclusive(&g_ep_lock);
+    for (int i = 0; e && i < EP_MAX; i++)
+        if (!g_eps[i]) {
+            e->fd = fd;
+            g_eps[i] = e;
+            rc = fd;
+            break;
+        }
+    ReleaseSRWLockExclusive(&g_ep_lock);
+    if (rc < 0) {
+        free(e);
+        _close(fd);
+        return rc;
+    }
+    wfd_note(fd, L_O_RDWR, false, 0);
+    return rc;
+}
+
 int64_t hio_epoll_ctl(int ep, int op, int fd, uint32_t events, uint64_t data)
 {
-    (void)ep;
-    (void)op;
-    (void)fd;
-    (void)events;
-    (void)data;
-    return -L_ENOSYS;
+    if (handle_of(fd) == INVALID_HANDLE_VALUE)
+        return -L_EBADF;
+    AcquireSRWLockExclusive(&g_ep_lock);
+    ep_set *e = ep_find(ep);
+    int64_t rc = 0;
+    int k = 0;
+    if (e)
+        while (k < e->n && e->w[k].fd != fd)
+            k++;
+    if (!e || ep == fd)
+        rc = -L_EINVAL;
+    else if (GetFileType(handle_of(fd)) == FILE_TYPE_DISK && !ep_find(fd))
+        rc = -L_EPERM;
+    else if (op == 1 && k < e->n)
+        rc = -L_EEXIST;
+    else if ((op == 2 || op == 3) && k == e->n)
+        rc = -L_ENOENT;
+    else if (op == 1 && e->n == EP_WATCH)
+        rc = -L_ENOSPC;
+    else if (op == 1 || op == 3)
+        e->w[op == 1 ? e->n++ : k] = (ep_watch){ .fd = fd, .events = events | EP_ERR | EP_HUP, .data = data };
+    else if (op == 2)
+        e->w[k] = e->w[--e->n];
+    else
+        rc = -L_EINVAL;
+    ReleaseSRWLockExclusive(&g_ep_lock);
+    return rc;
 }
+
+/** @brief The watches of instance e that are ready now, at most max, stored in out: a one-shot watch is then disarmed, and an edge-triggered one reports only events newly ready. Under the lock. */
+static int ep_scan(ep_set *e, hio_epoll_event *out, int max)
+{
+    int got = 0;
+    for (int k = 0; k < e->n && got < max; k++) {
+        ep_watch *w = &e->w[k];
+        uint32_t want = w->events & (EP_IN | EP_OUT | EP_RDHUP);
+        if (!(w->events & ~(uint32_t)(EP_ERR | EP_HUP | EP_ET)))
+            continue;
+        int64_t p = hio_poll(w->fd, ((want & (EP_IN | EP_RDHUP)) ? L_POLLIN : 0) | ((want & EP_OUT) ? L_POLLOUT : 0), 0);
+        uint32_t r = 0;
+        if (p & L_POLLIN)
+            r |= want & EP_IN;
+        if (p & L_POLLOUT)
+            r |= EP_OUT & want;
+        if (p & L_POLLHUP)
+            r |= EP_HUP | (want & (EP_IN | EP_RDHUP));
+        if (p & (L_POLLERR | L_POLLNVAL))
+            r |= EP_ERR;
+        uint32_t fresh = (w->events & EP_ET) ? r & ~w->seen : r;
+        w->seen = r;
+        if (!fresh)
+            continue;
+        out[got].events = (w->events & EP_ET) ? fresh : r;
+        out[got].data = w->data;
+        got++;
+        if (w->events & EP_ONESHOT)
+            w->events &= EP_ONESHOT | EP_ET;
+    }
+    return got;
+}
+
 int64_t hio_epoll_wait(int ep, hio_epoll_event *out, int max, int64_t timeout_ns, void *waker)
 {
-    (void)ep;
-    (void)out;
-    (void)max;
-    (void)timeout_ns;
-    (void)waker;
-    return -L_ENOSYS;
+    HANDLE ev = (HANDLE)waker;
+    ULONGLONG end = timeout_ns < 0 ? 0 : GetTickCount64() + (ULONGLONG)((timeout_ns + 999999) / 1000000);
+    for (;;) {
+        AcquireSRWLockExclusive(&g_ep_lock);
+        ep_set *e = ep_find(ep);
+        int got = e ? ep_scan(e, out, max) : -1;
+        ReleaseSRWLockExclusive(&g_ep_lock);
+        if (got < 0)
+            return -L_EINVAL;
+        if (got)
+            return got;
+        if (ev && WaitForSingleObject(ev, 0) == WAIT_OBJECT_0)
+            return -L_EINTR;
+        if (timeout_ns >= 0 && GetTickCount64() >= end)
+            return 0;
+        if (ev)
+            WaitForSingleObject(ev, 1);
+        else
+            Sleep(1);
+    }
 }
+
 int64_t hio_inotify_init1(uint32_t flags)
 {
     (void)flags;
