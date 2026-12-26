@@ -111,6 +111,7 @@ pub struct Done {
 
 /// Memory the path does not know itself.
 pub trait Mem {
+    fn seed(&mut self, _index: usize, _source: u8) {}
     fn load(&mut self, addr: &Val, size: u8) -> Val;
     fn store(&mut self, addr: &Val, size: u8, v: &Val);
 }
@@ -209,6 +210,22 @@ pub fn run(arch: &dyn Arch, block: &Block, st: &State, mem: &mut dyn Mem) -> Don
             Op::Concat(h, l) => val::concat(g(h), g(l), width_of(block, *l), w, aw),
             Op::Load { addr, endian, .. } | Op::IoLoad { addr, endian, .. } => {
                 let v = load_at(arch, &out, g(addr), (w / 8) as u8, mem);
+                if !arch.isolated_ram() && !matches!(v, Val::Ret(_)) {
+                    let n = (w / 8) as u8;
+                    let order = *endian == Endian::Big;
+                    match g(addr) {
+                        Val::Sp(_) | Val::SpIdx(_) => mem.seed(vals.len(), crate::evidence::STACK),
+                        Val::K(k)
+                            if arch.ram(*k).is_some()
+                                && (v.konst()
+                                    || cell(arch, g(addr), n, order)
+                                        .is_some_and(|key| sc.facts.mem.contains_key(&key))) =>
+                        {
+                            mem.seed(vals.len(), crate::evidence::RAM)
+                        }
+                        _ => {}
+                    }
+                }
                 if w <= 8 || (*endian == Endian::Big) == big {
                     v
                 } else if w <= 32

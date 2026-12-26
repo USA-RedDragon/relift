@@ -12,6 +12,7 @@ use relift_ir::Flow;
 
 use crate::arch::{Arch, Kind};
 use crate::eval::{self, Done, Exit, Loc, Mem, State, Stop};
+pub use crate::evidence::Risks;
 use crate::sym::{Expr, Facts};
 use crate::val::{self, Tab, Val};
 
@@ -102,7 +103,10 @@ impl Site {
     /// Plausible entries are seeds, not a proof of completeness.
     #[must_use]
     pub fn unresolved(&self) -> bool {
-        self.how.contains("unproven-writes") || self.missing_return_path()
+        self.how.contains("unproven-writes")
+            || self.how.contains("volatile-ram")
+            || self.how.contains("volatile-stack")
+            || self.missing_return_path()
     }
 
     fn missing_return_path(&self) -> bool {
@@ -238,6 +242,7 @@ pub struct Engine<'a> {
     last_byte: Option<(u64, u32, u32)>,
     cur_fid: Fid,
     cur_pc: u64,
+    evidence: crate::evidence::Evidence,
     pub steps: u64,
     pub truncated: bool,
     limits: Limits,
@@ -295,6 +300,7 @@ impl<'a> Engine<'a> {
             watch_hi: 0,
             cur_fid: 0,
             cur_pc: 0,
+            evidence: crate::evidence::Evidence::default(),
             steps: 0,
             truncated: false,
             limits,
@@ -413,12 +419,19 @@ impl<'a> Engine<'a> {
     }
 
     pub fn run(&mut self) {
+        self.run_round(&mut Risks::default());
+    }
+
+    /// Keep proof disqualifiers across re-discovery with refined table bounds.
+    pub fn run_round(&mut self, prior: &mut Risks) {
+        self.evidence.restore(&mut self.indirect);
         loop {
             self.drain();
             if self.truncated || !self.assume_returns() {
                 break;
             }
         }
+        self.evidence.report(self.arch, &mut self.indirect, prior);
     }
 
     /// Goes on after each indirect call whose targets are still unknown,
@@ -452,6 +465,7 @@ impl<'a> Engine<'a> {
             st.mem.retain(|l, _| matches!(l, Loc::Sp(_)));
             clobber(&mut st.mem, escapes(ctx, self.arch.sp()));
             self.assumed.insert(*pc);
+            self.evidence.resume(*fid, *pc, *ret, false);
             any |= self.push(*fid, *ret, st);
         }
         self.open_calls = open;
@@ -514,6 +528,7 @@ impl<'a> Engine<'a> {
                 self.stops.insert(pc, s);
                 return;
             }
+            self.evidence.observe(pc, ins.block.exit.next, &exit);
             let next = pc + u64::from(ins.len);
             match (flow, exit) {
                 (Flow::Jump, Exit::To(n)) => {
@@ -818,12 +833,19 @@ impl<'a> Engine<'a> {
             }
         }
         if target == Val::Ret(0) {
+            self.evidence.resume(callee, site, retpc, false);
             self.push(caller, retpc, st);
             return;
         }
         let t = self.subst(&target, &cctx, retpc);
         match t {
             Val::K(k) => {
+                self.evidence.resume(
+                    callee,
+                    site,
+                    u64::from(k),
+                    matches!(target, Val::Arg(..) | Val::ArgOff(..)),
+                );
                 self.site(site, "jump", "return-moved").targets.insert(k);
                 if self.arch.code(k) {
                     self.labels.insert(u64::from(k));
@@ -1077,6 +1099,7 @@ impl<'a> Engine<'a> {
     }
 
     fn ret(&mut self, fid: Fid, mut st: State, target: Val) {
+        self.evidence.returned(fid, self.cur_pc);
         st.facts = Facts::default();
         let list = self.rets.entry(fid).or_default();
         let idx = match list.iter().position(|s| s.target == target) {
@@ -1927,6 +1950,9 @@ impl<'a> Engine<'a> {
 }
 
 impl Mem for Engine<'_> {
+    fn seed(&mut self, index: usize, source: u8) {
+        self.evidence.load(self.cur_pc, index, source);
+    }
     fn load(&mut self, addr: &Val, size: u8) -> Val {
         let arch = self.arch;
         match addr {

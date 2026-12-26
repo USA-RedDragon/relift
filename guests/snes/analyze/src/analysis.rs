@@ -75,6 +75,7 @@ fn interrupt_modes(found: &BTreeMap<u32, u8>) -> BTreeSet<u8> {
 pub fn analyze_rom(rom: &[u8], map: Map, vectors: Vectors, config: Config) -> Report {
     let arch = Snes::new(rom, map, &vectors);
     let mut refs: Vec<u32> = Vec::new();
+    let mut risks = Default::default();
     let mut rounds = 0;
     let mut modes;
     let mut ram_roots: BTreeSet<u32> = BTreeSet::new();
@@ -101,7 +102,7 @@ pub fn analyze_rom(rom: &[u8], map: Map, vectors: Vectors, config: Config) -> Re
         } else {
             ram_roots.insert(reset);
         }
-        eng.run();
+        eng.run_round(&mut risks);
         modes = interrupt_modes(&eng.found);
         for bits in &modes {
             let Some(m) = Mode::from_bits(*bits) else {
@@ -119,7 +120,7 @@ pub fn analyze_rom(rom: &[u8], map: Map, vectors: Vectors, config: Config) -> Re
                 }
             }
         }
-        eng.run();
+        eng.run_round(&mut risks);
         let nr = eng.datarefs();
         if nr == refs || rounds >= config.rounds {
             break;

@@ -65,6 +65,11 @@ pub trait Arch {
     fn preserves(&self, _entry: u32, _slot: u16) -> bool {
         false
     }
+    /// True only if no interrupt handler, other processor or DMA can
+    /// change RAM, including the stack, between separate memory accesses.
+    fn isolated_ram(&self) -> bool {
+        false
+    }
     /// The canonical address of RAM at `a`.
     fn ram(&self, a: u32) -> Option<u32>;
     /// The state at a frame's entry before its context.

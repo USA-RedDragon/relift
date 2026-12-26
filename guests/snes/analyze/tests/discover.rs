@@ -274,6 +274,39 @@ fn a_bounds_check_ends_a_table_that_plausible_entries_continue() {
 }
 
 #[test]
+fn an_nmi_can_change_a_checked_cell_but_not_the_saved_index() {
+    for reload in [false, true] {
+        let mut a = Asm::new();
+        a.boot()
+            .op(N11, &[0xA9, 0x80])
+            .op(N11, &[0x8D, 0x00, 0x42])
+            .op(N11, &[0xA5, 0x10])
+            .op(N11, &[0xC9, 0x03])
+            .op(N11, &[0xB0, 0x07]);
+        if reload {
+            a.op(N11, &[0xA5, 0x10]);
+        } else {
+            a.op(N11, &[0xEA]).op(N11, &[0xEA]);
+        }
+        a.op(N11, &[0x0A]).op(N11, &[0xAA]);
+        let site = unit(a.at, N11);
+        a.op(N11, &[0x7C, 0x00, 0x82]).op(N11, &[0xDB]);
+        a.org(0x8200).words(&[0x8210, 0x8212, 0x8214, 0x8216]);
+        for t in [0x8210, 0x8212, 0x8214, 0x8216] {
+            a.org(t).op(N11, &[0xDB]);
+        }
+        a.org(0x8300).op(N11, &[0xE6, 0x10]).op(N11, &[0x40]);
+        let r = lorom(&a, &[(NMI, 0x8300)]);
+        assert!(r.instructions.contains_key(&unit(0x8300, N11)));
+        let jump = &r.indirect[&site];
+        assert_eq!(jump.unresolved(), reload, "{jump:?}");
+        assert_eq!(jump.proven.is_empty(), reload);
+        let expected = units(&[(0x8210, N11), (0x8212, N11), (0x8214, N11)]);
+        assert_eq!(targets(&r, site), expected);
+    }
+}
+
+#[test]
 fn returns_to_pushed_addresses() {
     let mut a = Asm::new();
     a.boot()
@@ -294,7 +327,7 @@ fn returns_to_pushed_addresses() {
     assert_eq!(r.instructions, a.want);
     assert_eq!(
         misses(&r).into_keys().collect::<Vec<_>>(),
-        [unit(0x801A, N01)]
+        [unit(0x801A, N01), unit(0x8006, N11)]
     );
     assert!(
         r.indirect[&unit(0x801A, N01)]
@@ -330,7 +363,15 @@ fn the_data_bank_is_frame_context() {
     a.org(0x9201).op(N01, &[0x6B]);
     let r = lorom(&a, &[]);
     assert_eq!(r.instructions, a.want);
-    assert_eq!(misses(&r), BTreeMap::new());
+    assert_eq!(
+        misses(&r).into_keys().collect::<Vec<_>>(),
+        [unit(0x900C, N01)]
+    );
+    assert!(
+        r.indirect[&unit(0x900C, N01)]
+            .how
+            .contains("volatile-stack")
+    );
     assert_eq!(
         targets(&r, unit(0x900C, N01)),
         units(&[(0x9101, N01), (0x9201, N01)])
@@ -349,7 +390,15 @@ fn plp_restores_the_mode_php_saved() {
         .op(N11, &[0xDB]);
     let r = lorom(&a, &[]);
     assert_eq!(r.instructions, a.want);
-    assert_eq!(misses(&r), BTreeMap::new());
+    assert_eq!(
+        misses(&r).into_keys().collect::<Vec<_>>(),
+        [unit(0x8009, N00)]
+    );
+    assert!(
+        r.indirect[&unit(0x8009, N00)]
+            .how
+            .contains("volatile-stack")
+    );
 }
 
 #[test]

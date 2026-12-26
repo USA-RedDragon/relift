@@ -54,7 +54,8 @@ fn every_vector_is_a_root_and_a_trap_comes_back() {
     assert_eq!(r.m68k.functions[&0x600], "vector:trap0");
     assert_eq!(r.m68k.stops.get(&(RESET + 2)), Some(&Stop::Stopped));
     assert!(!found(&r, RESET + 6), "walked past STOP #$2700 into zeros");
-    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+    assert_eq!(open_sites(&r), [RESET]);
+    assert_eq!(r.m68k.indirect[&RESET].targets, [RESET + 2].into());
 }
 
 #[test]
@@ -177,7 +178,8 @@ fn pushed_address_and_rts_is_a_jump() {
         assert!(found(&r, t), "{t:#x}");
     }
     assert!(r.m68k.indirect[&(RESET + 6)].how.contains("push-return"));
-    assert_eq!(open_sites(&r), [0x300A]);
+    assert_eq!(open_sites(&r), [RESET + 6, 0x300A]);
+    assert_eq!(r.m68k.indirect[&(RESET + 6)].targets, [0x3000].into());
     assert_eq!(r.m68k.indirect[&0x300A].targets, [0x3100, 0x3200].into());
     assert!(r.m68k.indirect[&0x300A].how.contains("unproven-table"));
 }
@@ -669,5 +671,6 @@ fn paths_at_different_stack_depths_keep_their_own_returns() {
     let r = run(&c);
     assert!(found(&r, RESET + 6), "the plain return");
     assert!(found(&r, 0x2A00), "the pushed return");
-    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+    assert_eq!(open_sites(&r), [0x220E]);
+    assert_eq!(r.m68k.indirect[&0x220E].targets, [0x2A00].into());
 }

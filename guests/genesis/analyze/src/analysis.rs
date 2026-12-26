@@ -157,6 +157,7 @@ fn hex(b: &[u8]) -> String {
 pub fn analyze(rom: &[u8], config: Config) -> Report {
     let arch = M68k::new(Rc::from(rom));
     let mut refs: Vec<u32> = Vec::new();
+    let mut risks = Default::default();
     let mut rounds = 0;
     let mut roots = BTreeSet::new();
     let mut eng;
@@ -180,7 +181,7 @@ pub fn analyze(rom: &[u8], config: Config) -> Report {
                 eng.root(t, &format!("vector:{}", vector_name(v)));
             }
         }
-        eng.run();
+        eng.run_round(&mut risks);
         let nr = eng.datarefs();
         if nr == refs || rounds >= config.rounds {
             break;

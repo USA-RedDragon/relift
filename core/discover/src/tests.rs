@@ -52,6 +52,7 @@ struct Toy {
     rom: Vec<u8>,
     code: HashMap<u64, Rc<Insn>>,
     addr: Width,
+    isolated: bool,
 }
 
 impl Toy {
@@ -67,6 +68,7 @@ impl Toy {
             rom,
             code: HashMap::new(),
             addr: Width::W16,
+            isolated: false,
         };
         for pc in CASES.iter().map(|c| u64::from(*c)).chain([OUT]) {
             t.put(pc, |b| (b, Next::Const(pc), Flow::Jump));
@@ -133,6 +135,9 @@ impl Toy {
 }
 
 impl Arch for Toy {
+    fn isolated_ram(&self) -> bool {
+        self.isolated
+    }
     fn aw(&self) -> u32 {
         self.addr.bits()
     }
@@ -143,7 +148,7 @@ impl Arch for Toy {
         SP.0
     }
     fn arg_slots(&self) -> &'static [u16] {
-        &[]
+        &[R0.0]
     }
     fn aligned(&self, _slot: u8) -> bool {
         false
@@ -226,9 +231,10 @@ fn byte_index_proof_distinguishes_surplus_discovery_seeds() {
 }
 
 #[test]
-fn a_pushed_table_entry_keeps_the_checked_index() {
-    for io in [false, true] {
+fn a_pushed_table_entry_needs_an_isolated_stack() {
+    for (io, isolated) in [(false, false), (false, true), (true, true)] {
         let mut t = Toy::new();
+        t.isolated = isolated;
         t.set_flag(0x100, |b| {
             let r = b.get(R0);
             cmp_k(b, CmpOp::Ult, r, 2)
@@ -257,8 +263,8 @@ fn a_pushed_table_entry_keeps_the_checked_index() {
         e.root(0x100, "reset");
         e.run();
         let site = &e.indirect[&0x106];
-        assert_eq!(site.unresolved(), io);
-        if !io {
+        assert_eq!(site.unresolved(), io || !isolated);
+        if !io && isolated {
             assert_eq!(site.proven, cases(2));
         }
     }
@@ -341,20 +347,27 @@ fn a_signed_bound_needs_both_checks() {
 }
 
 #[test]
-fn a_bound_on_a_memory_slot_reaches_a_later_load_of_it() {
-    let mut t = Toy::new();
-    t.set_flag(0x100, |b| {
-        let a = b.konst(Width::W16, u128::from(CELL));
-        let v = b.load(a, Width::W16, Endian::Little, Order::Plain);
-        cmp_k(b, CmpOp::Ult, v, 2)
-    });
-    t.branch(0x102, 0x104, OUT);
-    t.jump_table(0x104, |b| {
-        let a = b.konst(Width::W16, u128::from(CELL));
-        b.load(a, Width::W16, Endian::Little, Order::Plain)
-    });
-    let (got, _) = t.targets(0x104);
-    assert_eq!(got, cases(2));
+fn a_bound_on_a_memory_slot_requires_isolation() {
+    for isolated in [false, true] {
+        let mut t = Toy::new();
+        t.isolated = isolated;
+        t.set_flag(0x100, |b| {
+            let a = b.konst(Width::W16, u128::from(CELL));
+            let v = b.load(a, Width::W16, Endian::Little, Order::Plain);
+            cmp_k(b, CmpOp::Ult, v, 2)
+        });
+        t.branch(0x102, 0x104, OUT);
+        t.jump_table(0x104, |b| {
+            let a = b.konst(Width::W16, u128::from(CELL));
+            b.load(a, Width::W16, Endian::Little, Order::Plain)
+        });
+        let (got, _) = t.targets(0x104);
+        assert_eq!(got, cases(2));
+        let mut e = Engine::new(&t, vec![], Limits { steps: 100_000 });
+        e.root(0x100, "reset");
+        e.run();
+        assert_eq!(e.indirect[&0x104].unresolved(), !isolated);
+    }
 }
 
 #[test]
@@ -418,6 +431,7 @@ fn paths_that_meet_with_different_bounds_read_the_whole_table() {
 
 fn reload(io: Option<bool>, endian: Endian) -> Val {
     let mut t = Toy::new();
+    t.isolated = true;
     t.put(0x100, |mut b| {
         let addr = b.konst(Width::W16, u128::from(CELL));
         let v = b.konst(Width::W16, 0x1234);
@@ -485,6 +499,7 @@ fn or_of_ranges_selects_only_matching_entries() {
 fn a_different_endian_or_an_aliasing_write_invalidates_a_memory_guard() {
     for write in [None, Some(false), Some(true)] {
         let mut t = Toy::new();
+        t.isolated = true;
         t.set_flag(0x100, |b| {
             let a = b.konst(Width::W16, u128::from(CELL));
             let x = b.load(a, Width::W16, Endian::Little, Order::Plain);
@@ -622,5 +637,161 @@ fn table_requires_a_proven_complete_extent_and_code() {
         if known {
             assert_eq!(site.targets, cases(3));
         }
+    }
+}
+#[test]
+fn volatile_constants_are_only_seeds() {
+    for stack in [false, true] {
+        for (indirect, call) in [(false, false), (true, false), (true, true)] {
+            let mut t = Toy::new();
+            let address = |b: &mut Builder| {
+                if stack {
+                    b.get(SP)
+                } else {
+                    b.konst(Width::W16, u128::from(CELL))
+                }
+            };
+            t.put(0x100, |mut b| {
+                let a = address(&mut b);
+                let v = b.konst(Width::W16, 0x300);
+                b.store(a, v, Endian::Little, Order::Plain);
+                (b, Next::Const(0x102), Flow::Jump)
+            });
+            t.put(0x102, |mut b| {
+                let a = address(&mut b);
+                let v = b.load(a, Width::W16, Endian::Little, Order::Plain);
+                if indirect {
+                    b.set(R0, v);
+                    (
+                        b,
+                        Next::Const(0x104),
+                        if call {
+                            Flow::Call { ret: OUT }
+                        } else {
+                            Flow::Jump
+                        },
+                    )
+                } else {
+                    (b, Next::Dynamic(v), Flow::Jump)
+                }
+            });
+            t.put(0x104, |mut b| {
+                let r = b.get(R0);
+                let k = b.konst(Width::W16, 0x10);
+                let x = b.add(r, k);
+                (b, Next::Dynamic(x), Flow::Jump)
+            });
+            let mut e = Engine::new(&t, Vec::new(), Limits { steps: 100_000 });
+            e.root(0x100, "reset");
+            e.run();
+            let (pc, dst) = if indirect {
+                (0x104, 0x310)
+            } else {
+                (0x102, 0x300)
+            };
+            assert!(e.found.contains_key(&dst));
+            let site = e
+                .indirect
+                .get(&pc)
+                .expect("a volatile jump must be reported");
+            assert!(site.unresolved());
+            assert!(site.proven.is_empty());
+            assert_eq!(site.targets, BTreeSet::from([dst]));
+        }
+    }
+}
+#[test]
+fn a_folded_seed_does_not_change_the_walk_or_prove_a_target() {
+    let mut t = Toy::new();
+    t.put(0x100, |mut b| {
+        let a = b.konst(Width::W16, u128::from(CELL));
+        let v = b.konst(Width::W16, 0);
+        b.store(a, v, Endian::Little, Order::Plain);
+        (b, Next::Const(0x102), Flow::Jump)
+    });
+    t.put(0x102, |mut b| {
+        let a = b.konst(Width::W16, u128::from(CELL));
+        let v = b.load(a, Width::W16, Endian::Little, Order::Plain);
+        b.set(R0, v);
+        (b, Next::Const(0x104), Flow::Jump)
+    });
+    t.set_flag(0x104, |b| {
+        let r = b.get(R0);
+        cmp_k(b, CmpOp::Ult, r, 2)
+    });
+    t.branch(0x106, 0x108, OUT);
+    t.jump_table(0x108, |b| b.get(R0));
+    let mut e = Engine::new(&t, vec![], Limits { steps: 100_000 });
+    e.root(0x100, "reset");
+    e.run();
+    let site = &e.indirect[&0x108];
+    assert!(site.proven.is_empty());
+    assert!(site.unresolved());
+    assert!(e.found.contains_key(&0x300));
+    assert!(!e.found.contains_key(&0x310));
+    assert!(!e.found.contains_key(&(OUT as u32)));
+}
+
+#[test]
+fn two_hardware_reads_in_one_block_have_distinct_symbols() {
+    for reload in [false, true] {
+        let mut t = Toy::new();
+        t.put(0x100, |mut b| {
+            let a = b.konst(Width::W16, u128::from(CELL));
+            let x = b.load(a, Width::W16, Endian::Little, Order::Plain);
+            let y = if reload {
+                b.load(a, Width::W16, Endian::Little, Order::Plain)
+            } else {
+                x
+            };
+            let c = cmp_k(&mut b, CmpOp::Ult, x, 2);
+            b.set(F, c);
+            b.set(R0, y);
+            (b, Next::Const(0x102), Flow::Jump)
+        });
+        t.branch(0x102, 0x104, OUT);
+        t.jump_table(0x104, |b| b.get(R0));
+        let (got, _) = t.targets(0x104);
+        assert_eq!(got, cases(2));
+        let mut e = Engine::new(&t, vec![], Limits { steps: 100_000 });
+        e.root(0x100, "reset");
+        e.run();
+        assert_eq!(e.indirect[&0x104].unresolved(), reload);
+    }
+}
+#[test]
+fn an_open_site_survives_an_equal_constant_merge_and_another_round() {
+    let mut t = Toy::new();
+    t.put(0x100, |mut b| {
+        let v = b.konst(Width::W16, 0x300);
+        b.set(R0, v);
+        (b, Next::Const(0x108), Flow::Jump)
+    });
+    t.put(0x102, |mut b| {
+        let a = b.get(SP);
+        let v = b.konst(Width::W16, 0x300);
+        b.store(a, v, Endian::Little, Order::Plain);
+        let x = b.load(a, Width::W16, Endian::Little, Order::Plain);
+        b.set(R0, x);
+        (b, Next::Const(0x108), Flow::Jump)
+    });
+    t.put(0x108, |mut b| {
+        let v = b.get(R0);
+        (b, Next::Dynamic(v), Flow::Jump)
+    });
+
+    let mut prior = Default::default();
+    for (i, roots) in [&[0x100, 0x102][..], &[0x100][..]].into_iter().enumerate() {
+        let mut e = Engine::new(&t, vec![], Limits { steps: 100_000 });
+        for &root in roots {
+            e.root(root, "reset");
+        }
+        e.run_round(&mut prior);
+        let site = e
+            .indirect
+            .get(&0x108)
+            .unwrap_or_else(|| panic!("lost open site in round {i}"));
+        assert!(site.unresolved());
+        assert_eq!(site.targets, BTreeSet::from([0x300]));
     }
 }

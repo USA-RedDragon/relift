@@ -160,6 +160,7 @@ fn walk<'a>(
     config: Config,
 ) -> (Engine<'a>, u32) {
     let mut refs: Vec<u32> = Vec::new();
+    let mut risks = Default::default();
     let mut rounds = 0;
     loop {
         rounds += 1;
@@ -176,7 +177,7 @@ fn walk<'a>(
         for (t, k) in roots {
             eng.root(*t, k);
         }
-        eng.run();
+        eng.run_round(&mut risks);
         let nr = eng.datarefs();
         if nr == refs || rounds >= config.rounds {
             return (eng, rounds);

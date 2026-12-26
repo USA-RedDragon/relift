@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use relift_cpu_sh::{Variant, regs};
 use relift_discover::arch::Arch;
-use relift_discover::engine::{Engine, Limits};
+use relift_discover::engine::{Engine, Limits, Risks};
 use relift_discover::upload;
 
 use crate::arch::{Image, Sh4, phys, ram_phys};
@@ -46,7 +46,12 @@ impl Default for Config {
     }
 }
 
-fn walk<'a>(arch: &'a Sh4, roots: &BTreeSet<(u32, String)>, steps: u64) -> Engine<'a> {
+fn walk<'a>(
+    arch: &'a Sh4,
+    roots: &BTreeSet<(u32, String)>,
+    steps: u64,
+    risks: &mut Risks,
+) -> Engine<'a> {
     let mut eng = Engine::new(arch, Vec::new(), Limits { steps });
     eng.watch_writes(
         0,
@@ -56,7 +61,7 @@ fn walk<'a>(arch: &'a Sh4, roots: &BTreeSet<(u32, String)>, steps: u64) -> Engin
     for (r, k) in roots {
         eng.root(*r, k);
     }
-    eng.run();
+    eng.run_round(risks);
     eng
 }
 
@@ -107,10 +112,11 @@ pub fn analyze(rom: &[u8], config: Config) -> Report {
     let mut roots: BTreeSet<(u32, String)> = BTreeSet::from([(RESET, "reset".to_string())]);
     let mut copies = Vec::new();
     let mut rounds = 0;
+    let mut risks = Risks::default();
     loop {
         rounds += 1;
         let arch = Sh4::new(rom.clone(), images.clone());
-        let eng = walk(&arch, &roots, config.steps);
+        let eng = walk(&arch, &roots, config.steps, &mut risks);
         let mut grew = false;
         let (runs, ups) = upload::recover(&arch, &eng, regs::file(Variant::Sh4).len(), &|| Dc {
             rom: &rom,
@@ -136,7 +142,7 @@ pub fn analyze(rom: &[u8], config: Config) -> Report {
             grew |= roots.insert(r);
         }
         if !grew || rounds >= config.rounds {
-            return finish(rom, images, &roots, copies, rounds, config);
+            return finish(rom, images, &roots, copies, rounds, config, &mut risks);
         }
     }
 }
@@ -148,9 +154,10 @@ fn finish(
     copies: Vec<CopyRun>,
     rounds: u32,
     config: Config,
+    risks: &mut Risks,
 ) -> Report {
     let arch = Sh4::new(rom, images.clone());
-    let eng = walk(&arch, roots, config.steps);
+    let eng = walk(&arch, roots, config.steps, risks);
     let mut rep = Report {
         rounds,
         copies,
