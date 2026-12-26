@@ -382,6 +382,35 @@ fn compute_one_invocation_stores_through_user_sgprs() {
 }
 
 #[test]
+fn compressed_mrt0_uses_two_packed_sources() {
+    let mut o = Options::graphics(Stage::Pixel, 2, 0);
+    let mut code = [0x7e000200, 0x7e020201, 0xf8001c0f, 0xffff0100, 0xbf810000];
+    assert!(lower_with(&code, &o).is_err());
+    o.color_format = 4;
+    for (packed, expected) in [
+        ([0xbc00_3c00, 0x8000_3800], [f(1.), f(-1.), f(0.5), f(-0.)]),
+        (
+            [0x0400_0001, 0xfc00_7bff],
+            [0x3380_0000, 0x3880_0000, f(65504.), f(f32::NEG_INFINITY)],
+        ),
+        (
+            [0x8001_0000, 0x7e00_7c00],
+            [0, 0xb380_0000, f(f32::INFINITY), 0x7fc0_0000],
+        ),
+    ] {
+        let inv = Invocation {
+            abi: abi(&packed, 0),
+            mem: vec![0; 4],
+            inputs: vec![],
+            outputs: vec![(out_loc(0), 4)],
+        };
+        assert_eq!(run_graphics(&code, &o, &inv).outputs[0], expected);
+    }
+    code[2] = 0xf8001c01;
+    assert!(lower_with(&code, &o).is_err());
+}
+
+#[test]
 fn only_bitwise_colour_exports_can_skip_float_controls() {
     let o = Options::graphics(Stage::Pixel, 1, 0);
     let export = exp(0, 0xf, true, true, [0; 4]);

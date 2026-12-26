@@ -123,14 +123,15 @@ fn row(path: &str, head: &str, ids: &BTreeSet<String>, tail: &str) {
         "{head}{}{tail}",
         ids.iter().cloned().collect::<Vec<_>>().join(" ")
     );
-    let have = text.lines().find(|l| l.starts_with(head));
+    let owned = |line: &str| line.starts_with(head) && line.ends_with(tail);
+    let have = text.lines().find(|l| owned(l));
     if have == Some(want.as_str()) {
         return;
     }
     if std::env::var_os("RELIFT_BLESS").is_some() {
         let mut lines: Vec<String> = text
             .lines()
-            .filter(|l| !l.starts_with(head))
+            .filter(|l| !owned(l))
             .map(str::to_string)
             .collect();
         lines.push(want);

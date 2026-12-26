@@ -91,6 +91,13 @@ fn a_graphics_call_binds_its_header_and_program() {
     let mut wave32 = image.clone();
     wave32[357] = 0x80;
     assert!(emit(wave32).contains(".wave_size = 32"));
+    let mut compressed = image.clone();
+    compressed[332] = 4;
+    compressed[529] = 0x1c;
+    compressed[534..536].fill(0xff);
+    assert!(emit(compressed.clone()).contains(".color_format = 4"));
+    compressed[528] = 1;
+    assert!(emit(compressed).contains(".graphics_count = 0"));
     assert!(!text.contains("0xfeedface,"));
     for (at, byte) in [
         (0, 0xc3),

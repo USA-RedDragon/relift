@@ -1,7 +1,8 @@
 //! Exports (ISA chapter 11) and parameter interpolation (§10.4.2).
 //!
 //! EXP: targets MRT0-7 (0-7), Z (8), NULL (9), POS0-3 (12-15) and
-//! PARAM0-31 (32-63), 32-bit data only (COMPR clear). The lanes EXEC
+//! PARAM0-31 (32-63). COMPR is limited to FP16_ABGR MRT0 in the pixel
+//! graphics form (RDNA 1 and 2, section 11.1). The lanes EXEC
 //! holds export the components EN enables; VM makes EXEC the pixel valid
 //! mask, and DONE marks the last colour or position export. In the
 //! known-answer form exports land in the buffer ([`super::KAT_EXPORT`]); in
@@ -27,7 +28,7 @@ use super::{
     KAT_ATTRS, KAT_DONE, KAT_EXPORT, KAT_EXPORTED, KAT_PARAM, KAT_VALID, LowerError, Stage,
 };
 use crate::Inst;
-use relift_gpu_nv::spirv::op;
+use relift_gpu_nv::spirv::{glsl, op};
 
 const M0: u32 = 124;
 const BUILTIN_POSITION: u32 = 0;
@@ -89,15 +90,49 @@ impl Tx {
         Ok(Some(v))
     }
 
+    /// Widen the selected half as bits. The least subnormal is 2^-24;
+    /// retain the sign on zero and propagate the exponent-31 payload.
+    fn half_channel(&mut self, pair: u32, channel: u32) -> u32 {
+        let h = self.opk(op::SHIFT_RIGHT_LOGICAL, pair, 16 * (channel & 1));
+        let sign = self.opk(op::BITWISE_AND, h, 0x8000);
+        let sign = self.opk(op::SHIFT_LEFT_LOGICAL, sign, 16);
+        let mag = self.opk(op::BITWISE_AND, h, 0x7fff);
+        let frac = self.opk(op::BITWISE_AND, h, 1023);
+        let msb = self.ext(self.u32t, glsl::FIND_U_MSB, &[frac]);
+        let top = self.cu(23);
+        let shift = self.op(op::I_SUB, top, msb);
+        let bits = self.op(op::SHIFT_LEFT_LOGICAL, frac, shift);
+        let biased = self.opk(op::I_ADD, msb, 102);
+        let exponent = self.opk(op::SHIFT_LEFT_LOGICAL, biased, 23);
+        let sub = self.op(op::I_ADD, bits, exponent);
+        let nz = self.nz(frac);
+        let zero = self.cu(0);
+        let sub = self.sel(nz, sub, zero);
+        let special = self.testk(op::U_GREATER_THAN_EQUAL, mag, 0x7c00);
+        let bias = self.selk(special, 224 << 23, 112 << 23);
+        let payload = self.opk(op::SHIFT_LEFT_LOGICAL, mag, 13);
+        let normal = self.op(op::I_ADD, payload, bias);
+        let small = self.testk(op::U_LESS_THAN, mag, 1024);
+        let value = self.sel(small, sub, normal);
+        self.op(op::BITWISE_OR, sign, value)
+    }
+
     pub(super) fn export(&mut self, i: &Inst) -> Res<()> {
-        if self.xfield(i, "COMPR")? != 0 {
-            return unsupported(i, "COMPR");
-        }
+        let compressed = self.xfield(i, "COMPR")? != 0;
         let tgt = self.xfield(i, "TGT")?;
         if !matches!(tgt, 0..=9 | 12..=15 | 32..=63) {
             return unsupported(i, &format!("target {tgt}"));
         }
         let en = self.xfield(i, "EN")?;
+        if compressed
+            && (self.kat
+                || self.stage != Stage::Pixel
+                || tgt != 0
+                || self.color_format != 4
+                || !matches!(en, 3 | 12 | 15))
+        {
+            return unsupported(i, "COMPR requires FP16_ABGR MRT0 and paired channels");
+        }
         let done = self.xfield(i, "DONE")? != 0;
         let vm = self.xfield(i, "VM")? != 0;
         let mut src = [0; 4];
@@ -114,7 +149,12 @@ impl Tx {
                         if en >> c & 1 == 0 || scalar && c > 0 {
                             continue;
                         }
-                        let v = t.vreg(src[c as usize], lane);
+                        let v = if compressed {
+                            let pair = t.vreg(src[(c / 2) as usize], lane);
+                            t.half_channel(pair, c)
+                        } else {
+                            t.vreg(src[c as usize], lane)
+                        };
                         let fv = t.f(v);
                         let p = if scalar {
                             var

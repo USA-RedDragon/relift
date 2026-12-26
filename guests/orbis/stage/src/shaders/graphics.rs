@@ -19,7 +19,10 @@ struct Pixel {
 }
 
 #[derive(Default)]
-pub(super) struct Catalog(BTreeMap<Pixel, (u64, Vec<u32>)>);
+pub(super) struct Catalog {
+    entries: BTreeMap<Pixel, (u64, Vec<u32>)>,
+    omitted: BTreeMap<String, usize>,
+}
 
 fn arguments(loads: Loads<'_>, ret: u64) -> Option<(u64, u64)> {
     let d = at(loads, ret.checked_sub(19)?)?.get(..19)?;
@@ -68,14 +71,15 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<(), String> 
     {
         return Err("expected a final MRT0 export with VM and DONE".into());
     }
-    if export.field("COMPR") != Some(0) {
-        return Err("EXP COMPR".into());
+    let packed = colour == 4;
+    if export.field("COMPR") != Some(u32::from(packed)) {
+        return Err("EXP COMPR and SPI_SHADER_COL_FORMAT mismatch or unsupported format".into());
     }
     let mask = match colour {
         1 => 1,
         2 => 3,
         3 => 9,
-        9 => 15,
+        4 | 9 => 15,
         _ => return Err("SPI_SHADER_COL_FORMAT".into()),
     };
     if export.field("EN") != Some(mask) {
@@ -95,7 +99,8 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<(), String> 
         }
         defined[((i.raw[0] >> 17) & 255) as usize] = true;
     }
-    for c in 0..4 {
+    let sources = if packed { 2 } else { 4 };
+    for c in 0..sources {
         if mask >> c & 1 != 0 && !defined[((export.raw[1] >> (c * 8)) & 255) as usize] {
             return Err("EXP reads an undefined VGPR".into());
         }
@@ -146,8 +151,9 @@ impl Catalog {
             colour,
             wave,
         };
-        if let std::collections::btree_map::Entry::Vacant(slot) = self.0.entry(key) {
-            let options = Options::graphics(Stage::Pixel, users, 0);
+        if let std::collections::btree_map::Entry::Vacant(slot) = self.entries.entry(key) {
+            let mut options = Options::graphics(Stage::Pixel, users, 0);
+            options.color_format = colour;
             let spv = Isa::Gfx10_3
                 .lower(&program, &options)
                 .map_err(|e| e.to_string())?;
@@ -166,18 +172,21 @@ impl Catalog {
                     && [19, 12, 5].into_iter().all(|d| f.contains(ret - d))
                     && let Err(e) = self.add(loads, addr, pc, h)
                 {
-                    eprintln!("warning: PS5 gfx10.3 graphics omitted: {e}");
+                    *self.omitted.entry(e).or_default() += 1;
                 }
             }
         }
     }
 
     pub(super) fn emit(&self, c: &mut String) -> Result<(&'static str, usize), BoxError> {
-        if self.0.is_empty() {
+        for (reason, count) in &self.omitted {
+            eprintln!("warning: PS5 graphics omitted ({count} calls): {reason}");
+        }
+        if self.entries.is_empty() {
             return Ok(("NULL", 0));
         }
         let mut rows = String::new();
-        for (i, (key, (source, spv))) in self.0.iter().enumerate() {
+        for (i, (key, (source, spv))) in self.entries.iter().enumerate() {
             for (name, words) in [("ps_code", &key.code), ("ps_spv", spv)] {
                 writeln!(c, "static const uint32_t {name}{i}[] = {{")?;
                 for row in words.chunks(8) {
@@ -198,6 +207,6 @@ impl Catalog {
             c,
             "static const rl_orbis_graphics graphics[] = {{\n{rows}}};"
         )?;
-        Ok(("graphics", self.0.len()))
+        Ok(("graphics", self.entries.len()))
     }
 }

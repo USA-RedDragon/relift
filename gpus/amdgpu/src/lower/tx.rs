@@ -68,6 +68,7 @@ pub(super) struct Tx {
     /// The known-answer form, else the graphics form.
     pub kat: bool,
     pub stage: Stage,
+    pub color_format: u32,
     /// The known-answer buffer, or the graphics form's ABI buffer.
     buf: u32,
     pword: u32,
@@ -161,6 +162,7 @@ impl Tx {
             boolt,
             kat: o.known_answer,
             stage: o.stage,
+            color_format: o.color_format,
             buf,
             pword,
             mem,

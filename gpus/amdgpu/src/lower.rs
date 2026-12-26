@@ -100,6 +100,8 @@ pub struct Options {
     /// Graphics form, pixel stage: `SPI_PS_INPUT_ADDR`, which inputs the
     /// wave's first VGPRs hold, in bit order.
     pub ps_input_addr: u32,
+    /// Pixel `SPI_SHADER_COL_FORMAT`. Zero disables compressed exports.
+    pub color_format: u32,
 }
 
 impl Options {
@@ -115,6 +117,7 @@ impl Options {
             ieee: true,
             user_sgprs: 0,
             ps_input_addr: 0,
+            color_format: 0,
         }
     }
 
