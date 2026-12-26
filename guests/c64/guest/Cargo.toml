@@ -1,0 +1,27 @@
+[package]
+name = "relift-c64"
+description = "Commodore 64 guest: the 6510 frontend under the console's map, the lifted units of the discovered code (one per source the PLA shows: BASIC, KERNAL, ROML, ROMH and RAM code, and the IRQ, NMI and RESET entries) in the shape the runtime's C64 dispatch takes as rl_c64_code entries and ordinary units"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-c64-analyze = { workspace = true }
+relift-cpu-mos6502 = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+
+[dev-dependencies]
+relift-c64-formats = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

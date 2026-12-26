@@ -126,6 +126,7 @@ relift-a5200-formats = { path = "guests/a5200/formats" }
 relift-a7800-formats = { path = "guests/a7800/formats" }
 relift-bbc-formats = { path = "guests/bbc/formats" }
 relift-c64-formats = { path = "guests/c64/formats" }
+relift-c64-analyze = { path = "guests/c64/analyze" }
 relift-a8-formats = { path = "guests/a8/formats" }
 relift-odyssey2-formats = { path = "guests/odyssey2/formats" }
 relift-odyssey2-analyze = { path = "guests/odyssey2/analyze" }

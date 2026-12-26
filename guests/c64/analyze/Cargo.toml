@@ -1,0 +1,22 @@
+[package]
+name = "relift-c64-analyze"
+description = "Commodore 64 code discovery over the lifted 6510 IR: constant values of the registers, zero page, the stack page, the OS vector page and the 6510 port from the RESET, NMI and IRQ vectors, a program's SYS target, a cartridge's autostart vectors and the KERNAL jump table over the PLA's banked space (RAM, BASIC, KERNAL, character ROM, ROML, ROMH); a target under an unknown mode is found in every source that can show there; reports misses, never interprets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lib]
+doctest = false
+
+[dependencies]
+relift-c64-formats = { workspace = true }
+relift-cpu-mos6502 = { workspace = true }
+relift-ir = { workspace = true }
+
+[lints]
+workspace = true

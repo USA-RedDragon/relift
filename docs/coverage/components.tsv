@@ -121,7 +121,9 @@ guests/a7800/tools	-		command line tool over the formats crate
 guests/bbc/analyze	-		discovery inputs for the shared 6502 discovery, no platform part
 guests/bbc/formats	bbc	Disc, tape and ROM images	
 guests/bbc/tools	-		command line tool over the formats crate
+guests/c64/analyze	-		function discovery tool for lifting, no platform part
 guests/c64/formats	c64	Media images	
+guests/c64/guest	-		the 6510 frontend and lifted units for the runtime's C64 layer, no spec table measures it
 guests/c64/tools	-		command line tool over the formats crate
 guests/a8/formats	a8	Media images	
 guests/a8/tools	-		command line tool over the formats crate

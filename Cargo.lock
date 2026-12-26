@@ -2354,6 +2354,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-c64"
+version = "0.0.0"
+dependencies = [
+ "relift-c64-analyze",
+ "relift-c64-formats",
+ "relift-cpu-mos6502",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-c64-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-c64-formats",
+ "relift-cpu-mos6502",
+ "relift-ir",
+]
+
+[[package]]
 name = "relift-c64-formats"
 version = "0.0.0"
 
