@@ -2946,6 +2946,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-mos6502-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-mos6502",
+ "relift-ir",
+ "relift-ramcode",
+]
+
+[[package]]
 name = "relift-cpu-mos6502-gen"
 version = "0.0.0"
 dependencies = [

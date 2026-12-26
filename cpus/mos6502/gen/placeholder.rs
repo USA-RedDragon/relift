@@ -9,3 +9,8 @@ pub enum Encoding {}
 pub(super) fn template(_set: u8, _group: u8, _code: u8) -> Option<super::GenFn> {
     None
 }
+
+/// No template.
+pub(super) fn template_live(_set: u8, _code: u8) -> Option<super::GenFn> {
+    None
+}

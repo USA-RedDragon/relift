@@ -78,6 +78,9 @@ pub struct Finished {
     pub len: u16,
     /// The template made a decision.
     pub decided: bool,
+    /// The instruction transfers control (a branch, jump, call, return,
+    /// interrupt or JAM), as opposed to a decision about its own cycles.
+    pub transfer: bool,
 }
 
 /// What `g` is when the block's operations fix it.
@@ -143,6 +146,19 @@ impl St {
     pub fn fetch(&self, addr: u128) -> u128 {
         let off = (addr as u16).wrapping_sub(self.pc);
         u128::from(self.bytes.get(usize::from(off)).copied().unwrap_or(0))
+    }
+
+    /// The instruction byte at `addr` in a live template: the opcode as
+    /// lifted, an operand byte read from memory in cycle `k` when the
+    /// instruction runs. Live templates are only used without continuations.
+    pub fn live(&mut self, b: &mut Builder, addr: u128, k: u32, g: Option<Value>) -> Value {
+        let off = (addr as u16).wrapping_sub(self.pc);
+        if off == 0 {
+            return b.konst(Width::W8, self.fetch(addr));
+        }
+        let a = b.konst(Width::W16, addr & 0xFFFF);
+        let _ = self.bus(b, k, g);
+        b.io_load(a, Width::W8, Endian::Little, IoKind::Any)
     }
 
     /// Records the fetch of the instruction byte at `addr` in cycle `k`.
@@ -430,6 +446,7 @@ impl St {
             flow,
             len: s.len,
             decided: s.cond.is_some(),
+            transfer: s.exit.is_some() || s.jam,
         };
         if self.jam {
             return Ok(fin(Next::Const(u64::from(self.pc)), Flow::Jump, &self));

@@ -91,6 +91,7 @@ const STANDALONE: &[&str] = &[
     "relift-cpu-s1c88",
     "relift-cpu-m68k",
     "relift-cpu-mos6502",
+    "relift-cpu-mos6502-analyze",
     "relift-cpu-m6809",
     "relift-cpu-w65c816",
     "relift-cpu-cp1610",
@@ -549,6 +550,13 @@ const CHARTERS: &[Charter] = &[
         member: "relift-cpu-arm32-analyze",
         why: "function discovery for 32-bit Arm code across ARM and Thumb, over the arm32 lifter; the machine comes from a platform the guest gives",
         normal: &["relift-cpu-arm32", "relift-ir"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-mos6502-analyze",
+        why: "discovery for 6502 family code on a machine the guest describes (pages, sources, bus-cycle switching, interrupts) over the 6502 lifter, with a build-time concrete run and RAM code versions through relift-ramcode; analysis only",
+        normal: &["relift-cpu-mos6502", "relift-ir", "relift-ramcode"],
         dev: NONE,
         build: NONE,
     },
@@ -4230,10 +4238,11 @@ fn core_cut_detects_an_indirect_build_edge() {
 /// `cpus/` crates reach only `core/ir` and `core/guest` among the members
 /// (and `core/rtables`, the lift-time template tables, where they use it, and
 /// `core/native`, the same-ISA patch-table layer a CPU's native-execution
-/// backend builds on), and the crates of their own CPU: a crate in a folder under `cpus/<cpu>/`
-/// (the generator aside) its frontend `cpus/<cpu>`, the frontend its parts
-/// (the x86 frontend dispatches to its generated template crates), and no
-/// other CPU's.
+/// backend builds on). The MOS 6502 analyzer also uses the CPU-neutral
+/// `core/ramcode` recording and version tables. A crate in a folder under `cpus/<cpu>/`
+/// (the generator aside) may reach its frontend `cpus/<cpu>`, and the frontend may reach its parts
+/// (the x86 frontend dispatches to its generated template crates), but neither may reach
+/// another CPU's crates.
 #[test]
 fn cpus_reach_only_ir_and_guest() {
     let ws = workspace();
@@ -4285,7 +4294,12 @@ fn cpus_reach_only_ir_and_guest() {
         }
         for (r, route) in reached {
             let mine = r.rel == own || r.rel.starts_with(&format!("{own}/"));
-            if !allowed.contains(&r.rel.as_str()) && !optional.contains(&r.rel.as_str()) && !mine {
+            let mos6502_ramcode = m.rel == "cpus/mos6502/analyze" && r.rel == "core/ramcode";
+            if !allowed.contains(&r.rel.as_str())
+                && !optional.contains(&r.rel.as_str())
+                && !mine
+                && !mos6502_ramcode
+            {
                 broken.push(format!(
                     "{} reaches {}: {}",
                     m.name,

@@ -207,6 +207,12 @@ pub struct Lifted {
     pub fetches: Vec<(u16, u32)>,
     /// The block exits to the taken path at the address plus [`HALF`].
     pub decides: bool,
+    /// The instruction transfers control (branch, jump, call, return,
+    /// interrupt, JAM).
+    pub transfer: bool,
+    /// Its operand bytes are read from memory when it runs (a live
+    /// template, [`lift_bytes_live`]).
+    pub live: bool,
 }
 
 fn run(
@@ -216,9 +222,14 @@ fn run(
     bytes: [u8; 8],
     pc: u16,
     path: &[bool],
+    live: bool,
 ) -> Result<Lifted, LiftError> {
-    let template = generated::template(variant.set(), group as u8, code)
-        .ok_or(LiftError::Unsupported("an opcode without a template"))?;
+    let template = if live {
+        generated::template_live(variant.set(), code)
+    } else {
+        generated::template(variant.set(), group as u8, code)
+    }
+    .ok_or(LiftError::Unsupported("an opcode without a template"))?;
     let attempt = |split: bool| {
         let mut b = Builder::new(regs::regs(), variant.bus_width(), u64::from(pc));
         let mut st = St::new(bytes, pc, path, split);
@@ -259,6 +270,8 @@ fn run(
         len,
         fetches,
         decides: fin.decided,
+        transfer: fin.transfer,
+        live,
     })
 }
 
@@ -304,13 +317,109 @@ fn finish(mut l: Lifted, opts: &Options, control: bool) -> Lifted {
 ///
 /// The bytes end inside an instruction, or the address names no block.
 pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftError> {
+    lift_with(bytes, pc, opts, false)
+}
+
+/// [`lift_bytes`] for code in writable memory: an instruction that does not
+/// transfer control and has a live template reads its operand bytes from
+/// memory when it runs (`Lifted::live`), so stores to those bytes need no
+/// other lifted form; an instruction that transfers control, or whose
+/// operands the model uses at lift time, keeps them as lifted. The bytes of
+/// an instruction that must match for the lifted block to stay valid are
+/// [`matched_bytes`].
+///
+/// # Errors
+///
+/// As [`lift_bytes`].
+pub fn lift_bytes_live(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftError> {
+    lift_with(bytes, pc, opts, true)
+}
+
+/// Which bytes of the instruction `bytes` (at `pc`, `len` long) a block
+/// from [`lift_bytes_live`] depends on: the opcode, and every byte of an
+/// instruction that keeps its operands as lifted.
+///
+/// # Errors
+///
+/// As [`lift_bytes`].
+pub fn matched_bytes(bytes: &[u8], pc: u16, opts: &Options) -> Result<Vec<bool>, LiftError> {
+    let l = lift_with(bytes, u64::from(pc), opts, true)?;
+    let n = usize::from(l.len.max(1));
+    Ok((0..n).map(|i| i == 0 || !l.live).collect())
+}
+
+/// Whether the instruction transfers control: on some path of its
+/// decisions it leaves for an address other than the next instruction, or
+/// it stops, waits or jams. A decision about its own cycles (a page
+/// crossing) is not a transfer.
+fn transfers(
+    v: Variant,
+    group: Group,
+    code: u8,
+    window: [u8; 8],
+    real: u16,
+    plain: &Lifted,
+) -> bool {
+    let after = u64::from(real.wrapping_add(plain.len));
+    let stops = |l: &Lifted| {
+        l.transfer
+            || !matches!(l.block.exit.flow, Flow::Jump)
+            || l.block
+                .insts
+                .iter()
+                .any(|i| matches!(&i.op, Op::Intrinsic(c) if matches!(c.name, JAM | STP | WAI)))
+    };
+    let mut work = vec![plain.block.pc];
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some(pc) = work.pop() {
+        if !seen.insert(pc) {
+            return true;
+        }
+        let next = if pc == plain.block.pc {
+            None
+        } else {
+            let Some((addr, path)) = path_of(pc) else {
+                return true;
+            };
+            if addr != real || path.is_empty() {
+                return true;
+            }
+            let Ok(lifted) = run(v, group, code, window, real, &path, false) else {
+                return true;
+            };
+            Some(lifted)
+        };
+        let l = next.as_ref().unwrap_or(plain);
+        if stops(l) {
+            return true;
+        }
+        match l.block.exit.next {
+            Next::Const(n) if n == after => {}
+            Next::Select {
+                taken, not_taken, ..
+            } if l.decides => {
+                work.extend([taken, not_taken].into_iter().filter(|n| *n != after));
+            }
+            _ => return true,
+        }
+    }
+    false
+}
+
+/// Whether opcode `code` has a live template under `variant`.
+#[must_use]
+pub fn has_live(variant: Variant, code: u8) -> bool {
+    generated::template_live(variant.set(), code).is_some()
+}
+
+fn lift_with(bytes: &[u8], pc: u64, opts: &Options, want_live: bool) -> Result<Lifted, LiftError> {
     let v = opts.variant;
     if pc & !0xFFFF == ENTRY {
         let code = u8::try_from(pc & 0xFFFF)
             .ok()
             .filter(|c| *c < v.entries())
             .ok_or(LiftError::Address(pc))?;
-        let l = run(v, Group::Accept, code, [0; 8], 0, &[])?;
+        let l = run(v, Group::Accept, code, [0; 8], 0, &[], false)?;
         let mut l = finish(l, opts, true);
         l.block.pc = pc;
         return Ok(l);
@@ -321,16 +430,28 @@ pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftE
     for (w, b) in window.iter_mut().zip(bytes) {
         *w = *b;
     }
-    let plain = run(v, group, code, window, real, &[])?;
+    let plain = run(v, group, code, window, real, &[], false)?;
     if usize::from(plain.len) > bytes.len() {
         return Err(LiftError::Decode(DecodeError::Short));
     }
     let len = plain.len;
-    let l = if path.is_empty() {
+    let transfer = transfers(v, group, code, window, real, &plain);
+    let live = if want_live && path.is_empty() && group == Group::Base && !transfer {
+        run(v, group, code, window, real, &[], true)
+            .ok()
+            .filter(|l| !l.decides && l.block.exit.next == plain.block.exit.next)
+    } else {
+        None
+    };
+    let l = if let Some(l) = live {
+        l
+    } else if path.is_empty() {
         plain
     } else {
-        run(v, group, code, window, real, &path)?
+        run(v, group, code, window, real, &path, false)?
     };
+    let mut l = l;
+    l.transfer = transfer;
     let after = u64::from(real.wrapping_add(len));
     let control = l
         .block

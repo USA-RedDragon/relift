@@ -28,7 +28,7 @@ use relift_cpu_mos6502::{Group, Variant};
 use relift_sail::model::Model;
 use relift_sail::stage::{self, Form};
 
-use cut::{GROUP, Mos6502, VARIANT};
+use cut::{GROUP, LIVE, Mos6502, VARIANT};
 
 /// The template sets: a variant of each and the prefix of its templates.
 const SETS: [(Variant, &str); 7] = [
@@ -152,7 +152,38 @@ fn load(lib: &str, path: &str) -> Result<Model, String> {
 fn one(m: &Model, o: &Op) -> Result<stage::Template, String> {
     GROUP.with(|g| g.set(o.group));
     VARIANT.with(|v| v.set(SETS[o.set].0));
+    LIVE.with(|l| l.set(false));
     stage::template::<Mos6502>(m, o)
+}
+
+/// The live form of `o`'s template (operand bytes read when it runs), named
+/// with an `L` suffix; `None` when the template reads no operand byte, when
+/// it transfers control (its target stays a lift-time constant and its
+/// operands must match), on the HuC6280 (its operand fetches are logical
+/// addresses the MMU maps, which a live read would have to repeat), or when
+/// the model uses an operand where a lift-time constant is needed.
+fn one_live(m: &Model, o: &Op, fixed: &stage::Template) -> Option<String> {
+    if o.group != Group::Base
+        || huc(o.set)
+        || !fixed.code.contains("st.fetch(")
+        || fixed.code.contains("st.branch(")
+    {
+        return None;
+    }
+    GROUP.with(|g| g.set(o.group));
+    VARIANT.with(|v| v.set(SETS[o.set].0));
+    LIVE.with(|l| l.set(true));
+    let t = stage::template::<Mos6502>(m, o);
+    LIVE.with(|l| l.set(false));
+    let name = o.name();
+    t.ok().map(|t| {
+        t.code
+            .replacen(&format!("fn {name}("), &format!("fn {name}L("), 1)
+            .replace(
+                &format!("Encoding::{name};"),
+                &format!("Encoding::{name}L;"),
+            )
+    })
 }
 
 const HEADER: &str = "\
@@ -176,8 +207,10 @@ fn generate(m: &Model) -> Result<String, String> {
     let mut names: Vec<String> = Vec::new();
     let mut seen: HashMap<String, String> = HashMap::new();
     let mut table = Vec::new();
+    let mut live_table = Vec::new();
     let mut failed = Vec::new();
     let mut count = 0;
+    let mut fixed_only = 0;
     for (set, (variant, _)) in SETS.iter().enumerate() {
         for o in Op::all(set) {
             count += 1;
@@ -192,15 +225,34 @@ fn generate(m: &Model) -> Result<String, String> {
                         name.clone()
                     });
                     table.push((variant.set(), o, used.clone()));
+                    if let Some(code) = one_live(m, &o, &t) {
+                        let lname = format!("{name}L");
+                        let key = code.replace(&lname, "@");
+                        let used = seen.entry(key).or_insert_with(|| {
+                            body.push_str(&code);
+                            body.push('\n');
+                            names.push(lname.clone());
+                            lname.clone()
+                        });
+                        live_table.push((variant.set(), o, used.clone()));
+                    } else if o.group == Group::Base
+                        && !huc(o.set)
+                        && t.code.contains("st.fetch(")
+                        && !t.code.contains("st.branch(")
+                    {
+                        fixed_only += 1;
+                    }
                 }
                 Err(e) => failed.push(format!("{}: {e}", o.name())),
             }
         }
     }
     eprintln!(
-        "{} templates generated ({} distinct), {} failed",
+        "{} templates generated ({} distinct), {} live, {} non-transfers with operands kept fixed, {} failed",
         count - failed.len(),
         names.len(),
+        live_table.len(),
+        fixed_only,
         failed.len()
     );
     if !failed.is_empty() {
@@ -226,6 +278,16 @@ fn generate(m: &Model) -> Result<String, String> {
             "        ({set}, {}, {:#04x}) => {name},",
             o.group as u8, o.code
         );
+    }
+    out.push_str("        _ => return None,\n    })\n}\n");
+    out.push_str(
+        "/// The live template of opcode `code` of template set `set` (operand bytes\n/// read when it runs), for the opcodes that have one.\n",
+    );
+    out.push_str(
+        "pub(super) fn template_live(set: u8, code: u8) -> Option<super::GenFn> {\n    Some(match (set, code) {\n",
+    );
+    for (set, o, name) in &live_table {
+        let _ = writeln!(out, "        ({set}, {:#04x}) => {name},", o.code);
     }
     out.push_str("        _ => return None,\n    })\n}\n");
     Ok(out)

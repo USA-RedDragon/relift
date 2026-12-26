@@ -18,6 +18,6 @@ pub use decode::{DecodeError, Group, decode};
 pub use frontend::Mos6502;
 pub use lift::{
     ENTRY, Entry, HALF, JAM, LiftError, Lifted, MAX_PATH, Options, POLL, STP, SyncPolicy, WAI,
-    lift_bytes, path_addr,
+    has_live, lift_bytes, lift_bytes_live, matched_bytes, path_addr,
 };
 pub use variant::Variant;

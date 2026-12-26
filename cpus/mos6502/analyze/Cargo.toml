@@ -1,0 +1,22 @@
+[package]
+name = "relift-cpu-mos6502-analyze"
+description = "Discovery for 6502 family code on a machine a guest describes (`Machine`: per-page source maps for reads, fetches and writes in each control state, a hook every bus cycle goes through so soft switches and bank latches follow reads too, guest-named sources, the CPU variant): runs the lifted IR of each instruction over abstract values (a constant, a function of one unknown byte, or unknown), so jump tables, pushed-address returns and vectors filled by copy loops give their targets; a build-time concrete run with the guest's devices, interrupts and an input script finds code that exists only after loaders run, each RAM version with the RAM it ran in; RAM code is matched on opcode and control-transfer bytes, other operands are live; unknown targets are listed, never run"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lib]
+doctest = false
+
+[dependencies]
+relift-cpu-mos6502 = { workspace = true }
+relift-ir = { workspace = true }
+relift-ramcode = { workspace = true }
+
+[lints]
+workspace = true

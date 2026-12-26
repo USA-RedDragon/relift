@@ -7,7 +7,9 @@
 //!   it is the address the interrupt returns to, a run-time value
 //!   (`st.ret`).
 //! - FETCH: `MemFetch`, the instruction's own bytes, known at lift time,
-//!   with the cycle of their fetch recorded; `MemOperand`, an instruction
+//!   with the cycle of their fetch recorded; in a live template (`LIVE`) an
+//!   operand byte is read from memory in its cycle when the instruction runs
+//!   (`st.live`), the opcode stays as lifted; `MemOperand`, an instruction
 //!   byte read from memory in its cycle when the instruction runs.
 //! - BUS: `MemRead` and `MemWrite`, at the cycle the model gives. A read
 //!   under a lift-time condition is `st.read_if` with that condition, as
@@ -39,6 +41,8 @@ thread_local! {
     pub static GROUP: Cell<Group> = const { Cell::new(Group::Base) };
     /// The variant of the template being generated.
     pub static VARIANT: Cell<Variant> = const { Cell::new(Variant::Nmos) };
+    /// Whether the template reads its operand bytes when it runs.
+    pub static LIVE: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The 6502 layer of the evaluator. `err` keeps a failure of `Begin`.
@@ -159,7 +163,11 @@ fn cut(g: &mut Gen<'_, Mos6502>, name: &str, a: &[V]) -> R<Option<V>> {
             let k = g.cint(&a[1])?;
             let gd = g.gd();
             g.effect(format!("st.fetched({at}, {k}, {gd});"));
-            g.st(K::Bits(8), format!("st.fetch({at})"), 0)
+            if LIVE.with(Cell::get) {
+                g.dy(K::Bits(8), format!("st.live(b, {at}, {k}, {gd})"))
+            } else {
+                g.st(K::Bits(8), format!("st.fetch({at})"), 0)
+            }
         }
         "MemRead" | "PhysRead" => {
             let at = g.dx(&a[0])?;
