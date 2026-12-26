@@ -1,3 +1,3 @@
 # Neo Geo Pocket
 
-Cartridge images of the Neo Geo Pocket and Pocket Color are read (header, system, flash layout); the TLCS-900/H lifter and its runtime exist but no guest uses them yet, so nothing runs.
+The Neo Geo Pocket and Pocket Color guest discovers and lifts TLCS-900/H code. The end-to-end test imports and builds a synthetic Color cartridge and compares four frames of headless output. This does not establish retail game compatibility.

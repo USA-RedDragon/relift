@@ -1,3 +1,3 @@
 # TI calculators
 
-The link-file formats are read and described by a reader with synthetic tests and an info tool; there is no machine, runtime or guest yet, so nothing runs.
+The link-file reader and info tool are present, along with ASIC, memory, keypad, LCD, timer and link devices. There is no guest build stage yet.

@@ -1,3 +1,3 @@
 # Atari 2600
 
-The cartridge image format is read and described by a reader with synthetic tests and an info tool; there is no CPU model, runtime or guest yet, so nothing runs.
+The cartridge reader and info tool are in place, along with TIA video and sound and RIOT devices. There is no cartridge-to-program build path yet.

@@ -1,3 +1,3 @@
 # NEC PC-98
 
-The disk and file readers (boot sector, partition table, FAT12 and FAT16, MZ and COM headers, font ROM layouts) exist; nothing is lifted or run yet.
+Readers cover disks, partitions, FAT, executable headers and font ROM layouts. Machine devices include DMA, interrupts, keyboard, clock and beeper. There is no PC-98 build stage yet.

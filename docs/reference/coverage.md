@@ -11,11 +11,11 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 |---|---|---:|---:|---:|---:|---:|---:|
 | 3do | formats | 56 | 49 | 3 | 2 | 2 | 90% |
 | **3do** | all | **56** | **49** | **3** | **2** | **2** | **90%** |
-| 3ds | gpu | 871 | 348 | 0 | 523 | 0 | 39% |
-| 3ds | ipc | 1227 | 145 | 8 | 1074 | 0 | 11% |
+| 3ds | gpu | 871 | 383 | 6 | 482 | 0 | 43% |
+| 3ds | ipc | 1227 | 145 | 9 | 1073 | 0 | 11% |
 | 3ds | registers | 63 | 0 | 0 | 63 | 0 | 0% |
 | 3ds | svc | 111 | 42 | 5 | 64 | 0 | 37% |
-| **3ds** | all | **2272** | **535** | **13** | **1724** | **0** | **23%** |
+| **3ds** | all | **2272** | **570** | **20** | **1682** | **0** | **25%** |
 | a2600 | formats | 20 | 0 | 0 | 20 | 0 | 0% |
 | **a2600** | all | **20** | **0** | **0** | **20** | **0** | **0%** |
 | a5200 | formats | 6 | 0 | 0 | 6 | 0 | 0% |
@@ -23,17 +23,47 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | a7800 | formats | 10 | 0 | 0 | 10 | 0 | 0% |
 | **a7800** | all | **10** | **0** | **0** | **10** | **0** | **0%** |
 | a8 | formats | 163 | 42 | 120 | 1 | 0 | 25% |
-| **a8** | all | **163** | **42** | **120** | **1** | **0** | **25%** |
+| a8 | input | 13 | 12 | 0 | 1 | 0 | 92% |
+| a8 | mappers | 114 | 39 | 0 | 64 | 11 | 37% |
+| a8 | registers | 115 | 110 | 5 | 0 | 0 | 95% |
+| a8 | sio | 11 | 5 | 5 | 1 | 0 | 45% |
+| **a8** | all | **416** | **208** | **130** | **67** | **11** | **51%** |
+| amiga | formats | 27 | 20 | 2 | 5 | 0 | 74% |
+| **amiga** | all | **27** | **20** | **2** | **5** | **0** | **74%** |
 | android | abis | 4 | 2 | 0 | 2 | 0 | 50% |
+| android | dalvik | 227 | 154 | 73 | 0 | 0 | 67% |
 | android | dex | 21 | 15 | 1 | 5 | 0 | 71% |
-| **android** | all | **25** | **17** | **1** | **7** | **0** | **68%** |
+| **android** | all | **252** | **171** | **74** | **7** | **0** | **67%** |
+| apple2 | formats | 25 | 22 | 3 | 0 | 0 | 88% |
+| apple2 | video | 20 | 19 | 1 | 0 | 0 | 95% |
+| **apple2** | all | **45** | **41** | **4** | **0** | **0** | **91%** |
+| atarist | formats | 8 | 8 | 0 | 0 | 0 | 100% |
+| atarist | hardware | 46 | 32 | 12 | 2 | 0 | 69% |
+| atarist | ikbd | 42 | 37 | 3 | 2 | 0 | 88% |
+| **atarist** | all | **96** | **77** | **15** | **4** | **0** | **80%** |
+| bbc | formats | 23 | 23 | 0 | 0 | 0 | 100% |
+| bbc | registers | 34 | 27 | 5 | 2 | 0 | 79% |
+| **bbc** | all | **57** | **50** | **5** | **2** | **0** | **87%** |
+| c64 | formats | 25 | 21 | 3 | 1 | 0 | 84% |
+| c64 | hardware | 12 | 8 | 4 | 0 | 0 | 66% |
+| c64 | sid | 28 | 19 | 9 | 0 | 0 | 67% |
+| **c64** | all | **65** | **48** | **16** | **1** | **0** | **73%** |
 | channelf | formats | 6 | 6 | 0 | 0 | 0 | 100% |
 | **channelf** | all | **6** | **6** | **0** | **0** | **0** | **100%** |
-| dreamcast | modes | 298 | 0 | 0 | 291 | 7 | 0% |
-| dreamcast | registers | 1545 | 0 | 0 | 1545 | 0 | 0% |
-| **dreamcast** | all | **1843** | **0** | **0** | **1836** | **7** | **0%** |
+| dreamcast | modes | 298 | 13 | 4 | 274 | 7 | 4% |
+| dreamcast | registers | 1545 | 52 | 7 | 1486 | 0 | 3% |
+| **dreamcast** | all | **1843** | **65** | **11** | **1760** | **7** | **3%** |
+| enterprise | formats | 22 | 20 | 0 | 2 | 0 | 90% |
+| enterprise | modes | 24 | 12 | 9 | 3 | 0 | 50% |
+| enterprise | waits | 5 | 0 | 5 | 0 | 0 | 0% |
+| **enterprise** | all | **51** | **32** | **14** | **5** | **0** | **62%** |
 | esp32 | formats | 52 | 49 | 1 | 2 | 0 | 94% |
 | **esp32** | all | **52** | **49** | **1** | **2** | **0** | **94%** |
+| flash | avm1 | 100 | 0 | 0 | 100 | 0 | 0% |
+| flash | avm2 | 167 | 39 | 128 | 0 | 0 | 23% |
+| flash | player | 20 | 0 | 0 | 20 | 0 | 0% |
+| flash | tags | 70 | 0 | 0 | 70 | 0 | 0% |
+| **flash** | all | **357** | **39** | **128** | **190** | **0** | **10%** |
 | gb | header | 15 | 15 | 0 | 0 | 0 | 100% |
 | gb | modes | 308 | 44 | 7 | 256 | 1 | 14% |
 | gb | registers | 217 | 105 | 31 | 32 | 49 | 62% |
@@ -54,35 +84,44 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **ios** | all | **12** | **2** | **0** | **0** | **10** | **100%** |
 | jaguar | formats | 6 | 0 | 0 | 6 | 0 | 0% |
 | **jaguar** | all | **6** | **0** | **0** | **6** | **0** | **0%** |
+| java | api | 153 | 0 | 0 | 153 | 0 | 0% |
+| java | classfile | 35 | 23 | 0 | 12 | 0 | 65% |
+| java | jad | 22 | 8 | 0 | 9 | 5 | 47% |
+| java | keys | 24 | 0 | 0 | 24 | 0 | 0% |
+| java | opcodes | 202 | 198 | 0 | 0 | 4 | 100% |
+| **java** | all | **436** | **229** | **0** | **198** | **9** | **53%** |
 | linux | isa-mips32r2 | 169 | 0 | 0 | 169 | 0 | 0% |
 | linux | isa-mips64r2 | 212 | 0 | 0 | 212 | 0 | 0% |
 | linux | isa-rv32gc | 147 | 0 | 0 | 147 | 0 | 0% |
 | linux | isa-rv64gc | 193 | 0 | 0 | 193 | 0 | 0% |
-| linux | syscalls-arm | 428 | 0 | 0 | 423 | 5 | 0% |
-| linux | syscalls-arm64 | 324 | 138 | 4 | 180 | 2 | 42% |
-| linux | syscalls-i386 | 459 | 142 | 2 | 294 | 21 | 32% |
+| linux | syscalls-arm | 433 | 404 | 5 | 19 | 5 | 94% |
+| linux | syscalls-arm64 | 325 | 237 | 70 | 16 | 2 | 73% |
+| linux | syscalls-i386 | 459 | 336 | 81 | 21 | 21 | 76% |
 | linux | syscalls-mips-n32 | 397 | 0 | 0 | 384 | 13 | 0% |
 | linux | syscalls-mips-n64 | 372 | 0 | 0 | 359 | 13 | 0% |
 | linux | syscalls-mips-o32 | 443 | 0 | 0 | 408 | 35 | 0% |
 | linux | syscalls-riscv32 | 316 | 0 | 0 | 314 | 2 | 0% |
 | linux | syscalls-riscv64 | 326 | 0 | 0 | 324 | 2 | 0% |
-| linux | syscalls-x86_64 | 382 | 128 | 2 | 234 | 18 | 35% |
-| **linux** | all | **4168** | **408** | **8** | **3641** | **111** | **10%** |
+| linux | syscalls-x86_64 | 383 | 250 | 94 | 21 | 18 | 68% |
+| **linux** | all | **4175** | **1227** | **250** | **2587** | **111** | **30%** |
 | lynx | formats | 4 | 0 | 0 | 4 | 0 | 0% |
 | **lynx** | all | **4** | **0** | **0** | **4** | **0** | **0%** |
-| macos | bsd-syscalls | 558 | 49 | 19 | 386 | 104 | 10% |
-| macos | mach-traps | 64 | 15 | 15 | 33 | 1 | 23% |
-| macos | mig | 294 | 4 | 8 | 282 | 0 | 1% |
-| **macos** | all | **916** | **68** | **42** | **701** | **105** | **8%** |
-| n64 | disk | 67 | 47 | 16 | 4 | 0 | 70% |
+| macos | bsd-syscalls | 558 | 158 | 87 | 209 | 104 | 34% |
+| macos | mach-traps | 64 | 45 | 18 | 0 | 1 | 71% |
+| macos | mig | 294 | 113 | 130 | 0 | 51 | 46% |
+| **macos** | all | **916** | **316** | **235** | **209** | **156** | **41%** |
+| macppc | formats | 25 | 23 | 2 | 0 | 0 | 92% |
+| **macppc** | all | **25** | **23** | **2** | **0** | **0** | **92%** |
+| n64 | disk | 67 | 52 | 15 | 0 | 0 | 77% |
 | n64 | header | 18 | 18 | 0 | 0 | 0 | 100% |
 | n64 | modes | 295 | 219 | 24 | 26 | 26 | 81% |
 | n64 | registers | 171 | 84 | 34 | 17 | 36 | 62% |
-| **n64** | all | **551** | **368** | **74** | **47** | **62** | **75%** |
+| **n64** | all | **551** | **373** | **73** | **43** | **62** | **76%** |
+| nds | dsi | 513 | 168 | 18 | 317 | 10 | 33% |
 | nds | formats | 35 | 26 | 0 | 9 | 0 | 74% |
-| nds | modes | 269 | 226 | 2 | 20 | 21 | 91% |
-| nds | registers | 365 | 285 | 12 | 66 | 2 | 78% |
-| **nds** | all | **669** | **537** | **14** | **95** | **23** | **83%** |
+| nds | modes | 250 | 226 | 2 | 1 | 21 | 98% |
+| nds | registers | 469 | 368 | 12 | 87 | 2 | 78% |
+| **nds** | all | **1267** | **788** | **32** | **414** | **33** | **63%** |
 | neogeo | formats | 22 | 7 | 1 | 14 | 0 | 31% |
 | neogeo | sound | 288 | 288 | 0 | 0 | 0 | 100% |
 | **neogeo** | all | **310** | **295** | **1** | **14** | **0** | **95%** |
@@ -94,57 +133,102 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | ngp | sound | 20 | 12 | 0 | 8 | 0 | 60% |
 | ngp | video | 37 | 36 | 0 | 1 | 0 | 97% |
 | **ngp** | all | **74** | **64** | **0** | **10** | **0** | **86%** |
-| odyssey2 | formats | 5 | 5 | 0 | 0 | 0 | 100% |
-| **odyssey2** | all | **5** | **5** | **0** | **0** | **0** | **100%** |
+| odyssey2 | formats | 6 | 6 | 0 | 0 | 0 | 100% |
+| **odyssey2** | all | **6** | **6** | **0** | **0** | **0** | **100%** |
+| orbis | formats | 18 | 17 | 0 | 1 | 0 | 94% |
+| orbis | gpu-isa | 987 | 0 | 0 | 987 | 0 | 0% |
+| orbis | syscalls | 536 | 0 | 0 | 534 | 2 | 0% |
+| **orbis** | all | **1541** | **17** | **0** | **1522** | **2** | **1%** |
 | palm | attributes | 18 | 18 | 0 | 0 | 0 | 100% |
 | palm | bitmaps | 54 | 48 | 6 | 0 | 0 | 88% |
 | palm | fonts | 25 | 24 | 1 | 0 | 0 | 96% |
 | palm | formats | 51 | 49 | 1 | 1 | 0 | 96% |
-| palm | resources | 12 | 9 | 3 | 0 | 0 | 75% |
-| **palm** | all | **160** | **148** | **11** | **1** | **0** | **92%** |
+| palm | resources | 12 | 11 | 1 | 0 | 0 | 91% |
+| palm | traps | 1132 | 0 | 12 | 1120 | 0 | 0% |
+| **palm** | all | **1292** | **150** | **21** | **1121** | **0** | **11%** |
+| pc98 | formats | 57 | 57 | 0 | 0 | 0 | 100% |
+| pc98 | hardware | 173 | 67 | 3 | 103 | 0 | 38% |
+| **pc98** | all | **230** | **124** | **3** | **103** | **0** | **53%** |
 | pce | formats | 5 | 0 | 0 | 5 | 0 | 0% |
-| **pce** | all | **5** | **0** | **0** | **5** | **0** | **0%** |
+| pce | modes | 37 | 30 | 7 | 0 | 0 | 81% |
+| **pce** | all | **42** | **30** | **7** | **5** | **0** | **71%** |
+| pcfx | formats | 16 | 16 | 0 | 0 | 0 | 100% |
+| **pcfx** | all | **16** | **16** | **0** | **0** | **0** | **100%** |
+| pokemini | formats | 14 | 14 | 0 | 0 | 0 | 100% |
+| pokemini | io | 131 | 92 | 31 | 8 | 0 | 70% |
+| pokemini | port | 34 | 20 | 14 | 0 | 0 | 58% |
+| pokemini | sound | 12 | 8 | 4 | 0 | 0 | 66% |
+| pokemini | video | 37 | 26 | 11 | 0 | 0 | 70% |
+| **pokemini** | all | **228** | **160** | **60** | **8** | **0** | **70%** |
 | ps1 | modes | 434 | 276 | 71 | 78 | 9 | 64% |
 | ps1 | registers | 406 | 354 | 31 | 5 | 16 | 90% |
 | **ps1** | all | **840** | **630** | **102** | **83** | **25** | **77%** |
 | ps2 | modes | 374 | 79 | 40 | 253 | 2 | 21% |
 | ps2 | registers | 266 | 20 | 20 | 226 | 0 | 7% |
 | **ps2** | all | **640** | **99** | **60** | **479** | **2** | **15%** |
-| ps3 | modules | 236 | 28 | 27 | 181 | 0 | 11% |
+| ps3 | modules | 236 | 30 | 28 | 178 | 0 | 12% |
 | ps3 | syscalls | 1023 | 81 | 3 | 550 | 389 | 12% |
-| **ps3** | all | **1259** | **109** | **30** | **731** | **389** | **12%** |
-| ps4 | gpu-isa | 987 | 0 | 0 | 987 | 0 | 0% |
-| ps4 | syscalls | 536 | 0 | 0 | 534 | 2 | 0% |
-| **ps4** | all | **1523** | **0** | **0** | **1521** | **2** | **0%** |
+| **ps3** | all | **1259** | **111** | **31** | **728** | **389** | **12%** |
+| ps5 | isa | 1465 | 355 | 145 | 965 | 0 | 24% |
 | ps5 | libraries | 245 | 0 | 0 | 245 | 0 | 0% |
 | ps5 | syscalls | 725 | 0 | 0 | 485 | 240 | 0% |
-| **ps5** | all | **970** | **0** | **0** | **730** | **240** | **0%** |
-| psp | imports | 266 | 5 | 4 | 257 | 0 | 1% |
-| **psp** | all | **266** | **5** | **4** | **257** | **0** | **1%** |
+| **ps5** | all | **2435** | **355** | **145** | **1695** | **240** | **16%** |
+| psp | imports | 299 | 30 | 12 | 257 | 0 | 10% |
+| **psp** | all | **299** | **30** | **12** | **257** | **0** | **10%** |
+| ql | formats | 26 | 22 | 2 | 2 | 0 | 84% |
+| ql | hardware | 53 | 1 | 1 | 51 | 0 | 1% |
+| ql | system | 170 | 0 | 0 | 170 | 0 | 0% |
+| **ql** | all | **249** | **23** | **3** | **223** | **0** | **9%** |
+| samcoupe | formats | 21 | 15 | 0 | 6 | 0 | 71% |
+| samcoupe | modes | 25 | 8 | 12 | 5 | 0 | 32% |
+| **samcoupe** | all | **46** | **23** | **12** | **11** | **0** | **50%** |
 | saturn | modes | 489 | 0 | 0 | 489 | 0 | 0% |
 | saturn | registers | 727 | 0 | 0 | 727 | 0 | 0% |
 | **saturn** | all | **1216** | **0** | **0** | **1216** | **0** | **0%** |
 | segacd | commands | 35 | 28 | 3 | 4 | 0 | 80% |
-| segacd | modes | 86 | 78 | 3 | 3 | 2 | 92% |
+| segacd | formats | 24 | 24 | 0 | 0 | 0 | 100% |
+| segacd | modes | 86 | 72 | 9 | 3 | 2 | 85% |
 | segacd | registers | 104 | 98 | 3 | 3 | 0 | 94% |
-| **segacd** | all | **225** | **204** | **9** | **10** | **2** | **91%** |
+| **segacd** | all | **249** | **222** | **15** | **10** | **2** | **89%** |
 | sms | header | 11 | 11 | 0 | 0 | 0 | 100% |
 | sms | modes | 136 | 37 | 5 | 94 | 0 | 27% |
 | sms | registers | 127 | 74 | 6 | 42 | 5 | 60% |
 | **sms** | all | **274** | **122** | **11** | **136** | **5** | **45%** |
 | snes | apu | 119 | 0 | 0 | 119 | 0 | 0% |
 | snes | coprocessors | 303 | 0 | 0 | 303 | 0 | 0% |
-| snes | modes | 110 | 0 | 0 | 110 | 0 | 0% |
+| snes | modes | 110 | 6 | 0 | 104 | 0 | 5% |
 | snes | registers | 208 | 0 | 0 | 208 | 0 | 0% |
-| **snes** | all | **740** | **0** | **0** | **740** | **0** | **0%** |
+| **snes** | all | **740** | **6** | **0** | **734** | **0** | **<1%** |
 | supervision | formats | 4 | 4 | 0 | 0 | 0 | 100% |
-| **supervision** | all | **4** | **4** | **0** | **0** | **0** | **100%** |
+| supervision | hardware | 52 | 47 | 5 | 0 | 0 | 90% |
+| **supervision** | all | **56** | **51** | **5** | **0** | **0** | **91%** |
 | switch | ipc | 2677 | 907 | 188 | 1582 | 0 | 33% |
 | switch | svc | 131 | 50 | 5 | 72 | 4 | 39% |
 | **switch** | all | **2808** | **957** | **193** | **1654** | **4** | **34%** |
-| vita | imports | 7006 | 0 | 0 | 7006 | 0 | 0% |
+| symbian | drive | 5 | 4 | 1 | 0 | 0 | 80% |
+| symbian | e32 | 22 | 20 | 2 | 0 | 0 | 90% |
+| symbian | mbm | 23 | 18 | 5 | 0 | 0 | 78% |
+| symbian | rsc | 19 | 16 | 3 | 0 | 0 | 84% |
+| symbian | sis | 49 | 49 | 0 | 0 | 0 | 100% |
+| **symbian** | all | **118** | **107** | **11** | **0** | **0** | **90%** |
+| ticalc | ce-registers | 36 | 32 | 0 | 4 | 0 | 88% |
+| ticalc | formats | 41 | 41 | 0 | 0 | 0 | 100% |
+| ticalc | m68k-registers | 25 | 25 | 0 | 0 | 0 | 100% |
+| ticalc | ports | 80 | 44 | 0 | 36 | 0 | 55% |
+| **ticalc** | all | **182** | **142** | **0** | **40** | **0** | **78%** |
+| trs80 | formats | 31 | 29 | 2 | 0 | 0 | 93% |
+| trs80 | modes | 34 | 22 | 11 | 1 | 0 | 64% |
+| trs80 | registers | 33 | 17 | 9 | 7 | 0 | 51% |
+| **trs80** | all | **98** | **68** | **22** | **8** | **0** | **69%** |
+| vb | formats | 20 | 20 | 0 | 0 | 0 | 100% |
+| vb | hardware | 14 | 3 | 5 | 6 | 0 | 21% |
+| vb | sound | 70 | 65 | 5 | 0 | 0 | 92% |
+| **vb** | all | **104** | **88** | **10** | **6** | **0** | **84%** |
+| vectrex | formats | 7 | 7 | 0 | 0 | 0 | 100% |
+| **vectrex** | all | **7** | **7** | **0** | **0** | **0** | **100%** |
+| vita | imports | 7006 | 45 | 0 | 6961 | 0 | <1% |
 | vita | relocations | 14 | 14 | 0 | 0 | 0 | 100% |
-| **vita** | all | **7020** | **14** | **0** | **7006** | **0** | **<1%** |
+| **vita** | all | **7020** | **59** | **0** | **6961** | **0** | **<1%** |
 | wasm | sections | 13 | 13 | 0 | 0 | 0 | 100% |
 | wasm | wasi | 47 | 42 | 5 | 0 | 0 | 89% |
 | **wasm** | all | **60** | **55** | **5** | **0** | **0** | **91%** |
@@ -153,25 +237,53 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | wiiu | os | 258 | 0 | 8 | 188 | 62 | 0% |
 | wiiu | registers | 273 | 64 | 0 | 209 | 0 | 23% |
 | **wiiu** | all | **2989** | **285** | **16** | **2626** | **62** | **9%** |
+| win16 | commdlg | 19 | 0 | 0 | 19 | 0 | 0% |
+| win16 | ddeml | 27 | 0 | 0 | 27 | 0 | 0% |
+| win16 | formats | 88 | 87 | 0 | 1 | 0 | 98% |
+| win16 | gdi | 409 | 0 | 0 | 409 | 0 | 0% |
+| win16 | kernel | 461 | 0 | 0 | 461 | 0 | 0% |
+| win16 | keyboard | 22 | 0 | 0 | 22 | 0 | 0% |
+| win16 | lzexpand | 10 | 0 | 0 | 10 | 0 | 0% |
+| win16 | mmsystem | 165 | 0 | 0 | 165 | 0 | 0% |
+| win16 | resources | 14 | 0 | 14 | 0 | 0 | 0% |
+| win16 | shell | 27 | 0 | 0 | 27 | 0 | 0% |
+| win16 | sound | 18 | 0 | 0 | 18 | 0 | 0% |
+| win16 | system | 11 | 0 | 0 | 11 | 0 | 0% |
+| win16 | toolhelp | 37 | 0 | 0 | 37 | 0 | 0% |
+| win16 | user | 537 | 0 | 0 | 537 | 0 | 0% |
+| win16 | ver | 9 | 0 | 0 | 9 | 0 | 0% |
+| win16 | win87em | 4 | 0 | 0 | 4 | 0 | 0% |
+| win16 | wing | 10 | 0 | 0 | 10 | 0 | 0% |
+| **win16** | all | **1868** | **87** | **14** | **1767** | **0** | **4%** |
+| wince | machines | 34 | 33 | 0 | 0 | 1 | 100% |
+| wince | resources | 36 | 35 | 0 | 1 | 0 | 97% |
+| **wince** | all | **70** | **68** | **0** | **1** | **1** | **98%** |
 | windows | ntdll-syscalls | 489 | 474 | 15 | 0 | 0 | 96% |
-| windows | runtime | 88 | 58 | 22 | 8 | 0 | 65% |
-| **windows** | all | **577** | **532** | **37** | **8** | **0** | **92%** |
+| windows | runtime | 99 | 58 | 22 | 19 | 0 | 58% |
+| **windows** | all | **588** | **532** | **37** | **19** | **0** | **90%** |
 | ws | formats | 38 | 35 | 3 | 0 | 0 | 92% |
 | **ws** | all | **38** | **35** | **3** | **0** | **0** | **92%** |
 | xbox | devices | 384 | 0 | 0 | 384 | 0 | 0% |
 | xbox | gpu | 480 | 0 | 0 | 480 | 0 | 0% |
-| xbox | kernel | 378 | 0 | 0 | 375 | 3 | 0% |
-| **xbox** | all | **1242** | **0** | **0** | **1239** | **3** | **0%** |
+| xbox | kernel | 378 | 192 | 0 | 183 | 3 | 51% |
+| **xbox** | all | **1242** | **192** | **0** | **1047** | **3** | **15%** |
 | xbox360 | devices | 70 | 0 | 0 | 70 | 0 | 0% |
 | xbox360 | gpu | 2662 | 0 | 0 | 2662 | 0 | 0% |
-| xbox360 | kernel | 922 | 0 | 0 | 922 | 0 | 0% |
+| xbox360 | kernel | 922 | 1 | 0 | 921 | 0 | <1% |
 | xbox360 | xam | 1735 | 0 | 0 | 1735 | 0 | 0% |
-| **xbox360** | all | **5389** | **0** | **0** | **5389** | **0** | **0%** |
+| **xbox360** | all | **5389** | **1** | **0** | **5388** | **0** | **<1%** |
 | xboxone | isa | 1006 | 0 | 0 | 1006 | 0 | 0% |
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
 | xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
 | **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
-| **all** | all | **44840** | **6925** | **828** | **35949** | **1138** | **15%** |
+| zx | formats | 124 | 104 | 16 | 0 | 4 | 86% |
+| **zx** | all | **124** | **104** | **16** | **0** | **4** | **86%** |
+| mac68k | no public spec table yet | 0 | 0 | 0 | 0 | 0 | 0% |
+| cpc | no public spec table yet | 0 | 0 | 0 | 0 | 0 | 0% |
+| fmtowns | no public spec table yet | 0 | 0 | 0 | 0 | 0 | 0% |
+| x68k | no public spec table yet | 0 | 0 | 0 | 0 | 0 | 0% |
+| cdi | no public spec table yet | 0 | 0 | 0 | 0 | 0 | 0% |
+| **all** | all | **53197** | **10985** | **1900** | **39088** | **1224** | **21%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -253,6 +365,7 @@ How to read the numbers per guest:
 | genesis | SingleStepTests m68000 | missing | MIT | per-instruction JSON cases run on the lifted instruction bodies like scripts/ci/z80-sst.sh; expected state is the cases' own (MAME microcoded core) | 68000 registers, flags, memory and bus cycles per instruction; needs a 68000 CPU crate |
 | genesis | SingleStepTests 680x0 | missing | unclear | per-instruction JSON cases (about one million) on the lifted bodies; expected state is the cases' own | 68000 instruction set including address error frames |
 | genesis | SingleStepTests z80 | missing | MIT | per-instruction cases on the lifted bodies (scripts/ci/z80-sst.sh, already run for the sms guest's Z80) | the sound CPU's instruction set; the Mega Drive bus wiring is not covered |
+| java | javap agreement | partial | GPL-2.0-only WITH Classpath-exception-2.0 | guests/java/formats/tests/javap.rs with RELIFT_JAVAP set; not in CI | every method of the fixture JARs (versions 45, 48 and 49) agrees on version, descriptor, flags, stack and locals, exception table and line count; fixtures are our own Java |
 | linux | relift Linux corpus | used | MIT | Each program is built static (and static-PIE, glibc and dynamic variants) with the pinned zig, run natively on arm64 hardware, x86-64 and i386 (this PC's kernel runs both) to record expected.stdout and exit code, then lifted and run again and compared byte for byte; guests/linux/guest/corpus/check.sh, CI jobs tests-i386-corpus-1 to -24 (scripts/ci/tests-i386-corpus.sh) and tests-relift-e2e-linux (scripts/ci/tests-relift-e2e.sh linux) | Covers the common libc paths: file I/O, signals, threads, sockets, epoll, processes, Go and C++ runtimes. No x86-64 CI job yet (GAPS.md); hosted i386 job runs the static non-C++ programs in auto mode only. |
 | linux | LTP syscalls | missing | GPL-2.0-or-later | Each test is a standalone binary that prints TPASS, TFAIL, TBROK or TCONF and exits with a status; build the tests statically with the pinned zig for each guest architecture, run each natively on a Linux host as the reference, then lift and run the same binary and compare the per-test result lines and exit status. A harness would sit beside the corpus (guests/linux/guest/corpus) and run in parts of under 15 minutes | About 1,400 tests, one or a few per system call, named by the call (read01, mmap12). Tests that need root, mount, a loop device, the network stack or kernel modules report TCONF natively and are skipped on both sides. Best suite to turn missing rows into implemented ones, since each missing call has its own tests. |
 | linux | LTP open posix testsuite | missing | GPL-2.0-or-later and others | Each test is a standalone binary that exits 0 for pass; build static, run natively as the reference, then lifted, and compare exit status and output | POSIX conformance of the libc and kernel interface: threads, semaphores, message queues, timers, signals. Overlaps the corpus on signals and threads; the mq_ and timer_ groups need system calls relift does not handle yet. |
@@ -293,7 +406,7 @@ How to read the numbers per guest:
 | nes | blargg mmc3_test_2 | missing | unclear | headless; blargg's ROMs write a status byte at $6000 and text from $6004 (signature DE B0 61 at $6001); pass when $6000 is 0 | MMC3 scanline counter and IRQ |
 | nes | nestest (kevtris) | missing | unclear | headless automation mode: start at $C000 and compare each instruction's registers and cycle count with the published nestest.log; errors land in $02 and $03 | every official and unofficial opcode and addressing mode; the first CPU test to wire |
 | nes | AccuracyCoin | missing | MIT | headless with the ROM's automatic run of all tests; read the per-test result table from RAM after it finishes (no reference emulator needed) | over a hundred CPU, PPU, APU, DMA and open-bus accuracy tests on one NROM cartridge |
-| nes | SingleStepTests 65x02 (nes6502) | missing | MIT | per-instruction JSON cases run against the lifted instruction bodies; expected state and bus cycles are the cases' own | all 256 opcodes of the 2A03 core (no decimal mode), registers, memory and cycles |
+| nes | SingleStepTests 65x02 (nes6502) | used | MIT | scripts/ci/mos6502-sst.sh runs the 256 nes6502 files against the lifted instruction bodies of the RP2A03 template set (cpus/mos6502/tests/sst.rs, JAM excluded); expected state and bus cycles are the cases' own | all 256 opcodes of the 2A03 core (no decimal mode), registers, memory and cycles |
 | nes | bisqwit tests (cpu_dummy_writes, cpu_exec_space, ppu_read_buffer) | missing | unclear | headless; blargg-style status at $6000 | dummy writes, executing from I/O space, the $2007 read buffer |
 | nes | Holy Mapperel | missing | Zlib | headless per mapper build; frame hash of the result screen against a reference emulator (Mesen) capture | PRG and CHR bank reachability, PRG RAM, CHR RAM and mirroring for over a dozen mappers |
 | nes | nesdev mapper tests (mmc3irqtest, mmc5test_v2, vrc24test, fme7acktest, serom, mmc1atest, 31_test, submapper tests 2/3/7/34, test28, FdsIrqTests) | missing | unclear | headless; on-screen results hashed against a reference emulator | board-specific IRQ counters, banking and FDS IRQ |
@@ -301,6 +414,9 @@ How to read the numbers per guest:
 | nes | 240p Test Suite (240pee) | missing | GPL-2.0-or-later | headless with scripted input; frame hashes against a reference emulator | video timing, overscan, palette, MDFourier tones |
 | nes | allpads | missing | Zlib | headless with scripted controller input; screen hash against a reference emulator | standard controller, Four Score, Zapper, Arkanoid, SNES mouse and other input devices |
 | ngp | SingleStepTests tlcs900h | missing | unclear | per-instruction cases on the lifted bodies, not wired; the expected state is ares-generated, so it checks the lifter against ares only | the CPU instruction set; no bus wiring |
+| orbis | none known | missing |  | no public suite | the crate's tests build synthetic Sony ELFs in both table layouts and parse them, with truncation and byte-flip fuzzing; a local check (not committed) unwraps OpenOrbis-built homebrew fake SELFs (an eboot.bin, libc.prx, libSceFios2.prx) and matches create-fself's own ELF output byte for byte, run with RELIFT_ORBIS_FSELF_DIR |
+| orbis | PS4 homebrew test programs (OpenOrbis toolchain samples) | missing | GPL-3.0 | build the samples with the OpenOrbis toolchain, lift the resulting ELF and compare its output with a run on a console; the samples print or draw, they carry no expected-output files | homebrew demos of libkernel, video out, pad and audio; not a conformance suite: no known-answer files, so a console run gives the answers |
+| orbis | AMD GCN ISA conformance | missing |  | no public suite | no public known-answer test set for GCN shader instructions is known |
 | ps1 | ps1-tests (JaCzekanski) | used | MIT | scripts/ci/ps1-suites.sh lifts and runs the programs headlessly in eight CI shards; check/ps1-tests/compare.py grades TTY and mode-matched VRAM against the captured results | No BIOS or archive is shipped; the table separates passing, known failing, captureless and explicitly skipped programs. |
 | ps1 | Amidog psxtest_cpu and psxtest_gte | missing | unclear | Would run as PS-EXEs on the lifted program with the TTY text compared against the recorded console output; no harness exists | cpus/mips/README.md names psxtest_cpu as the source of a console-recorded load-delay result that is not wired; covers every MIPS I instruction, delay slots and exceptions (cpu) and every GTE command with checksums (gte) |
 | ps1 | PeterLemon PSX tests | missing | unclear | Would run as PS-EXEs headless: the GPU tests compare VRAM against the repository's reference images, the CPU and GTE tests print or draw results | covers CPU instructions, GTE, GPU primitives, SPU and MDEC demos; none is wired |
@@ -319,8 +435,6 @@ How to read the numbers per guest:
 | ps3 | SPU instruction known answers | used | MIT | the ISA's register transfer language written as a reference in the test, run on the IR interpreter by the CI job tests-workspace-cpus | all 116 register-form encodings, 4,000 random operand sets per floating point instruction; not a public suite |
 | ps3 | SPU console probe replay | used | MIT | records measured on a PS3 (22,246 records) replayed through the lifted instructions in tests-workspace-cpus | floating point estimates, interpolation, double precision and conversions; the one place relift compares against a console |
 | ps3 | SPU program kat.elf | used | MIT | an SPU program built with the PS3 toolchain, lifted one instruction at a time and checked against the same C built for the host, in tests-workspace-cpus | integer work over 70 mnemonics; no floating point, no channels, no DMA |
-| ps4 | PS4 homebrew test programs (OpenOrbis toolchain samples) | missing | GPL-3.0 | build the samples with the OpenOrbis toolchain, lift the resulting ELF and compare its output with a run on a console; the samples print or draw, they carry no expected-output files | homebrew demos of libkernel, video out, pad and audio; not a conformance suite: no known-answer files, so a console run gives the answers |
-| ps4 | AMD GCN ISA conformance | missing |  | no public suite | no public known-answer test set for GCN shader instructions is known |
 | ps5 | none known | missing |  | no public suite | no public known-answer tests for the PS5 kernel, libraries or AGC; RDNA 2 shader instructions have none either |
 | psp | pspautotests | missing | unclear | each test PRX lifted, built and run headless, its stdout diffed against the repository's .expected file (recorded from a PSP) | kernel, io, threads, CPU, FPU and VFPU; most tests need services the runtime does not serve yet |
 | saturn | libyaul-examples | missing | unclear | would be built with the libyaul toolchain and run headless with frame and audio hashes compared against Mednafen or Ymir | example programs per subsystem: SH-2 DIVU, DMAC, FRT, WDT, dual CPU, SCU DSP and timers, SMPC RTC, SCSP, CD block, VDP1 and VDP2 features; demonstrations, not self-checking |
@@ -359,6 +473,14 @@ How to read the numbers per guest:
 | switch | switch-examples (libnx examples) | missing | unclear | Would run lifted and headless: each example built as NRO or NSO, run with a scripted input and no display, compared with a stored log or frame hash from a native run on a reference build; harness not written | Covers threads, mutex, IPC to services, memory mapping, graphics and audio samples; most need services relift handles (hid, vi, nvdrv, audout); license varies per example so check each before copying anything |
 | switch | deko3d examples | missing | unclear | Would run lifted with the Vulkan forwarding path on lavapipe, compared by frame hash against a reference run; harness not written | Covers the deko3d GPU API on the Switch 1 path; not SVC coverage |
 | switch | SVC and IPC hardware test programs | missing | unclear | Nothing to run today; a console is not available. Expected outputs would have to come from the Switchbrew wiki and a console run, so relift writes its own (see the libnx test row) | A public conformance suite for SVC return codes and edge cases (bad handles, bad alignment, timeouts) was not found; the rows marked missing and partial in svc.tsv are the places such tests are needed |
+| symbian | e32image.py agreement | partial | MIT | guests/symbian/formats/tests/oracle.rs with RELIFT_NGAGE_TOOLCHAIN set; not in CI | every header field, the import blocks and both relocation lists of a synthetic image agree, and the dumper's own checks pass |
+| symbian | png2mbm.py agreement | partial | MIT | guests/symbian/formats/tests/oracle.rs with RELIFT_NGAGE_TOOLCHAIN set; not in CI | a synthetic 37x23 image and its mask, written with 24-bit and byte RLE and uncompressed, decode to the same RGBA pixels |
+| symbian | rcomp agreement | missing | MIT front end, Symbian Example Source Code licence compiler | not run: the compiler is built only from legacy source tarballs that ngage-setup downloads, which this lane cannot install | guests/symbian/formats/tests/rsc.rs checks hand-built files of every layout instead |
+| ticalc | TI link file corpus (ticalc.org archives) | missing | unclear | not run: no harness | Third-party programs of mixed licenses; would need a licence check per file before any is used |
+| ticalc | SingleStepTests z80 | missing | MIT | not run: no machine to compare against | Z80 instruction oracle for the 83 and 84 Plus CPU; not wired to this guest yet |
+| ticalc | SingleStepTests m68000 | missing | MIT | not run: no machine to compare against | 68000 instruction oracle for the 89, 92 Plus and Voyage 200; not wired to this guest yet |
+| ticalc | KnightOS test programs | missing | MIT | not run: no build or machine | Open OS for the 83 Plus family that would drive the Z80 machine; not built yet |
+| vb | relift VSU cases against the Mednafen oracle | partial | MIT | cargo test -p relift-vb --test run the_vsu_cases_lift_and_play leaves the cartridge; vsu-compare.py runs it in the Mednafen oracle and in relift | Run by hand: not a CI job. Whole-program differences come from where the CPU reaches each write (open, CPU and bus timing) |
 | wasm | WebAssembly core testsuite | partial | Apache-2.0 | Convert selected wast files with wast2json, then run guests/wasm/guest/tests/spec.rs against the expected results. | Runs selected spec files manually, including arithmetic, conversions, calls and control flow. |
 | wasm | relift command tests | partial | MIT | cargo test -p relift --test e2e_wasm | Command I/O, threads and optional offscreen WebGPU; cross builds need separate toolchains. |
 | wasm | relift reference-table tests | partial | MIT | cargo test -p relift-wasm --test externref | Lifted table.fill for function and external references, including bounds and zero-length behavior. |
@@ -366,7 +488,9 @@ How to read the numbers per guest:
 | wiiu | wut tests (libwhb and wut test apps) | missing | unclear | Same as above; console text output compared by lines. | Covers coreinit threading, mutex, message queue, event and alarm behavior. |
 | wiiu | Wii U homebrew hello (guests/wiiu/formats fixture) | partial | unclear | cargo test -p relift-wiiu-formats parses, loads and checks the fixture RPX; nothing runs it. | Covers the RPX container and relocations only, no instruction runs. |
 | wiiu | PowerPC instruction tests (Espresso) | missing | n/a | Run the same ELF on the oracle emulator and on lifted code, compare register dumps. | Needed before any commercial title: integer, FP, paired singles, atomics (lwarx/stwcx.), SPRs. |
-| windows | relift Windows corpus | used | MIT | Native run of the same program (Windows 11 VM, guests/windows/guest/corpus/vm-run.sh) against the lifted run under Wine on Xvfb; CI: scripts/ci/windows-corpus.sh in two parts, each output must equal expected/<name>.out with no call through the safety net. | Covers SEH, C++ exceptions, threads and TLS, callbacks and a few system DLL loads. Nothing for fibers, delay loads, DLL notifications, VEH, hardware faults or direct syscalls. |
+| wince | llvm-readobj and gcab agreement | partial | Apache-2.0 WITH LLVM-exception; LGPL-2.1-or-later | guests/wince/formats/tests/formats/oracle.rs with RELIFT_WINCE_ORACLE=1; not in CI | fixtures are our own bytes |
+| wince | llvm-rc and llvm-readobj resource agreement | partial | Apache-2.0 WITH LLVM-exception | guests/wince/formats/tests/formats/oracle.rs with RELIFT_WINCE_ORACLE=1; not in CI | fixtures are our own bytes |
+| windows | relift Windows corpus | used | MIT | Native run of the same program (Windows 11 VM, guests/windows/guest/corpus/vm-run.sh) against the lifted run under Wine on Xvfb; CI: scripts/ci/windows-corpus.sh in two parts, each output must equal expected/<name>.out with no call through the safety net. | Covers SEH, C++ exceptions, threads and TLS, callbacks and a few system DLL loads. Nothing for fibers, delay loads, DLL notifications, VEH, hardware faults or direct syscalls. ARM64: the corpus builds for aarch64-windows-gnu (corpus/programs.sh), with <name>_a64.c in place of the six x64-only programs (jitfault, jitregions, jitrewrite, jitthreads, ownseh, vehorder); every ARM64 program lifts with no unlifted instruction. The six <name>_a64 outputs in expected/ are recorded from a native run on Windows 11 Professional ARM64 (build 26100) in qemu-system-aarch64; the lifted ARM64 programs do not run yet (no ARM64 runtime host), so the ARM64 side stays partial. |
 | windows | Wine ntdll conformance tests (exception.c, unwind.c, thread.c, sync.c, virtual.c, rtl.c, info.c, file.c, threadpool.c) | missing | LGPL-2.1-or-later | Each test is a PE program that reports ok and failure counts and exits non-zero on failure, so it needs no console: build the test exe with zig for x86-64 Windows, run it natively in the Windows 11 VM as the reference, then lift it with relift and run the lifted image under Wine and in the VM; the two result lines must match, with the same todo and skip counts. Not wired: no job, no harness, and the tests are LGPL, so they run as separate programs and are never copied into the repository. | The best fit for the table: exception.c (SEH dispatch, VEH, unwinding, hardware faults, context contents; 574 KB) and unwind.c (RtlVirtualUnwind and unwind codes) test exactly what runtime.tsv lists. Many tests assume Wine's or the native ntdll's internals and fail natively on some builds; the reference run decides which cases count. Direct syscalls (generated.c, info.c) would stop on the missing syscall trap. |
 | windows | Wine kernel32 conformance tests (loader.c, module.c, thread.c, fiber.c, sync.c, actctx.c, process.c) | missing | LGPL-2.1-or-later | Same as the ntdll tests: native run in the Windows 11 VM against the lifted run, compared by result line. Not wired. | loader.c covers DLL loading, DllMain and TLS callbacks, forwarders and the PE header checks; fiber.c covers fibers; thread.c and sync.c cover thread creation, APCs and TLS slots; actctx.c covers manifests. |
 | windows | Wine kernelbase and ucrtbase tests (kernelbase.c, ucrtbase.c) | missing | LGPL-2.1-or-later | As above. Not wired. | Small; the C runtime's setjmp, longjmp and exception translation (_set_se_translator) tests touch the unwind path. |
@@ -417,15 +541,22 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | Guest | Applicable | Implemented | Partial | Missing | Suites used / partial / not wired | Most missing (group: entries) |
 |---|---:|---:|---:|---:|---|---|
 | 3do | 54 | 49 | 3 | 2 | 0 / 0 / 0 | formats AIF header: 2 |
-| 3ds | 2272 | 535 | 13 | 1724 | 0 / 0 / 9 | ipc fs:USER: 113, gpu pica fragment lighting registers: 86, gpu pica geometry pipeline registers: 78 |
+| 3ds | 2272 | 570 | 20 | 1682 | 0 / 0 / 9 | ipc fs:USER: 113, gpu pica fragment lighting registers: 86, gpu pica geometry pipeline registers: 74 |
 | a2600 | 20 | 0 | 0 | 20 | 0 / 0 / 0 | formats Formats: 20 |
 | a5200 | 6 | 0 | 0 | 6 | 0 / 0 / 0 | formats Formats: 6 |
 | a7800 | 10 | 0 | 0 | 10 | 0 / 0 / 0 | formats Formats: 10 |
-| a8 | 163 | 42 | 120 | 1 | 0 / 0 / 0 | formats ATX disks: 1 |
-| android | 25 | 17 | 1 | 7 | 0 / 2 / 0 | dex data items: 5, abis 32-bit: 2 |
+| a8 | 405 | 208 | 130 | 67 | 0 / 0 / 0 | mappers Computer cartridges: 64, formats ATX disks: 1, input Light pen: 1 |
+| amiga | 27 | 20 | 2 | 5 | 0 / 0 / 0 | formats Floppy images: 2, formats Discs: 1, formats Executables: 1 |
+| android | 252 | 171 | 74 | 7 | 0 / 2 / 0 | dex data items: 5, abis 32-bit: 2 |
+| apple2 | 45 | 41 | 4 | 0 | 0 / 0 / 0 |  |
+| atarist | 96 | 77 | 15 | 4 | 0 / 0 / 0 | ikbd Commands: 2, hardware Input: 1, hardware System software: 1 |
+| bbc | 57 | 50 | 5 | 2 | 0 / 0 / 0 | registers Disc and tape: 1, registers SHEILA: 1 |
+| c64 | 65 | 48 | 16 | 1 | 0 / 0 / 0 | formats Disk: 1 |
 | channelf | 6 | 6 | 0 | 0 | 0 / 0 / 0 |  |
-| dreamcast | 1836 | 0 | 0 | 1836 | 0 / 0 / 4 | registers aica.channel: 1152, registers holly.sb.g2: 50, registers aica.common: 25 |
+| dreamcast | 1836 | 65 | 11 | 1760 | 0 / 0 / 4 | registers aica.channel: 1152, registers holly.sb.g2: 50, registers aica.common: 25 |
+| enterprise | 51 | 32 | 14 | 5 | 0 / 0 / 0 | modes System software: 2, formats EXDOS disks: 1, formats Tape: 1 |
 | esp32 | 52 | 49 | 1 | 2 | 0 / 0 / 0 | formats App description: 2 |
+| flash | 357 | 39 | 128 | 190 | 0 / 0 / 0 | avm1 Arithmetic, strings and comparison: 40, avm1 Objects and variables: 29, avm1 Timeline and player: 20 |
 | gb | 490 | 164 | 38 | 288 | 8 / 14 / 8 | modes ppu: 70, modes sgb: 34, modes serial: 29 |
 | gba | 253 | 199 | 18 | 36 | 1 / 5 / 3 | modes BIOS: 13, registers Cartridge: 9, modes Cartridge: 7 |
 | gc | 792 | 485 | 0 | 307 | 0 / 0 / 6 | registers Hollywood (Wii only): 123, registers IOS resources (Wii only): 28, registers MI memory interface: 23 |
@@ -433,38 +564,53 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | intv | 22 | 21 | 1 | 0 | 0 / 0 / 0 |  |
 | ios | 2 | 2 | 0 | 0 | 0 / 0 / 0 |  |
 | jaguar | 6 | 0 | 0 | 6 | 0 / 0 / 0 | formats Formats: 6 |
-| linux | 4057 | 408 | 8 | 3641 | 1 / 0 / 4 | syscalls-arm file system: 179, syscalls-mips-o32 file system: 175, syscalls-mips-n32 file system: 166 |
+| java | 427 | 229 | 0 | 198 | 0 / 1 / 0 | api java.lang: 42, api javax.microedition.lcdui: 27, api javax.microedition.io: 19 |
+| linux | 4064 | 1227 | 250 | 2587 | 1 / 0 / 4 | syscalls-mips-o32 file system: 175, syscalls-mips-n32 file system: 166, syscalls-mips-n64 file system: 159 |
 | lynx | 4 | 0 | 0 | 4 | 0 / 0 / 0 | formats Formats: 4 |
-| macos | 811 | 68 | 42 | 701 | 0 / 1 / 3 | bsd-syscalls AUE_NULL: 98, mig task: 61, mig mach_port: 43 |
-| n64 | 489 | 368 | 74 | 47 | 1 / 5 / 6 | registers Joybus command: 7, modes Controller: 4, modes Controller accessory: 4 |
-| nds | 646 | 537 | 14 | 95 | 3 / 1 / 7 | registers dsi: 62, modes dsi features: 19, formats header: 6 |
+| macos | 760 | 316 | 235 | 209 | 0 / 1 / 3 | bsd-syscalls AUE_NULL: 60, bsd-syscalls AUE_NEXUS: 7, bsd-syscalls AUE_CHANNEL: 5 |
+| macppc | 25 | 23 | 2 | 0 | 0 / 0 / 0 |  |
+| n64 | 489 | 373 | 73 | 43 | 1 / 5 / 6 | registers Joybus command: 7, modes Controller: 4, modes Controller accessory: 4 |
+| nds | 1234 | 788 | 32 | 414 | 3 / 1 / 7 | registers dsi: 83, dsi sdmmc: 42, dsi i2c: 40 |
 | neogeo | 310 | 295 | 1 | 14 | 0 / 1 / 1 | formats File types: 11, formats Disc structure: 2, formats IPL file: 1 |
-| nes | 733 | 0 | 0 | 733 | 0 / 0 / 13 | mappers plane 1: bootleg boards (not MMC3): 70, mappers plane 0: bootleg boards (not MMC3): 41, modes Input and I/O devices: 39 |
+| nes | 733 | 0 | 0 | 733 | 1 / 0 / 12 | mappers plane 1: bootleg boards (not MMC3): 70, mappers plane 0: bootleg boards (not MMC3): 41, modes Input and I/O devices: 39 |
 | ngp | 74 | 64 | 0 | 10 | 0 / 0 / 1 | sound Z80 map: 5, sound TLCS-900H I/O: 3, formats Header: 1 |
-| odyssey2 | 5 | 5 | 0 | 0 | 0 / 0 / 0 |  |
-| palm | 160 | 148 | 11 | 1 | 0 / 0 / 0 | formats Web clipping: 1 |
-| pce | 5 | 0 | 0 | 5 | 0 / 0 / 0 | formats Formats: 5 |
+| odyssey2 | 6 | 6 | 0 | 0 | 0 / 0 / 0 |  |
+| orbis | 1539 | 17 | 0 | 1522 | 0 / 0 / 3 | syscalls freebsd: 380, gpu-isa vopc: 196, gpu-isa vop3: 163 |
+| palm | 1292 | 150 | 21 | 1121 | 0 / 0 / 0 | traps Win: 105, traps Sys: 101, traps Dm: 75 |
+| pc98 | 230 | 124 | 3 | 103 | 0 / 0 / 0 | hardware FM sound board: 14, hardware Floppy controller: 14, hardware GDC text: 9 |
+| pce | 42 | 30 | 7 | 5 | 0 / 0 / 0 | formats Formats: 5 |
+| pcfx | 16 | 16 | 0 | 0 | 0 / 0 / 0 |  |
+| pokemini | 228 | 160 | 60 | 8 | 0 / 0 / 0 | io Unknown registers: 8 |
 | ps1 | 815 | 630 | 102 | 83 | 3 / 3 / 2 | modes BIOS A0 functions: 24, modes BIOS C0 functions: 19, modes BIOS B0 functions: 15 |
 | ps2 | 638 | 99 | 60 | 479 | 1 / 0 / 3 | modes gs.general: 54, modes ee.kernel.syscalls: 38, modes iop.modules.boot: 28 |
-| ps3 | 870 | 109 | 30 | 731 | 3 / 0 / 3 | modules ppu.libraries: 128, syscalls dbg: 64, syscalls fs: 42 |
-| ps4 | 1521 | 0 | 0 | 1521 | 0 / 0 / 2 | syscalls freebsd: 380, gpu-isa vopc: 196, gpu-isa vop3: 163 |
-| ps5 | 730 | 0 | 0 | 730 | 0 / 0 / 1 | syscalls freebsd: 321, libraries libSce: 241, syscalls sony: 164 |
-| psp | 266 | 5 | 4 | 257 | 0 / 0 / 1 | imports ThreadManForUser: 125, imports IoFileMgrForUser: 35, imports UtilsForUser: 26 |
+| ps3 | 870 | 111 | 31 | 728 | 3 / 0 / 3 | modules ppu.libraries: 128, syscalls dbg: 64, syscalls fs: 42 |
+| ps5 | 2195 | 355 | 145 | 1695 | 0 / 0 / 1 | syscalls freebsd: 321, isa rdna2.vop3: 265, libraries libSce: 241 |
+| psp | 299 | 30 | 12 | 257 | 0 / 0 / 1 | imports ThreadManForUser: 125, imports IoFileMgrForUser: 35, imports UtilsForUser: 26 |
+| ql | 249 | 23 | 3 | 223 | 0 / 0 / 0 | system Trap #3 I/O: 68, system Vectored utilities: 62, system Trap #1 manager: 36 |
+| samcoupe | 46 | 23 | 12 | 11 | 0 / 0 / 0 | formats Files: 2, formats Tape: 2, modes Hardware: 2 |
 | saturn | 1216 | 0 | 0 | 1216 | 0 / 0 / 5 | registers VDP2: 142, modes CD block commands: 48, registers SMPC: 48 |
-| segacd | 223 | 204 | 9 | 10 | 0 / 0 / 3 | commands CDD status code: 3, modes CD drive and audio: 2, registers Sub-code: 2 |
+| segacd | 247 | 222 | 15 | 10 | 0 / 0 / 3 | commands CDD status code: 3, modes CD drive and audio: 2, registers Sub-code: 2 |
 | sms | 269 | 122 | 11 | 136 | 4 / 5 / 5 | modes VDP: 22, modes cartridge: 21, registers SG-1000 ports: 13 |
-| snes | 740 | 0 | 0 | 740 | 0 / 0 / 7 | coprocessors sa1.write: 69, registers ppu.write: 52, coprocessors spc7110.io: 44 |
-| supervision | 4 | 4 | 0 | 0 | 0 / 0 / 0 |  |
+| snes | 740 | 6 | 0 | 734 | 0 / 0 / 7 | coprocessors sa1.write: 69, registers ppu.write: 52, coprocessors spc7110.io: 44 |
+| supervision | 56 | 51 | 5 | 0 | 0 / 0 / 0 |  |
 | switch | 2804 | 957 | 193 | 1654 | 2 / 2 / 3 | ipc set:sys: 150, ipc fsp-srv: 134, ipc pctl IParentalControlService: 129 |
-| vita | 7020 | 14 | 0 | 7006 | 0 / 0 / 0 | imports SceLibstdcxx: 521, imports SceLibc: 352, imports SceLibKernel: 300 |
+| symbian | 118 | 107 | 11 | 0 | 0 / 2 / 1 |  |
+| ticalc | 182 | 142 | 0 | 40 | 0 / 0 / 4 | ports USB: 33, ce-registers System: 3, ports System: 3 |
+| trs80 | 98 | 68 | 22 | 8 | 0 / 0 / 0 | registers Serial: 4, modes Interrupts: 1, registers Cassette: 1 |
+| vb | 104 | 88 | 10 | 6 | 0 / 1 / 0 | hardware Link port: 5, hardware Game pad: 1 |
+| vectrex | 7 | 7 | 0 | 0 | 0 / 0 / 0 |  |
+| vita | 7020 | 59 | 0 | 6961 | 0 / 0 / 0 | imports SceLibstdcxx: 521, imports SceLibc: 352, imports SceLibMonoBridge: 293 |
 | wasm | 60 | 55 | 5 | 0 | 0 / 3 / 0 |  |
 | wiiu | 2927 | 285 | 16 | 2626 | 0 / 1 / 3 | exports coreinit: 1117, exports gx2: 318, exports sndcore2: 269 |
-| windows | 577 | 532 | 37 | 8 | 1 / 0 / 4 | runtime Exceptions: 5, runtime Loader: 2, runtime Threads and the TEB: 1 |
+| win16 | 1868 | 87 | 14 | 1767 | 0 / 0 / 0 | user Windows: 202, kernel Misc: 107, kernel Tasks and modules: 96 |
+| wince | 69 | 68 | 0 | 1 | 0 / 2 / 0 | resources Resource types: 1 |
+| windows | 588 | 532 | 37 | 19 | 1 / 0 / 4 | runtime Exceptions: 9, runtime Loader: 8, runtime Threads and the TEB: 2 |
 | ws | 38 | 35 | 3 | 0 | 0 / 0 / 5 |  |
-| xbox | 1239 | 0 | 0 | 1239 | 0 / 0 / 7 | gpu nv2a.pgraph: 139, kernel Ke: 67, kernel Rtl: 66 |
-| xbox360 | 5389 | 0 | 0 | 5389 | 0 / 0 / 3 | gpu shader.float_constants: 2048, xam Xui: 204, gpu shader.fetch_constants: 192 |
+| xbox | 1239 | 192 | 0 | 1047 | 0 / 0 / 7 | gpu nv2a.pgraph: 139, gpu kelvin.state: 52, devices apu.vp.pio: 47 |
+| xbox360 | 5389 | 1 | 0 | 5388 | 0 / 0 / 3 | gpu shader.float_constants: 2048, xam Xui: 204, gpu shader.fetch_constants: 192 |
 | xboxone | 1006 | 0 | 0 | 1006 | 0 / 0 / 1 | isa gcn.vopc: 196, isa gcn.vop3: 163, isa gcn.ds: 140 |
 | xboxseries | 1492 | 0 | 0 | 1492 | 0 / 0 / 1 | isa rdna2.vop3: 426, isa rdna2.vopc: 190, isa rdna2.mimg: 130 |
+| zx | 120 | 104 | 16 | 0 | 0 / 0 / 0 |  |
 <!-- /docgen:output -->
 
 ## Per guest
@@ -764,41 +910,41 @@ Status read from: none.
 
 #### linux `syscalls-arm`
 
-Linux system calls of the 32-bit Arm EABI (armel and armhf). Source: Linux kernel arch/arm/tools/syscall.tbl, https://github.com/torvalds/linux/blob/v6.18/arch/arm/tools/syscall.tbl (abis common and eabi), and the private calls of arch/arm/include/uapi/asm/unistd.h (https://github.com/torvalds/linux/blob/v6.18/arch/arm/include/uapi/asm/unistd.h), tag v6.18. Scope: Every number the table gives the EABI, plus the Arm private calls (0xf0001 to 0xf0006: breakpoint, cacheflush, usr26, usr32, set_tls, get_tls). The OABI-only entries are left out: relift runs EABI programs only. Status is read from the EABI map in runtime/guests/linux/arch_arm.c and the shared handlers behind it. Numbers the kernel marks as not implemented are n/a.
+Linux system calls of the 32-bit Arm EABI (armel and armhf). Source: Linux kernel arch/arm/tools/syscall.tbl, https://github.com/torvalds/linux/blob/v6.18/arch/arm/tools/syscall.tbl (abis common and eabi), and the private calls of arch/arm/include/uapi/asm/unistd.h (https://github.com/torvalds/linux/blob/v6.18/arch/arm/include/uapi/asm/unistd.h), tag v6.18. Scope: Every number the table gives the EABI, plus the Arm private calls (0xf0001 to 0xf0006: breakpoint, cacheflush, usr26, usr32, set_tls, get_tls) and the kernel user helpers of arch/arm/kernel/entry-armv.S (__kuser_cmpxchg64, __kuser_memory_barrier, __kuser_cmpxchg, __kuser_get_tls and the helper version word, by their fixed address). The OABI-only entries are left out: relift runs EABI programs only. Status is read from the EABI map in runtime/guests/linux/arch_arm.c and the shared handlers behind it. Numbers the kernel marks as not implemented are n/a.
 
-Status read from: none.
+Status read from: the dispatch table in `runtime/guests/linux/arch_arm.c`; 1 `coverage:` marks.
 
-428 entries: 0 implemented, 0 partial, 423 missing, 5 n/a.
+433 entries: 404 implemented, 5 partial, 19 missing, 5 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| file system | 182 | 0 | 0 | 179 | 3 |
-| ipc | 21 | 0 | 0 | 21 | 0 |
+| file system | 182 | 179 | 0 | 0 | 3 |
+| ipc | 21 | 21 | 0 | 0 | 0 |
 | keys | 3 | 0 | 0 | 3 | 0 |
-| memory | 31 | 0 | 0 | 31 | 0 |
-| net | 21 | 0 | 0 | 21 | 0 |
-| process | 117 | 0 | 0 | 115 | 2 |
-| signals | 21 | 0 | 0 | 21 | 0 |
-| time | 32 | 0 | 0 | 32 | 0 |
+| memory | 31 | 31 | 0 | 0 | 0 |
+| net | 21 | 21 | 0 | 0 | 0 |
+| process | 122 | 99 | 5 | 16 | 2 |
+| signals | 21 | 21 | 0 | 0 | 0 |
+| time | 32 | 32 | 0 | 0 | 0 |
 
 #### linux `syscalls-arm64`
 
 Linux system calls of the arm64 ABI (the generic table). Source: Linux kernel scripts/syscall.tbl, https://github.com/torvalds/linux/blob/v6.18/scripts/syscall.tbl (abis common, 64, renameat, rlimit and memfd_secret, as arch/arm64/kernel/Makefile.syscalls selects them), tag v6.18. Scope: Every number the generic table gives the arm64 native ABI. The 32-bit compat entries (abis 32, time32, stat64) are left out: relift does not run AArch32 programs. Status is read from the handler tables in runtime/guests/linux (the arm64 numbers are the neutral ids every architecture maps to). The ni_syscall numbers are n/a.
 
-Status read from: the dispatch table in `runtime/guests/linux/event.c`, the dispatch table in `runtime/guests/linux/fs.c`, the dispatch table in `runtime/guests/linux/fsx.c`, the dispatch table in `runtime/guests/linux/net.c`, the dispatch table in `runtime/guests/linux/proc.c`, the dispatch table in `runtime/guests/linux/process.c`, the dispatch table in `runtime/guests/linux/signal.c`, the dispatch table in `runtime/guests/linux/start.c`, the dispatch table in `runtime/guests/linux/timers.c`.
+Status read from: the dispatch table in `runtime/guests/linux/event.c`, the dispatch table in `runtime/guests/linux/fs.c`, the dispatch table in `runtime/guests/linux/fsx.c`, the dispatch table in `runtime/guests/linux/net.c`, the dispatch table in `runtime/guests/linux/proc.c`, the dispatch table in `runtime/guests/linux/process.c`, the dispatch table in `runtime/guests/linux/signal.c`, the dispatch table in `runtime/guests/linux/start.c`, the dispatch table in `runtime/guests/linux/sys_clone.c`, the dispatch table in `runtime/guests/linux/sys_cred.c`, the dispatch table in `runtime/guests/linux/sys_ipc.c`, 2 dispatch tables in `runtime/guests/linux/sys_mem.c`, 2 dispatch tables in `runtime/guests/linux/sys_mq.c`, the dispatch table in `runtime/guests/linux/sys_net.c`, the dispatch table in `runtime/guests/linux/sys_ns.c`, the dispatch table in `runtime/guests/linux/sys_prctl.c`, the dispatch table in `runtime/guests/linux/sys_priv.c`, the dispatch table in `runtime/guests/linux/sys_ptimer.c`, the dispatch table in `runtime/guests/linux/sys_sched.c`, the dispatch table in `runtime/guests/linux/sys_sig.c`, the dispatch table in `runtime/guests/linux/sys_time.c`, the dispatch table in `runtime/guests/linux/sys_wait.c`, the dispatch table in `runtime/guests/linux/timers.c`.
 
-324 entries: 138 implemented, 4 partial, 180 missing, 2 n/a.
+325 entries: 237 implemented, 70 partial, 16 missing, 2 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| file system | 133 | 62 | 0 | 69 | 2 |
-| ipc | 18 | 0 | 0 | 18 | 0 |
+| file system | 134 | 73 | 59 | 0 | 2 |
+| ipc | 18 | 15 | 3 | 0 | 0 |
 | keys | 3 | 0 | 0 | 3 | 0 |
-| memory | 31 | 6 | 0 | 25 | 0 |
-| net | 18 | 16 | 0 | 2 | 0 |
-| process | 87 | 32 | 4 | 51 | 0 |
-| signals | 13 | 10 | 0 | 3 | 0 |
-| time | 21 | 12 | 0 | 9 | 0 |
+| memory | 31 | 31 | 0 | 0 | 0 |
+| net | 18 | 17 | 1 | 0 | 0 |
+| process | 87 | 67 | 7 | 13 | 0 |
+| signals | 13 | 13 | 0 | 0 | 0 |
+| time | 21 | 21 | 0 | 0 | 0 |
 
 #### linux `syscalls-i386`
 
@@ -806,18 +952,18 @@ Linux system calls of the i386 (IA-32) ABI (syscall_32.tbl). Source: Linux kerne
 
 Status read from: the dispatch table in `runtime/guests/linux/arch_i386.c`.
 
-459 entries: 142 implemented, 2 partial, 294 missing, 21 n/a.
+459 entries: 336 implemented, 81 partial, 21 missing, 21 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| file system | 191 | 56 | 0 | 130 | 5 |
-| ipc | 22 | 0 | 0 | 20 | 2 |
+| file system | 191 | 117 | 69 | 0 | 5 |
+| ipc | 22 | 16 | 4 | 0 | 2 |
 | keys | 3 | 0 | 0 | 3 | 0 |
-| memory | 32 | 7 | 0 | 25 | 0 |
-| net | 19 | 16 | 0 | 3 | 0 |
-| process | 134 | 32 | 2 | 87 | 13 |
-| signals | 21 | 13 | 0 | 8 | 0 |
-| time | 37 | 18 | 0 | 18 | 1 |
+| memory | 32 | 32 | 0 | 0 | 0 |
+| net | 19 | 18 | 1 | 0 | 0 |
+| process | 134 | 96 | 7 | 18 | 13 |
+| signals | 21 | 21 | 0 | 0 | 0 |
+| time | 37 | 36 | 0 | 0 | 1 |
 
 #### linux `syscalls-mips-n32`
 
@@ -920,18 +1066,18 @@ Linux system calls of the x86-64 ABI (common and 64 entries of syscall_64.tbl). 
 
 Status read from: the dispatch table in `runtime/guests/linux/arch_x64.c`.
 
-382 entries: 128 implemented, 2 partial, 234 missing, 18 n/a.
+383 entries: 250 implemented, 94 partial, 21 missing, 18 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| file system | 170 | 53 | 0 | 107 | 10 |
-| ipc | 20 | 0 | 0 | 18 | 2 |
+| file system | 170 | 88 | 72 | 0 | 10 |
+| ipc | 20 | 15 | 3 | 0 | 2 |
 | keys | 3 | 0 | 0 | 3 | 0 |
-| memory | 30 | 6 | 0 | 24 | 0 |
-| net | 18 | 16 | 0 | 2 | 0 |
-| process | 102 | 29 | 2 | 65 | 6 |
-| signals | 14 | 11 | 0 | 3 | 0 |
-| time | 25 | 13 | 0 | 12 | 0 |
+| memory | 31 | 30 | 0 | 1 | 0 |
+| net | 18 | 16 | 2 | 0 | 0 |
+| process | 102 | 66 | 13 | 17 | 6 |
+| signals | 14 | 13 | 1 | 0 | 0 |
+| time | 25 | 22 | 3 | 0 | 0 |
 <!-- /docgen:output -->
 
 ### macOS
@@ -941,129 +1087,129 @@ Status read from: the dispatch table in `runtime/guests/linux/arch_x64.c`.
 
 macOS (XNU) BSD system call numbers, the Unix syscall class (0x2000000 on x86-64, positive x16 on arm64). Source: XNU bsd/kern/syscalls.master, https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/kern/syscalls.master, tag xnu-12377.121.6 (commit of the tag listing, retrieved 2026-12-06). Scope: Every number 0 to 557 of syscalls.master with the usual kernel options on (sockets, SysV IPC, NFS server, personas, coalitions) and the embedded and PGO options off. Slots the table fills with enosys or nosys are n/a. The nocancel and 64-bit variants have their own rows. Machine-dependent traps and the platform call (x16 = 0x80000000) are not in this table. The group column is the audit event.
 
-Status read from: 67 `coverage:` marks.
+Status read from: the dispatch table in `runtime/guests/macos/sys_a.c`, the dispatch table in `runtime/guests/macos/sys_b_at.c`, the dispatch table in `runtime/guests/macos/sys_b_kevent.c`, the dispatch table in `runtime/guests/macos/sys_b_kworkloop.c`, the dispatch table in `runtime/guests/macos/sys_b_proc.c`, the dispatch table in `runtime/guests/macos/sys_b_psynch.c`, the dispatch table in `runtime/guests/macos/sys_b_thread.c`, the dispatch table in `runtime/guests/macos/sys_b_ulock.c`, the dispatch table in `runtime/guests/macos/sys_b_workq.c`; 60 `coverage:` marks.
 
-558 entries: 49 implemented, 19 partial, 386 missing, 104 n/a.
+558 entries: 158 implemented, 87 partial, 209 missing, 104 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| AUE_ACCEPT | 2 | 0 | 0 | 2 | 0 |
+| AUE_ACCEPT | 2 | 1 | 0 | 1 | 0 |
 | AUE_ACCESS | 1 | 1 | 0 | 0 | 0 |
 | AUE_ACCESS_EXTENDED | 1 | 0 | 0 | 1 | 0 |
-| AUE_ACCT | 1 | 0 | 0 | 1 | 0 |
-| AUE_ADJTIME | 1 | 0 | 0 | 1 | 0 |
+| AUE_ACCT | 1 | 0 | 1 | 0 | 0 |
+| AUE_ADJTIME | 1 | 0 | 1 | 0 | 0 |
 | AUE_AUDIT | 1 | 0 | 0 | 1 | 0 |
 | AUE_AUDITCTL | 1 | 0 | 0 | 1 | 0 |
 | AUE_AUDITON | 1 | 0 | 0 | 1 | 0 |
-| AUE_BIND | 1 | 0 | 0 | 1 | 0 |
+| AUE_BIND | 1 | 1 | 0 | 0 | 0 |
 | AUE_CHANNEL | 5 | 0 | 0 | 5 | 0 |
 | AUE_CHDIR | 1 | 1 | 0 | 0 | 0 |
-| AUE_CHFLAGS | 1 | 0 | 0 | 1 | 0 |
-| AUE_CHMOD | 1 | 0 | 0 | 1 | 0 |
+| AUE_CHFLAGS | 1 | 0 | 1 | 0 | 0 |
+| AUE_CHMOD | 1 | 1 | 0 | 0 | 0 |
 | AUE_CHMOD_EXTENDED | 1 | 0 | 0 | 1 | 0 |
-| AUE_CHOWN | 1 | 0 | 0 | 1 | 0 |
-| AUE_CHROOT | 1 | 0 | 0 | 1 | 0 |
+| AUE_CHOWN | 1 | 1 | 0 | 0 | 0 |
+| AUE_CHROOT | 1 | 0 | 1 | 0 | 0 |
 | AUE_CLONEFILEAT | 1 | 0 | 0 | 1 | 0 |
 | AUE_CLOSE | 3 | 2 | 0 | 1 | 0 |
-| AUE_CONNECT | 3 | 0 | 0 | 3 | 0 |
+| AUE_CONNECT | 3 | 1 | 0 | 2 | 0 |
 | AUE_COPYFILE | 1 | 0 | 0 | 1 | 0 |
 | AUE_CSOPS | 2 | 0 | 2 | 0 | 0 |
 | AUE_DEBUG_SYSCALL_REJECT | 1 | 0 | 0 | 1 | 0 |
 | AUE_DEBUG_SYSCALL_REJECT_CONFIG | 1 | 0 | 0 | 1 | 0 |
 | AUE_DELETE | 1 | 0 | 0 | 1 | 0 |
-| AUE_DUP | 1 | 0 | 0 | 1 | 0 |
-| AUE_DUP2 | 1 | 0 | 0 | 1 | 0 |
+| AUE_DUP | 1 | 1 | 0 | 0 | 0 |
+| AUE_DUP2 | 1 | 1 | 0 | 0 | 0 |
 | AUE_EXCHANGEDATA | 1 | 0 | 0 | 1 | 0 |
 | AUE_EXECVE | 1 | 0 | 0 | 1 | 0 |
 | AUE_EXIT | 2 | 2 | 0 | 0 | 0 |
 | AUE_FACCESSAT | 1 | 1 | 0 | 0 | 0 |
 | AUE_FCHDIR | 1 | 1 | 0 | 0 | 0 |
-| AUE_FCHFLAGS | 1 | 0 | 0 | 1 | 0 |
-| AUE_FCHMOD | 1 | 0 | 0 | 1 | 0 |
-| AUE_FCHMODAT | 1 | 0 | 0 | 1 | 0 |
+| AUE_FCHFLAGS | 1 | 0 | 1 | 0 | 0 |
+| AUE_FCHMOD | 1 | 1 | 0 | 0 | 0 |
+| AUE_FCHMODAT | 1 | 0 | 1 | 0 | 0 |
 | AUE_FCHMOD_EXTENDED | 1 | 0 | 0 | 1 | 0 |
-| AUE_FCHOWN | 1 | 0 | 0 | 1 | 0 |
-| AUE_FCHOWNAT | 1 | 0 | 0 | 1 | 0 |
+| AUE_FCHOWN | 1 | 1 | 0 | 0 | 0 |
+| AUE_FCHOWNAT | 1 | 0 | 1 | 0 | 0 |
 | AUE_FCLONEFILEAT | 1 | 0 | 0 | 1 | 0 |
 | AUE_FCNTL | 2 | 0 | 2 | 0 | 0 |
-| AUE_FDATASYNC | 1 | 0 | 0 | 1 | 0 |
+| AUE_FDATASYNC | 1 | 1 | 0 | 0 | 0 |
 | AUE_FFSCTL | 1 | 0 | 0 | 1 | 0 |
 | AUE_FGETATTRLIST | 1 | 1 | 0 | 0 | 0 |
-| AUE_FGETXATTR | 1 | 0 | 0 | 1 | 0 |
-| AUE_FHOPEN | 1 | 0 | 0 | 1 | 0 |
-| AUE_FLISTXATTR | 1 | 0 | 0 | 1 | 0 |
-| AUE_FLOCK | 1 | 0 | 0 | 1 | 0 |
+| AUE_FGETXATTR | 1 | 0 | 1 | 0 | 0 |
+| AUE_FHOPEN | 1 | 0 | 1 | 0 | 0 |
+| AUE_FLISTXATTR | 1 | 0 | 1 | 0 | 0 |
+| AUE_FLOCK | 1 | 1 | 0 | 0 | 0 |
 | AUE_FMOUNT | 1 | 0 | 0 | 1 | 0 |
 | AUE_FORK | 1 | 0 | 0 | 1 | 0 |
-| AUE_FPATHCONF | 1 | 0 | 0 | 1 | 0 |
+| AUE_FPATHCONF | 1 | 0 | 1 | 0 | 0 |
 | AUE_FREADLINK | 1 | 0 | 0 | 1 | 0 |
-| AUE_FREMOVEXATTR | 1 | 0 | 0 | 1 | 0 |
+| AUE_FREMOVEXATTR | 1 | 0 | 1 | 0 | 0 |
 | AUE_FSCTL | 1 | 0 | 0 | 1 | 0 |
 | AUE_FSETATTRLIST | 1 | 0 | 0 | 1 | 0 |
-| AUE_FSETXATTR | 1 | 0 | 0 | 1 | 0 |
+| AUE_FSETXATTR | 1 | 0 | 1 | 0 | 0 |
 | AUE_FSGETPATH | 1 | 0 | 1 | 0 | 0 |
 | AUE_FSGETPATH_EXTENDED | 1 | 0 | 0 | 1 | 0 |
-| AUE_FSTAT | 1 | 0 | 0 | 1 | 0 |
+| AUE_FSTAT | 1 | 1 | 0 | 0 | 0 |
 | AUE_FSTAT64 | 1 | 1 | 0 | 0 | 0 |
 | AUE_FSTAT64_EXTENDED | 1 | 0 | 0 | 1 | 0 |
-| AUE_FSTATAT | 2 | 1 | 0 | 1 | 0 |
-| AUE_FSTATFS | 1 | 0 | 0 | 1 | 0 |
+| AUE_FSTATAT | 2 | 2 | 0 | 0 | 0 |
+| AUE_FSTATFS | 1 | 1 | 0 | 0 | 0 |
 | AUE_FSTATFS64 | 1 | 1 | 0 | 0 | 0 |
 | AUE_FSTAT_EXTENDED | 1 | 0 | 0 | 1 | 0 |
-| AUE_FSYNC | 2 | 0 | 0 | 2 | 0 |
-| AUE_FTRUNCATE | 1 | 0 | 0 | 1 | 0 |
-| AUE_FUNMOUNT | 1 | 0 | 0 | 1 | 0 |
-| AUE_FUTIMES | 1 | 0 | 0 | 1 | 0 |
+| AUE_FSYNC | 2 | 1 | 0 | 1 | 0 |
+| AUE_FTRUNCATE | 1 | 1 | 0 | 0 | 0 |
+| AUE_FUNMOUNT | 1 | 0 | 1 | 0 | 0 |
+| AUE_FUTIMES | 1 | 1 | 0 | 0 | 0 |
 | AUE_GETATTRLIST | 1 | 1 | 0 | 0 | 0 |
 | AUE_GETATTRLISTAT | 1 | 0 | 0 | 1 | 0 |
 | AUE_GETATTRLISTBULK | 1 | 1 | 0 | 0 | 0 |
 | AUE_GETAUDIT_ADDR | 1 | 0 | 0 | 1 | 0 |
 | AUE_GETAUID | 1 | 0 | 0 | 1 | 0 |
-| AUE_GETDIRENTRIES | 1 | 0 | 0 | 1 | 0 |
+| AUE_GETDIRENTRIES | 1 | 1 | 0 | 0 | 0 |
 | AUE_GETDIRENTRIES64 | 1 | 1 | 0 | 0 | 0 |
 | AUE_GETDIRENTRIESATTR | 1 | 0 | 0 | 1 | 0 |
-| AUE_GETDTABLESIZE | 1 | 0 | 0 | 1 | 0 |
+| AUE_GETDTABLESIZE | 1 | 1 | 0 | 0 | 0 |
 | AUE_GETEGID | 1 | 1 | 0 | 0 | 0 |
 | AUE_GETEUID | 1 | 1 | 0 | 0 | 0 |
-| AUE_GETFSSTAT | 1 | 0 | 0 | 1 | 0 |
+| AUE_GETFSSTAT | 1 | 1 | 0 | 0 | 0 |
 | AUE_GETFSSTAT64 | 1 | 1 | 0 | 0 | 0 |
 | AUE_GETGID | 1 | 1 | 0 | 0 | 0 |
-| AUE_GETGROUPS | 1 | 0 | 0 | 1 | 0 |
+| AUE_GETGROUPS | 1 | 1 | 0 | 0 | 0 |
 | AUE_GETITIMER | 1 | 0 | 0 | 1 | 0 |
-| AUE_GETLOGIN | 1 | 0 | 0 | 1 | 0 |
-| AUE_GETPEERNAME | 1 | 0 | 0 | 1 | 0 |
-| AUE_GETPGID | 1 | 0 | 0 | 1 | 0 |
-| AUE_GETPGRP | 1 | 0 | 0 | 1 | 0 |
+| AUE_GETLOGIN | 1 | 1 | 0 | 0 | 0 |
+| AUE_GETPEERNAME | 1 | 1 | 0 | 0 | 0 |
+| AUE_GETPGID | 1 | 1 | 0 | 0 | 0 |
+| AUE_GETPGRP | 1 | 1 | 0 | 0 | 0 |
 | AUE_GETPID | 1 | 1 | 0 | 0 | 0 |
 | AUE_GETPPID | 1 | 1 | 0 | 0 | 0 |
-| AUE_GETPRIORITY | 1 | 0 | 0 | 1 | 0 |
-| AUE_GETRLIMIT | 1 | 0 | 1 | 0 | 0 |
-| AUE_GETRUSAGE | 1 | 0 | 0 | 1 | 0 |
-| AUE_GETSGROUPS | 1 | 0 | 0 | 1 | 0 |
-| AUE_GETSID | 1 | 0 | 0 | 1 | 0 |
-| AUE_GETSOCKNAME | 1 | 0 | 0 | 1 | 0 |
-| AUE_GETSOCKOPT | 1 | 0 | 0 | 1 | 0 |
-| AUE_GETTID | 1 | 0 | 0 | 1 | 0 |
+| AUE_GETPRIORITY | 1 | 1 | 0 | 0 | 0 |
+| AUE_GETRLIMIT | 1 | 1 | 0 | 0 | 0 |
+| AUE_GETRUSAGE | 1 | 1 | 0 | 0 | 0 |
+| AUE_GETSGROUPS | 1 | 1 | 0 | 0 | 0 |
+| AUE_GETSID | 1 | 0 | 1 | 0 | 0 |
+| AUE_GETSOCKNAME | 1 | 1 | 0 | 0 | 0 |
+| AUE_GETSOCKOPT | 1 | 0 | 1 | 0 | 0 |
+| AUE_GETTID | 1 | 1 | 0 | 0 | 0 |
 | AUE_GETTIMEOFDAY | 1 | 1 | 0 | 0 | 0 |
 | AUE_GETUID | 1 | 1 | 0 | 0 | 0 |
-| AUE_GETWGROUPS | 1 | 0 | 0 | 1 | 0 |
-| AUE_GETXATTR | 1 | 0 | 0 | 1 | 0 |
-| AUE_IDENTITYSVC | 1 | 0 | 0 | 1 | 0 |
-| AUE_INITGROUPS | 1 | 0 | 0 | 1 | 0 |
+| AUE_GETWGROUPS | 1 | 1 | 0 | 0 | 0 |
+| AUE_GETXATTR | 1 | 0 | 1 | 0 | 0 |
+| AUE_IDENTITYSVC | 1 | 1 | 0 | 0 | 0 |
+| AUE_INITGROUPS | 1 | 0 | 1 | 0 | 0 |
 | AUE_IOCTL | 1 | 0 | 1 | 0 | 0 |
 | AUE_IOPOLICYSYS | 1 | 0 | 0 | 1 | 0 |
 | AUE_ISSETUGID | 1 | 1 | 0 | 0 | 0 |
 | AUE_KILL | 2 | 1 | 0 | 1 | 0 |
-| AUE_KQUEUE | 2 | 0 | 0 | 2 | 0 |
-| AUE_LCHOWN | 1 | 0 | 0 | 1 | 0 |
+| AUE_KQUEUE | 2 | 1 | 1 | 0 | 0 |
+| AUE_LCHOWN | 1 | 0 | 1 | 0 | 0 |
 | AUE_LEDGER | 1 | 0 | 0 | 1 | 0 |
-| AUE_LINK | 1 | 0 | 0 | 1 | 0 |
-| AUE_LINKAT | 1 | 0 | 0 | 1 | 0 |
+| AUE_LINK | 1 | 1 | 0 | 0 | 0 |
+| AUE_LINKAT | 1 | 1 | 0 | 0 | 0 |
 | AUE_LIOLISTIO | 1 | 0 | 0 | 1 | 0 |
-| AUE_LISTEN | 1 | 0 | 0 | 1 | 0 |
-| AUE_LISTXATTR | 1 | 0 | 0 | 1 | 0 |
+| AUE_LISTEN | 1 | 1 | 0 | 0 | 0 |
+| AUE_LISTXATTR | 1 | 0 | 1 | 0 | 0 |
 | AUE_LSEEK | 1 | 1 | 0 | 0 | 0 |
-| AUE_LSTAT | 1 | 0 | 0 | 1 | 0 |
+| AUE_LSTAT | 1 | 0 | 1 | 0 | 0 |
 | AUE_LSTAT64 | 1 | 1 | 0 | 0 | 0 |
 | AUE_LSTAT64_EXTENDED | 1 | 0 | 0 | 1 | 0 |
 | AUE_LSTAT_EXTENDED | 1 | 0 | 0 | 1 | 0 |
@@ -1081,69 +1227,69 @@ Status read from: 67 `coverage:` marks.
 | AUE_MAC_SET_LINK | 1 | 0 | 0 | 1 | 0 |
 | AUE_MAC_SET_PROC | 1 | 0 | 0 | 1 | 0 |
 | AUE_MAC_SYSCALL | 1 | 1 | 0 | 0 | 0 |
-| AUE_MADVISE | 1 | 0 | 1 | 0 | 0 |
-| AUE_MINCORE | 1 | 0 | 0 | 1 | 0 |
+| AUE_MADVISE | 1 | 1 | 0 | 0 | 0 |
+| AUE_MINCORE | 1 | 0 | 1 | 0 | 0 |
 | AUE_MINHERIT | 1 | 0 | 0 | 1 | 0 |
-| AUE_MKDIR | 1 | 0 | 0 | 1 | 0 |
-| AUE_MKDIRAT | 1 | 0 | 0 | 1 | 0 |
+| AUE_MKDIR | 1 | 1 | 0 | 0 | 0 |
+| AUE_MKDIRAT | 1 | 1 | 0 | 0 | 0 |
 | AUE_MKDIR_EXTENDED | 1 | 0 | 0 | 1 | 0 |
-| AUE_MKFIFO | 1 | 0 | 0 | 1 | 0 |
-| AUE_MKFIFOAT | 1 | 0 | 0 | 1 | 0 |
+| AUE_MKFIFO | 1 | 1 | 0 | 0 | 0 |
+| AUE_MKFIFOAT | 1 | 0 | 1 | 0 | 0 |
 | AUE_MKFIFO_EXTENDED | 1 | 0 | 0 | 1 | 0 |
-| AUE_MKNOD | 1 | 0 | 0 | 1 | 0 |
-| AUE_MKNODAT | 1 | 0 | 0 | 1 | 0 |
-| AUE_MLOCK | 1 | 0 | 0 | 1 | 0 |
-| AUE_MLOCKALL | 1 | 0 | 0 | 1 | 0 |
+| AUE_MKNOD | 1 | 1 | 0 | 0 | 0 |
+| AUE_MKNODAT | 1 | 0 | 1 | 0 | 0 |
+| AUE_MLOCK | 1 | 1 | 0 | 0 | 0 |
+| AUE_MLOCKALL | 1 | 1 | 0 | 0 | 0 |
 | AUE_MMAP | 1 | 0 | 1 | 0 | 0 |
-| AUE_MOUNT | 1 | 0 | 0 | 1 | 0 |
+| AUE_MOUNT | 1 | 0 | 1 | 0 | 0 |
 | AUE_MPROTECT | 2 | 1 | 0 | 1 | 0 |
 | AUE_MSGCTL | 1 | 0 | 0 | 1 | 0 |
 | AUE_MSGGET | 1 | 0 | 0 | 1 | 0 |
 | AUE_MSGRCV | 2 | 0 | 0 | 2 | 0 |
 | AUE_MSGSND | 2 | 0 | 0 | 2 | 0 |
 | AUE_MSGSYS | 1 | 0 | 0 | 1 | 0 |
-| AUE_MSYNC | 2 | 0 | 0 | 2 | 0 |
-| AUE_MUNLOCK | 1 | 0 | 0 | 1 | 0 |
-| AUE_MUNLOCKALL | 1 | 0 | 0 | 1 | 0 |
-| AUE_MUNMAP | 1 | 0 | 1 | 0 | 0 |
+| AUE_MSYNC | 2 | 1 | 0 | 1 | 0 |
+| AUE_MUNLOCK | 1 | 1 | 0 | 0 | 0 |
+| AUE_MUNLOCKALL | 1 | 1 | 0 | 0 | 0 |
+| AUE_MUNMAP | 1 | 1 | 0 | 0 | 0 |
 | AUE_NECP | 5 | 0 | 0 | 5 | 0 |
 | AUE_NET | 1 | 0 | 0 | 1 | 0 |
 | AUE_NETAGENT | 1 | 0 | 0 | 1 | 0 |
 | AUE_NEXUS | 7 | 0 | 0 | 7 | 0 |
-| AUE_NFS_GETFH | 1 | 0 | 0 | 1 | 0 |
-| AUE_NFS_SVC | 1 | 0 | 0 | 1 | 0 |
-| AUE_NULL | 111 | 9 | 4 | 98 | 0 |
+| AUE_NFS_GETFH | 1 | 0 | 1 | 0 | 0 |
+| AUE_NFS_SVC | 1 | 0 | 1 | 0 | 0 |
+| AUE_NULL | 111 | 28 | 23 | 60 | 0 |
 | AUE_OPENAT_RWTC | 2 | 2 | 0 | 0 | 0 |
 | AUE_OPENBYID_RWT | 1 | 0 | 0 | 1 | 0 |
 | AUE_OPEN_EXTENDED_RWTC | 1 | 0 | 0 | 1 | 0 |
 | AUE_OPEN_RWTC | 3 | 2 | 0 | 1 | 0 |
-| AUE_PATHCONF | 1 | 0 | 0 | 1 | 0 |
+| AUE_PATHCONF | 1 | 0 | 1 | 0 | 0 |
 | AUE_PERSONA | 1 | 0 | 0 | 1 | 0 |
-| AUE_PIPE | 1 | 0 | 0 | 1 | 0 |
-| AUE_POLL | 2 | 0 | 0 | 2 | 0 |
+| AUE_PIPE | 1 | 1 | 0 | 0 | 0 |
+| AUE_POLL | 2 | 0 | 1 | 1 | 0 |
 | AUE_POSIX_SPAWN | 1 | 0 | 0 | 1 | 0 |
 | AUE_PREAD | 2 | 2 | 0 | 0 | 0 |
-| AUE_PREADV | 2 | 0 | 0 | 2 | 0 |
+| AUE_PREADV | 2 | 2 | 0 | 0 | 0 |
 | AUE_PROCINFO | 2 | 0 | 1 | 1 | 0 |
 | AUE_PTHREADKILL | 1 | 0 | 0 | 1 | 0 |
 | AUE_PTHREADSIGMASK | 1 | 0 | 1 | 0 | 0 |
-| AUE_PTRACE | 1 | 0 | 0 | 1 | 0 |
-| AUE_PWRITE | 3 | 0 | 0 | 3 | 0 |
-| AUE_PWRITEV | 2 | 0 | 0 | 2 | 0 |
-| AUE_QUOTACTL | 1 | 0 | 0 | 1 | 0 |
-| AUE_READLINK | 1 | 0 | 0 | 1 | 0 |
-| AUE_READLINKAT | 1 | 0 | 0 | 1 | 0 |
-| AUE_READV | 2 | 0 | 0 | 2 | 0 |
-| AUE_REBOOT | 1 | 0 | 0 | 1 | 0 |
-| AUE_RECVFROM | 2 | 0 | 0 | 2 | 0 |
-| AUE_RECVMSG | 2 | 0 | 0 | 2 | 0 |
-| AUE_REMOVEXATTR | 1 | 0 | 0 | 1 | 0 |
-| AUE_RENAME | 1 | 0 | 0 | 1 | 0 |
-| AUE_RENAMEAT | 2 | 0 | 0 | 2 | 0 |
-| AUE_REVOKE | 1 | 0 | 0 | 1 | 0 |
-| AUE_RMDIR | 1 | 0 | 0 | 1 | 0 |
+| AUE_PTRACE | 1 | 0 | 1 | 0 | 0 |
+| AUE_PWRITE | 3 | 1 | 0 | 2 | 0 |
+| AUE_PWRITEV | 2 | 2 | 0 | 0 | 0 |
+| AUE_QUOTACTL | 1 | 1 | 0 | 0 | 0 |
+| AUE_READLINK | 1 | 1 | 0 | 0 | 0 |
+| AUE_READLINKAT | 1 | 0 | 1 | 0 | 0 |
+| AUE_READV | 2 | 1 | 0 | 1 | 0 |
+| AUE_REBOOT | 1 | 0 | 1 | 0 | 0 |
+| AUE_RECVFROM | 2 | 1 | 0 | 1 | 0 |
+| AUE_RECVMSG | 2 | 0 | 1 | 1 | 0 |
+| AUE_REMOVEXATTR | 1 | 0 | 1 | 0 | 0 |
+| AUE_RENAME | 1 | 1 | 0 | 0 | 0 |
+| AUE_RENAMEAT | 2 | 1 | 1 | 0 | 0 |
+| AUE_REVOKE | 1 | 0 | 1 | 0 | 0 |
+| AUE_RMDIR | 1 | 1 | 0 | 0 | 0 |
 | AUE_SEARCHFS | 1 | 0 | 0 | 1 | 0 |
-| AUE_SELECT | 4 | 0 | 0 | 4 | 0 |
+| AUE_SELECT | 4 | 0 | 1 | 3 | 0 |
 | AUE_SEMCLOSE | 1 | 0 | 0 | 1 | 0 |
 | AUE_SEMCTL | 1 | 0 | 0 | 1 | 0 |
 | AUE_SEMGET | 1 | 0 | 0 | 1 | 0 |
@@ -1156,33 +1302,33 @@ Status read from: 67 `coverage:` marks.
 | AUE_SEMWAIT | 2 | 0 | 0 | 2 | 0 |
 | AUE_SEMWAITSIGNAL | 2 | 0 | 0 | 2 | 0 |
 | AUE_SENDFILE | 1 | 0 | 0 | 1 | 0 |
-| AUE_SENDMSG | 2 | 0 | 0 | 2 | 0 |
-| AUE_SENDTO | 2 | 0 | 0 | 2 | 0 |
+| AUE_SENDMSG | 2 | 0 | 1 | 1 | 0 |
+| AUE_SENDTO | 2 | 1 | 0 | 1 | 0 |
 | AUE_SETATTRLIST | 1 | 0 | 0 | 1 | 0 |
 | AUE_SETATTRLISTAT | 1 | 0 | 0 | 1 | 0 |
 | AUE_SETAUDIT_ADDR | 1 | 0 | 0 | 1 | 0 |
 | AUE_SETAUID | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETEGID | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETEUID | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETGID | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETGROUPS | 1 | 0 | 0 | 1 | 0 |
+| AUE_SETEGID | 1 | 1 | 0 | 0 | 0 |
+| AUE_SETEUID | 1 | 1 | 0 | 0 | 0 |
+| AUE_SETGID | 1 | 1 | 0 | 0 | 0 |
+| AUE_SETGROUPS | 1 | 0 | 1 | 0 | 0 |
 | AUE_SETITIMER | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETLOGIN | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETPGRP | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETPRIORITY | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETPRIVEXEC | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETREGID | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETREUID | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETRLIMIT | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETSGROUPS | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETSID | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETSOCKOPT | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETTID | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETTIDWITHPID | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETTIMEOFDAY | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETUID | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETWGROUPS | 1 | 0 | 0 | 1 | 0 |
-| AUE_SETXATTR | 1 | 0 | 0 | 1 | 0 |
+| AUE_SETLOGIN | 1 | 0 | 1 | 0 | 0 |
+| AUE_SETPGRP | 1 | 1 | 0 | 0 | 0 |
+| AUE_SETPRIORITY | 1 | 1 | 0 | 0 | 0 |
+| AUE_SETPRIVEXEC | 1 | 1 | 0 | 0 | 0 |
+| AUE_SETREGID | 1 | 1 | 0 | 0 | 0 |
+| AUE_SETREUID | 1 | 1 | 0 | 0 | 0 |
+| AUE_SETRLIMIT | 1 | 1 | 0 | 0 | 0 |
+| AUE_SETSGROUPS | 1 | 1 | 0 | 0 | 0 |
+| AUE_SETSID | 1 | 1 | 0 | 0 | 0 |
+| AUE_SETSOCKOPT | 1 | 0 | 1 | 0 | 0 |
+| AUE_SETTID | 1 | 1 | 0 | 0 | 0 |
+| AUE_SETTIDWITHPID | 1 | 0 | 1 | 0 | 0 |
+| AUE_SETTIMEOFDAY | 1 | 0 | 1 | 0 | 0 |
+| AUE_SETUID | 1 | 1 | 0 | 0 | 0 |
+| AUE_SETWGROUPS | 1 | 1 | 0 | 0 | 0 |
+| AUE_SETXATTR | 1 | 0 | 1 | 0 | 0 |
 | AUE_SHMAT | 1 | 0 | 0 | 1 | 0 |
 | AUE_SHMCTL | 1 | 0 | 0 | 1 | 0 |
 | AUE_SHMDT | 1 | 0 | 0 | 1 | 0 |
@@ -1190,46 +1336,46 @@ Status read from: 67 `coverage:` marks.
 | AUE_SHMOPEN | 1 | 1 | 0 | 0 | 0 |
 | AUE_SHMSYS | 1 | 0 | 0 | 1 | 0 |
 | AUE_SHMUNLINK | 1 | 0 | 0 | 1 | 0 |
-| AUE_SHUTDOWN | 1 | 0 | 0 | 1 | 0 |
+| AUE_SHUTDOWN | 1 | 1 | 0 | 0 | 0 |
 | AUE_SIGACTION | 1 | 0 | 1 | 0 | 0 |
 | AUE_SIGALTSTACK | 1 | 0 | 1 | 0 | 0 |
 | AUE_SIGPENDING | 1 | 0 | 0 | 1 | 0 |
 | AUE_SIGPROCMASK | 1 | 0 | 1 | 0 | 0 |
 | AUE_SIGRETURN | 1 | 0 | 0 | 1 | 0 |
 | AUE_SIGWAIT | 2 | 0 | 0 | 2 | 0 |
-| AUE_SOCKET | 2 | 0 | 0 | 2 | 0 |
-| AUE_SOCKETPAIR | 1 | 0 | 0 | 1 | 0 |
+| AUE_SOCKET | 2 | 0 | 1 | 1 | 0 |
+| AUE_SOCKETPAIR | 1 | 0 | 1 | 0 | 0 |
 | AUE_STACKSNAPSHOT | 2 | 0 | 0 | 2 | 0 |
-| AUE_STAT | 1 | 0 | 0 | 1 | 0 |
+| AUE_STAT | 1 | 1 | 0 | 0 | 0 |
 | AUE_STAT64 | 1 | 1 | 0 | 0 | 0 |
 | AUE_STAT64_EXTENDED | 1 | 0 | 0 | 1 | 0 |
-| AUE_STATFS | 1 | 0 | 0 | 1 | 0 |
+| AUE_STATFS | 1 | 1 | 0 | 0 | 0 |
 | AUE_STATFS64 | 1 | 0 | 0 | 1 | 0 |
 | AUE_STAT_EXTENDED | 1 | 0 | 0 | 1 | 0 |
-| AUE_SWAPON | 1 | 0 | 0 | 1 | 0 |
-| AUE_SYMLINK | 1 | 0 | 0 | 1 | 0 |
-| AUE_SYMLINKAT | 1 | 0 | 0 | 1 | 0 |
-| AUE_SYNC | 1 | 0 | 0 | 1 | 0 |
-| AUE_SYSCTL | 3 | 2 | 0 | 1 | 0 |
+| AUE_SWAPON | 1 | 1 | 0 | 0 | 0 |
+| AUE_SYMLINK | 1 | 1 | 0 | 0 | 0 |
+| AUE_SYMLINKAT | 1 | 0 | 1 | 0 | 0 |
+| AUE_SYNC | 1 | 1 | 0 | 0 | 0 |
+| AUE_SYSCTL | 3 | 3 | 0 | 0 | 0 |
 | AUE_TASKINSPECTFORPID | 1 | 0 | 0 | 1 | 0 |
 | AUE_TASKREADFORPID | 1 | 0 | 0 | 1 | 0 |
 | AUE_TRACKERACTION | 1 | 0 | 0 | 1 | 0 |
-| AUE_TRUNCATE | 1 | 0 | 0 | 1 | 0 |
-| AUE_UMASK | 1 | 0 | 0 | 1 | 0 |
+| AUE_TRUNCATE | 1 | 1 | 0 | 0 | 0 |
+| AUE_UMASK | 1 | 1 | 0 | 0 | 0 |
 | AUE_UMASK_EXTENDED | 1 | 0 | 0 | 1 | 0 |
-| AUE_UNDELETE | 1 | 0 | 0 | 1 | 0 |
-| AUE_UNLINK | 1 | 0 | 0 | 1 | 0 |
-| AUE_UNLINKAT | 1 | 0 | 0 | 1 | 0 |
-| AUE_UNMOUNT | 1 | 0 | 0 | 1 | 0 |
+| AUE_UNDELETE | 1 | 1 | 0 | 0 | 0 |
+| AUE_UNLINK | 1 | 1 | 0 | 0 | 0 |
+| AUE_UNLINKAT | 1 | 1 | 0 | 0 | 0 |
+| AUE_UNMOUNT | 1 | 0 | 1 | 0 | 0 |
 | AUE_USRCTL | 1 | 0 | 0 | 1 | 0 |
-| AUE_UTIMES | 1 | 0 | 0 | 1 | 0 |
+| AUE_UTIMES | 1 | 1 | 0 | 0 | 0 |
 | AUE_VFORK | 1 | 0 | 0 | 1 | 0 |
 | AUE_WAIT4 | 2 | 0 | 0 | 2 | 0 |
 | AUE_WAITID | 2 | 0 | 0 | 2 | 0 |
-| AUE_WORKLOOPCTL | 1 | 0 | 0 | 1 | 0 |
-| AUE_WORKQOPEN | 1 | 0 | 0 | 1 | 0 |
-| AUE_WORKQOPS | 1 | 0 | 0 | 1 | 0 |
-| AUE_WRITEV | 3 | 0 | 0 | 3 | 0 |
+| AUE_WORKLOOPCTL | 1 | 0 | 1 | 0 | 0 |
+| AUE_WORKQOPEN | 1 | 0 | 1 | 0 | 0 |
+| AUE_WORKQOPS | 1 | 0 | 1 | 0 | 0 |
+| AUE_WRITEV | 3 | 1 | 0 | 2 | 0 |
 | indirect | 1 | 1 | 0 | 0 | 0 |
 | unused | 104 | 0 | 0 | 0 | 104 |
 
@@ -1237,42 +1383,42 @@ Status read from: 67 `coverage:` marks.
 
 macOS (XNU) Mach traps, the negative system call numbers (x16 = -trap). Source: XNU osfmk/kern/syscall_sw.c mach_trap_table, https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/osfmk/kern/syscall_sw.c, tag xnu-12377.121.6. Scope: Every trap number whose table entry is not kern_invalid, with the 64-bit and arm64 conditionals taken. The slots the table fills with kern_invalid (0-9, 17, 30, 54-57, 64-69 and so on) are unused and have no row. The two machine-dependent arm64 traps (-3, -4) are added from mach/arm/syscall_sw.h. Mach trap 100 (IOKit user client) is listed.
 
-Status read from: 30 `coverage:` marks.
+Status read from: 60 `coverage:` marks.
 
-64 entries: 15 implemented, 15 partial, 33 missing, 1 n/a.
+64 entries: 45 implemented, 18 partial, 0 missing, 1 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| mach_trap_table | 62 | 13 | 15 | 33 | 1 |
+| mach_trap_table | 62 | 43 | 18 | 0 | 1 |
 | machine-dependent | 2 | 2 | 0 | 0 | 0 |
 
 #### macos `mig`
 
 macOS (XNU) MIG routines of the kernel subsystems a program calls over mach_msg: VM, task, thread, host, ports, clocks, semaphores and others. Source: XNU osfmk/mach/*.defs (mach_vm, vm_map, task, thread_act, mach_host, host_priv, host_security, mach_port, clock, clock_priv, processor, processor_set, semaphore, mach_voucher, restartable, task_access, mach_eventlink), https://github.com/apple-oss-distributions/xnu/tree/xnu-12377.121.6/osfmk/mach, tag xnu-12377.121.6. Scope: Routine ids are the subsystem base plus the position in the .defs file, skips counted, read with the kernel-user build options off and PRIVATE on (generated by a script from the files; the id the Mac sends for a conditional routine can differ, as semaphore_create is 3418 here). The exception and notify subsystems (exc, mach_exc, notify) are handlers a program implements, not kernel routines, and are left out. Reply ids are request id + 100.
 
-Status read from: 12 `coverage:` marks.
+Status read from: 162 `coverage:` marks.
 
-294 entries: 4 implemented, 8 partial, 282 missing, 0 n/a.
+294 entries: 113 implemented, 130 partial, 0 missing, 51 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| clock | 3 | 1 | 1 | 1 | 0 |
-| clock_priv | 2 | 0 | 0 | 2 | 0 |
-| host_priv | 23 | 0 | 0 | 23 | 0 |
-| host_security | 2 | 0 | 0 | 2 | 0 |
-| mach_eventlink | 4 | 0 | 0 | 4 | 0 |
-| mach_host | 29 | 1 | 1 | 27 | 0 |
-| mach_port | 43 | 0 | 0 | 43 | 0 |
-| mach_vm | 29 | 1 | 1 | 27 | 0 |
-| mach_voucher | 5 | 0 | 0 | 5 | 0 |
-| processor | 6 | 0 | 0 | 6 | 0 |
-| processor_set | 11 | 0 | 0 | 11 | 0 |
-| restartable | 2 | 0 | 2 | 0 | 0 |
-| semaphore | 7 | 0 | 0 | 7 | 0 |
-| task | 65 | 1 | 3 | 61 | 0 |
-| task_access | 3 | 0 | 0 | 3 | 0 |
-| thread_act | 33 | 0 | 0 | 33 | 0 |
-| vm_map | 27 | 0 | 0 | 27 | 0 |
+| clock | 3 | 3 | 0 | 0 | 0 |
+| clock_priv | 2 | 0 | 0 | 0 | 2 |
+| host_priv | 23 | 0 | 18 | 0 | 5 |
+| host_security | 2 | 0 | 0 | 0 | 2 |
+| mach_eventlink | 4 | 4 | 0 | 0 | 0 |
+| mach_host | 29 | 7 | 19 | 0 | 3 |
+| mach_port | 43 | 33 | 8 | 0 | 2 |
+| mach_vm | 29 | 14 | 15 | 0 | 0 |
+| mach_voucher | 5 | 4 | 1 | 0 | 0 |
+| processor | 6 | 0 | 6 | 0 | 0 |
+| processor_set | 11 | 1 | 3 | 0 | 7 |
+| restartable | 2 | 1 | 1 | 0 | 0 |
+| semaphore | 7 | 0 | 0 | 0 | 7 |
+| task | 65 | 25 | 26 | 0 | 14 |
+| task_access | 3 | 0 | 0 | 0 | 3 |
+| thread_act | 33 | 11 | 17 | 0 | 5 |
+| vm_map | 27 | 10 | 16 | 0 | 1 |
 <!-- /docgen:output -->
 
 ### Nintendo 64
@@ -1282,21 +1428,21 @@ Status read from: 12 `coverage:` marks.
 
 Nintendo 64DD: drive commands, interrupts, disk layout, image formats, saves, RTC and boot. Source: n64brew wiki (64DD, 64DD Disk Format, 64DD IPL, 64DD Registers), https://n64brew.dev/, retrieved 2026-12-25; ares n64/dd and mia/medium/nintendo-64dd.cpp at 0b928930af4cc59ed99e942996f0d3c815379388 (ISC); LuigiBlood's D64 header description as ares reads it. Scope: In: every ASIC command 0x00-0x1B the drive answers, both interrupt sources, the buffer manager modes, the physical layout (heads, zones, tracks, blocks, sectors, C2), the seven disk types and their ROM/RAM split, the three image formats (NDD, D64, the physical order ares and MAME keep), writing the RAM area back as a save, the RTC, the IPL boot and the ahead-of-time discovery of code the disk loads. Out: the drive's servo and spindle physics, and the retail copy protection's C1 error pattern beyond carrying the error table (no game data is read to model it)
 
-Status read from: the dispatch table in `runtime/guests/n64/dd.c`; 4 `coverage:` marks; 48 entries with a `coverage-test:` mark; code with no test is partial.
+Status read from: the dispatch table in `runtime/guests/n64/dd.c`; 5 `coverage:` marks; 53 entries with a `coverage-test:` mark; code with no test is partial.
 
-67 entries: 47 implemented, 16 partial, 4 missing, 0 n/a.
+67 entries: 52 implemented, 15 partial, 0 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
 | Command | 25 | 15 | 10 | 0 | 0 |
 | Disk layout | 5 | 5 | 0 | 0 | 0 |
 | Disk type | 7 | 7 | 0 | 0 | 0 |
-| Drive | 10 | 4 | 6 | 0 | 0 |
+| Drive | 10 | 5 | 5 | 0 | 0 |
 | Format | 5 | 5 | 0 | 0 | 0 |
-| IPL and boot | 7 | 4 | 0 | 3 | 0 |
+| IPL and boot | 7 | 7 | 0 | 0 | 0 |
 | Interrupt | 3 | 3 | 0 | 0 | 0 |
 | RTC | 3 | 3 | 0 | 0 | 0 |
-| Save | 2 | 1 | 0 | 1 | 0 |
+| Save | 2 | 2 | 0 | 0 | 0 |
 
 #### n64 `header`
 
@@ -1376,6 +1522,36 @@ Status read from: 80 `coverage:` marks.
 ### Nintendo DS
 
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest nds" code=false -->
+#### nds `dsi`
+
+Nintendo DSi features on top of the Nintendo DS: SCFG, memory, new shared WRAM, new DMA, interrupts, devices, AES, DSP, BIOS, extended cartridge header, DSiWare and modes. Source: GBATEK (Martin Korth), https://problemkaputt.de/gbatek.htm, DSi Reference chapters (DSi I/O Map, SCFG, New Shared WRAM, New DMA, Microphone and SoundExt, AES, Cartridge Header, Touchscreen/Sound Controller, I2C Bus, Cameras, SD/MMC, Atheros Wifi SDIO, GPIO, Console IDs), DS Interrupts, BIOS Functions; retrieved 2026-12-25. Scope: In: one row per feature a program can observe, per register or bit group: SCFG, the memory map, new shared WRAM and MBK1-9, NDMA, the new interrupt bits, the DSi-mode touchscreen controller, the I2C bus and its devices, the cameras, the SD/MMC and SDIO hosts with the Atheros Wi-Fi protocol, microphone and SNDEXCNT, GPIO, console ID, the AES engine, the DSP, the DSi BIOS, the extended cartridge header and DSiWare formats, and the DS and DSi modes. Out: the GBA-mode layer, registers of other DS blocks (registers.tsv holds every register address), and the Teak instruction-level encodings beyond one row for the CPU
+
+Status read from: 47 `coverage:` marks.
+
+513 entries: 168 implemented, 18 partial, 317 missing, 10 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| aes | 19 | 0 | 0 | 19 | 0 |
+| bios | 16 | 1 | 12 | 3 | 0 |
+| camera | 21 | 0 | 0 | 21 | 0 |
+| cartridge | 45 | 29 | 2 | 12 | 2 |
+| consoleid | 5 | 0 | 0 | 5 | 0 |
+| dsiware | 14 | 0 | 0 | 14 | 0 |
+| dsp | 29 | 0 | 0 | 29 | 0 |
+| gpio | 10 | 0 | 0 | 10 | 0 |
+| i2c | 41 | 0 | 0 | 40 | 1 |
+| irq | 29 | 17 | 0 | 10 | 2 |
+| memory | 25 | 9 | 1 | 12 | 3 |
+| modes | 10 | 5 | 0 | 5 | 0 |
+| ndma | 41 | 27 | 2 | 11 | 1 |
+| nwram | 21 | 18 | 0 | 3 | 0 |
+| scfg | 70 | 62 | 1 | 6 | 1 |
+| sdmmc | 42 | 0 | 0 | 42 | 0 |
+| sound | 16 | 0 | 0 | 16 | 0 |
+| tsc | 31 | 0 | 0 | 31 | 0 |
+| wifi | 28 | 0 | 0 | 28 | 0 |
+
 #### nds `formats`
 
 Nintendo DS cartridge formats: the cartridge header, secure area, icon and title block and NitroROM file system. Source: GBATEK by Martin Korth, https://problemkaputt.de/gbatek.htm, sections DS Cartridge Header, DS Cartridge Secure Area, DS Cartridge Icon/Title and DS Cartridge NitroROM and NitroARC File Systems, the page as served on 2026-12-23. Scope: In: each field or block of the sections (consecutive fields with one purpose are one row; reserved ranges are left out). Out: the KEY1 and KEY2 encryption of the cartridge protocol (relift reads decrypted inputs only) and the DSi extended header
@@ -1393,11 +1569,11 @@ Status read from: 4 `coverage:` marks.
 
 #### nds `modes`
 
-Nintendo DS video modes, VRAM mappings, capture, 3D commands and features, BIOS calls, DSi-only features. Source: GBATEK (Martin Korth), https://problemkaputt.de/gbatek.htm, DS I/O Maps and DSi I/O Map as retrieved 2026-12-07; BIOS Function Summary. Scope: In: 2D BG modes and types, extended palettes, OBJ modes, display and capture modes, every VRAM bank MST mapping, every GXFIFO command (0x00 and 0x10 to 0x72), the 3D rendering features, every BIOS SWI number per CPU (HLE), and the DSi-only features as a group. Out: GBA-mode video and the CP15 coprocessor.
+Nintendo DS video modes, VRAM mappings, capture, 3D commands and features, BIOS calls. Source: GBATEK (Martin Korth), https://problemkaputt.de/gbatek.htm, DS I/O Maps as retrieved 2026-12-07; BIOS Function Summary. Scope: In: 2D BG modes and types, extended palettes, OBJ modes, display and capture modes, every VRAM bank MST mapping, every GXFIFO command (0x00 and 0x10 to 0x72), the 3D rendering features and every BIOS SWI number per CPU (HLE). Out: GBA-mode video, the CP15 coprocessor and the DSi-only features (dsi.tsv).
 
 Status read from: 148 `coverage:` marks.
 
-269 entries: 226 implemented, 2 partial, 20 missing, 21 n/a.
+250 entries: 226 implemented, 2 partial, 1 missing, 21 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -1412,7 +1588,6 @@ Status read from: 148 `coverage:` marks.
 | bios swi arm9 | 32 | 20 | 0 | 0 | 12 |
 | display capture | 13 | 13 | 0 | 0 | 0 |
 | display modes | 6 | 6 | 0 | 0 | 0 |
-| dsi features | 19 | 0 | 0 | 19 | 0 |
 | extended palettes | 4 | 4 | 0 | 0 | 0 |
 | vram bank mappings | 46 | 46 | 0 | 0 | 0 |
 
@@ -1420,9 +1595,9 @@ Status read from: 148 `coverage:` marks.
 
 Nintendo DS ARM9 and ARM7 I/O registers. Source: GBATEK (Martin Korth), https://problemkaputt.de/gbatek.htm, DS I/O Maps and DSi I/O Map as retrieved 2026-12-07. Scope: In: every register in GBATEK's ARM9 and ARM7 I/O maps, per CPU, ids like arm9:0x04000000; sound channels, DMA, timers and 3D tables as one row per register or per entry group; the Wi-Fi unit as its regions (GBATEK lists its ports on separate pages); the DSi-only registers. Out: GBA-mode registers (the GBA layer covers them) and CP15.
 
-Status read from: 112 `coverage:` marks.
+Status read from: 130 `coverage:` marks.
 
-365 entries: 285 implemented, 12 partial, 66 missing, 2 n/a.
+469 entries: 368 implemented, 12 partial, 87 missing, 2 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -1434,7 +1609,7 @@ Status read from: 112 `coverage:` marks.
 | display engine B | 36 | 36 | 0 | 0 | 0 |
 | display status | 4 | 4 | 0 | 0 | 0 |
 | dma | 28 | 28 | 0 | 0 | 0 |
-| dsi | 62 | 0 | 0 | 62 | 0 |
+| dsi | 166 | 83 | 0 | 83 | 0 |
 | interrupts | 6 | 6 | 0 | 0 | 0 |
 | ipc | 8 | 8 | 0 | 0 | 0 |
 | keypad | 5 | 5 | 0 | 0 | 0 |
@@ -1672,9 +1847,9 @@ Status read from: 6 `coverage:` marks.
 
 PlayStation 3 libraries, RSX method groups, SPU channels, MFC commands and SPU instruction classes. Source: PS3 Developer wiki (https://www.psdevwiki.com/ps3/), Cell Broadband Engine Programming Handbook (channel and MFC command tables), Synergistic Processor Unit ISA 1.2; retrieved 2026-12-07. Scope: One row per PRX or HLE library by name (functions inside each library are not enumerated), RSX method groups (not each NV4097 method), every documented SPU channel and every MFC command, and the SPU ISA as classes. SPU channels 5, 6, 9, 10 and 12 are not listed because the handbook does not define them. The first use of these rows is the SPU lifter in cpus/spu
 
-Status read from: 25 `coverage:` marks.
+Status read from: 26 `coverage:` marks.
 
-236 entries: 28 implemented, 27 partial, 181 missing, 0 n/a.
+236 entries: 30 implemented, 28 partial, 178 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -1682,13 +1857,13 @@ Status read from: 25 `coverage:` marks.
 | ppu.libraries | 132 | 0 | 4 | 128 | 0 |
 | ppu.loader | 2 | 1 | 1 | 0 | 0 |
 | rsx.driver | 3 | 2 | 1 | 0 | 0 |
-| rsx.nv0039 | 1 | 0 | 0 | 1 | 0 |
+| rsx.nv0039 | 1 | 1 | 0 | 0 | 0 |
 | rsx.nv3089 | 1 | 0 | 0 | 1 | 0 |
-| rsx.nv308a | 1 | 0 | 0 | 1 | 0 |
+| rsx.nv308a | 1 | 1 | 0 | 0 | 0 |
 | rsx.nv309e | 1 | 0 | 0 | 1 | 0 |
 | rsx.nv406e | 1 | 1 | 0 | 0 | 0 |
 | rsx.nv406e-and-fifo | 1 | 1 | 0 | 0 | 0 |
-| rsx.nv4097 | 15 | 7 | 2 | 6 | 0 |
+| rsx.nv4097 | 15 | 7 | 3 | 5 | 0 |
 | rsx.translation | 2 | 2 | 0 | 0 | 0 |
 | spu.channels | 26 | 0 | 10 | 16 | 0 |
 | spu.core | 8 | 2 | 6 | 0 | 0 |
@@ -2042,7 +2217,7 @@ Status read from: 12 `coverage:` marks.
 
 #### wasm `wasi`
 
-WASI Preview 1 and WASI threads command imports. Source: https://github.com/WebAssembly/WASI/blob/v0.1.0/phases/snapshot/witx/wasi_snapshot_preview1.witx and https://github.com/WebAssembly/wasi-threads (2026-12-16). Scope: The 46 Preview 1 imports plus wasi.thread-spawn. Counts host entry points, not opcode, WebGPU, component model or web platform support.
+WASI Preview 1 and WASI threads command imports. Source: https://github.com/WebAssembly/WASI/blob/fae981bae14809d91f9bc2d63852d461f331d161/preview1/witx/wasi_snapshot_preview1.witx and https://github.com/WebAssembly/wasi-threads (2026-12-16). Scope: The 46 Preview 1 imports plus wasi.thread-spawn. Counts host entry points, not opcode, WebGPU, component model or web platform support.
 
 Status read from: 47 `coverage:` marks.
 
@@ -2172,14 +2347,14 @@ Windows guest runtime boundary: exceptions, TLS, threads, loader and the ntdll R
 
 Status read from: 48 `coverage:` marks.
 
-88 entries: 58 implemented, 22 partial, 8 missing, 0 n/a.
+99 entries: 58 implemented, 22 partial, 19 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| Exceptions | 28 | 17 | 6 | 5 | 0 |
-| Loader | 25 | 15 | 8 | 2 | 0 |
+| Exceptions | 32 | 17 | 6 | 9 | 0 |
+| Loader | 31 | 15 | 8 | 8 | 0 |
 | TLS | 8 | 6 | 2 | 0 | 0 |
-| Threads and the TEB | 15 | 10 | 4 | 1 | 0 |
+| Threads and the TEB | 16 | 10 | 4 | 2 | 0 |
 | ntdll functions relift wraps | 12 | 10 | 2 | 0 | 0 |
 <!-- /docgen:output -->
 
@@ -2300,41 +2475,41 @@ Status read from: none.
 
 Original Xbox kernel (xboxkrnl.exe) exports by ordinal, 1 to 378. Source: nxdk lib/xboxkrnl/xboxkrnl.exe.def, https://github.com/XboxDev/nxdk, commit 848bc0e9b4cfbc07905b95acd63d7a08f82f89dc; ordinals 367 to 373 from the xboxdevwiki Kernel page, https://xboxdevwiki.net/Kernel, revid 6596, retrieved 2026-12-07. Scope: Every ordinal 1 to 378, functions and exported variables alike (a title imports both by ordinal from its XBE kernel thunk table). group is the name's subsystem prefix (Ke, Kf, Mm, Nt, Ob, Io, Hal, Rtl, Ex, Exf, Xc, Xe, Xbox, Av, Fsc, Ps, Dbg...); READ_/WRITE_PORT_BUFFER_* are group Port. Ordinals 367 to 369 are unused (n/a in notes.tsv); 370 to 373 exist only in profiling kernels and 5-11, 374-378 include devkit-only exports, all kept as rows. Calling convention and argument lists are not recorded. No xbox guest in relift yet: every entry is missing.
 
-Status read from: none.
+Status read from: 6 `coverage:` marks.
 
-378 entries: 0 implemented, 0 partial, 375 missing, 3 n/a.
+378 entries: 192 implemented, 0 partial, 183 missing, 3 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| Av | 4 | 0 | 0 | 4 | 0 |
-| Dbg | 6 | 0 | 0 | 6 | 0 |
-| Ex | 20 | 0 | 0 | 20 | 0 |
+| Av | 4 | 4 | 0 | 0 | 0 |
+| Dbg | 6 | 3 | 0 | 3 | 0 |
+| Ex | 20 | 13 | 0 | 7 | 0 |
 | Exf | 3 | 0 | 0 | 3 | 0 |
 | Fsc | 3 | 0 | 0 | 3 | 0 |
-| Hal | 19 | 0 | 0 | 19 | 0 |
-| Idex | 1 | 0 | 0 | 1 | 0 |
-| Interlocked | 8 | 0 | 0 | 8 | 0 |
-| Io | 30 | 0 | 0 | 30 | 0 |
+| Hal | 19 | 13 | 0 | 6 | 0 |
+| Idex | 1 | 1 | 0 | 0 | 0 |
+| Interlocked | 8 | 5 | 0 | 3 | 0 |
+| Io | 30 | 3 | 0 | 27 | 0 |
 | Iof | 2 | 0 | 0 | 2 | 0 |
 | Irt | 2 | 0 | 0 | 2 | 0 |
-| Kd | 2 | 0 | 0 | 2 | 0 |
-| Ke | 67 | 0 | 0 | 67 | 0 |
-| Kf | 2 | 0 | 0 | 2 | 0 |
-| Ki | 2 | 0 | 0 | 2 | 0 |
-| Launch | 1 | 0 | 0 | 1 | 0 |
-| Mm | 25 | 0 | 0 | 25 | 0 |
-| Nt | 55 | 0 | 0 | 55 | 0 |
-| Ob | 10 | 0 | 0 | 10 | 0 |
-| Obf | 2 | 0 | 0 | 2 | 0 |
-| Obp | 1 | 0 | 0 | 1 | 0 |
+| Kd | 2 | 2 | 0 | 0 | 0 |
+| Ke | 67 | 39 | 0 | 28 | 0 |
+| Kf | 2 | 2 | 0 | 0 | 0 |
+| Ki | 2 | 2 | 0 | 0 | 0 |
+| Launch | 1 | 1 | 0 | 0 | 0 |
+| Mm | 25 | 17 | 0 | 8 | 0 |
+| Nt | 55 | 24 | 0 | 31 | 0 |
+| Ob | 10 | 4 | 0 | 6 | 0 |
+| Obf | 2 | 2 | 0 | 0 | 0 |
+| Obp | 1 | 1 | 0 | 0 | 0 |
 | Phy | 2 | 0 | 0 | 2 | 0 |
 | Port | 6 | 0 | 0 | 6 | 0 |
-| Ps | 6 | 0 | 0 | 6 | 0 |
-| Rtl | 66 | 0 | 0 | 66 | 0 |
+| Ps | 6 | 4 | 0 | 2 | 0 |
+| Rtl | 66 | 43 | 0 | 23 | 0 |
 | XProfp | 2 | 0 | 0 | 2 | 0 |
-| Xbox | 7 | 0 | 0 | 7 | 0 |
+| Xbox | 7 | 7 | 0 | 0 | 0 |
 | Xc | 17 | 0 | 0 | 17 | 0 |
-| Xe | 4 | 0 | 0 | 4 | 0 |
+| Xe | 4 | 2 | 0 | 2 | 0 |
 | unused | 3 | 0 | 0 | 0 | 3 |
 <!-- /docgen:output -->
 
@@ -2419,14 +2594,14 @@ Status read from: none.
 
 Xbox 360 kernel (xboxkrnl.exe) exports by ordinal. Source: Xenia export table, https://github.com/xenia-project/xenia src/xenia/kernel/xboxkrnl/xboxkrnl_table.inc at commit 95a5c3ee250f80c3b9d139658649d9ffb6db3eec (2026-02-18); read as facts (ordinal, name). Scope: Every ordinal xenia's table names, functions and exported variables (35 rows are kernel variables such as object types and globals). id is the decimal ordinal; group is the name's subsystem prefix (Ke, Ex, Nt, Rtl, Ob, Io, Mm, Hal, Xex, Xe, Vd, XMA, XAudio...); printf-style C runtime exports are group crt. Ordinals the table does not name (898, 903, 908, 910-915) are left out. Debug-kit modules (xbdm) are left out: retail titles do not import them. No xbox360 guest in relift yet: every entry is missing.
 
-Status read from: none.
+Status read from: the dispatch table in `runtime/guests/xbox360/kernel.c`.
 
-922 entries: 0 implemented, 0 partial, 922 missing, 0 n/a.
+922 entries: 1 implemented, 0 partial, 921 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
 | Ani | 4 | 0 | 0 | 4 | 0 |
-| Dbg | 6 | 0 | 0 | 6 | 0 |
+| Dbg | 6 | 1 | 0 | 5 | 0 |
 | Detroit | 1 | 0 | 0 | 1 | 0 |
 | Dev | 2 | 0 | 0 | 2 | 0 |
 | Dm | 1 | 0 | 0 | 1 | 0 |
@@ -2570,9 +2745,9 @@ Status read from: none.
 
 Nintendo 3DS PICA200 GPU: internal registers (command-list ids) and external (ARM11-mapped) registers. Source: 3dbrew GPU/Internal Registers, https://www.3dbrew.org/wiki/GPU/Internal_Registers, and GPU/External Registers, https://www.3dbrew.org/wiki/GPU/External_Registers, raw wikitext retrieved 2026-12-07. Scope: Internal: every register id 0x000-0x2FF of the register list (pica:0xNNNN, as written in GPU command headers), named as the page names it, with the official name in parentheses when the page gives one; ids the page names GPUREG_NNNN are unknown or unused on the page and are kept, since a command list can still write them. External: every address of the Map table by physical address (gpuext:0x104xxxxx; user VA is PA + 0x0EB00000), with the memory fill (PSC0, PSC1), hotspot profiling, LCD framebuffer setup (PDC0, PDC1), transfer engine and command list blocks split into their documented registers; the GPU internal registers mirrored at 0x10401000-0x10401C00 are the pica rows, not repeated. The bit fields of each register are not rows. No 3ds guest in relift yet: every entry is missing.
 
-Status read from: 44 `coverage:` marks.
+Status read from: 50 `coverage:` marks.
 
-871 entries: 348 implemented, 0 partial, 523 missing, 0 n/a.
+871 entries: 383 implemented, 6 partial, 482 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -2584,10 +2759,10 @@ Status read from: 44 `coverage:` marks.
 | gpu transfer engine | 11 | 9 | 0 | 2 | 0 |
 | pica fragment lighting registers | 192 | 106 | 0 | 86 | 0 |
 | pica framebuffer registers | 64 | 19 | 0 | 45 | 0 |
-| pica geometry pipeline registers | 128 | 50 | 0 | 78 | 0 |
+| pica geometry pipeline registers | 128 | 51 | 3 | 74 | 0 |
 | pica miscellaneous registers | 64 | 1 | 0 | 63 | 0 |
 | pica rasterizer registers | 64 | 18 | 0 | 46 | 0 |
-| pica shader registers | 96 | 36 | 0 | 60 | 0 |
+| pica shader registers | 96 | 70 | 3 | 23 | 0 |
 | pica texturing registers | 128 | 84 | 0 | 44 | 0 |
 | pica unknown registers | 32 | 0 | 0 | 32 | 0 |
 
@@ -2597,11 +2772,11 @@ Nintendo 3DS IPC services and commands an application can reach. Source: 3dbrew 
 
 Status read from: the dispatch table in `runtime/guests/3ds/lcd.c`, the dispatch table in `runtime/guests/3ds/srv.c`, the dispatch table in `runtime/guests/3ds/srv_fs.c`, the dispatch table in `runtime/guests/3ds/srv_gsp.c`, the dispatch table in `runtime/guests/3ds/srv_hid.c`, the dispatch table in `runtime/guests/3ds/srv_ndm.c`, the dispatch table in `runtime/guests/3ds/srv_ptm.c`; 6 `coverage:` marks.
 
-1227 entries: 145 implemented, 8 partial, 1074 missing, 0 n/a.
+1227 entries: 145 implemented, 9 partial, 1073 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| APT (APT:U, APT:A and APT:S share this table) | 95 | 21 | 4 | 70 | 0 |
+| APT (APT:U, APT:A and APT:S share this table) | 95 | 21 | 5 | 69 | 0 |
 | ac:u | 65 | 9 | 0 | 56 | 0 |
 | act:u | 35 | 0 | 0 | 35 | 0 |
 | am:app | 14 | 0 | 0 | 14 | 0 |
@@ -2700,9 +2875,9 @@ Status read from: 1 `coverage:` marks.
 
 Sega Dreamcast modes: TA parameter, list, polygon and vertex types, texture formats, TSP/ISP modes, framebuffer formats, Holly interrupts, Maple commands and functions, GD-ROM ATA and packet commands, SH-4 FPU and system modes, AICA modes, DMA paths. Source: Hitachi SH7750 Series Hardware Manual (ADE-602-124E Rev. 6.0; Renesas REJ09B0366-0700 Rev. 7.00) register list; KallistiOS kernel/arch/dreamcast/include, https://github.com/KallistiOS/KallistiOS, commit 5b404a5c58973f7850c97f3d1ef86b5676146c39; flycast core/hw register maps as a second reading of the Sega Holly/PowerVR2/AICA/GD-ROM docs (facts only), https://github.com/flyinghead/flycast, commit a6d31a465173d3b787ad806bd44ffa8a05aa0847. Scope: The TA parameter control word types, the five list types, polygon header types 0-4 and vertex parameter types 0-17, every texture pixel format and layout flag, the TSP blend/filter/shading and ISP depth/cull modes, FB pack modes, the Holly interrupt events KallistiOS names, every Maple command/response and function code, the GD-ROM ATA and SPI packet commands (0x70/0x71 security commands from flycast), the SH-4 FPSCR/SR/MMUCR/CCR modes; SH-4 instruction forms are not enumerated here (they belong to the CPU frontend). No dreamcast guest in relift yet: every entry is missing.
 
-Status read from: none.
+Status read from: 10 `coverage:` marks.
 
-298 entries: 0 implemented, 0 partial, 291 missing, 7 n/a.
+298 entries: 13 implemented, 4 partial, 274 missing, 7 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -2729,16 +2904,16 @@ Status read from: none.
 | pvr.tsp | 21 | 0 | 0 | 21 | 0 |
 | pvr.tsp.blend | 16 | 0 | 0 | 16 | 0 |
 | pvr.video | 13 | 0 | 0 | 13 | 0 |
-| sh4.fpu | 18 | 0 | 0 | 15 | 3 |
-| sh4.system | 19 | 0 | 0 | 19 | 0 |
+| sh4.fpu | 18 | 8 | 4 | 3 | 3 |
+| sh4.system | 19 | 5 | 0 | 14 | 0 |
 
 #### dreamcast `registers`
 
-Sega Dreamcast hardware registers: SH-4 on-chip modules, Holly system bus, PowerVR2 CLX2, G1 GD-ROM, AICA, G2. Source: Hitachi SH7750 Series Hardware Manual (ADE-602-124E Rev. 6.0; Renesas REJ09B0366-0700 Rev. 7.00) register list; KallistiOS kernel/arch/dreamcast/include, https://github.com/KallistiOS/KallistiOS, commit 5b404a5c58973f7850c97f3d1ef86b5676146c39; flycast core/hw register maps as a second reading of the Sega Holly/PowerVR2/AICA/GD-ROM docs (facts only), https://github.com/flyinghead/flycast, commit a6d31a465173d3b787ad806bd44ffa8a05aa0847. Scope: Every documented register by physical address (SH-4 modules at their P4 0xFFxxxxxx address: CCN UBC BSC DMAC CPG RTC INTC TMU SCI SCIF H-UDI; Holly SB 0x005F6800-0x005F7CFF; GD-ROM ATA 0x005F7000-0x005F709C; PVR2 0x005F8000; AICA 0x00700000 with one row per channel register of all 64 channels); fog table, palette RAM, TA object list pointers, AICA DSP arrays, the modem and the G2 external area are one row per block; SH7750R-only TMU channels 3-4 and INTPRI registers are left out (the Dreamcast's SH7091 does not have them); NAOMI-only registers are left out. No dreamcast guest in relift yet: every entry is missing.
+Sega Dreamcast hardware registers: SH-4 on-chip modules, Holly system bus, PowerVR2 CLX2, G1 GD-ROM, AICA, G2. Source: Hitachi SH7750 Series Hardware Manual (ADE-602-124E Rev. 6.0; Renesas REJ09B0366-0700 Rev. 7.00) register list; KallistiOS kernel/arch/dreamcast/include, https://github.com/KallistiOS/KallistiOS, commit 5b404a5c58973f7850c97f3d1ef86b5676146c39; flycast core/hw register maps as a second reading of the Sega Holly/PowerVR2/AICA/GD-ROM docs (facts only), https://github.com/flyinghead/flycast, commit a6d31a465173d3b787ad806bd44ffa8a05aa0847. Scope: Every documented register by physical address (SH-4 modules at their P4 0xFFxxxxxx address: CCN UBC BSC DMAC CPG RTC INTC TMU SCI SCIF H-UDI; Holly SB 0x005F6800-0x005F7CFF; GD-ROM ATA 0x005F7000-0x005F709C; PVR2 0x005F8000; AICA 0x00700000 with one row per channel register of all 64 channels); fog table, palette RAM, TA object list pointers, AICA DSP arrays, the modem and the G2 external area are one row per block; SH7750R-only TMU channels 3-4 and INTPRI registers are left out (the Dreamcast's SH7091 does not have them); NAOMI-only registers are left out. The runtime devices of runtime/guests/dreamcast mark the registers they handle.
 
-Status read from: none.
+Status read from: 5 `coverage:` marks.
 
-1545 entries: 0 implemented, 0 partial, 1545 missing, 0 n/a.
+1545 entries: 52 implemented, 7 partial, 1486 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -2754,7 +2929,7 @@ Status read from: none.
 | holly.sb.ch2dma | 3 | 0 | 0 | 3 | 0 |
 | holly.sb.g1 | 20 | 0 | 0 | 20 | 0 |
 | holly.sb.g2 | 50 | 0 | 0 | 50 | 0 |
-| holly.sb.intc | 16 | 0 | 0 | 16 | 0 |
+| holly.sb.intc | 16 | 12 | 0 | 4 | 0 |
 | holly.sb.maple | 12 | 0 | 0 | 12 | 0 |
 | holly.sb.pvrdma | 11 | 0 | 0 | 11 | 0 |
 | holly.sb.sort | 5 | 0 | 0 | 5 | 0 |
@@ -2762,20 +2937,20 @@ Status read from: none.
 | pvr.core | 20 | 0 | 0 | 20 | 0 |
 | pvr.fog | 6 | 0 | 0 | 6 | 0 |
 | pvr.palette | 1 | 0 | 0 | 1 | 0 |
-| pvr.system | 10 | 0 | 0 | 10 | 0 |
+| pvr.system | 10 | 2 | 0 | 8 | 0 |
 | pvr.ta | 15 | 0 | 0 | 15 | 0 |
 | pvr.ta.fifo | 3 | 0 | 0 | 3 | 0 |
-| pvr.video | 21 | 0 | 0 | 21 | 0 |
-| sh4.bsc | 18 | 0 | 0 | 18 | 0 |
-| sh4.ccn | 16 | 0 | 0 | 16 | 0 |
+| pvr.video | 21 | 1 | 3 | 17 | 0 |
+| sh4.bsc | 18 | 2 | 0 | 16 | 0 |
+| sh4.ccn | 16 | 14 | 0 | 2 | 0 |
 | sh4.cpg | 5 | 0 | 0 | 5 | 0 |
 | sh4.dmac | 17 | 0 | 0 | 17 | 0 |
 | sh4.hudi | 2 | 0 | 0 | 2 | 0 |
-| sh4.intc | 5 | 0 | 0 | 5 | 0 |
+| sh4.intc | 5 | 3 | 1 | 1 | 0 |
 | sh4.rtc | 16 | 0 | 0 | 16 | 0 |
 | sh4.sci | 8 | 0 | 0 | 8 | 0 |
-| sh4.scif | 10 | 0 | 0 | 10 | 0 |
-| sh4.tmu | 12 | 0 | 0 | 12 | 0 |
+| sh4.scif | 10 | 8 | 2 | 0 | 0 |
+| sh4.tmu | 12 | 10 | 1 | 1 | 0 |
 | sh4.ubc | 9 | 0 | 0 | 9 | 0 |
 <!-- /docgen:output -->
 
@@ -3005,14 +3180,14 @@ Status read from: none.
 
 SNES modes and features: BG modes 0-7, mode 7, sprites, hires/interlace, windows, color math, mosaic, DMA/HDMA modes, 65C816 CPU features and interrupts, cartridge mappings, controllers, SPC700 and S-DSP features. Source: fullsnes (nocash), https://problemkaputt.de/fullsnes.htm, retrieved 2026-12-07 (SNES PPU, DMA, Timings, Controllers, Cartridges and APU chapters); SNESdev wiki, https://snes.nesdev.org/wiki/, retrieved 2026-12-07. Scope: One row per mode or feature a lifted game can select through the registers (not per bit), with short keys; enhancement chips are in coprocessors.tsv; rare add-on controllers (Twin Tap, Miracle Piano, X-Band keyboard, NTT Data Pad, etc.) and add-ons (Satellaview, Turbo File, copiers) are left out. No snes guest in relift yet: every entry is missing.
 
-Status read from: none.
+Status read from: 2 `coverage:` marks.
 
-110 entries: 0 implemented, 0 partial, 110 missing, 0 n/a.
+110 entries: 6 implemented, 0 partial, 104 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
 | apu | 15 | 0 | 0 | 15 | 0 |
-| cart | 8 | 0 | 0 | 8 | 0 |
+| cart | 8 | 6 | 0 | 2 | 0 |
 | controllers | 5 | 0 | 0 | 5 | 0 |
 | cpu | 19 | 0 | 0 | 19 | 0 |
 | dma.hdma | 5 | 0 | 0 | 5 | 0 |
@@ -3151,20 +3326,35 @@ Status read from: 2 dispatch tables in `runtime/guests/segacd/cdd.c`; 1 `coverag
 | CDD request | 7 | 7 | 0 | 0 | 0 |
 | CDD status code | 15 | 12 | 0 | 3 | 0 |
 
+#### segacd `formats`
+
+Sega CD / Mega-CD disc inputs: the image containers, the CUE sheet keywords, the ISO 9660 structures and the Mega-CD system ID (boot header) that the formats crate reads. Source: Sega Retro, ROM header, Mega-CD section, https://segaretro.org/ROM_header (retrieved 2026-12-25); Sega, Mega-CD Disc Format Specifications, https://segaretro.org/images/a/a5/Mega-CD_Disc_Format_Specifications.pdf (search result retrieved 2026-12-25); ECMA-119, Volume and file structure of CD-ROM (ISO 9660), https://www.ecma-international.org/publications-and-standards/standards/ecma-119/ (6th edition page retrieved 2026-12-25); CDRWIN cue sheet keywords (FILE, TRACK, INDEX, PREGAP, POSTGAP) as used by the rcue crate 0.1.3; CHD v5 CD track metadata as read by the chd crate 0.4.0. Scope: One row per system ID field of the Sega Retro Mega-CD table that the crate decodes, per ISO 9660 structure used to find files, per CUE keyword and track mode, and per image container. Audio-only CD text, CD+G sub-code and multi-session TOCs are left out: Mega-CD software does not use them. The security block that follows the system ID is not a row: relift never reads or ships it.
+
+Status read from: 7 `coverage:` marks.
+
+24 entries: 24 implemented, 0 partial, 0 missing, 0 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| CUE sheet | 7 | 7 | 0 | 0 | 0 |
+| ISO 9660 | 3 | 3 | 0 | 0 | 0 |
+| Images | 3 | 3 | 0 | 0 | 0 |
+| System ID | 11 | 11 | 0 | 0 | 0 |
+
 #### segacd `modes`
 
 Sega CD / Mega-CD modes and behaviors: Word RAM modes, memory map windows, interrupts, the graphics ASIC (stamps, priority), the CDC, CDD, CD-DA and the PCM chip. Source: Sega Mega-CD Hardware Manual (VER 1.0, 1991/10/14), https://segaretro.org/images/5/51/Mega-CD_Hardware_Manual.pdf; MegaDrive Wiki, Mega CD Docs: Memory Map, http://md.railgun.works/index.php?title=Mega_CD_Docs%3AMemory_Map (oldid 913); ares md/mcd/*.cpp, https://github.com/ares-emulator/ares (commit 0b928930af4cc59ed99e942996f0d3c815379388, for behaviors the manual leaves open); pages fetched 2026-12-24. Scope: one row per mode, window or behavior of the hardware manual's mapping, register and ASIC chapters: both Word RAM modes and their windows, the PRG-RAM window, backup RAM, the six sub CPU interrupt levels, the timer, stop watch and communication registers, the stamp renderer's sizes, priority modes and rotations, the CDC device destinations, the CDD and CD-DA behaviors and the PCM chip behaviors. Cartridge and boot ROM system modes are rows because they change the main map. CD formats (sector layouts, TOC, sub-code encoding) are not listed: they belong to the disc, not to this hardware. Sega CD devices exist with tests and no guest uses them yet.
 
 Status read from: the dispatch table in `runtime/guests/segacd/cdc.c`; 29 `coverage:` marks.
 
-86 entries: 78 implemented, 3 partial, 3 missing, 2 n/a.
+86 entries: 72 implemented, 9 partial, 3 missing, 2 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
 | CD drive and audio | 14 | 9 | 2 | 2 | 1 |
 | CDC and CD data path | 12 | 11 | 0 | 0 | 1 |
-| Graphics ASIC | 18 | 18 | 0 | 0 | 0 |
-| Interrupts, timer and communication | 14 | 13 | 1 | 0 | 0 |
+| Graphics ASIC | 18 | 17 | 1 | 0 | 0 |
+| Interrupts, timer and communication | 14 | 8 | 6 | 0 | 0 |
 | RF5C164 PCM | 7 | 7 | 0 | 0 | 0 |
 | Word RAM and memory map | 21 | 20 | 0 | 1 | 0 |
 
@@ -3296,7 +3486,22 @@ Status read from: none.
 ### PlayStation 4
 
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest orbis" code=false -->
-#### ps4 `gpu-isa`
+#### orbis `formats`
+
+PlayStation 4 and PlayStation 5 file formats relift reads (guests/orbis/formats). Source: psdevwiki PS4 SELF File Format and PS5 Param.json pages (GFDL 1.2), facts only, https://www.psdevwiki.com/ps4/SELF_File_Format and https://www.psdevwiki.com/ps5/Param.json, retrieved 2026-12-25; FreeBSD ELF definitions. Scope: The decrypted inputs relift reads for both consoles: Sony ELF64 executables and modules, NIDs, the parameter files and the application tree. Out: encrypted containers (SELF contents, PKG, PFS): relift reads decrypted inputs only and only detects them to refuse them.
+
+Status read from: 10 `coverage:` marks; 17 entries with a `coverage-test:` mark; code with no test is partial.
+
+18 entries: 17 implemented, 0 partial, 1 missing, 0 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| container | 3 | 2 | 0 | 1 | 0 |
+| elf | 10 | 10 | 0 | 0 | 0 |
+| nid | 3 | 3 | 0 | 0 | 0 |
+| param | 2 | 2 | 0 | 0 | 0 |
+
+#### orbis `gpu-isa`
 
 PlayStation 4 GPU shader instructions (AMD GCN, Sea Islands). Source: AMD Sea Islands Series Instruction Set Architecture, Reference Guide, Revision 1.3, December 2013, https://docs.amd.com/v/u/en-US/sea-islands-instruction-set-architecture_0 (read from the mirror https://github.com/olvaffe/gpu-docs/blob/dcb1305b139f1d2dfffb6159012453a0d48401b3/amd-open-gpu-docs/AMD_Sea_Islands_Instruction_Set_Architecture1.pdf, retrieved 2026-12-07). Scope: The PS4 GPU's shader ISA: GCN 1.1 (Sea Islands; that the console GPU matches this document exactly is not confirmed by a public Sony source). One row per opcode listed in chapter 13 (Microcode Formats). id is <encoding>:<opcode hex>, group is the encoding (sop2, sopk, sop1, sopc, sopp, smrd, vop2, vop1, vopc, vop3, vintrp, ds, mubuf, mtbuf, mimg, flat; exp has no opcode field and is the single row exp). vopc rows are expanded from the document's compare families (OP16/OP8 times base). vop3 rows are the opcodes 256 and up that chapter 13 lists, which include the VOP3 forms of VOP2 and VOP1; the VOP3 forms of the VOPC opcodes (vop3 0-255 = vopc opcode) are not repeated. Reserved opcodes are left out. Gnm/GNMX, PM4 packets and GPU registers are left out (no public Sony spec). No ps4 guest in relift yet: every entry is missing.
 
@@ -3324,7 +3529,7 @@ Status read from: none.
 | vop3 | 163 | 0 | 0 | 163 | 0 |
 | vopc | 196 | 0 | 0 | 196 | 0 |
 
-#### ps4 `syscalls`
+#### orbis `syscalls`
 
 PlayStation 4 kernel syscalls (FreeBSD 9 base plus Sony syscalls). Source: psdevwiki PS4 Syscalls (GFDL 1.2), facts only, https://www.psdevwiki.com/ps4/Syscalls (wikitext read 2026-12-07; revision id not readable behind the site's bot check); FreeBSD 9.1 sys/kern/syscalls.master, https://github.com/freebsd/freebsd-src/blob/releng/9.1/sys/kern/syscalls.master at eec2228f5545242471ebda48e26e79eb85156ee5, retrieved 2026-12-07. Scope: The PS4 kernel syscall numbers. id is the syscall number in decimal. group freebsd: the FreeBSD 9.1 base, every number syscalls.master marks STD, NOSTD or NOPROTO (names as sys_<name>; COMPAT, COMPAT4, COMPAT7, OBSOL, UNIMPL and the lkmnosys slots 210-219 are left out: the wiki says the PS4 disables the compatibility syscalls; the wiki does not list which other FreeBSD calls Sony removed, so all native ones are kept). group sony: every row of the wiki's custom-syscall list (99-141, 379, 532-679), which replaces the FreeBSD entry at the same number. Firmware: all firmwares the wiki covers; syscalls that exist only in a firmware range ([X, Y) in the wiki, ids 537 574 575 576 577 578 579 580 581 582 583 584 644) are kept; syscalls the wiki says always return ENOSYS on retail are n/a in notes.tsv. Prototypes are not recorded. No ps4 guest in relift yet: every entry is missing.
 
@@ -3341,6 +3546,37 @@ Status read from: none.
 ### PlayStation 5
 
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest ps5" code=false -->
+#### ps5 `isa`
+
+PlayStation 5 GPU shader instruction set (AMD RDNA 2). Source: AMD machine-readable GPU ISA, amdgpu_isa_rdna2.xml (AMD RDNA 2, release date 2026-02-20, schema 1.1.1, license MIT), https://gpuopen.com/machine-readable-isa/ (zip from https://gpuopen.com/download/machine-readable-isa/latest/ = AMD_GPU_MR_ISA_XML_2026_08_06.zip, retrieved 2026-12-07); the same instruction set as the RDNA 2 Shader Instruction Set Architecture reference guide, https://docs.amd.com/v/u/en-US/rdna2-shader-instruction-set-architecture. Scope: Every RDNA 2 shader instruction in AMD's XML, one row per base encoding and opcode (id <encoding>:<opcode hex>, group rdna2.<encoding>; VOP3b (SDST) forms are vop3; flat, global and scratch are the three FLAT segments; the XML's literal, DPP, SDWA and NSA variant encodings are forms of these rows and not repeated; vop3 includes the VOP3 forms of VOPC, VOP1 and VOP2 opcodes as the XML lists them). The PS5 GPU is a gfx10.3 part; whether it matches this document exactly is not confirmed by a public Sony source. An instruction counts when gpus/amdgpu lowers it (the marks in docs/coverage/marks.tsv, kept current by gpus/amdgpu's lower test).
+
+Status read from: 1 `coverage:` marks.
+
+1465 entries: 355 implemented, 145 partial, 965 missing, 0 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| rdna2.ds | 123 | 0 | 0 | 123 | 0 |
+| rdna2.exp | 1 | 1 | 0 | 0 | 0 |
+| rdna2.flat | 54 | 0 | 0 | 54 | 0 |
+| rdna2.global | 57 | 14 | 0 | 43 | 0 |
+| rdna2.mimg | 130 | 5 | 0 | 125 | 0 |
+| rdna2.mtbuf | 16 | 0 | 0 | 16 | 0 |
+| rdna2.mubuf | 75 | 18 | 0 | 57 | 0 |
+| rdna2.scratch | 22 | 0 | 0 | 22 | 0 |
+| rdna2.smem | 14 | 12 | 0 | 2 | 0 |
+| rdna2.sop1 | 65 | 56 | 0 | 9 | 0 |
+| rdna2.sop2 | 51 | 51 | 0 | 0 | 0 |
+| rdna2.sopc | 18 | 18 | 0 | 0 | 0 |
+| rdna2.sopk | 27 | 21 | 0 | 6 | 0 |
+| rdna2.sopp | 36 | 19 | 0 | 17 | 0 |
+| rdna2.vintrp | 3 | 3 | 0 | 0 | 0 |
+| rdna2.vop1 | 81 | 21 | 1 | 59 | 0 |
+| rdna2.vop2 | 47 | 30 | 3 | 14 | 0 |
+| rdna2.vop3 | 426 | 86 | 75 | 265 | 0 |
+| rdna2.vop3p | 29 | 0 | 0 | 29 | 0 |
+| rdna2.vopc | 190 | 0 | 66 | 124 | 0 |
+
 #### ps5 `libraries`
 
 PlayStation 5 system libraries (SceSysModule list). Source: psdevwiki PS5 Libraries (GFDL 1.2), facts only, https://www.psdevwiki.com/ps5/Libraries (wikitext read 2026-12-07; revision id not readable behind the site's bot check). Scope: One row per library name in the wiki's SceSysModule table; id is the library name, name repeats it with the wiki's SceSysModule ID as written there (libSceKeyboard is listed twice, with both IDs kept in one row). group libSce: Sony libraries; other: bundled third-party libraries (libcurl, libicu, libpng16...). Entries the wiki writes as a malformed name (libSce| libreSsl, libSce| libreSsl3) are left out. The functions inside each library and AGC (the PS5 graphics API) have no public spec yet and are not listed. No ps5 guest in relift yet: every entry is missing.

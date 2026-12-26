@@ -86,7 +86,7 @@ cpus/z80	trs80	Z80 opcodes
 cpus/z80	samcoupe	Z80 opcodes	
 cpus/z80	enterprise	Z80 opcodes	
 cpus/z80	ticalc	Z80 opcodes	
-gpus/amdgpu	-		RDNA 2 decoder and lowering; the ps5 RDNA 2 area measures it through docs/coverage/ps5/isa.tsv and its marks, while ps5 is left out of the README guest table
+gpus/amdgpu	ps5	RDNA 2 shader instructions	RDNA 2 decoder and lowering
 gpus/apigen	-		generator of the Vulkan forwarding tables, a tool
 gpus/flipper	gc	Graphics: GX, BP, XF, TEV, texture	
 gpus/flipperc	gc	Graphics: GX, BP, XF, TEV, texture	wraps gpus/flipper

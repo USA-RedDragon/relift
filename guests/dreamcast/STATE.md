@@ -1,3 +1,3 @@
 # Dreamcast
 
-Runtime devices (memory map, SH-4 on-chip modules, Holly SB) have unit tests; no CPU, discovery or lifting yet, so nothing runs.
+The reader imports boot ROM and flash images. Static discovery follows SH-4 code in the boot ROM, and the runtime models memory, on-chip devices and Holly registers. There is no end-to-end boot path yet.

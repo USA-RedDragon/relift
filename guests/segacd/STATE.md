@@ -1,3 +1,3 @@
 # Sega CD / Mega-CD
 
-The gate array, graphics ASIC, PCM chip, CDC, CDD and CD-DA devices exist in `runtime/guests/segacd` with tests; no guest, discovery or run loop yet, so nothing runs.
+The analyzer discovers code in the main and sub CPU BIOS programs. The runtime models the gate array, graphics ASIC, PCM, CDC, CDD and CD-DA. There is no guest build stage yet.
