@@ -64,11 +64,9 @@ fn a_jar_without_a_midlet_is_refused_at_import() {
     let project = root.join("sample");
     std::fs::create_dir_all(&project).expect("the project dir is creatable");
     let jar = root.join("plain.jar");
-    std::fs::copy(
-        fixtures().join("../../../formats/tests/fixtures/ops-v45.jar"),
-        &jar,
-    )
-    .expect("the JAR is copied");
+    let bytes = std::fs::read(fixtures().join("../../../formats/tests/fixtures/ops-v45.jar"))
+        .expect("the JAR is readable");
+    relift_cache::write_if_changed(&jar, &bytes).expect("the JAR is copied");
     let cache = root.join("cache").display().to_string();
     let jar = jar.display().to_string();
     let out = tiny::relift(&project, &["--cache-dir", &cache, "import", &jar]);

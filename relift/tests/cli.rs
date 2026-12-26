@@ -839,7 +839,7 @@ fn settings_json_describes_launcher_build_controls() {
     for guest in relift::guests::GUESTS {
         assert_eq!(
             types.contains_key(guest.key),
-            guest.dev_build && guest.input.contains("cartridge"),
+            guest.dev_build && guest.package != relift::guests::Package::Never,
             "{}",
             guest.key
         );
