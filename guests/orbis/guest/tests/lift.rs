@@ -50,7 +50,7 @@ fn entry_exports_and_plt_calls_are_found() {
     assert_eq!(p.imports[0].library.as_deref(), Some("libkernel"));
     let d = discover(&p);
     for f in [0, 0x10, 0x20, 0x30] {
-        assert!(d.analysis.functions.contains_key(&at(f)), "{f:#x}");
+        assert!(d.layout.functions.contains_key(&at(f)), "{f:#x}");
     }
     let call = d.library_calls.get(&at(0x10)).expect("PLT call");
     assert_eq!(call.nid.nid, nid("sceKernelUsleep"));
@@ -121,7 +121,7 @@ fn local_sample_is_found_completely() {
     let d = discover(&p);
     println!(
         "functions {} instructions {} imports {} library calls {} pointers {} dropped {} unlifted {} unresolved {}",
-        d.analysis.functions.len(),
+        d.layout.functions.len(),
         d.instructions,
         p.imports.len(),
         d.library_calls.len(),

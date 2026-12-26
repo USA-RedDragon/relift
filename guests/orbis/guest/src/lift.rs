@@ -8,10 +8,15 @@
 //! A computed transfer through a PLT slot is a call into a system library,
 //! reported with its NID. Nothing that does not lift stops the run: the
 //! report names it.
+//!
+//! Discovery keeps each function as its outline (where its instructions
+//! lie, its jump tables and its failures, a few bytes per instruction) and
+//! drops a function's lifted code as soon as its report is taken, so a
+//! large program fits; emission lifts the outlines again.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use relift_analyze::{Analysis, EntryKind, Insn};
+use relift_analyze::{EntryKind, Insn, Layout};
 use relift_cpu_x86::X64;
 use relift_emit::{Head, Options, Output};
 use relift_guest::{Module, Root, RootKind};
@@ -44,8 +49,8 @@ pub struct Unlifted {
 pub struct Discovered {
     /// The module analysed.
     pub module: Module,
-    /// The functions kept.
-    pub analysis: Analysis,
+    /// The functions kept, as outlines.
+    pub layout: Layout,
     /// Pointer roots taken from relocations (inside the unwind table's
     /// span when there is one).
     pub pointers: usize,
@@ -148,52 +153,75 @@ pub fn discover_ordered(p: &Program, ordered: bool) -> Discovered {
         }
     }
     let module = p.module(roots);
-    let mut analysis = relift_analyze::discover(&fe, &module);
-    let bad: Vec<u64> = analysis
-        .functions
-        .values()
-        .filter(|f| {
-            f.kind == EntryKind::AddressTaken
-                && !named.contains(&f.entry)
-                && f.insts.values().any(|i| matches!(i, Insn::Failed(_)))
-        })
-        .map(|f| f.entry)
-        .collect();
-    for e in &bad {
-        analysis.functions.remove(e);
-    }
     let slots = p.import_slots();
-    let mut unlifted = Vec::new();
-    let mut instructions = 0;
-    let mut library_calls = BTreeMap::new();
-    let mut unresolved = BTreeSet::new();
-    let mut seen = BTreeSet::new();
-    for f in analysis.functions.values() {
-        for (&pc, i) in &f.insts {
-            match i {
-                Insn::Lifted(b) => {
-                    if seen.insert(pc) {
-                        instructions += 1;
-                    }
-                    let dynamic = matches!(b.exit.next, Next::Dynamic(_))
-                        && matches!(b.exit.flow, Flow::Jump | Flow::Call { .. });
-                    if dynamic {
-                        if let Some(i) = slot_target(b, &slots).and_then(|s| p.import_at(s)) {
-                            library_calls.insert(pc, i.clone());
-                        } else if !f.tables.contains_key(&pc) {
-                            unresolved.insert(pc);
-                        }
+    let (mut layout, seen) = relift_analyze::outline_visit(
+        &fe,
+        &module,
+        &mut |_| {},
+        &|f: &relift_analyze::Function| {
+            let mut out = Vec::new();
+            for (&pc, i) in &f.insts {
+                if let Insn::Lifted(b) = i
+                    && matches!(b.exit.next, Next::Dynamic(_))
+                    && matches!(b.exit.flow, Flow::Jump | Flow::Call { .. })
+                {
+                    match slot_target(b, &slots) {
+                        Some(s) => out.push((pc, Some(s))),
+                        None if !f.tables.contains_key(&pc) => out.push((pc, None)),
+                        None => {}
                     }
                 }
-                Insn::Failed(e) => {
-                    if seen.insert(pc) {
-                        unlifted.push(Unlifted {
-                            at: pc,
-                            function: f.entry,
-                            message: e.message.clone(),
-                            raw: raw_of(&module, pc),
-                        });
-                    }
+            }
+            (f.entry, out)
+        },
+    );
+    let bad: Vec<u64> = layout
+        .functions
+        .values()
+        .filter(|o| {
+            o.kind == EntryKind::AddressTaken && !named.contains(&o.entry) && !o.failed.is_empty()
+        })
+        .map(|o| o.entry)
+        .collect();
+    for e in &bad {
+        layout.functions.remove(e);
+    }
+    let granule = relift_guest::Frontend::granule(&fe);
+    let mut pcs = Vec::new();
+    let mut unlifted = Vec::new();
+    let mut failed = BTreeSet::new();
+    for o in layout.functions.values() {
+        for (first, n) in o.runs.iter() {
+            pcs.extend((0..u64::from(n)).map(|k| first + k * granule));
+        }
+        for (pc, e) in &o.failed {
+            if failed.insert(*pc) {
+                unlifted.push(Unlifted {
+                    at: *pc,
+                    function: o.entry,
+                    message: e.message.clone(),
+                    raw: raw_of(&module, *pc),
+                });
+            }
+        }
+    }
+    pcs.sort_unstable();
+    pcs.dedup();
+    let instructions = pcs.len() - failed.len();
+    drop(pcs);
+    let mut library_calls = BTreeMap::new();
+    let mut unresolved = BTreeSet::new();
+    for (entry, out) in seen {
+        if !layout.functions.contains_key(&entry) {
+            continue;
+        }
+        for (pc, slot) in out {
+            match slot.and_then(|s| p.import_at(s)) {
+                Some(i) => {
+                    library_calls.insert(pc, i.clone());
+                }
+                None => {
+                    unresolved.insert(pc);
                 }
             }
         }
@@ -201,7 +229,7 @@ pub fn discover_ordered(p: &Program, ordered: bool) -> Discovered {
     unlifted.sort_by_key(|u| u.at);
     Discovered {
         module,
-        analysis,
+        layout,
         pointers: pointer_roots,
         data_entries: bad.len(),
         unlifted,
@@ -225,10 +253,10 @@ pub fn lift(p: &Program) -> Lifted {
 pub fn lift_ordered(p: &Program, ordered: bool) -> Lifted {
     let fe = frontend(ordered);
     let found = discover_ordered(p, ordered);
-    let funcs: Vec<relift_emit::Function<'_>> = found
-        .analysis
-        .functions
-        .values()
+    let outlines: Vec<&relift_analyze::Outline> = found.layout.functions.values().collect();
+    let lifted = relift_analyze::lift_all(&fe, &found.module, &outlines);
+    let funcs: Vec<relift_emit::Function<'_>> = lifted
+        .iter()
         .map(|f| {
             let mut ef = relift_emit::Function {
                 entry: f.entry,
