@@ -321,3 +321,315 @@ TEST(unhandled_faults_become_the_macs_signals)
     CHECK_EQ(mac_brk(g_c, mac.vm.base, 1), -1);
     end(t);
 }
+
+RL_TEXT_BOUNDS_DECLARE();
+RL_TEXT_BOUNDS_DEFINE()
+
+#define F_LOAD UINT64_C(0x100002000)
+#define F_STORE UINT64_C(0x100002100)
+#define F_AFTER UINT64_C(0x100003000)
+#define RO_PAGE UINT64_C(0x260000000)
+#define NONE_PAGE UINT64_C(0x264000000)
+#define HOLE UINT64_C(0x268000010)
+
+static int g_after, g_tramp;
+static uint32_t g_tramp_si[8];
+static uint64_t g_tramp_far;
+static uint32_t g_tramp_esr;
+
+__attribute__((noinline)) RL_TEXT RL_LIFTED(lift_load);
+__attribute__((noinline)) RL_TEXT RL_LIFTED(lift_store);
+__attribute__((noinline)) RL_TEXT RL_LIFTED(lift_after);
+__attribute__((noinline)) RL_TEXT RL_LIFTED(lift_tramp);
+
+RL_LIFTED(lift_load)
+{
+    *(volatile uint64_t *)&c->x[0] = 0x77;
+    uint64_t v;
+    memcpy(&v, (const uint8_t *)(mem + c->x[1]), 8);
+    c->x[0] = v;
+    return c->x[30];
+}
+
+RL_LIFTED(lift_store)
+{
+    c->x[0] = 0x78;
+    *(volatile uint64_t *)(void *)(mem + c->x[1]) = c->x[0];
+    return c->x[30];
+}
+
+RL_LIFTED(lift_after)
+{
+    (void)mem;
+    g_after++;
+    c->x[0] = 0x99;
+    return c->x[30];
+}
+
+RL_LIFTED(lift_tramp)
+{
+    g_tramp++;
+    memcpy(g_tramp_si, mem + c->x[3], sizeof g_tramp_si);
+    memcpy(&g_tramp_far, mem + c->x[4] + 56, 8);
+    memcpy(&g_tramp_esr, mem + c->x[4] + 64, 4);
+    return c->x[30];
+}
+
+static const rl_fn_info g_lift_info[] = {
+    { F_LOAD, F_LOAD, 0x100, 0, lift_load, "lift_load", NULL },
+    { F_STORE, F_STORE, 0x100, 0, lift_store, "lift_store", NULL },
+    { F_AFTER, F_AFTER, 0x100, 0, lift_after, "lift_after", NULL },
+    { TRAMP, TRAMP, 0x100, 0, lift_tramp, "lift_tramp", NULL },
+};
+
+static rl_fn_map g_lift_map = {
+    .version = RL_FN_MAP_VERSION,
+    .count = sizeof g_lift_info / sizeof g_lift_info[0],
+    .fns = g_lift_info,
+    .module = "exc-test",
+    .shard = "exc-test-0",
+};
+
+static const rl_fn_entry g_lift_fns[] = {
+    { F_LOAD, 0x100, 0, lift_load },
+    { F_STORE, 0x100, 0, lift_store },
+    { F_AFTER, 0x100, 0, lift_after },
+    { TRAMP, 0x100, 0, lift_tramp },
+};
+
+/** @brief The lifted functions above registered, the fault handler installed, a read-only and a no-access page mapped
+ * and the page at HOLE left unmapped. */
+static bool lifted(void)
+{
+    static rl_unit u;
+    static const rl_fn_map *maps[1];
+    g_lift_map.text_lo = RL_TEXT_LO;
+    g_lift_map.text_hi = RL_TEXT_HI;
+    maps[0] = &g_lift_map;
+    memset(&u, 0, sizeof u);
+    u.abi_version = RL_ABI_VERSION;
+    u.ctx_size = sizeof(rl_ctx);
+    u.fn_count = sizeof g_lift_fns / sizeof g_lift_fns[0];
+    u.fns = g_lift_fns;
+    u.map_count = 1;
+    u.maps = maps;
+    u.name = "exc-test";
+    const rl_unit *list[] = { &u };
+    if (rl_units_register(list, 1) != 0)
+        return false;
+    rl_dispatch_view(g_c);
+    rl_fault_install(&mac.vm);
+    if (rl_vm_set(&mac.vm, RO_PAGE, MAC_PAGE, RL_VM_R, 1, RL_VM_FRESH) != 0 ||
+        rl_vm_set(&mac.vm, NONE_PAGE, MAC_PAGE, RL_VM_NONE, 1, RL_VM_FRESH) != 0)
+        return false;
+    g_after = g_tramp = 0;
+    return true;
+}
+
+static int run_first(rl_ctx *c, uint64_t pc) { return rl_call_guest(c, mac.vm.base, pc); }
+
+static int run_at(uint64_t fn, uint64_t addr)
+{
+    g_c->x[1] = addr;
+    g_c->x[30] = 0;
+    g_c->sp = mt_scratch() + 4 * MAC_PAGE - 0x100;
+    rl_common(g_c)->pend.kind = RL_PEND_NONE;
+    return mac_exc_run(g_c, fn, run_first);
+}
+
+TEST(a_load_of_unmapped_memory_in_lifted_code_is_exc_bad_access_invalid_address)
+{
+    struct rl_thread *t = begin();
+    CHECK(lifted());
+    exc_handler h;
+    CHECK(handler(&h, 0, 0));
+    h.new_pc = F_AFTER;
+    CHECK_EQ(exc_set(g_c, MAC_NAME_TASK, 3413, h.port, 0x2, 0x80000002u, 6), 0);
+    CHECK_EQ(run_at(F_LOAD, HOLE), RL_OK);
+    CHECK_EQ(atomic_load(&h.count), 1);
+    CHECK_EQ(g_after, 1);
+    CHECK_EQ(g_c->x[0], 0x99u);
+    const exc_seen *s = &h.seen[0];
+    CHECK_EQ(s->w[5], 2406u);
+    CHECK_EQ(s->w[1], 336u);
+    CHECK_EQ(s->w[8], 1u);
+    CHECK_EQ(s->w[9], 2u);
+    CHECK_EQ((uint64_t)s->w[10] | (uint64_t)s->w[11] << 32, 1u);
+    CHECK_EQ((uint64_t)s->w[12] | (uint64_t)s->w[13] << 32, (uint64_t)HOLE);
+    CHECK_EQ(s->w[14], 6u);
+    CHECK_EQ(s->w[15], 68u);
+    const uint32_t *st = &s->w[16];
+    CHECK_EQ((uint64_t)st[64] | (uint64_t)st[65] << 32, (uint64_t)F_LOAD);
+    CHECK_EQ(st[0], 0x77u);
+    exc_stop(&h);
+    end(t);
+}
+
+TEST(a_store_to_read_only_memory_is_protection_failure_with_the_macs_syndrome)
+{
+    struct rl_thread *t = begin();
+    CHECK(lifted());
+    exc_handler h;
+    CHECK(handler(&h, 0, 0));
+    h.new_pc = F_AFTER;
+    CHECK_EQ(exc_set(g_c, MAC_NAME_TASK, 3413, h.port, 0x2, 0x80000003u, 7), 0);
+    CHECK_EQ(run_at(F_STORE, RO_PAGE + 16), RL_PENDING);
+    CHECK_EQ(rl_common(g_c)->pend.kind, (uint32_t)RL_PEND_EXIT_PROCESS);
+    rl_common(g_c)->pend.kind = RL_PEND_NONE;
+    CHECK_EQ(atomic_load(&h.count), 1);
+    CHECK_EQ(g_after, 0);
+    const exc_seen *s = &h.seen[0];
+    CHECK_EQ(s->w[5], 2407u);
+    CHECK_EQ(s->w[1], 108u);
+    CHECK_EQ(s->w[15], 1u);
+    CHECK_EQ((uint64_t)s->w[17] | (uint64_t)s->w[18] << 32, 2u);
+    CHECK_EQ((uint64_t)s->w[19] | (uint64_t)s->w[20] << 32, (uint64_t)RO_PAGE + 16);
+    CHECK_EQ(s->w[21], 7u);
+    CHECK_EQ(s->w[22], 4u);
+    CHECK_EQ((uint64_t)s->w[23] | (uint64_t)s->w[24] << 32, (uint64_t)RO_PAGE + 16);
+    CHECK_EQ(s->w[25], 0x92000047u);
+    CHECK_EQ(s->w[26], 0u);
+    CHECK_EQ(exc_set(g_c, MAC_NAME_TASK, 3413, h.port, 0x2, 0x80000001u, 6), 0);
+    CHECK_EQ(run_at(F_LOAD, NONE_PAGE + 8), RL_PENDING);
+    rl_common(g_c)->pend.kind = RL_PEND_NONE;
+    s = &h.seen[1];
+    CHECK_EQ(s->w[5], 2405u);
+    CHECK_EQ((uint64_t)s->w[17] | (uint64_t)s->w[18] << 32, 2u);
+    CHECK_EQ((uint64_t)s->w[19] | (uint64_t)s->w[20] << 32, (uint64_t)NONE_PAGE + 8);
+    exc_stop(&h);
+    end(t);
+}
+
+TEST(an_unanswered_memory_fault_is_sigsegv_or_sigbus_with_the_macs_codes)
+{
+    struct rl_thread *t = begin();
+    CHECK(lifted());
+    exc_handler h;
+    CHECK(handler(&h, 5, 5));
+    CHECK_EQ(exc_set(g_c, MAC_NAME_TASK, 3413, h.port, 0x2, 0x80000001u, 6), 0);
+    catch_signal(11);
+    catch_signal(10);
+    mac.signal_mask = 0;
+    CHECK_EQ(run_at(F_LOAD, HOLE), RL_OK);
+    CHECK_EQ(atomic_load(&h.count), 1);
+    CHECK_EQ(g_tramp, 1);
+    CHECK_EQ(g_tramp_si[0], 11u);
+    CHECK_EQ(g_tramp_si[2], 2u);
+    CHECK_EQ((uint64_t)g_tramp_si[6] | (uint64_t)g_tramp_si[7] << 32, (uint64_t)HOLE);
+    CHECK_EQ(g_tramp_far, (uint64_t)HOLE);
+    CHECK_EQ(g_tramp_esr, 0x92000007u);
+    mac_sigframe_clear();
+    mac.signal_mask = 0;
+    CHECK_EQ(run_at(F_STORE, RO_PAGE + 8), RL_OK);
+    CHECK_EQ(g_tramp, 2);
+    CHECK_EQ(g_tramp_si[0], 10u);
+    CHECK_EQ(g_tramp_si[2], 1u);
+    CHECK_EQ((uint64_t)g_tramp_si[6] | (uint64_t)g_tramp_si[7] << 32, (uint64_t)RO_PAGE + 8);
+    CHECK_EQ(g_tramp_esr, 0x92000047u);
+    mac_sigframe_clear();
+    mac.signal_mask = 0;
+    CHECK_EQ(run_at(F_LOAD, 8), RL_OK);
+    CHECK_EQ(g_tramp, 3);
+    CHECK_EQ(g_tramp_si[0], 11u);
+    CHECK_EQ(g_tramp_esr, 0x92000006u);
+    mac_sigframe_clear();
+    mac.signal_mask = 0;
+    exc_stop(&h);
+    end(t);
+}
+
+TEST(exc_guard_goes_to_the_thread_port_then_the_task_port)
+{
+    struct rl_thread *t = begin();
+    exc_handler th, tk;
+    CHECK(handler(&th, 5, 5));
+    CHECK(handler(&tk, 0, 0));
+    CHECK_EQ(exc_set(g_c, MAC_NAME_THREAD, 3613, th.port, 0x1000, 0x80000001u, 6), 0);
+    CHECK_EQ(exc_set(g_c, MAC_NAME_TASK, 3413, tk.port, 0x1000, 0x80000001u, 6), 0);
+    mac_exc_guard(0x2000000100001f03ull, 0x1234);
+    CHECK_EQ(atomic_load(&th.count), 1);
+    CHECK_EQ(atomic_load(&tk.count), 1);
+    const exc_seen *s = &tk.seen[0];
+    CHECK_EQ(s->w[5], 2405u);
+    CHECK_EQ(s->w[1], 84u);
+    CHECK_EQ(s->w[15], 12u);
+    CHECK_EQ((uint64_t)s->w[17] | (uint64_t)s->w[18] << 32, 0x2000000100001f03ull);
+    CHECK_EQ((uint64_t)s->w[19] | (uint64_t)s->w[20] << 32, 0x1234u);
+    exc_stop(&th);
+    exc_stop(&tk);
+    end(t);
+}
+
+#ifndef _WIN32
+#include <errno.h>
+#include <sys/wait.h>
+
+/** @brief In a child with a handler for EXC_GUARD on its task port: act 0 destructs a port guarded with 0x1234 with the
+ * wrong guard, act 1 unguards it with the wrong guard, act 2 sets the context of a strict guarded port, act 3 sends
+ * through mach_msg2 without a control-flow option. The message's first 32 words come back in w (zero when none came),
+ * the port's name in *name and the child's status in *st. */
+static bool guard_child(int act, uint32_t w[32], uint32_t *name, int *st)
+{
+    int fd[2];
+    if (pipe(fd) != 0)
+        return false;
+    pid_t p = fork();
+    if (p == 0) {
+        close(fd[0]);
+        alarm(10);
+        struct rl_thread *t = begin_thread();
+        exc_handler h;
+        if (!t || !handler(&h, 0, 0))
+            _exit(2);
+        h.out = fd[1];
+        if (exc_set(g_c, MAC_NAME_TASK, 3413, h.port, 0x1000, 0x80000001u, 6) != 0)
+            _exit(2);
+        uint32_t n = mt_port();
+        if (write(fd[1], &n, 4) != 4)
+            _exit(3);
+        if (mac_ipc_guard(n, 0x1234, act == 2 ? 1 : 0) != 0)
+            _exit(4);
+        if (act == 0)
+            mac_ipc_destruct(n, 0, 0x9999);
+        else if (act == 1)
+            mac_ipc_unguard(n, 0x9999);
+        else if (act == 2)
+            mac_ipc_set_context(n, 7);
+        else {
+            uint64_t a[8] = { mt_scratch(), 1, 24ull << 32, 0, 0, 0, 0, 0 };
+            mac_mach_msg2(g_c, a);
+        }
+        _exit(0);
+    }
+    close(fd[1]);
+    memset(w, 0, 128);
+    bool ok = read(fd[0], name, 4) == 4;
+    ssize_t got = read(fd[0], w, 128);
+    close(fd[0]);
+    while (waitpid(p, st, 0) < 0 && errno == EINTR)
+        ;
+    return ok && (got == 128 || got == 0);
+}
+
+static uint64_t w64(const uint32_t *w, unsigned i) { return (uint64_t)w[i] | (uint64_t)w[i + 1] << 32; }
+
+TEST(guard_violations_raise_exc_guard_with_the_macs_codes_then_kill)
+{
+    static const struct {
+        int act;
+        uint32_t flavor;
+        uint64_t sub;
+    } want[] = { { 0, 1, 0x1234 }, { 1, 0x10, 0x1234 }, { 2, 4, 0x1234 }, { 3, 3, 0 } };
+    for (unsigned i = 0; i < sizeof want / sizeof *want; i++) {
+        uint32_t w[32], name = 0;
+        int st = 0;
+        CHECK(guard_child(want[i].act, w, &name, &st));
+        CHECK_EQ(st, SIGKILL);
+        CHECK_EQ(w[5], 2405u);
+        CHECK_EQ(w[15], 12u);
+        uint64_t code = (UINT64_C(1) << 61) | (uint64_t)want[i].flavor << 32 | (want[i].act == 3 ? 0 : name);
+        CHECK_EQ(w64(w, 17), code);
+        CHECK_EQ(w64(w, 19), want[i].act == 3 ? UINT64_C(0x8000010000000001) : want[i].sub);
+    }
+}
+#endif

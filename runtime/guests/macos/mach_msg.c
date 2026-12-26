@@ -466,8 +466,10 @@ static uint64_t mach_msg_call(rl_ctx *c, const uint64_t a[8])
     }
     if (opt & OPT_SEND) {
         uint64_t cfi = opt & OPT_CFI;
-        if (!cfi || (cfi & (cfi - 1)))
-            return invalid_options();
+        if (!cfi || (cfi & (cfi - 1))) {
+            mac_ipc_guard_options(opt);
+            return SEND_INVALID_OPTIONS;
+        }
         uint32_t remote = (uint32_t)a[3];
         mac_ko ko = mac_ipc_kobject(remote, NULL);
         if (ko != MAC_KO_NONE) {

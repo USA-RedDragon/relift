@@ -1326,10 +1326,10 @@ int mac_kevent_close(uint64_t fd)
     kq_lock();
     mac_fd *f = mac_fd_of(fd);
     if (f && f->kq && (f->kq->guardflags & D_GUARD_CLOSE)) {
+        uint64_t guard = f->kq->guard;
         kq_unlock();
-        rl_report_unknown(0x4b51475541524400ull, "macos",
-                          "close of guarded kqueue %llu: EPERM without the EXC_GUARD exception the Mac raises",
-                          (unsigned long long)fd);
+        mac_exc_guard((UINT64_C(2) << 61) | (UINT64_C(1) << 32) | (uint32_t)fd, guard);
+        mac_die_by_signal(MAC_SIGKILL);
         return D_EPERM;
     }
     for (kq *q = kq_list; q; q = q->next) {

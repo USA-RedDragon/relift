@@ -235,6 +235,9 @@ RL_RUNTIME_API uint32_t rl_host_get_fpcr(void);
  * RL_PENDING with any other record set.
  */
 RL_RUNTIME_API int rl_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry);
+/** @brief rl_call_guest with the return address ra given rather than read from x30: a guest layer that takes a run
+ * out of lifted code (a guest memory fault) goes on with the run's first return address and the thread's x30 as is. */
+RL_RUNTIME_API int rl_arm64_call_guest_to(rl_ctx *c, uint8_t *mem, uint64_t entry, uint64_t ra);
 
 /**
  * @brief Sets the number of guest virtual address bits (39 by default): a

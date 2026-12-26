@@ -290,9 +290,10 @@ static int abort_report(rl_ctx *c, uint64_t to, uint64_t from, int how)
                           (unsigned long long)to, kind[how], (unsigned long long)from, g_va_bits);
 }
 
-int rl_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry)
+int rl_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return rl_arm64_call_guest_to(c, mem, entry, c->x[30]); }
+
+int rl_arm64_call_guest_to(rl_ctx *c, uint8_t *mem, uint64_t entry, uint64_t ra)
 {
-    uint64_t ra = c->x[30];
     uint64_t pc = entry;
     uint64_t outer_ra = c->entry_ra;
     uint32_t outer_set = c->entry_set;

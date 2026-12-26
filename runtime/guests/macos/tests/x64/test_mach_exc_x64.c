@@ -239,3 +239,197 @@ TEST(x86_64_thread_port_first_then_task_then_the_signal)
     exc_stop(&tk);
     done(t);
 }
+
+RL_TEXT_BOUNDS_DECLARE();
+RL_TEXT_BOUNDS_DEFINE()
+
+#define F_LOAD UINT64_C(0x100002000)
+#define F_STORE UINT64_C(0x100002100)
+#define F_AFTER UINT64_C(0x100003000)
+#define RO_PAGE UINT64_C(0x260000000)
+#define HOLE UINT64_C(0x268000010)
+
+static int g_after, g_tramp;
+static uint32_t g_si[8], g_es[4];
+
+__attribute__((noinline)) RL_TEXT RL_LIFTED(lift_load);
+__attribute__((noinline)) RL_TEXT RL_LIFTED(lift_store);
+__attribute__((noinline)) RL_TEXT RL_LIFTED(lift_after);
+__attribute__((noinline)) RL_TEXT RL_LIFTED(lift_tramp);
+
+RL_LIFTED(lift_load)
+{
+    *(volatile uint64_t *)&c->r[RL_X64_RAX] = 0x77;
+    uint64_t v;
+    (void)mem;
+    memcpy(&v, mac_host(c->r[RL_X64_RDI]), 8);
+    c->r[RL_X64_RAX] = v;
+    rl_pend_exit_thread(c);
+    return RL_PENDING;
+}
+
+RL_LIFTED(lift_store)
+{
+    c->r[RL_X64_RAX] = 0x78;
+    (void)mem;
+    *(volatile uint64_t *)(void *)mac_host(c->r[RL_X64_RDI]) = 1;
+    rl_pend_exit_thread(c);
+    return RL_PENDING;
+}
+
+RL_LIFTED(lift_after)
+{
+    (void)mem;
+    g_after++;
+    c->r[RL_X64_RAX] = 0x99;
+    rl_pend_exit_thread(c);
+    return RL_PENDING;
+}
+
+RL_LIFTED(lift_tramp)
+{
+    g_tramp++;
+    (void)mem;
+    memcpy(g_si, mac_host(c->r[RL_X64_RCX]), sizeof g_si);
+    uint64_t mc;
+    memcpy(&mc, mac_host(c->r[RL_X64_R8] + 48), 8);
+    memcpy(g_es, mac_host(mc), sizeof g_es);
+    rl_pend_exit_thread(c);
+    return RL_PENDING;
+}
+
+static const rl_fn_info g_lift_info[] = {
+    { F_LOAD, F_LOAD, 0x100, 0, lift_load, "lift_load", NULL },
+    { F_STORE, F_STORE, 0x100, 0, lift_store, "lift_store", NULL },
+    { F_AFTER, F_AFTER, 0x100, 0, lift_after, "lift_after", NULL },
+    { TRAMP, TRAMP, 0x100, 0, lift_tramp, "lift_tramp", NULL },
+};
+
+static rl_fn_map g_lift_map = {
+    .version = RL_FN_MAP_VERSION,
+    .count = sizeof g_lift_info / sizeof g_lift_info[0],
+    .fns = g_lift_info,
+    .module = "exc-test",
+    .shard = "exc-test-0",
+};
+
+static const rl_fn_entry g_lift_fns[] = {
+    { F_LOAD, 0x100, 0, lift_load },
+    { F_STORE, 0x100, 0, lift_store },
+    { F_AFTER, 0x100, 0, lift_after },
+    { TRAMP, 0x100, 0, lift_tramp },
+};
+
+static bool lifted(void)
+{
+    static rl_unit u;
+    static const rl_fn_map *maps[1];
+    g_lift_map.text_lo = RL_TEXT_LO;
+    g_lift_map.text_hi = RL_TEXT_HI;
+    maps[0] = &g_lift_map;
+    memset(&u, 0, sizeof u);
+    u.abi_version = RL_ABI_VERSION;
+    u.ctx_size = sizeof(rl_ctx);
+    u.fn_count = sizeof g_lift_fns / sizeof g_lift_fns[0];
+    u.fns = g_lift_fns;
+    u.map_count = 1;
+    u.maps = maps;
+    u.name = "exc-test";
+    const rl_unit *list[] = { &u };
+    static const uint64_t ranges[2] = { UINT64_C(0x100000000), UINT64_C(0x100010000) };
+    if (rl_units_register_windows(ranges, 1, list, 1, NULL) != 0)
+        return false;
+    rl_dispatch_view(g_c);
+    rl_fault_install(&mac.vm);
+    mac_exc_install();
+    if (rl_vm_set(&mac.vm, RO_PAGE, MAC_PAGE, RL_VM_R, 1, RL_VM_FRESH) != 0)
+        return false;
+    g_after = g_tramp = 0;
+    return true;
+}
+
+static int run_first(rl_ctx *c, uint64_t pc) { return rl_x64_start_guest(c, mac.vm.base, pc); }
+
+static int run_at(uint64_t fn, uint64_t addr)
+{
+    at(fn);
+    rl_x64_regs r;
+    rl_x64_regs_get(g_c, &r);
+    r.r[RL_X64_RDI] = addr;
+    rl_x64_regs_set(g_c, &r);
+    return mac_exc_run(g_c, fn, run_first);
+}
+
+static uint32_t thread_ended(int rc)
+{
+    uint32_t k = rc == RL_PENDING ? rl_common(g_c)->pend.kind : 100u + (uint32_t)rc;
+    rl_common(g_c)->pend.kind = RL_PEND_NONE;
+    return k;
+}
+
+TEST(x86_64_memory_faults_raise_exc_bad_access_as_rosetta_does)
+{
+    SPACE();
+    CHECK(lifted());
+    exc_handler h;
+    CHECK(handler(&h, 0, 0));
+    h.new_pc = F_AFTER;
+    CHECK_EQ(exc_set(g_c, MAC_NAME_TASK, 3413, h.port, 0x2, 0x80000002u, 4), 0);
+    CHECK_EQ(thread_ended(run_at(F_LOAD, HOLE)), (uint32_t)RL_PEND_EXIT_THREAD);
+    CHECK_EQ(g_after, 1);
+    CHECK_EQ(atomic_load(&h.count), 1);
+    const exc_seen *s = &h.seen[0];
+    CHECK_EQ(s->w[5], 2406u);
+    CHECK_EQ(s->w[1], 232u);
+    CHECK_EQ(s->w[8], 1u);
+    CHECK_EQ((uint64_t)s->w[10] | (uint64_t)s->w[11] << 32, 1u);
+    CHECK_EQ((uint64_t)s->w[12] | (uint64_t)s->w[13] << 32, (uint64_t)HOLE);
+    CHECK_EQ(s->w[14], 4u);
+    CHECK_EQ(s->w[15], 42u);
+    CHECK_EQ((uint64_t)s->w[16 + 32] | (uint64_t)s->w[16 + 33] << 32, (uint64_t)F_LOAD);
+    CHECK_EQ(s->w[16], 0x77u);
+    CHECK_EQ(exc_set(g_c, MAC_NAME_TASK, 3413, h.port, 0x2, 0x80000003u, 6), 0);
+    int rc = run_at(F_STORE, RO_PAGE + 16);
+    CHECK_EQ(rc, RL_PENDING);
+    CHECK_EQ(rl_common(g_c)->pend.kind, (uint32_t)RL_PEND_EXIT_PROCESS);
+    rl_common(g_c)->pend.kind = RL_PEND_NONE;
+    s = &h.seen[1];
+    CHECK_EQ(s->w[5], 2407u);
+    CHECK_EQ(s->w[1], 108u);
+    CHECK_EQ((uint64_t)s->w[17] | (uint64_t)s->w[18] << 32, 2u);
+    CHECK_EQ((uint64_t)s->w[19] | (uint64_t)s->w[20] << 32, (uint64_t)RO_PAGE + 16);
+    CHECK_EQ(s->w[21], 6u);
+    CHECK_EQ(s->w[22], 4u);
+    CHECK_EQ(s->w[23], 14u);
+    CHECK_EQ(s->w[24], 6u);
+    CHECK_EQ((uint64_t)s->w[25] | (uint64_t)s->w[26] << 32, (uint64_t)RO_PAGE + 16);
+    exc_stop(&h);
+    done(t);
+}
+
+TEST(x86_64_unanswered_memory_faults_are_rosettas_signals)
+{
+    SPACE();
+    CHECK(lifted());
+    catch_signal(11);
+    catch_signal(10);
+    mac.signal_mask = 0;
+    CHECK_EQ(thread_ended(run_at(F_LOAD, HOLE)), (uint32_t)RL_PEND_EXIT_THREAD);
+    CHECK_EQ(g_tramp, 1);
+    CHECK_EQ(g_si[0], 11u);
+    CHECK_EQ(g_si[2], 1u);
+    CHECK_EQ((uint64_t)g_si[6] | (uint64_t)g_si[7] << 32, (uint64_t)HOLE);
+    CHECK_EQ(g_es[0] & 0xffu, 14u);
+    CHECK_EQ(g_es[1], 4u);
+    CHECK_EQ((uint64_t)g_es[2] | (uint64_t)g_es[3] << 32, (uint64_t)HOLE);
+    mac_sigframe_clear();
+    mac.signal_mask = 0;
+    CHECK_EQ(thread_ended(run_at(F_STORE, RO_PAGE + 8)), (uint32_t)RL_PEND_EXIT_THREAD);
+    CHECK_EQ(g_tramp, 2);
+    CHECK_EQ(g_si[0], 10u);
+    CHECK_EQ(g_si[2], 2u);
+    CHECK_EQ(g_es[1], 6u);
+    mac_sigframe_clear();
+    mac.signal_mask = 0;
+    done(t);
+}

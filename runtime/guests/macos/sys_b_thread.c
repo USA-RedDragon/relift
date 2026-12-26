@@ -219,8 +219,8 @@ void mac_thread_b_entry(rl_ctx *c, uint64_t pc, const uint64_t a[6], uint64_t sp
 #endif
 }
 
-/** @brief Runs the thread of c from pc until it leaves with a pending record (or returns, on arm64, to its x30 of 0). */
-static int run_from(rl_ctx *c, uint64_t pc)
+/** @brief The first run of a thread of c from pc, for mac_exc_run. */
+static int run_entry(rl_ctx *c, uint64_t pc)
 {
 #if defined(RL_MAC_X64)
     return rl_x64_start_guest(c, mac.vm.base, pc);
@@ -228,6 +228,10 @@ static int run_from(rl_ctx *c, uint64_t pc)
     return rl_call_guest(c, mac.vm.base, pc);
 #endif
 }
+
+/** @brief Runs the thread of c from pc until it leaves with a pending record (or returns, on arm64, to its x30 of 0),
+ * its guest memory faults raised as EXC_BAD_ACCESS. */
+static int run_from(rl_ctx *c, uint64_t pc) { return mac_exc_run(c, pc, run_entry); }
 
 /** @brief Ends one of this file's threads: what its run left decides whether the process goes too. */
 static void thread_end(gthread *g, rl_ctx *c, int rc)

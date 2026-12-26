@@ -503,6 +503,9 @@ static int build_stack(rl_ctx *c, const rl_macos_program *p, int argc, char **ar
     return 0;
 }
 
+/** @brief The main thread's first run, from dyld's entry. */
+static int run_main(rl_ctx *c, uint64_t pc) { return rl_call_guest(c, mac.vm.base, pc); }
+
 static int finish(rl_ctx *c, int rc)
 {
     if (rc != RL_PENDING)
@@ -544,6 +547,7 @@ int rl_macos_main(const rl_macos_program *p, int argc, char **argv)
         return 1;
     mac_commpage();
     mac_x64_install();
+    mac_exc_install();
 #else
     if (rl_core_init(&g_guest, rl_arm64_cpu()) != 0)
         return fail("%s", "cannot start the runtime core");
@@ -604,7 +608,7 @@ int rl_macos_main(const rl_macos_program *p, int argc, char **argv)
 #else
                (unsigned long long)c->sp);
 #endif
-    int rc = rl_call_guest(c, mac.vm.base, entry);
+    int rc = mac_exc_run(c, entry, run_main);
     int status = finish(c, rc);
     mac_signal_reset();
     fflush(stdout);

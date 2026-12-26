@@ -567,14 +567,16 @@ mac_right mac_task_id_token(void);
 int32_t mac_thread_exc_state(rl_ctx *c, bool set, int32_t flavor, uint32_t *w, uint32_t *n);
 
 /** @brief A fault the CPU raised in guest code, as the BSD signal xnu turns it into (ux_exception): the signal, its
- * si_code and si_addr, the pc it happened at, and the exception state the signal frame's context carries (arm64: esr
- * and far; x86_64: the trap number in esr, the fault address in far). */
+ * si_code and si_addr, the pc it happened at, and the exception state the signal frame's context and the exception
+ * state flavor carry (arm64: the syndrome in esr; x86_64: the trap number in esr and the page-fault error code in err;
+ * both: the fault address, far or faultvaddr, in fault_addr). */
 typedef struct mac_fault {
     int sig;
     int32_t code;
     uint64_t addr;
     uint64_t pc;
     uint32_t esr;
+    uint32_t err;
     uint64_t fault_addr;
 } mac_fault;
 
@@ -599,9 +601,36 @@ int mac_x64_fault(rl_ctx *c, uint32_t vector, bool soft);
 /** @brief BRK #imm outside xnu's fatal range raised as the Mac raises it (mach_exc.c): EXC_BREAKPOINT with
  * EXC_ARM_BREAKPOINT and the pc, SIGTRAP; -1 when nothing took it. */
 int mac_breakpoint(rl_ctx *c, uint32_t imm);
-/** @brief Installs the arm64 fault hook that raises UDF and misaligned accesses (mach_exc.c). */
-void mac_exc_install(void);
 #endif
+
+/** @brief Installs the fault hooks (mach_exc.c): the host fault hook that takes a guest memory fault in lifted code out
+ * of the signal handler to mac_exc_run, and on arm64 the hook that raises UDF and misaligned accesses. */
+void mac_exc_install(void);
+
+/**
+ * @brief Runs the calling guest thread from pc with run (rl_call_guest or rl_x64_start_guest) as mac_exc_run's caller
+ * would, but a host fault of lifted code on guest memory comes back here out of the signal handler and is raised as
+ * EXC_BAD_ACCESS (mach_exc.c), the run going on where its handler or the signal leaves the thread. Its status.
+ */
+int mac_exc_run(rl_ctx *c, uint64_t pc, int (*run)(rl_ctx *c, uint64_t pc));
+
+/** @brief Whether a sigreturn through the frame at uc to pc goes back to a memory fault mac_exc_run gave that signal
+ * handler, which relift cannot run again (it knows the lifted piece, not the instruction): the stop report is then
+ * made and c's run ends. */
+bool mac_exc_retry(rl_ctx *c, uint64_t uc, uint64_t pc);
+
+/**
+ * @brief EXC_GUARD of the calling thread with code and subcode (xnu's thread_guard_violation, delivered at the trap's
+ * return): to the thread's port for the type, then the task's, whatever they answer; the caller then ends the process
+ * as the Mac does (SIGKILL). Nothing when no thread is bound or no port takes EXC_GUARD.
+ */
+void mac_exc_guard(uint64_t code, uint64_t subcode);
+
+/** @brief A mach_msg2 send without exactly one control-flow integrity option, as the Mac ends it (oracle by the sibling
+ * lane, Mac14,3): EXC_GUARD kGUARD_EXC_INVALID_OPTIONS (code 0x2000000300000000) with the options' low 40 bits and the
+ * kernel's MACH64_MACH_MSG2 and user-call bits as subcode, then SIGKILL; under Rosetta the kill comes with no
+ * message. */
+void mac_ipc_guard_options(uint64_t opt);
 
 /** @brief How many threads the task has (task_threads' count). */
 uint32_t mac_thread_count(void);

@@ -1,4 +1,5 @@
 #include "mac_priv.h"
+#include "mach_ipc.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -169,6 +170,11 @@ int mac_sigreturn(rl_ctx *c, const uint64_t a[8], int *pend)
 #endif
 
 
+    if (mac_exc_retry(c, a[0], pc)) {
+        pop_frame();
+        *pend = 1;
+        return 0;
+    }
     restore_mcontext(c, mc, (size_t)size, pc);
     mac_set_alt_stack((get32(uc) & UC_ONSTACK) != 0);
     mac_signal_restore_mask(get32(uc + UC_SIGMASK));

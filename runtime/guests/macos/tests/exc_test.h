@@ -11,6 +11,9 @@
 
 #include <pthread.h>
 #include <stdatomic.h>
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 /** @brief One message a handler took: its header and body words as the receiver sees them. */
 typedef struct exc_seen {
@@ -18,13 +21,15 @@ typedef struct exc_seen {
 } exc_seen;
 
 /** @brief A handler on port: the return codes for the messages in turn (the last repeats), the pc a state reply sets
- * and the word put in the state's first register, whether it destroys the reply right instead of answering. */
+ * and the word put in the state's first register, whether it destroys the reply right instead of answering, and a
+ * descriptor each message's first 128 bytes are written to before the answer (0 for none). */
 typedef struct exc_handler {
     uint32_t port;
     int32_t ret[4];
     uint64_t new_pc;
     uint64_t new_x0;
     bool drop;
+    int out;
     struct rl_thread *t;
     pthread_t host;
     atomic_int count;
@@ -58,6 +63,8 @@ static void *exc_main(void *arg)
         int32_t id = (int32_t)w[5];
         uint32_t reply = w[2];
         atomic_fetch_add(&h->count, 1);
+        if (h->out > 0 && write(h->out, w, 128) != 128)
+            break;
         if (h->drop) {
             mac_ipc_deallocate(reply);
             continue;

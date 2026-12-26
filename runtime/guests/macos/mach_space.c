@@ -738,17 +738,45 @@ static void pset_destroy(uint32_t pi)
 }
 
 static uint32_t g_fatal;
+static uint64_t g_guard_code, g_guard_sub;
 
 static void guard_fatal(void) { g_fatal = 1; }
+
+enum { GX_DESTROY = 1, GX_INVALID_OPTIONS = 3, GX_SET_CONTEXT = 4, GX_UNGUARDED = 8, GX_INCORRECT = 16, GX_IMMOVABLE = 32 };
+
+/** @brief A guard violation the Mac raises as EXC_GUARD before it kills the task (oracle exc3.c): GUARD_TYPE_MACH_PORT
+ * in bits 61 to 63, the flavor in bits 32 to 60, the port's name in the low 32 bits; the subcode is the port's guard
+ * (0 for an unguarded or immovable port). */
+static void guard_exc(uint32_t flavor, uint32_t name, uint64_t sub)
+{
+    g_fatal = 1;
+    g_guard_code = (UINT64_C(1) << 61) | (uint64_t)flavor << 32 | name;
+    g_guard_sub = sub;
+}
 
 static int32_t finish(int32_t kr)
 {
     bool die = g_fatal != 0;
+    uint64_t code = g_guard_code, sub = g_guard_sub;
     g_fatal = 0;
+    g_guard_code = g_guard_sub = 0;
     unlock();
+    if (die && code)
+        mac_exc_guard(code, sub);
     if (die)
         mac_die_by_signal(MAC_SIGKILL);
     return kr;
+}
+
+void mac_ipc_guard_options(uint64_t opt)
+{
+#if !defined(RL_MAC_X64)
+    mac_exc_guard((UINT64_C(1) << 61) | (uint64_t)GX_INVALID_OPTIONS << 32,
+                  UINT64_C(0x8000010000000000) | (opt & UINT64_C(0xffffffffff)));
+#else
+    (void)opt;
+#endif
+    mac_die_by_signal(MAC_SIGKILL);
 }
 
 static void set_entry_port(uint32_t idx, uint32_t pi, uint32_t bits)
@@ -858,7 +886,7 @@ static int32_t delta_locked(uint32_t idx, uint32_t right, int32_t delta)
         if (delta != -1)
             return MAC_KERN_INVALID_VALUE;
         if (g_p[pi].guarded) {
-            guard_fatal();
+            guard_exc(GX_DESTROY, NAME(idx, g_e[idx].gen), g_p[pi].context);
             return MAC_KERN_INVALID_RIGHT;
         }
         return receive_gone(idx, pi);
@@ -1252,7 +1280,7 @@ int32_t mac_ipc_destroy(uint32_t name)
         return finish(MAC_KERN_SUCCESS);
     }
     if ((type & MAC_TYPE_RECEIVE) && g_p[pi].guarded && g_p[pi].context) {
-        guard_fatal();
+        guard_exc(GX_DESTROY, name, g_p[pi].context);
         return finish(MAC_KERN_INVALID_RIGHT);
     }
     if (e->pinned && g_p[pi].active)
@@ -1366,7 +1394,7 @@ static int32_t copyin_locked(uint32_t name, uint32_t msgt, uint32_t *pip)
         if (!(bits & MAC_TYPE_RECEIVE))
             return MAC_KERN_INVALID_RIGHT;
         if (g_p[pi].immovable) {
-            guard_fatal();
+            guard_exc(GX_IMMOVABLE, name, 0);
             return MAC_KERN_INVALID_CAPABILITY;
         }
         if (bits & MAC_TYPE_SEND) {
@@ -1727,7 +1755,7 @@ int32_t mac_ipc_destruct(uint32_t name, int32_t srdelta, uint64_t guard)
     if (srdelta > 0)
         return finish(MAC_KERN_INVALID_VALUE);
     if (g_p[pi].guarded && guard != g_p[pi].context) {
-        guard_fatal();
+        guard_exc(GX_DESTROY, name, g_p[pi].context);
         return finish(MAC_KERN_INVALID_ARGUMENT);
     }
     if (srdelta) {
@@ -1773,7 +1801,7 @@ int32_t mac_ipc_unguard(uint32_t name, uint64_t guard)
         return finish(kr);
     port *p = &g_p[pi];
     if (!p->guarded || p->context != guard) {
-        guard_fatal();
+        guard_exc(p->guarded ? GX_INCORRECT : GX_UNGUARDED, name, p->guarded ? p->context : 0);
         return finish(MAC_KERN_INVALID_ARGUMENT);
     }
     p->context = 0;
@@ -2030,7 +2058,7 @@ int32_t mac_ipc_set_context(uint32_t name, uint64_t context)
     if (kr)
         return finish(kr);
     if (g_p[pi].strict) {
-        guard_fatal();
+        guard_exc(GX_SET_CONTEXT, name, g_p[pi].context);
         return finish(MAC_KERN_INVALID_ARGUMENT);
     }
     g_p[pi].context = context;
@@ -2048,7 +2076,7 @@ int32_t mac_ipc_swap_guard(uint32_t name, uint64_t old_guard, uint64_t new_guard
         return finish(kr);
     port *p = &g_p[pi];
     if (!p->guarded || p->strict || p->context != old_guard) {
-        guard_fatal();
+        guard_exc(!p->guarded ? GX_UNGUARDED : p->strict ? GX_SET_CONTEXT : GX_INCORRECT, name, p->guarded ? p->context : 0);
         return finish(MAC_KERN_INVALID_ARGUMENT);
     }
     p->context = new_guard;
@@ -2143,7 +2171,7 @@ int32_t mac_ipc_assert_attributes(uint32_t name, int32_t flavor, const uint32_t 
     uint64_t guard = (uint64_t)info[0] | (uint64_t)info[1] << 32;
     port *p = &g_p[pi];
     if (!p->guarded || !p->strict || p->context != guard) {
-        guard_fatal();
+        guard_exc(p->guarded ? GX_INCORRECT : GX_UNGUARDED, name, p->guarded ? p->context : 0);
         return finish(MAC_KERN_INVALID_ARGUMENT);
     }
     return finish(MAC_KERN_SUCCESS);
@@ -2313,7 +2341,7 @@ static uint32_t guarded_copyin(mac_kdesc *d)
     port *p = &g_p[e->obj - 1];
     bool ok = ((d->flags & GUARD_UNGUARDED_ON_SEND) && !p->guarded && !d->context) || (p->guarded && p->context == d->context);
     if (!ok) {
-        guard_fatal();
+        guard_exc(GX_INCORRECT, d->name, p->context);
         return SEND_INVALID_RIGHT;
     }
     uint32_t pi = 0;

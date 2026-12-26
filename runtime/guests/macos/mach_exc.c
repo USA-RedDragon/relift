@@ -11,9 +11,21 @@
  * Mac (oracle exc1.c on Mac14,3, macOS 26.4.1, arm64 and x86_64 under Rosetta).
  *
  * A fault with no handler of either kind stays the stop report it always was, ending the process (the Mac ends it by
- * the signal; with the signal blocked or ignored it re-runs the fault for ever). A memory fault in lifted code is a
- * host fault at a host pc, where no guest state can be told: it is not raised (a stop report).
+ * the signal; with the signal blocked or ignored it re-runs the fault for ever).
+ *
+ * A memory fault of lifted code is a host fault at a host pc in a lifted function (oracle exc2.c). The fault hook takes
+ * it out of the signal handler to mac_exc_run, the thread's run loop, where it is EXC_BAD_ACCESS: code
+ * KERN_INVALID_ADDRESS (1) for an unmapped address, KERN_PROTECTION_FAILURE (2) for one mapped without the access, the
+ * guest address as subcode, then SIGSEGV or SIGBUS with the Mac's si_code. The address and the access are exact; the
+ * registers are those the lifted code last stored (at its last call or boundary), and the pc is the first guest address
+ * of the lifted piece that faulted, not the faulting instruction's: a handler that resumes there unmoved would replay
+ * the piece, so that is a stop report.
+ *
+ * EXC_GUARD (mac_exc_guard) goes the same way from the traps that find a guard violation, whatever the handler says the
+ * process ends. EXC_CRASH goes only to a port another process holds (oracle exc3.c), which a relift process has none
+ * of; EXC_RESOURCE limits are not measured.
  */
+#include "crash.h"
 #include "mac_priv.h"
 #include "mach_ipc.h"
 
@@ -42,6 +54,10 @@ enum {
     EXC_BAD_INSTRUCTION = 2,
     EXC_ARITHMETIC = 3,
     EXC_BREAKPOINT = 6,
+    EXC_GUARD = 12,
+    KERN_INVALID_ADDRESS = 1,
+    KERN_PROTECTION_FAILURE = 2,
+    MAC_SIGSEGV = 11,
     MAC_SIGILL = 4,
     MAC_SIGTRAP = 5,
     MAC_SIGFPE = 8,
@@ -77,12 +93,38 @@ static int redirect(rl_ctx *c, uint64_t pc)
     return RL_PENDING;
 }
 
+#if defined(RL_MAC_X64)
+enum { EXC_STATE_FLAVOR = 6, EXC_STATE_FLAVOR2 = 6 };
+#else
+enum { EXC_STATE_FLAVOR = 7, EXC_STATE_FLAVOR2 = 10 };
+#endif
+
+/** @brief The exception state flavor of f, 4 words, as the message carries it: arm64 far, esr and 0 (exception state
+ * 64 and its second version); x86_64 the trap number and CPU 0, the error code, the fault address. */
+static void exc_state_of(const mac_fault *f, uint32_t *w)
+{
+#if defined(RL_MAC_X64)
+    w[0] = f->esr & 0xffffu;
+    w[1] = f->err;
+#else
+    w[0] = (uint32_t)f->fault_addr;
+    w[1] = (uint32_t)(f->fault_addr >> 32);
+    w[2] = f->esr;
+    w[3] = 0;
+    return;
+#endif
+    w[2] = (uint32_t)f->fault_addr;
+    w[3] = (uint32_t)(f->fault_addr >> 32);
+}
+
 /**
  * @brief exception_deliver at one level: the upcall behavior names, sent to port (consumed) for exception type with
- * code[2]. The handler's return code, or KERN_FAILURE when it cannot be sent. Under Rosetta a dead port at a level
- * ends the process (oracle exc1x.out: Rosetta prints its error and aborts).
+ * code[2] and the exception state of f. The handler's return code, or KERN_FAILURE when it cannot be sent. Under
+ * Rosetta a dead port at a level ends the process (oracle exc1x.out: Rosetta prints its error and aborts). A reply's
+ * exception state is taken and dropped, as the Mac does.
  */
-static int32_t deliver(rl_ctx *c, mac_right port, int32_t behavior, int32_t flavor, int type, const int64_t code[2])
+static int32_t deliver(rl_ctx *c, mac_right port, int32_t behavior, int32_t flavor, int type, const int64_t code[2],
+                       const mac_fault *f)
 {
     if (!mac_ipc_right_live(port)) {
         mac_ipc_right_drop(port);
@@ -109,6 +151,8 @@ static int32_t deliver(rl_ctx *c, mac_right port, int32_t behavior, int32_t flav
         mac_ipc_right_drop(port);
         return KERN_FAILURE;
     }
+    if (state && (flavor == EXC_STATE_FLAVOR || flavor == EXC_STATE_FLAVOR2) && n == 4)
+        exc_state_of(f, old);
     mac_right ports[2] = { { 0, 0 }, { 0, 0 } };
     uint32_t nports = 0;
     uint64_t tid = 0;
@@ -151,7 +195,9 @@ static int32_t deliver(rl_ctx *c, mac_right port, int32_t behavior, int32_t flav
             kr = MIG_TYPE_ERROR;
         } else {
             memcpy(old, reply + 20, 4 * cnt);
-            kr = mac_thread_exc_state(c, true, (int32_t)get32(reply, 12), old, &cnt);
+            int32_t fl = (int32_t)get32(reply, 12);
+            bool exc = (fl == EXC_STATE_FLAVOR || fl == EXC_STATE_FLAVOR2) && cnt == 4;
+            kr = exc ? KERN_SUCCESS : mac_thread_exc_state(c, true, fl, old, &cnt);
         }
     }
     free(body);
@@ -166,9 +212,9 @@ int mac_exc_raise(rl_ctx *c, int type, int64_t code, int64_t subcode, const mac_
     int32_t behavior = 0, flavor = 0;
     bool th = mac_thread_exc_action(type, &port, &behavior, &flavor);
     mac_thread_enter(c, f->pc);
-    int32_t kr = th ? deliver(c, port, behavior, flavor, type, codes) : KERN_FAILURE;
+    int32_t kr = th ? deliver(c, port, behavior, flavor, type, codes, f) : KERN_FAILURE;
     if (kr != KERN_SUCCESS && mac_task_exc_action(type, &port, &behavior, &flavor))
-        kr = deliver(c, port, behavior, flavor, type, codes);
+        kr = deliver(c, port, behavior, flavor, type, codes, f);
     uint64_t at = f->pc;
     bool moved = false;
     int rc = mac_thread_point(c, &at, &moved);
@@ -187,6 +233,168 @@ int mac_exc_raise(rl_ctx *c, int type, int64_t code, int64_t subcode, const mac_
     if (rc < 0)
         return -1;
     return rc == RL_OK ? redirect(c, at) : rc;
+}
+
+void mac_exc_guard(uint64_t code, uint64_t subcode)
+{
+    struct rl_thread *t = rl_thread_current();
+    if (!t || !t->ctx)
+        return;
+    rl_ctx *c = t->ctx;
+    const int64_t codes[2] = { (int64_t)code, (int64_t)subcode };
+    const mac_fault f = { .pc = c->pc };
+    mac_right port;
+    int32_t behavior = 0, flavor = 0;
+    if (rl_cfg()->trace_os)
+        rl_log(RL_LOG_INFO, "macos", "EXC_GUARD 0x%llx 0x%llx: the Mac kills the process after it", (unsigned long long)code,
+               (unsigned long long)subcode);
+    bool th = mac_thread_exc_action(EXC_GUARD, &port, &behavior, &flavor);
+    int32_t kr = th ? deliver(c, port, behavior, flavor, EXC_GUARD, codes, &f) : KERN_FAILURE;
+    if (kr != KERN_SUCCESS && mac_task_exc_action(EXC_GUARD, &port, &behavior, &flavor))
+        (void)deliver(c, port, behavior, flavor, EXC_GUARD, codes, &f);
+}
+
+/** @brief The catch of the calling thread's mac_exc_run, which the fault hook jumps to; NULL outside lifted code. */
+static _Thread_local rl_fault_catch *t_run;
+/** @brief The first guest address of the lifted piece the hook took the calling thread's fault in. */
+static _Thread_local uint64_t t_fault_pc;
+/** @brief The signal frame and pc of the last memory fault given to a signal handler, so sigreturn can tell a retry. */
+static _Thread_local uint64_t t_retry_uc, t_retry_pc;
+
+/**
+ * @brief The host fault hook: a load or store of lifted code (its host pc in a registered lifted-code section) on guest
+ * memory, while the thread runs under mac_exc_run, leaves the signal handler for mac_exc_run's catch. Everything else
+ * (the runtime's own accesses, fetches) goes on to the other hooks and the crash report.
+ */
+static bool mem_hook(const rl_fault *f)
+{
+    rl_fault_catch *k = t_run;
+    rl_fn_hit hit;
+    if (!k || !f->in_guest || f->access == RL_FAULT_ACCESS_EXEC || !f->host_pc || !rl_fn_find_host(f->host_pc, &hit) ||
+        !hit.exact)
+        return false;
+    t_run = NULL;
+    k->fault = *f;
+    k->fault.host_ctx = NULL;
+    t_fault_pc = hit.fn->guest_addr;
+    RL_FAULT_LONGJMP(k->jb, 1);
+}
+
+/**
+ * @brief A memory fault of lifted code as EXC_BAD_ACCESS (oracle exc2.c): KERN_INVALID_ADDRESS (1) where nothing is
+ * mapped, SIGSEGV SEGV_ACCERR on arm64 and SEGV_MAPERR under Rosetta; KERN_PROTECTION_FAILURE (2) where the mapping
+ * lacks the access, SIGBUS BUS_ADRALN on arm64 and BUS_ADRERR under Rosetta; the address as subcode and si_addr. arm64
+ * syndrome: a data abort from EL0, write bit for a store, translation fault at level 3 (level 2 below 4 GiB, the page
+ * zero the Mac leaves unmapped); x86_64: trap 14 with error code 4, plus 2 for a write. The pc is fpc, the first guest
+ * address of the lifted piece that faulted. The run's next pc in *pc, or a status that ends it.
+ */
+static int memory_fault(rl_ctx *c, const rl_fault *hf, uint64_t fpc, uint64_t *pc)
+{
+    uint64_t a = hf->guest_addr;
+    bool write = hf->access == RL_FAULT_ACCESS_WRITE;
+    rl_vm_block b = rl_vm_query(&mac.vm, a);
+    bool mapped = b.tag || b.perm;
+    if (mapped && (b.perm & (write ? RL_VM_W : RL_VM_R)))
+        return rl_guest_stop_at(c, "memory fault", fpc,
+                                "a %s of guest address 0x%llx in lifted code faulted on the host though the guest maps "
+                                "it with that access",
+                                write ? "store" : "load", (unsigned long long)a);
+    mac_fault f = { .addr = a, .pc = fpc, .fault_addr = a };
+#if defined(RL_MAC_X64)
+    f.sig = mapped ? MAC_SIGBUS : MAC_SIGSEGV;
+    f.code = mapped ? 2 : 1;
+    f.esr = 14;
+    f.err = write ? 6u : 4u;
+#else
+    f.sig = mapped ? MAC_SIGBUS : MAC_SIGSEGV;
+    f.code = mapped ? 1 : 2;
+    f.esr = (a >> 32 ? 0x92000007u : 0x92000006u) | (write ? 0x40u : 0u);
+#endif
+    if (rl_cfg()->trace_os)
+        rl_log(RL_LOG_INFO, "macos", "memory fault: %s of 0x%llx in the lifted piece at 0x%llx%s", write ? "store" : "load",
+               (unsigned long long)a, (unsigned long long)fpc, hf->guard_slot ? " (address known modulo its slot)" : "");
+    int rc = mac_exc_raise(c, EXC_BAD_ACCESS, mapped ? KERN_PROTECTION_FAILURE : KERN_INVALID_ADDRESS, (int64_t)a, &f);
+    if (rc < 0)
+        return rl_guest_stop_at(c, "memory fault", fpc, "a %s of guest address 0x%llx faulted (%s) and no handler took it",
+                                write ? "store" : "load", (unsigned long long)a, mapped ? "protection" : "unmapped");
+    rl_pending *p = &rl_common(c)->pend;
+    if (rc != RL_PENDING || p->kind != RL_PEND_REDIRECT)
+        return rc;
+    if (p->pc == fpc)
+        return rl_guest_stop_at(c, "memory fault", fpc,
+                                "a handler resumed the %s of guest address 0x%llx in place; relift knows only the lifted "
+                                "piece it faulted in (from 0x%llx), not the instruction, so it cannot run it again",
+                                write ? "store" : "load", (unsigned long long)a, (unsigned long long)fpc);
+    if (mac.sigframe.owner == c) {
+        t_retry_uc = mac.sigframe.ucontext;
+        t_retry_pc = fpc;
+    }
+    *pc = p->pc;
+    p->kind = RL_PEND_NONE;
+    return RL_OK;
+}
+
+bool mac_exc_retry(rl_ctx *c, uint64_t uc, uint64_t pc)
+{
+    if (!uc || uc != t_retry_uc)
+        return false;
+    uint64_t fpc = t_retry_pc;
+    t_retry_uc = t_retry_pc = 0;
+    if (pc != fpc)
+        return false;
+    rl_guest_stop_at(c, "memory fault", fpc,
+                     "a signal handler returned to the memory fault in the lifted piece at 0x%llx; relift knows only "
+                     "the piece, not the instruction, so it cannot run it again",
+                     (unsigned long long)fpc);
+    return true;
+}
+
+int mac_exc_run(rl_ctx *c, uint64_t pc, int (*run)(rl_ctx *c, uint64_t pc))
+{
+#if defined(RL_MAC_X64)
+    uint64_t ra = c->entry_ra, set = c->entry_set, floor = c->host_floor;
+#else
+    uint64_t ra = c->x[30], outer_ra = c->entry_ra;
+    uint32_t set = c->entry_set, fpcr_mode = rl_arm64_host_enter();
+    rl_arm64_host_leave(fpcr_mode);
+#endif
+    volatile uint64_t at = pc;
+    volatile bool first = true;
+    for (;;) {
+        rl_fault_catch k;
+        rl_fault_catch *prev = t_run;
+        memset(&k.fault, 0, sizeof k.fault);
+        if (RL_FAULT_SETJMP(k.jb) == 0) {
+            t_run = &k;
+            int rc;
+            if (first)
+                rc = run(c, at);
+            else
+#if defined(RL_MAC_X64)
+                rc = rl_x64_start_guest(c, mac.vm.base, at);
+#else
+                rc = rl_arm64_call_guest_to(c, mac.vm.base, at, ra);
+#endif
+            t_run = prev;
+            return rc;
+        }
+        t_run = prev;
+        first = false;
+#if defined(RL_MAC_X64)
+        c->entry_ra = ra;
+        c->entry_set = set;
+        c->host_floor = floor;
+#else
+        rl_arm64_host_leave(fpcr_mode);
+        c->entry_ra = outer_ra;
+        c->entry_set = set;
+#endif
+        uint64_t next = 0;
+        int rc = memory_fault(c, &k.fault, t_fault_pc, &next);
+        if (rc != RL_OK)
+            return rc;
+        at = next;
+    }
 }
 
 #if defined(RL_MAC_X64)
@@ -267,6 +475,12 @@ static int fault_hook(rl_ctx *c, uint8_t *mem, int kind, uint64_t pc, uint32_t i
     return -1;
 }
 
-void mac_exc_install(void) { rl_arm64_set_fault_hook(fault_hook); }
-
 #endif
+
+void mac_exc_install(void)
+{
+    (void)rl_fault_add_hook(mem_hook);
+#if !defined(RL_MAC_X64)
+    rl_arm64_set_fault_hook(fault_hook);
+#endif
+}
