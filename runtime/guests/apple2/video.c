@@ -73,7 +73,8 @@ void a2_video_init(a2_video *v, a2_model model)
 static uint8_t vram(const a2_machine *m, bool aux, uint16_t addr)
 {
     unsigned p = (unsigned)addr >> A2_PAGE_SHIFT;
-    const uint8_t *store = (aux && m->cfg.aux) ? m->s.aux : m->s.ram;
+    bool has = aux && m->cfg.aux && (m->cfg.auxcard == A2_AUXCARD_EXTENDED_64K || (addr >= 0x400u && addr < 0x800u));
+    const uint8_t *store = has ? m->s.aux : m->s.ram;
     if (m->page[p].direct && m->page[p].wr == store + (p << A2_PAGE_SHIFT))
         return m->win[addr];
     return store[addr];
@@ -105,8 +106,10 @@ void a2_video_attach(a2_machine *m) { a2_set_float_bus(m, a2_video_float_bus, m)
 static bool an3_clear(const a2_machine *m)
 {
     const a2_state *s = &m->s;
-    if (m->cfg.model < A2_IIE)
+    if (m->cfg.model < A2_IIE || m->cfg.auxcard != A2_AUXCARD_EXTENDED_64K)
         return false;
+    if (s->reset_held)
+        return true;
     return s->ioudis ? s->dhires : !s->an[3];
 }
 
@@ -171,6 +174,19 @@ static unsigned lores_column(const a2_machine *m, unsigned line, bool p2, bool d
         }
     }
     return dbl ? CF_PHASE80 : 0u;
+}
+
+static unsigned lores7m_column(const a2_machine *m, unsigned line, bool p2, unsigned c, uint8_t *dots)
+{
+    unsigned row = line >> 3;
+    unsigned base = (p2 ? 0x800u : 0x400u) + ((row & 7u) << 7) + (row >> 3) * 40u;
+    uint8_t b = vram(m, false, (uint16_t)(base + c));
+    unsigned n = (line & 4u) ? (unsigned)(b >> 4) : (unsigned)(b & 15u);
+    for (unsigned i = 0; i < COLUMN_DOTS; i++) {
+        unsigned bit = ((i >> 1) + ((c & 1u) ? 2u : 0u)) & 3u;
+        dots[COLUMN_DOTS * c + i] = (uint8_t)((n >> bit) & 1u);
+    }
+    return CF_HIRES;
 }
 
 static unsigned hires_column(const a2_machine *m, unsigned line, bool p2, unsigned c, uint8_t *dots)
@@ -265,6 +281,8 @@ static unsigned column(const a2_video *v, const a2_machine *m, unsigned line, un
         f = dhires_column(m, line, p2, c, dots);
     else if (s->hires)
         f = hires_column(m, line, p2, c, dots);
+    else if (e && !s->col80 && an3_clear(m))
+        f = lores7m_column(m, line, p2, c, dots);
     else
         f = lores_column(m, line, p2, dbl, c, dots, ideal);
     if (!s->text)
@@ -339,6 +357,18 @@ static void finish_line(const a2_video *v, const uint8_t *dots, uint32_t *ideal,
         default: rgba[d] = ntsc_pixel(dots, cf, (int)d); break;
         }
     }
+}
+
+bool a2_video_edge_dot(const a2_machine *m, unsigned line)
+{
+    const a2_state *s = &m->s;
+    if (m->cfg.model >= A2_IIE || s->text || (s->mixed && line >= MIXED_FIRST_LINE) || !s->hires)
+        return false;
+    unsigned row = line >> 3;
+    unsigned base = (s->page2 ? 0x4000u : 0x2000u) + ((line & 7u) << 10) + ((row & 7u) << 7) + (row >> 3) * 40u;
+    uint8_t last = vram(m, false, (uint16_t)(base + COLUMNS - 1u));
+    uint8_t hbl = vram(m, false, a2_scan_address(s, (line + 1u) % A2_LINES, 0));
+    return (last & 0x80u) != 0 && (hbl & 0x80u) != 0 && (last & 0x40u) != 0;
 }
 
 void a2_video_line(const a2_video *v, const a2_machine *m, unsigned line, uint8_t *dots_out, uint32_t *rgba)

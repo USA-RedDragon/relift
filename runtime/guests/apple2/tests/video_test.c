@@ -19,14 +19,16 @@ static uint8_t dots[A2_VISIBLE_LINES * A2_DOTS];
 static uint32_t rgba[A2_VISIBLE_LINES * A2_DOTS];
 static a2_display disp;
 
-static void boot(a2_model model)
+static void boot_card(a2_model model, a2_auxcard card)
 {
     memset(win, 0, sizeof win);
-    a2_config cfg = {.model = model, .aux = model >= A2_IIE, .lang_card = false, .audio_rate = 44100};
+    a2_config cfg = {.model = model, .aux = model >= A2_IIE, .auxcard = card, .lang_card = false, .audio_rate = 44100};
     memset(&m, 0, sizeof m);
     CHECK_EQ(a2_init(&m, &cfg, win), 0);
     a2_video_init(&v, model);
 }
+
+static void boot(a2_model model) { boot_card(model, A2_AUXCARD_DEFAULT); }
 
 static void sw(uint16_t a) { a2_read(&m, a, 1); }
 static void swr(uint16_t a) { a2_write(&m, a, 0, 1); }
@@ -620,6 +622,339 @@ TEST(a2_ntsc_has_no_chroma_in_text)
         uint32_t c = px(3, d);
         CHECK_EQ(c & 0xFF, (c >> 8) & 0xFF);
         CHECK_EQ(c & 0xFF, (c >> 16) & 0xFF);
+    }
+}
+
+static void lores7m_cells(void)
+{
+    sw(0xC050);
+    put(false, 0x400, 0x05);
+    put(false, 0x401, 0x05);
+    put(false, 0x402, 0x0A);
+    put(false, 0x403, 0x0A);
+    put(false, 0x404, 0x0F);
+    put(false, 0x405, 0x00);
+    put(false, 0x406, 0x09);
+    put(false, 0x407, 0x09);
+    put(false, 0x408, 0x50);
+}
+
+static void check_lores7m_dots(unsigned line)
+{
+    check_dots(line, 0, "11001100110011");
+    check_dots(line, 14, "11001100110011");
+    check_dots(line, 28, "00110011001100");
+    check_dots(line, 42, "00110011001100");
+    check_dots(line, 56, "11111111111111");
+    check_dots(line, 70, "00000000000000");
+    check_dots(line, 84, "11000011110000");
+    check_dots(line, 98, "00111100001111");
+}
+
+TEST(a2_lores_7m_runs_the_nibble_at_hires_speed_when_an3_is_clear)
+{
+    boot(A2_IIE_ENH);
+    lores7m_cells();
+    draw();
+    check_dots(0, 0, "10101010101010");
+    sw(0xC05E);
+    draw();
+    check_lores7m_dots(0);
+    check_lores7m_dots(3);
+    check_dots(0, 112, "00000000000000");
+    check_dots(4, 112, "11001100110011");
+    put(false, 0x408, 0x55);
+    draw();
+    check_dots(0, 112, "11001100110011");
+    check_dots(4, 112, "11001100110011");
+    sw(0xC05F);
+    draw();
+    check_dots(0, 0, "10101010101010");
+}
+
+TEST(a2_lores_7m_odd_cell_nibble_is_rotated_two_dots_of_the_14m_pattern)
+{
+    boot(A2_IIE_ENH);
+    sw(0xC050);
+    sw(0xC05E);
+    put(false, 0x400, 0x01);
+    put(false, 0x401, 0x01);
+    put(false, 0x402, 0x02);
+    put(false, 0x403, 0x02);
+    draw();
+    check_dots(0, 0, "11000000110000");
+    check_dots(0, 14, "00001100000011");
+    check_dots(0, 28, "00110000001100");
+    check_dots(0, 42, "00000011000000");
+}
+
+TEST(a2_lores_7m_solid_patterns_have_the_undelayed_hires_colors)
+{
+    boot(A2_IIE_ENH);
+    lores7m_cells();
+    sw(0xC05E);
+    draw();
+    CHECK_EQ(px(0, 0), rgba_of(a2_palette[3]));
+    CHECK_EQ(px(0, 1), rgba_of(a2_palette[3]));
+    CHECK_EQ(px(0, 2), rgba_of(a2_palette[0]));
+    CHECK_EQ(px(0, 4), rgba_of(a2_palette[3]));
+    CHECK_EQ(px(0, 12), rgba_of(a2_palette[15]));
+    CHECK_EQ(px(0, 14), rgba_of(a2_palette[15]));
+    CHECK_EQ(px(0, 16), rgba_of(a2_palette[0]));
+    CHECK_EQ(px(0, 18), rgba_of(a2_palette[12]));
+    CHECK_EQ(px(0, 30), rgba_of(a2_palette[12]));
+    CHECK_EQ(px(0, 44), rgba_of(a2_palette[3]));
+    CHECK_EQ(px(0, 58), rgba_of(a2_palette[15]));
+    CHECK_EQ(px(0, 70), rgba_of(a2_palette[0]));
+    CHECK_EQ(px(0, 84), rgba_of(a2_palette[3]));
+}
+
+TEST(a2_lores_7m_needs_graphics_and_80col_clear)
+{
+    static uint8_t kept[A2_DOTS];
+    boot(A2_IIE_ENH);
+    lores7m_cells();
+    sw(0xC051);
+    draw();
+    memcpy(kept, &dots[0], A2_DOTS);
+    sw(0xC05E);
+    draw();
+    CHECK_EQ(memcmp(kept, &dots[0], A2_DOTS), 0);
+    sw(0xC050);
+    draw();
+    check_lores7m_dots(0);
+    swr(0xC00D);
+    draw();
+    check_dots(0, 0, "00000001010101");
+    swr(0xC00C);
+    sw(0xC05F);
+    draw();
+    check_dots(0, 0, "10101010101010");
+}
+
+TEST(a2_lores_7m_covers_the_graphics_rows_of_mixed_mode)
+{
+    static uint8_t kept[A2_DOTS];
+    boot(A2_IIE_ENH);
+    lores7m_cells();
+    put(false, 0x5D0, 0x05);
+    put(false, 0x650, 0x05);
+    sw(0xC053);
+    draw();
+    memcpy(kept, &dots[160 * A2_DOTS], A2_DOTS);
+    check_dots(152, 0, "10101010101010");
+    sw(0xC05E);
+    draw();
+    check_lores7m_dots(0);
+    check_dots(152, 0, "11001100110011");
+    check_dots(159, 0, "00000000000000");
+    CHECK_EQ(memcmp(kept, &dots[160 * A2_DOTS], A2_DOTS), 0);
+}
+
+TEST(a2_lores_7m_on_the_iic_follows_the_dhires_switch)
+{
+    boot(A2_IIC);
+    lores7m_cells();
+    draw();
+    check_dots(0, 0, "10101010101010");
+    sw(0xC05E);
+    draw();
+    check_lores7m_dots(0);
+    sw(0xC05F);
+    draw();
+    check_dots(0, 0, "10101010101010");
+}
+
+TEST(a2_lores_7m_while_control_reset_is_held)
+{
+    boot(A2_IIE_ENH);
+    lores7m_cells();
+    draw();
+    check_dots(0, 0, "10101010101010");
+    a2_reset_hold(&m, true);
+    CHECK(!m.s.text);
+    draw();
+    check_lores7m_dots(0);
+    a2_reset_hold(&m, false);
+    draw();
+    check_dots(0, 0, "10101010101010");
+    swr(0xC00D);
+    sw(0xC05E);
+    a2_reset_hold(&m, true);
+    CHECK(!m.s.col80);
+    CHECK(!m.s.text);
+    draw();
+    check_lores7m_dots(0);
+}
+
+TEST(a2_reset_hold_keeps_text_and_mixed_and_forces_hires_undelayed)
+{
+    boot(A2_IIE_ENH);
+    sw(0xC050);
+    sw(0xC057);
+    sw(0xC053);
+    put(false, 0x2000, 0x81);
+    draw();
+    check_dots(0, 0, "0110000");
+    a2_reset_hold(&m, true);
+    CHECK(!m.s.hires);
+    CHECK(m.s.mixed);
+    CHECK(!m.s.text);
+    sw(0xC057);
+    draw();
+    check_dots(0, 0, "1100000");
+    a2_reset_hold(&m, false);
+    draw();
+    check_dots(0, 0, "0110000");
+}
+
+TEST(a2_auxcard_defaults_resolve_per_model)
+{
+    boot(A2_IIE);
+    CHECK_EQ(m.cfg.auxcard, A2_AUXCARD_EXTENDED_64K);
+    CHECK(m.cfg.aux);
+    boot(A2_IIC);
+    CHECK_EQ(m.cfg.auxcard, A2_AUXCARD_EXTENDED_64K);
+    boot_card(A2_IIC, A2_AUXCARD_NONE);
+    CHECK_EQ(m.cfg.auxcard, A2_AUXCARD_EXTENDED_64K);
+    CHECK(m.cfg.aux);
+    boot(A2_II);
+    CHECK_EQ(m.cfg.auxcard, A2_AUXCARD_NONE);
+    CHECK(!m.cfg.aux);
+    boot_card(A2_IIE_ENH, A2_AUXCARD_NONE);
+    CHECK(!m.cfg.aux);
+    boot_card(A2_IIE_ENH, A2_AUXCARD_80COL_1K);
+    CHECK(m.cfg.aux);
+    CHECK_EQ(m.cfg.auxcard, A2_AUXCARD_80COL_1K);
+    a2_config cfg = {.model = A2_IIE, .aux = false, .auxcard = A2_AUXCARD_EXTENDED_64K};
+    memset(&m, 0, sizeof m);
+    CHECK_EQ(a2_init(&m, &cfg, win), 0);
+    CHECK(m.cfg.aux);
+}
+
+TEST(a2_an3_reaches_the_video_only_through_a_64k_card)
+{
+    static const a2_auxcard cards[3] = {A2_AUXCARD_NONE, A2_AUXCARD_80COL_1K, A2_AUXCARD_EXTENDED_64K};
+    for (unsigned k = 0; k < 3; k++) {
+        bool ext = cards[k] == A2_AUXCARD_EXTENDED_64K;
+        boot_card(A2_IIE_ENH, cards[k]);
+        sw(0xC050);
+        sw(0xC057);
+        put(false, 0x2000, 0x81);
+        sw(0xC05E);
+        draw();
+        check_dots(0, 0, ext ? "1100000" : "0110000");
+        sw(0xC056);
+        lores7m_cells();
+        draw();
+        if (ext)
+            check_lores7m_dots(0);
+        else
+            check_dots(0, 0, "10101010101010");
+        sw(0xC05F);
+        a2_reset_hold(&m, true);
+        draw();
+        if (ext)
+            check_lores7m_dots(0);
+        else
+            check_dots(0, 0, "10101010101010");
+    }
+}
+
+TEST(a2_double_modes_need_the_64k_card_for_an3)
+{
+    for (unsigned k = 0; k < 2; k++) {
+        boot_card(A2_IIE_ENH, k ? A2_AUXCARD_80COL_1K : A2_AUXCARD_EXTENDED_64K);
+        swr(0xC00D);
+        sw(0xC050);
+        sw(0xC05E);
+        put(true, 0x400, 0x01);
+        put(false, 0x400, 0x01);
+        draw();
+        if (k)
+            check_dots(0, 0, "10001000100010");
+        else
+            check_dots(0, 0, "10001001000100");
+        sw(0xC057);
+        put(true, 0x2000, 0x03);
+        put(false, 0x2000, 0x00);
+        draw();
+        check_dots(0, 0, k ? "0000000" : "1100000");
+    }
+}
+
+TEST(a2_one_k_card_holds_only_the_text_page_of_aux_ram)
+{
+    boot_card(A2_IIE_ENH, A2_AUXCARD_80COL_1K);
+    put(true, 0x400, 0x41);
+    put(true, 0x2000, 0x55);
+    CHECK_EQ(m.s.aux[0x400], 0x41);
+    CHECK_EQ(m.s.aux[0x2000], 0);
+    swr(0xC005);
+    a2_write(&m, 0x2000, 0x66, 1);
+    a2_write(&m, 0x401, 0x42, 1);
+    a2_flush(&m);
+    CHECK_EQ(m.s.aux[0x2000], 0);
+    CHECK_EQ(m.s.aux[0x401], 0x42);
+    CHECK_EQ(m.s.ram[0x2000], 0x66);
+    boot_card(A2_IIE_ENH, A2_AUXCARD_EXTENDED_64K);
+    swr(0xC005);
+    a2_write(&m, 0x2000, 0x66, 1);
+    a2_flush(&m);
+    CHECK_EQ(m.s.aux[0x2000], 0x66);
+}
+
+TEST(a2_iie_cuts_off_the_far_right_delayed_hires_dot)
+{
+    boot(A2_IIE_ENH);
+    sw(0xC050);
+    sw(0xC057);
+    put(false, 0x2027, 0xC0);
+    put(false, 0x2428, 0x80);
+    draw();
+    check_dots(0, 546, "00000000000001");
+    CHECK(!a2_video_edge_dot(&m, 0));
+    put(false, 0x2428, 0x00);
+    CHECK(!a2_video_edge_dot(&m, 0));
+    boot(A2_IIE);
+    sw(0xC050);
+    sw(0xC057);
+    put(false, 0x2027, 0xC0);
+    put(false, 0x2428, 0x80);
+    CHECK(!a2_video_edge_dot(&m, 0));
+}
+
+TEST(a2_ii_far_right_dot_depends_on_the_msb_of_the_first_hbl_byte)
+{
+    static const a2_model models[2] = {A2_II, A2_IIPLUS};
+    for (unsigned k = 0; k < 2; k++) {
+        boot(models[k]);
+        sw(0xC050);
+        sw(0xC057);
+        put(false, 0x2027, 0xC0);
+        CHECK_EQ(a2_scan_address(&m.s, 1, 0), 0x2428);
+        put(false, 0x2428, 0x80);
+        CHECK(a2_video_edge_dot(&m, 0));
+        put(false, 0x2428, 0xFF);
+        CHECK(a2_video_edge_dot(&m, 0));
+        put(false, 0x2428, 0x7F);
+        CHECK(!a2_video_edge_dot(&m, 0));
+        put(false, 0x2428, 0x00);
+        CHECK(!a2_video_edge_dot(&m, 0));
+        put(false, 0x2428, 0x80);
+        put(false, 0x2027, 0xBF);
+        CHECK(!a2_video_edge_dot(&m, 0));
+        put(false, 0x2027, 0x80);
+        CHECK(!a2_video_edge_dot(&m, 0));
+        put(false, 0x2027, 0xC0);
+        sw(0xC051);
+        CHECK(!a2_video_edge_dot(&m, 0));
+        sw(0xC050);
+        sw(0xC056);
+        CHECK(!a2_video_edge_dot(&m, 0));
+        sw(0xC057);
+        draw();
+        check_dots(0, 546, "00000000000001");
     }
 }
 

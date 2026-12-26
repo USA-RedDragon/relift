@@ -45,6 +45,15 @@
  * text, double lo-res and double hi-res) run one dot later against the burst,
  * so their 4-dot group g shows color rotl4(g, 1).
  *
+ * Lo-res with 80COL and TEXT clear on the IIe and IIc while AN3 is clear and
+ * a 64K auxiliary card carries it to FRCTXT' (or CONTROL-RESET is held) runs
+ * at hi-res speed (Sather, Understanding the Apple IIe, p. 8-23, items 3 and 5): VID7M follows 7M, so the 8 bits the video ROM gives for the
+ * nibble (inverted, the nibble twice, rotated two bits in odd columns, Table
+ * 8.10 on p. 8-28) are shifted out one per 7 MHz period, 7 of them in a cell,
+ * two dots each, least significant first: dot i of a cell is lit when bit
+ * ((i >> 1) + 2 * (column & 1)) & 3 of the nibble is set. The colors are those
+ * of undelayed hi-res.
+ *
  * Modes are chosen and the dots made one 14-dot column at a time, with the
  * switches as they are when a2_display_run reaches that column's cycle, so a
  * mode switch changes the dots exactly where the beam is. A hi-res column
@@ -108,6 +117,20 @@ uint8_t a2_scan_byte(const a2_machine *m, uint64_t now);
 uint8_t a2_video_float_bus(void *user, uint64_t now);
 /** @brief Makes m's floating bus the scanner's. */
 void a2_video_attach(a2_machine *m);
+/**
+ * @brief The dot after the last of the 560: the first dot of the horizontal blank on line 0-191, 1 when lit.
+ *
+ * Only the delayed hi-res pattern of the last column can spill into it. On the
+ * IIe and IIc it is always 0: VID7M is forced at the first blanked video cycle
+ * and LDPS' is undelayed there, which cuts off the far right delayed dot
+ * (Sather, Understanding the Apple IIe, p. 8-23 item 7, Table 8.9 S5 and the
+ * discussion of Figure 3.2 on p. 8-25, Figure 3.2 on p. 3-8). On the II and
+ * II+ the rightmost dot is cut off or not depending on the MSB of the first
+ * byte scanned during the following horizontal blank (p. 8-25),
+ * read here as the delay still being selected by that byte: the dot is bit 6
+ * of the last byte when both it and that byte have bit 7 set, else 0.
+ */
+bool a2_video_edge_dot(const a2_machine *m, unsigned line);
 /** @brief Renders line 0-191 from the machine's RAM and switches: 560 dots (either pointer may be NULL) and 560 pixels. */
 void a2_video_line(const a2_video *v, const a2_machine *m, unsigned line, uint8_t *dots, uint32_t *rgba);
 /** @brief Renders all 192 lines: 192 x 560 dots and pixels (either pointer may be NULL). */

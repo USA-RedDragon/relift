@@ -75,7 +75,7 @@ toggles in hi-res, 80STORE) at columns 1, 5, 12, 20, 27, 33 and 39 of line 90.
 
 Full per-model table: `results.tsv` (3 random screens a mode and flash phase,
 models II, IIe, enhanced IIe; II+ has the II's video and is not run
-separately; 128 rows, 336 mid-line scenarios). Mono mismatch counts dots (of
+separately; 128 mono rows plus 9 right-edge rows, 336 mid-line scenarios). Mono mismatch counts dots (of
 107,520 a screen). Colour columns count pixels that differ at all and the
 largest channel error (0-255) against MAME's colour output: `ideal` against
 its pixel-run algorithm (a heuristic for artifact colour, not hardware; the
@@ -97,11 +97,11 @@ colour there and by how much.
 | double hi-res | 40 | 4,300,800 | 0 | 1,653,274 / 255 | 3,495,487 / 255 | 817,869 / 31,814 / 255 |
 | double lo-res | 40 | 4,300,800 | 0 | 0 / 0 | 2,673,603 / 255 | 1,624,054 / 37,220 / 255 |
 | hi-res with DHIRES, 80COL clear | 12 | 1,290,240 | 0 | 160,338 / 255 | 968,368 / 155 | 313,772 / 0 / 0 |
-| lo-res with DHIRES, 80COL clear | 12 | 1,290,240 | 0 | 142,360 / 255 | 390,604 / 155 | 877,000 / 0 / 0 |
+| lo-res with DHIRES, 80COL clear (7M LORES, documented deviation from MAME) | 12 | 1,290,240 | 502,776 | 1,096,104 / 255 | 1,157,216 / 255 | 877,000 / 767,112 / 255 |
 | mid-line switches | 336 | 36,126,720 | 0 | 3,895,629 / 255 | 23,503,548 / 255 | n/a |
 
-Every monochrome dot of every row matches MAME: 0 mismatches of 128 result
-rows, including text, lo-res, hi-res (both bit 7 states), double modes, mixed,
+Every monochrome dot of every row matches MAME except the documented
+deviations below: 0 mismatches in 126 of 128 result rows, including text, lo-res, hi-res (both bit 7 states), double modes, mixed,
 page 2, 80STORE, flash and every mid-line switch.
 
 ### How the exactness was reached
@@ -144,3 +144,25 @@ page 2, 80STORE, flash and every mid-line switch.
 
     sh check/oracle/apple2video/build.sh <cache> <build>
     python3 -I check/oracle/apple2video/compare.py <build>/bin <work> results.tsv 3
+
+## Documented deviations from MAME
+
+`compare.py` writes a `status` column and exits non-zero for any row that is
+neither `match` nor a documented deviation whose own check passes. These rows
+are not passes; they are behaviour MAME's `a2_video_device` lacks, taken from
+Sather, "Understanding the Apple IIe" and tested against an independent model
+in `compare.py`:
+
+| row | MAME | relift | source |
+|---|---|---|---|
+| IIe and enhanced IIe, lo-res with DHIRES set and 80COL clear (7M LORES, AN3 low with a 64K card) | uses the ordinary 14M pattern; both branches emit the same bits in `lores_update` | Sather specifies a 7 MHz shift clock and the ROM's repeated, odd-column-rotated nibble. Relift uses the documented shift pattern: seven bits per cell, two dots per bit. Its monochrome output agrees with the independent RAM model for all 12 screens in these two rows; the pinned MAME renderer does not implement this mode. | p. 8-23 items 3 and 5, Table 8.9 (S1, S3), Table 8.10 (p. 8-28) |
+| II, nine hi-res scene rows under "right edge dot" (II+ has the same model) | clips at the 560-dot visible raster and does not model the blanked dot | Sather specifies that the II can retain the last delayed dot depending on the first HBL byte's MSB. The edge query models retention when that MSB is set and the last visible byte has both its delay bit and trailing pixel set. The nine rows agree with the separate scanner model, not with a physical capture; the MSB polarity is inferred, and relift does not present the extra dot. | p. 8-25 (right side cutoff), p. 3-8 (Figure 3.2) |
+
+The IIe edge dot is always cut off, so MAME's rendering of the 560 visible dots
+is unchanged there and the IIe rows are plain matches. The `edge` mode of
+`apple2video-ours-step` reports `a2_video_edge_dot` per line.
+
+Sather's Table 8.6 and pp. 8-23–8-24 describe the stock 64K card's connection
+from AN3 to FRCTXT'. `a2_an3_reaches_the_video_only_through_a_64k_card` tests
+both graphics timings with no card, the 1K card and the 64K card, including
+the effect of held RESET. This does not test a custom slot jumper.

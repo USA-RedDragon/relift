@@ -134,8 +134,38 @@ static int run(const char *in, const char *out)
     return 0;
 }
 
+static int edge(const char *in, const char *out)
+{
+    FILE *fi = fopen(in, "rb");
+    FILE *fo = fopen(out, "wb");
+    if (!fi || !fo)
+        return 1;
+    static uint8_t buf[SCENARIO];
+    while (fread(buf, 1, SCENARIO, fi) == SCENARIO) {
+        a2_machine m;
+        a2_config cfg;
+        uint8_t res[A2_VISIBLE_LINES];
+        memset(&cfg, 0, sizeof cfg);
+        cfg.model = (a2_model)buf[0];
+        cfg.aux = buf[0] >= A2_IIE;
+        if (a2_init(&m, &cfg, window) != 0)
+            return 1;
+        memcpy(main_ram, buf + HEADER, sizeof main_ram);
+        a2_load_ram(&m, false, 0, main_ram, sizeof main_ram);
+        apply_flags(&m.s, buf[1]);
+        for (unsigned l = 0; l < A2_VISIBLE_LINES; l++)
+            res[l] = a2_video_edge_dot(&m, l) ? 1 : 0;
+        fwrite(res, 1, sizeof res, fo);
+    }
+    fclose(fi);
+    fclose(fo);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 4 && strcmp(argv[1], "edge") == 0)
+        return edge(argv[2], argv[3]);
     if (argc == 3 && strcmp(argv[1], "rom") == 0)
         return write_rom(argv[2]);
     if (argc == 4 && strcmp(argv[1], "run") == 0)

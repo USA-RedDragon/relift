@@ -22,3 +22,6 @@ render.ntsc	NTSC composite renderer	Video
 line.midchange	Mode changes mid-line at the dot	Video
 dlores.rotation	Double lo-res auxiliary and main nibble phase	Video
 ntsc.composite	Composite color from the dot pattern	Video
+video.lores7m	7M lo-res at hi-res speed (AN3 low, 80COL clear)	Video
+video.rightedge	Right-edge dot: IIe cutoff, II and II+ by the next HBL byte MSB	Video
+video.an3.auxcard	The stock IIe 64K auxiliary card carries AN3 to video	Video

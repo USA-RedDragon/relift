@@ -4,4 +4,5 @@
 table	status	ids	note
 formats	partial	woz.chunk.writ woz.chunk.flux	the chunk is found and listed, but its contents are not read: no WRIT replay, and FLUX timing is not used for tracks
 formats	partial	gcr.5and3	checked only by round trips of synthetic images, never against a real 13-sector disk
-video	partial	ntsc.composite	solid areas match the published palette exactly and the dot stream matches MAME in every mode, but colour at edges and in mixed-mode text rows has no hardware capture to check against (MAME draws text without colour and uses a box filter there)
+video	partial	video.rightedge	Sather pp. 8-23 and 8-25 and Fig. 3.2 establish unconditional cutoff on the IIe and dependence on the first horizontal-blank byte's MSB on the II; relift's edge query models both, but the specific MSB polarity for retaining the II or II+ bit is inferred rather than hardware-verified, and the 560-dot display does not present the extra dot
+video	partial	ntsc.composite	solid areas match the published palette exactly and the dot stream matches MAME in every mode except the documented Sather deviations (7M lo-res, II right-edge dot), but colour at edges and in mixed-mode text rows has no hardware capture to check against (MAME draws text without colour and uses a box filter there)

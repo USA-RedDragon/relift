@@ -16,9 +16,14 @@ static uint8_t floating(const a2_machine *m, uint64_t now)
     return m->float_bus ? m->float_bus(m->float_user, now) : 0;
 }
 
+static bool aux_has(const a2_machine *m, uint16_t addr)
+{
+    return m->cfg.aux && (m->cfg.auxcard == A2_AUXCARD_EXTENDED_64K || (addr >= 0x400u && addr < 0x800u));
+}
+
 static uint8_t *ram_ptr(a2_machine *m, bool aux, uint16_t addr)
 {
-    return (aux && m->cfg.aux) ? &m->s.aux[addr] : &m->s.ram[addr];
+    return (aux && aux_has(m, addr)) ? &m->s.aux[addr] : &m->s.ram[addr];
 }
 
 static uint16_t rom_base(const a2_machine *m) { return m->cfg.rom_len == 0x3000u ? 0xD000u : 0xC000u; }
@@ -85,7 +90,7 @@ static a2_page high_page(a2_machine *m, unsigned p)
     a2_page pg = rom_page(m, p);
     if (!m->cfg.lang_card)
         return pg;
-    bool aux = is_e(m) && s->altzp && m->cfg.aux;
+    bool aux = is_e(m) && s->altzp && aux_has(m, addr);
     uint8_t *store = (p < 0xE0 && !s->lc_bank1) ? &m->s.d2[aux ? 1 : 0][addr - 0xD000u] : ram_ptr(m, aux, addr);
     uint8_t src = aux ? A2_SRC_AUX : A2_SRC_MAIN;
     if (p < 0xE0 && !s->lc_bank1)
@@ -108,7 +113,7 @@ static a2_page page_of(a2_machine *m, unsigned p)
     a2_page pg = {A2_SRC_NONE, 0, NULL, NULL, false};
     bool e = is_e(m);
     if (p < 2) {
-        bool aux = e && s->altzp && m->cfg.aux;
+        bool aux = e && s->altzp && aux_has(m, addr);
         pg.src = aux ? A2_SRC_AUX : A2_SRC_MAIN;
         pg.off = addr;
         pg.rd = pg.wr = ram_ptr(m, aux, addr);
@@ -119,8 +124,8 @@ static a2_page page_of(a2_machine *m, unsigned p)
         bool rdaux = e && s->ramrd, wraux = e && s->ramwrt;
         if (e && s->store80 && ((p >= 4 && p < 8) || (s->hires && p >= 0x20 && p < 0x40)))
             rdaux = wraux = s->page2;
-        rdaux = rdaux && m->cfg.aux;
-        wraux = wraux && m->cfg.aux;
+        rdaux = rdaux && aux_has(m, addr);
+        wraux = wraux && aux_has(m, addr);
         pg.src = rdaux ? A2_SRC_AUX : A2_SRC_MAIN;
         pg.off = addr;
         pg.rd = ram_ptr(m, rdaux, addr);
@@ -177,6 +182,17 @@ void a2_flush(a2_machine *m)
             memcpy(m->page[p].wr, &m->win[p << A2_PAGE_SHIFT], 1u << A2_PAGE_SHIFT);
 }
 
+void a2_reset_hold(a2_machine *m, bool held)
+{
+    if (held) {
+        bool text = m->s.text, mixed = m->s.mixed;
+        a2_reset(m);
+        m->s.text = text;
+        m->s.mixed = mixed;
+    }
+    m->s.reset_held = held;
+}
+
 void a2_reset(a2_machine *m)
 {
     a2_state *s = &m->s;
@@ -226,11 +242,14 @@ int a2_init(a2_machine *m, const a2_config *cfg, uint8_t *win)
     memset(m, 0, sizeof *m);
     m->cfg = *cfg;
     if (cfg->model == A2_IIC)
-        m->cfg.aux = true;
+        m->cfg.auxcard = A2_AUXCARD_EXTENDED_64K;
+    else if (cfg->model < A2_IIE)
+        m->cfg.auxcard = A2_AUXCARD_NONE;
+    else if (cfg->auxcard == A2_AUXCARD_DEFAULT)
+        m->cfg.auxcard = cfg->aux ? A2_AUXCARD_EXTENDED_64K : A2_AUXCARD_NONE;
+    m->cfg.aux = m->cfg.auxcard != A2_AUXCARD_NONE;
     if (cfg->model >= A2_IIE)
         m->cfg.lang_card = true;
-    if (cfg->model < A2_IIE)
-        m->cfg.aux = false;
     m->win = win;
     a2_reset(m);
     invalidate(m);
@@ -557,10 +576,15 @@ uint64_t a2_next_event(const a2_machine *m, uint64_t now)
 void a2_load_ram(a2_machine *m, bool aux, uint16_t addr, const uint8_t *data, size_t len)
 {
     a2_flush(m);
-    uint8_t *store = (aux && m->cfg.aux) ? m->s.aux : m->s.ram;
     if ((size_t)addr + len > 0x10000u)
         len = 0x10000u - addr;
-    memcpy(store + addr, data, len);
+    for (size_t i = 0; i < len; i++) {
+        uint16_t a = (uint16_t)(addr + i);
+        if (aux && aux_has(m, a))
+            m->s.aux[a] = data[i];
+        else if (!aux || !m->cfg.aux)
+            m->s.ram[a] = data[i];
+    }
     invalidate(m);
 }
 

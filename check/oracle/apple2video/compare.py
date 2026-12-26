@@ -159,6 +159,71 @@ def run(binpath, items, tmp):
     return results
 
 
+SATHER_7M = "documented deviation from MAME: Sather, Understanding the Apple IIe, p. 8-23 (7M LORES)"
+SATHER_EDGE = "documented deviation from MAME: Sather, Understanding the Apple IIe, p. 8-25 (right edge dot)"
+
+
+def lores7m_model(main):
+    out = bytearray(MONO)
+    for line in range(192):
+        r = line >> 3
+        base = 0x400 + ((r & 7) << 7) + (r >> 3) * 40
+        for c in range(40):
+            b = main[base + c]
+            n = (b >> 4) if line & 4 else (b & 15)
+            reg = n | (n << 4)
+            for k in range(7):
+                bit = (reg >> ((k + 2 * (c & 1)) & 7)) & 1
+                out[line * W + c * 14 + 2 * k] = bit
+                out[line * W + c * 14 + 2 * k + 1] = bit
+    return bytes(out)
+
+
+def edge_model(model, flags, main):
+    out = bytearray(192)
+    if model >= 2 or flags & TEXT or not flags & HIRES:
+        return bytes(out)
+    for line in range(192):
+        if flags & MIXED and line >= 160:
+            continue
+        v = 256 + line + 1
+        a = ((40 * ((v >> 6) & 3) - 0x58) & 0x7F) + (((v >> 3) & 7) << 7)
+        if flags & MIXED and v & 0x20 and v & 0x80:
+            addr = (0x800 if flags & PAGE2 else 0x400) + a
+        else:
+            addr = (0x4000 if flags & PAGE2 else 0x2000) + ((v & 7) << 10) + a
+        last = main[row_base(line, True, bool(flags & PAGE2)) + 39]
+        out[line] = 1 if (last & 0x80 and last & 0x40 and main[addr] & 0x80) else 0
+    return bytes(out)
+
+
+def run_edge(binpath, items, tmp):
+    sel = [it for it in items if it[0] < 2 and it[2] != "mid" and "hires" in it[1]]
+    inp = os.path.join(tmp, "edge-in.bin")
+    outp = os.path.join(tmp, "edge-out.bin")
+    with open(inp, "wb") as f:
+        for it in sel:
+            f.write(it[3])
+    subprocess.run([os.path.join(binpath, "apple2video-ours-step"), "edge", inp, outp], check=True)
+    rows = {}
+    with open(outp, "rb") as f:
+        for it in sel:
+            got = f.read(192)
+            if len(got) != 192:
+                raise ValueError("missing or truncated edge output")
+            sc = it[3]
+            want = edge_model(sc[0], sc[1], sc[HEADER:HEADER + 65536])
+            lit = sum(got)
+            r = rows.setdefault((MODELS[sc[0]], it[1] + " right edge dot"), [0, 0, 0, 0])
+            r[0] += 1
+            r[1] += 192
+            r[2] += lit
+            r[3] += sum(1 for x, y in zip(got, want) if x != y)
+        if f.read(1):
+            raise ValueError("trailing edge output")
+    return rows
+
+
 def channel_stats(a, b):
     diff = 0
     worst = 0
@@ -220,11 +285,33 @@ def main():
             a[8] += st[0]
             a[9] += st[1]
             a[10] = max(a[10], st[2])
+    dev = {}
+    for (model, name, kind, sc), mm, oo in res:
+        if model >= 2 and name == "lores dhires no 80col" and kind != "mid":
+            ok = oo[:MONO] == lores7m_model(sc[HEADER:HEADER + 65536])
+            dev.setdefault((MODELS[model], name), []).append(ok)
+    edge = run_edge(binpath, items, tmp)
+    bad = 0
     with open(out, "w") as f:
-        f.write("model\tmode\tscreens\tdots\tmono_mismatch\tideal_diff_px\tideal_max_err\tntsc_diff_px\tntsc_max_err\tsolid_px\tsolid_diff_px\tsolid_max_err\n")
+        f.write("model\tmode\tscreens\tdots\tmono_mismatch\tideal_diff_px\tideal_max_err\tntsc_diff_px\tntsc_max_err\tsolid_px\tsolid_diff_px\tsolid_max_err\tstatus\n")
         for (model, name), a in sorted(agg.items()):
-            f.write("%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n" % (model, name, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[8], a[9], a[10]))
+            if (model, name) in dev:
+                status = SATHER_7M if all(dev[(model, name)]) else "FAIL: ours differs from the Sather model"
+            else:
+                status = "match" if a[2] == 0 else "FAIL: mono mismatch"
+            if status.startswith("FAIL"):
+                bad += 1
+            f.write("%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n" % (model, name, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[8], a[9], a[10], status))
+        for (model, name), a in sorted(edge.items()):
+            if a[3]:
+                status = "FAIL: ours differs from the Sather model"
+                bad += 1
+            else:
+                status = "%s; edge dot lit on %d of %d lines" % (SATHER_EDGE, a[2], a[1])
+            f.write("%s\t%s\t%d\t%d\t0\t0\t0\t0\t0\t0\t0\t0\t%s\n" % (model, name, a[0], a[1], status))
     print(open(out).read())
+    if bad:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

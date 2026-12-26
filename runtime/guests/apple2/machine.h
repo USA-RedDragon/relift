@@ -63,6 +63,14 @@
 /** @brief The computer. */
 typedef enum a2_model { A2_II, A2_IIPLUS, A2_IIE, A2_IIE_ENH, A2_IIC } a2_model;
 
+/** @brief The card in the IIe's auxiliary slot: 64K extended carries the AN3 line to FRCTXT' (Sather, Understanding the Apple IIe, pp. 8-21 and 8-23); the 1K 80-column card holds only the $400-$7FF text page. */
+typedef enum a2_auxcard {
+    A2_AUXCARD_DEFAULT,
+    A2_AUXCARD_NONE,
+    A2_AUXCARD_80COL_1K,
+    A2_AUXCARD_EXTENDED_64K
+} a2_auxcard;
+
 /** @brief What a CPU address shows, for dispatch of lifted code (a2_code_source). */
 typedef enum a2_source {
     A2_SRC_NONE, A2_SRC_IO, A2_SRC_MAIN, A2_SRC_AUX, A2_SRC_MAIN_D2, A2_SRC_AUX_D2, A2_SRC_ROM, A2_SRC_SLOT,
@@ -86,8 +94,10 @@ typedef struct a2_card {
 /** @brief What to build. */
 typedef struct a2_config {
     a2_model model;
-    /** @brief The IIe's auxiliary 64 KiB (the IIc always has it); false for the II and II+. */
+    /** @brief The IIe's auxiliary 64 KiB (the IIc always has it); false for the II and II+. Resolved by a2_init from auxcard. */
     bool aux;
+    /** @brief The auxiliary slot card; A2_AUXCARD_DEFAULT is the 64K card when aux is set and none otherwise. The IIc is always extended and the II and II+ have none. */
+    a2_auxcard auxcard;
     /** @brief The II and II+'s 16 KiB language card in slot 0 (the IIe and IIc always have it). */
     bool lang_card;
     const uint8_t *rom;
@@ -102,6 +112,7 @@ typedef struct a2_state {
     uint8_t d2[2][0x1000];
     bool store80, ramrd, ramwrt, intcxrom, altzp, slotc3rom, col80, altcharset;
     bool text, mixed, page2, hires, dhires, ioudis, an[4];
+    bool reset_held;
     bool lc_read, lc_write, lc_prewrite, lc_bank1;
     bool intc8rom, rombank;
     uint8_t exp_slot;
@@ -147,6 +158,8 @@ typedef struct a2_machine {
 int a2_init(a2_machine *m, const a2_config *cfg, uint8_t *win);
 /** @brief The RESET line: the MMU, video and language card switches to their reset state, the cards reset. */
 void a2_reset(a2_machine *m);
+/** @brief Holds or releases RESET' (CONTROL-RESET). Falling resets every switch except TEXT and MIXED and pulls AN3 low while held (Sather, Understanding the Apple IIe, p. 8-21, Table 8.6 and its notes; p. 8-23). */
+void a2_reset_hold(a2_machine *m, bool held);
 /** @brief Plugs card (copied) into slot 1-7 (the II, II+ and IIe); NULL empties it. Returns 0 or -1. */
 int a2_set_card(a2_machine *m, unsigned slot, const a2_card *card);
 /** @brief Sets the floating bus source (stage 5's video scanner); NULL restores 0. */
