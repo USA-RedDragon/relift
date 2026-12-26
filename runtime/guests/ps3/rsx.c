@@ -12,6 +12,7 @@
 #include "rsx.h"
 #include "ps3.h"
 
+#include <relift/finish.h>
 #include <relift/window.h>
 
 #include <inttypes.h>
@@ -153,20 +154,20 @@ bool rl_ps3_rsx_up(void) { return g_rsx.up; }
 
 bool rl_ps3_rsx_stopped(void) { return g_rsx.stopped; }
 
-/** @brief Stops the run from the puller with a named report: the PPU threads unwind at their next call. */
-static void stop(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+/** @brief Stops the run with a named report and ends the process with RL_EXIT_SOFTWARE (rl_stop), so a PPU thread
+ * that polls a label or the flip status in lifted code without a call cannot keep the process alive. */
+static _Noreturn void stop(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
-static void stop(const char *fmt, ...)
+static _Noreturn void stop(const char *fmt, ...)
 {
+    char why[1024];
     va_list ap;
     va_start(ap, fmt);
-    fprintf(stderr, "ps3: stop: ");
-    vfprintf(stderr, fmt, ap);
-    fprintf(stderr, "\n");
-    fflush(stderr);
+    vsnprintf(why, sizeof why, fmt, ap);
     va_end(ap);
     g_rsx.stopped = true;
     rl_ps3_exit(1);
+    rl_stop("ps3", "%s", why);
 }
 
 bool rl_ps3_rsx_map_io(uint32_t io, uint32_t ea, uint32_t size)
@@ -342,6 +343,8 @@ static bool end_draw(void)
             if (!push_index(i))
                 return false;
     }
+    if (!(reg(M_RT_HORIZ) >> 16) || !(reg(M_RT_VERT) >> 16))
+        return true;
     rl_ps3_draw d = {.reg = g_rsx.reg, .written = g_rsx.written, .vp_slots = g_rsx.vp,
                      .vp_consts = (const float(*)[4])g_rsx.vp_consts, .attr = (const float(*)[4])g_rsx.attr,
                      .prim = prim, .indices = g_rsx.indices, .count = g_rsx.count,
@@ -397,15 +400,17 @@ static bool rsx_draw(uint32_t method, uint32_t data)
     }
 }
 
-/** @brief A clear of the bound colour target 0 and depth target with the clear values and the colour mask. */
+/** @brief A clear of the bound colour target 0 and depth target with the clear values and the colour mask; a surface
+ * clip with no width or height (the state before the first surface is set) clears nothing, and with colour target 0
+ * off only the depth target is cleared. */
 static bool clear(uint32_t mask)
 {
     uint32_t horiz = reg(M_RT_HORIZ), vert = reg(M_RT_VERT), fmt = reg(M_RT_FORMAT);
     uint32_t x = horiz & 0xFFFFu, w = horiz >> 16, y = vert & 0xFFFFu, h = vert >> 16;
-    if (mask & 0xF0u) {
+    if (!w || !h)
+        return true;
+    if ((mask & 0xF0u) && (reg(M_RT_ENABLE) & 1u)) {
         uint32_t color = fmt & 0x1Fu;
-        if (!(reg(M_RT_ENABLE) & 1u))
-            return true;
         if (color != 5u && color != 8u) {
             stop("RSX clear: colour format %u is not modelled (only X8R8G8B8 5 and A8R8G8B8 8)", color);
             return false;
@@ -784,6 +789,8 @@ void rl_ps3_rsx_reset(void)
     memset(g_rsx.disp, 0, sizeof g_rsx.disp);
     memset(g_rsx.reg, 0, sizeof g_rsx.reg);
     g_rsx.reg[M_COLOR_MASK / 4] = 0x01010101u;
+    g_rsx.reg[M_RT_FORMAT / 4] = RL_PS3_RSX_RT_FORMAT_RESET;
+    g_rsx.reg[M_COLOR0_PITCH / 4] = RL_PS3_RSX_PITCH_RESET;
     g_rsx.flip_status = 0;
     g_rsx.flips = 0;
     g_rsx.flip_handler = 0;

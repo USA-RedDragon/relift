@@ -107,6 +107,15 @@ void rl_ps3_rsx_vk_require(void)
     rl_vkdev_require("the PS3 RSX layer", (1u << 22) | (3u << 12), 1u, device_hook, NULL);
 }
 
+uint32_t rl_ps3_rsx_vk_depth_format(uint32_t fmt)
+{
+    switch ((fmt >> 5) & 7u) {
+    case 1: return VK_FORMAT_D16_UNORM;
+    case 2: return VK_FORMAT_X8_D24_UNORM_PACK32;
+    default: return VK_FORMAT_UNDEFINED;
+    }
+}
+
 #ifndef RL_PS3_NV40
 
 int rl_ps3_rsx_vk_draw(const rl_ps3_draw *d, char *why, size_t n)
@@ -581,13 +590,10 @@ static int raster_state(const rl_ps3_draw *d, pipe_state *ps, char *why, size_t 
         ps->depth_test = 1;
         ps->depth_write = REG(M_DEPTH_MASK) != 0;
         ps->depth_op = f - 0x0200;
-        uint32_t zeta = (REG(M_RT_FORMAT) >> 5) & 7u;
-        if (zeta == 1)
-            ps->depth_format = VK_FORMAT_D16_UNORM;
-        else if (zeta == 2)
-            ps->depth_format = VK_FORMAT_X8_D24_UNORM_PACK32;
-        else
-            return fail(why, n, "RSX draw: depth format %u is not modelled (only Z16 1 and Z24S8 2)", zeta);
+        ps->depth_format = (VkFormat)rl_ps3_rsx_vk_depth_format(REG(M_RT_FORMAT));
+        if (ps->depth_format == VK_FORMAT_UNDEFINED)
+            return fail(why, n, "RSX draw: depth format %u is not modelled (only Z16 1 and Z24S8 2)",
+                        (REG(M_RT_FORMAT) >> 5) & 7u);
     }
     uint32_t cm = REG(M_COLOR_MASK);
     ps->blend.colorWriteMask = ((cm >> 16) & 0xFFu ? 1u : 0u) | ((cm >> 8) & 0xFFu ? 2u : 0u) |

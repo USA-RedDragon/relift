@@ -14,6 +14,7 @@
 #include "rsx.h"
 #include "rsx_tex.h"
 #include "runner.h"
+#include "stop_report.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -615,4 +616,99 @@ TEST(ps3_rsx_texture_units_name_what_they_do_not_model)
     reg[b + 3] = 0;
     CHECK_EQ(rl_ps3_tex_read(reg, u, &t, why, sizeof why), -1);
     CHECK(strstr(why, "not enabled") != NULL);
+}
+
+/** @brief Starts the RSX over a 1 MiB IO map at 0x30000000 for the puller tests. */
+static void rsx_up(void)
+{
+    static const rl_guest_desc guest = {.name = "ps3", .page_size = 0x1000, .address_bits = 32, .tick_hz = 79800000};
+    CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
+    CHECK(rl_ps3_mem_init());
+    CHECK(rl_ps3_map(0x30000000u, 0x100000u));
+    rl_ps3_rsx_reset();
+    CHECK(rl_ps3_rsx_init(0x30000000u, 0x100000u, RL_PS3_RSX_FIFO_START));
+}
+
+/** @brief Writes n words at io and moves PUT past them; waits until the puller reaches PUT. */
+static void rsx_run(uint32_t io, const uint32_t *w, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+        fifo(io + 4u * (uint32_t)i, w[i]);
+    uint32_t put = io + 4u * (uint32_t)n;
+    rl_ps3_st32(RL_PS3_RSX_CTRL, put);
+    for (int i = 0; i < 2000 && rl_ps3_ld32(RL_PS3_RSX_CTRL + 4) != put; i++)
+        rl_sleep_ns(1000000);
+    CHECK_EQ(rl_ps3_ld32(RL_PS3_RSX_CTRL + 4), put);
+    CHECK(!rl_ps3_rsx_stopped());
+}
+
+/** @brief A program's first frame: a clear and a depth-tested draw before any surface is set, then a Z16 surface and
+ * a Z24S8 one, each cleared. */
+TEST(ps3_rsx_draws_before_a_surface_touch_nothing_and_depth_formats_switch)
+{
+    rsx_up();
+    const uint32_t zoff = 0x10000u;
+    rl_ps3_st32(RL_PS3_RSX_LOCAL_BASE + zoff, 0x11111111u);
+    const uint32_t before[] = {
+        (1u << 18) | 0x0a74u, 1u,
+        (1u << 18) | 0x1d8cu, 0xFFFFFFFFu,
+        (1u << 18) | 0x1d94u, 0xF3u,
+        (1u << 18) | 0x1808u, 5u,
+        (1u << 18) | 0x1814u, 2u,
+        (1u << 18) | 0x1808u, 0u,
+    };
+    rsx_run(0x1000, before, sizeof before / sizeof before[0]);
+    CHECK_EQ(rl_ps3_ld32(RL_PS3_RSX_LOCAL_BASE + zoff), 0x11111111u);
+    const uint32_t z16[] = {
+        (1u << 18) | 0x0198u, 0xFEED0000u,
+        (2u << 18) | 0x0200u, 4u << 16, 2u << 16,
+        (1u << 18) | 0x0208u, (1u << 8) | (1u << 5) | 5u,
+        (1u << 18) | 0x0214u, zoff,
+        (1u << 18) | 0x022cu, 8u,
+        (1u << 18) | 0x0220u, 0u,
+        (1u << 18) | 0x1d8cu, 0xABCDu,
+        (1u << 18) | 0x1d94u, 1u,
+    };
+    rsx_run(0x1100, z16, sizeof z16 / sizeof z16[0]);
+    CHECK_EQ(rl_ps3_ld32(RL_PS3_RSX_LOCAL_BASE + zoff), 0xABCDABCDu);
+    CHECK_EQ(rl_ps3_ld32(RL_PS3_RSX_LOCAL_BASE + zoff + 8u), 0xABCDABCDu);
+    const uint32_t z24[] = {
+        (1u << 18) | 0x0208u, (1u << 8) | (2u << 5) | 5u,
+        (1u << 18) | 0x022cu, 16u,
+        (1u << 18) | 0x1d8cu, 0x12345678u,
+        (1u << 18) | 0x1d94u, 3u,
+    };
+    rsx_run(0x1200, z24, sizeof z24 / sizeof z24[0]);
+    CHECK_EQ(rl_ps3_ld32(RL_PS3_RSX_LOCAL_BASE + zoff), 0x12345678u);
+    CHECK_EQ(rl_ps3_ld32(RL_PS3_RSX_LOCAL_BASE + zoff + 12u), 0x12345678u);
+    CHECK_EQ(rl_ps3_ld32(RL_PS3_RSX_LOCAL_BASE + zoff + 16u), 0x12345678u);
+    rl_ps3_rsx_reset();
+}
+
+TEST(ps3_rsx_depth_formats_map_to_their_own_vulkan_formats)
+{
+    CHECK_EQ(rl_ps3_rsx_vk_depth_format(RL_PS3_RSX_RT_FORMAT_RESET), 124u);
+    CHECK_EQ(rl_ps3_rsx_vk_depth_format((1u << 8) | (1u << 5) | 5u), 124u);
+    CHECK_EQ(rl_ps3_rsx_vk_depth_format((1u << 8) | (2u << 5) | 5u), 125u);
+    CHECK_EQ(rl_ps3_rsx_vk_depth_format((1u << 8) | 5u), 0u);
+    CHECK_EQ(rl_ps3_rsx_vk_depth_format((1u << 8) | (3u << 5) | 5u), 0u);
+}
+
+/** @brief The child of the stop test: a named RSX stop while this thread spins on a label without a call, as a
+ * lifted PPU loop polling a label does. */
+static void rsx_stop_while_spinning(void)
+{
+    rsx_up();
+    fifo(0x1000, (1u << 18) | 0x0080u);
+    fifo(0x1004, 0x5555u);
+    rl_ps3_st32(RL_PS3_RSX_CTRL, 0x1008u);
+    for (;;)
+        (void)__atomic_load_n((volatile uint32_t *)(void *)(rl_ps3_mem() + RL_PS3_RSX_LABELS + 0x40u), __ATOMIC_ACQUIRE);
+}
+
+TEST(ps3_a_named_rsx_stop_ends_the_process_while_a_ppu_thread_spins)
+{
+    uint64_t t0 = rl_clock_ns();
+    check_stop_report(rsx_stop_while_spinning, "ps3", "RSX: channel method 0x0080 (data 0x00005555) is not modelled");
+    CHECK(rl_clock_ns() - t0 < 10ull * 1000000000ull);
 }

@@ -41,6 +41,12 @@ struct rl_window;
 #define RL_PS3_RSX_LABELS (RL_PS3_RSX_BASE + 0x1000u)
 /** @brief The offset in IO space where the command buffer starts after _cellGcmInitBody (PSL1GHT librsx's init state offset). */
 #define RL_PS3_RSX_FIFO_START 0x1000u
+/** @brief SURFACE_FORMAT (0x0208) after a context reset: colour format 1 (X1R5G5B5), depth Z16, linear, centred
+ * (the reset value RPCS3's rsx_methods.cpp gives the register; a fact only). The surface clip resets to 0x0, so
+ * until a program sets a surface its clears and draws touch no pixel. */
+#define RL_PS3_RSX_RT_FORMAT_RESET 0x121u
+/** @brief SURFACE_PITCH_A (0x020c) after a context reset (the same source as RL_PS3_RSX_RT_FORMAT_RESET). */
+#define RL_PS3_RSX_PITCH_RESET 0x40u
 /**
  * @brief The method field relift's cellGcmSys HLE writes for a flip, its data the display buffer id: subchannel 7
  * (bits 13 to 15) method 0x920, a subchannel no PSL1GHT librsx command uses. The encoding is the runtime's own.
@@ -128,6 +134,10 @@ typedef struct rl_ps3_draw {
 void rl_ps3_rsx_vk_require(void);
 /** @brief Runs one draw on the host's Vulkan device; 0, or -1 with the named reason in why. */
 int rl_ps3_rsx_vk_draw(const rl_ps3_draw *d, char *why, size_t n);
+/** @brief The Vulkan depth format (a VkFormat value) of SURFACE_FORMAT fmt's zeta field: D16_UNORM for Z16 (1),
+ * X8_D24_UNORM_PACK32 for Z24S8 (2), 0 (undefined) for any other. The pipeline and depth target caches key on it, so
+ * a program that switches between them gets a fresh pipeline and target. */
+uint32_t rl_ps3_rsx_vk_depth_format(uint32_t fmt);
 
 /** @brief The cellGcmSys import an FNID names, or NULL (gcm.c). */
 uint64_t (*rl_ps3_gcm_import(const char *library, uint32_t nid, const char **name))(rl_ctx *c);
