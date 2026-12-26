@@ -66,6 +66,7 @@ runtime/core/asr_data.h linguist-generated
 runtime/third_party/** linguist-vendored
 runtime/third_party/libuv/src/win/udp.c whitespace=-blank-at-eol
 vendor/** linguist-vendored
+gpus/xenos/vendor/** linguist-vendored
 Cargo.lock text eol=lf
 scripts/ci/rust-notice-overrides/texts/** -text
 vendor/nod/LICENSE* -text

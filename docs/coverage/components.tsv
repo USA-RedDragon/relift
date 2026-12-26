@@ -105,6 +105,7 @@ gpus/sm53	switch	Maxwell shader forms and operand variants
 gpus/sm86	switch	Maxwell shader forms and operand variants	
 gpus/spvi	switch	Maxwell shader forms and operand variants	
 gpus/table	switch	Maxwell shader forms and operand variants	
+gpus/xenos	-		Xenos microcode decoder; not yet called by the runtime; moves to xbox360 Graphics: Xenos when the translator draws
 gpus/xlate	switch	Maxwell shader forms and operand variants	
 guests/3do/formats	3do	Disc and program formats	
 guests/3do/tools	-		command line tool over the formats crate

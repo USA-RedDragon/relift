@@ -1,0 +1,4 @@
+cf0: EXEC_END ADDR(1) CNT(2) SEQ(AA)
+  1: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | MUL_CONST_0 R4.x___ = -C9.y, -R60.x
+  2: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | SUB_CONST_1 R4.x___ = R9.w, R3.x
+cf1: NOP

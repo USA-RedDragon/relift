@@ -1,0 +1,30 @@
+vertex:
+cf0: EXEC ADDR(3) CNT(2) SEQ(FF)
+  3: FETCH VFETCH R1.xyzw = R0.x VF(0) FMT_32_32_32_32_FLOAT UNSIGNED NORM STRIDE(4)
+  4: FETCH VFETCH R2.xyzw = R0.x VF(1) FMT_8_8_8_8 UNSIGNED NORM STRIDE(4) OFFSET(3) MINI
+cf1: ALLOC POSITION SIZE(0)
+cf2: EXEC ADDR(5) CNT(4) SEQ(AAAA)
+  5: ALU DOT4v R3.xyzw = R1.xyzw, C0.xyzw | ADDs R4.____ = R1.xyzw
+  6: ALU DOT4v R3._y__ = R1.xyzw, C1.xyzw | ADDs R4.____ = R1.xyzw
+  7: ALU ADDv oPos.xy__ = R3.xyzw, R3.xyzw | ADDs oPos.__zw = R3.xyzw SDEST(4)
+  8: ALU ADDv oPts.____ = R3.xyzw, R3.xyzw | RETAIN_PREV oPts.____ = SDEST(4)
+cf3: ALLOC PARAM_PIXEL SIZE(0)
+cf4: EXEC_END ADDR(9) CNT(1) SEQ(A)
+  9: ALU MULv o0.xyzw = R2.xyzw, R2.xyzw | RETAIN_PREV o0.____ = SDEST(4)
+cf5: NOP
+pixel:
+cf0: EXEC ADDR(5) CNT(2) SEQ(FA)
+  5: FETCH TFETCH.2D R1.xyzw = R0.xyz TF(0) COORDS(2) CENTER
+  6: ALU ADDv R0.____ = R1.xyzw, R1.xyzw | PRED_SETEs R4.x___ = R1.xyzw
+cf1: LOOP_START ADDR(5) LOOP_ID(0)
+cf2: COND_PRED_EXEC ADDR(7) CNT(1) SEQ(A) PRED COND(1)
+  7: ALU (p0) KILLGTv R0.____ = R1.xyzw, C0.xyzw | PRED_SET_POPs R4.x___ = R1.xyzw
+cf3: COND_EXEC ADDR(8) CNT(1) SEQ(A) BOOL(2) COND(0)
+  8: ALU MULADDv R1.xyzw = R1.xyzw, R2.xyzw, R3.xyzw | SIN R4.x___ = R3.xyzw
+cf4: LOOP_END ADDR(2) LOOP_ID(0) PRED_BREAK COND(0)
+cf5: COND_CALL ADDR(8) ALWAYS COND(0)
+cf6: COND_JMP ADDR(9) PRED COND(1)
+cf7: ALLOC PARAM_PIXEL SIZE(0)
+cf8: RETURN
+cf9: EXEC_END ADDR(9) CNT(1) SEQ(A)
+  9: ALU MULv oC0.xyzw = R1.xyzw, R1.xyzw | ADDs oC0.____ = R1.xyzw SDEST(4)

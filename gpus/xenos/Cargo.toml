@@ -1,0 +1,24 @@
+[package]
+name = "relift-gpu-xenos"
+description = "ATI Xenos (Xbox 360 GPU) shader microcode: opcode tables, decoder and disassembly"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

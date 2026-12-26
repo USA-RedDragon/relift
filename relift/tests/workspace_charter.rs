@@ -114,6 +114,7 @@ const STANDALONE: &[&str] = &[
     "relift-gpu-pica",
     "relift-gpu-r700",
     "relift-gpu-nv40",
+    "relift-gpu-xenos",
     "relift-linux-thunkgen",
     "relift-n64-tools",
     "relift-ps2",
@@ -593,6 +594,13 @@ const CHARTERS: &[Charter] = &[
         why: "NVIDIA NV40-family (PS3 RSX) vertex and fragment program microcode: decoder, listing, RSXS container parser and translation to SPIR-V with relift-gpu-nv's module builder; its tests run the programs on relift-gpu-spvi",
         normal: &["relift-gpu-nv"],
         dev: &["relift-cache", "relift-gpu-spvi", "relift-proc"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-gpu-xenos",
+        why: "ATI Xenos (Xbox 360 GPU) shader microcode: opcode tables, decoder and listing; its tests check the decode against Mesa's vendored a2xx disassembler built with the system C compiler",
+        normal: NONE,
+        dev: &["relift-cache", "relift-proc"],
         build: NONE,
     },
     Charter {

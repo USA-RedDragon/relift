@@ -1,0 +1,40 @@
+cf0: EXEC_END ADDR(1) CNT(6) SEQ(AAAAAA)
+  1: ALU ADDv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+  2: ALU MULv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+  3: ALU MAXv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+  4: ALU MINv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+  5: ALU SETEv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+  6: ALU SETGTv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+cf1: NOP
+cf0: EXEC_END ADDR(1) CNT(6) SEQ(AAAAAA)
+  1: ALU SETGTEv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+  2: ALU SETNEv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+  3: ALU FRACv R0.xyzw = R1.xyzw | RETAIN_PREV R4.x___ =
+  4: ALU TRUNCv R0.xyzw = R1.xyzw | RETAIN_PREV R4.x___ =
+  5: ALU FLOORv R0.xyzw = R1.xyzw | RETAIN_PREV R4.x___ =
+  6: ALU MULADDv R0.xyzw = R1.xyzw, R2.xyzw, R3.xyzw | RETAIN_PREV R4.x___ =
+cf1: NOP
+cf0: EXEC_END ADDR(1) CNT(6) SEQ(AAAAAA)
+  1: ALU CNDEv R0.xyzw = R1.xyzw, R2.xyzw, R3.xyzw | RETAIN_PREV R4.x___ =
+  2: ALU CNDGTEv R0.xyzw = R1.xyzw, R2.xyzw, R3.xyzw | RETAIN_PREV R4.x___ =
+  3: ALU CNDGTv R0.xyzw = R1.xyzw, R2.xyzw, R3.xyzw | RETAIN_PREV R4.x___ =
+  4: ALU DOT4v R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+  5: ALU DOT3v R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+  6: ALU DOT2ADDv R0.xyzw = R1.xyzw, R2.xyzw, R3.xyzw | RETAIN_PREV R4.x___ =
+cf1: NOP
+cf0: EXEC_END ADDR(1) CNT(6) SEQ(AAAAAA)
+  1: ALU CUBEv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+  2: ALU MAX4v R0.xyzw = R1.xyzw | RETAIN_PREV R4.x___ =
+  3: ALU PRED_SETE_PUSHv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+  4: ALU PRED_SETNE_PUSHv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+  5: ALU PRED_SETGT_PUSHv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+  6: ALU PRED_SETGTE_PUSHv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+cf1: NOP
+cf0: EXEC_END ADDR(1) CNT(6) SEQ(AAAAAA)
+  1: ALU KILLEv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+  2: ALU KILLGTv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+  3: ALU KILLGTEv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+  4: ALU KILLNEv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+  5: ALU DSTv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+  6: ALU MAXAv R0.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+cf1: NOP

@@ -1,0 +1,43 @@
+instr-a2xx.h and disasm-a2xx.c in this folder are verbatim copies of
+src/freedreno/ir2/instr-a2xx.h and src/freedreno/ir2/disasm-a2xx.c from Mesa
+(https://gitlab.freedesktop.org/mesa/mesa), commit
+0db4b3b3d66574bfe6e977f440b9d7c4c84e541e (2026-12-22).
+
+SHA-256 of the copied files:
+9a85aa8cb576b33c356f5a0c12b1236723df2d5ae61680f3f0c205d3f2d0971f  instr-a2xx.h
+3b894f82070e8626ff066ab8b1055927bbd180a3655f6ce2039fc8dbb8cb69ea  disasm-a2xx.c
+
+Both files carry "Copyright (c) 2012 Rob Clark <robdclark@gmail.com>"
+(disasm-a2xx.c and instr-a2xx.h headers) and "SPDX-License-Identifier: MIT".
+LICENSE-MIT is Mesa's licenses/MIT at the same commit, unchanged. The MIT
+grant, with the copyright holder above:
+
+Copyright (c) 2012 Rob Clark <robdclark@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+Use in relift: test-only. tests/mesa.rs compiles disasm-a2xx.c and a
+relift-written driver (tests/mesa/driver.c) with the system C compiler and
+compares Mesa's bitfield decode and listing with relift's decoder. Mesa's
+disasm.h and fd2_hw.h are not copied: disasm.h pulls in Mesa's compiler
+headers and fd2_hw.h a header generated from a2xx.xml at Mesa build time.
+tests/mesa/ holds relift-written stand-ins declaring only what the two
+files use (the a2xx_sq_surfaceformat values are facts from Mesa's
+src/freedreno/registers/adreno/a2xx.xml). Nothing here is linked into the
+relift-gpu-xenos library.

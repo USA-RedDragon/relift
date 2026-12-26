@@ -1,0 +1,13 @@
+cf0: EXEC_END ADDR(1) CNT(6) SEQ(AAAAAA)
+  1: ALU MULADDv R0.xyzw = -|C5[a0].wwww|, |R7.xzxz|, -|C200[a0].yzwx| | ADDs R4.x___ = -|C200[a0].yzwx|
+  2: ALU (!p0) ADDv R0[aL].xyzw = R3[aL].xyzw, R4.xyzw SAT | MULs R4[aL].x___ = R5.xyzw SAT
+  3: ALU MULv R0.xyzw = C1.xyzw, C2[aL].xyzw | ADDs R4.x___ = C3[aL].xyzw
+  4: ALU ADDv oPos.xyz_ = R1.xyzw, R2.xyzw | ADDs oPos.___w = R3.xyzw SDEST(4)
+  5: ALU ADDv oPts.x___ = R1.xyzw, R2.xyzw | RETAIN_PREV oPts.__z_ = ONE(_y__) ZERO(___w)
+  6: ALU MULv eA.xyzw = R1.xyzw, R2.xyzw | RETAIN_PREV eA.____ = SDEST(4)
+cf1: NOP
+cf0: EXEC_END ADDR(1) CNT(3) SEQ(AAA)
+  1: ALU ADDv oC3._yzw = R1.xyzw, R2.xyzw | ADDs oC3.____ = R3.xyzw ONE(x___) SDEST(4)
+  2: ALU ADDv oDepth.x___ = R1.xyzw, R2.xyzw | ADDs oDepth.____ = R3.xyzw SDEST(4)
+  3: ALU ADDv eM4._yzw = R1.xyzw, R2.xyzw | ADDs eM4.____ = R3.xyzw ONE(x___) SDEST(4)
+cf1: NOP

@@ -1,0 +1,68 @@
+cf0: EXEC_END ADDR(1) CNT(6) SEQ(AAAAAA)
+  1: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | ADDs R4.x___ = R3.wwzx
+  2: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | ADD_PREVs R4.x___ = R3.wwzx
+  3: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | MULs R4.x___ = R3.wwzx
+  4: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | MUL_PREVs R4.x___ = R3.wwzx
+  5: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | MUL_PREV2s R4.x___ = R3.wwzx
+  6: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | MAXs R4.x___ = R3.wwzx
+cf1: NOP
+cf0: EXEC_END ADDR(1) CNT(6) SEQ(AAAAAA)
+  1: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | MINs R4.x___ = R3.wwzx
+  2: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | SETEs R4.x___ = R3.wwzx
+  3: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | SETGTs R4.x___ = R3.wwzx
+  4: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | SETGTEs R4.x___ = R3.wwzx
+  5: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | SETNEs R4.x___ = R3.wwzx
+  6: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | FRACs R4.x___ = R3.wwzx
+cf1: NOP
+cf0: EXEC_END ADDR(1) CNT(6) SEQ(AAAAAA)
+  1: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | TRUNCs R4.x___ = R3.wwzx
+  2: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | FLOORs R4.x___ = R3.wwzx
+  3: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | EXP_IEEE R4.x___ = R3.wwzx
+  4: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | LOG_CLAMP R4.x___ = R3.wwzx
+  5: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | LOG_IEEE R4.x___ = R3.wwzx
+  6: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | RECIP_CLAMP R4.x___ = R3.wwzx
+cf1: NOP
+cf0: EXEC_END ADDR(1) CNT(6) SEQ(AAAAAA)
+  1: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | RECIP_FF R4.x___ = R3.wwzx
+  2: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | RECIP_IEEE R4.x___ = R3.wwzx
+  3: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | RECIPSQ_CLAMP R4.x___ = R3.wwzx
+  4: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | RECIPSQ_FF R4.x___ = R3.wwzx
+  5: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | RECIPSQ_IEEE R4.x___ = R3.wwzx
+  6: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | MAXAs R4.x___ = R3.wwzx
+cf1: NOP
+cf0: EXEC_END ADDR(1) CNT(6) SEQ(AAAAAA)
+  1: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | MAXASFs R4.x___ = R3.wwzx
+  2: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | SUBs R4.x___ = R3.wwzx
+  3: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | SUB_PREVs R4.x___ = R3.wwzx
+  4: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | PRED_SETEs R4.x___ = R3.wwzx
+  5: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | PRED_SETNEs R4.x___ = R3.wwzx
+  6: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | PRED_SETGTs R4.x___ = R3.wwzx
+cf1: NOP
+cf0: EXEC_END ADDR(1) CNT(6) SEQ(AAAAAA)
+  1: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | PRED_SETGTEs R4.x___ = R3.wwzx
+  2: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | PRED_SET_INVs R4.x___ = R3.wwzx
+  3: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | PRED_SET_POPs R4.x___ = R3.wwzx
+  4: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | PRED_SET_CLRs R4.x___ =
+  5: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | PRED_SET_RESTOREs R4.x___ = R3.wwzx
+  6: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | KILLEs R4.x___ = R3.wwzx
+cf1: NOP
+cf0: EXEC_END ADDR(1) CNT(6) SEQ(AAAAAA)
+  1: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | KILLGTs R4.x___ = R3.wwzx
+  2: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | KILLGTEs R4.x___ = R3.wwzx
+  3: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | KILLNEs R4.x___ = R3.wwzx
+  4: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | KILLONEs R4.x___ = R3.wwzx
+  5: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | SQRT_IEEE R4.x___ = R3.wwzx
+  6: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | MUL_CONST_0 R4.x___ = R3.x, R10.w
+cf1: NOP
+cf0: EXEC_END ADDR(1) CNT(6) SEQ(AAAAAA)
+  1: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | MUL_CONST_1 R4.x___ = R3.x, R11.w
+  2: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | ADD_CONST_0 R4.x___ = R3.x, R10.w
+  3: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | ADD_CONST_1 R4.x___ = R3.x, R11.w
+  4: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | SUB_CONST_0 R4.x___ = R3.x, R10.w
+  5: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | SUB_CONST_1 R4.x___ = R3.x, R11.w
+  6: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | SIN R4.x___ = R3.wwzx
+cf1: NOP
+cf0: EXEC_END ADDR(1) CNT(2) SEQ(AA)
+  1: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | COS R4.x___ = R3.wwzx
+  2: ALU ADDv R0.____ = R1.xyzw, R2.xyzw | RETAIN_PREV R4.x___ =
+cf1: NOP

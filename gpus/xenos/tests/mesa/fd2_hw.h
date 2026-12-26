@@ -1,0 +1,43 @@
+#ifndef RELIFT_FD2_HW_H
+#define RELIFT_FD2_HW_H
+
+enum a2xx_sq_surfaceformat {
+   FMT_1_REVERSE = 0,
+   FMT_1 = 1,
+   FMT_8 = 2,
+   FMT_1_5_5_5 = 3,
+   FMT_5_6_5 = 4,
+   FMT_6_5_5 = 5,
+   FMT_8_8_8_8 = 6,
+   FMT_2_10_10_10 = 7,
+   FMT_8_A = 8,
+   FMT_8_B = 9,
+   FMT_8_8 = 10,
+   FMT_5_5_5_1 = 13,
+   FMT_8_8_8_8_A = 14,
+   FMT_4_4_4_4 = 15,
+   FMT_8_8_8 = 16,
+   FMT_DXT1 = 18,
+   FMT_DXT2_3 = 19,
+   FMT_DXT4_5 = 20,
+   FMT_10_10_10_2 = 21,
+   FMT_24_8 = 22,
+   FMT_16 = 24,
+   FMT_16_16 = 25,
+   FMT_16_16_16_16 = 26,
+   FMT_16_EXPAND = 27,
+   FMT_16_16_EXPAND = 28,
+   FMT_16_16_16_16_EXPAND = 29,
+   FMT_16_FLOAT = 30,
+   FMT_16_16_FLOAT = 31,
+   FMT_16_16_16_16_FLOAT = 32,
+   FMT_32 = 33,
+   FMT_32_32 = 34,
+   FMT_32_32_32_32 = 35,
+   FMT_32_FLOAT = 36,
+   FMT_32_32_FLOAT = 37,
+   FMT_32_32_32_32_FLOAT = 38,
+   FMT_32_32_32_FLOAT = 57,
+};
+
+#endif
