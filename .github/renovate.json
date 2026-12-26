@@ -113,6 +113,14 @@
           "rust": {}
         }
       }
+    },
+    {
+      "matchManagers": ["cargo"],
+      "matchCurrentVersion": "/^=?\\s*0\\./",
+      "matchUpdateTypes": ["minor"],
+      "groupName": null,
+      "automerge": false,
+      "dependencyDashboardApproval": true
     }
   ]
 }
