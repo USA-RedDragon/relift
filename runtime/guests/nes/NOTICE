@@ -22,6 +22,10 @@ ppu.c     the 2C02, 2C07 and Dendy picture unit: the register file with its
                                    fc/ppu/ppu.cpp, render.cpp, scroll.cpp,
                                    sprite.cpp, memory.cpp, model.cpp
 
+palette.c the 2C02 colour table (512 entries: palette index and emphasis),
+          the output of ares's composite colour function
+                                   fc/ppu/model.cpp (PPU::Model::color)
+
 ares license:
 
 Copyright (c) 2004-2025 ares team, Near et al
