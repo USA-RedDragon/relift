@@ -92,6 +92,7 @@ extern const xb_impl_row xb_ke_impls[];
 extern const xb_impl_row xb_hal_impls[];
 extern const xb_impl_row xb_ps_impls[];
 extern const xb_impl_row xb_interrupt_impls[];
+extern const xb_impl_row xb_xc_impls[];
 
 /** @brief The dispatcher's state (ps.c). */
 typedef struct xb_sched xb_sched;

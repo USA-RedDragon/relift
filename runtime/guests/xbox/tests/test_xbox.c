@@ -66,6 +66,115 @@ static uint64_t call(rl_ctx *c, uint32_t ordinal, const uint32_t *args, unsigned
 
 static void put_str(uint32_t at, const char *s) { memcpy(mem + at, s, strlen(s) + 1); }
 
+enum { SHA_GUEST_SIZE = 116, SHA_GUEST_INPUT = 0x00400000, SHA_GUEST_DIGEST = BUF + 0x400 };
+
+static void sha_init_at(rl_ctx *c, uint32_t ctx)
+{
+    rl_st8(mem, ctx - 1u, 0xa5u);
+    rl_st8(mem, ctx + SHA_GUEST_SIZE, 0x5au);
+    CHECK_EQ(call(c, 335, (const uint32_t[]){ctx}, 1), RET);
+}
+
+static void sha_append(rl_ctx *c, uint32_t ctx, uint32_t input, uint32_t size)
+{
+    CHECK_EQ(call(c, 336, (const uint32_t[]){ctx, input, size}, 3), RET);
+}
+
+static void sha_expect(rl_ctx *c, uint32_t ctx, const char *hex)
+{
+    static const char digit[] = "0123456789abcdef";
+    rl_st8(mem, SHA_GUEST_DIGEST + 20u, 0x5au);
+    CHECK_EQ(call(c, 337, (const uint32_t[]){ctx, SHA_GUEST_DIGEST}, 2), RET);
+    char actual[41];
+    for (unsigned i = 0; i < 20; i++) {
+        const uint8_t b = rl_ld8(mem, SHA_GUEST_DIGEST + i);
+        actual[2u * i] = digit[b >> 4];
+        actual[2u * i + 1u] = digit[b & 15u];
+    }
+    actual[40] = 0;
+    CHECK(strcmp(actual, hex) == 0);
+    CHECK_EQ(rl_ld8(mem, SHA_GUEST_DIGEST + 20u), 0x5au);
+    CHECK_EQ(rl_ld8(mem, ctx - 1u), 0xa5u);
+    CHECK_EQ(rl_ld8(mem, ctx + SHA_GUEST_SIZE), 0x5au);
+}
+
+TEST(xcsha_matches_the_sha1_known_answers)
+{
+    rl_ctx *c = boot();
+    CHECK(c);
+    const uint32_t ctx = BUF + 1u;
+    sha_init_at(c, ctx);
+    sha_append(c, ctx, 0, 0);
+    sha_expect(c, ctx, "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+
+    sha_init_at(c, ctx);
+    memcpy(mem + SHA_GUEST_INPUT, "abc", 3);
+    sha_append(c, ctx, SHA_GUEST_INPUT, 3);
+    sha_expect(c, ctx, "a9993e364706816aba3e25717850c26c9cd0d89d");
+
+    sha_init_at(c, ctx);
+    const char long_input[] = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+    memcpy(mem + SHA_GUEST_INPUT, long_input, sizeof long_input - 1u);
+    sha_append(c, ctx, SHA_GUEST_INPUT, sizeof long_input - 1u);
+    sha_expect(c, ctx, "84983e441c3bd26ebaae4aa1f95129e5e54670f1");
+
+    sha_init_at(c, ctx);
+    memset(mem + SHA_GUEST_INPUT, 'a', 1000000);
+    const uint32_t input = RL_XBOX_RAM_MIRROR + SHA_GUEST_INPUT;
+    sha_append(c, ctx, input, 63);
+    sha_append(c, ctx, input + 63u, 2);
+    sha_append(c, ctx, input + 65u, 1000000u - 65u);
+    sha_expect(c, ctx, "34aa973cd4c4daa4f61eeb2bdbad27316534016f");
+    rl_xbox_destroy(m);
+}
+
+TEST(xcsha_guest_contexts_can_interleave_and_be_copied)
+{
+    rl_ctx *c = boot();
+    CHECK(c);
+    const uint32_t first = BUF + 1u, second = BUF + 0x101u, copy = BUF + 0x201u;
+    sha_init_at(c, first);
+    sha_init_at(c, second);
+    memset(mem + SHA_GUEST_INPUT, 'a', 67);
+    memcpy(mem + SHA_GUEST_INPUT + 67u, "bc", 2);
+    sha_append(c, first, SHA_GUEST_INPUT, 66);
+    sha_append(c, second, SHA_GUEST_INPUT + 66u, 2);
+    sha_append(c, first, SHA_GUEST_INPUT + 66u, 1);
+    rl_st8(mem, copy - 1u, 0xa5u);
+    rl_st8(mem, copy + SHA_GUEST_SIZE, 0x5au);
+    memcpy(mem + copy, mem + first, SHA_GUEST_SIZE);
+    sha_append(c, copy, SHA_GUEST_INPUT + 68u, 1);
+    sha_append(c, second, SHA_GUEST_INPUT + 68u, 1);
+    sha_append(c, first, SHA_GUEST_INPUT + 67u, 1);
+    sha_expect(c, second, "a9993e364706816aba3e25717850c26c9cd0d89d");
+    sha_expect(c, copy, "b415caa1f5f5c5da8ff1db8b7e6207b9089a1b3b");
+    sha_expect(c, first, "de07c32d2e738ea06070d8591215010df7c1b7b7");
+    rl_xbox_destroy(m);
+}
+
+TEST(interrupt_setup_records_fields_without_delivering_an_interrupt)
+{
+    rl_ctx *c = boot();
+    CHECK(c);
+    const uint32_t object = BUF + 0x40u, vector = 0x35u, irql = 21u;
+    const uint32_t routine = 0x30000u, context = 0x12345678u;
+    CHECK_EQ(call(c, 44, (const uint32_t[]){5, BUF}, 2), RET);
+    CHECK_EQ(c->r[0], vector);
+    CHECK_EQ(rl_ld8(mem, BUF), irql);
+    CHECK_EQ(call(c, 109, (const uint32_t[]){object, routine, context, vector, irql, 1, 0}, 7), RET);
+    CHECK_EQ(rl_ld32(mem, object), routine);
+    CHECK_EQ(rl_ld32(mem, object + 4u), context);
+    CHECK_EQ(rl_ld32(mem, object + 8u), vector);
+    CHECK_EQ(rl_ld8(mem, object + 0x0cu), irql);
+    CHECK_EQ(rl_ld8(mem, object + 0x0du), 0);
+    CHECK_EQ(rl_ld8(mem, object + 0x0eu), 1);
+    CHECK_EQ(call(c, 98, (const uint32_t[]){object}, 1), RET);
+    CHECK_EQ(c->r[0], 1);
+    CHECK_EQ(rl_ld8(mem, object + 0x0du), 1);
+    CHECK_EQ(c->pend.kind, RL_PEND_NONE);
+    rl_xbox_destroy(m);
+}
+
 TEST(ram_is_mirrored_at_0x80000000)
 {
     CHECK(boot());

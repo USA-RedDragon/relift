@@ -1,0 +1,6 @@
+#ifndef RELIFT_XBOX_MBEDTLS_CONFIG_H
+#define RELIFT_XBOX_MBEDTLS_CONFIG_H
+
+#define MBEDTLS_SHA1_C
+
+#endif

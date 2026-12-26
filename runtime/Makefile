@@ -232,7 +232,8 @@ R5900_INC := $(CORE_INC) -Icpus/r5900/include -Icpus/r5900
 PS2_INC = $(R5900_INC) -Iguests/ps2 -Iguests/ps2/include
 ALLEGREX_INC := $(CORE_INC) -Icpus/allegrex/include -Icpus/allegrex
 PSP_INC = $(ALLEGREX_INC) -Iguests/psp -Iguests/psp/include
-XBOX_INC = $(X86_INC) -Iguests/xbox
+XBOX_MBEDTLS_INC := -Iguests/xbox/mbedtls_cfg -Ithird_party/mbedtls/include
+XBOX_INC = $(X86_INC) -Iguests/xbox $(XBOX_MBEDTLS_INC)
 PS3_INC := $(PPC_INC) -Iguests/ps3 -Igpuapi/vk/gen $(if $(NV40_LIB),-DRL_PS3_NV40 -I../gpus/nv40c/include)
 PS3_SPU_INC := $(SPU_INC) -Iguests/ps3
 XBOX360_INC := $(PPC_INC) -Iguests/xbox360
@@ -694,6 +695,7 @@ PS2_OBJS := $(call obj,$(PS2_SRCS))
 ALLEGREX_OBJS := $(call obj,$(ALLEGREX_SRCS))
 PSP_OBJS := $(call obj,$(PSP_SRCS))
 XBOX_OBJS := $(call obj,$(XBOX_SRCS))
+XBOX_MBEDTLS_OBJS := $(addprefix $(BUILD)/obj/xbox-mbedtls/,sha1.o platform_util.o)
 XBOX_TEST_OBJS := $(call obj,$(XBOX_TEST_SRCS))
 PS3_OBJS := $(call obj,$(PS3_SRCS))
 PS3_SPU_OBJS := $(call obj,guests/ps3/spu_thread.c)
@@ -1783,6 +1785,10 @@ $(XBOX_OBJS): $(BUILD)/obj/%.o: %.c $(XBOX_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(XBOX_INC) $(CFLAGS) -c $< -o $@
 
+$(XBOX_MBEDTLS_OBJS): $(BUILD)/obj/xbox-mbedtls/%.o: third_party/mbedtls/library/%.c guests/xbox/mbedtls_cfg/mbedtls/mbedtls_config.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(XBOX_MBEDTLS_INC) $(CFLAGS) -c $< -o $@
+
 $(XBOX_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(XBOX_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(XBOX_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -2052,7 +2058,7 @@ $(R5900_LIB): $(R5900_OBJS)
 $(PS2_LIB): $(PS2_OBJS)
 $(ALLEGREX_LIB): $(ALLEGREX_OBJS)
 $(PSP_LIB): $(PSP_OBJS)
-$(XBOX_LIB): $(XBOX_OBJS)
+$(XBOX_LIB): $(XBOX_OBJS) $(XBOX_MBEDTLS_OBJS)
 $(PS3_LIB): $(PS3_OBJS)
 $(XBOX360_LIB): $(XBOX360_OBJS)
 $(PS1R_LIB): $(PS1R_OBJS)
@@ -2279,7 +2285,7 @@ $(GCR_TESTS): $(GCR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PPC_OBJS) $(GC_OBJS
 $(N64R_TESTS): $(N64R_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MIPS_OBJS) $(RSP_OBJS) $(N64_OBJS) $(N64R_OBJS)
 $(NDS_TESTS): $(NDS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(NDS_OBJS)
 $(NDSR_TESTS): $(NDSR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(NDS_OBJS) $(NDSR_OBJS)
-$(XBOX_TESTS): $(XBOX_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X86_OBJS) $(XBOX_OBJS)
+$(XBOX_TESTS): $(XBOX_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X86_OBJS) $(XBOX_OBJS) $(XBOX_MBEDTLS_OBJS)
 $(CTR_TESTS): $(CTR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(CTR_OBJS)
 $(VITA_TESTS): $(VITA_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(VITA_OBJS)
 $(GBDEV_LOCKSTEP): $(GBDEV_OBJS) $(CORE_OBJS) $(GB_OBJS)

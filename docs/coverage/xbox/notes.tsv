@@ -4,7 +4,8 @@
 table	status	ids	note
 kernel	n/a	367 368 369	the kernel export table leaves this ordinal unused (xboxdevwiki Kernel page)
 kernel	partial	46	reads vendor and device IDs and the NV2A base; configuration writes are logged but not modeled
-kernel	partial	44 98 109	maps interrupt levels and records object fields and connection state; no hardware interrupt delivery
+kernel	partial	44 109	maps bus levels and initializes the modeled interrupt object fields only
+kernel	partial	98	sets the interrupt object's connected flag and reports success; no hardware interrupt delivery or ISR dispatch
 devices	partial	io:0x0CF8 pci:0xCFC	configuration reads expose IDs and one BAR; writes to configuration data are not modeled
 devices	partial	pci:00.00.0 pci:00.00.3 pci:00.01.0 pci:00.01.1 pci:00.02.0 pci:00.03.0 pci:00.04.0 pci:00.05.0 pci:00.06.0 pci:00.08.0 pci:00.09.0 pci:00.1e.0	vendor and device ID only; other configuration registers and device behavior are not modeled here
 devices	partial	pci:01.00.0	vendor and device ID and base BAR only; other configuration and behavior are not modeled here

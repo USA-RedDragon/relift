@@ -61,10 +61,16 @@ const INCLUDE: &[&str] = &[
     "cpus/x86/include",
     "cpus/x86",
     "guests/xbox",
+    "guests/xbox/mbedtls_cfg",
+    "third_party/mbedtls/include",
 ];
 
 const XBOX_LAYERS: Layers = Layers {
     dirs: &LAYERS,
+    files: &[
+        "third_party/mbedtls/library/sha1.c",
+        "third_party/mbedtls/library/platform_util.c",
+    ],
     lifted_inc: INCLUDE,
     rt_inc: INCLUDE,
     lifted_opt: "-O1",

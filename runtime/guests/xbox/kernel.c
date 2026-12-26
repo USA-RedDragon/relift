@@ -48,7 +48,7 @@ static void put_string(uint8_t *mem, uint32_t at, uint32_t text, const char *s, 
 void xb_kernel_init(rl_xbox *m)
 {
     const xb_impl_row *groups[] = {xb_rtl_impls, xb_mm_impls, xb_ke_impls, xb_hal_impls, xb_ps_impls,
-                                    xb_interrupt_impls};
+                                    xb_interrupt_impls, xb_xc_impls};
     for (size_t g = 0; g < sizeof groups / sizeof groups[0]; g++)
         for (const xb_impl_row *r = groups[g]; r->fn; r++)
             if (r->ordinal <= RL_XBOX_ORDINALS)
