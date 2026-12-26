@@ -288,6 +288,16 @@ pub struct Ran {
 /// Lowers `words` in the graphics form with `o`, checks the module with
 /// `spirv-val` and runs one invocation.
 pub fn run_graphics(words: &[u32], o: &Options, inv: &Invocation) -> Ran {
+    run_invocation(words, o, inv, [0; 3], 0)
+}
+
+pub fn run_invocation(
+    words: &[u32],
+    o: &Options,
+    inv: &Invocation,
+    group: [u32; 3],
+    index: u32,
+) -> Ran {
     let spv = lower_with(words, o).expect("lower");
     spirv_val(&spv);
     let m = Module::parse(&spv);
@@ -295,6 +305,8 @@ pub fn run_graphics(words: &[u32], o: &Options, inv: &Invocation) -> Ran {
     let abi_at = 0x1_0000u64;
     let mem_at = 0x10_0000u64;
     let mut env = env();
+    env.group_id = group;
+    env.local_index = index;
     let set = u32::from(o.stage == relift_gpu_amdgpu::lower::Stage::Pixel);
     env.uniforms.insert((set, ABI_BINDING), abi_at);
     env.uniforms.insert((set, MEMORY_BINDING), mem_at);

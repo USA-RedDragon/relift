@@ -568,7 +568,7 @@ impl Tx {
     /// V_READFIRSTLANE_B32, V_READLANE_B32 and V_WRITELANE_B32, which run
     /// once for the wave.
     fn lane_access(&mut self, i: &Inst) -> Res<()> {
-        if !self.kat {
+        if !self.kat && self.waves.is_none() {
             return unsupported(i, "another lane's register in the graphics form");
         }
         let name = i.name();

@@ -70,10 +70,19 @@ pub enum Stage {
     Domain,
 }
 
+/// Wave32 local dimensions, enabled TGID axes and TIDIG_COMP_CNT (ISA §3).
+#[derive(Clone, Copy, Debug)]
+pub struct Workgroup {
+    pub threads: [u32; 3],
+    pub group_ids: u32,
+    pub thread_components: u32,
+}
+
 /// What a lowering needs besides the instructions.
 #[derive(Clone, Debug)]
 pub struct Options {
     pub stage: Stage,
+    pub workgroup: Option<Workgroup>,
     /// 32 or 64 lanes.
     pub wave64: bool,
     /// Emit the known-answer form: a compute entry point whose inputs and
@@ -99,6 +108,7 @@ impl Options {
     pub fn known_answer_compute() -> Options {
         Options {
             stage: Stage::Compute,
+            workgroup: None,
             wave64: false,
             known_answer: true,
             float_mode: 0xf0,
@@ -113,6 +123,23 @@ impl Options {
     /// The submitter must check those constraints against dispatch state.
     pub fn compute_one(user_sgprs: u32) -> Options {
         Self::graphics(Stage::Compute, user_sgprs, 0)
+    }
+
+    /// One invocation per RDNA wave, with register files private to that invocation.
+    pub fn compute_wave(
+        user_sgprs: u32,
+        threads: [u32; 3],
+        group_ids: u32,
+        thread_components: u32,
+    ) -> Options {
+        Options {
+            workgroup: Some(Workgroup {
+                threads,
+                group_ids,
+                thread_components,
+            }),
+            ..Self::compute_one(user_sgprs)
+        }
     }
 
     /// The graphics form of a wave32 vertex or pixel program with the

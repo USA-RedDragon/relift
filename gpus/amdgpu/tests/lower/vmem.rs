@@ -262,6 +262,63 @@ fn buffer_index_and_unmodelled_resources() {
     }
 }
 
+#[test]
+fn runtime_wave_rejects_unsupported_modes_and_shared_state() {
+    let mut o = relift_gpu_amdgpu::lower::Options::compute_wave(2, [51, 1, 1], 5, 0);
+    o.float_mode = 0;
+    for (words, why) in [
+        (vopc(136, v(2), 7), "denormals"),
+        (sopp(10, 0), "S_BARRIER"),
+        (vec![0xd8d80000, 0x01000000], "DS_READ_B32"),
+        (vec![0xdc304000, 0x017d0000], "SCRATCH_LOAD_DWORD"),
+        (vec![0x64140f02], "V_ADD_F16"),
+        (vec![0xd5640000, 0x02020902], "V_ADD_F64"),
+    ] {
+        let err = lower_with(&prog(&[words]), &o).expect_err(why);
+        assert!(err.to_string().contains(why), "{err}");
+    }
+    assert!(lower_with(&sopp(12, 0), &o).is_err());
+    assert!(lower_with(&prog(&[sopp(2, 1)]), &o).is_err());
+}
+
+#[test]
+fn runtime_wave_ids_and_tail_mask() {
+    let code = prog(&[
+        vop2(26, 3, int(2), 0),
+        vop2(37, 4, 2, 0),
+        sop1(3, 5, int(2)),
+        vop2(37, 4, 3, 4),
+        sop2(1, 5, 5, int(1)),
+        sopc(1, 5, int(0)),
+        sopp(5, -4),
+        global(28, 0, 3, 4, 0, 0),
+        sopp(12, 0),
+    ]);
+    let mut o = relift_gpu_amdgpu::lower::Options::compute_wave(2, [51, 1, 1], 5, 0);
+    o.float_mode = 0;
+    let inv = Invocation {
+        abi: [0; relift_gpu_amdgpu::lower::ABI_WORDS as usize],
+        mem: vec![u32::MAX; 64],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    for wave in 0..2 {
+        let r = run_invocation(&code, &o, &inv, [5, 7, 11], wave);
+        assert_eq!(r.abi[relift_gpu_amdgpu::lower::ABI_FAULT as usize], 0);
+        for (id, word) in (0..64).zip(r.mem) {
+            let active = id / 32 == wave && id < 51;
+            assert_eq!(word, if active { id + 5 + 2 * 11 } else { u32::MAX });
+        }
+    }
+    let float = prog(&[vop2(3, 1, v(0), 0)]);
+    assert!(
+        lower_with(&float, &o)
+            .unwrap_err()
+            .to_string()
+            .contains("denormals")
+    );
+}
+
 /// A small kernel: each lane loads two dwords, adds them, and stores the
 /// sum, skipping the work with S_CBRANCH_EXECZ when no lane is on.
 #[test]

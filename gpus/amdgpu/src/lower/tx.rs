@@ -77,6 +77,8 @@ pub(super) struct Tx {
     inits: Vec<(u32, u32)>,
     lane_var: Option<u32>,
     pub ieee: bool,
+    pub waves: Option<u32>,
+    lane_array: Option<u32>,
     /// The graphics form's registers: scalar by operand code (SCC at
     /// [`KAT_SCC`]'s code), vector by number.
     sregs: BTreeMap<u32, u32>,
@@ -166,6 +168,8 @@ impl Tx {
             inits: Vec::new(),
             lane_var: None,
             ieee: o.ieee,
+            waves: None,
+            lane_array: None,
             sregs: BTreeMap::new(),
             vregs: BTreeMap::new(),
             interface,
@@ -499,11 +503,39 @@ impl Tx {
         self.opk(op::I_ADD, lane, KAT_VGPR + 32 * n)
     }
 
+    fn lane_ptr(&mut self, n: u32, lane: u32) -> u32 {
+        let var = if let Some(&v) = self.vregs.get(&n) {
+            v
+        } else {
+            let ty = if let Some(a) = self.lane_array {
+                a
+            } else {
+                let a = self.m.id();
+                let len = self.cu(32);
+                inst(&mut self.m.types, op::TYPE_ARRAY, &[a, self.u32t, len]);
+                self.lane_array = Some(a);
+                a
+            };
+            let pt = self.m.t_ptr(STORAGE_FUNCTION, ty);
+            let v = self.m.id();
+            inst(&mut self.prologue, op::VARIABLE, &[pt, v, STORAGE_FUNCTION]);
+            let zero = self.m.c_null(ty);
+            self.inits.push((v, zero));
+            self.vregs.insert(n, v);
+            v
+        };
+        let pt = self.m.t_ptr(STORAGE_FUNCTION, self.u32t);
+        self.m.emit(op::ACCESS_CHAIN, pt, &[var, lane])
+    }
+
     /// `v[n]` of `lane`; in the graphics form `lane` is the invocation's.
     pub fn vreg(&mut self, n: u32, lane: u32) -> u32 {
         if self.kat {
             let i = self.vindex(n, lane);
             self.load_at(i)
+        } else if self.waves.is_some() {
+            let p = self.lane_ptr(n, lane);
+            self.ld(p)
         } else {
             let v = self.reg_var(false, n);
             self.ld(v)
@@ -514,6 +546,9 @@ impl Tx {
         if self.kat {
             let i = self.vindex(n, lane);
             self.store_at(i, v);
+        } else if self.waves.is_some() {
+            let p = self.lane_ptr(n, lane);
+            self.st(p, v);
         } else {
             let r = self.reg_var(false, n);
             self.st(r, v);
@@ -536,7 +571,7 @@ impl Tx {
     /// first, giving it the lane number. In the graphics form the
     /// invocation is lane 0 of a one-lane wave.
     pub fn lanes<F: FnOnce(&mut Tx, u32) -> Res<()>>(&mut self, exec: u32, body: F) -> Res<()> {
-        if !self.kat {
+        if !self.kat && self.waves.is_none() {
             let b = self.opk(op::BITWISE_AND, exec, 1);
             let on = self.nz(b);
             let zero = self.cu(0);
@@ -799,7 +834,7 @@ impl Tx {
             MODEL_GL_COMPUTE => inst(
                 &mut self.m.modes,
                 op::EXECUTION_MODE,
-                &[main, MODE_LOCAL_SIZE, 1, 1, 1],
+                &[main, MODE_LOCAL_SIZE, self.waves.unwrap_or(1), 1, 1],
             ),
             MODEL_FRAGMENT => {
                 inst(
@@ -823,6 +858,50 @@ impl Tx {
             }
         }
         self.m.finish()
+    }
+
+    /// WorkgroupId and LocalInvocationIndex address a group and a wave,
+    /// respectively. RDNA local IDs increment X first, then Y and Z.
+    fn wave_inputs(&mut self, g: super::Workgroup, users: u32) -> Res<()> {
+        let bad = || LowerError::Unsupported("gfx10_3: invalid wave32 workgroup state".into());
+        let count = g
+            .threads
+            .into_iter()
+            .try_fold(1u32, u32::checked_mul)
+            .ok_or_else(bad)?;
+        if count == 0 || count > 1024 || g.group_ids > 7 || g.thread_components > 2 || users > 16 {
+            return Err(bad());
+        }
+        self.waves = Some(count.div_ceil(32));
+        if g.group_ids != 0 {
+            let ty = self.m.t_vec(self.u32t, 3);
+            let var = self.io_var(STORAGE_INPUT, ty, None, Some(26));
+            let id = self.m.emit(op::LOAD, ty, &[var]);
+            let mut dst = users;
+            for axis in 0..3 {
+                if g.group_ids & (1 << axis) != 0 {
+                    let x = self.m.emit(op::COMPOSITE_EXTRACT, self.u32t, &[id, axis]);
+                    self.set_sreg(dst, x);
+                    dst += 1;
+                }
+            }
+        }
+        let index = self.io_var(STORAGE_INPUT, self.u32t, None, Some(29));
+        let wave = self.ld(index);
+        let base = self.opk(op::I_MUL, wave, 32);
+        let last = self.testk(op::I_EQUAL, wave, (count - 1) / 32);
+        let mask = self.selk(last, u32::MAX >> ((32 - count % 32) % 32), u32::MAX);
+        self.set_sreg(EXEC_LO, mask);
+        self.lanes(mask, |t, lane| {
+            let mut linear = t.op(op::I_ADD, base, lane);
+            for axis in 0..=g.thread_components {
+                let dim = g.threads[axis as usize];
+                let id = t.opk(op::U_MOD, linear, dim);
+                t.set_vreg(axis, lane, id);
+                linear = t.opk(op::U_DIV, linear, dim);
+            }
+            Ok(())
+        })
     }
 
     /// The graphics form's starting state: user SGPRs from the ABI
@@ -856,6 +935,9 @@ impl Tx {
             }
             Stage::Pixel => self.pixel_inputs(o.ps_input_addr),
             Stage::Compute => {
+                if let Some(g) = o.workgroup {
+                    return self.wave_inputs(g, o.user_sgprs);
+                }
                 let zero = self.cu(0);
                 self.set_vreg(0, zero, zero);
                 Ok(())
@@ -906,7 +988,24 @@ fn target(p: &[Inst], starts: &[usize], len: usize, k: usize) -> Res<usize> {
 
 pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     let form = |why: &str| Err(LowerError::Unsupported(why.to_string()));
-    if !o.known_answer && o.stage == Stage::Compute {
+    if o.workgroup.is_some() && (o.known_answer || o.stage != Stage::Compute) {
+        return form("gfx10_3: workgroup requires runtime compute");
+    }
+    if o.workgroup.is_some() {
+        if p.last().map(Inst::name) != Some("S_ENDPGM") {
+            return form("gfx10_3: wave32 compute requires a final S_ENDPGM");
+        }
+        for i in p {
+            if i.name() == "S_CODE_END"
+                || i.name().contains("_F64")
+                || i.name().contains("_F16")
+                || i.name().starts_with("V_PK_")
+            {
+                return unsupported(i, "wave32 compute");
+            }
+        }
+    }
+    if !o.known_answer && o.stage == Stage::Compute && o.workgroup.is_none() {
         if o.user_sgprs > 16 || p.last().map(Inst::name) != Some("S_ENDPGM") {
             return form(
                 "gfx10_3: expected a terminated single-work-item kernel with at most 16 user SGPRs",
@@ -942,33 +1041,17 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     if o.wave64 {
         return form("gfx10_3: only wave32");
     }
-    let bitwise_compute = !o.known_answer
-        && o.stage == Stage::Compute
-        && p.iter().all(|i| {
-            matches!(
-                i.name(),
-                "V_MOV_B32"
-                    | "GLOBAL_STORE_DWORD"
-                    | "GLOBAL_LOAD_DWORD"
-                    | "BUFFER_LOAD_DWORD"
-                    | "BUFFER_STORE_DWORD"
-                    | "S_WAITCNT"
-                    | "S_ENDPGM"
-                    | "S_BRANCH"
-                    | "S_CBRANCH_EXECZ"
-                    | "S_CBRANCH_EXECNZ"
-            )
-        });
-    if !bitwise_compute && (o.float_mode & 3 != 0 || (o.float_mode >> 4) & 3 != 3) {
-        return form("gfx10_3: only round to nearest even with single-precision denormals kept");
-    }
     let (starts, len) = layout(p);
     let mut leader = vec![false; p.len() + 1];
     leader[0] = true;
     for (k, i) in p.iter().enumerate() {
         let name = i.name();
         if is_branch(name) {
-            leader[target(p, &starts, len, k)?] = true;
+            let to = target(p, &starts, len, k)?;
+            if o.workgroup.is_some() && to == p.len() {
+                return unsupported(i, "branch past end of wave32 compute");
+            }
+            leader[to] = true;
         }
         if ends_block(name) {
             leader[k + 1] = true;
@@ -1094,5 +1177,13 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
                     | "S_ENDPGM"
             )
         });
+    let float_ops = p.iter().any(|i| {
+        i.name().contains("_F32") || i.op().operands.iter().any(|arg| arg.format == "NUM_F32")
+    });
+    if (float_ops || (t.m.has_f32() && !bitwise_exports))
+        && (o.float_mode & 3 != 0 || (o.float_mode >> 4) & 3 != 3)
+    {
+        return form("gfx10_3: only round to nearest even with single-precision denormals kept");
+    }
     Ok(t.finish(main, splice_at, bitwise_exports))
 }
