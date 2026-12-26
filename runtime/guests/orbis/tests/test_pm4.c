@@ -274,6 +274,57 @@ TEST(pm4_gfx10_direct_draws_decode_input_assembly)
     rl_orbis_pm4_free(p);
 }
 
+TEST(pm4_gfx10_raster_state_at_draw)
+{
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(p != NULL);
+    uint32_t words[] = {
+        hdr(RL_PM4_SET_CONTEXT_REG, 4), 0x204, 1u << 19, 6, 0x3F,
+        hdr(RL_PM4_SET_CONTEXT_REG, 7), 0x10F, 0x42000000, 0x42000000, 0xC1800000, 0x41800000, 0x3F000000, 0x3E800000,
+        hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x0C, 0, 0x00200040,
+        hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x81, 0x80010002, 0x001C003A,
+        hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x90, 0x80030001, 0x0020003F,
+        hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x94, 0x80000006, 0x001F0030,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x292, 2,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+    };
+    memcpy(g_mem, words, sizeof words);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    const rl_orbis_raster *r = &s.draw.raster;
+    CHECK(r->cull_back && !r->cull_front && r->clockwise && r->dx_clip && r->viewport_enabled);
+    CHECK(r->x == 0 && r->width == 64 && r->y == 32 && r->height == -32);
+    CHECK(r->min_depth == 0.25f && r->max_depth == 0.75f);
+    CHECK_EQ(r->left, 6);
+    CHECK_EQ(r->top, 3);
+    CHECK_EQ(r->right, 48);
+    CHECK_EQ(r->bottom, 28);
+    g_mem[3] |= 1u << 19;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(strstr(p->error, "PROVOKING_VTX_LAST") != NULL);
+    g_mem[3] = 6;
+    g_mem[7] = 0x7FC00000;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(strstr(p->error, "VPORT_XSCALE") != NULL);
+    CHECK_EQ(s.draws, 1);
+    g_mem[2] = 0;
+    g_mem[8] = 0x7F7FFFFF;
+    g_mem[7] = 0x7F7FFFFF;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(strstr(p->error, "transform overflow") != NULL);
+    g_mem[7] = words[7];
+    g_mem[8] = words[8];
+    g_mem[sizeof words / 4 - 4] = 0;
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(!r->dx_clip && r->min_depth == -0.25f && r->max_depth == 0.75f);
+    CHECK_EQ(r->left, 2);
+    CHECK_EQ(r->right, 58);
+    g_mem[2] = 1u << 16;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(strstr(p->error, "CLIP_DISABLE") != NULL);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_draws_and_dispatches_reach_the_callbacks_with_the_registers)
 {
     memset(g_mem, 0, sizeof g_mem);

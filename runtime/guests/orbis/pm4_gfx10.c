@@ -20,6 +20,8 @@
 #include "pm4.h"
 
 #include <inttypes.h>
+#include <math.h>
+#include <string.h>
 
 enum {
     RELEASE_MEM = 0x49,
@@ -131,6 +133,91 @@ static bool uconfig(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     return true;
 }
 
+/** @brief Invert the viewport transform documented by Mesa RADV's
+ * radv_get_viewport_xform. Reject nonfinite inputs and derived bounds. */
+static bool viewport(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r)
+{
+    uint32_t vte = rl_orbis_pm4_reg(p, 0xA206);
+    if (!vte)
+        return true;
+    if ((vte & ~0x400u) != 0x3F)
+        return rl_orbis_pm4_fail(p, k, "unsupported PA_CL_VTE_CNTL %#x", vte);
+    r->viewport_enabled = true;
+    r->w0_format = (vte & 0x400) != 0;
+    static const char *const field[] = { "XSCALE", "XOFFSET", "YSCALE", "YOFFSET", "ZSCALE", "ZOFFSET" };
+    float v[6];
+    for (unsigned i = 0; i < 6; i++) {
+        uint32_t bits = rl_orbis_pm4_reg(p, 0xA10F + i);
+        memcpy(&v[i], &bits, sizeof bits);
+        if (!isfinite(v[i]))
+            return rl_orbis_pm4_fail(p, k, "nonfinite PA_CL_VPORT_%s", field[i]);
+    }
+    r->x = v[1] - v[0];
+    r->y = v[3] - v[2];
+    r->width = v[0] * 2;
+    r->height = v[2] * 2;
+    r->min_depth = r->dx_clip ? v[5] : v[5] - v[4];
+    r->max_depth = v[5] + v[4];
+    if (!isfinite(r->x) || !isfinite(r->y) || !isfinite(r->width) || !isfinite(r->height) ||
+        !isfinite(r->min_depth) || !isfinite(r->max_depth))
+        return rl_orbis_pm4_fail(p, k, "PA_CL_VPORT transform overflow");
+    return true;
+}
+
+static bool scissor(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r)
+{
+    uint32_t mode = rl_orbis_pm4_reg(p, 0xA292);
+    if (mode & ~2u)
+        return rl_orbis_pm4_fail(p, k, "unsupported PA_SC_MODE_CNTL_0 %#x", mode);
+    if (rl_orbis_pm4_reg(p, 0xA080))
+        return rl_orbis_pm4_fail(p, k, "unsupported PA_SC_WINDOW_OFFSET");
+    const uint32_t regs[] = { 0xA00C, 0xA081, 0xA090, 0xA094 };
+    const char *const names[] = { "SCREEN", "WINDOW", "GENERIC", "VPORT" };
+    r->right = r->bottom = UINT32_MAX;
+    for (unsigned i = 0; i < (mode & 2 ? 4u : 3u); i++) {
+        uint32_t tl = rl_orbis_pm4_reg(p, regs[i]), br = rl_orbis_pm4_reg(p, regs[i] + 1);
+        if ((tl & (i ? 0x8000u : 0x80008000u)) || (br & 0x80008000u))
+            return rl_orbis_pm4_fail(p, k, "unsupported PA_SC_%s_SCISSOR coordinates", names[i]);
+        uint32_t x = tl & 0x7FFF, y = (tl >> 16) & 0x7FFF;
+        uint32_t end_x = br & 0x7FFF, end_y = br >> 16;
+        if (x > r->left)
+            r->left = x;
+        if (y > r->top)
+            r->top = y;
+        if (end_x < r->right)
+            r->right = end_x;
+        if (end_y < r->bottom)
+            r->bottom = end_y;
+    }
+    if (r->left > r->right)
+        r->right = r->left;
+    if (r->top > r->bottom)
+        r->bottom = r->top;
+    return true;
+}
+
+static bool raster(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r)
+{
+    uint32_t mode = rl_orbis_pm4_reg(p, 0xA205), clip = rl_orbis_pm4_reg(p, 0xA204);
+    if (mode & (1u << 19))
+        return rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.PROVOKING_VTX_LAST");
+    if (mode & ~0x7E7u) {
+        const char *field = mode & 0x18 ? "POLY_MODE" : mode & 0x3800 ? "POLY_OFFSET" : mode & 0x10000 ? "VTX_WINDOW_OFFSET_ENABLE" :
+                            mode & 0x100000 ? "PERSP_CORR_DIS" : mode & 0x200000 ? "MULTI_PRIM_IB_ENA" : "other";
+        return rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.%s %#x", field, mode);
+    }
+    if (clip & ~(1u << 19)) {
+        const char *field = clip & 0x3F ? "UCP_ENA" : clip & 0x10000 ? "CLIP_DISABLE" : clip & 0x400000 ? "DX_RASTERIZATION_KILL" :
+                            clip & 0x1000000 ? "DX_LINEAR_ATTR_CLIP_ENA" : clip & 0xC000000 ? "ZCLIP_DISABLE" : "other";
+        return rl_orbis_pm4_fail(p, k, "unsupported PA_CL_CLIP_CNTL.%s %#x", field, clip);
+    }
+    r->cull_front = (mode & 1) != 0;
+    r->cull_back = (mode & 2) != 0;
+    r->clockwise = (mode & 4) != 0;
+    r->dx_clip = (clip & (1u << 19)) != 0;
+    return viewport(p, k, r) && scissor(p, k, r);
+}
+
 /** @brief Mesa gfx103.json VGT_DI_PRIM_TYPE and VGT_INDEX_TYPE_MODE.
  * Check the entire DMA span before the consumer can touch guest memory. */
 static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d)
@@ -138,6 +225,8 @@ static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orb
     uint32_t primitive = rl_orbis_pm4_reg(p, 0xC242);
     if (primitive > RL_ORBIS_PRIM_TRIANGLE_STRIP)
         return rl_orbis_pm4_fail(p, k, "unsupported VGT_PRIMITIVE_TYPE %#x", primitive);
+    if (!raster(p, k, &d->raster))
+        return false;
     d->primitive = (rl_orbis_primitive)primitive;
     d->instances = rl_orbis_pm4_reg(p, 0xC24D);
     if (d->opcode == RL_PM4_DRAW_INDEX_AUTO) {

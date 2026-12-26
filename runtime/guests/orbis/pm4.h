@@ -88,6 +88,13 @@ typedef enum rl_orbis_primitive {
     RL_ORBIS_PRIM_TRIANGLE_STRIP,
 } rl_orbis_primitive;
 
+/** @brief Single GFX10 viewport and intersected, half-open scissor. */
+typedef struct rl_orbis_raster {
+    bool cull_front, cull_back, clockwise, dx_clip, viewport_enabled, w0_format;
+    float x, y, width, height, min_depth, max_depth;
+    uint32_t left, top, right, bottom;
+} rl_orbis_raster;
+
 /** @brief A draw as the callbacks see it. */
 typedef struct rl_orbis_pm4_draw {
     /** @brief The packet's guest address and opcode. */
@@ -102,6 +109,7 @@ typedef struct rl_orbis_pm4_draw {
     /** @brief GFX10 input assembly at this packet. Zero index stride means auto indices. */
     rl_orbis_primitive primitive;
     uint32_t instances, index_stride;
+    rl_orbis_raster raster;
 } rl_orbis_pm4_draw;
 
 /** @brief A compute dispatch as the callbacks see it. */
