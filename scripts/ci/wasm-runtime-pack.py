@@ -48,6 +48,14 @@ GUESTS = {
                     'guests/gba/run/cpu.c', 'host/wasm/gba.c'],
         'globs': ['guests/gba/*.c', 'guests/gba/ppu/*.c', 'guests/gba/bios/*.c'],
     },
+    'sms': {
+        **CONSOLE,
+        'include': ['core', 'core/include', 'cpus/z80', 'cpus/z80/include',
+                    'guests/sms', 'guests/sms/run', 'guests/sms/run/include', 'third_party/emu2149'],
+        'sources': [*CONSOLE_SOURCES, 'cpus/z80/z80.c', 'third_party/emu2149/emu2149.c',
+                    'guests/sms/run/pad.c', 'guests/sms/run/run.c', 'host/wasm/sms.c'],
+        'globs': ['guests/sms/*.c'],
+    },
     'n64': {
         **CONSOLE,
         'include': ['core', 'core/include', 'cpus/mips', 'cpus/mips/include',

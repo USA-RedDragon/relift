@@ -5,7 +5,7 @@
 #   release-components.sh runtime TAG DIR       writes DIR/runtime-<guest>[-<target>].tar.zst (guest is in TAG)
 #   release-components.sh runtime-wasm TAG DIR  adds DIR/runtime-<guest>-wasm32.tar.zst: the runtime precompiled
 #                                               for the browser (Linux library is header-only;
-#                                               GB/GBA/N64/NDS need Zig, GB also needs the wasm32-wasip1 Rust target)
+#                                               GB/GBA/N64/NDS/SMS need Zig, GB also needs the wasm32-wasip1 Rust target)
 # Both write DIR/manifest.json (every asset's size and sha256, the ABI) and
 # DIR/SHA256SUMS, then check them against the files.
 set -euo pipefail
@@ -156,7 +156,7 @@ case $mode in
         "$strip" --strip-debug "$devices"
         python3 -I "$root/scripts/ci/check_wasm_archive.py" "$devices"
         ;;
-      gba|n64|nds) devices=- ;;
+      gba|n64|nds|sms) devices=- ;;
       linux) pack_guest=library; devices=- ;;
       *) echo "no wasm32 runtime pack for $guest yet" >&2; exit 1 ;;
     esac

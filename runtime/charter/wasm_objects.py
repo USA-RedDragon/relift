@@ -22,6 +22,7 @@ INCLUDES = {
     "n64.c": ("cpus/mips", "cpus/mips/include", "cpus/rsp", "cpus/rsp/include",
               "guests/n64", "guests/n64/run", "guests/n64/run/include"),
     "nds.c": ("cpus/arm32", "cpus/arm32/include", "guests/nds", "guests/nds/run", "guests/nds/run/include"),
+    "sms.c": ("cpus/z80", "cpus/z80/include", "guests/sms", "guests/sms/run", "guests/sms/run/include", "third_party/emu2149"),
     "linux.c": ("cpus/x64/include",),
 }
 FUNCTION = re.compile(r"([0-9a-f]+)\s+([lg])\s+F CODE\s+([0-9a-f]+)\s+(?:\.hidden\s+)?(\S+)")

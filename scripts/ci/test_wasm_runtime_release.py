@@ -224,12 +224,14 @@ echo devices > "$lib/librelift_gb_devices.a"
     def test_n64_matches_cli_without_cargo(self):
         self.check_console('n64')
 
+    def test_sms_matches_cli_without_cargo(self):
+        self.check_console('sms')
+
     def check_console(self, guest):
-        cli = (ROOT / f'relift/src/{guest}.rs').read_text()
+        cli = (ROOT / f'guests/{guest}/stage/src/lib.rs').read_text()
         wasm = (ROOT / 'relift/src/wasm_c.rs').read_text()
         plan = cli.split('const WASI_RUNTIME:', 1)[1].split('};', 1)[0]
-        compile_wasi = cli.split('fn compile_wasi(', 1)[1].split('host: crate::wasm_c::Host::Console,', 1)[1]
-        self.assertIn('runtime: &WASI_RUNTIME,', compile_wasi.split('}', 1)[0])
+        self.assertIn('tk.compile_wasi((&out, &files, &prog), WasiHost::Console, &WASI_RUNTIME)', cli)
         console = wasm.split('Host::Console => {', 1)[1].split('Host::Jspi =>', 1)[0]
         self.assertIn('inputs.extend(browser_shared(runtime));', console)
         flags = cli_array(console, 'cc.args([')
@@ -260,10 +262,10 @@ echo devices > "$lib/librelift_gb_devices.a"
                           for c in commands], sources)
 
     def test_nds_matches_cli_without_cargo(self):
-        nds = (ROOT / 'relift/src/nds.rs').read_text()
+        nds = (ROOT / 'guests/nds/stage/src/lib.rs').read_text()
         wasm = (ROOT / 'relift/src/wasm_c.rs').read_text()
         roster = 'host/wasm/nds-sources.txt'
-        self.assertIn(f'include_str!("../../runtime/{roster}")', nds)
+        self.assertIn(f'include_str!("../../../../runtime/{roster}")', nds)
         sources = (ROOT / 'runtime' / roster).read_text().splitlines()
         for pattern in cli_array(nds, 'globs: &['):
             for path in sorted((ROOT / 'runtime').glob(pattern)):
@@ -280,7 +282,7 @@ echo devices > "$lib/librelift_gb_devices.a"
         self.check_debug_paths()
         self.assertNotIn('devices', pack)
         self.assertEqual(pack['link_libs'], ['wasi-emulated-getpid'])
-        self.assertIn('host: crate::wasm_c::Host::Jspi', nds)
+        self.assertIn('tk.compile_wasi((&out, &files, &prog), WasiHost::Jspi, &WASI_RUNTIME)', nds)
         defines = [f for f in cli_array(wasm, 'Host::Jspi => cc.args([') if f.startswith('-D')]
         self.assertEqual(pack['defines'], defines)
         self.assertEqual(pack['include_dirs'], cli_array(nds, 'rt_inc: &['))

@@ -4851,6 +4851,7 @@ version = "0.0.0"
 dependencies = [
  "relift-cache",
  "relift-emit",
+ "relift-info",
  "relift-input",
  "relift-proc",
  "relift-progress",

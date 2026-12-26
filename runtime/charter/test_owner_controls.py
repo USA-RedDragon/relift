@@ -217,7 +217,7 @@ int guest_query(int n) { return rl_audio_outputs(n); }
     yield '04', 'wrong-input-count', run, {run: read(run).replace(
         'fread(image, 1, len, f)', 'fread(image, 1, 1, f)')}, True
     yield '04', 'one-byte-save', run, {run: read(run).replace(
-        'rl_file_save_write(save, G.m.cart_ram, save_len)', 'rl_file_save_write(save, G.m.cart_ram, 1)')}, True
+        'rl_file_save_write(save, m->cart_ram, len)', 'rl_file_save_write(save, m->cart_ram, 1)')}, True
     decoder = 'guests/gc/inspect_decode.c'
     publisher = 'guests/gc/inspect_publish.c'
     decode = """

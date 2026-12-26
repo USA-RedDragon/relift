@@ -2923,10 +2923,11 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-sms-stage",
-        why: "the Master System stage of the command: import, build and run of a Sega 8-bit, ColecoVision or MSX1 cartridge with its BIOS over the stage contract, the guest, its discovery and its format, with the emitter's prelude and the self-description's JSON",
+        why: "the Master System stage of the command: import, native and WASI builds and run of a Sega 8-bit, ColecoVision or MSX1 cartridge with its BIOS over the stage contract, the guest, its discovery and its format, with the emitter's prelude, ROM patch identity and the self-description's JSON",
         normal: &[
             "relift-cache",
             "relift-emit",
+            "relift-info",
             "relift-input",
             "relift-proc",
             "relift-progress",
@@ -4598,7 +4599,7 @@ const GUEST_WORD_CEILINGS: &[(&str, usize)] = &[
     ("push.rs", 15),
     ("report.rs", 45),
     ("resources.rs", 11),
-    ("runtime_include_tests.rs", 29),
+    ("runtime_include_tests.rs", 23),
     ("runtime_link.rs", 15),
     ("runtime_pack.rs", 1),
     ("settings.rs", 2),

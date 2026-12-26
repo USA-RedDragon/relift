@@ -27,7 +27,7 @@ COMPONENT = 'launcher-web'
 NOTICE = release_manifest.CLI_NOTICE
 TARGET = 'wasm32-wasip1'
 RUNTIMES = {'gb': 'runtime', 'gba': 'runtime-gba', 'n64': 'runtime-n64', 'nds': 'runtime-nds',
-            'linux': 'runtime-library'}
+            'linux': 'runtime-library', 'sms': 'runtime-sms'}
 PACKS = {**RUNTIMES, 'toolchain': 'toolchain'}
 REQUIRED = (*stage.ASSETS, 'index.html', 'sw.js', 'pkg/relift-launcher.js', 'pkg/relift-launcher_bg.wasm',
             'packs/relift.wasm', f'packs/{NOTICE}', *(f'packs/{p}/manifest.json' for p in PACKS.values()),
@@ -58,7 +58,7 @@ def tag_version(tag, prefix):
 
 def selections(tags):
     if set(tags) != {'cli', *PACKS}:
-        raise ValueError('select one tag each for CLI, GB, GBA, N64, NDS, Linux and LLVM toolchain')
+        raise ValueError('select one tag each for CLI, GB, GBA, N64, NDS, SMS, Linux and LLVM toolchain')
     cli = tag_version(tags['cli'], 'cli-wasi')
     result = {'cli': Selection(tags['cli'], cli, 'cli-wasi', 'relift-wasm32-wasip1.wasm')}
     for guest in RUNTIMES:
@@ -270,7 +270,7 @@ def stage_site(site, pkg, tag, tags, pin, fetch=download):
         inputs = fetch_inputs(Path(work), tags, pin, fetch)
         stage.stage(SimpleNamespace(site=site, pkg=pkg, cli=inputs['cli'], runtime_gb=inputs['gb'],
                                     runtime_gba=inputs['gba'], runtime_n64=inputs['n64'],
-                                    runtime_nds=inputs['nds'], runtime_library=inputs['linux'],
+                                    runtime_nds=inputs['nds'], runtime_sms=inputs['sms'], runtime_library=inputs['linux'],
                                     toolchain=inputs['toolchain']))
         stage.copy(inputs['notice'], site / 'packs' / NOTICE)
     seal(site, tag, tags)

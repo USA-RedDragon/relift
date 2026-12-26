@@ -23,6 +23,10 @@ on:
         description: Published runtime-nds-v tag
         required: true
         type: string
+      sms_tag:
+        description: Published runtime-sms-v tag
+        required: true
+        type: string
       linux_tag:
         description: Published runtime-linux-v tag with Library headers
         required: true
@@ -104,6 +108,7 @@ jobs:
           GBA_TAG: ${{ inputs.gba_tag }}
           N64_TAG: ${{ inputs.n64_tag }}
           NDS_TAG: ${{ inputs.nds_tag }}
+          SMS_TAG: ${{ inputs.sms_tag }}
           LINUX_TAG: ${{ inputs.linux_tag }}
           TOOLCHAIN_TAG: ${{ inputs.toolchain_tag }}
           TMPDIR: ${{ runner.temp }}
@@ -111,7 +116,7 @@ jobs:
           python3 -B launcher/web/release.py stage "$GITHUB_REF_NAME" "$RUNNER_TEMP/browser-site" \
             --pkg "$RUNNER_TEMP/browser-pkg" --cli-tag "$CLI_TAG" --gb-tag "$GB_TAG" \
             --gba-tag "$GBA_TAG" --n64-tag "$N64_TAG" \
-            --nds-tag "$NDS_TAG" --linux-tag "$LINUX_TAG" --toolchain-tag "$TOOLCHAIN_TAG"
+            --nds-tag "$NDS_TAG" --sms-tag "$SMS_TAG" --linux-tag "$LINUX_TAG" --toolchain-tag "$TOOLCHAIN_TAG"
       - name: Scan both the staged payloads and their metadata before upload
         run: |
           python3 -B launcher/web/check_paths.py "$RUNNER_TEMP/browser-site"

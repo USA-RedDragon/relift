@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 TAG = 'launcher-web-v3.2.1'
 TAGS = {'cli': 'cli-wasi-v4.3.2', 'gb': 'runtime-gb-v2.1.0', 'nds': 'runtime-nds-v2.1.1',
-        'gba': 'runtime-gba-v3.0.0', 'n64': 'runtime-n64-v3.1.0',
+        'gba': 'runtime-gba-v3.0.0', 'n64': 'runtime-n64-v3.1.0', 'sms': 'runtime-sms-v3.3.0',
         'linux': 'runtime-linux-v8.1.0', 'toolchain': 'toolchain-llvm-wasm-v1.0.1'}
 
 
@@ -96,7 +96,7 @@ class BrowserRelease(unittest.TestCase):
         inputs = release.fetch_inputs(self.fetch_dir, TAGS, self.pin, self.fetch)
         self.assertEqual(inputs['cli'].read_bytes(), b'\0asm\1\0\0\0')
         self.assertEqual(inputs['notice'].read_text(), 'Fixture license\n')
-        for name in ('gb', 'gba', 'n64', 'nds', 'linux', 'toolchain'):
+        for name in ('gb', 'gba', 'n64', 'nds', 'sms', 'linux', 'toolchain'):
             self.assertTrue((inputs[name] / 'manifest.json').is_file())
         for guest in ('gba', 'n64'):
             self.assertIn(f'packs/runtime-{guest}/manifest.json', release.REQUIRED)

@@ -83,6 +83,8 @@ typedef struct smsrun {
     bool done;
     uint16_t done_pc;
     bool stop;
+    bool save_fresh;
+    const char *save;
     rl_sms_frame_hook *hook;
     void *user;
     rl_sms_stats st;
@@ -835,6 +837,22 @@ int rl_sms_run(const rl_sms_program *p, const uint32_t *inputs, size_t input_cou
     return sms_run_saved(p, inputs, input_count, hook, user, NULL, NULL);
 }
 
+void sms_battery_flush(sms *m)
+{
+    const char *save = G.save;
+    const size_t len = battery_size(m);
+    if (!save || !len || !m->cart_ram_dirty)
+        return;
+    rl_file_save_result result = G.save_fresh ? rl_file_save_write_exclusive(save, m->cart_ram, len) :
+        rl_file_save_write(save, m->cart_ram, len);
+    if (!rl_file_save_complete(result)) {
+        rl_log(RL_LOG_WARN, "sms", "could not write the save %s", save);
+        return;
+    }
+    G.save_fresh = false;
+    m->cart_ram_dirty = false;
+}
+
 int sms_run_saved(const rl_sms_program *p, const uint32_t *inputs, size_t input_count, rl_sms_frame_hook *hook,
                   void *user, const char *save, const char *legacy_save)
 {
@@ -926,17 +944,17 @@ int sms_run_saved(const rl_sms_program *p, const uint32_t *inputs, size_t input_
     G.c = c;
     c->sp = sms_system_tms(p->system) ? 0xFFFFu : 0xFFFDu;
     c->time.budget = 0;
+    G.save = save;
     const size_t save_len = battery_size(&G.m);
-    bool gg_save_was_missing = false;
     if (save && save_len) {
         battery_mount_result mount = battery_mount(&G.m, save, save_len);
         /* A Game Gear session starting without its own image must never clobber
          * one published during play, whether or not we could read a legacy save. */
-        gg_save_was_missing = p->system == SMS_SYSTEM_GG && mount == BATTERY_MISSING;
+        G.save_fresh = p->system == SMS_SYSTEM_GG && mount == BATTERY_MISSING;
         if (mount == BATTERY_REJECTED) {
             rl_log(RL_LOG_WARN, "sms", "could not load the save %s; leaving it untouched", save);
-            save = NULL;
-        } else if (gg_save_was_missing && legacy_save &&
+            G.save = NULL;
+        } else if (G.save_fresh && legacy_save &&
                    battery_mount(&G.m, legacy_save, save_len) == BATTERY_LOADED) {
             /* A raw legacy file proves only product code and size, not which system wrote it. */
             rl_log(RL_LOG_INFO, "sms", "loaded legacy save %s read-only; new saves go to %s", legacy_save, save);
@@ -972,12 +990,7 @@ int sms_run_saved(const rl_sms_program *p, const uint32_t *inputs, size_t input_
     }
     rl_pending *pend = &rl_common(c)->pend;
     int code = pend->kind == RL_PEND_EXIT_PROCESS ? (int)pend->code : 1;
-    if (save && save_len && G.m.cart_ram_dirty) {
-        rl_file_save_result result = gg_save_was_missing ? rl_file_save_write_exclusive(save, G.m.cart_ram, save_len) :
-            rl_file_save_write(save, G.m.cart_ram, save_len);
-        if (!rl_file_save_complete(result))
-            rl_log(RL_LOG_WARN, "sms", "could not write the save %s", save);
-    }
+    sms_battery_flush(&G.m);
     release();
     return G.stop ? 0 : code;
 

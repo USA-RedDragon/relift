@@ -52,7 +52,8 @@ jobs:
       - name: Install pinned Zig for browser runtimes
         if: >-
           startsWith(env.TAG, 'runtime-gb-v') || startsWith(env.TAG, 'runtime-gba-v') ||
-          startsWith(env.TAG, 'runtime-n64-v') || startsWith(env.TAG, 'runtime-nds-v')
+          startsWith(env.TAG, 'runtime-n64-v') || startsWith(env.TAG, 'runtime-nds-v') ||
+          startsWith(env.TAG, 'runtime-sms-v')
         uses: ./.github/actions/install-zig
       - name: Add the runtime targets for GB devices
         if: startsWith(env.TAG, 'runtime-gb-v')
@@ -69,7 +70,7 @@ jobs:
         run: |
           scripts/ci/release-components.sh runtime "$TAG" "$RUNNER_TEMP/dist"
           case "$TAG" in
-            runtime-gb-v*|runtime-gba-v*|runtime-n64-v*|runtime-nds-v*|runtime-linux-v*)
+            runtime-gb-v*|runtime-gba-v*|runtime-n64-v*|runtime-nds-v*|runtime-sms-v*|runtime-linux-v*)
               scripts/ci/release-components.sh runtime-wasm "$TAG" "$RUNNER_TEMP/dist"
               guest=${TAG#runtime-}
               guest=${guest%%-v*}

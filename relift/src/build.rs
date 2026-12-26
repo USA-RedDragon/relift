@@ -3463,7 +3463,7 @@ pub fn run_build(
                 guest.build_wasi(settings, mods, !dev, ui)?;
             }
             () => return Err(
-                "wasm32-wasip1 needs a Game Boy, Game Boy Advance, Nintendo DS or Nintendo 64 project, a static x86_64 Linux project or input.wasm"
+                "wasm32-wasip1 needs a Game Boy, Game Boy Advance, Nintendo DS, Nintendo 64 or Master System project, a static x86_64 Linux project or input.wasm"
                     .into(),
             ),
         }

@@ -244,7 +244,7 @@ def storage_use(owner, node, parents, bound, copies):
     parent = context(parents)
     if owner == ("guests/sms/run/run.c", "battery_mount"):
         return node["id"] in copies
-    if owner == ("guests/sms/run/run.c", "sms_run_saved"):
+    if owner == ("guests/sms/run/run.c", "sms_battery_flush"):
         return (
             callee(parent) in ("rl_file_save_write", "rl_file_save_write_exclusive")
             and uncast(parent["inner"][2]) is node
@@ -382,7 +382,10 @@ def check_ast(unit, ast, graph):
         bound, copies = None, set()
         if owner == (SMS, "cart_ram_write"):
             bound = const_result(decl, "cart_ram_offset")
-        elif owner == ("guests/sms/run/run.c", "sms_run_saved"):
+        elif owner in (
+            ("guests/sms/run/run.c", "sms_run_saved"),
+            ("guests/sms/run/run.c", "sms_battery_flush"),
+        ):
             bound = const_result(decl, "battery_size")
         elif owner == ("guests/sms/run/run.c", "battery_mount"):
             copies = image_copies(decl, fields)

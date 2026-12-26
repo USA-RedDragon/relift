@@ -339,7 +339,7 @@ async function build({ id, rom, projectFiles, projectKind = 'game', projectGuest
   const { manifest: runtime } = await loadPack(runtimeBase, tree, '/runtime', cache, progress, reportBytes, {
     guest: packs.runtimes ? guest : undefined,
   });
-  const labels = { gb: 'Game Boy', gba: 'Game Boy Advance', n64: 'Nintendo 64', nds: 'Nintendo DS' };
+  const labels = { gb: 'Game Boy', gba: 'Game Boy Advance', n64: 'Nintendo 64', nds: 'Nintendo DS', sms: 'Master System' };
   say(`runtime: ${labels[runtime.guest] ?? runtime.guest} runtime ${runtime.version} · ${runtime.target} pack`);
   const bin = (file) => async () => {
     const entry = toolchain.files.find((f) => f.path === file);

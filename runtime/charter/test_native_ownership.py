@@ -95,8 +95,8 @@ uint32_t duplicate_outputs(const rl_audio_backend *b, char (*names)[128], uint32
             sms = "guests/sms/run/run.c"
             original = (root / sms).read_text()
             shortened = original.replace(
-                "rl_file_save_write(save, G.m.cart_ram, save_len)",
-                "rl_file_save_write(save, G.m.cart_ram, 1)",
+                "rl_file_save_write(save, m->cart_ram, len)",
+                "rl_file_save_write(save, m->cart_ram, 1)",
             )
             self.assertNotEqual(original, shortened)
             fixtures[sms] = ("S04", shortened)

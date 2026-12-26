@@ -29,7 +29,9 @@ use relift_sms::frontend::UnitTag;
 use relift_sms::program::{self, Console, Region};
 use relift_sms_formats::{Cartridge, System, banks};
 
-use relift_stage::{BoxError, Built, HookCpu, Layers, Package, Stage, Toolkit, Ui};
+use relift_stage::{
+    BoxError, Built, HookCpu, Layers, Package, Stage, Toolkit, Ui, WasiHost, WasiRuntime,
+};
 
 /// The stage of the guest table.
 pub const STAGE: Stage = Stage {
@@ -43,15 +45,10 @@ pub const STAGE: Stage = Stage {
     companion: false,
     is_input: is_rom,
     import: |tk, p, _, ui| import(tk, p, ui),
-    build: |tk, mods, release, ui| {
-        if !mods.is_empty() {
-            return Err("mods are not supported for Sega 8-bit ROMs yet".into());
-        }
-        build(tk, release, ui)
-    },
+    build,
     run: |tk, _, ui| run(tk, ui),
     check_original: Some(|tk| project(tk).map(drop)),
-    wasi: None,
+    wasi: Some(&WASI_RUNTIME),
     wasi_command: false,
     root_module: None,
     rom_patches: None,
@@ -60,7 +57,7 @@ pub const STAGE: Stage = Stage {
     rom_len: None,
     system_data: None,
     program_check: None,
-    mod_includes: None,
+    mod_includes: Some(SMS_LAYERS.lifted_inc),
 };
 
 /// The ROM's file name in the import directory.
@@ -554,12 +551,36 @@ fn code(p: &Project) -> Result<relift_sms::code::Code, BoxError> {
 ///
 /// No import, no code, a target whose tools are missing, or a failed
 /// compile or link.
-pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxError> {
-    let p = project(tk)?;
+pub fn build(
+    tk: &mut dyn Toolkit,
+    patches: &[PathBuf],
+    release: bool,
+    ui: &mut Ui,
+) -> Result<Built, BoxError> {
+    let wasi = tk.wasi();
+    let mut p = project(tk)?;
+    let save_marker = wasi.then(|| tk.wasi_save_marker("sms", &p.rom));
+    let (rom, hack, mut mods_section) = tk.patch_rom(
+        p.rom,
+        patches,
+        |_| {
+            Ok(relift_info::Identity {
+                platform: "sms".into(),
+                ..Default::default()
+            })
+        },
+        ui,
+    )?;
+    p.rom = rom;
     if let Some(sha) = p.bios.as_ref().and_then(|b| b.record.as_deref()) {
         record_bios_sha(Path::new("relift.toml"), sha)?;
     }
     let (name, host_out) = tk.project_out()?;
+    let host_out = if wasi {
+        host_out.with_file_name("wasm32-wasip1")
+    } else {
+        host_out
+    };
     tk.prepare_cross(&name, 0)?;
     let cross = tk.cross_name();
     let out = match cross {
@@ -573,7 +594,11 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
         p.title,
         p.rom.len() / 1024,
         cross.map_or_else(
-            || format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
+            || if wasi {
+                "wasm32-wasip1".to_string()
+            } else {
+                format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
+            },
             str::to_string
         )
     ));
@@ -677,13 +702,34 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
         Console::Msx1 => "msx1",
         Console::Ms | Console::GgMs => "sms",
     };
-    let ports = relift_input::native_ports(platform)?;
     let mut game_settings = tk.game_settings()?;
     game_settings.extend(mods.settings());
     mods.check_settings(&game_settings)?;
     prog.extend(mods.write_program_units(&cdir, &[("rom".into(), 0)], false)?);
+    if let Some(save_marker) = save_marker {
+        prog.push(tk.wasi_settings(&cdir, &game_settings)?);
+        let path = cdir.join("wasm_save_id.c");
+        relift_cache::write_if_changed(&path, save_marker.as_bytes())?;
+        prog.push(path);
+        let exe = tk.compile_wasi((&out, &files, &prog), WasiHost::Console, &WASI_RUNTIME)?;
+        ui.summary(&Line::new().text(exe.as_ref().map_or_else(
+            || relift_stage::stopped_at_c(&out),
+            |p| format!("output: {}", p.display()),
+        )));
+        return Ok(Built {
+            exe: exe.unwrap_or_default(),
+            source: PathBuf::new(),
+            title: p.title,
+            screenfx_llvm: false,
+        });
+    }
+    let ports = relift_input::native_ports(platform)?;
     let mut doc = tk.document(&p.title, platform, game_settings.clone(), &ports);
-    doc.mods.bundled = mods.bundled_keys();
+    mods_section.bundled = mods.bundled_keys();
+    doc.mods = mods_section;
+    if let Some(hack) = hack {
+        doc.identity.patch = hack.patch;
+    }
     if let Some(bios) = &p.bios {
         doc.other.insert("bios".into(), bios.info());
     }
@@ -718,13 +764,44 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
     })
 }
 
+/// The Master System console runtime for `wasm32-wasip1`.
+pub const WASI_RUNTIME: WasiRuntime<'static> = WasiRuntime {
+    include: &[
+        "core",
+        "core/include",
+        "cpus/z80",
+        "cpus/z80/include",
+        "guests/sms",
+        "guests/sms/run",
+        "guests/sms/run/include",
+        "third_party/emu2149",
+    ],
+    sources: &[
+        "core/desc.c",
+        "core/dispatch.c",
+        "core/crash.c",
+        "core/sched.c",
+        "core/sync.c",
+        "core/finish.c",
+        "core/thread.c",
+        "cpus/z80/z80.c",
+        "third_party/emu2149/emu2149.c",
+        "guests/sms/run/pad.c",
+        "guests/sms/run/run.c",
+        "host/wasm/sms.c",
+    ],
+    list: "",
+    globs: &["guests/sms/*.c"],
+    external_includes: &[],
+};
+
 /// `relift run`: builds, then runs the program. Returns the exit code.
 ///
 /// # Errors
 ///
 /// As [`build`], or the program cannot start.
 pub fn run(tk: &mut dyn Toolkit, ui: &mut Ui) -> Result<i32, BoxError> {
-    let built = build(tk, false, ui)?;
+    let built = build(tk, &[], false, ui)?;
     let status = relift_proc::command(&built.exe).status()?;
     Ok(status.code().unwrap_or(128))
 }

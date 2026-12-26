@@ -56,7 +56,7 @@ CLI_HOSTS = ("linux-x64", "linux-arm64", "windows-x64", "windows-arm64",
              "macos-x64", "macos-arm64")
 RUNTIME_TARGETS = CLI_HOSTS + ("android-arm64", "android-x64", "ios-arm64", "ios-sim-arm64")
 # Release guest -> inner browser pack guest. Linux libraries use the same source-kit release.
-WASM_PACK_GUESTS = {"gb": "gb", "gba": "gba", "n64": "n64", "nds": "nds", "linux": "library"}
+WASM_PACK_GUESTS = {"gb": "gb", "gba": "gba", "n64": "n64", "nds": "nds", "sms": "sms", "linux": "library"}
 SKIP = ("manifest.json", "SHA256SUMS")
 CLI_NOTICE = "relift-cli-LICENSE.txt"
 CLI_WASI = "relift-wasm32-wasip1.wasm"

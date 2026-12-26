@@ -9,7 +9,7 @@ export async function dataScope(module, bytes) {
   const keys = WebAssembly.Module.exports(module)
     .filter(({ name }) => name.startsWith('relift_save_') && name !== 'relift_save_flush');
   const [key] = keys;
-  if (keys.length === 1 && key.kind === 'function' && /^relift_save_v1_(?:gb|gba|n64|nds)_[0-9a-f]{64}$/.test(key.name)) {
+  if (keys.length === 1 && key.kind === 'function' && /^relift_save_v1_(?:gb|gba|n64|nds|sms)_[0-9a-f]{64}$/.test(key.name)) {
     return { root: key.name, legacy: false };
   }
   // Without a unique marker only this exact executable may reuse its own saves.

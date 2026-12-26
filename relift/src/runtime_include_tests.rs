@@ -176,24 +176,15 @@ fn each_browser_host_resolves_quoted_includes_from_its_packed_inputs() {
         crate::wasm_c::console_sources(&root).chain(relift_gb_stage::wasi_platform_sources(&root));
     let missing = missing_quoted(&root, gb, relift_gb_stage::WASI_INCLUDE, &[]);
     assert!(missing.is_empty(), "gb: {missing:#?}");
-    let nds = &relift_nds_stage::WASI_RUNTIME;
-    for (name, plan, shared) in [
-        ("gba", &relift_gba_stage::WASI_RUNTIME, true),
-        ("n64", &relift_n64_stage::WASI_RUNTIME, true),
-        ("nds", nds, false),
-        (
-            "linux",
-            crate::guests::by_key("linux")
-                .and_then(crate::guests::Guest::wasi_runtime)
-                .unwrap(),
-            false,
-        ),
-    ] {
+    for guest in crate::guests::GUESTS {
+        let Some(plan) = guest.wasi_runtime().filter(|_| guest.key != "gb") else {
+            continue;
+        };
         let mut files = plan.files(&root).unwrap();
-        if shared {
+        if !matches!(guest.key, "nds" | "linux") {
             files.extend(crate::wasm_c::browser_shared(&root));
         }
         let missing = missing_quoted(&root, files, plan.include, plan.external_includes);
-        assert!(missing.is_empty(), "{name}: {missing:#?}");
+        assert!(missing.is_empty(), "{}: {missing:#?}", guest.key);
     }
 }

@@ -467,7 +467,7 @@ class RuntimeUpload(unittest.TestCase):
                            "browser_download_url": f"{base}/{tag}/{pack.name}"}, index["assets"])
 
     def test_rehashed_release_cannot_hide_stale_pack_notice(self):
-        for guest in ("gb", "gba", "n64", "nds", "linux"):
+        for guest in ("gb", "gba", "n64", "nds", "sms", "linux"):
             with self.subTest(guest=guest), tempfile.TemporaryDirectory() as tmp:
                 tag = f"runtime-{guest}-v1.2.3"
                 out = Path(tmp) / "dist"
@@ -488,13 +488,13 @@ class RuntimeUpload(unittest.TestCase):
                             rm.verify_runtime(tag, out, 20, None, None)
 
     def test_verify_complete_release_before_upload(self):
-        for guest in ("gb", "gba", "n64", "nds", "linux", "gc"):
+        for guest in ("gb", "gba", "n64", "nds", "sms", "linux", "gc"):
             with self.subTest(guest=guest), tempfile.TemporaryDirectory() as tmp:
                 tag = f"runtime-{guest}-v1.2.3-rc-v2"
                 out = Path(tmp) / "dist"
                 out.mkdir()
                 write(out, f"runtime-{guest}.tar.zst", b"source")
-                wasm = guest in ("gb", "gba", "n64", "nds", "linux")
+                wasm = guest in ("gb", "gba", "n64", "nds", "sms", "linux")
                 pack_guest = "library" if guest == "linux" else guest
                 if wasm:
                     pack = wasm_pack(out, guest, "1.2.3-rc-v2", pack_guest=pack_guest)

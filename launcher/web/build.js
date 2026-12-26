@@ -11,7 +11,7 @@ export async function buildProgram({ modules, tree, rom, originals = {}, jobs, c
   const nds = pack.guest === 'nds';
   const library = pack.guest === 'library';
   // Plain WASI cannot spawn analysis threads. Limit the CLI, not the JS worker pool.
-  const cliJobs = nds || library || pack.guest === 'gba' || pack.guest === 'n64' ? 1 : jobs;
+  const cliJobs = nds || library || ['gba', 'n64', 'sms'].includes(pack.guest) ? 1 : jobs;
   const workers = cliJobs ? ['--jobs', String(cliJobs)] : [];
   const lift = async (args) => {
     const r = await runWasi({ module: modules.relift, args: ['relift', '--cache-dir', '/cache', ...workers, ...args], tree, preopens: { '/cache': '/cache', '/w': '/w', '.': '/w' }, env: { PWD: '/w' }, cwd: '/w' });
