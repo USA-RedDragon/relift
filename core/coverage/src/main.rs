@@ -37,11 +37,11 @@ fn main() -> ExitCode {
         let (gs, _) = relift_coverage::load(&root);
         let sources = Sources::read(&root);
         let report = relift_coverage::derive_all(&gs, &sources);
-        match relift_coverage::guests::bars(&root, &sources, &report) {
+        match relift_coverage::guests::bars(&root, &report) {
             Ok(bars) => problems.extend(relift_coverage::guests::bar_problems(&root, &bars)),
             Err(e) => problems.push(e),
         }
-        match relift_coverage::guests::area_problems(&root, &sources, &report) {
+        match relift_coverage::guests::area_problems(&root, &report) {
             Ok(list) => problems.extend(list),
             Err(e) => problems.push(e),
         }
@@ -88,7 +88,7 @@ fn main() -> ExitCode {
         }
         ["guest", name] => one(name, relift_coverage::guest_page),
         ["entries", name] => one(name, relift_coverage::entries),
-        ["guests"] => match relift_coverage::guests(&root, &sources, &report, true) {
+        ["guests"] => match relift_coverage::guests(&root, &report, true) {
             Ok(text) => {
                 print!("{text}");
                 ExitCode::SUCCESS
@@ -98,7 +98,7 @@ fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         },
-        ["guests", "--text"] => match relift_coverage::guests(&root, &sources, &report, false) {
+        ["guests", "--text"] => match relift_coverage::guests(&root, &report, false) {
             Ok(text) => {
                 print!("{text}");
                 ExitCode::SUCCESS
@@ -108,7 +108,7 @@ fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         },
-        ["areas"] => match relift_coverage::guests::areas(&root, &sources, &report) {
+        ["areas"] => match relift_coverage::guests::areas(&root, &report) {
             Ok(list) => {
                 for (id, areas) in list {
                     for a in &areas {
@@ -129,7 +129,7 @@ fn main() -> ExitCode {
             }
         },
         ["bars"] => {
-            let bars = match relift_coverage::guests::bars(&root, &sources, &report) {
+            let bars = match relift_coverage::guests::bars(&root, &report) {
                 Ok(bars) => bars,
                 Err(e) => {
                     eprintln!("relift-coverage: {e}");

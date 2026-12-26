@@ -13,12 +13,11 @@
 //! Test ROMs from public suites pass in CI; retail games run in test runs.
 //! ```
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::instructions::Area;
-use crate::scan::Sources;
 use crate::{Guest, Report, SuiteStatus};
 
 /// The guest folders on this branch: the folder names under `guests/` and
@@ -190,6 +189,12 @@ pub fn check(root: &Path, guests: &[Guest]) -> Vec<String> {
                 Ok(s) => check_state(root, &path, &s.state, &mut problems),
             },
         }
+        if cpus(root, g).is_empty() {
+            problems.push(format!(
+                "{}: no # cpus: line naming the platform's CPUs; the README subline reads it",
+                crate::areas::rules_path(g)
+            ));
+        }
         if !guests.iter().any(|x| x.name == *g) {
             problems.push(format!(
                 "docs/coverage/{g}: missing; every guest folder has coverage tables"
@@ -220,6 +225,12 @@ pub fn check(root: &Path, guests: &[Guest]) -> Vec<String> {
             problems.push(format!("{at}: {} needs a name and a state", p.guest));
         }
         check_state(root, &at, &p.state, &mut problems);
+        if cpus(root, &p.guest).is_empty() {
+            problems.push(format!(
+                "{at}: {} has no # cpus: line in its areas file and no cpu names in the row",
+                p.guest
+            ));
+        }
     }
     for g in guests {
         if !on_branch.contains(&g.name) && !seen.contains(g.name.as_str()) {
@@ -232,94 +243,28 @@ pub fn check(root: &Path, guests: &[Guest]) -> Vec<String> {
     problems
 }
 
-/// The CPU frontends a guest's crates depend on: the folder under `cpus/`
-/// of each `relift-cpu-*` dependency of a `Cargo.toml` under
-/// `guests/<guest>/`, sorted. With no CPU dependency, look for a frontend
-/// implemented by the guest itself. With no crate yet, the `cpus/*` rows of
-/// `components.tsv` mapped to the guest, the CPUs its bar already counts.
-pub fn cpus(root: &Path, sources: &Sources, guest: &str) -> Vec<String> {
-    let workspace = std::fs::read_to_string(root.join("Cargo.toml")).unwrap_or_default();
-    // crate name -> path, from [workspace.dependencies] lines `name = { path = "..." }`.
-    let mut paths: BTreeMap<String, String> = BTreeMap::new();
-    for line in workspace.lines() {
-        let Some((name, rest)) = line.split_once('=') else {
-            continue;
-        };
-        let name = name.trim();
-        if let Some(p) = rest
-            .split("path = \"")
-            .nth(1)
-            .and_then(|r| r.split('"').next())
-        {
-            paths.insert(name.to_string(), p.to_string());
-        }
+/// The CPUs of a guest's README subline: the `# cpus:` line of its
+/// `areas.tsv`, else, for a planned guest with no coverage folder, the
+/// `cpu` column of its `planned.tsv` row (same `|`-separated names).
+pub fn cpus(root: &Path, guest: &str) -> Vec<String> {
+    let listed = crate::areas::listed_cpus(root, guest);
+    if !listed.is_empty() {
+        return listed;
     }
-    let mut out = BTreeSet::new();
-    let mut manifests = Vec::new();
-    collect_manifests(&root.join("guests").join(guest), &mut manifests);
-    for m in manifests {
-        let text = std::fs::read_to_string(&m).unwrap_or_default();
-        for line in text.lines() {
-            let Some((name, _)) = line.split_once('=') else {
-                continue;
-            };
-            let name = name.trim();
-            if !name.starts_with("relift-cpu-") {
-                continue;
-            }
-            if let Some(dir) = paths
-                .get(name)
-                .and_then(|p| p.strip_prefix("cpus/"))
-                .and_then(|p| p.split('/').next())
-            {
-                out.insert(dir.to_string());
-            }
-        }
-    }
-    if out.is_empty()
-        && sources
-            .text(&format!("guests/{guest}/guest/src/frontend.rs"))
-            .is_some_and(|text| {
-                text.lines()
-                    .any(|line| line.starts_with("impl Frontend for "))
-            })
-    {
-        out.insert(guest.to_string());
-    }
-    if out.is_empty() {
-        let text = std::fs::read_to_string(root.join(crate::areas::COMPONENTS)).unwrap_or_default();
-        for line in text.lines().filter(|l| !l.starts_with('#')) {
-            let mut f = line.split('\t');
-            if let (Some(path), Some(g)) = (f.next(), f.next())
-                && g == guest
-                && let Some(dir) = path.strip_prefix("cpus/")
-            {
-                out.insert(dir.split('/').next().unwrap_or(dir).to_string());
-            }
-        }
-    }
-    out.into_iter().collect()
+    planned(root)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|p| p.guest == guest && !root.join(crate::areas::rules_path(guest)).exists())
+        .map(|p| split_cpus(&p.cpu))
+        .unwrap_or_default()
 }
 
-fn collect_manifests(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut entries: Vec<_> = rd.filter_map(Result::ok).map(|e| e.path()).collect();
-    entries.sort();
-    for p in entries {
-        let name = p
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if p.is_dir() {
-            if name != "target" && !name.starts_with('.') && !p.join("CACHEDIR.TAG").exists() {
-                collect_manifests(&p, out);
-            }
-        } else if name == "Cargo.toml" {
-            out.push(p);
-        }
-    }
+fn split_cpus(text: &str) -> Vec<String> {
+    text.split('|')
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// The results of a suite from its committed results file: (passed, total).
@@ -374,17 +319,13 @@ fn areas_of(root: &Path, report: &Report<'_>, guest: &str) -> Vec<Area> {
 /// Every problem with the areas: rules that fit no entry, entries no rule
 /// takes, areas nothing measures that are not listed as unmeasured, a
 /// required area a guest lacks and code that maps to no area.
-pub fn area_problems(
-    root: &Path,
-    sources: &Sources,
-    report: &Report<'_>,
-) -> Result<Vec<String>, String> {
+pub fn area_problems(root: &Path, report: &Report<'_>) -> Result<Vec<String>, String> {
     let mut problems = Vec::new();
     for (g, _) in &report.guests {
         problems.extend(crate::areas::from_tables(root, report, &g.name).1);
         problems.extend(crate::areas::required_problems(root, &g.name));
     }
-    let list = areas(root, sources, report)?;
+    let list = areas(root, report)?;
     let mut evidence = std::collections::BTreeMap::new();
     for (g, _) in &list {
         for (area, files) in crate::areas::evidence(root, report, g) {
@@ -395,7 +336,18 @@ pub fn area_problems(
     Ok(problems)
 }
 
-fn rows(root: &Path, sources: &Sources, report: &Report<'_>) -> Result<Vec<GuestRow>, String> {
+fn cpu_line(root: &Path, guest: &str) -> Result<String, String> {
+    let cpus = cpus(root, guest);
+    if cpus.is_empty() {
+        return Err(format!(
+            "{}: no # cpus: line naming the platform's CPUs",
+            crate::areas::rules_path(guest)
+        ));
+    }
+    Ok(cpus.join(", "))
+}
+
+fn rows(root: &Path, report: &Report<'_>) -> Result<Vec<GuestRow>, String> {
     let mut out = Vec::new();
     for g in folders(root) {
         let state = std::fs::read_to_string(root.join(state_path(&g)))
@@ -405,10 +357,7 @@ fn rows(root: &Path, sources: &Sources, report: &Report<'_>) -> Result<Vec<Guest
             Some(s) => (s.title, s.state),
             None => (g.clone(), "(no STATE.md)".to_string()),
         };
-        let cpu = match cpus(root, sources, &g).join(", ") {
-            c if c.is_empty() => "none yet".to_string(),
-            c => c,
-        };
+        let cpu = cpu_line(root, &g)?;
         let suites = match report.guest(&g) {
             Some((guest, _)) => {
                 // Wired suites by name (with pass/total when a results file
@@ -451,15 +400,21 @@ fn rows(root: &Path, sources: &Sources, report: &Report<'_>) -> Result<Vec<Guest
         });
     }
     for p in planned(root).unwrap_or_default() {
+        let cpu = cpu_line(root, &p.guest)?;
         out.push(GuestRow {
             id: p.guest.clone(),
             areas: areas_of(root, report, &p.guest),
             guest: if p.branch.is_empty() {
-                format!("{} (`{}`, planned)", p.name, p.guest)
+                let kind = if p.state.starts_with("In progress") {
+                    "in progress"
+                } else {
+                    "planned"
+                };
+                format!("{} (`{}`, {kind})", p.name, p.guest)
             } else {
                 format!("{} (`{}`, on a branch: `{}`)", p.name, p.guest, p.branch)
             },
-            cpu: p.cpu,
+            cpu,
             suites: "not wired".to_string(),
             state: p.state,
         });
@@ -469,13 +424,6 @@ fn rows(root: &Path, sources: &Sources, report: &Report<'_>) -> Result<Vec<Guest
 
 /// Where the progress-bar SVGs live, relative to the root.
 pub const BARS_DIR: &str = "assets/coverage";
-
-/// Guests the README leaves out for now; their spec data stays.
-const OMITTED: [&str; 3] = ["ps5", "xboxone", "xboxseries"];
-
-fn shown(id: &str) -> bool {
-    !OMITTED.contains(&id)
-}
 
 const SECTION_GAP: f64 = 2.0;
 const BAR_W: f64 = 144.0;
@@ -603,27 +551,17 @@ fn bar_title(areas: &[Area]) -> String {
 }
 
 /// Each shown guest's areas: (guest id, areas).
-pub fn areas(
-    root: &Path,
-    sources: &Sources,
-    report: &Report<'_>,
-) -> Result<Vec<(String, Vec<Area>)>, String> {
-    Ok(rows(root, sources, report)?
+pub fn areas(root: &Path, report: &Report<'_>) -> Result<Vec<(String, Vec<Area>)>, String> {
+    Ok(rows(root, report)?
         .into_iter()
-        .filter(|r| shown(&r.id))
         .map(|r| (r.id, r.areas))
         .collect())
 }
 
 /// The bar files of every shown guest: (path from the root, SVG).
-pub fn bars(
-    root: &Path,
-    sources: &Sources,
-    report: &Report<'_>,
-) -> Result<Vec<(String, String)>, String> {
-    Ok(rows(root, sources, report)?
+pub fn bars(root: &Path, report: &Report<'_>) -> Result<Vec<(String, String)>, String> {
+    Ok(rows(root, report)?
         .iter()
-        .filter(|r| shown(&r.id))
         .map(|r| (format!("{BARS_DIR}/{}.svg", r.id), bar_svg(&r.areas)))
         .chain(std::iter::once((
             format!("{BARS_DIR}/legend.svg"),
@@ -711,26 +649,29 @@ pub fn bar_problems(root: &Path, bars: &[(String, String)]) -> Vec<String> {
 
 /// The README's guest table: as aligned plain text (one block per guest,
 /// for a fenced block) or, with `markdown`, as a Markdown table.
-pub fn guests(
-    root: &Path,
-    sources: &Sources,
-    report: &Report<'_>,
-    markdown: bool,
-) -> Result<String, String> {
-    let rows = rows(root, sources, report)?;
+pub fn guests(root: &Path, report: &Report<'_>, markdown: bool) -> Result<String, String> {
+    let rows = rows(root, report)?;
     let mut out = String::new();
     if markdown {
         out.push_str("| Guest and CPU | Coverage |\n|---|---|\n");
-        for r in rows.iter().filter(|r| shown(&r.id)) {
-            let _ = writeln!(
-                out,
-                "| {}<br><sub>{}</sub> | [![Coverage by area]({}/{}.svg \"{}\")](docs/coverage/{}/) |",
-                r.guest.replace('|', "\\|"),
-                r.cpu,
+        for r in &rows {
+            let bar = format!(
+                "![Coverage by area]({}/{}.svg \"{}\")",
                 BARS_DIR,
                 r.id,
-                bar_title(&r.areas),
-                r.id
+                bar_title(&r.areas)
+            );
+            let bar = if root.join("docs/coverage").join(&r.id).is_dir() {
+                format!("[{bar}](docs/coverage/{}/)", r.id)
+            } else {
+                bar
+            };
+            let _ = writeln!(
+                out,
+                "| {}<br><sub>{}</sub> | {} |",
+                r.guest.replace('|', "\\|"),
+                r.cpu,
+                bar
             );
         }
         let _ = writeln!(
@@ -738,7 +679,7 @@ pub fn guests(
             "\n![Colour of each kind of area]({BARS_DIR}/legend.svg)\n\nWhat's still missing for each platform is listed in [GAPS.md](GAPS.md)."
         );
         out.push_str("\n<details><summary>Conformance suites and status</summary>\n\n");
-        for r in rows.iter().filter(|r| shown(&r.id)) {
+        for r in &rows {
             let _ = writeln!(
                 out,
                 "**{}**<br>Suites: {}<br>State: {}\n",
@@ -767,22 +708,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_guest_without_a_cpu_crate_names_the_cpus_its_bar_counts() {
+    fn the_subline_reads_the_cpus_line_and_never_none_yet() {
         let root = std::env::temp_dir().join(format!("relift-cpucol-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("docs/coverage")).unwrap();
-        relift_cache::write_if_changed(
-            &root.join(crate::areas::COMPONENTS),
-            "# c\npath\tguest\tarea\twhy\n\
-             cpus/m68k\tneo\tM68000 instructions\t\n\
-             runtime/cpus/m68k\tneo\tM68000 instructions\t\n\
-             cpus/z80\tother\tZ80 opcodes\t\n"
-                .as_bytes(),
+        std::fs::create_dir_all(root.join("docs/coverage/neo")).unwrap();
+        std::fs::create_dir_all(root.join("docs/coverage/bare")).unwrap();
+        std::fs::write(
+            root.join("docs/coverage/neo/areas.tsv"),
+            "# class: console\n# cpus: M68000|Z80\narea\tkind\ttable\tgroups\n",
         )
         .unwrap();
-        let sources = Sources::read(&root);
-        assert_eq!(cpus(&root, &sources, "neo"), vec!["m68k".to_string()]);
-        assert!(cpus(&root, &sources, "none").is_empty());
+        std::fs::write(
+            root.join("docs/coverage/bare/areas.tsv"),
+            "# class: console\narea\tkind\ttable\tgroups\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(PLANNED),
+            "guest\tname\tcpu\tstate\tbranch\nfuture\tFuture\tSH-4|ARM7\tPlanned.\t\n",
+        )
+        .unwrap();
+        assert_eq!(cpu_line(&root, "neo").unwrap(), "M68000, Z80");
+        assert_eq!(cpu_line(&root, "future").unwrap(), "SH-4, ARM7");
+        assert!(cpu_line(&root, "bare").unwrap_err().contains("no # cpus:"));
+        assert!(cpu_line(&root, "none").is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -828,12 +777,6 @@ mod tests {
         assert_eq!(overall(&one(3, 200)), "2%");
         assert_eq!(overall(&one(199, 200)), "100%");
         assert_eq!(overall(&one(1, 1)), "100%");
-    }
-
-    #[test]
-    fn unspecced_guests_are_omitted_from_the_readme() {
-        assert!(!shown("ps5") && !shown("xboxone") && !shown("xboxseries"));
-        assert!(shown("ps4") && shown("gb"));
     }
 
     #[test]

@@ -25,13 +25,14 @@ fn the_coverage_breaks_no_rule() {
 }
 
 #[test]
-fn a_guest_can_supply_its_own_frontend() {
+fn every_guest_row_names_its_cpus() {
     let root = root();
-    let sources = Sources::read(&root);
-    assert_eq!(
-        relift_coverage::guests::cpus(&root, &sources, "wasm"),
-        ["wasm"]
-    );
+    for g in relift_coverage::guests::folders(&root) {
+        assert!(
+            !relift_coverage::guests::cpus(&root, &g).is_empty(),
+            "{g}: no # cpus: line"
+        );
+    }
 }
 
 #[test]
@@ -40,7 +41,7 @@ fn the_readme_bars_are_current() {
     let (guests, _) = relift_coverage::load(&root);
     let sources = Sources::read(&root);
     let report = derive_all(&guests, &sources);
-    let bars = relift_coverage::guests::bars(&root, &sources, &report).unwrap();
+    let bars = relift_coverage::guests::bars(&root, &report).unwrap();
     assert!(!bars.is_empty());
     let problems = relift_coverage::guests::bar_problems(&root, &bars);
     assert!(
@@ -56,7 +57,7 @@ fn each_section_fills_by_its_own_measured_share() {
     let (guests, _) = relift_coverage::load(&root);
     let sources = Sources::read(&root);
     let report = derive_all(&guests, &sources);
-    let areas = relift_coverage::guests::areas(&root, &sources, &report).unwrap();
+    let areas = relift_coverage::guests::areas(&root, &report).unwrap();
     assert!(!areas.is_empty());
     let mut census = Vec::new();
     for dir in ["cpus", "guests/wasm/guest", "gpus/r700"] {
@@ -135,7 +136,7 @@ fn each_bar_prints_the_mean_of_its_area_fractions() {
     let (guests, _) = relift_coverage::load(&root);
     let sources = Sources::read(&root);
     let report = derive_all(&guests, &sources);
-    let areas = relift_coverage::guests::areas(&root, &sources, &report).unwrap();
+    let areas = relift_coverage::guests::areas(&root, &report).unwrap();
     assert!(!areas.is_empty());
     let mut zero = 0;
     for (id, list) in &areas {

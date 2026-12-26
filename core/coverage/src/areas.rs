@@ -100,6 +100,16 @@ fn source(at: &str, table: &str, groups: &str) -> Result<Source, String> {
     })
 }
 
+/// The CPUs a guest's `# cpus:` line names, in order; empty when the guest
+/// has no areas file or the line is missing.
+pub fn listed_cpus(root: &Path, guest: &str) -> Vec<String> {
+    spec(root, guest)
+        .ok()
+        .flatten()
+        .map(|s| s.cpus)
+        .unwrap_or_default()
+}
+
 fn spec(root: &Path, guest: &str) -> Result<Option<Spec>, String> {
     let path = rules_path(guest);
     let Ok(text) = std::fs::read_to_string(root.join(&path)) else {
