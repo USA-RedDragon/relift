@@ -1824,6 +1824,7 @@ $(GBX_OBJS): $(BUILD)/obj/%.o: %.c $(GBX_HDRS)
 $(call obj,guests/switch/vk/tests/test_nvn_a2c.c): CFLAGS_BASE += -DA2C_TABLE_DIR='"$(CURDIR)/tools/a2c_gl"'
 # The recorder test reads the layer's sources for command pointers made outside the recorder.
 $(call obj,guests/switch/nvn/tests/test_nvn_rec.c): CFLAGS_BASE += -DNVN_SRC_DIR='"$(CURDIR)/guests/switch/nvn"'
+$(call obj,guests/atarist/tests/replay_test.c): CFLAGS_BASE += -DATARIST_DATA_DIR='"$(CURDIR)/guests/atarist/tests/data"'
 $(VK_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(VK_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(VK_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@

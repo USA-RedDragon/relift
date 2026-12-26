@@ -7,6 +7,8 @@
  */
 #include "fixture.h"
 
+#define FRAME1 133604ull
+
 static rl_st m;
 static unsigned irq_level;
 
@@ -55,19 +57,19 @@ TEST(mfp_interrupt_through_iack_with_vector)
 TEST(mfp_level_beats_vbl_and_hbl_and_iack_clears_only_its_level)
 {
     setup();
-    uint64_t t = rl_st_ns(&m, 600);
+    uint64_t t = rl_st_ns(&m, FRAME1 + 600);
     wr8(&m, MFP_REG(RL_MFP_VR), 0x40, t);
     wr8(&m, MFP_REG(RL_MFP_AER), 0x00, t);
     wr8(&m, MFP_REG(RL_MFP_IERB), 0x02, t);
     wr8(&m, MFP_REG(RL_MFP_IMRB), 0x02, t);
     CHECK_EQ(rl_st_ipl(&m), 4u);
-    rl_st_gpip_input(&m, rl_st_ns(&m, 700), 1, false);
+    rl_st_gpip_input(&m, rl_st_ns(&m, FRAME1 + 700), 1, false);
     CHECK_EQ(rl_st_ipl(&m), 6u);
-    CHECK_EQ(rl_st_iack(&m, 6, rl_st_ns(&m, 710)), 0x41u);
+    CHECK_EQ(rl_st_iack(&m, 6, rl_st_ns(&m, FRAME1 + 710)), 0x41u);
     CHECK_EQ(rl_st_ipl(&m), 4u);
-    CHECK_EQ(rl_st_iack(&m, 4, rl_st_ns(&m, 720)), (uint32_t)RL_ST_AUTOVECTOR);
+    CHECK_EQ(rl_st_iack(&m, 4, rl_st_ns(&m, FRAME1 + 720)), (uint32_t)RL_ST_AUTOVECTOR);
     CHECK_EQ(rl_st_ipl(&m), 2u);
-    CHECK_EQ(rl_st_iack(&m, 2, rl_st_ns(&m, 730)), (uint32_t)RL_ST_AUTOVECTOR);
+    CHECK_EQ(rl_st_iack(&m, 2, rl_st_ns(&m, FRAME1 + 730)), (uint32_t)RL_ST_AUTOVECTOR);
     CHECK_EQ(rl_st_ipl(&m), 0u);
     rl_st_free(&m);
 }

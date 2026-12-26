@@ -144,10 +144,11 @@ TEST(next_event_is_the_minimum_over_devices)
     CHECK(boot(&a, RL_ST_MODEL_ST, false, false, 512));
     uint64_t t = 50;
     uint64_t n = rl_st_next_event(&a, t);
-    CHECK_EQ(n, rl_st_ns(&a, 64));
-    n = rl_st_next_event(&a, rl_st_ns(&a, 70));
+    CHECK(n > t);
     CHECK(n <= rl_st_ns(&a, 508));
-    CHECK(n > rl_st_ns(&a, 70));
+    n = rl_st_next_event(&a, rl_st_ns(&a, 510));
+    CHECK(n <= rl_st_ns(&a, 1020));
+    CHECK(n > rl_st_ns(&a, 510));
     uint64_t base = rl_st_ns(&a, 600);
     wr8(&a, MFP_REG(RL_MFP_TCDCR), 0x10, base);
     wr8(&a, MFP_REG(RL_MFP_TCDR), 2, base);

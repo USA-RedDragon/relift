@@ -34,10 +34,19 @@
  * MMU in 4-clock steps: rl_st_wait is the clocks an access starting at a
  * CPU clock count waits.
  *
- * Constants taken from published ST timing and not yet checked against an
- * oracle (the Shifter chunk does that): the line, frame and display enable
- * numbers in the mode table of st.c, the VBL and HBL positions, 8 bytes of
- * video counter per 16 clocks of display, the IKBD reset delay.
+ * Measured against Hatari 2.6.1 (unmodified, our own synthetic programs,
+ * runtime/guests/atarist/tests/replay_test.c): CPU clock 0 is line 0 clock 0
+ * of frame 0; the sync register resets to 60 Hz, so frame 0 has 263 lines;
+ * a line's length is latched at its start and a frame's line count at its
+ * start; no VBL in frame 0, then VBL at line 0 clock 64 and HBL at the end of
+ * every line; display lines 63-262 (50 Hz), 34-233 (60 Hz), 34-433 (71 Hz),
+ * cut at 3 lines before the end of a short frame; the video counter read at
+ * bus start t on a display line is the line's start value plus 2 bytes per 4
+ * clocks after the first 60, 56 or 4 clocks (mono), held at 160 or 80 bytes;
+ * it reloads from the base at line 310 or 260 clock 56 (mono: line 0); timer
+ * B's event follows the display end by 24 clocks. Not yet checked: the
+ * 4-clock MMU slot (rl_st_wait), sync switching inside a line and the IKBD
+ * reset delay.
  */
 #ifndef RELIFT_ATARIST_ST_H
 #define RELIFT_ATARIST_ST_H
@@ -120,8 +129,8 @@ typedef struct rl_st_glue {
     uint64_t line_start;
     uint32_t line;
     uint8_t stage;
-    uint16_t line_cycles, de_start, de_end, hbl_at;
-    uint16_t lines, de_first, de_lines;
+    uint16_t line_cycles, de_start, de_end, tb_at;
+    uint16_t lines, de_first, de_lines, reload_line;
     bool de;
     uint32_t counter;
     uint64_t frames;

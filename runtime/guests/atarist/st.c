@@ -10,21 +10,25 @@
 #define PIN_GPIP 0u
 #define PIN_TBI 1u
 #define STATE_MAGIC 0x54534C52u
-#define STATE_VERSION 1u
+#define STATE_VERSION 2u
 
 #define IO_BASE 0xFF8000u
 #define VBL_CYCLE 64u
-#define VIDEO_UNIT_CYCLES 16u
-#define VIDEO_UNIT_BYTES 8u
+#define RELOAD_CYCLE 56u
+#define RELOAD_LINES_BEFORE_END 3u
+#define COUNTER_LAG 4u
+#define NO_LINE 0xFFFFu
+#define COUNTER_PER_CYCLES 4u
+#define COUNTER_PER_BYTES 2u
 
 typedef struct st_mode {
-    uint16_t line_cycles, lines, de_first, de_lines, de_start, de_end, hbl_at;
+    uint16_t line_cycles, lines, de_first, de_lines, de_start, de_end, tb_at;
 } st_mode;
 
 static const st_mode modes[3] = {
-    {512, 313, 63, 200, 56, 376, 508},
-    {508, 263, 34, 200, 52, 372, 504},
-    {224, 501, 34, 400, 8, 168, 220},
+    {512, 313, 63, 200, 56, 376, 400},
+    {508, 263, 34, 200, 52, 372, 396},
+    {224, 501, 34, 400, 0, 160, 184},
 };
 
 static const uint32_t bank_sizes[4] = {0x20000u, 0x80000u, 0x200000u, 0x200000u};
@@ -176,52 +180,75 @@ static void line_begin(rl_st *m, uint64_t start, uint32_t line)
     g->line = line;
     g->stage = 0;
     g->de = false;
-    if (line == 0) {
-        g->line_cycles = md->line_cycles;
-        g->de_start = md->de_start;
-        g->de_end = md->de_end;
-        g->hbl_at = md->hbl_at;
+    g->line_cycles = md->line_cycles;
+    g->de_start = md->de_start;
+    g->de_end = md->de_end;
+    g->tb_at = md->tb_at;
+    g->de_first = md->de_first;
+    g->de_lines = md->de_lines;
+    g->reload_line = m->cfg.mono ? NO_LINE : (uint16_t)(md->lines - RELOAD_LINES_BEFORE_END);
+    if (line == 0)
         g->lines = md->lines;
-        g->de_first = md->de_first;
-        g->de_lines = md->de_lines;
-        g->counter = m->video_base;
-    }
 }
 
 static bool de_line(const rl_st_glue *g)
 {
-    return g->line >= g->de_first && g->line < (uint32_t)g->de_first + g->de_lines;
+    uint32_t end = (uint32_t)g->de_first + g->de_lines;
+    if (g->lines > RELOAD_LINES_BEFORE_END && end > g->lines - RELOAD_LINES_BEFORE_END && g->lines < 400u)
+        end = g->lines - RELOAD_LINES_BEFORE_END;
+    return g->line >= g->de_first && g->line < end;
 }
 
-static bool glue_peek(const rl_st_glue *g, uint8_t *stage, uint64_t *cycle)
+static unsigned reload_cycle(void)
 {
-    for (uint8_t s = g->stage; s <= 4; s++) {
+    return RELOAD_CYCLE;
+}
+
+static uint32_t line_bytes(const rl_st_glue *g)
+{
+    return (uint32_t)(g->de_end - g->de_start) / 2u;
+}
+
+static bool glue_peek(const rl_st *m, uint8_t *stage, uint64_t *cycle)
+{
+    const rl_st_glue *g = &m->glue;
+    for (uint8_t s = g->stage; s <= 5; s++) {
         switch (s) {
         case 0:
+            if (g->line == g->reload_line) {
+                *stage = s;
+                *cycle = g->line_start + reload_cycle();
+                return true;
+            }
+            break;
+        case 1:
             if (g->line == 0) {
                 *stage = s;
                 *cycle = g->line_start + VBL_CYCLE;
                 return true;
             }
             break;
-        case 1:
+        case 2:
             if (de_line(g)) {
                 *stage = s;
                 *cycle = g->line_start + g->de_start;
                 return true;
             }
             break;
-        case 2:
+        case 3:
             if (de_line(g)) {
                 *stage = s;
                 *cycle = g->line_start + g->de_end;
                 return true;
             }
             break;
-        case 3:
-            *stage = s;
-            *cycle = g->line_start + g->hbl_at;
-            return true;
+        case 4:
+            if (de_line(g)) {
+                *stage = s;
+                *cycle = g->line_start + g->tb_at;
+                return true;
+            }
+            break;
         default:
             *stage = s;
             *cycle = g->line_start + g->line_cycles;
@@ -238,28 +265,35 @@ static void glue_event(rl_st *m, uint8_t stage, uint64_t cycle)
     uint64_t ns = rl_st_ns(m, cycle);
     switch (stage) {
     case 0:
-        m->vbl_pend = true;
-        update_ipl(m, ns);
+        g->counter = m->video_base;
         g->stage = 1;
         break;
     case 1:
-        g->de = true;
-        rl_st_pin_event(m, ns, PIN_TBI, 0, true);
+        g->counter = m->video_base;
+        if (g->frames > 0) {
+            m->vbl_pend = true;
+            update_ipl(m, ns);
+        }
         g->stage = 2;
         break;
     case 2:
-        g->de = false;
-        g->counter = (g->counter + (uint32_t)(g->de_end - g->de_start) / 2u + (uint32_t)m->line_offset * 2u) &
-                     RL_ST_ADDR_MASK;
-        rl_st_pin_event(m, ns, PIN_TBI, 0, false);
+        g->de = true;
+        rl_st_pin_event(m, ns, PIN_TBI, 0, true);
         g->stage = 3;
         break;
     case 3:
-        m->hbl_pend = true;
-        update_ipl(m, ns);
+        g->de = false;
         g->stage = 4;
         break;
+    case 4:
+        rl_st_pin_event(m, ns, PIN_TBI, 0, false);
+        g->stage = 5;
+        break;
     default:
+        if (de_line(g))
+            g->counter = (g->counter + line_bytes(g) + (uint32_t)m->line_offset * 2u) & RL_ST_ADDR_MASK;
+        m->hbl_pend = true;
+        update_ipl(m, ns);
         if (g->line + 1u < g->lines) {
             line_begin(m, cycle, g->line + 1u);
         } else {
@@ -274,7 +308,7 @@ static void glue_run(rl_st *m, uint64_t target)
 {
     uint8_t stage;
     uint64_t c;
-    while (glue_peek(&m->glue, &stage, &c) && c <= target)
+    while (glue_peek(m, &stage, &c) && c <= target)
         glue_event(m, stage, c);
 }
 
@@ -282,8 +316,15 @@ static uint32_t counter_now(const rl_st *m, uint64_t cycle, uint32_t *partial)
 {
     const rl_st_glue *g = &m->glue;
     uint32_t p = 0;
-    if (g->de && cycle >= g->line_start + g->de_start)
-        p = (uint32_t)((cycle - g->line_start - g->de_start) / VIDEO_UNIT_CYCLES) * VIDEO_UNIT_BYTES;
+    if (de_line(g) && cycle >= g->line_start) {
+        uint64_t d = cycle - g->line_start;
+        uint64_t s = (uint64_t)g->de_start + COUNTER_LAG;
+        if (d >= s) {
+            uint64_t units = (d - s) / COUNTER_PER_CYCLES * COUNTER_PER_BYTES;
+            uint32_t n = line_bytes(g);
+            p = units > n ? n : (uint32_t)units;
+        }
+    }
     if (partial)
         *partial = p;
     return (g->counter + p) & RL_ST_ADDR_MASK;
@@ -293,7 +334,7 @@ static uint64_t glue_next_ns(const rl_st *m)
 {
     uint8_t stage;
     uint64_t c;
-    if (!glue_peek(&m->glue, &stage, &c))
+    if (!glue_peek(m, &stage, &c))
         return UINT64_MAX;
     return rl_st_ns(m, c);
 }
@@ -899,7 +940,8 @@ void rl_st_reset(rl_st *m, uint64_t ns)
     m->video_base = 0;
     m->line_offset = 0;
     m->hscroll = 0;
-    m->sync = m->cfg.ntsc ? 0u : 2u;
+    m->sync = 0;
+    m->glue.counter = 0;
     m->shift_mode = m->cfg.mono ? 2u : 0u;
     memset(m->palette, 0, sizeof m->palette);
     memset(m->ste_io, 0, sizeof m->ste_io);
@@ -1062,7 +1104,8 @@ static void save_all(const rl_st *m, rl_stw *w)
     stw_u16(w, g->line_cycles);
     stw_u16(w, g->de_start);
     stw_u16(w, g->de_end);
-    stw_u16(w, g->hbl_at);
+    stw_u16(w, g->tb_at);
+    stw_u16(w, g->reload_line);
     stw_u16(w, g->lines);
     stw_u16(w, g->de_first);
     stw_u16(w, g->de_lines);
@@ -1190,7 +1233,8 @@ bool rl_st_load(rl_st *m, const uint8_t *in, size_t len)
     g->line_cycles = str_u16(&r);
     g->de_start = str_u16(&r);
     g->de_end = str_u16(&r);
-    g->hbl_at = str_u16(&r);
+    g->tb_at = str_u16(&r);
+    g->reload_line = str_u16(&r);
     g->lines = str_u16(&r);
     g->de_first = str_u16(&r);
     g->de_lines = str_u16(&r);
