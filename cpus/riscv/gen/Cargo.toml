@@ -1,0 +1,23 @@
+[package]
+name = "relift-cpu-riscv-gen"
+description = "Generates the RISC-V decode table and lifting templates of every profile (`cpus/riscv/src/decode/generated.rs`, `cpus/riscv/src/lift/generated`) from the official Sail RISC-V model (sail-riscv) and each profile's overlay over `relift-sail`; run by hand, linked by nothing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "3"
+
+[dependencies]
+relift-cpu-riscv = { workspace = true }
+relift-sail = { workspace = true }
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "relift-cpu-riscv-gen"
+path = "src/main.rs"
+test = false

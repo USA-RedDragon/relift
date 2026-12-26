@@ -2759,6 +2759,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-riscv"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-riscv-gen"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-riscv",
+ "relift-sail",
+]
+
+[[package]]
 name = "relift-cpu-rsp"
 version = "0.0.0"
 dependencies = [
