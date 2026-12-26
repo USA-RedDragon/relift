@@ -86,7 +86,7 @@ TEST(reset_matches_the_ares_defaults)
     CHECK_EQ(r(0x8400), 0x07);
     CHECK_EQ(r(0x8402), 0x80);
     CHECK_EQ(r(0x87FE), 0x3F);
-    CHECK_EQ(ngp_kge_next(&dev), 3);
+    CHECK_EQ(ngp_kge_next(&dev), 0);
 }
 
 TEST(a_line_is_515_clocks_and_a_frame_199_lines)
@@ -94,10 +94,12 @@ TEST(a_line_is_515_clocks_and_a_frame_199_lines)
     boot(NGP_KGE_K2);
     ngp_kge_catch_up(&dev, LINE - 1);
     CHECK_EQ(ngp_kge_read(&dev, LINE - 1, 0x8009), 0);
-    CHECK_EQ(ngp_kge_read(&dev, LINE, 0x8009), 1);
+    CHECK_EQ(ngp_kge_read(&dev, LINE, 0x8009), 0);
+    CHECK_EQ(ngp_kge_read(&dev, LINE + 1, 0x8009), 1);
     ngp_kge_catch_up(&dev, FRAME - 1);
     CHECK_EQ(ngp_kge_read(&dev, FRAME - 1, 0x8009), 198);
-    CHECK_EQ(ngp_kge_read(&dev, FRAME, 0x8009), 0);
+    CHECK_EQ(ngp_kge_read(&dev, FRAME, 0x8009), 198);
+    CHECK_EQ(ngp_kge_read(&dev, FRAME + 1, 0x8009), 0);
 }
 
 TEST(the_h_counter_advances_three_clocks_per_pixel)
@@ -115,10 +117,12 @@ TEST(hblank_asserts_after_the_last_pixel_of_lines_0_to_150)
     ngp_kge_catch_up(&dev, 479);
     CHECK_EQ(ti0_edges, 0);
     ngp_kge_catch_up(&dev, 480);
+    CHECK_EQ(ti0_edges, 0);
+    ngp_kge_catch_up(&dev, 481);
     CHECK_EQ(ti0_edges, 1);
     CHECK(!ti0_level);
     CHECK_EQ(last_ti0, 480);
-    ngp_kge_catch_up(&dev, LINE);
+    ngp_kge_catch_up(&dev, LINE + 1);
     CHECK(ti0_level);
     CHECK_EQ(last_ti0, LINE);
 }
@@ -127,7 +131,7 @@ TEST(hblank_follows_its_enable_bit)
 {
     boot(NGP_KGE_K2);
     w(0x8000, 0x80);
-    ngp_kge_catch_up(&dev, 480);
+    ngp_kge_catch_up(&dev, 481);
     CHECK(ti0_level);
     CHECK(ti0_edges >= 1);
 }
@@ -138,12 +142,12 @@ TEST(vblank_asserts_at_line_152_and_frames_complete)
     ngp_kge_catch_up(&dev, LINE * 152 - 1);
     CHECK_EQ(int4_edges, 0);
     CHECK_EQ(frames, 0);
-    ngp_kge_catch_up(&dev, LINE * 152);
+    ngp_kge_catch_up(&dev, LINE * 152 + 1);
     CHECK_EQ(int4_edges, 1);
     CHECK(!int4_level);
     CHECK_EQ(frames, 1);
     CHECK_EQ(r(0x8010) & 0x40, 0x40);
-    ngp_kge_catch_up(&dev, FRAME);
+    ngp_kge_catch_up(&dev, FRAME + 1);
     CHECK(int4_level);
     CHECK_EQ(r(0x8010) & 0x40, 0);
     CHECK_EQ(last_int4, FRAME);
@@ -379,6 +383,22 @@ TEST(the_background_color_shows_when_mode_bit_zero_is_clear)
     w(0x8118, 0x45);
     render_frame();
     CHECK_EQ(dev.fb[0], 0x000);
+}
+
+TEST(a_write_at_the_clock_of_a_pixel_reaches_that_pixel)
+{
+    boot(NGP_KGE_K2);
+    w(0x8118, 0x05);
+    w(0x8200 + (0xF0 + 5) * 2, 0x21);
+    w(0x8201 + (0xF0 + 5) * 2, 0x03);
+    uint64_t at = 2 * LINE + 3 * 64;
+    ngp_kge_write(&dev, at, 0x8200 + (0xF0 + 5) * 2, 0x56, true);
+    ngp_kge_write(&dev, at, 0x8201 + (0xF0 + 5) * 2, 0x04, true);
+    CHECK_EQ(ngp_kge_read(&dev, at, 0x8008), (uint8_t)((3 * 64) >> 2));
+    ngp_kge_catch_up(&dev, at + 4);
+    CHECK_EQ(dev.fb[2 * 160 + 63], 0x321);
+    CHECK_EQ(dev.fb[2 * 160 + 64], 0x456);
+    CHECK_EQ(dev.fb[2 * 160 + 65], 0x456);
 }
 
 TEST(a_k1_chip_outputs_three_bit_shades_and_can_negate)

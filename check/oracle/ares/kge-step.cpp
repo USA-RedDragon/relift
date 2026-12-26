@@ -7,7 +7,8 @@
  * hexadecimal, byte in hexadecimal, priv 0 or 1), "<clock> r <address>" or "<clock> end"; clocks
  * are system clocks (6.144 MHz) from power on and do not decrease. The raster loop is KGE::main
  * of ares with its clock made explicit: pixel x of line y renders at the line's first clock + 3x.
- * An event at clock t is applied after every chip action at a clock up to t. Output:
+ * An event at clock t is applied after every chip action before t and before the chip's action at t,
+ * as the CPU thread of the whole system runs ahead of the video thread at equal clocks. Output:
  * "r <clock> <address> <byte>" for a read, "line <clock> <ti0|int4> <level>" for each assignment
  * to an interrupt line, "frame <clock>" followed by 152 lines of 160 hexadecimal values at each
  * frame boundary, and "end <clock>".
@@ -71,8 +72,8 @@ static void applyUntil(uint64_t limit, bool inclusive) {
 }
 
 static bool act() {
-  if(clk > endTime) return false;
-  applyUntil(clk, false);
+  if(clk >= endTime) return false;
+  applyUntil(clk, true);
   return true;
 }
 

@@ -657,7 +657,7 @@ static bool timer_ticking(const ngp *m)
 
 uint64_t ngp_next_event(const ngp *m)
 {
-    uint64_t next = ngp_kge_next(&m->kge);
+    uint64_t next = ngp_kge_next(&m->kge) + 1u;
     if (next <= m->now)
         next = m->now + 1u;
     if (timer_ticking(m)) {

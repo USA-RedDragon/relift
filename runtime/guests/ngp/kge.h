@@ -138,9 +138,12 @@ typedef struct ngp_kge {
 
 /** @brief Power on at clock 0: everything cleared, vlines 198, both interrupts enabled; line may be NULL. */
 void ngp_kge_reset(ngp_kge *k, ngp_kge_model model, ngp_kge_line_fn line, void *user);
-/** @brief Processes every event up to and including clock until. */
+/**
+ * @brief Processes every event before clock until: a CPU access at clock until comes before the chip's action at
+ * that clock, as in ares, whose video thread runs only while its clock is behind the CPU's.
+ */
 void ngp_kge_catch_up(ngp_kge *k, uint64_t until);
-/** @brief The clock of the next event. */
+/** @brief The clock of the next event; ngp_kge_catch_up processes it once until is past it. */
 uint64_t ngp_kge_next(const ngp_kge *k);
 /** @brief Catches up to clock time, then reads the byte at CPU address address (only the low 14 bits count; 0x8000-0xBFFF). */
 uint8_t ngp_kge_read(ngp_kge *k, uint64_t time, uint32_t address);

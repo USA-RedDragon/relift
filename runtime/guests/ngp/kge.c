@@ -290,7 +290,7 @@ void ngp_kge_reset(ngp_kge *k, ngp_kge_model model, ngp_kge_line_fn line, void *
 
 void ngp_kge_catch_up(ngp_kge *k, uint64_t until)
 {
-    while (k->s.next <= until)
+    while (k->s.next < until)
         step_once(k);
 }
 
