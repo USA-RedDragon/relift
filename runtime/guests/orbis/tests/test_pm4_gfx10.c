@@ -1,0 +1,191 @@
+/**
+ * @file test_pm4_gfx10.c
+ * @brief The PS5 (gfx10.3) profile's synchronisation packets on synthetic
+ * streams: RELEASE_MEM writing a 32-bit value, a 64-bit value and the
+ * clock, with and without an interrupt, the failures for a misaligned or
+ * unmapped address, an unknown data select and a missing clock or
+ * interrupt callback; ACQUIRE_MEM of the gfx10 length; and the gfx7 profile
+ * refusing both, so the PS4 never takes the gfx9 forms. Guest memory is a
+ * host buffer behind the front end's read and write hooks.
+ */
+#include "pm4.h"
+#include "runner.h"
+
+#include <string.h>
+
+enum { BASE = 0x20000, WORDS = 0x400, FENCE = BASE + 0x800 };
+
+static uint32_t g_mem[WORDS];
+
+static bool in_mem(uint64_t addr, size_t n)
+{
+    return addr >= BASE && addr - BASE <= sizeof g_mem && n <= sizeof g_mem - (addr - BASE);
+}
+
+static bool read_mem(uint64_t addr, void *dst, size_t n)
+{
+    if (!in_mem(addr, n))
+        return false;
+    memcpy(dst, (const uint8_t *)g_mem + (addr - BASE), n);
+    return true;
+}
+
+static bool write_mem(uint64_t addr, const void *src, size_t n)
+{
+    if (!in_mem(addr, n))
+        return false;
+    memcpy((uint8_t *)g_mem + (addr - BASE), src, n);
+    return true;
+}
+
+static uint32_t hdr(uint32_t opcode, uint32_t body)
+{
+    return (3u << 30) | ((body - 1) << 16) | (opcode << 8);
+}
+
+typedef struct sink {
+    unsigned interrupts;
+    uint64_t addr, value;
+} sink;
+
+static uint64_t clock_of(void *user)
+{
+    (void)user;
+    return 0x0123456789ABCDEFull;
+}
+
+static bool on_interrupt(void *user, const rl_orbis_pm4 *p, uint64_t addr, uint64_t value)
+{
+    (void)p;
+    sink *s = user;
+    s->interrupts++;
+    s->addr = addr;
+    s->value = value;
+    return true;
+}
+
+static rl_orbis_pm4 *make(const rl_orbis_pm4_profile *prof, sink *s, bool with_clock, bool with_interrupt)
+{
+    rl_orbis_pm4_callbacks cb = { .user = s };
+    if (with_clock)
+        cb.timestamp = clock_of;
+    if (with_interrupt)
+        cb.interrupt = on_interrupt;
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(prof, cb);
+    if (p) {
+        p->read = read_mem;
+        p->write = write_mem;
+    }
+    return p;
+}
+
+static void release(uint32_t *w, unsigned data_sel, unsigned int_sel, uint64_t addr, uint64_t value)
+{
+    w[0] = hdr(0x49, 7);
+    w[1] = 0x14 | (5u << 8);
+    w[2] = (data_sel << 29) | (int_sel << 24);
+    w[3] = (uint32_t)addr;
+    w[4] = (uint32_t)(addr >> 32);
+    w[5] = (uint32_t)value;
+    w[6] = (uint32_t)(value >> 32);
+    w[7] = 0;
+}
+
+static bool fence64(uint64_t *out) { return read_mem(FENCE, out, 8); }
+
+TEST(pm4_gfx10_release_mem_writes_values_and_the_clock)
+{
+    memset(g_mem, 0, sizeof g_mem);
+    uint32_t w[16];
+    release(w, 1, 0, FENCE, 0xAABBCCDD11223344ull);
+    release(w + 8, 2, 0, FENCE + 8, 0x5566778899AABBCCull);
+    memcpy(g_mem, w, sizeof w);
+    sink s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s, true, true);
+    CHECK(p != NULL);
+    CHECK(rl_orbis_pm4_run(p, BASE, 16));
+    uint64_t v = 0;
+    CHECK(fence64(&v));
+    CHECK_EQ(v, 0x11223344ull);
+    CHECK(read_mem(FENCE + 8, &v, 8));
+    CHECK_EQ(v, 0x5566778899AABBCCull);
+    CHECK_EQ(s.interrupts, 0);
+    release(w, 3, 2, FENCE, 0);
+    memcpy(g_mem, w, 32);
+    CHECK(rl_orbis_pm4_run(p, BASE, 8));
+    CHECK(fence64(&v));
+    CHECK_EQ(v, 0x0123456789ABCDEFull);
+    CHECK_EQ(s.interrupts, 1);
+    CHECK_EQ(s.addr, FENCE);
+    CHECK_EQ(s.value, 0x0123456789ABCDEFull);
+    release(w, 0, 1, FENCE, 7);
+    memcpy(g_mem, w, 32);
+    CHECK(rl_orbis_pm4_run(p, BASE, 8));
+    CHECK_EQ(s.interrupts, 2);
+    CHECK(fence64(&v));
+    CHECK_EQ(v, 0x0123456789ABCDEFull);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(pm4_gfx10_release_mem_failures_name_the_packet)
+{
+    uint32_t w[8];
+    sink s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s, false, false);
+    CHECK(p != NULL);
+    release(w, 2, 0, FENCE + 4, 1);
+    memcpy(g_mem, w, sizeof w);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 8));
+    CHECK(strstr(p->error, "not 8-byte aligned") != NULL);
+    CHECK(strstr(p->error, "at 0x20000") != NULL);
+    release(w, 1, 0, 0x90000, 1);
+    memcpy(g_mem, w, sizeof w);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 8));
+    CHECK(strstr(p->error, "not mapped") != NULL);
+    release(w, 5, 0, FENCE, 1);
+    memcpy(g_mem, w, sizeof w);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 8));
+    CHECK(strstr(p->error, "data select 5") != NULL);
+    release(w, 3, 0, FENCE, 0);
+    memcpy(g_mem, w, sizeof w);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 8));
+    CHECK(strstr(p->error, "no clock") != NULL);
+    release(w, 1, 2, FENCE, 0);
+    memcpy(g_mem, w, sizeof w);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 8));
+    CHECK(strstr(p->error, "no interrupt callback") != NULL);
+    w[0] = hdr(0x49, 6);
+    memcpy(g_mem, w, sizeof w);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 7));
+    CHECK(strstr(p->error, "RELEASE_MEM with 6 dwords, want 7") != NULL);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(pm4_gfx10_acquire_mem_takes_the_gfx10_length)
+{
+    uint32_t w[] = { hdr(0x58, 7), 0, 0xFFFFFFFFu, 0xFFFFFF, 0, 0, 10, 0x0001C000 };
+    memcpy(g_mem, w, sizeof w);
+    sink s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s, false, false);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof w / 4));
+    g_mem[0] = hdr(0x58, 6);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 7));
+    CHECK(strstr(p->error, "ACQUIRE_MEM with 6 dwords, want 7") != NULL);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(pm4_gfx7_refuses_the_gfx9_synchronisation_packets)
+{
+    uint32_t w[8];
+    release(w, 1, 0, FENCE, 1);
+    memcpy(g_mem, w, sizeof w);
+    sink s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx7, &s, true, true);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 8));
+    CHECK(strstr(p->error, "opcode 0x49 in profile gfx7") != NULL);
+    uint32_t a[] = { hdr(0x58, 7), 0, 0, 0, 0, 0, 0, 0 };
+    memcpy(g_mem, a, sizeof a);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 8));
+    CHECK(strstr(p->error, "opcode 0x58 in profile gfx7") != NULL);
+    rl_orbis_pm4_free(p);
+}

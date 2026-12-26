@@ -44,6 +44,7 @@ rl_orbis_pm4 *rl_orbis_pm4_new(const rl_orbis_pm4_profile *profile, rl_orbis_pm4
     p->profile = profile;
     p->cb = cb;
     p->read = rl_orbis_read;
+    p->write = rl_orbis_write;
     for (unsigned s = 0; s < RL_PM4_SPACES; s++) {
         if (!profile->ranges[s].count)
             continue;

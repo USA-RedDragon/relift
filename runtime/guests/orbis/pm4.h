@@ -121,6 +121,10 @@ typedef struct rl_orbis_pm4_callbacks {
     void *user;
     bool (*draw)(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_draw *d);
     bool (*dispatch)(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d);
+    /** @brief The GPU clock counter an end-of-pipe timestamp writes; NULL when the runtime has none. */
+    uint64_t (*timestamp)(void *user);
+    /** @brief An end-of-pipe interrupt with the address and value the packet wrote; NULL when the runtime takes none. */
+    bool (*interrupt)(void *user, const rl_orbis_pm4 *p, uint64_t addr, uint64_t value);
 } rl_orbis_pm4_callbacks;
 
 /** @brief One command processor: the profile, its register file and the walk's state. */
@@ -129,6 +133,8 @@ struct rl_orbis_pm4 {
     rl_orbis_pm4_callbacks cb;
     /** @brief Reads guest memory, false when any byte is not mapped (rl_orbis_read by default). */
     bool (*read)(uint64_t addr, void *dst, size_t n);
+    /** @brief Writes guest memory, false when any byte is not mapped (rl_orbis_write by default). */
+    bool (*write)(uint64_t addr, const void *src, size_t n);
     /** @brief The register file, one array per space, profile->ranges[s].count words each. */
     uint32_t *regs[RL_PM4_SPACES];
     /** @brief The guest addresses SET_BASE set. */

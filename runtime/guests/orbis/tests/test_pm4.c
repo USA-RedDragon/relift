@@ -57,7 +57,7 @@ static bool on_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_di
 
 static rl_orbis_pm4 *make(const rl_orbis_pm4_profile *prof, seen *s)
 {
-    rl_orbis_pm4 *p = rl_orbis_pm4_new(prof, (rl_orbis_pm4_callbacks){ s, on_draw, on_dispatch });
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(prof, (rl_orbis_pm4_callbacks){ .user = s, .draw = on_draw, .dispatch = on_dispatch });
     if (p)
         p->read = read_mem;
     return p;

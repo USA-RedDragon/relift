@@ -2,12 +2,75 @@
  * @file pm4_gfx10.c
  * @brief The PS5 profile of the PM4 front end (gfx10.3): the SH, context
  * and uconfig windows of Mesa's sid.h (gfx9 and later have no SET_CONFIG_REG,
- * so no config range) and the shared handlers. AGC's own packets (the
- * gfx10 RELEASE_MEM and ACQUIRE_MEM forms, the indexed SET_*_REG packets)
- * come next; EVENT_WRITE_EOP and INDEX_TYPE, which gfx10 dropped, stay
- * unhandled.
+ * so no config range), the shared handlers, and the gfx9+ synchronisation
+ * packets AGC builds on: RELEASE_MEM and ACQUIRE_MEM. EVENT_WRITE_EOP and
+ * INDEX_TYPE, which gfx9 dropped, stay unhandled.
+ *
+ * The front end runs every draw and dispatch to completion before it reads
+ * the next packet, so the work a release waits for is already done and the
+ * caches an acquire or a release's GCR fields name hold nothing stale:
+ * ACQUIRE_MEM checks its length and does nothing else, and RELEASE_MEM
+ * writes its value at once. Packet layouts are those Mesa emits for gfx10
+ * (MIT, facts only): RELEASE_MEM's body is the event control word, the data
+ * control word (DST_SEL 17:16, INT_SEL 26:24, DATA_SEL 31:29), the address
+ * low and high, the data low and high and the interrupt context id;
+ * ACQUIRE_MEM's is CP_COHER_CNTL, the size low and high, the base low and
+ * high, the poll interval and GCR_CNTL.
  */
 #include "pm4.h"
+
+#include <inttypes.h>
+
+enum {
+    RELEASE_MEM = 0x49,
+    ACQUIRE_MEM = 0x58,
+    RELEASE_MEM_BODY = 7,
+    ACQUIRE_MEM_BODY = 7,
+    DATA_DISCARD = 0,
+    DATA_32 = 1,
+    DATA_64 = 2,
+    DATA_TIMESTAMP = 3,
+    DST_MEM = 0,
+    DST_TC_L2 = 1,
+};
+
+static bool release_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    if (k->count != RELEASE_MEM_BODY)
+        return rl_orbis_pm4_fail(p, k, "RELEASE_MEM with %" PRIu32 " dwords, want %u", k->count, RELEASE_MEM_BODY);
+    uint32_t cntl = k->body[1];
+    unsigned dst = (cntl >> 16) & 3, intr = (cntl >> 24) & 7, sel = cntl >> 29;
+    uint64_t addr = ((uint64_t)k->body[3] << 32) | k->body[2];
+    uint64_t value = ((uint64_t)k->body[5] << 32) | k->body[4];
+    if (dst != DST_MEM && dst != DST_TC_L2)
+        return rl_orbis_pm4_fail(p, k, "RELEASE_MEM to destination %u", dst);
+    if (sel == DATA_TIMESTAMP) {
+        if (!p->cb.timestamp)
+            return rl_orbis_pm4_fail(p, k, "RELEASE_MEM timestamp with no clock");
+        value = p->cb.timestamp(p->cb.user);
+    }
+    size_t n = sel == DATA_32 ? 4 : sel == DATA_64 || sel == DATA_TIMESTAMP ? 8 : 0;
+    if (sel != DATA_DISCARD && !n)
+        return rl_orbis_pm4_fail(p, k, "RELEASE_MEM with data select %u", sel);
+    if (n && addr % n)
+        return rl_orbis_pm4_fail(p, k, "RELEASE_MEM writes %zu bytes at %#" PRIx64 ", which is not %zu-byte aligned", n, addr, n);
+    if (n && !p->write(addr, &value, n))
+        return rl_orbis_pm4_fail(p, k, "RELEASE_MEM writes %zu bytes at %#" PRIx64 ", which is not mapped", n, addr);
+    if (intr) {
+        if (!p->cb.interrupt)
+            return rl_orbis_pm4_fail(p, k, "RELEASE_MEM interrupt select %u with no interrupt callback", intr);
+        if (!p->cb.interrupt(p->cb.user, p, addr, value))
+            return rl_orbis_pm4_fail(p, k, "the RELEASE_MEM interrupt failed");
+    }
+    return true;
+}
+
+static bool acquire_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    if (k->count != ACQUIRE_MEM_BODY)
+        return rl_orbis_pm4_fail(p, k, "ACQUIRE_MEM with %" PRIu32 " dwords, want %u", k->count, ACQUIRE_MEM_BODY);
+    return true;
+}
 
 const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
     .name = "gfx10.3",
@@ -24,6 +87,8 @@ const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
         [RL_PM4_DRAW_INDEX_2] = rl_orbis_pm4_draw_index_2,
         [RL_PM4_DRAW_INDEX_AUTO] = rl_orbis_pm4_draw_index_auto,
         [RL_PM4_INDIRECT_BUFFER] = rl_orbis_pm4_indirect_buffer,
+        [RELEASE_MEM] = release_mem,
+        [ACQUIRE_MEM] = acquire_mem,
         [RL_PM4_SET_CONTEXT_REG] = rl_orbis_pm4_set_context_reg,
         [RL_PM4_SET_SH_REG] = rl_orbis_pm4_set_sh_reg,
         [RL_PM4_SET_UCONFIG_REG] = rl_orbis_pm4_set_uconfig_reg,
