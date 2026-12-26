@@ -4535,6 +4535,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-snes-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-w65c816",
+ "relift-discover",
+ "relift-ir",
+ "relift-snes-formats",
+]
+
+[[package]]
 name = "relift-snes-formats"
 version = "0.0.0"
 

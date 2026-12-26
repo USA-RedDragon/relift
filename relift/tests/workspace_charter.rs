@@ -209,6 +209,7 @@ const STANDALONE: &[&str] = &[
     "relift-pce-tools",
     "relift-snes-formats",
     "relift-snes-tools",
+    "relift-snes-analyze",
     "relift-pcfx-formats",
     "relift-pcfx-tools",
     "relift-vb-formats",
@@ -1904,6 +1905,18 @@ const CHARTERS: &[Charter] = &[
         why: "the SNES and Super Famicom cartridge format: copier header, internal header by score, extended header, chip, region, checksum, the power-on address map of each board; reads bytes only",
         normal: NONE,
         dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-snes-analyze",
+        why: "build-time SNES code discovery: 65C816 code from the cartridge vectors over abstract values of the lifted IR, with the mode in block addresses, DB and D as frame context, jump tables, pushed returns and RAM code reported",
+        normal: &[
+            "relift-cpu-w65c816",
+            "relift-discover",
+            "relift-ir",
+            "relift-snes-formats",
+        ],
+        dev: &["relift-cpu-w65c816", "relift-snes-formats"],
         build: NONE,
     },
     Charter {

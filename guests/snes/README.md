@@ -5,6 +5,7 @@ The SNES / Super Famicom format crates. They read `.sfc` and `.smc` cartridge im
 | Crate | Folder | Does |
 |---|---|---|
 | `relift-snes-formats` | `formats` | Copier header, internal header found by scoring the LoROM, HiROM and ExHiROM locations, extended header, chip and region, checksum over mirrored sizes, the power-on CPU address map of each board and its save RAM |
+| `relift-snes-analyze` | `analyze` | Static 65C816 code discovery on `relift-discover`: units per mode from RESET and the interrupt vectors, jump tables, pushed returns, misses reported |
 | `relift-snes-tools` | `tools` | `relift-snesrom`: `info` prints the result as text or JSON |
 
 A 512-byte copier header is skipped. The internal header is read at ROM `$7FC0` (LoROM), `$FFC0` (HiROM) and `$40FFC0` (ExHiROM) where the image is large enough; each place is scored by its checksum and complement, its map mode, its sizes and region, and the first opcode at its reset vector, and the best one wins (a tie is reported as `ambiguous`; `--layout` overrides it). The checksum is the byte sum of the image mirrored up to a power of two, as the boards decode it.

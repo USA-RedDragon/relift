@@ -1,0 +1,27 @@
+[package]
+name = "relift-snes-analyze"
+description = "Build-time SNES code discovery: 65C816 code from the cartridge vectors over abstract values of the lifted IR on the power-on address map, with E, M and X carried in block addresses, the data bank and direct page as frame context, jump tables, pushed returns and RAM code reported"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lib]
+doctest = false
+
+[dependencies]
+relift-cpu-w65c816 = { workspace = true }
+relift-discover = { workspace = true }
+relift-ir = { workspace = true }
+relift-snes-formats = { workspace = true }
+
+[dev-dependencies]
+relift-cpu-w65c816 = { workspace = true }
+relift-snes-formats = { workspace = true }
+
+[lints]
+workspace = true
