@@ -16,6 +16,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x3a9f130466392878ull, "pthread_cond_wait", h_pthread_cond_wait },
     { 0x3b2e88a7082d60e9ull, "lseek", h_lseek },
     { 0x4575ea8b80ad17ccull, "pthread_cond_destroy", h_pthread_cond_destroy },
+    { 0x5209492198c6b2c3ull, "sceAgcDriverSubmitDcb", h_sceAgcDriverSubmitDcb },
     { 0x52a0c68d7039c943ull, "munmap", h_munmap },
     { 0x5ab38bbc7534c903ull, "pthread_setspecific", h_pthread_setspecific },
     { 0x6121d10512e7da92ull, "_writev", h__writev },
@@ -51,4 +52,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xf94d51e16b57be87ull, "pthread_detach", h_pthread_detach },
 };
 
-const size_t rl_orbis_hle_count = 44;
+const size_t rl_orbis_hle_count = 45;

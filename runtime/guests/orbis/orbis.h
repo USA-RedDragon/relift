@@ -273,6 +273,9 @@ typedef struct rl_orbis_program {
     uint64_t stack_size;
     /** @brief PS5 gfx10.3 programs need RDNA2 compute. Leave false for PS4. */
     bool gfx10;
+    /** @brief Trusted AOT kernels and their exclusive windows, valid for the entire run. */
+    const struct rl_orbis_compute *kernels;
+    size_t kernel_count;
 } rl_orbis_program;
 
 /** @brief Runs a program from its entry until it exits; returns its exit status (64 and up: the start failed). */

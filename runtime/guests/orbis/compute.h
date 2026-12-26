@@ -22,6 +22,8 @@ typedef struct rl_orbis_compute {
 
 /** @brief Register once at startup before creating the shared Vulkan device. */
 bool rl_orbis_compute_require(void);
+/** @brief Select one unambiguous AOT program by code and dispatch state. */
+const rl_orbis_compute *rl_orbis_compute_select(const rl_orbis_compute *kernels, size_t count, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d);
 /** @brief PM4 dispatch callback. Its user pointer is an rl_orbis_compute. */
 bool rl_orbis_compute_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d);
 

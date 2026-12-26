@@ -218,6 +218,19 @@ static bool execute(const rl_orbis_compute *k, uint32_t *abi, void *memory)
     return ok;
 }
 
+const rl_orbis_compute *rl_orbis_compute_select(const rl_orbis_compute *kernels, size_t count, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
+{
+    const rl_orbis_compute *found = NULL;
+    for (size_t i = 0; kernels && i < count; i++) {
+        if (!matches(&kernels[i], p, d))
+            continue;
+        if (found)
+            return NULL;
+        found = &kernels[i];
+    }
+    return found;
+}
+
 bool rl_orbis_compute_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
 {
     const rl_orbis_compute *k = user;

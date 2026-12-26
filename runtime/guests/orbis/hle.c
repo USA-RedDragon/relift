@@ -23,6 +23,7 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 typedef struct bound {
     uint64_t nid;
@@ -33,6 +34,76 @@ typedef struct bound {
 
 static bound *g_bound;
 static size_t g_nbound;
+static const rl_orbis_program *g_agc;
+static pthread_mutex_t g_submit = PTHREAD_MUTEX_INITIALIZER;
+
+static bool accessible(uint64_t addr, size_t n, uint32_t perm)
+{
+    if (!rl_orbis_mapped(addr, n))
+        return false;
+    for (uint64_t at = addr; at < addr + n;) {
+        rl_vm_block b = rl_vm_query(rl_orbis_vm(), at);
+        if (!b.tag || (b.perm & perm) != perm)
+            return false;
+        at = b.addr + b.size;
+    }
+    return true;
+}
+
+static bool agc_read(uint64_t addr, void *dst, size_t n)
+{
+    return accessible(addr, n, RL_VM_R) && rl_orbis_read(addr, dst, n);
+}
+
+static bool agc_write(uint64_t addr, const void *src, size_t n)
+{
+    return accessible(addr, n, RL_VM_W) && rl_orbis_write(addr, src, n);
+}
+
+static bool agc_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
+{
+    (void)user;
+    const rl_orbis_compute *kernel = rl_orbis_compute_select(g_agc->kernels, g_agc->kernel_count, p, d);
+    if (!kernel)
+        rl_orbis_stop("orbis-agc", "no unique supported AOT shader for dispatch at %#" PRIx64, d->addr);
+    rl_orbis_compute bound_kernel = *kernel;
+    return rl_orbis_compute_dispatch(&bound_kernel, p, d);
+}
+
+/** @brief Single DCB, observed zero control byte only. The local caller adjusts
+ * the address by bytes and the count by rounded-up dwords. Mihawk's MIT
+ * PS5_Mesa 25771336, radv_ps5_platform.c:radv_ps5_submit, independently
+ * confirms the word count and zero success. No guest SPIR-V is accepted.
+ */
+uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
+{
+    uint8_t record[13];
+    uint64_t addr;
+    uint32_t count;
+    if (!agc_read(k->a[0], record, sizeof record))
+        rl_orbis_stop("orbis-agc", "unreadable DCB descriptor at %#" PRIx64, k->a[0]);
+    memcpy(&addr, record, 8);
+    memcpy(&count, record + 8, 4);
+    if (!count || count > 0xfffff)
+        rl_orbis_stop("orbis-agc", "unsupported DCB dword count %u", count);
+    if (record[12])
+        rl_orbis_stop("orbis-agc", "unsupported DCB flags %#x", record[12]);
+    if ((addr & 3) || !accessible(addr, count * 4, RL_VM_R))
+        rl_orbis_stop("orbis-agc", "unaligned or unreadable command buffer at %#" PRIx64, addr);
+    pthread_mutex_lock(&g_submit);
+    if (!g_agc)
+        rl_orbis_stop("orbis-agc", "submission outside a gfx10 program");
+    rl_orbis_pm4_callbacks cb = { .dispatch = agc_dispatch };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
+    if (!p)
+        rl_orbis_stop("orbis-agc", "cannot allocate command processor");
+    p->read = agc_read;
+    p->write = agc_write;
+    rl_orbis_pm4_submit(p, addr, count);
+    rl_orbis_pm4_free(p);
+    pthread_mutex_unlock(&g_submit);
+    return 0;
+}
 
 const rl_orbis_hle *rl_orbis_hle_find(uint64_t nid)
 {
@@ -119,6 +190,9 @@ int rl_orbis_bind_imports(const rl_orbis_import *imports, size_t count)
         g_bound[i].library = imports[i].library ? strdup(imports[i].library) : NULL;
         g_bound[i].module = imports[i].module ? strdup(imports[i].module) : NULL;
         g_bound[i].hle = rl_orbis_hle_find(imports[i].nid);
+        if (g_bound[i].hle && g_bound[i].hle->fn == h_sceAgcDriverSubmitDcb &&
+            (!g_agc || !imports[i].library || strcmp(imports[i].library, "libSceAgcDriver")))
+            g_bound[i].hle = NULL;
         g_nbound = i + 1;
         uint64_t stub = rl_orbis_stub_address(i);
         if (!rl_orbis_write(imports[i].slot, &stub, 8))
@@ -260,6 +334,7 @@ static int start(const rl_orbis_program *p)
     }
     rl_orbis_set_tls_template(p->tls_init, p->tls_init_size, p->tls_size, p->tls_align);
     rl_orbis_set_proc_param(p->proc_param);
+    g_agc = p->gfx10 ? p : NULL;
     if (rl_orbis_bind_imports(p->imports, p->import_count) != 0)
         return 64 + 3;
     for (size_t i = 0; i < p->segment_count; i++)
@@ -318,6 +393,9 @@ static int start(const rl_orbis_program *p)
 int rl_orbis_run(const rl_orbis_program *p)
 {
     int r = start(p);
+    pthread_mutex_lock(&g_submit);
+    g_agc = NULL;
+    pthread_mutex_unlock(&g_submit);
     rl_orbis_fs_reset();
     return r;
 }

@@ -1,3 +1,4 @@
+sceAgcDriverSubmitDcb
 sceKernelUsleep
 sysconf
 open

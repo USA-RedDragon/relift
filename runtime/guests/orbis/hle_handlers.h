@@ -46,6 +46,7 @@ uint64_t h_pthread_rwlock_wrlock(rl_orbis_call *k);
 uint64_t h_pthread_self(rl_orbis_call *k);
 uint64_t h_pthread_setspecific(rl_orbis_call *k);
 uint64_t h_raise(rl_orbis_call *k);
+uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k);
 uint64_t h_sceKernelUsleep(rl_orbis_call *k);
 uint64_t h_sched_yield(rl_orbis_call *k);
 uint64_t h_sigaction(rl_orbis_call *k);

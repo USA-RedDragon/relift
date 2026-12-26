@@ -34,7 +34,8 @@ static uint64_t table_nid(const char *name)
     return 0;
 }
 
-static const char *const g_44[] = {
+static const char *const g_imports[] = {
+    "sceAgcDriverSubmitDcb",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
     "pthread_setspecific", "pthread_equal", "pthread_mutex_unlock", "pthread_cond_timedwait", "poll", "pthread_rwlock_unlock",
@@ -56,18 +57,18 @@ TEST(orbis_nid_text_matches_the_published_names)
     CHECK(!rl_orbis_nid_parse("1jfXLRVzis!", &back));
 }
 
-TEST(orbis_the_nid_table_holds_the_44_imports_sorted)
+TEST(orbis_the_nid_table_holds_the_imports_sorted)
 {
-    CHECK_EQ(rl_orbis_hle_count, sizeof g_44 / sizeof g_44[0]);
-    CHECK_EQ(rl_orbis_hle_count, 44);
+    CHECK_EQ(rl_orbis_hle_count, sizeof g_imports / sizeof g_imports[0]);
+    CHECK_EQ(rl_orbis_hle_count, 45);
     for (size_t i = 0; i < rl_orbis_hle_count; i++) {
         CHECK(rl_orbis_hle_table[i].fn != NULL);
         if (i)
             CHECK(rl_orbis_hle_table[i - 1].nid < rl_orbis_hle_table[i].nid);
         CHECK(rl_orbis_hle_find(rl_orbis_hle_table[i].nid) == &rl_orbis_hle_table[i]);
     }
-    for (size_t i = 0; i < sizeof g_44 / sizeof g_44[0]; i++)
-        CHECK(table_nid(g_44[i]) != 0);
+    for (size_t i = 0; i < sizeof g_imports / sizeof g_imports[0]; i++)
+        CHECK(table_nid(g_imports[i]) != 0);
     CHECK(rl_orbis_hle_find(0x1122334455667788ull) == NULL);
 }
 
@@ -197,10 +198,31 @@ static uint64_t gpu_entry(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+enum { DCB = DATA + 0x100, WORDS = DATA + 0x200, SHADER = DATA + 0x800, OUTPUT = DATA + 0x900, FENCE = OUTPUT + 16 };
+
+static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
+{
+    if (rl_ld32(mem, DATA + 0x48)) {
+        int status = rl_vkdev_probe();
+        if (status != 1) {
+            c->r[RL_X64_RDI] = status == 0 ? 35 : 36;
+            CALL_SLOT(SLOT_EXIT, CODE + 0x528, CODE + 0x500);
+            return rl_guest_fatal(c, "test", "_exit returned");
+        }
+    }
+    c->r[RL_X64_RDI] = rl_ld64(mem, DATA + 0x40);
+    CALL_SLOT(SLOT_MISSING, CODE + 0x510, CODE + 0x500);
+    bool done = c->r[RL_X64_RAX] == 0 && rl_ld32(mem, FENCE) == 0x12345678 && rl_ld32(mem, OUTPUT) == 0x76543210;
+    c->r[RL_X64_RDI] = done ? 33 : 34;
+    CALL_SLOT(SLOT_EXIT, CODE + 0x520, CODE + 0x510);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
 static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
     { CODE + 0x400, 0x20, 0, gpu_entry },
+    { CODE + 0x500, 0x30, 0, submit_fn },
 };
 
 static rl_unit g_unit;
@@ -316,6 +338,83 @@ TEST(orbis_only_gfx10_registers_compute_before_guest_entry)
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 11);
     (void)rl_vkdev_probe();
     CHECK_EQ(rl_orbis_run(&p), 64 + 9);
+}
+
+TEST(orbis_gfx10_submit_dcb_import)
+{
+    static const uint32_t code[] = { 0x7e080202, 0xdc708000, 0x00000400, 0xbf810000 };
+    static const uint32_t spv[] = {
+#include "compute_spv.inc"
+    };
+    static const rl_orbis_compute kernel = {
+        .code = code, .code_bytes = sizeof code, .spv = spv, .spv_bytes = sizeof spv, .user_sgprs = 3, .base = OUTPUT, .bytes = 16
+    };
+    static const uint32_t commands[] = {
+        0xc0067602, 0x204, 0, 0, 0, 1, 1, 1,
+        0xc0027602, 0x20c, SHADER >> 8, 0,
+        0xc0027602, 0x212, 0x8f0000, 6,
+        0xc0037602, 0x240, OUTPUT, 0, 0x76543210,
+        0xc0031502, 1, 1, 1, 0x8001,
+        0xc0064900, 0x514, 1u << 29, FENCE, 0, 0x12345678, 0, 0,
+    };
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    uint64_t nid;
+    CHECK(rl_orbis_nid_parse("UglJIZjGssM", &nid));
+    rl_orbis_import imports[] = { { SLOT_MISSING, nid, "libSceAgcDriver", "libSceAgcDriver" },
+                                  { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" } };
+    rl_orbis_program p = make_program(segs, imports, 2, NULL, 0);
+    p.entry = CODE + 0x500;
+    p.gfx10 = true;
+    p.kernels = &kernel;
+    p.kernel_count = 1;
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbisXXXXXX"));
+    run_args a = { &p, dir.path };
+    char out[4096];
+    memcpy(g_data + (WORDS - DATA), commands, sizeof commands);
+    memcpy(g_data + (SHADER - DATA), code, sizeof code);
+    const uint32_t n = sizeof commands / 4;
+    const struct { uint64_t record, addr; uint32_t count; uint8_t flag; const char *error; } cases[] = {
+        { 0, WORDS, n, 0, "descriptor" }, { DCB, WORDS, 0, 0, "count" }, { DCB, WORDS, 0x100000, 0, "count" },
+        { DCB, UINT64_MAX - 3, n, 0, "buffer" }, { DCB, DATA + 0x3ffc, n, 0, "buffer" },
+        { DCB, WORDS, n, 1, "flags" }, { DCB, WORDS, n, 0, NULL },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        memcpy(g_data + 0x40, &cases[i].record, 8);
+        memcpy(g_data + (DCB - DATA), &cases[i].addr, 8);
+        memcpy(g_data + (DCB - DATA) + 8, &cases[i].count, 4);
+        g_data[DCB - DATA + 12] = cases[i].flag;
+        if (!cases[i].error)
+            break;
+        int st = in_child(run_it, &a, out, sizeof out);
+        CHECK(st > 0 && st < 256);
+        CHECK(strstr(out, "orbis-agc") && strstr(out, cases[i].error));
+    }
+    p.gfx10 = false;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "orbis-nid"));
+    p.gfx10 = true;
+    imports[0].library = "libSceGnmDriver";
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "orbis-nid"));
+    imports[0].library = "libSceAgcDriver";
+    g_data[WORDS - DATA + 1] = 0xff;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "orbis-pm4"));
+    memcpy(g_data + (WORDS - DATA), commands, sizeof commands);
+    g_data[SHADER - DATA] ^= 1;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "AOT shader"));
+    g_data[SHADER - DATA] ^= 1;
+    rl_orbis_compute table[] = { kernel, kernel };
+    p.kernels = table;
+    p.kernel_count = 2;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "AOT shader"));
+    table[0].user_sgprs = 4;
+    g_data[0x48] = 1;
+    int rc = in_child(run_it, &a, out, sizeof out);
+    if (rc == 35 || rc == 36) {
+        (void)T_NEED_VK(rc == 35 ? 0 : -1);
+        return;
+    }
+    CHECK_EQ(rc, 33);
 }
 
 TEST(orbis_a_program_starts_writes_through_imports_and_exits)
