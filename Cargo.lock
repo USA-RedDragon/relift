@@ -2113,6 +2113,7 @@ dependencies = [
  "relift-objfile",
  "relift-odyssey2-stage",
  "relift-patch",
+ "relift-pce-stage",
  "relift-proc",
  "relift-progress",
  "relift-prompts",
@@ -4392,6 +4393,22 @@ dependencies = [
 [[package]]
 name = "relift-pce-formats"
 version = "0.0.0"
+
+[[package]]
+name = "relift-pce-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-emit",
+ "relift-input",
+ "relift-pce",
+ "relift-pce-analyze",
+ "relift-pce-formats",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "toml",
+]
 
 [[package]]
 name = "relift-pce-tools"

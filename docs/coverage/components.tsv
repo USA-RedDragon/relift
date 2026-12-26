@@ -244,6 +244,7 @@ guests/win16/formats	win16	Executable format
 guests/pce/analyze	-		function discovery tool for lifting, no platform part
 guests/pce/formats	-		PC Engine cartridge format reader: the guest has no spec tables or runtime yet, so no area measures it
 guests/pce/guest	pce	HuC6280 instructions	wraps cpus/mos6502
+guests/pce/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/pce/tools	-		command line tool over the formats crate
 guests/pcfx/formats	pcfx	Disc image	
 guests/pcfx/tools	-		command line tool over the formats crate
@@ -410,6 +411,7 @@ runtime/guests/pce	pce	Cartridge image
 runtime/guests/pce	pce	Graphics: HuC6270 VDC and HuC6260 VCE	
 runtime/guests/pce	pce	Hardware and registers	
 runtime/guests/pce	pce	Input	
+runtime/guests/pce/run	-		the program's main, frame loop, window, audio and input over the machine, no spec table measures it
 runtime/guests/a8	a8	Input: keyboard, joysticks, paddles	
 runtime/guests/apple2	apple2	Graphics: text, lo-res, hi-res and double modes	Apple II machine (memory map, soft switches, language card, aux memory, keyboard, game I/O, speaker) and video
 runtime/guests/c64	c64	Hardware: CIAs, PLA banking, 1541 drive	

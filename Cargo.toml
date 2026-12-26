@@ -158,6 +158,7 @@ relift-pce-formats = { path = "guests/pce/formats" }
 relift-macppc-formats = { path = "guests/macppc/formats" }
 relift-pce-analyze = { path = "guests/pce/analyze" }
 relift-pce = { path = "guests/pce/guest" }
+relift-pce-stage = { path = "guests/pce/stage" }
 relift-vb-formats = { path = "guests/vb/formats" }
 relift-vb-analyze = { path = "guests/vb/analyze" }
 relift-vb = { path = "guests/vb/guest" }

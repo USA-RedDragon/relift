@@ -483,8 +483,7 @@ impl ProgramRun {
     }
 }
 
-/// Every guest besides the Switch, in the order an import asks them
-/// whether a file is theirs.
+/// Registered guests, in the order import asks whether a file is theirs.
 pub const GUESTS: &[Guest] = &[
     Guest::stage(&relift_gc_stage::STAGE),
     Guest::stage(&relift_wasm_stage::STAGE),
@@ -502,6 +501,7 @@ pub const GUESTS: &[Guest] = &[
     Guest::stage(&relift_odyssey2_stage::STAGE),
     Guest::stage(&relift_channelf_stage::STAGE),
     Guest::stage(&relift_supervision_stage::STAGE),
+    Guest::stage(&relift_pce_stage::STAGE),
     Guest::stage(&relift_vb_stage::STAGE),
     Guest::stage(&relift_java_stage::STAGE),
     Guest::stage(&relift_vita_stage::STAGE),
