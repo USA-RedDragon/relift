@@ -14,7 +14,7 @@
 #define VBLANK_NS_NUM UINT64_C(1001000000000)
 #define VBLANK_NS_DEN 60000u
 
-enum { PRIMARY_HANDLE = 1, SYSTEM_USER = 0xff, ATTR_BYTES = 80, DESC_BYTES = 32, MAX_BUFFERS = 16 };
+enum { PRIMARY_HANDLE = 1, SYSTEM_USER = 0xff, ATTR_BYTES = 80, DESC_BYTES = 32, MAX_BUFFERS = 16, MAX_FLIPS = 16 };
 enum { TILE_WIDTH = 512, TILE_HEIGHT = 128, TILE_WORDS = TILE_WIDTH * TILE_HEIGHT };
 
 typedef struct video_buffer {
@@ -23,13 +23,19 @@ typedef struct video_buffer {
     uint32_t width, height;
 } video_buffer;
 
+typedef struct video_flip {
+    uint64_t marker;
+    uint32_t index;
+} video_flip;
+
 static pthread_mutex_t port_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t port_change = PTHREAD_COND_INITIALIZER;
 static struct {
     pthread_t worker;
-    bool started, shutdown, open, pending, registered;
-    uint64_t generation, opened_ns, vblank, count, marker, pending_marker;
-    uint32_t pending_index, current_index;
+    bool started, shutdown, open, registered;
+    uint64_t generation, opened_ns, vblank, count, marker;
+    uint32_t current_index, flip_head, flip_count;
+    video_flip flips[MAX_FLIPS];
     const char *title;
     video_buffer buffers[MAX_BUFFERS];
 } port;
@@ -138,10 +144,9 @@ static void *video_clock(void *unused)
         uint64_t generation = port.generation;
         uint64_t next = rl_pacing_period_index_ns(now - port.opened_ns, VBLANK_NS_NUM, VBLANK_NS_DEN);
         input_frame += next - port.vblank;
-        bool pending = port.pending;
-        uint32_t index = port.pending_index;
-        uint64_t marker = port.pending_marker;
-        video_buffer buffer = port.buffers[index];
+        bool pending = port.flip_count != 0;
+        video_flip flip = port.flips[port.flip_head];
+        video_buffer buffer = port.buffers[flip.index];
         const char *title = port.title;
         pthread_mutex_unlock(&port_lock);
         rl_ports_script_frame(input_frame);
@@ -151,9 +156,10 @@ static void *video_clock(void *unused)
         if (port.open && port.generation == generation) {
             port.vblank = next;
             if (pending) {
-                port.pending = false;
-                port.marker = marker;
-                port.current_index = index;
+                port.flip_head = (port.flip_head + 1) % MAX_FLIPS;
+                --port.flip_count;
+                port.marker = flip.marker;
+                port.current_index = flip.index;
                 ++port.count;
             }
             pthread_cond_broadcast(&port_change);
@@ -202,7 +208,7 @@ uint64_t h_sceVideoOutOpen(rl_orbis_call *k)
     }
     port.started = true;
     port.open = true;
-    port.pending = false;
+    port.flip_head = port.flip_count = 0;
     port.registered = false;
     port.opened_ns = rl_clock_ns();
     port.count = port.vblank = 0;
@@ -292,13 +298,17 @@ uint64_t h_sceVideoOutSubmitFlip(rl_orbis_call *k)
     if ((uint32_t)k->a[2] != 1)
         rl_orbis_stop("orbis-videoout", "sceVideoOutSubmitFlip: unsupported flip mode %u", (uint32_t)k->a[2]);
     pthread_mutex_lock(&port_lock);
-    if (!active_handle(k->a[0]) || index >= MAX_BUFFERS || !port.buffers[index].addr || port.pending) {
+    if (!active_handle(k->a[0]) || index >= MAX_BUFFERS || !port.buffers[index].addr) {
         pthread_mutex_unlock(&port_lock);
-        rl_orbis_stop("orbis-videoout", "sceVideoOutSubmitFlip: closed port, unregistered buffer or full flip queue");
+        rl_orbis_stop("orbis-videoout", "sceVideoOutSubmitFlip: closed port or unregistered buffer");
     }
-    port.pending = true;
-    port.pending_index = index;
-    port.pending_marker = k->a[3];
+    if (port.flip_count == MAX_FLIPS) {
+        pthread_mutex_unlock(&port_lock);
+        return 0x80290012u;
+    }
+    uint32_t tail = (port.flip_head + port.flip_count) % MAX_FLIPS;
+    port.flips[tail] = (video_flip){ k->a[3], index };
+    ++port.flip_count;
     pthread_mutex_unlock(&port_lock);
     return 0;
 }
@@ -313,7 +323,7 @@ uint64_t h_sceVideoOutGetFlipStatus(rl_orbis_call *k)
     }
     set64(status, port.count);
     set64(status + 24, port.marker);
-    set32(status + 52, port.pending ? 1u : 0u);
+    set32(status + 52, port.flip_count);
     set32(status + 56, port.current_index);
     pthread_mutex_unlock(&port_lock);
     if (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], sizeof status, RL_VM_W) || !rl_orbis_write(k->a[1], status, sizeof status))
