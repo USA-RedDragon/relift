@@ -132,6 +132,7 @@ const STANDALONE: &[&str] = &[
     "relift-3do-formats",
     "relift-3do-tools",
     "relift-neogeo-formats",
+    "relift-xbox360-formats",
     "relift-ios",
     "relift-ios-formats",
     "relift-wince",
@@ -1194,6 +1195,13 @@ const CHARTERS: &[Charter] = &[
         why: "`relift-3dodisc`: prints a 3DO disc's label and tree as text or JSON, extracts a file and prints an AIF header",
         normal: &["clap", "relift-3do-formats", "relift-cache", "serde_json"],
         dev: &["relift-3do-formats", "relift-proc", "serde_json"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-xbox360-formats",
+        why: "the Xbox 360 formats: XEX2 headers, optional headers, security info, page descriptors, imports by ordinal and the big-endian PowerPC PE basefile with .pdata; decrypted, uncompressed or basic-compressed bytes only",
+        normal: NONE,
+        dev: NONE,
         build: NONE,
     },
     Charter {

@@ -1,0 +1,18 @@
+[package]
+name = "relift-xbox360-formats"
+description = "Xbox 360 executable format: XEX2 containers (headers, import libraries, basic compression) and their big-endian PowerPC PE basefiles; decrypted inputs only, reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

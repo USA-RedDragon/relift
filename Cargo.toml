@@ -85,6 +85,7 @@ relift-java-stage = { path = "guests/java/stage" }
 relift-wasm-formats = { path = "guests/wasm/formats" }
 relift-wasm-stage = { path = "guests/wasm/stage" }
 relift-wiiu-formats = { path = "guests/wiiu/formats" }
+relift-xbox360-formats = { path = "guests/xbox360/formats" }
 relift-ps3 = { path = "guests/ps3/guest" }
 relift-ps3-formats = { path = "guests/ps3/formats" }
 relift-orbis-formats = { path = "guests/orbis/formats" }

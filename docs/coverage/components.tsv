@@ -321,6 +321,7 @@ guests/ws/formats	ws	Cartridge image
 guests/ws/guest	ws	V30MZ instructions	
 guests/xbox/formats	-		XBE and XDVDFS readers: the xbox spec tables list kernel exports, devices and NV2A methods only
 guests/xbox/guest	xbox	x86 opcodes	
+guests/xbox360/formats	-		XEX2 and PE readers: the xbox360 spec tables list kernel and xam exports, Xenos registers and devices only
 guests/zx/formats	zx	Tapes, snapshots and disks	
 guests/zx/tools	-		command line tool over the formats crate
 runtime/chips/ay8910	-		AY-3-8910, AY-3-8912, AY-3-8913 and YM2149 shared chip: no guest has a spec table that measures it yet
