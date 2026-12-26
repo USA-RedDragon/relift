@@ -98,6 +98,8 @@ typedef struct rl_orbis_pm4_dispatch {
     uint32_t x, y, z;
     /** @brief COMPUTE_DISPATCH_INITIATOR as the packet gives it. */
     uint32_t initiator;
+    /** @brief Original packet header for profile-specific dispatch checks. */
+    uint32_t header;
 } rl_orbis_pm4_dispatch;
 
 typedef struct rl_orbis_pm4 rl_orbis_pm4;

@@ -317,6 +317,17 @@ fn compute_one_invocation_stores_through_user_sgprs() {
     let base = 0x1_0000_4000u64;
     let code = prog(&[vop1(1, 4, 2), global(28, 0, 0, 4, 0, 0)]);
     let o = Options::compute_one(3);
+    let fixture: Vec<u32> = include_str!("../../../../runtime/guests/orbis/tests/compute_spv.inc")
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| u32::from_str_radix(s.strip_prefix("0x").unwrap(), 16).unwrap())
+        .collect();
+    assert_eq!(
+        lower_with(&code, &o).unwrap(),
+        fixture,
+        "regenerate with the orbis_compute example"
+    );
     assert!(lower_with(&prog(&[vop1(2, 1, v(0))]), &o).is_err());
     assert!(lower_with(&code, &Options::compute_one(17)).is_err());
     for (offset, ok) in [(4, true), (16, false)] {

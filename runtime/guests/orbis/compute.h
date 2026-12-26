@@ -1,0 +1,28 @@
+/**
+ * @file compute.h
+ * @brief RDNA2 PM4 dispatch of one work-item from an immutable AOT kernel.
+ */
+#ifndef RELIFT_ORBIS_COMPUTE_H
+#define RELIFT_ORBIS_COMPUTE_H
+
+#include "pm4.h"
+
+/** @brief Trusted host data. The SPIR-V must come from gfx10.3
+ * Options::compute_one(user_sgprs) for these exact guest words, not from the
+ * guest. The caller owns the aligned, exclusively accessible read/write guest
+ * window for the duration of the walk.
+ */
+typedef struct rl_orbis_compute {
+    const uint32_t *code, *spv;
+    size_t code_bytes, spv_bytes;
+    uint32_t user_sgprs;
+    uint64_t base;
+    size_t bytes;
+} rl_orbis_compute;
+
+/** @brief Register once at startup before creating the shared Vulkan device. */
+bool rl_orbis_compute_require(void);
+/** @brief PM4 dispatch callback. Its user pointer is an rl_orbis_compute. */
+bool rl_orbis_compute_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d);
+
+#endif

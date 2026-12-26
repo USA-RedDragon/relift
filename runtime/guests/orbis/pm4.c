@@ -208,7 +208,7 @@ bool rl_orbis_pm4_dispatch_direct(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
     if (k->count < 4)
         return rl_orbis_pm4_fail(p, k, "DISPATCH_DIRECT with %" PRIu32 " dwords", k->count);
-    rl_orbis_pm4_dispatch d = { k->addr, k->opcode, k->body[0], k->body[1], k->body[2], k->body[3] };
+    rl_orbis_pm4_dispatch d = { k->addr, k->opcode, k->body[0], k->body[1], k->body[2], k->body[3], k->header };
     return dispatch(p, k, &d);
 }
 
@@ -220,7 +220,7 @@ bool rl_orbis_pm4_dispatch_indirect(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *
     uint32_t xyz[3];
     if (!p->base[1] || !p->read(at, xyz, sizeof xyz))
         return rl_orbis_pm4_fail(p, k, "DISPATCH_INDIRECT reads its group counts at %#" PRIx64 ", which is not mapped", at);
-    rl_orbis_pm4_dispatch d = { k->addr, k->opcode, xyz[0], xyz[1], xyz[2], k->body[1] };
+    rl_orbis_pm4_dispatch d = { k->addr, k->opcode, xyz[0], xyz[1], xyz[2], k->body[1], k->header };
     return dispatch(p, k, &d);
 }
 

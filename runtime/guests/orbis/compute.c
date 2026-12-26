@@ -1,0 +1,235 @@
+/**
+ * @file compute.c
+ * @brief Dispatch one RDNA2 work-item via the runtime ABI, not the wave oracle.
+ * Register offsets and masks from AMD PAL c5e80007 gfx9_plus_merged_offset.h
+ * and gfx9_plus_merged_mask.h (MIT). These are not GNM register definitions.
+ */
+#include "compute.h"
+#include "vkdev.h"
+#include "vkg_types.h"
+#include <stdlib.h>
+#include <string.h>
+
+enum { SHADER_INT64 = offsetof(VkPhysicalDeviceFeatures, shaderInt64) / sizeof(uint32_t), ABI_WORDS = 36, ABI_FAULT = 33, ABI_BASE = 34, USER_DATA = 0x2e40 };
+static bool registered;
+static uint32_t max_storage_range;
+
+static bool require_features(void *user, rl_vkdev_build *b)
+{
+    (void)user;
+    typedef void(RLVK_CALL * props_fn)(rlvk_handle, void *);
+    props_fn props = (props_fn)b->gipa(b->instance, "vkGetPhysicalDeviceProperties");
+    VkPhysicalDeviceProperties info = { 0 };
+    if (!props || !b->have[SHADER_INT64])
+        return false;
+    props(b->phys, &info);
+    if (info.apiVersion < RLVK_API_VERSION_1_2)
+        return false;
+    max_storage_range = info.limits.maxStorageBufferRange;
+    b->want[SHADER_INT64] = 1;
+    return true;
+}
+
+bool rl_orbis_compute_require(void)
+{
+    if (!registered) {
+        if (rl_vkdev_made())
+            return false;
+        rl_vkdev_require("Orbis RDNA2 compute", RLVK_API_VERSION_1_2, RLVK_QUEUE_COMPUTE_BIT, require_features, NULL);
+        registered = true;
+    }
+    return true;
+}
+
+static bool matches(const rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
+{
+    if (!k || p->profile != &rl_orbis_pm4_gfx10 || d->x != 1 || d->y != 1 || d->z != 1 || (d->initiator & ~4u) != 0x8001)
+        return false;
+    if (d->header != 0xc0031502u && d->header != 0xc0011602u)
+        return false;
+    if (!k->code || !k->code_bytes || k->code_bytes % 4 || !k->spv || k->spv_bytes < 20 || k->spv_bytes % 4 || !k->bytes ||
+        k->bytes % 4 || k->base % 4 || k->base > UINT64_MAX - k->bytes)
+        return false;
+    for (unsigned i = 0; i < 3; i++)
+        if (rl_orbis_pm4_reg(p, 0x2e04 + i) || rl_orbis_pm4_reg(p, 0x2e07 + i) != 1)
+            return false;
+    if (k->user_sgprs > 16 || rl_orbis_pm4_reg(p, 0x2e13) != k->user_sgprs * 2 ||
+        (rl_orbis_pm4_reg(p, 0x2e12) & 0x8ff000u) != 0x8f0000u || rl_orbis_pm4_reg(p, 0x2e28))
+        return false;
+    uint32_t hi = rl_orbis_pm4_reg(p, 0x2e0d);
+    if (hi > 255)
+        return false;
+    uint64_t pc = ((uint64_t)hi << 40) | ((uint64_t)rl_orbis_pm4_reg(p, 0x2e0c) << 8);
+    if (k->code_bytes > (UINT64_C(1) << 48) - pc)
+        return false;
+    for (size_t i = 0; i < k->code_bytes / 4; i++) {
+        uint32_t w;
+        if (!p->read(pc + i * 4, &w, 4) || w != k->code[i])
+            return false;
+    }
+    return true;
+}
+
+typedef struct job {
+    rlvk_retired retired;
+    const rlvk_dev *v;
+    rlvk_handle commands, descriptors, layout, sets, module, pipeline, fence;
+    rlvk_buf buf[2];
+} job;
+
+static void destroy(rlvk_retired *entry)
+{
+    job *j = (job *)entry;
+    const rlvk_dev *v = j->v;
+    rlvk_handle dev = v->device;
+    v->vkDestroyFence(dev, j->fence, NULL);
+    v->vkDestroyCommandPool(dev, j->commands, NULL);
+    v->vkDestroyDescriptorPool(dev, j->descriptors, NULL);
+    v->vkDestroyPipeline(dev, j->pipeline, NULL);
+    v->vkDestroyShaderModule(dev, j->module, NULL);
+    v->vkDestroyPipelineLayout(dev, j->layout, NULL);
+    v->vkDestroyDescriptorSetLayout(dev, j->sets, NULL);
+    for (unsigned i = 0; i < 2; i++)
+        rl_vkdev_buf_free(v, &j->buf[i]);
+    free(j);
+}
+
+static bool prepare(job *j, const rl_orbis_compute *k, const uint32_t *abi, const void *memory, rlvk_handle *cmd)
+{
+    const rlvk_dev *v = j->v;
+    rlvk_handle dev = v->device;
+    rlvk_descriptor_set_layout_binding bindings[2];
+    for (unsigned i = 0; i < 2; i++) {
+        bindings[i] = (rlvk_descriptor_set_layout_binding){ .binding = i,
+                                                            .descriptorCount = 1,
+                                                            .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                                            .stageFlags = RLVK_SHADER_STAGE_COMPUTE_BIT };
+        size_t n = i ? k->bytes : ABI_WORDS * 4;
+        if (!rl_vkdev_buf_make(v, &j->buf[i], n, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true))
+            return false;
+        memcpy(j->buf[i].map, i ? memory : abi, n);
+        if (!j->buf[i].coherent) {
+            rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE,
+                                               .memory = j->buf[i].memory,
+                                               .size = UINT64_MAX };
+            if (rl_vkdev_result(v->vkFlushMappedMemoryRanges(dev, 1, &range)))
+                return false;
+        }
+    }
+    rlvk_descriptor_set_layout_create_info sl = { .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+                                                  .bindingCount = 2,
+                                                  .pBindings = bindings };
+    rlvk_pipeline_layout_create_info pl = { .sType = RLVK_ST_PIPELINE_LAYOUT_CREATE_INFO,
+                                            .setLayoutCount = 1,
+                                            .pSetLayouts = &j->sets };
+    rlvk_shader_module_create_info sm = { .sType = RLVK_ST_SHADER_MODULE_CREATE_INFO, .codeSize = k->spv_bytes, .pCode = k->spv };
+    if (rl_vkdev_result(v->vkCreateDescriptorSetLayout(dev, &sl, NULL, &j->sets)) ||
+        rl_vkdev_result(v->vkCreatePipelineLayout(dev, &pl, NULL, &j->layout)) ||
+        rl_vkdev_result(v->vkCreateShaderModule(dev, &sm, NULL, &j->module)))
+        return false;
+    rlvk_compute_pipeline_create_info cp = { .sType = RLVK_ST_COMPUTE_PIPELINE_CREATE_INFO,
+                                             .stage = { .sType = RLVK_ST_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                        .stage = RLVK_SHADER_STAGE_COMPUTE_BIT,
+                                                        .module = j->module,
+                                                        .pName = "main" },
+                                             .layout = j->layout,
+                                             .basePipelineIndex = -1 };
+    rlvk_descriptor_pool_size ps = { .type = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 2 };
+    rlvk_descriptor_pool_create_info dp = {
+        .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1, .poolSizeCount = 1, .pPoolSizes = &ps
+    };
+    if (rl_vkdev_result(v->vkCreateComputePipelines(dev, 0, 1, &cp, NULL, &j->pipeline)) ||
+        rl_vkdev_result(v->vkCreateDescriptorPool(dev, &dp, NULL, &j->descriptors)))
+        return false;
+    rlvk_handle set;
+    rlvk_descriptor_set_allocate_info da = { .sType = RLVK_ST_DESCRIPTOR_SET_ALLOCATE_INFO,
+                                             .descriptorPool = j->descriptors,
+                                             .descriptorSetCount = 1,
+                                             .pSetLayouts = &j->sets };
+    if (rl_vkdev_result(v->vkAllocateDescriptorSets(dev, &da, &set)))
+        return false;
+    for (unsigned i = 0; i < 2; i++) {
+        rlvk_descriptor_buffer_info info = { .buffer = j->buf[i].buffer, .range = j->buf[i].size };
+        rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET,
+                                        .dstSet = set,
+                                        .dstBinding = i,
+                                        .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                        .descriptorCount = 1,
+                                        .pBufferInfo = &info };
+        v->vkUpdateDescriptorSets(dev, 1, &w, 0, NULL);
+    }
+    rlvk_command_pool_create_info pool = { .sType = RLVK_ST_COMMAND_POOL_CREATE_INFO, .queueFamilyIndex = v->family };
+    rlvk_fence_create_info fi = { .sType = RLVK_ST_FENCE_CREATE_INFO };
+    if (rl_vkdev_result(v->vkCreateCommandPool(dev, &pool, NULL, &j->commands)) ||
+        rl_vkdev_result(v->vkCreateFence(dev, &fi, NULL, &j->fence)))
+        return false;
+    rlvk_command_buffer_allocate_info alloc = { .sType = RLVK_ST_COMMAND_BUFFER_ALLOCATE_INFO,
+                                                .commandPool = j->commands,
+                                                .level = RLVK_COMMAND_BUFFER_LEVEL_PRIMARY,
+                                                .commandBufferCount = 1 };
+    rlvk_command_buffer_begin_info begin = { .sType = RLVK_ST_COMMAND_BUFFER_BEGIN_INFO,
+                                             .flags = RLVK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT };
+    if (rl_vkdev_result(v->vkAllocateCommandBuffers(dev, &alloc, cmd)) || rl_vkdev_result(v->vkBeginCommandBuffer(*cmd, &begin)))
+        return false;
+    v->vkCmdBindPipeline(*cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->pipeline);
+    v->vkCmdBindDescriptorSets(*cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->layout, 0, 1, &set, 0, NULL);
+    v->vkCmdDispatch(*cmd, 1, 1, 1);
+    rlvk_memory_barrier barrier = { .sType = RLVK_ST_MEMORY_BARRIER,
+                                    .srcAccessMask = RLVK_ACCESS_SHADER_WRITE_BIT,
+                                    .dstAccessMask = RLVK_ACCESS_HOST_READ_BIT };
+    v->vkCmdPipelineBarrier(*cmd, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, RLVK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, NULL,
+                            0, NULL);
+    return rl_vkdev_result(v->vkEndCommandBuffer(*cmd)) == RLVK_SUCCESS;
+}
+
+static bool execute(const rl_orbis_compute *k, uint32_t *abi, void *memory)
+{
+    const rlvk_dev *v = rl_vkdev();
+    if (!v || rl_vkdev_lost())
+        return false;
+    job *j = calloc(1, sizeof *j);
+    if (!j)
+        return false;
+    j->v = v;
+    rlvk_handle cmd;
+    bool ok = false;
+    if (prepare(j, k, abi, memory, &cmd)) {
+        rlvk_submit_info sub = { .sType = RLVK_ST_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmd };
+        rl_vkdev_guest_queue_lock();
+        rlvk_result result = rl_vkdev_result(v->checked_QueueSubmit(v->guest_queue, 1, &sub, j->fence));
+        rl_vkdev_guest_queue_unlock();
+        if (result == RLVK_SUCCESS) {
+            if (rl_vkdev_result(v->checked_WaitForFences(v->device, 1, &j->fence, 1, UINT64_MAX)) != RLVK_SUCCESS) {
+                rl_vkdev_retire(&j->retired, destroy);
+                return false;
+            }
+            if (rl_vkdev_read_begin(v, &j->buf[0]) == RLVK_SUCCESS) {
+                memcpy(abi, j->buf[0].map, ABI_WORDS * 4);
+                rl_vkdev_read_end();
+                if (!abi[ABI_FAULT] && rl_vkdev_read_begin(v, &j->buf[1]) == RLVK_SUCCESS) {
+                    memcpy(memory, j->buf[1].map, k->bytes);
+                    rl_vkdev_read_end();
+                    ok = true;
+                }
+            }
+        }
+    }
+    destroy(&j->retired);
+    return ok;
+}
+
+bool rl_orbis_compute_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
+{
+    const rl_orbis_compute *k = user;
+    if (!registered || !matches(k, p, d) || !rl_vkdev() || k->bytes > max_storage_range)
+        return false;
+    uint32_t abi[ABI_WORDS] = { 0 };
+    for (unsigned i = 0; i < k->user_sgprs; i++)
+        abi[i] = rl_orbis_pm4_reg(p, USER_DATA + i);
+    abi[ABI_BASE] = (uint32_t)k->base;
+    abi[ABI_BASE + 1] = (uint32_t)(k->base >> 32);
+    void *memory = malloc(k->bytes);
+    bool ok = memory && p->read(k->base, memory, k->bytes) && execute(k, abi, memory) && p->write(k->base, memory, k->bytes);
+    free(memory);
+    return ok;
+}

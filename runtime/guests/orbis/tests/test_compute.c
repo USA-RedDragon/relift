@@ -1,0 +1,100 @@
+/**
+ * @file test_compute.c
+ * @brief One synthetic RDNA2 kernel, its dispatch metadata and completion
+ * fence.
+ */
+#include "compute.h"
+#include "runner.h"
+#include <stdio.h>
+#include "vkdev.h"
+#include "vkg_types.h"
+#include <string.h>
+
+/** @brief v_mov_b32 v4, s2; global_store_dword v0, v4, s[0:1]; s_endpgm */
+static const uint32_t code[] = { 0x7e080202, 0xdc708000, 0x00000400, 0xbf810000 };
+static uint32_t mem[1024];
+static unsigned window_reads;
+static bool rd(uint64_t a, void *dst, size_t n)
+{
+    if (a == 16)
+        window_reads++;
+    if (a > sizeof mem || n > sizeof mem - a)
+        return false;
+    memcpy(dst, (const uint8_t *)mem + a, n);
+    return true;
+}
+static bool wr(uint64_t a, const void *src, size_t n)
+{
+    if (a > sizeof mem || n > sizeof mem - a)
+        return false;
+    memcpy((uint8_t *)mem + a, src, n);
+    return true;
+}
+enum variant { DIRECT, CHANGED_CODE, START, LOCAL_SIZE, SYSTEM_SGPR, OUTSIDE, GROUPS, WAVE64, PREDICATE, GRAPHICS, INDIRECT, TOO_LARGE };
+
+#define SH(offset, n) (0xc0007602u | ((n) << 16)), (offset)
+static void attempt(const rl_orbis_pm4_profile *profile, rl_orbis_pm4_callbacks cb, enum variant change, bool success)
+{
+    memset(mem, 0, sizeof mem);
+    memcpy(mem + 512, code, sizeof code);
+    mem[512] ^= change == CHANGED_CODE;
+    mem[4] = 0xdeadbeef;
+    mem[128] = mem[129] = mem[130] = 1;
+    uint32_t commands[] = {
+        SH(0x204, 6), change == START, 0, 0, 1, 1 + (change == LOCAL_SIZE), 1,
+        SH(0x20c, 2), 8, 0,
+        SH(0x212, 2), 0x8f0000, 6 + (change == SYSTEM_SGPR ? 128 : 0),
+        SH(0x240, 3), change == OUTSIDE ? 32 : 16, 0, 0x76543210,
+        0xc0021102, 1, 512, 0,
+        change == PREDICATE ? 0xc0031503 : change == GRAPHICS ? 0xc0031500 : 0xc0031502,
+        1, 1, 1 + (change == GROUPS), change == WAVE64 ? 1 : 0x8001,
+        0xc0064900, 0x514, 1u << 29, 32, 0, 0x12345678, 0, 0,
+    };
+    if (change == INDIRECT) {
+        uint32_t indirect[] = { 0xc0011602, 0, 0x8001, 0x80000000, 0x80000000 };
+        memcpy(commands + sizeof commands / 4 - 13, indirect, sizeof indirect);
+    }
+    memcpy(mem + 64, commands, sizeof commands);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(profile, cb);
+    CHECK(p != NULL);
+    p->read = rd;
+    p->write = wr;
+    bool ok = rl_orbis_pm4_run(p, 256, sizeof commands / 4);
+    fprintf(stderr, "%s case %u: dispatch=%u result=%#x fence=%#x\n", profile->name, change, (unsigned)ok, mem[4], mem[8]);
+    CHECK_EQ(ok, success);
+    CHECK_EQ(mem[4], success ? 0x76543210 : 0xdeadbeef);
+    CHECK_EQ(mem[8], success ? 0x12345678 : 0);
+    if (!success)
+        CHECK(strstr(p->error, "dispatch") != NULL);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(orbis_compute_one_vulkan)
+{
+    static const uint32_t spv[] = {
+#include "compute_spv.inc"
+    };
+    rl_orbis_compute kernel = {
+        .code = code, .code_bytes = sizeof code, .spv = spv, .spv_bytes = sizeof spv, .user_sgprs = 3, .base = 16, .bytes = 16
+    };
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    const rlvk_dev *v = rl_vkdev();
+    typedef void(RLVK_CALL *props_fn)(rlvk_handle, void *);
+    props_fn props = (props_fn)v->gipa(v->instance, "vkGetPhysicalDeviceProperties");
+    CHECK(props != NULL);
+    VkPhysicalDeviceProperties info = { 0 };
+    props(v->phys, &info);
+    rl_orbis_pm4_callbacks cb = { .user = &kernel, .dispatch = rl_orbis_compute_dispatch };
+    attempt(&rl_orbis_pm4_gfx7, cb, DIRECT, false);
+    for (enum variant change = CHANGED_CODE; change <= GRAPHICS; change++)
+        attempt(&rl_orbis_pm4_gfx10, cb, change, false);
+    attempt(&rl_orbis_pm4_gfx10, cb, DIRECT, true);
+    attempt(&rl_orbis_pm4_gfx10, cb, INDIRECT, true);
+    kernel.bytes = ((size_t)info.limits.maxStorageBufferRange & ~(size_t)3) + 4;
+    fprintf(stderr, "maxStorageBufferRange=%u rejected size=%zu\n", info.limits.maxStorageBufferRange, kernel.bytes);
+    window_reads = 0;
+    attempt(&rl_orbis_pm4_gfx10, cb, TOO_LARGE, false);
+    CHECK_EQ(window_reads, 0);
+}

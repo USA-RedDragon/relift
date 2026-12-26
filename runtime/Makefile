@@ -221,7 +221,7 @@ ATARIST_INC := $(CORE_INC) -Iguests/atarist -Ichips/mfp68901 -Ichips/acia6850 -I
 SEGACD_INC := $(CORE_INC) -Iguests/segacd -Iguests/genesis -Icpus/m68k/include -Icpus/m68k
 X86_INC := $(CORE_INC) -Icpus/x86/include -Icpus/x86
 X64_INC := $(CORE_INC) -Icpus/x64/include -Icpus/x64
-ORBIS_INC := $(X64_INC) -Iguests/orbis
+ORBIS_INC := $(X64_INC) -Iguests/orbis -Igpuapi/vk/gen
 ARM32_INC := $(CORE_INC) -Icpus/arm32/include -Icpus/arm32
 MIPS_INC := $(CORE_INC) -Icpus/mips/include -Icpus/mips
 R3000A_INC := $(CORE_INC) -Icpus/r3000a/include -Icpus/r3000a
@@ -358,7 +358,7 @@ SEGACD_HDRS := $(CORE_HDRS) $(wildcard guests/segacd/*.h) guests/genesis/bus.h $
 X86_HDRS := $(CORE_HDRS) $(wildcard cpus/x86/include/relift/x86/*.h cpus/x86/*.h)
 X64_HDRS := $(CORE_HDRS) $(wildcard cpus/x64/include/relift/x64/*.h cpus/x64/*.h)
 ORBIS_SRCS := $(wildcard guests/orbis/*.c)
-ORBIS_HDRS := $(X64_HDRS) $(wildcard guests/orbis/*.h)
+ORBIS_HDRS := $(X64_HDRS) $(wildcard guests/orbis/*.h) gpuapi/vk/gen/vkg_types.h
 ORBIS_TEST_SRCS := $(wildcard guests/orbis/tests/*.c)
 ARM32_SRCS := $(wildcard cpus/arm32/*.c)
 ARM32_HDRS := $(CORE_HDRS) $(wildcard cpus/arm32/include/relift/arm32/*.h cpus/arm32/*.h)
@@ -1438,7 +1438,7 @@ $(PCE_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(PCE_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(PCE_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 
-$(ORBIS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ORBIS_HDRS) $(RUNNER_HDRS)
+$(ORBIS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ORBIS_HDRS) $(RUNNER_HDRS) guests/orbis/tests/compute_spv.inc
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(ORBIS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(ODYSSEY2_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ODYSSEY2_HDRS) $(RUNNER_HDRS)
