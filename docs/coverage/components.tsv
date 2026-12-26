@@ -316,6 +316,7 @@ guests/xbox/formats	-		XBE and XDVDFS readers: the xbox spec tables list kernel 
 guests/xbox/guest	xbox	x86 opcodes	
 guests/zx/formats	zx	Tapes, snapshots and disks	
 guests/zx/tools	-		command line tool over the formats crate
+runtime/chips/ay8910	-		AY-3-8910, AY-3-8912, AY-3-8913 and YM2149 shared chip: no guest has a spec table that measures it yet
 runtime/chips/cia	-		MOS 6526, 6526A and 8520 CIA: no guest has a spec table that measures it yet
 runtime/chips/i8237	pc98	Hardware and registers	
 runtime/chips/i8253	pc98	Hardware and registers	
