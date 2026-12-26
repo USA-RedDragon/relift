@@ -87,3 +87,5 @@ bsd-syscalls	partial	26	PT_DENY_ATTACH, PT_TRACE_ME, PT_SIGEXC and PT_FORCEQUOTA
 bsd-syscalls	partial	51 55 155 161 248	The checks of an unprivileged caller as on the Mac (EPERM); a root caller is refused too, so no accounting file, reboot, NFS service or file handle is ever given.
 bsd-syscalls	partial	159 164 167	The path, type, descriptor and mount-point checks in xnu's order; the call then answers EPERM and nothing is mounted or unmounted, even where the Mac lets a user mount devfs.
 bsd-syscalls	partial	50 61 80 122 140 243	On Windows the process has no Unix credentials and the clock is not set, and on Android adjtime is not in the C library: a privileged caller's change is refused with EPERM.
+bsd-syscalls	partial	191 192	On Windows only the path, name and file-size limits come from the host; the other names give EINVAL.
+bsd-syscalls	partial	190	On Linux and Android hosts a symbolic link's permission bits read 0777, as those hosts keep no mode for a link; the Mac stores the creator's mode less its umask.

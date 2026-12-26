@@ -4,7 +4,7 @@
  * runtime/tools/macos/sysa_oracle.c, which prints sys_a_expect.h, and through the macOS layer by test_sys_a.c, which
  * checks it prints the same lines. The includer gives sc_sys (a call: its result, or minus the Darwin errno; the
  * second result register through r1), sc_at (the guest address of scratch byte off), sc_put and sc_get (scratch
- * bytes), sc_line (one line of output) and runs each case in a fresh empty working directory with umask 022.
+ * bytes), sc_line (one line of output), sc_mkdir and sc_symlink (fixtures made by the host, not the calls under test) and runs each case in a fresh empty working directory with umask 022.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -319,7 +319,121 @@ static void case_sys(void)
     sc_line("selfcounts kinds 7 %lld", (long long)S(186, 7, sc_at(0x600), 16, 0));
 }
 
-#define SC_CASES(X) X(fds) X(pipe) X(files) X(proc) X(cred) X(sys)
+static uint64_t rd64(size_t off)
+{
+    uint64_t v = 0;
+    sc_get(&v, off, 8);
+    return v;
+}
+
+static uint32_t rd32(size_t off)
+{
+    uint32_t v = 0;
+    sc_get(&v, off, 4);
+    return v;
+}
+
+static uint16_t rd16(size_t off)
+{
+    uint16_t v = 0;
+    sc_get(&v, off, 2);
+    return v;
+}
+
+static void case_oldfs(void)
+{
+    int64_t fd = sc_open("f", SC_O_CREAT | SC_O_RDWR, 0640);
+    sc_put(0x100, "0123456789", 10);
+    S(4, (uint64_t)fd, sc_at(0x100), 10, 0);
+    uint64_t name = sc_str(0x200, "f");
+    sc_line("stat %lld stat64 %lld", (long long)S(188, name, sc_at(0x1000), 0, 0), (long long)S(338, name, sc_at(0x2000), 0, 0));
+    int same = rd32(0x1000) == rd32(0x2000) && rd32(0x1004) == (uint32_t)rd64(0x2008) && rd16(0x1008) == rd16(0x2004) &&
+               rd16(0x100a) == rd16(0x2006) && rd32(0x100c) == rd32(0x2010) && rd32(0x1010) == rd32(0x2014) &&
+               rd64(0x1018) == rd64(0x2020) && rd64(0x1028) == rd64(0x2030) && rd64(0x1038) == rd64(0x2040) &&
+               rd64(0x1048) == rd64(0x2060) && rd64(0x1050) == rd64(0x2068) && rd32(0x1058) == rd32(0x2070);
+    sc_line("old stat agrees %d mode %o size %llu", same, rd16(0x1008), (unsigned long long)rd64(0x1048));
+    sc_line("fstat %lld size %llu", (long long)S(189, (uint64_t)fd, sc_at(0x1000), 0, 0), (unsigned long long)rd64(0x1048));
+    sc_line("fstat bad %lld", (long long)S(189, 999, sc_at(0x1000), 0, 0));
+    sc_symlink("f", "l");
+    sc_line("lstat %lld type %o", (long long)S(190, sc_str(0x200, "l"), sc_at(0x1000), 0, 0), rd16(0x1008) & 0170000);
+    sc_line("stat link %lld mode %o", (long long)S(188, sc_str(0x200, "l"), sc_at(0x1000), 0, 0), rd16(0x1008));
+    sc_line("stat missing %lld", (long long)S(188, sc_str(0x200, "nope"), sc_at(0x1000), 0, 0));
+    sc_put(0x3000, "\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5\xa5", 48);
+    sc_line("statfs %lld fstatfs64 %lld", (long long)S(157, sc_str(0x200, "."), sc_at(0x3000 - 300), 0, 0),
+            (long long)S(346, (uint64_t)fd, sc_at(0x4000), 0, 0));
+    size_t o = 0x3000 - 300;
+    char t1[16] = { 0 }, t2[16] = { 0 }, m1[90] = { 0 }, m2[90] = { 0 };
+    sc_get(t1, o + 104, 15);
+    sc_get(t2, 0x4000 + 72, 15);
+    sc_get(m1, o + 119, 89);
+    sc_get(m2, 0x4000 + 88, 89);
+    sc_line("statfs agrees %d %d %d %d %d", rd64(o + 8) == rd32(0x4000), rd64(o + 24) == rd64(0x4008),
+            rd64(o + 64) == rd64(0x4030), strcmp(t1, t2) == 0, strcmp(m1, m2) == 0);
+    sc_line("statfs leaves the tail %d", rd32(0x3000) == 0xa5a5a5a5u);
+    sc_line("fstatfs %lld same %d", (long long)S(158, (uint64_t)fd, sc_at(0x5000), 0, 0), rd64(0x5000 + 24) == rd64(o + 24));
+    sc_line("fstatfs bad %lld statfs missing %lld", (long long)S(158, 999, sc_at(0x5000), 0, 0),
+            (long long)S(157, sc_str(0x200, "nope"), sc_at(0x5000), 0, 0));
+    int64_t n = S(18, 0, 0, 1, 0), n64 = S(347, 0, 0, 1, 0);
+    sc_line("getfsstat count agrees %d", n >= 1 && n == n64);
+    sc_line("getfsstat one %lld", (long long)S(18, sc_at(0x6000), 336, 1, 0));
+    sc_line("getfsstat short %lld", (long long)S(18, sc_at(0x6000), 335, 1, 0));
+    int64_t pr = S(42, 0, 0, 0, 0);
+    int64_t pw = (int64_t)sc_r1;
+    sc_line("fpathconf pipe %lld %lld", (long long)S(192, (uint64_t)pr, 6, 0, 0), (long long)S(192, (uint64_t)pr, 4, 0, 0));
+    S(6, (uint64_t)pr, 0, 0, 0);
+    S(6, (uint64_t)pw, 0, 0, 0);
+    static const int names[] = { 0, 2, 3, 5, 6, 7, 8, 9, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 24, 25, 28, 99 };
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+        sc_line("pathconf %d %lld fpathconf %lld", names[i], (long long)S(191, sc_str(0x200, "."), (uint64_t)names[i], 0, 0),
+                (long long)S(192, (uint64_t)fd, (uint64_t)names[i], 0, 0));
+    sc_line("pathconf name max %d link max %d", S(191, sc_str(0x200, "."), 4, 0, 0) >= 255, S(191, sc_str(0x200, "."), 1, 0, 0) >= 1);
+    sc_line("pathconf missing %lld fpathconf bad %lld", (long long)S(191, sc_str(0x200, "nope"), 4, 0, 0),
+            (long long)S(192, 999, 4, 0, 0));
+    S(6, (uint64_t)fd, 0, 0, 0);
+}
+
+static void case_olddir(void)
+{
+    sc_mkdir("d");
+    S(6, (uint64_t)S(5, sc_str(0x200, "d/alpha"), SC_O_CREAT | SC_O_RDWR, 0644, 0), 0, 0, 0);
+    sc_mkdir("d/beta");
+    int64_t d = S(5, sc_str(0x200, "d"), 0x100000, 0, 0);
+    int64_t base = 77;
+    sc_put(0x100, &base, 8);
+    int64_t n = S(196, (uint64_t)d, sc_at(0x1000), 4096, sc_at(0x100));
+    sc_line("getdirentries %d base %lld", n > 0, (long long)(int64_t)rd64(0x100));
+    int seen = 0, good = 1;
+    for (int64_t at = 0; at < n;) {
+        uint16_t rec = rd16(0x1000 + (size_t)at + 4);
+        uint8_t type = 0, nl = 0;
+        sc_get(&type, 0x1000 + (size_t)at + 6, 1);
+        sc_get(&nl, 0x1000 + (size_t)at + 7, 1);
+        char nm[256] = { 0 };
+        sc_get(nm, 0x1000 + (size_t)at + 8, nl);
+        good &= rec == ((8 + nl + 1 + 3) & ~3) && rd32(0x1000 + (size_t)at) != 0;
+        if (!strcmp(nm, "alpha"))
+            seen |= type == 8 ? 1 : 16;
+        else if (!strcmp(nm, "beta"))
+            seen |= type == 4 ? 2 : 16;
+        else if (!strcmp(nm, "."))
+            seen |= type == 4 ? 4 : 16;
+        else if (!strcmp(nm, ".."))
+            seen |= type == 4 ? 8 : 16;
+        else
+            seen |= 32;
+        at += rec ? rec : n;
+    }
+    sc_line("entries %d records %d", seen, good);
+    sc_line("again %lld", (long long)S(196, (uint64_t)d, sc_at(0x1000), 4096, sc_at(0x100)));
+    sc_line("tiny %lld", (long long)S(199, (uint64_t)d, 0, 0, 0) >= 0 ? (long long)S(196, (uint64_t)d, sc_at(0x1000), 8, sc_at(0x100)) : -1);
+    int64_t fd = S(5, sc_str(0x200, "d/alpha"), 0, 0, 0);
+    sc_line("on a file %lld bad %lld", (long long)S(196, (uint64_t)fd, sc_at(0x1000), 4096, sc_at(0x100)),
+            (long long)S(196, 999, sc_at(0x1000), 4096, sc_at(0x100)));
+    S(6, (uint64_t)fd, 0, 0, 0);
+    S(6, (uint64_t)d, 0, 0, 0);
+}
+
+#define SC_CASES(X) X(fds) X(pipe) X(files) X(proc) X(cred) X(sys) X(oldfs) X(olddir)
 
 static const struct {
     const char *name;

@@ -14,6 +14,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#if defined(__APPLE__)
+#include <sys/mount.h>
+#endif
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -303,6 +306,40 @@ int64_t mh_host_uuid(uint8_t out[16])
     }
     return 0;
 #endif
+}
+
+int64_t mh_native_statfs(const char *path, void *buf)
+{
+#if defined(__APPLE__)
+    return statfs(path, buf) == 0 ? 0 : fail();
+#else
+    (void)path;
+    (void)buf;
+    return MH_NOT_NATIVE;
+#endif
+}
+
+int64_t mh_pathconf(int fd, const char *path, int name, int64_t *out)
+{
+    static const int map[] = { -1, _PC_LINK_MAX, _PC_MAX_CANON, _PC_MAX_INPUT, _PC_NAME_MAX, _PC_PATH_MAX, _PC_PIPE_BUF,
+                               _PC_CHOWN_RESTRICTED, _PC_NO_TRUNC, _PC_VDISABLE };
+#if defined(__APPLE__)
+    int h = name;
+#else
+    int h = name >= 1 && name <= 9 ? map[name] : name == 18 ? _PC_FILESIZEBITS : name == 24 ? _PC_SYMLINK_MAX : name == 16 ? _PC_ALLOC_SIZE_MIN : name == 20 ? _PC_REC_INCR_XFER_SIZE : name == 21 ? _PC_REC_MAX_XFER_SIZE : name == 22 ? _PC_REC_MIN_XFER_SIZE : name == 23 ? _PC_REC_XFER_ALIGN : -1;
+    (void)map;
+    if (h < 0)
+        return -22;
+#endif
+#if defined(__APPLE__)
+    (void)map;
+#endif
+    errno = 0;
+    long v = fd >= 0 ? fpathconf(fd, h) : pathconf(path, h);
+    if (v == -1 && errno)
+        return fail();
+    *out = v;
+    return 0;
 }
 
 #endif

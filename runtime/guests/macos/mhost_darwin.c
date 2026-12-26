@@ -122,6 +122,7 @@ int64_t mh_dir_read(int fd, mh_dirent *e, size_t max)
         if (n == 0)
             break;
         int64_t resume = -1;
+        off_t after = lseek(fd, 0, SEEK_CUR);
         for (ssize_t at = 0; at < n;) {
             uint16_t len, namlen;
             mh_dirent *d = &e[got];
@@ -137,11 +138,13 @@ int64_t mh_dir_read(int fd, mh_dirent *e, size_t max)
             d->name[k] = 0;
             at += len;
             got++;
-            resume = d->next;
+            if (got == max && at < n)
+                resume = d->next;
+            d->next = at < n ? d->next : (int64_t)after;
             if (got == max)
                 break;
         }
-        if (resume >= 0 && lseek(fd, (off_t)resume, SEEK_SET) < 0)
+        if (resume > 0 && lseek(fd, (off_t)resume, SEEK_SET) < 0)
             return fail();
     }
     return (int64_t)got;

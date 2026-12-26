@@ -85,4 +85,8 @@ int64_t mh_host_uuid(uint8_t out[16]);
 int64_t mh_settime(int64_t sec, int32_t usec);
 /** @brief adjtime(2) by delta microseconds; the adjustment still pending before in *old. */
 int64_t mh_adjtime(int64_t delta_us, int64_t *old);
+/** @brief statfs64 of host path path into the 2168 bytes at buf on a Mac host; MH_NOT_NATIVE elsewhere. */
+int64_t mh_native_statfs(const char *path, void *buf);
+/** @brief pathconf (fd < 0) or fpathconf of Darwin name; the host's value, -1 with no limit, or minus the errno. */
+int64_t mh_pathconf(int fd, const char *path, int name, int64_t *out);
 #endif

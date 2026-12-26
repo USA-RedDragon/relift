@@ -10,6 +10,7 @@
  */
 #include "mac_priv.h"
 #include "mhost.h"
+#include "mhost_a.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -549,5 +550,66 @@ int mac_getattrlistbulk(const uint64_t a[8], uint64_t r[2])
     memcpy(mac_host(buf), out, used);
     free(out);
     r[0] = count;
+    return 0;
+}
+
+int64_t mac_statfs64_all(uint8_t *out, uint64_t max)
+{
+    int64_t got = mh_native_getfsstat(NULL, 0);
+    if (got != MH_NOT_NATIVE) {
+        if (got < 0 || !max)
+            return got;
+        return mh_native_getfsstat(out, max * STATFS_SIZE);
+    }
+    mh_volume *v = calloc(MAX_VOLUMES, sizeof *v);
+    if (!v)
+        return -MAC_ENOMEM;
+    int64_t n = volumes(v, MAX_VOLUMES);
+    for (int64_t i = 0; i < n && (uint64_t)i < max; i++)
+        statfs_record(&v[i], out + i * STATFS_SIZE);
+    free(v);
+    return n;
+}
+
+int mac_statfs64_of(const char *path, uint64_t fd, uint8_t out[STATFS_SIZE])
+{
+    char hp[1024], real[1024];
+    bool cache;
+    int64_t rc = 0;
+    if (path) {
+        cache = strcmp(path, MAC_CACHE_GUEST_PATH) == 0;
+        const char *host = mac_host_path(path, hp, sizeof hp);
+        if (!cache) {
+            int64_t got = mh_native_statfs(host, out);
+            if (got != MH_NOT_NATIVE)
+                return got < 0 ? (int)-got : 0;
+            mh_file st;
+            rc = mh_stat(MH_CWD, host, false, &st);
+            if (rc == 0)
+                rc = mh_realpath(host, real, sizeof real);
+        }
+    } else {
+        if (fd >= MAC_FDS || !mac.fds[fd].used)
+            return MAC_EBADF;
+        const mac_fd *f = &mac.fds[fd];
+        cache = !strcmp(f->path, MAC_CACHE_GUEST_PATH);
+        if (!cache && !f->mem) {
+            if (f->host < 0)
+                return MAC_EBADF;
+            int64_t got = mh_native_fstatfs(f->host, out);
+            if (got != MH_NOT_NATIVE)
+                return got < 0 ? (int)-got : 0;
+        }
+        if (f->mem)
+            snprintf(real, sizeof real, "%s", mac.prog->exec_path);
+        else if (!cache)
+            rc = mh_fd_path(f->host, real, sizeof real);
+    }
+    mh_volume v;
+    if (rc == 0)
+        rc = volume_of(real, cache, &v);
+    if (rc != 0)
+        return (int)-rc;
+    statfs_record(&v, out);
     return 0;
 }

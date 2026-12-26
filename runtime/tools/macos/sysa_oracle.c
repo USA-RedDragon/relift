@@ -61,6 +61,9 @@ static void sc_line(const char *fmt, ...)
     lines[used] = 0;
 }
 
+static void sc_mkdir(const char *p) { mkdir(p, 0755); }
+static void sc_symlink(const char *t, const char *p) { symlink(t, p); }
+
 #include "../../guests/macos/tests/sys_a_cases.h"
 
 static void emit(const char *name)

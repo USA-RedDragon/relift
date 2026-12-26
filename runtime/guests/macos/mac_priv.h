@@ -395,6 +395,19 @@ int mac_link_parse(const uint8_t *info, uint64_t size, mac_link *l);
  * leaves its page or names a bind it does not have. */
 int mac_link_apply(const mac_link *l, uint64_t lo, uint64_t hi);
 
+struct mh_file;
+/** @brief The status of the file open at guest descriptor fd, as fstat answers it (the program file and the shared
+ * cache as the guest sees them): 0 or the Darwin errno. */
+int mac_fstat_of(uint64_t fd, struct mh_file *out);
+/** @brief The status of the guest path at path_at relative to guest directory descriptor dirfd (-2 the working
+ * directory), as stat or lstat (nofollow) answer it: 0 or the Darwin errno. */
+int mac_stat_of(int64_t dirfd, uint64_t path_at, bool nofollow, struct mh_file *out);
+/** @brief The struct statfs (64-bit inodes, 2168 bytes) of the volume holding guest path path, or the file open at
+ * guest descriptor fd when path is NULL, into out (fs.c): 0 or the Darwin errno. */
+int mac_statfs64_of(const char *path, uint64_t fd, uint8_t out[2168]);
+/** @brief The struct statfs records of every volume the guest can see, at most max into out (fs.c); how many there
+ * are, or minus the Darwin errno. */
+int64_t mac_statfs64_all(uint8_t *out, uint64_t max);
 /** @brief getfsstat64 (BSD 347): the volumes the guest can see (fs.c), in the Mac's struct statfs; with no buffer, how
  * many. */
 int mac_getfsstat(uint64_t buf, uint64_t size, uint64_t r[2]);

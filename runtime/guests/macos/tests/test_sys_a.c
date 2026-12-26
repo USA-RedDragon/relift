@@ -75,6 +75,14 @@ static void sc_line(const char *fmt, ...)
     sa_lines[sa_used] = 0;
 }
 
+#ifndef _WIN32
+static void sc_mkdir(const char *p) { mkdir(p, 0755); }
+static void sc_symlink(const char *t, const char *p) { (void)!symlink(t, p); }
+#else
+static void sc_mkdir(const char *p) { (void)p; }
+static void sc_symlink(const char *t, const char *p) { (void)t; (void)p; }
+#endif
+
 #include "sys_a_cases.h"
 #include "sys_a_expect.h"
 

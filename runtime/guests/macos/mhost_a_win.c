@@ -296,4 +296,30 @@ int64_t mh_host_uuid(uint8_t out[16])
     return k == 16 ? 0 : -35;
 }
 
+int64_t mh_native_statfs(const char *path, void *buf)
+{
+    (void)path;
+    (void)buf;
+    return MH_NOT_NATIVE;
+}
+
+int64_t mh_pathconf(int fd, const char *path, int name, int64_t *out)
+{
+    (void)fd;
+    (void)path;
+    switch (name) {
+    case 1:
+        *out = 1024;
+        return 0;
+    case 4:
+        *out = 255;
+        return 0;
+    case 18:
+        *out = 64;
+        return 0;
+    default:
+        return -22;
+    }
+}
+
 #endif

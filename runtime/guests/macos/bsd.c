@@ -169,7 +169,7 @@ static int put_stat(uint64_t at, const mh_file *st)
     return mac_copyout(at, s, sizeof s) ? 0 : D_EFAULT;
 }
 
-static int do_fstat(uint64_t fd, uint64_t at)
+int mac_fstat_of(uint64_t fd, mh_file *out)
 {
     mac_fd *f = fd_of(fd);
     if (!f)
@@ -197,10 +197,18 @@ static int do_fstat(uint64_t fd, uint64_t at)
             st.ino = MAC_CACHE_INODE;
         }
     }
-    return put_stat(at, &st);
+    *out = st;
+    return 0;
 }
 
-static int do_stat(int64_t dirfd, uint64_t path_at, uint64_t at, bool nofollow)
+static int do_fstat(uint64_t fd, uint64_t at)
+{
+    mh_file st;
+    int err = mac_fstat_of(fd, &st);
+    return err ? err : put_stat(at, &st);
+}
+
+int mac_stat_of(int64_t dirfd, uint64_t path_at, bool nofollow, mh_file *out)
 {
     char path[512];
     if (!mac_get_str(path, path_at, sizeof path))
@@ -218,7 +226,15 @@ static int do_stat(int64_t dirfd, uint64_t path_at, uint64_t at, bool nofollow)
         st.dev = MAC_CACHE_FSID;
         st.ino = MAC_CACHE_INODE;
     }
-    return put_stat(at, &st);
+    *out = st;
+    return 0;
+}
+
+static int do_stat(int64_t dirfd, uint64_t path_at, uint64_t at, bool nofollow)
+{
+    mh_file st;
+    int err = mac_stat_of(dirfd, path_at, nofollow, &st);
+    return err ? err : put_stat(at, &st);
 }
 
 static int do_read(uint64_t fd, uint64_t buf, uint64_t n, int64_t off, uint64_t r[2])
