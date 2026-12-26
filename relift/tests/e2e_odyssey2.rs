@@ -108,6 +108,91 @@ fn build(name: &str, rom: &[u8]) -> (std::path::PathBuf, std::path::PathBuf, Str
 }
 
 #[test]
+fn system_file_bindings_reject_unused_slots_and_commands() {
+    let root = tiny::scratch("e2e-system-files-unused");
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).unwrap();
+    let manifest = project.join("relift.toml");
+    for (game, slot, command, expected) in [
+        ("guest = 'odyssey2'", "font", "build", "bios, charset"),
+        (
+            "guest = 'sms'\nconsole = 'sms'",
+            "bios",
+            "build",
+            "takes no system files",
+        ),
+        (
+            "guest = 'odyssey2'",
+            "bios",
+            "info",
+            "cannot be used with info",
+        ),
+    ] {
+        relift_cache::write_if_changed(&manifest, format!("[game]\n{game}\n").as_bytes()).unwrap();
+        let out = tiny::relift(&project, &["--system-file", slot, "unused", command]);
+        assert!(!out.status.success());
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            error.contains("--system-file") && error.contains(expected),
+            "{error}"
+        );
+        if command == "build" {
+            assert!(error.contains(slot), "{error}");
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn system_file_bindings_reach_the_required_odyssey2_slots() {
+    let root = tiny::scratch("e2e-odyssey2-system-files");
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).unwrap();
+    let image = root.join("cart.o2");
+    relift_cache::write_if_changed(&image, &program()).unwrap();
+    let cache = root.join("cache");
+    let cache = cache.to_str().unwrap();
+    let out = tiny::relift(
+        &project,
+        &["--cache-dir", cache, "import", image.to_str().unwrap()],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let out = tiny::relift(&project, &["--cache-dir", cache, "build"]);
+    assert!(!out.status.success());
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        error.contains("game.bios") && error.contains("1 KiB"),
+        "{error}"
+    );
+
+    let candidate = root.join("unrelated-name");
+    relift_cache::write_if_changed(&candidate, &bios()).unwrap();
+    let out = tiny::relift(
+        &project,
+        &[
+            "--cache-dir",
+            cache,
+            "--system-file",
+            "bios",
+            candidate.to_str().unwrap(),
+            "build",
+        ],
+    );
+    assert!(!out.status.success());
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        error.contains("game.charset") && error.contains("512 bytes"),
+        "{error}"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn a_runtime_selected_page_executes_a_run_of_zero_bytes() {
     assert_runtime_selected_page_fill(0x00, "zero");
 }

@@ -57,9 +57,6 @@ pub const STAGE: Stage = Stage {
 /// The image's file name in the import directory.
 const ROM_FILE: &str = "rom.bin";
 
-/// The BIOS's file name in the import directory.
-const BIOS_FILE: &str = "bios.bin";
-
 /// The runtime directories the program compiles, below the runtime root.
 const LAYERS: [&str; 4] = ["core", "cpus/f8", "guests/channelf", "guests/channelf/run"];
 
@@ -178,31 +175,18 @@ fn check_pin(g: &toml::Value, bytes: &[u8]) -> Result<(), BoxError> {
     Ok(())
 }
 
-/// Only an explicit override may use or replace the staged `bios.bin`.
-fn read_bios(g: &toml::Value, dir: &Path) -> Result<Vec<u8>, BoxError> {
-    let Some(value) = g.get("bios") else {
+fn read_bios(bound: Option<&Path>, g: &toml::Value, dir: &Path) -> Result<Vec<u8>, BoxError> {
+    let file = relift_stage::system_file_with_checked(bound, g, dir, "bios", |bytes, path| {
+        Bios::check(bytes)
+            .map(drop)
+            .map_err(|e| format!("relift.toml: game.bios {}: {e}", path.display()).into())
+    })?;
+    let Some((file, ())) = file else {
         let image = relift_channelf_bios::IMAGE;
         check_pin(g, image)?;
         return Ok(image.to_vec());
     };
-    let path = value
-        .as_str()
-        .filter(|p| !p.is_empty())
-        .ok_or("relift.toml: game.bios must name the console's PSU ROMs")?;
-    let path = Path::new(path);
-    let staged = dir.join(BIOS_FILE);
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && staged.is_file() => {
-            std::fs::read(&staged).map_err(|e| format!("{}: {e}", staged.display()))?
-        }
-        Err(e) => return Err(format!("relift.toml: game.bios {}: {e}", path.display()).into()),
-    };
-    Bios::check(&bytes).map_err(|e| format!("relift.toml: game.bios {}: {e}", path.display()))?;
-    check_pin(g, &bytes)?;
-    std::fs::create_dir_all(dir)?;
-    relift_cache::write_if_changed(&staged, &bytes)?;
-    let mut full = bytes;
+    let mut full = file.bytes;
     full.resize(relift_channelf_analyze::BIOS_LEN, 0xFF);
     Ok(full)
 }
@@ -221,7 +205,7 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
         Some("pal") => true,
         Some(o) => return Err(format!("relift.toml: region {o:?} is not ntsc or pal").into()),
     };
-    let bios = read_bios(g, &import_dir(g)?)?;
+    let bios = read_bios(tk.system_file("bios").as_deref(), g, &import_dir(g)?)?;
     Ok(Project {
         rom,
         bios,
@@ -411,41 +395,57 @@ pub fn run(tk: &mut dyn Toolkit, args: &[String], ui: &mut Ui) -> Result<i32, Bo
 #[cfg(test)]
 mod tests {
     #[test]
+    fn override_rejects_a_malformed_pin_before_reading() {
+        let game = toml::Value::Table(
+            "guest = 'channelf'\nbios = '.'\nbios_sha256 = 'invalid'"
+                .parse()
+                .unwrap(),
+        );
+        let error = super::read_bios(None, &game, super::Path::new(""))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("game.bios_sha256"), "{error}");
+        assert!(error.contains("64 hex digits"), "{error}");
+    }
+
+    #[test]
     fn default_bios_neither_reads_nor_replaces_a_staged_override() {
         let dir = std::env::temp_dir().join(format!("relift-chf-bios-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let mut game = toml::Value::Table(toml::Table::new());
+        let mut game = toml::Value::Table("guest = 'channelf'".parse().unwrap());
         let set = |g: &mut toml::Value, key: &str, value| {
             g.as_table_mut().unwrap().insert(key.into(), value);
         };
-        let default = super::read_bios(&game, &dir).unwrap();
-        let staged = dir.join(super::BIOS_FILE);
+        let default = super::read_bios(None, &game, &dir).unwrap();
+        let staged = dir.join("bios.bin");
         assert!(!staged.exists());
         let pin = |b: &[u8]| relift_stage::hex(&relift_stage::sha256(b)).to_uppercase();
         set(&mut game, "bios_sha256", pin(&default).into());
-        assert_eq!(super::read_bios(&game, &dir).unwrap(), default);
+        assert_eq!(super::read_bios(None, &game, &dir).unwrap(), default);
         let source = dir.join("first.bin");
         let first = [0x55; 1024];
         set(&mut game, "bios", source.display().to_string().into());
         relift_cache::write_if_changed(&source, &first).unwrap();
-        assert!(super::read_bios(&game, &dir).is_err());
+        assert!(super::read_bios(None, &game, &dir).is_err());
         assert!(!staged.exists());
         game["bios_sha256"] = pin(&first).into();
-        let full = super::read_bios(&game, &dir).unwrap();
+        let full = super::read_bios(None, &game, &dir).unwrap();
         assert_eq!(full[..1024], first);
         assert_eq!(full[1024..], [0xFF; 1024]);
         std::fs::remove_file(&source).unwrap();
-        assert_eq!(super::read_bios(&game, &dir).unwrap(), full);
+        assert_eq!(super::read_bios(None, &game, &dir).unwrap(), full);
         game.as_table_mut().unwrap().remove("bios");
-        assert!(super::read_bios(&game, &dir).is_err());
+        assert!(super::read_bios(None, &game, &dir).is_err());
+        relift_cache::write_if_changed(&source, &first).unwrap();
+        assert_eq!(super::read_bios(Some(&source), &game, &dir).unwrap(), full);
         game["bios_sha256"] = false.into();
-        assert!(super::read_bios(&game, &dir).is_err());
+        assert!(super::read_bios(None, &game, &dir).is_err());
         game.as_table_mut().unwrap().remove("bios_sha256");
-        assert_eq!(super::read_bios(&game, &dir).unwrap(), default);
+        assert_eq!(super::read_bios(None, &game, &dir).unwrap(), default);
         assert_eq!(std::fs::read(staged).unwrap(), first);
         for value in [toml::Value::from(false), toml::Value::from("")] {
             set(&mut game, "bios", value);
-            assert!(super::read_bios(&game, &dir).is_err());
+            assert!(super::read_bios(None, &game, &dir).is_err());
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }

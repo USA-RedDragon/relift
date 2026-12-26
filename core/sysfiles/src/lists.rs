@@ -34,10 +34,10 @@ pub const CHANNELF: &[SystemFile] = &[SystemFile {
     key: "bios",
     name: "BIOS",
     what: "The console's built-in start-up program.",
-    required: true,
+    required: false,
     sizes: Sizes::OneOf(&[KIB, 2 * KIB]),
     pins: &[],
-    fallback: None,
+    fallback: Some("relift's built-in Channel F BIOS"),
     staged: "bios.bin",
 }];
 

@@ -165,49 +165,19 @@ fn import_dir(g: &toml::Value) -> Result<PathBuf, BoxError> {
         .ok_or("relift.toml has no game.import_dir")?)
 }
 
-/// A file the user supplies: `game.<key>` names it; it is copied into `dir`
-/// as `<key>.bin`, checked by `check` and against `game.<key>_sha256` when
-/// the project has one; a project whose named file is gone builds from the
-/// copy.
 fn read_user(
+    bound: Option<&Path>,
     g: &toml::Value,
     dir: &Path,
     key: &str,
-    what: &str,
     check: fn(&[u8]) -> Result<(), String>,
 ) -> Result<Vec<u8>, BoxError> {
-    let path = g
-        .get(key)
-        .and_then(toml::Value::as_str)
-        .filter(|p| !p.is_empty())
-        .ok_or_else(|| {
-            format!(
-                "relift.toml: game.{key} must name the {what}; relift ships no Odyssey 2 {what}"
-            )
+    let (file, ()) =
+        relift_stage::required_system_file_with_checked(bound, g, dir, key, |bytes, path| {
+            check(bytes)
+                .map_err(|e| format!("relift.toml: game.{key} {}: {e}", path.display()).into())
         })?;
-    let path = Path::new(path);
-    let staged = dir.join(format!("{key}.bin"));
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && staged.is_file() => {
-            std::fs::read(&staged).map_err(|e| format!("{}: {e}", staged.display()))?
-        }
-        Err(e) => return Err(format!("relift.toml: game.{key} {}: {e}", path.display()).into()),
-    };
-    check(&bytes).map_err(|e| format!("relift.toml: game.{key} {}: {e}", path.display()))?;
-    if let Some(pin) = g.get(format!("{key}_sha256")).and_then(toml::Value::as_str) {
-        let sha = relift_stage::hex(&relift_stage::sha256(&bytes));
-        if !pin.eq_ignore_ascii_case(&sha) {
-            return Err(format!(
-                "relift.toml: game.{key} {} does not match game.{key}_sha256",
-                path.display()
-            )
-            .into());
-        }
-    }
-    std::fs::create_dir_all(dir)?;
-    relift_cache::write_if_changed(&staged, &bytes)?;
-    Ok(bytes)
+    Ok(file.bytes)
 }
 
 fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
@@ -225,12 +195,16 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
         Some(o) => return Err(format!("relift.toml: region {o:?} is not ntsc or pal").into()),
     };
     let dir = import_dir(g)?;
-    let bios = read_user(g, &dir, "bios", "BIOS", |b| {
+    let bios = read_user(tk.system_file("bios").as_deref(), g, &dir, "bios", |b| {
         Bios::check(b).map(drop).map_err(|e| e.to_string())
     })?;
-    let charset = read_user(g, &dir, "charset", "character ROM", |b| {
-        Charset::check(b).map(drop).map_err(|e| e.to_string())
-    })?;
+    let charset = read_user(
+        tk.system_file("charset").as_deref(),
+        g,
+        &dir,
+        "charset",
+        |b| Charset::check(b).map(drop).map_err(|e| e.to_string()),
+    )?;
     Ok(Project {
         rom,
         bios,
@@ -420,6 +394,48 @@ pub fn run(tk: &mut dyn Toolkit, args: &[String], ui: &mut Ui) -> Result<i32, Bo
 
 #[cfg(test)]
 mod tests {
+    use super::{Bios, Charset, Path, read_user};
+
+    #[test]
+    fn required_bios_and_charset_report_how_to_bind_them() {
+        let game = toml::Value::Table("guest = 'odyssey2'".parse().unwrap());
+        let dir = Path::new("");
+        let bios_error = read_user(None, &game, dir, "bios", |b| {
+            Bios::check(b).map(drop).map_err(|e| e.to_string())
+        })
+        .unwrap_err()
+        .to_string();
+        let charset_error = read_user(None, &game, dir, "charset", |b| {
+            Charset::check(b).map(drop).map_err(|e| e.to_string())
+        })
+        .unwrap_err()
+        .to_string();
+        for (error, slot) in [(bios_error, "game.bios"), (charset_error, "game.charset")] {
+            assert!(error.contains(slot), "{error}");
+            assert!(error.contains("--system-file"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_rejected_bios_does_not_replace_the_staged_copy() {
+        let dir = std::env::temp_dir().join(format!("relift-o2-bios-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("source");
+        let staged = dir.join("bios.bin");
+        let good = [1; 1024];
+        let bad = [2; 1024];
+        relift_cache::write_if_changed(&staged, &good).unwrap();
+        relift_cache::write_if_changed(&source, &bad).unwrap();
+        let mut game = toml::Value::Table("guest = 'odyssey2'".parse().unwrap());
+        game.as_table_mut()
+            .unwrap()
+            .insert("bios".into(), source.to_str().unwrap().into());
+        let result = read_user(None, &game, &dir, "bios", |_| Err("invalid BIOS".into()));
+        assert!(result.unwrap_err().to_string().contains("invalid BIOS"));
+        assert!(std::fs::read(&staged).unwrap() == good);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn an_o2_file_of_a_board_size_is_an_input() {
         let dir = std::env::temp_dir().join(format!("relift-o2-{}", std::process::id()));
