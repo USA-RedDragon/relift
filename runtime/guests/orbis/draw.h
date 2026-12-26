@@ -1,0 +1,18 @@
+/** @file draw.h
+ * @brief A pair of build-time vertex and pixel programs without resources.
+ */
+#ifndef RELIFT_ORBIS_DRAW_H
+#define RELIFT_ORBIS_DRAW_H
+
+#include "pm4.h"
+
+typedef struct rl_orbis_draw_programs {
+    const uint32_t *vertex, *pixel;
+    size_t vertex_bytes, pixel_bytes;
+    const struct rlvk_dev *device;
+} rl_orbis_draw_programs;
+
+bool rl_orbis_draw_require(void);
+bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
+
+#endif

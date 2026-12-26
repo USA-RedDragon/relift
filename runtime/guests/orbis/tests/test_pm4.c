@@ -8,6 +8,8 @@
  * Guest memory is a host buffer behind the front end's read hook.
  */
 #include "pm4.h"
+#include "draw.h"
+#include "vkdev.h"
 #include "runner.h"
 
 #include <string.h>
@@ -36,8 +38,9 @@ typedef struct seen {
     uint32_t sh_at_draw, ctx_at_draw;
 } seen;
 
-static bool on_draw(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_draw *d)
+static bool on_draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
 {
+    (void)k;
     seen *s = user;
     s->draws++;
     s->draw = *d;
@@ -394,6 +397,116 @@ TEST(pm4_gfx10_attachment_state_at_draw)
     g_mem[11] = 255;
     CHECK(!rl_orbis_pm4_run(p, BASE, count));
     CHECK(strstr(p->error, "attachment address overflow") != NULL);
+    rl_orbis_pm4_free(p);
+}
+
+static bool write_mem(uint64_t addr, const void *src, size_t n)
+{
+    if (addr < BASE || addr - BASE > sizeof g_mem || n > sizeof g_mem - (addr - BASE))
+        return false;
+    memcpy((uint8_t *)g_mem + (addr - BASE), src, n);
+    return true;
+}
+
+static rlvk_result RLVK_CALL fail_submit(rlvk_handle queue, uint32_t count, const rlvk_submit_info *info, rlvk_handle fence)
+{
+    (void)queue;
+    (void)count;
+    (void)info;
+    (void)fence;
+    return RLVK_ERROR_OUT_OF_DEVICE_MEMORY;
+}
+
+TEST(pm4_gfx10_vulkan_scissored_draw)
+{
+static const uint32_t fullscreen[] = {
+        0x07230203u, 0x00010300u, 0x00070000u, 0x00000019u, 0x00000000u, 0x00020011u, 0x00000001u, 0x0003000Eu,
+        0x00000000u, 0x00000001u, 0x0007000Fu, 0x00000000u, 0x00000001u, 0x6E69616Du, 0x00000000u, 0x00000002u,
+        0x00000003u, 0x00040047u, 0x00000002u, 0x0000000Bu, 0x0000002Au, 0x00040047u, 0x00000003u, 0x0000000Bu,
+        0x00000000u, 0x00020013u, 0x00000004u, 0x00030021u, 0x00000005u, 0x00000004u, 0x00040015u, 0x00000006u,
+        0x00000020u, 0x00000001u, 0x00020014u, 0x00000007u, 0x00030016u, 0x00000008u, 0x00000020u, 0x00040017u,
+        0x00000009u, 0x00000008u, 0x00000004u, 0x00040020u, 0x0000000Au, 0x00000001u, 0x00000006u, 0x00040020u,
+        0x0000000Bu, 0x00000003u, 0x00000009u, 0x0004003Bu, 0x0000000Au, 0x00000002u, 0x00000001u, 0x0004003Bu,
+        0x0000000Bu, 0x00000003u, 0x00000003u, 0x0004002Bu, 0x00000006u, 0x0000000Cu, 0x00000001u, 0x0004002Bu,
+        0x00000006u, 0x0000000Du, 0x00000002u, 0x0004002Bu, 0x00000008u, 0x0000000Eu, 0xBF800000u, 0x0004002Bu,
+        0x00000008u, 0x0000000Fu, 0x40400000u, 0x0004002Bu, 0x00000008u, 0x00000010u, 0x3F000000u, 0x0004002Bu,
+        0x00000008u, 0x00000011u, 0x3F800000u, 0x00050036u, 0x00000004u, 0x00000001u, 0x00000000u, 0x00000005u,
+        0x000200F8u, 0x00000012u, 0x0004003Du, 0x00000006u, 0x00000013u, 0x00000002u, 0x000500AAu, 0x00000007u,
+        0x00000014u, 0x00000013u, 0x0000000Cu, 0x000500AAu, 0x00000007u, 0x00000015u, 0x00000013u, 0x0000000Du,
+        0x000600A9u, 0x00000008u, 0x00000016u, 0x00000014u, 0x0000000Fu, 0x0000000Eu, 0x000600A9u, 0x00000008u,
+        0x00000017u, 0x00000015u, 0x0000000Fu, 0x0000000Eu, 0x00070050u, 0x00000009u, 0x00000018u, 0x00000016u,
+        0x00000017u, 0x00000010u, 0x00000011u, 0x0003003Eu, 0x00000003u, 0x00000018u, 0x000100FDu, 0x00010038u,
+    };
+    static const uint32_t position[] = {
+0x07230203u, 0x00010300u, 0x00070000u, 0x00000014u, 0x00000000u, 0x00020011u, 0x00000001u, 0x0003000Eu,
+        0x00000000u, 0x00000001u, 0x0007000Fu, 0x00000004u, 0x00000001u, 0x6E69616Du, 0x00000000u, 0x00000002u,
+        0x00000003u, 0x00030010u, 0x00000001u, 0x00000007u, 0x00040047u, 0x00000002u, 0x0000001Eu, 0x00000000u,
+        0x00040047u, 0x00000003u, 0x0000000Bu, 0x0000000Fu, 0x00020013u, 0x00000004u, 0x00030021u, 0x00000005u,
+        0x00000004u, 0x00030016u, 0x00000006u, 0x00000020u, 0x00040017u, 0x00000007u, 0x00000006u, 0x00000004u,
+        0x00040020u, 0x00000008u, 0x00000003u, 0x00000007u, 0x00040020u, 0x00000009u, 0x00000001u, 0x00000007u,
+        0x0004003Bu, 0x00000008u, 0x00000002u, 0x00000003u, 0x0004003Bu, 0x00000009u, 0x00000003u, 0x00000001u,
+        0x0004002Bu, 0x00000006u, 0x0000000Au, 0x3D800000u, 0x0004002Bu, 0x00000006u, 0x0000000Bu, 0x3F800000u,
+        0x00050036u, 0x00000004u, 0x00000001u, 0x00000000u, 0x00000005u, 0x000200F8u, 0x0000000Cu, 0x0004003Du,
+        0x00000007u, 0x0000000Du, 0x00000003u, 0x00050051u, 0x00000006u, 0x0000000Eu, 0x0000000Du, 0x00000000u,
+        0x00050051u, 0x00000006u, 0x0000000Fu, 0x0000000Du, 0x00000001u, 0x00050085u, 0x00000006u, 0x00000010u,
+        0x0000000Eu, 0x0000000Au, 0x00050085u, 0x00000006u, 0x00000011u, 0x0000000Fu, 0x0000000Au, 0x00050083u,
+        0x00000006u, 0x00000012u, 0x0000000Bu, 0x00000010u, 0x00070050u, 0x00000007u, 0x00000013u, 0x00000010u,
+        0x00000011u, 0x00000012u, 0x0000000Bu, 0x0003003Eu, 0x00000002u, 0x00000013u, 0x000100FDu, 0x00010038u,
+    };
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    rl_orbis_draw_programs programs = { fullscreen, position, sizeof fullscreen, sizeof position, rl_vkdev() };
+    rl_orbis_pm4_callbacks cb = { .user = &programs, .draw = rl_orbis_draw_execute };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
+    CHECK(p != NULL);
+    p->read = read_mem;
+    p->write = write_mem;
+    for (unsigned i = 0; i < 1024; i++)
+        g_mem[1024 + i] = 0xFF200000u | i;
+    uint32_t words[] = {
+        hdr(0x2F, 1), 1,
+        hdr(0x7A, 2), 0x10000242, 4,
+        hdr(RL_PM4_SET_CONTEXT_REG, 4), 0x204, 1u << 19, 0, 0x43F,
+        hdr(RL_PM4_SET_CONTEXT_REG, 7), 0x10F, 0x41000000, 0x41000000, 0x41000000, 0x41000000, 0x3F800000, 0,
+        hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x0C, 0, 0x00100010,
+        hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x81, 0x80000000, 0x00100010,
+        hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x90, 0x80030002, 0x000D000E,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x202, 0xCC0010,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x8E, 15,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x318, (BASE + 4096) >> 8,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x31C, 10 << 2,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x3B0, (15 << 14) | 15,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x3B8, 1 << 24,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+    };
+    memcpy(g_mem, words, sizeof words);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    fprintf(stderr, "GFX10 GPU: %s\n", rl_vkdev()->name);
+    g_mem[4] = RL_ORBIS_PRIM_LINES;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(strstr(p->error, "unsupported primitive") != NULL);
+    g_mem[4] = RL_ORBIS_PRIM_TRIANGLES;
+    rlvk_dev failed = *rl_vkdev();
+    failed.checked_QueueSubmit = fail_submit;
+    programs.device = &failed;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(strstr(p->error, "Vulkan vkQueueSubmit failed (-2)") != NULL);
+    for (unsigned y = 0; y < 16; y++) {
+        fprintf(stderr, "GFX10 row:");
+        for (unsigned x = 0; x < 16; x++)
+            fprintf(stderr, " %08x", g_mem[1024 + y * 64 + x]);
+        fprintf(stderr, "\n");
+        for (unsigned x = 0; x < 64; x++) {
+            bool covered = x >= 2 && x < 14 && y >= 3 && y < 13;
+            unsigned red = ((2 * x + 1) * 255 + 16) / 32;
+            unsigned green = ((2 * y + 1) * 255 + 16) / 32;
+            uint32_t expected = 0xFF200000u | (y * 64 + x);
+            if (covered)
+                expected = 0xFF000000u | ((255 - red) << 16) | (green << 8) | red;
+            CHECK_EQ(g_mem[1024 + y * 64 + x], expected);
+        }
+    }
     rl_orbis_pm4_free(p);
 }
 

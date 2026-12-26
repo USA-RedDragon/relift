@@ -169,7 +169,7 @@ static bool draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_dra
         return false;
     if (!p->cb.draw)
         return rl_orbis_pm4_fail(p, k, "draw opcode %#" PRIx32 " with no draw callback", k->opcode);
-    if (!p->cb.draw(p->cb.user, p, d))
+    if (!p->cb.draw(p->cb.user, p, k, d))
         return rl_orbis_pm4_fail(p, k, "the draw of opcode %#" PRIx32 " failed", k->opcode);
     return true;
 }
