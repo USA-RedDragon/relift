@@ -1,6 +1,6 @@
 [package]
 name = "relift-orbis-formats"
-description = "PlayStation 4 and PlayStation 5 file formats: decrypted Sony ELF64 executables and modules with their Sony segments, dynamic library data, NID imports and exports, relocations and process parameters, SELF detection (refused), param.sfo and param.json; reads bytes only"
+description = "PlayStation 4 and PlayStation 5 file formats: decrypted Sony ELF64 executables and modules with their Sony segments, dynamic library data, NID imports and exports, relocations and process parameters, PS4 and PS5 fake SELF unwrapping (encrypted ones refused), param.sfo and param.json; reads bytes only"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

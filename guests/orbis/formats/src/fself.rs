@@ -1,8 +1,9 @@
-//! The PS4 fake SELF: the SELF container (`eboot.bin`, `.prx`, `.sprx`)
-//! with every segment stored in the clear, as homebrew tool chains write it
-//! and as decryption tools leave it. [`to_elf`] rebuilds the ELF a fake
-//! SELF carries; a container with an encrypted segment is refused with
-//! [`Error::Encrypted`], and relift never decrypts one.
+//! The fake SELF of the PS4 and PS5: the SELF container (`eboot.bin`,
+//! `.prx`, `.sprx`) with every segment stored in the clear, as homebrew
+//! tool chains write it and as decryption tools leave it. Both consoles
+//! use the same layout under different magics. [`to_elf`] rebuilds the ELF
+//! a fake SELF carries; a container with an encrypted segment is refused
+//! with [`Error::Encrypted`], and relift never decrypts one.
 //!
 //! The layout, all little-endian: a 32-byte header (magic, version, mode,
 //! endian, attributes, key type, header size, metadata size, file size,
@@ -11,12 +12,14 @@
 //! carried ELF, then the extended information (authority id, program type,
 //! firmware version, ELF digest). An entry with the block bit set holds the
 //! bytes of program header number `segment` at its offset; the other
-//! entries hold digests and are skipped.
+//! entries hold digests and are skipped. The `PT_SCE_VERSION` segment has
+//! no entry: its bytes follow the container, from the header's file size to
+//! the end of the file.
 
 use std::borrow::Cow;
 
-use crate::bytes::{slice, u16_at, u64_at};
-use crate::elf::{Container, ELF_MAGIC, container};
+use crate::bytes::{slice, u16_at, u32_at, u64_at};
+use crate::elf::{Container, ELF_MAGIC, PT_SCE_VERSION, container};
 use crate::error::{Error, Result, format};
 
 /// Bytes in the container header.
@@ -70,6 +73,8 @@ impl Entry {
 /// The parts of a fake SELF that are not the ELF.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FakeSelf {
+    /// Whether the container has the PS5 magic rather than the PS4's.
+    pub ps5: bool,
     /// Header `version` byte.
     pub version: u8,
     /// Header `mode` byte.
@@ -99,26 +104,27 @@ fn ext_at(phoff_end: u64) -> u64 {
 }
 
 impl FakeSelf {
-    /// Reads a PS4 fake SELF and rebuilds the ELF it carries.
+    /// Reads a PS4 or PS5 fake SELF and rebuilds the ELF it carries.
     ///
     /// # Errors
     ///
-    /// [`Error::Encrypted`] when the magic is the PS5 SELF's or any segment
-    /// is encrypted; [`Error::Format`] when the magic is wrong, a segment is
-    /// compressed or the entries do not match the program headers;
-    /// [`Error::Range`] when a table runs past the end.
+    /// [`Error::Encrypted`] when any segment is encrypted; [`Error::Format`]
+    /// when the magic is wrong, a segment is compressed, the entries do not
+    /// match the program headers or the bytes after the container are not
+    /// the version segment; [`Error::Range`] when a table runs past the end.
     /// coverage: orbis/formats self.unwrap self.refuse
     pub fn parse(b: &[u8]) -> Result<FakeSelf> {
-        match container(b) {
-            Container::SelfPs4 => {}
-            Container::SelfPs5 => return Err(Error::Encrypted),
-            _ => return format("no PS4 SELF magic"),
-        }
+        let ps5 = match container(b) {
+            Container::SelfPs4 => false,
+            Container::SelfPs5 => true,
+            _ => return format("no SELF magic"),
+        };
         let head = slice(b, 0, HEADER_LEN, "SELF header")?;
         let (version, mode, endian, attributes) = (head[4], head[5], head[6], head[7]);
         if endian != 1 {
             return format(format!("SELF endian byte {endian}, want 1"));
         }
+        let file_size = u64_at(b, 0x10, "SELF file size")?;
         let count = u64::from(u16_at(b, 0x18, "SELF entry count")?);
         let flags = u16_at(b, 0x1A, "SELF flags")?;
         let mut entries = Vec::new();
@@ -185,6 +191,26 @@ impl FakeSelf {
             size = size.max(end);
             placed.push((p_offset, data));
         }
+        if let Some(ph) = (0..phnum as usize)
+            .map(|i| i * PHDR_LEN as usize)
+            .find(|&ph| u32_at(phdrs, ph as u64, "p_type") == Ok(PT_SCE_VERSION))
+        {
+            let p_offset = u64::from_le_bytes(phdrs[ph + 8..ph + 16].try_into().unwrap());
+            let p_filesz = u64::from_le_bytes(phdrs[ph + 32..ph + 40].try_into().unwrap());
+            let held = b.len() as u64;
+            if p_filesz != 0 {
+                if held != file_size.saturating_add(p_filesz) {
+                    return format(format!(
+                        "the SELF holds {held:#x} bytes; want its size {file_size:#x} plus the {p_filesz:#x}-byte version segment"
+                    ));
+                }
+                let end = p_offset
+                    .checked_add(p_filesz)
+                    .ok_or_else(|| Error::Format("version segment end overflows".into()))?;
+                size = size.max(end);
+                placed.push((p_offset, slice(b, file_size, p_filesz, "version segment")?));
+            }
+        }
         let size = usize::try_from(size).map_err(|_| Error::Range {
             what: "rebuilt ELF",
             offset: 0,
@@ -204,6 +230,7 @@ impl FakeSelf {
         elf[0x3A..0x40].fill(0);
         elf[EHDR_LEN as usize..(EHDR_LEN + ph_len) as usize].copy_from_slice(phdrs);
         Ok(FakeSelf {
+            ps5,
             version,
             mode,
             attributes,
@@ -220,7 +247,7 @@ impl FakeSelf {
 }
 
 /// The ELF bytes of `b`: `b` itself when it is an ELF, the rebuilt ELF when
-/// it is a PS4 fake SELF.
+/// it is a PS4 or PS5 fake SELF.
 ///
 /// # Errors
 ///

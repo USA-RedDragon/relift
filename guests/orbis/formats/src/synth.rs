@@ -5,7 +5,7 @@
 
 use crate::elf::{
     EM_X86_64, ET_SCE_DYNEXEC, Layout, PROC_PARAM_MAGIC, PT_DYNAMIC, PT_LOAD, PT_SCE_DYNLIBDATA,
-    PT_SCE_PROCPARAM, dt, r,
+    PT_SCE_PROCPARAM, PT_SCE_VERSION, dt, r,
 };
 use crate::nid::{NidName, nid};
 
@@ -58,6 +58,8 @@ pub struct Spec {
     pub exports: Vec<ExportSpec>,
     /// SDK version for a process parameter, or none.
     pub sdk_version: Option<u64>,
+    /// Bytes of a `PT_SCE_VERSION` segment, or none.
+    pub version: Option<Vec<u8>>,
 }
 
 impl Default for Spec {
@@ -71,6 +73,7 @@ impl Default for Spec {
             imports: Vec::new(),
             exports: Vec::new(),
             sdk_version: Some(0x0100_0000),
+            version: None,
         }
     }
 }
@@ -307,6 +310,18 @@ pub fn build(spec: &Spec) -> Vec<u8> {
             0,
         ]);
     }
+    let version_off = (dynlib_off + dynlib.len() as u64).next_multiple_of(16);
+    if let Some(v) = &spec.version {
+        phdrs.push([
+            u64::from(PT_SCE_VERSION),
+            version_off,
+            0,
+            v.len() as u64,
+            v.len() as u64,
+            1,
+            0,
+        ]);
+    }
 
     let mut out = Vec::new();
     put(&mut out, 0, &[0x7F, b'E', b'L', b'F', 2, 1, 1, 9]);
@@ -332,6 +347,9 @@ pub fn build(spec: &Spec) -> Vec<u8> {
     if spec.layout == Layout::Dynlibdata {
         put(&mut out, dynlib_off as usize, &dynlib);
     }
+    if let Some(v) = &spec.version {
+        put(&mut out, version_off as usize, v);
+    }
     out
 }
 
@@ -341,7 +359,17 @@ pub fn build(spec: &Spec) -> Vec<u8> {
 /// and the extended information with `auth_id` and a zero digest. `props`
 /// is or-ed into every block entry, so a test can mark one encrypted.
 pub fn fake_self(elf: &[u8], auth_id: u64, props: u64) -> Vec<u8> {
-    use crate::elf::{PT_SCE_RELRO, SELF_MAGIC_PS4};
+    wrap(elf, auth_id, props, crate::elf::SELF_MAGIC_PS4)
+}
+
+/// Wraps `elf` in a PS5 fake SELF: the layout of [`fake_self`] under the
+/// PS5 magic. Both put the `PT_SCE_VERSION` bytes after the container.
+pub fn ps5_self(elf: &[u8], auth_id: u64, props: u64) -> Vec<u8> {
+    wrap(elf, auth_id, props, crate::elf::SELF_MAGIC_PS5)
+}
+
+fn wrap(elf: &[u8], auth_id: u64, props: u64, magic: [u8; 4]) -> Vec<u8> {
+    use crate::elf::PT_SCE_RELRO;
     use crate::fself::{ENTRY_LEN, EXT_LEN, HEADER_LEN, PROP_BLOCKS, PROP_DIGESTS, PROP_SIGNED};
     let rd = |at: usize, n: usize| {
         let mut a = [0u8; 8];
@@ -350,12 +378,16 @@ pub fn fake_self(elf: &[u8], auth_id: u64, props: u64) -> Vec<u8> {
     };
     let phnum = rd(0x38, 2) as usize;
     let mut segs = Vec::new();
+    let mut version = None;
     for i in 0..phnum {
         let at = 0x40 + 56 * i;
         let kind = rd(at, 4) as u32;
         let (off, filesz) = (rd(at + 8, 8), rd(at + 32, 8));
         if filesz > 0 && matches!(kind, PT_LOAD | PT_SCE_RELRO | PT_SCE_DYNLIBDATA) {
             segs.push((i as u64, off as usize, filesz as usize));
+        }
+        if kind == PT_SCE_VERSION && filesz > 0 {
+            version = Some(&elf[off as usize..(off + filesz) as usize]);
         }
     }
     let count = segs.len() * 2;
@@ -383,7 +415,7 @@ pub fn fake_self(elf: &[u8], auth_id: u64, props: u64) -> Vec<u8> {
         data = (data + filesz + 15) & !15;
     }
     let mut out = vec![0u8; data];
-    put(&mut out, 0, &SELF_MAGIC_PS4);
+    put(&mut out, 0, &magic);
     put(&mut out, 4, &[0, 1, 1, 0x12]);
     put(&mut out, 8, &0x101u32.to_le_bytes());
     put(&mut out, 0x0C, &(meta as u16).to_le_bytes());
@@ -405,6 +437,9 @@ pub fn fake_self(elf: &[u8], auth_id: u64, props: u64) -> Vec<u8> {
     put(&mut out, ext + 8, &1u64.to_le_bytes());
     for (at, b) in blobs {
         put(&mut out, at, b);
+    }
+    if let Some(v) = version {
+        out.extend_from_slice(v);
     }
     out
 }

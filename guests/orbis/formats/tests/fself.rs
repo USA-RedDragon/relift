@@ -66,12 +66,60 @@ fn a_compressed_segment_is_refused() {
     assert!(matches!(FakeSelf::parse(&s), Err(Error::Format(m)) if m.contains("compressed")));
 }
 
+fn elf_with_version() -> Vec<u8> {
+    synth::build(&Spec {
+        version: Some(b"synthetic-version\0libSynth".to_vec()),
+        ..Spec::default()
+    })
+}
+
+/// coverage-test: orbis/formats self.unwrap
 #[test]
-fn a_ps5_self_and_other_magics_are_refused() {
-    let mut s = synth::fake_self(&elf(), AUTH, 0);
-    s[..4].copy_from_slice(&[0x54, 0x14, 0xF5, 0xEE]);
+fn a_ps5_self_with_plain_segments_unwraps_to_the_same_elf() {
+    let f = elf();
+    let s = synth::ps5_self(&f, AUTH, 0);
+    assert_eq!(&s[..4], &[0x54, 0x14, 0xF5, 0xEE]);
+    let fs = FakeSelf::parse(&s).unwrap();
+    assert!(fs.ps5);
+    assert_eq!(fs.auth_id, AUTH);
+    assert_eq!(segment_bytes(&fs.elf), segment_bytes(&f));
+    assert!(matches!(to_elf(&s), Ok(Cow::Owned(e)) if e == fs.elf));
+    assert!(!FakeSelf::parse(&synth::fake_self(&f, AUTH, 0)).unwrap().ps5);
+}
+
+#[test]
+fn the_version_segment_is_read_from_the_end_of_the_self() {
+    let f = elf_with_version();
+    let want = SonyElf::parse(&f).unwrap().version;
+    assert_eq!(want.as_deref(), Some(&b"synthetic-version\0libSynth"[..]));
+    for s in [synth::ps5_self(&f, AUTH, 0), synth::fake_self(&f, AUTH, 0)] {
+        let fs = FakeSelf::parse(&s).unwrap();
+        assert_eq!(segment_bytes(&fs.elf), segment_bytes(&f));
+        assert_eq!(SonyElf::parse(&fs.elf).unwrap().version, want);
+    }
+}
+
+#[test]
+fn a_version_segment_not_at_the_end_is_refused() {
+    let mut s = synth::ps5_self(&elf_with_version(), AUTH, 0);
+    s.extend_from_slice(&[0; 16]);
+    assert!(matches!(FakeSelf::parse(&s), Err(Error::Format(m)) if m.contains("version")));
+}
+
+/// coverage-test: orbis/formats self.refuse
+#[test]
+fn an_encrypted_or_compressed_ps5_segment_is_refused() {
+    let s = synth::ps5_self(&elf(), AUTH, PROP_ENCRYPTED);
+    assert_eq!(FakeSelf::parse(&s), Err(Error::Encrypted));
     assert_eq!(to_elf(&s).err(), Some(Error::Encrypted));
+    let s = synth::ps5_self(&elf(), AUTH, PROP_COMPRESSED);
+    assert!(matches!(FakeSelf::parse(&s), Err(Error::Format(m)) if m.contains("compressed")));
+}
+
+#[test]
+fn other_magics_are_refused() {
     assert!(matches!(to_elf(b"MZ\0\0"), Err(Error::Format(_))));
+    assert!(matches!(FakeSelf::parse(b"\x7fELF"), Err(Error::Format(_))));
 }
 
 #[test]
@@ -84,9 +132,13 @@ fn an_entry_naming_a_missing_segment_is_refused() {
 
 #[test]
 fn every_truncation_fails_cleanly() {
-    let s = synth::fake_self(&elf(), AUTH, 0);
-    for n in 0..s.len() {
-        assert!(FakeSelf::parse(&s[..n]).is_err(), "truncated to {n}");
+    for s in [
+        synth::fake_self(&elf(), AUTH, 0),
+        synth::ps5_self(&elf_with_version(), AUTH, 0),
+    ] {
+        for n in 0..s.len() {
+            assert!(FakeSelf::parse(&s[..n]).is_err(), "truncated to {n}");
+        }
     }
 }
 

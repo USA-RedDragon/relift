@@ -6,8 +6,8 @@ use std::fmt;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
-    /// A signed container (SELF or SPRX, PS4 or PS5 magic): relift reads
-    /// decrypted ELF files only.
+    /// A SELF or SPRX container with an encrypted segment, or one handed to
+    /// the plain ELF reader: relift reads decrypted files only.
     Encrypted,
     /// The bytes are not a Sony ELF64: the message says what is wrong.
     Format(String),
