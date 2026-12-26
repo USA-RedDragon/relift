@@ -36,6 +36,25 @@ fn const_of(b: &Block, v: Value) -> Option<u128> {
     }
 }
 
+fn shift_count(b: &Block, mut v: Value) -> Option<u32> {
+    let mut shift = 0u32;
+    let mut mask = u128::MAX;
+    loop {
+        let inst = b.insts.get(v.index())?;
+        mask &= inst.width?.mask().checked_shr(shift).unwrap_or(0);
+        match inst.op {
+            Op::Const(c) => {
+                return u32::try_from(c.get().checked_shr(shift).unwrap_or(0) & mask).ok();
+            }
+            Op::Extract(x, lo) => {
+                v = x;
+                shift = shift.saturating_add(u32::from(lo));
+            }
+            _ => return None,
+        }
+    }
+}
+
 fn spread(max: u128) -> u128 {
     if max == 0 {
         0
@@ -246,11 +265,11 @@ fn bound(
                 BinOp::Mul => mx.checked_mul(my).unwrap_or(full),
                 BinOp::And => mx.min(my),
                 BinOp::Or | BinOp::Xor => spread(mx.max(my)),
-                BinOp::Shl => match const_of(b, *y).and_then(|c| u32::try_from(c).ok()) {
+                BinOp::Shl => match shift_count(b, *y) {
                     Some(c) if c < 128 && mx.leading_zeros() >= c => mx << c,
                     _ => full,
                 },
-                BinOp::LShr => match const_of(b, *y).and_then(|c| u32::try_from(c).ok()) {
+                BinOp::LShr => match shift_count(b, *y) {
                     Some(c) => mx.checked_shr(c).unwrap_or(0),
                     None => mx,
                 },
