@@ -551,10 +551,37 @@ const DS3_PAD: &[Row] = &[
     ),
 ];
 
+const PSP_PAD: &[Row] = &[
+    ("cross", B, "Cross", "gamepad:south,key:z"),
+    ("circle", B, "Circle", "gamepad:east,key:x"),
+    ("square", B, "Square", "gamepad:west,key:a"),
+    ("triangle", B, "Triangle", "gamepad:north,key:s"),
+    ("l", B, "L", "gamepad:left_shoulder,key:q"),
+    ("r", B, "R", "gamepad:right_shoulder,key:w"),
+    ("start", B, "Start", "gamepad:start,key:enter"),
+    ("select", B, "Select", "gamepad:back,key:backspace"),
+    ("up", B, "D-pad up", "gamepad:dpad_up,key:up"),
+    ("down", B, "D-pad down", "gamepad:dpad_down,key:down"),
+    ("left", B, "D-pad left", "gamepad:dpad_left,key:left"),
+    ("right", B, "D-pad right", "gamepad:dpad_right,key:right"),
+    (
+        "stick_x",
+        X,
+        "Analog stick horizontal",
+        "gamepad:left_x,key:l+,key:j-",
+    ),
+    (
+        "stick_y",
+        X,
+        "Analog stick vertical",
+        "gamepad:left_y,key:i+,key:k-",
+    ),
+];
+
 /// The platform's native ports. Platforms: `switch` (eight players, each a
 /// Pro Controller, plus touch), `gb`, `gbc`, `gba` (one pad), `nds` (one
 /// pad plus touch), `3ds` (one pad with the Circle Pad, the C-stick and ZL
-/// and ZR of the New 3DS, plus touch), `n64` (one controller), `ps3` (seven DualShock 3 ports, the keyboard and mouse on the first), and `sms`, `gg`, `sg1000`, `cv` and `msx1`
+/// and ZR of the New 3DS, plus touch), `n64` (one controller), `ps3` (seven DualShock 3 ports, the keyboard and mouse on the first), `psp` (one pad with the analog stick), and `sms`, `gg`, `sg1000`, `cv` and `msx1`
 /// (one pad with the console's own buttons: Pause and Reset on a Master
 /// System, Start on a Game Gear, Pause on an SG-1000; the ColecoVision
 /// controller has a stick, two fire buttons and a twelve-key keypad), and
@@ -597,6 +624,9 @@ pub fn native_ports(platform: &str) -> Result<PortSet, Error> {
         "cv" => vec![cv_pad()],
         "msx1" => msx1_ports(),
         "ngp" => vec![ngp_pad()],
+        "psp" => vec![
+            Port::new("p1", "PlayStation Portable", controls(&[PSP_PAD], true)).labeled("Player 1"),
+        ],
         "n64" => vec![
             Port::new("p1", "Nintendo 64 controller", controls(&[N64_PAD], true))
                 .labeled("Player 1"),
