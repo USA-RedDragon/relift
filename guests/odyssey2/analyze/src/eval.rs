@@ -4,6 +4,8 @@
 //! latch is not known carries the page it assumes until P1 or the latch is
 //! written.
 
+use std::collections::BTreeSet;
+
 use relift_cpu_mcs48::regs;
 use relift_ir::interp::{eval_bin, eval_cmp, eval_un};
 use relift_ir::{BinOp, Block, ExtKind, Next, Op, Width};
@@ -30,6 +32,26 @@ pub struct State {
     /// Whether the path rests on an assumed page or A11 latch, so its
     /// bytes may not be code.
     pub guess: bool,
+    /// The interrupt handlers this path runs in: [`IN_EXTERNAL`] and
+    /// [`IN_TIMER`].
+    pub isr: u8,
+}
+
+/// [`State::isr`]: the path runs in the external interrupt's handler.
+pub const IN_EXTERNAL: u8 = 1;
+
+/// [`State::isr`]: the path runs in the timer interrupt's handler.
+pub const IN_TIMER: u8 = 2;
+
+/// The internal RAM bytes (registers of either bank included) each
+/// interrupt handler may store to, which an interrupt taken at a sync point
+/// may change.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Handlers {
+    /// What the external interrupt's handler may store to.
+    pub external: BTreeSet<u8>,
+    /// What the timer interrupt's handler may store to.
+    pub timer: BTreeSet<u8>,
 }
 
 impl State {
@@ -42,6 +64,7 @@ impl State {
             latch: None,
             assumed: None,
             guess: false,
+            isr: 0,
         }
     }
 
@@ -107,6 +130,7 @@ impl State {
             s.assumed = None;
         }
         s.guess = self.guess && o.guess;
+        s.isr |= o.isr;
         s
     }
 }
@@ -121,6 +145,8 @@ pub struct Step {
     /// Whether the block writes P1 or the page latch, so the page after it
     /// may differ.
     pub paged: bool,
+    /// The internal RAM bytes the block may store to.
+    pub stores: BTreeSet<u8>,
 }
 
 fn sext(v: u128, w: Width) -> u128 {
@@ -146,15 +172,18 @@ fn xram_of(addr: u128) -> Option<u8> {
         .then(|| (a - regs::XRAM) as u8)
 }
 
-/// Runs `block` on `st`.
+/// Runs `block` on `st`. At a sync point an interrupt that may be enabled
+/// may run its handler, so the internal RAM `handlers` say it may store to
+/// is forgotten there.
 #[must_use]
-pub fn step(block: &Block, st: &State, img: &Image) -> Step {
+pub fn step(block: &Block, st: &State, img: &Image, handlers: &Handlers) -> Step {
     let page = st.page(img);
     let mut vals: Vec<Option<u128>> = Vec::with_capacity(block.insts.len());
     let mut writes: Vec<(usize, Option<u128>)> = Vec::new();
     let mut ram = st.ram;
     let mut latch = st.latch;
     let mut paged = false;
+    let mut stores = BTreeSet::new();
     for inst in &block.insts {
         let width = inst.width.unwrap_or(Width::W1);
         let v = |x: relift_ir::Value| vals.get(x.index()).copied().flatten();
@@ -221,6 +250,7 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
                     Some(a) => {
                         if let Some(n) = ram_of(a) {
                             ram[n] = v(*value).map(|x| x as u8);
+                            stores.insert(n as u8);
                         } else if let Some(x) = xram_of(a)
                             && x & 0x80 != 0
                         {
@@ -238,7 +268,10 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
                                 img.board == Board::Latch16k && p1.is_none_or(|p| p & 0x10 == 0);
                         }
                     }
-                    None => ram = [None; RAM_LEN],
+                    None => {
+                        ram = [None; RAM_LEN];
+                        stores.extend(0..RAM_LEN as u8);
+                    }
                 }
                 None
             }
@@ -256,6 +289,19 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
     if paged {
         state.assumed = None;
     }
+    if block.insts.iter().any(|i| matches!(i.op, Op::Sync)) {
+        let busy = state.regs[regs::IIP.index()] == Some(1);
+        for (r, set) in [
+            (regs::XIE, &handlers.external),
+            (regs::TIE, &handlers.timer),
+        ] {
+            if state.regs[r.index()] != Some(0) && !busy {
+                for n in set {
+                    state.ram[usize::from(*n)] = None;
+                }
+            }
+        }
+    }
     let next = match block.exit.next {
         Next::Const(t) => vec![Some(t)],
         Next::Select {
@@ -269,5 +315,10 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
         },
         Next::Dynamic(x) => vec![vals.get(x.index()).copied().flatten().map(|t| t as u64)],
     };
-    Step { state, next, paged }
+    Step {
+        state,
+        next,
+        paged,
+        stores,
+    }
 }

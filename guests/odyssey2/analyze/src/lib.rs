@@ -34,7 +34,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use relift_cpu_mcs48::{Entry, Mcs48, Options, Ram, SyncPolicy, lift_bytes, regs};
 use relift_ir::{Flow, Op};
 
-pub use eval::{RAM_LEN, State, Step, step};
+pub use eval::{Handlers, IN_EXTERNAL, IN_TIMER, RAM_LEN, State, Step, step};
 pub use image::{BIOS_LEN, BIOS_SOURCE, CART_BASE, Image, SPACE, Source, io_map};
 
 /// The reset vector.
@@ -169,6 +169,8 @@ struct Walk<'a> {
     report: Report,
     ambient: Option<State>,
     returns_pending: Vec<u16>,
+    handlers: Handlers,
+    found: Handlers,
 }
 
 impl Walk<'_> {
@@ -300,7 +302,22 @@ impl Walk<'_> {
                 vec![st]
             };
             for st in states {
-                let s = step(&l.block, &st, self.img);
+                let s = step(&l.block, &st, self.img, &self.handlers);
+                let lost = s
+                    .next
+                    .iter()
+                    .any(|n| n.is_none() && !matches!(flow, Flow::Return));
+                let stores: BTreeSet<u8> = if lost {
+                    (0..RAM_LEN as u8).collect()
+                } else {
+                    s.stores.clone()
+                };
+                if st.isr & IN_EXTERNAL != 0 {
+                    self.found.external.extend(stores.iter().copied());
+                }
+                if st.isr & IN_TIMER != 0 {
+                    self.found.timer.extend(stores.iter().copied());
+                }
                 self.note(&s.state);
                 if s.paged && at >= CART_BASE {
                     self.report.switches.insert(loc);
@@ -324,9 +341,30 @@ impl Walk<'_> {
 }
 
 /// Discovers the code of `img` from the reset vector, the interrupt vectors
-/// and `extra` roots.
+/// and `extra` roots. Discovery runs again while the internal RAM the
+/// interrupt handlers store to grows, so every sync point where an
+/// interrupt may be taken forgets all of it.
 #[must_use]
 pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
+    let mut handlers = Handlers::default();
+    loop {
+        let (report, found) = analyze_with(img, extra, cfg, &handlers);
+        let mut next = handlers.clone();
+        next.external.extend(found.external);
+        next.timer.extend(found.timer);
+        if next == handlers || report.truncated {
+            return report;
+        }
+        handlers = next;
+    }
+}
+
+fn analyze_with(
+    img: &Image,
+    extra: &[u16],
+    cfg: Config,
+    handlers: &Handlers,
+) -> (Report, Handlers) {
     let mut w = Walk {
         img,
         opts: options(),
@@ -336,6 +374,8 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
         report: Report::default(),
         ambient: None,
         returns_pending: Vec::new(),
+        handlers: handlers.clone(),
+        found: Handlers::default(),
     };
     if img.byte(RESET, None).is_some() {
         w.push(RESET, State::reset());
@@ -354,9 +394,11 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
         let v = w.vector_state();
         if vectors.as_ref() != Some(&v) {
             vectors = Some(v.clone());
-            for at in [EXTERNAL, TIMER] {
+            for (at, isr) in [(EXTERNAL, IN_EXTERNAL), (TIMER, IN_TIMER)] {
                 if img.byte(at, None).is_some() {
-                    w.push(at, v.clone());
+                    let mut v = v.clone();
+                    v.isr = isr;
+                    w.push(at, v);
                     more = true;
                 }
             }
@@ -380,5 +422,5 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
             break;
         }
     }
-    w.report
+    (w.report, w.found)
 }

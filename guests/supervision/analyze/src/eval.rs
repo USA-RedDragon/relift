@@ -6,6 +6,8 @@ use relift_cpu_mos6502::regs;
 use relift_ir::interp::{eval_bin, eval_cmp, eval_un};
 use relift_ir::{BinOp, Block, ExtKind, Next, Op, Width};
 
+use std::collections::BTreeSet;
+
 use crate::image::{Image, SYS};
 
 /// The RAM bytes discovery follows: zero page and the stack page.
@@ -20,6 +22,27 @@ pub struct State {
     pub ram: Vec<Option<u8>>,
     /// The bank the window shows.
     pub bank: Option<u8>,
+    /// Whether NMI is enabled (bit 0 of the system control register).
+    pub nmi: Option<bool>,
+    /// The interrupt handlers this path runs in: [`IN_IRQ`] and
+    /// [`IN_NMI`].
+    pub isr: u8,
+}
+
+/// [`State::isr`]: the path runs in the IRQ handler.
+pub const IN_IRQ: u8 = 1;
+
+/// [`State::isr`]: the path runs in the NMI handler.
+pub const IN_NMI: u8 = 2;
+
+/// The RAM addresses (below [`RAM_LEN`]) the interrupt handlers may store
+/// to, which an interrupt taken at a sync point may change.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Handlers {
+    /// What the IRQ handler may store to.
+    pub irq: BTreeSet<u16>,
+    /// What the NMI handler may store to.
+    pub nmi: BTreeSet<u16>,
 }
 
 impl State {
@@ -30,6 +53,8 @@ impl State {
             regs: vec![None; regs::DECLS.len()],
             ram: vec![None; RAM_LEN],
             bank: None,
+            nmi: None,
+            isr: 0,
         }
     }
 
@@ -39,6 +64,7 @@ impl State {
     pub fn reset() -> State {
         let mut s = State::unknown();
         s.bank = Some(0);
+        s.nmi = Some(false);
         s
     }
 
@@ -59,6 +85,10 @@ impl State {
         if s.bank != o.bank {
             s.bank = None;
         }
+        if s.nmi != o.nmi {
+            s.nmi = None;
+        }
+        s.isr |= o.isr;
         s
     }
 }
@@ -70,6 +100,8 @@ pub struct Step {
     pub state: State,
     /// The successors the exit names, `None` for a target not known.
     pub next: Vec<Option<u64>>,
+    /// The RAM addresses (below [`RAM_LEN`]) the block may store to.
+    pub stores: BTreeSet<u16>,
 }
 
 fn sext(v: u128, w: Width) -> u128 {
@@ -103,14 +135,17 @@ fn addr16(a: u128) -> Option<u16> {
     u16::try_from(a).ok()
 }
 
-/// Runs `block` on `st`.
+/// Runs `block` on `st`. At a sync point an enabled interrupt may run its
+/// handler, so the RAM `handlers` say it may store to is forgotten there.
 #[must_use]
-pub fn step(block: &Block, st: &State, img: &Image) -> Step {
+pub fn step(block: &Block, st: &State, img: &Image, handlers: &Handlers) -> Step {
     let mut vals: Vec<Option<u128>> = Vec::with_capacity(block.insts.len());
     let mut spans: Vec<Option<(u128, u128)>> = Vec::with_capacity(block.insts.len());
     let mut regs_now = st.regs.clone();
     let mut ram = st.ram.clone();
     let mut bank = st.bank;
+    let mut nmi = st.nmi;
+    let mut stores = BTreeSet::new();
     for inst in &block.insts {
         let width = inst.width.unwrap_or(Width::W1);
         let v = |x: relift_ir::Value| vals.get(x.index()).copied().flatten();
@@ -172,22 +207,44 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
                     _ => None,
                 }
             }
+            Op::Sync => {
+                let mut forget = |set: &BTreeSet<u16>| {
+                    for a in set {
+                        if let Some(b) = ram.get_mut(usize::from(*a)) {
+                            *b = None;
+                        }
+                    }
+                };
+                if regs_now[regs::FI.index()] != Some(1) {
+                    forget(&handlers.irq);
+                }
+                if nmi != Some(false) {
+                    forget(&handlers.nmi);
+                }
+                None
+            }
             Op::Store { addr, value, .. } | Op::IoStore { addr, value, .. } => {
                 match v(*addr).and_then(addr16) {
                     Some(a) if usize::from(a) < RAM_LEN => {
                         ram[usize::from(a)] = v(*value).map(|x| x as u8);
+                        stores.insert(a);
                     }
-                    Some(SYS) => bank = v(*value).map(|x| img.bank_of(x as u8)),
+                    Some(SYS) => {
+                        bank = v(*value).map(|x| img.bank_of(x as u8));
+                        nmi = v(*value).map(|x| x & 1 != 0);
+                    }
                     Some(_) => {}
                     None => {
                         let (lo, hi) = span_of(block, &spans, *addr).unwrap_or((0, 0xFFFF));
                         for (i, b) in ram.iter_mut().enumerate() {
                             if (lo..=hi).contains(&(i as u128)) {
                                 *b = None;
+                                stores.insert(i as u16);
                             }
                         }
                         if (lo..=hi).contains(&u128::from(SYS)) {
                             bank = None;
+                            nmi = None;
                         }
                     }
                 }
@@ -226,6 +283,8 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
         regs: regs_now,
         ram,
         bank,
+        nmi,
+        isr: st.isr,
     };
     let next = match block.exit.next {
         Next::Const(t) => vec![Some(t)],
@@ -240,5 +299,9 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
         },
         Next::Dynamic(x) => vec![vals.get(x.index()).copied().flatten().map(|t| t as u64)],
     };
-    Step { state, next }
+    Step {
+        state,
+        next,
+        stores,
+    }
 }

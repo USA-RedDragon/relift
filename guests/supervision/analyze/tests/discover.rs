@@ -143,3 +143,35 @@ fn an_unknown_return_goes_back_after_each_call() {
     }));
     let _ = RAM_SOURCE;
 }
+
+fn irq_counter(mask: u8) -> Vec<u8> {
+    let mut rom = cart(2);
+    fixed(&mut rom, 0xFFFE, &[0x00, 0xFE]);
+    fixed(&mut rom, 0xFE00, &[0xE6, 0x12, 0x40]);
+    fixed(
+        &mut rom,
+        0xE000,
+        &[
+            mask, 0xA9, 0x00, 0x85, 0x12, 0xA5, 0x12, 0xD0, 0x03, 0x4C, 0x05, 0xE0, 0x4C, 0x0C,
+            0xE0,
+        ],
+    );
+    rom
+}
+
+#[test]
+fn ram_an_irq_handler_stores_to_is_not_known_after_a_sync_point() {
+    let r = analyze(&Image::new(&irq_counter(0x58)), &[], Config::default());
+    assert!(r.complete(), "{:?}", r.unresolved);
+    assert!(has(&r, FIXED_SOURCE, 0xFE00));
+    assert!(has(&r, FIXED_SOURCE, 0xE009));
+    assert!(has(&r, FIXED_SOURCE, 0xE00C));
+}
+
+#[test]
+fn ram_stays_known_while_irq_and_nmi_are_masked() {
+    let r = analyze(&Image::new(&irq_counter(0x78)), &[], Config::default());
+    assert!(r.complete(), "{:?}", r.unresolved);
+    assert!(has(&r, FIXED_SOURCE, 0xE009));
+    assert!(!has(&r, FIXED_SOURCE, 0xE00C));
+}

@@ -208,3 +208,38 @@ fn the_latch_board_follows_a_known_latch_write() {
     assert!(r.complete(), "{:?}", r.unresolved);
     assert_eq!(r.pages.iter().copied().collect::<Vec<_>>(), vec![2, 7]);
 }
+
+fn irq_counter(enable: u8) -> Vec<u8> {
+    let mut b = vec![0u8; 0x400];
+    let mut put = |off: usize, bytes: &[u8]| b[off..off + bytes.len()].copy_from_slice(bytes);
+    put(0x000, &[0x04, 0x20]);
+    put(0x003, &[0x04, 0x10]);
+    put(0x007, &[0x93]);
+    put(0x010, &[0xD5, 0xB8, 0x30, 0x10, 0x93]);
+    put(
+        0x020,
+        &[
+            enable, 0xB8, 0x30, 0xB0, 0x00, 0xF0, 0x96, 0x2A, 0x04, 0x25, 0x04, 0x2A,
+        ],
+    );
+    b
+}
+
+#[test]
+fn ram_an_interrupt_handler_stores_to_is_not_known_after_a_sync_point() {
+    let img = Image::new(Some(&irq_counter(0x05)), &[], Board::Standard);
+    let r = analyze(&img, &[], Config::default());
+    assert!(r.complete(), "{:?}", r.unresolved);
+    assert!(at(&r, BIOS_SOURCE, 0x013).is_some());
+    assert!(at(&r, BIOS_SOURCE, 0x028).is_some());
+    assert!(at(&r, BIOS_SOURCE, 0x02A).is_some());
+}
+
+#[test]
+fn ram_stays_known_while_interrupts_are_off() {
+    let img = Image::new(Some(&irq_counter(0x15)), &[], Board::Standard);
+    let r = analyze(&img, &[], Config::default());
+    assert!(r.complete(), "{:?}", r.unresolved);
+    assert!(at(&r, BIOS_SOURCE, 0x028).is_some());
+    assert!(at(&r, BIOS_SOURCE, 0x02A).is_none());
+}

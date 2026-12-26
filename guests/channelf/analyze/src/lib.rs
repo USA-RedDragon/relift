@@ -32,7 +32,7 @@ use relift_channelf_formats::Board;
 use relift_cpu_f8::{Entry, F8, Options, SyncPolicy, lift_bytes};
 use relift_ir::Flow;
 
-pub use eval::{PortOut, State, step};
+pub use eval::{Handlers, PortOut, SCRATCH_LEN, State, step};
 pub use image::{
     BANK_REGISTER, BIOS_LEN, FIXED_SOURCE, Image, MULTI_BANKS, MULTI_WINDOW, RAM3853, Source,
     io_map,
@@ -175,6 +175,8 @@ struct Walk<'a> {
     vec_hi: BTreeSet<Option<u8>>,
     vec_lo: BTreeSet<Option<u8>>,
     returns_pending: Vec<(u16, u16)>,
+    handlers: Handlers,
+    found: Handlers,
 }
 
 impl Walk<'_> {
@@ -264,7 +266,18 @@ impl Walk<'_> {
             if src != FIXED_SOURCE {
                 self.report.banks.insert(src);
             }
-            let s = step(&l.block, &st, self.img);
+            let s = step(&l.block, &st, self.img, &self.handlers);
+            if st.isr {
+                let lost = s
+                    .next
+                    .iter()
+                    .any(|n| n.is_none() && !matches!(l.block.exit.flow, Flow::Return));
+                if lost {
+                    self.found.scratch.extend(0..SCRATCH_LEN as u8);
+                } else {
+                    self.found.scratch.extend(s.stores.iter().copied());
+                }
+            }
             self.note_outs(loc, &s.outs, st.guess);
             if s.banked && src != FIXED_SOURCE {
                 self.report.switches.insert(loc);
@@ -306,8 +319,29 @@ impl Walk<'_> {
 
 /// Discovers the code of `img` from the reset vector, the cartridge entry
 /// and `extra` roots.
+/// Discovery runs again while the scratchpad the interrupt handlers
+/// store to grows, so every sync point where they may run forgets all of
+/// it.
 #[must_use]
 pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
+    let mut handlers = Handlers::default();
+    loop {
+        let (report, found) = analyze_with(img, extra, cfg, &handlers);
+        let mut next = handlers.clone();
+        next.scratch.extend(found.scratch);
+        if next == handlers || report.truncated {
+            return report;
+        }
+        handlers = next;
+    }
+}
+
+fn analyze_with(
+    img: &Image,
+    extra: &[u16],
+    cfg: Config,
+    handlers: &Handlers,
+) -> (Report, Handlers) {
     let mut w = Walk {
         img,
         opts: options(img.board),
@@ -318,6 +352,8 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
         vec_hi: BTreeSet::new(),
         vec_lo: BTreeSet::new(),
         returns_pending: Vec::new(),
+        handlers: handlers.clone(),
+        found: Handlers::default(),
     };
     for r in [RESET, CART_ENTRY] {
         if img.byte(r, Some(0)).is_some() {
@@ -362,7 +398,11 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
                         src: FIXED_SOURCE,
                         addr: v,
                     };
-                    w.target(from, u64::from(v), &State::unknown());
+                    let st = State {
+                        isr: true,
+                        ..State::unknown()
+                    };
+                    w.target(from, u64::from(v), &st);
                     more = true;
                 }
             }
@@ -371,5 +411,5 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
             break;
         }
     }
-    w.report
+    (w.report, w.found)
 }

@@ -186,3 +186,37 @@ fn one_address_with_different_bytes_in_two_banks_is_two_instructions() {
     assert_eq!(b0, Some(&vec![0x2B]));
     assert_eq!(b1, Some(&vec![0x29, 0x08, 0x08]));
 }
+
+fn irq_counter(enable: u8) -> Vec<u8> {
+    let mut rom = cart(&[
+        0x20, 0x0A, 0x27, 0x0C, 0x20, 0x40, 0x27, 0x0D, enable, 0x70, 0x55, 0x7F, 0xF5, 0x94, 0x03,
+        0x90, 0xFB, 0x90, 0xFF,
+    ]);
+    at(&mut rom, 0x0A40, &[0x45, 0x1F, 0x55, 0x1C]);
+    rom
+}
+
+#[test]
+fn scratchpad_an_interrupt_handler_stores_to_is_not_known_after_a_sync_point() {
+    let r = analyze(
+        &Image::new(None, &irq_counter(0x1B), Board::Ram3853),
+        &[],
+        Config::default(),
+    );
+    assert!(r.complete(), "{:?}", r.unresolved);
+    assert!(r.code.contains_key(&fixed(0x0A42)));
+    assert!(r.code.contains_key(&fixed(0x0811)));
+    assert!(r.code.contains_key(&fixed(0x0813)));
+}
+
+#[test]
+fn scratchpad_stays_known_while_interrupts_are_off() {
+    let r = analyze(
+        &Image::new(None, &irq_counter(0x1A), Board::Ram3853),
+        &[],
+        Config::default(),
+    );
+    assert!(r.complete(), "{:?}", r.unresolved);
+    assert!(r.code.contains_key(&fixed(0x0811)));
+    assert!(!r.code.contains_key(&fixed(0x0813)));
+}

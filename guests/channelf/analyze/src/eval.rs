@@ -2,6 +2,8 @@
 //! the multicart's bank register and IR value is a known constant or
 //! unknown.
 
+use std::collections::BTreeSet;
+
 use relift_cpu_f8::regs;
 use relift_ir::interp::{eval_bin, eval_cmp, eval_un};
 use relift_ir::{BinOp, Block, ExtKind, Next, Op, Width};
@@ -25,6 +27,16 @@ pub struct State {
     /// Whether the path rests on an assumed bank, so its bytes may not be
     /// code.
     pub guess: bool,
+    /// Whether the path runs in an interrupt handler.
+    pub isr: bool,
+}
+
+/// The scratchpad bytes the interrupt handlers may store to, which an
+/// interrupt taken at a sync point may change.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Handlers {
+    /// What the handlers may store to.
+    pub scratch: BTreeSet<u8>,
 }
 
 impl State {
@@ -36,6 +48,7 @@ impl State {
             scratch: [None; SCRATCH_LEN],
             bank: None,
             guess: false,
+            isr: false,
         }
     }
 
@@ -66,6 +79,7 @@ impl State {
             s.bank = None;
         }
         s.guess = self.guess && o.guess;
+        s.isr |= o.isr;
         s
     }
 }
@@ -90,6 +104,8 @@ pub struct Step {
     pub outs: Vec<PortOut>,
     /// Whether the block may write the multicart's bank register.
     pub banked: bool,
+    /// The scratchpad bytes the block may store to.
+    pub stores: BTreeSet<u8>,
 }
 
 fn sext(v: u128, w: Width) -> u128 {
@@ -127,15 +143,18 @@ fn load(st: &State, img: &Image, addr: Option<u128>, w: Width) -> Option<u128> {
     img.byte(a, st.bank).map(u128::from)
 }
 
-/// Runs `block` on `st`.
+/// Runs `block` on `st`. At a sync point where interrupts may be enabled
+/// on a board with a 3853, a handler may run, so the scratchpad bytes
+/// `handlers` say it may store to are forgotten there.
 #[must_use]
-pub fn step(block: &Block, st: &State, img: &Image) -> Step {
+pub fn step(block: &Block, st: &State, img: &Image, handlers: &Handlers) -> Step {
     let mut vals: Vec<Option<u128>> = Vec::with_capacity(block.insts.len());
     let mut writes: Vec<(usize, Option<u128>)> = Vec::new();
     let mut scratch = st.scratch;
     let mut outs = Vec::new();
     let mut bank = st.bank;
     let mut banked = false;
+    let mut stores = BTreeSet::new();
     let multi = img.board == Board::Multi;
     for inst in &block.insts {
         let width = inst.width.unwrap_or(Width::W1);
@@ -191,6 +210,7 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
                     scratch,
                     bank,
                     guess: st.guess,
+                    isr: st.isr,
                 };
                 load(&cur, img, v(*addr), width)
             }
@@ -199,6 +219,7 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
                     Some(a) => {
                         if let Some(n) = scratch_of(a) {
                             scratch[n] = v(*value).map(|x| x as u8);
+                            stores.insert(n as u8);
                         } else if let Some(p) = port_of(a) {
                             outs.push(PortOut {
                                 port: p,
@@ -211,6 +232,7 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
                     }
                     None => {
                         scratch = [None; SCRATCH_LEN];
+                        stores.extend(0..SCRATCH_LEN as u8);
                         if multi {
                             banked = true;
                             bank = None;
@@ -228,6 +250,14 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
     state.bank = bank;
     for (i, x) in writes {
         state.regs[i] = x.map(|x| (x & regs::DECLS[i].width.mask()) as u64);
+    }
+    if matches!(img.board, Board::Ram3853 | Board::Multi)
+        && state.regs[regs::ICB.index()] != Some(0)
+        && block.insts.iter().any(|i| matches!(i.op, Op::Sync))
+    {
+        for n in &handlers.scratch {
+            state.scratch[usize::from(*n)] = None;
+        }
     }
     let next = match block.exit.next {
         Next::Const(t) => vec![Some(t)],
@@ -247,5 +277,6 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
         next,
         outs,
         banked,
+        stores,
     }
 }

@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use relift_cpu_mos6502::{ENTRY, Entry, Options, SyncPolicy, Variant, lift_bytes};
 use relift_ir::Flow;
 
-pub use eval::{RAM_LEN, State, Step, step};
+pub use eval::{Handlers, IN_IRQ, IN_NMI, RAM_LEN, State, Step, step};
 pub use image::{
     BANK, FIXED, FIXED_SOURCE, Image, MAX_BANKS, RAM_SOURCE, SYS, Source, WINDOW, io_map,
 };
@@ -149,6 +149,8 @@ struct Walk<'a> {
     ambient: Option<State>,
     returns_pending: Vec<(u16, Option<u8>)>,
     unknown_return_banks: BTreeSet<Option<u8>>,
+    handlers: Handlers,
+    found: Handlers,
 }
 
 fn real(key: u64) -> u16 {
@@ -266,7 +268,22 @@ impl Walk<'_> {
                     self.report.banks.insert(src);
                 }
             }
-            let s = step(&l.block, &st, self.img);
+            let s = step(&l.block, &st, self.img, &self.handlers);
+            let lost = s.next.iter().any(|n| {
+                n.is_none()
+                    && !(matches!(l.block.exit.flow, Flow::Return) && bytes.first() == Some(&0x40))
+            });
+            let stores = if lost {
+                (0..RAM_LEN as u16).collect()
+            } else {
+                s.stores.clone()
+            };
+            if st.isr & IN_IRQ != 0 {
+                self.found.irq.extend(stores.iter().copied());
+            }
+            if st.isr & IN_NMI != 0 {
+                self.found.nmi.extend(stores.iter().copied());
+            }
             self.note(&s.state);
             let flow = l.block.exit.flow;
             let op = bytes.first().copied().unwrap_or(0);
@@ -321,8 +338,29 @@ impl Walk<'_> {
 
 /// Discovers the code of `img` from the RESET, NMI and IRQ entries and the
 /// `extra` roots (CPU addresses, run with the window's bank not known).
+/// Discovery runs again while the RAM the interrupt handlers store to
+/// grows, so every sync point forgets all of it.
 #[must_use]
 pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
+    let mut handlers = Handlers::default();
+    loop {
+        let (report, found) = analyze_with(img, extra, cfg, &handlers);
+        let mut next = handlers.clone();
+        next.irq.extend(found.irq);
+        next.nmi.extend(found.nmi);
+        if next == handlers || report.truncated {
+            return report;
+        }
+        handlers = next;
+    }
+}
+
+fn analyze_with(
+    img: &Image,
+    extra: &[u16],
+    cfg: Config,
+    handlers: &Handlers,
+) -> (Report, Handlers) {
     let mut w = Walk {
         img,
         opts: options(),
@@ -333,6 +371,8 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
         ambient: None,
         returns_pending: Vec::new(),
         unknown_return_banks: BTreeSet::new(),
+        handlers: handlers.clone(),
+        found: Handlers::default(),
     };
     w.push(Entry::Reset.addr(), State::reset());
     for r in extra {
@@ -353,8 +393,10 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
         let v = w.vector_state();
         if vectors.as_ref() != Some(&v) {
             vectors = Some(v.clone());
-            for e in [Entry::Irq, Entry::Nmi] {
-                w.push(e.addr(), v.clone());
+            for (e, isr) in [(Entry::Irq, IN_IRQ), (Entry::Nmi, IN_NMI)] {
+                let mut v = v.clone();
+                v.isr = isr;
+                w.push(e.addr(), v);
                 more = true;
             }
         }
@@ -378,5 +420,5 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
             break;
         }
     }
-    w.report
+    (w.report, w.found)
 }
