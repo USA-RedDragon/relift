@@ -10,9 +10,11 @@
  * kernel (MIG_BAD_ID), as are host_security and task_access: taskgated serves those on its own port.
  *
  * kext_request takes any port and parses its XML request, as OSKext does for an unprivileged caller: an empty request
- * is KERN_FAILURE; otherwise the reply carries no response and a log array, with the Mac's messages for a request that
- * is not nul-terminated, does not parse, is no dictionary or names no predicate (log level from user_log_flags).
+ * is KERN_FAILURE; otherwise the reply carries a log array, with the Mac's messages for a request that is not
+ * nul-terminated, does not parse, is no dictionary or names no predicate (log level from user_log_flags), and a request
+ * with a predicate gets mig_kext.c's answer and response.
  */
+#include "mig_kexts.h"
 #include "mig_req.h"
 
 #include <stdio.h>
@@ -131,17 +133,24 @@ static uint32_t kext_request(req *q)
         return ret_only(q, KERN_FAILURE);
     }
     const char *msg = NULL;
+    char *resp = NULL;
+    uint32_t rn = 0;
     int32_t op = kext_parse(s, n, &msg);
-    free(s);
+    if (op == KEXT_INVALID_ARGUMENT && !msg)
+        op = mac_kext_answer(s, &resp, &rn, &msg);
     char log[LOG_MAX];
     uint32_t ln = kext_log(log, sizeof log, rd32(q, 52), msg);
-    uint64_t at = fits(q, 80) ? map_out(log, ln) : 0;
+    free(s);
+    bool room = fits(q, 80);
+    uint64_t rat = room ? map_out(resp, rn) : 0;
+    free(resp);
+    uint64_t at = room ? map_out(log, ln) : 0;
     head(q, 80, true);
     wr32(q, HDR, 2);
-    ool_desc(q, 28, 0, 0);
+    ool_desc(q, 28, rat, rat ? rn : 0);
     ool_desc(q, 44, at, ln);
     put_ndr(q->b + 60);
-    wr32(q, 68, 0);
+    wr32(q, 68, rat ? rn : 0);
     wr32(q, 72, at ? ln : 0);
     wr32(q, 76, (uint32_t)op);
     return 80;
