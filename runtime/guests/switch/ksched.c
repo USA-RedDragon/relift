@@ -736,8 +736,10 @@ void hos_sched_leave(void)
     if (!t || hos.sched.free || hos.sched.fixed)
         return;
     hos_lock();
-    if (!t->host_wait_depth++)
+    if (!t->host_wait_depth++) {
         hos_sched_unready(t);
+        rl_place_guest_core_release();
+    }
     hos_unlock();
 }
 

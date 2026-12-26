@@ -859,8 +859,77 @@ bool rl_place_guest_core_set(int core, int ncores, uint64_t *set)
     return true;
 }
 
+#if defined(__APPLE__)
+/** @brief The holder's own QoS class, kept from its raise until a restore succeeds. */
+static _Thread_local struct {
+    bool raised;
+    qos_class_t was;
+    int was_rel;
+} t_qos;
+#endif
+
+#if defined(RL_CHECKS)
+static atomic_int g_qos_fail;
+
+void rl_place_test_fail_qos(int n) { atomic_store(&g_qos_fail, n); }
+
+/** @brief Tests only: whether the next QoS change fails as if the host refused it (one armed failure each). */
+static bool qos_fail_injected(void)
+{
+    int n = atomic_load(&g_qos_fail);
+    while (n > 0)
+        if (atomic_compare_exchange_weak(&g_qos_fail, &n, n - 1))
+            return true;
+    return false;
+}
+#else
+static bool qos_fail_injected(void) { return false; }
+#endif
+
+/**
+ * @brief On Apple hosts, puts the calling thread in the user-interactive QoS class (hold) or back in its own. A raise
+ * that fails leaves the thread unraised with no saved class; a restore that fails keeps it raised with its class saved,
+ * so the next release tries again. Each case is logged once per process.
+ */
+static void holder_qos(bool hold)
+{
+#if defined(__APPLE__)
+    static atomic_int warned;
+    if (t_qos.raised == hold)
+        return;
+    if (hold) {
+        qos_class_t was = QOS_CLASS_UNSPECIFIED;
+        int rel = 0;
+        if (pthread_get_qos_class_np(pthread_self(), &was, &rel) != 0 || qos_fail_injected() ||
+            pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) != 0) {
+            if (!atomic_exchange(&warned, 1))
+                rl_log(RL_LOG_WARN, "place", "the host refused the user-interactive class for a guest core's thread");
+            return;
+        }
+        t_qos.was = was;
+        t_qos.was_rel = rel;
+        t_qos.raised = true;
+        return;
+    }
+    qos_class_t back = t_qos.was == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : t_qos.was;
+    if (qos_fail_injected() || pthread_set_qos_class_self_np(back, t_qos.was_rel) != 0) {
+        if (!atomic_exchange(&warned, 1))
+            rl_log(RL_LOG_WARN, "place", "the host refused to put a guest thread back in its own QoS class");
+        return;
+    }
+    t_qos.raised = false;
+#else
+    (void)hold;
+    (void)qos_fail_injected;
+#endif
+}
+
+void rl_place_guest_core_release(void) { holder_qos(false); }
+
 void rl_place_guest_core(int core, int ncores)
 {
+    if (core >= 0)
+        holder_qos(true);
     if (core == t_core || core < 0)
         return;
     t_core = core;

@@ -135,6 +135,22 @@ int rl_place_core_plan_grouped(const rl_place_core *cores, int n, const uint64_t
  */
 void rl_place_guest_core(int core, int ncores);
 
+/**
+ * @brief The calling guest thread leaves its scheduler to run host code without an emulated core (a host wait).
+ * rl_place_guest_core, which a scheduler calls only for the thread that holds an emulated core, puts that thread in
+ * the user-interactive QoS class on Apple hosts (the render thread's), so higher-QoS host work cannot take a holder's
+ * CPU while it wakes another core. A scheduler that lets one thread run guest code per emulated core therefore has at
+ * most one such thread running per core: the others are parked, waiting for a core. This puts the thread back in the
+ * class it had. Other hosts keep a holder on its core's CPUs instead and do nothing here.
+ */
+void rl_place_guest_core_release(void);
+
+#if defined(RL_CHECKS)
+/** @brief Tests only: the next n QoS changes of rl_place_guest_core and rl_place_guest_core_release fail as if the host
+ * refused them. */
+void rl_place_test_fail_qos(int n);
+#endif
+
 /** @brief The host CPUs of emulated core core in the plan rl_place_guest_core uses; false when the plan falls back. */
 bool rl_place_guest_core_set(int core, int ncores, uint64_t *set);
 

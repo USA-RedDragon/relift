@@ -282,6 +282,33 @@ static uint64_t w_host_wait(rl_ctx *c, uint8_t *mem)
     return RL_OK;
 }
 
+#if defined(__APPLE__)
+#include <pthread/qos.h>
+
+static int qos_now(void)
+{
+    qos_class_t q = QOS_CLASS_UNSPECIFIED;
+    int rel = 0;
+    pthread_get_qos_class_np(pthread_self(), &q, &rel);
+    return (int)q;
+}
+#else
+static int qos_now(void) { return 0; }
+#endif
+
+/** Records its host thread's QoS class holding its core, in a host wait (no core) and back on the core: ok[i..i+2]. */
+static uint64_t w_host_qos(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    int i = idx_of(c);
+    S.ok[i] = qos_now();
+    hos_sched_leave();
+    S.ok[i + 1] = qos_now();
+    hos_sched_return();
+    S.ok[i + 2] = qos_now();
+    return RL_OK;
+}
+
 static uint64_t w_host_sleeps(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
@@ -491,14 +518,14 @@ static uint64_t w_signal_keep(rl_ctx *c, uint8_t *mem)
     return RL_OK;
 }
 
-enum { F_COUNT, F_FLAG, F_WAIT_EVENT, F_PING, F_PONG, F_MIGRATE, F_YIELD, F_FLAG_SLEEP, F_HOST_WAIT, F_LOCK, F_SLEEP_FLAG, F_RET_TWICE, F_NVN_HOLDER, F_NVN_WAITER, F_WAIT_EVENT_TID, F_ROUNDS, F_OVERLAP, F_HOLD, F_NVN_DRAINER, F_FLAG2, F_DEVICE_WAIT, F_HOST_SLEEP, F_SIGNAL_KEEP, F_HOST_MASK, F_STALL_WAKEE, F_STALL_WAKER, F_N };
+enum { F_COUNT, F_FLAG, F_WAIT_EVENT, F_PING, F_PONG, F_MIGRATE, F_YIELD, F_FLAG_SLEEP, F_HOST_WAIT, F_LOCK, F_SLEEP_FLAG, F_RET_TWICE, F_NVN_HOLDER, F_NVN_WAITER, F_WAIT_EVENT_TID, F_ROUNDS, F_OVERLAP, F_HOLD, F_NVN_DRAINER, F_FLAG2, F_DEVICE_WAIT, F_HOST_SLEEP, F_SIGNAL_KEEP, F_HOST_MASK, F_STALL_WAKEE, F_STALL_WAKER, F_HOST_QOS, F_N };
 
 static rl_ctx *setup_guest(rl_ctx *c, uint64_t *heap)
 {
     static rl_fn const fns[F_N] = { w_count,     w_flag, w_wait_event,     w_ping,     w_pong, w_migrate,
                                     w_yield,     w_flag_then_sleep, w_host_wait, w_lock, w_sleep_then_flag, w_ret_twice,
                                     w_nvn_holder, w_nvn_waiter, w_wait_event_tid, w_rounds, w_overlap, w_hold, w_nvn_drainer, w_flag2, w_device_wait, w_host_sleeps,
-                                    w_signal_keep, w_host_mask, w_stall_wakee, w_stall_waker };
+                                    w_signal_keep, w_host_mask, w_stall_wakee, w_stall_waker, w_host_qos };
     uint64_t addrs[F_N];
     for (uint32_t k = 0; k < F_N; k++)
         addrs[k] = t_code(k);
@@ -881,6 +908,22 @@ TEST(a_wake_to_another_core_measures_the_wakers_host_stalls)
     }
     t_note("waker stalls over 0.5 ms: %d of %d signals (longest %d us; load %.1f)", S.ok[0], STALL_ROUNDS, S.overlap, load);
 }
+
+#if defined(__APPLE__)
+TEST(an_emulated_cores_holder_runs_user_interactive_only_while_it_holds_the_core)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    int before = qos_now();
+    uint32_t h = spawn(c, heap, F_HOST_QOS, 0, 44, 1);
+    CHECK_EQ(start(c, h), 0);
+    CHECK_EQ(join(c, heap, h), 0);
+    CHECK_EQ(S.ok[0], (int)QOS_CLASS_USER_INTERACTIVE);
+    CHECK(S.ok[1] != (int)QOS_CLASS_USER_INTERACTIVE);
+    CHECK_EQ(S.ok[2], (int)QOS_CLASS_USER_INTERACTIVE);
+    CHECK_EQ(qos_now(), before);
+}
+#endif
 
 #if defined(RL_DEBUG_STUB)
 TEST(scheduler_trace_names_the_queues_and_migration_decision)

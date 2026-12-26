@@ -9,3 +9,11 @@ bool rl_fault_reports_exec_access(void) { return false; }
 void rl_fault_thread_init(void) {}
 
 void rl_place_guest_thread(void) {}
+
+void rl_place_guest_core(int core, int ncores)
+{
+    (void)core;
+    (void)ncores;
+}
+
+void rl_place_guest_core_release(void) {}

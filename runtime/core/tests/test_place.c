@@ -492,3 +492,96 @@ TEST(place_keeps_each_ab_arm_pure_when_threads_start_mid_arm)
     pthread_join(t, NULL);
 }
 #endif
+
+#if defined(__APPLE__)
+#include <pthread.h>
+#include <pthread/qos.h>
+
+static struct {
+    qos_class_t q[16];
+    int rel[16];
+    int n;
+} g_qos;
+
+static void qos_note(void)
+{
+    qos_class_t q = QOS_CLASS_UNSPECIFIED;
+    int rel = 0;
+    pthread_get_qos_class_np(pthread_self(), &q, &rel);
+    if (g_qos.n < 16) {
+        g_qos.q[g_qos.n] = q;
+        g_qos.rel[g_qos.n++] = rel;
+    }
+}
+
+static void *core_holder_main(void *a)
+{
+    (void)a;
+    pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, -3);
+    qos_note();
+    rl_place_guest_thread();
+    qos_note();
+    for (int r = 0; r < 3; r++) {
+        rl_place_guest_core(r % 3, 3);
+        qos_note();
+        rl_place_guest_core_release();
+        qos_note();
+    }
+    return NULL;
+}
+
+TEST(place_raises_only_an_emulated_cores_holder_to_user_interactive_on_apple)
+{
+    pthread_t t;
+    memset(&g_qos, 0, sizeof g_qos);
+    CHECK(pthread_create(&t, NULL, core_holder_main, NULL) == 0);
+    pthread_join(t, NULL);
+    CHECK_EQ(g_qos.n, 8);
+    CHECK_EQ(g_qos.q[0], QOS_CLASS_UTILITY);
+    CHECK_EQ(g_qos.rel[0], -3);
+    CHECK_EQ(g_qos.q[1], QOS_CLASS_UTILITY);
+    CHECK_EQ(g_qos.rel[1], -3);
+    for (int r = 0; r < 3; r++) {
+        CHECK_EQ(g_qos.q[2 + 2 * r], QOS_CLASS_USER_INTERACTIVE);
+        CHECK_EQ(g_qos.q[3 + 2 * r], QOS_CLASS_UTILITY);
+        CHECK_EQ(g_qos.rel[3 + 2 * r], -3);
+    }
+}
+
+static void *refused_main(void *a)
+{
+    (void)a;
+    pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, -3);
+    rl_place_test_fail_qos(1);
+    rl_place_guest_core(0, 3);
+    qos_note();
+    rl_place_guest_core_release();
+    qos_note();
+    rl_place_guest_core(1, 3);
+    qos_note();
+    rl_place_test_fail_qos(1);
+    rl_place_guest_core_release();
+    qos_note();
+    rl_place_guest_core_release();
+    qos_note();
+    return NULL;
+}
+
+TEST(place_keeps_a_holders_own_class_when_the_host_refuses_a_change_on_apple)
+{
+    pthread_t t;
+    memset(&g_qos, 0, sizeof g_qos);
+    CHECK(pthread_create(&t, NULL, refused_main, NULL) == 0);
+    pthread_join(t, NULL);
+    rl_place_test_fail_qos(0);
+    CHECK_EQ(g_qos.n, 5);
+    CHECK_EQ(g_qos.q[0], QOS_CLASS_UTILITY);
+    CHECK_EQ(g_qos.rel[0], -3);
+    CHECK_EQ(g_qos.q[1], QOS_CLASS_UTILITY);
+    CHECK_EQ(g_qos.rel[1], -3);
+    CHECK_EQ(g_qos.q[2], QOS_CLASS_USER_INTERACTIVE);
+    CHECK_EQ(g_qos.q[3], QOS_CLASS_USER_INTERACTIVE);
+    CHECK_EQ(g_qos.q[4], QOS_CLASS_UTILITY);
+    CHECK_EQ(g_qos.rel[4], -3);
+}
+#endif
