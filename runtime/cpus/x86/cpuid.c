@@ -8,7 +8,7 @@
  */
 #ifdef RL_CPUID_X64
 #include <relift/x64/abi.h>
-#include "x64.h"
+#include "../x64/x64.h"
 #else
 #include <relift/x86/abi.h>
 #endif
