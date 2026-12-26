@@ -20,8 +20,59 @@ enum Src {
 #[derive(Clone, Copy)]
 struct Arg {
     src: Src,
+    select: Subword,
+    sext: bool,
     abs: bool,
     neg: bool,
+}
+
+/// RDNA 1 §§13.3.7–8, tables 85–86. Selection precedes source modifiers.
+#[derive(Clone, Copy)]
+struct Subword {
+    shift: u32,
+    width: u32,
+}
+
+impl Subword {
+    fn new(i: &Inst, sel: u32) -> Res<Self> {
+        let (shift, width) = match sel {
+            0..=3 => (sel * 8, 8),
+            4..=5 => ((sel - 4) * 16, 16),
+            6 => (0, 32),
+            _ => return unsupported(i, "reserved SDWA selector"),
+        };
+        Ok(Self { shift, width })
+    }
+    fn extract(self, t: &mut Tx, value: u32, signed: bool) -> u32 {
+        if self.width == 32 {
+            return value;
+        }
+        let v = t.opk(op::SHIFT_LEFT_LOGICAL, value, 32 - self.width - self.shift);
+        t.opk(
+            if signed {
+                op::SHIFT_RIGHT_ARITHMETIC
+            } else {
+                op::SHIFT_RIGHT_LOGICAL
+            },
+            v,
+            32 - self.width,
+        )
+    }
+    fn store(self, t: &mut Tx, d: u32, lane: u32, value: u32, unused: u32) {
+        if self.width == 32 {
+            t.set_vreg(d, lane, value);
+            return;
+        }
+        let mask = u32::MAX >> (32 - self.width);
+        let part = Self { shift: 0, ..self }.extract(t, value, unused == 1);
+        let mut result = t.opk(op::SHIFT_LEFT_LOGICAL, part, self.shift);
+        if unused == 2 {
+            let old = t.vreg(d, lane);
+            let kept = t.opk(op::BITWISE_AND, old, !(mask << self.shift));
+            result = t.op(op::BITWISE_OR, result, kept);
+        }
+        t.set_vreg(d, lane, result);
+    }
 }
 
 /// What a vector instruction writes besides a VGPR.
@@ -68,6 +119,7 @@ impl Tx {
             Src::Uniform(v) => v,
             Src::Vgpr(n) => self.vreg(n, lane),
         };
+        v = a.select.extract(self, v, a.sext);
         if a.abs {
             v = self.opk(op::BITWISE_AND, v, 0x7fff_ffff);
         }
@@ -636,6 +688,7 @@ impl Tx {
         let name = i.name();
         let enc = i.encoding().name;
         let vop3 = enc.contains("VOP3");
+        let sdwa = enc.contains("SDWA");
         let get = |f: &str| i.field(f).unwrap_or(0);
         let (abs, neg) = (get("ABS"), get("NEG"));
         if vop3 && get("OP_SEL") != 0 {
@@ -645,6 +698,13 @@ impl Tx {
             return unsupported(i, "OMOD");
         }
         let is_cmp = name.starts_with("V_CMP");
+        let destination = sdwa && !is_cmp;
+        let bits = i.raw[1];
+        let unused = if destination { (bits >> 11) & 3 } else { 0 };
+        let dst = Subword::new(i, if destination { (bits >> 8) & 7 } else { 6 })?;
+        if destination && (unused == 3 || bits & 0xe000 != 0) {
+            return unsupported(i, "reserved SDWA destination or CLAMP/OMOD");
+        }
         if vop3 && get("CLAMP") != 0 && !is_cmp {
             return unsupported(i, "CLAMP");
         }
@@ -668,7 +728,15 @@ impl Tx {
                 mask_src = Some(code);
                 continue;
             }
+            let controls = if sdwa {
+                let shift = if f == "VSRC0" { 16 } else { 24 };
+                (bits >> shift) & 255
+            } else {
+                6
+            };
             let src = match f {
+                _ if sdwa && controls & 128 == 0 => Src::Vgpr(code),
+                _ if sdwa => Src::Uniform(self.scode32(i, code)?),
                 "LITERAL" => Src::Uniform(self.cu(code)),
                 "VSRC1" => Src::Vgpr(code),
                 _ => self.vsrc(i, code)?,
@@ -680,6 +748,7 @@ impl Tx {
                 _ => None,
             };
             let (a, n) = match k {
+                _ if sdwa => (controls & 32 != 0, controls & 16 != 0),
                 Some(k) if vop3 => (abs >> k & 1 == 1, neg >> k & 1 == 1),
                 _ => (false, false),
             };
@@ -689,6 +758,8 @@ impl Tx {
             }
             args.push(Arg {
                 src,
+                select: Subword::new(i, controls & 7)?,
+                sext: controls & 8 != 0,
                 abs: a,
                 neg: n,
             });
@@ -716,6 +787,8 @@ impl Tx {
             }
             Out::Mask(if name.starts_with("V_CMPX") {
                 EXEC_LO
+            } else if sdwa && get("SD") != 0 {
+                self.vfield(i, "SDST")?
             } else if vop3 {
                 self.vfield(i, "VDST")?
             } else {
@@ -744,7 +817,7 @@ impl Tx {
                         zero
                     };
                     let r = t.vvalue(i, &x, lane, d, mask)?;
-                    t.set_vreg(vdst, lane, r);
+                    dst.store(t, vdst, lane, r, unused);
                     None
                 }
                 Out::Mask(_) => {
@@ -762,7 +835,7 @@ impl Tx {
                     let s = t.op(op::SHIFT_RIGHT_LOGICAL, mask, lane);
                     let cin = t.opk(op::BITWISE_AND, s, 1);
                     let (r, c) = t.vcarry(i, &x, cin)?;
-                    t.set_vreg(vdst, lane, r);
+                    dst.store(t, vdst, lane, r, unused);
                     Some(c)
                 }
             };

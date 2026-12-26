@@ -769,6 +769,10 @@ impl Tx {
             | "ENC_VOP3"
             | "VOP3_INST_LITERAL"
             | "VOP3_SDST_ENC"
+            | "VOP1_VOP_SDWA"
+            | "VOP2_VOP_SDWA"
+            | "VOPC_VOP_SDWA_SDST_ENC"
+            | "VOP2_VOP_SDWA_SDST_ENC"
             | "VOP3_SDST_ENC_INST_LITERAL" => self.valu(i),
             "ENC_MUBUF" | "ENC_FLAT_GLBL" => self.vmem(i),
             "ENC_SMEM" => self.smem(i),

@@ -10,6 +10,7 @@ mod graphics;
 mod image;
 mod ps5;
 mod salu;
+mod sdwa;
 mod smem;
 mod valu;
 mod vmem;
