@@ -100,6 +100,34 @@ bool rl_orbis_pm4_set_base(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     return true;
 }
 
+/** @brief AMD cikd.h and nvd.h (Linux v6.12, MIT): both ME packets
+ * put DST_SEL in 11:8, WR_ONE_ADDR in 16 and WR_CONFIRM in 20. All
+ * writes here complete before the next packet, including unconfirmed
+ * writes. A fixed destination receives each data word in order. */
+bool rl_orbis_pm4_write_data(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_t allowed)
+{
+    if (k->count < 4)
+        return rl_orbis_pm4_fail(p, k, "WRITE_DATA with no payload");
+    uint32_t control = k->body[0];
+    unsigned dst = (control >> 8) & 15;
+    if (k->predicate || (control & ~allowed))
+        return rl_orbis_pm4_fail(p, k, "unsupported WRITE_DATA control %#" PRIx32 " (predicate %u)", control, (unsigned)k->predicate);
+    if (dst != 1 && dst != 2 && dst != 5)
+        return rl_orbis_pm4_fail(p, k, "WRITE_DATA to destination %u", dst);
+    uint64_t addr = ((uint64_t)k->body[2] << 32) | k->body[1];
+    if (addr & 3)
+        return rl_orbis_pm4_fail(p, k, "WRITE_DATA unaligned address %#" PRIx64, addr);
+    bool fixed = (control & (1u << 16)) != 0;
+    size_t bytes = fixed ? 4 : (k->count - 3) * 4;
+    if (addr > UINT64_MAX - (bytes - 1))
+        return rl_orbis_pm4_fail(p, k, "WRITE_DATA address overflow at %#" PRIx64, addr);
+    for (uint32_t i = 3; i < k->count; i += bytes / 4) {
+        if (!p->write(addr, k->body + i, bytes))
+            return rl_orbis_pm4_fail(p, k, "WRITE_DATA writes %zu bytes at %#" PRIx64 ", which is not mapped", bytes, addr);
+    }
+    return true;
+}
+
 static const char *const g_space[RL_PM4_SPACES] = { "config", "SH", "context", "uconfig" };
 
 static bool set_reg(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_space s)

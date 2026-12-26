@@ -72,6 +72,12 @@ static bool acquire_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     return true;
 }
 
+/** @brief Navi ME: both cache policy bits are defined (AMD PAL PM4_ME_WRITE_DATA). */
+static bool write_data(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    return rl_orbis_pm4_write_data(p, k, (15u << 8) | (1u << 16) | (1u << 20) | (3u << 25));
+}
+
 const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
     .name = "gfx10.3",
     .ranges = {
@@ -86,6 +92,7 @@ const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
         [RL_PM4_DISPATCH_INDIRECT] = rl_orbis_pm4_dispatch_indirect,
         [RL_PM4_DRAW_INDEX_2] = rl_orbis_pm4_draw_index_2,
         [RL_PM4_DRAW_INDEX_AUTO] = rl_orbis_pm4_draw_index_auto,
+        [RL_PM4_WRITE_DATA] = write_data,
         [RL_PM4_INDIRECT_BUFFER] = rl_orbis_pm4_indirect_buffer,
         [RELEASE_MEM] = release_mem,
         [ACQUIRE_MEM] = acquire_mem,

@@ -35,6 +35,7 @@ enum {
     RL_PM4_DISPATCH_INDIRECT = 0x16,
     RL_PM4_DRAW_INDEX_2 = 0x27,
     RL_PM4_DRAW_INDEX_AUTO = 0x2D,
+    RL_PM4_WRITE_DATA = 0x37,
     RL_PM4_INDIRECT_BUFFER = 0x3F,
     RL_PM4_SET_CONFIG_REG = 0x68,
     RL_PM4_SET_CONTEXT_REG = 0x69,
@@ -167,6 +168,9 @@ bool rl_orbis_pm4_fail(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const char
 uint32_t rl_orbis_pm4_reg(const rl_orbis_pm4 *p, uint32_t reg);
 /** @brief Writes n registers from reg in space s; false outside the space's range. */
 bool rl_orbis_pm4_set(rl_orbis_pm4 *p, rl_orbis_pm4_space s, uint32_t reg, const uint32_t *v, uint32_t n);
+
+/** @brief Synchronous memory destinations of WRITE_DATA after profile-specific control validation. */
+bool rl_orbis_pm4_write_data(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_t allowed);
 
 /** @brief The shared handlers a profile lists. */
 rl_orbis_pm4_handler rl_orbis_pm4_nop, rl_orbis_pm4_set_base, rl_orbis_pm4_set_config_reg, rl_orbis_pm4_set_sh_reg,
