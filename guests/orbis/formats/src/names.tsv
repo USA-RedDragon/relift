@@ -4523,7 +4523,12 @@ sceUserServiceGetInitialUser	relift
 sceUserServiceGetLoginUserIdList	relift
 sceUserServiceInitialize	relift
 sceUserServiceTerminate	relift
+sceVideoOutAddFlipEvent	relift
 sceVideoOutClose	relift
+sceVideoOutDeleteFlipEvent	relift
+sceVideoOutGetEventCount	relift
+sceVideoOutGetEventData	relift
+sceVideoOutGetEventId	relift
 sceVideoOutGetFlipStatus	relift
 sceVideoOutOpen	relift
 sceVideoOutRegisterBuffers2	relift

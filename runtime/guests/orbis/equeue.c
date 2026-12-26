@@ -15,6 +15,7 @@ typedef struct equeue_event {
     int64_t data;
     uint32_t fflags;
     int16_t filter;
+    uint16_t flags;
     bool ready;
     struct equeue_event *next, *ready_next;
 } equeue_event;
@@ -90,6 +91,11 @@ void rl_orbis_equeue_reset(void)
 
 int rl_orbis_equeue_register(uint64_t queue, int16_t filter, uint64_t ident, uint64_t userdata)
 {
+    return rl_orbis_equeue_register_flags(queue, filter, ident, 0, userdata);
+}
+
+int rl_orbis_equeue_register_flags(uint64_t queue, int16_t filter, uint64_t ident, uint16_t flags, uint64_t userdata)
+{
     int error = RL_ORBIS_EBADF;
     rl_mutex_lock(&g_lock);
     equeue *q = *queue_link(queue);
@@ -100,6 +106,7 @@ int rl_orbis_equeue_register(uint64_t queue, int16_t filter, uint64_t ident, uin
         if (*slot) {
             (*slot)->ident = ident;
             (*slot)->filter = filter;
+            (*slot)->flags = flags;
             (*slot)->userdata = userdata;
             error = 0;
         } else {
@@ -224,7 +231,7 @@ static int copy_ready(equeue *q, uint64_t addr, unsigned limit, uint64_t out)
         uint8_t record[EQUEUE_EVENT_SIZE];
         rl_st64(record, 0, e->ident);
         rl_st16(record, 8, (uint16_t)e->filter);
-        rl_st16(record, 10, 0);
+        rl_st16(record, 10, e->flags);
         rl_st32(record, 12, e->fflags);
         rl_st64(record, 16, (uint64_t)e->data);
         rl_st64(record, 24, e->userdata);

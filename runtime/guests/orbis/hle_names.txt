@@ -1,6 +1,11 @@
 sceAgcDriverSubmitDcb
 sceKernelUsleep
+sceVideoOutAddFlipEvent
 sceVideoOutClose
+sceVideoOutDeleteFlipEvent
+sceVideoOutGetEventCount
+sceVideoOutGetEventData
+sceVideoOutGetEventId
 sceVideoOutGetFlipStatus
 sceVideoOutOpen
 sceVideoOutRegisterBuffers2

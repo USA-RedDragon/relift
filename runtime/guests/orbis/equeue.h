@@ -6,6 +6,8 @@
 
 /** @brief Adds or updates a producer registration; returns a guest BSD errno or zero. */
 int rl_orbis_equeue_register(uint64_t queue, int16_t filter, uint64_t ident, uint64_t userdata);
+/** @brief Adds a producer registration with explicitly delivered guest event flags. */
+int rl_orbis_equeue_register_flags(uint64_t queue, int16_t filter, uint64_t ident, uint16_t flags, uint64_t userdata);
 /** @brief Removes a registration and any pending event; returns a guest BSD errno or zero. */
 int rl_orbis_equeue_unregister(uint64_t queue, int16_t filter, uint64_t ident);
 /** @brief Queues the latest payload for a registration; false if the queue or registration is gone. */

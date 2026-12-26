@@ -1,3 +1,4 @@
+#include "equeue.h"
 #include "hle_handlers.h"
 #include "orbis_int.h"
 #include "videoout.h"
@@ -16,6 +17,13 @@
 
 enum { PRIMARY_HANDLE = 1, SYSTEM_USER = 0xff, ATTR_BYTES = 80, DESC_BYTES = 32, MAX_BUFFERS = 16, MAX_FLIPS = 16 };
 enum { TILE_WIDTH = 512, TILE_HEIGHT = 128, TILE_WORDS = TILE_WIDTH * TILE_HEIGHT };
+enum { VIDEO_FILTER = -13, FLIP_EVENT = 6, FLAG_CLEAR = 0x20, EVENT_BYTES = 32 };
+#define FLIP_IDENT ((uint64_t)FLIP_EVENT << 48 | (uint64_t)PRIMARY_HANDLE << 40)
+
+typedef struct video_subscription {
+    uint64_t queue;
+    struct video_subscription *next;
+} video_subscription;
 
 typedef struct video_buffer {
     uint64_t addr;
@@ -29,6 +37,8 @@ typedef struct video_flip {
 } video_flip;
 
 static pthread_mutex_t port_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t subscription_lock = PTHREAD_MUTEX_INITIALIZER;
+static video_subscription *subscriptions;
 static pthread_cond_t port_change = PTHREAD_COND_INITIALIZER;
 static struct {
     pthread_t worker;
@@ -65,6 +75,51 @@ static void stack_pair(const rl_orbis_call *k, uint64_t pair[2], const char *nam
 }
 
 static bool active_handle(uint64_t handle) { return port.open && (uint32_t)handle == PRIMARY_HANDLE; }
+
+static void remove_subscription(video_subscription **slot)
+{
+    video_subscription *entry = *slot;
+    *slot = entry->next;
+    free(entry);
+}
+
+static video_subscription **find_subscription(uint64_t queue)
+{
+    video_subscription **slot = &subscriptions;
+    while (*slot && (*slot)->queue != queue)
+        slot = &(*slot)->next;
+    return slot;
+}
+
+static void clear_subscriptions(void)
+{
+    while (subscriptions) {
+        rl_orbis_equeue_unregister(subscriptions->queue, VIDEO_FILTER, FLIP_IDENT);
+        remove_subscription(&subscriptions);
+    }
+}
+
+static void notify_flip(uint64_t generation, uint64_t marker)
+{
+    pthread_mutex_lock(&subscription_lock);
+    pthread_mutex_lock(&port_lock);
+    bool live = port.open && port.generation == generation;
+    pthread_mutex_unlock(&port_lock);
+    if (!live) {
+        pthread_mutex_unlock(&subscription_lock);
+        return;
+    }
+    uint64_t packed = (marker << 16) | UINT64_C(0x1000);
+    int64_t data;
+    memcpy(&data, &packed, sizeof data);
+    for (video_subscription **slot = &subscriptions; *slot;) {
+        if (rl_orbis_equeue_trigger((*slot)->queue, VIDEO_FILTER, FLIP_IDENT, 0, data))
+            slot = &(*slot)->next;
+        else
+            remove_subscription(slot);
+    }
+    pthread_mutex_unlock(&subscription_lock);
+}
 
 static uint32_t tiled_word(uint32_t x, uint32_t y, uint32_t width)
 {
@@ -153,6 +208,7 @@ static void *video_clock(void *unused)
         if (!request_window_close(win) && pending)
             present_buffer(&buffer, title, &win);
         pthread_mutex_lock(&port_lock);
+        bool notify = false;
         if (port.open && port.generation == generation) {
             port.vblank = next;
             if (pending) {
@@ -161,8 +217,14 @@ static void *video_clock(void *unused)
                 port.marker = flip.marker;
                 port.current_index = flip.index;
                 ++port.count;
+                notify = true;
             }
             pthread_cond_broadcast(&port_change);
+        }
+        if (notify) {
+            pthread_mutex_unlock(&port_lock);
+            notify_flip(generation, flip.marker);
+            pthread_mutex_lock(&port_lock);
         }
     }
     pthread_mutex_unlock(&port_lock);
@@ -179,11 +241,14 @@ void rl_orbis_videoout_title(const char *title)
 
 void rl_orbis_videoout_reset(void)
 {
+    pthread_mutex_lock(&subscription_lock);
     pthread_mutex_lock(&port_lock);
     port.open = false;
     port.shutdown = true;
     pthread_cond_broadcast(&port_change);
     pthread_mutex_unlock(&port_lock);
+    clear_subscriptions();
+    pthread_mutex_unlock(&subscription_lock);
     if (port.started)
         pthread_join(port.worker, NULL);
     pthread_mutex_lock(&port_lock);
@@ -223,14 +288,18 @@ uint64_t h_sceVideoOutOpen(rl_orbis_call *k)
 
 uint64_t h_sceVideoOutClose(rl_orbis_call *k)
 {
+    pthread_mutex_lock(&subscription_lock);
     pthread_mutex_lock(&port_lock);
     if (!active_handle(k->a[0])) {
         pthread_mutex_unlock(&port_lock);
+        pthread_mutex_unlock(&subscription_lock);
         rl_orbis_stop("orbis-videoout", "sceVideoOutClose: invalid handle %#x", (uint32_t)k->a[0]);
     }
     port.open = false;
     pthread_cond_broadcast(&port_change);
     pthread_mutex_unlock(&port_lock);
+    clear_subscriptions();
+    pthread_mutex_unlock(&subscription_lock);
     return 0;
 }
 
@@ -341,5 +410,108 @@ uint64_t h_sceVideoOutWaitVblank(rl_orbis_call *k)
     pthread_mutex_unlock(&port_lock);
     if (!open)
         rl_orbis_stop("orbis-videoout", "sceVideoOutWaitVblank: port is closed");
+    return 0;
+}
+
+uint64_t h_sceVideoOutAddFlipEvent(rl_orbis_call *k)
+{
+    uint64_t queue = k->a[0];
+    pthread_mutex_lock(&subscription_lock);
+    pthread_mutex_lock(&port_lock);
+    bool live = active_handle(k->a[1]);
+    pthread_mutex_unlock(&port_lock);
+    if (!live) {
+        pthread_mutex_unlock(&subscription_lock);
+        return 0x8029000bu;
+    }
+    video_subscription **slot = find_subscription(queue);
+    video_subscription *fresh = *slot ? NULL : calloc(1, sizeof *fresh);
+    if (!*slot && !fresh) {
+        pthread_mutex_unlock(&subscription_lock);
+        rl_orbis_stop("orbis-videoout", "sceVideoOutAddFlipEvent: cannot allocate subscription");
+    }
+    int error = rl_orbis_equeue_register_flags(queue, VIDEO_FILTER, FLIP_IDENT, FLAG_CLEAR, k->a[2]);
+    if (error) {
+        free(fresh);
+        pthread_mutex_unlock(&subscription_lock);
+        rl_orbis_stop("orbis-videoout", "sceVideoOutAddFlipEvent: kernel queue error %d", error);
+    }
+    if (fresh) {
+        fresh->queue = queue;
+        *slot = fresh;
+    }
+    pthread_mutex_unlock(&subscription_lock);
+    return 0;
+}
+
+uint64_t h_sceVideoOutDeleteFlipEvent(rl_orbis_call *k)
+{
+    uint64_t queue = k->a[0];
+    pthread_mutex_lock(&subscription_lock);
+    pthread_mutex_lock(&port_lock);
+    bool live = active_handle(k->a[1]);
+    pthread_mutex_unlock(&port_lock);
+    if (!live) {
+        pthread_mutex_unlock(&subscription_lock);
+        return 0x8029000bu;
+    }
+    int error = rl_orbis_equeue_unregister(queue, VIDEO_FILTER, FLIP_IDENT);
+    video_subscription **slot = find_subscription(queue);
+    if (*slot)
+        remove_subscription(slot);
+    pthread_mutex_unlock(&subscription_lock);
+    if (error)
+        rl_orbis_stop("orbis-videoout", "sceVideoOutDeleteFlipEvent: kernel queue error %d", error);
+    return 0;
+}
+
+static uint16_t get16(const uint8_t *p)
+{
+    uint16_t value;
+    memcpy(&value, p, sizeof value);
+    return value;
+}
+
+static void read_event(uint64_t addr, uint8_t event[EVENT_BYTES], const char *name)
+{
+    if (!addr || !rl_orbis_guest_accessible(addr, EVENT_BYTES, RL_VM_R) || !rl_orbis_read(addr, event, EVENT_BYTES))
+        rl_orbis_stop("orbis-videoout", "%s: unreadable event record", name);
+}
+
+uint64_t h_sceVideoOutGetEventId(rl_orbis_call *k)
+{
+    if (!k->a[0])
+        return 0x80290002u;
+    uint8_t event[EVENT_BYTES];
+    read_event(k->a[0], event, "sceVideoOutGetEventId");
+    if (get16(event + 8) != (uint16_t)VIDEO_FILTER)
+        return 0x8029000du;
+    if (get64(event) >> 48 != FLIP_EVENT)
+        rl_orbis_stop("orbis-videoout", "sceVideoOutGetEventId: unsupported event identifier");
+    return 0;
+}
+
+uint64_t h_sceVideoOutGetEventCount(rl_orbis_call *k)
+{
+    uint8_t event[EVENT_BYTES];
+    read_event(k->a[0], event, "sceVideoOutGetEventCount");
+    return (get64(event + 16) >> 12) & 15;
+}
+
+uint64_t h_sceVideoOutGetEventData(rl_orbis_call *k)
+{
+    if (!k->a[0] || !k->a[1])
+        return 0x80290002u;
+    uint8_t event[EVENT_BYTES];
+    read_event(k->a[0], event, "sceVideoOutGetEventData");
+    if (get16(event + 8) != (uint16_t)VIDEO_FILTER)
+        return 0x8029000du;
+    uint64_t data = get64(event + 16) >> 16;
+    if ((get64(event) >> 48) == FLIP_EVENT && (data & (UINT64_C(1) << 47)))
+        data |= UINT64_C(0xffff000000000000);
+    uint8_t out[8];
+    set64(out, data);
+    if (!rl_orbis_guest_accessible(k->a[1], sizeof out, RL_VM_W) || !rl_orbis_write(k->a[1], out, sizeof out))
+        rl_orbis_stop("orbis-videoout", "sceVideoOutGetEventData: unwritable result");
     return 0;
 }

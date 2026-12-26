@@ -14,7 +14,12 @@ sceUserServiceGetInitialUser	libSceUserService	ps5
 sceUserServiceGetLoginUserIdList	libSceUserService	ps5
 sceUserServiceInitialize	libSceUserService	ps5
 sceUserServiceTerminate	libSceUserService	ps5
+sceVideoOutAddFlipEvent	libSceVideoOut	ps5
 sceVideoOutClose	libSceVideoOut	ps5
+sceVideoOutDeleteFlipEvent	libSceVideoOut	ps5
+sceVideoOutGetEventCount	libSceVideoOut	ps5
+sceVideoOutGetEventData	libSceVideoOut	ps5
+sceVideoOutGetEventId	libSceVideoOut	ps5
 sceVideoOutGetFlipStatus	libSceVideoOut	ps5
 sceVideoOutOpen	libSceVideoOut	ps5
 scePadInit	libScePad	ps5
