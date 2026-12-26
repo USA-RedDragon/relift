@@ -52,3 +52,8 @@ sceKernelOpen	libkernel	ps5
 sceKernelPread	libkernel	ps5
 sceKernelRead	libkernel	ps5
 sceKernelStat	libkernel	ps5
+sceKernelAllocateDirectMemory	libkernel	ps5
+sceKernelAllocateMainDirectMemory	libkernel	ps5
+sceKernelGetDirectMemorySize	libkernel	ps5
+sceKernelMapDirectMemory	libkernel	ps5
+sceKernelReleaseDirectMemory	libkernel	ps5

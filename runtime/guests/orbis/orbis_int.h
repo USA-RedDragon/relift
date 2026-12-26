@@ -142,6 +142,10 @@ void rl_orbis_flex_names_reset(void);
 
 enum { RL_ORBIS_VQUERY_SIZE = 72, RL_ORBIS_FLEX_NAME_SIZE = 32 };
 int rl_orbis_flex_map(uint64_t out, uint64_t len, uint32_t prot, bool fixed, bool no_overwrite, const char *name);
+int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t align, uint64_t out);
+int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, bool fixed, uint64_t offset, uint64_t align);
+int rl_orbis_direct_release(uint64_t offset, uint64_t size);
+void rl_orbis_direct_reset(void);
 int rl_orbis_flex_protect(uint64_t addr, uint64_t len, uint32_t prot);
 int rl_orbis_flex_vquery(uint64_t addr, uint64_t out);
 int rl_orbis_flex_query_protection(uint64_t addr, uint64_t start, uint64_t end, uint64_t prot);

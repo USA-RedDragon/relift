@@ -58,7 +58,12 @@ uint64_t h_sceKernelMprotect(rl_orbis_call *k)
 
 uint64_t h_sceKernelMunmap(rl_orbis_call *k)
 {
-    return rl_orbis_sce_error(rl_orbis_munmap(k->a[0], k->a[1]));
+    int rc = rl_orbis_munmap(k->a[0], k->a[1]);
+    if (rc == RL_ORBIS_EOPNOTSUPP)
+        rl_orbis_stop("orbis-memory", "sceKernelMunmap: unsupported partial direct view unmap");
+    if (rc == RL_ORBIS_EIO)
+        rl_orbis_stop("orbis-memory", "sceKernelMunmap: could not discard the direct view");
+    return rl_orbis_sce_error(rc);
 }
 
 uint64_t h_sceKernelQueryMemoryProtection(rl_orbis_call *k)

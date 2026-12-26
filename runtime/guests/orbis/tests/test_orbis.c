@@ -84,6 +84,8 @@ static const char *const g_imports[] = {
     "sceKernelSignalSema", "sceKernelWaitEqueue", "sceKernelWaitEventFlag",
     "sceKernelWaitSema",
     "sceKernelMapFlexibleMemory", "sceKernelMapNamedFlexibleMemory", "sceKernelMprotect",
+    "sceKernelAllocateDirectMemory", "sceKernelAllocateMainDirectMemory", "sceKernelGetDirectMemorySize",
+    "sceKernelMapDirectMemory", "sceKernelReleaseDirectMemory",
     "sceKernelMunmap", "sceKernelQueryMemoryProtection", "sceKernelVirtualQuery",
     "scePthreadAttrGet", "scePthreadAttrGetstackaddr", "scePthreadAttrGetdetachstate",
     "scePthreadAttrGetaffinity", "scePthreadAttrGetinheritsched", "scePthreadAttrGetschedpolicy",
@@ -2573,6 +2575,76 @@ TEST(orbis_sce_named_flexible_memory_keeps_names_on_surviving_ranges)
     CHECK(!memcmp(got, "anon:", 5));
     CHECK_EQ(H2("sceKernelMunmap", middle, page), 0);
 }
+
+TEST(orbis_sce_direct_views_share_backing_across_unmap)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t io = scratch(), first = io + 8, second = io + 16;
+    const uint64_t page = RL_ORBIS_PAGE, align = 4 * page;
+    const uint64_t lo = 3 * align, hi = 5 * align;
+    CHECK_EQ(H6("sceKernelAllocateDirectMemory", lo, hi, 2 * page, align, 12, io), 0);
+    uint64_t offset = rl_orbis_ld64(io);
+    CHECK(offset >= lo && offset + 2 * page <= hi && offset % align == 0);
+    CHECK_EQ(H6("sceKernelMapDirectMemory", first, 2 * page, 3, 0, offset, align), 0);
+    CHECK_EQ(H6("sceKernelMapDirectMemory", second, 2 * page, 3, 0, offset, align), 0);
+    uint64_t a = rl_orbis_ld64(first), b = rl_orbis_ld64(second);
+    CHECK(a && b && a != b);
+    CHECK_EQ(rl_orbis_ld64(b + page), 0);
+    const uint64_t marker = UINT64_C(0x0123456789abcdef);
+    CHECK(rl_orbis_write(a + page, &marker, sizeof marker));
+    CHECK_EQ(rl_orbis_ld64(b + page), marker);
+    CHECK_EQ(H2("sceKernelMunmap", a, 2 * page), 0);
+    CHECK_EQ(H2("sceKernelMunmap", b, 2 * page), 0);
+    CHECK_EQ(H6("sceKernelMapDirectMemory", first, 2 * page, 3, 0, offset, align), 0);
+    a = rl_orbis_ld64(first);
+    CHECK_EQ(rl_orbis_ld64(a + page), marker);
+    CHECK_EQ(H2("sceKernelMunmap", a, 2 * page), 0);
+    CHECK_EQ(H2("sceKernelReleaseDirectMemory", offset, 2 * page), 0);
+}
+
+#ifndef _WIN32
+static int unsupported_direct_call(void *arg)
+{
+    int which = *(const int *)arg;
+    g_c = boot(NULL);
+    if (!g_c)
+        return 0;
+    uint64_t io = scratch(), map = io + 8, page = RL_ORBIS_PAGE;
+    if (which == 0)
+        H6("sceKernelAllocateDirectMemory", 0, 8 * page, 2 * page, page, 1, io);
+    if (which == 4)
+        H0("sceKernelGetDirectMemorySize");
+    if (which == 5)
+        H3("sceKernelAllocateMainDirectMemory", page, page, 12);
+    if (H6("sceKernelAllocateDirectMemory", 0, 8 * page, 2 * page, page, 12, io))
+        return 0;
+    uint64_t offset = rl_orbis_ld64(io);
+    if (which == 1)
+        H2("sceKernelReleaseDirectMemory", offset, page);
+    if (H6("sceKernelMapDirectMemory", map, 2 * page, 3, 0, offset, page))
+        return 0;
+    if (which == 2)
+        H2("sceKernelReleaseDirectMemory", offset, 2 * page);
+    if (which == 3)
+        H6("sceKernelMapDirectMemory", map, 2 * page, 3, 0x10, offset, page);
+    return 0;
+}
+
+TEST(orbis_sce_direct_rejects_unverified_pool_operations)
+{
+    const char *const names[] = { "sceKernelAllocateDirectMemory", "sceKernelReleaseDirectMemory",
+        "sceKernelReleaseDirectMemory", "sceKernelMapDirectMemory", "sceKernelGetDirectMemorySize",
+        "sceKernelAllocateMainDirectMemory" };
+    for (int i = 0; i < (int)(sizeof names / sizeof names[0]); i++) {
+        char out[4096];
+        int status = in_child(unsupported_direct_call, &i, out, sizeof out);
+        CHECK(status > 0 && status < 1000);
+        CHECK(strstr(out, "orbis-memory") != NULL);
+        CHECK(strstr(out, names[i]) != NULL);
+    }
+}
+#endif
 
 TEST(orbis_sce_flexible_fixed_overwrite_preserves_neighbors)
 {

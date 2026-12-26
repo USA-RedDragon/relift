@@ -43,6 +43,23 @@ typedef struct flex_name {
 
 static flex_name *g_flex_names;
 
+typedef struct direct_alloc direct_alloc;
+typedef struct direct_view {
+    struct direct_view *next;
+    direct_alloc *alloc;
+    uint64_t addr, size;
+} direct_view;
+
+struct direct_alloc {
+    direct_alloc *next;
+    uint64_t offset, size;
+    rl_shm backing;
+};
+
+static direct_alloc *g_direct_allocs;
+static direct_view *g_direct_views;
+enum { DIRECT_TAG = 8 };
+
 enum { KERNEL_LO = 0x40000000ull, KERNEL_HI = 0x50000000ull, MMAP_LO = 0x100000000ull };
 enum { FLEX_TAG = 7, FLEX_TAG_SHIFT = 8, FLEX_TAG_MASK = (1 << FLEX_TAG_SHIFT) - 1 };
 
@@ -375,6 +392,24 @@ static void flex_names_prune(uint64_t addr, uint64_t end)
     }
 }
 
+static int unmap_direct(uint64_t addr, uint64_t size, bool *found)
+{
+    for (direct_view **p = &g_direct_views; *p; p = &(*p)->next) {
+        direct_view *v = *p;
+        if (addr >= v->addr + v->size || v->addr >= addr + size)
+            continue;
+        *found = true;
+        if (addr != v->addr || size != v->size)
+            return RL_ORBIS_EOPNOTSUPP;
+        if (rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, RL_VM_DISCARD))
+            return RL_ORBIS_EIO;
+        *p = v->next;
+        free(v);
+        return 0;
+    }
+    return 0;
+}
+
 int rl_orbis_munmap(uint64_t addr, uint64_t len)
 {
     if (addr % RL_ORBIS_PAGE || len == 0)
@@ -383,7 +418,12 @@ int rl_orbis_munmap(uint64_t addr, uint64_t len)
     if (size < len || addr < g_mmap_lo || addr > g_mmap_hi || size > g_mmap_hi - addr)
         return RL_ORBIS_EINVAL;
     pthread_mutex_lock(&g_lock);
-    int rc = 0;
+    bool direct = false;
+    int rc = unmap_direct(addr, size, &direct);
+    if (direct) {
+        pthread_mutex_unlock(&g_lock);
+        return rc;
+    }
     if (!replaceable(addr, size, true))
         rc = RL_ORBIS_EINVAL;
     else if (rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, RL_VM_DISCARD) != 0)
@@ -406,6 +446,141 @@ int rl_orbis_madvise(uint64_t addr, uint64_t len, int advice)
 static bool user_access(uint64_t addr, size_t size, uint32_t perm)
 {
     return addr && rl_orbis_guest_accessible(addr, size, perm);
+}
+
+static bool direct_align(uint64_t align)
+{
+    return align >= RL_ORBIS_PAGE && align <= (UINT64_C(1) << 40) && (align & (align - 1)) == 0;
+}
+
+int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t align, uint64_t out)
+{
+    if (!size || size % RL_ORBIS_PAGE || !direct_align(align) || lo >= hi || hi > INT64_MAX)
+        return RL_ORBIS_EINVAL;
+    if (!user_access(out, sizeof(uint64_t), RL_VM_W))
+        return RL_ORBIS_EFAULT;
+    pthread_mutex_lock(&g_lock);
+    direct_alloc **p = &g_direct_allocs;
+    uint64_t offset = (lo + align - 1) & ~(align - 1);
+    while (*p) {
+        direct_alloc *a = *p;
+        if (offset <= a->offset && size <= a->offset - offset)
+            break;
+        uint64_t end = a->offset + a->size;
+        if (offset < end)
+            offset = (end + align - 1) & ~(align - 1);
+        p = &a->next;
+    }
+    int rc = RL_ORBIS_ENOMEM;
+    if (offset <= hi && size <= hi - offset) {
+        direct_alloc *a = calloc(1, sizeof *a);
+        if (a) {
+            if (!rl_shm_create(&a->backing, size)) {
+                if (rl_orbis_write(out, &offset, sizeof offset)) {
+                    a->offset = offset;
+                    a->size = size;
+                    a->next = *p;
+                    *p = a;
+                    rc = 0;
+                } else {
+                    rl_shm_destroy(&a->backing);
+                    rc = RL_ORBIS_EFAULT;
+                }
+            }
+            if (rc)
+                free(a);
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return rc;
+}
+
+int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, bool fixed, uint64_t offset, uint64_t align)
+{
+    if (!size || size % RL_ORBIS_PAGE || offset % RL_ORBIS_PAGE || !direct_align(align))
+        return RL_ORBIS_EINVAL;
+    uint64_t addr = 0;
+    if (!user_access(out, sizeof addr, RL_VM_RW) || !rl_orbis_read(out, &addr, sizeof addr))
+        return RL_ORBIS_EFAULT;
+    pthread_mutex_lock(&g_lock);
+    direct_alloc *a = g_direct_allocs;
+    while (a && !(offset >= a->offset && offset - a->offset < a->size))
+        a = a->next;
+    int rc = !a ? RL_ORBIS_EINVAL : offset != a->offset || size != a->size ? RL_ORBIS_EOPNOTSUPP : 0;
+    if (!rc && a->backing.size != size)
+        rc = RL_ORBIS_EOPNOTSUPP;
+    if (!rc && fixed) {
+        uint64_t next;
+        if (addr % align || addr < g_mmap_lo || addr >= g_mmap_hi || size > g_mmap_hi - addr)
+            rc = RL_ORBIS_EINVAL;
+        else if (!range_free(addr, size, &next))
+            rc = RL_ORBIS_EOPNOTSUPP;
+    } else if (!rc) {
+        addr = addr >= g_mmap_lo && addr < g_mmap_hi ? find_gap(addr, g_mmap_hi, size, align) : 0;
+        if (!addr)
+            addr = find_gap(g_mmap_lo, g_mmap_hi, size, align);
+        if (!addr)
+            rc = RL_ORBIS_ENOMEM;
+    }
+    if (!rc) {
+        direct_view *v = calloc(1, sizeof *v);
+        if (!v) {
+            rc = RL_ORBIS_ENOMEM;
+        } else if (rl_vm_map_shm(&g_vm, addr, size, &a->backing)) {
+            free(v);
+            rc = RL_ORBIS_ENOMEM;
+        } else if (rl_vm_set(&g_vm, addr, size, perm_of(prot), DIRECT_TAG, RL_VM_KEEP)) {
+            free(v);
+            rc = rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, RL_VM_DISCARD) ? RL_ORBIS_EIO : RL_ORBIS_ENOMEM;
+        } else {
+            *v = (direct_view){ g_direct_views, a, addr, size };
+            g_direct_views = v;
+            if (!rl_orbis_write(out, &addr, sizeof addr))
+                rc = RL_ORBIS_EIO;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return rc;
+}
+
+int rl_orbis_direct_release(uint64_t offset, uint64_t size)
+{
+    pthread_mutex_lock(&g_lock);
+    direct_alloc **p = &g_direct_allocs;
+    while (*p && !(offset >= (*p)->offset && offset - (*p)->offset < (*p)->size))
+        p = &(*p)->next;
+    direct_alloc *a = *p;
+    int rc = !a ? RL_ORBIS_EINVAL : (offset != a->offset || size != a->size) ? RL_ORBIS_EOPNOTSUPP : 0;
+    for (direct_view *v = g_direct_views; !rc && v; v = v->next)
+        if (v->alloc == a)
+            rc = RL_ORBIS_EBUSY;
+    if (!rc) {
+        *p = a->next;
+        rl_shm_destroy(&a->backing);
+        free(a);
+    }
+    pthread_mutex_unlock(&g_lock);
+    return rc;
+}
+
+void rl_orbis_direct_reset(void)
+{
+    pthread_mutex_lock(&g_lock);
+    while (g_direct_views) {
+        bool found = false;
+        int rc = unmap_direct(g_direct_views->addr, g_direct_views->size, &found);
+        if (rc || !found) {
+            pthread_mutex_unlock(&g_lock);
+            rl_orbis_stop("orbis-memory", "direct-memory cleanup: could not discard a live view");
+        }
+    }
+    while (g_direct_allocs) {
+        direct_alloc *a = g_direct_allocs;
+        g_direct_allocs = a->next;
+        rl_shm_destroy(&a->backing);
+        free(a);
+    }
+    pthread_mutex_unlock(&g_lock);
 }
 
 static int flex_range(uint64_t addr, uint64_t len, bool allow_free)

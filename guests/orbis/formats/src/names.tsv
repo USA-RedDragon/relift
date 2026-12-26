@@ -4463,6 +4463,8 @@ sceImeDialogInit	relift
 sceImeDialogTerm	orbdata,relift
 sceImeGetPanelSize	orbdata
 sceImeOpen	orbdata
+sceKernelAllocateDirectMemory	relift
+sceKernelAllocateMainDirectMemory	relift
 sceKernelClockGettime	relift
 sceKernelClose	relift
 sceKernelCreateEqueue	relift
@@ -4472,13 +4474,14 @@ sceKernelDeleteEqueue	relift
 sceKernelDeleteEventFlag	relift
 sceKernelDeleteSema	relift
 sceKernelFstat	orbdata,relift
-sceKernelGetDirectMemorySize	orbdata
+sceKernelGetDirectMemorySize	orbdata,relift
 sceKernelGetProcessTime	orbdata,relift
 sceKernelGetProcessTimeCounter	orbdata,relift
 sceKernelGetProcessTimeCounterFrequency	orbdata,relift
 sceKernelGetTscFrequency	relift
 sceKernelGetdents	relift
 sceKernelGettimeofday	relift
+sceKernelMapDirectMemory	relift
 sceKernelMapFlexibleMemory	relift
 sceKernelMapNamedFlexibleMemory	relift
 sceKernelMprotect	relift
@@ -4491,6 +4494,7 @@ sceKernelPread	relift
 sceKernelQueryMemoryProtection	relift
 sceKernelRead	relift
 sceKernelReadTsc	relift
+sceKernelReleaseDirectMemory	relift
 sceKernelRename	orbdata
 sceKernelRmdir	orbdata
 sceKernelSetEventFlag	relift
