@@ -268,7 +268,7 @@ fn runtime_wave_rejects_unsupported_modes_and_shared_state() {
     o.float_mode = 0;
     for (words, why) in [
         (vopc(136, v(2), 7), "denormals"),
-        (sopp(10, 0), "S_BARRIER"),
+        ([sopp(5, 1), sopp(10, 0)].concat(), "S_BARRIER"),
         (vec![0xd8d80000, 0x01000000], "DS_READ_B32"),
         (vec![0xdc304000, 0x017d0000], "SCRATCH_LOAD_DWORD"),
         (vec![0x64140f02], "V_ADD_F16"),

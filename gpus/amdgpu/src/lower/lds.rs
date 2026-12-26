@@ -1,0 +1,67 @@
+use super::{
+    fault,
+    tx::{EXEC_LO, Res, Tx, unsupported},
+};
+use crate::Inst;
+use relift_gpu_nv::spirv::op;
+impl Tx {
+    pub(super) fn ds(&mut self, i: &Inst) -> Res<()> {
+        let Some((var, words)) = self.lds else {
+            return unsupported(i, "requires wave32 LDS allocation");
+        };
+        let f = |name| i.field(name).unwrap_or(0);
+        if f("GDS") != 0 {
+            return unsupported(i, "GDS");
+        }
+        let (width, pair) = match i.name() {
+            "DS_READ_B32" | "DS_WRITE_B32" => (1, false),
+            "DS_READ_B64" | "DS_WRITE_B64" => (2, false),
+            "DS_READ_B128" | "DS_WRITE_B128" => (4, false),
+            "DS_READ2_B32" | "DS_WRITE2_B32" => (1, true),
+            _ => return unsupported(i, "LDS operation"),
+        };
+        let read = i.name().starts_with("DS_READ");
+        let count = if pair { 2 } else { 1 };
+        if (read && f("VDST") + count * width > 256) || (!read && f("DATA0") + width > 256) {
+            return unsupported(i, "VGPR range");
+        }
+        let ptr = self.m.t_ptr(4, self.u32t);
+        let exec = self.sreg(EXEC_LO);
+        self.lanes(exec, |t, lane| {
+            let base = t.vreg(f("ADDR"), lane);
+            for j in 0..count {
+                let offset = if pair {
+                    4 * if j == 0 { f("OFFSET0") } else { f("OFFSET1") }
+                } else {
+                    i.raw[0] & 65535
+                };
+                let address = t.opk(op::I_ADD, base, offset);
+                let bits = t.opk(op::BITWISE_AND, address, 3);
+                let aligned = t.testk(op::I_EQUAL, bits, 0);
+                let limit = (4 * (words - width) + 1).saturating_sub(offset);
+                let inside = t.testk(op::U_LESS_THAN, base, limit);
+                let ok = t.and_b(aligned, inside);
+                let mis = t.selk(aligned, 0, fault::MISALIGNED);
+                let out = t.selk(inside, 0, fault::OUTSIDE);
+                let bits = t.op(op::BITWISE_OR, mis, out);
+                t.fault(bits);
+                t.when(ok, |t| {
+                    let first = t.opk(op::SHIFT_RIGHT_LOGICAL, address, 2);
+                    for k in 0..width {
+                        let index = t.opk(op::I_ADD, first, k);
+                        let p = t.m.emit(op::ACCESS_CHAIN, ptr, &[var, index]);
+                        if read {
+                            let v = t.ld(p);
+                            t.set_vreg(f("VDST") + width * j + k, lane, v);
+                        } else {
+                            let v = t.vreg(if j == 0 { f("DATA0") } else { f("DATA1") } + k, lane);
+                            t.st(p, v);
+                        }
+                    }
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        })
+    }
+}

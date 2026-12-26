@@ -79,6 +79,7 @@ pub(super) struct Tx {
     lane_var: Option<u32>,
     pub ieee: bool,
     pub waves: Option<u32>,
+    pub lds: Option<(u32, u32)>,
     lane_array: Option<u32>,
     /// The graphics form's registers: scalar by operand code (SCC at
     /// [`KAT_SCC`]'s code), vector by number.
@@ -171,6 +172,7 @@ impl Tx {
             lane_var: None,
             ieee: o.ieee,
             waves: None,
+            lds: None,
             lane_array: None,
             sregs: BTreeMap::new(),
             vregs: BTreeMap::new(),
@@ -758,6 +760,13 @@ impl Tx {
     fn inst(&mut self, i: &Inst) -> Res<()> {
         let enc = i.encoding().name;
         match enc {
+            "ENC_DS" => self.ds(i),
+            "ENC_SOPP" if i.name() == "S_BARRIER" && self.waves.is_some() => {
+                let wg = self.cu(2);
+                let sem = self.cu(0x148);
+                self.m.emit_void(op::CONTROL_BARRIER, &[wg, wg, sem]);
+                Ok(())
+            }
             "ENC_SOP1" | "SOP1_INST_LITERAL" | "ENC_SOP2" | "SOP2_INST_LITERAL" | "ENC_SOPK"
             | "SOPK_INST_LITERAL" | "ENC_SOPC" | "SOPC_INST_LITERAL" | "ENC_SOPP" => self.salu(i),
             "ENC_VOP1"
@@ -1094,6 +1103,27 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     let splice_at = t.m.body.len();
     if !o.known_answer {
         t.graphics_inputs(o)?;
+    }
+    if let Some(g) = o.workgroup {
+        if t.waves != Some(1)
+            && p.iter().zip(&live).any(|(i, &l)| l && is_branch(i.name()))
+            && let Some((i, _)) = p
+                .iter()
+                .zip(&live)
+                .find(|(i, l)| **l && i.name() == "S_BARRIER")
+        {
+            return unsupported(i, "workgroup uniformity not proven");
+        }
+        if p.iter()
+            .zip(&live)
+            .any(|(i, &l)| l && i.encoding().name == "ENC_DS")
+            && (1..=128).contains(&g.lds_blocks)
+        {
+            let words = g.lds_blocks * 128;
+            let ty = t.m.t_array(t.u32t, words);
+            let var = t.io_var(4, ty, None, None);
+            t.lds = Some((var, words));
+        }
     }
     let pc = t.var(0);
     let running = t.var(1);

@@ -8,6 +8,7 @@ mod common;
 mod coverage;
 mod graphics;
 mod image;
+mod lds;
 mod ps5;
 mod salu;
 mod sdwa;

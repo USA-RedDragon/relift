@@ -249,7 +249,7 @@ pub fn run_with(words: &[u32], w: &Wave, o: &Options) -> Wave {
 
 const IO: u64 = 0x10_0000;
 
-fn env() -> Env {
+pub fn env() -> Env {
     Env {
         denorm: Denorm::Preserve,
         canonical_nan: false,

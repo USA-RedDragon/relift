@@ -50,6 +50,7 @@
 
 mod export;
 mod format;
+mod lds;
 mod mimg;
 mod salu;
 mod smem;
@@ -76,6 +77,8 @@ pub struct Workgroup {
     pub threads: [u32; 3],
     pub group_ids: u32,
     pub thread_components: u32,
+    /// COMPUTE_PGM_RSRC2.LDS_SIZE in 512-byte units.
+    pub lds_blocks: u32,
 }
 
 /// What a lowering needs besides the instructions.
@@ -140,6 +143,7 @@ impl Options {
                 threads,
                 group_ids,
                 thread_components,
+                lds_blocks: 0,
             }),
             ..Self::compute_one(user_sgprs)
         }

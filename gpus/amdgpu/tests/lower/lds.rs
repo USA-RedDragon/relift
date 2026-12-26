@@ -1,0 +1,102 @@
+use super::common::*;
+use relift_gpu_amdgpu::lower::{ABI_BINDING, ABI_FAULT, MEMORY_BINDING, Options};
+use relift_gpu_spvi::{Memory, group::run_workgroup};
+
+#[test]
+fn lds_shares_values_between_two_guest_waves() {
+    let p = prog(&[
+        vop2(26, 1, int(2), 0),
+        vec![0xd8340000, 0x00000001],
+        sopp(10, 0),
+        vec![vop2(29, 2, 255, 1)[0], 128],
+        vec![0xd8d80000, 0x03000002],
+        global(28, 0, 1, 3, 0, 0),
+    ]);
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    assert!(lower_with(&p, &o).is_err());
+    o.workgroup.as_mut().unwrap().lds_blocks = 1;
+    let spv = lower_with(&p, &o).unwrap();
+    let mut words = &spv[5..];
+    let mut constants = std::collections::BTreeMap::new();
+    let mut barriers = Vec::new();
+    while !words.is_empty() {
+        let (inst, rest) = words.split_at((words[0] >> 16) as usize);
+        match inst[0] as u16 {
+            43 if inst.len() == 4 => {
+                constants.insert(inst[2], inst[3]);
+            }
+            224 => barriers.push([
+                constants[&inst[1]],
+                constants[&inst[2]],
+                constants[&inst[3]],
+            ]),
+            _ => {}
+        }
+        words = rest;
+    }
+    assert_eq!(barriers, [[2, 2, 0x148]]);
+    let mut done = run(&p, &o);
+    for k in 0..64u64 {
+        assert_eq!(done.mem.read(0x100000 + 4 * k, 4), k ^ 32);
+    }
+    assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
+}
+fn run(p: &[u32], o: &Options) -> relift_gpu_spvi::group::Done {
+    let spv = lower_with(p, o).unwrap();
+    spirv_val(&spv);
+    let mut env = env();
+    env.uniforms.insert((0, ABI_BINDING), 0x10000);
+    env.uniforms.insert((0, MEMORY_BINDING), 0x100000);
+    let mem = Memory {
+        regions: vec![(0x10000, vec![0; 512]), (0x100000, vec![255; 256])],
+    };
+    run_workgroup(
+        &spv,
+        &env,
+        &Memory { regions: vec![] },
+        mem,
+        [o.workgroup.unwrap().threads[0].div_ceil(32), 1, 1],
+        1,
+        1000000,
+    )
+    .unwrap()
+}
+#[test]
+fn lds_widths_offsets_and_faults() {
+    let mut o = Options::compute_wave(2, [1, 1, 1], 0, 0);
+    o.workgroup.as_mut().unwrap().lds_blocks = 1;
+    for (write, read, n) in [
+        (0xd9340010, 0xd9d80010, 2),
+        (0xdb7c0010, 0xdbfc0010, 4),
+        (0xd8380804, 0xd8dc0804, 2),
+    ] {
+        let mut code = vec![
+            vop1(1, 4, int(11)),
+            vop1(1, 5, int(12)),
+            vop1(1, 6, int(13)),
+            vop1(1, 7, int(14)),
+            vec![write, 0x00050400],
+            vec![read, 0x08000000],
+        ];
+        for j in 0..n {
+            code.push(global(28, 0, 0, 8 + j, 0, 4 * j as i32));
+        }
+        let mut done = run(&prog(&code), &o);
+        for j in 0..u64::from(n) {
+            assert_eq!(done.mem.read(0x100000 + j * 4, 4), 11 + j);
+        }
+    }
+    for (op, fault) in [
+        (0xd8340200, relift_gpu_amdgpu::lower::fault::OUTSIDE),
+        (0xd8340001, relift_gpu_amdgpu::lower::fault::MISALIGNED),
+    ] {
+        let mut done = run(&prog(&[vec![op, 0]]), &o);
+        assert_eq!(
+            done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4),
+            u64::from(fault)
+        );
+    }
+    assert!(lower_with(&prog(&[vec![0xd8360000, 0]]), &o).is_err());
+    o.workgroup.as_mut().unwrap().threads = [64, 1, 1];
+    assert!(lower_with(&prog(&[sopp(5, 1), sopp(10, 0)]), &o).is_err());
+}
