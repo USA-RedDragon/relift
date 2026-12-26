@@ -29,6 +29,7 @@ void rl_nes_machine_init(rl_nes_machine *m, rl_nes_region region)
 {
     memset(m, 0, sizeof *m);
     memset(m->wram, 0xff, sizeof m->wram);
+    m->ram = m->wram;
     m->region = (uint8_t)region;
     rl_nes_ppu_init(&m->ppu, (rl_nes_ppu_region)region);
     rl_nes_apu_init(&m->apu, (rl_nes_apu_region)region);
@@ -152,7 +153,7 @@ uint8_t rl_nes_machine_read_bus(rl_nes_machine *m, uint16_t address)
     rl_nes_cart *c = m->cart;
     uint8_t data = c && c->ops->read_prg ? c->ops->read_prg(c, address, m->open_bus) : m->open_bus;
     if (address <= 0x1fff)
-        return m->wram[address & 0x7ff];
+        return m->ram[address & 0x7ff];
     if (address <= 0x3fff)
         return rl_nes_ppu_read(&m->ppu, address, m->cycle);
     if (address <= 0x4017)
@@ -166,7 +167,7 @@ void rl_nes_machine_write_bus(rl_nes_machine *m, uint16_t address, uint8_t value
     if (c && c->ops->write_prg)
         c->ops->write_prg(c, address, value);
     if (address <= 0x1fff) {
-        m->wram[address & 0x7ff] = value;
+        m->ram[address & 0x7ff] = value;
     } else if (address <= 0x3fff) {
         rl_nes_ppu_write(&m->ppu, address, value, m->open_bus, m->cycle);
     } else if (address == 0x4014) {
@@ -255,7 +256,7 @@ void rl_nes_machine_write(rl_nes_machine *m, uint16_t address, uint8_t value)
 uint8_t rl_nes_machine_peek(rl_nes_machine *m, uint16_t address)
 {
     if (address <= 0x1fff)
-        return m->wram[address & 0x7ff];
+        return m->ram[address & 0x7ff];
     if (address < 0x4020 || !m->cart || !m->cart->ops->read_prg)
         return 0;
     return m->cart->ops->read_prg(m->cart, address, 0);

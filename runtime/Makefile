@@ -189,6 +189,7 @@ GENESIS_INC := $(CORE_INC) -Iguests/genesis -Iguests/sms
 DC_INC := $(CORE_INC) -Iguests/dreamcast
 A2600_INC := $(CORE_INC) -Iguests/a2600
 NES_INC := $(CORE_INC) -Iguests/nes
+NES_INC += $(filter-out $(CORE_INC),$(MOS6502_INC))
 PCE_INC := $(MOS6502_INC) -Iguests/pce
 ODYSSEY2_INC := $(MCS48_INC) -Iguests/odyssey2
 TICALC_INC := $(CORE_INC) -Iguests/ticalc
@@ -318,6 +319,7 @@ GENESIS_HDRS := $(CORE_HDRS) $(wildcard guests/genesis/*.h) guests/sms/psg.h
 DC_HDRS := $(CORE_HDRS) $(wildcard guests/dreamcast/*.h)
 A2600_HDRS := $(CORE_HDRS) $(wildcard guests/a2600/*.h)
 NES_HDRS := $(CORE_HDRS) $(wildcard guests/nes/*.h)
+NES_HDRS += $(MOS6502_HDRS)
 PCE_HDRS := $(MOS6502_HDRS) $(wildcard guests/pce/*.h)
 ODYSSEY2_HDRS := $(MCS48_HDRS) $(wildcard guests/odyssey2/*.h)
 TICALC_HDRS := $(CORE_HDRS) $(wildcard guests/ticalc/*.h)
@@ -2048,6 +2050,7 @@ $(A2600_TESTS): $(A2600_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(A2600_OBJS)
 $(NES_TESTS): $(NES_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(NES_OBJS)
 $(NES_APU_SCRIPT): $(BUILD)/obj/guests/nes/tests/tool/apu_script.o $(NES_OBJS)
 $(NES_PPU_SCRIPT): $(BUILD)/obj/guests/nes/tests/tool/ppu_script.o $(NES_OBJS)
+$(NES_TESTS) $(NES_APU_SCRIPT) $(NES_PPU_SCRIPT): $(MOS6502_OBJS)
 $(PCE_TESTS): $(PCE_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PCE_OBJS)
 $(ORBIS_TESTS): $(ORBIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X64_OBJS) $(ORBIS_OBJS)
 $(ODYSSEY2_TESTS): $(ODYSSEY2_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MCS48_OBJS) $(ODYSSEY2_OBJS)

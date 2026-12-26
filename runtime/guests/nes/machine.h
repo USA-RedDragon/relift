@@ -60,6 +60,8 @@ typedef struct rl_nes_machine {
     rl_nes_ppu ppu;
     rl_nes_apu apu;
     uint8_t wram[2048];
+    /** @brief Where the 2 KiB of work RAM is read and written: wram, or the lifted program's own window (cpu.h). */
+    uint8_t *ram;
     rl_nes_cart *cart;
     uint8_t region;
     uint8_t open_bus;
