@@ -61,6 +61,8 @@ $cxx -I"$here/apu-stub" $flags "$here/apu-step.cpp" "$here/ares.gen.cpp" \
     "$cache/build/nall.o" -o "$cache/bin/apu-step" -lpthread
 $cxx -I"$here/ppu-stub" $flags "$here/ppu-step.cpp" "$here/ares.gen.cpp" \
     "$cache/build/nall.o" -o "$cache/bin/ppu-step" -lpthread
+$cxx -I"$here/dma-stub" $flags "$here/dma-step.cpp" "$here/ares.gen.cpp" \
+    "$cache/build/nall.o" -o "$cache/bin/dma-step" -lpthread
 echo "$cache/bin/z80-step"
 echo "$cache/bin/psg-step"
 echo "$cache/bin/ym2413-step"
@@ -73,3 +75,4 @@ echo "$cache/bin/ay-step"
 echo "$cache/bin/ym2612-step"
 echo "$cache/bin/apu-step"
 echo "$cache/bin/ppu-step"
+echo "$cache/bin/dma-step"

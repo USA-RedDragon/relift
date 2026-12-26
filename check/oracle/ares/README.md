@@ -185,6 +185,27 @@ sprite overflow, mirroring with `$2007` reads, mid-line register writes, the
 vblank read race and the odd-frame skip, for at least 60 frames on NTSC and
 on PAL, followed by random register scripts. All lines must be identical.
 
+## NES CPU bus and DMA oracle (dma-step)
+
+`dma-step` builds ares' `fc/cpu/timing.cpp` (the CPU read and write, the OAM
+DMA and the DMC DMA) and its 2A03 APU unmodified against a stand-in `fc/fc.hpp`
+(`dma-stub/`) and runs a script of CPU bus operations back to back: reads and
+writes at chosen addresses, `$4014` writes and DMC setup writes. Every CPU
+cycle it prints the access on the bus, the DMA unit's included (halt reads,
+get and put cycles, dummy reads, `$2004` writes with the byte, DMC fetch
+addresses), and every operation prints the cycles it took, which is the stall
+of a DMA.
+
+    check/oracle/ares/build-step.sh [cache dir]
+    make -C runtime BUILD=<dir> <dir>/nes_dma_script
+    python3 -I check/oracle/ares/dma-compare.py --ares <cache>/bin/dma-step \
+        --relift <dir>/nes_dma_script [--random-scripts N] [--ops N] [--seed N]
+
+Fixed scripts cover OAM DMA started on even and odd cycles, DMC fetches inside
+an OAM DMA at 40 offsets, DMC fetches landing on `$4016`, `$4017`, `$2007`,
+`$2002`, `$4015` and RAM reads, DMC fetches on write cycles and the DMC loop,
+on NTSC and PAL, followed by random scripts. All lines must be identical.
+
 ## YM2413 oracle (ym2413-step)
 
 `ym2413-step` drives ares' YM2413 (the FM unit of the Japanese Master
