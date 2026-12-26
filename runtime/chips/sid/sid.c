@@ -42,16 +42,19 @@ typedef struct line_params {
     double interaction;
 } line_params;
 
-/** @brief The 6581 network, measured on a physical 6581R4AR (Breadbin466, MIT). */
+/** @brief The 6581 network: structure, coupling and driver loads from Breadbin466 (MIT); skew, decay,
+ * threshold and loading of the triangle, sawtooth and pulse combinations fitted to published real-chip OSC3
+ * dumps (see NOTICE). */
 static const line_params line_6581 = {
     0.05931141,
-    { 0.09584916, 0.09584916, 0.09584916, -0.40, 0.09584916, -0.0385, 0.09584916, 0.09584916,
+    { 0.09584916, 0.09584916, 0.09584916, 0.041709543, 0.09584916, -0.053657042, -0.027000573, 0.078731243,
       0.09584916, 0.09584916, 0.09584916, 0.09584916, 0.09584916, 0.09584916, 0.09584916, 0.09584916 },
-    { 0.8333164, 0.8333164, 0.8333164, 0.37161743, 0.8333164, 0.83625, 0.8333164, 0.8333164,
+    { 0.8333164, 0.8333164, 0.8333164, 0.23395147, 0.8333164, 0.89213036, 0.92081567, 0.82263212,
       0.8333164, 0.8333164, 0.8333164, 0.8333164, 0.8333164, 0.8333164, 0.8333164, 0.8333164 },
-    { 0.23039357, 0.23039357, 0.23039357, 0.39408336, 0.23039357, 0.23039357, 0.29368378, 0.28520789,
-      0.23039357, 0.29799863, 0.27780770, 0.28648792, 0.33473923, 0.32701850, 0.31776808, 0.32491357 },
-    { 1.0, 1.0, 1.0, 1.31175965, 1.0, 0.8125, 1.36, 2.75, 1.0, 2.30, 2.05, 2.55, 2.20, 2.60, 2.45, 2.70 },
+    { 0.23039357, 0.23039357, 0.23039357, 0.76730481, 0.23039357, 0.027070181, 0.22168281, 0.62912868,
+      0.23039357, 0.29799863, 0.2778077, 0.28648792, 0.33473923, 0.3270185, 0.31776808, 0.32491357 },
+    { 1, 1, 1, 0.58290871, 1, 0.89566825, 0.86052396, 0.22369768,
+      1, 2.3, 2.05, 2.55, 2.2, 2.6, 2.45, 2.7 },
     0.08020278,
     0.02190812,
     0.04016286,
@@ -59,21 +62,24 @@ static const line_params line_6581 = {
     1.10
 };
 
-/** @brief The 8580 network: the 6581 structure with weaker line coupling (no published 8580 measurement yet). */
+/** @brief The 8580 network: the 6581 structure, with the coupling, the triangle, sawtooth and pulse loads, the
+ * interaction and the triangle, sawtooth and pulse combinations fitted to published real-chip OSC3 dumps (see
+ * NOTICE). */
 static const line_params line_8580 = {
-    0.05931141 * 0.45,
-    { 0.09584916, 0.09584916, 0.09584916, -0.40, 0.09584916, -0.0385, 0.09584916, 0.09584916,
+    0.026690135,
+    { 0.09584916, 0.09584916, 0.09584916, -0.49933272, 0.09584916, 0.14193018, 0.14437447, 0.086294727,
       0.09584916, 0.09584916, 0.09584916, 0.09584916, 0.09584916, 0.09584916, 0.09584916, 0.09584916 },
-    { 0.8333164, 0.8333164, 0.8333164, 0.37161743, 0.8333164, 0.83625, 0.8333164, 0.8333164,
+    { 0.8333164, 0.8333164, 0.8333164, 0.38318802, 0.8333164, 0.74696318, 0.76893665, 0.74132301,
       0.8333164, 0.8333164, 0.8333164, 0.8333164, 0.8333164, 0.8333164, 0.8333164, 0.8333164 },
-    { 0.23039357, 0.23039357, 0.23039357, 0.39408336, 0.23039357, 0.23039357, 0.29368378, 0.28520789,
-      0.23039357, 0.29799863, 0.27780770, 0.28648792, 0.33473923, 0.32701850, 0.31776808, 0.32491357 },
-    { 1.0, 1.0, 1.0, 1.31175965, 1.0, 0.8125, 1.36, 2.75, 1.0, 2.30, 2.05, 2.55, 2.20, 2.60, 2.45, 2.70 },
-    0.08020278 * 0.45,
-    0.02190812 * 0.45,
-    0.04016286 * 0.45,
+    { 0.23039357, 0.23039357, 0.23039357, 0.13403826, 0.23039357, 0.71375222, 0.64163028, 0.5438984,
+      0.23039357, 0.29799863, 0.2778077, 0.28648792, 0.33473923, 0.3270185, 0.31776808, 0.32491357 },
+    { 1, 1, 1, 3.6709521, 1, 0.81867889, 1.2957345, 0.59096726,
+      1, 2.3, 2.05, 2.55, 2.2, 2.6, 2.45, 2.7 },
+    0.036086327,
+    0.0098582511,
+    0.018073442,
     0.00355965 * 0.45,
-    1.10
+    1.101695
 };
 
 /** @brief Fills the line-to-line coupling of one combined selection. */
@@ -528,10 +534,16 @@ static uint16_t float_sample(rl_sid_voice *v)
     return kept;
 }
 
-/** @brief Whether R0 selects the attack rate this cycle. */
+/** @brief Whether R0 selects the attack rate this cycle; a rise the gate has already dropped from never reaches it. */
 static bool env_rising_rate(const rl_sid_voice *v)
 {
-    return v->motion_delay == 1 ? v->requested == RL_SID_RISING : v->motion == RL_SID_RISING;
+    return v->motion_delay == 1 ? v->requested == RL_SID_RISING && v->gate_a : v->motion == RL_SID_RISING;
+}
+
+/** @brief Whether an envelope step this cycle counts up. */
+static bool env_attacking(const rl_sid_voice *v)
+{
+    return v->motion == RL_SID_RISING || (v->motion_delay == 1 && v->requested == RL_SID_RISING && v->gate_a);
 }
 
 /** @brief Selects the rate comparator from R0 and GATE. */
@@ -583,12 +595,12 @@ static void env_rate_step(rl_sid_voice *v)
     }
 }
 
-/** @brief One phi2 cycle of a voice's envelope generator. */
+/** @brief One phi2 cycle of a voice's envelope generator; a pending step blocks the divider, and either blocks the rate counter reset. */
 static void envelope_clock(rl_sid_voice *v)
 {
     v->env_readback = v->env;
-    if (!v->queued_div && v->gate_in == v->gate_a && v->gate_a == v->gate_b && !v->motion_delay && !v->amp_delay
-        && !v->curve_delay && !v->rate_matched) {
+    if (!v->queued_div && !v->gate_hold && v->gate_in == v->gate_a && v->gate_a == v->gate_b && !v->motion_delay
+        && !v->amp_delay && !v->curve_delay && !v->rate_matched) {
         env_rate_step(v);
         return;
     }
@@ -598,8 +610,13 @@ static void envelope_clock(rl_sid_voice *v)
     }
     bool rose = !v->gate_b && v->gate_a;
     bool fell = v->gate_b && !v->gate_a;
+    bool held = v->gate_hold;
     v->gate_b = v->gate_a;
-    v->gate_a = v->gate_in;
+    if (held) {
+        v->gate_hold = false;
+    } else {
+        v->gate_a = v->gate_in;
+    }
     if (rose) {
         v->requested = RL_SID_RISING;
         v->motion_delay = 2;
@@ -614,14 +631,12 @@ static void envelope_clock(rl_sid_voice *v)
         }
         env_refresh_rate(v);
     }
+    bool busy = false;
     if (v->amp_delay) {
         v->amp_delay--;
-        bool up = v->amp_up && !v->amp_delay;
-        if (!v->amp_delay) {
-            v->amp_up = false;
-        }
-        if (!v->amp_delay && !v->floor_hold) {
-            if (v->motion == RL_SID_RISING || up) {
+        busy = v->amp_delay == 0;
+        if (busy && !v->floor_hold) {
+            if (env_attacking(v)) {
                 v->env++;
                 if (v->env == 0xFF) {
                     v->requested = RL_SID_FALLING_TO_SUSTAIN;
@@ -641,31 +656,22 @@ static void envelope_clock(rl_sid_voice *v)
             }
         }
     }
-    bool early = !env_rising_rate(v) && v->gate_a && !v->gate_b;
-    if (v->curve_delay) {
+    if (!busy && v->curve_delay) {
         v->curve_delay--;
-        if (early && v->curve_delay) {
-            v->amp_delay = v->curve_delay;
-            v->amp_up = true;
-            v->curve_delay = 0;
+        if (!v->curve_delay) {
+            busy = true;
             v->curve_count = 0;
-        } else if (!v->curve_delay) {
-            v->curve_count = 0;
-            if (v->motion != RL_SID_FALLING_TO_SUSTAIN || !v->gate_in || v->env != v->sustain) {
+            if (!env_attacking(v) && (v->motion != RL_SID_FALLING_TO_SUSTAIN || !v->gate_in || v->env != v->sustain)) {
                 v->amp_delay = 1;
             }
         }
     }
-    if (v->rate_matched) {
+    if (!busy && v->rate_matched) {
         v->rate_matched = false;
         v->rate_phase = 0;
         if (env_rising_rate(v)) {
             v->curve_count = 0;
             v->amp_delay = 2;
-        } else if (early) {
-            v->curve_count = 0;
-            v->amp_delay = v->curve_div == 1 ? 1 : 3;
-            v->amp_up = true;
         } else if (!v->floor_hold) {
             v->curve_count++;
             if (v->curve_count == v->curve_div) {
@@ -674,6 +680,10 @@ static void envelope_clock(rl_sid_voice *v)
         }
     }
     env_rate_step(v);
+    if (held && v->gate_in) {
+        v->decay_sel = true;
+        env_refresh_rate(v);
+    }
 }
 
 /** @brief The accumulator step of one voice. */
@@ -951,7 +961,12 @@ static void write_ctrl(rl_sid_voice *v, uint8_t value)
     bool gate = (value & RL_SID_CTRL_GATE) != 0;
     if (gate && !v->gate_in) {
         v->floor_hold = false;
-        v->decay_sel = true;
+        uint8_t div = v->queued_div ? v->queued_div : v->curve_div;
+        if (v->rate_matched || v->curve_delay == 2) {
+            v->amp_delay = div == 1 || v->curve_delay == 2 ? 2 : 4;
+        }
+        v->gate_hold = v->curve_delay == 1;
+        v->decay_sel = v->decay_sel || !v->gate_hold;
     } else if (!gate && v->gate_in && !(v->gate_a && !v->gate_b)) {
         v->decay_sel = false;
     }

@@ -8,7 +8,10 @@
  * for the 15-bit counter to wrap), the envelope wrap when the gate toggles
  * before the counter is clocked, a one-cycle GATE pulse in release (the
  * exponential divider count is kept and the decay rate stays selected until
- * the next sustain/release write), the noise LFSR sequence and its test-bit
+ * the next sustain/release write), a GATE edge that lands on a rate counter
+ * match (the pending step and a scheduled one both count down) or one cycle
+ * before a divider-1 step (the gate is sampled a cycle late, so release
+ * stays selected), the noise LFSR sequence and its test-bit
  * shift, hard sync and ring modulation on OSC3, pulse duty, silence at volume
  * 0 and after release on the 8580, the 6581's $D418 DC step against the
  * 8580's none, the filter's DC response per mode and model, the sample count
@@ -226,7 +229,7 @@ TEST(sid_osc3_combined_pt_6581)
 
 TEST(sid_osc3_combined_pst_6581)
 {
-    CHECK_EQ(osc3_at(RL_SID_MODEL_6581, RL_SID_CTRL_PULSE | RL_SID_CTRL_SAWTOOTH | RL_SID_CTRL_TRIANGLE, 0xFFF000, 0), 0x00);
+    CHECK_EQ(osc3_at(RL_SID_MODEL_6581, RL_SID_CTRL_PULSE | RL_SID_CTRL_SAWTOOTH | RL_SID_CTRL_TRIANGLE, 0xFFF000, 0), 0x7F);
 }
 
 TEST(sid_osc3_combined_ts_8580)
@@ -404,6 +407,53 @@ TEST(sid_env3_one_cycle_gate_pulse_in_release)
         env3_change_times(t, 3, 4000);
         CHECK_EQ(t[1] - t[0], 220u);
         CHECK_EQ(t[2] - t[1], 220u);
+    }
+}
+
+/** @brief Runs voice 3 until its envelope sits at the state edge, with divider period 1 and env3 between 0x70 and 0xF0. */
+static bool run_until_gate_edge(bool matched, uint8_t curve_delay, uint64_t limit)
+{
+    const rl_sid_voice *v = &sid->voice[2];
+    for (uint64_t n = 0; n < limit; n++) {
+        if (v->rate_matched == matched && v->curve_delay == curve_delay && !v->amp_delay && v->curve_div == 1
+            && !v->queued_div && v->env > 0x70 && v->env < 0xF0) {
+            return true;
+        }
+        rl_sid_run(sid, sid->cycle + 1);
+    }
+    return false;
+}
+
+TEST(sid_env3_gate_edge_on_rate_match_and_divider_step)
+{
+    for (int m = 0; m < 2; m++) {
+        uint64_t t[5];
+        begin_model((rl_sid_model)m);
+        settle();
+        voice_on(RL_SID_V3_FREQ_LO, 0, RL_SID_CTRL_GATE, 0x00, 0x00);
+        CHECK(cycles_until_env3(0xFF, 3000, true) > 0);
+        wr(RL_SID_V3_CTRL, 0);
+        CHECK(run_until_gate_edge(true, 0, 400));
+        gate_pulse_one_cycle();
+        env3_change_times(t, 5, 400);
+        CHECK_EQ(t[0], 2u);
+        CHECK_EQ(t[1], 4u);
+        CHECK_EQ(t[2], 12u);
+        CHECK_EQ(t[3] - t[2], 9u);
+        CHECK_EQ(t[4] - t[3], 9u);
+
+        begin_model((rl_sid_model)m);
+        settle();
+        voice_on(RL_SID_V3_FREQ_LO, 0, RL_SID_CTRL_GATE, 0x00, 0x01);
+        CHECK(cycles_until_env3(0xFF, 3000, true) > 0);
+        wr(RL_SID_V3_CTRL, 0);
+        CHECK(run_until_gate_edge(false, 1, 2000));
+        gate_pulse_one_cycle();
+        env3_change_times(t, 4, 400);
+        CHECK_EQ(t[0], 2u);
+        CHECK_EQ(t[1] - t[0], 32u);
+        CHECK_EQ(t[2] - t[1], 32u);
+        CHECK_EQ(t[3] - t[2], 32u);
     }
 }
 

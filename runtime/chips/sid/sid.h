@@ -14,11 +14,13 @@
  * with its breakpoints at $FF, $5D, $36, $1A, $0E, $06 and $00, the one-cycle
  * R0 and two-cycle count-direction pipeline (and so the wrong rate in the
  * first cycle of attack and decay), the sustain comparator, the counter wrap
- * when the gate toggles before the counter is clocked, OSC3 and ENV3 readback,
+ * when the gate toggles before the counter is clocked, the timing of a gate
+ * edge that lands on a rate counter match or a divider step, OSC3 and ENV3 readback,
  * the paddle registers and the fading data bus.
  *
  * The analog side differs per model. Combined waveforms come from a per-model
- * line coupling network solved once into tables, waveform and envelope DACs
+ * line coupling network, fitted to published real-chip OSC3 recordings and
+ * solved once into tables, waveform and envelope DACs
  * from per-model R-2R ladders (the 6581's unterminated with leakage, the
  * 8580's terminated), each voice adds its DC level (large on the 6581, which
  * makes $D418 sample playback loud, none on the 8580), the 6581 filter is a
@@ -165,7 +167,7 @@ typedef struct rl_sid_voice {
     uint16_t rate_target;
     bool rate_matched;
     uint8_t amp_delay;
-    bool amp_up;
+    bool gate_hold;
     uint8_t curve_delay;
     uint8_t curve_count;
     uint8_t curve_div;

@@ -4049,7 +4049,9 @@ cRSID remains or was used.
      (12, 26624, 34816, 38912, 7680, 11264, 15360, 43008 cycles);
    - waveforms.rs and constants.rs: the combined-waveform line coupling
      network and its 6581 parameters (coupling, distance decay, skew,
-     driver loads, retention thresholds, loading scales);
+     driver loads, retention thresholds, loading scales; the skew, decay,
+     threshold and loading of the four triangle/sawtooth/pulse
+     combinations were refitted, see 2);
    - tables.rs and constants.rs: the 6581 R-2R ladder solve (2R/R 2.02,
      waveform MSB trims, leakage 0.007085218, source follower lift and
      compression, envelope VCA compression), waveform zero at code 866,
@@ -4086,10 +4088,28 @@ cRSID remains or was used.
      (waveform) and 1.979 (envelope), no voice DC, a binary volume DAC, a
      linear state-variable filter with a linear cutoff from 30 Hz to 12 kHz
      and resonance damping sqrt(2) * 2^(-res/8), and the 6581 line coupling
-     network scaled by 0.45. The ladder ratios and the 8580's latched
-     triangle and sawtooth outputs are facts from the SID_schematics
-     reconstruction (no licence; facts only, nothing copied). The other
-     8580 parameters are relift's own approximations, not measurements.
+     network structure with its own fitted parameters (below). The ladder
+     ratios and the 8580's latched triangle and sawtooth outputs are facts
+     from the SID_schematics reconstruction (no licence; facts only,
+     nothing copied). The other 8580 analog parameters are relift's own
+     approximations, not measurements.
+   - Combined waveform parameters fitted to published real-chip
+     measurements: for each model, the skew, distance decay, retention
+     threshold and loading scale of the triangle+sawtooth,
+     triangle+pulse, sawtooth+pulse and triangle+sawtooth+pulse
+     selections, and for the 8580 also the coupling, the triangle,
+     sawtooth and pulse driver loads and the three-source interaction,
+     were chosen by relift's own search to maximise the number of OSC3
+     bytes the model reproduces in these OSC3 recordings, all from
+     libsidplayfp/VICE-testprogs at commit
+     e7aa2aab2e5ac4208fcd53acd4bb237902149e4f (no licence; used as facts
+     only, no dump byte or table derived from them is stored in relift):
+     Dag Lem's oscsample0 and oscsample1 sweeps (SID/resid-test/
+     oscsample{0,1}-{6581,8580}wf{10..80}.dat, pulse width $000 and $100,
+     recorded on a C64 with a 6581 and a C64C with an 8580) and gpz's
+     waveform tables from a second chip per model (SID/waveforms/
+     ref6581.prg and ref8580.prg). Only the resulting scalars are in
+     sid.c. The noise combinations keep Breadbin466's values.
    - The state-variable filter integration, the C64 board output stage
      (16 kHz RC low pass, 1.6 Hz DC blocker) and the box-average resampler.
    - Digital timing facts found by running libresidfp v1.3.1
@@ -4105,8 +4125,17 @@ cRSID remains or was used.
      GATE clear, so after such a pulse the decay rate stays selected (an
      attack/decay write does not reselect it) until the next sustain/release
      write. This replaces Breadbin466's rate select from the live GATE bit.
+     A GATE-on write that meets a pending rate counter match, or a
+     divider step two cycles away, schedules one more envelope step two
+     cycles later at divider period 1 (four otherwise) whose direction is
+     decided when it lands, so it counts down unless the attack has
+     begun; a divider step one cycle away at the GATE-on write delays the
+     gate sampling by one cycle, so the decay rate is selected one cycle
+     later and a GATE-off write on the next cycle leaves release selected;
+     a step about to land blocks the divider countdown in that cycle, and
+     a step or a countdown blocks the rate counter reset.
      No reSIDfp source was read and no output sample or table
-     from it is stored here or in the tests; the analog parameters were not
+     from it is stored here or in the tests; no analog parameter was
      fitted to it.
 
 3. Not used

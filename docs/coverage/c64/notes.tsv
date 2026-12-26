@@ -4,12 +4,11 @@
 table	status	ids	note
 formats	partial	tap.v2 crt.types	TAP v2 half waves are read as pulse lengths without pairing them; CRT hardware types are named, the banking of each type comes with the runtime
 formats	partial	g64.speedmap	per-byte speed maps are kept as offsets, not read
-sid	partial	wave.ts wave.tp wave.sp wave.tsp	combined waveforms are fitted to published real-chip data (Breadbin466 6581R4AR); OSC3 bytes equal to reSIDfp: 6581 T+S 95.7%, T+P 93.8%, S+P 98.6%, T+S+P 99.9%; 8580 T+S 10.7%, T+P 51.4%, S+P 52.9%, T+S+P 91.3%; 6581 combined audio level has the wrong polarity or level (fitted gain -0.16)
+sid	partial	wave.ts wave.tp wave.sp wave.tsp	combined waveforms are a line coupling network fitted to published real-chip OSC3 recordings (VICE-testprogs: Dag Lem oscsample0/oscsample1, gpz ref6581/ref8580); OSC3 bytes equal to them (oscsample0/oscsample1/gpz): 6581 T+S 97.1/96.9/95.3%, T+P 95.7/95.8/98.8%, S+P 99.7/99.7/100%, T+S+P 99.9/99.9/100%; 8580 T+S 84.2/84.2/77.0%, T+P 85.4/85.7/94.5%, S+P 85.7/85.9/73.0%, T+S+P 89.4/89.8/87.1%; the two 8580 sweeps differ from each other in 0.05-2.1% of bytes and from gpz in 4-40%; 6581 combined audio level does not match reSIDfp (fitted gain 0.54 for T+S, no correlation for T+P, S+P, T+S+P)
 sid	partial	filter.6581	max deviation from reSIDfp over 30 Hz-12 kHz: LP 2-13 dB (median 0.9-3.5), BP 5-28 dB, HP 6-23 dB, notch 2.5-17 dB; passband about 3.5 dB high and BP/HP fall off above about 7 kHz
 sid	partial	filter.8580	own approximations, not measurements: max deviation from reSIDfp LP 0.6-4.9 dB, BP 18-39 dB, HP 39-41 dB, notch 2.3-11.7 dB
 sid	partial	dac.8580	8580 ladder ratios from the SID_schematics facts; other 8580 analog parameters are own approximations, not measurements
 sid	partial	read.bus	the data bus fade times are the measured 6581 values, used for both models; the 8580 fade is not modelled
-sid	partial	env.gate	ENV3 matches reSIDfp per cycle on all 80 ADSR scripts, 16 short-gate-pulse scripts and random seeds 1-8 (3M cycles each) on both models; a sweep that steps a gate edge across rate counter phases still differs when the edge lands exactly on a rate counter match or a divider-1 breakpoint (462 to 6282 mismatching cycles per sweep)
 sid	partial	filter.routing	the external audio input is not modelled
 hardware	partial	cpu.port	bits 6 and 7 fade after 350000 cycles (6510) or 200000 (8500); VICE models 350000 to 420000 and the real value varies by chip; the only measured 8500 figure is 200000 (VICE cpuport readme, gpz, new C64) while a 2000 cbm-hackers post says the 8500 holds longer (several seconds), so the 8500 value is uncertain
 hardware	partial	cart.crt-types	only type 0 banking; others stop with an unsupported message
