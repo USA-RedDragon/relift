@@ -216,17 +216,16 @@ int rl_orbis_bind_imports(const rl_orbis_import *imports, size_t count)
         if (!g_bound)
             return -1;
     }
+    const unsigned profile = g_agc ? RL_ORBIS_HLE_PS5 : RL_ORBIS_HLE_PS4;
     for (size_t i = 0; i < count; i++) {
         g_bound[i].nid = imports[i].nid;
         g_bound[i].library = imports[i].library ? strdup(imports[i].library) : NULL;
         g_bound[i].module = imports[i].module ? strdup(imports[i].module) : NULL;
-        g_bound[i].hle = rl_orbis_hle_find(imports[i].nid);
-        if (g_bound[i].hle && g_bound[i].hle->fn == h_sceAgcDriverSubmitDcb &&
-            (!g_agc || !imports[i].library || strcmp(imports[i].library, "libSceAgcDriver")))
-            g_bound[i].hle = NULL;
-        if (g_bound[i].hle && !strncmp(g_bound[i].hle->name, "sceUserService", sizeof "sceUserService" - 1) &&
-            (!g_agc || !imports[i].library || strcmp(imports[i].library, "libSceUserService")))
-            g_bound[i].hle = NULL;
+        const rl_orbis_hle *hle = rl_orbis_hle_find(imports[i].nid);
+        if (hle && (!(hle->profiles & profile) ||
+                    (hle->library && (!imports[i].library || strcmp(hle->library, imports[i].library)))))
+            hle = NULL;
+        g_bound[i].hle = hle;
         g_nbound = i + 1;
         uint64_t stub = rl_orbis_stub_address(i);
         if (!rl_orbis_write(imports[i].slot, &stub, 8))

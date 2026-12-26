@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Generates hle_table.c from hle_names.txt: each name with its NID (the first eight bytes of SHA-1 over the name and the
-16-byte naming suffix, read little-endian; guests/orbis/formats/src/nid.rs), sorted by NID. `--check` exits 1 when the
-committed file differs, 2 when a name repeats or two names share a NID."""
+"""Generates the Orbis HLE table and prototypes from hle_names.txt and hle_libraries.tsv.
+
+The optional per-name binding rows are name, library, profile, separated by tabs. A library of * matches any library;
+profile is ps4, ps5, or both. Names without a binding row are unrestricted. The table is ordered by numeric NID.
+`--check` exits 1 when either generated file differs; invalid input exits 2.
+"""
 
 import hashlib
+import re
 import struct
 import sys
 from pathlib import Path
@@ -35,7 +39,27 @@ def render_header(names):
     return "\n".join(out)
 
 
-def render(names):
+def binding_policies(names):
+    path = HERE / "hle_libraries.tsv"
+    profiles = {"ps4": "PS4", "ps5": "PS5", "both": "BOTH"}
+    known = set(names)
+    policies = {}
+    for line_no, line in enumerate(path.read_text().splitlines(), 1):
+        if not line.strip():
+            continue
+        fields = line.split("\t")
+        if len(fields) != 3:
+            raise ValueError(f"{path.name}:{line_no}: expected name, library, profile")
+        name, library, profile = fields
+        if name not in known or name in policies:
+            raise ValueError(f"{path.name}:{line_no}: unknown or duplicate HLE name {name!r}")
+        if (library != "*" and not re.fullmatch(r"[A-Za-z0-9_.-]+", library)) or profile not in profiles:
+            raise ValueError(f"{path.name}:{line_no}: invalid library name or profile")
+        policies[name] = ("NULL" if library == "*" else f'"{library}"', profiles[profile])
+    return policies
+
+
+def render(names, policies):
     rows = sorted((nid(n), n) for n in names)
     out = [
         "/**",
@@ -47,7 +71,8 @@ def render(names):
     ]
     out += ["const rl_orbis_hle rl_orbis_hle_table[] = {"]
     for v, n in rows:
-        out.append(f'    {{ 0x{v:016x}ull, "{n}", h_{n} }},')
+        library, profile = policies.get(n, ("NULL", "BOTH"))
+        out.append(f'    {{ 0x{v:016x}ull, "{n}", h_{n}, {library}, RL_ORBIS_HLE_{profile} }},')
     out += ["};", "", f"const size_t rl_orbis_hle_count = {len(rows)};", ""]
     return "\n".join(out)
 
@@ -57,7 +82,12 @@ def main():
     if len(set(names)) != len(names) or len({nid(n) for n in names}) != len(names):
         print("a name or a NID repeats", file=sys.stderr)
         return 2
-    text = render(names)
+    try:
+        policies = binding_policies(names)
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 2
+    text = render(names, policies)
     header = render_header(names)
     target = HERE / "hle_table.c"
     htarget = HERE / "hle_handlers.h"

@@ -2555,6 +2555,7 @@ test-pce: $(PCE_TESTS)
 .PHONY: test-orbis orbis-nids-check
 orbis-nids-check:
 	python3 guests/orbis/gen/nids.py --check
+	python3 -B guests/orbis/gen/test_nids.py
 
 test-orbis: orbis-nids-check $(ORBIS_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(ORBIS_TESTS))"
