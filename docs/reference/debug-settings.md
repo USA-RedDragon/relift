@@ -272,6 +272,7 @@ source declares them.
 | `RELIFT_STATS` | `runtime/core/rtcode.c` | Logs the engine's and the code watch's counters (RELIFT_STATS=1 runs print it at exit). |
 | `RELIFT_WIIU_DUMP` | `runtime/guests/wiiu/gx2.c` | - RELIFT_WIIU_DUMP=DIR: write DIR/tv-NNNN.png and DIR/drc-NNNN.png of the |
 | `RELIFT_WIIU_DUMP_FRAMES` | `runtime/guests/wiiu/gx2.c` | scan buffers each flip shows; RELIFT_WIIU_DUMP_FRAMES=a,b,c only those flips. |
+| `RELIFT_XBOX_TRACE` | `runtime/guests/xbox/kernel.c` | the program with a report naming it. RELIFT_XBOX_TRACE set in the environment |
 ```
 <!-- /docgen:output -->
 
