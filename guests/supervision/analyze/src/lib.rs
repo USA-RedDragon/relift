@@ -10,7 +10,7 @@
 //! forgets it. A target in the window under a known bank is found in that
 //! bank; under an unknown bank it is found in every bank the cartridge has,
 //! and the runtime's dispatch picks the one the window shows. Each
-//! instruction is keyed by its address and its source (the bank, as the
+//! instruction is keyed by its address and its source (the bank, or the fixed region, as the
 //! runtime's `sv_code_source` names it), so the same address in two banks is
 //! two instructions. `JMP (abs)` and `JMP (abs,X)` reach their targets when
 //! the pointer and the index are known; `RTS` when the stack is, otherwise
@@ -29,7 +29,9 @@ use relift_cpu_mos6502::{ENTRY, Entry, Options, SyncPolicy, Variant, lift_bytes}
 use relift_ir::Flow;
 
 pub use eval::{RAM_LEN, State, Step, step};
-pub use image::{BANK, FIXED, Image, MAX_BANKS, RAM_SOURCE, SYS, Source, WINDOW, io_map};
+pub use image::{
+    BANK, FIXED, FIXED_SOURCE, Image, MAX_BANKS, RAM_SOURCE, SYS, Source, WINDOW, io_map,
+};
 
 /// The CPU: the 65SC02 (CMOS instructions, no bit instructions, no WAI or
 /// STP).

@@ -137,7 +137,11 @@ uint64_t sv_next_event(const sv_machine *m, uint64_t now);
 bool sv_irq(const sv_machine *m);
 /** @brief The 16 KiB bank shown at 0x8000 by system control bits b, as an index into the ROM's banks. */
 uint32_t sv_bank_index(const sv_machine *m, uint8_t b);
-/** @brief The CPU window byte at addr seen as (bank, offset): source of the code there for dispatch. */
+/** @brief The code source of 0xC000-0xFFFF (the last bank as the fixed region shows it), apart from that bank in the window. */
+#define SV_SRC_FIXED 0xFEu
+/** @brief The code source of addresses below 0x8000. */
+#define SV_SRC_RAM 0xFFu
+/** @brief The CPU address addr seen as (source, offset) for dispatch: the window's bank for 0x8000-0xBFFF, SV_SRC_FIXED from 0xC000, SV_SRC_RAM below. */
 uint32_t sv_code_source(const sv_machine *m, uint16_t addr, uint32_t *off);
 /** @brief The clocks of one field at the current sizes. */
 uint64_t sv_field_clocks(const sv_machine *m);

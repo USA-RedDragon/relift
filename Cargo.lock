@@ -2092,6 +2092,7 @@ dependencies = [
  "relift-sms-formats",
  "relift-sms-stage",
  "relift-stage",
+ "relift-supervision-stage",
  "relift-switch",
  "relift-switch-fonts",
  "relift-switch-formats",
@@ -4515,6 +4516,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-supervision"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-mos6502",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+ "relift-supervision-analyze",
+]
+
+[[package]]
 name = "relift-supervision-analyze"
 version = "0.0.0"
 dependencies = [
@@ -4525,6 +4537,22 @@ dependencies = [
 [[package]]
 name = "relift-supervision-formats"
 version = "0.0.0"
+
+[[package]]
+name = "relift-supervision-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-emit",
+ "relift-input",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "relift-supervision",
+ "relift-supervision-analyze",
+ "relift-supervision-formats",
+ "toml",
+]
 
 [[package]]
 name = "relift-supervision-tools"

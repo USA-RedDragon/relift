@@ -39,7 +39,7 @@ TEST(sv_banks_window_and_fixed_last_bank)
     uint32_t off;
     CHECK_EQ(sv_code_source(&m, 0x8123, &off), 1u);
     CHECK_EQ(off, 0x123u);
-    CHECK_EQ(sv_code_source(&m, 0xC010, &off), 3u);
+    CHECK_EQ(sv_code_source(&m, 0xC010, &off), SV_SRC_FIXED);
     CHECK_EQ(sv_code_source(&m, 0x0200, &off), 0xFFu);
     CHECK_EQ(sv_write(&m, 0x8000, 0x55, 30), 0u);
     CHECK_EQ(mem[0x8000], 0x10);

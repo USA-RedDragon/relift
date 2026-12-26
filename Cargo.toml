@@ -127,6 +127,8 @@ relift-channelf = { path = "guests/channelf/guest" }
 relift-channelf-stage = { path = "guests/channelf/stage" }
 relift-supervision-formats = { path = "guests/supervision/formats" }
 relift-supervision-analyze = { path = "guests/supervision/analyze" }
+relift-supervision = { path = "guests/supervision/guest" }
+relift-supervision-stage = { path = "guests/supervision/stage" }
 relift-ql-formats = { path = "guests/ql/formats" }
 relift-ticalc-formats = { path = "guests/ticalc/formats" }
 relift-nes-formats = { path = "guests/nes/formats" }

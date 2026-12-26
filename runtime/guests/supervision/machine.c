@@ -335,14 +335,14 @@ uint32_t sv_code_source(const sv_machine *m, uint16_t addr, uint32_t *off)
 {
     if (addr >= 0xC000u) {
         *off = addr - 0xC000u;
-        return m->banks - 1u;
+        return SV_SRC_FIXED;
     }
     if (addr >= 0x8000u) {
         *off = addr - 0x8000u;
         return sv_bank_index(m, (uint8_t)(m->sys >> 5));
     }
     *off = addr;
-    return 0xFFu;
+    return SV_SRC_RAM;
 }
 
 uint8_t sv_pixel(const sv_machine *m, uint32_t x, uint32_t y)

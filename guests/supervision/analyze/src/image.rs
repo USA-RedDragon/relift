@@ -28,6 +28,10 @@ pub type Source = u32;
 /// The source of an address below `0x8000`.
 pub const RAM_SOURCE: Source = 0xFF;
 
+/// The source of `0xC000-0xFFFF`: the last bank as the fixed region shows
+/// it, apart from the same bank in the window (`SV_SRC_FIXED`).
+pub const FIXED_SOURCE: Source = 0xFE;
+
 /// The cartridge image.
 #[derive(Clone, Debug)]
 pub struct Image {
@@ -62,7 +66,7 @@ impl Image {
     #[must_use]
     pub fn source(&self, addr: u16, bank: Option<u8>) -> Option<Source> {
         if addr >= FIXED {
-            return Some((self.banks - 1) as Source);
+            return Some(FIXED_SOURCE);
         }
         if addr >= WINDOW {
             return bank.map(Source::from);

@@ -78,11 +78,7 @@ fn sext(v: u128, w: Width) -> u128 {
         return v;
     }
     let sign = 1u128 << (bits - 1);
-    if v & sign != 0 {
-        v | !w.mask()
-    } else {
-        v
-    }
+    if v & sign != 0 { v | !w.mask() } else { v }
 }
 
 fn v_at(vals: &[Option<u128>], x: relift_ir::Value) -> Option<u128> {
@@ -202,10 +198,7 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
         let span = match (&inst.op, r) {
             (_, Some(x)) => Some((x, x)),
             (Op::Bin(BinOp::Or | BinOp::Add, a, b), None) => {
-                match (
-                    span_of(block, &spans, *a),
-                    span_of(block, &spans, *b),
-                ) {
+                match (span_of(block, &spans, *a), span_of(block, &spans, *b)) {
                     (Some((al, ah)), Some((bl, bh))) => {
                         let (lo, hi) = (al + bl, ah + bh);
                         let disjoint = matches!(&inst.op, Op::Bin(BinOp::Or, ..))
