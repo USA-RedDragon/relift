@@ -271,6 +271,8 @@ typedef struct rl_orbis_program {
     int argc;
     /** @brief The main thread's stack size, 0 for the default. */
     uint64_t stack_size;
+    /** @brief PS5 gfx10.3 programs need RDNA2 compute. Leave false for PS4. */
+    bool gfx10;
 } rl_orbis_program;
 
 /** @brief Runs a program from its entry until it exits; returns its exit status (64 and up: the start failed). */

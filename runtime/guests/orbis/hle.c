@@ -16,6 +16,7 @@
  * interpreted or compiled at run time.
  */
 #include "orbis_int.h"
+#include "compute.h"
 #include <relift/finish.h>
 #include "hle_handlers.h"
 
@@ -245,6 +246,8 @@ static uint64_t push_string(uint64_t *top, const char *s)
 
 static int start(const rl_orbis_program *p)
 {
+    if (p->gfx10 && !rl_orbis_compute_require())
+        return 64 + 9;
     if (rl_orbis_init(p->app0) != 0)
         return 64 + 1;
     rl_orbis_exit_reset();

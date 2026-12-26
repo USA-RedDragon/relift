@@ -8,6 +8,8 @@
  * links the core, the x86-64 layer and the orbis layer only.
  */
 #include "orbis.h"
+#include "compute.h"
+#include "vkdev.h"
 #include "runner.h"
 
 #include <errno.h>
@@ -186,9 +188,19 @@ static uint64_t computed_fn(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+static uint64_t gpu_entry(rl_ctx *c, uint8_t *mem)
+{
+    bool early = rl_vkdev_made();
+    (void)rl_vkdev_probe();
+    c->r[RL_X64_RDI] = early ? 12 : rl_orbis_compute_require() ? 11 : 10;
+    CALL_SLOT(SLOT_EXIT, CODE + 0x410, CODE + 0x400);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
 static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
+    { CODE + 0x400, 0x20, 0, gpu_entry },
 };
 
 static rl_unit g_unit;
@@ -288,6 +300,22 @@ static int run_it(void *a)
     if (r->reports)
         rl_report_set_dir(r->reports);
     return rl_orbis_run(r->p);
+}
+
+TEST(orbis_only_gfx10_registers_compute_before_guest_entry)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_import imports[] = { { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" } };
+    rl_orbis_program p = make_program(segs, imports, 1, NULL, 0);
+    p.entry = CODE + 0x400;
+    run_args a = { &p, NULL };
+    char out[1024];
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 10);
+    p.gfx10 = true;
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 11);
+    (void)rl_vkdev_probe();
+    CHECK_EQ(rl_orbis_run(&p), 64 + 9);
 }
 
 TEST(orbis_a_program_starts_writes_through_imports_and_exits)
