@@ -1,9 +1,10 @@
 /**
  * @file machine_test.c
  * @brief The Supervision machine on synthetic data: bank switching, VRAM to
- * pixels with scroll, field and frame timing, the LCD DMA's copy and cost,
- * the IRQ timer, the frame NMI and its enable, the IRQ status and its
- * acknowledges, the joypad and the link port.
+ * pixels with scroll, field and frame timing, the display enable and blank,
+ * the field fetch with its quirk line, the LCD DMA's directions, wrap and
+ * speed, the timer on prescaler edges, the frame NMI and its enable, the IRQ
+ * masks, flags and acknowledges, the joypad and the link port.
  */
 #include "machine.h"
 #include "runner.h"
@@ -129,76 +130,190 @@ TEST(sv_scroll_moves_the_picture)
     CHECK_EQ(sv_pixel(&m, 0, 2), 2);
 }
 
-TEST(sv_display_off_blanks_and_wide_lines_double_the_pitch)
+TEST(sv_display_off_blanks_and_wide_lines_step_0x70)
 {
     boot(2);
     plot(0, 0, 3, 0x30);
     run_frame();
     CHECK_EQ(sv_pixel(&m, 0, 0), 0);
     boot(2);
-    plot(0, 2, 3, 0x30);
+    plot(0, 1, 3, 0x70);
     sv_write(&m, 0x2000, 0xC4, 0);
     sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
     run_frame();
     CHECK_EQ(sv_pixel(&m, 0, 1), 3);
 }
 
-TEST(sv_lcd_dma_copies_and_stalls)
+#define FRAME 78720u
+#define LINE 246u
+
+TEST(sv_lcd_enable_waits_for_the_frame_and_writes_blank_it)
+{
+    boot(2);
+    plot(0, 0, 3, 0x30);
+    plot(0, 159, 3, 0x30);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 1000);
+    sv_catch_up(&m, FRAME);
+    CHECK_EQ(sv_pixel(&m, 0, 0), 0);
+    CHECK_EQ(m.lcd.frames, 1u);
+    sv_catch_up(&m, 2u * FRAME);
+    CHECK_EQ(sv_pixel(&m, 0, 0), 3);
+    CHECK_EQ(sv_pixel(&m, 0, 159), 3);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 2u * FRAME + 10u);
+    sv_catch_up(&m, 3u * FRAME);
+    CHECK_EQ(m.lcd.frames, 3u);
+    CHECK_EQ(sv_pixel(&m, 0, 0), 1);
+    CHECK_EQ(sv_pixel(&m, 0, 159), 0);
+    sv_catch_up(&m, 4u * FRAME);
+    CHECK_EQ(sv_pixel(&m, 0, 0), 3);
+    CHECK_EQ(sv_pixel(&m, 0, 159), 3);
+}
+
+TEST(sv_lcd_scroll_takes_effect_per_field_and_line)
+{
+    boot(2);
+    mem[SV_VRAM_BASE + 150u * 0x30u] = 0x0C;
+    mem[SV_VRAM_BASE + 100u * 0x30u] = 0x0C;
+    mem[SV_VRAM_BASE + 101u * 0x30u] = 0x0C;
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
+    sv_catch_up(&m, FRAME);
+    sv_write(&m, 0x2002, 1, FRAME + 100u * LINE + 50u);
+    sv_write(&m, 0x2002, 5, FRAME + 120u * LINE);
+    sv_catch_up(&m, 2u * FRAME);
+    CHECK_EQ(m.lcd.plane[0][100][1], 1);
+    CHECK_EQ(m.lcd.plane[0][101][0], 1);
+    CHECK_EQ(m.lcd.plane[0][150][0], 1);
+    CHECK_EQ(m.lcd.plane[1][150][0], 0);
+}
+
+TEST(sv_lcd_quirk_line_jumps_past_0x1fe0)
+{
+    boot(2);
+    mem[SV_VRAM_BASE + 0x0020u] = 0x03;
+    mem[SV_VRAM_BASE + 0x0028u] = 0xC0;
+    sv_write(&m, 0x2003, 0xA9, 0);
+    sv_write(&m, 0x2002, 0x23, 0);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
+    run_frame();
+    CHECK_EQ(sv_pixel(&m, 157, 0), 3);
+    CHECK_EQ(sv_pixel(&m, 0, 1), 3);
+}
+
+static void dma(uint16_t cbus, uint16_t vbus, uint8_t len)
+{
+    sv_write(&m, 0x2008, (uint8_t)cbus, m.now);
+    sv_write(&m, 0x2009, (uint8_t)(cbus >> 8), m.now);
+    sv_write(&m, 0x200A, (uint8_t)vbus, m.now);
+    sv_write(&m, 0x200B, (uint8_t)(vbus >> 8), m.now);
+    sv_write(&m, 0x200C, len, m.now);
+}
+
+TEST(sv_lcd_dma_direction_wrap_and_speed)
 {
     boot(2);
     for (int i = 0; i < 64; i++)
         mem[0x0100 + i] = (uint8_t)(i + 1);
-    sv_write(&m, 0x2008, 0x00, 0);
-    sv_write(&m, 0x2009, 0x01, 0);
-    sv_write(&m, 0x200A, 0x00, 0);
-    sv_write(&m, 0x200B, 0x40, 0);
-    sv_write(&m, 0x200C, 2, 0);
-    uint32_t stall = sv_write(&m, 0x200D, 0x80, 0);
-    CHECK_EQ(stall, 32u);
+    dma(0x0100, 0x4000, 2);
+    CHECK_EQ(sv_write(&m, 0x200D, 0x80, 0), 32u);
     CHECK_EQ(mem[0x4000], 1);
     CHECK_EQ(mem[0x401F], 32);
     CHECK_EQ(mem[0x4020], 0);
-    stall = sv_write(&m, 0x200D, 0x80, 0);
-    CHECK_EQ(stall, 4096u);
+    CHECK_EQ(sv_write(&m, 0x200D, 0x80, 100), 4096u);
     CHECK_EQ(mem[0x4020], 33);
     CHECK_EQ(m.dma_faults, 0u);
-    sv_write(&m, 0x200B, 0x20, 0);
-    sv_write(&m, 0x200C, 1, 0);
-    sv_write(&m, 0x200D, 0x80, 0);
-    CHECK_EQ(m.dma_faults, 16u);
+    dma(0xC000, 0x1FF8, 1);
+    sv_write(&m, 0x200D, 0x80, 5000);
+    CHECK_EQ(mem[0x5FF8], mem[0xC000]);
+    CHECK_EQ(mem[0x4000], mem[0xC008]);
+    for (int i = 0; i < 16; i++)
+        mem[0x4010 + i] = (uint8_t)(0xA0 + i);
+    dma(0x0300, 0x0010, 1);
+    sv_write(&m, 0x200D, 0x80, 6000);
+    CHECK_EQ(mem[0x0300], 0xA0);
+    CHECK_EQ(mem[0x030F], 0xAF);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 7000);
+    sv_catch_up(&m, FRAME);
+    dma(0x0100, 0x4000, 1);
+    CHECK_EQ(sv_write(&m, 0x200D, 0x80, FRAME + 6u), 20u);
+    dma(0x0100, 0x4000, 1);
+    CHECK_EQ(sv_write(&m, 0x200D, 0x80, FRAME + 601u), 19u);
+    dma(0x0100, 0x4000, 0);
+    CHECK_EQ(sv_write(&m, 0x200D, 0x80, FRAME + 1201u), 4915u);
 }
 
-TEST(sv_timer_irq_at_its_clock)
+TEST(sv_timer_counts_prescaler_edges)
 {
     boot(2);
     sv_write(&m, 0x2026, SV_SYS_IRQ, 100);
     sv_write(&m, 0x2023, 3, 1000);
-    CHECK_EQ(sv_next_event(&m, 1000), 1000u + 3u * 256u);
-    sv_catch_up(&m, 1000 + 3 * 256 - 1);
+    CHECK_EQ(sv_next_event(&m, 1000), 1792u);
+    CHECK_EQ(sv_read(&m, 0x2023, 1151), 3);
+    CHECK_EQ(sv_read(&m, 0x2023, 1152), 2);
+    sv_catch_up(&m, 1791);
     CHECK(!sv_irq(&m));
-    CHECK_EQ(sv_read(&m, 0x2023, 1000 + 256 + 5), 2);
-    sv_catch_up(&m, 1000 + 3 * 256);
+    CHECK_EQ(sv_read(&m, 0x2023, 1664), 0);
+    sv_catch_up(&m, 1792);
     CHECK(sv_irq(&m));
-    CHECK_EQ(sv_read(&m, 0x2027, 1000 + 3 * 256), SV_IRQ_TIMER);
-    CHECK_EQ(sv_read(&m, 0x2023, 1000 + 3 * 256 + 9999), 0);
-    (void)sv_read(&m, 0x2024, 1000 + 3 * 256 + 10000);
+    CHECK_EQ(sv_read(&m, 0x2027, 1800), SV_IRQ_TIMER);
+    sv_write(&m, 0x2024, 0, 1810);
     CHECK(!sv_irq(&m));
+    sv_catch_up(&m, 1900);
+    CHECK(!sv_irq(&m));
+    sv_write(&m, 0x2023, 0, 2000);
+    CHECK(!sv_irq(&m));
+    CHECK_EQ(sv_next_event(&m, 2000), 2048u);
+    sv_catch_up(&m, 2048);
+    CHECK(sv_irq(&m));
+    (void)sv_read(&m, 0x2024, 2050);
+    sv_write(&m, 0x2023, 0, 2100);
+    CHECK(sv_irq(&m));
+    (void)sv_read(&m, 0x2024, 2101);
     sv_write(&m, 0x2026, SV_SYS_IRQ | SV_SYS_SLOW_TIMER, 20000);
     sv_write(&m, 0x2023, 2, 20000);
-    sv_catch_up(&m, 20000 + 2 * 16384 - 1);
+    CHECK_EQ(sv_next_event(&m, 20000), 49152u);
+    sv_catch_up(&m, 49151);
     CHECK(!sv_irq(&m));
-    sv_catch_up(&m, 20000 + 2 * 16384);
+    sv_catch_up(&m, 49152);
     CHECK(sv_irq(&m));
-    (void)sv_read(&m, 0x2024, 60000);
-    sv_write(&m, 0x2023, 0, 60001);
-    CHECK(sv_irq(&m));
-    (void)sv_read(&m, 0x2024, 60002);
-    sv_write(&m, 0x2026, 0, 60003);
-    sv_write(&m, 0x2023, 0, 60004);
+    (void)sv_read(&m, 0x2024, 49153);
+    sv_write(&m, 0x2026, SV_SYS_IRQ, 65536u + 8192u);
+    sv_write(&m, 0x2023, 5, 65536u + 8192u);
+    sv_write(&m, 0x2026, SV_SYS_IRQ | SV_SYS_SLOW_TIMER, 65536u + 8193u);
+    CHECK_EQ(sv_read(&m, 0x2023, 65536u + 8194u), 4);
+    sv_write(&m, 0x2026, 0, 200000);
+    sv_write(&m, 0x2023, 0, 200000);
     CHECK(!sv_irq(&m));
-    CHECK_EQ(sv_read(&m, 0x2027, 60005), SV_IRQ_TIMER);
+    CHECK_EQ(sv_read(&m, 0x2027, 200001), SV_IRQ_TIMER);
 }
 
+TEST(sv_irq_masks_are_separate_and_flags_ignore_them)
+{
+    boot(2);
+    mem[0x0100] = 0xFF;
+    sv_write(&m, 0x2018, 0x00, 0);
+    sv_write(&m, 0x2019, 0x01, 0);
+    sv_write(&m, 0x201A, 1, 0);
+    sv_write(&m, 0x201B, 0x08, 0);
+    sv_write(&m, 0x2026, SV_SYS_IRQ, 0);
+    sv_write(&m, 0x201C, 0x80, 0);
+    uint8_t l, r;
+    sv_sound_level(&m.snd, 256, &l, &r);
+    CHECK_EQ(l, 15);
+    sv_catch_up(&m, 33u * 256u);
+    CHECK_EQ(sv_read(&m, 0x2027, 33u * 256u), SV_IRQ_DMA);
+    CHECK(!sv_irq(&m));
+    sv_write(&m, 0x2026, SV_SYS_ADMA_IRQ, 9000);
+    CHECK(sv_irq(&m));
+    sv_write(&m, 0x2025, 0, 9001);
+    CHECK(!sv_irq(&m));
+    CHECK_EQ(sv_read(&m, 0x2027, 9002), 0);
+    mem[0x4000] = 0xFF;
+    sv_write(&m, 0x2018, 0x00, 10000);
+    sv_write(&m, 0x2019, 0x40, 10000);
+    sv_write(&m, 0x201C, 0x80, 10000);
+    sv_sound_level(&m.snd, 10256, &l, &r);
+    CHECK_EQ(l, 0);
+}
 TEST(sv_nmi_every_65536_with_enable)
 {
     boot(2);
@@ -228,14 +343,17 @@ TEST(sv_joypad_bits_active_low)
     CHECK_EQ(sv_read(&m, 0x2020, 2), 0x82);
 }
 
-TEST(sv_link_port_reads_idle_high)
+TEST(sv_link_port_data_2021_direction_2022)
 {
     boot(2);
     (void)sv_read(&m, 0x2020, 0);
-    CHECK_EQ(sv_read(&m, 0x2022, 1), 0xFF);
-    sv_write(&m, 0x2021, 0x0C, 2);
-    sv_write(&m, 0x2022, 0x01, 3);
+    CHECK_EQ(sv_read(&m, 0x2021, 1), 0xFF);
+    sv_write(&m, 0x2022, 0x0C, 2);
+    sv_write(&m, 0x2021, 0x01, 3);
     mem[0x10] = 0x50;
     (void)sv_read(&m, 0x0010, 4);
-    CHECK_EQ(sv_read(&m, 0x2022, 5), 0x5D);
+    CHECK_EQ(sv_read(&m, 0x2021, 5), 0x5D);
+    sv_write(&m, 0x2022, 0x0F, 6);
+    (void)sv_read(&m, 0x0010, 7);
+    CHECK_EQ(sv_read(&m, 0x2021, 8), 0x5F);
 }

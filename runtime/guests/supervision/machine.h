@@ -5,12 +5,14 @@
  * registers and its VRAM to LCD DMA, the IRQ timer, the frame NMI, the sound
  * unit (sound.h), the joypad and the link port.
  *
- * Relift's own code from Kevin Horton's public reverse engineering notes
- * (Supervision_Tech.txt V4.00, 2011; preserved under the Unlicense at
- * github.com/GrenderG/supervision_reveng_notes). Time is in CPU clocks
- * (4 MHz, one per 65SC02 cycle) from power on. The machine is lazy:
- * sv_catch_up runs the LCD scan and the sound to a clock and sv_next_event
- * gives the first clock at which an interrupt input may change on its own.
+ * Relift's own code from two public reverse engineering sources, facts
+ * only: Kevin Horton's notes (Supervision_Tech.txt V4.00, 2011; preserved
+ * under the Unlicense at github.com/GrenderG/supervision_reveng_notes) and
+ * Osman Celimli's notes (EQU_WATARA.asm, tailchao.com/Wataroo/EQU_WATARA.asm),
+ * which win where the two differ. Time is in CPU clocks (4 MHz, one per
+ * 65SC02 cycle) from power on. The machine is lazy: sv_catch_up runs the LCD
+ * scan and the sound to a clock and sv_next_event gives the first clock at
+ * which an interrupt input may change on its own.
  *
  * The CPU window (64 KiB at mem): work RAM 0x0000-0x1FFF, the I/O
  * registers 0x2000-0x202F, VRAM 0x4000-0x5FFF, the selected 16 KiB bank at
@@ -20,20 +22,38 @@
  * 0x8000-0xFFFF to sv_read / sv_write. Reads of unmapped addresses return
  * the last byte on the bus.
  *
- * LCD: a field is LCD_Y_Size lines of ((LCD_X_Size & 0xFC) + 4) * 6 clocks
- * (246 at 0xA0: 41 six-clock slots, the first reading the line's first VRAM
- * byte as the latch pulses, each later one reading the next byte and
- * sending 4 pixels); a frame is two fields, the first sending bits 0, 2, 4,
- * 6 of each byte (weight 1) and the second bits 1, 3, 5, 7 (weight 2).
- * Lines start at VRAM Y_Scroll * 0x30 and step 0x30 (0x60 when LCD_X_Size
- * > 0xC3), wrapping in 8 KiB with 0x1FE0 taken as 0; X_Scroll's upper six
- * bits add bytes and its lower two delay the pixels. Columns and rows the
- * sizes do not reach keep what they last showed. A write to 0x2026 restarts
- * the scan at the first line of the first field.
+ * LCD: a slot is 6 clocks, a line (LCD_X_Size / 4) + 1 slots, a field
+ * LCD_Y_Size lines and a frame two fields; the scan never restarts. At the
+ * start of each field START = (Y_Scroll * 0x30 + X_Scroll / 4) & 0x1FFF
+ * (taken & 0x1F from 0x1FE0); each line walks (LCD_X_Size / 4) + 1 bytes
+ * from START, wrapping at 0x2000, and a fetch pointer reaching 0x1FE0 jumps
+ * 0x40 further and marks the line; the next START is START + 0x30 (0x70 from
+ * LCD_X_Size 0xC4), plus 0x40 after a marked line, or else & 0x1F from
+ * 0x1FB0 + LCD_X_Size / 4. The first slot of a line reads its first byte,
+ * each later one the next byte and sends 4 pixels shifted by X_Scroll's low
+ * two bits (taken per line). The first field sends bits 0, 2, 4, 6 of each
+ * byte (weight 1) and the second bits 1, 3, 5, 7 (weight 2). Columns and
+ * rows the sizes do not reach keep what they last showed. 0x2026 bit 3 is
+ * taken at the start of each frame: off, the scan keeps its timing with no
+ * VRAM reads and sends blank pixels. Any write to 0x2026 blanks the panel
+ * until the next frame.
+ *
+ * LCD DMA: 0x200B bit 14 (or a CBUS address from 0x8000) copies CBUS to
+ * VRAM, else VRAM to CBUS; the VRAM cursor is 13 bits and wraps; both
+ * addresses advance and the length counts down. One byte per clock with the
+ * display off; with it on the clock that starts each LCD slot is the
+ * display's, so 5 bytes per 6 clocks. The CPU stalls for those clocks, so
+ * IRQs and NMIs wait for the end.
+ *
+ * Timer: a free running prescaler counts every clock; the timer counts down
+ * on each rising edge of its bit 7 (or bit 13 with 0x2026 bit 4) and sets
+ * the timer flag when it is 0 while that bit is low, once per write of
+ * 0x2023; a change of 0x2026 bit 4 that raises the tapped bit is an edge.
  *
  * Interrupts: the NMI is an edge every 65536 clocks while 0x2026 bit 0 is
- * set; the IRQ is a level, the timer flag or the audio DMA flag while 0x2026
- * bit 1 is set.
+ * set; the IRQ is a level, the timer flag while 0x2026 bit 1 is set or the
+ * audio DMA flag while bit 2 is set; the flags in 0x2027 ignore the masks
+ * and clear on a read or write of 0x2024 or 0x2025.
  */
 #ifndef RELIFT_SV_MACHINE_H
 #define RELIFT_SV_MACHINE_H
@@ -72,6 +92,7 @@
 /** @brief 0x2026 bits. */
 #define SV_SYS_NMI 0x01u
 #define SV_SYS_IRQ 0x02u
+#define SV_SYS_ADMA_IRQ 0x04u
 #define SV_SYS_DISPLAY 0x08u
 #define SV_SYS_SLOW_TIMER 0x10u
 /** @brief 0x2027 bits. */
@@ -87,6 +108,9 @@ typedef struct sv_lcd {
     uint32_t line, slot;
     uint16_t vstart, vtemp;
     uint8_t old;
+    /** @brief The fine X scroll of the line, whether the line hit 0x1FE0, the display enable of the frame and the blank after a 0x2026 write. */
+    uint8_t fine;
+    bool quirk, on, blank;
     /** @brief Bit planes: plane[f][y][x] is what field f last sent to pixel (x, y). */
     uint8_t plane[2][SV_LCD_H][SV_LCD_W];
     /** @brief Frames (field pairs) completed. */
@@ -105,16 +129,17 @@ typedef struct sv_machine {
     sv_lcd lcd;
     uint8_t dma_src_lo, dma_src_hi, dma_dst_lo, dma_dst_hi, dma_len;
     uint64_t dma_bytes, dma_faults;
+    /** @brief The timer count, whether it may still set the flag, and the clock its state is at. */
     uint8_t timer;
+    bool timer_armed;
     uint64_t timer_at;
-    uint32_t timer_div;
-    bool timer_running;
     uint8_t irq_status;
     /** @brief The next NMI edge not yet latched, and the latch. */
     uint64_t nmi_next;
     bool nmi;
     uint64_t nmi_cycle;
     uint8_t pad;
+    /** @brief The link port: 0x2022 direction (1 input), 0x2021 output latch, the input pins. */
     uint8_t link_ddr, link_out, link_in;
     uint8_t regs[0x30];
     sv_sound snd;

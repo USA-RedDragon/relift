@@ -26,16 +26,9 @@ static uint8_t sound_fetch(void *opaque, uint16_t addr, uint8_t bank)
     sv_machine *m = opaque;
     if (addr >= 0x8000u && addr < 0xC000u)
         return rom_byte(m, sv_bank_index(m, bank), addr - 0x8000u);
+    if (addr >= SV_VRAM_BASE && addr < SV_VRAM_BASE + SV_VRAM_SIZE)
+        return 0;
     return m->mem[addr];
-}
-
-static void lcd_restart(sv_machine *m, uint64_t now)
-{
-    sv_lcd *l = &m->lcd;
-    l->next = now;
-    l->field = 0;
-    l->line = 0;
-    l->slot = 0;
 }
 
 int sv_init(sv_machine *m, uint8_t *mem, const uint8_t *rom, size_t rom_len, uint32_t audio_rate)
@@ -55,9 +48,7 @@ int sv_init(sv_machine *m, uint8_t *mem, const uint8_t *rom, size_t rom_len, uin
     m->pad = 0xFF;
     m->link_ddr = 0x0F;
     m->link_in = 0x0F;
-    m->timer_div = 256;
     m->nmi_next = SV_NMI_PERIOD;
-    lcd_restart(m, 0);
     sv_sound_init(&m->snd, audio_rate, sound_fetch, m);
     return 0;
 }
@@ -71,40 +62,66 @@ uint64_t sv_field_clocks(const sv_machine *m)
     return (uint64_t)lcd_slots(&m->lcd) * SV_SLOT_CLOCKS * lcd_lines(&m->lcd);
 }
 
-static uint16_t wrap_vram(uint32_t a)
+static void field_start(sv_lcd *l)
 {
-    a &= 0x1FFFu;
-    return (uint16_t)(a == 0x1FE0u ? 0u : a);
+    uint32_t s = ((uint32_t)l->y_scroll * 0x30u + (uint32_t)(l->x_scroll >> 2)) & 0x1FFFu;
+    l->vstart = (uint16_t)(s >= 0x1FE0u ? s & 0x1Fu : s);
+}
+
+static uint8_t lcd_fetch(sv_machine *m)
+{
+    sv_lcd *l = &m->lcd;
+    uint8_t v = l->on ? m->mem[SV_VRAM_BASE + l->vtemp] : 0u;
+    l->vtemp = (uint16_t)((l->vtemp + 1u) & 0x1FFFu);
+    if (l->vtemp == 0x1FE0u) {
+        l->vtemp = (uint16_t)((l->vtemp + 0x40u) & 0x1FFFu);
+        l->quirk = true;
+    }
+    return v;
+}
+
+static void line_end(sv_lcd *l)
+{
+    uint32_t s = (uint32_t)l->vstart + (l->x_size >= 0xC4u ? 0x70u : 0x30u);
+    if (l->quirk)
+        s = (s + 0x40u) & 0x1FFFu;
+    else if (s >= 0x1FB0u + (uint32_t)(l->x_size >> 2))
+        s &= 0x1Fu;
+    l->vstart = (uint16_t)(s & 0x1FFFu);
 }
 
 static void lcd_slot(sv_machine *m)
 {
     sv_lcd *l = &m->lcd;
-    const uint8_t *vram = m->mem + SV_VRAM_BASE;
-    if (l->line == 0 && l->slot == 0)
-        l->vstart = wrap_vram((uint32_t)l->y_scroll * 0x30u);
+    if (l->line == 0 && l->slot == 0) {
+        if (!l->field) {
+            l->on = m->sys & SV_SYS_DISPLAY;
+            l->blank = false;
+        }
+        field_start(l);
+    }
     if (l->slot == 0) {
-        l->vtemp = (uint16_t)((l->vstart + (l->x_scroll >> 2)) & 0x1FFFu);
-        l->old = vram[l->vtemp];
-        l->vtemp = (uint16_t)((l->vtemp + 1u) & 0x1FFFu);
+        l->vtemp = l->vstart;
+        l->fine = l->x_scroll & 3u;
+        l->quirk = false;
+        l->old = lcd_fetch(m);
     } else {
-        uint8_t cur = vram[l->vtemp];
+        uint8_t cur = lcd_fetch(m);
         uint16_t pix = (uint16_t)(cur << 8 | l->old);
-        uint8_t out = (uint8_t)(pix >> ((l->x_scroll & 3u) << 1));
-        bool on = m->sys & SV_SYS_DISPLAY;
+        uint8_t out = (uint8_t)(pix >> (l->fine << 1));
+        bool show = l->on && !l->blank;
         for (uint32_t k = 0; k < 4; k++) {
             uint32_t x = 4u * (l->slot - 1u) + k;
             if (x < SV_LCD_W && l->line < SV_LCD_H)
-                l->plane[l->field][l->line][x] = on ? (uint8_t)(out >> (2u * k + l->field) & 1u) : 0u;
+                l->plane[l->field][l->line][x] = show ? (uint8_t)(out >> (2u * k + l->field) & 1u) : 0u;
         }
         l->old = cur;
-        l->vtemp = (uint16_t)((l->vtemp + 1u) & 0x1FFFu);
     }
     l->next += SV_SLOT_CLOCKS;
     if (++l->slot < lcd_slots(l))
         return;
     l->slot = 0;
-    l->vstart = wrap_vram(l->vstart + (l->x_size > 0xC3u ? 0x60u : 0x30u));
+    line_end(l);
     if (++l->line < lcd_lines(l))
         return;
     l->line = 0;
@@ -113,19 +130,56 @@ static void lcd_slot(sv_machine *m)
         l->frames++;
 }
 
-static uint64_t timer_expiry(const sv_machine *m)
+static uint32_t tap_bit(const sv_machine *m) { return m->sys & SV_SYS_SLOW_TIMER ? 13u : 7u; }
+
+static bool tap_high(uint64_t t, uint32_t b) { return (t >> b) & 1u; }
+
+static uint64_t next_rise(uint64_t t, uint32_t b)
 {
-    if (!m->timer_running)
-        return UINT64_MAX;
-    return m->timer_at + (uint64_t)m->timer * m->timer_div;
+    uint64_t p = 1ull << b;
+    uint64_t r = (t & ~(2u * p - 1u)) + p;
+    return r > t ? r : r + 2u * p;
 }
 
-static uint8_t timer_value(const sv_machine *m, uint64_t now)
+static uint64_t next_fall(uint64_t t, uint32_t b)
 {
-    if (!m->timer_running)
-        return m->timer;
-    uint64_t ticks = (now - m->timer_at) / m->timer_div;
-    return ticks >= m->timer ? 0u : (uint8_t)(m->timer - ticks);
+    uint64_t p2 = 2ull << b;
+    return (t / p2 + 1u) * p2;
+}
+
+static uint64_t timer_fire(const sv_machine *m)
+{
+    if (!m->timer_armed)
+        return UINT64_MAX;
+    uint32_t b = tap_bit(m);
+    uint64_t t = m->timer_at;
+    if (m->timer)
+        return next_rise(t, b) + ((uint64_t)(m->timer - 1u) << (b + 1u)) + (1ull << b);
+    return tap_high(t, b) ? next_fall(t, b) : t;
+}
+
+static void timer_to(sv_machine *m, uint64_t now)
+{
+    if (now < m->timer_at)
+        return;
+    uint32_t b = tap_bit(m);
+    if (m->timer) {
+        uint64_t r = next_rise(m->timer_at, b);
+        if (r <= now) {
+            uint64_t k = ((now - r) >> (b + 1u)) + 1u;
+            if (k >= m->timer) {
+                m->timer_at = r + ((uint64_t)(m->timer - 1u) << (b + 1u));
+                m->timer = 0;
+            } else {
+                m->timer = (uint8_t)(m->timer - k);
+            }
+        }
+    }
+    if (timer_fire(m) <= now) {
+        m->irq_status |= SV_IRQ_TIMER;
+        m->timer_armed = false;
+    }
+    m->timer_at = now;
 }
 
 void sv_catch_up(sv_machine *m, uint64_t now)
@@ -141,11 +195,7 @@ void sv_catch_up(sv_machine *m, uint64_t now)
         }
         m->nmi_next += SV_NMI_PERIOD;
     }
-    if (timer_expiry(m) <= now) {
-        m->timer = 0;
-        m->timer_running = false;
-        m->irq_status |= SV_IRQ_TIMER;
-    }
+    timer_to(m, now);
     sv_sound_dma_update(&m->snd, now);
     if (m->snd.dma_irq) {
         m->snd.dma_irq = false;
@@ -154,14 +204,18 @@ void sv_catch_up(sv_machine *m, uint64_t now)
     m->now = now;
 }
 
-bool sv_irq(const sv_machine *m) { return (m->irq_status & 3u) && (m->sys & SV_SYS_IRQ); }
+bool sv_irq(const sv_machine *m)
+{
+    return ((m->irq_status & SV_IRQ_TIMER) && (m->sys & SV_SYS_IRQ)) ||
+           ((m->irq_status & SV_IRQ_DMA) && (m->sys & SV_SYS_ADMA_IRQ));
+}
 
 uint64_t sv_next_event(const sv_machine *m, uint64_t now)
 {
     uint64_t next = UINT64_MAX;
     if (m->sys & SV_SYS_NMI)
         next = m->nmi_next;
-    uint64_t t = timer_expiry(m);
+    uint64_t t = timer_fire(m);
     if (t < next)
         next = t;
     uint64_t d = sv_sound_dma_end(&m->snd);
@@ -176,15 +230,15 @@ static uint8_t link_read(const sv_machine *m)
     return (uint8_t)((m->bus & 0xF0u) | (v & 0x0Fu));
 }
 
-static uint8_t io_peek(const sv_machine *m, uint16_t a, uint64_t now)
+static uint8_t io_peek(const sv_machine *m, uint16_t a)
 {
     switch (a) {
     case 0x2020u:
         return m->pad;
-    case 0x2022u:
+    case 0x2021u:
         return link_read(m);
     case 0x2023u:
-        return timer_value(m, now);
+        return m->timer;
     case 0x2027u:
         return m->irq_status;
     default:
@@ -200,8 +254,16 @@ uint8_t sv_peek(const sv_machine *m, uint16_t addr)
     if (addr < 0x2000u || (addr >= SV_VRAM_BASE && addr < 0x6000u) || addr >= 0x8000u)
         return m->mem[addr];
     if (addr < 0x2030u)
-        return io_peek(m, addr, m->now);
+        return io_peek(m, addr);
     return m->bus;
+}
+
+static void ack(sv_machine *m, uint16_t addr)
+{
+    if (addr == 0x2024u)
+        m->irq_status &= (uint8_t)~SV_IRQ_TIMER;
+    else if (addr == 0x2025u)
+        m->irq_status &= (uint8_t)~SV_IRQ_DMA;
 }
 
 uint8_t sv_read(sv_machine *m, uint16_t addr, uint64_t now)
@@ -211,11 +273,8 @@ uint8_t sv_read(sv_machine *m, uint16_t addr, uint64_t now)
     if (addr < 0x2000u || (addr >= SV_VRAM_BASE && addr < 0x6000u) || addr >= 0x8000u) {
         v = m->mem[addr];
     } else if (addr < 0x2030u) {
-        v = io_peek(m, addr, now);
-        if (addr == 0x2024u)
-            m->irq_status &= (uint8_t)~SV_IRQ_TIMER;
-        else if (addr == 0x2025u)
-            m->irq_status &= (uint8_t)~SV_IRQ_DMA;
+        v = io_peek(m, addr);
+        ack(m, addr);
     } else {
         v = m->bus;
     }
@@ -223,42 +282,67 @@ uint8_t sv_read(sv_machine *m, uint16_t addr, uint64_t now)
     return v;
 }
 
-static uint32_t lcd_dma(sv_machine *m)
+static uint8_t cbus_read(sv_machine *m, uint16_t a)
 {
-    uint16_t src = (uint16_t)(m->dma_src_hi << 8 | m->dma_src_lo);
+    if (a < 0x2000u || a >= 0x8000u)
+        return m->mem[a];
+    m->dma_faults++;
+    return a >= SV_VRAM_BASE && a < SV_VRAM_BASE + SV_VRAM_SIZE ? 0u : m->bus;
+}
+
+static void cbus_write(sv_machine *m, uint16_t a, uint8_t v)
+{
+    if (a < 0x2000u)
+        m->mem[a] = v;
+    else
+        m->dma_faults++;
+}
+
+static uint32_t lcd_dma(sv_machine *m, uint64_t now)
+{
+    uint16_t cb = (uint16_t)(m->dma_src_hi << 8 | m->dma_src_lo);
     uint16_t dst = (uint16_t)(m->dma_dst_hi << 8 | m->dma_dst_lo);
+    uint16_t vb = dst & 0x1FFFu;
+    bool to_vram = (dst & 0x4000u) || (cb & 0x8000u);
     uint32_t n = m->dma_len ? 16u * m->dma_len : 4096u;
-    for (uint32_t i = 0; i < n; i++) {
-        uint16_t s = (uint16_t)(src + i), d = (uint16_t)(dst + i);
-        uint8_t b = m->mem[s];
-        if (d >= SV_VRAM_BASE && d < SV_VRAM_BASE + SV_VRAM_SIZE)
-            m->mem[d] = b;
+    uint8_t *vram = m->mem + SV_VRAM_BASE;
+    uint64_t c = now;
+    for (uint32_t i = 0; i < n; c++) {
+        while (m->lcd.next <= c)
+            lcd_slot(m);
+        if (m->lcd.on && c % SV_SLOT_CLOCKS == 0)
+            continue;
+        uint16_t ca = (uint16_t)(cb + i), va = (uint16_t)((vb + i) & 0x1FFFu);
+        if (to_vram)
+            vram[va] = cbus_read(m, ca);
         else
-            m->dma_faults++;
+            cbus_write(m, ca, vram[va]);
+        i++;
     }
-    src = (uint16_t)(src + n);
-    dst = (uint16_t)(dst + n);
-    m->dma_src_lo = (uint8_t)src;
-    m->dma_src_hi = (uint8_t)(src >> 8);
+    cb = (uint16_t)(cb + n);
+    dst = (uint16_t)((dst & 0xE000u) | ((vb + n) & 0x1FFFu));
+    m->dma_src_lo = (uint8_t)cb;
+    m->dma_src_hi = (uint8_t)(cb >> 8);
     m->dma_dst_lo = (uint8_t)dst;
     m->dma_dst_hi = (uint8_t)(dst >> 8);
     m->dma_len = 0;
     m->dma_bytes += n;
-    return n;
+    return (uint32_t)(c - now);
 }
 
 static void set_sys(sv_machine *m, uint8_t v, uint64_t now)
 {
     uint8_t old = m->sys;
-    if (m->timer_running && ((old ^ v) & SV_SYS_SLOW_TIMER)) {
-        m->timer = timer_value(m, now);
-        m->timer_at = now;
-    }
+    uint32_t ob = tap_bit(m);
     m->sys = v;
-    m->timer_div = v & SV_SYS_SLOW_TIMER ? 16384u : 256u;
+    uint32_t nb = tap_bit(m);
+    if (!tap_high(now, ob) && tap_high(now, nb) && m->timer)
+        m->timer--;
+    m->timer_at = now;
+    timer_to(m, now);
     if ((old ^ v) >> 5)
         fill_bank(m, 0x8000, sv_bank_index(m, (uint8_t)(v >> 5)));
-    lcd_restart(m, now);
+    m->lcd.blank = true;
 }
 
 uint32_t sv_write(sv_machine *m, uint16_t addr, uint8_t v, uint64_t now)
@@ -308,19 +392,23 @@ uint32_t sv_write(sv_machine *m, uint16_t addr, uint8_t v, uint64_t now)
         break;
     case 0x200Du:
         if (v & 0x80u)
-            return lcd_dma(m);
+            return lcd_dma(m, now);
         break;
     case 0x2021u:
-        m->link_ddr = v & 0x0Fu;
+        m->link_out = v & 0x0Fu;
         break;
     case 0x2022u:
-        m->link_out = v & 0x0Fu;
+        m->link_ddr = v & 0x0Fu;
         break;
     case 0x2023u:
         m->timer = v;
+        m->timer_armed = true;
         m->timer_at = now;
-        m->timer_running = true;
-        sv_catch_up(m, now);
+        timer_to(m, now);
+        break;
+    case 0x2024u:
+    case 0x2025u:
+        ack(m, addr);
         break;
     case 0x2026u:
         set_sys(m, v, now);
