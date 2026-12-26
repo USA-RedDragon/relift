@@ -106,6 +106,19 @@ TEST(orbis_user_service_reports_one_local_login)
     CHECK_EQ(h[0]->fn(&k), 0);
     CHECK_EQ(h[0]->fn(&k), 0x80960003u);
     k.a[0] = DATA;
+    CHECK_EQ(h[3]->fn(&k), 0);
+    CHECK(rl_orbis_read(DATA, words, sizeof words));
+    CHECK_EQ(words[0], 0);
+    CHECK_EQ(words[1], 1);
+    CHECK_EQ(words[2], 0xaaaaaaaau);
+    CHECK_EQ(words[3], 0xaaaaaaaau);
+    CHECK_EQ(words[4], 0xaaaaaaaau);
+    k.a[0] = 0;
+    CHECK_EQ(h[0]->fn(&k), 0x80960003u);
+    words[0] = 0xaaaaaaaau;
+    words[1] = 0xaaaaaaaau;
+    CHECK(rl_orbis_write(DATA, words, sizeof words));
+    k.a[0] = DATA;
     CHECK_EQ(h[3]->fn(&k), 0x80960007u);
     CHECK(rl_orbis_read(DATA, words, sizeof words));
     for (size_t i = 0; i < sizeof words / sizeof words[0]; i++)
@@ -126,6 +139,11 @@ TEST(orbis_user_service_reports_one_local_login)
     const uint32_t priority = 0x2ff;
     CHECK(rl_orbis_write(DATA, &priority, sizeof priority));
     CHECK_EQ(h[0]->fn(&k), 0);
+    CHECK_EQ(h[3]->fn(&k), 0);
+    CHECK(rl_orbis_read(DATA, words, sizeof words));
+    CHECK_EQ(words[0], 0);
+    CHECK_EQ(words[1], 1);
+    CHECK_EQ(h[3]->fn(&k), 0x80960007u);
     CHECK_EQ(h[4]->fn(&k), 0);
 }
 
