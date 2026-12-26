@@ -2,6 +2,7 @@
 //! of a module's executable pages (`docs/abi.md` section 5.2).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use relift_guest::{Frontend, Module, SectionKind};
 use relift_ir::{Flow, Next};
@@ -223,4 +224,212 @@ pub fn superset(fe: &(dyn Frontend + Sync), module: &Module, hot: &Layout) -> Su
         out.layout.functions.extend(more.functions);
     }
     out
+}
+
+/// The guest page the class map is cut into: `RL_CODE_PAGE_SLOTS` words.
+const PAGE_WORDS: u64 = 1024;
+
+/// How many words of a module's executable pages fall in each class.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Census {
+    /// The words of the executable pages.
+    pub words: u64,
+    /// The hot unit's entries.
+    pub hot: u64,
+    /// The words the cold functions cover.
+    pub cold: u64,
+    /// The traps that hold zero or sit inside an instruction.
+    pub zero: u64,
+    /// The traps that hold padding.
+    pub pad: u64,
+    /// The traps that hold no instruction the frontend decodes.
+    pub undecodable: u64,
+}
+
+impl Census {
+    /// Adds `o`'s counts to these.
+    pub fn add(&mut self, o: &Census) {
+        self.words += o.words;
+        self.hot += o.hot;
+        self.cold += o.cold;
+        self.zero += o.zero;
+        self.pad += o.pad;
+        self.undecodable += o.undecodable;
+    }
+
+    /// The counts as one line of a build's notes.
+    #[must_use]
+    pub fn line(&self) -> String {
+        format!(
+            "{} words: {} hot entries, {} cold entries, {} traps ({} zero, {} padding, {} undecodable)",
+            self.words,
+            self.hot,
+            self.cold,
+            self.zero + self.pad + self.undecodable,
+            self.zero,
+            self.pad,
+            self.undecodable
+        )
+    }
+}
+
+/// The class of every word of a module's executable pages.
+#[derive(Debug)]
+pub struct CodeMap {
+    /// The address of the map's first word, at a page's start.
+    pub lo: u64,
+    /// `RL_CODE_PAGE_BYTES` per page: two bits per word.
+    pub bits: Vec<u8>,
+    /// The count of each class.
+    pub census: Census,
+}
+
+/// The classes of `module`'s words: `RL_CODE_HOT` at each of `hot` (the
+/// hot unit's entries), else `RL_CODE_COLD` at each instruction of the
+/// `cold` functions, else `RL_CODE_TRAP`. A segment can start partway
+/// into a page: the slots before it stay traps rather than the map
+/// reaching past the last executable page.
+///
+/// # Errors
+///
+/// A word left a trap holds an instruction: coverage is not total.
+pub fn code_map(
+    fe: &dyn Frontend,
+    module: &Module,
+    hot: &BTreeSet<u64>,
+    cold: &[&Outline],
+) -> Result<CodeMap, String> {
+    let Some((lo, hi)) = exec_range(module) else {
+        return Ok(CodeMap {
+            lo: 0,
+            bits: Vec::new(),
+            census: Census::default(),
+        });
+    };
+    let g = fe.granule();
+    let mut covered = Bits::new(lo, hi, g);
+    for o in cold {
+        covered.cover(o);
+    }
+    let words = (hi - lo) / g;
+    let prefix = (lo / g) % PAGE_WORDS;
+    let pages = (prefix + words).div_ceil(PAGE_WORDS);
+    let mut bits = vec![0u8; usize::try_from(pages * PAGE_WORDS / 4).unwrap_or(0)];
+    let mut c = Census {
+        words,
+        ..Census::default()
+    };
+    let mut open = Vec::new();
+    let mut inside = lo;
+    for k in 0..words {
+        let pc = lo + g * k;
+        let class = if hot.contains(&pc) {
+            c.hot += 1;
+            inside = inside.max(pc + sweep_step(fe, module, pc, g));
+            1u8
+        } else if covered.get(pc) {
+            c.cold += 1;
+            inside = inside.max(pc + sweep_step(fe, module, pc, g));
+            2u8
+        } else if pc < inside {
+            c.zero += 1;
+            0u8
+        } else {
+            match spare(fe, module, pc) {
+                Spare::Zero => c.zero += 1,
+                Spare::Pad => c.pad += 1,
+                Spare::Undecodable => c.undecodable += 1,
+                Spare::Code { len, .. } => {
+                    open.push(pc);
+                    inside = pc + if g == 1 { len.max(1) } else { g };
+                }
+            }
+            0u8
+        };
+        let i = usize::try_from(prefix + k).unwrap_or(0);
+        bits[i / 4] |= class << (2 * (i % 4));
+    }
+    if let Some(first) = open.first() {
+        return Err(format!(
+            "coverage of {} is not total: {} words that hold an instruction have no entry, the first at {:#x} ({}+{:#x})",
+            module.name,
+            open.len(),
+            first,
+            module.name,
+            first - module.base
+        ));
+    }
+    Ok(CodeMap {
+        lo: lo - prefix * g,
+        bits,
+        census: c,
+    })
+}
+
+/// The C of `map` as the `rl_code_map` named `sym` over the units `hot`
+/// and `cold`, with identical pages kept once.
+#[must_use]
+pub fn code_map_c(
+    headers: &[&str],
+    map: &CodeMap,
+    sym: &str,
+    hot: &str,
+    cold: &str,
+    module: &str,
+) -> String {
+    let page = (PAGE_WORDS / 4) as usize;
+    let mut index: BTreeMap<&[u8], u32> = BTreeMap::new();
+    let mut patterns: Vec<&[u8]> = Vec::new();
+    let mut pages = Vec::new();
+    for p in map.bits.chunks(page) {
+        let n = u32::try_from(patterns.len()).unwrap_or(u32::MAX);
+        let k = *index.entry(p).or_insert_with(|| {
+            patterns.push(p);
+            n
+        });
+        pages.push(k);
+    }
+    let mut t = String::new();
+    for h in headers {
+        let _ = writeln!(t, "#include <{h}>");
+    }
+    let _ = writeln!(
+        t,
+        "extern const rl_unit {hot};\nextern const rl_unit {cold};"
+    );
+    t.push_str("static const uint32_t pages[] = {");
+    for (k, p) in pages.iter().enumerate() {
+        if k % 16 == 0 {
+            t.push_str("\n   ");
+        }
+        let _ = write!(t, " {p}u,");
+    }
+    if pages.is_empty() {
+        t.push_str(" 0u");
+    }
+    let _ = write!(
+        t,
+        "\n}};\nstatic const uint8_t patterns[{}] = {{",
+        patterns.len().max(1) * page
+    );
+    for p in &patterns {
+        for row in p.chunks(32) {
+            t.push_str("\n   ");
+            for b in row {
+                let _ = write!(t, " {b:#04x},");
+            }
+        }
+    }
+    if patterns.is_empty() {
+        t.push_str(" 0");
+    }
+    let _ = write!(
+        t,
+        "\n}};\nconst rl_code_map {sym};\nconst rl_code_map {sym} = {{ RL_CODE_MAP_VERSION, {}u, {}u, UINT64_C({:#x}), pages, patterns, &{hot}, &{cold}, {} }};\n",
+        pages.len(),
+        patterns.len(),
+        map.lo,
+        relift_guest::c_string(module)
+    );
+    t
 }

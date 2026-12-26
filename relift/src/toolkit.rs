@@ -359,9 +359,16 @@ impl Toolkit for Session<'_> {
         ),
         (sym, hot_unit, cold_unit, name): (&str, &str, &str, &str),
     ) -> Result<(String, String), String> {
-        let map = crate::total::code_map(fe, module, hot, cold)?;
+        let map = relift_analyze::total::code_map(fe, module, hot, cold)?;
         Ok((
-            crate::total::code_map_c(fe.abi_headers(), &map, sym, hot_unit, cold_unit, name),
+            relift_analyze::total::code_map_c(
+                fe.abi_headers(),
+                &map,
+                sym,
+                hot_unit,
+                cold_unit,
+                name,
+            ),
             map.census.line(),
         ))
     }

@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The relift crates that the Switch glue (`lift_hash::GLUE`, `lift_hash::GLUE_FILES`) names
+/// The relift crates that the Switch glue (`lift_hash::GLUE`) names
 /// and that are not Switch lifting code: other guests' helpers and
 /// presentation. The test `the_switch_glue_links_only_hashed_or_listed_crates`
 /// below keeps this list honest.
@@ -46,10 +46,7 @@ fn tree(name: &str) -> PathBuf {
         put(&root, &format!("{c}/src/lib.rs"), c.as_bytes());
         put(&root, &format!("{c}/Cargo.toml"), b"[package]\n");
     }
-    for f in lift_hash::GLUE_FILES
-        .iter()
-        .chain(lift_hash::LINUX_GLUE_FILES)
-    {
+    for f in lift_hash::LINUX_GLUE_FILES {
         put(&root, f, f.as_bytes());
     }
     root
@@ -84,16 +81,6 @@ fn a_change_in_a_lifting_crate_moves_the_hash() {
         let before = hash(&root);
         put(&root, &format!("{c}/src/lib.rs"), b"changed");
         assert_ne!(hash(&root), before, "{c}");
-    }
-}
-
-#[test]
-fn a_change_in_a_glue_file_moves_the_hash() {
-    for f in lift_hash::GLUE_FILES {
-        let root = tree("lift-hash-glue-file");
-        let before = hash(&root);
-        put(&root, f, b"changed");
-        assert_ne!(hash(&root), before, "{f}");
     }
 }
 
@@ -296,9 +283,6 @@ fn switch_tree(name: &str) -> PathBuf {
     for c in lift_hash::GLUE {
         put(&root, &format!("{c}/x.rs"), c.as_bytes());
     }
-    for f in lift_hash::GLUE_FILES {
-        put(&root, f, f.as_bytes());
-    }
     root
 }
 
@@ -356,12 +340,6 @@ fn the_switch_hash_moves_with_its_closure_and_not_with_other_guests() {
         put(&root, &format!("{c}/src/lib.rs"), b"fn changed() {}");
         assert_ne!(switch_hash(&root), before, "{c}");
     }
-    for f in lift_hash::GLUE_FILES {
-        let root = switch_tree("lift-hash-switch-glue");
-        let before = switch_hash(&root);
-        put(&root, f, b"fn changed() {}");
-        assert_ne!(switch_hash(&root), before, "{f}");
-    }
 }
 
 #[test]
@@ -373,7 +351,6 @@ fn the_switch_glue_links_only_hashed_or_listed_crates() {
     files.retain(|f| {
         let rel = f.strip_prefix(&root).expect("under root");
         lift_hash::GLUE.iter().any(|g| rel.starts_with(g))
-            || lift_hash::GLUE_FILES.iter().any(|g| rel == Path::new(g))
     });
     assert!(!files.is_empty());
     for f in files {

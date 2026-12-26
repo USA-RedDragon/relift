@@ -100,7 +100,6 @@ fn main() {
     for c in lift_hash::CRATES
         .iter()
         .chain(lift_hash::GLUE)
-        .chain(lift_hash::GLUE_FILES)
         .chain(lift_hash::LINUX_GLUE_FILES)
     {
         println!("cargo:rerun-if-changed=../{c}");

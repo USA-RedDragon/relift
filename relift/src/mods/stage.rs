@@ -208,7 +208,7 @@ impl Stage {
     }
 
     /// The superset functions of module `i` over its outlines `hot`
-    /// ([`crate::total::superset`]), from the cache when the module and
+    /// ([`relift_analyze::total::superset`]), from the cache when the module and
     /// `hot` are unchanged since a build that kept them; gives whether they
     /// came from the cache.
     ///
@@ -221,13 +221,13 @@ impl Stage {
         i: usize,
         module: &Module,
         hot: &Layout,
-    ) -> Result<(crate::total::Superset, bool), BoxError> {
+    ) -> Result<(relift_analyze::total::Superset, bool), BoxError> {
         let path = self.cache_dir.join(format!("{i}.cold.zst"));
         let key = cache::superset_key(&cache::key(&self.tool, module), hot);
         if let Some(layout) = cache::read(&path, &key) {
-            return Ok((crate::total::Superset { layout, roots: 0 }, true));
+            return Ok((relift_analyze::total::Superset { layout, roots: 0 }, true));
         }
-        let s = crate::total::superset(fe, module, hot);
+        let s = relift_analyze::total::superset(fe, module, hot);
         cache::write(&path, &key, &s.layout)?;
         Ok((s, false))
     }

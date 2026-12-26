@@ -100,10 +100,6 @@ pub const CRATES: &[&str] = &[
 /// Folders of the `relift` crate itself that shape what is lifted.
 pub const GLUE: &[&str] = &["relift/src/a64", "relift/src/mods"];
 
-/// Single files of the `relift` crate that shape what is lifted: the cold
-/// superset's discovery.
-pub const GLUE_FILES: &[&str] = &["relift/src/total.rs"];
-
 /// The crates that decide what the Linux guest's analysis and emit make:
 /// the transitive closure of `relift-linux` (the test
 /// `every_crate_the_linux_guest_links_is_in_its_hash` keeps it so). A
@@ -160,9 +156,9 @@ pub const LINUX_CRATES: &[&str] = &[
     "guests/linux/guest",
 ];
 
-/// The files of the `relift` crate that feed the Linux guest's lifting: its
-/// driver (emit options, the cold copy) and the cold superset's discovery.
-pub const LINUX_GLUE_FILES: &[&str] = &["guests/linux/stage/src/lib.rs", "relift/src/total.rs"];
+/// The files beside its crates that feed the Linux guest's lifting: its
+/// driver (emit options, the cold copy).
+pub const LINUX_GLUE_FILES: &[&str] = &["guests/linux/stage/src/lib.rs"];
 
 /// The crates whose dependency closure decides what the Switch guest's
 /// analysis and emit make. The closure, not a list, is hashed
@@ -266,7 +262,7 @@ pub fn switch_hash(root: &Path) -> io::Result<[u8; 32]> {
         .map(String::as_str)
         .chain(GLUE.iter().copied())
         .collect();
-    hash_files(root, &files_of(root, dirs.iter(), GLUE_FILES)?)
+    hash_files(root, &files_of(root, dirs.iter(), &[])?)
 }
 
 fn skip(rel: &str) -> bool {
@@ -310,7 +306,7 @@ fn walk(
 ///
 /// A listed folder cannot be read.
 pub fn files(root: &Path) -> io::Result<Vec<PathBuf>> {
-    files_of(root, CRATES.iter().chain(GLUE), GLUE_FILES)
+    files_of(root, CRATES.iter().chain(GLUE), &[])
 }
 
 /// The files of the folders `dirs` (a nested crate not among them left out)

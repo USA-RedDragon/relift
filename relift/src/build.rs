@@ -411,7 +411,7 @@ fn emit_modules(
         native_selected: Vec::new(),
         engine: None,
     };
-    let mut census = crate::total::Census::default();
+    let mut census = relift_analyze::total::Census::default();
     let rows: Vec<usize> = placed.iter().map(|p| ui.row(&p.name)).collect();
     let mut fpsr = crate::a64::fpflags::Fpsr::new(placed);
     if settings.emit.fenv_windows {
@@ -1062,7 +1062,7 @@ struct ColdMade {
     files: Vec<PathBuf>,
     unit: String,
     map: String,
-    census: crate::total::Census,
+    census: relift_analyze::total::Census,
 }
 
 /// Emits the cold copy of a module: every function of its hot layout and
@@ -1205,13 +1205,20 @@ fn emit_cold(
     written?;
     store.finish()?;
     remove_stale_shards(&dir, &files)?;
-    let map = crate::total::code_map(cpu, module, &hot, &all)?;
+    let map = relift_analyze::total::code_map(cpu, module, &hot, &all)?;
     let sym = format!("rl_code_{i}_{}", c_ident(&p.name));
     let map_c = dir.join("codemap.c");
     relift_cache::write_if_changed(
         &map_c,
-        crate::total::code_map_c(cpu.abi_headers(), &map, &sym, m.hot_unit, &unit, &p.name)
-            .as_bytes(),
+        relift_analyze::total::code_map_c(
+            cpu.abi_headers(),
+            &map,
+            &sym,
+            m.hot_unit,
+            &unit,
+            &p.name,
+        )
+        .as_bytes(),
     )?;
     let mut out: Vec<PathBuf> = files
         .iter()

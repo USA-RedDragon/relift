@@ -57,7 +57,6 @@ pub mod sdkfetch;
 pub mod settings;
 pub mod switch;
 pub mod toolkit;
-pub mod total;
 pub mod ui;
 mod wasm_c;
 mod wasm_command;
