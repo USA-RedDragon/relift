@@ -5286,6 +5286,21 @@ name = "relift-ws-formats"
 version = "0.0.0"
 
 [[package]]
+name = "relift-x68k-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-x68k-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-proc",
+ "relift-x68k-formats",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-xbox"
 version = "0.0.0"
 dependencies = [

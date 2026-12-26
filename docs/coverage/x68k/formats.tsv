@@ -1,0 +1,23 @@
+# title: Sharp X68000 media and program formats this crate reads
+# source: MAME lib/formats dim_dsk.cpp and d88_dsk.cpp (BSD-3-Clause), Fuman68k (MIT), erique/scsitools (MIT), public Human68k documentation; facts only, retrieved 2026-12-25
+# scope: The format ids the reader names or accepts. Per-field layouts are not rows.
+id	name	group
+floppy.xdf	XDF/HDM/2HD raw, 77 cylinders x 2 heads x 8 x 1024	Formats
+floppy.raw2hc	2HC raw, 15 x 512	Formats
+floppy.raw2hq	2HQ raw, 18 x 512	Formats
+floppy.raw2hde	2HDE raw, 9 x 1024	Formats
+floppy.raw2dd	2DD raw, 9 x 512	Formats
+floppy.dim	DIM, header type byte, track map and DIFC HEADER	Formats
+floppy.dim.2hs	DIM 2HS sector numbering	Formats
+floppy.d88	D88, header, track table, per-sector headers	Formats
+hdd.hdf	HDF, SASI raw 256-byte sectors	Formats
+hdd.hds	HDS, X68SCSI1 header and X68K partition table	Formats
+fs.human68k.fat12	Human68k FAT12, big-endian and plain BPB, default 2HD layout	Formats
+fs.human68k.fat16	Human68k FAT16	Formats
+fs.human68k.names	Human68k 18+3 names, raw Shift-JIS	Formats
+exe.hu	HU .X executable, delta relocation, bss	Formats
+exe.r	.R raw image	Formats
+rom.ipl	IPL ROM role, 128 KiB	Formats
+rom.cgrom	CGROM role, 768 KiB	Formats
+rom.scsi	SCSI ROM role, 8 KiB	Formats
+boot.record	boot record at 0x2000	Formats

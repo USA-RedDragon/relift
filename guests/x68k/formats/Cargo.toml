@@ -1,0 +1,18 @@
+[package]
+name = "relift-x68k-formats"
+description = "Sharp X68000 media: XDF/HDM/2HD raw, DIM and D88 floppy images, HDF and HDS hard disks with the X68K partition table, the Human68k FAT12/FAT16 file system (18+3 names), HU .X executables with relocation, ROM roles by size and the boot sector entry; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

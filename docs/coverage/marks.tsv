@@ -391,3 +391,8 @@ cpus/riscv/src/lift/generated/rv32/ldst.rs	coverage	linux/isa-rv32gc	lbu lhu lb 
 cpus/riscv/src/lift/generated/rv32/system.rs	coverage	linux/isa-rv32gc	fence ecall ebreak fence.i
 cpus/riscv/src/lift/generated/rv32/mul.rs	coverage	linux/isa-rv32gc	mul mulh mulhsu mulhu divu div remu rem
 cpus/riscv/src/lift/generated/rv32/csr.rs	coverage	linux/isa-rv32gc	csrrw csrrs csrrc csrrwi csrrsi csrrci
+guests/x68k/formats/src/floppy.rs	coverage	x68k/formats	floppy.xdf floppy.raw2hc floppy.raw2hq floppy.raw2hde floppy.raw2dd floppy.dim floppy.dim.2hs floppy.d88
+guests/x68k/formats/src/hdd.rs	coverage	x68k/formats	hdd.hdf hdd.hds
+guests/x68k/formats/src/human68k.rs	coverage	x68k/formats	fs.human68k.fat12 fs.human68k.fat16 fs.human68k.names
+guests/x68k/formats/src/exe.rs	coverage	x68k/formats	exe.hu exe.r
+guests/x68k/formats/src/roles.rs	coverage	x68k/formats	rom.ipl rom.cgrom rom.scsi boot.record

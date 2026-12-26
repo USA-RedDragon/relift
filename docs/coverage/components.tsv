@@ -123,6 +123,8 @@ guests/a5200/tools	-		command line tool over the formats crate
 guests/a7800/formats	-		Atari 7800 cartridge format reader: the guest has no spec tables or runtime yet, so no area measures it
 guests/a7800/tools	-		command line tool over the formats crate
 guests/bbc/analyze	-		discovery inputs for the shared 6502 discovery, no platform part
+guests/x68k/formats	x68k	Media and program formats	
+guests/x68k/tools	-		command line tool over the formats crate
 guests/bbc/formats	bbc	Disc, tape and ROM images	
 guests/bbc/tools	-		command line tool over the formats crate
 guests/c64/analyze	-		function discovery tool for lifting, no platform part

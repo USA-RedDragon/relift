@@ -1,0 +1,13 @@
+# title: which area of the meter each group of each table of x68k feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: M68000
+area	kind	table	groups
+Media and program formats	formats	formats	*
+M68000 instructions	cpu	census:cpus/m68k/census.tsv	m68000
+Graphics: CRTC, video controller, sprites and BG	gpu	-	-
+Audio: YM2151 OPM and MSM6258 ADPCM	audio	-	-
+Input: keyboard, mouse, joysticks	input	-	-
+Hardware: MFP, DMAC, FDC, SASI, RTC, I/O	registers	-	-
+IPL ROM IOCS and Human68k calls (HLE)	os	-	-
