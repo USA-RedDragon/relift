@@ -9,6 +9,7 @@
 #include "mac_priv.h"
 #include "mach_vm.h"
 #include "mhost.h"
+#include "mhost_a.h"
 #include "sys_a.h"
 
 #include <stdio.h>
@@ -248,6 +249,12 @@ static int do_read(uint64_t fd, uint64_t buf, uint64_t n, int64_t off, uint64_t 
         return D_ENXIO;
     if (!mac_user_span(buf, n, RL_VM_W))
         return D_EFAULT;
+    if (f->dtype == MAC_DTYPE_SOCKET && f->sock) {
+        if (off >= 0)
+            return 29;
+        mh_iov v = { n ? mac_host(buf) : NULL, n };
+        return mac_sock_rw(f, false, &v, 1, r);
+    }
     if (f->mem) {
         uint64_t pos = off >= 0 ? (uint64_t)off : f->off;
         uint64_t k = pos < f->size ? f->size - pos : 0;
@@ -276,6 +283,10 @@ static int do_write(uint64_t fd, uint64_t buf, uint64_t n, uint64_t r[2])
         return D_EBADF;
     if (!mac_user_span(buf, n, RL_VM_R))
         return D_EFAULT;
+    if (f->dtype == MAC_DTYPE_SOCKET && f->sock) {
+        mh_iov v = { n ? mac_host(buf) : NULL, n };
+        return mac_sock_rw(f, true, &v, 1, r);
+    }
     int64_t k = mh_write(f->host, mac_host(buf), n);
     if (k < 0)
         return (int)-k;
@@ -795,6 +806,10 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         int kerr = mac_kevent_close(a[0]);
         if (kerr)
             return kerr;
+        if (f->dtype == MAC_DTYPE_SOCKET) {
+            mac_sock_close(f);
+            return 0;
+        }
         if (f->host > 2)
             mh_close(f->host);
         f->used = false;

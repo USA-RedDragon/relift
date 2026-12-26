@@ -103,6 +103,25 @@ int mac_sys_a(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2], int *p
     case 186:
     case 248:
         return mac_sys_a_sys(c, nr, a, r);
+    case 27:
+    case 28:
+    case 29:
+    case 30:
+    case 31:
+    case 32:
+    case 97:
+    case 98:
+    case 104:
+    case 105:
+    case 106:
+    case 118:
+    case 133:
+    case 134:
+    case 135:
+        return mac_sys_a_sock(c, nr, a, r);
+    case 93:
+    case 230:
+        return mac_sys_a_wait(nr, a, r);
     default:
         return -1;
     }

@@ -8,6 +8,7 @@
  */
 #include "mhost.h"
 #include "mhost_a.h"
+#include "mhost_a_sock.h"
 #include "sys_a.h"
 
 #include <stdlib.h>
@@ -42,6 +43,10 @@ int mac_fd_alloc(int from)
 static void fd_release(int g)
 {
     mac_fd *f = &mac.fds[g];
+    if (f->dtype == MAC_DTYPE_SOCKET) {
+        mac_sock_close(f);
+        return;
+    }
     if (f->host > 2)
         mh_close(f->host);
     f->used = false;
@@ -52,7 +57,7 @@ static int dup_into(const mac_fd *from, int g)
     mac_fd *t = &mac.fds[g];
     int64_t h = -1;
     if (from->host >= 0) {
-        h = mh_dup(from->host);
+        h = from->dtype == MAC_DTYPE_SOCKET ? mhs_dup(from->host) : mh_dup(from->host);
         if (h < 0) {
             t->used = false;
             return (int)-h;
@@ -60,6 +65,7 @@ static int dup_into(const mac_fd *from, int g)
     }
     *t = *from;
     t->host = (int)h;
+    mac_sock_hold(t);
     return 0;
 }
 
@@ -221,7 +227,9 @@ static int do_vec(rl_ctx *c, bool write, uint64_t fd, uint64_t iov_at, uint64_t 
     mac_fd *f = fd_get(fd);
     if (!err && !f)
         err = E_BADF;
-    if (!err && f->host >= 0 && !f->mem) {
+    if (!err && f->dtype == MAC_DTYPE_SOCKET && f->sock) {
+        err = mac_sock_rw(f, write, h, (int)n, r);
+    } else if (!err && f->host >= 0 && !f->mem) {
         int64_t k = write ? mh_writev(f->host, h, (int)n) : mh_readv(f->host, h, (int)n);
         if (k < 0)
             err = (int)-k;

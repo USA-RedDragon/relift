@@ -80,6 +80,7 @@ typedef struct mac_fd {
     bool shm;
     char path[512];
     struct kq *kq;
+    struct mac_sock *sock;
 } mac_fd;
 
 

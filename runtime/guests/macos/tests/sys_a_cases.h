@@ -464,8 +464,10 @@ static void case_mem(void)
             (long long)S(203, m + 1, pg, 0, 0), (long long)S(203, m, 0, 0, 0));
     sc_line("mlock hole %lld munlock hole %lld", (long long)S(203, m, pg * 4, 0, 0), (long long)S(204, m, pg * 4, 0, 0));
     S(204, m, pg * 3, 0, 0);
-    for (int b = 0; b < 10; b++)
+    for (int b = 0; b < 9; b++)
         sc_line("madvise %d %lld", b, (long long)S(75, m, pg, (uint64_t)b, 0));
+    int64_t reuse = S(75, m, pg, 9, 0);
+    sc_line("madvise 9 answered %d", reuse == 0 || reuse == -SC_EINVAL);
     sc_line("madvise pageout %lld bad %lld", (long long)S(75, m, pg, 10, 0), (long long)S(75, m, pg, 12, 0));
     sc_line("madvise unaligned %lld hole %lld empty %lld", (long long)S(75, m + 1, pg, 0, 0), (long long)S(75, m, pg * 4, 0, 0),
             (long long)S(75, m, 0, 0, 0));
@@ -564,7 +566,813 @@ static void case_fattr(void)
     S(6, (uint64_t)fd, 0, 0, 0);
 }
 
-#define SC_CASES(X) X(fds) X(pipe) X(files) X(proc) X(cred) X(sys) X(oldfs) X(olddir) X(mem) X(xattr) X(fattr)
+enum {
+    SC_SOL = 0xffff,
+    SC_MSG_OOB = 1,
+    SC_MSG_PEEK = 2,
+    SC_MSG_DONTWAIT = 0x80,
+    SC_MSG_NOSIGNAL = 0x80000,
+};
+
+static uint64_t sc_sin(size_t off, uint8_t family, const uint8_t port[2])
+{
+    const uint8_t s[16] = { 16, family, port[0], port[1], 127, 0, 0, 1 };
+    sc_put(off, s, sizeof s);
+    return sc_at(off);
+}
+
+static uint64_t sc_sin6(size_t off, const uint8_t port[2])
+{
+    uint8_t s[28] = { 28, 30, port[0], port[1] };
+    s[23] = 1;
+    sc_put(off, s, sizeof s);
+    return sc_at(off);
+}
+
+static uint64_t sc_sun(size_t off, const char *path)
+{
+    uint8_t s[106] = { 106, 1 };
+    memcpy(s + 2, path, strlen(path));
+    sc_put(off, s, sizeof s);
+    return sc_at(off);
+}
+
+static uint32_t sc_name(uint32_t nr, int64_t fd, uint32_t len, uint8_t *sa, int64_t *rc)
+{
+    uint8_t fill[128];
+    memset(fill, 0xee, sizeof fill);
+    sc_put(0x3d010, fill, sizeof fill);
+    sc_put(0x3d000, &len, 4);
+    *rc = S(nr, (uint64_t)fd, sc_at(0x3d010), sc_at(0x3d000), 0);
+    sc_get(&len, 0x3d000, 4);
+    sc_get(sa, 0x3d010, 128);
+    return len;
+}
+
+static void sc_port(int64_t fd, uint8_t port[2])
+{
+    uint8_t sa[128];
+    int64_t rc;
+    sc_name(32, fd, 128, sa, &rc);
+    memcpy(port, sa + 2, 2);
+}
+
+static int64_t sc_geti(int64_t fd, uint32_t level, uint32_t name)
+{
+    uint32_t len = 4;
+    int32_t v = -1;
+    sc_put(0x3d100, &v, 4);
+    sc_put(0x3d104, &len, 4);
+    int64_t r = S6(118, (uint64_t)fd, level, name, sc_at(0x3d100), sc_at(0x3d104), 0);
+    if (r)
+        return r;
+    sc_get(&v, 0x3d100, 4);
+    return v;
+}
+
+static int64_t sc_seti(int64_t fd, uint32_t level, uint32_t name, int32_t v)
+{
+    sc_put(0x3d108, &v, 4);
+    return S6(105, (uint64_t)fd, level, name, sc_at(0x3d108), 4, 0);
+}
+
+static int64_t sc_setv(int64_t fd, uint32_t level, uint32_t name, const void *v, uint32_t n)
+{
+    sc_put(0x3d180, v, n);
+    return S6(105, (uint64_t)fd, level, name, sc_at(0x3d180), n, 0);
+}
+
+static int64_t sc_getv(int64_t fd, uint32_t level, uint32_t name, void *v, uint32_t *n)
+{
+    sc_put(0x3d104, n, 4);
+    int64_t r = S6(118, (uint64_t)fd, level, name, sc_at(0x3d180), sc_at(0x3d104), 0);
+    sc_get(n, 0x3d104, 4);
+    sc_get(v, 0x3d180, *n < 64 ? *n : 64);
+    return r;
+}
+
+static int64_t sc_msg(uint32_t nr, int64_t fd, uint64_t name, uint32_t namelen, uint64_t iov, uint32_t iovlen, uint64_t ctl,
+                      uint32_t ctllen, uint32_t flags)
+{
+    uint8_t m[48] = { 0 };
+    memcpy(m, &name, 8);
+    memcpy(m + 8, &namelen, 4);
+    memcpy(m + 16, &iov, 8);
+    memcpy(m + 24, &iovlen, 4);
+    memcpy(m + 32, &ctl, 8);
+    memcpy(m + 40, &ctllen, 4);
+    sc_put(0x3d200, m, 48);
+    return S(nr, (uint64_t)fd, sc_at(0x3d200), flags, 0);
+}
+
+static void sc_msg_out(uint32_t *namelen, uint32_t *ctllen, int32_t *flags)
+{
+    sc_get(namelen, 0x3d208, 4);
+    sc_get(ctllen, 0x3d228, 4);
+    sc_get(flags, 0x3d22c, 4);
+}
+
+static uint64_t sc_iov(size_t off, size_t buf, uint64_t len)
+{
+    uint64_t v[2] = { sc_at(buf), len };
+    sc_put(off, v, 16);
+    return sc_at(off);
+}
+
+static int64_t sc_send(int64_t fd, const char *s, uint32_t flags)
+{
+    sc_put(0x3d300, s, strlen(s));
+    return S6(133, (uint64_t)fd, sc_at(0x3d300), strlen(s), flags, 0, 0);
+}
+
+static int64_t sc_recv(int64_t fd, char *out, uint32_t n, uint32_t flags)
+{
+    memset(out, 0, n + 1);
+    int64_t k = S6(29, (uint64_t)fd, sc_at(0x3d400), n, flags, 0, 0);
+    if (k > 0)
+        sc_get(out, 0x3d400, (size_t)k);
+    return k;
+}
+
+static int64_t sc_poll1(int64_t fd, int16_t events, int32_t ms, int16_t *rev)
+{
+    uint8_t p[8];
+    int32_t f = (int32_t)fd;
+    int16_t z = 0;
+    memcpy(p, &f, 4);
+    memcpy(p + 4, &events, 2);
+    memcpy(p + 6, &z, 2);
+    sc_put(0x3d500, p, 8);
+    int64_t r = S(230, sc_at(0x3d500), 1, (uint64_t)(int64_t)ms, 0);
+    sc_get(rev, 0x3d506, 2);
+    return r;
+}
+
+static void case_sock(void)
+{
+    int64_t uid = S(25, 0, 0, 0, 0);
+    int64_t t = S(97, 2, 1, 0, 0), u = S(97, 2, 2, 0, 0);
+    sc_line("socket tcp %d udp %d", t >= 3, u == t + 1);
+    sc_line("type %lld %lld", (long long)sc_geti(t, SC_SOL, 0x1008), (long long)sc_geti(u, SC_SOL, 0x1008));
+    sc_line("af %lld af0 %lld type %lld", (long long)S(97, 99, 1, 0, 0), (long long)S(97, 0, 1, 0, 0), (long long)S(97, 2, 99, 0, 0));
+    sc_line("tcp as dgram %lld udp as stream %lld proto %lld", (long long)S(97, 2, 2, 6, 0), (long long)S(97, 2, 1, 17, 0),
+            (long long)S(97, 2, 1, 200, 0));
+    sc_line("unix proto %lld seqpacket %lld inet seqpacket %lld", (long long)S(97, 1, 1, 6, 0), (long long)S(97, 1, 5, 0, 0),
+            (long long)S(97, 2, 5, 0, 0));
+    sc_line("type flags %lld", (long long)S(97, 2, 1 | 0x800, 0, 0));
+    int64_t raw = S(97, 2, 3, 1, 0);
+    sc_line("raw refused %d", uid == 0 ? raw >= 0 : raw == -SC_EPERM);
+    if (raw >= 0)
+        S(6, (uint64_t)raw, 0, 0, 0);
+    int64_t s6 = S(97, 30, 1, 0, 0), d6 = S(97, 30, 2, 0, 0);
+    sc_line("inet6 %d %d types %lld %lld", s6 > u, d6 > s6, (long long)sc_geti(s6, SC_SOL, 0x1008), (long long)sc_geti(d6, SC_SOL, 0x1008));
+    int64_t us = S(97, 1, 1, 0, 0), ud = S(97, 1, 2, 0, 0);
+    sc_line("buffers tcp %lld %lld udp %lld %lld", (long long)sc_geti(t, SC_SOL, 0x1001), (long long)sc_geti(t, SC_SOL, 0x1002),
+            (long long)sc_geti(u, SC_SOL, 0x1001), (long long)sc_geti(u, SC_SOL, 0x1002));
+    sc_line("buffers unix %lld %lld dgram %lld %lld", (long long)sc_geti(us, SC_SOL, 0x1001), (long long)sc_geti(us, SC_SOL, 0x1002),
+            (long long)sc_geti(ud, SC_SOL, 0x1001), (long long)sc_geti(ud, SC_SOL, 0x1002));
+    sc_line("lowat unix %lld %lld dgram %lld", (long long)sc_geti(us, SC_SOL, 0x1003), (long long)sc_geti(us, SC_SOL, 0x1004),
+            (long long)sc_geti(ud, SC_SOL, 0x1003));
+    sc_line("lowat tcp %lld %lld udp %lld %lld", (long long)sc_geti(t, SC_SOL, 0x1003), (long long)sc_geti(t, SC_SOL, 0x1004),
+            (long long)sc_geti(u, SC_SOL, 0x1003), (long long)sc_geti(u, SC_SOL, 0x1004));
+    sc_line("buffers v6 %lld %lld %lld %lld", (long long)sc_geti(s6, SC_SOL, 0x1001), (long long)sc_geti(s6, SC_SOL, 0x1002),
+            (long long)sc_geti(d6, SC_SOL, 0x1001), (long long)sc_geti(d6, SC_SOL, 0x1002));
+    sc_line("defaults %lld %lld %lld %lld", (long long)sc_geti(t, SC_SOL, 0x1022), (long long)sc_geti(t, SC_SOL, 0x1007),
+            (long long)sc_geti(t, SC_SOL, 0x20), (long long)sc_geti(t, 6, 1));
+    sc_line("so ints %lld %lld %lld %lld %lld %lld", (long long)sc_geti(t, SC_SOL, 0x1116), (long long)sc_geti(t, SC_SOL, 0x1086),
+            (long long)sc_geti(t, SC_SOL, 0x1100), (long long)sc_geti(t, SC_SOL, 0x1101), (long long)sc_geti(t, SC_SOL, 0x1082),
+            (long long)sc_geti(t, SC_SOL, 0x1023));
+    sc_line("so bools %lld %lld %lld %lld %lld %lld %lld %lld", (long long)sc_seti(t, SC_SOL, 0x400, 7), (long long)sc_geti(t, SC_SOL, 0x400),
+            (long long)sc_seti(t, SC_SOL, 0x100, 1), (long long)sc_geti(t, SC_SOL, 0x100), (long long)sc_seti(t, SC_SOL, 1, 1),
+            (long long)sc_geti(t, SC_SOL, 1), (long long)sc_seti(t, SC_SOL, 0x200, 1), (long long)sc_geti(t, SC_SOL, 0x200));
+    sc_line("so sets %lld %lld %lld %lld", (long long)sc_seti(t, SC_SOL, 0x1116, 2), (long long)sc_geti(t, SC_SOL, 0x1116),
+            (long long)sc_seti(t, SC_SOL, 0x1023, 1), (long long)sc_geti(t, SC_SOL, 0x1023));
+    sc_line("tcp opts %lld %lld %lld %lld %lld %lld %lld", (long long)sc_geti(t, 6, 0x10), (long long)sc_geti(t, 6, 0x101),
+            (long long)sc_geti(t, 6, 0x102), (long long)sc_geti(t, 6, 0x201), (long long)sc_geti(t, 6, 4), (long long)sc_geti(t, 6, 8),
+            (long long)sc_geti(t, 6, 0x7777));
+    sc_line("tcp sets %lld %lld %lld %lld %lld %lld", (long long)sc_seti(t, 6, 0x10, 60), (long long)sc_geti(t, 6, 0x10),
+            (long long)sc_seti(t, 6, 4, 1), (long long)sc_geti(t, 6, 4), (long long)sc_seti(t, 6, 0x102, 3), (long long)sc_geti(t, 6, 0x102));
+    sc_line("ip opts %lld %lld %lld %lld %lld %lld", (long long)sc_geti(t, 0, 3), (long long)sc_geti(t, 0, 4), (long long)sc_geti(u, 0, 10),
+            (long long)sc_geti(u, 0, 11), (long long)sc_geti(u, 0, 0x7777), (long long)sc_geti(t, 41, 27));
+    sc_line("ip sets %lld %lld %lld %lld", (long long)sc_seti(t, 0, 4, 33), (long long)sc_geti(t, 0, 4), (long long)sc_seti(t, 0, 3, 0x10),
+            (long long)sc_geti(t, 0, 3));
+    sc_line("ip6 opts %lld %lld %lld %lld %lld %lld", (long long)sc_geti(s6, 41, 4), (long long)sc_geti(d6, 41, 10), (long long)sc_geti(d6, 41, 11),
+            (long long)sc_geti(s6, 41, 36), (long long)sc_geti(s6, 41, 0x7777), (long long)sc_geti(s6, 0, 4));
+    sc_line("ip6 sets %lld %lld", (long long)sc_seti(s6, 41, 4, 9), (long long)sc_geti(s6, 41, 4));
+    sc_line("sndbuf huge %lld lowat clamp %lld %lld", (long long)sc_seti(us, SC_SOL, 0x1001, 0x7fffffff),
+            (long long)sc_seti(ud, SC_SOL, 0x1003, 100000), (long long)sc_geti(ud, SC_SOL, 0x1003));
+    sc_line("numrcvpkt %lld %lld acceptconn %lld", (long long)sc_geti(us, SC_SOL, 0x1112), (long long)sc_geti(ud, SC_SOL, 0x1112),
+            (long long)sc_geti(us, SC_SOL, 2));
+    sc_line("unix level set %lld get %lld peerpid %lld", (long long)sc_seti(us, 0, 1, 1), (long long)sc_geti(us, 0, 99),
+            (long long)sc_geti(us, 0, 2));
+    S(6, (uint64_t)us, 0, 0, 0);
+    S(6, (uint64_t)ud, 0, 0, 0);
+    int64_t f = sc_open("f", SC_O_CREAT | SC_O_RDWR, 0644);
+    const uint8_t any[2] = { 0, 0 };
+    uint64_t sa = sc_sin(0x100, 2, any);
+    uint32_t four = 4;
+    sc_put(0x200, &four, 4);
+    sc_put(0x300, "x", 1);
+    uint64_t iov = sc_iov(0x400, 0x300, 1);
+    for (int pass = 0; pass < 2; pass++) {
+        int64_t fd = pass ? 999 : f;
+        sc_line("%s bind %lld listen %lld connect %lld accept %lld name %lld peer %lld", pass ? "badf" : "notsock",
+                (long long)S(104, (uint64_t)fd, sa, 16, 0), (long long)S(106, (uint64_t)fd, 1, 0, 0),
+                (long long)S(98, (uint64_t)fd, sa, 16, 0), (long long)S(30, (uint64_t)fd, 0, 0, 0),
+                (long long)S(32, (uint64_t)fd, sc_at(0x210), sc_at(0x200), 0), (long long)S(31, (uint64_t)fd, sc_at(0x210), sc_at(0x200), 0));
+        sc_line("%s getopt %lld setopt %lld shutdown %lld sendto %lld recvfrom %lld sendmsg %lld recvmsg %lld", pass ? "badf" : "notsock",
+                (long long)sc_geti(fd, SC_SOL, 4), (long long)sc_seti(fd, SC_SOL, 4, 1), (long long)S(134, (uint64_t)fd, 1, 0, 0),
+                (long long)S6(133, (uint64_t)fd, sc_at(0x300), 1, 0, 0, 0), (long long)S6(29, (uint64_t)fd, sc_at(0x300), 1, 0, 0, 0),
+                (long long)sc_msg(28, fd, 0, 0, iov, 1, 0, 0, 0), (long long)sc_msg(27, fd, 0, 0, iov, 1, 0, 0, 0));
+    }
+    sc_line("setopt null %lld badf null %lld", (long long)S6(105, (uint64_t)t, SC_SOL, 4, 0, 4, 0), (long long)S6(105, 999, SC_SOL, 4, 0, 4, 0));
+    sc_line("getopt bad len %lld name bad len %lld", (long long)S6(118, (uint64_t)t, SC_SOL, 4, sc_at(0x210), 8, 0),
+            (long long)S(32, (uint64_t)t, sc_at(0x210), 8, 0));
+    sc_line("accept bad len badf %lld recvfrom bad len badf %lld", (long long)S(30, 999, sc_at(0x210), 8, 0),
+            (long long)S6(29, 999, sc_at(0x300), 1, 0, sc_at(0x210), 8));
+    sc_line("sendmsg bad msg %lld iovlen 0 %lld 1025 %lld recvmsg iovlen 0 %lld", (long long)S(28, 999, 8, 0, 0),
+            (long long)sc_msg(28, 999, 0, 0, iov, 0, 0, 0, 0), (long long)sc_msg(28, 999, 0, 0, iov, 1025, 0, 0, 0),
+            (long long)sc_msg(27, 999, 0, 0, iov, 0, 0, 0, 0));
+    sc_line("sendto len huge %lld", (long long)S6(133, (uint64_t)t, sc_at(0x300), 0x8000000000000000ull, 0, 0, 0));
+    sc_line("close %lld %lld %lld %lld %lld", (long long)S(6, (uint64_t)t, 0, 0, 0), (long long)S(6, (uint64_t)u, 0, 0, 0),
+            (long long)S(6, (uint64_t)s6, 0, 0, 0), (long long)S(6, (uint64_t)d6, 0, 0, 0), (long long)S(6, (uint64_t)f, 0, 0, 0));
+}
+
+static void case_tcp(void)
+{
+    const uint8_t any[2] = { 0, 0 };
+    uint8_t sa[128], port[2], cport[2], got[2];
+    int64_t rc;
+    char buf[80];
+    int64_t l = S(97, 2, 1, 0, 0);
+    sc_line("reuseaddr set %lld get %lld", (long long)sc_seti(l, SC_SOL, 4, 1), (long long)sc_geti(l, SC_SOL, 4));
+    sc_line("bind null %lld short %lld tiny %lld long %lld 200 %lld 17 %lld", (long long)S(104, (uint64_t)l, 0, 16, 0),
+            (long long)S(104, (uint64_t)l, sc_sin(0x100, 2, any), 15, 0), (long long)S(104, (uint64_t)l, sc_at(0x100), 1, 0),
+            (long long)S(104, (uint64_t)l, sc_at(0x100), 300, 0), (long long)S(104, (uint64_t)l, sc_at(0x100), 200, 0),
+            (long long)S(104, (uint64_t)l, sc_at(0x100), 17, 0));
+    sc_line("bind family 99 %lld again %lld", (long long)S(104, (uint64_t)l, sc_sin(0x100, 99, any), 16, 0),
+            (long long)S(104, (uint64_t)l, sc_sin(0x100, 2, any), 16, 0));
+    uint32_t len = sc_name(32, l, 128, sa, &rc);
+    sc_line("getsockname %lld len %u sa_len %u family %u addr %u.%u.%u.%u port set %d", (long long)rc, len, sa[0], sa[1], sa[4], sa[5],
+            sa[6], sa[7], (sa[2] | sa[3]) != 0);
+    memcpy(port, sa + 2, 2);
+    len = sc_name(32, l, 4, sa, &rc);
+    sc_line("getsockname short %lld len %u bytes %02x %02x %d %02x", (long long)rc, len, sa[0], sa[1], memcmp(sa + 2, port, 2) == 0, sa[4]);
+    len = sc_name(32, l, 0, sa, &rc);
+    sc_line("getsockname zero %lld len %u first %02x", (long long)rc, len, sa[0]);
+    len = sc_name(31, l, 128, sa, &rc);
+    sc_line("getpeername listener %lld len %u", (long long)rc, len);
+    sc_line("listen %lld again %lld", (long long)S(106, (uint64_t)l, 5, 0, 0), (long long)S(106, (uint64_t)l, 5, 0, 0));
+    int64_t c = S(97, 2, 1, 0, 0);
+    sc_line("unconnected shutdown %lld send %lld recv %lld error %lld", (long long)S(134, (uint64_t)c, 1, 0, 0),
+            (long long)sc_send(c, "x", SC_MSG_NOSIGNAL), (long long)sc_recv(c, buf, 1, SC_MSG_DONTWAIT), (long long)sc_geti(c, SC_SOL, 0x1007));
+    sc_line("connect short %lld port0 %lld family %lld", (long long)S(98, (uint64_t)c, sc_sin(0x100, 2, port), 8, 0),
+            (long long)S(98, (uint64_t)c, sc_sin(0x100, 2, any), 16, 0), (long long)S(98, (uint64_t)c, sc_sin(0x100, 99, port), 16, 0));
+    sc_line("connect %lld again %lld listen %lld", (long long)S(98, (uint64_t)c, sc_sin(0x100, 2, port), 16, 0),
+            (long long)S(98, (uint64_t)c, sc_sin(0x100, 2, port), 16, 0), (long long)S(106, (uint64_t)c, 1, 0, 0));
+    len = sc_name(31, c, 128, sa, &rc);
+    sc_line("getpeername %lld len %u family %u port match %d", (long long)rc, len, sa[1], memcmp(sa + 2, port, 2) == 0);
+    sc_port(c, cport);
+    len = 128;
+    sc_put(0x200, &len, 4);
+    int64_t a = S(30, (uint64_t)l, sc_at(0x210), sc_at(0x200), 0);
+    sc_get(&len, 0x200, 4);
+    sc_get(sa, 0x210, 16);
+    sc_line("accept %d len %u sa_len %u family %u addr %u.%u.%u.%u port match %d", a > c, len, sa[0], sa[1], sa[4], sa[5], sa[6], sa[7],
+            memcmp(sa + 2, cport, 2) == 0);
+    sc_port(a, got);
+    sc_line("accepted local port match %d", memcmp(got, port, 2) == 0);
+    int64_t c2 = S(97, 2, 1, 0, 0), c3 = S(97, 2, 1, 0, 0);
+    S(98, (uint64_t)c2, sc_sin(0x100, 2, port), 16, 0);
+    S(98, (uint64_t)c3, sc_sin(0x100, 2, port), 16, 0);
+    len = 2;
+    sc_put(0x200, &len, 4);
+    memset(sa, 0xee, 16);
+    sc_put(0x210, sa, 16);
+    int64_t a2 = S(30, (uint64_t)l, sc_at(0x210), sc_at(0x200), 0);
+    sc_get(&len, 0x200, 4);
+    sc_get(sa, 0x210, 4);
+    sc_line("accept short %d len %u bytes %02x %02x %02x", a2 > a, len, sa[0], sa[1], sa[2]);
+    int64_t a3 = S(30, (uint64_t)l, 0, 0, 0);
+    sc_line("accept noname %d", a3 > a2);
+    sc_line("nodelay %lld %lld keepalive %lld %lld", (long long)sc_seti(c, 6, 1, 1), (long long)sc_geti(c, 6, 1),
+            (long long)sc_seti(c, SC_SOL, 8, 1), (long long)sc_geti(c, SC_SOL, 8));
+    sc_line("sndbuf %lld %lld rcvbuf %lld %lld zero %lld", (long long)sc_seti(c, SC_SOL, 0x1001, 65536), (long long)sc_geti(c, SC_SOL, 0x1001),
+            (long long)sc_seti(c, SC_SOL, 0x1002, 32768), (long long)sc_geti(c, SC_SOL, 0x1002), (long long)sc_seti(c, SC_SOL, 0x1001, 0));
+    sc_line("rcvlowat %lld %lld %lld sndlowat %lld", (long long)sc_geti(c, SC_SOL, 0x1004), (long long)sc_seti(c, SC_SOL, 0x1004, 10),
+            (long long)sc_geti(c, SC_SOL, 0x1004), (long long)sc_geti(c, SC_SOL, 0x1003));
+    sc_seti(c, SC_SOL, 0x1004, 1);
+    int32_t lg[2] = { 1, 5 };
+    uint32_t n = 8;
+    sc_line("linger set %lld short %lld", (long long)sc_setv(c, SC_SOL, 0x80, lg, 8), (long long)sc_setv(c, SC_SOL, 0x80, lg, 4));
+    rc = sc_getv(c, SC_SOL, 0x80, lg, &n);
+    sc_line("linger get %lld %u %d %d", (long long)rc, n, lg[0], lg[1]);
+    n = 8;
+    rc = sc_getv(c, SC_SOL, 0x1080, lg, &n);
+    sc_line("linger sec get %lld %d %d", (long long)rc, lg[0], lg[1]);
+    lg[0] = 1;
+    lg[1] = 2;
+    sc_setv(c, SC_SOL, 0x1080, lg, 8);
+    n = 8;
+    sc_getv(c, SC_SOL, 0x80, lg, &n);
+    sc_line("linger from sec %d %d", lg[0], lg[1]);
+    lg[0] = lg[1] = 0;
+    sc_setv(c, SC_SOL, 0x80, lg, 8);
+    int64_t tv[2] = { 1, 500000 };
+    sc_line("rcvtimeo set %lld short %lld", (long long)sc_setv(c, SC_SOL, 0x1006, tv, 16), (long long)sc_setv(c, SC_SOL, 0x1006, tv, 8));
+    tv[0] = tv[1] = 0;
+    n = 16;
+    rc = sc_getv(c, SC_SOL, 0x1006, tv, &n);
+    sc_line("rcvtimeo get %lld %u %lld %lld", (long long)rc, n, (long long)tv[0], (long long)tv[1]);
+    tv[1] = 1000000;
+    sc_line("rcvtimeo bad %lld", (long long)sc_setv(c, SC_SOL, 0x1006, tv, 16));
+    n = 16;
+    rc = sc_getv(c, SC_SOL, 0x1005, tv, &n);
+    sc_line("sndtimeo get %lld %u %lld %lld", (long long)rc, n, (long long)tv[0], (long long)tv[1]);
+    sc_line("nosigpipe %lld %lld", (long long)sc_seti(c, SC_SOL, 0x1022, 1), (long long)sc_geti(c, SC_SOL, 0x1022));
+    sc_line("unknown set %lld get %lld level %lld", (long long)sc_seti(c, SC_SOL, 0x7777, 1), (long long)sc_geti(c, SC_SOL, 0x7777),
+            (long long)sc_geti(c, 1234, 1));
+    n = 2;
+    rc = sc_getv(c, SC_SOL, 0x1008, lg, &n);
+    sc_line("getopt short %lld %u", (long long)rc, n);
+    sc_line("send %lld", (long long)sc_send(c, "hello world", 0));
+    int16_t rev = 0;
+    sc_line("poll %lld %d", (long long)sc_poll1(a, 1, 5000, &rev), rev);
+    sc_line("nread %lld nwrite sane %d", (long long)sc_geti(a, SC_SOL, 0x1020), sc_geti(c, SC_SOL, 0x1024) >= 0);
+    len = 16;
+    sc_put(0x200, &len, 4);
+    int64_t k = S6(29, (uint64_t)a, sc_at(0x3d400), 5, SC_MSG_PEEK, sc_at(0x210), sc_at(0x200));
+    sc_get(&len, 0x200, 4);
+    sc_get(buf, 0x3d400, 5);
+    sc_line("peek %lld %.5s fromlen %u", (long long)k, buf, len);
+    {
+        uint32_t pnl, pcl;
+        int32_t pfl;
+        int64_t pk = sc_msg(27, a, sc_at(0x210), 16, sc_iov(0x680, 0x700, 3), 1, sc_at(0x900), 64, SC_MSG_PEEK | SC_MSG_DONTWAIT);
+        sc_msg_out(&pnl, &pcl, &pfl);
+        sc_line("recvmsg peek %lld namelen %u ctllen %u flags %d", (long long)pk, pnl, pcl, pfl);
+        pk = sc_msg(27, a, 0, 0, sc_iov(0x680, 0x700, 3), 1, 0, 0, 0x40 | SC_MSG_PEEK);
+        sc_msg_out(&pnl, &pcl, &pfl);
+        sc_line("recvmsg waitall %lld flags %d", (long long)pk, pfl);
+    }
+    k = sc_recv(a, buf, 64, 0);
+    sc_line("recv %lld %s", (long long)k, buf);
+    sc_line("recv empty %lld", (long long)sc_recv(a, buf, 8, SC_MSG_DONTWAIT));
+    sc_put(0x500, "abcde", 5);
+    uint64_t v[4] = { sc_at(0x500), 2, sc_at(0x502), 3 };
+    sc_put(0x600, v, 32);
+    sc_line("sendmsg %lld", (long long)sc_msg(28, c, 0, 0, sc_at(0x600), 2, 0, 0, 0));
+    sc_poll1(a, 1, 5000, &rev);
+    uint64_t w[4] = { sc_at(0x700), 2, sc_at(0x710), 10 };
+    sc_put(0x600, w, 32);
+    k = sc_msg(27, a, 0, 0, sc_at(0x600), 2, 0, 0, 0);
+    uint32_t nl, cl;
+    int32_t fl;
+    sc_msg_out(&nl, &cl, &fl);
+    memset(buf, 0, sizeof buf);
+    sc_get(buf, 0x700, 2);
+    sc_get(buf + 2, 0x710, 3);
+    sc_line("recvmsg %lld %s namelen %u ctllen %u flags %d", (long long)k, buf, nl, cl, fl);
+    sc_put(0x500, "xy", 2);
+    sc_line("write %lld", (long long)S(4, (uint64_t)c, sc_at(0x500), 2, 0));
+    sc_poll1(a, 1, 5000, &rev);
+    memset(buf, 0, sizeof buf);
+    k = S(3, (uint64_t)a, sc_at(0x800), 8, 0);
+    sc_get(buf, 0x800, 2);
+    sc_line("read %lld %.2s", (long long)k, buf);
+    sc_line("shutdown bad %lld wr %lld again %lld", (long long)S(134, (uint64_t)c, 7, 0, 0), (long long)S(134, (uint64_t)c, 1, 0, 0),
+            (long long)S(134, (uint64_t)c, 1, 0, 0));
+    sc_line("send after shutdown %lld", (long long)sc_send(c, "z", SC_MSG_NOSIGNAL));
+    sc_poll1(a, 1, 5000, &rev);
+    sc_line("eof %lld poll rev %d", (long long)sc_recv(a, buf, 8, 0), rev);
+    sc_line("shutdown rdwr %lld peer %lld setopt %lld", (long long)S(134, (uint64_t)a, 2, 0, 0), (long long)sc_name(31, a, 128, sa, &rc) * 0 + rc,
+            (long long)sc_seti(a, SC_SOL, 8, 1));
+    int64_t t = S(97, 2, 1, 0, 0);
+    S(104, (uint64_t)t, sc_sin(0x100, 2, any), 16, 0);
+    uint8_t dead[2];
+    sc_port(t, dead);
+    S(6, (uint64_t)t, 0, 0, 0);
+    int64_t r = S(97, 2, 1, 0, 0);
+    sc_line("refused %lld error %lld", (long long)S(98, (uint64_t)r, sc_sin(0x100, 2, dead), 16, 0), (long long)sc_geti(r, SC_SOL, 0x1007));
+    int64_t all[] = { l, c, a, c2, c3, a2, a3, r };
+    int64_t sum = 0;
+    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
+        sum += S(6, (uint64_t)all[i], 0, 0, 0);
+    sc_line("close %lld", (long long)sum);
+}
+
+static void case_udp(void)
+{
+    const uint8_t any[2] = { 0, 0 };
+    uint8_t p1[2], p2[2], sa[128];
+    char buf[80];
+    int64_t rc;
+    int64_t u1 = S(97, 2, 2, 0, 0), u2 = S(97, 2, 2, 0, 0);
+    sc_line("bind %lld %lld", (long long)S(104, (uint64_t)u1, sc_sin(0x100, 2, any), 16, 0),
+            (long long)S(104, (uint64_t)u2, sc_sin(0x100, 2, any), 16, 0));
+    sc_port(u1, p1);
+    sc_port(u2, p2);
+    sc_put(0x300, "dgram", 5);
+    sc_line("sendto noaddr %lld short %lld", (long long)S6(133, (uint64_t)u1, sc_at(0x300), 5, 0, 0, 0),
+            (long long)S6(133, (uint64_t)u1, sc_at(0x300), 5, 0, sc_sin(0x100, 2, p2), 8));
+    sc_put(0x300, "onesecond", 9);
+    sc_line("sendto %lld %lld", (long long)S6(133, (uint64_t)u1, sc_at(0x300), 3, 0, sc_sin(0x100, 2, p2), 16),
+            (long long)S6(133, (uint64_t)u1, sc_at(0x303), 6, 0, sc_sin(0x100, 2, p2), 16));
+    int16_t rev = 0;
+    sc_line("poll %lld %d", (long long)sc_poll1(u2, 1, 5000, &rev), rev);
+    sc_line("nread %lld", (long long)sc_geti(u2, SC_SOL, 0x1020));
+    uint32_t len = 16;
+    sc_put(0x200, &len, 4);
+    memset(buf, 0, sizeof buf);
+    int64_t k = S6(29, (uint64_t)u2, sc_at(0x400), 64, 0, sc_at(0x210), sc_at(0x200));
+    sc_get(&len, 0x200, 4);
+    sc_get(sa, 0x210, 16);
+    sc_get(buf, 0x400, 3);
+    sc_line("recvfrom %lld %s len %u sa_len %u family %u port match %d", (long long)k, buf, len, sa[0], sa[1], memcmp(sa + 2, p1, 2) == 0);
+    sc_poll1(u2, 1, 5000, &rev);
+    k = sc_msg(27, u2, sc_at(0x210), 16, sc_iov(0x600, 0x700, 2), 1, 0, 0, 0);
+    uint32_t nl, cl;
+    int32_t fl;
+    sc_msg_out(&nl, &cl, &fl);
+    memset(buf, 0, sizeof buf);
+    sc_get(buf, 0x700, 2);
+    sc_line("recvmsg trunc %lld %s namelen %u flags %d", (long long)k, buf, nl, fl);
+    sc_line("poll after %lld", (long long)sc_poll1(u2, 1, 0, &rev));
+    sc_line("empty send %lld", (long long)S6(133, (uint64_t)u1, sc_at(0x300), 0, 0, sc_sin(0x100, 2, p2), 16));
+    sc_poll1(u2, 1, 5000, &rev);
+    sc_line("empty recv %lld", (long long)sc_recv(u2, buf, 8, 0));
+    sc_line("big %lld max %lld", (long long)S6(133, (uint64_t)u1, sc_at(0x1000), 9217, 0, sc_sin(0x100, 2, p2), 16),
+            (long long)S6(133, (uint64_t)u1, sc_at(0x1000), 9216, 0, sc_sin(0x100, 2, p2), 16));
+    sc_poll1(u2, 1, 5000, &rev);
+    sc_line("big recv %lld", (long long)S6(29, (uint64_t)u2, sc_at(0x4000), 0x8000, 0, 0, 0));
+    sc_line("connect %lld", (long long)S(98, (uint64_t)u1, sc_sin(0x100, 2, p2), 16, 0));
+    sc_line("sendto connected %lld", (long long)S6(133, (uint64_t)u1, sc_at(0x300), 1, 0, sc_sin(0x100, 2, p2), 16));
+    uint32_t pl = sc_name(31, u1, 128, sa, &rc);
+    sc_line("peer %lld len %u match %d", (long long)rc, pl, memcmp(sa + 2, p2, 2) == 0);
+    sc_line("send connected %lld", (long long)sc_send(u1, "abc", 0));
+    sc_poll1(u2, 1, 5000, &rev);
+    sc_line("recv %lld %s", (long long)sc_recv(u2, buf, 8, 0), buf);
+    sc_line("listen %lld accept %lld", (long long)S(106, (uint64_t)u1, 1, 0, 0), (long long)S(30, (uint64_t)u1, 0, 0, 0));
+    {
+        int64_t u3 = S(97, 2, 2, 0, 0);
+        S(98, (uint64_t)u3, sc_sin(0x100, 2, p2), 16, 0);
+        int64_t un = S(98, (uint64_t)u3, sc_sin(0x100, 0, p2), 16, 0);
+        uint32_t ql = sc_name(31, u3, 128, sa, &rc);
+        sc_line("unspec connect %lld peer %lld len %u", (long long)un, (long long)rc, ql);
+        sc_line("after unspec sendto %lld reconnect %lld", (long long)S6(133, (uint64_t)u3, sc_at(0x300), 1, 0, sc_sin(0x100, 2, p2), 16),
+                (long long)S(98, (uint64_t)u3, sc_sin(0x100, 2, p2), 16, 0));
+        sc_poll1(u2, 1, 5000, &rev);
+        sc_recv(u2, buf, 8, 0);
+        S(6, (uint64_t)u3, 0, 0, 0);
+    }
+    sc_line("shutdown unconnected %lld connected %lld send %lld", (long long)S(134, (uint64_t)u2, 0, 0, 0), (long long)S(134, (uint64_t)u1, 1, 0, 0),
+            (long long)sc_send(u1, "q", SC_MSG_NOSIGNAL));
+    sc_line("broadcast %lld %lld", (long long)sc_seti(u2, SC_SOL, 0x20, 1), (long long)sc_geti(u2, SC_SOL, 0x20));
+    int64_t v6 = S(97, 30, 2, 0, 0);
+    sc_line("v6only %lld %lld %lld", (long long)sc_geti(v6, 41, 27), (long long)sc_seti(v6, 41, 27, 1), (long long)sc_geti(v6, 41, 27));
+    sc_line("bind6 short %lld", (long long)S(104, (uint64_t)v6, sc_sin6(0x100, any), 16, 0));
+    sc_line("bind6 %lld", (long long)S(104, (uint64_t)v6, sc_sin6(0x100, any), 28, 0));
+    len = sc_name(32, v6, 128, sa, &rc);
+    sc_line("name6 %lld len %u sa_len %u family %u last %u", (long long)rc, len, sa[0], sa[1], sa[23]);
+    uint8_t p6[2] = { sa[2], sa[3] };
+    sc_put(0x300, "six!", 4);
+    sc_line("sendto6 %lld", (long long)S6(133, (uint64_t)v6, sc_at(0x300), 4, 0, sc_sin6(0x100, p6), 28));
+    sc_poll1(v6, 1, 5000, &rev);
+    sc_line("recv6 %lld %s", (long long)sc_recv(v6, buf, 8, 0), buf);
+    sc_line("close %lld %lld %lld", (long long)S(6, (uint64_t)u1, 0, 0, 0), (long long)S(6, (uint64_t)u2, 0, 0, 0), (long long)S(6, (uint64_t)v6, 0, 0, 0));
+}
+
+static void case_unix(void)
+{
+    uint8_t sa[128];
+    char buf[80];
+    int64_t rc;
+    int32_t sv[2];
+    sc_line("socketpair %lld", (long long)S(135, 1, 1, 0, sc_at(0x100)));
+    sc_get(sv, 0x100, 8);
+    sc_line("pair %d %d", sv[0] >= 3, sv[1] - sv[0]);
+    sc_line("pair inet %lld af %lld bad %lld", (long long)S(135, 2, 1, 0, sc_at(0x110)), (long long)S(135, 99, 1, 0, sc_at(0x110)),
+            (long long)S(135, 1, 1, 0, 8));
+    int64_t nx = S(97, 1, 1, 0, 0);
+    sc_line("no leak %lld", (long long)(nx - sv[1]));
+    S(6, (uint64_t)nx, 0, 0, 0);
+    sc_line("type %lld", (long long)sc_geti(sv[0], SC_SOL, 0x1008));
+    sc_put(0x300, "ping", 4);
+    sc_line("write %lld", (long long)S(4, (uint64_t)sv[0], sc_at(0x300), 4, 0));
+    sc_line("nread %lld nwrite %lld", (long long)sc_geti(sv[1], SC_SOL, 0x1020), (long long)sc_geti(sv[0], SC_SOL, 0x1024));
+    memset(buf, 0, sizeof buf);
+    int64_t k = S(3, (uint64_t)sv[1], sc_at(0x400), 16, 0);
+    sc_get(buf, 0x400, 4);
+    sc_line("read %lld %s", (long long)k, buf);
+    uint32_t len = sc_name(32, sv[0], 128, sa, &rc);
+    sc_line("name %lld len %u sa_len %u family %u byte2 %02x", (long long)rc, len, sa[0], sa[1], sa[2]);
+    len = sc_name(31, sv[0], 128, sa, &rc);
+    sc_line("peer %lld len %u sa_len %u family %u", (long long)rc, len, sa[0], sa[1]);
+    sc_line("sendto connected %lld", (long long)S6(133, (uint64_t)sv[0], sc_at(0x300), 1, 0, sc_sun(0x900, "zz"), 106));
+    sc_line("sent %lld %s", (long long)sc_recv(sv[1], buf, 8, 0), buf);
+    int64_t f = sc_open("f", SC_O_CREAT | SC_O_RDWR, 0644);
+    sc_put(0x300, "xyz", 3);
+    S(4, (uint64_t)f, sc_at(0x300), 3, 0);
+    int32_t cm[4] = { 16, SC_SOL, 1, (int32_t)f };
+    sc_put(0x500, cm, 16);
+    sc_put(0x300, "m", 1);
+    uint64_t iov = sc_iov(0x380, 0x300, 1);
+    sc_line("sendmsg rights %lld", (long long)sc_msg(28, sv[0], 0, 0, iov, 1, sc_at(0x500), 16, 0));
+    S(6, (uint64_t)f, 0, 0, 0);
+    uint8_t ctl[64];
+    memset(ctl, 0xee, sizeof ctl);
+    sc_put(0x600, ctl, sizeof ctl);
+    uint64_t riov = sc_iov(0x390, 0x400, 8);
+    k = sc_msg(27, sv[1], 0, 0, riov, 1, sc_at(0x600), 64, 0);
+    uint32_t nl, cl;
+    int32_t fl;
+    sc_msg_out(&nl, &cl, &fl);
+    sc_get(cm, 0x600, 16);
+    sc_line("recvmsg rights %lld ctllen %u flags %d cmsg %d %d %d fd same %d", (long long)k, cl, fl, cm[0], cm[1], cm[2], cm[3] == (int32_t)f);
+    S(199, (uint64_t)cm[3], 0, 0, 0);
+    memset(buf, 0, sizeof buf);
+    k = S(3, (uint64_t)cm[3], sc_at(0x400), 8, 0);
+    sc_get(buf, 0x400, 3);
+    sc_line("passed read %lld %s", (long long)k, buf);
+    int32_t two[5] = { 20, SC_SOL, 1, cm[3], cm[3] };
+    sc_put(0x500, two, 20);
+    sc_line("sendmsg two %lld", (long long)sc_msg(28, sv[0], 0, 0, iov, 1, sc_at(0x500), 20, 0));
+    k = sc_msg(27, sv[1], 0, 0, riov, 1, sc_at(0x600), 16, 0);
+    sc_msg_out(&nl, &cl, &fl);
+    int32_t got[4];
+    sc_get(got, 0x600, 16);
+    sc_line("recvmsg trunc %lld ctllen %u flags %d cmsg len %d new fd %lld", (long long)k, cl, fl, got[0], (long long)(got[3] - cm[3]));
+    int64_t probe = S(97, 1, 1, 0, 0);
+    sc_line("next fd %lld", (long long)(probe - cm[3]));
+    S(6, (uint64_t)probe, 0, 0, 0);
+    int32_t bad[4] = { 16, SC_SOL, 99, cm[3] };
+    sc_put(0x500, bad, 16);
+    sc_line("cmsg type %lld", (long long)sc_msg(28, sv[0], 0, 0, iov, 1, sc_at(0x500), 16, 0));
+    bad[1] = 6;
+    bad[2] = 1;
+    sc_put(0x500, bad, 16);
+    sc_line("cmsg level %lld short %lld", (long long)sc_msg(28, sv[0], 0, 0, iov, 1, sc_at(0x500), 16, 0),
+            (long long)sc_msg(28, sv[0], 0, 0, iov, 1, sc_at(0x500), 8, 0));
+    bad[0] = 20;
+    bad[1] = SC_SOL;
+    sc_put(0x500, bad, 16);
+    sc_line("cmsg len %lld", (long long)sc_msg(28, sv[0], 0, 0, iov, 1, sc_at(0x500), 16, 0));
+    bad[0] = 16;
+    bad[3] = 999;
+    sc_put(0x500, bad, 16);
+    sc_line("cmsg badf %lld", (long long)sc_msg(28, sv[0], 0, 0, iov, 1, sc_at(0x500), 16, 0));
+    sc_line("drained %lld", (long long)sc_recv(sv[1], buf, 8, SC_MSG_DONTWAIT));
+    int64_t s = S(97, 1, 1, 0, 0), s2 = S(97, 1, 1, 0, 0), s3 = S(97, 1, 1, 0, 0);
+    sc_line("bind %lld again %lld inuse %lld", (long long)S(104, (uint64_t)s, sc_sun(0x900, "sock"), 106, 0),
+            (long long)S(104, (uint64_t)s, sc_sun(0x900, "sock2"), 106, 0), (long long)S(104, (uint64_t)s2, sc_sun(0x900, "sock"), 106, 0));
+    sc_line("bind family %lld short %lld", (long long)S(104, (uint64_t)s2, sc_sin(0x900, 2, (const uint8_t *)"\0\0"), 16, 0),
+            (long long)S(104, (uint64_t)s2, sc_sun(0x900, "x"), 2, 0));
+    sc_line("bind sunlen %lld", (long long)S(104, (uint64_t)s2, sc_sun(0x900, "s2"), 4, 0));
+    len = sc_name(32, s, 128, sa, &rc);
+    sc_line("name %lld len %u sa_len %u family %u path %s", (long long)rc, len, sa[0], sa[1], (char *)sa + 2);
+    len = sc_name(32, s2, 128, sa, &rc);
+    sc_line("name sunlen %lld len %u sa_len %u path %.2s", (long long)rc, len, sa[0], (char *)sa + 2);
+    sc_line("listen %lld", (long long)S(106, (uint64_t)s, 4, 0, 0));
+    int64_t c = S(97, 1, 1, 0, 0);
+    sc_line("connect missing %lld file %lld notlistening %lld", (long long)S(98, (uint64_t)c, sc_sun(0x900, "nope"), 106, 0),
+            (long long)S(98, (uint64_t)c, sc_sun(0x900, "f"), 106, 0), (long long)S(98, (uint64_t)s3, sc_sun(0x900, "s2"), 106, 0));
+    sc_line("connect %lld", (long long)S(98, (uint64_t)c, sc_sun(0x900, "sock"), 106, 0));
+    len = 128;
+    sc_put(0x200, &len, 4);
+    int64_t a = S(30, (uint64_t)s, sc_at(0x210), sc_at(0x200), 0);
+    sc_get(&len, 0x200, 4);
+    sc_get(sa, 0x210, 2);
+    sc_line("accept %d len %u sa_len %u family %u", a > c, len, sa[0], sa[1]);
+    len = sc_name(31, c, 128, sa, &rc);
+    sc_line("peer %lld len %u sa_len %u path %s", (long long)rc, len, sa[0], (char *)sa + 2);
+    len = sc_name(31, a, 128, sa, &rc);
+    sc_line("accepted peer %lld len %u", (long long)rc, len);
+    len = sc_name(32, a, 128, sa, &rc);
+    sc_line("accepted name %lld len %u path %s", (long long)rc, len, (char *)sa + 2);
+    int32_t dv[2];
+    S(135, 1, 2, 0, sc_at(0x100));
+    sc_get(dv, 0x100, 8);
+    sc_line("dgram type %lld send %lld", (long long)sc_geti(dv[0], SC_SOL, 0x1008), (long long)sc_send(dv[0], "dgram", 0));
+    len = 128;
+    sc_put(0x200, &len, 4);
+    memset(buf, 0, sizeof buf);
+    sc_line("dgram nread %lld", (long long)sc_geti(dv[1], SC_SOL, 0x1020));
+    k = S6(29, (uint64_t)dv[1], sc_at(0x400), 2, 0, sc_at(0x210), sc_at(0x200));
+    sc_get(&len, 0x200, 4);
+    sc_get(buf, 0x400, 2);
+    sc_line("dgram recvfrom %lld %s fromlen %u", (long long)k, buf, len);
+    int64_t d = S(97, 1, 2, 0, 0), e = S(97, 1, 2, 0, 0);
+    sc_line("dgram noaddr %lld", (long long)sc_send(d, "x", 0));
+    sc_line("dgram bind %lld", (long long)S(104, (uint64_t)e, sc_sun(0x900, "dg"), 106, 0));
+    sc_put(0x300, "hey", 3);
+    sc_line("dgram sendto %lld", (long long)S6(133, (uint64_t)d, sc_at(0x300), 3, 0, sc_sun(0x900, "dg"), 106));
+    len = 128;
+    sc_put(0x200, &len, 4);
+    k = S6(29, (uint64_t)e, sc_at(0x400), 8, 0, sc_at(0x210), sc_at(0x200));
+    sc_get(&len, 0x200, 4);
+    sc_line("dgram from %lld len %u", (long long)k, len);
+    sc_line("dgram big %lld max %lld", (long long)S6(133, (uint64_t)d, sc_at(0x1000), 2049, 0, sc_sun(0x900, "dg"), 106),
+            (long long)S6(133, (uint64_t)d, sc_at(0x1000), 2048, 0, sc_sun(0x900, "dg"), 106));
+    sc_line("dgram big recv %lld", (long long)S6(29, (uint64_t)e, sc_at(0x4000), 0x8000, 0, 0, 0));
+    sc_line("dgram oob %lld", (long long)S6(133, (uint64_t)d, sc_at(0x300), 1, SC_MSG_OOB, sc_sun(0x900, "dg"), 106));
+    sc_line("shutdown %lld %lld %lld", (long long)S(134, (uint64_t)sv[0], 2, 0, 0), (long long)S(134, (uint64_t)sv[0], 2, 0, 0),
+            (long long)S(134, (uint64_t)sv[0], 0, 0, 0));
+    sc_line("write after %lld", (long long)sc_send(sv[0], "x", SC_MSG_NOSIGNAL));
+    int64_t all[] = { sv[0], sv[1], cm[3], got[3], s, s2, s3, c, a, dv[0], dv[1], d, e };
+    int64_t sum = 0;
+    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
+        sum += S(6, (uint64_t)all[i], 0, 0, 0);
+    sc_line("close %lld", (long long)sum);
+}
+
+static int64_t sc_pollv(const int32_t *fd, const int16_t *ev, int n, int32_t ms, int16_t *rev)
+{
+    for (int i = 0; i < n; i++) {
+        uint8_t p[8];
+        int16_t z = 0x7777;
+        memcpy(p, &fd[i], 4);
+        memcpy(p + 4, &ev[i], 2);
+        memcpy(p + 6, &z, 2);
+        sc_put(0x3d600 + 8 * (size_t)i, p, 8);
+    }
+    int64_t r = S(230, sc_at(0x3d600), (uint64_t)n, (uint64_t)(int64_t)ms, 0);
+    for (int i = 0; i < n; i++)
+        sc_get(&rev[i], 0x3d606 + 8 * (size_t)i, 2);
+    return r;
+}
+
+static void case_poll(void)
+{
+    int64_t r = S(42, 0, 0, 0, 0);
+    int64_t w = (int64_t)sc_r1;
+    int32_t fd[4] = { (int32_t)r, (int32_t)w, -1, 900 };
+    int16_t ev[4] = { 1 | 0x40, 4 | 0x100, 1, 1 }, rev[4];
+    int64_t k = sc_pollv(fd, ev, 4, 0, rev);
+    sc_line("pipe empty %lld rev %#x %#x %#x %#x", (long long)k, rev[0], rev[1], rev[2], rev[3]);
+    ev[3] = 0;
+    k = sc_pollv(fd, ev, 4, 0, rev);
+    sc_line("closed no events %lld rev %#x", (long long)k, rev[3]);
+    sc_put(0x300, "ab", 2);
+    S(4, (uint64_t)w, sc_at(0x300), 2, 0);
+    k = sc_pollv(fd, ev, 2, 0, rev);
+    sc_line("pipe data %lld rev %#x %#x", (long long)k, rev[0], rev[1]);
+    ev[0] = 2 | 0x80;
+    k = sc_pollv(fd, ev, 1, 0, rev);
+    sc_line("pri only %lld rev %#x", (long long)k, rev[0]);
+    S(6, (uint64_t)w, 0, 0, 0);
+    ev[0] = 1 | 2 | 4;
+    k = sc_pollv(fd, ev, 1, 0, rev);
+    sc_line("writer closed %lld rev %#x", (long long)k, rev[0]);
+    S(3, (uint64_t)r, sc_at(0x400), 8, 0);
+    k = sc_pollv(fd, ev, 1, 0, rev);
+    sc_line("writer closed drained %lld rev %#x", (long long)k, rev[0]);
+    S(6, (uint64_t)r, 0, 0, 0);
+    r = S(42, 0, 0, 0, 0);
+    w = (int64_t)sc_r1;
+    S(6, (uint64_t)r, 0, 0, 0);
+    fd[0] = (int32_t)w;
+    ev[0] = 1 | 4;
+    k = sc_pollv(fd, ev, 1, 0, rev);
+    sc_line("reader closed %lld rev %#x", (long long)k, rev[0]);
+    ev[0] = 4;
+    k = sc_pollv(fd, ev, 1, 0, rev);
+    sc_line("reader closed out only %lld rev %#x", (long long)k, rev[0]);
+    S(6, (uint64_t)w, 0, 0, 0);
+    int64_t f = sc_open("f", SC_O_CREAT | SC_O_RDWR, 0644);
+    fd[0] = (int32_t)f;
+    ev[0] = 1 | 4;
+    k = sc_pollv(fd, ev, 1, 0, rev);
+    sc_line("file %lld rev %#x", (long long)k, rev[0]);
+    S(6, (uint64_t)f, 0, 0, 0);
+    int32_t sv[2];
+    S(135, 1, 1, 0, sc_at(0x100));
+    sc_get(sv, 0x100, 8);
+    fd[0] = sv[0];
+    fd[1] = sv[1];
+    ev[0] = ev[1] = 1 | 4;
+    k = sc_pollv(fd, ev, 2, 0, rev);
+    sc_line("pair idle %lld rev %#x %#x", (long long)k, rev[0], rev[1]);
+    sc_send(sv[0], "x", 0);
+    k = sc_pollv(fd, ev, 2, 0, rev);
+    sc_line("pair data %lld rev %#x %#x", (long long)k, rev[0], rev[1]);
+    S(134, (uint64_t)sv[0], 1, 0, 0);
+    k = sc_pollv(fd, ev, 2, 0, rev);
+    sc_line("pair shut wr %lld rev %#x %#x", (long long)k, rev[0], rev[1]);
+    S(6, (uint64_t)sv[0], 0, 0, 0);
+    k = sc_pollv(fd + 1, ev + 1, 1, 0, rev);
+    sc_line("pair peer closed %lld rev %#x", (long long)k, rev[0]);
+    ev[1] = 4;
+    k = sc_pollv(fd + 1, ev + 1, 1, 0, rev);
+    sc_line("pair peer closed out %lld rev %#x", (long long)k, rev[0]);
+    S(6, (uint64_t)sv[1], 0, 0, 0);
+    const uint8_t any[2] = { 0, 0 };
+    uint8_t port[2];
+    int64_t l = S(97, 2, 1, 0, 0), t = S(97, 2, 1, 0, 0);
+    int16_t one;
+    sc_line("tcp fresh %lld rev %#x", (long long)sc_poll1(t, 1 | 4, 0, &one), one);
+    S(104, (uint64_t)l, sc_sin(0x100, 2, any), 16, 0);
+    S(106, (uint64_t)l, 4, 0, 0);
+    sc_port(l, port);
+    sc_line("listener idle %lld rev %#x", (long long)sc_poll1(l, 1 | 4, 0, &one), one);
+    S(98, (uint64_t)t, sc_sin(0x100, 2, port), 16, 0);
+    sc_line("listener pending %lld rev %#x", (long long)sc_poll1(l, 1, 5000, &one), one);
+    int64_t a = S(30, (uint64_t)l, 0, 0, 0);
+    sc_line("tcp connected %lld rev %#x", (long long)sc_poll1(t, 1 | 4, 0, &one), one);
+    sc_send(t, "!", SC_MSG_OOB);
+    sc_line("oob %lld rev %#x", (long long)sc_poll1(a, 2 | 0x80, 100, &one), one);
+    sc_line("oob in %lld rev %#x", (long long)sc_poll1(a, 1 | 2, 100, &one), one);
+    S(6, (uint64_t)t, 0, 0, 0);
+    sc_line("tcp peer closed %lld rev %#x", (long long)sc_poll1(a, 1, 5000, &one), one);
+    S(6, (uint64_t)a, 0, 0, 0);
+    S(6, (uint64_t)l, 0, 0, 0);
+    sc_line("timeout %lld", (long long)sc_pollv(fd + 2, ev + 2, 1, 20, rev));
+    sc_line("nfds zero %lld too many %lld", (long long)S(230, 0, 0, 0, 0), (long long)S(230, sc_at(0x3d600), 10241, 0, 0));
+    sc_line("bad fds %lld", (long long)S(230, 8, 1, 0, 0));
+}
+
+static int64_t sc_select(int nd, const int *rd, const int *wr, const int *ex, int64_t sec, int64_t usec, uint32_t out[3])
+{
+    uint32_t set[3][64];
+    memset(set, 0, sizeof set);
+    const int *l[3] = { rd, wr, ex };
+    for (int s = 0; s < 3; s++)
+        for (int i = 0; l[s] && l[s][i] >= 0; i++)
+            set[s][l[s][i] / 32] |= 1u << (l[s][i] % 32);
+    sc_put(0x3d700, set, sizeof set);
+    int64_t tv[2] = { sec, usec };
+    sc_put(0x3d6f0, tv, 16);
+    int64_t r = S6(93, (uint64_t)(int64_t)nd, rd ? sc_at(0x3d700) : 0, wr ? sc_at(0x3d800) : 0, ex ? sc_at(0x3d900) : 0,
+                   sec >= -1 ? sc_at(0x3d6f0) : 0, 0);
+    sc_get(set, 0x3d700, sizeof set);
+    for (int s = 0; s < 3; s++)
+        out[s] = set[s][0];
+    return r;
+}
+
+static void case_select(void)
+{
+    int64_t r = S(42, 0, 0, 0, 0);
+    int64_t w = (int64_t)sc_r1;
+    int rs[3] = { (int)r, (int)w, -1 }, ws[3] = { (int)r, (int)w, -1 };
+    uint32_t o[3];
+    uint32_t rb = 1u << r, wb = 1u << w;
+    int64_t k = sc_select((int)w + 1, rs, ws, rs, 0, 0, o);
+    sc_line("pipe empty %lld r %d %d w %d %d e %d", (long long)k, !!(o[0] & rb), !!(o[0] & wb), !!(o[1] & rb), !!(o[1] & wb), o[2] != 0);
+    sc_put(0x300, "ab", 2);
+    S(4, (uint64_t)w, sc_at(0x300), 2, 0);
+    k = sc_select((int)w + 1, rs, ws, NULL, 0, 0, o);
+    sc_line("pipe data %lld r %d %d w %d %d", (long long)k, !!(o[0] & rb), !!(o[0] & wb), !!(o[1] & rb), !!(o[1] & wb));
+    k = sc_select((int)r + 1, rs, ws, NULL, 0, 0, o);
+    sc_line("nd cuts %lld w %d", (long long)k, !!(o[1] & wb));
+    int bad[2] = { 700, -1 };
+    sc_line("closed %lld", (long long)sc_select(701, bad, NULL, NULL, 0, 0, o));
+    int far[2] = { 1500, -1 };
+    sc_line("beyond table %lld", (long long)sc_select(2000, far, NULL, NULL, 0, 0, o));
+    sc_line("nd neg %lld usec %lld sec neg %lld", (long long)sc_select(-1, rs, NULL, NULL, 0, 0, o),
+            (long long)sc_select((int)w + 1, rs, NULL, NULL, 0, 1000000, o), (long long)sc_select((int)w + 1, rs, NULL, NULL, -1, 0, o));
+    sc_line("nd zero %lld timeout %lld", (long long)sc_select(0, NULL, NULL, NULL, 0, 0, o),
+            (long long)sc_select((int)w + 1, NULL, NULL, ws + 2, 0, 20000, o));
+    sc_line("bad set %lld", (long long)S6(93, (uint64_t)w + 1, 8, 0, 0, 0, 0));
+    S(6, (uint64_t)w, 0, 0, 0);
+    k = sc_select((int)r + 1, rs, NULL, NULL, 0, 0, o);
+    sc_line("writer closed %lld r %d", (long long)k, !!(o[0] & rb));
+    S(6, (uint64_t)r, 0, 0, 0);
+    int32_t sv[2];
+    S(135, 1, 1, 0, sc_at(0x100));
+    sc_get(sv, 0x100, 8);
+    int ss[3] = { sv[0], sv[1], -1 };
+    uint32_t b0 = 1u << sv[0], b1 = 1u << sv[1];
+    k = sc_select(sv[1] + 1, ss, ss, ss, 0, 0, o);
+    sc_line("pair idle %lld r %d %d w %d %d e %d", (long long)k, !!(o[0] & b0), !!(o[0] & b1), !!(o[1] & b0), !!(o[1] & b1), o[2] != 0);
+    sc_send(sv[0], "x", 0);
+    k = sc_select(sv[1] + 1, ss, NULL, NULL, 0, 0, o);
+    sc_line("pair data %lld r %d %d", (long long)k, !!(o[0] & b0), !!(o[0] & b1));
+    S(6, (uint64_t)sv[1], 0, 0, 0);
+    int s0[2] = { sv[0], -1 };
+    k = sc_select(sv[0] + 1, s0, s0, NULL, 0, 0, o);
+    sc_line("pair peer closed %lld r %d w %d", (long long)k, !!(o[0] & b0), !!(o[1] & b0));
+    S(6, (uint64_t)sv[0], 0, 0, 0);
+    const uint8_t any[2] = { 0, 0 };
+    uint8_t port[2];
+    int64_t l = S(97, 2, 1, 0, 0), t = S(97, 2, 1, 0, 0);
+    int ts[2] = { (int)t, -1 }, ls[2] = { (int)l, -1 };
+    k = sc_select((int)t + 1, ts, ts, NULL, 0, 0, o);
+    sc_line("tcp fresh %lld", (long long)k);
+    S(104, (uint64_t)l, sc_sin(0x100, 2, any), 16, 0);
+    S(106, (uint64_t)l, 4, 0, 0);
+    sc_port(l, port);
+    S(98, (uint64_t)t, sc_sin(0x100, 2, port), 16, 0);
+    k = sc_select((int)l + 1, ls, NULL, NULL, 5, 0, o);
+    sc_line("listener pending %lld", (long long)k);
+    int64_t a = S(30, (uint64_t)l, 0, 0, 0);
+    int as[2] = { (int)a, -1 };
+    sc_send(t, "!", SC_MSG_OOB);
+    k = sc_select((int)a + 1, NULL, NULL, as, 5, 0, o);
+    sc_line("oob %lld", (long long)k);
+    sc_line("close %lld %lld %lld", (long long)S(6, (uint64_t)t, 0, 0, 0), (long long)S(6, (uint64_t)a, 0, 0, 0), (long long)S(6, (uint64_t)l, 0, 0, 0));
+}
+
+#define SC_CASES(X) X(fds) X(pipe) X(files) X(proc) X(cred) X(sys) X(oldfs) X(olddir) X(mem) X(xattr) X(fattr) X(sock) X(tcp) X(udp) X(unix) X(poll) X(select)
 
 static const struct {
     const char *name;

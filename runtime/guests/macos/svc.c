@@ -36,6 +36,36 @@ int mac_errno(int e)
     case ENOTSOCK: return 38;
     case EOPNOTSUPP: return 102;
     case EOVERFLOW: return 84;
+    case EINPROGRESS: return 36;
+    case EALREADY: return 37;
+    case EDESTADDRREQ: return 39;
+    case EMSGSIZE: return 40;
+    case EPROTOTYPE: return 41;
+    case ENOPROTOOPT: return 42;
+    case EPROTONOSUPPORT: return 43;
+#ifdef ESOCKTNOSUPPORT
+    case ESOCKTNOSUPPORT: return 44;
+#endif
+    case EAFNOSUPPORT: return 47;
+    case EADDRINUSE: return 48;
+    case EADDRNOTAVAIL: return 49;
+    case ENETDOWN: return 50;
+    case ENETUNREACH: return 51;
+    case ENETRESET: return 52;
+    case ECONNABORTED: return 53;
+    case ECONNRESET: return 54;
+    case ENOBUFS: return 55;
+    case EISCONN: return 56;
+    case ENOTCONN: return 57;
+#ifdef ESHUTDOWN
+    case ESHUTDOWN: return 58;
+#endif
+    case ETIMEDOUT: return 60;
+    case ECONNREFUSED: return 61;
+#ifdef EHOSTDOWN
+    case EHOSTDOWN: return 64;
+#endif
+    case EHOSTUNREACH: return 65;
     default: return e > 0 && e <= 34 ? e : 22;
     }
 }

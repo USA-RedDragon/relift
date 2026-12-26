@@ -89,6 +89,8 @@ int main(int argc, char **argv)
         if (!mkdtemp(dir) || chdir(dir) != 0)
             return 1;
         umask(022);
+        for (int fd = 3; fd < 10240; fd++)
+            close(fd);
         used = 0;
         lines[0] = 0;
         memset(scratch, 0, sizeof scratch);
