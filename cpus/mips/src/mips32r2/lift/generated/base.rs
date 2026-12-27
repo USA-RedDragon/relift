@@ -103,6 +103,90 @@ fn syscall(_: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     Ok(())
 }
 
+/// `Lb`.
+///
+/// Cut: MEMr_wrapper, TLBTranslate, rGPR, wGPR.
+fn lb(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = w & 0xffff;
+    let s4: u128 = rt::sext(s3, 16, 64);
+    let v5 = st.gpr(b, (s1) as u8);
+    let v6 = b.konst(Width::new(64), s4);
+    let v7 = b.bin(BinOp::Add, v6, v5);
+    let v8 = st.load(b, v7, 1, false, None);
+    let v9 = b.sext(v8, Width::new(64));
+    st.set_gpr(b, (s2) as u8, v9, None);
+    Ok(())
+}
+
+/// `Lbu`.
+///
+/// Cut: MEMr_wrapper, TLBTranslate, rGPR, wGPR.
+fn lbu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = w & 0xffff;
+    let s4: u128 = rt::sext(s3, 16, 64);
+    let v5 = st.gpr(b, (s1) as u8);
+    let v6 = b.konst(Width::new(64), s4);
+    let v7 = b.bin(BinOp::Add, v6, v5);
+    let v8 = st.load(b, v7, 1, false, None);
+    let v9 = b.zext(v8, Width::new(64));
+    st.set_gpr(b, (s2) as u8, v9, None);
+    Ok(())
+}
+
+/// `Lh`.
+///
+/// Cut: MEMr_wrapper, SignalExceptionBadAddr, TLBTranslate, rGPR, wGPR.
+fn lh(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = w & 0xffff;
+    let s4: u128 = rt::sext(s3, 16, 64);
+    let v5 = st.gpr(b, (s1) as u8);
+    let v6 = b.konst(Width::new(64), s4);
+    let v7 = b.bin(BinOp::Add, v6, v5);
+    let v8 = b.extract(v7, 0, Width::new(1));
+    let v9 = b.konst(Width::new(1), 0x0);
+    let v10 = b.cmp(CmpOp::Eq, v8, v9);
+    let v11 = b.not(v10);
+    st.exception(b, Exc::AdEL, Some(v7), Some(v11));
+    let v12 = b.not(v11);
+    let v13 = st.load(b, v7, 2, false, Some(v12));
+    let v14 = b.sext(v13, Width::new(64));
+    st.set_gpr(b, (s2) as u8, v14, Some(v12));
+    Ok(())
+}
+
+/// `Lhu`.
+///
+/// Cut: MEMr_wrapper, SignalExceptionBadAddr, TLBTranslate, rGPR, wGPR.
+fn lhu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = w & 0xffff;
+    let s4: u128 = rt::sext(s3, 16, 64);
+    let v5 = st.gpr(b, (s1) as u8);
+    let v6 = b.konst(Width::new(64), s4);
+    let v7 = b.bin(BinOp::Add, v6, v5);
+    let v8 = b.extract(v7, 0, Width::new(1));
+    let v9 = b.konst(Width::new(1), 0x0);
+    let v10 = b.cmp(CmpOp::Eq, v8, v9);
+    let v11 = b.not(v10);
+    st.exception(b, Exc::AdEL, Some(v7), Some(v11));
+    let v12 = b.not(v11);
+    let v13 = st.load(b, v7, 2, false, Some(v12));
+    let v14 = b.zext(v13, Width::new(64));
+    st.set_gpr(b, (s2) as u8, v14, Some(v12));
+    Ok(())
+}
+
 /// `Lw`.
 ///
 /// Cut: MEMr_wrapper, SignalExceptionBadAddr, TLBTranslate, rGPR, wGPR.
@@ -127,6 +211,72 @@ fn lw(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     Ok(())
 }
 
+/// `Sb`.
+///
+/// Cut: MEMw_wrapper, TLBTranslate, rGPR.
+fn sb(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = w & 0xffff;
+    let s4: u128 = rt::sext(s3, 16, 64);
+    let v5 = st.gpr(b, (s1) as u8);
+    let v6 = b.konst(Width::new(64), s4);
+    let v7 = b.bin(BinOp::Add, v6, v5);
+    let v8 = st.gpr(b, (s2) as u8);
+    let v9 = b.extract(v8, 0, Width::new(8));
+    st.store(b, v7, 1, v9, None);
+    Ok(())
+}
+
+/// `Sh`.
+///
+/// Cut: MEMw_wrapper, SignalExceptionBadAddr, TLBTranslate, rGPR.
+fn sh(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = w & 0xffff;
+    let s4: u128 = rt::sext(s3, 16, 64);
+    let v5 = st.gpr(b, (s1) as u8);
+    let v6 = b.konst(Width::new(64), s4);
+    let v7 = b.bin(BinOp::Add, v6, v5);
+    let v8 = st.gpr(b, (s2) as u8);
+    let v9 = b.extract(v7, 0, Width::new(1));
+    let v10 = b.konst(Width::new(1), 0x0);
+    let v11 = b.cmp(CmpOp::Eq, v9, v10);
+    let v12 = b.not(v11);
+    st.exception(b, Exc::AdES, Some(v7), Some(v12));
+    let v13 = b.not(v12);
+    let v14 = b.extract(v8, 0, Width::new(16));
+    st.store(b, v7, 2, v14, Some(v13));
+    Ok(())
+}
+
+/// `Sw`.
+///
+/// Cut: MEMw_wrapper, SignalExceptionBadAddr, TLBTranslate, rGPR.
+fn sw(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = w & 0xffff;
+    let s4: u128 = rt::sext(s3, 16, 64);
+    let v5 = st.gpr(b, (s1) as u8);
+    let v6 = b.konst(Width::new(64), s4);
+    let v7 = b.bin(BinOp::Add, v6, v5);
+    let v8 = st.gpr(b, (s2) as u8);
+    let v9 = b.extract(v7, 0, Width::new(2));
+    let v10 = b.konst(Width::new(2), 0x0);
+    let v11 = b.cmp(CmpOp::Eq, v9, v10);
+    let v12 = b.not(v11);
+    st.exception(b, Exc::AdES, Some(v7), Some(v12));
+    let v13 = b.not(v12);
+    let v14 = b.extract(v8, 0, Width::new(32));
+    st.store(b, v7, 4, v14, Some(v13));
+    Ok(())
+}
+
 pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
     Some(match enc {
         Encoding::Addiu => addiu,
@@ -134,6 +284,13 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         Encoding::Sll => sll,
         Encoding::Bne => bne,
         Encoding::Syscall => syscall,
+        Encoding::Lb => lb,
+        Encoding::Lbu => lbu,
+        Encoding::Lh => lh,
+        Encoding::Lhu => lhu,
         Encoding::Lw => lw,
+        Encoding::Sb => sb,
+        Encoding::Sh => sh,
+        Encoding::Sw => sw,
     })
 }

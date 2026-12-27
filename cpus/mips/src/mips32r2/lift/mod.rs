@@ -20,6 +20,7 @@ pub use crate::common::rt::IN_DELAY;
 
 pub const SYSCALL: u32 = 0;
 pub const ADDRESS_ERROR_LOAD: u32 = crate::common::rt::EXC_GUARD + rt::Exc::AdEL.code();
+pub const ADDRESS_ERROR_STORE: u32 = crate::common::rt::EXC_GUARD + rt::Exc::AdES.code();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiftError {

@@ -12,14 +12,15 @@ generated files are committed and never edited by hand.
 | `r5900` | PlayStation 2 CPU (Emotion Engine core): MIPS III with 128-bit registers, two multiply pipelines, SA and the MMI | `gen/r5900.sail`, `gen/r5900-mmi.sail`, `gen/r5900-fpu.sail`, `gen/vu.sail` | lifts the integer, MMI, FPU and VU0 macro-mode instructions (checked against a console's results, `tests/r5900_fpu.rs`, `tests/r5900_vu0.rs`); loads, stores, branches, COP0 and VU micro mode next (`.work/design/ps2-ee.md`) |
 | `allegrex` | PlayStation Portable CPU: MIPS32, 32-bit registers, no load delay, likely branches, LL/SC, CLZ/CLO, MIN/MAX, MADD family, ROTR, SEB/SEH/WSBH/WSBW/BITREV, EXT/INS, HALT, MFIC/MTIC; single-precision FPU (COP1), no double and no 64-bit moves; VFPU (COP2) | `gen/allegrex.sail`, `gen/allegrex-fpu.sail`, `gen/vfpu.sail`, `gen/vfpu-b.sail` | lifts the integer, load and store, branch, system and cop1 classes; SYSCALL, CACHE, COP0 and the interrupt controller leave through intrinsics (`tests/allegrex.rs`); the FPU is IEEE single precision with the console's rounding, flush-to-zero, NaN and FCR31 rules (`tests/allegrex_fpu.rs`); the VFPU's registers, prefixes, loads and stores, moves, VCMP and its branches and plain arithmetic lift (`tests/allegrex_vfpu.rs`), and so do the transcendentals, conversions and packing, sorts, matrix operations, VROT and VRND (`tests/allegrex_vfpu_b.rs`); VSBN and VWBN are reserved |
 | `r3000a` | PlayStation CPU: MIPS I, 32-bit registers, load delay slots, no FPU, no TLB, GTE as COP2 | `gen/r3000a.sail`, `gen/gte.sail` | lifts every MIPS I instruction and the GTE; the 1150 ps1-tests GTE answers pass; no runtime layer yet |
-| `mips32r2` | MIPS32r2 user-mode startup slice, 32-bit GPRs and addresses | `gen/mips32r2.sail` | ADDIU, LUI, LW, BNE, SLL, SYSCALL only |
+| `mips32r2` | MIPS32r2 user mode, 32-bit GPRs and addresses | `gen/mips32r2.sail` | ADDIU, LUI, BNE, SLL, SYSCALL; LB, LBU, LH, LHU, LW, SB, SH, SW |
 
-The `mips32r2` profile takes an explicit byte order for both instruction
-fetch and data loads. It uses plain virtual addresses, emits no cycle
+The `mips32r2` profile takes an explicit byte order for instruction fetch
+and data transfers. It uses plain 32-bit virtual addresses, emits no cycle
 ticks, and shares the branch/delay-slot driver without a load delay.
-`lift::SYSCALL` is a resumable IR trap; an unaligned LW raises
-`lift::ADDRESS_ERROR_LOAD` with `lift::IN_DELAY` set in a delay slot.
-A branch or SYSCALL in a delay slot is a named lift stop in this slice.
+`lift::SYSCALL` is a resumable IR trap. Unaligned halfword and word accesses
+raise `lift::ADDRESS_ERROR_LOAD` or `lift::ADDRESS_ERROR_STORE`, with
+`lift::IN_DELAY` set in a delay slot. A branch or SYSCALL in a delay slot
+is a named lift stop. The unaligned word-pair instructions are not supported.
 
 ```sh
 cargo test -p relift-cpu-mips

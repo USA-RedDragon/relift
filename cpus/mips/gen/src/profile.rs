@@ -78,7 +78,8 @@ pub static MIPS32R2: Profile = Profile {
         ("SLL", &["SLL"], "base"),
         ("BEQ", &["BNE"], "base"),
         ("SYSCALL", &["SYSCALL"], "base"),
-        ("Load", &["LW"], "base"),
+        ("Load", &["LB", "LBU", "LH", "LHU", "LW"], "base"),
+        ("Store", &["SB", "SH", "SW"], "base"),
     ],
     has_slot: |_| false,
 };
@@ -90,7 +91,22 @@ impl Profile {
         }
         match ctor {
             "BEQ" => body.starts_with("Some(BEQ(rs, rt, imm, true , false))"),
-            "Load" => body.starts_with("Some(Load(W, true,  false, base, rt, offset))"),
+            "Load" => [
+                "Some(Load(B, true,  false, base, rt, offset))",
+                "Some(Load(B, false, false, base, rt, offset))",
+                "Some(Load(H, true,  false, base, rt, offset))",
+                "Some(Load(H, false, false, base, rt, offset))",
+                "Some(Load(W, true,  false, base, rt, offset))",
+            ]
+            .iter()
+            .any(|prefix| body.starts_with(prefix)),
+            "Store" => [
+                "Some(Store(B, false, base, rt, offset))",
+                "Some(Store(H, false, base, rt, offset))",
+                "Some(Store(W, false, base, rt, offset))",
+            ]
+            .iter()
+            .any(|prefix| body.starts_with(prefix)),
             _ => self.mnemonics.iter().any(|(name, _, _)| *name == ctor),
         }
     }

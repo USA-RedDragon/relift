@@ -1,14 +1,48 @@
 #[test]
 fn mips_o32_big_endian_starts_and_issues_syscalls() {
-    check_program("mips", 4001);
+    check_program(
+        "mips",
+        4001,
+        include_bytes!("mips_start.S"),
+        b"mips linux\n",
+        12,
+    );
 }
 
 #[test]
 fn mips_o32_little_endian_starts_and_issues_syscalls() {
-    check_program("mipsel", 4246);
+    check_program(
+        "mipsel",
+        4246,
+        include_bytes!("mips_start.S"),
+        b"mips linux\n",
+        12,
+    );
 }
 
-fn check_program(arch: &str, exit_nr: u32) {
+#[test]
+fn mips_o32_big_endian_aligned_memory() {
+    check_program(
+        "mips",
+        4001,
+        include_bytes!("mips_memory.S"),
+        b"mips memory\n",
+        13,
+    );
+}
+
+#[test]
+fn mips_o32_little_endian_aligned_memory() {
+    check_program(
+        "mipsel",
+        4246,
+        include_bytes!("mips_memory.S"),
+        b"mips memory\n",
+        13,
+    );
+}
+
+fn check_program(arch: &str, exit_nr: u32, assembly: &[u8], stdout: &[u8], code: i32) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("ld.lld"),
@@ -16,10 +50,10 @@ fn check_program(arch: &str, exit_nr: u32) {
         relift_build::skip_test("no clang with ld.lld on PATH");
         return;
     };
-    let root = super::tiny::scratch(arch);
+    let root = super::tiny::scratch(&format!("{arch}-{code}"));
     let source = root.join("start.S");
     let image = root.join("start");
-    relift_cache::write_if_changed(&source, include_bytes!("mips_start.S")).unwrap();
+    relift_cache::write_if_changed(&source, assembly).unwrap();
     let out = relift_proc::command(clang)
         .arg(format!("--target={arch}-linux-gnu"))
         .arg(format!("-DEXIT_NR={exit_nr}"))
@@ -40,8 +74,7 @@ fn check_program(arch: &str, exit_nr: u32) {
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
-    let stdout = b"mips linux\n";
-    let status = Some(12);
+    let status = Some(code);
     if let Some(qemu) = relift_build::find_tool(&format!("qemu-{arch}")) {
         let oracle = relift_proc::command("timeout")
             .args(["-k", "10", "10"])

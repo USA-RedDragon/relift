@@ -59,6 +59,19 @@ impl St {
         b.load(addr, Width::new(8 * n), self.endian, Order::Plain)
     }
 
+    pub(super) fn store(
+        &self,
+        b: &mut Builder,
+        addr: Value,
+        n: u32,
+        value: Value,
+        _: Option<Value>,
+    ) {
+        let addr = b.trunc(addr, Width::W32);
+        let value = b.trunc(value, Width::new(8 * n));
+        b.store(addr, value, self.endian, Order::Plain);
+    }
+
     pub(super) fn exception(
         &mut self,
         b: &mut Builder,

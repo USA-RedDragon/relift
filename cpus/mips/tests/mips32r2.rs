@@ -64,6 +64,126 @@ fn startup_slice_executes_with_both_byte_orders() {
     }
 }
 
+fn memory_word(opcode: u32, target: u32, offset: i16) -> u32 {
+    (opcode << 26) | (8 << 21) | (target << 16) | u32::from(offset as u16)
+}
+
+fn run_memory(
+    endian: Endian,
+    word: u32,
+    in_slot: bool,
+    state: &mut State,
+    mem: &mut FlatMemory,
+) -> Flow {
+    let (first, slot) = if in_slot {
+        (0x1520_0003, Some(bytes(word, endian)))
+    } else {
+        (word, None)
+    };
+    let lifted = lift::lift(
+        0x1000,
+        &bytes(first, endian),
+        slot.as_ref().map(|word| &word[..]),
+        endian,
+    )
+    .unwrap_or_else(|err| panic!("memory word {word:#010x} did not lift: {err}"));
+    interp::run(&lifted.block, state, mem, &mut NoIntrinsics)
+        .expect("memory block runs")
+        .flow
+}
+
+#[test]
+fn aligned_loads_extend_values_in_both_byte_orders() {
+    for endian in [Endian::Big, Endian::Little] {
+        let mut state = State::new(32);
+        let mut mem = FlatMemory {
+            base: 0xffff_fffc,
+            bytes: bytes(0x8123_a567, endian).to_vec(),
+        };
+        state.regs[8] = 0xffff_fffc;
+        for (opcode, offset, be, le) in [
+            (0x20, 0, 0xffff_ff81, 0x67),
+            (0x24, 0, 0x81, 0x67),
+            (0x20, 1, 0x23, 0xffff_ffa5),
+            (0x21, 0, 0xffff_8123, 0xffff_a567),
+            (0x25, 0, 0x8123, 0xa567),
+        ] {
+            run_memory(
+                endian,
+                memory_word(opcode, 9, offset),
+                false,
+                &mut state,
+                &mut mem,
+            );
+            assert_eq!(state.regs[9], if endian == Endian::Big { be } else { le });
+        }
+        run_memory(endian, memory_word(0x21, 0, 0), false, &mut state, &mut mem);
+        assert_eq!(state.regs[0], 0);
+    }
+}
+
+#[test]
+fn aligned_stores_narrow_values_at_wrapped_addresses_in_both_byte_orders() {
+    for endian in [Endian::Big, Endian::Little] {
+        let mut state = State::new(32);
+        let mut mem = FlatMemory {
+            base: 0,
+            bytes: vec![0x55; 8],
+        };
+        state.regs[8] = 0xffff_ffff;
+        state.regs[9] = 0x8123_a567;
+        for (opcode, offset, be, le) in [
+            (0x28, 2, [0x55, 0x67, 0x55, 0x55], [0x55, 0x67, 0x55, 0x55]),
+            (0x29, 3, [0x55, 0x55, 0xa5, 0x67], [0x55, 0x55, 0x67, 0xa5]),
+            (0x2b, 1, [0x81, 0x23, 0xa5, 0x67], [0x67, 0xa5, 0x23, 0x81]),
+        ] {
+            mem.bytes.fill(0x55);
+            run_memory(
+                endian,
+                memory_word(opcode, 9, offset),
+                false,
+                &mut state,
+                &mut mem,
+            );
+            let expected = if endian == Endian::Big { be } else { le };
+            assert_eq!(mem.bytes, [expected, [0x55; 4]].concat());
+        }
+        state.regs[8] = 4;
+        run_memory(endian, memory_word(0x2b, 0, -4), true, &mut state, &mut mem);
+        assert_eq!(mem.bytes, [0, 0, 0, 0, 0x55, 0x55, 0x55, 0x55]);
+    }
+}
+
+#[test]
+fn misaligned_accesses_stop_before_touching_memory_or_destination() {
+    const ADDRESS_ERROR_STORE: u32 = 0x1005;
+    for endian in [Endian::Big, Endian::Little] {
+        let mut state = State::new(32);
+        let mut mem = FlatMemory {
+            base: 0x2000,
+            bytes: vec![0x55; 4],
+        };
+        state.regs[8] = 0x2000;
+        state.regs[9] = 0x8123_a567;
+        for (opcode, trap) in [
+            (0x21, lift::ADDRESS_ERROR_LOAD),
+            (0x25, lift::ADDRESS_ERROR_LOAD),
+            (0x29, ADDRESS_ERROR_STORE),
+            (0x2b, ADDRESS_ERROR_STORE),
+        ] {
+            for (in_slot, delay) in [(false, 0), (true, lift::IN_DELAY)] {
+                let word = memory_word(opcode, 9, 3);
+                assert_eq!(
+                    run_memory(endian, word, in_slot, &mut state, &mut mem),
+                    Flow::Trap(trap | delay)
+                );
+                assert_eq!(state.regs[9], 0x8123_a567);
+                assert_eq!(mem.bytes, [0x55; 4]);
+            }
+        }
+    }
+}
+
 #[test]
 fn bad_forms_and_missing_delay_slots_have_named_stops() {
     let err = |word: &[u8], slot: Option<&[u8]>| match lift::lift(0x1000, word, slot, Endian::Big) {
