@@ -912,7 +912,7 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     rl_orbis_call k = { .c = c, .mem = mem, .a = {
         c->r[RL_X64_RDI], c->r[RL_X64_RSI], c->r[RL_X64_RDX],
         c->r[RL_X64_R10], c->r[RL_X64_R8], c->r[RL_X64_R9],
-    } };
+    }, .raw = true };
     const uint32_t nr = (uint32_t)c->r[RL_X64_RAX];
     int64_t result;
     switch (nr) {

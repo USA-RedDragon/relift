@@ -7595,6 +7595,59 @@ static void raw_readiness_call(uint32_t nr, uint64_t a, uint64_t b, uint64_t c, 
     CHECK_EQ(g_c->r[RL_X64_RAX], value);
 }
 
+static void raw_readiness_guest_signal(bool ps5, bool select_call)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    int p[2];
+    CHECK_EQ(pipe(p), 0);
+    const int fd = rl_orbis_fd_install(p[0], false, NULL, NULL);
+    CHECK(fd >= 3 && fd < 64);
+    const uint64_t s = scratch(), wait = s + 64, time = s + 96, worker = s + 128;
+    const uint64_t act[4] = { CODE + 0x300, 2, 0, 0 };
+    const uint64_t timeout[] = { 0, 250000 };
+    const uint64_t input[] = {
+        select_call ? UINT64_C(1) << fd : UINT64_C(0xbeef000100000000) | (uint32_t)fd,
+        UINT64_C(0x8765432112345678),
+    };
+    CHECK(rl_orbis_write(s, act, sizeof act));
+    CHECK_EQ(H3("sigaction", 30, s, 0), 0);
+    CHECK(rl_orbis_write(wait, input, sizeof input));
+    CHECK(rl_orbis_write(time, timeout, sizeof timeout));
+    g_handler_hits = 0;
+    atomic_store(&g_signal_wait_entering, false);
+    CHECK_EQ(H6("scePthreadCreate", worker, 0, CODE + 0x3f8, 30, 0, 0), 0);
+    g_c->r[RL_X64_RAX] = select_call ? 93 : 209;
+    g_c->r[RL_X64_RDI] = select_call ? (uint64_t)(fd + 1) : wait;
+    g_c->r[RL_X64_RSI] = select_call ? wait : 1;
+    g_c->r[RL_X64_RDX] = select_call ? 0 : 250;
+    g_c->r[RL_X64_R10] = 0;
+    g_c->r[RL_X64_R8] = select_call ? time : 0;
+    g_c->r[RL_X64_R9] = 0;
+    g_c->cf = 0;
+    atomic_store(&g_signal_wait_entering, true);
+    const int rc = rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL);
+    const uint64_t carry = g_c->cf, result = g_c->r[RL_X64_RAX];
+    CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(worker), worker + 8), 0);
+    CHECK_EQ(rl_orbis_fd_close(fd), 0);
+    CHECK_EQ(close(p[1]), 0);
+    CHECK_EQ(rc, RL_OK);
+    CHECK_EQ(carry, 1);
+    CHECK_EQ(result, RL_ORBIS_EINTR);
+    CHECK_EQ(rl_orbis_ld64(worker + 8), 0);
+    CHECK_EQ(g_handler_hits, 1);
+    CHECK_EQ(g_handler_sig, 30);
+    CHECK_EQ(rl_orbis_ld64(wait), input[0]);
+    CHECK_EQ(rl_orbis_ld64(wait + 8), input[1]);
+    CHECK_EQ(rl_orbis_ld64(time), timeout[0]);
+    CHECK_EQ(rl_orbis_ld64(time + 8), timeout[1]);
+}
+
+TEST(orbis_ps5_raw_poll_guest_signal) { raw_readiness_guest_signal(true, false); }
+TEST(orbis_ps4_raw_poll_guest_signal) { raw_readiness_guest_signal(false, false); }
+TEST(orbis_ps5_raw_select_guest_signal) { raw_readiness_guest_signal(true, true); }
+TEST(orbis_ps4_raw_select_guest_signal) { raw_readiness_guest_signal(false, true); }
+
 static uint32_t readiness_ld32(uint64_t addr)
 {
     uint32_t value = 0;

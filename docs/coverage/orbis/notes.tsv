@@ -15,12 +15,13 @@ syscalls	partial	54	every request on an open descriptor returns ENOTTY
 syscalls	partial	92	Descriptor duplication and close-on-exec flags work; append and nonblocking status on owned POSIX descriptors work. Advisory locking, owner/signal commands, read-ahead, inherited stream changes and Windows status flags are not modeled.
 syscalls	partial	289 476	Raw positioned I/O preserves the descriptor offset on POSIX; Windows requires an independent, access-checked host file handle and stops. Native direct-memory and device behavior is not claimed.
 syscalls	partial	75	the range and advice are checked, the advice itself has no effect
-syscalls	partial	209 252	real POSIX readiness on pinned descriptors; guest signals do not interrupt waits, POLLINIGNEOF is unsupported, and Windows descriptor waits return ENOSYS
-syscalls	partial	93	real POSIX fd-set readiness and timeout; guest signals do not interrupt waits, and Windows descriptor waits return ENOSYS
+syscalls	partial	209 252	POSIX readiness and caught guest peer signal EINTR proved for 209, not separately for 252; POLLINIGNEOF and Windows descriptor waits are unsupported
+syscalls	partial	93	POSIX fd-set readiness, timeout, and caught guest peer signal EINTR; Windows descriptor waits return ENOSYS, and signal races are unverified
 syscalls	partial	522	real POSIX readiness with timeouts and null masks; non-null masks return ENOSYS, guest signals do not interrupt waits, and Windows descriptor waits return ENOSYS
-syscalls	partial	416	handlers run only for signals the program raises itself
+syscalls	partial	416	HLE sigaction registers handlers for self-raised or guest peer signals; raw dispatch, full action flags and guest signal frames are absent
+syscalls	partial	433	Only the peer broadcast selector and simple caught or ignored signals; numeric thread IDs and other dispositions are unsupported
 syscalls	partial	477	a shared writable file mapping is refused
 syscalls	partial	74 547 572	libkernel HLE serves CPU protection and mode-zero queries for anonymous flexible mappings only; virtual query returns the supplied name or a synthetic anonymous name, with no physical backing metadata
 syscalls	partial	538 549	private FIFO objects only; priority, shared names and non-default options stop
 syscalls	partial	232	only realtime and monotonic clock IDs are supported; elapsed libkernel clocks share the guest monotonic clock and stop when it is frozen. GetProcessTime instead measures host process CPU time, including relift service threads, so it can run ahead of console CPU time; orbdata derives this interpretation from libkernel without identifying firmware/profile, and no console sleep test verifies it
-syscalls	partial	240	guest signals do not interrupt the host sleep
+syscalls	partial	240	Caught guest peer signals wake the raw sleep with EINTR and a remainder; timer bounds and exceptional signal behavior are incomplete

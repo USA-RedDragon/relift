@@ -7,6 +7,7 @@
 #include <time.h>
 
 #ifndef _WIN32
+#include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
 #endif
@@ -17,6 +18,7 @@ typedef struct wait_time {
     int64_t sec;
     int64_t nsec;
     uint64_t start;
+    rl_orbis_call *signals;
 } wait_time;
 
 static int timed_argument(uint64_t ptr, bool timeval, bool pselect, wait_time *t)
@@ -112,7 +114,7 @@ static uint16_t poll_revents(short host, uint16_t requested)
     return guest;
 }
 
-static int host_wait(struct pollfd *host, nfds_t n, wait_time t)
+static int host_poll(struct pollfd *host, nfds_t n, wait_time t)
 {
     for (;;) {
         struct timespec left = {0};
@@ -131,14 +133,94 @@ static int host_wait(struct pollfd *host, nfds_t n, wait_time t)
     }
 }
 
+static void notify_wait(void *arg)
+{
+    const int fd = *(const int *)arg;
+    const uint8_t byte = 1;
+    const int saved_errno = errno;
+    ssize_t rc;
+    do {
+        rc = write(fd, &byte, sizeof byte);
+    } while (rc < 0 && errno == EINTR);
+    errno = saved_errno;
+}
+
+static int wake_pipe(int fd[2])
+{
+    if (pipe(fd) < 0)
+        return -rl_orbis_errno_from_host(errno);
+    for (unsigned i = 0; i < 2; ++i) {
+        if (fcntl(fd[i], F_SETFL, O_NONBLOCK) < 0 || fcntl(fd[i], F_SETFD, FD_CLOEXEC) < 0) {
+            const int error = -rl_orbis_errno_from_host(errno);
+            close(fd[0]);
+            close(fd[1]);
+            return error;
+        }
+    }
+    return 0;
+}
+
+static bool wait_expired(wait_time t)
+{
+    if (t.sec < 0)
+        return false;
+    const struct timespec left = remaining(t);
+    return !left.tv_sec && !left.tv_nsec;
+}
+
+static int host_wait(struct pollfd *host, nfds_t n, wait_time t)
+{
+    if (!t.signals)
+        return host_poll(host, n, t);
+
+    const wait_time now = { .start = rl_clock_ns() };
+    int result = host_poll(host, n, now);
+    if (result != 0 && result != -RL_ORBIS_EINTR)
+        return result;
+    if (rl_orbis_signal_take(t.signals))
+        return -RL_ORBIS_EINTR;
+    if (wait_expired(t))
+        return 0;
+
+    int fd[2];
+    result = wake_pipe(fd);
+    if (result)
+        return result;
+    host[n] = (struct pollfd){ .fd = fd[0], .events = POLLIN };
+    rl_orbis_signal_watch(notify_wait, &fd[1]);
+    for (;;) {
+        if (rl_orbis_signal_take(t.signals)) {
+            result = -RL_ORBIS_EINTR;
+            break;
+        }
+        result = host_poll(host, n + 1, t);
+        if (result == -RL_ORBIS_EINTR)
+            continue;
+        if (result <= 0 || !host[n].revents)
+            break;
+        uint8_t bytes[128];
+        ssize_t got;
+        do {
+            got = read(fd[0], bytes, sizeof bytes);
+        } while (got < 0 && errno == EINTR);
+        if (--result || wait_expired(t))
+            break;
+    }
+    rl_orbis_signal_watch(NULL, NULL);
+    close(fd[0]);
+    close(fd[1]);
+    return result;
+}
+
 static int poll_descriptors(uint64_t addr, uint32_t n, wait_time t)
 {
     if (!n) {
+        struct pollfd wake;
         t.start = rl_clock_ns();
-        return host_wait(NULL, 0, t);
+        return host_wait(&wake, 0, t);
     }
     guest_pollfd *guest = malloc(n * sizeof *guest);
-    struct pollfd *host = malloc(n * sizeof *host);
+    struct pollfd *host = malloc((n + 1) * sizeof *host);
     int result = -RL_ORBIS_ENOMEM;
     uint32_t pinned = 0;
     bool invalid = false;
@@ -231,9 +313,10 @@ static int select_tail(uint64_t addr, int span, int nd)
 
 static int select_descriptors(int nd, const uint64_t addr[3], wait_time t)
 {
+    struct pollfd wake;
     t.start = rl_clock_ns();
     if (!nd || !(addr[0] || addr[1] || addr[2]))
-        return host_wait(NULL, 0, t);
+        return host_wait(&wake, 0, t);
     const int limit = rl_orbis_fd_limit();
     int span = nd < limit ? nd : limit;
     while (span > 0 && rl_orbis_fd_visit(span - 1, select_present, NULL) < 0)
@@ -244,10 +327,10 @@ static int select_descriptors(int nd, const uint64_t addr[3], wait_time t)
             return err;
     }
     if (!span)
-        return host_wait(NULL, 0, t);
+        return host_wait(&wake, 0, t);
     const size_t width = ((size_t)span + 63) / 64 * 8;
     uint8_t *in = calloc(3, width), *out = calloc(3, width);
-    struct pollfd *host = malloc((size_t)span * sizeof *host);
+    struct pollfd *host = malloc(((size_t)span + 1) * sizeof *host);
     int result = -RL_ORBIS_ENOMEM;
     int pinned = 0;
     if (!in || !out || !host)
@@ -326,7 +409,7 @@ done:
 
 int64_t rl_orbis_sys_poll(rl_orbis_call *k, bool ppoll)
 {
-    wait_time t = { .sec = -1 };
+    wait_time t = { .sec = -1, .signals = k->raw && !ppoll ? k : NULL };
     if (ppoll) {
         int err = timed_argument(k->a[2], false, false, &t);
         if (!err)
@@ -354,7 +437,7 @@ int64_t rl_orbis_sys_poll(rl_orbis_call *k, bool ppoll)
 
 int64_t rl_orbis_sys_select(rl_orbis_call *k, bool pselect)
 {
-    wait_time t = { .sec = -1 };
+    wait_time t = { .sec = -1, .signals = k->raw && !pselect ? k : NULL };
     int err = timed_argument(k->a[4], !pselect, pselect, &t);
     if (!err && pselect)
         err = wait_mask(k->a[5]);

@@ -143,6 +143,8 @@ struct rl_orbis_thread {
     uint32_t inherit;
     /** @brief The blocked signals and the raised ones held back (bit n - 1 of 128). */
     uint32_t mask[4], pending[4];
+    void (*signal_wake)(void *);
+    void *signal_wake_arg;
     /** @brief Values of pthread keys. */
     struct { uint64_t value, generation; } keys[RL_ORBIS_KEYS];
     /** @brief The next thread of the process. */
@@ -168,6 +170,7 @@ bool rl_orbis_read_sigset(uint64_t addr, uint32_t out[4]);
 int rl_orbis_signal_post(rl_orbis_thread *t, int32_t sig, bool peer);
 int64_t rl_orbis_signal_peers(int32_t sig);
 bool rl_orbis_signal_take(rl_orbis_call *k);
+void rl_orbis_signal_watch(void (*wake)(void *), void *arg);
 bool rl_orbis_signal_sleep(rl_orbis_call *k, uint64_t duration, uint64_t *remaining);
 void rl_orbis_signal_finish(rl_orbis_call *k);
 /** @brief The text of s, or "unknown" for NULL (reports). */

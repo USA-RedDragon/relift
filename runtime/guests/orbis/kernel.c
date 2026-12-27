@@ -136,6 +136,8 @@ int rl_orbis_signal_post(rl_orbis_thread *t, int32_t sig, bool peer)
         } else {
             set_bit(t->pending, (unsigned)sig);
             rl_cond_broadcast(&g_sig_ready);
+            if (t->signal_wake)
+                t->signal_wake(t->signal_wake_arg);
         }
     }
     rl_mutex_unlock(&g_sig_lock);
@@ -206,6 +208,17 @@ bool rl_orbis_signal_take(rl_orbis_call *k)
     const bool caught = take_signal(t, k, 1);
     rl_mutex_unlock(&g_sig_lock);
     return caught;
+}
+
+void rl_orbis_signal_watch(void (*wake)(void *), void *arg)
+{
+    rl_orbis_thread *t = rl_orbis_self();
+    if (!t)
+        return;
+    rl_mutex_lock(&g_sig_lock);
+    t->signal_wake = wake;
+    t->signal_wake_arg = arg;
+    rl_mutex_unlock(&g_sig_lock);
 }
 
 bool rl_orbis_signal_sleep(rl_orbis_call *k, uint64_t duration, uint64_t *remaining)
