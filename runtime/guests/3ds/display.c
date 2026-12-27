@@ -105,7 +105,6 @@ static void frame(run *r, uint64_t n)
 {
     ctr_lock();
     ctr_shared_page_update();
-    ctr_csnd_tick(FRAME_TICKS);
     ctr_gsp_vblank();
     bool lit = ctr_lcd_frame(0, CTR_EYE_LEFT, r->top, &r->top_w);
     lit = ctr_lcd_frame(1, CTR_EYE_LEFT, r->bottom, NULL) || lit;
@@ -168,6 +167,9 @@ static int body(void *arg)
         uint64_t wait = rl_pacing_frame_wait_ratio_ns(&clock, rl_clock_ns(), ticks * 1000000000ull, (uint32_t)CTR_TICK_HZ);
         if (ended_within(wait))
             break;
+        ctr_lock();
+        ctr_csnd_tick(ticks);
+        ctr_unlock();
         if (!top) {
             ctr_lock();
             ctr_gsp_vblank();
