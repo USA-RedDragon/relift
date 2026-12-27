@@ -4,7 +4,8 @@
 //! most the wave width, so shifting all ones right by 64-count builds
 //! exactly the low lane masks for ES and GS. M0 requests the same counts
 //! (Mesa ac_nir_prerast_utils.c, GS_ALLOC_REQ). PRIM consumes untouched v0
-//! before vertex work. POS1 reads the untouched instance v8. Only v5 is
+//! before vertex work. Either POS1 reads the untouched instance v8 or
+//! PARAM0 exports defined XY or XYZW after POS0. Only v5 is
 //! defined for POS0 data flow: every accepted vector operation depends
 //! solely on VertexIndex, prior lane-local values and inline constants.
 
@@ -116,6 +117,7 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     defined[5] = true;
     let mut vertex = vec![Isa::Ps5.decode(&[0x7e0a_0300]).expect("v_mov_b32 v5, v0")];
     let mut exported = false;
+    let mut parameter = false;
     for (n, i) in p.iter().enumerate() {
         match i.name() {
             "S_INST_PREFETCH" | "S_NOP" | "S_WAITCNT" => (),
@@ -146,14 +148,32 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
             }
             "EXP"
                 if i.raw[0] == 0xf80008cf
-                    && wave.layer
+                    && wave.vertices
                     && !wave.position
                     && i.raw[1].to_le_bytes().iter().all(|&s| defined[s as usize]) =>
             {
                 wave.position = true;
                 vertex.push(*i);
             }
-            "S_ENDPGM" if n + 1 == p.len() && exported && wave.position => {
+            "EXP"
+                if matches!(i.raw[0], 0xf8000203 | 0xf800020f)
+                    && wave.position
+                    && !wave.layer
+                    && !parameter =>
+            {
+                let count = if i.raw[0] & 15 == 3 { 2 } else { 4 };
+                if !i.raw[1].to_le_bytes()[..count]
+                    .iter()
+                    .all(|&s| defined[s as usize])
+                {
+                    return unsupported(i, "NGG PARAM0 reads an undefined VGPR");
+                }
+                parameter = true;
+                vertex.push(*i);
+            }
+            "S_ENDPGM"
+                if n + 1 == p.len() && exported && wave.position && (wave.layer != parameter) =>
+            {
                 vertex.push(*i);
                 return tx::lower(&vertex, &Options::graphics(Stage::Vertex, 0, 0));
             }

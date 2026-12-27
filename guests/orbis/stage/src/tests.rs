@@ -360,6 +360,33 @@ fn a_graphics_call_binds_its_header_and_program() {
         context[at..at + 4].copy_from_slice(&6u32.to_le_bytes());
     }
     assert!(emit(context).contains(".graphics_count = 0"));
+    let mut param = primitive.clone();
+    param[324] = 0;
+    param[332] = 4;
+    param[340..344].fill(0);
+    param.copy_within(616..624, 608);
+    param[616..620].copy_from_slice(&0xf800020fu32.to_le_bytes());
+    param[620..624].copy_from_slice(&0x0c0c0f0cu32.to_le_bytes());
+    assert_eq!(
+        emit(param.clone()).matches(".requirements = 11 ").count(),
+        2
+    );
+    for (at, mask) in [
+        (324, 128),
+        (332, 64),
+        (340, 1),
+        (616, 1),
+        (617, 8),
+        (620, 16),
+        (623, 16),
+    ] {
+        let mut bad = param.clone();
+        bad[at] ^= mask;
+        assert!(emit(bad).contains(".graphics_count = 0"), "param byte {at}");
+    }
+    param[616] = 3;
+    param[622..624].fill(255);
+    assert_eq!(emit(param).matches(".requirements = 3 ").count(), 2);
     let variants = emit(primitive.clone());
     assert_eq!(variants.matches(".stage = 2,").count(), 2);
     assert_eq!(variants.matches(".requirements = 1 ").count(), 2);

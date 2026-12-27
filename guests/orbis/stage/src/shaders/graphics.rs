@@ -242,10 +242,20 @@ impl Catalog {
             if sh.get(&0xc8) != Some(&0) || sh.get(&0xc9) != Some(&0) {
                 return Err("NGG ES program registers".into());
             }
+            const PARAM0: u32 = 2;
+            const PARAM0_ZW: u32 = 8;
+            let parameter = program
+                .iter()
+                .find(|i| i.name() == "EXP" && i.field("TGT") == Some(32));
+            let (config, position, control, flags) = match parameter {
+                Some(i) if i.field("EN") == Some(15) => (0, 4, 0, PARAM0 | PARAM0_ZW),
+                Some(_) => (0, 4, 0, PARAM0),
+                None => (0x80, 0x44, 0x1240000, 0),
+            };
             for (reg, value, name) in [
-                (0x1b1, 0x80, "SPI_VS_OUT_CONFIG"),
-                (0x1c3, 0x44, "SPI_SHADER_POS_FORMAT"),
-                (0x207, 0x1240000, "PA_CL_VS_OUT_CNTL"),
+                (0x1b1, config, "SPI_VS_OUT_CONFIG"),
+                (0x1c3, position, "SPI_SHADER_POS_FORMAT"),
+                (0x207, control, "PA_CL_VS_OUT_CNTL"),
             ] {
                 if ctx.get(&reg) != Some(&value) {
                     return Err(format!("NGG {name}"));
@@ -271,7 +281,7 @@ impl Catalog {
                     inputs: 0,
                     colour: 0,
                     wave,
-                    requirements: VERTEX_PASSTHROUGH,
+                    requirements: VERTEX_PASSTHROUGH | flags,
                 };
                 self.entries.entry(key).or_insert_with(|| (pc, spv.clone()));
             }
