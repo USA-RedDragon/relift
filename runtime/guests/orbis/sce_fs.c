@@ -277,7 +277,7 @@ static int read_only_path(uint64_t addr, const char *api)
     return e;
 }
 
-static uint64_t refuse_app0_write(rl_orbis_call *k, const char *api, bool rename, bool utimes)
+static int refuse_app0_write(rl_orbis_call *k, const char *api, bool rename, bool utimes)
 {
     int e = read_only_path(k->a[0], api);
     if (!e && rename)
@@ -289,13 +289,16 @@ static uint64_t refuse_app0_write(rl_orbis_call *k, const char *api, bool rename
         else if (rl_ld64(times, 8) > 999999 || rl_ld64(times, 24) > 999999)
             e = RL_ORBIS_EINVAL;
     }
-    return rl_orbis_sce_error(e ? e : named_error(api, "app0 is read-only", RL_ORBIS_EROFS));
+    return e ? e : named_error(api, "app0 is read-only", RL_ORBIS_EROFS);
 }
 
-uint64_t h_sceKernelUnlink(rl_orbis_call *k) { return refuse_app0_write(k, "sceKernelUnlink", false, false); }
-uint64_t h_sceKernelRename(rl_orbis_call *k) { return refuse_app0_write(k, "sceKernelRename", true, false); }
-uint64_t h_sceKernelUtimes(rl_orbis_call *k) { return refuse_app0_write(k, "sceKernelUtimes", false, true); }
-uint64_t h_sceKernelMkdir(rl_orbis_call *k) { return refuse_app0_write(k, "sceKernelMkdir", false, false); }
+uint64_t h_sceKernelUnlink(rl_orbis_call *k) { return rl_orbis_sce_error(refuse_app0_write(k, "sceKernelUnlink", false, false)); }
+uint64_t h_sceKernelRename(rl_orbis_call *k) { return rl_orbis_sce_error(refuse_app0_write(k, "sceKernelRename", true, false)); }
+uint64_t h_sceKernelUtimes(rl_orbis_call *k) { return rl_orbis_sce_error(refuse_app0_write(k, "sceKernelUtimes", false, true)); }
+uint64_t h_sceKernelMkdir(rl_orbis_call *k) { return rl_orbis_sce_error(refuse_app0_write(k, "sceKernelMkdir", false, false)); }
+uint64_t h_sceKernelRmdir(rl_orbis_call *k) { return rl_orbis_sce_error(refuse_app0_write(k, "sceKernelRmdir", false, false)); }
+uint64_t h_rmdir(rl_orbis_call *k) { return rl_orbis_fail(refuse_app0_write(k, "rmdir", false, false)); }
+uint64_t h_unlink(rl_orbis_call *k) { return rl_orbis_fail(refuse_app0_write(k, "unlink", false, false)); }
 
 uint64_t h_sceKernelOpen(rl_orbis_call *k)
 {

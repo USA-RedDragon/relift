@@ -247,6 +247,9 @@ sceKernelOpen
 sceKernelClose
 sceKernelStat
 sceKernelUnlink
+sceKernelRmdir
+rmdir
+unlink
 sceKernelRename
 sceKernelUtimes
 sceKernelMkdir

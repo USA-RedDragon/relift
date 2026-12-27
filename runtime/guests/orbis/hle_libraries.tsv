@@ -143,6 +143,9 @@ sceKernelPread	libkernel	ps5
 sceKernelRead	libkernel	ps5
 sceKernelStat	libkernel	ps5
 sceKernelUnlink	libkernel	ps5
+sceKernelRmdir	libkernel	ps5
+rmdir	libkernel	ps5
+unlink	libkernel	ps5
 sceKernelRename	libkernel	ps5
 sceKernelUtimes	libkernel	ps5
 sceKernelMkdir	libkernel	ps5

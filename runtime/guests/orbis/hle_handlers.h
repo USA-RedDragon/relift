@@ -54,6 +54,7 @@ uint64_t h_pthread_rwlock_wrlock(rl_orbis_call *k);
 uint64_t h_pthread_self(rl_orbis_call *k);
 uint64_t h_pthread_setspecific(rl_orbis_call *k);
 uint64_t h_raise(rl_orbis_call *k);
+uint64_t h_rmdir(rl_orbis_call *k);
 uint64_t h_sceAgcAcbAcquireMem(rl_orbis_call *k);
 uint64_t h_sceAgcAcbAcquireMemGetSize(rl_orbis_call *k);
 uint64_t h_sceAgcAcbEventWrite(rl_orbis_call *k);
@@ -149,6 +150,7 @@ uint64_t h_sceKernelRead(rl_orbis_call *k);
 uint64_t h_sceKernelReadTsc(rl_orbis_call *k);
 uint64_t h_sceKernelReleaseDirectMemory(rl_orbis_call *k);
 uint64_t h_sceKernelRename(rl_orbis_call *k);
+uint64_t h_sceKernelRmdir(rl_orbis_call *k);
 uint64_t h_sceKernelSetEventFlag(rl_orbis_call *k);
 uint64_t h_sceKernelSignalSema(rl_orbis_call *k);
 uint64_t h_sceKernelStat(rl_orbis_call *k);
@@ -294,5 +296,6 @@ uint64_t h_strncmp(rl_orbis_call *k);
 uint64_t h_strncpy(rl_orbis_call *k);
 uint64_t h_strstr(rl_orbis_call *k);
 uint64_t h_sysconf(rl_orbis_call *k);
+uint64_t h_unlink(rl_orbis_call *k);
 
 #endif

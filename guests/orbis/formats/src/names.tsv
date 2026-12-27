@@ -4403,6 +4403,7 @@ rindex	freebsd
 rint	freebsd
 rintf	freebsd
 rintl	freebsd
+rmdir	relift
 round	freebsd
 roundf	freebsd
 roundl	freebsd
@@ -4545,7 +4546,7 @@ sceKernelRead	relift
 sceKernelReadTsc	relift
 sceKernelReleaseDirectMemory	relift
 sceKernelRename	orbdata,relift
-sceKernelRmdir	orbdata
+sceKernelRmdir	orbdata,relift
 sceKernelSetEventFlag	relift
 sceKernelSignalSema	relift
 sceKernelStat	orbdata,relift
@@ -5122,6 +5123,7 @@ uname	freebsd
 ungetc	freebsd
 ungetwc	freebsd
 ungetwc_l	freebsd
+unlink	relift
 unlockpt	freebsd
 unsetenv	freebsd
 unvis	freebsd

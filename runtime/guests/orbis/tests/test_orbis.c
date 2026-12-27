@@ -31,7 +31,9 @@
 #include <string.h>
 #include <time.h>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#include <direct.h>
+#else
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -91,6 +93,7 @@ static const char *const g_imports[] = {
     "sceVideoOutAddFlipEvent", "sceVideoOutDeleteFlipEvent", "sceVideoOutGetEventCount", "sceVideoOutGetEventData", "sceVideoOutGetEventId",
     "sceKernelOpen", "sceKernelClose", "sceKernelStat", "sceKernelFstat", "sceKernelRead", "sceKernelGetdents", "sceKernelPread",
     "sceKernelUnlink", "sceKernelRename", "sceKernelUtimes", "sceKernelMkdir",
+    "sceKernelRmdir", "rmdir", "unlink",
     "__tls_get_addr",
     "memcpy", "memset", "strcmp", "strlen", "strncat", "strncmp", "strncpy", "strstr",
     "__cxa_atexit", "__cxa_finalize",
@@ -4861,6 +4864,43 @@ TEST(orbis_sce_fs_mutations_leave_app0_unchanged)
     CHECK_EQ(fread(got, 1, sizeof got, f), sizeof got);
     CHECK_EQ(fclose(f), 0);
     CHECK(!memcmp(got, "kept", sizeof got));
+}
+
+TEST(orbis_app0_removal_exports_preserve_the_read_only_mount)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-removeXXXXXX"));
+    char path[PATH_MAX + 32];
+    snprintf(path, sizeof path, "%s/child", dir.path);
+#ifdef _WIN32
+    CHECK_EQ(_mkdir(path), 0);
+#else
+    CHECK_EQ(mkdir(path, 0700), 0);
+#endif
+    snprintf(path, sizeof path, "%s/data", dir.path);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fputc(42, f), 42);
+    CHECK_EQ(fclose(f), 0);
+    g_c = boot(dir.path);
+    CHECK(g_c != NULL);
+    uint64_t file = scratch(), subdir = file + 64, st = file + 128;
+    CHECK(rl_orbis_write(file, "/app0/data", sizeof "/app0/data"));
+    CHECK(rl_orbis_write(subdir, "/app0/child", sizeof "/app0/child"));
+    uint64_t errno_addr = H0("__error");
+    CHECK(errno_addr != 0);
+    CHECK_EQ(H1("sceKernelRmdir", subdir), 0x8002001eu);
+    CHECK_EQ((uint32_t)H1("rmdir", subdir), UINT32_MAX);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), errno_addr), 30);
+    const uint32_t fresh_errno = 0;
+    CHECK(rl_orbis_write(errno_addr, &fresh_errno, sizeof fresh_errno));
+    CHECK_EQ((uint32_t)H1("unlink", file), UINT32_MAX);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), errno_addr), 30);
+    CHECK_EQ(H2("sceKernelStat", subdir, st), 0);
+    f = fopen(path, "rb");
+    CHECK(f != NULL);
+    CHECK_EQ(fgetc(f), 42);
+    CHECK_EQ(fclose(f), 0);
 }
 
 TEST(orbis_sce_fs_reads_app0_without_writing_input)
