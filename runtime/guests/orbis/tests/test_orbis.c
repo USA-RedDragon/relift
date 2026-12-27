@@ -928,6 +928,8 @@ static uint64_t missing_fn(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_RSI] = rl_ld8(mem, DATA + 0x7ff) == 0x5f ? 1 : UINT64_MAX;
     c->r[RL_X64_RDX] = 0;
     c->r[RL_X64_RCX] = DATA + RL_ORBIS_PAGE - 16;
+    if (rl_ld8(mem, DATA + 0x7fe) == 0xa7)
+        push64(c, mem, UINT64_C(0x1234567890abcdef));
     CALL_SLOT(SLOT_MISSING, CODE + 0x110, CODE + 0x100);
     return pop64(c, mem);
 }
@@ -4913,6 +4915,8 @@ static void check_selected_import_reports(const char *only)
         memcpy(edge_data, g_data, sizeof g_data);
         const bool rtc_set_time = strcmp(cases[i].name, "sceRtcSetTime_t") == 0;
         edge_data[0x7ff] = rtc_set_time ? 0x5f : 0;
+        const bool map_direct2 = strcmp(cases[i].name, "sceKernelMapDirectMemory2") == 0;
+        edge_data[0x7fe] = map_direct2 ? 0xa7 : 0;
         for (unsigned j = 0; j < 16; j++) {
             edge_data[RL_ORBIS_PAGE - 16 + j] = (uint8_t)(0x31 + j);
             snprintf(edge + j * 2, 3, "%02x", 0x31 + j);
@@ -4932,6 +4936,7 @@ static void check_selected_import_reports(const char *only)
         CHECK(strstr(out, expected) == NULL);
         CHECK(strstr(out, edge) == NULL);
         CHECK(strstr(out, "argument ") == NULL);
+        CHECK(strstr(out, "1234567890abcdef") == NULL);
         DIR *files = opendir(dir.path);
         CHECK(files != NULL);
         unsigned count = 0;
@@ -4962,6 +4967,10 @@ static void check_selected_import_reports(const char *only)
             CHECK_EQ(edge_line[32], '\n');
             CHECK(strstr(text, "argument r8=") != NULL);
             CHECK(strstr(text, "argument r9=") != NULL);
+            if (map_direct2) {
+                CHECK(strstr(text, "alignment (stack)=0x1234567890abcdef") != NULL);
+                CHECK(strstr(out, "1234567890abcdef") == NULL);
+            }
             count++;
         }
         closedir(files);

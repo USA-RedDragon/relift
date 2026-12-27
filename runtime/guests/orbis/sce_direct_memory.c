@@ -1,6 +1,9 @@
 #include "orbis_int.h"
 #include "hle_handlers.h"
 
+#include <inttypes.h>
+#include <stdio.h>
+
 /** Native title measurements used type 11 for cached CPU writes and reads:
  * https://github.com/sainsaji/EVO-PLAYER-PS5/blob/3d7804bf9cd7b08857f9b75057950193ef70df48/docs/hardware/memory-budget.md
  * Native RADV uses type 12 with CPU/GPU access:
@@ -49,9 +52,17 @@ uint64_t h_sceKernelMapDirectMemory(rl_orbis_call *k)
     return rl_orbis_sce_error(rc);
 }
 
+/** The import dispatcher pops the guest return address before invoking a registered handler. */
 uint64_t h_sceKernelMapDirectMemory2(rl_orbis_call *k)
 {
-    rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelMapDirectMemory2", "PS5 mapping contract is not verified");
+    uint64_t alignment;
+    char detail[64];
+    uint64_t sp = k->c ? k->c->r[RL_X64_RSP] : UINT64_MAX;
+    if (rl_orbis_guest_accessible(sp, sizeof alignment, RL_VM_R) && rl_orbis_read(sp, &alignment, sizeof alignment))
+        snprintf(detail, sizeof detail, "alignment (stack)=0x%016" PRIx64, alignment);
+    else
+        snprintf(detail, sizeof detail, "alignment (stack) unreadable");
+    rl_orbis_stop_import_args_detail(k->a, "orbis-memory", "sceKernelMapDirectMemory2", "PS5 mapping contract is not verified", detail);
 }
 
 uint64_t h_sceKernelReleaseDirectMemory(rl_orbis_call *k)
