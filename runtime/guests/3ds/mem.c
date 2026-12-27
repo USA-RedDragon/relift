@@ -134,6 +134,8 @@ int ctr_mem_init(const ctr_segment *segs, uint32_t count, uint32_t stack_size)
     if (map(ctr_p.stack_bottom, stack_size, CTR_MS_PRIVATE, CTR_PERM_R | CTR_PERM_W) != 0)
         return -1;
     ctr_p.committed += stack_size;
+    if (map(0x1FF40000u, 0x40000u, CTR_MS_STATIC, CTR_PERM_R | CTR_PERM_W) != 0)
+        return -1;
     if (map(CTR_CONFIG_MEM, CTR_PAGE, CTR_MS_SHARED, CTR_PERM_R) != 0 ||
         map(CTR_SHARED_PAGE, CTR_PAGE, CTR_MS_SHARED, CTR_PERM_R | CTR_PERM_W) != 0)
         return -1;
