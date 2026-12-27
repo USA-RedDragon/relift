@@ -156,16 +156,20 @@ static _Noreturn void shader_miss(const rl_orbis_pm4 *p, const rl_orbis_pm4_disp
 static bool agc_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
 {
     (void)user;
+    const char *state = rl_orbis_compute_state(p, d);
+    if (state)
+        shader_miss(p, d, state);
     const rl_orbis_compute *kernel = rl_orbis_compute_select(g_agc->kernels, g_agc->kernel_count, p, d);
     if (!kernel)
         shader_miss(p, d, "no unique supported AOT shader");
     rl_orbis_compute bound_kernel = *kernel;
-    const char *reason = rl_orbis_compute_bind(&bound_kernel, p);
+    const char *reason = rl_orbis_compute_bind(&bound_kernel, p, d);
     if (reason)
         shader_miss(p, d, reason);
-    if (kernel->raw_buffer && !rl_orbis_guest_accessible(bound_kernel.base, kernel->bytes, RL_VM_R | RL_VM_W))
-        shader_miss(p, d, "V# base is not accessible");
-    return rl_orbis_compute_dispatch(&bound_kernel, p, packet, d);
+    if ((kernel->raw_buffer || kernel->group_store) &&
+        !rl_orbis_guest_accessible(bound_kernel.base, bound_kernel.bytes, RL_VM_R | RL_VM_W))
+        shader_miss(p, d, kernel->raw_buffer ? "V# base is not accessible" : "per-group GLOBAL window is not accessible");
+    return rl_orbis_compute_dispatch((void *)kernel, p, packet, d);
 }
 
 static void agc_diagnose(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)

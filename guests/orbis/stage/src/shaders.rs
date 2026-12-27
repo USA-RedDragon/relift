@@ -2,7 +2,7 @@
 //! handles guest instructions; the runtime selects immutable byte matches.
 
 use super::{BoxError, Program, elf};
-use relift_gpu_amdgpu::lower::{Lower, Options};
+use relift_gpu_amdgpu::lower::{Lower, Options, ps5_group_store};
 use relift_gpu_amdgpu::{Decode, Inst, Isa, decode::MAX_WORDS};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -47,6 +47,7 @@ struct Compute {
     code: Vec<u32>,
     users: u32,
     mode: u32,
+    group_store: bool,
 }
 
 struct Kernel {
@@ -188,21 +189,39 @@ fn buffer_window(program: &[Inst], users: u32) -> Result<(u32, i32, i32), String
     Ok((quad.ok_or("no V#")?, lo, hi - lo))
 }
 
-fn add(catalog: &mut Catalog, pc: u64, data: &[u8], users: u32, mode: u32) -> Result<(), String> {
+fn add(catalog: &mut Catalog, pc: u64, data: &[u8], rsrc2: u32, mode: u32) -> Result<(), String> {
     let (code, program) = reachable(data)?;
-    let key = Compute { code, users, mode };
+    let users = (rsrc2 & 0x3e) >> 1;
+    let group_store = rsrc2 & 0x80 != 0;
+    let key = Compute {
+        code,
+        users,
+        mode,
+        group_store,
+    };
     if let std::collections::btree_map::Entry::Vacant(slot) = catalog.entry(key) {
         let raw = program.iter().any(|i| i.field("SRSRC").is_some());
         let buffer = raw.then(|| buffer_window(&program, users)).transpose()?;
-        let mut options = Options::compute_one(users);
+        let mut options = if group_store {
+            Options::compute_wave(users, [1, 1, 1], 1, 0)
+        } else {
+            Options::compute_one(users)
+        };
+        options.wave64 = group_store;
         options.float_mode = (mode >> 12) as u8;
         options.ieee = mode & 0x800000 != 0;
         let spv = Isa::Ps5
             .lower(&program, &options)
             .map_err(|e| e.to_string())?;
-        let (pair, first, bytes) = match buffer {
-            Some(span) => span,
-            None => window(&program, users)?,
+        let (pair, first, bytes) = if group_store {
+            let (pair, first) =
+                ps5_group_store(&program, users).ok_or("unproven per-group store")?;
+            (pair, first, 4)
+        } else {
+            match buffer {
+                Some(span) => span,
+                None => window(&program, users)?,
+            }
         };
         slot.insert(Kernel {
             source: pc,
@@ -301,10 +320,10 @@ fn header(loads: &[(u64, &[u8])], addr: u64, pc: u64) -> Option<(usize, u32, u32
         }
     }
     let rsrc2 = *regs.get(&0x213)?;
-    if rsrc2 > 32 || rsrc2 & 1 != 0 {
+    if rsrc2 & !0xbe != 0 || (rsrc2 & 0x3e) > 32 {
         return None;
     }
-    Some((len, rsrc2 >> 1, regs.get(&0x212)? & 0x8ff000))
+    Some((len, rsrc2, regs.get(&0x212)? & 0x8ff000))
 }
 
 /// Resolve adjacent header and code pointer slots after ELF relocation.
@@ -328,9 +347,9 @@ fn referenced(p: &Program, loads: &[(u64, &[u8])], catalog: &mut Catalog) {
         }
         let addr = u64::from_le_bytes(pair[..8].try_into().unwrap());
         let pc = u64::from_le_bytes(pair[8..].try_into().unwrap());
-        if let Some((len, users, mode)) = header(loads, addr, pc)
+        if let Some((len, rsrc2, mode)) = header(loads, addr, pc)
             && let Some(code) = at(loads, pc).and_then(|d| d.get(..len))
-            && let Err(e) = add(catalog, pc, code, users, mode)
+            && let Err(e) = add(catalog, pc, code, rsrc2, mode)
         {
             eprintln!("warning: PS5 gfx10.3 compute at {pc:#x} omitted: {e}");
         }
@@ -380,7 +399,7 @@ fn discover(
     }
     for (pc, users, mode) in entries {
         if let Some(data) = at(&loads, pc)
-            && let Err(e) = add(catalog, pc, data, users, mode)
+            && let Err(e) = add(catalog, pc, data, users << 1, mode)
         {
             eprintln!("warning: PS5 gfx10.3 compute at {pc:#x} omitted: {e}");
         }
@@ -407,14 +426,15 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
         }
         writeln!(
             rows,
-            "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .source = {:#x}ull, .pointer_pair = {}, .raw_buffer = {}, .displacement = {}, .bytes = {} }},",
+            "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .source = {:#x}ull, .pointer_pair = {}, .raw_buffer = {}, .displacement = {}, .bytes = {}, .group_store = {} }},",
             key.users,
             key.mode,
             k.source,
             k.pair + 1,
             k.raw,
             k.first,
-            k.bytes
+            k.bytes,
+            key.group_store
         )?;
     }
     writeln!(c, "static const rl_orbis_compute kernels[] = {{\n{rows}}};")?;

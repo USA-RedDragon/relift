@@ -14,6 +14,7 @@
 enum { SHADER_INT64 = offsetof(VkPhysicalDeviceFeatures, shaderInt64) / sizeof(uint32_t), ABI_WORDS = 36, ABI_FAULT = 33, ABI_BASE = 34, USER_DATA = 0x2e40 };
 static bool registered;
 static uint32_t max_storage_range;
+static uint32_t max_group_count[3];
 
 static bool atomic64_enabled(const void *chain)
 {
@@ -66,6 +67,7 @@ static bool require_features(void *user, rl_vkdev_build *b)
         return false;
     max_storage_range = info.limits.maxStorageBufferRange;
     enable_atomic64(b);
+    memcpy(max_group_count, info.limits.maxComputeWorkGroupCount, sizeof max_group_count);
     b->want[SHADER_INT64] = 1;
     return true;
 }
@@ -81,20 +83,57 @@ bool rl_orbis_compute_require(void)
     return true;
 }
 
+static bool native_dispatch(const rl_orbis_pm4_dispatch *d)
+{
+    return d->header == 0xc0031500u || d->header == 0xc0011600u;
+}
+
+/** @brief AMD PAL c5e80007 gfx9_plus_merged_shift.h:456-467: native uses CS enable
+ * and ORDER_MODE, not W32, FORCE_START, THREAD_DIMENSIONS or PARTIAL_TG.
+ * The multi-group profile is one active wave64 lane with X group IDs and
+ * disjoint dword stores. Legacy wave32 remains singleton.
+ */
+const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
+{
+    if (p->profile != &rl_orbis_pm4_gfx10)
+        return "unsupported compute profile";
+    if (native_dispatch(d)) {
+        if (d->initiator != (1u | 1u << 6))
+            return "unsupported native COMPUTE_DISPATCH_INITIATOR controls (expected 0x41)";
+        if (!d->x || d->x > 65535 || d->y != 1 || d->z != 1)
+            return "unsupported native workgroup counts (expected X=1..65535 and Y=Z=1)";
+    } else {
+        if (d->header != 0xc0031502u && d->header != 0xc0011602u)
+            return "unsupported compute packet header controls";
+        if ((d->initiator & ~4u) != 0x8001)
+            return "unsupported legacy COMPUTE_DISPATCH_INITIATOR controls";
+        if (d->x != 1 || d->y != 1 || d->z != 1)
+            return "unsupported legacy workgroup counts";
+    }
+    for (unsigned i = 0; i < 3; ++i) {
+        if (rl_orbis_pm4_reg(p, 0x2e04 + i))
+            return "unsupported COMPUTE_START offset";
+        if (rl_orbis_pm4_reg(p, 0x2e07 + i) != 1)
+            return "unsupported COMPUTE_NUM_THREAD state (expected one lane)";
+    }
+    uint32_t rsrc2 = rl_orbis_pm4_reg(p, 0x2e13);
+    uint32_t mask = native_dispatch(d) ? 0x80 : 0;
+    if ((rsrc2 & ~0x3eu) != mask || (rsrc2 & 0x3eu) > 32)
+        return "unsupported COMPUTE_PGM_RSRC2 for dispatch wave and group IDs";
+    if (rl_orbis_pm4_reg(p, 0x2e28))
+        return "unsupported compute scratch state";
+    return NULL;
+}
+
 static bool matches(const rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
 {
-    if (!k || p->profile != &rl_orbis_pm4_gfx10 || d->x != 1 || d->y != 1 || d->z != 1 || (d->initiator & ~4u) != 0x8001)
-        return false;
-    if (d->header != 0xc0031502u && d->header != 0xc0011602u)
+    if (!k || k->group_store != native_dispatch(d))
         return false;
     if (!k->code || !k->code_bytes || k->code_bytes % 4 || !k->spv || k->spv_bytes < 20 || k->spv_bytes % 4 || !k->bytes ||
         k->bytes % 4 || k->base % 4 || k->base > UINT64_MAX - k->bytes)
         return false;
-    for (unsigned i = 0; i < 3; i++)
-        if (rl_orbis_pm4_reg(p, 0x2e04 + i) || rl_orbis_pm4_reg(p, 0x2e07 + i) != 1)
-            return false;
-    if (k->user_sgprs > 16 || rl_orbis_pm4_reg(p, 0x2e13) != k->user_sgprs * 2 ||
-        (rl_orbis_pm4_reg(p, 0x2e12) & 0x8ff000u) != k->rsrc1_mode || rl_orbis_pm4_reg(p, 0x2e28))
+    if (k->user_sgprs > 16 || (rl_orbis_pm4_reg(p, 0x2e13) & 0x3eu) != k->user_sgprs * 2 ||
+        (rl_orbis_pm4_reg(p, 0x2e12) & 0x8ff000u) != k->rsrc1_mode)
         return false;
     uint32_t hi = rl_orbis_pm4_reg(p, 0x2e0d);
     if (hi > 255)
@@ -134,7 +173,8 @@ static void destroy(rlvk_retired *entry)
     free(j);
 }
 
-static bool prepare(job *j, const rl_orbis_compute *k, const uint32_t *abi, const void *memory, rlvk_handle *cmd)
+static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d,
+                    const uint32_t *abi, const void *memory, rlvk_handle *cmd)
 {
     const rlvk_dev *v = j->v;
     rlvk_handle dev = v->device;
@@ -213,7 +253,7 @@ static bool prepare(job *j, const rl_orbis_compute *k, const uint32_t *abi, cons
         return false;
     v->vkCmdBindPipeline(*cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->pipeline);
     v->vkCmdBindDescriptorSets(*cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->layout, 0, 1, &set, 0, NULL);
-    v->vkCmdDispatch(*cmd, 1, 1, 1);
+    v->vkCmdDispatch(*cmd, d->x, d->y, d->z);
     rlvk_memory_barrier barrier = { .sType = RLVK_ST_MEMORY_BARRIER,
                                     .srcAccessMask = RLVK_ACCESS_SHADER_WRITE_BIT,
                                     .dstAccessMask = RLVK_ACCESS_HOST_READ_BIT };
@@ -222,7 +262,7 @@ static bool prepare(job *j, const rl_orbis_compute *k, const uint32_t *abi, cons
     return rl_vkdev_result(v->vkEndCommandBuffer(*cmd)) == RLVK_SUCCESS;
 }
 
-static bool execute(const rl_orbis_compute *k, uint32_t *abi, void *memory)
+static bool execute(const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d, uint32_t *abi, void *memory)
 {
     const rlvk_dev *v = rl_vkdev();
     if (!v || rl_vkdev_lost())
@@ -233,7 +273,7 @@ static bool execute(const rl_orbis_compute *k, uint32_t *abi, void *memory)
     j->v = v;
     rlvk_handle cmd;
     bool ok = false;
-    if (prepare(j, k, abi, memory, &cmd)) {
+    if (prepare(j, k, d, abi, memory, &cmd)) {
         rlvk_submit_info sub = { .sType = RLVK_ST_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmd };
         rl_vkdev_guest_queue_lock();
         rlvk_result result = rl_vkdev_result(v->checked_QueueSubmit(v->guest_queue, 1, &sub, j->fence));
@@ -260,6 +300,8 @@ static bool execute(const rl_orbis_compute *k, uint32_t *abi, void *memory)
 
 const rl_orbis_compute *rl_orbis_compute_select(const rl_orbis_compute *kernels, size_t count, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
 {
+    if (rl_orbis_compute_state(p, d))
+        return NULL;
     const rl_orbis_compute *found = NULL;
     for (size_t i = 0; kernels && i < count; i++) {
         if (!matches(&kernels[i], p, d))
@@ -275,8 +317,13 @@ const rl_orbis_compute *rl_orbis_compute_select(const rl_orbis_compute *kernels,
  * Raw dword accesses must fit NUM_RECORDS bytes including displacement.
  * Restrict to identity DST_SEL, 32_UINT, resource level 1, OOB_SELECT 3.
  */
-const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p)
+const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
 {
+    if (k->group_store) {
+        if (!d->x || d->x > 65535 || d->y != 1 || d->z != 1 || k->bytes != 4 || k->raw_buffer || !k->pointer_pair)
+            return "invalid per-group dword window";
+        k->bytes = 4u * d->x;
+    }
     if (!k->pointer_pair)
         return k->raw_buffer ? "V# missing" : NULL;
     uint32_t s = k->pointer_pair - 1;
@@ -312,17 +359,24 @@ const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p)
     k->base = addr + (uint64_t)(int64_t)k->displacement;
     if ((k->displacement < 0 ? k->base > addr : k->base < addr) || k->base % 4 || k->base > UINT64_MAX - k->bytes)
         return "invalid GLOBAL pointer";
+    if (k->group_store && (addr >= (UINT64_C(1) << 48) || k->base > (UINT64_C(1) << 48) - k->bytes))
+        return "per-group GLOBAL window exceeds guest address width";
     return NULL;
 }
 
 bool rl_orbis_compute_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
 {
     const rl_orbis_compute *k = user;
-    if (!registered || !matches(k, p, d) || !rl_vkdev() || k->bytes > max_storage_range)
+    if (!registered || rl_orbis_compute_state(p, d) || !matches(k, p, d) || !rl_vkdev())
         return false;
+    if (d->x > max_group_count[0] || d->y > max_group_count[1] || d->z > max_group_count[2])
+        return rl_orbis_pm4_fail(p, packet, "dispatch exceeds host workgroup limits");
     rl_orbis_compute bound = *k;
-    if (rl_orbis_compute_bind(&bound, p))
-        return false;
+    const char *reason = rl_orbis_compute_bind(&bound, p, d);
+    if (reason)
+        return rl_orbis_pm4_fail(p, packet, "dispatch: %s", reason);
+    if (bound.bytes > max_storage_range)
+        return rl_orbis_pm4_fail(p, packet, "dispatch exceeds host storage buffer range");
     k = &bound;
     if (needs_atomic64(k)) {
         if (!atomic64_enabled(rl_vkdev()->device_pnext))
@@ -336,7 +390,7 @@ bool rl_orbis_compute_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     abi[ABI_BASE] = (uint32_t)k->base;
     abi[ABI_BASE + 1] = (uint32_t)(k->base >> 32);
     void *memory = malloc(k->bytes);
-    bool ok = memory && p->read(k->base, memory, k->bytes) && execute(k, abi, memory) && p->write(k->base, memory, k->bytes);
+    bool ok = memory && p->read(k->base, memory, k->bytes) && execute(k, d, abi, memory) && p->write(k->base, memory, k->bytes);
     free(memory);
     uint32_t fault = abi[ABI_FAULT];
     if (fault) {

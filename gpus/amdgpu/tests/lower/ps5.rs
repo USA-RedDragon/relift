@@ -2,6 +2,28 @@ use super::common::*;
 use relift_gpu_spvi::Module;
 
 #[test]
+fn ps5_wave64_single_lane_group_store_has_a_bounded_address() {
+    let words = [
+        0x7e000202, 0x34000082, 0x7e020202, 0xdc708000, 0x100, 0xbf810000,
+    ];
+    let mut o = relift_gpu_amdgpu::lower::Options::compute_wave(2, [1, 1, 1], 1, 0);
+    o.wave64 = true;
+    let p = Isa::Ps5.decode_all(&words).unwrap();
+    let spv = Isa::Ps5.lower(&p, &o).unwrap();
+    spirv_val(&spv);
+
+    let mut aliasing = words;
+    aliasing[1] ^= 2;
+    let p = Isa::Ps5.decode_all(&aliasing).unwrap();
+    assert!(Isa::Ps5.lower(&p, &o).is_err());
+
+    let mut wide = relift_gpu_amdgpu::lower::Options::compute_wave(2, [2, 1, 1], 1, 0);
+    wide.wave64 = true;
+    let p = Isa::Ps5.decode_all(&words).unwrap();
+    assert!(Isa::Ps5.lower(&p, &wide).is_err());
+}
+
+#[test]
 fn ps5_permlanex16_stages_both_rows() {
     let mut w = Wave::new();
     w.v[2] = std::array::from_fn(|i| 100 + i as u32);
@@ -303,7 +325,11 @@ fn ps5_refusal_names_the_target() {
     let mut o = options();
     o.wave64 = true;
     let err = Isa::Ps5.lower(&[], &o).unwrap_err();
-    assert!(err.to_string().contains("ps5: only wave32"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("ps5: unsupported wave64 workgroup program"),
+        "{err}"
+    );
 }
 
 #[test]

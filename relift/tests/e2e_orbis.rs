@@ -210,6 +210,172 @@ fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
     )
 }
 
+fn native_compute_image(indirect: bool) -> Vec<u8> {
+    let base = (synth::BASE * 2) as u32;
+    let mut code = Vec::new();
+    let call = |out: &mut Vec<u8>, slot: u32| {
+        out.extend([0xff, 0x15]);
+        out.extend((slot - out.len() as u32 - 4).to_le_bytes());
+    };
+    code.push(0xbf);
+    code.extend((base + 0x140).to_le_bytes());
+    code.push(0xbe);
+    code.extend((if indirect { 0u32 } else { 3 }).to_le_bytes());
+    code.extend([0xba, 1, 0, 0, 0, 0xb9, 1, 0, 0, 0]);
+    call(&mut code, 0x600);
+    code.push(0xbf);
+    code.extend((base + 0x100).to_le_bytes());
+    call(&mut code, 0x608);
+    code.extend([0xbf, 1, 0, 0, 0]);
+    for (offset, expected) in [
+        (0x340, 0xa5a5a5a5u32),
+        (0x344, 0),
+        (0x348, 1),
+        (0x34c, 2),
+        (0x350, 0xa5a5a5a5),
+    ] {
+        code.extend([0x81, 0x3c, 0x25]);
+        code.extend((base + offset).to_le_bytes());
+        code.extend(expected.to_le_bytes());
+        code.extend([0x74, 6]);
+        call(&mut code, 0x610);
+    }
+    code.extend([0xbf, 33, 0, 0, 0]);
+    call(&mut code, 0x610);
+    code.push(0xc3);
+    let mut pm4 = vec![
+        0xc0067602,
+        0x204,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0xc0027602,
+        0x20c,
+        (base + 0x300) >> 8,
+        0,
+        0xc0027602,
+        0x212,
+        0xc0000,
+        0x84,
+        0xc0027602,
+        0x240,
+        base + 0x344,
+        0,
+    ];
+    if indirect {
+        pm4.extend([0xc0021100, 1, base + 0x160, 0]);
+    }
+    let cursor = base + 0x180 + 4 * pm4.len() as u32;
+    let tail = if indirect { 3 } else { 5 };
+    let end = cursor + 4 * tail;
+    code.resize(0x100, 0);
+    code.extend(u64::from(base + 0x180).to_le_bytes());
+    code.extend((pm4.len() as u32 + tail).to_le_bytes());
+    code.resize(0x140, 0);
+    for word in [base + 0x180, end, cursor, end] {
+        code.extend(u64::from(word).to_le_bytes());
+    }
+    code.extend([3u32, 1, 1].into_iter().flat_map(u32::to_le_bytes));
+    code.resize(0x180, 0);
+    code.extend(pm4.into_iter().flat_map(u32::to_le_bytes));
+    code.resize(0x300, 0);
+    let shader = [
+        0x7e000202u32,
+        0x34000082,
+        0x7e020202,
+        0xdc708000,
+        0x100,
+        0xbf810000,
+    ];
+    code.extend(shader.into_iter().flat_map(u32::to_le_bytes));
+    code.resize(0x340, 0);
+    code.extend([0xa5a5a5a5u32; 5].into_iter().flat_map(u32::to_le_bytes));
+    code.resize(0x400, 0);
+    code.extend(*b"1234\x18\0\0\0");
+    code.resize(0x420, 0);
+    code.extend(64u64.to_le_bytes());
+    code.resize(0x444, 0);
+    code.extend((shader.len() as u32 * 4).to_le_bytes());
+    code.resize(0x45c, 0);
+    code.extend(8u32.to_le_bytes());
+    for (reg, value) in [
+        (0x207u32, 1u32),
+        (0x208, 1),
+        (0x209, 1),
+        (0x20c, 0),
+        (0x20d, 0),
+        (0x212, 0xc0000),
+        (0x213, 0x84),
+        (0x228, 0),
+    ] {
+        code.extend(reg.to_le_bytes());
+        code.extend(value.to_le_bytes());
+    }
+    code.resize(0x600, 0);
+    let builder = if indirect {
+        "sceAgcDcbDispatchIndirect"
+    } else {
+        "sceAgcCbDispatch"
+    };
+    synth::build_with_pointers(
+        &Spec {
+            code,
+            imports: [
+                (1, "libSceAgc", builder),
+                (2, "libSceAgcDriver", "sceAgcDriverSubmitDcb"),
+                (3, "libkernel", "_exit"),
+            ]
+            .into_iter()
+            .map(|(id, lib, func)| ImportSpec {
+                library: lib.into(),
+                library_id: id,
+                module: lib.into(),
+                module_id: id,
+                funcs: vec![func.into()],
+            })
+            .collect(),
+            ps5_tags: true,
+            ..Spec::default()
+        },
+        &[(0x380, 0x400), (0x388, 0x300)],
+    )
+}
+
+#[test]
+fn gfx10_native_agc_dispatch_writes_each_group_result() {
+    let root = tiny::scratch("orbis-native-compute");
+    let cache = root.join("cache");
+    for (name, indirect) in [("direct", false), ("indirect", true)] {
+        let project = root.join(name);
+        std::fs::create_dir_all(&project).unwrap();
+        let input = project.join("fixture.elf");
+        relift_cache::write_if_changed(&input, &native_compute_image(indirect)).unwrap();
+        for args in [
+            vec!["import", input.to_str().unwrap()],
+            vec!["build"],
+            vec!["run"],
+        ] {
+            let mut cmd = vec!["--cache-dir", cache.to_str().unwrap(), "-j", "4"];
+            cmd.extend(&args);
+            let out = tiny::relift(&project, &cmd);
+            let text = format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            if args[0] == "run" {
+                assert_eq!(out.status.code(), Some(33), "{name}: {text}");
+                eprintln!("{name}: {text}");
+            } else {
+                assert!(out.status.success(), "{name}: {text}");
+            }
+        }
+    }
+}
+
 #[test]
 fn gfx10_compute() {
     let root = tiny::scratch("orbis-compute");

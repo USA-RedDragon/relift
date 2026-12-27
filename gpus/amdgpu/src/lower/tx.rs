@@ -1408,7 +1408,15 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
         return form("gfx10_3: only compute, vertex and pixel programs");
     }
     if o.wave64 && !point {
-        return form("gfx10_3: only wave32");
+        let singleton = o.workgroup.is_some_and(|g| {
+            g.threads == [1, 1, 1]
+                && g.group_ids == 1
+                && g.thread_components == 0
+                && g.lds_blocks == 0
+        });
+        if !(singleton && super::ps5_group_store(p, o.user_sgprs).is_some()) {
+            return form("gfx10_3: unsupported wave64 workgroup program");
+        }
     }
     let phases = o.workgroup.is_some()
         && p.iter().zip(&live).any(|(i, &l)| l && is_branch(i.name()))

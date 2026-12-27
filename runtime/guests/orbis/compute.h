@@ -25,15 +25,17 @@ typedef struct rl_orbis_compute {
     uint64_t source;
     uint32_t pointer_pair;
     int32_t displacement;
-    bool raw_buffer;
+    bool raw_buffer, group_store;
 } rl_orbis_compute;
 
 /** @brief Register once at startup before creating the shared Vulkan device. */
 bool rl_orbis_compute_require(void);
+/** @brief Describe unsupported dispatch controls or return NULL for valid state. */
+const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d);
 /** @brief Select one unambiguous AOT program by code and dispatch state. */
 const rl_orbis_compute *rl_orbis_compute_select(const rl_orbis_compute *kernels, size_t count, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d);
 /** @brief Validate a live binding and derive the exact guest transfer span. */
-const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p);
+const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d);
 /** @brief PM4 dispatch callback. Its user pointer is an rl_orbis_compute. */
 bool rl_orbis_compute_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d);
 

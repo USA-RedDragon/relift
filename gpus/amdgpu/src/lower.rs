@@ -251,6 +251,37 @@ fn validate_target(isa: Isa, program: &[Inst]) -> Result<(), LowerError> {
     Ok(())
 }
 
+/// Return the pointer-pair index and displacement for one disjoint dword store
+/// per X workgroup. This straight-line form never observes inactive lanes.
+pub fn ps5_group_store(program: &[Inst], users: u32) -> Option<(u32, i32)> {
+    let [index, scale, value, store, end] = program else {
+        return None;
+    };
+    if !(2..=16).contains(&users)
+        || program.iter().any(|i| i.isa != Isa::Ps5)
+        || [index, value].into_iter().any(|i| {
+            i.name() != "V_MOV_B32"
+                || i.encoding().name != "ENC_VOP1"
+                || i.field("SRC0") != Some(users)
+        })
+        || scale.name() != "V_LSHLREV_B32"
+        || scale.encoding().name != "ENC_VOP2"
+        || scale.field("SRC0") != Some(130)
+        || scale.field("VSRC1") != index.field("VDST")
+        || store.name() != "GLOBAL_STORE_DWORD"
+        || store.field("ADDR") != scale.field("VDST")
+        || store.field("DATA") != value.field("VDST")
+        || value.field("VDST") == scale.field("VDST")
+        || store.field("LDS") != Some(0)
+        || end.name() != "S_ENDPGM"
+    {
+        return None;
+    }
+    let pair = store.field("SADDR")?;
+    let off = ((store.field("OFFSET")? << 20) as i32) >> 20;
+    (pair.is_multiple_of(2) && pair + 1 < users && off % 4 == 0).then_some((pair, off))
+}
+
 impl Lower for Isa {
     fn lower(&self, program: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {
         if *self == Isa::Ps5 && options.stage == Stage::Geometry {

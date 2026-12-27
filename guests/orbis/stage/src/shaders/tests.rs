@@ -5,6 +5,42 @@ fn bytes(code: &[u32]) -> Vec<u8> {
 }
 
 #[test]
+fn ps5_group_store_discovery_keeps_the_tgid_x_abi() {
+    let mut image = vec![0; 0x400];
+    image[..8].copy_from_slice(b"1234\x18\0\0\0");
+    image[32..40].copy_from_slice(&64u64.to_le_bytes());
+    image[68..72].copy_from_slice(&24u32.to_le_bytes());
+    image[92] = 8;
+    for (i, (r, v)) in [
+        (0x207, 1),
+        (0x208, 1),
+        (0x209, 1),
+        (0x20c, 0),
+        (0x20d, 0),
+        (0x212, 0xc0000),
+        (0x213, 0x84),
+        (0x228, 0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        image[96 + 8 * i..104 + 8 * i].copy_from_slice(&bytes(&[r, v]));
+    }
+    let shader = bytes(&[
+        0x7e000202, 0x34000082, 0x7e020202, 0xdc708000, 0x100, 0xbf810000,
+    ]);
+    image[0x200..0x200 + shader.len()].copy_from_slice(&shader);
+    let (len, config, mode) =
+        header(&[(0x100, &image)], 0x100, 0x300).expect("one lane with TGID_X");
+    assert_eq!(len, shader.len());
+    let mut catalog = Catalog::new();
+    add(&mut catalog, 0x300, &shader, config, mode).unwrap();
+    let mut output = String::new();
+    assert_eq!(emit(&catalog, &mut output).unwrap().1, 1);
+    assert!(output.contains(".group_store = true"));
+}
+
+#[test]
 fn control_flow_is_bounded_by_file_data() {
     for (code, reason) in [
         (vec![0xbf82_0001, 0xbf81_0000], "outside"),
@@ -33,7 +69,7 @@ fn code_and_abi_identify_the_kernel_not_its_address() {
     ]);
     let mut catalog = Catalog::new();
     for (pc, users) in [(256, 4), (512, 4), (512, 5)] {
-        add(&mut catalog, pc, &code, users, 0x8f0000).unwrap();
+        add(&mut catalog, pc, &code, users << 1, 0x8f0000).unwrap();
     }
     assert_eq!(catalog.len(), 2);
     for k in catalog.values() {
@@ -47,7 +83,7 @@ fn code_and_abi_identify_the_kernel_not_its_address() {
             "single",
         ),
     ] {
-        let err = add(&mut catalog, 256, &bytes(&code), 4, 0x8f0000).unwrap_err();
+        let err = add(&mut catalog, 256, &bytes(&code), 8, 0x8f0000).unwrap_err();
         assert!(err.contains(reason), "{err}");
     }
 }
