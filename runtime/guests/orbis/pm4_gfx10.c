@@ -435,8 +435,10 @@ static bool surface(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_atta
         if (pipe_bank & ~0xCFu)
             return rl_orbis_pm4_fail(p, k, "unsupported attachment pipe/bank XOR");
         address &= ~UINT64_C(65535);
-        pitch = (w * bpp + 511) & ~511u;
-        rows = (h + 127) & ~127u;
+        unsigned tile_bytes = bpp == 1 ? 256 : 512;
+        pitch = (w * bpp + tile_bytes - 1) & ~(tile_bytes - 1);
+        unsigned tile_rows = 65536 / tile_bytes;
+        rows = (h + tile_rows - 1) & ~(tile_rows - 1);
     }
     if ((uint64_t)rows * pitch > (UINT64_C(1) << 48) - address)
         return rl_orbis_pm4_fail(p, k, "attachment address overflow");
@@ -562,6 +564,34 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     c->image.address += stride * slice;
 }
 
+/** @brief Mesa gfx103.json and radv_graphics_state.h: only operations with direct Vulkan semantics. */
+static rl_orbis_stencil_face stencil_face(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_t ctrl, bool back)
+{
+    uint32_t ops = rl_orbis_pm4_reg(p, 0xA10B), mask = rl_orbis_pm4_reg(p, 0xA10C + back);
+    if (ops >> 24)
+        rl_orbis_pm4_fail(p, k, "unsupported DB_STENCIL_CONTROL reserved bits");
+    ops >>= back ? 12 : 0;
+    for (unsigned i = 0; i < 3; i++) {
+        unsigned op = (ops >> (4 * i)) & 15;
+        /** @brief Mesa d31140da radv_cmd_buffer.c:13662-13686 sets STENCILOPVAL=1 on both faces.
+         * radv_graphics_state.h:164-176 maps Vulkan REPLACE to REPLACE_TEST (3), using
+         * STENCILTESTVAL, not the separate operand used by REPLACE_OP (4). */
+        if ((op == 5 || op == 6 || op == 8 || op == 9) && (mask >> 24) != 1)
+            rl_orbis_pm4_fail(p, k, "unsupported %s for stencil arithmetic", back ?
+                              "DB_STENCILREFMASK_BF.STENCILOPVAL_BF" : "DB_STENCILREFMASK.STENCILOPVAL");
+        if (op == 2 || op == 4 || op > 9)
+            rl_orbis_pm4_fail(p, k, "unsupported DB_STENCIL_CONTROL face %u operation %u", (unsigned)back, op);
+    }
+    return (rl_orbis_stencil_face){ .compare = (ctrl >> (back ? 20 : 8)) & 7,
+        .fail = ops & 15, .pass = (ops >> 4) & 15, .zfail = (ops >> 8) & 15,
+        .reference = mask & 255, .mask = (mask >> 8) & 255, .write_mask = (mask >> 16) & 255 };
+}
+
+static bool stencil_writes(rl_orbis_stencil_face f)
+{
+    return f.write_mask && (f.fail || f.pass || f.zfail);
+}
+
 static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d)
 {
     uint32_t cb = rl_orbis_pm4_reg(p, 0xA202), mask = rl_orbis_pm4_reg(p, 0xA08E);
@@ -584,9 +614,9 @@ static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_
         rl_orbis_pm4_fail(p, k, "unsupported DB_RENDER_CONTROL[13]");
     if (rl_orbis_pm4_reg(p, 0xA000))
         rl_orbis_pm4_fail(p, k, "unsupported DB_RENDER_CONTROL");
-    if (ctrl & 1)
-        rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_CONTROL.STENCIL_ENABLE");
-    if (ctrl & ~0x7Eu)
+    if ((ctrl & 1) && !(ctrl & 2))
+        rl_orbis_pm4_fail(p, k, "unsupported STENCIL_ENABLE without Z_ENABLE");
+    if (ctrl & ~((ctrl & 1) ? 0x7007FFu : 0x7Eu))
         rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_CONTROL %#x", ctrl);
     /** @brief Mesa d31140da gfx103.json and radv_cmd_buffer.c:13610-13691:
      * DB_DEPTH_BOUNDS_MIN/MAX hold the Vulkan limits as float bits. */
@@ -631,6 +661,19 @@ static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_
     if (d->depth.write && (lo != rl_orbis_pm4_reg(p, 0xA014) || hi != rl_orbis_pm4_reg(p, 0xA01C)))
         rl_orbis_pm4_fail(p, k, "separate DB_Z_WRITE_BASE unsupported");
     surface(p, k, &d->depth.image, lo, hi, 1 + (size & 0x3FFF), 1 + (size >> 16), info == 1 ? 2 : 4, mode);
+    if (ctrl & 1) {
+        if (info != 3 || mode != RL_ORBIS_64KB_Z_X || rl_orbis_pm4_reg(p, 0xA011) != 0x181)
+            rl_orbis_pm4_fail(p, k, "STENCIL_ENABLE requires D32 Z_X and DB_STENCIL_INFO S8 Z_X");
+        d->depth.stencil_test = true;
+        d->depth.front = stencil_face(p, k, ctrl, false);
+        d->depth.back = (ctrl & 128) ? stencil_face(p, k, ctrl, true) : d->depth.front;
+        d->depth.stencil_write = stencil_writes(d->depth.front) || stencil_writes(d->depth.back);
+        lo = rl_orbis_pm4_reg(p, 0xA013);
+        hi = rl_orbis_pm4_reg(p, 0xA01B);
+        if (d->depth.stencil_write && (lo != rl_orbis_pm4_reg(p, 0xA015) || hi != rl_orbis_pm4_reg(p, 0xA01D)))
+            rl_orbis_pm4_fail(p, k, "separate DB_STENCIL_WRITE_BASE unsupported");
+        surface(p, k, &d->depth.stencil, lo, hi, d->depth.image.width, d->depth.image.height, 1, mode);
+    }
 }
 
 /** @brief Mesa gfx10.json VGT_DI_PRIM_TYPE and VGT_INDEX_TYPE_MODE.

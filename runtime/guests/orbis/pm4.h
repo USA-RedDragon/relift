@@ -124,7 +124,14 @@ typedef struct rl_orbis_color {
     float constants[4];
 } rl_orbis_color;
 
+typedef struct rl_orbis_stencil_face {
+    uint8_t compare, fail, pass, zfail, reference, mask, write_mask;
+} rl_orbis_stencil_face;
+
 typedef struct rl_orbis_depth {
+    rl_orbis_stencil_face front, back;
+    rl_orbis_attachment stencil;
+    bool stencil_test, stencil_write;
     rl_orbis_attachment image;
     bool test, write, zrange_precision, bounds;
     float bounds_min, bounds_max;

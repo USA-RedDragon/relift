@@ -16,7 +16,7 @@
 
 #include <string.h>
 
-enum { BASE = 0x10000, WORDS = 0x8000 };
+enum { BASE = 0x10000, WORDS = 0xC000 };
 
 static uint32_t g_mem[WORDS];
 
@@ -1040,6 +1040,77 @@ static const uint32_t fullscreen[] = {
         CHECK_EQ(g_mem[1024 + i], covered ? reference[i] : 0);
         CHECK_EQ(g_mem[2048 + i], covered ? 0x3F000000 : (i & 1) ? 0x3F800000 : 0x3E800000);
     }
+    /** @brief D32 and S8 in distinct Z_X tiles. Flip winding to select each face. */
+    uint32_t stencil[] = {
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x205, 4,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x200, 0x00200297,
+        hdr(RL_PM4_SET_CONTEXT_REG, 7), 0x10, 0x183, 0x181, 0x200, 0x3CF, 0x200, 0x3CF,
+        hdr(RL_PM4_SET_CONTEXT_REG, 4), 0x10B, 0x135731, 0x01F00FA5, 0x01F00FB6,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+    };
+    uint8_t *s8 = (uint8_t *)(g_mem + 32768);
+    static uint8_t expected_s8[65536];
+    for (unsigned face = 0; face < 2; face++) {
+        memcpy(g_mem, stencil, sizeof stencil);
+        g_mem[2] = face ? 0 : 4;
+        memset(s8, 0xEA, sizeof expected_s8);
+        memset(g_mem + 1024, 0, sizeof reference);
+        for (unsigned y = 0; y < 16; y++) {
+            for (unsigned x = 0; x < 16; x++) {
+                uint64_t z, s;
+                CHECK(rl_orbis_gfx10_offset(24, 4, 128, x, y, 0, &z));
+                CHECK(rl_orbis_gfx10_offset(24, 1, 256, x, y, 0xCF, &s));
+                g_mem[16384 + z / 4] = y & 1 ? 0x3F800000 : 0x3E800000;
+                s8[s] = x & 1 ? 0x36 : 0x35;
+            }
+        }
+        memcpy(expected_s8, s8, sizeof expected_s8);
+        CHECK(rl_orbis_pm4_run(p, BASE, sizeof stencil / 4));
+        for (unsigned y = 0; y < 16; y++) {
+            for (unsigned x = 0; x < 16; x++) {
+                uint64_t z, s;
+                CHECK(rl_orbis_gfx10_offset(24, 4, 128, x, y, 0, &z));
+                CHECK(rl_orbis_gfx10_offset(24, 1, 256, x, y, 0xCF, &s));
+                bool inside = x >= 2 && x < 14 && y >= 3 && y < 13;
+                bool pass = inside && (x & 1) == face && (y & 1);
+                if (inside) {
+                    unsigned high = (x & 1) != face ? (face ? 0x30 : 0) : pass ? (face ? 0xB0 : 0xA0) : face ? 0 : 0xC0;
+                    expected_s8[s] = high | (expected_s8[s] & 15);
+                }
+                CHECK_EQ(s8[s], expected_s8[s]);
+                CHECK_EQ(g_mem[1024 + y * 64 + x], pass ? reference[y * 64 + x] : 0);
+                CHECK_EQ(g_mem[16384 + z / 4], pass ? 0x3F000000 : y & 1 ? 0x3F800000 : 0x3E800000);
+            }
+        }
+        CHECK(!memcmp(s8, expected_s8, sizeof expected_s8));
+    }
+    fprintf(stderr, "GFX10 stencil: both faces, color, D32 and S8 tile matched\n");
+    for (unsigned face = 0; face < 2; face++) {
+        static const unsigned arithmetic[] = { 5, 6, 8, 9 };
+        for (unsigned i = 0; i < 4; i++) {
+            memcpy(g_mem, stencil, sizeof stencil);
+            g_mem[16] = arithmetic[i] << (12 * face + 4 * (i % 3));
+            g_mem[17 + face] ^= i & 1 ? 0x03000000 : 0x01000000;
+            CHECK(!rl_orbis_pm4_run(p, BASE, sizeof stencil / 4));
+            CHECK(strstr(p->error, face ? "STENCILOPVAL_BF" : "STENCILREFMASK.STENCILOPVAL"));
+            g_mem[16] = 0x030030;
+            CHECK(rl_orbis_pm4_run(p, BASE, sizeof stencil / 4));
+        }
+    }
+    memcpy(g_mem, stencil, sizeof stencil);
+    g_mem[16] = 4;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof stencil / 4));
+    CHECK(strstr(p->error, "DB_STENCIL_CONTROL"));
+    g_mem[16] = stencil[16];
+    g_mem[9] = 1;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof stencil / 4));
+    CHECK(strstr(p->error, "DB_STENCIL_INFO"));
+    g_mem[9] = stencil[9];
+    g_mem[13] = 0x200;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof stencil / 4));
+    CHECK(strstr(p->error, "DB_STENCIL_WRITE_BASE"));
+    memcpy(g_mem, depth, sizeof depth);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof depth / 4 - 3));
     /** @brief Depth bounds use the stored Z, not the incoming 0.5. Include both endpoints. */
     uint32_t bounds[] = {
         hdr(RL_PM4_SET_CONTEXT_REG, 3), 8, 0x3E800000, 0x3F400000,
@@ -1081,6 +1152,36 @@ static const uint32_t fullscreen[] = {
         }
         fprintf(stderr, "GFX10 depth bounds write=%u: %s\n", write, supported ? "color, D32 and padding matched" : "device refusal");
     }
+    /** @brief Depth bounds with stencil writes only. */
+    memcpy(g_mem, stencil, sizeof stencil);
+    g_mem[5] = 0x77B;
+    memset(s8, 0x35, sizeof expected_s8);
+    for (unsigned y = 0; y < 16; y++) {
+        for (unsigned x = 0; x < 16; x++) {
+            uint64_t z;
+            CHECK(rl_orbis_gfx10_offset(24, 4, 128, x, y, 0, &z));
+            g_mem[16384 + z / 4] = stored[x % 4];
+        }
+    }
+    bool stencil_bounds = rl_orbis_pm4_run(p, BASE, sizeof stencil / 4);
+    if (drv.driverID == VK_DRIVER_ID_MESA_LLVMPIPE && info.properties.driverVersion <= ((26u << 22) | (2u << 12) | 4u))
+        CHECK(!stencil_bounds && strstr(p->error, "llvmpipe depth bounds writes"));
+    else if (drv.driverID == VK_DRIVER_ID_MESA_RADV || drv.driverID == VK_DRIVER_ID_NVIDIA_PROPRIETARY)
+        CHECK(stencil_bounds);
+    else
+        CHECK(stencil_bounds || strstr(p->error, "DEPTH_BOUNDS_ENABLE requires depthBounds"));
+    fprintf(stderr, "GFX10 stencil bounds: %s\n", stencil_bounds ? "draw" : "device refusal");
+    for (unsigned y = 0; y < 16; y++) {
+        for (unsigned x = 0; x < 16; x++) {
+            uint64_t s;
+            CHECK(rl_orbis_gfx10_offset(24, 1, 256, x, y, 0xCF, &s));
+            bool hit = stencil_bounds && x >= 2 && x < 14 && y >= 3 && y < 13 && (x % 4 == 1 || x % 4 == 2);
+            CHECK_EQ(s8[s], hit ? 0xA5 : 0x35);
+        }
+    }
+    g_mem[17] &= ~0xFF0000u;
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof stencil / 4) || strstr(p->error, "DEPTH_BOUNDS_ENABLE requires depthBounds"));
+    memcpy(g_mem, bounds, sizeof bounds);
     g_mem[3] = 0x7FC00000;
     CHECK(!rl_orbis_pm4_run(p, BASE, sizeof bounds / 4));
     CHECK(strstr(p->error, "DB_DEPTH_BOUNDS_MAX") != NULL);
