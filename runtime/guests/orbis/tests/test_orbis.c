@@ -8695,6 +8695,37 @@ TEST(orbis_offline_net_rejects_an_absent_socket)
     CHECK_EQ(H1("sceNetSocketClose", 9999), UINT32_C(0x80410109));
 }
 
+TEST(orbis_offline_net_sockinfo_rejects_a_positive_absent_socket)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint8_t expected[0x200], out[sizeof expected];
+    memset(expected, 0xcc, sizeof expected);
+    CHECK(rl_orbis_write(DATA, expected, sizeof expected));
+    CHECK_EQ(H6("sceNetGetSockInfo", 0x7fff, DATA, 1, 0, 0, 0), UINT32_C(0x80410109));
+    CHECK_EQ(H6("sceNetGetSockInfo", UINT64_C(0xdeadbeef00000015), DATA, 4, 0, 0, 0), UINT32_C(0x80410109));
+    CHECK(rl_orbis_read(DATA, out, sizeof out));
+    CHECK(memcmp(expected, out, sizeof out) == 0);
+}
+
+#ifndef _WIN32
+static int sockinfo_enumeration(void *arg)
+{
+    (void)arg;
+    H6("sceNetGetSockInfo", UINT32_MAX, DATA, 1, 0, 0, 0);
+    return 94;
+}
+
+TEST(orbis_offline_net_sockinfo_keeps_enumeration_unbound)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    char out[4096];
+    CHECK_EQ(in_child(sockinfo_enumeration, NULL, out, sizeof out), 70);
+    CHECK(strstr(out, "sceNetGetSockInfo: unsupported socket query") != NULL);
+}
+#endif
+
 TEST(orbis_offline_net_exposes_sticky_guest_errno)
 {
     g_c = boot(NULL);
