@@ -2106,6 +2106,7 @@ static uint64_t av_free_fn(rl_ctx *c, uint8_t *mem)
 
 static uint64_t key_worker_fn(rl_ctx *c, uint8_t *mem);
 static uint64_t key_destructor_fn(rl_ctx *c, uint8_t *mem);
+static uint64_t apr_poll_data(rl_ctx *c, uint8_t *mem);
 
 enum { KEY_WORKER = CODE + 0x460, KEY_DESTRUCTOR = CODE + 0x470, KEY_LOG = DATA + 0x1800 };
 static uint64_t data_guard_companion_fn(rl_ctx *c, uint8_t *mem)
@@ -2179,6 +2180,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x240, 0x38, 0, exit_thread_probe_fn }, { CODE + 0x280, 0x18, 0, exit_worker_fn },
     { CODE + 0x2a0, 0x20, 0, module_stop_probe_fn },
     { CODE + 0x2c0, 8, 0, guard_probe_fn },
+    { CODE + 0x2d0, 8, 0, apr_poll_data },
     { CODE + 0x2e0, 0x18, 0, posix_time_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
     { CODE + 0x3c0, 8, 0, policy_probe_fn },
@@ -8056,6 +8058,8 @@ TEST(orbis_ps5_apr_resolver_is_confined_and_transactional)
     CHECK(strstr(out, "APR resolver arrays are not accessible") != NULL);
 #endif
 }
+
+#include "apr_chain.inc"
 
 TEST(orbis_files_read_only_under_app0_with_freebsd_stat_and_flags)
 {
