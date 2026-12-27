@@ -318,7 +318,7 @@ fn the_container_selects_the_cpu_and_gpu_together() {
         };
         let p = Program::parse(&bytes).unwrap();
         let text = program_c(
-            &p,
+            &[&p],
             &shaders::Shaders::default(),
             "sample",
             None,
@@ -330,6 +330,67 @@ fn the_container_selects_the_cpu_and_gpu_together() {
         assert!(text.contains(&format!(".gfx10 = {ps5},")), "{text}");
         assert!(text.contains(".kernels = NULL, .kernel_count = 0"));
         assert!(text.contains(".imports = NULL, .import_count = 0"));
+    }
+}
+
+#[test]
+fn staged_image_metadata_retains_main_and_companion_elf_ranges() {
+    const PAGE: usize = 0x4000;
+    let mut data = [0u8; 0x80];
+    data[0x10..0x14].copy_from_slice(&[1, 0x1b, 0x03, 0xff]);
+    data[0x14..0x18].copy_from_slice(&0x2ci32.to_le_bytes());
+    data[0x40..0x44].copy_from_slice(&12u32.to_le_bytes());
+    data[0x48..0x4d].copy_from_slice(&[1, 0, 1, 0x78, 16]);
+    let mut elf = synth::build_split(
+        &Spec {
+            code: vec![0xc3, 0xcc, 0xcc],
+            ps5_tags: true,
+            ..Spec::default()
+        },
+        &data,
+    );
+    let count = u16::from_le_bytes(elf[0x38..0x3a].try_into().unwrap());
+    elf[0x38..0x3a].copy_from_slice(&(count + 1).to_le_bytes());
+    let at = 0x40 + 56 * usize::from(count);
+    let header = synth::BASE + PAGE as u64 + 0x10;
+    let words = [
+        u64::from(elf::PT_GNU_EH_FRAME) | (4 << 32),
+        2 * PAGE as u64 + 0x10,
+        header,
+        header,
+        12,
+        12,
+        4,
+    ];
+    for (i, word) in words.into_iter().enumerate() {
+        elf[at + 8 * i..at + 8 * (i + 1)].copy_from_slice(&word.to_le_bytes());
+    }
+    let main = Program::parse(&elf).unwrap();
+    let companion = Program::parse_at(&elf, 0x1000_0000).unwrap();
+    let mut mapped = segments(&main).unwrap();
+    mapped.extend(segments(&companion).unwrap());
+    let text = program_c(
+        &[&main, &companion],
+        &shaders::Shaders::default(),
+        "sample",
+        None,
+        (&mapped, &modules::DataBindings::default()),
+        &[],
+        &["orbis".into(), "orbis_1".into()],
+    )
+    .unwrap();
+    assert!(text.contains(".images = orbis_images, .image_count = 2,"));
+    for (i, program) in [&main, &companion].into_iter().enumerate() {
+        let base = program.base;
+        assert!(text.contains(&format!(
+            ".base = {base:#x}ull, .segments = orbis_image_{i}_segments, .segment_count = 2"
+        )));
+        assert!(text.contains(&format!("{{ {base:#x}ull, 0x3ull, 5u }},")));
+        assert!(text.contains(&format!(
+            ".eh_frame_hdr = {{ {:#x}ull, 0xcull }}, .eh_frame = {{ {:#x}ull, 0x14ull }}",
+            base + 0x4010,
+            base + 0x4040
+        )));
     }
 }
 
@@ -377,7 +438,7 @@ fn a_graphics_call_binds_its_header_and_program() {
         let mut shaders = shaders::Shaders::default();
         shaders.discover(&p, &relift_orbis::discover(&p)).unwrap();
         program_c(
-            &p,
+            &[&p],
             &shaders,
             "sample",
             None,
@@ -973,7 +1034,7 @@ fn ps5_main_and_companion_share_the_same_guest_stack_guard_object() {
     assert!(main.imports.is_empty() && modules[0].imports.is_empty());
     let segs = segments(&main).unwrap();
     let generated = program_c(
-        &main,
+        &[&main],
         &shaders::Shaders::default(),
         "sample",
         None,
@@ -1032,7 +1093,7 @@ fn ps5_unresolved_objects_get_distinct_nonzero_addresses() {
         std::collections::BTreeSet::from([a, b])
     );
     let text = program_c(
-        &main,
+        &[&main],
         &shaders::Shaders::default(),
         "sample",
         None,

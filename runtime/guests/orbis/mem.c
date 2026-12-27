@@ -100,14 +100,20 @@ static size_t stop_arg_bytes(uint64_t addr, uint8_t out[64])
     return n && rl_orbis_read(addr, out, n) ? n : 0;
 }
 
-_Noreturn void rl_orbis_stop_import_args(const uint64_t args[6], const char *kind, const char *name, const char *reason)
+_Noreturn void rl_orbis_stop_import_args_detail(const uint64_t args[6], const char *kind, const char *name,
+                                                 const char *reason, const char *context)
 {
     char summary[192];
     snprintf(summary, sizeof summary, "%s: %s", name, reason);
     static const char *const regs[] = { "rdi", "rsi", "rdx", "rcx", "r8", "r9" };
     static const char hex[] = "0123456789abcdef";
-    char detail[1200];
+    char detail[1600];
     size_t used = 0;
+    if (context) {
+        int n = snprintf(detail, sizeof detail, "%s\n", context);
+        if (n > 0 && (size_t)n < sizeof detail)
+            used = (size_t)n;
+    }
     for (size_t i = 0; i < sizeof regs / sizeof regs[0]; i++) {
         uint8_t bytes[64];
         size_t n = stop_arg_bytes(args[i], bytes);
@@ -125,6 +131,11 @@ _Noreturn void rl_orbis_stop_import_args(const uint64_t args[6], const char *kin
     }
     detail[used] = 0;
     rl_orbis_stop_private(kind, summary, detail);
+}
+
+_Noreturn void rl_orbis_stop_import_args(const uint64_t args[6], const char *kind, const char *name, const char *reason)
+{
+    rl_orbis_stop_import_args_detail(args, kind, name, reason, NULL);
 }
 
 rl_vm *rl_orbis_vm(void) { return &g_vm; }

@@ -18,6 +18,10 @@
 /** @brief Prefer exact guest addresses, falling back to the lifted space before loading any segments. */
 int rl_orbis_init_space(const char *app0, bool direct);
 
+/** Adds private context before the bounded argument dump without changing the public stop. */
+_Noreturn void rl_orbis_stop_import_args_detail(const uint64_t args[6], const char *kind, const char *name,
+                                                 const char *reason, const char *context);
+
 /** Mounts the SCE read-only app0 view, independently of legacy POSIX resolution. */
 void rl_orbis_sce_fs_mount(const char *app0);
 /** Installs a host descriptor and optional owned state, or returns -1. */

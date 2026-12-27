@@ -43,6 +43,47 @@
 
 enum { CODE = 0x400000, DATA = 0x404000, SLOTS = DATA, MSG = DATA + 0x400, ARGV_PROBE = DATA + 0x500, TDATA = DATA + 0x600 };
 
+TEST(orbis_image_lookup_uses_original_segment_bounds)
+{
+    const rl_orbis_image_segment main_segments[] = {
+        { CODE + 0x100, 0x180, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC },
+        { DATA + 0x200, 0x140, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE },
+    };
+    const rl_orbis_image_segment companion_segments[] = {
+        { 0x800080, 0x120, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC },
+        { 0x802000, 0, RL_ORBIS_PROT_READ },
+        { UINT64_MAX - 3, 8, RL_ORBIS_PROT_READ },
+    };
+    const rl_orbis_image images[] = {
+        { CODE, main_segments, 2, { CODE + 0x220, 0x10 }, { CODE + 0x230, 0x40 } },
+        { 0x800000, companion_segments, 3, { 0x8000a0, 0x20 }, { 0x8000c0, 0x60 } },
+    };
+    const rl_orbis_program program = { .images = images, .image_count = 2 };
+    const rl_orbis_program empty = {0};
+
+    CHECK(rl_orbis_find_image(&program, CODE + 0x100) == &images[0]);
+    CHECK(rl_orbis_find_image(&program, CODE + 0x27f) == &images[0]);
+    CHECK(rl_orbis_find_image(&program, DATA + 0x33f) == &images[0]);
+    CHECK(rl_orbis_find_image(&program, CODE + 0xff) == NULL);
+    CHECK(rl_orbis_find_image(&program, CODE + 0x280) == NULL);
+    CHECK(rl_orbis_find_image(&program, DATA + 0x340) == NULL);
+    CHECK(rl_orbis_find_image(&program, 0x800000) == NULL);
+    const rl_orbis_image *companion = rl_orbis_find_image(&program, 0x800080);
+    CHECK(companion == &images[1]);
+    CHECK_EQ(companion->eh_frame_hdr.addr, 0x8000a0);
+    CHECK_EQ(companion->eh_frame_hdr.size, 0x20);
+    CHECK_EQ(companion->eh_frame.addr, 0x8000c0);
+    CHECK_EQ(companion->eh_frame.size, 0x60);
+    CHECK(rl_orbis_find_image(&program, 0x8001a0) == NULL);
+    CHECK(rl_orbis_find_image(&program, 0x802000) == NULL);
+    CHECK(rl_orbis_find_image(&program, UINT64_MAX - 4) == NULL);
+    CHECK(rl_orbis_find_image(&program, UINT64_MAX) == &images[1]);
+    CHECK(rl_orbis_find_image(&program, 0) == NULL);
+    CHECK(rl_orbis_find_image(&empty, CODE + 0x100) == NULL);
+    CHECK(rl_orbis_find_image(NULL, CODE + 0x100) == NULL);
+    CHECK(rl_orbis_staged_image(CODE + 0x100) == NULL);
+}
+
 #if defined(__linux__) && defined(__x86_64__) && defined(RL_NATIVE_EXEC)
 TEST(orbis_native_identity_collision_uses_the_lifted_window)
 {
@@ -905,6 +946,15 @@ static uint64_t proc_param_fn(rl_ctx *c, uint8_t *mem)
 }
 
 #define THREAD_EXIT_VALUE UINT64_C(0xfedcba9800000007)
+
+static uint64_t module_stop_probe_fn(rl_ctx *c, uint8_t *mem)
+{
+    c->r[RL_X64_RDI] = rl_ld64(mem, DATA + 0x520);
+    c->r[RL_X64_RSI] = 1;
+    c->r[RL_X64_RDX] = DATA + 0x500;
+    CALL_SLOT(SLOT_MISSING, CODE + 0x2b0, CODE + 0x2a0);
+    return rl_guest_fatal(c, "test", "unimplemented module query returned");
+}
 
 static uint64_t guard_probe_fn(rl_ctx *c, uint8_t *mem)
 {
@@ -1859,6 +1909,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x180, 0x40, 0, argc_fn },
     { CODE + 0x1c0, 0x30, 0, proc_param_fn },
     { CODE + 0x240, 0x38, 0, exit_thread_probe_fn }, { CODE + 0x280, 0x18, 0, exit_worker_fn },
+    { CODE + 0x2a0, 0x20, 0, module_stop_probe_fn },
     { CODE + 0x2c0, 8, 0, guard_probe_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
     { CODE + 0x3c0, 8, 0, policy_probe_fn },
@@ -3722,6 +3773,67 @@ TEST(orbis_report_remaining_kernel_calls_in_private)
     check_selected_import_reports("sceKernelGetModuleInfoForUnwind");
     check_selected_import_reports("sceKernelGetModuleInfoFromAddr");
     check_selected_import_reports("sceKernelInternalMemoryGetModuleSegmentInfo");
+}
+
+TEST(orbis_module_query_reports_image_and_caller_size_privately)
+{
+    const rl_orbis_image_segment main_segments[] = { { CODE, 0x400, RL_ORBIS_PROT_EXEC } };
+    const rl_orbis_image_segment companion_segments[] = {
+        { DATA + 0x100, 0x100, RL_ORBIS_PROT_READ },
+        { DATA + 0x800, 0x100, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE },
+    };
+    const rl_orbis_image images[] = {
+        { .base = CODE, .segments = main_segments, .segment_count = 1 },
+        { .base = DATA, .segments = companion_segments, .segment_count = 2 },
+    };
+    static const struct { uint64_t nid; const char *reason; bool query; } cases[] = {
+        { UINT64_C(0x4694092552938853), "module name/visibility", true },
+        { UINT64_C(0x7fb28139a7f2b17a), "loader module ID/TLS index/refcount", true },
+        { UINT64_C(0xfd84d6faa5dcdc24), "libkernel text address/size", false },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        rl_orbis_segment segs[2];
+        fill_segments(segs);
+        const uint64_t size = UINT64_C(0xaabbccdd000001a8), query = DATA + 0x820;
+        memcpy(g_data + 0x500, &size, sizeof size);
+        memcpy(g_data + 0x520, &query, sizeof query);
+        rl_orbis_import imp = { SLOT_MISSING, cases[i].nid, "libkernel", "libkernel" };
+        rl_orbis_program p = make_program(segs, &imp, 1, NULL, 0);
+        p.gfx10 = true;
+        p.entry = CODE + 0x2a0;
+        p.images = images;
+        p.image_count = 2;
+        T_SCOPED_DIR(dir);
+        CHECK(t_scoped_dir_make(&dir, "orbis-module-stop-XXXXXX"));
+        run_args a = { &p, dir.path };
+        char out[4096];
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+        CHECK(strstr(out, cases[i].reason) != NULL);
+        CHECK(strstr(out, "aabbccdd000001a8") == NULL);
+        CHECK(strstr(out, "staged image[1]") == NULL);
+        DIR *files = opendir(dir.path);
+        CHECK(files != NULL);
+        unsigned reports = 0;
+        struct dirent *e;
+        while ((e = readdir(files))) {
+            if (strncmp(e->d_name, "relift-stop-", 12) != 0)
+                continue;
+            char path[PATH_MAX + 256], text[16384];
+            snprintf(path, sizeof path, "%s/%s", dir.path, e->d_name);
+            struct stat st;
+            CHECK_EQ(stat(path, &st), 0);
+            CHECK_EQ(st.st_mode & 0777, 0600);
+            FILE *f = fopen(path, "rb");
+            CHECK(f != NULL);
+            text[fread(text, 1, sizeof text - 1, f)] = 0;
+            fclose(f);
+            CHECK((strstr(text, "staged image[1] segment[1]") != NULL) == cases[i].query);
+            CHECK((strstr(text, "caller st_size=0xaabbccdd000001a8") != NULL) == cases[i].query);
+            reports++;
+        }
+        closedir(files);
+        CHECK_EQ(reports, 1);
+    }
 }
 
 TEST(orbis_report_unconfigured_user_profile_stops_are_private)

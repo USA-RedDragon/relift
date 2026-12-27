@@ -83,6 +83,26 @@ static bool data_fault(const rl_fault *f)
     return false;
 }
 
+const rl_orbis_image *rl_orbis_find_image(const rl_orbis_program *p, uint64_t addr)
+{
+    if (!p)
+        return NULL;
+    for (size_t i = 0; i < p->image_count; i++) {
+        const rl_orbis_image *image = &p->images[i];
+        for (size_t j = 0; j < image->segment_count; j++) {
+            const rl_orbis_image_segment *segment = &image->segments[j];
+            if (addr >= segment->addr && addr - segment->addr < segment->size)
+                return image;
+        }
+    }
+    return NULL;
+}
+
+const rl_orbis_image *rl_orbis_staged_image(uint64_t addr)
+{
+    return rl_orbis_find_image(g_agc, addr);
+}
+
 bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm)
 {
     if (!rl_orbis_mapped(addr, n))
@@ -503,6 +523,42 @@ static const char *detail_import_name(const bound *b)
     return NULL;
 }
 
+static void stop_module_query(const char *name, const uint64_t args[6])
+{
+    const char *reason;
+    if (!strcmp(name, "sceKernelGetModuleInfoForUnwind"))
+        reason = "unverified module name/visibility";
+    else if (!strcmp(name, "sceKernelGetModuleInfoFromAddr"))
+        reason = "unverified loader module ID/TLS index/refcount";
+    else if (!strcmp(name, "sceKernelInternalMemoryGetModuleSegmentInfo"))
+        rl_orbis_stop_import_args(args, "orbis-import-abi", name, "unverified libkernel text address/size");
+    else
+        return;
+
+    char match[168] = "no staged image segment";
+    uint64_t addr = args[0];
+    const rl_orbis_image *image = rl_orbis_staged_image(addr);
+    if (image) {
+        for (size_t i = 0; i < image->segment_count; i++) {
+            const rl_orbis_image_segment *segment = &image->segments[i];
+            if (addr >= segment->addr && addr - segment->addr < segment->size) {
+                snprintf(match, sizeof match, "staged image[%zu] segment[%zu] base=%#" PRIx64 " address=%#" PRIx64 " size=%#" PRIx64,
+                         (size_t)(image - g_agc->images), i, image->base, segment->addr, segment->size);
+                break;
+            }
+        }
+    }
+    char size_text[28];
+    uint64_t size;
+    if (args[2] && rl_orbis_guest_accessible(args[2], sizeof size, RL_VM_R) && rl_orbis_read(args[2], &size, sizeof size))
+        snprintf(size_text, sizeof size_text, "0x%016" PRIx64, size);
+    else
+        snprintf(size_text, sizeof size_text, "%s", args[2] ? "unreadable" : "null");
+    char detail[224];
+    snprintf(detail, sizeof detail, "%s; caller st_size=%s", match, size_text);
+    rl_orbis_stop_import_args_detail(args, "orbis-import-abi", name, reason, detail);
+}
+
 static uint64_t call_import(rl_ctx *c, uint8_t *mem)
 {
     size_t i = (size_t)((c->pc - rl_orbis_stub_base()) / RL_ORBIS_STUB_SIZE);
@@ -511,8 +567,10 @@ static uint64_t call_import(rl_ctx *c, uint8_t *mem)
     rl_orbis_call k = { .c = c, .mem = mem, .a = { c->r[RL_X64_RDI], c->r[RL_X64_RSI], c->r[RL_X64_RDX], c->r[RL_X64_RCX], c->r[RL_X64_R8], c->r[RL_X64_R9] } };
     if (!b->hle) {
         const char *name = detail_import_name(b);
-        if (name)
+        if (name) {
+            stop_module_query(name, k.a);
             rl_orbis_stop_import_args(k.a, "orbis-import-abi", name, "import is not implemented");
+        }
         char text[12];
         rl_orbis_nid_text(b->nid, text);
         rl_orbis_stop("orbis-nid", "import %s (nid %#" PRIx64 ") of library %s, module %s is not implemented; called from %#" PRIx64,

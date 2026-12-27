@@ -209,6 +209,51 @@ pub fn fde_starts(img: &[u8], start: usize, fmt: Format) -> Vec<u64> {
         .collect()
 }
 
+/// Decodes the frame pointer from a bounded GNU EH frame header, as an image offset.
+pub fn frame_pointer(img: &[u8], header: std::ops::Range<usize>, fmt: Format) -> Option<usize> {
+    let img = img.get(..header.end)?;
+    let mut reader = Reader {
+        img,
+        at: header.start,
+        fmt,
+    };
+    if reader.u8()? != 1 {
+        return None;
+    }
+    let enc = reader.u8()?;
+    if enc & 0x80 != 0 {
+        return None;
+    }
+    reader.u8()?;
+    reader.u8()?;
+    usize::try_from(reader.encoded(enc, header.start)?).ok()
+}
+
+/// Measures complete EH frame records up to and including a zero terminator.
+/// The slice must be bounded by the containing file-backed segment.
+pub fn frame_extent(img: &[u8], start: usize, fmt: Format) -> Option<usize> {
+    let mut reader = Reader {
+        img,
+        at: start,
+        fmt,
+    };
+    loop {
+        let length = reader.fixed(4)?;
+        if length == 0 {
+            return reader.at.checked_sub(start);
+        }
+        let (length, id_size) = if length == u64::from(u32::MAX) {
+            (reader.fixed(8)?, 8)
+        } else {
+            (length, 4)
+        };
+        if length < id_size {
+            return None;
+        }
+        reader.at = reader.at.checked_add(usize::try_from(length).ok()?)?;
+    }
+}
+
 fn fdes(img: &[u8], start: usize, fmt: Format) -> Vec<usize> {
     let word = |o: usize| -> Option<u32> {
         let w: [u8; 4] = img.get(o..o.checked_add(4)?)?.try_into().ok()?;

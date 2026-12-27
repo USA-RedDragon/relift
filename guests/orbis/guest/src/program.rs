@@ -420,6 +420,41 @@ impl Program {
         }
     }
 
+    /// File-backed guest ranges for the ELF unwind header and frame records.
+    /// A malformed frame does not hide a valid header from diagnostics.
+    pub fn unwind_ranges(&self) -> (Option<std::ops::Range<u64>>, Option<std::ops::Range<u64>>) {
+        let header = self.elf.segment(PT_GNU_EH_FRAME).and_then(|s| {
+            let addr = s.vaddr.checked_add(self.bias)?;
+            let end = addr.checked_add(s.filesz)?;
+            (addr < end && self.file_end_at(addr)? >= end).then_some(addr..end)
+        });
+        let frame = header.as_ref().and_then(|h| {
+            let start = usize::try_from(h.start.checked_sub(self.base)?).ok()?;
+            let end = usize::try_from(h.end.checked_sub(self.base)?).ok()?;
+            let fmt = self.unwind_format();
+            let frame = unwind::frame_pointer(&self.image, start..end, fmt)?;
+            let addr = self.base.checked_add(frame as u64)?;
+            let end = self.file_end_at(addr)?.checked_sub(self.base)?;
+            let data = self.image.get(..usize::try_from(end).ok()?)?;
+            let size = unwind::frame_extent(data, frame, fmt)?;
+            Some(addr..addr.checked_add(size as u64)?)
+        });
+        (header, frame)
+    }
+
+    fn file_end_at(&self, addr: u64) -> Option<u64> {
+        self.elf
+            .segments
+            .iter()
+            .filter(|s| matches!(s.kind, PT_LOAD | PT_SCE_RELRO))
+            .filter_map(|s| {
+                let start = s.vaddr.checked_add(self.bias)?;
+                let end = start.checked_add(s.filesz.min(s.memsz))?;
+                (start <= addr && addr < end).then_some(end)
+            })
+            .max()
+    }
+
     /// The function starts the unwind table names, after loading.
     pub fn unwind_roots(&self) -> Vec<u64> {
         let Some(at) = self.unwind_table() else {

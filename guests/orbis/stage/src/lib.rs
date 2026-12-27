@@ -11,6 +11,7 @@ use relift_progress::{Discovery, Line, Paint, count, discover_events, noun, trac
 use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
 
 mod emission;
+mod metadata;
 mod modules;
 mod shaders;
 #[cfg(test)]
@@ -340,8 +341,9 @@ fn build(
     let row = ui.row("");
     let (sources, blobs) = track(ui, row, "data", "writing data blobs", |report| {
         write_if_changed(&out.join("unlifted.txt"), notes.as_bytes())?;
+        let programs: Vec<_> = programs.collect();
         let mut segs = Vec::new();
-        for p in programs {
+        for &p in &programs {
             segs.extend(segments(p)?);
         }
         let mut blobs = 0u64;
@@ -354,7 +356,7 @@ fn build(
             report(Discovery::new(blobs, "data blobs"));
         }
         let prog = program_c(
-            &program,
+            &programs,
             &shaders,
             &title,
             app.as_deref(),
@@ -496,7 +498,7 @@ fn optional(value: Option<&str>) -> String {
 }
 
 fn program_c(
-    p: &Program,
+    programs: &[&Program],
     shaders: &shaders::Shaders,
     title: &str,
     app: Option<&str>,
@@ -504,6 +506,7 @@ fn program_c(
     imports: &[relift_orbis::Import],
     units: &[String],
 ) -> Result<String, BoxError> {
+    let p = programs.first().ok_or("no executable image")?;
     let mut c = String::from(
         r#"#include "orbis.h"
 #include <relift/finish.h>
@@ -574,6 +577,7 @@ extern int relift_info_main(void);
         }
         c.push_str("};\n");
     }
+    metadata::emit(&mut c, programs)?;
     let bound = if imports.is_empty() {
         "NULL"
     } else {
@@ -648,6 +652,7 @@ extern int relift_info_main(void);
         c,
         r#"        .name = {}, .app0 = {},
         .segments = segments, .segment_count = {}, .entry = {:#x}ull,
+        .images = orbis_images, .image_count = {},
         .imports = {bound}, .import_count = {},
         .units = {table}, .unit_count = {}, .code_lo = {lo:#x}ull, .code_hi = {hi:#x}ull,
         .argc = argc, .argv = (const char *const *)argv,
@@ -662,6 +667,7 @@ extern int relift_info_main(void);
             + usize::from(data_bindings.guard.is_some())
             + usize::from(data_bindings.progname.is_some()),
         p.entry(),
+        programs.len(),
         imports.len(),
         if dual { 1 } else { units.len() },
         p.ps5

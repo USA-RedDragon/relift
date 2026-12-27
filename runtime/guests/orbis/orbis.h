@@ -286,6 +286,22 @@ typedef struct rl_orbis_missing_data {
     size_t message_size;
 } rl_orbis_missing_data;
 
+typedef struct rl_orbis_image_range {
+    uint64_t addr, size;
+} rl_orbis_image_range;
+
+typedef struct rl_orbis_image_segment {
+    uint64_t addr, size;
+    uint32_t prot;
+} rl_orbis_image_segment;
+
+typedef struct rl_orbis_image {
+    uint64_t base;
+    const rl_orbis_image_segment *segments;
+    size_t segment_count;
+    rl_orbis_image_range eh_frame_hdr, eh_frame;
+} rl_orbis_image;
+
 /** @brief Everything the start needs of a lifted program. */
 typedef struct rl_orbis_program {
     /** @brief Name for reports. */
@@ -330,7 +346,12 @@ typedef struct rl_orbis_program {
     /** @brief Graphics variants selected by stage, code bytes and register state. */
     const rl_orbis_graphics *graphics;
     size_t graphics_count;
+    const rl_orbis_image *images;
+    size_t image_count;
 } rl_orbis_program;
+
+const rl_orbis_image *rl_orbis_find_image(const rl_orbis_program *p, uint64_t addr);
+const rl_orbis_image *rl_orbis_staged_image(uint64_t addr);
 
 /** @brief Runs a program from its entry until it exits; returns its exit status (64 and up: the start failed). */
 int rl_orbis_run(const rl_orbis_program *p);
