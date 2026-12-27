@@ -477,6 +477,9 @@ impl Tx {
                 let s = self.opk(op::BITWISE_AND, s, 0xff);
                 self.i2f(s, false)
             }
+            "V_RCP_F32" if i.isa == crate::Isa::Ps5 && (self.kat || self.waves.is_some()) => {
+                self.ps5_rcp(a)
+            }
             "V_TRUNC_F32" => self.fext(glsl::TRUNC, a),
             "V_CEIL_F32" => self.fext(glsl::CEIL, a),
             "V_RNDNE_F32" => self.fext(glsl::ROUND_EVEN, a),

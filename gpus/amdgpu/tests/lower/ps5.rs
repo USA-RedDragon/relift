@@ -213,6 +213,48 @@ fn ps5_mad_double_scales_the_flushed_result() {
 }
 
 #[test]
+fn ps5_reciprocal_matches_radv_and_preserves_nan_bits() {
+    let mut w = Wave::new();
+    let pairs = [
+        (0, 0x7f800000),
+        (0x80000000, 0xff800000),
+        (1, 0x7f800000),
+        (0x807fffff, 0xff800000),
+        (0x3f800001, 0x3f7ffffe),
+        (0x3f803039, 0x3f7f9fb2),
+        (0x3f83e000, 0x3f787a4c),
+        (0x3fffffff, 0x3f000001),
+        (0x00800000, 0x7e800000),
+        (0x7e800000, 0x00800000),
+        (0x7e800001, 0),
+        (0xff7fffff, 0x80000000),
+        (0xff800000, 0x80000000),
+        (0x7fc01234, 0x7fc01234),
+        (0xff800001, 0xff800001),
+    ];
+    for (lane, (x, _)) in pairs.iter().enumerate() {
+        w.v[2][lane] = *x;
+    }
+    let p = Isa::Ps5.decode_all(&prog(&[vop1(42, 1, v(2))])).unwrap();
+    for mode in [0xc0, 0xf0] {
+        let mut o = options();
+        o.float_mode = mode;
+        let spv = Isa::Ps5.lower(&p, &o).unwrap();
+        spirv_val(&spv);
+        let out = run_module(&Module::parse(&spv), &w);
+        for (lane, (x, y)) in pairs.iter().enumerate() {
+            assert_eq!(out.v[1][lane], *y, "{x:08x}");
+        }
+    }
+    let p = Isa::Ps5.decode_all(&prog(&[vop1(43, 1, v(2))])).unwrap();
+    assert!(
+        Isa::Ps5
+            .lower(&p, &options())
+            .is_err_and(|e| e.to_string().contains("V_RCP_IFLAG_F32"))
+    );
+}
+
+#[test]
 fn ps5_mad_rounds_twice_and_flushes() {
     let mut wave = Wave::new();
     wave.splat(1, 0xbf800000);

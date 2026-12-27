@@ -64,7 +64,7 @@ pub(super) struct Fmt {
 }
 
 impl Tx {
-    fn table(&mut self, name: &'static str, vals: impl FnOnce() -> Vec<u32>) -> u32 {
+    pub(super) fn table(&mut self, name: &'static str, vals: impl FnOnce() -> Vec<u32>) -> u32 {
         if let Some(&t) = self.tables.get(name) {
             return t;
         }

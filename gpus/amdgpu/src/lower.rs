@@ -54,6 +54,7 @@ mod lds;
 mod mimg;
 mod ngg;
 mod point;
+mod rcp;
 mod salu;
 mod smem;
 mod tx;
