@@ -181,6 +181,31 @@ fn alu() {
 }
 
 #[test]
+fn watch_enables_route_direct_accesses_through_the_physical_check() {
+    let mut c = Cpu::new();
+    c.set_gpr(1, DATA);
+    c.set_gpr(2, 0x1234);
+    c.put(regs::CP0_WATCH_LO, 0x2001);
+    assert_eq!(c.run(i_type(0x2b, 1, 2, 0)), exc(Exc::TLBS));
+    assert_eq!(&c.mem.bytes[0x2000..0x2004], &[0; 4]);
+    c.put(regs::CP0_WATCH_LO, 0x2002);
+    assert_eq!(c.run(i_type(0x23, 1, 2, 0)), exc(Exc::TLBL));
+    assert_eq!(c.gpr(2), 0x1234);
+}
+
+#[test]
+fn cop0_watch_masks_and_unused_cache_registers() {
+    let mut c = Cpu::new();
+    c.set_gpr(1, u64::MAX);
+    for (rd, expected) in [(18, 0xffff_fffb), (19, 15), (27, 0), (29, 0)] {
+        c.set_gpr(2, 0x1234);
+        c.run(0x40a1_0000 | (rd << 11));
+        c.run(0x4022_0000 | (rd << 11));
+        assert_eq!(c.gpr(2), expected, "COP0 {rd}");
+    }
+}
+
+#[test]
 fn shifts() {
     let mut c = Cpu::new();
     c.set_gpr(1, 0x0000_0001_8000_0000);

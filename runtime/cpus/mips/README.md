@@ -6,6 +6,19 @@ address translation (`tlb.c`), the FPU slow path (`fpu.c`, `softfloat.c`),
 the guard slow paths (`guard.c`) and the run loop. `../../README.md` has the
 full description; the frontend is the `vr4300` profile of `cpus/mips`.
 
+## VR4300 data watches and cache attributes
+
+The NEC VR4300 user's manual (WatchLo, WatchHi and Watch exception)
+selects a physical doubleword and independent load and store enables.
+The lifted direct segments use the same guarded check as mapped data when
+that direction is enabled. Translation and alignment errors take priority.
+The console bus has no address bits above 31; a nonzero WatchHi therefore
+cannot match. For the TLB cache policy see ares `ares/n64/cpu/tlb.cpp`
+(uncached C = 2). For the zero readbacks see n64-systemtest
+`src/tests/cop0/mod.rs` (CacheErrorMasking) and ares
+`ares/n64/cpu/interpreter-scc.cpp` (TagHi). The full-width SRA and SRAV
+inputs follow n64-systemtest `src/tests/arithmetic/shifts.rs`.
+
 ## An R3000A layer (planned)
 
 The `r3000a` profile of `cpus/mips` (the PlayStation CPU) is a stub today

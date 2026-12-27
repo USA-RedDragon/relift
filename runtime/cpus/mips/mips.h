@@ -63,6 +63,9 @@ RL_RUNTIME_API const struct rl_gdb_cpu *rl_mips_gdb(void);
  * the TLB, kuseg directly while ERL is set, xkphys directly.
  */
 RL_RUNTIME_API rl_mips_xlat rl_mips_translate(const rl_ctx *c, uint64_t vaddr, bool write, uint64_t *paddr);
+/** @brief Translation including the cache policy for the selected page or segment. */
+RL_RUNTIME_API rl_mips_xlat rl_mips_translate_cache(const rl_ctx *c, uint64_t vaddr, bool write, uint64_t *paddr,
+                                                   bool *cached);
 /**
  * @brief The exception of a failed translation of vaddr by the instruction
  * at pc: BadVAddr, Context, XContext and EntryHi's VPN2 and R from vaddr,

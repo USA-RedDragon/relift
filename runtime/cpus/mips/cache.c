@@ -73,10 +73,11 @@ static bool cached(const rl_ctx *c, uint64_t vaddr, uint32_t *paddr)
             return false;
     }
     uint64_t pa;
-    if (rl_mips_translate(c, vaddr, false, &pa) != RL_MIPS_XLAT_OK)
+    bool cacheable;
+    if (rl_mips_translate_cache(c, vaddr, false, &pa, &cacheable) != RL_MIPS_XLAT_OK)
         return false;
     *paddr = (uint32_t)pa;
-    return true;
+    return cacheable;
 }
 
 static uint32_t *iline(rl_ctx *c, uint64_t vaddr) { return &c->icache[(vaddr >> 5) & (RL_MIPS_ICACHE_LINES - 1u)]; }

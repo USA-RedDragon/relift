@@ -319,6 +319,25 @@ static void map(rl_ctx *c, unsigned i, uint64_t hi, uint64_t lo0, uint64_t lo1, 
 /** @brief EntryLo of physical page pfn (4 KiB units), valid, with dirty and global as given. */
 static uint64_t lo(uint64_t pfn, bool dirty, bool global) { return pfn << 6 | 3u << 3 | 2u | (dirty ? 4u : 0u) | global; }
 
+TEST(mips_tlb_cache_attribute_selects_each_half_for_fetch_and_data)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    c->cp0_status = 0;
+    uint64_t cached = lo(0x100, true, true);
+    uint64_t uncached = cached & ~8u;
+    map(c, 0, 0x00400000u, uncached, cached, 0);
+    memset(c->icache, 0, sizeof c->icache);
+    memset(c->dcache, 0, sizeof c->dcache);
+    CHECK_EQ(CYCLES(c, rl_mips_icache(c, 0x00400100u)), 0);
+    CHECK_EQ(CYCLES(c, rl_mips_dcache_access(c, 0x00400100u, 1)), 0);
+    CHECK_EQ(CYCLES(c, rl_mips_icache(c, 0x00401100u)), 48);
+    CHECK_EQ(CYCLES(c, rl_mips_dcache_access(c, 0x00401100u, 0)), 40);
+    map(c, 0, 0x00400000u, cached, uncached, 0);
+    CHECK_EQ(CYCLES(c, rl_mips_dcache_access(c, 0x00401100u, 1)), 0);
+    CHECK_EQ(CYCLES(c, rl_mips_dcache_access(c, 0x00400100u, 0)), 40);
+}
+
 TEST(mips_tlb_translates_kuseg_kseg2_and_kseg3)
 {
     rl_ctx *c = boot();
@@ -468,6 +487,36 @@ TEST(mips_tlbr_tlbp_and_tlbwr)
     unsigned r = (unsigned)rl_mips_random(c);
     rl_mips_tlb(c, 2, 1);
     CHECK_EQ(c->tlb[r].entry_hi, 0x00A00000u);
+}
+
+TEST(mips_watch_matches_physical_doubleword_and_direction_before_access)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    c->cp0_status = 0;
+    map(c, 0, 0x00400000u, lo(0x100, true, true), lo(0x101, true, true), 0);
+    c->r[4] = 0x00400107u;
+    c->r[5] = 0x55;
+    test_mem[0x100107] = 0xaa;
+    uint32_t sb = 0x28u << 26 | 4u << 21 | 5u << 16;
+    uint32_t lb = 0x24u << 26 | 4u << 21 | 5u << 16;
+    c->cp0_watch_lo = 0x100101;
+    CHECK_EQ(rl_mips_guard(c, test_mem, 0x1000 + RL_MIPS_EXC_TLBS, K0(0x2000), sb), RL_PENDING);
+    CHECK_EQ(c->cp0_cause >> 2 & 31u, RL_MIPS_EXC_WATCH);
+    CHECK_EQ(c->cp0_epc, K0(0x2000));
+    CHECK_EQ(test_mem[0x100107], 0xaa);
+    c->cp0_status = 0;
+    CHECK_EQ(rl_mips_guard(c, test_mem, 0x1000 + RL_MIPS_EXC_TLBL, K0(0x2000), lb), RL_OK);
+    CHECK_EQ(c->r[5], 0xaa);
+    c->cp0_watch_lo = 0x100102;
+    c->r[4] = K0(0x100107);
+    c->r[5] = 0x33;
+    CHECK_EQ(rl_mips_guard(c, test_mem, 0x1000 + RL_MIPS_EXC_TLBL, K0(0x2000), lb), RL_PENDING);
+    CHECK_EQ(c->r[5], 0x33);
+    c->cp0_status = 0;
+    c->cp0_watch_hi = 1;
+    CHECK_EQ(rl_mips_guard(c, test_mem, 0x1000 + RL_MIPS_EXC_TLBL, K0(0x2000), lb), RL_OK);
+    CHECK_EQ(c->r[5], 0xaa);
 }
 
 TEST(mips_guard_runs_a_tlb_mapped_load_and_store)

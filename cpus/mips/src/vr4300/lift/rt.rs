@@ -253,6 +253,9 @@ impl St {
         let k = b.konst(Width::new(34), 0x3_FFFF_FFFE);
         let ok = b.cmp(CmpOp::Eq, hi, k);
         let bad = b.not(ok);
+        let watch = self.reg(b, "CP0WatchLo");
+        let enabled = b.extract(watch, u32::from(a == Access::LoadData), Width::W1);
+        let bad = b.or(bad, enabled);
         let e = if a == Access::LoadData {
             Exc::TLBL
         } else {

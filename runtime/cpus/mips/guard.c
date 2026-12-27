@@ -151,6 +151,11 @@ static mem_result run_access(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn
         out.vector = rl_mips_xlat_exception(c, x, store, va, pc, in_delay);
         return out;
     }
+    uint64_t watch = (c->cp0_watch_hi & 15u) << 32 | (c->cp0_watch_lo & 0xfffffff8u);
+    if ((c->cp0_watch_lo & (store ? 1u : 2u)) && (pa & ~UINT64_C(7)) == watch) {
+        out.vector = rl_mips_exception(c, RL_MIPS_EXC_WATCH, pc, in_delay, 0);
+        return out;
+    }
     rl_mips_dcache_access(c, va, store);
     uint64_t old = c->r[rt];
     unsigned k4 = (unsigned)(pa & 3u), k8 = (unsigned)(pa & 7u);

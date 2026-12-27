@@ -50,7 +50,7 @@ static bool entry_matches(const rl_mips_tlb_entry *e, uint64_t vaddr, uint64_t a
 }
 
 /* coverage: n64/modes vr4300.tlb.cache-attr */
-static rl_mips_xlat tlb_lookup(const rl_ctx *c, uint64_t vaddr, bool write, uint64_t *paddr)
+static rl_mips_xlat tlb_lookup(const rl_ctx *c, uint64_t vaddr, bool write, uint64_t *paddr, bool *cached)
 {
     uint64_t asid = c->cp0_entry_hi & ASID_MASK;
     for (unsigned i = 0; i < RL_MIPS_TLB_ENTRIES; i++) {
@@ -66,6 +66,7 @@ static rl_mips_xlat tlb_lookup(const rl_ctx *c, uint64_t vaddr, bool write, uint
             /* coverage: n64/modes vr4300.tlb.valid-dirty */
             return RL_MIPS_XLAT_MODIFIED;
         *paddr = (((lo >> 6) & 0xFFFFFFu) << 12) + (vaddr & offset);
+        *cached = ((lo >> 3) & 7u) != 2;
         *paddr &= 0xFFFFFFFFu;
         return RL_MIPS_XLAT_OK;
     }
@@ -106,6 +107,13 @@ static bool xkphys(uint64_t vaddr, uint64_t *paddr)
 /* coverage: n64/modes vr4300.addr.kseg0 */
 rl_mips_xlat rl_mips_translate(const rl_ctx *c, uint64_t vaddr, bool write, uint64_t *paddr)
 {
+    bool cached;
+    return rl_mips_translate_cache(c, vaddr, write, paddr, &cached);
+}
+
+rl_mips_xlat rl_mips_translate_cache(const rl_ctx *c, uint64_t vaddr, bool write, uint64_t *paddr, bool *cached)
+{
+    *cached = false;
     unsigned mode = mode_of(c);
     if (!wide_mode(c)) {
         if ((uint64_t)(int64_t)(int32_t)(uint32_t)vaddr != vaddr)
@@ -115,6 +123,7 @@ rl_mips_xlat rl_mips_translate(const rl_ctx *c, uint64_t vaddr, bool write, uint
         if (mode == 0) {
             if (seg == 4 || seg == 5) {
                 /* coverage: n64/modes vr4300.addr.kseg1 */
+                *cached = seg == 4;
                 *paddr = a & 0x1FFFFFFFu;
                 return RL_MIPS_XLAT_OK;
             }
@@ -123,35 +132,38 @@ rl_mips_xlat rl_mips_translate(const rl_ctx *c, uint64_t vaddr, bool write, uint
                 return RL_MIPS_XLAT_OK;
             }
             /* coverage: n64/modes vr4300.addr.kuseg-ksseg-kseg3 */
-            return tlb_lookup(c, vaddr, write, paddr);
+            return tlb_lookup(c, vaddr, write, paddr, cached);
         }
         if (seg < 4 || (mode == 1 && seg == 6))
-            return tlb_lookup(c, vaddr, write, paddr);
+            return tlb_lookup(c, vaddr, write, paddr, cached);
         return RL_MIPS_XLAT_ADDRESS;
     }
     bool xuseg = vaddr <= UINT64_C(0x000000FFFFFFFFFF);
     bool xsseg = vaddr >= UINT64_C(0x4000000000000000) && vaddr <= UINT64_C(0x400000FFFFFFFFFF);
     bool csseg = vaddr >= UINT64_C(0xFFFFFFFFC0000000) && vaddr <= UINT64_C(0xFFFFFFFFDFFFFFFF);
     if (mode == 2)
-        return xuseg ? tlb_lookup(c, vaddr, write, paddr) : RL_MIPS_XLAT_ADDRESS;
+        return xuseg ? tlb_lookup(c, vaddr, write, paddr, cached) : RL_MIPS_XLAT_ADDRESS;
     if (mode == 1)
-        return (xuseg || xsseg || csseg) ? tlb_lookup(c, vaddr, write, paddr) : RL_MIPS_XLAT_ADDRESS;
+        return (xuseg || xsseg || csseg) ? tlb_lookup(c, vaddr, write, paddr, cached) : RL_MIPS_XLAT_ADDRESS;
     if (xuseg && (c->cp0_status & RL_MIPS_SR_ERL) && vaddr <= 0x7FFFFFFFu) {
         *paddr = vaddr;
         return RL_MIPS_XLAT_OK;
     }
     if (xuseg || xsseg)
-        return tlb_lookup(c, vaddr, write, paddr);
-    if (xkphys(vaddr, paddr))
+        return tlb_lookup(c, vaddr, write, paddr, cached);
+    if (xkphys(vaddr, paddr)) {
+        *cached = ((vaddr >> 59) & 7u) != 2;
         return RL_MIPS_XLAT_OK;
+    }
     if (vaddr >= UINT64_C(0xC000000000000000) && vaddr <= UINT64_C(0xC00000FF7FFFFFFF))
-        return tlb_lookup(c, vaddr, write, paddr);
+        return tlb_lookup(c, vaddr, write, paddr, cached);
     if (vaddr >= UINT64_C(0xFFFFFFFF80000000) && vaddr <= UINT64_C(0xFFFFFFFFBFFFFFFF)) {
+        *cached = !(vaddr & 0x20000000u);
         *paddr = vaddr & 0x1FFFFFFFu;
         return RL_MIPS_XLAT_OK;
     }
     if (vaddr >= UINT64_C(0xFFFFFFFFC0000000))
-        return tlb_lookup(c, vaddr, write, paddr);
+        return tlb_lookup(c, vaddr, write, paddr, cached);
     return RL_MIPS_XLAT_ADDRESS;
 }
 
