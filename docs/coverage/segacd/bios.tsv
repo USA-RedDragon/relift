@@ -1,0 +1,193 @@
+# title: Sega CD / Mega-CD BIOS calls, boot handoff and callback entries
+# source: Sega Mega-CD BIOS Manual, https://segaretro.org/images/archive/4/44/20190509114241%21MCDBios.pdf; Sega-CD Technical Bulletins, https://segaretro.org/images/2/2e/Sega-CD_Technical_Bulletins.pdf; numeric selectors and community entries from Megadev, https://github.com/drojaazu/megadev/tree/7a7246c14b845ad2f1bd3c7d73afb04cf67d83ef
+# scope: documented selectors, fixed jump entries, boot handoffs and callback/vector stubs; community findings are separate from the Sega ABI. Data/target fields with no callable entry, undocumented selectors, and authentication internals are excluded. BIOS calls require behavior tests through lifted ROM code.
+# evidence: tests
+id	name	group
+cdbios.0x0002	MSCSTOP (0x0002): Stop CD audio. [BIOS §3-M p.13; MD lib/sub/bios.def.h:149]	CD-BIOS selectors
+cdbios.0x0003	MSCPAUSEON (0x0003): Pause CD audio. [BIOS §3-M p.16; MD lib/sub/bios.def.h:157]	CD-BIOS selectors
+cdbios.0x0004	MSCPAUSEOFF (0x0004): Continue paused CD audio. [BIOS §3-M p.16; MD lib/sub/bios.def.h:165]	CD-BIOS selectors
+cdbios.0x0005	MSCSCANFF (0x0005): Start forward CD-audio scan. [BIOS §3-M p.17; MD lib/sub/bios.def.h:173]	CD-BIOS selectors
+cdbios.0x0006	MSCSCANFR (0x0006): Start reverse CD-audio scan. [BIOS §3-M p.17; MD lib/sub/bios.def.h:181]	CD-BIOS selectors
+cdbios.0x0007	MSCSCANOFF (0x0007): Exit scan and go back to playback or pause. [BIOS §3-M p.17; MD lib/sub/bios.def.h:189]	CD-BIOS selectors
+cdbios.0x0008	ROMPAUSEON (0x0008): Suspend CD-ROM reading. [BIOS §3-R p.19; MD lib/sub/bios.def.h:197]	CD-BIOS selectors
+cdbios.0x0009	ROMPAUSEOFF (0x0009): Continue suspended CD-ROM reading. [BIOS §3-R p.19; MD lib/sub/bios.def.h:205]	CD-BIOS selectors
+cdbios.0x000a	DRVOPEN (0x000A): Request tray opening. [BIOS §3-D p.12; MD lib/sub/bios.def.h:213]	CD-BIOS selectors
+cdbios.0x0010	DRVINIT (0x0010): Initialize the drive, close the tray and request the disc TOC. [BIOS §3-D p.12; MD lib/sub/bios.def.h:228]	CD-BIOS selectors
+cdbios.0x0011	MSCPLAY (0x0011): Start CD audio at a track number. [BIOS §3-M p.13; MD lib/sub/bios.def.h:252]	CD-BIOS selectors
+cdbios.0x0012	MSCPLAY1 (0x0012): Play one selected track without continuing to the next. [BIOS §3-M p.14; MD lib/sub/bios.def.h:262]	CD-BIOS selectors
+cdbios.0x0013	MSCPLAYR (0x0013): Repeat the selected track. [BIOS §3-M p.14; MD lib/sub/bios.def.h:272]	CD-BIOS selectors
+cdbios.0x0014	MSCPLAYT (0x0014): Start CD audio at a disc time. [BIOS §3-M p.14; MD lib/sub/bios.def.h:283]	CD-BIOS selectors
+cdbios.0x0015	MSCSEEK (0x0015): Seek to a track start and pause. [BIOS §3-M p.15; MD lib/sub/bios.def.h:293]	CD-BIOS selectors
+cdbios.0x0016	MSCSEEKT (0x0016): Seek to a disc time and pause. [BIOS §3-M p.16; MD lib/sub/bios.def.h:304]	CD-BIOS selectors
+cdbios.0x0017	ROMREAD (0x0017): Begin reading at a logical sector. [BIOS §3-R p.18; MD lib/sub/bios.def.h:314]	CD-BIOS selectors
+cdbios.0x0018	ROMSEEK (0x0018): Move to a logical sector and pause. [BIOS §3-R p.19; MD lib/sub/bios.def.h:324]	CD-BIOS selectors
+cdbios.0x0019	MSCSEEK1 (0x0019): Seek to a track start and pause; on resume play only that track. [BIOS §3-M p.15; MD lib/sub/bios.def.h:334]	CD-BIOS selectors
+cdbios.0x0020	ROMREADN (0x0020): Read a specified sector count from a starting sector. [BIOS §3-R p.18; MD lib/sub/bios.def.h:349]	CD-BIOS selectors
+cdbios.0x0021	ROMREADE (0x0021): Read from a starting sector to an ending sector. [BIOS §3-R p.18; MD lib/sub/bios.def.h:365]	CD-BIOS selectors
+cdbios.0x0080	CDBCHK (0x0080): Check pending drive-command acceptance. [BIOS §3-B p.20; MD lib/sub/bios.def.h:376]	CD-BIOS selectors
+cdbios.0x0081	CDBSTAT (0x0081): Return the BIOS drive-status block pointer in A0.l. [BIOS §3-B pp.20–21; MD lib/sub/bios.def.h:390]	CD-BIOS selectors
+cdbios.0x0082	CDBTOCWRITE (0x0082): Supply entries for the BIOS table of contents. [BIOS §3-B p.22; MD lib/sub/bios.def.h:406]	CD-BIOS selectors
+cdbios.0x0083	CDBTOCREAD (0x0083): Retrieve table-of-contents information. [BIOS §3-B p.21; MD lib/sub/bios.def.h:420]	CD-BIOS selectors
+cdbios.0x0084	CDBPAUSE (0x0084): Set how long a pause lasts before standby. [BIOS §3-B p.22; MD lib/sub/bios.def.h:434]	CD-BIOS selectors
+cdbios.0x0085	FDRSET (0x0085): Set CD-audio fader level. [BIOS §3-F p.23; MD lib/sub/bios.def.h:444]	CD-BIOS selectors
+cdbios.0x0086	FDRCHG (0x0086): Ramp the CD-audio fader at a specified rate. [BIOS §3-F p.23; MD lib/sub/bios.def.h:454]	CD-BIOS selectors
+cdbios.0x0087	CDCSTART (0x0087): Enable CDC sector decoding at the current location. [BIOS §3-C p.24; MD lib/sub/bios.def.h:467]	CD-BIOS selectors
+cdbios.0x0089	CDCSTOP (0x0089): Halt CDC sector decoding. [BIOS §3-C p.24; MD lib/sub/bios.def.h:484]	CD-BIOS selectors
+cdbios.0x008a	CDCSTAT (0x008A): Poll for a prepared CDC sector. [BIOS §3-C p.24; MD lib/sub/bios.def.h:495]	CD-BIOS selectors
+cdbios.0x008b	CDCREAD (0x008B): Prepare one sector transfer using the selected CDC destination. [BIOS §3-C p.24; MD lib/sub/bios.def.h:513]	CD-BIOS selectors
+cdbios.0x008c	CDCTRN (0x008C): Transfer one sector to Sub-CPU memory. [BIOS §3-C p.25; MD lib/sub/bios.def.h:530]	CD-BIOS selectors
+cdbios.0x008d	CDCACK (0x008D): Acknowledge completion and release the current sector. [BIOS §3-C p.25; MD lib/sub/bios.def.h:539]	CD-BIOS selectors
+cdbios.0x008e	SCDINIT (0x008E): Initialize subcode acquisition. [BIOS §3-S p.26; MD lib/sub/bios.def.h:548]	CD-BIOS selectors
+cdbios.0x008f	SCDSTART (0x008F): Enable subcode acquisition. [BIOS §3-S p.26; MD lib/sub/bios.def.h:564]	CD-BIOS selectors
+cdbios.0x0090	SCDSTOP (0x0090): Disable subcode acquisition. [BIOS §3-S p.26; MD lib/sub/bios.def.h:572]	CD-BIOS selectors
+cdbios.0x0091	SCDSTAT (0x0091): Query subcode status. [BIOS §3-S p.27; MD lib/sub/bios.def.h:584]	CD-BIOS selectors
+cdbios.0x0092	SCDREAD (0x0092): Fetch R–W subcode channels. [BIOS §3-S p.27; MD lib/sub/bios.def.h:598]	CD-BIOS selectors
+cdbios.0x0093	SCDPQ (0x0093): Fetch P/Q subcode channels. [BIOS §3-S p.28; MD lib/sub/bios.def.h:612]	CD-BIOS selectors
+cdbios.0x0094	SCDPQL (0x0094): Fetch the last P/Q result. [BIOS §3-S p.28; MD lib/sub/bios.def.h:626]	CD-BIOS selectors
+cdbios.0x0095	LEDSET (0x0095): Override the drive indicator mode or give control back to the system. [BIOS §3-L p.29; MD lib/sub/bios.def.h:650]	CD-BIOS selectors
+buram.0x0000	BRMINIT (0x0000): Detect and initialize backup RAM for subsequent file calls; preserve the scratch area across calls. [BIOS §7-1 p.38; MD lib/sub/bram.def.h:35]	Backup RAM selectors
+buram.0x0001	BRMSTAT (0x0001): Report free blocks and the directory file count. [BIOS §7-1 p.39; MD lib/sub/bram.def.h:47]	Backup RAM selectors
+buram.0x0002	BRMSERCH (0x0002): Look up a file and return its size and mode. [BIOS §7-1 p.39; MD lib/sub/bram.def.h:66]	Backup RAM selectors
+buram.0x0003	BRMREAD (0x0003): Read a named save into the caller's buffer. [BIOS §7-1 p.40; MD lib/sub/bram.def.h:86]	Backup RAM selectors
+buram.0x0004	BRMWRITE (0x0004): Write a named save; the bulletin adds D1.l=0 to the documented inputs. [BIOS §7-1 p.40; TB #1 §2 PDF p.16; MD lib/sub/bram.def.h:114]	Backup RAM selectors
+buram.0x0005	BRMDEL (0x0005): Remove a named save. [BIOS §7-1 p.41; MD lib/sub/bram.def.h:125]	Backup RAM selectors
+buram.0x0006	BRMFORMAT (0x0006): Initialize the volume directory and format backup RAM. [BIOS §7-1 p.41; MD lib/sub/bram.def.h:137]	Backup RAM selectors
+buram.0x0007	BRMDIR (0x0007): Enumerate matching saves into a paged output buffer. [BIOS §7-1 p.42; MD lib/sub/bram.def.h:165]	Backup RAM selectors
+buram.0x0008	BRMVERIFY (0x0008): Compare backup RAM file data against the supplied buffer. [BIOS §7-1 p.43; MD lib/sub/bram.def.h:187]	Backup RAM selectors
+cdboot.0x0000	CBTINIT (0x0000): Reset the state of the disc-boot process. [BIOS §6-1 p.36; MD lib/sub/cdboot.def.h:22]	Disc boot selectors
+cdboot.0x0001	CBTINT (0x0001): Service the boot process periodically; the reference specifies 16.6 ms. [BIOS §6-1 p.36; MD lib/sub/cdboot.def.h:31]	Disc boot selectors
+cdboot.0x0002	CBTOPENDISC (0x0002): Submit a tray-open request. [BIOS §6-1 p.36; MD lib/sub/cdboot.def.h:46]	Disc boot selectors
+cdboot.0x0003	CBTOPENSTAT (0x0003): Poll completion of the tray-open request. [BIOS §6-1 p.37; MD lib/sub/cdboot.def.h:57]	Disc boot selectors
+cdboot.0x0004	CBTCHKDISC (0x0004): Submit a disc-type check; A0 points to scratch space. [BIOS §6-1 p.37; MD lib/sub/cdboot.def.h:71]	Disc boot selectors
+cdboot.0x0005	CBTCHKSTAT (0x0005): Poll the disc check and return the disc type when ready. [BIOS §6-1 p.37; MD lib/sub/cdboot.def.h:93]	Disc boot selectors
+sub-jump.setjmptbl	SETJMPTBL (0x005F0A): Populate the jump table from a user header; community register identification A0=table, A1=header. [BIOS §4-3 pp.31–32 describes the header, not this fixed entry; MD lib/sub/bios.def.h:68–92]	Sub CPU jump entries
+sub-jump.waitvsync	WAITVSYNC (0x005F10): Named wait entry in the public header; full contract unverified. [MD lib/sub/bios.def.h:94–97]	Sub CPU jump entries
+sub-jump.buram	_buram (0x005F16): Backup-RAM dispatcher. [BIOS §5-2 p.33; §7-1 pp.38–43; MD lib/sub/bram.def.h:15]	Sub CPU jump entries
+sub-jump.cdboot	_cdboot (0x005F1C): Boot dispatcher. [BIOS §6-1 pp.36–37; MD lib/sub/cdboot.def.h:15]	Sub CPU jump entries
+sub-jump.cdbios	_cdbios (0x005F22): Disc, audio, decoder, fader, subcode and LED dispatcher. [BIOS §5-2 p.33; §3 pp.11–29; MD lib/sub/bios.def.h:127]	Sub CPU jump entries
+sub-callback.usercall0	_usercall0 (0x005F28): Initialization hook, before level 2 processing is enabled. [BIOS §4-3 pp.31–32; §5-3 p.34; TB #3 §5 p.18 (PDF p.42); MD lib/sub/bios.def.h:102; docs/boot.md:17–26]	Sub CPU callbacks
+sub-callback.usercall1	_usercall1 (0x005F2E): Main hook receives _usermode in D0.w; after it returns, dispatch resumes after level 2 processing. [BIOS §4-3 pp.31–32; §5-3 p.34; TB #3 §5 p.18 (PDF p.42); MD lib/sub/bios.def.h:108; docs/boot.md:17–26]	Sub CPU callbacks
+sub-callback.usercall2	_usercall2 (0x005F34): Level 2 hook, entered after the system's own level 2 work. [BIOS §4-3 pp.31–32; §5-3 p.34; TB #3 §5 p.18 (PDF p.42); MD lib/sub/bios.def.h:114; docs/boot.md:17–26]	Sub CPU callbacks
+sub-callback.usercall3	_usercall3 (0x005F3A): Reserved for the application; the system does not call it automatically. [BIOS §4-3 pp.31–32; §5-3 p.34; TB #3 §5 p.18 (PDF p.42); MD lib/sub/bios.def.h:120; docs/boot.md:17–26]	Sub CPU callbacks
+sub-vector.exvec-addrerr	EXVEC_ADDRERR (0x005F40): Address-error stub. [BIOS §5-4 p.35 describes exception redirection generally; MD lib/sub/memmap.def.h:64]	Sub CPU vector stubs
+sub-vector.exvec-illegal	EXVEC_ILLEGAL (0x005F46): Illegal-instruction stub. [MD lib/sub/memmap.def.h:65]	Sub CPU vector stubs
+sub-vector.exvec-zerodiv	EXVEC_ZERODIV (0x005F4C): Divide-by-zero stub. [MD lib/sub/memmap.def.h:66]	Sub CPU vector stubs
+sub-vector.exvec-chk	EXVEC_CHK (0x005F52): CHK exception stub. [MD lib/sub/memmap.def.h:67]	Sub CPU vector stubs
+sub-vector.exvec-trapv	EXVEC_TRAPV (0x005F58): TRAPV exception stub. [MD lib/sub/memmap.def.h:68]	Sub CPU vector stubs
+sub-vector.exvec-priverr	EXVEC_PRIVERR (0x005F5E): Privilege-violation stub. [MD lib/sub/memmap.def.h:69]	Sub CPU vector stubs
+sub-vector.exvec-trace	EXVEC_TRACE (0x005F64): Trace exception stub. [MD lib/sub/memmap.def.h:70]	Sub CPU vector stubs
+sub-vector.exvec-line1010	EXVEC_LINE1010 (0x005F6A): Line A exception stub. [MD lib/sub/memmap.def.h:71]	Sub CPU vector stubs
+sub-vector.exvec-line1111	EXVEC_LINE1111 (0x005F70): Line F exception stub. [MD lib/sub/memmap.def.h:72]	Sub CPU vector stubs
+sub-vector.exvec-level1	EXVEC_LEVEL1 (0x005F76): Graphics-operation interrupt stub. [MD lib/sub/memmap.def.h:73]	Sub CPU vector stubs
+sub-vector.level2	_level2 (0x005F7C): System-owned level 2 stub; the application hook is _usercall2 instead. [BIOS §5-3–5-4 pp.34–35; MD lib/sub/memmap.def.h:74]	Sub CPU vector stubs
+sub-vector.level3	_level3 (0x005F82): Application-replaceable timer interrupt stub. [BIOS §5-3 p.34; MD lib/sub/memmap.def.h:75]	Sub CPU vector stubs
+sub-vector.level4	_level4 (0x005F88): System-owned drive interrupt stub. [BIOS §2-1 p.5; §5-4 p.35; MD lib/sub/memmap.def.h:76]	Sub CPU vector stubs
+sub-vector.level5	_level5 (0x005F8E): System-owned CDC interrupt stub. [BIOS §2-1 p.5; §5-4 p.35; MD lib/sub/memmap.def.h:77]	Sub CPU vector stubs
+sub-vector.level6	_level6 (0x005F94): System-owned subcode interrupt stub. [BIOS §2-1 p.5; §5-4 p.35; MD lib/sub/memmap.def.h:78]	Sub CPU vector stubs
+sub-vector.exvec-level7	EXVEC_LEVEL7 (0x005F9A): Level 7 interrupt stub; no device usage established here. [MD lib/sub/memmap.def.h:79]	Sub CPU vector stubs
+sub-vector.exvec-trap0	EXVEC_TRAP0 (0x005FA0): Sixteen TRAP stubs at a six-byte stride, in vector order. [MD lib/sub/memmap.def.h:80–95]	Sub CPU vector stubs
+sub-vector.exvec-trap1	EXVEC_TRAP1 (0x005FA6): Sixteen TRAP stubs at a six-byte stride, in vector order. [MD lib/sub/memmap.def.h:80–95]	Sub CPU vector stubs
+sub-vector.exvec-trap2	EXVEC_TRAP2 (0x005FAC): Sixteen TRAP stubs at a six-byte stride, in vector order. [MD lib/sub/memmap.def.h:80–95]	Sub CPU vector stubs
+sub-vector.exvec-trap3	EXVEC_TRAP3 (0x005FB2): Sixteen TRAP stubs at a six-byte stride, in vector order. [MD lib/sub/memmap.def.h:80–95]	Sub CPU vector stubs
+sub-vector.exvec-trap4	EXVEC_TRAP4 (0x005FB8): Sixteen TRAP stubs at a six-byte stride, in vector order. [MD lib/sub/memmap.def.h:80–95]	Sub CPU vector stubs
+sub-vector.exvec-trap5	EXVEC_TRAP5 (0x005FBE): Sixteen TRAP stubs at a six-byte stride, in vector order. [MD lib/sub/memmap.def.h:80–95]	Sub CPU vector stubs
+sub-vector.exvec-trap6	EXVEC_TRAP6 (0x005FC4): Sixteen TRAP stubs at a six-byte stride, in vector order. [MD lib/sub/memmap.def.h:80–95]	Sub CPU vector stubs
+sub-vector.exvec-trap7	EXVEC_TRAP7 (0x005FCA): Sixteen TRAP stubs at a six-byte stride, in vector order. [MD lib/sub/memmap.def.h:80–95]	Sub CPU vector stubs
+sub-vector.exvec-trap8	EXVEC_TRAP8 (0x005FD0): Sixteen TRAP stubs at a six-byte stride, in vector order. [MD lib/sub/memmap.def.h:80–95]	Sub CPU vector stubs
+sub-vector.exvec-trap9	EXVEC_TRAP9 (0x005FD6): Sixteen TRAP stubs at a six-byte stride, in vector order. [MD lib/sub/memmap.def.h:80–95]	Sub CPU vector stubs
+sub-vector.exvec-trapa	EXVEC_TRAPA (0x005FDC): Sixteen TRAP stubs at a six-byte stride, in vector order. [MD lib/sub/memmap.def.h:80–95]	Sub CPU vector stubs
+sub-vector.exvec-trapb	EXVEC_TRAPB (0x005FE2): Sixteen TRAP stubs at a six-byte stride, in vector order. [MD lib/sub/memmap.def.h:80–95]	Sub CPU vector stubs
+sub-vector.exvec-trapc	EXVEC_TRAPC (0x005FE8): Sixteen TRAP stubs at a six-byte stride, in vector order. [MD lib/sub/memmap.def.h:80–95]	Sub CPU vector stubs
+sub-vector.exvec-trapd	EXVEC_TRAPD (0x005FEE): Sixteen TRAP stubs at a six-byte stride, in vector order. [MD lib/sub/memmap.def.h:80–95]	Sub CPU vector stubs
+sub-vector.exvec-trape	EXVEC_TRAPE (0x005FF4): Sixteen TRAP stubs at a six-byte stride, in vector order. [MD lib/sub/memmap.def.h:80–95]	Sub CPU vector stubs
+sub-vector.exvec-trapf	EXVEC_TRAPF (0x005FFA): Sixteen TRAP stubs at a six-byte stride, in vector order. [MD lib/sub/memmap.def.h:80–95]	Sub CPU vector stubs
+boot-handoff.mode-1	Mode 1: Cartridge Main program transfers the CD system and Sub application, then releases the Sub CPU from reset. [BIOS §4-1 p.30]	Boot handoff
+boot-handoff.mode-2-ip	Mode 2 IP (0xFF0000): Disc boot loads the initial Main program into work RAM. The bulletin describes the Main-side periodic INT2 request needed during SP load. [BIOS §4-2–4-3 pp.30–31; TB #3 §§3,6 pp.15,18 (PDF pp.39,42); MD docs/boot.md:1–3]	Boot handoff
+boot-handoff.mode-2-sp	Mode 2 SP (0x006000): Disc boot loads the Sub application header in PRG RAM. The header points to the callback-relative offsets and specifies module and work sizes. [BIOS §1-4 p.4; §4-2–4-3 pp.30–32; TB #3 §3 pp.16–17 (PDF pp.40–41); MD docs/boot.md:1–3,17–26]	Boot handoff
+main-system.mburam	_mburam: External backup-RAM cartridge entry on Main CPU; same setup and selectors as internal backup RAM per bulletin. The community BRAM_CART vector is listed separately; alias/address semantics are not verified. [TB #1 §2 PDF p.16]	Main CPU system entries
+main-system.cdpl-jmp	_CDPL_JMP: Transfer control to the built-in CD control screen; bulletin points to MAINENT.I for the address. [TB #2 §1(2) p.2 (PDF p.20); #3 §10 p.9 (PDF p.33)]	Main CPU system entries
+main-system.cdpl-reset	_CDPL_RESET: Destination to install in the Main reset stub when reset should return to the built-in control screen. [TB #2 §1(2) p.2 (PDF p.20); #3 §10 p.9 (PDF p.33)]	Main CPU system entries
+main-vector.reset	_reset (0xFFFD00): RAM reset stub; bulletin places its target field at label+2, as for other Main jump stubs. [TB #3 §3 p.15 (PDF p.39)]	Main CPU vector stubs
+main-vector.mlevel6	_mlevel6 (0xFFFD06): RAM stub for Main vertical blank interrupt. [TB #3 §3 p.15 (PDF p.39); MD lib/main/bios.def.h:1220–1233]	Main CPU vector stubs
+main-vector.mlevel4	_mlevel4 (0xFFFD0C): RAM stub for Main horizontal blank interrupt. [TB #3 §3 p.15 (PDF p.39); MD lib/main/bios.def.h:494–499]	Main CPU vector stubs
+main-vector.mlevel2	_mlevel2 (0xFFFD12): RAM stub for the Main external interrupt. [TB #3 §3 p.15 (PDF p.39)]	Main CPU vector stubs
+main-vector.mtrap00	_mtrap00 (0xFFFD18): Sixteen TRAP stubs at a six-byte stride, in vector order. The cited community addresses are the target fields, two bytes after the stub starts. [TB #3 §3 pp.15–16 (PDF pp.39–40); MD lib/main/memmap.def.h:75–90]	Main CPU vector stubs
+main-vector.mtrap01	_mtrap01 (0xFFFD1E): Sixteen TRAP stubs at a six-byte stride, in vector order. The cited community addresses are the target fields, two bytes after the stub starts. [TB #3 §3 pp.15–16 (PDF pp.39–40); MD lib/main/memmap.def.h:75–90]	Main CPU vector stubs
+main-vector.mtrap02	_mtrap02 (0xFFFD24): Sixteen TRAP stubs at a six-byte stride, in vector order. The cited community addresses are the target fields, two bytes after the stub starts. [TB #3 §3 pp.15–16 (PDF pp.39–40); MD lib/main/memmap.def.h:75–90]	Main CPU vector stubs
+main-vector.mtrap03	_mtrap03 (0xFFFD2A): Sixteen TRAP stubs at a six-byte stride, in vector order. The cited community addresses are the target fields, two bytes after the stub starts. [TB #3 §3 pp.15–16 (PDF pp.39–40); MD lib/main/memmap.def.h:75–90]	Main CPU vector stubs
+main-vector.mtrap04	_mtrap04 (0xFFFD30): Sixteen TRAP stubs at a six-byte stride, in vector order. The cited community addresses are the target fields, two bytes after the stub starts. [TB #3 §3 pp.15–16 (PDF pp.39–40); MD lib/main/memmap.def.h:75–90]	Main CPU vector stubs
+main-vector.mtrap05	_mtrap05 (0xFFFD36): Sixteen TRAP stubs at a six-byte stride, in vector order. The cited community addresses are the target fields, two bytes after the stub starts. [TB #3 §3 pp.15–16 (PDF pp.39–40); MD lib/main/memmap.def.h:75–90]	Main CPU vector stubs
+main-vector.mtrap06	_mtrap06 (0xFFFD3C): Sixteen TRAP stubs at a six-byte stride, in vector order. The cited community addresses are the target fields, two bytes after the stub starts. [TB #3 §3 pp.15–16 (PDF pp.39–40); MD lib/main/memmap.def.h:75–90]	Main CPU vector stubs
+main-vector.mtrap07	_mtrap07 (0xFFFD42): Sixteen TRAP stubs at a six-byte stride, in vector order. The cited community addresses are the target fields, two bytes after the stub starts. [TB #3 §3 pp.15–16 (PDF pp.39–40); MD lib/main/memmap.def.h:75–90]	Main CPU vector stubs
+main-vector.mtrap08	_mtrap08 (0xFFFD48): Sixteen TRAP stubs at a six-byte stride, in vector order. The cited community addresses are the target fields, two bytes after the stub starts. [TB #3 §3 pp.15–16 (PDF pp.39–40); MD lib/main/memmap.def.h:75–90]	Main CPU vector stubs
+main-vector.mtrap09	_mtrap09 (0xFFFD4E): Sixteen TRAP stubs at a six-byte stride, in vector order. The cited community addresses are the target fields, two bytes after the stub starts. [TB #3 §3 pp.15–16 (PDF pp.39–40); MD lib/main/memmap.def.h:75–90]	Main CPU vector stubs
+main-vector.mtrap10	_mtrap10 (0xFFFD54): Sixteen TRAP stubs at a six-byte stride, in vector order. The cited community addresses are the target fields, two bytes after the stub starts. [TB #3 §3 pp.15–16 (PDF pp.39–40); MD lib/main/memmap.def.h:75–90]	Main CPU vector stubs
+main-vector.mtrap11	_mtrap11 (0xFFFD5A): Sixteen TRAP stubs at a six-byte stride, in vector order. The cited community addresses are the target fields, two bytes after the stub starts. [TB #3 §3 pp.15–16 (PDF pp.39–40); MD lib/main/memmap.def.h:75–90]	Main CPU vector stubs
+main-vector.mtrap12	_mtrap12 (0xFFFD60): Sixteen TRAP stubs at a six-byte stride, in vector order. The cited community addresses are the target fields, two bytes after the stub starts. [TB #3 §3 pp.15–16 (PDF pp.39–40); MD lib/main/memmap.def.h:75–90]	Main CPU vector stubs
+main-vector.mtrap13	_mtrap13 (0xFFFD66): Sixteen TRAP stubs at a six-byte stride, in vector order. The cited community addresses are the target fields, two bytes after the stub starts. [TB #3 §3 pp.15–16 (PDF pp.39–40); MD lib/main/memmap.def.h:75–90]	Main CPU vector stubs
+main-vector.mtrap14	_mtrap14 (0xFFFD6C): Sixteen TRAP stubs at a six-byte stride, in vector order. The cited community addresses are the target fields, two bytes after the stub starts. [TB #3 §3 pp.15–16 (PDF pp.39–40); MD lib/main/memmap.def.h:75–90]	Main CPU vector stubs
+main-vector.mtrap15	_mtrap15 (0xFFFD72): Sixteen TRAP stubs at a six-byte stride, in vector order. The cited community addresses are the target fields, two bytes after the stub starts. [TB #3 §3 pp.15–16 (PDF pp.39–40); MD lib/main/memmap.def.h:75–90]	Main CPU vector stubs
+main-community.bios-entry	BIOS_ENTRY (0x000280 / 0x400280): Boot ROM library entry; precise callable contract not established here. Slash separates disc/cartridge mappings. [TB #3 §3 p.15 (PDF p.39) mentions ROM utilities but does not give addresses.; MD docs/main_bios.md:373–375; lib/main/bios.def.h:446–454]	Main CPU boot entries
+main-community.bios-reset	BIOS_RESET (0x000284 / 0x400284): Main Boot ROM reset entry; clobber contract not documented. Not equated here with _CDPL_RESET. [MD docs/main_bios.md:377; lib/main/bios.def.h:456–464; lib/main/bios.h:431–444]	Main CPU boot entries
+main-community.bios-init	BIOS_INIT (0x000288 / 0x400288): Initialize Main system state and start preparing the Sub side. [MD docs/main_bios.md:379; lib/main/bios.def.h:466–473; lib/main/bios.h:454–463]	Main CPU boot entries
+main-community.bios-init-sp	BIOS_INIT_SP (0x00028C / 0x40028C): Initialize the Main system after setting the stack pointer; SP here is stack pointer, not Sub Program. [MD docs/main_bios.md:381; lib/main/bios.def.h:475–482; lib/main/bios.h:473–481]	Main CPU boot entries
+main-community.bios-vblank-handler	BIOS_VBLANK_HANDLER (0x000290 / 0x400290): Built-in vertical blank handler; can dispatch the user hook. [MD docs/main_bios.md:388–394; lib/main/bios.def.h:484–492]	Main CPU boot entries
+main-community.bios-set-hblank	BIOS_SET_HBLANK (0x000294 / 0x400294): Install a horizontal blank target supplied in A1.l. [MD docs/main_bios.md:410; lib/main/bios.def.h:494–512]	Main CPU boot entries
+main-community.bios-vblank-wait	BIOS_VBLANK_WAIT (0x000304 / 0x400304): Wait on the built-in vertical blank flag mechanism. [MD docs/main_bios.md:402–404; lib/main/bios.def.h:923–932]	Main CPU boot entries
+main-community.bios-vblank-wait-default	BIOS_VBLANK_WAIT_DEFAULT (0x000308 / 0x400308): Wait with the built-in default vertical blank flags. [MD docs/main_bios.md:406–408; lib/main/bios.def.h:933–942]	Main CPU boot entries
+main-community.bios-set-hblank-work-ram	BIOS_SET_HBLANK_WORK_RAM (0x000314 / 0x400314): Alternative horizontal blank target installer for work RAM. [MD docs/main_bios.md:412; lib/main/bios.def.h:980–992]	Main CPU boot entries
+main-community.bios-disable-hblank	BIOS_DISABLE_HBLANK (0x000318 / 0x400318): Disable horizontal blank handling through the built-in routine. [MD docs/main_bios.md:414; lib/main/bios.def.h:994–1001]	Main CPU boot entries
+main-community.bios-trigger-ifl2	BIOS_TRIGGER_IFL2 (0x000360 / 0x400360): Request Sub-CPU interrupt level 2. [TB #3 §6 p.18 (PDF p.42) documents periodic INT2 at handoff, not this entry.; MD docs/main_bios.md:416; lib/main/bios.def.h:1194–1204]	Main CPU boot entries
+main-community.bios-sega-logo	BIOS_SEGA_LOGO (0x000364 / 0x400364): Named startup-display routine; no implementation or security behavior recorded. [MD docs/main_bios.md:383; lib/main/bios.def.h:1206–1218]	Main CPU boot entries
+main-community.bios-set-vblank	BIOS_SET_VBLANK (0x000368 / 0x400368): Install a vertical blank handler target from A1.l. [MD docs/main_bios.md:396–400; lib/main/bios.def.h:1220–1234]	Main CPU boot entries
+main-callback.bios-vblank-user	BIOS_VBLANK_USER (0xFFFDAA): RAM location for the user target used by the built-in vertical blank handler when the user-call flag is set. [MD docs/main_bios.md:388–394; lib/main/bios.def.h:88–93,291–313]	Main CPU callbacks
+cdbios.0x0096	CDCSETMODE (0x0096): Community-documented decoder read-mode selector; firmware revision availability unverified. [Not in BIOS §2-2 or §3-C; MD lib/sub/bios.def.h:661–686]	Community CD-BIOS selectors
+main-utility.bios-read-joypad	BIOS_READ_JOYPAD (0x000298 / 0x400298): Sample controller input. [MD docs/main_bios.md:420; lib/main/bios.def.h:513–529]	Community Main CPU utilities
+main-utility.bios-detect-controller	BIOS_DETECT_CONTROLLER (0x00029C / 0x40029C): Identify the controller type. [MD docs/main_bios.md:424; lib/main/bios.def.h:531–542]	Community Main CPU utilities
+main-utility.bios-clear-vram	BIOS_CLEAR_VRAM (0x0002A0 / 0x4002A0): Clear VRAM and VSRAM. [MD docs/main_bios.md:460–463; lib/main/bios.def.h:562–571]	Community Main CPU utilities
+main-utility.bios-clear-tables	BIOS_CLEAR_TABLES (0x0002A4 / 0x4002A4): Clear tilemaps and terminate the displayed sprite list. [MD docs/main_bios.md:465–468; lib/main/bios.def.h:573–582]	Community Main CPU utilities
+main-utility.bios-clear-vsram	BIOS_CLEAR_VSRAM (0x0002A8 / 0x4002A8): Clear vertical-scroll RAM. [MD docs/main_bios.md:470–471; lib/main/bios.def.h:584–593]	Community Main CPU utilities
+main-utility.bios-load-default-vdp-regs	BIOS_LOAD_DEFAULT_VDP_REGS (0x0002AC / 0x4002AC): Load default VDP settings and synchronize the software cache. [MD docs/main_bios.md:473–476; lib/main/bios.def.h:594–639]	Community Main CPU utilities
+main-utility.bios-load-vdp-regs	BIOS_LOAD_VDP_REGS (0x0002B0 / 0x4002B0): Apply caller-supplied VDP register values. [MD docs/main_bios.md:530–539; lib/main/bios.def.h:641–651]	Community Main CPU utilities
+main-utility.bios-vdp-fill	BIOS_VDP_FILL (0x0002B4 / 0x4002B4): Fill a VRAM range with a word using VDP writes. [MD docs/main_bios.md:541–543; lib/main/bios.def.h:653–665]	Community Main CPU utilities
+main-utility.bios-vdp-fill-clear	BIOS_VDP_FILL_CLEAR (0x0002B8 / 0x4002B8): Zero a VRAM range using VDP writes. [MD docs/main_bios.md:545–547; lib/main/bios.def.h:667–679]	Community Main CPU utilities
+main-utility.bios-dma-fill-clear	BIOS_DMA_FILL_CLEAR (0x0002BC / 0x4002BC): Zero a VRAM range using DMA. [MD docs/main_bios.md:430–433; lib/main/bios.def.h:681–693]	Community Main CPU utilities
+main-utility.bios-dma-fill	BIOS_DMA_FILL (0x0002C0 / 0x4002C0): Fill a VRAM range with the requested value using DMA. [MD docs/main_bios.md:435–438; lib/main/bios.def.h:695–708]	Community Main CPU utilities
+main-utility.bios-load-map	BIOS_LOAD_MAP (0x0002C4 / 0x4002C4): Copy a tilemap into VRAM. [MD docs/main_bios.md:549–553; lib/main/bios.def.h:710–725]	Community Main CPU utilities
+main-utility.bios-load-map-template	BIOS_LOAD_MAP_TEMPLATE (0x0002C8 / 0x4002C8): Copy a tilemap into VRAM with a template applied to each entry. [MD docs/main_bios.md:555–559; lib/main/bios.def.h:727–748]	Community Main CPU utilities
+main-utility.bios-plane-fill	BIOS_PLANE_FILL (0x0002CC / 0x4002CC): Fill a rectangular tilemap region with one entry. [MD docs/main_bios.md:561–565; lib/main/bios.def.h:750–759]	Community Main CPU utilities
+main-utility.bios-dma-xfer	BIOS_DMA_XFER (0x0002D0 / 0x4002D0): Transfer data to VRAM with DMA. [MD docs/main_bios.md:440–443; lib/main/bios.def.h:761–770]	Community Main CPU utilities
+main-utility.bios-dma-xfer-word-ram	BIOS_DMA_XFER_WORD_RAM (0x0002D4 / 0x4002D4): Transfer data from Word RAM to VRAM with DMA. [MD docs/main_bios.md:445–448; lib/main/bios.def.h:772–781]	Community Main CPU utilities
+main-utility.bios-vdp-disp-enable	BIOS_VDP_DISP_ENABLE (0x0002D8 / 0x4002D8): Turn VDP display output on. [MD docs/main_bios.md:567–571; lib/main/bios.def.h:783–794]	Community Main CPU utilities
+main-utility.bios-vdp-disp-disable	BIOS_VDP_DISP_DISABLE (0x0002DC / 0x4002DC): Turn VDP display output off. [MD docs/main_bios.md:573–577; lib/main/bios.def.h:796–807]	Community Main CPU utilities
+main-utility.bios-load-pal	BIOS_LOAD_PAL (0x0002E0 / 0x4002E0): Load color entries into the software palette buffer. [MD docs/main_bios.md:579–583; lib/main/bios.def.h:809–817]	Community Main CPU utilities
+main-utility.bios-load-pal-update	BIOS_LOAD_PAL_UPDATE (0x0002E4 / 0x4002E4): Load colors into the palette buffer and request its upload. [MD docs/main_bios.md:585–589; lib/main/bios.def.h:819–827]	Community Main CPU utilities
+main-utility.bios-copy-pal	BIOS_COPY_PAL (0x0002E8 / 0x4002E8): Upload the software palette buffer into CRAM. [MD docs/main_bios.md:591–595; lib/main/bios.def.h:829–837]	Community Main CPU utilities
+main-utility.bios-gfx-decomp	BIOS_GFX_DECOMP (0x0002EC / 0x4002EC): Decompress graphics to VRAM. [MD docs/main_bios.md:673; lib/main/bios.def.h:839–852]	Community Main CPU utilities
+main-utility.bios-gfx-decomp-ram	BIOS_GFX_DECOMP_RAM (0x0002F0 / 0x4002F0): Decompress graphics into RAM. [MD docs/main_bios.md:675; lib/main/bios.def.h:854–866]	Community Main CPU utilities
+main-utility.bios-process-entities	BIOS_PROCESS_ENTITIES (0x0002F4 / 0x4002F4): Update an array of sprite entities. [MD docs/main_bios.md:597–599; lib/main/bios.def.h:868–876]	Community Main CPU utilities
+main-utility.bios-clear-ram	BIOS_CLEAR_RAM (0x0002F8 / 0x4002F8): Zero a RAM range in longword steps. [MD docs/main_bios.md:761–763; lib/main/bios.def.h:878–886]	Community Main CPU utilities
+main-utility.bios-disp-sprobj	BIOS_DISP_SPROBJ (0x000300 / 0x400300): Add an entity's graphics to the sprite list. [MD docs/main_bios.md:601–603; lib/main/bios.def.h:910–922]	Community Main CPU utilities
+main-utility.bios-copy-sprlist	BIOS_COPY_SPRLIST (0x00030C / 0x40030C): Upload the cached sprite list into VRAM. [MD docs/main_bios.md:605–609; lib/main/bios.def.h:944–952]	Community Main CPU utilities
+main-utility.bios-print	BIOS_PRINT (0x00031C / 0x40031C): Draw an ASCII string at a VDP position. [MD docs/main_bios.md:777–781; lib/main/bios.def.h:1002–1011]	Community Main CPU utilities
+main-utility.bios-load-1bpp-tiles	BIOS_LOAD_1BPP_TILES (0x000320 / 0x400320): Convert monochrome tiles to 4-bit VDP tiles and upload them. [MD docs/main_bios.md:611–627; lib/main/bios.def.h:1013–1034]	Community Main CPU utilities
+main-utility.bios-load-font	BIOS_LOAD_FONT (0x000324 / 0x400324): Upload the Boot ROM font with caller-supplied settings. [MD docs/main_bios.md:765–769; lib/main/bios.def.h:1036–1053]	Community Main CPU utilities
+main-utility.bios-load-font-defaults	BIOS_LOAD_FONT_DEFAULTS (0x000328 / 0x400328): Upload the Boot ROM font with built-in settings. [MD docs/main_bios.md:771–775; lib/main/bios.def.h:1055–1063]	Community Main CPU utilities
+main-utility.bios-input-repeat-delay	BIOS_INPUT_REPEAT_DELAY (0x00032C / 0x40032C): Apply repeat-delay handling to controller input. [MD docs/main_bios.md:422; lib/main/bios.def.h:1065–1073]	Community Main CPU utilities
+main-utility.bios-map-decomp	BIOS_MAP_DECOMP (0x000330 / 0x400330): Decompress tilemap data. [MD docs/main_bios.md:677; lib/main/bios.def.h:1075–1087]	Community Main CPU utilities
+main-utility.bios-load-stamp-map	BIOS_LOAD_STAMP_MAP (0x000334 / 0x400334): Copy a tilemap with vertically ordered tile data. [MD docs/main_bios.md:630–634; lib/main/bios.def.h:1089–1104]	Community Main CPU utilities
+main-utility.bios-prng-mod	BIOS_PRNG_MOD (0x000338 / 0x400338): Obtain a pseudorandom value in a bounded range. [MD docs/main_bios.md:755–759; lib/main/bios.def.h:1106–1114]	Community Main CPU utilities
+main-utility.bios-prng	BIOS_PRNG (0x00033C / 0x40033C): Advance the software pseudorandom state. [MD docs/main_bios.md:749–753; lib/main/bios.def.h:1116–1124]	Community Main CPU utilities
+main-utility.bios-clear-comm	BIOS_CLEAR_COMM (0x000340 / 0x400340): Clear the communication command/flag state and its cache. [MD docs/main_bios.md:684–686; lib/main/bios.def.h:1126–1134]	Community Main CPU utilities
+main-utility.bios-comm-sync	BIOS_COMM_SYNC (0x000344 / 0x400344): Raise Sub INT2 and conditionally synchronize the communication cache with the gate array. [MD docs/main_bios.md:688–698; lib/main/bios.def.h:1136–1145]	Community Main CPU utilities
+main-utility.bios-uk-comm-cdinfo	BIOS_UK_COMM_CDINFO (0x000348 / 0x400348): Copy CD read-status/time information from the Sub side; broader handshake contract uncertain. [MD docs/main_bios.md:700–706; lib/main/bios.def.h:1147–1157]	Community Main CPU utilities
+main-utility.bios-uk-commflags-related	BIOS_UK_COMMFLAGS_RELATED (0x00034C / 0x40034C): Wait on a Sub communication flag, then clear a Main communication flag; broader handshake contract uncertain. [MD docs/main_bios.md:708–714; lib/main/bios.def.h:1159–1168]	Community Main CPU utilities
+main-utility.bios-load-map-horiz	BIOS_LOAD_MAP_HORIZ (0x00036C / 0x40036C): Copy a tilemap with horizontally ordered tile data. [MD docs/main_bios.md:636–640; lib/main/bios.def.h:1236–1250]	Community Main CPU utilities
+main-utility.bios-dma-copy	BIOS_DMA_COPY (0x000374 / 0x400374): Run a VDP DMA copy. [MD docs/main_bios.md:450–453; lib/main/bios.def.h:1274–1282]	Community Main CPU utilities
+main-utility.bios-to-bcd-byte	BIOS_TO_BCD_BYTE (0x00037C / 0x40037C): Convert an 8-bit integer to binary-coded decimal. [MD docs/main_bios.md:787–789; lib/main/bios.def.h:1290–1301]	Community Main CPU utilities
+main-utility.bios-to-bcd	BIOS_TO_BCD (0x000380 / 0x400380): Convert a native integer to binary-coded decimal. [MD docs/main_bios.md:783–785; lib/main/bios.def.h:1303–1314]	Community Main CPU utilities
+main-utility.bios-blank-display	BIOS_BLANK_DISPLAY (0x000384 / 0x400384): Set a black background and disable display output. [MD docs/main_bios.md:644–648; lib/main/bios.def.h:1316–1328]	Community Main CPU utilities
+main-utility.bios-pal-fadeout	BIOS_PAL_FADEOUT (0x000388 / 0x400388): Step a palette range toward black. [MD docs/main_bios.md:650–654; lib/main/bios.def.h:1330–1338]	Community Main CPU utilities
+main-utility.bios-pal-fadein	BIOS_PAL_FADEIN (0x00038C / 0x40038C): Step a palette range toward its target colors. [MD docs/main_bios.md:656–660; lib/main/bios.def.h:1340–1348]	Community Main CPU utilities
+main-utility.bios-set-fadein-pal	BIOS_SET_FADEIN_PAL (0x000390 / 0x400390): Set the palette used as the fade-in target. [MD docs/main_bios.md:662–666; lib/main/bios.def.h:1350–1358]	Community Main CPU utilities
+main-utility.bios-dma-queue	BIOS_DMA_QUEUE (0x000394 / 0x400394): Process queued Word RAM DMA transfers. [MD docs/main_bios.md:455–458; lib/main/bios.def.h:1360–1367]	Community Main CPU utilities
