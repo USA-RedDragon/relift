@@ -53,7 +53,8 @@ fn banked_release_runs(cart_type: u8, rom_size: u8, banks: [(u8, u8); 3]) {
         ram_size: if mbc30 { 0x05 } else { 0 },
         ..synth::Spec::default()
     });
-    rom[0x150..].fill(0xd3);
+    rom[..0x100].fill(0xd3);
+    rom[0x150..].fill(0xff);
     let mut code = Vec::new();
     if mbc30 {
         code.extend([0x3e, 0x0a, 0xea, 0, 0]);
