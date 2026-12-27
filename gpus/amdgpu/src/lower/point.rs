@@ -8,6 +8,79 @@ use super::tx::{Res, unsupported};
 use super::{LowerError, Options, tx};
 use crate::Inst;
 
+/// RDNA 2 ISA pp. 29, 217; Mesa ACO insert_waitcnt: VM_CNT retires in issue order.
+pub fn prove_size(p: &[Inst]) -> Result<bool, String> {
+    let Some(k) = p.iter().position(|i| i.name() == "IMAGE_GET_RESINFO") else {
+        return Ok(false);
+    };
+    let order = "pixel size operation order";
+    let Some(start) = k.checked_sub(1) else {
+        return Err(order.into());
+    };
+    let Some([mov, query, scalar_wait, sample, wait, x, y, done]) = p.get(start..start + 8) else {
+        return Err(order.into());
+    };
+    if sample.name() != "IMAGE_SAMPLE"
+        || sample.words() != 2
+        || sample.raw[0] & !1 != 0xf0800108
+        || sample.raw[1] >> 16 != 0x40
+        || scalar_wait.raw[0] != 0xbf8cc07f
+        || p.iter().filter(|i| i.name().starts_with("IMAGE_")).count() != 2
+    {
+        return Err(order.into());
+    }
+    if start < 3
+        || !matches!(p[0].name(), "V_MOV_B32" | "S_NOP")
+        || p[1].name() != "S_CMP_LG_U32"
+        || p[2].name() != "S_CBRANCH_SCC0"
+        || p[2].raw[0] & 65535
+            != p[3..start + 8]
+                .iter()
+                .map(|i| i.words() as u32)
+                .sum::<u32>()
+        || !p[3..start].iter().all(|i| {
+            matches!(
+                i.name(),
+                "S_MOV_B32" | "S_NOP" | "V_INTERP_P1_F32" | "V_INTERP_P2_F32"
+            )
+        })
+        || !p[start + 8..]
+            .iter()
+            .all(|i| matches!(i.name(), "V_CVT_PKRTZ_F16_F32" | "EXP" | "S_ENDPGM"))
+    {
+        return Err(order.into());
+    }
+    if query.words() != 2 || query.raw[0] != 0xf0380308 || query.raw[1] >> 16 != 0 {
+        return Err("pixel size controls".into());
+    }
+    let d = query.raw[1] >> 8 & 255;
+    if !(2..=254).contains(&d) {
+        return Err("pixel size destination".into());
+    }
+    if query.raw[1] & 255 != d || mov.raw[0] != (0x7e000280 | d << 17) {
+        return Err("pixel size LOD".into());
+    }
+    let a = sample.raw[1] & 255;
+    let t = sample.raw[1] >> 8 & 255;
+    if (d..=d + 1).contains(&t) || a <= d + 1 && d <= a + 1 {
+        return Err("pixel size sample alias".into());
+    }
+    if !matches!(wait.raw[0], 0xbf8c3f70 | 0xbf8c3f71) || done.raw[0] != 0xbf8c3f70 {
+        return Err("pixel size wait".into());
+    }
+    for (n, i) in [(d, x), (d + 1, y)] {
+        let dst = i.raw[0] >> 17 & 255;
+        if i.raw[0] != (0x7e000b00 | dst << 17 | n)
+            || dst < 2
+            || dst == t
+            || (n == d && dst == d + 1)
+        {
+            return Err("pixel size signed conversion".into());
+        }
+    }
+    Ok(true)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Value {
     Unknown,

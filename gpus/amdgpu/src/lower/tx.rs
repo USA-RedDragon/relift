@@ -87,6 +87,7 @@ pub(super) struct Tx {
     pub flush: bool,
     native_flush: bool,
     combined_sampler: bool,
+    sampler_var: Option<u32>,
     pub waves: Option<u32>,
     pub lds: Option<(u32, u32)>,
     lane_array: Option<u32>,
@@ -189,6 +190,7 @@ impl Tx {
             flush: false,
             native_flush: false,
             combined_sampler: false,
+            sampler_var: None,
             waves: None,
             lds: None,
             lane_array: None,
@@ -1021,11 +1023,32 @@ impl Tx {
         let float = self.m.t_f32();
         let image = self.m.t_image([float, dim, 0, 0, 0, 1, 0]);
         let sampled = self.m.t_sampled_image(image);
-        let sampler = self.io_var(UNIFORM_CONSTANT, sampled, None, None);
-        self.m.deco(sampler, DECO_DESCRIPTOR_SET, &[1]);
-        self.m.deco(sampler, DECO_BINDING, &[3]);
+        let sampler = if let Some(var) = self.sampler_var {
+            var
+        } else {
+            let var = self.io_var(UNIFORM_CONSTANT, sampled, None, None);
+            self.m.deco(var, DECO_DESCRIPTOR_SET, &[1]);
+            self.m.deco(var, DECO_BINDING, &[3]);
+            if i.name() == "IMAGE_GET_RESINFO" {
+                self.sampler_var = Some(var);
+            }
+            var
+        };
         let resource = self.m.emit(op::LOAD, sampled, &[sampler]);
         let lane = self.cu(0);
+        if i.name() == "IMAGE_GET_RESINFO" {
+            const OP_IMAGE: u16 = 100;
+            const CAP_IMAGE_QUERY: u32 = 50;
+            inst(&mut self.m.caps, op::CAPABILITY, &[CAP_IMAGE_QUERY]);
+            let view = self.m.emit(OP_IMAGE, image, &[resource]);
+            let pair = self.m.t_vec(self.u32t, 2);
+            let size = self.m.emit(op::IMAGE_QUERY_SIZE_LOD, pair, &[view, lane]);
+            for c in 0..2 {
+                let n = self.m.emit(op::COMPOSITE_EXTRACT, self.u32t, &[size, c]);
+                self.set_vreg(dst + c, lane, n);
+            }
+            return Ok(());
+        }
         let mut components = Vec::new();
         for n in 0..=dim {
             let bits = self.vreg(addr + n, lane);
@@ -1562,6 +1585,7 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     let mut t = Tx::new(o);
     t.point = point;
     t.quad = quad;
+    let size = o.combined_sampler && super::prove_size(p).map_err(LowerError::Unsupported)?;
     let center = o.stage == Stage::Pixel
         && !o.known_answer
         && o.ps_input_addr == 2
@@ -1593,12 +1617,24 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
                     | "S_CMP_LE_U32"
             ) || o.combined_sampler
                 && (i.name() == "S_WAITCNT"
+                    || size && matches!(i.name(), "IMAGE_GET_RESINFO" | "V_CVT_F32_I32")
                     || (i.name() == "IMAGE_SAMPLE"
                         && i.words() == 2
                         && i.raw[0] & !1 == 0xf0800108
                         && i.raw[1] >> 16 == 0x40
                         && i.raw[1] & 255 != 255))
         });
+    if size
+        && (!center
+            || point
+            || o.user_sgprs != 6
+            || o.color_format != 4
+            || o.float_mode != 0xc0
+            || o.ieee
+            || p.iter().any(|i| i.isa != crate::Isa::Ps5))
+    {
+        return form("pixel size launch");
+    }
     t.flush = o.float_mode == 0xc0
         && (quad
             || center

@@ -159,6 +159,8 @@ pub(super) fn prove(
     colour: u32,
     guarded: bool,
 ) -> Result<u32, String> {
+    let size = guarded && relift_gpu_amdgpu::lower::prove_size(program)?;
+    let mut dimensions = 0;
     let mut offset = 0;
     let starts: Vec<_> = program
         .iter()
@@ -246,6 +248,19 @@ pub(super) fn prove(
                     return Err("pixel pack overwrites center I/J".into());
                 }
                 state.values[dst] = Value::Packed;
+            }
+            "IMAGE_GET_RESINFO" if size => {
+                let d = (i.raw[1] >> 8 & 255) as usize;
+                dimensions = d;
+                state.values[d..=d + 1].fill(Value::Pending);
+            }
+            "S_WAITCNT" if size && i.raw[0] == 0xbf8cc07f => (),
+            "S_WAITCNT" if size && i.raw[0] == 0xbf8c3f71 => {
+                state.values[dimensions..=dimensions + 1].fill(Value::Ready);
+            }
+            "V_CVT_F32_I32" if size => {
+                state.require(i.raw[0] & 255)?;
+                state.values[(i.raw[0] >> 17 & 255) as usize] = Value::Ready;
             }
             "IMAGE_SAMPLE" if guarded => {
                 if i.words() != 2 || i.raw[0] & !1 != 0xf0800108 || i.raw[1] >> 16 != 0x40 {

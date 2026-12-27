@@ -231,18 +231,31 @@ fn resolve_inner(
                     if base <= users || tex <= users || samp <= users || body.len() <= tail {
                         return Err("pixel primitive mask overwritten".into());
                     }
-                    let guarded = &body[..body.len() - tail];
-                    if !guarded.iter().all(|i| {
-                        matches!(
-                            i.name(),
-                            "S_MOV_B32"
-                                | "V_INTERP_P1_F32"
-                                | "V_INTERP_P2_F32"
-                                | "S_NOP"
-                                | "IMAGE_SAMPLE"
-                                | "S_WAITCNT"
-                        )
-                    }) {
+                    let end = body.len() - tail;
+                    let guarded = &mut body[..end];
+                    for query in guarded
+                        .iter_mut()
+                        .filter(|i| i.name() == "IMAGE_GET_RESINFO")
+                    {
+                        if query.raw[1] >> 16 != tex / 4 {
+                            return Err("pixel size resource".into());
+                        }
+                        query.raw[1] &= 0xffff;
+                    }
+                    let size = guarded.iter().any(|i| i.name() == "IMAGE_GET_RESINFO");
+                    if !size
+                        && !guarded.iter().all(|i| {
+                            matches!(
+                                i.name(),
+                                "S_MOV_B32"
+                                    | "V_INTERP_P1_F32"
+                                    | "V_INTERP_P2_F32"
+                                    | "S_NOP"
+                                    | "IMAGE_SAMPLE"
+                                    | "S_WAITCNT"
+                            )
+                        })
+                    {
                         return Err("pixel guard region".into());
                     }
                     if guarded

@@ -320,6 +320,53 @@ fn pixel_scalar_overwrites_stop_before_entry_reads() {
     }
 }
 
+fn size_query(height: bool) -> Vec<u32> {
+    let mut words = CENTER_SAMPLE.to_vec();
+    words[2] += 7;
+    words[21] = 0x01060c02;
+    words.splice(
+        22..22,
+        [
+            0xbf8c3f71,
+            if height { 0x7e160b09 } else { 0x7e100b09 },
+            if height { 0x7e100b0a } else { 0x7e140b0a },
+        ],
+    );
+    words.splice(20..20, [0x7e120280, 0xf0380308, 0x00060909, 0xbf8cc07f]);
+    words
+}
+
+#[test]
+fn pixel_size_waits_for_the_older_load_before_converting() {
+    for height in [false, true] {
+        let words = size_query(height);
+        let rows = catalog(&words, 4, 2, 2, 6).unwrap();
+        let (_, (_, spv)) = rows.entries.first_key_value().unwrap();
+        assert_eq!(spv.iter().filter(|&&w| w == (5 << 16 | 103)).count(), 1);
+        for (i, v, why) in [
+            (26, 0xbf8c3f72, "pixel size wait"),
+            (25, 0x01060c08, "pixel size sample alias"),
+            (25, 0x01060a02, "pixel size sample alias"),
+            (22, 0x00050909, "pixel size resource"),
+            (20, 0x7e120281, "pixel size LOD"),
+            (21, 0xf0380108, "pixel size controls"),
+            (22, 0x0006ffff, "pixel size destination"),
+            (27, 0x7e100d09, "pixel size signed conversion"),
+        ] {
+            let mut bad = words.clone();
+            bad[i] = v;
+            assert_eq!(catalog(&bad, 4, 2, 2, 6).err().unwrap(), why);
+        }
+        let mut extra = words;
+        extra[2] += 2;
+        extra.splice(24..24, [0xf0380308, 0x00060909]);
+        assert_eq!(
+            catalog(&extra, 4, 2, 2, 6).err().unwrap(),
+            "pixel size operation order"
+        );
+    }
+}
+
 const CENTER_SAMPLE: [u32; 27] = [
     0x7e100203, 0xbf070280, 0xbf840014, 0xf40c0400, 0xfa000020, 0xbf8cc07f, 0x876a8f02, 0x8f6a846a,
     0xf428080a, 0xd4000010, 0x906b8402, 0x8f6a856b, 0xf42c0608, 0xd4000010, 0xbf8cc07f, 0xbefc0306,

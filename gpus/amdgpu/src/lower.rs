@@ -56,6 +56,7 @@ mod mimg;
 mod ngg;
 pub use ngg::RawWindow;
 mod point;
+pub use point::prove_size;
 mod quad;
 pub use quad::prove_quad;
 mod rcp;
