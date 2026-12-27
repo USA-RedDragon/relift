@@ -12,6 +12,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -275,11 +276,8 @@ static int64_t write_all(int h, const void *buf, size_t n)
     return (int64_t)done;
 }
 
-static int64_t guest_write(int fd, uint64_t addr, uint64_t n)
+static int64_t write_guest_bytes(int h, uint64_t addr, uint64_t n)
 {
-    int h = host_fd(fd);
-    if (h < 0)
-        return -RL_ORBIS_EBADF;
     uint8_t chunk[8192];
     uint64_t done = 0;
     while (done < n) {
@@ -295,6 +293,37 @@ static int64_t guest_write(int fd, uint64_t addr, uint64_t n)
     }
     return (int64_t)done;
 }
+
+static int64_t guest_write(int fd, uint64_t addr, uint64_t n)
+{
+    int h = host_fd(fd);
+    return h < 0 ? -RL_ORBIS_EBADF : write_guest_bytes(h, addr, n);
+}
+
+static uint64_t sce_write(rl_orbis_call *k, bool positional)
+{
+    int32_t fd = (int32_t)k->a[0];
+    uint64_t addr = k->a[1], n = k->a[2];
+    if (n > INT_MAX)
+        return rl_orbis_sce_error(RL_ORBIS_EINVAL);
+    if (fd != 1 && fd != 2)
+        return rl_orbis_sce_error(RL_ORBIS_EBADF);
+    int h = rl_orbis_fd_dup(fd);
+    if (h < 0)
+        return rl_orbis_sce_error(rl_orbis_errno_from_host(errno));
+    int64_t result;
+    if (positional)
+        result = -RL_ORBIS_ESPIPE;
+    else if (n && !rl_orbis_guest_accessible(addr, (size_t)n, RL_VM_R))
+        result = -RL_ORBIS_EFAULT;
+    else
+        result = write_guest_bytes(h, addr, n);
+    close(h);
+    return result < 0 ? rl_orbis_sce_error((int)-result) : (uint64_t)result;
+}
+
+uint64_t h_sceKernelWrite(rl_orbis_call *k) { return sce_write(k, false); }
+uint64_t h_sceKernelPwrite(rl_orbis_call *k) { return sce_write(k, true); }
 
 uint64_t h__write(rl_orbis_call *k)
 {

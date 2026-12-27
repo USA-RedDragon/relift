@@ -4520,6 +4520,7 @@ sceImeOpen	orbdata
 sceImeUpdate	relift
 sceKernelAllocateDirectMemory	relift
 sceKernelAllocateMainDirectMemory	relift
+sceKernelChmod	relift
 sceKernelClockGettime	relift
 sceKernelClose	relift
 sceKernelCreateEqueue	relift
@@ -4536,6 +4537,7 @@ sceKernelGetProcessTimeCounterFrequency	orbdata,relift
 sceKernelGetTscFrequency	relift
 sceKernelGetdents	relift
 sceKernelGettimeofday	relift
+sceKernelLseek	relift
 sceKernelMapDirectMemory	relift
 sceKernelMapDirectMemory2	relift
 sceKernelMapFlexibleMemory	relift
@@ -4548,6 +4550,7 @@ sceKernelOpen	relift
 sceKernelPollEventFlag	relift
 sceKernelPollSema	relift
 sceKernelPread	relift
+sceKernelPwrite	relift
 sceKernelQueryMemoryProtection	relift
 sceKernelRead	relift
 sceKernelReadTsc	relift
@@ -4557,6 +4560,7 @@ sceKernelRmdir	orbdata,relift
 sceKernelSetEventFlag	relift
 sceKernelSignalSema	relift
 sceKernelStat	orbdata,relift
+sceKernelTruncate	relift
 sceKernelUnlink	orbdata,relift
 sceKernelUsleep	relift
 sceKernelUtimes	relift
@@ -4564,6 +4568,7 @@ sceKernelVirtualQuery	relift
 sceKernelWaitEqueue	relift
 sceKernelWaitEventFlag	relift
 sceKernelWaitSema	relift
+sceKernelWrite	relift
 sceNetCtlCheckCallback	relift
 sceNetCtlGetResult	relift
 sceNetCtlGetState	relift

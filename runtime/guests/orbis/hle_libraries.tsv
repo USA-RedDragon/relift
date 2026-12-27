@@ -142,6 +142,11 @@ sceKernelGetdents	libkernel	ps5
 sceKernelOpen	libkernel	ps5
 sceKernelPread	libkernel	ps5
 sceKernelRead	libkernel	ps5
+sceKernelLseek	libkernel	ps5
+sceKernelWrite	libkernel	ps5
+sceKernelPwrite	libkernel	ps5
+sceKernelChmod	libkernel	ps5
+sceKernelTruncate	libkernel	ps5
 sceKernelStat	libkernel	ps5
 sceKernelUnlink	libkernel	ps5
 sceKernelRmdir	libkernel	ps5

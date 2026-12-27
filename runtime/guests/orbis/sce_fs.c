@@ -556,3 +556,42 @@ uint64_t h_sceKernelGetdents(rl_orbis_call *k)
     int64_t result = rl_orbis_fd_visit((int32_t)k->a[0], read_dirents, k);
     return result < 0 ? rl_orbis_sce_error((int)-result) : (uint64_t)result;
 }
+
+static int64_t seek_file(int h, void *dir, void *arg)
+{
+    const rl_orbis_call *k = arg;
+    int whence;
+    switch ((int32_t)k->a[2]) {
+    case 0: whence = SEEK_SET; break;
+    case 1: whence = SEEK_CUR; break;
+    case 2: whence = SEEK_END; break;
+    default: return -RL_ORBIS_EINVAL;
+    }
+    if (dir)
+        return -RL_ORBIS_ESPIPE;
+    int64_t offset = (int64_t)k->a[1];
+#ifdef _WIN32
+    int64_t result = _lseeki64(h, offset, whence);
+#else
+    int64_t result = lseek(h, (off_t)offset, whence);
+#endif
+    return result < 0 ? -(int64_t)guest_errno(errno) : result;
+}
+
+uint64_t h_sceKernelLseek(rl_orbis_call *k)
+{
+    int64_t result = rl_orbis_fd_visit((int32_t)k->a[0], seek_file, k);
+    return result < 0 ? rl_orbis_sce_error((int)-result) : (uint64_t)result;
+}
+
+uint64_t h_sceKernelTruncate(rl_orbis_call *k)
+{
+    if ((int64_t)k->a[1] < 0)
+        return rl_orbis_sce_error(RL_ORBIS_EINVAL);
+    return rl_orbis_sce_error(refuse_app0_write(k, "sceKernelTruncate", false, false));
+}
+
+uint64_t h_sceKernelChmod(rl_orbis_call *k)
+{
+    return rl_orbis_sce_error(refuse_app0_write(k, "sceKernelChmod", false, false));
+}

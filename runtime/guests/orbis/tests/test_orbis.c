@@ -136,6 +136,7 @@ static const char *const g_imports[] = {
     "sceKernelClockGettime", "sceKernelGetProcessTime", "sceKernelGetProcessTimeCounter",
     "sceKernelGetProcessTimeCounterFrequency", "sceKernelGetTscFrequency", "sceKernelGettimeofday",
     "sceKernelNanosleep", "sceKernelReadTsc",
+    "sceKernelLseek", "sceKernelWrite", "sceKernelPwrite", "sceKernelChmod", "sceKernelTruncate",
 };
 
 TEST(orbis_nid_text_matches_the_published_names)
@@ -5156,6 +5157,101 @@ TEST(orbis_sce_fs_reads_app0_without_writing_input)
     CHECK_EQ(H3("sceKernelOpen", p, 0, 0), 0x80020002);
 }
 
+TEST(orbis_ps5_sce_fs_more_seek_preserves_the_shared_cursor)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-seekXXXXXX"));
+    char path[PATH_MAX + 32];
+    snprintf(path, sizeof path, "%s/data", dir.path);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite("abc", 1, 3, f), 3);
+    CHECK_EQ(fclose(f), 0);
+    g_c = boot(dir.path);
+    CHECK(g_c != NULL);
+    uint64_t s = scratch(), out = s + 64;
+    static const struct { const char *name, *text; } nids[] = {
+        { "sceKernelLseek", "oib76F-12fk" }, { "sceKernelWrite", "4wSze92BhLI" },
+        { "sceKernelPwrite", "nKWi-N2HBV4" }, { "sceKernelChmod", "fgIsQ10xYVA" },
+        { "sceKernelTruncate", "WlyEA-sLDf0" },
+    };
+    for (size_t i = 0; i < sizeof nids / sizeof nids[0]; i++) {
+        uint64_t nid;
+        CHECK(rl_orbis_nid_parse(nids[i].text, &nid));
+        CHECK_EQ(nid, table_nid(nids[i].name));
+        const rl_orbis_hle *h = rl_orbis_hle_find(nid);
+        CHECK(h != NULL);
+        CHECK_EQ(h->profiles, RL_ORBIS_HLE_PS5);
+        CHECK(h->library && !strcmp(h->library, "libkernel"));
+    }
+    CHECK(rl_orbis_write(s, "/app0/data", sizeof "/app0/data"));
+    uint64_t fd = H3("sceKernelOpen", s, 0, 0);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H3("sceKernelLseek", fd, UINT64_C(1) << 33, 0), UINT64_C(1) << 33);
+    CHECK_EQ(H3("sceKernelLseek", fd | UINT64_C(0xfeed00000000), UINT64_MAX,
+                UINT64_C(0xfeed00000002)), 2);
+    CHECK_EQ(H3("sceKernelLseek", fd, 0, 7), 0x80020016u);
+    CHECK_EQ(H3("sceKernelRead", fd, out, 1), 1);
+    char byte;
+    CHECK(rl_orbis_read(out, &byte, 1));
+    CHECK_EQ(byte, 'c');
+    CHECK_EQ(H3("sceKernelLseek", fd, 0, 1), 3);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    CHECK_EQ(H3("sceKernelLseek", fd, 0, 0), 0x80020009u);
+}
+
+TEST(orbis_ps5_sce_fs_more_write_refuses_read_only_files)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-writeXXXXXX"));
+    char path[PATH_MAX + 32];
+    snprintf(path, sizeof path, "%s/data", dir.path);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fputc('a', f), 'a');
+    CHECK_EQ(fclose(f), 0);
+    g_c = boot(dir.path);
+    CHECK(g_c != NULL);
+    uint64_t s = scratch(), data = s + 64;
+    CHECK(rl_orbis_write(s, "/app0/data", sizeof "/app0/data"));
+    CHECK(rl_orbis_write(data, "x", 1));
+    uint64_t fd = H3("sceKernelOpen", s, 0, 0);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H3("sceKernelWrite", fd, data, 1), 0x80020009u);
+    CHECK_EQ(H3("sceKernelWrite", fd, 0, 0), 0x80020009u);
+    CHECK_EQ(H6("sceKernelPwrite", fd, data, 1, 0, 0, 0), 0x80020009u);
+    CHECK_EQ(H3("sceKernelRead", fd, data, 1), 1);
+    char byte;
+    CHECK(rl_orbis_read(data, &byte, 1));
+    CHECK_EQ(byte, 'a');
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+}
+
+TEST(orbis_ps5_sce_fs_more_truncate_and_chmod_preserve_app0)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-modeXXXXXX"));
+    char path[PATH_MAX + 32];
+    snprintf(path, sizeof path, "%s/data", dir.path);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fputc('a', f), 'a');
+    CHECK_EQ(fclose(f), 0);
+    g_c = boot(dir.path);
+    CHECK(g_c != NULL);
+    uint64_t s = scratch(), st = s + 64;
+    CHECK(rl_orbis_write(s, "/app0/data", sizeof "/app0/data"));
+    CHECK_EQ(H2("sceKernelStat", s, st), 0);
+    uint32_t mode = rl_ld32(rl_orbis_mem(), st + 8) & 0777u;
+    CHECK_EQ(H2("sceKernelTruncate", s, 0), 0x8002001eu);
+    CHECK_EQ(H2("sceKernelTruncate", s, UINT64_MAX), 0x80020016u);
+    CHECK_EQ(H2("sceKernelChmod", s, mode ^ 0100u), 0x8002001eu);
+    CHECK_EQ(H2("sceKernelChmod", 0, 0), 0x8002000eu);
+    CHECK_EQ(H2("sceKernelStat", s, st), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), st + 8) & 0777u, mode);
+    CHECK_EQ(rl_orbis_ld64(st + 72), 1);
+}
+
 TEST(orbis_sce_pread_preserves_position_and_reports_file_boundaries)
 {
     T_SCOPED_DIR(dir);
@@ -5302,6 +5398,28 @@ static size_t capture_end(capture *cap, int fd, char *out, size_t n)
     close(cap->rd);
     out[r < 0 ? 0 : r] = 0;
     return r < 0 ? 0 : (size_t)r;
+}
+
+TEST(orbis_ps5_sce_fs_more_write_uses_the_standard_stream)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t s = scratch();
+    CHECK(rl_orbis_write(s, "sce", 3));
+    capture cap = { .saved = -1, .rd = -1 };
+    char out[16];
+    capture_begin(&cap, 1);
+    CHECK(cap.saved >= 0 && cap.rd >= 0);
+    uint64_t result = H3("sceKernelWrite", UINT64_C(0xfeed00000001), s, 3);
+    uint64_t fault = H3("sceKernelWrite", 1, 0, 3);
+    uint64_t pwrite = H6("sceKernelPwrite", 1, s, 3, 0, 0, 0);
+    uint64_t bad_count = H6("sceKernelPwrite", 1, s, UINT64_MAX, 0, 0, 0);
+    capture_end(&cap, 1, out, sizeof out);
+    CHECK_EQ(result, 3);
+    CHECK_EQ(fault, 0x8002000eu);
+    CHECK_EQ(pwrite, 0x8002001du);
+    CHECK_EQ(bad_count, 0x80020016u);
+    CHECK(!strcmp(out, "sce"));
 }
 
 TEST(orbis_write_and_writev_to_stdout_and_stderr_print)

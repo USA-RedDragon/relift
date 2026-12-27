@@ -261,6 +261,11 @@ sceKernelUtimes
 sceKernelMkdir
 sceKernelFstat
 sceKernelRead
+sceKernelLseek
+sceKernelWrite
+sceKernelPwrite
+sceKernelChmod
+sceKernelTruncate
 sceKernelGetdents
 sceKernelPread
 scePthreadAttrGet
