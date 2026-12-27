@@ -603,10 +603,92 @@ mod native_ps5 {
             cmd.extend_from_slice(args);
             tiny::relift_env(&project, &cmd, &[("RELIFT_TEST_SEED", "off")])
         };
-        let imported = run(&["import", input.to_str().unwrap()]);
-        assert!(imported.status.success(), "{imported:?}");
+        if !cache.join("projects").join(name).exists() {
+            let imported = run(&["import", input.to_str().unwrap()]);
+            assert!(imported.status.success(), "{imported:?}");
+        }
         let dir = cache.join("projects").join(name).join("build/host");
-        (dir, run(&["build", "--emit.exec", mode]))
+        (
+            dir,
+            if mode.is_empty() {
+                run(&["build"])
+            } else {
+                run(&["build", "--emit.exec", mode])
+            },
+        )
+    }
+
+    #[test]
+    fn data_import_uses_lifted_runner() {
+        let root = tiny::scratch("orbis-data-native");
+        let bytes = synth::build_split_object(
+            &Spec {
+                code: vec![0xbf, 37, 0, 0, 0, 0xff, 0x15, 0xf5, 0x3f, 0, 0],
+                imports: vec![ImportSpec {
+                    library: "libkernel".into(),
+                    library_id: 1,
+                    module: "libkernel".into(),
+                    module_id: 1,
+                    funcs: vec!["_exit".into(), "__progname".into()],
+                }],
+                ps5_tags: true,
+                ..Spec::default()
+            },
+            &[],
+            "__progname",
+        );
+        let (dir, built) = build(&root, "data-run", &bytes, "native");
+        assert!(built.status.success(), "{built:?}");
+        let log = format!(
+            "{}{}",
+            String::from_utf8_lossy(&built.stderr),
+            String::from_utf8_lossy(&built.stdout)
+        );
+        assert_eq!(
+            log.matches("PS5 guest data imports need the lifted runner")
+                .count(),
+            1,
+            "{log}"
+        );
+        let out = relift_proc::command(dir.join("data-run"))
+            .current_dir(root.join("data-run"))
+            .env("RELIFT_X64_NATIVE_TRACE", "1")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(37), "{out:?}");
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("native-x64: boundary"));
+    }
+
+    #[test]
+    fn same_folder_drops_native_unit_and_restores_default_commands() {
+        let root = tiny::scratch("orbis-native-switch");
+        let mut default = None;
+        for mode in ["", "native", "lifted"] {
+            let (dir, built) = build(&root, "switch-run", &image(), mode);
+            assert!(built.status.success(), "{built:?}");
+            let plan = std::fs::read_to_string(dir.join("build.ninja")).unwrap();
+            assert_eq!(plan.contains("c/native.c"), mode == "native");
+            assert_eq!(plan.contains(" -pie"), mode == "native");
+            if mode == "native" {
+                assert!(plan.contains("-fPIC"));
+            } else if let Some(first) = &default {
+                assert_eq!(first, &plan);
+            } else {
+                default = Some(plan);
+            }
+            let out = relift_proc::command(dir.join("switch-run"))
+                .current_dir(root.join("switch-run"))
+                .env("RELIFT_X64_NATIVE_TRACE", "1")
+                .env_remove("RELIFT_CPU_EXEC")
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(37), "{out:?}");
+            assert_eq!(out.stdout, MESSAGE);
+            assert_eq!(
+                String::from_utf8_lossy(&out.stderr).contains("native-x64: boundary"),
+                mode == "native"
+            );
+        }
     }
 
     #[test]
@@ -623,7 +705,21 @@ mod native_ps5 {
                     let name = name.to_string_lossy();
                     name.starts_with("shard") && name.ends_with(".c")
                 });
-            assert_eq!(shards, mode != "native", "{mode}: {dir:?}");
+            assert!(shards, "missing lifted fallback: {mode}: {dir:?}");
+            if mode != "lifted" {
+                let fallback = relift_proc::command(dir.join(&name))
+                    .current_dir(root.join(&name))
+                    .env("RELIFT_CPU_EXEC", "native")
+                    .env("RELIFT_HOST_PAGE", "32768")
+                    .env("RELIFT_X64_NATIVE_TRACE", "1")
+                    .output()
+                    .unwrap();
+                let stderr = String::from_utf8_lossy(&fallback.stderr);
+                assert_eq!(fallback.status.code(), Some(37), "{mode}: {stderr}");
+                assert_eq!(fallback.stdout, MESSAGE, "{mode}: {stderr}");
+                assert!(stderr.contains("native-x64-address"), "{mode}: {stderr}");
+                assert!(!stderr.contains("native-x64: boundary"), "{mode}: {stderr}");
+            }
             for engine in ["lifted", "native"] {
                 if mode != "both" && mode != engine {
                     continue;

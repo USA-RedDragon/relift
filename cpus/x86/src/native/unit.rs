@@ -8,7 +8,17 @@ impl Plan {
     /// Emit one dispatch unit and link the patched payload directly into RX text.
     /// The adapter defines `native_service` with the signature used here.
     pub fn unit(&self, id: [u8; 32], adapter: &str) -> String {
-        let prefix = self.entry & 4095;
+        self.linked_unit(id, adapter, None)
+    }
+
+    /// Emit for a guest whose loader owns both the stack and the exact code reservation.
+    pub fn direct_unit(&self, id: [u8; 32], adapter: &str, page: usize) -> String {
+        self.linked_unit(id, adapter, Some(page))
+    }
+
+    fn linked_unit(&self, id: [u8; 32], adapter: &str, direct: Option<usize>) -> String {
+        let page = direct.unwrap_or(4096);
+        let prefix = self.entry % page as u64;
         let mut source = format!(
             r#"#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -20,12 +30,23 @@ impl Plan {
 #include <string.h>
 #include <sys/mman.h>
 extern const unsigned char native_image[];
-__asm__(".pushsection .rodata\n.balign 4096\nnative_image:\n.fill {prefix},1,0xcc\n.incbin \"c/native.bin\"\n.balign 4096,0xcc\n.popsection");
+__asm__(".pushsection .rodata\n.balign {page}\nnative_image:\n.fill {prefix},1,0xcc\n.incbin \"c/native.bin\"\n.balign {page},0xcc\n.popsection");
 "#,
         );
-        let size = (self.code.len() + prefix as usize).next_multiple_of(4096);
+        let size = (self.code.len() + prefix as usize).next_multiple_of(page);
         writeln!(source, "#define IMAGE_SIZE {size}").unwrap();
-        writeln!(source, "#define USE_SLOT {}", u8::from(self.stack_slot)).unwrap();
+        writeln!(source, "#define IMAGE_PAGE {page}").unwrap();
+        writeln!(
+            source,
+            "#define USE_SLOT {}",
+            u8::from(self.stack_slot && direct.is_none())
+        )
+        .unwrap();
+        if direct.is_none() {
+            source.push_str(
+                "#define native_place rl_x64_native_view\n#define native_release munmap\n",
+            );
+        }
         source.push_str(adapter);
         writeln!(source, "\n#define GUEST_ENTRY UINT64_C({:#x})", self.entry).unwrap();
         source.push_str(
@@ -41,8 +62,8 @@ __asm__(".pushsection .rodata\n.balign 4096\nnative_image:\n.fill {prefix},1,0xc
 }
 static uint64_t enter(rl_ctx *c, uint8_t *mem)
 {
-    uintptr_t page = GUEST_ENTRY & ~UINT64_C(4095);
-    if (rl_x64_native_view(page, native_image, IMAGE_SIZE)) {
+    uintptr_t page = GUEST_ENTRY - GUEST_ENTRY % IMAGE_PAGE;
+    if (native_place(page, native_image, IMAGE_SIZE)) {
         fputs("native-x64-address: cannot place executable at guest address\n", stderr);
         exit(1);
     }
@@ -71,7 +92,7 @@ static uint64_t enter(rl_ctx *c, uint8_t *mem)
     c->pc = GUEST_ENTRY;
     int result = rl_x64_native_run(c, mem, sites, sizeof sites / sizeof sites[0], dispatch);
     if (USE_SLOT && munmap(stack, 4096)) result = -1;
-    if (munmap((void *)page, IMAGE_SIZE)) result = -1;
+    if (native_release((void *)page, IMAGE_SIZE)) result = -1;
     if (result != RL_PENDING || c->pend.kind == RL_PEND_NONE) {
         fputs("native-x64-unavailable: need Linux x86-64, XSAVE, OSXSAVE, SSE2, enabled x87/SSE, Syscall User Dispatch, SIGSYS and SIGILL delivery; check the guest boundary\n", stderr);
         exit(1);

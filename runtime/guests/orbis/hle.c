@@ -682,7 +682,9 @@ static int start(const rl_orbis_program *p)
 {
     if (p->gfx10 && (!rl_orbis_compute_require() || !rl_orbis_draw_require()))
         return 64 + 9;
-    if (rl_orbis_init(p->app0) != 0)
+    if (p->native_unit && !rl_cfg()->loaded)
+        rl_config_load();
+    if (rl_orbis_init_space(p->app0, p->native_unit != NULL) != 0)
         return 64 + 1;
     rl_orbis_exit_reset();
     if (p->gfx10)
@@ -722,7 +724,9 @@ static int start(const rl_orbis_program *p)
         if (rl_orbis_protect(p->segments[i].addr, p->segments[i].size, p->segments[i].prot) != 0)
             return 64 + 2;
     rl_startup *tx = rl_startup_begin();
-    if (rl_startup_flat(tx, p->code_lo, p->code_hi, p->units, p->unit_count, NULL) != 0) {
+    bool direct = p->native_unit && rl_orbis_vm()->native_exec;
+    const rl_unit *const *units = direct ? &p->native_unit : p->units;
+    if (rl_startup_flat(tx, p->code_lo, p->code_hi, units, direct ? 1 : p->unit_count, NULL) != 0) {
         rl_startup_abort(tx);
         return 64 + 4;
     }

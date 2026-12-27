@@ -324,7 +324,7 @@ fn the_container_selects_the_cpu_and_gpu_together() {
             None,
             (&segments(&p).unwrap(), &modules::DataBindings::default()),
             &p.imports,
-            &["orbis".into()],
+            (&["orbis".into()], false),
         )
         .unwrap();
         assert!(text.contains(&format!(".gfx10 = {ps5},")), "{text}");
@@ -376,7 +376,7 @@ fn staged_image_metadata_retains_main_and_companion_elf_ranges() {
         None,
         (&mapped, &modules::DataBindings::default()),
         &[],
-        &["orbis".into(), "orbis_1".into()],
+        (&["orbis".into(), "orbis_1".into()], false),
     )
     .unwrap();
     assert!(text.contains(".images = orbis_images, .image_count = 2,"));
@@ -444,7 +444,7 @@ fn a_graphics_call_binds_its_header_and_program() {
             None,
             (&segments(&p).unwrap(), &modules::DataBindings::default()),
             &p.imports,
-            &["orbis".into()],
+            (&["orbis".into()], false),
         )
         .unwrap()
     };
@@ -1126,7 +1126,7 @@ fn ps5_main_and_companion_share_the_same_guest_stack_guard_object() {
         None,
         (&segs, &data),
         &[],
-        &[],
+        (&[], false),
     )
     .unwrap();
     assert!(generated.contains(&format!(".stack_guard = {addr:#x}ull")));
@@ -1185,7 +1185,7 @@ fn ps5_unresolved_objects_get_distinct_nonzero_addresses() {
         None,
         (&segments(&main).unwrap(), &data),
         &[],
-        &[],
+        (&[], false),
     )
     .unwrap();
     assert!(text.contains(".missing_data = missing_data, .missing_data_count = 2"));

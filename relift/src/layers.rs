@@ -328,7 +328,11 @@ pub(crate) fn compile_layers(
     let cc = cc.clone();
     let zig = cc.get(1).is_some_and(|arg| arg == "cc");
     let cx16 = layers.cx16 && cross.is_none() && cfg!(target_arch = "x86_64");
-    let pic = cross.filter(|c| c.pic()).map(|_| "-fPIC".to_string());
+    let pie = cfg!(all(target_os = "linux", target_arch = "x86_64"))
+        && cross.is_none()
+        && command.is_none()
+        && prog.contains(&cdir.join("native.c"));
+    let pic = (pie || cross.is_some_and(crate::cross::Build::pic)).then(|| "-fPIC".to_string());
     let cpu_flags: Vec<String> = match cross {
         None if command.is_some() => Vec::new(),
         None => {
@@ -543,6 +547,9 @@ pub(crate) fn compile_layers(
     ui.begin(row, "compile");
     let link_cpu = crate::cpu::zig_link_flags(&cc, &cpu_flags);
     let mut link = link_cpu.clone();
+    if pie {
+        link.push("-pie".into());
+    }
     let mut link_inputs = extra_libs.to_vec();
     if far {
         let script = out.join("cold.ld");

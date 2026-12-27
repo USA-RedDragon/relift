@@ -1,4 +1,4 @@
-//! Closed PS5 entry regions. No native guest stack or data access.
+//! Closed PS5 entry regions in the direct guest window.
 
 use crate::Program;
 use relift_cpu_x86::native::{Boundary, Plan, Transfer, plan};
@@ -54,9 +54,17 @@ pub fn region(p: &Program) -> Result<Plan, String> {
 }
 
 /// Imports run through the existing HLE path with the guest return address on its stack.
-pub fn unit(p: &Program, plan: &Plan) -> String {
+pub fn unit(p: &Program, plan: &Plan, id: [u8; 32]) -> String {
     let mut adapter = String::from(
         r#"#include "orbis.h"
+#define native_release(addr, size) 0
+static int native_place(uint64_t page, const uint8_t *image, size_t size)
+{
+    rl_vm *vm = rl_orbis_vm();
+    rl_vm_block b;
+    if (!vm->linked_only || !rl_vm_uniform(vm, page, size, &b) || b.perm != (RL_VM_R | RL_VM_X)) return -1;
+    return rl_vm_map_host_file(vm, page, image, size, NULL, 0);
+}
 static int native_service(rl_ctx *c, uint8_t *mem, uint64_t slot)
 {
     uint64_t stub = 0;
@@ -85,5 +93,5 @@ static int native_service(rl_ctx *c, uint8_t *mem, uint64_t slot)
 }
 "#,
     );
-    plan.unit([0; 32], &adapter)
+    plan.direct_unit(id, &adapter, 0x4000)
 }

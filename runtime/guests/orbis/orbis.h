@@ -350,6 +350,8 @@ typedef struct rl_orbis_program {
     size_t graphics_count;
     const rl_orbis_image *images;
     size_t image_count;
+    /** @brief Optional linked entry unit, selected only if the exact window was reserved. */
+    const rl_unit *native_unit;
 } rl_orbis_program;
 
 const rl_orbis_image *rl_orbis_find_image(const rl_orbis_program *p, uint64_t addr);

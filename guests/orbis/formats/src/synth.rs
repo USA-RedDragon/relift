@@ -126,16 +126,26 @@ pub fn build(spec: &Spec) -> Vec<u8> {
 
 /// Append RELATIVE relocations for (slot, target) offsets in the code image.
 pub fn build_with_pointers(spec: &Spec, pointers: &[(u64, u64)]) -> Vec<u8> {
-    build_image(spec, pointers, None)
+    build_image(spec, pointers, None, None)
 }
 
 /// Put the code in an RX load and `data` at the next 16 KiB boundary in
 /// an RW load. The GOT follows `data`, aligned to 16 bytes.
 pub fn build_split(spec: &Spec, data: &[u8]) -> Vec<u8> {
-    build_image(spec, &[], Some(data))
+    build_image(spec, &[], Some(data), None)
 }
 
-fn build_image(spec: &Spec, pointers: &[(u64, u64)], data: Option<&[u8]>) -> Vec<u8> {
+/// Like [`build_split`], with one named import bound as an ELF data object.
+pub fn build_split_object(spec: &Spec, data: &[u8], object: &str) -> Vec<u8> {
+    build_image(spec, &[], Some(data), Some(object))
+}
+
+fn build_image(
+    spec: &Spec,
+    pointers: &[(u64, u64)],
+    data: Option<&[u8]>,
+    object: Option<&str>,
+) -> Vec<u8> {
     let mut strs = Strings(vec![0]);
     let mut syms = Vec::new();
     sym(&mut syms, 0, 0, 0, 0);
@@ -160,10 +170,17 @@ fn build_image(spec: &Spec, pointers: &[(u64, u64)], data: Option<&[u8]>) -> Vec
                 module: imp.module_id,
             };
             let at = strs.add(&n.text());
-            sym(&mut syms, at, 0x12, 0, 0);
+            let data = Some(f.as_str()) == object;
+            sym(&mut syms, at, if data { 0x11 } else { 0x12 }, 0, 0);
             let slot = BASE + image.len() as u64;
             image.extend_from_slice(&0u64.to_le_bytes());
-            rela(&mut jmprel, slot, r::JUMP_SLOT, nsyms, 0);
+            rela(
+                &mut jmprel,
+                slot,
+                if data { r::GLOB_DAT } else { r::JUMP_SLOT },
+                nsyms,
+                0,
+            );
             nsyms += 1;
         }
     }

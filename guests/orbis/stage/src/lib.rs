@@ -211,7 +211,16 @@ fn build(
             noun(encrypted as u64, "bundled module")
         )));
     }
-    let (lifted, native) = tk.execution()?;
+    let (lifted, requested) = tk.execution()?;
+    let data_imports = data_bindings.guard.is_some()
+        || data_bindings.progname.is_some()
+        || !data_bindings.missing.is_empty();
+    let native = requested && !data_imports;
+    if requested && data_imports {
+        ui.summary(&Line::new().text(
+            "native-x64-unavailable: PS5 guest data imports need the lifted runner; using lifted",
+        ));
+    }
     if native
         && (!cfg!(all(target_os = "linux", target_arch = "x86_64"))
             || !companions.is_empty()
@@ -223,13 +232,6 @@ fn build(
         ui.summary(&Line::new().text(format!(
             "warning: unresolved PS5 data import {name}; stops if accessed"
         )));
-    }
-    if native
-        && (data_bindings.guard.is_some()
-            || data_bindings.progname.is_some()
-            || !data_bindings.missing.is_empty())
-    {
-        return Err("native-x64-unavailable: PS5 guest data imports need the lifted runner".into());
     }
     let ordered = tk.weakly_ordered();
     let tool = tk.lift_hash(STAGE.key);
@@ -291,7 +293,9 @@ fn build(
             let region = relift_orbis::native::region(p)?;
             let path = cdir.join("native.c");
             write_if_changed(&cdir.join("native.bin"), &region.code)?;
-            write_if_changed(&path, relift_orbis::native::unit(p, &region).as_bytes())?;
+            use sha2::{Digest as _, Sha256};
+            let id = Sha256::digest(&region.code).into();
+            write_if_changed(&path, relift_orbis::native::unit(p, &region, id).as_bytes())?;
             units.push("native".to_owned());
         }
         for failure in &found.unlifted {
@@ -301,42 +305,36 @@ fn build(
                 failure.at, failure.raw, failure.message
             )?;
         }
-        if lifted {
-            let emitted = track(ui, row, "emit", "checking or writing C files", |report| {
-                emission::complete(
-                    &unit,
-                    tool.map(|tool| found.emit_key(p, ordered, tool, &name)),
-                    |sink| {
-                        found.emit_unit(p, ordered, None, &name, sink);
-                    },
-                    |n| report(Discovery::new(n as u64, "C files")),
-                )
-            })?;
-            let count = noun(emitted.files.len() as u64, "C file");
-            let suffix = if emitted.reused {
-                " (emission cached)"
-            } else {
-                ""
-            };
-            ui.done(row, Line::new().text(format!("{count}{suffix}")));
-            if let Some(error) = emitted.warning {
-                ui.summary(&Line::new().text(format!(
-                    "could not checkpoint C for module {}: {error}",
-                    i + 1
-                )));
-            }
-            files.extend(emitted.files);
+        let emitted = track(ui, row, "emit", "checking or writing C files", |report| {
+            emission::complete(
+                &unit,
+                tool.map(|tool| found.emit_key(p, ordered, tool, &name)),
+                |sink| {
+                    found.emit_unit(p, ordered, None, &name, sink);
+                },
+                |n| report(Discovery::new(n as u64, "C files")),
+            )
+        })?;
+        let count = noun(emitted.files.len() as u64, "C file");
+        let suffix = if emitted.reused {
+            " (emission cached)"
         } else {
-            ui.done(row, Line::new().text(noun(0, "C file")));
+            ""
+        };
+        ui.done(row, Line::new().text(format!("{count}{suffix}")));
+        if let Some(error) = emitted.warning {
+            ui.summary(&Line::new().text(format!(
+                "could not checkpoint C for module {}: {error}",
+                i + 1
+            )));
         }
+        files.extend(emitted.files);
         track(ui, row, "shaders", "discovering shaders", |_| {
             shaders.discover(p, &found)
         })?;
         ui.done(row, Line::new().text("shader discovery complete"));
         imports.extend(p.imports.iter().cloned());
-        if lifted {
-            units.push(name);
-        }
+        units.push(name);
     }
     let row = ui.row("");
     let (sources, blobs) = track(ui, row, "data", "writing data blobs", |report| {
@@ -362,7 +360,7 @@ fn build(
             app.as_deref(),
             (&segs, &data_bindings),
             &imports,
-            &units,
+            (&units, native && !lifted),
         )?;
         let mut doc = tk.info();
         doc.identity.platform = STAGE.key.into();
@@ -504,7 +502,7 @@ fn program_c(
     app: Option<&str>,
     (segs, data_bindings): (&[Segment], &modules::DataBindings),
     imports: &[relift_orbis::Import],
-    units: &[String],
+    (units, prefer_native): (&[String], bool),
 ) -> Result<String, BoxError> {
     let p = programs.first().ok_or("no executable image")?;
     let mut c = String::from(
@@ -596,13 +594,19 @@ extern int relift_info_main(void);
         "imports"
     };
     let dual = units.len() > 1 && units[0] == "native";
-    let select = if dual {
+    let select = if dual && prefer_native {
+        "    int direct = 1;\n"
+    } else if dual {
         c.push_str("#include <stdlib.h>\n");
         "    const char *mode = getenv(\"RELIFT_CPU_EXEC\");\n    int direct = mode && strcmp(mode, \"native\") == 0;\n"
     } else {
         ""
     };
-    let table = if dual { "units + !direct" } else { "units" };
+    let table = if dual {
+        "units + 1, .native_unit = direct ? units[0] : NULL"
+    } else {
+        "units"
+    };
     let bindings = shaders.emit(&mut c)?;
     c.push_str(
         r#"int main(int argc, char **argv)
