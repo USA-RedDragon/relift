@@ -26,6 +26,7 @@ __asm__(".pushsection .text\n.balign 16\nnative_text:\n.incbin \"c/native.bin\"\
     uint64_t resume = c->pc;
     uint64_t guest = GUEST_ENTRY + (resume - (uintptr_t)native_text);
     c->pc = guest;
+    if (!arg) c->r[1] = guest;
     int result = native_service(c, mem, arg);
     if (result) return result;
     if (c->pc != guest) return -1;
