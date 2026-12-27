@@ -24,6 +24,7 @@
 #include "device.hpp"
 #include "rdp_device.hpp"
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -251,8 +252,18 @@ void join_warm()
 }
 
 struct Validation : RDP::ValidationInterface {
+    std::atomic_flag claimed = ATOMIC_FLAG_INIT;
+    std::atomic_flag logged = ATOMIC_FLAG_INIT;
+    std::atomic<bool> published{false};
     const char *error = nullptr;
-    void report_rdp_crash(RDP::ValidationError, const char *msg) override { error = msg; }
+
+    void report_rdp_crash(RDP::ValidationError, const char *msg) override
+    {
+        if (claimed.test_and_set(std::memory_order_relaxed))
+            return;
+        error = msg;
+        published.store(true, std::memory_order_release);
+    }
 };
 
 struct Renderer {
@@ -322,7 +333,15 @@ void sync_full(void *user)
     p->wait_for_timeline(p->signal_timeline());
 }
 
-bool crashed(void *user) { return static_cast<Renderer *>(user)->validation.error != nullptr; }
+bool crashed(void *user)
+{
+    auto &validation = static_cast<Renderer *>(user)->validation;
+    if (!validation.published.load(std::memory_order_acquire))
+        return false;
+    if (!validation.logged.test_and_set(std::memory_order_relaxed))
+        std::fprintf(stderr, "relift-n64: RDP renderer fault: %s\n", validation.error ? validation.error : "unknown");
+    return true;
+}
 
 void vi_register(void *user, unsigned index, uint32_t value)
 {

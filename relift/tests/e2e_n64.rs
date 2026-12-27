@@ -375,6 +375,10 @@ const VI_REGS: [u32; 14] = [
 /// stand-in boot (a PI DMA of the first MiB to `0x1000` and a jump there)
 /// for a reference emulator that starts the cartridge's own boot code.
 fn vi_rom() -> Vec<u8> {
+    vi_rom_with(&VI_DL, false)
+}
+
+fn vi_rom_with(dl: &[u32], snapshot_dp: bool) -> Vec<u8> {
     let mut rom = synth::rom(&synth::Spec {
         entry: 0x8000_1000,
         ..synth::Spec::default()
@@ -399,7 +403,7 @@ fn vi_rom() -> Vec<u8> {
         NOP,
     ];
     let mut boot = vec![lui(T0, 0xA028)];
-    for (k, w) in VI_DL.iter().enumerate() {
+    for (k, w) in dl.iter().enumerate() {
         let off = u16::try_from(4 * k).expect("fits");
         boot.extend([
             lui(T1, (w >> 16) as u16),
@@ -407,7 +411,10 @@ fn vi_rom() -> Vec<u8> {
             sw(T1, off, T0),
         ]);
     }
-    let end = 0x28_0000 + 4 * u32::try_from(VI_DL.len()).expect("fits");
+    if snapshot_dp {
+        boot.extend([lui(T0, 0xA430), ori(T1, 0, 0x0800), sw(T1, 0, T0)]);
+    }
+    let end = 0x28_0000 + 4 * u32::try_from(dl.len()).expect("fits");
     boot.extend([
         lui(T0, 0xA410),
         ori(T1, 0, 1),
@@ -417,8 +424,20 @@ fn vi_rom() -> Vec<u8> {
         lui(T1, (end >> 16) as u16),
         ori(T1, T1, end as u16),
         sw(T1, 4, T0),
-        lui(T0, 0xA440),
     ]);
+    if snapshot_dp {
+        boot.extend([
+            lw(T1, 0xC, T0),
+            lui(T2, 0xA034),
+            sw(T1, 0, T2),
+            lui(T0, 0xA430),
+            lw(T1, 8, T0),
+            sw(T1, 4, T2),
+            ori(T1, 0, 0x539C),
+            sw(T1, 8, T2),
+        ]);
+    }
+    boot.push(lui(T0, 0xA440));
     for (k, w) in VI_REGS.iter().enumerate() {
         let off = u16::try_from(4 * k).expect("fits");
         boot.extend([
@@ -468,6 +487,39 @@ fn the_rdp_and_vi_draw_the_picture_ares_draws() {
     }
     assert!(err.contains("misses 0"), "{err}");
     assert!(stdout.contains(VI_ARES), "{stdout}{err}");
+}
+
+#[test]
+fn the_rdp_worker_reports_a_fault_and_suppresses_the_guest_sync_irq() {
+    let mut dl = VI_DL;
+    dl[5] = 0x10;
+    let Some((root, host)) = build("e2e-n64-rdp-fault", &vi_rom_with(&dl, true), &[]) else {
+        return;
+    };
+    let dump = root.join("fault").display().to_string();
+    let out = relift_proc::command(host.join("sample"))
+        .args(["--headless", "--no-audio", "--frames", "3", "--dump", &dump])
+        .env("PARALLEL_RDP_SINGLE_THREADED_COMMAND", "0")
+        .output()
+        .expect("the program runs");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    if err.contains("the RDP draws nothing") {
+        assert!(std::env::var_os("RELIFT_VK_REQUIRE").is_none(), "{err}");
+        relift_build::skip_test(&format!("no Vulkan device for parallel-rdp ({err})"));
+        return;
+    }
+    let rdram = std::fs::read(root.join("fault.rdram")).expect("the RDRAM dump");
+    let word = |a: usize| u32::from_be_bytes(rdram[a..a + 4].try_into().expect("word"));
+    assert_eq!(word(0x34_0008), 0x539C, "guest reached the fault check");
+    assert_eq!(word(0x34_0000) & 0x22, 0x22, "RDP froze");
+    assert_eq!(word(0x34_0004) & 0x20, 0, "DP IRQ stayed low");
+    assert_eq!(
+        err.matches("Attempted to use Fill mode with depth test.")
+            .count(),
+        1,
+        "the worker's first fault is reported exactly once: {err}"
+    );
 }
 
 /// A disk-only title whose boot code stores `0x42` at `0x80300000` and
