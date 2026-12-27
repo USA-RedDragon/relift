@@ -273,6 +273,7 @@ void rl_orbis_exit_reset(void)
 
 void rl_orbis_exit(int status)
 {
+    rl_orbis_thread_dtor_not_run();
     g_exit_status = status;
     g_exited = true;
     fflush(NULL);

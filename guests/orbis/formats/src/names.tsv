@@ -3001,6 +3001,7 @@ _rtld_free_tls	freebsd
 _rtld_get_stack_prot	freebsd
 _rtld_is_dlopened	freebsd
 _rtld_thread_init	freebsd
+_sceKernelSetThreadDtors	relift
 _seterr_reply	freebsd
 _setjmp	freebsd
 _sigprocmask	relift

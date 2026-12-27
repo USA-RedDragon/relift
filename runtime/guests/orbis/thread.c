@@ -297,12 +297,16 @@ static void run_thread(struct rl_thread *rt)
     pthread_mutex_unlock(&g_lock);
     uint64_t result = rl_orbis_call_guest(t->ctx, t->start, t->arg, 0, 0);
     rl_pending *pending = &rl_common(t->ctx)->pend;
+    if (pending->kind == RL_PEND_EXIT_THREAD)
+        pending->kind = RL_PEND_NONE;
+    if (!rl_orbis_pending(t->ctx))
+        rl_orbis_run_thread_dtor(t->ctx);
+    if (!rl_orbis_pending(t->ctx))
+        rl_orbis_run_key_destructors(t->ctx, t);
     if (pending->kind == RL_PEND_EXIT_PROCESS)
         rl_orbis_exit((int)pending->code);
     if (pending->kind == RL_PEND_EXIT_THREAD)
         pending->kind = RL_PEND_NONE;
-    if (!rl_orbis_pending(t->ctx))
-        rl_orbis_run_key_destructors(t->ctx, t);
     pthread_mutex_lock(&g_lock);
     t->result = result;
     t->finished = true;

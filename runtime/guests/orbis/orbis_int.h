@@ -149,6 +149,8 @@ const char *rl_orbis_or_unknown(const char *s);
 
 /** @brief Stops a selected import, with bounded readable argument records in the local stop file only. */
 _Noreturn void rl_orbis_stop_import_args(const uint64_t args[6], const char *kind, const char *name, const char *reason);
+void rl_orbis_thread_dtor_not_run(void);
+void rl_orbis_run_thread_dtor(rl_ctx *c);
 _Noreturn void rl_orbis_stop_private(const char *kind, const char *summary, const char *detail);
 /** @brief The imports bound. */
 size_t rl_orbis_import_count(void);

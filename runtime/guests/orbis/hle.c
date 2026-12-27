@@ -53,6 +53,7 @@ typedef struct bound {
 static bound *g_bound;
 static size_t g_nbound;
 static const rl_orbis_program *g_agc;
+static _Atomic uint64_t g_thread_dtor;
 static const rl_orbis_program *g_data_faults;
 static unsigned g_data_fault_readers;
 static pthread_mutex_t g_submit = PTHREAD_MUTEX_INITIALIZER;
@@ -913,10 +914,9 @@ static void companion_warning(const rl_orbis_companion *m, const char *reason, u
     rl_log(RL_LOG_WARN, "orbis-companion", "%s: %s", name, reason);
 }
 
-static bool companion_target(const rl_orbis_program *p, const rl_orbis_companion *m, uint64_t addr)
+static bool lifted_target(const rl_orbis_program *p, uint64_t addr)
 {
-    const rl_orbis_image *image = rl_orbis_find_image(p, addr);
-    if (!image || image->base != m->image_base || !rl_orbis_guest_accessible(addr, 1, RL_VM_X))
+    if (!rl_orbis_guest_accessible(addr, 1, RL_VM_X))
         return false;
     rl_fn bound = rl_dispatch_find(addr);
     if (!bound)
@@ -932,6 +932,45 @@ static bool companion_target(const rl_orbis_program *p, const rl_orbis_companion
                 return true;
         }
     return false;
+}
+
+static bool companion_target(const rl_orbis_program *p, const rl_orbis_companion *m, uint64_t addr)
+{
+    const rl_orbis_image *image = rl_orbis_find_image(p, addr);
+    return image && image->base == m->image_base && lifted_target(p, addr);
+}
+
+/** @brief Register one PS5 libc thread destructor callback. obSCEne's native libc-startup-hooks
+ * probe observed zero in the return register for null and valid callbacks; the C return type is not established.
+ */
+uint64_t h__sceKernelSetThreadDtors(rl_orbis_call *k)
+{
+    const uint64_t addr = k->a[0];
+    if (addr && (!rl_orbis_staged_image(addr) || !lifted_target(g_agc, addr)))
+        rl_orbis_stop_import_args(k->a, "orbis-thread", "_sceKernelSetThreadDtors", "callback is not executable lifted image code");
+    atomic_store(&g_thread_dtor, addr);
+    return 0;
+}
+
+/** @brief obSCEne observed one callback on the terminating worker before join, on return and on pthread_exit.
+ * Ordering ahead of pthread key destructors follows Kyty's cleanup handler and FreeBSD libthr.
+ */
+void rl_orbis_run_thread_dtor(rl_ctx *c)
+{
+    const uint64_t addr = atomic_load(&g_thread_dtor);
+    if (!addr)
+        return;
+    if (!rl_orbis_staged_image(addr) || !lifted_target(g_agc, addr)) {
+        const uint64_t args[6] = { addr };
+        rl_orbis_stop_import_args(args, "orbis-thread", "_sceKernelSetThreadDtors", "registered callback is no longer executable lifted image code");
+    }
+    (void)rl_orbis_call_guest(c, addr, 0, 0, 0);
+}
+
+void rl_orbis_thread_dtor_not_run(void)
+{
+    if (atomic_exchange(&g_thread_dtor, 0))
+        rl_log(RL_LOG_WARN, "orbis-thread", "_sceKernelSetThreadDtors: callback not run on process exit");
 }
 
 static bool companion_call(rl_ctx *c, const rl_orbis_companion *m, uint64_t addr, bool result)
@@ -1184,6 +1223,7 @@ static int start(companion_run *run)
     if (space != 0)
         return 64 + 1;
     rl_orbis_exit_reset();
+    atomic_store(&g_thread_dtor, 0);
     if (p->gfx10)
         rl_orbis_agc_tess_reset();
     if (p->gfx10)
@@ -1278,6 +1318,7 @@ static int start(companion_run *run)
     int status = 0;
     if (rl_orbis_exited(&status))
         return status;
+    rl_orbis_thread_dtor_not_run();
     fprintf(stderr, "orbis: the program %s without _exit\n", rc == RL_OK ? "returned" : "stopped");
     return 1;
 }

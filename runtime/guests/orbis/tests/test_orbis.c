@@ -214,6 +214,7 @@ static const char *const g_imports[] = {
     "stat",
     "_open", "_read", "_close", "_nanosleep", "_sigprocmask",
     "__tls_get_addr",
+    "_sceKernelSetThreadDtors",
     "memcpy", "memset", "strcmp", "strlen", "strncat", "strncmp", "strncpy", "strstr",
     "__cxa_atexit", "__cxa_finalize",
     "sceSslInit", "sceHttp2Init", "sceHttp2Term",
@@ -1036,6 +1037,73 @@ static uint64_t module_stop_probe_fn(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_RDX] = DATA + 0x500;
     CALL_SLOT(SLOT_MISSING, CODE + 0x2b0, CODE + 0x2a0);
     return rl_guest_fatal(c, "test", "unimplemented module query returned");
+}
+
+enum { DTOR_SLOT = SLOTS + 32, DTOR_MODE = DATA + 0x530, DTOR_ENTRY = CODE + 0x840,
+       DTOR_WORKER = CODE + 0x858, DTOR_CALLBACK = CODE + 0x860, DTOR_KEY_CALLBACK = CODE + 0x868,
+       DTOR_KEY = DTOR_MODE + 8, DTOR_FS = DTOR_KEY + 8, DTOR_TRACE = DTOR_FS + 8 };
+
+static uint64_t dtor_worker_probe(rl_ctx *c, uint8_t *mem)
+{
+    const rl_orbis_hle *set = rl_orbis_hle_find(table_nid("scePthreadSetspecific"));
+    rl_orbis_call k = { .c = c, .mem = mem, .a = { rl_ld32(mem, DTOR_KEY), 1 } };
+    if (!set || set->fn(&k))
+        return rl_guest_fatal(c, "test", "thread destructor fixture key set failed");
+    rl_st64(mem, DTOR_FS, c->fs_base);
+    if (rl_ld64(mem, DTOR_MODE) != 4)
+        return CODE + 0x280;
+    c->r[RL_X64_RAX] = THREAD_EXIT_VALUE;
+    return pop64(c, mem);
+}
+
+static uint64_t dtor_callback_probe(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t bit = c->fs_base == rl_ld64(mem, DTOR_FS) && !c->r[RL_X64_RDI] ? 1 : 9;
+    rl_st64(mem, DTOR_TRACE, rl_ld64(mem, DTOR_TRACE) * 10 + bit);
+    if (rl_ld64(mem, DTOR_MODE) == 5)
+        return CODE + 0x280;
+    return pop64(c, mem);
+}
+
+static uint64_t dtor_key_callback_probe(rl_ctx *c, uint8_t *mem)
+{
+    rl_st64(mem, DTOR_TRACE, rl_ld64(mem, DTOR_TRACE) * 10 + 2);
+    return pop64(c, mem);
+}
+
+static uint64_t dtor_register_probe(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t mode = rl_ld64(mem, DTOR_MODE);
+    c->r[RL_X64_RDI] = mode == 2 ? DATA : mode == 3 ? CODE + 0x281 : DTOR_CALLBACK;
+    CALL_SLOT(DTOR_SLOT, DTOR_ENTRY + 8, DTOR_ENTRY);
+    if (c->r[RL_X64_RAX] != 0)
+        return rl_guest_fatal(c, "test", "thread destructor registration did not return zero");
+    if (mode == 1) {
+        c->r[RL_X64_RDI] = 0;
+        CALL_SLOT(DTOR_SLOT, DTOR_ENTRY + 16, DTOR_ENTRY + 8);
+        if (c->r[RL_X64_RAX] != 0)
+            return rl_guest_fatal(c, "test", "thread destructor clear did not return zero");
+    }
+    const rl_orbis_hle *create = rl_orbis_hle_find(table_nid("scePthreadKeyCreate"));
+    rl_orbis_call k = { .c = c, .mem = mem, .a = { DTOR_KEY, DTOR_KEY_CALLBACK } };
+    if (!create || create->fn(&k))
+        return rl_guest_fatal(c, "test", "thread destructor fixture key create failed");
+    c->r[RL_X64_RDI] = DATA + 0x800;
+    c->r[RL_X64_RSI] = 0;
+    c->r[RL_X64_RDX] = DTOR_WORKER;
+    c->r[RL_X64_RCX] = 0;
+    c->r[RL_X64_R8] = 0;
+    CALL_SLOT(SLOT_WRITE, DTOR_ENTRY + 17, DTOR_ENTRY + 16);
+    if (c->r[RL_X64_RAX])
+        return rl_guest_fatal(c, "test", "thread destructor fixture worker spawn failed");
+    c->r[RL_X64_RDI] = rl_ld64(mem, DATA + 0x800);
+    c->r[RL_X64_RSI] = DATA + 0x808;
+    CALL_SLOT(SLOT_ERROR, DTOR_ENTRY + 18, DTOR_ENTRY + 17);
+    const uint64_t want = mode == 1 ? 2 : mode == 5 ? 1 : 12;
+    c->r[RL_X64_RDI] = !c->r[RL_X64_RAX] && rl_ld64(mem, DATA + 0x808) == THREAD_EXIT_VALUE &&
+                       rl_ld64(mem, DTOR_TRACE) == want ? 23 : 1;
+    CALL_SLOT(SLOT_EXIT, DTOR_ENTRY + 19, DTOR_ENTRY + 18);
+    return rl_guest_fatal(c, "test", "_exit returned");
 }
 
 static uint64_t guard_probe_fn(rl_ctx *c, uint8_t *mem)
@@ -2188,6 +2256,9 @@ static uint64_t download_mkdir_entry(rl_ctx *c, uint8_t *mem)
 }
 
 static const rl_fn_entry g_fns[] = {
+    { DTOR_ENTRY, 0x18, 0, dtor_register_probe },
+    { DTOR_WORKER, 8, 0, dtor_worker_probe }, { DTOR_CALLBACK, 8, 0, dtor_callback_probe },
+    { DTOR_KEY_CALLBACK, 8, 0, dtor_key_callback_probe },
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x180, 0x40, 0, argc_fn },
     { CODE + 0x1c0, 0x30, 0, proc_param_fn },
@@ -5111,6 +5182,40 @@ TEST(orbis_sce_pthread_exit_delivers_worker_result_without_returning)
     CHECK(strstr(out, "scePthreadExit: main-thread exit") != NULL);
 }
 
+TEST(orbis_ps5_registers_and_clears_a_checked_thread_destructor)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_image_segment range = { CODE, 0x1000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC };
+    const rl_orbis_image image = { .base = CODE, .segments = &range, .segment_count = 1 };
+    const rl_orbis_import imports[] = {
+        { DTOR_SLOT, UINT64_C(0xacd856cfe96f38c5), "libkernel", "libkernel" },
+        { SLOT_MISSING, UINT64_C(0xde483bad3d0d408b), "libkernel", "libkernel" },
+        { SLOT_WRITE, table_nid("scePthreadCreate"), "libkernel", "libkernel" },
+        { SLOT_ERROR, table_nid("scePthreadJoin"), "libkernel", "libkernel" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+    p.gfx10 = true;
+    p.entry = DTOR_ENTRY;
+    p.images = &image;
+    p.image_count = 1;
+    run_args a = { &p, NULL };
+    for (unsigned mode = 0; mode < 6; ++mode) {
+        rl_st64(g_data, DTOR_MODE - DATA, mode);
+        char out[4096];
+        const int status = in_child(run_it, &a, out, sizeof out);
+        const bool rejected = mode == 2 || mode == 3;
+        if (!rejected && status != 23)
+            fputs(out, stderr);
+        CHECK_EQ(status, rejected ? 70 : 23);
+        CHECK(strstr(out, "_sceKernelSetThreadDtors: callback not run on worker exit") == NULL);
+        CHECK((strstr(out, "_sceKernelSetThreadDtors: callback not run on process exit") != NULL) == (!rejected && mode != 1));
+        if (rejected)
+            CHECK(strstr(out, "_sceKernelSetThreadDtors: callback is not executable lifted image code") != NULL);
+    }
+}
+
 TEST(orbis_tls_lookup_uses_the_thread_pointer_and_zero_fills_tbss)
 {
     rl_orbis_segment segs[2];
@@ -5354,7 +5459,6 @@ static void check_selected_import_reports(const char *only)
         { "_sceKernelRtldThreadAtexitIncrement", "libkernel", UINT64_C(0x4f3e113540816c62) },
         { "_sceKernelSetThreadAtexitCount", "libkernel", UINT64_C(0xa41ff2199da743da) },
         { "_sceKernelSetThreadAtexitReport", "libkernel", UINT64_C(0x5a109cd70dc48522) },
-        { "_sceKernelSetThreadDtors", "libkernel", UINT64_C(0xacd856cfe96f38c5) },
         { "getrusage", "libkernel", UINT64_C(0x8479594149e5c523) },
         { "sceAgcDcbSetIndexSize_0600", "libSceAgc", UINT64_C(0xfca47359e915d76d) },
         { "sceAmprAmmCommandBufferUnmapToPrt", "libSceAmpr", UINT64_C(0xdc0d97e8e087b670) },
@@ -5526,7 +5630,6 @@ TEST(orbis_report_remaining_kernel_calls_in_private)
     check_selected_import_reports("_sceKernelRtldThreadAtexitIncrement");
     check_selected_import_reports("_sceKernelSetThreadAtexitCount");
     check_selected_import_reports("_sceKernelSetThreadAtexitReport");
-    check_selected_import_reports("_sceKernelSetThreadDtors");
     check_selected_import_reports("getrusage");
     check_selected_import_reports("sceKernelGetModuleInfoForUnwind");
     check_selected_import_reports("sceKernelGetModuleInfoFromAddr");

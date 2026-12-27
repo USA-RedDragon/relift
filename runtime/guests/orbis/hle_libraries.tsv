@@ -1,4 +1,5 @@
 __tls_get_addr	libkernel	both
+_sceKernelSetThreadDtors	libkernel	ps5
 signal	libkernel	ps5
 sceAgcCreateShader	libSceAgc	ps5
 sceAgcCbNopGetSize	libSceAgc	ps5

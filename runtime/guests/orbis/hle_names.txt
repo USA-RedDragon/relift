@@ -67,6 +67,7 @@ sysconf
 open
 __error
 __tls_get_addr
+_sceKernelSetThreadDtors
 memcpy
 memset
 strcmp

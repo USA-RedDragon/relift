@@ -18,6 +18,7 @@ uint64_t h__ioctl(rl_orbis_call *k);
 uint64_t h__nanosleep(rl_orbis_call *k);
 uint64_t h__open(rl_orbis_call *k);
 uint64_t h__read(rl_orbis_call *k);
+uint64_t h__sceKernelSetThreadDtors(rl_orbis_call *k);
 uint64_t h__sigprocmask(rl_orbis_call *k);
 uint64_t h__write(rl_orbis_call *k);
 uint64_t h__writev(rl_orbis_call *k);
