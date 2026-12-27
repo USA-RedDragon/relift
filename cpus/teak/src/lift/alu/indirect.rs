@@ -1,5 +1,4 @@
 use super::*;
-const ARP: [Reg; 4] = [ARP0, ARP1, ARP2, ARP3];
 impl State<'_> {
     pub(super) fn ar(&self, r: u128, s: u128, offset: bool) -> (V, V) {
         let a = self.get([AR0, AR1][r as usize / 2]);
@@ -7,20 +6,6 @@ impl State<'_> {
         let unit = self.field(a, if r & 1 == 0 { 13 } else { 10 }, 3);
         let mode = self.field(b, if s & 1 == 0 { 5 } else { 0 }, 5);
         self.indirect(unit, mode, false, offset)
-    }
-    pub(super) fn arp(&self, r: u128, s: u128, j: bool, dmod: bool, offset: bool) -> (V, V) {
-        let a = self.get(ARP[r as usize]);
-        let b = self.get(ARP[s as usize]);
-        let unit = self.field(a, if j { 13 } else { 10 }, 2);
-        let unit = if j { self.add(unit, self.k(4)) } else { unit };
-        let mode = self.field(b, if j { 5 } else { 0 }, 5);
-        self.indirect(unit, mode, dmod, offset)
-    }
-    pub(super) fn arp_pointer(&self, r: u128) -> V {
-        let unit = self.field(self.get(ARP[r as usize]), 10, 2);
-        RN[..4].iter().enumerate().fold(self.k(0), |v, (n, &reg)| {
-            self.sel(self.eq(unit, self.k(n as u128)), self.get(reg), v)
-        })
     }
     pub(super) fn dynamic_bit(&self, value: V, unit: V) -> V {
         let v = self.b.borrow_mut().bin(BinOp::LShr, value, unit);

@@ -5,7 +5,6 @@ mod address;
 mod arithmetic;
 mod context;
 mod indirect;
-mod modify;
 mod moves;
 mod pairs;
 mod product;
@@ -13,7 +12,6 @@ mod registers;
 mod repeat;
 mod shift;
 mod stack;
-mod viterbi;
 
 pub(super) const ACC: [Reg; 4] = [B0, B1, A0, A1];
 pub(super) const RN: [Reg; 8] = [R0, R1, R2, R3, R4, R5, R6, R7];
@@ -136,9 +134,5 @@ impl<'a> State<'a> {
     }
     fn store(&self, addr: V, val: V) {
         data_write(&mut self.b.borrow_mut(), addr, val);
-    }
-    fn page(&self, off: u128) -> V {
-        let page = self.get(PAGE);
-        paged(&mut self.b.borrow_mut(), page, off)
     }
 }

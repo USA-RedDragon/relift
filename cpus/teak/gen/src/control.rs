@@ -13,27 +13,9 @@ struct Teak;
 impl Cpu for Teak {
     fn cut(g: &mut Gen<'_, Self>, name: &str, args: &[V], _: Option<u32>) -> R<Option<V>> {
         let method = match name {
-            "PairSum" => "pair_sum",
-            "PairSv" => "pair_sv",
-            "VtrMove" => "vtr_move",
-            "MinMax" => "min_max",
-            "DivStep" => "div_step",
-            "Compare" => "compare",
-            "CompareProd" => "compare_prod",
-            "VtrCounter" => "vtr_counter",
-            "VtrSelect" => "vtr_select",
-            "VtrStore" => "vtr_store",
-            "VtrPair" => "vtr_pair",
-            "SearchA" => "search_a",
-            "SearchAb" => "search_ab",
-            "SearchMem" => "search_mem",
-            "TestIndex" => "test_index",
             "LowStatus" => "low_status",
             "StatusMemory" => "status_memory",
             "StatusOffset" => "status_offset",
-            "MoveShift" => "move_shift",
-            "Rounded" => "rounded",
-            "Limit" => "limit",
             "PushImm" => "push_imm",
             "StackBus" => "stack_bus",
             "StackExt" => "stack_ext",
@@ -247,8 +229,8 @@ impl Cpu for Teak {
         let width =
             match name {
                 "P0" | "P1" => 32,
-                "M3" | "MIXP" | "LC" | "LOOP1COUNT" | "LOOP2COUNT" | "LOOP3COUNT" | "STT2"
-                | "EXT0" | "EXT1" | "EXT2" | "EXT3" => 16,
+                "CBS" | "VTR0" | "VTR1" | "M3" | "MIXP" | "LC" | "LOOP1COUNT" | "LOOP2COUNT"
+                | "LOOP3COUNT" | "STT2" | "EXT0" | "EXT1" | "EXT2" | "EXT3" => 16,
                 "STEPI" | "STEPJ" | "MODI" | "MODJ" | "PAGE" | "PS0" | "PS1" | "PCMHI" | "FC1"
                 | "IE" | "PE0" | "PE1" | "PRPAGE" => {
                     let width = match name {
@@ -399,6 +381,7 @@ pub fn generate() -> String {
     model.load_text(include_str!("../product.sail"));
     model.load_text(include_str!("../bus.sail"));
     model.load_text(include_str!("../moves.sail"));
+    model.load_text(include_str!("../pairs.sail"));
     let mut out = String::from(
         "use super::*;\nuse relift_ir::{BinOp, CmpOp, UnOp};\n\npub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) -> bool {\n    let w = u128::from(word);\n    match id {\n",
     );
@@ -425,7 +408,7 @@ pub fn generate() -> String {
         for p in stage::clauses(&model, "control", bits) {
             let id = ids[p.index];
             let (shift, count) = match id {
-                224 => (0, 32),
+                224 | 303 => (0, 32),
                 225 if p.value & 31 == 12 => (5, 32),
                 276 => (0, 2),
                 2 | 87 | 88 => (0, 16),
@@ -485,7 +468,7 @@ pub fn generate() -> String {
                         .unwrap();
                     }
                 }
-                if matches!(id, 267..=282 | 291..=300 | 48..=61 | 72..=83 | 86 | 326..=328 | 350..=359 | 363..=442)
+                if matches!(id, 48..=83 | 86 | 158..=159 | 267..=282 | 286..=306 | 310..=313 | 317..=442)
                 {
                     let body = out.split_off(start);
                     let has_word = body.contains("(w ") || body.contains("= w ");
@@ -621,4 +604,33 @@ fn moves_are_staged_from_sail() {
     }
     assert!(!templates.contains("paged(b,"));
     assert!(!templates.contains("offset(b,"));
+}
+#[test]
+fn pairs_and_searches_are_staged_from_sail() {
+    let templates = generate();
+    for name in [
+        "pair_sum(",
+        "pair_sv(",
+        "min_max(",
+        "vtr_store(",
+        "vtr_move(",
+        "compare(",
+        "vtr_pair(",
+        "vtr_counter(",
+        "vtr_select(",
+        "div_step(",
+        "compare_prod(",
+        "search_a(",
+        "search_ab(",
+        "search_mem(",
+        "move_shift(",
+        "rounded(",
+        "test_index(",
+        "limit(",
+    ] {
+        assert!(
+            !templates.contains(&format!("State::new(b).{name}")),
+            "{name}"
+        );
+    }
 }

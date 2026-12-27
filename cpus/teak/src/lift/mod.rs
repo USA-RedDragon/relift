@@ -582,12 +582,6 @@ pub fn registers() -> RegFile {
     RegFile::new("teak", &DECLS)
 }
 
-fn paged(b: &mut Builder, base: relift_ir::Value, imm: u128) -> relift_ir::Value {
-    let page = b.extract(base, 0, Width::W8);
-    let off = b.konst(Width::W8, imm);
-    b.concat(page, off)
-}
-
 fn data_read(b: &mut Builder, addr: relift_ir::Value) -> relift_ir::Value {
     b.intrinsic("teak_data_read", &[addr], Some(Width::W16))
 }
@@ -709,4 +703,60 @@ fn build(pc: u32, words: &[u16], sequenced: bool) -> Result<Block, u16> {
             flow: Flow::Jump,
         },
     ))
+}
+#[test]
+fn reads_forward_pending_fields_without_changing_prior_reads() {
+    use relift_ir::interp::{FlatMemory, NoIntrinsics, State, run};
+    let mut b = Builder {
+        ir: relift_ir::Builder::new(registers(), Width::W32, 0),
+        writes: Vec::new(),
+    };
+    for (reg, start, before, after, value) in [
+        (FLAGS, 3, EXT0, EXT1, 8),
+        (R0, 0, EXT2, EXT3, 0xfffe),
+        (A0, 16, X0, X1, 0xbeef1234),
+    ] {
+        let old = b.get(reg);
+        let width = b.regs().width(reg);
+        let update = b.konst(width, value);
+        b.set(reg, update);
+        let new = b.get(reg);
+        for (v, out) in [(old, before), (new, after)] {
+            let n = if reg == FLAGS { 1 } else { 16 };
+            let field = b.extract(v, start, Width::new(n));
+            let field = if n == 1 {
+                b.zext(field, Width::W16)
+            } else {
+                field
+            };
+            b.set(out, field);
+        }
+    }
+    for (reg, v) in b.writes {
+        b.ir.set(reg, v);
+    }
+    let block = b.ir.finish(
+        1,
+        Exit {
+            next: Next::Const(1),
+            flow: Flow::Jump,
+        },
+    );
+    let mut state = State::new(102);
+    state.regs[R0.0 as usize] = 17;
+    state.regs[A0.0 as usize] = 0xcafe4567;
+    run(
+        &block,
+        &mut state,
+        &mut FlatMemory {
+            base: 0,
+            bytes: vec![],
+        },
+        &mut NoIntrinsics,
+    )
+    .unwrap();
+    assert_eq!(
+        [EXT0, EXT1, EXT2, EXT3, X0, X1].map(|r| state.regs[r.0 as usize]),
+        [0, 1, 17, 0xfffe, 0xcafe, 0xbeef]
+    );
 }

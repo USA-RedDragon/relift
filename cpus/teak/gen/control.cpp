@@ -111,7 +111,7 @@ int main() {
         if (direct || pair || wrap || alias) directed = 1;
         if (direct && word != 0x4990) directed = 2;
         if (mac) directed = word == 0x5eaa ? 33 : 32;
-        if (word == 0x906c) directed = 1;
+        if (word == 0x906c || word == 0x0039 || word == 0x5b1a || word == 0x8c60) directed = 1;
         std::mt19937 saved;
         for (int trial = 0; trial < 8 + directed; ++trial) {
             if (trial == 8) saved = rng;
@@ -303,6 +303,16 @@ int main() {
                     state.fvl = state.flm = 0;
                 }
                 if (word == 0x5eaa && trial == 40) state.r[6] = state.y[0] = 0xffff;
+                if (word == 0x0039 || word == 0x5b1a || word == 0x8c60) {
+                    state.fz = state.fm = state.fn = state.fc0 = state.fv = state.fe = 0;
+                    state.flm = state.fvl = state.fr = state.iu[0] = state.iu[1] = 0;
+                    state.pe[0] = state.pe[1] = 0;
+                    state.Set<Teakra::mod2>(0);
+                    state.Set<Teakra::arp0>(0);
+                    state.r[0] = state.r[4] = 0x20;
+                    state.a[0] = word == 0x5b1a ? 0x80000000u : 0x12345678;
+                    data_ram[0x20] = 0xabcd;
+                }
                 if (word == 0x906c) {
                     state.Set<Teakra::mod0>(2);
                     state.b[0] = 0x7fffffffffull;
