@@ -542,10 +542,13 @@ mod disk {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn installed_report(component: &str, manager: &crate::manager::Manager) -> Report {
-    let Some(root) = manager.component_root() else {
+    let Some(root) = manager
+        .component_root()
+        .and_then(|root| root.canonicalize().ok())
+    else {
         return Report::default();
     };
-    disk::installed(component, root, &manager.installed().0)
+    disk::installed(component, &root, &manager.installed().0)
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -859,6 +862,44 @@ mod tests {
         let files = super::installed("runtime", &fixture_manager(root.path()));
         let texts: Vec<_> = files.iter().map(|file| file.text.as_str()).collect();
         assert_eq!(texts, ["GAME-FONT-NOTICES", "runtime-NOTICES"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn installed_notices_accept_a_linked_components_root() {
+        use std::fs;
+        use std::os::unix::fs::symlink;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let home = fixture.path().join("real-home");
+        let components = home.join("components");
+        let package = runtime(&components, "runtime-gb-linux-x64", "1.0.0");
+        let text = "Installed notice.\n";
+        crate::fixture_file(package.join("LICENSE"), text).unwrap();
+
+        let outside = fixture.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        let other_notice = outside.join("LICENSE");
+        crate::fixture_file(&other_notice, "Outside notice.\n").unwrap();
+        symlink(&other_notice, package.join("NOTICE")).unwrap();
+        symlink(&outside, package.join("licenses")).unwrap();
+        let linked_home = fixture.path().join("home");
+        symlink(&home, &linked_home).unwrap();
+        let linked_components = fixture.path().join("linked-components");
+        symlink(&components, &linked_components).unwrap();
+
+        for root in [linked_home.join("components"), linked_components] {
+            let manager = fixture_manager(&root);
+            assert_eq!(manager.installed().0.len(), 1);
+            assert_eq!(
+                super::installed("runtime", &manager),
+                [File {
+                    path: "runtime-gb-linux-x64/1.0.0/LICENSE".into(),
+                    text: text.into(),
+                }],
+                "{root:?}"
+            );
+        }
     }
 
     #[test]
