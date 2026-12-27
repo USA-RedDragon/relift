@@ -3095,7 +3095,22 @@ static bool unordered_draw(void *user, rl_orbis_pm4 *pm, const rl_orbis_pm4_pack
 }
 
 /** @brief Synthetic stages and SPIR-V from cargo run -p relift-gpu-amdgpu --example orbis_graphics. */
-TEST(orbis_gfx10_submit_graphics)
+enum graphics_feature {
+    GFX_MRT_UNORM8,
+    GFX_NGG,
+    GFX_FLAT_RAW,
+    GFX_PERSPECTIVE,
+    GFX_QUADS,
+    GFX_EXPORTS,
+    GFX_GUARDED,
+    GFX_INDIRECT,
+    GFX_SAMPLED_FORMATS,
+    GFX_BLOCK_COMPRESSION,
+    GFX_FILTERS_VOLUME,
+    GFX_COHERENCY,
+};
+
+static void submit_graphics(enum graphics_feature feature)
 {
 #include "graphics_spv.inc"
 #include "integer_spv.inc"
@@ -3160,134 +3175,137 @@ TEST(orbis_gfx10_submit_graphics)
     if (rc != 33)
         fprintf(stderr, "%s", out);
     CHECK_EQ(rc, 33);
+    if (feature == GFX_MRT_UNORM8) {
 #include "mrt_spv.inc"
-    rl_orbis_graphics mrt[] = { catalog[0], catalog[1] };
-    p.graphics = mrt;
-    segs[1].size = 0x8000;
-    for (unsigned n = 2; n <= 4; n += 2) {
-        bool dual = n == 2;
-        g_data[0x4C] = dual ? 11 : 12;
-        mrt[1].requirements = RL_ORBIS_PS_NO_LIVE_INPUTS | RL_ORBIS_PS_MRT;
-        mrt[1].spv = dual ? Dual : Quad;
-        mrt[1].spv_bytes = dual ? sizeof Dual : sizeof Quad;
-        mrt[1].color_format = dual ? 0x74 : 0x4444;
-        uint32_t targets[96] = { 0xC0016900, 0x1C5, mrt[1].color_format,
-            0xC0026900, 0x8E, dual ? 0x33 : 0xF0FF, dual ? 0x33 : 0xFFFF };
-        unsigned at = 7;
-        for (unsigned i = 0; i < n; i++) {
-            unsigned reg = 0x318 + 15 * i;
-            unsigned info = dual ? (i ? 0x70414 : 0x714) : 0x730;
-            uint32_t slot[] = { 0xC0016900, reg, (DATA + (i + 1) * 0x1000) >> 8,
-                0xC0016900, reg + 4, info, 0xC0016900, 0x3B0 + i, (15 << 14) | 15,
-                0xC0016900, 0x3B8 + i, 1 << 24, 0xC0016900, 0x1E0 + i, !dual && i == 1 ? 0x40000101 : 0 };
-            memcpy(targets + at, slot, sizeof slot);
-            at += sizeof slot / 4;
-        }
-        memcpy(targets + at, commands + count - 11, 44);
-        uint32_t length = count + at;
-        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
-        uint8_t *tail = g_data + (WORDS - DATA) + 4 * (count - 11);
-        memcpy(tail, targets, (at + 11) * 4);
-        rc = in_child(run_it, &a, out, sizeof out);
-        if (rc != 33)
-            fprintf(stderr, "%s", out);
-        CHECK_EQ(rc, 33);
-        fprintf(stderr, "GFX10 MRT %u: 256 pixels and padding matched on each attachment\n", n);
-        if (!dual) {
-#include "unorm_spv.inc"
-            targets[5] = 0xFFFF;
-            for (unsigned i = 0; i < 4; i++) {
-                targets[12 + i * 15] = 10 << 2;
-                targets[21 + i * 15] = 0;
+        rl_orbis_graphics mrt[] = { catalog[0], catalog[1] };
+        p.graphics = mrt;
+        segs[1].size = 0x8000;
+        for (unsigned n = 2; n <= 4; n += 2) {
+            bool dual = n == 2;
+            g_data[0x4C] = dual ? 11 : 12;
+            mrt[1].requirements = RL_ORBIS_PS_NO_LIVE_INPUTS | RL_ORBIS_PS_MRT;
+            mrt[1].spv = dual ? Dual : Quad;
+            mrt[1].spv_bytes = dual ? sizeof Dual : sizeof Quad;
+            mrt[1].color_format = dual ? 0x74 : 0x4444;
+            uint32_t targets[96] = { 0xC0016900, 0x1C5, mrt[1].color_format,
+                0xC0026900, 0x8E, dual ? 0x33 : 0xF0FF, dual ? 0x33 : 0xFFFF };
+            unsigned at = 7;
+            for (unsigned i = 0; i < n; i++) {
+                unsigned reg = 0x318 + 15 * i;
+                unsigned info = dual ? (i ? 0x70414 : 0x714) : 0x730;
+                uint32_t slot[] = { 0xC0016900, reg, (DATA + (i + 1) * 0x1000) >> 8,
+                    0xC0016900, reg + 4, info, 0xC0016900, 0x3B0 + i, (15 << 14) | 15,
+                    0xC0016900, 0x3B8 + i, 1 << 24, 0xC0016900, 0x1E0 + i, !dual && i == 1 ? 0x40000101 : 0 };
+                memcpy(targets + at, slot, sizeof slot);
+                at += sizeof slot / 4;
             }
-            memcpy(tail, targets, at * 4);
-            mrt[1].spv = UnormCodes;
-            mrt[1].spv_bytes = sizeof UnormCodes;
-            g_data[0x4C] = 25;
-            rc = in_child(run_it, &a, out, sizeof out);
-            if (rc != 33)
-                fprintf(stderr, "%s", out);
-            CHECK_EQ(rc, 33);
-            /** @brief Same module across masks 15,5,15. Require 5 to export the ramp;
-             * the middle strip enables copy blending only on targets one and three. */
-            uint32_t mixed[sizeof UnormCodes / 4];
-            memcpy(mixed, UnormCodes, sizeof mixed);
-            CHECK_EQ(mixed[155], 15);
-            mixed[155] = 5;
-            mrt[1].spv = mixed;
-            uint32_t change[] = {
-                0xC0012D00, 3, 2,
-                0xC0016900, 0x1E1, 0x40000001, 0xC0016900, 0x1E3, 0x40000001,
-                0xC0026900, 0x81, 0x80000004, 0x00100010, 0xC0012D00, 3, 2,
-                0xC0016900, 0x1E1, 0, 0xC0016900, 0x1E3, 0,
-                0xC0026900, 0x81, 0x8000000C, 0x00100010,
-            };
-            memcpy(tail + at * 4, change, sizeof change);
-            memcpy(tail + at * 4 + sizeof change, commands + count - 11, 44);
-            length += sizeof change / 4;
+            memcpy(targets + at, commands + count - 11, 44);
+            uint32_t length = count + at;
             memcpy(g_data + (DCB - DATA) + 8, &length, 4);
-            g_data[0x4C] = 26;
+            uint8_t *tail = g_data + (WORDS - DATA) + 4 * (count - 11);
+            memcpy(tail, targets, (at + 11) * 4);
             rc = in_child(run_it, &a, out, sizeof out);
             if (rc != 33)
                 fprintf(stderr, "%s", out);
             CHECK_EQ(rc, 33);
-            for (unsigned row = 0; row < 8; row++) {
-                bool four = row >= 4;
-                mrt[1] = four ? RoundFour[0] : RoundOne[0];
-                memcpy(g_data + (SHADER - DATA) + 0x200, mrt[1].code, mrt[1].code_bytes);
-                unsigned pos = four ? at : 0;
-                uint32_t config[] = { 0xC0016900, 0x1B6, 0, 0xC0027600, 0x0A, 0xC0000,
-                    four ? 16 : 8 };
-                uint32_t users[10] = { four ? 0xC0087600 : 0xC0047600, 0x0C };
-                for (unsigned j = 0; j < (four ? 16u : 4u); j++) {
-                    static const uint32_t f32[] = { 0x3EFFFFFF, 0x3F000000, 0x3F000001, 0x3F800000 };
-                    static const uint32_t f16[] = { 0x37FF, 0x3800, 0x3801, 0x3C00 };
-                    unsigned at_value = (row + j + j / 4) % 4;
-                    if (four)
-                        users[2 + j / 2] |= f16[at_value] << (16 * (j % 2));
-                    else
-                        users[2 + j] = f32[at_value];
+            fprintf(stderr, "GFX10 MRT %u: 256 pixels and padding matched on each attachment\n", n);
+            if (!dual) {
+#include "unorm_spv.inc"
+                targets[5] = 0xFFFF;
+                for (unsigned i = 0; i < 4; i++) {
+                    targets[12 + i * 15] = 10 << 2;
+                    targets[21 + i * 15] = 0;
                 }
-                memcpy(tail, targets, pos * 4);
-                memcpy(tail + pos * 4, config, sizeof config);
-                pos += 7;
-                memcpy(tail + pos * 4, users, four ? 40 : 24);
-                pos += four ? 10 : 6;
-                memcpy(tail + pos * 4, commands + count - 11, 44);
-                length = count + pos;
-                memcpy(g_data + (DCB - DATA) + 8, &length, 4);
-                g_data[0x4C] = 17 + row;
+                memcpy(tail, targets, at * 4);
+                mrt[1].spv = UnormCodes;
+                mrt[1].spv_bytes = sizeof UnormCodes;
+                g_data[0x4C] = 25;
                 rc = in_child(run_it, &a, out, sizeof out);
                 if (rc != 33)
                     fprintf(stderr, "%s", out);
                 CHECK_EQ(rc, 33);
+                /** @brief Same module across masks 15,5,15. Require 5 to export the ramp;
+                 * the middle strip enables copy blending only on targets one and three. */
+                uint32_t mixed[sizeof UnormCodes / 4];
+                memcpy(mixed, UnormCodes, sizeof mixed);
+                CHECK_EQ(mixed[155], 15);
+                mixed[155] = 5;
+                mrt[1].spv = mixed;
+                uint32_t change[] = {
+                    0xC0012D00, 3, 2,
+                    0xC0016900, 0x1E1, 0x40000001, 0xC0016900, 0x1E3, 0x40000001,
+                    0xC0026900, 0x81, 0x80000004, 0x00100010, 0xC0012D00, 3, 2,
+                    0xC0016900, 0x1E1, 0, 0xC0016900, 0x1E3, 0,
+                    0xC0026900, 0x81, 0x8000000C, 0x00100010,
+                };
+                memcpy(tail + at * 4, change, sizeof change);
+                memcpy(tail + at * 4 + sizeof change, commands + count - 11, 44);
+                length += sizeof change / 4;
+                memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+                g_data[0x4C] = 26;
+                rc = in_child(run_it, &a, out, sizeof out);
+                if (rc != 33)
+                    fprintf(stderr, "%s", out);
+                CHECK_EQ(rc, 33);
+                for (unsigned row = 0; row < 8; row++) {
+                    bool four = row >= 4;
+                    mrt[1] = four ? RoundFour[0] : RoundOne[0];
+                    memcpy(g_data + (SHADER - DATA) + 0x200, mrt[1].code, mrt[1].code_bytes);
+                    unsigned pos = four ? at : 0;
+                    uint32_t config[] = { 0xC0016900, 0x1B6, 0, 0xC0027600, 0x0A, 0xC0000,
+                        four ? 16 : 8 };
+                    uint32_t users[10] = { four ? 0xC0087600 : 0xC0047600, 0x0C };
+                    for (unsigned j = 0; j < (four ? 16u : 4u); j++) {
+                        static const uint32_t f32[] = { 0x3EFFFFFF, 0x3F000000, 0x3F000001, 0x3F800000 };
+                        static const uint32_t f16[] = { 0x37FF, 0x3800, 0x3801, 0x3C00 };
+                        unsigned at_value = (row + j + j / 4) % 4;
+                        if (four)
+                            users[2 + j / 2] |= f16[at_value] << (16 * (j % 2));
+                        else
+                            users[2 + j] = f32[at_value];
+                    }
+                    memcpy(tail, targets, pos * 4);
+                    memcpy(tail + pos * 4, config, sizeof config);
+                    pos += 7;
+                    memcpy(tail + pos * 4, users, four ? 40 : 24);
+                    pos += four ? 10 : 6;
+                    memcpy(tail + pos * 4, commands + count - 11, 44);
+                    length = count + pos;
+                    memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+                    g_data[0x4C] = 17 + row;
+                    rc = in_child(run_it, &a, out, sizeof out);
+                    if (rc != 33)
+                        fprintf(stderr, "%s", out);
+                    CHECK_EQ(rc, 33);
+                }
+                memcpy(g_data + (SHADER - DATA) + 0x200, ps, sizeof ps);
+                fprintf(stderr, "GFX10 UNORM8: every byte and both sides of half matched, single and MRT4\n");
             }
-            memcpy(g_data + (SHADER - DATA) + 0x200, ps, sizeof ps);
-            fprintf(stderr, "GFX10 UNORM8: every byte and both sides of half matched, single and MRT4\n");
-        }
-        if (dual) {
-            const struct { unsigned index, value; const char *reason; } invalid[] = {
-                { 24, targets[9], "overlapping color targets" },
-                { 27, 0, "export without CB_COLOR1" },
-                { 27, 0x714, "incompatible with CB_COLOR1" },
-                { 30, 15, "CB_COLOR1 size mismatch" },
-                { 36, 0x40000001, "CB_BLEND1_CONTROL" },
-                { 6, 3, "CB_SHADER_MASK" },
-                { 5, 0x133, "extra color target 2" },
-            };
-            for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
-                memcpy(tail + 4 * invalid[i].index, &invalid[i].value, 4);
-                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, invalid[i].reason));
-                memcpy(tail + 4 * invalid[i].index, targets + invalid[i].index, 4);
+            if (dual) {
+                const struct { unsigned index, value; const char *reason; } invalid[] = {
+                    { 24, targets[9], "overlapping color targets" },
+                    { 27, 0, "export without CB_COLOR1" },
+                    { 27, 0x714, "incompatible with CB_COLOR1" },
+                    { 30, 15, "CB_COLOR1 size mismatch" },
+                    { 36, 0x40000001, "CB_BLEND1_CONTROL" },
+                    { 6, 3, "CB_SHADER_MASK" },
+                    { 5, 0x133, "extra color target 2" },
+                };
+                for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
+                    memcpy(tail + 4 * invalid[i].index, &invalid[i].value, 4);
+                    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, invalid[i].reason));
+                    memcpy(tail + 4 * invalid[i].index, targets + invalid[i].index, 4);
+                }
+                uint32_t alias[] = { 0xC0016900, 0x200, 0x76, 0xC0016900, 0x10, 3,
+                    0xC0016900, 7, (15 << 16) | 15, 0xC0016900, 0x12, targets[24], 0xC0016900, 0x14, targets[24] };
+                memcpy(tail + 4 * at, alias, sizeof alias);
+                memcpy(tail + 4 * at + sizeof alias, commands + count - 11, 44);
+                length += sizeof alias / 4;
+                memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "overlapping color and depth"));
             }
-            uint32_t alias[] = { 0xC0016900, 0x200, 0x76, 0xC0016900, 0x10, 3,
-                0xC0016900, 7, (15 << 16) | 15, 0xC0016900, 0x12, targets[24], 0xC0016900, 0x14, targets[24] };
-            memcpy(tail + 4 * at, alias, sizeof alias);
-            memcpy(tail + 4 * at + sizeof alias, commands + count - 11, 44);
-            length += sizeof alias / 4;
-            memcpy(g_data + (DCB - DATA) + 8, &length, 4);
-            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "overlapping color and depth"));
         }
+        return;
     }
     g_data[0x4C] = 1;
     segs[1].size = 0x4000;
@@ -3311,52 +3329,56 @@ TEST(orbis_gfx10_submit_graphics)
     memcpy(g_data + (DCB - DATA) + 8, &extended, 4);
     memcpy(g_data + (WORDS - DATA) + 4 * prefix, launch, sizeof launch);
     memcpy(g_data + (WORDS - DATA) + 4 * prefix + sizeof launch, commands + prefix, 44);
-    uint32_t errors[] = { 0xC0016900, 0x205, 1u << 19, 0xC0016900, 0x1C4, 1, 0xC0016900, 0x2E5, 1 };
-    uint32_t combined = extended + sizeof errors / 4;
-    uint8_t *bad_state = g_data + (WORDS - DATA) + 4 * prefix + sizeof launch;
-    memcpy(g_data + (DCB - DATA) + 8, &combined, 4);
-    memcpy(bad_state, errors, sizeof errors);
-    memcpy(bad_state + sizeof errors, commands + prefix, 44);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PROVOKING_VTX_LAST") &&
-          strstr(out, "SPI_SHADER_Z_FORMAT") && strstr(out, "VGT_STRMOUT_CONFIG") && !strstr(out, "fnv1a64") &&
-          !strstr(out, "VGT_SHADER_STAGES_EN=") && !strstr(out, "wave="));
-    memcpy(g_data + (DCB - DATA) + 8, &extended, 4);
-    memcpy(bad_state, commands + prefix, 44);
-    g_data[WORDS - DATA + 4] = 2;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "NGG layer"));
-    g_data[WORDS - DATA + 4] = 1;
-    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
     uint8_t *draw = g_data + (WORDS - DATA) + 4 * prefix + sizeof launch;
-    draw[4] = 6;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "NGG single triangle"));
-    stages[0].requirements = 1u << 31;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "NGG requirements"));
-    stages[0].requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GE_CNTL") && !strstr(out, "GE_CNTL 0x") &&
-          !strstr(out, "vertices wave"));
     uint32_t group[] = {
         0xC0017900, 0x25B, (32 << 9) | 32, 0xC0016900, 0x1FF, 32,
         0xC0016900, 0x291, 32 | (32 << 11) | (32 << 22),
         0xC0016900, 0x1E0, 0x40000101, 0xC0017600, 0x0C, 0x3E800000,
     };
-    uint32_t grouped = extended + sizeof group / 4;
-    memcpy(g_data + (DCB - DATA) + 8, &grouped, 4);
-    memcpy(draw, group, sizeof group);
-    memcpy(draw + sizeof group, commands + prefix, 44);
-    draw[sizeof group + 4] = 6;
-    g_data[0x64] = 1;
-    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-    g_data[0x64] = 0;
-    draw[sizeof group + 4] = 33;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GE_CNTL"));
-    draw[sizeof group + 4] = 5;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "triangle list"));
-    draw[sizeof group + 4] = 6;
-    draw[32] = 31;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "VGT_GS_ONCHIP_CNTL"));
-    draw[32] = 32;
-    draw[20] = 31;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GE_MAX_OUTPUT_PER_SUBGROUP"));
+    if (feature == GFX_NGG) {
+        uint32_t errors[] = { 0xC0016900, 0x205, 1u << 19, 0xC0016900, 0x1C4, 1, 0xC0016900, 0x2E5, 1 };
+        uint32_t combined = extended + sizeof errors / 4;
+        uint8_t *bad_state = g_data + (WORDS - DATA) + 4 * prefix + sizeof launch;
+        memcpy(g_data + (DCB - DATA) + 8, &combined, 4);
+        memcpy(bad_state, errors, sizeof errors);
+        memcpy(bad_state + sizeof errors, commands + prefix, 44);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PROVOKING_VTX_LAST") &&
+              strstr(out, "SPI_SHADER_Z_FORMAT") && strstr(out, "VGT_STRMOUT_CONFIG") && !strstr(out, "fnv1a64") &&
+              !strstr(out, "VGT_SHADER_STAGES_EN=") && !strstr(out, "wave="));
+        memcpy(g_data + (DCB - DATA) + 8, &extended, 4);
+        memcpy(bad_state, commands + prefix, 44);
+        g_data[WORDS - DATA + 4] = 2;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "NGG layer"));
+        g_data[WORDS - DATA + 4] = 1;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        draw[4] = 6;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "NGG single triangle"));
+        stages[0].requirements = 1u << 31;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "NGG requirements"));
+        stages[0].requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GE_CNTL") && !strstr(out, "GE_CNTL 0x") &&
+              !strstr(out, "vertices wave"));
+        uint32_t grouped = extended + sizeof group / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &grouped, 4);
+        memcpy(draw, group, sizeof group);
+        memcpy(draw + sizeof group, commands + prefix, 44);
+        draw[sizeof group + 4] = 6;
+        g_data[0x64] = 1;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        g_data[0x64] = 0;
+        draw[sizeof group + 4] = 33;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GE_CNTL"));
+        draw[sizeof group + 4] = 5;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "triangle list"));
+        draw[sizeof group + 4] = 6;
+        draw[32] = 31;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "VGT_GS_ONCHIP_CNTL"));
+        draw[32] = 32;
+        draw[20] = 31;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GE_MAX_OUTPUT_PER_SUBGROUP"));
+        return;
+    }
+    stages[0].requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH;
 #include "flat_spv.inc"
     rl_orbis_graphics flat[] = { stages[0], stages[1] };
     flat[0].spv = FlatVertex;
@@ -3376,88 +3398,96 @@ TEST(orbis_gfx10_submit_graphics)
     memcpy(draw, group, 36);
     memcpy(draw + 36, params, sizeof params);
     memcpy(draw + 36 + sizeof params, commands + prefix, 44);
-    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-    flat[0].requirements |= RL_ORBIS_GS_RAW_BUFFER;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GS_RAW_BUFFER") && strstr(out, "V#"));
-#include "raw_spv.inc"
-    rl_orbis_graphics raw[] = { flat[0], flat[1] };
-    raw[0].spv = RawVertex;
-    raw[0].spv_bytes = sizeof RawVertex;
-    raw[0].user_sgprs = 5;
-    raw[0].raw_pair = 3;
-    raw[0].raw_base_lshift = 4;
-    raw[0].raw_size_word = 5;
-    raw[0].raw_size_rshift = 3;
-    raw[0].raw_size_lshift = 2;
-    p.graphics = raw;
-    uint32_t rgb[] = { 0x3F800000, 0, 0x3F800000, 0xDECAFBAD };
-    memcpy(g_data + 0xD00, rgb, sizeof rgb);
-    uint32_t users[] = { 0xC0067600, 0x8B, (3u << 16) | 10, 0, 0, (DATA + 0xD00) >> 4, 0xDEAD0000, 39 };
-    uint32_t raw_count = flat_count + sizeof users / 4;
     uint8_t *regs = draw + 36 + sizeof params;
-    memcpy(g_data + (DCB - DATA) + 8, &raw_count, 4);
-    memcpy(regs, users, sizeof users);
-    memcpy(regs + sizeof users, commands + prefix, 44);
-    rc = in_child(run_it, &a, out, sizeof out);
-    if (rc != 33)
-        fprintf(stderr, "%s", out);
-    CHECK_EQ(rc, 33);
-    g_data[0xD0C] ^= 1;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "vertex shader fault 0x4"));
-    g_data[0xD0C] ^= 1;
-    raw[0].raw_pair = 2;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# user"));
-    raw[0].raw_pair = 3;
-    raw[0].raw_size_word = 6;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# user"));
-    raw[0].raw_size_word = 5;
-    raw[0].raw_size_rshift = 32;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# shift"));
-    raw[0].raw_size_lshift = 0;
-    raw[0].raw_size_rshift = 0;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# span"));
-    raw[0].raw_size_lshift = 2;
-    raw[0].raw_size_rshift = 3;
-    raw[1].raw_pair = 1;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unexpected V#"));
-    raw[1].raw_pair = 0;
-    raw[0].requirements &= ~RL_ORBIS_GS_RAW_BUFFER;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unexpected V#"));
-    raw[0].requirements |= RL_ORBIS_GS_RAW_BUFFER;
-    users[7] = 0;
-    memcpy(regs, users, sizeof users);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# span"));
-    users[7] = 39;
-    users[5] = (DATA + 0x1000) >> 4;
-    memcpy(regs, users, sizeof users);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# overlaps"));
-    users[5] = 0xFFFFFFFF;
-    users[6] = 0xFFFF;
-    users[7] = 48;
-    memcpy(regs, users, sizeof users);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# span"));
-    users[5] = 0x7FFFFFFF;
-    memcpy(regs, users, sizeof users);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# read"));
-    memcpy(g_data + (DCB - DATA) + 8, &flat_count, 4);
-    memcpy(regs, commands + prefix, 44);
-    p.graphics = flat;
-    flat[0].requirements &= ~RL_ORBIS_GS_RAW_BUFFER;
-    flat[1].requirements |= RL_ORBIS_PS_MRT;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "multiple render targets"));
-    flat[1].requirements &= ~RL_ORBIS_PS_MRT;
-    flat[1].requirements |= RL_ORBIS_PS_NO_LIVE_INPUTS;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM0 requirements"));
-    flat[1].requirements &= ~RL_ORBIS_PS_NO_LIVE_INPUTS;
-    draw[36 + 45] = 0;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_PS_INPUT_CNTL_0"));
-    draw[36 + 45] = 4;
-    draw[36 + 44] = 1;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_PS_INPUT_CNTL_0"));
-    draw[36 + 44] = 0;
-    draw[36 + 56] = 2;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_PS_IN_CONTROL"));
-    draw[36 + 56] = 1;
+    if (feature == GFX_FLAT_RAW) {
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        flat[0].requirements |= RL_ORBIS_GS_RAW_BUFFER;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GS_RAW_BUFFER") && strstr(out, "V#"));
+#include "raw_spv.inc"
+        rl_orbis_graphics raw[] = { flat[0], flat[1] };
+        raw[0].spv = RawVertex;
+        raw[0].spv_bytes = sizeof RawVertex;
+        raw[0].user_sgprs = 5;
+        raw[0].raw_pair = 3;
+        raw[0].raw_base_lshift = 4;
+        raw[0].raw_size_word = 5;
+        raw[0].raw_size_rshift = 3;
+        raw[0].raw_size_lshift = 2;
+        p.graphics = raw;
+        uint32_t rgb[] = { 0x3F800000, 0, 0x3F800000, 0xDECAFBAD };
+        memcpy(g_data + 0xD00, rgb, sizeof rgb);
+        uint32_t users[] = { 0xC0067600, 0x8B, (3u << 16) | 10, 0, 0, (DATA + 0xD00) >> 4, 0xDEAD0000, 39 };
+        uint32_t raw_count = flat_count + sizeof users / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &raw_count, 4);
+        memcpy(regs, users, sizeof users);
+        memcpy(regs + sizeof users, commands + prefix, 44);
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "%s", out);
+        CHECK_EQ(rc, 33);
+        g_data[0xD0C] ^= 1;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "vertex shader fault 0x4"));
+        g_data[0xD0C] ^= 1;
+        raw[0].raw_pair = 2;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# user"));
+        raw[0].raw_pair = 3;
+        raw[0].raw_size_word = 6;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# user"));
+        raw[0].raw_size_word = 5;
+        raw[0].raw_size_rshift = 32;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# shift"));
+        raw[0].raw_size_lshift = 0;
+        raw[0].raw_size_rshift = 0;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# span"));
+        raw[0].raw_size_lshift = 2;
+        raw[0].raw_size_rshift = 3;
+        raw[1].raw_pair = 1;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unexpected V#"));
+        raw[1].raw_pair = 0;
+        raw[0].requirements &= ~RL_ORBIS_GS_RAW_BUFFER;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unexpected V#"));
+        raw[0].requirements |= RL_ORBIS_GS_RAW_BUFFER;
+        users[7] = 0;
+        memcpy(regs, users, sizeof users);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# span"));
+        users[7] = 39;
+        users[5] = (DATA + 0x1000) >> 4;
+        memcpy(regs, users, sizeof users);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# overlaps"));
+        users[5] = 0xFFFFFFFF;
+        users[6] = 0xFFFF;
+        users[7] = 48;
+        memcpy(regs, users, sizeof users);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# span"));
+        users[5] = 0x7FFFFFFF;
+        memcpy(regs, users, sizeof users);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# read"));
+        memcpy(g_data + (DCB - DATA) + 8, &flat_count, 4);
+        memcpy(regs, commands + prefix, 44);
+        p.graphics = flat;
+        flat[0].requirements &= ~RL_ORBIS_GS_RAW_BUFFER;
+        flat[1].requirements |= RL_ORBIS_PS_MRT;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "multiple render targets"));
+        flat[1].requirements &= ~RL_ORBIS_PS_MRT;
+        flat[1].requirements |= RL_ORBIS_PS_NO_LIVE_INPUTS;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM0 requirements"));
+        flat[1].requirements &= ~RL_ORBIS_PS_NO_LIVE_INPUTS;
+        draw[36 + 45] = 0;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_PS_INPUT_CNTL_0"));
+        draw[36 + 45] = 4;
+        draw[36 + 44] = 1;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_PS_INPUT_CNTL_0"));
+        draw[36 + 44] = 0;
+        draw[36 + 56] = 2;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_PS_IN_CONTROL"));
+        draw[36 + 56] = 1;
+        flat[0].requirements &= ~RL_ORBIS_GS_PARAM0_ZW;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM0_ZW"));
+        flat[1].requirements = RL_ORBIS_PS_NO_LIVE_INPUTS;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM0"));
+        return;
+    }
+    bool unsupported = false;
 #include "persp_spv.inc"
     rl_orbis_graphics center[] = { flat[0], flat[1] };
     center[0].spv = PerspVertex;
@@ -3466,187 +3496,189 @@ TEST(orbis_gfx10_submit_graphics)
     center[1].spv = PerspPixel;
     center[1].spv_bytes = sizeof PerspPixel;
     center[1].requirements = RL_ORBIS_PS_PERSP_PARAM0;
-    p.graphics = center;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_PS_INPUT_CNTL_0"));
-    draw[36 + 45] = 0;
-    center[1].requirements |= RL_ORBIS_PS_FLAT_PARAM0;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM0 requirements"));
-    center[1].requirements = RL_ORBIS_PS_PERSP_PARAM0;
-    center[1].color_format = 2;
-    center[1].rsrc1_mode = 0xC0000;
-    center[1].wave_size = 64;
-    uint32_t rg[] = {
-        0xC0026900, 0x8E, 3, 3, 0xC0016900, 0x31C, (7 << 8) | (11 << 2),
-        0xC0016900, 0x1C5, 2, 0xC0017600, 0x0A, 0xC0000, 0xC0016900, 0x1B6, 1,
-    };
-    uint32_t center_count = flat_count + sizeof rg / 4;
-    memcpy(g_data + (DCB - DATA) + 8, &center_count, 4);
-    memcpy(draw + 36 + sizeof params, rg, sizeof rg);
-    memcpy(draw + 36 + sizeof params + sizeof rg, commands + prefix, 44);
-    g_data[0x4C] = 10;
-    rc = in_child(run_it, &a, out, sizeof out);
-    bool unsupported = rc > 0 && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric");
-    if (rc != 33 && !unsupported)
-        fprintf(stderr, "%s", out);
-    CHECK(rc == 33 || unsupported);
-    fprintf(stderr, "GFX10 perspective PARAM0: %s\n", rc == 33 ? "256 RG32F pixels matched" : "device refusal");
-    center[1].requirements |= RL_ORBIS_PS_QUAD_CONTROL;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "quad SPI_SHADER_COL_FORMAT"));
-    center[1].requirements &= ~RL_ORBIS_PS_QUAD_CONTROL;
-    {
+    if (feature == GFX_PERSPECTIVE || feature == GFX_QUADS || feature == GFX_GUARDED) {
+        p.graphics = center;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_PS_INPUT_CNTL_0"));
+        draw[36 + 45] = 0;
+        center[1].requirements |= RL_ORBIS_PS_FLAT_PARAM0;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM0 requirements"));
+        center[1].requirements = RL_ORBIS_PS_PERSP_PARAM0;
+        center[1].color_format = 2;
+        center[1].rsrc1_mode = 0xC0000;
+        center[1].wave_size = 64;
+        uint32_t rg[] = {
+            0xC0026900, 0x8E, 3, 3, 0xC0016900, 0x31C, (7 << 8) | (11 << 2),
+            0xC0016900, 0x1C5, 2, 0xC0017600, 0x0A, 0xC0000, 0xC0016900, 0x1B6, 1,
+        };
+        uint32_t center_count = flat_count + sizeof rg / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &center_count, 4);
+        memcpy(draw + 36 + sizeof params, rg, sizeof rg);
+        memcpy(draw + 36 + sizeof params + sizeof rg, commands + prefix, 44);
+        g_data[0x4C] = 10;
+        rc = in_child(run_it, &a, out, sizeof out);
+        unsupported = rc > 0 && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric");
+        if (rc != 33 && !unsupported)
+            fprintf(stderr, "%s", out);
+        CHECK(rc == 33 || unsupported);
+        fprintf(stderr, "GFX10 perspective PARAM0: %s\n", rc == 33 ? "256 RG32F pixels matched" : "device refusal");
+        if (feature == GFX_PERSPECTIVE)
+            return;
+    }
+    if (feature == GFX_QUADS) {
+        center[1].requirements |= RL_ORBIS_PS_QUAD_CONTROL;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "quad SPI_SHADER_COL_FORMAT"));
+        center[1].requirements &= ~RL_ORBIS_PS_QUAD_CONTROL;
+        {
 #include "quad_spv.inc"
-        rl_orbis_graphics quad[] = { center[0], QuadRows[0] };
-        p.graphics = quad;
-        memcpy(g_data + (SHADER - DATA) + 0x200, ps_code0, sizeof ps_code0);
-        uint32_t state[] = { 0xC0027600, 0x0A, 0xC0000, 8, 0xC0016900, 0x1B6, 1 };
-        uint32_t n = flat_count + sizeof state / 4;
-        memcpy(g_data + (DCB - DATA) + 8, &n, 4);
-        memcpy(regs, state, sizeof state);
-        memcpy(regs + sizeof state, commands + prefix, 44);
-        bool refused = false;
-        for (unsigned i = 0; i < 2; i++) {
-            quad[0].spv = i ? QuadBR : QuadTL;
-            quad[0].spv_bytes = i ? sizeof QuadBR : sizeof QuadTL;
-            g_data[0x4C] = 14 + i;
-            rc = in_child(run_it, &a, out, sizeof out);
-            bool missing = rc > 0 && (strstr(out, "VK_KHR_shader_quad_control") ||
-                strstr(out, "VK_KHR_shader_maximal_reconvergence") || strstr(out, "fragment subgroup QUAD") ||
-                (unsupported && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric")));
-            if (rc != 33)
-                fprintf(stderr, "quad %u: %s\n", i, out);
-            CHECK(rc == 33 || missing);
-            CHECK(!i || missing == refused);
-            refused = missing;
+            rl_orbis_graphics quad[] = { center[0], QuadRows[0] };
+            p.graphics = quad;
+            memcpy(g_data + (SHADER - DATA) + 0x200, ps_code0, sizeof ps_code0);
+            uint32_t state[] = { 0xC0027600, 0x0A, 0xC0000, 8, 0xC0016900, 0x1B6, 1 };
+            uint32_t n = flat_count + sizeof state / 4;
+            memcpy(g_data + (DCB - DATA) + 8, &n, 4);
+            memcpy(regs, state, sizeof state);
+            memcpy(regs + sizeof state, commands + prefix, 44);
+            bool refused = false;
+            for (unsigned i = 0; i < 2; i++) {
+                quad[0].spv = i ? QuadBR : QuadTL;
+                quad[0].spv_bytes = i ? sizeof QuadBR : sizeof QuadTL;
+                g_data[0x4C] = 14 + i;
+                rc = in_child(run_it, &a, out, sizeof out);
+                bool missing = rc > 0 && (strstr(out, "VK_KHR_shader_quad_control") ||
+                    strstr(out, "VK_KHR_shader_maximal_reconvergence") || strstr(out, "fragment subgroup QUAD") ||
+                    (unsupported && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric")));
+                if (rc != 33)
+                    fprintf(stderr, "quad %u: %s\n", i, out);
+                CHECK(rc == 33 || missing);
+                CHECK(!i || missing == refused);
+                refused = missing;
+            }
+            if (!refused) {
+                uint32_t shifted[sizeof ps_spv0 / 4];
+                memcpy(shifted, ps_spv0, sizeof shifted);
+                /** @brief Shift the X origin from lane 0 to lane 1 in the first quad broadcast. */
+                CHECK_EQ(shifted[592], 20);
+                shifted[592] = 25;
+                quad[1].spv = shifted;
+                g_data[0x4C] = 16;
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "fragment quads are not at even origins") &&
+                      strstr(out, "quad target unchanged"));
+            }
+            fprintf(stderr, "GFX10 fragment quads: %s\n", refused ? "device refusal" : "both edges and shifted origin matched");
+            memcpy(g_data + (SHADER - DATA) + 0x200, ps, sizeof ps);
         }
-        if (!refused) {
-            uint32_t shifted[sizeof ps_spv0 / 4];
-            memcpy(shifted, ps_spv0, sizeof shifted);
-            /** @brief Shift the X origin from lane 0 to lane 1 in the first quad broadcast. */
-            CHECK_EQ(shifted[592], 20);
-            shifted[592] = 25;
-            quad[1].spv = shifted;
-            g_data[0x4C] = 16;
-            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "fragment quads are not at even origins") &&
-                  strstr(out, "quad target unchanged"));
-        }
-        fprintf(stderr, "GFX10 fragment quads: %s\n", refused ? "device refusal" : "both edges and shifted origin matched");
-        memcpy(g_data + (SHADER - DATA) + 0x200, ps, sizeof ps);
+        return;
     }
     g_data[0x4C] = 1;
-    memcpy(g_data + (DCB - DATA) + 8, &flat_count, 4);
-    memcpy(draw + 36 + sizeof params, commands + prefix, 44);
-    draw[36 + 45] = 4;
-    p.graphics = flat;
-    flat[0].requirements &= ~RL_ORBIS_GS_PARAM0_ZW;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM0_ZW"));
-    flat[1].requirements = RL_ORBIS_PS_NO_LIVE_INPUTS;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM0"));
     p.graphics = stages;
     stages[0].requirements = 0;
-    memcpy(draw, commands + prefix, 44);
-    uint32_t qualified = extended + 3;
-    memcpy(g_data + (DCB - DATA) + 8, &qualified, 4);
-    memcpy(draw + 12, commands + prefix, 44);
-    uint32_t state[] = { 0xC0016900, 0x102, 1 };
-    memcpy(draw, state, sizeof state);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "VGT_INDX_OFFSET"));
-    state[1] = 0x2A5;
-    memcpy(draw, state, sizeof state);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "VGT_MULTI_PRIM_IB_RESET_EN"));
-    static const uint32_t unused[] = { 0xC0026900, 0x1B3, 2, 2, 0xC0016900, 0x1C5, 4 };
-    const uint32_t final = extended + sizeof unused / 4;
-    memcpy(g_data + (DCB - DATA) + 8, &final, 4);
     uint8_t *tail = g_data + (WORDS - DATA) + 4 * prefix + sizeof launch;
-    memcpy(tail, unused, sizeof unused);
-    memcpy(tail + sizeof unused, commands + prefix, 44);
-    stages[1].ps_input_addr = 2;
-    stages[1].color_format = 4;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "live pixel inputs"));
-    stages[1].requirements = 5;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "live pixel inputs"));
-    stages[1].requirements = 4;
-    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-    tail[4 * 6] = 9;
-    stages[1].color_format = 9;
-    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-    tail[4 * 6] = 1;
-    stages[1].color_format = 1;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
-    for (unsigned n = 1; n <= 2; n++) {
-        uint32_t mask = (1u << n) - 1;
-        uint32_t target[] = {
-            0xC0026900, 0x8E, mask, mask, 0xC0016900, 0x31C, (7 << 8) | ((n == 1 ? 4 : 11) << 2),
-            0xC0017600, 0x0D, 0x3F000000,
-        };
-        uint32_t length = final + sizeof target / 4;
-        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
-        memcpy(tail + sizeof unused, target, sizeof target);
-        memcpy(tail + sizeof unused + sizeof target, commands + prefix, 44);
-        g_data[0x4C] = n + 1;
-        tail[4 * 6] = n;
-        stages[1].color_format = n;
+    if (feature == GFX_EXPORTS) {
+        memcpy(draw, commands + prefix, 44);
+        uint32_t qualified = extended + 3;
+        memcpy(g_data + (DCB - DATA) + 8, &qualified, 4);
+        memcpy(draw + 12, commands + prefix, 44);
+        uint32_t state[] = { 0xC0016900, 0x102, 1 };
+        memcpy(draw, state, sizeof state);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "VGT_INDX_OFFSET"));
+        state[1] = 0x2A5;
+        memcpy(draw, state, sizeof state);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "VGT_MULTI_PRIM_IB_RESET_EN"));
+        static const uint32_t unused[] = { 0xC0026900, 0x1B3, 2, 2, 0xC0016900, 0x1C5, 4 };
+        const uint32_t final = extended + sizeof unused / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &final, 4);
+        memcpy(tail, unused, sizeof unused);
+        memcpy(tail + sizeof unused, commands + prefix, 44);
+        stages[1].ps_input_addr = 2;
+        stages[1].color_format = 4;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "live pixel inputs"));
+        stages[1].requirements = 5;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "live pixel inputs"));
+        stages[1].requirements = 4;
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-        tail[4 * 6] = 3;
-        stages[1].color_format = 3;
-        tail[sizeof unused + 12] = 9;
-        if (n == 1)
-            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-        else
-            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
-        if (n == 2) {
-            target[2] = target[3] = 9;
-            target[6] |= 1 << 11;
-            memcpy(tail + sizeof unused, target, sizeof target);
-            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "32_AR"));
-            stages[1].requirements |= RL_ORBIS_PS_AR_TO_RG;
-            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-            target[2] = 3;
-            memcpy(tail + sizeof unused, target, sizeof target);
-            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_TARGET_MASK"));
-            target[6] &= ~(1 << 11);
-            memcpy(tail + sizeof unused, target, sizeof target);
-            stages[1].requirements = RL_ORBIS_PS_NO_LIVE_INPUTS;
-        }
-        tail[sizeof unused + 12] = mask;
-        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
-        tail[4 * 6] = n;
-        stages[1].color_format = n;
-        tail[sizeof unused + 12] ^= 1;
-        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
-    }
-    static const unsigned types[] = { 7, 0, 1, 4, 5 };
-    for (unsigned fmt = 4; fmt <= 8; fmt++) {
-        if (fmt >= 7) {
-            stages[1].spv = fmt == 7 ? PixelUint : PixelSint;
-            stages[1].spv_bytes = fmt == 7 ? sizeof PixelUint : sizeof PixelSint;
-        }
-        float green = fmt == 4 ? 0.5f : fmt == 6 ? -1.0f : 0x1234 / 65535.0f;
-        uint32_t target[] = {
-            0xC0026900, 0x8E, 15, 15, 0xC0016900, 0x31C, (fmt >= 7 ? 7 << 16 : 0) | (types[fmt - 4] << 8) | (12 << 2),
-            0xC0017600, 0x0D, 0,
-        };
-        memcpy(target + 9, &green, 4);
-        uint32_t length = final + sizeof target / 4;
-        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
-        memcpy(tail + sizeof unused, target, sizeof target);
-        memcpy(tail + sizeof unused + sizeof target, commands + prefix, 44);
-        g_data[0x4C] = fmt;
-        tail[4 * 6] = fmt;
-        stages[1].color_format = fmt;
+        tail[4 * 6] = 9;
+        stages[1].color_format = 9;
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-        if (fmt == 6) {
-            uint32_t blend[] = { 0xC0016900, 0x1E0, 1u << 30 };
-            memcpy(tail + sizeof unused + sizeof target, blend, sizeof blend);
-            memcpy(tail + sizeof unused + sizeof target + sizeof blend, commands + prefix, 44);
-            length += sizeof blend / 4;
+        tail[4 * 6] = 1;
+        stages[1].color_format = 1;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
+        for (unsigned n = 1; n <= 2; n++) {
+            uint32_t mask = (1u << n) - 1;
+            uint32_t target[] = {
+                0xC0026900, 0x8E, mask, mask, 0xC0016900, 0x31C, (7 << 8) | ((n == 1 ? 4 : 11) << 2),
+                0xC0017600, 0x0D, 0x3F000000,
+            };
+            uint32_t length = final + sizeof target / 4;
             memcpy(g_data + (DCB - DATA) + 8, &length, 4);
-            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_BLEND0_CONTROL"));
-            length -= sizeof blend / 4;
-            memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+            memcpy(tail + sizeof unused, target, sizeof target);
             memcpy(tail + sizeof unused + sizeof target, commands + prefix, 44);
+            g_data[0x4C] = n + 1;
+            tail[4 * 6] = n;
+            stages[1].color_format = n;
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+            tail[4 * 6] = 3;
+            stages[1].color_format = 3;
+            tail[sizeof unused + 12] = 9;
+            if (n == 1)
+                CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+            else
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
+            if (n == 2) {
+                target[2] = target[3] = 9;
+                target[6] |= 1 << 11;
+                memcpy(tail + sizeof unused, target, sizeof target);
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "32_AR"));
+                stages[1].requirements |= RL_ORBIS_PS_AR_TO_RG;
+                CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+                target[2] = 3;
+                memcpy(tail + sizeof unused, target, sizeof target);
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_TARGET_MASK"));
+                target[6] &= ~(1 << 11);
+                memcpy(tail + sizeof unused, target, sizeof target);
+                stages[1].requirements = RL_ORBIS_PS_NO_LIVE_INPUTS;
+            }
+            tail[sizeof unused + 12] = mask;
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
+            tail[4 * 6] = n;
+            stages[1].color_format = n;
+            tail[sizeof unused + 12] ^= 1;
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
         }
-        tail[sizeof unused + 25] ^= fmt >= 6 ? 1 : 7;
-        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_SHADER_COL_FORMAT"));
+        static const unsigned types[] = { 7, 0, 1, 4, 5 };
+        for (unsigned fmt = 4; fmt <= 8; fmt++) {
+            if (fmt >= 7) {
+                stages[1].spv = fmt == 7 ? PixelUint : PixelSint;
+                stages[1].spv_bytes = fmt == 7 ? sizeof PixelUint : sizeof PixelSint;
+            }
+            float green = fmt == 4 ? 0.5f : fmt == 6 ? -1.0f : 0x1234 / 65535.0f;
+            uint32_t target[] = {
+                0xC0026900, 0x8E, 15, 15, 0xC0016900, 0x31C, (fmt >= 7 ? 7 << 16 : 0) | (types[fmt - 4] << 8) | (12 << 2),
+                0xC0017600, 0x0D, 0,
+            };
+            memcpy(target + 9, &green, 4);
+            uint32_t length = final + sizeof target / 4;
+            memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+            memcpy(tail + sizeof unused, target, sizeof target);
+            memcpy(tail + sizeof unused + sizeof target, commands + prefix, 44);
+            g_data[0x4C] = fmt;
+            tail[4 * 6] = fmt;
+            stages[1].color_format = fmt;
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+            if (fmt == 6) {
+                uint32_t blend[] = { 0xC0016900, 0x1E0, 1u << 30 };
+                memcpy(tail + sizeof unused + sizeof target, blend, sizeof blend);
+                memcpy(tail + sizeof unused + sizeof target + sizeof blend, commands + prefix, 44);
+                length += sizeof blend / 4;
+                memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_BLEND0_CONTROL"));
+                length -= sizeof blend / 4;
+                memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+                memcpy(tail + sizeof unused + sizeof target, commands + prefix, 44);
+            }
+            tail[sizeof unused + 25] ^= fmt >= 6 ? 1 : 7;
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_SHADER_COL_FORMAT"));
+        }
+        return;
     }
     static uint8_t image[0x1C000];
     segs[1].size = sizeof image;
@@ -3676,486 +3708,486 @@ TEST(orbis_gfx10_submit_graphics)
             memcpy(image + 0x2000 + y * 256 + x * 4, &pixel, 4);
         }
     }
-    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    if (feature == GFX_COHERENCY)
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
     stages[1].spv = Filtered;
     stages[1].spv_bytes = sizeof Filtered;
     stages[1].requirements |= RL_ORBIS_PS_COMBINED_SAMPLER;
     image[0x5C] = 1;
-    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-    stages[1].requirements |= RL_ORBIS_PS_INDIRECT;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "missing indirect descriptor metadata"));
-    rl_orbis_indirect paths[2] = { {
-        .row = 1, .version = 1,
-        .image = { 0, 32, 0, 16, 8, 2, 2, 0, 4, 5 },
-        .sampler = { 0, 32, 4, 16, 4, 1, 2, 15, 0, 4 },
-    } };
-    paths[1] = paths[0];
-    p.indirect = paths;
-    p.indirect_count = 1;
-    uint32_t indirect[sizeof sample / 4];
-    memcpy(indirect, sample, sizeof sample);
-    memset(indirect + 10, 0, 48);
-    indirect[10] = DATA + 0x6000;
-    indirect[12] = 0x12;
-    uint32_t table[] = { DATA + 0x6400, 0, 80, 0x31014FAC, DATA + 0x6800, 0, 64, 0x31014FAC };
-    memcpy(image + 0x6020, table, sizeof table);
-    memcpy(image + 0x6430, sample + 10, 32);
-    memcpy(image + 0x6830, sample + 18, 16);
-    memcpy(image + (tail - g_data), indirect, sizeof indirect);
-    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-    {
-#include "join_spv.inc"
-        rl_orbis_graphics joined[] = { JoinRows[0], center[0] };
-        joined[1].spv = WeightedVertex;
-        joined[1].spv_bytes = sizeof WeightedVertex;
-        memcpy(image + (SHADER - DATA) + 0x200, ps_code0, sizeof ps_code0);
-        rl_orbis_indirect proof = JoinProofs[0];
-        proof.guard = 0;
-        p.graphics = joined;
-        p.indirect = &proof;
-        uint32_t setup[] = {
-            0xC0016900, 0x207, 0, 0xC0016900, 0x1C3, 4, 0xC0016900, 0x1B1, 0,
-            0xC0016900, 0x191, 0, 0xC0016900, 0x1B6, 1, 0xC0026900, 0x1B3, 2, 2,
-            0xC0016900, 0x1C5, 4, 0xC0087600, 0x0A, 0xC0000, 12, DATA + 0x6000, 0, 17, 0x3F000000, 0, 0,
-        };
-        uint8_t *stream = image + (tail - g_data);
-        uint32_t joined_count = extended + 9 + sizeof setup / 4;
-        memcpy(image + (DCB - DATA) + 8, &joined_count, 4);
-        memcpy(stream, group, 36);
-        memcpy(stream + 36, setup, sizeof setup);
-        memcpy(stream + 36 + sizeof setup, commands + prefix, 44);
-        memcpy(image + 0x6820, sample + 18, 16);
-        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "missing perspective guard"));
-        proof.guard = JoinProofs[0].guard;
-        const struct { unsigned word, value; } mips[] = { { 3, 1u << 12 }, { 3, 1u << 16 }, { 5, 1u << 4 } };
-        for (unsigned i = 0; i < sizeof mips / sizeof mips[0]; i++) {
-            unsigned word = mips[i].word;
-            uint32_t changed = sample[10 + word] | mips[i].value;
-            memcpy(image + 0x6430 + word * 4, &changed, 4);
-            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "perspective single-level"));
-            memcpy(image + 0x6430, sample + 10, 32);
-        }
-        const struct { unsigned word, value; uint32_t *key; uint32_t key_value; const char *stop; } bad_join[] = {
-            { 11, 1, NULL, 0, "SPI_PS_INPUT_CNTL_0" },
-            { 14, 2, NULL, 0, "SPI_PS_IN_CONTROL" },
-            { 14, 0x8001, &joined[0].wave_size, 32, "guarded perspective wave" },
-            { 17, 0, NULL, 0, "SPI_PS_INPUT_ENA" },
-            { 18, 0, &joined[0].ps_input_addr, 0, "SPI_PS_INPUT_ENA" },
-            { 21, 9, &joined[0].color_format, 9, "guarded perspective SPI_SHADER_COL_FORMAT" },
-            { 24, 0x8C0000, &joined[0].rsrc1_mode, 0x8C0000, "RSRC1_MODE" },
-            { 24, 0xF0000, &joined[0].rsrc1_mode, 0xF0000, "RSRC1_MODE" },
-            { 25, 10, &joined[0].user_sgprs, 5, "guarded perspective USER_SGPR" },
-        };
-        for (unsigned i = 0; i < sizeof bad_join / sizeof bad_join[0]; i++) {
-            uint32_t *key = bad_join[i].key;
-            uint32_t saved = key ? *key : 0;
-            if (key)
-                *key = bad_join[i].key_value;
-            memcpy(stream + 36 + bad_join[i].word * 4, &bad_join[i].value, 4);
-            int bad_result = in_child(run_it, &a, out, sizeof out);
-            if (!strstr(out, bad_join[i].stop))
-                fprintf(stderr, "join %u: %s\n", i, out);
-            CHECK(bad_result > 0 && strstr(out, bad_join[i].stop));
-            memcpy(stream + 36, setup, sizeof setup);
-            if (key)
-                *key = saved;
-        }
-        for (uint32_t bit = 1; bit < RL_ORBIS_PS_GUARDED_JOIN; bit <<= 1) {
-            joined[0].requirements ^= bit;
-            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "guarded perspective requirements"));
-            joined[0].requirements ^= bit;
-        }
-        joined[1].requirements |= RL_ORBIS_GS_PARAM0_ZW;
-        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "guarded perspective requirements"));
-        joined[1].requirements &= ~RL_ORBIS_GS_PARAM0_ZW;
-        joined[0].requirements ^= RL_ORBIS_PS_GUARDED_JOIN;
-        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM0 requirements"));
-        joined[0].requirements ^= RL_ORBIS_PS_GUARDED_JOIN;
-        uint32_t again[] = {
-            0xC0016900, 0x318, (DATA + 0x3000) >> 8, 0xC0037600, 0x0C, 0xF0000000, 0, 0, 0xC0012D00, 3, 2,
-            0xC0016900, 0x318, (DATA + 0x4000) >> 8, 0xC0037600, 0x0C, DATA + 0x6000, 0, 17, 0xC0012D00, 3, 2,
-        };
-        image[0x4C] = 13;
-        join_memory = image;
-        for (unsigned equal = 0; equal < 2; equal++) {
-            uint32_t fault[] = { 0xF0000000, 0, equal ? 0 : 17 };
-            memcpy(stream + 36 + 26 * 4, fault, sizeof fault);
-            join_reads = 0;
-            rl_orbis_pm4_callbacks cb = { .user = &p, .draw = unordered_draw };
-            rl_orbis_pm4 *probe = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
-            CHECK(probe);
-            probe->read = join_read;
-            probe->ordered_memory = true;
-            CHECK_EQ(in_child(join_probe, probe, out, sizeof out), equal ? 21 : 22);
-            rl_orbis_pm4_free(probe);
-        }
-        join_memory = NULL;
-        if (unsupported)
-            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"));
-        memcpy(stream + 36, setup, sizeof setup);
-        uint8_t *next = stream + 36 + sizeof setup + 12;
-        memcpy(next, again, sizeof again);
-        memcpy(next + sizeof again, commands + prefix + 3, 32);
-        joined_count += sizeof again / 4;
-        memcpy(image + (DCB - DATA) + 8, &joined_count, 4);
-        rc = in_child(run_it, &a, out, sizeof out);
-        if (unsupported)
-            CHECK(rc > 0 && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"));
-        else
-            CHECK_EQ(rc, 33);
-        fprintf(stderr, "GFX10 guarded perspective: %s\n", unsupported ? "device refusal" : "17/0/17 matched");
-        image[0x4C] = 9;
-        memcpy(image + (SHADER - DATA) + 0x200, ps, sizeof ps);
-        memcpy(image + (DCB - DATA) + 8, &nwords, 4);
-        memcpy(stream, indirect, sizeof indirect);
-        memcpy(stream + sizeof indirect, commands + prefix, 44);
+    if (feature == GFX_GUARDED || feature == GFX_INDIRECT) {
+        stages[1].requirements |= RL_ORBIS_PS_INDIRECT;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "missing indirect descriptor metadata"));
+        rl_orbis_indirect paths[2] = { {
+            .row = 1, .version = 1,
+            .image = { 0, 32, 0, 16, 8, 2, 2, 0, 4, 5 },
+            .sampler = { 0, 32, 4, 16, 4, 1, 2, 15, 0, 4 },
+        } };
+        paths[1] = paths[0];
         p.indirect = paths;
-        p.graphics = stages;
-    }
-    rl_orbis_pm4_callbacks callbacks = { .user = &p, .draw = unordered_draw };
-    rl_orbis_pm4 *unordered = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, callbacks);
-    CHECK(unordered && !unordered->ordered_memory);
-    unordered->read = unordered_read;
-    memcpy(tail, indirect, sizeof indirect);
-    CHECK(!rl_orbis_pm4_run(unordered, WORDS, nwords));
-    CHECK(strstr(unordered->error, "unordered indirect descriptor reads"));
-    rl_orbis_pm4_free(unordered);
-    memcpy(tail, sample, sizeof sample);
-    uint8_t *packet = image + (tail - g_data);
-    indirect[11] = 65536;
-    memcpy(packet, indirect, sizeof indirect);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect descriptor user address"));
-    indirect[11] = 0;
-    indirect[7] = 0xC0057600;
-    indirect[14] = 0xC0061000;
-    memcpy(packet, indirect, sizeof indirect);
-    paths[0].guard = 5;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unwritten indirect guard"));
-    paths[0].guard = 0;
-    paths[0].image.offset_user = 4;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unwritten indirect descriptor source"));
-    paths[0] = paths[1];
-    indirect[7] = 0xC00D7600;
-    indirect[14] = 0;
-    memcpy(packet, indirect, sizeof indirect);
-    uint32_t overflow[] = { 0xFFFFFFC0, 65535 };
-    memcpy(image + 0x6020, overflow, sizeof overflow);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect V# bounds"));
-    uint32_t color_base = DATA + 0x1000 - 48;
-    memcpy(image + 0x6020, table, sizeof table);
-    memcpy(image + 0x6020, &color_base, 4);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect descriptor overlaps color"));
-    memcpy(image + 0x6020, table, sizeof table);
-    const uint32_t zbase = (DATA + 0x6000) >> 8;
-    uint32_t depth[] = { 0xC0016900, 0x200, 0x76, 0xC0016900, 0x10, 3, 0xC0016900, 7, (15 << 16) | 15,
-                         0xC0016900, 0x12, zbase, 0xC0016900, 0x14, zbase };
-    uint32_t with_depth = nwords + sizeof depth / 4;
-    memcpy(packet + sizeof indirect, depth, sizeof depth);
-    memcpy(packet + sizeof indirect + sizeof depth, commands + prefix, 44);
-    memcpy(image + (DCB - DATA) + 8, &with_depth, 4);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect descriptor overlaps depth"));
-    memcpy(packet + sizeof indirect, commands + prefix, 44);
-    memcpy(image + (DCB - DATA) + 8, &nwords, 4);
-    image[0x6026] = 1;
-    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-    image[0x6026] = 0;
-    p.indirect_count = 2;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "duplicate indirect"));
-    p.indirect_count = 1;
-    paths[0].guard = 3;
-    paths[0].guard_value = 0x12;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect guard bypass"));
-    paths[0].guard_value = 0;
-    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-    paths[0].sampler.offset_left = 32;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect offset"));
-    paths[0] = paths[1];
-    image[0x6028]--;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# bounds"));
-    image[0x6028]++;
-    image[0x603C] ^= 1;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# control"));
-    image[0x603C] ^= 1;
-    image[0x6830] |= 7;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CLAMP_X"));
-    memcpy(image + 0x6830, sample + 18, 16);
-    static const uint32_t store_code[] = { 0x7e080202, 0xdc708000, 0x00000400, 0xbf810000 };
-    static const uint32_t store_spv[] = {
-#include "compute_spv.inc"
-    };
-    static const rl_orbis_compute store = {
-        .code = store_code, .code_bytes = sizeof store_code, .spv = store_spv, .spv_bytes = sizeof store_spv,
-        .rsrc2 = 6, .threads = { 1, 1, 1 }, .rsrc1_mode = 0x8F0000, .base = DATA + 0x6020, .bytes = 16,
-    };
-    static const uint32_t dispatch[] = {
-        0xC0067602, 0x204, 0, 0, 0, 1, 1, 1,
-        0xC0027602, 0x20C, (DATA + 0x7000) >> 8, 0,
-        0xC0027602, 0x212, 0x8F0000, 6,
-        0xC0037602, 0x240, DATA + 0x6020, 0, DATA + 0x6400,
-        0xC0031502, 1, 1, 1, 0x8001, 0xC0004600, 0x407,
-    };
-    memset(image + 0x6020, 0, 4);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect"));
-    p.kernels = &store;
-    p.kernel_count = 1;
-    memcpy(image + 0x7000, store_code, sizeof store_code);
-    uint8_t *before_draw = image + (tail - g_data) + sizeof sample;
-    memcpy(before_draw, dispatch, sizeof dispatch);
-    memcpy(before_draw + sizeof dispatch, commands + prefix, 44);
-    uint32_t with_dispatch = nwords + sizeof dispatch / 4;
-    memcpy(image + (DCB - DATA) + 8, &with_dispatch, 4);
-    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-    fprintf(stderr, "GFX10 compute rewrite to indirect image: 256 pixels matched\n");
-    memcpy(before_draw, commands + prefix, 44);
-    memcpy(image + (DCB - DATA) + 8, &nwords, 4);
-    p.kernels = NULL;
-    p.kernel_count = 0;
-    p.indirect = NULL;
-    p.indirect_count = 0;
-    memset(image + 0x6000, 0, 0x1000 + sizeof store_code);
-    stages[1].requirements &= ~RL_ORBIS_PS_INDIRECT;
-    uint32_t srgb[sizeof sample / 4];
-    memcpy(srgb, sample, sizeof srgb);
-    srgb[10] = (DATA + 0x4000) >> 8;
-    srgb[11] = (3u << 30) | (130 << 20);
-    memcpy(image + (tail - g_data), srgb, sizeof srgb);
-    memset(image + 0x4000, 198, 2048);
-    uint32_t converted = 0xC6909090;
-    memcpy(image + 0x78, &converted, 4);
-    stages[1].requirements &= ~RL_ORBIS_PS_COMBINED_SAMPLER;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "sRGB texture requires combined sampler"));
-    stages[1].requirements |= RL_ORBIS_PS_COMBINED_SAMPLER;
-    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-    memset(image + 0x78, 0, 4);
-    memset(image + 0x4000, 0, 2048);
-    static const struct {
-        uint32_t format, selectors, bytes, expected;
-        uint64_t texel;
-    } sampled[] = {
-        { 1, 0x204, 1, 0xFF000040, 0x40 },
-        { 14, 0x22C, 2, 0xFF008040, 0x8040 },
-        { 71, 0xFAC, 8, 0xFF00FF00, UINT64_C(0x3C0000003C000000) },
-        { 36, 0x3AC, 4, 0xFFFF00FF, (15u << 27) | (15 << 6) },
-    };
-    for (unsigned i = 0; i < sizeof sampled / sizeof sampled[0]; i++) {
-        uint32_t bytes = sampled[i].bytes;
-        srgb[11] = (3u << 30) | (sampled[i].format << 20);
-        srgb[13] = 0x90000000 | sampled[i].selectors;
-        srgb[14] = 0;
-        memcpy(image + (tail - g_data), srgb, sizeof srgb);
-        for (unsigned y = 0; y < 8; y++)
-            for (unsigned x = 0; x < 8; x++)
-                memcpy(image + 0x4000 + y * 256 + x * bytes, &sampled[i].texel, bytes);
-        memcpy(image + 0x78, &sampled[i].expected, 4);
+        p.indirect_count = 1;
+        uint32_t indirect[sizeof sample / 4];
+        memcpy(indirect, sample, sizeof sample);
+        memset(indirect + 10, 0, 48);
+        indirect[10] = DATA + 0x6000;
+        indirect[12] = 0x12;
+        uint32_t table[] = { DATA + 0x6400, 0, 80, 0x31014FAC, DATA + 0x6800, 0, 64, 0x31014FAC };
+        memcpy(image + 0x6020, table, sizeof table);
+        memcpy(image + 0x6430, sample + 10, 32);
+        memcpy(image + 0x6830, sample + 18, 16);
+        memcpy(image + (tail - g_data), indirect, sizeof indirect);
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-        fprintf(stderr, "GFX10 sampled format %u: 256 pixels matched\n", sampled[i].format);
-        memset(image + 0x4000, 0, 2048);
+        if (feature == GFX_GUARDED) {
+#include "join_spv.inc"
+            rl_orbis_graphics joined[] = { JoinRows[0], center[0] };
+            joined[1].spv = WeightedVertex;
+            joined[1].spv_bytes = sizeof WeightedVertex;
+            memcpy(image + (SHADER - DATA) + 0x200, ps_code0, sizeof ps_code0);
+            rl_orbis_indirect proof = JoinProofs[0];
+            proof.guard = 0;
+            p.graphics = joined;
+            p.indirect = &proof;
+            uint32_t setup[] = {
+                0xC0016900, 0x207, 0, 0xC0016900, 0x1C3, 4, 0xC0016900, 0x1B1, 0,
+                0xC0016900, 0x191, 0, 0xC0016900, 0x1B6, 1, 0xC0026900, 0x1B3, 2, 2,
+                0xC0016900, 0x1C5, 4, 0xC0087600, 0x0A, 0xC0000, 12, DATA + 0x6000, 0, 17, 0x3F000000, 0, 0,
+            };
+            uint8_t *stream = image + (tail - g_data);
+            uint32_t joined_count = extended + 9 + sizeof setup / 4;
+            memcpy(image + (DCB - DATA) + 8, &joined_count, 4);
+            memcpy(stream, group, 36);
+            memcpy(stream + 36, setup, sizeof setup);
+            memcpy(stream + 36 + sizeof setup, commands + prefix, 44);
+            memcpy(image + 0x6820, sample + 18, 16);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "missing perspective guard"));
+            proof.guard = JoinProofs[0].guard;
+            const struct { unsigned word, value; } mips[] = { { 3, 1u << 12 }, { 3, 1u << 16 }, { 5, 1u << 4 } };
+            for (unsigned i = 0; i < sizeof mips / sizeof mips[0]; i++) {
+                unsigned word = mips[i].word;
+                uint32_t changed = sample[10 + word] | mips[i].value;
+                memcpy(image + 0x6430 + word * 4, &changed, 4);
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "perspective single-level"));
+                memcpy(image + 0x6430, sample + 10, 32);
+            }
+            const struct { unsigned word, value; uint32_t *key; uint32_t key_value; const char *stop; } bad_join[] = {
+                { 11, 1, NULL, 0, "SPI_PS_INPUT_CNTL_0" },
+                { 14, 2, NULL, 0, "SPI_PS_IN_CONTROL" },
+                { 14, 0x8001, &joined[0].wave_size, 32, "guarded perspective wave" },
+                { 17, 0, NULL, 0, "SPI_PS_INPUT_ENA" },
+                { 18, 0, &joined[0].ps_input_addr, 0, "SPI_PS_INPUT_ENA" },
+                { 21, 9, &joined[0].color_format, 9, "guarded perspective SPI_SHADER_COL_FORMAT" },
+                { 24, 0x8C0000, &joined[0].rsrc1_mode, 0x8C0000, "RSRC1_MODE" },
+                { 24, 0xF0000, &joined[0].rsrc1_mode, 0xF0000, "RSRC1_MODE" },
+                { 25, 10, &joined[0].user_sgprs, 5, "guarded perspective USER_SGPR" },
+            };
+            for (unsigned i = 0; i < sizeof bad_join / sizeof bad_join[0]; i++) {
+                uint32_t *key = bad_join[i].key;
+                uint32_t saved = key ? *key : 0;
+                if (key)
+                    *key = bad_join[i].key_value;
+                memcpy(stream + 36 + bad_join[i].word * 4, &bad_join[i].value, 4);
+                int bad_result = in_child(run_it, &a, out, sizeof out);
+                if (!strstr(out, bad_join[i].stop))
+                    fprintf(stderr, "join %u: %s\n", i, out);
+                CHECK(bad_result > 0 && strstr(out, bad_join[i].stop));
+                memcpy(stream + 36, setup, sizeof setup);
+                if (key)
+                    *key = saved;
+            }
+            for (uint32_t bit = 1; bit < RL_ORBIS_PS_GUARDED_JOIN; bit <<= 1) {
+                joined[0].requirements ^= bit;
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "guarded perspective requirements"));
+                joined[0].requirements ^= bit;
+            }
+            joined[1].requirements |= RL_ORBIS_GS_PARAM0_ZW;
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "guarded perspective requirements"));
+            joined[1].requirements &= ~RL_ORBIS_GS_PARAM0_ZW;
+            joined[0].requirements ^= RL_ORBIS_PS_GUARDED_JOIN;
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM0 requirements"));
+            joined[0].requirements ^= RL_ORBIS_PS_GUARDED_JOIN;
+            uint32_t again[] = {
+                0xC0016900, 0x318, (DATA + 0x3000) >> 8, 0xC0037600, 0x0C, 0xF0000000, 0, 0, 0xC0012D00, 3, 2,
+                0xC0016900, 0x318, (DATA + 0x4000) >> 8, 0xC0037600, 0x0C, DATA + 0x6000, 0, 17, 0xC0012D00, 3, 2,
+            };
+            image[0x4C] = 13;
+            join_memory = image;
+            for (unsigned equal = 0; equal < 2; equal++) {
+                uint32_t fault[] = { 0xF0000000, 0, equal ? 0 : 17 };
+                memcpy(stream + 36 + 26 * 4, fault, sizeof fault);
+                join_reads = 0;
+                rl_orbis_pm4_callbacks cb = { .user = &p, .draw = unordered_draw };
+                rl_orbis_pm4 *probe = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
+                CHECK(probe);
+                probe->read = join_read;
+                probe->ordered_memory = true;
+                CHECK_EQ(in_child(join_probe, probe, out, sizeof out), equal ? 21 : 22);
+                rl_orbis_pm4_free(probe);
+            }
+            join_memory = NULL;
+            if (unsupported)
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"));
+            memcpy(stream + 36, setup, sizeof setup);
+            uint8_t *next = stream + 36 + sizeof setup + 12;
+            memcpy(next, again, sizeof again);
+            memcpy(next + sizeof again, commands + prefix + 3, 32);
+            joined_count += sizeof again / 4;
+            memcpy(image + (DCB - DATA) + 8, &joined_count, 4);
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (unsupported)
+                CHECK(rc > 0 && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"));
+            else
+                CHECK_EQ(rc, 33);
+            fprintf(stderr, "GFX10 guarded perspective: %s\n", unsupported ? "device refusal" : "17/0/17 matched");
+            return;
+        }
+        rl_orbis_pm4_callbacks callbacks = { .user = &p, .draw = unordered_draw };
+        rl_orbis_pm4 *unordered = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, callbacks);
+        CHECK(unordered && !unordered->ordered_memory);
+        unordered->read = unordered_read;
+        memcpy(tail, indirect, sizeof indirect);
+        CHECK(!rl_orbis_pm4_run(unordered, WORDS, nwords));
+        CHECK(strstr(unordered->error, "unordered indirect descriptor reads"));
+        rl_orbis_pm4_free(unordered);
+        memcpy(tail, sample, sizeof sample);
+        uint8_t *packet = image + (tail - g_data);
+        indirect[11] = 65536;
+        memcpy(packet, indirect, sizeof indirect);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect descriptor user address"));
+        indirect[11] = 0;
+        indirect[7] = 0xC0057600;
+        indirect[14] = 0xC0061000;
+        memcpy(packet, indirect, sizeof indirect);
+        paths[0].guard = 5;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unwritten indirect guard"));
+        paths[0].guard = 0;
+        paths[0].image.offset_user = 4;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unwritten indirect descriptor source"));
+        paths[0] = paths[1];
+        indirect[7] = 0xC00D7600;
+        indirect[14] = 0;
+        memcpy(packet, indirect, sizeof indirect);
+        uint32_t overflow[] = { 0xFFFFFFC0, 65535 };
+        memcpy(image + 0x6020, overflow, sizeof overflow);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect V# bounds"));
+        uint32_t color_base = DATA + 0x1000 - 48;
+        memcpy(image + 0x6020, table, sizeof table);
+        memcpy(image + 0x6020, &color_base, 4);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect descriptor overlaps color"));
+        memcpy(image + 0x6020, table, sizeof table);
+        const uint32_t zbase = (DATA + 0x6000) >> 8;
+        uint32_t depth[] = { 0xC0016900, 0x200, 0x76, 0xC0016900, 0x10, 3, 0xC0016900, 7, (15 << 16) | 15,
+                             0xC0016900, 0x12, zbase, 0xC0016900, 0x14, zbase };
+        uint32_t with_depth = nwords + sizeof depth / 4;
+        memcpy(packet + sizeof indirect, depth, sizeof depth);
+        memcpy(packet + sizeof indirect + sizeof depth, commands + prefix, 44);
+        memcpy(image + (DCB - DATA) + 8, &with_depth, 4);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect descriptor overlaps depth"));
+        memcpy(packet + sizeof indirect, commands + prefix, 44);
+        memcpy(image + (DCB - DATA) + 8, &nwords, 4);
+        image[0x6026] = 1;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        image[0x6026] = 0;
+        p.indirect_count = 2;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "duplicate indirect"));
+        p.indirect_count = 1;
+        paths[0].guard = 3;
+        paths[0].guard_value = 0x12;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect guard bypass"));
+        paths[0].guard_value = 0;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        paths[0].sampler.offset_left = 32;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect offset"));
+        paths[0] = paths[1];
+        image[0x6028]--;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# bounds"));
+        image[0x6028]++;
+        image[0x603C] ^= 1;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# control"));
+        image[0x603C] ^= 1;
+        image[0x6830] |= 7;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CLAMP_X"));
+        memcpy(image + 0x6830, sample + 18, 16);
+        static const uint32_t store_code[] = { 0x7e080202, 0xdc708000, 0x00000400, 0xbf810000 };
+        static const uint32_t store_spv[] = {
+#include "compute_spv.inc"
+        };
+        static const rl_orbis_compute store = {
+            .code = store_code, .code_bytes = sizeof store_code, .spv = store_spv, .spv_bytes = sizeof store_spv,
+            .rsrc2 = 6, .threads = { 1, 1, 1 }, .rsrc1_mode = 0x8F0000, .base = DATA + 0x6020, .bytes = 16,
+        };
+        static const uint32_t dispatch[] = {
+            0xC0067602, 0x204, 0, 0, 0, 1, 1, 1,
+            0xC0027602, 0x20C, (DATA + 0x7000) >> 8, 0,
+            0xC0027602, 0x212, 0x8F0000, 6,
+            0xC0037602, 0x240, DATA + 0x6020, 0, DATA + 0x6400,
+            0xC0031502, 1, 1, 1, 0x8001, 0xC0004600, 0x407,
+        };
+        memset(image + 0x6020, 0, 4);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect"));
+        p.kernels = &store;
+        p.kernel_count = 1;
+        memcpy(image + 0x7000, store_code, sizeof store_code);
+        uint8_t *before_draw = image + (tail - g_data) + sizeof sample;
+        memcpy(before_draw, dispatch, sizeof dispatch);
+        memcpy(before_draw + sizeof dispatch, commands + prefix, 44);
+        uint32_t with_dispatch = nwords + sizeof dispatch / 4;
+        memcpy(image + (DCB - DATA) + 8, &with_dispatch, 4);
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        fprintf(stderr, "GFX10 compute rewrite to indirect image: 256 pixels matched\n");
+        return;
     }
-    uint32_t swizzled[sizeof sample / 4];
-    memcpy(swizzled, sample, sizeof swizzled);
-    swizzled[13] = 0x90000000 | 6 | (1 << 3) | (6 << 9);
-    uint32_t mapped = 0x2200FF22;
-    memcpy(image + 0x78, &mapped, 4);
-    memcpy(image + (tail - g_data), swizzled, sizeof swizzled);
-    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-    stages[1].requirements &= ~RL_ORBIS_PS_COMBINED_SAMPLER;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "DST_SEL"));
-    stages[1].requirements |= RL_ORBIS_PS_COMBINED_SAMPLER;
-    memset(image + 0x78, 0, 4);
-    uint32_t bad_sample[sizeof sample / 4];
-    memcpy(bad_sample, sample, sizeof sample);
-    bad_sample[13] ^= 6;
-    bad_sample[18] |= 7;
-    bad_sample[19] = 1;
-    memcpy(image + (tail - g_data), bad_sample, sizeof bad_sample);
-    T_SCOPED_DIR(private_dir);
-    CHECK(t_scoped_dir_make(&private_dir, "drawXXXXXX"));
-    run_args refused = { &p, private_dir.path };
-    CHECK(in_child(run_it, &refused, out, sizeof out) > 0 && strstr(out, "DST_SEL") && strstr(out, "CLAMP_X") &&
-          strstr(out, "sampler LOD") && !strstr(out, "texture.type=") && !strstr(out, "topology=") && !strstr(out, "fnv1a64"));
-    char detail[16384] = { 0 };
-    private_gpu_report(private_dir.path, detail, sizeof detail);
-    CHECK(!strstr(out, "GS_W32_EN=") && !strstr(out, "index_count=") && !strstr(out, "VERT_GRP_SIZE="));
-    CHECK(strstr(detail, "GS_W32_EN=1") && strstr(detail, "index_count=3") && strstr(detail, "index_width=AUTO"));
-    CHECK(strstr(detail, "texture.type=9 format=56 tiling=0 mip_count=1") && strstr(detail, "sampler.clamp=7,2,0") &&
-          strstr(detail, "pixel.fnv1a64=") && strstr(detail, "ngg.fnv1a64=") && strstr(detail, "topology=4") &&
-          strstr(detail, "target0.format=") && strstr(detail, "depth.format=") && strstr(detail, "blend0.enable="));
-    memcpy(image + (tail - g_data), sample, sizeof sample);
-    static const uint32_t formats[] = { 169, 171, 173, 181, 175, 177 };
-    uint32_t bc[sizeof sample / sizeof *sample];
-    memcpy(bc, sample, sizeof bc);
-    bc[10] = (DATA + 0x4000) >> 8;
-    bc[12] = 0x80000001 | (6 << 14);
-    bc[14] = 0;
-    for (unsigned i = 0; i < sizeof formats / sizeof *formats; i++) {
-        unsigned bytes = i == 0 || i == 4 ? 8 : 16;
-        bc[13] = (sample[13] & ~0xFFFu) | (i == 4 ? 0x204 : i == 5 ? 0x22C : 0xFAC);
-        bc[11] = (2u << 30) | (formats[i] << 20);
-        memcpy(image + (tail - g_data), bc, sizeof bc);
-        image[0x6C] = i + 1;
-        for (unsigned j = 0; j < 4; j++) {
-            uint8_t *block = image + 0x4000 + j / 2 * 256 + j % 2 * bytes;
-            memset(block, 0, bytes);
-            if (i >= 4) {
-                block[0] = j & 1 ? 255 : 0;
-                if (i == 5)
-                    block[8] = j & 2 ? 255 : 0;
-            } else if (i == 3) {
-                memset(block, 255, bytes);
-                block[0] = 0xC0;
-            } else {
-                if (i == 1)
-                    memset(block, 255, 8);
-                if (i == 2)
-                    block[0] = 255;
-                uint16_t color = (j & 1 ? 0xF800 : 0) | (j & 2 ? 0x7E0 : 0);
-                memcpy(block + bytes - 8, &color, 2);
-            }
-        }
-        int result = in_child(run_it, &a, out, sizeof out);
-        if (result != 33 && strstr(out, "missing textureCompressionBC") && !getenv("RELIFT_VK_REQUIRE")) {
-            fputs("BC sampling unavailable: missing textureCompressionBC\n", stderr);
-            break;
-        }
-        CHECK_EQ(result, 33);
-        fprintf(stderr, "GFX10 BC format %u: 256 pixels matched\n", formats[i]);
-        if (i < 4) {
-            bc[11] += 1u << 20;
-            memcpy(image + (tail - g_data), bc, sizeof bc);
-            if (i < 3) {
-                uint16_t red = 24 << 11;
-                memcpy(image + 0x4000 + bytes - 8, &red, 2);
-                image[0x78] = 144;
-            }
+    if (feature == GFX_SAMPLED_FORMATS) {
+        uint32_t srgb[sizeof sample / 4];
+        memcpy(srgb, sample, sizeof srgb);
+        srgb[10] = (DATA + 0x4000) >> 8;
+        srgb[11] = (3u << 30) | (130 << 20);
+        memcpy(image + (tail - g_data), srgb, sizeof srgb);
+        memset(image + 0x4000, 198, 2048);
+        uint32_t converted = 0xC6909090;
+        memcpy(image + 0x78, &converted, 4);
+        stages[1].requirements &= ~RL_ORBIS_PS_COMBINED_SAMPLER;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "sRGB texture requires combined sampler"));
+        stages[1].requirements |= RL_ORBIS_PS_COMBINED_SAMPLER;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        memset(image + 0x78, 0, 4);
+        memset(image + 0x4000, 0, 2048);
+        static const struct {
+            uint32_t format, selectors, bytes, expected;
+            uint64_t texel;
+        } sampled[] = {
+            { 1, 0x204, 1, 0xFF000040, 0x40 },
+            { 14, 0x22C, 2, 0xFF008040, 0x8040 },
+            { 71, 0xFAC, 8, 0xFF00FF00, UINT64_C(0x3C0000003C000000) },
+            { 36, 0x3AC, 4, 0xFFFF00FF, (15u << 27) | (15 << 6) },
+        };
+        for (unsigned i = 0; i < sizeof sampled / sizeof sampled[0]; i++) {
+            uint32_t bytes = sampled[i].bytes;
+            srgb[11] = (3u << 30) | (sampled[i].format << 20);
+            srgb[13] = 0x90000000 | sampled[i].selectors;
+            srgb[14] = 0;
+            memcpy(image + (tail - g_data), srgb, sizeof srgb);
+            for (unsigned y = 0; y < 8; y++)
+                for (unsigned x = 0; x < 8; x++)
+                    memcpy(image + 0x4000 + y * 256 + x * bytes, &sampled[i].texel, bytes);
+            memcpy(image + 0x78, &sampled[i].expected, 4);
             CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-            fprintf(stderr, "GFX10 BC sRGB format %u: 256 pixels matched\n", formats[i] + 1);
-            bc[11] -= 1u << 20;
-            if (i < 3) {
-                memset(image + 0x4000 + bytes - 8, 0, 2);
-                image[0x78] = 0;
-            }
+            fprintf(stderr, "GFX10 sampled format %u: 256 pixels matched\n", sampled[i].format);
+            memset(image + 0x4000, 0, 2048);
         }
-        if (i == 0 || i == 5) {
-            uint32_t tiled[sizeof bc / 4];
-            memcpy(tiled, bc, sizeof bc);
-            tiled[10] = ((DATA + 0xC000) >> 8) | 0xCF;
-            tiled[13] |= RL_ORBIS_64KB_R_X << 20;
-            for (unsigned level = 0; level < 2; level++) {
-                if (level) {
-                    tiled[11] |= 3u << 30;
-                    tiled[12] = 0x80000003 | (15 << 14);
-                    tiled[13] |= 0x11000;
-                    tiled[15] = 3 << 4;
+        uint32_t swizzled[sizeof sample / 4];
+        memcpy(swizzled, sample, sizeof swizzled);
+        swizzled[13] = 0x90000000 | 6 | (1 << 3) | (6 << 9);
+        uint32_t mapped = 0x2200FF22;
+        memcpy(image + 0x78, &mapped, 4);
+        memcpy(image + (tail - g_data), swizzled, sizeof swizzled);
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        stages[1].requirements &= ~RL_ORBIS_PS_COMBINED_SAMPLER;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "DST_SEL"));
+        stages[1].requirements |= RL_ORBIS_PS_COMBINED_SAMPLER;
+        memset(image + 0x78, 0, 4);
+        uint32_t bad_sample[sizeof sample / 4];
+        memcpy(bad_sample, sample, sizeof sample);
+        bad_sample[13] ^= 6;
+        bad_sample[18] |= 7;
+        bad_sample[19] = 1;
+        memcpy(image + (tail - g_data), bad_sample, sizeof bad_sample);
+        T_SCOPED_DIR(private_dir);
+        CHECK(t_scoped_dir_make(&private_dir, "drawXXXXXX"));
+        run_args refused = { &p, private_dir.path };
+        CHECK(in_child(run_it, &refused, out, sizeof out) > 0 && strstr(out, "DST_SEL") && strstr(out, "CLAMP_X") &&
+              strstr(out, "sampler LOD") && !strstr(out, "texture.type=") && !strstr(out, "topology=") && !strstr(out, "fnv1a64"));
+        char detail[16384] = { 0 };
+        private_gpu_report(private_dir.path, detail, sizeof detail);
+        CHECK(!strstr(out, "GS_W32_EN=") && !strstr(out, "index_count=") && !strstr(out, "VERT_GRP_SIZE="));
+        CHECK(strstr(detail, "GS_W32_EN=1") && strstr(detail, "index_count=3") && strstr(detail, "index_width=AUTO"));
+        CHECK(strstr(detail, "texture.type=9 format=56 tiling=0 mip_count=1") && strstr(detail, "sampler.clamp=7,2,0") &&
+              strstr(detail, "pixel.fnv1a64=") && strstr(detail, "ngg.fnv1a64=") && strstr(detail, "topology=4") &&
+              strstr(detail, "target0.format=") && strstr(detail, "depth.format=") && strstr(detail, "blend0.enable="));
+        memcpy(image + (tail - g_data), sample, sizeof sample);
+        return;
+    }
+    if (feature == GFX_BLOCK_COMPRESSION) {
+        static const uint32_t formats[] = { 169, 171, 173, 181, 175, 177 };
+        uint32_t bc[sizeof sample / sizeof *sample];
+        memcpy(bc, sample, sizeof bc);
+        bc[10] = (DATA + 0x4000) >> 8;
+        bc[12] = 0x80000001 | (6 << 14);
+        bc[14] = 0;
+        for (unsigned i = 0; i < sizeof formats / sizeof *formats; i++) {
+            unsigned bytes = i == 0 || i == 4 ? 8 : 16;
+            bc[13] = (sample[13] & ~0xFFFu) | (i == 4 ? 0x204 : i == 5 ? 0x22C : 0xFAC);
+            bc[11] = (2u << 30) | (formats[i] << 20);
+            memcpy(image + (tail - g_data), bc, sizeof bc);
+            image[0x6C] = i + 1;
+            for (unsigned j = 0; j < 4; j++) {
+                uint8_t *block = image + 0x4000 + j / 2 * 256 + j % 2 * bytes;
+                memset(block, 0, bytes);
+                if (i >= 4) {
+                    block[0] = j & 1 ? 255 : 0;
+                    if (i == 5)
+                        block[8] = j & 2 ? 255 : 0;
+                } else if (i == 3) {
+                    memset(block, 255, bytes);
+                    block[0] = 0xC0;
+                } else {
+                    if (i == 1)
+                        memset(block, 255, 8);
+                    if (i == 2)
+                        block[0] = 255;
+                    uint16_t color = (j & 1 ? 0xF800 : 0) | (j & 2 ? 0x7E0 : 0);
+                    memcpy(block + bytes - 8, &color, 2);
                 }
-                for (unsigned j = 0; j < 4; j++) {
-                    unsigned offset = ((j & 1) * bytes + (j >> 1) * 2 * bytes) ^ 0xCF00 ^ (level ? 0x400 : 0);
-                    memcpy(image + 0xC000 + offset, image + 0x4000 + j / 2 * 256 + j % 2 * bytes, bytes);
+            }
+            int result = in_child(run_it, &a, out, sizeof out);
+            if (result != 33 && strstr(out, "missing textureCompressionBC") && !getenv("RELIFT_VK_REQUIRE")) {
+                fputs("BC sampling unavailable: missing textureCompressionBC\n", stderr);
+                break;
+            }
+            CHECK_EQ(result, 33);
+            fprintf(stderr, "GFX10 BC format %u: 256 pixels matched\n", formats[i]);
+            if (i < 4) {
+                bc[11] += 1u << 20;
+                memcpy(image + (tail - g_data), bc, sizeof bc);
+                if (i < 3) {
+                    uint16_t red = 24 << 11;
+                    memcpy(image + 0x4000 + bytes - 8, &red, 2);
+                    image[0x78] = 144;
                 }
-                image[0x74] = level + 1;
+                CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+                fprintf(stderr, "GFX10 BC sRGB format %u: 256 pixels matched\n", formats[i] + 1);
+                bc[11] -= 1u << 20;
+                if (i < 3) {
+                    memset(image + 0x4000 + bytes - 8, 0, 2);
+                    image[0x78] = 0;
+                }
+            }
+            if (i == 0 || i == 5) {
+                uint32_t tiled[sizeof bc / 4];
+                memcpy(tiled, bc, sizeof bc);
+                tiled[10] = ((DATA + 0xC000) >> 8) | 0xCF;
+                tiled[13] |= RL_ORBIS_64KB_R_X << 20;
+                for (unsigned level = 0; level < 2; level++) {
+                    if (level) {
+                        tiled[11] |= 3u << 30;
+                        tiled[12] = 0x80000003 | (15 << 14);
+                        tiled[13] |= 0x11000;
+                        tiled[15] = 3 << 4;
+                    }
+                    for (unsigned j = 0; j < 4; j++) {
+                        unsigned offset = ((j & 1) * bytes + (j >> 1) * 2 * bytes) ^ 0xCF00 ^ (level ? 0x400 : 0);
+                        memcpy(image + 0xC000 + offset, image + 0x4000 + j / 2 * 256 + j % 2 * bytes, bytes);
+                    }
+                    image[0x74] = level + 1;
+                    memcpy(image + (tail - g_data), tiled, sizeof tiled);
+                    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+                }
+                tiled[10] = (DATA + 0x5000) >> 8;
+                tiled[13] &= ~(31u << 20);
+                memcpy(image + 0x5200, image + 0x4000, 512);
                 memcpy(image + (tail - g_data), tiled, sizeof tiled);
                 CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+                image[0x74] = 0;
             }
-            tiled[10] = (DATA + 0x5000) >> 8;
-            tiled[13] &= ~(31u << 20);
-            memcpy(image + 0x5200, image + 0x4000, 512);
-            memcpy(image + (tail - g_data), tiled, sizeof tiled);
+        }
+        bc[13] ^= 7;
+        memcpy(image + (tail - g_data), bc, sizeof bc);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "DST_SEL"));
+        bc[13] ^= 7;
+        bc[14] = 63;
+        memcpy(image + (tail - g_data), bc, sizeof bc);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unsupported BC"));
+        bc[14] = 0;
+        bc[13] |= 26 << 20;
+        memcpy(image + (tail - g_data), bc, sizeof bc);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SW_MODE"));
+        image[0x6C] = 0;
+        memset(image + 0x4000, 0, 512);
+        memcpy(image + (tail - g_data), sample, sizeof sample);
+        return;
+    }
+    if (feature == GFX_FILTERS_VOLUME) {
+        uint32_t filtered[sizeof sample / sizeof *sample];
+        memcpy(filtered, sample, sizeof filtered);
+        filtered[18] = 18;
+        filtered[20] = 5 << 20;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        image[0x5C] = 2;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        filtered[19] = (3840 << 12) | 128;
+        for (unsigned mip_filter = 1; mip_filter <= 2; mip_filter++) {
+            filtered[20] = (5 << 20) | (mip_filter << 26);
+            memcpy(image + (tail - g_data), filtered, sizeof filtered);
             CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-            image[0x74] = 0;
         }
-    }
-    bc[13] ^= 7;
-    memcpy(image + (tail - g_data), bc, sizeof bc);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "DST_SEL"));
-    bc[13] ^= 7;
-    bc[14] = 63;
-    memcpy(image + (tail - g_data), bc, sizeof bc);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unsupported BC"));
-    bc[14] = 0;
-    bc[13] |= 26 << 20;
-    memcpy(image + (tail - g_data), bc, sizeof bc);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SW_MODE"));
-    image[0x6C] = 0;
-    memset(image + 0x4000, 0, 512);
-    memcpy(image + (tail - g_data), sample, sizeof sample);
-    uint32_t filtered[sizeof sample / sizeof *sample];
-    memcpy(filtered, sample, sizeof filtered);
-    filtered[18] = 18;
-    filtered[20] = 5 << 20;
-    memcpy(image + (tail - g_data), filtered, sizeof filtered);
-    image[0x5C] = 2;
-    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-    filtered[19] = (3840 << 12) | 128;
-    for (unsigned mip_filter = 1; mip_filter <= 2; mip_filter++) {
-        filtered[20] = (5 << 20) | (mip_filter << 26);
+        filtered[19] = (64 << 12) | 128;
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
-        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-    }
-    filtered[19] = (64 << 12) | 128;
-    memcpy(image + (tail - g_data), filtered, sizeof filtered);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "sampler LOD"));
-    filtered[19] = 256 << 12;
-    filtered[13] |= 1 << 16;
-    filtered[14] = 0;
-    filtered[15] = 1 << 4;
-    memcpy(image + (tail - g_data), filtered, sizeof filtered);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "multi-level"));
-    memcpy(filtered, sample, sizeof filtered);
-    uint32_t repeated[sizeof Filtered / 4];
-    memcpy(repeated, Filtered, sizeof repeated);
-    CHECK_EQ(repeated[101], 0x3D800000);
-    repeated[101] = 0x3E000000;
-    stages[1].spv = repeated;
-    for (unsigned pass = 1; pass <= 2; pass++) {
-        filtered[18] = pass == 1 ? 8 : 1 | (1u << 27);
-        filtered[20] = pass == 1 ? 5 << 20 : 0;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "sampler LOD"));
+        filtered[19] = 256 << 12;
+        filtered[13] |= 1 << 16;
+        filtered[14] = 0;
+        filtered[15] = 1 << 4;
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
-        image[0x68] = pass;
-        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-    }
-    stages[1].spv = Filtered;
-    image[0x68] = 0;
-    filtered[18] = 18;
-    filtered[20] = 1 << 20;
-    memcpy(image + (tail - g_data), filtered, sizeof filtered);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "FILTER"));
-    stages[1].spv = Volume;
-    stages[1].spv_bytes = sizeof Volume;
-    stages[1].requirements |= RL_ORBIS_PS_3D;
-    for (unsigned y = 0; y < 8; y++) {
-        for (unsigned x = 0; x < 8; x++) {
-            uint32_t pixel = 0xFFA20000u | (y << 13) | (x << 5);
-            memcpy(image + 0x2800 + y * 256 + x * 4, &pixel, 4);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "multi-level"));
+        memcpy(filtered, sample, sizeof filtered);
+        uint32_t repeated[sizeof Filtered / 4];
+        memcpy(repeated, Filtered, sizeof repeated);
+        CHECK_EQ(repeated[101], 0x3D800000);
+        repeated[101] = 0x3E000000;
+        stages[1].spv = repeated;
+        for (unsigned pass = 1; pass <= 2; pass++) {
+            filtered[18] = pass == 1 ? 8 : 1 | (1u << 27);
+            filtered[20] = pass == 1 ? 5 << 20 : 0;
+            memcpy(image + (tail - g_data), filtered, sizeof filtered);
+            image[0x68] = pass;
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
         }
-    }
-    filtered[13] = 0xA0000FAC;
-    filtered[14] = 1;
-    filtered[18] = (1 << 27) | 146;
-    filtered[20] = 0;
-    memcpy(image + (tail - g_data), filtered, sizeof filtered);
-    image[0x5C] = 3;
-    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-    filtered[18] = 146;
-    filtered[20] = 5 << 20;
-    memcpy(image + (tail - g_data), filtered, sizeof filtered);
-    image[0x5C] = 4;
-    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-    stages[1].spv = WrappedVolume;
-    stages[1].spv_bytes = sizeof WrappedVolume;
-    for (unsigned i = 0; i < 2; i++) {
-        filtered[18] = 18 | (i << 6);
-        image[0x70] = i + 1;
+        stages[1].spv = Filtered;
+        image[0x68] = 0;
+        filtered[18] = 18;
+        filtered[20] = 1 << 20;
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "FILTER"));
+        stages[1].spv = Volume;
+        stages[1].spv_bytes = sizeof Volume;
+        stages[1].requirements |= RL_ORBIS_PS_3D;
+        for (unsigned y = 0; y < 8; y++) {
+            for (unsigned x = 0; x < 8; x++) {
+                uint32_t pixel = 0xFFA20000u | (y << 13) | (x << 5);
+                memcpy(image + 0x2800 + y * 256 + x * 4, &pixel, 4);
+            }
+        }
+        filtered[13] = 0xA0000FAC;
+        filtered[14] = 1;
+        filtered[18] = (1 << 27) | 146;
+        filtered[20] = 0;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        image[0x5C] = 3;
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        filtered[18] = 146;
+        filtered[20] = 5 << 20;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        image[0x5C] = 4;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        stages[1].spv = WrappedVolume;
+        stages[1].spv_bytes = sizeof WrappedVolume;
+        for (unsigned i = 0; i < 2; i++) {
+            filtered[18] = 18 | (i << 6);
+            image[0x70] = i + 1;
+            memcpy(image + (tail - g_data), filtered, sizeof filtered);
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        }
+        image[0x70] = 0;
+        filtered[18] = 18 | (3 << 6);
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CLAMP_Z"));
+        filtered[13] |= 27 << 20;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "3D texture SW_MODE"));
+        stages[1].requirements |= 1u << 31;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unknown pixel requirement"));
+        return;
     }
-    image[0x70] = 0;
-    filtered[18] = 18 | (3 << 6);
-    memcpy(image + (tail - g_data), filtered, sizeof filtered);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CLAMP_Z"));
-    filtered[13] |= 27 << 20;
-    memcpy(image + (tail - g_data), filtered, sizeof filtered);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "3D texture SW_MODE"));
-    stages[1].requirements |= 1u << 31;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unknown pixel requirement"));
+    CHECK(feature == GFX_COHERENCY);
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
     stages[1].spv = Point;
     stages[1].spv_bytes = sizeof Point;
     stages[1].requirements = RL_ORBIS_PS_POSITION_XY | RL_ORBIS_PS_TEXTURE;
@@ -4284,6 +4316,66 @@ TEST(orbis_gfx10_submit_graphics)
         }
     }
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+}
+
+TEST(orbis_gfx10_submit_graphics_mrt_unorm8)
+{
+    submit_graphics(GFX_MRT_UNORM8);
+}
+
+TEST(orbis_gfx10_submit_graphics_ngg)
+{
+    submit_graphics(GFX_NGG);
+}
+
+TEST(orbis_gfx10_submit_graphics_flat_raw)
+{
+    submit_graphics(GFX_FLAT_RAW);
+}
+
+TEST(orbis_gfx10_submit_graphics_perspective)
+{
+    submit_graphics(GFX_PERSPECTIVE);
+}
+
+TEST(orbis_gfx10_submit_graphics_quads)
+{
+    submit_graphics(GFX_QUADS);
+}
+
+TEST(orbis_gfx10_submit_graphics_exports)
+{
+    submit_graphics(GFX_EXPORTS);
+}
+
+TEST(orbis_gfx10_submit_graphics_guarded)
+{
+    submit_graphics(GFX_GUARDED);
+}
+
+TEST(orbis_gfx10_submit_graphics_indirect)
+{
+    submit_graphics(GFX_INDIRECT);
+}
+
+TEST(orbis_gfx10_submit_graphics_sampled_formats)
+{
+    submit_graphics(GFX_SAMPLED_FORMATS);
+}
+
+TEST(orbis_gfx10_submit_graphics_block_compression)
+{
+    submit_graphics(GFX_BLOCK_COMPRESSION);
+}
+
+TEST(orbis_gfx10_submit_graphics_filters_volume)
+{
+    submit_graphics(GFX_FILTERS_VOLUME);
+}
+
+TEST(orbis_gfx10_submit_graphics_coherency)
+{
+    submit_graphics(GFX_COHERENCY);
 }
 
 TEST(orbis_a_program_starts_writes_through_imports_and_exits)
