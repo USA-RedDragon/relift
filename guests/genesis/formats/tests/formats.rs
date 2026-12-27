@@ -1,7 +1,7 @@
 //! The cartridge reader against synthetic images.
 
 use relift_genesis_formats::container::{SMD_BLOCK, SMD_HEADER, deinterleave, interleave};
-use relift_genesis_formats::header::{Header, compute_checksum};
+use relift_genesis_formats::header::{Header, compute_checksum, device_name};
 use relift_genesis_formats::mapper::MapperDecision;
 use relift_genesis_formats::synth::{self, Spec, ram_field};
 use relift_genesis_formats::{
@@ -33,6 +33,17 @@ fn plain_rom_decodes() {
     assert!(h.checksum_ok);
     assert_eq!(c.system, System::Genesis);
     assert_eq!(c.mapper.kind, MapperKind::Plain);
+}
+
+#[test]
+fn device_field_distinguishes_multitap_from_its_supported_peripherals() {
+    let mut rom = synth::rom(&Spec::default());
+    rom[0x190..0x194].copy_from_slice(b"J46M");
+    let h = Header::parse(&rom).expect("valid device field");
+    assert_eq!(h.devices, "J46M");
+    assert_eq!(device_name('4'), "multitap");
+    assert_eq!(device_name('6'), "6-button controller");
+    assert_eq!(device_name('M'), "mouse");
 }
 
 #[test]
