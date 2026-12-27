@@ -237,6 +237,17 @@ static int wall_time(uint64_t out)
     return copy_time(out, (int64_t)ts.tv_sec, ts.tv_nsec / (int64_t)NS_PER_US);
 }
 
+int64_t rl_orbis_sys_gettimeofday(rl_orbis_call *k)
+{
+    const uint64_t tv = k->a[0], tz = k->a[1];
+    int error = tv ? wall_time(tv) : 0;
+    static const int32_t kernel_timezone[2] = { 0, 0 };
+    if (!error && tz && (!rl_orbis_guest_accessible(tz, sizeof kernel_timezone, RL_VM_W) ||
+                        !rl_orbis_write(tz, kernel_timezone, sizeof kernel_timezone)))
+        error = RL_ORBIS_EFAULT;
+    return -error;
+}
+
 uint64_t h_sceKernelClockGettime(rl_orbis_call *k)
 {
     return rl_orbis_sce_error(clock_time(k, "sceKernelClockGettime", false));

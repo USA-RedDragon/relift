@@ -892,6 +892,7 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     } };
     int64_t result;
     switch ((uint32_t)c->r[RL_X64_RAX]) {
+    case 116: result = rl_orbis_sys_gettimeofday(&k); break;
     case 475: result = rl_orbis_sys_pread(&k); break;
     default:
         return rl_guest_fatal(c, "orbis-syscall", "unimplemented syscall %" PRIu32 " at guest pc %#" PRIx64,
