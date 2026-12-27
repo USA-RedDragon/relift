@@ -1,5 +1,14 @@
 #[test]
 fn rv64_integer_program_starts_and_issues_syscalls() {
+    check_program("start", include_str!("riscv_start.S"), b"riscv linux\n", 7);
+}
+
+#[test]
+fn rv64_stat_syscalls_write_the_generic_64_bit_layout() {
+    check_program("stat", include_str!("riscv_stat.S"), b"riscv stat\n", 8);
+}
+
+fn check_program(name: &str, assembly: &str, stdout: &[u8], status: i32) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("ld.lld"),
@@ -7,10 +16,10 @@ fn rv64_integer_program_starts_and_issues_syscalls() {
         relift_build::skip_test("no clang with ld.lld on PATH");
         return;
     };
-    let root = super::tiny::scratch("rv64-start");
+    let root = super::tiny::scratch(&format!("rv64-{name}"));
     let source = root.join("start.S");
     let image = root.join("start");
-    std::fs::write(&source, include_str!("riscv_start.S")).unwrap();
+    std::fs::write(&source, assembly).unwrap();
     let out = relift_proc::command(clang)
         .args([
             "--target=riscv64-linux-gnu",
@@ -28,9 +37,13 @@ fn rv64_integer_program_starts_and_issues_syscalls() {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     if let Some(qemu) = relift_build::find_tool("qemu-riscv64") {
-        let oracle = relift_proc::command(qemu).arg(&image).output().unwrap();
-        assert_eq!(oracle.stdout, b"riscv linux\n", "{oracle:?}");
-        assert_eq!(oracle.status.code(), Some(7), "{oracle:?}");
+        let oracle = relift_proc::command(qemu)
+            .current_dir(&root)
+            .arg(&image)
+            .output()
+            .unwrap();
+        assert_eq!(oracle.stdout, stdout, "{oracle:?}");
+        assert_eq!(oracle.status.code(), Some(status), "{oracle:?}");
     } else {
         assert!(std::env::var_os("RELIFT_TEST_RISCV_REQUIRE_QEMU").is_none());
     }
@@ -42,10 +55,11 @@ fn rv64_integer_program_starts_and_issues_syscalls() {
         None,
     );
     let out = relift_proc::command(exe)
+        .current_dir(&root)
         .env("RELIFT_REPORT_DIR", &root)
         .output()
         .unwrap();
-    assert_eq!(out.stdout, b"riscv linux\n", "{out:?}");
-    assert_eq!(out.status.code(), Some(7), "{out:?}");
+    assert_eq!(out.stdout, stdout, "{out:?}");
+    assert_eq!(out.status.code(), Some(status), "{out:?}");
     std::fs::remove_dir_all(root).unwrap();
 }
