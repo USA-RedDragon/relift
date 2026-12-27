@@ -663,3 +663,35 @@ fn ps5_live_lds_checks_each_word_of_wide_and_paired_accesses() {
         (0, 37)
     );
 }
+#[test]
+fn ps5_live_global_load_checks_vector_destinations_and_the_full_span() {
+    for (op, n) in [(0xdc348000, 2), (0xdc3c8000, 3), (0xdc388000, 4)] {
+        let mut code = vec![0x7e020280, op, 0x02000001, 0xbf8c0000];
+        for j in 0..n {
+            code.extend([0xdc708010 + 4 * j, 0x201 + 256 * j]);
+        }
+        code.extend([0xbbfd0000, 0xbf810000]);
+        let mut abi = [0; 42];
+        abi[0] = 0xffff_fff8;
+        abi[1] = 1;
+        abi[36] = abi[0];
+        abi[37] = 1;
+        let mem = [37, 39, 41, 43, 0, 0, 0, 0];
+        let (a, m) = run_live(&code, &abi, &mem);
+        assert_eq!(a[33], 0);
+        assert_eq!(&m[4..4 + n as usize], &mem[..n as usize]);
+        let (a, _) = run_live(&code, &abi, &mem[..n as usize - 1]);
+        assert_eq!(a[33], fault::OUTSIDE);
+        assert_eq!(&a[38..], &[1, abi[0], 1, 4 * n]);
+        abi[0] += 2;
+        let (a, _) = run_live(&code, &abi, &mem);
+        assert_ne!(a[33] & fault::MISALIGNED, 0);
+        let mut o = Options::compute_wave(8, [1, 1, 1], 0, 0);
+        o.wave64 = true;
+        for invalid in [0xff000001, 0x027d00ff] {
+            code[2] = invalid;
+            let p = Isa::Ps5.decode_all(&code).unwrap();
+            assert!(lower_ps5_live_v1(&p, &o).is_err());
+        }
+    }
+}

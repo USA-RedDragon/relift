@@ -50,6 +50,16 @@ fn kind(i: &Inst, prefix: &str) -> Res<Kind> {
     })
 }
 
+pub(super) fn live_global(i: &Inst) -> bool {
+    let Ok(k) = kind(i, "GLOBAL_") else {
+        return false;
+    };
+    k.size == 4
+        && (k.load || k.count == 1)
+        && (!k.load || i.field("VDST").is_some_and(|v| v <= 256 - k.count))
+        && !(matches!(i.field("SADDR"), Some(NULL | 0x7f)) && i.field("ADDR") == Some(255))
+}
+
 pub(super) fn live_buffer(i: &Inst, mode: u8) -> bool {
     if matches!(i.name(), "BUFFER_ATOMIC_OR_X2" | "BUFFER_ATOMIC_SWAP_X2") {
         return i.field("VDATA").is_some_and(|v| v < 255);
@@ -163,7 +173,18 @@ impl Tx {
             } else {
                 yes
             };
-            t.access(k, data, lane, a, &move |_, _| valid);
+            if t.live_view && k.load && k.count > 1 {
+                let align = t.cu(4);
+                let bytes = t.cu64(u64::from(k.count) * 4);
+                let (ok, first) = t.checked_range(a, align, bytes, valid);
+                for c in 0..k.count {
+                    let word = t.opk(op::I_ADD, first, c);
+                    let value = t.window_load(word, ok);
+                    t.set_vreg(data + c, lane, value);
+                }
+            } else {
+                t.access(k, data, lane, a, &move |_, _| valid);
+            }
             Ok(())
         })
     }

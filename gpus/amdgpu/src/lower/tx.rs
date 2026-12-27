@@ -1729,7 +1729,7 @@ pub fn lower_ps5_live_v1(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
                             && i.field("VADDR") == Some(255))
                         || i.field("SOFFSET") != Some(128)
                 }
-                "ENC_FLAT_GLBL" => !matches!(i.name(), "GLOBAL_LOAD_DWORD" | "GLOBAL_STORE_DWORD"),
+                "ENC_FLAT_GLBL" => !super::vmem::live_global(i),
                 "ENC_DS" => {
                     !matches!(
                         i.name(),
