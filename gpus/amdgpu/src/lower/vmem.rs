@@ -54,6 +54,12 @@ pub(super) fn live_buffer(i: &Inst) -> bool {
     if i.name() == "BUFFER_LOAD_FORMAT_XYZ" {
         return i.field("VDATA").is_some_and(|v| v <= 253);
     }
+    if matches!(
+        i.name(),
+        "BUFFER_ATOMIC_ADD" | "BUFFER_ATOMIC_SUB" | "BUFFER_ATOMIC_AND" | "BUFFER_ATOMIC_OR"
+    ) {
+        return true;
+    }
     let Ok(k) = kind(i, "BUFFER_") else {
         return false;
     };

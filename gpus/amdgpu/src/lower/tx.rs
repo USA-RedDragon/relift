@@ -1618,6 +1618,8 @@ pub(super) fn lower_join(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
 /// Checked PS5 compute with one affine guest allocation at binding 1.
 /// Dispatch exactly one group with shaderInt64 and [`super::ABI_LIVE_WORDS`]
 /// at binding 0; discard all output on fault, after the completion barrier.
+/// Atomics act on the private snapshot only. Exclude concurrent CPU and GPU
+/// access until publication. A retry must restart from the original bytes.
 pub fn lower_ps5_live_v1(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     let n = o
         .workgroup

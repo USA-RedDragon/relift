@@ -404,3 +404,46 @@ fn ps5_live_scalar_buffer_offset_sources_together() {
     assert_eq!(a[33], fault::RESOURCE);
     assert_eq!(&a[38..], &[0; 4]);
 }
+#[test]
+fn ps5_live_atomic_private_copy() {
+    let mut abi = [0; 42];
+    abi[..8].copy_from_slice(&[0, 0, 4, 0x31014fac, 4, 0, 4, 0x31014fac]);
+    let mut code = [
+        0x7e020206, 0xe0c84000, 0x80000100, 0xbf8c0000, 0xe0700000, 0x80010100, 0xbbfd0000,
+        0xbf810000,
+    ];
+    for (op, expected) in [
+        (0xe0c80000, 11),
+        (0xe0cc0000, 3),
+        (0xe0e40000, 4),
+        (0xe0e80000, 7),
+    ] {
+        for glc in [false, true] {
+            code[1] = op | if glc { 0x4000 } else { 0 };
+            let (a, m) = run_live(&code, &abi, &[7, 0]);
+            assert_eq!(a[33], 0);
+            assert_eq!(m, [expected, if glc { 7 } else { 4 }]);
+        }
+    }
+    code[1] = 0xe0c84000;
+    let (a, m) = run_live(&code, &abi, &[7]);
+    assert_eq!(a[33], fault::OUTSIDE);
+    assert_eq!(&a[38..], &[1, 4, 0, 4]);
+    assert_eq!(m, [11]);
+    let (a, m) = run_live(&code, &abi, &[7, 0]);
+    assert_eq!(a[33], 0);
+    assert_eq!(m, [11, 7]);
+    abi[2] = 3;
+    let (a, m) = run_live(&code, &abi, &[7, 9]);
+    assert_eq!(a[33], 0);
+    assert_eq!(m, [7, 0]);
+    abi[2] = 4;
+    abi[0] = 8;
+    let (a, m) = run_live(&code, &abi, &[7, 9]);
+    assert_eq!(a[33], fault::OUTSIDE);
+    assert_eq!(&a[38..], &[1, 8, 0, 4]);
+    assert_eq!(m[0], 7);
+    abi[0] = 1;
+    let (a, _) = run_live(&code, &abi, &[7, 9]);
+    assert_eq!(a[33], fault::MISALIGNED);
+}
