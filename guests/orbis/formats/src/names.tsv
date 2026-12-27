@@ -4484,6 +4484,7 @@ sceAgcDriverRegisterResource	relift
 sceAgcDriverSetHsOffchipParam	relift
 sceAgcDriverSetTFRing	relift
 sceAgcDriverSubmitDcb	relift
+sceAgcGetIsTrinityMode	relift
 sceAgcSetCxRegIndirectPatchAddRegisters	relift
 sceAgcSetCxRegIndirectPatchSetAddress	relift
 sceAgcSetUcRegIndirectPatchAddRegisters	relift
@@ -4538,6 +4539,8 @@ sceKernelGetProcessTimeCounterFrequency	orbdata,relift
 sceKernelGetTscFrequency	relift
 sceKernelGetdents	relift
 sceKernelGettimeofday	relift
+sceKernelHasTrinityMode	relift
+sceKernelIsTrinityMode	relift
 sceKernelLseek	relift
 sceKernelMapDirectMemory	relift
 sceKernelMapDirectMemory2	relift

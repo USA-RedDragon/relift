@@ -197,6 +197,7 @@ static const char *const g_imports[] = {
     "sceSysmoduleIsLoaded", "sceSysmoduleLoadModule", "sceSysmoduleUnloadModule",
     "scePadSetVibration", "scePadSetLightBar", "scePadResetLightBar", "scePadSetTriggerEffect", "scePadGetTriggerEffectState",
     "getargc", "getargv", "clock_gettime", "gettimeofday", "sceKernelGetProcParam",
+    "sceKernelHasTrinityMode", "sceKernelIsTrinityMode", "sceAgcGetIsTrinityMode",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "signal", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
     "pthread_setspecific", "pthread_equal", "pthread_mutex_unlock", "pthread_cond_timedwait", "poll", "pthread_rwlock_unlock",
@@ -4631,7 +4632,6 @@ static void check_selected_import_reports(const char *only)
         { "sceKernelAprGetFileStat", "libkernel", UINT64_C(0x0299186876fc49e9) },
         { "sceRtcGetCurrentTick", "libSceRtc", UINT64_C(0xd7c076352d72f545) },
         { "sceRtcSetTime_t", "libSceRtc", UINT64_C(0x6c311554fe1b4e34) },
-        { "sceAgcGetIsTrinityMode", "libSceAgc", UINT64_C(0x05f0436466ed8bb0) },
         { "sceUserServiceGetAgeLevel", "libSceUserService", UINT64_C(0xc28369bbee3944b9) },
         { "sceUserServiceGetGamePresets", "libSceUserService", UINT64_C(0xfec0f4da6143061e) },
         { "sceAgcAcbAtomicMemGetSize", "libSceAgc", UINT64_C(0x75ad529bcfd00e85) },
@@ -7579,6 +7579,31 @@ TEST(orbis_raise_uses_the_low_signed_signal_word)
     CHECK_EQ(H1("raise", UINT64_C(0x12345678ffffffff)), (uint64_t)-1);
     CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
     CHECK_EQ(g_handler_hits, 1);
+}
+
+TEST(orbis_ps5_libkernel_has_trinity_mode_reports_the_base_profile)
+{
+    uint64_t nid;
+    CHECK(rl_orbis_nid_parse("yu17wG8L5FI", &nid));
+    CHECK_EQ(nid, UINT64_C(0xcaed7bc06f0be452));
+    const rl_orbis_hle *entry = rl_orbis_hle_find(nid);
+    CHECK(entry != NULL);
+    CHECK(!strcmp(entry->name, "sceKernelHasTrinityMode"));
+    CHECK(entry->library && !strcmp(entry->library, "libkernel"));
+    CHECK_EQ(entry->profiles, RL_ORBIS_HLE_PS5);
+    const rl_orbis_hle *mode = rl_orbis_hle_find(UINT64_C(0xb54e5eddff604a25));
+    const rl_orbis_hle *agc = rl_orbis_hle_find(UINT64_C(0x05f0436466ed8bb0));
+    CHECK(mode != NULL && agc != NULL);
+    CHECK(mode->library && !strcmp(mode->library, "libkernel"));
+    CHECK(agc->library && !strcmp(agc->library, "libSceAgc"));
+    CHECK_EQ(mode->profiles, RL_ORBIS_HLE_PS5);
+    CHECK_EQ(agc->profiles, RL_ORBIS_HLE_PS5);
+    const rl_orbis_call call = { .a = { 1, 2, 3, 4, 5, UINT64_MAX } };
+    rl_orbis_call k = call;
+    CHECK_EQ((uint32_t)entry->fn(&k), 0);
+    CHECK_EQ((uint32_t)mode->fn(&k), 0);
+    CHECK_EQ((uint32_t)agc->fn(&k), 0);
+    CHECK(!memcmp(k.a, call.a, sizeof k.a));
 }
 
 TEST(orbis_ps5_libkernel_signal_installs_a_persistent_guest_handler)

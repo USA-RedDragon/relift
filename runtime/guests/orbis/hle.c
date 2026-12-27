@@ -398,7 +398,6 @@ static const struct {
     { UINT64_C(0x1ee5625b81e7acec), 7, "sceVideoOutSubmitChangeBufferAttribute2" },
     { UINT64_C(0x0818aee26084d430), 7, "sceVideoOutSetFlipRate" },
     { UINT64_C(0x379283b642238c9e), 7, "sceVideoOutUnregisterBuffers" },
-    { UINT64_C(0x05f0436466ed8bb0), 5, "sceAgcGetIsTrinityMode" },
     { UINT64_C(0x6bcb8bcd863ffed3), 8, "sceAmprAprCommandBufferConstructor" },
     { UINT64_C(0x42cd71b6994aa345), 8, "sceAmprAprCommandBufferDestructor" },
     { UINT64_C(0x990d7afd074abfb9), 8, "sceAmprAprCommandBufferReadFile" },
