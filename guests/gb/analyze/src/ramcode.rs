@@ -520,7 +520,7 @@ impl Machine<'_> {
         if p.pc < 0x4000 {
             return true;
         }
-        self.bank(p).is_some_and(|bank| {
+        self.bank(p, p.pc).is_some_and(|bank| {
             self.whole.contains(&bank) || self.code.contains(&Loc { bank, addr: p.pc })
         })
     }
@@ -564,7 +564,7 @@ impl Machine<'_> {
     fn conflict(&self, p: &Path, f: &mut Found, d: &Dma, start: u16) {
         f.walks.insert(Walk {
             start,
-            bank: self.bank(p),
+            bank: self.bank(p, start),
             bucket: self.bucket(p, 0xD000),
             src: d.src,
             at: d.elapsed,
@@ -783,25 +783,37 @@ impl Machine<'_> {
         }
     }
 
-    fn bank(&self, p: &Path) -> Option<u16> {
-        match self.model.resolve(p.lo, p.hi) {
+    fn bank(&self, p: &Path, addr: u16) -> Option<u16> {
+        let (lo, hi) = if self.model.split_rom() {
+            if !BankModel::mbc6_rom_selected(u16::from(p.cart_selector?), addr) {
+                return None;
+            }
+            (
+                if addr < 0x6000 {
+                    p.lo
+                } else {
+                    p.hi.map(u16::from)
+                },
+                None,
+            )
+        } else {
+            (p.lo, p.hi)
+        };
+        match self.model.resolve(lo, hi) {
             Some(Ok(b)) => Some(b),
             _ => None,
         }
     }
 
     fn rom_at(&self, l: Loc) -> Option<u8> {
-        let o = relift_gb_formats::banks::rom_offset(usize::from(l.bank), l.addr)?;
+        let o = relift_gb_formats::banks::RomMap::for_rom(self.rom)
+            .offset(usize::from(l.bank), l.addr)?;
         self.rom.get(o).copied()
     }
 
     fn rom_byte(&self, p: &Path, a: u16) -> Option<u8> {
-        let off = if a < 0x4000 {
-            usize::from(a)
-        } else {
-            usize::from(self.bank(p)?) * 0x4000 + usize::from(a - 0x4000)
-        };
-        self.rom.get(off).copied()
+        let bank = if a < 0x4000 { 0 } else { self.bank(p, a)? };
+        self.rom_at(Loc { bank, addr: a })
     }
 
     fn bucket(&self, p: &Path, a: u16) -> u8 {
@@ -846,6 +858,12 @@ impl Machine<'_> {
 
     fn write(&self, p: &mut Path, f: &mut Found, a: Option<u16>, b: B) {
         let Some(a) = a else { return };
+        if let Some(shift) = self.model.mbc6_flash_port(a) {
+            let bits = b.v.map_or(0, |n| if n & 8 == 0 { 1 } else { 2 });
+            p.cart_selector =
+                Some((p.cart_selector.unwrap_or(0) & !(3 << shift)) | (bits << shift));
+            return;
+        }
         let reg = match self.model.tama5_port(a) {
             Some(true) => {
                 p.cart_selector = b.v;
@@ -1862,8 +1880,11 @@ impl Machine<'_> {
                             let mut q = fork(&p);
                             self.enter(&q, f, pc, t);
                             if t < 0x8000 {
-                                if let Some(bank) = if t < 0x4000 { Some(0) } else { self.bank(&q) }
-                                {
+                                if let Some(bank) = if t < 0x4000 {
+                                    Some(0)
+                                } else {
+                                    self.bank(&q, t)
+                                } {
                                     f.roots.insert(Loc { bank, addr: t });
                                 }
                                 if pc >= 0x8000 {
@@ -1889,7 +1910,8 @@ impl Machine<'_> {
                                 if let Some(fr) = p.frames.get(keep).copied() {
                                     if fr.ret == t
                                         && (0x4000..0x8000).contains(&t)
-                                        && self.bank(&p).is_none()
+                                        && self.bank(&p, t).is_none()
+                                        && !self.model.split_rom()
                                     {
                                         p.lo = fr.lo;
                                         p.hi = fr.hi;
@@ -2018,10 +2040,20 @@ impl Machine<'_> {
     }
 
     fn start(&self, at: Loc) -> Path {
-        let (lo, hi) = if at.is_window() {
+        let mut cart_selector = None;
+        let (lo, hi) = if at.is_window() && self.model.split_rom() {
+            let shift = BankModel::mbc6_window_shift(at.addr);
+            cart_selector = Some(1 << shift);
+            if shift == 0 {
+                (Some(at.bank), None)
+            } else {
+                (None, u8::try_from(at.bank).ok())
+            }
+        } else if at.is_window() {
             let (lo, hi) = self.model.split(at.bank);
             (Some(lo), Some(hi))
         } else if at.addr == 0x100 {
+            cart_selector = u8::try_from(self.model.reset_selector()).ok();
             let (lo, hi) = self.model.reset();
             (Some(lo), Some(hi))
         } else {
@@ -2037,8 +2069,7 @@ impl Machine<'_> {
             pc: at.addr,
             lo,
             hi,
-            cart_selector: (at.addr == 0x100 && self.model.tama5_port(0xA001).is_some())
-                .then_some(0),
+            cart_selector,
             svbk: None,
             mem: Mem::default(),
             memh: 0,

@@ -121,6 +121,8 @@ void rlgbd_set_buttons(rlgbd *h, uint8_t mask);
 uint8_t rlgbd_read_memory(rlgbd *h, uint16_t addr);
 /** @brief The ROM bank mapped at 0x4000-0x7FFF now. */
 uint32_t rlgbd_rom_bank(rlgbd *h);
+/** @brief Effective ROM bank or MBC6 page at addr; UINT32_MAX for non-ROM. */
+uint32_t rlgbd_rom_bank_at(rlgbd *h, uint16_t addr);
 /** @brief The ROM bank mapped at 0x0000-0x3FFF now (non-zero only for MBC1 in banking mode 1). */
 uint32_t rlgbd_rom_bank0(rlgbd *h);
 /** @brief 1 while a CGB runs at double speed (KEY1 bit 7), else 0. */

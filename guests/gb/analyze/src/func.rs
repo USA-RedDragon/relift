@@ -290,6 +290,22 @@ fn is_ram(addr: u16) -> bool {
 
 fn pin(model: &BankModel, loc: Loc, st: &mut State) {
     if loc.is_window() {
+        if model.split_rom() {
+            let shift = BankModel::mbc6_window_shift(loc.addr);
+            if st.cart_selector != Bv::Entry {
+                let flags = match st.cart_selector {
+                    Bv::Known(s) => s,
+                    _ => 0,
+                };
+                st.cart_selector = Bv::Known((flags & !(3 << shift)) | (1 << shift));
+            }
+            if shift == 0 {
+                st.lo = Bv::Known(loc.bank);
+            } else {
+                st.hi = Bv::Known(loc.bank);
+            }
+            return;
+        }
         let (lo, hi) = model.split(loc.bank);
         if model.effective(lo, hi).is_ok_and(|b| b == loc.bank) {
             st.lo = Bv::Known(lo);
@@ -405,7 +421,7 @@ impl<'a> Run<'a> {
         if addr < 0x4000 {
             return Ok(Loc::fixed(addr));
         }
-        match st.window_bank(self.env.model) {
+        match st.window_bank(self.env.model, addr) {
             WindowBank::Known(bank) => Ok(Loc { bank, addr }),
             WindowBank::OutOfRange(_) => Err((UnresolvedKind::BankOutOfRange, false)),
             WindowBank::Entry | WindowBank::Param => Err((UnresolvedKind::UnknownBank, true)),
@@ -1379,7 +1395,6 @@ impl<'a> Run<'a> {
                 .cells
                 .get(&cell.wrapping_add(1))
                 .is_some_and(|c| c.loose);
-        let wb = st.window_bank(self.env.model);
         let mut out = Vec::new();
         let mut bank_missing = Vec::new();
         for e in &info.elems {
@@ -1398,7 +1413,7 @@ impl<'a> Run<'a> {
                         out.push((*value, None));
                         continue;
                     }
-                    match wb {
+                    match st.window_bank(self.env.model, *value) {
                         WindowBank::Known(_) => out.push((*value, None)),
                         WindowBank::Cell(b) => match with.iter().find(|(a, _)| *a == b) {
                             Some((_, v)) => {
@@ -1434,7 +1449,12 @@ impl<'a> Run<'a> {
             bank_missing.sort_unstable();
             bank_missing.dedup();
             let list: Vec<String> = bank_missing.iter().map(|v| format!("${v:04X}")).collect();
-            let dep = matches!(wb, WindowBank::Entry | WindowBank::Param);
+            let dep = bank_missing.iter().any(|&v| {
+                matches!(
+                    st.window_bank(self.env.model, v),
+                    WindowBank::Entry | WindowBank::Param
+                )
+            });
             self.unresolved(
                 at,
                 UnresolvedKind::CellBank,
@@ -1495,7 +1515,7 @@ impl<'a> Run<'a> {
     }
 
     fn blind(&mut self, st: &State) {
-        match st.window_bank(self.env.model) {
+        match st.window_bank(self.env.model, 0x4000) {
             WindowBank::Known(b) => {
                 self.out.blind.insert(b);
             }
@@ -1573,12 +1593,12 @@ impl<'a> Run<'a> {
             _ => limit,
         };
         let mut rows = 0;
-        let wb = st.window_bank(self.env.model);
+        let wb = st.window_bank(self.env.model, s.off);
         let bank_col = match wb {
             WindowBank::Cell(b) => cols.iter().find(|(a, _)| *a == b).map(|(_, s)| *s),
             _ => None,
         };
-        let window_end: u32 = if s.off < 0x4000 { 0x4000 } else { 0x8000 };
+        let window_end = u32::from(self.env.image.map.end(s.off));
         let mut out = Vec::new();
         for i in 0..limit {
             let a = u32::from(s.off) + u32::from(step) * i as u32;
@@ -1769,7 +1789,7 @@ impl<'a> Run<'a> {
                     let target = if value < 0x4000 {
                         Some(Loc::fixed(value))
                     } else {
-                        match st.window_bank(self.env.model) {
+                        match st.window_bank(self.env.model, value) {
                             WindowBank::Known(bank) => Some(Loc { bank, addr: value }),
                             _ => None,
                         }
@@ -1817,7 +1837,7 @@ impl<'a> Run<'a> {
     fn elem(&self, st: &State, cell: u16, w: Word) -> Option<Elem> {
         match w {
             Word::Const(value) => {
-                let bank = match st.window_bank(self.env.model) {
+                let bank = match st.window_bank(self.env.model, value) {
                     WindowBank::Known(b) => Some(b),
                     _ => None,
                 };

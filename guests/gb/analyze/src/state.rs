@@ -437,7 +437,7 @@ impl State {
         State {
             lo: Bv::Known(lo),
             hi: Bv::Known(u16::from(hi)),
-            cart_selector: Bv::Known(0),
+            cart_selector: Bv::Known(model.reset_selector()),
             ..State::blank()
         }
     }
@@ -647,7 +647,7 @@ impl State {
         v
     }
 
-    pub(crate) fn window_bank(&self, model: &BankModel) -> WindowBank {
+    pub(crate) fn window_bank(&self, model: &BankModel, addr: u16) -> WindowBank {
         let known = |b: Bv| match b {
             Bv::Known(v) => Some(v),
             _ => None,
@@ -655,7 +655,18 @@ impl State {
         if model.kind() == Some(relift_gb_formats::MapperKind::None) {
             return WindowBank::Known(1);
         }
-        match (self.lo, self.hi) {
+        let (lo, hi) = if model.split_rom() {
+            let reg = if addr < 0x6000 { self.lo } else { self.hi };
+            match self.cart_selector {
+                Bv::Known(s) if BankModel::mbc6_rom_selected(s, addr) => (reg, Bv::Known(0)),
+                Bv::Entry if matches!(reg, Bv::Known(_)) => (reg, Bv::Known(0)),
+                Bv::Entry if reg == Bv::Entry => return WindowBank::Entry,
+                _ => return WindowBank::Unknown,
+            }
+        } else {
+            (self.lo, self.hi)
+        };
+        match (lo, hi) {
             (Bv::Entry, Bv::Entry) => WindowBank::Entry,
             (Bv::Entry, _) if !model.hi_matters() => WindowBank::Entry,
             (Bv::Param, _) | (_, Bv::Param) => WindowBank::Param,
@@ -851,7 +862,7 @@ impl Ctx<'_> {
         let bank = if s.off < 0x4000 {
             Some(0)
         } else {
-            match st.window_bank(self.model) {
+            match st.window_bank(self.model, s.off) {
                 WindowBank::Known(b) => Some(b),
                 WindowBank::Entry => Some(ENTRY_BANK),
                 _ => None,
@@ -1448,6 +1459,18 @@ fn store_bank(cx: &Ctx<'_>, st: &mut State, reg: BankReg, v: Val, events: &mut V
 }
 
 fn store(cx: &Ctx<'_>, st: &mut State, a: Addr, v: Val, events: &mut Vec<Write>) {
+    if let Addr::Abs(x) = a
+        && let Some(shift) = cx.model.mbc6_flash_port(x)
+    {
+        let flags = match st.cart_selector {
+            Bv::Known(s) => s,
+            _ => 0,
+        };
+        let window = v.konst().map_or(0, |n| if n & 8 == 0 { 1 } else { 2 });
+        st.cart_selector = Bv::Known((flags & !(3 << shift)) | (window << shift));
+        events.push(Write::Ram { addr: x, val: v });
+        return;
+    }
     if let Addr::Abs(x) = a
         && let Some(selector_port) = cx.model.tama5_port(x)
     {

@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use relift_gb_formats::banks::ROM_BANK_SIZE;
+use relift_gb_formats::banks::{ROM_BANK_SIZE, RomMap};
 use relift_gb_formats::{Cartridge, Error as FormatError};
 
 use crate::bankmodel::BankModel;
@@ -92,7 +92,7 @@ pub fn analyze_with(rom: &[u8], seen: &[Loc]) -> Result<Report, AnalyzeError> {
 const MAX_CONFLICT_ROUNDS: usize = 4;
 
 fn analyze_once(rom: &[u8], seen: &[Loc]) -> Result<Report, AnalyzeError> {
-    let banks = rom.len().div_ceil(ROM_BANK_SIZE).max(1);
+    let banks = rom.len().div_ceil(RomMap::for_rom(rom).bank_bytes()).max(1);
     let (name, model) = match Cartridge::parse(rom) {
         Ok(cart) => {
             let kind = cart.mapper();
@@ -372,7 +372,7 @@ impl Driver<'_> {
                 self.add_entry(Loc::fixed(v), Origin::Root);
             }
         }
-        let banks = rom.len().div_ceil(ROM_BANK_SIZE);
+        let banks = rom.len().div_ceil(self.image.map.bank_bytes());
         for &l in seen {
             let inside = if l.is_window() {
                 usize::from(l.bank) < banks
@@ -594,14 +594,14 @@ impl Driver<'_> {
     }
 
     fn report(self, rom: &[u8], mapper: &'static str, banks: usize) -> Report {
+        let bank_bytes = self.image.map.bank_bytes();
         let offset = |l: Loc| {
-            if l.addr < 0x4000 {
-                usize::from(l.addr)
-            } else {
-                usize::from(l.bank) * ROM_BANK_SIZE + usize::from(l.addr - 0x4000)
-            }
+            self.image
+                .map
+                .offset(usize::from(l.bank), l.addr)
+                .unwrap_or(usize::MAX)
         };
-        let mut covered = vec![false; banks * ROM_BANK_SIZE];
+        let mut covered = vec![false; banks * bank_bytes];
         let mut functions = BTreeMap::new();
         let mut edges = Vec::new();
         let mut unresolved = BTreeSet::new();
@@ -741,7 +741,7 @@ impl Driver<'_> {
         let mut coverage: BTreeMap<u16, BankCoverage> = BTreeMap::new();
         for b in 0..banks {
             let bank = u16::try_from(b).unwrap_or(u16::MAX);
-            let n = covered[b * ROM_BANK_SIZE..(b + 1) * ROM_BANK_SIZE]
+            let n = covered[b * bank_bytes..(b + 1) * bank_bytes]
                 .iter()
                 .filter(|c| **c)
                 .count();
@@ -835,8 +835,8 @@ impl Driver<'_> {
 /// transfer runs from RAM is predicted too.
 fn window_ram_targets(rom: &[u8], banks: &BTreeSet<u16>) -> Vec<u16> {
     let mut out = BTreeSet::new();
-    let mut scan = |base: usize| {
-        let Some(win) = rom.get(base..(base + ROM_BANK_SIZE).min(rom.len())) else {
+    let mut scan = |base: usize, bytes: usize| {
+        let Some(win) = rom.get(base..(base + bytes).min(rom.len())) else {
             return;
         };
         for (i, w) in win.windows(3).enumerate() {
@@ -854,9 +854,10 @@ fn window_ram_targets(rom: &[u8], banks: &BTreeSet<u16>) -> Vec<u16> {
             }
         }
     };
-    scan(0);
+    scan(0, ROM_BANK_SIZE);
+    let bytes = RomMap::for_rom(rom).bank_bytes();
     for &b in banks.iter().filter(|&&b| b > 0) {
-        scan(usize::from(b) * ROM_BANK_SIZE);
+        scan(usize::from(b) * bytes, bytes);
     }
     out.into_iter().collect()
 }
@@ -873,7 +874,7 @@ fn edge_forms(rom: &[u8], code: &FxSet<Loc>, ops: &[crate::RamOp]) -> Vec<(u16, 
         .collect();
     let mut out = Vec::new();
     for l in code.iter().filter(|l| l.addr == 0x7FFF) {
-        let at = relift_gb_formats::banks::rom_offset(usize::from(l.bank), l.addr);
+        let at = RomMap::for_rom(rom).offset(usize::from(l.bank), l.addr);
         if at
             .and_then(|o| rom.get(o))
             .is_some_and(|&b| b == 0x76 || b == 0x10)
@@ -891,7 +892,8 @@ fn edge_forms(rom: &[u8], code: &FxSet<Loc>, ops: &[crate::RamOp]) -> Vec<(u16, 
 /// did not move the program counter, from it.
 fn stop_forms(rom: &[u8], code: &FxSet<Loc>) -> Vec<(u16, u16, u16)> {
     let byte = |bank: u16, addr: u16| {
-        relift_gb_formats::banks::rom_offset(usize::from(bank), addr)
+        RomMap::for_rom(rom)
+            .offset(usize::from(bank), addr)
             .and_then(|o| rom.get(o).copied())
     };
     let mut out = Vec::new();

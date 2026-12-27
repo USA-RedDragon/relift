@@ -39,6 +39,7 @@ impl BankModel {
             | MapperKind::Mbc2
             | MapperKind::Mbc3
             | MapperKind::Mbc5
+            | MapperKind::Mbc6
             | MapperKind::Mbc7
             | MapperKind::Huc1
             | MapperKind::Huc3
@@ -53,7 +54,7 @@ impl BankModel {
     }
 
     /// The model of a cartridge whose ROM banking is not modelled (an
-    /// unassigned type byte, MBC6, MMM01): the common register
+    /// unassigned type byte, MMM01): the common register
     /// is assumed, a constant written anywhere in `$2000-$3FFF` names the
     /// bank (a zero names bank 1), and the bank is not known before the
     /// first such write. A wrong guess only finds code in the wrong bank.
@@ -102,6 +103,11 @@ impl BankModel {
             | MapperKind::Huc1
             | MapperKind::Huc3
             | MapperKind::PocketCamera => (0x2000..=0x3FFF).contains(&addr).then_some(BankReg::Lo),
+            MapperKind::Mbc6 => match addr {
+                0x2000..=0x27FF => Some(BankReg::Lo),
+                0x3000..=0x37FF => Some(BankReg::Hi),
+                _ => None,
+            },
             MapperKind::Mbc5 => match addr {
                 0x2000..=0x2FFF => Some(BankReg::Lo),
                 0x3000..=0x3FFF => Some(BankReg::Hi),
@@ -109,6 +115,33 @@ impl BankModel {
             },
             _ => None,
         }
+    }
+
+    pub(crate) fn split_rom(&self) -> bool {
+        self.kind == Some(MapperKind::Mbc6)
+    }
+
+    pub(crate) fn mbc6_flash_port(&self, addr: u16) -> Option<u16> {
+        if !self.split_rom() {
+            return None;
+        }
+        match addr {
+            0x2800..=0x2FFF => Some(0),
+            0x3800..=0x3FFF => Some(2),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn mbc6_window_shift(addr: u16) -> u16 {
+        if addr < 0x6000 { 0 } else { 2 }
+    }
+
+    pub(crate) fn mbc6_rom_selected(select: u16, addr: u16) -> bool {
+        (select >> Self::mbc6_window_shift(addr)) & 3 == 1
+    }
+
+    pub(crate) fn reset_selector(&self) -> u16 {
+        if self.split_rom() { 0b0101 } else { 0 }
     }
 
     pub(crate) fn tama5_port(&self, addr: u16) -> Option<bool> {
@@ -143,6 +176,7 @@ impl BankModel {
             (MapperKind::Mbc3, BankReg::Lo) => v & 0x7F,
             (MapperKind::Mbc5, BankReg::Lo) => v,
             (MapperKind::Tama5, _) => v & 0x0F,
+            (MapperKind::Mbc6, _) => v,
             (MapperKind::Mbc1 | MapperKind::Mbc1M, BankReg::Hi) => v & 3,
             (MapperKind::Mbc5, BankReg::Hi) => v & 1,
             _ => 0,
@@ -151,7 +185,7 @@ impl BankModel {
 
     fn direct_mask(kind: MapperKind) -> Option<u16> {
         match kind {
-            MapperKind::Mbc7 => Some(0xFF),
+            MapperKind::Mbc6 | MapperKind::Mbc7 => Some(0xFF),
             MapperKind::Huc1 | MapperKind::PocketCamera => Some(0x3F),
             MapperKind::Huc3 => Some(0x7F),
             _ => None,
@@ -208,7 +242,7 @@ impl BankModel {
     /// The register contents after reset.
     #[must_use]
     pub fn reset(&self) -> (u16, u8) {
-        (1, 0)
+        if self.split_rom() { (2, 3) } else { (1, 0) }
     }
 
     /// The registers that select `bank`.

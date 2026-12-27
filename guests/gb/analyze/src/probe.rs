@@ -125,7 +125,7 @@ fn walk(
             if addr < 0x4000 {
                 Some(Loc::fixed(addr))
             } else if addr < 0x8000 {
-                match st.window_bank(cx.model) {
+                match st.window_bank(cx.model, addr) {
                     WindowBank::Known(bank) => Some(Loc { bank, addr }),
                     _ => None,
                 }

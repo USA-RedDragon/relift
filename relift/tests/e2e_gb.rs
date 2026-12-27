@@ -117,6 +117,98 @@ fn banked_release_runs(cart_type: u8, rom_size: u8, banks: [(u8, u8); 3]) {
     finish_banked_case(&root, &mut rom, code);
 }
 
+#[test]
+fn mbc6_release_executes_both_rom_windows_and_a_split_instruction() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-gb-banks-20");
+    let mut rom = synth::rom(&synth::Spec {
+        cart_type: 0x20,
+        rom_size: 0x02,
+        ..synth::Spec::default()
+    });
+    rom[..0x100].fill(0xd3);
+    rom[0x150..].fill(0xff);
+    let mut code = Vec::new();
+    for (page, hi, marker) in [
+        (2, 0x42, 0x5a),
+        (3, 0x62, 0x3c),
+        (5, 0x42, 0xad),
+        (4, 0x62, 0x81),
+    ] {
+        if page == 5 {
+            code.extend([0x3e, 5, 0xea, 0, 0x20, 0x3e, 4, 0xea, 0, 0x30]);
+        }
+        let at = page * 0x2000 + 0x200;
+        rom[at..at + 3].copy_from_slice(&[0x3e, marker, 0xc9]);
+        code.extend([0xcd, 0, hi, 0xfe, marker, 0x28, 1, 0xd3]);
+    }
+    rom[6 * 0x2000 - 1] = 0x3e;
+    rom[4 * 0x2000..4 * 0x2000 + 2].copy_from_slice(&[0x7d, 0xc9]);
+    code.extend([0xcd, 0xff, 0x5f, 0xfe, 0x7d, 0x28, 1, 0xd3]);
+    finish_banked_case(&root, &mut rom, code);
+}
+
+#[test]
+fn a_miss_in_mbc6_flash_names_the_flash_and_learns_nothing() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-gb-mbc6-flash");
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).unwrap();
+    let mut rom = synth::rom(&synth::Spec {
+        cart_type: 0x20,
+        rom_size: 0x02,
+        ..synth::Spec::default()
+    });
+    let code = [0x3e, 8, 0xea, 0, 0x28, 0x21, 0, 0x42, 0xe9];
+    rom[0x150..0x150 + code.len()].copy_from_slice(&code);
+    synth::fix_checksums(&mut rom);
+    let image = root.join("flash.gb");
+    relift_cache::write_if_changed(&image, &rom).unwrap();
+    let cache = root.join("cache").display().to_string();
+    for args in [
+        vec!["--cache-dir", &cache, "import", image.to_str().unwrap()],
+        vec!["--cache-dir", &cache, "-j", "2", "build"],
+    ] {
+        let out = tiny::relift(&project, &args);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let learned = root.join("cache/projects/sample/import/learned.txt");
+    let before = std::fs::read_to_string(&learned).unwrap_or_default();
+    let reports = root.join("reports");
+    let out = relift_proc::command(
+        root.join("cache/projects/sample/build/host")
+            .join(format!("sample{}", std::env::consts::EXE_SUFFIX)),
+    )
+    .args(["--headless", "--no-save", "--no-audio", "--frames", "5"])
+    .env("RELIFT_REPORT_DIR", &reports)
+    .output()
+    .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(70), "{err}");
+    let file = std::fs::read_dir(&reports)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let report = std::fs::read_to_string(file).unwrap();
+    let after = std::fs::read_to_string(&learned).unwrap_or_default();
+    assert!(
+        after == before && report.contains("no lifted code at guest 0x4200 (cartridge flash)"),
+        "learned: {after}\n{report}"
+    );
+}
+
 fn finish_banked_case(root: &std::path::Path, rom: &mut [u8], mut code: Vec<u8>) {
     code.extend([
         0x06, 3, 0x0e, 5, 0x16, 8, 0x1e, 13, 0x26, 21, 0x2e, 34, 0x40, 0x18, 0xfe,

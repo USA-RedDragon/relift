@@ -199,6 +199,31 @@ fn mbc30_discovers_rom_banks_above_the_mbc3_limit() {
 }
 
 #[test]
+fn mbc6_discovers_the_two_rom_windows_independently() {
+    let mut cart = Cart::new(0x20, 0x02).put(
+        0,
+        0x150,
+        &[
+            0xcd, 0x00, 0x42, 0xcd, 0x00, 0x62, 0x3e, 0x05, 0xea, 0xff, 0x27, 0x3e, 0x04, 0xea,
+            0xff, 0x37, 0xcd, 0x20, 0x42, 0xcd, 0x20, 0x62, 0xc9,
+        ],
+    );
+    for (page, offset) in [(2, 0x200), (3, 0x200), (5, 0x220), (4, 0x220)] {
+        cart.rom[page * 0x2000 + offset] = 0xc9;
+    }
+    let r = cart.analyze();
+    for (page, addr) in [(2, 0x4200), (3, 0x6200), (5, 0x4220), (4, 0x6220)] {
+        assert!(
+            has(&r, page, addr),
+            "page {page}, PC {addr:#06x}: {:?}",
+            r.functions.keys()
+        );
+    }
+    assert!(!has(&r, 5, 0x6220));
+    assert!(!has(&r, 4, 0x4220));
+}
+
+#[test]
 fn reset_state_maps_bank_one() {
     let r = Cart::new(0x19, 0x02)
         .put(0, 0x150, &[0xCD, 0x00, 0x40, 0xC9])

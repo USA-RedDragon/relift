@@ -112,6 +112,12 @@ static bool report_peek(uint64_t a, void *out, size_t n)
     return true;
 }
 
+static size_t rom_offset_at(uint32_t bank, uint16_t pc)
+{
+    size_t span = pc >= WINDOW && G.rom_len > 0x147 && G.rom[0x147] == 0x20 ? 0x2000u : WINDOW;
+    return (size_t)bank * span + (pc & (span - 1));
+}
+
 /** @brief Report place: the memory region of a, with the ROM bank and file offset the window maps now. */
 static void report_where(uint64_t a, char *buf, size_t n)
 {
@@ -119,9 +125,12 @@ static void report_where(uint64_t a, char *buf, size_t n)
         snprintf(buf, n, "ROM bank %u, file offset 0x%llx", G.h ? rlgbd_rom_bank0(G.h) : 0u,
                  (unsigned long long)((G.h ? rlgbd_rom_bank0(G.h) : 0u) * 0x4000ull + a));
     else if (a < WINDOW_END) {
-        uint32_t b = G.h ? rlgbd_rom_bank(G.h) : 1u;
-        snprintf(buf, n, "ROM bank %u (mapped now), file offset 0x%llx", b,
-                 (unsigned long long)(b * 0x4000ull + a - WINDOW));
+        uint32_t b = G.h ? rlgbd_rom_bank_at(G.h, (uint16_t)a) : 1u;
+        if (b == UINT32_MAX)
+            snprintf(buf, n, "cartridge flash");
+        else
+            snprintf(buf, n, "ROM bank %u (mapped now), file offset 0x%llx", b,
+                     (unsigned long long)rom_offset_at(b, (uint16_t)a));
     } else if (a < 0xA000)
         snprintf(buf, n, "VRAM");
     else if (a < 0xC000)
@@ -146,7 +155,7 @@ static int report_find(uint64_t a, rl_fn_hit *out)
 {
     if (a < WINDOW || a >= WINDOW_END)
         return -1;
-    uint32_t bank = G.h ? rlgbd_rom_bank(G.h) : 1u;
+    uint32_t bank = G.h ? rlgbd_rom_bank_at(G.h, (uint16_t)a) : 1u;
     const rl_unit *u = bank < BANKS ? G.bank_units[bank] : NULL;
     for (uint32_t k = 0; u && k < u->map_count; k++) {
         const rl_fn_map *m = u->maps[k];
@@ -194,8 +203,10 @@ static int gbx_missed(rl_ctx *c, uint16_t pc, uint8_t op, int why)
     char where[32], what[200];
     if (pc < WINDOW)
         snprintf(where, sizeof where, "ROM bank %u", G.h ? rlgbd_rom_bank0(G.h) : 0u);
+    else if (pc < WINDOW_END && G.h && rlgbd_rom_bank_at(G.h, pc) == UINT32_MAX)
+        snprintf(where, sizeof where, "cartridge flash");
     else if (pc < WINDOW_END)
-        snprintf(where, sizeof where, "ROM bank %u", G.h ? rlgbd_rom_bank(G.h) : 1u);
+        snprintf(where, sizeof where, "ROM bank %u", G.h ? rlgbd_rom_bank_at(G.h, pc) : 1u);
     else
         snprintf(where, sizeof where, "RAM");
     snprintf(what, sizeof what, "no lifted code at guest 0x%04x (%s); %s (opcode 0x%02x)", pc, where, rl_gbx_miss_name(why), op);
@@ -243,7 +254,9 @@ static void learn_miss(uint16_t pc, uint8_t op)
 {
     uint64_t key;
     if (pc < WINDOW_END) {
-        uint32_t bank = pc < WINDOW ? rlgbd_rom_bank0(G.h) : rlgbd_rom_bank(G.h);
+        uint32_t bank = rlgbd_rom_bank_at(G.h, pc);
+        if (bank == UINT32_MAX)
+            return;
         key = RL_GBX_SEEN_KEY(G.cause, bank, pc);
     } else {
         if (op == 0xCB && !peek_is_bus((uint16_t)(pc + 1)))
@@ -279,7 +292,7 @@ static rl_fn lifted_at(uint16_t pc)
     if (pc < WINDOW)
         return rl_dispatch_find(pc);
     if (pc < WINDOW_END)
-        return bank_fn(rlgbd_rom_bank(G.h), pc);
+        return bank_fn(rlgbd_rom_bank_at(G.h, pc), pc);
     return G.ram_n[pc - WINDOW_END] ? ram_fn : NULL;
 }
 
@@ -421,7 +434,7 @@ static int add_live(gbx *g, uint32_t bank, uint16_t pc, uint16_t op, rl_fn fn)
 /** @brief The live form with key op (the opcode, plus 0x100 when the fetch left pc) at pc in the ROM mapped now, or NULL. */
 static rl_fn live_at(uint16_t pc, uint16_t op)
 {
-    uint32_t b = pc < WINDOW ? BANKS : rlgbd_rom_bank(G.h);
+    uint32_t b = pc < WINDOW ? BANKS : rlgbd_rom_bank_at(G.h, pc < WINDOW_END ? pc : WINDOW_END - 1);
     if (b > BANKS || !G.live[b] || (pc < WINDOW && G.mbc1 && rlgbd_rom_bank0(G.h) != 0))
         return NULL;
     uint32_t i = pc < WINDOW ? pc : pc - WINDOW;
@@ -456,7 +469,7 @@ static rl_fn halt_bug_at(uint16_t pc)
     if (pc < WINDOW)
         return G.hb_fixed && !(G.mbc1 && rlgbd_rom_bank0(G.h) != 0) ? G.hb_fixed[pc] : NULL;
     if (pc < WINDOW_END) {
-        uint32_t b = rlgbd_rom_bank(G.h);
+        uint32_t b = rlgbd_rom_bank_at(G.h, pc);
         return b < BANKS && G.hb[b] ? G.hb[b][pc - WINDOW] : NULL;
     }
     return NULL;
@@ -702,8 +715,8 @@ static int redirect(rl_ctx *c, uint16_t pc, int why)
 
 static uint8_t rom_byte(uint32_t bank, uint16_t pc)
 {
-    size_t o = (size_t)bank * WINDOW + (pc & (WINDOW - 1));
-    return G.rom_len ? G.rom[o % G.rom_len] : 0xFF;
+    size_t o = rom_offset_at(bank, pc);
+    return bank != UINT32_MAX && G.rom_len ? G.rom[o % G.rom_len] : 0xFF;
 }
 
 /**
@@ -738,8 +751,10 @@ static int boundary_miss(const rl_ctx *c, uint16_t pc, uint8_t op)
             return RL_GBX_BANK0;
         if (op != rom_byte(0, pc))
             return RL_GBX_FETCH;
-    } else if (pc < WINDOW_END && op != rom_byte(rlgbd_rom_bank(G.h), pc)) {
-        return RL_GBX_FETCH;
+    } else if (pc < WINDOW_END) {
+        uint32_t bank = rlgbd_rom_bank_at(G.h, pc);
+        if (bank == UINT32_MAX || op != rom_byte(bank, pc))
+            return RL_GBX_FETCH;
     }
     return -1;
 }
@@ -837,7 +852,7 @@ static int enter_frame(uint16_t ret, uint32_t bank)
     return 0;
 }
 
-static uint32_t mapped_at(uint16_t pc) { return pc >= WINDOW && pc < WINDOW_END ? rlgbd_rom_bank(G.h) + 1 : 0; }
+static uint32_t mapped_at(uint16_t pc) { return pc >= WINDOW && pc < WINDOW_END ? rlgbd_rom_bank_at(G.h, pc) + 1 : 0; }
 
 static int call_guest(rl_ctx *c, uint8_t *mem, uint16_t pc, uint16_t ret)
 {
@@ -961,7 +976,7 @@ int rl_gb_sync(rl_ctx *c, uint8_t *mem, uint64_t next, uint32_t info)
         break;
     }
     uint32_t bank = RL_GB_SYNC_BANK(info);
-    if ((info & RL_GB_SYNC_CHECK) && pc >= WINDOW && pc < WINDOW_END && rlgbd_rom_bank(G.h) != bank - 1)
+    if ((info & RL_GB_SYNC_CHECK) && pc >= WINDOW && pc < WINDOW_END && rlgbd_rom_bank_at(G.h, pc) != bank - 1)
         return redirect(c, pc, RL_GBX_BANK);
     return boundary(c, mem, pc);
 }

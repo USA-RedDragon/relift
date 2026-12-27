@@ -415,6 +415,23 @@ impl Rlgbd {
             .map_or(0, |c| (c.rom_bases().1 / 0x4000) as u32)
     }
 
+    /// Effective mask-ROM bank, or the 8 KiB page for a split MBC6 window.
+    pub fn rom_bank_at(&self, addr: u16) -> Option<u32> {
+        let cart = self.gb.cartridge()?;
+        if (0x4000..0x8000).contains(&addr) {
+            if cart.has_split_rom_window() {
+                return cart
+                    .mbc6_rom_page(addr)
+                    .and_then(|page| u32::try_from(page).ok());
+            }
+            Some(self.rom_bank())
+        } else if addr < 0x4000 {
+            Some(self.rom_bank0())
+        } else {
+            None
+        }
+    }
+
     /// The ROM bank mapped at 0x0000 to 0x3FFF now (non-zero on MBC1 in banking mode 1).
     pub fn rom_bank0(&self) -> u32 {
         self.gb
@@ -988,6 +1005,15 @@ pub unsafe extern "C" fn rlgbd_read_memory(h: *mut Rlgbd, addr: u16) -> u8 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rlgbd_rom_bank(h: *mut Rlgbd) -> u32 {
     me(h).rom_bank()
+}
+
+/// Effective bank or MBC6 page at `addr`; `u32::MAX` for a non-ROM mapping.
+///
+/// # Safety
+/// `h` is a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlgbd_rom_bank_at(h: *mut Rlgbd, addr: u16) -> u32 {
+    me(h).rom_bank_at(addr).unwrap_or(u32::MAX)
 }
 
 /// The ROM bank mapped at 0x0000 to 0x3FFF now (non-zero only for MBC1 in its

@@ -62,6 +62,54 @@ pub fn rom_offset(bank: usize, addr: u16) -> Option<usize> {
     }
 }
 
+/// A cartridge's ROM addressing, including MBC6's two independent windows.
+#[derive(Clone, Copy, Debug)]
+pub struct RomMap {
+    split: bool,
+}
+
+impl RomMap {
+    /// Use the mapper type byte to choose the switchable-window geometry.
+    #[must_use]
+    pub fn for_rom(rom: &[u8]) -> Self {
+        Self {
+            split: rom.get(0x147) == Some(&0x20),
+        }
+    }
+
+    /// Whether the switchable area comprises two independent windows.
+    #[must_use]
+    pub const fn split(self) -> bool {
+        self.split
+    }
+
+    /// Bytes in one physical switchable bank.
+    #[must_use]
+    pub const fn bank_bytes(self) -> usize {
+        if self.split { 0x2000 } else { ROM_BANK_SIZE }
+    }
+
+    /// Exclusive CPU-address boundary of the window containing `addr`.
+    #[must_use]
+    pub const fn end(self, addr: u16) -> u16 {
+        match addr {
+            0..0x4000 => 0x4000,
+            0x4000..0x6000 if self.split => 0x6000,
+            _ => 0x8000,
+        }
+    }
+
+    /// File offset of `addr`, given the physical bank mapped at that address.
+    #[must_use]
+    pub fn offset(self, bank: usize, addr: u16) -> Option<usize> {
+        if self.split && (0x4000..0x8000).contains(&addr) {
+            Some(bank * self.bank_bytes() + usize::from(addr & 0x1fff))
+        } else {
+            rom_offset(bank, addr)
+        }
+    }
+}
+
 /// The bank and the CPU address a file offset is seen at. Bank 0 maps at
 /// `$0000`; every other bank at `$4000`.
 #[must_use]

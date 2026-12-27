@@ -237,8 +237,9 @@ fn unit_key(l: Loc) -> u32 {
 }
 
 fn bytes_at(rom: &[u8], l: Loc) -> Option<&[u8]> {
-    let start = relift_gb_formats::banks::rom_offset(usize::from(l.bank), l.addr)?;
-    let window_end: u16 = if l.addr < 0x4000 { 0x4000 } else { 0x8000 };
+    let map = relift_gb_formats::banks::RomMap::for_rom(rom);
+    let start = map.offset(usize::from(l.bank), l.addr)?;
+    let window_end = map.end(l.addr);
     let end = start
         .checked_add(usize::from(window_end.checked_sub(l.addr)?))?
         .min(rom.len());
@@ -413,6 +414,7 @@ fn lift_halt_bug(
     lifted: &mut Lifted,
 ) {
     let mut sites = BTreeSet::new();
+    let map = relift_gb_formats::banks::RomMap::for_rom(rom);
     for (&key, list) in groups {
         for (_, l) in list {
             for (pc, r, _) in &l.blocks {
@@ -425,7 +427,7 @@ fn lift_halt_bug(
                 let (key, end) = if *pc < 0x4000 {
                     (FIXED, 0x4000)
                 } else {
-                    (key, 0x8000)
+                    (key, u32::from(map.end(*pc as u16)))
                 };
                 let stop = matches!(b.exit.flow, Flow::Trap(code) if code >> 16 == 0x10);
                 for k in 1..=if stop { 2 } else { 1 } {
@@ -577,7 +579,8 @@ pub fn lift(rom: &[u8], report: &Report, ram: &[(u16, u16)], image_id: [u8; 32])
 #[must_use]
 pub fn every_unit(rom: &[u8]) -> Vec<u32> {
     use relift_gb_formats::MapperKind;
-    let banks = u32::try_from(rom.len().div_ceil(0x4000)).unwrap_or(u32::MAX);
+    let page = relift_gb_formats::banks::RomMap::for_rom(rom).bank_bytes();
+    let banks = u32::try_from(rom.len().div_ceil(page)).unwrap_or(u32::MAX);
     let first = match relift_gb_formats::Cartridge::parse(rom).map(|c| c.mapper()) {
         Ok(
             MapperKind::None
@@ -615,7 +618,16 @@ fn window_edges(
             .flatten()
             .flat_map(|(_, f)| f.blocks.iter().map(|(pc, ..)| *pc))
             .collect();
-        for addr in hi - 2..hi {
+        let ends: &[u16] = if key != FIXED && relift_gb_formats::banks::RomMap::for_rom(rom).split()
+        {
+            &[0x6000, 0x8000]
+        } else {
+            std::slice::from_ref(&hi)
+        };
+        for (&hi, addr) in ends
+            .iter()
+            .flat_map(|hi| (*hi - 2..*hi).map(move |a| (hi, a)))
+        {
             let l = Loc { bank, addr };
             let Some(&op) = bytes_at(rom, l).and_then(|b| b.first()) else {
                 continue;

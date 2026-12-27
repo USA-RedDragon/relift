@@ -395,15 +395,25 @@ pub fn build(
     ui.begin(row, "lift");
     let image_id = relift_stage::sha256(&rom);
     let mods = tk.hook_mods(HookCpu::Sm83, &["rom"])?;
+    let map = relift_gb_formats::banks::RomMap::for_rom(&rom);
     let hook_src = |unit: u32, entry, insts: &[(u64, bool)]| {
         mods.hooks_of(entry, insts, &|module, off| {
             if module != "rom" || off >= rom.len() as u64 {
                 return None;
             }
-            if off < 0x4000 {
-                return (unit == relift_gb::program::FIXED).then_some(off);
+            if unit == relift_gb::program::FIXED {
+                return (off < 0x4000).then_some(off);
             }
-            (u64::from(unit) == off / 0x4000).then_some(0x4000 + off % 0x4000)
+            if off < 0x4000 && !map.split() {
+                return None;
+            }
+            let page = map.bank_bytes() as u64;
+            let pc = if map.split() && entry >= 0x6000 {
+                0x6000
+            } else {
+                0x4000
+            };
+            (u64::from(unit) == off / page).then_some(pc + off % page)
         })
     };
     let keys = relift_gb::program::every_unit(&rom);
