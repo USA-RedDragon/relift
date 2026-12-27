@@ -40,6 +40,8 @@ pub struct Plan {
     pub code: Vec<u8>,
     /// Boundaries in execution order.
     pub sites: Vec<Site>,
+    /// Native calls push one return address below the entry stack pointer.
+    pub stack_slot: bool,
 }
 
 /// Discover one region from its actual entry. Stop at the first unproved edge.
@@ -51,6 +53,7 @@ pub fn plan(
     let mut code = Vec::new();
     let mut sites = Vec::new();
     let mut eax = None;
+    let mut leaves = std::collections::BTreeSet::new();
     loop {
         let pc = code.len();
         let stop = || format!("native-x64-unproved-edge: entry {entry:#x} + {pc:#x}");
@@ -87,6 +90,15 @@ pub fn plan(
                 code.extend_from_slice(&text[pc..pc + 4]);
                 continue;
             }
+            [0xe8, a, b, c, d, ..] => {
+                let to = relative(5, [*a, *b, *c, *d])?
+                    .checked_sub(entry)
+                    .ok_or_else(stop)?;
+                leaves.insert(usize::try_from(to).map_err(|_| stop())?);
+                eax = None;
+                code.extend_from_slice(&text[pc..pc + 5]);
+                continue;
+            }
             [0x0f, 5, ..] => (2, 0, classify(Transfer::Syscall(eax.ok_or_else(stop)?))),
             [0xff, 0x15, a, b, c, d, ..] => {
                 let slot = relative(6, [*a, *b, *c, *d])?;
@@ -107,7 +119,29 @@ pub fn plan(
             arg,
         });
         if boundary == Boundary::Exit {
-            return Ok(Plan { entry, code, sites });
+            let stack_slot = !leaves.is_empty();
+            for target in leaves {
+                if target < code.len() || target >= text.len() {
+                    return Err(stop());
+                }
+                let mut end = target;
+                loop {
+                    end += match &text[end..] {
+                        [0xc3, ..] => break,
+                        [0xb8..=0xbb | 0xbd..=0xbf, _, _, _, _, ..] => 5,
+                        [0x48, 0x8b, reg, 0x24, ..] if reg & 0xc7 == 4 && *reg != 0x24 => 4,
+                        _ => return Err(stop()),
+                    };
+                }
+                code.resize(target, 0xcc);
+                code.extend_from_slice(&text[target..=end]);
+            }
+            return Ok(Plan {
+                entry,
+                code,
+                sites,
+                stack_slot,
+            });
         }
     }
 }
@@ -132,6 +166,27 @@ mod tests {
                 arg: 0
             }]
         );
+    }
+
+    #[test]
+    fn direct_leaf_observes_the_original_return_slot() {
+        let mut text = [
+            0xe8, 8, 0, 0, 0, 0xb8, 60, 0, 0, 0, 15, 5, 0xcc, 0x48, 0x8b, 0x3c, 0x24, 0xc3,
+        ];
+        let make = |input: &[u8]| {
+            plan(0x400000, input, |t| {
+                (t == Transfer::Syscall(60)).then_some(Boundary::Exit)
+            })
+        };
+        let p = make(&text).unwrap();
+        assert_eq!(&p.code[13..], &text[13..]);
+        assert_eq!(&p.code[..5], &text[..5]);
+        assert!(make(&text[..17]).is_err());
+        text[1] = 1;
+        assert!(make(&text).is_err());
+        text[1] = 8;
+        text[14] = 0x89;
+        assert!(make(&text).is_err());
     }
 
     #[test]

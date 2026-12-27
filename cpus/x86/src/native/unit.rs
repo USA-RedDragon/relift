@@ -10,7 +10,10 @@ impl Plan {
     pub fn unit(&self, id: [u8; 32], adapter: &str) -> String {
         let prefix = self.entry & 4095;
         let mut source = format!(
-            r#"#include <relift/x64/native.h>
+            r#"#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include <relift/x64/native.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -22,15 +25,36 @@ __asm__(".pushsection .rodata\n.balign 4096\nnative_image:\n.fill {prefix},1,0xc
         );
         let size = (self.code.len() + prefix as usize).next_multiple_of(4096);
         writeln!(source, "#define IMAGE_SIZE {size}").unwrap();
+        writeln!(source, "#define USE_SLOT {}", u8::from(self.stack_slot)).unwrap();
         source.push_str(adapter);
         writeln!(source, "\n#define GUEST_ENTRY UINT64_C({:#x})", self.entry).unwrap();
         source.push_str(
-            r#"static uint64_t enter(rl_ctx *c, uint8_t *mem)
+            r#"static int dispatch(rl_ctx *c, uint8_t *mem, uint64_t arg)
+{
+    uintptr_t sp = c->r[4];
+    if (USE_SLOT) memcpy(mem + (sp - 8), (void *)(sp - 8), 8);
+    int result = native_service(c, mem, arg);
+    if (result || !USE_SLOT) return result;
+    if (c->r[4] != sp) return -1;
+    memcpy((void *)(sp - 8), mem + (sp - 8), 8);
+    return 0;
+}
+static uint64_t enter(rl_ctx *c, uint8_t *mem)
 {
     uintptr_t page = GUEST_ENTRY & ~UINT64_C(4095);
     if (rl_x64_native_view(page, native_image, IMAGE_SIZE)) {
         fputs("native-x64-address: cannot place executable at guest address\n", stderr);
         exit(1);
+    }
+    uintptr_t sp = c->r[4];
+    void *stack = (void *)((sp - 8) & ~UINT64_C(4095));
+    if (USE_SLOT) {
+        if (!mem || sp < 4096 || sp % 8 || mmap(stack, 4096, PROT_READ | PROT_WRITE,
+                MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != stack) {
+            fputs("native-x64-stack: cannot place return slot at guest address\n", stderr);
+            exit(1);
+        }
+        memcpy((void *)(sp - 8), mem + (sp - 8), 8);
     }
     static const rl_x64_native_site sites[] = {
 "#,
@@ -45,7 +69,8 @@ __asm__(".pushsection .rodata\n.balign 4096\nnative_image:\n.fill {prefix},1,0xc
         }
         source.push_str(r#"    };
     c->pc = GUEST_ENTRY;
-    int result = rl_x64_native_run(c, mem, sites, sizeof sites / sizeof sites[0], native_service);
+    int result = rl_x64_native_run(c, mem, sites, sizeof sites / sizeof sites[0], dispatch);
+    if (USE_SLOT && munmap(stack, 4096)) result = -1;
     if (munmap((void *)page, IMAGE_SIZE)) result = -1;
     if (result != RL_PENDING || c->pend.kind == RL_PEND_NONE) {
         fputs("native-x64-unavailable: need Linux x86-64, XSAVE, OSXSAVE, SSE2, enabled x87/SSE, Syscall User Dispatch, SIGSYS and SIGILL delivery; check the guest boundary\n", stderr);
