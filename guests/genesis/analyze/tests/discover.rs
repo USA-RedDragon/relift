@@ -612,6 +612,15 @@ fn a_pool_object_passed_on_the_stack_is_called_through_its_field() {
 
 #[test]
 fn a_callback_field_copied_by_longs_at_another_alignment() {
+    copied_callback(false);
+}
+
+#[test]
+fn a_callback_field_is_read_before_the_copy() {
+    copied_callback(true);
+}
+
+fn copied_callback(reader_first: bool) {
     let mut c = cart();
     c.words(RESET, &[0x23FC]).words(RESET + 2, &hl(0xFF_0200));
     c.words(RESET + 6, &hl(0xFF_015A));
@@ -626,11 +635,42 @@ fn a_callback_field_copied_by_longs_at_another_alignment() {
         0x700,
         &[0x2079, 0x00FF, 0x015A, 0x2068, 0x001E, 0x4E90, 0x4E73],
     );
+    if reader_first {
+        c.vector(1, 0x700).vector(30, RESET);
+    }
     c.raw(0x2900, &[0x12, 0x34, 0x00, 0x00, 0x4A, 0x00, 0x56, 0x78]);
     c.words(0x4A00, &[0x4E75]);
     let r = run(&c);
     assert!(found(&r, 0x4A00), "{:?}", r.m68k.indirect);
     watcher_seeds(&r, &[(0x70A, &[0x4A00])]);
+}
+
+#[test]
+fn straddled_callback_words_wake_in_either_order() {
+    let targets: Vec<u32> = (0..17).map(|i| 0x4A00 + i * 4).collect();
+    for low_first in [false, true] {
+        let mut c = cart();
+        c.words(RESET, &[0x23FC, 0x00FF, 0x0200, 0x00FF, 0x015A]);
+        let mut pc = RESET + 10;
+        let mut words = vec![(0x021E, 0)];
+        words.extend(targets.iter().map(|&t| (0x0220, t as u16)));
+        if low_first {
+            words.reverse();
+        }
+        for (addr, value) in words {
+            c.words(pc, &[0x33FC, value, 0x00FF, addr]);
+            pc += 8;
+        }
+        c.words(pc, &STOP_MASKED);
+        c.vector(1, 0x700).vector(30, RESET).words(
+            0x700,
+            &[0x2079, 0x00FF, 0x015A, 0x2068, 0x001E, 0x4E90, 0x4E73],
+        );
+        for &target in &targets {
+            c.words(target, &[0x4E75]);
+        }
+        watcher_seeds(&run(&c), &[(0x70A, &targets)]);
+    }
 }
 
 #[test]

@@ -160,7 +160,7 @@ impl Arch for Toy {
         u32::try_from(pc).ok()
     }
     fn code(&self, a: u32) -> bool {
-        a < 0x8000
+        a < 0x8000 || self.code.contains_key(&u64::from(a))
     }
     fn rom(&self, a: u32, size: u8) -> Option<u32> {
         let a = a as usize;
@@ -175,7 +175,7 @@ impl Arch for Toy {
         self.rom.get(a as usize).copied()
     }
     fn ram(&self, a: u32) -> Option<u32> {
-        (0x8000..0x1_0000).contains(&a).then_some(a)
+        ((0x8000..0x1_0000).contains(&a) || (0x0C00_8000..0x0C01_0000).contains(&a)).then_some(a)
     }
     fn entry(&self) -> Vec<Val> {
         vec![Val::Top, Val::Top, Val::Sp(0), Val::Top]
@@ -619,6 +619,50 @@ fn a_watched_slot_has_seeds_but_no_complete_write_set() {
     assert_eq!(site.targets, BTreeSet::from([0x300]));
     assert!(e.found.contains_key(&0x300));
     assert!(site.unresolved());
+}
+
+#[test]
+fn little_endian_straddled_callbacks_use_the_full_ram_key() {
+    for base in [0x9000_u32, 0x0C00_9000] {
+        for longs in [false, true] {
+            let mut t = Toy::new();
+            t.addr = Width::W32;
+            t.put(0x0300_0000, |b| (b, Next::Const(0x0300_0000), Flow::Jump));
+            t.put(0x100, |mut b| {
+                let cell = b.konst(Width::W32, u128::from(CELL));
+                let record = b.load(cell, Width::W32, Endian::Little, Order::Plain);
+                let off = b.konst(Width::W32, 6);
+                let field = b.bin(BinOp::Add, record, off);
+                let target = b.load(field, Width::W32, Endian::Little, Order::Plain);
+                (b, Next::Dynamic(target), Flow::Jump)
+            });
+            t.put(0x180, |mut b| {
+                let mut write = |addr: u32, width, v| {
+                    let a = b.konst(Width::W32, u128::from(addr));
+                    let value = b.konst(width, v);
+                    b.store(a, value, Endian::Little, Order::Plain);
+                };
+                write(CELL as u32, Width::W32, u128::from(base));
+                if longs {
+                    write(base + 4, Width::W32, 0x0300_0120);
+                    write(base + 8, Width::W32, 0x0456_0000);
+                } else {
+                    write(base + 6, Width::W16, 0x300);
+                    write(base + 8, Width::W16, 0);
+                }
+                (b, Next::Const(0x180), Flow::Jump)
+            });
+            let mut e = Engine::new(&t, Vec::new(), Limits { steps: 1000 });
+            e.root(0x100, "reader");
+            e.root(0x180, "writer");
+            e.run();
+            assert!(!e.truncated);
+            assert_eq!(e.indirect[&0x100].targets, BTreeSet::from([0x300]));
+            assert!(e.indirect[&0x100].unresolved());
+            assert!(e.found.contains_key(&0x300));
+            assert!(!e.found.contains_key(&0x0300_0000));
+        }
+    }
 }
 
 #[test]

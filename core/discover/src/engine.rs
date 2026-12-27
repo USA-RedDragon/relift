@@ -212,7 +212,7 @@ pub struct Engine<'a> {
     watch: HashMap<Key, Vec<Watch>>,
     dwatch: HashMap<Key, Vec<(u32, Watch)>>,
     copies: HashMap<Key, BTreeSet<Key>>,
-    straddle_seen: HashSet<(Fid, u64, u32)>,
+    straddles: HashMap<Key, BTreeSet<(u32, usize)>>,
     out_updates: HashMap<(u32, (Val, u32, u8)), u16>,
     out_offsets: HashMap<(u32, Val, u8), BTreeSet<u32>>,
     dstores: HashMap<u32, BTreeSet<(u32, Key)>>,
@@ -270,7 +270,7 @@ impl<'a> Engine<'a> {
             watch: HashMap::new(),
             dwatch: HashMap::new(),
             copies: HashMap::new(),
-            straddle_seen: HashSet::new(),
+            straddles: HashMap::new(),
             out_updates: HashMap::new(),
             out_offsets: HashMap::new(),
             dstores: HashMap::new(),
@@ -1513,52 +1513,77 @@ impl<'a> Engine<'a> {
                 self.take_target(fid, pc, ctx, via, t, Some(how));
             }
         } else if let Some(c) = self.arch.ram(v.wrapping_add(off)) {
-            self.watch_key(fid, pc, ctx, via, Key::Ram(c, pw), "ram-object-");
-            if self.straddle_seen.insert((fid, pc, c)) {
-                for t in self.straddled(c) {
-                    if self.is_code_ptr(t) {
-                        self.take_target(fid, pc, ctx, via, t, Some(Key::Ram(c, 0)));
-                    }
+            let index = self.watch_key(fid, pc, ctx, via, Key::Ram(c, pw), "ram-object-");
+            if pw == 4 {
+                let mut fresh = false;
+                for part in self.parts(c).into_iter().flatten() {
+                    fresh |= self.straddles.entry(part).or_default().insert((c, index));
+                }
+                if fresh {
+                    self.wake_straddled(c, index, None);
                 }
             }
         }
     }
 
-    /// The pointer-sized values at RAM cell `c` made of the halves of
-    /// constant long or word stores around it (a record copied by longs
-    /// and words at another alignment than the field read).
-    fn straddled(&self, c: u32) -> Vec<u32> {
-        if self.arch.aw() != 32 {
-            return Vec::new();
-        }
-        let get = |a: u32, n: u8| -> Vec<u32> {
-            self.stores
-                .get(&Key::Ram(a & 0xFF_FFFF, n))
-                .map(|s| s.iter().copied().collect())
-                .unwrap_or_default()
+    fn parts(&self, c: u32) -> [Option<Key>; 4] {
+        let prev = self.arch.ram(c.wrapping_sub(2));
+        let next = self.arch.ram(c.wrapping_add(2));
+        let first = [prev.map(|a| Key::Ram(a, 4)), Some(Key::Ram(c, 2))];
+        let second = [next.map(|a| Key::Ram(a, 4)), next.map(|a| Key::Ram(a, 2))];
+        let [hi, lo] = if self.arch.big() {
+            [first, second]
+        } else {
+            [second, first]
         };
-        let hi: Vec<u32> = get(c.wrapping_sub(2), 4)
-            .into_iter()
-            .map(|v| v & 0xFFFF)
-            .chain(get(c, 2))
-            .collect();
-        let lo: Vec<u32> = get(c.wrapping_add(2), 4)
-            .into_iter()
-            .map(|v| v >> 16)
-            .chain(get(c.wrapping_add(2), 2))
-            .collect();
-        let mut out = Vec::new();
-        if hi.len() * lo.len() <= 16 {
-            for h in &hi {
-                for l in &lo {
-                    out.push(h << 16 | l);
+        [hi[0], hi[1], lo[0], lo[1]]
+    }
+
+    /// A late reader joins all recorded halves. A late store joins just
+    /// its new half with the opposite halves already recorded.
+    fn wake_straddled(&mut self, c: u32, index: usize, change: Option<(Key, u32)>) {
+        let [upper, high, lower, low] = self.parts(c);
+        let halves = |long: Option<Key>, word: Option<Key>, shift: u32| {
+            let extract = |v: u32| (v >> shift) & 0xFFFF;
+            match change {
+                Some((k, v)) if Some(k) == long => vec![extract(v)],
+                Some((k, v)) if Some(k) == word => vec![v],
+                _ => {
+                    let get = |key: Option<Key>| {
+                        key.and_then(|k| self.stores.get(&k))
+                            .into_iter()
+                            .flatten()
+                            .copied()
+                    };
+                    get(long).map(extract).chain(get(word)).collect()
+                }
+            }
+        };
+        let hi = halves(upper, high, 0);
+        let lo = halves(lower, low, 16);
+        if hi.is_empty() || lo.is_empty() {
+            return;
+        }
+        let w = self.watch[&Key::Ram(c, 4)][index].clone();
+        for h in hi {
+            for l in &lo {
+                let t = h << 16 | l;
+                if self.is_code_ptr(t) {
+                    self.take_target(w.fid, w.pc, &w.ctx, w.via, t, Some(Key::Ram(c, 0)));
                 }
             }
         }
-        out
     }
 
-    fn watch_key(&mut self, fid: Fid, pc: u64, ctx: &State, via: Via, key: Key, pre: &str) {
+    fn watch_key(
+        &mut self,
+        fid: Fid,
+        pc: u64,
+        ctx: &State,
+        via: Via,
+        key: Key,
+        pre: &str,
+    ) -> usize {
         let kind = match via {
             Via::Jump => "jump",
             Via::Call(_) => "call",
@@ -1573,18 +1598,20 @@ impl<'a> Engine<'a> {
             via,
         };
         let list = self.watch.entry(key).or_default();
-        if list
+        if let Some(index) = list
             .iter()
-            .any(|x| x.fid == fid && x.pc == pc && x.ctx == w.ctx)
+            .position(|x| x.fid == fid && x.pc == pc && x.ctx == w.ctx)
         {
-            return;
+            return index;
         }
+        let index = list.len();
         list.push(w);
         for v in self.stores.get(&key).cloned().unwrap_or_default() {
             if self.is_code_ptr(v) || self.arch.ram(v).is_some() {
                 self.take_target(fid, pc, ctx, via, v & self.mask(), Some(key));
             }
         }
+        index
     }
 
     fn ramstore(&mut self, key: Key, v: &Val) {
@@ -1652,6 +1679,11 @@ impl<'a> Engine<'a> {
                     return;
                 }
                 set.insert(x);
+                if let Some(readers) = self.straddles.get(&key).cloned() {
+                    for (cell, index) in readers {
+                        self.wake_straddled(cell, index, Some((key, x)));
+                    }
+                }
                 if self.is_code_ptr(x) || self.arch.ram(x).is_some() {
                     for w in self.watch.get(&key).cloned().unwrap_or_default() {
                         self.take_target(w.fid, w.pc, &w.ctx, w.via, x & self.mask(), Some(key));
