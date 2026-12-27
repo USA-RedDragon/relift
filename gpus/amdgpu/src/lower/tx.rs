@@ -1731,8 +1731,16 @@ pub fn lower_ps5_live_v1(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
                 }
                 "ENC_FLAT_GLBL" => !matches!(i.name(), "GLOBAL_LOAD_DWORD" | "GLOBAL_STORE_DWORD"),
                 "ENC_DS" => {
-                    i.name() != "DS_BPERMUTE_B32"
-                        && !i.name().starts_with("DS_READ")
+                    !matches!(
+                        i.name(),
+                        "DS_BPERMUTE_B32"
+                            | "DS_ADD_U32"
+                            | "DS_ADD_RTN_U32"
+                            | "DS_AND_B32"
+                            | "DS_MAX_U32"
+                            | "DS_MIN_F32"
+                            | "DS_MAX_F32"
+                    ) && !i.name().starts_with("DS_READ")
                         && !i.name().starts_with("DS_WRITE")
                 }
                 "ENC_MIMG" | "MIMG_NSA1" | "MIMG_NSA2" | "MIMG_NSA3" => true,

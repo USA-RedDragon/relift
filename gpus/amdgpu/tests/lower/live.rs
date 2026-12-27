@@ -611,6 +611,29 @@ fn ps5_live_lds_checks_before_reading_and_rejects_conflicting_stores() {
     );
 }
 #[test]
+fn ps5_live_lds_atomics_require_an_initialized_word() {
+    for (op, expected) in [
+        (0xd8000000, 42),
+        (0xd8200000, 37),
+        (0xd8240000, 5),
+        (0xd8480000, 0),
+        (0xd84c0000, 0),
+    ] {
+        let body = [
+            0xd8340000, 0x201, 0xbf8c0000, 0x7e040285, op, 0x201, 0xbf8c0000, 0xd8d80000,
+            0x03000001,
+        ];
+        assert_eq!(checked_lds(&body, 1), (0, expected));
+        assert_eq!(checked_lds(&body[4..6], 1).0, fault::LDS_UNINITIALIZED);
+    }
+    assert_eq!(
+        checked_lds(&[0xd8340000, 0x201, 0xbf8c0000, 0xd8800000, 0x03000201], 1),
+        (0, 37)
+    );
+    assert_eq!(checked_lds(&[0xd8000200, 0x201], 1).0, fault::LDS_BOUNDS);
+}
+
+#[test]
 fn ps5_live_lds_checks_each_word_of_wide_and_paired_accesses() {
     for (w, r, src) in [
         (0xd9340000, 0xd9d80000, 0x201),
