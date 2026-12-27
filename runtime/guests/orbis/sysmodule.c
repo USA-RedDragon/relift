@@ -1,7 +1,8 @@
 /** @file sysmodule.c
- * @brief PS5's process-local module registration for the offline HTTP2 service.
- * Native lifecycle and error observations: obSCEne de5efc406319ade18df00654025494804405a7fb,
- * report-20261013-172400.log lines 1951-2006. No host module is loaded.
+ * @brief Process-local PS5 system-module registration. No host module is loaded.
+ * Native initial status and first load/unload: obSCEne de5efc406319ade18df00654025494804405a7fb,
+ * reports/hardware/report-20261013-172400.log:1950-2008,6522-6540. The first-load result
+ * for other named IDs is an inference; their initial status, unload and repeated load are not inferred.
  */
 #include "orbis_int.h"
 #include "hle_handlers.h"
@@ -9,17 +10,24 @@
 #include <stdatomic.h>
 
 #define SYSMODULE_INVALID UINT32_C(0x805a1000)
-#define SYSMODULE_UNLOADED UINT32_C(0x805a1001)
-#define SYSMODULE_HTTP2 0x001b
+#define SYSMODULE_NOT_LOADED UINT32_C(0x805a1001)
 
-static atomic_bool g_http2;
+static struct sysmodule {
+    uint32_t id;
+    const char *name;
+    enum { UNMEASURED, UNLOADED, PRELOADED } initial;
+    atomic_bool registered;
+} modules[] = {
+#include "sysmodule_ids.inc"
+};
 
 void rl_orbis_sysmodule_reset(void)
 {
-    atomic_store(&g_http2, false);
+    for (size_t i = 0; i < sizeof modules / sizeof modules[0]; i++)
+        atomic_store(&modules[i].registered, false);
 }
 
-static bool invalid_module(uint16_t id)
+static bool invalid_module(uint32_t id)
 {
     switch (id) {
     case 0x0008:
@@ -33,25 +41,52 @@ static bool invalid_module(uint16_t id)
     }
 }
 
-uint64_t h_sceSysmoduleIsLoaded(rl_orbis_call *k)
+static struct sysmodule *find_module(uint32_t id)
 {
-    const uint16_t id = (uint16_t)k->a[0];
-    if (id == SYSMODULE_HTTP2)
-        return atomic_load(&g_http2) ? 0 : SYSMODULE_UNLOADED;
-    if (id == 0 || id == 0x7fff || invalid_module(id))
-        return SYSMODULE_INVALID;
-    rl_orbis_stop_import_args(k->a, "orbis-sysmodule", "sceSysmoduleIsLoaded", "module status is not verified");
+    size_t lo = 0, hi = sizeof modules / sizeof modules[0];
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (modules[mid].id == id)
+            return &modules[mid];
+        if (modules[mid].id < id)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return NULL;
 }
 
+uint64_t h_sceSysmoduleIsLoaded(rl_orbis_call *k)
+{
+    const uint32_t id = (uint32_t)k->a[0];
+    if (id == 0 || id == 0x7fff || invalid_module(id))
+        return SYSMODULE_INVALID;
+    struct sysmodule *m = find_module(id);
+    if (m) {
+        if (atomic_load(&m->registered) || m->initial == PRELOADED)
+            return 0;
+        if (m->initial == UNLOADED)
+            return SYSMODULE_NOT_LOADED;
+    }
+    rl_orbis_stop_import_args_detail(k->a, "orbis-sysmodule", "sceSysmoduleIsLoaded",
+                                     "module status is not verified", m ? m->name : NULL);
+}
+
+/** @brief A prelinked companion is not a registration. The relink ABI carries no companion
+ * names or start addresses; libSceNpCppWebApi may be bundled, and must not report a start that did not run.
+ */
 static uint64_t transition(rl_orbis_call *k, const char *api, bool load)
 {
-    const uint16_t id = (uint16_t)k->a[0];
+    const uint32_t id = (uint32_t)k->a[0];
     if (invalid_module(id))
         return SYSMODULE_INVALID;
+    struct sysmodule *m = find_module(id);
     bool expected = !load;
-    if (id == SYSMODULE_HTTP2 && atomic_compare_exchange_strong(&g_http2, &expected, load))
+    if (m && id != 0x0115 && (load || m->initial != UNMEASURED) &&
+        atomic_compare_exchange_strong(&m->registered, &expected, load))
         return 0;
-    rl_orbis_stop_import_args(k->a, "orbis-sysmodule", api, "module transition is not verified");
+    const char *reason = id == 0x0115 ? "bundled module start is not verified" : "module transition is not verified";
+    rl_orbis_stop_import_args_detail(k->a, "orbis-sysmodule", api, reason, m ? m->name : NULL);
 }
 
 uint64_t h_sceSysmoduleLoadModule(rl_orbis_call *k)

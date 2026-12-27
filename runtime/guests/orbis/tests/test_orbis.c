@@ -5758,6 +5758,87 @@ TEST(orbis_sysmodule_tracks_the_offline_http2_registration)
     CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x7fff), UINT64_C(0x805a1000));
 }
 
+TEST(orbis_sysmodule_tracks_listed_ids_independently)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x0096), 0);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x0007), 0);
+    CHECK_EQ(H1("sceSysmoduleLoadModule", 0x0096), 0);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x0096), 0);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x001c), UINT64_C(0x805a1001));
+    CHECK_EQ(H1("sceSysmoduleLoadModule", UINT32_C(0x8000001c)), 0);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", UINT32_C(0x8000001c)), 0);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x001c), UINT64_C(0x805a1001));
+    CHECK_EQ(H1("sceSysmoduleUnloadModule", 0x0096), 0);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x0096), 0);
+    CHECK_EQ(H1("sceSysmoduleLoadModule", 0x001c), 0);
+    CHECK_EQ(H1("sceSysmoduleUnloadModule", 0x001c), 0);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x001c), UINT64_C(0x805a1001));
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x001b), UINT64_C(0x805a1001));
+    CHECK_EQ(H1("sceSysmoduleLoadModule", 0x0080), UINT64_C(0x805a1000));
+    CHECK_EQ(H1("sceSysmoduleUnloadModule", 0x0080), UINT64_C(0x805a1000));
+    rl_orbis_sysmodule_reset();
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x0096), 0);
+    CHECK_EQ(H1("sceSysmoduleLoadModule", UINT32_C(0x8000001c)), 0);
+    CHECK_EQ(H1("sceSysmoduleLoadModule", 0x0106), 0);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x0106), 0);
+}
+
+TEST(orbis_sysmodule_registration_does_not_enter_lifted_code)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t slot = DATA + 0x908, entry = CODE + 0x380;
+    CHECK(rl_orbis_write(slot, &entry, sizeof entry));
+    CHECK_EQ(H1("sceSysmoduleLoadModule", 0x0096), 0);
+    CHECK_EQ(rl_orbis_ld64(slot), entry);
+    CHECK_EQ(rl_orbis_call_guest(g_c, rl_orbis_ld64(slot), 23, 0, 0), 123);
+}
+
+#ifndef _WIN32
+typedef struct sysmodule_case {
+    const char *api, *stop;
+    uint32_t id;
+    bool load_first;
+} sysmodule_case;
+
+static int sysmodule_stop_child(void *arg)
+{
+    const sysmodule_case *test = arg;
+    g_c = boot(NULL);
+    if (!g_c)
+        return 80;
+    if (test->load_first && H1("sceSysmoduleLoadModule", test->id) != 0)
+        return 81;
+    if (strcmp(test->api, "sceImeDialogInit") == 0)
+        (void)H1(test->api, 1);
+    else
+        (void)H2(test->api, test->id, UINT64_C(0xfa403ee2));
+    return 82;
+}
+
+TEST(orbis_sysmodule_keeps_unverified_transitions_and_imports_named)
+{
+    const sysmodule_case cases[] = {
+        { "sceSysmoduleLoadModule", "module transition is not verified", 0x0096, true },
+        { "sceSysmoduleUnloadModule", "module transition is not verified", 0x0096, false },
+        { "sceSysmoduleUnloadModule", "module transition is not verified", 0x0106, true },
+        { "sceSysmoduleIsLoaded", "module status is not verified", 0x0106, false },
+        { "sceSysmoduleLoadModule", "module transition is not verified", 0xabcd0096, false },
+        { "sceSysmoduleLoadModule", "bundled module start is not verified", 0x0115, false },
+        { "sceImeDialogInit", "Orbis has no text-entry window integration", 0x0096, true },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        sysmodule_case test = cases[i];
+        char out[8192], message[128];
+        snprintf(message, sizeof message, "%s: %s", test.api, test.stop);
+        CHECK_EQ(in_child(sysmodule_stop_child, &test, out, sizeof out), 70);
+        CHECK(strstr(out, message) != NULL);
+    }
+}
+#endif
+
 TEST(orbis_sce_pthread_attrs_and_synchronization_share_guest_state)
 {
     g_c = boot(NULL);
