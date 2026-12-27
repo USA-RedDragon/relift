@@ -416,7 +416,8 @@ mod native_ps5 {
     fn returning_import_then_exit() {
         let root = tiny::scratch("orbis-native");
         for mode in ["lifted", "native", "both"] {
-            let (dir, built) = build(&root, mode, &image(), mode);
+            let name = format!("ps5-{mode}");
+            let (dir, built) = build(&root, &name, &image(), mode);
             assert!(built.status.success(), "{mode}: {built:?}");
             let unit = dir.join("c/orbis");
             let shards = unit.exists()
@@ -430,8 +431,8 @@ mod native_ps5 {
                 if mode != "both" && mode != engine {
                     continue;
                 }
-                let out = relift_proc::command(dir.join(mode))
-                    .current_dir(root.join(mode))
+                let out = relift_proc::command(dir.join(&name))
+                    .current_dir(root.join(&name))
                     .env("RELIFT_CPU_EXEC", engine)
                     .env("RELIFT_X64_NATIVE_TRACE", "1")
                     .output()

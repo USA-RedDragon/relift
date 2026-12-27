@@ -99,7 +99,8 @@ fn native_raw_write_and_exit() {
     .build();
     relift_cache::write_if_changed(&image, &elf).unwrap();
     for mode in ["lifted", "native", "both"] {
-        let project = root.join(mode);
+        let name = format!("raw-{mode}");
+        let project = root.join(&name);
         std::fs::create_dir_all(&project).unwrap();
         for args in [
             vec!["import", image.to_str().unwrap()],
@@ -110,7 +111,7 @@ fn native_raw_write_and_exit() {
             let out = tiny::relift_env(&project, &cmd, &[("RELIFT_TEST_SEED", "off")]);
             assert!(out.status.success(), "{mode}: {out:?}");
         }
-        let dir = cache.join("projects").join(mode).join("build/host");
+        let dir = cache.join("projects").join(&name).join("build/host");
         if mode == "native" {
             assert!(!dir.join("c/unit").exists());
         }
@@ -118,7 +119,7 @@ fn native_raw_write_and_exit() {
             if mode != "both" && mode != engine {
                 continue;
             }
-            let out = relift_proc::command(dir.join(mode))
+            let out = relift_proc::command(dir.join(&name))
                 .current_dir(&project)
                 .env("RELIFT_CPU_EXEC", engine)
                 .env("RELIFT_X64_NATIVE_TRACE", "1")
