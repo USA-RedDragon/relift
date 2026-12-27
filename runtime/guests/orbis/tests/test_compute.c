@@ -112,6 +112,39 @@ TEST(orbis_compute_rsrc2_refuses_unmatched_shader_state_by_field)
     }
 }
 
+TEST(orbis_compute_native_selector_refuses_the_opposite_width)
+{
+    const uint32_t commands[] = {
+        SH(0x207, 3), 3, 1, 1,
+        SH(0x20c, 2), 8, 0,
+        SH(0x212, 2), 0x8f0000, 0x88,
+    };
+    memset(mem, 0, sizeof mem);
+    memcpy(mem + 64, commands, sizeof commands);
+    memcpy(mem + 512, code, sizeof code);
+    static const uint32_t spv_header[] = { 0x07230203, 0x10000, 0, 1, 0 };
+    rl_orbis_compute kernel = {
+        .code = code, .code_bytes = sizeof code, .spv = spv_header, .spv_bytes = sizeof spv_header,
+        .rsrc2 = 0x88, .threads = { 3, 1, 1 }, .rsrc1_mode = 0x8f0000,
+        .raw_buffer = true, .base = 16, .bytes = 16,
+    };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = rd;
+    CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+    rl_orbis_pm4_dispatch dispatch = { .header = 0xc0031500u, .x = 1, .y = 1, .z = 1, .initiator = 0x41 };
+    CHECK(rl_orbis_compute_state(p, &dispatch) == NULL);
+    CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch) == NULL);
+    kernel.wave64 = true;
+    CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch) == &kernel);
+    dispatch.initiator = 0x8041;
+    CHECK(rl_orbis_compute_state(p, &dispatch) == NULL);
+    CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch) == NULL);
+    kernel.wave64 = false;
+    CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch) == &kernel);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(orbis_compute_one_vulkan)
 {
     static const uint32_t spv[] = {
