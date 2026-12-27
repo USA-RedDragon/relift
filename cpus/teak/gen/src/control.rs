@@ -51,10 +51,6 @@ impl Cpu for Teak {
             "SearchA" => "search_a",
             "SearchAb" => "search_ab",
             "SearchMem" => "search_mem",
-            "Norm" => "norm",
-            "Modify" => "modify",
-            "ShiftCond" => "shift_cond",
-            "ShiftImm" => "shift_imm",
             "TestIndex" => "test_index",
             "Adjust" => "adjust",
             "AdjustPair" => "adjust_pair",
@@ -130,6 +126,14 @@ impl Cpu for Teak {
             return Ok(Some(V::Unit));
         }
         match name {
+            "NextRn" => {
+                let r = g.sx(&args[0])?;
+                let s = g.sx(&args[1])?;
+                return Ok(Some(g.dy(
+                    K::Bits(16),
+                    format!("alu::State::new(b).step_values({r}, {s}).1"),
+                )));
+            }
             "ReadRn" => {
                 let r = g.sx(&args[0])?;
                 return Ok(Some(
@@ -317,6 +321,7 @@ pub fn generate() -> String {
     model.load_text(include_str!("../logic.sail"));
     model.load_text(include_str!("../arithmetic.sail"));
     model.load_text(include_str!("../transform.sail"));
+    model.load_text(include_str!("../shift.sail"));
     let mut out = String::from(
         "use super::*;\nuse relift_ir::{BinOp, CmpOp, UnOp};\n\npub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) -> bool {\n    let w = u128::from(word);\n    match id {\n",
     );
@@ -343,6 +348,7 @@ pub fn generate() -> String {
             let id = ids[p.index];
             let (shift, count) = match id {
                 2 | 87 | 88 => (0, 16),
+                85 => (4, 8),
                 168 | 169 => (0, 2),
                 4..=6 => (9, 16),
                 31..=33 => (25, 8),
@@ -362,7 +368,13 @@ pub fn generate() -> String {
                 writeln!(out, "        {pattern} => {{").unwrap();
                 for line in template.lines {
                     if let Line::Stmt(s) = line {
-                        let text = s.to_string();
+                        let mut text = s.to_string().replace("(w >> 0)", "w");
+                        if let Some((before, after)) = text.split_once(" >> 0)")
+                            && let Some((prefix, name)) = before.rsplit_once("(s")
+                            && name.parse::<usize>().is_ok()
+                        {
+                            text = format!("{prefix}s{name}{after}");
+                        }
                         if let Some((cond, body)) = text
                             .strip_prefix("if ")
                             .and_then(|s| s.strip_suffix(" }"))
@@ -378,8 +390,7 @@ pub fn generate() -> String {
                         writeln!(
                             out,
                             "            {}",
-                            (1..=64).fold(s.to_string().replace("(w >> 0)", "w"), |expr, n| expr
-                                .replace(&format!("(s{n} >> 0)"), &format!("s{n}"))
+                            (1..=64).fold(text, |expr, n| expr
                                 .replace(&format!("(0x0u128 << {n}) | "), ""))
                         )
                         .unwrap();
@@ -426,6 +437,16 @@ fn extension_writes_stage_one_bit_into_a_word() {
 fn register_transforms_are_staged_from_sail() {
     let templates = generate();
     for prefix in ["swap(", "clear_pair(", "reverse(", "exp_reg(", "exp_step("] {
+        assert!(
+            !templates.contains(&format!("State::new(b).{prefix}")),
+            "{prefix}"
+        );
+    }
+}
+#[test]
+fn accumulator_shifts_are_staged_from_sail() {
+    let templates = generate();
+    for prefix in ["shift_cond(", "shift_imm(", "modify(", "norm("] {
         assert!(
             !templates.contains(&format!("State::new(b).{prefix}")),
             "{prefix}"

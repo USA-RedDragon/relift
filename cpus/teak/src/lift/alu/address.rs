@@ -23,6 +23,11 @@ impl State<'_> {
         self.sel(self.and(self.nz(s), self.nz(modulus)), next, address)
     }
     pub(in crate::lift) fn step(&self, unit: u128, step: u128) -> V {
+        let (address, next) = self.step_values(unit, step);
+        self.set(RN[unit as usize], next);
+        address
+    }
+    pub(in crate::lift) fn step_values(&self, unit: u128, step: u128) -> (V, V) {
         let n = unit as usize;
         let reg = RN[n];
         let j = n / 4;
@@ -58,8 +63,7 @@ impl State<'_> {
         } else {
             next
         };
-        self.set(reg, next);
         let reversed = self.b.borrow_mut().un(UnOp::BitReverse, addr);
-        self.sel(reverse, reversed, addr)
+        (self.sel(reverse, reversed, addr), next)
     }
 }

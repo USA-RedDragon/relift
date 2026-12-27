@@ -1,16 +1,5 @@
 use super::*;
 impl State<'_> {
-    pub(in crate::lift) fn norm(&self, a: u128, r: u128, s: u128) {
-        let active = self.inv(self.bit(self.get(FLAGS), 2));
-        let d = ACC[2 + a as usize];
-        let x = self.get(d);
-        let v = self.add_sub(x, x, false);
-        self.acc_flags(v);
-        self.set(d, v);
-        self.step(r, s);
-        self.flag(8, self.inv(self.nz(self.get(RN[r as usize]))));
-        self.predicate(active);
-    }
     pub(in crate::lift) fn test_index(&self, r: u128, s: u128, d: u128) {
         let a = self.get(A0);
         let bit = self.field(a, 0, 4);

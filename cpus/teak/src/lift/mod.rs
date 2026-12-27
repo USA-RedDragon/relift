@@ -4,6 +4,11 @@ mod alu;
 mod control;
 
 mod rt {
+    pub(super) fn lshr(value: u128, amount: i128) -> u128 {
+        let shift = u32::try_from(amount).unwrap_or(u32::MAX);
+        value.checked_shr(shift).unwrap_or(0)
+    }
+
     pub(super) fn shl(value: u128, amount: i128, width: u32) -> u128 {
         let shift = u32::try_from(amount).unwrap_or(u32::MAX);
         value.checked_shl(shift).unwrap_or(0) & (u128::MAX >> (128 - width))
