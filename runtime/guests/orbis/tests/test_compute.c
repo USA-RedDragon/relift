@@ -431,6 +431,27 @@ TEST(orbis_compute_live_view_executes_wider_buffer_forms)
         sgpr[faults[i].word] ^= 1u << faults[i].bit;
     }
     const uint32_t input[] = { 1, 2, 3, 4, 0xface1234, 6, 7, 8 };
+    /** Inject each group fault at the existing swizzle fault site to test
+     * ABI reporting independently of the group-memory translator. */
+    uint32_t injected[sizeof idx_spv / sizeof *idx_spv];
+    memcpy(injected, idx_spv, sizeof injected);
+    size_t site = 0;
+    for (size_t i = 5; i < sizeof injected / sizeof *injected; ++i) {
+        if (injected[i] == (1u << 17) && injected[i - 3] == 0x0004002b) {
+            CHECK_EQ(site, 0);
+            site = i;
+        }
+    }
+    CHECK(site != 0);
+    const char *names[] = { "read of uninitialized group memory", "conflicting store to group memory", "group memory bounds" };
+    struct view_live_case group = idx;
+    group.spv = injected;
+    sgpr[5] ^= 1u << 31;
+    for (unsigned i = 0; i < sizeof names / sizeof *names; ++i) {
+        injected[site] = 1u << (20 + i);
+        run_view_live_case(&group, sgpr, zero, zero, sizeof zero, names[i]);
+    }
+    sgpr[5] ^= 1u << 31;
     const uint32_t raw_sgpr[] = { 16, 0, 32, 0x31014fac, 16, 0, 16, 0x31014fac };
     memcpy(sgpr, raw_sgpr, sizeof sgpr);
     run_view_live_case(&vector, sgpr, input, (const uint32_t[]){ 0xface1234, 6, 7, 8, 0xface1234, 6, 7, 8 }, sizeof input, NULL);
