@@ -218,6 +218,7 @@ struct ctr_thread {
     uint32_t id;
     int32_t prio;
     int32_t core;
+    int32_t ideal_core;
     uint32_t tls;
     uint32_t slot;
     ctr_tstate state;

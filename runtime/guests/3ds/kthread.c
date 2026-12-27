@@ -220,6 +220,7 @@ uint32_t ctr_thread_create(uint32_t entry, uint32_t arg, uint32_t stack, int32_t
 {
     if (prio < 0 || prio > 0x3F)
         return CTR_OUT_OF_RANGE;
+    int32_t ideal_core = core;
     if (core == -2 || core == -1)
         core = 0;
     if (core < 0 || core >= CTR_CORES)
@@ -253,6 +254,7 @@ uint32_t ctr_thread_create(uint32_t entry, uint32_t arg, uint32_t stack, int32_t
     t->id = ctr_p.next_tid++;
     t->prio = prio;
     t->core = core;
+    t->ideal_core = ideal_core;
     t->tls = tls;
     t->slot = slot;
     t->entry = entry;

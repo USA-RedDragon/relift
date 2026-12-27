@@ -129,7 +129,35 @@ fn thread_info_program() -> Vec<u8> {
         a.mov32(5, want);
         a.0.extend([0xE020_0005, 0xE186_6000]);
     }
+    kernel_probe_result(&mut a, DATA);
+    x3dsx(&X3dsxSpec {
+        code: a.0,
+        data: vec![u32::from_le_bytes(*b"?\n\0\0")],
+        ..Default::default()
+    })
+}
+
+fn thread_core_program() -> Vec<u8> {
+    let mut a = Arm::default();
     a.mov32(4, DATA);
+    a.0.push(0xE1A0_0004);
+    a.mov32(1, 0xFFFF_8000);
+    a.mov32(2, 2);
+    a.0.extend([0xEF00_000D, 0xE1A0_6000, 0xE594_0000]);
+    a.mov32(5, 0xA5A5_0001);
+    a.0.extend([0xE020_0005, 0xE186_6000]);
+    a.mov32(1, 0xFFFF_8000);
+    a.0.extend([0xEF00_000F, 0xE186_6000, 0xE186_6001]);
+    kernel_probe_result(&mut a, DATA + 4);
+    x3dsx(&X3dsxSpec {
+        code: a.0,
+        data: vec![0xA5A5_A5A5, u32::from_le_bytes(*b"?\n\0\0")],
+        ..Default::default()
+    })
+}
+
+fn kernel_probe_result(a: &mut Arm, addr: u32) {
+    a.mov32(4, addr);
     a.0.extend([
         0xE356_0000,
         0x03A0_0050,
@@ -141,24 +169,28 @@ fn thread_info_program() -> Vec<u8> {
         0xEF00_0003,
         0xEAFF_FFFE,
     ]);
-    x3dsx(&X3dsxSpec {
-        code: a.0,
-        data: vec![u32::from_le_bytes(*b"?\n\0\0")],
-        ..Default::default()
-    })
 }
 
 #[test]
 fn thread_info_validates_the_handle_and_rejects_every_selector() {
+    run_kernel_probe("info", &thread_info_program());
+}
+
+#[test]
+fn the_main_thread_reports_its_affinity_and_ideal_processor() {
+    run_kernel_probe("core", &thread_core_program());
+}
+
+fn run_kernel_probe(name: &str, program: &[u8]) {
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");
         return;
     }
-    let root = tiny::scratch("e2e-3ds-thread-info");
-    let project = root.join("info");
+    let root = tiny::scratch(&format!("e2e-3ds-thread-{name}"));
+    let project = root.join(name);
     std::fs::create_dir_all(&project).expect("the project dir is creatable");
-    let image = root.join("info.3dsx");
-    relift_cache::write_if_changed(&image, &thread_info_program()).expect("the 3DSX is writable");
+    let image = root.join(format!("{name}.3dsx"));
+    relift_cache::write_if_changed(&image, program).expect("the 3DSX is writable");
     let cache = root.join("cache").display().to_string();
     let image = image.display().to_string();
     let out = tiny::relift(&project, &["--cache-dir", &cache, "import", &image]);
@@ -172,8 +204,8 @@ fn thread_info_validates_the_handle_and_rejects_every_selector() {
     assert!(out.status.success(), "{err}");
     assert!(err.contains(", 0 not lifted"), "{err}");
     let reports = root.join("reports");
-    let host = root.join("cache/projects/info/build/host");
-    let out = relift_proc::command(host.join(format!("info{}", std::env::consts::EXE_SUFFIX)))
+    let host = root.join("cache/projects").join(name).join("build/host");
+    let out = relift_proc::command(host.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
         .args(["--headless", "--debug-out", "-"])
         .env("RELIFT_REPORT_DIR", &reports)
         .output()

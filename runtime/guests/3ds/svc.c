@@ -154,6 +154,34 @@ static int svc_set_thread_priority(rl_ctx *c, ctr_thread *t)
     return RL_OK;
 }
 
+static int svc_get_thread_affinity_mask(rl_ctx *c, ctr_thread *t)
+{
+    ctr_thread *x = ctr_handle_kind(t, c->r[1], CTR_K_THREAD);
+    if (!x) {
+        c->r[0] = CTR_INVALID_HANDLE;
+        return RL_OK;
+    }
+    if (c->r[2] != CTR_CORES)
+        return stop(c, "svcGetThreadAffinityMask: only the full Old 3DS processor count is implemented");
+    uint32_t mask = x->ideal_core == -1 ? (1u << CTR_CORES) - 1u : 1u | (1u << (uint32_t)x->core);
+    uint8_t affinity[CTR_CORES];
+    for (uint32_t core = 0; core < CTR_CORES; ++core)
+        affinity[core] = (uint8_t)((mask >> core) & 1u);
+    if (!ctr_write(c->r[0], affinity, sizeof affinity))
+        return stop(c, "svcGetThreadAffinityMask: invalid output range");
+    c->r[0] = CTR_OK;
+    return RL_OK;
+}
+
+static int svc_get_thread_ideal_processor(rl_ctx *c, ctr_thread *t)
+{
+    ctr_thread *x = ctr_handle_kind(t, c->r[1], CTR_K_THREAD);
+    c->r[0] = x ? CTR_OK : CTR_INVALID_HANDLE;
+    if (x)
+        c->r[1] = (uint32_t)x->ideal_core;
+    return RL_OK;
+}
+
 static int svc_processor(rl_ctx *c, ctr_thread *t)
 {
     c->r[0] = (uint32_t)t->core;
@@ -769,7 +797,7 @@ static int svc_cache(rl_ctx *c, ctr_thread *t)
     return RL_OK;
 }
 
-/// coverage: 3ds/svc 0x01 0x02 0x03 0x08 0x09 0x0A 0x0B 0x0C 0x11 0x13 0x14 0x15 0x16 0x17 0x18 0x19 0x1A 0x1B 0x1C 0x1D 0x1E 0x1F 0x20 0x21 0x22 0x23 0x24 0x25 0x27 0x28 0x29 0x2A 0x2B 0x2C 0x2D 0x32 0x35 0x36 0x37 0x38 0x39 0x3A 0x3C 0x3D 0x52 0x53 0x54
+/// coverage: 3ds/svc 0x01 0x02 0x03 0x08 0x09 0x0A 0x0B 0x0C 0x0D 0x0F 0x11 0x13 0x14 0x15 0x16 0x17 0x18 0x19 0x1A 0x1B 0x1C 0x1D 0x1E 0x1F 0x20 0x21 0x22 0x23 0x24 0x25 0x27 0x28 0x29 0x2A 0x2B 0x2C 0x2D 0x32 0x35 0x36 0x37 0x38 0x39 0x3A 0x3C 0x3D 0x52 0x53 0x54
 static svc_fn *const g_svcs[256] = {
     [0x01] = svc_control_memory,
     [0x02] = svc_query_memory,
@@ -779,6 +807,8 @@ static svc_fn *const g_svcs[256] = {
     [0x0a] = svc_sleep_thread,
     [0x0b] = svc_get_thread_priority,
     [0x0c] = svc_set_thread_priority,
+    [0x0d] = svc_get_thread_affinity_mask,
+    [0x0f] = svc_get_thread_ideal_processor,
     [0x11] = svc_processor,
     [0x13] = svc_create_mutex,
     [0x14] = svc_release_mutex,

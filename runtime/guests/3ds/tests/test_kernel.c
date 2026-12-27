@@ -413,6 +413,52 @@ TEST(thread_info_distinguishes_bad_handles_from_bad_selectors)
     CHECK_EQ(c->r[0], 0xD8E007F7u);
 }
 
+TEST(thread_affinity_and_ideal_processor_reflect_creation)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    const int32_t modes[] = { 0, 1, -1, -2 };
+    const uint8_t second_cpu[] = { 0, 1, 1, 0 };
+    for (size_t i = 0; i < sizeof modes / sizeof modes[0]; ++i) {
+        ctr_thread *thread = NULL;
+        uint32_t handle = 0;
+        ctr_lock();
+        uint32_t r = ctr_thread_create(TEXT, 0, CTR_STACK_TOP, 0x30, modes[i], &thread);
+        if (r == CTR_OK) {
+            r = ctr_handle_add(&thread->o, &handle);
+            ctr_obj_unref(&thread->o);
+        }
+        ctr_unlock();
+        CHECK_EQ(r, CTR_OK);
+        c->r[0] = LOG;
+        c->r[1] = handle;
+        c->r[2] = 2;
+        ctr_write32(LOG, 0xA5A5A5A5u);
+        int status = svc(c, 0x0D);
+        CHECK_EQ(status, RL_OK);
+        if (status != RL_OK)
+            return;
+        CHECK_EQ(c->r[0], CTR_OK);
+        CHECK_EQ(ctr_read32(LOG), 0xA5A50001u | (uint32_t)second_cpu[i] << 8);
+        c->r[1] = handle;
+        CHECK_EQ(svc(c, 0x0F), RL_OK);
+        CHECK_EQ(c->r[0], CTR_OK);
+        CHECK_EQ(c->r[1], (uint32_t)modes[i]);
+    }
+    c->r[0] = LOG;
+    c->r[1] = CTR_CUR_PROCESS;
+    c->r[2] = 2;
+    ctr_write32(LOG, 0xA5A5A5A5u);
+    CHECK_EQ(svc(c, 0x0D), RL_OK);
+    CHECK_EQ(c->r[0], CTR_INVALID_HANDLE);
+    CHECK_EQ(ctr_read32(LOG), 0xA5A5A5A5u);
+    c->r[1] = CTR_CUR_PROCESS;
+    CHECK_EQ(svc(c, 0x0F), RL_OK);
+    CHECK_EQ(c->r[0], CTR_INVALID_HANDLE);
+}
+
 TEST(an_unimplemented_svc_stops_the_program)
 {
     if (!T_FIXTURE(boot()))
