@@ -11,6 +11,114 @@ use crate::mips32r2::lift::{
 };
 use relift_ir::{BinOp, Builder, CmpOp, Width};
 
+/// `Ext`.
+///
+/// Cut: rGPR, wGPR.
+fn ext(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = (w >> 11) & 0x1f;
+    let s4: u128 = (w >> 6) & 0x1f;
+    let v5 = st.gpr(b, (s1) as u8);
+    let v6 = b.extract(v5, 0, Width::new(32));
+    let s7: i128 = s3 as i128;
+    let s8: i128 = (31i128).wrapping_sub(s7);
+    let s9: u128 = rt::lshr(0xffffffffu128, s8);
+    let s10: i128 = s4 as i128;
+    let v11 = b.konst(Width::new(128), (s10) as u128);
+    let v12 = b.extract(v11, 0, Width::new(32));
+    let v13 = b.bin(BinOp::LShr, v6, v12);
+    let v14 = b.konst(Width::new(32), s9);
+    let v15 = b.bin(BinOp::And, v13, v14);
+    let v16 = b.zext(v15, Width::new(64));
+    st.set_gpr(b, (s2) as u8, v16, None);
+    Ok(())
+}
+
+/// `Ins`.
+///
+/// Cut: rGPR, wGPR.
+fn ins(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = (w >> 11) & 0x1f;
+    let s4: u128 = (w >> 6) & 0x1f;
+    let v5 = st.gpr(b, (s1) as u8);
+    let v6 = b.extract(v5, 0, Width::new(32));
+    let v7 = st.gpr(b, (s2) as u8);
+    let v8 = b.extract(v7, 0, Width::new(32));
+    let s9: i128 = s3 as i128;
+    let s10: i128 = (31i128).wrapping_sub(s9);
+    let s11: u128 = rt::lshr(0xffffffffu128, s10);
+    let s12: i128 = s4 as i128;
+    let s13: u128 = rt::shl(0xffffffffu128, s12, 32);
+    let s14: u128 = s11 & s13;
+    let s15: u128 = !s14 & 0xffffffff;
+    let v16 = b.konst(Width::new(32), s15);
+    let v17 = b.bin(BinOp::And, v8, v16);
+    let s18: i128 = s4 as i128;
+    let v19 = b.konst(Width::new(128), (s18) as u128);
+    let v20 = b.extract(v19, 0, Width::new(32));
+    let v21 = b.bin(BinOp::Shl, v6, v20);
+    let v22 = b.konst(Width::new(32), s14);
+    let v23 = b.bin(BinOp::And, v21, v22);
+    let v24 = b.bin(BinOp::Or, v17, v23);
+    let v25 = b.sext(v24, Width::new(64));
+    st.set_gpr(b, (s2) as u8, v25, None);
+    Ok(())
+}
+
+/// `Wsbh`.
+///
+/// Cut: rGPR, wGPR.
+fn wsbh(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 16) & 0x1f;
+    let s2: u128 = (w >> 11) & 0x1f;
+    let v3 = st.gpr(b, (s1) as u8);
+    let v4 = b.extract(v3, 0, Width::new(32));
+    let v5 = b.extract(v4, 16, Width::new(8));
+    let v6 = b.extract(v4, 24, Width::new(8));
+    let v7 = b.extract(v4, 0, Width::new(8));
+    let v8 = b.extract(v4, 8, Width::new(8));
+    let v9 = b.concat(v7, v8);
+    let v10 = b.concat(v6, v9);
+    let v11 = b.concat(v5, v10);
+    let v12 = b.sext(v11, Width::new(64));
+    st.set_gpr(b, (s2) as u8, v12, None);
+    Ok(())
+}
+
+/// `Seb`.
+///
+/// Cut: rGPR, wGPR.
+fn seb(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 16) & 0x1f;
+    let s2: u128 = (w >> 11) & 0x1f;
+    let v3 = st.gpr(b, (s1) as u8);
+    let v4 = b.extract(v3, 0, Width::new(8));
+    let v5 = b.sext(v4, Width::new(64));
+    st.set_gpr(b, (s2) as u8, v5, None);
+    Ok(())
+}
+
+/// `Seh`.
+///
+/// Cut: rGPR, wGPR.
+fn seh(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 16) & 0x1f;
+    let s2: u128 = (w >> 11) & 0x1f;
+    let v3 = st.gpr(b, (s1) as u8);
+    let v4 = b.extract(v3, 0, Width::new(16));
+    let v5 = b.sext(v4, Width::new(64));
+    st.set_gpr(b, (s2) as u8, v5, None);
+    Ok(())
+}
+
 /// `Rotr`.
 ///
 /// Cut: rGPR, wGPR.
@@ -648,6 +756,11 @@ fn swr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
 
 pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
     Some(match enc {
+        Encoding::Ext => ext,
+        Encoding::Ins => ins,
+        Encoding::Wsbh => wsbh,
+        Encoding::Seb => seb,
+        Encoding::Seh => seh,
         Encoding::Rotr => rotr,
         Encoding::Rotrv => rotrv,
         Encoding::Addiu => addiu,

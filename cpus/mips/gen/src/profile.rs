@@ -75,6 +75,11 @@ pub static MIPS32R2: Profile = Profile {
     mnemonics: &[
         ("ADDIU", &["ADDIU"], "base"),
         ("LUI", &["LUI"], "base"),
+        ("EXT", &["EXT"], "base"),
+        ("INS", &["INS"], "base"),
+        ("WSBH", &["WSBH"], "base"),
+        ("SEB", &["SEB"], "base"),
+        ("SEH", &["SEH"], "base"),
         ("SLL", &["SLL"], "base"),
         ("SLLV", &["SLLV"], "base"),
         ("SRA", &["SRA"], "base"),

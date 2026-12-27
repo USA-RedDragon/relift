@@ -3,10 +3,16 @@ mod generated;
 pub use generated::Encoding;
 
 pub fn decode(word: u32) -> Option<Encoding> {
-    generated::FORMS
+    let &(enc, ..) = generated::FORMS
         .iter()
-        .find(|(_, mask, value, _)| word & mask == *value)
-        .map(|f| f.0)
+        .find(|(_, mask, value, _)| word & mask == *value)?;
+    let pos = (word >> 6) & 31;
+    let top = (word >> 11) & 31;
+    match enc {
+        Encoding::Ext if pos + top >= 32 => None,
+        Encoding::Ins if top < pos => None,
+        _ => Some(enc),
+    }
 }
 
 impl Encoding {

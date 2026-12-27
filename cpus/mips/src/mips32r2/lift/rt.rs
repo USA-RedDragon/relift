@@ -3,7 +3,7 @@ use relift_ir::{BinOp, Builder, Endian, Order, Value, Width};
 use super::super::regs;
 use super::{LOAD_PART, STORE_PART};
 use crate::common::rt::Core;
-pub(super) use crate::common::rt::{Exc, Target, sext};
+pub(super) use crate::common::rt::{Exc, Target, lshr, sext, shl};
 
 pub(super) struct St {
     pub(super) core: Core,

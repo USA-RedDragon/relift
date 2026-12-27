@@ -7,6 +7,16 @@
 /// A MIPS32r2 encoding: a decode clause of sail-cheri-mips or the overlay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
+    /// `EXT`.
+    Ext,
+    /// `INS`.
+    Ins,
+    /// `WSBH`.
+    Wsbh,
+    /// `SEB`.
+    Seb,
+    /// `SEH`.
+    Seh,
     /// `ROTR`.
     Rotr,
     /// `ROTRV`.
@@ -63,13 +73,19 @@ pub enum Encoding {
 
 /// The mnemonic of every encoding, in `Encoding` order.
 pub(crate) const NAMES: &[&str] = &[
-    "ROTR", "ROTRV", "ADDIU", "LUI", "SLL", "SLLV", "SRA", "SRAV", "SRL", "SRLV", "MOVN", "MOVZ",
-    "BNE", "SYSCALL", "LB", "LBU", "LH", "LHU", "LW", "SB", "SH", "SW", "LWL", "LWR", "SWL", "SWR",
+    "EXT", "INS", "WSBH", "SEB", "SEH", "ROTR", "ROTRV", "ADDIU", "LUI", "SLL", "SLLV", "SRA",
+    "SRAV", "SRL", "SRLV", "MOVN", "MOVZ", "BNE", "SYSCALL", "LB", "LBU", "LH", "LHU", "LW", "SB",
+    "SH", "SW", "LWL", "LWR", "SWL", "SWR",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
 /// model's decode order.
 pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
+    (Encoding::Ext, 0xfc00003f, 0x7c000000, "base"),
+    (Encoding::Ins, 0xfc00003f, 0x7c000004, "base"),
+    (Encoding::Wsbh, 0xffe007ff, 0x7c0000a0, "base"),
+    (Encoding::Seb, 0xffe007ff, 0x7c000420, "base"),
+    (Encoding::Seh, 0xffe007ff, 0x7c000620, "base"),
     (Encoding::Rotr, 0xffe0003f, 0x00200002, "base"),
     (Encoding::Rotrv, 0xfc0007ff, 0x00000046, "base"),
     (Encoding::Addiu, 0xfc000000, 0x24000000, "base"),

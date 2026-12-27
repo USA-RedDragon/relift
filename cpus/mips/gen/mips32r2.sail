@@ -11,6 +11,38 @@ function mips_run(x) = match x {
 
 function NotWordVal (word) = false
 
+union clause ast = EXT : (regno, regno, regno, regno)
+function clause decode (0b011111 @ rs : regno @ rt : regno @ msbd : regno @ lsb : regno @ 0b000000) = Some(EXT(rs, rt, msbd, lsb))
+function clause execute (EXT(rs, rt, msbd, lsb)) = {
+  let x = rGPR(rs)[31 .. 0];
+  let m : bits(32) = 0xFFFFFFFF >> (31 - unsigned(msbd));
+  wGPR(rt) = zero_extend((x >> unsigned(lsb)) & m)
+}
+
+union clause ast = INS : (regno, regno, regno, regno)
+function clause decode (0b011111 @ rs : regno @ rt : regno @ msb : regno @ lsb : regno @ 0b000100) = Some(INS(rs, rt, msb, lsb))
+function clause execute (INS(rs, rt, msb, lsb)) = {
+  let x = rGPR(rs)[31 .. 0];
+  let y = rGPR(rt)[31 .. 0];
+  let m : bits(32) = (0xFFFFFFFF >> (31 - unsigned(msb))) & (0xFFFFFFFF << unsigned(lsb));
+  wGPR(rt) = sign_extend((y & ~m) | ((x << unsigned(lsb)) & m))
+}
+
+union clause ast = WSBH : (regno, regno)
+function clause decode (0b011111 @ 0b00000 @ rt : regno @ rd : regno @ 0b00010 @ 0b100000) = Some(WSBH(rt, rd))
+function clause execute (WSBH(rt, rd)) = {
+  let x = rGPR(rt)[31 .. 0];
+  wGPR(rd) = sign_extend(x[23 .. 16] @ x[31 .. 24] @ x[7 .. 0] @ x[15 .. 8])
+}
+
+union clause ast = SEB : (regno, regno)
+function clause decode (0b011111 @ 0b00000 @ rt : regno @ rd : regno @ 0b10000 @ 0b100000) = Some(SEB(rt, rd))
+function clause execute (SEB(rt, rd)) = wGPR(rd) = sign_extend(rGPR(rt)[7 .. 0])
+
+union clause ast = SEH : (regno, regno)
+function clause decode (0b011111 @ 0b00000 @ rt : regno @ rd : regno @ 0b11000 @ 0b100000) = Some(SEH(rt, rd))
+function clause execute (SEH(rt, rd)) = wGPR(rd) = sign_extend(rGPR(rt)[15 .. 0])
+
 function isAddressAligned (addr, wordType) = match wordType {
   B => true,
   H => addr[0] == bitzero,

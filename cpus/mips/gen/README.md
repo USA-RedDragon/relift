@@ -26,6 +26,16 @@ an exact guarded access. The overlay chooses natural alignment and elides issue
 timing. The cut leaves data addresses untranslated and maps the Sail
 system-call exception to a resumable IR trap rather than modeling a kernel.
 
+The pinned model has no EXT, INS, WSBH, SEB, or SEH clauses. The MIPS32r2
+overlay adapts the matching SPECIAL3 clauses from this repository's
+`allegrex.sail`, with the encoding and field bounds from the MIPS32
+Architecture for Programmers, Volume II-A instruction descriptions. The
+decoder refuses EXT when position plus size exceeds 32, and INS when its
+encoded high bit is below the low bit, rather than using the Allegrex
+fallbacks. WSBH swaps bytes within each halfword; WSBW is not selected.
+The fixture assembles the standard mnemonics and checks them with QEMU in
+both ELF byte orders.
+
 An overlay names its profile with a `$relift profile NAME` line (`vr4300`
 without one). `src/profile.rs` gives each profile its mnemonic table, its
 template classes, the register file the cut checks register names against
