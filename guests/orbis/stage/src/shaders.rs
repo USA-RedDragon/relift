@@ -32,8 +32,9 @@ impl Shaders {
     pub(super) fn emit(&self, c: &mut String) -> Result<String, BoxError> {
         let (kernels, count) = emit(&self.compute, c)?;
         let (graphics, n) = self.graphics.emit(c)?;
+        let indirect = self.graphics.emit_indirect(c)?;
         Ok(format!(
-            ".kernels = {kernels}, .kernel_count = {count},\n        .graphics = {graphics}, .graphics_count = {n}"
+            ".kernels = {kernels}, .kernel_count = {count},\n        .graphics = {graphics}, .graphics_count = {n}{indirect}"
         ))
     }
 }

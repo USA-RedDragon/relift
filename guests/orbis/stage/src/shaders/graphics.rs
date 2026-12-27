@@ -5,6 +5,7 @@ use relift_gpu_amdgpu::lower::Stage;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
+mod indirect;
 mod pixel;
 #[cfg(test)]
 mod pixel_tests;
@@ -22,6 +23,7 @@ struct Variant {
     wave: u32,
     requirements: u32,
     raw: Option<relift_gpu_amdgpu::lower::RawWindow>,
+    indirect: Option<indirect::Record>,
 }
 
 #[derive(Default)]
@@ -333,6 +335,7 @@ impl Catalog {
                         | flags
                         | if raw.is_some() { RAW_BUFFER } else { 0 },
                     raw,
+                    indirect: None,
                 };
                 self.entries.entry(key).or_insert_with(|| (pc, spv.clone()));
             }
@@ -390,6 +393,12 @@ impl Catalog {
             independent(&program, users, colour)
                 .or_else(|reason| pixel::fallback(&program, users, colour, inputs, mode, reason))?
         };
+        let resolved = if requirements == 19 && program.iter().any(|i| i.name() == "S_LOAD_DWORDX8")
+        {
+            Some(indirect::resolve(&program, users)?)
+        } else {
+            None
+        };
         let key = Variant {
             stage: 1,
             code,
@@ -398,8 +407,9 @@ impl Catalog {
             inputs,
             colour,
             wave,
-            requirements,
+            requirements: requirements | if resolved.is_some() { 1024 } else { 0 },
             raw: None,
+            indirect: resolved.as_ref().map(|(record, _)| *record),
         };
         if let std::collections::btree_map::Entry::Vacant(slot) = self.entries.entry(key) {
             let mut options = Options::graphics(
@@ -412,9 +422,16 @@ impl Catalog {
             options.color_format = colour;
             options.combined_sampler = sample.is_some();
             options.flat_param0 = flat;
-            let spv = Isa::Ps5
-                .lower(&program, &options)
-                .map_err(|e| e.to_string())?;
+            let spv = if let Some((_, body)) = resolved {
+                relift_gpu_amdgpu::lower::lower_guarded_point(
+                    &body,
+                    &options,
+                    [program[0], program[1]],
+                )
+            } else {
+                Isa::Ps5.lower(&program, &options)
+            }
+            .map_err(|e| e.to_string())?;
             slot.insert((pc, spv));
         }
         Ok(())
@@ -479,6 +496,24 @@ impl Catalog {
                 }
             }
         }
+    }
+
+    pub(super) fn emit_indirect(&self, c: &mut String) -> Result<String, BoxError> {
+        let mut count = 0;
+        for (row, key) in self.entries.keys().enumerate() {
+            if let Some(record) = key.indirect {
+                if count == 0 {
+                    writeln!(c, "static const rl_orbis_indirect indirect[] = {{")?;
+                }
+                record.emit(c, row)?;
+                count += 1;
+            }
+        }
+        if count == 0 {
+            return Ok(String::new());
+        }
+        writeln!(c, "}};")?;
+        Ok(format!(", .indirect = indirect, .indirect_count = {count}"))
     }
 
     pub(super) fn emit(&self, c: &mut String) -> Result<(&'static str, usize), BoxError> {

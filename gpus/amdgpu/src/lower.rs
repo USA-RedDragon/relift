@@ -312,6 +312,29 @@ pub(super) fn ps5_single_lane_raw_copy(program: &[Inst], users: u32) -> bool {
         })
 }
 
+/// RDNA 2 SOPC/SOPP guard around a resolved, single-level 2D sample.
+pub fn lower_guarded_point(
+    program: &[Inst],
+    options: &Options,
+    guard: [Inst; 2],
+) -> Result<Vec<u32>, LowerError> {
+    let [cmp, branch] = guard;
+    if options.stage != Stage::Pixel
+        || options.known_answer
+        || options.ps_input_addr != 0x302
+        || !options.combined_sampler
+        || cmp.name() != "S_CMP_LG_U32"
+        || branch.name() != "S_CBRANCH_SCC0"
+        || (cmp.raw[0] >> 8 & 255) >= options.user_sgprs
+        || !matches!(cmp.raw[0] & 255, 128..=208 | 255)
+    {
+        return Err(LowerError::Unsupported("indirect pixel guard".into()));
+    }
+    validate_target(Isa::Ps5, &guard, options.stage)?;
+    validate_target(Isa::Ps5, program, options.stage)?;
+    point::lower(program, options, Some(guard))
+}
+
 impl Lower for Isa {
     fn lower(&self, program: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {
         if *self == Isa::Ps5 && options.stage == Stage::Geometry {
@@ -323,7 +346,7 @@ impl Lower for Isa {
             && !options.known_answer
             && options.ps_input_addr == 0x302
         {
-            return point::lower(program, options);
+            return point::lower(program, options, None);
         }
         tx::lower(program, options).map_err(|LowerError::Unsupported(why)| {
             if let Some(reason) = why.strip_prefix("gfx10_3:") {

@@ -18,7 +18,7 @@ enum Value {
     Packed,
 }
 
-pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Vec<u32>> {
     use Value::*;
     let volume = o.combined_sampler
         && p.iter()
@@ -137,6 +137,14 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
             }
             "S_ENDPGM" if export && index + 1 == p.len() => {
                 body.push(*i);
+                if let Some([cmp, mut branch]) = guard {
+                    let skip = body.iter().map(Inst::words).sum::<usize>() - 1;
+                    if skip > 32767 {
+                        return unsupported(&branch, "indirect guard span");
+                    }
+                    branch.raw[0] = (branch.raw[0] & !0xffff) | skip as u32;
+                    body.splice(..0, [cmp, branch]);
+                }
                 return tx::lower_point(&body, o);
             }
             _ => return unsupported(i, "point texture data flow or EXEC"),

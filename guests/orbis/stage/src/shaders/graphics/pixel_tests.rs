@@ -5,21 +5,43 @@ fn compile(words: &[u32]) -> Result<usize, String> {
 }
 
 fn launch(words: &[u32], colour: u32, ena: u32, addr: u32) -> Result<usize, String> {
+    catalog(words, colour, ena, addr, 4).map(|c| c.entries.len())
+}
+
+fn catalog(words: &[u32], colour: u32, ena: u32, addr: u32, users: u32) -> Result<Catalog, String> {
     let mut blob = [0u8; 192];
     blob[24..32].copy_from_slice(&72i64.to_le_bytes());
     blob[32..40].copy_from_slice(&112i64.to_le_bytes());
     blob[90] = 1;
     blob[92] = 4;
     for (bytes, value) in blob[96..].as_chunks_mut::<4>().0.iter_mut().zip([
-        0x1c4u32, 0, 0x1c5, colour, 0x1b3, ena, 0x1b4, addr, 0x1b6, 1, 0x1b8, 0, 8, 0, 9, 0, 10,
-        0xc0000, 11, 8,
+        0x1c4u32,
+        0,
+        0x1c5,
+        colour,
+        0x1b3,
+        ena,
+        0x1b4,
+        addr,
+        0x1b6,
+        1,
+        0x1b8,
+        0,
+        8,
+        0,
+        9,
+        0,
+        10,
+        0xc0000,
+        11,
+        users * 2,
     ]) {
         *bytes = value.to_le_bytes();
     }
     let data: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
     let mut catalog = Catalog::default();
     catalog.lower(&[(0, &blob)], 0, 256, &blob[..96], &data)?;
-    Ok(catalog.entries.len())
+    Ok(catalog)
 }
 
 #[test]
@@ -141,5 +163,75 @@ fn scheduled_center_provenance_and_masks() {
         (0x2002, 0x2002, "pixel ANCILLARY input unsupported"),
     ] {
         assert_eq!(launch(&SCHEDULED, 4, ena, addr).unwrap_err(), reason);
+    }
+}
+const GUARDED: [u32; 27] = [
+    0xbf070280, 0xbf840018, 0xf40c0400, 0xfa000020, 0xbf8cc07f, 0x876a8f02, 0x8f6a846a, 0xf428080a,
+    0xd4000010, 0x906b8402, 0x8f6a856b, 0xf42c0608, 0xd4000010, 0xbf8cc07f, 0xbea4047e, 0xbefe0a7e,
+    0x100c040c, 0x100e060d, 0xf0800f08, 0x1060806, 0xbf8c3f70, 0xbefe0424, 0x5e001308, 0x5e02170a,
+    0xf8001c0f, 0xffff0100, 0xbf810000,
+];
+
+fn guarded(words: &[u32]) -> Result<String, String> {
+    let graphics = catalog(words, 4, 0x302, 0x302, 15)?;
+    let mut code = String::new();
+    let init = super::super::Shaders {
+        graphics,
+        ..Default::default()
+    }
+    .emit(&mut code)
+    .unwrap();
+    Ok(code + &init)
+}
+
+#[test]
+fn indirect_guard_and_offset_metadata() {
+    let text = guarded(&GUARDED).unwrap();
+    for expected in [
+        ".requirements = 1043 ",
+        ".indirect = indirect, .indirect_count = 1",
+        ".row = 0, .version = 1",
+        ".guard = 3, .guard_value = 0",
+        ".image = { 0, 32, 0, 16, 8, 2, 2, 0, 4, 5 }",
+        ".sampler = { 0, 32, 4, 16, 4, 1, 2, 15, 0, 4 }",
+    ] {
+        assert!(text.contains(expected), "{expected}");
+    }
+    let mut other = GUARDED;
+    other[0] = 0xbf070292;
+    let changed = guarded(&other).unwrap();
+    assert!(changed.contains(".guard = 3, .guard_value = 18"));
+    let module = |text: &str| {
+        text.split_once("static const uint32_t ps_spv0")
+            .unwrap()
+            .1
+            .split_once("};")
+            .unwrap()
+            .0
+            .to_owned()
+    };
+    assert_ne!(
+        module(&text),
+        module(&changed),
+        "guard must also reach shader"
+    );
+}
+
+#[test]
+fn indirect_guard_rejects_unproved_loads() {
+    for (index, word, stop) in [
+        (0, 0xbf071080, "indirect guard source"),
+        (1, 0xbf840002, "indirect guard bypass target"),
+        (4, 0xbf800000, "indirect table dependency"),
+        (13, 0xbf800000, "indirect descriptor dependency"),
+        (6, 0x8f6aa06a, "indirect offset shift"),
+        (8, 0xd4000011, "indirect load offset"),
+        (12, 0xd0000010, "indirect offset source"),
+        (19, 0x01070806, "indirect descriptor binding"),
+        (5, 0x88236a23, "indirect sampler OR unsupported"),
+    ] {
+        let mut bad = GUARDED;
+        bad[index] = word;
+        assert_eq!(guarded(&bad).unwrap_err(), stop, "{index}");
     }
 }

@@ -1,0 +1,209 @@
+//! RDNA 2 §7.2.1 and rl_orbis_indirect version 1.
+
+use super::Inst;
+use std::fmt::{self, Write};
+
+#[derive(Clone, Copy, Default, Eq, PartialEq, Ord, PartialOrd)]
+struct Offset {
+    kind: u32,
+    user: u32,
+    mask: u32,
+    right: u32,
+    left: u32,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+struct Path {
+    pair: u32,
+    scalar: u32,
+    word: u32,
+    immediate: u32,
+    words: u32,
+    offset: Offset,
+}
+
+impl fmt::Display for Path {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let o = self.offset;
+        write!(
+            f,
+            "{{ {}, {}, {}, {}, {}, {}, {}, {}, {}, {} }}",
+            self.pair,
+            self.scalar,
+            self.word,
+            self.immediate,
+            self.words,
+            o.kind,
+            o.user,
+            o.mask,
+            o.right,
+            o.left
+        )
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+pub(super) struct Record {
+    image: Path,
+    sampler: Path,
+    guard: u32,
+    value: u32,
+}
+
+impl Record {
+    pub(super) fn emit(self, c: &mut String, row: usize) -> fmt::Result {
+        writeln!(
+            c,
+            "    {{ .row = {row}, .version = 1, .image = {}, .sampler = {}, .guard = {}, .guard_value = {} }},",
+            self.image, self.sampler, self.guard, self.value
+        )
+    }
+}
+
+fn constant(i: &Inst, code: u32) -> Option<u32> {
+    match code {
+        128..=192 => Some(code - 128),
+        193..=208 => Some(192u32.wrapping_sub(code)),
+        255 if i.words() == 2 => Some(i.raw[1]),
+        _ => None,
+    }
+}
+
+fn load(i: &Inst, users: u32, words: u32, op: u32) -> Result<(u32, u32, u32, u32), String> {
+    let [w, extra, ..] = i.raw;
+    let dst = w >> 6 & 127;
+    if w & !0x1fff != op || dst < users || dst % 4 != 0 || dst + words > 106 {
+        return Err("indirect load modifiers or destination".into());
+    }
+    if extra & 0x01f00003 != 0 {
+        return Err("indirect load offset".into());
+    }
+    Ok((dst, (w & 63) * 2, extra & 0xfffff, extra >> 25))
+}
+
+pub(super) fn resolve(program: &[Inst], users: u32) -> Result<(Record, Vec<Inst>), String> {
+    let [cmp, branch, table, wait, rest @ ..] = program else {
+        return Err("indirect guard prefix".into());
+    };
+    let user = cmp.raw[0] >> 8 & 255;
+    if cmp.name() != "S_CMP_LG_U32" || user >= users {
+        return Err("indirect guard source".into());
+    }
+    let value = constant(cmp, cmp.raw[0] & 255).ok_or("indirect guard constant")?;
+    let span = program[2..].iter().map(Inst::words).sum::<usize>() - 1;
+    if branch.name() != "S_CBRANCH_SCC0"
+        || span > 32767
+        || branch.field("SIMM16") != Some(span as u32)
+        || program.last().is_none_or(|i| i.name() != "S_ENDPGM")
+    {
+        return Err("indirect guard bypass target".into());
+    }
+    let (base, pair, scalar, soff) = load(table, users, 8, 0xf40c0000)?;
+    if pair + 1 >= users || soff != 125 || wait.raw[0] != 0xbf8cc07f {
+        return Err("indirect table dependency".into());
+    }
+    let mut offsets = [None; 2];
+    let mut image = None;
+    let mut sampler = None;
+    let mut wait_ready = false;
+    for (k, i) in rest.iter().enumerate() {
+        let w = i.raw[0];
+        let dst = w >> 16 & 127;
+        let a = w & 255;
+        let b = w >> 8 & 255;
+        match i.name() {
+            "S_NOP" => {}
+            "S_OR_B32" => return Err("indirect sampler OR unsupported".into()),
+            "S_AND_B32" | "S_LSHR_B32" if (106..=107).contains(&dst) && a < users => {
+                let operand = constant(i, b).ok_or("indirect offset constant")?;
+                let mut o = Offset {
+                    user: a,
+                    ..Offset::default()
+                };
+                if i.name() == "S_AND_B32" {
+                    o.kind = 1;
+                    o.mask = operand;
+                } else if operand < 32 {
+                    o.kind = 2;
+                    o.right = operand;
+                } else {
+                    return Err("indirect offset shift".into());
+                }
+                offsets[(dst - 106) as usize] = Some(o);
+            }
+            "S_LSHL_B32" if (106..=107).contains(&dst) && (106..=107).contains(&a) => {
+                let mut offset = offsets[(a - 106) as usize].ok_or("indirect offset source")?;
+                if offset.left != 0 {
+                    return Err("indirect offset shift".into());
+                }
+                offset.left = constant(i, b)
+                    .filter(|x| *x < 32)
+                    .ok_or("indirect offset shift")?;
+                offsets[(dst - 106) as usize] = Some(offset);
+            }
+            "S_BUFFER_LOAD_DWORDX4" | "S_BUFFER_LOAD_DWORDX8" => {
+                let (words, op, slot) = if i.name() == "S_BUFFER_LOAD_DWORDX8" {
+                    (8, 0xf42c0000, &mut image)
+                } else {
+                    (4, 0xf4280000, &mut sampler)
+                };
+                let (dest, source, immediate, code) = load(i, users, words, op)?;
+                if slot.is_some()
+                    || ![base, base + 4].contains(&source)
+                    || (dest < base + 8 && base < dest + words)
+                {
+                    return Err("indirect table dependency".into());
+                }
+                let offset = match code {
+                    125 => Offset::default(),
+                    106 | 107 => offsets[(code - 106) as usize].ok_or("indirect offset source")?,
+                    _ => return Err("indirect offset source".into()),
+                };
+                *slot = Some((
+                    dest,
+                    Path {
+                        pair,
+                        scalar,
+                        word: source - base,
+                        immediate,
+                        words,
+                        offset,
+                    },
+                ));
+                wait_ready = false;
+            }
+            "S_WAITCNT" if w == 0xbf8cc07f => wait_ready = true,
+            "S_MOV_B64" => {
+                let (tex, image) = image.ok_or("indirect image missing")?;
+                let (samp, sampler) = sampler.ok_or("indirect sampler missing")?;
+                if !wait_ready || (tex < samp + 4 && samp < tex + 8) {
+                    return Err("indirect descriptor dependency".into());
+                }
+                let mut body = rest[k..].to_vec();
+                let saved = body[0].raw[0] >> 16 & 127;
+                if (saved < tex + 8 && tex < saved + 2) || (saved < samp + 4 && samp < saved + 2) {
+                    return Err("indirect EXEC alias".into());
+                }
+                let sample = body
+                    .iter_mut()
+                    .find(|j| j.name() == "IMAGE_SAMPLE")
+                    .ok_or("indirect sample missing")?;
+                if sample.raw[1] >> 16 != ((tex / 4) | ((samp / 4) << 5)) {
+                    return Err("indirect descriptor binding".into());
+                }
+                sample.raw[1] = sample.raw[1] & 0xffff | 0x00400000;
+                return Ok((
+                    Record {
+                        image,
+                        sampler,
+                        guard: user + 1,
+                        value,
+                    },
+                    body,
+                ));
+            }
+            name => return Err(format!("unsupported indirect descriptor operation {name}")),
+        }
+    }
+    Err("indirect point body missing".into())
+}
