@@ -8158,6 +8158,85 @@ TEST(orbis_files_read_only_under_app0_with_freebsd_stat_and_flags)
     CHECK_EQ(rl_orbis_errno(), RL_ORBIS_ENOENT);
 }
 
+#ifndef _WIN32
+extern void rl_orbis_download_mount_configure(const char *, uint64_t) __attribute__((weak));
+
+TEST(orbis_mkdir_download_mount_creates_only_a_confined_child)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-download-mkdir-XXXXXX"));
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir.path), RL_SETTING_OK);
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    CHECK(rl_orbis_download_mount_configure != NULL);
+    char id[] = "TEST00001";
+    rl_orbis_download_mount_configure(id, 1);
+    id[4] = '9';
+    const char root[] = "/download0";
+    const char fresh[] = "/download0/child";
+    const char missing[] = "/download0/missing/child";
+    const char parent[] = "/download0/../escape";
+    const char linked[] = "/download0/link/escape";
+    const char file[] = "/download0/file/child";
+    CHECK(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE) == 0);
+    CHECK(rl_orbis_write(DATA, fresh, sizeof fresh));
+    CHECK_EQ(H2("sceKernelMkdir", DATA, 0777), 0);
+    rl_orbis_download_mount_configure("TEST00001", 1);
+    CHECK_EQ(H2("sceKernelMkdir", DATA, 0777), 0x80020011u);
+    char path[PATH_MAX];
+    CHECK(snprintf(path, sizeof path, "%s/ps5-TEST00001/download0/child", dir.path) < (int)sizeof path);
+    struct stat st;
+    CHECK_EQ(stat(path, &st), 0);
+    CHECK(S_ISDIR(st.st_mode));
+    CHECK(snprintf(path, sizeof path, "%s/ps5-TEST00001/download0/link", dir.path) < (int)sizeof path);
+    CHECK_EQ(symlink(dir.path, path), 0);
+    CHECK(snprintf(path, sizeof path, "%s/ps5-TEST00001/download0/file", dir.path) < (int)sizeof path);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fclose(f), 0);
+    CHECK(rl_orbis_write(DATA, root, sizeof root));
+    CHECK_EQ(H2("sceKernelMkdir", DATA, 0777), 0x80020011u);
+    CHECK(rl_orbis_write(DATA, missing, sizeof missing));
+    CHECK_EQ(H2("sceKernelMkdir", DATA, 0777), 0x80020002u);
+    CHECK(rl_orbis_write(DATA, file, sizeof file));
+    CHECK_EQ(H2("sceKernelMkdir", DATA, 0777), 0x80020014u);
+    CHECK(rl_orbis_write(DATA, parent, sizeof parent));
+    CHECK_EQ(H2("sceKernelMkdir", DATA, 0777), 0x8002000du);
+    CHECK(rl_orbis_write(DATA, linked, sizeof linked));
+    CHECK_EQ(H2("sceKernelMkdir", DATA, 0777), 0x8002000du);
+    CHECK(snprintf(path, sizeof path, "%s/escape", dir.path) < (int)sizeof path);
+    CHECK(stat(path, &st) != 0);
+    rl_orbis_download_mount_configure(NULL, 0);
+}
+
+static int unsupported_mkdir_report(void *arg)
+{
+    static const char path[] = "/download0/private-mkdir-fixture";
+    g_c = boot(NULL);
+    if (!g_c || !rl_orbis_write(DATA, path, sizeof path))
+        return 91;
+    rl_report_set_dir(arg);
+    H2("sceKernelMkdir", DATA, 0777);
+    return 92;
+}
+
+TEST(orbis_mkdir_reports_unmounted_path_arguments_privately)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-mkdir-report-XXXXXX"));
+    char out[4096], detail[8192] = {0};
+    CHECK_EQ(in_child(unsupported_mkdir_report, dir.path, out, sizeof out), 70);
+    CHECK(strstr(out, "sceKernelMkdir: no writable guest mount registered") != NULL);
+    CHECK(strstr(out, "/download0") == NULL);
+    CHECK(strstr(out, "argument ") == NULL);
+    CHECK(strstr(out, "2f646f776e6c6f6164302f70726976617465") == NULL);
+    private_gpu_report(dir.path, detail, sizeof detail);
+    CHECK(strstr(detail, "mount root: /download0") != NULL);
+    CHECK(strstr(detail, "bytes=2f646f776e6c6f6164302f70726976617465") != NULL);
+    CHECK(strstr(detail, "argument rsi=0x00000000000001ff") != NULL);
+}
+#endif
+
 TEST(orbis_sce_fs_mutations_leave_app0_unchanged)
 {
     T_SCOPED_DIR(dir);
