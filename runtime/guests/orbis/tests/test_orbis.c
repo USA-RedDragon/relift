@@ -985,8 +985,15 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                             green = 32 * (wrap == 2 ? y % 8 : y < 8 ? y : 15 - y);
                         }
                         unsigned blue = 34;
-                        if (volume)
-                            blue += filter == 1 ? (x >= 8 ? 128 : 0) : x < 4 ? 0 : x > 11 ? 128 : x * 16 - 56;
+                        if (volume) {
+                            unsigned z = rl_ld32(mem, DATA + 0x70);
+                            unsigned step = x < 4 ? 0 : x > 11 ? 128 : x * 16 - 56;
+                            if (z == 1)
+                                step = x < 4 ? 56 - x * 16 : x > 11 ? 312 - x * 16 : step;
+                            if (z == 2)
+                                step = 128 - step;
+                            blue += filter == 1 ? (x >= 8 ? 128 : 0) : step;
+                        }
                         expected = 0xFF000000u | (blue << 16) | (green << 8) | red;
                         unsigned bc = rl_ld32(mem, DATA + 0x6C);
                         if (bc)
@@ -3019,7 +3026,16 @@ TEST(orbis_gfx10_submit_graphics)
     memcpy(image + (tail - g_data), filtered, sizeof filtered);
     image[0x5C] = 4;
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-    filtered[18] = 18;
+    stages[1].spv = WrappedVolume;
+    stages[1].spv_bytes = sizeof WrappedVolume;
+    for (unsigned i = 0; i < 2; i++) {
+        filtered[18] = 18 | (i << 6);
+        image[0x70] = i + 1;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    }
+    image[0x70] = 0;
+    filtered[18] = 18 | (3 << 6);
     memcpy(image + (tail - g_data), filtered, sizeof filtered);
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CLAMP_Z"));
     filtered[13] |= 27 << 20;

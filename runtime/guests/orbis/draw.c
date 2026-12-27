@@ -550,7 +550,7 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
         VkFilter filter = programs->texture->linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
         VkSamplerCreateInfo sampler = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = filter, .minFilter = filter,
             .addressModeU = modes[programs->texture->clamp_x], .addressModeV = modes[programs->texture->clamp_y],
-            .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
+            .addressModeW = programs->texture->volume ? modes[programs->texture->clamp_z] : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
         VkFormat fmt = programs->texture->block_format ? (VkFormat)programs->texture->block_format : VK_FORMAT_R8G8B8A8_UNORM;
         if (!create_image(j, &programs->texture->image, 2, fmt,
                           programs->texture->volume ? programs->texture->depth : 0) ||
@@ -636,7 +636,8 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
             rl_orbis_pm4_fail(p, k, "unsupported 3D texture SW_MODE");
         if (max_mip || (t[4] & (1u << 13)))
             rl_orbis_pm4_fail(p, k, "unsupported 3D texture MAX_MIP or PITCH_MSB");
-        if (((t[8] >> 6) & 7) != 2)
+        texture->clamp_z = (t[8] >> 6) & 7;
+        if (texture->clamp_z > 2)
             rl_orbis_pm4_fail(p, k, "unsupported 3D sampler CLAMP_Z");
     }
     texture->depth = texture->volume ? 1 + (t[4] & 8191) : 1;
