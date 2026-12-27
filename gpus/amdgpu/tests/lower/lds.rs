@@ -3,6 +3,51 @@ use relift_gpu_amdgpu::lower::{ABI_BINDING, ABI_FAULT, MEMORY_BINDING, Options};
 use relift_gpu_spvi::{Memory, group::run_workgroup};
 
 #[test]
+fn scalar_traps_stop_the_wave_even_without_active_lanes() {
+    let o = Options::compute_wave(2, [32, 1, 1], 0, 0);
+    let fault = 0x10000 + 4 * u64::from(ABI_FAULT);
+    for (mask, id) in [(0, 0), (1, 0xff), (3, 0x1234)] {
+        let p = prog(&[
+            sop1(3, EXEC_LO, int(mask)),
+            sopp(18, id),
+            global(28, 0, 0, 0, 0, 0),
+        ]);
+        let mut done = run(&p, &o);
+        assert_eq!(done.mem.read(fault, 4), 64 | ((id as u64 & 255) << 8));
+        assert_eq!(done.mem.read(0x100000, 4), u64::from(u32::MAX));
+    }
+    let p = prog(&[
+        sopp(9, 1),
+        sopp(18, 3),
+        vop2(26, 1, int(2), 0),
+        global(28, 0, 1, 0, 0, 0),
+    ]);
+    let mut done = run(&p, &o);
+    assert_eq!(done.mem.read(fault, 4), 0);
+    assert_eq!(done.mem.read(0x100000, 4), 0);
+}
+#[test]
+fn two_trapping_waves_do_not_merge_ids() {
+    let o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    let p = prog(&[
+        vop1(2, 10, v(0)),
+        sopc(6, 10, int(0)),
+        sopp(5, 1),
+        sopp(18, 1),
+        sopp(18, 2),
+    ]);
+    let mut done = run(&p, &o);
+    let fault = done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4);
+    assert!(matches!(fault, 0x140 | 0x240), "{fault:#x}");
+    let p = prog(&[sopp(9, 1), sopp(18, 42), sopp(10, 0)]);
+    assert!(
+        lower_with(&p, &o)
+            .unwrap_err()
+            .to_string()
+            .contains("S_BARRIER")
+    );
+}
+#[test]
 fn lds_shares_values_between_two_guest_waves() {
     let p = prog(&[
         vop2(26, 1, int(2), 0),

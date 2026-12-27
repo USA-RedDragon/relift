@@ -499,6 +499,23 @@ impl Tx {
         }
     }
 
+    /// RDNA §§3.3 and 12 (SOPP): scalar even with EXEC zero; TrapID is
+    /// SIMM16[7:0]. Only the wave that first sets TRAP publishes its ID.
+    /// The host reads both after the whole dispatch has completed.
+    fn trap(&mut self, i: &Inst) -> Res<()> {
+        let index = self.cu(ABI_FAULT);
+        let p = self.ptr(index);
+        let bit = self.cu(fault::TRAP);
+        let old = self.atomic(op::ATOMIC_OR, p, bit);
+        let seen = self.op(op::BITWISE_AND, old, bit);
+        let winner = self.testk(op::I_EQUAL, seen, 0);
+        self.when(winner, |t| {
+            let id = t.cu((i.raw[0] & 255) << 8);
+            t.atomic(op::ATOMIC_OR, p, id);
+            Ok(())
+        })
+    }
+
     /// An atomic read-modify-write of `p` with `v` at device scope.
     pub(super) fn atomic(&mut self, o: u16, p: u32, v: u32) -> u32 {
         let scope = self.cu(1);
@@ -1131,7 +1148,7 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
             if is_branch(i.name()) {
                 todo.push(target(p, &starts, len, k)?);
             }
-            if !matches!(i.name(), "S_BRANCH" | "S_ENDPGM") {
+            if !matches!(i.name(), "S_BRANCH" | "S_ENDPGM" | "S_TRAP") {
                 todo.push(k + 1);
             }
             if i.name() == "S_CODE_END"
@@ -1278,6 +1295,10 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
             let name = i.name();
             end = match name {
                 "S_ENDPGM" => End::Stop,
+                "S_TRAP" if o.workgroup.is_some() => {
+                    t.trap(i)?;
+                    End::Stop
+                }
                 "S_CODE_END" => End::RanOff,
                 "S_BRANCH" => End::Jump(block_of(target(p, &starts, len, k)?)),
                 _ if is_branch(name) => {

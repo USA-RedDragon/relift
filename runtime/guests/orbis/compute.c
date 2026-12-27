@@ -7,6 +7,7 @@
 #include "compute.h"
 #include "vkdev.h"
 #include "vkg_types.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -293,11 +294,15 @@ bool rl_orbis_compute_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     bool ok = memory && p->read(k->base, memory, k->bytes) && execute(k, abi, memory) && p->write(k->base, memory, k->bytes);
     free(memory);
     uint32_t fault = abi[ABI_FAULT];
-    if (fault)
-        return rl_orbis_pm4_fail(p, packet, "compute dispatch fault %#x:%s%s%s%s%s%s%s", fault,
+    if (fault) {
+        char trap[48] = { 0 };
+        if (fault & 64)
+            snprintf(trap, sizeof trap, " a wave hit S_TRAP id %u;", (fault >> 8) & 255);
+        return rl_orbis_pm4_fail(p, packet, "compute dispatch fault %#x:%s%s%s%s%s%s%s%s", fault, trap,
                                  fault & 1 ? " misaligned memory access;" : "", fault & 2 ? " outside memory window;" : "",
                                  fault & 4 ? " unsupported buffer resource;" : "", fault & 8 ? " ran past shader end;" : "",
                                  fault & 16 ? " unsupported image, sampler or buffer format;" : "", fault & 32 ? " VGPR index out of range;" : "",
-                                 fault & ~63u ? " unknown fault bits;" : "");
+                                 fault & ~(fault & 64 ? 0xff7fu : 63u) ? " unknown fault bits;" : "");
+    }
     return ok;
 }

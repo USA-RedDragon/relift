@@ -298,4 +298,6 @@ pub mod fault {
     pub const IMAGE: u32 = 16;
     /// A relative move exceeded the architectural VGPR bank.
     pub const VGPR: u32 = 32;
+    /// One wave reached S_TRAP. Bits 8..15 give its ID, including zero.
+    pub const TRAP: u32 = 64;
 }
