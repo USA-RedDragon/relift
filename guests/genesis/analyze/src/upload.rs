@@ -12,7 +12,8 @@ use relift_discover::upload::{self, Bytes, Map, Upload};
 use relift_ir::interp::State;
 
 use crate::arch::M68k;
-use crate::engine::Engine;
+use crate::engine::{Access, Engine};
+use std::collections::BTreeSet;
 
 pub use relift_discover::upload::Run;
 
@@ -150,7 +151,17 @@ impl Map for Genesis<'_> {
 
 /// Runs every frame that writes the Z80 window, walking up to callers when
 /// a frame cannot run alone.
-pub(crate) fn recover(arch: &M68k, eng: &Engine<'_>) -> (Vec<Run>, Vec<Upload<Moment>>) {
+pub(crate) fn recover(
+    arch: &M68k,
+    eng: &Engine<'_>,
+    writes: &mut BTreeSet<Access>,
+) -> (Vec<Run>, Vec<Upload<Moment>>) {
     let rom = arch.bytes();
-    upload::recover(arch, eng, regs::DECLS.len(), &|| Genesis { rom, vdp: 0 })
+    upload::recover(
+        arch,
+        eng,
+        regs::DECLS.len(),
+        &|| Genesis { rom, vdp: 0 },
+        Some(writes),
+    )
 }

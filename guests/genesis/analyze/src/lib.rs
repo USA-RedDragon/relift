@@ -34,4 +34,4 @@ mod upload;
 use relift_discover::{engine, eval};
 
 pub use analysis::{Config, analyze, vector_name};
-pub use report::{Access, Code, Image, Moment, Open, Report, Run, Site, Stop};
+pub use report::{Access, Code, Image, Moment, Open, Report, Run, Site, Stop, WriteSpan};

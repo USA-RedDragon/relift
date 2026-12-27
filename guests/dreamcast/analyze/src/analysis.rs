@@ -118,9 +118,13 @@ pub fn analyze(rom: &[u8], config: Config) -> Report {
         let arch = Sh4::new(rom.clone(), images.clone());
         let eng = walk(&arch, &roots, config.steps, &mut risks);
         let mut grew = false;
-        let (runs, ups) = upload::recover(&arch, &eng, regs::file(Variant::Sh4).len(), &|| Dc {
-            rom: &rom,
-        });
+        let (runs, ups) = upload::recover(
+            &arch,
+            &eng,
+            regs::file(Variant::Sh4).len(),
+            &|| Dc { rom: &rom },
+            None,
+        );
         for (i, run) in runs.iter().enumerate() {
             let image = ups.iter().find(|u| u.run == i);
             copies.push(CopyRun {

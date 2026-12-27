@@ -15,7 +15,7 @@ use relift_ir::Flow;
 use relift_ir::interp::{self, Error, Fault, GuestMemory, Intrinsics, State};
 
 use crate::arch::{Arch, Kind};
-use crate::engine::{Engine, Fid};
+use crate::engine::{Access, Engine, Fid};
 
 const STEPS: u64 = 3_000_000;
 const CALLER_DEPTH: u32 = 4;
@@ -118,6 +118,7 @@ struct Machine<M: Map> {
     abort: Option<String>,
     pc: u32,
     zpcs: BTreeSet<u32>,
+    writes: Option<BTreeSet<Access>>,
 }
 
 impl<M: Map> Bytes for Machine<M> {
@@ -183,6 +184,20 @@ impl<M: Map> GuestMemory for Bus<'_, M> {
 
     fn write(&mut self, addr: u64, data: &[u8]) -> Result<(), Fault> {
         let mut m = self.0.borrow_mut();
+        let a = m.map.addr(addr as u32);
+        let pc = m.pc;
+        if m.writes.is_some()
+            && m.map.window(a).is_some()
+            && let Some(writes) = &mut m.writes
+        {
+            writes.insert(Access {
+                pc,
+                addr: a,
+                size: data.len() as u8,
+                write: true,
+                value: None,
+            });
+        }
         for (k, b) in data.iter().enumerate() {
             m.wbyte((addr as u32).wrapping_add(k as u32), *b);
         }
@@ -212,6 +227,7 @@ fn run_one<M: Map>(
     entry: u32,
     args: &[(u16, u32)],
     ram_zero: bool,
+    record: bool,
 ) -> (Machine<M>, String, u64) {
     let sent = map.sentinel();
     let cell = RefCell::new(Machine {
@@ -226,6 +242,7 @@ fn run_one<M: Map>(
         abort: None,
         pc: entry,
         zpcs: BTreeSet::new(),
+        writes: record.then(BTreeSet::new),
     });
     let mut st = State::new(nregs);
     for (k, v) in args {
@@ -311,12 +328,14 @@ fn image(z: &[Option<u8>]) -> (Vec<u8>, Vec<bool>) {
 /// Runs every frame that writes the window (the frames the engine
 /// recorded in [`Engine::writers`]), walking up to callers when a frame
 /// cannot run alone. `map` makes the map of each fresh run; `nregs` is
-/// the size of the CPU's register file.
+/// the size of the CPU's register file. `writes` collects the window store
+/// spans observed in accepted replays, not their speculative values.
 pub fn recover<M: Map>(
     arch: &dyn Arch,
     eng: &Engine<'_>,
     nregs: usize,
     map: &dyn Fn() -> M,
+    mut writes: Option<&mut BTreeSet<Access>>,
 ) -> (Vec<Run>, Vec<Upload<M::Moment>>) {
     let frames: BTreeSet<Fid> = eng.writers.values().flatten().copied().collect();
     let sites: BTreeSet<u32> = eng.writers.keys().copied().collect();
@@ -325,6 +344,11 @@ pub fn recover<M: Map>(
     let mut seen: BTreeSet<Fid> = BTreeSet::new();
     let mut work: Vec<(Fid, u32, Vec<u32>)> =
         frames.into_iter().map(|f| (f, 0, Vec::new())).collect();
+    let by_frame = |fid: Fid| {
+        let f = &eng.frames[fid];
+        (f.entry, &f.sig)
+    };
+    work.sort_unstable_by_key(|(fid, _, _)| std::cmp::Reverse(by_frame(*fid)));
     let mut done_images: BTreeMap<Vec<u8>, ()> = BTreeMap::new();
     let mut failed = Vec::new();
     while let Some((fid, depth, callers)) = work.pop() {
@@ -334,7 +358,15 @@ pub fn recover<M: Map>(
         let fr = &eng.frames[fid];
         let mut ok = false;
         for ram_zero in [false, true] {
-            let (m, why, steps) = run_one(arch, map(), nregs, fr.entry, &fr.sig, ram_zero);
+            let (m, why, steps) = run_one(
+                arch,
+                map(),
+                nregs,
+                fr.entry,
+                &fr.sig,
+                ram_zero,
+                writes.is_some(),
+            );
             if m.zw == 0 || !m.zpcs.is_subset(&sites) {
                 continue;
             }
@@ -356,6 +388,9 @@ pub fn recover<M: Map>(
                     rom_reads: ranges(&m.romreads),
                 });
                 continue;
+            }
+            if let (Some(dst), Some(src)) = (writes.as_deref_mut(), m.writes) {
+                dst.extend(src);
             }
             let idx = runs.len();
             runs.push(Run {
@@ -389,7 +424,9 @@ pub fn recover<M: Map>(
             break;
         }
         if !ok && depth < CALLER_DEPTH {
-            for (cf, site) in eng.callers_of(fid) {
+            let mut callers_of = eng.callers_of(fid);
+            callers_of.sort_unstable_by_key(|(cf, site)| (std::cmp::Reverse(by_frame(*cf)), *site));
+            for (cf, site) in callers_of {
                 let mut c = callers.clone();
                 c.push(site);
                 work.push((cf, depth + 1, c));

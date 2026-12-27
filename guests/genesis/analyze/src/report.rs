@@ -88,6 +88,70 @@ pub struct Image {
     pub self_modified: BTreeSet<u16>,
 }
 
+/// Consecutive stores observed during a concrete upload replay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct WriteSpan {
+    /// The instruction that wrote the bytes.
+    pub pc: u32,
+    /// Bytes per store.
+    pub width: u8,
+    /// First byte written.
+    pub start: u32,
+    /// One past the last byte written.
+    pub end: u32,
+}
+
+impl WriteSpan {
+    pub(crate) fn collect(writes: &BTreeSet<Access>) -> Vec<Self> {
+        let mut points: Vec<_> = writes.iter().map(|a| (a.pc, a.size, a.addr)).collect();
+        points.sort_unstable();
+        let mut spans: Vec<Self> = Vec::new();
+        for (pc, width, start) in points {
+            let end = start + u32::from(width);
+            if let Some(last) = spans.last_mut()
+                && (last.pc, last.width, last.end) == (pc, width, start)
+            {
+                last.end = end;
+            } else {
+                spans.push(Self {
+                    pc,
+                    width,
+                    start,
+                    end,
+                });
+            }
+        }
+        spans
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_adjacent_stores_with_one_writer_and_width_coalesce() {
+        let writes =
+            [(1, 0, 2), (1, 2, 2), (1, 6, 2), (1, 8, 1), (2, 9, 1)].map(|(pc, addr, size)| {
+                Access {
+                    pc,
+                    addr,
+                    size,
+                    write: true,
+                    value: None,
+                }
+            });
+        let spans = WriteSpan::collect(&writes.into_iter().collect());
+        assert_eq!(
+            spans
+                .iter()
+                .map(|s| (s.pc, s.width, s.start, s.end))
+                .collect::<Vec<_>>(),
+            vec![(1, 1, 8, 9), (1, 2, 0, 4), (1, 2, 6, 8), (2, 1, 9, 10)]
+        );
+    }
+}
+
 /// The discovery of one cartridge.
 #[derive(Clone, Debug, Default)]
 pub struct Report {
@@ -99,8 +163,11 @@ pub struct Report {
     pub runs: Vec<Run>,
     /// The images they made, distinct.
     pub images: Vec<Image>,
-    /// 68000 accesses at constant device addresses.
+    /// 68000 accesses at constant device addresses. Unknown-value window writes
+    /// covered by replay are recorded in `upload_writes` instead.
     pub accesses: BTreeSet<Access>,
+    /// Sorted runs of concrete upload writes, including those with known values.
+    pub upload_writes: Vec<WriteSpan>,
     /// Rounds of table bounding.
     pub rounds: u32,
 }

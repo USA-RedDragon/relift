@@ -294,6 +294,13 @@ fn plain_z80_upload_is_recovered_and_walked() {
     );
     z80_checks(&r, &Z80);
     assert_eq!(r.images[0].moment, Moment::ResetRelease);
+    let writes = r
+        .accesses
+        .iter()
+        .filter(|a| a.pc == RESET + 32 && a.write && a.addr == 0xA0_0000)
+        .collect::<Vec<_>>();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(writes[0].value, Some(0));
 }
 
 #[test]
@@ -322,6 +329,13 @@ fn compressed_z80_upload_is_recovered_by_running_the_decoder() {
     let run0 = &r.runs[0];
     assert_eq!(run0.entry, 0x1000);
     assert_eq!(run0.result, "returned");
+    let writes: std::collections::BTreeSet<_> = r
+        .upload_writes
+        .iter()
+        .filter(|a| a.pc == 0x100A)
+        .flat_map(|a| a.start..a.end)
+        .collect();
+    assert_eq!(writes, (0xA0_0000..0xA0_0000 + Z80.len() as u32).collect());
     z80_checks(&r, &Z80);
 }
 
@@ -503,6 +517,22 @@ fn a_z80_driver_that_patches_its_own_jump_is_walked_with_the_patch() {
     );
     c.raw(0x5000, &driver).raw(0x510D, &[0x76]);
     let r = run(&c);
+    let expanded: Vec<_> = r
+        .upload_writes
+        .iter()
+        .flat_map(|s| {
+            (s.start..s.end)
+                .step_by(usize::from(s.width))
+                .map(move |a| (s.pc, a, s.width))
+        })
+        .collect();
+    assert_eq!(
+        expanded,
+        (0..512)
+            .map(|i| (RESET + 16, 0xA0_0000 + i, 1))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(r.upload_writes.len(), 1);
     let img = r
         .images
         .iter()

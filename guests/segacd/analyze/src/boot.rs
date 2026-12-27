@@ -188,11 +188,11 @@ pub(crate) fn recover(
             vdp: 0,
         }
     };
-    let (runs, ups) = upload::recover(arch, eng, regs::DECLS.len(), &mk(None));
+    let (runs, ups) = upload::recover(arch, eng, regs::DECLS.len(), &mk(None), None);
     if !ups.is_empty() {
         return (runs, ups, false);
     }
-    let (mut more, ups) = upload::recover(arch, eng, regs::DECLS.len(), &mk(Some(0)));
+    let (mut more, ups) = upload::recover(arch, eng, regs::DECLS.len(), &mk(Some(0)), None);
     let mut all = runs;
     let base = all.len();
     all.append(&mut more);

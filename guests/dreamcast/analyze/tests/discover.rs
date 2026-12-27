@@ -33,6 +33,12 @@ fn the_copied_code_is_found_by_running_the_copy() {
     let r = run(0x71, true);
     let text = r.text();
     let code = ram_code(0x71, true);
+    for pair in r.copies.windows(2) {
+        let [a, b] = pair else { unreachable!() };
+        if a.round == b.round && a.run.entry == b.run.entry {
+            assert!(a.run.args <= b.run.args);
+        }
+    }
     let (lo, hi) = r.copied.unwrap_or_else(|| panic!("no copy: {text}"));
     assert_eq!(lo, 0x0C00_00B0, "{text}");
     assert!(hi >= 0x0C00_1000 + code.finish().len() as u32 - 4, "{text}");

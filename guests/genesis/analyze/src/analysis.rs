@@ -204,13 +204,20 @@ pub fn analyze(rom: &[u8], config: Config) -> Report {
     if !config.z80 {
         return rep;
     }
-    let (runs, ups) = upload::recover(&arch, &eng);
+    let mut observed = BTreeSet::new();
+    let (runs, ups) = upload::recover(&arch, &eng, &mut observed);
+    rep.accesses.retain(|a| !observed.contains(a));
+    rep.upload_writes = crate::WriteSpan::collect(&observed);
+    drop(observed);
     rep.runs = runs;
-    let mailbox: HashSet<u16> = eng
+    let mailbox: HashSet<u16> = rep
         .accesses
         .iter()
         .filter(|a| a.write && (0xA0_0000..0xA0_4000).contains(&a.addr))
-        .flat_map(|a| (0..u32::from(a.size)).map(move |k| ((a.addr + k) & 0x1FFF) as u16))
+        .flat_map(|a| a.addr..a.addr + u32::from(a.size))
+        .chain(rep.upload_writes.iter().flat_map(|s| s.start..s.end))
+        .filter(|a| (0xA0_0000..0xA0_4000).contains(a))
+        .map(|a| (a & 0x1FFF) as u16)
         .collect();
     for up in ups {
         let written = up.mask.iter().filter(|b| **b).count();
