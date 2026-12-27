@@ -579,6 +579,24 @@ fn a_graphics_call_binds_its_header_and_program() {
     };
     let narrow = fp16(&[0x5e080300, 0x5e0a0702]);
     let wide = fp16(&[0xd52f0004, 0x02020300, 0xd52f0005, 0x02020702]);
+    let mut snorm = fp16(&[0xd7680004, 0x02020300, 0xd7680005, 0x02020702]);
+    snorm[332] = 6;
+    snorm[357] &= 0x7f;
+    assert!(emit(snorm.clone()).contains(".requirements = 192 "));
+    for (at, mask) in [
+        (286, 1),
+        (286, 128),
+        (357, 128),
+        (533, 128),
+        (539, 32),
+        (552, 4),
+        (553, 4),
+        (549, 4),
+    ] {
+        let mut bad = snorm.clone();
+        bad[at] ^= mask;
+        assert!(emit(bad).contains(".graphics_count = 0"), "SNORM byte {at}");
+    }
     let translated = emit(narrow.clone());
     assert!(translated.contains(".requirements = 192 "));
     let module = |c: String| {

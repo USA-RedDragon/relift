@@ -386,9 +386,51 @@ impl Tx {
         self.op(op::BITWISE_OR, sign, result)
     }
 
-    /// RDNA 2 section 12.12, opcodes 873-875. Saturate each component
-    /// separately before assembling the low and high halves. Negative
-    /// values, both NaN signs and all subnormals map to zero for UNORM.
+    /// RDNA 2 section 12.12, opcodes 872-875. Native wave64 sweeps on
+    /// gfx1036 and gfx1150 (not PS5 gfx1013), MODE c0, IEEE off, agreed
+    /// for every binary32 input in either half: NaNs map to zero, clamp
+    /// before scaling, then round the exact product once to nearest even.
+    /// An f32 multiply would round 0x38400180 * 32767 to a false tie.
+    fn norm16(&mut self, a: u32, signed: bool) -> u32 {
+        let mag = if signed {
+            self.opk(op::BITWISE_AND, a, 0x7fff_ffff)
+        } else {
+            a
+        };
+        let invalid = self.testk(op::U_GREATER_THAN, mag, 0x7f80_0000);
+        let mag = self.selk_keep(invalid, 0, mag);
+        let one = self.cu(1f32.to_bits());
+        let mag = self.ext(self.u32t, glsl::U_MIN, &[mag, one]);
+        let frac = self.opk(op::BITWISE_AND, mag, 0x7f_ffff);
+        let mant = self.opk(op::BITWISE_OR, frac, 0x80_0000);
+        let mant = self.zext(mant);
+        let product = self.opk64(op::I_MUL, mant, if signed { 32767 } else { 65535 });
+        let exp = self.opk(op::SHIFT_RIGHT_LOGICAL, mag, 23);
+        let bias = self.cu(150);
+        let shift = self.op(op::I_SUB, bias, exp);
+        let limit = self.cu(41);
+        let shift = self.ext(self.u32t, glsl::U_MIN, &[shift, limit]);
+        let shift = self.zext(shift);
+        let truncated = self.op64(op::SHIFT_RIGHT_LOGICAL, product, shift);
+        let odd = self.opk64(op::BITWISE_AND, truncated, 1);
+        let half_bit = self.opk64(op::I_SUB, shift, 1);
+        let one = self.cu64(1);
+        let half = self.op64(op::SHIFT_LEFT_LOGICAL, one, half_bit);
+        let below = self.opk64(op::I_SUB, half, 1);
+        let bias = self.op64(op::I_ADD, below, odd);
+        let biased = self.op64(op::I_ADD, product, bias);
+        let rounded = self.op64(op::SHIFT_RIGHT_LOGICAL, biased, shift);
+        let value = self.lo(rounded);
+        if !signed {
+            return value;
+        }
+        let zero = self.cu(0);
+        let neg = self.op(op::I_SUB, zero, value);
+        let negative = self.testk(op::U_GREATER_THAN, a, 0x7fff_ffff);
+        let result = self.sel(negative, neg, value);
+        self.opk(op::BITWISE_AND, result, 65535)
+    }
+
     fn packed_channel(&mut self, name: &str, a: u32) -> u32 {
         match name {
             "V_CVT_PK_U16_U32" => {
@@ -403,16 +445,7 @@ impl Tx {
                 let bits = self.u(x);
                 self.opk(op::BITWISE_AND, bits, 65535)
             }
-            _ => {
-                let invalid = self.testk(op::U_GREATER_THAN, a, 0x7f80_0000);
-                let x = self.selk_keep(invalid, 0, a);
-                let one = self.cu(1f32.to_bits());
-                let x = self.ext(self.u32t, glsl::U_MIN, &[x, one]);
-                let scale = self.cu(65535f32.to_bits());
-                let x = self.farith(op::F_MUL, x, scale);
-                let rounded = self.fext(glsl::ROUND_EVEN, x);
-                self.f2i(rounded, false)
-            }
+            _ => self.norm16(a, name == "V_CVT_PKNORM_I16_F32"),
         }
     }
 
@@ -437,7 +470,10 @@ impl Tx {
             "V_FFBH_U32" => self.clz(a),
             "V_FFBL_B32" => self.lsb(a),
             "V_FFBH_I32" => self.cls(a),
-            "V_CVT_PK_U16_U32" | "V_CVT_PK_I16_I32" | "V_CVT_PKNORM_U16_F32" => {
+            "V_CVT_PK_U16_U32"
+            | "V_CVT_PK_I16_I32"
+            | "V_CVT_PKNORM_I16_F32"
+            | "V_CVT_PKNORM_U16_F32" => {
                 if self.stage != super::Stage::Pixel
                     || self.kat
                     || i.words() != 2

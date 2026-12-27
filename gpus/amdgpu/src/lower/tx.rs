@@ -1332,6 +1332,43 @@ pub(super) fn lower_point(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     translate(p, o, true)
 }
 
+/// Mesa d31140da ac_nir_lower_ps_late.c packs signed pairs for compressed
+/// GFX10 exports. ac_shader_util.c selects this format for matching SNORM16
+/// targets without blending. Require both pairs from PKNORM: raw -32768
+/// has no distinct normalized float representation in the attachment.
+fn validate_snorm(p: &[Inst], o: &Options) -> Res<()> {
+    let fail = || {
+        LowerError::Unsupported(
+            "V_CVT_PKNORM_I16_F32: SNORM16 requires two packed pairs, PS5 pixel MODE c0 IEEE off"
+                .into(),
+        )
+    };
+    let [prefix @ .., rg, ba, exp, end] = p else {
+        return Err(fail());
+    };
+    if o.stage != Stage::Pixel
+        || o.known_answer
+        || o.color_format != 6
+        || o.float_mode != 0xc0
+        || o.ieee
+        || p.iter().any(|i| i.isa != crate::Isa::Ps5)
+        || prefix
+            .iter()
+            .any(|i| !matches!(i.name(), "S_MOV_B32" | "V_INTERP_MOV_F32" | "V_MOV_B32"))
+        || rg.name() != "V_CVT_PKNORM_I16_F32"
+        || ba.name() != rg.name()
+        || rg.raw[0] & 255 == ba.raw[0] & 255
+        || exp.name() != "EXP"
+        || exp.raw[0] != 0xf8001c0f
+        || exp.raw[1] & 255 != rg.raw[0] & 255
+        || (exp.raw[1] >> 8) & 255 != ba.raw[0] & 255
+        || end.name() != "S_ENDPGM"
+    {
+        return Err(fail());
+    }
+    Ok(())
+}
+
 fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     let form = |why: &str| Err(LowerError::Unsupported(why.to_string()));
     if o.workgroup.is_some() && (o.known_answer || o.stage != Stage::Compute) {
@@ -1344,6 +1381,9 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
             || p.iter().any(|i| i.isa != crate::Isa::Ps5))
     {
         return form("flat PARAM0 requires PS5 pixel stage without barycentric inputs");
+    }
+    if o.color_format == 6 || p.iter().any(|i| i.name() == "V_CVT_PKNORM_I16_F32") {
+        validate_snorm(p, o)?;
     }
     let (starts, len) = layout(p);
     let mut live = vec![o.workgroup.is_none(); p.len()];
@@ -1683,6 +1723,7 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
                         | "V_CVT_PKRTZ_F16_F32"
                         | "V_CVT_PK_U16_U32"
                         | "V_CVT_PK_I16_I32"
+                        | "V_CVT_PKNORM_I16_F32"
                         | "V_CVT_PKNORM_U16_F32"
                         | "V_AND_B32"
                         | "V_XOR_B32"
@@ -1698,7 +1739,10 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     }
     let float_ops = reachable().any(|i| {
         !(o.flat_param0 && i.name() == "V_INTERP_MOV_F32")
-            && !matches!(i.name(), "V_CVT_PKRTZ_F16_F32" | "V_CVT_PKNORM_U16_F32")
+            && !matches!(
+                i.name(),
+                "V_CVT_PKRTZ_F16_F32" | "V_CVT_PKNORM_I16_F32" | "V_CVT_PKNORM_U16_F32"
+            )
             && (i.name().contains("_F32")
                 || i.op().operands.iter().any(|arg| arg.format == "NUM_F32"))
     });

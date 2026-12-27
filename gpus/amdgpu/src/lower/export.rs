@@ -1,7 +1,7 @@
 //! Exports (ISA chapter 11) and parameter interpolation (§10.4.2).
 //!
 //! EXP: targets MRT0-7 (0-7), Z (8), NULL (9), POS0-3 (12-15) and
-//! PARAM0-31 (32-63). COMPR is limited to FP16, UINT16, SINT16 and UNORM16 MRTs in the pixel
+//! PARAM0-31 (32-63). COMPR is limited to FP16, UINT16, SINT16, SNORM16 and UNORM16 MRTs in the pixel
 //! graphics form (RDNA 1 and 2, section 11.1). The lanes EXEC
 //! holds export the components EN enables; VM makes EXEC the pixel valid
 //! mask, and DONE marks the last colour or position export. In the
@@ -148,7 +148,7 @@ impl Tx {
         if compressed
             && (self.kat
                 || self.stage != Stage::Pixel
-                || !matches!(format, 4 | 5 | 7 | 8)
+                || !matches!(format, 4..=8)
                 || !matches!(en, 3 | 12 | 15))
         {
             return unsupported(
@@ -156,7 +156,7 @@ impl Tx {
                 "COMPR requires a supported 16-bit MRT format and paired channels",
             );
         }
-        if !compressed && matches!(format, 5 | 7 | 8) {
+        if !compressed && matches!(format, 5..=8) {
             return unsupported(i, "packed MRT format requires COMPR");
         }
         let done = self.xfield(i, "DONE")? != 0;
@@ -179,10 +179,19 @@ impl Tx {
                             let pair = t.vreg(src[(c / 2) as usize], lane);
                             match format {
                                 4 => t.half_channel(pair, c),
-                                8 => {
+                                6 | 8 => {
                                     let left =
                                         t.opk(op::SHIFT_LEFT_LOGICAL, pair, 16 * (1 - (c & 1)));
-                                    t.opk(op::SHIFT_RIGHT_ARITHMETIC, left, 16)
+                                    let signed = t.opk(op::SHIFT_RIGHT_ARITHMETIC, left, 16);
+                                    if format == 6 {
+                                        let f = t.m.t_f32();
+                                        let x = t.m.emit(op::CONVERT_S_TO_F, f, &[signed]);
+                                        let scale = t.m.c_f32(32767f32.to_bits());
+                                        let fraction = t.m.emit(op::F_DIV, f, &[x, scale]);
+                                        t.u(fraction)
+                                    } else {
+                                        signed
+                                    }
                                 }
                                 _ => {
                                     let bits = t.opk(op::SHIFT_RIGHT_LOGICAL, pair, 16 * (c & 1));

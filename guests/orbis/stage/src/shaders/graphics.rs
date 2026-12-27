@@ -84,10 +84,10 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String>
         2 | 0x74 => 3,
         3 if ar_xy => 3,
         3 => 9,
-        4 | 5 | 7..=9 | 0x4444 => 15,
+        4..=9 | 0x4444 => 15,
         _ => return Err("SPI_SHADER_COL_FORMAT".into()),
     };
-    let packed = matches!(colour, 4 | 5 | 7 | 8 | 0x74 | 0x4444);
+    let packed = matches!(colour, 4..=8 | 0x74 | 0x4444);
     let (flags, defined) = defined_moves(moves, users, colour)?;
     for (index, export) in exports.iter().enumerate() {
         if export.name() != "EXP"
@@ -175,6 +175,7 @@ fn defined_moves(moves: &[Inst], users: u32, colour: u32) -> Result<(u32, [bool;
             (colour, i.name(), i.raw[0] & !255),
             (4, "V_CVT_PKRTZ_F16_F32", 0xd52f_0000)
                 | (5, "V_CVT_PKNORM_U16_F32", 0xd769_0000)
+                | (6, "V_CVT_PKNORM_I16_F32", 0xd768_0000)
                 | (7 | 0x74, "V_CVT_PK_U16_U32", 0xd76a_0000)
                 | (8, "V_CVT_PK_I16_I32", 0xd76b_0000)
         ) {
@@ -352,6 +353,9 @@ impl Catalog {
             64
         };
         let mode = sh.get(&10).ok_or("SPI_SHADER_PGM_RSRC1_PS")? & 0x8ff000;
+        if colour == 6 && wave != 64 {
+            return Err("SNORM16 requires wave64".into());
+        }
         let flat = program.iter().any(|i| i.name() == "V_INTERP_MOV_F32");
         let persp = program
             .iter()
