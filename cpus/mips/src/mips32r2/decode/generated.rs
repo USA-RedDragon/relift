@@ -61,6 +61,30 @@ pub enum Encoding {
     Bne,
     /// `SYSCALL`.
     Syscall,
+    /// `TGE`.
+    Tge,
+    /// `TGEU`.
+    Tgeu,
+    /// `TLT`.
+    Tlt,
+    /// `TLTU`.
+    Tltu,
+    /// `TEQ`.
+    Teq,
+    /// `TNE`.
+    Tne,
+    /// `TEQI`.
+    Teqi,
+    /// `TNEI`.
+    Tnei,
+    /// `TGEI`.
+    Tgei,
+    /// `TGEIU`.
+    Tgeiu,
+    /// `TLTI`.
+    Tlti,
+    /// `TLTIU`.
+    Tltiu,
     /// `LB`.
     Lb,
     /// `LBU`.
@@ -91,7 +115,8 @@ pub enum Encoding {
 pub(crate) const NAMES: &[&str] = &[
     "EXT", "INS", "WSBH", "SEB", "SEH", "ROTR", "ROTRV", "ADDIU", "LUI", "SLL", "SLLV", "SRA",
     "SRAV", "SRL", "SRLV", "MOVN", "MOVZ", "MFHI", "MFLO", "MTHI", "MTLO", "MULT", "MULTU", "DIV",
-    "DIVU", "BNE", "SYSCALL", "LB", "LBU", "LH", "LHU", "LW", "SB", "SH", "SW", "LWL", "LWR",
+    "DIVU", "BNE", "SYSCALL", "TGE", "TGEU", "TLT", "TLTU", "TEQ", "TNE", "TEQI", "TNEI", "TGEI",
+    "TGEIU", "TLTI", "TLTIU", "LB", "LBU", "LH", "LHU", "LW", "SB", "SH", "SW", "LWL", "LWR",
     "SWL", "SWR",
 ];
 
@@ -125,6 +150,18 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
     (Encoding::Divu, 0xfc00ffff, 0x0000001b, "base"),
     (Encoding::Bne, 0xfc000000, 0x14000000, "base"),
     (Encoding::Syscall, 0xfc00003f, 0x0000000c, "base"),
+    (Encoding::Tge, 0xfc00003f, 0x00000030, "base"),
+    (Encoding::Tgeu, 0xfc00003f, 0x00000031, "base"),
+    (Encoding::Tlt, 0xfc00003f, 0x00000032, "base"),
+    (Encoding::Tltu, 0xfc00003f, 0x00000033, "base"),
+    (Encoding::Teq, 0xfc00003f, 0x00000034, "base"),
+    (Encoding::Tne, 0xfc00003f, 0x00000036, "base"),
+    (Encoding::Teqi, 0xfc1f0000, 0x040c0000, "base"),
+    (Encoding::Tnei, 0xfc1f0000, 0x040e0000, "base"),
+    (Encoding::Tgei, 0xfc1f0000, 0x04080000, "base"),
+    (Encoding::Tgeiu, 0xfc1f0000, 0x04090000, "base"),
+    (Encoding::Tlti, 0xfc1f0000, 0x040a0000, "base"),
+    (Encoding::Tltiu, 0xfc1f0000, 0x040b0000, "base"),
     (Encoding::Lb, 0xfc000000, 0x80000000, "base"),
     (Encoding::Lbu, 0xfc000000, 0x90000000, "base"),
     (Encoding::Lh, 0xfc000000, 0x84000000, "base"),

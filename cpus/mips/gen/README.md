@@ -41,6 +41,11 @@ The divide overlay keeps round-toward-zero quotient and remainder, truncates
 both to 32 bits as the pinned clauses do, and replaces only the undefined
 zero-divisor path with a profile stop rather than inventing register values.
 
+The conditional register and immediate traps use the pinned `TRAPREG` and
+`TRAPIMM` clauses, including sign extension before unsigned comparisons.
+A taken trap enters the shared exception guard; Linux signal delivery is
+not yet implemented for MIPS32r2. BREAK is not selected.
+
 An overlay names its profile with a `$relift profile NAME` line (`vr4300`
 without one). `src/profile.rs` gives each profile its mnemonic table, its
 template classes, the register file the cut checks register names against

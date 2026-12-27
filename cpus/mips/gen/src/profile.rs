@@ -100,6 +100,16 @@ pub static MIPS32R2: Profile = Profile {
         ("SYSCALL", &["SYSCALL"], "base"),
         ("MOVN", &["MOVN"], "base"),
         ("MOVZ", &["MOVZ"], "base"),
+        (
+            "TRAPREG",
+            &["TGE", "TGEU", "TLT", "TLTU", "TEQ", "TNE"],
+            "base",
+        ),
+        (
+            "TRAPIMM",
+            &["TEQI", "TNEI", "TGEI", "TGEIU", "TLTI", "TLTIU"],
+            "base",
+        ),
         ("Load", &["LB", "LBU", "LH", "LHU", "LW"], "base"),
         ("Store", &["SB", "SH", "SW"], "base"),
         ("LWL", &["LWL"], "base"),

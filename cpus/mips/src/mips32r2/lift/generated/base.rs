@@ -536,6 +536,196 @@ fn syscall(_: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     Ok(())
 }
 
+/// `Tge`.
+///
+/// Cut: SignalException, rGPR.
+fn tge(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let v4 = st.gpr(b, (s1) as u8);
+    let v5 = st.gpr(b, (s2) as u8);
+    let v6 = b.sext(v4, Width::W128);
+    let v7 = b.sext(v5, Width::W128);
+    let v8 = b.cmp(CmpOp::Sle, v7, v6);
+    st.exception(b, Exc::Tr, None, Some(v8));
+    Ok(())
+}
+
+/// `Tgeu`.
+///
+/// Cut: SignalException, rGPR.
+fn tgeu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let v4 = st.gpr(b, (s1) as u8);
+    let v5 = st.gpr(b, (s2) as u8);
+    let v6 = b.zext(v4, Width::W128);
+    let v7 = b.zext(v5, Width::W128);
+    let v8 = b.cmp(CmpOp::Sle, v7, v6);
+    st.exception(b, Exc::Tr, None, Some(v8));
+    Ok(())
+}
+
+/// `Tlt`.
+///
+/// Cut: SignalException, rGPR.
+fn tlt(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let v4 = st.gpr(b, (s1) as u8);
+    let v5 = st.gpr(b, (s2) as u8);
+    let v6 = b.sext(v4, Width::W128);
+    let v7 = b.sext(v5, Width::W128);
+    let v8 = b.cmp(CmpOp::Slt, v6, v7);
+    st.exception(b, Exc::Tr, None, Some(v8));
+    Ok(())
+}
+
+/// `Tltu`.
+///
+/// Cut: SignalException, rGPR.
+fn tltu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let v4 = st.gpr(b, (s1) as u8);
+    let v5 = st.gpr(b, (s2) as u8);
+    let v6 = b.zext(v4, Width::W128);
+    let v7 = b.zext(v5, Width::W128);
+    let v8 = b.cmp(CmpOp::Slt, v6, v7);
+    st.exception(b, Exc::Tr, None, Some(v8));
+    Ok(())
+}
+
+/// `Teq`.
+///
+/// Cut: SignalException, rGPR.
+fn teq(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let v4 = st.gpr(b, (s1) as u8);
+    let v5 = st.gpr(b, (s2) as u8);
+    let v6 = b.cmp(CmpOp::Eq, v4, v5);
+    st.exception(b, Exc::Tr, None, Some(v6));
+    Ok(())
+}
+
+/// `Tne`.
+///
+/// Cut: SignalException, rGPR.
+fn tne(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let v4 = st.gpr(b, (s1) as u8);
+    let v5 = st.gpr(b, (s2) as u8);
+    let v6 = b.cmp(CmpOp::Ne, v4, v5);
+    st.exception(b, Exc::Tr, None, Some(v6));
+    Ok(())
+}
+
+/// `Teqi`.
+///
+/// Cut: SignalException, rGPR.
+fn teqi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = w & 0xffff;
+    let v3 = st.gpr(b, (s1) as u8);
+    let s4: u128 = rt::sext(s2, 16, 64);
+    let v5 = b.konst(Width::new(64), s4);
+    let v6 = b.cmp(CmpOp::Eq, v3, v5);
+    st.exception(b, Exc::Tr, None, Some(v6));
+    Ok(())
+}
+
+/// `Tnei`.
+///
+/// Cut: SignalException, rGPR.
+fn tnei(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = w & 0xffff;
+    let v3 = st.gpr(b, (s1) as u8);
+    let s4: u128 = rt::sext(s2, 16, 64);
+    let v5 = b.konst(Width::new(64), s4);
+    let v6 = b.cmp(CmpOp::Ne, v3, v5);
+    st.exception(b, Exc::Tr, None, Some(v6));
+    Ok(())
+}
+
+/// `Tgei`.
+///
+/// Cut: SignalException, rGPR.
+fn tgei(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = w & 0xffff;
+    let v3 = st.gpr(b, (s1) as u8);
+    let s4: u128 = rt::sext(s2, 16, 64);
+    let v5 = b.sext(v3, Width::W128);
+    let s6: i128 = rt::sint(s4, 64);
+    let v7 = b.konst(Width::new(128), (s6) as u128);
+    let v8 = b.cmp(CmpOp::Sle, v7, v5);
+    st.exception(b, Exc::Tr, None, Some(v8));
+    Ok(())
+}
+
+/// `Tgeiu`.
+///
+/// Cut: SignalException, rGPR.
+fn tgeiu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = w & 0xffff;
+    let v3 = st.gpr(b, (s1) as u8);
+    let s4: u128 = rt::sext(s2, 16, 64);
+    let v5 = b.zext(v3, Width::W128);
+    let s6: i128 = s4 as i128;
+    let v7 = b.konst(Width::new(128), (s6) as u128);
+    let v8 = b.cmp(CmpOp::Sle, v7, v5);
+    st.exception(b, Exc::Tr, None, Some(v8));
+    Ok(())
+}
+
+/// `Tlti`.
+///
+/// Cut: SignalException, rGPR.
+fn tlti(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = w & 0xffff;
+    let v3 = st.gpr(b, (s1) as u8);
+    let s4: u128 = rt::sext(s2, 16, 64);
+    let v5 = b.sext(v3, Width::W128);
+    let s6: i128 = rt::sint(s4, 64);
+    let v7 = b.konst(Width::new(128), (s6) as u128);
+    let v8 = b.cmp(CmpOp::Slt, v5, v7);
+    st.exception(b, Exc::Tr, None, Some(v8));
+    Ok(())
+}
+
+/// `Tltiu`.
+///
+/// Cut: SignalException, rGPR.
+fn tltiu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = w & 0xffff;
+    let v3 = st.gpr(b, (s1) as u8);
+    let s4: u128 = rt::sext(s2, 16, 64);
+    let v5 = b.zext(v3, Width::W128);
+    let s6: i128 = s4 as i128;
+    let v7 = b.konst(Width::new(128), (s6) as u128);
+    let v8 = b.cmp(CmpOp::Slt, v5, v7);
+    st.exception(b, Exc::Tr, None, Some(v8));
+    Ok(())
+}
+
 /// `Lb`.
 ///
 /// Cut: MEMr_wrapper, TLBTranslate, rGPR, wGPR.
@@ -929,6 +1119,18 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         Encoding::Divu => divu,
         Encoding::Bne => bne,
         Encoding::Syscall => syscall,
+        Encoding::Tge => tge,
+        Encoding::Tgeu => tgeu,
+        Encoding::Tlt => tlt,
+        Encoding::Tltu => tltu,
+        Encoding::Teq => teq,
+        Encoding::Tne => tne,
+        Encoding::Teqi => teqi,
+        Encoding::Tnei => tnei,
+        Encoding::Tgei => tgei,
+        Encoding::Tgeiu => tgeiu,
+        Encoding::Tlti => tlti,
+        Encoding::Tltiu => tltiu,
         Encoding::Lb => lb,
         Encoding::Lbu => lbu,
         Encoding::Lh => lh,
