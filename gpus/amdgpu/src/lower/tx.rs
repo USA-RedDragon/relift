@@ -70,6 +70,7 @@ pub(super) struct Tx {
     pub boolt: u32,
     /// The known-answer form, else the graphics form.
     pub kat: bool,
+    pub live_view: bool,
     pub stage: Stage,
     pub color_format: u32,
     /// The known-answer buffer, or the graphics form's ABI buffer.
@@ -177,6 +178,7 @@ impl Tx {
             u64t,
             boolt,
             kat: o.known_answer,
+            live_view: false,
             stage: o.stage,
             color_format: o.color_format,
             buf,
@@ -897,13 +899,44 @@ impl Tx {
             let l = self.cu64(u64::from(KAT_MEMORY_BYTES));
             return (b, l);
         }
-        let lo = self.load_word(ABI_MEMORY_BASE);
-        let hi = self.load_word(ABI_MEMORY_BASE + 1);
+        let word = if self.live_view { 36 } else { ABI_MEMORY_BASE };
+        let lo = self.load_word(word);
+        let hi = self.load_word(word + 1);
         let base = self.pair(lo, hi);
         let n = self.m.emit(op::ARRAY_LENGTH, self.u32t, &[self.mem, 0]);
         let n = self.zext(n);
         let len = self.opk64(op::SHIFT_LEFT_LOGICAL, n, 2);
         (base, len)
+    }
+
+    fn record_miss(&mut self, miss: u32, addr: u32, size: u32) {
+        let _ = self.when(miss, |t| {
+            let index = t.cu(38);
+            let p = t.ptr(index);
+            let one = t.cu(1);
+            let z = t.cu(0);
+            let old =
+                t.m.emit(op::ATOMIC_COMPARE_EXCHANGE, t.u32t, &[p, one, z, z, one, z]);
+            let won = t.testk(op::I_EQUAL, old, 0);
+            t.when(won, |t| {
+                let lo = t.lo(addr);
+                let hi = t.hi(addr);
+                let len = t.lo(size);
+                t.store_word(39, lo);
+                t.store_word(40, hi);
+                t.store_word(41, len);
+                Ok(())
+            })
+        });
+    }
+
+    pub(super) fn live_address(&mut self, addr: u32, valid: u32) -> u32 {
+        let wrapped = self.testk64(op::U_GREATER_THAN_EQUAL, addr, 1 << 48);
+        let wrap = self.and_b(valid, wrapped);
+        let bit = self.selk(wrap, fault::WRAP, 0);
+        self.fault(bit);
+        let clean = self.not_b(wrapped);
+        self.and_b(valid, clean)
     }
 
     /// Whether `size` bytes (a `u64` value) at the `u64` address `addr`
@@ -923,6 +956,22 @@ impl Tx {
         let under = self.test(op::U_LESS_THAN_EQUAL, rel, room);
         let inside = self.and_b(above, fits);
         let inside = self.and_b(inside, under);
+        let valid = if self.live_view {
+            let max = self.cu64(1 << 48);
+            let room = self.op64(op::I_SUB, max, size);
+            let overflow = self.test(op::U_GREATER_THAN, addr, room);
+            let wrap = self.and_b(valid, overflow);
+            let bit = self.selk(wrap, fault::WRAP, 0);
+            self.fault(bit);
+            let clean = self.not_b(overflow);
+            let valid = self.and_b(valid, clean);
+            let outside = self.not_b(inside);
+            let miss = self.and_b(valid, outside);
+            self.record_miss(miss, addr, size);
+            valid
+        } else {
+            valid
+        };
         let mis = self.selk(aligned, 0, fault::MISALIGNED);
         let out = self.selk(inside, 0, fault::OUTSIDE);
         let bits = self.op(op::BITWISE_OR, mis, out);
@@ -1466,11 +1515,11 @@ fn static_barriers(p: &[Inst], live: &[bool], pred: &[Vec<usize>]) -> Res<u32> {
 }
 
 pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
-    translate(p, o, false, false)
+    translate(p, o, Variant::Default)
 }
 
 pub(super) fn lower_point(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
-    translate(p, o, true, false)
+    translate(p, o, Variant::Point)
 }
 
 /// Mesa d31140da ac_nir_lower_ps_late.c packs signed pairs for compressed
@@ -1563,9 +1612,62 @@ pub(super) fn lower_discard(p: &[Inst], dx10: bool) -> Res<Vec<u32>> {
 }
 
 pub(super) fn lower_join(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
-    translate(p, o, false, true)
+    translate(p, o, Variant::Joined)
 }
-fn translate(p: &[Inst], o: &Options, point: bool, joined: bool) -> Res<Vec<u32>> {
+
+/// Checked PS5 compute with one affine guest allocation at binding 1.
+/// Dispatch exactly one group with shaderInt64 and [`super::ABI_LIVE_WORDS`]
+/// at binding 0; discard all output on fault, after the completion barrier.
+pub fn lower_ps5_live_v1(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+    let n = o
+        .workgroup
+        .and_then(|g| g.threads.into_iter().try_fold(1u32, u32::checked_mul));
+    if !matches!(n, Some(1..=32)) && !(o.wave64 && matches!(n, Some(33..=64)))
+        || o.known_answer
+        || o.stage != Stage::Compute
+        || p.is_empty()
+    {
+        return Err(LowerError::Unsupported(
+            "live view needs one compute wave".into(),
+        ));
+    }
+    for i in p {
+        if i.isa != crate::Isa::Ps5
+            || i.name() == "S_BARRIER"
+            || match i.encoding().name {
+                "ENC_SMEM" => {
+                    !i.name().starts_with("S_LOAD_DWORD")
+                        || i.field("SOFFSET") != Some(NULL)
+                        || i.field("OFFSET").is_none_or(|v| v >= 1 << 20)
+                }
+                "ENC_MUBUF" => {
+                    !matches!(i.name(), "BUFFER_LOAD_DWORD" | "BUFFER_STORE_DWORD")
+                        || i.field("OFFEN") != Some(0)
+                        || i.field("IDXEN") != Some(0)
+                        || i.field("SOFFSET") != Some(128)
+                }
+                "ENC_FLAT_GLBL" => !matches!(i.name(), "GLOBAL_LOAD_DWORD" | "GLOBAL_STORE_DWORD"),
+                "ENC_DS" | "ENC_MIMG" | "MIMG_NSA1" | "MIMG_NSA2" | "MIMG_NSA3" => true,
+                _ => false,
+            }
+        {
+            return unsupported(i, "PS5 live view v1");
+        }
+    }
+    translate(p, o, Variant::Live)
+}
+
+enum Variant {
+    Default,
+    Point,
+    Joined,
+    Live,
+}
+
+fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
+    let point = matches!(variant, Variant::Point);
+    let joined = matches!(variant, Variant::Joined);
+    let live_view = matches!(variant, Variant::Live);
     let form = |why: &str| Err(LowerError::Unsupported(why.to_string()));
     let quad = o.stage == Stage::Pixel
         && !o.known_answer
@@ -1702,6 +1804,7 @@ fn translate(p: &[Inst], o: &Options, point: bool, joined: bool) -> Res<Vec<u32>
     };
     let mut t = Tx::new(o);
     t.point = point;
+    t.live_view = live_view;
     t.quad = quad;
     let size =
         !joined && o.combined_sampler && super::prove_size(p).map_err(LowerError::Unsupported)?;

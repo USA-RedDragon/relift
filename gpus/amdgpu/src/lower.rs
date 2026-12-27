@@ -66,6 +66,7 @@ mod rcp;
 mod salu;
 mod smem;
 mod tx;
+pub use tx::lower_ps5_live_v1;
 mod valu;
 mod vmem;
 
@@ -525,6 +526,9 @@ pub const ABI_FAULT: u32 = 33;
 /// words (a multiple of 4).
 pub const ABI_MEMORY_BASE: u32 = 34;
 pub const ABI_WORDS: u32 = 36;
+/// Compute live view v1 appends the guest base pair, miss claim, missing
+/// address pair and missing byte count. The host clears all outputs first.
+pub const ABI_LIVE_WORDS: u32 = 42;
 
 /// [`KAT_FAULT`] bits.
 pub mod fault {
@@ -547,5 +551,6 @@ pub mod fault {
     /// One wave reached S_TRAP. Bits 8..15 give its ID, including zero.
     pub const TRAP: u32 = 64;
     pub const LDS_PADDING: u32 = 128;
+    pub const WRAP: u32 = 1 << 16;
     pub const QUAD_LAYOUT: u32 = 0x4000_0000;
 }

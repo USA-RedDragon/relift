@@ -73,7 +73,7 @@ impl Tx {
         let z = self.cu(0);
         let f = self.sel(negative, k, z);
         self.fault(f);
-        let ok = self.not_b(negative);
+        let mut ok = self.not_b(negative);
         let lo = self.sreg(base);
         let hi = self.sreg(base + 1);
         let (addr, limit) = if buffer {
@@ -96,6 +96,9 @@ impl Tx {
             (a, Some((num, offset, good)))
         } else {
             let b = self.pair(lo, hi);
+            if self.live_view {
+                ok = self.live_address(b, ok);
+            }
             (self.op64(op::I_ADD, b, offset), None)
         };
         let addr = self.opk64(op::BITWISE_AND, addr, !3);

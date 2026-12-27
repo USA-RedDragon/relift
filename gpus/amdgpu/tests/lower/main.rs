@@ -9,6 +9,7 @@ mod coverage;
 mod graphics;
 mod image;
 mod lds;
+mod live;
 mod ps5;
 mod salu;
 mod sdwa;

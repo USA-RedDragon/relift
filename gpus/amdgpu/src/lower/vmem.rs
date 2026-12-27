@@ -133,9 +133,15 @@ impl Tx {
                     t.op64(op::I_ADD, b, o)
                 }
             };
+            let root = base.unwrap_or(a);
             let a = t.opk64(op::I_ADD, a, off);
             let yes = t.m.c_bool(true);
-            t.access(k, data, lane, a, &move |_, _| yes);
+            let valid = if t.live_view {
+                t.live_address(root, yes)
+            } else {
+                yes
+            };
+            t.access(k, data, lane, a, &move |_, _| valid);
             Ok(())
         })
     }
@@ -169,7 +175,15 @@ impl Tx {
         let tid = self.nz(tid);
         let oob = self.opk(op::SHIFT_RIGHT_LOGICAL, w3, 28);
         let oob = self.opk(op::BITWISE_AND, oob, 3);
-        let bad = self.or_b(swz, tid);
+        let mut bad = self.or_b(swz, tid);
+        if self.live_view {
+            let upper = self.testk(op::U_GREATER_THAN, w1, 0xffff);
+            let scalar = self.testk(op::I_NOT_EQUAL, w3, 0x3101_4004);
+            let identity = self.testk(op::I_NOT_EQUAL, w3, 0x3101_4fac);
+            let form = self.and_b(scalar, identity);
+            let reject = self.or_b(upper, form);
+            bad = self.or_b(bad, reject);
+        }
         let exec = self.sreg(EXEC_LO);
         Ok(Buf {
             base,
