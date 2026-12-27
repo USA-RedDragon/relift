@@ -179,6 +179,9 @@ sceRtcSetTick
 sceRtcSetTime_t
 sceSystemServiceGetStatus
 sceSystemServiceReceiveEvent
+sceSystemServiceParamGetInt
+sceSystemServiceGetHdrToneMapLuminance
+sceSystemServiceGetNoticeScreenSkipFlag
 sceKernelCreateEqueue
 sceKernelCreateEventFlag
 sceKernelCreateSema
