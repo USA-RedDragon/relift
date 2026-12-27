@@ -132,6 +132,8 @@ pub struct LaterProgram {
 pub struct Report {
     /// The main CPU's code in the boot ROM.
     pub main: Code,
+    /// Main ROM data references observed by the final abstract boot walk.
+    pub main_data_refs: Vec<u32>,
     /// Main RAM vector stubs with unambiguous constant writes.
     pub main_stubs: BTreeMap<u32, [u8; 6]>,
     /// The main CPU instructions that write PRG-RAM.

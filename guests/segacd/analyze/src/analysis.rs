@@ -352,6 +352,7 @@ pub fn analyze_boot_media(
     let starts: BTreeSet<u32> = roots.iter().map(|r| r.0).collect();
     let mut rep = Report {
         main: code_of(&main, &eng, &starts),
+        main_data_refs: eng.datarefs(),
         upload_sites: eng.writers.keys().copied().collect(),
         accesses: eng.accesses.clone(),
         rounds,
