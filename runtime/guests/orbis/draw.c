@@ -851,6 +851,106 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     t[35] = (uint32_t)(address >> 32);
 }
 
+static bool descriptor_read(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                            uint64_t address, uint32_t bytes, uint32_t *dst)
+{
+    if (!address || address % 4 || address > (UINT64_C(1) << 48) - bytes)
+        return rl_orbis_pm4_fail(p, k, "indirect descriptor address or alignment");
+    rl_orbis_attachment span = { .address = address, .pitch = bytes, .storage_rows = 1 };
+    for (unsigned i = 0; i < 8; i++)
+        if (d->color[i].image.bytes_per_pixel && overlaps(&span, &d->color[i].image))
+            return rl_orbis_pm4_fail(p, k, "indirect descriptor overlaps color");
+    if (d->depth.test && overlaps(&span, &d->depth.image))
+        return rl_orbis_pm4_fail(p, k, "indirect descriptor overlaps depth");
+    return p->read(address, dst, bytes) || rl_orbis_pm4_fail(p, k, "indirect descriptor unreadable");
+}
+
+static bool descriptor_offset(const rl_orbis_descriptor_path *path, const uint32_t *user,
+                              uint32_t users, uint64_t *offset)
+{
+    *offset = path->buffer_byte_offset;
+    if (!path->offset_kind)
+        return !(path->offset_user || path->offset_left || path->offset_right || path->offset_mask);
+    if (path->offset_user >= users || path->offset_left >= 32 || path->offset_right >= 32)
+        return false;
+    uint32_t index = user[path->offset_user];
+    if (path->offset_kind == 1 && !path->offset_right)
+        index &= path->offset_mask;
+    else if (path->offset_kind == 2 && !path->offset_mask)
+        index >>= path->offset_right;
+    else
+        return false;
+    if (index > (UINT32_MAX >> path->offset_left))
+        return false;
+    *offset += index << path->offset_left;
+    return *offset % 4 == 0;
+}
+
+static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
+                            const rl_orbis_pm4_draw *d, const rl_orbis_graphics *ps, const uint32_t *user,
+                            rl_orbis_texture *texture)
+{
+    if (!p->ordered_memory)
+        return rl_orbis_pm4_fail(p, k, "unordered indirect descriptor reads");
+    const rl_orbis_indirect *record = NULL;
+    if (program->indirect_count && !program->indirect)
+        return rl_orbis_pm4_fail(p, k, "missing indirect descriptor table");
+    for (size_t i = 0; i < program->indirect_count; i++) {
+        const rl_orbis_indirect *entry = &program->indirect[i];
+        if (entry->row >= program->graphics_count)
+            return rl_orbis_pm4_fail(p, k, "indirect descriptor row outside catalog");
+        if (&program->graphics[entry->row] != ps)
+            continue;
+        if (record)
+            return rl_orbis_pm4_fail(p, k, "duplicate indirect descriptor row");
+        record = entry;
+    }
+    if (!record)
+        return rl_orbis_pm4_fail(p, k, "missing indirect descriptor metadata");
+    if (record->version != 1)
+        return rl_orbis_pm4_fail(p, k, "unsupported indirect descriptor version");
+    if (record->guard > ps->user_sgprs || (!record->guard && record->guard_value))
+        return rl_orbis_pm4_fail(p, k, "unsupported indirect guard");
+    const uint8_t *written = p->written[RL_PM4_SH] + (0x2C0C - p->profile->ranges[RL_PM4_SH].first);
+    if (record->guard && !written[record->guard - 1])
+        return rl_orbis_pm4_fail(p, k, "unwritten indirect guard");
+    if (record->guard && user[record->guard - 1] == record->guard_value)
+        return rl_orbis_pm4_fail(p, k, "indirect guard bypass needs no-sample variant");
+    uint32_t resolved[36] = { 0 }, table[8];
+    uint64_t previous = 0;
+    for (unsigned i = 0; i < 2; i++) {
+        const rl_orbis_descriptor_path *path = i ? &record->sampler : &record->image;
+        uint32_t lo = path->user_pair;
+        if (lo % 2 || lo >= ps->user_sgprs || lo + 1 >= ps->user_sgprs ||
+            (path->buffer_word && path->buffer_word != 4) || path->words != (i ? 4u : 8u))
+            return rl_orbis_pm4_fail(p, k, "indirect descriptor source or size");
+        uint64_t offset;
+        if (path->scalar_byte_offset > 0xFFFFF || path->buffer_byte_offset > 0xFFFFF ||
+            (path->scalar_byte_offset | path->buffer_byte_offset) % 4 ||
+            !descriptor_offset(path, user, ps->user_sgprs, &offset))
+            return rl_orbis_pm4_fail(p, k, "indirect offset unsupported");
+        if (!written[lo] || !written[lo + 1] || (path->offset_kind && !written[path->offset_user]))
+            return rl_orbis_pm4_fail(p, k, "unwritten indirect descriptor source");
+        if (user[lo + 1] > 65535)
+            return rl_orbis_pm4_fail(p, k, "indirect descriptor user address");
+        uint64_t address = ((uint64_t)user[lo + 1] << 32 | user[lo]) + path->scalar_byte_offset;
+        if ((!i || address != previous) && !descriptor_read(p, k, d, address, sizeof table, table))
+            return false;
+        previous = address;
+        const uint32_t *v = table + path->buffer_word;
+        if (v[1] >> 16 > 1 || v[3] != 0x31014FAC)
+            return rl_orbis_pm4_fail(p, k, "indirect V# control, swizzle or stride");
+        uint64_t base = (uint64_t)(v[1] & 65535) << 32 | v[0];
+        uint32_t bytes = path->words * 4;
+        if (!base || base > (UINT64_C(1) << 48) - v[2] || offset + bytes > v[2])
+            return rl_orbis_pm4_fail(p, k, "indirect V# bounds");
+        if (!descriptor_read(p, k, d, base + offset, bytes, resolved + i * 8))
+            return false;
+    }
+    sampled_image(p, k, resolved, d, texture);
+    return !p->error[0];
+}
+
 static bool raw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                        const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes)
 {
@@ -951,6 +1051,10 @@ static void resources(rl_orbis_pm4 *p, const rl_orbis_graphics_pair *pair)
     shader_identity(p, ngg ? "ngg" : "vertex", ngg ? 0x2CC8 : 0x2C48, pair->diagnostic_vertex);
     const rl_orbis_graphics *ps = pair->diagnostic_pixel;
     shader_identity(p, "pixel", 0x2C08, ps);
+    if (ps && (ps->requirements & RL_ORBIS_PS_INDIRECT)) {
+        rl_orbis_pm4_detail(p, "texture=indirect sampler=indirect");
+        return;
+    }
     if (!ps || !(ps->requirements & RL_ORBIS_PS_TEXTURE) || ps->user_sgprs < 12) {
         const char *state = ps && !(ps->requirements & RL_ORBIS_PS_TEXTURE) ? "none" : "unresolved";
         rl_orbis_pm4_detail(p, "texture=%s sampler=%s", state, state);
@@ -1005,6 +1109,10 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (ngg && rl_orbis_pm4_reg(p, 0xA2A5))
         rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
     uint32_t req = pair->pixel ? pair->pixel->requirements : 0;
+    bool indirect = (req & RL_ORBIS_PS_INDIRECT) != 0;
+    req &= ~RL_ORBIS_PS_INDIRECT;
+    if (indirect && req != (RL_ORBIS_PS_POSITION_XY | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER))
+        rl_orbis_pm4_fail(p, k, "unsupported indirect descriptor requirements");
     bool mrt = (req & RL_ORBIS_PS_MRT) != 0;
     if (mrt) {
         req &= ~RL_ORBIS_PS_MRT;
@@ -1028,7 +1136,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         rl_orbis_pm4_fail(p, k, "unsupported RL_ORBIS_PS_3D combination");
     bool combined = volume || req == (point | RL_ORBIS_PS_COMBINED_SAMPLER);
     bool sampled = req == point || combined;
-    if (sampled && (pair->pixel->user_sgprs < 12 || pair->pixel->ps_input_addr != 0x302 || pair->pixel->color_format != 4))
+    if (sampled && ((!indirect && pair->pixel->user_sgprs < 12) || pair->pixel->ps_input_addr != 0x302 || pair->pixel->color_format != 4))
         rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
     if (pair->pixel && !sampled && !param &&
         ((req & ~RL_ORBIS_PS_NO_LIVE_INPUTS) || (pair->pixel->ps_input_addr && req != RL_ORBIS_PS_NO_LIVE_INPUTS)))
@@ -1076,7 +1184,9 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (pair->pixel) {
         for (unsigned i = 0; i < pair->pixel->user_sgprs; i++)
             abi[1][i] = rl_orbis_pm4_reg(p, 0x2C0C + i);
-        if (sampled && pair->pixel->user_sgprs >= 12)
+        if (indirect && !p->error[0])
+            indirect_sample(program, p, k, d, pair->pixel, abi[1], &texture);
+        else if (!indirect && sampled && pair->pixel->user_sgprs >= 12)
             sampled_image(p, k, abi[1], d, &texture);
     }
     uint32_t raw_bytes = 0;

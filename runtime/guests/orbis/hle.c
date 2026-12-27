@@ -211,6 +211,7 @@ uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
     if (!p)
         rl_orbis_stop("orbis-agc", "cannot allocate command processor");
+    p->ordered_memory = true;
     p->diagnose_draw = agc_diagnose;
     p->read = agc_read;
     p->write = agc_write;

@@ -264,6 +264,24 @@ typedef struct rl_orbis_segment {
 #define RL_ORBIS_PS_PERSP_PARAM0 256u
 /** @brief Dense MRT outputs; requires a separate attachment mapping for each format nibble. */
 #define RL_ORBIS_PS_MRT 512u
+#define RL_ORBIS_PS_INDIRECT 1024u
+
+/** @brief Proven S_LOAD_DWORDX8 then S_BUFFER_LOAD_DWORDX4/8 path. Offsets
+ * in bytes, indices in dwords. Kinds 0,1,2 add zero, (user & mask) << left,
+ * (user >> right) << left respectively to the second immediate. */
+typedef struct rl_orbis_descriptor_path {
+    uint32_t user_pair, scalar_byte_offset, buffer_word, buffer_byte_offset, words;
+    uint32_t offset_kind, offset_user, offset_mask, offset_right, offset_left;
+} rl_orbis_descriptor_path;
+
+/** @brief Version 1 proves unmodified descriptors. A nonzero guard is the
+ * one-based user index that must differ from guard_value before any read. */
+typedef struct rl_orbis_indirect {
+    size_t row;
+    uint32_t version;
+    rl_orbis_descriptor_path image, sampler;
+    uint32_t guard, guard_value;
+} rl_orbis_indirect;
 #define RL_ORBIS_GS_PARAM0 2u
 #define RL_ORBIS_GS_FLAT_PARAM0 RL_ORBIS_GS_PARAM0
 #define RL_ORBIS_GS_RAW_BUFFER 4u
@@ -352,6 +370,8 @@ typedef struct rl_orbis_program {
     size_t image_count;
     /** @brief Optional linked entry unit, selected only if the exact window was reserved. */
     const rl_unit *native_unit;
+    const rl_orbis_indirect *indirect;
+    size_t indirect_count;
 } rl_orbis_program;
 
 const rl_orbis_image *rl_orbis_find_image(const rl_orbis_program *p, uint64_t addr);

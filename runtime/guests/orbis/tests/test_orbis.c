@@ -3294,6 +3294,82 @@ TEST(orbis_gfx10_submit_graphics)
     stages[1].requirements |= RL_ORBIS_PS_COMBINED_SAMPLER;
     image[0x5C] = 1;
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    stages[1].requirements |= RL_ORBIS_PS_INDIRECT;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "missing indirect descriptor metadata"));
+    rl_orbis_indirect paths[2] = { {
+        .row = 1, .version = 1,
+        .image = { 0, 32, 0, 16, 8, 2, 2, 0, 4, 5 },
+        .sampler = { 0, 32, 4, 16, 4, 1, 2, 15, 0, 4 },
+    } };
+    paths[1] = paths[0];
+    p.indirect = paths;
+    p.indirect_count = 1;
+    uint32_t indirect[sizeof sample / 4];
+    memcpy(indirect, sample, sizeof sample);
+    memset(indirect + 10, 0, 48);
+    indirect[10] = DATA + 0x6000;
+    indirect[12] = 0x12;
+    uint32_t table[] = { DATA + 0x6400, 0, 80, 0x31014FAC, DATA + 0x6800, 0, 64, 0x31014FAC };
+    memcpy(image + 0x6020, table, sizeof table);
+    memcpy(image + 0x6430, sample + 10, 32);
+    memcpy(image + 0x6830, sample + 18, 16);
+    memcpy(image + (tail - g_data), indirect, sizeof indirect);
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    p.indirect_count = 2;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "duplicate indirect"));
+    p.indirect_count = 1;
+    paths[0].guard = 3;
+    paths[0].guard_value = 0x12;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect guard bypass"));
+    paths[0].guard_value = 0;
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    paths[0].sampler.offset_left = 32;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect offset"));
+    paths[0] = paths[1];
+    image[0x6028]--;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# bounds"));
+    image[0x6028]++;
+    image[0x603C] ^= 1;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# control"));
+    image[0x603C] ^= 1;
+    image[0x6830] |= 7;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CLAMP_X"));
+    memcpy(image + 0x6830, sample + 18, 16);
+    static const uint32_t store_code[] = { 0x7e080202, 0xdc708000, 0x00000400, 0xbf810000 };
+    static const uint32_t store_spv[] = {
+#include "compute_spv.inc"
+    };
+    static const rl_orbis_compute store = {
+        .code = store_code, .code_bytes = sizeof store_code, .spv = store_spv, .spv_bytes = sizeof store_spv,
+        .rsrc2 = 6, .rsrc1_mode = 0x8F0000, .base = DATA + 0x6020, .bytes = 16,
+    };
+    static const uint32_t dispatch[] = {
+        0xC0067602, 0x204, 0, 0, 0, 1, 1, 1,
+        0xC0027602, 0x20C, (DATA + 0x7000) >> 8, 0,
+        0xC0027602, 0x212, 0x8F0000, 6,
+        0xC0037602, 0x240, DATA + 0x6020, 0, DATA + 0x6400,
+        0xC0031502, 1, 1, 1, 0x8001, 0xC0004600, 0x407,
+    };
+    memset(image + 0x6020, 0, 4);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect"));
+    p.kernels = &store;
+    p.kernel_count = 1;
+    memcpy(image + 0x7000, store_code, sizeof store_code);
+    uint8_t *before_draw = image + (tail - g_data) + sizeof sample;
+    memcpy(before_draw, dispatch, sizeof dispatch);
+    memcpy(before_draw + sizeof dispatch, commands + prefix, 44);
+    uint32_t with_dispatch = nwords + sizeof dispatch / 4;
+    memcpy(image + (DCB - DATA) + 8, &with_dispatch, 4);
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    fprintf(stderr, "GFX10 compute rewrite to indirect image: 256 pixels matched\n");
+    memcpy(before_draw, commands + prefix, 44);
+    memcpy(image + (DCB - DATA) + 8, &nwords, 4);
+    p.kernels = NULL;
+    p.kernel_count = 0;
+    p.indirect = NULL;
+    p.indirect_count = 0;
+    memset(image + 0x6000, 0, 0x1000 + sizeof store_code);
+    stages[1].requirements &= ~RL_ORBIS_PS_INDIRECT;
     uint32_t srgb[sizeof sample / 4];
     memcpy(srgb, sample, sizeof srgb);
     srgb[10] = (DATA + 0x4000) >> 8;
