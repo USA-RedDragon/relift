@@ -763,42 +763,6 @@ static const ctr_service g_dir_service = { "fs:USER directory", dir_handle, dir_
 
 static int entry_cmp(const void *a, const void *b) { return strcmp(((const fs_dirent *)a)->name, ((const fs_dirent *)b)->name); }
 
-/** @brief The entries of the host directory path, sorted by name. */
-static uint32_t list_dir(const char *path, fs_dir *d)
-{
-    DIR *h = opendir(path);
-    if (!h)
-        return host_error(errno);
-    uint32_t cap = 0;
-    struct dirent *de;
-    while ((de = readdir(h))) {
-        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
-            continue;
-        char full[PATH_MAX];
-        if (snprintf(full, sizeof full, "%s/%s", path, de->d_name) >= (int)sizeof full)
-            continue;
-        struct stat st;
-        if (stat(full, &st) != 0 || (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode)))
-            continue;
-        if (d->n == cap) {
-            uint32_t grown = cap ? cap * 2u : 16u;
-            fs_dirent *e = realloc(d->e, grown * sizeof *e);
-            if (!e)
-                break;
-            d->e = e;
-            cap = grown;
-        }
-        fs_dirent *e = &d->e[d->n++];
-        snprintf(e->name, sizeof e->name, "%s", de->d_name);
-        e->dir = S_ISDIR(st.st_mode);
-        e->size = e->dir ? 0 : (uint64_t)st.st_size;
-    }
-    closedir(h);
-    if (d->n)
-        qsort(d->e, d->n, sizeof *d->e, entry_cmp);
-    return CTR_OK;
-}
-
 /** @brief A metadata table of the RomFS image: directories (records of 0x18 bytes and the name) or files (0x20). */
 typedef struct romfs_table {
     uint8_t *b;
@@ -1239,24 +1203,6 @@ static int rename_entry(ctr_call *k, bool want_dir)
 static int fs_rename_file(ctr_call *k) { return rename_entry(k, false); }
 static int fs_rename_directory(ctr_call *k) { return rename_entry(k, true); }
 
-static uint32_t remove_tree(const char *path)
-{
-    fs_dir d = { 0 };
-    uint32_t r = list_dir(path, &d);
-    for (uint32_t i = 0; r == CTR_OK && i < d.n; i++) {
-        char full[PATH_MAX];
-        snprintf(full, sizeof full, "%s/%s", path, d.e[i].name);
-        if (d.e[i].dir)
-            r = remove_tree(full);
-        else if (unlink(full) != 0)
-            r = host_error(errno);
-    }
-    free(d.e);
-    if (r == CTR_OK && rmdir(path) != 0)
-        r = host_error(errno);
-    return r;
-}
-
 static int remove_entry_tree(fs_handle parent, const char *name, size_t remaining)
 {
     fs_handle dir = fs_host_directory(parent, name);
@@ -1570,10 +1516,21 @@ static int fs_delete_ext_save_data(ctr_call *k)
     uint32_t lo = k->cmd[2], hi = k->cmd[3];
     char suffix[48], dir[PATH_MAX];
     snprintf(suffix, sizeof suffix, "extdata-%08x%08x", hi, lo);
-    bool is_dir = false;
-    if (!named_dir(suffix, dir, sizeof dir) || !exists(dir, &is_dir) || !is_dir)
+    if (!named_dir(suffix, dir, sizeof dir))
         return ctr_reply(k, FS_NOT_FOUND, 1);
-    return ctr_reply(k, remove_tree(dir), 1);
+    char *slash = strrchr(dir, '/');
+    const char *name = slash ? slash + 1 : dir;
+    if (slash)
+        *slash = 0;
+    fs_handle parent = file_root(!slash ? "." : slash == dir ? "/" : dir);
+    int e = errno;
+    if (parent != FS_HANDLE_INVALID) {
+        e = remove_entry_tree(parent, name, FS_GUEST_PATH);
+        fs_host_close(parent);
+    }
+    if (e == ENOSYS)
+        return ctr_unsupported(k, "host handle-relative 3DS extra save deletion");
+    return ctr_reply(k, e ? host_error(e) : CTR_OK, 1);
 }
 
 static int fs_set_priority(ctr_call *k)
