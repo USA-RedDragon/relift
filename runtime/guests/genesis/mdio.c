@@ -60,6 +60,7 @@ void md_io_connect(md_io *io, unsigned port, md_io_device device)
     p->nibbles = (md_io_nibbles){.tr = true, .tl = true};
     memset(p->tap, 0, sizeof p->tap);
     memset(p->tap_packet, 0, sizeof p->tap_packet);
+    p->keyboard = (md_io_keyboard){0};
     memset(p->keypad, 0, sizeof p->keypad);
     p->printer_pins = 7;
     p->printer_shift = p->printer_bits = 0;
@@ -105,14 +106,12 @@ static void poll(md_io_port *p)
     }
 }
 
-static uint8_t pad_data(const md_io_port *p)
+static uint8_t pad_data(bool th, unsigned c, uint16_t b, uint8_t directions)
 {
-    uint16_t b = p->buttons;
     uint8_t d = 0;
-    unsigned c = p->device == MD_IO_PAD6 ? p->counter : 0;
-    if (!p->select) {
+    if (!th) {
         if (c == 0 || c == 1 || c == 4)
-            d = (uint8_t)(p->up | p->down << 1 | 3u << 2);
+            d = (uint8_t)((directions & 3u) | 3u << 2);
         else if (c == 2)
             d = 0x0F;
         d |= (uint8_t)(((b & MD_PAD_A) ? 1u : 0u) << 4 | ((b & MD_PAD_START) ? 1u : 0u) << 5);
@@ -121,7 +120,7 @@ static uint8_t pad_data(const md_io_port *p)
             d = (uint8_t)(((b & MD_PAD_Z) ? 1u : 0u) | ((b & MD_PAD_Y) ? 1u : 0u) << 1 | ((b & MD_PAD_X) ? 1u : 0u) << 2 |
                           ((b & MD_PAD_MODE) ? 1u : 0u) << 3);
         } else {
-            d = (uint8_t)(p->up | p->down << 1 | p->left << 2 | p->right << 3);
+            d = directions;
         }
         d |= (uint8_t)(((b & MD_PAD_B) ? 1u : 0u) << 4 | ((b & MD_PAD_C) ? 1u : 0u) << 5);
     }
@@ -263,11 +262,29 @@ static void keypad_packet(md_io_port *p)
     p->nibbles.size = 20;
 }
 
-/** @brief Team Player and keypad nibble sequences from Plutiedev sega-multitap and ten-key-pad. */
+static void keyboard_packet(md_io_port *p)
+{
+    md_io_keyboard *k = &p->keyboard;
+    uint8_t *d = p->nibbles.data;
+    static const uint8_t idle[] = {1, 3, 4, 15, 15, 15, 8, 0, 6, 0, 0, 0, 1};
+    memcpy(d, idle, sizeof idle);
+    d[7] = k->locks & 7u;
+    k->latched = k->count != 0;
+    if (k->latched) {
+        md_io_key_event event = k->event[k->head];
+        d[8] = event.down ? 14 : 7;
+        d[9] = event.code >> 4;
+        d[10] = event.code & 15u;
+    }
+    p->nibbles.size = (uint8_t)sizeof idle;
+}
+
+/** @brief Team Player, keypad and keyboard nibble sequences from Plutiedev. */
 static uint8_t packet_lines(md_io_port *p, uint8_t host)
 {
     md_io_nibbles *n = &p->nibbles;
     bool tap = p->device == MD_IO_SEGA_TAP;
+    bool keyboard = p->device == MD_IO_SATURN_KEYBOARD;
     bool th = (host & 0x40u) != 0;
     bool tr = (host & 0x20u) != 0;
     if (th) {
@@ -275,6 +292,8 @@ static uint8_t packet_lines(md_io_port *p, uint8_t host)
     } else if (p->select) {
         if (tap)
             tap_packet(p);
+        else if (keyboard)
+            keyboard_packet(p);
         else
             keypad_packet(p);
     } else if (tr != n->tr && n->index + 1u < n->size) {
@@ -285,11 +304,44 @@ static uint8_t packet_lines(md_io_port *p, uint8_t host)
                 m->dx = bounded_motion((int64_t)m->dx - p->tap_packet[i].dx);
                 m->dy = bounded_motion((int64_t)m->dy - p->tap_packet[i].dy);
             }
+        } else if (keyboard && n->index + 1u == n->size && p->keyboard.latched) {
+            p->keyboard.head = (uint8_t)((p->keyboard.head + 1u) % MD_IO_KEYS);
+            p->keyboard.count--;
+            p->keyboard.latched = false;
         }
     }
     n->tr = tr;
     p->select = th;
-    return (uint8_t)((tr ? 0x10u : 0u) | (th ? (tap ? 3u : 15u) : n->data[n->index]));
+    uint8_t idle = (uint8_t)(tap ? 3u : keyboard ? 1u : 15u);
+    return (uint8_t)((tr ? 0x10u : 0u) | (th ? idle : n->data[n->index]));
+}
+
+/** @brief Plutiedev's two-port adapter clocks all TH lines; port 2 selects the observed pad. */
+static uint8_t ea_lines(const md_io *io, md_io_port *p, uint64_t now, uint8_t host)
+{
+    bool th = (host & 0x40u) != 0;
+    for (unsigned i = 0; i < 4; i++) {
+        md_io_slot *s = &p->tap[i];
+        if (s->timeout_at && now >= s->timeout_at) {
+            s->counter = 0;
+            s->timeout_at = 0;
+        }
+        if (!p->select && th && s->device == MD_IO_PAD6) {
+            if (s->counter < 4)
+                s->counter++;
+            s->timeout_at = now + (uint64_t)io->mclk * MD_IO_PAD6_TIMEOUT_US / 1000000u;
+        }
+    }
+    p->select = th;
+    uint8_t select = io->port[1].data_lines & 0x7Fu;
+    if (select == 0x7C)
+        return 0x7C;
+    if (select >= 0x40u || (select & 15u) != 0x0Cu)
+        return 0x7F;
+    const md_io_slot *s = &p->tap[select >> 4];
+    if (s->device != MD_IO_PAD3 && s->device != MD_IO_PAD6)
+        return 0x7F;
+    return pad_data(th, s->counter, s->buttons, (uint8_t)(s->buttons & 15u)) | 0x40u;
 }
 
 /** @brief Host shift clock D1 and byte strobe D2 from Plutiedev printer. */
@@ -330,10 +382,13 @@ static void update(md_io *io, md_io_port *p, uint64_t now)
     uint8_t in = 0x7F;
     if (p->device == MD_IO_PAD3 || p->device == MD_IO_PAD6) {
         pad_write(io, p, now, host);
-        in = pad_data(p) | 0x40u;
+        uint8_t dirs = (uint8_t)(p->up | p->down << 1 | p->left << 2 | p->right << 3);
+        in = pad_data(p->select, p->device == MD_IO_PAD6 ? p->counter : 0u, p->buttons, dirs) | 0x40u;
+    } else if (p->device == MD_IO_EA_TAP && p == &io->port[0]) {
+        in = ea_lines(io, p, now, host);
     } else if (is_mouse(p)) {
         in = mouse_lines(io, p, now, host) | 0x60u;
-    } else if (p->device == MD_IO_SEGA_TAP || p->device == MD_IO_TEN_KEY) {
+    } else if (p->device == MD_IO_SEGA_TAP || p->device == MD_IO_TEN_KEY || p->device == MD_IO_SATURN_KEYBOARD) {
         in = packet_lines(p, host) | 0x60u;
     } else if (p->device == MD_IO_PRINTER) {
         in = printer_lines(p, host);

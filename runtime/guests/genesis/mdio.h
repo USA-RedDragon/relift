@@ -45,6 +45,8 @@ typedef enum md_io_device {
     MD_IO_PRINTER = 5,
     MD_IO_TEN_KEY = 6,
     MD_IO_SEGA_TAP = 7,
+    MD_IO_EA_TAP = 8,
+    MD_IO_SATURN_KEYBOARD = 9,
 } md_io_device;
 
 /** @brief Motion to send in the next mouse packet, positive right and up; buttons are Start, middle, right and left (bits 3–0). */
@@ -58,7 +60,23 @@ typedef struct md_io_slot {
     md_io_device device;
     uint16_t buttons;
     md_io_mouse_input mouse;
+    uint64_t timeout_at;
+    uint8_t counter;
 } md_io_slot;
+
+/** @brief A queued Saturn keyboard make or break event. */
+typedef struct md_io_key_event {
+    uint8_t code;
+    bool down;
+} md_io_key_event;
+
+#define MD_IO_KEYS 32u
+
+typedef struct md_io_keyboard {
+    md_io_key_event event[MD_IO_KEYS];
+    uint8_t head, count, locks;
+    bool latched;
+} md_io_keyboard;
 
 /** @brief The 6-button pad's count resets this many microseconds after the last TH rise. */
 #define MD_IO_PAD6_TIMEOUT_US 1600u
@@ -92,6 +110,7 @@ typedef struct md_io_port {
     md_io_nibbles nibbles;
     md_io_slot tap[4];
     md_io_mouse_input tap_packet[4];
+    md_io_keyboard keyboard;
     uint8_t keypad[10];
     uint8_t printer_pins, printer_shift, printer_bits;
     void (*printer_byte)(void *, uint8_t);

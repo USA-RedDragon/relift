@@ -2,13 +2,17 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
+registers	partial	0xa1000e 0xa10010 0xa10012 0xa10014 0xa10016 0xa10018 0xa1001a 0xa1001c 0xa1001e	timed UART registers and receive requests are exercised; hardware status-read arming, overrun, interrupt clear and routing to a running CPU are unverified
 modes	n/a	hardware-issues.cpu-and-memory-issues.flashcarts-may-initialize-memory-on-boot	initialization by an optional flash cartridge bootloader is not a property of the base console; the separate power-on RAM row remains open
 modes	n/a	hardware-issues.video-issues.safe-margins-on-screen	television overscan is a display setting with no guest-visible state
 modes	n/a	hardware-issues.audio-issues.audio-lines-in-cartridge-slot	the impedance and connector warning is about the physical analog output; cartridge audio mixing is a separate row and remains open
 modes	n/a	hardware-issues.peripherals-etc.no-reset-button-on-a-nomad	the physical absence of a button has no guest-readable state; arriving reset events are separate
 registers	n/a	vdp:r14	unused on retail consoles: they only address the 128 KiB VRAM mode, which is not fitted
-registers	partial	0xa1000e 0xa10010 0xa10012 0xa10014 0xa10016 0xa10018 0xa1001a 0xa1001c 0xa1001e	the serial registers hold what is written; no serial transfer and no receive interrupt
 modes	partial	mouse mouse.reading-the-mouse	the two mouse variants expose their packets and TL acknowledgement at the I/O chip; console-specific edge timing and mapping live host input at launch are not verified
+modes	partial	io-ports.external-interrupt io-ports.serial-mode io-ports.serial-mode.sending-bytes-in-serial-mode io-ports.serial-mode.receiving-bytes-in-serial-mode	all three virtual UARTs are timed; status-read arming, error and interrupt clear details still need hardware evidence, and CPU IRQ routing is not verified
+modes	partial	sega-multitap sega-multitap.reading-the-sega-multitap ea-multitap ea-multitap.reading-the-controllers saturn-keyboard saturn-keyboard.basics-of-keyboard-usage saturn-keyboard.reading-the-keyboard ten-key-pad ten-key-pad.reading-the-keypad	packet contents and pin sequencing are exercised at the chip; exact settling times and live host input are not verified
+modes	partial	printer printer.detecting-and-setup printer.using-the-printer printer.printing-an-image	shift and strobe and the monochrome image sink are covered separately; physical busy timing and launched-game file output are not verified
+modes	partial	peripheral-id peripheral-id.known-peripheral-ids	pad, mouse, Sega multitap and printer IDs are exercised; other devices in the table are not all modeled
 modes	partial	kabuto-hardware-notes.the-mighty-debug-register kabuto-hardware-notes.the-mighty-debug-register.debug-register-bits	layer masking, sprite phase controls and PSG selection work; undocumented test signals are not modeled
 modes	partial	vdp-debug.debug-register-1	ZCLK drives both the PSG and the Z80 at the selected rate; EDCLK pin contention is not modeled
 modes	partial	vdp-debug.general-remarks	bits 11-8 select a register; not all registers and readback are modeled
