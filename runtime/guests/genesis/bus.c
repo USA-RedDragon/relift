@@ -28,7 +28,10 @@
 
 static uint16_t be16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
 
-static bool expansion_boots(const md_bus *b) { return b->exp && b->exp->boot; }
+static bool expansion_boots(const md_bus *b)
+{
+    return b->cart.ssf_extended ? b->cart_swapped : b->exp && b->exp->boot;
+}
 
 static bool sram_overlaps(const md_bus *b, uint32_t lo, uint32_t hi)
 {
@@ -42,7 +45,7 @@ static md_page cart_page(const md_bus *b, unsigned p)
     uint32_t lo = (uint32_t)p << 16;
     if (b->tmss && !b->tmss_rom_enable && b->tmss_rom)
         return pg;
-    if (sram_overlaps(b, lo, lo + 0xFFFFu))
+    if (b->cart.ssf_extended || sram_overlaps(b, lo, lo + 0xFFFFu))
         return pg;
     uint8_t bank = b->bank[p >> 3];
     if (bank == MD_BANK_NONE)
@@ -90,9 +93,9 @@ void md_bus_reset(md_bus *b, const md_cart *cart, bool tmss)
     if (cart)
         b->cart = *cart;
     for (unsigned i = 0; i < 8; i++)
-        b->bank[i] = b->cart.ssf2 || b->cart.rom_size > (uint32_t)i << 19 ? (uint8_t)i : MD_BANK_NONE;
+        b->bank[i] = b->cart.ssf2 || b->cart.ssf_extended || b->cart.rom_size > (uint32_t)i << 19 ? (uint8_t)i : MD_BANK_NONE;
     b->sram_enable = false;
-    b->sram_writable = true;
+    b->sram_writable = !b->cart.ssf_extended;
     b->tmss = tmss;
     b->tmss_rom_enable = !tmss;
     b->tmss_vdp[0] = b->tmss_vdp[1] = !tmss;
@@ -144,6 +147,15 @@ static uint16_t cart_read(md_bus *b, uint32_t addr, uint16_t open)
     const md_cart *c = &b->cart;
     if (addr < 0x400000u && b->tmss && !b->tmss_rom_enable && b->tmss_rom && b->tmss_rom_size >= 2u)
         return be16(b->tmss_rom + (addr % (b->tmss_rom_size & ~1u)));
+    if (c->ssf_extended) {
+        if (addr >= 0x800000u)
+            return open;
+        uint32_t slot = (addr >> 19) & 7u;
+        uint32_t off = addr & 0x7FFFFu;
+        if (b->bank[slot] == 31u)
+            return c->sram && off < c->sram_size && c->sram_size - off >= 2u ? be16(c->sram + off) : open;
+        return rom_word(b, (uint32_t)b->bank[slot] << 19 | off, open);
+    }
     if (addr >= 0x400000u) {
         uint32_t off = expansion_boots(b) && addr < 0x800000u ? addr - 0x400000u : addr;
         return rom_word(b, off, open);
@@ -172,6 +184,20 @@ static void sram_write(md_bus *b, uint32_t i, uint8_t value)
 static void cart_write(md_bus *b, uint32_t addr, bool upper, bool lower, uint16_t data)
 {
     const md_cart *c = &b->cart;
+    if (c->ssf_extended) {
+        uint32_t base = b->cart_swapped ? 0x400000u : 0;
+        if (addr < base || addr - base >= 0x400000u)
+            return;
+        uint32_t off = addr & 0x7FFFFu;
+        if (b->bank[(addr >> 19) & 7u] == 31u && b->sram_writable && c->sram &&
+            off < c->sram_size && c->sram_size - off >= 2u) {
+            if (upper)
+                sram_write(b, off, (uint8_t)(data >> 8));
+            if (lower)
+                sram_write(b, off + 1u, (uint8_t)data);
+        }
+        return;
+    }
     if (addr >= 0x400000u || !sram_overlaps(b, addr, addr + 1u))
         return;
     if (c->ssf2 ? !b->sram_enable : !b->sram_writable)
@@ -278,6 +304,9 @@ void md_bus_z80_write(md_bus *b, uint64_t now, uint16_t addr, uint8_t data)
 
 static uint16_t io_read(md_bus *b, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t data)
 {
+    const md_cart_time *time = b->cart.time;
+    if (addr >= 0xA13000u && addr <= 0xA130FFu && time && time->read)
+        return time->read(time->opaque, now, addr, upper, lower, data);
     if (addr >= 0xA12000u && addr <= 0xA120FFu && b->exp && b->exp->read_io)
         data = b->exp->read_io(b->exp->opaque, now, addr, upper, lower, data);
     if (addr >= 0xA10000u && addr <= 0xA100FFu) {
@@ -296,7 +325,23 @@ static uint16_t io_read(md_bus *b, uint64_t now, uint32_t addr, bool upper, bool
 
 static void io_write(md_bus *b, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t data)
 {
+    const md_cart_time *time = b->cart.time;
+    if (addr >= 0xA13000u && addr <= 0xA130FFu && time && time->write &&
+        time->write(time->opaque, now, addr, upper, lower, data))
+        return;
     if (addr >= 0xA130F0u && addr <= 0xA130FFu) {
+        if (b->cart.ssf_extended) {
+            unsigned slot = (addr & 0xFu) >> 1;
+            if (!upper || !lower || (!slot && !(data & 0x8000u)))
+                return;
+            b->bank[slot] = (uint8_t)(data & 0x1Fu);
+            if (!slot) {
+                b->sram_writable = (data & 0x2000u) != 0;
+                b->cart_swapped = (data & 0x0800u) != 0;
+                map_pages(b);
+            }
+            return;
+        }
         if (!lower)
             return;
         if (addr == 0xA130F0u) {

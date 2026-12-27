@@ -138,6 +138,62 @@ static void boot(uint32_t rom_size, bool ssf2, bool with_sram)
     b.open_bus = 0x4E71;
 }
 
+typedef struct time_log {
+    uint32_t addr;
+    uint64_t at;
+    uint16_t data;
+    bool upper, lower;
+    unsigned reads, writes;
+} time_log;
+
+static uint16_t time_read(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t open)
+{
+    time_log *log = opaque;
+    *log = (time_log){addr, now, open, upper, lower, log->reads + 1, log->writes};
+    return 0xabcd;
+}
+
+static bool time_write(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t data)
+{
+    time_log *log = opaque;
+    *log = (time_log){addr, now, data, upper, lower, log->reads, log->writes + 1};
+    return addr == 0xa13002u;
+}
+
+TEST(md_bus_time_routes_every_cartridge_select_access_with_its_byte_lanes)
+{
+    boot(0x100000, true, false);
+    time_log log = {0};
+    const md_cart_time time = {.opaque = &log, .read = time_read, .write = time_write};
+    md_cart cart = b.cart;
+    cart.time = &time;
+    md_bus_reset(&b, &cart, false);
+    b.open_bus = 0x4e71u;
+    CHECK_EQ(md_bus_read8(&b, 14, 0xa13001), 0xcd);
+    CHECK_EQ(log.reads, 1u);
+    CHECK_EQ(log.addr, 0xa13000u);
+    CHECK_EQ(log.at, 14u);
+    CHECK_EQ(log.data, 0x4e71u);
+    CHECK(!log.upper && log.lower);
+    md_bus_write8(&b, 35, 0xa13002, 0x35);
+    CHECK_EQ(log.writes, 1u);
+    CHECK_EQ(log.addr, 0xa13002u);
+    CHECK_EQ(log.at, 35u);
+    CHECK_EQ(log.data, 0x3535u);
+    CHECK(log.upper && !log.lower);
+    md_bus_write16(&b, 42, 0xa130f2, 0x0000);
+    CHECK_EQ(log.writes, 2u);
+    CHECK(log.upper && log.lower);
+    CHECK_EQ(md_bus_read16(&b, 42, 0x080000), 0xb000u);
+    CHECK_EQ(md_bus_read8(&b, 49, 0xa130ff), 0xcdu);
+    CHECK_EQ(log.reads, 2u);
+    CHECK_EQ(log.addr, 0xa130feu);
+    CHECK_EQ(md_bus_read16(&b, 56, 0xa13100), 0x4e71u);
+    md_bus_write16(&b, 63, 0xa13100, 0xffff);
+    CHECK_EQ(log.reads, 2u);
+    CHECK_EQ(log.writes, 2u);
+}
+
 TEST(md_bus_time_bank_writes_only_switch_banks_on_a_banked_cartridge)
 {
     boot(0x100000, false, false);
@@ -210,6 +266,42 @@ TEST(md_bus_sram_over_rom_needs_a130f1_bit0)
     md_bus_write8(&b, 0, 0xA130F1, 0x00);
     CHECK_EQ(md_bus_read16(&b, 0, 0x200010), rom_at(0x200010));
     CHECK_EQ(md_bus_read16(&b, 0, 0x210000), rom_at(0x210000));
+}
+
+TEST(md_bus_extended_ssf_uses_word_registers_and_maps_page_31_as_backup)
+{
+    boot(0x500000, false, false);
+    md_cart cart = b.cart;
+    cart.ssf_extended = true;
+    cart.sram = sram;
+    cart.sram_size = sizeof sram;
+    md_bus_reset(&b, &cart, false);
+    b.open_bus = 0x4e71u;
+    CHECK_EQ(md_bus_read16(&b, 0, 0x080000), 0xb001u);
+    md_bus_write8(&b, 0, 0xa130f3, 8);
+    CHECK_EQ(md_bus_read16(&b, 0, 0x080000), 0xb001u);
+    md_bus_write16(&b, 0, 0xa130f2, 0xffe8u);
+    CHECK_EQ(md_bus_read16(&b, 0, 0x080000), rom_at(0x400000));
+    CHECK_EQ(md_bus_read16(&b, 0, 0xa130f2), 0x4e71u);
+    md_bus_write16(&b, 0, 0xa130f0, 3);
+    CHECK_EQ(md_bus_read16(&b, 0, 0x000000), 0xb000u);
+    md_bus_write16(&b, 0, 0xa130f0, 0x8003u);
+    CHECK_EQ(md_bus_read16(&b, 0, 0x000000), 0xb003u);
+    md_bus_write16(&b, 0, 0xa130fe, 31);
+    md_bus_write16(&b, 0, 0x380000, 0xfaceu);
+    CHECK_EQ(md_bus_read16(&b, 0, 0x380000), 0);
+    md_bus_write16(&b, 0, 0xa130f0, 0xa003u);
+    md_bus_write16(&b, 0, 0x380000, 0xfaceu);
+    CHECK_EQ(md_bus_read16(&b, 0, 0x380000), 0xfaceu);
+    CHECK_EQ(sram[0], 0xfau);
+    CHECK_EQ(sram[1], 0xceu);
+    md_bus_write16(&b, 0, 0xa130f0, 0x8803u);
+    CHECK_EQ(md_bus_read16(&b, 0, 0x000000), 0x4e71u);
+    CHECK_EQ(md_bus_read16(&b, 0, 0x400000), 0xb003u);
+    CHECK_EQ(md_bus_read16(&b, 0, 0x780000), 0xfaceu);
+    md_bus_write16(&b, 0, 0xa130f0, 0x8003u);
+    CHECK_EQ(md_bus_read16(&b, 0, 0x000000), 0xb003u);
+    CHECK_EQ(md_bus_read16(&b, 0, 0x380000), 0xfaceu);
 }
 
 TEST(md_bus_ssf2_banks_remap_512k_windows)

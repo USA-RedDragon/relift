@@ -81,6 +81,14 @@ typedef enum md_sram_lanes {
     MD_SRAM_WORD = 3,
 } md_sram_lanes;
 
+/** @brief Optional cartridge-side decoder for the /TIME select at $A13000-$A130FF. */
+typedef struct md_cart_time {
+    void *opaque;
+    uint16_t (*read)(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t open);
+    /** @brief Return true when the cartridge handled the write instead of the built-in SRAM/SSF2 decoder. */
+    bool (*write)(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t data);
+} md_cart_time;
+
 /** @brief The cartridge as the bus sees it. */
 typedef struct md_cart {
     /** @brief The ROM image, big endian words; it must outlive the bus. */
@@ -99,6 +107,9 @@ typedef struct md_cart {
      * write protected by $A130F1 bit 1.
      */
     bool ssf2;
+    /** @brief Extended-SSF: word-only control registers, selectable slot zero, and battery RAM on page 31. */
+    bool ssf_extended;
+    const md_cart_time *time;
 } md_cart;
 
 /**
@@ -151,6 +162,7 @@ typedef struct md_bus {
     uint8_t bank[8];
     bool sram_enable;
     bool sram_writable;
+    bool cart_swapped;
     bool save_dirty;
     const char *save_path;
 
