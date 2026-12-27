@@ -118,6 +118,44 @@ static void eeprom_block(mach *t, const uint8_t *cmd, unsigned n, uint8_t *reply
     rl_n64_rdram_get(t->m, 0x2000 + 4, reply, n);
 }
 
+TEST(n64_cartridge_joybus_clock_can_be_stopped_set_and_resumed)
+{
+    mach t;
+    mach_new(&t);
+    uint8_t status[6] = {1, 3, 6}, reply[15];
+    eeprom_block(&t, status, sizeof status, reply);
+    CHECK_EQ(reply[1], 0x83u);
+    CHECK_EQ(rl_settings_set("n64.cart.rtc", "true"), RL_SETTING_OK);
+    eeprom_block(&t, status, sizeof status, reply);
+    CHECK_EQ(reply[1], 3u);
+    CHECK_EQ(reply[3], 0u);
+    CHECK_EQ(reply[4], 0x10u);
+    CHECK_EQ(reply[5], 0u);
+
+    uint8_t stop[13] = {10, 1, 8, 0, 0, 4};
+    eeprom_block(&t, stop, sizeof stop, reply);
+    advance(&t, 21 * MS);
+    eeprom_block(&t, status, sizeof status, reply);
+    CHECK_EQ(reply[5], 0x80u);
+    const uint8_t stamp[8] = {0x59, 0x59, 0xA3, 0x29, 4, 2, 0x24, 1};
+    uint8_t set[13] = {10, 1, 8, 2};
+    memcpy(set + 4, stamp, sizeof stamp);
+    eeprom_block(&t, set, sizeof set, reply);
+    advance(&t, RL_N64_HZ);
+    uint8_t read[13] = {2, 9, 7, 2};
+    eeprom_block(&t, read, sizeof read, reply);
+    CHECK(!memcmp(reply + 4, stamp, sizeof stamp));
+    uint8_t run[13] = {10, 1, 8, 0, 3, 0};
+    eeprom_block(&t, run, sizeof run, reply);
+    advance(&t, RL_N64_HZ + 21 * MS);
+    eeprom_block(&t, read, sizeof read, reply);
+    const uint8_t rollover[8] = {0, 0, 0x80, 1, 5, 3, 0x24, 1};
+    CHECK(!memcmp(reply + 4, rollover, sizeof rollover));
+    CHECK_EQ(reply[12], 0u);
+    CHECK_EQ(rl_settings_set("n64.cart.rtc", "false"), RL_SETTING_OK);
+    mach_free(&t);
+}
+
 TEST(n64_sram_answers_at_domain_2_and_mirrors_every_32_kib)
 {
     mach t;

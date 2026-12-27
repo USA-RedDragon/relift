@@ -2,8 +2,7 @@
  * @file eeprom.c
  * @brief The cartridge's EEPROM on joybus channel 4: the status answer
  * (4 or 16 Kbit), block reads and writes of 8 bytes, and the 6 ms the chip
- * stays busy after a write. The cartridge's other joybus device, the
- * real-time clock, is not present: its commands are invalid.
+ * stays busy after a write. The optional cartridge RTC shares channel 4.
  *
  * The command answers are ported from ares (n64/cartridge/joybus.cpp),
  * which carries this notice:
@@ -43,10 +42,13 @@ void rl_n64_eeprom_attach(rl_n64 *m)
 {
     m->cart.eeprom_done.fire = write_done;
     m->cart.eeprom_done.opaque = m;
+    rl_n64_rtc_declare();
 }
 
 unsigned rl_n64_cart_joybus(rl_n64 *m, unsigned send, unsigned recv, const uint8_t *input, uint8_t *output)
 {
+    if (send && input[0] >= 0x06u && input[0] <= 0x08u)
+        return rl_n64_rtc_comm(m, send, recv, input, output);
     bool valid = false;
     uint32_t mask = m->cart.eeprom_len - 1u;
 

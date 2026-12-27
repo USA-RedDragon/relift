@@ -116,6 +116,12 @@ typedef struct n64_pak {
     bool formatted, changed, address_error, probe, rumbling;
 } n64_pak;
 
+typedef struct n64_cart_rtc {
+    uint8_t block[2][8];
+    uint64_t seconds, tick;
+    bool initialized;
+} n64_cart_rtc;
+
 /** @brief The PI device a cartridge bus access reaches. */
 enum { BUS_NONE, BUS_ROM, BUS_SRAM, BUS_FLASH, BUS_DD };
 
@@ -272,6 +278,7 @@ struct rl_n64 {
         uint8_t dirty;
         uint64_t changed;
         n64_flash fl;
+        n64_cart_rtc rtc;
         rl_event eeprom_done;
         uint8_t dev;
         uint32_t view;
@@ -436,6 +443,8 @@ void rl_n64_flash_attach(rl_n64 *m);
 unsigned rl_n64_cart_joybus(rl_n64 *m, unsigned send, unsigned recv, const uint8_t *input, uint8_t *output);
 /** @brief Sets up the EEPROM's event. */
 void rl_n64_eeprom_attach(rl_n64 *m);
+void rl_n64_rtc_declare(void);
+unsigned rl_n64_rtc_comm(rl_n64 *m, unsigned send, unsigned recv, const uint8_t *input, uint8_t *output);
 /** @brief Sets up PI's events. */
 void rl_n64_pi_attach(rl_n64 *m);
 

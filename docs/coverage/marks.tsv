@@ -333,6 +333,10 @@ runtime/guests/n64/tests/test_pad.c	coverage-test	n64/modes	pif.ports.2-4
 runtime/guests/n64/pak.c	coverage	n64/modes	pif.pak.controller pif.pak.rumble pif.pak.status-byte
 runtime/guests/n64/tests/test_pak.c	coverage-test	n64/modes	pif.pak.controller pif.pak.rumble pif.pak.status-byte
 runtime/guests/n64/tests/test_pak.c	coverage-test	n64/registers	joybus:0x02 joybus:0x03
+runtime/guests/n64/cart_rtc.c	coverage	n64/modes	pif.rtc
+runtime/guests/n64/cart_rtc.c	coverage	n64/registers	joybus:0x06 joybus:0x07 joybus:0x08
+runtime/guests/n64/tests/test_save.c	coverage-test	n64/modes	pif.rtc
+runtime/guests/n64/tests/test_save.c	coverage-test	n64/registers	joybus:0x06 joybus:0x07 joybus:0x08
 runtime/guests/n64/run/tests/test_run.c	coverage-test	n64/disk	boot.ipl
 runtime/guests/pokemini/pokemini.c	coverage	pokemini/io	reg:0x00 reg:0x01 reg:0x02 open-bus
 runtime/guests/pokemini/irq.c	coverage	pokemini/io	reg:0x20 reg:0x21 reg:0x22 reg:0x23 reg:0x24 reg:0x25 reg:0x26 reg:0x27 reg:0x28 reg:0x29 reg:0x2A irq.priority irq.level irq:0x03 irq:0x04 irq:0x05 irq:0x06 irq:0x07 irq:0x08 irq:0x09 irq:0x0A irq:0x0B irq:0x0C irq:0x0D irq:0x0E irq:0x0F irq:0x10 irq:0x13 irq:0x14 irq:0x15 irq:0x16 irq:0x17 irq:0x18 irq:0x19 irq:0x1A irq:0x1B irq:0x1C irq:0x1D irq:0x1E irq:0x1F
