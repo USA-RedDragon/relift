@@ -32,6 +32,11 @@ pub struct Report {
     pub guessed: BTreeMap<Site, BTreeSet<Miss>>,
     pub vectors: BTreeSet<u64>,
     pub unknown_vectors: BTreeSet<(Site, bool)>,
+    pub unmatched_returns: BTreeSet<Site>,
+    pub entries: BTreeSet<Site>,
+    pub tables: BTreeMap<Site, BTreeSet<u32>>,
+    pub bounded: u64,
+    pub keys: usize,
     pub steps: u64,
     pub truncated: bool,
 }
@@ -81,6 +86,26 @@ pub trait Map: Arch {
     /// Only a single byte at an exact address can carry a known latch value.
     fn write(&self, m: &mut Mapping, range: RangeInclusive<u32>, v: Option<u32>);
     fn masked(&self, m: Mapping, regs: &[Val]) -> u32;
+    /// Resolve finite addresses and targets, recording call entries and tables.
+    fn finite_transfers(&self) -> bool {
+        false
+    }
+    /// Restrict register values on one arm of an unknown branch.
+    fn refine(&self, _: &Fetch, _: bool, _: &mut [Val]) -> bool {
+        false
+    }
+    /// Saved continuations for link-register calls. Zero uses ambient returns.
+    fn link_depth(&self) -> usize {
+        0
+    }
+    /// Map vectors with the same interrupt mask to one effect group.
+    fn interrupt_group(&self, index: usize) -> usize {
+        index
+    }
+    /// Number of updates before widening a changing abstract value.
+    fn widen_after(&self) -> u16 {
+        MAX_VISITS
+    }
     /// Initial register values outside reset (interrupt and fallback roots).
     fn asynchronous(&self) -> Vec<Val> {
         self.entry()
@@ -145,6 +170,7 @@ struct Path {
     m: Mapping,
     vector: [Option<u8>; 2],
     address: Option<u32>,
+    links: usize,
     guessed: bool,
 }
 impl Report {
@@ -227,6 +253,20 @@ struct Bus<'a, M> {
 }
 impl<M: Map> Mem for Bus<'_, M> {
     fn load(&mut self, a: &Val, n: u8) -> Val {
+        if self.map.finite_transfers() {
+            if let Val::K(addr) = a {
+                return self.map.rom(*addr, n).map_or(Val::Top, Val::K);
+            }
+            let Val::S(addrs) = a else { return Val::Top };
+            let mut values = Vec::with_capacity(addrs.len());
+            for &addr in addrs.iter() {
+                let Some(value) = self.map.rom(addr, n) else {
+                    return Val::Top;
+                };
+                values.push(value);
+            }
+            return Val::of(values);
+        }
         if n == 1
             && let Val::K(a) = a
             && let Some(b) = self.map.byte(*a, self.path.m.bank)
@@ -325,6 +365,40 @@ impl Snapshot {
         }
     }
 }
+/// Intern the call suffix without copying it at each instruction.
+#[derive(Default)]
+struct Links {
+    stacks: Vec<Rc<[u64]>>,
+    ids: HashMap<Rc<[u64]>, usize>,
+}
+impl Links {
+    fn get(&self, id: usize) -> &[u64] {
+        if id == 0 { &[] } else { &self.stacks[id - 1] }
+    }
+    fn intern(&mut self, stack: &[u64]) -> usize {
+        if stack.is_empty() {
+            return 0;
+        }
+        if let Some(id) = self.ids.get(stack) {
+            return *id;
+        }
+        let stack = Rc::<[u64]>::from(stack);
+        self.stacks.push(stack.clone());
+        self.ids.insert(stack, self.stacks.len());
+        self.stacks.len()
+    }
+    fn push(&mut self, id: usize, ret: u64, depth: usize) -> usize {
+        let stack = self.get(id);
+        let mut next = stack[stack.len().saturating_sub(depth - 1)..].to_vec();
+        next.push(ret);
+        self.intern(&next)
+    }
+    fn pop(&mut self, id: usize) -> Option<(u64, usize)> {
+        let stack = self.stacks.get(id.checked_sub(1)?)?.clone();
+        let (ret, rest) = stack.split_last()?;
+        Some((*ret, self.intern(rest)))
+    }
+}
 struct Sources<'a, M> {
     map: &'a M,
     engine: Engine<'a>,
@@ -403,7 +477,8 @@ impl<M: Map> Sources<'_, M> {
                 return;
             }
         }
-        self.engine.enqueue((fid, pc, ANY_DEPTH, false), st);
+        self.engine
+            .enqueue::<false>((fid, pc, ANY_DEPTH, false), st, self.map.widen_after());
     }
 }
 /// Lifetime of immutable lifts keyed by source and full block address.
@@ -468,6 +543,7 @@ pub fn discover<M: Map>(
         for &pc in extra {
             w.edge(root(pc), pc, Path::default(), w.empty())
         }
+        let mut links = Links::default();
         let mut calls = BTreeSet::new();
         let mut continuations = BTreeSet::new();
         let mut queued = BTreeSet::new();
@@ -479,6 +555,7 @@ pub fn discover<M: Map>(
             while let Some(k) = w.engine.wl.pop_front() {
                 if w.report.steps == limits.steps {
                     w.report.truncated = true;
+                    w.report.keys = w.engine.states.len();
                     return w.report;
                 }
                 w.report.steps += 1;
@@ -566,7 +643,7 @@ pub fn discover<M: Map>(
                 {
                     bus.sync(&mut done.state);
                 }
-                let after = bus.path;
+                let mut after = bus.path;
                 let out = after.m;
                 if bus.switched && map.window(pc) {
                     w.report.switches.insert(site);
@@ -593,7 +670,11 @@ pub fn discover<M: Map>(
                 }
                 w.note(out.bank);
                 if let Flow::Call { ret } = done.flow {
-                    calls.insert((ret, m.handler));
+                    if map.link_depth() != 0 {
+                        after.links = links.push(path.links, ret, map.link_depth());
+                    } else {
+                        calls.insert((ret, m.handler));
+                    }
 
                     if let Some(s) = map.source(ret, m.bank) {
                         if map.continuation_roots() && queued.insert((ret, s, m.handler)) {
@@ -620,7 +701,44 @@ pub fn discover<M: Map>(
                         w.empty(),
                     )
                 }
+                let finite = map.finite_transfers();
+                let targets = match &done.exit {
+                    Exit::Dyn(v) if finite => v.elems(),
+                    _ => None,
+                };
+                let returning = map.link_depth() != 0 && matches!(done.flow, Flow::Return);
+                let caller = if returning {
+                    links.pop(path.links)
+                } else {
+                    None
+                };
+                if let Some(ts) = &targets
+                    && !returning
+                {
+                    w.report.tables.entry(site).or_default().extend(ts);
+                }
+                let mut other = None;
+                if matches!(done.exit, Exit::Select { .. }) {
+                    let mut taken = done.state.clone();
+                    w.report.bounded += u64::from(map.refine(f, true, &mut taken.regs));
+                    w.report.bounded += u64::from(map.refine(f, false, &mut done.state.regs));
+                    other = Some(taken);
+                }
                 let mut go = |t, state| {
+                    let mut after = after;
+                    if returning {
+                        after.links = caller.filter(|(ret, _)| *ret == t).map_or(0, |(_, id)| id);
+                    }
+                    if finite
+                        && matches!(done.flow, Flow::Call { .. })
+                        && map.code(t as u32)
+                        && let Some(source) = map.source(t, out.bank)
+                    {
+                        w.report.entries.insert(Site {
+                            source,
+                            addr: t as u32,
+                        });
+                    }
                     if !map.redispatch()
                         && map.window(pc)
                         && m.bank != instruction_bank
@@ -635,13 +753,26 @@ pub fn discover<M: Map>(
                         w.edge(site, t, after, state)
                     }
                 };
+                if let Some(ts) = targets {
+                    for t in ts {
+                        go(u64::from(t), done.state.clone());
+                    }
+                    continue;
+                }
                 match done.exit {
                     Exit::To(t) => go(t, done.state),
                     Exit::Select { taken, not_taken } => {
-                        go(taken, done.state.clone());
+                        go(taken, other.unwrap());
                         go(not_taken, done.state)
                     }
                     Exit::Dyn(_) if f.interrupt_return => {}
+                    Exit::Dyn(_) if returning => {
+                        if let Some((ret, _)) = caller {
+                            go(ret, done.state);
+                        } else {
+                            w.report.unmatched_returns.insert(site);
+                        }
+                    }
                     Exit::Dyn(_) => {
                         if let Some(i) = m.handler
                             && !matches!(done.flow, Flow::Return)
@@ -664,7 +795,7 @@ pub fn discover<M: Map>(
                         Path {
                             m: Mapping {
                                 bank: irq.flatten(),
-                                handler: Some(i),
+                                handler: Some(map.interrupt_group(i)),
                                 masked: 0,
                             },
                             ..Path::default()
@@ -724,6 +855,7 @@ pub fn discover<M: Map>(
             }
         }
         if effects == next {
+            w.report.keys = w.engine.states.len();
             return w.report;
         }
         effects = next;

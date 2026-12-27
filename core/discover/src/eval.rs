@@ -332,7 +332,7 @@ pub(crate) fn transfer<const SYMBOLIC: bool>(
                 }
                 Val::Top
             }
-            Op::Intrinsic(call) => {
+            Op::Intrinsic(call) if SYMBOLIC => {
                 let args: Vec<Val> = call.args.iter().map(|x| g(x).clone()).collect();
                 if arch.halts(call.name, &args) && stop.is_none() {
                     stop = Some(Stop::Stopped);

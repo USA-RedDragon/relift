@@ -137,7 +137,9 @@ impl Val {
         if self == o {
             return self.clone();
         }
-        if let Some(v) = stride_join(self, o) {
+        if (matches!(self, Val::Idx(..)) || matches!(o, Val::Idx(..)))
+            && let Some(v) = stride_join(self, o)
+        {
             return v;
         }
         match (self.elems(), o.elems()) {
@@ -262,42 +264,33 @@ pub fn part(x: &Val, lo: u8, bits: u8, aw: u32) -> Val {
     }
 }
 
-fn lift(args: &[&Val], f: &dyn Fn(&[u32]) -> u32) -> Option<Val> {
+fn lift(args: &[&Val], f: impl Fn(&[u32]) -> u32) -> Option<Val> {
+    fn values(v: &Val) -> Option<&[u32]> {
+        match v {
+            Val::K(k) => Some(std::slice::from_ref(k)),
+            Val::S(s) => Some(s),
+            _ => None,
+        }
+    }
     match args {
-        [Val::K(a)] => return Some(Val::K(f(&[*a]))),
-        [Val::K(a), Val::K(b)] => return Some(Val::K(f(&[*a, *b]))),
-        _ => {}
-    }
-    let mut sets = Vec::with_capacity(args.len());
-    let mut n = 1usize;
-    for a in args {
-        let e = a.elems()?;
-        n = n.saturating_mul(e.len());
-        if n > PAIRS_MAX {
-            return Some(Val::Top);
-        }
-        sets.push(e);
-    }
-    let mut out = Vec::with_capacity(n);
-    let mut idx = vec![0usize; sets.len()];
-    let mut cur = vec![0u32; sets.len()];
-    loop {
-        for (i, s) in sets.iter().enumerate() {
-            cur[i] = s[idx[i]];
-        }
-        out.push(f(&cur));
-        let mut i = 0;
-        loop {
-            if i == sets.len() {
-                return Some(Val::of(out));
+        [Val::K(a)] => Some(Val::K(f(&[*a]))),
+        [Val::K(a), Val::K(b)] => Some(Val::K(f(&[*a, *b]))),
+        [a] => Some(Val::of(values(a)?.iter().map(|x| f(&[*x])).collect())),
+        [a, b] => {
+            let (xs, ys) = (values(a)?, values(b)?);
+            let n = xs.len().saturating_mul(ys.len());
+            if n > PAIRS_MAX {
+                return Some(Val::Top);
             }
-            idx[i] += 1;
-            if idx[i] < sets[i].len() {
-                break;
+            let mut out = Vec::with_capacity(n);
+            for y in ys {
+                for x in xs {
+                    out.push(f(&[*x, *y]));
+                }
             }
-            idx[i] = 0;
-            i += 1;
+            Some(Val::of(out))
         }
+        _ => unreachable!(),
     }
 }
 
@@ -307,7 +300,7 @@ fn width(bits: u32) -> Width {
 
 /// A one-operand operation of width `w`.
 pub fn un(op: UnOp, a: &Val, w: u32) -> Val {
-    lift(&[a], &|v| {
+    lift(&[a], |v| {
         eval_un(op, u128::from(v[0]), width(w)) as u32 & mask(w)
     })
     .unwrap_or(Val::Top)
@@ -325,7 +318,7 @@ fn submasks(m: u32) -> Val {
 
 /// A two-operand operation of width `w` on the same operand twice.
 pub fn bin_same(op: BinOp, a: &Val, w: u32, aw: u32) -> Val {
-    if let Some(v) = lift(&[a], &|v| {
+    if let Some(v) = lift(&[a], |v| {
         eval_bin(op, u128::from(v[0]), u128::from(v[0]), width(w)) as u32 & mask(w)
     }) {
         return v;
@@ -349,7 +342,7 @@ pub fn bin(op: BinOp, a: &Val, b: &Val, w: u32, index: [bool; 2], aw: u32) -> Va
     if op == BinOp::And && (*a == zero || *b == zero) {
         return zero;
     }
-    if let Some(v) = lift(&[a, b], &|v| {
+    if let Some(v) = lift(&[a, b], |v| {
         eval_bin(op, u128::from(v[0]), u128::from(v[1]), width(w)) as u32 & mask(w)
     }) {
         return v;
@@ -439,7 +432,7 @@ pub fn bin(op: BinOp, a: &Val, b: &Val, w: u32, index: [bool; 2], aw: u32) -> Va
 
 /// A comparison of operands of width `w`.
 pub fn cmp(op: CmpOp, a: &Val, b: &Val, w: u32) -> Val {
-    if let Some(v) = lift(&[a, b], &|v| {
+    if let Some(v) = lift(&[a, b], |v| {
         u32::from(eval_cmp(op, u128::from(v[0]), u128::from(v[1]), width(w)))
     }) {
         return v;
@@ -469,7 +462,7 @@ pub fn select(c: &Val, a: &Val, b: &Val) -> Val {
 
 /// Extension of a `from`-bit value to `to` bits.
 pub fn ext(kind: ExtKind, a: &Val, from: u32, to: u32, aw: u32) -> Val {
-    if let Some(v) = lift(&[a], &|v| {
+    if let Some(v) = lift(&[a], |v| {
         let x = v[0] & mask(from);
         let r = match kind {
             ExtKind::Sign if from < 32 && x >> (from - 1) & 1 == 1 => x | !mask(from),
@@ -512,7 +505,7 @@ pub fn extract(a: &Val, lo: u8, w: u32, aw: u32) -> Val {
     if a.konst() && u32::from(lo) + w > 32 {
         return Val::Top;
     }
-    if let Some(v) = lift(&[a], &|v| (v[0] >> lo) & mask(w)) {
+    if let Some(v) = lift(&[a], |v| (v[0] >> lo) & mask(w)) {
         return v;
     }
     match a {
@@ -543,7 +536,7 @@ pub fn concat(hi: &Val, lo: &Val, lb: u32, w: u32, aw: u32) -> Val {
     if (w > 32 || lb >= 32) && hi.konst() && lo.konst() {
         return Val::Cat(Rc::new(hi.clone()), Rc::new(lo.clone()), lb as u8);
     }
-    if let Some(v) = lift(&[hi, lo], &|v| ((v[0] << lb) | (v[1] & mask(lb))) & mask(w)) {
+    if let Some(v) = lift(&[hi, lo], |v| ((v[0] << lb) | (v[1] & mask(lb))) & mask(w)) {
         return v;
     }
     if let (Val::Part(x, a, b1), Val::Part(y, c, b0)) = (hi, lo)

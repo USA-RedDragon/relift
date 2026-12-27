@@ -414,24 +414,49 @@ impl<'a> Engine<'a> {
                     .iter()
                     .any(|i| matches!(i.op, Op::Set(s, _) if s == r))
         });
-        self.enqueue((fid, pc, depth, finite), ctx)
+        self.enqueue::<true>((fid, pc, depth, finite), ctx, MAX_VISITS)
     }
 
-    fn enqueue(&mut self, k: SKey, ctx: State) -> bool {
+    fn enqueue<const SYMBOLIC: bool>(&mut self, k: SKey, ctx: State, widen_after: u16) -> bool {
         use std::collections::hash_map::Entry;
         match self.states.entry(k) {
             Entry::Occupied(mut slot) => {
                 let old = slot.get();
                 let v = self.visits.entry(k).or_insert(0);
-                let nc = old.meet(&ctx, *v + 1 > MAX_VISITS);
-                if nc == *old {
-                    *v += 1;
-                    return false;
+                if !SYMBOLIC {
+                    *v = v.saturating_add(1);
+                    let st = slot.get_mut();
+                    let mut changed = false;
+                    for (x, y) in st.regs.iter_mut().zip(&ctx.regs) {
+                        if x == y {
+                            continue;
+                        }
+                        let n = if *v > widen_after {
+                            val::widen(x, y)
+                        } else {
+                            x.join(y)
+                        };
+                        if *x != n {
+                            *x = n;
+                            changed = true;
+                        }
+                    }
+                    let before = st.mem.len();
+                    st.mem.retain(|loc, v| ctx.mem.get(loc) == Some(v));
+                    if !changed && st.mem.len() == before {
+                        return false;
+                    }
+                } else {
+                    let nc = old.meet(&ctx, *v + 1 > widen_after);
+                    if nc == *old {
+                        *v += 1;
+                        return false;
+                    }
+                    if nc.regs != old.regs || nc.mem != old.mem {
+                        *v += 1;
+                    }
+                    slot.insert(nc);
                 }
-                if nc.regs != old.regs || nc.mem != old.mem {
-                    *v += 1;
-                }
-                slot.insert(nc);
             }
             Entry::Vacant(slot) => {
                 slot.insert(ctx);
