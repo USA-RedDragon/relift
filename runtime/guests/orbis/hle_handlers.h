@@ -116,6 +116,7 @@ uint64_t h_sceKernelGetTscFrequency(rl_orbis_call *k);
 uint64_t h_sceKernelGetdents(rl_orbis_call *k);
 uint64_t h_sceKernelGettimeofday(rl_orbis_call *k);
 uint64_t h_sceKernelMapDirectMemory(rl_orbis_call *k);
+uint64_t h_sceKernelMapDirectMemory2(rl_orbis_call *k);
 uint64_t h_sceKernelMapFlexibleMemory(rl_orbis_call *k);
 uint64_t h_sceKernelMapNamedFlexibleMemory(rl_orbis_call *k);
 uint64_t h_sceKernelMkdir(rl_orbis_call *k);

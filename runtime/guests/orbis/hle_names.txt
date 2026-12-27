@@ -197,6 +197,7 @@ sceKernelAllocateDirectMemory
 sceKernelAllocateMainDirectMemory
 sceKernelGetDirectMemorySize
 sceKernelMapDirectMemory
+sceKernelMapDirectMemory2
 sceKernelReleaseDirectMemory
 sceKernelMprotect
 sceKernelMunmap

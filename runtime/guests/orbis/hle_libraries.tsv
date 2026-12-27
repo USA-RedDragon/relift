@@ -114,6 +114,7 @@ sceKernelAllocateDirectMemory	libkernel	ps5
 sceKernelAllocateMainDirectMemory	libkernel	ps5
 sceKernelGetDirectMemorySize	libkernel	ps5
 sceKernelMapDirectMemory	libkernel	ps5
+sceKernelMapDirectMemory2	libkernel	ps5
 sceKernelReleaseDirectMemory	libkernel	ps5
 scePadSetVibration	libScePad	ps5
 scePadSetLightBar	libScePad	ps5

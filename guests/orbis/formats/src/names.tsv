@@ -4513,6 +4513,7 @@ sceKernelGetTscFrequency	relift
 sceKernelGetdents	relift
 sceKernelGettimeofday	relift
 sceKernelMapDirectMemory	relift
+sceKernelMapDirectMemory2	relift
 sceKernelMapFlexibleMemory	relift
 sceKernelMapNamedFlexibleMemory	relift
 sceKernelMkdir	relift

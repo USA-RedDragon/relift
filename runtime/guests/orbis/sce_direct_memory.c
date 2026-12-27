@@ -25,6 +25,11 @@ uint64_t h_sceKernelMapDirectMemory(rl_orbis_call *k)
     return rl_orbis_sce_error(rc);
 }
 
+uint64_t h_sceKernelMapDirectMemory2(rl_orbis_call *k)
+{
+    rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelMapDirectMemory2", "PS5 mapping contract is not verified");
+}
+
 uint64_t h_sceKernelReleaseDirectMemory(rl_orbis_call *k)
 {
     int rc = rl_orbis_direct_release(k->a[0], k->a[1]);
