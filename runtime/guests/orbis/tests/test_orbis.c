@@ -885,6 +885,11 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                     if (filter) {
                         unsigned red = filter == 1 ? (x / 2) * 32 : !x ? 0 : x >= 15 ? 224 : x * 16 - 8;
                         unsigned green = filter == 1 ? (y / 2) * 32 : !y ? 0 : y >= 15 ? 224 : y * 16 - 8;
+                        unsigned wrap = rl_ld32(mem, DATA + 0x68);
+                        if (wrap) {
+                            red = 32 * (wrap == 1 ? x % 8 : x < 8 ? x : 15 - x);
+                            green = 32 * (wrap == 2 ? y % 8 : y < 8 ? y : 15 - y);
+                        }
                         unsigned blue = 34;
                         if (volume)
                             blue += filter == 1 ? (x >= 8 ? 128 : 0) : x < 4 ? 0 : x > 11 ? 128 : x * 16 - 56;
@@ -2672,6 +2677,21 @@ TEST(orbis_gfx10_submit_graphics)
     memcpy(image + (tail - g_data), filtered, sizeof filtered);
     image[0x5C] = 2;
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    uint32_t repeated[sizeof Filtered / 4];
+    memcpy(repeated, Filtered, sizeof repeated);
+    CHECK_EQ(repeated[101], 0x3D800000);
+    repeated[101] = 0x3E000000;
+    stages[1].spv = repeated;
+    for (unsigned pass = 1; pass <= 2; pass++) {
+        filtered[18] = pass == 1 ? 8 : 1 | (1u << 27);
+        filtered[20] = pass == 1 ? 5 << 20 : 0;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        image[0x68] = pass;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    }
+    stages[1].spv = Filtered;
+    image[0x68] = 0;
+    filtered[18] = 18;
     filtered[20] = 1 << 20;
     memcpy(image + (tail - g_data), filtered, sizeof filtered);
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "FILTER"));

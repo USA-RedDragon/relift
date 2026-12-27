@@ -459,9 +459,12 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
     DRAW_PROCS(LOAD)
 #undef LOAD
     if (programs->texture && programs->texture->combined) {
+        /** @brief Mesa radv_sampler.c radv_tex_wrap: SQ_TEX_WRAP, MIRROR and CLAMP_LAST_TEXEL. */
+        static const VkSamplerAddressMode modes[] = { VK_SAMPLER_ADDRESS_MODE_REPEAT,
+            VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
         VkFilter filter = programs->texture->linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
         VkSamplerCreateInfo sampler = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = filter, .minFilter = filter,
-            .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+            .addressModeU = modes[programs->texture->clamp_x], .addressModeV = modes[programs->texture->clamp_y],
             .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
         if (!create_image(j, &programs->texture->image, 2, VK_FORMAT_R8G8B8A8_UNORM,
                           programs->texture->volume ? programs->texture->depth : 0) ||
@@ -542,7 +545,9 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         rl_orbis_pm4_fail(p, k, "unsupported texture SW_MODE");
     if (mode && t[4])
         rl_orbis_pm4_fail(p, k, "unsupported tiled texture DEPTH or PITCH");
-    if ((t[8] & 63) != 18)
+    texture->clamp_x = t[8] & 7;
+    texture->clamp_y = (t[8] >> 3) & 7;
+    if (texture->clamp_x > 2 || texture->clamp_y > 2 || (!texture->combined && (t[8] & 63) != 18))
         rl_orbis_pm4_fail(p, k, "unsupported sampler CLAMP_X or CLAMP_Y");
     texture->linear = texture->combined && t[10] == (5u << 20);
     if ((t[8] & ~0x81FFu) != (texture->linear ? 0 : 1u << 27))
