@@ -102,11 +102,15 @@ uint64_t h_sceAgcCbSetShRegisterRangeDirect(rl_orbis_call *k)
     return append_dcb(k->a[0], words, bytes + 2 * sizeof words[0], "sceAgcCbSetShRegisterRangeDirect");
 }
 
+/** @brief Emits the empty forms from obSCEne de5efc40 agc.c:22425-22432.
+ * The second probe supplies 0x1000; it is not a Boolean input.
+ */
 static uint64_t append_empty_indirect_regs(rl_orbis_call *k, uint32_t header, const char *name)
 {
-    if (k->a[1] > 1 || (uint32_t)k->a[2] != 0)
-        rl_orbis_stop("orbis-agc", "%s: unmeasured populated indirect register arguments", name);
-    uint32_t packet[] = { header, (uint32_t)k->a[1] << 12, 0, 0x80000000u, 0 };
+    uint64_t selector = k->a[1];
+    if ((selector != 0 && selector != 0x1000) || (uint32_t)k->a[2])
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured indirect register selector or populated table");
+    uint32_t packet[] = { header, (uint32_t)selector, 0, 0x80000000u, 0 };
     return append_dcb(k->a[0], packet, sizeof packet, name);
 }
 
@@ -210,17 +214,18 @@ static uint64_t append_acquire(rl_orbis_call *k, uint32_t control, const char *n
 }
 
 /** @brief The observed zero-range ACB barrier, including the GCR selector.
- * obSCEne de5efc40 report-20261013-172400.log:23581-23597.
+ * obSCEne de5efc40 agc.c:22425-22432, report-20261013-172400.log:23581-23597.
  */
 uint64_t h_sceAgcAcbAcquireMem(rl_orbis_call *k)
 {
     const char *name = "sceAgcAcbAcquireMem";
-    if ((uint32_t)k->a[1] > 1 || k->a[2] || k->a[3] || (uint32_t)k->a[4])
-        rl_orbis_stop("orbis-agc", "%s: unmeasured cache control, memory range or poll interval", name);
-    return append_acquire(k, (uint32_t)k->a[1] << 12, name);
+    uint32_t selector = (uint32_t)k->a[1];
+    if ((selector != 0 && selector != 0x1000) || k->a[2] || k->a[3] || (uint32_t)k->a[4])
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured cache control, memory range or poll interval");
+    return append_acquire(k, selector, name);
 }
 
-/** @brief The observed zero-range DCB barrier; both tested engine values emit the same packet.
+/** @brief The observed zero-range DCB barrier; selectors 0 and 0x1000 emit the same packet.
  * obSCEne de5efc40 report-20261013-172400.log:23675-23691,24168-24174.
  */
 uint64_t h_sceAgcDcbAcquireMem(rl_orbis_call *k)
@@ -231,8 +236,9 @@ uint64_t h_sceAgcDcbAcquireMem(rl_orbis_call *k)
     if (!sp || sp > UINT64_MAX - 8 || !rl_orbis_guest_accessible(sp + 8, sizeof poll, RL_VM_R) ||
         !rl_orbis_read(sp + 8, &poll, sizeof poll))
         rl_orbis_stop("orbis-agc", "%s: unreadable poll interval argument", name);
-    if ((uint8_t)k->a[1] > 1 || (uint32_t)k->a[2] || (uint32_t)k->a[3] || k->a[4] || k->a[5] || poll)
-        rl_orbis_stop("orbis-agc", "%s: unmeasured engine, cache control, memory range or poll interval", name);
+    uint64_t selector = k->a[1];
+    if ((selector != 0 && selector != 0x1000) || (uint32_t)k->a[2] || (uint32_t)k->a[3] || k->a[4] || k->a[5] || poll)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured engine, cache control, memory range or poll interval");
     return append_acquire(k, 0, name);
 }
 
@@ -286,13 +292,14 @@ uint64_t h_sceAgcDcbEventWrite(rl_orbis_call *k)
 }
 
 /** @brief Emits only the zero event recorded in the ACB probe.
- * obSCEne de5efc40 report-20261013-172400.log:24292-24303.
+ * obSCEne de5efc40 agc.c:22425-22432, report-20261013-172400.log:24292-24303.
  */
 uint64_t h_sceAgcAcbEventWrite(rl_orbis_call *k)
 {
     const char *name = "sceAgcAcbEventWrite";
-    if ((uint32_t)k->a[1] > 1 || (uint32_t)k->a[2])
-        rl_orbis_stop("orbis-agc", "%s: unmeasured event or event control", name);
+    uint32_t selector = (uint32_t)k->a[1];
+    if ((selector != 0 && selector != 0x1000) || (uint32_t)k->a[2])
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured event or event control");
     return append_event(k, 0, name);
 }
 

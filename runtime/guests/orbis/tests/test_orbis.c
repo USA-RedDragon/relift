@@ -3152,7 +3152,7 @@ TEST(orbis_ps5_agc_indirect_register_builders_and_address_patches_share_a_packet
     for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
         uint64_t record[] = { INSTANCE_WORDS, first + 20, first, first + 20 };
         CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
-        CHECK_EQ(H6(cases[i].builder, INSTANCE_DCB, 1, 0, 0, 0, 0), first);
+        CHECK_EQ(H6(cases[i].builder, INSTANCE_DCB, 0x1000, 0, 0, 0, 0), first);
         CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), first + 20);
         uint32_t expect[] = { cases[i].header, 0x1000, 0, 0x80000000u, 0 }, words[5];
         CHECK(rl_orbis_read(first, words, sizeof words));
@@ -3273,16 +3273,17 @@ TEST(orbis_ps5_agc_acquire_builders_feed_the_packet_processor)
     const uint64_t record[] = { INSTANCE_WORDS, stop + 4, first, stop };
     g_c->r[RL_X64_RSP] = INSTANCE_WORDS + 96;
     rl_st64(rl_orbis_mem(), INSTANCE_WORDS + 104, 0);
-    const struct { const char *builder, *size; uint32_t control; } cases[] = {
-        { "sceAgcDcbAcquireMem", "sceAgcDcbAcquireMemGetSize", 0 },
-        { "sceAgcAcbAcquireMem", "sceAgcAcbAcquireMemGetSize", 0x1000 },
+    const struct { const char *builder, *size; uint32_t selector, control; } cases[] = {
+        { "sceAgcDcbAcquireMem", "sceAgcDcbAcquireMemGetSize", 0, 0 },
+        { "sceAgcDcbAcquireMem", "sceAgcDcbAcquireMemGetSize", 0x1000, 0 },
+        { "sceAgcAcbAcquireMem", "sceAgcAcbAcquireMemGetSize", 0x1000, 0x1000 },
     };
     for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
         CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
         rl_st32(rl_orbis_mem(), INSTANCE_WORDS, 0x419);
         rl_st32(rl_orbis_mem(), stop, 0x529);
         CHECK_EQ(H0(cases[i].size), 32);
-        CHECK_EQ(H2(cases[i].builder, INSTANCE_DCB, 1), first);
+        CHECK_EQ(H2(cases[i].builder, INSTANCE_DCB, cases[i].selector), first);
         CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), stop);
         const uint32_t expect[] = { 0xc0065800u, 0, 0, 0, 0, 0, 0, cases[i].control };
         uint32_t words[sizeof expect / sizeof expect[0]];
@@ -3333,7 +3334,7 @@ TEST(orbis_ps5_agc_event_builders_emit_measured_packets_with_named_stops)
     const uint64_t record[] = { INSTANCE_WORDS, end + 4, first, end };
     const struct { const char *api; uint32_t arg, body; } cases[] = {
         { "sceAgcDcbEventWrite", 0x3e, 0x3e },
-        { "sceAgcAcbEventWrite", 0, 0 },
+        { "sceAgcAcbEventWrite", 0x1000, 0 },
     };
     CHECK_EQ(H0("sceAgcAcbEventWriteGetSize"), 8);
     for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
