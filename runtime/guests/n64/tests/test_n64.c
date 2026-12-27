@@ -31,7 +31,7 @@ typedef struct mach {
     uint8_t *rom;
 } mach;
 
-static mach mach_new(size_t rom_len)
+static mach mach_new_region(size_t rom_len, uint8_t region)
 {
     mach t;
     t.rom = calloc(1, rom_len);
@@ -41,12 +41,18 @@ static mach mach_new(size_t rom_len)
     t.rom[1] = 0x37;
     t.rom[2] = 0x12;
     t.rom[3] = 0x40;
+    t.rom[0x3E] = region;
     t.s = rl_sched_create(NULL);
     t.k = rl_sched_add_cpu(t.s, 1);
     t.m = rl_n64_create(t.rom, rom_len);
     rl_n64_attach(t.m, t.s, t.k);
     rl_n64_mi_lower(t.m, RL_N64_IRQ_ALL);
     return t;
+}
+
+static mach mach_new(size_t rom_len)
+{
+    return mach_new_region(rom_len, (uint8_t)(0x3Eu * 7u));
 }
 
 static void mach_free(mach *t)
@@ -348,6 +354,52 @@ TEST(n64_vi_counts_lines_and_interrupts_at_its_line)
     CHECK(seen > 200);
     rl_n64_write(t.m, 0x04400010u, 4, 0);
     CHECK_EQ(rl_n64_irq_pending(t.m), 0);
+    mach_free(&t);
+}
+
+TEST(n64_vi_mpal_uses_its_slower_video_clock)
+{
+    mach ntsc = mach_new_region(0x2000, 'E');
+    mach mpal = mach_new_region(0x2000, 'B');
+    mach *const consoles[] = {&ntsc, &mpal};
+    const uint64_t span = 200u * 3090u * (uint64_t)RL_N64_HZ;
+    const uint64_t mid = (span / 48681818u + span / 48628316u) / 2u;
+    for (unsigned i = 0; i < 2; i++) {
+        mach *t = consoles[i];
+        vi_ntsc(t->m, 0x3002u, 0x100000u, 320u, 0x3FFu);
+        rl_n64_write(t->m, 0x0440001Cu, 4, 3089u);
+        rl_n64_write(t->m, 0x04400020u, 4, 3090u << 16 | 3090u);
+        advance(t, mid);
+        CHECK_EQ(rl_n64_read(t->m, 0x04400010u, 4), (201u - i) * 2u);
+        rl_n64_write(t->m, 0x04500010u, 4, 1023u);
+        CHECK_EQ(rl_n64_ai_rate(t->m), (i ? 48628316u : 48681818u) / 1024u);
+        const rl_n64_boot_info boot = {.entry = 0x80000400u, .cic = 6102};
+        rl_n64_boot(t->m, &boot);
+        CHECK_EQ(rl_n64_read(t->m, 0x300u, 4), i + 1u);
+        mach_free(t);
+    }
+}
+
+TEST(n64_vi_test_registers_select_independent_line_buffer_words)
+{
+    mach t = mach_new(0x2000);
+    const uint32_t ctrl = 0x04400000u, addr = 0x04400038u, data = 0x0440003Cu;
+    rl_n64_write(t.m, ctrl, 4, 0x880u);
+    rl_n64_write(t.m, addr, 4, 0xFFFFFFF2u);
+    CHECK_EQ(rl_n64_read(t.m, addr, 4), 0x72u);
+    rl_n64_write(t.m, data, 4, 0xDEADBEEFu);
+    rl_n64_write(t.m, addr, 4, 0x12u);
+    CHECK_EQ(rl_n64_read(t.m, data, 4), 0u);
+    rl_n64_write(t.m, data, 4, 0x89ABCDEFu);
+    CHECK_EQ(rl_n64_read(t.m, data, 4), 0x89ABCDEFu);
+    CHECK_EQ(rl_n64_read(t.m, addr, 4), 0x12u);
+    rl_n64_write(t.m, ctrl, 4, 0x800u);
+    rl_n64_write(t.m, data, 4, 0xBAD0CAFEu);
+    CHECK_EQ(rl_n64_read(t.m, data, 4), 0u);
+    rl_n64_write(t.m, ctrl, 4, 0x880u);
+    CHECK_EQ(rl_n64_read(t.m, data, 4), 0x89ABCDEFu);
+    rl_n64_write(t.m, addr, 4, 0x72u);
+    CHECK_EQ(rl_n64_read(t.m, data, 4), 0xDEADBEEFu);
     mach_free(&t);
 }
 

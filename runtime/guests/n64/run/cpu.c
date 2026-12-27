@@ -339,11 +339,11 @@ static uint64_t sext(uint32_t v) { return (uint64_t)(int64_t)(int32_t)v; }
  * CIC seed), which the boot code keeps until it jumps to the game: ra then
  * holds the return address of its last call.
  */
-static void boot_cpu(rl_ctx *c, uint32_t cic, bool pal, uint32_t ra)
+static void boot_cpu(rl_ctx *c, uint32_t cic, uint32_t tv, uint32_t ra)
 {
     memset(c->r, 0, sizeof c->r);
     c->r[11] = sext(BOOT_CODE);
-    c->r[20] = pal ? 0 : 1;
+    c->r[20] = tv;
     c->r[22] = seed(cic);
     c->r[29] = sext(0xA4001FF0u);
     c->r[31] = sext(ra);
@@ -393,15 +393,15 @@ static int run_init(rl_n64_run *r, rl_n64 *m, uint32_t cic, uint32_t entry, cons
             rl_n64_run_free(r);
             return -1;
         }
-        boot_cpu(r->c, cic, rl_n64_is_pal(m), 0xA4001550u);
+        boot_cpu(r->c, cic, rl_n64_tv_type(m), 0xA4001550u);
         r->entry = sext(entry);
     } else if (rl_n64_pif_boot(m)) {
-        boot_cpu(r->c, cic, rl_n64_is_pal(m), 0xA4001554u);
+        boot_cpu(r->c, cic, rl_n64_tv_type(m), 0xA4001554u);
         r->entry = sext(BOOT_CODE);
     } else {
         rl_n64_boot_info b = {.cic = cic, .entry = entry};
         rl_n64_boot(m, &b);
-        boot_cpu(r->c, cic, rl_n64_rdram(m)[0x303 ^ 3] == 0, 0xA4001550u);
+        boot_cpu(r->c, cic, rl_n64_tv_type(m), 0xA4001550u);
         r->entry = sext(entry);
     }
     rl_mips_set_count(r->c, 0);

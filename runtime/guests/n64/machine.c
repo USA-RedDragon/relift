@@ -81,6 +81,7 @@ rl_n64 *rl_n64_create(const uint8_t *rom, size_t rom_len)
     m->rom_len = rom_len;
     m->mi.intr = RL_N64_IRQ_ALL;
     m->pal = rom_len > 0x3E && strchr("DFHILPSUWXYZ", rom[0x3E]) && rom[0x3E];
+    m->mpal = rom_len > 0x3E && rom[0x3E] == 'B';
     rl_n64_sp_init(m);
     rl_n64_pif_init(m);
     rl_n64_cart_init(m);
@@ -532,6 +533,8 @@ void rl_n64_write(rl_n64 *m, uint32_t paddr, uint32_t size, uint64_t value)
 
 bool rl_n64_is_pal(const rl_n64 *m) { return m->pal; }
 
+uint32_t rl_n64_tv_type(const rl_n64 *m) { return m->mpal ? 2u : m->pal ? 0u : 1u; }
+
 /** @brief What the PIF's boot leaves before the boot code runs: the ROM's first 4 KiB in DMEM, the PI domain 1 timing from the header and the RI registers. */
 static void pif_state(rl_n64 *m)
 {
@@ -589,12 +592,7 @@ void rl_n64_boot(rl_n64 *m, const rl_n64_boot_info *b)
     m->pi.dram = (dram + len) & 0xFFFFFEu;
     m->pi.cart = 0x10001000u + len;
     m->pi.wr_len = 0x7Fu;
-    uint32_t tv = m->rom_len > 0x3E && (m->rom[0x3E] == 'P' || m->rom[0x3E] == 'D' || m->rom[0x3E] == 'F' ||
-                                        m->rom[0x3E] == 'I' || m->rom[0x3E] == 'S' || m->rom[0x3E] == 'U' ||
-                                        m->rom[0x3E] == 'X' || m->rom[0x3E] == 'Y')
-                      ? 0u
-                      : 1u;
-    rl_n64_wr32(m, 0x300u, tv);
+    rl_n64_wr32(m, 0x300u, rl_n64_tv_type(m));
     rl_n64_wr32(m, 0x304u, 0);
     rl_n64_wr32(m, 0x308u, 0xB0000000u);
     rl_n64_wr32(m, 0x30Cu, 0);

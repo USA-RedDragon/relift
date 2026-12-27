@@ -33,12 +33,16 @@
 
 #include <relift/frame.h>
 
-/** @brief The NTSC and PAL video clocks, in Hz. */
+/** @brief Video oscillators in Hz, shared by VI and AI. */
 #define VIDEO_HZ_NTSC 48681818u
 #define VIDEO_HZ_PAL 49656530u
+#define VIDEO_HZ_MPAL 48628316u
 
 /* coverage: n64/modes vi.ntsc vi.pal */
-static uint32_t video_hz(const rl_n64 *m) { return m->pal ? VIDEO_HZ_PAL : VIDEO_HZ_NTSC; }
+uint32_t rl_n64_video_hz(const rl_n64 *m)
+{
+    return m->mpal ? VIDEO_HZ_MPAL : m->pal ? VIDEO_HZ_PAL : VIDEO_HZ_NTSC;
+}
 
 /* coverage: n64/modes vi.type.blank */
 static bool active(const rl_n64 *m) { return (m->vi.control & 3u) != 0; }
@@ -47,8 +51,9 @@ static bool active(const rl_n64 *m) { return (m->vi.control & 3u) != 0; }
 static uint64_t cycles_of(rl_n64 *m, uint32_t n)
 {
     uint64_t scaled = (uint64_t)n * RL_N64_HZ + m->vi.frac;
-    m->vi.frac = scaled % video_hz(m);
-    return scaled / video_hz(m);
+    uint32_t hz = rl_n64_video_hz(m);
+    m->vi.frac = scaled % hz;
+    return scaled / hz;
 }
 
 /** @brief The RGB of the RGBA5551 pixel at RDRAM address a, as 0xRRGGBB. */
@@ -261,6 +266,10 @@ static uint32_t reg(const rl_n64 *m, unsigned i)
     case 13:
         /* coverage: n64/registers 0x04400034 */
         return m->vi.y_scale & 0x0FFF0FFFu;
+    case 14:
+        return m->vi.test_addr;
+    case 15:
+        return (m->vi.control & 0x80u) ? m->vi.test_line[m->vi.test_addr] : 0u;
     default:
         return 0;
     }
@@ -279,7 +288,7 @@ uint32_t rl_n64_vi_read(rl_n64 *m, unsigned i)
 void rl_n64_vi_write(rl_n64 *m, unsigned i, uint32_t v)
 {
     catch_up(m, rl_n64_now(m));
-    if (m->dp.ops && m->dp.ops->vi_register)
+    if (i < 14u && m->dp.ops && m->dp.ops->vi_register)
         m->dp.ops->vi_register(m->dp.user, i, v);
     switch (i) {
     case 0:
@@ -323,6 +332,13 @@ void rl_n64_vi_write(rl_n64 *m, unsigned i, uint32_t v)
         break;
     case 13:
         m->vi.y_scale = v;
+        break;
+    case 14:
+        m->vi.test_addr = (uint8_t)(v & 0x7Fu);
+        break;
+    case 15:
+        if (m->vi.control & 0x80u)
+            m->vi.test_line[m->vi.test_addr] = v;
         break;
     default:
         break;

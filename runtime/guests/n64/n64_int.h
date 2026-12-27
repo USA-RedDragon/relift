@@ -139,7 +139,7 @@ struct rl_n64 {
     } dc;
     /** @brief The allocation rdram lies in, aligned up to RL_N64_RDRAM_ALIGN so a GPU can import it. */
     void *rdram_block;
-    bool pal;
+    bool pal, mpal;
     uint8_t spmem[0x2000];
     uint8_t pif_ram[64];
     rl_sched *s;
@@ -292,6 +292,8 @@ struct rl_n64 {
         uint32_t v_burst;
         uint32_t x_scale;
         uint32_t y_scale;
+        uint8_t test_addr;
+        uint32_t test_line[128];
         uint32_t vcounter;
         uint32_t field;
         uint32_t leap_counter;
@@ -494,6 +496,7 @@ uint32_t rl_n64_vi_read(rl_n64 *m, unsigned index);
 void rl_n64_vi_write(rl_n64 *m, unsigned index, uint32_t value);
 /** @brief Starts the line events. */
 void rl_n64_vi_attach(rl_n64 *m);
+uint32_t rl_n64_video_hz(const rl_n64 *m);
 
 /** @brief The SP side at creation: the RSP halted, the DP ready. */
 void rl_n64_sp_init(rl_n64 *m);

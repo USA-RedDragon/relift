@@ -30,9 +30,6 @@
 #include <math.h>
 #include <stdlib.h>
 
-/** @brief The NTSC and PAL video clocks, in Hz: AI_DACRATE divides one of them. */
-#define VIDEO_HZ_NTSC 48681818u
-#define VIDEO_HZ_PAL 49656530u
 /** @brief Ares counts its clocks at twice the CPU's rate; the sample period is in these half cycles. */
 #define HALF_HZ (RL_N64_HZ * 2u)
 
@@ -79,7 +76,7 @@ static void set_rate(rl_n64 *m, uint32_t f)
 }
 
 /* coverage: n64/modes ai.dac-rate */
-static void update_rate(rl_n64 *m) { set_rate(m, (m->pal ? VIDEO_HZ_PAL : VIDEO_HZ_NTSC) / (m->ai.dacrate + 1u)); }
+static void update_rate(rl_n64 *m) { set_rate(m, rl_n64_video_hz(m) / (m->ai.dacrate + 1u)); }
 
 /** @brief One sample of the DAC: the next stereo word of the buffer playing, or the decaying level; moves to the second buffer when the first is spent. */
 /* coverage: n64/modes ai.format */

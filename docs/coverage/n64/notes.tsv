@@ -14,6 +14,8 @@ modes	partial	rdp.crash	Reported through the renderer's validation; the console'
 modes	partial	rdp.exactness	Output is the renderer's, which differs from the reference renderer in rare corner cases
 modes	n/a	vi.type.reserved	Reserved by the spec; no program sets it
 modes	partial	vi.pixel-advance	Passed to the renderer with VI_CTRL; the software path ignores it
+modes	partial	vi.test-mode	Idle indexed diagnostic accesses work; scanout does not share the diagnostic line-buffer storage
+registers	partial	0x0440003C	Test-mode reads and writes are modeled; live VI DMA does not update the indexed data
 modes	partial	ai.bitrate-regs	Stored only
 modes	partial	si.bus-access	PIF RAM works; PIF ROM reads give 0
 modes	partial	si.dma.4byte	The registers perform short PIF bus transfers via the shared latch, not RDRAM DMA; timing and overlap are not hardware-verified

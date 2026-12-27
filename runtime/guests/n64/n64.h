@@ -563,6 +563,9 @@ RL_RUNTIME_API void rl_n64_boot(rl_n64 *m, const rl_n64_boot_info *b);
 /** @brief Whether the console is a PAL one (from the ROM header's region byte). */
 RL_RUNTIME_API bool rl_n64_is_pal(const rl_n64 *m);
 
+/** @brief The boot TV type: 0 PAL, 1 NTSC, or 2 MPAL. */
+RL_RUNTIME_API uint32_t rl_n64_tv_type(const rl_n64 *m);
+
 /**
  * @brief Gives the machine the program's units and code runs. Reserves the
  * dispatch table over every unit and run and registers the units' function
