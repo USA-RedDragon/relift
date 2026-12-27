@@ -448,6 +448,8 @@ typedef struct rl_vm {
      * together with write; base is 0, so a guest address is the host address.
      */
     bool native_exec;
+    /** @brief First usable address; zero except in an identity space. */
+    uint64_t first;
 } rl_vm;
 
 #if !defined(RL_NO_NATIVE_EXEC) && !defined(RL_NATIVE_EXEC) && !defined(_WIN32) &&                                    \
@@ -581,7 +583,7 @@ static inline bool rl_vm_in(const rl_vm *vm, uint64_t addr, uint64_t size, uint6
 {
     if (!vm->slot) {
         *out = addr;
-        return addr < vm->size && size <= vm->size - addr;
+        return addr >= vm->first && addr < vm->size && size <= vm->size - addr;
     }
     const uint64_t span = 1ull << RL_SLOT_SHIFT;
     uint64_t hi = addr >> RL_SLOT_SHIFT, idx = hi & (RL_SLOT_COUNT - 1);

@@ -207,6 +207,7 @@ int rl_vm_init_alloc(rl_vm *vm, uint64_t lo, uint64_t size, uint64_t host_page, 
     vm->map_start = p;
     vm->map_len = len;
     vm->native_exec = lo != 0;
+    vm->first = lo;
     if (!lo)
         vm->base = (uint8_t *)(uintptr_t)align_up((uintptr_t)p + below, host_page);
     if (marks) {
@@ -313,7 +314,8 @@ int rl_vm_map_host_file(rl_vm *vm, uint64_t addr, const void *src, uint64_t size
 {
     uintptr_t s = (uintptr_t)src;
     uint64_t len = align_up(size, vm->host_page);
-    if (!vm->native_exec || !size || (s & (vm->host_page - 1)) || (addr & (vm->host_page - 1)) || addr + len > vm->size)
+    if (!vm->native_exec || !size || len < size || (s & (vm->host_page - 1)) || (addr & (vm->host_page - 1)) ||
+        !rl_vm_contains(vm, addr, len) || len > UINTPTR_MAX - s)
         return -1;
     FILE *f = fopen("/proc/self/maps", "re");
     if (!f)

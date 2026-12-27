@@ -54,6 +54,28 @@ TEST(vm_configured_page_promotion_is_diagnosed)
 }
 
 #if defined(RL_NATIVE_EXEC)
+TEST(vm_identity_keeps_low_guard_outside_guest_memory)
+{
+    const uint64_t lo = UINT64_C(0x8000000000), page = 0x4000;
+    rl_guest_desc guest = { .name = "identity", .page_size = page, .address_bits = 40, .tick_hz = 1 };
+    rl_cpu_desc cpu = { .name = "identity", .ctx_size = sizeof(rl_ctx_common), .ctx_align = 8 };
+    CHECK_EQ(rl_core_init(&guest, &cpu), 0);
+    rl_vm vm, collision;
+    CHECK_EQ(rl_vm_init_identity(&vm, lo, lo + 2 * page, page), 0);
+    CHECK(!rl_vm_contains(&vm, lo - 1, 2));
+    CHECK_EQ(rl_vm_set(&vm, lo - page, page, RL_VM_RW, 1, RL_VM_FRESH), -1);
+    CHECK_EQ(rl_vm_set(&vm, lo, page, RL_VM_RW, 1, RL_VM_FRESH), 0);
+    volatile uint64_t *p = (volatile uint64_t *)(uintptr_t)lo;
+    *p = 42;
+    CHECK_EQ(rl_vm_init_identity(&collision, lo, lo + 2 * page, page), -1);
+    uint64_t copy = 0;
+    CHECK_EQ(rl_vm_kernel_read_checked(&vm, &copy, lo, sizeof copy), 0);
+    CHECK_EQ(copy, 42);
+    CHECK_EQ(rl_vm_kernel_write_checked(&vm, lo - sizeof copy, &copy, sizeof copy), -1);
+    CHECK_EQ(*p, 42);
+    rl_vm_destroy(&vm);
+}
+
 TEST(vm_identity_configured_page_promotion_is_diagnosed)
 {
     check_page_promotion(true);
