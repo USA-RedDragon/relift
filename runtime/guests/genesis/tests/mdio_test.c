@@ -80,6 +80,95 @@ TEST(md_io_six_button_pad_counts_th_rises_and_reports_its_id_and_extra_buttons)
     CHECK_EQ(th(t, 1, false), 0x23);
 }
 
+static uint8_t pads_th(unsigned port, uint64_t *clock, bool high)
+{
+    md_io_write(&io, *clock, 1 + port, high ? 0x40u : 0);
+    *clock += 256;
+    return md_io_read(&io, *clock, 1 + port) & 63u;
+}
+
+static const struct {
+    uint16_t button;
+    uint8_t high, low, extra, team_dirs, team_buttons, team_extra;
+} pad_layout[] = {
+    {MD_PAD_UP,    0x3e, 0x32, 0x3f, 0xe, 0xf, 0xf},
+    {MD_PAD_DOWN,  0x3d, 0x31, 0x3f, 0xd, 0xf, 0xf},
+    {MD_PAD_LEFT,  0x3b, 0x33, 0x3f, 0xb, 0xf, 0xf},
+    {MD_PAD_RIGHT, 0x37, 0x33, 0x3f, 0x7, 0xf, 0xf},
+    {MD_PAD_A,     0x3f, 0x23, 0x3f, 0xf, 0xb, 0xf},
+    {MD_PAD_B,     0x2f, 0x33, 0x2f, 0xf, 0xe, 0xf},
+    {MD_PAD_C,     0x1f, 0x33, 0x1f, 0xf, 0xd, 0xf},
+    {MD_PAD_START, 0x3f, 0x13, 0x3f, 0xf, 0x7, 0xf},
+    {MD_PAD_X,     0x3f, 0x33, 0x3b, 0xf, 0xf, 0xb},
+    {MD_PAD_Y,     0x3f, 0x33, 0x3d, 0xf, 0xf, 0xd},
+    {MD_PAD_Z,     0x3f, 0x33, 0x3e, 0xf, 0xf, 0xe},
+    {MD_PAD_MODE,  0x3f, 0x33, 0x37, 0xf, 0xf, 0x7},
+};
+
+static void check_pad_layout(unsigned port, unsigned key, bool six)
+{
+    uint64_t clock = 0;
+    for (unsigned phase = 0; phase < 3; ++phase) {
+        CHECK_EQ(pads_th(port, &clock, true), pad_layout[key].high);
+        CHECK_EQ(pads_th(port, &clock, false),
+                 phase == 2 && six ? pad_layout[key].low & 0x30u : pad_layout[key].low);
+    }
+    CHECK_EQ(pads_th(port, &clock, true), six ? pad_layout[key].extra : pad_layout[key].high);
+}
+
+TEST(md_io_single_buttons_do_not_alias_on_direct_or_ea_pads)
+{
+    for (unsigned six = 0; six < 2; ++six) {
+        md_io_device device = six ? MD_IO_PAD6 : MD_IO_PAD3;
+        for (unsigned key = 0; key < sizeof pad_layout / sizeof pad_layout[0]; ++key) {
+            for (unsigned port = 0; port < 3; ++port) {
+                boot();
+                md_io_connect(&io, port, device);
+                md_io_write(&io, 0, 4 + port, 0x40);
+                md_io_set_buttons(&io, port, pad_layout[key].button);
+                check_pad_layout(port, key, six != 0);
+            }
+            for (unsigned slot = 0; slot < 4; ++slot) {
+                boot();
+                md_io_connect(&io, 0, MD_IO_EA_TAP);
+                io.port[0].tap[slot] = (md_io_slot){.device = device, .buttons = pad_layout[key].button};
+                md_io_write(&io, 0, 4, 0x40);
+                md_io_write(&io, 0, 5, 0x7f);
+                md_io_write(&io, 0, 2, (uint8_t)(0x0cu | slot << 4));
+                check_pad_layout(0, key, six != 0);
+            }
+        }
+    }
+}
+
+TEST(md_io_single_buttons_do_not_alias_on_team_player_pads)
+{
+    for (unsigned port = 0; port < 3; ++port) {
+        for (unsigned slot = 0; slot < 4; ++slot) {
+            for (unsigned six = 0; six < 2; ++six) {
+                for (unsigned key = 0; key < sizeof pad_layout / sizeof pad_layout[0]; ++key) {
+                    boot();
+                    md_io_connect(&io, port, MD_IO_SEGA_TAP);
+                    io.port[port].tap[slot] = (md_io_slot){.device = six ? MD_IO_PAD6 : MD_IO_PAD3,
+                                                         .buttons = pad_layout[key].button};
+                    md_io_write(&io, 0, 4 + port, 0x60);
+                    md_io_write(&io, 0, 1 + port, 0x60);
+                    CHECK_EQ(md_io_read(&io, 256, 1 + port) & 15u, 3);
+                    uint8_t expect[] = {15, 0, 0, 15, 15, 15, 15, pad_layout[key].team_dirs,
+                                        pad_layout[key].team_buttons, pad_layout[key].team_extra};
+                    expect[3 + slot] = (uint8_t)six;
+                    for (unsigned i = 0; i < 9 + six; ++i) {
+                        uint8_t tr = i % 2 ? 0 : 0x20;
+                        md_io_write(&io, (i + 1) * 512, 1 + port, tr);
+                        CHECK_EQ(md_io_read(&io, (i + 1) * 512 + 256, 1 + port) & 31u,
+                                 (tr >> 1) | expect[i]);
+                    }
+                }
+            }
+        }
+    }
+}
+
 TEST(md_io_six_button_pad_count_resets_after_its_timeout)
 {
     boot();
