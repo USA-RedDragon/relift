@@ -260,18 +260,82 @@ static uint64_t pop_return(rl_ctx *c, uint8_t *mem)
     return ra;
 }
 
+static const char *const detail_libraries[] = { "libSceAudioOut2", "libSceAjm", "libSceAcm", "libSceSaveData_native", "libSceAppContent" };
+
+static const struct {
+    uint64_t nid;
+    unsigned library;
+    const char *name;
+} detail_imports[] = {
+    { UINT64_C(0x3c4db31cca8b487b), 0, "sceAudioOut2ContextAdvance" },
+    { UINT64_C(0xd31ea8d555406126), 0, "sceAudioOut2ContextCreate" },
+    { UINT64_C(0xa27e991fb01ba35d), 0, "sceAudioOut2ContextDestroy" },
+    { UINT64_C(0x68823d8799e58bd5), 0, "sceAudioOut2ContextPush" },
+    { UINT64_C(0xa439a67bb0609ba1), 0, "sceAudioOut2ContextQueryMemory" },
+    { UINT64_C(0xb7962b8b3b9fa507), 0, "sceAudioOut2ContextResetParam" },
+    { UINT64_C(0xe1dab6adb956960d), 0, "sceAudioOut2ContextSetAttributes" },
+    { UINT64_C(0x1b560e2832585f66), 0, "sceAudioOut2GetSpeakerArrayMemorySize" },
+    { UINT64_C(0x0c89b3d85b7d1368), 0, "sceAudioOut2GetSpeakerInfo" },
+    { UINT64_C(0x836b558852288471), 0, "sceAudioOut2Initialize" },
+    { UINT64_C(0x24adb06a664fcf03), 0, "sceAudioOut2PortCreate" },
+    { UINT64_C(0x71df91b70f83d71f), 0, "sceAudioOut2PortDestroy" },
+    { UINT64_C(0x81ab4450a1be11ae), 0, "sceAudioOut2PortGetState" },
+    { UINT64_C(0xf174c0ad23f25879), 0, "sceAudioOut2PortSetAttributes" },
+    { UINT64_C(0x4d5883d4465790d2), 0, "sceAudioOut2Set3DLatency" },
+    { UINT64_C(0xfa4f758684eea00f), 0, "sceAudioOut2SpeakerArrayCreate" },
+    { UINT64_C(0x7ab096411e5e2a24), 0, "sceAudioOut2SpeakerArrayDestroy" },
+    { UINT64_C(0xc72c1871107b9db4), 0, "sceAudioOut2UserCreate" },
+    { UINT64_C(0x21a65727d33bf6ea), 0, "sceAudioOut2UserDestroy" },
+    { UINT64_C(0x326a45d57b10887c), 1, "sceAjmBatchInitialize" },
+    { UINT64_C(0xb89de6f0836e8a48), 1, "sceAjmBatchJobClearContext" },
+    { UINT64_C(0xdfd5b1851fde3dec), 1, "sceAjmBatchJobDecode" },
+    { UINT64_C(0x489de2d035cff2f8), 1, "sceAjmBatchJobDecodeSplit" },
+    { UINT64_C(0x7b33363a1371cdc9), 1, "sceAjmBatchJobInitialize" },
+    { UINT64_C(0xe6d39f9da0a572a3), 1, "sceAjmBatchStart" },
+    { UINT64_C(0xfea2ec7c3032c086), 1, "sceAjmBatchWait" },
+    { UINT64_C(0x307babeaa0ac52eb), 1, "sceAjmFinalize" },
+    { UINT64_C(0x765fb87874b352ee), 1, "sceAjmInitialize" },
+    { UINT64_C(0x031a03ac8369e09f), 1, "sceAjmInstanceCreate" },
+    { UINT64_C(0x45b2dbb8abfcce1a), 1, "sceAjmInstanceDestroy" },
+    { UINT64_C(0x43777216ec069fae), 1, "sceAjmModuleRegister" },
+    { UINT64_C(0x5a2ec3b652d5f8a2), 1, "sceAjmModuleUnregister" },
+    { UINT64_C(0xf1f7b9e64b65355a), 2, "sceAcmBatchStartBuffers" },
+    { UINT64_C(0x44b37781195724b1), 2, "sceAcmBatchWait" },
+    { UINT64_C(0x6485e59f62b75cc9), 2, "sceAcmContextCreate" },
+    { UINT64_C(0x8c18018c08f4d91f), 2, "sceAcmContextDestroy" },
+    { UINT64_C(0xbbbd285a8f764984), 2, "sceAcm_ConvReverb_SharedInput" },
+    { UINT64_C(0x2a8bea6856e6b6c3), 2, "sceAcm_FFT" },
+    { UINT64_C(0x64fe1eeeb9733949), 3, "sceSaveDataMount3" },
+    { UINT64_C(0xb96e2f7d3c0c415a), 3, "sceSaveDataUmount2" },
+    { UINT64_C(0x47d940f363ab68db), 4, "sceAppContentInitialize" },
+    { UINT64_C(0xf7d6fcd88297a47e), 4, "sceAppContentAppParamGetInt" },
+};
+
+static const char *detail_import_name(const bound *b)
+{
+    if (!g_agc || !b->library)
+        return NULL;
+    for (size_t i = 0; i < sizeof detail_imports / sizeof detail_imports[0]; i++)
+        if (detail_imports[i].nid == b->nid && !strcmp(b->library, detail_libraries[detail_imports[i].library]))
+            return detail_imports[i].name;
+    return NULL;
+}
+
 static uint64_t call_import(rl_ctx *c, uint8_t *mem)
 {
     size_t i = (size_t)((c->pc - rl_orbis_stub_base()) / RL_ORBIS_STUB_SIZE);
     const bound *b = &g_bound[i];
     uint64_t site = rl_ld64(mem, c->r[RL_X64_RSP]);
+    rl_orbis_call k = { .c = c, .mem = mem, .a = { c->r[RL_X64_RDI], c->r[RL_X64_RSI], c->r[RL_X64_RDX], c->r[RL_X64_RCX], c->r[RL_X64_R8], c->r[RL_X64_R9] } };
     if (!b->hle) {
+        const char *name = detail_import_name(b);
+        if (name)
+            rl_orbis_stop_import_args(k.a, "orbis-import-abi", name, "import is not implemented");
         char text[12];
         rl_orbis_nid_text(b->nid, text);
         rl_orbis_stop("orbis-nid", "import %s (nid %#" PRIx64 ") of library %s, module %s is not implemented; called from %#" PRIx64,
                       text, b->nid, rl_orbis_or_unknown(b->library), rl_orbis_or_unknown(b->module), site);
     }
-    rl_orbis_call k = { .c = c, .mem = mem, .a = { c->r[RL_X64_RDI], c->r[RL_X64_RSI], c->r[RL_X64_RDX], c->r[RL_X64_RCX], c->r[RL_X64_R8], c->r[RL_X64_R9] } };
     uint64_t ret = pop_return(c, mem);
     uint64_t v = b->hle->fn(&k);
     if (k.leave || rl_orbis_pending(c))

@@ -29,6 +29,7 @@
 #include <time.h>
 
 #ifndef _WIN32
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -518,6 +519,10 @@ static uint64_t start_fn(rl_ctx *c, uint8_t *mem)
 
 static uint64_t missing_fn(rl_ctx *c, uint8_t *mem)
 {
+    c->r[RL_X64_RDI] = DATA + 0x800;
+    c->r[RL_X64_RSI] = UINT64_MAX;
+    c->r[RL_X64_RDX] = 0;
+    c->r[RL_X64_RCX] = DATA + RL_ORBIS_PAGE - 16;
     CALL_SLOT(SLOT_MISSING, CODE + 0x110, CODE + 0x100);
     return pop64(c, mem);
 }
@@ -2143,6 +2148,83 @@ TEST(orbis_an_unimplemented_nid_stops_naming_it_its_library_and_module)
     CHECK(strstr(out, "libSceFake") != NULL);
     CHECK(strstr(out, "libSceFakeModule") != NULL);
     CHECK(strstr(out, "not implemented") != NULL);
+}
+
+TEST(orbis_selected_import_stops_dump_arguments_only_to_the_report_file)
+{
+    static const struct { const char *name, *lib; uint64_t nid; } cases[] = {
+        { "sceAudioOut2Initialize", "libSceAudioOut2", UINT64_C(0x836b558852288471) },
+        { "sceAjmInitialize", "libSceAjm", UINT64_C(0x765fb87874b352ee) },
+        { "sceAcmContextCreate", "libSceAcm", UINT64_C(0x6485e59f62b75cc9) },
+        { "sceSaveDataMount3", "libSceSaveData_native", UINT64_C(0x64fe1eeeb9733949) },
+        { "sceSaveDataUmount2", "libSceSaveData_native", UINT64_C(0xb96e2f7d3c0c415a) },
+        { "sceAppContentInitialize", "libSceAppContent", UINT64_C(0x47d940f363ab68db) },
+        { "sceAppContentAppParamGetInt", "libSceAppContent", UINT64_C(0xf7d6fcd88297a47e) },
+    };
+    char expected[129], edge[33];
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        rl_orbis_segment segs[3];
+        fill_segments(segs);
+        segs[2] = (rl_orbis_segment){ .addr = DATA + RL_ORBIS_PAGE, .size = RL_ORBIS_PAGE };
+        for (unsigned j = 0; j < 64; j++) {
+            g_data[0x800 + j] = (uint8_t)(0xa0 + j);
+            snprintf(expected + 2 * j, 3, "%02x", 0xa0 + j);
+        }
+        uint8_t edge_data[RL_ORBIS_PAGE] = {0};
+        memcpy(edge_data, g_data, sizeof g_data);
+        for (unsigned j = 0; j < 16; j++) {
+            edge_data[RL_ORBIS_PAGE - 16 + j] = (uint8_t)(0x31 + j);
+            snprintf(edge + j * 2, 3, "%02x", 0x31 + j);
+        }
+        segs[1].data = edge_data;
+        segs[1].data_size = sizeof edge_data;
+        rl_orbis_import imports[] = { { SLOT_MISSING, cases[i].nid, cases[i].lib, cases[i].lib } };
+        rl_orbis_program p = make_program(segs, imports, 1, NULL, 0);
+        p.segment_count = 3;
+        p.gfx10 = true;
+        p.entry = CODE + 0x100;
+        T_SCOPED_DIR(dir);
+        CHECK(t_scoped_dir_make(&dir, "audio-stop-XXXXXX"));
+        run_args a = { &p, dir.path };
+        char out[16384];
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+        CHECK(strstr(out, expected) == NULL);
+        CHECK(strstr(out, edge) == NULL);
+        CHECK(strstr(out, "argument ") == NULL);
+        DIR *files = opendir(dir.path);
+        CHECK(files != NULL);
+        unsigned count = 0;
+        struct dirent *e;
+        while ((e = readdir(files))) {
+            if (strncmp(e->d_name, "relift-stop-", 12) != 0)
+                continue;
+            char path[PATH_MAX + 256], text[16384];
+            snprintf(path, sizeof path, "%s/%s", dir.path, e->d_name);
+            struct stat st;
+            CHECK_EQ(stat(path, &st), 0);
+            CHECK_EQ(st.st_mode & 0777, 0600);
+            FILE *f = fopen(path, "rb");
+            CHECK(f != NULL);
+            text[fread(text, 1, sizeof text - 1, f)] = 0;
+            fclose(f);
+            CHECK(strstr(text, cases[i].name) != NULL);
+            CHECK(strstr(text, "argument rdi=0x0000000000404800 bytes=") != NULL);
+            CHECK(strstr(text, expected) != NULL);
+            CHECK(strstr(text, "argument rsi=0xffffffffffffffff unreadable\n") != NULL);
+            CHECK(strstr(text, "argument rdx=0x0000000000000000 null\n") != NULL);
+            const char *edge_line = strstr(text, "argument rcx=0x0000000000407ff0 bytes=");
+            CHECK(edge_line != NULL);
+            edge_line = strchr(edge_line, '=') + 1;
+            edge_line = strchr(edge_line, '=') + 1;
+            CHECK(strncmp(edge_line, edge, 32) == 0);
+            CHECK_EQ(edge_line[32], '\n');
+            CHECK(strstr(text, "argument r8=") != NULL);
+            CHECK(strstr(text, "argument r9=") != NULL);
+            count++;
+        }
+        closedir(files);
+        CHECK_EQ(count, 1);
+    }
 }
 
 TEST(orbis_a_computed_call_to_an_unlifted_target_stops_naming_both_addresses)

@@ -18,6 +18,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static const rl_guest_desc g_guest = {
     .name = "orbis",
@@ -77,6 +78,48 @@ _Noreturn void rl_orbis_stop(const char *kind, const char *fmt, ...)
     if (g_stop_hook)
         g_stop_hook(kind, text);
     rl_stop(kind, "%s", text);
+}
+
+static size_t stop_arg_bytes(uint64_t addr, uint8_t out[64])
+{
+    if (!addr)
+        return 0;
+    size_t n = 64;
+    if (!rl_orbis_guest_accessible(addr, n, RL_VM_R)) {
+        n = 0;
+        while (n < 64 && rl_orbis_guest_accessible(addr, n + 1, RL_VM_R))
+            n++;
+    }
+    return n && rl_orbis_read(addr, out, n) ? n : 0;
+}
+
+_Noreturn void rl_orbis_stop_import_args(const uint64_t args[6], const char *kind, const char *name, const char *reason)
+{
+    char summary[192];
+    snprintf(summary, sizeof summary, "%s: %s", name, reason);
+    if (g_stop_hook)
+        g_stop_hook(kind, summary);
+    static const char *const regs[] = { "rdi", "rsi", "rdx", "rcx", "r8", "r9" };
+    static const char hex[] = "0123456789abcdef";
+    char detail[1200];
+    size_t used = 0;
+    for (size_t i = 0; i < sizeof regs / sizeof regs[0]; i++) {
+        uint8_t bytes[64];
+        size_t n = stop_arg_bytes(args[i], bytes);
+        char payload[129];
+        for (size_t j = 0; j < n; j++) {
+            payload[j * 2] = hex[bytes[j] >> 4];
+            payload[j * 2 + 1] = hex[bytes[j] & 15];
+        }
+        payload[2 * n] = 0;
+        int written = snprintf(detail + used, sizeof detail - used, "argument %s=0x%016" PRIx64 " %s%s\n",
+                               regs[i], args[i], n ? "bytes=" : args[i] ? "unreadable" : "null", payload);
+        if (written < 0 || (size_t)written >= sizeof detail - used)
+            break;
+        used += (size_t)written;
+    }
+    detail[used] = 0;
+    rl_stop_local(kind, summary, detail);
 }
 
 rl_vm *rl_orbis_vm(void) { return &g_vm; }

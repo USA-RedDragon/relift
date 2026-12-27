@@ -10,6 +10,7 @@
  * corrupt heap does not stop the report.
  */
 #include "core.h"
+#include <relift/finish.h>
 #include "crash.h"
 
 #include <relift/appinfo.h>
@@ -72,6 +73,7 @@ static const rl_report_guest *g_guest;
 static char g_dir[1024];
 static char g_text[96 * 1024];
 static volatile int g_busy;
+static _Thread_local const char *t_stop_detail;
 
 void rl_report_set_guest(const rl_report_guest *g) { g_guest = g; }
 
@@ -493,8 +495,11 @@ static bool report_dir(char *out, size_t n)
 #endif
 }
 
-static int write_file(const char *prefix, const char *text, size_t len, char *path, size_t path_n)
+static int write_file(const char *prefix, const char *text, size_t len, char *path, size_t path_n, bool private_file)
 {
+#if defined(_WIN32)
+    (void)private_file;
+#endif
     char dir[1100];
     if (!report_dir(dir, sizeof dir))
         return -1;
@@ -522,7 +527,7 @@ static int write_file(const char *prefix, const char *text, size_t len, char *pa
 #if defined(_WIN32)
         fd = _open(p, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
 #else
-        fd = open(p, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+        fd = open(p, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, private_file ? 0600 : 0644);
 #endif
         if (fd < 0 && errno != EEXIST)
             return -1;
@@ -565,8 +570,16 @@ static void system_log(const char *text)
 #endif
 }
 
+_Noreturn void rl_stop_local(const char *kind, const char *summary, const char *detail)
+{
+    t_stop_detail = detail;
+    rl_stop(kind, "%s", summary);
+}
+
 int rl_report_stop(rl_ctx *c, const char *kind, const char *summary, const rl_miss_info *m, char *path, size_t path_n)
 {
+    const char *detail = t_stop_detail;
+    t_stop_detail = NULL;
     if (path && path_n)
         path[0] = 0;
     if (__atomic_exchange_n(&g_busy, 1, __ATOMIC_ACQ_REL)) {
@@ -579,7 +592,12 @@ int rl_report_stop(rl_ctx *c, const char *kind, const char *summary, const rl_mi
     char file[1300], dir[1100];
     file[0] = 0;
     bool files = report_dir(dir, sizeof dir);
-    int rc = files ? write_file("relift-stop", g_text, len, file, sizeof file) : 1;
+    out_buf local = { g_text, sizeof g_text, len };
+    if (files && detail)
+        put(&local, "\n%s", detail);
+    int rc = files ? write_file("relift-stop", g_text, local.len, file, sizeof file, detail != NULL) : 1;
+    if (local.len > len)
+        memset(g_text + len, 0, local.len - len);
     if (rc == 0)
         rl_log(RL_LOG_ERROR, "stop", "%s: %s; report written to %s", kind, summary, file);
     else if (rc > 0)
@@ -601,7 +619,7 @@ int rl_report_write(const char *prefix, const char *text, size_t len, char *path
 {
     if (path && path_n)
         path[0] = 0;
-    return write_file(prefix, text, len, path, path_n);
+    return write_file(prefix, text, len, path, path_n, false);
 }
 
 static char g_crash_dir[1100];
