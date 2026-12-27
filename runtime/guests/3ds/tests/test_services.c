@@ -879,6 +879,54 @@ TEST(fs_deletes_entries_only_inside_owned_directories)
     CHECK(access(local, F_OK) != 0);
 }
 
+TEST(fs_archive_metadata_uses_the_project_sd_handle)
+{
+    char dir[512], sd[640], item[700], other[640];
+    if (!T_FIXTURE(t_fixture_mkdtemp(dir, sizeof dir, "rl_3ds_metadata_XXXXXX")) || !T_FIXTURE(boot()))
+        return;
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
+    ctr_fs_configure(NULL, "metadata");
+    rl_ctx *c = caller();
+    uint32_t fs = service(c, "fs:USER"), hi = 0, lo = sdmc_archive(c, fs, 9, &hi), out[16];
+    CHECK(lo != 0);
+    CHECK(ctr_fs_host_dir(9, sd, sizeof sd));
+    snprintf(item, sizeof item, "%s/a", sd);
+    snprintf(other, sizeof other, "%s/other", dir);
+    CHECK_EQ(mkdir(other, 0700), 0);
+    CHECK_EQ(symlink(other, item), 0);
+    uint8_t path[] = { '/', 0, 'a', 0, 0, 0 };
+    ctr_write(BUF, path, sizeof path);
+    ctr_write32(BUF + 64, 0xABCD);
+    uint32_t stamp[] = { 0x080D0144u, lo, hi, 1, 6, 8, 0x6A, BUF, 0x8C, BUF + 64 };
+    CHECK_EQ(request(c, fs, stamp, 10, out), RL_OK);
+    CHECK(out[1] != CTR_OK);
+    CHECK_EQ(ctr_read32(BUF + 64), 0xABCDu);
+    CHECK_EQ(unlink(item), 0);
+    CHECK_EQ(mkdir(item, 0700), 0);
+    CHECK_EQ(request(c, fs, stamp, 10, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK(ctr_read32(BUF + 68) != 0);
+    uint32_t resource[] = { 0x08490040u, 2 };
+    CHECK_EQ(request(c, fs, resource, 2, out), RL_OK);
+    CHECK_EQ(out[0], 0x08490140u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 512u);
+    CHECK_EQ(out[3], 32768u);
+    CHECK(out[4] && out[5] <= out[4]);
+    uint32_t space[] = { 0x08120080u, lo, hi };
+    CHECK_EQ(request(c, fs, space, 3, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK(out[2] || out[3]);
+    CHECK_EQ(rmdir(item), 0);
+    CHECK_EQ(rmdir(sd), 0);
+    CHECK_EQ(symlink(other, sd), 0);
+    CHECK_EQ(request(c, fs, space, 3, out), RL_OK);
+    CHECK(out[1] != CTR_OK);
+    resource[1] = 1;
+    CHECK_EQ(request(c, fs, resource, 2, out), RL_PENDING);
+}
+
 TEST(fs_project_roots_keep_legacy_data_separate)
 {
     char dir[512], old[600], next[600], path[700], log[600], text[2048];
