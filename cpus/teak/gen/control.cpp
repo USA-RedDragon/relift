@@ -71,13 +71,47 @@ int main() {
                        state.Get<Teakra::arp0>(), state.Get<Teakra::arp1>(),
                        state.Get<Teakra::arp2>(), state.Get<Teakra::arp3>(), state.mixp, state.p0h_cbs})
             std::printf(" %u", unsigned(v));
+        for (auto v : {state.r0b, state.r1b, state.r4b, state.r7b, state.stepib, state.stepjb,
+                       state.modib, state.modjb, state.stepi0b, state.stepj0b, state.repcs})
+            std::printf(" %u", unsigned(v));
+        std::printf(" %llu %llu", static_cast<unsigned long long>(state.a1s), static_cast<unsigned long long>(state.b1s));
+        auto alt = state;
+        alt.ShadowRestore();
+        alt.ShadowSwap();
+        std::printf(" %u", unsigned(alt.fz | alt.fm<<1 | alt.fn<<2 | alt.fc0<<3 | alt.fv<<4 |
+                                    alt.fe<<5 | alt.flm<<6 | alt.fvl<<7 | alt.fr<<8));
+        for (auto v : {alt.fc1,alt.pcmhi,alt.ps[0],alt.ps[1],alt.page,
+                       uint16_t(alt.Get<Teakra::mod0>() & 0xe3),uint16_t(alt.Get<Teakra::mod1>() & 0xf000),
+                       alt.Get<Teakra::mod2>(),uint16_t(alt.Get<Teakra::mod3>() & 0xf00),
+                       alt.Get<Teakra::ar0>(),alt.Get<Teakra::ar1>(),alt.Get<Teakra::arp0>(),
+                       alt.Get<Teakra::arp1>(),alt.Get<Teakra::arp2>(),alt.Get<Teakra::arp3>()})
+            std::printf(" %u", unsigned(v));
     };
     unsigned word, form, imm, length;
     while (std::scanf("%u%u%u%u", &word, &form, &imm, &length) == 4) {
-        const unsigned pc = word * 4;
+        const unsigned pc = word * 4 + 2 * (form == 110 && ((word >> 4) & 127) == 63);
 
         for (int trial = 0; trial < 8; ++trial) {
             state = {};
+            state.Set<Teakra::mod0>(rng());
+            state.Set<Teakra::mod1>(rng());
+            state.Set<Teakra::mod2>(rng());
+            state.Set<Teakra::mod3>(rng());
+            state.Set<Teakra::ar0>(rng());
+            state.Set<Teakra::ar1>(rng());
+            state.Set<Teakra::arp0>(rng());
+            state.Set<Teakra::arp1>(rng());
+            state.Set<Teakra::arp2>(rng());
+            state.Set<Teakra::arp3>(rng());
+            state.Set<Teakra::stt0>(rng());
+            state.fr = rng() & 1;
+            state.pcmhi = rng() & 3;
+            state.ShadowStore();
+            state.ShadowSwap();
+            state.r0b = rng(); state.r1b = rng(); state.r4b = rng(); state.r7b = rng();
+            state.stepib = rng() & 127; state.stepjb = rng() & 127;
+            state.modib = rng() & 511; state.modjb = rng() & 511;
+            state.stepi0b = rng(); state.stepj0b = rng(); state.repcs = rng();
             state.Set<Teakra::mod0>(rng());
             state.Set<Teakra::mod1>(rng());
             state.Set<Teakra::mod2>(rng());
@@ -96,6 +130,7 @@ int main() {
             };
             for (auto& v : state.a) v = random_acc();
             for (auto& v : state.b) v = random_acc();
+            state.a1s = random_acc(); state.b1s = random_acc();
             state.pc = pc;
             state.fz = rng() & 1;
             state.fm = rng() & 1;
@@ -143,6 +178,10 @@ int main() {
             if (trial == 7) state.Set<Teakra::mod2>(0);
             else for (auto offsets : {&state.aroffset, &state.arpoffseti, &state.arpoffsetj})
                 for (auto& off : *offsets) if (off == 2) off = trial & 1 ? 3 : 1;
+            if (form == 113 || form == 115 || form == 116 || form == 119) {
+                data_ram[uint16_t(state.sp + state.cpc)] = rng() & 3;
+                data_ram[uint16_t(state.sp + !state.cpc)] = rng();
+            }
             if (form == 242) {
                 auto& address = state.a[(word >> 8) & 1];
                 address = rng() & 0x1ffff;

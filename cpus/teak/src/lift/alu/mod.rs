@@ -3,6 +3,7 @@ use relift_ir::{BinOp, CmpOp, UnOp, Value as V};
 use std::cell::RefCell;
 mod address;
 mod arithmetic;
+mod context;
 mod indirect;
 mod modify;
 mod moves;

@@ -151,6 +151,13 @@ val ProgramLoad : (bits(1), bits(5), bits(1)) -> unit
 val ProgramCopy : (bits(3), bits(2), bits(2), bits(2)) -> unit
 val ProgramJump : (bits(2), bits(1)) -> unit
 
+val Bank : bits(6) -> unit
+val BankAddress : (bits(2), bits(2), bits(2)) -> unit
+val CallDirect : (bits(18), bits(1), bits(4)) -> unit
+val CallAcc : (bits(1), bits(1)) -> unit
+val Context : bits(1) -> unit
+val ReturnPc : (bits(4), bits(2), bits(8)) -> unit
+
 val execute : instruction -> unit
 scattered function execute
 function clause execute(T000_nop()) = ()
@@ -564,4 +571,19 @@ function clause execute(T241_movp(a, b, c, d)) = ProgramCopy(a, b, c, d)
 function clause execute(T242_movpdw(a)) = ProgramJump(0b1 @ a, 0b1)
 function clause execute(T265_mov_pc(a)) = ProgramJump(0b1 @ a, 0b0)
 function clause execute(T266_mov_pc(a)) = ProgramJump(0b0 @ a, 0b0)
+function clause execute(T096_banke(a)) = Bank(a)
+function clause execute(T097_bankr()) = BankAddress(0b00, 0b00, 0b00)
+function clause execute(T098_bankr(a)) = BankAddress(0b01, 0b0 @ a, 0b00)
+function clause execute(T099_bankr(a, b)) = BankAddress(0b10, 0b0 @ a, b)
+function clause execute(T100_bankr(a)) = BankAddress(0b11, 0b00, a)
+function clause execute(T107_call(a, b, c)) = CallDirect(b @ a, 0b0, c)
+function clause execute(T108_calla(a)) = CallAcc(a, 0b0)
+function clause execute(T109_calla(a)) = CallAcc(a, 0b1)
+function clause execute(T110_callr(a, b)) = CallDirect(sign_extend(a, 18), 0b1, b)
+function clause execute(T111_cntx_s()) = Context(0b0)
+function clause execute(T112_cntx_r()) = Context(0b1)
+function clause execute(T113_ret(a)) = ReturnPc(a, 0b00, 0x00)
+function clause execute(T115_reti(a)) = ReturnPc(a, 0b01, 0x00)
+function clause execute(T116_retic(a)) = ReturnPc(a, 0b10, 0x00)
+function clause execute(T119_rets(a)) = ReturnPc(0x0, 0b00, a)
 end execute

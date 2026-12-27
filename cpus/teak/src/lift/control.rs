@@ -511,6 +511,26 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let s2: u128 = w & 0x3;
             alu::State::new(b).clear_pair(s1, s2, 0x1u128);
         }
+        96 => {
+            let s1: u128 = w & 0x3f;
+            alu::State::new(b).bank(s1);
+        }
+        97 => {
+            alu::State::new(b).bank_address(0x0u128, 0x0u128, 0x0u128);
+        }
+        98 => {
+            let s2: u128 = w & 0x3;
+            alu::State::new(b).bank_address(0x1u128, s2, 0x0u128);
+        }
+        99 => {
+            let s2: u128 = w & 0x3;
+            let s3: u128 = (w >> 2) & 0x3;
+            alu::State::new(b).bank_address(0x2u128, s3, s2);
+        }
+        100 => {
+            let s1: u128 = w & 0x3;
+            alu::State::new(b).bank_address(0x3u128, 0x0u128, s1);
+        }
         101 => {
             let s1: u128 = w & 0x7;
             alu::State::new(b).reverse(s1, 0x0u128);
@@ -531,6 +551,42 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let mask = table[(s2 >> 3) as usize] >> (12 * (s2 & 7)) & 0xfff;
             let clear = 0x309du128 >> s2 & 1 != 0;
             *next = branch(b, *next, s3, 0x1u128, mask, clear);
+        }
+        108 => {
+            let s1: u128 = (w >> 8) & 0x1;
+            alu::State::new(b).call_acc(s1, 0x0u128, next);
+        }
+        109 => {
+            let s1: u128 = (w >> 4) & 0x1;
+            alu::State::new(b).call_acc(s1, 0x1u128, next);
+        }
+        110 => {
+            let s1: u128 = (w >> 4) & 0x7f;
+            let s2: u128 = w & 0xf;
+            let s3: u128 = rt::sext(s1, 7, 18);
+            alu::State::new(b).call_direct(s3, 0x1u128, s2, next);
+        }
+        111 => {
+            alu::State::new(b).context(0x0u128);
+        }
+        112 => {
+            alu::State::new(b).context(0x1u128);
+        }
+        113 => {
+            let s1: u128 = w & 0xf;
+            alu::State::new(b).return_pc(s1, 0x0u128, 0x0u128, next);
+        }
+        115 => {
+            let s1: u128 = w & 0xf;
+            alu::State::new(b).return_pc(s1, 0x1u128, 0x0u128, next);
+        }
+        116 => {
+            let s1: u128 = w & 0xf;
+            alu::State::new(b).return_pc(s1, 0x2u128, 0x0u128, next);
+        }
+        119 => {
+            let s1: u128 = w & 0xff;
+            alu::State::new(b).return_pc(0x0u128, 0x0u128, s1, next);
         }
         120 => {
             let s1: u128 = w & 0x3;
@@ -2880,6 +2936,13 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let mask = table[(s2 >> 3) as usize] >> (12 * (s2 & 7)) & 0xfff;
             let clear = 0x309du128 >> s2 & 1 != 0;
             *next = branch(b, *next, s4, 0x0u128, mask, clear);
+        }
+        107 => {
+            let s1: u128 = (w >> 20) & 0x3;
+            let s2: u128 = (w >> 16) & 0xf;
+            let s3: u128 = w & 0xffff;
+            let s4: u128 = (s1 << 16) | s3;
+            alu::State::new(b).call_direct(s4, 0x0u128, s2, next);
         }
         128 => {
             let s1: u128 = w & 0xffff;

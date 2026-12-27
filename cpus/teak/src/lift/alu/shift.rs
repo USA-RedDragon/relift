@@ -6,7 +6,7 @@ impl State<'_> {
             *x = self.sel(active, *x, orig);
         }
     }
-    fn passes(&self, cc: u128) -> V {
+    pub(super) fn passes(&self, cc: u128) -> V {
         let mask = [0, 1, 1, 3, 2, 2, 3, 4, 8, 16, 32, 192, 256, 512, 512, 1024][cc as usize];
         let set = self.nz(self.and(self.get(FLAGS), self.k(mask)));
         if (0x309d >> cc) & 1 != 0 {

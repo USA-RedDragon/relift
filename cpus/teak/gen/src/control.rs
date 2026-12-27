@@ -120,6 +120,12 @@ impl Cpu for Teak {
             "ProgramLoad" => "program_load",
             "ProgramCopy" => "program_copy",
             "ProgramJump" => "program_jump",
+            "Bank" => "bank",
+            "BankAddress" => "bank_address",
+            "CallDirect" => "call_direct",
+            "CallAcc" => "call_acc",
+            "Context" => "context",
+            "ReturnPc" => "return_pc",
             _ => "",
         };
         if !method.is_empty() {
@@ -129,7 +135,10 @@ impl Cpu for Teak {
                 .map(|a| g.sx(a))
                 .collect::<R<Vec<_>>>()?
                 .join(", ");
-            let extra = if matches!(method, "reg_copy" | "program_jump") {
+            let extra = if matches!(
+                method,
+                "reg_copy" | "program_jump" | "call_direct" | "call_acc" | "return_pc"
+            ) {
                 ", next"
             } else {
                 ""
@@ -254,7 +263,7 @@ pub fn generate() -> String {
                 panic!("constructor")
             };
             let id = ctor[1..4].parse::<usize>().unwrap();
-            if !matches!(id, 0..=2 | 4..=88 | 101..=105 | 120..=152 | 156..=186 | 188..=200 | 202..=442)
+            if !matches!(id, 0..=2 | 4..=88 | 96..=105 | 107..=113 | 115..=116 | 119..=152 | 156..=186 | 188..=200 | 202..=442)
             {
                 continue;
             }

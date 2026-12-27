@@ -39,7 +39,9 @@ impl Frontend for Check {
     }
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
         match name {
-            "teak_program_read"
+            "teak_read_if"
+            | "teak_store_if"
+            | "teak_program_read"
             | "teak_program_write"
             | "teak_data_read"
             | "teak_data_write"
@@ -89,6 +91,9 @@ fn main() {
     let mut samples = [0; 443];
     let blocks: Vec<_> = (0..=u16::MAX)
         .filter(|&word| {
+            if let Some((id @ (96..=100 | 107..=113 | 115..=116 | 119), _, _)) = decode(word) {
+                return id != 110 || matches!((word >> 4) & 127, 0 | 63 | 64 | 126);
+            }
             if let Some((128..=152 | 238..=242 | 265..=266, _, _)) = decode(word) {
                 return relift_cpu_teak::named_stop(word).is_none();
             }
@@ -193,7 +198,7 @@ fn main() {
             let block = Check
                 .lift(
                     &[word.to_le_bytes(), imm.to_le_bytes()].concat(),
-                    u64::from(word) * 4,
+                    u64::from(word) * 4 + 2 * u64::from(id == 110 && (word >> 4) & 127 == 63),
                 )
                 .unwrap();
             block.verify().unwrap();

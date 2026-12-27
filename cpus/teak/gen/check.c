@@ -3,12 +3,12 @@
 #include <stdlib.h>
 
 extern const rl_fn cases[65536];
-uint64_t teak_regs[57];
+uint64_t teak_regs[86];
 static unsigned target, accesses, word;
-void teak_check_minus_modulo(unsigned unsupported) { if (unsupported) abort(); }
+void teak_check_minus_modulo(unsigned unsupported) { if (unsupported) { fprintf(stderr,"%04x unsupported modulo\n",word); abort(); } }
 static unsigned access_bus(unsigned address, unsigned writing) {
     unsigned op, addr, data;
-    if (!accesses || scanf("%u%u%u", &op, &addr, &data) != 3) abort();
+    if (!accesses || scanf("%u%u%u", &op, &addr, &data) != 3) { fprintf(stderr,"%04x unexpected %u:%x\n",word,writing,address); abort(); }
     if (op != writing || addr != address) {
         fprintf(stderr, "%04x bus expected %u:%04x got %u:%04x\n", word, op, addr, writing, address);
         abort();
@@ -18,16 +18,20 @@ static unsigned access_bus(unsigned address, unsigned writing) {
 }
 uint16_t teak_program_read(uint32_t addr) { return (uint16_t)access_bus(addr, 2); }
 void teak_program_write(uint32_t addr, uint16_t value) {
-    if (access_bus(addr, 3) != value) abort();
+    if (access_bus(addr, 3) != value) { fprintf(stderr,"%04x program write mismatch\n",word); abort(); }
 }
 uint16_t teak_data_read(uint16_t addr) { return (uint16_t)access_bus(addr, 0); }
 void teak_data_write(uint16_t addr, uint16_t value) {
     if (access_bus(addr, 1) != value) { fprintf(stderr, "%04x write mismatch\n", word); abort(); }
 }
+uint16_t teak_read_if(unsigned active, uint16_t addr) { return active ? teak_data_read(addr) : 0; }
+void teak_store_if(unsigned active, uint16_t addr, uint16_t value) {
+    if (active) teak_data_write(addr, value);
+}
 uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem) { (void)mem; target = c->pc; return RL_OK; }
 uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem) { return rl_dispatch_miss(c, mem); }
-_Noreturn void rl_bad_resume(rl_ctx *c, uint8_t *mem, uint64_t fn) { (void)c; (void)mem; (void)fn; abort(); }
-void rl_preempt(rl_ctx *c) { (void)c; abort(); }
+_Noreturn void rl_bad_resume(rl_ctx *c, uint8_t *mem, uint64_t fn) { (void)c; (void)mem; (void)fn; fprintf(stderr,"%04x bad resume\n",word); abort(); }
+void rl_preempt(rl_ctx *c) { (void)c; fprintf(stderr,"%04x preempt\n",word); abort(); }
 
 int main(void) {
     unsigned rows = 0;
@@ -35,13 +39,13 @@ int main(void) {
     while (scanf("%u", &word) == 1) {
         if (word > 65535 || !cases[word]) return 1;
         rl_ctx c = {0};
-        enum { slots = 57 };
+        enum { slots = 86 };
         unsigned long long values[2 * slots + 1];
         for (unsigned i = 0; i < 2 * slots + 1; i++) if (scanf("%llu", &values[i]) != 1) return 2;
         for (unsigned i = 0; i < slots; i++) teak_regs[i] = values[i];
         if (scanf("%u", &accesses) != 1) return 5;
         target = 0;
-        if (cases[word](&c, mem) != RL_OK || target != values[2 * slots]) return 3;
+        if (cases[word](&c, mem) != RL_OK || target != values[2 * slots]) { fprintf(stderr,"%04x pc expected %llu got %u\n",word,values[2*slots],target); return 3; }
         for (unsigned i = 0; i < slots; i++) {
             if (teak_regs[i] != values[slots + i]) {
                 fprintf(stderr, "%04x slot %u: expected %llu, got %llu\n", word, i, values[slots+i], (unsigned long long)teak_regs[i]);
@@ -52,5 +56,5 @@ int main(void) {
         ++rows;
     }
     printf("%u random states compared\n", rows);
-    return rows != 136136;
+    return rows != 140272;
 }

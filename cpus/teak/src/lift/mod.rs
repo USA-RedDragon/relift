@@ -69,9 +69,39 @@ const ARP3: Reg = Reg(54);
 const MIXP: Reg = Reg(55);
 const CBS: Reg = Reg(56);
 
+const R0B: Reg = Reg(57);
+const R1B: Reg = Reg(58);
+const R4B: Reg = Reg(59);
+const R7B: Reg = Reg(60);
+const STEPIB: Reg = Reg(61);
+const STEPJB: Reg = Reg(62);
+const MODIB: Reg = Reg(63);
+const MODJB: Reg = Reg(64);
+const STEPI0B: Reg = Reg(65);
+const STEPJ0B: Reg = Reg(66);
+const REPCS: Reg = Reg(67);
+const A1S: Reg = Reg(68);
+const B1S: Reg = Reg(69);
+const SFLAGS: Reg = Reg(70);
+const SFC1: Reg = Reg(71);
+const SPCMHI: Reg = Reg(72);
+const SPS0: Reg = Reg(73);
+const SPS1: Reg = Reg(74);
+const SPAGE: Reg = Reg(75);
+const SM0: Reg = Reg(76);
+const SM1: Reg = Reg(77);
+const SM2: Reg = Reg(78);
+const SM3: Reg = Reg(79);
+const SAR0: Reg = Reg(80);
+const SAR1: Reg = Reg(81);
+const SARP0: Reg = Reg(82);
+const SARP1: Reg = Reg(83);
+const SARP2: Reg = Reg(84);
+const SARP3: Reg = Reg(85);
+
 /// Control register slots. The architectural field widths are enforced by the model.
 pub fn registers() -> RegFile {
-    static DECLS: [RegDecl; 57] = [
+    static DECLS: [RegDecl; 86] = [
         RegDecl {
             name: "ps0",
             width: Width::W16,
@@ -298,6 +328,122 @@ pub fn registers() -> RegFile {
         },
         RegDecl {
             name: "p0h_cbs",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "r0b",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "r1b",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "r4b",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "r7b",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "stepib",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "stepjb",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "modib",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "modjb",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "stepi0b",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "stepj0b",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "repcs",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "a1s",
+            width: Width::W64,
+        },
+        RegDecl {
+            name: "b1s",
+            width: Width::W64,
+        },
+        RegDecl {
+            name: "sflags",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "sfc1",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "spcmhi",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "sps0",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "sps1",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "spage",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "sm0",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "sm1",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "sm2",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "sm3",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "sar0",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "sar1",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "sarp0",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "sarp1",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "sarp2",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "sarp3",
             width: Width::W16,
         },
     ];
