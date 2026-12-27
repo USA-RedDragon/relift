@@ -320,6 +320,19 @@ TEST(md_bus_ssf2_banks_remap_512k_windows)
     CHECK_EQ(md_bus_read16(&b, 0, 0x080000), 0xB000);
 }
 
+TEST(md_bus_ssf2_switch_is_seen_by_z80_banked_rom_reads)
+{
+    boot(0x500000, true, false);
+    for (unsigned i = 0; i < 9; i++)
+        md_bus_z80_write(&b, 0, 0x6000, (uint8_t)((0x380000u >> (15u + i)) & 1u));
+    CHECK_EQ(md_bus_z80_read(&b, 0, 0x8001), 7u);
+    md_bus_write8(&b, 100, 0xa130ff, 8);
+    CHECK_EQ(md_bus_z80_read(&b, 110, 0x8001), rom[0x400001]);
+    CHECK_EQ(md_bus_read16(&b, 110, 0x000000), 0xb000u);
+    md_bus_write8(&b, 200, 0xa130ff, 7);
+    CHECK_EQ(md_bus_z80_read(&b, 210, 0x8001), 7u);
+}
+
 TEST(md_bus_z80_window_needs_the_bus_and_the_busy_flag_follows_the_latch)
 {
     boot(0x100000, false, false);
