@@ -220,7 +220,7 @@ BBC_INC := $(CORE_INC) -Iguests/bbc -Ichips/via6522 -Ichips/mc6845 -Iguests/sms 
 VIC2_CHIPS_INC := $(CORE_INC) -Ichips/vic2
 MFP_CHIPS_INC := $(CORE_INC) -Ichips/mfp68901
 ATARIST_INC := $(CORE_INC) -Iguests/atarist -Ichips/mfp68901 -Ichips/acia6850 -Ichips/floppy -Ichips/wd -Ichips/ay8910 -Ithird_party/emu2149
-SEGACD_INC := $(CORE_INC) -Iguests/segacd -Iguests/genesis -Icpus/m68k/include -Icpus/m68k
+SEGACD_INC := $(CORE_INC) -Iguests/segacd -Iguests/genesis -Iguests/sms -Icpus/m68k/include -Icpus/m68k
 X86_INC := $(CORE_INC) -Icpus/x86/include -Icpus/x86
 X64_INC := $(CORE_INC) -Icpus/x64/include -Icpus/x64
 ORBIS_INC := $(X64_INC) -Iguests/orbis -Igpuapi/vk/gen
@@ -2208,7 +2208,7 @@ $(APPLE2_TESTS): $(APPLE2_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(APPLE2_OBJS) 
 $(PC98_TESTS): $(PC98_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PC98_OBJS) $(INTEL_CHIPS_OBJS)
 $(INTEL_CHIPS_TESTS): $(INTEL_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(INTEL_CHIPS_OBJS)
 $(C64_TESTS): $(C64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(C64_OBJS) $(CIA_CHIPS_OBJS) $(VIC2_CHIPS_OBJS) $(SID_CHIPS_OBJS) $(MOS6502_OBJS)
-$(SEGACD_TESTS): $(SEGACD_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SEGACD_OBJS) $(M68K_OBJS) $(call obj,guests/genesis/bus.c)
+$(SEGACD_TESTS): $(SEGACD_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SEGACD_OBJS) $(M68K_OBJS) $(GENESIS_OBJS) $(Z80_OBJS) $(call obj,guests/sms/psg.c guests/sms/vdp.c)
 $(X86_TESTS): $(X86_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X86_OBJS)
 $(X64_TESTS): $(X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X64_OBJS)
 $(ARM32_TESTS): $(ARM32_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS)

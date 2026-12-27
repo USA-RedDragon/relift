@@ -17,5 +17,5 @@ Main M68000 instructions	cpu	census:cpus/m68k/census.tsv	m68000
 Sub M68000 instructions	cpu	census:cpus/m68k/census.tsv	m68000
 Z80 opcodes	cpu	census:cpus/z80/census.tsv	z80
 BIOS calls	os	-	-
-Input	input	-	-
+Input	input	area:genesis	Input
 Disc formats: ISO, CUE and BIN	formats	formats	*
