@@ -276,16 +276,45 @@ static fs_handle card_root(const char *path)
     for (char *p = full + 3; *p; p++)
         if (*p == '\\')
             *p = '/';
-#else
-    if (has_parent_component(path, "/"))
-        return FS_HANDLE_INVALID;
-    fs_handle start = fs_host_root(*path == '/' ? "/" : ".");
-#endif
     if (start == FS_HANDLE_INVALID)
         return start;
     fs_handle root = walk(start, path, false);
     fs_host_close(start);
     return root;
+#else
+    if (has_parent_component(path, "/"))
+        return FS_HANDLE_INVALID;
+    const char *end = path + strlen(path), *leaf;
+    do {
+        while (end > path && end[-1] == '/')
+            end--;
+        if (end == path)
+            return fs_host_root(*path == '/' ? "/" : ".");
+        leaf = end;
+        while (leaf > path && leaf[-1] != '/')
+            leaf--;
+        if (end - leaf != 1 || *leaf != '.')
+            break;
+        end = leaf;
+    } while (true);
+
+    char name[256];
+    size_t len = (size_t)(end - leaf);
+    if (len >= sizeof name)
+        return FS_HANDLE_INVALID;
+    memcpy(name, leaf, len);
+    name[len] = 0;
+    char *parent_path = leaf == path ? strdup(".") : strndup(path, (size_t)(leaf - path));
+    if (!parent_path)
+        return FS_HANDLE_INVALID;
+    fs_handle parent = fs_host_user_base(parent_path);
+    free(parent_path);
+    if (parent == FS_HANDLE_INVALID)
+        return parent;
+    fs_handle root = fs_host_directory(parent, name);
+    fs_host_close(parent);
+    return root;
+#endif
 }
 
 static int seed_file(const fd_part *p, const fd_node *n)

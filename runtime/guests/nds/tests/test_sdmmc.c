@@ -1111,6 +1111,27 @@ TEST(folder_failed_flush_cleans_its_stage_and_interrupted_flush_replays_old)
 #endif
 
 #if !defined(_WIN32) && !defined(__wasi__)
+TEST(folder_opens_card_through_host_ancestor_link)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "nds_ancestor_XXXXXX"));
+    char path[PATH_MAX], err[256] = "";
+    snprintf(path, sizeof path, "%s/parent", dir.path);
+    CHECK_EQ(mkdir(path, 0755), 0);
+    snprintf(path, sizeof path, "%s/parent/card", dir.path);
+    CHECK_EQ(mkdir(path, 0755), 0);
+    snprintf(path, sizeof path, "%s/alias", dir.path);
+    CHECK_EQ(symlink("parent", path), 0);
+    snprintf(path, sizeof path, "%s/alias/card", dir.path);
+    rl_nds_blockdev *d = rl_nds_blockdev_open(path, RL_NDS_STORAGE_SD, err, sizeof err);
+    CHECK(d != NULL);
+    uint8_t sector[512];
+    CHECK_EQ(d->read(d, 0, 1, sector), 0);
+    CHECK_EQ(sector[510], 0x55);
+    CHECK_EQ(sector[511], 0xaa);
+    d->close(d);
+}
+
 TEST(folder_root_link_with_trailing_separator_is_not_a_card)
 {
     T_SCOPED_DIR(dir);
