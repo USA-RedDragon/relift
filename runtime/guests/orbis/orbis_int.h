@@ -15,6 +15,9 @@
 /** @brief The value a failing POSIX wrapper returns after it set errno. */
 #define RL_ORBIS_FAIL ((uint64_t)-1)
 
+/** @brief Prefer exact guest addresses, falling back to the lifted space before loading any segments. */
+int rl_orbis_init_space(const char *app0, bool direct);
+
 /** Mounts the SCE read-only app0 view, independently of legacy POSIX resolution. */
 void rl_orbis_sce_fs_mount(const char *app0);
 /** Installs a host descriptor and optional owned state, or returns -1. */

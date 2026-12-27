@@ -8,6 +8,7 @@
  * links the core, the x86-64 layer and the orbis layer only.
  */
 #include "orbis.h"
+#include "orbis_int.h"
 #include "core.h"
 #include "agc_tess.h"
 #include "compute.h"
@@ -42,6 +43,57 @@
 #endif
 
 enum { CODE = 0x400000, DATA = 0x404000, SLOTS = DATA, MSG = DATA + 0x400, ARGV_PROBE = DATA + 0x500, TDATA = DATA + 0x600 };
+
+#if defined(__linux__) && defined(__x86_64__) && defined(RL_NATIVE_EXEC)
+TEST(orbis_native_identity_collision_uses_the_lifted_window)
+{
+    const uint64_t page = RL_ORBIS_PAGE;
+    rl_guest_desc guest = { .name = "occupied", .page_size = page, .address_bits = 40, .tick_hz = 1 };
+    rl_vm occupied;
+    CHECK_EQ(rl_core_init(&guest, rl_x64_cpu()), 0);
+    CHECK_EQ(rl_vm_init_identity(&occupied, 1ull << 36, 1ull << 37, page), 0);
+    CHECK_EQ(rl_vm_set(&occupied, 1ull << 36, page, RL_VM_RW, 1, RL_VM_FRESH), 0);
+    volatile uint64_t *value = (volatile uint64_t *)(uintptr_t)(1ull << 36);
+    *value = 123;
+    CHECK_EQ(rl_orbis_init_space(NULL, true), 0);
+    CHECK(!rl_orbis_vm()->native_exec && rl_orbis_mem());
+    CHECK_EQ(*value, 123);
+    rl_vm_destroy(&occupied);
+}
+
+TEST(orbis_native_identity_shares_image_stack_heap_and_direct_views)
+{
+    const uint64_t page = RL_ORBIS_PAGE;
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    CHECK_EQ(rl_orbis_init_space(NULL, true), 0);
+    rl_vm *vm = rl_orbis_vm();
+    CHECK(vm->native_exec);
+    CHECK_EQ(vm->host_page, page);
+    CHECK_EQ(rl_orbis_map_fixed(CODE, page, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC), 0);
+    uint32_t writable, anonymous;
+    CHECK_EQ(rl_vm_exec_audit(vm, &writable, &anonymous), 0);
+    CHECK_EQ(writable, 0);
+    CHECK_EQ(anonymous, 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, page, rw), 0);
+    uint64_t stack = rl_orbis_stack_alloc(page), heap = rl_orbis_kernel_alloc(page);
+    CHECK(stack && heap);
+    CHECK_EQ(rl_vm_query(vm, stack - page).perm, RL_VM_NONE);
+    *(volatile uint64_t *)(uintptr_t)DATA = 123;
+    *(volatile uint64_t *)(uintptr_t)stack = rl_orbis_ld64(DATA) + 1;
+    *(volatile uint64_t *)(uintptr_t)heap = rl_orbis_ld64(stack) + 1;
+    CHECK_EQ(rl_orbis_ld64(heap), 125);
+    CHECK_EQ(rl_orbis_direct_allocate(0, page, page, page, DATA), 0);
+    CHECK_EQ(rl_orbis_direct_map(DATA + 8, page, rw, false, 0, page), 0);
+    CHECK_EQ(rl_orbis_direct_map(DATA + 16, page, rw, false, 0, page), 0);
+    uint64_t a = rl_orbis_ld64(DATA + 8), b = rl_orbis_ld64(DATA + 16);
+    CHECK(a && b && a != b);
+    *(volatile uint64_t *)(uintptr_t)a = 126;
+    CHECK_EQ(rl_orbis_ld64(b), 126);
+    CHECK_EQ(rl_orbis_munmap(a, page), 0);
+    CHECK_EQ(rl_orbis_munmap(b, page), 0);
+    CHECK_EQ(rl_orbis_direct_release(0, page), 0);
+}
+#endif
 
 static uint64_t table_nid(const char *name)
 {

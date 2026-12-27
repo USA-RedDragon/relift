@@ -143,7 +143,9 @@ static uint32_t perm_of(uint32_t prot)
     return p;
 }
 
-int rl_orbis_init(const char *app0)
+int rl_orbis_init(const char *app0) { return rl_orbis_init_space(app0, false); }
+
+int rl_orbis_init_space(const char *app0, bool direct)
 {
     rl_orbis_time_reset();
     if (g_ready)
@@ -151,9 +153,13 @@ int rl_orbis_init(const char *app0)
     if (rl_core_init(&g_guest, rl_x64_cpu()) != 0)
         return -1;
     unsigned bits = g_want_bits < 34 ? 34 : g_want_bits > g_guest.address_bits ? g_guest.address_bits : g_want_bits;
-    for (; bits >= 34; bits -= 2)
-        if (rl_vm_init(&g_vm, bits, 0) == 0)
-            break;
+    if (!direct || rl_vm_init_direct(&g_vm, RL_ORBIS_IMAGE_BASE, 1ull << bits) != 0) {
+        if (direct)
+            rl_log(RL_LOG_INFO, "orbis", "native-x64-address: exact guest space unavailable; using lifted code");
+        for (; bits >= 34; bits -= 2)
+            if (rl_vm_init(&g_vm, bits, 0) == 0)
+                break;
+    }
     if (bits < 34)
         return -1;
     g_bits = bits;
