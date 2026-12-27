@@ -24,6 +24,10 @@ typedef struct rl_n64_run {
     uint64_t entry;
     uint32_t disk_count, disk_selected, disk_request;
     rl_event timer;
+    rl_n64_boot_info reset_boot;
+    uint64_t reset_sample_at, reset_at;
+    uint32_t reset_control;
+    bool reset_pending;
     rl_n64_check_hook *check;
     void *check_user;
     /** @brief Where missed code writes RDRAM (PREFIX.rdram), or NULL for no dump. */

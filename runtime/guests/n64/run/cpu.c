@@ -31,6 +31,8 @@
 
 #include "gdbstub.h"
 
+#include <relift/input.h>
+#include <relift/ports.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -130,15 +132,41 @@ int rl_n64_tlb(rl_ctx *c, uint8_t *mem, uint32_t op)
     return RL_OK;
 }
 
+static void warm_boot(rl_n64_run *r, uint64_t next);
+
+static bool reset_ready(rl_n64_run *r)
+{
+    if (r->reset_control == RL_PORT_NONE || r->disk_count)
+        return false;
+    uint64_t now = rl_sched_cycles(r->k);
+    if (now < r->reset_sample_at)
+        return false;
+    r->reset_sample_at = now + RL_N64_HZ / 1000u;
+    rl_input_snapshot snapshot;
+    rl_input_sample(&snapshot);
+    bool held = rl_ports_eval(r->reset_control, &snapshot) >= 0.5f;
+    if (held && !r->reset_pending) {
+        r->reset_pending = true;
+        r->reset_at = now + RL_N64_HZ / 2u;
+    }
+    return r->reset_pending && !held && now >= r->reset_at;
+}
+
 static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
 {
     (void)mem;
     rl_n64_run *r = g_run;
     if (r->check)
         r->check(r->check_user, c);
+    if (reset_ready(r)) {
+        warm_boot(r, next);
+        return RL_IRQ_REDIRECT;
+    }
     uint32_t ip = rl_n64_irq_pending(machine(c)) ? 1u << RL_N64_LINE_MI : 0u;
     if (rl_n64_dd_irq(machine(c)))
         ip |= 1u << RL_N64_LINE_CART;
+    if (r->reset_pending)
+        ip |= 1u << 6;
     uint64_t pc = rl_mips_irq_enter(c, next, ip);
     if (pc != RL_NO_IRQ)
         c->pc = pc;
@@ -357,6 +385,28 @@ static void boot_cpu(rl_ctx *c, uint32_t cic, uint32_t tv, uint32_t ra)
     c->fcr31 = 0;
 }
 
+static void warm_boot(rl_n64_run *r, uint64_t next)
+{
+    rl_ctx *c = r->c;
+    r->reset_pending = false;
+    rl_mips_nmi(c, next);
+    uint64_t interrupted = c->cp0_error_epc;
+    bool ipl = rl_n64_pif_boot(r->m);
+    if (!ipl) {
+        rl_n64_boot(r->m, &r->reset_boot);
+        static const uint8_t reset_type[] = {0, 0, 0, 1};
+        rl_n64_rdram_put(r->m, 0x30Cu, reset_type, sizeof reset_type);
+    }
+    boot_cpu(c, r->reset_boot.cic, rl_n64_is_pal(r->m), ipl ? 0xA4001554u : 0xA4001550u);
+    c->cp0_error_epc = interrupted;
+    c->cp0_ll_bit = 0;
+    c->r[21] = 1;
+    rl_mips_set_count(c, 0);
+    rl_mips_cp0_sync(c);
+    post_timer(r);
+    rl_mips_redirect(c, r->entry);
+}
+
 static void publish_run(void *data)
 {
     rl_n64_run *r = data;
@@ -372,6 +422,11 @@ static int run_init(rl_n64_run *r, rl_n64 *m, uint32_t cic, uint32_t entry, cons
 {
     memset(r, 0, sizeof *r);
     r->m = m;
+    rl_prompt prompt;
+    r->reset_control = !dd && (rl_ports_prompt("n64_system", "reset", true, &prompt) ||
+                              rl_ports_prompt("n64_system", "reset", false, &prompt))
+                           ? rl_ports_find("n64_system", "reset") : RL_PORT_NONE;
+    r->reset_boot = (rl_n64_boot_info){.cic = cic, .entry = entry};
     r->s = rl_sched_create(NULL);
     r->k = r->s ? rl_sched_add_cpu(r->s, 1) : NULL;
     r->t = rl_thread_alloc();

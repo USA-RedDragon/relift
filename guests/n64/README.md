@@ -112,6 +112,12 @@ describes the window and power controls; [Pan Docs](https://gbdev.io/pandocs/The
 describes the cartridge type and size fields. Bank controllers, battery saves
 and hardware reset timing are not modeled.
 
+On a cartridge-only run, `--relift-set bind.n64_system.reset=key:f12` binds F12
+to console reset. A press raises Pre-NMI; the guest re-enters boot after release
+and at least half a second of emulated time. This models the basic path from
+[Developer News 1.5](https://ultra64.ca/files/documentation/online-manuals/man/developerNews/news-05.html),
+not reset delays caused by SI contention. It does not reset 64DD sessions.
+
 The picture is what VI scans out (ares' software path: 640 by 480, or 576
 for a PAL cartridge, scaled and window-clipped by the video registers, one
 field per frame when interlaced; no anti-aliasing, dither, divot or gamma)

@@ -20,6 +20,8 @@ modes	partial	ai.bitrate-regs	Stored only
 modes	partial	si.bus-access	PIF RAM works; PIF ROM reads give 0
 modes	partial	si.dma.4byte	The registers perform short PIF bus transfers via the shared latch, not RDRAM DMA; timing and overlap are not hardware-verified
 modes	partial	pif.boot.hle	IPL1 and IPL2 are replaced by their end state; IPL3 runs lifted for known variants
+modes	partial	pif.boot.reset	A bound cartridge reset button raises Pre-NMI, waits for release and a half-second minimum, then re-enters boot; 64DD and SI contention are unverified
+modes	partial	vr4300.irq.pre-nmi	Guest handler observes IP6 on a bound cartridge reset press; assertion under SI contention is not measured
 modes	partial	pif.boot.cic-6105	Boot variant known; the checksum check is not computed and the challenge protocol is not answered
 modes	partial	pif.boot.cic-7102	Boot variant known; the checksum check is not computed
 modes	partial	pif.boot.cic-8303	Variant named only; no 64DD

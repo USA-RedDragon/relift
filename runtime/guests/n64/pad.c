@@ -198,7 +198,10 @@ void rl_n64_pad_declare(void)
 {
     rl_settings_declare(&device, 1);
     bool added = !rl_ports_control_count(port_ids[0]) && rl_ports_declare(rl_n64_ports, rl_n64_ports_count);
-    if (declare_aux_ports() || added)
+    static const rl_control_decl reset = {"reset", RL_CONTROL_BUTTON, NULL};
+    static const rl_port_decl system = {"n64_system", "Nintendo 64 console", 1, &reset};
+    bool system_added = !rl_ports_control_count(system.id) && rl_ports_declare(&system, 1);
+    if (declare_aux_ports() || added || system_added)
         rl_ports_bind_defaults();
 }
 

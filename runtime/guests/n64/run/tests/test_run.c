@@ -14,6 +14,9 @@
 #include "n64main.h"
 #include "runner.h"
 
+#include <relift/input.h>
+#include <relift/ports.h>
+#include <relift/settings.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -238,6 +241,81 @@ static int boot_with(const rl_fn_entry *fns, uint32_t n, bool dmem)
 }
 
 static int boot(const rl_fn_entry *fns, uint32_t n) { return boot_with(fns, n, false); }
+
+static uint64_t reset_pressed_at, reset_release_at, reset_boot_at;
+static unsigned reset_entries, reset_irqs;
+
+static void reset_input(void *user, rl_input_snapshot *input)
+{
+    const rl_n64_run *r = user;
+    if (!r->k)
+        return;
+    uint64_t now = rl_sched_cycles(r->k);
+    if (now < reset_release_at) {
+        input->keys[1] |= UINT64_C(1) << (69 - 64);
+        if (!reset_pressed_at)
+            reset_pressed_at = now + 1;
+    }
+}
+
+static uint64_t reset_vector_test(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    if (c->cp0_cause & 0x4000u)
+        reset_irqs++;
+    c->cp0_status &= ~0x4000u;
+    RL_MUSTTAIL return rl_mips_eret_to(c, rl_mips_eret(c))(c, mem);
+}
+
+static uint64_t reset_guest_test(rl_ctx *c, uint8_t *mem)
+{
+    if (++reset_entries == 2) {
+        reset_boot_at = rl_sched_cycles(run.k);
+        return RL_OK;
+    }
+    c->cp0_status = 0x34004001u;
+    int rc = rl_n64_cp0_sync(c, mem, K0(0x1004));
+    while (!rc && rl_sched_cycles(run.k) < RL_N64_HZ) {
+        c->time.budget -= 25000;
+        if (c->time.budget <= 0)
+            rc = rl_sync(c, mem, K0(0x1004));
+    }
+    return rc;
+}
+
+TEST(n64_reset_button_interrupts_then_reboots_after_release)
+{
+    static char *argv[] = {"relift-n64-reset-test", "--relift-settings=relift-n64-test-no-settings.toml",
+                           "--relift-set=bind.n64_system.reset=key:f12"};
+    static const rl_fn_entry fns[] = {
+        {K0(0x180), 8, RL_FN_RANGE, reset_vector_test}, {K0(0x1000), 8, RL_FN_RANGE, reset_guest_test},
+    };
+    rl_ports_reset();
+    rl_settings_reset();
+    rl_n64_declare_settings(NULL);
+    CHECK_EQ(rl_settings_args(sizeof argv / sizeof argv[0], argv), 1);
+    static const uint64_t releases[] = {RL_N64_HZ / 10u, RL_N64_HZ * 3ull / 5u};
+    for (unsigned i = 0; i < sizeof releases / sizeof releases[0]; ++i) {
+        reset_pressed_at = reset_boot_at = reset_entries = reset_irqs = 0;
+        reset_release_at = releases[i];
+        CHECK_EQ(boot(fns, 2), 0);
+        rl_input_set_source(reset_input, &run);
+        CHECK_EQ(rl_n64_run_start(&run), RL_OK);
+        rl_input_set_source(NULL, NULL);
+        CHECK(reset_pressed_at != 0);
+        CHECK_EQ(reset_irqs, 1u);
+        CHECK_EQ(reset_entries, 2u);
+        uint64_t earliest = reset_pressed_at - 1 + RL_N64_HZ / 2u;
+        if (earliest < reset_release_at)
+            earliest = reset_release_at;
+        CHECK(reset_boot_at >= earliest);
+        CHECK(reset_boot_at < earliest + RL_N64_HZ / 60u);
+        CHECK_EQ(run.c->r[21], 1u);
+        CHECK_EQ(rl_n64_read(mach, 0x30Cu, 4), 1u);
+    }
+    rl_ports_reset();
+    rl_settings_reset();
+}
 
 uint32_t test_rsp_ctx_size(void);
 
