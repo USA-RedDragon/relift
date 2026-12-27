@@ -294,3 +294,63 @@ fn romh_at_a000_in_sixteen_kilobyte_mode_is_a_separate_source() {
     assert!(has(&r, SRC_ROML, 0x8009));
     assert!(has(&r, SRC_ROMH, 0xA000));
 }
+
+fn interrupted_pointer(mask: u8) -> Report {
+    let mut rom = kernal(
+        &[
+            mask, 0xa9, 0x70, 0x85, 0x80, 0xa9, 0xe0, 0x85, 0x81, 0x8d, 0x20, 0xd0, 0x6c, 0x80, 0,
+        ],
+        0xe050,
+        0xe060,
+    );
+    put(&mut rom, 0xe000, 0xe050, &[0xa9, 0x71, 0x85, 0x80, 0x40]);
+    analyze(&Image::new().with_kernal(&rom), &[], Config::default())
+}
+#[test]
+fn a_masked_irq_preserves_a_ram_pointer() {
+    let r = interrupted_pointer(0x78);
+    assert!(r.complete(), "{:?}", r.unresolved);
+    assert!(has(&r, SRC_KERNAL, 0xe070));
+}
+#[test]
+fn an_enabled_irq_invalidates_a_ram_pointer_at_sync() {
+    let r = interrupted_pointer(0x58);
+    assert!(has(&r, SRC_KERNAL, 0xe050));
+    assert!(
+        r.unresolved
+            .get(&Loc {
+                src: SRC_KERNAL,
+                addr: 0xe00c
+            })
+            .is_some_and(|m| m.contains(&Miss::Computed)),
+        "{:?}",
+        r.unresolved
+    );
+}
+#[test]
+fn a_return_uses_the_page_selected_by_the_callee() {
+    let rom = kernal(&[0x20, 0, 0xc0, 0x40], 0xe050, 0xe060);
+    let img = Image::new()
+        .with_kernal(&rom)
+        .with_ram(0xc000, &[0xa9, 0x35, 0x85, 1, 0x60])
+        .with_ram(0xe003, &[0x40]);
+    let r = analyze(&img, &[], Config::default());
+    assert!(has(&r, SRC_RAM, 0xe003));
+    assert!(!has(&r, SRC_KERNAL, 0xe003));
+}
+#[test]
+fn reset_does_not_assume_the_booted_port_direction() {
+    let mut rom = kernal(&[0xa5, 0, 0xc9, 0x2f, 0xf0, 1, 0x40, 0x40], 0xe050, 0xe060);
+    put(&mut rom, 0xe000, 0xff81, &[0x4c, 0, 0xe1]);
+    put(
+        &mut rom,
+        0xe000,
+        0xe100,
+        &[0xa5, 0, 0xc9, 0x2f, 0xf0, 1, 0x40, 0x40],
+    );
+    let r = analyze(&Image::new().with_kernal(&rom), &[], Config::default());
+    assert!(has(&r, SRC_KERNAL, 0xe006));
+    assert!(!has(&r, SRC_KERNAL, 0xe007));
+    assert!(has(&r, SRC_KERNAL, 0xe107));
+    assert!(!has(&r, SRC_KERNAL, 0xe106));
+}

@@ -2586,6 +2586,7 @@ version = "0.0.0"
 dependencies = [
  "relift-c64-formats",
  "relift-cpu-mos6502",
+ "relift-discover",
  "relift-ir",
 ]
 

@@ -1699,7 +1699,12 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-c64-analyze",
         why: "build-time Commodore 64 code discovery over the lifted 6510 IR: the PLA's banked space (RAM, BASIC, KERNAL, ROML, ROMH) under the mode the CPU port's stores set, from the vectors, a program's SYS target, a cartridge's autostart and the KERNAL jump table, through stored RAM vectors, a target under an unknown mode found in every source that can show there; analysis only",
-        normal: &["relift-c64-formats", "relift-cpu-mos6502", "relift-ir"],
+        normal: &[
+            "relift-c64-formats",
+            "relift-cpu-mos6502",
+            "relift-discover",
+            "relift-ir",
+        ],
         dev: NONE,
         build: NONE,
     },
