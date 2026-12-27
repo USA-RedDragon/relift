@@ -1466,22 +1466,36 @@ static int fs_control_archive(ctr_call *k)
             return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
         uint8_t raw[0x400];
         ctr_read(in, raw, in_len);
-        char path[0x400], host[PATH_MAX];
+        if (!a->root[0])
+            return ctr_unsupported(k, "timestamp of an image archive");
+        char path[FS_GUEST_PATH + 1], relative[FS_GUEST_PATH + 1];
         size_t n = 0;
-        for (uint32_t i = 0; i + 1 < in_len && n + 1 < sizeof path; i += 2) {
+        for (uint32_t i = 0; i + 1 < in_len; i += 2) {
             uint32_t u = raw[i] | (uint32_t)raw[i + 1] << 8;
             if (!u)
                 break;
-            path[n++] = u < 0x80 ? (char)u : '_';
+            if (u >= 0xD800 && u < 0xE000)
+                return ctr_unsupported(k, "surrogate in archive timestamp path");
+            if (!utf8_put(u, path, &n, sizeof path))
+                return ctr_reply(k, FS_PATH_TOO_LONG, 1);
         }
         path[n] = 0;
-        uint32_t r = host_path(a->root, path, host, sizeof host);
-        struct stat st;
-        if (r == CTR_OK && stat(host, &st) != 0)
-            r = host_error(errno);
+        uint32_t r = host_path("", path, relative, sizeof relative);
         if (r != CTR_OK)
             return ctr_reply(k, r, 1);
-        int64_t secs = (int64_t)st.st_mtime - 946684800;
+        char *name = NULL;
+        fs_handle dir = *relative ? entry_parent(a->root, relative, &name) : file_root(a->root);
+        fs_entry entry;
+        int e = errno;
+        if (dir != FS_HANDLE_INVALID) {
+            e = fs_host_stat(dir, name ? name : ".", &entry) ? errno : 0;
+            fs_host_close(dir);
+        }
+        if (e == ENOSYS)
+            return ctr_unsupported(k, "host handle-relative 3DS archive timestamp");
+        if (e || (!entry.directory && !entry.regular))
+            return ctr_reply(k, e ? host_error(e) : FS_DENIED, 1);
+        int64_t secs = (int64_t)entry.modified - 946684800;
         uint64_t ms = secs > 0 ? (uint64_t)secs * 1000u : 0;
         uint8_t b[8];
         for (unsigned i = 0; i < 8; i++)
@@ -1495,15 +1509,25 @@ static int fs_control_archive(ctr_call *k)
     return ctr_unsupported(k, "archive action 0x%x", action);
 }
 
+/** @brief https://3dbrew.org/wiki/FS:GetFreeBytes returns a 64-bit byte count. */
 static int fs_get_free_bytes(ctr_call *k)
 {
     fs_archive *a = archive_of(k->cmd[1], k->cmd[2]);
     if (!a)
         return ctr_reply(k, FS_BAD_ARCHIVE, 1);
     uint64_t n = 0;
-    struct statvfs sv;
-    if (a->root[0] && rl_statvfs_fn(a->root, &sv) == 0)
-        n = (uint64_t)sv.f_bavail * sv.f_frsize;
+    if (a->root[0]) {
+        fs_handle root = file_root(a->root);
+        int e = errno;
+        if (root != FS_HANDLE_INVALID) {
+            e = fs_host_space(root, false, &n) ? errno : 0;
+            fs_host_close(root);
+        }
+        if (e == ENOSYS)
+            return ctr_unsupported(k, "host handle-relative 3DS free space");
+        if (e)
+            return ctr_reply(k, host_error(e), 1);
+    }
     k->cmd[2] = (uint32_t)n;
     k->cmd[3] = (uint32_t)(n >> 32);
     return ctr_reply(k, CTR_OK, 3);
@@ -1532,6 +1556,15 @@ static int fs_sdmc_resource(ctr_call *k)
     k->cmd[4] = t > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)t;
     k->cmd[5] = f > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)f;
     return ctr_reply(k, CTR_OK, 5);
+}
+
+/** @brief https://3dbrew.org/wiki/FS:GetArchiveResource uses FS_SystemMediaType, not FS_MediaType.
+ * libctru include/3ds/services/fs.h assigns SYSTEM_MEDIATYPE_SD value 2. */
+static int fs_archive_resource(ctr_call *k)
+{
+    if (k->cmd[0] != 0x08490040u || k->cmd[1] != 2)
+        return ctr_unsupported(k, "GetArchiveResource for system medium 0x%x", k->cmd[1]);
+    return fs_sdmc_resource(k);
 }
 
 static int fs_is_sdmc_detected(ctr_call *k) { return word(k, 1); }
@@ -1584,7 +1617,7 @@ static int fs_set_priority(ctr_call *k)
 
 static int fs_get_priority(ctr_call *k) { return word(k, F.priority); }
 
-/// coverage: 3ds/ipc fs:USER:0x0801 fs:USER:0x0802 fs:USER:0x0803 fs:USER:0x0804 fs:USER:0x0805 fs:USER:0x0806 fs:USER:0x0807 fs:USER:0x0808 fs:USER:0x0809 fs:USER:0x080A fs:USER:0x080B fs:USER:0x080C fs:USER:0x080D fs:USER:0x080E fs:USER:0x0812 fs:USER:0x0814 fs:USER:0x0817 fs:USER:0x0818 fs:USER:0x0851 fs:USER:0x0852 fs:USER:0x0861 fs:USER:0x0862 fs:USER:0x0863
+/// coverage: 3ds/ipc fs:USER:0x0801 fs:USER:0x0802 fs:USER:0x0803 fs:USER:0x0804 fs:USER:0x0805 fs:USER:0x0806 fs:USER:0x0807 fs:USER:0x0808 fs:USER:0x0809 fs:USER:0x080A fs:USER:0x080B fs:USER:0x080C fs:USER:0x080D fs:USER:0x080E fs:USER:0x0812 fs:USER:0x0814 fs:USER:0x0817 fs:USER:0x0818 fs:USER:0x0849 fs:USER:0x0851 fs:USER:0x0852 fs:USER:0x0861 fs:USER:0x0862 fs:USER:0x0863
 static const ctr_cmd fs_cmds[] = {
     { 0x0801, "Initialize", ok },
     { 0x0802, "OpenFile", fs_open_file },
@@ -1608,6 +1641,7 @@ static const ctr_cmd fs_cmds[] = {
     { 0x0821, "CardSlotIsInserted", NULL },
     { 0x082E, "GetProductInfo", NULL },
     { 0x082F, "GetProgramLaunchInfo", NULL },
+    { 0x0849, "GetArchiveResource", fs_archive_resource },
     { 0x0851, "CreateExtSaveData", fs_create_ext_save_data },
     { 0x0852, "DeleteExtSaveData", fs_delete_ext_save_data },
     { 0x0861, "InitializeWithSdkVersion", ok },
