@@ -1373,7 +1373,9 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                     continue;
                 }
                 uint32_t expected = kind == 1 ? 0xFFFF00FFu : kind == 3 && x % 2 ? 0x3F000000 : 0x3F800000;
-                if (rl_ld32(mem, DATA + 0x64) == 2)
+                if (rl_ld32(mem, DATA + 0x64) == 3)
+                    expected = 0xFF0000FFu;
+                else if (rl_ld32(mem, DATA + 0x64) == 2)
                     expected = 0xFF00FF00u;
                 else if (rl_ld32(mem, DATA + 0x64))
                     expected = x >= y ? 0xFFFF0080u : 0xFFFF0040u;
@@ -3668,6 +3670,7 @@ static bool unordered_draw(void *user, rl_orbis_pm4 *pm, const rl_orbis_pm4_pack
 enum graphics_feature {
     GFX_MRT_UNORM8,
     GFX_NGG,
+    GFX_VERTEX_WAVES,
     GFX_FLAT_RAW,
     GFX_PERSPECTIVE,
     GFX_QUADS,
@@ -3791,6 +3794,58 @@ static void submit_graphics(enum graphics_feature feature)
     if (rc != 33)
         fprintf(stderr, "%s", out);
     CHECK_EQ(rc, 33);
+#include "flat_spv.inc"
+    if (feature == GFX_VERTEX_WAVES) {
+#include "vertex_waves.inc"
+        const rl_orbis_graphics variants[] = {
+            { packed_code, packed_spv, sizeof packed_code, sizeof packed_spv, 3, 0, 0xC0000, 0, 0, 32, .requirements = 26 },
+            { projected_code, projected_spv, sizeof projected_code, sizeof projected_spv, 3, 0, 0xC0000, 0, 0, 32, .requirements = 10 },
+        };
+        rl_orbis_graphics pair[] = { variants[0], catalog[1] };
+        pair[1].spv = FlatPixel;
+        pair[1].spv_bytes = sizeof FlatPixel;
+        pair[1].ps_input_addr = 2;
+        pair[1].requirements = RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PARAM0_ZW;
+        p.graphics = pair;
+        g_data[0x64] = 3;
+        const uint32_t state[] = {
+            0xC0017600, 0x4A, 0xC0000, 0xC0016900, 0x1C3, 4, 0xC0016900, 0x1B1, 2,
+            0xC0016900, 0x191, 1u << 10, 0xC0016900, 0x1B6, 0x8001, 0xC0026900, 0x1B3, 2, 2,
+        };
+        const uint16_t indices[] = { 2, 0, 1 };
+        memcpy(g_data + (SHADER - DATA) + 0x300, indices, sizeof indices);
+        const uint32_t indexed[] = { 0xC0017A00, 0x20000243, 0, 0xC0042700, 3, SHADER + 0x300, 0, 3, 0 };
+        uint8_t *tail = g_data + (WORDS - DATA) + 4 * (count - 11);
+        memcpy(tail, state, sizeof state);
+        tail += sizeof state;
+        for (unsigned v = 0; v < 2; v++) {
+            pair[0] = variants[v];
+            memcpy(g_data + (SHADER - DATA), pair[0].code, pair[0].code_bytes);
+            for (unsigned draw = 0; draw < (v ? 4u : 3u); draw++) {
+                uint32_t instances = draw == 1 || draw == 3 ? 2 : 1;
+                uint32_t rsrc1 = 0xC0000 | (draw == 1 ? 3u << 24 : 0);
+                memcpy(tail - sizeof state + 8, &rsrc1, 4);
+                memcpy(g_data + (WORDS - DATA) + 4, &instances, 4);
+                size_t bytes = draw == 2 ? sizeof indexed : 12;
+                memcpy(tail, draw == 2 ? indexed : commands + count - 11, bytes);
+                memcpy(tail + bytes, commands + count - 8, 32);
+                uint32_t length = count - 3 + (sizeof state + bytes) / 4;
+                memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+                rc = in_child(run_it, &a, out, sizeof out);
+                if (draw == 3) {
+                    CHECK(rc > 0 && strstr(out, "VGPR_COMP_CNT=3"));
+                } else if (!v && draw) {
+                    CHECK(strstr(out, "vertex order is observable"));
+                    CHECK(rc > 0 && strstr(out, draw == 1 ? "packed VS requires one instance" : "packed VS requires non-indexed"));
+                } else {
+                    if (rc != 33)
+                        fprintf(stderr, "%s", out);
+                    CHECK_EQ(rc, 33);
+                }
+            }
+        }
+        return;
+    }
 #include "unorm_spv.inc"
     if (feature == GFX_MRT_UNORM8) {
 #include "mrt_spv.inc"
@@ -3995,7 +4050,7 @@ static void submit_graphics(enum graphics_feature feature)
         return;
     }
     stages[0].requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH;
-#include "flat_spv.inc"
+
     rl_orbis_graphics flat[] = { stages[0], stages[1] };
     flat[0].spv = FlatVertex;
     flat[0].spv_bytes = sizeof FlatVertex;
@@ -5101,6 +5156,11 @@ TEST(orbis_gfx10_submit_graphics_mrt_unorm8)
 TEST(orbis_gfx10_submit_graphics_ngg)
 {
     submit_graphics(GFX_NGG);
+}
+
+TEST(orbis_gfx10_submit_graphics_vertex_waves)
+{
+    submit_graphics(GFX_VERTEX_WAVES);
 }
 
 TEST(orbis_gfx10_submit_graphics_flat_raw)

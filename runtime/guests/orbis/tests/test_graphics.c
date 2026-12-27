@@ -75,6 +75,27 @@ TEST(orbis_graphics_exact_variants)
         set(p, regs[i], value);
     }
     CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    const uint32_t bundle[] = { 5, 0x07230203, 0x10000, 0, 1, 0, 0x07230203, 0x10000, 0, 1, 0 };
+    catalog[1].spv = bundle;
+    catalog[1].spv_bytes = sizeof bundle;
+    catalog[1].requirements = 16;
+    set(p, 0xA1B1, 0x80);
+    set(p, 0xA1C3, 4);
+    CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    catalog[1].spv_bytes -= 4;
+    reason = rl_orbis_graphics_select(&program, p, &pair);
+    CHECK(reason && strstr(reason, "invalid AOT module"));
+    catalog[1].spv_bytes = sizeof bundle;
+    const unsigned vs_regs[] = { 0xA1B1, 0xA1C3, 0xA207, 0x2C4B, 0xC24A, 0xC25A, 0xA102 };
+    for (unsigned i = 0; i < sizeof vs_regs / sizeof *vs_regs; i++) {
+        uint32_t value = rl_orbis_pm4_reg(p, vs_regs[i]);
+        set(p, vs_regs[i], value ^ 1);
+        CHECK(rl_orbis_graphics_select(&program, p, &pair));
+        set(p, vs_regs[i], value);
+    }
+    catalog[1].spv = module;
+    catalog[1].spv_bytes = sizeof module;
+    catalog[1].requirements = 0;
     catalog[1].stage = 2;
     set(p, 0x2CC8, 0x101);
     uint32_t passthrough = (1u << 25) | (1u << 22) | (1u << 13) | (2u << 3);

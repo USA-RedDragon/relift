@@ -31,7 +31,7 @@ static void issue(rl_orbis_graphics_pair *pair, const char *field)
 
 /** @brief GFX10 passthrough with POS0 and either POS1.z or a PARAM0.
  * Mesa d31140da radv_shader_graphics.c and ac_nir_prerast_utils.c. */
-static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pair *pair, bool param)
+static void vertex_inputs(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair)
 {
     if (rl_orbis_pm4_reg(p, 0xC25A))
         issue(pair, "VGT_INSTANCE_BASE_ID");
@@ -45,6 +45,40 @@ static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pa
         issue(pair, "GE_STEREO_CNTL");
     if (rl_orbis_pm4_reg(p, 0xC262))
         issue(pair, "GE_USER_VGPR_EN");
+}
+
+static void vs_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pair *pair, uint32_t flags)
+{
+    vertex_inputs(p, pair);
+    uint32_t param = RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW;
+    if ((flags & ~(param | RL_ORBIS_GS_RAW_BUFFER | RL_ORBIS_VS_PACKED)) || ((flags & param) && (flags & param) != param))
+        issue(pair, "unsupported VS requirements");
+    if (r2 & ~(0x3Eu | (1u << 27)))
+        issue(pair, "SPI_SHADER_PGM_RSRC2_VS");
+    if (rl_orbis_pm4_reg(p, 0xA207))
+        issue(pair, "PA_CL_VS_OUT_CNTL");
+    if (rl_orbis_pm4_reg(p, 0xA1C2))
+        issue(pair, "SPI_SHADER_IDX_FORMAT");
+    if (rl_orbis_pm4_reg(p, 0xA1C3) != 4)
+        issue(pair, "SPI_SHADER_POS_FORMAT");
+    if (rl_orbis_pm4_reg(p, 0xA1B1) != (flags & param ? 2 : 0x80))
+        issue(pair, "SPI_VS_OUT_CONFIG");
+}
+
+static bool valid_module(const rl_orbis_graphics *v)
+{
+    size_t words = v->spv_bytes / 4;
+    if (!v->spv || v->spv_bytes % 4 || words < 5)
+        return false;
+    if (v->stage != 3 || !(v->requirements & RL_ORBIS_VS_PACKED))
+        return v->spv[0] == 0x07230203;
+    size_t compute = v->spv[0];
+    return words >= 11 && compute >= 5 && compute <= words - 6 && v->spv[1] == 0x07230203 && v->spv[compute + 1] == 0x07230203;
+}
+
+static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pair *pair, bool param)
+{
+    vertex_inputs(p, pair);
     uint32_t capacity = rl_orbis_pm4_reg(p, 0xA1FF);
     if (capacity < 3 || capacity > 256)
         issue(pair, "GE_MAX_OUTPUT_PER_SUBGROUP");
@@ -138,7 +172,7 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             different |= mismatch;
             continue;
         }
-        if (!v->spv || v->spv_bytes < 20 || v->spv_bytes % 4 || v->spv[0] != 0x07230203)
+        if (!valid_module(v))
             issue(pair, "invalid AOT module");
         if (found)
             issue(pair, "ambiguous AOT shader");
@@ -153,6 +187,8 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
     }
     if (ngg)
         ngg_outputs(p, r2, pair, found && (found->requirements & RL_ORBIS_GS_PARAM0));
+    if (stage == 3 && found && found->requirements)
+        vs_outputs(p, r2, pair, found->requirements);
     if (found && !pair->error[start]) {
         if (ps)
             pair->pixel = found;
@@ -255,7 +291,7 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
         /** @brief Mesa gfx103.json and radv_shader_graphics.c: PARAM0 offset
          * zero, one interpolator, perspective center enabled only. */
         uint32_t gs = pair->vertex->requirements, ps = pair->pixel->requirements;
-        bool param = stage == 2 && (gs & RL_ORBIS_GS_PARAM0);
+        bool param = (gs & RL_ORBIS_GS_PARAM0) != 0;
         bool discard = (ps & RL_ORBIS_PS_DISCARD) != 0;
         if (discard || (ps & RL_ORBIS_PS_QUAD_CONTROL)) {
             const rl_orbis_graphics *v = pair->pixel;
@@ -306,7 +342,7 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
         if (param != !!mode || (!param && ((ps & RL_ORBIS_PS_PARAM0_ZW) || (gs & RL_ORBIS_GS_PARAM0_ZW))))
             issue(pair, "mismatched PARAM0 stages");
         if (param) {
-            if (!(gs & RL_ORBIS_GS_VERTEX_PASSTHROUGH) || (ps & ~(mode | RL_ORBIS_PS_PARAM0_ZW)) ||
+            if ((stage == 2 && !(gs & RL_ORBIS_GS_VERTEX_PASSTHROUGH)) || (ps & ~(mode | RL_ORBIS_PS_PARAM0_ZW)) ||
                 (mode != RL_ORBIS_PS_FLAT_PARAM0 && mode != RL_ORBIS_PS_PERSP_PARAM0))
                 issue(pair, "PARAM0 requirements");
             if ((ps & RL_ORBIS_PS_PARAM0_ZW) && !(gs & RL_ORBIS_GS_PARAM0_ZW))

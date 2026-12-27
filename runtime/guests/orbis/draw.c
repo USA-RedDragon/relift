@@ -15,6 +15,7 @@
 #define DRAW_PROCS(X) \
     X(CreateSampler) X(DestroySampler) X(CreateImage) X(GetImageMemoryRequirements) X(AllocateMemory) X(BindImageMemory) X(CreateImageView) \
     X(CreateRenderPass) X(CreateFramebuffer) X(CreateShaderModule) X(CreatePipelineLayout) X(CreateGraphicsPipelines) \
+    X(CreateComputePipelines) X(CmdDispatch) \
     X(CreateCommandPool) X(AllocateCommandBuffers) X(BeginCommandBuffer) X(CmdPipelineBarrier) X(CmdCopyBufferToImage) \
     X(CmdBeginRenderPass) X(CmdBindPipeline) X(CmdDraw) X(CmdEndRenderPass) X(CmdCopyImageToBuffer) X(EndCommandBuffer) \
     X(CmdBindIndexBuffer) X(CmdDrawIndexed) X(DestroyRenderPass) X(DestroyFramebuffer) X(DestroyImageView)
@@ -41,7 +42,10 @@ typedef struct draw_job {
     size_t texture_bytes;
     VkRenderPass pass;
     VkFramebuffer frame;
-    VkShaderModule shader[2];
+    VkShaderModule shader[3];
+    VkPipeline prepass;
+    uint32_t waves;
+    rlvk_buf vertices;
     VkPipelineLayout layout;
     VkPipeline pipeline;
     VkCommandPool pool;
@@ -55,6 +59,23 @@ static bool writable_stages, block_compression, perspective, independent_blend, 
 
 static bool rectangular_lines, provoking_vertex;
 static unsigned draw_features;
+static bool denorm_preserve, denorm_flush, shader_int64;
+
+static const char *vertex_capabilities(const uint32_t *spv, size_t words)
+{
+    for (size_t i = 5; i + 1 < words && spv[i] == 0x20011; i += 2) {
+        switch (spv[i + 1]) {
+        case 1: break;
+        case 11: if (!shader_int64) return "VS requires shaderInt64"; break;
+        case 4464: if (!denorm_preserve) return "VS requires shaderDenormPreserveFloat32"; break;
+        case 4465: if (!denorm_flush) return "VS requires shaderDenormFlushToZeroFloat32"; break;
+        case 4466: if (!(draw_features & RL_DRAW_PRESERVE)) return "VS requires shaderSignedZeroInfNanPreserveFloat32"; break;
+        case 4467: if (!(draw_features & RL_DRAW_RTE)) return "VS requires shaderRoundingModeRTEFloat32"; break;
+        default: return "unsupported VS capability";
+        }
+    }
+    return NULL;
+}
 
 static bool has_extension(rl_vkdev_build *b, const char *name)
 {
@@ -131,6 +152,8 @@ static bool enable_perspective(rl_vkdev_build *b)
     info.pNext = &fp;
     props(phys, &info);
     draw_features |= RL_DRAW_VK12;
+    denorm_preserve = fp.shaderDenormPreserveFloat32;
+    denorm_flush = fp.shaderDenormFlushToZeroFloat32;
     if (fp.shaderRoundingModeRTEFloat32)
         draw_features |= RL_DRAW_RTE;
     if (fp.shaderSignedZeroInfNanPreserveFloat32)
@@ -303,6 +326,10 @@ static bool enable_draw_features(void *user, rl_vkdev_build *b)
     depth_bounds = b->have[bounds] != 0;
     broken_bounds_writes = depth_bounds && check_bounds_writes(b);
     draw_features = 0;
+    denorm_preserve = denorm_flush = false;
+    size_t i64 = offsetof(VkPhysicalDeviceFeatures, shaderInt64) / sizeof(uint32_t);
+    shader_int64 = b->have[i64] != 0;
+    b->want[i64] = b->have[i64];
     perspective = enable_perspective(b);
     rectangular_lines = enable_lines(b);
     enable_quads(b);
@@ -349,11 +376,13 @@ static void destroy(rlvk_retired *entry)
         v->vkDestroyFence(dev, j->fence, NULL);
     if (j->pool)
         v->vkDestroyCommandPool(dev, (rlvk_handle)j->pool, NULL);
+    if (j->prepass)
+        v->vkDestroyPipeline(dev, (rlvk_handle)j->prepass, NULL);
     if (j->pipeline)
         v->vkDestroyPipeline(dev, (rlvk_handle)j->pipeline, NULL);
     if (j->layout)
         v->vkDestroyPipelineLayout(dev, (rlvk_handle)j->layout, NULL);
-    for (unsigned i = 0; i < 2; i++)
+    for (unsigned i = 0; i < 3; i++)
         if (j->shader[i])
             v->vkDestroyShaderModule(dev, (rlvk_handle)j->shader[i], NULL);
     if (j->descriptors)
@@ -377,6 +406,7 @@ static void destroy(rlvk_retired *entry)
         if (j->memory[i])
             v->vkFreeMemory(dev, (rlvk_handle)j->memory[i], NULL);
     }
+    rl_vkdev_buf_free(v, &j->vertices);
     rl_vkdev_buf_free(v, &j->indices);
     rl_vkdev_buf_free(v, &j->staging);
     free(j->before);
@@ -508,18 +538,21 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36])
     }
     for (unsigned i = 0; i < 2; i++) {
         rlvk_descriptor_set_layout_binding binds[3];
-        for (unsigned b = 0; b < 2; b++)
+        bool packed = !i && j->waves;
+        for (unsigned b = 0; b < (packed ? 3u : 2u); b++)
             binds[b] = (rlvk_descriptor_set_layout_binding){ .binding = b, .descriptorCount = 1,
                 .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                .stageFlags = i ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT };
-        binds[2] = (rlvk_descriptor_set_layout_binding){ .binding = 3, .descriptorCount = 1,
-            .descriptorType = RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT };
+                .stageFlags = i ? VK_SHADER_STAGE_FRAGMENT_BIT : !packed ? VK_SHADER_STAGE_VERTEX_BIT :
+                    VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT };
+        if (i && j->sampler)
+            binds[2] = (rlvk_descriptor_set_layout_binding){ .binding = 3, .descriptorCount = 1,
+                .descriptorType = RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT };
         rlvk_descriptor_set_layout_create_info sl = { .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-            .bindingCount = i && j->sampler ? 3 : 2, .pBindings = binds };
+            .bindingCount = packed || (i && j->sampler) ? 3 : 2, .pBindings = binds };
         if (rl_vkdev_result(v->vkCreateDescriptorSetLayout(dev, &sl, NULL, &j->bindings[i])))
             return false;
     }
-    rlvk_descriptor_pool_size ps[] = { { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 },
+    rlvk_descriptor_pool_size ps[] = { { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, j->waves ? 5 : 4 },
                                        { RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1 } };
     rlvk_descriptor_pool_create_info dp = { .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO,
         .maxSets = 2, .poolSizeCount = j->sampler ? 2 : 1, .pPoolSizes = ps };
@@ -530,9 +563,9 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36])
     if (rl_vkdev_result(v->vkAllocateDescriptorSets(dev, &da, j->sets)))
         return false;
     for (unsigned i = 0; i < 2; i++) {
-        for (unsigned b = 0; b < 2; b++) {
+        for (unsigned b = 0; b < (!i && j->waves ? 3u : 2u); b++) {
             unsigned window = !i && j->storage[3].buffer ? 3 : 2;
-            const rlvk_buf *buf = &j->storage[b ? window : i];
+            const rlvk_buf *buf = b == 2 ? &j->vertices : &j->storage[b ? window : i];
             rlvk_descriptor_buffer_info info = { .buffer = buf->buffer, .range = buf->size };
             rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->sets[i],
                 .dstBinding = b, .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .pBufferInfo = &info };
@@ -562,10 +595,17 @@ static VkStencilOpState stencil_state(rl_orbis_stencil_face f)
 
 static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_draw_programs *programs)
 {
+    if (!programs->vertex)
+        return false;
     VkPipelineShaderStageCreateInfo stages[2];
+    size_t reader = j->waves ? 1 + (size_t)programs->vertex[0] : 0;
+    if (j->waves && !rl_vkdev_buf_make(j->v, &j->vertices, (size_t)d->count * 48,
+                                       RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false, false))
+        return false;
     for (unsigned i = 0; i < 2; i++) {
         VkShaderModuleCreateInfo module = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-            .codeSize = i ? programs->pixel_bytes : programs->vertex_bytes, .pCode = i ? programs->pixel : programs->vertex };
+            .codeSize = i ? programs->pixel_bytes : programs->vertex_bytes - reader * 4,
+            .pCode = i ? programs->pixel : programs->vertex + reader };
         if (!module.pCode || module.codeSize < 20 || module.codeSize % 4 ||
             rl_vkdev_result(j->CreateShaderModule(j->device, &module, NULL, &j->shader[i])))
             return false;
@@ -593,6 +633,17 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
     if (rl_vkdev_result(j->CreatePipelineLayout(j->device, &layout, NULL, &j->layout)))
         return false;
     const rl_orbis_raster *r = &d->raster;
+    if (j->waves) {
+        VkShaderModuleCreateInfo module = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+            .codeSize = (reader - 1) * 4, .pCode = programs->vertex + 1 };
+        if (rl_vkdev_result(j->CreateShaderModule(j->device, &module, NULL, &j->shader[2])))
+            return false;
+        VkComputePipelineCreateInfo compute = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+            .layout = j->layout, .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = j->shader[2], .pName = "main" } };
+        if (rl_vkdev_result(j->CreateComputePipelines(j->device, 0, 1, &compute, NULL, &j->prepass)))
+            return false;
+    }
     VkViewport vp = { r->x, r->y, r->width, r->height, r->min_depth, r->max_depth };
     VkRect2D sc = { { (int32_t)r->left, (int32_t)r->top }, { r->right - r->left, r->bottom - r->top } };
     VkPipelineViewportStateCreateInfo viewport = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
@@ -678,6 +729,15 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
     if (rl_vkdev_result(j->AllocateCommandBuffers(j->device, &alloc, out)) || rl_vkdev_result(j->BeginCommandBuffer(*out, &begin)))
         return false;
     VkCommandBuffer cmd = *out;
+    if (j->waves) {
+        j->CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, j->prepass);
+        j->v->vkCmdBindDescriptorSets((uintptr_t)cmd, VK_PIPELINE_BIND_POINT_COMPUTE, (rlvk_handle)j->layout, 0, 1, j->sets, 0, NULL);
+        j->CmdDispatch(cmd, j->waves, 1, 1);
+        VkMemoryBarrier exports = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+            .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT };
+        j->CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
+                              0, 1, &exports, 0, NULL, 0, NULL);
+    }
     if (j->sampler) {
         VkBufferImageCopy copy = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = j->texture_extent };
         transition(j, SAMPLED, cmd, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
@@ -1243,7 +1303,7 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
 static bool raw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                        const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes)
 {
-    if (s->stage != 2 || !(s->requirements & RL_ORBIS_GS_RAW_BUFFER)) {
+    if (s->stage == 1 || !(s->requirements & RL_ORBIS_GS_RAW_BUFFER)) {
         if (s->raw_pair || s->raw_base_lshift || s->raw_size_word || s->raw_size_rshift || s->raw_size_lshift)
             return rl_orbis_pm4_fail(p, k, "unexpected V# metadata");
         return true;
@@ -1376,6 +1436,14 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         pair->pixel = pair->diagnostic_pixel;
     }
     bool ngg = (rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13)) != 0;
+    bool packed = !ngg && pair->vertex && (pair->vertex->requirements & RL_ORBIS_VS_PACKED);
+    if (packed && (d->opcode != RL_PM4_DRAW_INDEX_AUTO || d->index_stride || d->restart))
+        return rl_orbis_pm4_fail(p, k, "packed VS requires non-indexed draw: vertex order is observable");
+    if (packed && d->instances != 1)
+        return rl_orbis_pm4_fail(p, k, "packed VS requires one instance: vertex order is observable");
+    /** @brief Mesa d31140da radv_shader.c:1900, gfx103.json: GFX10 supplies InstanceID in v3. */
+    if (!ngg && d->instances > 1 && ((rl_orbis_pm4_reg(p, 0x2C4A) >> 24) & 3) != 3)
+        return rl_orbis_pm4_fail(p, k, "instanced VS requires VGPR_COMP_CNT=3");
     if (ngg && d->instances != 1)
         rl_orbis_pm4_fail(p, k, "NGG layer export requires exactly one instance at base zero");
     if (ngg && pair->vertex) {
@@ -1509,8 +1577,27 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         check_targets(p, k, d);
         return false;
     }
+    if (packed)
+        abi[0][32] = d->count;
     rl_orbis_draw_programs modules = { pair->vertex->spv, pair->pixel->spv, pair->vertex->spv_bytes, pair->pixel->spv_bytes,
-                                       rl_vkdev(), abi, sampled ? &texture : NULL, raw_bytes };
+                                       rl_vkdev(), abi, sampled ? &texture : NULL, raw_bytes, packed ? pair->vertex->wave_size : 0 };
+    if (!ngg && pair->vertex->requirements) {
+        if (!(draw_features & RL_DRAW_VK12))
+            return rl_orbis_pm4_fail(p, k, "VS requires Vulkan 1.2");
+        const uint32_t *spv = modules.vertex;
+        size_t words = modules.vertex_bytes / 4;
+        const char *stop = NULL;
+        if (packed) {
+            size_t compute = spv[0];
+            stop = vertex_capabilities(spv + 1, compute);
+            spv += compute + 1;
+            words -= compute + 1;
+        }
+        if (!stop)
+            stop = vertex_capabilities(spv, words);
+        if (stop)
+            return rl_orbis_pm4_fail(p, k, "%s", stop);
+    }
     if (joined && quad) {
         const char *stop = rl_orbis_joined_quad_stop(draw_features);
         if (stop)
@@ -1570,6 +1657,14 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     if (d->depth.bounds && (d->depth.write || d->depth.stencil_write) && broken_bounds_writes)
         return rl_orbis_pm4_fail(p, k, "unsupported llvmpipe depth bounds writes");
     const VkPhysicalDeviceLimits *l = &props.limits;
+    uint32_t waves = 0;
+    if (pair->packed_wave) {
+        if (!d->count || d->count > l->maxStorageBufferRange / 48)
+            return rl_orbis_pm4_fail(p, k, "packed VS empty or exceeds maxStorageBufferRange");
+        waves = 1 + (d->count - 1) / pair->packed_wave;
+        if (waves > l->maxComputeWorkGroupCount[0])
+            return rl_orbis_pm4_fail(p, k, "packed VS exceeds maxComputeWorkGroupCount");
+    }
     if (a->width > l->maxFramebufferWidth || a->height > l->maxFramebufferHeight || a->width > l->maxImageDimension2D ||
         a->height > l->maxImageDimension2D || r->width > l->maxViewportDimensions[0] || r->height > l->maxViewportDimensions[1] ||
         -r->height > l->maxViewportDimensions[1] || r->x < l->viewportBoundsRange[0] || r->x + r->width > l->viewportBoundsRange[1] ||
@@ -1637,6 +1732,7 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     if (!j)
         return rl_orbis_pm4_fail(p, k, "out of memory allocating Vulkan draw");
     j->v = v;
+    j->waves = waves;
     if (pair->texture) {
         const rl_orbis_attachment *tex = &pair->texture->image;
         if (pair->texture->combined && (tex->width > l->maxImageDimension2D || tex->height > l->maxImageDimension2D)) {

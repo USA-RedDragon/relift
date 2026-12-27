@@ -26,6 +26,7 @@ typedef struct rl_orbis_draw_programs {
     const uint32_t (*abi)[36];
     const rl_orbis_texture *texture;
     uint32_t raw_bytes;
+    uint32_t packed_wave;
 } rl_orbis_draw_programs;
 
 enum {
