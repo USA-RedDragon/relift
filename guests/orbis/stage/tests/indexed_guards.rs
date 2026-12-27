@@ -23,6 +23,11 @@ const HARNESS: &str = r#"
 #include <assert.h>
 #include <stdlib.h>
 #include <sys/mman.h>
+#if defined(__linux__) && defined(__x86_64__)
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 #include <relift/x64/abi.h>
 
 extern const rl_unit rl_unit_module;
@@ -169,10 +174,78 @@ static void run(uint8_t *mem, unsigned fault, int inline_resume)
         stores(mem, 0, 2, 8, 7);
 }
 
+#if defined(__linux__) && defined(__x86_64__)
+static uint8_t *fault_addr;
+
+static void store_fault(int sig, siginfo_t *info, void *context)
+{
+    (void)context;
+    _Exit(sig == SIGSEGV && info->si_code == SEGV_ACCERR && info->si_addr == fault_addr ? 31 : 32);
+}
+
+static void crossing_store(uint8_t *mem, int protect)
+{
+    const uint64_t crossing = C - 4;
+    const uint64_t last = A + 16;
+    rl_fn table[TARGET - ENTRY + 1] = {0};
+    for (unsigned i = 0; i < rl_unit_module.fn_count; ++i) {
+        const rl_fn_entry *e = &rl_unit_module.fns[i];
+        if (e->guest_addr == ENTRY) table[0] = e->fn;
+    }
+    table[TARGET - ENTRY] = arrived;
+    rl_ctx c = {0};
+    c.disp_lo = ENTRY;
+    c.disp_count = sizeof table / sizeof table[0];
+    c.disp_table = table;
+    c.time.budget = INT64_MAX;
+    c.r[0] = TARGET;
+    c.r[1] = c.r[2] = 1;
+    c.r[5] = last;
+    c.r[6] = crossing;
+    c.r[7] = A;
+    traps = arrivals = 0;
+    uint8_t *marks = mem - RL_DIRTY_OFF;
+    memset(marks, 0, 4);
+    rl_st64(mem, A, UINT64_MAX);
+    rl_st64(mem, crossing, UINT64_C(0x01234567ffffffff));
+    rl_st64(mem, last, 7);
+    if (protect) {
+        assert(sysconf(_SC_PAGESIZE) == RL_DIRTY_PAGE);
+        pid_t child = fork();
+        assert(child >= 0);
+        if (!child) {
+            struct sigaction action = {0};
+            action.sa_sigaction = store_fault;
+            action.sa_flags = SA_SIGINFO;
+            assert(sigemptyset(&action.sa_mask) == 0);
+            assert(sigaction(SIGSEGV, &action, NULL) == 0);
+            fault_addr = mem + C;
+            assert(mprotect(fault_addr, RL_DIRTY_PAGE, PROT_READ) == 0);
+            dispatch(&c, mem, ENTRY);
+            _Exit(33);
+        }
+        int status;
+        assert(waitpid(child, &status, 0) == child);
+        assert(WIFEXITED(status) && WEXITSTATUS(status) == 31);
+        assert(rl_ld64(mem, crossing) == UINT64_C(0x01234567ffffffff));
+        assert(rl_ld64(mem, last) == 7);
+        assert(marks[B >> RL_DIRTY_SHIFT] == 0 && marks[C >> RL_DIRTY_SHIFT] == 0);
+    } else {
+        assert(dispatch(&c, mem, ENTRY) == DONE);
+        assert(traps == 0 && arrivals == 1);
+        assert(rl_ld64(mem, crossing) == UINT64_C(0x0123456800000000));
+        assert(rl_ld64(mem, last) == 8);
+        assert(flags(&c) == 0);
+        assert(marks[B >> RL_DIRTY_SHIFT] == 1 && marks[C >> RL_DIRTY_SHIFT] == 1);
+    }
+    assert(rl_ld64(mem, A) == 0 && marks[A >> RL_DIRTY_SHIFT] == 1);
+}
+#endif
+
 int main(void)
 {
     void *area = mmap(NULL, RL_DIRTY_OFF + 4 * RL_DIRTY_PAGE, PROT_READ | PROT_WRITE,
-                      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+                      MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     assert(area != MAP_FAILED);
     uint8_t *mem = (uint8_t *)area + RL_DIRTY_OFF;
     run(mem, 0, 0);
@@ -180,6 +253,10 @@ int main(void)
     run(mem, 2, 0);
     run(mem, 3, 0);
     run(mem, 2, 1);
+#if defined(__linux__) && defined(__x86_64__)
+    crossing_store(mem, 0);
+    crossing_store(mem, 1);
+#endif
     return 0;
 }
 "#;
@@ -197,6 +274,23 @@ fn run(command: &mut Command) {
 
 #[test]
 fn indexed_guards_preserve_fault_and_resume_state() {
+    exercise("indexed-guards", Options::default(), false);
+}
+
+#[test]
+fn indexed_guard_resume_crosses_translation_units() {
+    exercise(
+        "indexed-guards-split",
+        Options {
+            piece_bytes: 1,
+            shard_bytes: 1,
+            ..Options::default()
+        },
+        true,
+    );
+}
+
+fn exercise(name: &str, sizes: Options, split: bool) {
     let program = Program::parse(&build(&Spec::default())).expect("parse fixture profile");
     let fe = frontend(&program, false);
     let blocks: Vec<_> = [0x100, 0x200]
@@ -234,7 +328,7 @@ fn indexed_guards_preserve_fault_and_resume_state() {
         &Options {
             indexed_guards: true,
             write_marks: true,
-            ..Options::default()
+            ..sizes
         },
     );
     assert_eq!(output.undefined, 0);
@@ -243,10 +337,19 @@ fn indexed_guards_preserve_fault_and_resume_state() {
         .iter()
         .filter(|f| f.name.starts_with("shard") && f.name.ends_with(".c"))
         .collect();
-    assert_eq!(shards.len(), 1);
-    assert_eq!(shards[0].text.matches("rl_x64_guard_trap(").count(), 1);
+    if split {
+        let guarded_piece = |pc| {
+            shards.iter().position(|f| {
+                f.text.contains(&format!("L_{pc:x}: {{")) && f.text.contains("rl_guard_sites =")
+            })
+        };
+        assert_ne!(guarded_piece(0x20a).unwrap(), guarded_piece(0x20d).unwrap());
+    } else {
+        assert_eq!(shards.len(), 1);
+        assert_eq!(shards[0].text.matches("rl_x64_guard_trap(").count(), 1);
+    }
 
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("indexed-guards");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     fs::create_dir_all(&dir).expect("create scratch directory");
     relift_cache::write_if_changed(&dir.join("harness.c"), HARNESS.as_bytes())
         .expect("write harness");
