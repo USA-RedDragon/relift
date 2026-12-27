@@ -884,13 +884,9 @@ fn an_open_site_survives_an_equal_constant_merge_and_another_round() {
     }
 }
 
-/// Known limitation: FIFO can miss a target when it reads a merged state
-/// after widening. Flip both negative assertions when seeds survive joins;
-/// the unknown arm must still keep the dynamic jump unresolved.
 #[test]
-fn known_limitation_fifo_can_miss_a_target_after_a_merged_state_widens() {
+fn a_merged_unknown_keeps_the_concrete_arm_as_a_seed() {
     let mut t = Toy::new();
-    t.branch(0x100, 0x110, 0x120);
     t.put(0x110, |b| (b, Next::Const(0x130), Flow::Jump));
     t.put(0x120, |mut b| {
         let v = b.konst(Width::W16, 0x300);
@@ -901,10 +897,21 @@ fn known_limitation_fifo_can_miss_a_target_after_a_merged_state_widens() {
         let x = b.get(R0);
         (b, Next::Dynamic(x), Flow::Jump)
     });
-    let mut e = Engine::new(&t, vec![], Limits { steps: 100_000 });
-    e.root(0x100, "reset");
-    e.run();
-    assert!(e.indirect[&0x130].unresolved());
-    assert!(!e.indirect[&0x130].targets.contains(&0x300));
-    assert!(!e.found.contains_key(&0x300));
+    t.put(0x300, |mut b| {
+        let x = b.get(R1);
+        (b, Next::Dynamic(x), Flow::Jump)
+    });
+    for (taken, other) in [(0x110, 0x120), (0x120, 0x110)] {
+        t.branch(0x100, taken, other);
+        let mut e = Engine::new(&t, vec![], Limits { steps: 100_000 });
+        e.root(0x100, "reset");
+        e.run();
+        assert!(!e.truncated);
+        let site = &e.indirect[&0x130];
+        assert!(site.unresolved());
+        assert!(site.proven.is_empty());
+        assert_eq!(site.targets, BTreeSet::from([0x300]));
+        assert!(e.found.contains_key(&0x300));
+        assert!(e.indirect[&0x300].unresolved());
+    }
 }

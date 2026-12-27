@@ -73,6 +73,18 @@ impl Evidence {
         }
     }
     pub fn report(&mut self, arch: &dyn Arch, sites: &mut BTreeMap<u64, Site>, prior: &mut Risks) {
+        for (&pc, site) in sites.iter_mut() {
+            if site.how.contains("unknown")
+                && let Some(node) = self.nodes.get(&pc)
+                && !node.folded.is_empty()
+            {
+                self.original
+                    .entry(pc)
+                    .or_insert_with(|| Some(site.clone()));
+                site.targets.extend(node.folded.iter().copied());
+                site.proven.clear();
+            }
+        }
         if arch.isolated_ram() {
             return;
         }

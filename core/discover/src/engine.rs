@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
-use relift_ir::Flow;
+use relift_ir::{Flow, Next, Op};
 
 use crate::arch::{Arch, Kind};
 use crate::eval::{self, Done, Exit, Loc, Mem, State, Stop};
@@ -111,10 +111,10 @@ impl Site {
 
     fn missing_return_path(&self) -> bool {
         self.targets.is_empty()
+            || self.how.contains("unknown")
             || self.how.contains("unproven-table")
             || (self.how.contains("bounded")
                 && (self.proven.is_empty()
-                    || self.how.contains("unknown")
                     || self.how.contains("value-set")
                     || self.how.contains("odd-target-faults")))
     }
@@ -179,7 +179,8 @@ struct PtrWatch {
 
 /// A state's place: frame, block address and the stack depth it is kept
 /// apart by ([`ANY_DEPTH`] when the stack pointer is not a known offset).
-type SKey = (Fid, u64, u32);
+/// At a register transfer, keep finite destinations apart from unknown ones.
+type SKey = (Fid, u64, u32, bool);
 
 /// The depth of states whose stack pointer is not a known offset.
 const ANY_DEPTH: u32 = u32::MAX;
@@ -397,7 +398,21 @@ impl<'a> Engine<'a> {
         if !known.contains(&depth) {
             known.push(depth);
         }
-        let k = (fid, pc, depth);
+        let finite = self.arch.lift(pc).is_some_and(|ins| {
+            let b = &ins.block;
+            let Next::Dynamic(x) = b.exit.next else {
+                return false;
+            };
+            let Op::Get(r) = b.insts[x.index()].op else {
+                return false;
+            };
+            !matches!(b.exit.flow, Flow::Return)
+                && ctx.regs[r.index()].konst()
+                && !b.insts[..x.index()]
+                    .iter()
+                    .any(|i| matches!(i.op, Op::Set(s, _) if s == r))
+        });
+        let k = (fid, pc, depth, finite);
         let ctx = match self.states.get(&k) {
             Some(old) => {
                 let v = self.visits.entry(k).or_insert(0);
@@ -474,7 +489,7 @@ impl<'a> Engine<'a> {
 
     fn drain(&mut self) {
         while let Some(k) = self.wl.pop_front() {
-            let (fid, pc, _) = k;
+            let (fid, pc, _, _) = k;
             let Some(ctx) = self.states.get(&k).cloned() else {
                 continue;
             };
