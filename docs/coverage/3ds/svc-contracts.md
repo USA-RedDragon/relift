@@ -110,3 +110,26 @@ and [3dbrew SVC](https://www.3dbrew.org/wiki/SVC) for ABI and query results;
 [Azahar](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/kernel/svc.cpp#L694-L725)
 for the two missing-ID error values only. Those values have not been
 independently verified against hardware.
+
+## 0x2B GetProcessInfo: handle counts and process properties
+
+`r1` holds the process handle and `r2` the selector. `r0` gives the
+result, with a successful signed 64-bit value in `r1` (low) and `r2`
+(high). A missing or wrong-type handle returns `0xD8E007F7`.
+
+| Selectors | Result for the current application process |
+| --- | --- |
+| `4`, `5` | Live handle-table slots and maximum simultaneously occupied slots. Closing the current-object aliases does not change either count. |
+| `6`, `8` | Documented zero-valued kernel fields. |
+| `7` | Guest threads that have not exited. |
+| `9`–`18` | Error `0xD8E007ED`, not a successful output. |
+| `19` | `0x100`, the memory-region flag for the emulated application process. |
+
+This does not change the existing memory totals for `0`, `2` or the
+linear offset for `20`. Unmodeled selectors keep their prior named stop
+or error. System/base process flags and New 3DS QTM selectors remain
+unmodeled.
+
+Sources: [3dbrew, GetProcessInfo](https://www.3dbrew.org/wiki/SVC#GetProcessInfo),
+[the kernel handle table](https://www.3dbrew.org/wiki/KProcess#KProcessHandleTable),
+and [the exheader memory type](https://www.3dbrew.org/wiki/NCCH/Extended_Header).

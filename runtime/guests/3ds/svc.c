@@ -661,6 +661,22 @@ static int svc_process_info(rl_ctx *c, ctr_thread *t)
         out64(c, ctr_p.committed);
         return RL_OK;
     }
+    if (type >= 4 && type <= 8) {
+        c->r[0] = CTR_OK;
+        uint64_t value = type == 4 ? ctr_p.handle_count : type == 5 ? ctr_p.handle_peak :
+                         type == 7 ? ctr_p.current[2] : 0;
+        out64(c, value);
+        return RL_OK;
+    }
+    if (type >= 9 && type <= 18) {
+        c->r[0] = 0xD8E007EDu;
+        return RL_OK;
+    }
+    if (type == 19) {
+        c->r[0] = CTR_OK;
+        out64(c, 0x100u);
+        return RL_OK;
+    }
     if (type == 20) {
         c->r[0] = CTR_OK;
         out64(c, 0x20000000u - CTR_LINEAR_BASE);

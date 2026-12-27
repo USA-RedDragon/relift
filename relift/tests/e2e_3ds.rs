@@ -241,6 +241,37 @@ fn process_handle_program() -> Vec<u8> {
     })
 }
 
+fn check_process_info(a: &mut Arm, selector: u32, result: u32, value: u32) {
+    a.mov32(1, 0xFFFF_8001);
+    a.mov32(2, selector);
+    a.0.push(0xEF00_002B);
+    a.mov32(5, result);
+    a.0.extend([0xE020_0005, 0xE186_6000]);
+    if result == 0 {
+        a.mov32(5, value);
+        a.0.extend([0xE021_1005, 0xE186_6001, 0xE186_6002]);
+    }
+}
+
+fn process_info_program() -> Vec<u8> {
+    let mut a = Arm::default();
+    a.mov32(6, 0);
+    a.mov32(1, 0xFFFF_8000);
+    a.0.extend([0xEF00_0027, 0xE186_6000, 0xE1A0_8001]);
+    check_process_info(&mut a, 4, 0, 1);
+    a.0.extend([0xE1A0_0008, 0xEF00_0023, 0xE186_6000]);
+    for (selector, value) in [(4, 0), (5, 1), (6, 0), (7, 1), (8, 0), (19, 0x100)] {
+        check_process_info(&mut a, selector, 0, value);
+    }
+    check_process_info(&mut a, 9, 0xD8E0_07ED, 0);
+    kernel_probe_result(&mut a, DATA);
+    x3dsx(&X3dsxSpec {
+        code: a.0,
+        data: vec![u32::from_le_bytes(*b"?\n\0\0")],
+        ..Default::default()
+    })
+}
+
 fn kernel_probe_result(a: &mut Arm, addr: u32) {
     a.mov32(4, addr);
     a.0.extend([
@@ -279,6 +310,11 @@ fn native_firmware_stub_calls_return_the_guest_error() {
 #[test]
 fn the_current_process_and_thread_can_be_reopened_and_queried() {
     run_kernel_probe("handles", &process_handle_program());
+}
+
+#[test]
+fn process_info_tracks_handles_and_reports_standard_selectors() {
+    run_kernel_probe("procinfo", &process_info_program());
 }
 
 fn run_kernel_probe(name: &str, program: &[u8]) {

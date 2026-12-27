@@ -81,6 +81,8 @@ uint32_t ctr_handle_add(ctr_obj *o, uint32_t *out)
     for (uint32_t i = 1; i < ctr_p.handle_cap; i++) {
         if (!ctr_p.handles[i]) {
             ctr_p.handles[i] = o;
+            if (++ctr_p.handle_count > ctr_p.handle_peak)
+                ctr_p.handle_peak = ctr_p.handle_count;
             ctr_obj_ref(o);
             *out = (uint32_t)ctr_p.gens[i] << 15 | i;
             return CTR_OK;
@@ -132,6 +134,7 @@ uint32_t ctr_handle_close(uint32_t h)
         return CTR_INVALID_HANDLE;
     ctr_obj *o = ctr_p.handles[i];
     ctr_p.handles[i] = NULL;
+    ctr_p.handle_count--;
     ctr_p.gens[i] = (uint16_t)(ctr_p.gens[i] + 1u);
     if (!(ctr_p.gens[i] & 0xFFFF))
         ctr_p.gens[i] = 1;

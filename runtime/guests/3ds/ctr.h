@@ -279,6 +279,8 @@ typedef struct ctr_process {
     ctr_obj **handles;
     uint16_t *gens;
     uint32_t handle_cap;
+    uint32_t handle_count;
+    uint32_t handle_peak;
     /** @brief Committed bytes (resource limit COMMIT) and the next linear heap address. */
     uint64_t committed;
     uint32_t linear_next;

@@ -619,6 +619,55 @@ TEST(process_memory_query_uses_the_requested_process_and_range)
     CHECK_EQ(c->r[0], CTR_INVALID_HANDLE);
 }
 
+static bool expect_process_info(rl_ctx *c, uint32_t selector, uint32_t result, uint32_t value)
+{
+    c->r[1] = CTR_CUR_PROCESS;
+    c->r[2] = selector;
+    return svc(c, 0x2B) == RL_OK && c->r[0] == result &&
+           (result != CTR_OK || (c->r[1] == value && c->r[2] == 0));
+}
+
+TEST(process_info_reports_live_and_peak_handle_counts)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    CHECK(expect_process_info(c, 4, CTR_OK, 0));
+    c->r[1] = CTR_CUR_THREAD;
+    CHECK_EQ(svc(c, 0x27), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t one = c->r[1];
+    c->r[1] = CTR_CUR_PROCESS;
+    CHECK_EQ(svc(c, 0x27), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t two = c->r[1];
+    c->r[0] = one;
+    CHECK_EQ(svc(c, 0x23), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK(expect_process_info(c, 4, CTR_OK, 1));
+    CHECK(expect_process_info(c, 5, CTR_OK, 2));
+    c->r[0] = two;
+    CHECK_EQ(svc(c, 0x23), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK(expect_process_info(c, 4, CTR_OK, 0));
+    CHECK(expect_process_info(c, 5, CTR_OK, 2));
+}
+
+TEST(process_info_reports_threads_and_documented_kernel_selectors)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    CHECK(expect_process_info(c, 6, CTR_OK, 0));
+    CHECK(expect_process_info(c, 7, CTR_OK, 1));
+    CHECK(expect_process_info(c, 8, CTR_OK, 0));
+    for (uint32_t selector = 9; selector <= 18; ++selector)
+        CHECK(expect_process_info(c, selector, 0xD8E007EDu, 0));
+    CHECK(expect_process_info(c, 19, CTR_OK, 0x100));
+}
+
 TEST(an_unimplemented_svc_stops_the_program)
 {
     if (!T_FIXTURE(boot()))
