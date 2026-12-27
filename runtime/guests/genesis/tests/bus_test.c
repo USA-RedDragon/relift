@@ -202,6 +202,31 @@ TEST(md_bus_time_bank_writes_only_switch_banks_on_a_banked_cartridge)
     CHECK_EQ(md_bus_read16(&b, 0, 0x080000), 0xB001);
 }
 
+TEST(md_bus_rainbow_selects_all_eight_page_bits_only_in_rainbow_mode)
+{
+    static md_bus bus;
+    static uint8_t rainbow_rom[0x8000000];
+    rainbow_rom[0x0000000] = 0x10;
+    rainbow_rom[0x0080000] = 0x11;
+    rainbow_rom[0x1f80000] = 0x3f;
+    rainbow_rom[0x7f80000] = 0xb5;
+    md_cart cart = {.rom = rainbow_rom, .rom_size = sizeof rainbow_rom, .ssf2 = true, .rainbow = true};
+    md_bus_reset(&bus, &cart, false);
+    CHECK_EQ(md_bus_read8(&bus, 0, 0x080000), 0x11u);
+    md_bus_write8(&bus, 0, 0xa130f3, 0xff);
+    CHECK_EQ(md_bus_read8(&bus, 0, 0x080000), 0x3fu);
+    md_bus_write8(&bus, 0, 0xa13000, 1);
+    md_bus_write8(&bus, 0, 0xa130f3, 0xff);
+    CHECK_EQ(md_bus_read8(&bus, 0, 0x080000), 0x3fu);
+    md_bus_write8(&bus, 0, 0xa13001, 1);
+    md_bus_write8(&bus, 0, 0xa130f3, 0xff);
+    CHECK_EQ(md_bus_read8(&bus, 0, 0x080000), 0xb5u);
+    CHECK_EQ(md_bus_read8(&bus, 0, 0), 0x10u);
+    md_bus_reset(&bus, &cart, false);
+    md_bus_write8(&bus, 0, 0xa130f3, 0xff);
+    CHECK_EQ(md_bus_read8(&bus, 0, 0x080000), 0x3fu);
+}
+
 TEST(md_bus_tas_returns_the_old_byte_without_unwanted_lane_writes)
 {
     for (unsigned write_back = 0; write_back < 2; write_back++) {

@@ -50,7 +50,7 @@
 /** @brief Z80 clocks a Z80 access to 68000 space takes before the bus is free. */
 #define MD_BUS_Z80_EXTERNAL 3u
 /** @brief A bank register that maps no ROM. */
-#define MD_BANK_NONE 0xFFu
+#define MD_BANK_NONE 0x100u
 
 /** @brief What a 68000 page holds. */
 typedef enum md_page_kind {
@@ -117,6 +117,8 @@ typedef struct md_cart {
     const md_eeprom_config *eeprom;
     /** @brief A cartridge with a 64 KiB SPI EEPROM in sram, selected by its private /TIME mapper. */
     bool spi_eeprom;
+    /** @brief The Rainbow board adds a selectable eight-bit bank register mode to the SSF2 layout. */
+    bool rainbow;
 } md_cart;
 
 /**
@@ -166,7 +168,8 @@ typedef struct md_bus {
     md_page page[256];
     md_cart cart;
     /** @brief The bank register of each 512 KiB window of $000000-$3FFFFF, MD_BANK_NONE for none. */
-    uint8_t bank[8];
+    uint16_t bank[8];
+    bool rainbow_mode;
     bool sram_enable;
     bool sram_writable;
     bool cart_swapped;

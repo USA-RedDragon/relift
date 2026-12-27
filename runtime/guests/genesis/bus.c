@@ -71,7 +71,7 @@ static md_page cart_page(const md_bus *b, unsigned p)
         (wires && ((lo >= wires->read_start && lo - wires->read_start < wires->window_size) ||
                    (lo >= wires->write_start && lo - wires->write_start < wires->window_size))))
         return pg;
-    uint8_t bank = b->bank[p >> 3];
+    uint16_t bank = b->bank[p >> 3];
     if (bank == MD_BANK_NONE)
         return b->cart.ssf2 ? pg : (md_page){MD_PAGE_OPEN, NULL};
     uint32_t off = (uint32_t)bank << 19 | (lo & 0x7FFFFu);
@@ -127,7 +127,7 @@ void md_bus_reset(md_bus *b, const md_cart *cart, bool tmss)
         md_spi_eeprom_init(&b->spi, b->cart.sram, b->cart.sram_size))
         b->cart.sram_size = 0x10000u;
     for (unsigned i = 0; i < 8; i++)
-        b->bank[i] = b->cart.ssf2 || b->cart.ssf_extended || b->cart.rom_size > (uint32_t)i << 19 ? (uint8_t)i : MD_BANK_NONE;
+        b->bank[i] = b->cart.ssf2 || b->cart.ssf_extended || b->cart.rainbow || b->cart.rom_size > (uint32_t)i << 19 ? (uint8_t)i : MD_BANK_NONE;
     b->sram_enable = false;
     b->sram_writable = !b->cart.ssf_extended;
     b->tmss = tmss;
@@ -208,7 +208,7 @@ static uint16_t cart_read(md_bus *b, uint32_t addr, bool upper, bool lower, uint
             return be16(c->sram + i);
         return (uint16_t)(c->sram[i] * 0x0101u);
     }
-    uint8_t bank = b->bank[(addr >> 19) & 7u];
+    uint16_t bank = b->bank[(addr >> 19) & 7u];
     if (bank == MD_BANK_NONE)
         return open;
     uint32_t off = (uint32_t)bank << 19 | (addr & 0x7FFFFu);
@@ -410,6 +410,10 @@ static void io_write(md_bus *b, uint64_t now, uint32_t addr, bool upper, bool lo
         }
         return;
     }
+    if (b->cart.rainbow && addr == 0xA13000u && lower) {
+        b->rainbow_mode = (data & 1u) != 0;
+        return;
+    }
     if (addr >= 0xA130F0u && addr <= 0xA130FFu) {
         if (b->cart.ssf_extended) {
             unsigned slot = (addr & 0xFu) >> 1;
@@ -428,8 +432,8 @@ static void io_write(md_bus *b, uint64_t now, uint32_t addr, bool upper, bool lo
         if (addr == 0xA130F0u) {
             b->sram_enable = data & 1u;
             b->sram_writable = b->cart.ssf2 ? (data & 2u) != 0 : (data & 2u) == 0;
-        } else if (b->cart.ssf2) {
-            b->bank[(addr & 0xFu) >> 1] = (uint8_t)(data & 0x3Fu);
+        } else if (b->cart.rainbow || b->cart.ssf2) {
+            b->bank[(addr & 0xFu) >> 1] = (uint16_t)(data & (b->rainbow_mode ? 0xFFu : 0x3Fu));
         } else {
             return;
         }
