@@ -4,6 +4,11 @@ mod alu;
 mod control;
 
 mod rt {
+    pub(super) fn shl(value: u128, amount: i128, width: u32) -> u128 {
+        let shift = u32::try_from(amount).unwrap_or(u32::MAX);
+        value.checked_shl(shift).unwrap_or(0) & (u128::MAX >> (128 - width))
+    }
+
     pub(super) fn sext(value: u128, from: u32, to: u32) -> u128 {
         let shift = 128 - from;
         let signed = ((value << shift) as i128) >> shift;

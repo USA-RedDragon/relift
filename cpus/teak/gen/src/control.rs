@@ -52,15 +52,10 @@ impl Cpu for Teak {
             "SearchAb" => "search_ab",
             "SearchMem" => "search_mem",
             "Norm" => "norm",
-            "Swap" => "swap",
             "Modify" => "modify",
-            "ClearPair" => "clear_pair",
-            "Reverse" => "reverse",
             "ShiftCond" => "shift_cond",
             "ShiftImm" => "shift_imm",
             "TestIndex" => "test_index",
-            "ExpReg" => "exp_reg",
-            "ExpStep" => "exp_step",
             "Adjust" => "adjust",
             "AdjustPair" => "adjust_pair",
             "MovAcc" => "mov_acc",
@@ -135,6 +130,32 @@ impl Cpu for Teak {
             return Ok(Some(V::Unit));
         }
         match name {
+            "ReadRn" => {
+                let r = g.sx(&args[0])?;
+                return Ok(Some(
+                    g.dy(K::Bits(16), format!("b.get(alu::RN[{r} as usize])")),
+                ));
+            }
+            "WriteRn" => {
+                let r = g.sx(&args[0])?;
+                let v = g.dx(&args[1])?;
+                g.effect(format!("b.set(alu::RN[{r} as usize], {v});"));
+                return Ok(Some(V::Unit));
+            }
+            "reverseWord" => {
+                let x = g.dx(&args[0])?;
+                return Ok(Some(
+                    g.dy(K::Bits(16), format!("b.un(UnOp::BitReverse, {x})")),
+                ));
+            }
+            "leadingZeros" => {
+                let x = g.dx(&args[0])?;
+                let wide = g.dy(K::Bits(64), format!("b.un(UnOp::Clz, {x})"));
+                let count = g.dx(&wide)?;
+                return Ok(Some(
+                    g.dy(K::Bits(16), format!("b.trunc({count}, Width::new(16))")),
+                ));
+            }
             "ProductParts" => {
                 let i = g.sx(&args[0])?;
                 let fields = [("P", 32), ("PE", 16), ("PS", 16)]
@@ -235,7 +256,7 @@ impl Cpu for Teak {
     fn read_reg(g: &mut Gen<'_, Self>, name: &str) -> Option<R<V>> {
         let width = match name {
             "PAGE" => 8,
-            "M0" | "R6" | "Y0" | "FLAGS" | "SV" | "R7" | "SP" | "REPC" => 16,
+            "M2" | "M0" | "R6" | "Y0" | "FLAGS" | "SV" | "R7" | "SP" | "REPC" => 16,
             _ => return None,
         };
         g.used_cut.insert("STATE");
@@ -295,8 +316,9 @@ pub fn generate() -> String {
     model.load_text(include_str!("../control.sail"));
     model.load_text(include_str!("../logic.sail"));
     model.load_text(include_str!("../arithmetic.sail"));
+    model.load_text(include_str!("../transform.sail"));
     let mut out = String::from(
-        "use super::*;\nuse relift_ir::{BinOp, CmpOp};\n\npub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) -> bool {\n    let w = u128::from(word);\n    match id {\n",
+        "use super::*;\nuse relift_ir::{BinOp, CmpOp, UnOp};\n\npub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) -> bool {\n    let w = u128::from(word);\n    match id {\n",
     );
     for bits in [16, 32] {
         let rows = model.decode_rows(&format!("encdec{bits}"), bits).unwrap();
@@ -320,6 +342,8 @@ pub fn generate() -> String {
         for p in stage::clauses(&model, "control", bits) {
             let id = ids[p.index];
             let (shift, count) = match id {
+                2 | 87 | 88 => (0, 16),
+                168 | 169 => (0, 2),
                 4..=6 => (9, 16),
                 31..=33 => (25, 8),
                 34 => (16, 8),
@@ -338,6 +362,19 @@ pub fn generate() -> String {
                 writeln!(out, "        {pattern} => {{").unwrap();
                 for line in template.lines {
                     if let Line::Stmt(s) = line {
+                        let text = s.to_string();
+                        if let Some((cond, body)) = text
+                            .strip_prefix("if ")
+                            .and_then(|s| s.strip_suffix(" }"))
+                            .and_then(|s| s.split_once(" { "))
+                        {
+                            writeln!(
+                                out,
+                                "            if {cond} {{\n                {body}\n            }}"
+                            )
+                            .unwrap();
+                            continue;
+                        }
                         writeln!(
                             out,
                             "            {}",
@@ -384,4 +421,14 @@ fn extension_writes_stage_one_bit_into_a_word() {
         }
     }
     assert!(writes > 0);
+}
+#[test]
+fn register_transforms_are_staged_from_sail() {
+    let templates = generate();
+    for prefix in ["swap(", "clear_pair(", "reverse(", "exp_reg(", "exp_step("] {
+        assert!(
+            !templates.contains(&format!("State::new(b).{prefix}")),
+            "{prefix}"
+        );
+    }
 }
