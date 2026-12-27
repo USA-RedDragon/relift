@@ -1,8 +1,8 @@
 /**
  * @file gbmain.c
  * @brief The program of a lifted Game Boy ROM: the machine, the window or
- * headless run, the joypad, battery saves next to the ROM, frame dumps, the
- * corpus case grading and the lockstep check.
+ * headless run, the joypad, battery saves next to the ROM, frame dumps,
+ * and corpus case grading.
  */
 #define _POSIX_C_SOURCE 200809L
 #include <relift/finish.h>
@@ -56,7 +56,6 @@ static const char *const g_buttons[8] = {"a", "b", "select", "start", "right", "
 typedef struct host {
     const rl_gb_program *p;
     rlgbd *h;
-    rlgbd *ref;
     rl_window *win;
     uint32_t frames;
     uint32_t stop_frames;
@@ -73,7 +72,6 @@ typedef struct host {
     uint8_t *saved;
     size_t saved_len;
     bool stats;
-    const char *interp_log;
     const char *learn;
     int exit_code;
     int poll_code;
@@ -92,8 +90,6 @@ typedef struct host {
     int audio_peak;
     rl_control_ref pad[8];
     rl_pacing_frame_clock frame_clock;
-    uint64_t checked;
-    int diverged;
 } host;
 
 static uint64_t now_ns(void)
@@ -173,9 +169,6 @@ static void load_save(host *H)
         read_ok = false;
     /* MBC3 also accepts a complete RAM image without a clock footer. */
     if (read_ok && n && (n == size || n == rlgbd_save_ram_size(H->h)) && rlgbd_load_save(H->h, b, n) == 0) {
-        /* --check uses an identical cartridge; give it the same validated image. */
-        if (H->ref)
-            (void)rlgbd_load_save(H->ref, b, n);
         rl_log(RL_LOG_INFO, "gb", "loaded the save %s (%zu bytes)", H->save, n);
         H->saved = b;
         H->saved_len = n;
@@ -306,41 +299,9 @@ static void on_frame(host *H)
     }
 }
 
-static int check_step(host *H, rl_ctx *c, uint16_t pc)
-{
-    rlgbd_regs want, got;
-    rlgbd_get_regs(H->ref, &want);
-    rl_gbx_regs(c, pc, &got);
-    uint64_t a = rlgbd_now(H->ref), b = rlgbd_now(H->h);
-    bool same = want.a == got.a && want.f == got.f && want.b == got.b && want.c == got.c && want.d == got.d &&
-                want.e == got.e && want.h == got.h && want.l == got.l && want.pc == got.pc && want.sp == got.sp &&
-                want.ime == got.ime;
-    if (!same || a != b) {
-        fprintf(stderr,
-                "relift-gb: check: diverged after %llu steps at pc %04x/%04x a %02x/%02x f %02x/%02x bc %02x%02x/%02x%02x de "
-                "%02x%02x/%02x%02x hl %02x%02x/%02x%02x sp %04x/%04x ime %u/%u dots %llu/%llu (reference/lifted)\n",
-                (unsigned long long)H->checked, want.pc, got.pc, want.a, got.a, want.f, got.f, want.b, want.c, got.b, got.c, want.d,
-                want.e, got.d, got.e, want.h, want.l, got.h, got.l, want.sp, got.sp, want.ime, got.ime, (unsigned long long)a,
-                (unsigned long long)b);
-        H->diverged = 1;
-        return 1;
-    }
-    if (H->in_case && rlgbd_case_poll(H->ref, want.pc) == RLGBD_CASE_NEED_REGS) {
-        rlgbd_case_regs(H->ref, &want);
-        rlgbd_case_poll(H->ref, want.pc);
-    }
-#ifndef RL_GB_LIFTED_ONLY
-    rlgbd_step_native(H->ref);
-#endif
-    H->checked++;
-    return 0;
-}
-
 static int poll(void *user, rl_ctx *c, uint16_t pc)
 {
     host *H = user;
-    if (H->ref && check_step(H, c, pc))
-        return (int)rl_stop_code(c, "gb", "check diverged after %llu steps at pc %04x", (unsigned long long)H->checked, pc);
     if (H->in_case) {
         int v = rlgbd_case_poll(H->h, pc);
         if (v == RLGBD_CASE_NEED_REGS) {
@@ -378,27 +339,22 @@ static void print_stats(void)
 {
     const rl_gbx_stats *s = rl_gbx_stats_get();
     fprintf(stderr,
-            "relift-gb stats: lifted %llu (nop sleds %llu), traps %llu, steps %llu, irqs %llu, native halt-bug %llu oam-bug %llu fetch %llu "
-            "bank0 %llu dma %llu, redirects ret %llu bank %llu trap %llu native %llu depth %llu, interpreter rom %llu entries %llu "
-            "instructions, ram %llu entries %llu instructions, max depth %llu, halt-bug forms %llu, live forms %llu\n",
+            "relift-gb stats: lifted %llu (nop sleds %llu), traps %llu, steps %llu, irqs %llu, forms halt-bug %llu oam-bug %llu fetch %llu "
+            "bank0 %llu dma %llu, redirects ret %llu bank %llu trap %llu depth %llu, max depth %llu, halt-bug forms %llu, live forms %llu\n",
             (unsigned long long)s->lifted, (unsigned long long)s->sled, (unsigned long long)s->traps, (unsigned long long)s->steps, (unsigned long long)s->irqs,
-            (unsigned long long)s->native[RL_GBX_HALT_BUG], (unsigned long long)s->native[RL_GBX_OAM_BUG],
-            (unsigned long long)s->native[RL_GBX_FETCH], (unsigned long long)s->native[RL_GBX_BANK0],
-            (unsigned long long)s->native[RL_GBX_DMA],
+            (unsigned long long)s->boundary_events[RL_GBX_HALT_BUG], (unsigned long long)s->boundary_events[RL_GBX_OAM_BUG],
+            (unsigned long long)s->boundary_events[RL_GBX_FETCH], (unsigned long long)s->boundary_events[RL_GBX_BANK0],
+            (unsigned long long)s->boundary_events[RL_GBX_DMA],
             (unsigned long long)s->redirects[RL_GBX_RET], (unsigned long long)s->redirects[RL_GBX_BANK],
-            (unsigned long long)s->redirects[RL_GBX_TRAP], (unsigned long long)s->redirects[RL_GBX_NATIVE],
-            (unsigned long long)s->redirects[RL_GBX_DEPTH], (unsigned long long)s->interp_entries[RL_GBX_ROM],
-            (unsigned long long)s->interp[RL_GBX_ROM], (unsigned long long)s->interp_entries[RL_GBX_RAM],
-            (unsigned long long)s->interp[RL_GBX_RAM], (unsigned long long)s->max_depth,
+            (unsigned long long)s->redirects[RL_GBX_TRAP], (unsigned long long)s->redirects[RL_GBX_DEPTH],
+            (unsigned long long)s->max_depth,
             (unsigned long long)s->forms, (unsigned long long)s->live);
 }
 
 static int verdict_report(host *H, int code)
 {
     int ret = 0;
-    if (H->diverged) {
-        ret = H->exit_code;
-    } else if (H->in_case && H->verdict == RLGBD_CASE_CONTINUE) {
+    if (H->in_case && H->verdict == RLGBD_CASE_CONTINUE) {
         printf("relift-gb: fail: the run stopped before a verdict (status %d)\n", code);
         ret = 1;
     } else if (H->in_case) {
@@ -417,31 +373,6 @@ static void hold_frame(host *H)
         struct timespec d = {0, 50000000L};
         nanosleep(&d, NULL);
     }
-}
-
-static int write_interp_log(const char *path)
-{
-    FILE *f = fopen(path, "w");
-    if (!f)
-        return -1;
-    size_t n = 0;
-    const rl_gbx_seen *s = rl_gbx_seen_get(&n);
-    for (size_t i = 0; i < n; i++) {
-        if (!s[i].count)
-            continue;
-        unsigned kind = (unsigned)(s[i].key >> 32), bank = (unsigned)(s[i].key >> 16 & 0xFFFF), pc = (unsigned)(s[i].key & 0xFFFF);
-        if (kind == RL_GBX_SEEN_RAMOP)
-            fprintf(f, "ramop %04x %03x %llu\n", pc, bank, (unsigned long long)s[i].count);
-        else if (kind == RL_GBX_SEEN_TARGET)
-            fprintf(f, "target %03x:%04x %llu\n", bank, pc, (unsigned long long)s[i].count);
-        else if (kind == RL_GBX_SEEN_INSN)
-            fprintf(f, "insn %03x:%04x %llu %02x%02x%02x %u\n", bank, pc, (unsigned long long)s[i].count, s[i].bytes[0],
-                    s[i].bytes[1], s[i].bytes[2], s[i].varied);
-        else
-            fprintf(f, "entry %03x:%04x %llu %u %llu\n", bank, pc, (unsigned long long)s[i].count, kind,
-                    (unsigned long long)s[i].insns);
-    }
-    return fclose(f) == 0 ? 0 : -1;
 }
 
 static int line_cmp(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
@@ -464,8 +395,8 @@ static bool add_line(char ***v, size_t *n, size_t *cap, const char *line)
 }
 
 /**
- * @brief Adds what the interpreter ran to the learned file at path, keeping
- * the lines it holds: ROM locations where it was entered or went to
+ * @brief Adds missed code to the learned file at path, keeping
+ * the lines it holds: ROM locations with no lifted form
  * (BBB:AAAA, bank and address in hex) and RAM instructions (ram AAAA KKK,
  * the address and the RAM table key in hex). Rewrites it only when a line
  * was added.
@@ -501,7 +432,7 @@ static int write_learned(const char *path)
         unsigned kind = (unsigned)(seen[i].key >> 32), mid = (unsigned)(seen[i].key >> 16 & 0xFFFF),
                  pc = (unsigned)(seen[i].key & 0xFFFF);
         char buf[32];
-        if (!seen[i].count || kind == RL_GBX_SEEN_INSN)
+        if (!seen[i].count)
             continue;
         if (kind == RL_GBX_SEEN_RAMOP)
             snprintf(buf, sizeof buf, "ram %04x %03x", pc, mid);
@@ -566,7 +497,6 @@ static int run_body(void *arg)
     }
     a->c = t->ctx;
     rl_gbx_ready();
-    rl_gbx_log_interpreted(H->interp_log != NULL);
     rl_gbx_log_entries(H->learn != NULL);
     rl_gbx_set_poll(poll, H);
     const rl_window_backend *b = rl_window_backend_current();
@@ -594,7 +524,7 @@ static int run_body(void *arg)
     if (code != RL_OK && rl_common(a->c)->pend.kind == RL_PEND_EXIT_PROCESS && (int)rl_common(a->c)->pend.code != H->poll_code)
         H->exit_code = (int)rl_common(a->c)->pend.code;
     audio_drain(H);
-    if (H->show && H->win && H->in_case && !H->diverged) {
+    if (H->show && H->win && H->in_case) {
         H->case_ret = verdict_report(H, code);
         H->reported = true;
         hold_frame(H);
@@ -668,7 +598,6 @@ static void usage(FILE *out)
           "  --save FILE         battery save file (default: next to the ROM)\n"
           "  --no-save           do not read or write a battery save\n"
           "  --stats             print run statistics\n"
-          "  --check             run in lockstep with the device library's CPU\n"
           "  --relift-set K=V    set a run-time setting; --relift-settings FILE reads a file\n"
           "  --help              print this text\n",
           out);
@@ -685,7 +614,7 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
 #endif
     H.learn = p->learn && *p->learn ? p->learn : NULL;
     const char *model = p->model, *case_file = NULL, *input = NULL;
-    bool headless = false, check = false, no_audio = false;
+    bool headless = false, no_audio = false;
     rl_gb_declare_settings();
     rl_touchpad_declare(rl_gb_touchpad());
     bool color = p->rom_len > 0x143 && (p->rom[0x143] & 0x80);
@@ -735,14 +664,10 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
             H.save = NULL;
         else if (!strcmp(a, "--stats"))
             H.stats = true;
-        else if (!strcmp(a, "--interp-log"))
-            H.interp_log = arg_value(argc, argv, &i);
         else if (!strcmp(a, "--learn"))
             H.learn = arg_value(argc, argv, &i);
         else if (!strcmp(a, "--no-learn"))
             H.learn = NULL;
-        else if (!strcmp(a, "--check"))
-            check = true;
         else if (!strncmp(a, "--relift-", 9))
             i += strchr(a, '=') ? 0 : 1;
         else if (!strcmp(a, "--help") || !strcmp(a, "-h")) {
@@ -808,25 +733,13 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
     H.audio = !no_audio && !case_file;
     if (H.audio)
         rlgbd_audio_enable(H.h, 1);
-#ifdef RL_GB_LIFTED_ONLY
-    if (check) {
-        fprintf(stderr, "relift-gb: --check needs a development build\n");
-        return 2;
-    }
-#endif
-    if (check)
-        H.ref = rlgbd_new_with((uint32_t)hw, p->rom, p->rom_len, flags);
     bool correction = rl_setting_bool("video.gb_color_correction");
     rlgbd_set_color_correction(H.h, correction);
-    if (H.ref)
-        rlgbd_set_color_correction(H.ref, correction);
     if (spec) {
         if (rlgbd_case_open(H.h, spec) != 0) {
             fprintf(stderr, "relift-gb: case: %s\n", rlgbd_case_detail(H.h));
             return 2;
         }
-        if (H.ref)
-            rlgbd_case_open(H.ref, spec);
         H.in_case = true;
     }
     /* --case clears H.save; --frames still runs with battery persistence. */
@@ -848,15 +761,12 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
     if (!ra.c) {
         free(spec);
         free(H.saved);
-        rlgbd_free(H.ref);
         rlgbd_free(H.h);
         return code;
     }
     int ret = H.reported ? H.case_ret : verdict_report(&H, code);
     if (H.exit_code == RL_EXIT_SOFTWARE)
         ret = H.exit_code;
-    if (H.ref)
-        fprintf(stderr, "relift-gb: check: %llu steps matched\n", (unsigned long long)H.checked);
     if (H.audio && (H.wav || H.stop_frames))
         fprintf(stderr, "relift-gb: audio: %llu frames at %u Hz, peak %d, hash %016llx\n", (unsigned long long)H.audio_frames,
                 RLGBD_AUDIO_RATE, H.audio_peak, (unsigned long long)H.audio_hash);
@@ -871,17 +781,12 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
     save_now(&H);
     if (H.stats)
         print_stats();
-    if (H.interp_log && write_interp_log(H.interp_log) != 0) {
-        fprintf(stderr, "relift-gb: could not write %s\n", H.interp_log);
-        ret = ret ? ret : 1;
-    }
     if (H.learn && write_learned(H.learn) != 0)
         fprintf(stderr, "relift-gb: could not write %s\n", H.learn);
     fflush(stdout);
     free(spec);
     free(H.wav_pcm);
     free(H.saved);
-    rlgbd_free(H.ref);
     rlgbd_free(H.h);
     return ret;
 }

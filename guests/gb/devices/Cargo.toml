@@ -16,10 +16,7 @@ doctest = false
 test = false
 
 [features]
-default = ["interpreter"]
-# rustyboi's CPU interpreter: rlgbd_exec_native and rlgbd_step_native, for
-# development builds (code not lifted yet, the lockstep check) and the tests.
-# Release programs leave it out: every instruction they run is lifted.
+default = []
 interpreter = ["rustyboi-core/interpreter"]
 
 [[test]]

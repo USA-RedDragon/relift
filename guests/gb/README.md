@@ -13,7 +13,7 @@ The Game Boy and Game Boy Color guest.
 ```sh
 cargo build --release -p relift-gb-tools
 cargo test -p relift-gb-formats -p relift-gb-analyze -p relift-gb
-cargo test --manifest-path guests/gb/devices/Cargo.toml --release --locked
+cargo test --manifest-path guests/gb/devices/Cargo.toml --release --locked --features interpreter
 relift-gbrom rom.gbc
 relift-gbrom functions --summary rom.gbc
 ```
@@ -46,22 +46,11 @@ cartridge's mapper can map to the switchable window, whatever discovery
 found, so code reached through a bank or address discovery could not
 resolve still has a body.
 
-- A release build (`relift build`) runs code the program writes to RAM at
-  run time (generated code, unpacked code) on the device library's CPU
-  interpreter, counted by `--stats`, and so does RAM the analysis found
-  filled from a ROM bank the program chooses as it runs (a copy it cannot
-  name the source of). The first other instruction with no
-  lifted code (a ROM address, or RAM bytes that are a copy of the
-  cartridge's or still the start-up contents) writes a stop report and ends
-  the run (`docs/guides/usage.md`); `relift report` adds its target to the
-  learned file for dev builds.
-- A development build (`relift build --dev`, and `relift run`) runs code with
-  no lifted body on the device library's CPU one instruction at a time until
-  it reaches lifted code. The program adds what it ran that way to
-  `learned.txt` in the project's import directory (`--learn FILE`,
-  `--no-learn`), and the next dev build lifts it; `--interp-log FILE` lists
-  every such instruction and why it ran there. Release builds leave the
-  learned file out.
+Both release and development builds stop at the first instruction without
+lifted code and write a stop report. Development builds (`relift build --dev`
+and `relift run`) also record the miss in the project's `learned.txt`;
+`--no-learn` disables writes. The next development build uses those hints.
+Release builds do not read the learned file.
 
 The built program takes `--headless`, `--model dmg|mgb|sgb|cgb|agb|...`,
 `--frames N` (stop after N frames and print the frame hash and the serial
@@ -69,8 +58,7 @@ output), `--input` (a scripted joypad, `frame:buttons,...`), `--png FILE`,
 `--png-dir DIR --png-every N`, `--wav FILE` (record the sound, 44100 Hz
 stereo, and print its length, peak and hash), `--no-audio`, `--case FILE`
 (grade a test ROM by a corpus case spec, sound cases included), `--save FILE`,
-`--no-save` and `--stats`; a development build also takes `--check`
-(lockstep against the device library's own CPU). `--help` lists them. In a
+`--no-save` and `--stats`. `--help` lists them. In a
 window the sound goes to the host output, and the frames are paced on that
 output's queue. The battery save is a raw `.sav` next to the imported ROM,
 the format other emulators read.
@@ -87,7 +75,6 @@ not the address in the current bank window. Enable a compiled hook mod with
   and prints the instructions it runs from RAM with their bytes, where each
   run was entered, what changed watched bytes, and (with `RAMTRACE_DUMP` or
   `RAMTRACE_STEPS`) the bytes at each entry or the next instructions run.
-- `tools/scripts/ramcheck.py` compares that trace with what `relift-gbrom
-  functions` predicts and says which missing instructions the release
-  runtime would stop at (copies of the cartridge's own code) and which it
-  would run on the interpreter (code written at run time).
+- `tools/scripts/ramcheck.py` compares the oracle trace with what `relift-gbrom
+  functions` predicts. It groups missing forms by whether their bytes appear
+  to be copied from the cartridge or written at run time.

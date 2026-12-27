@@ -35,7 +35,7 @@ GUESTS = {
     },
     'gb': {
         'roster': ['console-sources.txt', 'console-gb-sources.txt'],
-        'defines': ['-DRL_GB_LIFTED_ONLY', '-D_GNU_SOURCE', '-D_WASI_EMULATED_MMAN', '-D_WASI_EMULATED_GETPID', '-D_WASI_EMULATED_SIGNAL', '-D_WASI_EMULATED_PROCESS_CLOCKS'],
+        'defines': ['-D_GNU_SOURCE', '-D_WASI_EMULATED_MMAN', '-D_WASI_EMULATED_GETPID', '-D_WASI_EMULATED_SIGNAL', '-D_WASI_EMULATED_PROCESS_CLOCKS'],
         'link_libs': ['wasi-emulated-mman', 'wasi-emulated-getpid', 'wasi-emulated-signal', 'wasi-emulated-process-clocks'],
         'include': ['core', 'core/include', 'cpus/sm83', 'cpus/sm83/include', 'guests/gb', 'guests/gb/exact', 'guests/gb/exact/include'],
         'include_extra': ['host/wasm'],

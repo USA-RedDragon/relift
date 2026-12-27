@@ -344,61 +344,14 @@ What a development build does with missed code depends on the guest:
 | Guest | Release build | Development build |
 |---|---|---|
 | Switch, Switch 2 | stops with a report | `relift run` hot-loads: relift lifts the missing code and everything newly reachable from it, compiles a shared library, and the program loads it and goes on; the address is added to `[hints]` in `relift.toml` |
-| Game Boy, Game Boy Color | stops with a report | `relift build --dev` runs unlifted code on the device library's CPU, one instruction at a time, and records it in `learned.txt`; the next `--dev` build lifts it |
+| Game Boy, Game Boy Color | stops with a report | `relift build --dev` records the first miss in `learned.txt`; the next `--dev` build uses it as a lift hint |
 | Game Boy Advance | stops with a report | no hot-load yet; `relift report` adds the target as a hint and the next build lifts it |
 | Nintendo 64, Master System, Game Gear | stops with a report | no hot-load yet |
 
-The Game Boy case with the same ROM. A development build reads `learned.txt`:
-
-```text
-$ relift build --dev
-relift build: stop (CPU_INSTRS, 64 KiB, linux-x86_64)
-  rom analyze  47 functions, 1 unresolved, 1 seen at run time  1.0 s
-  rom lift     5,145 functions in 2,046 units, 0 not lifted, 0 left to dispatch, 1 nop sled  0.1 s
-window and audio: SDL3 (pkg-config); opus: libopus (pkg-config)
-      compile  50 files  1.1 s
-built 5,145 functions, 0 instructions not lifted, 10.5 s in all
-  output: ~/.cache/relift/projects/stop/build/host/stop
-# wall time 10.47 s
-```
-
-Run with `--stats`, the program counts what it ran on the CPU instead of lifted code (the lines are cut to the two that matter):
-
-```text
-$ ./stop --headless --frames 300 --stats
-relift-gb: pass: frame 2524576692a9
-interpreter rom 13 entries 110 instructions, ram 0 entries 0 instructions
-```
-
-The run passed, and `interpreter rom 13 entries 110 instructions` is the count of unlifted instructions it ran. The program recorded each place it entered in `learned.txt`. Rebuilding lifts them, and the count drops:
-
-```text
-$ relift build --dev
-  rom analyze  53 functions, 3 unresolved, 11 seen at run time  1.3 s
-built 5,155 functions, 0 instructions not lifted, 2.5 s in all
-```
-
-```text
-$ ./stop --headless --frames 300 --stats
-relift-gb: pass: frame 2524576692a9
-interpreter rom 1 entries 38 instructions, ram 0 entries 0 instructions
-```
-
-One more round:
-
-```text
-$ relift build --dev
-  rom analyze  61 functions, 3 unresolved, 15 seen at run time  1.3 s
-built 5,163 functions, 0 instructions not lifted, 2.3 s in all
-```
-
-```text
-$ ./stop --headless --frames 300 --stats
-relift-gb: pass: frame 2524576692a9
-interpreter rom 0 entries 0 instructions, ram 0 entries 0 instructions
-```
-
-After three development builds the ROM runs with no instruction on the interpreter. `--interp-log FILE` lists every instruction that did run there and why, and `--no-learn` keeps a run from writing the learned file. A development build writes to the same output path as a release build, so run `relift build` again before you ship.
+Game Boy and Game Boy Color development builds record the first miss and stop.
+Rebuild with `relift build --dev` to use the new hint. `--no-learn` disables
+recording. Build again without `--dev` before shipping; release builds do not
+use the learned file.
 
 The Switch case is shorter. The synthetic program here has a call through a computed address that discovery cannot follow. By default a Switch build also emits a cold copy of every function that dispatch can enter at any instruction (`emit.cold`, [Settings](../reference/configuration.md)), so this program runs from the cold copy and does not stop. To see the stop, the next outputs build it with `--emit.cold=false`:
 

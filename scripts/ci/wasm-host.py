@@ -6,6 +6,7 @@ import subprocess
 import sys
 from urllib.request import urlopen
 
+from check_gb_device_symbols import check_wasm
 from wasm_host_packets import video_frames
 
 root = Path(__file__).resolve().parents[2]
@@ -30,6 +31,7 @@ relift = str(Path(sys.argv[1]).resolve())
 for args in [['import', str(rom)], ['build', '--target', 'wasm32-wasip1']]:
     subprocess.run([relift, '--cache-dir', str(work / 'cache'), *args], cwd=work, check=True)
 module = work / 'program.wasm'
+check_wasm(module)
 viewer = (work / 'index.html').read_bytes()
 template = (root / 'runtime/host/wasm/index.html').read_bytes()
 identity = b'<p id="game-title">relift</p>'

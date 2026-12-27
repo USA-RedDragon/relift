@@ -25,7 +25,8 @@ class RuntimeRelease(unittest.TestCase):
         self.root = Path(work.name)
         self.ci = self.root / 'scripts/ci'
         self.ci.mkdir(parents=True)
-        for name in ('release-components.sh', 'release_manifest.py', 'wasm-runtime-pack.py', 'check_wasm_archive.py'):
+        for name in ('release-components.sh', 'release_manifest.py', 'wasm-runtime-pack.py', 'check_wasm_archive.py',
+                     'check_gb_device_symbols.py'):
             shutil.copyfile(CI / name, self.ci / name)
         (self.ci.parent / 'stage-runtime-notices.sh').write_text(
             'mkdir -p "$1"; echo notice > "$1/runtime-NOTICES"\n')
@@ -46,6 +47,10 @@ esac
 ''')
         self.tool('cargo', 'exit 1\n')
         self.tool('llvm-strip', 'exit 0\n')
+        self.tool('llvm-nm', 'echo 00000000 T rlgbd_new_with\n')
+        env = unittest.mock.patch.dict(os.environ, LLVM_NM=str(self.root / 'llvm-nm'))
+        env.start()
+        self.addCleanup(env.stop)
 
     def tool(self, name, script):
         path = self.root / name
@@ -208,7 +213,7 @@ echo devices > "$lib/librelift_gb_devices.a"
         self.assertIn(pack['devices'], {entry['path'] for entry in pack['files']})
         self.assertEqual(pack['link_libs'], ['wasi-emulated-mman', 'wasi-emulated-getpid',
                                              'wasi-emulated-signal', 'wasi-emulated-process-clocks'])
-        self.assertIn('-DRL_GB_LIFTED_ONLY', pack['defines'])
+        self.assertIn('-D_WASI_EMULATED_MMAN', pack['defines'])
         self.assertNotIn('-DRL_WASM_JSPI', pack['defines'])
         host = self.runtime / 'host/wasm'
         expected = [source for name in ('console-sources.txt', 'console-gb-sources.txt')

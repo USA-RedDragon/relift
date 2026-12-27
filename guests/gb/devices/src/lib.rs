@@ -10,10 +10,9 @@
 //! rustyboi keeps the boundary (interrupt dispatch, HALT, STOP, DMA stalls,
 //! the opcode fetch), the bodies of the control instructions that act on it
 //! ([`rlgbd_control`]: EI, DI, HALT, STOP, the unused opcodes) and the
-//! epilogue, so every device observes each access at the exact dot. With the
-//! default `interpreter` feature, rustyboi's CPU interpreter can also run
-//! any opcode (`rlgbd_exec_native`) or whole instructions
-//! (`rlgbd_step_native`); release programs are built without it. Time is rustyboi's: [`rlgbd_now`] is the CPU's position in
+//! epilogue, so every device observes each access at the exact dot. The
+//! opt-in `interpreter` feature is for test tools only. Time is rustyboi's:
+//! [`rlgbd_now`] is the CPU's position in
 //! dots of the 4194304 Hz master clock.
 //!
 //! Every function takes the handle [`rlgbd_new`] returned.

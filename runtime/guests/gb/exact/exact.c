@@ -19,14 +19,7 @@
  * of every open host frame, so a return that goes elsewhere, or a direct
  * transfer into the window under another bank, unwinds to the run loop
  * (RL_PEND_REDIRECT), which goes on at the guest's real pc through
- * dispatch. Code with no lifted function (code in RAM, missed by discovery,
- * or entered mid-function after an unwind) runs on the library's CPU, one
- * instruction at a time, until its frame returns; calls and jumps from it
- * into lifted functions go back to lifted code. Built with
- * RL_GB_LIFTED_ONLY (release builds) the fallback is for code written at
- * run time only (rt_written): the first ROM instruction with no lifted
- * code, or RAM code whose bytes are the cartridge's, writes the stop report
- * and ends the run (gbx_missed).
+ * dispatch. An instruction with no lifted form ends the run with a stop report.
  */
 #include "exact_int.h"
 #include "gbmain.h"
@@ -44,7 +37,6 @@
 #define WINDOW 0x4000u
 #define WINDOW_END 0x8000u
 #define BANKS 512u
-#define MOVED 2
 
 static const uint8_t g_len[256] = {
     1, 3, 1, 1, 1, 1, 2, 1, 3, 1, 1, 1, 1, 1, 2, 1, 2, 3, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 2, 1,
@@ -57,20 +49,7 @@ static const uint8_t g_len[256] = {
     2, 1, 1, 1, 1, 1, 2, 1, 2, 1, 3, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 2, 1, 2, 1, 3, 1, 1, 1, 2, 1,
 };
 
-#ifdef RL_GB_LIFTED_ONLY
-#define RT_RANGES 256u
-
-typedef struct rt_range {
-    uint16_t start, end;
-} rt_range;
-
-#endif
-
 typedef struct gbx {
-#ifdef RL_GB_LIFTED_ONLY
-    rt_range ranges[RT_RANGES];
-    uint32_t range_count;
-#endif
     rlgbd *h;
     bool dmg, mbc1;
     const uint8_t *rom;
@@ -97,7 +76,6 @@ typedef struct gbx {
     rl_gbx_poll_fn *poll;
     void *poll_user;
     rl_gbx_stats st;
-    bool logging;
     bool learning;
     rl_fn *hb[BANKS];
     rl_fn *hb_fixed;
@@ -106,39 +84,18 @@ typedef struct gbx {
     rl_fn form;
     uint16_t form_pc;
     uint8_t cause;
-    uint64_t run_key;
     rl_gbx_seen *seen;
     size_t seen_cap, seen_n;
 } gbx;
 
 static gbx G;
 
-#ifdef RL_GB_LIFTED_ONLY
-/** @brief Bytes of an instruction and the code after it that rt_written compares with the cartridge. */
-#define RT_BYTES 8u
-#define RT_CACHE 4096u
-/** @brief Distinct byte values a run needs to count as a copy of the cartridge's: a ret before padding is in every ROM. */
-#define RT_DISTINCT 3
-
-typedef struct rt_slot {
-    uint64_t key;
-    uint8_t known, written;
-} rt_slot;
-
-static rt_slot g_rt[RT_CACHE];
-
-static uint8_t g_boot[0x10000 - 0xC000];
-#endif
-
-static uint64_t interp(rl_ctx *c, uint8_t *mem);
 static uint64_t unlifted(rl_ctx *c, uint8_t *mem);
 static uint64_t ram_fn(rl_ctx *c, uint8_t *mem);
 
 static uint64_t window_fn(rl_ctx *c, uint8_t *mem);
 
 const rl_gbx_stats *rl_gbx_stats_get(void) { return &G.st; }
-
-void rl_gbx_log_interpreted(bool on) { G.logging = on; }
 
 void rl_gbx_log_entries(bool on) { G.learning = on; }
 
@@ -217,7 +174,9 @@ static const char *const g_miss_names[RL_GBX_MISSES] = {
 
 const char *rl_gbx_miss_name(int why) { return why >= 0 && why < RL_GBX_MISSES && g_miss_names[why] ? g_miss_names[why] : "unknown"; }
 
-#ifdef RL_GB_LIFTED_ONLY
+static bool peek_is_bus(uint16_t a);
+static void learn_miss(uint16_t pc, uint8_t op);
+
 /**
  * @brief The stop at the instruction at pc, opcode op, with no lifted code
  * to run it for the reason why (enum rl_gbx_miss): writes the stop report
@@ -225,12 +184,14 @@ const char *rl_gbx_miss_name(int why) { return why >= 0 && why < RL_GBX_MISSES &
  */
 static int gbx_missed(rl_ctx *c, uint16_t pc, uint8_t op, int why)
 {
+    if (G.learning)
+        learn_miss(pc, op);
     rl_miss_info m;
     if (!rl_sm83_last_miss(c, &m) || m.target != pc)
         m = (rl_miss_info){pc, RL_SITE_NONE, RL_MISS_JUMP, 0};
     char where[32], what[200];
     if (pc < WINDOW)
-        snprintf(where, sizeof where, "ROM bank 0");
+        snprintf(where, sizeof where, "ROM bank %u", G.h ? rlgbd_rom_bank0(G.h) : 0u);
     else if (pc < WINDOW_END)
         snprintf(where, sizeof where, "ROM bank %u", G.h ? rlgbd_rom_bank(G.h) : 1u);
     else
@@ -239,11 +200,6 @@ static int gbx_missed(rl_ctx *c, uint16_t pc, uint8_t op, int why)
     rl_report_stop(c, "missed code", what, &m, NULL, 0);
     return rl_pend_exit_process(c, RL_EXIT_SOFTWARE);
 }
-#endif
-
-#ifdef RL_GB_LIFTED_ONLY
-static void rt_reset(void);
-#endif
 
 static uint64_t seen_hash(uint64_t k)
 {
@@ -281,34 +237,22 @@ static rl_gbx_seen *seen_slot(uint64_t key)
     return &G.seen[j];
 }
 
-static uint32_t bank_of(uint16_t pc) { return pc >= WINDOW && pc < WINDOW_END ? rlgbd_rom_bank(G.h) : 0; }
-
-static void log_insn(uint16_t pc, uint8_t op)
+static void learn_miss(uint16_t pc, uint8_t op)
 {
-    rl_gbx_seen *s = seen_slot(RL_GBX_SEEN_KEY(RL_GBX_SEEN_INSN, bank_of(pc), pc));
-    if (!s)
-        return;
-    uint8_t b[3] = {op, 0, 0};
-    for (uint32_t i = 1; i < g_len[op]; i++)
-        b[i] = rlgbd_peek(G.h, (uint16_t)(pc + i));
-    if (!s->count)
-        memcpy(s->bytes, b, 3);
-    else if (memcmp(s->bytes, b, g_len[op]) != 0)
-        s->varied = 1;
-    s->count++;
-    s = seen_slot(G.run_key);
-    if (s)
-        s->insns++;
+    uint64_t key;
+    if (pc < WINDOW_END) {
+        uint32_t bank = pc < WINDOW ? rlgbd_rom_bank0(G.h) : rlgbd_rom_bank(G.h);
+        key = RL_GBX_SEEN_KEY(G.cause, bank, pc);
+    } else {
+        if (op == 0xCB && !peek_is_bus((uint16_t)(pc + 1)))
+            return;
+        uint16_t opcode = op == 0xCB ? (uint16_t)(0x100u | rlgbd_peek(G.h, (uint16_t)(pc + 1))) : op;
+        key = RL_GBX_SEEN_KEY(RL_GBX_SEEN_RAMOP, opcode, pc);
+    }
+    rl_gbx_seen *entry = seen_slot(key);
+    if (entry)
+        entry->count++;
 }
-
-static void log_entry(uint16_t pc)
-{
-    G.run_key = RL_GBX_SEEN_KEY(G.cause, bank_of(pc), pc);
-    rl_gbx_seen *s = seen_slot(G.run_key);
-    if (s)
-        s->count++;
-}
-
 
 const rl_gbx_seen *rl_gbx_seen_get(size_t *n)
 {
@@ -404,7 +348,7 @@ static rl_fn ram_enter(rl_ctx *c, uint16_t pc)
                 int32_t pre = idu_value(c, G.op);
                 if (pre >= 0) {
                     if ((pre & 0xFF00) == 0xFE00)
-                        G.st.native[RL_GBX_OAM_BUG]++;
+                        G.st.boundary_events[RL_GBX_OAM_BUG]++;
                     rlgbd_idu(G.h, (uint16_t)pre);
                 }
             }
@@ -520,14 +464,6 @@ static int add_sled(rl_startup *tx, gbx *g, uint32_t bank, uint16_t start, uint1
 {
     if (start >= end)
         return 0;
-    if (bank == RL_GB_RT_RANGE) {
-#ifdef RL_GB_LIFTED_ONLY
-        if (start < WINDOW_END || g->range_count >= RT_RANGES)
-            return -1;
-        g->ranges[g->range_count++] = (rt_range){start, end};
-#endif
-        return 0;
-    }
     if (start >= WINDOW_END) {
         for (uint32_t a = start; a < end; a++)
             if (add_ram(g, (uint16_t)a, 0, sled_fn) != 0)
@@ -688,9 +624,6 @@ int rl_gbx_stage(rl_startup *tx, rlgbd *h, const rl_gb_program *p, bool dmg)
 
 void rl_gbx_ready(void)
 {
-#ifdef RL_GB_LIFTED_ONLY
-    rt_reset();
-#endif
     rl_report_set_guest(&g_report_guest);
     rl_report_info("guest", "gb");
     rl_report_module("rom0", 0, WINDOW, NULL);
@@ -732,31 +665,6 @@ static bool hits_dma(uint16_t a) { return a == 0xFF46; }
 
 static bool pushes_on_dma(uint16_t sp) { return hits_dma((uint16_t)(sp - 1)) || hits_dma((uint16_t)(sp - 2)); }
 
-/** @brief Whether the open instruction op at pc may write the OAM DMA register, from the registers in c. */
-static bool may_start_dma(const rl_ctx *c, uint16_t pc, uint8_t op)
-{
-    uint16_t hl = (uint16_t)(c->h << 8 | c->l);
-    uint8_t n1 = rlgbd_peek(G.h, (uint16_t)(pc + 1));
-    uint16_t nn = (uint16_t)(rlgbd_peek(G.h, (uint16_t)(pc + 2)) << 8 | n1);
-    bool known = pc < WINDOW_END || (peek_is_bus((uint16_t)(pc + 1)) && (g_len[op] < 3 || peek_is_bus((uint16_t)(pc + 2))));
-    switch (op) {
-    case 0xE0: return !known || hits_dma((uint16_t)(0xFF00 | n1));
-    case 0xE2: return hits_dma((uint16_t)(0xFF00 | c->c));
-    case 0xEA: return !known || hits_dma(nn);
-    case 0x08: return !known || hits_dma(nn) || hits_dma((uint16_t)(nn + 1));
-    case 0x02: return hits_dma((uint16_t)(c->b << 8 | c->c));
-    case 0x12: return hits_dma((uint16_t)(c->d << 8 | c->e));
-    case 0x22: case 0x32: case 0x34: case 0x35: case 0x36: return hits_dma(hl);
-    case 0xCB: return (!known || ((n1 & 7) == 6 && (n1 & 0xC0) != 0x40)) && hits_dma(hl);
-    case 0xC5: case 0xD5: case 0xE5: case 0xF5: case 0xCD: case 0xC4: case 0xCC: case 0xD4: case 0xDC:
-        return pushes_on_dma(c->sp);
-    default:
-        if (op >= 0x70 && op <= 0x77 && op != 0x76)
-            return hits_dma(hl);
-        return (op & 0xC7) == 0xC7 && pushes_on_dma(c->sp);
-    }
-}
-
 static void dma_started(void) { G.dma_until = rlgbd_now(G.h) + DMA_DOTS; }
 
 /** @brief Loads the registers of c into the library's CPU, at the pc it has. */
@@ -776,21 +684,6 @@ static int run_control(rl_ctx *c)
     G.open = false;
     pull(c);
     return 0;
-}
-
-/** @brief Runs the open instruction on the library's CPU with the registers of c. */
-static void run_native(rl_ctx *c)
-{
-    bool dma = may_start_dma(c, G.ipc, G.op);
-    push_regs(c);
-    if (G.op == 0xCB && G.fetched)
-        rlgbd_exec_native_cb(G.h, G.imm[0]);
-    else
-        rlgbd_exec_native(G.h, G.op);
-    G.open = false;
-    pull(c);
-    if (dma)
-        dma_started();
 }
 
 static int redirect(rl_ctx *c, uint16_t pc, int why)
@@ -831,7 +724,7 @@ static int32_t idu_value(const rl_ctx *c, uint8_t op)
     return -1;
 }
 
-static int native_reason(const rl_ctx *c, uint16_t pc, uint8_t op)
+static int boundary_miss(const rl_ctx *c, uint16_t pc, uint8_t op)
 {
     (void)c;
     if (pc < WINDOW_END && g_len[op] > 1 && rlgbd_now(G.h) < G.dma_until)
@@ -852,12 +745,9 @@ static int native_reason(const rl_ctx *c, uint16_t pc, uint8_t op)
 static int call_guest(rl_ctx *c, uint8_t *mem, uint16_t pc, uint16_t ret);
 
 /**
- * @brief Runs boundary steps until the instruction at pc is open. RL_OK:
- * open, the lifted body may run (lifted false: open for the interpreter,
- * unchecked). MOVED: the instruction ran on the library's CPU and the guest
- * is at c->pc with nothing open. Else RL_PENDING.
+ * @brief Runs boundary steps until the instruction at pc is open or a stop is pending.
  */
-static int boundary(rl_ctx *c, uint8_t *mem, uint16_t pc, bool lifted)
+static int boundary(rl_ctx *c, uint8_t *mem, uint16_t pc)
 {
     for (;;) {
         if (G.poll) {
@@ -877,52 +767,45 @@ static int boundary(rl_ctx *c, uint8_t *mem, uint16_t pc, bool lifted)
             G.fetched = 0;
             G.off = 4;
             c->time.budget = 0;
-            if (lifted) {
-                int why = native_reason(c, pc, (uint8_t)op);
-                bool bug = lpc != (uint16_t)(pc + 1);
-                rl_fn form = NULL;
-                if ((why == RL_GBX_DMA || why == RL_GBX_FETCH) && !bug) {
-                    form = live_at(pc, G.op);
-                    if (form)
-                        why = -1;
-                } else if (why == RL_GBX_FETCH && bug) {
-                    form = live_at(pc, 0x100u | G.op);
-                    if (form)
-                        why = -1;
-                } else if (why < 0 && bug) {
-                    form = halt_bug_at(pc);
-                    if (!form)
-                        why = RL_GBX_HALT_BUG;
+            int why = boundary_miss(c, pc, (uint8_t)op);
+            bool bug = lpc != (uint16_t)(pc + 1);
+            rl_fn form = NULL;
+            if ((why == RL_GBX_DMA || why == RL_GBX_FETCH) && !bug) {
+                form = live_at(pc, G.op);
+                if (form)
+                    why = -1;
+            } else if (why == RL_GBX_FETCH && bug) {
+                form = live_at(pc, 0x100u | G.op);
+                if (form)
+                    why = -1;
+            } else if (why < 0 && bug) {
+                form = halt_bug_at(pc);
+                if (!form)
+                    why = RL_GBX_HALT_BUG;
+            }
+            if (why >= 0) {
+                G.st.boundary_events[why]++;
+                return gbx_missed(c, pc, (uint8_t)op, why);
+            }
+            if (G.dmg && (pc < WINDOW_END || form)) {
+                int32_t pre = idu_value(c, (uint8_t)op);
+                if (pre >= 0) {
+                    if ((pre & 0xFF00) == 0xFE00)
+                        G.st.boundary_events[RL_GBX_OAM_BUG]++;
+                    rlgbd_idu(G.h, (uint16_t)pre);
                 }
-                if (why >= 0) {
-                    G.st.native[why]++;
-#ifdef RL_GB_LIFTED_ONLY
-                    return gbx_missed(c, pc, (uint8_t)op, why);
-#else
-                    run_native(c);
-                    return MOVED;
-#endif
+            }
+            if (form) {
+                G.form = form;
+                G.form_pc = pc;
+                if (bug) {
+                    G.fpc = pc;
+                    G.form_pc = (uint16_t)(pc - 1);
+                    G.st.forms++;
+                } else {
+                    G.st.live++;
                 }
-                if (G.dmg && (pc < WINDOW_END || form)) {
-                    int32_t pre = idu_value(c, (uint8_t)op);
-                    if (pre >= 0) {
-                        if ((pre & 0xFF00) == 0xFE00)
-                            G.st.native[RL_GBX_OAM_BUG]++;
-                        rlgbd_idu(G.h, (uint16_t)pre);
-                    }
-                }
-                if (form) {
-                    G.form = form;
-                    G.form_pc = pc;
-                    if (bug) {
-                        G.fpc = pc;
-                        G.form_pc = (uint16_t)(pc - 1);
-                        G.st.forms++;
-                    } else {
-                        G.st.live++;
-                    }
-                    return redirect(c, pc, RL_GBX_FORM);
-                }
+                return redirect(c, pc, RL_GBX_FORM);
             }
             return RL_OK;
         }
@@ -958,9 +841,7 @@ static int call_guest(rl_ctx *c, uint8_t *mem, uint16_t pc, uint16_t ret)
 {
     if (enter_frame(ret, mapped_at(ret)) != 0)
         return redirect(c, pc, RL_GBX_DEPTH);
-    int b = boundary(c, mem, pc, true);
-    if (b == MOVED)
-        return redirect(c, c->pc, RL_GBX_NATIVE);
+    int b = boundary(c, mem, pc);
     if (b != RL_OK)
         return b;
     uint8_t was = G.cause;
@@ -984,8 +865,7 @@ static int returned(rl_ctx *c, uint8_t *mem, uint16_t pc)
     } else {
         return redirect(c, pc, RL_GBX_RET);
     }
-    int b = boundary(c, mem, pc, true);
-    return b == MOVED ? redirect(c, c->pc, RL_GBX_NATIVE) : b;
+    return boundary(c, mem, pc);
 }
 
 uint8_t rl_gb_operand(rl_ctx *c, uint32_t i)
@@ -1072,11 +952,10 @@ int rl_gb_sync(rl_ctx *c, uint8_t *mem, uint64_t next, uint32_t info)
     uint32_t bank = RL_GB_SYNC_BANK(info);
     if ((info & RL_GB_SYNC_CHECK) && pc >= WINDOW && pc < WINDOW_END && rlgbd_rom_bank(G.h) != bank - 1)
         return redirect(c, pc, RL_GBX_BANK);
-    int b = boundary(c, mem, pc, true);
-    return b == MOVED ? redirect(c, c->pc, RL_GBX_NATIVE) : b;
+    return boundary(c, mem, pc);
 }
 
-/** @brief Lifted RAM code: the function for the open instruction at c->pc, else the interpreter. */
+/** @brief Lifted RAM code: the function for the open instruction at c->pc, else report the miss. */
 static uint64_t ram_fn(rl_ctx *c, uint8_t *mem)
 {
     rl_fn f = ram_enter(c, (uint16_t)c->pc);
@@ -1100,9 +979,7 @@ static uint64_t sled_fn(rl_ctx *c, uint8_t *mem)
         G.st.lifted++;
         G.st.sled++;
         pc++;
-        int b = boundary(c, mem, pc, true);
-        if (b == MOVED)
-            return redirect(c, c->pc, RL_GBX_NATIVE);
+        int b = boundary(c, mem, pc);
         if (b != RL_OK)
             return b;
         rl_fn f = lifted_at(pc);
@@ -1116,198 +993,18 @@ static uint64_t sled_fn(rl_ctx *c, uint8_t *mem)
 int rl_gb_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
 {
     uint16_t next = (uint16_t)code;
-    if (run_control(c) != 0) {
-#ifdef RL_GB_LIFTED_ONLY
+    if (run_control(c) != 0)
         return gbx_missed(c, G.ipc, G.op, RL_GBX_MISS_CONTROL);
-#else
-        run_native(c);
-#endif
-    }
     G.st.traps++;
     if (c->pc != next)
         return redirect(c, c->pc, RL_GBX_TRAP);
-    int b = boundary(c, mem, next, true);
-    return b == MOVED ? redirect(c, c->pc, RL_GBX_NATIVE) : b;
+    return boundary(c, mem, next);
 }
 
-#ifdef RL_GB_LIFTED_ONLY
-/** @brief Forgets the answers and takes the bytes of work RAM and high RAM as the machine starts. */
-static void rt_reset(void)
-{
-    memset(g_rt, 0, sizeof g_rt);
-    for (uint32_t a = 0xC000; a < 0x10000; a++)
-        g_boot[a - 0xC000] = G.h ? rlgbd_peek(G.h, (uint16_t)a) : 0;
-}
-
-static bool rom_holds(const uint8_t *b, size_t n)
-{
-    const uint8_t *p = G.rom, *end = G.rom + G.rom_len;
-    while (p && (size_t)(end - p) >= n) {
-        p = memchr(p, b[0], (size_t)(end - p) - n + 1);
-        if (!p)
-            return false;
-        if (memcmp(p, b, n) == 0)
-            return true;
-        p++;
-    }
-    return false;
-}
-
-/**
- * @brief Whether the instruction at the RAM address pc was written at run
- * time: the RT_BYTES bytes from it are not those the machine started with
- * (a wild jump into untouched memory), not a run of the cartridge's bytes
- * with at least RT_DISTINCT distinct values (a copy of a routine from the
- * ROM is, and missed code). Memory the program cleared or filled, which it
- * may run as a sled, counts as written. The answer for each distinct run is
- * kept.
- */
-static bool rt_written(uint16_t pc)
-{
-    for (uint32_t i = 0; i < G.range_count; i++)
-        if (pc >= G.ranges[i].start && pc < G.ranges[i].end)
-            return true;
-    uint8_t b[RT_BYTES];
-    uint64_t k = 0xCBF29CE484222325ull;
-    bool changed = false;
-    uint8_t seen[32] = {0}, distinct = 0;
-    for (uint32_t i = 0; i < RT_BYTES; i++) {
-        uint16_t a = (uint16_t)(pc + i);
-        b[i] = rlgbd_peek(G.h, a);
-        if (!(seen[b[i] >> 3] & (1u << (b[i] & 7)))) {
-            seen[b[i] >> 3] |= (uint8_t)(1u << (b[i] & 7));
-            distinct++;
-        }
-        changed = changed || (a >= 0xC000 && b[i] != g_boot[a - 0xC000]);
-        k = (k ^ b[i]) * 0x100000001B3ull;
-    }
-    rt_slot *s = &g_rt[(k ^ k >> 32) % RT_CACHE];
-    if (!s->known || s->key != k) {
-        s->key = k;
-        s->known = 1;
-        s->written = changed && !(distinct >= RT_DISTINCT && rom_holds(b, RT_BYTES));
-    }
-    return s->written;
-}
-#endif
-
-/**
- * @brief An open instruction with no lifted code: the interpreter. A release
- * build (RL_GB_LIFTED_ONLY) runs it only for code written at run time, at a
- * RAM address, and stops at the rest.
- */
 static uint64_t unlifted(rl_ctx *c, uint8_t *mem)
 {
-#ifdef RL_GB_LIFTED_ONLY
-    if (G.ipc < WINDOW_END || !rt_written(G.ipc))
-        return gbx_missed(c, G.ipc, G.op, G.ipc < WINDOW_END ? RL_GBX_MISS_ROM : RL_GBX_MISS_RAM);
-#endif
-    RL_MUSTTAIL return interp(c, mem);
-}
-
-static bool is_return(uint8_t op) { return op == 0xC9 || op == 0xD9 || op == 0xC0 || op == 0xC8 || op == 0xD0 || op == 0xD8; }
-
-static bool is_call(uint8_t op)
-{
-    return op == 0xCD || op == 0xC4 || op == 0xCC || op == 0xD4 || op == 0xDC || (op & 0xC7) == 0xC7;
-}
-
-static int region(uint16_t pc) { return pc < WINDOW_END ? RL_GBX_ROM : RL_GBX_RAM; }
-
-/**
- * @brief The interpreter: the open instruction at G.ipc and the ones after
- * it on the library's CPU until the frame returns (the stack pointer rises
- * above where it was at entry through a return) or reaches the entry of a
- * lifted function, which it calls when a call got there and goes on in
- * otherwise.
- */
-static uint64_t interp(rl_ctx *c, uint8_t *mem)
-{
-    uint16_t base = c->sp;
-    G.st.interp_entries[region(G.ipc)]++;
-    if (G.logging || G.learning)
-        log_entry(G.ipc);
-    uint64_t run = G.run_key;
-    G.cause = RL_GBX_SEEN_DISPATCH;
-    for (;;) {
-        uint16_t at = G.ipc, sp0 = c->sp;
-        uint8_t op = G.op;
-#ifdef RL_GB_LIFTED_ONLY
-        if (at < WINDOW_END || !rt_written(at))
-            return gbx_missed(c, at, op, at < WINDOW_END ? RL_GBX_MISS_ROM : RL_GBX_MISS_RAM);
-#endif
-        G.st.interp[region(at)]++;
-        if (G.logging)
-            log_insn(at, op);
-        if (G.learning && at >= WINDOW_END && (op != 0xCB || peek_is_bus((uint16_t)(at + 1)))) {
-            uint16_t key = op == 0xCB ? (uint16_t)(0x100u | rlgbd_peek(G.h, (uint16_t)(at + 1))) : op;
-            rl_gbx_seen *s = seen_slot(RL_GBX_SEEN_KEY(RL_GBX_SEEN_RAMOP, key, at));
-            if (s)
-                s->count++;
-        }
-        run_native(c);
-        uint16_t pc = c->pc;
-        uint16_t after = (uint16_t)(at + g_len[op]);
-        if (pc != after && (G.logging || G.learning) && !lifted_at(pc)) {
-            rl_gbx_seen *t = seen_slot(RL_GBX_SEEN_KEY(RL_GBX_SEEN_TARGET, bank_of(pc), pc));
-            if (t)
-                t->count++;
-        }
-        if (is_return(op) && c->sp > base)
-            return returned(c, mem, pc);
-        rl_fn f = lifted_at(pc);
-        if (f == ram_fn) {
-            int b = boundary(c, mem, pc, true);
-            if (b == MOVED)
-                return redirect(c, c->pc, RL_GBX_NATIVE);
-            if (b != RL_OK)
-                return b;
-            f = ram_enter(c, pc);
-            if (!f)
-                continue;
-            if (pc != after && is_call(op) && c->sp == (uint16_t)(sp0 - 2)) {
-                if (enter_frame(after, 0) != 0)
-                    return redirect(c, pc, RL_GBX_DEPTH);
-                c->pc = pc;
-            int r = f(c, mem);
-                if (r != RL_OK)
-                    return r;
-                if (G.logging || G.learning)
-                    G.run_key = run;
-                continue;
-            }
-            c->pc = pc;
-            return f(c, mem);
-        }
-        if (f && pc != after && is_call(op) && c->sp == (uint16_t)(sp0 - 2)) {
-            if (enter_frame(after, 0) != 0)
-                return redirect(c, pc, RL_GBX_DEPTH);
-            int b = boundary(c, mem, pc, true);
-            if (b == MOVED)
-                return redirect(c, c->pc, RL_GBX_NATIVE);
-            if (b != RL_OK)
-                return b;
-            c->pc = pc;
-            int r = f(c, mem);
-            if (r != RL_OK)
-                return r;
-            if (G.logging || G.learning)
-                G.run_key = run;
-            continue;
-        }
-        if (f) {
-            int b = boundary(c, mem, pc, true);
-            if (b == MOVED)
-                return redirect(c, c->pc, RL_GBX_NATIVE);
-            if (b != RL_OK)
-                return b;
-            c->pc = pc;
-            return f(c, mem);
-        }
-        int b = boundary(c, mem, pc, false);
-        if (b != RL_OK)
-            return b;
-    }
+    (void)mem;
+    return gbx_missed(c, G.ipc, G.op, G.ipc < WINDOW_END ? RL_GBX_MISS_ROM : RL_GBX_MISS_RAM);
 }
 
 #if defined(RL_DEBUG_STUB)
@@ -1374,11 +1071,7 @@ int rl_gbx_run(rl_ctx *c, uint8_t *mem, uint16_t pc)
         if (f) {
             c->pc = G.form_pc;
         } else if (need) {
-            r = boundary(c, mem, pc, true);
-            if (r == MOVED) {
-                pc = c->pc;
-                continue;
-            }
+            r = boundary(c, mem, pc);
         }
         if (r == RL_OK) {
             if (!f) {

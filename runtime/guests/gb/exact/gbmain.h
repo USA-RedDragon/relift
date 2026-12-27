@@ -23,8 +23,7 @@ typedef struct rl_gb_unit {
 
 /**
  * @brief A run of nop instructions [start, end) in a unit's bank, or at RAM
- * addresses, run as one loop (rl_gbx_add_sled); with the bank RL_GB_RT_RANGE,
- * a RAM range whose code a release build runs on the interpreter.
+ * addresses, run as one loop (rl_gbx_add_sled).
  */
 typedef struct rl_gb_sled {
     uint32_t bank;
@@ -99,16 +98,9 @@ typedef struct rl_gb_program {
  * --input SCRIPT (frame[@ly]:buttons,... as a case's input), --png FILE (the
  * last frame at exit), --png-dir DIR with --png-every N (every Nth frame),
  * --wav FILE (the sound as 16-bit stereo at RLGBD_AUDIO_RATE), --no-audio,
- * --save FILE, --no-save, --stats (counters on stderr), --interp-log FILE
- * (every instruction the interpreter ran and every entry into it, with
- * counts), --learn FILE, --no-learn (the ROM locations run without lifted
- * code are added to FILE at exit, for the next build), --check (lockstep
- * against the library's own CPU, stopping at the first difference), and the
- * runtime's --relift-set and --relift-settings. Built with
- * RL_GB_LIFTED_ONLY (a release build) the interpreter runs only code
- * written at run time, at RAM addresses; the first other instruction with
- * no lifted code writes the stop report and ends the run (exit 70), and
- * --check is refused.
+ * --save FILE, --no-save, --stats (counters on stderr), --learn FILE,
+ * --no-learn, and the runtime's --relift-set and --relift-settings. The first
+ * instruction without lifted code writes a stop report and exits with 70.
  */
 RL_RUNTIME_API int rl_gb_main(const rl_gb_program *p, int argc, char **argv);
 

@@ -2756,7 +2756,7 @@ stall where rustyboi places it.
   the ROM's.
 - Every lifted instruction is a dispatch entry (`Options::enter_anywhere`):
   the unit table lists each one with the piece that switches to it on
-  `c->pc` (`RL_FN_FRAGMENT`), so a redirect or the interpreter goes back to
+  `c->pc` (`RL_FN_FRAGMENT`), so a redirect goes back to
   lifted code at the next instruction it reaches. Window instructions that a
   function of another bank's unit held are lifted once more in their own
   bank's unit.
@@ -2766,20 +2766,13 @@ stall where rustyboi places it.
   immediate operands read as the instruction runs (`rl_gb_operand`, so code
   the program rewrites keeps working) and jump and call targets computed.
   Dispatch at a RAM address picks the function for the opcode the library
-  fetched (for `CB`, with the byte after it), and the interpreter runs any
-  other.
+  fetched (for `CB`, with the byte after it). If no form matches, the run
+  stops and reports the PC, memory region, opcode and reason.
 - The learned file (`learned.txt` in the import directory, `--learn FILE`,
-  `--no-learn`): at exit the program adds the ROM locations where the
-  interpreter was entered or jumped to (`BBB:AAAA`) and the RAM instructions
-  it ran (`ram AAAA KKK`). The next `relift build` takes the ROM locations
-  as analysis roots (`Origin::Seen`: code, because it ran) and lifts the RAM
-  instructions, so a second build runs them lifted.
-- Code with no lifted function runs on the library's CPU through the SM83
-  dispatch miss (`rl_sm83_set_miss`) until the frame returns or it reaches
-  lifted code. `--stats` counts its entries and instructions apart for ROM
-  and RAM; `--interp-log FILE` writes every instruction it ran and every
-  entry into it with the cause (a transfer from lifted code, an interrupt,
-  the start, a return of the outermost frame, an unwind).
+  `--no-learn`): on a miss the program records the ROM location (`BBB:AAAA`)
+  or RAM instruction key (`ram AAAA KKK`). A development build uses the ROM
+  locations as analysis roots and lifts the RAM keys. Release builds do not
+  read the learned file.
 - [open: block-level syncing through the scheduler, which needs the library
   to report the next cycle anything can change]
 

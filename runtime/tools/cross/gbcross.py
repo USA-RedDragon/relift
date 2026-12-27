@@ -340,7 +340,8 @@ def host_build(args, env):
 def rust_library(args, tool, env, manifest, name):
     """Builds the static library `name` of the crate at `manifest` for the target; returns its path."""
     target_dir = os.path.join(args.work, "rustlib", name)
-    cmd = ["cargo", "build", "--release", "--locked", "--quiet", "--manifest-path", manifest, "--target", tool.target["rust"]]
+    cmd = ["cargo", "build", "--release", "--locked", "--quiet", "--no-default-features",
+           "--manifest-path", manifest, "--target", tool.target["rust"]]
     e = dict(env, CARGO_TARGET_DIR=target_dir)
     cpu = "x86-64" if tool.target["arch"] == "x86_64" else "generic"
     sep = "\x1f"

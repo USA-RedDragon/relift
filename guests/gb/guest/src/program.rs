@@ -218,11 +218,6 @@ pub fn halt_bug_bytes(rom: &[u8], l: Loc) -> Option<[u8; 3]> {
 /// which the runtime reaches through its RAM table rather than dispatch.
 pub const RAM_UNIT: u32 = u32::MAX - 1;
 
-/// The bank of a [`Lifted::sleds`] entry that is a RAM range whose code the
-/// program fills from a ROM bank it chooses as it runs (`RamOps::unbound`):
-/// the release runtime runs it on the interpreter.
-pub const RT_RANGE: u32 = u32::MAX - 4;
-
 /// What earlier runs recorded in the learned file.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Learned {
@@ -857,31 +852,6 @@ pub fn lift_with_hooks(
     lift_halt_bug(rom, &groups, &fe, image_id, &mut lifted);
     lift_ram(ram, image_id, &mut lifted);
     lifted
-}
-
-/// The units of a ROM the analysis refused (a mapper it does not model):
-/// an empty fixed unit, so every instruction runs on the device library's
-/// CPU.
-#[must_use]
-pub fn lift_nothing(image_id: [u8; 32]) -> Lifted {
-    let opts = Options {
-        unit_name: "fixed".into(),
-        unit_symbol: "rl_unit_gb_fixed".into(),
-        io_map: device_map(),
-        regs_in_context: true,
-        image_id,
-        ..Options::default()
-    };
-    Lifted {
-        units: vec![Unit {
-            bank: FIXED,
-            symbol: opts.unit_symbol.clone(),
-            dir: "fixed".into(),
-            output: relift_emit::emit(&Gb::new(), &[], &[], &opts),
-            functions: 0,
-        }],
-        ..Lifted::default()
-    }
 }
 
 /// What the program file needs besides the units.

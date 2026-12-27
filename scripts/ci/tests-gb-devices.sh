@@ -9,5 +9,5 @@ if grep -Eq '^(relift-rtjit|cranelift-codegen) ' <<< "$linux_rtcode"; then
   exit 1
 fi
 
-cargo test --manifest-path guests/gb/devices/Cargo.toml --release --locked
+cargo test --manifest-path guests/gb/devices/Cargo.toml --release --locked --features interpreter
 cargo test --manifest-path cpus/rtcode/Cargo.toml --release --locked --no-default-features --features x86

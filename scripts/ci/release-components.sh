@@ -36,6 +36,17 @@ base=${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-USA-RedDragon
 mirror=(); if [ -n "${MIRROR_BASE:-}" ]; then mirror=(--mirror-base "$MIRROR_BASE"); fi
 manifest() { python3 -I "$root/scripts/ci/release_manifest.py" --tag "$tag" --dir "$out" --abi-header "$abi_header" --github-base "$base" "${mirror[@]}" "$@"; }
 
+check_gb_symbols() {
+  local nm=${LLVM_NM:-}
+  if [[ -z $nm ]]; then
+    local host
+    host=$(rustc -vV | python3 -c 'import sys; print(next(line.split()[1] for line in sys.stdin if line.startswith("host:")))')
+    nm=$(rustc --print sysroot)/lib/rustlib/$host/bin/llvm-nm
+    [[ -x $nm ]] || nm=llvm-nm
+  fi
+  python3 -I "$root/scripts/ci/check_gb_device_symbols.py" "$nm" "$1"
+}
+
 case $mode in
   cli)
     for host in linux-x64 linux-arm64 windows-x64 windows-arm64 macos-x64 macos-arm64; do
@@ -106,9 +117,10 @@ case $mode in
         esac
         case $triple in x86_64-*) cpu=x86-64 ;; aarch64-*) cpu=generic ;; esac
         CARGO_ENCODED_RUSTFLAGS=-Ctarget-cpu=$cpu CARGO_TARGET_DIR=$stage/build \
-          cargo build --release --locked --quiet --target "$triple" \
+          cargo build --release --locked --quiet --no-default-features --target "$triple" \
           --manifest-path "$root/guests/gb/devices/Cargo.toml"
         lib=librelift_gb_devices.a
+        check_gb_symbols "$stage/build/$triple/release/$lib"
         install -Dm644 "$stage/build/$triple/release/$lib" "$stage/runtime/lib/$triple/$lib"
         pack_runtime "$out/runtime-$guest-$t.tar.zst" -C "$stage" \
           "runtime/lib/$triple/$lib" runtime/lib/runtime-NOTICES
@@ -148,11 +160,12 @@ case $mode in
         done
         flags+="${flags:+$'\x1f'}-Ctarget-cpu=generic"
         CARGO_HOME=$cargo_home CARGO_ENCODED_RUSTFLAGS=$flags CARGO_TARGET_DIR=$target \
-          cargo build --release --locked --quiet --target wasm32-wasip1 \
+          cargo build --release --locked --quiet --no-default-features --target wasm32-wasip1 \
           --manifest-path "$root/guests/gb/devices/Cargo.toml"
         devices=$target/wasm32-wasip1/release/librelift_gb_devices.a
         host=$(rustc -vV | python3 -c 'import sys; print(next(line.split()[1] for line in sys.stdin if line.startswith("host:")))')
         strip=${LLVM_STRIP:-$(rustc --print sysroot)/lib/rustlib/$host/bin/llvm-strip}
+        check_gb_symbols "$devices"
         "$strip" --strip-debug "$devices"
         python3 -I "$root/scripts/ci/check_wasm_archive.py" "$devices"
         ;;

@@ -140,7 +140,5 @@ got=$(grep -o 'frame [0-9a-f]*' "$work/run.out" | tail -1)
 refc=$(grep -o 'steps [0-9]*' "$work/ref.out" "$work/ref.err" | tail -1 | sed 's/.*steps //')
 gotc=$(grep -o 'steps [0-9]*' "$work/run.out" "$work/run.err" | tail -1 | sed 's/.*steps //')
 [ -n "$refc" ] && [ "$refc" = "$gotc" ] || { echo "gdb-gb: steps differ: '$refc' and '$gotc'"; fail=1; }
-grep -q 'interpreter rom 0 entries 0 instructions, ram 0 entries 0 instructions' "$work/run.err" "$work/run.out" ||
-  { echo "gdb-gb: the run interpreted instructions"; fail=1; }
 [ $fail -eq 0 ] || { cat "$work/gdb.log" "$work/gdb2.log" "$work/gdb3.log" "$work/gdb4.log" "$work/run.err"; exit 1; }
 echo "gdb-gb: ok ($ref, $refc instructions)"

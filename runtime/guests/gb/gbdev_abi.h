@@ -75,12 +75,6 @@ int32_t rlgbd_control(rlgbd *h, uint8_t op);
  * holds until the next write that starts a DMA.
  */
 uint8_t rlgbd_dma_conflict(rlgbd *h, uint16_t addr);
-/** @brief Runs the opcode rlgbd_begin returned on the library's CPU interpreter; only in a library built with it. */
-uint32_t rlgbd_exec_native(rlgbd *h, uint8_t op);
-/** @brief Runs a CB-prefixed instruction rlgbd_begin returned whose second byte cb the caller already read with rlgbd_read; only in a library built with the interpreter. */
-uint32_t rlgbd_exec_native_cb(rlgbd *h, uint8_t cb);
-/** @brief One whole instruction on the library's CPU interpreter; only in a library built with it. */
-uint32_t rlgbd_step_native(rlgbd *h);
 void rlgbd_advance(rlgbd *h, uint64_t dots);
 uint64_t rlgbd_run_to(rlgbd *h, uint64_t when);
 uint64_t rlgbd_now(rlgbd *h);

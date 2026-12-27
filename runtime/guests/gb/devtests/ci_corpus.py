@@ -2,10 +2,8 @@
 """Runs the corpus cases of ci_cases.toml through relift: for each ROM,
 `relift import` and `relift build` in a project of its own, then the built
 program with `--case` (the case's pass protocol, graded by the device
-library's harness). The release build, which has no CPU interpreter and
-stops at the first instruction with no lifted code, must pass; then the
-`--dev` build runs each case again with `--check` (lockstep against the
-library's own CPU).
+library's harness). Both the release and development executables run
+only lifted guest code.
 
   python3 -I ci_corpus.py --relift BIN --roms DIR --work DIR [--jobs N]
 
@@ -109,41 +107,43 @@ def one_rom(args, index, rom, cases):
     proj = os.path.join(args.work, "projects", name)
     os.makedirs(proj, exist_ok=True)
     path = os.path.join(args.local, rom) if cases[0].get("local") else os.path.join(args.roms, rom)
-    rc, so, se = run([args.relift, "-q", "import", path], env, proj, BUILD_CPU_SECONDS)
+    import_rc, import_so, import_se = run([args.relift, "-q", "import", path], env, proj, BUILD_CPU_SECONDS)
     game = os.path.join(args.work, "cache", "projects", name, "build", "host", name)
-    verdicts = {}
+    results = []
     for dev in (False, True):
+        kind = "dev" if dev else "release"
         t0 = time.monotonic()
+        rc, so, se = import_rc, import_so, import_se
         if rc == 0:
             rc, so, se = run([args.relift, "-q", "build"] + (["--dev"] if dev else []), env, proj, BUILD_CPU_SECONDS)
+            if rc == 0:
+                rc, so, se = run([sys.executable, "-I", os.path.join(HERE, "../../../../scripts/ci/check_gb_device_symbols.py"),
+                                  os.environ.get("NM", "nm"), game], env)
         built = time.monotonic() - t0
         for case in cases:
+            cid = case["id"]
             if rc != 0:
-                verdicts[case["id"]] = ("build", (se or so).strip()[-300:], "")
-                continue
-            if case["id"] in verdicts and verdicts[case["id"]][0] != "pass":
+                results.append((cid, kind, "build", (se or so).strip()[-300:], ""))
                 continue
             sp = os.path.join(proj, "case.txt")
             with open(sp, "w") as f:
                 f.write(spec(case, args.roms))
             hw = case.get("hardware", case["mode"])
             t1 = time.monotonic()
-            crc, cso, cse = run([game, "--case", sp, "--model", hw, "--stats"] + (["--check"] if dev else []), env)
-            kind = "dev" if dev else "release"
-            print(f"{case['id']}: {kind} build {built:.0f}s run {time.monotonic() - t1:.0f}s", file=sys.stderr, flush=True)
+            crc, cso, cse = run([game, "--case", sp, "--model", hw, "--stats"], env)
+            print(f"{cid}: {kind} build {built:.0f}s run {time.monotonic() - t1:.0f}s", file=sys.stderr, flush=True)
             m = VERDICT.search(cso)
-            verdict = m.group(1) if m else ("diverged" if crc == 70 else "crash")
+            verdict = m.group(1) if m else "crash"
             detail = m.group(2) if m else (cse or cso).strip()[-300:]
             if crc == 70:
-                stop = re.search(r"^summary: (.*)$", cse, re.M)
-                verdict, detail = ("diverged" if dev else "stopped"), stop.group(1) if stop else cse.strip()[-300:]
-            if not dev and verdict != "pass":
-                detail = f"release build: {detail}"
+                stop = re.search(r"^(?:summary: |\[relift error stop\] missed code: )(.*)$", cse, re.M)
+                verdict, detail = "stopped", stop.group(1) if stop else cse.strip()[-300:]
+            elif crc != 0 and verdict == "pass":
+                verdict, detail = "error", f"the program printed pass but exited with {crc}: {detail}"
             s = STATS.search(cse)
-            verdicts[case["id"]] = (verdict, detail, s.group(1) if s else "")
-    out = [(case["id"],) + verdicts[case["id"]] for case in cases]
+            results.append((cid, kind, verdict, detail, s.group(1) if s else ""))
     shutil.rmtree(proj, ignore_errors=True)
-    return out
+    return results
 
 
 def dealt(roms, cost, parts):
@@ -204,15 +204,18 @@ def main():
         futs = [ex.submit(one_rom, args, i + 1, r, cs) for i, (r, cs) in enumerate(queue)]
         for fu in futs:
             results.extend(fu.result())
-    failed = 0
-    for cid, verdict, detail, stats in sorted(results):
+    failed = {"release": 0, "dev": 0}
+    totals = {"release": 0, "dev": 0}
+    for cid, kind, verdict, detail, stats in sorted(results):
+        totals[kind] += 1
         if verdict != "pass":
-            failed += 1
-        print(f"{verdict:9} {cid}  {detail[:160]}")
+            failed[kind] += 1
+            print(f"{verdict:9} {kind:7} {cid}  {detail[:200]}")
         if stats and verdict != "pass":
             print(f"          {stats}")
-    print(f"{len(results) - failed} of {len(results)} cases pass")
-    return 1 if failed else 0
+    for kind in totals:
+        print(f"{kind}: {totals[kind] - failed[kind]} of {totals[kind]} cases pass")
+    return 1 if any(failed.values()) else 0
 
 
 if __name__ == "__main__":

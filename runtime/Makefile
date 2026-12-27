@@ -1065,7 +1065,7 @@ SCHED_BENCH := $(BUILD)/sched_bench$(EXE)
 PORTABLE := $(CRASH_TEST) $(FIBER_TESTS) $(SCHED_BENCH)
 
 # The Game Boy devices come from a Rust static library (guests/gb/devices):
-#   cargo build --release --manifest-path guests/gb/devices/Cargo.toml
+#   cargo build --release --features interpreter --manifest-path guests/gb/devices/Cargo.toml
 #   make GBDEV_LIB=<target dir>/release/librelift_gb_devices.a gbdev-lockstep GBDEV_ROMS="a.gb b.gbc"
 GBDEV_LIB ?=
 GBDEV_ROMS ?=

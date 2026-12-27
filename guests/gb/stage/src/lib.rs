@@ -229,9 +229,7 @@ fn device_library_name(msvc: bool) -> &'static str {
 }
 
 /// Runtime components carry the device library for each supported target.
-/// Source checkouts build it with Cargo into the cache. It holds rustyboi's
-/// CPU interpreter: a development program runs unlifted code on it, and a
-/// release program runs code written at run time (the runtime decides).
+/// Source checkouts build the device-only library with Cargo into the cache.
 fn device_library(
     cache: &Path,
     host_target: &str,
@@ -267,6 +265,7 @@ fn device_library(
         "--release",
         "--locked",
         "--quiet",
+        "--no-default-features",
         "--manifest-path",
     ])
     .arg(&manifest)
@@ -305,6 +304,18 @@ fn wasi_save_marker(original: [u8; 32]) -> String {
     format!(
         "\n__attribute__((export_name(\"relift_save_v1_gb_{hex}\"))) void rl_gb_save_id(void) {{}}\n"
     )
+}
+
+fn analysis_error(rom: &[u8], error: &relift_gb_analyze::AnalyzeError) -> String {
+    let mapper = rom.get(0x147).map_or_else(
+        || "no mapper byte".to_string(),
+        |&code| {
+            let name = relift_gb_formats::Mapper::from_code(code)
+                .map_or("unknown mapper", |mapper| mapper.kind.name());
+            format!("{name}, type 0x{code:02X}")
+        },
+    );
+    format!("could not analyze Game Boy cartridge ({mapper}): {error}")
 }
 
 /// `relift build` of the Game Boy project in the working directory, with
@@ -364,36 +375,23 @@ pub fn build(
             .unwrap_or_default()
     };
     let seen = &learned.rom;
-    let report = match discover(ui, row, "analyze", "in ROM", |_| {
+    let report = discover(ui, row, "analyze", "in ROM", |_| {
         relift_gb_analyze::analyze_with(&rom, seen)
-    }) {
-        Ok(r) => {
-            ui.done(
-                row,
-                Line::new().text(format!(
-                    "{}, {} unresolved{}",
-                    noun(r.functions.len() as u64, "function"),
-                    r.unresolved.len(),
-                    if seen.is_empty() {
-                        String::new()
-                    } else {
-                        format!(", {} seen at run time", seen.len())
-                    }
-                )),
-            );
-            Some(r)
-        }
-        Err(e) => {
-            ui.done(
-                row,
-                Line::new().paint(
-                    Paint::Yellow,
-                    format!("{e}; every instruction runs on the device library's CPU"),
-                ),
-            );
-            None
-        }
-    };
+    })
+    .map_err(|e| analysis_error(&rom, &e))?;
+    ui.done(
+        row,
+        Line::new().text(format!(
+            "{}, {} unresolved{}",
+            noun(report.functions.len() as u64, "function"),
+            report.unresolved.len(),
+            if seen.is_empty() {
+                String::new()
+            } else {
+                format!(", {} seen at run time", seen.len())
+            }
+        )),
+    );
     ui.begin(row, "lift");
     let image_id = relift_stage::sha256(&rom);
     let mods = tk.hook_mods(HookCpu::Sm83, &["rom"])?;
@@ -408,49 +406,38 @@ pub fn build(
             (u64::from(unit) == off / 0x4000).then_some(0x4000 + off % 0x4000)
         })
     };
-    let lifted = match &report {
-        Some(r) => {
-            let keys = relift_gb::program::every_unit(&rom);
-            let ram: Vec<(u16, u16)> = learned
-                .ram
-                .iter()
-                .copied()
-                .chain(r.ram_ops.ops.iter().map(|o| (o.addr, o.key)))
-                .collect::<std::collections::BTreeSet<_>>()
-                .into_iter()
-                .collect();
-            let ram = relift_gb::program::complete_ram_slots(&ram, relift_gb_analyze::MAX_KEYS);
-            let mut l = relift_gb::program::lift_with_hooks(
-                &rom,
-                r,
-                &ram,
-                image_id,
-                &keys,
-                (!mods.is_empty()).then_some(&hook_src as relift_gb::program::Hooks<'_>),
-            );
-            let live: Vec<_> = r
-                .ram_ops
-                .live
-                .iter()
-                .map(|&(bank, addr, k)| (relift_gb_analyze::Loc { bank, addr }, k))
-                .collect();
-            relift_gb::program::lift_live(&live, image_id, &mut l);
-            l.sleds.extend(
-                r.ram_ops
-                    .sleds
-                    .iter()
-                    .map(|&(s, e)| (relift_gb::program::RAM_UNIT, s, e)),
-            );
-            l.sleds.extend(
-                r.ram_ops
-                    .unbound
-                    .iter()
-                    .map(|&(s, e)| (relift_gb::program::RT_RANGE, s, e)),
-            );
-            l
-        }
-        None => relift_gb::program::lift_nothing(image_id),
-    };
+    let keys = relift_gb::program::every_unit(&rom);
+    let ram: Vec<(u16, u16)> = learned
+        .ram
+        .iter()
+        .copied()
+        .chain(report.ram_ops.ops.iter().map(|o| (o.addr, o.key)))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let ram = relift_gb::program::complete_ram_slots(&ram, relift_gb_analyze::MAX_KEYS);
+    let mut lifted = relift_gb::program::lift_with_hooks(
+        &rom,
+        &report,
+        &ram,
+        image_id,
+        &keys,
+        (!mods.is_empty()).then_some(&hook_src as relift_gb::program::Hooks<'_>),
+    );
+    let live: Vec<_> = report
+        .ram_ops
+        .live
+        .iter()
+        .map(|&(bank, addr, k)| (relift_gb_analyze::Loc { bank, addr }, k))
+        .collect();
+    relift_gb::program::lift_live(&live, image_id, &mut lifted);
+    lifted.sleds.extend(
+        report
+            .ram_ops
+            .sleds
+            .iter()
+            .map(|&(s, e)| (relift_gb::program::RAM_UNIT, s, e)),
+    );
     mods.check_placed()?;
     let mut files = Vec::new();
     let mut unlifted_list = String::new();
@@ -571,7 +558,6 @@ pub fn build(
             "-D_GNU_SOURCE",
             "-I.",
         ]);
-        cc.args(lifted_only(release));
         for inc in WASI_INCLUDE {
             cc.arg("-I").arg(runtime.join(inc));
         }
@@ -799,7 +785,6 @@ pub const GB_LAYERS: Layers = Layers {
     lifted_extra_flags: &["-mllvm", "-enable-machine-outliner=always"],
     omit_release_line_tables: true,
     cache: "gb-runtime",
-    rt_defines: lifted_only,
     libraries: Some(devices),
     ..Layers::BASE
 };
@@ -808,15 +793,6 @@ const GB_WINDOWS_LAYERS: Layers = Layers {
     lifted_extra_flags: &[],
     ..GB_LAYERS
 };
-
-/// A release program's runtime runs lifted code, and the interpreter only
-/// for code written at run time.
-fn lifted_only(release: bool) -> Vec<String> {
-    release
-        .then(|| "-DRL_GB_LIFTED_ONLY".to_string())
-        .into_iter()
-        .collect()
-}
 
 fn devices(ctx: &LibraryCtx<'_>) -> Result<Vec<PathBuf>, BoxError> {
     Ok(vec![device_library(
@@ -890,6 +866,18 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn analysis_error_names_the_mapper_and_the_bad_header_field() {
+        let mut rom = [0; 0x150];
+        rom[0x147] = 1;
+        rom[0x148] = 0xff;
+        let error = relift_gb_analyze::analyze(&rom).expect_err("invalid size code");
+        assert_eq!(
+            analysis_error(&rom, &error),
+            "could not analyze Game Boy cartridge (mbc1, type 0x01): unsupported: ROM size code $FF"
+        );
     }
 
     #[test]

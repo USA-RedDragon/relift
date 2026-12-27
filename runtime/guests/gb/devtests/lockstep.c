@@ -23,6 +23,9 @@
 #include <string.h>
 #include <time.h>
 
+uint32_t rlgbd_exec_native(rlgbd *h, uint8_t op);
+uint32_t rlgbd_step_native(rlgbd *h);
+
 #define ZF 0x80
 #define NF 0x40
 #define HF 0x20
