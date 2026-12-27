@@ -130,13 +130,13 @@ impl State {
 /// reads another lane or has side effects. Helpers cannot influence active
 /// lanes; only the terminal MRT0 VM publishes a result. The runtime checks
 /// single-sample late-Z state with depth, stencil and kill disabled.
-fn projected(program: &[Inst], users: u32) -> Result<u32, String> {
+fn projected(program: &[Inst], users: u32, colour: u32) -> Result<u32, String> {
     let [first, body @ .., exp, end] = program else {
         return Err("PS unknown helper/entry mask".into());
     };
     if users > 32
         || first.raw[0] != 0xbefc0300 | users
-        || exp.raw[0] != 0xf800180f
+        || exp.raw[0] != if colour == 4 { 0xf8001c0f } else { 0xf800180f }
         || end.name() != "S_ENDPGM"
     {
         return Err("PS projected entry or terminal MRT0 VM".into());
@@ -150,7 +150,44 @@ fn projected(program: &[Inst], users: u32) -> Result<u32, String> {
     };
     let mut flags = 32768 | 256;
     let mut flow = Vec::new();
-    for i in body {
+    let mut body = body.iter();
+    while let Some(i) = body.next() {
+        if i.name() == "IMAGE_SAMPLE" {
+            let a = i.raw[1] & 255;
+            let d = (i.raw[1] >> 8 & 255) as usize;
+            if colour != 4
+                || users != 12
+                || flags & 2 != 0
+                || i.raw[0] != 0xf0800108
+                || i.raw[1] >> 16 != 0x40
+                || a == 255
+                || d < 2
+                || state.require(a)? != Value::Center(0)
+                || state.require(a + 1)? != Value::Center(1)
+                || body.next().is_none_or(|w| w.raw[0] != 0xbf8c3f70)
+            {
+                return Err(
+                    "PS projected sample needs direct center XY, single texture and VM wait".into(),
+                );
+            }
+            flags |= 2 | 16;
+            state.values[d] = Value::Ready;
+            continue;
+        }
+        if colour == 4
+            && i.name() == "V_CVT_PKRTZ_F16_F32"
+            && i.encoding().name == "ENC_VOP2"
+            && i.raw[0] & 256 != 0
+        {
+            state.require(i.raw[0] & 255)?;
+            state.require(i.raw[0] >> 9 & 255)?;
+            let dst = (i.raw[0] >> 17 & 255) as usize;
+            if dst < 2 {
+                return Err("PS pack overwrites center I/J".into());
+            }
+            state.values[dst] = Value::Packed;
+            continue;
+        }
         if matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P2_F32") {
             flags |= state.interpolate(i)?;
             continue;
@@ -180,8 +217,11 @@ fn projected(program: &[Inst], users: u32) -> Result<u32, String> {
         flow.push(*i);
     }
     flow.push(*end);
-    for reg in exp.raw[1].to_le_bytes() {
-        state.require(u32::from(reg))?;
+    let count = if colour == 4 { 2 } else { 4 };
+    for &reg in &exp.raw[1].to_le_bytes()[..count] {
+        if state.require(u32::from(reg))? != Value::Packed && colour == 4 {
+            return Err("PS projected FP16 requires packed pairs".into());
+        }
     }
     if ![false, true]
         .iter()
@@ -217,11 +257,11 @@ pub(super) fn fallback(
         return Ok(256 | 2048 | if clamp { 8192 } else { 0 });
     }
     if !program.iter().any(|i| i.name().starts_with("S_CBRANCH_")) {
-        if (colour, inputs, mode) == (9, 2, 0xc0000)
+        if matches!((colour, inputs, mode), (4 | 9, 2, 0xc0000))
             && program.iter().any(|i| i.name() == "V_CNDMASK_B32")
             && program.iter().any(|i| i.name() == "V_INTERP_P2_F32")
         {
-            return projected(program, users);
+            return projected(program, users, colour);
         }
         return Err(reason);
     }

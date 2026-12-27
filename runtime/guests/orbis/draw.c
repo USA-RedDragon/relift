@@ -1550,8 +1550,10 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (ngg && rl_orbis_pm4_reg(p, 0xA2A5))
         rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
     uint32_t req = pair->pixel ? pair->pixel->requirements : 0;
-    if ((req & ~RL_ORBIS_PS_PARAM0_ZW) == (RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_PERSP_PARAM0))
-        req &= ~RL_ORBIS_PS_PROJECTED;
+    bool projected_sample = (req & (RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_TEXTURE)) ==
+                            (RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_TEXTURE);
+    if (req & RL_ORBIS_PS_PROJECTED)
+        req &= ~(RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER);
     bool discard = (req & RL_ORBIS_PS_DISCARD) != 0;
     if (req == (RL_ORBIS_PS_QUAD_PERMUTE | RL_ORBIS_PS_PERSP_PARAM0))
         req = RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_PERSP_PARAM0;
@@ -1585,9 +1587,9 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     bool volume = req == (point | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_3D);
     if ((req & RL_ORBIS_PS_3D) && !volume)
         rl_orbis_pm4_fail(p, k, "unsupported RL_ORBIS_PS_3D combination");
-    bool combined = joined || volume || req == (point | RL_ORBIS_PS_COMBINED_SAMPLER);
+    bool combined = joined || projected_sample || volume || req == (point | RL_ORBIS_PS_COMBINED_SAMPLER);
     bool sampled = req == point || combined;
-    unsigned inputs = discard ? 0x2002u : joined ? 2u : 0x302u;
+    unsigned inputs = discard ? 0x2002u : (joined || projected_sample) ? 2u : 0x302u;
     if (sampled && ((!indirect && pair->pixel->user_sgprs < 12) || pair->pixel->ps_input_addr != inputs ||
                     pair->pixel->color_format != 4))
         rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
@@ -1641,6 +1643,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (pair->pixel) {
         for (unsigned i = 0; i < pair->pixel->user_sgprs; i++)
             abi[1][i] = rl_orbis_pm4_reg(p, 0x2C0C + i);
+        if (projected_sample && ((abi[1][3] & 0xFF000u) || (abi[1][5] & 0xF0u)))
+            return rl_orbis_pm4_fail(p, k, "PS projected sample requires one level");
         if (indirect && !p->error[0])
             indirect_sample(program, p, k, d, pair->pixel, abi[1], &texture);
         else if (!indirect && sampled && pair->pixel->user_sgprs >= 12)

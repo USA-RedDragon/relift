@@ -964,3 +964,27 @@ fn indirect_guard_rejects_unproved_loads() {
         assert_eq!(guarded(&bad).unwrap_err(), stop, "{index}");
     }
 }
+#[test]
+fn new_pixel_direct_sample_compare_select() {
+    let p = [
+        0xbefc030c, 0xc8080000, 0xc80c0100, 0xc8090001, 0xc80d0101, 0xf0800108, 0x00400402,
+        0xbf8c3f70, 0x7e0a02f2, 0x7e0c0280, 0x7d840880, 0x020e0b06, 0x5e100d07, 0x5e120b06,
+        0xf8001c0f, 0x00000908, 0xbf810000,
+    ];
+    let c = catalog(&p, 4, 2, 2, 12).unwrap();
+    assert_eq!(
+        c.entries.first_key_value().unwrap().0.requirements,
+        32768 | 256 | 18
+    );
+    for (k, bad) in [
+        (6, 0x00410402),
+        (7, 0xbf800000),
+        (10, 0xbf800000),
+        (14, 0xf8000c0f),
+        (15, 0x00000708),
+    ] {
+        let mut b = p;
+        b[k] = bad;
+        assert!(catalog(&b, 4, 2, 2, 12).is_err());
+    }
+}

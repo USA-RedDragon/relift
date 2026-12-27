@@ -302,11 +302,16 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
         if (stage == 2)
             gs &= ~RL_ORBIS_GS_EXTRA_PARAMS;
         bool param = (gs & RL_ORBIS_GS_PARAM0) != 0;
-        if ((ps & ~RL_ORBIS_PS_PARAM0_ZW) == (RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_PERSP_PARAM0)) {
-            if (pair->pixel->color_format != 9 || pair->pixel->rsrc1_mode != 0xC0000)
+        uint32_t projected = RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_PERSP_PARAM0;
+        uint32_t texture = RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER;
+        uint32_t signature = ps & ~RL_ORBIS_PS_PARAM0_ZW;
+        if (signature == projected || signature == (projected | texture)) {
+            unsigned format = pair->pixel->color_format;
+            if (pair->pixel->rsrc1_mode != 0xC0000 || (format != 9 && format != 4) ||
+                (signature != projected && (format != 4 || pair->pixel->user_sgprs != 12)))
                 issue(pair, "projected pixel requirements");
             single_sample_state(p, pair, false);
-            ps &= ~RL_ORBIS_PS_PROJECTED;
+            ps &= ~(RL_ORBIS_PS_PROJECTED | texture);
         }
         if (ps == (RL_ORBIS_PS_QUAD_PERMUTE | RL_ORBIS_PS_PERSP_PARAM0)) {
             single_sample_state(p, pair, false);

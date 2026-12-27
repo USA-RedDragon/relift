@@ -1344,6 +1344,15 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 if (slice && (rl_ld32(mem, DATA + 0x4000 + off) || rl_ld32(mem, DATA + 0x6000 + off)))
                     done = false;
                 unsigned kind = rl_ld32(mem, DATA + 0x4C);
+                if (kind == 35) {
+                    unsigned u = (2 * x + 1) * 8 / 32;
+                    uint32_t want = x < 16 ? (u ? 0xFF000000 : 0xFF0000FF) : 0;
+                    if (value != want && done) {
+                        fprintf(stderr, "projected sample %u,%u: %08x != %08x\n", x, y, value, want);
+                        done = false;
+                    }
+                    continue;
+                }
                 if (kind == 31) {
                     uint32_t expected = x < rl_ld32(mem, DATA + 0x6C) ? rl_ld32(mem, DATA + 0x68) : 0x55555555;
                     if (value != expected)
@@ -3900,6 +3909,7 @@ enum graphics_feature {
     GFX_VERTEX_IMAGE,
     GFX_FLAT_RAW,
     GFX_PERSPECTIVE,
+    GFX_PROJECTED_SAMPLE,
     GFX_QUADS,
     GFX_EXPORTS,
     GFX_GUARDED,
@@ -4564,6 +4574,41 @@ static void submit_graphics(enum graphics_feature feature)
     center[1].spv_bytes = sizeof PerspPixel;
     center[1].requirements = RL_ORBIS_PS_PERSP_PARAM0;
     bool walk = feature == GFX_WALK_CLEAR || feature == GFX_WALK_SET;
+    if (feature == GFX_PROJECTED_SAMPLE) {
+#include "projected_sample.inc"
+        center[1] = ProjectedSample[0];
+        p.graphics = center;
+        draw[36 + 45] = 0;
+        memcpy(g_data + (SHADER - DATA) + 0x200, SampleCode, sizeof SampleCode);
+        uint32_t state[] = {
+            0xC0016900, 0x1B6, 1, 0xC0016900, 0x1C5, 4,
+            0xC00E7600, 0x0A, 0xC0000, 24, (DATA + 0xD00) >> 8, (3u << 30) | (56 << 20),
+            0x80000001, 0x90000FAC, 63, 0, 0, 0, (1 << 27) | 18, 0, 0, 0,
+        };
+        uint32_t length = flat_count + sizeof state / 4;
+        memcpy(regs, state, sizeof state);
+        const unsigned controls[] = { 0x292, 0x293, 0x2F8, 0x201, 0x200, 0x2DC, 0x019, 0x212,
+                                      0x1C4, 0x000, 0x203, 0x1B8, 0x31D, 0x263 };
+        for (unsigned j = 0; j < sizeof controls / sizeof *controls; j++) {
+            uint32_t packet[] = { controls[j] == 0x263 ? 0xC0017900 : 0xC0016900, controls[j], 0 };
+            memcpy(g_data + (WORDS - DATA) + (length - 11) * 4, packet, sizeof packet);
+            length += 3;
+        }
+        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+        memcpy(g_data + (WORDS - DATA) + (length - 11) * 4, commands + prefix, 44);
+        memset(g_data + 0xD00, 0, 4);
+        memset(g_data + 0xD04, 255, 28);
+        g_data[0x4C] = 35;
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "%s", out);
+        CHECK(rc == 33 || (rc > 0 && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric")));
+        fprintf(stderr, "projected sample: %s\n", rc == 33 ? "256 pixels and padding matched" : "device refusal");
+        state[13] |= 1u << 16;
+        memcpy(regs, state, sizeof state);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PS projected sample requires one level"));
+        return;
+    }
     if (feature == GFX_PERSPECTIVE || feature == GFX_QUADS || feature == GFX_GUARDED || walk) {
         p.graphics = center;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_PS_INPUT_CNTL_0"));
@@ -5581,6 +5626,11 @@ TEST(orbis_gfx10_submit_graphics_ngg)
 TEST(orbis_gfx10_submit_graphics_vertex_image)
 {
     submit_graphics(GFX_VERTEX_IMAGE);
+}
+
+TEST(orbis_gfx10_submit_graphics_projected_sample)
+{
+    submit_graphics(GFX_PROJECTED_SAMPLE);
 }
 
 TEST(orbis_gfx10_submit_graphics_vertex_waves)
