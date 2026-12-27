@@ -430,13 +430,11 @@ fn a_synthetic_3dsx_lists_and_reads_its_romfs_writes_the_sd_card_and_sees_start_
     let expected = format!("2SUBHELLO\n{}start\ntouch\n", String::from_utf8_lossy(TEXT));
     assert_eq!(stdout, expected, "{err}");
     let written = find(&save, "out.txt").expect("the SD card file is on the host");
-    assert!(
-        written
-            .parent()
-            .is_some_and(|p| p.to_string_lossy().ends_with("-sdmc")),
-        "{}",
-        written.display()
-    );
+    let place = written.strip_prefix(&save).expect("inside the save dir");
+    let parts: Vec<_> = place.iter().map(|p| p.to_string_lossy()).collect();
+    assert_eq!(parts.len(), 3, "{}", written.display());
+    assert!(parts[0].starts_with("3ds-"), "{}", written.display());
+    assert_eq!(parts[1], "sdmc", "{}", written.display());
     assert_eq!(std::fs::read(&written).expect("it reads"), TEXT);
     let left = std::fs::read_dir(&reports).map_or(0, Iterator::count);
     assert_eq!(left, 0, "{err}");
