@@ -424,6 +424,7 @@ void rl_n64_pak_disconnect(rl_n64 *m, unsigned port)
     m->pif.pak[port].address_error = false;
     m->pif.pak[port].transfer_power = false;
     m->pif.pak[port].transfer_cart = false;
+    m->pif.pak[port].transfer_reset_state = 0;
 }
 
 void rl_n64_pak_refresh(rl_n64 *m)
@@ -469,7 +470,7 @@ bool rl_n64_pak_address(rl_n64 *m, unsigned port, uint16_t encoded)
     return !p->address_error;
 }
 
-static void transfer_read(const n64_pak *p, unsigned address, uint8_t *data, unsigned n)
+static void transfer_read(n64_pak *p, unsigned address, uint8_t *data, unsigned n)
 {
     if (!p->transfer_power || address < 0x8000u)
         return;
@@ -477,9 +478,15 @@ static void transfer_read(const n64_pak *p, unsigned address, uint8_t *data, uns
         memset(data, 0x84, n);
     else if (address < 0xB000u)
         memset(data, p->transfer_bank, n);
-    else if (address < 0xC000u)
-        memset(data, 0x80u | (p->transfer ? 0u : 0x40u) | p->transfer_cart, n);
-    else if (p->transfer_cart) {
+    else if (address < 0xC000u) {
+        uint8_t status = 0x80u | (p->transfer ? 0u : 0x40u) | p->transfer_cart;
+        for (unsigned i = 0; i < n; ++i) {
+            unsigned state = p->transfer_reset_state;
+            data[i] = (uint8_t)(status | (state << 2));
+            if ((p->transfer_cart && state == 3) || (!p->transfer_cart && (state == 2 || state == 1)))
+                p->transfer_reset_state--;
+        }
+    } else if (p->transfer_cart) {
         unsigned offset = p->transfer_bank * GB_ROM_BANK + address - 0xC000u;
         for (unsigned i = 0; i < n; ++i)
             data[i] = p->transfer ? transfer_cart_read(p->transfer, offset + i) : 0xFFu;
@@ -494,6 +501,7 @@ static void transfer_write(n64_pak *p, unsigned address, const uint8_t *payload,
             p->transfer_power = true;
             p->transfer_bank = 3;
             p->transfer_cart = false;
+            p->transfer_reset_state = 0;
         } else if (data == 0xFEu) {
             p->transfer_power = false;
             p->transfer_cart = false;
@@ -502,8 +510,10 @@ static void transfer_write(n64_pak *p, unsigned address, const uint8_t *payload,
         p->transfer_bank = data > 3 ? 0 : data;
     } else if (p->transfer_power && address >= 0xB000u && address < 0xC000u) {
         bool enable = (data & 1u) != 0;
-        if (enable && !p->transfer_cart && p->transfer)
+        if (enable && !p->transfer_cart && p->transfer) {
             transfer_reset(p->transfer);
+            p->transfer_reset_state = 3;
+        }
         p->transfer_cart = enable;
     } else if (p->transfer_power && p->transfer_cart && p->transfer && address >= 0xC000u) {
         unsigned offset = p->transfer_bank * GB_ROM_BANK + address - 0xC000u;
@@ -512,9 +522,9 @@ static void transfer_write(n64_pak *p, unsigned address, const uint8_t *payload,
     }
 }
 
-void rl_n64_pak_read(const rl_n64 *m, unsigned port, unsigned address, uint8_t *data, unsigned n)
+void rl_n64_pak_read(rl_n64 *m, unsigned port, unsigned address, uint8_t *data, unsigned n)
 {
-    const n64_pak *p = &m->pif.pak[port];
+    n64_pak *p = &m->pif.pak[port];
     if (p->kind == PAK_CONTROLLER && address < RL_N64_PAK_SIZE)
         memcpy(data, p->ram + address, n);
     else if (p->kind == PAK_RUMBLE && address >= 0x8000u) {

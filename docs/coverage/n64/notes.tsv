@@ -27,7 +27,7 @@ modes	partial	pif.boot.cic-8303	Variant named only; no 64DD
 modes	partial	pif.boot.checksum	Computed for 6101, 6102, 6103 and 6106 only
 modes	n/a	pif.boot.region	A region mismatch cannot occur: relift runs the cartridge on its own region's console
 modes	partial	pif.pak.bio	Provides a deterministic 60 BPM pulse; no physical pulse input or hardware timing measurement
-modes	partial	pif.pak.transfer	ROM-only, MBC1, MBC2, MBC3 with clock and MBC5 work through SI, with per-cartridge and per-port battery saves; hardware reset status remains unverified
+modes	partial	pif.pak.transfer	ROM-only, MBC1, MBC2, MBC3 with clock and MBC5 work through SI, with per-cartridge and per-port battery saves; reset status follows the ares byte model, but the cadence and short-block clearing have not been measured
 modes	partial	pif.pad.mouse	Native port 1 supplies mouse ID, two buttons and signed relative motion; physical clipping, packet timing and browser input are unverified
 modes	partial	pif.pad.keyboard	Native port 4 reports a keyboard and maps common host keys to the Randnet matrix; Japanese-only keys and LED outputs are not fully modeled
 modes	partial	pif.pad.train	Native port 1 reports train buttons and settled lever positions; transient lever states and physical packet timing are not modeled

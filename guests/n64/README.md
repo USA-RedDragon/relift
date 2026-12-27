@@ -123,8 +123,8 @@ N64 game’s save location as `.pN.<cartridge SHA-256>.tpk`, independent of the
 Controller Pak and the read-only Game Boy ROM.
 The [ares register model](https://github.com/ares-emulator/ares/blob/master/ares/n64/controller/gamepad/transfer-pak.cpp)
 describes the window and power controls; [Pan Docs](https://gbdev.io/pandocs/The_Cartridge_Header.html)
-describes the cartridge type and size fields. Hardware reset timing is not
-modeled.
+describes the cartridge type and size fields. Reset flags follow the ares
+model; the [published hardware observations](https://github.com/joeldipops/TransferBoy/blob/master/docs/TransferPakReference.md#bits-2--3) do not establish the transition timing or whether short reads consume flags byte by byte.
 
 On a cartridge-only run, `--relift-set bind.n64_system.reset=key:f12` binds F12
 to console reset. A press raises Pre-NMI; the guest re-enters boot after release

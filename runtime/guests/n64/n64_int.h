@@ -122,7 +122,7 @@ typedef struct n64_pak {
     n64_transfer *transfer;
     uint64_t bio_start;
     uint8_t kind;
-    uint8_t transfer_bank;
+    uint8_t transfer_bank, transfer_reset_state;
     bool formatted, changed, address_error, probe, rumbling;
     bool transfer_power, transfer_cart;
 } n64_pak;
@@ -518,7 +518,7 @@ void rl_n64_pak_disconnect(rl_n64 *m, unsigned port);
 void rl_n64_pak_refresh(rl_n64 *m);
 uint8_t rl_n64_pak_status(rl_n64 *m, unsigned port);
 bool rl_n64_pak_address(rl_n64 *m, unsigned port, uint16_t encoded);
-void rl_n64_pak_read(const rl_n64 *m, unsigned port, unsigned address, uint8_t *data, unsigned n);
+void rl_n64_pak_read(rl_n64 *m, unsigned port, unsigned address, uint8_t *data, unsigned n);
 void rl_n64_pak_write(rl_n64 *m, unsigned port, unsigned address, const uint8_t *data, unsigned n);
 
 /** @brief AI register read (index 0 to 7), with the DAC brought up to now. */

@@ -359,6 +359,35 @@ TEST(n64_transfer_pak_battery_ram_and_clock_survive_reopen)
     transfer_mapper_free(&t, path);
 }
 
+TEST(n64_transfer_pak_reports_and_consumes_cartridge_reset_status)
+{
+    mach t;
+    char path[512];
+    transfer_mapper_new(&t, path, 0x05, 1, 0);
+    uint8_t out[33];
+    transfer_read(&t, 0xB010, out);
+    CHECK_EQ(out[0], 0x8D);
+    CHECK_EQ(out[1], 0x89);
+    CHECK_EQ(out[31], 0x89);
+    transfer_read(&t, 0xB010, out);
+    CHECK_EQ(out[0], 0x89);
+    transfer_write(&t, 0xB010, 0, false);
+    transfer_read(&t, 0xB010, out);
+    CHECK_EQ(out[0], 0x88);
+    CHECK_EQ(out[1], 0x84);
+    CHECK_EQ(out[2], 0x80);
+    CHECK_EQ(out[31], 0x80);
+    transfer_write(&t, 0x8001, 0xFE, false);
+    transfer_read(&t, 0xB010, out);
+    CHECK_EQ(out[0], 0);
+    transfer_write(&t, 0x8001, 0x84, false);
+    transfer_read(&t, 0xB010, out);
+    CHECK_EQ(out[0], 0x80);
+    transfer_read(&t, 0xA00C, out);
+    CHECK_EQ(out[0], 3);
+    transfer_mapper_free(&t, path);
+}
+
 TEST(n64_si_dma_to_the_pif_takes_its_time_then_raises_the_interrupt)
 {
     mach t;
