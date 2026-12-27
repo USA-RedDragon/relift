@@ -167,8 +167,8 @@ process's committed private heap, selected by a real process handle. The
 change to `R` (`1`) or `RW` (`3`) preserves bytes and does not change the
 memory state. Success returns `0`; a missing or wrong-type real handle
 returns `0xD8E007F7`. The current-process pseudo-handle, unsupported
-ranges, map/unmap operations, and executable permissions are named stops;
-this does not model their kernel error results or permit writable code.
+ranges and executable permissions are named stops; this does not model
+those kernel error results or permit writable code.
 
 Sources: [libctru `svc.s`](https://github.com/devkitPro/libctru/blob/b6a148795aa173d5708ddf8352bc6411c1671fad/libctru/source/svc.s)
 for registers, [3dbrew Memory Mapping](https://www.3dbrew.org/wiki/Memory_Management#Memory_Mapping)
@@ -218,3 +218,30 @@ are emulator evidence from [Azahar's error definitions](https://github.com/azaha
 not console measurements. Relift cancels unaccepted sessions on endpoint
 close and does not close accepted sessions when the port itself closes;
 precise close and capacity-release parity remains unverified.
+
+## 0x70 ControlProcessMemory: private heap aliases
+
+The same `r0`–`r5` calling convention applies to type `4` (map) and type
+`5` (unmap). The [3dbrew memory mapping notes](https://www.3dbrew.org/wiki/Memory_Management#Memory_Mapping)
+identify type `4` as mapping source `r2` to destination `r1`, and say an
+already aliased source cannot be freed or mapped again and loses guest
+permissions during the mapping. They identify both operations for
+`ControlProcessMemory`. Relift supports an ordinary private RW heap source,
+a free destination in the shared region, host-page-aligned ranges, and one
+live guest thread when changing the mapping. The VM maps both views of one
+shared object; guest access is R or RW only at the destination. Exact-match
+unmap with permission zero restores a private RW source containing the same
+bytes, and removes the destination. Unsupported cases stop rather than
+reporting successful mappings or guessed errors. The tags, host alignment,
+window restrictions and single-thread requirement describe this model;
+console coverage is tracked in `NEEDS-HARDWARE.md`.
+
+`0x71 MapProcessMemory` and `0x72 UnmapProcessMemory` remain named stops.
+[libctru `svc.s`](https://github.com/devkitPro/libctru/blob/b6a148795aa173d5708ddf8352bc6411c1671fad/libctru/source/svc.s)
+passes their three arguments through unchanged: process, destination, and
+limit. [3dbrew](https://www.3dbrew.org/wiki/Memory_Management#Memory_Mapping)
+describes a fixed code/heap overlay, with the source code mapped RW at the
+destination even when its original view is executable. Relift has no
+separate loader process to receive that mapping and must not expose a
+writable alias of lifted executable code. A heap-only result returned for
+the full overlay would be false success.

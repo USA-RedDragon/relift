@@ -312,6 +312,8 @@ typedef struct ctr_process {
     /** @brief Committed bytes (resource limit COMMIT) and the next linear heap address. */
     uint64_t committed;
     uint32_t linear_next;
+    uint32_t stack_bottom;
+    struct ctr_heap_alias *heap_aliases;
     uint64_t limit[CTR_RL_COUNT];
     uint64_t current[CTR_RL_COUNT];
     ctr_obj reslimit;
@@ -356,6 +358,8 @@ int ctr_mem_init(const ctr_segment *segs, uint32_t count, uint32_t stack_size);
 void ctr_mem_fini(void);
 /** @brief svcControlMemory: op, addr0, addr1, size, perm; the address in *out. */
 uint32_t ctr_control_memory(uint32_t op, uint32_t addr0, uint32_t addr1, uint32_t size, uint32_t perm, uint32_t *out);
+/** @brief Maps or unmaps a non-executable private heap alias; false requires a named stop. */
+bool ctr_heap_alias_change(uint32_t op, uint32_t dst, uint32_t src, uint32_t size, uint32_t perm);
 /** @brief svcQueryMemory at addr: base, size, perm, state. */
 uint32_t ctr_query_memory(uint32_t addr, uint32_t out[4]);
 /** @brief Whether [addr, addr + size) is mapped readable (and writable when write). */

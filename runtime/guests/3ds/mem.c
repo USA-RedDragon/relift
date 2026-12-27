@@ -39,6 +39,12 @@ static uint32_t vm_perm(uint32_t p)
     return r;
 }
 
+typedef struct ctr_heap_alias {
+    struct ctr_heap_alias *next;
+    uint32_t dst, src, size;
+    rl_shm shm;
+} ctr_heap_alias;
+
 static uint32_t page_up(uint32_t v) { return (v + CTR_PAGE - 1u) & ~(CTR_PAGE - 1u); }
 
 static int map(uint32_t addr, uint32_t size, uint32_t state, uint32_t perm)
@@ -124,7 +130,8 @@ int ctr_mem_init(const ctr_segment *segs, uint32_t count, uint32_t stack_size)
         ctr_p.committed += size;
     }
     stack_size = page_up(stack_size ? stack_size : 0x4000u);
-    if (map(CTR_STACK_TOP - stack_size, stack_size, CTR_MS_PRIVATE, CTR_PERM_R | CTR_PERM_W) != 0)
+    ctr_p.stack_bottom = CTR_STACK_TOP - stack_size;
+    if (map(ctr_p.stack_bottom, stack_size, CTR_MS_PRIVATE, CTR_PERM_R | CTR_PERM_W) != 0)
         return -1;
     ctr_p.committed += stack_size;
     if (map(CTR_CONFIG_MEM, CTR_PAGE, CTR_MS_SHARED, CTR_PERM_R) != 0 ||
@@ -141,6 +148,12 @@ void ctr_mem_fini(void)
     if (ctr_p.vm_ready)
         rl_vm_destroy(&ctr_p.vm);
     ctr_p.vm_ready = false;
+    while (ctr_p.heap_aliases) {
+        ctr_heap_alias *a = ctr_p.heap_aliases;
+        ctr_p.heap_aliases = a->next;
+        rl_shm_destroy(&a->shm);
+        free(a);
+    }
 }
 
 int ctr_tls_map(uint32_t tls)
@@ -211,6 +224,66 @@ static bool all_state(uint32_t addr, uint32_t size, uint32_t state)
 }
 
 enum { OP_FREE = 1, OP_RESERVE = 2, OP_COMMIT = 3, OP_MAP = 4, OP_UNMAP = 5, OP_PROTECT = 6, OP_LINEAR = 0x10000 };
+
+static bool heap_alias_map(uint32_t dst, uint32_t src, uint32_t size, uint32_t perm)
+{
+    if ((perm != CTR_PERM_R && perm != (CTR_PERM_R | CTR_PERM_W)) ||
+        !all_state(src, size, CTR_MS_PRIVATE) || !ctr_mem_ok(src, size, true) ||
+        !all_state(dst, size, CTR_MS_FREE))
+        return false;
+    ctr_heap_alias *a = calloc(1, sizeof *a);
+    if (!a)
+        return false;
+    if (rl_shm_create(&a->shm, size) != 0) {
+        free(a);
+        return false;
+    }
+    if (rl_vm_kernel_read_checked(&ctr_p.vm, a->shm.host, src, size) != 0 ||
+        rl_vm_map_shm(&ctr_p.vm, dst, size, &a->shm) != 0 ||
+        rl_vm_map_shm(&ctr_p.vm, src, size, &a->shm) != 0 ||
+        rl_vm_set(&ctr_p.vm, src, size, RL_VM_NONE, ctr_tag(CTR_MS_ALIASED, 0), RL_VM_KEEP) != 0 ||
+        rl_vm_set(&ctr_p.vm, dst, size, vm_perm(perm), ctr_tag(CTR_MS_ALIAS, perm), RL_VM_KEEP) != 0) {
+        rl_shm_destroy(&a->shm);
+        free(a);
+        return false;
+    }
+    a->dst = dst;
+    a->src = src;
+    a->size = size;
+    a->next = ctr_p.heap_aliases;
+    ctr_p.heap_aliases = a;
+    return true;
+}
+
+static bool heap_alias_unmap(uint32_t dst, uint32_t src, uint32_t size)
+{
+    ctr_heap_alias **link = &ctr_p.heap_aliases;
+    while (*link && ((*link)->src != src || (*link)->dst != dst || (*link)->size != size))
+        link = &(*link)->next;
+    ctr_heap_alias *a = *link;
+    if (!a || !all_state(dst, size, CTR_MS_ALIAS) || !all_state(src, size, CTR_MS_ALIASED))
+        return false;
+    if (rl_vm_set(&ctr_p.vm, dst, size, RL_VM_NONE, ctr_tag(CTR_MS_FREE, 0), RL_VM_DISCARD) != 0 ||
+        rl_vm_set(&ctr_p.vm, src, size, RL_VM_NONE, ctr_tag(CTR_MS_FREE, 0), RL_VM_DISCARD) != 0 ||
+        map(src, size, CTR_MS_PRIVATE, CTR_PERM_R | CTR_PERM_W) != 0 ||
+        rl_vm_kernel_write_checked(&ctr_p.vm, src, a->shm.host, size) != 0)
+        return false;
+    *link = a->next;
+    rl_shm_destroy(&a->shm);
+    free(a);
+    return true;
+}
+
+bool ctr_heap_alias_change(uint32_t op, uint32_t dst, uint32_t src, uint32_t size, uint32_t perm)
+{
+    if (ctr_p.current[2] != 1 || !size || ((dst | src | size) & (ctr_p.vm.host_page - 1u)) ||
+        src < CTR_HEAP_BASE || (uint64_t)src + size > ctr_p.stack_bottom ||
+        dst < CTR_SHARED_BASE || (uint64_t)dst + size > CTR_SHARED_END)
+        return false;
+    if (op == OP_MAP)
+        return heap_alias_map(dst, src, size, perm);
+    return op == OP_UNMAP && !perm && heap_alias_unmap(dst, src, size);
+}
 
 static uint32_t alloc_linear(uint32_t size, uint32_t perm, uint32_t *out)
 {

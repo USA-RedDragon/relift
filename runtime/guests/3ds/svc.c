@@ -120,6 +120,12 @@ static int svc_control_process_memory(rl_ctx *c, ctr_thread *t)
         return RL_OK;
     }
     uint32_t addr = c->r[1], size = c->r[3], operation = c->r[4], perm = c->r[5];
+    if (operation == 4 || operation == 5) {
+        if (!ctr_heap_alias_change(operation, addr, c->r[2], size, perm))
+            return stop(c, "svcControlProcessMemory: unsupported private heap alias operation or range");
+        c->r[0] = CTR_OK;
+        return RL_OK;
+    }
     if (operation != 6 || (perm != CTR_PERM_R && perm != (CTR_PERM_R | CTR_PERM_W)))
         return stop(c, "svcControlProcessMemory: only non-executable heap protection is implemented");
     if (!size || ((addr | size) & (CTR_PAGE - 1u)) ||
