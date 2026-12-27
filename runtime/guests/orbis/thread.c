@@ -19,6 +19,7 @@ static _Thread_local rl_orbis_thread *t_self;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_ended = PTHREAD_COND_INITIALIZER;
 static rl_orbis_thread *g_threads;
+static uint32_t g_last_guest_tid;
 static rl_orbis_tls_template g_single;
 static const rl_orbis_tls_template *g_tls;
 static size_t g_tls_count;
@@ -103,6 +104,24 @@ void rl_orbis_set_proc_param(uint64_t addr) { g_proc_param = addr; }
 uint64_t rl_orbis_proc_param(void) { return g_proc_param; }
 
 rl_orbis_thread *rl_orbis_self(void) { return t_self; }
+
+/** orbdata 4d899a86 PS5 libkernel name at 0x14da0 forwards to
+ * pthread_getthreadid_np, a caller-local integral ID, not pthread_self. */
+uint64_t h_scePthreadGetthreadid(rl_orbis_call *k)
+{
+    (void)k;
+    rl_orbis_thread *t = t_self;
+    if (!t)
+        rl_orbis_stop("orbis-pthread", "scePthreadGetthreadid: no current guest thread");
+    pthread_mutex_lock(&g_lock);
+    if (!t->guest_tid && g_last_guest_tid < INT32_MAX)
+        t->guest_tid = ++g_last_guest_tid;
+    uint32_t id = t->guest_tid;
+    pthread_mutex_unlock(&g_lock);
+    if (!id)
+        rl_orbis_stop("orbis-pthread", "scePthreadGetthreadid: guest thread IDs exhausted");
+    return id;
+}
 
 uint64_t rl_orbis_errno_addr(const rl_orbis_thread *t) { return t->tp + RL_ORBIS_TCB_ERRNO; }
 
@@ -229,6 +248,7 @@ void rl_orbis_threads_reset(void)
     pthread_mutex_lock(&g_lock);
     rl_orbis_thread *t = g_threads;
     g_threads = NULL;
+    g_last_guest_tid = 0;
     pthread_mutex_unlock(&g_lock);
     while (t) {
         rl_orbis_thread *n = t->next;

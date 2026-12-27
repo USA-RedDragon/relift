@@ -238,7 +238,7 @@ static const char *const g_imports[] = {
     "scePthreadAttrDestroy", "scePthreadAttrGetschedparam", "scePthreadAttrInit", "scePthreadAttrSetinheritsched",
     "scePthreadAttrSetschedparam", "scePthreadAttrSetstacksize", "scePthreadCondBroadcast", "scePthreadCondDestroy",
     "scePthreadCondInit", "scePthreadCondSignal", "scePthreadCondTimedwait", "scePthreadCondWait",
-    "scePthreadCreate", "scePthreadDetach", "scePthreadGetname", "scePthreadJoin",
+    "scePthreadCreate", "scePthreadDetach", "scePthreadGetname", "scePthreadGetthreadid", "scePthreadJoin", "__stack_chk_fail",
     "scePthreadGetspecific", "scePthreadKeyCreate", "scePthreadKeyDelete", "scePthreadSetspecific",
     "scePthreadMutexDestroy", "scePthreadMutexInit", "scePthreadMutexLock", "scePthreadMutexTrylock",
     "scePthreadMutexUnlock", "scePthreadMutexattrDestroy", "scePthreadMutexattrInit", "scePthreadMutexattrSettype",
@@ -5621,6 +5621,80 @@ TEST(orbis_sce_get_proc_param_returns_main_program_pointer_or_stops_by_name)
     CHECK(strstr(out, "sceKernelGetProcParam: no staged process parameter") != NULL);
 }
 
+static uint64_t thread_id_worker(rl_ctx *c, uint8_t *mem)
+{
+    CALL_SLOT(SLOT_MISSING, CODE + 0x108, CODE + 0x100);
+    const uint64_t id = c->r[RL_X64_RAX];
+    CALL_SLOT(SLOT_MISSING, CODE + 0x110, CODE + 0x108);
+    if (c->r[RL_X64_RAX] != id)
+        return rl_guest_fatal(c, "test", "worker thread ID changed");
+    return pop64(c, mem);
+}
+
+static uint64_t thread_id_program(rl_ctx *c, uint8_t *mem)
+{
+    CALL_SLOT(SLOT_MISSING, CODE + 8, CODE);
+    const uint64_t main_id = c->r[RL_X64_RAX];
+    uint64_t ids[2];
+    for (unsigned i = 0; i < 2; i++) {
+        c->r[RL_X64_RDI] = DATA + 0x880;
+        c->r[RL_X64_RSI] = 0;
+        c->r[RL_X64_RDX] = CODE + 0x100;
+        c->r[RL_X64_RCX] = 0;
+        c->r[RL_X64_R8] = 0;
+        CALL_SLOT(SLOT_WRITE, CODE + 16, CODE + 8);
+        if (c->r[RL_X64_RAX])
+            return rl_guest_fatal(c, "test", "could not start ID probe thread");
+        c->r[RL_X64_RDI] = rl_ld64(mem, DATA + 0x880);
+        c->r[RL_X64_RSI] = DATA + 0x888;
+        CALL_SLOT(SLOT_ERROR, CODE + 24, CODE + 16);
+        if (c->r[RL_X64_RAX])
+            return rl_guest_fatal(c, "test", "could not join ID probe thread");
+        ids[i] = rl_ld64(mem, DATA + 0x888);
+    }
+    CALL_SLOT(SLOT_MISSING, CODE + 32, CODE + 24);
+    const bool ok = main_id && main_id <= INT32_MAX && c->r[RL_X64_RAX] == main_id &&
+        ids[0] && ids[0] <= INT32_MAX && ids[1] && ids[1] <= INT32_MAX &&
+        ids[0] != main_id && ids[1] != main_id && ids[0] != ids[1];
+    c->r[RL_X64_RDI] = ok ? 43 : 44;
+    CALL_SLOT(SLOT_EXIT, CODE + 40, CODE + 32);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+TEST(orbis_ps5_thread_id_reports_stable_distinct_guest_ids)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOT_MISSING, UINT64_C(0x108ff9fe396ad9d1), "libkernel", "libkernel" },
+        { SLOT_WRITE, table_nid("scePthreadCreate"), "libkernel", "libkernel" },
+        { SLOT_ERROR, table_nid("scePthreadJoin"), "libkernel", "libkernel" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+    const rl_fn_entry entries[] = { { CODE, 0x30, 0, thread_id_program }, { CODE + 0x100, 0x18, 0, thread_id_worker } };
+    g_unit.fns = entries;
+    g_unit.fn_count = sizeof entries / sizeof entries[0];
+    p.gfx10 = true;
+    run_args a = { &p, NULL };
+    char out[4096];
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 43);
+}
+
+TEST(orbis_ps5_thread_stack_guard_stops_with_the_detected_failure)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = { { SLOT_MISSING, UINT64_C(0x3aede22f569bbe78), "libkernel", "libkernel" } };
+    rl_orbis_program p = make_program(segs, imports, 1, NULL, 0);
+    p.gfx10 = true;
+    p.entry = CODE + 0x100;
+    run_args a = { &p, NULL };
+    char out[4096];
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+    CHECK(strstr(out, "__stack_chk_fail: guest stack protector detected a smashed stack") != NULL);
+}
+
 TEST(orbis_sce_pthread_exit_delivers_worker_result_without_returning)
 {
     rl_orbis_segment segs[2];
@@ -5942,7 +6016,6 @@ static void check_selected_import_reports(const char *only)
         { "sceKernelMapDirectMemory2", "libkernel", UINT64_C(0x0504278a8963f6d4) },
         { "__elf_phdr_match_addr", "libkernel", UINT64_C(0x163738fe7d7ecb68) },
         { "__pthread_cxa_finalize", "libkernel", UINT64_C(0x91bc385071d2632d) },
-        { "__stack_chk_fail", "libkernel", UINT64_C(0x3aede22f569bbe78) },
         { "_is_signal_return", "libkernel", UINT64_C(0x72b6f98fb9a49357) },
         { "_sceKernelRtldSetApplicationHeapAPI", "libkernel", UINT64_C(0xa7911c41e11e2401) },
         { "_sceKernelRtldThreadAtexitDecrement", "libkernel", UINT64_C(0xf0e9d65e581096fa) },
@@ -6115,7 +6188,6 @@ TEST(orbis_report_remaining_kernel_calls_in_private)
 {
     check_selected_import_reports("__elf_phdr_match_addr");
     check_selected_import_reports("__pthread_cxa_finalize");
-    check_selected_import_reports("__stack_chk_fail");
     check_selected_import_reports("_is_signal_return");
     check_selected_import_reports("_sceKernelRtldSetApplicationHeapAPI");
     check_selected_import_reports("_sceKernelRtldThreadAtexitDecrement");

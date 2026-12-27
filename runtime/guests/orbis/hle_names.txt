@@ -86,6 +86,7 @@ strncpy
 strstr
 __cxa_atexit
 __cxa_finalize
+__stack_chk_fail
 sceSslInit
 sceHttp2Init
 sceHttp2Term
@@ -167,6 +168,7 @@ scePthreadCondWait
 scePthreadCreate
 scePthreadDetach
 scePthreadGetname
+scePthreadGetthreadid
 scePthreadJoin
 scePthreadMutexDestroy
 scePthreadMutexInit

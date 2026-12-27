@@ -8,6 +8,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+uint64_t h___stack_chk_fail(rl_orbis_call *k)
+{
+    (void)k;
+    rl_orbis_stop("orbis-stack", "__stack_chk_fail: guest stack protector detected a smashed stack");
+}
+
 #define LIBC_CHUNK 256u
 #define LIBC_TRANSFER_MIN 4096u
 

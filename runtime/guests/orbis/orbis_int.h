@@ -132,6 +132,7 @@ struct rl_orbis_thread {
     rl_ctx *ctx;
     /** @brief Its kernel block: TLS, thread control block and errno. */
     uint64_t block, block_len;
+    uint32_t guest_tid;
     /** @brief The thread pointer FS addresses (the control block's self pointer). */
     uint64_t tp;
     const rl_orbis_tls_template *tls_templates;
