@@ -521,7 +521,9 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     if (t[6] || t[7])
         rl_orbis_pm4_fail(p, k, "unsupported texture metadata or control");
     uint32_t level = (t[3] >> 12) & 15, last = (t[3] >> 16) & 15, max_mip = (t[5] >> 4) & 15;
-    if (level != last || last > max_mip)
+    /** @brief Mesa gfx10-rsrc.json SQ_IMG_SAMP_WORD1/2: MIN_LOD and
+     * MAX_LOD zero, MIP_FILTER none. Only BASE_LEVEL can be accessed. */
+    if (level > last || last > max_mip)
         rl_orbis_pm4_fail(p, k, "unsupported texture BASE_LEVEL, LAST_LEVEL or MAX_MIP");
     if ((t[1] & 0x3FFFFF00) != (56 << 20))
         rl_orbis_pm4_fail(p, k, "unsupported texture FORMAT or MIN_LOD");

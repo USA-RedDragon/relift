@@ -2809,6 +2809,18 @@ TEST(orbis_gfx10_submit_graphics)
     memcpy(image + (tail - g_data), mip, sizeof mip);
     memcpy(image + 0x4700, image + 0x2000, 8 * 256);
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    mip[13] += 3 << 16;
+    memcpy(image + (tail - g_data), mip, sizeof mip);
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    mip[19] = 256u << 12;
+    memcpy(image + (tail - g_data), mip, sizeof mip);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "sampler LOD"));
+    mip[19] = 0;
+    mip[20] = 1u << 26;
+    memcpy(image + (tail - g_data), mip, sizeof mip);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "FILTER"));
+    mip[20] = 0;
+    mip[13] -= 3 << 16;
     mip[14] = 63;
     memcpy(image + (tail - g_data), mip, sizeof mip);
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "mip PITCH"));
