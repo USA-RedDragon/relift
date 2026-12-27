@@ -547,3 +547,173 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 3560
 timeout_cycles = 249997440
+
+[[case]]
+id = "relift:irq-priority-ladder:dmg"
+rom = "irq-priority-ladder.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "relift:irq-priority-ladder:cgb"
+rom = "irq-priority-ladder.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "relift:irq-nested:dmg"
+rom = "irq-nested.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "relift:irq-nested:cgb"
+rom = "irq-nested.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "relift:vram-mode-access:dmg"
+rom = "vram-mode-access.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "relift:vram-mode-access:cgb"
+rom = "vram-mode-access.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "relift:lcdc-mode3-write:dmg"
+rom = "lcdc-mode3-write.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "relift:lcdc-mode3-write:cgb"
+rom = "lcdc-mode3-write.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "relift:nr52-power-cycle:dmg"
+rom = "nr52-power-cycle.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "relift:nr52-power-cycle:cgb"
+rom = "nr52-power-cycle.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "relift:sgb-header-enabled:sgb"
+rom = "sgb-header-enabled.gb"
+mode = "dmg"
+hardware = "sgb"
+protocol = "mem"
+addr = 49408
+expect = 239
+local = true
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "relift:sgb-header-enabled:sgb2"
+rom = "sgb-header-enabled.gb"
+mode = "dmg"
+hardware = "sgb2"
+protocol = "mem"
+addr = 49408
+expect = 239
+local = true
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "relift:sgb-header-enabled:dmg"
+rom = "sgb-header-enabled.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mem"
+addr = 49408
+expect = 255
+local = true
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "relift:sgb-header-no-flag:sgb"
+rom = "sgb-header-no-flag.gb"
+mode = "dmg"
+hardware = "sgb"
+protocol = "mem"
+addr = 49408
+expect = 255
+local = true
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "relift:sgb-header-old-licensee:sgb"
+rom = "sgb-header-old-licensee.gb"
+mode = "dmg"
+hardware = "sgb"
+protocol = "mem"
+addr = 49408
+expect = 255
+local = true
+timeout_frames = 15
+timeout_cycles = 1053360

@@ -12,11 +12,14 @@ import os
 import sys
 
 
-def cartridge(code):
+def cartridge(code, *, cgb=False, sgb_flag=0, licensee=0):
     rom = bytearray(0x8000)
     rom[0x100:0x104] = bytes([0x00, 0xC3, 0x50, 0x01])
     rom[0x134:0x13C] = b"RELIFTCB"
+    rom[0x143] = 0x80 if cgb else 0
+    rom[0x146] = sgb_flag
     rom[0x148] = 0
+    rom[0x14B] = licensee
     for at, blob in code:
         rom[at : at + len(blob)] = blob
     sum_ = 0
@@ -63,7 +66,148 @@ def cb_fetch_during_dma():
     return cartridge([(0x150, main), (0x200, ram), (0x300, hram)])
 
 
-ROMS = {"cb-fetch-dma.gb": cb_fetch_during_dma}
+FAIL_AT = 0x3F00
+FAIL = bytes([0x01, 0xFF, 0xFF, 0x11, 0xFF, 0xFF, 0x21, 0xFF, 0xFF, 0x40, 0x18, 0xFE])
+
+
+def write(addr, value):
+    return bytes([0x3E, value, 0xEA, addr & 0xFF, addr >> 8])
+
+
+def check(value):
+    return bytes([0xFE, value, 0xC2, FAIL_AT & 0xFF, FAIL_AT >> 8])
+
+
+def load(addr):
+    return bytes([0xFA, addr & 0xFF, addr >> 8])
+
+
+def interrupt_setup(mask):
+    return (
+        bytes([0xF3, 0x31, 0xFE, 0xDF]) + wait_stat(1) + write(0xFF40, 0)
+        + write(0xFFFF, mask) + write(0xFF0F, mask)
+    )
+
+
+def interrupt_check(markers):
+    return (
+        bytes([0xF3, 0x7D]) + check(len(markers))
+        + b"".join(load(0xC000 + i) + check(v) for i, v in enumerate(markers))
+        + bytes([0x21, 0x02, 0x20, 0x39, 0x7C, 0xB5]) + check(0)
+        + PASS
+    )
+
+
+def irq_priority_ladder():
+    vectors = (0x40, 0x48, 0x50, 0x58, 0x60)
+    main = interrupt_setup(0x1F) + bytes([0x21, 0, 0xC0, 0xFB, 0]) + interrupt_check(vectors)
+    code = [(0x150, main), (FAIL_AT, FAIL)]
+    for i, vec in enumerate(vectors):
+        handler = 0x300 + 0x20 * i
+        pending = 0x1F & ~((1 << (i + 1)) - 1)
+        code += [
+            (vec, bytes([0xC3, handler & 0xFF, handler >> 8])),
+            (handler, bytes([0x3E, vec, 0x22, 0xF0, 0x0F, 0xE6, 0x1F]) + check(pending) + bytes([0xD9])),
+        ]
+    return cartridge(code, cgb=True)
+
+
+def irq_nested():
+    main = interrupt_setup(0x09) + bytes([0x21, 0, 0xC0, 0xFB, 0]) + interrupt_check((0x40, 0x58, 0x41))
+    outer = (
+        bytes([0x7D]) + check(0) + bytes([0x3E, 0x40, 0x22, 0xFB, 0, 0x7D])
+        + check(2) + bytes([0x3E, 0x41, 0x22, 0xD9])
+    )
+    inner = bytes([0x3E, 0x58, 0x22, 0xD9])
+    return cartridge([(0x150, main), (0x40, bytes([0xC3, 0, 3])), (0x300, outer), (0x58, inner), (FAIL_AT, FAIL)], cgb=True)
+
+
+def wait_stat(mode):
+    return bytes([0xF0, 0x41, 0xE6, 3, 0xFE, mode, 0x20, 0xF8])
+
+
+def vram_mode_access():
+    failures = []
+
+    def checkpoint(value):
+        i = len(failures) + 1
+        addr = FAIL_AT + 16 * i
+        failures.append((addr, bytes([0x47, 0x16, i, 0x40, 0x18, 0xFE])))
+        return bytes([0xFE, value, 0xC2, addr & 0xFF, addr >> 8])
+
+    main = (
+        bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0) + write(0x8000, 0x52) + write(0xFF40, 0x91)
+        + wait_stat(0) + wait_stat(3) + load(0x8000) + checkpoint(0xFF)
+        + wait_stat(0) + wait_stat(3) + write(0x8000, 0xDD)
+        + wait_stat(0) + load(0x8000) + checkpoint(0x52) + write(0x8000, 0x6B)
+        + wait_stat(2) + load(0x8000) + checkpoint(0x6B)
+        + wait_stat(0) + wait_stat(2) + write(0x8000, 0x98)
+        + wait_stat(1) + load(0x8000) + checkpoint(0x98) + write(0x8000, 0xA5)
+        + load(0x8000) + checkpoint(0xA5) + PASS
+    )
+    return cartridge([(0x150, main), *failures], cgb=True)
+
+
+def lcdc_mode3_write():
+    def trial(value):
+        return (
+            wait_stat(0) + wait_stat(3) + write(0xFF40, value) + load(0xFF40) + check(value)
+            + bytes([0xF0, 0x41, 0xE6, 3]) + check(3)
+        )
+
+    main = bytes([0xF3]) + trial(0x80) + trial(0xFF) + PASS
+    return cartridge([(0x150, main), (FAIL_AT, FAIL)], cgb=True)
+
+
+def sgb_packet(payload):
+    assert len(payload) == 16
+    values = [0x00, 0x30]
+    for byte in payload:
+        for bit in range(8):
+            values.extend((0x10 if byte & 1 << bit else 0x20, 0x30))
+    values.extend((0x20, 0x30))
+    return b"".join(bytes([0x3E, value, 0xE0, 0]) for value in values)
+
+
+def sgb_header_gate(flag=3, licensee=0x33):
+    packet = sgb_packet(bytes([0x89, 0x01] + [0] * 14))
+    next_pad = write(0xFF00, 0x10) + write(0xFF00, 0x30) + bytes([0xF0, 0, 0xE6, 0x0F])
+    main = (
+        bytes([0xF3]) + write(0xC100, 0) + packet + next_pad + bytes([0xCB, 0x37, 0x47])
+        + next_pad + bytes([0xB0, 0xEA, 0, 0xC1, 0x18, 0xFE])
+    )
+    return cartridge([(0x150, main)], sgb_flag=flag, licensee=licensee)
+
+
+def nr52_power_cycle():
+    def mask_status():
+        return load(0xFF26) + bytes([0xE6, 0x8F])
+
+    def pulse():
+        return write(0xFF12, 0xF0) + write(0xFF14, 0x80)
+
+    main = (
+        bytes([0xF3]) + write(0xFF26, 0) + mask_status() + check(0)
+        + write(0xFF26, 0x80) + pulse() + mask_status() + check(0x81)
+        + write(0xFF26, 0) + mask_status() + check(0) + load(0xFF12) + check(0)
+        + pulse() + mask_status() + check(0) + load(0xFF12) + check(0)
+        + write(0xFF26, 0x80) + mask_status() + check(0x80)
+        + pulse() + mask_status() + check(0x81) + PASS
+    )
+    return cartridge([(0x150, main), (FAIL_AT, FAIL)], cgb=True)
+
+
+ROMS = {
+    "cb-fetch-dma.gb": cb_fetch_during_dma,
+    "irq-priority-ladder.gb": irq_priority_ladder,
+    "irq-nested.gb": irq_nested,
+    "vram-mode-access.gb": vram_mode_access,
+    "lcdc-mode3-write.gb": lcdc_mode3_write,
+    "sgb-header-enabled.gb": sgb_header_gate,
+    "sgb-header-no-flag.gb": lambda: sgb_header_gate(flag=0),
+    "sgb-header-old-licensee.gb": lambda: sgb_header_gate(licensee=1),
+    "nr52-power-cycle.gb": nr52_power_cycle,
+}
 
 
 def main():
