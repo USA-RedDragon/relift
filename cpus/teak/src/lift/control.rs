@@ -511,6 +511,22 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let s2: u128 = w & 0x3;
             alu::State::new(b).clear_pair(s1, s2, 0x1u128);
         }
+        92 => {
+            let s1: u128 = w & 0x3;
+            let s2: u128 = s1;
+            alu::State::new(b).repeat_frame(0x1u128, s2);
+        }
+        93 => {
+            alu::State::new(b).repeat_frame(0x1u128, 0x4u128);
+        }
+        94 => {
+            let s2: u128 = w & 0x3;
+            let s3: u128 = s2;
+            alu::State::new(b).repeat_frame(0x0u128, s3);
+        }
+        95 => {
+            alu::State::new(b).repeat_frame(0x0u128, 0x4u128);
+        }
         96 => {
             let s1: u128 = w & 0x3f;
             alu::State::new(b).bank(s1);
@@ -551,6 +567,9 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let mask = table[(s2 >> 3) as usize] >> (12 * (s2 & 7)) & 0xfff;
             let clear = 0x309du128 >> s2 & 1 != 0;
             *next = branch(b, *next, s3, 0x1u128, mask, clear);
+        }
+        106 => {
+            alu::State::new(b).leave_loop(0x0u128);
         }
         108 => {
             let s1: u128 = (w >> 8) & 0x1;
@@ -706,6 +725,17 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
         152 => {
             let s1: u128 = w & 0x3;
             alu::State::new(b).stack_acc(s1, 0x1u128);
+        }
+        153 => {
+            let s1: u128 = w & 0xff;
+            alu::State::new(b).repeat_one(0x0u128, s1);
+        }
+        154 => {
+            let s2: u128 = w & 0xff;
+            alu::State::new(b).repeat_one(0x1u128, s2);
+        }
+        155 => {
+            alu::State::new(b).repeat_one(0x2u128, 0x0u128);
         }
         156 => {
             let s1: u128 = (w >> 10) & 0x3;
@@ -2926,6 +2956,26 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let s3: u128 = (w >> 16) & 0x7;
             let s4: u128 = w & 0xffff;
             alu::State::new(b).msu_load(s3, s2, s4, s1);
+        }
+        89 => {
+            let s1: u128 = (w >> 16) & 0xff;
+            let s2: u128 = w & 0xffff;
+            let s3: u128 = s2;
+            alu::State::new(b).block_repeat(0x0u128, s1, s3, next);
+        }
+        90 => {
+            let s1: u128 = (w >> 21) & 0x3;
+            let s2: u128 = (w >> 16) & 0x1f;
+            let s3: u128 = w & 0xffff;
+            let s4: u128 = s2;
+            let s5: u128 = (s1 << 16) | s3;
+            alu::State::new(b).block_repeat(0x1u128, s4, s5, next);
+        }
+        91 => {
+            let s1: u128 = (w >> 16) & 0x3;
+            let s2: u128 = w & 0xffff;
+            let s3: u128 = (s1 << 16) | s2;
+            alu::State::new(b).block_repeat(0x2u128, 0x0u128, s3, next);
         }
         104 => {
             let s1: u128 = (w >> 20) & 0x3;

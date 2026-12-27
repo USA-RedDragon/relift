@@ -126,6 +126,10 @@ impl Cpu for Teak {
             "CallAcc" => "call_acc",
             "Context" => "context",
             "ReturnPc" => "return_pc",
+            "BlockRepeat" => "block_repeat",
+            "RepeatOne" => "repeat_one",
+            "RepeatFrame" => "repeat_frame",
+            "LeaveLoop" => "leave_loop",
             _ => "",
         };
         if !method.is_empty() {
@@ -137,7 +141,12 @@ impl Cpu for Teak {
                 .join(", ");
             let extra = if matches!(
                 method,
-                "reg_copy" | "program_jump" | "call_direct" | "call_acc" | "return_pc"
+                "reg_copy"
+                    | "program_jump"
+                    | "call_direct"
+                    | "call_acc"
+                    | "return_pc"
+                    | "block_repeat"
             ) {
                 ", next"
             } else {
@@ -263,8 +272,7 @@ pub fn generate() -> String {
                 panic!("constructor")
             };
             let id = ctor[1..4].parse::<usize>().unwrap();
-            if !matches!(id, 0..=2 | 4..=88 | 96..=105 | 107..=113 | 115..=116 | 119..=152 | 156..=186 | 188..=200 | 202..=442)
-            {
+            if !matches!(id, 0..=2 | 4..=113 | 115..=116 | 119..=186 | 188..=200 | 202..=442) {
                 continue;
             }
             ids.push(id);

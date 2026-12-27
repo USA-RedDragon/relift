@@ -48,7 +48,6 @@ fn layout(r: u128) -> &'static [(Reg, u32, u32, u32)] {
         27 => &[(A1, 0, 0, 16)],
         28 => &[(A0, 16, 0, 16)],
         29 => &[(A1, 16, 0, 16)],
-        30 => &[(LC, 0, 0, 16)],
         31 => &[(SV, 0, 0, 16)],
         32 => &[
             (FLAGS, 6, 0, 1),
@@ -77,6 +76,9 @@ fn layout(r: u128) -> &'static [(Reg, u32, u32, u32)] {
 }
 impl State<'_> {
     pub(super) fn bus(&self, r: u128) -> V {
+        if r == 30 {
+            return self.loop_counter(None);
+        }
         if matches!(r, 24 | 25) {
             return self.z(self.get([A0, A1][r as usize - 24]), 16);
         }
@@ -93,6 +95,10 @@ impl State<'_> {
             })
     }
     pub(super) fn put_bus(&self, r: u128, v: V) {
+        if r == 30 {
+            self.loop_counter(Some(v));
+            return;
+        }
         if r == 11 {
             self.replace(P0, 16, 16, v);
             self.set(PE0, self.field(v, 15, 1));

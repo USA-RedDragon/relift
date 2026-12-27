@@ -10,6 +10,7 @@ mod moves;
 mod pairs;
 mod product;
 mod registers;
+mod repeat;
 mod shift;
 mod stack;
 mod viterbi;

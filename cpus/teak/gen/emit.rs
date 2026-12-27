@@ -39,7 +39,8 @@ impl Frontend for Check {
     }
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
         match name {
-            "teak_read_if"
+            "teak_check_loop"
+            | "teak_read_if"
             | "teak_store_if"
             | "teak_program_read"
             | "teak_program_write"
@@ -93,6 +94,9 @@ fn main() {
         .filter(|&word| {
             if let Some((id @ (96..=100 | 107..=113 | 115..=116 | 119), _, _)) = decode(word) {
                 return id != 110 || matches!((word >> 4) & 127, 0 | 63 | 64 | 126);
+            }
+            if let Some((89..=95 | 106 | 153..=155, _, _)) = decode(word) {
+                return relift_cpu_teak::named_stop(word).is_none();
             }
             if let Some((128..=152 | 238..=242 | 265..=266, _, _)) = decode(word) {
                 return relift_cpu_teak::named_stop(word).is_none();

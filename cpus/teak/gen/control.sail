@@ -158,6 +158,11 @@ val CallAcc : (bits(1), bits(1)) -> unit
 val Context : bits(1) -> unit
 val ReturnPc : (bits(4), bits(2), bits(8)) -> unit
 
+val BlockRepeat : (bits(2), bits(8), bits(18)) -> unit
+val RepeatOne : (bits(2), bits(8)) -> unit
+val RepeatFrame : (bits(1), bits(3)) -> unit
+val LeaveLoop : bits(1) -> unit
+
 val execute : instruction -> unit
 scattered function execute
 function clause execute(T000_nop()) = ()
@@ -586,4 +591,15 @@ function clause execute(T113_ret(a)) = ReturnPc(a, 0b00, 0x00)
 function clause execute(T115_reti(a)) = ReturnPc(a, 0b01, 0x00)
 function clause execute(T116_retic(a)) = ReturnPc(a, 0b10, 0x00)
 function clause execute(T119_rets(a)) = ReturnPc(0x0, 0b00, a)
+function clause execute(T089_bkrep(a, b)) = BlockRepeat(0b00, a, 0b00 @ b)
+function clause execute(T090_bkrep(a, b, c)) = BlockRepeat(0b01, 0b000 @ a, c @ b)
+function clause execute(T091_bkrep_r6(a, b)) = BlockRepeat(0b10, 0x00, b @ a)
+function clause execute(T092_bkreprst(a)) = RepeatFrame(0b1, 0b0 @ a)
+function clause execute(T093_bkreprst_memsp(a, b)) = RepeatFrame(0b1, 0b100)
+function clause execute(T094_bkrepsto(a, b)) = RepeatFrame(0b0, 0b0 @ a)
+function clause execute(T095_bkrepsto_memsp(a, b, c)) = RepeatFrame(0b0, 0b100)
+function clause execute(T106_break_()) = LeaveLoop(0b0)
+function clause execute(T153_rep(a)) = RepeatOne(0b00, a)
+function clause execute(T154_rep(a)) = RepeatOne(0b01, 0b000 @ a)
+function clause execute(T155_rep_r6(a)) = RepeatOne(0b10, 0x00)
 end execute

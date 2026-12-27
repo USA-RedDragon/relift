@@ -99,9 +99,26 @@ const SARP1: Reg = Reg(83);
 const SARP2: Reg = Reg(84);
 const SARP3: Reg = Reg(85);
 
+const REP: Reg = Reg(86);
+const LOOP0START: Reg = Reg(87);
+const LOOP0END: Reg = Reg(88);
+const LOOP0HIGH: Reg = Reg(89);
+const LOOP1START: Reg = Reg(90);
+const LOOP1END: Reg = Reg(91);
+const LOOP1HIGH: Reg = Reg(92);
+const LOOP1COUNT: Reg = Reg(93);
+const LOOP2START: Reg = Reg(94);
+const LOOP2END: Reg = Reg(95);
+const LOOP2HIGH: Reg = Reg(96);
+const LOOP2COUNT: Reg = Reg(97);
+const LOOP3START: Reg = Reg(98);
+const LOOP3END: Reg = Reg(99);
+const LOOP3HIGH: Reg = Reg(100);
+const LOOP3COUNT: Reg = Reg(101);
+
 /// Control register slots. The architectural field widths are enforced by the model.
 pub fn registers() -> RegFile {
-    static DECLS: [RegDecl; 86] = [
+    static DECLS: [RegDecl; 102] = [
         RegDecl {
             name: "ps0",
             width: Width::W16,
@@ -444,6 +461,70 @@ pub fn registers() -> RegFile {
         },
         RegDecl {
             name: "sarp3",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "rep",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "loop0start",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "loop0end",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "loop0high",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "loop1start",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "loop1end",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "loop1high",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "loop1count",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "loop2start",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "loop2end",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "loop2high",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "loop2count",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "loop3start",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "loop3end",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "loop3high",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "loop3count",
             width: Width::W16,
         },
     ];

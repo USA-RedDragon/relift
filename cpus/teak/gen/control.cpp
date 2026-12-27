@@ -63,7 +63,7 @@ int main() {
             std::printf(" %llu", static_cast<unsigned long long>(v));
         for (unsigned i = 0; i < 6; ++i) std::printf(" %u", unsigned(state.r[i]));
         std::printf(" %u %u %u %u %u %u %u %u %u", unsigned(state.y[0]), unsigned(state.x[0]),
-                    unsigned(state.Lc()), state.Get<Teakra::mod0>() & 0x3ffu,
+                    unsigned(state.bkrep_stack[0].lc), state.Get<Teakra::mod0>() & 0x3ffu,
                     state.Get<Teakra::mod1>() & 0xf000u, unsigned(state.Get<Teakra::mod2>()),
                     state.Get<Teakra::mod3>() & 0xef7fu, state.Get<Teakra::stt2>() & 0xf00fu,
                     unsigned(state.fc1));
@@ -86,6 +86,12 @@ int main() {
                        alt.Get<Teakra::ar0>(),alt.Get<Teakra::ar1>(),alt.Get<Teakra::arp0>(),
                        alt.Get<Teakra::arp1>(),alt.Get<Teakra::arp2>(),alt.Get<Teakra::arp3>()})
             std::printf(" %u", unsigned(v));
+        std::printf(" %u", unsigned(state.rep));
+        for (unsigned i = 0; i < 4; ++i) {
+            auto& f = state.bkrep_stack[i];
+            std::printf(" %u %u %u", f.start & 65535, f.end & 65535, (f.start >> 16) | ((f.end >> 16) << 8));
+            if (i) std::printf(" %u", unsigned(f.lc));
+        }
     };
     unsigned word, form, imm, length;
     while (std::scanf("%u%u%u%u", &word, &form, &imm, &length) == 4) {
@@ -178,6 +184,21 @@ int main() {
             if (trial == 7) state.Set<Teakra::mod2>(0);
             else for (auto offsets : {&state.aroffset, &state.arpoffseti, &state.arpoffsetj})
                 for (auto& off : *offsets) if (off == 2) off = trial & 1 ? 3 : 1;
+            if ((form >= 89 && form <= 95) || form == 106 || (form >= 153 && form <= 155)) {
+                state.bcn = trial % 4 + (form == 106 || form == 94 || form == 95);
+                state.lp = state.bcn != 0;
+                for (auto& f : state.bkrep_stack) {
+                    f.start = rng() & 0x3ffff;
+                    f.end = rng() & 0x3ffff;
+                    if (f.end + 1 == pc + length) f.end ^= 1;
+                    f.lc = rng();
+                }
+                if (form == 92 || form == 93) {
+                    uint16_t p = form == 92 ? state.r[state.arrn[word & 3]] : state.sp;
+                    data_ram[p++] = (rng() & 0x7fff) | ((state.lp || trial) ? 0x8000 : 0);
+                    for (unsigned i = 0; i < 3; ++i) data_ram[p++] = rng();
+                }
+            }
             if (form == 113 || form == 115 || form == 116 || form == 119) {
                 data_ram[uint16_t(state.sp + state.cpc)] = rng() & 3;
                 data_ram[uint16_t(state.sp + !state.cpc)] = rng();
