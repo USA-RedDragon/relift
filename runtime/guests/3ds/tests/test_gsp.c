@@ -220,6 +220,32 @@ TEST(hw_registers_write_and_read_back_through_static_buffers)
     CHECK_EQ(ctr_read32(BUF + 0x24u), 0x0008FF41u);
 }
 
+TEST(display_transfer_scales_the_register_dimensions_before_checking_the_output_span)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t ev, code;
+    CHECK(registered(caller(), &ev, &code) != 0);
+    uint32_t in = linear(0x4000), out = in + 0x3000u;
+    for (uint32_t y = 0; y < 32; y++)
+        for (uint32_t x = 0; x < 64; x++)
+            ctr_write32(in + 4u * ctr_tile_index(x, y, 64), (x & ~1u) << 24 | (y & ~1u) << 16 | 0xFFu);
+    ctr_write32(out + 2048u, 0xAABBCCDDu);
+    ctr_lock();
+    ctr_gsp_reg_write(0x400C00u, ctr_gsp_to_phys(in) >> 3);
+    ctr_gsp_reg_write(0x400C04u, ctr_gsp_to_phys(out) >> 3);
+    ctr_gsp_reg_write(0x400C08u, 32u << 16 | 64u);
+    ctr_gsp_reg_write(0x400C0Cu, 32u << 16 | 64u);
+    ctr_gsp_reg_write(0x400C10u, CTR_XF_SCALE_XY << 24 | CTR_XF_FLIP_V);
+    ctr_gsp_reg_write(0x400C18u, 1);
+    ctr_unlock();
+    CHECK_EQ(ctr_read32(out), 0x001E00FFu);
+    CHECK_EQ(ctr_read32(out + 2044u), 0x3E0000FFu);
+    CHECK_EQ(ctr_read32(out + 2048u), 0xAABBCCDDu);
+    CHECK_EQ(ctr_gsp_reg_read(0x400C18u), 0x100u);
+    CHECK_EQ(shm8(0xC), CTR_IRQ_PPF);
+}
+
 TEST(a_memory_fill_runs_from_its_registers)
 {
     if (!T_FIXTURE(boot()))

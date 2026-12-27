@@ -184,10 +184,16 @@ void ctr_gsp_irq(uint32_t irq)
 
 static uint64_t dim_bytes(uint32_t dim, uint32_t fmt) { return (uint64_t)(dim & 0xFFFFu) * (dim >> 16) * ctr_px_bytes(fmt); }
 
+/** @brief 3dbrew GPU/External Registers: downscaled transfers program the dimensions before the box filter. */
 static void display_transfer(uint32_t in_va, uint32_t out_va, uint32_t in_dim, uint32_t out_dim, uint32_t flags)
 {
     ctr_xfer x = { in_dim & 0xFFFFu, in_dim >> 16, out_dim & 0xFFFFu, out_dim >> 16, flags };
-    uint64_t in_size = dim_bytes(in_dim, flags >> 8), out_size = dim_bytes(out_dim, flags >> 12);
+    uint32_t scale = flags >> 24 & 3u;
+    if (scale == CTR_XF_SCALE_X || scale == CTR_XF_SCALE_XY)
+        x.out_w /= 2;
+    if (scale == CTR_XF_SCALE_XY)
+        x.out_h /= 2;
+    uint64_t in_size = dim_bytes(in_dim, flags >> 8), out_size = dim_bytes(x.out_w | x.out_h << 16, flags >> 12);
     const uint8_t *in = span(in_va, in_size, false);
     uint8_t *out = span(out_va, out_size, true);
     if (!in || !out || !ctr_display_transfer(in, (size_t)in_size, out, (size_t)out_size, &x))
