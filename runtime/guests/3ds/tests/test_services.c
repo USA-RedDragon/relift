@@ -18,6 +18,9 @@
 #include "runner.h"
 
 #include <string.h>
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 #define TEXT 0x00100000u
 #define BUF 0x00200000u
@@ -644,6 +647,46 @@ TEST(fs_reads_the_romfs_and_writes_the_sd_card_and_save_data)
     CHECK_EQ(request(c, fs, close2, 3, out), RL_OK);
     CHECK_EQ(out[1], CTR_OK);
 }
+
+#if !defined(_WIN32)
+TEST(fs_host_archive_opens_require_owned_regular_entries)
+{
+    char dir[512], sd[600], outside[600], entry[700], text[64];
+    if (!T_FIXTURE(t_fixture_mkdtemp(dir, sizeof dir, "rl_3dsfs_XXXXXX")) || !T_FIXTURE(boot()))
+        return;
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
+    ctr_fs_configure(NULL, "confinement test");
+    rl_ctx *c = caller();
+    uint32_t fs = service(c, "fs:USER");
+    uint32_t hi = 0, lo = sdmc_archive(c, fs, 9, &hi);
+    CHECK(lo != 0);
+    if (!T_FIXTURE(ctr_fs_host_dir(9, sd, sizeof sd)))
+        return;
+    snprintf(outside, sizeof outside, "%s/owner.txt", dir);
+    FILE *f = fopen(outside, "wb");
+    if (!T_FIXTURE(f != NULL))
+        return;
+    fputs("owner", f);
+    fclose(f);
+    snprintf(entry, sizeof entry, "%s/linked.txt", sd);
+    if (!T_FIXTURE(symlink(outside, entry) == 0))
+        return;
+    snprintf(entry, sizeof entry, "%s/linked-dir", sd);
+    if (!T_FIXTURE(symlink(dir, entry) == 0))
+        return;
+    snprintf(entry, sizeof entry, "%s/shared.txt", sd);
+    if (!T_FIXTURE(link(outside, entry) == 0))
+        return;
+    uint32_t result;
+    CHECK_EQ(open_file(c, fs, lo, hi, "/linked.txt", 1, &result), 0u);
+    CHECK_EQ(open_file(c, fs, lo, hi, "/linked-dir/owner.txt", 1, &result), 0u);
+    CHECK_EQ(open_file(c, fs, lo, hi, "/shared.txt", 2, &result), 0u);
+    CHECK(host_text(outside, text, sizeof text));
+    CHECK(!strcmp(text, "owner"));
+    CHECK(open_file(c, fs, lo, hi, "/owned.txt", 6, &result) != 0);
+}
+#endif
 
 #define RNONE 0xFFFFFFFFu
 

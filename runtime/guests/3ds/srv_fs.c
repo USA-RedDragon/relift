@@ -42,6 +42,8 @@
 #include <sys/statvfs.h>
 #endif
 #include "hostio_win.h"
+#define FS_GUEST_PATH 1023u
+#include "fs_host.h"
 
 #ifndef PATH_MAX
 #define PATH_MAX 4096
@@ -286,6 +288,119 @@ static uint32_t host_path(const char *root, const char *p, char *out, size_t cap
         s += m;
     }
     return CTR_OK;
+}
+
+static bool parent_component(const char *path, const char *separators)
+{
+    while (*path) {
+        path += strspn(path, separators);
+        size_t n = strcspn(path, separators);
+        if (n == 2 && path[0] == '.' && path[1] == '.')
+            return true;
+        path += n;
+    }
+    return false;
+}
+
+static fs_handle descend(fs_handle parent, const char *name)
+{
+    fs_handle next = fs_host_directory(parent, name);
+    int e = errno;
+    fs_host_close(parent);
+    errno = e;
+    return next;
+}
+
+static fs_handle file_root(const char *path)
+{
+    char full[PATH_MAX];
+#if defined(_WIN32)
+    const char *rest = path[0] && path[1] == ':' ? path + 2 : path;
+    if (parent_component(rest, "/\\")) {
+        errno = EACCES;
+        return FS_HANDLE_INVALID;
+    }
+    DWORD n = GetFullPathNameA(path, sizeof full, full, NULL);
+    if (!n || n >= sizeof full) {
+        errno = n ? ENAMETOOLONG : fs_win_error(GetLastError());
+        return FS_HANDLE_INVALID;
+    }
+    if (n < 3 || full[1] != ':' || full[2] != '\\' ||
+        !((full[0] >= 'A' && full[0] <= 'Z') || (full[0] >= 'a' && full[0] <= 'z'))) {
+        errno = ENOSYS;
+        return FS_HANDLE_INVALID;
+    }
+    char drive[] = { full[0], ':', '\\', 0 };
+    fs_handle dir = fs_host_root(drive);
+    char *p = full + 3;
+    for (char *q = p; *q; q++)
+        if (*q == '\\')
+            *q = '/';
+#else
+    if (parent_component(path, "/")) {
+        errno = EACCES;
+        return FS_HANDLE_INVALID;
+    }
+    if (snprintf(full, sizeof full, "%s", path) >= (int)sizeof full) {
+        errno = ENAMETOOLONG;
+        return FS_HANDLE_INVALID;
+    }
+    fs_handle dir = fs_host_root(*full == '/' ? "/" : ".");
+    char *p = full;
+#endif
+    while (dir != FS_HANDLE_INVALID && *p) {
+        p += strspn(p, "/");
+        char *end = p + strcspn(p, "/");
+        char sep = *end;
+        *end = 0;
+        if (*p && strcmp(p, "."))
+            dir = descend(dir, p);
+        p = end + (sep != 0);
+    }
+    return dir;
+}
+
+static bool owned_file(int fd)
+{
+#if defined(_WIN32)
+    BY_HANDLE_FILE_INFORMATION info;
+    fs_handle h = (fs_handle)_get_osfhandle(fd);
+    return GetFileInformationByHandle(h, &info) && info.nNumberOfLinks == 1;
+#else
+    struct stat st;
+    return fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_nlink == 1;
+#endif
+}
+
+static int confined_open(const char *root, char *path, int flags)
+{
+    fs_handle dir = file_root(root);
+    char *name = path + 1;
+    while (dir != FS_HANDLE_INVALID) {
+        char *slash = strchr(name, '/');
+        if (!slash)
+            break;
+        *slash = 0;
+        dir = descend(dir, name);
+        name = slash + 1;
+    }
+    if (dir == FS_HANDLE_INVALID)
+        return -1;
+    fs_entry entry;
+    int fd = -1;
+    if (!fs_host_stat(dir, name, &entry) && !entry.regular)
+        errno = EACCES;
+    else
+        fd = fs_host_file(dir, name, flags);
+    int e = errno;
+    fs_host_close(dir);
+    if (fd >= 0 && !owned_file(fd)) {
+        close(fd);
+        fd = -1;
+        e = EACCES;
+    }
+    errno = e;
+    return fd;
 }
 
 static fs_archive *archive_of(uint32_t lo, uint32_t hi)
@@ -930,20 +1045,18 @@ static int open_in(ctr_call *k, fs_archive *a, uint32_t type, uint32_t size, uin
             return ctr_reply(k, host_error(errno), 1);
         return new_file(k, fd, 0, true, false);
     }
-    char host[PATH_MAX];
-    if ((r = host_path(a->root, path, host, sizeof host)) != CTR_OK)
+    char relative[sizeof path];
+    if ((r = host_path("", path, relative, sizeof relative)) != CTR_OK)
         return ctr_reply(k, r, 1);
-    bool dir = false;
-    bool there = exists(host, &dir);
-    if (there && dir)
-        return ctr_reply(k, FS_NOT_FOUND, 1);
-    if (!there && !(flags & OPEN_CREATE))
+    if (!relative[0])
         return ctr_reply(k, FS_NOT_FOUND, 1);
     bool write = (flags & OPEN_WRITE) != 0;
     int mode = write ? O_RDWR : O_RDONLY;
     if (flags & OPEN_CREATE)
         mode |= O_CREAT;
-    int fd = open(host, mode | O_BINARY, 0666);
+    int fd = confined_open(a->root, relative, mode | O_BINARY);
+    if (fd < 0 && errno == ENOSYS)
+        return ctr_unsupported(k, "host handle-relative 3DS file open");
     if (fd < 0)
         return ctr_reply(k, host_error(errno), 1);
     return new_file(k, fd, 0, false, write);
