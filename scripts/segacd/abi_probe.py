@@ -17,6 +17,8 @@ REPORT = struct.Struct(">H4I3H")
 DONE = 0xA55A
 CASES = ("cdbios",)
 DEFAULT_TIMEOUT_SECONDS = 600
+STOP_EXIT_STATUS = 70
+STOP_KINDS = ("missed code", "no instruction", "bad resume")
 
 
 def words(*items):
@@ -125,6 +127,24 @@ def print_report(entries):
     return 1 if "fail" in entries.values() else 2 if "unresolved" in entries.values() else 0
 
 
+def run_failure_detail(status, report_dir):
+    detail = f"run failed (exit status {status}"
+    if status == STOP_EXIT_STATUS:
+        try:
+            reports = list(report_dir.glob("relift-stop-*.txt"))
+            if len(reports) == 1 and not reports[0].is_symlink() and reports[0].is_file():
+                with reports[0].open("rb") as report:
+                    if report.readline(32) == b"relift stop report 1\n":
+                        line = report.readline(64)
+                        for kind in STOP_KINDS:
+                            if line == f"kind: {kind}\n".encode("ascii"):
+                                detail += f"; stop kind: {kind}"
+                                break
+        except OSError:
+            pass
+    return detail + ")"
+
+
 def run_local(bios, output, relift, timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
     """Run authorized local firmware only; no source, build, or RAM dump is exported."""
     inventory = HERE.parents[1] / "docs/coverage/segacd/bios.tsv"
@@ -156,10 +176,17 @@ def run_local(bios, output, relift, timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
                 subprocess.run(base + ["-j", "4", "build"], **(opts | {"stderr": subprocess.PIPE}))
                 exe = root / "cache/projects/probe/build/host/probe"
                 stage = "run"
-                subprocess.run([str(exe), "--headless", "--frames", "600", "--dump-ram", "ram.bin",
-                                "--save", "disposable-save.bin"], **opts)
-                stage = "report"
-                ram = (project / "ram.bin").read_bytes()
+                report_dir = root / "run-reports"
+                report_dir.mkdir(mode=0o700)
+                run_opts = opts | {"env": opts["env"] | {"RELIFT_REPORT_DIR": str(report_dir)}}
+                try:
+                    subprocess.run([str(exe), "--headless", "--frames", "600", "--dump-ram", "ram.bin",
+                                    "--save", "disposable-save.bin"], **run_opts)
+                except subprocess.CalledProcessError as error:
+                    print(f"{group}: {run_failure_detail(error.returncode, report_dir)}", file=sys.stderr)
+                else:
+                    stage = "report"
+                    ram = (project / "ram.bin").read_bytes()
         except subprocess.TimeoutExpired:
             print(f"{group}: {stage} timed out", file=sys.stderr)
         except (OSError, subprocess.SubprocessError) as error:
@@ -170,7 +197,7 @@ def run_local(bios, output, relift, timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
                     detail += f": {lines[-1]}"
             print(f"{group}: {detail}", file=sys.stderr)
         else:
-            if not any(probe_record(ram, i) for i in range(1, len(spec["cases"]) + 1)):
+            if stage == "report" and not any(probe_record(ram, i) for i in range(1, len(spec["cases"]) + 1)):
                 print(f"{group}: no report", file=sys.stderr)
         results.update(compare(spec, ram))
     try:
