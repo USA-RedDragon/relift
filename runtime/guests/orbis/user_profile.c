@@ -93,7 +93,47 @@ uint64_t h_sceUserServiceGetAgeLevel(rl_orbis_call *k)
     return 0;
 }
 
+/** @brief Accept only the observed PS5 preset record and refusal cases.
+ * obSCEne de5efc406319ade18df00654025494804405a7fb (MIT OR Apache-2.0),
+ * report-20261013-172400.log:2981-2984,11959-11969: initialized local user,
+ * leading little-endian 0x28 and zero payload returned zero with no changed bytes.
+ * Field meanings, actual store scope and version layout are not established.
+ */
 uint64_t h_sceUserServiceGetGamePresets(rl_orbis_call *k)
 {
-    rl_orbis_stop_import_args(k->a, "orbis-user-profile", "sceUserServiceGetGamePresets", "virtual preset policy is not configured");
+    const char *api = "sceUserServiceGetGamePresets";
+    const uint32_t user = (uint32_t)k->a[0];
+    const uint64_t addr = k->a[1];
+    const bool local = user == RL_ORBIS_LOCAL_USER_ID;
+    uint8_t header[8], record[0x40];
+    if (!rl_orbis_user_service_initialized())
+        rl_orbis_stop_import_args(k->a, "orbis-user-profile", api, "preset client state is not verified");
+    if (local && !addr)
+        return USER_PROFILE_PARAMETER;
+    if (!rl_orbis_guest_accessible(addr, sizeof header, RL_VM_R) || !rl_orbis_read(addr, header, sizeof header))
+        rl_orbis_stop_import_args(k->a, "orbis-user-profile", api, "preset header is not readable");
+    for (size_t i = 1; i < sizeof header; ++i)
+        if (header[i])
+            rl_orbis_stop_import_args(k->a, "orbis-user-profile", api, "preset header is not verified");
+    size_t size;
+    uint8_t fill;
+    uint32_t result;
+    if (local && header[0] == 0x28) {
+        size = 0x28;
+        fill = 0;
+        result = 0;
+    } else if ((local && (header[0] == 0 || header[0] == 0x40)) ||
+               ((local || user == 0 || user == UINT32_MAX) && header[0] == 0x30)) {
+        size = header[0] == 0x40 ? 0x40 : 0x30;
+        fill = 0xcc;
+        result = USER_PROFILE_NOT_LOGGED_IN;
+    } else {
+        rl_orbis_stop_import_args(k->a, "orbis-user-profile", api, "preset user and header combination is not verified");
+    }
+    if (!rl_orbis_guest_accessible(addr, size, RL_VM_R | RL_VM_W) || !rl_orbis_read(addr, record, size))
+        rl_orbis_stop_import_args(k->a, "orbis-user-profile", api, "preset record is not readable and writable");
+    for (size_t i = 0; i < size; ++i)
+        if (record[i] != (i < sizeof header ? header[i] : fill))
+            rl_orbis_stop_import_args(k->a, "orbis-user-profile", api, "preset payload is not verified");
+    return result;
 }

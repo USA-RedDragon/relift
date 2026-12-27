@@ -56,27 +56,6 @@ static void catch_profile_stop(const char *kind, const char *text)
     longjmp(stopped, 1);
 }
 
-static void check_profile_stop(const char *name, const char *reason)
-{
-    const rl_orbis_hle *h = profile_hle(name);
-    CHECK(h != NULL);
-    CHECK_EQ(h->profiles, RL_ORBIS_HLE_PS5);
-    CHECK(!strcmp(h->library, "libSceUserService"));
-    init_profile();
-    rl_orbis_set_stop_hook(catch_profile_stop);
-    const int hit = setjmp(stopped);
-    if (!hit) {
-        rl_orbis_call k = { .a = { 1, profile_data } };
-        (void)h->fn(&k);
-    }
-    rl_orbis_set_stop_hook(NULL);
-    CHECK(hit);
-    CHECK(!strcmp(stop_kind, "orbis-user-profile"));
-    CHECK(strstr(stop_text, name) != NULL);
-    CHECK(strstr(stop_text, reason) != NULL);
-    CHECK_EQ(rl_orbis_ld64(profile_data), profile_guard);
-}
-
 TEST(orbis_profile_age_rejects_the_measured_logged_out_user)
 {
     const rl_orbis_hle *h = profile_hle("sceUserServiceGetAgeLevel");
@@ -133,7 +112,58 @@ TEST(orbis_profile_age_writes_one_local_adult_word)
     CHECK_EQ(rl_orbis_ld64(profile_data + 8), profile_guard);
 }
 
-TEST(orbis_profile_stops_before_inventing_game_presets)
+static uint64_t call_game_presets(const rl_orbis_hle *h, uint32_t user, uint64_t pointer)
 {
-    check_profile_stop("sceUserServiceGetGamePresets", "preset policy");
+    volatile uint64_t rc = UINT64_MAX;
+    rl_orbis_set_stop_hook(catch_profile_stop);
+    if (!setjmp(stopped)) {
+        rl_orbis_call k = { .a = { user, pointer } };
+        rc = h->fn(&k);
+    }
+    rl_orbis_set_stop_hook(NULL);
+    return rc;
+}
+
+TEST(orbis_profile_game_presets_accepts_the_measured_zero_record)
+{
+    const rl_orbis_hle *h = profile_hle("sceUserServiceGetGamePresets");
+    CHECK(h != NULL);
+    init_profile();
+    uint8_t before[64] = { 0x28 }, after[64];
+    memset(before + 0x28, 0xb7, sizeof before - 0x28);
+    CHECK(rl_orbis_write(profile_data, before, sizeof before));
+    CHECK_EQ(call_game_presets(h, 1, profile_data), 0);
+    CHECK(rl_orbis_read(profile_data, after, sizeof after));
+    CHECK(!memcmp(before, after, sizeof before));
+    before[0x27] = 1;
+    CHECK(rl_orbis_write(profile_data, before, sizeof before));
+    CHECK_EQ(call_game_presets(h, 1, profile_data), UINT64_MAX);
+    CHECK(!strcmp(stop_kind, "orbis-user-profile"));
+    CHECK(strstr(stop_text, "sceUserServiceGetGamePresets") != NULL);
+    CHECK(rl_orbis_read(profile_data, after, sizeof after));
+    CHECK(!memcmp(before, after, sizeof before));
+    CHECK_EQ(call_game_presets(h, 0, profile_data), UINT64_MAX);
+    CHECK_EQ(call_game_presets(h, 1, profile_data + RL_ORBIS_PAGE - 8), UINT64_MAX);
+}
+
+TEST(orbis_profile_game_presets_returns_the_measured_refusals)
+{
+    const rl_orbis_hle *h = profile_hle("sceUserServiceGetGamePresets");
+    CHECK(h != NULL);
+    init_profile();
+    CHECK_EQ(call_game_presets(h, 1, 0), UINT32_C(0x80960005));
+    CHECK_EQ(call_game_presets(h, 0, 0), UINT64_MAX);
+    const uint32_t users[] = { 1, 1, 1, 0, UINT32_MAX };
+    const uint8_t headers[] = { 0, 0x30, 0x40, 0x30, 0x30 };
+    uint8_t before[64], after[64];
+    for (size_t i = 0; i < sizeof headers; ++i) {
+        memset(before, 0xcc, sizeof before);
+        memset(before, 0, 8);
+        before[0] = headers[i];
+        CHECK(rl_orbis_write(profile_data, before, sizeof before));
+        CHECK_EQ(call_game_presets(h, users[i], profile_data), UINT32_C(0x80960009));
+        CHECK(rl_orbis_read(profile_data, after, sizeof after));
+        CHECK(!memcmp(before, after, sizeof before));
+    }
+    CHECK_EQ(call_game_presets(h, 3, profile_data), UINT64_MAX);
 }
