@@ -284,6 +284,24 @@ static void clear_bound(void)
     g_nbound = 0;
 }
 
+static bool hle_library_matches(const rl_orbis_hle *hle, const char *library, unsigned profile)
+{
+    static const struct { uint64_t nid; const char *source, *alias; unsigned profile; } aliases[] = {
+        { UINT64_C(0x9fcf2fc770b99d6f), "libkernel", "libScePosix", RL_ORBIS_HLE_PS5 },
+    };
+    if (!hle->library)
+        return true;
+    if (!library)
+        return false;
+    if (!strcmp(hle->library, library))
+        return true;
+    for (size_t i = 0; i < sizeof aliases / sizeof aliases[0]; ++i)
+        if (aliases[i].nid == hle->nid && aliases[i].profile == profile &&
+            !strcmp(aliases[i].source, hle->library) && !strcmp(aliases[i].alias, library))
+            return true;
+    return false;
+}
+
 int rl_orbis_bind_imports(const rl_orbis_import *imports, size_t count)
 {
     clear_bound();
@@ -301,8 +319,7 @@ int rl_orbis_bind_imports(const rl_orbis_import *imports, size_t count)
         g_bound[i].library = imports[i].library ? strdup(imports[i].library) : NULL;
         g_bound[i].module = imports[i].module ? strdup(imports[i].module) : NULL;
         const rl_orbis_hle *hle = rl_orbis_hle_find(imports[i].nid);
-        if (hle && (!(hle->profiles & profile) ||
-                    (hle->library && (!imports[i].library || strcmp(hle->library, imports[i].library)))))
+        if (hle && (!(hle->profiles & profile) || !hle_library_matches(hle, imports[i].library, profile)))
             hle = NULL;
         g_bound[i].hle = hle;
         g_nbound = i + 1;

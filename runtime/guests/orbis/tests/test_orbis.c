@@ -905,6 +905,18 @@ static uint64_t start_fn(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+static uint64_t posix_time_fn(rl_ctx *c, uint8_t *mem)
+{
+    c->r[RL_X64_RDI] = DATA + 0x800;
+    c->r[RL_X64_RSI] = 0;
+    CALL_SLOT(SLOT_MISSING, CODE + 0x2e8, CODE + 0x2e0);
+    uint64_t seconds = rl_ld64(mem, DATA + 0x800);
+    uint64_t micros = rl_ld64(mem, DATA + 0x808);
+    c->r[RL_X64_RDI] = c->r[RL_X64_RAX] == 0 && seconds != 0 && micros < 1000000 ? 46 : 92;
+    CALL_SLOT(SLOT_EXIT, CODE + 0x2f0, CODE + 0x2e8);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
 static uint64_t missing_fn(rl_ctx *c, uint8_t *mem)
 {
     c->r[RL_X64_RDI] = DATA + 0x800;
@@ -2063,6 +2075,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x240, 0x38, 0, exit_thread_probe_fn }, { CODE + 0x280, 0x18, 0, exit_worker_fn },
     { CODE + 0x2a0, 0x20, 0, module_stop_probe_fn },
     { CODE + 0x2c0, 8, 0, guard_probe_fn },
+    { CODE + 0x2e0, 0x18, 0, posix_time_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
     { CODE + 0x3c0, 8, 0, policy_probe_fn },
     { CODE + 0x3e0, 8, 0, net_errno_probe_fn },
@@ -4573,6 +4586,28 @@ TEST(orbis_pad_speaker_mix_level_stops_by_name)
     char out[4096];
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
     CHECK(strstr(out, "sceAudioOutSetMixLevelPadSpk: volume ABI is not implemented") != NULL);
+}
+
+TEST(orbis_ps5_posix_gettimeofday_shares_only_the_kernel_binding)
+{
+    static const struct { const char *library; bool ps5; int status; } cases[] = {
+        { "libkernel", true, 46 }, { "libScePosix", true, 46 },
+        { "libSceFake", true, 70 }, { "libScePosix", false, 70 },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        rl_orbis_segment segs[2];
+        fill_segments(segs);
+        const rl_orbis_import imports[] = {
+            { SLOT_MISSING, UINT64_C(0x9fcf2fc770b99d6f), cases[i].library, "libkernel" },
+            { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+        };
+        rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+        p.entry = CODE + 0x2e0;
+        p.gfx10 = cases[i].ps5;
+        run_args a = { &p, NULL };
+        char out[4096];
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), cases[i].status);
+    }
 }
 
 TEST(orbis_an_unimplemented_nid_stops_naming_it_its_library_and_module)
