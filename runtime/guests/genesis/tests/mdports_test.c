@@ -1,5 +1,6 @@
 #include "runner.h"
 #include "run/genesismain.h"
+#include <relift/mouse.h>
 #include <relift/settings.h>
 
 TEST(md_native_ea_tap_routes_four_distinct_host_pads)
@@ -46,6 +47,40 @@ static void read_nibbles(md_io *io, unsigned reg, uint64_t t, const uint8_t *pac
         CHECK_EQ(md_io_read(io, t, reg) & 31, (tr >> 1) | packet[i]);
     }
     md_io_write(io, t, reg, 0x60);
+}
+
+TEST(md_native_mouse_consumes_all_host_motion_once)
+{
+    static md_machine m;
+    md_accessories accessories = {0};
+    md_io_reset(&m.io, 53693175, true, false, true, false);
+    CHECK(md_declare_pads());
+    CHECK(md_accessories_declare());
+    char *argv[] = {"fixture", "--relift-set", "genesis.p1.device=mouse"};
+    rl_settings_args(3, argv);
+    md_accessories_attach(&accessories, &m.io);
+
+    rl_mouse_hid_request(true);
+    rl_input_snapshot report = {0};
+    report.pointer.dx = 2;
+    report.pointer.dy = -3;
+    report.pointer.buttons = 1;
+    rl_input_publish(&report);
+    report.pointer.dx = 5;
+    report.pointer.dy = -6;
+    rl_input_publish(&report);
+    report.pointer.dx = report.pointer.dy = 0;
+    rl_input_publish(&report);
+
+    md_poll_pads(&m, &accessories, 0);
+    const uint8_t moved[] = {11, 15, 15, 0, 1, 0, 7, 0, 9};
+    read_nibbles(&m.io, 1, 0, moved, sizeof moved);
+    md_poll_pads(&m, &accessories, 1);
+    const uint8_t held[] = {11, 15, 15, 0, 1, 0, 0, 0, 0};
+    read_nibbles(&m.io, 1, 200000, held, sizeof held);
+    rl_mouse_hid_request(false);
+    rl_input_publish(&(rl_input_snapshot){0});
+    md_accessories_free(&accessories, &m.io);
 }
 
 TEST(md_native_mouse_keyboard_and_keypad_sample_host_input)

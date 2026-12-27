@@ -4,6 +4,7 @@
 #include "genesismain.h"
 #include <relift/audio.h>
 #include <relift/filesave.h>
+#include <relift/mouse.h>
 #include <relift/pacing.h>
 #include <relift/post.h>
 #include <relift/settings.h>
@@ -81,6 +82,20 @@ static bool dump(const char *path, const void *bytes, size_t size, uint32_t heig
     return fclose(f) == 0 && ok;
 }
 
+static bool uses_mouse(const md_io *io)
+{
+    for (unsigned port = 0; port < 3; port++) {
+        const md_io_port *p = &io->port[port];
+        if (p->device == MD_IO_MOUSE || p->device == MD_IO_MOUSE2)
+            return true;
+        if (p->device == MD_IO_SEGA_TAP)
+            for (unsigned slot = 0; slot < 4; slot++)
+                if (p->tap[slot].device == MD_IO_MOUSE || p->tap[slot].device == MD_IO_MOUSE2)
+                    return true;
+    }
+    return false;
+}
+
 static int run(void *arg)
 {
     host *h = arg;
@@ -89,15 +104,20 @@ static int run(void *arg)
         fprintf(stderr, "relift-genesis: machine or save initialization failed\n");
         return 1;
     }
+    md_accessories_attach(&h->accessories, &h->m.io);
+    bool mouse = !h->headless && uses_mouse(&h->m.io);
+    if (mouse)
+        rl_mouse_hid_request(true);
     if (b && b->present_rgb && !h->headless)
         h->win = b->open(h->title, MD_VDP_W * 3, 224 * 3);
     if (h->win && !h->muted)
         h->out = rl_audio_open(48000, 2);
     if (h->out)
         rl_audio_pause(h->out, false);
-    md_accessories_attach(&h->accessories, &h->m.io);
     md_poll_pads(&h->m, &h->accessories, 0);
     int rc = md_machine_run(&h->m);
+    if (mouse)
+        rl_mouse_hid_request(false);
     if (h->out)
         rl_audio_close(h->out);
     if (h->win)

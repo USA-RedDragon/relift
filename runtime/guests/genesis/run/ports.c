@@ -1,4 +1,5 @@
 #include "genesismain.h"
+#include <relift/mouse.h>
 #include <relift/ports.h>
 
 extern const rl_port_decl md_ports[];
@@ -10,7 +11,17 @@ void md_poll_pads(md_machine *m, md_accessories *accessories, uint64_t frame)
 {
     rl_ports_script_frame(frame);
     rl_input_snapshot snapshot;
-    rl_input_sample(&snapshot);
+    if (rl_mouse_hid_requested(NULL)) {
+        rl_input_hid_source source;
+        rl_mouse_hid_state mouse;
+        rl_input_hid_prepare(&source);
+        if (!rl_input_hid_snapshot(&source, true, &snapshot, &mouse)) {
+            rl_input_sample(&snapshot);
+            snapshot.pointer.dx = snapshot.pointer.dy = 0;
+        }
+    } else {
+        rl_input_sample(&snapshot);
+    }
     uint16_t players[RL_INPUT_PADS] = {0};
     for (unsigned i = 0; i < md_ports_count && i < 2; i++) {
         for (unsigned b = 0; b < md_ports[i].count; b++)
