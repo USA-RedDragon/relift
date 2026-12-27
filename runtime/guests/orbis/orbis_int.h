@@ -45,6 +45,8 @@ int64_t rl_orbis_sys_fstat(rl_orbis_call *k);
 int rl_orbis_fd_close(int fd);
 int rl_orbis_fd_limit(void);
 int rl_orbis_fd_sync(int fd);
+int64_t rl_orbis_sys_poll(rl_orbis_call *k, bool ppoll);
+int64_t rl_orbis_sys_select(rl_orbis_call *k, bool pselect);
 
 /** @brief Sets errno and gives the value of a failed POSIX wrapper. */
 uint64_t rl_orbis_fail(int e);

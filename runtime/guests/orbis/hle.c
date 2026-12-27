@@ -902,6 +902,7 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     }
     case 6: result = -rl_orbis_fd_close((int32_t)k.a[0]); break;
     case 89: result = rl_orbis_fd_limit(); break;
+    case 93: result = rl_orbis_sys_select(&k, false); break;
     case 95: result = rl_orbis_fd_sync((int32_t)k.a[0]); break;
     case 116: result = rl_orbis_sys_gettimeofday(&k); break;
     case 3: result = rl_orbis_sys_transfer(&k, false, false, false); break;
@@ -917,7 +918,20 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     case 476: result = rl_orbis_sys_transfer(&k, true, false, true); break;
     case 478: result = rl_orbis_sys_lseek(&k); break;
     case 480: result = rl_orbis_sys_ftruncate(&k); break;
+    case 209: result = rl_orbis_sys_poll(&k, false); break;
+    case 252:
+        if (rl_orbis_ps5_space())
+            goto unsupported;
+        result = rl_orbis_sys_poll(&k, false);
+        break;
+    case 522: result = rl_orbis_sys_select(&k, true); break;
+    case 690:
+        if (!rl_orbis_ps5_space())
+            goto unsupported;
+        result = rl_orbis_sys_poll(&k, true);
+        break;
     default:
+    unsupported:
         return rl_guest_fatal(c, "orbis-syscall", "unimplemented syscall %" PRIu32 " at guest pc %#" PRIx64,
                               (uint32_t)c->r[RL_X64_RAX], c->pc);
     }

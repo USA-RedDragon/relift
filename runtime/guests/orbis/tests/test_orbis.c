@@ -7050,6 +7050,159 @@ static bool record_agc_draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_pack
     return true;
 }
 
+
+#ifndef _WIN32
+static void raw_readiness_call(uint32_t nr, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f,
+                               uint64_t value, bool failed)
+{
+    g_c->r[RL_X64_RAX] = nr;
+    g_c->r[RL_X64_RDI] = a;
+    g_c->r[RL_X64_RSI] = b;
+    g_c->r[RL_X64_RDX] = c;
+    g_c->r[RL_X64_R10] = d;
+    g_c->r[RL_X64_R8] = e;
+    g_c->r[RL_X64_R9] = f;
+    g_c->cf = !failed;
+    CHECK_EQ(rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL), RL_OK);
+    CHECK_EQ(g_c->cf, failed);
+    CHECK_EQ(g_c->r[RL_X64_RAX], value);
+}
+
+static uint32_t readiness_ld32(uint64_t addr)
+{
+    uint32_t value = 0;
+    if (!rl_orbis_read(addr, &value, sizeof value))
+        t_fail(__FILE__, __LINE__, "readiness word is readable", 0, 0, 0);
+    return value;
+}
+
+static void raw_poll_contract(bool ps5, unsigned nr)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    int p[2];
+    CHECK_EQ(pipe(p), 0);
+    const int r = rl_orbis_fd_install(p[0], false, NULL, NULL);
+    CHECK(r >= 3);
+    const uint64_t time = DATA + 64;
+    const bool ppoll = nr == 690;
+    const uint64_t timeout = ppoll ? time : 0;
+    uint64_t ts[3] = {0, 0, UINT64_C(0x1122334455667788)};
+    uint32_t events[5] = {(uint32_t)r, 0xabcd0041, UINT32_MAX, 0xabcd0001, 0x11223344};
+    CHECK(rl_orbis_write(time, ts, sizeof ts));
+    CHECK(rl_orbis_write(DATA, events, sizeof events));
+    raw_readiness_call(nr, DATA, 2, timeout, 0, 0, 0, 0, false);
+    CHECK_EQ(readiness_ld32(DATA + 4), 0x41);
+    CHECK_EQ(readiness_ld32(DATA + 12), 1);
+    CHECK_EQ(readiness_ld32(DATA + 16), events[4]);
+    CHECK_EQ(write(p[1], "x", 1), 1);
+    events[0] = 1024;
+    events[2] = (uint32_t)r;
+    events[3] = 0xabcd0041;
+    CHECK(rl_orbis_write(DATA, events, sizeof events));
+    raw_readiness_call(nr, DATA, 2, ppoll ? 0 : UINT64_MAX, 0, 0, 0, 2, false);
+    CHECK_EQ(readiness_ld32(DATA), 1024);
+    CHECK_EQ(readiness_ld32(DATA + 4), 0x200041);
+    CHECK_EQ(readiness_ld32(DATA + 8), r);
+    CHECK_EQ(readiness_ld32(DATA + 12), 0x410041);
+    CHECK_EQ(readiness_ld32(DATA + 16), events[4]);
+    if (nr == 209)
+        CHECK_EQ(H3("poll", DATA + 8, UINT64_C(0xa5a5a5a500000001), 0), 1);
+    raw_readiness_call(nr, CODE, 1, timeout, 0, 0, 0, RL_ORBIS_EFAULT, true);
+    raw_readiness_call(nr, 0, 1, timeout, 0, 0, 0, RL_ORBIS_EFAULT, true);
+    raw_readiness_call(nr, 0, 1025, timeout, 0, 0, 0, RL_ORBIS_EINVAL, true);
+    if (ppoll) {
+        raw_readiness_call(nr, 0, 0, UINT64_MAX, 0, 0, 0, RL_ORBIS_EFAULT, true);
+        raw_readiness_call(nr, 0, 0, timeout, UINT64_MAX, 0, 0, RL_ORBIS_EFAULT, true);
+        raw_readiness_call(nr, 0, 0, timeout, time, 0, 0, RL_ORBIS_ENOSYS, true);
+        ts[1] = 1000000000;
+        CHECK(rl_orbis_write(time, ts, sizeof ts));
+        raw_readiness_call(nr, 0, 0, timeout, 0, 0, 0, RL_ORBIS_EINVAL, true);
+    } else {
+        raw_readiness_call(nr, 0, 0, UINT64_MAX - 1, 0, 0, 0, RL_ORBIS_EINVAL, true);
+    }
+    ts[1] = 20000000;
+    CHECK(rl_orbis_write(time, ts, sizeof ts));
+    const uint64_t start = rl_clock_ns();
+    raw_readiness_call(nr, UINT64_MAX, 0, ppoll ? time : 20, 0, 0, 0, 0, false);
+    CHECK(rl_clock_ns() - start >= 15000000);
+    CHECK_EQ(rl_orbis_ld64(time + 8), ts[1]);
+    CHECK_EQ(rl_orbis_ld64(time + 16), ts[2]);
+    CHECK_EQ(close(p[1]), 0);
+    raw_readiness_call(nr, DATA + 8, 1, timeout, 0, 0, 0, 1, false);
+    CHECK_EQ(readiness_ld32(DATA + 12) & 0x00100000, 0x00100000);
+    CHECK_EQ(rl_orbis_fd_close(r), 0);
+}
+
+static void raw_select_contract(bool ps5, unsigned nr)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    int p[2];
+    CHECK_EQ(pipe(p), 0);
+    const int r = rl_orbis_fd_install(p[0], false, NULL, NULL);
+    const int w = rl_orbis_fd_install(p[1], false, NULL, NULL);
+    CHECK(r >= 3 && r < 64 && w >= 3 && w < 64);
+    const uint64_t wr = DATA + 32, ex = DATA + 64, time = DATA + 96;
+    const uint64_t rbit = UINT64_C(1) << r, wbit = UINT64_C(1) << w;
+    uint64_t bits[] = {rbit | (UINT64_C(1) << 63), UINT64_C(0x1122334455667788)};
+    uint64_t ts[] = {0, 0, bits[1]};
+    const unsigned nfds = (unsigned)(w + 1);
+    CHECK(rl_orbis_write(DATA, bits, sizeof bits));
+    CHECK(rl_orbis_write(ex, bits, sizeof bits));
+    CHECK(rl_orbis_write(time, ts, sizeof ts));
+    bits[0] = wbit;
+    CHECK(rl_orbis_write(wr, bits, sizeof bits));
+    raw_readiness_call(nr, nfds, DATA, wr, ex, time, 0, 1, false);
+    CHECK_EQ(rl_orbis_ld64(DATA), 0);
+    CHECK_EQ(rl_orbis_ld64(wr), wbit);
+    CHECK_EQ(rl_orbis_ld64(ex), 0);
+    CHECK_EQ(rl_orbis_ld64(DATA + 8), bits[1]);
+    CHECK_EQ(rl_orbis_ld64(wr + 8), bits[1]);
+    CHECK_EQ(rl_orbis_ld64(ex + 8), bits[1]);
+    CHECK_EQ(write(p[1], "x", 1), 1);
+    CHECK(rl_orbis_write(DATA, &rbit, 8));
+    raw_readiness_call(nr, nfds, DATA, wr, 0, 0, 0, 2, false);
+    CHECK_EQ(rl_orbis_ld64(DATA), rbit);
+    const uint64_t high = UINT64_C(1) << 5;
+    CHECK(rl_orbis_write(DATA + 8, &high, 8));
+    raw_readiness_call(nr, 65, DATA, 0, 0, time, 0, 1, false);
+    CHECK_EQ(rl_orbis_ld64(DATA + 8), high);
+    raw_readiness_call(nr, 70, DATA, 0, 0, time, 0, RL_ORBIS_EBADF, true);
+    raw_readiness_call(nr, nfds, DATA, wr, 0, UINT64_MAX, 0, RL_ORBIS_EFAULT, true);
+    raw_readiness_call(nr, nfds, UINT64_MAX, 0, 0, time, 0, RL_ORBIS_EFAULT, true);
+    raw_readiness_call(nr, nfds, CODE, 0, 0, time, 0, RL_ORBIS_EFAULT, true);
+    raw_readiness_call(nr, UINT64_MAX, 0, 0, 0, time, 0, RL_ORBIS_EINVAL, true);
+    CHECK_EQ(rl_orbis_fd_close(r), 0);
+    raw_readiness_call(nr, nfds, DATA, wr, 0, time, 0, RL_ORBIS_EBADF, true);
+    CHECK_EQ(rl_orbis_ld64(DATA), rbit);
+    CHECK_EQ(rl_orbis_ld64(wr), wbit);
+    CHECK_EQ(rl_orbis_fd_close(w), 0);
+    if (nr == 522) {
+        raw_readiness_call(nr, 0, 0, 0, 0, time, UINT64_MAX, RL_ORBIS_EFAULT, true);
+        raw_readiness_call(nr, 0, 0, 0, 0, time, time, RL_ORBIS_ENOSYS, true);
+    }
+    ts[1] = nr == 522 ? 1000000000 : 1000000;
+    CHECK(rl_orbis_write(time, ts, sizeof ts));
+    raw_readiness_call(nr, 0, 0, 0, 0, time, 0, RL_ORBIS_EINVAL, true);
+    ts[1] /= 50;
+    CHECK(rl_orbis_write(time, ts, sizeof ts));
+    const uint64_t start = rl_clock_ns();
+    raw_readiness_call(nr, 0, UINT64_MAX, 0, 0, time, 0, 0, false);
+    CHECK(rl_clock_ns() - start >= 15000000);
+    CHECK_EQ(rl_orbis_ld64(time + 8), ts[1]);
+    CHECK_EQ(rl_orbis_ld64(time + 16), ts[2]);
+}
+
+TEST(orbis_ps5_raw_readiness_poll) { raw_poll_contract(true, 209); }
+TEST(orbis_ps4_raw_readiness_poll) { raw_poll_contract(false, 209); }
+TEST(orbis_ps4_raw_readiness_openbsd_poll) { raw_poll_contract(false, 252); }
+TEST(orbis_ps5_raw_readiness_ppoll) { raw_poll_contract(true, 690); }
+TEST(orbis_ps5_raw_readiness_select) { raw_select_contract(true, 93); }
+TEST(orbis_ps4_raw_readiness_select) { raw_select_contract(false, 93); }
+TEST(orbis_ps5_raw_readiness_pselect) { raw_select_contract(true, 522); }
+TEST(orbis_ps4_raw_readiness_pselect) { raw_select_contract(false, 522); }
+#endif
 TEST(orbis_ps5_agc_auto_index_builder_reaches_the_pm4_draw_callback)
 {
     g_c = boot(NULL);
@@ -10054,11 +10207,6 @@ TEST(orbis_time_poll_sleep_and_sysconf)
     CHECK_EQ(H1("sysconf", 58), RL_ORBIS_CPUS);
     CHECK_EQ(H1("sysconf", 100000), (uint64_t)-1);
     CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
-    uint8_t pfd[8] = { 1, 0, 0, 0, 4, 0, 0, 0 };
-    CHECK(rl_orbis_write(s, pfd, sizeof pfd));
-    CHECK_EQ(H3("poll", s, UINT64_C(0xa5a5a5a500000001), 0), 1);
-    CHECK(rl_orbis_read(s, pfd, sizeof pfd));
-    CHECK_EQ(pfd[6], 4);
     CHECK_EQ(H3("poll", s, UINT64_C(0x12345678ffffffff), 0), (uint64_t)-1);
     CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
 }

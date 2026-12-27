@@ -15,7 +15,9 @@ syscalls	partial	54	every request on an open descriptor returns ENOTTY
 syscalls	partial	92	Descriptor duplication and close-on-exec flags work; append and nonblocking status on owned POSIX descriptors work. Advisory locking, owner/signal commands, read-ahead, inherited stream changes and Windows status flags are not modeled.
 syscalls	partial	289 476	Raw positioned I/O preserves the descriptor offset on POSIX; Windows requires an independent, access-checked host file handle and stops. Native direct-memory and device behavior is not claimed.
 syscalls	partial	75	the range and advice are checked, the advice itself has no effect
-syscalls	partial	209	open descriptors always report the requested events ready, without waiting
+syscalls	partial	209 252	real POSIX readiness on pinned descriptors; guest signals do not interrupt waits, POLLINIGNEOF is unsupported, and Windows descriptor waits return ENOSYS
+syscalls	partial	93	real POSIX fd-set readiness and timeout; guest signals do not interrupt waits, and Windows descriptor waits return ENOSYS
+syscalls	partial	522	real POSIX readiness with timeouts and null masks; non-null masks return ENOSYS, guest signals do not interrupt waits, and Windows descriptor waits return ENOSYS
 syscalls	partial	416	handlers run only for signals the program raises itself
 syscalls	partial	477	a shared writable file mapping is refused
 syscalls	partial	74 547 572	libkernel HLE serves CPU protection and mode-zero queries for anonymous flexible mappings only; virtual query returns the supplied name or a synthetic anonymous name, with no physical backing metadata

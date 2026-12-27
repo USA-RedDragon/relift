@@ -738,37 +738,6 @@ uint64_t h__ioctl(rl_orbis_call *k)
 
 uint64_t h_poll(rl_orbis_call *k)
 {
-    uint32_t n = (uint32_t)k->a[1];
-    int timeout = (int)k->a[2];
-    if (n > MAX_FDS)
-        return rl_orbis_fail(RL_ORBIS_EINVAL);
-    if (n == 0) {
-        if (timeout > 0)
-            rl_sleep_ns((uint64_t)timeout * 1000000ull);
-        return 0;
-    }
-    uint64_t ready = 0;
-    for (uint64_t i = 0; i < n; i++) {
-        uint8_t e[8];
-        if (!rl_orbis_read(k->a[0] + 8 * i, e, 8))
-            return rl_orbis_fail(RL_ORBIS_EFAULT);
-        int32_t fd;
-        int16_t events, revents = 0;
-        memcpy(&fd, e, 4);
-        memcpy(&events, e + 4, 2);
-        if (fd >= 0) {
-            if (host_fd(fd) < 0)
-                revents = FB_POLLNVAL;
-            else
-                revents = (int16_t)(events & (FB_POLLIN | FB_POLLRDNORM | FB_POLLOUT | FB_POLLWRNORM));
-        }
-        memcpy(e + 6, &revents, 2);
-        if (!rl_orbis_write(k->a[0] + 8 * i, e, 8))
-            return rl_orbis_fail(RL_ORBIS_EFAULT);
-        if (revents)
-            ready++;
-    }
-    if (ready == 0 && timeout > 0)
-        rl_sleep_ns((uint64_t)timeout * 1000000ull);
-    return ready;
+    const int64_t result = rl_orbis_sys_poll(k, false);
+    return result < 0 ? rl_orbis_fail((int)-result) : (uint64_t)result;
 }
