@@ -310,6 +310,8 @@ typedef struct rl_orbis_graphics {
     uint32_t raw_pair, raw_base_lshift, raw_size_word, raw_size_rshift, raw_size_lshift;
     /** @brief gfx103 SPI_SHADER_PGM_RSRC1_PS.DX10_CLAMP: 0 unused, 1 clear, 2 set. */
     uint32_t dx10_clamp_key;
+    /** @brief Legacy VS only: multiple unshifted V#s at s[4*n:4*n+3], bit n set, lowest named by raw_pair. */
+    uint32_t raw_quads;
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {

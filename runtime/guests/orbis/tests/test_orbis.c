@@ -3671,6 +3671,7 @@ enum graphics_feature {
     GFX_MRT_UNORM8,
     GFX_NGG,
     GFX_VERTEX_WAVES,
+    GFX_VERTEX_WINDOWS,
     GFX_FLAT_RAW,
     GFX_PERSPECTIVE,
     GFX_QUADS,
@@ -3795,7 +3796,7 @@ static void submit_graphics(enum graphics_feature feature)
         fprintf(stderr, "%s", out);
     CHECK_EQ(rc, 33);
 #include "flat_spv.inc"
-    if (feature == GFX_VERTEX_WAVES) {
+    if (feature == GFX_VERTEX_WAVES || feature == GFX_VERTEX_WINDOWS) {
 #include "vertex_waves.inc"
         const rl_orbis_graphics variants[] = {
             { packed_code, packed_spv, sizeof packed_code, sizeof packed_spv, 3, 0, 0xC0000, 0, 0, 32, .requirements = 26 },
@@ -3818,6 +3819,75 @@ static void submit_graphics(enum graphics_feature feature)
         uint8_t *tail = g_data + (WORDS - DATA) + 4 * (count - 11);
         memcpy(tail, state, sizeof state);
         tail += sizeof state;
+        if (feature == GFX_VERTEX_WINDOWS) {
+#include "raw_spv.inc"
+            enum { base = DATA + 0xD00 };
+            pair[0] = catalog[0];
+            pair[0].rsrc1_mode = 0xC0000;
+            pair[0].spv = RawVertex;
+            pair[0].spv_bytes = sizeof RawVertex;
+            pair[0].requirements = RL_ORBIS_GS_RAW_BUFFER | RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW;
+            pair[0].user_sgprs = 32;
+            pair[0].raw_pair = 9;
+            pair[0].raw_size_word = 11;
+            pair[0].raw_quads = 0x84;
+            g_data[0x64] = 0;
+            const uint32_t rgb[] = { 0x3F800000, 0, 0x3F800000, 0xDECAFBAD };
+            memcpy(g_data + (base - DATA), rgb, sizeof rgb);
+            uint32_t users[35] = { 0xC0217600, 0x4B, 1u << 27, 0, 0, base >> 4, 0xDEAD0000, 39,
+                                   [11] = base, 0, 16, 0, [31] = base + 20, 0, 4, 0 };
+            uint32_t length = count + (sizeof state + sizeof users) / 4;
+            memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+            memcpy(tail + sizeof users, commands + count - 11, 44);
+            const struct {
+                uint32_t first, size, last, hi, bytes, mask;
+                const char *error;
+            } cases[] = {
+                { base, 16, base + 20, 0, 4, 0x84, "V# gap" },
+                { base + 8, 8, base, 0, 8, 0x84, NULL },
+                { base, 12, base + 8, 0, 8, 0x84, NULL },
+                { base + 12, 4, base, 0, 4, 0x94, NULL },
+                { base, 16, base + 1, 0, 4, 0x84, "V# span" },
+                { base, 16, base, 0, 5, 0x84, "V# span" },
+                { base, 16, base, 0, 0, 0x84, "V# span" },
+                { base, 16, 0xFFFFFFFC, 0xFFFF, 8, 0x84, "V# span" },
+                { base, 0x300, base + 0x300, 0, 4, 0x84, "V# overlaps" },
+                { 4, 0xFFFFFFFC, 0, 1, 4, 0x84, "V# union exceeds" },
+                { base, 16, base, 0, 4, 0x184, "V# mask" },
+                { base, 16, base, 0, 4, 0x04, "V# mask" },
+                { base, 16, base, 0, 4, 0x85, "V# first" },
+            };
+            uint32_t *sgpr = users + 3;
+            sgpr[16] = base + 4;
+            sgpr[18] = 8;
+            for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
+                sgpr[8] = cases[i].first;
+                sgpr[10] = cases[i].size;
+                sgpr[28] = cases[i].last;
+                sgpr[29] = cases[i].hi;
+                sgpr[30] = cases[i].bytes;
+                pair[0].raw_quads = cases[i].mask;
+                memcpy(tail, users, sizeof users);
+                rc = in_child(run_it, &a, out, sizeof out);
+                bool ok = cases[i].error ? rc > 0 && strstr(out, cases[i].error) : rc == 33;
+                if (!ok)
+                    fprintf(stderr, "V# case %u expected %s, rc=%d %s", i, cases[i].error ? cases[i].error : "magenta", rc, out);
+                CHECK(ok);
+            }
+            pair[0].raw_quads = 0x84;
+            pair[0].raw_size_word = 12;
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# first"));
+            pair[0].raw_size_word = 11;
+            pair[0].raw_base_lshift = 1;
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# shift"));
+            pair[0].raw_base_lshift = 0;
+            pair[1].raw_quads = 3;
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unexpected V#"));
+            pair[1].raw_quads = 0;
+            g_data[0xD0C] ^= 1;
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "vertex shader fault 0x4"));
+            return;
+        }
         for (unsigned v = 0; v < 2; v++) {
             pair[0] = variants[v];
             memcpy(g_data + (SHADER - DATA), pair[0].code, pair[0].code_bytes);
@@ -5161,6 +5231,11 @@ TEST(orbis_gfx10_submit_graphics_ngg)
 TEST(orbis_gfx10_submit_graphics_vertex_waves)
 {
     submit_graphics(GFX_VERTEX_WAVES);
+}
+
+TEST(orbis_gfx10_submit_graphics_vertex_windows)
+{
+    submit_graphics(GFX_VERTEX_WINDOWS);
 }
 
 TEST(orbis_gfx10_submit_graphics_flat_raw)

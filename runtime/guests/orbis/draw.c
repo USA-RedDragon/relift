@@ -1300,27 +1300,75 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
     return !p->error[0];
 }
 
+static bool raw_union(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_graphics *s,
+                      const uint32_t *abi, uint64_t *base, uint32_t *bytes)
+{
+    uint32_t mask = s->raw_quads;
+    if (s->stage != 3 || (mask >> (s->user_sgprs / 4)) || !(mask & (mask - 1)))
+        return rl_orbis_pm4_fail(p, k, "V# mask requires multiple complete legacy VS user quads");
+    if (s->raw_base_lshift || s->raw_size_rshift || s->raw_size_lshift)
+        return rl_orbis_pm4_fail(p, k, "V# shifts unsupported for multiple descriptors");
+    struct span { uint64_t start, end; } spans[8];
+    unsigned count = 0;
+    for (unsigned i = 0; i < 8; i++) {
+        if (!(mask & (1u << i)))
+            continue;
+        unsigned lo = 4 * i;
+        if (!count && (s->raw_pair != lo + 1 || s->raw_size_word != lo + 3))
+            return rl_orbis_pm4_fail(p, k, "V# first quad disagrees with address or size index");
+        uint64_t address = ((uint64_t)(abi[lo + 1] & 0xFFFF) << 32) | abi[lo];
+        uint32_t n = abi[lo + 2];
+        if (!n || ((address | n) & 3) || n > (UINT64_C(1) << 48) - address)
+            return rl_orbis_pm4_fail(p, k, "V# span %u empty, unaligned or wraps guest address", i);
+        unsigned at = count++;
+        while (at && spans[at - 1].start > address) {
+            spans[at] = spans[at - 1];
+            at--;
+        }
+        spans[at] = (struct span){ address, address + n };
+    }
+    uint64_t end = spans[0].end;
+    for (unsigned i = 1; i < count; i++) {
+        if (spans[i].start > end)
+            return rl_orbis_pm4_fail(p, k, "V# gap between raw windows");
+        if (spans[i].end > end)
+            end = spans[i].end;
+    }
+    if (end - spans[0].start > UINT32_MAX)
+        return rl_orbis_pm4_fail(p, k, "V# union exceeds 32-bit storage range");
+    *base = spans[0].start;
+    *bytes = (uint32_t)(end - *base);
+    return true;
+}
+
 static bool raw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                        const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes)
 {
     if (s->stage == 1 || !(s->requirements & RL_ORBIS_GS_RAW_BUFFER)) {
-        if (s->raw_pair || s->raw_base_lshift || s->raw_size_word || s->raw_size_rshift || s->raw_size_lshift)
+        if (s->raw_quads || s->raw_pair || s->raw_base_lshift || s->raw_size_word || s->raw_size_rshift || s->raw_size_lshift)
             return rl_orbis_pm4_fail(p, k, "unexpected V# metadata");
         return true;
     }
-    if (!s->raw_pair || !s->raw_size_word)
-        return rl_orbis_pm4_fail(p, k, "GS_RAW_BUFFER missing AOT V# address, bounds and control proof");
-    uint32_t lo = s->raw_pair - 1;
-    if ((lo & 1) || s->raw_pair >= s->user_sgprs || s->raw_size_word > s->user_sgprs)
-        return rl_orbis_pm4_fail(p, k, "V# user indices");
-    if (s->raw_base_lshift >= 32 || s->raw_size_rshift >= 32 || s->raw_size_lshift >= 32)
-        return rl_orbis_pm4_fail(p, k, "V# shift outside 32 bits");
-    uint64_t end = UINT64_C(1) << 48;
-    uint64_t pair = ((uint64_t)abi[lo + 1] << 32) | abi[lo];
-    uint64_t base = (pair << s->raw_base_lshift) & (end - 1);
-    uint32_t n = (abi[s->raw_size_word - 1] >> s->raw_size_rshift) << s->raw_size_lshift;
-    if (!n || ((base | n) & 3) || n > end - base)
-        return rl_orbis_pm4_fail(p, k, "V# span empty, unaligned or wraps guest address");
+    uint64_t base;
+    uint32_t n;
+    if (s->raw_quads) {
+        if (!raw_union(p, k, s, abi, &base, &n))
+            return false;
+    } else {
+        if (!s->raw_pair || !s->raw_size_word)
+            return rl_orbis_pm4_fail(p, k, "GS_RAW_BUFFER missing AOT V# address, bounds and control proof");
+        uint32_t lo = s->raw_pair - 1;
+        if ((lo & 1) || s->raw_pair >= s->user_sgprs || s->raw_size_word > s->user_sgprs)
+            return rl_orbis_pm4_fail(p, k, "V# user indices");
+        if (s->raw_base_lshift >= 32 || s->raw_size_rshift >= 32 || s->raw_size_lshift >= 32)
+            return rl_orbis_pm4_fail(p, k, "V# shift outside 32 bits");
+        uint64_t end = UINT64_C(1) << 48;
+        uint64_t pair = ((uint64_t)abi[lo + 1] << 32) | abi[lo];
+        base = (pair << s->raw_base_lshift) & (end - 1);
+        n = (abi[s->raw_size_word - 1] >> s->raw_size_rshift) << s->raw_size_lshift;
+        if (!n || ((base | n) & 3) || n > end - base)
+            return rl_orbis_pm4_fail(p, k, "V# span empty, unaligned or wraps guest address");
+    }
     rl_orbis_attachment window = { .address = base, .pitch = n, .storage_rows = 1 };
     for (unsigned i = 1; i < 8; i++)
         if (d->color[i].image.bytes_per_pixel && overlaps(&window, &d->color[i].image))
