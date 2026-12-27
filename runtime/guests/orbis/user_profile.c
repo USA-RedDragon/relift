@@ -1,6 +1,7 @@
 #include "orbis_int.h"
 #include "hle_handlers.h"
 #include "user_service.h"
+#include "console_policy.h"
 
 #define USER_PROFILE_NOT_INITIALIZED UINT32_C(0x80960002)
 #define USER_PROFILE_PARAMETER UINT32_C(0x80960005)
@@ -82,10 +83,14 @@ uint64_t h_sceUserServiceGetAccessibilityZoomFollowFocus(rl_orbis_call *k)
 
 uint64_t h_sceUserServiceGetAgeLevel(rl_orbis_call *k)
 {
+    const char *api = "sceUserServiceGetAgeLevel";
     if (rl_orbis_user_service_initialized() && (uint32_t)k->a[0] == UINT32_C(0xff) && k->a[1] &&
         rl_orbis_guest_accessible(k->a[1], sizeof(uint32_t), RL_VM_W))
         return USER_PROFILE_NOT_LOGGED_IN;
-    rl_orbis_stop_import_args(k->a, "orbis-user-profile", "sceUserServiceGetAgeLevel", "virtual age policy is not configured");
+    if (!rl_orbis_user_service_initialized() || (uint32_t)k->a[0] != RL_ORBIS_LOCAL_USER_ID)
+        rl_orbis_stop_import_args(k->a, "orbis-user-profile", api, "age lookup outside the local-user profile is not modeled");
+    write_profile_value(k->a[1], &rl_orbis_console_defaults.local_age_level, sizeof(uint32_t), api);
+    return 0;
 }
 
 uint64_t h_sceUserServiceGetGamePresets(rl_orbis_call *k)

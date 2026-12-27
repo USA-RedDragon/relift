@@ -115,9 +115,22 @@ TEST(orbis_profile_empty_event_poll_rejects_null_output)
     CHECK_EQ(rl_orbis_ld64(profile_data), profile_guard);
 }
 
-TEST(orbis_profile_stops_before_inventing_age)
+TEST(orbis_profile_age_writes_one_local_adult_word)
 {
-    check_profile_stop("sceUserServiceGetAgeLevel", "age policy");
+    const rl_orbis_hle *h = profile_hle("sceUserServiceGetAgeLevel");
+    CHECK(h != NULL);
+    init_profile();
+    CHECK(rl_orbis_write(profile_data + 8, &profile_guard, sizeof profile_guard));
+    volatile uint64_t rc = UINT64_MAX;
+    rl_orbis_set_stop_hook(catch_profile_stop);
+    if (!setjmp(stopped)) {
+        rl_orbis_call k = { .a = { UINT64_C(0xabcdef0100000001), profile_data } };
+        rc = h->fn(&k);
+    }
+    rl_orbis_set_stop_hook(NULL);
+    CHECK_EQ(rc, 0);
+    CHECK_EQ(rl_orbis_ld64(profile_data), UINT64_C(0xcccccccc00000015));
+    CHECK_EQ(rl_orbis_ld64(profile_data + 8), profile_guard);
 }
 
 TEST(orbis_profile_stops_before_inventing_game_presets)
