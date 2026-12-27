@@ -10,10 +10,13 @@ const COPY: &[u32] = &[
     0x02040000, 0xbf8c0000, 0xdc708004, 0x00040200, 0xbbfd0000, 0xbf810000,
 ];
 fn run_live(code: &[u32], abi: &[u32], mem: &[u32]) -> (Vec<u32>, Vec<u32>) {
-    let p = Isa::Ps5.decode_all(code).unwrap();
     let mut o = Options::compute_wave(8, [1, 1, 1], 0, 0);
     o.wave64 = true;
-    let spv = lower_ps5_live_v1(&p, &o).unwrap();
+    run_live_with(code, abi, mem, &o)
+}
+fn run_live_with(code: &[u32], abi: &[u32], mem: &[u32], o: &Options) -> (Vec<u32>, Vec<u32>) {
+    let p = Isa::Ps5.decode_all(code).unwrap();
+    let spv = lower_ps5_live_v1(&p, o).unwrap();
     spirv_val(&spv);
     let m = Module::parse(&spv);
     let mut env = env();
@@ -446,4 +449,49 @@ fn ps5_live_atomic_private_copy() {
     abi[0] = 1;
     let (a, _) = run_live(&code, &abi, &[7, 9]);
     assert_eq!(a[33], fault::MISALIGNED);
+}
+#[test]
+fn ps5_live_buffer_atomic_extrema_use_input_denorm_mode() {
+    let mut abi = [0; 42];
+    abi[..8].copy_from_slice(&[0, 0, 4, 0x31014fac, 4, 0, 4, 0x31014fac]);
+    let mut o = Options::compute_wave(8, [1, 1, 1], 0, 0);
+    o.wave64 = true;
+    o.ieee = false;
+    for mode in [0xc0, 0xd0, 0xe0, 0xf0] {
+        o.float_mode = mode;
+        let tiny = u32::from(mode & 0x10 != 0);
+        for (old, src, min, max) in [
+            (1, 0x80000001, 0x80000000 | tiny, tiny),
+            (0x80000000, 0, 0x80000000, 0),
+            (0xff800003, 0x7fc00123, 0xffc00003, 0xffc00003),
+            (0x7fc00123, 1, tiny, tiny),
+            (0x7fc00123, 0xffc00124, 0xffc00124, 0xffc00124),
+        ] {
+            abi[7] = src;
+            for (op, want) in [(0xe0fc4000, min), (0xe1004000, max)] {
+                let code = [
+                    0x7e020207, op, 0x80000100, 0xbf8c0000, 0xdc708000, 0x00040100, 0xbbfd0000,
+                    0xbf810000,
+                ];
+                let (a, m) = run_live_with(&code, &abi, &[old, 0], &o);
+                assert_eq!(a[33], 0);
+                assert_eq!(m, [want, old]);
+            }
+        }
+    }
+}
+#[test]
+fn ps5_live_buffer_atomic_extrema_reject_unverified_modes() {
+    let p = Isa::Ps5
+        .decode_all(&[0xe0fc4000, 0x80000100, 0xbf810000])
+        .unwrap();
+    let mut o = Options::compute_wave(8, [1, 1, 1], 0, 0);
+    o.wave64 = true;
+    o.float_mode = 0xc1;
+    assert!(
+        lower_ps5_live_v1(&p, &o)
+            .unwrap_err()
+            .to_string()
+            .contains("BUFFER_ATOMIC_FMIN")
+    );
 }

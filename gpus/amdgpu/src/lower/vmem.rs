@@ -50,7 +50,10 @@ fn kind(i: &Inst, prefix: &str) -> Res<Kind> {
     })
 }
 
-pub(super) fn live_buffer(i: &Inst) -> bool {
+pub(super) fn live_buffer(i: &Inst, mode: u8) -> bool {
+    if matches!(i.name(), "BUFFER_ATOMIC_FMIN" | "BUFFER_ATOMIC_FMAX") {
+        return matches!(mode, 0xc0 | 0xd0 | 0xe0 | 0xf0);
+    }
     if i.name() == "BUFFER_LOAD_FORMAT_XYZ" {
         return i.field("VDATA").is_some_and(|v| v <= 253);
     }
