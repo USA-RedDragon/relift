@@ -103,7 +103,7 @@ uint64_t h___error(rl_orbis_call *k)
 
 bool rl_orbis_read_sigset(uint64_t addr, uint32_t out[4]) { return rl_orbis_read(addr, out, 16); }
 
-static bool sig_valid(uint64_t s) { return s >= 1 && s <= NSIG_GUEST; }
+static bool sig_valid(int32_t s) { return s >= 1 && s <= NSIG_GUEST; }
 
 static void set_bit(uint32_t m[4], unsigned sig) { m[(sig - 1) / 32] |= 1u << ((sig - 1) % 32); }
 static void clear_bit(uint32_t m[4], unsigned sig) { m[(sig - 1) / 32] &= ~(1u << ((sig - 1) % 32)); }
@@ -196,9 +196,9 @@ uint64_t h__sigprocmask(rl_orbis_call *k) { return h_sigprocmask(k); }
 
 uint64_t h_sigaction(rl_orbis_call *k)
 {
-    if (!sig_valid(k->a[0]))
+    int32_t sig = (int32_t)k->a[0];
+    if (!sig_valid(sig))
         return rl_orbis_fail(RL_ORBIS_EINVAL);
-    unsigned sig = (unsigned)k->a[0];
     uint8_t in[32];
     if (k->a[1]) {
         if (sig == SIGKILL_NUM || sig == SIGSTOP_NUM)
@@ -232,11 +232,11 @@ uint64_t h_sigaction(rl_orbis_call *k)
 uint64_t h_raise(rl_orbis_call *k)
 {
     rl_orbis_thread *t = rl_orbis_self();
-    if (!sig_valid(k->a[0]))
+    int32_t sig = (int32_t)k->a[0];
+    if (!sig_valid(sig))
         return rl_orbis_fail(RL_ORBIS_EINVAL);
     if (!t)
         return rl_orbis_fail(RL_ORBIS_ESRCH);
-    unsigned sig = (unsigned)k->a[0];
     set_bit(t->pending, sig);
     rl_orbis_signals_deliver(k->c);
     if (rl_orbis_pending(k->c))

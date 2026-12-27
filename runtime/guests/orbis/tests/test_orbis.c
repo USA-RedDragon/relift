@@ -5254,7 +5254,7 @@ TEST(orbis_write_and_writev_to_stdout_and_stderr_print)
     char out[64];
     capture_begin(&cap, 1);
     uint64_t a = H3("_write", 1, s, 7);
-    uint64_t b = H3("_writev", 1, s + 64, 2);
+    uint64_t b = H3("_writev", 1, s + 64, UINT64_C(0xa5a5a5a500000002));
     capture_end(&cap, 1, out, sizeof out);
     CHECK_EQ(a, 7);
     CHECK_EQ(b, 13);
@@ -5268,6 +5268,8 @@ TEST(orbis_write_and_writev_to_stdout_and_stderr_print)
     CHECK_EQ(H3("_write", 1, 0x10, 1), (uint64_t)-1);
     CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EFAULT);
     CHECK_EQ(H3("_writev", 1, s + 64, 0), (uint64_t)-1);
+    CHECK_EQ(H3("_writev", 1, s + 64, UINT64_C(0x12345678ffffffff)), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
 }
 
 #endif
@@ -5415,9 +5417,11 @@ TEST(orbis_time_poll_sleep_and_sysconf)
     CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
     uint8_t pfd[8] = { 1, 0, 0, 0, 4, 0, 0, 0 };
     CHECK(rl_orbis_write(s, pfd, sizeof pfd));
-    CHECK_EQ(H3("poll", s, 1, 0), 1);
+    CHECK_EQ(H3("poll", s, UINT64_C(0xa5a5a5a500000001), 0), 1);
     CHECK(rl_orbis_read(s, pfd, sizeof pfd));
     CHECK_EQ(pfd[6], 4);
+    CHECK_EQ(H3("poll", s, UINT64_C(0x12345678ffffffff), 0), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
 }
 
 TEST(orbis_mutexes_follow_the_freebsd_types)
@@ -5638,7 +5642,7 @@ TEST(orbis_signals_are_stored_blocked_and_raised_into_handlers)
     CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
     CHECK_EQ(H3("sigaction", 0, s, 0), (uint64_t)-1);
     CHECK_EQ(H3("sigaction", 10, s, 0), 0);
-    CHECK_EQ(H3("sigaction", 10, 0, s + 64), 0);
+    CHECK_EQ(H3("sigaction", UINT64_C(0xa5a5a5a50000000a), 0, s + 64), 0);
     uint64_t got = 0;
     CHECK(rl_orbis_read(s + 64, &got, 8));
     CHECK_EQ(got, handler);
@@ -5660,6 +5664,23 @@ TEST(orbis_signals_are_stored_blocked_and_raised_into_handlers)
     CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
     CHECK_EQ(H1("raise", 500), (uint64_t)-1);
     CHECK_EQ(H1("raise", 20), 0);
+}
+
+TEST(orbis_raise_uses_the_low_signed_signal_word)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t s = scratch();
+    uint64_t act[4] = { CODE + 0x300, 0, 0, 0 };
+    CHECK(rl_orbis_write(s, act, sizeof act));
+    CHECK_EQ(H3("sigaction", 10, s, 0), 0);
+    g_handler_hits = 0;
+    CHECK_EQ(H1("raise", UINT64_C(0xa5a5a5a50000000a)), 0);
+    CHECK_EQ(g_handler_hits, 1);
+    CHECK_EQ(g_handler_sig, 10);
+    CHECK_EQ(H1("raise", UINT64_C(0x12345678ffffffff)), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
+    CHECK_EQ(g_handler_hits, 1);
 }
 
 TEST(orbis_return_stubs_follow_the_last_import)

@@ -306,11 +306,11 @@ uint64_t h__write(rl_orbis_call *k)
 
 uint64_t h__writev(rl_orbis_call *k)
 {
-    uint64_t cnt = k->a[2];
-    if (cnt == 0 || cnt > IOV_MAX_GUEST)
+    int32_t cnt = (int32_t)k->a[2];
+    if (cnt <= 0 || cnt > IOV_MAX_GUEST)
         return rl_orbis_fail(RL_ORBIS_EINVAL);
     int64_t total = 0;
-    for (uint64_t i = 0; i < cnt; i++) {
+    for (int32_t i = 0; i < cnt; i++) {
         uint64_t iov[2];
         if (!rl_orbis_read(k->a[1] + 16 * i, iov, sizeof iov))
             return total ? (uint64_t)total : rl_orbis_fail(RL_ORBIS_EFAULT);
@@ -418,7 +418,7 @@ uint64_t h__ioctl(rl_orbis_call *k)
 
 uint64_t h_poll(rl_orbis_call *k)
 {
-    uint64_t n = k->a[1];
+    uint32_t n = (uint32_t)k->a[1];
     int timeout = (int)k->a[2];
     if (n > MAX_FDS)
         return rl_orbis_fail(RL_ORBIS_EINVAL);
