@@ -1120,17 +1120,33 @@ static uint32_t command_path(ctr_call *k, uint32_t lo, uint32_t hi, uint32_t typ
     return command_entry(k, lo, hi, type, size, index, host, cap, out, false);
 }
 
-static int fs_delete_file(ctr_call *k)
+static int unlink_entry(ctr_call *k, bool directory)
 {
-    char host[PATH_MAX];
-    uint32_t r = command_path(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 0, host, sizeof host, NULL);
-    bool dir = false;
-    if (r == CTR_OK && (!exists(host, &dir) || dir))
-        r = FS_NOT_FOUND;
-    if (r == CTR_OK && unlink(host) != 0)
-        r = host_error(errno);
-    return ctr_reply(k, r, 1);
+    char path[0x400];
+    fs_archive *a = NULL;
+    uint32_t r = command_entry(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 0, path, sizeof path, &a, true);
+    if (r != CTR_OK || !path[0])
+        return ctr_reply(k, r != CTR_OK ? r : directory ? FS_DENIED : FS_NOT_FOUND, 1);
+    char *name;
+    fs_handle dir = entry_parent(a->root, path, &name);
+    int e = errno;
+    if (dir != FS_HANDLE_INVALID) {
+        fs_entry entry;
+        if (fs_host_stat(dir, name, &entry))
+            e = errno;
+        else if (directory ? !entry.directory : !entry.regular)
+            e = ENOENT;
+        else
+            e = fs_host_unlink(dir, name, directory) ? errno : 0;
+        fs_host_close(dir);
+    }
+    if (e == ENOSYS)
+        return ctr_unsupported(k, "host handle-relative 3DS entry deletion");
+    return ctr_reply(k, e ? host_error(e) : CTR_OK, 1);
 }
+
+static int fs_delete_file(ctr_call *k) { return unlink_entry(k, false); }
+static int fs_delete_directory(ctr_call *k) { return unlink_entry(k, true); }
 
 static int rename_entry(ctr_call *k, bool want_dir)
 {
@@ -1169,7 +1185,7 @@ static uint32_t remove_tree(const char *path)
     return r;
 }
 
-static int delete_directory(ctr_call *k, bool recursive)
+static int fs_delete_directory_recursively(ctr_call *k)
 {
     char host[PATH_MAX];
     fs_archive *a = NULL;
@@ -1180,12 +1196,9 @@ static int delete_directory(ctr_call *k, bool recursive)
     if (r == CTR_OK && a && !strcmp(host, a->root))
         r = FS_DENIED;
     if (r == CTR_OK)
-        r = recursive ? remove_tree(host) : rmdir(host) != 0 ? host_error(errno) : CTR_OK;
+        r = remove_tree(host);
     return ctr_reply(k, r, 1);
 }
-
-static int fs_delete_directory(ctr_call *k) { return delete_directory(k, false); }
-static int fs_delete_directory_recursively(ctr_call *k) { return delete_directory(k, true); }
 
 static int create_error(ctr_call *k, int e)
 {
