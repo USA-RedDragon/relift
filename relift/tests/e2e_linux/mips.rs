@@ -380,6 +380,29 @@ fn mips_o32_little_endian_fstat64() {
 }
 
 #[test]
+fn mips_o32_big_endian_read() {
+    check_read("mips", 4001);
+}
+
+#[test]
+fn mips_o32_little_endian_read() {
+    check_read("mipsel", 4246);
+}
+
+fn check_read(arch: &str, exit_nr: u32) {
+    let input = b"\x80\0\xff\n";
+    check_source(
+        arch,
+        exit_nr,
+        include_bytes!("mips_read.S"),
+        input,
+        37,
+        None,
+        Some(input),
+    );
+}
+
+#[test]
 fn mips_o32_big_endian_compiled_c() {
     compiled_c("mips", 4001);
 }
@@ -398,12 +421,13 @@ fn compiled_c(arch: &str, exit_nr: u32) {
             b"mips compiled C\n",
             17,
             Some(optimization),
+            None,
         );
     }
 }
 
 fn check_program(arch: &str, exit_nr: u32, assembly: &[u8], stdout: &[u8], code: i32) {
-    check_source(arch, exit_nr, assembly, stdout, code, None);
+    check_source(arch, exit_nr, assembly, stdout, code, None, None);
 }
 
 fn check_source(
@@ -413,6 +437,7 @@ fn check_source(
     stdout: &[u8],
     code: i32,
     optimization: Option<&str>,
+    input: Option<&[u8]>,
 ) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
@@ -425,6 +450,16 @@ fn check_source(
     static NEXT_FIXTURE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let id = NEXT_FIXTURE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let root = super::tiny::scratch(&format!("{arch}-{code}-{id}"));
+    let stdin_path = root.join("stdin");
+    if let Some(input) = input {
+        relift_cache::write_if_changed(&stdin_path, input).unwrap();
+    }
+    let run = |command: &mut std::process::Command| {
+        if input.is_some() {
+            command.stdin(std::fs::File::open(&stdin_path).unwrap());
+        }
+        command.output().unwrap()
+    };
     let source = root.join(if optimization.is_some() {
         "start.c"
     } else {
@@ -458,14 +493,12 @@ fn check_source(
     assert!(out.status.success(), "{out:?}");
     let status = Some(code);
     if let Some(qemu) = relift_build::find_tool(&format!("qemu-{arch}")) {
-        let oracle = relift_proc::command("timeout")
+        let oracle = run(relift_proc::command("timeout")
             .args(["-k", "10", "10"])
             .arg(qemu)
             .args(["-cpu", "24Kc"])
             .current_dir(&root)
-            .arg(&image)
-            .output()
-            .unwrap();
+            .arg(&image));
         assert_eq!(oracle.stdout, stdout, "{oracle:?}");
         assert_eq!(oracle.status.code(), status, "{oracle:?}");
     } else {
@@ -478,11 +511,9 @@ fn check_source(
         (false, false, true),
         None,
     );
-    let out = relift_proc::command(exe)
+    let out = run(relift_proc::command(exe)
         .current_dir(&root)
-        .env("RELIFT_REPORT_DIR", &root)
-        .output()
-        .unwrap();
+        .env("RELIFT_REPORT_DIR", &root));
     assert_eq!(out.stdout, stdout, "{out:?}");
     assert_eq!(out.status.code(), status, "{out:?}");
     std::fs::remove_dir_all(root).unwrap();
