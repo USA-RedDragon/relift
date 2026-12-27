@@ -9,6 +9,7 @@
 #include "compat.h"
 #include "gorder.h"
 #include "linux_priv.h"
+#include "sys_keys.h"
 
 #include <string.h>
 
@@ -27,6 +28,7 @@ void lx_proc_init(void)
     lx.next_tid = lx.pid + 1;
     lx_px_init();
     lx_prctl_start();
+    lx_keys_init();
 }
 
 static int64_t sys_exit_group(rl_ctx *c, uint8_t *mem, const uint64_t a[6])

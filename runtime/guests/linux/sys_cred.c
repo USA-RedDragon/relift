@@ -109,6 +109,7 @@ void lx_px_clone(lx_thread *child, lx_thread *parent)
     child->px.robust_head = 0;
     child->px.robust_len = 0;
     lx_prctl_clone(&child->px);
+    child->px.thread_keyring = 0;
     lx_sched_clone(&child->px);
     groups_ref(child->px.cred.groups);
 }

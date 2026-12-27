@@ -223,6 +223,7 @@ typedef struct lx_cred {
 typedef struct lx_px {
     bool ready;
     bool no_new_privs;
+    int32_t thread_keyring, session_keyring;
     lx_cred cred;
     /** @brief The nice value, -20 to 19. */
     int nice;

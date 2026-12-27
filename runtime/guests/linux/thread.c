@@ -16,6 +16,7 @@
 #include "linux_priv.h"
 #include "mnt.h"
 #include "lxmisc.h"
+#include "sys_keys.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -272,6 +273,7 @@ void lx_thread_end(lx_thread *t)
 {
     lx_arch_untag_as(&t->px);
     uint64_t ctid = t->clear_child_tid ? lx_arch_untag(t->clear_child_tid) : 0;
+    lx_keys_thread_end(t);
     lx_px_end(t);
     lx_arch_untag_as(NULL);
     if (ctid && lx_ok(ctid, 4, RL_VM_W)) {

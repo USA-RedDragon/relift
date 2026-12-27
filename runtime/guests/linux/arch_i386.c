@@ -14,6 +14,7 @@
 #include "lxmisc.h"
 #include "compat.h"
 #include "sys_fs.h"
+#include "sys_keys.h"
 #include "vdso_i386.h"
 #include "x86.h"
 
@@ -1062,6 +1063,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_sched_rr_get_interval_time64: id = NR_sched_rr_get_interval; break;
     case I386_sched_setaffinity: id = NR_sched_setaffinity; break;
     case I386_getcpu: id = NR_getcpu; break;
+    case I386_add_key: id = NR_add_key; break;
+    case I386_request_key: id = NR_request_key; break;
+    case I386_keyctl: id = NR_keyctl; break;
     case I386_sched_setattr: id = NR_sched_setattr; break;
     case I386_sched_getattr: id = NR_sched_getattr; break;
     case I386_uname: id = NR_uname; break;

@@ -26,6 +26,7 @@
 #include "gorder.h"
 #include "lxmisc.h"
 #include "sys_fs.h"
+#include "sys_keys.h"
 #include "sys_proc.h"
 
 #include <stdlib.h>
@@ -1082,6 +1083,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case ARM_unshare: id = NR_unshare; break;
     case ARM_move_pages: id = NR_move_pages; break;
     case ARM_getcpu: id = NR_getcpu; break;
+    case ARM_add_key: id = NR_add_key; break;
+    case ARM_request_key: id = NR_request_key; break;
+    case ARM_keyctl: id = NR_keyctl; break;
     case ARM_kexec_load: id = NR_kexec_load; break;
     case ARM_rt_tgsigqueueinfo: id = NR_rt_tgsigqueueinfo; break;
     case ARM_name_to_handle_at: id = NR_name_to_handle_at; break;

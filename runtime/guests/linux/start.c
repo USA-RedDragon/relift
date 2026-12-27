@@ -16,6 +16,7 @@
 #include "gorder.h"
 #include "linux_priv.h"
 #include "lxmisc.h"
+#include "sys_keys.h"
 #include "arch.h"
 #include "compat.h"
 #include "gdbstub.h"
@@ -340,6 +341,8 @@ int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
         f = lx_clone_px_call(nr);
     if (!f)
         f = lx_ns_call(nr);
+    if (!f)
+        f = lx_keys_call(nr);
     if (!f)
         f = lx_prctl_call(nr);
     if (!f)

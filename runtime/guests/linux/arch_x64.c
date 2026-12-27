@@ -14,6 +14,7 @@
 #include "lxmisc.h"
 #include "compat.h"
 #include "sys_fs.h"
+#include "sys_keys.h"
 #include "vdso_x64.h"
 #include "x64.h"
 
@@ -969,6 +970,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_sched_rr_get_interval: id = NR_sched_rr_get_interval; break;
     case X64_sched_setaffinity: id = NR_sched_setaffinity; break;
     case X64_getcpu: id = NR_getcpu; break;
+    case X64_add_key: id = NR_add_key; break;
+    case X64_request_key: id = NR_request_key; break;
+    case X64_keyctl: id = NR_keyctl; break;
     case X64_sched_setattr: id = NR_sched_setattr; break;
     case X64_sched_getattr: id = NR_sched_getattr; break;
     default: break;
