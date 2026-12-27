@@ -47,13 +47,22 @@ for variant in normal overlap recovery swap allocation; do
     "${CC:-cc}" -Wall -Wextra -Werror -pthread -DTEST_JOURNAL $flags "$@" core/save_journal.c -o "$scratch/test"
     (cd "$scratch/$variant" && run_variant "$variant" "$scratch/test")
 done
-if [ "${TEST_WINE:-0}" = 1 ]; then
+run_wine_variants() (
+    export HOME="$scratch/home" WINEPREFIX="$scratch/wine"
+    export XDG_CACHE_HOME="$HOME/.cache" XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
+    mkdir "$HOME"
+    trap 'wineserver -k 2>/dev/null || :; wineserver -w' EXIT
+    wineboot --init
     for variant in ex plain; do
         flags=
         if [ "$variant" = plain ]; then flags=-DRL_TEST_RENAME_PLAIN; fi
-        mkdir "$scratch/$variant"
+        fixture="$WINEPREFIX/drive_c/$variant"
+        mkdir "$fixture"
         x86_64-w64-mingw32-gcc "$@" -include tests/mod-file-win-trace.h -DRL_STATIC_RUNTIME \
-            -DRL_TEST_RENAME_TRACE -DTEST_STABLE_PARENT -DRL_TEST_SPARSE_WRITE $flags -static -lwinpthread -o "$scratch/$variant/test.exe"
-        (cd "$scratch/$variant" && run_variant "$variant" wine ./test.exe)
+            -DRL_TEST_RENAME_TRACE -DTEST_STABLE_PARENT -DRL_TEST_SPARSE_WRITE $flags -static -lwinpthread -o "$fixture/test.exe"
+        (cd "$fixture" && run_variant "$variant" wine ./test.exe)
     done
+)
+if [ "${TEST_WINE:-0}" = 1 ]; then
+    run_wine_variants "$@"
 fi
