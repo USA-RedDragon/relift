@@ -488,6 +488,8 @@ fn a_graphics_call_binds_its_header_and_program() {
             dst.copy_from_slice(&word.to_le_bytes());
         }
     }
+    use sha2::{Digest, Sha256};
+    let snapshot = std::cell::RefCell::new(Sha256::new());
     let emit = |code: Vec<u8>| {
         let elf = synth::build(&Spec {
             code,
@@ -497,7 +499,7 @@ fn a_graphics_call_binds_its_header_and_program() {
         let p = Program::parse(&synth::ps5_self(&elf, 0, 0)).unwrap();
         let mut shaders = shaders::Shaders::default();
         shaders.discover(&p, &relift_orbis::discover(&p)).unwrap();
-        program_c(
+        let output = program_c(
             &[&p],
             &shaders,
             "sample",
@@ -506,7 +508,12 @@ fn a_graphics_call_binds_its_header_and_program() {
             &p.imports,
             (&["orbis".into()], false),
         )
-        .unwrap()
+        .unwrap();
+        if let Some((_, rows)) = output.split_once("static const uint32_t ps_code0") {
+            let (rows, _) = rows.split_once("\n};\n").unwrap();
+            snapshot.borrow_mut().update(rows);
+        }
+        output
     };
     let mut persp = image.clone();
     persp[332] = 2;
@@ -1077,6 +1084,13 @@ fn a_graphics_call_binds_its_header_and_program() {
         bad[at] = byte;
         assert!(emit(bad).contains(".graphics = NULL, .graphics_count = 0"));
     }
+    assert_eq!(
+        snapshot.into_inner().finalize().as_slice(),
+        &[
+            134, 177, 22, 128, 3, 169, 179, 40, 193, 150, 52, 121, 117, 231, 147, 20, 227, 39, 50,
+            222, 194, 156, 131, 29, 237, 0, 112, 36, 242, 153, 112, 132
+        ]
+    );
 }
 
 #[test]

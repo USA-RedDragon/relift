@@ -1,0 +1,65 @@
+use super::Catalog;
+
+fn compile(words: &[u32]) -> Result<usize, String> {
+    let mut blob = [0u8; 192];
+    blob[24..32].copy_from_slice(&72i64.to_le_bytes());
+    blob[32..40].copy_from_slice(&112i64.to_le_bytes());
+    blob[90] = 1;
+    blob[92] = 4;
+    for (bytes, value) in blob[96..].as_chunks_mut::<4>().0.iter_mut().zip([
+        0x1c4u32, 0, 0x1c5, 9, 0x1b3, 2, 0x1b4, 2, 0x1b6, 0, 0x1b8, 0, 8, 0, 9, 0, 10, 0xc0000, 11,
+        8,
+    ]) {
+        *bytes = value.to_le_bytes();
+    }
+    let data: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let mut catalog = Catalog::default();
+    catalog.lower(&[(0, &blob)], 0, 256, &blob[..96], &data)?;
+    Ok(catalog.entries.len())
+}
+
+#[test]
+fn pixel_fallback_reports_unproven_branch_masks() {
+    assert_eq!(
+        compile(&[0xbf880001, 0x7e000201, 0xf800180f, 0, 0xbf810000]).unwrap_err(),
+        "pixel branch observes EXEC or VCC"
+    );
+}
+fn refusal(words: &[u32], users: u32) -> String {
+    use relift_gpu_amdgpu::{Decode, Isa};
+    let mut program = Vec::new();
+    let mut rest = words;
+    while !rest.is_empty() {
+        let i = Isa::Ps5.decode(rest).unwrap();
+        rest = &rest[i.words()..];
+        program.push(i);
+    }
+    super::pixel::fallback(&program, users, 9, 2, 0xc0000, "unproven".into()).unwrap_err()
+}
+
+#[test]
+fn pixel_fallback_checks_all_forward_edges_and_termination() {
+    let mut program = [
+        0xbf070080, 0xbf840000, 0x7e000201, 0xf800180f, 0, 0xbf810000,
+    ];
+    assert_eq!(
+        refusal(&program, 33),
+        "pixel branch requires center inputs, MRT0 ABGR32 and mode c0"
+    );
+    assert_eq!(refusal(&program[..5], 4), "pixel fallthrough past end");
+    for (index, word, reason) in [
+        (1, 0xbf84ffff, "pixel backward branch"),
+        (1, 0xbf840002, "pixel branch target"),
+        (1, 0xbf840003, "pixel export missing on one path"),
+        (5, 0xbf800000, "pixel instruction after DONE"),
+        (3, 0xf800100f, "pixel requires MRT0 ABGR32 DONE VM"),
+        (3, 0xf800080f, "pixel requires MRT0 ABGR32 DONE VM"),
+        (3, 0xf800181f, "pixel requires MRT0 ABGR32 DONE VM"),
+        (3, 0xf8001803, "pixel requires MRT0 ABGR32 DONE VM"),
+        (3, 0xf8001c0f, "pixel requires MRT0 ABGR32 DONE VM"),
+    ] {
+        let old = std::mem::replace(&mut program[index], word);
+        assert_eq!(refusal(&program, 4), reason);
+        program[index] = old;
+    }
+}

@@ -5,6 +5,10 @@ use relift_gpu_amdgpu::lower::Stage;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
+mod pixel;
+#[cfg(test)]
+mod pixel_tests;
+
 type Loads<'a> = &'a [(u64, &'a [u8])];
 
 #[derive(Ord, PartialOrd, Eq, PartialEq)]
@@ -375,7 +379,8 @@ impl Catalog {
                 _ => return Err("IMAGE_SAMPLE dimension".into()),
             }
         } else {
-            independent(&program, users, colour)?
+            independent(&program, users, colour)
+                .or_else(|reason| pixel::fallback(&program, users, colour, inputs, mode, reason))?
         };
         let key = Variant {
             stage: 1,
