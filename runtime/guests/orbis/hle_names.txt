@@ -68,6 +68,7 @@ open
 __error
 __tls_get_addr
 _sceKernelSetThreadDtors
+sceLibcHeapGetTraceInfo
 memcpy
 memset
 strcmp

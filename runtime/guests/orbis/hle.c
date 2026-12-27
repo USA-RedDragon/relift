@@ -54,6 +54,8 @@ static bound *g_bound;
 static size_t g_nbound;
 static const rl_orbis_program *g_agc;
 static _Atomic uint64_t g_thread_dtor;
+static pthread_mutex_t heap_trace_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t heap_trace_storage;
 static const rl_orbis_program *g_data_faults;
 static unsigned g_data_fault_readers;
 static pthread_mutex_t g_submit = PTHREAD_MUTEX_INITIALIZER;
@@ -940,6 +942,36 @@ static bool companion_target(const rl_orbis_program *p, const rl_orbis_companion
     return image && image->base == m->image_base && lifted_target(p, addr);
 }
 
+/** @brief Model Kyty 4733b7e1 LibC.cpp's LibcInternalExt trace record and zeroed trace storage.
+ * obSCEne de5efc40 did not resolve the native export. Keep RAX unchanged as a void-model
+ * policy; this is not a claim about the native return register.
+ */
+uint64_t h_sceLibcHeapGetTraceInfo(rl_orbis_call *k)
+{
+    enum { TRACE_RECORD_SIZE = 32, TRACE_OUTPUT = 16, TRACE_WORDS = 1 + 64 };
+    const uint64_t addr = k->a[0];
+    const char *name = "sceLibcHeapGetTraceInfo";
+    uint64_t size;
+    if (!addr || !rl_orbis_guest_accessible(addr, TRACE_RECORD_SIZE, RL_VM_R) ||
+        !rl_orbis_guest_accessible(addr + TRACE_OUTPUT, 2 * sizeof(uint64_t), RL_VM_W) ||
+        !rl_orbis_read(addr, &size, sizeof size))
+        rl_orbis_stop_import_args(k->a, "orbis-heap-trace", name, "trace record is not readable and writable");
+    if (size != TRACE_RECORD_SIZE)
+        rl_orbis_stop_import_args(k->a, "orbis-heap-trace", name, "expected a 32-byte trace record");
+
+    pthread_mutex_lock(&heap_trace_lock);
+    if (!heap_trace_storage)
+        heap_trace_storage = rl_orbis_kernel_alloc(TRACE_WORDS * sizeof(uint64_t));
+    const uint64_t storage = heap_trace_storage;
+    pthread_mutex_unlock(&heap_trace_lock);
+    if (!storage)
+        rl_orbis_stop_import_args(k->a, "orbis-heap-trace", name, "could not allocate trace storage");
+    const uint64_t outputs[2] = { storage, storage + sizeof(uint64_t) };
+    if (!rl_orbis_write(addr + TRACE_OUTPUT, outputs, sizeof outputs))
+        rl_orbis_stop_import_args(k->a, "orbis-heap-trace", name, "could not write trace pointers");
+    return k->c->r[RL_X64_RAX];
+}
+
 /** @brief Register one PS5 libc thread destructor callback. obSCEne's native libc-startup-hooks
  * probe observed zero in the return register for null and valid callbacks; the C return type is not established.
  */
@@ -1224,6 +1256,9 @@ static int start(companion_run *run)
         return 64 + 1;
     rl_orbis_exit_reset();
     atomic_store(&g_thread_dtor, 0);
+    pthread_mutex_lock(&heap_trace_lock);
+    heap_trace_storage = 0;
+    pthread_mutex_unlock(&heap_trace_lock);
     if (p->gfx10)
         rl_orbis_agc_tess_reset();
     if (p->gfx10)

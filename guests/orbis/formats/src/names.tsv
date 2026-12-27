@@ -4592,6 +4592,7 @@ sceKernelWaitEqueue	relift
 sceKernelWaitEventFlag	relift
 sceKernelWaitSema	relift
 sceKernelWrite	relift
+sceLibcHeapGetTraceInfo	relift
 sceNetCtlCheckCallback	relift
 sceNetCtlGetResult	relift
 sceNetCtlGetState	relift

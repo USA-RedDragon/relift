@@ -215,6 +215,7 @@ static const char *const g_imports[] = {
     "_open", "_read", "_close", "_nanosleep", "_sigprocmask",
     "__tls_get_addr",
     "_sceKernelSetThreadDtors",
+    "sceLibcHeapGetTraceInfo",
     "memcpy", "memset", "strcmp", "strlen", "strncat", "strncmp", "strncpy", "strstr",
     "__cxa_atexit", "__cxa_finalize",
     "sceSslInit", "sceHttp2Init", "sceHttp2Term",
@@ -1042,6 +1043,34 @@ static uint64_t module_stop_probe_fn(rl_ctx *c, uint8_t *mem)
 enum { DTOR_SLOT = SLOTS + 32, DTOR_MODE = DATA + 0x530, DTOR_ENTRY = CODE + 0x840,
        DTOR_WORKER = CODE + 0x858, DTOR_CALLBACK = CODE + 0x860, DTOR_KEY_CALLBACK = CODE + 0x868,
        DTOR_KEY = DTOR_MODE + 8, DTOR_FS = DTOR_KEY + 8, DTOR_TRACE = DTOR_FS + 8 };
+
+enum { TRACE_ENTRY = CODE + 0x8d0, TRACE_INFO = DATA + 0x570 };
+
+static uint64_t heap_trace_probe(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t addr = rl_ld64(mem, DTOR_MODE);
+    c->r[RL_X64_RDI] = addr;
+    c->r[RL_X64_RSI] = UINT64_MAX;
+    c->r[RL_X64_RAX] = 0x2517;
+    CALL_SLOT(SLOT_MISSING, TRACE_ENTRY + 1, TRACE_ENTRY);
+    const uint64_t mask = rl_ld64(mem, TRACE_INFO + 16), table = rl_ld64(mem, TRACE_INFO + 24);
+    bool good = c->r[RL_X64_RAX] == 0x2517 && rl_ld64(mem, TRACE_INFO) == 32 &&
+                rl_ld64(mem, TRACE_INFO + 8) == 0x1234 && rl_ld64(mem, TRACE_INFO + 32) == 0x5678 &&
+                mask && table && table != mask && rl_orbis_guest_accessible(mask, 8, RL_VM_RW) &&
+                rl_orbis_guest_accessible(table, 64 * 8, RL_VM_RW);
+    if (good) {
+        for (unsigned i = 0; i < 64; ++i)
+            good &= rl_ld64(mem, table + 8 * i) == 0;
+        good &= rl_ld64(mem, mask) == 0;
+        rl_st64(mem, mask, 0x93);
+        c->r[RL_X64_RDI] = addr;
+        CALL_SLOT(SLOT_MISSING, TRACE_ENTRY + 2, TRACE_ENTRY + 1);
+        good &= rl_ld64(mem, TRACE_INFO + 16) == mask && rl_ld64(mem, TRACE_INFO + 24) == table && rl_ld64(mem, mask) == 0x93;
+    }
+    c->r[RL_X64_RDI] = good ? 23 : 1;
+    CALL_SLOT(SLOT_EXIT, TRACE_ENTRY + 3, TRACE_ENTRY + 2);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
 
 static uint64_t dtor_worker_probe(rl_ctx *c, uint8_t *mem)
 {
@@ -2259,6 +2288,7 @@ static const rl_fn_entry g_fns[] = {
     { DTOR_ENTRY, 0x18, 0, dtor_register_probe },
     { DTOR_WORKER, 8, 0, dtor_worker_probe }, { DTOR_CALLBACK, 8, 0, dtor_callback_probe },
     { DTOR_KEY_CALLBACK, 8, 0, dtor_key_callback_probe },
+    { TRACE_ENTRY, 8, 0, heap_trace_probe },
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x180, 0x40, 0, argc_fn },
     { CODE + 0x1c0, 0x30, 0, proc_param_fn },
@@ -5216,6 +5246,37 @@ TEST(orbis_ps5_registers_and_clears_a_checked_thread_destructor)
     }
 }
 
+TEST(orbis_ps5_heap_trace_writes_only_its_two_output_pointers)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOT_MISSING, UINT64_C(0x356b53375d1c2731), "libSceLibcInternalExt", "libSceLibcInternal" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, 2, NULL, 0);
+    p.gfx10 = true;
+    p.entry = TRACE_ENTRY;
+    run_args a = { &p, NULL };
+    rl_st64(g_data, DTOR_MODE - DATA, TRACE_INFO);
+    rl_st64(g_data, TRACE_INFO - DATA, 32);
+    rl_st64(g_data, TRACE_INFO + 8 - DATA, 0x1234);
+    rl_st64(g_data, TRACE_INFO + 16 - DATA, UINT64_MAX);
+    rl_st64(g_data, TRACE_INFO + 24 - DATA, UINT64_MAX);
+    rl_st64(g_data, TRACE_INFO + 32 - DATA, 0x5678);
+    char out[4096];
+    int status = in_child(run_it, &a, out, sizeof out);
+    if (status != 23)
+        fputs(out, stderr);
+    CHECK_EQ(status, 23);
+    rl_st64(g_data, TRACE_INFO - DATA, 31);
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+    CHECK(strstr(out, "sceLibcHeapGetTraceInfo: expected a 32-byte trace record") != NULL);
+    rl_st64(g_data, DTOR_MODE - DATA, CODE);
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+    CHECK(strstr(out, "sceLibcHeapGetTraceInfo: trace record is not readable and writable") != NULL);
+}
+
 TEST(orbis_tls_lookup_uses_the_thread_pointer_and_zero_fills_tbss)
 {
     rl_orbis_segment segs[2];
@@ -5391,7 +5452,6 @@ TEST(orbis_ps5_posix_scheduler_binds_only_the_two_verified_libraries)
         }
     }
 }
-
 TEST(orbis_ps5_stat_binds_only_the_two_verified_libraries)
 {
     static const struct { const char *library; bool ps5; int status; } cases[] = {

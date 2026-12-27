@@ -198,6 +198,7 @@ uint64_t h_sceKernelWaitEqueue(rl_orbis_call *k);
 uint64_t h_sceKernelWaitEventFlag(rl_orbis_call *k);
 uint64_t h_sceKernelWaitSema(rl_orbis_call *k);
 uint64_t h_sceKernelWrite(rl_orbis_call *k);
+uint64_t h_sceLibcHeapGetTraceInfo(rl_orbis_call *k);
 uint64_t h_sceNetCtlCheckCallback(rl_orbis_call *k);
 uint64_t h_sceNetCtlGetResult(rl_orbis_call *k);
 uint64_t h_sceNetCtlGetState(rl_orbis_call *k);
