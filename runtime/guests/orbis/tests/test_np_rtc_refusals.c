@@ -56,12 +56,32 @@ TEST(orbis_np_rtc_refusals_account_country_never_invents_an_account)
     CHECK_EQ(rl_orbis_ld64(data), sentinel);
 }
 
-TEST(orbis_np_rtc_refusals_game_intent_requires_a_local_lifecycle)
+TEST(orbis_game_intent_accepts_the_measured_local_init_once)
 {
     const rl_orbis_hle *h = service_find("sceNpGameIntentInitialize");
     CHECK(h != NULL);
+    CHECK_EQ(h->profiles, RL_ORBIS_HLE_PS5);
     CHECK(h->library && !strcmp(h->library, "libSceNpGameIntent"));
+    prepare();
+    uint64_t record[6] = { 0x28, 0, 0, 0, 0, sentinel };
+    CHECK(rl_orbis_write(data, record, sizeof record));
     check_stop(h, (rl_orbis_call){ 0 });
+    CHECK(rl_orbis_write(data + 32, &sentinel, sizeof sentinel));
+    check_stop(h, (rl_orbis_call){ .a = { data } });
+    CHECK(rl_orbis_write(data, record, sizeof record));
+    volatile uint64_t rc = UINT64_MAX;
+    expected = h->name;
+    rl_orbis_set_stop_hook(catch_stop);
+    if (!setjmp(stopped)) {
+        rl_orbis_call k = { .a = { data, UINT64_MAX, 7, 11, 13, 17 } };
+        rc = h->fn(&k);
+    }
+    rl_orbis_set_stop_hook(NULL);
+    CHECK_EQ(rc, 0);
+    check_stop(h, (rl_orbis_call){ .a = { data } });
+    uint64_t after[6];
+    CHECK(rl_orbis_read(data, after, sizeof after));
+    CHECK(!memcmp(record, after, sizeof record));
 }
 
 TEST(orbis_np_rtc_refusals_check_callback_does_not_claim_to_dispatch)

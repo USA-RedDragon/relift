@@ -12,11 +12,6 @@ uint64_t h_sceNpGetAccountCountryA(rl_orbis_call *k)
     return UINT32_C(0x80550003);
 }
 
-uint64_t h_sceNpGameIntentInitialize(rl_orbis_call *k)
-{
-    rl_orbis_stop_import_args(k->a, "orbis-np", "sceNpGameIntentInitialize", "game intent lifecycle is not modeled");
-}
-
 uint64_t h_sceNpCheckCallback(rl_orbis_call *k)
 {
     rl_orbis_stop_import_args(k->a, "orbis-np", "sceNpCheckCallback", "NP callback dispatch is not modeled");
