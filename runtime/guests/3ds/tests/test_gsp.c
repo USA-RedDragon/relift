@@ -354,6 +354,38 @@ static void top_pattern(uint32_t fb, uint32_t x, uint32_t y)
     ctr_write(fb, img, sizeof img);
 }
 
+TEST(pdc_colour_tables_increment_wrap_and_transform_each_channel)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t gpu = session(&ctr_srv_gsp_gpu), out[12];
+    uint32_t fb = linear(0x47000);
+    top_pattern(fb, 0, 0);
+    uint32_t swap[] = { 0x00050200u, 0, 0, fb, fb, 720, CTR_PX_RGB8 | 1u << 6, 0, 0 };
+    CHECK_EQ(request(c, gpu, swap, 9, out), RL_OK);
+    ctr_write32(BUF, 0xFF112233u);
+    ctr_write32(BUF + 4u, 0x00445566u);
+    ctr_gsp_reg_write(0x400480u, 0x1FFu);
+    uint32_t repeat[] = { 0x00030082u, 0x400484u, 8, 8u << 14 | 2u, BUF };
+    CHECK_EQ(request(c, gpu, repeat, 5, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    ctr_gsp_reg_write(0x400480u, 255);
+    ctr_gsp_reg_write(0x400580u, 255);
+    CHECK_EQ(ctr_gsp_reg_read(0x400484u), 0x112233u);
+    CHECK_EQ(ctr_gsp_reg_read(0x400584u), 0xFFFFFFu);
+    CHECK_EQ(ctr_gsp_reg_read(0x400484u), 0x445566u);
+    CHECK_EQ(ctr_gsp_reg_read(0x400584u), 0);
+    static uint8_t rgb[CTR_TOP_WIDE_W * CTR_SCREEN_H * 3];
+    CHECK(ctr_lcd_frame(0, CTR_EYE_LEFT, rgb, NULL));
+    CHECK_EQ(rgb[0], 0x33);
+    CHECK_EQ(rgb[1], 0x55);
+    CHECK_EQ(rgb[2], 0x44);
+    CHECK_EQ(rgb[3], 0x66);
+    CHECK_EQ(rgb[4], 0x55);
+    CHECK_EQ(rgb[5], 0x11);
+}
+
 TEST(set_buffer_swap_points_the_top_screen_at_a_framebuffer)
 {
     if (!T_FIXTURE(boot()))

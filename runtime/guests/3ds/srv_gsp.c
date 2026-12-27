@@ -57,6 +57,8 @@ typedef struct gsp_queue {
 
 static struct {
     uint32_t gx[CTR_GX_REGS_SIZE / 4u];
+    uint32_t colour[2][256];
+    uint8_t index[2];
     ctr_memblock *shm;
     gsp_queue q[QUEUES];
     bool registered_once;
@@ -91,6 +93,8 @@ int ctr_gsp_init(void)
         ctr_obj_unref(&G.shm->o);
     memset(&G, 0, sizeof G);
     G.gx[0x474u / 4u] = G.gx[0x574u / 4u] = 0x10501u;
+    for (uint32_t i = 0; i < 256; i++)
+        G.colour[0][i] = G.colour[1][i] = i * 0x010101u;
     ctr_lcd_reset();
     return rl_vm_set(&ctr_p.vm, CTR_VRAM, CTR_VRAM_SIZE, RL_VM_RW, ctr_tag(CTR_MS_IO, CTR_PERM_R | CTR_PERM_W),
                      RL_VM_FRESH);
@@ -123,7 +127,12 @@ uint32_t ctr_gsp_reg_read(uint32_t off)
 {
     if (off < CTR_GX_REGS || off - CTR_GX_REGS >= CTR_GX_REGS_SIZE)
         return 0;
-    return *reg(off - CTR_GX_REGS);
+    uint32_t gx_off = (off - CTR_GX_REGS) & ~3u;
+    if (gx_off == 0x484u || gx_off == 0x584u) {
+        uint32_t screen = gx_off == 0x584u;
+        return G.colour[screen][G.index[screen]++];
+    }
+    return *reg(gx_off);
 }
 
 /** @brief The shared memory's bytes, NULL when there is none or the process mapped its private copy without write access. */
@@ -264,6 +273,16 @@ void ctr_gsp_reg_write(uint32_t off, uint32_t v)
     if (off < CTR_GX_REGS || off - CTR_GX_REGS >= CTR_GX_REGS_SIZE)
         return;
     uint32_t gx_off = (off - CTR_GX_REGS) & ~3u;
+    /// coverage: 3ds/gpu gpuext:0x10400480 gpuext:0x10400484 gpuext:0x10400580 gpuext:0x10400584
+    if (gx_off == 0x480u || gx_off == 0x580u) {
+        G.index[gx_off == 0x580u] = (uint8_t)v;
+        return;
+    }
+    if (gx_off == 0x484u || gx_off == 0x584u) {
+        uint32_t screen = gx_off == 0x584u;
+        G.colour[screen][G.index[screen]++] = v & 0xFFFFFFu;
+        return;
+    }
     *reg(gx_off) = v;
     started(gx_off, v);
 }
@@ -284,6 +303,7 @@ void ctr_gsp_screen_get(uint32_t screen, ctr_gsp_screen *out)
 {
     uint32_t base = screen ? 0x500u : 0x400u, b = *reg(base + 0x78u) & 1u, fmt = *reg(base + 0x70u);
     out->format = fmt & 7u;
+    out->colour = G.colour[screen != 0];
     out->stride = *reg(base + 0x90u);
     out->select = b;
     out->left = *reg(base + (b ? 0x6Cu : 0x68u));

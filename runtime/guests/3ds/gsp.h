@@ -134,6 +134,8 @@ typedef struct ctr_gsp_screen {
     uint32_t format, stride, select;
     /** @brief Physical addresses of the shown left (or only) and right framebuffers. */
     uint32_t left, right;
+    /** @brief PDC colour lookup table, indexed separately for each channel (3dbrew GPU/External Registers). */
+    const uint32_t *colour;
     /** @brief The top screen is in stereoscopic mode (format bit 5). */
     bool stereo;
     /**

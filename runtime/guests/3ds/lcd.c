@@ -66,6 +66,11 @@ bool ctr_lcd_frame(uint32_t screen, uint32_t eye, uint8_t *rgb, uint32_t *width)
         return false;
     }
     ctr_fb_to_rgb(s.format, (const uint8_t *)ctr_p.vm.base + va, stride, w, h, rgb);
+    for (size_t i = 0; i < size; i += 3) {
+        rgb[i] = (uint8_t)s.colour[rgb[i]];
+        rgb[i + 1] = (uint8_t)(s.colour[rgb[i + 1]] >> 8);
+        rgb[i + 2] = (uint8_t)(s.colour[rgb[i + 2]] >> 16);
+    }
     return true;
 }
 
