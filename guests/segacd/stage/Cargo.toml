@@ -19,6 +19,7 @@ relift-guest = { workspace = true }
 relift-input = { workspace = true }
 relift-proc = { workspace = true }
 relift-progress = { workspace = true }
+relift-ramcode = { workspace = true }
 relift-segacd = { path = "../guest" }
 relift-segacd-formats = { path = "../formats" }
 relift-stage = { workspace = true }

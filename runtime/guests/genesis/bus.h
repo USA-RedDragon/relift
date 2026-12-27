@@ -135,6 +135,8 @@ typedef struct rl_md_expansion {
     /** @brief The registers at $A12000-$A120FF. */
     uint16_t (*read_io)(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t open);
     void (*write_io)(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t data);
+    /** @brief A physical work RAM write at offset off for size bytes, including power-on clear. */
+    void (*wram_written)(void *opaque, uint32_t off, uint32_t size);
 } rl_md_expansion;
 
 /**

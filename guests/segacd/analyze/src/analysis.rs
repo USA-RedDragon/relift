@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use sha2::{Digest, Sha256};
 
-use crate::arch::{Arch, JUMP_TABLE, M68k};
+use crate::arch::{Arch, IP_BASE, JUMP_TABLE, M68k, SP_BASE};
 use crate::boot::{self, Moment};
 use crate::engine::{Engine, Limits};
 use crate::report::{Code, Open, Report, Slot, SubImage};
@@ -250,6 +250,63 @@ fn jump_table(arch: &M68k) -> Vec<(u32, Slot)> {
     out
 }
 
+fn sp_roots(sp: &[u8], notes: &mut Vec<String>) -> Result<Vec<(u32, String)>, &'static str> {
+    if sp.len() < 0x20 {
+        return Err("module header is truncated");
+    }
+    if !sp.starts_with(b"MAIN") {
+        return Err("module name does not start with MAIN");
+    }
+    if sp[11] != 0 {
+        return Err("module flag is nonzero");
+    }
+    let version = u16::from_be_bytes(sp[12..14].try_into().unwrap());
+    let kind = u16::from_be_bytes(sp[14..16].try_into().unwrap());
+    if (0x009a..0x0100).contains(&version) {
+        notes.push(format!(
+            "SP module version {version:#06x} is outside the documented ranges"
+        ));
+    }
+    if kind != 0 {
+        notes.push(format!(
+            "SP module type {kind:#06x} is not the documented normal type"
+        ));
+    }
+    let length = u32::from_be_bytes(sp[0x14..0x18].try_into().unwrap()) as usize;
+    let length = if length == 0 {
+        notes.push("SP module length is zero; bounded callbacks by the loaded SP size".into());
+        sp.len()
+    } else if length > sp.len() {
+        return Err("module length exceeds the loaded SP size");
+    } else {
+        length
+    };
+    let table = u32::from_be_bytes(sp[0x18..0x1c].try_into().unwrap()) as usize;
+    if table < 0x20 || table & 1 != 0 || table >= length {
+        return Err("callback table offset is outside the module or unaligned");
+    }
+    let entries = sp[table..length].as_chunks::<2>().0;
+    let Some(end) = entries.iter().take(5).position(|raw| *raw == [0, 0]) else {
+        return Err(if entries.len() >= 5 {
+            "callback table has no zero end mark within four callbacks"
+        } else {
+            "callback table ends without a zero mark"
+        });
+    };
+    let body = table + 2 * (end + 1);
+    entries[..end]
+        .iter()
+        .enumerate()
+        .map(|(i, &raw)| {
+            let at = table + usize::from(u16::from_be_bytes(raw));
+            if at < body || at & 1 != 0 || at + 1 >= length {
+                return Err("callback target is outside the code area or unaligned");
+            }
+            Ok((SP_BASE + at as u32, format!("disc:sp-usercall{i}")))
+        })
+        .collect()
+}
+
 /// Discovers the code of the Mega-CD boot ROM `bios` (as the user's file,
 /// mapped at `$000000` on the main CPU) and of the sub BIOS its boot code
 /// writes into PRG-RAM.
@@ -261,6 +318,19 @@ pub fn analyze(bios: &[u8], config: Config) -> Report {
 /// Discover a disc system program alongside the uploaded BIOS without treating it as an upload.
 #[must_use]
 pub fn analyze_with_sp(bios: &[u8], config: Config, sp: &[u8]) -> Report {
+    analyze_boot(bios, config, &[], 0, sp, 0)
+}
+
+/// Discover the supplied disc program bytes at their RAM addresses.
+#[must_use]
+pub fn analyze_boot(
+    bios: &[u8],
+    config: Config,
+    ip: &[u8],
+    ip_entry: u32,
+    sp: &[u8],
+    sp_entry: u32,
+) -> Report {
     let main = M68k::main(Rc::from(bios));
     let roots = vector_roots(&main, false);
     let (eng, rounds) = walk(&main, &roots, Some((0xA0_0000, 0x2_0000, 0x3_FFFF)), config);
@@ -317,7 +387,13 @@ pub fn analyze_with_sp(bios: &[u8], config: Config, sp: &[u8]) -> Report {
         rep.main_stubs.insert(*pc, bytes);
         extended.push((target, format!("ram-vector:{pc:06x}")));
     }
-    if !rep.main_stubs.is_empty() {
+    let ip_root = (ip_entry < 0x1_0000 && ip_entry as usize + 1 < ip.len() && ip_entry & 1 == 0)
+        .then(|| IP_BASE + ip_entry);
+    if let Some(pc) = ip_root {
+        extended.push((pc, "disc:ip".into()));
+    }
+    if !rep.main_stubs.is_empty() || ip_root.is_some() {
+        let main = M68k::main_with_ip(Rc::from(bios), Rc::from(ip));
         let (extra, _) = walk(&main, &extended, None, config);
         rep.main = code_of(&main, &extra, &extended.iter().map(|r| r.0).collect());
     }
@@ -347,16 +423,71 @@ pub fn analyze_with_sp(bios: &[u8], config: Config, sp: &[u8]) -> Report {
     } else {
         let mut bytes = up.bytes.clone();
         let mut mask = up.mask.clone();
-        let range = 0x6000..0x6000 + sp.len();
+        let range = SP_BASE as usize..SP_BASE as usize + sp.len();
         if range.end > bytes.len() || mask[range.clone()].contains(&true) {
             return rep;
         }
         bytes[range.clone()].copy_from_slice(sp);
         mask[range].fill(true);
+        match sp_roots(sp, &mut rep.boot_notes) {
+            Ok(roots) => sroots.extend(roots),
+            Err(reason) => rep
+                .boot_notes
+                .push(format!("SP callback roots not inferred: {reason}")),
+        }
+        if sp_entry >= 0x20 && sp_entry & 1 == 0 && (sp_entry as usize) < sp.len() - 1 {
+            sroots.push((SP_BASE + sp_entry, "disc:sp-entry".into()));
+        }
         M68k::sub(Rc::from(bytes), Rc::from(mask))
     };
     let (seng, _) = walk(&sub, &sroots, None, config);
     let sstarts: BTreeSet<u32> = sroots.iter().map(|r| r.0).collect();
     rep.sub = code_of(&sub, &seng, &sstarts);
     rep
+}
+
+#[cfg(test)]
+mod sp_tests {
+    use super::*;
+
+    #[test]
+    fn sp_callback_table_requires_a_bounded_end_mark() {
+        let mut sp = [0; 0x40];
+        sp[..12].copy_from_slice(b"MAIN       \0");
+        sp[0x14..0x18].copy_from_slice(&0x28u32.to_be_bytes());
+        sp[0x18..0x1c].copy_from_slice(&0x20u32.to_be_bytes());
+        sp[0x20..0x2a].copy_from_slice(&[0, 0x10, 0, 0x10, 0, 0x10, 0, 0x10, 0, 0x10]);
+        assert_eq!(
+            sp_roots(&sp, &mut Vec::new()),
+            Err("callback table ends without a zero mark")
+        );
+        sp[0x17] = 0x40;
+        assert_eq!(
+            sp_roots(&sp, &mut Vec::new()),
+            Err("callback table has no zero end mark within four callbacks")
+        );
+        sp[0x29] = 0;
+        assert_eq!(sp_roots(&sp, &mut Vec::new()).unwrap().len(), 4);
+        sp[0] = b'S';
+        assert_eq!(
+            sp_roots(&sp, &mut Vec::new()),
+            Err("module name does not start with MAIN")
+        );
+    }
+
+    #[test]
+    fn zero_module_length_keeps_bounded_sp_callbacks() {
+        let mut sp = [0; 0x40];
+        sp[..12].copy_from_slice(b"MAIN       \0");
+        sp[12..14].copy_from_slice(&0x0100u16.to_be_bytes());
+        sp[0x18..0x1c].copy_from_slice(&0x20u32.to_be_bytes());
+        sp[0x20..0x24].copy_from_slice(&[0, 0x10, 0, 0]);
+        sp[0x30..0x32].copy_from_slice(&0x4e75u16.to_be_bytes());
+        let mut notes = Vec::new();
+        assert_eq!(
+            sp_roots(&sp, &mut notes).unwrap(),
+            [(0x6030, "disc:sp-usercall0".to_string())]
+        );
+        assert!(notes.iter().any(|note| note.contains("loaded SP size")));
+    }
 }

@@ -39,6 +39,8 @@ typedef struct md_machine_config {
     bool (*frame)(void *user, md_machine *m, const int16_t *audio, size_t frames);
     /** @brief Runtime report identity; NULL selects Genesis. */
     const char *guest_name;
+    /** @brief Use the pending process exit status rather than RL_PENDING when Main stops. */
+    bool pending_exit_status;
 } md_machine_config;
 
 struct md_machine {
@@ -55,6 +57,8 @@ struct md_machine {
 
 int md_machine_init(md_machine *m, const md_machine_config *cfg);
 int md_machine_run(md_machine *m);
+/** @brief Stop all CPUs from a scheduled guest fiber and return result from md_machine_run. */
+void md_machine_finish(md_machine *m, int result);
 uint64_t md_machine_master_of(const md_machine *m, uint64_t tick);
 void md_machine_free(md_machine *m);
 /** @brief Latch the expansion's independent level-two request until CPU acknowledge. */

@@ -29,6 +29,6 @@ mod report;
 
 use relift_discover::{engine, eval};
 
-pub use analysis::{Config, analyze, analyze_with_sp, vector_name};
-pub use arch::{BIOS_LEN, JUMP_TABLE, PRG_RAM_LEN};
+pub use analysis::{Config, analyze, analyze_boot, analyze_with_sp, vector_name};
+pub use arch::{BIOS_LEN, IP_BASE, JUMP_TABLE, PRG_RAM_LEN, SP_BASE};
 pub use report::{Access, Code, Moment, Open, Report, Run, Site, Slot, Stats, Stop, SubImage};

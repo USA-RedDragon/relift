@@ -7,9 +7,13 @@
 #include "machine.h"
 
 #include "bus.h"
+#include "sub_bus.h"
 
 #include <stdlib.h>
 #include <string.h>
+
+#define SEGACD_SUB_CODE_BASE 0x6000u
+#define SEGACD_PRG_BYTES (SEGACD_PRG_WORDS * 2u)
 
 static uint32_t master_hz(const segacd_machine *m) { return m->cfg.master_hz ? m->cfg.master_hz : SEGACD_MASTER_NTSC; }
 
@@ -54,8 +58,27 @@ static void mirror_prg(segacd_machine *m, uint32_t index)
     if (!m->sub_mem || index >= SEGACD_PRG_WORDS)
         return;
     uint16_t w = m->gate.prg[index];
-    m->sub_mem[index * 2u] = (uint8_t)(w >> 8);
-    m->sub_mem[index * 2u + 1u] = (uint8_t)w;
+    uint32_t off = index * 2u;
+    m->sub_mem[off] = (uint8_t)(w >> 8);
+    m->sub_mem[off + 1u] = (uint8_t)w;
+    if (m->sub_code_mem)
+        rl_rc_store(m->sub_code_mem, 0, off);
+}
+
+static int sub_code_place(void *opaque, uint64_t addr, uint16_t *src, uint64_t *off)
+{
+    (void)opaque;
+    if (addr >= SEGACD_PRG_BYTES)
+        return 0;
+    *src = 0;
+    *off = addr;
+    return 1;
+}
+
+static int sub_code_byte(void *opaque, uint16_t src, uint64_t off)
+{
+    const segacd_machine *m = opaque;
+    return src == 0 && off < SEGACD_PRG_BYTES ? m->sub_mem[off] : -1;
 }
 
 static uint16_t memory_mode(const segacd_gate *g) { return (uint16_t)(g->word_mode << 2 | (g->word_priority & 3u) << 3); }
@@ -290,6 +313,9 @@ int segacd_machine_init(segacd_machine *m, const segacd_machine_config *cfg)
     memset(m, 0, sizeof *m);
     if (cfg)
         m->cfg = *cfg;
+    uint32_t end = m->cfg.sub_code_end;
+    if ((m->cfg.sub_code != NULL) != (end != 0) || (end && (end <= SEGACD_SUB_CODE_BASE || end > SEGACD_PRG_BYTES)))
+        return -1;
     m->sub_mem = calloc(1, (size_t)SEGACD_SUB_SPACE_SIZE);
     if (!m->sub_mem)
         return -1;
@@ -316,6 +342,17 @@ int segacd_machine_init(segacd_machine *m, const segacd_machine_config *cfg)
     m->cdd.dac = &m->cdda;
     m->ints.opaque = m;
     segacd_machine_power(m, false);
+    if (m->cfg.sub_code) {
+        const uint64_t size = SEGACD_PRG_BYTES;
+        m->sub_code_view = (rl_rc_view){.opaque = m, .place = sub_code_place, .byte = sub_code_byte};
+        m->sub_code_mem = rl_rc_mem_new(&size, 1);
+        if (m->sub_code_mem)
+            m->sub_code_cpu = rl_rc_cpu_new(m->sub_code_mem, m->cfg.sub_code, &m->sub_code_view);
+        if (!m->sub_code_cpu) {
+            segacd_machine_free(m);
+            return -1;
+        }
+    }
     return 0;
 }
 
@@ -324,8 +361,12 @@ void segacd_machine_free(segacd_machine *m)
     if (m->sub_thread)
         rl_thread_free(m->sub_thread);
     rl_cpu_table_free(&m->sub_table);
+    rl_rc_cpu_free(m->sub_code_cpu);
+    rl_rc_mem_free(m->sub_code_mem);
     free(m->sub_mem);
     m->sub_thread = NULL;
+    m->sub_code_cpu = NULL;
+    m->sub_code_mem = NULL;
     m->sub_mem = NULL;
 }
 
@@ -434,6 +475,19 @@ static void dev_catch_up(rl_device *d, uint64_t from, uint64_t to)
 }
 
 static segacd_machine *machine_of(const rl_ctx *c) { return c->ints ? c->ints->opaque : NULL; }
+
+int segacd_sub_code_guard(rl_ctx *c, uint64_t pc)
+{
+    if (pc < SEGACD_SUB_CODE_BASE)
+        return RL_OK;
+    segacd_machine *m = machine_of(c);
+    if (!m || pc >= m->cfg.sub_code_end)
+        return RL_OK;
+    if (rl_rc_find(m->sub_code_cpu, pc, 0))
+        return RL_OK;
+    static const char *const names[] = {"disc SP"};
+    return rl_rc_missed(m->sub_code_cpu, c, pc, 0, names, 1);
+}
 
 static rl_sched_cpu *clock_of(const rl_ctx *c)
 {
@@ -646,6 +700,8 @@ static void sub_body(rl_sched_cpu *k, void *arg)
     m->sub_done = true;
     if (rl_event_queued(&m->event))
         rl_sched_cancel(m->sched, &m->event);
+    if (m->cfg.sub_exit && m->sub_rc == RL_PENDING && c->pend.kind == RL_PEND_EXIT_PROCESS)
+        m->cfg.sub_exit(m->cfg.user, (int)c->pend.code);
 }
 
 int segacd_machine_spawn(segacd_machine *m)

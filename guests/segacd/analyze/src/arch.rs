@@ -9,6 +9,10 @@ pub(crate) use relift_discover::arch::{Arch, Insn, LiftCache, kind_of};
 use relift_discover::val::Val;
 use relift_ir::IoMap;
 
+/// Main-side RAM address of the disc's initial program.
+pub const IP_BASE: u32 = 0xff_0000;
+/// Sub-side PRG RAM address of the disc's system module.
+pub const SP_BASE: u32 = 0x6000;
 /// The bytes of the boot ROM window on the main CPU.
 pub const BIOS_LEN: u32 = 0x2_0000;
 
@@ -34,7 +38,7 @@ pub const BACKUP_RAM: (u32, u32) = (0xFE_0000, 0xFF_0000);
 /// Which CPU and the memory it runs from.
 pub(crate) enum Side {
     /// The main 68000 over the boot ROM.
-    Main(Rc<[u8]>),
+    Main(Rc<[u8]>, Rc<[u8]>),
     /// The sub 68000 over PRG-RAM: the image and which bytes were written.
     Sub(Rc<[u8]>, Rc<[bool]>),
 }
@@ -48,7 +52,11 @@ pub(crate) struct M68k {
 
 impl M68k {
     pub(crate) fn main(bios: Rc<[u8]>) -> M68k {
-        M68k::new(Side::Main(bios))
+        M68k::main_with_ip(bios, Rc::from([]))
+    }
+
+    pub(crate) fn main_with_ip(bios: Rc<[u8]>, ip: Rc<[u8]>) -> M68k {
+        M68k::new(Side::Main(bios, ip))
     }
 
     pub(crate) fn sub(image: Rc<[u8]>, valid: Rc<[bool]>) -> M68k {
@@ -70,7 +78,8 @@ impl M68k {
     /// The byte the CPU fetches code from at `a`, if code can be there.
     pub(crate) fn byte(&self, a: u32) -> Option<u8> {
         match &self.side {
-            Side::Main(rom) => (a < BIOS_LEN).then(|| rom.get(a as usize).copied())?,
+            Side::Main(rom, _) if a < BIOS_LEN => rom.get(a as usize).copied(),
+            Side::Main(_, ip) => ip.get(a.checked_sub(IP_BASE)? as usize).copied(),
             Side::Sub(img, valid) => {
                 let i = a as usize;
                 (a < PRG_RAM_LEN && valid.get(i) == Some(&true)).then(|| img[i])
@@ -158,13 +167,16 @@ impl Arch for M68k {
 
     fn code(&self, a: u32) -> bool {
         match &self.side {
-            Side::Main(rom) => a < BIOS_LEN && (a as usize) < rom.len(),
+            Side::Main(..) => self.byte(a).is_some(),
             Side::Sub(..) => a < PRG_RAM_LEN,
         }
     }
 
     fn rom(&self, a: u32, size: u8) -> Option<u32> {
         let a = a & 0xFF_FFFF;
+        if matches!(self.side, Side::Main(..)) && a >= IP_BASE {
+            return None;
+        }
         if let Side::Sub(..) = self.side {
             let end = a + u32::from(size);
             if a < JUMP_TABLE.1 && end > JUMP_TABLE.0 {
@@ -179,8 +191,8 @@ impl Arch for M68k {
     fn ram(&self, a: u32) -> Option<u32> {
         let a = a & 0xFF_FFFF;
         match self.side {
-            Side::Main(_) if a >= 0xE0_0000 => Some(0xFF_0000 | (a & 0xFFFF)),
-            Side::Main(_) if within(a, PRG_WINDOW) || within(a, MAIN_WORD_RAM) => Some(a),
+            Side::Main(..) if a >= 0xE0_0000 => Some(0xFF_0000 | (a & 0xFFFF)),
+            Side::Main(..) if within(a, PRG_WINDOW) || within(a, MAIN_WORD_RAM) => Some(a),
             Side::Sub(..) if a < PRG_RAM_LEN || within(a, SUB_WORD_RAM) => Some(a),
             Side::Sub(..) if within(a, BACKUP_RAM) => Some(a),
             _ => None,

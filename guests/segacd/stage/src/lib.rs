@@ -7,6 +7,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use relift_progress::{Line, Paint, duration};
+use relift_ramcode::{AllBytes, Found, Place, Versions, versions_c};
+use relift_segacd::{IP_BASE, SP_BASE};
 use relift_segacd_formats::{Disc, Region};
 use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
 
@@ -209,7 +211,126 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
     })
 }
 
-fn launcher(p: &Project, disc_name: &str, id: &str) -> String {
+struct LoadedCode {
+    bytes: Vec<u8>,
+    base: u32,
+    entry: u32,
+    note: Option<String>,
+}
+
+impl LoadedCode {
+    fn end(&self) -> u32 {
+        if self.bytes.is_empty() {
+            0
+        } else {
+            self.base + self.bytes.len() as u32
+        }
+    }
+
+    fn versions(&self, instructions: &std::collections::BTreeMap<u32, u8>) -> Versions {
+        let found: Vec<_> = instructions
+            .range(self.base..self.end().max(self.base))
+            .map(|(&pc, &len)| {
+                let start = (pc - self.base) as usize;
+                Found {
+                    at: Place {
+                        src: 0,
+                        ctx: 0,
+                        off: u64::from(if self.base == IP_BASE {
+                            pc - IP_BASE
+                        } else {
+                            pc
+                        }),
+                    },
+                    addr: u64::from(pc),
+                    bytes: self.bytes[start..start + usize::from(len)].to_vec(),
+                }
+            })
+            .collect();
+        Versions::build(&found, &AllBytes)
+    }
+}
+
+fn program_range(disc: &Disc, offset: u32, size: u32, out: &mut Vec<u8>) -> Result<(), BoxError> {
+    let end = offset
+        .checked_add(size)
+        .ok_or("Sega CD disc program range wraps")?;
+    if u64::from(end) > u64::from(disc.lead_out()) * 2048 {
+        return Err("Sega CD disc program outside the disc".into());
+    }
+    let mut pos = offset;
+    while pos < end {
+        let sector = disc.read_sector(pos / 2048)?;
+        let from = pos % 2048;
+        let n = (end - pos).min(2048 - from);
+        out.extend_from_slice(&sector[from as usize..(from + n) as usize]);
+        pos += n;
+    }
+    Ok(())
+}
+
+fn load_ip(disc: &Disc, offset: u32, size: u32, entry: u32) -> Result<Vec<u8>, BoxError> {
+    let prefix = match offset {
+        0x200 => 0,
+        0x800.. => 0x600,
+        _ => return Err(format!("unsupported disc offset {offset:#x}").into()),
+    };
+    if size > 0x10000 - prefix {
+        return Err("payload does not fit in 64 KiB of work RAM".into());
+    }
+    if entry & 1 != 0 || entry >= (prefix + size).saturating_sub(1) {
+        return Err(format!("entry offset {entry:#x} is unaligned or outside the payload").into());
+    }
+    let mut bytes = Vec::new();
+    if prefix != 0 {
+        program_range(disc, 0x200, prefix, &mut bytes)?;
+    }
+    program_range(disc, offset, size, &mut bytes)?;
+    Ok(bytes)
+}
+
+fn boot_code(disc: &Disc) -> Result<(LoadedCode, LoadedCode), BoxError> {
+    let boot = disc.boot_header()?;
+    let ip = boot.ip;
+    let sp = boot.sp;
+    let mut main = LoadedCode {
+        bytes: Vec::new(),
+        base: IP_BASE,
+        entry: ip.entry,
+        note: None,
+    };
+    let mut sub = LoadedCode {
+        bytes: Vec::new(),
+        base: SP_BASE,
+        entry: sp.entry,
+        note: None,
+    };
+    if ip.size != 0 {
+        match load_ip(disc, ip.offset, ip.size, ip.entry) {
+            Ok(bytes) => main.bytes = bytes,
+            Err(reason) => main.note = Some(format!("disc IP not lifted: {reason}")),
+        }
+    }
+    if sp.size != 0 {
+        if sp.size > 0x80000 - SP_BASE {
+            return Err("Sega CD system program outside PRG RAM".into());
+        }
+        program_range(disc, sp.offset, sp.size, &mut sub.bytes)?;
+    }
+    Ok((main, sub))
+}
+
+fn launcher(
+    p: &Project,
+    disc_name: &str,
+    id: &str,
+    (ip, sp): (&LoadedCode, &LoadedCode),
+    (main, sub): (&Versions, &Versions),
+) -> String {
+    let main_code_end = ip.end();
+    let sub_code_end = sp.end();
+    let main_code = versions_c(main, "main_code", &|_| "rl_unit_segacd_main".into());
+    let sub_code = versions_c(sub, "sub_code", &|_| "rl_unit_segacd_sub".into());
     let mut toc_rows = String::new();
     for t in p.disc.tracks() {
         let _ = writeln!(
@@ -234,12 +355,16 @@ extern const rl_unit rl_unit_segacd_main, rl_unit_segacd_sub;
 extern int relift_info_main(void);
 static const rl_unit *const main_units[] = {{ &rl_unit_segacd_main }};
 static const rl_unit *const sub_units[] = {{ &rl_unit_segacd_sub }};
+{main_code}
+{sub_code}
 static const segacd_toc disc = {{ .count = {n}, .lead_out = {lead}, .track = {{
 {toc_rows}}} }};
 int main(int argc, char **argv) {{
     if (argc > 1 && !strcmp(argv[1], "--relift-info")) return rl_finish_main(relift_info_main());
     static const segacd_program program = {{ .bios = segacd_bios,
         .main_units = main_units, .main_count = 1, .sub_units = sub_units, .sub_count = 1,
+        .main_code = {main_code_end} ? &main_code : NULL, .main_code_end = {main_code_end},
+        .sub_code = {sub_code_end} ? &sub_code : NULL, .sub_code_end = {sub_code_end},
         .toc = &disc, .disc_asset = "{disc_name}", .title = {title}, .id = "segacd-{id}",
         .pal = {pal}, .japan = {japan} }};
     return rl_finish_main(segacd_main(&program, argc, argv));
@@ -259,26 +384,14 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
     ui.title(&format!("relift build: {}", p.title));
     let row = ui.row("code");
     ui.begin(row, "lift BIOS");
-    let sp = p.disc.boot_header()?.sp;
-    let mut program = Vec::new();
-    if sp.size != 0 {
-        let end = sp
-            .offset
-            .checked_add(sp.size)
-            .ok_or("Sega CD system program wraps")?;
-        if sp.size > 0x7a000 || end > p.disc.lead_out() * 2048 {
-            return Err("Sega CD system program outside PRG RAM or disc".into());
-        }
-        let mut pos = sp.offset;
-        while pos < end {
-            let sector = p.disc.read_sector(pos / 2048)?;
-            let from = pos % 2048;
-            let n = (end - pos).min(2048 - from);
-            program.extend_from_slice(&sector[from as usize..(from + n) as usize]);
-            pos += n;
-        }
+    let (ip, sp) = boot_code(&p.disc)?;
+    let mut bios = relift_segacd::lift_boot(&p.bios, &ip.bytes, ip.entry, &sp.bytes, sp.entry)?;
+    if let Some(note) = &ip.note {
+        ui.summary(&Line::new().text(format!("warning: {note}")));
+        bios.report.boot_notes.push(note.clone());
     }
-    let bios = relift_segacd::lift_with_sp(&p.bios, &program)?;
+    let main_code = ip.versions(&bios.report.main.instructions);
+    let sub_code = sp.versions(&bios.report.sub.instructions);
     let report = bios.report.summary();
     relift_cache::write_if_changed(&out.join("bios-discovery.txt"), report.as_bytes())?;
     ui.done(
@@ -329,7 +442,16 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
             "bios.c",
             relift_guest::blob::blob_c("segacd_bios", "c/bios.bin", &p.bios),
         ),
-        ("launcher.c", launcher(&p, &disc_name, &disc_id)),
+        (
+            "launcher.c",
+            launcher(
+                &p,
+                &disc_name,
+                &disc_id,
+                (&ip, &sp),
+                (&main_code, &sub_code),
+            ),
+        ),
         ("game_settings.c", tk.settings_c(&game_settings, &defaults)),
     ] {
         let path = cdir.join(name);
@@ -351,4 +473,39 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
         title: label,
         screenfx_llvm,
     })
+}
+
+#[cfg(test)]
+mod boot_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn unusual_ip_does_not_discard_the_disc_system_program() {
+        for (offset, size, entry) in [
+            (0x400u32, 0x40u32, 0u32),
+            (0x200, 0x1_0002, 0),
+            (0x200, 0x40, 1),
+            (0x200, 0x40, 0x40),
+        ] {
+            let mut image = vec![0; 0x1_0800];
+            image[..16].copy_from_slice(b"SEGADISCSYSTEM  ");
+            image[0x30..0x34].copy_from_slice(&offset.to_be_bytes());
+            image[0x34..0x38].copy_from_slice(&size.to_be_bytes());
+            image[0x38..0x3c].copy_from_slice(&entry.to_be_bytes());
+            image[0x40..0x44].copy_from_slice(&0x800u32.to_be_bytes());
+            image[0x44..0x48].copy_from_slice(&0x10u32.to_be_bytes());
+            image[0x800..0x810].fill(0x52);
+            let disc = Disc::from_image(Arc::new(image)).unwrap();
+            let (ip, sp) = boot_code(&disc).expect("unsupported IP still builds the other side");
+            assert!(ip.bytes.is_empty());
+            assert!(
+                ip.note
+                    .as_deref()
+                    .unwrap()
+                    .starts_with("disc IP not lifted:")
+            );
+            assert_eq!(sp.bytes, [0x52; 0x10]);
+        }
+    }
 }

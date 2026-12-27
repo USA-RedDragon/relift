@@ -310,7 +310,10 @@ static void main_body(rl_sched_cpu *cpu, void *opaque)
 {
     md_machine *m = opaque;
     rl_sched_run(cpu);
-    int result = rl_m68k_run(m->state->main_thread->ctx, m->state->mem, RL_M68K_ENTRY);
+    rl_ctx *c = m->state->main_thread->ctx;
+    int result = rl_m68k_run(c, m->state->mem, RL_M68K_ENTRY);
+    if (m->state->cfg.pending_exit_status && result == RL_PENDING && c->pend.kind == RL_PEND_EXIT_PROCESS)
+        result = (int)c->pend.code;
     md_machine_finish(m, result);
 }
 

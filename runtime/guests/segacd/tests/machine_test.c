@@ -49,6 +49,7 @@
 
 #include "bus.h"
 #include "runner.h"
+#include "sub_bus.h"
 
 #include <stdlib.h>
 #include <string.h>

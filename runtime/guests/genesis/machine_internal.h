@@ -31,7 +31,6 @@ typedef struct md_state {
 
 int md_z80_init(md_machine *m);
 void md_z80_body(rl_sched_cpu *cpu, void *arg);
-void md_machine_finish(md_machine *m, int result);
 void md_machine_charge(md_machine *m);
 
 #endif

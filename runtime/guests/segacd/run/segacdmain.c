@@ -1,17 +1,24 @@
 #include "segacdmain.h"
 
 #include "genesismain.h"
+#include "segacd/main_code.h"
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#define SEGACD_MAIN_CODE_BASE 0xFF0000u
+#define SEGACD_MAIN_RAM_BYTES (sizeof ((md_bus *)0)->ram)
+
 typedef struct segacd_run {
     segacd_machine cd;
     md_machine *md;
     md_machine_config md_cfg;
     const segacd_program *program;
+    rl_rc_view main_code_view;
+    rl_rc_mem *main_code_mem;
+    rl_rc_cpu *main_code_cpu;
     FILE *disc;
     bool disc_error;
     uint8_t saved[SEGACD_BACKUP_BYTES];
@@ -19,6 +26,58 @@ typedef struct segacd_run {
     unsigned phase;
     bool take_audio;
 } segacd_run;
+
+static int main_code_place(void *opaque, uint64_t addr, uint16_t *src, uint64_t *off)
+{
+    (void)opaque;
+    if (addr < SEGACD_MAIN_CODE_BASE || addr - SEGACD_MAIN_CODE_BASE >= SEGACD_MAIN_RAM_BYTES)
+        return 0;
+    *src = 0;
+    *off = addr - SEGACD_MAIN_CODE_BASE;
+    return 1;
+}
+
+static int main_code_byte(void *opaque, uint16_t src, uint64_t off)
+{
+    const segacd_run *run = opaque;
+    return src == 0 && off < SEGACD_MAIN_RAM_BYTES ? run->md->bus.ram[off] : -1;
+}
+
+static bool main_code_init(segacd_run *run)
+{
+    if (!run->program->main_code)
+        return true;
+    const uint64_t size = SEGACD_MAIN_RAM_BYTES;
+    run->main_code_view = (rl_rc_view){.opaque = run, .place = main_code_place, .byte = main_code_byte};
+    run->main_code_mem = rl_rc_mem_new(&size, 1);
+    if (!run->main_code_mem)
+        return false;
+    run->main_code_cpu = rl_rc_cpu_new(run->main_code_mem, run->program->main_code, &run->main_code_view);
+    return run->main_code_cpu != NULL;
+}
+
+static void main_ram_written(void *opaque, uint32_t off, uint32_t size)
+{
+    const segacd_machine *cd = opaque;
+    const segacd_run *run = cd->cfg.user;
+    for (uint32_t page = off & ~255u; page < off + size; page += 256u)
+        rl_rc_store(run->main_code_mem, 0, page);
+}
+
+int segacd_main_code_guard(rl_ctx *c, uint64_t pc)
+{
+    if (pc < SEGACD_MAIN_CODE_BASE)
+        return RL_OK;
+    const md_machine *md = c->ints ? c->ints->opaque : NULL;
+    if (!md || !md->bus.exp || md->bus.exp->wram_written != main_ram_written)
+        return RL_OK;
+    const segacd_machine *cd = md->bus.exp->opaque;
+    const segacd_run *run = cd->cfg.user;
+    if (pc >= run->program->main_code_end || rl_rc_find(run->main_code_cpu, pc, 0))
+        return RL_OK;
+    static const char *const names[] = {"disc IP"};
+    return rl_rc_missed(run->main_code_cpu, c, pc, 0, names, 1);
+}
 
 static bool disc_toc(void *opaque, segacd_toc *out)
 {
@@ -116,6 +175,12 @@ static void schedule(void *opaque, rl_sched_config *cfg, uint64_t *ticks_per_mas
 
 static void bind_main(void *opaque, md_machine *md) { ((segacd_run *)opaque)->md = md; }
 
+static void sub_exit(void *opaque, int code)
+{
+    segacd_run *run = opaque;
+    md_machine_finish(run->md, code);
+}
+
 static void irq2(void *opaque)
 {
     segacd_run *run = opaque;
@@ -171,6 +236,10 @@ static void mix_audio(void *opaque, uint64_t master, int16_t *samples, size_t fr
 
 int segacd_main(const segacd_program *program, int argc, char **argv)
 {
+    uint32_t end = program->main_code_end;
+    if ((program->main_code != NULL) != (end != 0) ||
+        (end && (end <= SEGACD_MAIN_CODE_BASE || end - SEGACD_MAIN_CODE_BASE > SEGACD_MAIN_RAM_BYTES)))
+        return 1;
     segacd_run *run = calloc(1, sizeof *run);
     if (!run)
         return 1;
@@ -182,12 +251,17 @@ int segacd_main(const segacd_program *program, int argc, char **argv)
         return 1;
     }
     segacd_machine_config cd_cfg = {.user = run, .main_irq2 = irq2,
-        .master_hz = program->pal ? MD_MCLK_PAL : MD_MCLK_NTSC};
+        .master_hz = program->pal ? MD_MCLK_PAL : MD_MCLK_NTSC,
+        .sub_code = program->sub_code, .sub_code_end = program->sub_code_end,
+        .sub_exit = program->sub_code ? sub_exit : NULL};
     if (segacd_machine_init(&run->cd, &cd_cfg)) {
         fclose(run->disc);
         free(run);
         return 1;
     }
+    int rc = 1;
+    if (!main_code_init(run))
+        goto cleanup;
     segacd_machine_set_bios(&run->cd, program->bios, SEGACD_BIOS_BYTES);
     segacd_disc_ops disc = {run, disc_toc, disc_raw, disc_subcode};
     segacd_machine_insert_disc(&run->cd, &disc);
@@ -195,18 +269,23 @@ int segacd_main(const segacd_program *program, int argc, char **argv)
         .bind = bind_main, .attach = attach, .spawn = spawn, .stop = stop, .mix_audio = mix_audio};
     run->md_cfg = (md_machine_config){.pal = program->pal, .japan = program->japan,
         .expansion = &expansion, .main_units = program->main_units, .main_count = program->main_count,
-        .guest_name = "segacd"};
+        .guest_name = "segacd", .pending_exit_status = program->main_code || program->sub_code};
     segacd_machine_expansion(&run->cd, &expansion.exp, &run->md_cfg.cart);
+    if (run->main_code_mem)
+        expansion.exp.wram_written = main_ram_written;
     run->take_audio = true;
-    int rc = md_main(&run->md_cfg, program->title, program->id, true, argc, argv);
+    rc = md_main(&run->md_cfg, program->title, program->id, true, argc, argv);
     if (!rc && !backup_flush(run)) {
         fprintf(stderr, "relift-segacd: unable to save backup RAM\n");
         rc = 1;
     }
+cleanup:
     if (fclose(run->disc) != 0 || run->disc_error) {
         fprintf(stderr, "relift-segacd: disc data became unreadable\n");
         rc = 1;
     }
+    rl_rc_cpu_free(run->main_code_cpu);
+    rl_rc_mem_free(run->main_code_mem);
     segacd_machine_free(&run->cd);
     free(run);
     return rc;

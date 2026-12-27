@@ -9,7 +9,7 @@ use relift_guest::Frontend;
 use relift_ir::{Flow, Op};
 
 use crate::frontend::{Bus, devices};
-use crate::{Blocks, emit_unit};
+use crate::{Blocks, emit_unit_with_guard};
 
 /// Emit `rl_unit_{name}` from instructions keyed by CPU address. `headers`
 /// must declare the 68000 ABI and both `io` functions. Reset, autovectors,
@@ -26,6 +26,22 @@ pub fn emit(
     headers: &'static [&'static str],
     io: (&'static str, &'static str),
     image_id: [u8; 32],
+) -> Result<Output, String> {
+    emit_with_guard(code, name, headers, io, image_id, false)
+}
+
+/// Emit the same CPU unit with optional core entry guards. When enabled, a
+/// frontend header provides `RL_ENTRY_GUARD` for the guest memory mapping.
+///
+/// # Errors
+/// Returns the address of an invalid or unliftable instruction.
+pub fn emit_with_guard(
+    code: &BTreeMap<u32, Vec<u8>>,
+    name: &str,
+    headers: &'static [&'static str],
+    io: (&'static str, &'static str),
+    image_id: [u8; 32],
+    entry_guard: bool,
 ) -> Result<Output, String> {
     let mut cpu = M68k::new(devices());
     cpu.sync = SyncPolicy::Every;
@@ -47,7 +63,7 @@ pub fn emit(
     {
         insert(&bus, &mut blocks, pc, &[])?;
     }
-    emit_unit(&bus, name, &compact(blocks)?, image_id)
+    emit_unit_with_guard(&bus, name, &compact(blocks)?, image_id, entry_guard)
 }
 
 fn target(pc: u64, code: u32) -> u64 {

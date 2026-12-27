@@ -135,6 +135,8 @@ pub struct Report {
     pub accesses: BTreeSet<Access>,
     /// Rounds of table bounding on the main CPU.
     pub rounds: u32,
+    /// Unusual disc boot metadata and why it was accepted or left unlifted.
+    pub boot_notes: Vec<String>,
 }
 
 fn counts(c: &Code) -> [usize; 4] {
@@ -215,6 +217,9 @@ impl Report {
         }
         for (a, sl) in &self.jump_table {
             let _ = writeln!(t, "slot {a:04x}: {} {:06x}", sl.op, sl.target);
+        }
+        for note in &self.boot_notes {
+            let _ = writeln!(t, "boot: {note}");
         }
         for (cpu, a, o) in self.unresolved() {
             let _ = writeln!(t, "unresolved {cpu} {a:06x}: {}", o.name());

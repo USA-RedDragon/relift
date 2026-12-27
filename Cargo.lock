@@ -5103,6 +5103,7 @@ dependencies = [
  "relift-input",
  "relift-proc",
  "relift-progress",
+ "relift-ramcode",
  "relift-segacd",
  "relift-segacd-formats",
  "relift-stage",

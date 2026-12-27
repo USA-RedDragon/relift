@@ -540,9 +540,123 @@ fn disc_system_program_returns_from_each_sub_trap() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
-fn run_probe(root: &Path, image: &Path, rom: &[u8]) -> Vec<u8> {
+fn handoff_disc() -> Vec<u8> {
+    let mut image = disc();
+    emit_words(
+        &mut image,
+        0x30,
+        &[
+            0, 0x0c00, 0, 0x40, 0, 0x600, 0, 0, 0, 0x800, 0, 0x300, 0, 0, 0, 0,
+        ],
+    );
+    image[0x800..0x80c].copy_from_slice(b"MAIN    SUB\0");
+    emit_words(
+        &mut image,
+        0x80c,
+        &[
+            0x100, 0, 0, 0, 0, 0, 0, 0x20, 0, 0, 0x10, 0x18, 0x20, 0x28, 0,
+        ],
+    );
+    for n in 0..4u16 {
+        emit_words(
+            &mut image,
+            0x830 + usize::from(n) * 8,
+            &[0x31fc, 0x1230 + n, 0x8024 + n * 2, 0x4e75],
+        );
+    }
+    emit_words(
+        &mut image,
+        0xc00,
+        &[
+            0x33fc, 0xabcd, 0xff, 0x1008, 0x33fc, 1, 0xa1, 0x2010, 0x0c79, 0x600d, 0xa1, 0x2022,
+            0x66f6, 0x23f9, 0xa1, 0x2024, 0xff, 0x1000, 0x23f9, 0xa1, 0x2028, 0xff, 0x1004, 0x60fe,
+        ],
+    );
+    image
+}
+
+fn handoff_rom(overwrite: bool) -> Vec<u8> {
+    let mut rom = trap_rom(false);
+    let target = words_find(&rom[0x1200..0x1300], &[0x4eb8, 0x6030, 0x60fe]);
+    emit_words(
+        &mut rom,
+        0x1200 + target,
+        &[
+            0x4a78, 0x8010, 0x67fa, 0x2878, 0x6018, 0xd9fc, 0, 0x6000, 0x264c, 0x7603, 0x301b,
+            0x41f4, 0x0000, 0x4e90, 0x51cb, 0xfff6, 0x31fc, 0x600d, 0x8022, 0x60fe,
+        ],
+    );
+    let mut main = vec![0x13fc, 2, 0xa1, 0x2001];
+    for (source, destination, words) in [(0x1000, 0x20000, 4), (0x1200, 0x20200, 0x80)] {
+        main.push(0x41f9);
+        main.extend(long_words(source));
+        main.push(0x43f9);
+        main.extend(long_words(destination));
+        main.extend([0x303c, words - 1, 0x32d8, 0x51c8, 0xfffc]);
+    }
+    main.extend([
+        0x13fc, 1, 0xa1, 0x2001, 0x0cb9, 0x4d41, 0x494e, 0xa1, 0x2020, 0x66f4, 0x13fc, 3, 0xa1,
+        0x2001, 0x41f9, 2, 0x6400, 0x43f9, 0xff, 0x600, 0x303c, 31, 0x32d8, 0x51c8, 0xfffc, 0x13fc,
+        1, 0xa1, 0x2001,
+    ]);
+    if overwrite {
+        main.extend([0x33fc, 0x60fe, 0xff, 0x600]);
+    }
+    main.extend([0x4ef9, 0xff, 0x600]);
+    emit_words(&mut rom, 0x200, &main);
+    rom
+}
+
+fn words_find(image: &[u8], words: &[u16]) -> usize {
+    let bytes: Vec<_> = words.iter().flat_map(|word| word.to_be_bytes()).collect();
+    image
+        .windows(bytes.len())
+        .position(|row| row == bytes)
+        .unwrap()
+}
+
+#[test]
+fn disc_boot_runs_the_loaded_main_ip_and_sub_callbacks() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-segacd-handoff");
+    std::fs::create_dir_all(&root).unwrap();
+    let image = root.join("handoff.iso");
+    relift_cache::write_if_changed(&image, &handoff_disc()).unwrap();
+    let ram = run_probe(&root, &image, &handoff_rom(false));
+    assert_eq!(
+        &ram[0x1000..0x100a],
+        &[0x12, 0x30, 0x12, 0x31, 0x12, 0x32, 0x12, 0x33, 0xab, 0xcd]
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn disc_boot_stops_at_an_overwritten_main_ip() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-segacd-handoff-changed");
+    std::fs::create_dir_all(&root).unwrap();
+    let image = root.join("handoff.iso");
+    relift_cache::write_if_changed(&image, &handoff_disc()).unwrap();
+    let out = execute_probe(&root, &image, &handoff_rom(true));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "stale code ran: {err}");
+    assert!(
+        err.contains("missed code") && err.contains("disc IP"),
+        "{err}"
+    );
+    assert!(err.contains("0xff0600"), "{err}");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+fn execute_probe(root: &Path, image: &Path, rom: &[u8]) -> std::process::Output {
     let exe = compile(root, image, rom);
-    let out = relift_proc::command(&exe)
+    relift_proc::command(&exe)
         .args([
             "--headless",
             "--frames",
@@ -555,7 +669,11 @@ fn run_probe(root: &Path, image: &Path, rom: &[u8]) -> Vec<u8> {
         .current_dir(root)
         .env("RELIFT_REPORT_DIR", root)
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+fn run_probe(root: &Path, image: &Path, rom: &[u8]) -> Vec<u8> {
+    let out = execute_probe(root, image, rom);
     assert!(
         !String::from_utf8_lossy(&out.stderr).contains("missed code"),
         "{}",

@@ -56,6 +56,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <relift/ramcode.h>
 #include <relift/sched.h>
 
 #include "asic.h"
@@ -66,7 +67,6 @@
 #include "gate.h"
 #include "m68k.h"
 #include "pcm.h"
-#include "sub_bus.h"
 
 struct md_cart;
 struct rl_md_expansion;
@@ -94,6 +94,10 @@ typedef struct segacd_machine_config {
     void (*main_irq2)(void *user);
     /** @brief Timeline ticks per second; 0 means SEGACD_MASTER_NTSC. */
     uint32_t master_hz;
+    const rl_rc_table *sub_code;
+    uint32_t sub_code_end;
+    /** @brief Pass a pending Sub process exit status to the host machine. */
+    void (*sub_exit)(void *user, int code);
 } segacd_machine_config;
 
 /** @brief The machine. Large (about 1 MiB): allocate it. */
@@ -122,6 +126,9 @@ typedef struct segacd_machine {
 
     /** @brief The sub CPU: its memory view, hooks, scheduler records, thread and table. */
     uint8_t *sub_mem;
+    rl_rc_view sub_code_view;
+    rl_rc_mem *sub_code_mem;
+    rl_rc_cpu *sub_code_cpu;
     rl_m68k_ints ints;
     rl_sched *sched;
     rl_sched_cpu *main_cpu;

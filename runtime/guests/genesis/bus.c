@@ -111,6 +111,8 @@ void md_bus_reset(md_bus *b, const md_cart *cart, bool tmss)
     uint32_t tmss_rom_size = b->tmss_rom_size;
     memset(b, 0, sizeof *b);
     b->exp = exp;
+    if (exp && exp->wram_written)
+        exp->wram_written(exp->opaque, 0, sizeof b->ram);
     b->ports = ports;
     b->z80_div = MD_Z80_DIV;
     b->tmss_rom = tmss_rom;
@@ -550,11 +552,14 @@ void md_bus_write(md_bus *b, uint64_t now, uint32_t addr, bool upper, bool lower
             b->ports.vdp_write(b->ports.opaque, now, addr & 0x1Fu, upper, lower, data);
         return;
     case MD_PAGE_RAM: {
-        uint8_t *p = b->ram + (addr & 0xFFFFu);
+        uint32_t off = addr & 0xFFFFu;
+        uint8_t *p = b->ram + off;
         if (upper)
             p[0] = (uint8_t)(data >> 8);
         if (lower)
             p[1] = (uint8_t)data;
+        if ((upper || lower) && b->exp && b->exp->wram_written)
+            b->exp->wram_written(b->exp->opaque, off + !upper, upper && lower ? 2u : 1u);
         return;
     }
     default:

@@ -37,6 +37,16 @@ fn emit_unit(
     blocks: &Blocks,
     image_id: [u8; 32],
 ) -> Result<Output, String> {
+    emit_unit_with_guard(bus, name, blocks, image_id, false)
+}
+
+fn emit_unit_with_guard(
+    bus: &Bus<'_>,
+    name: &str,
+    blocks: &Blocks,
+    image_id: [u8; 32],
+    entry_guard: bool,
+) -> Result<Output, String> {
     let functions: Vec<_> = blocks
         .iter()
         .map(|(&entry, (block, raw))| Function {
@@ -57,6 +67,7 @@ fn emit_unit(
         io_map: devices(),
         image_id,
         regs_in_context: true,
+        entry_guard,
         ..Options::default()
     };
     let output = relift_emit::emit(bus, &functions, &[], &opts);
