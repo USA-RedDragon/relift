@@ -1,3 +1,9 @@
+#if __riscv_xlen == 64
+#define LOAD ld
+#else
+#define LOAD lw
+#endif
+
 .option norelax
 .option norvc
 .text
@@ -15,9 +21,10 @@ _start:
     bltz a0, fail
     beqz a0, child
     mv s0, a0
-    ld t0, 0(tp)
+    LOAD t0, 0(tp)
     li t1, 84
     bne t0, t1, fail
+    #if __riscv_xlen == 64
     la a1, status
     li a2, 0
     li a3, 0
@@ -29,6 +36,26 @@ _start:
     li t2, 4096
     bne t1, t2, fail
     lbu t1, 4(t0)
+#else
+    li a0, 1
+    mv a1, s0
+    la a2, status
+    li a3, 4
+    li a4, 0
+    li a7, 95
+    ecall
+    bnez a0, fail
+    la t0, status
+    lw t1, 0(t0)
+    li t2, 17
+    bne t1, t2, fail
+    lw t1, 12(t0)
+    bne t1, s0, fail
+    lw t1, 20(t0)
+    li t2, 16
+    bne t1, t2, fail
+    lbu t1, 128(t0)
+#endif
     li t2, 165
     bne t1, t2, fail
     li a0, 1
@@ -40,7 +67,7 @@ _start:
     li a7, 94
     ecall
 child:
-    ld t0, 0(tp)
+    LOAD t0, 0(tp)
     li t1, 91
     bne t0, t1, fail
     li a0, 16
@@ -63,5 +90,9 @@ child_tls:
 .data
 .balign 4
 status:
-    .word 0
+#if __riscv_xlen == 64
+    .space 4
+#else
+    .space 128
+#endif
     .byte 165

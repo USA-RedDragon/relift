@@ -52,6 +52,22 @@ fn rv32_signal_frame_restores_the_modified_user_context() {
     );
 }
 
+#[test]
+fn rv32_clone_preserves_parent_tls_and_installs_child_tls() {
+    check_program(32, "tls", include_str!("riscv_tls.S"), b"riscv tls\n", 10);
+}
+
+#[test]
+fn rv32_statx_writes_the_fixed_width_layout() {
+    check_program(
+        32,
+        "statx",
+        include_str!("riscv32_statx.S"),
+        b"riscv statx\n",
+        11,
+    );
+}
+
 fn check_program(xlen: u8, name: &str, assembly: &str, stdout: &[u8], status: i32) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
