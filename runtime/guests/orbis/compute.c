@@ -88,7 +88,12 @@ static bool native_dispatch(const rl_orbis_pm4_dispatch *d)
     return d->header == 0xc0031500u || d->header == 0xc0011600u;
 }
 
-enum { USER_SGPR_MASK = 0x3e, TGID_X_EN = 0x80 };
+enum { USER_SGPR_MASK = 0x3e, TGID_X_EN = 0x80, WAVE32_INITIATOR = 0x8041 };
+
+static bool native_wave32(const rl_orbis_pm4_dispatch *d)
+{
+    return native_dispatch(d) && d->initiator == WAVE32_INITIATOR;
+}
 
 static uint32_t user_sgprs(uint32_t rsrc2)
 {
@@ -121,17 +126,18 @@ static const char *rsrc2_mismatch(uint32_t live, uint32_t compiled)
 }
 
 /** @brief AMD PAL c5e80007 gfx9_plus_merged_shift.h:456-467: native uses CS enable
- * and ORDER_MODE, not W32, FORCE_START, THREAD_DIMENSIONS or PARTIAL_TG.
- * The multi-group profile is one active wave64 lane with X group IDs and
- * disjoint dword stores. Legacy wave32 remains singleton.
+ * and ORDER_MODE; W32 selects the bounded singleton raw profile. FORCE_START,
+ * THREAD_DIMENSIONS and PARTIAL_TG remain unsupported.
  */
 const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
 {
     if (p->profile != &rl_orbis_pm4_gfx10)
         return "unsupported compute profile";
     if (native_dispatch(d)) {
-        if (d->initiator != (1u | 1u << 6))
-            return "unsupported native COMPUTE_DISPATCH_INITIATOR controls (expected 0x41)";
+        if (d->initiator != (1u | 1u << 6) && !native_wave32(d))
+            return "unsupported native COMPUTE_DISPATCH_INITIATOR controls";
+        if (native_wave32(d) && d->x != 1)
+            return "native wave32 raw V# requires a single workgroup";
         if (!d->x || d->x > 65535 || d->y != 1 || d->z != 1)
             return "unsupported native workgroup counts (expected X=1..65535 and Y=Z=1)";
     } else {
@@ -145,11 +151,16 @@ const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dis
     for (unsigned i = 0; i < 3; ++i) {
         if (rl_orbis_pm4_reg(p, 0x2e04 + i))
             return "unsupported COMPUTE_START offset";
-        if (rl_orbis_pm4_reg(p, 0x2e07 + i) != 1)
-            return "unsupported COMPUTE_NUM_THREAD state (expected one lane)";
+        uint32_t threads = rl_orbis_pm4_reg(p, 0x2e07 + i);
+        if (i == 0 && native_wave32(d)) {
+            if (threads < 2 || threads > 64)
+                return "unsupported native wave32 COMPUTE_NUM_THREAD_X (expected 2..64)";
+        } else if (threads != 1) {
+            return "unsupported COMPUTE_NUM_THREAD state";
+        }
     }
     uint32_t rsrc2 = rl_orbis_pm4_reg(p, 0x2e13);
-    uint32_t compiled = (rsrc2 & USER_SGPR_MASK) | (native_dispatch(d) ? TGID_X_EN : 0);
+    uint32_t compiled = native_wave32(d) ? 0x88 : (rsrc2 & USER_SGPR_MASK) | (native_dispatch(d) ? TGID_X_EN : 0);
     if (user_sgprs(rsrc2) > 16)
         return "unsupported COMPUTE_PGM_RSRC2.USER_SGPR count";
     const char *mismatch = rsrc2_mismatch(rsrc2, compiled);
@@ -167,8 +178,12 @@ static bool native_raw(const rl_orbis_compute *k)
 
 static bool matches(const rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
 {
-    if (!k || (k->group_store || native_raw(k)) != native_dispatch(d))
+    if (!k || (k->group_store || native_raw(k)) != native_dispatch(d) ||
+        (k->threads[0] > 1) != native_wave32(d))
         return false;
+    for (unsigned i = 0; i < 3; ++i)
+        if (rl_orbis_pm4_reg(p, 0x2e07 + i) != k->threads[i])
+            return false;
     if (!k->code || !k->code_bytes || k->code_bytes % 4 || !k->spv || k->spv_bytes < 20 || k->spv_bytes % 4 || !k->bytes ||
         k->bytes % 4 || k->base % 4 || k->base > UINT64_MAX - k->bytes)
         return false;

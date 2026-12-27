@@ -15,7 +15,7 @@
 typedef struct rl_orbis_compute {
     const uint32_t *code, *spv;
     size_t code_bytes, spv_bytes;
-    uint32_t rsrc2, rsrc1_mode;
+    uint32_t rsrc2, rsrc1_mode, threads[3];
     uint64_t base;
     size_t bytes;
     /** @brief AOT source address for diagnostics only. With a nonzero

@@ -210,25 +210,62 @@ fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
     )
 }
 
-fn native_compute_image(indirect: bool, raw: bool) -> Vec<u8> {
+fn native_compute_image(indirect: bool, raw: bool, lanes: u32, short: bool) -> Vec<u8> {
+    let wave32 = lanes > 1;
+    let wave_words = 66 + lanes;
+    let mut wave_input = vec![0xa5a5a5a5u32; wave_words as usize];
+    for lane in 0..lanes {
+        wave_input[(lane + 1) as usize] = 0x76543210 + lane;
+    }
+    let mut wave_expected = wave_input.clone();
+    for lane in 0..lanes {
+        wave_expected[(65 + lane) as usize] = wave_input[(1 + lane) as usize];
+    }
     let groups: u32 = if raw { 1 } else { 3 };
     let rsrc2: u32 = if raw { 0x88 } else { 0x84 };
     let base = (synth::BASE * 2) as u32;
+    let slots = if wave32 { 0x1800 } else { 0x600 };
     let mut code = Vec::new();
-    let call = |out: &mut Vec<u8>, slot: u32| {
+    let call = |out: &mut Vec<u8>, offset: u32| {
         out.extend([0xff, 0x15]);
-        out.extend((slot - out.len() as u32 - 4).to_le_bytes());
+        out.extend((slots + offset - out.len() as u32 - 4).to_le_bytes());
     };
     code.push(0xbf);
     code.extend((base + 0x140).to_le_bytes());
     code.push(0xbe);
     code.extend((if indirect { 0 } else { groups }).to_le_bytes());
     code.extend([0xba, 1, 0, 0, 0, 0xb9, 1, 0, 0, 0]);
-    call(&mut code, 0x600);
+    call(&mut code, 0);
+    let initiator_fixups = if wave32 {
+        code.extend([0xbf, 1, 0, 0, 0, 0x81, 0x3c, 0x25]);
+        let first = code.len();
+        code.extend([0, 0, 0, 0, 0x41, 0, 0, 0, 0x74, 6]);
+        call(&mut code, 16);
+        code.extend([0xc7, 0x04, 0x25]);
+        let second = code.len();
+        code.extend([0, 0, 0, 0, 0x41, 0x80, 0, 0]);
+        Some([first, second])
+    } else {
+        None
+    };
     code.push(0xbf);
     code.extend((base + 0x100).to_le_bytes());
-    call(&mut code, 0x608);
+    call(&mut code, 8);
     code.extend([0xbf, 1, 0, 0, 0]);
+    if wave32 {
+        code.push(0xb9);
+        code.extend(wave_words.to_le_bytes());
+        code.push(0xbe);
+        code.extend((base + 0xffc).to_le_bytes());
+        code.push(0xba);
+        code.extend((base + 0x1400).to_le_bytes());
+        let start = code.len();
+        code.extend([0x8b, 0x02, 0x39, 0x06, 0x74, 6]);
+        call(&mut code, 16);
+        code.extend([0x83, 0xc6, 4, 0x83, 0xc2, 4, 0xff, 0xc9, 0x75, 0]);
+        let end = code.len();
+        code[end - 1] = i8::try_from(start as isize - end as isize).unwrap() as u8;
+    }
     for (offset, expected) in [
         (0x340, 0xa5a5a5a5u32),
         (0x344, if raw { 0x76543210 } else { 0 }),
@@ -236,14 +273,17 @@ fn native_compute_image(indirect: bool, raw: bool) -> Vec<u8> {
         (0x34c, if raw { 0xa5a5a5a5 } else { 2 }),
         (0x350, 0xa5a5a5a5),
     ] {
+        if wave32 {
+            break;
+        }
         code.extend([0x81, 0x3c, 0x25]);
         code.extend((base + offset).to_le_bytes());
         code.extend(expected.to_le_bytes());
         code.extend([0x74, 6]);
-        call(&mut code, 0x610);
+        call(&mut code, 16);
     }
     code.extend([0xbf, 33, 0, 0, 0]);
-    call(&mut code, 0x610);
+    call(&mut code, 16);
     code.push(0xc3);
     let mut pm4 = vec![
         0xc0067602,
@@ -251,7 +291,7 @@ fn native_compute_image(indirect: bool, raw: bool) -> Vec<u8> {
         0,
         0,
         0,
-        1,
+        lanes,
         1,
         1,
         0xc0027602,
@@ -264,7 +304,20 @@ fn native_compute_image(indirect: bool, raw: bool) -> Vec<u8> {
         rsrc2,
     ];
     if raw {
-        pm4.extend([0xc0047602, 0x240, base + 0x344, 0, 8, 0x31014fac]);
+        let (addr, count) = if wave32 {
+            let exact = 256 + 4 * lanes;
+            let count = if short {
+                exact - 1
+            } else if indirect {
+                exact + 4
+            } else {
+                exact
+            };
+            (base + 0x1000, count)
+        } else {
+            (base + 0x344, 8)
+        };
+        pm4.extend([0xc0047602, 0x240, addr, 0, count, 0x31014fac]);
     } else {
         pm4.extend([0xc0027602, 0x240, base + 0x344, 0]);
     }
@@ -274,6 +327,12 @@ fn native_compute_image(indirect: bool, raw: bool) -> Vec<u8> {
     let cursor = base + 0x180 + 4 * pm4.len() as u32;
     let tail = if indirect { 3 } else { 5 };
     let end = cursor + 4 * tail;
+    if let Some(fixups) = initiator_fixups {
+        for at in fixups {
+            code[at..at + 4].copy_from_slice(&(end - 4).to_le_bytes());
+        }
+    }
+    assert!(code.len() <= 0x100);
     code.resize(0x100, 0);
     code.extend(u64::from(base + 0x180).to_le_bytes());
     code.extend((pm4.len() as u32 + tail).to_le_bytes());
@@ -285,8 +344,12 @@ fn native_compute_image(indirect: bool, raw: bool) -> Vec<u8> {
     code.resize(0x180, 0);
     code.extend(pm4.into_iter().flat_map(u32::to_le_bytes));
     code.resize(0x300, 0);
-    let shader = if raw {
-        [
+    let shader: &[u32] = if wave32 {
+        &[
+            0x34020082, 0xe0301000, 0x80000401, 0xbf8c0000, 0xe0701100, 0x80000401, 0xbf810000,
+        ]
+    } else if raw {
+        &[
             0xe0300000u32,
             0x80000400,
             0xbf8c0000,
@@ -295,7 +358,7 @@ fn native_compute_image(indirect: bool, raw: bool) -> Vec<u8> {
             0xbf810000,
         ]
     } else {
-        [
+        &[
             0x7e000202u32,
             0x34000082,
             0x7e020202,
@@ -304,7 +367,7 @@ fn native_compute_image(indirect: bool, raw: bool) -> Vec<u8> {
             0xbf810000,
         ]
     };
-    code.extend(shader.into_iter().flat_map(u32::to_le_bytes));
+    code.extend(shader.iter().copied().flat_map(u32::to_le_bytes));
     code.resize(0x340, 0);
     let mut output = [0xa5a5a5a5u32; 5];
     if raw {
@@ -320,7 +383,7 @@ fn native_compute_image(indirect: bool, raw: bool) -> Vec<u8> {
     code.resize(0x45c, 0);
     code.extend(8u32.to_le_bytes());
     for (reg, value) in [
-        (0x207u32, 1u32),
+        (0x207u32, lanes),
         (0x208, 1),
         (0x209, 1),
         (0x20c, 0),
@@ -332,7 +395,14 @@ fn native_compute_image(indirect: bool, raw: bool) -> Vec<u8> {
         code.extend(reg.to_le_bytes());
         code.extend(value.to_le_bytes());
     }
-    code.resize(0x600, 0);
+    if wave32 {
+        code.resize(0xffc, 0);
+        code.extend(wave_input.into_iter().flat_map(u32::to_le_bytes));
+        code.resize(0x1400, 0);
+        code.extend(wave_expected.into_iter().flat_map(u32::to_le_bytes));
+    }
+    assert!(code.len() <= slots as usize);
+    code.resize(slots as usize, 0);
     let builder = if indirect {
         "sceAgcDcbDispatchIndirect"
     } else {
@@ -372,18 +442,40 @@ fn gfx10_native_agc_copies_a_raw_buffer_dword() {
     check_native_compute(true);
 }
 
+#[test]
+fn gfx10_native_agc_copies_wave32_raw_lanes() {
+    check_native_cases(
+        "orbis-native-wave32",
+        true,
+        &[
+            ("direct", false, 2, false),
+            ("indirect", true, 33, false),
+            ("short", false, 33, true),
+        ],
+    );
+}
+
 fn check_native_compute(raw: bool) {
-    let root = tiny::scratch(if raw {
-        "orbis-native-raw"
-    } else {
-        "orbis-native-compute"
-    });
+    check_native_cases(
+        if raw {
+            "orbis-native-raw"
+        } else {
+            "orbis-native-compute"
+        },
+        raw,
+        &[("direct", false, 1, false), ("indirect", true, 1, false)],
+    );
+}
+
+fn check_native_cases(scratch: &str, raw: bool, cases: &[(&str, bool, u32, bool)]) {
+    let root = tiny::scratch(scratch);
     let cache = root.join("cache");
-    for (name, indirect) in [("direct", false), ("indirect", true)] {
+    for &(name, indirect, lanes, short) in cases {
         let project = root.join(name);
         std::fs::create_dir_all(&project).unwrap();
         let input = project.join("fixture.elf");
-        relift_cache::write_if_changed(&input, &native_compute_image(indirect, raw)).unwrap();
+        relift_cache::write_if_changed(&input, &native_compute_image(indirect, raw, lanes, short))
+            .unwrap();
         for args in [
             vec!["import", input.to_str().unwrap()],
             vec!["build"],
@@ -398,7 +490,12 @@ fn check_native_compute(raw: bool) {
                 String::from_utf8_lossy(&out.stderr)
             );
             if args[0] == "run" {
-                assert_eq!(out.status.code(), Some(33), "{name}: {text}");
+                if short {
+                    assert_eq!(out.status.code(), Some(70), "{name}: {text}");
+                    assert!(text.contains("V# count"), "{name}: {text}");
+                } else {
+                    assert_eq!(out.status.code(), Some(33), "{name}: {text}");
+                }
                 eprintln!("{name}: {text}");
             } else {
                 assert!(out.status.success(), "{name}: {text}");

@@ -49,6 +49,7 @@ struct Compute {
     rsrc2: u32,
     mode: u32,
     group_store: bool,
+    threads: [u32; 3],
 }
 
 struct Kernel {
@@ -190,26 +191,84 @@ fn buffer_window(program: &[Inst], users: u32) -> Result<(u32, i32, i32), String
     Ok((quad.ok_or("no V#")?, lo, hi - lo))
 }
 
-fn add(catalog: &mut Catalog, pc: u64, data: &[u8], rsrc2: u32, mode: u32) -> Result<(), String> {
+fn wave32_raw_window(program: &[Inst], users: u32, x: u32) -> Result<(u32, i32, i32), String> {
+    let [shift, load, wait, store, end] = program else {
+        return Err("native wave32 raw copy instruction count".into());
+    };
+    let reg = shift.field("VDST");
+    if shift.name() != "V_LSHLREV_B32"
+        || shift.encoding().name != "ENC_VOP2"
+        || shift.field("SRC0") != Some(130)
+        || shift.field("VSRC1") != Some(0)
+        || load.name() != "BUFFER_LOAD_DWORD"
+        || store.name() != "BUFFER_STORE_DWORD"
+        || load.field("VDATA") != store.field("VDATA")
+        || load.field("VDATA") == reg
+        || wait.name() != "S_WAITCNT"
+        || wait.field("SIMM16") != Some(0)
+        || end.name() != "S_ENDPGM"
+        || [load, store].into_iter().any(|i| {
+            i.field("OFFEN") != Some(1)
+                || i.field("VADDR") != reg
+                || i.field("SOFFSET") != Some(128)
+                || ["IDXEN", "GLC", "SLC", "DLC", "TFE", "LDS"]
+                    .into_iter()
+                    .any(|f| i.field(f) != Some(0))
+        })
+    {
+        return Err("unproven native wave32 raw copy".into());
+    }
+    let (quad, first, _) = buffer_window(program, users)?;
+    let a = load.field("OFFSET").ok_or("missing load offset")?;
+    let b = store.field("OFFSET").ok_or("missing store offset")?;
+    let span = 4 * x;
+    if a.abs_diff(b) < span {
+        return Err("native wave32 raw copy has overlapping spans".into());
+    }
+    let bytes = a.abs_diff(b) + span;
+    Ok((
+        quad,
+        first,
+        i32::try_from(bytes).map_err(|_| "native wave32 raw span too large")?,
+    ))
+}
+
+fn add(
+    catalog: &mut Catalog,
+    pc: u64,
+    data: &[u8],
+    rsrc2: u32,
+    mode: u32,
+    threads: [u32; 3],
+) -> Result<(), String> {
     let (code, program) = reachable(data)?;
     let users = (rsrc2 & 0x3e) >> 1;
     let native = rsrc2 & 0x80 != 0;
     let raw = program.iter().any(|i| i.field("SRSRC").is_some());
+    let wave32 = threads != [1, 1, 1];
+    if wave32 && (!native || !raw || rsrc2 != 0x88 || !matches!(threads, [2..=64, 1, 1])) {
+        return Err("unsupported native wave32 raw launch shape".into());
+    }
     let group_store = native && !raw;
     let key = Compute {
         code,
         rsrc2,
         mode,
         group_store,
+        threads,
     };
     if let std::collections::btree_map::Entry::Vacant(slot) = catalog.entry(key) {
-        let buffer = raw.then(|| buffer_window(&program, users)).transpose()?;
+        let buffer = if wave32 {
+            Some(wave32_raw_window(&program, users, threads[0])?)
+        } else {
+            raw.then(|| buffer_window(&program, users)).transpose()?
+        };
         let mut options = if native {
-            Options::compute_wave(users, [1, 1, 1], 1, 0)
+            Options::compute_wave(users, threads, 1, 0)
         } else {
             Options::compute_one(users)
         };
-        options.wave64 = native;
+        options.wave64 = native && !wave32;
         options.float_mode = (mode >> 12) as u8;
         options.ieee = mode & 0x800000 != 0;
         let spv = Isa::Ps5
@@ -289,7 +348,7 @@ fn dcb(mut data: &[u8], entries: &mut BTreeSet<(u64, u32, u32)>) {
 /// AGC v24 compute metadata: a self-relative SH table, byte extent and
 /// stage. The two zero PGM registers are patched at submission, so only a
 /// separate relocated code reference can supply the build-time entry.
-fn header(loads: &[(u64, &[u8])], addr: u64, pc: u64) -> Option<(usize, u32, u32)> {
+fn header(loads: &[(u64, &[u8])], addr: u64, pc: u64) -> Option<(usize, u32, u32, [u32; 3])> {
     let h = at(loads, addr)?.get(..96)?;
     if &h[..8] != b"1234\x18\0\0\0" || h[90] != 0 || !pc.is_multiple_of(256) {
         return None;
@@ -309,14 +368,7 @@ fn header(loads: &[(u64, &[u8])], addr: u64, pc: u64) -> Option<(usize, u32, u32
             return None;
         }
     }
-    for (reg, value) in [
-        (0x207, 1),
-        (0x208, 1),
-        (0x209, 1),
-        (0x20c, 0),
-        (0x20d, 0),
-        (0x228, 0),
-    ] {
+    for (reg, value) in [(0x208, 1), (0x209, 1), (0x20c, 0), (0x20d, 0), (0x228, 0)] {
         if regs.get(&reg) != Some(&value) {
             return None;
         }
@@ -325,7 +377,11 @@ fn header(loads: &[(u64, &[u8])], addr: u64, pc: u64) -> Option<(usize, u32, u32
     if rsrc2 & !0xbe != 0 || (rsrc2 & 0x3e) > 32 {
         return None;
     }
-    Some((len, rsrc2, regs.get(&0x212)? & 0x8ff000))
+    let threads = [*regs.get(&0x207)?, 1, 1];
+    if threads != [1, 1, 1] && (rsrc2 != 0x88 || !matches!(threads, [2..=64, 1, 1])) {
+        return None;
+    }
+    Some((len, rsrc2, regs.get(&0x212)? & 0x8ff000, threads))
 }
 
 /// Resolve adjacent header and code pointer slots after ELF relocation.
@@ -349,9 +405,9 @@ fn referenced(p: &Program, loads: &[(u64, &[u8])], catalog: &mut Catalog) {
         }
         let addr = u64::from_le_bytes(pair[..8].try_into().unwrap());
         let pc = u64::from_le_bytes(pair[8..].try_into().unwrap());
-        if let Some((len, rsrc2, mode)) = header(loads, addr, pc)
+        if let Some((len, rsrc2, mode, threads)) = header(loads, addr, pc)
             && let Some(code) = at(loads, pc).and_then(|d| d.get(..len))
-            && let Err(e) = add(catalog, pc, code, rsrc2, mode)
+            && let Err(e) = add(catalog, pc, code, rsrc2, mode, threads)
         {
             eprintln!("warning: PS5 gfx10.3 compute at {pc:#x} omitted: {e}");
         }
@@ -401,7 +457,7 @@ fn discover(
     }
     for (pc, users, mode) in entries {
         if let Some(data) = at(&loads, pc)
-            && let Err(e) = add(catalog, pc, data, users << 1, mode)
+            && let Err(e) = add(catalog, pc, data, users << 1, mode, [1, 1, 1])
         {
             eprintln!("warning: PS5 gfx10.3 compute at {pc:#x} omitted: {e}");
         }
@@ -428,7 +484,7 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
         }
         writeln!(
             rows,
-            "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .rsrc2 = {:#x}, .rsrc1_mode = {:#x}, .source = {:#x}ull, .pointer_pair = {}, .raw_buffer = {}, .displacement = {}, .bytes = {}, .group_store = {} }},",
+            "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .rsrc2 = {:#x}, .rsrc1_mode = {:#x}, .source = {:#x}ull, .pointer_pair = {}, .raw_buffer = {}, .displacement = {}, .bytes = {}, .group_store = {}, .threads = {{ {}, {}, {} }} }},",
             key.rsrc2,
             key.mode,
             k.source,
@@ -436,7 +492,10 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
             k.raw,
             k.first,
             k.bytes,
-            key.group_store
+            key.group_store,
+            key.threads[0],
+            key.threads[1],
+            key.threads[2]
         )?;
     }
     writeln!(c, "static const rl_orbis_compute kernels[] = {{\n{rows}}};")?;

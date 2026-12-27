@@ -2713,7 +2713,7 @@ TEST(orbis_gfx10_submit_dcb_import)
 #include "compute_spv.inc"
     };
     static const rl_orbis_compute kernel = {
-        .code = code, .code_bytes = sizeof code, .spv = spv, .spv_bytes = sizeof spv, .rsrc2 = 6, .rsrc1_mode = 0x8f0000, .base = OUTPUT, .bytes = 16
+        .code = code, .code_bytes = sizeof code, .spv = spv, .spv_bytes = sizeof spv, .rsrc2 = 6, .threads = { 1, 1, 1 }, .rsrc1_mode = 0x8f0000, .base = OUTPUT, .bytes = 16
     };
     static const uint32_t commands[] = {
         0xc0067602, 0x204, 0, 0, 0, 1, 1, 1,
@@ -3402,7 +3402,7 @@ TEST(orbis_gfx10_submit_graphics)
     };
     static const rl_orbis_compute store = {
         .code = store_code, .code_bytes = sizeof store_code, .spv = store_spv, .spv_bytes = sizeof store_spv,
-        .rsrc2 = 6, .rsrc1_mode = 0x8F0000, .base = DATA + 0x6020, .bytes = 16,
+        .rsrc2 = 6, .threads = { 1, 1, 1 }, .rsrc1_mode = 0x8F0000, .base = DATA + 0x6020, .bytes = 16,
     };
     static const uint32_t dispatch[] = {
         0xC0067602, 0x204, 0, 0, 0, 1, 1, 1,
