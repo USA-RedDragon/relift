@@ -965,8 +965,11 @@ TEST(fs_archive_metadata_uses_the_project_sd_handle)
 TEST(fs_project_roots_keep_legacy_data_separate)
 {
     char dir[512], old[600], next[600], path[700], log[600], text[2048];
-    if (!T_FIXTURE(t_fixture_mkdtemp(dir, sizeof dir, "rl_3ds_project_XXXXXX")) || !T_FIXTURE(boot()))
+    char physical[480];
+    if (!T_FIXTURE(t_fixture_mkdtemp(physical, sizeof physical, "rl_3ds_project_XXXXXX")) || !T_FIXTURE(boot()))
         return;
+    snprintf(dir, sizeof dir, "%s/linked", physical);
+    CHECK_EQ(symlink(physical, dir), 0);
     rl_settings_declare_runtime();
     CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
     rl_settings_set_game("alpha");
@@ -1048,8 +1051,11 @@ TEST(fs_delete_extdata_unlinks_only_the_link)
 TEST(fs_savedata_publishes_only_whole_generations)
 {
     char dir[512], save[640], first[700], second[700], text[32], other[640];
-    if (!T_FIXTURE(t_fixture_mkdtemp(dir, sizeof dir, "rl_3ds_journal_XXXXXX")) || !T_FIXTURE(boot()))
+    char physical[480];
+    if (!T_FIXTURE(t_fixture_mkdtemp(physical, sizeof physical, "rl_3ds_journal_XXXXXX")) || !T_FIXTURE(boot()))
         return;
+    snprintf(dir, sizeof dir, "%s/linked", physical);
+    CHECK_EQ(symlink(physical, dir), 0);
     rl_settings_declare_runtime();
     CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
     ctr_fs_configure(NULL, "journal");
@@ -1223,6 +1229,59 @@ TEST(fs_rename_stays_in_one_archive_without_replacement)
     struct stat st;
     CHECK(stat(entry, &st) == 0 && S_ISDIR(st.st_mode));
 }
+TEST(fs_linked_base_is_pinned_for_all_three_archives)
+{
+    char dir[512], target[600], alias[600], base[640], moved[600], item[800];
+    if (!T_FIXTURE(t_fixture_mkdtemp(dir, sizeof dir, "rl_3ds_links_XXXXXX")) || !T_FIXTURE(boot()))
+        return;
+    snprintf(target, sizeof target, "%s/target", dir);
+    snprintf(moved, sizeof moved, "%s/other", dir);
+    snprintf(alias, sizeof alias, "%s/alias", dir);
+    CHECK_EQ(mkdir(target, 0700), 0);
+    CHECK_EQ(mkdir(moved, 0700), 0);
+    rl_settings_declare_runtime();
+    rl_ctx *c = caller();
+    uint32_t fs = service(c, "fs:USER"), hi, out[16];
+    for (unsigned i = 0; i < 2; i++) {
+        CHECK_EQ(symlink(target, alias), 0);
+        const char *suffix = i ? "/new/sub" : "";
+        snprintf(base, sizeof base, "%s%s", alias, suffix);
+        CHECK_EQ(rl_settings_set("save.dir", base), RL_SETTING_OK);
+        ctr_fs_configure(NULL, "linked");
+        uint32_t sd = sdmc_archive(c, fs, 9, &hi);
+        CHECK(sd != 0);
+        CHECK_EQ(unlink(alias), 0);
+        CHECK_EQ(symlink(moved, alias), 0);
+        uint32_t result;
+        CHECK(open_file(c, fs, sd, hi, "/pinned", 6, &result) != 0);
+        uint32_t close[] = { 0x080E0080u, sd, hi };
+        CHECK_EQ(request(c, fs, close, 3, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        close[1] = sdmc_archive(c, fs, 4, &close[2]);
+        CHECK(close[1] != 0);
+        CHECK_EQ(request(c, fs, close, 3, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        uint32_t create[] = { 0x08510242u, 1, 0x1234, 0, 0, 2, 2, 0, 0, 0, 0xA, 0 };
+        CHECK_EQ(request(c, fs, create, 12, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        ctr_write(BUF, &create[1], 12);
+        uint32_t ext[] = { 0x080C00C2u, 6, 2, 12, 0x30002, BUF };
+        CHECK_EQ(request(c, fs, ext, 6, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        close[1] = out[2];
+        close[2] = out[3];
+        CHECK_EQ(request(c, fs, close, 3, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        snprintf(item, sizeof item, "%s%s/3ds-fixture/sdmc/pinned", target, suffix);
+        CHECK_EQ(access(item, F_OK), 0);
+        snprintf(item, sizeof item, "%s%s/3ds-fixture/extdata/1-0000000000001234", target, suffix);
+        CHECK_EQ(access(item, F_OK), 0);
+        snprintf(item, sizeof item, "%s%s/3ds-fixture", moved, suffix);
+        CHECK(access(item, F_OK) != 0);
+        CHECK_EQ(unlink(alias), 0);
+    }
+}
+
 TEST(fs_sdmc_archive_root_does_not_follow_host_links)
 {
     char dir[512], outside[600], alias[600], root[700], escaped[800];
@@ -1238,14 +1297,10 @@ TEST(fs_sdmc_archive_root_does_not_follow_host_links)
     rl_ctx *c = caller();
     uint32_t fs = service(c, "fs:USER"), hi = 0;
     CHECK(ctr_fs_host_dir(9, root, sizeof root));
-    const char *leaf = strrchr(root, '/');
-    if (!T_FIXTURE(leaf != NULL))
-        return;
-    snprintf(escaped, sizeof escaped, "%s%s", outside, leaf);
-    uint32_t linked_root = sdmc_archive(c, fs, 9, &hi);
-    CHECK_EQ(linked_root, 0u);
-    CHECK(access(escaped, F_OK) != 0);
+    CHECK(sdmc_archive(c, fs, 9, &hi) != 0);
+    CHECK(access(root, F_OK) == 0);
     CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
+    ctr_fs_configure(NULL, "root test");
     CHECK(ctr_fs_host_dir(9, root, sizeof root));
     snprintf(escaped, sizeof escaped, "%s/3ds-fixture", dir);
     CHECK_EQ(mkdir(escaped, 0700), 0);
