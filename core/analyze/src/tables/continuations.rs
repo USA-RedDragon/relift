@@ -15,6 +15,8 @@ pub struct ContinuationStats {
     pub tables: usize,
     /// Functions with conflicting or incomplete instruction boundaries.
     pub ambiguous: usize,
+    /// Unresolved jump sites skipped when a range could not be lifted in full.
+    pub incomplete_sites: usize,
     /// New dispatch entries and their enclosing function addresses.
     pub owners: BTreeMap<u64, u64>,
 }
@@ -223,6 +225,7 @@ pub fn continuations(
             continue;
         }
         let Some(blocks) = decode(&mut l, range) else {
+            stats.incomplete_sites += sites.len();
             stats.ambiguous += 1;
             continue;
         };
@@ -236,6 +239,7 @@ pub fn continuations(
             continue;
         }
         let name = owner.name.clone();
+        let known = owner.tables.clone();
         let refs = blocks
             .values()
             .flat_map(|b| &b.insts)
@@ -249,14 +253,18 @@ pub fn continuations(
             if !seen.insert(site) {
                 continue;
             }
-            let Some(base) = table(fe, &blocks, site) else {
-                continue;
+            let targets = if let Some(existing) = known.get(&site) {
+                existing.iter().copied().collect()
+            } else {
+                let Some(base) = table(fe, &blocks, site) else {
+                    continue;
+                };
+                let targets = scan(module, base, &refs, &blocks);
+                if !targets.is_empty() {
+                    stats.tables += 1;
+                }
+                targets
             };
-            let targets = scan(module, base, &refs, &blocks);
-            if targets.is_empty() {
-                continue;
-            }
-            stats.tables += 1;
             for t in targets {
                 if layout.functions.contains_key(&t) || module.pads.iter().any(|p| p.addr == t) {
                     continue;
