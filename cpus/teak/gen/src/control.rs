@@ -13,22 +13,6 @@ struct Teak;
 impl Cpu for Teak {
     fn cut(g: &mut Gen<'_, Self>, name: &str, args: &[V], _: Option<u32>) -> R<Option<V>> {
         let method = match name {
-            "AlmPage" => "alm_page",
-            "AlmStep" => "alm_step",
-            "AlmReg" => "alm_reg",
-            "AlmR6" => "alm_r6",
-            "AluAbs" => "alu_abs",
-            "AluOffset" => "alu_offset",
-            "AluImmediate" => "alu_immediate",
-            "AluByte" => "alu_byte",
-            "OrAcc" => "or_acc",
-            "AlbPage" => "alb_page",
-            "AlbStep" => "alb_step",
-            "AlbReg" => "alb_reg",
-            "AlbR6" => "alb_r6",
-            "AlbStatus" => "alb_status",
-            "AccSum" => "acc_sum",
-            "ProductSum" => "product_sum",
             "App" => "app",
             "PairSum" => "pair_sum",
             "PairSv" => "pair_sv",
@@ -151,6 +135,28 @@ impl Cpu for Teak {
             return Ok(Some(V::Unit));
         }
         match name {
+            "ProductParts" => {
+                let i = g.sx(&args[0])?;
+                let fields = [("P", 32), ("PE", 16), ("PS", 16)]
+                    .into_iter()
+                    .map(|(base, width)| {
+                        g.dy(
+                            K::Bits(width),
+                            format!("b.get([{base}0, {base}1][{i} as usize])"),
+                        )
+                    })
+                    .collect();
+                return Ok(Some(V::tuple(fields)));
+            }
+            "WriteBusFlags" => {
+                let i = g.sx(&args[0])?;
+                let v = g.dx(&args[1])?;
+                let f = g.dx(&args[2])?;
+                g.effect(format!(
+                    "alu::State::new(b).write_bus_flags({i}, {v}, {f});"
+                ));
+                return Ok(Some(V::Unit));
+            }
             "ReadAcc" => {
                 let i = g.sx(&args[0])?;
                 return Ok(Some(
@@ -229,7 +235,7 @@ impl Cpu for Teak {
     fn read_reg(g: &mut Gen<'_, Self>, name: &str) -> Option<R<V>> {
         let width = match name {
             "PAGE" => 8,
-            "FLAGS" | "SV" | "R7" | "SP" | "REPC" => 16,
+            "M0" | "R6" | "Y0" | "FLAGS" | "SV" | "R7" | "SP" | "REPC" => 16,
             _ => return None,
         };
         g.used_cut.insert("STATE");
@@ -281,6 +287,7 @@ pub fn generate() -> String {
     model.load_text(include_str!("../teak.sail"));
     model.load_text(include_str!("../control.sail"));
     model.load_text(include_str!("../logic.sail"));
+    model.load_text(include_str!("../arithmetic.sail"));
     let mut out = String::from(
         "use super::*;\nuse relift_ir::{BinOp, CmpOp};\n\npub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) -> bool {\n    let w = u128::from(word);\n    match id {\n",
     );
@@ -305,25 +312,37 @@ pub fn generate() -> String {
         model.define("control", clauses);
         for p in stage::clauses(&model, "control", bits) {
             let id = ids[p.index];
-            let pattern = if matches!(id, 23..=27 | 84 | 162 | 223 | 225) {
-                format!("{id} if w & {:#x} == {:#x}", p.mask, p.value)
-            } else {
-                id.to_string()
+            let (shift, count) = match id {
+                4..=6 => (9, 16),
+                31..=33 => (25, 8),
+                34 => (16, 8),
+                _ => (0, 1),
             };
-            let template = stage::template::<Teak>(&model, &Control(p, bits)).unwrap();
-            writeln!(out, "        {pattern} => {{").unwrap();
-            for line in template.lines {
-                if let Line::Stmt(s) = line {
-                    writeln!(
-                        out,
-                        "            {}",
-                        (1..=16).fold(s.to_string().replace("(w >> 0)", "w"), |expr, n| expr
-                            .replace(&format!("(0x0u128 << {n}) | "), ""))
-                    )
-                    .unwrap();
+            for selector in 0..count {
+                let mut p = p.clone();
+                p.mask |= (count - 1) << shift;
+                p.value |= selector << shift;
+                let pattern = if count != 1 || matches!(id, 23..=27 | 84 | 162 | 223 | 225) {
+                    format!("{id} if w & {:#x} == {:#x}", p.mask, p.value)
+                } else {
+                    id.to_string()
+                };
+                let template = stage::template::<Teak>(&model, &Control(p, bits)).unwrap();
+                writeln!(out, "        {pattern} => {{").unwrap();
+                for line in template.lines {
+                    if let Line::Stmt(s) = line {
+                        writeln!(
+                            out,
+                            "            {}",
+                            (1..=64).fold(s.to_string().replace("(w >> 0)", "w"), |expr, n| expr
+                                .replace(&format!("(s{n} >> 0)"), &format!("s{n}"))
+                                .replace(&format!("(0x0u128 << {n}) | "), ""))
+                        )
+                        .unwrap();
+                    }
                 }
+                out.push_str("        }\n");
             }
-            out.push_str("        }\n");
         }
     }
     out.push_str("        _ => return false,\n    }\n    true\n}\n");
@@ -333,4 +352,14 @@ pub fn generate() -> String {
 #[test]
 fn control_templates_are_current() {
     assert_eq!(generate(), include_str!("../../src/lift/control.rs"));
+}
+#[test]
+fn arithmetic_is_staged_from_sail() {
+    let templates = generate();
+    for prefix in ["alm_", "alu_", "alb_", "acc_sum", "or_acc", "product_sum"] {
+        assert!(
+            !templates.contains(&format!("State::new(b).{prefix}")),
+            "{prefix}"
+        );
+    }
 }
