@@ -23,6 +23,7 @@ fn check(n64: bool, little: bool, emulator: &str, write_nr: u32, exit_nr: u32) {
         (n64, little, emulator, write_nr, exit_nr),
         include_bytes!("mips64r2_start.S"),
         ("startup", b"mips wide\n", 27),
+        None,
     );
 }
 
@@ -34,6 +35,7 @@ macro_rules! arithmetic {
                 ($abi, $little, $qemu, $write, $exit),
                 include_bytes!("mips64r2_arithmetic.S"),
                 ("arithmetic", b"mips arithmetic\n", 28),
+                None,
             );
         }
     };
@@ -74,12 +76,16 @@ arithmetic!(
 
 macro_rules! wide_fixture {
     ($case:ident, $source:literal, $stdout:literal, $code:literal) => {
+        wide_fixture!($case, $source, $stdout, $code, None);
+    };
+    ($case:ident, $source:literal, $stdout:literal, $code:literal, $input:expr) => {
         mod $case {
             fn check(abi: (bool, bool, &str, u32, u32)) {
                 super::check_fixture(
                     abi,
                     include_bytes!($source),
                     (stringify!($case), $stdout, $code),
+                    $input,
                 );
             }
 
@@ -114,11 +120,19 @@ wide_fixture!(unaligned, "mips64r2_unaligned.S", b"mips unaligned\n", 33);
 wide_fixture!(movcond, "mips64r2_movcond.S", b"mips movcond\n", 34);
 wide_fixture!(branches, "mips64r2_branches.S", b"mips branches\n", 35);
 wide_fixture!(transfers, "mips64r2_transfers.S", b"mips transfers\n", 36);
+wide_fixture!(
+    read,
+    "mips_read.S",
+    b"\x80\0\xff\n",
+    37,
+    Some(b"\x80\0\xff\n")
+);
 
 fn check_fixture(
     (n64, little, emulator, write_nr, exit_nr): (bool, bool, &str, u32, u32),
     assembly: &[u8],
     (case, stdout, code): (&str, &[u8], i32),
+    input: Option<&[u8]>,
 ) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
@@ -129,6 +143,16 @@ fn check_fixture(
         return;
     };
     let root = super::tiny::scratch(&format!("{emulator}-{case}"));
+    let stdin_path = root.join("stdin");
+    if let Some(input) = input {
+        relift_cache::write_if_changed(&stdin_path, input).unwrap();
+    }
+    let run = |command: &mut std::process::Command| {
+        if input.is_some() {
+            command.stdin(std::fs::File::open(&stdin_path).unwrap());
+        }
+        command.output().unwrap()
+    };
     let source = root.join("start.S");
     let image = root.join("start");
     let (target, abi, bits) = (
@@ -164,14 +188,12 @@ fn check_fixture(
         .unwrap();
     assert!(compile.status.success(), "{compile:?}");
     if let Some(qemu) = relift_build::find_tool(&format!("qemu-{emulator}")) {
-        let oracle = relift_proc::command("timeout")
+        let oracle = run(relift_proc::command("timeout")
             .args(["-k", "10", "10"])
             .arg(qemu)
             .args(["-cpu", "MIPS64R2-generic"])
             .current_dir(&root)
-            .arg(&image)
-            .output()
-            .unwrap();
+            .arg(&image));
         assert_eq!(oracle.stdout, stdout, "{oracle:?}");
         assert_eq!(oracle.status.code(), Some(code), "{oracle:?}");
     } else {
@@ -184,11 +206,9 @@ fn check_fixture(
         (false, false, true),
         None,
     );
-    let out = relift_proc::command(exe)
+    let out = run(relift_proc::command(exe)
         .current_dir(&root)
-        .env("RELIFT_REPORT_DIR", &root)
-        .output()
-        .unwrap();
+        .env("RELIFT_REPORT_DIR", &root));
     assert_eq!(out.stdout, stdout, "{out:?}");
     assert_eq!(out.status.code(), Some(code), "{out:?}");
     std::fs::remove_dir_all(root).unwrap();
