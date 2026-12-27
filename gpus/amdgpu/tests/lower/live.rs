@@ -563,7 +563,7 @@ fn checked_lds(body: &[u32], threads: u32) -> (u32, u32) {
     o.ieee = false;
     o.workgroup.as_mut().unwrap().lds_blocks = 1;
     let code = [
-        &[0x7e020280, 0x7e0402a5][..],
+        &[0x7e020280, 0x7e0402a5, 0x7e0602a6, 0x7e0802a7, 0x7e0a02a8][..],
         body,
         &[0xbf8c0000, 0xdc708000, 0x00000301, 0xbbfd0000, 0xbf810000],
     ]
@@ -608,5 +608,35 @@ fn ps5_live_lds_checks_before_reading_and_rejects_conflicting_stores() {
     assert_eq!(
         checked_lds(&[0xd8d80001, 0x03000001], 1).0,
         fault::MISALIGNED
+    );
+}
+#[test]
+fn ps5_live_lds_checks_each_word_of_wide_and_paired_accesses() {
+    for (w, r, src) in [
+        (0xd9340000, 0xd9d80000, 0x201),
+        (0xdb780000, 0xdbf80000, 0x201),
+        (0xdb7c0000, 0xdbfc0000, 0x201),
+        (0xd8380100, 0xd8dc0100, 0x40201),
+        (0xd83c0100, 0xd8e00100, 0x40201),
+        (0xd9380100, 0xd9dc0100, 0x40201),
+    ] {
+        assert_eq!(
+            checked_lds(&[w, src, 0xbf8c0000, r, 0x03000001], 1),
+            (0, 37)
+        );
+        assert_eq!(
+            checked_lds(&[0xd8340000, 0x201, 0xbf8c0000, r, 0x03000001], 1).0,
+            1 << 20
+        );
+    }
+    assert_eq!(checked_lds(&[0xdb7c01f4, 0x201], 1).0, 1 << 22);
+    assert_eq!(
+        checked_lds(
+            &[
+                0xbefc0380, 0xdac00000, 0x200, 0xbf8c0000, 0xdac40000, 0x03000000
+            ],
+            1
+        ),
+        (0, 37)
     );
 }

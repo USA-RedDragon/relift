@@ -1730,7 +1730,11 @@ pub fn lower_ps5_live_v1(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
                         || i.field("SOFFSET") != Some(128)
                 }
                 "ENC_FLAT_GLBL" => !matches!(i.name(), "GLOBAL_LOAD_DWORD" | "GLOBAL_STORE_DWORD"),
-                "ENC_DS" => !matches!(i.name(), "DS_BPERMUTE_B32" | "DS_READ_B32" | "DS_WRITE_B32"),
+                "ENC_DS" => {
+                    i.name() != "DS_BPERMUTE_B32"
+                        && !i.name().starts_with("DS_READ")
+                        && !i.name().starts_with("DS_WRITE")
+                }
                 "ENC_MIMG" | "MIMG_NSA1" | "MIMG_NSA2" | "MIMG_NSA3" => true,
                 _ => false,
             }
