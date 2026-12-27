@@ -418,8 +418,10 @@ impl<'a> Engine<'a> {
     }
 
     fn enqueue(&mut self, k: SKey, ctx: State) -> bool {
-        let ctx = match self.states.get(&k) {
-            Some(old) => {
+        use std::collections::hash_map::Entry;
+        match self.states.entry(k) {
+            Entry::Occupied(mut slot) => {
+                let old = slot.get();
                 let v = self.visits.entry(k).or_insert(0);
                 let nc = old.meet(&ctx, *v + 1 > MAX_VISITS);
                 if nc == *old {
@@ -429,11 +431,12 @@ impl<'a> Engine<'a> {
                 if nc.regs != old.regs || nc.mem != old.mem {
                     *v += 1;
                 }
-                nc
+                slot.insert(nc);
             }
-            None => ctx,
-        };
-        self.states.insert(k, ctx);
+            Entry::Vacant(slot) => {
+                slot.insert(ctx);
+            }
+        }
         self.wl.push_back(k);
         true
     }

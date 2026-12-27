@@ -184,7 +184,32 @@ pub fn run(arch: &dyn Arch, block: &Block, st: &State, mem: &mut dyn Mem) -> Don
     run_owned(arch, block, st.clone(), mem)
 }
 
-pub(crate) fn run_owned(arch: &dyn Arch, block: &Block, mut out: State, mem: &mut dyn Mem) -> Done {
+pub(crate) fn run_owned(arch: &dyn Arch, block: &Block, out: State, mem: &mut dyn Mem) -> Done {
+    transfer::<true>(arch, block, out, mem)
+}
+/// Mapped transfers consume values but never request symbolic branch or target expressions.
+pub(crate) fn transfer<const SYMBOLIC: bool>(
+    arch: &dyn Arch,
+    block: &Block,
+    mut out: State,
+    mem: &mut dyn Mem,
+) -> Done {
+    if !SYMBOLIC
+        && let Next::Const(t) = block.exit.next
+        && block
+            .insts
+            .iter()
+            .all(|i| matches!(i.op, Op::Tick(_) | Op::Const(_) | Op::Sync))
+    {
+        return Done {
+            state: out,
+            exit: Exit::To(t),
+            flow: block.exit.flow,
+            stop: None,
+            cond: None,
+            target: None,
+        };
+    }
     let aw = arch.aw();
     let big = arch.big();
     let aligned = |r: u8| arch.aligned(r);
@@ -201,7 +226,7 @@ pub(crate) fn run_owned(arch: &dyn Arch, block: &Block, mut out: State, mem: &mu
         loads: 0,
     };
     sc.facts.enter(block.pc);
-    let mut sh: Vec<Shadow> = Vec::with_capacity(block.insts.len());
+    let mut sh: Vec<Shadow> = Vec::with_capacity(if SYMBOLIC { block.insts.len() } else { 0 });
     for inst in &block.insts {
         let w = inst.width.map_or(8, relift_ir::Width::bits);
         let g = |x: &Value| -> &Val { &vals[x.index()] };
@@ -210,7 +235,11 @@ pub(crate) fn run_owned(arch: &dyn Arch, block: &Block, mut out: State, mem: &mu
             Op::Const(c) => Val::K(c.get() as u32),
             Op::Get(r) => out.regs[r.index()].clone(),
             Op::Set(r, x) => {
-                writes.push((r.index(), g(x).clone(), sh[x.index()].read()));
+                writes.push((
+                    r.index(),
+                    g(x).clone(),
+                    if SYMBOLIC { sh[x.index()].read() } else { None },
+                ));
                 Val::Top
             }
             Op::Un(op, x) => val::un(*op, g(x), w),
@@ -281,7 +310,8 @@ pub(crate) fn run_owned(arch: &dyn Arch, block: &Block, mut out: State, mem: &mu
                 let n = width_of(block, *value) / 8;
                 store(arch, &mut out, &a, n as u8, &x, *endian == Endian::Big, mem);
                 sc.facts.mem.clear();
-                if let Val::Sp(offset) = a
+                if SYMBOLIC
+                    && let Val::Sp(offset) = a
                     && matches!(inst.op, Op::Store { .. })
                     && let Some(expr) = sh[value.index()].read()
                 {
@@ -312,11 +342,13 @@ pub(crate) fn run_owned(arch: &dyn Arch, block: &Block, mut out: State, mem: &mu
             }
             _ => Val::Top,
         };
-        let e = match v {
-            Val::K(k) if w <= 32 => Shadow::Constant(k, w as u16),
-            _ => Shadow::Ready(sc.shadow(&inst.op, w, &v, &vals, &mut sh)),
-        };
-        sh.push(e);
+        if SYMBOLIC {
+            let e = match v {
+                Val::K(k) if w <= 32 => Shadow::Constant(k, w as u16),
+                _ => Shadow::Ready(sc.shadow(&inst.op, w, &v, &vals, &mut sh)),
+            };
+            sh.push(e);
+        }
         origin.push(match &inst.op {
             Op::Get(r) => Some((r.0, 0, w)),
             Op::Extract(x, lo) => origin[x.index()].map(|(r, l, _)| (r, l + lo, w)),
@@ -349,14 +381,18 @@ pub(crate) fn run_owned(arch: &dyn Arch, block: &Block, mut out: State, mem: &mu
             Val::K(1) => Exit::To(taken),
             Val::K(_) => Exit::To(not_taken),
             _ => {
-                cond_ex = sh[cond.index()].read();
+                if SYMBOLIC {
+                    cond_ex = sh[cond.index()].read();
+                }
                 Exit::Select { taken, not_taken }
             }
         },
         Next::Dynamic(x) => match &vals[x.index()] {
             Val::K(n) => Exit::To(u64::from(*n)),
             v => {
-                target = sh[x.index()].read();
+                if SYMBOLIC {
+                    target = sh[x.index()].read();
+                }
                 Exit::Dyn(v.clone())
             }
         },

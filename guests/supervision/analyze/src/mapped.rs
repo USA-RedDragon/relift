@@ -99,6 +99,9 @@ impl Map for Cart<'_> {
             m.masked = if v.is_some_and(|x| x & 1 == 0) { 2 } else { 0 }
         }
     }
+    fn bank_register(&self) -> Option<u32> {
+        Some(SYS.into())
+    }
     fn masked(&self, m: Mapping, r: &[Val]) -> u32 {
         m.masked | u32::from(r[regs::FI.index()] == Val::K(1))
     }

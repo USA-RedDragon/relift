@@ -238,3 +238,78 @@ fn every_selector_bank_is_walked() {
 fn every_bank_of_the_largest_accepted_image_is_walked() {
     filled_banks(32);
 }
+fn irq_call(known: bool, inside: bool, latch: bool) -> Report {
+    let mut rom = cart(2);
+    fixed(&mut rom, 0xfffe, &[0x00, 0xfe]);
+    let write: &[u8] = if latch {
+        &[0xa9, 0x20, 0x8d, 0x26, 0x20]
+    } else {
+        &[0xa9, 0x20, 0x85, 0x12]
+    };
+    let mut irq = if known {
+        vec![0xa2, 0xfc, 0x9a]
+    } else {
+        vec![]
+    };
+    irq.extend([0x20, 0x00, 0xfd]);
+    if !inside {
+        irq.extend(write);
+    }
+    irq.push(0x40);
+    fixed(&mut rom, 0xfe00, &irq);
+    let mut callee = if inside { write.to_vec() } else { vec![] };
+    callee.push(0x60);
+    fixed(&mut rom, 0xfd00, &callee);
+    if latch {
+        fixed(&mut rom, 0xe000, &[0x58, 0xea, 0x4c, 0x00, 0x80]);
+    } else {
+        fixed(
+            &mut rom,
+            0xe000,
+            &[
+                0x58, 0xa9, 0, 0x85, 0x12, 0xa5, 0x12, 0x8d, 0x26, 0x20, 0x4c, 0, 0x80,
+            ],
+        );
+    }
+    for bank in 0..2 {
+        banked(&mut rom, bank, 0x8000, &[0x4c, 0, 0x80]);
+    }
+    analyze(&Image::new(&rom), &[], Config::default())
+}
+#[test]
+fn irq_call_writes_in_the_callee_reach_the_bank_load() {
+    for known in [true, false] {
+        let r = irq_call(known, true, false);
+        assert!(has(&r, 1, 0x8000), "known={known}");
+    }
+}
+#[test]
+fn irq_call_writes_after_the_return_reach_the_bank_load() {
+    for known in [true, false] {
+        let r = irq_call(known, false, false);
+        assert!(has(&r, 1, 0x8000), "known={known}");
+    }
+}
+#[test]
+fn irq_call_writes_to_the_latch_change_the_window() {
+    for known in [true, false] {
+        for inside in [false, true] {
+            let r = irq_call(known, inside, true);
+            assert!(has(&r, 1, 0x8000), "known={known} inside={inside}");
+        }
+    }
+}
+#[test]
+fn irq_bank_change_at_a_window_sync_is_not_a_guest_selector_store() {
+    let mut rom = cart(2);
+    fixed(&mut rom, 0xfffe, &[0x00, 0xfe]);
+    fixed(&mut rom, 0xfe00, &[0xa9, 0x20, 0x8d, 0x26, 0x20, 0x40]);
+    fixed(&mut rom, 0xe000, &[0x78, 0x4c, 0, 0x80]);
+    banked(&mut rom, 0, 0x8000, &[0x58]);
+    for b in 0..2 {
+        banked(&mut rom, b, 0x8001, &[0x4c, 1, 0x80]);
+    }
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(has(&r, 1, 0x8001), "{:?}", r.unresolved);
+    assert!(r.complete());
+}

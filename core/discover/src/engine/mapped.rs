@@ -28,6 +28,10 @@ pub struct Report {
     pub fanout: BTreeSet<u32>,
     pub returns: BTreeSet<Site>,
     pub misses: BTreeMap<Site, BTreeSet<Miss>>,
+    pub switches: BTreeSet<Site>,
+    pub guessed: BTreeMap<Site, BTreeSet<Miss>>,
+    pub vectors: BTreeSet<u64>,
+    pub unknown_vectors: BTreeSet<(Site, bool)>,
     pub steps: u64,
     pub truncated: bool,
 }
@@ -49,9 +53,55 @@ pub trait Map: Arch {
     /// Only a single byte at an exact address can carry a known latch value.
     fn write(&self, m: &mut Mapping, range: RangeInclusive<u32>, v: Option<u32>);
     fn masked(&self, m: Mapping, regs: &[Val]) -> u32;
+    /// Memory-mapped bank selector, including writes made by handlers.
+    fn bank_register(&self) -> Option<u32> {
+        None
+    }
+    /// A selector write resumes through dispatch even inside the window.
+    fn redispatch(&self) -> bool {
+        false
+    }
+    /// High and low byte addresses of a programmable interrupt vector.
+    /// All installations share the effect bit after the fixed vectors.
+    fn vector_ports(&self) -> Option<[u32; 2]> {
+        None
+    }
+    /// When enabled, lifts at a given PC depend only on the bytes read, not the bank.
+    fn bank_independent_lift(&self) -> bool {
+        false
+    }
+    /// Keep an unseen call continuation as a root even if the callee never returned.
+    fn continuation_roots(&self) -> bool {
+        false
+    }
+    /// Keep this many incoming states separate per mapped site and join further arrivals.
+    fn distinct_states(&self) -> u32 {
+        0
+    }
+    /// Additional roots entered in the reset mapping, not an arbitrary bank.
+    fn reset_roots(&self) -> &[u64] {
+        &[]
+    }
+}
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+struct Path {
+    m: Mapping,
+    vector: [Option<u8>; 2],
+    guessed: bool,
+}
+impl Report {
+    fn miss(&mut self, site: Site, miss: Miss, guessed: bool) {
+        let errors = if guessed {
+            &mut self.guessed
+        } else {
+            &mut self.misses
+        };
+        errors.entry(site).or_default().insert(miss);
+    }
 }
 #[derive(Default, Clone, PartialEq, Eq)]
 struct Effect {
+    bank: bool,
     all: bool,
     written: BTreeSet<u32>,
 }
@@ -109,7 +159,10 @@ fn store_range(block: &Block) -> RangeInclusive<u32> {
 struct Bus<'a, M> {
     map: &'a M,
     block: &'a Block,
-    m: Mapping,
+    path: Path,
+    switched: bool,
+    installed: Vec<u64>,
+    unknown: bool,
     prior: &'a [Effect],
     next: &'a mut [Effect],
 }
@@ -117,7 +170,7 @@ impl<M: Map> Mem for Bus<'_, M> {
     fn load(&mut self, a: &Val, n: u8) -> Val {
         if n == 1
             && let Val::K(a) = a
-            && let Some(b) = self.map.byte(*a, self.m.bank)
+            && let Some(b) = self.map.byte(*a, self.path.m.bank)
         {
             return Val::K(u32::from(b));
         }
@@ -135,8 +188,25 @@ impl<M: Map> Mem for Bus<'_, M> {
             _ => 0..=mask,
         };
         let value = if n == 1 && k(a).is_some() { k(v) } else { None };
-        self.map.write(&mut self.m, range, value);
-        if let Some(i) = self.m.handler {
+        if self.map.bank_register().is_some_and(|p| range.contains(&p)) {
+            self.switched |= self.map.redispatch();
+            if let Some(i) = self.path.m.handler {
+                self.next[i].bank = true;
+            }
+        }
+        if let Some(ports) = self.map.vector_ports() {
+            for (index, p) in ports.into_iter().enumerate() {
+                if range.contains(&p) {
+                    self.path.vector[index] = value.map(|x| x as u8);
+                    self.unknown |= value.is_none();
+                    if let [Some(hi), Some(lo)] = self.path.vector {
+                        self.installed.push(u64::from(u16::from_be_bytes([hi, lo])));
+                    }
+                }
+            }
+        }
+        self.map.write(&mut self.path.m, range, value);
+        if let Some(i) = self.path.m.handler {
             if let Some(a) = k(a) {
                 self.next[i].written.extend(
                     (0..u32::from(n)).filter_map(|x| self.map.ram(a.wrapping_add(x) & mask)),
@@ -148,13 +218,18 @@ impl<M: Map> Mem for Bus<'_, M> {
     }
 }
 impl<M: Map> Bus<'_, M> {
-    fn sync(&self, st: &mut State) {
-        let mask = self.map.masked(self.m, &st.regs);
+    fn sync(&mut self, st: &mut State) {
+        let mask = self.map.masked(self.path.m, &st.regs);
 
         for (i, e) in self.prior.iter().enumerate() {
-            if mask.checked_shr(i as u32).unwrap_or_default() & 1 == 0
-                && (e.all || !e.written.is_empty())
-            {
+            if mask.checked_shr(i as u32).unwrap_or_default() & 1 != 0 {
+                continue;
+            }
+            if e.bank {
+                self.path.m.bank = None;
+                self.path.m.masked = 0;
+            }
+            if e.all || !e.written.is_empty() {
                 st.mem.retain(|loc, _| {
                     !e.all && !matches!(loc, Loc::Abs(a) if e.written.contains(a))
                 });
@@ -163,10 +238,35 @@ impl<M: Map> Bus<'_, M> {
         }
     }
 }
+/// A separate path is never updated in place. Keep its memory sorted
+/// without retaining a whole tree of partially filled nodes per visit.
+struct Snapshot {
+    regs: Vec<Val>,
+    mem: Vec<(Loc, Val)>,
+}
+impl Snapshot {
+    fn matches(&self, st: &State) -> bool {
+        self.regs == st.regs
+            && self.mem.len() == st.mem.len()
+            && self
+                .mem
+                .iter()
+                .zip(&st.mem)
+                .all(|((a, x), (b, y))| a == b && x == y)
+    }
+    fn state(&self) -> State {
+        State {
+            regs: self.regs.clone(),
+            mem: self.mem.iter().cloned().collect(),
+            facts: Facts::default(),
+        }
+    }
+}
 struct Sources<'a, M> {
     map: &'a M,
     engine: Engine<'a>,
-    contexts: Vec<(u32, Mapping)>,
+    contexts: Vec<(u32, Path)>,
+    distinct: HashMap<(Fid, u64), Vec<Snapshot>>,
     report: Report,
     ambient: Option<Option<u32>>,
 }
@@ -184,38 +284,61 @@ impl<M: Map> Sources<'_, M> {
             facts: Facts::default(),
         }
     }
-    fn edge(&mut self, from: Site, pc: u64, m: Mapping, st: State) {
+    fn edge(&mut self, from: Site, pc: u64, path: Path, st: State) {
         if let Some(a) = self.map.insn_addr(pc)
             && !self.map.code(a)
         {
-            self.report
-                .misses
-                .entry(from)
-                .or_default()
-                .insert(Miss::Outside(a));
+            self.report.miss(from, Miss::Outside(a), path.guessed);
             return;
         }
-        if self.map.window(pc) && m.bank.is_none() {
+        if self.map.window(pc) && path.m.bank.is_none() {
             self.report.fanout.insert(pc as u32);
             for b in 0..self.map.banks() {
-                self.enqueue(pc, Mapping { bank: Some(b), ..m }, st.clone())
+                self.enqueue(
+                    pc,
+                    Path {
+                        m: Mapping {
+                            bank: Some(b),
+                            ..path.m
+                        },
+                        guessed: path.guessed || self.map.redispatch(),
+                        ..path
+                    },
+                    st.clone(),
+                )
             }
         } else {
-            self.enqueue(pc, m, st)
+            self.enqueue(pc, path, st)
         }
     }
-    fn enqueue(&mut self, pc: u64, m: Mapping, st: State) {
-        let Some(src) = self.map.source(pc, m.bank) else {
+    fn enqueue(&mut self, pc: u64, path: Path, st: State) {
+        let Some(src) = self.map.source(pc, path.m.bank) else {
             return;
         };
         let fid = self
             .contexts
             .iter()
-            .position(|c| *c == (src, m))
+            .position(|c| *c == (src, path))
             .unwrap_or_else(|| {
-                self.contexts.push((src, m));
+                self.contexts.push((src, path));
                 self.contexts.len() - 1
             });
+        if self.map.distinct_states() != 0 {
+            let paths = self.distinct.entry((fid, pc)).or_default();
+            if paths.iter().any(|s| s.matches(&st)) {
+                return;
+            }
+            if paths.len() < self.map.distinct_states() as usize {
+                self.engine
+                    .wl
+                    .push_back((fid, pc, paths.len() as u32, false));
+                paths.push(Snapshot {
+                    regs: st.regs,
+                    mem: st.mem.into_iter().collect(),
+                });
+                return;
+            }
+        }
         self.engine.enqueue((fid, pc, ANY_DEPTH, false), st);
     }
 }
@@ -241,7 +364,9 @@ pub fn discover<M: Map>(
     lifts: Lifts,
 ) -> Report {
     let mut cache = HashMap::new();
-    let mut effects = vec![Effect::default(); vectors.len()];
+    let mut recent: Option<(u64, Fetch)> = None;
+    let mut effects =
+        vec![Effect::default(); vectors.len() + usize::from(map.vector_ports().is_some())];
     loop {
         let mut next = effects.clone();
         let mut w = Sources {
@@ -254,6 +379,7 @@ pub fn discover<M: Map>(
                 },
             ),
             contexts: Vec::new(),
+            distinct: HashMap::new(),
             report: Report::default(),
             ambient: None,
         };
@@ -261,11 +387,23 @@ pub fn discover<M: Map>(
             addr: pc as u32,
             source: map.source(reset.0, reset.1.bank).unwrap_or_default(),
         };
-        w.enqueue(reset.0, reset.1, w.empty());
+        for &pc in std::iter::once(&reset.0).chain(map.reset_roots()) {
+            w.enqueue(
+                pc,
+                Path {
+                    m: reset.1,
+                    ..Path::default()
+                },
+                w.empty(),
+            );
+        }
         for &pc in extra {
-            w.edge(root(pc), pc, Mapping::default(), w.empty())
+            w.edge(root(pc), pc, Path::default(), w.empty())
         }
         let mut calls = BTreeSet::new();
+        let mut continuations = BTreeSet::new();
+        let mut queued = BTreeSet::new();
+        let mut handler_code = BTreeSet::new();
         let mut banks = BTreeSet::new();
         let mut seen = BTreeSet::new();
         let mut irq = None;
@@ -276,8 +414,9 @@ pub fn discover<M: Map>(
                     return w.report;
                 }
                 w.report.steps += 1;
-                let (fid, pc, _, _) = k;
-                let (source, m) = w.contexts[fid];
+                let (fid, pc, depth, _) = k;
+                let (source, path) = w.contexts[fid];
+                let m = path.m;
                 w.note(m.bank);
                 let addr = pc as u32 & val::mask(map.aw());
                 let site = Site { source, addr };
@@ -287,20 +426,33 @@ pub fn discover<M: Map>(
                         .entry((source, pc))
                         .or_insert_with(|| map.fetch(pc, m.bank))
                         .as_ref(),
+                    Lifts::Stream if map.bank_independent_lift() && map.window(pc) => {
+                        if !recent.as_ref().is_some_and(|(at, f)| {
+                            *at == pc
+                                && !f.bytes.is_empty()
+                                && f.bytes.iter().enumerate().all(|(i, &x)| {
+                                    map.byte(addr.wrapping_add(i as u32), m.bank) == Some(x)
+                                })
+                        }) {
+                            recent = map.fetch(pc, m.bank).map(|f| (pc, f));
+                        }
+                        recent.as_ref().map(|(_, f)| f)
+                    }
                     Lifts::Stream => {
                         current = map.fetch(pc, m.bank);
                         current.as_ref()
                     }
                 };
                 let Some(f) = fetch else {
-                    w.report
-                        .misses
-                        .entry(site)
-                        .or_default()
-                        .insert(Miss::Invalid);
+                    w.report.miss(site, Miss::Invalid, path.guessed);
                     continue;
                 };
                 if map.insn_addr(pc).is_some() {
+                    if let Some(i) = m.handler
+                        && map.continuation_roots()
+                    {
+                        handler_code.insert((site, i));
+                    }
                     w.report.code.entry(site).or_insert_with(|| f.bytes.clone());
                     if map.window(pc) {
                         w.report.banks.insert(source);
@@ -309,11 +461,24 @@ pub fn discover<M: Map>(
                 let mut bus = Bus {
                     map,
                     block: &f.block,
-                    m,
+                    path,
+                    switched: false,
+                    installed: Vec::new(),
+                    unknown: false,
                     prior: &effects,
                     next: &mut next,
                 };
-                let mut done = eval::run(map, &f.block, &w.engine.states[&k], &mut bus);
+                let mut done = eval::transfer::<false>(
+                    map,
+                    &f.block,
+                    if depth == ANY_DEPTH {
+                        w.engine.states[&k].clone()
+                    } else {
+                        w.distinct[&(fid, pc)][depth as usize].state()
+                    },
+                    &mut bus,
+                );
+                let instruction_bank = bus.path.m.bank;
                 if f.block
                     .insts
                     .last()
@@ -321,11 +486,39 @@ pub fn discover<M: Map>(
                 {
                     bus.sync(&mut done.state);
                 }
-                let out = bus.m;
+                let after = bus.path;
+                let out = after.m;
+                if bus.switched && map.window(pc) {
+                    w.report.switches.insert(site);
+                }
+                if bus.unknown {
+                    w.report.unknown_vectors.insert((site, path.guessed));
+                }
+                for target in bus.installed {
+                    if w.report.vectors.insert(target) {
+                        let handler = Mapping {
+                            handler: Some(vectors.len()),
+                            ..Mapping::default()
+                        };
+                        w.edge(
+                            root(target),
+                            target,
+                            Path {
+                                m: handler,
+                                ..Path::default()
+                            },
+                            w.empty(),
+                        );
+                    }
+                }
                 w.note(out.bank);
                 if let Flow::Call { ret } = done.flow {
-                    calls.insert(ret);
+                    calls.insert((ret, m.handler));
+
                     if let Some(s) = map.source(ret, m.bank) {
+                        if map.continuation_roots() && queued.insert((ret, s, m.handler)) {
+                            continuations.insert((ret, s, m.bank, m.handler));
+                        }
                         w.report.returns.insert(Site {
                             source: s,
                             addr: ret as u32,
@@ -336,22 +529,30 @@ pub fn discover<M: Map>(
                     w.edge(
                         site,
                         t,
-                        Mapping {
-                            bank: m.bank,
-                            ..Mapping::default()
+                        Path {
+                            m: Mapping {
+                                bank: m.bank,
+                                handler: m.handler,
+                                ..Mapping::default()
+                            },
+                            ..Path::default()
                         },
                         w.empty(),
                     )
                 }
                 let mut go = |t, state| {
-                    if map.window(pc) && m.bank != out.bank && map.window(t) {
+                    if !map.redispatch()
+                        && map.window(pc)
+                        && m.bank != instruction_bank
+                        && map.window(t)
+                    {
                         w.report
                             .misses
                             .entry(site)
                             .or_default()
                             .insert(Miss::Changed);
                     } else {
-                        w.edge(site, t, out, state)
+                        w.edge(site, t, after, state)
                     }
                 };
                 match done.exit {
@@ -362,17 +563,15 @@ pub fn discover<M: Map>(
                     }
                     Exit::Dyn(_) if f.interrupt_return => {}
                     Exit::Dyn(_) => {
-                        if let Some(i) = m.handler {
+                        if let Some(i) = m.handler
+                            && !matches!(done.flow, Flow::Return)
+                        {
                             next[i].all = true
                         }
                         if matches!(done.flow, Flow::Return) {
-                            banks.insert(out.bank);
+                            banks.insert((out.bank, m.handler));
                         } else {
-                            w.report
-                                .misses
-                                .entry(site)
-                                .or_default()
-                                .insert(Miss::Computed);
+                            w.report.miss(site, Miss::Computed, path.guessed);
                         }
                     }
                 }
@@ -382,27 +581,61 @@ pub fn discover<M: Map>(
                 for (i, &pc) in vectors.iter().enumerate() {
                     w.enqueue(
                         pc,
-                        Mapping {
-                            bank: irq.flatten(),
-                            handler: Some(i),
-                            masked: 0,
+                        Path {
+                            m: Mapping {
+                                bank: irq.flatten(),
+                                handler: Some(i),
+                                masked: 0,
+                            },
+                            ..Path::default()
                         },
                         w.empty(),
                     );
                 }
             }
-            for &pc in &calls {
-                for &bank in &banks {
-                    if seen.insert((pc, bank)) {
+            for &(pc, handler) in &calls {
+                for &(bank, owner) in &banks {
+                    if owner == handler && seen.insert((pc, bank, handler)) {
                         w.edge(
                             root(pc),
                             pc,
-                            Mapping {
-                                bank,
-                                ..Mapping::default()
+                            Path {
+                                m: Mapping {
+                                    bank,
+                                    handler,
+                                    ..Mapping::default()
+                                },
+                                ..Path::default()
                             },
                             w.empty(),
                         )
+                    }
+                }
+            }
+            if w.engine.wl.is_empty() {
+                for (pc, source, bank, handler) in std::mem::take(&mut continuations) {
+                    let site = Site {
+                        addr: pc as u32,
+                        source,
+                    };
+                    let reached = match handler {
+                        Some(i) => handler_code.contains(&(site, i)),
+                        None => w.report.code.contains_key(&site),
+                    };
+                    if !reached {
+                        w.edge(
+                            root(pc),
+                            pc,
+                            Path {
+                                m: Mapping {
+                                    bank,
+                                    handler,
+                                    ..Mapping::default()
+                                },
+                                ..Path::default()
+                            },
+                            w.empty(),
+                        );
                     }
                 }
             }

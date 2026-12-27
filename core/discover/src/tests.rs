@@ -1131,3 +1131,109 @@ fn mapped_write_only_exact_bytes_assign_latches() {
         BTreeSet::from([0, 1])
     );
 }
+#[test]
+fn mapped_return_to_a_seen_address_still_needs_the_other_source() {
+    let mut t = Toy::new();
+    t.put(0x100, |mut b| {
+        let cond = b.get(F);
+        (
+            b,
+            Next::Select {
+                cond,
+                taken: OUT,
+                not_taken: 0x102,
+            },
+            Flow::Jump,
+        )
+    });
+    t.put(0x102, |b| (b, Next::Const(0x104), Flow::Call { ret: OUT }));
+    t.put(0x104, |mut b| {
+        let a = b.konst(Width::W16, 0x7000);
+        let x = b.konst(Width::W8, 1);
+        b.store(a, x, Endian::Little, Order::Plain);
+        let r = b.get(R0);
+        (b, Next::Dynamic(r), Flow::Return)
+    });
+    let m = Mapping {
+        bank: Some(0),
+        ..Mapping::default()
+    };
+    let r = mapped::discover(
+        &t,
+        (0x100, m),
+        &[],
+        &[],
+        Limits { steps: u64::MAX },
+        mapped::Lifts::Stream,
+    );
+    assert_eq!(
+        r.code
+            .keys()
+            .filter(|s| s.addr == OUT as u32)
+            .map(|s| s.source)
+            .collect::<Vec<_>>(),
+        [0, 1]
+    );
+    assert!(r.fanout.is_empty());
+}
+#[test]
+fn mapped_irq_call_keeps_writes_in_and_after_a_subroutine() {
+    for inside in [true, false] {
+        let mut t = Toy::new();
+        t.put(0x100, |mut b| {
+            let a = b.konst(Width::W16, u128::from(CELL));
+            let v = b.konst(Width::W8, 0);
+            b.store(a, v, Endian::Little, Order::Plain);
+            b.sync();
+            (b, Next::Const(0x102), Flow::Jump)
+        });
+        t.put(0x102, |mut b| {
+            let a = b.konst(Width::W16, u128::from(CELL));
+            let v = b.load(a, Width::W8, Endian::Little, Order::Plain);
+            let addr = b.konst(Width::W16, 0x7000);
+            b.store(addr, v, Endian::Little, Order::Plain);
+            (b, Next::Const(OUT), Flow::Jump)
+        });
+        t.put(0x120, |b| {
+            (b, Next::Const(0x130), Flow::Call { ret: 0x122 })
+        });
+        for pc in [0x122, 0x130] {
+            t.put(pc, |mut b| {
+                if inside == (pc == 0x130) {
+                    let a = b.konst(Width::W16, u128::from(CELL));
+                    let one = b.konst(Width::W8, 1);
+                    b.store(a, one, Endian::Little, Order::Plain);
+                }
+                if pc == 0x130 {
+                    let dest = b.get(R0);
+                    (b, Next::Dynamic(dest), Flow::Return)
+                } else {
+                    (b, Next::Const(pc), Flow::Jump)
+                }
+            });
+        }
+        for masked in [1, 0] {
+            let r = mapped::discover(
+                &t,
+                (
+                    0x100,
+                    Mapping {
+                        bank: Some(0),
+                        masked,
+                        ..Mapping::default()
+                    },
+                ),
+                &[0x120],
+                &[0x122],
+                Limits { steps: u64::MAX },
+                mapped::Lifts::Stream,
+            );
+            assert!(r.misses.is_empty());
+            assert_eq!(
+                r.banks.contains(&1),
+                masked == 0,
+                "inside={inside} masked={masked}"
+            );
+        }
+    }
+}
