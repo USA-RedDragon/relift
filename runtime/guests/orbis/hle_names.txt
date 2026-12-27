@@ -1,3 +1,4 @@
+sceAgcCreateShader
 sceAgcAcbAcquireMem
 sceAgcAcbAcquireMemGetSize
 sceAgcDcbAcquireMem

@@ -169,6 +169,7 @@ static const char *const g_imports[] = {
     "sceAgcSetCxRegIndirectPatchAddRegisters", "sceAgcSetUcRegIndirectPatchAddRegisters",
     "sceAgcAcbAcquireMem", "sceAgcAcbAcquireMemGetSize", "sceAgcDcbAcquireMem", "sceAgcDcbAcquireMemGetSize",
     "sceAgcAcbEventWrite", "sceAgcAcbEventWriteGetSize", "sceAgcDcbEventWrite",
+    "sceAgcCreateShader",
     "sceAgcDcbWriteData", "sceAgcDcbWriteDataGetSize",
     "sceAgcCbDispatch", "sceAgcAcbDispatchIndirect", "sceAgcDcbDispatchIndirect", "sceAgcDcbDrawIndexAuto", "sceAgcCbReleaseMem", "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
     "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
@@ -6024,6 +6025,111 @@ TEST(orbis_avplayer_stops_on_unmeasured_inputs_and_active_abi)
     CHECK(strstr(out, "sceAvPlayerInitEx: unsupported initialization profile") != NULL);
     CHECK_EQ(in_child(av_unmeasured, "sceAvPlayerIsActive", out, sizeof out), 70);
     CHECK(strstr(out, "sceAvPlayerIsActive: return ABI is not established") != NULL);
+}
+#endif
+
+static void agc_header(uint32_t h[76], unsigned stage)
+{
+    const uint32_t regs[] = { 0x20c, 8, 0xc8 };
+    memset(h, 0, 304);
+    h[0] = 0x34333231;
+    h[1] = 24;
+    h[2] = 216;
+    h[8] = 112;
+    h[10] = 56;
+    h[16] = 304;
+    h[17] = 64;
+    h[22] = 48 | stage << 16;
+    h[23] = 10;
+    h[36] = regs[stage];
+    h[38] = regs[stage] + 1;
+    h[56] = 56;
+    h[67] = 11;
+    for (unsigned j = 0; j < 4; ++j)
+        h[58 + 2 * j] = 72 - 8 * j;
+    h[72] = 0x56478539;
+}
+
+TEST(orbis_ps5_agc_create_shader_relocates_self_relative_header)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    CHECK_EQ(table_nid("sceAgcCreateShader"), UINT64_C(0x7f7760d824a044a6));
+    for (unsigned stage = 0; stage < 3; ++stage) {
+        uint32_t h[76], got[76];
+        agc_header(h, stage);
+        CHECK(rl_orbis_write(WORDS, h, sizeof h));
+        CHECK_EQ(H3("sceAgcCreateShader", OUTPUT, WORDS, SHADER), 0);
+        uint64_t result;
+        CHECK(rl_orbis_read(OUTPUT, &result, 8));
+        CHECK_EQ(result, WORDS);
+        const unsigned fields[] = { 2, 8, 10, 56, 58, 60, 62, 64 };
+        for (unsigned j = 0; j < sizeof fields / sizeof fields[0]; ++j) {
+            unsigned i = fields[j];
+            uint64_t addr = WORDS + 4 * i + h[i];
+            memcpy(h + i, &addr, 8);
+        }
+        uint64_t code = SHADER;
+        memcpy(h + 4, &code, 8);
+        h[37] = SHADER >> 8;
+        CHECK(rl_orbis_read(WORDS, got, sizeof got));
+        CHECK(!memcmp(got, h, sizeof got));
+    }
+}
+
+#ifndef _WIN32
+static uint32_t shader_before[76];
+
+static void agc_shader_snapshot(const char *kind, const char *text)
+{
+    (void)kind;
+    (void)text;
+    uint32_t h[76];
+    uint64_t slot;
+    if (rl_orbis_read(WORDS, h, sizeof h) && !memcmp(h, shader_before, sizeof h) &&
+        rl_orbis_read(OUTPUT, &slot, 8) && slot == 0x5a5a)
+        fprintf(stderr, "shader header and slot unchanged\n");
+}
+
+static int refuse_shader(void *arg)
+{
+    unsigned which = *(unsigned *)arg;
+    g_c = boot(NULL);
+    if (!g_c)
+        return 81;
+    uint64_t slot = 0x5a5a;
+    agc_header(shader_before, 0);
+    if (which == 0)
+        shader_before[0] = 0;
+    if (which == 1)
+        shader_before[1]++;
+    if (which == 2)
+        shader_before[64]++;
+    if (which == 3)
+        shader_before[8] = 120;
+    if (which == 4)
+        shader_before[38] = 0;
+    if (!rl_orbis_write(WORDS, shader_before, sizeof shader_before))
+        return 82;
+    if (which == 5 && (H3("sceAgcCreateShader", OUTPUT, WORDS, SHADER) ||
+                       !rl_orbis_read(WORDS, shader_before, sizeof shader_before)))
+        return 83;
+    if (!rl_orbis_write(OUTPUT, &slot, 8))
+        return 84;
+    rl_orbis_set_stop_hook(agc_shader_snapshot);
+    (void)H3("sceAgcCreateShader", OUTPUT, WORDS, SHADER + (which == 6));
+    return 85;
+}
+
+TEST(orbis_ps5_agc_create_shader_preserves_bad_headers)
+{
+    const char *reasons[] = { "magic", "version", "relative range", "overlapping shader tables",
+                              "program register pair", "already relocated", "payload address" };
+    for (unsigned i = 0; i < sizeof reasons / sizeof reasons[0]; ++i) {
+        char msg[4096];
+        CHECK(in_child(refuse_shader, &i, msg, sizeof msg) > 0);
+        CHECK(strstr(msg, "sceAgcCreateShader") && strstr(msg, reasons[i]) && strstr(msg, "shader header and slot unchanged"));
+    }
 }
 #endif
 

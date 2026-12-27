@@ -2,6 +2,94 @@
 #include "orbis_int.h"
 #include "wave_report.h"
 
+typedef struct agc_shader_header {
+    uint32_t magic, version;
+    uint64_t user, code, cx, sh, specials, inputs, outputs;
+    uint32_t size, length, constants, target, input_count;
+    uint16_t scratch, output_count, special_size;
+    uint8_t stage, cx_count, sh_count, padding[3];
+} agc_shader_header;
+
+typedef struct agc_shader_user {
+    uint64_t tables[5];
+    uint16_t eud, srt, counts[5], padding;
+} agc_shader_user;
+
+_Static_assert(sizeof(agc_shader_header) == 96 && sizeof(agc_shader_user) == 56, "AGC header layout");
+
+typedef struct shader_ranges {
+    uint64_t base, size;
+    struct { uint64_t start, end; } spans[11];
+    unsigned count;
+} shader_ranges;
+
+static void shader_pointer(shader_ranges *r, uint64_t field, uint64_t *delta, uint64_t bytes, unsigned align)
+{
+    if (!*delta && !bytes)
+        return;
+    uint64_t at = field + *delta;
+    if (!*delta || at < 96 || at > r->size || bytes > r->size - at || (at & (align - 1)))
+        rl_orbis_stop("orbis-agc", "sceAgcCreateShader: invalid relative range at header offset %llu", (unsigned long long)field);
+    if (bytes) {
+        for (unsigned i = 0; i < r->count; ++i)
+            if (at < r->spans[i].end && at + bytes > r->spans[i].start)
+                rl_orbis_stop("orbis-agc", "sceAgcCreateShader: overlapping shader tables");
+        r->spans[r->count].start = at;
+        r->spans[r->count++].end = at + bytes;
+    }
+    *delta = r->base + at;
+}
+
+/** @brief Relocate a v24 shader in guest memory, without compiling its code.
+ * Kyty 4733b7e1 (MIT), Shader.h:905-995 and Graphics.cpp:1432-1507.
+ * obSCEne de5efc40 agc.c:3831-3845, report-20261013-172400.log:19364-19382,
+ * 22884-22963 measure CS and mutated PS/ES headers, including five nested pointers.
+ * Nonempty graphics context and semantic fields are Kyty-only, not native measurements. */
+uint64_t h_sceAgcCreateShader(rl_orbis_call *k)
+{
+    uint64_t out = k->a[0], base = k->a[1], code = k->a[2];
+    agc_shader_header h;
+    if (!base || (base & 7) || !rl_orbis_guest_accessible(base, sizeof h, RL_VM_R) || !rl_orbis_read(base, &h, sizeof h))
+        rl_orbis_stop("orbis-agc", "sceAgcCreateShader: unreadable header");
+    if (h.magic != 0x34333231 || h.version != 24)
+        rl_orbis_stop("orbis-agc", "sceAgcCreateShader: invalid magic or version");
+    if (h.code)
+        rl_orbis_stop("orbis-agc", "sceAgcCreateShader: already relocated or nonzero code field");
+    if (!code || (code & UINT64_C(0xffff0000000000ff)) || !h.length || (h.length & 3) ||
+        !rl_orbis_guest_accessible(code, h.length, RL_VM_R))
+        rl_orbis_stop("orbis-agc", "sceAgcCreateShader: invalid payload address or size");
+    if (h.size < sizeof h || !rl_orbis_guest_accessible(base, h.size, RL_VM_R | RL_VM_W) ||
+        !out || (out & 7) || !rl_orbis_guest_accessible(out, 8, RL_VM_W) ||
+        (out < base + h.size && base < out + 8) || (code < base + h.size && base < code + h.length) ||
+        (out < code + h.length && code < out + 8))
+        rl_orbis_stop("orbis-agc", "sceAgcCreateShader: invalid header or output span");
+    if (h.stage > 2 || h.sh_count < 2 || h.special_size < 20)
+        rl_orbis_stop("orbis-agc", "sceAgcCreateShader: unsupported stage or incomplete register tables");
+    shader_ranges ranges = { .base = base, .size = h.size };
+    agc_shader_user user;
+    shader_pointer(&ranges, 8, &h.user, sizeof user, 8);
+    shader_pointer(&ranges, 24, &h.cx, 8 * h.cx_count, 4);
+    shader_pointer(&ranges, 32, &h.sh, 8 * h.sh_count, 4);
+    shader_pointer(&ranges, 40, &h.specials, h.special_size, 4);
+    shader_pointer(&ranges, 48, &h.inputs, 4ull * h.input_count, 4);
+    shader_pointer(&ranges, 56, &h.outputs, 4 * h.output_count, 4);
+    uint32_t pair[4];
+    if (!rl_orbis_read(h.user, &user, sizeof user) || !rl_orbis_read(h.sh, pair, sizeof pair))
+        rl_orbis_stop("orbis-agc", "sceAgcCreateShader: unreadable shader tables");
+    for (unsigned i = 0; i < 5; ++i)
+        shader_pointer(&ranges, h.user - base + i * 8, &user.tables[i], 2 * user.counts[i], 2);
+    const uint32_t pgm[] = { 0x20c, 8, 0xc8 };
+    if (pair[0] != pgm[h.stage] || pair[2] != pair[0] + 1 || pair[1] || pair[3])
+        rl_orbis_stop("orbis-agc", "sceAgcCreateShader: unsupported program register pair");
+    h.code = code;
+    pair[1] = (uint32_t)(code >> 8);
+    pair[3] = (uint32_t)(code >> 40);
+    if (!rl_orbis_write(h.sh, pair, sizeof pair) || !rl_orbis_write(h.user, user.tables, sizeof user.tables) ||
+        !rl_orbis_write(base + 8, (const uint8_t *)&h + 8, 56) || !rl_orbis_write(out, &base, 8))
+        rl_orbis_stop("orbis-agc", "sceAgcCreateShader: publication failed");
+    return 0;
+}
+
 static uint64_t append_dcb(uint64_t dcb, const uint32_t *words, size_t bytes, const char *name)
 {
     uint64_t limits[4];

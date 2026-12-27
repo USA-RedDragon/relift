@@ -4464,6 +4464,7 @@ sceAgcAcbEventWriteGetSize	relift
 sceAgcCbDispatch	relift
 sceAgcCbReleaseMem	relift
 sceAgcCbSetShRegisterRangeDirect	relift
+sceAgcCreateShader	relift
 sceAgcDcbAcquireMem	relift
 sceAgcDcbAcquireMemGetSize	relift
 sceAgcDcbDispatchIndirect	relift
