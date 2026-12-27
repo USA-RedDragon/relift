@@ -1,7 +1,9 @@
 #include "orbis.h"
+#include "relift/settings.h"
 #include "runner.h"
 
 #include <setjmp.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const uint64_t data = UINT64_C(0x404000);
@@ -43,6 +45,17 @@ static void prepare(void)
     CHECK(rl_orbis_write(data, &guard, sizeof guard));
 }
 
+static uint64_t call_without_stop(const rl_orbis_hle *h, rl_orbis_call k)
+{
+    volatile uint64_t rc = UINT64_MAX;
+    expected = h->name;
+    rl_orbis_set_stop_hook(catch_stop);
+    if (!setjmp(stopped))
+        rc = h->fn(&k);
+    rl_orbis_set_stop_hook(NULL);
+    return rc;
+}
+
 TEST(orbis_system_refusals_preserve_param_output)
 {
     const rl_orbis_hle *h = sys_find("sceSystemServiceParamGetInt");
@@ -59,8 +72,50 @@ TEST(orbis_system_refusals_preserve_param_output)
     k = (rl_orbis_call){ .a = { 1, 0 } };
     CHECK_EQ(h->fn(&k), UINT32_C(0x80a10003));
     CHECK_EQ(rl_orbis_ld64(data), guard);
-    check_stop(h, (rl_orbis_call){ .a = { 1, data } });
     check_stop(h, (rl_orbis_call){ .a = { 1002, data } });
+}
+
+TEST(orbis_system_policy_uses_settings_and_writes_fixed_scalar_widths)
+{
+    const rl_orbis_hle *h = sys_find("sceSystemServiceParamGetInt");
+    CHECK(h != NULL);
+    prepare();
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("language", "ja"), RL_SETTING_OK);
+    rl_orbis_call k = { .a = { UINT64_C(0xabcdef0100000001), data } };
+    CHECK_EQ(call_without_stop(h, k), 0);
+    CHECK_EQ(rl_orbis_ld64(data), UINT64_C(0xa5a5a5a500000000));
+    CHECK_EQ(rl_settings_set("language", "en-GB"), RL_SETTING_OK);
+    CHECK_EQ(call_without_stop(h, k), 0);
+    CHECK_EQ(rl_orbis_ld64(data), UINT64_C(0xa5a5a5a500000012));
+    static const struct { const char *tag; uint32_t code; } cases[] = {
+        { "zh-Hant-TW", 10 }, { "zh-Hant-HK", 10 }, { "zh-Hans-SG", 11 },
+        { "es-MX", 20 }, { "es-AR", 20 }, { "es-US", 20 }, { "es-ES", 3 },
+        { "no", 15 }, { "nn-NO", 15 }, { "C.UTF-8", 1 }, { "zz-ZZ", 1 },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        CHECK_EQ(rl_settings_set("language", cases[i].tag), RL_SETTING_OK);
+        CHECK_EQ(call_without_stop(h, k), 0);
+        CHECK_EQ(rl_orbis_ld64(data), UINT64_C(0xa5a5a5a500000000) | cases[i].code);
+    }
+    CHECK_EQ(rl_settings_set("language", ""), RL_SETTING_OK);
+#ifdef _WIN32
+    CHECK_EQ(_putenv_s("LC_ALL", "fr_CA.UTF-8"), 0);
+#else
+    CHECK_EQ(setenv("LC_ALL", "fr_CA.UTF-8", 1), 0);
+#endif
+    CHECK_EQ(call_without_stop(h, k), 0);
+    CHECK_EQ(rl_orbis_ld64(data), UINT64_C(0xa5a5a5a500000016));
+    for (unsigned i = 2; i <= 3; i++) {
+        k.a[0] = i;
+        CHECK_EQ(call_without_stop(h, k), 0);
+        CHECK_EQ(rl_orbis_ld64(data), UINT64_C(0xa5a5a5a500000001));
+    }
+    k.a[0] = 5;
+    CHECK_EQ(call_without_stop(h, k), 0);
+    const uint64_t result = rl_orbis_ld64(data);
+    CHECK((uint32_t)result <= 1);
+    CHECK_EQ(result >> 32, UINT32_C(0xa5a5a5a5));
 }
 
 TEST(orbis_system_refusals_never_invent_hdr_luminance)
@@ -73,10 +128,12 @@ TEST(orbis_system_refusals_never_invent_hdr_luminance)
     check_stop(h, (rl_orbis_call){ .a = { data } });
 }
 
-TEST(orbis_system_refusals_never_invent_notice_policy)
+TEST(orbis_system_policy_notice_flag_preserves_the_adjacent_bytes)
 {
     const rl_orbis_hle *h = sys_find("sceSystemServiceGetNoticeScreenSkipFlag");
     CHECK(h != NULL);
     prepare();
-    check_stop(h, (rl_orbis_call){ .a = { data } });
+    check_stop(h, (rl_orbis_call){ 0 });
+    CHECK_EQ(call_without_stop(h, (rl_orbis_call){ .a = { data } }), 0);
+    CHECK_EQ(rl_orbis_ld64(data), UINT64_C(0xa5a5a5a5a5a5a500));
 }
