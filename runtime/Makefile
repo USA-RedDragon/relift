@@ -1465,7 +1465,7 @@ $(PCE_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(PCE_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(PCE_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 
-$(ORBIS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ORBIS_HDRS) $(RUNNER_HDRS) guests/orbis/tests/compute_spv.inc
+$(ORBIS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ORBIS_HDRS) $(RUNNER_HDRS) guests/orbis/tests/compute_spv.inc guests/orbis/tests/compute_view_spv.inc
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(ORBIS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(ODYSSEY2_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ODYSSEY2_HDRS) $(RUNNER_HDRS)

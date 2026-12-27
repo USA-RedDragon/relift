@@ -102,6 +102,31 @@ fn native_raw_x_grid_proves_disjoint_group_stride() {
 }
 
 #[test]
+fn native_scalar_pointer_chain_gets_a_checked_view_catalog_entry() {
+    let shader = [
+        0xf4041a80, 0xfa000010, 0xbf8c0000, 0xf4080435, 0xfa000020, 0xbf8c0000, 0xe0300000,
+        0x80040000, 0xbf8c0000, 0xe0700004, 0x80040000, 0xbf810000,
+    ];
+    let mut catalog = Catalog::new();
+    let result = add(
+        &mut catalog,
+        0x300,
+        &bytes(&shader),
+        0x84,
+        0xc0000,
+        [1, 1, 1],
+        Some(width::Extent {
+            bytes: shader.len() * 4,
+            wave64: Some(true),
+        }),
+    );
+    assert!(result.is_ok(), "checked view catalog admission: {result:?}");
+    let mut c = String::new();
+    emit(&catalog, &mut c).unwrap();
+    assert!(c.contains(".view_abi = 1"));
+}
+
+#[test]
 fn native_single_lane_preserves_an_assembled_vsharp_recipe() {
     let code = bytes(&[
         0xbe900300, 0xbe910301, 0xbe920302, 0xbe930303, 0xbe931d98, 0xe0300000, 0x80040000,

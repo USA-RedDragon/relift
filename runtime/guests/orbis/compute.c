@@ -13,7 +13,13 @@
 #include <string.h>
 
 enum { SHADER_INT64 = offsetof(VkPhysicalDeviceFeatures, shaderInt64) / sizeof(uint32_t), ABI_WORDS = 36, ABI_FAULT = 33, ABI_BASE = 34, USER_DATA = 0x2e40 };
-static bool registered;
+enum { VIEW_WORDS = 42, VIEW_BASE = 36, VIEW_MISS = 38, VIEW_WRAP = 0x10000 };
+static bool registered, missing_shader_int64;
+
+static size_t abi_bytes(const rl_orbis_compute *k)
+{
+    return (k->view_abi == 1 ? VIEW_WORDS : ABI_WORDS) * sizeof(uint32_t);
+}
 static uint32_t max_storage_range;
 static uint32_t max_group_count[3];
 
@@ -61,7 +67,8 @@ static bool require_features(void *user, rl_vkdev_build *b)
     typedef void(RLVK_CALL * props_fn)(rlvk_handle, void *);
     props_fn props = (props_fn)b->gipa(b->instance, "vkGetPhysicalDeviceProperties");
     VkPhysicalDeviceProperties info = { 0 };
-    if (!props || !b->have[SHADER_INT64])
+    missing_shader_int64 = !b->have[SHADER_INT64];
+    if (!props || missing_shader_int64)
         return false;
     props(b->phys, &info);
     if (info.apiVersion < RLVK_API_VERSION_1_2)
@@ -188,9 +195,15 @@ static bool matches(const rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_o
     for (unsigned i = 0; i < 3; ++i)
         if (rl_orbis_pm4_reg(p, 0x2e07 + i) != k->threads[i])
             return false;
-    if (!k->code || !k->code_bytes || k->code_bytes % 4 || !k->spv || k->spv_bytes < 20 || k->spv_bytes % 4 || !k->bytes ||
-        k->bytes % 4 || k->base % 4 || k->base > UINT64_MAX - k->bytes)
+    if (!k->code || !k->code_bytes || k->code_bytes % 4 || !k->spv || k->spv_bytes < 20 || k->spv_bytes % 4)
         return false;
+    if (k->view_abi) {
+        if (k->view_abi != 1 || !native || !k->wave64 || d->x != 1 || d->y != 1 || d->z != 1 ||
+            k->threads[0] != 1 || k->threads[1] != 1 || k->threads[2] != 1 || k->recipe || k->recipe_count)
+            return false;
+    } else if (!k->bytes || k->bytes % 4 || k->base % 4 || k->base > UINT64_MAX - k->bytes) {
+        return false;
+    }
     if (rsrc2_mismatch(rl_orbis_pm4_reg(p, 0x2e13), k->rsrc2) ||
         (rl_orbis_pm4_reg(p, 0x2e12) & 0x8ff000u) != k->rsrc1_mode)
         return false;
@@ -243,7 +256,7 @@ static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispat
                                                             .descriptorCount = 1,
                                                             .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                                                             .stageFlags = RLVK_SHADER_STAGE_COMPUTE_BIT };
-        size_t n = i ? k->bytes : ABI_WORDS * 4;
+        size_t n = i ? k->bytes : abi_bytes(k);
         if (!rl_vkdev_buf_make(v, &j->buf[i], n, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true))
             return false;
         memcpy(j->buf[i].map, i ? memory : abi, n);
@@ -343,7 +356,7 @@ static bool execute(const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d, u
                 return false;
             }
             if (rl_vkdev_read_begin(v, &j->buf[0]) == RLVK_SUCCESS) {
-                memcpy(abi, j->buf[0].map, ABI_WORDS * 4);
+                memcpy(abi, j->buf[0].map, abi_bytes(k));
                 rl_vkdev_read_end();
                 if (!abi[ABI_FAULT] && rl_vkdev_read_begin(v, &j->buf[1]) == RLVK_SUCCESS) {
                     memcpy(memory, j->buf[1].map, k->bytes);
@@ -378,6 +391,18 @@ const rl_orbis_compute *rl_orbis_compute_select(const rl_orbis_compute *kernels,
  */
 const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
 {
+    if (k->view_abi) {
+        uint32_t pair = k->pointer_pair - 1;
+        if (k->view_abi != 1 || pair >= 16 || pair + 1 >= user_sgprs(k->rsrc2) || pair % 2)
+            return "invalid compute live view user pointer";
+        uint64_t addr = rl_orbis_pm4_reg(p, USER_DATA + pair) |
+                        ((uint64_t)rl_orbis_pm4_reg(p, USER_DATA + pair + 1) << 32);
+        uint64_t at = addr + (uint64_t)(int64_t)k->displacement;
+        if (addr >= (UINT64_C(1) << 48) || at >= (UINT64_C(1) << 48) || at % 4)
+            return "compute live view anchor wraps or is misaligned";
+        k->base = at;
+        return NULL;
+    }
     if (native_raw(k) && d->x != 1) {
         if (!k->group_stride || k->group_stride < k->bytes || k->group_stride % 4 || !d->x || d->y != 1 || d->z != 1)
             return "native raw V# lacks a disjoint X group stride";
@@ -447,27 +472,48 @@ const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, co
 
 bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
 {
-    if (!registered || rl_orbis_compute_state(p, d) || !matches(k, p, d) || !rl_vkdev())
+    if (!registered || rl_orbis_compute_state(p, d) || !matches(k, p, d))
         return false;
+    const rlvk_dev *v = rl_vkdev();
+    if (!v)
+        return k->view_abi && missing_shader_int64
+                   ? rl_orbis_pm4_fail(p, packet, "compute live view requires shaderInt64")
+                   : false;
+    if (k->view_abi && (!k->bytes || k->bytes % 4 || k->base % 4 || k->base >= (UINT64_C(1) << 48) ||
+                        k->bytes > (UINT64_C(1) << 48) - k->base))
+        return rl_orbis_pm4_fail(p, packet, "invalid compute live view span");
     if (d->x > max_group_count[0] || d->y > max_group_count[1] || d->z > max_group_count[2])
         return rl_orbis_pm4_fail(p, packet, "dispatch exceeds host workgroup limits");
     if (k->bytes > max_storage_range)
         return rl_orbis_pm4_fail(p, packet, "dispatch exceeds host storage buffer range");
     if (needs_atomic64(k)) {
-        if (!atomic64_enabled(rl_vkdev()->device_pnext))
+        if (!atomic64_enabled(v->device_pnext))
             return rl_orbis_pm4_fail(p, packet, "compute dispatch requires shaderBufferInt64Atomics");
         if (k->base % 8)
             return rl_orbis_pm4_fail(p, packet, "compute dispatch Int64Atomics needs a qword-aligned window");
     }
-    uint32_t abi[ABI_WORDS] = { 0 };
+    uint32_t abi[VIEW_WORDS] = { 0 };
     for (unsigned i = 0; i < user_sgprs(k->rsrc2); i++)
         abi[i] = rl_orbis_pm4_reg(p, USER_DATA + i);
-    abi[ABI_BASE] = (uint32_t)k->base;
-    abi[ABI_BASE + 1] = (uint32_t)(k->base >> 32);
+    unsigned base_word = k->view_abi ? VIEW_BASE : ABI_BASE;
+    abi[base_word] = (uint32_t)k->base;
+    abi[base_word + 1] = (uint32_t)(k->base >> 32);
     void *memory = malloc(k->bytes);
     bool ok = memory && p->read(k->base, memory, k->bytes) && execute(k, d, abi, memory) && p->write(k->base, memory, k->bytes);
     free(memory);
     uint32_t fault = abi[ABI_FAULT];
+    if (fault && k->view_abi) {
+        if (fault & VIEW_WRAP)
+            return rl_orbis_pm4_fail(p, packet, "compute live view guest address wraps (fault %#x)", fault);
+        if ((fault & 2) && abi[VIEW_MISS] == 1) {
+            rl_orbis_pm4_detail(p, "first compute live view miss at %#llx (%u bytes; fault %#x)",
+                                (unsigned long long)((uint64_t)abi[VIEW_MISS + 1] |
+                                                     ((uint64_t)abi[VIEW_MISS + 2] << 32)),
+                                abi[VIEW_MISS + 3], fault);
+            return rl_orbis_pm4_fail(p, packet, "compute live view miss (%u bytes; fault %#x)", abi[VIEW_MISS + 3], fault);
+        }
+        return rl_orbis_pm4_fail(p, packet, "compute live view fault %#x", fault);
+    }
     if (fault) {
         char trap[48] = { 0 };
         if (fault & 64)

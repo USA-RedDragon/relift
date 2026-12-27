@@ -246,6 +246,65 @@ static bool refuse_window_read(uint64_t a, void *dst, size_t n)
     return rd(a, dst, n) && a != 16;
 }
 
+static unsigned view_writes;
+
+static bool view_write(uint64_t a, const void *src, size_t n)
+{
+    ++view_writes;
+    return wr(a, src, n);
+}
+
+TEST(orbis_compute_live_view_orders_access_and_discards_failed_attempts)
+{
+    static const uint32_t shader[] = {
+        0xf4000202, 0xfa000008, 0xbf8c0000, 0x7e020208, 0xe0700000, 0x80000100, 0xbbfd0000,
+        0xdc308000, 0x02040000, 0xbf8c0000, 0xdc708004, 0x00040200, 0xbbfd0000, 0xbf810000,
+    };
+    static const uint32_t spv[] = {
+#include "compute_view_spv.inc"
+    };
+    const rl_orbis_compute kernel = {
+        .code = shader, .code_bytes = sizeof shader, .spv = spv, .spv_bytes = sizeof spv,
+        .rsrc2 = 0x8e, .threads = { 1, 1, 1 }, .rsrc1_mode = 0xc0000,
+        .base = 16, .bytes = 12, .raw_buffer = true, .wave64 = true, .view_abi = 1,
+    };
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    memcpy(mem + 512, shader, sizeof shader);
+    mem[4] = 1;
+    mem[5] = 2;
+    mem[6] = 37;
+    for (unsigned pass = 0; pass < 3; ++pass) {
+        uint32_t commands[] = {
+            SH(0x207, 3), 1, 1, 1, SH(0x20c, 2), 8, 0,
+            SH(0x212, 2), 0xc0000, 0x8e,
+            SH(0x240, 7), pass == 2 ? 28 : 16, 0, pass == 1 ? 0 : 4, 0x31014fac, 16, 0, 0,
+        };
+        memcpy(mem + 64, commands, sizeof commands);
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+        CHECK(p != NULL);
+        p->read = rd;
+        p->write = view_write;
+        CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+        const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+        const rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = 1, .y = 1, .z = 1, .initiator = 0x41 };
+        view_writes = 0;
+        mem[5] = 2;
+        CHECK_EQ(rl_orbis_compute_dispatch(&kernel, p, &packet, &d), pass != 2);
+        CHECK_EQ(view_writes, pass == 2 ? 0 : 1);
+        CHECK_EQ(mem[4], 37);
+        CHECK_EQ(mem[5], pass == 2 ? 2 : 37);
+        CHECK_EQ(mem[6], 37);
+        if (pass == 2) {
+            CHECK(strstr(p->error, "compute live view miss (4 bytes") != NULL);
+            CHECK(strstr(p->error, "0x1c") == NULL);
+            CHECK(strstr(p->detail, "miss at 0x1c (4 bytes") != NULL);
+        }
+        rl_orbis_pm4_free(p);
+    }
+}
+
 TEST(orbis_compute_dispatch_uses_the_checked_window_without_rebinding)
 {
     static const uint32_t spv_header[] = { 0x07230203, 0x10000, 0, 1, 0 };

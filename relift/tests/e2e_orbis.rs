@@ -544,6 +544,269 @@ fn gfx10_native_agc_assembles_raw_descriptor_before_dispatch() {
     );
 }
 
+#[derive(Clone, Copy)]
+enum LiveViewCase {
+    Ordered,
+    Missing,
+    Wrap,
+}
+
+fn native_view_image(case: LiveViewCase) -> Vec<u8> {
+    let base = (synth::BASE * 2) as u32;
+    let slots = 0x600;
+    let root = base + 0x500;
+    let decoy = base + 0x520;
+    let live = base + 0x540;
+    let link = match case {
+        LiveViewCase::Ordered => u64::from(live),
+        LiveViewCase::Missing => 0x1_2345_6000,
+        LiveViewCase::Wrap => u64::MAX - 7,
+    };
+    let sentinel = 0xa5a5a5a5u32;
+    let decoy_value = 0x11223344u32;
+    let live_value = 0x76543210u32;
+    let rsrc2 = 0x84u32;
+    let mut code = vec![0xbf];
+    code.extend((base + 0x100).to_le_bytes());
+    let call = |out: &mut Vec<u8>, offset: u32| {
+        out.extend([0xff, 0x15]);
+        out.extend((slots + offset - out.len() as u32 - 4).to_le_bytes());
+    };
+    call(&mut code, 0);
+    code.extend([0xbf, 1, 0, 0, 0]);
+    for (offset, expected) in [
+        (0x340, sentinel),
+        (0x344, decoy_value),
+        (0x348, sentinel),
+        (0x34c, sentinel),
+        (0x350, live_value),
+        (0x354, live_value),
+        (0x358, live_value),
+        (0x35c, sentinel),
+        (0x508, link as u32),
+        (0x50c, (link >> 32) as u32),
+    ] {
+        code.extend([0x81, 0x3c, 0x25]);
+        code.extend((base + offset).to_le_bytes());
+        code.extend(expected.to_le_bytes());
+        code.extend([0x74, 6]);
+        call(&mut code, 8);
+    }
+    code.extend([0xbf, 33, 0, 0, 0]);
+    call(&mut code, 8);
+    code.push(0xc3);
+    assert!(code.len() <= 0x100);
+    let pm4 = [
+        0xc0043700,
+        0x00100500,
+        root + 8,
+        0,
+        link as u32,
+        (link >> 32) as u32,
+        0xc0067602,
+        0x204,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0xc0027602,
+        0x20c,
+        (base + 0x300) >> 8,
+        0,
+        0xc0027602,
+        0x212,
+        0xc0000,
+        rsrc2,
+        0xc0027602,
+        0x240,
+        root,
+        0,
+        0xc0031500,
+        1,
+        1,
+        1,
+        0x41,
+        0xc0033700,
+        0x00100500,
+        live + 16,
+        0,
+        base + 0x354,
+        0xc0031500,
+        1,
+        1,
+        1,
+        0x41,
+        0xc0043700,
+        0x00100500,
+        live + 16,
+        0,
+        base + 0x358,
+        0,
+        0xc0033700,
+        0x00100500,
+        live + 24,
+        0,
+        4,
+        0xc0031500,
+        1,
+        1,
+        1,
+        0x41,
+    ];
+    code.resize(0x100, 0);
+    code.extend(u64::from(base + 0x180).to_le_bytes());
+    code.extend((pm4.len() as u32).to_le_bytes());
+    code.resize(0x180, 0);
+    code.extend(pm4.into_iter().flat_map(u32::to_le_bytes));
+    code.resize(0x300, 0);
+    let shader = [
+        0xf4040100u32,
+        0xfa000008,
+        0xbf8cc07f,
+        0xf4080402,
+        0xfa000010,
+        0xbf8cc07f,
+        0xe0300000,
+        0x80040000,
+        0xbf8c0000,
+        0xe0700004,
+        0x80040000,
+        0xbf810000,
+    ];
+    code.extend(shader.into_iter().flat_map(u32::to_le_bytes));
+    code.resize(0x340, 0);
+    code.extend(
+        [
+            sentinel,
+            decoy_value,
+            sentinel,
+            sentinel,
+            live_value,
+            sentinel,
+            sentinel,
+            sentinel,
+        ]
+        .into_iter()
+        .flat_map(u32::to_le_bytes),
+    );
+    code.resize(0x400, 0);
+    code.extend(*b"1234\x18\0\0\0");
+    code.resize(0x420, 0);
+    code.extend(64u64.to_le_bytes());
+    code.extend(0x98u64.to_le_bytes());
+    code.resize(0x440, 0);
+    code.extend(0xd4u32.to_le_bytes());
+    code.extend((shader.len() as u32 * 4).to_le_bytes());
+    code.resize(0x458, 0);
+    code.extend(20u16.to_le_bytes());
+    code.resize(0x45c, 0);
+    code.extend(8u32.to_le_bytes());
+    for (reg, value) in [
+        (0x207u32, 1),
+        (0x208, 1),
+        (0x209, 1),
+        (0x20c, 0),
+        (0x20d, 0),
+        (0x212, 0xc0000),
+        (0x213, rsrc2),
+        (0x228, 0),
+    ] {
+        code.extend(reg.to_le_bytes());
+        code.extend(value.to_le_bytes());
+    }
+    code.resize(0x4d0, 0);
+    code.extend(0x41u32.to_le_bytes());
+    code.resize(0x508, 0);
+    code.extend(u64::from(decoy).to_le_bytes());
+    for (descriptor, data) in [(0x530, base + 0x344), (0x550, base + 0x350)] {
+        code.resize(descriptor, 0);
+        code.extend(
+            [data, 0, 8, 0x31014fac]
+                .into_iter()
+                .flat_map(u32::to_le_bytes),
+        );
+    }
+    code.resize(slots as usize, 0);
+    synth::build_with_pointers(
+        &Spec {
+            code,
+            imports: [
+                (1, "libSceAgcDriver", "sceAgcDriverSubmitDcb"),
+                (2, "libkernel", "_exit"),
+            ]
+            .into_iter()
+            .map(|(id, lib, func)| ImportSpec {
+                library: lib.into(),
+                library_id: id,
+                module: lib.into(),
+                module_id: id,
+                funcs: vec![func.into()],
+            })
+            .collect(),
+            ps5_tags: true,
+            ..Spec::default()
+        },
+        &[(0x380, 0x400), (0x388, 0x300)],
+    )
+}
+
+fn run_native_view(case: LiveViewCase) -> (Option<i32>, String) {
+    let root = tiny::scratch(match case {
+        LiveViewCase::Ordered => "orbis-live-view-ordered",
+        LiveViewCase::Missing => "orbis-live-view-missing",
+        LiveViewCase::Wrap => "orbis-live-view-wrap",
+    });
+    let cache = root.join("cache");
+    let input = root.join("fixture.elf");
+    relift_cache::write_if_changed(&input, &native_view_image(case)).unwrap();
+    let run = |args: &[&str]| {
+        let mut cmd = vec!["--cache-dir", cache.to_str().unwrap(), "-j", "4"];
+        cmd.extend_from_slice(args);
+        let out = tiny::relift_env(&root, &cmd, &[("RELIFT_TEST_SEED", "off")]);
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        (out.status.code(), text)
+    };
+    for args in [&["import", input.to_str().unwrap()][..], &["build"]] {
+        let (status, text) = run(args);
+        assert_eq!(status, Some(0), "{args:?}: {text}");
+    }
+    let result = run(&["run"]);
+    std::fs::remove_dir_all(root).unwrap();
+    result
+}
+
+#[test]
+fn gfx10_native_agc_view_uses_same_submit_write_data() {
+    let (status, text) = run_native_view(LiveViewCase::Ordered);
+    assert_eq!(status, Some(33), "ordered dispatches and V# OOB: {text}");
+}
+
+#[test]
+fn gfx10_native_agc_view_reports_a_missing_scalar_range() {
+    let (status, text) = run_native_view(LiveViewCase::Missing);
+    assert_eq!(status, Some(70), "{text}");
+    assert!(
+        text.contains("compute live view miss (4 bytes") && !text.contains("0x123456010"),
+        "{text}"
+    );
+}
+
+#[test]
+fn gfx10_native_agc_view_rejects_wrapping_scalar_address() {
+    let (status, text) = run_native_view(LiveViewCase::Wrap);
+    assert_eq!(status, Some(70), "{text}");
+    assert!(
+        text.contains("compute live view guest address wraps"),
+        "{text}"
+    );
+}
+
 fn check_native_compute(raw: bool) {
     check_native_cases(
         if raw {

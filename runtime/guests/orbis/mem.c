@@ -51,6 +51,7 @@ typedef struct direct_view {
     direct_alloc *alloc;
     uint64_t addr, size;
     uint32_t protection, requested_protection;
+    uint64_t offset;
 } direct_view;
 
 struct direct_alloc {
@@ -144,6 +145,51 @@ _Noreturn void rl_orbis_stop_import_args(const uint64_t args[6], const char *kin
 }
 
 rl_vm *rl_orbis_vm(void) { return &g_vm; }
+
+static const char *compute_view_region(uint64_t anchor, rl_vm_block *b)
+{
+    if (!b->tag || (b->perm & RL_VM_RW) != RL_VM_RW || !b->size || b->addr >= (UINT64_C(1) << 48)
+        || b->size > (UINT64_C(1) << 48) - b->addr || b->size > SIZE_MAX)
+        return "compute live view needs one mapped read/write span";
+    if ((b->tag & FLEX_TAG_MASK) != DIRECT_TAG)
+        return NULL;
+    for (const direct_view *v = g_direct_views; v; v = v->next) {
+        if (anchor < v->addr || anchor - v->addr >= v->size)
+            continue;
+        uint64_t end = b->addr + b->size;
+        if (end > v->addr + v->size)
+            end = v->addr + v->size;
+        if (b->addr < v->addr)
+            b->addr = v->addr;
+        b->size = end - b->addr;
+        uint64_t start = v->offset + (b->addr - v->addr);
+        for (const direct_view *x = g_direct_views; x; x = x->next) {
+            if (x != v && x->alloc == v->alloc && start < x->offset + x->size && x->offset < start + b->size)
+                return "compute live view does not support distinct guest-VA aliases";
+        }
+        return NULL;
+    }
+    return "compute live view has no direct mapping record";
+}
+
+const char *rl_orbis_compute_view_lock(uint64_t anchor, uint64_t *base, size_t *bytes)
+{
+    pthread_mutex_lock(&g_lock);
+    rl_vm_block b = rl_vm_query(&g_vm, anchor);
+    const char *reason = compute_view_region(anchor, &b);
+    if (reason) {
+        pthread_mutex_unlock(&g_lock);
+        return reason;
+    }
+    *base = b.addr;
+    *bytes = (size_t)b.size;
+    return NULL;
+}
+
+void rl_orbis_compute_view_unlock(void)
+{
+    pthread_mutex_unlock(&g_lock);
+}
 uint8_t *rl_orbis_mem(void) { return g_vm.base; }
 unsigned rl_orbis_bits(void) { return g_bits; }
 bool rl_orbis_ps5_space(void) { return g_ps5_space; }
@@ -755,7 +801,7 @@ int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t fla
             rc = rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, RL_VM_DISCARD) ? RL_ORBIS_EIO : RL_ORBIS_ENOMEM;
         } else {
             g_direct_view_id = id;
-            *v = (direct_view){ g_direct_views, a, addr, size, effective, prot };
+            *v = (direct_view){ g_direct_views, a, addr, size, effective, prot, inside };
             g_direct_views = v;
             if (!rl_orbis_write(out, &addr, sizeof addr))
                 rc = RL_ORBIS_EIO;

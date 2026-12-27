@@ -76,6 +76,7 @@ struct Kernel {
     bytes: i32,
     group_stride: u32,
     recipe: Option<recipe::Recipe>,
+    view_abi: u32,
 }
 
 type Catalog = BTreeMap<Compute, Kernel>;
@@ -208,6 +209,20 @@ fn buffer_window(program: &[Inst], users: u32) -> Result<(u32, i32, i32), String
     Ok((quad.ok_or("no V#")?, lo, hi - lo))
 }
 
+fn live_view_root(program: &[Inst], users: u32) -> Option<(u32, i32)> {
+    let first = program.first()?;
+    if !matches!(
+        first.name(),
+        "S_LOAD_DWORD" | "S_LOAD_DWORDX2" | "S_LOAD_DWORDX4"
+    ) || first.field("SOFFSET") != Some(125)
+    {
+        return None;
+    }
+    let pair = 2 * first.field("SBASE")?;
+    let offset = ((first.field("OFFSET")? << 11) as i32) >> 11;
+    (pair + 1 < users && offset >= 0 && offset % 4 == 0).then_some((pair, offset))
+}
+
 fn add(
     catalog: &mut Catalog,
     pc: u64,
@@ -271,6 +286,35 @@ fn add(
         } else {
             None
         };
+        if wave64
+            && native
+            && raw
+            && !multi_lane
+            && declared == Some(true)
+            && rsrc2 == (0x80 | (users << 1))
+            && recipe.is_none()
+            && buffer_window(&program, users).is_err()
+            && let Some((pair, first)) = live_view_root(&program, users)
+        {
+            let mut options = Options::compute_wave(users, threads, 1, 0);
+            options.wave64 = true;
+            options.float_mode = (mode >> 12) as u8;
+            options.ieee = mode & 0x800000 != 0;
+            let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v1(&program, &options)
+                .map_err(|e| e.to_string())?;
+            slot.insert(Kernel {
+                source: pc,
+                spv,
+                pair,
+                raw,
+                first,
+                bytes: 0,
+                group_stride: 0,
+                recipe: None,
+                view_abi: 1,
+            });
+            continue;
+        }
         let (buffer, group_stride) = if let Some((quad, first, bytes, _)) = &recipe {
             (Some((*quad, *first, *bytes)), 0)
         } else if multi_lane {
@@ -320,6 +364,7 @@ fn add(
             bytes,
             group_stride,
             recipe: recipe.map(|(_, _, _, ops)| ops),
+            view_abi: 0,
         });
     }
     Ok(())
@@ -534,9 +579,14 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
         } else {
             String::new()
         };
+        let view = if k.view_abi == 0 {
+            String::new()
+        } else {
+            format!(", .view_abi = {}", k.view_abi)
+        };
         writeln!(
             rows,
-            "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .rsrc2 = {:#x}, .rsrc1_mode = {:#x}, .source = {:#x}ull, .pointer_pair = {}, .raw_buffer = {}, .displacement = {}, .bytes = {}, .group_store = {}, .threads = {{ {}, {}, {} }}, .wave64 = {}, .group_stride = {}{recipe} }},",
+            "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .rsrc2 = {:#x}, .rsrc1_mode = {:#x}, .source = {:#x}ull, .pointer_pair = {}, .raw_buffer = {}, .displacement = {}, .bytes = {}, .group_store = {}, .threads = {{ {}, {}, {} }}, .wave64 = {}, .group_stride = {}{recipe}{view} }},",
             key.rsrc2,
             key.mode,
             k.source,

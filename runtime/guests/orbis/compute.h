@@ -37,6 +37,7 @@ typedef struct rl_orbis_compute {
     bool raw_buffer, group_store, wave64;
     const rl_orbis_recipe_op *recipe;
     size_t recipe_count;
+    uint32_t view_abi;
 } rl_orbis_compute;
 
 /** @brief Register once at startup before creating the shared Vulkan device. */

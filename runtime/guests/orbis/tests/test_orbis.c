@@ -6962,14 +6962,32 @@ TEST(orbis_sce_direct_subviews_alias_only_their_shared_pages)
     CHECK_EQ(H6("sceKernelMapDirectMemory", both_out, 2 * page, 3, 0, offset + page, page), 0);
     uint64_t a = rl_orbis_ld64(a_out), b = rl_orbis_ld64(b_out), both = rl_orbis_ld64(both_out);
     CHECK(a && b && both && a != b && a != both && b != both);
+    CHECK_EQ(b, a + page);
+    const rl_vm_block a_block = rl_vm_query(rl_orbis_vm(), a);
+    const rl_vm_block b_block = rl_vm_query(rl_orbis_vm(), b);
+    CHECK(a_block.tag != b_block.tag);
+    CHECK_EQ(a_block.size, page);
+    CHECK_EQ(b_block.size, page);
     uint64_t mark_a = 42, mark_b = 81;
     CHECK(rl_orbis_write(a, &mark_a, sizeof mark_a));
     CHECK(rl_orbis_write(both + page, &mark_b, sizeof mark_b));
     CHECK_EQ(rl_orbis_ld64(both), mark_a);
     CHECK_EQ(rl_orbis_ld64(b), mark_b);
+    uint64_t span = 0;
+    size_t bytes = 0;
+    const char *why = rl_orbis_compute_view_lock(a, &span, &bytes);
+    if (!why)
+        rl_orbis_compute_view_unlock();
+    CHECK(why && strstr(why, "distinct guest-VA aliases"));
+    CHECK_EQ(H2("sceKernelMunmap", both, 2 * page), 0);
+    why = rl_orbis_compute_view_lock(a + 4, &span, &bytes);
+    if (!why)
+        rl_orbis_compute_view_unlock();
+    CHECK(!why);
+    CHECK_EQ(span, a);
+    CHECK_EQ(bytes, page);
     CHECK_EQ(H2("munmap", a, page), 0);
     CHECK_EQ(H2("sceKernelMunmap", b, page), 0);
-    CHECK_EQ(H2("sceKernelMunmap", both, 2 * page), 0);
     CHECK_EQ(H2("sceKernelReleaseDirectMemory", offset, 4 * page), 0);
 }
 
