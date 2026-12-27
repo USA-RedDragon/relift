@@ -135,6 +135,7 @@
     { UINT32_C(0x010a), "libSceDeci5", UNMEASURED, false },
     { UINT32_C(0x010c), "libSceCesCs", UNMEASURED, false },
     { UINT32_C(0x010d), "libScePlayerInvitationDialog", UNMEASURED, false },
+    { UINT32_C(0x010f), "unknown", UNMEASURED, false },
     { UINT32_C(0x0112), "libSceNpSessionSignaling", UNMEASURED, false },
     { UINT32_C(0x0113), "libSceNpEntitlementAccess", UNMEASURED, false },
     { UINT32_C(0x0115), "libSceNpCppWebApi", UNMEASURED, false },

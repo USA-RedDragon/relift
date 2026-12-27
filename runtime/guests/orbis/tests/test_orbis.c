@@ -5758,6 +5758,14 @@ TEST(orbis_sysmodule_tracks_the_offline_http2_registration)
     CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x7fff), UINT64_C(0x805a1000));
 }
 
+TEST(orbis_sysmodule_accepts_native_load_only_id_without_guessing_a_name)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    CHECK_EQ(H2("sceSysmoduleLoadModule", 0x010f, 1), 0);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x010f), 0);
+}
+
 TEST(orbis_sysmodule_tracks_listed_ids_independently)
 {
     g_c = boot(NULL);
