@@ -737,6 +737,14 @@ static const uint32_t fullscreen[] = {
     const uint16_t strip_indices[] = { 0, 0, 1, 2 };
     memcpy(g_mem, strip, sizeof strip);
     memcpy((uint8_t *)g_mem + sizeof g_mem - 8, strip_indices, sizeof strip_indices);
+    g_mem[3] = hdr(RL_PM4_SET_UCONFIG_REG, 2);
+    g_mem[4] = 0x24B;
+    g_mem[5] = 1;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof strip / 4));
+    CHECK(strstr(p->error, "unwritten restart VGT_INDEX_TYPE"));
+    g_mem[5] = 0;
+    CHECK(rl_orbis_pm4_run(p, BASE, 6));
+    memcpy(g_mem, strip, sizeof strip);
     for (unsigned i = 0; i < 1024; i++)
         g_mem[1024 + i] = 0xFF200000u | i;
     CHECK(rl_orbis_pm4_run(p, BASE, sizeof strip / 4));
@@ -797,12 +805,12 @@ static const uint32_t fullscreen[] = {
     g_mem[1] = 0x24B;
     g_mem[2] = 1;
     CHECK(!rl_orbis_pm4_run(p, BASE, strip_words));
-    CHECK(strstr(p->error, "GE_MULTI_PRIM_IB_RESET_EN"));
+    CHECK(strstr(p->error, "unwritten VGT_MULTI_PRIM_IB_RESET_INDX"));
     CHECK(strstr(p->detail, "GE_MULTI_PRIM_IB_RESET_EN=0x00000001 written"));
     uint32_t automatic[] = { hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 4, 2 };
     memcpy(g_mem + 3, automatic, sizeof automatic);
     CHECK(!rl_orbis_pm4_run(p, BASE, 6));
-    CHECK(strstr(p->error, "GE_MULTI_PRIM_IB_RESET_EN"));
+    CHECK(strstr(p->error, "GE_MULTI_PRIM_IB_RESET_EN on AUTO"));
     g_mem[2] = 0;
     CHECK(rl_orbis_pm4_run(p, BASE, 3));
     memcpy(g_mem + 3, strip, sizeof strip);
@@ -823,6 +831,81 @@ static const uint32_t fullscreen[] = {
     g_mem[2] = 6;
     CHECK(rl_orbis_pm4_run(p, BASE, strip_words));
     CHECK(!memcmp(reference, g_mem + 1024, sizeof reference));
+    /** @brief The quad shader maps all ones to corner 3. Without restart,
+     * 1,0,marker,2 bridges the two short strips and covers the entire quad.
+     * With restart the new strip starts clockwise even after one triangle. */
+    const uint32_t sequences[][13] = {
+        { 1, 0, UINT32_MAX, 2 },
+        { 0, 1, 2, UINT32_MAX, 2, 1, 3 },
+        { UINT32_MAX, 0, 1, 2, UINT32_MAX, UINT32_MAX, 0, 1, UINT32_MAX, 2, 1, 3, UINT32_MAX },
+    };
+    const uint32_t lengths[] = { 4, 7, 13 };
+    uint32_t restart[] = { hdr(RL_PM4_SET_UCONFIG_REG, 2), 0x24B, 1,
+                           hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x103, 0xFFFF,
+                           hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x205, 0 };
+    memcpy(g_mem, restart, sizeof restart);
+    memcpy(g_mem + 9, strip, sizeof strip);
+    uint32_t restart_words = 9 + sizeof strip / 4;
+    for (unsigned type = 0; type < 3; type++) {
+        unsigned stride = type == 2 ? 1 : type == 0 ? 2 : 4;
+        g_mem[5] = type == 2 ? 0xFF : type == 0 ? 0xFFFF : UINT32_MAX;
+        g_mem[14] = type;
+        uint8_t *stream = (uint8_t *)g_mem + sizeof g_mem - 64;
+        g_mem[17] = BASE + sizeof g_mem - 64;
+        for (unsigned s = 0; s < 3; s++) {
+            g_mem[8] = s ? 6 : 0;
+            g_mem[16] = g_mem[19] = lengths[s];
+            for (unsigned i = 0; i < lengths[s]; i++)
+                memcpy(stream + i * stride, &sequences[s][i], stride);
+            for (unsigned i = 0; i < 1024; i++)
+                g_mem[1024 + i] = 0xFF200000u | i;
+            CHECK(rl_orbis_pm4_run(p, BASE, restart_words));
+            if (!s) {
+                for (unsigned i = 0; i < 1024; i++)
+                    CHECK_EQ(g_mem[1024 + i], 0xFF200000u | i);
+                g_mem[2] = 0;
+                if (!rl_orbis_pm4_run(p, BASE, restart_words)) {
+                    CHECK(type == 1 && strstr(p->error, "index exceeds maxDrawIndexedIndexValue"));
+                    fprintf(stderr, "GFX10 uint32 restart-off bridge exceeds device limit\n");
+                    g_mem[2] = 1;
+                    continue;
+                }
+                g_mem[2] = 1;
+            }
+            CHECK(!memcmp(reference, g_mem + 1024, sizeof reference));
+        }
+    }
+    g_mem[2] = 5;
+    CHECK(!rl_orbis_pm4_run(p, BASE, restart_words));
+    CHECK(strstr(p->error, "GE_MULTI_PRIM_IB_RESET_EN reserved bits"));
+    g_mem[2] = 1;
+    g_mem[5]--;
+    CHECK(!rl_orbis_pm4_run(p, BASE, restart_words));
+    CHECK(strstr(p->error, "custom VGT_MULTI_PRIM_IB_RESET_INDX"));
+    g_mem[5]++;
+    g_mem[2] = 3;
+    CHECK(!rl_orbis_pm4_run(p, BASE, restart_words));
+    CHECK(strstr(p->error, "MATCH_ALL_BITS"));
+    g_mem[2] = 1;
+    g_mem[11] = RL_ORBIS_PRIM_TRIANGLES;
+    CHECK(!rl_orbis_pm4_run(p, BASE, restart_words));
+    CHECK(strstr(p->error, "restart requires triangle strip"));
+    g_mem[11] = RL_ORBIS_PRIM_TRIANGLE_STRIP;
+    const struct { uint32_t reg, value; const char *stop; } invalid_restart[] = {
+        { 0x2A5, 1, "both restart controls" }, { 0x2D5, 1u << 13, "NGG restart" },
+        { 0x102, 1, "restart base vertex" }, { 0x24A, 1, "restart base vertex" },
+    };
+    for (unsigned i = 0; i < sizeof invalid_restart / sizeof invalid_restart[0]; i++) {
+        g_mem[6] = hdr(invalid_restart[i].reg == 0x24A ? RL_PM4_SET_UCONFIG_REG : RL_PM4_SET_CONTEXT_REG, 2);
+        g_mem[7] = invalid_restart[i].reg;
+        g_mem[8] = invalid_restart[i].value;
+        CHECK(!rl_orbis_pm4_run(p, BASE, restart_words));
+        CHECK(strstr(p->error, invalid_restart[i].stop));
+        g_mem[8] = 0;
+        CHECK(rl_orbis_pm4_run(p, BASE, 9));
+    }
+    g_mem[2] = 0;
+    CHECK(rl_orbis_pm4_run(p, BASE, 3));
     uint32_t wire[] = { hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x205, 0x100012E,
                         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x282, 8,
                         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x2F7, 1u << 11 };

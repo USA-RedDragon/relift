@@ -405,6 +405,7 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         .viewportCount = 1, .pViewports = &vp, .scissorCount = 1, .pScissors = &sc };
     VkPipelineVertexInputStateCreateInfo vi = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
     VkPipelineInputAssemblyStateCreateInfo ia = { .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+        .primitiveRestartEnable = d->restart,
         .topology = d->primitive == RL_ORBIS_PRIM_TRIANGLE_STRIP ? VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP :
                     VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
     /** @brief VkPipelineRasterizationLineStateCreateInfoEXT, mode RECTANGULAR. */
@@ -612,12 +613,12 @@ static bool upload_indices(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_pack
         uint8_t *bytes = j->indices.map;
         for (size_t i = d->count; i--;) {
             bytes[i * 2] = bytes[i];
-            bytes[i * 2 + 1] = 0;
+            bytes[i * 2 + 1] = d->restart && bytes[i] == UINT8_MAX ? UINT8_MAX : 0;
         }
     } else if (d->index_stride == 4 && limit != UINT32_MAX) {
         const uint32_t *values = j->indices.map;
         for (size_t i = 0; i < d->count; i++)
-            if (values[i] > limit)
+            if (values[i] > limit && !(d->restart && values[i] == UINT32_MAX))
                 return rl_orbis_pm4_fail(p, k, "index exceeds maxDrawIndexedIndexValue");
     }
     if (!j->indices.coherent) {

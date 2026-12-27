@@ -627,8 +627,9 @@ static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orb
     /** @brief Mesa d31140da radv_cmd_buffer.c writes the GFX9+ UCONFIG
      * restart control and the GFX10.3 per-draw VRS rate. GE_PC_ALLOC only
      * sizes parameter cache oversubscription (radv_shader_graphics.c). */
-    if (rl_orbis_pm4_reg(p, 0xC24B))
-        rl_orbis_pm4_fail(p, k, "unsupported GE_MULTI_PRIM_IB_RESET_EN");
+    uint32_t ge = rl_orbis_pm4_reg(p, 0xC24B);
+    if (ge && d->opcode == RL_PM4_DRAW_INDEX_AUTO)
+        rl_orbis_pm4_fail(p, k, "unsupported GE_MULTI_PRIM_IB_RESET_EN on AUTO");
     if (rl_orbis_pm4_reg(p, 0xC263))
         rl_orbis_pm4_fail(p, k, "unsupported GE_VRS_RATE");
     if (rl_orbis_pm4_reg(p, 0xC260) & ~0x7FFu)
@@ -665,7 +666,29 @@ static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orb
         rl_orbis_pm4_fail(p, k, "%s index address overflow", name);
     uint32_t restart = rl_orbis_pm4_reg(p, 0xA2A5);
     if (restart)
-        rl_orbis_pm4_fail(p, k, "unsupported VGT_MULTI_PRIM_IB_RESET_EN");
+        rl_orbis_pm4_fail(p, k, ge ? "both restart controls set" : "unsupported VGT_MULTI_PRIM_IB_RESET_EN");
+    if (ge) {
+        /** @brief Mesa d31140da radv_cmd_buffer.c:7815-7836,8657-8669.
+         * Only the exact Vulkan all-ones marker at the guest index width. */
+        uint32_t marker = type == 2 ? UINT8_MAX : type == 0 ? UINT16_MAX : UINT32_MAX;
+        if (ge & 2)
+            rl_orbis_pm4_fail(p, k, "unsupported GE_MULTI_PRIM_IB_RESET_EN.MATCH_ALL_BITS");
+        if (ge & ~3u)
+            rl_orbis_pm4_fail(p, k, "unsupported GE_MULTI_PRIM_IB_RESET_EN reserved bits");
+        if (primitive != RL_ORBIS_PRIM_TRIANGLE_STRIP)
+            rl_orbis_pm4_fail(p, k, "restart requires triangle strip");
+        if (rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13))
+            rl_orbis_pm4_fail(p, k, "unsupported NGG restart");
+        if (rl_orbis_pm4_reg(p, 0xA102) || rl_orbis_pm4_reg(p, 0xC24A))
+            rl_orbis_pm4_fail(p, k, "unsupported restart base vertex");
+        if (!p->written[RL_PM4_UCONFIG][0xC243 - p->profile->ranges[RL_PM4_UCONFIG].first])
+            rl_orbis_pm4_fail(p, k, "unwritten restart VGT_INDEX_TYPE");
+        if (!p->written[RL_PM4_CONTEXT][0xA103 - p->profile->ranges[RL_PM4_CONTEXT].first])
+            rl_orbis_pm4_fail(p, k, "unwritten VGT_MULTI_PRIM_IB_RESET_INDX");
+        else if (rl_orbis_pm4_reg(p, 0xA103) != marker)
+            rl_orbis_pm4_fail(p, k, "custom VGT_MULTI_PRIM_IB_RESET_INDX");
+        d->restart = !p->error[0];
+    }
     return !p->error[0];
 }
 

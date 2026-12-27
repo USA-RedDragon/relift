@@ -144,6 +144,7 @@ typedef struct rl_orbis_pm4_draw {
     /** @brief GFX10 input assembly at this packet. Zero index stride means auto indices. */
     rl_orbis_primitive primitive;
     uint32_t instances, index_stride;
+    bool restart;
     rl_orbis_raster raster;
     rl_orbis_color color[8];
     rl_orbis_depth depth;
