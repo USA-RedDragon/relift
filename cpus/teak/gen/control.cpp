@@ -96,7 +96,12 @@ int main() {
     unsigned key, word, form, imm, length, pc;
     while (std::scanf("%u%u%u%u%u%u", &key, &word, &form, &imm, &length, &pc) == 6) {
 
-        for (int trial = 0; trial < 8; ++trial) {
+        constexpr int shifts[] = {0, 16, -16, 32, -32, 39, -39, 40, -40, 41, -41, -32768, 32767};
+        int directed = word == 0x4980 || word == 0x4984 || word == 0x9060 || word == 0xd7e7 || word == 0x94d4;
+        if (word == 0xd280) directed = std::size(shifts) * 8;
+        std::mt19937 saved;
+        for (int trial = 0; trial < 8 + directed; ++trial) {
+            if (trial == 8) saved = rng;
             state = {};
             state.Set<Teakra::mod0>(rng());
             state.Set<Teakra::mod1>(rng());
@@ -228,6 +233,30 @@ int main() {
                 for (auto& v : state.b) v &= 0x3ffff;
             }
             if (form == 164 && imm >= 16) state.flm = 1;
+            if (trial >= 8) {
+                rng = saved;
+                state.Set<Teakra::mod0>(0);
+                state.Set<Teakra::mod2>(0xff);
+                state.flm = 0;
+                state.a[0] = word == 0x4980 ? 0x80000000u : 0;
+                state.a[1] = word == 0x4984 ? 0x80000000u : 0;
+                state.b[0] = word == 0x9060 ? ~uint64_t(0) : 0;
+                state.b[1] = 0;
+                state.r[7] = 1;
+                if (word == 0x94d4) {
+                    state.Set<Teakra::mod2>(0);
+                    state.r[4] = 1;
+                    state.fn = state.fr = 0;
+                }
+                if (word == 0xd280) {
+                    int i = trial - 8;
+                    state.sv = uint16_t(shifts[i / 8]);
+                    state.b[0] = (i & 1) ? ~uint64_t(0) : 1;
+                    state.Set<Teakra::mod0>((i & 2) | ((i & 4) << 5));
+                    state.fz = state.fm = state.fn = state.fc0 = state.fv = state.fe = 0;
+                    state.fvl = state.fr = state.iu[0] = state.iu[1] = 0;
+                }
+            }
             std::printf("%u", key);
             dump();
             events.clear();

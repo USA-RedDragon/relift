@@ -9,28 +9,32 @@ function finishAcc(d, x) = {
     FLAGS = f;
     WriteAcc(d, v)
 }
-val exchange : (bits(2), bits(2), bits(2), bits(2)) -> unit
-function exchange(a, b, da, db) = {
-    let x = ReadAcc(a);
-    let y = ReadAcc(b);
-    finishAcc(da, x);
-    finishAcc(db, y)
+val exchange : (bits(2), bits(2), bits(2), bits(2), bits(16)) -> bits(16)
+function exchange(a, b, da, db, flags) = {
+    let (x, first) = saturateSum(ReadAcc(a), flags, M0);
+    let (y, last) = saturateSum(ReadAcc(b), first, M0);
+    WriteAcc(da, x);
+    WriteAcc(db, y);
+    last
 }
-function Swap(op) = match op {
-    0x0 => exchange(0b10, 0b00, 0b00, 0b10),
-    0x1 => exchange(0b10, 0b01, 0b01, 0b10),
-    0x2 => exchange(0b11, 0b00, 0b00, 0b11),
-    0x3 => exchange(0b11, 0b01, 0b01, 0b11),
-    0x4 => { exchange(0b01, 0b11, 0b11, 0b01); exchange(0b10, 0b00, 0b00, 0b10) },
-    0x5 => { exchange(0b00, 0b11, 0b11, 0b00); exchange(0b10, 0b01, 0b01, 0b10) },
-    0x6 => exchange(0b10, 0b00, 0b00, 0b11),
-    0x7 => exchange(0b10, 0b01, 0b01, 0b11),
-    0x8 => exchange(0b11, 0b00, 0b00, 0b10),
-    0x9 => exchange(0b11, 0b01, 0b01, 0b10),
-    0xa => exchange(0b10, 0b00, 0b01, 0b10),
-    0xb => exchange(0b11, 0b00, 0b01, 0b11),
-    0xc => exchange(0b10, 0b01, 0b00, 0b10),
-    _ => exchange(0b11, 0b01, 0b00, 0b11)
+function Swap(op) = {
+    let flags = match op {
+        0x0 => exchange(0b10, 0b00, 0b00, 0b10, FLAGS),
+        0x1 => exchange(0b10, 0b01, 0b01, 0b10, FLAGS),
+        0x2 => exchange(0b11, 0b00, 0b00, 0b11, FLAGS),
+        0x3 => exchange(0b11, 0b01, 0b01, 0b11, FLAGS),
+        0x4 => { let f = exchange(0b01, 0b11, 0b11, 0b01, FLAGS); exchange(0b10, 0b00, 0b00, 0b10, f) },
+        0x5 => { let f = exchange(0b00, 0b11, 0b11, 0b00, FLAGS); exchange(0b10, 0b01, 0b01, 0b10, f) },
+        0x6 => exchange(0b10, 0b00, 0b00, 0b11, FLAGS),
+        0x7 => exchange(0b10, 0b01, 0b01, 0b11, FLAGS),
+        0x8 => exchange(0b11, 0b00, 0b00, 0b10, FLAGS),
+        0x9 => exchange(0b11, 0b01, 0b01, 0b10, FLAGS),
+        0xa => exchange(0b10, 0b00, 0b01, 0b10, FLAGS),
+        0xb => exchange(0b11, 0b00, 0b01, 0b11, FLAGS),
+        0xc => exchange(0b10, 0b01, 0b00, 0b10, FLAGS),
+        _ => exchange(0b11, 0b01, 0b00, 0b11, FLAGS)
+    };
+    FLAGS = flags
 }
 function ClearPair(a, b, rnd) = {
     let d = match a {

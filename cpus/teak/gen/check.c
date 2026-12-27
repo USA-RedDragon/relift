@@ -60,6 +60,6 @@ int main(void) {
         if (accesses) return 6;
         ++rows;
     }
-    printf("%u random states compared\n", rows);
-    return rows != 145872;
+    printf("%u states compared\n", rows);
+    return rows != 145981;
 }
