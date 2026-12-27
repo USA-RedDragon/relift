@@ -2522,7 +2522,7 @@ TEST(orbis_gfx10_submit_graphics)
     uint8_t *draw = g_data + (WORDS - DATA) + 4 * prefix + sizeof launch;
     draw[4] = 6;
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "NGG single triangle"));
-    stages[0].requirements = 2;
+    stages[0].requirements = 1u << 31;
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "NGG requirements"));
     stages[0].requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH;
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GE_CNTL"));
@@ -2549,6 +2549,43 @@ TEST(orbis_gfx10_submit_graphics)
     draw[32] = 32;
     draw[20] = 31;
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GE_MAX_OUTPUT_PER_SUBGROUP"));
+#include "flat_spv.inc"
+    rl_orbis_graphics flat[] = { stages[0], stages[1] };
+    flat[0].spv = FlatVertex;
+    flat[0].spv_bytes = sizeof FlatVertex;
+    flat[0].requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_FLAT_PARAM0 | RL_ORBIS_GS_PARAM0_ZW;
+    flat[1].spv = FlatPixel;
+    flat[1].spv_bytes = sizeof FlatPixel;
+    flat[1].ps_input_addr = 2;
+    flat[1].requirements = RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PARAM0_ZW;
+    p.graphics = flat;
+    uint32_t params[] = {
+        0xC0016900, 0x207, 0, 0xC0016900, 0x1C3, 4, 0xC0016900, 0x1B1, 0,
+        0xC0016900, 0x191, 1u << 10, 0xC0016900, 0x1B6, 0x8001, 0xC0026900, 0x1B3, 2, 2,
+    };
+    uint32_t flat_count = extended + 9 + sizeof params / 4;
+    memcpy(g_data + (DCB - DATA) + 8, &flat_count, 4);
+    memcpy(draw, group, 36);
+    memcpy(draw + 36, params, sizeof params);
+    memcpy(draw + 36 + sizeof params, commands + prefix, 44);
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    flat[1].requirements |= RL_ORBIS_PS_NO_LIVE_INPUTS;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM0 requirements"));
+    flat[1].requirements &= ~RL_ORBIS_PS_NO_LIVE_INPUTS;
+    draw[36 + 45] = 0;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_PS_INPUT_CNTL_0"));
+    draw[36 + 45] = 4;
+    draw[36 + 44] = 1;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_PS_INPUT_CNTL_0"));
+    draw[36 + 44] = 0;
+    draw[36 + 56] = 2;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_PS_IN_CONTROL"));
+    draw[36 + 56] = 1;
+    flat[0].requirements &= ~RL_ORBIS_GS_PARAM0_ZW;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM0_ZW"));
+    flat[1].requirements = RL_ORBIS_PS_NO_LIVE_INPUTS;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM0"));
+    p.graphics = stages;
     stages[0].requirements = 0;
     memcpy(draw, commands + prefix, 44);
     uint32_t qualified = extended + 3;
@@ -2776,7 +2813,7 @@ TEST(orbis_gfx10_submit_graphics)
     filtered[13] |= 27 << 20;
     memcpy(image + (tail - g_data), filtered, sizeof filtered);
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "3D texture SW_MODE"));
-    stages[1].requirements |= 1u << 7;
+    stages[1].requirements |= 1u << 31;
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unknown pixel requirement"));
     stages[1].spv = Point;
     stages[1].spv_bytes = sizeof Point;

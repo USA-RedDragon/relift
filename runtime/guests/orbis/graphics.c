@@ -29,9 +29,9 @@ static void issue(rl_orbis_graphics_pair *pair, const char *field)
     snprintf(pair->error + used, sizeof pair->error - used, "%s%s", used ? "; " : "", field);
 }
 
-/** @brief GFX10 passthrough with POS0, layer in POS1.z and no parameters.
+/** @brief GFX10 passthrough with POS0 and either POS1.z or a flat PARAM0.
  * Mesa d31140da radv_shader_graphics.c and ac_nir_prerast_utils.c. */
-static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pair *pair)
+static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pair *pair, bool flat)
 {
     if (rl_orbis_pm4_reg(p, 0xC25A))
         issue(pair, "VGT_INSTANCE_BASE_ID");
@@ -65,15 +65,15 @@ static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pa
         "USE_VTX_KILL_FLAG", "VS_OUT_MISC_VEC_ENA", "VS_OUT_CCDIST0_VEC_ENA", "VS_OUT_CCDIST1_VEC_ENA",
         "VS_OUT_MISC_SIDE_BUS_ENA", "USE_VTX_GS_CUT_FLAG", "USE_VTX_SHD_OBJPRIM_ID", "USE_VTX_LINE_WIDTH",
     };
-    uint32_t delta = out ^ ((1u << 18) | (1u << 21) | (1u << 24));
+    uint32_t delta = flat ? out : out ^ ((1u << 18) | (1u << 21) | (1u << 24));
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++)
         if (delta & (1u << (16 + i)))
             issue(pair, fields[i]);
     if (delta >> 28)
         issue(pair, "PA_CL_VS_OUT_CNTL reserved bits");
-    if (rl_orbis_pm4_reg(p, 0xA1B1) != 0x80)
+    if (rl_orbis_pm4_reg(p, 0xA1B1) != (flat ? 0 : 0x80))
         issue(pair, "SPI_VS_OUT_CONFIG");
-    if (rl_orbis_pm4_reg(p, 0xA1C3) != 0x44)
+    if (rl_orbis_pm4_reg(p, 0xA1C3) != (flat ? 4 : 0x44))
         issue(pair, "SPI_SHADER_POS_FORMAT");
     if (rl_orbis_pm4_reg(p, 0xA1C2) != 1)
         issue(pair, "SPI_SHADER_IDX_FORMAT");
@@ -119,8 +119,6 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
         issue(pair, "VGT_STRMOUT_CONFIG");
     if (!ps && (stages & ~0xE78000u) != (ngg ? 0x02002010u : 0))
         issue(pair, "VGT_SHADER_STAGES_EN");
-    if (ngg)
-        ngg_outputs(p, r2, pair);
     const rl_orbis_graphics *found = NULL;
     unsigned different = 0;
     for (size_t i = 0; program->graphics && i < program->graphics_count; i++) {
@@ -141,6 +139,8 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             issue(pair, "ambiguous AOT shader");
         found = v;
     }
+    if (ngg)
+        ngg_outputs(p, r2, pair, found && (found->requirements & RL_ORBIS_GS_FLAT_PARAM0));
     if (found && !pair->error[start]) {
         if (ps)
             pair->pixel = found;
@@ -167,7 +167,28 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
     unsigned stage = rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13) ? 2 : 3;
     bool pixel = select_stage(program, p, pair, 1);
     bool vertex = select_stage(program, p, pair, stage);
-    if (!pixel || !vertex) {
+    if (pixel && vertex) {
+        /** @brief Mesa gfx103.json and radv_shader_graphics.c: flat offset
+         * zero, one interpolator, perspective center enabled only. */
+        uint32_t gs = pair->vertex->requirements, ps = pair->pixel->requirements;
+        bool flat = stage == 2 && (gs & RL_ORBIS_GS_FLAT_PARAM0);
+        if (flat != !!(ps & RL_ORBIS_PS_FLAT_PARAM0) ||
+            (!flat && ((ps & RL_ORBIS_PS_PARAM0_ZW) || (gs & RL_ORBIS_GS_PARAM0_ZW))))
+            issue(pair, "mismatched PARAM0 stages");
+        if (flat) {
+            if (!(gs & RL_ORBIS_GS_VERTEX_PASSTHROUGH) || (ps & ~(RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PARAM0_ZW)))
+                issue(pair, "PARAM0 requirements");
+            if ((ps & RL_ORBIS_PS_PARAM0_ZW) && !(gs & RL_ORBIS_GS_PARAM0_ZW))
+                issue(pair, "PARAM0_ZW missing");
+            if (rl_orbis_pm4_reg(p, 0xA191) != (1u << 10))
+                issue(pair, "SPI_PS_INPUT_CNTL_0");
+            if ((rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) != 1)
+                issue(pair, "SPI_PS_IN_CONTROL");
+            if (pair->pixel->ps_input_addr != 2)
+                issue(pair, "PARAM0 SPI_PS_INPUT_ADDR");
+        }
+    }
+    if (!pixel || !vertex || pair->error[0]) {
         pair->pixel = pair->vertex = NULL;
         return pair->error;
     }

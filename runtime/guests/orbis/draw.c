@@ -676,13 +676,13 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
         rl_orbis_pm4_fail(p, k, "NGG layer export requires exactly one instance at base zero");
     if (ngg && pair.vertex) {
         uint32_t flags = pair.vertex->requirements;
-        if (flags & ~RL_ORBIS_GS_VERTEX_PASSTHROUGH)
+        if (flags & ~(RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_FLAT_PARAM0 | RL_ORBIS_GS_PARAM0_ZW))
             rl_orbis_pm4_fail(p, k, "unsupported NGG requirements %#x", flags);
         if (!flags && d->count != 3)
             rl_orbis_pm4_fail(p, k, "NGG single triangle requires three vertices");
         if (d->opcode != RL_PM4_DRAW_INDEX_AUTO || !d->count || d->count % 3 || d->primitive != RL_ORBIS_PRIM_TRIANGLES)
             rl_orbis_pm4_fail(p, k, "NGG requires a non-indexed triangle list");
-        if (d->count > 3) {
+        if (d->count > 3 || (flags & RL_ORBIS_GS_FLAT_PARAM0)) {
             /** @brief Mesa ac_shader_util.c and radv_shader_graphics.c: GFX10.3
              * needs at least 29 ES slots. Bound both launches to one wave;
              * each complete non-indexed triangle supplies ES and GS lanes. */
@@ -699,6 +699,7 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     if (ngg && rl_orbis_pm4_reg(p, 0xA2A5))
         rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
     uint32_t req = pair.pixel ? pair.pixel->requirements : 0;
+    bool flat = (req & RL_ORBIS_PS_FLAT_PARAM0) != 0;
     bool ar = req == (RL_ORBIS_PS_NO_LIVE_INPUTS | RL_ORBIS_PS_AR_TO_RG);
     if (ar) {
         if (pair.pixel->color_format != 3)
@@ -707,7 +708,7 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     }
     uint32_t point = RL_ORBIS_PS_POSITION_XY | RL_ORBIS_PS_TEXTURE;
     uint32_t unknown = req & ~(point | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_3D | RL_ORBIS_PS_NO_LIVE_INPUTS);
-    if (unknown)
+    if (unknown & ~(RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PARAM0_ZW))
         rl_orbis_pm4_fail(p, k, "unknown pixel requirement bits %#x", unknown);
     bool volume = req == (point | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_3D);
     if ((req & RL_ORBIS_PS_3D) && !volume)
@@ -716,7 +717,8 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     bool sampled = req == point || combined;
     if (sampled && (pair.pixel->user_sgprs < 12 || pair.pixel->ps_input_addr != 0x302 || pair.pixel->color_format != 4))
         rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
-    if (pair.pixel && !sampled && ((req & ~RL_ORBIS_PS_NO_LIVE_INPUTS) || (pair.pixel->ps_input_addr && req != RL_ORBIS_PS_NO_LIVE_INPUTS)))
+    if (pair.pixel && !sampled && !flat &&
+        ((req & ~RL_ORBIS_PS_NO_LIVE_INPUTS) || (pair.pixel->ps_input_addr && req != RL_ORBIS_PS_NO_LIVE_INPUTS)))
         rl_orbis_pm4_fail(p, k, "unsupported live pixel inputs or resources: SPI_PS_INPUT_ADDR %#x, requirements %#x",
                                  pair.pixel->ps_input_addr, pair.pixel->requirements);
     unsigned format = rl_orbis_pm4_reg(p, 0xA1C5);
