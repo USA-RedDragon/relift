@@ -89,6 +89,14 @@ static const rl_setting_def g_defs[] = {
         .audience = RL_AUDIENCE_DEBUG,
     },
     {
+        .key = "dsi.camera_image",
+        .type = RL_SETTING_STRING,
+        .label = "DSi camera image",
+        .description = "An 8-bit P6 PPM image up to 640x480, only from RELIFT_DSI_CAMERA_IMAGE. Empty: grey bars. No host camera.",
+        .env = "RELIFT_DSI_CAMERA_IMAGE",
+        .audience = RL_AUDIENCE_DEBUG,
+    },
+    {
         .key = "video.nds_layout",
         .apply = RL_APPLY_LIVE,
         .type = RL_SETTING_ENUM,

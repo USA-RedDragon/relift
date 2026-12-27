@@ -567,13 +567,20 @@ typedef struct nds_sensor {
     uint8_t mcu[0x8000], phase;
 } nds_sensor;
 
+enum { NDS_CAMERA_WIDTH = 640, NDS_CAMERA_HEIGHT = 480 };
+
 typedef struct nds_camera {
     nds_sensor sensor[2];
     uint8_t device;
     uint16_t module, ctrl;
     uint32_t start, end, first, last, width, line, rows, words, pos;
+    unsigned height, top, batch_y;
     bool mirror;
     rl_event event;
+    struct {
+        unsigned width, height;
+        uint8_t rgb[NDS_CAMERA_WIDTH * NDS_CAMERA_HEIGHT * 3];
+    } image;
 } nds_camera;
 
 void nds_dsp_reset(rl_nds *m);

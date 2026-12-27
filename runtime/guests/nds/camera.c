@@ -1,10 +1,20 @@
 /** @file camera.c
  * @brief DSi dual MT9V113 sensors and camera port. GBATEK: DSi I2C Devices, Aptina Camera Initialization,
- * SYSCTL, XDMA, MODE and Camera Interface. The source is two vertical grey bars, never a host camera.
+ * SYSCTL, XDMA, MODE and Camera Interface. The source is two vertical grey bars unless supplied an image, never a host camera.
  */
 #include "nds_int.h"
 
+#include "core.h"
+
+#include <ctype.h>
+#include <fcntl.h>
+#include <stddef.h>
+#include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 enum { FRAME = RL_NDS_TICK_HZ / 30, ENABLE = 0x8000, CTRL_ERROR = 16, EXT_CAMERA = 1u << 17 };
 
@@ -26,7 +36,7 @@ void nds_camera_reset(rl_nds *m)
     nds_camera *c = &m->dd.camera;
     if (m->sched && c->event.fire)
         rl_sched_cancel(m->sched, &c->event);
-    memset(c, 0, sizeof *c);
+    memset(c, 0, offsetof(nds_camera, image));
     c->event = (rl_event){.fire = scan, .opaque = m};
     for (unsigned i = 0; i < 2; i++) {
         nds_sensor *s = &c->sensor[i];
@@ -126,6 +136,78 @@ uint8_t nds_camera_byte(rl_nds *m, bool read, uint8_t data)
     return data;
 }
 
+static FILE *open_image(const char *path)
+{
+    struct stat st;
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > NDS_CAMERA_WIDTH * NDS_CAMERA_HEIGHT * 3 + 4096)
+        return NULL;
+#ifdef _WIN32
+    return fopen(path, "rb");
+#else
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0)
+        return NULL;
+    FILE *file = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) ? fdopen(fd, "rb") : NULL;
+    if (!file)
+        close(fd);
+    return file;
+#endif
+}
+
+static int header_byte(FILE *file, unsigned *left)
+{
+    if (!*left)
+        return EOF;
+    --*left;
+    return fgetc(file);
+}
+
+static unsigned image_number(FILE *file, unsigned *left, unsigned max)
+{
+    int ch;
+    do {
+        ch = header_byte(file, left);
+        if (ch == '#')
+            do {
+                ch = header_byte(file, left);
+            } while (ch != '\n' && ch != EOF);
+    } while (isspace(ch));
+    unsigned n = 0;
+    while (ch >= '0' && ch <= '9') {
+        n = n * 10 + (unsigned)(ch - '0');
+        if (n > max)
+            return 0;
+        ch = header_byte(file, left);
+    }
+    return isspace(ch) ? n : 0;
+}
+
+void rl_nds_dsi_camera_image(rl_nds *m, const char *path)
+{
+    nds_camera *c = &m->dd.camera;
+    c->image.width = c->image.height = 0;
+    if (!path || !*path)
+        return;
+    FILE *file = open_image(path);
+    if (!file) {
+        rl_log(RL_LOG_WARN, "nds", "DSi camera image: could not open a readable, bounded file; using grey bars");
+        return;
+    }
+    if (fgetc(file) == 'P' && fgetc(file) == '6' && isspace(fgetc(file))) {
+        unsigned left = 4093;
+        unsigned w = image_number(file, &left, NDS_CAMERA_WIDTH);
+        unsigned h = image_number(file, &left, NDS_CAMERA_HEIGHT);
+        unsigned max = image_number(file, &left, 255);
+        if (w && h && max == 255 && fread(c->image.rgb, 3 * w, h, file) == h && fgetc(file) == EOF && !ferror(file)) {
+            c->image.width = w;
+            c->image.height = h;
+        }
+    }
+    fclose(file);
+    if (!c->image.width)
+        rl_log(RL_LOG_WARN, "nds", "DSi camera image: malformed P6 PPM (expected 8-bit RGB, up to 640x480); using grey bars");
+}
+
 static bool begin_frame(nds_camera *c)
 {
     for (unsigned i = 0; i < 2; i++) {
@@ -135,21 +217,24 @@ static bool begin_frame(nds_camera *c)
         bool capture = s->mcu[0x2104] == 7;
         unsigned width = get(s, capture ? 0x2707 : 0x2703) & ~1u;
         unsigned height = get(s, capture ? 0x2709 : 0x2705);
-        if (!width || width > 640 || !height || height > 480)
+        if (!width || width > NDS_CAMERA_WIDTH || !height || height > NDS_CAMERA_HEIGHT)
             return false;
-        c->width = width;
-        c->mirror = get(s, capture ? 0x272D : 0x2717) & 1;
-        c->first = 0;
-        c->last = width - 2;
-        c->rows = height;
+        unsigned first = 0, last = width - 2, top = 0, bottom = height - 1;
         if (c->ctrl & 0x4000) {
-            c->first = c->start & 0x3FE;
-            c->last = c->end & 0x3FE;
-            unsigned y = c->start >> 16, bottom = c->end >> 16;
-            if (c->last < c->first || c->last >= width || bottom < y || bottom >= height)
+            first = c->start & 0x3FE;
+            last = c->end & 0x3FE;
+            top = c->start >> 16;
+            bottom = c->end >> 16;
+            if (last < first || last >= width || bottom < top || bottom >= height)
                 return false;
-            c->rows = bottom + 1 - y;
         }
+        c->width = width;
+        c->height = height;
+        c->top = top;
+        c->mirror = get(s, capture ? 0x272D : 0x2717) & 1;
+        c->first = first;
+        c->last = last;
+        c->rows = bottom + 1 - top;
         return true;
     }
     return false;
@@ -177,6 +262,7 @@ static void scan(rl_sched *sched, rl_event *event, uint64_t when)
             lines = c->rows - c->line;
         c->words = lines * ((c->last - c->first) / 2 + 1);
         c->pos = 0;
+        c->batch_y = c->top + c->line;
         unsigned before = FRAME * c->line / c->rows;
         c->line += lines;
         delay = FRAME * c->line / c->rows - before;
@@ -185,6 +271,40 @@ static void scan(rl_sched *sched, rl_event *event, uint64_t when)
         nds_ndma_start(m, RL_NDS_ARM9, 0xB, when);
     }
     rl_sched_post(sched, event, when + delay);
+}
+
+static unsigned rgb_lane(int value)
+{
+    return value < 0 ? 0 : value >= 255000 ? 31 : (unsigned)value / 8000;
+}
+
+static unsigned rgb555(unsigned y, unsigned cb, unsigned cr)
+{
+    int luma = (int)y * 1000, u = (int)cb - 128, v = (int)cr - 128;
+    return 0x8000 | rgb_lane(luma + 1402 * v) | rgb_lane(luma - 344 * u - 714 * v) << 5 |
+           rgb_lane(luma + 1772 * u) << 10;
+}
+
+static uint32_t image_word(const nds_camera *c, unsigned x, unsigned y)
+{
+    unsigned luma[2], cb = 0, cr = 0;
+    unsigned row = y * c->image.height / c->height;
+    for (unsigned i = 0; i < 2; i++) {
+        unsigned col = (c->mirror ? c->width - 1 - (x + i) : x + i) * c->image.width / c->width;
+        const uint8_t *p = c->image.rgb + (row * c->image.width + col) * 3;
+        luma[i] = (77u * p[0] + 150u * p[1] + 29u * p[2] + 128u) / 256;
+        cb += 32768 + 128u * p[2] - 43u * p[0] - 85u * p[1];
+        cr += 32768 + 128u * p[0] - 107u * p[1] - 21u * p[2];
+    }
+    cb = (cb + 256) / 512;
+    cr = (cr + 256) / 512;
+    if (cb > 255)
+        cb = 255;
+    if (cr > 255)
+        cr = 255;
+    if (c->ctrl & 0x2000)
+        return rgb555(luma[0], cb, cr) | rgb555(luma[1], cb, cr) << 16;
+    return luma[0] | cb << 8 | luma[1] << 16 | cr << 24;
 }
 
 /**
@@ -207,13 +327,17 @@ uint32_t nds_camera_read(rl_nds *m, uint32_t off, bool peek)
             c->ctrl |= CTRL_ERROR;
         return 0;
     }
-    unsigned x = c->first + 2 * (c->pos % ((c->last - c->first) / 2 + 1));
+    unsigned row_words = (c->last - c->first) / 2 + 1;
+    unsigned x = c->first + 2 * (c->pos % row_words);
+    unsigned y = c->batch_y + c->pos / row_words;
     if (!peek)
         c->pos++;
+    if (c->image.width)
+        return image_word(c, x, y);
     uint32_t out = 0;
     for (unsigned i = 0; i < 2; i++) {
-        unsigned y = ((x + i >= c->width / 2) != c->mirror) ? 192 : 64;
-        unsigned pixel = (c->ctrl & 0x2000) ? 0x8000 | (y >> 3) * 0x421 : 0x8000 | y;
+        unsigned grey = ((x + i >= c->width / 2) != c->mirror) ? 192 : 64;
+        unsigned pixel = (c->ctrl & 0x2000) ? 0x8000 | (grey >> 3) * 0x421 : 0x8000 | grey;
         out |= pixel << (16 * i);
     }
     return out;

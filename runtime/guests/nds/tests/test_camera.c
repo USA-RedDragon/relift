@@ -3,6 +3,12 @@
  */
 #include "ndst.h"
 
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
 #define CAM 0x04004200u
 #define CTRL (CAM + 2)
 #define DATA (CAM + 4)
@@ -127,4 +133,45 @@ TEST(camera_ndma_reads_two_trimmed_rows_in_one_request)
     CHECK_EQ(r9(t, 0x02000000, 4), 0x80C080C0u);
     CHECK_EQ(r9(t, 0x02000004, 4), 0x80C080C0u);
     CHECK_EQ(r9(t, DMA(6), 4) >> 31, 0);
+}
+
+TEST(camera_explicit_image_reaches_trimmed_mirrored_cam_dat)
+{
+    static const unsigned char ppm[] = "P6\n4 2\n255\n"
+                                      "\x20\x20\x20\x30\x30\x30\x40\x40\x40\x50\x50\x50"
+                                      "\xff\x00\x00\xff\x00\x00\x00\x00\xff\x00\x00\xff";
+    char path[1024];
+    int fd = t_mkstemp(path, sizeof path, "nds_camera_XXXXXX");
+    CHECK(fd >= 0);
+    CHECK_EQ(close(fd), 0);
+    FILE *file = fopen(path, "wb");
+    CHECK(file);
+    CHECK_EQ(fwrite(ppm, 1, sizeof ppm - 1, file), sizeof ppm - 1);
+    CHECK_EQ(fclose(file), 0);
+
+    ndst *t = cameras();
+    rl_nds_dsi_camera_image(t->m, path);
+    sensor_write(t, 0x78, 0x18, 0x28);
+    sensor_write(t, 0x78, 0x1A, 0x250);
+    sensor_write(t, 0x78, 0x98C, 0x2703);
+    sensor_write(t, 0x78, 0x990, 4);
+    sensor_write(t, 0x78, 0x992, 2);
+    sensor_write(t, 0x78, 0x98C, 0x2717);
+    sensor_write(t, 0x78, 0x990, 0x25);
+    w9(t, SOFS, 4, 0x10000);
+    w9(t, EOFS, 4, 0x10002);
+    w9(t, CTRL, 2, 0xC000);
+    wait_cam(t, RL_NDS_TICK_HZ / 30 + 1000);
+    uint32_t blue_yuv = r9(t, DATA, 4);
+    uint32_t red_yuv = r9(t, DATA, 4);
+    w9(t, CTRL, 2, 0);
+    w9(t, CTRL, 2, 0xE000);
+    wait_cam(t, RL_NDS_TICK_HZ / 30 + 1000);
+    uint32_t blue_rgb = r9(t, DATA, 4);
+    uint32_t red_rgb = r9(t, DATA, 4);
+    CHECK_EQ(remove(path), 0);
+    CHECK_EQ(blue_yuv, 0x6B1DFF1Du);
+    CHECK_EQ(red_yuv, 0xFF4D554Du);
+    CHECK_EQ(blue_rgb, 0xFC00FC00u);
+    CHECK_EQ(red_rgb, 0x801F801Fu);
 }

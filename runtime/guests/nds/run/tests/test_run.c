@@ -1109,6 +1109,71 @@ static int init_dsi(rl_nds_run *r, uint8_t unit, uint32_t ext7, const char *cons
     return rl_nds_run_init(r, &g_prog);
 }
 
+#ifndef _WIN32
+static int camera_runner_ready(rl_nds *m)
+{
+    _exit(rl_nds_is_dsi(m) ? 0 : 5);
+}
+
+static void camera_runner_warning(const char *path, bool from_env, const char *warning)
+{
+    char log_path[1024];
+    int fd = t_mkstemp(log_path, sizeof log_path, "nds_camera_log_XXXXXX");
+    CHECK(fd >= 0);
+    FILE *log = fdopen(fd, "w+");
+    CHECK(log);
+    CHECK_EQ(remove(log_path), 0);
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (!pid) {
+        CHECK_EQ(dup2(fileno(log), STDERR_FILENO), STDERR_FILENO);
+        const char *defaults[] = {"dsi.camera_image", path};
+        rl_settings_game_defaults(defaults, 1);
+        if (from_env)
+            CHECK_EQ(setenv("RELIFT_DSI_CAMERA_IMAGE", path, 1), 0);
+        else
+            CHECK_EQ(unsetenv("RELIFT_DSI_CAMERA_IMAGE"), 0);
+        make_dsi_rom(2, 7);
+        make_program();
+        g_prog.rom = g_dsi_rom;
+        g_prog.rom_len = sizeof g_dsi_rom;
+        char *argv[] = {"nds", "--headless", "--no-save"};
+        int rc = rl_nds_main_with_slot1(&g_prog, 3, argv, camera_runner_ready);
+        _exit(rc ? rc : 6);
+    }
+    int status;
+    CHECK_EQ(waitpid(pid, &status, 0), pid);
+    T_CHECK_CHILD(status, "DSi camera runner");
+    CHECK_EQ(fseek(log, 0, SEEK_SET), 0);
+    char output[8192];
+    size_t n = fread(output, 1, sizeof output - 1, log);
+    CHECK(feof(log));
+    CHECK_EQ(fclose(log), 0);
+    output[n] = 0;
+    const char *message = strstr(output, "DSi camera image");
+    if (warning) {
+        CHECK(message != NULL);
+        CHECK(strstr(message, warning) != NULL);
+        CHECK(strstr(message + 1, "DSi camera image") == NULL);
+        CHECK(strstr(message, "using grey bars") != NULL);
+    } else {
+        CHECK(message == NULL);
+    }
+}
+
+TEST(nds_camera_image_requires_environment_opt_in)
+{
+    char path[1024];
+    int fd = t_mkstemp(path, sizeof path, "nds_camera_runner_XXXXXX");
+    CHECK(fd >= 0);
+    CHECK_EQ(close(fd), 0);
+    camera_runner_warning(path, false, NULL);
+    camera_runner_warning(path, true, "malformed");
+    CHECK_EQ(remove(path), 0);
+    camera_runner_warning(path, true, "could not open");
+}
+#endif
+
 static const rl_audio_backend mic_backend;
 static rl_audio_input mic_input = {.b = &mic_backend};
 static int mic_events;

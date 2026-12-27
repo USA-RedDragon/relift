@@ -680,6 +680,8 @@ int rl_nds_main_with_slot1(const rl_nds_program *p, int argc, char **argv, int (
         free_options();
         return 1;
     }
+    if (rl_nds_is_dsi(H.run.m) && rl_setting_source_of("dsi.camera_image") == RL_SOURCE_ENV)
+        rl_nds_dsi_camera_image(H.run.m, rl_setting_str("dsi.camera_image"));
     if (init && init(H.run.m) != 0) {
         fprintf(stderr, "relift-nds: Slot-1 initialization failed\n");
         rl_nds_run_free(&H.run);

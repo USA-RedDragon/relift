@@ -858,7 +858,9 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &["Compact", "As on the console"],
             &[],
         ),
-        "clock.fixed_step" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        "dsi.camera_image" | "clock.fixed_step" => {
+            ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[])
+        }
         "net.mode" => ui(
             Audience::Player,
             "Network",
@@ -2483,6 +2485,15 @@ pub fn nds_settings() -> Vec<Setting> {
             default: Value::String(String::new()),
             kind: SettingKind::String,
             ui: runtime_ui("save.type"),
+        },
+        Setting {
+            key: "dsi.camera_image".into(),
+            label: "DSi camera image".into(),
+            description: "An 8-bit P6 PPM image up to 640x480, only from RELIFT_DSI_CAMERA_IMAGE. Empty: grey bars. No host camera.".into(),
+            apply: Apply::Start,
+            default: Value::String(String::new()),
+            kind: SettingKind::String,
+            ui: runtime_ui("dsi.camera_image"),
         },
         s(
             "video.nds_layout",
@@ -4130,6 +4141,7 @@ shown_when = "layout=Custom"
                 "dsi.nand",
                 "dsi.microphone",
                 "save.type",
+                "dsi.camera_image",
                 "video.nds_layout",
                 "video.nds_displays",
                 "video.nds_integer_scale",
@@ -4168,6 +4180,20 @@ shown_when = "layout=Custom"
             parse_defaults("[defaults]\nsave.type = 'eeprom512'", &nds.runtime).unwrap(),
             [("save.type".into(), "eeprom512".into())]
         );
+    }
+
+    #[test]
+    fn dsi_camera_image_is_a_startup_debug_path() {
+        let nds = nds_section(Vec::new());
+        let camera = nds
+            .runtime
+            .iter()
+            .find(|setting| setting.key == "dsi.camera_image")
+            .unwrap();
+        assert_eq!(camera.apply, Apply::Start);
+        assert_eq!(camera.kind, SettingKind::String);
+        assert_eq!(camera.default, Value::String(String::new()));
+        assert_eq!(camera.ui.audience, Audience::Debug);
     }
 
     const GOOD: &str = r#"
