@@ -76,6 +76,7 @@ syscalls-mips-n32	n/a	6152 6167 6170 6171 6173 6174 6175 6176 6177 6193 6206 624
 syscalls-mips-n64	n/a	5152 5167 5170 5171 5173 5174 5175 5176 5177 5193 5206 5236 5277	the kernel returns ENOSYS for this number at all times
 isa-mips64r2	partial	bne	the startup fixtures exercise the not-taken path; a transfer or syscall in the delay slot stops by name
 isa-mips64r2	partial	beq bltz bgez bgtz blez	taken and untaken paths with ordinary delay slots are tested in both byte orders; a transfer or syscall in the delay slot stops by name
+isa-mips64r2	partial	j jal jr jalr	direct and indirect calls and returns with ordinary delay slots are tested; alternate JALR link registers, hazard barriers and a transfer or syscall in the delay slot stop by name
 isa-mips64r2	partial	ld lw lh lhu lwu sh sw sd	aligned access is tested in both byte orders; a misaligned address stops instead of delivering a guest signal
 isa-mips64r2	partial	syscall	the startup fixtures exercise write, exit and exit_group; unsupported syscall numbers and a syscall in a delay slot stop by name
 isa-mips64r2	partial	add addi sub dadd daddi dsub	the arithmetic fixtures exercise results without overflow; signed overflow stops instead of delivering a guest signal
