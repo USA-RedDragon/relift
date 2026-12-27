@@ -1128,9 +1128,18 @@ static uint8_t tick_op(const md_vdp *v, unsigned i, bool *refresh)
 static int32_t picture_row(const md_vdp *v)
 {
     uint32_t y = v->st.vcounter;
-    uint32_t h = mode4(v) || v->st.vblank ? active_height(v) : 240u;
-    if (y >= h)
+    unsigned top = (v->pal ? 38u : 11u) - (v->latch.overscan ? 8u : 0u);
+    unsigned bottom = (v->pal ? 256u : 232u) + (v->latch.overscan ? 8u : 0u);
+    if (mode4(v) || v->st.vblank) {
+        if (y >= active_height(v))
+            return -1;
+    } else if (y >= 512u - top && v->st.topline != 511u) {
+        y -= 512u - top;
+    } else if (y >= bottom) {
         return -1;
+    } else {
+        y += v->upper_rows;
+    }
     if (v->latch.interlace && v->io.interlace == 3)
         return (int32_t)(y * 2u + v->st.field);
     return (int32_t)y;
@@ -1145,6 +1154,8 @@ static void line_begin(md_vdp *v)
     v->st.hcounter = 0;
     v->tick = 0;
     sprite_begin(v);
+    if (v->st.vcounter == 0)
+        v->upper_rows = v->rows_drawn <= 38 ? v->rows_drawn : 0;
     v->row = picture_row(v);
     if (v->row >= 0) {
         if (mode4(v)) {
@@ -1170,7 +1181,7 @@ static void line_end(md_vdp *v)
     v->latch.interlace = v->io.interlace & 1u;
     v->latch.overscan = v->io.overscan;
     unsigned height = active_height(v);
-    if (v->rows_drawn > height && v->rows_drawn <= 240u)
+    if (v->rows_drawn > height && v->rows_drawn <= MD_VDP_H / 2u)
         height = v->rows_drawn;
     v->height = height * (v->io.interlace == 3 ? 2u : 1u);
     v->frames++;

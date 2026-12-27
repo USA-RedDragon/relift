@@ -39,9 +39,9 @@
 
 /** @brief Master clocks per line. */
 #define MD_VDP_LINE_MCLK 3420u
-/** @brief The widest and tallest picture (interlace mode 2 doubles 240 lines). */
+/** @brief Interlace mode 2 doubles the PAL picture, including both opened borders. */
 #define MD_VDP_W 320u
-#define MD_VDP_H 480u
+#define MD_VDP_H 588u
 
 /** @brief Called when a frame's picture is complete, at the end of the last line before the vertical blank's jump. */
 typedef void md_vdp_frame_fn(void *user);
@@ -218,7 +218,7 @@ typedef struct md_vdp {
     uint16_t row_width[MD_VDP_H];
     uint32_t height;
     /** @brief Picture rows drawn in the frame in progress, and in the last complete frame. A frame with none (a short frame after a V28/V30 switch) is blank: outside the active rows the VDP outputs only border, blanking and sync (the V28/V30 switch moves only the lines where those start; kabuto's hardware notes, plutiedev.com/mirror/kabuto-hardware-notes, "V28/V30 tricks"). */
-    uint32_t rows_drawn, last_rows_drawn;
+    uint32_t rows_drawn, last_rows_drawn, upper_rows;
 
     md_vdp_frame_fn *on_frame;
     md_vdp_irq_fn *on_irq;

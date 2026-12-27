@@ -934,7 +934,7 @@ TEST(md_vdp_rs_flags_select_independent_line_width_and_clock)
 TEST(md_vdp_v30_then_v28_skips_the_border_and_keeps_hirq_counting)
 {
     picture_setup(true);
-    map_a(0, 29, 1);
+    map_a(0, 28, 1);
     reg(10, 5);
     show();
     while (v.st.vcounter != 220)
@@ -949,9 +949,21 @@ TEST(md_vdp_v30_then_v28_skips_the_border_and_keeps_hirq_counting)
     uint8_t counter = v.irq.h_counter;
     run_to(now + MD_VDP_LINE_MCLK);
     CHECK_EQ(v.irq.h_counter, counter ? counter - 1 : 5);
-    CHECK_EQ(px(0, 232), 1u << 9 | 0x007);
+    CHECK_EQ(px(0, 231), 1u << 9 | 0x007);
     run_frames(1);
-    CHECK(v.height > 232);
+    CHECK_EQ(v.height, 232);
+    map_a(0, 31, 2);
+    while (v.st.vcounter != 220)
+        run_to(now + 16);
+    reg(1, 0x4C);
+    while (v.st.vcounter != 226)
+        run_to(now + 16);
+    reg(1, 0x44);
+    run_frames(1);
+    CHECK_EQ(v.last_rows_drawn, 243);
+    CHECK_EQ(v.height, 243);
+    CHECK_EQ(px(0, 10) & 511u, 0x038);
+    CHECK_EQ(v.row_width[242], 320);
 }
 
 TEST(md_vdp_short_frame_after_a_v30_switch_is_blank)
