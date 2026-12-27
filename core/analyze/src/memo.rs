@@ -68,7 +68,10 @@ impl Saved {
 
 #[derive(Default)]
 struct Shard {
-    items: HashMap<(u64, u32), Saved>,
+    /// Keep the proof seeing only absent callees separate from one
+    /// observing a local proof or recursion marker. Both still need
+    /// their full read set checked on every hit.
+    items: HashMap<(u64, u32, bool), Saved>,
     bytes: usize,
 }
 
@@ -138,10 +141,12 @@ impl Memo {
         parent: &mut Trace,
     ) -> Option<Proof> {
         let shard = self.shard(key.0);
-        let saved = shard.items.get(&key)?;
-        if &*saved.regs != regs || saved.reads.iter().any(|(t, v)| local.get(t) != v.as_ref()) {
-            return None;
-        }
+        let saved = [false, true]
+            .into_iter()
+            .filter_map(|bound| shard.items.get(&(key.0, key.1, bound)))
+            .find(|saved| {
+                &*saved.regs == regs && saved.reads.iter().all(|(t, v)| local.get(t) == v.as_ref())
+            })?;
         parent.include(&saved.reads);
         Some(saved.result.clone())
     }
@@ -160,6 +165,7 @@ impl Memo {
         };
         reads.remove(&key.0);
         parent.include(&reads);
+        let key = (key.0, key.1, reads.values().any(Option::is_some));
         let saved = Saved {
             regs: regs.into(),
             reads,

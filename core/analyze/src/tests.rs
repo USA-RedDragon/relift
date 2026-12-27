@@ -64,7 +64,9 @@ fn nested_proofs_reuse_only_matching_call_contexts() {
     lifter.keeps.insert(BASE + 16, keeps::Proof::default());
     assert!(lifter.code_keeps(BASE, &regs, 2).kept.is_empty());
     lifter.keeps.clear();
+    lifter.cache.clear();
     assert_eq!(lifter.code_keeps(BASE, &regs, 2), first);
+    assert!(lifter.cache.is_empty(), "lost the earlier call context");
 }
 
 #[test]
