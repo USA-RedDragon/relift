@@ -1,6 +1,6 @@
 # title: PlayStation 5 system libraries (SceSysModule list)
 # source: psdevwiki PS5 Libraries (GFDL 1.2), facts only, https://www.psdevwiki.com/ps5/Libraries (wikitext read 2026-12-07; revision id not readable behind the site's bot check)
-# scope: One row per library name in the wiki's SceSysModule table; id is the library name, name repeats it with the wiki's SceSysModule ID as written there (libSceKeyboard is listed twice, with both IDs kept in one row). group libSce: Sony libraries; other: bundled third-party libraries (libcurl, libicu, libpng16...). Entries the wiki writes as a malformed name (libSce| libreSsl, libSce| libreSsl3) are left out. The functions inside each library and AGC (the PS5 graphics API) have no public spec yet and are not listed. No ps5 guest in relift yet: every entry is missing.
+# scope: One row per valid library name in the cited SceSysModule list. Repeated names share a row; the libSce and other groups distinguish Sony libraries from bundled third-party libraries. This is a module inventory, not a function-export inventory. A partly implemented module is not counted as implemented; the table does not infer coverage from the functions known or used by a program.
 id	name	group
 libSceNet	libSceNet (SceSysModule 0x8000001C)	libSce
 libSceIpmi	libSceIpmi (SceSysModule 0x8000001D)	libSce
