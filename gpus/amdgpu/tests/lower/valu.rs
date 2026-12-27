@@ -577,6 +577,73 @@ fn integer_compares() {
     }
 }
 
+#[test]
+fn wide_integer_masks() {
+    let mut w = Wave::new();
+    let exec = 0x7fff_f7ff;
+    w.s[EXEC_LO as usize] = exec;
+    w.s[VCC_LO as usize] = 0xaa;
+    for l in 0..32 {
+        w.v[2][l] = I[l];
+        w.v[3][l] = I[(l + 2) % 32];
+        w.v[7][l] = I[(l + 9) % 32];
+        w.v[8][l] = I[(l + 7) % 32];
+    }
+    w.v[7][3] = w.v[2][3];
+    w.v[8][3] = w.v[3][3];
+    for base in [160, 176, 224, 240] {
+        for n in 0..8 {
+            let mut want = 0;
+            for l in 0..32 {
+                let value = |r: usize| u64::from(w.v[r][l]) | (u64::from(w.v[r + 1][l]) << 32);
+                let a = value(2);
+                let b = value(7);
+                let lt = if base < 200 {
+                    (a as i64) < (b as i64)
+                } else {
+                    a < b
+                };
+                let eq = a == b;
+                if [false, lt, eq, lt || eq, !lt && !eq, !eq, !lt, true][n] {
+                    want |= 1u32 << l;
+                }
+            }
+            let out = run(&prog(&[vopc(base + n as u32, v(2), 7)]), &w);
+            let cmpx = base & 16 != 0;
+            assert_eq!(
+                out.s[EXEC_LO as usize],
+                if cmpx { want & exec } else { exec }
+            );
+            assert_eq!(
+                out.s[VCC_LO as usize],
+                if cmpx { 0xaa } else { want & exec }
+            );
+        }
+    }
+    w.s[4] = 1;
+    w.s[5] = 2;
+    w.splat(7, 1);
+    w.splat(8, 2);
+    let out = run(&prog(&[vop3(226, 6, [4, v(7), 0])]), &w);
+    assert_eq!(out.s[6], exec);
+    assert!(lower_with(&prog(&[vopc(226, v(255), 7)]), &options()).is_err());
+}
+#[test]
+fn wide_reverse_shift() {
+    let mut w = Wave::new();
+    w.splat(2, 0x12345678);
+    w.splat(3, 0xabcdef00);
+    for l in 0..32 {
+        w.v[4][l] = [0, 1, 31, 32, 33, 63, 64, 127][l % 8];
+    }
+    let out = run(&prog(&[vop3(768, 2, [v(4), v(2), 0])]), &w);
+    for l in 0..32 {
+        let want = 0xabcdef0012345678u64 >> (w.v[4][l] & 63);
+        assert_eq!(out.v[2][l], want as u32);
+        assert_eq!(out.v[3][l], (want >> 32) as u32);
+    }
+}
+
 /// V_CMPX writes EXEC_LO only, and the next instruction runs under it.
 #[test]
 fn cmpx_narrows_exec() {

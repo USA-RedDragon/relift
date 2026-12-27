@@ -14,6 +14,7 @@ enum Src {
     Uniform(u32),
     /// A VGPR, read per lane.
     Vgpr(u32),
+    Pair(u32),
 }
 
 /// One source with its float modifiers.
@@ -118,6 +119,11 @@ impl Tx {
         let mut v = match a.src {
             Src::Uniform(v) => v,
             Src::Vgpr(n) => self.vreg(n, lane),
+            Src::Pair(n) => {
+                let lo = self.vreg(n, lane);
+                let hi = self.vreg(n + 1, lane);
+                self.pair(lo, hi)
+            }
         };
         v = a.select.extract(self, v, a.sext);
         if a.abs {
@@ -282,7 +288,7 @@ impl Tx {
             "F" => self.m.c_bool(false),
             "T" => self.m.c_bool(true),
             _ => {
-                let Some(o) = cmp_op(cmp, ty == "I32") else {
+                let Some(o) = cmp_op(cmp, matches!(ty, "I32" | "I64")) else {
                     return unsupported(i, "compare");
                 };
                 self.test(o, a, b)
@@ -734,7 +740,18 @@ impl Tx {
             } else {
                 6
             };
+            let wide = o.bits == 64
+                && (is_cmp && matches!(o.format, "NUM_I64" | "NUM_U64") || name == "V_LSHRREV_B64");
             let src = match f {
+                _ if wide && sdwa => return unsupported(i, "wide SDWA"),
+                _ if wide && (f == "VSRC1" || code >= 256) => {
+                    let n = code & 255;
+                    if n == 255 {
+                        return unsupported(i, "VGPR pair crosses register file");
+                    }
+                    Src::Pair(n)
+                }
+                _ if wide => Src::Uniform(self.scode64(i, code, o.format == "NUM_I64")?),
                 _ if sdwa && controls & 128 == 0 => Src::Vgpr(code),
                 _ if sdwa => Src::Uniform(self.scode32(i, code)?),
                 "LITERAL" => Src::Uniform(self.cu(code)),
@@ -782,8 +799,8 @@ impl Tx {
             let Some((_, ty)) = rest.rsplit_once('_') else {
                 return unsupported(i, "compare");
             };
-            if !matches!(ty, "F32" | "I32" | "U32") {
-                return unsupported(i, "16- and 64-bit compares");
+            if !matches!(ty, "F32" | "I32" | "U32" | "I64" | "U64") {
+                return unsupported(i, "unsupported compare width");
             }
             Out::Mask(if name.starts_with("V_CMPX") {
                 EXEC_LO
@@ -810,6 +827,19 @@ impl Tx {
         self.lanes(exec, |t, lane| {
             let x: Vec<u32> = args.iter().map(|&a| t.arg(a, lane)).collect();
             let bit = match out {
+                Out::Value if name == "V_LSHRREV_B64" => {
+                    if vdst == 255 {
+                        return unsupported(i, "VGPR pair crosses register file");
+                    }
+                    let sh = t.opk(op::BITWISE_AND, x[0], 63);
+                    let sh = t.zext(sh);
+                    let r = t.op64(op::SHIFT_RIGHT_LOGICAL, x[1], sh);
+                    let lo = t.lo(r);
+                    let hi = t.hi(r);
+                    t.set_vreg(vdst, lane, lo);
+                    t.set_vreg(vdst + 1, lane, hi);
+                    None
+                }
                 Out::Value => {
                     let d = if matches!(name, "V_FMAC_F32" | "V_FMAC_LEGACY_F32" | "V_MAC_F32") {
                         t.vreg(vdst, lane)
