@@ -123,14 +123,15 @@ void lx_arch_sys_begin(rl_ctx *c) { (void)c; }
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     const char *name = "unknown";
-    switch (lx_mips_call_id(MIPS_ABI, nr)) {
+    const lx_mips_call call = lx_mips_call_id(MIPS_ABI, nr);
+    switch (call) {
+    case LX_MIPS_READ:
     case LX_MIPS_WRITE: {
         const uint64_t args[6] = {a[0], RL_LINUX_MIPS_N32 ? (uint32_t)a[1] : a[1], RL_LINUX_MIPS_N32 ? (uint32_t)a[2] : a[2]};
-        return lx_dispatch(c, mem, NR_write, args);
+        return lx_dispatch(c, mem, call == LX_MIPS_READ ? NR_read : NR_write, args);
     }
     case LX_MIPS_EXIT: return lx_dispatch(c, mem, NR_exit, a);
     case LX_MIPS_EXIT_GROUP: return lx_dispatch(c, mem, NR_exit_group, a);
-    case LX_MIPS_READ: name = "read"; break;
     case LX_MIPS_FSTAT64_LAYOUT: name = "fstat"; break;
     case LX_MIPS_UNMAPPED: break;
     }
