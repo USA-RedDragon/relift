@@ -40,6 +40,26 @@ TEST(md_machine_model3_va2_tas_writes_back_only_the_selected_byte)
     md_machine_free(&machine);
 }
 
+TEST(md_machine_power_on_seed_reaches_work_and_sound_ram_but_not_cartridge_storage)
+{
+    uint8_t save[128] = {0x7c};
+    md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom, .sram = save, .sram_size = sizeof save}};
+    CHECK(md_console_declare());
+    char *args[] = {"fixture", "--relift-set", "genesis.ram_seed=1"};
+    rl_settings_args(3, args);
+    CHECK_EQ(md_start(&machine, &cfg), 0);
+    CHECK_EQ(md_bus_read16(&machine.bus, 0, 0xff0000), 0x3c5e);
+    CHECK_EQ(md_bus_read16(&machine.bus, 0, 0xe00000), 0x3c5e);
+    CHECK_EQ(md_bus_read8(&machine.bus, 0, 0xffffff), 0x38);
+    CHECK_EQ(md_bus_z80_read(&machine.bus, 0, 0), 0xef);
+    CHECK_EQ(md_bus_z80_read(&machine.bus, 0, 0x2000), 0xef);
+    CHECK_EQ(md_bus_z80_read(&machine.bus, 0, 0x1fff), 0x27);
+    CHECK_EQ(md_bus_read16(&machine.bus, 0, 0), 0);
+    CHECK_EQ(save[0], 0x7c);
+    CHECK_EQ(save[127], 0);
+    md_machine_free(&machine);
+}
+
 TEST(md_machine_routes_pad_and_region_through_the_main_bus)
 {
     md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom}, .pal = true};

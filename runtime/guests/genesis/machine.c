@@ -346,6 +346,15 @@ void md_machine_free(md_machine *m)
     m->state = NULL;
 }
 
+static uint32_t seed_ram(uint8_t *ram, size_t size, uint32_t seed)
+{
+    for (size_t i = 0; i < size; i++) {
+        seed = seed * 1664525u + 1013904223u;
+        ram[i] = (uint8_t)(seed >> 24);
+    }
+    return seed;
+}
+
 int md_machine_init(md_machine *m, const md_machine_config *cfg)
 {
     memset(m, 0, sizeof *m);
@@ -384,6 +393,10 @@ int md_machine_init(md_machine *m, const md_machine_config *cfg)
         memset(cart.sram, 0xff, cart.sram_size);
     }
     md_bus_reset(&m->bus, &cart, cfg->tmss);
+    if (cfg->ram_seed) {
+        uint32_t seed = seed_ram(m->bus.ram, sizeof m->bus.ram, cfg->ram_seed);
+        seed_ram(m->bus.zram, sizeof m->bus.zram, seed);
+    }
     if (md_cart_save_attach(&m->bus, cfg->save_path))
         goto fail;
     if (x)

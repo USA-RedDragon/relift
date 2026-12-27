@@ -20,6 +20,7 @@ cpus/arm64	windows	A64 encodings (Snapdragon X)
 cpus/jvm	java	JVM bytecode	
 cpus/m68k	neogeo	M68000 instructions	
 cpus/m68k	genesis	M68000 instructions	
+cpus/m68k	genesis	Hardware: CPU, memory, system	address errors on odd word and longword transfers
 cpus/m68k	segacd	Main M68000 instructions	
 cpus/m68k	segacd	Sub M68000 instructions	
 cpus/m68k	jaguar	M68000 instructions	

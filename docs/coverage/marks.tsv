@@ -198,6 +198,10 @@ runtime/guests/genesis/mdprinter.c	coverage	genesis/modes	printer.compatible-pri
 runtime/guests/genesis/mdio.c	coverage	genesis/registers	0xa10000 0xa10002 0xa10004 0xa10006 0xa10008 0xa1000a 0xa1000c 0xa1000e 0xa10014 0xa1001a 0xa10010 0xa10016 0xa1001c 0xa10012 0xa10018 0xa1001e
 runtime/guests/genesis/tests/vdp_test.c	coverage-test	genesis/modes	kabuto-hardware-notes.debug-display-mode-combinations-of-bits-8-7-6.horizontal-border-for-plane-a-b
 runtime/guests/genesis/machine.c	coverage	genesis/registers	0xc00011 0xc00013
+runtime/guests/genesis/machine.c	coverage	genesis/modes	hardware-issues.emulation-issues.many-emulators-initialize-memory-on-boot
+runtime/guests/genesis/tests/machine_test.c	coverage-test	genesis/modes	hardware-issues.emulation-issues.many-emulators-initialize-memory-on-boot
+cpus/m68k/sail/m68000.sail	coverage	genesis/modes	hardware-issues.emulation-issues.68000-can-t-do-word-or-longword-accesses-on-odd-addresses
+relift/tests/e2e_genesis.rs	coverage-test	genesis/modes	hardware-issues.emulation-issues.68000-can-t-do-word-or-longword-accesses-on-odd-addresses
 runtime/guests/genesis/machine.c	coverage	genesis/modes	hardware-issues.cpu-and-memory-issues.68000-s-tas-instruction
 runtime/guests/genesis/tests/machine_test.c	coverage-test	genesis/modes	hardware-issues.cpu-and-memory-issues.68000-s-tas-instruction
 runtime/guests/genesis/machine.c	coverage	genesis/modes	vdp-debug.debug-register-0.bits-11-9-psg-override vdp-debug.debug-register-1 vdp-debug.debug-register-1.bit-0-z80-clock-speed

@@ -34,13 +34,17 @@ fn cartridge(region: u8) -> Vec<u8> {
         chunk.copy_from_slice(&word.to_be_bytes());
     }
     rom[0x5000..0x5006].copy_from_slice(&[0x3e, 0x90, 0x32, 0x11, 0x7f, 0x76]);
+    checksum(&mut rom);
+    rom
+}
+
+fn checksum(rom: &mut [u8]) {
     let sum = rom[0x200..]
         .as_chunks::<2>()
         .0
         .iter()
         .fold(0u16, |a, &b| a.wrapping_add(u16::from_be_bytes(b)));
     rom[0x18e..0x190].copy_from_slice(&sum.to_be_bytes());
-    rom
 }
 
 fn success(out: &std::process::Output) {
@@ -152,6 +156,66 @@ fn both_cpus_drive_picture_sound_pad_and_save_at_both_rates() {
         assert!((expected..=expected + 1).contains(&((long.len() - short.len()) as u64)));
         assert!(long.starts_with(&short));
         audio(&long, hz);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn address_error_stops_odd_transfers_before_the_ram_access() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    for opcode in [0x3010u16, 0x2010, 0x3080, 0x2080] {
+        let root = tiny::scratch("genesis-fault");
+        let project = root.join("sample");
+        fs::create_dir_all(&project).unwrap();
+        let image = root.join("fault.md");
+        let mut rom = cartridge(b'U');
+        rom[12..16].copy_from_slice(&0x600u32.to_be_bytes());
+        let start = [
+            0x33fc, 0x8144, 0x00c0, 4, 0x33fc, 0x0140, 0x00c0, 0x001c, 0x41f9, 0x00ff, 0x0041,
+            0x23fc, 0x1122, 0x3344, 0x00ff, 0x0040, 0x70ff, opcode, 0x13fc, 0x00ee, 0x00ff, 0x0001,
+            0x60fe,
+        ];
+        let handler = [0x13fc, 0x005a, 0x00ff, 0x0001, 0x60fe];
+        for (at, words) in [(0x400, &start[..]), (0x600, &handler[..])] {
+            for (chunk, word) in rom[at..].as_chunks_mut::<2>().0.iter_mut().zip(words) {
+                chunk.copy_from_slice(&word.to_be_bytes());
+            }
+        }
+        checksum(&mut rom);
+        relift_cache::write_if_changed(&image, &rom).unwrap();
+        let cache = root.join("cache").display().to_string();
+        success(&tiny::relift(
+            &project,
+            &["--cache-dir", &cache, "import", image.to_str().unwrap()],
+        ));
+        success(&tiny::relift(
+            &project,
+            &["--cache-dir", &cache, "-j", "4", "build"],
+        ));
+        let out = relift_proc::command(root.join("cache/projects/sample/build/host/sample"))
+            .current_dir(&root)
+            .args([
+                "--headless",
+                "--frames",
+                "3",
+                "--dump-ram",
+                "ram.bin",
+                "--dump-frame",
+                "screen.ppm",
+            ])
+            .env("RELIFT_REPORT_DIR", &root)
+            .output()
+            .unwrap();
+        success(&out);
+        let ram = fs::read(root.join("ram.bin")).unwrap();
+        assert_eq!(ram[1], 0x5a, "{opcode:04x}");
+        assert_eq!(&ram[0x40..0x44], &[0x11, 0x22, 0x33, 0x44]);
+        assert_eq!(&ram[0xffe4..0xffe8], &0xff0041u32.to_be_bytes());
+        let frame = fs::read(root.join("screen.ppm")).unwrap();
+        assert!(frame.starts_with(b"P6\n348 225\n255\n"));
         fs::remove_dir_all(root).unwrap();
     }
 }

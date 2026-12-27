@@ -5,11 +5,13 @@
 
 bool md_console_declare(void)
 {
-    static const rl_setting_def board = {
-        .key = "genesis.model3_va2", .type = RL_SETTING_BOOL, .label = "Genesis 3 VA2 TAS writes",
-        .apply = RL_APPLY_START, .audience = RL_AUDIENCE_DEBUG, .def_int = 0,
+    static const rl_setting_def options[] = {
+        {.key = "genesis.model3_va2", .type = RL_SETTING_BOOL, .label = "Genesis 3 VA2 TAS writes",
+         .apply = RL_APPLY_START, .audience = RL_AUDIENCE_DEBUG, .def_int = 0},
+        {.key = "genesis.ram_seed", .type = RL_SETTING_INT, .label = "Power-on CPU RAM seed (0 clears RAM)",
+         .apply = RL_APPLY_START, .audience = RL_AUDIENCE_DEBUG, .min_int = 0, .max_int = INT32_MAX, .def_int = 0},
     };
-    return md_accessories_declare() && rl_settings_declare(&board, 1) >= 0;
+    return md_accessories_declare() && rl_settings_declare(options, sizeof options / sizeof options[0]) >= 0;
 }
 
 int md_start(md_machine *m, const md_machine_config *cfg)
@@ -21,6 +23,7 @@ int md_start(md_machine *m, const md_machine_config *cfg)
         return 1;
     md_machine_config resolved = *cfg;
     resolved.model3_va2 = rl_setting_bool("genesis.model3_va2");
+    resolved.ram_seed = (uint32_t)rl_setting_int("genesis.ram_seed");
     return md_machine_init(m, &resolved);
 }
 
