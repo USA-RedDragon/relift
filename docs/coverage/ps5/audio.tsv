@@ -1,0 +1,82 @@
+# title: Legacy PS5 libSceAudioOut function exports (firmware 13.60)
+# source: orbdata measurements (Unlicense; NID facts only), https://raw.githubusercontent.com/orbkit-dev/orbdata/6fc5a31e6d0040c5b523c4a38c14b276bbaacb62/measured/ps5/libSceAudioOut/core.json; relift's HLE name registry (MIT)
+# scope: 77 defined function exports in the libSceAudioOut namespace of the measured module, one row per NID. This is not a whole-console audio inventory. AudioOut2, Audio3d, AudioIn, decoding and other audio modules remain unmeasured.
+# evidence: tests
+id	name	group
+-00OAutAw+c	Unnamed export -00OAutAw+c	libSceAudioOut
+-3HTIXaIx7U	Unnamed export -3HTIXaIx7U	libSceAudioOut
+08MKi2E-RcE	Unnamed export 08MKi2E-RcE	libSceAudioOut
+0TfjSulCV2A	Unnamed export 0TfjSulCV2A	libSceAudioOut
+1YO1ZDQXErs	Unnamed export 1YO1ZDQXErs	libSceAudioOut
+2iP1vI69aLE	Unnamed export 2iP1vI69aLE	libSceAudioOut
+38tFulGgeWI	Unnamed export 38tFulGgeWI	libSceAudioOut
+4055yaUg3EY	Unnamed export 4055yaUg3EY	libSceAudioOut
+4UlW3CSuCa4	Unnamed export 4UlW3CSuCa4	libSceAudioOut
+6X6dp+07h4U	Unnamed export 6X6dp+07h4U	libSceAudioOut
+6pN5vwWUIU0	Unnamed export 6pN5vwWUIU0	libSceAudioOut
+87IcZgIbuxQ	Unnamed export 87IcZgIbuxQ	libSceAudioOut
+8By20nPynEo	Unnamed export 8By20nPynEo	libSceAudioOut
+DsST7TNsyfo	Unnamed export DsST7TNsyfo	libSceAudioOut
+G7xphg9tZlg	Unnamed export G7xphg9tZlg	libSceAudioOut
+GTP5C2Wvrhs	Unnamed export GTP5C2Wvrhs	libSceAudioOut
+GrQ9s4IrNaQ	Unnamed export GrQ9s4IrNaQ	libSceAudioOut
+HkXJ7FFaQK8	Unnamed export HkXJ7FFaQK8	libSceAudioOut
+I3Fwcmkg5Po	Unnamed export I3Fwcmkg5Po	libSceAudioOut
+JfEPXVxhFqA	Unnamed export JfEPXVxhFqA	libSceAudioOut
+KI9cl22to7E	Unnamed export KI9cl22to7E	libSceAudioOut
+MGkAS4ncQ90	Unnamed export MGkAS4ncQ90	libSceAudioOut
+MapHTgeogbk	Unnamed export MapHTgeogbk	libSceAudioOut
+O3FM2WXIJaI	Unnamed export O3FM2WXIJaI	libSceAudioOut
+PhnNN0UEV6Y	Unnamed export PhnNN0UEV6Y	libSceAudioOut
+Ptlts326pds	Unnamed export Ptlts326pds	libSceAudioOut
+QOQtbeDqsT4	sceAudioOutOutput	libSceAudioOut
+R5hemoKKID8	Unnamed export R5hemoKKID8	libSceAudioOut
+RVWtUgoif5o	Unnamed export RVWtUgoif5o	libSceAudioOut
+RqmKxBqB8B4	Unnamed export RqmKxBqB8B4	libSceAudioOut
+TRbUbU6biKg	Unnamed export TRbUbU6biKg	libSceAudioOut
+Tf9-yOJwF-A	Unnamed export Tf9-yOJwF-A	libSceAudioOut
+USQ4wGz2B9M	Unnamed export USQ4wGz2B9M	libSceAudioOut
+VcE+gXSwFXI	Unnamed export VcE+gXSwFXI	libSceAudioOut
+W+ZjdeG-NYg	Unnamed export W+ZjdeG-NYg	libSceAudioOut
+WBAO6-n0-4M	Unnamed export WBAO6-n0-4M	libSceAudioOut
+WOfIge9NmBA	Unnamed export WOfIge9NmBA	libSceAudioOut
+WPxhKNBAzis	Unnamed export WPxhKNBAzis	libSceAudioOut
+WprqEZQd8e0	Unnamed export WprqEZQd8e0	libSceAudioOut
+X7Cfsiujm8Y	Unnamed export X7Cfsiujm8Y	libSceAudioOut
+Xcj8VTtnZw0	Unnamed export Xcj8VTtnZw0	libSceAudioOut
+Y3lXfCFEWFY	Unnamed export Y3lXfCFEWFY	libSceAudioOut
+Y9dp33ukU-8	Unnamed export Y9dp33ukU-8	libSceAudioOut
+YV+bnMvMfYg	Unnamed export YV+bnMvMfYg	libSceAudioOut
+YZaq+UKbriQ	Unnamed export YZaq+UKbriQ	libSceAudioOut
+ZGnhfsIVeTs	Unnamed export ZGnhfsIVeTs	libSceAudioOut
+ZRVeKvNn4VI	Unnamed export ZRVeKvNn4VI	libSceAudioOut
+ae-IVPMSWjU	Unnamed export ae-IVPMSWjU	libSceAudioOut
+b+uAV89IlxE	sceAudioOutSetVolume	libSceAudioOut
+c7mVozxJkPU	Unnamed export c7mVozxJkPU	libSceAudioOut
+cJrYXu-MqFk	Unnamed export cJrYXu-MqFk	libSceAudioOut
+cg84SbpLeac	Unnamed export cg84SbpLeac	libSceAudioOut
+ekNvsT22rsY	sceAudioOutOpen	libSceAudioOut
+iMTLCDuquQk	Unnamed export iMTLCDuquQk	libSceAudioOut
+jEcHKuQ4k8I	Unnamed export jEcHKuQ4k8I	libSceAudioOut
+ktdp5iauPQc	Unnamed export ktdp5iauPQc	libSceAudioOut
+lyHeaetMYXg	Unnamed export lyHeaetMYXg	libSceAudioOut
+oPLghhAWgMM	Unnamed export oPLghhAWgMM	libSceAudioOut
+oRJZnXxok-M	Unnamed export oRJZnXxok-M	libSceAudioOut
+ol4LbeTG8mc	Unnamed export ol4LbeTG8mc	libSceAudioOut
+pKY2S4K-6Mg	Unnamed export pKY2S4K-6Mg	libSceAudioOut
+pWmS7LajYlo	Unnamed export pWmS7LajYlo	libSceAudioOut
+pek-5zY48RE	Unnamed export pek-5zY48RE	libSceAudioOut
+qLpSK75lXI4	Unnamed export qLpSK75lXI4	libSceAudioOut
+r+qKw+ueD+Q	Unnamed export r+qKw+ueD+Q	libSceAudioOut
+r1V9IFEE+Ts	Unnamed export r1V9IFEE+Ts	libSceAudioOut
+r5LqvBxfG+0	Unnamed export r5LqvBxfG+0	libSceAudioOut
+rho9DH-0ehs	Unnamed export rho9DH-0ehs	libSceAudioOut
+s1--uE9mBFw	sceAudioOutClose	libSceAudioOut
+w3PdaSTSwGE	Unnamed export w3PdaSTSwGE	libSceAudioOut
+wVwPU50pS1c	sceAudioOutSetMixLevelPadSpk	libSceAudioOut
+wZakRQsWGos	Unnamed export wZakRQsWGos	libSceAudioOut
+xOZLTgIzN-M	Unnamed export xOZLTgIzN-M	libSceAudioOut
+xX4RLegarbg	Unnamed export xX4RLegarbg	libSceAudioOut
+xjjhT5uw08o	Unnamed export xjjhT5uw08o	libSceAudioOut
+xyT8IUCL3CI	Unnamed export xyT8IUCL3CI	libSceAudioOut
+y2-hP-KoTMI	Unnamed export y2-hP-KoTMI	libSceAudioOut

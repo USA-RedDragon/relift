@@ -53,3 +53,7 @@ formats	partial	rela.1 rela.6	Works for supported defined symbols and typed comp
 formats	partial	rela.8	The loader applies the image bias and addend; the formats fixture verifies parsing but not the relocated value.
 formats	partial	self.extended	Only the synthetic clear form and authorization ID are exercised; no authenticity check.
 formats	partial	param.json	Reads identifiers, versions and titles only; not a complete metadata schema validator.
+audio	partial	ekNvsT22rsY	Supports a subset of port types, index zero, selected PCM formats and 48 kHz. Unsupported arguments can stop instead of producing a console error.
+audio	partial	QOQtbeDqsT4	Supports the opened PCM port subset. Queue pacing and drain behavior depend on the host backend; hardware timing parity is unverified.
+audio	partial	s1--uE9mBFw	Releases a supported local port and wakes waiters. No general port coverage or native queued-close timing parity.
+audio	partial	b+uAV89IlxE	Supports fixed-point gain through unity on modeled mono and stereo channels. Unsupported gains stop and other channel modes are not implemented.

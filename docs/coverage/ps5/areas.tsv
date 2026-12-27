@@ -4,7 +4,7 @@
 # class: os
 # cpus: Zen 2
 # Binary formats: publicly documented inventory with clear-input tests; see formats-notes.md for boundaries and fixture names.
-# Audio: unmeasured. https://github.com/GetAGripGal/AnyPS5-ARM/tree/c571d5b80a2fb040d0f22addce166ac38eb67882 (GPL-2.0) describes its own audio implementation and gaps; https://github.com/ps5-payload-dev/sdk/tree/dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0 (GPL-3.0-or-later, with BSD FreeBSD headers) is a payload SDK. Neither provides a complete inventory of console audio operations.
+# Audio: firmware 13.60 legacy libSceAudioOut exports only; other audio namespaces are unmeasured. See audio-notes.md.
 # Graphics API: unmeasured. https://github.com/OpenAGC/OpenAGC/tree/3c7e8072f0d7684e930454794fd5c02056946d73 (Apache-2.0) explicitly does not claim complete ABI coverage. Its recovered helpers and runtime do not establish the full AGC command and driver surface. The separate shader meter does not measure AGC.
 # OS libraries: module-level only. https://github.com/orbkit-dev/orbdata/tree/6f2b242497671257e39bf245f4ff9313248c428d (Unlicense for its original names and measurements) names only a subset; https://github.com/zecoxao/sce_symbols/tree/6fd62a1ecd9574ee3394343fff84e3b4568217c1 (no stated license) is a symbol collection, not a licensed complete export inventory. Do not extrapolate a function denominator or count partly implemented modules as complete.
 area	kind	table	groups
@@ -13,6 +13,6 @@ Kernel calls: FreeBSD and Sony syscalls	os	syscalls	*	Kernel calls
 OS libraries: libSce modules	os	libraries	*	OS libraries and frameworks
 PS5 shader instructions	gpu	isa	rdna2.
 Graphics API: AGC	gpu	-	-
-Audio	audio	-	-
+Audio: legacy libSceAudioOut (PS5 13.60)	audio	audio	*
 Input	input	input	*
 Binary formats: SELF and PKG	formats	formats	*
