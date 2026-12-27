@@ -180,7 +180,8 @@ guests/enterprise/tools	-		command line tool over the formats crate
 guests/nes/formats	-		iNES, NES 2.0, UNIF, FDS and QD readers and the mapper table: the nes reference lists mappers, registers and behaviors, not file formats
 guests/nes/tools	-		command line tool over the formats crate
 guests/gb/analyze	-		function discovery tool for lifting, no platform part
-guests/gb/devices	-		rustyboi device library behind the gb runtime
+guests/gb/devices	gb	Audio: APU	rustyboi APU bus and playback boundary
+guests/gb/devices	gb	Graphics: PPU and CGB	rustyboi PPU bus and frame boundary
 guests/gb/formats	gb	Cartridge: mappers and header	
 guests/gb/guest	gb	Hardware: CPU, timers, DMA, serial, SGB	
 guests/gb/guest	gb	SM83 opcodes	
