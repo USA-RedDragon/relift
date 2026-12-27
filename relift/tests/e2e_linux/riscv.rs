@@ -1,16 +1,34 @@
 #[test]
 fn rv64_integer_program_starts_and_issues_syscalls() {
-    check_program("start", include_str!("riscv_start.S"), b"riscv linux\n", 7);
+    check_program(
+        64,
+        "start",
+        include_str!("riscv_start.S"),
+        b"riscv linux\n",
+        7,
+    );
+}
+
+#[test]
+fn rv32_integer_program_starts_and_issues_syscalls() {
+    check_program(
+        32,
+        "start",
+        include_str!("riscv_start.S"),
+        b"riscv linux\n",
+        7,
+    );
 }
 
 #[test]
 fn rv64_stat_syscalls_write_the_generic_64_bit_layout() {
-    check_program("stat", include_str!("riscv_stat.S"), b"riscv stat\n", 8);
+    check_program(64, "stat", include_str!("riscv_stat.S"), b"riscv stat\n", 8);
 }
 
 #[test]
 fn rv64_signal_frame_restores_the_modified_user_context() {
     check_program(
+        64,
         "signal",
         include_str!("riscv_signal.S"),
         b"riscv signal\n",
@@ -20,10 +38,10 @@ fn rv64_signal_frame_restores_the_modified_user_context() {
 
 #[test]
 fn rv64_clone_preserves_parent_tls_and_installs_child_tls() {
-    check_program("tls", include_str!("riscv_tls.S"), b"riscv tls\n", 10);
+    check_program(64, "tls", include_str!("riscv_tls.S"), b"riscv tls\n", 10);
 }
 
-fn check_program(name: &str, assembly: &str, stdout: &[u8], status: i32) {
+fn check_program(xlen: u8, name: &str, assembly: &str, stdout: &[u8], status: i32) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("ld.lld"),
@@ -31,15 +49,20 @@ fn check_program(name: &str, assembly: &str, stdout: &[u8], status: i32) {
         relift_build::skip_test("no clang with ld.lld on PATH");
         return;
     };
-    let root = super::tiny::scratch(&format!("rv64-{name}"));
+    let root = super::tiny::scratch(&format!("rv{xlen}-{name}"));
     let source = root.join("start.S");
     let image = root.join("start");
     std::fs::write(&source, assembly).unwrap();
+    let (target, march, abi) = if xlen == 64 {
+        ("--target=riscv64-linux-gnu", "-march=rv64im", "-mabi=lp64")
+    } else {
+        ("--target=riscv32-linux-gnu", "-march=rv32im", "-mabi=ilp32")
+    };
     let out = relift_proc::command(clang)
         .args([
-            "--target=riscv64-linux-gnu",
-            "-march=rv64im",
-            "-mabi=lp64",
+            target,
+            march,
+            abi,
             "-fuse-ld=lld",
             "-nostdlib",
             "-static",
@@ -51,7 +74,7 @@ fn check_program(name: &str, assembly: &str, stdout: &[u8], status: i32) {
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
-    if let Some(qemu) = relift_build::find_tool("qemu-riscv64") {
+    if let Some(qemu) = relift_build::find_tool(&format!("qemu-riscv{xlen}")) {
         let oracle = relift_proc::command(qemu)
             .current_dir(&root)
             .arg(&image)

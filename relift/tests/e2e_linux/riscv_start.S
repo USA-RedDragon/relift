@@ -1,3 +1,11 @@
+#if __riscv_xlen == 64
+#define LOAD ld
+#define WORD 8
+#else
+#define LOAD lw
+#define WORD 4
+#endif
+
 .option norelax
 .option norvc
 .text
@@ -6,28 +14,28 @@
 _start:
     andi t0, sp, 15
     bnez t0, fail
-    ld t0, 0(sp)
+    LOAD t0, 0(sp)
     li t1, 1
     bne t0, t1, fail
-    ld t0, 8(sp)
+    LOAD t0, WORD(sp)
     lbu t0, 0(t0)
     beqz t0, fail
-    ld t0, 16(sp)
+    LOAD t0, (2 * WORD)(sp)
     bnez t0, fail
-    addi t0, sp, 24
+    addi t0, sp, (3 * WORD)
 1:
-    ld t1, 0(t0)
-    addi t0, t0, 8
+    LOAD t1, 0(t0)
+    addi t0, t0, WORD
     bnez t1, 1b
     li t2, 6
 2:
-    ld t1, 0(t0)
+    LOAD t1, 0(t0)
     beqz t1, fail
     beq t1, t2, 3f
-    addi t0, t0, 16
+    addi t0, t0, (2 * WORD)
     j 2b
 3:
-    ld t1, 8(t0)
+    LOAD t1, WORD(t0)
     li t2, 4096
     bne t1, t2, fail
     li a0, -1
