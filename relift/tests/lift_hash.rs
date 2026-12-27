@@ -297,6 +297,7 @@ fn the_orbis_hash_tracks_the_lifter_and_binding_but_not_other_guests() {
     let binder = "guests/orbis/stage/src/modules.rs";
     let cpu = "cpus/x86/src/lib.rs";
     let hash = || lift_hash::orbis_hash(&root).unwrap();
+    put(&root, "Cargo.lock", b"version = 4\n");
     put(&root, binder, b"fn bind() {}");
     let before = hash();
     put(&root, "guests/switch/guest/src/lib.rs", b"fn changed() {}");
@@ -306,6 +307,13 @@ fn the_orbis_hash_tracks_the_lifter_and_binding_but_not_other_guests() {
     assert_ne!(changed, before);
     put(&root, binder, b"fn changed() {}");
     assert_ne!(hash(), changed);
+    put(&root, cpu, b"const SOURCE: &str = r#\"left\nright\"#;");
+    let before = hash();
+    put(&root, cpu, b"const SOURCE: &str = r#\"left \nright\"#;");
+    assert_ne!(hash(), before);
+    let before = hash();
+    put(&root, "Cargo.lock", b"version = 4\n\n");
+    assert_ne!(hash(), before);
 }
 
 #[test]

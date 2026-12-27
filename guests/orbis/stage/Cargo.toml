@@ -22,6 +22,9 @@ relift-orbis-formats = { workspace = true }
 relift-proc = { workspace = true }
 relift-progress = { workspace = true }
 relift-stage = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
 toml = { workspace = true }
 
 [lints]

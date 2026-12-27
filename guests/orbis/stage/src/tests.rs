@@ -2,6 +2,140 @@ use super::*;
 use relift_orbis_formats::synth::{self, Spec};
 
 #[test]
+fn completed_c_units_do_not_enter_the_emitter() {
+    let out = std::env::temp_dir().join(format!("orbis-emit-unit-{}", std::process::id()));
+    std::fs::create_dir_all(&out).unwrap();
+    let elf = synth::build(&Spec::default());
+    for ps5 in [false, true] {
+        let p = Program::parse(&if ps5 {
+            synth::ps5_self(&elf, 0, 0)
+        } else {
+            synth::fake_self(&elf, 0, 0)
+        })
+        .unwrap();
+        assert_eq!(p.ps5, ps5);
+        let found = relift_orbis::discover(&p);
+        let build = || {
+            let mut callbacks = 0;
+            let unit = emission::complete(
+                &out,
+                Some(found.emit_key(&p, false, "test", "orbis")),
+                |sink| {
+                    found.emit_unit(&p, false, None, "orbis", &mut |f| {
+                        callbacks += 1;
+                        sink(f);
+                    });
+                },
+                |_| {},
+            )
+            .unwrap();
+            assert!(unit.warning.is_none());
+            assert_eq!(unit.reused, callbacks == 0);
+            (callbacks, unit.files)
+        };
+        let cold = build();
+        let snapshot = |paths: &[PathBuf]| {
+            paths
+                .iter()
+                .map(|path| std::fs::read(path).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let original = snapshot(&cold.1);
+        let warm = build();
+        assert!(cold.0 > 0);
+        assert_eq!(warm.1, cold.1);
+        assert_eq!(warm.0, 0, "warm build entered the emitter");
+        assert_eq!(snapshot(&warm.1), original);
+
+        let (file, bytes) = (&cold.1[0], &original[0]);
+        let mut edited = bytes.clone();
+        edited[0] ^= 1;
+        for damage in [&edited[..], &bytes[..bytes.len() / 2]] {
+            write_if_changed(file, damage).unwrap();
+            let repaired = build();
+            assert!(repaired.0 > 0);
+            assert_eq!(snapshot(&repaired.1), original);
+        }
+        write_if_changed(&out.join(emission::MANIFEST), b"partial").unwrap();
+        assert!(build().0 > 0);
+        assert_eq!(build().0, 0);
+        #[cfg(unix)]
+        {
+            let target = out.join("same-bytes");
+            write_if_changed(&target, bytes).unwrap();
+            std::fs::remove_file(file).unwrap();
+            std::os::unix::fs::symlink(&target, file).unwrap();
+            assert!(build().0 > 0);
+            assert!(file.symlink_metadata().unwrap().is_file());
+            assert_eq!(std::fs::read(target).unwrap(), *bytes);
+            assert_eq!(build().0, 0);
+        }
+    }
+    std::fs::remove_dir_all(&out).unwrap();
+}
+
+#[test]
+fn completed_c_identity_tracks_input_profile_options_and_tool() {
+    let p = Program::parse(&synth::build(&Spec::default())).unwrap();
+    let found = relift_orbis::discover(&p);
+    let key = found.emit_key(&p, false, "test", "orbis");
+    assert_ne!(key, found.emit_key(&p, false, "updated", "orbis"));
+    assert_ne!(key, found.emit_key(&p, false, "test", "orbis_1"));
+    assert_ne!(key, found.emit_key(&p, true, "test", "orbis"));
+    let mut ps5 = p.clone();
+    ps5.ps5 = !p.ps5;
+    assert_ne!(key, found.emit_key(&ps5, false, "test", "orbis"));
+    let mut changed = p;
+    changed.image[0] = 0xcc;
+    let other = relift_orbis::discover(&changed);
+    assert_ne!(key, other.emit_key(&changed, false, "test", "orbis"));
+}
+
+#[test]
+fn a_partial_c_unit_cannot_replace_a_completed_one() {
+    let out = std::env::temp_dir().join(format!("orbis-emit-partial-{}", std::process::id()));
+    let main = out.join("orbis");
+    let companion = out.join("orbis_1");
+    std::fs::create_dir_all(&main).unwrap();
+    std::fs::create_dir_all(companion.join("unit.c")).unwrap();
+    let emit = |sink: &mut dyn FnMut(relift_emit::File)| {
+        for name in [relift_emit::PRELUDE_NAME, "shard0000.c", "unit.c"] {
+            sink(relift_emit::File {
+                name: name.into(),
+                text: name.into(),
+                fns: Vec::new(),
+            });
+        }
+    };
+    let key = || Some("test".into());
+    assert!(
+        !emission::complete(&main, key(), emit, |_| {})
+            .unwrap()
+            .reused
+    );
+    assert!(emission::complete(&companion, key(), emit, |_| {}).is_err());
+    assert!(companion.join("shard0000.c").is_file());
+    assert!(!companion.join(emission::MANIFEST).exists());
+    std::fs::remove_dir(companion.join("unit.c")).unwrap();
+    assert!(
+        emission::complete(
+            &main,
+            key(),
+            |_| panic!("completed module emitted again"),
+            |_| {}
+        )
+        .unwrap()
+        .reused
+    );
+    assert!(
+        !emission::complete(&companion, key(), emit, |_| {})
+            .unwrap()
+            .reused
+    );
+    std::fs::remove_dir_all(out).unwrap();
+}
+
+#[test]
 fn completed_discovery_does_not_explore_again() {
     let out = std::env::temp_dir().join(format!("orbis-discovery-{}", std::process::id()));
     let p = Program::parse(&synth::build(&Spec::default())).unwrap();

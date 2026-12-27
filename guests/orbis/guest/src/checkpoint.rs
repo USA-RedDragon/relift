@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::lift::{discover_input, discovery_input};
 use crate::{Discovered, Program, Progress, Unlifted};
+use relift_guest::Module;
 
 #[derive(Serialize, Deserialize)]
 struct Report {
@@ -27,10 +28,7 @@ pub fn discover_cached(
     on: &mut dyn FnMut(Progress),
 ) -> (Discovered, bool, Option<BoxError>) {
     let (module, named, pointers) = discovery_input(p);
-    let key = outlines::key(
-        &sha256(format!("orbis/1 {tool:?} {:?}", (p.ps5, ordered, &p.imports)).as_bytes()),
-        &module,
-    );
+    let key = input_key(p, ordered, tool, &module);
     if let Some((layout, extra)) = outlines::read_checkpoint(path, &key)
         && let Ok(report) = serde_json::from_slice::<Report>(&extra)
         && let Some(library_calls) = report
@@ -71,4 +69,11 @@ pub fn discover_cached(
         .and_then(|extra| outlines::write_checkpoint(path, &key, &found.layout, &extra))
         .err();
     (found, false, error)
+}
+
+pub(super) fn input_key(p: &Program, ordered: bool, tool: &str, module: &Module) -> String {
+    outlines::key(
+        &sha256(format!("orbis/1 {tool:?} {:?}", (p.ps5, ordered, &p.imports)).as_bytes()),
+        module,
+    )
 }

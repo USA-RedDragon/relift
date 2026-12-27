@@ -272,9 +272,18 @@ pub fn orbis_crates(root: &Path) -> io::Result<Vec<String>> {
 pub fn orbis_hash(root: &Path) -> io::Result<[u8; 32]> {
     let crates = orbis_crates(root)?;
     let dirs: Vec<&str> = crates.iter().map(String::as_str).collect();
-    hash_files(
+    hash_files_with(
         root,
-        &files_of(root, dirs.iter(), &["guests/orbis/stage/src/modules.rs"])?,
+        &files_of(
+            root,
+            dirs.iter(),
+            &[
+                "Cargo.toml",
+                "Cargo.lock",
+                "guests/orbis/stage/src/modules.rs",
+            ],
+        )?,
+        false,
     )
 }
 
@@ -379,6 +388,10 @@ pub fn gc_hash(root: &Path) -> io::Result<[u8; 32]> {
 }
 
 fn hash_files(root: &Path, files: &[PathBuf]) -> io::Result<[u8; 32]> {
+    hash_files_with(root, files, true)
+}
+
+fn hash_files_with(root: &Path, files: &[PathBuf], strip: bool) -> io::Result<[u8; 32]> {
     use sha2::{Digest as _, Sha256};
     let mut h = Sha256::new();
     h.update(FORMAT.to_le_bytes());
@@ -391,7 +404,8 @@ fn hash_files(root: &Path, files: &[PathBuf]) -> io::Result<[u8; 32]> {
         h.update((rel.len() as u64).to_le_bytes());
         h.update(rel.as_bytes());
         let mut b = fs::read(f)?;
-        if f.extension().is_some_and(|e| e == "rs")
+        if strip
+            && f.extension().is_some_and(|e| e == "rs")
             && let Ok(text) = std::str::from_utf8(&b)
         {
             b = strip_comments(text).into_bytes();

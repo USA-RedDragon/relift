@@ -10,6 +10,7 @@ use relift_orbis_formats::{Container, container, elf};
 use relift_progress::{Discovery, Line, Paint, count, discover_events, noun, track};
 use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
 
+mod emission;
 mod modules;
 mod shaders;
 #[cfg(test)]
@@ -183,6 +184,9 @@ fn build(
         app,
     } = project;
     let (name, out) = tk.project_out()?;
+    std::fs::create_dir_all(&out)?;
+    let build_lock = relift_cache::lock_file(&out.join("orbis-build.lock"))?;
+    build_lock.lock()?;
     let cdir = out.join("c");
     ui.title(&format!("relift build: {name} ({title})"));
     if encrypted != 0 {
@@ -262,36 +266,41 @@ fn build(
             write_if_changed(&path, relift_orbis::native::unit(p, &region).as_bytes())?;
             units.push("native".to_owned());
         }
-        let before = files.len();
-        track(ui, row, "emit", "writing C files", |report| {
-            for failure in &found.unlifted {
-                writeln!(
-                    notes,
-                    "{:#x}  {:016x}  {}",
-                    failure.at, failure.raw, failure.message
-                )?;
+        for failure in &found.unlifted {
+            writeln!(
+                notes,
+                "{:#x}  {:016x}  {}",
+                failure.at, failure.raw, failure.message
+            )?;
+        }
+        if lifted {
+            let emitted = track(ui, row, "emit", "checking or writing C files", |report| {
+                emission::complete(
+                    &unit,
+                    tool.map(|tool| found.emit_key(p, ordered, tool, &name)),
+                    |sink| {
+                        found.emit_unit(p, ordered, None, &name, sink);
+                    },
+                    |n| report(Discovery::new(n as u64, "C files")),
+                )
+            })?;
+            let count = noun(emitted.files.len() as u64, "C file");
+            let suffix = if emitted.reused {
+                " (emission cached)"
+            } else {
+                ""
+            };
+            ui.done(row, Line::new().text(format!("{count}{suffix}")));
+            if let Some(error) = emitted.warning {
+                ui.summary(&Line::new().text(format!(
+                    "could not checkpoint C for module {}: {error}",
+                    i + 1
+                )));
             }
-            if !lifted {
-                return Ok(());
-            }
-            let mut wrote = Ok(());
-            found.emit_unit(p, ordered, None, &name, &mut |f: relift_emit::File| {
-                if wrote.is_ok() {
-                    let path = unit.join(&f.name);
-                    wrote = write_if_changed(&path, f.text.as_bytes()).map(drop);
-                    if wrote.is_ok() && f.name.ends_with(".c") {
-                        files.push(path);
-                        report(Discovery::new((files.len() - before) as u64, "C files"));
-                    }
-                }
-            });
-            wrote?;
-            Ok::<_, BoxError>(())
-        })?;
-        ui.done(
-            row,
-            Line::new().text(noun((files.len() - before) as u64, "C file")),
-        );
+            files.extend(emitted.files);
+        } else {
+            ui.done(row, Line::new().text(noun(0, "C file")));
+        }
         track(ui, row, "shaders", "discovering shaders", |_| {
             shaders.discover(p, &found)
         })?;

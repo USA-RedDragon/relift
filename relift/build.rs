@@ -148,6 +148,8 @@ fn main() {
         println!("cargo:rerun-if-changed=../{c}");
     }
     println!("cargo:rerun-if-changed=../guests/orbis/stage/src/modules.rs");
+    println!("cargo:rerun-if-changed=../Cargo.toml");
+    println!("cargo:rerun-if-changed=../Cargo.lock");
     let orbis = lift_hash::orbis_hash(root).expect("the Orbis lifting sources can be read");
     let orbis_hex: String = orbis.iter().map(|b| format!("{b:02x}")).collect();
     println!(

@@ -280,6 +280,12 @@ pub fn lift_ordered(p: &Program, ordered: bool) -> Lifted {
 }
 
 impl Discovered {
+    /// Identifies a unit's module, frontend, effective options and lifting code.
+    pub fn emit_key(&self, p: &Program, ordered: bool, tool: &str, unit: &str) -> String {
+        let input = crate::checkpoint::input_key(p, ordered, tool, &self.module);
+        format!("{input} {:?}", unit_options(p.base, unit))
+    }
+
     /// Emits the outlines a group at a time, handing completed files to `sink`.
     /// `p` and `ordered` must match discovery. Returns the number of emitted
     /// undefined-instruction stops.
@@ -348,17 +354,21 @@ impl Discovered {
                 );
             });
         };
-        let opts = Options {
-            unit_name: unit.into(),
-            unit_symbol: format!("rl_unit_{unit}"),
-            module_base: p.base,
-            ..Options::default()
-        };
+        let opts = unit_options(p.base, unit);
         let from = relift_emit::Stream {
             heads: &heads,
             lend: &lend,
             store,
         };
         relift_emit::emit_reusing(&fe, &from, &[], &opts, &mut |_, _| {}, sink)
+    }
+}
+
+fn unit_options(base: u64, unit: &str) -> Options {
+    Options {
+        unit_name: unit.into(),
+        unit_symbol: format!("rl_unit_{unit}"),
+        module_base: base,
+        ..Options::default()
     }
 }
