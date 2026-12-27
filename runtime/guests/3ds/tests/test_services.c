@@ -1020,6 +1020,41 @@ static uint32_t read_entries(rl_ctx *c, uint32_t dh, uint32_t count)
 
 static uint16_t entry_unit(uint32_t entry, uint32_t at) { return (uint16_t)(ctr_read32(BUF + 0x2000u + entry * 0x228u + at) & 0xFFFFu); }
 
+#if !defined(_WIN32)
+TEST(fs_directory_listing_ignores_host_links)
+{
+    char dir[512], sd[600], linked[700];
+    if (!T_FIXTURE(t_fixture_mkdtemp(dir, sizeof dir, "rl_3ds_list_XXXXXX")) || !T_FIXTURE(boot()))
+        return;
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
+    ctr_fs_configure(NULL, "list test");
+    rl_ctx *c = caller();
+    uint32_t fs = service(c, "fs:USER"), hi = 0, lo = sdmc_archive(c, fs, 9, &hi);
+    CHECK(lo != 0);
+    if (!T_FIXTURE(ctr_fs_host_dir(9, sd, sizeof sd)))
+        return;
+    snprintf(linked, sizeof linked, "%s/linked", sd);
+    if (!T_FIXTURE(symlink(dir, linked) == 0))
+        return;
+    uint32_t result;
+    CHECK(open_file(c, fs, lo, hi, "/owned", 6, &result) != 0);
+    uint32_t d = text_at(BUF + 0x900u, "/linked", 0), out[16];
+    uint32_t cmd[] = { 0x080B0102u, lo, hi, 3, 8, d, BUF + 0x900u };
+    CHECK_EQ(request(c, fs, cmd, 7, out), RL_OK);
+    uint32_t linked_directory_result = out[1];
+    CHECK(linked_directory_result != CTR_OK);
+    cmd[4] = 2;
+    cmd[5] = text_at(BUF + 0x900u, "/", 0);
+    CHECK_EQ(request(c, fs, cmd, 7, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    uint32_t dh = out[3];
+    CHECK_EQ(read_entries(c, dh, 4), 1u);
+    CHECK_EQ(ctr_read32(BUF + 0x2000u), 0x0077006Fu);
+    CHECK_EQ(read_entries(c, dh, 4), 0u);
+}
+#endif
+
 TEST(fs_lists_the_romfs_directories)
 {
     static const uint16_t sub[] = { 's', 'u', 'b' }, empty[] = { 0xE9, 'm', 'p', 't', 'y' };
