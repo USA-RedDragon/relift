@@ -564,6 +564,47 @@ TEST(network_initializers_follow_libctru_buffer_lifetimes)
     uint32_t create[] = { 0x00020082u, 0, 0, 0, 0 };
     CHECK_EQ(request(c, http, create, 5, out), RL_PENDING);
 }
+TEST(ndm_process_owns_locks_and_nested_suspensions)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t a = service(c, "ndm:u"), b = service(c, "ndm:u"), out[16];
+    CHECK(a && b && a != b);
+    const uint32_t steps[][5] = {
+        { a, 0x00040002, 0x20, 1 }, { a, 0x00050002, 0x20, 1 },
+        { b, 0x00040002, 0x20, 1 }, { a, 0x00050002, 0x20, 1 },
+        { a, 0x000D0040, 0, 2, 1 }, { b, 0x000E0040, 0, 3, 0 },
+        { a, 0x00060040, 5, 1 }, { a, 0x000D0040, 0, 2, 3 },
+        { b, 0x00060040, 6, 1 }, { a, 0x000E0040, 2, 3, 2 },
+        { b, 0x000E0040, 1, 3, 1 }, { a, 0x000D0040, 3, 2, 1 },
+        { a, 0x00070040, 5, 1 }, { b, 0x000E0040, 2, 3, 1 },
+        { b, 0x000D0040, 2, 2, 3 }, { a, 0x00070040, 6, 1 },
+        { b, 0x000D0040, 2, 2, 1 }, { a, 0x000E0040, 2, 3, 0 },
+        { a, 0x00080040, 0, 1 }, { a, 0x000F0000, 0, 3, 1 },
+        { b, 0x00080040, 1, 1 }, { a, 0x000F0000, 0, 3, 2 },
+        { a, 0x00090000, 0, 1 }, { b, 0x000F0000, 0, 3, 1 },
+        { a, 0x00090000, 0, 1 }, { b, 0x000F0000, 0, 3, 0 },
+        { b, 0x00170000, 0, 1 }, { a, 0x000B0000, 0, 2, 0 },
+        { a, 0x00010042, 1, 1 }, { b, 0x00030000, 0, 2, 1 },
+        { a, 0x00020002, 0x20, 1 }, { b, 0x00030000, 0, 2, 0 },
+    };
+    for (unsigned i = 0; i < sizeof steps / sizeof steps[0]; i++) {
+        const uint32_t *p = steps[i];
+        uint32_t packet[] = { p[1], p[2], p[1] == 0x00010042 ? 0x20u : 0u, 0 };
+        unsigned n = 1 + ((p[1] >> 6) & 63) + (p[1] & 63);
+        CHECK_EQ(request(c, p[0], packet, n, out), RL_OK);
+        CHECK_EQ(out[0], (p[1] & 0xFFFF0000u) | (p[3] << 6));
+        CHECK_EQ(out[1], CTR_OK);
+        if (p[3] >= 2)
+            CHECK_EQ(out[2], p[4]);
+        if (p[3] == 3)
+            CHECK_EQ(out[3], p[4]);
+    }
+    uint32_t bad[] = { 0x000D0040, 4 };
+    CHECK_EQ(request(c, a, bad, 2, out), RL_PENDING);
+}
+
 TEST(ndm_local_mode_and_settings_round_trip_across_sessions)
 {
     if (!T_FIXTURE(boot()))
