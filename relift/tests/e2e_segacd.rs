@@ -669,8 +669,12 @@ fn replacing_sp_rom(size: u16, corrupt: bool) -> Vec<u8> {
             &[0x31fc, 0x7001, 0x6030, 0x4eb8, 0x6030, 0x60fe],
         );
     }
-    emit_words(&mut rom, 0x7030, &[0x4eb9, 1, 0x8000, 0x4e75]);
-    emit_words(&mut rom, 0x7500, &[0x1234]);
+    emit_words(
+        &mut rom,
+        0x7030,
+        &[0x4eb9, 1, 0x8000, 0x4eb8, 0x6502, 0x4e75],
+    );
+    emit_words(&mut rom, 0x7500, &[0x1234, 0x31fc, 0x1f10, 0x8026, 0x4e75]);
     emit_words(&mut rom, 0x18000, &[0x31fc, 0xcafe, 0x8024, 0x4e75]);
     let mut main = vec![0x13fc, 2, 0xa1, 0x2001];
     for (source, offset, size) in [
@@ -685,7 +689,7 @@ fn replacing_sp_rom(size: u16, corrupt: bool) -> Vec<u8> {
         main.extend([0x303c, size / 2 - 1, 0x32d8, 0x51c8, 0xfffc]);
     }
     main.extend([
-        0x13fc, 1, 0xa1, 0x2001, 0x23f9, 0xa1, 0x2020, 0xff, 0x1000, 0x33f9, 0xa1, 0x2024, 0xff,
+        0x13fc, 1, 0xa1, 0x2001, 0x23f9, 0xa1, 0x2020, 0xff, 0x1000, 0x23f9, 0xa1, 0x2024, 0xff,
         0x1004, 0x60ea,
     ]);
     emit_words(&mut rom, 0x200, &main);
@@ -699,9 +703,11 @@ fn replacing_sp_disc(size: u16) -> Vec<u8> {
     emit_words(
         &mut image,
         0x830,
-        &[0x31f8, 0x6500, 0x8020, 0x31fc, 0x600d, 0x8022, 0x4e75],
+        &[
+            0x31f8, 0x6500, 0x8020, 0x4278, 0x8026, 0x4eb8, 0x6502, 0x31fc, 0x600d, 0x8022, 0x4e75,
+        ],
     );
-    emit_words(&mut image, 0xd00, &[0x5678]);
+    emit_words(&mut image, 0xd00, &[0x5678, 0x31fc, 0x2f20, 0x8026, 0x4e75]);
     image
 }
 
@@ -711,7 +717,10 @@ fn disc_replaces_the_running_bios_module_without_clearing_its_tail() {
         relift_build::skip_test("no clang on PATH");
         return;
     }
-    for (size, result) in [(0x400, [0x12, 0x34]), (0x800, [0x56, 0x78])] {
+    for (size, result, tail) in [
+        (0x400, [0x12, 0x34], [0x1f, 0x10]),
+        (0x800, [0x56, 0x78], [0x2f, 0x20]),
+    ] {
         let root = tiny::scratch(&format!("e2e-segacd-replace-sp-{size:x}"));
         std::fs::create_dir_all(&root).unwrap();
         let image = root.join("replacement.iso");
@@ -719,6 +728,7 @@ fn disc_replaces_the_running_bios_module_without_clearing_its_tail() {
         let ram = run_probe(&root, &image, &replacing_sp_rom(size, false));
         assert_eq!(&ram[0x1000..0x1002], &result);
         assert_eq!(&ram[0x1002..0x1006], &[0x60, 0x0d, 0xca, 0xfe]);
+        assert_eq!(&ram[0x1006..0x1008], &tail);
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

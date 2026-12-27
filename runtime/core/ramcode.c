@@ -289,7 +289,7 @@ static int covers(const rl_rc_version *v, uint64_t off)
     return off >= v->off && off < v->off + (v->len ? v->len : 1);
 }
 
-rl_fn rl_rc_find(rl_rc_cpu *x, uint64_t addr, uint16_t ctx)
+static rl_fn find(rl_rc_cpu *x, uint64_t addr, uint16_t ctx, int exact)
 {
     x->st.finds++;
     uint16_t src;
@@ -303,7 +303,7 @@ rl_fn rl_rc_find(rl_rc_cpu *x, uint64_t addr, uint16_t ctx)
         if (e->src != src || e->ctx != ctx || e->page != off >> 8)
             break;
         const rl_rc_version *v = &x->t->versions[e->version];
-        if (!covers(v, off) || !matches(x, e->version))
+        if (!(exact ? v->off == off : covers(v, off)) || !matches(x, e->version))
             continue;
         rl_fn f = unit_fn(v->unit, v->block + (off - v->off));
         if (f) {
@@ -314,6 +314,10 @@ rl_fn rl_rc_find(rl_rc_cpu *x, uint64_t addr, uint16_t ctx)
     x->st.misses++;
     return NULL;
 }
+
+rl_fn rl_rc_find(rl_rc_cpu *x, uint64_t addr, uint16_t ctx) { return find(x, addr, ctx, 0); }
+
+rl_fn rl_rc_find_exact(rl_rc_cpu *x, uint64_t addr, uint16_t ctx) { return find(x, addr, ctx, 1); }
 
 const rl_rc_version *rl_rc_last(const rl_rc_cpu *x) { return x->last; }
 

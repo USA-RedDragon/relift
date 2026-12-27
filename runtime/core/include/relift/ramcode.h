@@ -114,6 +114,8 @@ RL_RUNTIME_API rl_rc_cpu *rl_rc_cpu_new(rl_rc_mem *m, const rl_rc_table *t, cons
 RL_RUNTIME_API void rl_rc_cpu_free(rl_rc_cpu *x);
 /** @brief The lifted function for CPU address addr, in CPU mode ctx, of the version whose matched bytes equal memory now, or NULL. */
 RL_RUNTIME_API rl_fn rl_rc_find(rl_rc_cpu *x, uint64_t addr, uint16_t ctx);
+/** @brief Like rl_rc_find, but only accepts versions starting exactly at addr. */
+RL_RUNTIME_API rl_fn rl_rc_find_exact(rl_rc_cpu *x, uint64_t addr, uint16_t ctx);
 /** @brief The version the last successful rl_rc_find picked, or NULL. */
 RL_RUNTIME_API const rl_rc_version *rl_rc_last(const rl_rc_cpu *x);
 /** @brief The FNV-1a 64 hash of the n bytes at (src, off) (bytes the source lacks count as 0xFF). */

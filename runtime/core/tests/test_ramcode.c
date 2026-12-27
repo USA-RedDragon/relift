@@ -116,6 +116,20 @@ TEST(ramcode_two_versions_at_one_address_are_picked_by_content)
     rl_rc_mem_free(m);
 }
 
+TEST(ramcode_exact_lookup_rejects_an_interior_address)
+{
+    memset(&M, 0, sizeof M);
+    rl_rc_mem *m = rl_rc_mem_new(sizes, 2);
+    rl_rc_cpu *x = rl_rc_cpu_new(m, &table, &view);
+    CHECK(x != NULL);
+    put(0, 0x300, (const uint8_t[]){0xAD, 0x10, 0x20, 0x60}, 4, m);
+    CHECK(rl_rc_find_exact(x, 0x300, 0) == fn_a);
+    CHECK(rl_rc_find_exact(x, 0x303, 0) == NULL);
+    CHECK(rl_rc_find(x, 0x303, 0) == fn_a);
+    rl_rc_cpu_free(x);
+    rl_rc_mem_free(m);
+}
+
 TEST(ramcode_a_mode_selects_its_versions_and_block_addresses)
 {
     memset(&M, 0, sizeof M);

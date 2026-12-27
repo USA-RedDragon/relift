@@ -483,7 +483,7 @@ int segacd_sub_code_guard(rl_ctx *c, uint64_t pc, uint64_t end, const rl_unit *u
     segacd_machine *m = machine_of(c);
     if (!m || pc >= m->cfg.sub_code_end)
         return RL_OK;
-    rl_fn match = rl_rc_find(m->sub_code_cpu, pc, 0);
+    rl_fn match = rl_rc_find_exact(m->sub_code_cpu, pc, 0);
     if (match) {
         if (rl_rc_last(m->sub_code_cpu)->unit != unit)
             *next = match;

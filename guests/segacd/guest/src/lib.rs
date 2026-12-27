@@ -21,6 +21,7 @@ pub struct Bios {
 #[derive(Debug)]
 pub struct SubOverlay {
     pub output: Output,
+    pub guard_end: u32,
     pub resident: BTreeMap<u32, Vec<u8>>,
     pub replacement: BTreeMap<u32, Vec<u8>>,
 }
@@ -186,11 +187,19 @@ fn lift_programs(
             true,
             Some(next_site),
         )?;
-        resident.retain(|&pc, bytes| (pc as usize) < end && pc as usize + bytes.len() > start);
+        let resident_end = start
+            + upload.mask[start..]
+                .iter()
+                .take_while(|&&written| written)
+                .count();
+        let guard_end = end.max(resident_end);
+        resident
+            .retain(|&pc, bytes| (pc as usize) < guard_end && pc as usize + bytes.len() > start);
         (
             sub,
             Some(SubOverlay {
                 output,
+                guard_end: guard_end as u32,
                 resident,
                 replacement,
             }),
