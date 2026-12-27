@@ -7,6 +7,7 @@ pub mod features;
 mod frontend;
 mod frontend64;
 pub mod lift;
+pub mod native;
 pub mod profile;
 
 pub use relift_cpu_x86_rt::{decode, regs, regs64};

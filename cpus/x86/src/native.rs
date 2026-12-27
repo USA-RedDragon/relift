@@ -1,0 +1,168 @@
+//! Closed straight-line native regions for x86-64.
+
+/// A boundary proven by the guest to return or to terminate execution.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Boundary {
+    /// Execution continues at the next instruction.
+    Resume,
+    /// No return is possible.
+    Exit,
+}
+
+/// A guest transition requiring a build-time patch.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Transfer {
+    /// A raw system call with a statically known number.
+    Syscall(u32),
+    /// A call through a RIP-relative data slot.
+    Import(u64),
+}
+
+/// A trap and its original instruction extent, relative to the entry.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Site {
+    /// Offset of the trap.
+    pub pc: usize,
+    /// Offset of the continuation.
+    pub next: usize,
+    /// Zero for a syscall, otherwise the guest import slot.
+    pub arg: u64,
+}
+
+/// An immutable executable copy. Original guest bytes remain readable as data.
+#[derive(Debug)]
+pub struct Plan {
+    /// Original guest entry address.
+    pub entry: u64,
+    /// Patched instructions up to the proven exit, excluding trailing data.
+    pub code: Vec<u8>,
+    /// Boundaries in execution order.
+    pub sites: Vec<Site>,
+}
+
+/// Discover one region from its actual entry. Stop at the first unproved edge.
+pub fn plan(
+    entry: u64,
+    text: &[u8],
+    classify: impl Fn(Transfer) -> Option<Boundary>,
+) -> Result<Plan, String> {
+    let mut code = Vec::new();
+    let mut sites = Vec::new();
+    let mut eax = None;
+    loop {
+        let pc = code.len();
+        let stop = || format!("native-x64-unproved-edge: entry {entry:#x} + {pc:#x}");
+        let rip = entry.checked_add(pc as u64).ok_or_else(stop)?;
+        let relative = |size, disp| {
+            rip.checked_add(size)
+                .and_then(|n| n.checked_add_signed(i64::from(i32::from_le_bytes(disp))))
+                .ok_or_else(stop)
+        };
+        let (len, arg, boundary) = match &text[pc..] {
+            [op @ (0xb8..=0xbb | 0xbd..=0xbf), a, b, c, d, ..] => {
+                if *op == 0xb8 {
+                    eax = Some(u32::from_le_bytes([*a, *b, *c, *d]));
+                }
+                code.extend_from_slice(&text[pc..pc + 5]);
+                continue;
+            }
+            [0x48, 0x8d, reg, a, b, c, d, ..] if reg & 0xc7 == 5 && *reg != 0x25 => {
+                let addr = u32::try_from(relative(7, [*a, *b, *c, *d])?).map_err(|_| stop())?;
+                let dst = reg >> 3;
+                if dst == 0 {
+                    eax = Some(addr);
+                }
+                code.push(0xb8 + dst);
+                code.extend_from_slice(&addr.to_le_bytes());
+                code.extend_from_slice(&[0x90, 0x90]);
+                continue;
+            }
+            [0x31, 0xff | 0xf6 | 0xd2, ..] => {
+                code.extend_from_slice(&text[pc..pc + 2]);
+                continue;
+            }
+            [0x48, 0x83, 0xf8, _, ..] | [0x40, 0x0f, 0x95, 0xc7, ..] => {
+                code.extend_from_slice(&text[pc..pc + 4]);
+                continue;
+            }
+            [0x0f, 5, ..] => (2, 0, classify(Transfer::Syscall(eax.ok_or_else(stop)?))),
+            [0xff, 0x15, a, b, c, d, ..] => {
+                let slot = relative(6, [*a, *b, *c, *d])?;
+                if slot == 0 {
+                    return Err(stop());
+                }
+                (6, slot, classify(Transfer::Import(slot)))
+            }
+            _ => return Err(stop()),
+        };
+        let boundary = boundary.ok_or_else(stop)?;
+        eax = None;
+        code.extend_from_slice(&[0x0f, 0x0b]);
+        code.resize(pc + len, 0xcc);
+        sites.push(Site {
+            pc,
+            next: code.len(),
+            arg,
+        });
+        if boundary == Boundary::Exit {
+            return Ok(Plan { entry, code, sites });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn syscall_inside_an_immediate_and_data_after_exit_are_not_sites() {
+        let bytes = [0xb8, 0x0f, 5, 0, 0, 0x0f, 5, 0x0f, 5];
+        let p = plan(0, &bytes, |t| {
+            (t == Transfer::Syscall(0x50f)).then_some(Boundary::Exit)
+        })
+        .unwrap();
+        assert_eq!(p.code, [0xb8, 0x0f, 5, 0, 0, 0x0f, 0x0b]);
+        assert_eq!(
+            p.sites,
+            [Site {
+                pc: 5,
+                next: 7,
+                arg: 0
+            }]
+        );
+    }
+
+    #[test]
+    fn fixed_slot_and_guest_address_do_not_need_identity_memory() {
+        let bytes = [
+            0x48, 0x8d, 0x35, 0xf9, 0xff, 0xff, 0xff, 0xff, 0x15, 3, 0, 0, 0,
+        ];
+        let p = plan(0x4000, &bytes, |t| {
+            (t == Transfer::Import(0x4010)).then_some(Boundary::Exit)
+        })
+        .unwrap();
+        assert_eq!(&p.code[..7], &[0xbe, 0, 0x40, 0, 0, 0x90, 0x90]);
+        assert_eq!(p.sites[0].arg, 0x4010);
+        assert!(plan(0x4000, &bytes, |_| Some(Boundary::Resume)).is_err());
+    }
+
+    #[test]
+    fn unknown_transfers_and_state_are_not_native() {
+        for bytes in [
+            &[0xc3][..],
+            &[0xff, 0xd0],
+            &[0xeb, 1],
+            &[0x0f, 5],
+            &[0x64, 0x90],
+            &[0x0f, 0x53, 0xc1],
+            &[0xb8, 1],
+            &[0x0f, 0x31],
+        ] {
+            assert!(
+                plan(0, bytes, |_| Some(Boundary::Exit))
+                    .unwrap_err()
+                    .contains("native-x64-unproved-edge")
+            );
+        }
+    }
+}
