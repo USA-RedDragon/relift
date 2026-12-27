@@ -2,6 +2,10 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
+modes	n/a	hardware-issues.cpu-and-memory-issues.flashcarts-may-initialize-memory-on-boot	initialization by an optional flash cartridge bootloader is not a property of the base console; the separate power-on RAM row remains open
+modes	n/a	hardware-issues.video-issues.safe-margins-on-screen	television overscan is a display setting with no guest-visible state
+modes	n/a	hardware-issues.audio-issues.audio-lines-in-cartridge-slot	the impedance and connector warning is about the physical analog output; cartridge audio mixing is a separate row and remains open
+modes	n/a	hardware-issues.peripherals-etc.no-reset-button-on-a-nomad	the physical absence of a button has no guest-readable state; arriving reset events are separate
 registers	n/a	vdp:r14	unused on retail consoles: they only address the 128 KiB VRAM mode, which is not fitted
 registers	partial	0xa1000e 0xa10010 0xa10012 0xa10014 0xa10016 0xa10018 0xa1001a 0xa1001c 0xa1001e	the serial registers hold what is written; no serial transfer and no receive interrupt
 modes	partial	vdp-debug.debug-register-0 kabuto-hardware-notes.the-mighty-debug-register kabuto-hardware-notes.the-mighty-debug-register.debug-register-bits	layer masking and sprite phase controls work; PSG test output and undocumented test signals are not modeled
