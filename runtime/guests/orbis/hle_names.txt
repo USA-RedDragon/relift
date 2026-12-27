@@ -103,6 +103,8 @@ pthread_join
 pthread_getspecific
 pthread_mutexattr_destroy
 pthread_self
+pthread_getschedparam
+pthread_setschedparam
 pthread_mutexattr_settype
 pthread_key_create
 pthread_mutex_init

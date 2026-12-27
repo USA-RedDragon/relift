@@ -26,6 +26,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x125f9c436d03ca75ull, "scePthreadAttrSetguardsize", h_scePthreadAttrSetguardsize, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x128b51f1adc049feull, "pthread_self", h_pthread_self, NULL, RL_ORBIS_HLE_BOTH },
     { 0x13a6a8df8c0fc3e5ull, "stat", h_stat, "libkernel", RL_ORBIS_HLE_PS5 },
+    { 0x148b37fd4413f6c8ull, "pthread_getschedparam", h_pthread_getschedparam, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x1499a09664cc76beull, "getargv", h_getargv, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x1573d61cd93c39fdull, "scePthreadAttrGetschedparam", h_scePthreadAttrGetschedparam, NULL, RL_ORBIS_HLE_BOTH },
     { 0x171559a81000ee4bull, "_write", h__write, NULL, RL_ORBIS_HLE_BOTH },
@@ -103,6 +104,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x5b9cf8799ae311abull, "sceAgcDriverRegisterResource", h_sceAgcDriverRegisterResource, "libSceAgcDriver", RL_ORBIS_HLE_PS5 },
     { 0x5c3de60dec9b0a79ull, "scePthreadRwlockTryrdlock", h_scePthreadRwlockTryrdlock, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x5e5369ee3cc688faull, "sceAgcDriverSetTFRing", h_sceAgcDriverSetTFRing, "libSceAgcDriver", RL_ORBIS_HLE_PS5 },
+    { 0x5ecf617620fbb000ull, "pthread_setschedparam", h_pthread_setschedparam, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x5ff366e4a2d111e8ull, "sceAgcDriverRegisterOwner", h_sceAgcDriverRegisterOwner, "libSceAgcDriver", RL_ORBIS_HLE_PS5 },
     { 0x6121d10512e7da92ull, "_writev", h__writev, NULL, RL_ORBIS_HLE_BOTH },
     { 0x622054b73fe91a47ull, "sceHttp2Term", h_sceHttp2Term, "libSceHttp2", RL_ORBIS_HLE_PS5 },
@@ -333,4 +335,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xff81827d874d175bull, "sceImeUpdate", h_sceImeUpdate, "libSceIme", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 326;
+const size_t rl_orbis_hle_count = 328;

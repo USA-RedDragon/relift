@@ -386,17 +386,24 @@ int rl_orbis_thread_sched_get(uint64_t handle, rl_orbis_sched *out)
     return found ? 0 : RL_ORBIS_ESRCH;
 }
 
-int rl_orbis_thread_sched_setprio(uint64_t handle, int32_t priority)
+int rl_orbis_thread_sched_set(uint64_t handle, uint32_t policy, int32_t priority)
 {
     pthread_mutex_lock(&g_lock);
     rl_orbis_thread *t = find(handle);
     int error = !t || t->finished ? RL_ORBIS_ESRCH : priority < RL_ORBIS_PRIO_MIN || priority > RL_ORBIS_PRIO_MAX ? RL_ORBIS_EINVAL : 0;
     if (!error) {
+        if (policy)
+            t->sched.policy = policy;
         t->sched.priority = priority;
         priority_hint(t->rt, priority);
     }
     pthread_mutex_unlock(&g_lock);
     return error;
+}
+
+int rl_orbis_thread_sched_setprio(uint64_t handle, int32_t priority)
+{
+    return rl_orbis_thread_sched_set(handle, 0, priority);
 }
 
 int rl_orbis_thread_sched_setaffinity(uint64_t handle, uint64_t mask)

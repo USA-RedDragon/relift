@@ -484,6 +484,8 @@ static bool hle_library_matches(const rl_orbis_hle *hle, const char *library, un
     static const struct { uint64_t nid; const char *source, *alias; unsigned profile; } aliases[] = {
         { UINT64_C(0x9fcf2fc770b99d6f), "libkernel", "libScePosix", RL_ORBIS_HLE_PS5 },
         { UINT64_C(0x13a6a8df8c0fc3e5), "libkernel", "libScePosix", RL_ORBIS_HLE_PS5 },
+        { UINT64_C(0x148b37fd4413f6c8), "libkernel", "libScePosix", RL_ORBIS_HLE_PS5 },
+        { UINT64_C(0x5ecf617620fbb000), "libkernel", "libScePosix", RL_ORBIS_HLE_PS5 },
     };
     if (!hle->library)
         return true;

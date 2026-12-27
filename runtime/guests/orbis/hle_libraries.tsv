@@ -200,6 +200,8 @@ scePthreadRwlockTrywrlock	libkernel	ps5
 scePthreadMutexTimedlock	libkernel	ps5
 scePthreadRwlockTimedrdlock	libkernel	ps5
 scePthreadRwlockTimedwrlock	libkernel	ps5
+pthread_getschedparam	libkernel	ps5
+pthread_setschedparam	libkernel	ps5
 sceKernelReleaseDirectMemory	libkernel	ps5
 scePadSetVibration	libScePad	ps5
 scePadSetLightBar	libScePad	ps5

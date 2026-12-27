@@ -84,6 +84,7 @@ int rl_orbis_thread_attrs_get(uint64_t handle, rl_orbis_thread_attrs *out);
 int rl_orbis_thread_sched_get(uint64_t handle, rl_orbis_sched *out);
 /** @brief Updates guest priority and attempts a host priority hint. */
 int rl_orbis_thread_sched_setprio(uint64_t handle, int32_t priority);
+int rl_orbis_thread_sched_set(uint64_t handle, uint32_t policy, int32_t priority);
 /** @brief Updates a guest-visible affinity mask without pinning the host. */
 int rl_orbis_thread_sched_setaffinity(uint64_t handle, uint64_t mask);
 /** @brief Copies a live thread's guest name to addr. */

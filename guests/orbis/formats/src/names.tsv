@@ -4250,7 +4250,7 @@ pthread_getconcurrency	freebsd
 pthread_getcpuclockid	freebsd
 pthread_getname_np	freebsd
 pthread_getprio	freebsd
-pthread_getschedparam	freebsd
+pthread_getschedparam	freebsd,relift
 pthread_getspecific	freebsd,relift
 pthread_getthreadid_np	freebsd
 pthread_join	freebsd,relift
@@ -4317,7 +4317,7 @@ pthread_setcanceltype	freebsd
 pthread_setconcurrency	freebsd
 pthread_setname_np	freebsd
 pthread_setprio	freebsd
-pthread_setschedparam	freebsd
+pthread_setschedparam	freebsd,relift
 pthread_setspecific	freebsd,relift
 pthread_sigmask	freebsd
 pthread_signals_block_np	freebsd

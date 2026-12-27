@@ -200,10 +200,15 @@ uint64_t h_scePthreadAttrSetdetachstate(rl_orbis_call *k)
     return rl_orbis_sce_error(found ? 0 : RL_ORBIS_EINVAL);
 }
 
+static bool sched_policy_valid(uint32_t policy)
+{
+    return policy == RL_ORBIS_SCHED_FIFO || policy == SCHED_OTHER_GUEST || policy == SCHED_RR_GUEST;
+}
+
 uint64_t h_scePthreadAttrSetschedpolicy(rl_orbis_call *k)
 {
     uint32_t policy = (uint32_t)k->a[1];
-    if (policy != RL_ORBIS_SCHED_FIFO && policy != SCHED_OTHER_GUEST && policy != SCHED_RR_GUEST)
+    if (!sched_policy_valid(policy))
         return rl_orbis_sce_error(RL_ORBIS_EINVAL);
     rl_mutex_lock(&g_attrs_lock);
     thread_attr **p = attr_slot(k->a[0]);
@@ -243,6 +248,38 @@ uint64_t h_scePthreadGetprio(rl_orbis_call *k) { return get_thread_sched(k, fals
 uint64_t h_scePthreadGetaffinity(rl_orbis_call *k) { return get_thread_sched(k, true); }
 uint64_t h_scePthreadSetprio(rl_orbis_call *k) { return rl_orbis_sce_error(rl_orbis_thread_sched_setprio(k->a[0], (int32_t)k->a[1])); }
 uint64_t h_scePthreadSetaffinity(rl_orbis_call *k) { return rl_orbis_sce_error(rl_orbis_thread_sched_setaffinity(k->a[0], k->a[1])); }
+
+uint64_t h_pthread_getschedparam(rl_orbis_call *k)
+{
+    uint64_t policy_out = k->a[1], param_out = k->a[2];
+    if (!policy_out || !param_out)
+        return RL_ORBIS_EINVAL;
+    if (!k->a[0])
+        return RL_ORBIS_ESRCH;
+    rl_orbis_thread_attrs info;
+    int error = rl_orbis_thread_attrs_get(k->a[0], &info);
+    if (error)
+        return error;
+    if (!rl_orbis_guest_accessible(policy_out, sizeof info.sched.policy, RL_VM_W) ||
+        !rl_orbis_guest_accessible(param_out, sizeof info.sched.priority, RL_VM_W) ||
+        !rl_orbis_write(policy_out, &info.sched.policy, sizeof info.sched.policy) ||
+        !rl_orbis_write(param_out, &info.sched.priority, sizeof info.sched.priority))
+        return RL_ORBIS_EFAULT;
+    return 0;
+}
+
+uint64_t h_pthread_setschedparam(rl_orbis_call *k)
+{
+    uint32_t policy = (uint32_t)k->a[1];
+    uint64_t param_in = k->a[2];
+    if (!param_in || !sched_policy_valid(policy))
+        return RL_ORBIS_EINVAL;
+    int32_t priority;
+    if (!rl_orbis_guest_accessible(param_in, sizeof priority, RL_VM_R) ||
+        !rl_orbis_read(param_in, &priority, sizeof priority))
+        return RL_ORBIS_EFAULT;
+    return rl_orbis_thread_sched_set(k->a[0], policy, priority);
+}
 
 static int thread_name(uint64_t addr, char name[RL_ORBIS_THREAD_NAME])
 {

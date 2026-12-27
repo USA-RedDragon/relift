@@ -213,6 +213,7 @@ static const char *const g_imports[] = {
     "pthread_setspecific", "pthread_equal", "pthread_mutex_unlock", "pthread_cond_timedwait", "poll", "pthread_rwlock_unlock",
     "pthread_detach", "pthread_mutexattr_init", "pthread_mutex_lock", "munmap", "pthread_mutex_destroy", "pthread_mutex_trylock",
     "sched_yield", "pthread_join", "pthread_getspecific", "pthread_mutexattr_destroy", "pthread_self", "pthread_mutexattr_settype",
+    "pthread_getschedparam", "pthread_setschedparam",
     "pthread_key_create", "pthread_mutex_init", "madvise", "pthread_once", "pthread_cond_wait", "raise", "pthread_cond_signal",
     "scePthreadAttrDestroy", "scePthreadAttrGetschedparam", "scePthreadAttrInit", "scePthreadAttrSetinheritsched",
     "scePthreadAttrSetschedparam", "scePthreadAttrSetstacksize", "scePthreadCondBroadcast", "scePthreadCondDestroy",
@@ -5157,6 +5158,31 @@ TEST(orbis_ps5_posix_gettimeofday_shares_only_the_kernel_binding)
     }
 }
 
+TEST(orbis_ps5_posix_scheduler_binds_only_the_two_verified_libraries)
+{
+    const uint64_t nids[] = { UINT64_C(0x148b37fd4413f6c8), UINT64_C(0x5ecf617620fbb000) };
+    static const struct { const char *library; bool ps5; int status; } cases[] = {
+        { "libScePosix", true, 92 }, { "libkernel", true, 92 },
+        { "libSceFake", true, 70 }, { "libScePosix", false, 70 },
+    };
+    for (size_t n = 0; n < sizeof nids / sizeof nids[0]; n++) {
+        for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+            rl_orbis_segment segs[2];
+            fill_segments(segs);
+            const rl_orbis_import imports[] = {
+                { SLOT_MISSING, nids[n], cases[i].library, "libkernel" },
+                { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+            };
+            rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+            p.entry = CODE + 0x2e0;
+            p.gfx10 = cases[i].ps5;
+            run_args a = { &p, NULL };
+            char out[4096];
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), cases[i].status);
+        }
+    }
+}
+
 TEST(orbis_ps5_stat_binds_only_the_two_verified_libraries)
 {
     static const struct { const char *library; bool ps5; int status; } cases[] = {
@@ -6690,6 +6716,68 @@ TEST(orbis_audioout_close_wakes_a_draining_thread_and_leaves_gain_accessible)
     rl_menu_close();
     CHECK_EQ(H1("sceAudioOutClose", reopened), 0);
     rl_audio_set_backend(NULL);
+}
+
+TEST(orbis_posix_pthread_schedparam_reads_and_updates_guest_state)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t self = H0("pthread_self"), policy = scratch(), param = policy + 8;
+    CHECK(self && policy);
+    CHECK_EQ(H3("pthread_getschedparam", self, policy, param), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), policy), 1);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), param), 700);
+    CHECK_EQ(H2("scePthreadSetaffinity", self, 2), 0);
+    const uint32_t priorities[] = { 256, 767, 499 };
+    for (uint32_t p = 1; p <= 3; p++) {
+        uint32_t priority = priorities[p - 1];
+        CHECK(rl_orbis_write(param, &priority, sizeof priority));
+        CHECK_EQ(H3("pthread_setschedparam", self, UINT64_C(0xfeedface00000000) | p, param), 0);
+        const uint64_t sentinel = UINT64_C(0xa5a5a5a5ffffffff);
+        CHECK(rl_orbis_write(policy, &sentinel, sizeof sentinel));
+        CHECK(rl_orbis_write(param, &sentinel, sizeof sentinel));
+        CHECK_EQ(H3("pthread_getschedparam", self, policy, param), 0);
+        CHECK_EQ(rl_orbis_ld64(policy), UINT64_C(0xa5a5a5a500000000) | p);
+        CHECK_EQ(rl_orbis_ld64(param), UINT64_C(0xa5a5a5a500000000) | priority);
+        CHECK_EQ(H2("scePthreadGetprio", self, param), 0);
+        CHECK_EQ(rl_ld32(rl_orbis_mem(), param), priority);
+    }
+    CHECK_EQ(H2("scePthreadGetaffinity", self, param), 0);
+    CHECK_EQ(rl_orbis_ld64(param), 2);
+}
+
+TEST(orbis_posix_pthread_schedparam_rejects_bad_arguments_without_changes)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t self = H0("pthread_self"), policy = scratch(), param = policy + 8;
+    CHECK(self && policy);
+    uint64_t errno_addr = H0("__error");
+    CHECK(errno_addr);
+    const uint32_t sentinel = 0xabcdef12, priority = 500;
+    CHECK(rl_orbis_write(errno_addr, &sentinel, sizeof sentinel));
+    CHECK(rl_orbis_write(policy, &sentinel, sizeof sentinel));
+    CHECK(rl_orbis_write(param, &priority, sizeof priority));
+    CHECK_EQ(H3("pthread_getschedparam", UINT64_MAX, policy, param), 3);
+    CHECK_EQ(H3("pthread_setschedparam", UINT64_MAX, 3, param), 3);
+    CHECK_EQ(H3("pthread_getschedparam", self, 0, param), 22);
+    CHECK_EQ(H3("pthread_getschedparam", self, policy, 0), 22);
+    CHECK_EQ(H3("pthread_setschedparam", self, 3, 0), 22);
+    CHECK_EQ(H3("pthread_getschedparam", self, UINT64_MAX, param), 14);
+    CHECK_EQ(H3("pthread_getschedparam", self, policy, CODE), 14);
+    CHECK_EQ(H3("pthread_setschedparam", self, 3, UINT64_MAX), 14);
+    CHECK_EQ(H3("pthread_setschedparam", self, 0, param), 22);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), policy), sentinel);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), param), priority);
+    const int32_t invalid_priorities[] = { -1, 255, 768 };
+    for (size_t i = 0; i < sizeof invalid_priorities / sizeof invalid_priorities[0]; i++) {
+        CHECK(rl_orbis_write(param, &invalid_priorities[i], sizeof invalid_priorities[i]));
+        CHECK_EQ(H3("pthread_setschedparam", self, 3, param), 22);
+    }
+    CHECK_EQ(H3("pthread_getschedparam", self, policy, param), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), policy), 1);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), param), 700);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), errno_addr), sentinel);
 }
 
 TEST(orbis_sce_pthread_attributes_report_configured_stack_size)
