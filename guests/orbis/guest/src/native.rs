@@ -1,4 +1,4 @@
-//! Closed PS5 entry regions in the direct guest window.
+//! Closed PS4 and PS5 regions restricted to the common Jaguar and Zen 2 subset.
 
 use crate::{Discovered, Program};
 use relift_cpu_x86::native::{Boundary, Plan, outlined_data};
@@ -7,9 +7,6 @@ use std::fmt::Write as _;
 
 /// Build a closed entry region and bind each call to its exact import index.
 pub fn region(p: &Program, found: &Discovered) -> Result<Plan, String> {
-    if !p.ps5 {
-        return Err("native-x64-profile: need PS5".into());
-    }
     let entry = p.entry();
     let s = p
         .elf

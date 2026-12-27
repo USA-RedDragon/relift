@@ -250,6 +250,20 @@ mod tests {
     }
 
     #[test]
+    fn only_register_sse2_integer_forms_can_run_unconditionally() {
+        let make = |opcode, operands| {
+            let text = [0x66, 0x0f, opcode, operands, 0xff, 0x15, 1, 0, 0, 0];
+            outlined(0, &text, [(0, 0), (4, 0)], |_| Some(Boundary::Exit))
+        };
+        for opcode in [0x6e, 0x7e, 0xd4, 0xef, 0xfe] {
+            assert!(make(opcode, 0xc7).is_ok());
+            assert!(make(opcode, 0x07).is_err());
+        }
+        assert!(make(0x7e, 0xc4).is_err());
+        assert!(make(0x53, 0xc7).is_err());
+    }
+
+    #[test]
     fn rip_relative_data_needs_explicit_permission() {
         let text = [
             0xc6, 5, 93, 0, 0, 0, b'p', 0x8b, 5, 87, 0, 0, 0, 0xff, 0x15, 1, 0, 0, 0,

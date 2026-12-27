@@ -55,6 +55,8 @@ pub fn outlined_data(
         let mut trap = None;
         let size = match text.get(off..).ok_or_else(fail)? {
             [0x90, ..] => 1,
+            [0x66, 0x0f, 0x6e | 0xd4 | 0xef | 0xfe, 0xc0..=0xff, ..] => 4,
+            [0x66, 0x0f, 0x7e, reg @ 0xc0..=0xff, ..] if reg & 7 != 4 => 4,
             [0xc6, 5, a, b, c, d, _, ..] if plain(relative(7, disp(*a, *b, *c, *d))?, 1, true) => 7,
             [op @ (0x8b | 0x89), reg, a, b, c, d, ..]
                 if reg & 0xc7 == 5

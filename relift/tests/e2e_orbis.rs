@@ -625,6 +625,49 @@ mod native_ps5 {
     }
 
     #[test]
+    fn register_simd_matches_lifted_exit_on_both_profiles() {
+        let root = tiny::scratch("orbis-native-simd");
+        for ps5_tags in [false, true] {
+            let name = if ps5_tags { "zen-simd" } else { "jaguar-simd" };
+            let bytes = synth::build_split(
+                &Spec {
+                    code: vec![
+                        0xbf, 19, 0, 0, 0, 0x66, 0x0f, 0x6e, 0xc7, 0x66, 0x0f, 0xfe, 0xc0, 0x66,
+                        0x0f, 0x7e, 0xc7, 0xff, 0x15, 0xe9, 0x3f, 0, 0,
+                    ],
+                    imports: vec![ImportSpec {
+                        library: "libkernel".into(),
+                        library_id: 1,
+                        module: "libkernel".into(),
+                        module_id: 1,
+                        funcs: vec!["_exit".into()],
+                    }],
+                    ps5_tags,
+                    ..Spec::default()
+                },
+                &[],
+            );
+            let (dir, built) = build(&root, name, &bytes, "both");
+            assert!(built.status.success(), "{built:?}");
+            for engine in ["lifted", "native"] {
+                let out = relift_proc::command(dir.join(name))
+                    .current_dir(root.join(name))
+                    .env("RELIFT_CPU_EXEC", engine)
+                    .env("RELIFT_X64_NATIVE_TRACE", "1")
+                    .output()
+                    .unwrap();
+                assert_eq!(out.status.code(), Some(38), "{out:?}");
+                assert_eq!(
+                    String::from_utf8_lossy(&out.stderr)
+                        .matches("native-x64: boundary")
+                        .count(),
+                    usize::from(engine == "native")
+                );
+            }
+        }
+    }
+
+    #[test]
     fn data_import_uses_lifted_runner() {
         let root = tiny::scratch("orbis-data-native");
         let bytes = synth::build_split_object(
