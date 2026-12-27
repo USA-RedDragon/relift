@@ -1087,7 +1087,7 @@ static int64_t proc_view(const char *path, uint32_t flags)
     if (!normalize(path, norm, sizeof norm) || (flags & L_O_ACCMODE) != L_O_RDONLY)
         return PROC_HOST;
     if ((lx_mnt_active() || lx.root) && !strcmp(norm, "/proc/mounts"))
-        return mount_view(false, flags);
+        return (flags & L_O_PATH) ? -L_EINVAL : mount_view(false, flags);
     if (strncmp(norm, "/proc/", 6) != 0)
         return PROC_HOST;
     const char *rest = norm + 6;
@@ -1101,10 +1101,12 @@ static int64_t proc_view(const char *path, uint32_t flags)
     else
         return PROC_HOST;
     if ((lx_mnt_active() || lx.root) && (!strcmp(rest, "mountinfo") || !strcmp(rest, "mounts")))
-        return mount_view(!strcmp(rest, "mountinfo"), flags);
+        return (flags & L_O_PATH) ? -L_EINVAL : mount_view(!strcmp(rest, "mountinfo"), flags);
     bool stat = strcmp(rest, "stat") == 0;
     if (!stat && strcmp(rest, "status") != 0)
         return PROC_HOST;
+    if (flags & L_O_PATH)
+        return -L_EINVAL;
     char host[32];
     snprintf(host, sizeof host, "/proc/self/%s", rest);
     int64_t h = hio_open(HIO_CWD, host, L_O_RDONLY, 0);
@@ -1157,9 +1159,14 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
     int64_t rc = dir_arg(dirfd, path, &dir);
     if (rc < 0)
         return rc;
+    bool path_only = (flags & L_O_PATH) != 0;
+    if (path_only)
+        flags &= L_O_PATH | L_O_DIRECTORY | L_O_NOFOLLOW | L_O_CLOEXEC;
     uint32_t mode = mode_arg & ~lx.umask;
     const rl_linux_module *vm = module_at(path);
     if (vm) {
+        if (path_only)
+            return -L_EINVAL;
         if ((flags & L_O_ACCMODE) != L_O_RDONLY || (flags & (L_O_CREAT | L_O_TRUNC)))
             return -L_EACCES;
         int64_t fd = alloc_fd(-1, 0, (flags & L_O_CLOEXEC) != 0);
@@ -1171,6 +1178,8 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
         return fd;
     }
     if (vdir_exists(path) && !root_real(path)) {
+        if (path_only)
+            return -L_EINVAL;
         if ((flags & L_O_ACCMODE) != L_O_RDONLY || (flags & (L_O_CREAT | L_O_TRUNC)))
             return -L_EISDIR;
         char norm[PATH_CAP];
@@ -1196,7 +1205,7 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
     rc = host_path(path, hp, sizeof hp, !(flags & L_O_NOFOLLOW) && (flags & (L_O_CREAT | L_O_EXCL)) != (L_O_CREAT | L_O_EXCL));
     if (rc < 0)
         return rc;
-    if (lx_mnt_dev_ok() < 0) {
+    if (!path_only && lx_mnt_dev_ok() < 0) {
         l_stat st;
         uint32_t t = hio_stat(dir, hp, (flags & L_O_NOFOLLOW) != 0, &st) == 0 ? (st.st_mode & L_S_IFMT) : 0;
         if (t == L_S_IFCHR || t == L_S_IFBLK)
@@ -1816,7 +1825,7 @@ static int64_t sys_fcntl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         int64_t f = hio_get_status_flags(h);
         if (f >= 0 && lx.fds[fd].records == LX_RECORDS_SIGNALFD && lx_signalfd_nonblock(h, -1) == 1)
             f |= L_O_NONBLOCK;
-        return f < 0 ? f : (f | L_O_LARGEFILE);
+        return f < 0 || (f & L_O_PATH) ? f : (f | L_O_LARGEFILE);
     }
     case L_F_SETFL:
         if (lx.fds[fd].records == LX_RECORDS_SIGNALFD && lx_signalfd_nonblock(h, -1) == 1) {

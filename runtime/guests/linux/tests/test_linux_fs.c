@@ -507,6 +507,46 @@ static void put_how(uint64_t where, uint64_t flags, uint64_t mode, uint64_t reso
     memcpy(at(where), h, sizeof h);
 }
 
+#if defined(__linux__)
+TEST(opath_open_holds_the_object_without_allowing_file_io)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    const uint64_t H = M + 0x800, B = M + 0x900;
+    CHECK_EQ(chmod("f", 0), 0);
+    int64_t dir = gopen(c, ".", L_O_PATH | L_O_DIRECTORY);
+    CHECK(dir >= 0);
+    CHECK_EQ(S4(c, NR_fcntl, dir, L_F_GETFL, 0, 0), L_O_PATH | L_O_DIRECTORY);
+    int64_t fd = S4(c, NR_openat, dir, str(M, "f"), L_O_PATH | L_O_WRONLY | L_O_TRUNC | L_O_CLOEXEC, 0);
+    CHECK(fd >= 0);
+    CHECK_EQ(S4(c, NR_fcntl, fd, L_F_GETFL, 0, 0), L_O_PATH);
+    CHECK_EQ(S4(c, NR_fcntl, fd, L_F_GETFD, 0, 0), 1);
+    CHECK_EQ(S2(c, NR_fstat, fd, B), 0);
+    l_stat st;
+    memcpy(&st, at(B), sizeof st);
+    CHECK(st.st_size > 0);
+    CHECK_EQ(st.st_mode & 0777, 0);
+    CHECK_EQ(S4(c, NR_read, fd, B, 1, 0), -L_EBADF);
+    CHECK_EQ(S4(c, NR_write, fd, B, 1, 0), -L_EBADF);
+    CHECK_EQ(S2(c, NR_fchmod, fd, 0600), -L_EBADF);
+    CHECK_EQ(S4(c, NR_fcntl, fd, L_F_SETFL, L_O_NONBLOCK, 0), -L_EBADF);
+    CHECK_EQ(S4(c, NR_lseek, fd, 0, 0, 0), -L_EBADF);
+    int64_t copy = S1(c, NR_dup, fd);
+    CHECK(copy >= 0);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    CHECK_EQ(S4(c, NR_read, copy, B, 1, 0), -L_EBADF);
+    CHECK_EQ(S1(c, NR_fchdir, copy), -L_ENOTDIR);
+    CHECK_EQ(S1(c, NR_fchdir, dir), 0);
+    CHECK_EQ(gopen(c, "f", L_O_PATH | L_O_DIRECTORY), -L_ENOTDIR);
+    put_how(H, L_O_PATH | L_O_TRUNC, 0, 0);
+    CHECK_EQ(S4(c, NR_openat2, dir, str(M, "f"), H, 24), -L_EINVAL);
+    put_how(H, L_O_PATH | L_O_CLOEXEC, 0, 0);
+    CHECK(S4(c, NR_openat2, dir, str(M, "f"), H, 24) >= 0);
+}
+#endif
+
 TEST(openat2_checks_open_how_and_resolves_with_its_flags)
 {
     if (!need_links())

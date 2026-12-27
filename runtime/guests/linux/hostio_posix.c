@@ -37,6 +37,17 @@ void hio_init(void) { signal(SIGPIPE, SIG_IGN); }
 
 int64_t hio_open(int dir, const char *path, uint32_t lf, uint32_t mode)
 {
+#if defined(__linux__)
+    if (lf & L_O_PATH) {
+        int f = O_PATH | O_CLOEXEC;
+        if (lf & L_O_DIRECTORY)
+            f |= O_DIRECTORY;
+        if (lf & L_O_NOFOLLOW)
+            f |= O_NOFOLLOW;
+        int fd = openat(dirfd_of(dir), path, f);
+        return fd < 0 ? fail() : fd;
+    }
+#endif
     int f = 0;
     switch (lf & L_O_ACCMODE) {
     case L_O_RDONLY:
@@ -334,6 +345,10 @@ int64_t hio_get_status_flags(int fd)
     int f = fcntl(fd, F_GETFL);
     if (f < 0)
         return fail();
+#if defined(__linux__)
+    if (f & O_PATH)
+        return L_O_PATH | ((f & O_DIRECTORY) ? L_O_DIRECTORY : 0) | ((f & O_NOFOLLOW) ? L_O_NOFOLLOW : 0);
+#endif
     int64_t r = 0;
     switch (f & O_ACCMODE) {
     case O_WRONLY:
