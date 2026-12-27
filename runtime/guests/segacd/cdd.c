@@ -204,8 +204,11 @@ static void advance(segacd_cdd *d, int32_t step)
         d->status_code = SEGACD_CDD_LEAD_IN_AREA;
         d->track = 0xA0;
     } else {
+        /// coverage: segacd/commands status:0xc
         d->status_code = SEGACD_CDD_LEAD_OUT_AREA;
         d->track = 0xAA;
+        d->sector = d->toc.lead_out;
+        d->sample = 0;
     }
 }
 
@@ -425,12 +428,8 @@ static void request(segacd_cdd *d)
 }
 
 /// coverage: segacd/modes cdd.play
-static void seek(segacd_cdd *d, uint8_t then)
+static void seek_to(segacd_cdd *d, int32_t lba, uint8_t then)
 {
-    uint32_t minute = d->command[2] * 10u + d->command[3];
-    uint32_t second = d->command[4] * 10u + d->command[5];
-    uint32_t frame = d->command[6] * 10u + d->command[7];
-    int32_t lba = msf_to_lba(minute, second, frame) - 3;
     d->counter = 0;
     d->status_code = SEGACD_CDD_SEEKING;
     d->seeking = then;
@@ -438,6 +437,14 @@ static void seek(segacd_cdd *d, uint8_t then)
     d->sector = lba;
     d->sample = 0;
     report_blank(d, 0xF);
+}
+
+static void seek(segacd_cdd *d, uint8_t then)
+{
+    uint32_t minute = d->command[2] * 10u + d->command[3];
+    uint32_t second = d->command[4] * 10u + d->command[5];
+    uint32_t frame = d->command[6] * 10u + d->command[7];
+    seek_to(d, msf_to_lba(minute, second, frame) - 3, then);
 }
 
 static void resume(segacd_cdd *d, uint8_t status)
@@ -500,6 +507,17 @@ void segacd_cdd_process(segacd_cdd *d)
             d->sample = 0;
             report_blank(d, 0xF);
             break;
+        case SEGACD_CDD_CMD_TRACK_CUE: {
+            unsigned hi = d->command[2], lo = d->command[3];
+            unsigned track = 10u * hi + lo;
+            if (!d->loaded)
+                d->status_code = SEGACD_CDD_NO_DISC;
+            else if (hi > 9 || lo > 9 || track == 0 || track > d->toc.count)
+                d->status_code = SEGACD_CDD_COMMAND_ERROR;
+            else
+                seek_to(d, track_start(d, (uint8_t)track), SEGACD_CDD_PLAYING);
+            break;
+        }
         case SEGACD_CDD_CMD_DOOR_OPEN:
             d->tray_open = true;
             d->status_code = SEGACD_CDD_TRAY_MOVING;

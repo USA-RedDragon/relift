@@ -261,6 +261,56 @@ TEST(cdd_idle_after_seek_reports_track_like_ares)
     CHECK_EQ(s[3], 1);
 }
 
+TEST(cdd_track_cue_reports_seek_then_plays_from_track_start)
+{
+    ready();
+    uint8_t s[10];
+    const uint8_t cue[9] = {SEGACD_CDD_CMD_TRACK_CUE, 0, 0, 2};
+    command(cue);
+    status(s);
+    CHECK_EQ(s[0], SEGACD_CDD_SEEKING);
+    CHECK_EQ(s[1], 0xF);
+    for (unsigned i = 2; i < 9; i++)
+        CHECK_EQ(s[i], 0);
+    CHECK(segacd_cdd_checksum_ok(s));
+    for (unsigned i = 0; i < 100 && d.status_code == SEGACD_CDD_SEEKING; i++)
+        segacd_cdd_tick(&d);
+    request(SEGACD_CDD_REQ_TRACK, 0, 0, s);
+    CHECK_EQ(s[0], SEGACD_CDD_PLAYING);
+    CHECK_EQ(s[3], 2);
+    request(SEGACD_CDD_REQ_RELATIVE, 0, 0, s);
+    CHECK_EQ(s[6], 0);
+    CHECK_EQ(s[7], 0);
+    segacd_cdd_sample(&d);
+    CHECK_EQ(d.raw_lba, 300);
+    const uint8_t missing[9] = {SEGACD_CDD_CMD_TRACK_CUE, 0, 0, 3};
+    command(missing);
+    status(s);
+    CHECK_EQ(s[0], SEGACD_CDD_COMMAND_ERROR);
+    CHECK_EQ(d.sector, 300);
+}
+
+TEST(cdd_reports_disc_end_at_the_lead_out_position)
+{
+    ready();
+    d.sector = 449;
+    d.track = 2;
+    const uint8_t play[9] = {SEGACD_CDD_CMD_PLAY};
+    command(play);
+    for (unsigned i = 0; i < 588; i++)
+        segacd_cdd_sample(&d);
+    uint8_t s[10];
+    request(SEGACD_CDD_REQ_TRACK, 0, 0, s);
+    CHECK_EQ(s[0], 0xC);
+    CHECK_EQ(s[2], 0xA);
+    CHECK_EQ(s[3], 0xA);
+    CHECK(segacd_cdd_checksum_ok(s));
+    request(SEGACD_CDD_REQ_ABSOLUTE, 0, 0, s);
+    CHECK_EQ(s[5], 8);
+    CHECK_EQ(s[6], 0);
+    CHECK_EQ(s[7], 0);
+}
+
 TEST(cdd_stop_pause_play_and_lead_out)
 {
     ready();
