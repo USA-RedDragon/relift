@@ -18,6 +18,11 @@ fn rv64_signal_frame_restores_the_modified_user_context() {
     );
 }
 
+#[test]
+fn rv64_clone_preserves_parent_tls_and_installs_child_tls() {
+    check_program("tls", include_str!("riscv_tls.S"), b"riscv tls\n", 10);
+}
+
 fn check_program(name: &str, assembly: &str, stdout: &[u8], status: i32) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
