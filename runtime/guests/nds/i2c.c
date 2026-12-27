@@ -175,6 +175,8 @@ static void begin(rl_nds *m, uint8_t cnt, uint64_t now)
             c->index = c->data;
             c->indexed = true;
         } else {
+            if (c->index == 0x30 && ((c->data ^ c->reg[0x30]) & 0x10))
+                nds_sdio_reset(m);
             bp_write(c, c->index++, c->data);
         }
     }

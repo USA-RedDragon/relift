@@ -581,7 +581,18 @@ uint8_t nds_camera_byte(rl_nds *m, bool read, uint8_t data);
 uint32_t nds_camera_read(rl_nds *m, uint32_t off, bool peek);
 void nds_camera_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now);
 
+typedef struct nds_sdio {
+    uint32_t host[128], address, remaining;
+    uint8_t cia[512];
+    bool selected, write, increment, function, irq;
+} nds_sdio;
+
+void nds_sdio_reset(rl_nds *m);
+uint32_t nds_sdio_read(rl_nds *m, uint32_t off, bool peek, uint64_t now);
+void nds_sdio_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now);
+
 typedef struct nds_dsidev {
+    nds_sdio sdio;
     nds_camera camera;
     nds_i2c i2c;
     nds_tsc tsc;

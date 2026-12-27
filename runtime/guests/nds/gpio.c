@@ -108,7 +108,7 @@ void rl_nds_dsi_set_console_id(rl_nds *m, uint64_t id) { m->dd.gpio.id = id; }
 bool nds_dsidev_has(uint32_t off)
 {
     return off == 0x4500 || off == 0x4600 || off == 0x4604 || off == 0x4700 || off == 0x4C00 || off == 0x4C04 || off == 0x4D00 ||
-           off == 0x4D04 || off == 0x4D08 || (off >= 0x4400 && off < 0x4500) || (off >= 0x4800 && off < 0x4A00);
+           off == 0x4D04 || off == 0x4D08 || (off >= 0x4400 && off < 0x4500) || (off >= 0x4800 && off < 0x4C00);
 }
 
 uint32_t nds_dsidev_read(rl_nds *m, uint32_t off, uint64_t now, bool peek)
@@ -116,6 +116,8 @@ uint32_t nds_dsidev_read(rl_nds *m, uint32_t off, uint64_t now, bool peek)
     uint32_t ext = m->dsi.ext7;
     if (off >= 0x4400 && off < 0x4500)
         return ext & NDS_EXT7_AES ? nds_aes_read(m, off, now, peek) : 0;
+    if (off >= 0x4A00 && off < 0x4C00)
+        return ext & (1u << 19) ? nds_sdio_read(m, off, peek, now) : 0;
     if (off >= 0x4800 && off < 0x4A00)
         return ext & NDS_EXT7_SDMMC ? nds_sdmmc_read(m, off, now, peek) : 0;
     switch (off) {
@@ -140,6 +142,11 @@ void nds_dsidev_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64
     if (off >= 0x4400 && off < 0x4500) {
         if (ext & NDS_EXT7_AES)
             nds_aes_write(m, off, v, mask, now);
+        return;
+    }
+    if (off >= 0x4A00 && off < 0x4C00) {
+        if (ext & (1u << 19))
+            nds_sdio_write(m, off, v, mask, now);
         return;
     }
     if (off >= 0x4800 && off < 0x4A00) {
@@ -173,6 +180,7 @@ void nds_dsidev_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64
 void nds_dsidev_reset(rl_nds *m)
 {
     nds_camera_reset(m);
+    nds_sdio_reset(m);
     nds_i2c_reset(m);
     nds_tsc_reset(m);
     nds_mic_reset(m);
