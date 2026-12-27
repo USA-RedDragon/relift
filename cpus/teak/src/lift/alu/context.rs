@@ -5,27 +5,6 @@ impl State<'_> {
         self.set(a, self.get(b));
         self.set(b, x);
     }
-    pub(in crate::lift) fn bank(&self, mask: u128) {
-        for (bit, a, b) in [(1, R4, R4B), (2, R1, R1B), (3, R0, R0B), (4, R7, R7B)] {
-            if mask & (1 << bit) != 0 {
-                self.switch(a, b);
-            }
-        }
-        let wide = self.bit(self.get(M1), 12);
-        for (bit, a, b, m, n, x, y) in [
-            (0, STEPI, STEPIB, MODI, MODIB, STEPI0, STEPI0B),
-            (5, STEPJ, STEPJB, MODJ, MODJB, STEPJ0, STEPJ0B),
-        ] {
-            if mask & (1 << bit) != 0 {
-                self.switch(a, b);
-                self.switch(m, n);
-                let v = self.get(x);
-                let w = self.get(y);
-                self.set(x, self.sel(wide, w, v));
-                self.set(y, self.sel(wide, v, w));
-            }
-        }
-    }
     pub(in crate::lift) fn bank_address(&self, mode: u128, a: u128, b: u128) {
         for (i, (x, y)) in [
             (AR0, SAR0),

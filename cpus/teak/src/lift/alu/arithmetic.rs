@@ -10,20 +10,6 @@ impl State<'_> {
         self.flag(2, self.or(zero, self.and(self.inv(ext), normalized)));
         ext
     }
-    pub(super) fn finish_sum(&self, reg: Reg, v: V, compare: bool) {
-        let ext = self.acc_flags(v);
-        if compare {
-            return;
-        }
-        let clamp = self.and(ext, self.inv(self.bit(self.get(M0), 1)));
-        self.flag(6, self.or(self.bit(self.get(FLAGS), 6), clamp));
-        let limit = self.sel(
-            self.bit(v, 39),
-            self.wide(0xffffffff80000000),
-            self.wide(0x7fffffff),
-        );
-        self.set(reg, self.sel(clamp, limit, v));
-    }
     pub(super) fn product(&self, i: usize) -> V {
         let p = self.z(self.get([P0, P1][i]), 64);
         let e = self.sh(self.z(self.get([PE0, PE1][i]), 64), 32);

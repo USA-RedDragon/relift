@@ -112,6 +112,9 @@ int main() {
         if (direct && word != 0x4990) directed = 2;
         if (mac) directed = word == 0x5eaa ? 33 : 32;
         if (word == 0x906c || word == 0x0039 || word == 0x5b1a || word == 0x8c60) directed = 1;
+        bool inclusive = word == 0x8468 || word == 0x8668 || word == 0x8868 || word == 0x8a68;
+        if (inclusive || word == 0x6f80 || word == 0xd590 || word == 0x45a0) directed = 1;
+        if (word == 0x8961) directed = 3;
         std::mt19937 saved;
         for (int trial = 0; trial < 8 + directed; ++trial) {
             if (trial == 8) saved = rng;
@@ -321,6 +324,30 @@ int main() {
                     state.fz = state.fm = state.fn = state.fc0 = state.fv = state.fe = 0;
                     state.flm = state.fvl = state.fr = state.iu[0] = state.iu[1] = 0;
                 }
+                if (inclusive || word == 0x6f80 || word == 0xd590 || word == 0x45a0) {
+                    state.Set<Teakra::mod1>(0);
+                    state.Set<Teakra::mod2>(0);
+                    state.Set<Teakra::arp0>(word == 0x6f80 ? 0x0108 : 0);
+                    state.r[0] = state.r[4] = 0x42;
+                    state.a[0] = 0x10002;
+                    state.a[1] = 0x80001234;
+                    state.b[0] = 0x3ffff;
+                    state.vtr0 = 0x8001;
+                    state.vtr1 = 3;
+                    if (inclusive) {
+                        state.a[0] = state.a[1] = 6;
+                        state.mixp = 0x7777;
+                    }
+                    if (word == 0x6f80) {
+                        state.r[0] = 0x10;
+                        state.r[4] = 0x20;
+                        data_ram[0x20] = 0x7fff;
+                        data_ram[0x10] = 1;
+                        data_ram[0x21] = 0xffff;
+                        data_ram[0x11] = 1;
+                    }
+                }
+                if (word == 0x8961) state.r[6] = 0x7fff + trial - 8;
                 if (bitrev) {
                     state.r[7] = reverse_inputs[trial - 8];
                     if (word == 0xd7ef) state.Set<Teakra::mod2>(0x80ff);

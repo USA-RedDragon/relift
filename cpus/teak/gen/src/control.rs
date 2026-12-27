@@ -13,22 +13,9 @@ struct Teak;
 impl Cpu for Teak {
     fn cut(g: &mut Gen<'_, Self>, name: &str, args: &[V], _: Option<u32>) -> R<Option<V>> {
         let method = match name {
-            "LowStatus" => "low_status",
-            "StatusMemory" => "status_memory",
-            "StatusOffset" => "status_offset",
-            "PushImm" => "push_imm",
-            "StackBus" => "stack_bus",
-            "StackExt" => "stack_ext",
-            "StackStatus" => "stack_status",
-            "StackProduct" => "stack_product",
-            "StackSpecial" => "stack_special",
-            "StackAcc" => "stack_acc",
             "ProgramJump" => "program_jump",
-            "Bank" => "bank",
-            "BankAddress" => "bank_address",
             "CallDirect" => "call_direct",
             "CallAcc" => "call_acc",
-            "Context" => "context",
             "ReturnPc" => "return_pc",
             "BlockRepeat" => "block_repeat",
             "RepeatOne" => "repeat_one",
@@ -226,30 +213,35 @@ impl Cpu for Teak {
     }
 
     fn read_reg(g: &mut Gen<'_, Self>, name: &str) -> Option<R<V>> {
-        let width =
-            match name {
-                "P0" | "P1" => 32,
-                "CBS" | "VTR0" | "VTR1" | "M3" | "MIXP" | "LC" | "LOOP1COUNT" | "LOOP2COUNT"
-                | "LOOP3COUNT" | "STT2" | "EXT0" | "EXT1" | "EXT2" | "EXT3" => 16,
-                "STEPI" | "STEPJ" | "MODI" | "MODJ" | "PAGE" | "PS0" | "PS1" | "PCMHI" | "FC1"
-                | "IE" | "PE0" | "PE1" | "PRPAGE" => {
-                    let width = match name {
-                        "PAGE" => 8,
-                        "STEPI" | "STEPJ" => 7,
-                        "MODI" | "MODJ" => 9,
-                        "PS0" | "PS1" | "PCMHI" => 2,
-                        "PRPAGE" => 4,
-                        _ => 1,
-                    };
-                    let raw = g.dy(K::Bits(16), format!("b.get({name})"));
-                    return Some(g.dx(&raw).map(|v| {
+        let width = match name {
+            "P0" | "P1" => 32,
+            "A1S" | "B1S" => 64,
+            "AR0" | "AR1" | "ARP0" | "ARP1" | "ARP2" | "ARP3" | "R0B" | "R1B" | "R4B" | "R7B"
+            | "STEPIB" | "STEPJB" | "MODIB" | "MODJB" | "STEPI0B" | "STEPJ0B" | "REPCS"
+            | "SFLAGS" | "SFC1" | "SPCMHI" | "SPS0" | "SPS1" | "SPAGE" | "SM0" | "SM1" | "SM2"
+            | "SM3" | "SAR0" | "SAR1" | "SARP0" | "SARP1" | "SARP2" | "SARP3" | "PRPAGE"
+            | "CBS" | "VTR0" | "VTR1" | "M3" | "MIXP" | "LC" | "LOOP1COUNT" | "LOOP2COUNT"
+            | "LOOP3COUNT" | "STT2" | "EXT0" | "EXT1" | "EXT2" | "EXT3" => 16,
+            "STEPI" | "STEPJ" | "MODI" | "MODJ" | "PAGE" | "PS0" | "PS1" | "PCMHI" | "FC1"
+            | "IE" | "PE0" | "PE1" => {
+                let width = match name {
+                    "PAGE" => 8,
+                    "STEPI" | "STEPJ" => 7,
+                    "MODI" | "MODJ" => 9,
+                    "PS0" | "PS1" | "PCMHI" => 2,
+                    _ => 1,
+                };
+                let raw = g.dy(K::Bits(16), format!("b.get({name})"));
+                return Some(
+                    g.dx(&raw).map(|v| {
                         g.dy(K::Bits(width), format!("b.trunc({v}, Width::new({width}))"))
-                    }));
-                }
-                "X0" | "Y1" | "X1" | "STEPI0" | "STEPJ0" | "M1" | "M2" | "M0" | "R6" | "Y0"
-                | "FLAGS" | "SV" | "R7" | "SP" | "REPC" => 16,
-                _ => return None,
-            };
+                    }),
+                );
+            }
+            "X0" | "Y1" | "X1" | "STEPI0" | "STEPJ0" | "M1" | "M2" | "M0" | "R6" | "Y0"
+            | "FLAGS" | "SV" | "R7" | "SP" | "REPC" => 16,
+            _ => return None,
+        };
         g.used_cut.insert("STATE");
         Some(Ok(g.dy(K::Bits(width), format!("b.get({name})"))))
     }
@@ -382,6 +374,7 @@ pub fn generate() -> String {
     model.load_text(include_str!("../bus.sail"));
     model.load_text(include_str!("../moves.sail"));
     model.load_text(include_str!("../pairs.sail"));
+    model.load_text(include_str!("../banks.sail"));
     let mut out = String::from(
         "use super::*;\nuse relift_ir::{BinOp, CmpOp, UnOp};\n\npub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) -> bool {\n    let w = u128::from(word);\n    match id {\n",
     );
@@ -408,6 +401,13 @@ pub fn generate() -> String {
         for p in stage::clauses(&model, "control", bits) {
             let id = ids[p.index];
             let (shift, count) = match id {
+                131 => (0, 16),
+                143 => (8, 16),
+                144 => (5, 2),
+                146 => (0, 2),
+                249 | 250 | 253 | 254 | 256 | 257 => (0, 8),
+                259 | 260 => (8, 8),
+                262 | 264 => (16, 16),
                 224 | 303 => (0, 32),
                 225 if p.value & 31 == 12 => (5, 32),
                 276 => (0, 2),
@@ -424,6 +424,12 @@ pub fn generate() -> String {
                 _ => (0, 1),
             };
             for selector in 0..count {
+                if matches!(id, 131 | 143 | 262 | 264) && matches!(selector, 6 | 7 | 11)
+                    || matches!(id, 249 | 253 | 256 | 259) && selector >= 6
+                    || matches!(id, 250 | 254 | 257 | 260) && selector == 3
+                {
+                    continue;
+                }
                 let mut p = p.clone();
                 p.mask |= (count - 1) << shift;
                 p.value |= selector << shift;
@@ -468,7 +474,7 @@ pub fn generate() -> String {
                         .unwrap();
                     }
                 }
-                if matches!(id, 48..=83 | 86 | 158..=159 | 267..=282 | 286..=306 | 310..=313 | 317..=442)
+                if matches!(id, 48..=83 | 86 | 96..=100 | 111..=112 | 128..=152 | 158..=159 | 249..=250 | 253..=260 | 262 | 264 | 267..=282 | 286..=306 | 310..=313 | 317..=442)
                 {
                     let body = out.split_off(start);
                     let has_word = body.contains("(w ") || body.contains("= w ");
@@ -627,6 +633,30 @@ fn pairs_and_searches_are_staged_from_sail() {
         "rounded(",
         "test_index(",
         "limit(",
+    ] {
+        assert!(
+            !templates.contains(&format!("State::new(b).{name}")),
+            "{name}"
+        );
+    }
+}
+#[test]
+fn stack_and_banks_are_staged_from_sail() {
+    let templates = generate();
+    for name in [
+        "stack_special(",
+        "stack_acc(",
+        "stack_bus(",
+        "stack_ext(",
+        "stack_status(",
+        "stack_product(",
+        "push_imm(",
+        "bank_address(",
+        "status_memory(",
+        "low_status(",
+        "context(",
+        "status_offset(",
+        "bank(",
     ] {
         assert!(
             !templates.contains(&format!("State::new(b).{name}")),

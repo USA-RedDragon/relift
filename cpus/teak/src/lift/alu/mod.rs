@@ -1,13 +1,8 @@
 use super::*;
-use relift_ir::{BinOp, CmpOp, UnOp, Value as V};
+use relift_ir::{BinOp, CmpOp, Value as V};
 use std::cell::RefCell;
-mod address;
 mod arithmetic;
 mod context;
-mod indirect;
-mod moves;
-mod pairs;
-mod product;
 mod registers;
 mod repeat;
 mod shift;

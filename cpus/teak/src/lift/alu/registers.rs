@@ -97,36 +97,4 @@ impl State<'_> {
                 )
             })
     }
-    pub(super) fn put_bus(&self, r: u128, v: V) {
-        if r == 30 {
-            self.loop_counter(Some(v));
-            return;
-        }
-        if r == 11 {
-            self.replace(P0, 16, 16, v);
-            self.set(PE0, self.field(v, 15, 1));
-            return;
-        }
-        for &(reg, at, shift, bits) in layout(r) {
-            let x = self.field(v, shift, bits);
-            match (reg, at) {
-                (FLAGS, 9) => (),
-                (STT2, 12) => {
-                    let clear = self.bit(v, 15);
-                    self.replace(
-                        STT2,
-                        12,
-                        4,
-                        self.sel(clear, self.k(0), self.field(self.get(STT2), 12, 4)),
-                    );
-                }
-                (STT2, _) => (),
-                (M0, 0) if bits == 10 => {
-                    self.replace(M0, 0, 10, self.or(self.and(x, self.k(0x3e3)), self.k(4)))
-                }
-                (A0 | A1, 32) => self.replace(reg, 32, 32, self.sx(x, 4, 32)),
-                _ => self.replace(reg, at, bits, x),
-            }
-        }
-    }
 }

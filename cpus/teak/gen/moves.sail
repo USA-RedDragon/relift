@@ -11,7 +11,7 @@ function halfWord(x, high) = if eq_bits(high, 0b1) then x[31..16] else x[15..0]
 function MovAcc(a, b) = finishAcc(b, ReadAcc(a))
 function FromLow(a, kind) = match kind {
     0x0 => X0 = saturatedBus(a)[15..0], 0x1 => X1 = saturatedBus(a)[15..0],
-    0x2 => Y1 = saturatedBus(a)[15..0], 0x3 => PRPAGE = ReadAcc(a)[3..0],
+    0x2 => Y1 = saturatedBus(a)[15..0], 0x3 => PRPAGE = zero_extend(ReadAcc(a)[3..0], 16),
     _ => REPC = saturatedBus(a)[15..0]
 }
 function ToPage(a, x, rn) = {
@@ -45,7 +45,7 @@ function FromSpecial(d, k) = {
     let v = match k {
         0x0 => 0x00 @ STT2[14..12] @ STT2[15..15] @ M3[3..0],
         0x1 => REPC, 0x2 => X0, 0x3 => X1, 0x4 => Y1,
-        0x5 => 0x000 @ PRPAGE, 0x6 => REPC, 0x7 => MIXP,
+        0x5 => PRPAGE, 0x6 => REPC, 0x7 => MIXP,
         0x8 => productValue(0b0)[31..16], _ => R6
     };
     finishAcc(d, if or_bool(eq_bits(k, 0x5), eq_bits(k, 0x6)) then zero_extend(v, 64) else sign_extend(v, 64))

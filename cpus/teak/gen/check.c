@@ -61,5 +61,5 @@ int main(void) {
         ++rows;
     }
     printf("%u states compared\n", rows);
-    return rows != 146481;
+    return rows != 146507;
 }

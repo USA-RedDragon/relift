@@ -13,7 +13,7 @@ register EXT1 : bits(16)
 register EXT2 : bits(16)
 register EXT3 : bits(16)
 register SV : bits(16)
-register PRPAGE : bits(4)
+register PRPAGE : bits(16)
 register VTR0 : bits(16)
 register VTR1 : bits(16)
 register P0 : bits(32)
@@ -181,7 +181,7 @@ function clause execute(T208_mov_ext1(x)) = EXT1 = sign_extend(x, 16)
 function clause execute(T209_mov_ext2(x)) = EXT2 = sign_extend(x, 16)
 function clause execute(T210_mov_ext3(x)) = EXT3 = sign_extend(x, 16)
 function clause execute(T212_mov_sv(x)) = SV = sign_extend(x, 16)
-function clause execute(T237_mov_prpage(x)) = PRPAGE = x
+function clause execute(T237_mov_prpage(x)) = PRPAGE = zero_extend(x, 16)
 function clause execute(T307_vtrclr0()) = VTR0 = 0x0000
 function clause execute(T308_vtrclr1()) = VTR1 = 0x0000
 function clause execute(T309_vtrclr()) = { VTR0 = 0x0000; VTR1 = 0x0000 }

@@ -141,7 +141,10 @@ fn main() {
                         matches!(word & 31, 0 | 31) && (id != 75 || matches!(word & 96, 0 | 96))
                     }
                     77 | 78 => matches!(word & 255, 0 | 127 | 128 | 255),
-                    _ => samples[id] <= 4 || matches!(word, 0xc83f | 0xc93f | 0x5e2f),
+                    _ => {
+                        samples[id] <= 4
+                            || matches!(word, 0xc83f | 0xc93f | 0x5e2f | 0x6f9f | 0x917f)
+                    }
                 };
             }
             if let Some((
