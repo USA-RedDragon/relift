@@ -110,6 +110,8 @@ pub struct Options {
     pub float_mode: u8,
     /// MODE.IEEE: the min and max family quiet signalling NaNs.
     pub ieee: bool,
+    /// gfx103 SPI_SHADER_PGM_RSRC1_PS.DX10_CLAMP, keyed for SDWA saturation.
+    pub dx10_clamp: Option<bool>,
     /// Emit DenormFlushToZero for PS5 compute MODE 0xc0 only when the
     /// target advertises shaderDenormFlushToZeroFloat32. Otherwise use
     /// integer-bit flushing without requesting either denormal mode.
@@ -141,6 +143,7 @@ impl Options {
             known_answer: true,
             float_mode: 0xf0,
             ieee: true,
+            dx10_clamp: None,
             native_f32_flush: false,
             user_sgprs: 0,
             ps_input_addr: 0,

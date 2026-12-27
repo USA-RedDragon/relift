@@ -127,7 +127,12 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             continue;
         if (!matches(p, pc, v))
             continue;
-        unsigned mismatch = (v->user_sgprs != users) | ((v->rsrc1_mode != mode) << 1) | ((v->wave_size != wave) << 2) |
+        bool clamp = ps && (v->requirements & RL_ORBIS_PS_DX10_CLAMP);
+        uint32_t expected = clamp ? 1 + ((v->rsrc1_mode >> 21) & 1) : 0;
+        if (v->dx10_clamp_key != expected || (clamp && !(v->requirements & RL_ORBIS_PS_QUAD_CONTROL)))
+            issue(pair, "quad requirements: DX10_CLAMP key");
+        uint32_t keyed_mode = mode | (clamp ? rl_orbis_pm4_reg(p, rsrc) & (1u << 21) : 0);
+        unsigned mismatch = (v->user_sgprs != users) | ((v->rsrc1_mode != keyed_mode) << 1) | ((v->wave_size != wave) << 2) |
                             ((v->ps_input_addr != inputs) << 3) | ((v->color_format != color) << 4);
         if (mismatch) {
             different |= mismatch;
@@ -181,14 +186,14 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
         bool param = stage == 2 && (gs & RL_ORBIS_GS_PARAM0);
         if (ps & RL_ORBIS_PS_QUAD_CONTROL) {
             const rl_orbis_graphics *v = pair->pixel;
-            if (ps != (RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_QUAD_CONTROL) || !param ||
+            if ((ps & ~RL_ORBIS_PS_DX10_CLAMP) != (RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_QUAD_CONTROL) || !param ||
                 gs != (RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0))
                 issue(pair, ps & RL_ORBIS_PS_GUARDED_JOIN ? "quad requirements; guarded perspective requirements" : "quad requirements");
             if (v->user_sgprs != 4)
                 issue(pair, "quad USER_SGPR");
             if (v->wave_size != 64)
                 issue(pair, "quad wave");
-            if (v->rsrc1_mode != 0xC0000)
+            if ((v->rsrc1_mode & ~(1u << 21)) != 0xC0000)
                 issue(pair, "quad RSRC1_MODE");
             if (v->color_format != 9)
                 issue(pair, "quad SPI_SHADER_COL_FORMAT");

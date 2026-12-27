@@ -1306,7 +1306,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
     uint32_t req = pair->pixel ? pair->pixel->requirements : 0;
     bool quad = (req & RL_ORBIS_PS_QUAD_CONTROL) != 0;
-    req &= ~RL_ORBIS_PS_QUAD_CONTROL;
+    req &= ~(RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DX10_CLAMP);
     bool indirect = (req & RL_ORBIS_PS_INDIRECT) != 0;
     req &= ~RL_ORBIS_PS_INDIRECT;
     bool joined = (req & RL_ORBIS_PS_GUARDED_JOIN) != 0;

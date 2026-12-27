@@ -174,6 +174,28 @@ fn pixel_quad_requires_all_sources_in_whole_quad_mode() {
     }
 }
 
+#[test]
+fn pixel_clamp_key_is_only_required_for_sensitive_rows() {
+    let mut rows = catalog(&QUAD, 9, 2, 2, 4).unwrap();
+    let (mut key, payload) = rows.entries.pop_first().unwrap();
+    for bit in [0, 1] {
+        let raw = 0xc0000 | (bit << 21);
+        assert_eq!(super::pixel_key(raw, key.requirements), (0xc0000, None));
+        assert_eq!(
+            super::pixel_key(raw, key.requirements | 8192),
+            (raw, Some(bit != 0))
+        );
+        key.mode = raw;
+        key.requirements |= 8192;
+        rows.entries.insert(key, payload.clone());
+        let mut text = String::new();
+        rows.emit(&mut text).unwrap();
+        assert!(text.contains(&format!(".dx10_clamp_key = {}", bit + 1)));
+        key = rows.entries.pop_first().unwrap().0;
+        key.requirements &= !8192;
+    }
+}
+
 const SDWA: [u32; 8] = [
     0x060e0cf9, 0x26260605, 0x10100cf9, 0x06160605, 0x10120cf9, 0x0606c605, 0x10140cf9, 0x06062605,
 ];

@@ -270,6 +270,7 @@ typedef struct rl_orbis_segment {
 /** @brief AOT proof of one draw-uniform branch enclosing descriptor loads
  * and a single perspective sample, rejoining before export. */
 #define RL_ORBIS_PS_GUARDED_JOIN 4096u
+#define RL_ORBIS_PS_DX10_CLAMP 8192u
 
 /** @brief Proven S_LOAD_DWORDX8 then S_BUFFER_LOAD_DWORDX4/8 path. Offsets
  * in bytes, indices in dwords. Kinds 0,1,2 add zero, (user & mask) << left,
@@ -303,6 +304,8 @@ typedef struct rl_orbis_graphics {
     uint32_t requirements;
     /** @brief GS raw byte window: one-based user indices, base=(pair<<shift)&low48, bytes=(word>>right)<<left. */
     uint32_t raw_pair, raw_base_lshift, raw_size_word, raw_size_rshift, raw_size_lshift;
+    /** @brief gfx103 SPI_SHADER_PGM_RSRC1_PS.DX10_CLAMP: 0 unused, 1 clear, 2 set. */
+    uint32_t dx10_clamp_key;
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {

@@ -134,6 +134,38 @@ TEST(orbis_graphics_exact_variants)
         CHECK(reason && strstr(reason, "quad requirements"));
         catalog[0].requirements ^= bit;
     }
+    set(p, 0x2C0A, 0x2C0000);
+    CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    catalog[0].requirements |= RL_ORBIS_PS_DX10_CLAMP;
+    catalog[0].rsrc1_mode = 0x2C0000;
+    catalog[0].dx10_clamp_key = 2;
+    CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    set(p, 0x2C0A, 0xC0000);
+    CHECK(rl_orbis_graphics_select(&program, p, &pair));
+    catalog[2] = catalog[0];
+    catalog[2].rsrc1_mode = 0xC0000;
+    catalog[2].dx10_clamp_key = 1;
+    program.graphics_count++;
+    CHECK(!rl_orbis_graphics_select(&program, p, &pair) && pair.pixel == catalog + 2);
+    set(p, 0x2C0A, 0x2C0000);
+    CHECK(!rl_orbis_graphics_select(&program, p, &pair) && pair.pixel == catalog);
+    program.graphics_count--;
+    for (unsigned bit = 0; bit < 2; bit++) {
+        catalog[0].rsrc1_mode = 0xC0000 | (bit << 21);
+        set(p, 0x2C0A, catalog[0].rsrc1_mode);
+        catalog[0].dx10_clamp_key = 0;
+        CHECK(rl_orbis_graphics_select(&program, p, &pair));
+        catalog[0].dx10_clamp_key = 2 - bit;
+        CHECK(rl_orbis_graphics_select(&program, p, &pair));
+        catalog[0].dx10_clamp_key = 1 + bit;
+        catalog[0].requirements ^= RL_ORBIS_PS_DX10_CLAMP;
+        CHECK(rl_orbis_graphics_select(&program, p, &pair));
+        catalog[0].requirements ^= RL_ORBIS_PS_DX10_CLAMP;
+    }
+    catalog[0].requirements ^= RL_ORBIS_PS_DX10_CLAMP;
+    catalog[0].dx10_clamp_key = 0;
+    catalog[0].rsrc1_mode = 0xC0000;
+    set(p, 0x2C0A, 0xC0000);
     const struct { unsigned reg, value; uint32_t *field; unsigned key; const char *stop; } bad[] = {
         { 0x2C0B, 12, &catalog[0].user_sgprs, 6, "quad USER_SGPR" },
         { 0x2C0A, 0x8C0000, &catalog[0].rsrc1_mode, 0x8C0000, "quad RSRC1_MODE" },

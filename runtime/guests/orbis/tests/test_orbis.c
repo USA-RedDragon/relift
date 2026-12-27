@@ -3586,6 +3586,17 @@ static void submit_graphics(enum graphics_feature feature)
                 refused = missing;
             }
             if (!refused) {
+                for (unsigned bit = 0; bit < 2; bit++) {
+                    state[2] = 0xC0000 | (bit << 21);
+                    memcpy(regs, state, sizeof state);
+                    quad[1].requirements |= RL_ORBIS_PS_DX10_CLAMP;
+                    quad[1].rsrc1_mode = state[2];
+                    quad[1].dx10_clamp_key = 1 + bit;
+                    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+                }
+                quad[1] = QuadRows[0];
+                state[2] = 0xC0000;
+                memcpy(regs, state, sizeof state);
                 uint32_t shifted[sizeof ps_spv0 / 4];
                 memcpy(shifted, ps_spv0, sizeof shifted);
                 /** @brief Shift the X origin from lane 0 to lane 1 in the first quad broadcast. */

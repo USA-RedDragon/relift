@@ -32,6 +32,14 @@ pub(super) struct Catalog {
     omitted: BTreeMap<String, usize>,
 }
 
+fn pixel_key(mode: u32, requirements: u32) -> (u32, Option<bool>) {
+    let clamp = (requirements & 8192 != 0).then_some(mode & (1 << 21) != 0);
+    (
+        mode & 0x8ff000 | (u32::from(clamp == Some(true)) << 21),
+        clamp,
+    )
+}
+
 fn arguments(loads: Loads<'_>, ret: u64) -> Option<(u64, u64)> {
     let d = at(loads, ret.checked_sub(19)?)?.get(..19)?;
     if d[..3] != [0x48, 0x8d, 0x35] || d[7..10] != [0x48, 0x8d, 0x15] || d[14] != 0xe8 {
@@ -416,6 +424,7 @@ impl Catalog {
         } else {
             joined
         };
+        let (mode, clamp) = pixel_key(sh[&10], requirements);
         let key = Variant {
             stage: 1,
             code,
@@ -436,6 +445,7 @@ impl Catalog {
             );
             options.float_mode = (mode >> 12) as u8;
             options.ieee = mode & (1 << 23) != 0;
+            options.dx10_clamp = clamp;
             options.color_format = colour;
             options.combined_sampler = sample.is_some();
             options.flat_param0 = flat;
@@ -557,9 +567,14 @@ impl Catalog {
                 c.push_str("};\n");
             }
             let raw=key.raw.map(|r|format!(", .raw_pair = {}, .raw_base_lshift = {}, .raw_size_word = {}, .raw_size_rshift = {}, .raw_size_lshift = {}",r.pair,r.base_lshift,r.size_word,r.size_rshift,r.size_lshift)).unwrap_or_default();
+            let clamp = if key.stage == 1 && key.requirements & 8192 != 0 {
+                format!(", .dx10_clamp_key = {}", 1 + ((key.mode >> 21) & 1))
+            } else {
+                String::new()
+            };
             writeln!(
                 rows,
-                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {}{raw} }},",
+                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {}{raw}{clamp} }},",
                 key.stage, key.users, key.mode, key.inputs, key.colour, key.wave, key.requirements
             )?;
         }
