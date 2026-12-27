@@ -10,7 +10,7 @@
 #include <stdint.h>
 
 /**
- * @brief Configure RomFS and the legacy display title. New archives live below 3ds-<project>
+ * @brief Configure RomFS and the legacy display title. New archives live below 3ds-<program identity>
  * in the selected save directory. Never import an old title-based archive automatically.
  */
 void ctr_fs_configure(const char *romfs, const char *name);

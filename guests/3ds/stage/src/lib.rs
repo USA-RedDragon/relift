@@ -385,9 +385,14 @@ struct Process {
     services: Option<Vec<String>>,
 }
 
-fn save_identity(_input: Input, _bytes: &[u8]) -> Result<String, BoxError> {
-    let project = relift_stage::canonical(Path::new("."))?;
-    Ok(relift_3ds::program::sha256_hex(project.as_os_str().as_encoded_bytes()))
+fn save_identity(input: Input, bytes: &[u8]) -> Result<String, BoxError> {
+    if input == Input::Cxi {
+        let id = relift_3ds_formats::Ncch::parse(bytes)?.header().program_id;
+        if id.0 != 0 {
+            return Ok(id.to_string());
+        }
+    }
+    Ok(relift_3ds::program::sha256_hex(bytes))
 }
 
 /// `relift build` of the 3DS project in the working directory: discovery,
@@ -663,10 +668,14 @@ mod tests {
 
     #[test]
     fn save_identity_prefers_nonzero_ncch_program_id() -> Result<(), BoxError> {
-        let mut image = relift_3ds_formats::synth::ncch(&relift_3ds_formats::synth::NcchSpec::default());
+        let mut image =
+            relift_3ds_formats::synth::ncch(&relift_3ds_formats::synth::NcchSpec::default());
         assert_eq!(save_identity(Input::Cxi, &image)?, "0004000000123400");
         image[0x118..0x120].fill(0);
-        assert_eq!(save_identity(Input::Cxi, &image)?, relift_3ds::program::sha256_hex(&image));
+        assert_eq!(
+            save_identity(Input::Cxi, &image)?,
+            relift_3ds::program::sha256_hex(&image)
+        );
         Ok(())
     }
 
