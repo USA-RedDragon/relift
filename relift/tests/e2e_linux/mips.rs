@@ -314,6 +314,28 @@ fn mips_o32_little_endian_direct_and_indirect_control() {
 }
 
 #[test]
+fn mips_o32_big_endian_rt_signal() {
+    check_program(
+        "mips",
+        4001,
+        include_bytes!("mips_signal.S"),
+        b"mips signal\n",
+        26,
+    );
+}
+
+#[test]
+fn mips_o32_little_endian_rt_signal() {
+    check_program(
+        "mipsel",
+        4246,
+        include_bytes!("mips_signal.S"),
+        b"mips signal\n",
+        26,
+    );
+}
+
+#[test]
 fn mips_o32_big_endian_userlocal() {
     check_program(
         "mips",

@@ -154,6 +154,37 @@ TEST(mips_o32_fstat64_writes_the_guest_layout)
     CHECK_EQ(hio_close(pipefd[1]), 0);
 }
 
+TEST(mips_o32_rt_sigaction_uses_the_24_byte_guest_layout)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint8_t *mem = rl_mem_base();
+    uint32_t at = (c->r[29] - 256) & ~7u;
+    uint32_t old = at + 32;
+    memset(mem + at, 0, 64);
+    memset(mem + old - 4, 0xa5, 32);
+    rl_st32(mem, at, RL_LINUX_MIPS_BIG ? __builtin_bswap32(8) : 8);
+    rl_st32(mem, at + 4, RL_LINUX_MIPS_BIG ? __builtin_bswap32(IMG) : IMG);
+    CHECK_EQ(syscall_o32(c, 4194, 16, at, old, 8), RL_OK);
+    CHECK_EQ(c->r[2], L_EINVAL);
+    CHECK_EQ(c->r[7], 1);
+    CHECK_EQ(word(mem, old), 0xa5a5a5a5u);
+    CHECK_EQ(syscall_o32(c, 4194, 16, at, 0, 16), RL_OK);
+    CHECK_EQ(c->r[2], 0);
+    CHECK_EQ(c->r[7], 0);
+    CHECK_EQ(lx.sig[L_SIGUSR1].handler, IMG);
+    CHECK_EQ(lx.sig[L_SIGUSR1].flags, L_SA_SIGINFO);
+    CHECK_EQ(syscall_o32(c, 4194, 16, 0, old, 16), RL_OK);
+    CHECK_EQ(c->r[2], 0);
+    CHECK_EQ(c->r[7], 0);
+    CHECK_EQ(word(mem, old - 4), 0xa5a5a5a5u);
+    CHECK_EQ(word(mem, old), 8);
+    CHECK_EQ(word(mem, old + 4), IMG);
+    for (uint32_t off = 8; off < 24; off += 4)
+        CHECK_EQ(word(mem, old + off), 0);
+    CHECK_EQ(word(mem, old + 24), 0xa5a5a5a5u);
+}
+
 TEST(mips_o32_unsupported_syscall_stops_instead_of_returning_errno)
 {
     rl_ctx *c = boot();
