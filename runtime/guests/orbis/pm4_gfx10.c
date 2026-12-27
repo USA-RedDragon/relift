@@ -374,7 +374,16 @@ static void raster(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raste
     uint32_t mode = rl_orbis_pm4_reg(p, 0xA205), clip = rl_orbis_pm4_reg(p, 0xA204);
     if (mode & (1u << 19))
         rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.PROVOKING_VTX_LAST");
-    if (mode & 0x18u)
+    /** @brief Mesa d31140da radv_raster_prim_is_line and radv_emit_raster_state:
+     * GFX10 rectangular polygon lines use KEEP_TOGETHER, matching face types,
+     * perpendicular endcaps and width in eighths. Scissor rejects stipple. */
+    r->wireframe = (mode & 0x10007F8u) == 0x1000128u;
+    if (r->wireframe) {
+        if (rl_orbis_pm4_reg(p, 0xA282) != 8)
+            rl_orbis_pm4_fail(p, k, "unsupported PA_SU_LINE_CNTL width or control");
+        if (rl_orbis_pm4_reg(p, 0xA2F7) != (1u << 11))
+            rl_orbis_pm4_fail(p, k, "unsupported PA_SC_LINE_CNTL endcaps or control");
+    } else if (mode & 0x18u)
         rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.POLY_MODE %#x", mode);
     if (mode & 0x3800u)
         rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.POLY_OFFSET %#x", mode);
@@ -384,7 +393,7 @@ static void raster(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raste
         rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.PERSP_CORR_DIS %#x", mode);
     if (mode & 0x200000u)
         rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.MULTI_PRIM_IB_ENA %#x", mode);
-    if (mode & ~0x393FFFu)
+    if (mode & ~(0x393FFFu | (r->wireframe ? 1u << 24 : 0)))
         rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.reserved %#x", mode);
     if (clip & 0x3Fu)
         rl_orbis_pm4_fail(p, k, "unsupported PA_CL_CLIP_CNTL.UCP_ENA %#x", clip);

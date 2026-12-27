@@ -797,6 +797,33 @@ static const uint32_t fullscreen[] = {
     g_mem[2] = 6;
     CHECK(rl_orbis_pm4_run(p, BASE, strip_words));
     CHECK(!memcmp(reference, g_mem + 1024, sizeof reference));
+    uint32_t wire[] = { hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x205, 0x100012E,
+                        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x282, 8,
+                        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x2F7, 1u << 11 };
+    memcpy(g_mem, wire, sizeof wire);
+    memcpy(g_mem + 9, strip, sizeof strip);
+    for (unsigned i = 0; i < 1024; i++)
+        g_mem[1024 + i] = 0xFF200000u | i;
+    bool rendered = rl_orbis_pm4_run(p, BASE, strip_words + 6);
+    CHECK(rendered || strstr(p->error, "wireframe requires fillModeNonSolid and rectangularLines"));
+    for (unsigned i = 0; i < 1024; i++) {
+        unsigned x = i % 64, y = i / 64;
+        bool diagonal = y >= 3 && y < 13 && x + y == 15;
+        CHECK_EQ(g_mem[1024 + i], rendered && diagonal ? reference[i] : (0xFF200000u | i));
+    }
+    fprintf(stderr, "GFX10 wireframe: %s\n", rendered ? "rectangular diagonal matched" : "device refusal");
+    g_mem[5] = 16;
+    CHECK(!rl_orbis_pm4_run(p, BASE, strip_words + 6));
+    CHECK(strstr(p->error, "PA_SU_LINE_CNTL"));
+    g_mem[5] = 8;
+    g_mem[8] = 0;
+    CHECK(!rl_orbis_pm4_run(p, BASE, strip_words + 6));
+    CHECK(strstr(p->error, "PA_SC_LINE_CNTL"));
+    g_mem[8] = 1u << 11;
+    g_mem[2] ^= 1u << 8;
+    CHECK(!rl_orbis_pm4_run(p, BASE, strip_words + 6));
+    CHECK(strstr(p->error, "POLY_MODE"));
+    memcpy(g_mem + 3, strip, sizeof strip);
     g_mem[2] = 0;
     g_mem[5] = RL_ORBIS_PRIM_TRIANGLES;
     CHECK(rl_orbis_pm4_run(p, BASE, 6));

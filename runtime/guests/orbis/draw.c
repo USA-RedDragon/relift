@@ -52,6 +52,56 @@ typedef struct draw_job {
 
 static bool writable_stages, block_compression, perspective, independent_blend;
 
+static bool rectangular_lines;
+
+static bool has_extension(rl_vkdev_build *b, const char *name)
+{
+    PFN_vkEnumerateDeviceExtensionProperties list = (PFN_vkEnumerateDeviceExtensionProperties)
+        b->gipa(b->instance, "vkEnumerateDeviceExtensionProperties");
+    VkPhysicalDevice phys = (VkPhysicalDevice)(uintptr_t)b->phys;
+    uint32_t n = 0;
+    if (!list || list(phys, NULL, &n, NULL) != VK_SUCCESS || !n)
+        return false;
+    VkExtensionProperties *ext = calloc(n, sizeof *ext);
+    if (!ext)
+        return false;
+    bool found = false;
+    if (list(phys, NULL, &n, ext) == VK_SUCCESS)
+        for (uint32_t i = 0; i < n && !found; i++)
+            found = !strcmp(ext[i].extensionName, name);
+    free(ext);
+    return found;
+}
+
+/** @brief VK_EXT_line_rasterization, VkPhysicalDeviceLineRasterizationFeatures
+ * from the Vulkan registry. Request only rectangular, not stippled lines. */
+static bool enable_lines(rl_vkdev_build *b)
+{
+    static struct {
+        VkStructureType type;
+        void *next;
+        VkBool32 rectangular, other[5];
+    } feature;
+    const char *name = "VK_EXT_line_rasterization";
+    size_t fill = offsetof(VkPhysicalDeviceFeatures, fillModeNonSolid) / sizeof(uint32_t);
+    if (!b->have[fill] || !has_extension(b, name))
+        return false;
+    PFN_vkGetPhysicalDeviceFeatures2 features = (PFN_vkGetPhysicalDeviceFeatures2)
+        b->gipa(b->instance, "vkGetPhysicalDeviceFeatures2");
+    if (!features)
+        return false;
+    memset(&feature, 0, sizeof feature);
+    feature.type = (VkStructureType)1000259000;
+    VkPhysicalDeviceFeatures2 query = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &feature };
+    features((VkPhysicalDevice)(uintptr_t)b->phys, &query);
+    if (!feature.rectangular || !rl_vkdev_add_ext(b, name))
+        return false;
+    memset(feature.other, 0, sizeof feature.other);
+    b->want[fill] = 1;
+    rl_vkdev_chain(b, &feature);
+    return true;
+}
+
 /** @brief VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR (vk.xml,
  * promoted from NV, structure type 1000203000) is outside vkg_types.h. */
 static bool enable_perspective(rl_vkdev_build *b)
@@ -64,25 +114,12 @@ static bool enable_perspective(rl_vkdev_build *b)
     const char *name = "VK_KHR_fragment_shader_barycentric";
     if (b->instance_api < RLVK_API_VERSION_1_2)
         return false;
-    PFN_vkEnumerateDeviceExtensionProperties list = (PFN_vkEnumerateDeviceExtensionProperties)
-        b->gipa(b->instance, "vkEnumerateDeviceExtensionProperties");
     PFN_vkGetPhysicalDeviceFeatures2 features = (PFN_vkGetPhysicalDeviceFeatures2)
         b->gipa(b->instance, "vkGetPhysicalDeviceFeatures2");
     PFN_vkGetPhysicalDeviceProperties2 props = (PFN_vkGetPhysicalDeviceProperties2)
         b->gipa(b->instance, "vkGetPhysicalDeviceProperties2");
     VkPhysicalDevice phys = (VkPhysicalDevice)(uintptr_t)b->phys;
-    uint32_t n = 0;
-    if (!list || !features || !props || list(phys, NULL, &n, NULL) != VK_SUCCESS || !n)
-        return false;
-    VkExtensionProperties *ext = calloc(n, sizeof *ext);
-    if (!ext)
-        return false;
-    bool found = false;
-    if (list(phys, NULL, &n, ext) == VK_SUCCESS)
-        for (uint32_t i = 0; i < n && !found; i++)
-            found = !strcmp(ext[i].extensionName, name);
-    free(ext);
-    if (!found)
+    if (!features || !props || !has_extension(b, name))
         return false;
     VkPhysicalDeviceProperties2 info = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
     props(phys, &info);
@@ -113,6 +150,7 @@ static bool draw_features(void *user, rl_vkdev_build *b)
     b->want[blend] = b->have[blend];
     independent_blend = b->have[blend] != 0;
     perspective = enable_perspective(b);
+    rectangular_lines = enable_lines(b);
     size_t bc = offsetof(VkPhysicalDeviceFeatures, textureCompressionBC) / sizeof(uint32_t);
     block_compression = b->have[bc] != 0;
     b->want[bc] = b->have[bc];
@@ -369,8 +407,17 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
     VkPipelineInputAssemblyStateCreateInfo ia = { .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
         .topology = d->primitive == RL_ORBIS_PRIM_TRIANGLE_STRIP ? VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP :
                     VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
+    /** @brief VkPipelineRasterizationLineStateCreateInfoEXT, mode RECTANGULAR. */
+    const struct {
+        VkStructureType type;
+        const void *next;
+        uint32_t mode, stippled, factor;
+        uint16_t pattern;
+    } line = { (VkStructureType)1000259001, NULL, 1, 0, 1, 0 };
     VkPipelineRasterizationStateCreateInfo rs = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-        .polygonMode = VK_POLYGON_MODE_FILL, .lineWidth = 1, .frontFace = r->clockwise ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE,
+        .pNext = r->wireframe ? &line : NULL,
+        .polygonMode = r->wireframe ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL,
+        .lineWidth = 1, .frontFace = r->clockwise ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE,
         .cullMode = (r->cull_front ? VK_CULL_MODE_FRONT_BIT : 0) | (r->cull_back ? VK_CULL_MODE_BACK_BIT : 0) };
     VkPipelineMultisampleStateCreateInfo ms = { .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
         .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT };
@@ -1254,6 +1301,8 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     const rl_orbis_attachment *z = &d->depth.image;
     const rl_orbis_draw_programs *pair = programs;
     const rlvk_dev *v = pair->device;
+    if (r->wireframe && !rectangular_lines)
+        return rl_orbis_pm4_fail(p, k, "wireframe requires fillModeNonSolid and rectangularLines");
     if (!v || rl_vkdev_lost())
         return rl_orbis_pm4_fail(p, k, "Vulkan device unavailable or lost");
     VkPhysicalDeviceProperties props;
