@@ -302,7 +302,7 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 
 #### Alternative controllers and accessories (medium)
 
-- Missing: Transfer Pak, Bio Sensor, mouse, Randnet keyboard, train controller and VRU. The browser input transport still exposes only `p1`.
+- Missing: Transfer Pak, mouse, Randnet keyboard, train controller and VRU. The Bio Sensor has a simulated pulse, not physical input. The browser input transport still exposes only `p1`.
 - Why: software that requests those devices sees a disconnected or unsupported device.
 - Where: `runtime/guests/n64/pif.c`, `runtime/guests/n64/pad.c`, and `runtime/guests/n64/pak.c`.
 - Read first: N64brew's Joybus and PIF pages and libdragon's pad code.

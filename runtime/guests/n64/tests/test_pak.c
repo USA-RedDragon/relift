@@ -64,6 +64,37 @@ TEST(n64_rumble_pak_probe_and_motor_reach_host_haptics)
     rl_n64_destroy(m);
 }
 
+TEST(n64_bio_sensor_reads_a_deterministic_pulse_on_joybus)
+{
+    uint8_t rom[0x2000] = {0};
+    rl_n64 *m = rl_n64_create(rom, sizeof rom);
+    CHECK(m);
+    rl_sched *s = rl_sched_create(NULL);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    CHECK_EQ(rl_n64_attach(m, s, k), 0);
+    CHECK_EQ(configure_pad(m, "bio"), RL_SETTING_OK);
+    CHECK_EQ(pak_info(m), 3);
+    CHECK_EQ(pak_info(m), 1);
+    uint8_t out[33];
+    pak_read(m, 0x8001u, out);
+    CHECK_EQ(out[0], 0x81u);
+    CHECK_EQ(out[31], 0x81u);
+    pak_read(m, 0xC01Bu, out);
+    CHECK_EQ(out[0], 0u);
+    rl_sched_stall(k, RL_N64_HZ / 5u);
+    rl_sched_run(k);
+    pak_write(m, 0xC01Bu, 0xFF);
+    pak_read(m, 0xC01Bu, out);
+    CHECK_EQ(out[0], 3u);
+    rl_sched_stall(k, RL_N64_HZ - RL_N64_HZ / 5u);
+    rl_sched_run(k);
+    pak_read(m, 0xC01Bu, out);
+    CHECK_EQ(out[0], 0u);
+    CHECK_EQ(rl_settings_set("n64.p1.pak", "none"), RL_SETTING_OK);
+    rl_n64_destroy(m);
+    rl_sched_destroy(s);
+}
+
 TEST(n64_controller_pak_formats_the_filesystem_and_is_saved_per_game)
 {
     uint8_t rom[0x2000] = {0};

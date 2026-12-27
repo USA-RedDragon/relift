@@ -88,8 +88,9 @@ Saves go in the user folder's `save` folder as `<rom name>.eep`, `.sra` and `.fl
 `--save BASE` change the place, `--no-save` turns it off); only the stores
 the game changed are written. EEPROM is reported as 16 Kbit unless a 512-byte
 `.eep` exists; a game that only addresses blocks below 64 works the same
-either way. Set `n64.p1.pak` through `n64.p4.pak` to `controller` or `rumble`
-to insert a virtual accessory; the default is `none`. A 32 KiB Controller
+either way. Set `n64.p1.pak` through `n64.p4.pak` to `controller`, `rumble`,
+or `bio` to insert a virtual accessory; the default is `none`. The Bio Sensor
+supplies a simulated 60 BPM pulse. A 32 KiB Controller
 Pak starts with an empty filesystem and uses a per-game, per-port save
 (`<rom name>.p1.mpk`, and likewise for the other ports). Set `n64.cart.rtc`
 to `true` for a cartridge with a Joybus clock; the default is off. Clock

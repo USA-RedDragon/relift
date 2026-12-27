@@ -112,6 +112,7 @@ enum { SAVE_EEPROM = 1, SAVE_SRAM = 2, SAVE_FLASH = 4, SAVE_PAK1 = 8, SAVE_PAK2 
 enum { RL_N64_PAK_SIZE = 0x8000 };
 typedef struct n64_pak {
     uint8_t ram[RL_N64_PAK_SIZE];
+    uint64_t bio_start;
     uint8_t kind;
     bool formatted, changed, address_error, probe, rumbling;
 } n64_pak;

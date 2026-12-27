@@ -1,6 +1,8 @@
 /**
  * @file pak.c
- * @brief Standard 32 KiB Controller Pak and Rumble Pak.
+ * @brief Standard 32 KiB Controller Pak, Rumble Pak and virtual Bio Sensor.
+ * The Bio Sensor's register values and modeled pulse width follow ares'
+ * N64 controller model: https://github.com/ares-emulator/ares/blob/master/ares/n64/controller/gamepad/bio-sensor.cpp.
  * https://n64brew.dev/wiki/Controller_Pak/Filesystem describes the blank image.
  * https://n64brew.dev/wiki/Rumble_Pak describes the identification and motor ranges.
  * https://n64brew.dev/wiki/Joybus_Protocol describes accessory status and checksums.
@@ -12,14 +14,15 @@
 
 #include <string.h>
 
-enum { PAK_NONE, PAK_CONTROLLER, PAK_RUMBLE };
+enum { PAK_NONE, PAK_CONTROLLER, PAK_RUMBLE, PAK_BIO };
 
-static const char *const kinds[] = {"none", "controller", "rumble"};
+static const char *const kinds[] = {"none", "controller", "rumble", "bio"};
+enum { KIND_COUNT = sizeof kinds / sizeof kinds[0] };
 static const rl_setting_def settings[] = {
-    {.key = "n64.p1.pak", .type = RL_SETTING_ENUM, .choices = kinds, .nchoices = 3, .apply = RL_APPLY_LIVE},
-    {.key = "n64.p2.pak", .type = RL_SETTING_ENUM, .choices = kinds, .nchoices = 3, .apply = RL_APPLY_LIVE},
-    {.key = "n64.p3.pak", .type = RL_SETTING_ENUM, .choices = kinds, .nchoices = 3, .apply = RL_APPLY_LIVE},
-    {.key = "n64.p4.pak", .type = RL_SETTING_ENUM, .choices = kinds, .nchoices = 3, .apply = RL_APPLY_LIVE},
+    {.key = "n64.p1.pak", .type = RL_SETTING_ENUM, .choices = kinds, .nchoices = KIND_COUNT, .apply = RL_APPLY_LIVE},
+    {.key = "n64.p2.pak", .type = RL_SETTING_ENUM, .choices = kinds, .nchoices = KIND_COUNT, .apply = RL_APPLY_LIVE},
+    {.key = "n64.p3.pak", .type = RL_SETTING_ENUM, .choices = kinds, .nchoices = KIND_COUNT, .apply = RL_APPLY_LIVE},
+    {.key = "n64.p4.pak", .type = RL_SETTING_ENUM, .choices = kinds, .nchoices = KIND_COUNT, .apply = RL_APPLY_LIVE},
 };
 
 void rl_n64_pak_declare(void)
@@ -85,6 +88,8 @@ void rl_n64_pak_refresh(rl_n64 *m)
         p->kind = (uint8_t)kind;
         if (kind == PAK_CONTROLLER && !p->formatted)
             format(m, i);
+        else if (kind == PAK_BIO)
+            p->bio_start = rl_n64_now(m);
     }
 }
 
@@ -121,6 +126,11 @@ void rl_n64_pak_read(const rl_n64 *m, unsigned port, unsigned address, uint8_t *
     else if (p->kind == PAK_RUMBLE && address >= 0x8000u) {
         uint8_t value = address < 0xC000u ? (p->probe ? 0x80u : 0u) : (p->rumbling ? 0xFFu : 0u);
         memset(data, value, n);
+    } else if (p->kind == PAK_BIO && address >= 0x8000u) {
+        uint64_t now = rl_n64_now(m);
+        uint64_t age = now >= p->bio_start ? now - p->bio_start : 0;
+        uint8_t pulse = age % RL_N64_HZ < RL_N64_HZ / 5u ? 0u : 3u;
+        memset(data, address < 0xC000u ? 0x81u : pulse, n);
     }
 }
 
