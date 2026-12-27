@@ -6032,6 +6032,55 @@ static void raw_gettimeofday_contract(bool ps5)
 TEST(orbis_ps5_raw_gettimeofday_uses_independent_bsd_outputs) { raw_gettimeofday_contract(true); }
 TEST(orbis_ps4_raw_gettimeofday_uses_independent_bsd_outputs) { raw_gettimeofday_contract(false); }
 
+static int raw_fd_call(uint64_t nr, uint64_t fd)
+{
+    g_c->r[RL_X64_RAX] = nr;
+    g_c->r[RL_X64_RDI] = fd;
+    g_c->cf = 1;
+    return rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL);
+}
+
+static void raw_fd_contract(bool ps5)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-raw-fd-XXXXXX"));
+    char path[PATH_MAX];
+    CHECK(snprintf(path, sizeof path, "%s/input", dir.path) < (int)sizeof path);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite("fixture", 1, 7, f), 7);
+    CHECK_EQ(fclose(f), 0);
+    g_c = boot_profile(dir.path, ps5);
+    CHECK(g_c != NULL);
+    CHECK_EQ(raw_fd_call(89, 0), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    const uint64_t limit = g_c->r[RL_X64_RAX];
+    CHECK_EQ(limit, 1024);
+    CHECK(rl_orbis_write(DATA, "/app0/input", sizeof "/app0/input"));
+    const uint64_t fd = H3("sceKernelOpen", DATA, 0, 0);
+    CHECK(fd < limit);
+    CHECK_EQ(raw_fd_call(95, fd), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 0);
+    CHECK_EQ(raw_fd_call(6, fd), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 0);
+    CHECK_EQ(raw_fd_call(6, fd), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EBADF);
+    CHECK_EQ(raw_fd_call(95, fd), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EBADF);
+    CHECK_EQ(raw_fd_call(95, limit), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EBADF);
+    CHECK_EQ(H3("sceKernelOpen", DATA, 0, 0), fd);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+}
+
+TEST(orbis_ps5_raw_fd_reports_table_limit_syncs_and_releases_file) { raw_fd_contract(true); }
+TEST(orbis_ps4_raw_fd_reports_table_limit_syncs_and_releases_file) { raw_fd_contract(false); }
+
 static uint64_t scratch(void)
 {
     uint64_t a = rl_orbis_kernel_alloc(RL_ORBIS_PAGE);
