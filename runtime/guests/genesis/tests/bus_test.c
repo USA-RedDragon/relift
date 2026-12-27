@@ -371,6 +371,35 @@ TEST(md_bus_ssf2_switch_is_seen_by_z80_banked_rom_reads)
     CHECK_EQ(md_bus_z80_read(&b, 210, 0x8001), 7u);
 }
 
+TEST(md_bus_upload_survives_reset_and_mailbox_waits_for_bus_grant)
+{
+    static const uint8_t program[] = {0x3E, 0x5A, 0x32, 0xFF, 0x1F, 0x76};
+    boot(0x100000, false, false);
+    md_bus_write16(&b, 0, 0xA11200, 0);
+    md_bus_write16(&b, 10, 0xA11100, 0x0100);
+    md_bus_write16(&b, 20, 0xA11200, 0x0100);
+    for (unsigned i = 0; i < sizeof program; i++)
+        md_bus_write8(&b, 40 + 60 * i, 0xA00000 + i, program[i]);
+    md_bus_write16(&b, 500, 0xA11200, 0);
+    md_bus_write16(&b, 2000, 0xA11200, 0x0100);
+    md_bus_write16(&b, 2030, 0xA11100, 0);
+    md_bus_z80_step(&b);
+    CHECK(md_bus_z80_runs(&b));
+    for (unsigned i = 0; i < sizeof program; i++)
+        CHECK_EQ(md_bus_z80_read(&b, 2100 + 60 * i, (uint16_t)i), program[i]);
+    md_bus_z80_write(&b, 2500, 0x1FFF, 0x5A);
+    md_bus_write16(&b, 2600, 0xA11100, 0x0100);
+    CHECK_EQ(md_bus_read8(&b, 2610, 0xA11100) & 1, 1);
+    md_bus_write8(&b, 2620, 0xA01FFF, 0xF0);
+    md_bus_z80_step(&b);
+    CHECK_EQ(md_bus_read8(&b, 2650, 0xA11100) & 1, 0);
+    CHECK_EQ(md_bus_read8(&b, 2700, 0xA01FFF), 0x5A);
+    md_bus_write8(&b, 2800, 0xA01FFF, 0xA5);
+    md_bus_write16(&b, 2900, 0xA11100, 0);
+    md_bus_z80_step(&b);
+    CHECK_EQ(md_bus_z80_read(&b, 3000, 0x1FFF), 0xA5);
+}
+
 TEST(md_bus_z80_window_needs_the_bus_and_the_busy_flag_follows_the_latch)
 {
     boot(0x100000, false, false);
