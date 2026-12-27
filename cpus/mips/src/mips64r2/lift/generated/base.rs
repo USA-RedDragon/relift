@@ -887,6 +887,99 @@ fn movz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     Ok(())
 }
 
+/// `J`.
+///
+/// Cut: MIPS_Branch, SignalException.
+fn j(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = w & 0x3ffffff;
+    let s2: u128 = u128::from(st.in_delay());
+    let s3: bool = s2 == 1;
+    if s3 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s4: bool = !s3;
+    let s5: u128 = st.pc().wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s6: u128 = (s5 >> 28) & 0xfffffffff;
+    let s7: u128 = s1 << 2;
+    let s8: u128 = (s6 << 28) | s7;
+    if s4 {
+        st.branch(b, Target::Const((s8) as u64), None);
+    }
+    Ok(())
+}
+
+/// `Jal`.
+///
+/// Cut: MIPS_Branch, SignalException, wGPR.
+fn jal(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = w & 0x3ffffff;
+    let s2: u128 = u128::from(st.in_delay());
+    let s3: bool = s2 == 1;
+    if s3 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s4: bool = !s3;
+    let s5: u128 = st.pc().wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s6: u128 = (s5 >> 28) & 0xfffffffff;
+    let s7: u128 = s1 << 2;
+    let s8: u128 = (s6 << 28) | s7;
+    if s4 {
+        st.branch(b, Target::Const((s8) as u64), None);
+    }
+    let s9: u128 = st.pc().wrapping_add(0x8u128) & 0xffffffffffffffff;
+    let v10 = b.konst(Width::new(64), s9);
+    if s4 {
+        st.set_gpr(b, (0x1fu128) as u8, v10, None);
+    }
+    Ok(())
+}
+
+/// `Jr`.
+///
+/// Cut: MIPS_Branch, SignalException, rGPR.
+fn jr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s3: u128 = u128::from(st.in_delay());
+    let s4: bool = s3 == 1;
+    if s4 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s5: bool = !s4;
+    let v6 = st.gpr(b, (s1) as u8);
+    if s5 {
+        st.branch(b, Target::Dynamic(v6), None);
+    }
+    Ok(())
+}
+
+/// `Jalr`.
+///
+/// Cut: MIPS_Branch, SignalException, rGPR, wGPR.
+fn jalr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 11) & 0x1f;
+    let s4: u128 = u128::from(st.in_delay());
+    let s5: bool = s4 == 1;
+    if s5 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s6: bool = !s5;
+    let v7 = st.gpr(b, (s1) as u8);
+    if s6 {
+        st.branch(b, Target::Dynamic(v7), None);
+    }
+    let s8: u128 = st.pc().wrapping_add(0x8u128) & 0xffffffffffffffff;
+    let v9 = b.konst(Width::new(64), s8);
+    if s6 {
+        st.set_gpr(b, (s2) as u8, v9, None);
+    }
+    Ok(())
+}
+
 /// `Beq`.
 ///
 /// Cut: DELAY, MIPS_Branch, SignalException, rGPR.
@@ -1881,6 +1974,10 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         Encoding::Sltiu => sltiu,
         Encoding::Movn => movn,
         Encoding::Movz => movz,
+        Encoding::J => j,
+        Encoding::Jal => jal,
+        Encoding::Jr => jr,
+        Encoding::Jalr => jalr,
         Encoding::Beq => beq,
         Encoding::Bne => bne,
         Encoding::Bltz => bltz,

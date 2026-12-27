@@ -207,6 +207,10 @@ pub static MIPS64R2: Profile = Profile {
         ("MOVZ", &["MOVZ"], "base"),
         ("BEQ", &["BEQ", "BNE"], "base"),
         ("BCMPZ", &["BLTZ", "BGEZ", "BGTZ", "BLEZ"], "base"),
+        ("J", &["J"], "base"),
+        ("JAL", &["JAL"], "base"),
+        ("JR", &["JR"], "base"),
+        ("JALR", &["JALR"], "base"),
         (
             "Load",
             &["LB", "LBU", "LH", "LHU", "LW", "LWU", "LD"],

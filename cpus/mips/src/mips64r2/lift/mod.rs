@@ -149,6 +149,13 @@ pub fn lift(
     let mut body = lift::body(&mut b, &mut st, pc, word, slot)?;
     if st.syscall {
         body.exit.flow = Flow::Trap(SYSCALL);
+    } else {
+        let ret = pc.wrapping_add(8) & address_width.mask() as u64;
+        match enc {
+            Encoding::Jal | Encoding::Jalr => body.exit.flow = Flow::Call { ret },
+            Encoding::Jr if (word >> 21) & 31 == 31 => body.exit.flow = Flow::Return,
+            _ => {}
+        }
     }
     Ok(Lifted {
         block: lift::finish(b, &body),

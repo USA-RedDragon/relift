@@ -99,6 +99,14 @@ pub enum Encoding {
     Movn,
     /// `MOVZ`.
     Movz,
+    /// `J`.
+    J,
+    /// `JAL`.
+    Jal,
+    /// `JR`.
+    Jr,
+    /// `JALR`.
+    Jalr,
     /// `BEQ`.
     Beq,
     /// `BNE`.
@@ -159,9 +167,9 @@ pub(crate) const NAMES: &[&str] = &[
     "ADDI", "ADDU", "ADDIU", "DSUBU", "DSUB", "SUB", "SUBU", "AND", "ANDI", "OR", "ORI", "NOR",
     "XOR", "XORI", "LUI", "DSLL", "DSLL32", "DSLLV", "DSRA", "DSRA32", "DSRAV", "DSRL", "DSRL32",
     "DSRLV", "SLL", "SLLV", "SRA", "SRAV", "SRL", "SRLV", "SLT", "SLTI", "SLTU", "SLTIU", "MOVN",
-    "MOVZ", "BEQ", "BNE", "BLTZ", "BGEZ", "BGTZ", "BLEZ", "SYSCALL", "LB", "LBU", "LH", "LHU",
-    "LW", "LWU", "LD", "SB", "SH", "SW", "SD", "LWL", "LWR", "SWL", "SWR", "LDL", "LDR", "SDL",
-    "SDR",
+    "MOVZ", "J", "JAL", "JR", "JALR", "BEQ", "BNE", "BLTZ", "BGEZ", "BGTZ", "BLEZ", "SYSCALL",
+    "LB", "LBU", "LH", "LHU", "LW", "LWU", "LD", "SB", "SH", "SW", "SD", "LWL", "LWR", "SWL",
+    "SWR", "LDL", "LDR", "SDL", "SDR",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
@@ -213,6 +221,10 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
     (Encoding::Sltiu, 0xfc000000, 0x2c000000, "base"),
     (Encoding::Movn, 0xfc0007ff, 0x0000000b, "base"),
     (Encoding::Movz, 0xfc0007ff, 0x0000000a, "base"),
+    (Encoding::J, 0xfc000000, 0x08000000, "base"),
+    (Encoding::Jal, 0xfc000000, 0x0c000000, "base"),
+    (Encoding::Jr, 0xfc1ff83f, 0x00000008, "base"),
+    (Encoding::Jalr, 0xfc1f003f, 0x00000009, "base"),
     (Encoding::Beq, 0xfc000000, 0x10000000, "base"),
     (Encoding::Bne, 0xfc000000, 0x14000000, "base"),
     (Encoding::Bltz, 0xfc1f0000, 0x04000000, "base"),
