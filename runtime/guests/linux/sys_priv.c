@@ -79,6 +79,54 @@ static int64_t sys_init_ns_only(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return -L_EPERM;
 }
 
+/** @brief Packed x86 descriptor, including the accessed bit set by Linux. */
+static uint64_t ldt_entry(uint32_t base, uint32_t limit, uint32_t flags)
+{
+    uint32_t type = 1 | ((flags & 8) ? 0 : 2) | ((flags & 6) << 1);
+    uint32_t high = (base & 0xff000000) | ((base >> 16) & 255) | (limit & 0xf0000);
+    high |= (0x70 | type | ((flags & 32) ? 0 : 128)) << 8;
+    high |= ((flags & 64) << 14) | ((flags & 1) << 22) | ((flags & 16) << 19);
+    return ((uint64_t)high << 32) | (base << 16) | (limit & 0xffff);
+}
+
+int32_t lx_modify_ldt(uint32_t op, uint64_t addr, uint32_t count)
+{
+    if (op == 2) {
+        const uint8_t empty[128] = {0};
+        if (count > sizeof empty)
+            count = sizeof empty;
+        return !count || lx_put(addr, empty, count) ? (int32_t)count : -L_EFAULT;
+    }
+    if (op == 0) {
+        lx_mutex_lock(&lx_big);
+        if (!lx.ldt_present)
+            count = 0;
+        if (count > sizeof lx.ldt)
+            count = sizeof lx.ldt;
+        bool ok = !count || lx_put(addr, lx.ldt, count);
+        lx_mutex_unlock(&lx_big);
+        return ok ? (int32_t)count : -L_EFAULT;
+    }
+    if (op != 1 && op != 0x11)
+        return -L_ENOSYS;
+    uint32_t d[4];
+    if (count != sizeof d)
+        return -L_EINVAL;
+    if (!lx_get(d, addr, sizeof d))
+        return -L_EFAULT;
+    uint32_t flags = d[3] & 127;
+    if (d[0] >= 8192 || ((flags & 6) == 6 && (op == 1 || !(flags & 32))))
+        return -L_EINVAL;
+    bool clear = !d[1] && !d[2] && (op == 1 || flags == 0x28);
+    if (op == 1)
+        flags &= ~64u;
+    lx_mutex_lock(&lx_big);
+    lx.ldt[d[0]] = clear ? 0 : ldt_entry(d[1], d[2], flags);
+    lx.ldt_present = true;
+    lx_mutex_unlock(&lx_big);
+    return 0;
+}
+
 static int64_t sys_iopl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;

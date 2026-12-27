@@ -946,8 +946,10 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_finit_module: id = NR_finit_module; break;
     case X64_delete_module: id = NR_delete_module; break;
     case X64_kexec_load: id = NR_kexec_load; break;
-    case X64_iopl: id = NR_iopl; break;
-    case X64_ioperm: id = NR_ioperm; break;
+    case X64_iopl: return lx_dispatch(c, mem, NR_iopl, a);
+    case X64_ioperm: return lx_dispatch(c, mem, NR_ioperm, a);
+    case X64_modify_ldt: return (uint32_t)lx_modify_ldt((uint32_t)a[0], a[1], (uint32_t)a[2]);
+    case X64_uprobe: return -71;
     case X64_rt_tgsigqueueinfo: id = NR_rt_tgsigqueueinfo; break;
     case X64_pidfd_send_signal: id = NR_pidfd_send_signal; break;
     case X64_personality: id = NR_personality; break;

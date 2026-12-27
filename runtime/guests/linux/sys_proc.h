@@ -92,6 +92,8 @@ enum rl_x64_nr_proc {
     X64_finit_module = 313,
     X64_delete_module = 176,
     X64_kexec_load = 246,
+    X64_modify_ldt = 154,
+    X64_uprobe = 336,
     X64_iopl = 172,
     X64_ioperm = 173,
     X64_rt_sigqueueinfo = 129,
@@ -160,6 +162,7 @@ enum rl_i386_nr_proc {
     I386_finit_module = 350,
     I386_delete_module = 129,
     I386_kexec_load = 283,
+    I386_modify_ldt = 123,
     I386_iopl = 110,
     I386_ioperm = 101,
     I386_olduname = 109,
@@ -322,6 +325,7 @@ lx_px_fn *lx_clone_px_call(uint32_t nr);
 int64_t lx_clone_call(struct rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 /** @brief The handlers of sys_priv.c by id, or NULL. */
 lx_px_fn *lx_priv_call(uint32_t nr);
+int32_t lx_modify_ldt(uint32_t op, uint64_t addr, uint32_t count);
 /** @brief The i386 olduname (65-byte fields) or oldolduname (9-byte fields): the first five uname fields into buf. */
 int64_t lx_i386_olduname(uint64_t buf, bool oldold);
 /** @brief The node and domain names uname reports: the guest's own once it set them, else the host's node name and "(none)". */

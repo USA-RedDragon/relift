@@ -124,6 +124,44 @@ static uint32_t xsave_expected(void)
     return (rl_x64_xcr0() & RL_X64_XF_AVX) ? X64_XSAVE_AVX_BYTES : X64_XSAVE_SSE_BYTES;
 }
 
+TEST(x64_ldt_and_io_permissions_validate_arguments_first)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK_EQ(sys(c, 172, 4, 0, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, 172, 1, 0, 0, 0, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, 172, 0, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, 173, 65535, 2, 1, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, 173, 0, 0, 1, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, 173, 0, 1, 1, 0, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, 173, 0, 1, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, 154, 0, 0, 16, 0, 0, 0), 0);
+    const uint32_t buf = IMG + L_PAGE;
+    uint32_t d[4] = {7, 0x12345000, 0xfffff, 0x51};
+    CHECK_EQ(sys(c, 154, 2, buf, 256, 0, 0, 0), 128);
+    memcpy(at(buf), d, sizeof d);
+    CHECK_EQ(sys(c, 154, 0x11, buf, 16, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, 154, 0, buf, 128, 0, 0, 0), 128);
+    CHECK_EQ(rd32(buf + 56), 0x5000ffff);
+    CHECK_EQ(rd32(buf + 60), 0x12dff334);
+    d[1] = d[2] = 0;
+    d[3] = 0x28;
+    memcpy(at(buf), d, sizeof d);
+    CHECK_EQ(sys(c, 154, 0x11, buf, 16, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, 154, 0, buf, 128, 0, 0, 0), 128);
+    CHECK_EQ(rd32(buf + 56), 0);
+    CHECK_EQ(rd32(buf + 60), 0);
+    CHECK_EQ((int32_t)sys(c, 154, 1, 0, 15, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, 154, 1, 0, 16, 0, 0, 0), (uint32_t)-L_EFAULT);
+}
+
+TEST(x64_uprobe_outside_a_kernel_trampoline_is_a_protocol_error)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK_EQ(sys(c, 336, 0, 0, 0, 0, 0, 0), -71);
+}
+
 TEST(the_initial_stack_has_8_byte_words_and_the_x86_64_auxiliary_vector)
 {
     setenv("RELIFT_LX_TEST", "value", 1);

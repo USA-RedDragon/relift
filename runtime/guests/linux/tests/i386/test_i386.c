@@ -144,6 +144,39 @@ static int64_t sys(rl_ctx *c, uint32_t nr, uint32_t a0, uint32_t a1, uint32_t a2
     return call(c, false, nr, a0, a1, a2, a3, a4, a5);
 }
 
+TEST(i386_ldt_and_io_permissions_validate_arguments_first)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK_EQ(sys(c, 110, 4, 0, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, 110, 1, 0, 0, 0, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, 110, 0, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, 101, 65535, 2, 1, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, 101, 0, 0, 1, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, 101, 0, 1, 1, 0, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, 101, 0, 1, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, 123, 0, 0, 16, 0, 0, 0), 0);
+    const uint32_t buf = IMG + L_PAGE;
+    uint32_t d[4] = {7, 0x12345000, 0xfffff, 0x51};
+    CHECK_EQ(sys(c, 123, 2, buf, 256, 0, 0, 0), 128);
+    memcpy(at(buf), d, sizeof d);
+    CHECK_EQ(sys(c, 123, 0x11, buf, 16, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, 123, 0, buf, 128, 0, 0, 0), 128);
+    CHECK_EQ(rd32(buf + 56), 0x5000ffff);
+    CHECK_EQ(rd32(buf + 60), 0x12dff334);
+    d[1] = d[2] = 0;
+    d[3] = 0x28;
+    memcpy(at(buf), d, sizeof d);
+    CHECK_EQ(sys(c, 123, 0x11, buf, 16, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, 123, 0, buf, 128, 0, 0, 0), 128);
+    CHECK_EQ(rd32(buf + 56), 0);
+    CHECK_EQ(rd32(buf + 60), 0);
+    CHECK_EQ(sys(c, 113, 0, 0, 0, 0, 0, 0), -L_ENOSYS);
+    CHECK_EQ(sys(c, 166, 0, 0, 0, 0, 0, 0), -L_ENOSYS);
+    CHECK_EQ((int32_t)sys(c, 123, 1, 0, 15, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ((int32_t)sys(c, 123, 1, 0, 16, 0, 0, 0), -L_EFAULT);
+}
+
 TEST(the_initial_stack_has_32_bit_words_and_the_i386_auxiliary_vector)
 {
     setenv("RELIFT_LX_TEST", "value", 1);

@@ -1033,8 +1033,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_finit_module: id = NR_finit_module; break;
     case I386_delete_module: id = NR_delete_module; break;
     case I386_kexec_load: id = NR_kexec_load; break;
-    case I386_iopl: id = NR_iopl; break;
-    case I386_ioperm: id = NR_ioperm; break;
+    case I386_iopl: return lx_dispatch(c, mem, NR_iopl, a);
+    case I386_ioperm: return lx_dispatch(c, mem, NR_ioperm, a);
+    case I386_modify_ldt: return lx_modify_ldt((uint32_t)a[0], a[1], (uint32_t)a[2]);
     case I386_olduname: return lx_i386_olduname((uint32_t)a[0], false);
     case I386_oldolduname: return lx_i386_olduname((uint32_t)a[0], true);
     case I386_rt_tgsigqueueinfo: id = NR_rt_tgsigqueueinfo; break;

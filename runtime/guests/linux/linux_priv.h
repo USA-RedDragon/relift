@@ -156,6 +156,8 @@ typedef struct lx_state {
     bool dynamic;
     /** @brief The signal whose default action ends the process, 0 while none has. */
     int death_signal;
+    bool ldt_present;
+    uint64_t ldt[8192];
     /** @brief The guest root's host directory without a trailing slash (rl_linux_program.root, or RELIFT_LINUX_ROOT when set; empty disables it), NULL for none. */
     char *root;
     /** @brief Length of root. */
