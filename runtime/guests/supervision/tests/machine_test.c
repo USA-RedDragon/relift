@@ -94,8 +94,11 @@ TEST(sv_vram_to_pixels_four_greys)
     plot(159, 159, 3, 0x30);
     sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
     run_frame();
-    for (uint8_t x = 0; x < 4; x++)
+    for (uint8_t x = 0; x < 4; x++) {
+        CHECK_EQ(m.lcd.plane[0][0][x], x & 1u);
+        CHECK_EQ(m.lcd.plane[1][0][x], x >> 1);
         CHECK_EQ(sv_pixel(&m, x, 0), x);
+    }
     CHECK_EQ(sv_pixel(&m, 159, 159), 3);
     CHECK_EQ(sv_pixel(&m, 158, 159), 0);
     static uint32_t pic[SV_LCD_W * SV_LCD_H];

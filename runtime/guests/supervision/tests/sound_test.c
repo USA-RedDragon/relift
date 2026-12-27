@@ -223,12 +223,26 @@ TEST(sv_audio_dma_halt_keeps_its_place_without_the_flag)
 TEST(sv_mix_adds_and_clips_at_15)
 {
     sv_sound_init(&s, 44100, fetch, NULL);
+    sv_sound_write(&s, 0, 0x2010, 99);
+    sv_sound_write(&s, 0, 0x2014, 99);
     sv_sound_write(&s, 0, 0x2012, 0x40 | 0x30 | 12);
+    sv_sound_write(&s, 0, 0x2016, 0x40 | 0x30 | 3);
     sv_sound_write(&s, 0, 0x2028, 9);
     sv_sound_write(&s, 0, 0x202A, 0x10 | 0x04 | 0x02 | 0x01);
+    sample_mem[0x9000] = 0x42;
+    sv_sound_write(&s, 0, 0x2019, 0x90);
+    sv_sound_write(&s, 0, 0x201A, 1);
+    sv_sound_write(&s, 0, 0x201B, 0x0C);
+    sv_sound_write(&s, 0, 0x201C, 0x80);
     CHECK_EQ(right_at(0), 12);
+    CHECK_EQ(left_at(0), 3);
     CHECK_EQ(right_at(112), 15);
-    CHECK_EQ(left_at(112), 0);
+    CHECK_EQ(left_at(112), 3);
+    sv_sound_write(&s, 112, 0x202A, 0);
+    CHECK_EQ(right_at(256), 15);
+    CHECK_EQ(left_at(256), 7);
+    CHECK_EQ(right_at(512), 14);
+    CHECK_EQ(left_at(512), 5);
 }
 
 TEST(sv_sound_resamples_to_the_host_rate)

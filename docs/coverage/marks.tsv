@@ -348,10 +348,10 @@ runtime/guests/pokemini/port.c	coverage	pokemini/port	port.dir port.data port.fl
 runtime/guests/pokemini/eeprom.c	coverage	pokemini/port	ee.bus ee.start-stop ee.byte ee.control ee.address ee.page ee.commit ee.twc ee.read-current ee.read-random ee.read-seq ee.nack ee.array
 runtime/guests/supervision/machine.c	coverage	supervision/hardware	mem.ram mem.vram mem.bank mem.openbus
 runtime/guests/supervision/machine.c	coverage	supervision/hardware	lcd.xsize lcd.ysize lcd.xscroll lcd.yscroll lcd.mirror lcd.scan lcd.fields lcd.greys lcd.enable lcd.restart
-runtime/guests/supervision/machine.c	coverage	supervision/hardware	dma.src dma.dst dma.len dma.start
+runtime/guests/supervision/machine.c	coverage	supervision/hardware	dma.src dma.dst dma.len dma.start dma.phase
 runtime/guests/supervision/cpu.c	coverage	supervision/hardware	dma.stall
 runtime/guests/supervision/machine.c	coverage	supervision/hardware	timer.count timer.prescale irq.timer.ack irq.dma.ack irq.status irq.enable nmi.frame
-runtime/guests/supervision/sound.c	coverage	supervision/hardware	snd.sq.freq snd.sq.vol snd.sq.len snd.noise.freq snd.noise.len snd.noise.ctl snd.noise.lfsr snd.mirror snd.mix
+runtime/guests/supervision/sound.c	coverage	supervision/hardware	snd.sq.freq snd.sq.vol snd.sq.len snd.noise.freq snd.noise.len snd.noise.ctl snd.noise.lfsr snd.mirror snd.mix snd.analog
 runtime/guests/supervision/sound.c	coverage	supervision/hardware	adma.addr adma.len adma.ctl adma.start
 runtime/guests/supervision/machine.c	coverage	supervision/hardware	in.pad link.ddr link.data
 runtime/guests/supervision/machine.c	coverage	supervision/hardware	lcd.quirk lcd.latch dma.dir dma.speed irq.adma.enable timer.edge timer.zero adma.vram

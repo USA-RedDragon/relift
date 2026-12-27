@@ -12,17 +12,18 @@ lcd.xscroll	0x2002 X_Scroll: byte offset and 2-pixel delay	LCD controller
 lcd.yscroll	0x2003 Y_Scroll: first VRAM line	LCD controller
 lcd.mirror	0x2004-0x2007 mirror 0x2000-0x2003	LCD controller
 lcd.scan	the field fetch: START from the scrolls, 0x30 bytes per line (0x70 from X size 0xC4), the wrap rules	LCD controller
-lcd.fields	two fields per frame, odd and even bits, four grey levels	LCD controller
+lcd.fields	two opposite-polarity bitplanes per frame: even VRAM bits carry the low tone bit, odd bits the high tone bit	LCD controller
 lcd.quirk	a fetch reaching 0x1FE0 jumps 0x40 and moves the next line's start	LCD controller
 lcd.latch	coarse X and Y scroll taken per field, fine X per line	LCD controller
-lcd.greys	the grey level the panel shows for each 2-bit pixel	LCD controller
+lcd.greys	stock LCD optical brightness and contrast for the four tone codes	LCD controller
 lcd.enable	0x2026 bit 3: display on from the next frame, the scan timing kept while off	LCD controller
 lcd.restart	a write to 0x2026 blanks the panel until the next frame without restarting the scan	LCD controller
 dma.src	0x2008-0x2009 LCD DMA source	LCD DMA
 dma.dst	0x200A-0x200B LCD DMA destination	LCD DMA
 dma.len	0x200C LCD DMA length in 16-byte units (0 is 4096)	LCD DMA
 dma.start	0x200D bit 7: start the LCD DMA	LCD DMA
-dma.stall	the CPU stall while the LCD DMA runs	LCD DMA
+dma.stall	CPU fully halted during LCD DMA, including LCD-owned clocks; IRQ and NMI deferred until completion	LCD DMA
+dma.phase	phase of the LCD-owned clock relative to DMA trigger and LCD fetch	LCD DMA
 dma.dir	0x200B bit 14 and CBUS from 0x8000: the copy direction; the VRAM cursor wraps in 8 KiB	LCD DMA
 dma.speed	1 byte per clock with the display off, 5 per 6 clocks with it on	LCD DMA
 timer.count	0x2023 timer count, down to 0	Timer and interrupts
@@ -44,7 +45,8 @@ snd.noise.ctl	0x202A noise control: LFSR length, continuous, outputs, enable	Sou
 snd.noise.lfsr	the noise LFSR taps and output bit	Sound
 snd.mirror	0x202C-0x202E mirror the square channel registers	Sound
 snd.sq.reload	square divider reload by divider writes and force writes, keeping the duty step	Sound
-snd.mix	the output levels and the stereo mix	Sound
+snd.mix	per-side digital sum of the square output and routed noise and audio DMA, clamped at 15	Sound
+snd.analog	analog transfer curve and voltage of the left and right DACs	Sound
 adma.addr	0x2018-0x2019 audio DMA address	Audio DMA
 adma.len	0x201A audio DMA length	Audio DMA
 adma.ctl	0x201B audio DMA rate, bank and outputs	Audio DMA

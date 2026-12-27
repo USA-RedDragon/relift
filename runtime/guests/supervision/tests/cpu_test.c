@@ -22,6 +22,8 @@ static struct {
     int stop_after;
     int ran_a, ran_b;
     uint64_t budget_until;
+    uint64_t dma_at, dma_start, dma_end;
+    int entries_during_dma;
 } g;
 
 static int sync_at(rl_ctx *c, uint8_t *mem_, uint64_t next)
@@ -64,9 +66,26 @@ static uint64_t entry(rl_ctx *c, uint8_t *mem_, uint32_t kind)
 static uint64_t entry_irq(rl_ctx *c, uint8_t *mem_) { return entry(c, mem_, RL_MOS6502_ENTRY_IRQ); }
 static uint64_t entry_nmi(rl_ctx *c, uint8_t *mem_) { return entry(c, mem_, RL_MOS6502_ENTRY_NMI); }
 
+static int start_dma(rl_ctx *c, uint8_t *mem_)
+{
+    g.dma_start = sv_cpu_now(&h);
+    rl_io_write(c, mem_, 0x2023, 1, 1);
+    rl_io_write(c, mem_, 0x200B, 1, 0x40);
+    rl_io_write(c, mem_, 0x200C, 1, 32);
+    rl_io_write(c, mem_, 0x200D, 1, 0x80);
+    g.dma_end = sv_cpu_now(&h);
+    g.entries_during_dma = g.entries;
+    return sync_at(c, mem_, 0x0200);
+}
+
 static uint64_t nops(rl_ctx *c, uint8_t *mem_)
 {
     for (uint64_t i = 0; i < 2000000 && g.entries < g.stop_after; i++) {
+        if (g.dma_at && !g.dma_start && sv_cpu_now(&h) >= g.dma_at) {
+            int r = start_dma(c, mem_);
+            if (r != RL_OK)
+                return (uint64_t)r;
+        }
         if (g.budget_until && sv_cpu_now(&h) >= g.budget_until)
             break;
         int r = insn(c, mem_, 2, 0x0200);
@@ -167,6 +186,32 @@ TEST(sv_cpu_lcd_dma_stalls_the_clock)
     rl_io_write(h.ctx, mem, 0x200D, 1, 0x80);
     CHECK_EQ(sv_cpu_now(&h) - before, 64u);
     CHECK_EQ(h.stalls, 64u);
+    sv_cpu_free(&h);
+}
+
+TEST(sv_cpu_lcd_dma_defers_irq_and_nmi_with_display_on)
+{
+    boot();
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY | SV_SYS_NMI | SV_SYS_IRQ, 0);
+    sv_cpu_changed(&h);
+    h.ctx->fi = 0;
+    g.dma_at = 130800;
+    g.budget_until = 132000;
+    g.stop_after = 3;
+    CHECK_EQ(sv_cpu_run(&h, 0x0200), RL_OK);
+    CHECK_EQ(g.entries, 3);
+    CHECK_EQ(g.entry_kind[0], RL_MOS6502_ENTRY_NMI);
+    CHECK_EQ(g.entry_at[0], 65536u);
+    CHECK_EQ(g.entries_during_dma, 1);
+    CHECK(g.dma_start >= 130800u && g.dma_start < 130944u);
+    CHECK(g.dma_end > 131072u);
+    CHECK_EQ(m.dma_bytes, 512u);
+    CHECK(h.stalls == 614u || h.stalls == 615u);
+    CHECK_EQ(g.dma_end - g.dma_start, h.stalls);
+    CHECK(g.entry_at[1] >= g.dma_end && g.entry_at[1] < g.dma_end + 8u);
+    CHECK(g.entry_at[2] >= g.entry_at[1] + 7u && g.entry_at[2] < g.dma_end + 16u);
+    CHECK((g.entry_kind[1] == RL_MOS6502_ENTRY_NMI && g.entry_kind[2] == RL_MOS6502_ENTRY_IRQ) ||
+          (g.entry_kind[1] == RL_MOS6502_ENTRY_IRQ && g.entry_kind[2] == RL_MOS6502_ENTRY_NMI));
     sv_cpu_free(&h);
 }
 
