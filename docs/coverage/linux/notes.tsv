@@ -3,6 +3,8 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 # rseq stays missing: as on a kernel without CONFIG_RSEQ, registration returns ENOSYS and auxv advertises no area; lifted code cannot abort a critical section on host preemption or migration
 table	status	ids	note
+syscalls-arm	partial	271	no native Arm kernel oracle; assumes the kernel fallback ENOSYS for a platform without an I/O base service
+syscalls-arm	partial	272 273	no native Arm kernel oracle; models PCI_SYSCALL without initial-namespace CAP_SYS_ADMIN, including all-ones stores for denied reads, never accesses host hardware
 syscalls-arm64	n/a	18 42	the kernel returns ENOSYS for this number at all times
 syscalls-arm64	partial	277	strict mode and per-thread filters; nonzero flags including TSYNC and NEW_LISTENER give EINVAL, LOG has no audit sink, large filters can hit the host exec argument limit and the standalone WASI command has no filters
 syscalls-arm	partial	383	strict mode and per-thread filters; nonzero flags including TSYNC and NEW_LISTENER give EINVAL, LOG has no audit sink, large filters can hit the host exec argument limit and the standalone WASI command has no filters

@@ -1242,6 +1242,14 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         b[1] = pair(a[2], a[3]);
         b[2] = a[4];
         break;
+    case ARM_pciconfig_iobase: return -L_ENOSYS;
+    case ARM_pciconfig_read: {
+        const uint32_t denied = UINT32_MAX;
+        if (a[3] == 1 || a[3] == 2 || a[3] == 4)
+            (void)lx_put(a[4], &denied, (size_t)a[3]);
+        return -L_EPERM;
+    }
+    case ARM_pciconfig_write: return -L_EPERM;
     case ARM_arm_fadvise64_64:
         id = NR_fadvise64;
         b[1] = pair(a[2], a[3]);

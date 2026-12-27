@@ -91,6 +91,21 @@ TEST(arm_svc_reads_r7_and_returns_in_r0)
     CHECK_EQ(sys(0x7ff, 0, 0, 0, 0, 0, 0), -L_ENOSYS);
 }
 
+TEST(arm_pci_refuses_before_device_and_pointer_checks)
+{
+    start();
+    CHECK_EQ(sys(271, 0, 0, 0, 0, 0, 0), -L_ENOSYS);
+    CHECK_EQ(sys(273, 0, 0, 0, 3, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(272, 0, 0, 0, 4, 0, 0), -L_EPERM);
+    uint8_t *p = rl_mem_base() + DATA;
+    for (unsigned n = 1; n <= 4; n++) {
+        memset(p, 0, 8);
+        CHECK_EQ(sys(272, UINT32_MAX, 0, 0, n, DATA, 0), -L_EPERM);
+        for (unsigned i = 0; i < 8; i++)
+            CHECK_EQ(p[i], i < n && n != 3 ? 255 : 0);
+    }
+}
+
 TEST(arm_set_tls_get_tls_and_tpidruro_agree)
 {
     start();
