@@ -3181,6 +3181,24 @@ static void check_selected_import_reports(const char *only)
         { "sceSaveDataMount3", "libSceSaveData_native", UINT64_C(0x64fe1eeeb9733949) },
         { "sceSaveDataUmount2", "libSceSaveData_native", UINT64_C(0xb96e2f7d3c0c415a) },
         { "sceKernelMapDirectMemory2", "libkernel", UINT64_C(0x0504278a8963f6d4) },
+        { "__elf_phdr_match_addr", "libkernel", UINT64_C(0x163738fe7d7ecb68) },
+        { "__pthread_cxa_finalize", "libkernel", UINT64_C(0x91bc385071d2632d) },
+        { "__stack_chk_fail", "libkernel", UINT64_C(0x3aede22f569bbe78) },
+        { "_is_signal_return", "libkernel", UINT64_C(0x72b6f98fb9a49357) },
+        { "_sceKernelRtldSetApplicationHeapAPI", "libkernel", UINT64_C(0xa7911c41e11e2401) },
+        { "_sceKernelRtldThreadAtexitDecrement", "libkernel", UINT64_C(0xf0e9d65e581096fa) },
+        { "_sceKernelRtldThreadAtexitIncrement", "libkernel", UINT64_C(0x4f3e113540816c62) },
+        { "_sceKernelSetThreadAtexitCount", "libkernel", UINT64_C(0xa41ff2199da743da) },
+        { "_sceKernelSetThreadAtexitReport", "libkernel", UINT64_C(0x5a109cd70dc48522) },
+        { "_sceKernelSetThreadDtors", "libkernel", UINT64_C(0xacd856cfe96f38c5) },
+        { "getrusage", "libkernel", UINT64_C(0x8479594149e5c523) },
+        { "sceKernelGetModuleInfoForUnwind", "libkernel", UINT64_C(0x4694092552938853) },
+        { "sceKernelGetModuleInfoFromAddr", "libkernel", UINT64_C(0x7fb28139a7f2b17a) },
+        { "sceKernelInternalMemoryGetModuleSegmentInfo", "libkernel", UINT64_C(0xfd84d6faa5dcdc24) },
+        { "scePthreadAttrSetguardsize", "libkernel", UINT64_C(0x125f9c436d03ca75) },
+        { "scePthreadExit", "libkernel", UINT64_C(0xde483bad3d0d408b) },
+        { "scePthreadOnce", "libkernel", UINT64_C(0xd786ce00200d4c1a) },
+        { "signal", "libkernel", UINT64_C(0x5400dcdcc350ddc3) },
         { "sceAppContentInitialize", "libSceAppContent", UINT64_C(0x47d940f363ab68db) },
         { "sceAppContentAppParamGetInt", "libSceAppContent", UINT64_C(0xf7d6fcd88297a47e) },
         { "sceWebBrowserDialogInitialize", "libSceWebBrowserDialog", UINT64_C(0x8ea6fb1e7b454057) },
@@ -3322,6 +3340,28 @@ TEST(orbis_report_missing_kernel_and_apr_stops_are_private)
 {
     check_selected_import_reports("sceKernelMtypeprotect");
     check_selected_import_reports("sceKernelAprGetFileStat");
+}
+
+TEST(orbis_report_remaining_kernel_calls_in_private)
+{
+    check_selected_import_reports("__elf_phdr_match_addr");
+    check_selected_import_reports("__pthread_cxa_finalize");
+    check_selected_import_reports("__stack_chk_fail");
+    check_selected_import_reports("_is_signal_return");
+    check_selected_import_reports("_sceKernelRtldSetApplicationHeapAPI");
+    check_selected_import_reports("_sceKernelRtldThreadAtexitDecrement");
+    check_selected_import_reports("_sceKernelRtldThreadAtexitIncrement");
+    check_selected_import_reports("_sceKernelSetThreadAtexitCount");
+    check_selected_import_reports("_sceKernelSetThreadAtexitReport");
+    check_selected_import_reports("_sceKernelSetThreadDtors");
+    check_selected_import_reports("getrusage");
+    check_selected_import_reports("sceKernelGetModuleInfoForUnwind");
+    check_selected_import_reports("sceKernelGetModuleInfoFromAddr");
+    check_selected_import_reports("sceKernelInternalMemoryGetModuleSegmentInfo");
+    check_selected_import_reports("scePthreadAttrSetguardsize");
+    check_selected_import_reports("scePthreadExit");
+    check_selected_import_reports("scePthreadOnce");
+    check_selected_import_reports("signal");
 }
 
 TEST(orbis_report_unconfigured_user_profile_stops_are_private)
