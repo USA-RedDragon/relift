@@ -19,14 +19,15 @@ const bool lx_arch_big = false;
 
 #define RISCV_VM_SIZE (UINT64_C(1) << RISCV_ADDRESS_BITS)
 /** @brief Internal signal return target; no guest vDSO is advertised. */
-#define RISCV_SIGRETURN RISCV_VM_SIZE
+#define RISCV_SIGRETURN (RISCV_XLEN == 32 ? RISCV_VM_SIZE - L_PAGE : RISCV_VM_SIZE)
 
 enum {
     FRAME_UC = 128,
-    UC_STACK = 16,
-    UC_MASK = 40,
-    UC_GPRS = 176,
-    UC_FP = UC_GPRS + 32 * 8,
+    RISCV_WORD = RISCV_XLEN / 8,
+    UC_STACK = 2 * RISCV_WORD,
+    UC_MASK = 5 * RISCV_WORD,
+    UC_GPRS = RISCV_XLEN == 32 ? 160 : 176,
+    UC_FP = UC_GPRS + 32 * RISCV_WORD,
     FRAME_BYTES = FRAME_UC + UC_FP + 528,
 };
 
@@ -123,6 +124,10 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 64: return lx_dispatch(c, mem, NR_write, a);
     case 93: return lx_dispatch(c, mem, NR_exit, a);
     case 94: return lx_dispatch(c, mem, NR_exit_group, a);
+    case 129: return lx_dispatch(c, mem, NR_kill, a);
+    case 134: return lx_dispatch(c, mem, NR_rt_sigaction, a);
+    case 139: return lx_dispatch(c, mem, NR_rt_sigreturn, a);
+    case 172: return lx_dispatch(c, mem, NR_getpid, a);
     default: break;
     }
     if (RISCV_XLEN == 32)
@@ -130,10 +135,6 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     switch (nr) {
     case 79: return lx_dispatch(c, mem, NR_newfstatat, a);
     case 80: return lx_dispatch(c, mem, NR_fstat, a);
-    case 129: return lx_dispatch(c, mem, NR_kill, a);
-    case 134: return lx_dispatch(c, mem, NR_rt_sigaction, a);
-    case 139: return lx_dispatch(c, mem, NR_rt_sigreturn, a);
-    case 172: return lx_dispatch(c, mem, NR_getpid, a);
     case 220:
         if (a[0] & ~(UINT64_C(0xff) | L_CLONE_SETTLS))
             return -L_ENOSYS;
@@ -162,7 +163,20 @@ size_t lx_arch_aux_extra(const rl_linux_program *p, uint64_t (*out)[2])
 }
 
 int lx_arch_map_extra(void) { return 0; }
-uint64_t lx_arch_space_top(const rl_vm *vm) { return vm->size; }
+uint64_t lx_arch_space_top(const rl_vm *vm) { return vm->size < RISCV_SIGRETURN ? vm->size : RISCV_SIGRETURN; }
+
+static void frame_put_word(uint8_t *uc, unsigned offset, uint64_t value)
+{
+    if (RISCV_XLEN == 32)
+        rl_st32(uc, offset, (uint32_t)value);
+    else
+        rl_st64(uc, offset, value);
+}
+
+static uint64_t frame_word(const uint8_t *uc, unsigned offset)
+{
+    return RISCV_XLEN == 32 ? rl_ld32(uc, offset) : rl_ld64(uc, offset);
+}
 uint64_t lx_arch_frame_bytes(void) { return FRAME_BYTES; }
 uint64_t lx_arch_frame_place(uint64_t sp) { return (sp - FRAME_BYTES) & ~UINT64_C(15); }
 
@@ -173,13 +187,13 @@ int lx_arch_frame_build(rl_ctx *c, uint8_t *mem, uint64_t frame, int sig, const 
     memset(mem + frame, 0, FRAME_BYTES);
     lx_pending_siginfo(p, sig, mem + frame);
     uint32_t stack_flags = lx_cur()->on_altstack ? L_SS_ONSTACK : (lx_cur()->altstack_size ? 0 : L_SS_DISABLE);
-    rl_st64(uc, UC_STACK, lx_cur()->altstack_sp);
-    rl_st32(uc, UC_STACK + 8, stack_flags);
-    rl_st64(uc, UC_STACK + 16, lx_cur()->altstack_size);
+    frame_put_word(uc, UC_STACK, lx_cur()->altstack_sp);
+    rl_st32(uc, UC_STACK + RISCV_WORD, stack_flags);
+    frame_put_word(uc, UC_STACK + 2 * RISCV_WORD, lx_cur()->altstack_size);
     rl_st64(uc, UC_MASK, lx_cur()->blocked);
-    rl_st64(uc, UC_GPRS, resume);
+    frame_put_word(uc, UC_GPRS, resume);
     for (unsigned i = 1; i < 32; ++i)
-        rl_st64(uc, UC_GPRS + 8 * i, c->x[i]);
+        frame_put_word(uc, UC_GPRS + RISCV_WORD * i, c->x[i]);
     c->x[1] = RISCV_SIGRETURN;
     c->x[2] = frame;
     c->x[10] = (uint64_t)sig;
@@ -193,8 +207,8 @@ uint64_t lx_arch_frame_restore(rl_ctx *c, uint8_t *mem, uint64_t frame, uint64_t
     const uint8_t *uc = mem + frame + FRAME_UC;
     *mask = rl_ld64(uc, UC_MASK);
     for (unsigned i = 1; i < 32; ++i)
-        c->x[i] = rl_ld64(uc, UC_GPRS + 8 * i);
-    return rl_ld64(uc, UC_GPRS);
+        c->x[i] = frame_word(uc, UC_GPRS + RISCV_WORD * i);
+    return frame_word(uc, UC_GPRS);
 }
 void lx_arch_redirect(rl_ctx *c, uint64_t resume) { c->pc = resume; }
 int lx_arch_clone_regs(rl_ctx *n, const rl_ctx *c, uint64_t flags, const uint64_t a[6])

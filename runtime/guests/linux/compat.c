@@ -395,6 +395,15 @@ bool lx_put_epoll_event(uint64_t addr, uint64_t i, uint32_t events, uint64_t dat
 
 bool lx_get_sigaction(uint64_t addr, uint64_t k[4])
 {
+    if (strcmp(lx_arch_name, "riscv32") == 0) {
+        uint32_t w[2];
+        if (!lx_get_u32s(addr, w, 2) || !lx_get_sigset(addr + 8, &k[3]))
+            return false;
+        k[0] = w[0];
+        k[1] = w[1];
+        k[2] = 0;
+        return true;
+    }
     if (strcmp(lx_arch_name, "riscv64") == 0) {
         k[2] = 0;
         return lx_get_u64s(addr, k, 2) && lx_get_sigset(addr + 16, &k[3]);
@@ -414,6 +423,10 @@ bool lx_get_sigaction(uint64_t addr, uint64_t k[4])
 
 bool lx_put_sigaction(uint64_t addr, const uint64_t k[4])
 {
+    if (strcmp(lx_arch_name, "riscv32") == 0) {
+        uint32_t w[2] = { (uint32_t)k[0], (uint32_t)k[1] };
+        return lx_put_u32s(addr, w, 2) && lx_put_sigset(addr + 8, k[3]);
+    }
     if (strcmp(lx_arch_name, "riscv64") == 0)
         return lx_put_u64s(addr, k, 2) && lx_put_sigset(addr + 16, k[3]);
     if (!narrow())
