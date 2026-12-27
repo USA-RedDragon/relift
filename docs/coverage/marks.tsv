@@ -333,9 +333,9 @@ runtime/guests/n64/tests/test_pad.c	coverage-test	n64/modes	pif.ports.2-4
 runtime/guests/n64/pak.c	coverage	n64/modes	pif.pak.controller pif.pak.rumble pif.pak.status-byte pif.pak.bio
 runtime/guests/n64/tests/test_pak.c	coverage-test	n64/modes	pif.pak.controller pif.pak.rumble pif.pak.status-byte pif.pak.bio
 runtime/guests/n64/tests/test_pak.c	coverage-test	n64/registers	joybus:0x02 joybus:0x03
-runtime/guests/n64/cart_rtc.c	coverage	n64/modes	pif.rtc
+runtime/guests/n64/cart_rtc.c	coverage	n64/modes	pif.rtc save.rtc
 runtime/guests/n64/cart_rtc.c	coverage	n64/registers	joybus:0x06 joybus:0x07 joybus:0x08
-runtime/guests/n64/tests/test_save.c	coverage-test	n64/modes	pif.rtc
+runtime/guests/n64/tests/test_save.c	coverage-test	n64/modes	pif.rtc save.rtc
 runtime/guests/n64/tests/test_save.c	coverage-test	n64/registers	joybus:0x06 joybus:0x07 joybus:0x08
 runtime/guests/n64/run/tests/test_run.c	coverage-test	n64/disk	boot.ipl
 runtime/guests/pokemini/pokemini.c	coverage	pokemini/io	reg:0x00 reg:0x01 reg:0x02 open-bus

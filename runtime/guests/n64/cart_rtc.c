@@ -160,8 +160,51 @@ unsigned rl_n64_rtc_comm(rl_n64 *m, unsigned send, unsigned recv, const uint8_t 
             rtc->tick = rl_n64_now(m);
         }
         output[0] = stopped(rtc) ? 0x80 : 0;
+        rl_n64_cart_touch(m, SAVE_RTC);
         return 1u | (recv > 1 ? 2u : 0u);
     default:
         return 0;
     }
+}
+
+static const uint8_t save_magic[] = {'R', 'L', 'N', '6', '4', 'R', 'T', 1};
+
+static uint64_t read_u64(const uint8_t *data)
+{
+    uint64_t value = 0;
+    for (unsigned i = 0; i < 8; ++i)
+        value = value << 8 | data[i];
+    return value;
+}
+
+static void write_u64(uint8_t *data, uint64_t value)
+{
+    for (unsigned i = 0; i < 8; ++i)
+        data[i] = (uint8_t)(value >> (56 - i * 8));
+}
+
+bool rl_n64_rtc_save_load(rl_n64 *m, const uint8_t *data, size_t len)
+{
+    if (len != RL_N64_RTC_SAVE_SIZE || memcmp(data, save_magic, sizeof save_magic))
+        return false;
+    uint64_t seconds = read_u64(data + 8);
+    uint64_t past_wall = read_u64(data + 16), wall = wall_seconds();
+    if (seconds >= SECONDS_10000_YEARS || past_wall >= SECONDS_10000_YEARS)
+        return false;
+    n64_cart_rtc *rtc = &m->cart.rtc;
+    memcpy(rtc->block, data + 24, sizeof rtc->block);
+    if (!stopped(rtc) && wall > past_wall)
+        seconds += wall - past_wall;
+    rtc->seconds = seconds < SECONDS_10000_YEARS ? seconds : SECONDS_10000_YEARS - 1;
+    rtc->tick = rl_n64_now(m);
+    rtc->initialized = true;
+    return true;
+}
+
+void rl_n64_rtc_save_write(const rl_n64 *m, uint8_t data[RL_N64_RTC_SAVE_SIZE])
+{
+    memcpy(data, save_magic, sizeof save_magic);
+    write_u64(data + 8, guest_seconds(m));
+    write_u64(data + 16, wall_seconds());
+    memcpy(data + 24, m->cart.rtc.block, sizeof m->cart.rtc.block);
 }

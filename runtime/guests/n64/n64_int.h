@@ -107,9 +107,12 @@ struct n64_dd {
 };
 
 /** @brief The save stores, bits of the dirty mask. */
-enum { SAVE_EEPROM = 1, SAVE_SRAM = 2, SAVE_FLASH = 4, SAVE_PAK1 = 8, SAVE_PAK2 = 16, SAVE_PAK3 = 32, SAVE_PAK4 = 64 };
+enum {
+    SAVE_EEPROM = 1, SAVE_SRAM = 2, SAVE_FLASH = 4, SAVE_PAK1 = 8, SAVE_PAK2 = 16, SAVE_PAK3 = 32, SAVE_PAK4 = 64,
+    SAVE_RTC = 128,
+};
 
-enum { RL_N64_PAK_SIZE = 0x8000 };
+enum { RL_N64_PAK_SIZE = 0x8000, RL_N64_RTC_SAVE_SIZE = 40 };
 typedef struct n64_pak {
     uint8_t ram[RL_N64_PAK_SIZE];
     uint64_t bio_start;
@@ -446,6 +449,8 @@ unsigned rl_n64_cart_joybus(rl_n64 *m, unsigned send, unsigned recv, const uint8
 void rl_n64_eeprom_attach(rl_n64 *m);
 void rl_n64_rtc_declare(void);
 unsigned rl_n64_rtc_comm(rl_n64 *m, unsigned send, unsigned recv, const uint8_t *input, uint8_t *output);
+bool rl_n64_rtc_save_load(rl_n64 *m, const uint8_t *data, size_t len);
+void rl_n64_rtc_save_write(const rl_n64 *m, uint8_t data[RL_N64_RTC_SAVE_SIZE]);
 /** @brief Sets up PI's events. */
 void rl_n64_pi_attach(rl_n64 *m);
 

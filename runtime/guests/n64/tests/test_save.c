@@ -371,6 +371,63 @@ TEST(n64_save_path_preserves_root_precedence_and_stem)
     rl_settings_reset();
 }
 
+TEST(n64_cartridge_clock_save_restores_a_stopped_calendar)
+{
+    char base[512], file[520];
+    path_of(base, sizeof base, "rtc");
+    snprintf(file, sizeof file, "%s.rtc", base);
+    mach t;
+    mach_new(&t);
+    CHECK_EQ(rl_settings_set("n64.cart.rtc", "true"), RL_SETTING_OK);
+    uint8_t stop[13] = {10, 1, 8, 0, 0, 4}, reply[13];
+    eeprom_block(&t, stop, sizeof stop, reply);
+    CHECK_EQ(reply[12], 0x80u);
+    uint8_t set[13] = {10, 1, 8, 2, 0x45, 0x30, 0x92, 0x17, 5, 5, 0x24, 1};
+    eeprom_block(&t, set, sizeof set, reply);
+    CHECK_EQ(reply[12], 0x80u);
+    CHECK(rl_n64_save_dirty(t.m));
+    CHECK_EQ(rl_n64_save_write(t.m, base), 1);
+    CHECK(!rl_n64_save_dirty(t.m));
+    mach_free(&t);
+
+    mach_new(&t);
+    CHECK_EQ(rl_n64_save_load(t.m, base), 1);
+    uint8_t read[13] = {2, 9, 7, 2};
+    advance(&t, RL_N64_HZ);
+    eeprom_block(&t, read, sizeof read, reply);
+    CHECK(!memcmp(reply + 4, set + 4, 8));
+    CHECK_EQ(reply[12], 0x80u);
+    uint8_t run[13] = {10, 1, 8, 0, 3, 0};
+    eeprom_block(&t, run, sizeof run, reply);
+    CHECK_EQ(rl_n64_save_write(t.m, base), 1);
+    mach_free(&t);
+
+    FILE *f = fopen(file, "r+b");
+    CHECK(f);
+    uint8_t wall[8];
+    CHECK_EQ(fseek(f, 16, SEEK_SET), 0);
+    CHECK_EQ(fread(wall, 1, sizeof wall, f), sizeof wall);
+    uint64_t ago = 0;
+    for (unsigned i = 0; i < sizeof wall; ++i)
+        ago = ago << 8 | wall[i];
+    ago -= 120;
+    for (unsigned i = 0; i < sizeof wall; ++i)
+        wall[i] = (uint8_t)(ago >> (56 - i * 8));
+    CHECK_EQ(fseek(f, 16, SEEK_SET), 0);
+    CHECK_EQ(fwrite(wall, 1, sizeof wall, f), sizeof wall);
+    CHECK_EQ(fclose(f), 0);
+
+    mach_new(&t);
+    CHECK_EQ(rl_n64_save_load(t.m, base), 1);
+    eeprom_block(&t, read, sizeof read, reply);
+    CHECK_EQ(reply[6], 0x92u);
+    CHECK(reply[5] >= 0x32u);
+    CHECK_EQ(reply[12], 0u);
+    CHECK_EQ(rl_settings_set("n64.cart.rtc", "false"), RL_SETTING_OK);
+    CHECK_EQ(remove(file), 0);
+    mach_free(&t);
+}
+
 TEST(n64_the_save_files_hold_only_what_the_game_changed_and_load_back)
 {
     char base[512];

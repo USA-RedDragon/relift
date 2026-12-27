@@ -26,7 +26,7 @@ static const struct {
 /* coverage: n64/modes save.detect save.files */
 } stores[] = {
     {SAVE_EEPROM, ".eep"}, {SAVE_SRAM, ".sra"}, {SAVE_FLASH, ".fla"}, {SAVE_PAK1, ".p1.mpk"},
-    {SAVE_PAK2, ".p2.mpk"}, {SAVE_PAK3, ".p3.mpk"}, {SAVE_PAK4, ".p4.mpk"},
+    {SAVE_PAK2, ".p2.mpk"}, {SAVE_PAK3, ".p3.mpk"}, {SAVE_PAK4, ".p4.mpk"}, {SAVE_RTC, ".rtc"},
 };
 
 enum { SAVE_EXT_SPACE = sizeof ".p1.mpk" };
@@ -65,6 +65,12 @@ static int load_store(rl_n64 *m, uint8_t store, const uint8_t *data, size_t len)
 {
     if (!data)
         return -1;
+    if (store == SAVE_RTC) {
+        if (!rl_n64_rtc_save_load(m, data, len))
+            return -1;
+        m->cart.dirty &= (uint8_t)~SAVE_RTC;
+        return 0;
+    }
     if (store == SAVE_EEPROM) {
         if (len != EEPROM_SMALL && len != EEPROM_LARGE)
             return -1;
@@ -131,7 +137,15 @@ int rl_n64_save_write(rl_n64 *m, const char *base)
         if (!(m->cart.dirty & stores[i].store))
             continue;
         size_t len;
-        const uint8_t *data = data_of(m, stores[i].store, &len);
+        uint8_t clock[RL_N64_RTC_SAVE_SIZE];
+        const uint8_t *data;
+        if (stores[i].store == SAVE_RTC) {
+            rl_n64_rtc_save_write(m, clock);
+            data = clock;
+            len = sizeof clock;
+        } else {
+            data = data_of(m, stores[i].store, &len);
+        }
         snprintf(path, bl + SAVE_EXT_SPACE, "%s%s", base, stores[i].ext);
         if (!rl_n64_write_file(path, data, len)) {
             free(path);
