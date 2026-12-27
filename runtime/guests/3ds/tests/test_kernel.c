@@ -932,6 +932,67 @@ TEST(guest_session_copies_a_request_and_reply_between_threads)
     CHECK_EQ(ctr_read32(LOG + 4), 'I');
 }
 
+TEST(guest_ports_queue_connections_and_accept_only_on_the_server_end)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    CHECK(ctr_write(LOG + 0x900u, "rl:test", 8));
+    for (uint32_t name = 0;; name = LOG + 0x900u) {
+        c->r[2] = name;
+        c->r[3] = 1;
+        CHECK_EQ(svc(c, 0x47), RL_OK);
+        CHECK_EQ(c->r[0], CTR_OK);
+        uint32_t server = c->r[1], client = c->r[2];
+        CHECK(server && client && server != client);
+        c->r[1] = client;
+        CHECK_EQ(svc(c, 0x4A), RL_OK);
+        CHECK_EQ(c->r[0], CTR_INVALID_HANDLE);
+        c->r[1] = server;
+        CHECK_EQ(svc(c, 0x4A), RL_OK);
+        CHECK_EQ(c->r[0], 0xD8401823u);
+        c->r[1] = name ? name : client;
+        CHECK_EQ(svc(c, name ? 0x2D : 0x48), RL_OK);
+        CHECK_EQ(c->r[0], CTR_OK);
+        uint32_t connection = c->r[1];
+        c->r[1] = client;
+        CHECK_EQ(svc(c, 0x48), RL_OK);
+        CHECK_EQ(c->r[0], 0xD0401834u);
+        ctr_write32(LOG + 0x908u, server);
+        c->r[1] = LOG + 0x908u;
+        c->r[2] = 1;
+        c->r[3] = 0;
+        CHECK_EQ(svc(c, 0x4F), RL_OK);
+        CHECK_EQ(c->r[0], CTR_OK);
+        CHECK_EQ(c->r[1], 0);
+        c->r[1] = server;
+        CHECK_EQ(svc(c, 0x4A), RL_OK);
+        CHECK_EQ(c->r[0], CTR_OK);
+        uint32_t accepted = c->r[1];
+        CHECK(accepted && accepted != connection);
+        c->r[0] = accepted;
+        CHECK_EQ(svc(c, 0x23), RL_OK);
+        CHECK_EQ(c->r[0], CTR_OK);
+        c->r[0] = connection;
+        CHECK_EQ(svc(c, 0x32), RL_OK);
+        CHECK_EQ(c->r[0], 0xC920181Au);
+        c->r[0] = connection;
+        CHECK_EQ(svc(c, 0x23), RL_OK);
+        c->r[1] = client;
+        CHECK_EQ(svc(c, 0x48), RL_OK);
+        CHECK_EQ(c->r[0], CTR_OK);
+        c->r[0] = c->r[1];
+        CHECK_EQ(svc(c, 0x23), RL_OK);
+        c->r[0] = server;
+        CHECK_EQ(svc(c, 0x23), RL_OK);
+        c->r[0] = client;
+        CHECK_EQ(svc(c, 0x23), RL_OK);
+        if (name)
+            break;
+    }
+}
+
 TEST(the_exclusive_monitor_fails_after_another_store)
 {
     if (!T_FIXTURE(boot()))

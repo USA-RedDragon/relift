@@ -305,9 +305,18 @@ fn process_protect_program() -> Vec<u8> {
     })
 }
 
-fn guest_session_program() -> Vec<u8> {
+fn guest_session_program(port: bool) -> Vec<u8> {
     let mut a = Arm(vec![0xE350_0000, 0x1A00_0000]);
-    a.0.extend([0xEF00_0049, 0xE1A0_6000, 0xE1A0_8002, 0xE1A0_2001]);
+    if port {
+        a.mov32(2, DATA + 8);
+        a.mov32(3, 1);
+        a.0.extend([0xEF00_0047, 0xE1A0_6000, 0xE1A0_9001]);
+        a.mov32(1, DATA + 8);
+        a.0.extend([0xEF00_002D, 0xE186_6000, 0xE1A0_8001]);
+        a.0.extend([0xE1A0_1009, 0xEF00_004A, 0xE186_6000, 0xE1A0_2001]);
+    } else {
+        a.0.extend([0xEF00_0049, 0xE1A0_6000, 0xE1A0_8002, 0xE1A0_2001]);
+    }
     a.mov32(0, 0x28);
     a.mov32(1, 0x0010_0000);
     a.mov32(3, 0x0FFF_F000);
@@ -337,7 +346,12 @@ fn guest_session_program() -> Vec<u8> {
     a.0.extend([0xEF00_0009, 0xEAFF_FFFE]);
     x3dsx(&X3dsxSpec {
         code: a.0,
-        data: vec![u32::from_le_bytes(*b"?\n\0\0"), 0],
+        data: vec![
+            u32::from_le_bytes(*b"?\n\0\0"),
+            0,
+            u32::from_le_bytes(*b"rl:t"),
+            u32::from_le_bytes(*b"est\0"),
+        ],
         ..Default::default()
     })
 }
@@ -394,7 +408,12 @@ fn control_process_memory_changes_heap_permissions_without_discarding_bytes() {
 
 #[test]
 fn guest_ipc_session_round_trips_between_arm_threads() {
-    run_kernel_probe("guest-ipc", &guest_session_program());
+    run_kernel_probe("guest-ipc", &guest_session_program(false));
+}
+
+#[test]
+fn guest_ipc_named_port_connects_arm_threads() {
+    run_kernel_probe("guest-port", &guest_session_program(true));
 }
 
 fn run_kernel_probe(name: &str, program: &[u8]) {
