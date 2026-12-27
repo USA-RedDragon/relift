@@ -17,6 +17,8 @@
  * last showed a picture.
  */
 #include "display.h"
+#include "services.h"
+#include "dsp.h"
 #include "gsp.h"
 #include "png.h"
 #include "srv_hid.h"
@@ -103,6 +105,7 @@ static void frame(run *r, uint64_t n)
 {
     ctr_lock();
     ctr_shared_page_update();
+    ctr_csnd_tick(FRAME_TICKS);
     ctr_gsp_vblank();
     bool lit = ctr_lcd_frame(0, CTR_EYE_LEFT, r->top, &r->top_w);
     lit = ctr_lcd_frame(1, CTR_EYE_LEFT, r->bottom, NULL) || lit;
@@ -193,6 +196,8 @@ static int body(void *arg)
         dump(r, r->o->png);
     }
     ctr_lock();
+    ctr_csnd_close();
+    ctr_dsp_close();
     r->code = ctr_p.exit_code;
     ctr_unlock();
     ctr_hid_pen((rl_screens_pen){ 0 });

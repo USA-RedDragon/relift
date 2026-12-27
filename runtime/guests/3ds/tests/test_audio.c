@@ -329,3 +329,68 @@ TEST(dsp_mixes_signed_pcm_loop_queue_and_predictor_into_host_audio)
     call(c, a.dsp, (uint32_t[]){ 0x120000 });
     rl_audio_set_backend(NULL);
 }
+TEST(dsp_linear_rate_and_master_gain_apply_before_stereo_output)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    audio_client a = { 0 };
+    start(c, &a);
+    CHECK(a.ready);
+    uint32_t va;
+    CHECK_EQ(ctr_control_memory(0x10003, 0, 0, 0x1000, 3, &va), CTR_OK);
+    ctr_write32(va, 0xFFF00008);
+    ctr_write32(va + 4, 0x00200018);
+    voice(a.vars[1], 0x20000000, 2, 6, 0x3F000000);
+    ctr_write32(a.vars[1] + 56, 1);
+    ctr_write32(a.vars[4], 0x10000);
+    ctr_write32(a.vars[4] + 4, 0x3F000000);
+    frame(c, &a, 4);
+    static const int16_t expected[] = { 0, 0, 0, 0, 0, 0, 2, -2, 4, -4, 8, 2, 12, 8, 6, 4 };
+    CHECK(!memcmp(captured, expected, sizeof expected));
+    call(c, a.dsp, (uint32_t[]){ 0x120000 });
+    rl_audio_set_backend(NULL);
+}
+
+TEST(csnd_plays_a_linked_channel_list_and_only_acknowledges_its_head)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = service(c, "csnd:SND");
+    CHECK(h);
+    rl_audio_set_backend(&backend);
+    uint32_t init[] = { 0x10140, 0x21D4, 0x2000, 0x2008, 0x2188, 0x2198 };
+    uint32_t out[16];
+    CHECK_EQ(request(c, h, init, 6, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK(ctr_handle_kind(ctr_self(c), out[3], CTR_K_MUTEX));
+    ctr_memblock *block = ctr_handle_kind(ctr_self(c), out[4], CTR_K_MEMBLOCK);
+    CHECK(block);
+    uint32_t mem = CTR_SHARED_BASE;
+    CHECK_EQ(ctr_memblock_map(block, mem, 3), CTR_OK);
+    CHECK(call(c, h, (uint32_t[]){ 0x50000 }) & (1 << 8));
+    uint32_t va;
+    CHECK_EQ(ctr_control_memory(0x10003, 0, 0, 0x1000, 3, &va), CTR_OK);
+    ctr_write32(va, 0xFF000200);
+    ctr_write32(mem, 0xE0020);
+    ctr_write32(mem + 8, 0x07FF5808);
+    ctr_write32(mem + 12, 0x40008000);
+    ctr_write32(mem + 20, 0x20000000);
+    ctr_write32(mem + 28, 4);
+    ctr_write32(mem + 32, 0x300FFFF);
+    call(c, h, (uint32_t[]){ 0x30040, 0 });
+    CHECK_EQ(ctr_read32(mem + 4), 1u);
+    CHECK_EQ(ctr_read32(mem + 36), 0u);
+    CHECK_EQ(writes, 1u);
+    CHECK_EQ(captured[0], 512);
+    CHECK_EQ(captured[1], 256);
+    CHECK_EQ(captured[2], -256);
+    CHECK_EQ(captured[3], -128);
+    CHECK_EQ(captured[4], 0);
+    call(c, h, (uint32_t[]){ 0x60000 });
+    CHECK_EQ(ctr_memblock_unmap(block, mem), CTR_OK);
+    call(c, h, (uint32_t[]){ 0x20000 });
+    rl_audio_set_backend(NULL);
+}

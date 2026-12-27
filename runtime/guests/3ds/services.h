@@ -8,6 +8,9 @@
 #include "ctr.h"
 
 extern const ctr_service ctr_srv_dsp;
+extern const ctr_service ctr_srv_csnd;
+void ctr_csnd_tick(uint64_t ticks);
+void ctr_csnd_close(void);
 extern const ctr_service ctr_srv_gsp_gpu;
 extern const ctr_service ctr_srv_gsp_lcd;
 extern const ctr_service ctr_srv_apt_u;
