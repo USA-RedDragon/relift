@@ -30,6 +30,8 @@
 #ifndef RELIFT_GENESIS_BUS_H
 #define RELIFT_GENESIS_BUS_H
 
+#include "md_eeprom.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -110,6 +112,8 @@ typedef struct md_cart {
     /** @brief Extended-SSF: word-only control registers, selectable slot zero, and battery RAM on page 31. */
     bool ssf_extended;
     const md_cart_time *time;
+    /** @brief A serial EEPROM board uses the sram pointer as its persistent backing store instead of parallel SRAM. */
+    const md_eeprom_config *eeprom;
 } md_cart;
 
 /**
@@ -165,6 +169,8 @@ typedef struct md_bus {
     bool cart_swapped;
     bool save_dirty;
     const char *save_path;
+    md_eeprom eeprom;
+    bool eeprom_active;
 
     uint8_t ram[0x10000];
     uint8_t zram[0x2000];

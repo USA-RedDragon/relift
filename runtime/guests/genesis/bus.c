@@ -33,10 +33,30 @@ static bool expansion_boots(const md_bus *b)
     return b->cart.ssf_extended ? b->cart_swapped : b->exp && b->exp->boot;
 }
 
+typedef struct eeprom_wires {
+    uint32_t read_start, write_start, window_size;
+    uint8_t clock, input, output;
+} eeprom_wires;
+
+static const eeprom_wires eeprom_boards[] = {
+    [MD_EEPROM_WIRE_01] = {0x200000, 0x200000, 0x200000, 1, 0, 0},
+    [MD_EEPROM_WIRE_67] = {0x200000, 0x200000, 0x200000, 6, 7, 7},
+    [MD_EEPROM_WIRE_READ1] = {0x200000, 0x200000, 0x200000, 1, 0, 1},
+    [MD_EEPROM_WIRE_SPLIT] = {0x200000, 0x200000, 0x100000, 8, 0, 0},
+    [MD_EEPROM_WIRE_SEPARATE] = {0x380000, 0x300000, 0x080000, 1, 0, 7},
+};
+
+static const eeprom_wires *eeprom_wiring(const md_bus *b)
+{
+    if (!b->eeprom.data)
+        return NULL;
+    return &eeprom_boards[b->cart.eeprom->wiring];
+}
+
 static bool sram_overlaps(const md_bus *b, uint32_t lo, uint32_t hi)
 {
     const md_cart *c = &b->cart;
-    return c->sram && c->sram_size && c->sram_lanes != MD_SRAM_NONE && c->sram_start <= hi && c->sram_end >= lo;
+    return !c->eeprom && c->sram && c->sram_size && c->sram_lanes != MD_SRAM_NONE && c->sram_start <= hi && c->sram_end >= lo;
 }
 
 static md_page cart_page(const md_bus *b, unsigned p)
@@ -45,7 +65,10 @@ static md_page cart_page(const md_bus *b, unsigned p)
     uint32_t lo = (uint32_t)p << 16;
     if (b->tmss && !b->tmss_rom_enable && b->tmss_rom)
         return pg;
-    if (b->cart.ssf_extended || sram_overlaps(b, lo, lo + 0xFFFFu))
+    const eeprom_wires *wires = eeprom_wiring(b);
+    if (b->cart.ssf_extended || sram_overlaps(b, lo, lo + 0xFFFFu) ||
+        (wires && ((lo >= wires->read_start && lo - wires->read_start < wires->window_size) ||
+                   (lo >= wires->write_start && lo - wires->write_start < wires->window_size))))
         return pg;
     uint8_t bank = b->bank[p >> 3];
     if (bank == MD_BANK_NONE)
@@ -93,6 +116,12 @@ void md_bus_reset(md_bus *b, const md_cart *cart, bool tmss)
     b->tmss_rom_size = tmss_rom_size;
     if (cart)
         b->cart = *cart;
+    const md_eeprom_config *eeprom = b->cart.eeprom;
+    if (eeprom && !b->cart.ssf_extended && (unsigned)eeprom->wiring < sizeof eeprom_boards / sizeof eeprom_boards[0] &&
+        md_eeprom_init(&b->eeprom, eeprom->model, b->cart.sram, b->cart.sram_size)) {
+        b->cart.sram_size = (uint32_t)(b->eeprom.capacity_mask + 1u);
+        b->eeprom_active = eeprom->wiring != MD_EEPROM_WIRE_SPLIT;
+    }
     for (unsigned i = 0; i < 8; i++)
         b->bank[i] = b->cart.ssf2 || b->cart.ssf_extended || b->cart.rom_size > (uint32_t)i << 19 ? (uint8_t)i : MD_BANK_NONE;
     b->sram_enable = false;
@@ -143,11 +172,19 @@ static uint16_t rom_word(const md_bus *b, uint32_t off, uint16_t open)
     return be16(b->cart.rom + off);
 }
 
-static uint16_t cart_read(md_bus *b, uint32_t addr, uint16_t open)
+static uint16_t cart_read(md_bus *b, uint32_t addr, bool upper, bool lower, uint16_t open)
 {
     const md_cart *c = &b->cart;
     if (addr < 0x400000u && b->tmss && !b->tmss_rom_enable && b->tmss_rom && b->tmss_rom_size >= 2u)
         return be16(b->tmss_rom + (addr % (b->tmss_rom_size & ~1u)));
+    const eeprom_wires *wires = eeprom_wiring(b);
+    if (b->eeprom_active && wires && addr >= wires->read_start && addr - wires->read_start < wires->window_size) {
+        if (wires->output < 8u ? lower : upper) {
+            uint16_t mask = (uint16_t)(1u << wires->output);
+            return (uint16_t)((open & ~mask) | (md_eeprom_read(&b->eeprom) ? mask : 0u));
+        }
+        return open;
+    }
     if (c->ssf_extended) {
         if (addr >= 0x800000u)
             return open;
@@ -182,9 +219,35 @@ static void sram_write(md_bus *b, uint32_t i, uint8_t value)
     }
 }
 
+static bool eeprom_write(md_bus *b, uint32_t addr, bool upper, bool lower, uint16_t data)
+{
+    const eeprom_wires *wires = eeprom_wiring(b);
+    if (!wires || addr < wires->write_start || addr - wires->write_start >= wires->window_size)
+        return false;
+    md_eeprom_wiring wiring = b->cart.eeprom->wiring;
+    if (wiring == MD_EEPROM_WIRE_SPLIT && upper && lower) {
+        b->eeprom_active = !(data & 1u);
+        return true;
+    }
+    if (!b->eeprom_active || (wiring == MD_EEPROM_WIRE_SEPARATE && !(upper && lower)))
+        return true;
+    bool clock = b->eeprom.scl;
+    bool input = b->eeprom.sda;
+    if (wiring == MD_EEPROM_WIRE_READ1 || (wires->clock < 8u ? lower : upper))
+        clock = ((data >> wires->clock) & 1u) != 0;
+    if (wiring == MD_EEPROM_WIRE_READ1 || (wires->input < 8u ? lower : upper))
+        input = ((data >> wires->input) & 1u) != 0;
+    md_eeprom_lines(&b->eeprom, clock, input);
+    b->save_dirty |= b->eeprom.dirty;
+    b->eeprom.dirty = false;
+    return true;
+}
+
 static void cart_write(md_bus *b, uint32_t addr, bool upper, bool lower, uint16_t data)
 {
     const md_cart *c = &b->cart;
+    if (eeprom_write(b, addr, upper, lower, data))
+        return;
     if (c->ssf_extended) {
         uint32_t base = b->cart_swapped ? 0x400000u : 0;
         if (addr < base || addr - base >= 0x400000u)
@@ -414,7 +477,7 @@ uint16_t md_bus_read(md_bus *b, uint64_t now, uint32_t addr, bool upper, bool lo
     case MD_PAGE_ROM:
         return be16(pg->ptr + (addr & 0xFFFFu));
     case MD_PAGE_CART:
-        return cart_read(b, addr, open);
+        return cart_read(b, addr, upper, lower, open);
     case MD_PAGE_EXP:
         if (b->exp && b->exp->read)
             return b->exp->read(b->exp->opaque, now, addr, upper, lower, open);
