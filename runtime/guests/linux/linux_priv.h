@@ -246,6 +246,15 @@ int lx_futex_wake(uint64_t a, uint32_t n, uint32_t bits);
  * number woken plus moved, as the kernel returns it.
  */
 int64_t lx_futex_requeue(uint64_t a, uint32_t nwake, uint64_t a2, uint32_t nrequeue);
+typedef struct lx_futex_entry {
+    uint64_t addr;
+    uint32_t value;
+    uint32_t flags;
+} lx_futex_entry;
+/** @brief Atomically test all the words and sleep until one index wins. */
+int64_t lx_futex_waitv(const lx_futex_entry *entries, uint32_t count, int64_t timeout_ns, uint32_t bits);
+/** @brief Compare the source while holding the same lock used to move waiters. */
+int64_t lx_futex_cmp_requeue(uint64_t a, uint32_t nwake, uint64_t a2, uint32_t nrequeue, const uint32_t *expected);
 /** @brief futex wait: 0, -EAGAIN, -ETIMEDOUT or -EINTR. */
 int64_t lx_futex_wait(uint64_t a, uint32_t val, int64_t timeout_ns, uint32_t bits);
 

@@ -707,6 +707,86 @@ TEST(the_kernel_header_values_match_the_uapi_headers_where_the_host_has_them)
 #endif
 }
 
+TEST(futex2_matches_linux)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint64_t word = 0x401000, vec = 0x401100, ts = 0x401200;
+    uint64_t waits[] = {0, word, 130, 1, word + 4, 130};
+    uint64_t zero[] = {0, 0};
+    rl_vm_kernel_write(&lx.vm, vec, waits, sizeof waits);
+    rl_vm_kernel_write(&lx.vm, ts, zero, sizeof zero);
+    rl_vm_kernel_write(&lx.vm, word, zero, sizeof zero);
+    CHECK_EQ(sys(c, 454, word, 1, 1, 130, 0, 0), 0);
+    CHECK_EQ(sys(c, 454, word, 0, 1, 130, 0, 0), -22);
+    CHECK_EQ(sys(c, 454, word, 1, 1, 0, 0, 0), -22);
+    CHECK_EQ(sys(c, 454, word + 1, 1, 1, 2, 0, 0), -22);
+    CHECK_EQ(sys(c, 454, 0, 1, 1, 130, 0, 0), 0);
+    CHECK_EQ(sys(c, 454, 0, 1, 1, 2, 0, 0), -14);
+    CHECK_EQ(sys(c, 454, word, 1ull << 32, 1, 2, 0, 0), -22);
+    CHECK_EQ(sys(c, 455, word, 1, 1, 130, ts, 1), -11);
+    CHECK_EQ(sys(c, 455, word, 0, 1, 130, ts, 1), -110);
+    CHECK_EQ(sys(c, 455, word, 0, 0, 130, ts, 1), -22);
+    CHECK_EQ(sys(c, 455, word, 1, 1, 130, 0, 3), -11);
+    CHECK_EQ(sys(c, 455, word, 1, 1, 130, ts, 3), -22);
+    CHECK_EQ(sys(c, 455, word, 1ull << 32, 1, 2, ts, 0), -22);
+    CHECK_EQ(sys(c, 449, vec, 2, 0, ts, 1, 0), -11);
+    CHECK_EQ(sys(c, 449, vec, 1, 0, ts, 1, 0), -110);
+    CHECK_EQ(sys(c, 449, vec, 129, 0, ts, 1, 0), -22);
+    CHECK_EQ(sys(c, 449, 0, 1, 0, ts, 1, 0), -22);
+    CHECK_EQ(sys(c, 456, vec, 0, 1, 1, 0, 0), 0);
+    CHECK_EQ(sys(c, 456, vec, 1, 1, 1, 0, 0), -22);
+    CHECK_EQ(sys(c, 456, vec, 0, -1, 1, 0, 0), -22);
+    waits[0] = 1;
+    rl_vm_kernel_write(&lx.vm, vec, waits, sizeof waits);
+    CHECK_EQ(sys(c, 456, vec, 0, 1, 1, 0, 0), -11);
+    waits[5] |= 1ull << 32;
+    rl_vm_kernel_write(&lx.vm, vec, waits, sizeof waits);
+    CHECK_EQ(sys(c, 449, vec, 2, 0, ts, 1, 0), -22);
+    CHECK_EQ(sys(c, 456, vec, 0, 1, 1, 0, 0), -22);
+}
+
+static void *futex2_wait_pair(void *arg)
+{
+    struct rl_thread *rt = rl_thread_alloc();
+    lx_thread *t = calloc(1, sizeof *t);
+    t->rt = rt;
+    t->waker = hio_waker_new();
+    rt->guest = t;
+    rl_thread_bind(rt);
+    const lx_futex_entry entries[] = {{0x401000, 0, 130}, {0x401004, 0, 130}};
+    *(int64_t *)arg = lx_futex_waitv(entries, 2, 5000000000ll, 2);
+    return NULL;
+}
+
+TEST(futex2_requeue_preserves_the_index_and_mask)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint64_t pair[] = {0, 0x401004, 130, 0, 0x401008, 130};
+    uint64_t zero = 0;
+    rl_vm_kernel_write(&lx.vm, 0x401000, &zero, sizeof zero);
+    rl_vm_kernel_write(&lx.vm, 0x401100, pair, sizeof pair);
+    pthread_t th;
+    int64_t result = -1;
+    CHECK_EQ(pthread_create(&th, NULL, futex2_wait_pair, &result), 0);
+    int64_t moved = 0;
+    for (int i = 0; !moved && i < 2000; i++) {
+        moved = sys(c, 456, 0x401100, 0, 0, 1, 0, 0);
+        if (!moved)
+            rl_sleep_ns(1000000);
+    }
+    int64_t miss = sys(c, 454, 0x401008, 1, 1, 130, 0, 0);
+    int64_t woke = sys(c, 454, 0x401008, 2, 1, 130, 0, 0);
+    int duplicate = lx_futex_wake(0x401000, 1, ~0u);
+    pthread_join(th, NULL);
+    CHECK_EQ(moved, 1);
+    CHECK_EQ(miss, 0);
+    CHECK_EQ(woke, 1);
+    CHECK_EQ(duplicate, 0);
+    CHECK_EQ(result, 1);
+}
+
 static void *waiter_main(void *arg)
 {
     int64_t *out = arg;

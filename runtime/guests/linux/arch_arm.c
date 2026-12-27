@@ -927,6 +927,10 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         id = NR_futex;
         break;
     case ARM_futex_time64: id = NR_futex; break;
+    case ARM_futex_waitv: id = NR_futex_waitv; break;
+    case ARM_futex_wake: id = NR_futex_wake; break;
+    case ARM_futex_wait: id = NR_futex_wait; break;
+    case ARM_futex_requeue: id = NR_futex_requeue; break;
     case ARM_epoll_create1: id = NR_epoll_create1; break;
     case ARM_epoll_ctl: id = NR_epoll_ctl; break;
     case ARM_epoll_wait:

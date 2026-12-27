@@ -712,6 +712,10 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_nanosleep: id = NR_nanosleep; break;
     case X64_clock_nanosleep: id = NR_clock_nanosleep; break;
     case X64_futex: id = NR_futex; break;
+    case X64_futex_waitv: id = NR_futex_waitv; break;
+    case X64_futex_wake: id = NR_futex_wake; break;
+    case X64_futex_wait: id = NR_futex_wait; break;
+    case X64_futex_requeue: id = NR_futex_requeue; break;
     case X64_utimensat: id = NR_utimensat; break;
     case X64_epoll_create1: id = NR_epoll_create1; break;
     case X64_epoll_ctl: id = NR_epoll_ctl; break;

@@ -3,6 +3,10 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
 syscalls-arm64	n/a	18 42	the kernel returns ENOSYS for this number at all times
+syscalls-arm64	partial	449 454 455 456	the 32-bit words share a wait queue with futex within one guest process; shared mappings at different addresses or in other processes do not share that queue, NUMA placement is not supported and the standalone WASI command returns ENOSYS
+syscalls-arm	partial	449 454 455 456	the 32-bit words share a wait queue with futex within one guest process; shared mappings at different addresses or in other processes do not share that queue, NUMA placement is not supported and the standalone WASI command returns ENOSYS
+syscalls-x86_64	partial	449 454 455 456	the 32-bit words share a wait queue with futex within one guest process; shared mappings at different addresses or in other processes do not share that queue, NUMA placement is not supported and the standalone WASI command returns ENOSYS
+syscalls-i386	partial	449 454 455 456	the 32-bit words share a wait queue with futex within one guest process; shared mappings at different addresses or in other processes do not share that queue, NUMA placement is not supported and the standalone WASI command returns ENOSYS
 syscalls-arm64	partial	122	places the thread on the host on Linux, Android and Windows; macOS has no thread placement, so there the mask is kept and read back but not enforced
 syscalls-arm64	partial	165	every field on Linux and Android; macOS has no RUSAGE_THREAD (a thread gets its own CPU times, the other counts are the process's), and Windows counts no block I/O, messages, signals or context switches, so those fields are zero there
 syscalls-arm64	partial	33	a Windows host has no named pipe, device, socket or whiteout nodes, so those are refused with EPERM as on a Linux file system without them; plain files are made on every host

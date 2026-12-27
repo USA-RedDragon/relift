@@ -24,7 +24,8 @@
 typedef struct waiter {
     uint64_t addr;
     uint32_t bits;
-    bool woken;
+    int *winner;
+    int index;
     struct waiter *next;
 } waiter;
 
@@ -158,8 +159,8 @@ int lx_futex_wake(uint64_t a, uint32_t n, uint32_t bits)
     int woke = 0;
     lx_mutex_lock(&fx_lock);
     for (waiter *w = fx_waiters; w && (uint32_t)woke < n; w = w->next)
-        if (!w->woken && w->addr == a && (w->bits & bits)) {
-            w->woken = true;
+        if (*w->winner < 0 && w->addr == a && (w->bits & bits)) {
+            *w->winner = w->index;
             woke++;
         }
     if (woke)
@@ -170,14 +171,28 @@ int lx_futex_wake(uint64_t a, uint32_t n, uint32_t bits)
 
 int64_t lx_futex_requeue(uint64_t a, uint32_t nwake, uint64_t a2, uint32_t nrequeue)
 {
+    return lx_futex_cmp_requeue(a, nwake, a2, nrequeue, NULL);
+}
+
+static uint32_t futex_word(uint64_t addr)
+{
+    return lx_g32(__atomic_load_n((uint32_t *)(rl_mem_base() + addr), __ATOMIC_SEQ_CST));
+}
+
+int64_t lx_futex_cmp_requeue(uint64_t a, uint32_t nwake, uint64_t a2, uint32_t nrequeue, const uint32_t *expected)
+{
     int64_t done = 0;
     uint32_t moved = 0;
     lx_mutex_lock(&fx_lock);
+    if (expected && futex_word(a) != *expected) {
+        lx_mutex_unlock(&fx_lock);
+        return -L_EAGAIN;
+    }
     for (waiter *w = fx_waiters; w; w = w->next) {
-        if (w->woken || w->addr != a)
+        if (*w->winner >= 0 || w->addr != a)
             continue;
         if ((uint32_t)done < nwake) {
-            w->woken = true;
+            *w->winner = w->index;
             done++;
         } else if (moved < nrequeue) {
             w->addr = a2;
@@ -195,18 +210,37 @@ int64_t lx_futex_wait(uint64_t a, uint32_t val, int64_t timeout_ns, uint32_t bit
 {
     if (!lx_ok(a, 4, RL_VM_R) || (a & 3))
         return -L_EFAULT;
-    waiter me = { .addr = a, .bits = bits };
-    lx_mutex_lock(&fx_lock);
-    uint32_t cur = lx_g32(__atomic_load_n((uint32_t *)(rl_mem_base() + a), __ATOMIC_SEQ_CST));
-    if (cur != val) {
-        lx_mutex_unlock(&fx_lock);
-        return -L_EAGAIN;
-    }
-    me.next = fx_waiters;
-    fx_waiters = &me;
-    int64_t end = timeout_ns < 0 ? 0 : (int64_t)rl_clock_ns() + timeout_ns;
+    const lx_futex_entry entry = {a, val, 0};
+    return lx_futex_waitv(&entry, 1, timeout_ns, bits);
+}
+
+int64_t lx_futex_waitv(const lx_futex_entry *entries, uint32_t count, int64_t timeout_ns, uint32_t bits)
+{
+    waiter local;
+    waiter *nodes = count == 1 ? &local : calloc(count, sizeof *nodes);
+    if (!nodes)
+        return -L_ENOMEM;
+    int winner = -1;
     int64_t rc = 0;
-    while (!me.woken) {
+    lx_mutex_lock(&fx_lock);
+    for (uint32_t i = 0; i < count; i++) {
+        uint64_t addr = entries[i].addr;
+        if ((addr & 3) || !lx_ok(addr, 4, RL_VM_R)) {
+            rc = (addr & 3) ? -L_EINVAL : -L_EFAULT;
+            goto out;
+        }
+        if (futex_word(addr) != entries[i].value) {
+            rc = -L_EAGAIN;
+            goto out;
+        }
+    }
+    for (uint32_t i = count; i > 0; i--) {
+        nodes[i - 1] = (waiter){entries[i - 1].addr, bits, &winner, (int)i - 1, fx_waiters};
+        fx_waiters = &nodes[i - 1];
+    }
+    int64_t now = (int64_t)rl_clock_ns();
+    int64_t end = timeout_ns > INT64_MAX - now ? INT64_MAX : now + timeout_ns;
+    while (winner < 0) {
         if (lx_signal_ready()) {
             rc = timeout_ns >= 0 ? -L_ERESTART_RESTARTBLOCK : -L_ERESTARTSYS;
             break;
@@ -221,12 +255,16 @@ int64_t lx_futex_wait(uint64_t a, uint32_t val, int64_t timeout_ns, uint32_t bit
         }
         lx_cond_wait(&fx_cond, &fx_lock, left);
     }
-    for (waiter **p = &fx_waiters; *p; p = &(*p)->next)
-        if (*p == &me) {
-            *p = me.next;
-            break;
-        }
+    waiter **p = &fx_waiters;
+    while (*p != nodes)
+        p = &(*p)->next;
+    *p = nodes[count - 1].next;
+    if (winner >= 0)
+        rc = winner;
+out:
     lx_mutex_unlock(&fx_lock);
+    if (nodes != &local)
+        free(nodes);
     return rc;
 }
 

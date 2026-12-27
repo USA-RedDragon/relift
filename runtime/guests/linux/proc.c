@@ -226,6 +226,103 @@ static int64_t sys_sysinfo(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return lx_put_sysinfo(a[0], rl_clock_ns() / 1000000000, rl_os_memory_bytes(), 1) ? 0 : -L_EFAULT;
 }
 
+static bool futex2_flags(uint32_t flags)
+{
+    return (flags & ~128u) == 2;
+}
+
+static int futex2_timeout(uint64_t address, uint32_t clock_id, int64_t *timeout)
+{
+    *timeout = -1;
+    if (!address)
+        return 0;
+    if (clock_id != L_CLOCK_REALTIME && clock_id != L_CLOCK_MONOTONIC)
+        return -L_EINVAL;
+    l_timespec ts;
+    if (!lx_get_timespec(address, &ts))
+        return -L_EFAULT;
+    if (ts.sec < 0 || ts.nsec < 0 || ts.nsec >= 1000000000)
+        return -L_EINVAL;
+    int64_t end = ts.sec > (INT64_MAX - ts.nsec) / 1000000000 ? INT64_MAX : ts.sec * 1000000000 + ts.nsec;
+    int64_t now = clock_id == L_CLOCK_REALTIME ? hio_realtime_ns() : (int64_t)rl_clock_ns();
+    *timeout = end > now ? end - now : 0;
+    return 0;
+}
+
+static int futex2_entries(uint64_t address, lx_futex_entry *entries, uint32_t count)
+{
+    for (uint32_t i = 0; i < count; i++, address += 24) {
+        uint64_t fields[2];
+        uint32_t flags[2];
+        if (!lx_get_u64s(address, fields, 2) || !lx_get_u32s(address + 16, flags, 2))
+            return -L_EFAULT;
+        if (!futex2_flags(flags[0]) || flags[1] || fields[0] > UINT32_MAX)
+            return -L_EINVAL;
+        uint64_t args[6] = {fields[1]};
+        lx_arch_untag_args(NR_futex, args);
+        entries[i] = (lx_futex_entry){args[0], (uint32_t)fields[0], flags[0]};
+    }
+    return 0;
+}
+
+static int64_t sys_futex_waitv(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    lx_futex_entry entries[128];
+    uint32_t count = (uint32_t)a[1];
+    if (!a[0] || !count || count > 128 || (uint32_t)a[2])
+        return -L_EINVAL;
+    int64_t timeout;
+    int rc = futex2_timeout(a[3], (uint32_t)a[4], &timeout);
+    if (!rc)
+        rc = futex2_entries(a[0], entries, count);
+    return rc ? rc : lx_futex_waitv(entries, count, timeout, UINT32_MAX);
+}
+
+static int64_t sys_futex_wait(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    if (!futex2_flags((uint32_t)a[3]) || a[1] > UINT32_MAX || a[2] > UINT32_MAX)
+        return -L_EINVAL;
+    int64_t timeout;
+    int rc = futex2_timeout(a[4], (uint32_t)a[5], &timeout);
+    if (rc)
+        return rc;
+    if (!a[2] || (a[0] & 3))
+        return -L_EINVAL;
+    return lx_futex_wait(a[0], (uint32_t)a[1], timeout, (uint32_t)a[2]);
+}
+
+static int64_t sys_futex_wake(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    if (!futex2_flags((uint32_t)a[3]) || !a[1] || a[1] > UINT32_MAX || (a[0] & 3))
+        return -L_EINVAL;
+    if (!(a[3] & 128) && !lx_ok(a[0], 4, RL_VM_R))
+        return -L_EFAULT;
+    return lx_futex_wake(a[0], (uint32_t)a[2], (uint32_t)a[1]);
+}
+
+static int64_t sys_futex_requeue(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    if ((uint32_t)a[1])
+        return -L_EINVAL;
+    lx_futex_entry pair[2];
+    int rc = futex2_entries(a[0], pair, 2);
+    if (rc)
+        return rc;
+    if ((int32_t)a[2] < 0 || (int32_t)a[3] < 0 || ((pair[0].addr | pair[1].addr) & 3))
+        return -L_EINVAL;
+    if (!lx_ok(pair[0].addr, 4, RL_VM_R) || (!(pair[1].flags & 128) && !lx_ok(pair[1].addr, 4, RL_VM_R)))
+        return -L_EFAULT;
+    return lx_futex_cmp_requeue(pair[0].addr, (uint32_t)a[2], pair[1].addr, (uint32_t)a[3], &pair[0].value);
+}
+
 static int64_t sys_futex(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -333,6 +430,10 @@ lx_sys_fn *lx_proc_call(uint32_t nr)
     case NR_prlimit64: return sys_prlimit64;
     case NR_sysinfo: return sys_sysinfo;
     case NR_futex: return sys_futex;
+    case NR_futex_waitv: return sys_futex_waitv;
+    case NR_futex_wake: return sys_futex_wake;
+    case NR_futex_wait: return sys_futex_wait;
+    case NR_futex_requeue: return sys_futex_requeue;
     default: return NULL;
     }
     /* coverage:end */

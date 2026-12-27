@@ -322,6 +322,8 @@ void lx_arch_untag_args(uint32_t nr, uint64_t a[6])
     case 232:
     case 233:
     case 284:
+    case 454:
+    case 455:
     case 462: a[0] = untag_always(a[0]); break;
     case 98: {
         a[0] = untag_always(a[0]);
