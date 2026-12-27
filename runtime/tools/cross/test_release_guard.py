@@ -1,4 +1,7 @@
 import os
+from pathlib import Path
+import platform
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -76,6 +79,39 @@ class ReleaseGuard(unittest.TestCase):
     def test_executable_memory_after_native_execution_fails(self):
         text = "#if defined(RL_NATIVE_EXEC)\nint a;\n#else\nvoid f(void) { mprotect(0, 1, PROT_EXEC); }\n#endif\n"
         self.assertEqual(guard("--sources", self.source(text)).returncode, 1)
+
+    def test_player_executable_mappings_fail(self):
+        self_image = 'int fd = open("/proc/self/exe", O_RDONLY);\nmmap(p, n, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_FIXED_NOREPLACE, fd, 0);\n'
+        for label, text in (
+            ("outside", "#if defined(RL_NATIVE_EXEC)\nint a;\n#endif\n" + self_image),
+            ("inverted", "#if !defined(RL_NATIVE_EXEC)\n" + self_image + "#endif\n"),
+            ("missing", "#if defined(__linux__)\n" + self_image + "#endif\n"),
+            ("anonymous", "mmap(p, n, PROT_EXEC, MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);\n"),
+            ("writable", self_image.replace("PROT_READ", "PROT_READ | PROT_WRITE")),
+            ("mprotect", "mprotect(p, n, PROT_READ | PROT_EXEC);\n"),
+            ("another file", self_image.replace("/proc/self/exe", "/some/program")),
+        ):
+            with self.subTest(label=label):
+                result = guard("--sources", self.source(text))
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("maps executable memory (PROT_EXEC)", result.stderr)
+
+    @unittest.skipUnless(sys.platform == "linux" and platform.machine() == "x86_64", "needs a Linux x86-64 compiler")
+    def test_native_x64_player_object_has_no_executable_mapper_or_entry(self):
+        runtime = Path(HERE).parents[1]
+        compiler = shlex.split(os.environ.get("CC") or "cc")
+        cc = compiler + ["-std=c11", "-O2", "-mcx16", "-I", str(runtime / "core"),
+                         "-I", str(runtime / "core/include"), "-I", str(runtime / "cpus/x64/include"),
+                         "-c", str(runtime / "cpus/x64/native_linux.c")]
+        with tempfile.TemporaryDirectory() as d:
+            obj = Path(d) / "native_linux.o"
+            for flags in ([], ["-DRL_NO_NATIVE_EXEC"]):
+                with self.subTest(flags=flags):
+                    subprocess.run(cc + flags + ["-o", obj], check=True)
+                    names = subprocess.check_output(["nm", obj], text=True)
+                    self.assertIn("rl_x64_native_leaf", names)
+                    for name in ("mmap", "native_restorer", "rl_x64_native_view", "rl_x64_native_run"):
+                        self.assertEqual(any(line.split()[-1] == name for line in names.splitlines()), not flags, name)
 
     def test_executable_memory_after_the_debug_stub_fails(self):
         text = "#if defined(RL_DEBUG_STUB)\nint a;\n#else\nvoid f(void) { mprotect(0, 1, PROT_EXEC); }\n#endif\n"

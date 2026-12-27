@@ -23,6 +23,9 @@ impl Plan {
             r#"#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#ifdef RL_NO_NATIVE_EXEC
+#error "Native x86-64 execution is not available in player packages; use --emit.exec lifted."
+#endif
 #include <relift/x64/native.h>
 #include <stdint.h>
 #include <stdlib.h>

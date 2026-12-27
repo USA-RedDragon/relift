@@ -10,6 +10,7 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#include "core.h"
 #include <relift/x64/native.h>
 
 int rl_x64_native_leaf(rl_ctx *c, uint8_t *mem, uint64_t target,
@@ -30,7 +31,7 @@ int rl_x64_native_leaf(rl_ctx *c, uint8_t *mem, uint64_t target,
     return RL_OK;
 }
 
-#if defined(__linux__) && defined(__x86_64__) && !defined(__ILP32__)
+#if defined(RL_NATIVE_EXEC) && !defined(RL_NO_NATIVE_EXEC) && defined(__linux__) && defined(__x86_64__) && !defined(__ILP32__)
 #include <asm/prctl.h>
 #include <cpuid.h>
 #include <signal.h>
@@ -304,12 +305,10 @@ static int execute(native_frame *f, unsigned mask, uint8_t *mem, const rl_x64_na
             return -1;
     }
 }
-#endif
 
 int rl_x64_native_run(rl_ctx *c, uint8_t *mem, const rl_x64_native_site *sites, size_t count,
                       int (*dispatch)(rl_ctx *, uint8_t *, uint64_t))
 {
-#if defined(__linux__) && defined(__x86_64__) && !defined(__ILP32__)
     unsigned mask = state_mask();
     native_frame frame = {.ctx = c};
     if (!mask || !c || !sites || !count || !dispatch)
@@ -327,12 +326,16 @@ int rl_x64_native_run(rl_ctx *c, uint8_t *mem, const rl_x64_native_site *sites, 
     sigdelset(&frame.guest_mask, SIGBUS);
     sigdelset(&frame.guest_mask, SIGFPE);
     return execute(&frame, mask, mem, sites, count, dispatch);
-#else
+}
+#elif !defined(RL_NO_NATIVE_EXEC)
+int rl_x64_native_run(rl_ctx *c, uint8_t *mem, const rl_x64_native_site *sites, size_t count,
+                      int (*dispatch)(rl_ctx *, uint8_t *, uint64_t))
+{
     (void)c;
     (void)mem;
     (void)sites;
     (void)count;
     (void)dispatch;
     return -1;
-#endif
 }
+#endif
