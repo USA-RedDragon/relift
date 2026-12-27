@@ -119,6 +119,7 @@ RL_RUNTIME_API bool rl_rsp_images_ok(const rl_rsp_image *const *images, uint32_t
  * the next instruction's address.
  */
 RL_RUNTIME_API uint64_t rl_rsp_run(rl_rsp *r, uint32_t *pc, uint64_t from, uint64_t to);
+RL_RUNTIME_API uint64_t rl_rsp_run_mode(rl_rsp *r, uint32_t *pc, uint64_t from, uint64_t to, bool step, bool discard);
 /** @brief IMEM [offset, offset + len) changed: every slot is checked again, and running code leaves at its next block. */
 RL_RUNTIME_API void rl_rsp_imem_written(rl_rsp *r, uint32_t offset, uint32_t len);
 /** @brief Where missed code writes PREFIX.imem and PREFIX.dmem, or NULL for no files. */

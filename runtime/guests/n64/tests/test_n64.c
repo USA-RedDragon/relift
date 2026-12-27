@@ -260,6 +260,37 @@ TEST(n64_sp_dma_moves_rows_between_rdram_and_dmem)
 }
 
 /** @brief The NTSC progressive setup krom's tests write. */
+static uint64_t step_run(void *user, uint32_t *pc, uint64_t from, uint64_t to, bool step, bool discard)
+{
+    (void)step;
+    (void)discard;
+    rl_n64 *m = user;
+    m->spmem[0] = (uint8_t)rl_n64_rsp_mfc0(m, 7, from);
+    rl_n64_rsp_mtc0(m, 4, 0x400u, from);
+    *pc = (*pc + 4u) & 0xFFCu;
+    return to;
+}
+
+TEST(n64_rsp_single_step_halts_without_break_or_cop0_side_effects)
+{
+    static const rl_n64_rsp_ops ops = {.run = step_run};
+    mach t = mach_new(0x2000);
+    rl_n64_set_rsp(t.m, &ops, t.m);
+    rl_n64_write(t.m, 0x04080000u, 4, 0x28);
+    rl_n64_write(t.m, 0x04040010u, 4, 0x145);
+    advance(&t, 12);
+    CHECK_EQ(rl_n64_read(t.m, 0x04040010u, 4), 0x61u);
+    CHECK_EQ(rl_n64_read(t.m, 0x04080000u, 4), 0x2Cu);
+    CHECK_EQ(rl_n64_read(t.m, 0x0404001Cu, 4), 0u);
+    CHECK_EQ(rl_n64_read(t.m, 0x04300008u, 4) & 1u, 0u);
+    CHECK_EQ(t.m->spmem[0], 11u);
+    rl_n64_write(t.m, 0x04040010u, 4, 0x21);
+    advance(&t, 12);
+    CHECK_EQ(rl_n64_read(t.m, 0x04040010u, 4), 0xC0u);
+    CHECK_EQ(t.m->spmem[0], 1u);
+    mach_free(&t);
+}
+
 typedef struct rdp_seen {
     unsigned commands, words, syncs;
     uint32_t first[2];

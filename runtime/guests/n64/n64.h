@@ -441,7 +441,7 @@ RL_RUNTIME_API bool rl_n64_framebuffer(rl_n64 *m, uint8_t *rgb, uint32_t *width,
  * says IMEM [offset, offset + len) changed.
  */
 typedef struct rl_n64_rsp_ops {
-    uint64_t (*run)(void *user, uint32_t *pc, uint64_t from, uint64_t to);
+    uint64_t (*run)(void *user, uint32_t *pc, uint64_t from, uint64_t to, bool step, bool discard);
     void (*imem_written)(void *user, uint32_t offset, uint32_t len);
 } rl_n64_rsp_ops;
 

@@ -70,6 +70,12 @@ static uint64_t loop_fn(rl_ctx *c, uint8_t *mem)
     switch (c->pc) {
     case 0x4:
         goto L_4;
+    case 0x8:
+        c->r[2]++;
+        c->time.budget--;
+        if (rl_rsp_sync(c, mem, 0xC) != RL_OK)
+            return RL_PENDING;
+        goto L_c;
     case 0xC:
         goto L_c;
     default:
@@ -81,6 +87,8 @@ static uint64_t loop_fn(rl_ctx *c, uint8_t *mem)
         if (c->time.budget <= 0 && (rc = rl_rsp_sync(c, mem, 0x4)) != RL_OK)
             return rc;
     L_4:
+        if (c->single_step)
+            return rl_rsp_step_branch(c, 4, c->base, 0);
         c->r[2]++;
         c->time.budget -= 2;
         if (c->time.budget <= 0 && (rc = rl_rsp_sync(c, mem, 0x0)) != RL_OK)
@@ -197,6 +205,28 @@ TEST(rsp_a_slice_runs_its_cycles_and_binds_once)
     CHECK_EQ(rl_rsp_get_stats(f.r)->binds, 1);
     CHECK_EQ(rl_rsp_get_stats(f.r)->cycles, 34);
     CHECK_EQ(rl_rsp_get_stats(f.r)->slices, 2);
+    rl_rsp_destroy(f.r);
+}
+
+TEST(rsp_a_pc_write_discards_the_delayed_branch_even_when_it_rewrites_the_slot_pc)
+{
+    const rl_rsp_image *imgs[1] = {&g_loop};
+    fixture f;
+    setup(&f, imgs, 1);
+    uint32_t pc = 0x104;
+    uint64_t at = rl_rsp_run_mode(f.r, &pc, 0, 40, true, false);
+    CHECK_EQ(pc, 0x108);
+    CHECK_EQ(rl_rsp_gpr(f.r, 2), 0);
+    at = rl_rsp_run_mode(f.r, &pc, at, at + 40, true, false);
+    CHECK_EQ(pc, 0x100);
+    CHECK_EQ(rl_rsp_gpr(f.r, 2), 1);
+    pc = 0x104;
+    at = rl_rsp_run_mode(f.r, &pc, at, at + 40, true, true);
+    CHECK_EQ(pc, 0x108);
+    rl_rsp_run_mode(f.r, &pc, at, at + 40, true, true);
+    CHECK_EQ(pc, 0x10C);
+    CHECK_EQ(rl_rsp_gpr(f.r, 2), 2);
+    CHECK(!f.bus.halted);
     rl_rsp_destroy(f.r);
 }
 

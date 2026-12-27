@@ -57,6 +57,7 @@ pub const IMEM_SIZE: u32 = 0x1000;
 const PIECE_STEP: u32 = IMEM_SIZE - 8;
 /// The intrinsic of the running image's base.
 pub const BASE: &str = "rsp.base";
+const STEP_BRANCH: u32 = 0x5350;
 /// The successor entry of a word whose block goes nowhere else without a
 /// computed jump (`RL_RSP_NO_SUCC`).
 pub const NO_SUCC: u16 = 0xFFFF;
@@ -274,6 +275,7 @@ impl Frontend for Rsp {
             }
             ("rsp_break", [run]) => format!("rl_rsp_break(c, (uint32_t)({run}))"),
             (BASE, []) => "rl_rsp_base(c)".into(),
+            ("rsp_sstep", []) => "c->single_step".into(),
             ("rsp_pipe", [t, a, b, d, k]) => format!(
                 "rl_rsp_pipe(c, (uint32_t)({t}), (uint64_t)({a}), (uint64_t)({b}), (uint64_t)({d}), (uint32_t)({k}))"
             ),
@@ -342,8 +344,38 @@ impl Frontend for Rsp {
         None
     }
 
-    fn guard_slow(&self, _code: u32, _pc: u64, _insn: u64) -> Option<String> {
-        None
+    fn terminal_guard_registers(&self, code: u32) -> Option<usize> {
+        (code == STEP_BRANCH).then_some(75)
+    }
+
+    fn guard_slow(&self, code: u32, pc: u64, insn: u64) -> Option<String> {
+        if code != STEP_BRANCH {
+            return None;
+        }
+        let word = insn as u32;
+        let enc = relift_cpu_rsp::decode::decode(word)?;
+        let rs = (word >> 21) & 31;
+        let rt = (word >> 16) & 31;
+        let link = link_reg(enc, word).unwrap_or(0);
+        let target = match enc {
+            Encoding::J | Encoding::Jal => format!("{}u", (word << 2) & 0xffc),
+            Encoding::Jr | Encoding::Jalr => format!("c->r[{rs}]"),
+            _ => {
+                let cond = match enc {
+                    Encoding::Beq => format!("c->r[{rs}] == c->r[{rt}]"),
+                    Encoding::Bne => format!("c->r[{rs}] != c->r[{rt}]"),
+                    Encoding::Bltz | Encoding::Bltzal => format!("(int32_t)c->r[{rs}] < 0"),
+                    Encoding::Bgez | Encoding::Bgezal => format!("(int32_t)c->r[{rs}] >= 0"),
+                    Encoding::Bgtz => format!("(int32_t)c->r[{rs}] > 0"),
+                    Encoding::Blez => format!("(int32_t)c->r[{rs}] <= 0"),
+                    _ => return None,
+                };
+                let taken = (pc + 4 + u64::from(word << 2)) & 0xffc;
+                let after = (pc + 8) & 0xffc;
+                format!("c->base + ({cond} ? {taken}u : {after}u)")
+            }
+        };
+        Some(format!("rl_rsp_step_branch(c, {pc}u, {target}, {link}u)"))
     }
 }
 
@@ -1067,6 +1099,12 @@ fn lift_plan(out: &mut Images, plan: Plan, image_id: [u8; 32]) {
         let orig = b.exit.next;
         cut_exit(b, outside);
         out.unmet += apply_pipe(b, orig, &t, &timing, end, &ws);
+        if b.len == 8 {
+            insert(b, 0, |b| {
+                let flag = push(b, Op::intrinsic("rsp_sstep", vec![]), Some(Width::W1));
+                push(b, Op::Guard(flag, STEP_BRANCH), None)
+            });
+        }
         let key = t.entry.pack();
         let n = *index.entry(key).or_insert_with(|| {
             states.push(key);

@@ -301,9 +301,9 @@ void rl_n64_trace_write(void)
 }
 #endif
 
-static uint64_t rsp_run(void *user, uint32_t *pc, uint64_t from, uint64_t to)
+static uint64_t rsp_run(void *user, uint32_t *pc, uint64_t from, uint64_t to, bool step, bool discard)
 {
-    return rl_rsp_run(user, pc, from, to);
+    return rl_rsp_run_mode(user, pc, from, to, step, discard);
 }
 
 static void rsp_imem(void *user, uint32_t offset, uint32_t len) { rl_rsp_imem_written(user, offset, len); }

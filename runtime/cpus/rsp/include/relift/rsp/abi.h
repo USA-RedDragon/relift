@@ -166,8 +166,7 @@ struct rl_ctx {
     struct rl_rsp *rsp;
     /** @brief The IMEM address the running image's offset 0 is at. */
     uint32_t base;
-    /** @brief Reserved, zero. */
-    uint32_t reserved1;
+    uint32_t single_step;
 };
 
 #define RL_RSP_SLOT_ASSERT(name, field, bits)                                                                          \
@@ -283,6 +282,7 @@ static inline uint64_t rl_rsp_f2i_ceil64(uint64_t a)
  * address in c->pc (and base 0) and returns RL_PENDING, which every lifted
  * frame passes up to the layer's run loop.
  */
+RL_RUNTIME_API int rl_rsp_step_branch(rl_ctx *c, uint32_t pc, uint32_t target, uint32_t link);
 RL_RUNTIME_API int rl_rsp_sync(rl_ctx *c, uint8_t *mem, uint64_t next);
 /** @brief The intrinsic rsp_mfc0(rd): the SP (rd 0 to 7) or DP (8 to 15) register rd now. */
 RL_RUNTIME_API uint32_t rl_rsp_mfc0(rl_ctx *c, uint32_t rd);

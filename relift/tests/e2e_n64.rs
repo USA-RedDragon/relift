@@ -303,6 +303,74 @@ fn rsp_rom() -> Vec<u8> {
 }
 
 #[test]
+fn rsp_single_step_splits_the_branch_from_its_delay_slot() {
+    let mut rom = rsp_rom();
+    let ucode = [
+        ori(1, 0, 0x1234),
+        jal(16),
+        sw(1, 0, 0),
+        0xD,
+        sw(RA, 4, 0),
+        0x4002_3800,
+        sw(2, 8, 0),
+        0xD,
+    ];
+    let mut boot = vec![
+        lui(T0, 0xA404),
+        ori(T1, 0, 0x1000),
+        sw(T1, 0, T0),
+        ori(T1, 0, 0x1800),
+        sw(T1, 4, T0),
+        ori(T1, 0, 31),
+        sw(T1, 8, T0),
+        lw(T2, 0x18, T0),
+        bne(T2, 0, -2),
+        NOP,
+        lui(T3, 0xA408),
+        lui(T4, 0xA400),
+        lui(T6, 0xA030),
+        sw(0, 0, T4),
+        ori(T1, 0, 0x45),
+    ];
+    for k in 0..7 {
+        boot.extend([
+            sw(T1, 0x10, T0),
+            lw(T2, 0x10, T0),
+            andi(T5, T2, 1),
+            beq(T5, 0, -3),
+            NOP,
+            lw(T5, 0, T3),
+            sw(T5, 12 * k, T6),
+            lw(T5, 0, T4),
+            sw(T5, 12 * k + 4, T6),
+            sw(T2, 12 * k + 8, T6),
+        ]);
+    }
+    boot.extend([bne(0, T0, -1), NOP]);
+    for (k, w) in boot.iter().enumerate() {
+        rom[0x1000 + 4 * k..0x1004 + 4 * k].copy_from_slice(&w.to_be_bytes());
+    }
+    for (k, w) in ucode.iter().enumerate() {
+        rom[0x1800 + 4 * k..0x1804 + 4 * k].copy_from_slice(&w.to_be_bytes());
+    }
+    let Some((root, err)) = build_and_run("e2e-n64-rsp-step", &rom) else {
+        return;
+    };
+    assert!(err.contains("rsp interpreted 0,"), "{err}");
+    let ram = std::fs::read(root.join("dump.rdram")).unwrap();
+    let word = |a: usize| u32::from_be_bytes(ram[a..a + 4].try_into().unwrap());
+    for (k, pc) in [4, 8, 16, 20, 24, 28, 32].into_iter().enumerate() {
+        let a = 0x30_0000 + 12 * k;
+        assert_eq!(word(a), pc, "PC after step {k}");
+        assert_eq!(word(a + 4), if k < 2 { 0 } else { 0x1234 });
+        assert_eq!(word(a + 8) & 0x23, if k == 6 { 0x23 } else { 0x21 });
+    }
+    let dmem = std::fs::read(root.join("dump.dmem")).unwrap();
+    assert_eq!(&dmem[4..8], &12u32.to_be_bytes());
+    assert_eq!(&dmem[8..12], &6u32.to_be_bytes());
+}
+
+#[test]
 fn microcode_loaded_by_sp_dma_runs_lifted_on_the_rsp() {
     let Some((root, err)) = build_and_run("e2e-n64-rsp", &rsp_rom()) else {
         return;

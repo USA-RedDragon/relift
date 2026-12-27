@@ -196,7 +196,7 @@ struct rl_n64 {
         bool busy_rd, busy_wr;
         /** @brief The RSP cycle the current row ends at. */
         uint64_t row_end;
-        bool halted, broken, sstep, intbreak, io_full;
+        bool halted, broken, sstep, intbreak, io_full, discard;
         uint8_t signals;
         uint32_t semaphore;
         uint32_t pc;

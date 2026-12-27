@@ -54,7 +54,8 @@ struct rl_rsp {
     pipe_memo memo[RL_RSP_MEMO];
     uint32_t memo_gen;
     bool leave;
-    bool running;
+    bool running, delayed;
+    uint32_t delayed_target;
     const char *dump;
     rl_rsp_stats stats;
 };
@@ -403,7 +404,7 @@ static void pipe_enter(rl_rsp *r, uint32_t w, uint64_t a, uint64_t b, uint64_t d
 /** @brief Charges a held pipeline at bound word w. */
 static void take_hold(rl_rsp *r, uint32_t w)
 {
-    if (!r->held || r->disp[w] == rl_rsp_enter)
+    if (!r->held || r->c.single_step || r->disp[w] == rl_rsp_enter)
         return;
     r->held = false;
     pipe_enter(r, w, r->hold[0], r->hold[1], r->hold[2], r->hold_taken);
@@ -431,7 +432,24 @@ void rl_rsp_pipe_hold(rl_ctx *c, uint64_t a, uint64_t b, uint64_t d)
     r->held = true;
 }
 
-void rl_rsp_tick(rl_ctx *c, int64_t n) { c->time.budget -= n; }
+void rl_rsp_tick(rl_ctx *c, int64_t n)
+{
+    if (!c->single_step || n > 0)
+        c->time.budget -= n;
+}
+
+int rl_rsp_step_branch(rl_ctx *c, uint32_t pc, uint32_t target, uint32_t link)
+{
+    rl_rsp *r = of(c);
+    r->delayed = true;
+    r->delayed_target = target & 0xFFCu;
+    if (link)
+        c->r[link] = abs_of(c, pc + 8u);
+    c->pc = abs_of(c, pc + 4u);
+    c->base = 0;
+    c->time.budget--;
+    return RL_PENDING;
+}
 
 uint64_t rl_rsp_enter(rl_ctx *c, uint8_t *mem)
 {
@@ -478,7 +496,7 @@ int rl_rsp_sync(rl_ctx *c, uint8_t *mem, uint64_t next)
     (void)mem;
     rl_rsp *r = of(c);
     uint64_t t = now(c);
-    if (!r->leave && t < r->until && !r->bus->halted(r->user)) {
+    if (!c->single_step && !r->leave && t < r->until && !r->bus->halted(r->user)) {
         c->time.budget = (int64_t)(r->until - t);
         c->time.deadline = r->until;
         return RL_OK;
@@ -515,9 +533,18 @@ void rl_rsp_break(rl_ctx *c, uint32_t run)
 /* coverage: n64/modes rsp.dmem-imem */
 uint64_t rl_rsp_run(rl_rsp *r, uint32_t *pc, uint64_t from, uint64_t to)
 {
+    return rl_rsp_run_mode(r, pc, from, to, false, false);
+}
+
+uint64_t rl_rsp_run_mode(rl_rsp *r, uint32_t *pc, uint64_t from, uint64_t to, bool step, bool discard)
+{
     rl_ctx *c = &r->c;
     if (to <= from)
         return from;
+    if (discard) {
+        r->held = false;
+        r->delayed = false;
+    }
     r->stats.slices++;
     r->until = to;
     r->running = true;
@@ -525,12 +552,25 @@ uint64_t rl_rsp_run(rl_rsp *r, uint32_t *pc, uint64_t from, uint64_t to)
     c->base = 0;
     c->time.deadline = to;
     c->time.budget = (int64_t)(to - from);
-    take_hold(r, c->pc >> 2);
     for (;;) {
+        bool slot = r->delayed;
+        uint32_t target = r->delayed_target;
+        r->delayed = false;
+        c->single_step = step || slot;
+        if (c->single_step) {
+            end_budget(c);
+            r->held = false;
+        }
+        take_hold(r, c->pc >> 2);
         r->leave = false;
         rl_fn f = rl_indirect(c, c->pc);
         f(c, r->dmem);
-        if (r->bus->halted(r->user) || now(c) >= to)
+        if (slot)
+            c->pc = target;
+        if (c->single_step && now(c) <= from)
+            c->time.budget--;
+        c->single_step = 0;
+        if (step || r->bus->halted(r->user) || now(c) >= to)
             break;
         c->time.budget = (int64_t)(to - now(c));
         c->time.deadline = to;

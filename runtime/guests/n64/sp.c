@@ -136,7 +136,14 @@ void rl_n64_sp_catch_up(rl_n64 *m, uint64_t tick)
     uint64_t to = rsp_at(tick);
     if (!m->sp.halted && m->sp.ops && to > m->sp.cycle) {
         m->sp.in_rsp = true;
-        m->sp.cycle = m->sp.ops->run(m->sp.user, &m->sp.pc, m->sp.cycle, to);
+        bool step = m->sp.sstep;
+        m->sp.cycle = m->sp.ops->run(m->sp.user, &m->sp.pc, m->sp.cycle, to, step, m->sp.discard);
+        m->sp.discard = false;
+        if (step) {
+            m->sp.halted = true;
+            if (m->s)
+                rl_sched_cancel(m->s, &m->sp.slice);
+        }
         m->sp.in_rsp = false;
     }
     if (m->sp.halted && m->sp.cycle < to)
@@ -269,7 +276,10 @@ static void status_write(rl_n64 *m, uint32_t v, uint64_t at)
         rl_n64_mi_lower(m, RL_N64_IRQ_SP);
     if ((v & 0x10u) && !(v & 0x8u))
         rl_n64_mi_raise(m, RL_N64_IRQ_SP);
+    bool stepping = m->sp.sstep;
     PAIR(5, 6, m->sp.sstep);
+    if (!was && !stepping && m->sp.sstep)
+        m->sp.halted = true;
     PAIR(7, 8, m->sp.intbreak);
 #undef PAIR
     for (unsigned b = 0; b < 8; b++) {
@@ -612,10 +622,11 @@ uint32_t rl_n64_sp_read(rl_n64 *m, uint32_t a)
 void rl_n64_sp_write(rl_n64 *m, uint32_t a, uint32_t v)
 {
     uint64_t at = rsp_at(rl_n64_now(m));
-    if (a == 0x04080000u)
+    if (a == 0x04080000u) {
         /* coverage: n64/registers 0x04080000 */
         m->sp.pc = v & 0xFFCu;
-    else if ((a & 0xFFFE0u) == 0x40000u)
+        m->sp.discard = true;
+    } else if ((a & 0xFFFE0u) == 0x40000u)
         sp_reg_write(m, (a >> 2) & 7u, v, at);
 }
 
@@ -637,6 +648,8 @@ void rl_n64_dp_write(rl_n64 *m, unsigned i, uint32_t v) { dp_reg_write(m, i, v, 
 /* coverage: n64/modes rsp.cop0 */
 uint32_t rl_n64_rsp_mfc0(rl_n64 *m, uint32_t rd, uint64_t cycle)
 {
+    if (m->sp.sstep && m->sp.in_rsp)
+        return ((m->sp.pc + 4u) & 0xFFCu) >> 2;
     if (rd & 8u)
         return dp_reg_read(m, rd & 7u, sp_time(m, cycle));
     return sp_reg_read(m, rd & 7u, cycle);
@@ -644,6 +657,8 @@ uint32_t rl_n64_rsp_mfc0(rl_n64 *m, uint32_t rd, uint64_t cycle)
 
 void rl_n64_rsp_mtc0(rl_n64 *m, uint32_t rd, uint32_t value, uint64_t cycle)
 {
+    if (m->sp.sstep && m->sp.in_rsp)
+        return;
     if (rd & 8u)
         dp_reg_write(m, rd & 7u, value, sp_time(m, cycle));
     else
