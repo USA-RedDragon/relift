@@ -555,6 +555,19 @@ uint64_t h_sceAgcCbDispatch(rl_orbis_call *k)
     return at;
 }
 
+/** @brief Serializes the two measured DRAW_INDIRECT packets, without submitting them.
+ * obSCEne de5efc40 agc.c:22372-22445,23888-23897; report-20261013-172400.log:24526-24546.
+ * The GFX10 decoder still refuses this opcode. */
+uint64_t h_sceAgcDcbDrawIndirect(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDcbDrawIndirect";
+    uint64_t offset = k->a[1];
+    if ((offset != 0 && offset != 0x1000) || k->a[2] || k->a[3] || k->a[4] || k->a[5])
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured indirect draw arguments");
+    const uint32_t packet[] = { 0xc0032400u, (uint32_t)offset, 0x280, 0x280, 2 };
+    return append_dcb(k->a[0], packet, sizeof packet, name);
+}
+
 /** @brief Emits the observed six-dword DRAW_INDEX_2 form, without reading the indices.
  * obSCEne de5efc40 agc.c:5024-5053, report-20261013-172400.log:23388-23415.
  * AMD PAL c5e80007 PFP packet layout: DWORD 3 holds INDEX_BASE_LO.

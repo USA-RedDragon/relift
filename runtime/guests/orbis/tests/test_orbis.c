@@ -184,7 +184,7 @@ static const char *const g_imports[] = {
     "sceAgcDcbRewindGetSize",
     "sceAgcCbNop",
     "sceAgcDcbWriteData", "sceAgcDcbWriteDataGetSize",
-    "sceAgcCbDispatch", "sceAgcAcbDispatchIndirect", "sceAgcDcbDispatchIndirect", "sceAgcDcbDrawIndex", "sceAgcDcbDrawIndexAuto", "sceAgcCbReleaseMem", "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
+    "sceAgcCbDispatch", "sceAgcAcbDispatchIndirect", "sceAgcDcbDispatchIndirect", "sceAgcDcbDrawIndirect", "sceAgcDcbDrawIndex", "sceAgcDcbDrawIndexAuto", "sceAgcCbReleaseMem", "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
     "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
     "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent", "sceVideoOutClose", "sceVideoOutOpen",
@@ -7411,6 +7411,28 @@ TEST(orbis_ps4_raw_readiness_select) { raw_select_contract(false, 93); }
 TEST(orbis_ps5_raw_readiness_pselect) { raw_select_contract(true, 522); }
 TEST(orbis_ps4_raw_readiness_pselect) { raw_select_contract(false, 522); }
 #endif
+TEST(orbis_ps5_agc_indirect_draw_builder_matches_measured_words)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t begin = INSTANCE_WORDS, first = begin + 4, end = first + 20;
+    const uint64_t row[] = { begin, end, first, end };
+    const uint32_t offsets[] = { 0, 0x1000 };
+    for (unsigned i = 0; i < sizeof offsets / sizeof offsets[0]; ++i) {
+        uint32_t got[7];
+        memset(got, 0xa5, sizeof got);
+        CHECK(rl_orbis_write(begin, got, sizeof got));
+        CHECK(rl_orbis_write(INSTANCE_DCB, row, sizeof row));
+        CHECK_EQ(H6("sceAgcDcbDrawIndirect", INSTANCE_DCB, offsets[i], 0, 0, 0, 0), first);
+        CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), end);
+        CHECK(rl_orbis_read(begin, got, sizeof got));
+        const uint32_t packet[] = { 0xc0032400, offsets[i], 0x280, 0x280, 2 };
+        CHECK(!memcmp(got + 1, packet, sizeof packet));
+        CHECK_EQ(got[0], 0xa5a5a5a5);
+        CHECK_EQ(got[6], 0xa5a5a5a5);
+    }
+}
+
 TEST(orbis_ps5_agc_indexed_draw_builder_matches_measured_pm4)
 {
     g_c = boot(NULL);

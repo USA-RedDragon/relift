@@ -86,6 +86,7 @@ uint64_t h_sceAgcDcbCondExecGetSize(rl_orbis_call *k);
 uint64_t h_sceAgcDcbDispatchIndirect(rl_orbis_call *k);
 uint64_t h_sceAgcDcbDrawIndex(rl_orbis_call *k);
 uint64_t h_sceAgcDcbDrawIndexAuto(rl_orbis_call *k);
+uint64_t h_sceAgcDcbDrawIndirect(rl_orbis_call *k);
 uint64_t h_sceAgcDcbEventWrite(rl_orbis_call *k);
 uint64_t h_sceAgcDcbJumpGetSize(rl_orbis_call *k);
 uint64_t h_sceAgcDcbRewindGetSize(rl_orbis_call *k);

@@ -19,6 +19,7 @@ sceAgcDcbWriteDataGetSize
 sceAgcCbDispatch
 sceAgcAcbDispatchIndirect
 sceAgcDcbDispatchIndirect
+sceAgcDcbDrawIndirect
 sceAgcDcbDrawIndex
 sceAgcDcbDrawIndexAuto
 sceAgcCbReleaseMem
