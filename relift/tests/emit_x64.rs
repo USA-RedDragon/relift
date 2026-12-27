@@ -347,6 +347,181 @@ fn compile(
     exe
 }
 
+struct ApproxVectors(Vec<[u32; 3]>);
+
+impl relift_ir::interp::Intrinsics for ApproxVectors {
+    fn call(
+        &mut self,
+        name: &'static str,
+        args: &[u128],
+    ) -> Result<u128, relift_ir::interp::Error> {
+        let col = match name {
+            "x86.zen2_rcp_f32" => 1,
+            "x86.zen2_rsqrt_f32" => 2,
+            _ => panic!("unexpected intrinsic {name}"),
+        };
+        assert_eq!(args.len(), 1);
+        let input = u32::try_from(args[0]).unwrap();
+        let row = self
+            .0
+            .iter()
+            .find(|row| row[0] == input)
+            .expect("capture word");
+        Ok(u128::from(row[col]))
+    }
+}
+
+fn approx_pack(words: &[u32]) -> u128 {
+    words
+        .iter()
+        .enumerate()
+        .fold(0, |lo, (i, &word)| lo | (u128::from(word) << (i * 32)))
+}
+
+#[test]
+fn zen2_approx_emits_c_matching_captured_bits_and_ir() {
+    use relift_cpu_x86::regs64 as regs;
+    use relift_ir::interp::{FlatMemory, State, run};
+
+    let Some(cc) = relift_build::find_tool("clang") else {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    };
+    let fe = X64::zen2();
+    let vectors: Vec<[u32; 3]> = include_str!("../../cpus/x86/tests/zen2_approx_vectors.txt")
+        .lines()
+        .map(|line| {
+            let row: Vec<_> = line
+                .split_whitespace()
+                .map(|s| u32::from_str_radix(s, 16).unwrap())
+                .collect();
+            row.try_into().unwrap()
+        })
+        .collect();
+    assert_eq!(vectors.len(), 28);
+    let mut harness = String::from("static const uint32_t vectors[][3] = {\n");
+    for [a, b, c] in &vectors {
+        writeln!(harness, "{{0x{a:08x}, 0x{b:08x}, 0x{c:08x}}},").unwrap();
+    }
+    harness.push_str("};\n");
+    harness.push_str(include_str!("emit_x64_zen2_approx.c"));
+
+    let mut cases = Vec::new();
+    let mut output = String::new();
+    let mut intrinsics = ApproxVectors(vectors);
+    for (opcode, col) in [(0x52, 2), (0x53, 1)] {
+        for rm in [0xc2, 0x02] {
+            for (f, bytes) in [
+                &[0x0f, opcode, rm][..],
+                &[0xf3, 0x0f, opcode, rm],
+                &[0xc5, 0xf8, opcode, rm],
+                &[0xc5, 0xfc, opcode, rm],
+                &[0xc5, 0xf2, opcode, rm],
+                &[0xc5, 0xf6, opcode, rm],
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let pc = CODE + cases.len() as u64 * 0x1000;
+                let block = fe.lift(bytes, pc).expect("Zen 2 approximation template");
+                let lanes = match f {
+                    1 | 4 | 5 => 1,
+                    3 => 8,
+                    _ => 4,
+                };
+                for mode in 0..4 {
+                    for i in 0..intrinsics.0.len() {
+                        let mut st = State::new(regs::regs().len());
+                        let sticky = if i % 2 == 0 { 0 } else { 0x3f };
+                        let seed =
+                            sticky | (mode * 0x2000) | ((mode & 1) << 6) | ((mode & 2) << 14);
+                        st.regs[regs::MXCSR.index()] = seed;
+                        let address = 4096 - lanes as u64 * 4;
+                        st.regs[regs::gpr(2).index()] = u128::from(address);
+                        for r in [regs::CF, regs::DF, regs::OF] {
+                            st.regs[r.index()] = 1;
+                        }
+                        let old: [u32; 8] = std::array::from_fn(|j| 0x1122_3300 + j as u32);
+                        let merge: [u32; 8] = std::array::from_fn(|j| 0x5566_7700 + j as u32);
+                        let rows: [[u32; 3]; 8] =
+                            std::array::from_fn(|j| intrinsics.0[(i + j) % intrinsics.0.len()]);
+                        let data = rows.map(|row| row[0]);
+                        let other = rows.map(|row| {
+                            if row[col] == 0xff80_0000 {
+                                0
+                            } else {
+                                0x8000_0000
+                            }
+                        });
+                        let (register, memory) = if rm == 0xc2 {
+                            (data, other)
+                        } else {
+                            (other, data)
+                        };
+                        for (reg, v) in [(0, old), (1, merge), (2, register)] {
+                            st.regs[regs::xmm(reg).index()] = approx_pack(&v[..4]);
+                            st.regs[regs::ymmh(reg).index()] = approx_pack(&v[4..]);
+                        }
+                        let mut expected = st.regs.clone();
+                        let mut words = if f >= 4 { merge } else { old };
+                        if f >= 2 {
+                            words[4..].fill(0);
+                        }
+                        for j in 0..lanes {
+                            words[j] = rows[j][col];
+                        }
+                        expected[regs::xmm(0).index()] = approx_pack(&words[..4]);
+                        expected[regs::ymmh(0).index()] = approx_pack(&words[4..]);
+                        let mut mem = FlatMemory {
+                            base: address,
+                            bytes: memory[..lanes]
+                                .iter()
+                                .flat_map(|x| x.to_le_bytes())
+                                .collect(),
+                        };
+                        let step = run(&block, &mut st, &mut mem, &mut intrinsics)
+                            .expect("exact-width read and no FP trap");
+                        assert_eq!(step.flow, Flow::Jump);
+                        assert_eq!(step.next, pc + bytes.len() as u64);
+                        assert_eq!(st.regs, expected, "{bytes:02x?} mode {mode} vector {i}");
+                        write!(output, "{:x}", step.next).unwrap();
+                        for word in words {
+                            write!(output, " {word:08x}").unwrap();
+                        }
+                        output.push('\n');
+                    }
+                }
+                cases.push((pc, bytes.to_vec(), block));
+            }
+        }
+    }
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("emit-x64-zen2-approx");
+    let exe = compile(&cc, &fe, &cases, &dir, &harness, true);
+    let actual = relift_proc::command(exe)
+        .output()
+        .expect("approximation harness runs");
+    assert!(
+        actual.status.success(),
+        "harness {:?}: {}",
+        actual.status,
+        String::from_utf8_lossy(&actual.stderr)
+    );
+    let text = String::from_utf8(actual.stdout).unwrap();
+    let (native, body) = text.split_once('\n').unwrap();
+    assert!(matches!(
+        native,
+        "native-zen2-approx=0" | "native-zen2-approx=1"
+    ));
+    assert_eq!(body.lines().count(), cases.len() * 4 * intrinsics.0.len());
+    for (got, expected) in body.lines().zip(output.lines()) {
+        assert_eq!(got, expected);
+    }
+    eprintln!(
+        "{native}; {} emitted C/IR Zen 2 capture vectors",
+        body.lines().count()
+    );
+}
+
 /// With p = 23 or 52, (1+2^-p)*(1-2^-p)-1 is exactly -2^(-2p).
 /// Rounding the product before adding instead gives zero and sets PE.
 #[test]

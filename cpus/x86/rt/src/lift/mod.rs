@@ -106,6 +106,12 @@ pub const DESC: &str = "x86.desc";
 /// the leaf, the same on every host so a lifted program sees one CPU.
 pub const CPUID: &str = "x86.cpuid";
 
+/// The measured Zen 2 binary32 reciprocal.
+pub const ZEN2_RCP_F32: &str = "x86.zen2_rcp_f32";
+
+/// The measured Zen 2 binary32 reciprocal square root.
+pub const ZEN2_RSQRT_F32: &str = "x86.zen2_rsqrt_f32";
+
 /// The intrinsic of `IN` and `INS` in the system set:
 /// `x86.port_in(port, bits)` gives the 8, 16 or 32-bit value the guest
 /// layer's device at `port` (16 bits) answers.

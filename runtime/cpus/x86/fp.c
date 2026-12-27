@@ -20,6 +20,32 @@
 #endif
 
 #include "../../third_party/softfloat3e/softfloat.c"
+#include "zen2_approx_table.h"
+
+uint32_t rl_x86_zen2_rcp_f32(uint32_t bits)
+{
+    uint32_t sign = bits & UINT32_C(0x80000000);
+    uint32_t exponent = (bits >> 23) & 255u;
+    uint32_t mantissa = bits & UINT32_C(0x007fffff);
+    if (!exponent) return sign | UINT32_C(0x7f800000);
+    if (exponent == 255u && mantissa) return bits | UINT32_C(0x00400000);
+    if (exponent >= 253u) return sign;
+    uint32_t base = UINT32_C(0x7efff000) - (exponent << 23);
+    return sign | (base - ((uint32_t)zen2_approx_curves[0][mantissa >> 11] << 11));
+}
+
+uint32_t rl_x86_zen2_rsqrt_f32(uint32_t bits)
+{
+    uint32_t sign = bits & UINT32_C(0x80000000);
+    uint32_t exponent = (bits >> 23) & 255u;
+    uint32_t mantissa = bits & UINT32_C(0x007fffff);
+    if (!exponent) return sign | UINT32_C(0x7f800000);
+    if (exponent == 255u) return sign || mantissa ? bits | UINT32_C(0x00400000) : 0;
+    if (sign) return UINT32_C(0xffc00000);
+    unsigned curve = 2u - (exponent & 1u);
+    uint32_t base = (curve == 1u ? UINT32_C(0x5efff800) : UINT32_C(0x5f350000)) - ((exponent >> 1) << 23);
+    return base - ((uint32_t)zen2_approx_curves[curve][mantissa >> 11] << 11);
+}
 
 #define FL_IE 0x01u
 #define FL_DE 0x02u

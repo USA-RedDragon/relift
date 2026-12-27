@@ -13,8 +13,8 @@ use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink};
 use relift_ir::{BinOp, Block, Builder, CmpOp, FpOp, Op, Reg, RegFile, Value, Width};
 
 use crate::lift::{
-    CPUID, DESC, EIP, FAULT_BASE, LOAD_IF, LOAD_SEG, RDTSC, STORE_IF, STR, STRV, lift_bytes64,
-    lift_bytes64_jaguar, lift_bytes64_zen2, order,
+    CPUID, DESC, EIP, FAULT_BASE, LOAD_IF, LOAD_SEG, RDTSC, STORE_IF, STR, STRV, ZEN2_RCP_F32,
+    ZEN2_RSQRT_F32, lift_bytes64, lift_bytes64_jaguar, lift_bytes64_zen2, order,
 };
 use crate::regs64 as regs;
 
@@ -63,6 +63,16 @@ const INTRINSICS: &[IntrinsicSig] = &[
     IntrinsicSig {
         name: STRV,
         args: 6,
+        result: true,
+    },
+    IntrinsicSig {
+        name: ZEN2_RCP_F32,
+        args: 1,
+        result: true,
+    },
+    IntrinsicSig {
+        name: ZEN2_RSQRT_F32,
+        args: 1,
         result: true,
     },
 ];
@@ -284,6 +294,8 @@ impl Frontend for X64 {
             }
             (RDTSC, []) => "rl_x86_rdtsc()".to_string(),
             (DESC, [which]) => format!("rl_x64_desc((unsigned)({which}))"),
+            (ZEN2_RCP_F32, [v]) => format!("rl_x86_zen2_rcp_f32((uint32_t)({v}))"),
+            (ZEN2_RSQRT_F32, [v]) => format!("rl_x86_zen2_rsqrt_f32((uint32_t)({v}))"),
             (STR, [spec, rsi, rdi, rcx, rax, df]) => format!(
                 "rl_x64_str(mem, (uint32_t)({spec}), (uint64_t)({rsi}), (uint64_t)({rdi}), (uint64_t)({rcx}), (uint64_t)({rax}), (uint64_t)({df}))"
             ),

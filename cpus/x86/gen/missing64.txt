@@ -1,4 +1,4 @@
-# Opcodes without a template: 1690 of 1762 generate.
+# Opcodes without a template: 1694 of 1762 generate.
 Op6C: signature mismatch zeros []
 Op6D: signature mismatch zeros []
 Op6E: signature mismatch zeros []
@@ -39,8 +39,6 @@ Op0f31: no definition for __rdtsc
 Op0f32: no definition for __rdmsr
 Op0f34: no definition for __rdmsr
 Op0f35: no definition for __rdmsr
-Op0f52: extract from Unit
-Op0f53: extract from Unit
 Op0fA2: vector index
 Op0fB2: no overload of read_mem for [Struct("MemRef")]
 Op0fB4: no overload of read_mem for [Struct("MemRef")]
@@ -54,8 +52,6 @@ Op0f38DF: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some
 Op0f3a44: signature mismatch zero_extend [Bits]
 Op0f3aCF: GF2P8AFFINEINVQB: the field inverse unrolls past any useful template size
 Op0f3aDF: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)
-OpV0f52: extract from Unit
-OpV0f53: extract from Unit
 OpV0fF0: no overload of read_mem for [Struct("MemRef")]
 OpV0f3890: split on known bits
 OpV0f3891: split on known bits

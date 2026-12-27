@@ -433,6 +433,11 @@ RL_RUNTIME_API uint32_t rl_x86_str(uint8_t *mem, uint32_t spec, uint32_t esi, ui
  */
 RL_RUNTIME_API uint32_t rl_x86_strv(uint8_t *mem, uint32_t spec, uint32_t esi, uint32_t edi, uint32_t n, uint32_t eax, uint32_t df);
 
+/** @brief Zen 2 RCP, binary32 bits in and out; no MXCSR or flags effect. */
+uint32_t rl_x86_zen2_rcp_f32(uint32_t bits);
+/** @brief Zen 2 RSQRT, binary32 bits in and out; no MXCSR or flags effect. */
+uint32_t rl_x86_zen2_rsqrt_f32(uint32_t bits);
+
 /** @name Floating-point operations (runtime/cpus/x86/fp.c, relift-cpu-x86 lift/fp.rs): the operands and the control register, each zero-extended; the result in the low bits, the exception flags at bit 96. */
 /** @{ */
 rl_u128 rl_x86_f32_add(rl_u128, rl_u128, rl_u128);

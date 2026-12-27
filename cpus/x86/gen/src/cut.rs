@@ -1231,6 +1231,27 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             g.throw("Unsupported")?;
             V::Unit
         }
+        "relift_zen2_rcp" | "relift_zen2_rsqrt" => {
+            g.used_cut.insert("STATE");
+            let v = g.bitify(&a[0])?;
+            let x = g.dx(&v)?;
+            let name = if name == "relift_zen2_rcp" {
+                "ZEN2_RCP_F32"
+            } else {
+                "ZEN2_RSQRT_F32"
+            };
+            g.effect("st.requires_zen2 = true;");
+            let call = format!("b.intrinsic(crate::lift::{name}, &[{x}], Some(Width::W32))");
+            g.dy(
+                K::Bits(32),
+                match &g.guard.s {
+                    Some((s, _)) => {
+                        format!("if {s} {{ {call} }} else {{ b.konst(Width::W32, 0) }}")
+                    }
+                    None => call,
+                },
+            )
+        }
         "relift_unsupported" => {
             // Refused whatever the run-time condition: the form is not
             // lifted. Under a lift-time condition the path goes on, dead, so

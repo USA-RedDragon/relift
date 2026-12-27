@@ -79,7 +79,7 @@ pub fn lift_bytes64(bytes: &[u8], pc: u64) -> Result<Lifted, LiftError> {
 ///
 /// The bytes do not hold an instruction a template lifts.
 pub fn lift_in(bytes: &[u8], pc: u64, mode: Mode) -> Result<Lifted, LiftError> {
-    lift_with(bytes, pc, mode, false)
+    lift_with(bytes, pc, mode, false, false)
 }
 
 /// Lifts the 64-bit instruction at `pc` for the AMD Jaguar: as
@@ -95,9 +95,9 @@ pub fn lift_bytes64_jaguar(bytes: &[u8], pc: u64) -> Result<Lifted, LiftError> {
     lift_in(bytes, pc, Mode::Long)
 }
 
-/// Lifts the 64-bit instruction at `pc` for the AMD Zen 2: as
-/// [`lift_bytes64`], but an instruction of an extension Zen 2 does not have
-/// is refused (see [`crate::features::zen2_refuses`]).
+/// Lifts the 64-bit instruction at `pc` for AMD Zen 2, including measured
+/// Zen 2 reciprocal estimates. Refuses extensions the profile does not
+/// have (see [`crate::features::zen2_refuses`]).
 ///
 /// # Errors
 ///
@@ -105,7 +105,7 @@ pub fn lift_bytes64_jaguar(bytes: &[u8], pc: u64) -> Result<Lifted, LiftError> {
 /// does not have.
 pub fn lift_bytes64_zen2(bytes: &[u8], pc: u64) -> Result<Lifted, LiftError> {
     crate::features::zen2_refuses(&head_in(bytes, Mode::Long)?)?;
-    lift_in(bytes, pc, Mode::Long)
+    lift_with(bytes, pc, Mode::Long, false, true)
 }
 
 /// Lifts the 32-bit instruction at `pc` as CPL 0 code of the system
@@ -117,10 +117,16 @@ pub fn lift_bytes64_zen2(bytes: &[u8], pc: u64) -> Result<Lifted, LiftError> {
 /// The bytes do not hold an instruction a template lifts, or one the
 /// profile's CPU does not have.
 pub fn lift_bytes_sys(bytes: &[u8], pc: u32) -> Result<Lifted, LiftError> {
-    lift_with(bytes, u64::from(pc), Mode::Protected, true)
+    lift_with(bytes, u64::from(pc), Mode::Protected, true, false)
 }
 
-fn lift_with(bytes: &[u8], pc: u64, mode: Mode, sys: bool) -> Result<Lifted, LiftError> {
+fn lift_with(
+    bytes: &[u8],
+    pc: u64,
+    mode: Mode,
+    sys: bool,
+    zen2: bool,
+) -> Result<Lifted, LiftError> {
     let h = head_in(bytes, mode)?;
     if sys {
         crate::features::pentium3_refuses(&h)?;
@@ -244,6 +250,9 @@ fn lift_with(bytes: &[u8], pc: u64, mode: Mode, sys: bool) -> Result<Lifted, Lif
         }
         Err(e) => return Err(e),
     };
+    if st.requires_zen2 && !zen2 {
+        return Err(LiftError::NoTemplate(map, h.opcode(), h.vex()));
+    }
     if let Some(used) = st.rip_relative() {
         let len = st.finish_len();
         if len != used {

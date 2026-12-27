@@ -180,6 +180,9 @@ fn load(lib: &str, dir: &str) -> Result<Model, String> {
     let mut m =
         Model::load(Path::new(lib), dir, &refs).map_err(|e| format!("{}: {e}", dir.display()))?;
     m.overlay_text(OVERLAY);
+    if MODE.with(std::cell::Cell::get) == Mode::Long {
+        m.overlay_text(include_str!("../relift64.sail"));
+    }
     if let Some((line, _)) = m.patched.iter().find(|(_, hit)| *hit == 0) {
         return Err(format!("the overlay line matches nothing: {line}"));
     }

@@ -74,6 +74,8 @@ pub struct St<'a> {
     bad: Option<&'static str>,
     /// The floating-point units the template used: bit 0 SSE, bit 1 x87.
     pub fp_units: u8,
+    /// The template used a Zen 2-specific measured approximation.
+    pub requires_zen2: bool,
     /// C1 of the last x87 operation: its result was rounded up.
     x87_c1: Option<Value>,
     lock: Lock,
@@ -141,6 +143,7 @@ impl<'a> St<'a> {
             bad: None,
             lock,
             fp_units: 0,
+            requires_zen2: false,
             x87_c1: None,
             canon: false,
             fp_done: false,

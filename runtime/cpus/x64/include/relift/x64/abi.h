@@ -483,6 +483,11 @@ RL_RUNTIME_API uint64_t rl_x86_rdtsc(void);
 /** @brief SGDT (which 0) and SIDT (1), the intrinsic x86.desc: the register as the guest system shows it to user code, the limit in bits 15:0 and the base in bits 79:16 (rl_x64_set_desc). */
 RL_RUNTIME_API rl_u128 rl_x64_desc(unsigned which);
 
+/** @brief Zen 2 RCP, binary32 bits in and out; no MXCSR or flags effect. */
+uint32_t rl_x86_zen2_rcp_f32(uint32_t bits);
+/** @brief Zen 2 RSQRT, binary32 bits in and out; no MXCSR or flags effect. */
+uint32_t rl_x86_zen2_rsqrt_f32(uint32_t bits);
+
 /** @name Floating-point operations (runtime/cpus/x86/fp.c, relift-cpu-x86 lift/fp.rs): the operands and the control register, each zero-extended; the result in the low bits, the exception flags at bit 96. */
 /** @{ */
 rl_u128 rl_x86_f32_add(rl_u128, rl_u128, rl_u128);

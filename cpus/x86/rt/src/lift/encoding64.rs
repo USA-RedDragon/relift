@@ -545,6 +545,10 @@ pub enum Encoding {
     Op0f50,
     /// `Op0f51`.
     Op0f51,
+    /// `Op0f52`.
+    Op0f52,
+    /// `Op0f53`.
+    Op0f53,
     /// `Op0f54`.
     Op0f54,
     /// `Op0f55`.
@@ -2051,6 +2055,10 @@ pub enum Encoding {
     OpV0f50,
     /// `OpV0f51`.
     OpV0f51,
+    /// `OpV0f52`.
+    OpV0f52,
+    /// `OpV0f53`.
+    OpV0f53,
     /// `OpV0f54`.
     OpV0f54,
     /// `OpV0f55`.
