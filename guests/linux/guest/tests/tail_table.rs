@@ -1,0 +1,74 @@
+//! Tail switch after a loop. The short path sets rem = n - 1 and takes
+//! `jb` for n < 8. Otherwise the loop starts p = rem + 8, k = 0; adds
+//! -8 and 8 until p <= 14; then subtracts k from the saved low rem.
+//! Both paths test the sign of rem before the relative jump table.
+
+use relift_analyze::{Function, discover};
+use relift_cpu_x86::X64;
+use relift_guest::{Module, Root, RootKind, Section, SectionKind};
+
+const TAIL: &[u8] = &[
+    0x31, 0xc0, 0x8d, 0x4a, 0xff, 0x41, 0x89, 0xca, 0x83, 0xfa, 0x08, 0x72, 0x1e, 0x49, 0x8d, 0x4a,
+    0x08, 0x31, 0xff, 0x48, 0x89, 0x7c, 0x24, 0xf8, 0x48, 0x83, 0xc1, 0xf8, 0x48, 0x83, 0xc7, 0x08,
+    0x48, 0x83, 0xf9, 0x0e, 0x77, 0xed, 0x44, 0x89, 0xd1, 0x29, 0xf9, 0x85, 0xc9, 0x78, 0x2c, 0x0f,
+    0xb7, 0xf8, 0x4c, 0x8d, 0x05, 0x23, 0x00, 0x00, 0x00, 0x48, 0xc7, 0x44, 0xfc, 0xf8, 0x00, 0x00,
+    0x00, 0x00, 0x89, 0xcf, 0x49, 0x63, 0x3c, 0xb8, 0x4c, 0x01, 0xc7, 0xff, 0xe7, 0xff, 0xc0, 0xff,
+    0xc0, 0xff, 0xc0, 0xff, 0xc0, 0xff, 0xc0, 0xff, 0xc0, 0xff, 0xc0, 0xc3, 0xfd, 0xff, 0xff, 0xff,
+    0xfb, 0xff, 0xff, 0xff, 0xf9, 0xff, 0xff, 0xff, 0xf7, 0xff, 0xff, 0xff, 0xf5, 0xff, 0xff, 0xff,
+    0xf3, 0xff, 0xff, 0xff, 0xf1, 0xff, 0xff, 0xff,
+];
+
+fn analyze(bytes: &[u8]) -> Function {
+    let at = 0x1000;
+    let table_at = at + 92;
+    let image = bytes.to_vec();
+    let module = Module {
+        name: "pic".into(),
+        base: at,
+        image,
+        sections: vec![
+            Section {
+                addr: at,
+                size: table_at - at,
+                kind: SectionKind::Code,
+            },
+            Section {
+                addr: table_at,
+                size: 28,
+                kind: SectionKind::ReadOnly,
+            },
+        ],
+        roots: vec![Root {
+            addr: at,
+            kind: RootKind::Entry,
+            name: None,
+        }],
+        pads: Vec::new(),
+        entry_regs: Default::default(),
+    };
+    discover(&X64::zen2(), &module)
+        .functions
+        .remove(&at)
+        .expect("the root is a function")
+}
+
+#[test]
+fn tail_after_equal_and_opposite_steps() {
+    let f = analyze(TAIL);
+    assert_eq!(
+        f.tables.get(&0x104b).map(Vec::as_slice),
+        Some([0x1059, 0x1057, 0x1055, 0x1053, 0x1051, 0x104f, 0x104d].as_slice())
+    );
+}
+
+#[test]
+fn every_path_must_prove_the_signed_tail_bound() {
+    for (at, byte) in [(31, 7), (27, 0xf7), (11, 0x73), (45, 0x79), (36, 0x76)] {
+        let mut bytes = TAIL.to_vec();
+        bytes[at] = byte;
+        assert!(
+            analyze(&bytes).tables.values().all(Vec::is_empty),
+            "change at {at}"
+        );
+    }
+}
