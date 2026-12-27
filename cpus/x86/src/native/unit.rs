@@ -44,7 +44,7 @@ static uint64_t enter(rl_ctx *c, uint8_t *mem)
     c->pc = (uintptr_t)native_text;
     int result = rl_x64_native_run(c, mem, sites, sizeof sites / sizeof sites[0], dispatch);
     if (result != RL_PENDING || c->pend.kind == RL_PEND_NONE) {
-        fputs("native-x64-unavailable: need Linux x86-64, XSAVE, OSXSAVE, SSE2, enabled x87/SSE and SIGILL delivery; check the guest boundary\n", stderr);
+        fputs("native-x64-unavailable: need Linux x86-64, XSAVE, OSXSAVE, SSE2, enabled x87/SSE, Syscall User Dispatch, SIGSYS and SIGILL delivery; check the guest boundary\n", stderr);
         exit(1);
     }
     return RL_PENDING;

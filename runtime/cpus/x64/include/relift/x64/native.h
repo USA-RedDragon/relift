@@ -18,7 +18,8 @@ typedef struct {
  * @brief Run a single straight-line entry at host address c->pc with sites in execution order.
  *
  * The caller supplies immutable RX code and proves the entry and each continuation. No guest
- * SIMD, FP, segment or untranslatable memory access is permitted. Only one run may own SIGILL.
+ * SIMD, FP, segment or untranslatable memory access is permitted. Only one run may own
+ * SIGILL and SIGSYS. The caller supplies a thread with Syscall User Dispatch off.
  * Dispatch runs on the host stack with the original mem and site arg. It must return nonzero
  * to stop (returned verbatim), or leave c->pc at next to resume. Bridge failures return -1.
  */

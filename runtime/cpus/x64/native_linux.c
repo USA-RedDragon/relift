@@ -19,6 +19,10 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/prctl.h>
+#ifndef PR_SET_SYSCALL_USER_DISPATCH
+#define PR_SET_SYSCALL_USER_DISPATCH 59
+#endif
 #include <sys/syscall.h>
 #include <ucontext.h>
 #include <unistd.h>
@@ -35,11 +39,28 @@ typedef struct {
     rl_ctx *ctx;
     uintptr_t gate;
     volatile sig_atomic_t running;
+    volatile sig_atomic_t missed;
 } native_frame;
 
 static _Thread_local native_frame *active;
+static _Thread_local volatile unsigned char selector;
 static atomic_flag busy = ATOMIC_FLAG_INIT;
-static struct sigaction previous;
+static struct sigaction previous, previous_sys;
+
+/** @brief x86-64 kernel sigaction layout: use our own sigreturn PC, not a libc address range. */
+typedef struct {
+    void (*handler)(int, siginfo_t *, void *);
+    unsigned long flags;
+    void (*restorer)(void);
+    unsigned long mask;
+} native_action;
+
+extern void native_restorer(void);
+extern const unsigned char native_restored[];
+__asm__(".pushsection .text\n"
+        "native_restorer: mov $15,%eax; syscall\n"
+        "native_restored: ud2\n"
+        ".popsection");
 static _Alignas(64) uint8_t alternate[65536];
 
 /** @brief Require the Linux signal ABI and OS-managed x87/SSE state before entering code. */
@@ -74,8 +95,10 @@ static void redirect(int sig, siginfo_t *info, void *context)
     native_frame *f = active;
     ucontext_t *uc = context;
     greg_t *g = uc->uc_mcontext.gregs;
-    if (f && info->si_code == ILL_ILLOPN) {
+    if (f && ((sig == SIGILL && info->si_code == ILL_ILLOPN) || (sig == SIGSYS && f->running))) {
         if (f->running) {
+            selector = 0;
+            f->missed = sig == SIGSYS;
             capture(f->ctx, g);
             for (int i = 0; i <= REG_EFL; ++i)
                 g[i] = f->host[i];
@@ -94,17 +117,19 @@ static void redirect(int sig, siginfo_t *info, void *context)
             g[REG_EFL] = (greg_t)rl_x64_rflags(f->ctx);
             uc->uc_sigmask = f->guest_mask;
             f->running = 1;
+            selector = 1;
             return;
         }
     }
-    if (previous.sa_handler == SIG_DFL) {
-        sigaction(sig, &previous, NULL);
+    const struct sigaction *prior = sig == SIGSYS ? &previous_sys : &previous;
+    if (prior->sa_handler == SIG_DFL) {
+        sigaction(sig, prior, NULL);
         raise(sig);
-    } else if (previous.sa_handler != SIG_IGN) {
-        if (previous.sa_flags & SA_SIGINFO)
-            previous.sa_sigaction(sig, info, context);
+    } else if (prior->sa_handler != SIG_IGN) {
+        if (prior->sa_flags & SA_SIGINFO)
+            prior->sa_sigaction(sig, info, context);
         else
-            previous.sa_handler(sig);
+            prior->sa_handler(sig);
     }
 }
 
@@ -121,20 +146,34 @@ static int service(unsigned mask, rl_ctx *c, uint8_t *mem, uint64_t arg, int (*d
 /** @brief Borrow signal facilities only for the native interval, never for a service call. */
 static int enter(native_frame *f)
 {
-    if (sigprocmask(SIG_SETMASK, NULL, &f->host_mask) || sigismember(&f->host_mask, SIGILL))
+    if (sigprocmask(SIG_SETMASK, NULL, &f->host_mask) || sigismember(&f->host_mask, SIGILL) ||
+        sigismember(&f->host_mask, SIGSYS))
         return -1;
-    struct sigaction action = {.sa_sigaction = redirect, .sa_flags = SA_SIGINFO | SA_ONSTACK};
-    sigfillset(&action.sa_mask);
+    const unsigned long restorer = 0x04000000;
+    native_action action = {redirect, SA_SIGINFO | SA_ONSTACK | restorer, native_restorer, ~0UL};
+    if (sigaction(SIGILL, NULL, &previous) || sigaction(SIGSYS, NULL, &previous_sys))
+        return -1;
     stack_t old, stack = {.ss_sp = alternate, .ss_size = sizeof(alternate)};
     if (sigaltstack(&stack, &old))
         return -1;
-    int result = sigaction(SIGILL, &action, &previous);
-    if (!result) {
+    int result = -1;
+    if (syscall(SYS_rt_sigaction, SIGILL, &action, NULL, 8UL))
+        goto stack_out;
+    if (syscall(SYS_rt_sigaction, SIGSYS, &action, NULL, 8UL))
+        goto ill_out;
+    if (!prctl(PR_SET_SYSCALL_USER_DISPATCH, 1UL, (uintptr_t)native_restored, 1UL, &selector)) {
         active = f;
         __asm__ volatile("leaq 1f(%%rip), %%rax; movq %%rax, %0; 1: ud2" : "=m"(f->gate) : : "rax", "memory");
         active = NULL;
-        result = sigaction(SIGILL, &previous, NULL);
+        if (!prctl(PR_SET_SYSCALL_USER_DISPATCH, 0UL, 0UL, 0UL, 0UL) && !f->missed)
+            result = 0;
     }
+    if (sigaction(SIGSYS, &previous_sys, NULL))
+        result = -1;
+ill_out:
+    if (sigaction(SIGILL, &previous, NULL))
+        result = -1;
+stack_out:
     return sigaltstack(&old, NULL) ? -1 : result;
 }
 
@@ -185,6 +224,7 @@ int rl_x64_native_run(rl_ctx *c, uint8_t *mem, const rl_x64_native_site *sites, 
         return -1;
     sigfillset(&frame.guest_mask);
     sigdelset(&frame.guest_mask, SIGILL);
+    sigdelset(&frame.guest_mask, SIGSYS);
     sigdelset(&frame.guest_mask, SIGSEGV);
     sigdelset(&frame.guest_mask, SIGBUS);
     sigdelset(&frame.guest_mask, SIGFPE);

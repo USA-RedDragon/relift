@@ -12,8 +12,10 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-extern const uint8_t start[], first[], resume[], last[], end[];
+extern const uint8_t start[], first[], resume[], last[], end[], missed[], after_miss[];
 __asm__(".pushsection .text\n"
+        "missed: syscall\n"
+        "after_miss: ud2\n"
         "start: movq %rax, (%rsp)\n"
         "first: ud2; .fill 4,1,0x90\n"
         "resume: adcq $0, %r14; cld\n"
@@ -89,6 +91,12 @@ int main(void)
     assert(rl_x64_native_run(&c, NULL, sites, 2, dispatch) == -1);
     assert(!calls && stack[16] == 0xa5a5a5a5a5a5a5a5);
     assert(!sigprocmask(SIG_SETMASK, &original, NULL));
+    sigemptyset(&blocked);
+    sigaddset(&blocked, SIGSYS);
+    assert(!sigprocmask(SIG_BLOCK, &blocked, &original));
+    assert(rl_x64_native_run(&c, NULL, sites, 2, dispatch) == -1);
+    assert(!sigprocmask(SIG_SETMASK, &original, NULL));
+    assert(!calls && stack[16] == 0xa5a5a5a5a5a5a5a5);
     const rl_x64_native_site unpatched = {(uintptr_t)start, (uintptr_t)first, 0};
     assert(rl_x64_native_run(&c, NULL, &unpatched, 1, dispatch) == -1);
     assert(!calls && stack[16] == 0xa5a5a5a5a5a5a5a5);
@@ -101,6 +109,19 @@ int main(void)
     struct sigaction host = {.sa_handler = prior}, saved, restored;
     stack_t ss = {.ss_sp = host_stack, .ss_size = sizeof(host_stack)}, old;
     assert(!sigaction(SIGILL, &host, &saved) && !sigaltstack(&ss, &old));
+    int pipefd[2];
+    assert(!pipe(pipefd));
+    rl_ctx attempt = c;
+    attempt.pc = (uintptr_t)missed;
+    attempt.r[0] = SYS_write;
+    attempt.r[7] = pipefd[1];
+    attempt.r[6] = (uintptr_t)"!";
+    attempt.r[2] = 1;
+    assert(rl_x64_native_run(&attempt, NULL, sites, 2, dispatch) == -1);
+    assert(!close(pipefd[1]));
+    char received;
+    assert(read(pipefd[0], &received, 1) == 0 && !close(pipefd[0]));
+    assert(!calls && attempt.pc == (uintptr_t)after_miss);
     rl_ctx unexpected = c;
     unexpected.pc = (uintptr_t)first;
     unexpected.r[4] = 1;
