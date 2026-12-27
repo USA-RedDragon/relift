@@ -275,7 +275,7 @@ uint64_t md_main_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
 static uint8_t tas(void *opaque, uint32_t addr)
 {
     md_machine *m = opaque;
-    uint8_t value = md_bus_tas(&m->bus, main_now(m), addr, false);
+    uint8_t value = md_bus_tas(&m->bus, main_now(m), addr, m->state->cfg.model3_va2);
     md_machine_charge(m);
     return value;
 }

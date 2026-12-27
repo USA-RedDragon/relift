@@ -59,7 +59,7 @@ int md_main(md_machine_config *cfg, const char *title, const char *id, bool batt
 {
     (void)title;
     (void)id;
-    if (!rl_channel_open() || !md_accessories_declare())
+    if (!rl_channel_open() || !md_console_declare())
         return 1;
     rl_settings_set_app("relift");
     for (int i = 1; i + 1 < argc; i++)

@@ -494,7 +494,7 @@ S1C88_TEST_SRCS := $(wildcard cpus/s1c88/tests/*.c)
 SH_TEST_SRCS := $(wildcard cpus/sh/tests/*.c)
 SATURN_TEST_SRCS := $(wildcard guests/saturn/tests/*.c)
 MOS6502_TEST_SRCS := $(wildcard cpus/mos6502/tests/*.c)
-GENESIS_TEST_SRCS := $(wildcard guests/genesis/tests/*.c)
+GENESIS_TEST_SRCS := $(wildcard guests/genesis/tests/*.c) guests/genesis/run/console.c
 GENESIS_TOOL_SRCS := $(wildcard guests/genesis/tests/tool/*.c)
 DC_TEST_SRCS := $(wildcard guests/dreamcast/tests/*.c)
 A2600_TEST_SRCS := $(wildcard guests/a2600/tests/*.c)
@@ -1446,7 +1446,7 @@ $(SATURN_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(SATURN_HDRS) $(RUNNER_HDRS)
 $(MOS6502_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(MOS6502_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(MOS6502_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
-$(GENESIS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS) $(RUNNER_HDRS)
+$(GENESIS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS) $(RUNNER_HDRS) guests/genesis/run/genesismain.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(GENESIS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(DC_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(DC_HDRS) $(RUNNER_HDRS)

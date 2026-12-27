@@ -148,7 +148,7 @@ int md_main(md_machine_config *cfg, const char *title, const char *id, bool batt
     h.title = title;
     cfg->frame = frame;
     cfg->user = &h;
-    if (!md_declare_pads() || !md_accessories_declare())
+    if (!md_declare_pads() || !md_console_declare())
         return 1;
     rl_settings_set_game(id);
     rl_settings_args(argc, argv);
