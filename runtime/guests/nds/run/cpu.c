@@ -753,6 +753,45 @@ static int console_mode(const rl_nds_program *p)
     return ds ? 0 : 1;
 }
 
+/**
+ * @brief GBATEK, Changed ARM9/ARM7 areas: check the four staging capacities and final destinations before loading.
+ * The runner starts at handover, so it copies directly from the image to the post-relocation addresses. An empty
+ * optional image needs no copy; homebrew may omit its descriptor entirely.
+ * coverage: nds/dsi memory.area.dedicated memory.area.general cartridge.twl.relocate
+ */
+static bool dsi_load_areas(const rl_nds_program *p)
+{
+    static const struct {
+        uint32_t header, start, end;
+    } area[] = {
+        {0x20, 0x02004000, 0x02280000},
+        {0x30, 0x02380000, 0x023C0000},
+        {0x1C0, 0x02400000, 0x02680000},
+        {0x1D0, 0x02E80000, 0x02F88000},
+    };
+    for (unsigned i = 0; i < 4; i++) {
+        uint32_t h = area[i].header, addr = hdr32(p, h + 8), size = hdr32(p, h + 12);
+        if (i >= 2 && !size && !addr && !hdr32(p, h))
+            continue;
+        if (size > area[i].end - area[i].start || (uint64_t)hdr32(p, h) + size > p->rom_len)
+            return false;
+        uint64_t end = (uint64_t)addr + size;
+        bool main = addr >= (i ? 0x02004000u : 0x02000000u) && addr < 0x02FFC000u && end <= 0x02FFC000u;
+        bool wram = addr >= 0x03000000u && addr < 0x0380F000u && end <= 0x0380F000u;
+        if ((!main && !wram) || (addr < 0x023FF000u && end > 0x023FEE00u))
+            return false;
+        for (unsigned j = 0; j < 4; j++)
+            if (i != j && addr < area[j].end && end > area[j].start)
+                return false;
+        if (i < 2) {
+            uint32_t entry = hdr32(p, h + 4) & ~1u;
+            if (entry < addr || entry >= end)
+                return false;
+        }
+    }
+    return true;
+}
+
 /** @brief SCFG_EXT7 of a DSi cartridge as the launcher leaves it (GBATEK 13FBFB06h) with bits 0, 1, 2, 10, 18 and 31 from header word 0x1B8. */
 static uint32_t dsi_ext7(const rl_nds_program *p)
 {
@@ -828,6 +867,10 @@ static int boot_memory(rl_nds_run *r)
     if (dsi < 0)
         return -1;
     if (dsi) {
+        if (!dsi_load_areas(p)) {
+            rl_log(RL_LOG_ERROR, "nds", "invalid DSi cartridge load area or entry point");
+            return -1;
+        }
         rl_nds_set_dsi(m, true);
         dsi_settings(m, p);
     }

@@ -1248,6 +1248,56 @@ TEST(nds_run_boots_a_dsi_enhanced_cartridge_in_ds_mode_when_asked)
     rl_nds_run_free(&r);
 }
 
+TEST(nds_run_checks_dsi_boot_areas_before_copying_any_binary)
+{
+    static rl_nds_run r;
+    CHECK_EQ(init_dsi(&r, 2, 7, "auto"), 0);
+    rl_nds_run_free(&r);
+    static const uint32_t invalid[][2] = {
+        {0x1C8, 0x02380000u}, {0x1D8, 0x02000000u}, {0x1C8, 0x023FEDFCu}, {0x1D8, 0x02FFBFFCu},
+        {0x1C8, 0x0380EFFCu}, {0x1D8, 0xFFFFFFFCu}, {0x24, ENTRY9 + CODE_LEN}, {0x34, ENTRY7 - 4},
+    };
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
+        make_dsi_rom(2, 7);
+        put32(g_dsi_rom + invalid[i][0], invalid[i][1]);
+        CHECK_EQ(rl_nds_run_init(&r, &g_prog), -1);
+    }
+}
+
+TEST(nds_run_enforces_the_arm7_staging_capacity_even_when_relocated)
+{
+    static rl_nds_run r;
+    static uint8_t image[0x42000];
+    CHECK_EQ(init_dsi(&r, 2, 7, "auto"), 0);
+    rl_nds_run_free(&r);
+    memcpy(image, g_dsi_rom, sizeof g_dsi_rom);
+    g_prog.rom = image;
+    g_prog.rom_len = sizeof image;
+    put32(image + 0x34, 0x02700000u);
+    put32(image + 0x38, 0x02700000u);
+    put32(image + 0x3C, 0x40001u);
+    CHECK_EQ(rl_nds_run_init(&r, &g_prog), -1);
+    put32(image + 0x3C, 0x40000u);
+    image[0x402FF] = 0x5A;
+    CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
+    CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, 0x0273FFFFu, 1), 0x5A);
+    rl_nds_run_free(&r);
+}
+
+TEST(nds_run_relocates_dsi_binaries_to_general_main_and_work_ram)
+{
+    static rl_nds_run r;
+    CHECK_EQ(init_dsi(&r, 2, 7, "auto"), 0);
+    rl_nds_run_free(&r);
+    put32(g_dsi_rom + 0x1C8, 0x02700000u);
+    put32(g_dsi_rom + 0x1D8, 0x03801000u);
+    CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
+    CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM9, 0x02700000u, 4), 0xA3A2A1A0u);
+    CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, 0x03801000u, 4), 0xB3B2B1B0u);
+    CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, ENTRY7, 4), 0x73727170u);
+    rl_nds_run_free(&r);
+}
+
 TEST(nds_run_takes_scfg_ext7_bits_from_the_header)
 {
     static rl_nds_run r;
