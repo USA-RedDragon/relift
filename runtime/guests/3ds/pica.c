@@ -1145,7 +1145,15 @@ static void on_draw(void *user, const rlpc_draw *dr)
     draw_record(dr, t, p, tx, g->arena.buffer, vo, dr->vertex_count, &at);
 }
 
-static void on_flush(void *user) { (void)user; }
+/** @brief Publish render targets before the command processor reads later texture or framebuffer data. */
+static void on_flush(void *user)
+{
+    (void)user;
+    if (!submit()) {
+        rl_log(RL_LOG_ERROR, "3ds-gpu", "framebuffer flush failed");
+        g->stats.stops++;
+    }
+}
 
 static void on_stop(void *user, const char *why)
 {

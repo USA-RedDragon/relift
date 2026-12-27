@@ -89,6 +89,8 @@ enum Kind {
     /// Two additive draws of [`Kind::src`] into a colour target of the
     /// given raw format, over [`Kind::background`].
     Blend(u32),
+    /// Two additive RGB565 draws sharing colour memory but not depth, with a flush between them.
+    FlushBlend,
     /// One unblended draw of [`Kind::src`] into a target of the format.
     Narrow(u32),
     /// A red draw at a depth, then a green one a 24-bit step nearer with
@@ -103,6 +105,7 @@ impl Kind {
     fn color_format(self) -> u32 {
         match self {
             Kind::Blend(f) | Kind::Narrow(f) => f,
+            Kind::FlushBlend => RGB565,
             _ => 0,
         }
     }
@@ -126,7 +129,7 @@ impl Kind {
 
     fn draws(self) -> usize {
         match self {
-            Kind::Blend(_) | Kind::Depth16 => 2,
+            Kind::Blend(_) | Kind::FlushBlend | Kind::Depth16 => 2,
             _ => 1,
         }
     }
@@ -135,7 +138,7 @@ impl Kind {
     fn src(self) -> [u8; 4] {
         match self {
             Kind::Blend(RGBA4) => [24, 40, 56, 24],
-            Kind::Blend(_) => [28, 22, 36, 255],
+            Kind::Blend(_) | Kind::FlushBlend => [28, 22, 36, 255],
             Kind::Narrow(_) => [15, 30, 47, 255],
             _ => [255, 0, 0, 255],
         }
@@ -316,7 +319,7 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
     let depth_access = if kind == Kind::Depth16 { 3 } else { 0 };
     l.put(0x112, &[0xF, 0xF, depth_access, depth_access], true);
     l.one(0x107, if kind == Kind::Depth16 { 0x1F11 } else { 0xF00 });
-    if let Kind::Blend(_) = kind {
+    if let Kind::Blend(_) | Kind::FlushBlend = kind {
         l.one(0x100, 0x00E4_0100);
         l.one(0x101, 1 << 16 | 1 << 20 | 1 << 24 | 1 << 28);
     } else {
@@ -334,13 +337,17 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
     l.one(0x065, 0);
     l.put(0x0C0, &[0, 0, 0, 0, 0], true);
     match kind {
-        Kind::Plain | Kind::Blend(_) | Kind::Narrow(_) | Kind::Depth16 => {}
+        Kind::Plain | Kind::Blend(_) | Kind::FlushBlend | Kind::Narrow(_) | Kind::Depth16 => {}
         Kind::Procedural => proctex(&mut l),
         Kind::Cube => cube(&mut l),
     }
     l.one(0x25E, 0);
     let per_draw = vertices(kind).len() as u32 / 8 / if kind == Kind::Depth16 { 2 } else { 1 };
     for n in 0..kind.draws() as u32 {
+        if kind == Kind::FlushBlend && n == 1 {
+            l.one(0x110, 1);
+            l.one(0x11C, phys(DEPTH + 0x10_0000) >> 3);
+        }
         if kind == Kind::Depth16 && n == 1 {
             l.one(0x107, 0x1F41);
         }
@@ -753,7 +760,7 @@ fn check_target(kind: Kind, top: &[u8]) {
             let want = if e < 0.0 {
                 reference(
                     f,
-                    matches!(kind, Kind::Blend(_)),
+                    matches!(kind, Kind::Blend(_) | Kind::FlushBlend),
                     kind.draws(),
                     kind.src(),
                     stored,
@@ -774,6 +781,14 @@ fn check_target(kind: Kind, top: &[u8]) {
         bad.len(),
         &bad[..bad.len().min(8)]
     );
+}
+
+#[test]
+fn framebuffer_flush_publishes_colour_to_another_target_in_the_same_list() {
+    let Some(top) = draw("flush", SHADER, Kind::FlushBlend) else {
+        return;
+    };
+    check_target(Kind::FlushBlend, &top);
 }
 
 #[test]
