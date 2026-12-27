@@ -112,6 +112,8 @@ static void poke(rl_nds *m, const nds_ndma *d, const nds_ndma_ch *c, uint64_t t)
         nds_cart_poke(m, t);
     else if (d->cpu == RL_NDS_ARM7 && mode == NDS_NDMA_SDMMC)
         nds_sdmmc_poke(m, t);
+    else if (d->cpu == RL_NDS_ARM7 && mode == 9)
+        nds_sdio_poke(m, t);
     else if (d->cpu == RL_NDS_ARM7 && (mode == NDS_NDMA_AES_IN || mode == NDS_NDMA_AES_OUT))
         nds_aes_poke(m, t);
 }

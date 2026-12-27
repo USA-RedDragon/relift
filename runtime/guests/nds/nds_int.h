@@ -586,12 +586,13 @@ uint32_t nds_camera_read(rl_nds *m, uint32_t off, bool peek);
 void nds_camera_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now);
 
 typedef struct nds_sdio {
-    uint32_t host[128], address, remaining;
+    uint32_t host[128], address, remaining, block_size, blocks_left;
     uint8_t cia[512];
-    bool selected, write, increment, function, irq;
+    bool selected, write, increment, function, irq, infinite;
 } nds_sdio;
 
 void nds_sdio_reset(rl_nds *m);
+void nds_sdio_poke(rl_nds *m, uint64_t now);
 uint32_t nds_sdio_read(rl_nds *m, uint32_t off, bool peek, uint64_t now);
 void nds_sdio_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now);
 

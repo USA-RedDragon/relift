@@ -6,7 +6,7 @@
 
 #include <string.h>
 
-enum { CMD = 0, ARG = 1, RESP = 3, STATUS = 7, MASK = 8, CLOCK = 9, DATA_CTL = 0x36, FIFO_CTL = 0x40 };
+enum { CMD = 0, ARG = 1, STOP = 2, RESP = 3, STATUS = 7, MASK = 8, CLOCK = 9, DATA_CTL = 0x36, FIFO_CTL = 0x40 };
 enum { END_CMD = 1, END_DATA = 4, TIMED_OUT = 1u << 22, RX = 1u << 24, TX = 1u << 25 };
 
 static void reset_card(nds_sdio *s)
@@ -21,6 +21,7 @@ static void reset_card(nds_sdio *s)
     s->cia[0x110] = 128;
     s->selected = false;
     s->remaining = 0;
+    s->host[STATUS] &= ~(RX | TX);
 }
 
 void nds_sdio_reset(rl_nds *m)
@@ -81,8 +82,6 @@ static uint8_t card_byte(nds_sdio *s, bool fn, unsigned a, bool wr, uint8_t v)
         else if (a == 6) {
             if (v & 8)
                 reset_card(s);
-            if (v & 7)
-                s->remaining = 0;
         } else if (a == 7 || a == 0x10 || a == 0x11 || a == 0x110 || a == 0x111)
             s->cia[a] = v;
     }
@@ -90,6 +89,19 @@ static uint8_t card_byte(nds_sdio *s, bool fn, unsigned a, bool wr, uint8_t v)
 }
 
 static bool wide(const nds_sdio *s) { return (s->host[DATA_CTL] & s->host[FIFO_CTL] & 2) != 0; }
+
+void nds_sdio_poke(rl_nds *m, uint64_t now)
+{
+    const nds_sdio *s = &m->dd.sdio;
+    if ((m->dsi.ext7 & (1u << 19)) && s->remaining && wide(s))
+        nds_ndma_start(m, RL_NDS_ARM7, 9, now);
+}
+
+static void end_data(nds_sdio *s)
+{
+    s->remaining = 0;
+    s->host[STATUS] = (s->host[STATUS] & ~(RX | TX)) | END_DATA;
+}
 
 /**
  * coverage: nds/dsi wifi.sdio.cmd5 wifi.sdio.cmd52 wifi.sdio.cmd53 wifi.sdio.enable wifi.sdio.irq wifi.sdio.ndma
@@ -127,12 +139,15 @@ static void command(rl_nds *m, uint64_t now)
             break;
         }
         bool increment = (arg & (1u << 26)) != 0;
-        unsigned length = 1;
+        unsigned length = 1, block_size = 0;
+        bool infinite = false;
         if (cmd == 53) {
             length = arg & 511;
             if (arg & (1u << 27)) {
                 unsigned b = 16 + fn * 256;
-                length *= (unsigned)s->cia[b] | (unsigned)s->cia[b + 1] << 8;
+                block_size = (unsigned)s->cia[b] | (unsigned)s->cia[b + 1] << 8;
+                infinite = length == 0;
+                length = block_size * (infinite ? 1 : length);
             } else if (!length)
                 length = 512;
         }
@@ -146,17 +161,21 @@ static void command(rl_nds *m, uint64_t now)
             break;
         }
         if (cmd == 52) {
+            if (wr && !fn && addr == 6 && (arg & 7) == 1 && s->remaining && s->function)
+                end_data(s);
             uint8_t value = card_byte(s, fn != 0, addr, wr, (uint8_t)arg);
             response |= wr && !(arg & (1u << 27)) ? arg & 255 : value;
         } else {
             s->remaining = length;
+            s->infinite = infinite;
+            s->block_size = block_size;
+            s->blocks_left = (s->host[STOP] & 0x100) ? s->host[STOP] >> 16 : 0;
             s->write = wr;
             s->address = addr;
             s->increment = increment;
             s->function = fn != 0;
             s->host[STATUS] |= wr ? TX : RX;
-            if (wide(s))
-                nds_ndma_start(m, RL_NDS_ARM7, 9, now);
+            nds_sdio_poke(m, now);
         }
         break;
     }
@@ -183,16 +202,25 @@ static uint32_t fifo(rl_nds *m, bool wr, uint32_t v, bool peek, uint64_t now)
     for (unsigned i = 0; i < n; i++) {
         out |= (uint32_t)card_byte(s, s->function, addr, wr, (uint8_t)(v >> (8 * i))) << (8 * i);
         addr += s->increment;
+        if (!s->remaining)
+            return out;
     }
     if (!peek) {
         s->address = addr;
-        if (s->remaining <= n) {
-            s->remaining = 0;
-            s->host[STATUS] &= ~(RX | TX);
-            s->host[STATUS] |= END_DATA;
-            interrupt(m, now);
-        } else
-            s->remaining -= n;
+        s->remaining -= n;
+        if (!s->remaining) {
+            if (wide(s) && s->host[0x42] > 1)
+                --s->host[0x42];
+            bool more = s->infinite && (!s->blocks_left || --s->blocks_left);
+            unsigned end = s->function ? 0x800 : 0x20000;
+            if (more && (!s->increment || s->block_size <= end - addr)) {
+                s->remaining = s->block_size;
+                nds_sdio_poke(m, now);
+            } else {
+                end_data(s);
+                interrupt(m, now);
+            }
+        }
     }
     return out;
 }
@@ -231,6 +259,10 @@ void nds_sdio_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t
         nds_sdio_reset(m);
     else if (i <= 2 || i == MASK || i == CLOCK || i == 10 || i == DATA_CTL || (i >= FIFO_CTL && i <= 66))
         s->host[i] = (s->host[i] & ~mask) | (v & mask);
+    if (i == STOP && (mask & v & 1) && s->remaining) {
+        end_data(s);
+        s->host[STOP] &= ~1u;
+    }
     if (i == CMD && (mask & 255))
         command(m, now);
     interrupt(m, now);
