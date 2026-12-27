@@ -1,10 +1,11 @@
 /**
  * @file net.c
  * @brief Host IPv4 sockets, see relift/net.h: BSD sockets on POSIX hosts,
- * Winsock on Windows. Every socket is nonblocking.
+ * Winsock on Windows.
  */
 #include <relift/net.h>
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -44,7 +45,6 @@ static bool set_nonblock(host_sock s)
 }
 #else
 #include <arpa/inet.h>
-#include <errno.h>
 #include <fcntl.h>
 #include <ifaddrs.h>
 #include <net/if.h>
@@ -87,6 +87,57 @@ static struct sockaddr_in to_sa(uint32_t ip, uint16_t port)
     sa.sin_port = htons(port);
     sa.sin_addr.s_addr = htonl(ip);
     return sa;
+}
+
+rl_net_sock *rl_net_udp_open(int *error)
+{
+    if (!net_start()) {
+        *error = EIO;
+        return NULL;
+    }
+#ifdef _WIN32
+    host_sock fd = WSASocketW(AF_INET, SOCK_DGRAM, IPPROTO_UDP, NULL, 0, WSA_FLAG_NO_HANDLE_INHERIT);
+    if (fd == BAD_SOCK) {
+        switch (WSAGetLastError()) {
+        case WSAEACCES: *error = EACCES; break;
+        case WSAEMFILE: *error = EMFILE; break;
+        case WSAENOBUFS: *error = ENOBUFS; break;
+        default: *error = EIO; break;
+        }
+        return NULL;
+    }
+#else
+#ifdef SOCK_CLOEXEC
+    host_sock fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, IPPROTO_UDP);
+#else
+    host_sock fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+#endif
+    if (fd == BAD_SOCK) {
+        *error = errno;
+        return NULL;
+    }
+#ifndef SOCK_CLOEXEC
+    if (fcntl(fd, F_SETFD, FD_CLOEXEC) < 0) {
+        *error = errno;
+        close_sock(fd);
+        return NULL;
+    }
+#endif
+#endif
+    rl_net_sock *s = malloc(sizeof *s);
+    if (!s) {
+        *error = ENOMEM;
+        close_sock(fd);
+        return NULL;
+    }
+    *s = (rl_net_sock){ .fd = fd };
+    return s;
+}
+
+bool rl_net_bind(rl_net_sock *s, uint32_t ip, uint16_t port)
+{
+    struct sockaddr_in sa = to_sa(ip, port);
+    return bind(s->fd, (struct sockaddr *)&sa, sizeof sa) == 0;
 }
 
 static rl_net_sock *wrap(host_sock fd)

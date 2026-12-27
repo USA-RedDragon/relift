@@ -38,7 +38,7 @@ enum { FB_POLLIN = 1, FB_POLLPRI = 2, FB_POLLOUT = 4, FB_POLLRDNORM = 0x40, FB_P
 
 typedef struct fd_slot {
     int host;
-    bool used, sce_writable, owned, inherited, cloexec;
+    bool used, sce_writable, owned, inherited, cloexec, socket;
     void *data;
     void (*drop)(void *data);
 } fd_slot;
@@ -158,7 +158,7 @@ static int fd_dup(int fd, bool sce_write)
     }
     pthread_mutex_lock(&g_lock);
     int h = -1;
-    if (g_fds[fd].used && (!sce_write || g_fds[fd].sce_writable))
+    if (g_fds[fd].used && !g_fds[fd].socket && (!sce_write || g_fds[fd].sce_writable))
         h = duplicate_host(g_fds[fd].host);
     else
         errno = EBADF;
@@ -187,19 +187,31 @@ int rl_orbis_fd_sync(int fd)
     return -error;
 }
 
-int rl_orbis_fd_install_flags(int h, bool sce_writable, bool cloexec, void *data, void (*drop)(void *))
+static int install_slot(fd_slot slot)
 {
     pthread_mutex_lock(&g_lock);
     int fd = -1;
     for (int i = 0; i < MAX_FDS; i++)
         if (!g_fds[i].used) {
-            g_fds[i] = (fd_slot){ .host = h, .used = true, .sce_writable = sce_writable, .owned = true,
-                                  .cloexec = cloexec, .data = data, .drop = drop };
+            g_fds[i] = slot;
             fd = i;
             break;
         }
     pthread_mutex_unlock(&g_lock);
     return fd;
+}
+
+int rl_orbis_fd_install_flags(int h, bool sce_writable, bool cloexec, void *data, void (*drop)(void *))
+{
+    return install_slot((fd_slot){ .host = h, .used = true, .sce_writable = sce_writable, .owned = true,
+                                   .cloexec = cloexec, .data = data, .drop = drop });
+}
+
+static void drop_socket(void *socket) { rl_net_close(socket); }
+
+int rl_orbis_fd_install_socket(rl_net_sock *socket)
+{
+    return install_slot((fd_slot){ .host = -1, .used = true, .socket = true, .data = socket, .drop = drop_socket });
 }
 
 int rl_orbis_fd_install(int h, bool sce_writable, void *data, void (*drop)(void *))
@@ -213,7 +225,18 @@ int64_t rl_orbis_fd_visit(int fd, int64_t (*visit)(int, void *, void *), void *a
         return -RL_ORBIS_EBADF;
     pthread_mutex_lock(&g_lock);
     fd_slot s = g_fds[fd];
-    int64_t result = s.used ? visit(s.host, s.data, arg) : -RL_ORBIS_EBADF;
+    int64_t result = s.used && !s.socket ? visit(s.host, s.data, arg) : -RL_ORBIS_EBADF;
+    pthread_mutex_unlock(&g_lock);
+    return result;
+}
+
+int64_t rl_orbis_fd_visit_socket(int fd, int64_t (*visit)(rl_net_sock *, void *), void *arg)
+{
+    if (fd < 0 || fd >= MAX_FDS)
+        return -RL_ORBIS_EBADF;
+    pthread_mutex_lock(&g_lock);
+    fd_slot s = g_fds[fd];
+    int64_t result = !s.used ? -RL_ORBIS_EBADF : !s.socket ? -RL_ORBIS_ENOTSOCK : visit(s.data, arg);
     pthread_mutex_unlock(&g_lock);
     return result;
 }
@@ -311,13 +334,13 @@ static int64_t duplicate_guest(int source, int target, bool fixed, bool cloexec)
             g_fds[target].cloexec |= cloexec;
             result = target;
         } else {
-            int host = duplicate_host(original.host);
-            if (host < 0) {
+            int host = original.socket ? -1 : duplicate_host(original.host);
+            if (host < 0 && !original.socket) {
                 result = -rl_orbis_errno_from_host(errno);
             } else {
                 replaced = take_slot(target);
                 original.host = host;
-                original.owned = true;
+                original.owned = !original.socket;
                 original.cloexec = cloexec;
                 g_fds[target] = original;
                 result = target;
@@ -337,6 +360,8 @@ int64_t rl_orbis_sys_dup(rl_orbis_call *k, bool fixed)
 
 static int fd_status(fd_slot *s, int cmd, int flags)
 {
+    if (s->socket)
+        return -RL_ORBIS_ENOTSUP;
 #ifdef _WIN32
     (void)s;
     (void)cmd;

@@ -927,6 +927,12 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     case 89: result = rl_orbis_fd_limit(); break;
     case 93: result = rl_orbis_sys_select(&k, false); break;
     case 95: result = rl_orbis_fd_sync((int32_t)k.a[0]); break;
+    case 97: {
+        const char *stop = rl_orbis_sys_socket(&k, &result);
+        if (stop)
+            return rl_guest_fatal(c, "orbis-syscall", "%s", stop);
+        break;
+    }
     case 232: result = rl_orbis_sys_clock(&k, false); break;
     case 234: result = rl_orbis_sys_clock(&k, true); break;
     case 240: result = rl_orbis_sys_nanosleep(&k); break;

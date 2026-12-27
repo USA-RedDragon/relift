@@ -1,7 +1,7 @@
 /**
  * @file net.h
- * @brief Host network sockets for the guest layers: IPv4 UDP and TCP, always
- * nonblocking, with a poll and the host's interface list. POSIX (Linux,
+ * @brief Host network sockets for the guest layers: IPv4 UDP and TCP,
+ * with a poll and the host's interface list. POSIX (Linux,
  * macOS, Android, iOS) and Winsock. Addresses are u32 values that read
  * a.b.c.d from the top byte down, ports are host order.
  */
@@ -49,6 +49,10 @@ RL_RUNTIME_API int rl_net_ifaces(rl_net_iface *out, int max);
  */
 RL_RUNTIME_API bool rl_net_pick_iface(const char *want, rl_net_iface *out);
 
+/** Opens a blocking, unbound IPv4 UDP socket. On failure, writes a host errno value. */
+RL_RUNTIME_API rl_net_sock *rl_net_udp_open(int *error);
+/** Binds a socket to ip:port (port 0 picks one). */
+RL_RUNTIME_API bool rl_net_bind(rl_net_sock *s, uint32_t ip, uint16_t port);
 /** @brief A UDP socket bound to ip:port (port 0 picks one), with SO_REUSEADDR and broadcast sending allowed. */
 RL_RUNTIME_API rl_net_sock *rl_net_udp(uint32_t ip, uint16_t port);
 RL_RUNTIME_API rl_net_sock *rl_net_udp_iface(uint32_t ip, uint16_t port, const rl_net_iface *iface);

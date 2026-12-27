@@ -1,7 +1,28 @@
 #include "orbis_int.h"
 #include "hle_handlers.h"
 
+#include <errno.h>
+
 enum { NET_AF_INET = 2, NET_AF_INET6 = 28, NET_EBADF = 9, NET_EINVAL = 22, NET_EAFNOSUPPORT = 47 };
+
+const char *rl_orbis_sys_socket(const rl_orbis_call *k, int64_t *result)
+{
+    enum { BSD_SOCK_DGRAM = 2, BSD_IPPROTO_UDP = 17 };
+    int32_t domain = (int32_t)k->a[0], type = (int32_t)k->a[1], protocol = (int32_t)k->a[2];
+    if (domain != NET_AF_INET || type != BSD_SOCK_DGRAM || (protocol && protocol != BSD_IPPROTO_UDP))
+        return "socket: only plain AF_INET/SOCK_DGRAM with protocol 0 or UDP is modeled";
+    int error;
+    rl_net_sock *socket = rl_net_udp_open(&error);
+    if (!socket) {
+        *result = -(error == ENOBUFS ? RL_ORBIS_ENOBUFS : rl_orbis_errno_from_host(error));
+        return NULL;
+    }
+    int fd = rl_orbis_fd_install_socket(socket);
+    if (fd < 0)
+        rl_net_close(socket);
+    *result = fd < 0 ? -RL_ORBIS_EMFILE : fd;
+    return NULL;
+}
 
 static uint64_t net_errno_addr(const char *name)
 {

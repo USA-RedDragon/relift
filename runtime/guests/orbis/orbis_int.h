@@ -9,6 +9,8 @@
 
 #include "orbis.h"
 
+#include <relift/net.h>
+
 #include <pthread.h>
 #include <string.h>
 
@@ -32,6 +34,9 @@ void rl_orbis_sce_fs_mount(const char *app0);
 /** Installs a host descriptor and optional owned state, or returns -1. */
 int rl_orbis_fd_install(int host, bool sce_writable, void *data, void (*drop)(void *));
 int rl_orbis_fd_install_flags(int host, bool sce_writable, bool cloexec, void *data, void (*drop)(void *));
+int rl_orbis_fd_install_socket(rl_net_sock *socket);
+int64_t rl_orbis_fd_visit_socket(int fd, int64_t (*visit)(rl_net_sock *, void *), void *arg);
+const char *rl_orbis_sys_socket(const rl_orbis_call *k, int64_t *result);
 int64_t rl_orbis_sys_dup(rl_orbis_call *k, bool fixed);
 int64_t rl_orbis_sys_fcntl(rl_orbis_call *k);
 /** Visits a descriptor under its table lock. The callback must not reenter the table. */
