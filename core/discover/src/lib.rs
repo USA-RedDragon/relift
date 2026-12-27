@@ -12,6 +12,7 @@ pub mod arch;
 pub mod engine;
 pub mod eval;
 mod evidence;
+pub mod loaded;
 mod sym;
 pub mod upload;
 pub mod val;
