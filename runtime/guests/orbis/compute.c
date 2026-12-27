@@ -5,6 +5,7 @@
  * and gfx9_plus_merged_mask.h (MIT). These are not GNM register definitions.
  */
 #include "compute.h"
+#include "compute_recipe.h"
 #include "vkdev.h"
 #include "vkg_types.h"
 #include <stdio.h>
@@ -390,19 +391,33 @@ const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, co
             return "invalid per-group dword window";
         k->bytes = 4u * d->x;
     }
-    if (!k->pointer_pair)
-        return k->raw_buffer ? "V# missing" : NULL;
-    uint32_t s = k->pointer_pair - 1;
-    if (s >= 16 || s + 1 >= user_sgprs(k->rsrc2))
-        return "invalid USER_SGPR pair";
-    uint32_t reg = USER_DATA + s;
-    uint32_t hi = rl_orbis_pm4_reg(p, reg + 1);
-    uint64_t addr = rl_orbis_pm4_reg(p, reg) | ((uint64_t)hi << 32);
+    uint32_t binding[4];
+    if (k->recipe || k->recipe_count) {
+        if (!k->raw_buffer || k->pointer_pair || !k->wave64 || !native_raw(k) ||
+            k->threads[0] != 1 || k->threads[1] != 1 || k->threads[2] != 1 ||
+            !rl_orbis_recipe_eval(k, p, binding))
+            return "invalid V# recipe";
+    } else {
+        if (!k->pointer_pair)
+            return k->raw_buffer ? "V# missing" : NULL;
+        uint32_t s = k->pointer_pair - 1;
+        if (s >= 16 || s + 1 >= user_sgprs(k->rsrc2))
+            return "invalid USER_SGPR pair";
+        uint32_t reg = USER_DATA + s;
+        binding[0] = rl_orbis_pm4_reg(p, reg);
+        binding[1] = rl_orbis_pm4_reg(p, reg + 1);
+        if (k->raw_buffer) {
+            if (s % 4 || s + 3 >= user_sgprs(k->rsrc2))
+                return "V# USER_SGPR quad";
+            binding[2] = rl_orbis_pm4_reg(p, reg + 2);
+            binding[3] = rl_orbis_pm4_reg(p, reg + 3);
+        }
+    }
+    uint32_t hi = binding[1];
+    uint64_t addr = binding[0] | ((uint64_t)hi << 32);
     if (k->raw_buffer) {
-        if (s % 4 || s + 3 >= user_sgprs(k->rsrc2))
-            return "V# USER_SGPR quad";
-        uint32_t count = rl_orbis_pm4_reg(p, reg + 2);
-        uint32_t flags = rl_orbis_pm4_reg(p, reg + 3);
+        uint32_t count = binding[2];
+        uint32_t flags = binding[3];
         if (hi & 0xc0000000u)
             return "V# swizzle";
         if (hi & 0x3fff0000u)

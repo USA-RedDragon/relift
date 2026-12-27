@@ -157,6 +157,41 @@ TEST(orbis_compute_native_selector_refuses_the_opposite_width)
     rl_orbis_pm4_free(p);
 }
 
+TEST(orbis_compute_binds_live_descriptor_recipe_before_readback)
+{
+    const uint32_t commands[] = { SH(0x240, 4), 16, 0, 8, 0x30014fac };
+    memcpy(mem + 64, commands, sizeof commands);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = rd;
+    CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+    rl_orbis_recipe_op ops[] = {
+        { RL_ORBIS_RECIPE_USER, 3, 0 }, { RL_ORBIS_RECIPE_CONST, 56, 0 },
+        { RL_ORBIS_RECIPE_USER, 0, 0 }, { RL_ORBIS_RECIPE_USER, 1, 0 },
+        { RL_ORBIS_RECIPE_USER, 2, 0 }, { RL_ORBIS_RECIPE_BITSET1, 0, 1 },
+    };
+    const rl_orbis_compute compiled = {
+        .raw_buffer = true, .wave64 = true, .rsrc2 = 0x88, .threads = { 1, 1, 1 },
+        .bytes = 8, .recipe = ops, .recipe_count = sizeof ops / sizeof *ops,
+    };
+    const rl_orbis_pm4_dispatch launch = { .initiator = 0x41, .x = 1, .y = 1, .z = 1 };
+    rl_orbis_compute k = compiled;
+    CHECK(rl_orbis_compute_bind(&k, p, &launch) == NULL);
+    CHECK_EQ(k.base, 16);
+    uint32_t new_regs[] = { SH(0x240, 3), 32, 0, 7 };
+    memcpy(mem + 64, new_regs, sizeof new_regs);
+    CHECK(rl_orbis_pm4_run(p, 256, sizeof new_regs / 4));
+    k = compiled;
+    const char *why = rl_orbis_compute_bind(&k, p, &launch);
+    CHECK(why && !strcmp(why, "V# count"));
+    CHECK_EQ(k.base, 0);
+    ops[5].b = 5;
+    why = rl_orbis_compute_bind(&k, p, &launch);
+    CHECK(why && !strcmp(why, "invalid V# recipe"));
+    CHECK_EQ(k.base, 0);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(orbis_compute_one_vulkan)
 {
     static const uint32_t spv[] = {

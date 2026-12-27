@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 mod graphics;
+mod recipe;
 mod width;
 use width::{Widths, header};
 #[cfg(test)]
@@ -74,6 +75,7 @@ struct Kernel {
     first: i32,
     bytes: i32,
     group_stride: u32,
+    recipe: Option<recipe::Recipe>,
 }
 
 type Catalog = BTreeMap<Compute, Kernel>;
@@ -253,7 +255,14 @@ fn add(
         let std::collections::btree_map::Entry::Vacant(slot) = catalog.entry(key) else {
             continue;
         };
-        let (buffer, group_stride) = if multi_lane {
+        let recipe = if wave64 && native && raw && !multi_lane && declared == Some(true) {
+            recipe::build(&program, users)
+        } else {
+            None
+        };
+        let (buffer, group_stride) = if let Some((quad, first, bytes, _)) = &recipe {
+            (Some((*quad, *first, *bytes)), 0)
+        } else if multi_lane {
             let proof = ps5_raw_lane_copy_window(&program, users, threads[0])?;
             (
                 Some((proof.quad, proof.first, proof.bytes)),
@@ -265,6 +274,7 @@ fn add(
         if wave64
             && raw
             && !multi_lane
+            && recipe.is_none()
             && !relift_gpu_amdgpu::lower::ps5_single_lane_raw_copy(&program, users)
         {
             return Err("unsupported wave64 workgroup program".into());
@@ -298,6 +308,7 @@ fn add(
             first,
             bytes,
             group_stride,
+            recipe: recipe.map(|(_, _, _, ops)| ops),
         });
     }
     Ok(())
@@ -490,13 +501,32 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
             }
             c.push_str("};\n");
         }
+        let recipe = if let Some(ops) = &k.recipe {
+            writeln!(c, "static const rl_orbis_recipe_op recipe{i}[] = {{")?;
+            for [op, a, b] in ops {
+                writeln!(
+                    c,
+                    "    {{ {}, {a}u, {b}u }},",
+                    [
+                        "RL_ORBIS_RECIPE_CONST",
+                        "RL_ORBIS_RECIPE_USER",
+                        "RL_ORBIS_RECIPE_BITSET1",
+                        "RL_ORBIS_RECIPE_COPY"
+                    ][*op as usize]
+                )?;
+            }
+            c.push_str("};\n");
+            format!(", .recipe = recipe{i}, .recipe_count = {}", ops.len())
+        } else {
+            String::new()
+        };
         writeln!(
             rows,
-            "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .rsrc2 = {:#x}, .rsrc1_mode = {:#x}, .source = {:#x}ull, .pointer_pair = {}, .raw_buffer = {}, .displacement = {}, .bytes = {}, .group_store = {}, .threads = {{ {}, {}, {} }}, .wave64 = {}, .group_stride = {} }},",
+            "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .rsrc2 = {:#x}, .rsrc1_mode = {:#x}, .source = {:#x}ull, .pointer_pair = {}, .raw_buffer = {}, .displacement = {}, .bytes = {}, .group_store = {}, .threads = {{ {}, {}, {} }}, .wave64 = {}, .group_stride = {}{recipe} }},",
             key.rsrc2,
             key.mode,
             k.source,
-            k.pair + 1,
+            if k.recipe.is_some() { 0 } else { k.pair + 1 },
             k.raw,
             k.first,
             k.bytes,

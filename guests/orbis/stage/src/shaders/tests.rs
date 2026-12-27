@@ -87,6 +87,35 @@ fn native_raw_x_grid_proves_disjoint_group_stride() {
 }
 
 #[test]
+fn native_single_lane_preserves_an_assembled_vsharp_recipe() {
+    let code = bytes(&[
+        0xbe900300, 0xbe910301, 0xbe920302, 0xbe930303, 0xbe931d98, 0xe0300000, 0x80040000,
+        0xbf8c0000, 0xe0700004, 0x80040000, 0xbf810000,
+    ]);
+    let mut catalog = Catalog::new();
+    let got = add(
+        &mut catalog,
+        0x300,
+        &code,
+        0x88,
+        0xc0000,
+        [1, 1, 1],
+        Some(true),
+    );
+    assert!(got.is_ok(), "{got:?}");
+    let mut emitted = String::new();
+    emit(&catalog, &mut emitted).unwrap();
+    assert!(emitted.contains(".recipe = recipe0"));
+    let mut across = code.clone();
+    across.splice(20..20, bytes(&[0xbf840001, 0xbf800000]));
+    let (_, inst) = reachable(&across).unwrap();
+    assert!(recipe::build(&inst, 4).is_some());
+    across[24..28].copy_from_slice(&0xbe930380u32.to_le_bytes());
+    let (_, inst) = reachable(&across).unwrap();
+    assert!(recipe::build(&inst, 4).is_none());
+}
+
+#[test]
 fn native_wave64_raw_copy_uses_multiple_low_lanes() {
     let code = bytes(&[
         0x3402_0082,

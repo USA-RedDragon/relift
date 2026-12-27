@@ -7,6 +7,15 @@
 
 #include "pm4.h"
 
+typedef enum rl_orbis_recipe_kind {
+    RL_ORBIS_RECIPE_CONST, RL_ORBIS_RECIPE_USER, RL_ORBIS_RECIPE_BITSET1, RL_ORBIS_RECIPE_COPY,
+} rl_orbis_recipe_kind;
+
+typedef struct rl_orbis_recipe_op {
+    rl_orbis_recipe_kind kind;
+    uint32_t a, b;
+} rl_orbis_recipe_op;
+
 /** @brief Trusted host data. The SPIR-V must come from gfx10.3
  * Options::compute_one(user_sgprs) for these exact guest words, not from the
  * guest. The caller owns the aligned, exclusively accessible read/write guest
@@ -26,6 +35,8 @@ typedef struct rl_orbis_compute {
     uint32_t pointer_pair, group_stride;
     int32_t displacement;
     bool raw_buffer, group_store, wave64;
+    const rl_orbis_recipe_op *recipe;
+    size_t recipe_count;
 } rl_orbis_compute;
 
 /** @brief Register once at startup before creating the shared Vulkan device. */

@@ -217,6 +217,7 @@ fn native_compute_image(
     short: bool,
     wave64: bool,
     groups: u32,
+    recipe: bool,
 ) -> Vec<u8> {
     let multi_lane = lanes > 1;
     let grid = multi_lane && groups > 1;
@@ -330,9 +331,16 @@ fn native_compute_image(
             };
             (base + 0x1000, count)
         } else {
-            (base + 0x344, 8)
+            (base + 0x344, if short { 7 } else { 8 })
         };
-        pm4.extend([0xc0047602, 0x240, addr, 0, count, 0x31014fac]);
+        pm4.extend([
+            0xc0047602,
+            0x240,
+            addr,
+            0,
+            count,
+            if recipe { 0x30014fac } else { 0x31014fac },
+        ]);
     } else {
         pm4.extend([0xc0027602, 0x240, base + 0x344, 0]);
     }
@@ -365,6 +373,11 @@ fn native_compute_image(
     } else if multi_lane {
         &[
             0x34020082, 0xe0301000, 0x80000401, 0xbf8c0000, 0xe0701100, 0x80000401, 0xbf810000,
+        ]
+    } else if recipe {
+        &[
+            0xbe900300, 0xbe910301, 0xbe920302, 0xbe930303, 0xbe931d98, 0xe0300000, 0x80040000,
+            0xbf8c0000, 0xe0700004, 0x80040000, 0xbf810000,
         ]
     } else if raw {
         &[
@@ -412,6 +425,13 @@ fn native_compute_image(
     ] {
         code.extend(reg.to_le_bytes());
         code.extend(value.to_le_bytes());
+    }
+    if recipe {
+        code[0x428..0x430].copy_from_slice(&0x98u64.to_le_bytes());
+        code[0x440..0x444].copy_from_slice(&0xd4u32.to_le_bytes());
+        code[0x458..0x45a].copy_from_slice(&20u16.to_le_bytes());
+        code.resize(0x4d4, 0);
+        code[0x4d0..0x4d4].copy_from_slice(&0x41u32.to_le_bytes());
     }
     if multi_lane {
         code.resize(0xffc, 0);
@@ -467,6 +487,7 @@ fn gfx10_native_agc_copies_wave32_raw_lanes() {
         true,
         false,
         1,
+        false,
         &[
             ("direct", false, 2, false),
             ("indirect", true, 33, false),
@@ -482,6 +503,7 @@ fn gfx10_native_agc_copies_wave64_raw_lanes() {
         true,
         true,
         1,
+        false,
         &[
             ("direct", false, 3, false),
             ("indirect", true, 32, false),
@@ -497,6 +519,7 @@ fn gfx10_native_agc_copies_raw_x_workgroups() {
         true,
         true,
         3,
+        false,
         &[("direct", false, 3, false), ("short", false, 3, true)],
     );
     check_native_cases(
@@ -504,7 +527,20 @@ fn gfx10_native_agc_copies_raw_x_workgroups() {
         true,
         false,
         3,
+        false,
         &[("indirect", true, 33, false)],
+    );
+}
+
+#[test]
+fn gfx10_native_agc_assembles_raw_descriptor_before_dispatch() {
+    check_native_cases(
+        "orbis-native-recipe",
+        true,
+        true,
+        1,
+        true,
+        &[("direct", false, 1, false), ("short", false, 1, true)],
     );
 }
 
@@ -518,6 +554,7 @@ fn check_native_compute(raw: bool) {
         raw,
         true,
         if raw { 1 } else { 3 },
+        false,
         &[("direct", false, 1, false), ("indirect", true, 1, false)],
     );
 }
@@ -527,6 +564,7 @@ fn check_native_cases(
     raw: bool,
     wave64: bool,
     groups: u32,
+    recipe: bool,
     cases: &[(&str, bool, u32, bool)],
 ) {
     let root = tiny::scratch(scratch);
@@ -537,7 +575,7 @@ fn check_native_cases(
         let input = project.join("fixture.elf");
         relift_cache::write_if_changed(
             &input,
-            &native_compute_image(indirect, raw, lanes, short, wave64, groups),
+            &native_compute_image(indirect, raw, lanes, short, wave64, groups, recipe),
         )
         .unwrap();
         for args in [
