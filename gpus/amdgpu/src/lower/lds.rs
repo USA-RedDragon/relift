@@ -21,8 +21,8 @@ impl Tx {
                     | "DS_ADD_U32"
                     | "DS_ADD_RTN_U32"
             )
-            && (!i.name().starts_with("DS_READ") && !i.name().starts_with("DS_WRITE")
-                || i.name().contains("ADDTID"))
+            && !i.name().starts_with("DS_READ")
+            && !i.name().starts_with("DS_WRITE")
         {
             return unsupported(i, "wave64 compute");
         }
