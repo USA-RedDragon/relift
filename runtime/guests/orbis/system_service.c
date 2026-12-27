@@ -4,16 +4,17 @@
 #include "relift/settings.h"
 
 #include <ctype.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <time.h>
 
-#include <stdatomic.h>
-
 static atomic_bool notice_auto_set_disabled;
+static atomic_bool notice_explicitly_set;
 
 void rl_orbis_system_service_reset(void)
 {
     atomic_store(&notice_auto_set_disabled, false);
+    atomic_store(&notice_explicitly_set, false);
 }
 
 /** @brief PS5 int(void), measured zero: obSCEne (MIT OR Apache-2.0),
@@ -134,12 +135,36 @@ uint64_t h_sceSystemServiceGetHdrToneMapLuminance(rl_orbis_call *k)
     return RL_ORBIS_SYSTEM_SERVICE_INVALID_PARAM;
 }
 
+/** @brief PS5 int(void), measured zero: obSCEne (MIT OR Apache-2.0),
+ * 7dd902890d1d654380aa03cc13347da0d1fad60e, wave2_checks.inc:5018-5022;
+ * report-20261017-gt04.log:1232. Relift has no console splash to hide.
+ */
+uint64_t h_sceSystemServiceHideSplashScreen(rl_orbis_call *k)
+{
+    (void)k;
+    return 0;
+}
+
+/** @brief PS5 32-bit input: obSCEne (MIT OR Apache-2.0),
+ * 7dd902890d1d654380aa03cc13347da0d1fad60e, wave2_checks.inc:4966,5137-5190;
+ * report-20261017-gt04.log:1236-1247. Inputs zero and one return zero and
+ * both read back as one after the setter. The input's meaning is unverified.
+ */
+uint64_t h_sceSystemServiceSetNoticeScreenSkipFlag(rl_orbis_call *k)
+{
+    if ((uint32_t)k->a[0] > 1)
+        rl_orbis_stop_import_args(k->a, "orbis-system-service", "sceSystemServiceSetNoticeScreenSkipFlag",
+                                  "notice flag setter value is not verified");
+    atomic_store(&notice_explicitly_set, true);
+    return 0;
+}
+
 /** @brief One-byte PS5 output: obSCEne de5efc406319ade18df00654025494804405a7fb
  * (MIT OR Apache-2.0), os.c:2234-2259 and report-20261013-172400.log:9554-9558.
  */
 uint64_t h_sceSystemServiceGetNoticeScreenSkipFlag(rl_orbis_call *k)
 {
-    const uint8_t flag = rl_orbis_console_defaults.notice_skip;
+    const uint8_t flag = atomic_load(&notice_explicitly_set) ? 1 : rl_orbis_console_defaults.notice_skip;
     if (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], sizeof flag, RL_VM_W) ||
         !rl_orbis_write(k->a[0], &flag, sizeof flag))
         rl_orbis_stop_import_args(k->a, "orbis-system-service", "sceSystemServiceGetNoticeScreenSkipFlag",

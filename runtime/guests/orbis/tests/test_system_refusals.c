@@ -1,4 +1,4 @@
-#include "orbis.h"
+#include "orbis_int.h"
 #include "relift/settings.h"
 #include "runner.h"
 
@@ -113,13 +113,30 @@ TEST(orbis_system_policy_uses_settings_and_writes_fixed_scalar_widths)
         CHECK_EQ(rl_orbis_ld64(data), UINT64_C(0xa5a5a5a500000000) | cases[i].code);
     }
     CHECK_EQ(rl_settings_set("language", ""), RL_SETTING_OK);
+    const char *local = getenv("LC_ALL");
+    const size_t old_size = local ? strlen(local) + 1 : 0;
+    char *old = old_size ? malloc(old_size) : NULL;
+    if (old_size) {
+        CHECK(old != NULL);
+        memcpy(old, local, old_size);
+    }
 #ifdef _WIN32
-    CHECK_EQ(_putenv_s("LC_ALL", "fr_CA.UTF-8"), 0);
+    const int set_locale = _putenv_s("LC_ALL", "fr_CA.UTF-8");
 #else
-    CHECK_EQ(setenv("LC_ALL", "fr_CA.UTF-8", 1), 0);
+    const int set_locale = setenv("LC_ALL", "fr_CA.UTF-8", 1);
 #endif
-    CHECK_EQ(call_without_stop(h, k), 0);
-    CHECK_EQ(rl_orbis_ld64(data), UINT64_C(0xa5a5a5a500000016));
+    const uint64_t locale_rc = call_without_stop(h, k);
+    const uint64_t locale_result = rl_orbis_ld64(data);
+#ifdef _WIN32
+    const int restore_locale = _putenv_s("LC_ALL", old ? old : "");
+#else
+    const int restore_locale = old ? setenv("LC_ALL", old, 1) : unsetenv("LC_ALL");
+#endif
+    free(old);
+    CHECK_EQ(set_locale, 0);
+    CHECK_EQ(restore_locale, 0);
+    CHECK_EQ(locale_rc, 0);
+    CHECK_EQ(locale_result, UINT64_C(0xa5a5a5a500000016));
     for (unsigned i = 2; i <= 3; i++) {
         k.a[0] = i;
         CHECK_EQ(call_without_stop(h, k), 0);
@@ -150,4 +167,48 @@ TEST(orbis_system_policy_notice_flag_preserves_the_adjacent_bytes)
     check_stop(h, (rl_orbis_call){ 0 });
     CHECK_EQ(call_without_stop(h, (rl_orbis_call){ .a = { data } }), 0);
     CHECK_EQ(rl_orbis_ld64(data), UINT64_C(0xa5a5a5a5a5a5a500));
+}
+
+TEST(orbis_system_startup_hides_splash_without_guest_io)
+{
+    const rl_orbis_hle *h = sys_find("sceSystemServiceHideSplashScreen");
+    CHECK(h != NULL);
+    CHECK_EQ(h->profiles, RL_ORBIS_HLE_PS5);
+    CHECK(!strcmp(h->library, "libSceSystemService"));
+    prepare();
+    CHECK_EQ(call_without_stop(h, (rl_orbis_call){ 0 }), 0);
+    CHECK_EQ(call_without_stop(h, (rl_orbis_call){ .a = { data, UINT64_MAX } }), 0);
+    CHECK_EQ(rl_orbis_ld64(data), guard);
+}
+
+static void check_notice_flag(const rl_orbis_hle *get, uint64_t value)
+{
+    CHECK(rl_orbis_write(data, &guard, sizeof guard));
+    CHECK_EQ(call_without_stop(get, (rl_orbis_call){ .a = { data } }), 0);
+    CHECK_EQ(rl_orbis_ld64(data), UINT64_C(0xa5a5a5a5a5a5a500) | value);
+}
+
+TEST(orbis_system_startup_notice_flag_follows_measured_setter_trials)
+{
+    const rl_orbis_hle *get = sys_find("sceSystemServiceGetNoticeScreenSkipFlag");
+    const rl_orbis_hle *set = sys_find("sceSystemServiceSetNoticeScreenSkipFlag");
+    const rl_orbis_hle *disable = sys_find("sceSystemServiceDisableNoticeScreenSkipFlagAutoSet");
+    CHECK(get && set && disable);
+    CHECK_EQ(set->profiles, RL_ORBIS_HLE_PS5);
+    CHECK(!strcmp(set->library, "libSceSystemService"));
+    prepare();
+    check_notice_flag(get, 0);
+    CHECK_EQ(call_without_stop(disable, (rl_orbis_call){ 0 }), 0);
+    check_notice_flag(get, 0);
+    CHECK(rl_orbis_write(data, &guard, sizeof guard));
+    check_stop(set, (rl_orbis_call){ .a = { 2, data } });
+    check_notice_flag(get, 0);
+    CHECK_EQ(call_without_stop(set, (rl_orbis_call){ .a = { 0, data } }), 0);
+    check_notice_flag(get, 1);
+    rl_orbis_system_service_reset();
+    check_notice_flag(get, 0);
+    CHECK_EQ(call_without_stop(set, (rl_orbis_call){ .a = { UINT64_C(0xbeef00000001), data } }), 0);
+    check_notice_flag(get, 1);
+    rl_orbis_system_service_reset();
+    check_notice_flag(get, 0);
 }
