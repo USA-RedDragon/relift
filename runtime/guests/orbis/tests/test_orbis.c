@@ -7964,6 +7964,79 @@ TEST(orbis_mmap_of_a_file_copies_its_bytes)
     CHECK_EQ(H1("close", fd), 0);
 }
 
+static const char apr_resolve_name[] = "sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes";
+
+#ifndef _WIN32
+static int apr_invalid_array(void *arg)
+{
+    uint64_t p = *(const uint64_t *)arg;
+    H6(apr_resolve_name, p, UINT64_MAX, 1, p + 48, p + 64, p + 88);
+    return 0;
+}
+#endif
+
+TEST(orbis_ps5_apr_resolver_is_confined_and_transactional)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-aprXXXXXX"));
+    char host[PATH_MAX + 32];
+    const char *const names[] = { "a", "bb" };
+    for (size_t i = 0; i < 2; i++) {
+        snprintf(host, sizeof host, "%s/%s", dir.path, names[i]);
+        FILE *f = fopen(host, "wb");
+        CHECK(f != NULL);
+        CHECK_EQ(fwrite(names[i], 1, i + 1, f), i + 1);
+        CHECK_EQ(fclose(f), 0);
+    }
+#ifndef _WIN32
+    snprintf(host, sizeof host, "%s/escape", dir.path);
+    CHECK_EQ(symlink("../outside", host), 0);
+#endif
+    g_c = boot(dir.path);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch(), paths = p + 32, ids = p + 48, sizes = p + 64, last = p + 88;
+    CHECK(rl_orbis_write(p, "/app0/", sizeof "/app0/"));
+    CHECK(rl_orbis_write(p + 96, "a", sizeof "a"));
+    CHECK(rl_orbis_write(p + 128, "bb", sizeof "bb"));
+    const uint64_t entries[] = { p + 96, p + 128 };
+    const uint32_t sentinel = UINT32_MAX;
+    CHECK(rl_orbis_write(paths, entries, sizeof entries));
+    CHECK(rl_orbis_write(last, &sentinel, sizeof sentinel));
+    CHECK_EQ(H6(apr_resolve_name, p, paths, 1, ids, sizes, last), 0);
+    uint32_t first = rl_ld32(rl_orbis_mem(), ids);
+    CHECK(first != 0);
+    CHECK_EQ(rl_orbis_ld64(sizes), 1);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), last), UINT32_MAX);
+    CHECK_EQ(H6(apr_resolve_name, p, paths, 2, ids, sizes, last), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), ids), first);
+    CHECK(rl_ld32(rl_orbis_mem(), ids + 4) != 0 && rl_ld32(rl_orbis_mem(), ids + 4) != first);
+    CHECK_EQ(rl_orbis_ld64(sizes + 8), 2);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), last), UINT32_MAX);
+
+    const char *const failures[] = { "missing", "../outside",
+#ifndef _WIN32
+        "escape",
+#endif
+    };
+    uint8_t guard[32], after[32];
+    memset(guard, 0xa5, sizeof guard);
+    for (size_t i = 0; i < sizeof failures / sizeof failures[0]; i++) {
+        CHECK(rl_orbis_write(p + 128, failures[i], strlen(failures[i]) + 1));
+        CHECK(rl_orbis_write(ids, guard, sizeof guard));
+        CHECK_EQ(H6(apr_resolve_name, p, paths, 2, ids, sizes, last), UINT64_MAX);
+        CHECK_EQ(rl_ld32(rl_orbis_mem(), last), 1);
+        CHECK(rl_orbis_read(ids, after, sizeof after));
+        CHECK(!memcmp(after, guard, sizeof after));
+        if (!i)
+            CHECK_EQ(rl_ld32(rl_orbis_mem(), H0("__error")), RL_ORBIS_ENOENT);
+    }
+#ifndef _WIN32
+    char out[4096];
+    CHECK_EQ(in_child(apr_invalid_array, (void *)&p, out, sizeof out), 70);
+    CHECK(strstr(out, "APR resolver arrays are not accessible") != NULL);
+#endif
+}
+
 TEST(orbis_files_read_only_under_app0_with_freebsd_stat_and_flags)
 {
     T_SCOPED_DIR(dir);
