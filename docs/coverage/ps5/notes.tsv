@@ -48,7 +48,6 @@ formats	partial	ph.sce_comment	Retains raw bytes without interpreting the commen
 formats	partial	dt.needed dt.hash dt.init dt.fini dt.soname dt.init_array dt.fini_array dt.init_arraysz dt.fini_arraysz dt.preinit_array dt.preinit_arraysz	Parsed metadata, without full dynamic-linker semantics or dedicated positive coverage.
 formats	partial	dt.sce_fingerprint dt.sce_original_filename dt.sce_export_lib_attr dt.sce_original_filename_ps5 dt.sce_export_lib_ps5	Parsed metadata without a dedicated positive assertion.
 formats	partial	rela.1 rela.6	Works for supported defined symbols and typed companion data providers; arbitrary providers are not emulated.
-formats	partial	rela.8	The loader applies the image bias and addend; the formats fixture verifies parsing but not the relocated value.
 formats	partial	self.extended	Only the synthetic clear form and authorization ID are exercised; no authenticity check.
 formats	partial	param.json	Reads identifiers, versions and titles only; not a complete metadata schema validator.
 audio	partial	ekNvsT22rsY	Supports a subset of port types, index zero, selected PCM formats and 48 kHz. Unsupported arguments can stop instead of producing a console error.

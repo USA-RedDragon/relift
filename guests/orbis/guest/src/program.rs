@@ -83,6 +83,16 @@ pub struct Program {
     pub pointers: BTreeSet<u64>,
 }
 
+fn relocation_word_fits(elf: &SonyElf, addr: u64) -> bool {
+    elf.segments.iter().any(|s| {
+        matches!(s.kind, PT_LOAD | PT_SCE_RELRO)
+            && addr
+                .checked_sub(s.vaddr)
+                .and_then(|offset| offset.checked_add(8))
+                .is_some_and(|end| end <= s.memsz)
+    })
+}
+
 fn segment_kind(flags: u32) -> SectionKind {
     if flags & 1 != 0 {
         SectionKind::Code
@@ -195,6 +205,13 @@ impl Program {
             return Err(ProgramError::Entry(entry));
         }
         if let Some(d) = &elf.dynamic {
+            for rel in d.rela.iter().chain(&d.jmprel) {
+                if rel.kind == r::RELATIVE
+                    && (rel.sym != 0 || !relocation_word_fits(&elf, rel.offset))
+                {
+                    return Err(ProgramError::Image);
+                }
+            }
             for a in d
                 .init
                 .into_iter()

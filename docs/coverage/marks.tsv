@@ -509,7 +509,7 @@ guests/orbis/formats/src/fself.rs	coverage	ps5/formats	self.clear self.extended
 guests/orbis/formats/src/param.rs	coverage	ps5/formats	param.json
 guests/orbis/formats/tests/orbis.rs	coverage-test	ps5/formats	elf.header type.dynexec type.dynamic ph.dynamic ph.sce_dynlibdata ph.sce_procparam dt.null dt.pltrelsz dt.pltgot dt.strtab dt.symtab dt.rela dt.relasz dt.strsz dt.jmprel dt.sce_module_info dt.sce_needed_module dt.sce_export_lib dt.sce_import_lib dt.sce_import_lib_attr dt.sce_pltgot dt.sce_jmprel dt.sce_pltrelsz dt.sce_rela dt.sce_relasz dt.sce_strtab dt.sce_strsz dt.sce_symtab dt.sce_symtabsz dt.sce_module_info_ps5 dt.sce_needed_module_ps5 dt.sce_import_lib_ps5 elf.symbols param.json
 guests/orbis/stage/src/tests.rs	coverage-test	ps5/formats	elf.sprx ph.gnu_eh_frame rela.1 rela.6
-guests/orbis/guest/tests/lift.rs	coverage-test	ps5/formats	ph.load rela.7
+guests/orbis/guest/tests/lift.rs	coverage-test	ps5/formats	ph.load rela.7 rela.8
 guests/orbis/formats/tests/fself.rs	coverage-test	ps5/formats	ph.sce_version self.clear self.extended
 runtime/guests/orbis/audio_out.c	coverage	ps5/audio	QOQtbeDqsT4 b+uAV89IlxE ekNvsT22rsY s1--uE9mBFw
 runtime/guests/orbis/tests/test_orbis.c	coverage-test	ps5/audio	QOQtbeDqsT4 b+uAV89IlxE ekNvsT22rsY s1--uE9mBFw

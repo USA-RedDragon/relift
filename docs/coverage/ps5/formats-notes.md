@@ -11,6 +11,7 @@ Paths below are relative to `guests/orbis/`. The tests are synthetic. They exerc
 | `ph.sce_dynlibdata` and implemented shared Sony table tags | `formats/src/elf.rs` | `formats/tests/orbis.rs`: `ps4_style_dynlibdata_tables_read` (shared legacy table layout), `module_exports_resolve_to_their_library` |
 | Implemented PS5-specific Sony module and import library tags | `formats/src/elf.rs` | `formats/tests/orbis.rs`: `ps5_module_and_library_tag_numbers_read` |
 | `ph.load`, `rela.7` | `guest/src/program.rs` | `guest/tests/lift.rs`: `entry_exports_and_plt_calls_are_found`, `invalid_load_ranges_are_rejected_before_allocating`, `ps5_tags_or_container_select_zen2_through_emission` |
+| `rela.8` | `guest/src/program.rs` | `guest/tests/lift.rs`: `ps5_relative_relocation_writes_bias_plus_addend_and_checks_the_target`; AMD64 psABI §4.4.1, [Relocation Types](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/object-files.tex) |
 | `self.clear` | `formats/src/fself.rs` | `formats/tests/fself.rs`: `a_ps5_self_with_plain_segments_unwraps_to_the_same_elf` |
 | `ph.sce_version` | `formats/src/elf.rs` with `formats/src/fself.rs` | `formats/tests/fself.rs`: `the_version_segment_is_read_from_the_end_of_the_self` |
 | Partial `rela.1`, `rela.6`, `elf.sprx` | `stage/src/modules.rs` | `stage/src/tests.rs`: `ps5_object_import_uses_typed_provider_size_and_abs64_addend`, `bundled_binding_requires_both_names_and_uses_the_relocated_export` |
