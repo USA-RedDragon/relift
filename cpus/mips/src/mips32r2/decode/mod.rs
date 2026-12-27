@@ -9,6 +9,7 @@ pub fn decode(word: u32) -> Option<Encoding> {
     let pos = (word >> 6) & 31;
     let top = (word >> 11) & 31;
     match enc {
+        Encoding::Clz | Encoding::Clo if (word >> 16) & 31 != top => None,
         Encoding::Sync if word != 0x0000_000f => None,
         Encoding::Ext if pos + top >= 32 => None,
         Encoding::Ins if top < pos => None,

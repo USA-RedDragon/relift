@@ -7,6 +7,10 @@
 /// A MIPS32r2 encoding: a decode clause of sail-cheri-mips or the overlay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
+    /// `CLZ`.
+    Clz,
+    /// `CLO`.
+    Clo,
     /// `EXT`.
     Ext,
     /// `INS`.
@@ -21,8 +25,32 @@ pub enum Encoding {
     Rotr,
     /// `ROTRV`.
     Rotrv,
+    /// `ADD`.
+    Add,
+    /// `ADDI`.
+    Addi,
+    /// `ADDU`.
+    Addu,
     /// `ADDIU`.
     Addiu,
+    /// `SUB`.
+    Sub,
+    /// `SUBU`.
+    Subu,
+    /// `AND`.
+    And,
+    /// `ANDI`.
+    Andi,
+    /// `OR`.
+    Or,
+    /// `ORI`.
+    Ori,
+    /// `NOR`.
+    Nor,
+    /// `XOR`.
+    Xor,
+    /// `XORI`.
+    Xori,
     /// `LUI`.
     Lui,
     /// `SLL`.
@@ -37,6 +65,14 @@ pub enum Encoding {
     Srl,
     /// `SRLV`.
     Srlv,
+    /// `SLT`.
+    Slt,
+    /// `SLTI`.
+    Slti,
+    /// `SLTU`.
+    Sltu,
+    /// `SLTIU`.
+    Sltiu,
     /// `MOVN`.
     Movn,
     /// `MOVZ`.
@@ -49,6 +85,8 @@ pub enum Encoding {
     Mthi,
     /// `MTLO`.
     Mtlo,
+    /// `MUL`.
+    Mul,
     /// `MULT`.
     Mult,
     /// `MULTU`.
@@ -131,16 +169,20 @@ pub enum Encoding {
 
 /// The mnemonic of every encoding, in `Encoding` order.
 pub(crate) const NAMES: &[&str] = &[
-    "EXT", "INS", "WSBH", "SEB", "SEH", "ROTR", "ROTRV", "ADDIU", "LUI", "SLL", "SLLV", "SRA",
-    "SRAV", "SRL", "SRLV", "MOVN", "MOVZ", "MFHI", "MFLO", "MTHI", "MTLO", "MULT", "MULTU", "DIV",
-    "DIVU", "BEQL", "BNE", "BNEL", "BLTZL", "BLTZALL", "BGEZL", "BGEZALL", "BGTZL", "BLEZL",
-    "SYSCALL", "TGE", "TGEU", "TLT", "TLTU", "TEQ", "TNE", "TEQI", "TNEI", "TGEI", "TGEIU", "TLTI",
-    "TLTIU", "LB", "LBU", "LH", "LHU", "LW", "SB", "SH", "SW", "LWL", "LWR", "SWL", "SWR", "SYNC",
+    "CLZ", "CLO", "EXT", "INS", "WSBH", "SEB", "SEH", "ROTR", "ROTRV", "ADD", "ADDI", "ADDU",
+    "ADDIU", "SUB", "SUBU", "AND", "ANDI", "OR", "ORI", "NOR", "XOR", "XORI", "LUI", "SLL", "SLLV",
+    "SRA", "SRAV", "SRL", "SRLV", "SLT", "SLTI", "SLTU", "SLTIU", "MOVN", "MOVZ", "MFHI", "MFLO",
+    "MTHI", "MTLO", "MUL", "MULT", "MULTU", "DIV", "DIVU", "BEQL", "BNE", "BNEL", "BLTZL",
+    "BLTZALL", "BGEZL", "BGEZALL", "BGTZL", "BLEZL", "SYSCALL", "TGE", "TGEU", "TLT", "TLTU",
+    "TEQ", "TNE", "TEQI", "TNEI", "TGEI", "TGEIU", "TLTI", "TLTIU", "LB", "LBU", "LH", "LHU", "LW",
+    "SB", "SH", "SW", "LWL", "LWR", "SWL", "SWR", "SYNC",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
 /// model's decode order.
 pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
+    (Encoding::Clz, 0xfc0007ff, 0x70000020, "base"),
+    (Encoding::Clo, 0xfc0007ff, 0x70000021, "base"),
     (Encoding::Ext, 0xfc00003f, 0x7c000000, "base"),
     (Encoding::Ins, 0xfc00003f, 0x7c000004, "base"),
     (Encoding::Wsbh, 0xffe007ff, 0x7c0000a0, "base"),
@@ -148,7 +190,19 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
     (Encoding::Seh, 0xffe007ff, 0x7c000620, "base"),
     (Encoding::Rotr, 0xffe0003f, 0x00200002, "base"),
     (Encoding::Rotrv, 0xfc0007ff, 0x00000046, "base"),
+    (Encoding::Add, 0xfc0007ff, 0x00000020, "base"),
+    (Encoding::Addi, 0xfc000000, 0x20000000, "base"),
+    (Encoding::Addu, 0xfc0007ff, 0x00000021, "base"),
     (Encoding::Addiu, 0xfc000000, 0x24000000, "base"),
+    (Encoding::Sub, 0xfc0007ff, 0x00000022, "base"),
+    (Encoding::Subu, 0xfc0007ff, 0x00000023, "base"),
+    (Encoding::And, 0xfc0007ff, 0x00000024, "base"),
+    (Encoding::Andi, 0xfc000000, 0x30000000, "base"),
+    (Encoding::Or, 0xfc0007ff, 0x00000025, "base"),
+    (Encoding::Ori, 0xfc000000, 0x34000000, "base"),
+    (Encoding::Nor, 0xfc0007ff, 0x00000027, "base"),
+    (Encoding::Xor, 0xfc0007ff, 0x00000026, "base"),
+    (Encoding::Xori, 0xfc000000, 0x38000000, "base"),
     (Encoding::Lui, 0xffe00000, 0x3c000000, "base"),
     (Encoding::Sll, 0xffe0003f, 0x00000000, "base"),
     (Encoding::Sllv, 0xfc0007ff, 0x00000004, "base"),
@@ -156,12 +210,17 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
     (Encoding::Srav, 0xfc0007ff, 0x00000007, "base"),
     (Encoding::Srl, 0xffe0003f, 0x00000002, "base"),
     (Encoding::Srlv, 0xfc0007ff, 0x00000006, "base"),
+    (Encoding::Slt, 0xfc0007ff, 0x0000002a, "base"),
+    (Encoding::Slti, 0xfc000000, 0x28000000, "base"),
+    (Encoding::Sltu, 0xfc0007ff, 0x0000002b, "base"),
+    (Encoding::Sltiu, 0xfc000000, 0x2c000000, "base"),
     (Encoding::Movn, 0xfc0007ff, 0x0000000b, "base"),
     (Encoding::Movz, 0xfc0007ff, 0x0000000a, "base"),
     (Encoding::Mfhi, 0xffff07ff, 0x00000010, "base"),
     (Encoding::Mflo, 0xffff07ff, 0x00000012, "base"),
     (Encoding::Mthi, 0xfc1fffff, 0x00000011, "base"),
     (Encoding::Mtlo, 0xfc1fffff, 0x00000013, "base"),
+    (Encoding::Mul, 0xfc0007ff, 0x70000002, "base"),
     (Encoding::Mult, 0xfc00ffff, 0x00000018, "base"),
     (Encoding::Multu, 0xfc00ffff, 0x00000019, "base"),
     (Encoding::Div, 0xfc00ffff, 0x0000001a, "base"),

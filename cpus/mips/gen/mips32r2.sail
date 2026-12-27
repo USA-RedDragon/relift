@@ -11,6 +11,20 @@ function mips_run(x) = match x {
 
 function NotWordVal (word) = false
 
+union clause ast = MIPS32_CLZ : (regno, regno)
+function clause decode (0b011100 @ rs : regno @ rt : regno @ rd : regno @ 0b00000 @ 0b100000) = Some(MIPS32_CLZ(rs, rd))
+function clause execute (MIPS32_CLZ(rs, rd)) = {
+  let x = rGPR(rs)[31 .. 0];
+  wGPR(rd) = sign_extend(to_bits(32, count_leading_zeros(x)))
+}
+
+union clause ast = MIPS32_CLO : (regno, regno)
+function clause decode (0b011100 @ rs : regno @ rt : regno @ rd : regno @ 0b00000 @ 0b100001) = Some(MIPS32_CLO(rs, rd))
+function clause execute (MIPS32_CLO(rs, rd)) = {
+  let x = rGPR(rs)[31 .. 0];
+  wGPR(rd) = sign_extend(to_bits(32, count_leading_zeros(~(x))))
+}
+
 val MIPS_UserSync : unit -> unit
 
 function clause execute (SYNC()) = MIPS_UserSync()

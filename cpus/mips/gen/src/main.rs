@@ -302,7 +302,7 @@ fn write_mips32r2_class(
     fails: &mut Vec<(String, String)>,
 ) -> String {
     let mut out = header(p);
-    out.push_str("\nuse relift_ir::{BinOp, Builder, CmpOp, Width};\nuse crate::mips32r2::decode::Encoding;\nuse crate::mips32r2::lift::{GenFn, LiftError, rt::{self, Exc, St, Target}};\n\n");
+    out.push_str("\nuse relift_ir::{BinOp, Builder, CmpOp, UnOp, Width};\nuse crate::mips32r2::decode::Encoding;\nuse crate::mips32r2::lift::{GenFn, LiftError, rt::{self, Exc, St, Target}};\n\n");
     for e in encs {
         match stage::template::<Mips>(m, e) {
             Ok(t) => {

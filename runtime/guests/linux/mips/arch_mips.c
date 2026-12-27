@@ -74,6 +74,8 @@ uint64_t rl_mips_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc)
 int rl_mips_fault(rl_ctx *c, uint8_t *mem, uint32_t cause, uint64_t pc, uint64_t insn)
 {
     (void)mem;
+    if ((cause & ~UINT32_C(0x100)) == UINT32_C(0x100c))
+        return rl_guest_stop_at(c, "MIPS32 integer overflow", pc, "MIPS32r2 signed integer overflow (word 0x%08llx)", (unsigned long long)insn);
     return rl_guest_stop_at(c, "MIPS32 trap", pc, "unsupported MIPS32 exception %u (word 0x%08llx)", cause, (unsigned long long)insn);
 }
 
