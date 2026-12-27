@@ -252,3 +252,40 @@ fn ps5_live_unsigned_narrow_loads_end_exactly_at_the_bound() {
         assert!(lower_ps5_live_v1(&p, &Options::compute_wave(8, [1, 1, 1], 0, 0)).is_err());
     }
 }
+#[test]
+fn ps5_live_xyz_uses_guarded_identity_and_whole_element_bounds() {
+    let code = [
+        0x7e020281, 0xe0082000, 0x80000101, 0xbf8c0000, 0xdc708000, 0x00060100, 0xdc708004,
+        0x00060200, 0xdc708008, 0x00060300, 0xbf810000,
+    ];
+    let mut abi = [0; 42];
+    abi[1] = 12 << 16;
+    abi[2] = 2;
+    let mem = [1, 2, 3, 0x7fc01234, 0x80000000, 0x00000001];
+    for format in [72, 73, 74] {
+        abi[3] = 0x01000fac | (format << 12);
+        let (a, m) = run_live(&code, &abi, &mem);
+        assert_eq!(a[33], 0);
+        assert_eq!(&m[..3], &mem[3..]);
+    }
+    let (a, _) = run_live(&code, &abi, &mem[..5]);
+    assert_eq!(a[33], fault::OUTSIDE);
+    assert_eq!(&a[38..], &[1, 20, 0, 4]);
+    abi[2] = 1;
+    let (a, m) = run_live(&code, &abi, &mem[..3]);
+    assert_eq!(a[33], 0);
+    assert_eq!(m, [0; 3]);
+    abi[2] = 2;
+    for bad in [0x0104a0ac, 0x0104afad, 0x01014fac, 0x0004afac, 0x0104dfac] {
+        abi[3] = bad;
+        let (a, _) = run_live(&code, &abi, &mem[..3]);
+        assert_eq!(a[33], fault::RESOURCE);
+        assert_eq!(&a[38..], &[0; 4]);
+    }
+    abi[1] = 0;
+    abi[2] = 11;
+    abi[3] = 0x3104afac;
+    let (a, m) = run_live(&code, &abi, &mem[..3]);
+    assert_eq!(a[33], 0);
+    assert_eq!(m, [0; 3]);
+}

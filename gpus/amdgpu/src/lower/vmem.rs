@@ -51,6 +51,9 @@ fn kind(i: &Inst, prefix: &str) -> Res<Kind> {
 }
 
 pub(super) fn live_buffer(i: &Inst) -> bool {
+    if i.name() == "BUFFER_LOAD_FORMAT_XYZ" {
+        return i.field("VDATA").is_some_and(|v| v <= 253);
+    }
     let Ok(k) = kind(i, "BUFFER_") else {
         return false;
     };
@@ -208,9 +211,17 @@ impl Tx {
             self.resource_fault(&b, tid, fault::ADD_TID);
             self.resource_fault(&b, reserved, fault::RESERVED);
             let word = self.opk(op::BITWISE_AND, w3, !0x3000_0000);
-            let scalar = self.testk(op::I_NOT_EQUAL, word, 0x0101_4004);
-            let identity = self.testk(op::I_NOT_EQUAL, word, 0x0101_4fac);
-            let form = self.and_b(scalar, identity);
+            let form = if i.name() == "BUFFER_LOAD_FORMAT_XYZ" {
+                let uint = self.testk(op::I_NOT_EQUAL, word, 0x0104_8fac);
+                let sint = self.testk(op::I_NOT_EQUAL, word, 0x0104_9fac);
+                let float = self.testk(op::I_NOT_EQUAL, word, 0x0104_afac);
+                let neither = self.and_b(uint, sint);
+                self.and_b(neither, float)
+            } else {
+                let scalar = self.testk(op::I_NOT_EQUAL, word, 0x0101_4004);
+                let identity = self.testk(op::I_NOT_EQUAL, word, 0x0101_4fac);
+                self.and_b(scalar, identity)
+            };
             let raw = self.testk(op::I_EQUAL, oob, 3);
             let strided = self.nz(stride);
             let ambiguous = self.and_b(raw, strided);
@@ -441,6 +452,14 @@ impl Tx {
             }
             let inside = t.not_b(out);
             let ok = t.and_b(inside, good);
+            if t.live_view {
+                for c in 0..n {
+                    let addr = t.opk64(op::I_ADD, a, u64::from(4 * c));
+                    let value = t.mem_load(addr, 4, ok);
+                    t.set_vreg(data + c, lane, value);
+                }
+                return Ok(());
+            }
             let canon = t.load_element(a, f, ok);
             let (vals, reserved) = t.dst_sel(b.w3, canon, f);
             t.fault_if(reserved, fault::RESOURCE);
