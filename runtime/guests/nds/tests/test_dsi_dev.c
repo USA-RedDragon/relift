@@ -195,6 +195,40 @@ TEST(power_button_tap_does_not_power_off_and_without_irq_mode_gives_no_pulse)
     CHECK_EQ(bptwl_read(t, 0x10), 0x01);
 }
 
+TEST(dsi_short_power_tap_requests_warmboot_only_in_automatic_mode)
+{
+    for (unsigned irq = 0; irq < 2; irq++) {
+        ndst *t = dsi();
+        bptwl_write(t, 0x12, (uint8_t)irq);
+        rl_nds_input in = {.power = true};
+        rl_nds_set_input(t->m, &in);
+        advance(t, RL_NDS_TICK_HZ / 4);
+        in.power = false;
+        rl_nds_set_input(t->m, &in);
+        CHECK_EQ(rl_nds_dsi_reset_requested(t->m), !irq);
+        CHECK_EQ(bptwl_read(t, 0x70), !irq);
+        if (irq) {
+            advance(t, 5ull * RL_NDS_TICK_HZ);
+            (void)r7(t, IF2, 4);
+            CHECK(rl_nds_powered_off(t->m));
+        }
+    }
+}
+
+TEST(dsi_headphone_jack_drives_both_gpio_edges)
+{
+    ndst *t = dsi();
+    w7(t, GPIO, 4, 0x20200000u);
+    nds_gpio_ext(t->m, 5, true, nds_now(t->m, RL_NDS_ARM7));
+    CHECK_EQ(r7(t, GPIO, 1) & 0x20, 0x20);
+    CHECK_EQ(r7(t, IF2, 4) & 0x20, 0x20);
+    w7(t, IF2, 4, 0x20);
+    w7(t, GPIO + 2, 1, 0);
+    nds_gpio_ext(t->m, 5, false, nds_now(t->m, RL_NDS_ARM7));
+    CHECK_EQ(r7(t, GPIO, 1) & 0x20, 0);
+    CHECK_EQ(r7(t, IF2, 4) & 0x20, 0x20);
+}
+
 TEST(volume_buttons_step_the_volume_register)
 {
     ndst *t = dsi();
@@ -231,6 +265,48 @@ static uint32_t tsc(ndst *t, bool hold, uint8_t v)
     w7(t, SPIDATA, 2, v);
     advance(t, 140);
     return r7(t, SPIDATA, 2);
+}
+
+TEST(tsc_compatibility_returns_full_scale_on_unwired_channels)
+{
+    ndst *t = dsi();
+    rl_nds_input in = {.touch = true, .touch_x = 40, .touch_y = 90};
+    rl_nds_set_input(t->m, &in);
+    static const uint8_t channels[] = {0, 2, 3, 4, 7};
+    for (unsigned i = 0; i < sizeof channels; i++) {
+        uint8_t cmd = (uint8_t)(0x80 | channels[i] << 4);
+        tsc(t, true, cmd);
+        CHECK_EQ(tsc(t, true, 0), 0x7F);
+        CHECK_EQ(tsc(t, false, 0), 0xF8);
+        tsc(t, true, cmd | 8);
+        CHECK_EQ(tsc(t, true, 0), 0x7F);
+        CHECK_EQ(tsc(t, false, 0), 0x80);
+    }
+}
+
+TEST(dsi_spi_extended_clock_needs_ext7_and_stops_above_selector_four)
+{
+    ndst *t = dsi();
+    rl_nds_dsi_set_ext(t->m, 0x8307F100u, 0x93FFFB06u);
+    w7(t, SPICNT, 2, 0xC204);
+    uint64_t start = rl_sched_now(t->k[RL_NDS_ARM7]);
+    w7(t, SPIDATA, 2, 0xD0);
+    ndst_to(t, RL_NDS_ARM7, start + 64);
+    CHECK_EQ(r7(t, SPICNT, 2), 0xC284);
+    ndst_to(t, RL_NDS_ARM7, start + 68);
+    CHECK_EQ(r7(t, SPICNT, 2), 0xC204);
+    CHECK(r7(t, 0x04000214u, 4) & RL_NDS_IRQ_SPI);
+    w7(t, 0x04000214u, 4, RL_NDS_IRQ_SPI);
+    for (unsigned baud = 5; baud <= 7; baud++) {
+        w7(t, SPICNT, 2, 0xC200 | baud);
+        w7(t, SPIDATA, 2, 0xD0);
+        advance(t, 1200);
+        CHECK_EQ(r7(t, 0x04000214u, 4) & RL_NDS_IRQ_SPI, 0);
+    }
+    rl_nds_dsi_set_ext(t->m, 0x8307F100u, 0x93FFFB06u & ~(1u << 9));
+    CHECK_EQ(r7(t, SPICNT, 2) & 4, 0);
+    w7(t, SPICNT, 2, 0x8204);
+    CHECK_EQ(r7(t, SPICNT, 2), 0x8200);
 }
 
 static void tsc_page(ndst *t, uint8_t page)

@@ -41,10 +41,11 @@ enum {
 void nds_i2c_reset(rl_nds *m)
 {
     nds_i2c *c = &m->dd.i2c;
-    rl_event ev = c->ev, hold = c->hold;
+    rl_event ev = c->ev, hold = c->hold, watchdog = c->watchdog;
     memset(c, 0, sizeof *c);
     c->ev = ev;
     c->hold = hold;
+    c->watchdog = watchdog;
     c->end = NDS_NEVER;
     memset(c->reg, 0x5A, sizeof c->reg);
     static const uint8_t zero[] = {0x01, 0x10, 0x11, 0x12, 0x30, 0x31, 0x60, 0x63, 0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76};
@@ -73,8 +74,17 @@ static void byte_fire(rl_sched *s, rl_event *e, uint64_t when)
         settle(m, when);
 }
 
+static void watchdog_fire(rl_sched *s, rl_event *e, uint64_t when)
+{
+    (void)s;
+    rl_nds *m = e->opaque;
+    if (!m->dd.i2c.reset_req)
+        nds_spi_power_off(m, when);
+}
+
 void nds_i2c_attach(rl_nds *m)
 {
+    m->dd.i2c.watchdog = (rl_event){.fire = watchdog_fire, .opaque = m};
     m->dd.i2c.ev = (rl_event){.fire = byte_fire, .opaque = m};
     m->dd.i2c.hold = (rl_event){.fire = hold_fire, .opaque = m};
 }
@@ -241,11 +251,18 @@ void nds_i2c_buttons(rl_nds *m, const rl_nds_input *before, const rl_nds_input *
         c->down = now->power;
         if (now->power) {
             c->reg[REG_POWER] |= 0x03;
-            if (irq)
+            if (irq) {
                 nds_gpio_pulse_power(m, tick);
+                if (m->sched)
+                    rl_sched_post(m->sched, &c->watchdog, tick + 5ull * RL_NDS_TICK_HZ);
+            }
             if (m->sched)
                 rl_sched_post(m->sched, &c->hold, tick + (uint64_t)c->reg[REG_HOLD] * (RL_NDS_TICK_HZ / 100u));
         } else {
+            if (!irq && !rl_nds_powered_off(m)) {
+                c->reg[0x70] = 1;
+                c->reset_req = true;
+            }
             c->reg[REG_POWER] &= (uint8_t)~0x02u;
             if (m->sched)
                 rl_sched_cancel(m->sched, &c->hold);

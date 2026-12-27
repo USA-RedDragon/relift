@@ -112,8 +112,33 @@ void nds_sdmmc_poke(rl_nds *m, uint64_t t) { ndma_check(m, t); }
 static void post(rl_nds *m, rl_event *e, uint64_t *at, uint64_t when)
 {
     *at = when;
+    if (!(m->dsi.clk7 & 1)) {
+        *at -= nds_now(m, RL_NDS_ARM7);
+        return;
+    }
     if (m->sched)
         rl_sched_post(m->sched, e, when);
+}
+
+/** @brief SCFG_CLK7 bit 0 stops SD clocks. While stopped, deadlines count remaining ticks instead of absolute time. */
+void nds_sdmmc_clock(rl_nds *m, bool run, uint64_t now)
+{
+    nds_sdmmc *s = sd(m);
+    uint64_t *at[] = {&s->cmd_at, &s->data_at};
+    rl_event *ev[] = {&s->ev_cmd, &s->ev_data};
+    for (unsigned i = 0; i < 2; i++) {
+        if (*at[i] == NDS_NEVER)
+            continue;
+        if (run) {
+            *at[i] += now;
+            if (m->sched)
+                rl_sched_post(m->sched, ev[i], *at[i]);
+        } else {
+            *at[i] = *at[i] > now ? *at[i] - now : 0;
+            if (m->sched)
+                rl_sched_cancel(m->sched, ev[i]);
+        }
+    }
 }
 
 static void cancel(rl_nds *m, rl_event *e, uint64_t *at)

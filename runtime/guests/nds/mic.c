@@ -124,6 +124,7 @@ void nds_mic_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t 
 {
     nds_mic *c = &m->dd.mic;
     if (off == 0x4700u) {
+        nds_snd_run(m, now);
         uint16_t was = c->sndex, bits = (uint16_t)(mask & SNDEX_BITS);
         if (was & 0x8000)
             bits &= (uint16_t)~0x2000u;

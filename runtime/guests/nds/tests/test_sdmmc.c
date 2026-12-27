@@ -207,6 +207,24 @@ static void emmc_init(ndst *t)
     cmd(t, 7, 1u << 16);
 }
 
+TEST(sd_clock_gates_command_and_data_completion)
+{
+    ndst *t = machine(true);
+    rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &fat_image(false)->b);
+    sd_init(t);
+    w7(t, 0x04004004u, 2, 0x186);
+    CHECK_EQ(cmd(t, 17, 0) & (RESPEND | DATAEND | CMDTIMEOUT), 0);
+    w7(t, 0x04004004u, 2, 0x187);
+    advance(t, 800);
+    CHECK_EQ(status(t) & (RESPEND | DATAEND), RESPEND);
+    w7(t, 0x04004004u, 2, 0x186);
+    advance(t, 20000);
+    CHECK_EQ(status(t) & (DATAEND | RXRDY), 0);
+    w7(t, 0x04004004u, 2, 0x187);
+    advance(t, 20000);
+    CHECK_EQ(status(t) & (DATAEND | RXRDY), DATAEND | RXRDY);
+}
+
 TEST(sd_init_sequence_answers_with_relifts_card_registers)
 {
     ndst *t = machine(true);

@@ -257,6 +257,8 @@ void nds_scfg_write(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t 
         d->rom |= v & mask & ROM_BITS;
         break;
     case 0x4004:
+        if ((d->clk7 ^ v) & mask & 1)
+            nds_sdmmc_clock(m, (v & 1) != 0, nds_now(m, cpu));
         d->clk7 = (uint16_t)merge(d->clk7, v, mask & 0xFFFF, CLK7_BITS);
         d->jtag = (uint16_t)merge(d->jtag, v >> 16, mask >> 16, JTAG_BITS);
         break;

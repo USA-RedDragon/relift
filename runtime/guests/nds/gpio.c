@@ -95,6 +95,7 @@ void nds_gpio_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t
     }
     if (off != 0x4C00)
         return;
+    nds_snd_run(m, now);
     uint8_t *f[4] = {&g->out, &g->dir, &g->edge, &g->enable};
     for (unsigned i = 0; i < 4; i++)
         if (mask >> (8 * i) & 0xFF)

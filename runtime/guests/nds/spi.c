@@ -75,6 +75,8 @@ void nds_spi_attach(rl_nds *m)
 static uint32_t touch_value(const rl_nds *m, unsigned channel)
 {
     const rl_nds_input *in = &m->pad.in;
+    if (m->dsi.on && channel != 1 && channel != 5 && channel != 6)
+        return 0xFFF;
     switch (channel) {
     case 0:
         return 0x2EE;
@@ -204,10 +206,16 @@ static uint8_t flash_byte(nds_spi *s, unsigned pos, uint8_t in)
     return out;
 }
 
+/**
+ * @brief GBATEK SPICNT and DSi Touchscreen Controller (in NDS mode): 8 MHz requires EXT7 bit 9; only X, Y and MIC convert.
+ * coverage: nds/dsi tsc.spi.8mhz tsc.mode.nds.nopressure
+ */
+static uint32_t spi_mask(const rl_nds *m) { return CNT_MASK | (m->dsi.on && (m->dsi.ext7 & (1u << 9)) ? 4u : 0u); }
+
 uint32_t nds_spi_read(rl_nds *m, uint64_t now)
 {
     nds_spi *s = &m->spi;
-    uint32_t cnt = s->cnt;
+    uint32_t cnt = s->cnt & spi_mask(m);
     if (s->end != NDS_NEVER && now < s->end)
         cnt |= 0x80;
     return cnt | (uint32_t)s->data << 16;
@@ -220,9 +228,10 @@ void nds_spi_write(rl_nds *m, uint32_t v, uint32_t mask, uint64_t now)
     bool busy = s->end != NDS_NEVER && now < s->end;
     if (mask & 0xFFFF) {
         uint16_t keep = (uint16_t)~mask;
-        s->cnt = (uint16_t)(((s->cnt & keep) | (v & mask)) & CNT_MASK);
+        s->cnt = (uint16_t)(((s->cnt & keep) | (v & mask)) & spi_mask(m));
     }
-    if (!(mask & 0x00FF0000u) || busy || !(s->cnt & CNT_ENABLE))
+    unsigned baud = s->cnt & spi_mask(m) & 7u;
+    if (baud > 4 || !(mask & 0x00FF0000u) || busy || !(s->cnt & CNT_ENABLE))
         return;
     unsigned dev = (s->cnt >> 8) & 3u;
     if (dev > NDS_SPI_TOUCH)
@@ -255,7 +264,7 @@ void nds_spi_write(rl_nds *m, uint32_t v, uint32_t mask, uint64_t now)
         s->reply_bits = 0;
     }
     s->data = out;
-    s->end = now + 2u * byte_bus[s->cnt & 3u];
+    s->end = now + (baud == 4 ? 67u : 2u * byte_bus[baud]);
     if (m->sched)
         rl_sched_post(m->sched, &s->ev, s->end);
 }

@@ -454,7 +454,7 @@ typedef struct nds_i2c {
     /** @brief The BPTWL register file, the power button's state and its hold timer. */
     uint8_t reg[256];
     bool down, reset_req;
-    rl_event hold;
+    rl_event hold, watchdog;
 } nds_i2c;
 
 /** @brief The touch screen controller in its DSi mode (tsc_dsi.c). */
@@ -1242,6 +1242,7 @@ enum { NDS_IE2_SDMMC = 1u << 8, NDS_IE2_AES = 1u << 12, NDS_NDMA_SDMMC = 0x8, ND
 
 /** @brief The SD/MMC host (sdmmc.c): registers at word offsets 0x4800 to 0x49FC. */
 void nds_sdmmc_reset(rl_nds *m);
+void nds_sdmmc_clock(rl_nds *m, bool run, uint64_t now);
 void nds_sdmmc_attach(rl_nds *m);
 uint32_t nds_sdmmc_read(rl_nds *m, uint32_t off, uint64_t now, bool peek);
 void nds_sdmmc_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now);
