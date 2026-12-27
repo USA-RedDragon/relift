@@ -57,7 +57,7 @@ function almMul(x, square) = {
     X0 = x;
     if square then Y0 = x;
     P0 = prod;
-    PE0 = 0b000000000000000 @ prod[31..31]
+    PE0 = prod[31..31]
 }
 val almOperand : (bits(4), bits(16)) -> bits(64)
 function almOperand(op, v) = match op {

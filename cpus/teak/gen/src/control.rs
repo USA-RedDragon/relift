@@ -245,7 +245,14 @@ impl Cpu for Teak {
     fn assign_reg(g: &mut Gen<'_, Self>, name: &str, value: &V) -> Option<R<()>> {
         if let V::D(_, v) = value {
             g.used_cut.insert("STATE");
-            g.effect(format!("b.set({name}, {v});"));
+            if matches!(name, "PE0" | "PE1") {
+                assert!(matches!(value, V::D(K::Bits(1), _)));
+                let word = g.dy(K::Bits(16), format!("b.zext({v}, Width::new(16))"));
+                let v = g.dx(&word).expect("extended product sign");
+                g.effect(format!("b.set({name}, {v});"));
+            } else {
+                g.effect(format!("b.set({name}, {v});"));
+            }
             return Some(Ok(()));
         }
         Some(g.sx(value).map(|v| {
@@ -362,4 +369,19 @@ fn arithmetic_is_staged_from_sail() {
             "{prefix}"
         );
     }
+}
+#[test]
+fn extension_writes_stage_one_bit_into_a_word() {
+    let templates = generate();
+    let mut writes = 0;
+    for pair in templates.lines().collect::<Vec<_>>().windows(2) {
+        if pair[1].contains("b.set(PE0,") || pair[1].contains("b.set(PE1,") {
+            assert!(
+                pair[0].contains("b.zext(") && pair[0].contains("Width::new(16)"),
+                "{pair:?}"
+            );
+            writes += 1;
+        }
+    }
+    assert!(writes > 0);
 }

@@ -567,9 +567,8 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             b.set(X0, v126);
             b.set(P0, v150);
             let v151 = b.extract(v150, 31, Width::new(1));
-            let v152 = b.konst(Width::new(15), 0x0);
-            let v153 = b.concat(v152, v151);
-            b.set(PE0, v153);
+            let v152 = b.zext(v151, Width::new(16));
+            b.set(PE0, v152);
         }
         4 if w & 0xfe00 == 0xb200 => {
             let s2: u128 = w & 0xff;
@@ -965,9 +964,8 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             b.set(Y0, v8);
             b.set(P0, v31);
             let v32 = b.extract(v31, 31, Width::new(1));
-            let v33 = b.konst(Width::new(15), 0x0);
-            let v34 = b.concat(v33, v32);
-            b.set(PE0, v34);
+            let v33 = b.zext(v32, Width::new(16));
+            b.set(PE0, v33);
         }
         4 if w & 0xfe00 == 0xbc00 => {
             let s1: u128 = (w >> 8) & 0x1;
@@ -1109,9 +1107,8 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             b.set(Y0, v127);
             b.set(P0, v150);
             let v151 = b.extract(v150, 31, Width::new(1));
-            let v152 = b.konst(Width::new(15), 0x0);
-            let v153 = b.concat(v152, v151);
-            b.set(PE0, v153);
+            let v152 = b.zext(v151, Width::new(16));
+            b.set(PE0, v152);
         }
         4 if w & 0xfe00 == 0xbe00 => {
             let s2: u128 = w & 0xff;
@@ -1729,9 +1726,8 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             b.set(X0, v126);
             b.set(P0, v150);
             let v151 = b.extract(v150, 31, Width::new(1));
-            let v152 = b.konst(Width::new(15), 0x0);
-            let v153 = b.concat(v152, v151);
-            b.set(PE0, v153);
+            let v152 = b.zext(v151, Width::new(16));
+            b.set(PE0, v152);
         }
         5 if w & 0xfee0 == 0x9280 => {
             let s2: u128 = (w >> 3) & 0x3;
@@ -2127,9 +2123,8 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             b.set(Y0, v8);
             b.set(P0, v31);
             let v32 = b.extract(v31, 31, Width::new(1));
-            let v33 = b.konst(Width::new(15), 0x0);
-            let v34 = b.concat(v33, v32);
-            b.set(PE0, v34);
+            let v33 = b.zext(v32, Width::new(16));
+            b.set(PE0, v33);
         }
         5 if w & 0xfee0 == 0x9c80 => {
             let s1: u128 = (w >> 8) & 0x1;
@@ -2271,9 +2266,8 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             b.set(Y0, v127);
             b.set(P0, v150);
             let v151 = b.extract(v150, 31, Width::new(1));
-            let v152 = b.konst(Width::new(15), 0x0);
-            let v153 = b.concat(v152, v151);
-            b.set(PE0, v153);
+            let v152 = b.zext(v151, Width::new(16));
+            b.set(PE0, v152);
         }
         5 if w & 0xfee0 == 0x9e80 => {
             let s2: u128 = (w >> 3) & 0x3;
@@ -3188,9 +3182,8 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             b.set(X0, v173);
             b.set(P0, v197);
             let v198 = b.extract(v197, 31, Width::new(1));
-            let v199 = b.konst(Width::new(15), 0x0);
-            let v200 = b.concat(v199, v198);
-            b.set(PE0, v200);
+            let v199 = b.zext(v198, Width::new(16));
+            b.set(PE0, v199);
         }
         6 if w & 0xfee0 == 0x92a0 => {
             let s2: u128 = w & 0x1f;
@@ -3751,9 +3744,8 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             b.set(Y0, v55);
             b.set(P0, v78);
             let v79 = b.extract(v78, 31, Width::new(1));
-            let v80 = b.konst(Width::new(15), 0x0);
-            let v81 = b.concat(v80, v79);
-            b.set(PE0, v81);
+            let v80 = b.zext(v79, Width::new(16));
+            b.set(PE0, v80);
         }
         6 if w & 0xfee0 == 0x9ca0 => {
             let s1: u128 = (w >> 8) & 0x1;
@@ -3928,9 +3920,8 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             b.set(Y0, v174);
             b.set(P0, v197);
             let v198 = b.extract(v197, 31, Width::new(1));
-            let v199 = b.konst(Width::new(15), 0x0);
-            let v200 = b.concat(v199, v198);
-            b.set(PE0, v200);
+            let v199 = b.zext(v198, Width::new(16));
+            b.set(PE0, v199);
         }
         6 if w & 0xfee0 == 0x9ea0 => {
             let s2: u128 = w & 0x1f;
@@ -4557,9 +4548,8 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             b.set(X0, v123);
             b.set(P0, v147);
             let v148 = b.extract(v147, 31, Width::new(1));
-            let v149 = b.konst(Width::new(15), 0x0);
-            let v150 = b.concat(v149, v148);
-            b.set(PE0, v150);
+            let v149 = b.zext(v148, Width::new(16));
+            b.set(PE0, v149);
         }
         16 => {
             let s1: u128 = w & 0x1;
@@ -4939,9 +4929,8 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             b.set(Y0, v3);
             b.set(P0, v26);
             let v27 = b.extract(v26, 31, Width::new(1));
-            let v28 = b.konst(Width::new(15), 0x0);
-            let v29 = b.concat(v28, v27);
-            b.set(PE0, v29);
+            let v28 = b.zext(v27, Width::new(16));
+            b.set(PE0, v28);
         }
         21 => {
             let s1: u128 = (w >> 8) & 0x1;
@@ -5080,9 +5069,8 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             b.set(Y0, v125);
             b.set(P0, v148);
             let v149 = b.extract(v148, 31, Width::new(1));
-            let v150 = b.konst(Width::new(15), 0x0);
-            let v151 = b.concat(v150, v149);
-            b.set(PE0, v151);
+            let v150 = b.zext(v149, Width::new(16));
+            b.set(PE0, v150);
         }
         22 => {
             let s1: u128 = (w >> 3) & 0x1;
