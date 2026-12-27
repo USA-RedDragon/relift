@@ -122,7 +122,7 @@ pub fn url() -> String {
 }
 
 /// The prepared-tree revision, independent of the downloaded archive pin.
-const PREPARED: &str = "lod-v2";
+const PREPARED: &str = "lod-copy-alpha-v3";
 
 /// SPIR-V replacements indexed by their word offsets in the pinned bank.
 const COPY_LOD_MODULES: &[(usize, &[u8])] = &[
@@ -187,14 +187,20 @@ fn enable_lod(dir: &Path) -> Result<(), String> {
     const NEW: &str = "static bool combiner_uses_lod_frac(const StaticRasterizationState &state)\n{\n\treturn combiner_accesses_lod_frac(state.combiner[1]) ||\n\t       ((state.flags & RASTERIZATION_MULTI_CYCLE_BIT) != 0 && combiner_accesses_lod_frac(state.combiner[0]));\n}";
     const OLD_FORMAT: &str = "\n\t// We have a static format.\n";
     const NEW_FORMAT: &str = "\n\telse if ((state.flags & RASTERIZATION_TEX_LOD_ENABLE_BIT) != 0)\n\t\treturn;\n\n\t// We have a static format.\n";
+    const OLD_ALPHA: &str = "RASTERIZATION_ALPHA_TEST_BIT);\n\n\t\tauto fmt = state.texture_fmt;";
+    const NEW_ALPHA: &str = "RASTERIZATION_ALPHA_TEST_BIT |\n\t\t              RASTERIZATION_ALPHA_TEST_DITHER_BIT);\n\n\t\tauto fmt = state.texture_fmt;";
     let path = dir.join("parallel-rdp").join("rdp_renderer.cpp");
     let source = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if source.matches(OLD).count() != 1 || source.matches(OLD_FORMAT).count() != 1 {
+    if source.matches(OLD).count() != 1
+        || source.matches(OLD_FORMAT).count() != 1
+        || source.matches(OLD_ALPHA).count() != 1
+    {
         return Err(format!("{}: unexpected texture classifier", path.display()));
     }
     let source = source
         .replacen(OLD, NEW, 1)
-        .replacen(OLD_FORMAT, NEW_FORMAT, 1);
+        .replacen(OLD_FORMAT, NEW_FORMAT, 1)
+        .replacen(OLD_ALPHA, NEW_ALPHA, 1);
     relift_cache::write_if_changed(&path, source.as_bytes())
         .map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(())

@@ -74,6 +74,17 @@ def prepare(shader):
 			compute_lod_2cycle(tile0, unused_tile, unused_frac, uint(setup_tile) >> 3u,
 			                   0, next_st, far_st, far_st, lod_overflow, true, false, detail_lod_en);
 		}''')
+    change(shader / 'shading.h',
+           '''		if (alpha_test && global_constants.fb_info.fb_size == 2 && (texel0 & 1) == 0)
+			return false;''',
+           '''		if (alpha_test)
+		{
+			uint size = uint(global_constants.fb_info.fb_size);
+			if (size == 2u && (texel0 & 1) == 0)
+				return false;
+			if (size == 1u && !alpha_test_dither && texel0 < int(load_derived_setup(primitive_index).blend_color.a))
+				return false;
+		}''')
 
 
 def main():

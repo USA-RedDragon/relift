@@ -660,6 +660,43 @@ fn rdp_copy_lod_selects_the_detail_tile() {
     );
 }
 
+/// N64brew's copy pipeline rule uses Blend Color alpha for an 8-bit color
+/// image with dithering disabled. Equality passes; rejected bytes stay put.
+#[test]
+fn rdp_copy_compares_eight_bit_pixels_with_blend_alpha() {
+    let dl: Vec<u32> = [
+        [0xFF88_013F, 0x0030_0000],
+        [0xED00_0000, 0x0050_03C0],
+        [0xEF30_0000, 0],
+        [0xF700_0000, 0x1111_1111],
+        [0xF603_C008, 0],
+        [0xE700_0000, 0],
+        [0xFD88_0007, 0x0001_1000],
+        [0xF588_0200, 0],
+        [0xF400_0000, 0x0001_C000],
+        [0xE600_0000, 0],
+        [0xEF20_00F0, 0],
+        [0xE401_C008, 0],
+        [0, 0x1000_0000],
+        [0xE700_0000, 0],
+        [0xF900_0000, 0x80],
+        [0xEF20_00F0, 1],
+        [0xE403_C008, 0x0002_0000],
+        [0, 0x1000_0000],
+        [0xE900_0000, 0],
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let rom = vi_rom_with_texels(&dl, false, &[(0x1000, 0x407F_80C0), (0x1004, 0xFFFF_0000)]);
+    let Some(rdram) = rdp_readback("e2e-n64-rdp-copy-alpha", &rom) else {
+        return;
+    };
+    let row = 0x30_0000 + 320;
+    assert_eq!(&rdram[row..row + 4], &[0x40, 0x7F, 0x80, 0xC0]);
+    assert_eq!(&rdram[row + 8..row + 12], &[0x11, 0x11, 0x80, 0xC0]);
+}
+
 fn rdp_pixel(rdram: &[u8], x: usize) -> u16 {
     let at = 0x30_0000 + 320 * 2 + 2 * x;
     u16::from_be_bytes(rdram[at..at + 2].try_into().expect("pixel"))
