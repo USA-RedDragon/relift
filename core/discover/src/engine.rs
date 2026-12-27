@@ -16,6 +16,8 @@ pub use crate::evidence::Risks;
 use crate::sym::{Expr, Facts};
 use crate::val::{self, Tab, Val};
 
+pub mod mapped;
+
 /// The constant argument slots of a call context.
 pub type Sig = Rc<[(u16, u32)]>;
 
@@ -412,7 +414,10 @@ impl<'a> Engine<'a> {
                     .iter()
                     .any(|i| matches!(i.op, Op::Set(s, _) if s == r))
         });
-        let k = (fid, pc, depth, finite);
+        self.enqueue((fid, pc, depth, finite), ctx)
+    }
+
+    fn enqueue(&mut self, k: SKey, ctx: State) -> bool {
         let ctx = match self.states.get(&k) {
             Some(old) => {
                 let v = self.visits.entry(k).or_insert(0);

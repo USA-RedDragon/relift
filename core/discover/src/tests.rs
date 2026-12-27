@@ -915,3 +915,219 @@ fn a_merged_unknown_keeps_the_concrete_arm_as_a_seed() {
         assert!(e.indirect[&0x300].unresolved());
     }
 }
+
+use crate::engine::mapped::{self, Fetch, Map, Mapping, Site};
+
+impl Map for Toy {
+    fn source(&self, pc: u64, bank: Option<u32>) -> Option<u32> {
+        if self.window(pc) { bank } else { Some(2) }
+    }
+    fn window(&self, pc: u64) -> bool {
+        pc == OUT
+    }
+    fn banks(&self) -> u32 {
+        2
+    }
+    fn fetch(&self, pc: u64, bank: Option<u32>) -> Option<Fetch> {
+        Some(Fetch {
+            block: self.lift(pc)?.block.clone(),
+            bytes: vec![self.source(pc, bank)? as u8],
+            interrupt_return: false,
+            resume: None,
+        })
+    }
+    fn byte(&self, a: u32, _: Option<u32>) -> Option<u8> {
+        self.rom(a, 1).map(|v| v as u8)
+    }
+    fn write(&self, m: &mut Mapping, range: std::ops::RangeInclusive<u32>, value: Option<u32>) {
+        if range.contains(&0x7000) {
+            m.bank = value.map(|x| x & 1);
+        }
+    }
+    fn masked(&self, m: Mapping, _: &[Val]) -> u32 {
+        m.masked
+    }
+}
+
+#[test]
+fn mapped_irq_replays_fanout_only_when_unmasked() {
+    let mut t = Toy::new();
+    t.put(0x100, |mut b| {
+        let a = b.konst(Width::W16, u128::from(CELL));
+        let zero = b.konst(Width::W8, 0);
+        b.store(a, zero, Endian::Little, Order::Plain);
+        b.sync();
+        (b, Next::Const(0x102), Flow::Jump)
+    });
+    t.put(0x102, |mut b| {
+        let a = b.konst(Width::W16, u128::from(CELL));
+        let zero = b.konst(Width::W8, 0);
+        let v = b.load(a, Width::W8, Endian::Little, Order::Plain);
+        let cond = b.cmp(CmpOp::Eq, v, zero);
+        (
+            b,
+            Next::Select {
+                cond,
+                taken: 0x110,
+                not_taken: OUT,
+            },
+            Flow::Jump,
+        )
+    });
+    t.put(0x120, |mut b| {
+        let a = b.konst(Width::W16, u128::from(CELL));
+        let one = b.konst(Width::W8, 1);
+        b.store(a, one, Endian::Little, Order::Plain);
+        (b, Next::Const(0x120), Flow::Jump)
+    });
+    for pc in [0x110, OUT, 0x130, 0x140, 0x150] {
+        t.put(pc, |b| (b, Next::Const(pc), Flow::Jump));
+    }
+    for masked in [0, 1] {
+        let m = Mapping {
+            masked,
+            ..Mapping::default()
+        };
+        let mut prior = None;
+        for roots in [
+            [0x130, 0x140, 0x150],
+            [0x150, 0x130, 0x140],
+            [0x140, 0x130, 0x150],
+        ] {
+            for lifts in [mapped::Lifts::default(), mapped::Lifts::Stream] {
+                let r = mapped::discover(
+                    &t,
+                    (0x100, m),
+                    &[0x120],
+                    &roots,
+                    Limits { steps: u64::MAX },
+                    lifts,
+                );
+                assert!(!r.truncated && r.misses.is_empty());
+                assert_eq!(r.fanout.contains(&(OUT as u32)), masked == 0);
+                for source in 0..2 {
+                    let k = Site {
+                        source,
+                        addr: OUT as u32,
+                    };
+                    assert_eq!(
+                        r.code.get(&k),
+                        (masked == 0).then_some(vec![source as u8]).as_ref()
+                    );
+                }
+                if let Some(p) = &prior {
+                    assert_eq!(&r, p)
+                } else {
+                    prior = Some(r);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn only_mapped_stores_query_selector_bounds() {
+    let mut t = Toy::new();
+    t.put(0x100, |mut b| {
+        let r = b.get(R0);
+        let x = b.extract(r, 0, Width::W8);
+        let index = b.zext(x, Width::W16);
+        let base = b.konst(Width::W16, 0x4000);
+        let addr = b.add(base, index);
+        b.store(addr, x, Endian::Little, Order::Plain);
+        (b, Next::Const(OUT), Flow::Jump)
+    });
+    t.put(OUT, |b| (b, Next::Const(OUT), Flow::Jump));
+    mapped::RANGE_QUERIES.set(0);
+    let (_, found) = t.targets(0x100);
+    assert!(found.contains(&(OUT as u32)));
+    assert_eq!(mapped::RANGE_QUERIES.get(), 0);
+    let reset = Mapping {
+        bank: Some(1),
+        ..Mapping::default()
+    };
+    let r = mapped::discover(
+        &t,
+        (0x100, reset),
+        &[],
+        &[],
+        Limits { steps: u64::MAX },
+        mapped::Lifts::Stream,
+    );
+    assert!(mapped::RANGE_QUERIES.get() > 0);
+    assert_eq!(r.banks, BTreeSet::from([1]));
+}
+
+fn mapped_write(base: u16, indexed: bool, width: Width) -> BTreeSet<u32> {
+    let mut t = Toy::new();
+    t.put(0x100, |mut b| {
+        let base = b.konst(Width::W16, u128::from(base));
+        let addr = if indexed {
+            let r = b.get(R0);
+            let byte = b.extract(r, 0, Width::W8);
+            let index = b.zext(byte, Width::W16);
+            b.add(base, index)
+        } else {
+            base
+        };
+        let data = b.konst(width, 0);
+        b.store(addr, data, Endian::Little, Order::Plain);
+        (b, Next::Const(OUT), Flow::Jump)
+    });
+    t.put(OUT, |b| (b, Next::Const(OUT), Flow::Jump));
+    let m = Mapping {
+        bank: Some(1),
+        ..Mapping::default()
+    };
+    mapped::discover(
+        &t,
+        (0x100, m),
+        &[],
+        &[],
+        Limits { steps: u64::MAX },
+        mapped::Lifts::default(),
+    )
+    .banks
+}
+
+#[test]
+fn mapped_write_word_ends_on_selector() {
+    assert_eq!(
+        mapped_write(0x6fff, false, Width::W16),
+        BTreeSet::from([0, 1])
+    );
+}
+
+#[test]
+fn mapped_write_indexed_word_can_end_on_selector() {
+    assert_eq!(mapped_write(0x6eff, true, Width::W16), BTreeSet::from([1]));
+    assert_eq!(
+        mapped_write(0x6f00, true, Width::W16),
+        BTreeSet::from([0, 1])
+    );
+}
+
+#[test]
+fn mapped_write_wrapping_word_covers_the_bus() {
+    assert_eq!(
+        mapped_write(0xffff, false, Width::W16),
+        BTreeSet::from([0, 1])
+    );
+    assert_eq!(
+        mapped_write(0xff00, true, Width::W16),
+        BTreeSet::from([0, 1])
+    );
+}
+
+#[test]
+fn mapped_write_only_exact_bytes_assign_latches() {
+    assert_eq!(mapped_write(0x7000, false, Width::W8), BTreeSet::from([0]));
+    assert_eq!(
+        mapped_write(0x7000, false, Width::W16),
+        BTreeSet::from([0, 1])
+    );
+    assert_eq!(
+        mapped_write(0x7000, true, Width::W8),
+        BTreeSet::from([0, 1])
+    );
+}
