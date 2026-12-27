@@ -25,6 +25,7 @@ pub const REQUIRED: &str = "docs/coverage/required.tsv";
 
 enum Source {
     Table { table: String, groups: Vec<String> },
+    Shared { guest: String, area: String },
     Census { path: String, profile: String },
     X86 { path: String },
     Maxwell,
@@ -74,6 +75,17 @@ fn source(at: &str, table: &str, groups: &str) -> Result<Source, String> {
         } else {
             Ok(Source::NotApplicable)
         };
+    }
+    if let Some(guest) = table.strip_prefix("area:") {
+        if !crate::guests::valid_id(guest) || groups.is_empty() || groups.trim() != groups {
+            return Err(format!(
+                "{at}: area: expects a guest id and an exact area name"
+            ));
+        }
+        return Ok(Source::Shared {
+            guest: guest.to_string(),
+            area: groups.to_string(),
+        });
     }
     if let Some(path) = table.strip_prefix("census:") {
         return Ok(Source::Census {
@@ -178,6 +190,48 @@ fn measured(root: &Path, r: &Rule) -> Option<Result<(usize, usize), String>> {
 /// ones left out, plus the problems with its rules. An area nothing
 /// measures yet has a total of 0, so it counts 0% in the bar.
 pub fn from_tables(root: &Path, report: &Report<'_>, guest: &str) -> (Vec<Area>, Vec<String>) {
+    from_tables_inner(root, report, guest, None, &mut Vec::new())
+}
+
+type AreaRef = (String, String);
+
+fn shared_counts(
+    root: &Path,
+    report: &Report<'_>,
+    guest: &str,
+    area: &str,
+    kind: Kind,
+    visiting: &mut Vec<AreaRef>,
+) -> Result<(usize, usize), String> {
+    if report.guest(guest).is_none() {
+        return Err(format!("unknown shared guest {guest}"));
+    }
+    let key = (guest.to_string(), area.to_string());
+    if visiting.contains(&key) {
+        return Err(format!("shared area cycle at {guest}/{area}"));
+    }
+    visiting.push(key);
+    let (areas, problems) = from_tables_inner(root, report, guest, Some(area), visiting);
+    visiting.pop();
+    if let Some(problem) = problems.into_iter().next() {
+        return Err(problem);
+    }
+    let Some(a) = areas.into_iter().next() else {
+        return Err(format!("unknown shared area {guest}/{area}"));
+    };
+    if a.kind != kind {
+        return Err(format!("shared area {guest}/{area} has a different kind"));
+    }
+    Ok((a.have, a.total))
+}
+
+fn from_tables_inner(
+    root: &Path,
+    report: &Report<'_>,
+    guest: &str,
+    only: Option<&str>,
+    visiting: &mut Vec<AreaRef>,
+) -> (Vec<Area>, Vec<String>) {
     let tables: &[Derived<'_>] = report.guest(guest).map_or(&[], |(_, t)| t);
     let rules = match rules(root, guest) {
         Ok(r) => r,
@@ -191,12 +245,14 @@ pub fn from_tables(root: &Path, report: &Report<'_>, guest: &str) -> (Vec<Area>,
                 .iter()
                 .position(|r| r.takes(&t.table.name, &row.entry.group))
             else {
-                problems.push(format!(
-                    "{}: {} group {:?} belongs to no area",
-                    rules_path(guest),
-                    t.table.name,
-                    row.entry.group
-                ));
+                if only.is_none() {
+                    problems.push(format!(
+                        "{}: {} group {:?} belongs to no area",
+                        rules_path(guest),
+                        t.table.name,
+                        row.entry.group
+                    ));
+                }
                 continue;
             };
             let e = sums.entry(i).or_insert((0, 0));
@@ -214,9 +270,21 @@ pub fn from_tables(root: &Path, report: &Report<'_>, guest: &str) -> (Vec<Area>,
     problems.dedup();
     let mut merged: Vec<Area> = Vec::new();
     for (i, r) in rules.iter().enumerate() {
+        if only.is_some_and(|area| area != r.area) {
+            continue;
+        }
         let (have, total) = match &r.source {
             Source::NotApplicable => continue,
             Source::Unmeasured => (0, 0),
+            Source::Shared { guest: host, area } => {
+                match shared_counts(root, report, host, area, r.kind, visiting) {
+                    Ok(counts) => counts,
+                    Err(e) => {
+                        problems.push(format!("{}: {}: {e}", rules_path(guest), r.area));
+                        continue;
+                    }
+                }
+            }
             Source::Table { table, groups } => match sums.get(&i) {
                 Some(&s) => s,
                 None => {
@@ -252,9 +320,9 @@ pub fn from_tables(root: &Path, report: &Report<'_>, guest: &str) -> (Vec<Area>,
         }
     }
     for a in &merged {
-        let declared = rules
-            .iter()
-            .any(|r| r.area == a.name && matches!(r.source, Source::Unmeasured));
+        let declared = rules.iter().any(|r| {
+            r.area == a.name && matches!(r.source, Source::Unmeasured | Source::Shared { .. })
+        });
         if a.total == 0 && !declared {
             problems.push(format!(
                 "{}: area {} has no measurement; list it with table - to count it 0%",

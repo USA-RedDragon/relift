@@ -432,6 +432,68 @@ const REQUIRED: &str = "# title: t\n# source: s\n# scope: c\nclass\tarea\tkinds\
 
 const AREAS_HEAD: &str = "# title: t\n# source: s\n# scope: c\narea\tkind\ttable\tgroups\n";
 
+#[test]
+fn shared_input_inherits_only_the_named_area_and_tracks_its_marks() {
+    let s = Scratch::new("relift-shared-input");
+    write(
+        &s.0,
+        "docs/coverage/demo/calls.tsv",
+        &SPEC.replace("4\tclose\tfs", "4\tclose\tmisc"),
+    );
+    write(
+        &s.0,
+        "docs/coverage/demo/areas.tsv",
+        &format!("{AREAS_HEAD}Input\tinput\tcalls\tfs\nOther\tinput\tcalls\tmisc\n"),
+    );
+    write(&s.0, "docs/coverage/expansion/calls.tsv", SPEC);
+    write(
+        &s.0,
+        "docs/coverage/expansion/areas.tsv",
+        &format!("{AREAS_HEAD}Shared ports\tinput\tarea:demo\tInput\nLocal\tos\tcalls\t*\n"),
+    );
+    let (guests, _) = relift_coverage::load(&s.0);
+    for (code, have) in [("", 0), (CODE, 2)] {
+        let sources = Sources::from_texts(&s.0, &[("source.c", code)]);
+        let report = derive_all(&guests, &sources);
+        let (areas, problems) = relift_coverage::areas::from_tables(&s.0, &report, "expansion");
+        assert!(problems.is_empty(), "{problems:?}");
+        let observed: Vec<_> = areas
+            .iter()
+            .map(|a| (a.name.as_str(), a.have, a.total))
+            .collect();
+        assert_eq!(observed, [("Shared ports", have, 3), ("Local", 0, 4)]);
+    }
+}
+
+#[test]
+fn coverage_check_rejects_broken_shared_areas() {
+    let s = Scratch::new("relift-broken-shared-areas");
+    for guest in ["demo", "expansion"] {
+        write(&s.0, &format!("docs/coverage/{guest}/calls.tsv"), SPEC);
+    }
+    write(
+        &s.0,
+        "docs/coverage/demo/areas.tsv",
+        &format!("{AREAS_HEAD}Input\tinput\tarea:expansion\tLoop\nLocal\tos\tcalls\t*\n"),
+    );
+    write(
+        &s.0,
+        "docs/coverage/expansion/areas.tsv",
+        &format!(
+            "{AREAS_HEAD}Missing guest\tinput\tarea:typo\tInput\nMissing area\tinput\tarea:demo\tTypo\nLoop\tinput\tarea:demo\tInput\nLocal\tos\tcalls\t*\n"
+        ),
+    );
+    let (guests, _) = relift_coverage::load(&s.0);
+    let sources = Sources::from_texts(&s.0, &[]);
+    let report = derive_all(&guests, &sources);
+    let all = relift_coverage::guests::area_problems(&s.0, &report)
+        .unwrap()
+        .join("\n");
+    assert!(all.contains("unknown shared guest typo"), "{all}");
+    assert!(all.contains("unknown shared area demo/Typo"), "{all}");
+    assert!(all.contains("shared area cycle"), "{all}");
+}
+
 fn required_case(
     name: &str,
     header: &str,
