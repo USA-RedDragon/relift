@@ -9,7 +9,9 @@
  * GetCurrentState, GetTargetState, QueryStatus, GetDaemonDisableCount, GetSchedulerDisableCount
  * and ClearHalfAwakeMacFilter. Counts are per process and total, equal on this single-process
  * guest. Relift completes suspension immediately and treats an unmatched resume as a no-op.
- * Relift runs no background daemons. No default scan or retry timing is assumed.
+ * https://3dbrew.org/wiki/NDMU:GetScanInterval and https://3dbrew.org/wiki/NDMU:GetRetryInterval
+ * specify 30 and 10. https://3dbrew.org/wiki/NDMU:GetDefaultDaemons specifies CEC | FRIENDS.
+ * The default mask is configuration, not a list of running background tasks.
  */
 #include "ctrsvc.h"
 #include "services.h"
@@ -18,8 +20,9 @@ typedef struct ndm_state {
     uint64_t boot;
     uint32_t exclusive, scan, retry, defaults;
     uint32_t owner, disabled[4], scheduler, suspended;
-    bool has_scan, has_retry;
 } ndm_state;
+
+enum { DEFAULT_DAEMONS = (1 << 0) | (1 << 3) };
 
 static ndm_state N;
 
@@ -104,15 +107,13 @@ static int interval(ctr_call *k)
 {
     bool scan = k->r.id < 0x12;
     uint32_t *value = scan ? &N.scan : &N.retry;
-    bool *set = scan ? &N.has_scan : &N.has_retry;
     if (!(k->r.id & 1) && k->r.normal == 1 && !k->r.translate) {
         *value = k->cmd[1];
-        *set = true;
         return ctr_reply(k, CTR_OK, 1);
     }
-    if ((k->r.id & 1) && !k->r.normal && !k->r.translate && *set)
+    if ((k->r.id & 1) && !k->r.normal && !k->r.translate)
         return word(k, *value);
-    return ctr_unsupported(k, "unknown initial interval or unsupported packet");
+    return ctr_unsupported(k, "unsupported interval packet");
 }
 
 static int defaults(ctr_call *k)
@@ -122,7 +123,7 @@ static int defaults(ctr_call *k)
     if (k->cmd[0] == 0x00140040u && !(k->cmd[1] & ~15u))
         N.defaults = k->cmd[1];
     else if (k->cmd[0] == 0x00150000u)
-        N.defaults = 0;
+        N.defaults = DEFAULT_DAEMONS;
     else
         return ctr_unsupported(k, "unknown daemon mask or unsupported packet");
     return ctr_reply(k, CTR_OK, 1);
@@ -167,7 +168,7 @@ static const ctr_cmd ndm_cmds[] = {
 static int ndm_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
 {
     if (N.boot != ctr_p.boot_ns)
-        N = (ndm_state){ .boot = ctr_p.boot_ns };
+        N = (ndm_state){ .boot = ctr_p.boot_ns, .scan = 30, .retry = 10, .defaults = DEFAULT_DAEMONS };
     return ctr_dispatch(c, s, cmd, ndm_cmds, sizeof ndm_cmds / sizeof ndm_cmds[0]);
 }
 
