@@ -131,7 +131,8 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>
                 if (8..8 + o.user_sgprs).any(|s| wave.scalar[s as usize] != Value::Unknown) {
                     return unsupported(i, "NGG clobbered user data");
                 }
-                reads.window = Some(raw::descriptor(&p[n..], o.user_sgprs)?);
+                let (window, len) = raw::descriptor(&p[n..], o.user_sgprs, &mut defined)?;
+                reads.window = Some(window);
                 for k in (0..o.user_sgprs).rev() {
                     vertex.push(
                         Isa::Ps5
@@ -139,7 +140,7 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>
                             .expect("s_mov_b32 merged user"),
                     );
                 }
-                skip = n + 6;
+                skip = n + len;
                 vertex.extend_from_slice(&p[n..skip]);
                 continue;
             }

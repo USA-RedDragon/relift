@@ -13,47 +13,81 @@ pub struct RawWindow {
     pub size_lshift: u32,
 }
 
-/// The descriptor occupies s0..3. The merged wave prologue has consumed
-/// s3 by the time the first vector lane executes. No later stage reads it.
-pub(super) fn descriptor(p: &[Inst], users: u32) -> Res<RawWindow> {
-    let [base, right, left, mask, stride, control, ..] = p else {
-        return Err(LowerError::Unsupported(
-            "NGG incomplete raw descriptor".into(),
-        ));
-    };
-    let pair = base.raw[0] & 255;
-    let size = right.raw[0] & 255;
-    let shift = |i: &Inst| (i.raw[0] >> 8) & 31;
-    if base.raw[0] & 0xffffe000 != 0x8f808000
-        || !(8..8 + users).contains(&pair)
-        || !pair.is_multiple_of(2)
-        || pair + 1 >= 8 + users
-        || shift(base) < 2
-        || shift(base) > 16
-    {
-        return unsupported(base, "NGG raw base must be a shifted user pair");
+/// The descriptor occupies s0..3. Track dependencies rather than requiring
+/// a particular scheduling of the base, bounds and inline vertex defaults.
+pub(super) fn descriptor(
+    p: &[Inst],
+    users: u32,
+    defined: &mut [bool; 256],
+) -> Res<(RawWindow, usize)> {
+    let mut window = RawWindow::default();
+    let mut high = None;
+    let mut stride = false;
+    let mut zero = false;
+    let mut bytes = false;
+    let mut policy = false;
+    let user = |r| (8..8 + users).contains(&r);
+    for (n, i) in p.iter().enumerate() {
+        let w = i.raw[0];
+        let a = w & 255;
+        let b = w >> 8 & 255;
+        let dst = w >> 16 & 127;
+        let shift = b & 31;
+        match i.name() {
+            "V_MOV_B32" => super::vector(i, defined)?,
+            "S_LSHL_B64"
+                if dst == 0
+                    && window.pair == 0
+                    && user(a)
+                    && user(a + 1)
+                    && a.is_multiple_of(2)
+                    && (130..=144).contains(&b) =>
+            {
+                window.pair = a - 7;
+                window.base_lshift = shift;
+            }
+            "S_LSHR_B32"
+                if dst == 2 && user(a) && (130..=159).contains(&b) && window.size_word == 0 =>
+            {
+                window.size_word = a - 7;
+                window.size_rshift = shift;
+            }
+            "S_MOV_B32" if w == 0xbe830380 && !policy => zero = true,
+            "S_LSHL_B32" | "S_LSHL_B64"
+                if a == 2
+                    && dst == 2
+                    && (130..=159).contains(&b)
+                    && shift <= window.size_rshift
+                    && !bytes
+                    && (i.name() == "S_LSHL_B32" || (zero && !policy)) =>
+            {
+                window.size_lshift = shift;
+                bytes = true;
+            }
+            "S_AND_B32"
+                if window.pair != 0
+                    && high.is_none()
+                    && matches!(dst, 1 | 106 | 107)
+                    && matches!((a, b), (1, 255) | (255, 1))
+                    && i.raw[1] == 65535 =>
+            {
+                high = Some(dst)
+            }
+            "S_OR_B32"
+                if !stride && dst == 1 && Some(a) == high && b == 255 && i.raw[1] == 65536 =>
+            {
+                stride = true
+            }
+            "S_MOV_B32" if w == 0xbe8303ff && i.raw[1] & 0xfff80000 == 0x30000000 => policy = true,
+            _ => return unsupported(i, "NGG raw V# provenance, stride or bounds policy"),
+        }
+        if bytes && policy && stride {
+            return Ok((window, n + 1));
+        }
     }
-    if right.raw[0] & 0xffffe000 != 0x90028000
-        || !(8..8 + users).contains(&size)
-        || left.raw[0] & 0xffffe0ff != 0x8f028002
-        || shift(left) < 2
-        || shift(left) > shift(right)
-    {
-        return unsupported(right, "NGG raw length must be a bounded user field");
-    }
-    if mask.raw[..2] != [0x8701ff01, 65535]
-        || stride.raw[..2] != [0x8801ff01, 65536]
-        || control.raw[..2] != [0xbe8303ff, 0x30000000]
-    {
-        return unsupported(control, "NGG raw V# stride, flags or bounds policy");
-    }
-    Ok(RawWindow {
-        pair: pair - 7,
-        base_lshift: shift(base),
-        size_word: size - 7,
-        size_rshift: shift(right),
-        size_lshift: shift(left),
-    })
+    Err(LowerError::Unsupported(
+        "NGG incomplete raw descriptor".into(),
+    ))
 }
 
 #[derive(Default)]

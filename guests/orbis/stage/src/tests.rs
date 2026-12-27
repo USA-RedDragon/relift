@@ -447,6 +447,37 @@ fn a_graphics_call_binds_its_header_and_program() {
             "indexed word {index}"
         );
     }
+    let mut scheduled = raw.clone();
+    let mut flow = vec![
+        0x7e1c02f2, 0x90028c09, 0xbe830380, 0x8f808408, 0x876a01ff, 65535, 0x8f828202, 0xbe8303ff,
+        0x30021000, 0x8801ff6a, 65536,
+    ];
+    flow.extend_from_slice(&words[9..20]);
+    flow.extend_from_slice(&body[16..]);
+    scheduled[196..200].copy_from_slice(&((14 + flow.len() as u32) * 4).to_le_bytes());
+    for (dst, word) in scheduled[568..]
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(&flow)
+    {
+        *dst = word.to_le_bytes();
+    }
+    assert_eq!(
+        emit(scheduled.clone())
+            .matches(".requirements = 15")
+            .count(),
+        2
+    );
+    for (index, bit) in [(2, 1), (4, 1 << 8), (6, 2), (8, 1 << 23), (9, 1)] {
+        let mut bad = scheduled.clone();
+        let at = 568 + index * 4;
+        bad[at..at + 4].copy_from_slice(&(flow[index] ^ bit).to_le_bytes());
+        assert!(
+            emit(bad).contains(".graphics_count = 0"),
+            "scheduled word {index}"
+        );
+    }
     let mut param = primitive.clone();
     param[324] = 0;
     param[332] = 4;
