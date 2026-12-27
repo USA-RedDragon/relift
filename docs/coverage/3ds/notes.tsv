@@ -2,6 +2,8 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
+ipc	partial	ndm:u:0x0001 ndm:u:0x0002 ndm:u:0x0004 ndm:u:0x0005 ndm:u:0x0006 ndm:u:0x0007 ndm:u:0x0008 ndm:u:0x0009 ndm:u:0x000A ndm:u:0x000B ndm:u:0x000D ndm:u:0x000E ndm:u:0x000F ndm:u:0x0017	Single offline process: process lock and nested disable counts, immediate transitions, no active daemons or MAC filters.
+ipc	partial	ndm:u:0x0011 ndm:u:0x0013	Only after the corresponding interval was set; initial timing is unknown.
 svc	partial	0x0D 0x0F	Old 3DS initial thread core settings only; non-full affinity counts or invalid buffers stop; mutation and New 3DS core settings are not modelled
 svc	partial	0x0E 0x10	returns the documented error-only result on modern NATIVE_FIRM; firmware before 8.0.0-18 affinity setters are not modelled
 svc	partial	0x13 0x14	mutex creation, recursive ownership and release are implemented; priority donation is not modelled
