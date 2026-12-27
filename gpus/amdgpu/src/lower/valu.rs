@@ -968,7 +968,28 @@ impl Tx {
         if name == "V_PERMLANEX16_B32" {
             return self.permlanex16(i);
         }
-        if vop3 && get("OP_SEL") != 0 {
+        let half_add = name == "V_ADD_NC_U16"
+            && i.isa == crate::Isa::Ps5
+            && (self.kat || self.waves.is_some());
+        let half_cmp = i.isa == crate::Isa::Ps5
+            && (self.kat || self.waves.is_some())
+            && match name {
+                "V_CMP_EQ_U16" => enc == "ENC_VOPC",
+                "V_CMP_LT_I16" | "V_CMP_NE_U16" => {
+                    sdwa && i.raw[1] >> 24 & 0x7f == 6
+                        && (i.raw[1] >> 16 & 0x7f == 6
+                            || name == "V_CMP_LT_I16" && i.raw[1] >> 16 & 0x7f == 5)
+                }
+                _ => false,
+            };
+        if half_add
+            && (!vop3
+                || !matches!(get("OP_SEL"), 0 | 8)
+                || abs | neg | get("OMOD") | get("CLAMP") != 0)
+        {
+            return unsupported(i, "16-bit add modifiers");
+        }
+        if vop3 && !half_add && get("OP_SEL") != 0 {
             return unsupported(i, "OP_SEL");
         }
         let mad_double = vop3
@@ -1097,7 +1118,7 @@ impl Tx {
             let Some((_, ty)) = rest.rsplit_once('_') else {
                 return unsupported(i, "compare");
             };
-            if !matches!(ty, "F32" | "I32" | "U32" | "I64" | "U64") {
+            if !half_cmp && !matches!(ty, "F32" | "I32" | "U32" | "I64" | "U64") {
                 return unsupported(i, "unsupported compare width");
             }
             Out::Mask(if name.starts_with("V_CMPX") {
@@ -1125,6 +1146,11 @@ impl Tx {
         self.lanes(exec, |t, lane| {
             let x: Vec<u32> = args.iter().map(|&a| t.arg(a, lane)).collect();
             let bit = match out {
+                Out::Value if half_add => {
+                    let sum = t.op(op::I_ADD, x[0], x[1]);
+                    Subword::new(i, 4 + (get("OP_SEL") >> 3))?.store(t, vdst, lane, sum, 2);
+                    None
+                }
                 Out::Value if name == "V_LSHRREV_B64" => {
                     if vdst == 255 {
                         return unsupported(i, "VGPR pair crosses register file");
@@ -1171,7 +1197,15 @@ impl Tx {
                     if x.len() < 2 {
                         return unsupported(i, "operands");
                     }
-                    Some(t.vcmp(i, cmp, ty, &x)?)
+                    if half_cmp {
+                        let half = Subword::new(i, 4)?;
+                        let signed = ty == "I16";
+                        let a = half.extract(t, x[0], signed);
+                        let b = half.extract(t, x[1], signed);
+                        Some(t.vcmp(i, cmp, if signed { "I32" } else { "U32" }, &[a, b])?)
+                    } else {
+                        Some(t.vcmp(i, cmp, ty, &x)?)
+                    }
                 }
                 Out::Carry(_) => {
                     let s = t.op(op::SHIFT_RIGHT_LOGICAL, mask, lane);

@@ -392,3 +392,38 @@ fn ps5_distinguishes_unfused_alu() {
         );
     }
 }
+#[test]
+fn ps5_half_integer_operands_and_destination() {
+    let mut wave = Wave::new();
+    wave.splat(1, 0x12345678);
+    wave.splat(2, 0x8000ffff);
+    wave.splat(3, 0xabcd0001);
+    wave.v[2][1] = 0xffff0001;
+    wave.s[EXEC_LO as usize] = 3;
+    let run = |ops: Vec<u32>| {
+        let p = Isa::Ps5.decode_all(&prog(&[ops])).unwrap();
+        let spv = Isa::Ps5.lower(&p, &options()).unwrap();
+        spirv_val(&spv);
+        run_module(&Module::parse(&spv), &wave)
+    };
+    let low = run(vec![0xd7030001, 0x02020702]);
+    assert_eq!(&low.v[1][..3], &[0x12340000, 0x12340002, 0x12345678]);
+    let high = run(vec![0xd7034001, 0x0201ff02, 0x1234]);
+    assert_eq!(&high.v[1][..3], &[0x12335678, 0x12355678, 0x12345678]);
+    for (words, mask) in [
+        (vec![0x7d540702], 2),
+        (vec![0x7d5a06f9, 0x06060002], 1),
+        (vec![0x7d1206f9, 0x06060002], 1),
+        (vec![0x7d1206f9, 0x06050002], 3),
+    ] {
+        assert_eq!(run(words).s[VCC_LO as usize], mask);
+    }
+    for words in [
+        vec![0xd7038001, 0x02020702],
+        vec![0xd7030801, 0x02020702],
+        vec![0x7d1206f9, 0x06010002],
+    ] {
+        let p = Isa::Ps5.decode_all(&prog(&[words])).unwrap();
+        assert!(Isa::Ps5.lower(&p, &options()).is_err());
+    }
+}
