@@ -121,6 +121,22 @@ pub enum Encoding {
     Sw,
     /// `SD`.
     Sd,
+    /// `LWL`.
+    Lwl,
+    /// `LWR`.
+    Lwr,
+    /// `SWL`.
+    Swl,
+    /// `SWR`.
+    Swr,
+    /// `LDL`.
+    Ldl,
+    /// `LDR`.
+    Ldr,
+    /// `SDL`.
+    Sdl,
+    /// `SDR`.
+    Sdr,
 }
 
 /// The mnemonic of every encoding, in `Encoding` order.
@@ -129,7 +145,8 @@ pub(crate) const NAMES: &[&str] = &[
     "ADDI", "ADDU", "ADDIU", "DSUBU", "DSUB", "SUB", "SUBU", "AND", "ANDI", "OR", "ORI", "NOR",
     "XOR", "XORI", "LUI", "DSLL", "DSLL32", "DSLLV", "DSRA", "DSRA32", "DSRAV", "DSRL", "DSRL32",
     "DSRLV", "SLL", "SLLV", "SRA", "SRAV", "SRL", "SRLV", "SLT", "SLTI", "SLTU", "SLTIU", "BNE",
-    "SYSCALL", "LB", "LBU", "LH", "LHU", "LW", "LWU", "LD", "SB", "SH", "SW", "SD",
+    "SYSCALL", "LB", "LBU", "LH", "LHU", "LW", "LWU", "LD", "SB", "SH", "SW", "SD", "LWL", "LWR",
+    "SWL", "SWR", "LDL", "LDR", "SDL", "SDR",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
@@ -192,4 +209,12 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
     (Encoding::Sh, 0xfc000000, 0xa4000000, "base"),
     (Encoding::Sw, 0xfc000000, 0xac000000, "base"),
     (Encoding::Sd, 0xfc000000, 0xfc000000, "base"),
+    (Encoding::Lwl, 0xfc000000, 0x88000000, "base"),
+    (Encoding::Lwr, 0xfc000000, 0x98000000, "base"),
+    (Encoding::Swl, 0xfc000000, 0xa8000000, "base"),
+    (Encoding::Swr, 0xfc000000, 0xb8000000, "base"),
+    (Encoding::Ldl, 0xfc000000, 0x68000000, "base"),
+    (Encoding::Ldr, 0xfc000000, 0x6c000000, "base"),
+    (Encoding::Sdl, 0xfc000000, 0xb0000000, "base"),
+    (Encoding::Sdr, 0xfc000000, 0xb4000000, "base"),
 ];

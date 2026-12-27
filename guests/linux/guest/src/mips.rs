@@ -12,9 +12,20 @@ const EF_MIPS64R2_N64: u32 = 0x8000_0000;
 const EF_MIPS_LINK_FLAGS: u32 = 7;
 const MIPS_ABI_FP_SOFT: u8 = 3;
 const TRAP_PC: &str = "mips.linux.trap_pc";
-const WIDE_INTRINSICS: &[IntrinsicSig] = &[intrinsic(TRAP_PC, 1, false)];
+const WIDE_INTRINSICS: &[IntrinsicSig] = &wide_intrinsics();
 const fn intrinsic(name: &'static str, args: usize, result: bool) -> IntrinsicSig {
     IntrinsicSig { name, args, result }
+}
+
+const fn wide_intrinsics() -> [IntrinsicSig; 17] {
+    let mut items = [const { intrinsic(TRAP_PC, 1, false) }; 17];
+    let mut i = 0;
+    while i < 8 {
+        items[1 + i] = intrinsic(mips64r2::lift::LOAD_PART[i], 2, true);
+        items[9 + i] = intrinsic(mips64r2::lift::STORE_PART[i], 3, false);
+        i += 1;
+    }
+    items
 }
 
 const INTRINSICS: &[IntrinsicSig] = &[
@@ -100,6 +111,14 @@ impl Mips {
         }
     }
 
+    fn partial_shift(&self, n: usize, i: usize) -> usize {
+        8 * if self.endian == Endian::Big {
+            n - 1 - i
+        } else {
+            i
+        }
+    }
+
     fn load_part(&self, n: usize, cond: &str, addr: &str) -> String {
         let load = if n == 3 {
             let half = self.memory_order(16, &format!("rl_ld16(mem, {addr})"));
@@ -109,6 +128,14 @@ impl Mips {
             } else {
                 format!("({half}) | (({byte}) << 16)")
             }
+        } else if matches!(n, 5..=7) {
+            (0..n)
+                .map(|i| {
+                    let shift = self.partial_shift(n, i);
+                    format!("((uint64_t)rl_ld8(mem, ({addr}) + {i}u) << {shift}u)")
+                })
+                .collect::<Vec<_>>()
+                .join(" | ")
         } else {
             let bits = n * 8;
             self.memory_order(bits, &format!("rl_ld{bits}(mem, {addr})"))
@@ -125,6 +152,16 @@ impl Mips {
             };
             let half = self.memory_order(16, &half);
             format!("rl_st16(mem, {addr}, {half}); rl_st8(mem, ({addr}) + 2u, (uint8_t)({byte}))")
+        } else if matches!(n, 5..=7) {
+            (0..n)
+                .map(|i| {
+                    let shift = self.partial_shift(n, i);
+                    format!(
+                        "rl_st8(mem, ({addr}) + {i}u, (uint8_t)((uint64_t)({value}) >> {shift}u))"
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("; ")
         } else {
             let bits = n * 8;
             let value = self.memory_order(bits, value);
@@ -215,14 +252,19 @@ impl Frontend for Mips {
     }
 
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
+        let (loads, stores): (&[&str], &[&str]) = if self.o32() {
+            (&lift::LOAD_PART, &lift::STORE_PART)
+        } else {
+            (&mips64r2::lift::LOAD_PART, &mips64r2::lift::STORE_PART)
+        };
         match (name, args) {
             (TRAP_PC, [pc]) => Some(format!("c->pc = {pc}")),
             (lift::SYNC_IF, [cond]) => Some(format!("if ({cond}) rl_dmb_full()")),
-            (name, [cond, addr]) => lift::LOAD_PART
+            (name, [cond, addr]) => loads
                 .iter()
                 .position(|&intrinsic| intrinsic == name)
                 .map(|i| self.load_part(i + 1, cond, addr)),
-            (name, [cond, addr, value]) => lift::STORE_PART
+            (name, [cond, addr, value]) => stores
                 .iter()
                 .position(|&intrinsic| intrinsic == name)
                 .map(|i| self.store_part(i + 1, cond, addr, value)),

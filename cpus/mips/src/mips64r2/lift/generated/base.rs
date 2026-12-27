@@ -1140,6 +1140,510 @@ fn sd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     Ok(())
 }
 
+/// `Lwl`.
+///
+/// Cut: MEMr_wrapper, TLBTranslate, addrWrapperUnaligned, rGPR, wGPR.
+fn lwl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = w & 0xffff;
+    let s4: u128 = rt::sext(s3, 16, 64);
+    let v5 = st.gpr(b, (s1) as u8);
+    let v6 = b.konst(Width::new(64), s4);
+    let v7 = b.bin(BinOp::Add, v6, v5);
+    let v8 = st.partial_range(b, v7, true, 4);
+    let v9 = v8.0;
+    let v10 = v8.1;
+    let v11 = st.gpr(b, (s2) as u8);
+    let v12 = b.konst(Width::new(128), 4u128);
+    let v13 = b.cmp(CmpOp::Eq, v10, v12);
+    let v14 = st.load(b, v9, 4, false, Some(v13));
+    let v15 = b.not(v13);
+    let v16 = b.konst(Width::new(128), 3u128);
+    let v17 = b.cmp(CmpOp::Eq, v10, v16);
+    let v18 = b.and(v15, v17);
+    let v19 = st.load(b, v9, 3, false, Some(v18));
+    let v20 = b.extract(v11, 0, Width::new(8));
+    let v21 = b.concat(v19, v20);
+    let v22 = b.not(v17);
+    let v23 = b.and(v15, v22);
+    let v24 = b.konst(Width::new(128), 2u128);
+    let v25 = b.cmp(CmpOp::Eq, v10, v24);
+    let v26 = b.and(v23, v25);
+    let v27 = st.load(b, v9, 2, false, Some(v26));
+    let v28 = b.extract(v11, 0, Width::new(16));
+    let v29 = b.concat(v27, v28);
+    let v30 = b.not(v25);
+    let v31 = b.and(v23, v30);
+    let v32 = b.konst(Width::new(128), 1u128);
+    let v33 = b.cmp(CmpOp::Eq, v10, v32);
+    let v34 = b.and(v31, v33);
+    let v35 = st.load(b, v9, 1, false, Some(v34));
+    let v36 = b.extract(v11, 0, Width::new(24));
+    let v37 = b.concat(v35, v36);
+    let v40 = b.konst(Width::new(32), 0x0);
+    let v41 = b.select(v33, v37, v40);
+    let v42 = b.select(v25, v29, v41);
+    let v43 = b.select(v17, v21, v42);
+    let v44 = b.select(v13, v14, v43);
+    let v45 = b.sext(v44, Width::new(64));
+    st.set_gpr(b, (s2) as u8, v45, None);
+    Ok(())
+}
+
+/// `Lwr`.
+///
+/// Cut: MEMr_wrapper, TLBTranslate, addrWrapperUnaligned, rGPR, wGPR.
+fn lwr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = w & 0xffff;
+    let s4: u128 = rt::sext(s3, 16, 64);
+    let v5 = st.gpr(b, (s1) as u8);
+    let v6 = b.konst(Width::new(64), s4);
+    let v7 = b.bin(BinOp::Add, v6, v5);
+    let v8 = st.partial_range(b, v7, false, 4);
+    let v9 = v8.0;
+    let v10 = v8.1;
+    let v11 = st.gpr(b, (s2) as u8);
+    let v12 = b.konst(Width::new(128), 1u128);
+    let v13 = b.cmp(CmpOp::Eq, v10, v12);
+    let v14 = b.extract(v11, 8, Width::new(24));
+    let v15 = st.load(b, v9, 1, false, Some(v13));
+    let v16 = b.concat(v14, v15);
+    let v17 = b.not(v13);
+    let v18 = b.konst(Width::new(128), 2u128);
+    let v19 = b.cmp(CmpOp::Eq, v10, v18);
+    let v20 = b.and(v17, v19);
+    let v21 = b.extract(v11, 16, Width::new(16));
+    let v22 = st.load(b, v9, 2, false, Some(v20));
+    let v23 = b.concat(v21, v22);
+    let v24 = b.not(v19);
+    let v25 = b.and(v17, v24);
+    let v26 = b.konst(Width::new(128), 3u128);
+    let v27 = b.cmp(CmpOp::Eq, v10, v26);
+    let v28 = b.and(v25, v27);
+    let v29 = b.extract(v11, 24, Width::new(8));
+    let v30 = st.load(b, v9, 3, false, Some(v28));
+    let v31 = b.concat(v29, v30);
+    let v32 = b.not(v27);
+    let v33 = b.and(v25, v32);
+    let v34 = b.konst(Width::new(128), 4u128);
+    let v35 = b.cmp(CmpOp::Eq, v10, v34);
+    let v36 = b.and(v33, v35);
+    let v37 = st.load(b, v9, 4, false, Some(v36));
+    let v40 = b.konst(Width::new(32), 0x0);
+    let v41 = b.select(v35, v37, v40);
+    let v42 = b.select(v27, v31, v41);
+    let v43 = b.select(v19, v23, v42);
+    let v44 = b.select(v13, v16, v43);
+    let v45 = b.sext(v44, Width::new(64));
+    st.set_gpr(b, (s2) as u8, v45, None);
+    Ok(())
+}
+
+/// `Swl`.
+///
+/// Cut: MEMw_wrapper, TLBTranslate, addrWrapperUnaligned, rGPR.
+fn swl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = w & 0xffff;
+    let s4: u128 = rt::sext(s3, 16, 64);
+    let v5 = st.gpr(b, (s1) as u8);
+    let v6 = b.konst(Width::new(64), s4);
+    let v7 = b.bin(BinOp::Add, v6, v5);
+    let v8 = st.partial_range(b, v7, true, 4);
+    let v9 = v8.0;
+    let v10 = v8.1;
+    let v11 = st.gpr(b, (s2) as u8);
+    let v12 = b.konst(Width::new(128), 4u128);
+    let v13 = b.cmp(CmpOp::Eq, v10, v12);
+    let v14 = b.extract(v11, 0, Width::new(32));
+    st.store(b, v9, 4, v14, Some(v13));
+    let v15 = b.not(v13);
+    let v16 = b.konst(Width::new(128), 3u128);
+    let v17 = b.cmp(CmpOp::Eq, v10, v16);
+    let v18 = b.and(v15, v17);
+    let v19 = b.extract(v11, 8, Width::new(24));
+    st.store(b, v9, 3, v19, Some(v18));
+    let v20 = b.not(v17);
+    let v21 = b.and(v15, v20);
+    let v22 = b.konst(Width::new(128), 2u128);
+    let v23 = b.cmp(CmpOp::Eq, v10, v22);
+    let v24 = b.and(v21, v23);
+    let v25 = b.extract(v11, 16, Width::new(16));
+    st.store(b, v9, 2, v25, Some(v24));
+    let v26 = b.not(v23);
+    let v27 = b.and(v21, v26);
+    let v28 = b.konst(Width::new(128), 1u128);
+    let v29 = b.cmp(CmpOp::Eq, v10, v28);
+    let v30 = b.and(v27, v29);
+    let v31 = b.extract(v11, 24, Width::new(8));
+    st.store(b, v9, 1, v31, Some(v30));
+    Ok(())
+}
+
+/// `Swr`.
+///
+/// Cut: MEMw_wrapper, TLBTranslate, addrWrapperUnaligned, rGPR.
+fn swr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = w & 0xffff;
+    let s4: u128 = rt::sext(s3, 16, 64);
+    let v5 = st.gpr(b, (s1) as u8);
+    let v6 = b.konst(Width::new(64), s4);
+    let v7 = b.bin(BinOp::Add, v6, v5);
+    let v8 = st.partial_range(b, v7, false, 4);
+    let v9 = v8.0;
+    let v10 = v8.1;
+    let v11 = st.gpr(b, (s2) as u8);
+    let v12 = b.konst(Width::new(128), 1u128);
+    let v13 = b.cmp(CmpOp::Eq, v10, v12);
+    let v14 = b.extract(v11, 0, Width::new(8));
+    st.store(b, v9, 1, v14, Some(v13));
+    let v15 = b.not(v13);
+    let v16 = b.konst(Width::new(128), 2u128);
+    let v17 = b.cmp(CmpOp::Eq, v10, v16);
+    let v18 = b.and(v15, v17);
+    let v19 = b.extract(v11, 0, Width::new(16));
+    st.store(b, v9, 2, v19, Some(v18));
+    let v20 = b.not(v17);
+    let v21 = b.and(v15, v20);
+    let v22 = b.konst(Width::new(128), 3u128);
+    let v23 = b.cmp(CmpOp::Eq, v10, v22);
+    let v24 = b.and(v21, v23);
+    let v25 = b.extract(v11, 0, Width::new(24));
+    st.store(b, v9, 3, v25, Some(v24));
+    let v26 = b.not(v23);
+    let v27 = b.and(v21, v26);
+    let v28 = b.konst(Width::new(128), 4u128);
+    let v29 = b.cmp(CmpOp::Eq, v10, v28);
+    let v30 = b.and(v27, v29);
+    let v31 = b.extract(v11, 0, Width::new(32));
+    st.store(b, v9, 4, v31, Some(v30));
+    Ok(())
+}
+
+/// `Ldl`.
+///
+/// Cut: MEMr_wrapper, TLBTranslate, addrWrapperUnaligned, rGPR, wGPR.
+fn ldl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = w & 0xffff;
+    let s4: u128 = rt::sext(s3, 16, 64);
+    let v5 = st.gpr(b, (s1) as u8);
+    let v6 = b.konst(Width::new(64), s4);
+    let v7 = b.bin(BinOp::Add, v6, v5);
+    let v8 = st.partial_range(b, v7, true, 8);
+    let v9 = v8.0;
+    let v10 = v8.1;
+    let v11 = st.gpr(b, (s2) as u8);
+    let v12 = b.konst(Width::new(128), 8u128);
+    let v13 = b.cmp(CmpOp::Eq, v10, v12);
+    let v14 = st.load(b, v9, 8, false, Some(v13));
+    let v15 = b.not(v13);
+    let v16 = b.konst(Width::new(128), 7u128);
+    let v17 = b.cmp(CmpOp::Eq, v10, v16);
+    let v18 = b.and(v15, v17);
+    let v19 = st.load(b, v9, 7, false, Some(v18));
+    let v20 = b.extract(v11, 0, Width::new(8));
+    let v21 = b.concat(v19, v20);
+    let v22 = b.not(v17);
+    let v23 = b.and(v15, v22);
+    let v24 = b.konst(Width::new(128), 6u128);
+    let v25 = b.cmp(CmpOp::Eq, v10, v24);
+    let v26 = b.and(v23, v25);
+    let v27 = st.load(b, v9, 6, false, Some(v26));
+    let v28 = b.extract(v11, 0, Width::new(16));
+    let v29 = b.concat(v27, v28);
+    let v30 = b.not(v25);
+    let v31 = b.and(v23, v30);
+    let v32 = b.konst(Width::new(128), 5u128);
+    let v33 = b.cmp(CmpOp::Eq, v10, v32);
+    let v34 = b.and(v31, v33);
+    let v35 = st.load(b, v9, 5, false, Some(v34));
+    let v36 = b.extract(v11, 0, Width::new(24));
+    let v37 = b.concat(v35, v36);
+    let v38 = b.not(v33);
+    let v39 = b.and(v31, v38);
+    let v40 = b.konst(Width::new(128), 4u128);
+    let v41 = b.cmp(CmpOp::Eq, v10, v40);
+    let v42 = b.and(v39, v41);
+    let v43 = st.load(b, v9, 4, false, Some(v42));
+    let v44 = b.extract(v11, 0, Width::new(32));
+    let v45 = b.concat(v43, v44);
+    let v46 = b.not(v41);
+    let v47 = b.and(v39, v46);
+    let v48 = b.konst(Width::new(128), 3u128);
+    let v49 = b.cmp(CmpOp::Eq, v10, v48);
+    let v50 = b.and(v47, v49);
+    let v51 = st.load(b, v9, 3, false, Some(v50));
+    let v52 = b.extract(v11, 0, Width::new(40));
+    let v53 = b.concat(v51, v52);
+    let v54 = b.not(v49);
+    let v55 = b.and(v47, v54);
+    let v56 = b.konst(Width::new(128), 2u128);
+    let v57 = b.cmp(CmpOp::Eq, v10, v56);
+    let v58 = b.and(v55, v57);
+    let v59 = st.load(b, v9, 2, false, Some(v58));
+    let v60 = b.extract(v11, 0, Width::new(48));
+    let v61 = b.concat(v59, v60);
+    let v62 = b.not(v57);
+    let v63 = b.and(v55, v62);
+    let v64 = b.konst(Width::new(128), 1u128);
+    let v65 = b.cmp(CmpOp::Eq, v10, v64);
+    let v66 = b.and(v63, v65);
+    let v67 = st.load(b, v9, 1, false, Some(v66));
+    let v68 = b.extract(v11, 0, Width::new(56));
+    let v69 = b.concat(v67, v68);
+    let v72 = b.konst(Width::new(64), 0x0);
+    let v73 = b.select(v65, v69, v72);
+    let v74 = b.select(v57, v61, v73);
+    let v75 = b.select(v49, v53, v74);
+    let v76 = b.select(v41, v45, v75);
+    let v77 = b.select(v33, v37, v76);
+    let v78 = b.select(v25, v29, v77);
+    let v79 = b.select(v17, v21, v78);
+    let v80 = b.select(v13, v14, v79);
+    st.set_gpr(b, (s2) as u8, v80, None);
+    Ok(())
+}
+
+/// `Ldr`.
+///
+/// Cut: MEMr_wrapper, TLBTranslate, addrWrapperUnaligned, rGPR, wGPR.
+fn ldr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = w & 0xffff;
+    let s4: u128 = rt::sext(s3, 16, 64);
+    let v5 = st.gpr(b, (s1) as u8);
+    let v6 = b.konst(Width::new(64), s4);
+    let v7 = b.bin(BinOp::Add, v6, v5);
+    let v8 = st.partial_range(b, v7, false, 8);
+    let v9 = v8.0;
+    let v10 = v8.1;
+    let v11 = st.gpr(b, (s2) as u8);
+    let v12 = b.konst(Width::new(128), 1u128);
+    let v13 = b.cmp(CmpOp::Eq, v10, v12);
+    let v14 = b.extract(v11, 8, Width::new(56));
+    let v15 = st.load(b, v9, 1, false, Some(v13));
+    let v16 = b.concat(v14, v15);
+    let v17 = b.not(v13);
+    let v18 = b.konst(Width::new(128), 2u128);
+    let v19 = b.cmp(CmpOp::Eq, v10, v18);
+    let v20 = b.and(v17, v19);
+    let v21 = b.extract(v11, 16, Width::new(48));
+    let v22 = st.load(b, v9, 2, false, Some(v20));
+    let v23 = b.concat(v21, v22);
+    let v24 = b.not(v19);
+    let v25 = b.and(v17, v24);
+    let v26 = b.konst(Width::new(128), 3u128);
+    let v27 = b.cmp(CmpOp::Eq, v10, v26);
+    let v28 = b.and(v25, v27);
+    let v29 = b.extract(v11, 24, Width::new(40));
+    let v30 = st.load(b, v9, 3, false, Some(v28));
+    let v31 = b.concat(v29, v30);
+    let v32 = b.not(v27);
+    let v33 = b.and(v25, v32);
+    let v34 = b.konst(Width::new(128), 4u128);
+    let v35 = b.cmp(CmpOp::Eq, v10, v34);
+    let v36 = b.and(v33, v35);
+    let v37 = b.extract(v11, 32, Width::new(32));
+    let v38 = st.load(b, v9, 4, false, Some(v36));
+    let v39 = b.concat(v37, v38);
+    let v40 = b.not(v35);
+    let v41 = b.and(v33, v40);
+    let v42 = b.konst(Width::new(128), 5u128);
+    let v43 = b.cmp(CmpOp::Eq, v10, v42);
+    let v44 = b.and(v41, v43);
+    let v45 = b.extract(v11, 40, Width::new(24));
+    let v46 = st.load(b, v9, 5, false, Some(v44));
+    let v47 = b.concat(v45, v46);
+    let v48 = b.not(v43);
+    let v49 = b.and(v41, v48);
+    let v50 = b.konst(Width::new(128), 6u128);
+    let v51 = b.cmp(CmpOp::Eq, v10, v50);
+    let v52 = b.and(v49, v51);
+    let v53 = b.extract(v11, 48, Width::new(16));
+    let v54 = st.load(b, v9, 6, false, Some(v52));
+    let v55 = b.concat(v53, v54);
+    let v56 = b.not(v51);
+    let v57 = b.and(v49, v56);
+    let v58 = b.konst(Width::new(128), 7u128);
+    let v59 = b.cmp(CmpOp::Eq, v10, v58);
+    let v60 = b.and(v57, v59);
+    let v61 = b.extract(v11, 56, Width::new(8));
+    let v62 = st.load(b, v9, 7, false, Some(v60));
+    let v63 = b.concat(v61, v62);
+    let v64 = b.not(v59);
+    let v65 = b.and(v57, v64);
+    let v66 = b.konst(Width::new(128), 8u128);
+    let v67 = b.cmp(CmpOp::Eq, v10, v66);
+    let v68 = b.and(v65, v67);
+    let v69 = st.load(b, v9, 8, false, Some(v68));
+    let v72 = b.konst(Width::new(64), 0x0);
+    let v73 = b.select(v67, v69, v72);
+    let v74 = b.select(v59, v63, v73);
+    let v75 = b.select(v51, v55, v74);
+    let v76 = b.select(v43, v47, v75);
+    let v77 = b.select(v35, v39, v76);
+    let v78 = b.select(v27, v31, v77);
+    let v79 = b.select(v19, v23, v78);
+    let v80 = b.select(v13, v16, v79);
+    st.set_gpr(b, (s2) as u8, v80, None);
+    Ok(())
+}
+
+/// `Sdl`.
+///
+/// Cut: MEMw_wrapper, TLBTranslate, addrWrapperUnaligned, rGPR.
+fn sdl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = w & 0xffff;
+    let s4: u128 = rt::sext(s3, 16, 64);
+    let v5 = st.gpr(b, (s1) as u8);
+    let v6 = b.konst(Width::new(64), s4);
+    let v7 = b.bin(BinOp::Add, v6, v5);
+    let v8 = st.partial_range(b, v7, true, 8);
+    let v9 = v8.0;
+    let v10 = v8.1;
+    let v11 = st.gpr(b, (s2) as u8);
+    let v12 = b.konst(Width::new(128), 8u128);
+    let v13 = b.cmp(CmpOp::Eq, v10, v12);
+    st.store(b, v9, 8, v11, Some(v13));
+    let v14 = b.not(v13);
+    let v15 = b.konst(Width::new(128), 7u128);
+    let v16 = b.cmp(CmpOp::Eq, v10, v15);
+    let v17 = b.and(v14, v16);
+    let v18 = b.extract(v11, 8, Width::new(56));
+    st.store(b, v9, 7, v18, Some(v17));
+    let v19 = b.not(v16);
+    let v20 = b.and(v14, v19);
+    let v21 = b.konst(Width::new(128), 6u128);
+    let v22 = b.cmp(CmpOp::Eq, v10, v21);
+    let v23 = b.and(v20, v22);
+    let v24 = b.extract(v11, 16, Width::new(48));
+    st.store(b, v9, 6, v24, Some(v23));
+    let v25 = b.not(v22);
+    let v26 = b.and(v20, v25);
+    let v27 = b.konst(Width::new(128), 5u128);
+    let v28 = b.cmp(CmpOp::Eq, v10, v27);
+    let v29 = b.and(v26, v28);
+    let v30 = b.extract(v11, 24, Width::new(40));
+    st.store(b, v9, 5, v30, Some(v29));
+    let v31 = b.not(v28);
+    let v32 = b.and(v26, v31);
+    let v33 = b.konst(Width::new(128), 4u128);
+    let v34 = b.cmp(CmpOp::Eq, v10, v33);
+    let v35 = b.and(v32, v34);
+    let v36 = b.extract(v11, 32, Width::new(32));
+    st.store(b, v9, 4, v36, Some(v35));
+    let v37 = b.not(v34);
+    let v38 = b.and(v32, v37);
+    let v39 = b.konst(Width::new(128), 3u128);
+    let v40 = b.cmp(CmpOp::Eq, v10, v39);
+    let v41 = b.and(v38, v40);
+    let v42 = b.extract(v11, 40, Width::new(24));
+    st.store(b, v9, 3, v42, Some(v41));
+    let v43 = b.not(v40);
+    let v44 = b.and(v38, v43);
+    let v45 = b.konst(Width::new(128), 2u128);
+    let v46 = b.cmp(CmpOp::Eq, v10, v45);
+    let v47 = b.and(v44, v46);
+    let v48 = b.extract(v11, 48, Width::new(16));
+    st.store(b, v9, 2, v48, Some(v47));
+    let v49 = b.not(v46);
+    let v50 = b.and(v44, v49);
+    let v51 = b.konst(Width::new(128), 1u128);
+    let v52 = b.cmp(CmpOp::Eq, v10, v51);
+    let v53 = b.and(v50, v52);
+    let v54 = b.extract(v11, 56, Width::new(8));
+    st.store(b, v9, 1, v54, Some(v53));
+    Ok(())
+}
+
+/// `Sdr`.
+///
+/// Cut: MEMw_wrapper, TLBTranslate, addrWrapperUnaligned, rGPR.
+fn sdr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = w & 0xffff;
+    let s4: u128 = rt::sext(s3, 16, 64);
+    let v5 = st.gpr(b, (s1) as u8);
+    let v6 = b.konst(Width::new(64), s4);
+    let v7 = b.bin(BinOp::Add, v6, v5);
+    let v8 = st.partial_range(b, v7, false, 8);
+    let v9 = v8.0;
+    let v10 = v8.1;
+    let v11 = st.gpr(b, (s2) as u8);
+    let v12 = b.konst(Width::new(128), 1u128);
+    let v13 = b.cmp(CmpOp::Eq, v10, v12);
+    let v14 = b.extract(v11, 0, Width::new(8));
+    st.store(b, v9, 1, v14, Some(v13));
+    let v15 = b.not(v13);
+    let v16 = b.konst(Width::new(128), 2u128);
+    let v17 = b.cmp(CmpOp::Eq, v10, v16);
+    let v18 = b.and(v15, v17);
+    let v19 = b.extract(v11, 0, Width::new(16));
+    st.store(b, v9, 2, v19, Some(v18));
+    let v20 = b.not(v17);
+    let v21 = b.and(v15, v20);
+    let v22 = b.konst(Width::new(128), 3u128);
+    let v23 = b.cmp(CmpOp::Eq, v10, v22);
+    let v24 = b.and(v21, v23);
+    let v25 = b.extract(v11, 0, Width::new(24));
+    st.store(b, v9, 3, v25, Some(v24));
+    let v26 = b.not(v23);
+    let v27 = b.and(v21, v26);
+    let v28 = b.konst(Width::new(128), 4u128);
+    let v29 = b.cmp(CmpOp::Eq, v10, v28);
+    let v30 = b.and(v27, v29);
+    let v31 = b.extract(v11, 0, Width::new(32));
+    st.store(b, v9, 4, v31, Some(v30));
+    let v32 = b.not(v29);
+    let v33 = b.and(v27, v32);
+    let v34 = b.konst(Width::new(128), 5u128);
+    let v35 = b.cmp(CmpOp::Eq, v10, v34);
+    let v36 = b.and(v33, v35);
+    let v37 = b.extract(v11, 0, Width::new(40));
+    st.store(b, v9, 5, v37, Some(v36));
+    let v38 = b.not(v35);
+    let v39 = b.and(v33, v38);
+    let v40 = b.konst(Width::new(128), 6u128);
+    let v41 = b.cmp(CmpOp::Eq, v10, v40);
+    let v42 = b.and(v39, v41);
+    let v43 = b.extract(v11, 0, Width::new(48));
+    st.store(b, v9, 6, v43, Some(v42));
+    let v44 = b.not(v41);
+    let v45 = b.and(v39, v44);
+    let v46 = b.konst(Width::new(128), 7u128);
+    let v47 = b.cmp(CmpOp::Eq, v10, v46);
+    let v48 = b.and(v45, v47);
+    let v49 = b.extract(v11, 0, Width::new(56));
+    st.store(b, v9, 7, v49, Some(v48));
+    let v50 = b.not(v47);
+    let v51 = b.and(v45, v50);
+    let v52 = b.konst(Width::new(128), 8u128);
+    let v53 = b.cmp(CmpOp::Eq, v10, v52);
+    let v54 = b.and(v51, v53);
+    st.store(b, v9, 8, v11, Some(v54));
+    Ok(())
+}
+
 pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
     Some(match enc {
         Encoding::Rotr => rotr,
@@ -1199,5 +1703,13 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         Encoding::Sh => sh,
         Encoding::Sw => sw,
         Encoding::Sd => sd,
+        Encoding::Lwl => lwl,
+        Encoding::Lwr => lwr,
+        Encoding::Swl => swl,
+        Encoding::Swr => swr,
+        Encoding::Ldl => ldl,
+        Encoding::Ldr => ldr,
+        Encoding::Sdl => sdl,
+        Encoding::Sdr => sdr,
     })
 }

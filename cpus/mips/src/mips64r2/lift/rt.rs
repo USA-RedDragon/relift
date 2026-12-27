@@ -1,6 +1,7 @@
-use relift_ir::{Builder, Endian, Order, Value, Width};
+use relift_ir::{BinOp, Builder, Endian, Order, Value, Width};
 
 use super::super::regs;
+use super::{LOAD_PART, STORE_PART};
 use crate::common::rt::Core;
 pub(super) use crate::common::rt::{Exc, Target, sext, sint};
 
@@ -45,6 +46,30 @@ impl St {
         self.core.delay_slot();
     }
 
+    pub(super) fn partial_range(
+        &self,
+        b: &mut Builder,
+        addr: Value,
+        left: bool,
+        bytes: u32,
+    ) -> (Value, Value) {
+        let width = b.addr_width();
+        let addr = b.trunc(addr, width);
+        let off = b.extract(addr, 0, Width::new(bytes.trailing_zeros()));
+        let off = b.zext(off, Width::W128);
+        if left == (self.endian == Endian::Little) {
+            let mask = b.konst(width, width.mask() & !u128::from(bytes - 1));
+            let start = b.and(addr, mask);
+            let start = b.zext(start, Width::W64);
+            let one = b.konst(Width::W128, 1);
+            (start, b.bin(BinOp::Add, off, one))
+        } else {
+            let start = b.zext(addr, Width::W64);
+            let size = b.konst(Width::W128, u128::from(bytes));
+            (start, b.bin(BinOp::Sub, size, off))
+        }
+    }
+
     pub(super) fn load(
         &self,
         b: &mut Builder,
@@ -53,9 +78,14 @@ impl St {
         linked: bool,
         guard: Option<Value>,
     ) -> Value {
-        debug_assert!(!linked && self.core.guard(b, guard).is_none());
+        debug_assert!(!linked);
         let addr = b.trunc(addr, b.addr_width());
-        b.load(addr, Width::new(8 * n), self.endian, Order::Plain)
+        let width = Width::new(8 * n);
+        if let Some(g) = self.core.guard(b, guard) {
+            b.intrinsic(LOAD_PART[n as usize - 1], &[g, addr], Some(width))
+        } else {
+            b.load(addr, width, self.endian, Order::Plain)
+        }
     }
 
     pub(super) fn store(
@@ -66,10 +96,13 @@ impl St {
         value: Value,
         guard: Option<Value>,
     ) {
-        debug_assert!(self.core.guard(b, guard).is_none());
         let addr = b.trunc(addr, b.addr_width());
         let value = b.trunc(value, Width::new(8 * n));
-        b.store(addr, value, self.endian, Order::Plain);
+        if let Some(g) = self.core.guard(b, guard) {
+            b.intrinsic(STORE_PART[n as usize - 1], &[g, addr, value], None);
+        } else {
+            b.store(addr, value, self.endian, Order::Plain);
+        }
     }
 
     pub(super) fn exception(

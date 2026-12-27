@@ -345,16 +345,20 @@ fn value(g: &mut Gen<'_, Mips>, v: &V) -> R<String> {
 }
 
 fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
-    if name == "addrWrapperUnaligned" && profile().name == "mips32r2" {
+    if name == "addrWrapperUnaligned" && matches!(profile().name, "mips32r2" | "mips64r2") {
         let addr = g.dx(&a[0])?;
         let side = enum_name(g, &a[2], "WordTypeUnaligned")?;
-        let left = match side.as_str() {
-            "WL" => true,
-            "WR" => false,
-            _ => return fail("MIPS32r2 partial word side"),
+        let args = match (profile().name, side.as_str()) {
+            ("mips32r2", "WL") => "true",
+            ("mips32r2", "WR") => "false",
+            ("mips64r2", "WL") => "true, 4",
+            ("mips64r2", "WR") => "false, 4",
+            ("mips64r2", "DL") => "true, 8",
+            ("mips64r2", "DR") => "false, 8",
+            _ => return fail("Linux MIPS partial memory side"),
         };
         g.used_cut.insert("addrWrapperUnaligned");
-        let pair = g.dy_name(format!("st.partial_range(b, {addr}, {left})"));
+        let pair = g.dy_name(format!("st.partial_range(b, {addr}, {args})"));
         return Ok(Some(V::tuple(vec![
             g.dy(K::Bits(64), format!("{pair}.0")),
             g.dy(K::Int, format!("{pair}.1")),

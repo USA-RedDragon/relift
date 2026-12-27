@@ -20,6 +20,28 @@ pub use crate::common::rt::IN_DELAY;
 
 pub const SYSCALL: u32 = 0;
 pub const ADDRESS_ERROR_LOAD: u32 = crate::common::rt::EXC_GUARD + rt::Exc::AdEL.code();
+/// Guarded partial loads, indexed by byte width minus one.
+pub const LOAD_PART: [&str; 8] = [
+    "mips64r2.load_if8",
+    "mips64r2.load_if16",
+    "mips64r2.load_if24",
+    "mips64r2.load_if32",
+    "mips64r2.load_if40",
+    "mips64r2.load_if48",
+    "mips64r2.load_if56",
+    "mips64r2.load_if64",
+];
+/// Guarded partial stores, indexed by byte width minus one.
+pub const STORE_PART: [&str; 8] = [
+    "mips64r2.store_if8",
+    "mips64r2.store_if16",
+    "mips64r2.store_if24",
+    "mips64r2.store_if32",
+    "mips64r2.store_if40",
+    "mips64r2.store_if48",
+    "mips64r2.store_if56",
+    "mips64r2.store_if64",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiftError {
