@@ -191,6 +191,9 @@ uint64_t h_sigprocmask(rl_orbis_call *k)
     return 0;
 }
 
+uint64_t h__nanosleep(rl_orbis_call *k) { return h_nanosleep(k); }
+uint64_t h__sigprocmask(rl_orbis_call *k) { return h_sigprocmask(k); }
+
 uint64_t h_sigaction(rl_orbis_call *k)
 {
     if (!sig_valid(k->a[0]))

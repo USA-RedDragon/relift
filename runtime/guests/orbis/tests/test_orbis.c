@@ -94,6 +94,7 @@ static const char *const g_imports[] = {
     "sceKernelOpen", "sceKernelClose", "sceKernelStat", "sceKernelFstat", "sceKernelRead", "sceKernelGetdents", "sceKernelPread",
     "sceKernelUnlink", "sceKernelRename", "sceKernelUtimes", "sceKernelMkdir",
     "sceKernelRmdir", "rmdir", "unlink",
+    "_open", "_read", "_close", "_nanosleep", "_sigprocmask",
     "__tls_get_addr",
     "memcpy", "memset", "strcmp", "strlen", "strncat", "strncmp", "strncpy", "strstr",
     "__cxa_atexit", "__cxa_finalize",
@@ -4947,6 +4948,51 @@ TEST(orbis_app0_removal_exports_preserve_the_read_only_mount)
     CHECK(f != NULL);
     CHECK_EQ(fgetc(f), 42);
     CHECK_EQ(fclose(f), 0);
+}
+
+TEST(orbis_libkernel_underscored_io_exports_share_app0_and_errno)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-rawioXXXXXX"));
+    char path[PATH_MAX + 32];
+    snprintf(path, sizeof path, "%s/data", dir.path);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite("abc", 1, 3, f), 3);
+    CHECK_EQ(fclose(f), 0);
+    g_c = boot(dir.path);
+    CHECK(g_c != NULL);
+    uint64_t name = scratch(), out = name + 32, err = H0("__error");
+    CHECK(err != 0);
+    CHECK(rl_orbis_write(name, "/app0/data", sizeof "/app0/data"));
+    uint64_t fd = H3("_open", name, UINT64_C(0xfeedbeef00000000), UINT64_MAX);
+    CHECK(fd >= 3 && fd < 128);
+    CHECK_EQ(H3("_read", fd | UINT64_C(0xfeedbeef00000000), out, 2), 2);
+    char text[2];
+    CHECK(rl_orbis_read(out, text, sizeof text));
+    CHECK(!memcmp(text, "ab", sizeof text));
+    CHECK_EQ(H3("sceKernelRead", fd, out, 2), 1);
+    CHECK_EQ(H1("_close", fd | UINT64_C(0xfeedbeef00000000)), 0);
+    CHECK_EQ(H3("_read", fd, out, 1), UINT64_MAX);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), err), 9);
+    CHECK_EQ(H3("_open", name, 1, 0), UINT64_MAX);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), err), 30);
+}
+
+TEST(orbis_libkernel_underscored_time_and_mask_preserve_posix_results)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t out = scratch(), err = H0("__error");
+    CHECK(err != 0);
+    const int64_t zero[2] = { 0, 0 };
+    CHECK(rl_orbis_write(out, zero, sizeof zero));
+    CHECK_EQ(H2("_nanosleep", out, 0), 0);
+    CHECK_EQ(H2("_nanosleep", 0, 0), UINT64_MAX);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), err), 14);
+    CHECK_EQ(H3("_sigprocmask", UINT64_C(0xfeedbeef00000003), out, out + 16), 0);
+    CHECK_EQ(H3("_sigprocmask", 4, out, 0), UINT64_MAX);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), err), 22);
 }
 
 TEST(orbis_sce_fs_reads_app0_without_writing_input)

@@ -251,6 +251,11 @@ sceKernelUnlink
 sceKernelRmdir
 rmdir
 unlink
+_open
+_read
+_close
+_nanosleep
+_sigprocmask
 sceKernelRename
 sceKernelUtimes
 sceKernelMkdir

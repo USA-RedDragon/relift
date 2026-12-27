@@ -353,6 +353,14 @@ uint64_t h_sceKernelOpen(rl_orbis_call *k)
     return (uint64_t)fd;
 }
 
+uint64_t h__open(rl_orbis_call *k)
+{
+    uint64_t rc = h_sceKernelOpen(k);
+    return rc >= UINT64_C(0x80020000) ? rl_orbis_fail((int)(rc - UINT64_C(0x80020000))) : rc;
+}
+
+uint64_t h__close(rl_orbis_call *k) { return h_close(k); }
+
 uint64_t h_sceKernelClose(rl_orbis_call *k)
 {
     int e = rl_orbis_fd_close((int32_t)k->a[0]);
@@ -421,17 +429,16 @@ static int64_t positional_read(int fd, void *buf, size_t n, uint64_t offset)
 #endif
 }
 
-static uint64_t read_bytes(rl_orbis_call *k, bool positional)
+static int64_t read_bytes(rl_orbis_call *k, bool positional, const char *api)
 {
-    uint64_t n = k->a[2], addr = k->a[1], done = 0, offset = k->a[3];
-    const char *api = positional ? "sceKernelPread" : "sceKernelRead";
+    uint64_t n = k->a[2], addr = k->a[1], done = 0, offset = positional ? k->a[3] : 0;
     if (n > INT64_MAX)
-        return rl_orbis_sce_error(named_error(api, "unsupported byte count", RL_ORBIS_EINVAL));
+        return -named_error(api, "unsupported byte count", RL_ORBIS_EINVAL);
     if (positional && offset > INT64_MAX)
-        return rl_orbis_sce_error(RL_ORBIS_EINVAL);
+        return -RL_ORBIS_EINVAL;
     int h = rl_orbis_fd_dup((int32_t)k->a[0]);
     if (h < 0)
-        return rl_orbis_sce_error(guest_errno(errno));
+        return -guest_errno(errno);
     int e = 0;
     if (positional) {
         uint8_t st[STAT_BYTES] = { 0 };
@@ -471,11 +478,23 @@ static uint64_t read_bytes(rl_orbis_call *k, bool positional)
             break;
     }
     close(h);
-    return done || !e ? done : rl_orbis_sce_error(e);
+    return done || !e ? (int64_t)done : -e;
 }
 
-uint64_t h_sceKernelRead(rl_orbis_call *k) { return read_bytes(k, false); }
-uint64_t h_sceKernelPread(rl_orbis_call *k) { return read_bytes(k, true); }
+static uint64_t sce_read(rl_orbis_call *k, bool positional, const char *api)
+{
+    int64_t n = read_bytes(k, positional, api);
+    return n < 0 ? rl_orbis_sce_error((int)-n) : (uint64_t)n;
+}
+
+uint64_t h_sceKernelRead(rl_orbis_call *k) { return sce_read(k, false, "sceKernelRead"); }
+uint64_t h_sceKernelPread(rl_orbis_call *k) { return sce_read(k, true, "sceKernelPread"); }
+
+uint64_t h__read(rl_orbis_call *k)
+{
+    int64_t n = read_bytes(k, false, "_read");
+    return n < 0 ? rl_orbis_fail((int)-n) : (uint64_t)n;
+}
 
 static int64_t read_dirents(int h, void *data, void *arg)
 {

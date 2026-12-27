@@ -2805,6 +2805,7 @@ _citrus_prop_parse_variable	freebsd
 _citrus_stdenc_close	freebsd
 _citrus_stdenc_open	freebsd
 _citrus_unmap_file	freebsd
+_close	relift
 _creat	freebsd
 _dl_iterate_phdr_locked	freebsd
 _err	freebsd
@@ -2841,6 +2842,7 @@ _malloc_postfork	freebsd
 _malloc_prefork	freebsd
 _malloc_thread_cleanup	freebsd
 _mcleanup	freebsd
+_nanosleep	relift
 _ns_flagdata	freebsd
 _nsdbtaddsrc	freebsd
 _nsdbtput	freebsd
@@ -2850,6 +2852,7 @@ _nsyylex	freebsd
 _nsyylineno	freebsd
 _nsyyparse	freebsd
 _null_auth	freebsd
+_open	relift
 _pause	freebsd
 _pli_rtli_version	freebsd
 _pthread_atfork	freebsd
@@ -2984,6 +2987,7 @@ _pthread_testcancel	freebsd
 _pthread_timedjoin_np	freebsd
 _pthread_yield	freebsd
 _raise	freebsd
+_read	relift
 _res	freebsd
 _res_close	freebsd
 _rpc_dtablesize	freebsd
@@ -2998,6 +3002,7 @@ _rtld_is_dlopened	freebsd
 _rtld_thread_init	freebsd
 _seterr_reply	freebsd
 _setjmp	freebsd
+_sigprocmask	relift
 _sleep	freebsd
 _spinlock	freebsd
 _spinunlock	freebsd
