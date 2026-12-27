@@ -17,6 +17,18 @@ fn native_wave64_catalog_keeps_a_bounded_raw_buffer() {
     let mut catalog = Catalog::new();
     add(&mut catalog, 0x300, &code, 0x88, 0xc0000, [1, 1, 1], None)
         .expect("native singleton raw buffer");
+    let mut paired = Catalog::new();
+    add(
+        &mut paired,
+        0x300,
+        &code,
+        0x88,
+        0xc0000,
+        [1, 1, 1],
+        Some(true),
+    )
+    .unwrap();
+    assert_same_emitted_compute(&catalog, &paired);
     let (key, kernel) = catalog.first_key_value().unwrap();
     assert_eq!(key.rsrc2, 0x88);
     assert_eq!(
@@ -113,6 +125,69 @@ fn native_single_lane_preserves_an_assembled_vsharp_recipe() {
     across[24..28].copy_from_slice(&0xbe930380u32.to_le_bytes());
     let (_, inst) = reachable(&across).unwrap();
     assert!(recipe::build(&inst, 4).is_none());
+}
+
+#[test]
+fn vcc_recipe_keeps_each_half_and_kills_written_words() {
+    let prefix = [0xbeea0400, 0xbe920302, 0xbe930303, 0xbe931d98];
+    let suffix = [
+        0xe0300000, 0x80040000, 0xbf8c0000, 0xe0700004, 0x80040000, 0xbf810000,
+    ];
+    let prove = |between: &[u32], low: u32, high: u32| {
+        let code = bytes(&[prefix.as_slice(), between, &[low, high], suffix.as_slice()].concat());
+        let (_, inst) = reachable(&code).unwrap();
+        recipe::build(&inst, 4)
+    };
+    let low = 0xbe90036a;
+    let high = 0xbe91036b;
+    assert!(
+        prove(&[], low, high).is_some(),
+        "VCC pair copied from user SGPRs"
+    );
+    assert!(
+        prove(&[0x806a8100], 0xbe900300, high).is_some(),
+        "S_ADD to low must preserve high"
+    );
+    assert!(prove(&[0x806a8100], low, high).is_none(), "S_ADD kills low");
+    assert!(
+        prove(&[0x806b8100], low, high).is_none(),
+        "S_ADD kills high"
+    );
+    assert!(
+        prove(&[0x7d840f02], low, high).is_none(),
+        "implicit compare kills both"
+    );
+    assert!(
+        prove(&[0x50140f02], low, high).is_none(),
+        "implicit carry kills both"
+    );
+    assert!(
+        prove(&[0xd4c2006a, 0x00000902], low, high).is_none(),
+        "explicit compare kills both"
+    );
+    assert!(
+        prove(&[0xd4c2000a, 0x00000902], low, high).is_some(),
+        "compare to s10 does not kill VCC"
+    );
+    assert!(
+        prove(&[0xd70f6a0a, 0x00000902], low, high).is_none(),
+        "explicit carry kills both"
+    );
+    let code = bytes(&[prefix.as_slice(), &[low, high], suffix.as_slice()].concat());
+    let mut catalog = Catalog::new();
+    add(
+        &mut catalog,
+        0x300,
+        &code,
+        0x88,
+        0xc0000,
+        [1, 1, 1],
+        Some(true),
+    )
+    .unwrap();
+    let mut emitted = String::new();
+    emit(&catalog, &mut emitted).unwrap();
+    assert!(emitted.contains(".recipe = recipe0"));
 }
 
 #[test]

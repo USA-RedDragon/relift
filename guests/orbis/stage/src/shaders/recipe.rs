@@ -1,10 +1,11 @@
 //! Acyclic, dispatch-uniform V# recipes for the single-work-item raw path.
 
-use relift_gpu_amdgpu::Inst;
+use relift_gpu_amdgpu::{Inst, table::Kind};
 use std::collections::BTreeMap;
 
 const MAX: usize = 128;
-const SGPRS: usize = 106;
+const VCC_LO: usize = 106;
+const SGPRS: usize = VCC_LO + 2;
 type State = [Option<u32>; SGPRS];
 pub(super) type Recipe = Vec<[u32; 3]>;
 
@@ -19,13 +20,36 @@ fn append(ops: &mut Recipe, op: u32, a: u32, b: u32) -> Option<u32> {
 
 fn source(i: &Inst, state: &State, ops: &mut Recipe) -> Option<u32> {
     let value = match i.field("SSRC0")? {
-        r @ 0..=105 => return state[r as usize],
+        r if (r as usize) < SGPRS => return state[r as usize],
         c @ 128..=192 => c - 128,
         c @ 193..=208 => 192u32.wrapping_sub(c),
         255 if i.words() == 2 => i.raw[1],
         _ => return None,
     };
     append(ops, 0, value, 0)
+}
+
+fn clobber(i: &Inst, state: &mut State) -> Option<()> {
+    let enc = i.encoding().name;
+    for o in i.op().operands.iter().filter(|o| o.output) {
+        let reg = match o.kind {
+            Kind::Vcc => VCC_LO,
+            Kind::Sreg
+                if enc.contains("VOPC") && enc.contains("SDWA") && i.field("SD") == Some(0) =>
+            {
+                VCC_LO
+            }
+            Kind::Sreg | Kind::Sdst => i.field(o.field?)? as usize,
+            Kind::Exec | Kind::Vgpr => continue,
+            _ => return None,
+        };
+        for half in reg..reg + usize::from(o.bits).div_ceil(32) {
+            if let Some(word) = state.get_mut(half) {
+                *word = None;
+            }
+        }
+    }
+    Some(())
 }
 
 fn join(incoming: &mut Option<State>, state: State) {
@@ -93,6 +117,44 @@ pub(super) fn build(p: &[Inst], users: u32) -> Option<(u32, i32, i32, Recipe)> {
                 };
                 state[dst] = Some(ins);
             }
+            "S_MOV_B64" => {
+                let dst = i.field("SDST")? as usize;
+                let src = i.field("SSRC0")? as usize;
+                if dst + 1 >= SGPRS || src + 1 >= SGPRS || (dst | src) & 1 != 0 {
+                    return None;
+                }
+                let words = [state[src], state[src + 1]];
+                for (half, word) in words.into_iter().enumerate() {
+                    state[dst + half] = match word {
+                        Some(id) => Some(append(&mut ops, 3, id, 0)?),
+                        None => None,
+                    };
+                }
+            }
+            "S_ADD_U32"
+            | "S_ADDC_U32"
+            | "S_ADD_I32"
+            | "S_SUB_U32"
+            | "S_SUBB_U32"
+            | "S_SUB_I32"
+            | "S_OR_B32"
+            | "S_AND_B32"
+            | "S_LSHL_B32"
+            | "S_LSHR_B32"
+            | "S_LSHL_B64"
+            | "S_LSHR_B64"
+            | "S_CSELECT_B32"
+            | "S_CSELECT_B64"
+            | "S_ADDK_I32"
+            | "V_READFIRSTLANE_B32"
+            | "V_READLANE_B32"
+            | "V_ADD_CO_U32"
+            | "V_ADD_CO_CI_U32"
+            | "V_SUB_CO_U32"
+            | "V_SUB_CO_CI_U32"
+            | "V_SUBREV_CO_U32"
+            | "V_SUBREV_CO_CI_U32" => clobber(i, &mut state)?,
+            n if n.starts_with("V_CMP_") || n.starts_with("V_CMPX_") => clobber(i, &mut state)?,
             "BUFFER_LOAD_DWORD" | "BUFFER_STORE_DWORD" => {
                 if i.field("SOFFSET") != Some(128)
                     || ["IDXEN", "OFFEN", "TFE", "LDS", "GLC", "SLC", "DLC"]
