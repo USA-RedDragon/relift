@@ -1575,7 +1575,13 @@ fn static_barriers(p: &[Inst], live: &[bool], pred: &[Vec<usize>]) -> Res<u32> {
     Ok(count)
 }
 
+mod vertex_batch;
+pub use vertex_batch::{check_exports as check_vertex_exports, vertex_reader};
+
 pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+    if let (Stage::Vertex, Some(group)) = (o.stage, o.workgroup) {
+        return vertex_batch::lower(p, o, group);
+    }
     translate(p, o, Variant::Default)
 }
 
@@ -1723,9 +1729,11 @@ enum Variant {
     Point,
     Joined,
     Live,
+    VertexBatch,
 }
 
 fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
+    let packed = matches!(variant, Variant::VertexBatch);
     let point = matches!(variant, Variant::Point);
     let joined = matches!(variant, Variant::Joined);
     let live_view = matches!(variant, Variant::Live);
@@ -1830,7 +1838,8 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
         }
         for (i, _) in p.iter().zip(&live).filter(|(_, l)| **l) {
             if i.name().starts_with("S_SUBVECTOR_LOOP")
-                || matches!(i.encoding().name, "ENC_EXP" | "ENC_VINTRP")
+                || i.encoding().name == "ENC_VINTRP"
+                || (!packed && i.encoding().name == "ENC_EXP")
             {
                 return unsupported(i, "wave64 compute");
             }
@@ -1948,7 +1957,12 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
         t.inits.push((var, zero));
         t.indexed_bank = Some(var);
     }
-    if !o.known_answer {
+    let batch = if packed {
+        Some(vertex_batch::Batch::begin(&mut t, o.user_sgprs)?)
+    } else {
+        None
+    };
+    if !o.known_answer && !packed {
         t.graphics_inputs(o)?;
         if quad {
             t.check_quad_layout();
@@ -2021,6 +2035,10 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
             let name = i.name();
             end = match name {
                 "S_ENDPGM" => End::Stop,
+                "EXP" if let Some(batch) = &batch => {
+                    batch.export(&mut t, i)?;
+                    End::Next
+                }
                 "S_WQM_B64" | "S_MOV_B64" if quad => End::Next,
                 "V_ADD_F32" | "V_MUL_F32" if quad && i.encoding().name == "VOP2_VOP_SDWA" => {
                     t.quad_sdwa(i, o.dx10_clamp);
@@ -2147,6 +2165,8 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                         | "S_MOV_B32"
                         | "S_BUFFER_LOAD_DWORD"
                         | "V_LSHLREV_B32"
+                        | "V_CMP_EQ_U32"
+                        | "V_CNDMASK_B32"
                         | "S_CMP_LG_U32"
                         | "S_CBRANCH_SCC1"
                         | "V_MUL_LO_U32"

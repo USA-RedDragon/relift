@@ -16,6 +16,7 @@ mod salu;
 mod sdwa;
 mod smem;
 mod valu;
+mod vertex_batch;
 mod vmem;
 
 #[test]

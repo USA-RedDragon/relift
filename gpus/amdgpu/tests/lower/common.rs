@@ -320,6 +320,9 @@ pub fn execute_module(
     let set = u32::from(o.stage == relift_gpu_amdgpu::lower::Stage::Pixel);
     env.uniforms.insert((set, ABI_BINDING), abi_at);
     env.uniforms.insert((set, MEMORY_BINDING), mem_at);
+    if o.stage == relift_gpu_amdgpu::lower::Stage::Vertex && o.workgroup.is_some() {
+        env.uniforms.insert((set, 2), mem_at);
+    }
     let mut regions = vec![(abi_at, bytes(&inv.abi)), (mem_at, bytes(&inv.mem))];
     let mut at = 0x100_0000u64;
     for (key, data) in &inv.inputs {

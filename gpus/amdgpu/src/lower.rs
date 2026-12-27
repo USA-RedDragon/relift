@@ -68,7 +68,7 @@ mod rcp;
 mod salu;
 mod smem;
 mod tx;
-pub use tx::lower_ps5_live_v1;
+pub use tx::{check_vertex_exports, lower_ps5_live_v1, vertex_reader};
 mod valu;
 mod vmem;
 
@@ -101,6 +101,9 @@ pub struct Workgroup {
 #[derive(Clone, Debug)]
 pub struct Options {
     pub stage: Stage,
+    /// On PS5 Vertex, [wave size,1,1] with no system fields selects a
+    /// dense compute prepass. ABI word 32 is the vertex count; dispatch
+    /// ceil(count / wave size) workgroups, then use [`vertex_reader`].
     pub workgroup: Option<Workgroup>,
     /// 32 or 64 lanes.
     pub wave64: bool,
@@ -560,5 +563,6 @@ pub mod fault {
     pub const LDS_UNINITIALIZED: u32 = 1 << 20;
     pub const LDS_CONFLICT: u32 = 1 << 21;
     pub const LDS_BOUNDS: u32 = 1 << 22;
+    pub const VERTEX_EXPORT: u32 = 1 << 23;
     pub const QUAD_LAYOUT: u32 = 0x4000_0000;
 }
