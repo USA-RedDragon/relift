@@ -4480,6 +4480,12 @@ sceAudioOutOpen	relift
 sceAudioOutOutput	relift
 sceAudioOutSetMixLevelPadSpk	relift
 sceAudioOutSetVolume	relift
+sceAvPlayerClose	relift
+sceAvPlayerInitEx	relift
+sceAvPlayerIsActive	relift
+sceAvPlayerPostInit	relift
+sceAvPlayerStop	relift
+sceAvPlayerStreamCount	relift
 sceCommonDialogInitialize	orbdata,relift
 sceImeClose	orbdata
 sceImeDialogGetResult	relift

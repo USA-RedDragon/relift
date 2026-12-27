@@ -143,6 +143,12 @@ sceAudioOutSetVolume
 sceAppContentAppParamGetInt
 sceAppContentInitialize
 sceNetCtlCheckCallback
+sceAvPlayerClose
+sceAvPlayerInitEx
+sceAvPlayerIsActive
+sceAvPlayerPostInit
+sceAvPlayerStop
+sceAvPlayerStreamCount
 sceNetCtlGetState
 sceNetCtlRegisterCallback
 sceNetCtlUnregisterCallback

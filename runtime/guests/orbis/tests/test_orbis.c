@@ -52,6 +52,7 @@ static const char *const g_imports[] = {
     "sceNetCtlCheckCallback", "sceNetCtlGetState", "sceNetCtlRegisterCallback", "sceNetCtlUnregisterCallback",
     "sceNetErrnoLoc", "sceNetInetPton", "sceNetSocketClose",
     "sceNpGetAccountIdA",
+    "sceAvPlayerClose", "sceAvPlayerInitEx", "sceAvPlayerIsActive", "sceAvPlayerPostInit", "sceAvPlayerStop", "sceAvPlayerStreamCount",
     "sceAgcDcbSetIndexBuffer", "sceAgcDcbSetIndexCount", "sceAgcDcbSetNumInstances",
     "sceAgcDcbSetCxRegisterDirect", "sceAgcDcbSetUcRegisterDirect", "sceAgcCbSetShRegisterRangeDirect",
     "sceAgcDcbSetCxRegistersIndirect", "sceAgcDcbSetShRegistersIndirect", "sceAgcDcbSetUcRegistersIndirect",
@@ -1498,6 +1499,27 @@ static uint64_t agc_cb_sh_range_fn(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+enum { AV_ALLOC = CODE + 0x320, AV_FREE = CODE + 0x360, AV_CB_LOG = DATA + 0xf00 };
+
+static uint64_t av_alloc_fn(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t count = rl_ld64(mem, AV_CB_LOG);
+    rl_st64(mem, AV_CB_LOG, count + 1);
+    rl_st64(mem, AV_CB_LOG + 8, c->r[RL_X64_RDI]);
+    rl_st64(mem, AV_CB_LOG + 16, c->r[RL_X64_RSI]);
+    rl_st64(mem, AV_CB_LOG + 24, c->r[RL_X64_RDX]);
+    c->r[RL_X64_RAX] = DATA + 0x1000 + count * 0x800;
+    return pop64(c, mem);
+}
+
+static uint64_t av_free_fn(rl_ctx *c, uint8_t *mem)
+{
+    rl_st64(mem, AV_CB_LOG + 32, rl_ld64(mem, AV_CB_LOG + 32) + 1);
+    rl_st64(mem, AV_CB_LOG + 40, c->r[RL_X64_RDI]);
+    rl_st64(mem, AV_CB_LOG + 48, c->r[RL_X64_RSI]);
+    return pop64(c, mem);
+}
+
 static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
@@ -1514,6 +1536,8 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0xd00, 0x70, 0, agc_dcb_instances_fn },
     { CODE + 0xe00, 0x40, 0, agc_dcb_packed_register_fn },
     { CODE + 0xf00, 0x30, 0, agc_cb_sh_range_fn },
+    { AV_ALLOC, 8, 0, av_alloc_fn },
+    { AV_FREE, 8, 0, av_free_fn },
 };
 
 static rl_unit g_unit;
@@ -2994,6 +3018,89 @@ TEST(orbis_ps5_agc_event_builders_emit_measured_packets_with_named_stops)
         CHECK(ok);
     }
 }
+
+TEST(orbis_avplayer_uses_guest_allocation_and_closes_only_the_given_handle)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t init = DATA + 0x800, post = DATA + 0xb00, out = DATA + 0xc00;
+    uint8_t *const mem = rl_orbis_mem();
+    rl_st64(mem, init, 0x230);
+    rl_st64(mem, init + 8, 0x1000);
+    rl_st64(mem, init + 0x10, AV_ALLOC);
+    rl_st64(mem, init + 0x18, AV_FREE);
+    rl_st64(mem, init + 0x20, AV_ALLOC);
+    rl_st64(mem, init + 0x28, AV_FREE);
+    rl_st64(mem, out, UINT64_MAX);
+    CHECK_EQ(H2("sceAvPlayerInitEx", init, out), 0);
+    const uint64_t first = rl_ld64(mem, out);
+    CHECK_EQ(first, DATA + 0x1000);
+    CHECK_EQ(rl_ld64(mem, AV_CB_LOG), 1);
+    CHECK_EQ(rl_ld64(mem, AV_CB_LOG + 8), 0x1000);
+    CHECK_EQ(rl_ld64(mem, AV_CB_LOG + 16), 0x20);
+    CHECK_EQ(rl_ld64(mem, AV_CB_LOG + 24), 0x5c0);
+
+    rl_st64(mem, init + 8, 0x5a5a0000);
+    for (unsigned offset = 0x80; offset <= 0x200; offset += 0x30)
+        rl_st64(mem, init + offset, 0xff);
+    rl_st32(mem, init + 0x228, 6);
+    CHECK_EQ(H2("sceAvPlayerInitEx", init, out), 0);
+    const uint64_t second = rl_ld64(mem, out);
+    CHECK_EQ(second, DATA + 0x1800);
+    CHECK_EQ(rl_ld64(mem, AV_CB_LOG), 2);
+    CHECK_EQ(rl_ld64(mem, AV_CB_LOG + 8), 0x5a5a0000);
+
+    rl_st32(mem, post, 0x800000);
+    rl_st32(mem, post + 8, 1);
+    rl_st32(mem, post + 0x1c, 4);
+    CHECK_EQ(H2("sceAvPlayerPostInit", first, post), 0x806a0001u);
+    CHECK_EQ(H1("sceAvPlayerStop", first), 0x806a0002u);
+    CHECK_EQ(H1("sceAvPlayerStop", first), 0x806a0002u);
+    CHECK_EQ(H2("sceAvPlayerPostInit", second, post + 0x40), 0x806a0001u);
+    CHECK_EQ(H1("sceAvPlayerStreamCount", first), 0);
+    CHECK_EQ(H1("sceAvPlayerStreamCount", second), 0);
+    CHECK_EQ(rl_ld64(mem, AV_CB_LOG), 2);
+    CHECK_EQ(rl_ld64(mem, AV_CB_LOG + 32), 0);
+
+    CHECK_EQ(H1("sceAvPlayerClose", first), 0);
+    CHECK_EQ(rl_ld64(mem, AV_CB_LOG + 32), 1);
+    CHECK_EQ(rl_ld64(mem, AV_CB_LOG + 40), 0x1000);
+    CHECK_EQ(rl_ld64(mem, AV_CB_LOG + 48), first);
+    CHECK_EQ(H1("sceAvPlayerStreamCount", second), 0);
+    CHECK_EQ(H1("sceAvPlayerClose", second), 0);
+    CHECK_EQ(rl_ld64(mem, AV_CB_LOG + 32), 2);
+    CHECK_EQ(rl_ld64(mem, AV_CB_LOG + 40), 0x5a5a0000);
+    CHECK_EQ(rl_ld64(mem, AV_CB_LOG + 48), second);
+
+    const char *names[] = { "sceAvPlayerInitEx", "sceAvPlayerClose", "sceAvPlayerPostInit", "sceAvPlayerStop",
+                            "sceAvPlayerStreamCount", "sceAvPlayerIsActive" };
+    for (unsigned i = 0; i < sizeof names / sizeof names[0]; i++) {
+        const rl_orbis_hle *entry = rl_orbis_hle_find(table_nid(names[i]));
+        CHECK(entry != NULL);
+        CHECK_EQ(entry->profiles, RL_ORBIS_HLE_PS5);
+        CHECK(entry->library != NULL && strcmp(entry->library, "libSceAvPlayer") == 0);
+    }
+}
+
+#ifndef _WIN32
+static int av_unmeasured(void *arg)
+{
+    const char *name = arg;
+    g_c = boot(NULL);
+    if (!g_c)
+        return 1;
+    return (int)H2(name, DATA + 0x800, DATA + 0xc00);
+}
+
+TEST(orbis_avplayer_stops_on_unmeasured_inputs_and_active_abi)
+{
+    char out[4096];
+    CHECK_EQ(in_child(av_unmeasured, "sceAvPlayerInitEx", out, sizeof out), 70);
+    CHECK(strstr(out, "sceAvPlayerInitEx: unsupported initialization profile") != NULL);
+    CHECK_EQ(in_child(av_unmeasured, "sceAvPlayerIsActive", out, sizeof out), 70);
+    CHECK(strstr(out, "sceAvPlayerIsActive: return ABI is not established") != NULL);
+}
+#endif
 
 TEST(orbis_sce_pthread_attrs_and_synchronization_share_guest_state)
 {

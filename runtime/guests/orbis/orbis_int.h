@@ -140,6 +140,9 @@ void rl_orbis_dialogs_reset(void);
 /** @brief Closes the process's legacy audio output streams. */
 void rl_orbis_audio_out_reset(void);
 
+/** @brief Discards player records when the guest process is finished. */
+void rl_orbis_avplayer_reset(void);
+
 /** @brief Retires private kernel synchronization objects and wakes parked waiters. */
 void rl_orbis_kernel_sync_reset(void);
 /** @brief Frees the current guest's virtual mapping names. */

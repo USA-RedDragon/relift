@@ -118,3 +118,9 @@ scePadSetLightBar	libScePad	ps5
 scePadResetLightBar	libScePad	ps5
 scePadSetTriggerEffect	libScePad	ps5
 scePadGetTriggerEffectState	libScePad	ps5
+sceAvPlayerClose	libSceAvPlayer	ps5
+sceAvPlayerInitEx	libSceAvPlayer	ps5
+sceAvPlayerIsActive	libSceAvPlayer	ps5
+sceAvPlayerPostInit	libSceAvPlayer	ps5
+sceAvPlayerStop	libSceAvPlayer	ps5
+sceAvPlayerStreamCount	libSceAvPlayer	ps5
