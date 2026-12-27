@@ -131,6 +131,51 @@ static const ctr_cmd http_cmds[] = {
     { 0x0039, "Finalize", NULL },
 };
 
+/** @brief https://3dbrew.org/wiki/BOSSU:InitializeSession ignores program ID. The zero-ID form of
+ * https://3dbrew.org/wiki/BOSSP:InitializeSessionPrivileged binds the caller too (libctru bossInit).
+ */
+static int boss_initialize(ctr_call *k)
+{
+    if (!k->r.has_pid || (k->cmd[0] != 0x00010082u &&
+        (k->cmd[0] != 0x04010082u || k->s->service != &ctr_srv_boss_p || k->cmd[1] || k->cmd[2])))
+        return ctr_unsupported(k, "only the calling program's BOSS data is available");
+    k->s->state = &ctr_p;
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+/** @brief https://3dbrew.org/wiki/BOSSU:CancelTask and https://3dbrew.org/wiki/BOSSU:GetTaskState.
+ * No tasks are registered on this offline console: https://3dbrew.org/wiki/BOSS_Services#Errors.
+ */
+static int boss_task(ctr_call *k)
+{
+    bool state = k->cmd[0] == 0x00200082u;
+    uint32_t n = k->cmd[1];
+    uint8_t end;
+    if (k->s->state != &ctr_p || (!state && k->cmd[0] != 0x001E0042u) || k->r.mapped_count != 1 ||
+        k->r.mapped[0].perm != 1 || n < 2 || n != k->r.mapped[0].size ||
+        !ctr_read(k->r.mapped[0].addr + n - 1, &end, 1) || end)
+        return ctr_unsupported(k, "expected an initialized BOSS session and terminated task ID");
+    if (state)
+        k->cmd[2] = k->cmd[3] = k->cmd[4] = 0;
+    ctr_reply(k, 0xC8A0F833u, state ? 4 : 1);
+    ctr_reply_mapped(k, 0);
+    return 0;
+}
+
+/// coverage: 3ds/ipc boss:U:0x0001 boss:U:0x001E boss:U:0x0020
+static const ctr_cmd boss_cmds[] = {
+    { 0x0001, "InitializeSession", boss_initialize },
+    { 0x0002, "SetStorageInfo", NULL },
+    { 0x000B, "RegisterTask", NULL },
+    { 0x001E, "CancelTask", boss_task },
+    { 0x0020, "GetTaskState", boss_task },
+    { 0x0401, "InitializeSessionPrivileged", boss_initialize },
+};
+
+CTR_SERVICE_TABLE(boss, boss_cmds)
+const ctr_service ctr_srv_boss_u = { "boss:U", boss_handle, boss_name };
+const ctr_service ctr_srv_boss_p = { "boss:P", boss_handle, boss_name };
+
 CTR_SERVICE_TABLE(soc, soc_cmds)
 CTR_SERVICE_TABLE(http, http_cmds)
 
