@@ -82,6 +82,9 @@ uint64_t h_sceUserServiceGetAccessibilityZoomFollowFocus(rl_orbis_call *k)
 
 uint64_t h_sceUserServiceGetAgeLevel(rl_orbis_call *k)
 {
+    if (rl_orbis_user_service_initialized() && (uint32_t)k->a[0] == UINT32_C(0xff) && k->a[1] &&
+        rl_orbis_guest_accessible(k->a[1], sizeof(uint32_t), RL_VM_W))
+        return USER_PROFILE_NOT_LOGGED_IN;
     rl_orbis_stop_import_args(k->a, "orbis-user-profile", "sceUserServiceGetAgeLevel", "virtual age policy is not configured");
 }
 

@@ -77,6 +77,44 @@ static void check_profile_stop(const char *name, const char *reason)
     CHECK_EQ(rl_orbis_ld64(profile_data), profile_guard);
 }
 
+TEST(orbis_profile_age_rejects_the_measured_logged_out_user)
+{
+    const rl_orbis_hle *h = profile_hle("sceUserServiceGetAgeLevel");
+    CHECK(h != NULL);
+    init_profile();
+    CHECK(rl_orbis_write(profile_data + 8, &profile_guard, sizeof profile_guard));
+    volatile uint64_t rc = UINT64_MAX;
+    rl_orbis_set_stop_hook(catch_profile_stop);
+    if (!setjmp(stopped)) {
+        rl_orbis_call k = { .a = { UINT64_C(0xabcdef01000000ff), profile_data } };
+        rc = h->fn(&k);
+    }
+    rl_orbis_set_stop_hook(NULL);
+    CHECK_EQ(rc, UINT32_C(0x80960009));
+    CHECK_EQ(rl_orbis_ld64(profile_data), profile_guard);
+    CHECK_EQ(rl_orbis_ld64(profile_data + 8), profile_guard);
+}
+
+TEST(orbis_profile_empty_event_poll_rejects_null_output)
+{
+    const rl_orbis_hle *h = profile_hle("sceUserServiceGetEvent");
+    CHECK(h != NULL);
+    init_profile();
+    rl_orbis_call initial = { .a = { profile_data } };
+    CHECK_EQ(h->fn(&initial), 0);
+    volatile uint64_t rc = UINT64_MAX;
+    rl_orbis_set_stop_hook(catch_profile_stop);
+    if (!setjmp(stopped)) {
+        rl_orbis_call empty = { 0 };
+        rc = h->fn(&empty);
+    }
+    rl_orbis_set_stop_hook(NULL);
+    CHECK_EQ(rc, UINT32_C(0x80960005));
+    CHECK(rl_orbis_write(profile_data, &profile_guard, sizeof profile_guard));
+    CHECK_EQ(h->fn(&initial), UINT32_C(0x80960007));
+    CHECK_EQ(rl_orbis_ld64(profile_data), profile_guard);
+}
+
 TEST(orbis_profile_stops_before_inventing_age)
 {
     check_profile_stop("sceUserServiceGetAgeLevel", "age policy");

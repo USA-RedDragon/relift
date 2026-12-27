@@ -65,8 +65,11 @@ uint64_t h_sceUserServiceGetLoginUserIdList(rl_orbis_call *k)
 
 uint64_t h_sceUserServiceGetEvent(rl_orbis_call *k)
 {
-    if (atomic_load(&g_state) == USER_STOPPED)
+    const int state = atomic_load(&g_state);
+    if (state == USER_STOPPED)
         return USER_NOT_INITIALIZED;
+    if (!k->a[0] && state == USER_ACTIVE)
+        return USER_INVALID_ARGUMENT;
     if (!k->a[0])
         rl_orbis_stop("orbis-user-service", "sceUserServiceGetEvent: null event output");
     int pending = USER_LOGIN_PENDING;
