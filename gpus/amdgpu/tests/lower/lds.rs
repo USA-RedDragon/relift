@@ -88,6 +88,43 @@ fn divergent_waves_rejoin_before_exchanging_lds() {
 }
 
 #[test]
+fn ps5_waves_can_retire_between_static_rendezvous() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.workgroup.as_mut().unwrap().lds_blocks = 1;
+    let lower = |words: &[u32]| Isa::Ps5.lower(&Isa::Ps5.decode_all(words).unwrap(), &o);
+    let words = [
+        0x34020082, 0x7e080300, 0x4e080881, 0x7d220880, 0xbf89fffd, 0xbefe03c1, 0xd8340000, 0x1,
+        0xbf8a0000, 0x7da800a0, 0xbf880007, 0x3a0602ff, 0x80, 0xd8d80000, 0x5000003, 0xbf8a0000,
+        0xdc708000, 0x501, 0xbf810000,
+    ];
+    let status = 0x10000 + 4 * u64::from(ABI_FAULT);
+    let mut done = run_spv(&lower(&words).unwrap(), &o);
+    assert_eq!(done.mem.read(status, 4), 0);
+    for lane in 0..64u64 {
+        assert_eq!(
+            done.mem.read(0x100000 + 4 * lane, 4),
+            if lane < 32 {
+                lane ^ 32
+            } else {
+                u64::from(u32::MAX)
+            }
+        );
+    }
+    let mut trap = words.to_vec();
+    trap[10] = 0xbf880008;
+    trap.push(0xbf92002a);
+    let mut done = run_spv(&lower(&trap).unwrap(), &o);
+    assert_eq!(done.mem.read(status, 4), 0x2a40);
+    for code in [
+        prog(&[sopp(8, 1), sopp(10, 0), sopp(10, 0)]),
+        prog(&[sopp(10, 0), sopp(5, -2)]),
+    ] {
+        assert!(lower(&code).unwrap_err().to_string().contains("S_BARRIER"));
+    }
+}
+
+#[test]
 fn lds_shares_values_between_two_guest_waves() {
     let p = prog(&[
         vop2(26, 1, int(2), 0),

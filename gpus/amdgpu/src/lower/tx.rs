@@ -1238,7 +1238,7 @@ fn target(p: &[Inst], starts: &[usize], len: usize, k: usize) -> Res<usize> {
 /// joins only after both successors prove the same next rendezvous. A missing
 /// arm can exit, trap, or cycle without arriving. Tails with no future barrier
 /// impose no constraint on one another.
-fn common_barriers(p: &[Inst], live: &[bool], starts: &[usize], len: usize) -> Res<()> {
+fn common_barriers(p: &[Inst], live: &[bool], starts: &[usize], len: usize) -> Res<Option<u32>> {
     let mut pred = vec![Vec::new(); p.len()];
     let mut ready = Vec::new();
     for (k, i) in p.iter().enumerate() {
@@ -1277,9 +1277,51 @@ fn common_barriers(p: &[Inst], live: &[bool], starts: &[usize], len: usize) -> R
         }
     }
     if let Some(barrier) = waiting.into_iter().flatten().next() {
-        return unsupported(&p[barrier], "branch can bypass workgroup barrier");
+        if p[barrier].isa != crate::Isa::Ps5 {
+            return unsupported(&p[barrier], "branch can bypass workgroup barrier");
+        }
+        return static_barriers(p, live, &pred).map(Some);
     }
-    Ok(())
+    Ok(None)
+}
+
+/// RDNA §4.3: only surviving waves must reach the same instruction. Propagate
+/// each next barrier through its predecessors, including entire barrier-free
+/// cycles, stopping at the preceding barrier. Two labels at any node would
+/// allow live waves to meet at different PCs. S_ENDPGM retires a wave; a trap
+/// still faults the dispatch, but its invocation must finish the rendezvous.
+fn static_barriers(p: &[Inst], live: &[bool], pred: &[Vec<usize>]) -> Res<u32> {
+    let mut next = vec![None; p.len()];
+    let mut todo = Vec::new();
+    for (k, i) in p.iter().enumerate() {
+        if !live[k] || i.name() != "S_BARRIER" {
+            continue;
+        }
+        todo.push(k);
+        while let Some(at) = todo.pop() {
+            if let Some(other) = next[at] {
+                if other != k {
+                    return unsupported(i, "different barriers in one phase");
+                }
+                continue;
+            }
+            next[at] = Some(k);
+            todo.extend_from_slice(&pred[at]);
+        }
+    }
+    let mut seen = vec![false; p.len()];
+    let mut at = 0;
+    let mut count = 0u32;
+    while let Some(k) = next[at] {
+        if std::mem::replace(&mut seen[k], true) {
+            return unsupported(&p[k], "cycle through a workgroup barrier");
+        }
+        count = count
+            .checked_add(1)
+            .ok_or_else(|| LowerError::Unsupported("S_BARRIER phase counter overflow".into()))?;
+        at = k + 1;
+    }
+    Ok(count)
 }
 
 pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
@@ -1439,9 +1481,10 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     if !o.known_answer {
         t.graphics_inputs(o)?;
     }
+    let mut fixed = None;
     if let Some(g) = o.workgroup {
         if t.waves != Some(1) && phases {
-            common_barriers(p, &live, &starts, len)?;
+            fixed = common_barriers(p, &live, &starts, len)?;
         }
         if p.iter()
             .zip(&live)
@@ -1456,6 +1499,7 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     }
     let pc = t.var(0);
     let running = t.var(1);
+    let remaining = fixed.map(|count| t.var(count));
     let phase = if phases && t.waves != Some(1) {
         let next = t.var(0);
         let [outer, begin, sync, exit] = [(); 4].map(|_| t.m.id());
@@ -1473,8 +1517,16 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     let [header, body, cont, merge, sw_merge, dflt] = [(); 6].map(|_| t.m.id());
     t.m.emit_void(op::BRANCH, &[header]);
     t.m.emit_void(op::LABEL, &[header]);
+    let active = remaining.map(|_| {
+        let r = t.ld(running);
+        t.nz(r)
+    });
     t.m.emit_void(op::LOOP_MERGE, &[merge, cont, 0]);
-    t.m.emit_void(op::BRANCH, &[body]);
+    if let Some(active) = active {
+        t.m.emit_void(op::BRANCH_CONDITIONAL, &[active, body, merge]);
+    } else {
+        t.m.emit_void(op::BRANCH, &[body]);
+    }
     t.m.emit_void(op::LABEL, &[body]);
     let pcv = t.ld(pc);
     let labels: Vec<u32> = firsts.iter().map(|_| t.m.id()).collect();
@@ -1564,10 +1616,14 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     t.m.emit_void(op::BRANCH_CONDITIONAL, &[go, header, merge]);
     t.m.emit_void(op::LABEL, &[merge]);
     if let Some((next, outer, sync, exit)) = phase {
-        let n = t.ld(next);
+        let n = t.ld(remaining.unwrap_or(next));
         let again = t.nz(n);
         t.m.emit_void(op::BRANCH_CONDITIONAL, &[again, sync, exit]);
         t.m.emit_void(op::LABEL, &[sync]);
+        if let Some(counter) = remaining {
+            let left = t.opk(op::I_SUB, n, 1);
+            t.st(counter, left);
+        }
         t.rendezvous();
         t.m.emit_void(op::BRANCH, &[outer]);
         t.m.emit_void(op::LABEL, &[exit]);
