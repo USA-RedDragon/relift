@@ -5,6 +5,8 @@ sceAgcDcbSetShRegistersIndirect	libSceAgc	ps5
 sceAgcDcbSetUcRegistersIndirect	libSceAgc	ps5
 sceAgcSetCxRegIndirectPatchSetAddress	libSceAgc	ps5
 sceAgcSetUcRegIndirectPatchSetAddress	libSceAgc	ps5
+sceAgcSetCxRegIndirectPatchAddRegisters	libSceAgc	ps5
+sceAgcSetUcRegIndirectPatchAddRegisters	libSceAgc	ps5
 sceAgcDcbSetCxRegisterDirect	libSceAgc	ps5
 sceAgcDcbSetIndexBuffer	libSceAgc	ps5
 sceAgcDcbSetUcRegisterDirect	libSceAgc	ps5

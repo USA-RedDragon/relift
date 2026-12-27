@@ -134,14 +134,22 @@ uint64_t h_sceAgcDcbSetUcRegistersIndirect(rl_orbis_call *k)
     return append_empty_indirect_regs(k, 0xc0036400u, "sceAgcDcbSetUcRegistersIndirect");
 }
 
+static void read_indirect_packet(uint64_t at, uint32_t header, uint32_t packet[5], const char *name)
+{
+    const size_t bytes = 5 * sizeof packet[0];
+    if (!at || (at & 3) || !rl_orbis_guest_accessible(at, bytes, RL_VM_R) || !rl_orbis_read(at, packet, bytes))
+        rl_orbis_stop("orbis-agc", "%s: unreadable indirect register packet", name);
+    if (packet[0] != header || (packet[1] & 3u) || packet[3] != 0x80000000u)
+        rl_orbis_stop("orbis-agc", "%s: unsupported indirect register packet form", name);
+}
+
 static uint64_t patch_indirect_address(rl_orbis_call *k, uint32_t header, const char *name)
 {
     uint64_t at = k->a[0], address = k->a[1];
     uint32_t packet[5];
-    if (!at || (at & 3) || !rl_orbis_guest_accessible(at, sizeof packet, RL_VM_R) || !rl_orbis_read(at, packet, sizeof packet))
-        rl_orbis_stop("orbis-agc", "%s: unreadable indirect register packet", name);
-    if (packet[0] != header || (packet[1] & 3u) || packet[3] != 0x80000000u || (address & 3) || address >> 48)
-        rl_orbis_stop("orbis-agc", "%s: unsupported indirect register address or packet form", name);
+    read_indirect_packet(at, header, packet, name);
+    if ((address & 3) || address >> 48)
+        rl_orbis_stop("orbis-agc", "%s: unsupported indirect register address", name);
     uint32_t value[] = { (uint32_t)address, (uint32_t)(address >> 32) };
     if (!rl_orbis_guest_accessible(at + 4, sizeof value, RL_VM_W) || !rl_orbis_write(at + 4, value, sizeof value))
         rl_orbis_stop("orbis-agc", "%s: indirect register address is not writable", name);
@@ -162,4 +170,33 @@ uint64_t h_sceAgcSetCxRegIndirectPatchSetAddress(rl_orbis_call *k)
 uint64_t h_sceAgcSetUcRegIndirectPatchSetAddress(rl_orbis_call *k)
 {
     return patch_indirect_address(k, 0xc0036400u, "sceAgcSetUcRegIndirectPatchSetAddress");
+}
+
+static uint64_t patch_indirect_add_one(rl_orbis_call *k, uint32_t header, const char *name)
+{
+    uint64_t at = k->a[0];
+    uint32_t packet[5];
+    read_indirect_packet(at, header, packet, name);
+    if ((uint32_t)k->a[1] != 1 || packet[4] >= 0x3fffu)
+        rl_orbis_stop("orbis-agc", "%s: unmeasured register count increment or count overflow", name);
+    uint32_t count = packet[4] + 1;
+    if (!rl_orbis_guest_accessible(at + 16, sizeof count, RL_VM_W) || !rl_orbis_write(at + 16, &count, sizeof count))
+        rl_orbis_stop("orbis-agc", "%s: indirect register count is not writable", name);
+    return 0;
+}
+
+/** @brief Increment the Cx register count by the observed one entry.
+ * obSCEne de5efc40 report-20261013-172400.log:19447-19471.
+ */
+uint64_t h_sceAgcSetCxRegIndirectPatchAddRegisters(rl_orbis_call *k)
+{
+    return patch_indirect_add_one(k, 0xc0039f00u, "sceAgcSetCxRegIndirectPatchAddRegisters");
+}
+
+/** @brief Increment the Uc register count by the observed one entry.
+ * obSCEne de5efc40 report-20261013-172400.log:25077-25088.
+ */
+uint64_t h_sceAgcSetUcRegIndirectPatchAddRegisters(rl_orbis_call *k)
+{
+    return patch_indirect_add_one(k, 0xc0036400u, "sceAgcSetUcRegIndirectPatchAddRegisters");
 }

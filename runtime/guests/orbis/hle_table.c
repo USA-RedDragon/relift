@@ -94,6 +94,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x71091ef54b8140e9ull, "sceKernelMunmap", h_sceKernelMunmap, NULL, RL_ORBIS_HLE_BOTH },
     { 0x726a3544862f6bdaull, "scePthreadMutexInit", h_scePthreadMutexInit, NULL, RL_ORBIS_HLE_BOTH },
     { 0x7501d612c26da04eull, "pthread_mutexattr_init", h_pthread_mutexattr_init, NULL, RL_ORBIS_HLE_BOTH },
+    { 0x77feae17db190c85ull, "sceAgcSetCxRegIndirectPatchAddRegisters", h_sceAgcSetCxRegIndirectPatchAddRegisters, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x795f70003dab8880ull, "sceKernelStat", h_sceKernelStat, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x7976d44a911a4ec0ull, "scePthreadAttrSetinheritsched", h_scePthreadAttrSetinheritsched, NULL, RL_ORBIS_HLE_BOTH },
     { 0x7a37a471a35036adull, "sceKernelGettimeofday", h_sceKernelGettimeofday, NULL, RL_ORBIS_HLE_BOTH },
@@ -157,6 +158,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xbad3eb55dc62a3ffull, "sceVideoOutGetOutputStatus", h_sceVideoOutGetOutputStatus, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
     { 0xbb64f60e20398512ull, "sceAgcDcbStallCommandBufferParser", h_sceAgcDcbStallCommandBufferParser, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xbcd7b5c387622c2bull, "__tls_get_addr", h___tls_get_addr, "libkernel", RL_ORBIS_HLE_BOTH },
+    { 0xbd1a00accf736889ull, "sceAgcSetUcRegIndirectPatchAddRegisters", h_sceAgcSetUcRegIndirectPatchAddRegisters, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xbd23009b77316136ull, "sceKernelMprotect", h_sceKernelMprotect, NULL, RL_ORBIS_HLE_BOTH },
     { 0xbdc98d37e0005e76ull, "sceAgcSetCxRegIndirectPatchSetAddress", h_sceAgcSetCxRegIndirectPatchSetAddress, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xbe28b014c68d6a60ull, "strstr", h_strstr, "libSceLibcInternal", RL_ORBIS_HLE_PS5 },
@@ -229,4 +231,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xff763918efbf8bbfull, "sceUserServiceGetAccessibilityTriggerEffect", h_sceUserServiceGetAccessibilityTriggerEffect, "libSceUserService", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 222;
+const size_t rl_orbis_hle_count = 224;
