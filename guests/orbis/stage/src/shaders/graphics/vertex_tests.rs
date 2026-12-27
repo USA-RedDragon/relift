@@ -184,3 +184,27 @@ fn new_ngg_parameter_count_matches_registers() {
         }
     }
 }
+
+#[test]
+fn new_ngg_direct_descriptors_must_be_complete_and_immutable() {
+    let mut p = NGG.to_vec();
+    p.extend([
+        0x340e0a84, 0xe0381000, 0x80020a07, 0xe0381000, 0x80030e07, 0xbf8c0070, 0xf80008cf,
+        0x0d0c0b0a, 0xf800020f, 0x11100f0e, 0xbf810000,
+    ]);
+    let c = ngg_catalog(&p, 8, 0).unwrap();
+    assert_eq!(c.entries.len(), 2);
+    for key in c.entries.keys() {
+        assert_eq!(key.raw_quads, 3);
+        let w = key.raw.unwrap();
+        assert_eq!((w.pair, w.size_word), (1, 3));
+    }
+    assert!(ngg_catalog(&p, 7, 0).is_err());
+    for (k, word) in [(16, 0x80010a07), (18, 0x80040e07), (19, 0xbf800000)] {
+        let mut bad = p.clone();
+        bad[k] = word;
+        assert!(ngg_catalog(&bad, 8, 0).is_err());
+    }
+    p.insert(15, 0xbe880380);
+    assert!(ngg_catalog(&p, 8, 0).is_err());
+}

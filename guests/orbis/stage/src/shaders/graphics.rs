@@ -379,7 +379,7 @@ impl Catalog {
                         | flags
                         | if raw.is_some() { RAW_BUFFER } else { 0 },
                     raw,
-                    raw_quads: 0,
+                    raw_quads: raw.map_or(0, |w| w.user_quads),
                     indirect: None,
                 };
                 self.entries.entry(key).or_insert_with(|| (pc, spv.clone()));

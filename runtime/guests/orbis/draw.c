@@ -1304,8 +1304,8 @@ static bool raw_union(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_or
                       const uint32_t *abi, uint64_t *base, uint32_t *bytes)
 {
     uint32_t mask = s->raw_quads;
-    if (s->stage != 3 || (mask >> (s->user_sgprs / 4)) || !(mask & (mask - 1)))
-        return rl_orbis_pm4_fail(p, k, "V# mask requires multiple complete legacy VS user quads");
+    if ((s->stage != 2 && s->stage != 3) || (mask >> (s->user_sgprs / 4)) || (s->stage == 3 && !(mask & (mask - 1))))
+        return rl_orbis_pm4_fail(p, k, "V# mask requires complete NGG or multiple legacy VS user quads");
     if (s->raw_base_lshift || s->raw_size_rshift || s->raw_size_lshift)
         return rl_orbis_pm4_fail(p, k, "V# shifts unsupported for multiple descriptors");
     struct span { uint64_t start, end; } spans[8];
@@ -1314,6 +1314,8 @@ static bool raw_union(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_or
         if (!(mask & (1u << i)))
             continue;
         unsigned lo = 4 * i;
+        if (s->stage == 2 && ((abi[lo + 1] & 0xFFFF0000) || (abi[lo + 3] & 0xFFF80000) != 0x30000000))
+            return rl_orbis_pm4_fail(p, k, "NGG raw V# policy, swizzle or stride");
         if (!count && (s->raw_pair != lo + 1 || s->raw_size_word != lo + 3))
             return rl_orbis_pm4_fail(p, k, "V# first quad disagrees with address or size index");
         uint64_t address = ((uint64_t)(abi[lo + 1] & 0xFFFF) << 32) | abi[lo];

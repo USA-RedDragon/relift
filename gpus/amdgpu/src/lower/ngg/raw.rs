@@ -1,4 +1,4 @@
-//! One immutable unswizzled V# shared by scalar and vector reads.
+//! Immutable raw V# inputs: constructed s0..3 or complete merged user quads.
 //! The draw reconstructs the bounded window from unmodified user data.
 
 use super::{Inst, LowerError, Res, unsupported};
@@ -11,6 +11,33 @@ pub struct RawWindow {
     pub size_word: u32,
     pub size_rshift: u32,
     pub size_lshift: u32,
+    pub user_quads: u32,
+}
+
+pub(super) fn direct(p: &[Inst], users: u32) -> Res<Option<RawWindow>> {
+    let mut mask = 0u32;
+    for i in p.iter().filter(|i| i.name().starts_with("BUFFER_LOAD_")) {
+        let Some(q) = i.field("SRSRC") else {
+            return unsupported(i, "NGG missing V# register");
+        };
+        if q == 0 {
+            continue;
+        }
+        if q < 2 || 4 * (q - 1) > users {
+            return unsupported(i, "NGG V# outside merged user data");
+        }
+        mask |= 1 << (q - 2);
+    }
+    if mask == 0 {
+        return Ok(None);
+    }
+    let first = mask.trailing_zeros() * 4;
+    Ok(Some(RawWindow {
+        pair: first + 1,
+        size_word: first + 3,
+        user_quads: mask,
+        ..RawWindow::default()
+    }))
 }
 
 /// The descriptor occupies s0..3. Track dependencies rather than requiring
@@ -153,6 +180,13 @@ impl Reads {
     }
     pub fn consume(&mut self, i: &Inst, defined: &mut [bool; 256]) -> Res<bool> {
         let word = i.raw[0];
+        let direct = self.window.map_or(0, |w| w.user_quads);
+        if direct != 0
+            && i.name().starts_with("S_")
+            && !matches!(i.name(), "S_WAITCNT" | "S_NOP" | "S_INST_PREFETCH")
+        {
+            return unsupported(i, "NGG direct V# requires immutable user data");
+        }
         let free = |r: usize| !self.outstanding.iter().any(|range| range.contains(&r));
         match i.name() {
             "S_MOV_B32" if word == 0xbe8303ff && i.raw[1] & 0xfff80000 == 0x30000000 => (),
@@ -175,8 +209,14 @@ impl Reads {
                 self.pending = true;
             }
             "BUFFER_LOAD_DWORDX2" | "BUFFER_LOAD_DWORDX3" | "BUFFER_LOAD_DWORDX4"
-                if word & 0xfc03ffff == 0xe0001000 && i.raw[1] >> 16 == 0x8000 =>
+                if word & 0xfc03ffff == 0xe0001000 && i.raw[1] >> 21 == 0x400 =>
             {
+                let q = i.raw[1] >> 16 & 31;
+                if (direct == 0 && q != 0)
+                    || (direct != 0 && (q < 2 || direct & (1 << (q - 2)) == 0))
+                {
+                    return unsupported(i, "NGG mixed constructed and direct V#");
+                }
                 let src = (i.raw[1] & 255) as usize;
                 let dst = (i.raw[1] >> 8 & 255) as usize;
                 let count = match i.name() {

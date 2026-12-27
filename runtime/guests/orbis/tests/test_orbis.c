@@ -4414,6 +4414,34 @@ static void submit_graphics(enum graphics_feature feature)
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GS_RAW_BUFFER") && strstr(out, "V#"));
 #include "raw_spv.inc"
         rl_orbis_graphics raw[] = { flat[0], flat[1] };
+#include "ngg_windows.inc"
+        raw[0] = NggWindows[0];
+        p.graphics = raw;
+        memcpy(g_data + (SHADER - DATA), raw[0].code, raw[0].code_bytes);
+        const float vertices[6][4] = {
+            { -1, -1, 0.5f, 1 }, { 3, -1, 0.5f, 1 }, { -1, 3, 0.5f, 1 },
+            { 1, 0, 1, 1 }, { 0, 1, 0, 1 }, { 0, 1, 0, 1 },
+        };
+        memcpy(g_data + 0xD00, vertices, sizeof vertices);
+        uint32_t direct[] = { 0xC0097600, 0x8B, (3u << 16) | 16, DATA + 0xD00, 0, 48, 0x30000000,
+                              DATA + 0xD30, 0, 48, 0x30000000 };
+        uint32_t direct_count = flat_count + sizeof direct / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &direct_count, 4);
+        memcpy(regs, direct, sizeof direct);
+        memcpy(regs + sizeof direct, commands + prefix, 44);
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "%s", out);
+        CHECK_EQ(rc, 33);
+        direct[7] += 4;
+        memcpy(regs, direct, sizeof direct);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# gap"));
+        direct[7] -= 4;
+        direct[10] = 0;
+        memcpy(regs, direct, sizeof direct);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "NGG raw V# policy"));
+        memcpy(g_data + (SHADER - DATA), PrimCode, sizeof PrimCode);
+        raw[0] = flat[0];
         raw[0].spv = RawVertex;
         raw[0].spv_bytes = sizeof RawVertex;
         raw[0].user_sgprs = 5;
