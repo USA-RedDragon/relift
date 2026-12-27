@@ -376,3 +376,17 @@ uint64_t h_sceAgcDcbDrawIndexAuto(rl_orbis_call *k)
     uint32_t packet[] = { 0xc0012d00u, (uint32_t)k->a[1], initiator };
     return append_dcb(k->a[0], packet, sizeof packet, name);
 }
+
+/** @brief Appends the measured DCB indirect dispatch using the current SET_BASE.
+ * obSCEne de5efc40 agc.c:22425-22432,23865-23874 and report-20261013-172400.log:24491-24502.
+ * Direct call sites show a 32-bit offset and no setup of trailing arguments.
+ */
+uint64_t h_sceAgcDcbDispatchIndirect(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDcbDispatchIndirect";
+    uint32_t offset = (uint32_t)k->a[1];
+    if (offset != 0 && offset != 0x1000)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured indirect dispatch offset");
+    uint32_t packet[] = { 0xc0011600u, offset, 0x41 };
+    return append_dcb(k->a[0], packet, sizeof packet, name);
+}

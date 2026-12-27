@@ -8,6 +8,7 @@ sceAgcDcbEventWrite
 sceAgcDcbWriteData
 sceAgcDcbWriteDataGetSize
 sceAgcCbDispatch
+sceAgcDcbDispatchIndirect
 sceAgcDcbDrawIndexAuto
 sceAgcCbReleaseMem
 sceAgcCbSetShRegisterRangeDirect
