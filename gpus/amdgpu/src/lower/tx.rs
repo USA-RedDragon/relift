@@ -104,6 +104,7 @@ pub(super) struct Tx {
     /// Graphics form, pixel stage: the valid mask's variable (bit 0).
     pub valid: Option<u32>,
     pub barycentric: bool,
+    quad: bool,
     pub flat_param0: bool,
     /// Graphics form: an input is read per sample.
     pub sample_rate: bool,
@@ -199,6 +200,7 @@ impl Tx {
             attrs: BTreeMap::new(),
             valid: None,
             barycentric: false,
+            quad: false,
             flat_param0: o.flat_param0,
             sample_rate: false,
             tables: BTreeMap::new(),
@@ -908,6 +910,43 @@ impl Tx {
         self.window_store(word, v, Some(m), ok);
     }
 
+    fn quad_broadcast(&mut self, source: u32, lane: u32) -> u32 {
+        const QUAD_BROADCAST: u16 = 365;
+        let scope = self.cu(3);
+        let index = self.cu(lane);
+        self.m
+            .emit(QUAD_BROADCAST, self.u32t, &[scope, source, index])
+    }
+
+    /// Vulkan Quad Scope and FragCoord, RDNA 2 DPP_QUAD_PERM.
+    fn check_quad_layout(&mut self) {
+        let f = self.m.t_f32();
+        let xyzw = self.m.t_vec(f, 4);
+        let coord = self.io_var(STORAGE_INPUT, xyzw, None, Some(15));
+        let ptr = self.m.t_ptr(STORAGE_INPUT, f);
+        let mut mismatch = self.cu(0);
+        for axis in 0..2 {
+            let idx = self.cu(axis);
+            let component = self.m.emit(op::ACCESS_CHAIN, ptr, &[coord, idx]);
+            let pos = self.m.emit(op::LOAD, f, &[component]);
+            let floor = self.ext(f, relift_gpu_nv::spirv::glsl::FLOOR, &[pos]);
+            let pixel = self.m.emit(op::CONVERT_F_TO_S, self.i32t, &[floor]);
+            let pixel = self.m.bitcast(self.u32t, pixel);
+            let origin = self.opk(op::BITWISE_AND, pixel, !1);
+            for lane in 0..4 {
+                let actual = self.quad_broadcast(pixel, lane);
+                let expected = self.opk(op::BITWISE_OR, origin, (lane >> axis) & 1);
+                let difference = self.op(op::BITWISE_XOR, actual, expected);
+                mismatch = self.op(op::BITWISE_OR, mismatch, difference);
+            }
+        }
+        let valid = self.testk(op::I_EQUAL, mismatch, 0);
+        let zero = self.cu(0);
+        let fault = self.cu(fault::QUAD_LAYOUT);
+        let bits = self.sel(valid, zero, fault);
+        self.fault(bits);
+    }
+
     fn rendezvous(&mut self) {
         let wg = self.cu(2);
         let sem = self.cu(0x148);
@@ -1035,6 +1074,15 @@ impl Tx {
         }
         if self.sample_rate {
             caps.push(CAP_SAMPLE_RATE_SHADING);
+        }
+        if self.quad {
+            caps.extend([68, 5087]);
+            for e in ["SPV_KHR_quad_control", "SPV_KHR_maximal_reconvergence"] {
+                inst(&mut self.m.ext, op::EXTENSION, &str_words(e));
+            }
+            for mode in [5088, 5089, 6023] {
+                inst(&mut self.m.modes, op::EXECUTION_MODE, &[main, mode]);
+            }
         }
         if self.barycentric {
             caps.push(CAP_BARYCENTRIC);
@@ -1371,6 +1419,21 @@ fn validate_snorm(p: &[Inst], o: &Options) -> Res<()> {
 
 fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     let form = |why: &str| Err(LowerError::Unsupported(why.to_string()));
+    let quad = o.stage == Stage::Pixel
+        && !o.known_answer
+        && !point
+        && p.iter().any(|i| i.encoding().name.ends_with("DPP16"));
+    if quad {
+        if p.iter().any(|i| i.isa != crate::Isa::Ps5)
+            || (o.user_sgprs, o.ps_input_addr, o.color_format, o.float_mode) != (4, 2, 9, 0xc0)
+            || o.ieee
+            || o.native_f32_flush
+            || o.combined_sampler
+        {
+            return form("pixel quad launch");
+        }
+        super::prove_quad(p).map_err(LowerError::Unsupported)?;
+    }
     if o.workgroup.is_some() && (o.known_answer || o.stage != Stage::Compute) {
         return form("gfx10_3: workgroup requires runtime compute");
     }
@@ -1498,6 +1561,7 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     };
     let mut t = Tx::new(o);
     t.point = point;
+    t.quad = quad;
     let center = o.stage == Stage::Pixel
         && !o.known_answer
         && o.ps_input_addr == 2
@@ -1536,7 +1600,9 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
                         && i.raw[1] & 255 != 255))
         });
     t.flush = o.float_mode == 0xc0
-        && (center || (o.stage == Stage::Compute && (o.workgroup.is_some() || o.known_answer)))
+        && (quad
+            || center
+            || (o.stage == Stage::Compute && (o.workgroup.is_some() || o.known_answer)))
         && p.first().is_some_and(|i| i.isa == crate::Isa::Ps5);
     t.native_flush = t.flush && o.native_f32_flush;
     t.combined_sampler = (point || center) && o.combined_sampler;
@@ -1565,6 +1631,9 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     }
     if !o.known_answer {
         t.graphics_inputs(o)?;
+        if quad {
+            t.check_quad_layout();
+        }
     }
     let mut fixed = None;
     if let Some(g) = o.workgroup {
@@ -1633,6 +1702,20 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
             let name = i.name();
             end = match name {
                 "S_ENDPGM" => End::Stop,
+                "S_WQM_B64" | "S_MOV_B64" if quad => End::Next,
+                "V_MOV_B32" | "V_SUB_F32" if quad => {
+                    let zero = t.cu(0);
+                    let source = t.vreg(i.raw[1] & 255, zero);
+                    let x = t.quad_broadcast(source, i.raw[1] >> 8 & 3);
+                    let value = if name == "V_SUB_F32" {
+                        let y = t.vreg(i.raw[0] >> 9 & 255, zero);
+                        t.farith(op::F_SUB, x, y)
+                    } else {
+                        x
+                    };
+                    t.set_vreg(i.raw[0] >> 17 & 255, zero, value);
+                    End::Next
+                }
                 "S_BARRIER" => {
                     if let Some((next, ..)) = phase {
                         let one = t.cu(1);

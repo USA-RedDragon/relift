@@ -144,6 +144,36 @@ fn pixel_scalar_values_must_be_defined_on_each_edge() {
         assert_eq!(refusal(&bad, 4), why);
     }
 }
+
+const QUAD: [u32; 15] = [
+    0xbe88047e, 0xbefe0a7e, 0xbefc0304, 0xc8080000, 0xc8090001, 0x7e0802fa, 0xff080002, 0x080a08fa,
+    0xff085502, 0x080c08fa, 0xff08aa02, 0xbefe0408, 0xf800180f, 0x02040605, 0xbf810000,
+];
+
+#[test]
+fn pixel_quad_requires_all_sources_in_whole_quad_mode() {
+    let catalog = catalog(&QUAD, 9, 2, 2, 4).unwrap();
+    let (key, (_, words)) = catalog.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 2304);
+    assert!(words.contains(&0x40000000));
+    assert_eq!(words.iter().filter(|&&w| w == (6 << 16 | 365)).count(), 11);
+    for (index, word, why) in [
+        (1, 0xbf800000, "pixel inactive quad source"),
+        (6, 0xff080003, "pixel undefined VGPR on incoming edge"),
+        (8, 0xff085503, "pixel undefined VGPR on incoming edge"),
+        (8, 0xef085502, "pixel quad DPP modifiers"),
+        (8, 0xff005502, "pixel quad DPP modifiers"),
+        (8, 0xff08ff02, "pixel quad DPP modifiers"),
+        (11, 0xbf800000, "pixel quad export without EXEC restore"),
+        (11, 0xbefe040a, "pixel quad EXEC restore"),
+        (4, 0xbf800000, "pixel incomplete interpolation"),
+    ] {
+        let mut bad = QUAD;
+        bad[index] = word;
+        assert_eq!(refusal(&bad, 4), why);
+    }
+}
+
 const SCHEDULED: [u32; 15] = [
     0xbfa00001, 0xbefc0304, 0xc8080000, 0xc80c0100, 0xc8090001, 0xc80d0101, 0xbf070080, 0xbf840002,
     0x5e080702, 0xbf820001, 0x5e080503, 0x5e0a0503, 0xf8001c0f, 0x0504, 0xbf810000,

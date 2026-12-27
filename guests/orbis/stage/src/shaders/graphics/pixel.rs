@@ -134,6 +134,16 @@ pub(super) fn fallback(
     mode: u32,
     reason: String,
 ) -> Result<u32, String> {
+    if program
+        .iter()
+        .any(|i| i.name() == "S_WQM_B64" || i.encoding().name.ends_with("DPP16"))
+    {
+        if (users, colour, inputs, mode) != (4, 9, 2, 0xc0000) {
+            return Err("pixel quad launch".into());
+        }
+        relift_gpu_amdgpu::lower::prove_quad(program)?;
+        return Ok(256 | 2048);
+    }
     if !program.iter().any(|i| i.name().starts_with("S_CBRANCH_")) {
         return Err(reason);
     }
