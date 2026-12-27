@@ -132,3 +132,107 @@ TEST(dsp_converts_both_word_banks_and_checks_cache_ranges)
     CHECK_EQ(request(c, dsp, sem, 1, out), RL_OK);
     CHECK(ctr_handle_kind(ctr_self(c), out[3], CTR_K_EVENT) == e);
 }
+
+/** @brief A two-record DSP1 container with zero data, not executable code. */
+static void component(void)
+{
+    ctr_write32(BUF + 0x100, 0x31505344);
+    ctr_write32(BUF + 0x104, 0x308);
+    ctr_write32(BUF + 0x108, 0xFFFF);
+    ctr_write32(BUF + 0x10C, 0x01020000);
+    ctr_write32(BUF + 0x120, 0x300);
+    ctr_write32(BUF + 0x128, 4);
+    ctr_write32(BUF + 0x150, 0x304);
+    ctr_write32(BUF + 0x158, 4);
+    ctr_write32(BUF + 0x15C, 0x02000000);
+    static const uint8_t digest[] = {
+        0xdf, 0x3f, 0x61, 0x98, 0x04, 0xa9, 0x2f, 0xdb, 0x40, 0x57, 0x19, 0x2d, 0xc4, 0x3d, 0xd7, 0x48,
+        0xea, 0x77, 0x8a, 0xdc, 0x52, 0xbc, 0x49, 0x8c, 0xe8, 0x05, 0x24, 0xc0, 0x14, 0xb8, 0x11, 0x19
+    };
+    ctr_write(BUF + 0x130, digest, sizeof digest);
+    ctr_write(BUF + 0x160, digest, sizeof digest);
+}
+
+static uint32_t call(rl_ctx *c, uint32_t dsp, const uint32_t *cmd)
+{
+    uint32_t out[16] = { 0 };
+    if (request(c, dsp, cmd, 1 + ctr_ipc_normal(*cmd) + ctr_ipc_translate(*cmd), out) != RL_OK || out[1]) {
+        t_fail(__FILE__, __LINE__, "audio IPC header failed", *cmd, out[1], 1);
+        return 0;
+    }
+    return ctr_ipc_translate(out[0]) && ctr_ipc_normal(out[0]) == 1 ? out[3] : out[2];
+}
+
+static void irq_wait(rl_ctx *c, uint32_t irq)
+{
+    c->r[0] = irq;
+    c->r[2] = 1000000000;
+    c->r[3] = 0;
+    CHECK_EQ(svc(c, 0x24), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    c->r[0] = irq;
+    CHECK_EQ(svc(c, 0x19), RL_OK);
+}
+
+typedef struct audio_client {
+    bool ready;
+    uint32_t dsp, irq, sem, vars[15];
+} audio_client;
+
+static void start(rl_ctx *c, audio_client *a)
+{
+    uint32_t h = a->dsp = service(c, "dsp::DSP");
+    if (!h || !ctr_service_find("dsp::DSP")->command_name(0x11))
+        return;
+    component();
+    call(c, h, (uint32_t[]){ 0x120000 });
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0x1100C2, 0x308, 255, 255, 0x308A, BUF }), 1u);
+    c->r[1] = CTR_RESET_STICKY;
+    CHECK_EQ(svc(c, 0x17), RL_OK);
+    a->irq = c->r[1];
+    call(c, h, (uint32_t[]){ 0x150082, 2, 2, 0, a->irq });
+    a->sem = call(c, h, (uint32_t[]){ 0x160000 });
+    call(c, h, (uint32_t[]){ 0x170040, 0x2000 });
+    call(c, h, (uint32_t[]){ 0xD0082, 2, 4, 0x10402, BUF + 0x400 });
+    call(c, h, (uint32_t[]){ 0x70040, 0x4000 });
+    irq_wait(c, a->irq);
+    ctr_write32(ctr_self(c)->tls + 0x180, (32u << 14) | 2);
+    ctr_write32(ctr_self(c)->tls + 0x184, BUF + 0x500);
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0x1000C0, 2, 0, 2 }), 2u);
+    CHECK_EQ(ctr_read32(BUF + 0x500), 15u);
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0x1000C0, 2, 0, 30 }), 30u);
+    for (unsigned i = 0; i < 15; i++) {
+        uint32_t word = ctr_read32(BUF + 0x500 + 2*i) & 65535;
+        a->vars[i] = call(c, h, (uint32_t[]){ 0xC0040, word });
+        CHECK_EQ(call(c, h, (uint32_t[]){ 0xC0040, word | 65536 }), a->vars[i] + 0x20000);
+    }
+    call(c, h, (uint32_t[]){ 0x70040, 0x4000 });
+    a->ready = true;
+}
+
+static void frame(rl_ctx *c, audio_client *a, uint16_t n)
+{
+    ctr_write32(a->vars[0] + (n & 1) * 0x20000, n);
+    c->r[0] = a->sem;
+    CHECK_EQ(svc(c, 0x18), RL_OK);
+    irq_wait(c, a->irq);
+}
+
+TEST(dsp_pipe_negotiates_two_banks_and_frame_interrupts)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    audio_client a = { 0 };
+    start(c, &a);
+    CHECK(a.ready);
+    frame(c, &a, 4);
+    frame(c, &a, 5);
+    ctr_write32(BUF + 0x400, 1);
+    call(c, a.dsp, (uint32_t[]){ 0xD0082, 2, 4, 0x10402, BUF + 0x400 });
+    CHECK_EQ(call(c, a.dsp, (uint32_t[]){ 0x20040, 0 }), 1u);
+    CHECK_EQ(call(c, a.dsp, (uint32_t[]){ 0x10040, 0 }), 1u);
+    CHECK_EQ(call(c, a.dsp, (uint32_t[]){ 0x20040, 0 }), 0u);
+    call(c, a.dsp, (uint32_t[]){ 0x150082, 2, 2, 0, 0 });
+    call(c, a.dsp, (uint32_t[]){ 0x120000 });
+}

@@ -9,6 +9,7 @@
  * it.
  */
 #include "ctr.h"
+#include "dsp.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -375,8 +376,14 @@ static int svc_signal_event(rl_ctx *c, ctr_thread *t)
         c->r[0] = CTR_INVALID_HANDLE;
         return RL_OK;
     }
-    e->signaled = true;
-    ctr_obj_signaled(&e->o);
+    if (ctr_dsp_doorbell(e)) {
+        const char *error = ctr_dsp_signal();
+        if (error)
+            return stop(c, error);
+    } else {
+        e->signaled = true;
+        ctr_obj_signaled(&e->o);
+    }
     c->r[0] = CTR_OK;
     return RL_OK;
 }
