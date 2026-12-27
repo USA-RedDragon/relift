@@ -2616,7 +2616,7 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-segacd-stage",
-        why: "Sega CD disc import, original BIOS binding, staged sectors, and native two-CPU build",
+        why: "Sega CD disc import, original BIOS binding, staged sectors, RAM program versions, and native two-CPU build",
         normal: &[
             "relift-cache",
             "relift-emit",
@@ -2624,6 +2624,7 @@ const CHARTERS: &[Charter] = &[
             "relift-input",
             "relift-proc",
             "relift-progress",
+            "relift-ramcode",
             "relift-segacd",
             "relift-segacd-formats",
             "relift-stage",
