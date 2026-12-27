@@ -44,10 +44,14 @@ static void frame(void *opaque)
     s->samples = 0;
 }
 
+static void update_io_irq(md_machine *m, uint64_t now);
+
 static void video(rl_sched *sched, rl_event *event, uint64_t when)
 {
     md_machine *m = event->opaque;
-    md_vdp_run(&m->vdp, md_machine_master_of(m, when));
+    uint64_t now = md_machine_master_of(m, when);
+    md_vdp_run(&m->vdp, now);
+    update_io_irq(m, now);
     if (m->vdp.clock >= m->state->last_audio + SMS_PSG_BUF / 2 * SMS_PSG_DIV * m->bus.z80_div)
         mix(m, m->vdp.clock);
     rl_sched_post(sched, event, md_vdp_next_event(&m->vdp) * m->ticks_per_master);
@@ -56,9 +60,25 @@ static void video(rl_sched *sched, rl_event *event, uint64_t when)
 static void irq(void *opaque, uint32_t level)
 {
     md_machine *m = opaque;
-    if (!level && m->state->irq2)
+    if (level < 2 && (m->state->irq2 || (m->vdp.irq.ext_enable && m->port_irq)))
         level = 2;
     rl_m68k_irq(m->state->main_thread->ctx, level, RL_M68K_AUTOVECTOR);
+}
+
+static bool sample_io_irq(md_machine *m, uint64_t now)
+{
+    if (now > m->io_clock)
+        m->io_clock = now;
+    bool pending = md_io_irq_at(&m->io, m->io_clock);
+    bool changed = pending != m->port_irq;
+    m->port_irq = pending;
+    return changed;
+}
+
+static void update_io_irq(md_machine *m, uint64_t now)
+{
+    if (sample_io_irq(m, now) && m->vdp.irq.ext_enable)
+        irq(m, md_vdp_irq_level(&m->vdp));
 }
 
 void md_machine_irq2(md_machine *m)
@@ -70,8 +90,13 @@ void md_machine_irq2(md_machine *m)
 static uint32_t ack(void *opaque, uint32_t level)
 {
     md_machine *m = opaque;
-    if (level == 2)
+    if (level == 2) {
         m->state->irq2 = false;
+        if (m->vdp.irq.ext_enable) {
+            md_io_ack_external(&m->io);
+            sample_io_irq(m, m->io_clock);
+        }
+    }
     md_vdp_ack(&m->vdp, level);
     irq(m, md_vdp_irq_level(&m->vdp));
     return RL_M68K_AUTOVECTOR;
@@ -129,7 +154,12 @@ static void vwrite(void *opaque, uint64_t now, uint32_t port, bool upper, bool l
         return;
     }
     uint64_t start = now;
+    bool ie2 = m->vdp.irq.ext_enable;
     md_vdp_write(&m->vdp, &now, port, data);
+    if (ie2 != m->vdp.irq.ext_enable) {
+        sample_io_irq(m, now);
+        irq(m, md_vdp_irq_level(&m->vdp));
+    }
     if (port >= 0x1c && m->vdp.test_address == 0) {
         sms_psg *p = &m->state->psg;
         sms_psg_catch_up(p, md_audio_zclk(&m->state->audio, now));
@@ -169,13 +199,16 @@ static void ym_write(void *opaque, uint64_t now, uint32_t port, uint8_t data)
 static uint8_t io_read(void *opaque, uint64_t now, uint32_t reg)
 {
     md_machine *m = opaque;
-    return md_io_read(&m->io, now, reg);
+    uint8_t data = md_io_read(&m->io, now, reg);
+    update_io_irq(m, now);
+    return data;
 }
 
 static void io_write(void *opaque, uint64_t now, uint32_t reg, uint8_t data)
 {
     md_machine *m = opaque;
     md_io_write(&m->io, now, reg, data);
+    update_io_irq(m, now);
 }
 
 static void release(md_machine *m, uint64_t tick)

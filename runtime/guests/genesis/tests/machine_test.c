@@ -114,6 +114,64 @@ TEST(md_machine_expansion_clock_dma_and_interrupt_wiring)
     md_machine_free(m);
 }
 
+static uint64_t receive_byte(md_machine *m, uint64_t start, uint8_t value)
+{
+    md_io_drive(&m->io, 0, start, 0x20, 0);
+    for (unsigned i = 0; i < 8; i++)
+        md_io_drive(&m->io, 0, start + (i + 1) * (uint64_t)MD_MCLK_NTSC / 4800, 0x20,
+                    value & (1u << i) ? 0x20 : 0);
+    md_io_drive(&m->io, 0, start + 9ull * MD_MCLK_NTSC / 4800, 0x20, 0x20);
+    return start + (19ull * MD_MCLK_NTSC + 9599) / 9600;
+}
+
+TEST(md_machine_routes_uart_receive_and_parallel_th_to_level_two)
+{
+    const md_machine_expansion expansion = {.sched_config = clock_config};
+    const md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom}, .expansion = &expansion};
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    md_machine *m = &machine;
+    rl_ctx *ctx = m->state->main_thread->ctx;
+    CHECK_EQ(m->ticks_per_master, 500000);
+    md_bus_write16(&m->bus, 0, 0xc00004, 0x8104);
+    md_bus_write8(&m->bus, 0, 0xa10013, 0x28);
+    uint64_t now = receive_byte(m, 1, 0x96);
+    rl_event *video = &m->state->video;
+    video->fire(m->sched, video, (now - 1) * m->ticks_per_master);
+    CHECK_EQ(md_bus_read8(&m->bus, now - 1, 0xa10013), 0x28);
+    video->fire(m->sched, video, now * m->ticks_per_master);
+    CHECK_EQ(md_bus_read8(&m->bus, now, 0xa10013), 0x2a);
+    CHECK_EQ(ctx->irq_level, 0);
+    md_bus_write16(&m->bus, now, 0xc00004, 0x8b08);
+    CHECK_EQ(ctx->irq_level, 2);
+    CHECK_EQ(md_bus_read8(&m->bus, now, 0xa10011), 0x96);
+    CHECK_EQ(ctx->irq_level, 0);
+
+    now++;
+    md_bus_write8(&m->bus, now, 0xa10009, 0x80);
+    md_io_drive(&m->io, 0, now, 0x40, 0);
+    video->fire(m->sched, video, now * m->ticks_per_master);
+    CHECK_EQ(ctx->irq_level, 2);
+    CHECK_EQ(m->state->main_ints->ack(m, 2), RL_M68K_AUTOVECTOR);
+    CHECK_EQ(ctx->irq_level, 0);
+
+    now = receive_byte(m, now + 1, 0x5a);
+    video->fire(m->sched, video, now * m->ticks_per_master);
+    CHECK_EQ(ctx->irq_level, 2);
+    md_machine_irq2(m);
+    CHECK_EQ(m->state->main_ints->ack(m, 2), RL_M68K_AUTOVECTOR);
+    CHECK_EQ(ctx->irq_level, 2);
+    CHECK_EQ(md_bus_read8(&m->bus, now, 0xa10013), 0x2a);
+    md_machine_irq2(m);
+    CHECK_EQ(md_bus_read8(&m->bus, now, 0xa10011), 0x5a);
+    CHECK_EQ(ctx->irq_level, 2);
+    md_bus_write16(&m->bus, now, 0xc00004, 0x8b00);
+    CHECK_EQ(ctx->irq_level, 2);
+    CHECK_EQ(m->state->main_ints->ack(m, 2), RL_M68K_AUTOVECTOR);
+    CHECK_EQ(ctx->irq_level, 0);
+    md_machine_free(m);
+}
+
 extern const rl_unit md_test_z80;
 
 static RL_LIFTED(reset)

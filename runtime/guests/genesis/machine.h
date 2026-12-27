@@ -42,6 +42,8 @@ struct md_machine {
     rl_sched *sched;
     rl_sched_cpu *main_cpu, *z80_cpu;
     uint64_t ticks_per_master;
+    uint64_t io_clock;
+    bool port_irq;
     struct md_state *state;
 };
 
@@ -49,6 +51,7 @@ int md_machine_init(md_machine *m, const md_machine_config *cfg);
 int md_machine_run(md_machine *m);
 uint64_t md_machine_master_of(const md_machine *m, uint64_t tick);
 void md_machine_free(md_machine *m);
+/** @brief Latch the expansion's independent level-two request until CPU acknowledge. */
 void md_machine_irq2(md_machine *m);
 
 #endif
