@@ -175,3 +175,23 @@ for registers, [3dbrew Memory Mapping](https://www.3dbrew.org/wiki/Memory_Manage
 for type 6, permission bits, and the pseudo-handle restriction, and
 [3dbrew's result codes](https://www.3dbrew.org/wiki/SVC#Kernel_error-codes)
 for the general invalid-handle result.
+
+## 0x49 CreateSession, 0x32 SendSyncRequest, 0x4F ReplyAndReceive
+
+[libctru's SVC wrappers](https://github.com/devkitPro/libctru/blob/b6a148795aa173d5708ddf8352bc6411c1671fad/libctru/source/svc.s)
+show that `CreateSession` returns the server and client handles in `r1` and
+`r2`, `SendSyncRequest` takes the client handle in `r0`, and `ReplyAndReceive`
+takes the handle array, count and reply target in `r1`–`r3` and returns the
+selected index in `r1`. Each returns its result in `r0`. [3dbrew IPC](https://www.3dbrew.org/wiki/IPC)
+describes handle roles, TLS+0x80 command buffers, sending a reply before
+receiving, the no-reply target zero and the `0xC920181A` disconnect result.
+The general invalid-handle result is `0xD8E007F7`. On the supported path the
+client blocks until the server replies or closes the corresponding endpoint.
+
+This guest supports one pending request per session within the single
+process it runs, one server receive handle per call, and normal-word messages.
+Reply-only with an empty receive set follows the behavior reported by
+[Azahar](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/kernel/svc.cpp)
+and is not hardware-verified. Guest translation descriptors, simultaneous
+clients on one pair, and an exiting server thread with an unreplied request
+stop explicitly. The host-service IPC path is unchanged.

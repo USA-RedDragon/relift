@@ -78,6 +78,7 @@
 #define CTR_NOT_FOUND 0xD88007FAu
 #define CTR_WRONG_ARG 0xE0E01BFAu
 #define CTR_SRV_NOT_REGISTERED 0xD8E06406u
+#define CTR_SESSION_CLOSED 0xC920181Au
 /** @} */
 
 /** @name MemState values (QueryMemory). */
@@ -117,7 +118,9 @@ typedef enum ctr_kind {
     CTR_K_ARBITER,
     CTR_K_MEMBLOCK,
     CTR_K_SESSION,
-    CTR_K_RESLIMIT
+    CTR_K_RESLIMIT,
+    CTR_K_GUEST_CLIENT,
+    CTR_K_GUEST_SERVER
 } ctr_kind;
 
 /** @brief Reset types of events and timers. */
@@ -134,6 +137,14 @@ typedef struct ctr_obj {
     /** @brief Frees the kind's state (not the object), or NULL. */
     void (*drop)(struct ctr_obj *o);
 } ctr_obj;
+
+/** @brief One endpoint; the server tracks the client and receiving threads of its active request. */
+typedef struct ctr_guest_session {
+    ctr_obj o;
+    struct ctr_guest_session *peer;
+    ctr_thread *request;
+    ctr_thread *receiver;
+} ctr_guest_session;
 
 /** @brief A mutex: its owner and lock count. */
 typedef struct ctr_mutex {
@@ -227,6 +238,7 @@ struct ctr_thread {
     /** @brief Ready order within a priority (lower runs first). */
     int64_t seq;
     ctr_mutex *owned_mutexes;
+    uint32_t ipc_received;
     /** @brief The wait: its objects, whether all must be ready, the index of the one that was, its result. */
     ctr_obj *wobj[CTR_WAIT_MAX];
     int32_t wn;
@@ -412,6 +424,8 @@ void ctr_timers_kick(void);
 /** @{ */
 /** @brief The command buffer of thread t. */
 static inline uint32_t ctr_cmdbuf(const ctr_thread *t) { return t->tls + CTR_CMDBUF; }
+/** @brief Disconnects a guest session endpoint when its last handle or owning reference goes away. */
+void ctr_guest_session_disconnect(ctr_obj *o);
 /** @brief svcSendSyncRequest on session s from t. Returns RL_OK or RL_PENDING (a stop). */
 int ctr_ipc_request(rl_ctx *c, ctr_thread *t, ctr_session *s, uint32_t *result);
 /** @brief A new client session to service. */

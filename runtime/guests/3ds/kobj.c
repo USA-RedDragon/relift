@@ -32,7 +32,10 @@ const char *ctr_kind_name(ctr_kind k)
     case CTR_K_MEMBLOCK:
         return "memory block";
     case CTR_K_SESSION:
+    case CTR_K_GUEST_CLIENT:
         return "session";
+    case CTR_K_GUEST_SERVER:
+        return "server session";
     case CTR_K_RESLIMIT:
         return "resource limit";
     }
@@ -138,6 +141,13 @@ uint32_t ctr_handle_close(uint32_t h)
     ctr_p.gens[i] = (uint16_t)(ctr_p.gens[i] + 1u);
     if (!(ctr_p.gens[i] & 0xFFFF))
         ctr_p.gens[i] = 1;
+    if (o->kind == CTR_K_GUEST_CLIENT || o->kind == CTR_K_GUEST_SERVER) {
+        uint32_t j = 1;
+        while (j < ctr_p.handle_cap && ctr_p.handles[j] != o)
+            j++;
+        if (j == ctr_p.handle_cap)
+            ctr_guest_session_disconnect(o);
+    }
     ctr_obj_unref(o);
     return CTR_OK;
 }
@@ -158,6 +168,10 @@ bool ctr_obj_ready(const ctr_obj *o, const ctr_thread *t)
         return ((const ctr_thread *)o)->state == CTR_TS_DEAD;
     case CTR_K_PROCESS:
         return ctr_p.exited;
+    case CTR_K_GUEST_SERVER: {
+        const ctr_guest_session *s = (const ctr_guest_session *)o;
+        return !s->peer || (s->request && !s->receiver);
+    }
     default:
         return false;
     }

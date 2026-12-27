@@ -165,7 +165,8 @@ static int svc_create_thread(rl_ctx *c, ctr_thread *t)
 
 static int svc_exit_thread(rl_ctx *c, ctr_thread *t)
 {
-    (void)t;
+    if (t->ipc_received)
+        return stop(c, "svcExitThread: an unreplied guest IPC request");
     return rl_pend_exit_thread(c);
 }
 
@@ -748,8 +749,171 @@ static int svc_connect(rl_ctx *c, ctr_thread *t)
     return RL_OK;
 }
 
+static void finish_guest_ipc(ctr_guest_session *s, uint32_t result)
+{
+    ctr_thread *request = s->request;
+    s->request = NULL;
+    if (s->receiver) {
+        s->receiver->ipc_received--;
+        s->receiver = NULL;
+    }
+    if (request)
+        ctr_wake(request, result, -1);
+}
+
+void ctr_guest_session_disconnect(ctr_obj *o)
+{
+    ctr_guest_session *s = (ctr_guest_session *)o;
+    ctr_guest_session *peer = s->peer;
+    if (!peer)
+        return;
+    s->peer = NULL;
+    peer->peer = NULL;
+    ctr_guest_session *server = o->kind == CTR_K_GUEST_SERVER ? s : peer;
+    finish_guest_ipc(server, CTR_SESSION_CLOSED);
+    ctr_obj_signaled(&server->o);
+}
+
+static uint32_t new_guest_session(ctr_guest_session **server, ctr_guest_session **client)
+{
+    *server = ctr_obj_new(CTR_K_GUEST_SERVER, sizeof **server);
+    *client = ctr_obj_new(CTR_K_GUEST_CLIENT, sizeof **client);
+    if (!*server || !*client) {
+        ctr_obj_unref(*server ? &(*server)->o : NULL);
+        ctr_obj_unref(*client ? &(*client)->o : NULL);
+        return CTR_OUT_OF_MEMORY;
+    }
+    (*server)->peer = *client;
+    (*client)->peer = *server;
+    (*server)->o.drop = ctr_guest_session_disconnect;
+    (*client)->o.drop = ctr_guest_session_disconnect;
+    return CTR_OK;
+}
+
+static int svc_create_guest_session(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    ctr_guest_session *server, *client;
+    uint32_t sh = 0, ch = 0, result = new_guest_session(&server, &client);
+    if (result == CTR_OK) {
+        result = ctr_handle_add(&server->o, &sh);
+        if (result == CTR_OK)
+            result = ctr_handle_add(&client->o, &ch);
+        if (result != CTR_OK && sh)
+            ctr_handle_close(sh);
+        ctr_obj_unref(&server->o);
+        ctr_obj_unref(&client->o);
+    }
+    c->r[0] = result;
+    c->r[1] = result == CTR_OK ? sh : 0;
+    c->r[2] = ch;
+    return RL_OK;
+}
+
+static uint32_t guest_ipc_bytes(const ctr_thread *t)
+{
+    uint32_t hdr = ctr_read32(ctr_cmdbuf(t));
+    return ctr_ipc_translate(hdr) || ctr_ipc_id(hdr) == 0xFFFFu ? 0 : 4u * (1u + ctr_ipc_normal(hdr));
+}
+
+static bool guest_ipc_copy(const ctr_thread *from, const ctr_thread *to)
+{
+    uint8_t bytes[64 * 4];
+    uint32_t n = guest_ipc_bytes(from);
+    return n && ctr_read(ctr_cmdbuf(from), bytes, n) && ctr_write(ctr_cmdbuf(to), bytes, n);
+}
+
+static int send_guest_ipc(rl_ctx *c, ctr_thread *t, ctr_guest_session *client)
+{
+    ctr_guest_session *server = client->peer;
+    if (!server) {
+        c->r[0] = CTR_SESSION_CLOSED;
+        return RL_OK;
+    }
+    if (server->request)
+        return stop(c, "svcSendSyncRequest: concurrent requests on one guest session");
+    if (!guest_ipc_bytes(t))
+        return stop(c, "svcSendSyncRequest: unsupported guest IPC header or translation descriptors");
+    t->wn = 0;
+    t->warb = NULL;
+    t->wdone = false;
+    server->request = t;
+    ctr_obj_signaled(&server->o);
+    ctr_block(t, 0);
+    c->r[0] = t->wresult;
+    return RL_OK;
+}
+
+static int svc_guest_reply_receive(rl_ctx *c, ctr_thread *t)
+{
+    uint32_t count = c->r[2], target = c->r[3], handle = 0;
+    if (count > 1 || (!count && !target))
+        return stop(c, "svcReplyAndReceive: unsupported guest wait set");
+    if (count) {
+        if (!ctr_read(c->r[1], &handle, sizeof handle)) {
+            c->r[0] = CTR_INVALID_ADDRESS;
+            return RL_OK;
+        }
+        handle = rl_guest_order32(handle);
+        if (!ctr_handle_kind(t, handle, CTR_K_GUEST_SERVER)) {
+            c->r[0] = CTR_INVALID_HANDLE;
+            return RL_OK;
+        }
+    }
+    if (target) {
+        ctr_guest_session *server = ctr_handle_kind(t, target, CTR_K_GUEST_SERVER);
+        if (!server) {
+            c->r[0] = CTR_INVALID_HANDLE;
+            return RL_OK;
+        }
+        if (!server->peer) {
+            c->r[0] = CTR_SESSION_CLOSED;
+            c->r[1] = UINT32_MAX;
+            return RL_OK;
+        }
+        if (!server->request || server->receiver != t)
+            return stop(c, "svcReplyAndReceive: no guest request received by this thread");
+        if (!guest_ipc_copy(t, server->request))
+            return stop(c, "svcReplyAndReceive: unsupported or inaccessible guest reply");
+        finish_guest_ipc(server, CTR_OK);
+    }
+    while (count) {
+        ctr_guest_session *server = ctr_handle_kind(t, handle, CTR_K_GUEST_SERVER);
+        if (!server) {
+            c->r[0] = CTR_INVALID_HANDLE;
+            return RL_OK;
+        }
+        if (!server->peer) {
+            c->r[0] = CTR_SESSION_CLOSED;
+            c->r[1] = 0;
+            return RL_OK;
+        }
+        if (server->request && !server->receiver) {
+            if (!guest_ipc_copy(server->request, t))
+                return stop(c, "svcReplyAndReceive: inaccessible guest request");
+            server->receiver = t;
+            t->ipc_received++;
+            break;
+        }
+        uint32_t result;
+        int32_t index;
+        wait_on(t, &handle, 1, false, -1, &result, &index);
+        if (result != CTR_OK) {
+            c->r[0] = result;
+            c->r[1] = (uint32_t)index;
+            return RL_OK;
+        }
+    }
+    c->r[0] = CTR_OK;
+    c->r[1] = 0;
+    return RL_OK;
+}
+
 static int svc_send_sync(rl_ctx *c, ctr_thread *t)
 {
+    ctr_guest_session *client = ctr_handle_kind(t, c->r[0], CTR_K_GUEST_CLIENT);
+    if (client)
+        return send_guest_ipc(c, t, client);
     ctr_session *s = ctr_handle_kind(t, c->r[0], CTR_K_SESSION);
     if (!s) {
         c->r[0] = CTR_INVALID_HANDLE;
@@ -888,7 +1052,7 @@ static int svc_cache(rl_ctx *c, ctr_thread *t)
 
 /// coverage: 3ds/svc 0x01 0x02 0x03 0x08 0x09 0x0A 0x0B 0x0C 0x0D 0x0F 0x11 0x13 0x14 0x15 0x16 0x17 0x18 0x19 0x1A 0x1B 0x1C 0x1D 0x1E 0x1F 0x20 0x21 0x22 0x23 0x24 0x25 0x27 0x28 0x29 0x2A 0x2B 0x2C 0x2D 0x32 0x35 0x36 0x37 0x38 0x39 0x3A 0x3C 0x3D 0x52 0x53 0x54
 /// coverage: 3ds/svc 0x0E 0x10 0x26 0x2E 0x2F 0x30 0x31 0x3B 0x4B 0x4C 0x4D 0x4E 0x74
-/// coverage: 3ds/svc 0x33 0x34 0x70 0x7D
+/// coverage: 3ds/svc 0x33 0x34 0x49 0x4F 0x70 0x7D
 static svc_fn *const g_svcs[256] = {
     [0x01] = svc_control_memory,
     [0x02] = svc_query_memory,
@@ -950,6 +1114,8 @@ static svc_fn *const g_svcs[256] = {
     [0x4c] = svc_native_firm_stub,
     [0x4d] = svc_native_firm_stub,
     [0x4e] = svc_native_firm_stub,
+    [0x49] = svc_create_guest_session,
+    [0x4f] = svc_guest_reply_receive,
     [0x52] = svc_cache,
     [0x53] = svc_cache,
     [0x54] = svc_cache,
