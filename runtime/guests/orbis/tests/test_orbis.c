@@ -2572,6 +2572,9 @@ TEST(orbis_gfx10_submit_graphics)
     memcpy(draw + 36, params, sizeof params);
     memcpy(draw + 36 + sizeof params, commands + prefix, 44);
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    flat[0].requirements |= RL_ORBIS_GS_RAW_BUFFER;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GS_RAW_BUFFER") && strstr(out, "V#"));
+    flat[0].requirements &= ~RL_ORBIS_GS_RAW_BUFFER;
     flat[1].requirements |= RL_ORBIS_PS_NO_LIVE_INPUTS;
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM0 requirements"));
     flat[1].requirements &= ~RL_ORBIS_PS_NO_LIVE_INPUTS;

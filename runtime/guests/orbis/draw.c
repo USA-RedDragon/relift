@@ -676,7 +676,9 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
         rl_orbis_pm4_fail(p, k, "NGG layer export requires exactly one instance at base zero");
     if (ngg && pair.vertex) {
         uint32_t flags = pair.vertex->requirements;
-        if (flags & ~(RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_FLAT_PARAM0 | RL_ORBIS_GS_PARAM0_ZW))
+        if (flags & RL_ORBIS_GS_RAW_BUFFER)
+            rl_orbis_pm4_fail(p, k, "GS_RAW_BUFFER missing AOT V# address, bounds and control proof");
+        if (flags & ~(RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_FLAT_PARAM0 | RL_ORBIS_GS_PARAM0_ZW | RL_ORBIS_GS_RAW_BUFFER))
             rl_orbis_pm4_fail(p, k, "unsupported NGG requirements %#x", flags);
         if (!flags && d->count != 3)
             rl_orbis_pm4_fail(p, k, "NGG single triangle requires three vertices");
