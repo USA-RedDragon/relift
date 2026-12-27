@@ -314,13 +314,19 @@ fn border_probe(l: &mut List, unit: u16, mode: u16) {
         7 => 0x380,
         _ => 0,
     };
+    let kind = if mode >= 8 { 3 << 28 } else { 0 };
+    let wrap = if mode == 9 {
+        2 << 12 | 1 << 8
+    } else {
+        1 << 12 | 2 << 8
+    };
     l.one(0x080, 1 << unit);
     l.put(
         base,
         &[
             u32::from_le_bytes(PROBE_BORDER),
             16 << 16 | 16,
-            1 << 12 | 2 << 8 | filter,
+            kind | wrap | filter,
             1 << 16 | bias,
             phys(BLOB + TEX_AT) >> 3,
         ],
@@ -507,6 +513,14 @@ fn vertices(kind: Kind) -> Vec<u32> {
         return tri
             .iter()
             .flat_map(|&[x, y]| {
+                if mode >= 8 {
+                    let (s, t) = if mode == 8 {
+                        (0.75, 0.25)
+                    } else {
+                        (0.25, 0.75)
+                    };
+                    return [x, y, -0.5, 1.0, s, t, 1.0 + x * 0.5, 1.0];
+                }
                 let s = match mode {
                     1 => 0.0,
                     7 => x * 0.5,
@@ -877,11 +891,31 @@ fn mip_lod_bias_beyond_two_is_applied_without_clamping() {
             let Some(top) = draw(&name, &shader, Kind::BorderProbe(unit, mode)) else {
                 return;
             };
-            let n = top.chunks_exact(3).filter(|&p| p == inside).count();
-            let border = top.chunks_exact(3).filter(|&p| p == [24, 48, 72]).count();
+            let n = top.as_chunks::<3>().0.iter().filter(|&&p| p == inside).count();
+            let border = top.as_chunks::<3>().0.iter().filter(|&&p| p == [24, 48, 72]).count();
             assert!(n > 10_000, "{name}: {n} biased texel pixels");
             assert!(border > 35_000, "{name}: {border} border pixels");
         }
+    }
+}
+
+#[test]
+fn projected_texture_divides_each_coordinate_by_varying_q() {
+    for mode in 8..=9 {
+        let name = format!("projected-{mode}");
+        let Some(top) = draw(&name, SHADER_CUBE, Kind::BorderProbe(0, mode)) else {
+            return;
+        };
+        let border = top.as_chunks::<3>().0.iter().filter(|&&p| p == [24, 48, 72]).count();
+        let inside = top.as_chunks::<3>().0.iter().filter(|&&p| p == [200, 0, 0]).count();
+        assert!(
+            border.abs_diff(21_000) < 200,
+            "{name}: {border} border pixels"
+        );
+        assert!(
+            inside.abs_diff(27_000) < 200,
+            "{name}: {inside} texture pixels"
+        );
     }
 }
 

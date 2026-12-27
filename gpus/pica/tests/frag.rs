@@ -495,8 +495,7 @@ fn random_states() {
     }
 }
 
-/// Fragment forms validate (the procedural texture too); gas and non-2D
-/// unit 0 are refused.
+/// Fragment forms validate; gas and shadow textures are refused.
 #[test]
 fn fragment_forms() {
     let mut c = Config::default();
@@ -547,7 +546,13 @@ fn fragment_forms() {
     spirv_val(&frag::shader(&cube).expect("cube fragment form"));
     cube.tex_wide_lod = 1;
     spirv_val(&frag::shader(&cube).expect("wide biased cube"));
-    for kind in [2, 3, 4, 5] {
+    let projected = Config {
+        tex0_kind: 3,
+        tex_custom_border: [true, false, false],
+        ..cube
+    };
+    spirv_val(&frag::shader(&projected).expect("wide biased projected texture"));
+    for kind in [2, 4, 5] {
         cube.tex0_kind = kind;
         assert!(refused(&cube), "type {kind}");
     }

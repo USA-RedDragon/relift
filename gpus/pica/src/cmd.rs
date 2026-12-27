@@ -860,11 +860,11 @@ impl Gpu {
         mem: &dyn Memory,
     ) -> Result<Texture, String> {
         let faces: u32 = match unit.kind {
-            0 => 1,
+            0 | 3 => 1,
             1 => 6,
             k => {
                 return Err(format!(
-                    "texture unit 0 type {k} (only 2D and cube are drawn)"
+                    "texture unit 0 type {k} (only 2D, cube and projection are drawn)"
                 ));
             }
         };

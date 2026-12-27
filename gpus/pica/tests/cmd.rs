@@ -536,7 +536,7 @@ fn the_first_texel_in_memory_is_sampled_at_t_one() {
 
 /// A cube texture's six faces come from ADDR1..6 in +X, -X, +Y, -Y, +Z,
 /// -Z order, the five later addresses taking their upper six bits from
-/// ADDR1; types 2-5 stay a stop report.
+/// ADDR1; shadow and disabled texture types stay stop reports.
 #[test]
 fn a_cube_texture_carries_six_faces() {
     let colors: [[u8; 4]; 6] = core::array::from_fn(|k| [40 * k as u8 + 10, 0, 200, 255]);
@@ -571,7 +571,7 @@ fn a_cube_texture_carries_six_faces() {
         assert_eq!(&f[4 * 56..4 * 57], &[255; 4], "face {k} texel 0");
         assert_eq!(&f[..4], c, "face {k}");
     }
-    for kind in [2u32, 3, 4, 5] {
+    for kind in [2u32, 4, 5] {
         let mut pre = Vec::new();
         cmd(
             &mut pre,

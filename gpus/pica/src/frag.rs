@@ -105,7 +105,7 @@ pub struct Config {
     pub tex_enabled: [bool; 4],
     pub tex_custom_border: [bool; 3],
     pub tex_wide_lod: u8,
-    /// Texture unit 0's type (0 2D, 1 cube; the others are refused).
+    /// Texture unit 0's type (0 2D, 1 cube, 3 projection).
     pub tex0_kind: u8,
     pub tex2_uses_coord1: bool,
     pub lighting: bool,
@@ -138,7 +138,7 @@ impl Config {
             ],
             tex_custom_border: s.tex.each_ref().map(|t| {
                 t.enabled
-                    && t.kind == 0
+                    && matches!(t.kind, 0 | 3)
                     && (t.wrap_s == 1 || t.wrap_t == 1)
                     && !matches!(t.border, [0, 0, 0, 0 | 255] | [255, 255, 255, 255])
             }),
@@ -578,8 +578,9 @@ impl<'a> Gen<'a> {
     }
 
     fn sample(&mut self, unit: u32) -> Result<Rgba, Unsupported> {
-        let cube = unit == 0 && self.c.tex0_kind == 1;
-        if unit == 0 && !matches!(self.c.tex0_kind, 0 | 1) {
+        let kind = if unit == 0 { self.c.tex0_kind } else { 0 };
+        let cube = kind == 1;
+        if !matches!(kind, 0 | 1 | 3) {
             return Err(Unsupported(format!(
                 "texture unit 0 type {}",
                 self.c.tex0_kind
@@ -611,7 +612,15 @@ impl<'a> Gen<'a> {
             let v3 = self.m.t_vec(self.f32t, 3);
             self.m.emit(op::VECTOR_SHUFFLE, v3, &[t, w, 0, 1, 4])
         } else {
-            self.m.emit(op::VECTOR_SHUFFLE, v2, &[t, t, 0, 1])
+            let uv = self.m.emit(op::VECTOR_SHUFFLE, v2, &[t, t, 0, 1]);
+            if kind == 3 {
+                let q = self.input(LOC_TEXCOORD0_W);
+                let q = self.vec_comp(q, STORAGE_INPUT, 0);
+                let qq = self.m.emit(op::COMPOSITE_CONSTRUCT, v2, &[q, q]);
+                self.m.emit(op::F_DIV, v2, &[uv, qq])
+            } else {
+                uv
+            }
         };
         let lod = if self.c.tex_wide_lod & (1 << unit) != 0 {
             let query = self.m.emit(op::IMAGE_QUERY_LOD, v2, &[s, st]);
