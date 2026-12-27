@@ -7,7 +7,8 @@
  * and transfers): RGBA4, RGB565 and RGBA5551 in the packed 16-bit format of the same channel widths, so blending
  * happens at the buffer's precision and a pixel moves between guest memory and the image unchanged; RGBA8 and RGB8 in
  * R8G8B8A8 (RGB8 with alpha writes masked); D16 in D16, D24 in X8_D24, D24S8 in D24S8, each falling back to a wider
- * format (D32, D32S8, and R8G8B8A8 for colour), which is quantized when it is written back. A target is made at the
+ * format (D32, D32S8, and R8G8B8A8 for colour), which is quantized when it is written back. A widened packed colour
+ * target is written back and reloaded before a later blend reads it, to preserve the guest precision. A target is made at the
  * first draw of a list that renders to it and loaded from guest memory each time a list starts using it. Draws record
  * into one command buffer; the list's end ends the pass, copies every target a draw wrote to a host buffer, submits,
  * waits and stores the pixels back in the guest's tiled format. Render passes are kept per pair of formats, pipelines
@@ -1097,6 +1098,12 @@ static void on_draw(void *user, const rlpc_draw *dr)
     target *t = target_get(&key);
     if (!t)
         return;
+    if (t->color_dirty && dr->vk.blend_enable && t->color_format == RLVK_FORMAT_R8G8B8A8_UNORM &&
+        g_api->format_bytes(key.color_format, 0) == 2 && (!submit() || !begin())) {
+        rl_log(RL_LOG_ERROR, "3ds-gpu", "cannot resolve packed colour before blending");
+        g->stats.stops++;
+        return;
+    }
     tex *tx[3] = { NULL, NULL, NULL };
     for (int n = 0; n < 3; n++)
         if (dr->tex[n].used && !(tx[n] = tex_get(&dr->tex[n])))
