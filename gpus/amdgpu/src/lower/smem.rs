@@ -1,5 +1,6 @@
 //! Scalar memory (ISA chapter 7): S_LOAD_DWORD* from an SGPR-pair
-//! address and S_BUFFER_LOAD_DWORD* through a V# whose stride is 0 (its
+//! address and S_BUFFER_LOAD_DWORD* through a V# with zero stride or
+//! PS5 unswizzled byte stride (RDNA 2 section 7.2.1: bounds only; its
 //! base and NUM_RECORDS in bytes), each `ADDR = base + inst_offset +
 //! {M0 or SGPR[SOFFSET] or zero}` with the two LSBs dropped (§7.2.1).
 //! A dword outside the window, or past NUM_RECORDS, reads zero; §7.5
@@ -79,8 +80,12 @@ impl Tx {
             let h = self.opk(op::BITWISE_AND, hi, 0xffff);
             let b = self.pair(lo, h);
             let stride = self.opk(op::SHIFT_RIGHT_LOGICAL, hi, 16);
-            let stride = self.opk(op::BITWISE_AND, stride, 0x3fff);
-            let strided = self.nz(stride);
+            let strided = if i.isa == crate::Isa::Ps5 {
+                self.testk(op::U_GREATER_THAN, stride, 1)
+            } else {
+                let stride = self.opk(op::BITWISE_AND, stride, 0x3fff);
+                self.nz(stride)
+            };
             let k = self.cu(fault::RESOURCE);
             let f = self.sel(strided, k, z);
             self.fault(f);

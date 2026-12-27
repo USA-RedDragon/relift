@@ -127,7 +127,32 @@ fn s_buffer_load_range_checks_each_dword() {
     assert_eq!(w2.fault, 0);
 }
 
-/// A V# with a stride other than 0 lowers only as a reported fault.
+#[test]
+fn ps5_scalar_byte_stride_uses_a_byte_bound() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    use relift_gpu_spvi::Module;
+    let mut w = wave_with_memory();
+    w.s[8] = 0x300;
+    w.s[9] = 1 << 16;
+    w.s[10] = 12;
+    w.s[11] = 0x30000000;
+    let code = prog(&[smem(8, 12, 4, NULL, 8)]);
+    let p = Isa::Ps5.decode_all(&code).unwrap();
+    let module = Isa::Ps5.lower(&p, &options()).unwrap();
+    spirv_val(&module);
+    let m = Module::parse(&module);
+    let got = run_module(&m, &w);
+    assert_eq!(got.s[12], word(0x308));
+    assert_eq!(got.fault, 0);
+    for high in [2, 0x4001, 0x8001] {
+        w.s[9] = high << 16;
+        let got = run_module(&m, &w);
+        assert_eq!(got.fault, fault::RESOURCE);
+        assert_eq!(got.s[12], 0);
+    }
+}
+
+/// Larger strides lower only as a reported fault.
 #[test]
 fn s_buffer_load_strided_resource_faults() {
     let mut w = wave_with_memory();
