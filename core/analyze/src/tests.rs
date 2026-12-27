@@ -38,6 +38,35 @@ fn module(code: &[[u8; 4]], data: &[u8], roots: &[u64]) -> Module {
     }
 }
 
+#[test]
+fn nested_proofs_reuse_only_matching_call_contexts() {
+    let m = module(
+        &[
+            branch(2, 0, 2),
+            word(3, 0, 0),
+            branch(2, 0, 2),
+            word(3, 0, 0),
+            word(3, 0, 0),
+        ],
+        &[],
+        &[BASE],
+    );
+    let mut lifter = Lifter::new(&Toy, &m, &NO_PADS);
+    let memo = memo::Memo::new();
+    lifter.memo = Some(&memo);
+    let regs = [Reg(1)];
+    let first = lifter.code_keeps(BASE, &regs, 2);
+    assert_eq!(first.kept, regs);
+    lifter.cache.clear();
+    assert_eq!(lifter.code_keeps(BASE, &regs, 2), first);
+    assert!(lifter.cache.is_empty(), "re-lifted an identical proof");
+    assert!(lifter.code_keeps(BASE, &regs, 1).kept.is_empty());
+    lifter.keeps.insert(BASE + 16, keeps::Proof::default());
+    assert!(lifter.code_keeps(BASE, &regs, 2).kept.is_empty());
+    lifter.keeps.clear();
+    assert_eq!(lifter.code_keeps(BASE, &regs, 2), first);
+}
+
 fn entries(a: &Analysis) -> Vec<u64> {
     a.functions.keys().copied().collect()
 }

@@ -21,6 +21,7 @@ pub mod escape;
 mod incremental;
 mod inline;
 mod keeps;
+mod memo;
 mod ranges;
 mod runs;
 mod slots;
@@ -159,6 +160,8 @@ struct Lifter<'a> {
     /// What each called function's code proves about the preserved
     /// registers ([`keeps`]), by entry.
     keeps: HashMap<u64, keeps::Proof, PcHash>,
+    memo: Option<&'a memo::Memo>,
+    trace: memo::Trace,
 }
 
 impl<'a> Lifter<'a> {
@@ -169,6 +172,8 @@ impl<'a> Lifter<'a> {
             cache: HashMap::default(),
             pads,
             keeps: HashMap::default(),
+            memo: None,
+            trace: memo::Trace::default(),
         }
     }
 
@@ -198,6 +203,7 @@ impl<'a> Lifter<'a> {
     }
 
     fn code_keeps(&mut self, target: u64, regs: &[Reg], depth: u32) -> keeps::Proof {
+        self.trace.read(target, self.keeps.get(&target));
         if let Some(k) = self.keeps.get(&target) {
             return keeps::Proof {
                 kept: k
@@ -220,10 +226,25 @@ impl<'a> Lifter<'a> {
         let Some(sp) = self.fe.stack_pointer() else {
             return keeps::Proof::default();
         };
+        let key = (target, depth);
+        if let Some(result) = self
+            .memo
+            .and_then(|m| m.replay(key, regs, &self.keeps, &mut self.trace))
+        {
+            if depth == keeps::DEPTH {
+                self.keeps.insert(target, result.clone());
+            }
+            return result;
+        }
+        let parent = std::mem::replace(&mut self.trace, memo::Trace::start());
         // A recursive call proves nothing about itself.
         self.keeps.insert(target, keeps::Proof::default());
         let fe = self.fe;
         let k = keeps::keeps(fe, self, target, regs, sp, depth);
+        let trace = std::mem::replace(&mut self.trace, parent);
+        if let Some(memo) = self.memo {
+            memo.record(key, regs, &k, trace, &mut self.trace);
+        }
         if depth == keeps::DEPTH {
             self.keeps.insert(target, k.clone());
         } else {
@@ -1160,6 +1181,7 @@ fn explore<T: Send>(
 ) -> (Layout, Vec<T>) {
     let granule = fe.granule();
     let pads = module_pads(module);
+    let memo = memo::Memo::new();
     let (skip, covered) = (known.skip, known.covered);
     let mut done: BTreeSet<u64> = skip.keys().copied().collect();
     let mut explored: HashMap<u64, (Outline, T)> = HashMap::new();
@@ -1206,6 +1228,7 @@ fn explore<T: Send>(
             jobs.saturating_mul(STEP / GROUP).min(groups.len()),
             |group| {
                 let mut lifter = Lifter::new(fe, module, &pads);
+                lifter.memo = Some(&memo);
                 let bookkeeping = fe.bookkeeping();
                 let preserved = fe.preserved();
                 group
@@ -1286,6 +1309,7 @@ fn explore<T: Send>(
             .collect();
         let mut redone = grouped(&redo, |group| {
             let mut lifter = Lifter::new(fe, module, &pads);
+            lifter.memo = Some(&memo);
             group
                 .iter()
                 .enumerate()
