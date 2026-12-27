@@ -285,6 +285,8 @@ void lx_sched_start(struct lx_thread *t, lx_px *px);
 struct rl_ctx;
 void lx_filter_ref(lx_px *px);
 void lx_filter_drop(lx_px *px);
+size_t lx_filter_save(const lx_px *px, char *out);
+bool lx_filter_restore(lx_px *px, const char *state);
 int64_t lx_seccomp(uint32_t op, uint32_t flags, uint64_t arg);
 /** @brief Negative permits dispatch; otherwise the guest return or signal is already set. */
 int lx_seccomp_check(struct rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t args[6]);

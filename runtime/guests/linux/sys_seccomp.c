@@ -216,6 +216,91 @@ int64_t lx_seccomp(uint32_t op, uint32_t flags, uint64_t arg)
     return 0;
 }
 
+static const char digits[] = "0123456789abcdef";
+
+/** @brief Measures when out is NULL. Store oldest first so reload can prepend each verified layer. */
+size_t lx_filter_save(const lx_px *px, char *out)
+{
+    size_t len = 1;
+    for (const lx_filter *f = px->filter; f; f = f->older)
+        len += 6 + 2 * sizeof(rule) * f->count;
+    if (!out)
+        return len;
+    *out = digits[px->seccomp];
+    out[len] = 0;
+    char *p = out + len;
+    for (const lx_filter *f = px->filter; f; f = f->older) {
+        const uint8_t *raw = (const uint8_t *)f->nodes;
+        for (size_t n = sizeof(rule) * f->count; n; n--) {
+            *--p = digits[raw[n - 1] & 15];
+            *--p = digits[raw[n - 1] >> 4];
+        }
+        *--p = ':';
+        for (unsigned shift = 0; shift < 16; shift += 4)
+            *--p = digits[(f->count >> shift) & 15];
+        *--p = ':';
+    }
+    return len;
+}
+
+static bool decode(const char *s, unsigned n, unsigned *value)
+{
+    *value = 0;
+    for (unsigned i = 0; i < n; i++) {
+        const char *d = strchr(digits, s[i]);
+        if (!s[i] || !d)
+            return false;
+        *value = (*value << 4) | (unsigned)(d - digits);
+    }
+    return true;
+}
+
+bool lx_filter_restore(lx_px *px, const char *state)
+{
+    if (!state)
+        return true;
+    size_t left = strcspn(state, ";");
+    if (left == 1 && (*state == '0' || *state == '1')) {
+        px->seccomp = (uint8_t)(*state - '0');
+        return true;
+    }
+    if (left < 2 || *state++ != '2')
+        return false;
+    unsigned cost = 0;
+    for (left--; left;) {
+        unsigned n;
+        if (left < 6 || state[0] != ':' || state[5] != ':' || !decode(state + 1, 4, &n) || !n || n > MAX_RULES)
+            goto bad;
+        cost += n + (cost ? 4 : 0);
+        size_t bytes = n * sizeof(rule);
+        if (cost > MAX_COST || left < 6 + 2 * bytes)
+            goto bad;
+        lx_filter *f = malloc(sizeof *f + bytes);
+        if (!f)
+            goto bad;
+        f->refs = 1;
+        f->older = px->filter;
+        f->cost = cost;
+        f->count = n;
+        px->filter = f;
+        state += 6;
+        for (size_t i = 0; i < bytes; i++, state += 2) {
+            unsigned v;
+            if (!decode(state, 2, &v))
+                goto bad;
+            ((uint8_t *)f->nodes)[i] = (uint8_t)v;
+        }
+        if (!verify(f))
+            goto bad;
+        left -= 6 + 2 * bytes;
+    }
+    px->seccomp = 2;
+    return true;
+bad:
+    lx_filter_drop(px);
+    return false;
+}
+
 static uint32_t audit_arch(void)
 {
     if (lx_arch_name[0] == 'x')

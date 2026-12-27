@@ -213,7 +213,7 @@ bool lx_child_wait(uint64_t gen);
 /** @brief Ends the process with code, or by the signal whose default action ended it (lx.death_signal), as the kernel does. */
 void lx_exit_process(uint32_t code);
 /** @brief Starts the helper thread that routes host signals and runs the interval timers, and applies what an execve passed (signal mask, ignored signals); then hides that from the environment. */
-void lx_process_start(lx_thread *main_thread);
+bool lx_process_start(lx_thread *main_thread);
 /** @brief The helper thread's timer work: fires the interval timers that are due and returns the nanoseconds until the next, -1 for none (timers.c). */
 int64_t lx_itimer_run(void);
 /** @brief Writes the interval timers (remaining:interval nanoseconds, comma separated) for an execve to pass on; the length. */

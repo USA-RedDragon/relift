@@ -707,6 +707,17 @@ TEST(the_kernel_header_values_match_the_uapi_headers_where_the_host_has_them)
 #endif
 }
 
+TEST(seccomp_exec_restores_the_reserved_filter_chain_before_guest_entry)
+{
+    const char *state = "mask=0;sc=2:0004:200000000000000015000001ac0000000600000048000500060000000000ff7f;fds=";
+    CHECK_EQ(setenv("RELIFT_LINUX_EXEC", state, 1), 0);
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK(getenv("RELIFT_LINUX_EXEC") == NULL);
+    CHECK_EQ(sys(c, NR_getpid, 0, 0, 0, 0, 0, 0), -72);
+    CHECK_EQ(sys(c, NR_prctl, 21, 0, 0, 0, 0, 0), 2);
+}
+
 TEST(seccomp_checks_filters_and_runs_the_snapshot_before_dispatch)
 {
     const char *path = prog.exec_path;
@@ -751,7 +762,20 @@ TEST(seccomp_checks_filters_and_runs_the_snapshot_before_dispatch)
     CHECK_EQ(sys(c, NR_seccomp, 1, 0, p, 0, 0, 0), 0);
     CHECK_EQ(sys(c, UINT32_MAX, 0, 0, 0, 0, 0, 0), -4095);
     put_str(p + 128, "/proc/self/exe");
-    CHECK_EQ(sys(c, NR_execve, p + 128, 1, 1, 0, 0, 0), -L_EACCES);
+    CHECK_EQ(sys(c, NR_execve, p + 128, 1, 1, 0, 0, 0), -L_EFAULT);
+    char state[512];
+    size_t len = lx_filter_save(&lx_cur()->px, NULL);
+    CHECK(len < sizeof state);
+    CHECK_EQ(lx_filter_save(&lx_cur()->px, state), len);
+    CHECK_EQ(strlen(state), len);
+    lx_filter_drop(&lx_cur()->px);
+    CHECK(lx_filter_restore(&lx_cur()->px, state));
+    CHECK_EQ(sys(c, NR_getpid, 0, 0, 0, 0, 0, 0), -72);
+    CHECK_EQ(sys(c, UINT32_MAX, 0, 0, 0, 0, 0, 0), -4095);
+    lx_px other = {0};
+    state[len - 1] = 0;
+    CHECK(!lx_filter_restore(&other, state));
+    CHECK(other.filter == NULL);
 }
 
 

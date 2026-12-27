@@ -503,7 +503,9 @@ int lx_start(const rl_linux_program *p, int argc, char **argv, rl_ctx **out)
     t->guest = main_thread;
     lx.threads = main_thread;
     lx.live = 1;
-    lx_process_start(main_thread);
+    error = "cannot restore guest seccomp policy";
+    if (!lx_process_start(main_thread))
+        goto fail;
     rl_ctx *c = t->ctx;
     char *self[1] = { (char *)p->name };
     if (argc < 1) {

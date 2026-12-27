@@ -151,7 +151,7 @@ static const char *field(const char *s, const char *key)
     return NULL;
 }
 
-void lx_process_start(lx_thread *main_thread)
+bool lx_process_start(lx_thread *main_thread)
 {
     if (!hio_self_exec_path(g_self, sizeof g_self))
         g_self[0] = 0;
@@ -173,9 +173,13 @@ void lx_process_start(lx_thread *main_thread)
         if (per)
             lx_personality_restore((uint32_t)strtoul(per, NULL, 16));
         lx_itimer_restore(field(exec, "it"));
+        bool restored = lx_filter_restore(&main_thread->px, field(exec, "sc"));
         hio_unsetenv(EXEC_ENV);
+        if (!restored)
+            return false;
     }
     start_helper();
+    return true;
 }
 
 int64_t lx_fork(rl_ctx *c, const uint64_t a[6])
@@ -387,10 +391,6 @@ static int64_t sys_execveat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 
 static int64_t exec_self(uint64_t args, uint64_t env)
 {
-    if (lx_cur()->px.seccomp) {
-        rl_report_unknown(0x4c58534543455845ull, "linux", "seccomp: exec refused because the replacement process cannot inherit the guest filter");
-        return -L_EACCES;
-    }
     int64_t err, rc;
     char **argv = read_strings(args, &err);
     if (!argv)
@@ -414,7 +414,7 @@ static int64_t exec_self(uint64_t args, uint64_t env)
         free_strings(envp);
         return n;
     }
-    size_t cap = 256 + (size_t)n * 6;
+    size_t cap = 256 + (size_t)n * 6 + lx_filter_save(&lx_cur()->px, NULL);
     char *state = malloc(cap);
     if (!state) {
         free_strings(argv);
@@ -428,6 +428,8 @@ static int64_t exec_self(uint64_t args, uint64_t env)
     size_t at = (size_t)snprintf(state, cap, EXEC_ENV "=mask=%llx;ign=%llx;per=%x;it=", (unsigned long long)lx_cur()->blocked,
                                  (unsigned long long)ign, lx_personality());
     at += (size_t)lx_itimer_save(state + at, cap - at);
+    at += (size_t)snprintf(state + at, cap - at, ";sc=");
+    at += lx_filter_save(&lx_cur()->px, state + at);
     at += (size_t)snprintf(state + at, cap - at, ";fds=");
     for (int i = 0; i < n && at < cap; i++)
         at += (size_t)snprintf(state + at, cap - at, i ? ",%d" : "%d", keep[i][0]);
