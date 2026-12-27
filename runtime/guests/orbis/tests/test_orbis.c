@@ -3540,8 +3540,21 @@ static void submit_graphics(enum graphics_feature feature)
             fprintf(stderr, "%s", out);
         CHECK(rc == 33 || unsupported);
         fprintf(stderr, "GFX10 perspective PARAM0: %s\n", rc == 33 ? "256 RG32F pixels matched" : "device refusal");
-        if (feature == GFX_PERSPECTIVE)
+        if (feature == GFX_PERSPECTIVE) {
+            /** @brief Do not expose a different PerVertexKHR order to P0/P10/P20 on odd strip triangles. */
+            uint32_t strip[] = { 0xC0017A00, 0x10000242, RL_ORBIS_PRIM_TRIANGLE_STRIP, 0xC0016900, 0x205, 1u << 19 };
+            uint8_t *end = regs + sizeof rg;
+            center_count += sizeof strip / 4;
+            memcpy(g_data + (DCB - DATA) + 8, &center_count, 4);
+            memcpy(end, strip, sizeof strip);
+            memcpy(end + sizeof strip, commands + prefix, 44);
+            end[sizeof strip + 4] = 6;
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (!strstr(out, "NGG requires a non-indexed triangle list"))
+                fprintf(stderr, "%s", out);
+            CHECK(rc > 0 && strstr(out, "NGG requires a non-indexed triangle list") && strstr(out, "unsupported NGG triangle strip"));
             return;
+        }
     }
     if (feature == GFX_QUADS) {
         center[1].requirements |= RL_ORBIS_PS_QUAD_CONTROL;
