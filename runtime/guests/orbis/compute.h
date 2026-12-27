@@ -36,7 +36,7 @@ const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dis
 const rl_orbis_compute *rl_orbis_compute_select(const rl_orbis_compute *kernels, size_t count, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d);
 /** @brief Validate a live binding and derive the exact guest transfer span. */
 const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d);
-/** @brief PM4 dispatch callback. Its user pointer is an rl_orbis_compute. */
-bool rl_orbis_compute_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d);
+/** @brief Execute the validated binding for this dispatch without recomputing its window. */
+bool rl_orbis_compute_dispatch(const rl_orbis_compute *bound, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d);
 
 #endif

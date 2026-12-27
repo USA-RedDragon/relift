@@ -430,20 +430,14 @@ const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, co
     return NULL;
 }
 
-bool rl_orbis_compute_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
+bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
 {
-    const rl_orbis_compute *k = user;
     if (!registered || rl_orbis_compute_state(p, d) || !matches(k, p, d) || !rl_vkdev())
         return false;
     if (d->x > max_group_count[0] || d->y > max_group_count[1] || d->z > max_group_count[2])
         return rl_orbis_pm4_fail(p, packet, "dispatch exceeds host workgroup limits");
-    rl_orbis_compute bound = *k;
-    const char *reason = rl_orbis_compute_bind(&bound, p, d);
-    if (reason)
-        return rl_orbis_pm4_fail(p, packet, "dispatch: %s", reason);
-    if (bound.bytes > max_storage_range)
+    if (k->bytes > max_storage_range)
         return rl_orbis_pm4_fail(p, packet, "dispatch exceeds host storage buffer range");
-    k = &bound;
     if (needs_atomic64(k)) {
         if (!atomic64_enabled(rl_vkdev()->device_pnext))
             return rl_orbis_pm4_fail(p, packet, "compute dispatch requires shaderBufferInt64Atomics");

@@ -33,6 +33,13 @@ static bool wr(uint64_t a, const void *src, size_t n)
 enum variant { DIRECT, CHANGED_CODE, START, LOCAL_SIZE, SYSTEM_SGPR, OUTSIDE, GROUPS, WAVE64, PREDICATE, GRAPHICS, INDIRECT, TOO_LARGE, UNALIGNED_X2, LDS_PADDING };
 
 #define SH(offset, n) (0xc0007602u | ((n) << 16)), (offset)
+static bool dispatch_fixture(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
+{
+    rl_orbis_compute bound = *(const rl_orbis_compute *)user;
+    const char *reason = rl_orbis_compute_bind(&bound, p, d);
+    return reason ? rl_orbis_pm4_fail(p, packet, "dispatch: %s", reason) : rl_orbis_compute_dispatch(&bound, p, packet, d);
+}
+
 static void attempt(const rl_orbis_pm4_profile *profile, rl_orbis_pm4_callbacks cb, enum variant change, bool success)
 {
     memset(mem, 0, sizeof mem);
@@ -167,7 +174,7 @@ TEST(orbis_compute_one_vulkan)
     CHECK(props != NULL);
     VkPhysicalDeviceProperties info = { 0 };
     props(v->phys, &info);
-    rl_orbis_pm4_callbacks cb = { .user = &kernel, .dispatch = rl_orbis_compute_dispatch };
+    rl_orbis_pm4_callbacks cb = { .user = &kernel, .dispatch = dispatch_fixture };
     attempt(&rl_orbis_pm4_gfx7, cb, DIRECT, false);
     for (enum variant change = CHANGED_CODE; change <= GRAPHICS; change++)
         attempt(&rl_orbis_pm4_gfx10, cb, change, false);
@@ -197,4 +204,41 @@ TEST(orbis_compute_one_vulkan)
     kernel.base = 12;
     kernel.bytes = 16;
     attempt(&rl_orbis_pm4_gfx10, cb, UNALIGNED_X2, false);
+}
+
+static bool refuse_window_read(uint64_t a, void *dst, size_t n)
+{
+    return rd(a, dst, n) && a != 16;
+}
+
+TEST(orbis_compute_dispatch_uses_the_checked_window_without_rebinding)
+{
+    static const uint32_t spv_header[] = { 0x07230203, 0x10000, 0, 1, 0 };
+    const uint32_t commands[] = {
+        SH(0x207, 3), 1, 1, 1, SH(0x20c, 2), 8, 0,
+        SH(0x212, 2), 0x8f0000, 0x88, SH(0x240, 4), 16, 0, 16, 0x31014fac,
+    };
+    rl_orbis_compute kernel = {
+        .code = code, .code_bytes = sizeof code, .spv = spv_header, .spv_bytes = sizeof spv_header,
+        .rsrc2 = 0x88, .threads = { 1, 1, 1 }, .rsrc1_mode = 0x8f0000,
+        .raw_buffer = true, .bytes = 8, .pointer_pair = 1, .group_stride = 8, .wave64 = true,
+    };
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    memcpy(mem + 64, commands, sizeof commands);
+    memcpy(mem + 512, code, sizeof code);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = refuse_window_read;
+    CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+    const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = 2, .y = 1, .z = 1, .initiator = 0x41 };
+    CHECK(rl_orbis_compute_bind(&kernel, p, &d) == NULL);
+    CHECK_EQ(kernel.bytes, 16);
+    window_reads = 0;
+    CHECK(!rl_orbis_compute_dispatch(&kernel, p, &packet, &d));
+    CHECK_EQ(window_reads, 1);
+    CHECK(!p->error[0]);
+    rl_orbis_pm4_free(p);
 }

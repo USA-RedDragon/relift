@@ -161,7 +161,7 @@ static bool agc_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet 
     if ((kernel->raw_buffer || kernel->group_store) &&
         !rl_orbis_guest_accessible(bound_kernel.base, bound_kernel.bytes, RL_VM_R | RL_VM_W))
         shader_miss(p, d, kernel->raw_buffer ? "V# base is not accessible" : "per-group GLOBAL window is not accessible");
-    return rl_orbis_compute_dispatch((void *)kernel, p, packet, d);
+    return rl_orbis_compute_dispatch(&bound_kernel, p, packet, d);
 }
 
 static void agc_diagnose(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
