@@ -13,7 +13,7 @@ typedef struct rl_orbis_texture {
     rl_orbis_attachment image;
     bool combined, linear, volume;
     unsigned clamp_x, clamp_y, clamp_z;
-    uint32_t block_format;
+    uint32_t block_format, tail_x, tail_y;
     uint32_t depth;
 } rl_orbis_texture;
 

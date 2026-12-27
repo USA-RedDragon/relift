@@ -1088,8 +1088,11 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                         }
                         expected = 0xFF000000u | (blue << 16) | (green << 8) | red;
                         unsigned bc = rl_ld32(mem, DATA + 0x6C);
-                        if (bc)
-                            expected = bc == 4 ? 0xFFFFFFFFu : 0xFF000000u | (x >= 9 ? 255u : 0) | (bc != 5 && y >= 9 ? 0xFF00u : 0);
+                        if (bc) {
+                            unsigned split = rl_ld32(mem, DATA + 0x74) == 2 ? 8 : 9;
+                            expected = bc == 4 ? 0xFFFFFFFFu : 0xFF000000u | (x >= split ? 255u : 0) |
+                                       (bc != 5 && y >= split ? 0xFF00u : 0);
+                        }
                     }
                 }
                 if (value != (x < (kind >= 3 && kind != 9 ? 32 : 16) ? expected : 0))
@@ -3250,6 +3253,28 @@ TEST(orbis_gfx10_submit_graphics)
         }
         CHECK_EQ(result, 33);
         fprintf(stderr, "GFX10 BC format %u: 256 pixels matched\n", formats[i]);
+        if (i == 0 || i == 5) {
+            uint32_t tiled[sizeof bc / 4];
+            memcpy(tiled, bc, sizeof bc);
+            tiled[10] = ((DATA + 0xC000) >> 8) | 0xCF;
+            tiled[13] |= RL_ORBIS_64KB_R_X << 20;
+            for (unsigned level = 0; level < 2; level++) {
+                if (level) {
+                    tiled[11] |= 3u << 30;
+                    tiled[12] = 0x80000003 | (15 << 14);
+                    tiled[13] |= 0x11000;
+                    tiled[15] = 3 << 4;
+                }
+                for (unsigned j = 0; j < 4; j++) {
+                    unsigned offset = ((j & 1) * bytes + (j >> 1) * 2 * bytes) ^ 0xCF00 ^ (level ? 0x400 : 0);
+                    memcpy(image + 0xC000 + offset, image + 0x4000 + j / 2 * 256 + j % 2 * bytes, bytes);
+                }
+                image[0x74] = level + 1;
+                memcpy(image + (tail - g_data), tiled, sizeof tiled);
+                CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+            }
+            image[0x74] = 0;
+        }
     }
     bc[13] ^= 1;
     memcpy(image + (tail - g_data), bc, sizeof bc);
@@ -3259,9 +3284,9 @@ TEST(orbis_gfx10_submit_graphics)
     memcpy(image + (tail - g_data), bc, sizeof bc);
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unsupported BC"));
     bc[14] = 0;
-    bc[13] |= RL_ORBIS_64KB_R_X << 20;
+    bc[13] |= 26 << 20;
     memcpy(image + (tail - g_data), bc, sizeof bc);
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unsupported BC"));
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SW_MODE"));
     image[0x6C] = 0;
     memset(image + 0x4000, 0, 512);
     memcpy(image + (tail - g_data), sample, sizeof sample);
