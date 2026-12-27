@@ -738,6 +738,65 @@ TEST(fs_creates_entries_only_inside_owned_directories)
     CHECK_EQ(n, 4u);
     CHECK_EQ(data[0] | data[1] | data[2] | data[3], 0u);
 }
+
+TEST(fs_deletes_entries_only_inside_owned_directories)
+{
+    char dir[512], sd[600], shared[700], owner[700], local[700], text[32];
+    if (!T_FIXTURE(t_fixture_mkdtemp(dir, sizeof dir, "rl_3ds_delete_XXXXXX")) || !T_FIXTURE(boot()))
+        return;
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
+    ctr_fs_configure(NULL, "delete test");
+    rl_ctx *c = caller();
+    uint32_t fs = service(c, "fs:USER"), hi = 0, lo = sdmc_archive(c, fs, 9, &hi);
+    CHECK(lo != 0);
+    if (!T_FIXTURE(ctr_fs_host_dir(9, sd, sizeof sd)))
+        return;
+    snprintf(owner, sizeof owner, "%s/owner.txt", dir);
+    FILE *f = fopen(owner, "wb");
+    if (!T_FIXTURE(f != NULL))
+        return;
+    fputs("owner", f);
+    fclose(f);
+    snprintf(shared, sizeof shared, "%s/shared", sd);
+    if (!T_FIXTURE(symlink(dir, shared) == 0))
+        return;
+    const char *path = "/shared/owner.txt";
+    uint32_t d = text_at(BUF + 0x900u, path, 0), out[16];
+    uint32_t cmd[] = { 0x08040142u, 0, lo, hi, 3, (uint32_t)strlen(path) + 1, d, BUF + 0x900u };
+    CHECK_EQ(request(c, fs, cmd, 8, out), RL_OK);
+    uint32_t outside_delete_result = out[1];
+    CHECK(outside_delete_result != CTR_OK);
+    CHECK(host_text(owner, text, sizeof text));
+    CHECK(!strcmp(text, "owner"));
+    uint32_t result;
+    CHECK(open_file(c, fs, lo, hi, "/owned.txt", 6, &result) != 0);
+    path = "/owned.txt";
+    cmd[5] = (uint32_t)strlen(path) + 1;
+    cmd[6] = text_at(BUF + 0x900u, path, 0);
+    CHECK_EQ(request(c, fs, cmd, 8, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    snprintf(local, sizeof local, "%s%s", sd, path);
+    CHECK(access(local, F_OK) != 0);
+    cmd[0] = 0x08060142u;
+    path = "/shared";
+    cmd[5] = (uint32_t)strlen(path) + 1;
+    cmd[6] = text_at(BUF + 0x900u, path, 0);
+    CHECK_EQ(request(c, fs, cmd, 8, out), RL_OK);
+    CHECK(out[1] != CTR_OK);
+    CHECK(host_text(owner, text, sizeof text));
+    path = "/empty";
+    d = text_at(BUF + 0x900u, path, 0);
+    uint32_t mkdir_cmd[] = { 0x08090182u, 0, lo, hi, 3, 7, 0, d, BUF + 0x900u };
+    CHECK_EQ(request(c, fs, mkdir_cmd, 9, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    cmd[5] = 7;
+    cmd[6] = d;
+    CHECK_EQ(request(c, fs, cmd, 8, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    snprintf(local, sizeof local, "%s%s", sd, path);
+    CHECK(access(local, F_OK) != 0);
+}
 #endif
 
 #define RNONE 0xFFFFFFFFu
