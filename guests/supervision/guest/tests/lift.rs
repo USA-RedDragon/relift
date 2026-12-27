@@ -1,21 +1,11 @@
 //! Lifting a synthetic cartridge's code into units and the program file.
 
 use relift_supervision::program::{self, Entry, Program};
-use relift_supervision_analyze::{Config, Image, analyze};
+use relift_supervision_analyze::{Config, analyze};
 
-const BANK: usize = 0x4000;
-
-fn image() -> Image {
-    let mut rom = vec![0xEAu8; 2 * BANK];
-    let f = BANK;
-    rom[f..f + 14].copy_from_slice(&[
-        0xA2, 0xFF, 0x9A, 0xA9, 0x00, 0x8D, 0x26, 0x20, 0x20, 0x00, 0x80, 0x4C, 0x0B, 0xC0,
-    ]);
-    rom[..3].copy_from_slice(&[0xD0, 0x00, 0x60]);
-    rom[f + 0x3F00] = 0x40;
-    rom[f + 0x3FFA..].copy_from_slice(&[0x00, 0xFF, 0x00, 0xC0, 0x00, 0xFF]);
-    Image::new(&rom)
-}
+#[path = "../../analyze/tests/support/units.rs"]
+mod units;
+use units::image;
 
 #[test]
 fn every_instruction_found_is_lifted_into_the_unit_of_its_source() {
@@ -70,18 +60,7 @@ fn the_program_file_names_the_units_and_their_sources() {
 
 #[test]
 fn banks_with_the_same_code_share_one_unit() {
-    let mut rom = vec![0xEAu8; 4 * BANK];
-    let f = 3 * BANK;
-    rom[f + 0x2000..f + 0x200E].copy_from_slice(&[
-        0xA2, 0xFF, 0x9A, 0xA5, 0x10, 0x8D, 0x26, 0x20, 0x20, 0x00, 0x80, 0x4C, 0x0B, 0xE0,
-    ]);
-    for b in 0..4 {
-        rom[b * BANK] = 0x60;
-    }
-    rom[2 * BANK..2 * BANK + 2].copy_from_slice(&[0xEA, 0x60]);
-    rom[f + 0x3F00] = 0x40;
-    rom[f + 0x3FFA..].copy_from_slice(&[0x00, 0xFF, 0x00, 0xE0, 0x00, 0xFF]);
-    let img = Image::new(&rom);
+    let img = units::shared();
     let r = analyze(&img, &[], Config::default());
     assert!(r.complete(), "{:?}", r.unresolved);
     let l = program::lift(&r.code, [0; 32]);

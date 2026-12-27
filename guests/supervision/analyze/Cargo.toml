@@ -14,6 +14,7 @@ band = "2"
 doctest = false
 
 [dependencies]
+relift-discover = { workspace = true }
 relift-cpu-mos6502 = { workspace = true }
 relift-ir = { workspace = true }
 

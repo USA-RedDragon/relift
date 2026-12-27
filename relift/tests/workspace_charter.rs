@@ -2467,7 +2467,7 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-supervision-analyze",
         why: "build-time Supervision code discovery over the lifted 65SC02 IR: the cartridge as banked space with the bank 0x2026 selects, from the RESET, NMI and IRQ entries, calls, returns and jump tables through known banks, window targets under an unknown bank found in every bank; analysis only",
-        normal: &["relift-cpu-mos6502", "relift-ir"],
+        normal: &["relift-cpu-mos6502", "relift-discover", "relift-ir"],
         dev: NONE,
         build: NONE,
     },

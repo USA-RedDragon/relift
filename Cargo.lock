@@ -5162,6 +5162,7 @@ name = "relift-supervision-analyze"
 version = "0.0.0"
 dependencies = [
  "relift-cpu-mos6502",
+ "relift-discover",
  "relift-ir",
 ]
 

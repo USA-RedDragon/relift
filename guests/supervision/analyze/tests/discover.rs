@@ -175,3 +175,66 @@ fn ram_stays_known_while_irq_and_nmi_are_masked() {
     assert!(has(&r, FIXED_SOURCE, 0xE009));
     assert!(!has(&r, FIXED_SOURCE, 0xE00C));
 }
+
+/// Fill the selectable banks with live store pairs. The last bank also
+/// supplies the fixed reset code, so its window loop stops halfway.
+fn filled_banks(banks: usize) {
+    let mut rom = cart(banks);
+    for b in 0..banks {
+        let n = if b + 1 == banks { 1023 } else { 2047 };
+        for i in 0..n {
+            banked(
+                &mut rom,
+                b,
+                0x8000 + i * 8,
+                &[
+                    0xa9,
+                    (b as u8).wrapping_add(i as u8),
+                    0x85,
+                    0x1a,
+                    0x49,
+                    i as u8,
+                    0x85,
+                    0x1b,
+                ],
+            );
+        }
+        banked(&mut rom, b, 0x8000 + n * 8, &[0x4c, 0x10, 0xe0]);
+    }
+    fixed(
+        &mut rom,
+        0xe000,
+        &[0xa5, 0x10, 0x8d, 0x26, 0x20, 0x4c, 0x00, 0x80],
+    );
+    fixed(&mut rom, 0xe010, &[0x4c, 0x10, 0xe0]);
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(r.complete());
+    assert_eq!(r.banks.len(), banks);
+    assert_eq!(r.all_banks.len(), 1);
+    assert_eq!(
+        r.code.len(),
+        (banks - 1) * (2047 * 4 + 1) + 1023 * 4 + 1 + 5
+    );
+
+    assert_eq!(r.all_banks, std::collections::BTreeSet::from([0x8000]));
+    assert!(r.returns.is_empty());
+    assert!(r.steps <= r.code.len() + banks + 4);
+    for b in 0..banks {
+        assert!(has(&r, b as u32, 0x8000));
+        assert!(has(
+            &r,
+            b as u32,
+            if b + 1 == banks { 0x9ff8 } else { 0xbff8 }
+        ));
+    }
+}
+
+#[test]
+fn every_selector_bank_is_walked() {
+    filled_banks(8);
+}
+
+#[test]
+fn every_bank_of_the_largest_accepted_image_is_walked() {
+    filled_banks(32);
+}
