@@ -852,6 +852,28 @@ int64_t lx_mnt_remount(const char *dst, uint32_t flags, bool bind, const char *d
     return 0;
 }
 
+int64_t lx_mnt_set_basic_attrs(const char *path, uint32_t set, uint32_t clear)
+{
+    lock();
+    int i = top_at(path);
+    if (i < 0) {
+        unlock();
+        return -L_EINVAL;
+    }
+    mnt_ent *e = &T->e[i];
+    if (e->locked) {
+        unlock();
+        return -L_EPERM;
+    }
+    if ((set & LX_MS_RDONLY) && !(effective(e) & LX_MS_RDONLY) && busy(e, true)) {
+        unlock();
+        return -L_EBUSY;
+    }
+    e->flags = (e->flags & ~clear) | set;
+    unlock();
+    return 0;
+}
+
 int64_t lx_mnt_move(const char *src, const char *dst)
 {
     int64_t rc = lx_mnt_activate();

@@ -1230,6 +1230,43 @@ static void drop_caps(rl_ctx *c)
     CHECK_EQ(S2(c, NR_capset, M + 0xf00, M + 0xf10), 0);
 }
 
+TEST(mount_setattr_changes_basic_flags_of_a_named_guest_mount)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint32_t root[3] = { 0, 0, 0 };
+    lx_cred_seed(root, root, NULL, 0, true);
+    fixture();
+    uint64_t point = str(M, "dd");
+    CHECK_EQ(sys(c, NR_mount, str(M + 0x80, "none"), point, str(M + 0x100, "tmpfs"), 0, 0), 0);
+    const uint64_t A = M + 0x200, B = M + 0x400;
+    uint64_t attr[5] = { 1 | 2 | 4 | 8, 0, 0, 0, 0 };
+    memcpy(at(A), attr, sizeof(attr));
+    CHECK_EQ(sys(c, NR_mount_setattr, CWD, point, 0, A, 32), 0);
+    CHECK_EQ(gopen(c, "dd/blocked", L_O_CREAT | L_O_WRONLY), -L_EROFS);
+    CHECK_EQ(S2(c, NR_statfs, point, B), 0);
+    l_statfs st;
+    memcpy(&st, at(B), sizeof st);
+    CHECK_EQ(st.f_flags & 15, 15);
+    attr[0] = 0;
+    attr[1] = 15;
+    attr[4] = 1;
+    memcpy(at(A), attr, sizeof(attr));
+    CHECK_EQ(sys(c, NR_mount_setattr, CWD, point, 0, A, 40), -L_E2BIG);
+    CHECK_EQ(gopen(c, "dd/blocked", L_O_CREAT | L_O_WRONLY), -L_EROFS);
+    attr[4] = 0;
+    memcpy(at(A), attr, sizeof(attr));
+    CHECK_EQ(sys(c, NR_mount_setattr, CWD, point, 0, A, 40), 0);
+    int64_t f = gopen(c, "dd/allowed", L_O_CREAT | L_O_WRONLY);
+    CHECK(f >= 0);
+    CHECK_EQ(S1(c, NR_close, f), 0);
+    CHECK_EQ(S2(c, NR_statfs, point, B), 0);
+    memcpy(&st, at(B), sizeof st);
+    CHECK_EQ(st.f_flags & 15, 0);
+    CHECK_EQ(S2(c, NR_umount2, point, 2), 0);
+}
+
 TEST(move_mount_relocates_an_attached_guest_mount)
 {
     T_SCOPED_DIR(d);

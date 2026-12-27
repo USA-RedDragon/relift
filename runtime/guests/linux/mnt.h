@@ -95,6 +95,7 @@ int64_t lx_mnt_bind(const char *src, const char *dst, bool rec, bool dst_dir, bo
 int64_t lx_mnt_new(const char *fstype, const char *source, const char *dst, uint32_t flags, const char *data);
 int64_t lx_mnt_remount(const char *dst, uint32_t flags, bool bind, const char *data);
 int64_t lx_mnt_move(const char *src, const char *dst);
+int64_t lx_mnt_set_basic_attrs(const char *path, uint32_t set, uint32_t clear);
 int64_t lx_mnt_propagation(const char *dst, uint32_t flags);
 int64_t lx_mnt_umount(const char *dst, uint32_t flags);
 

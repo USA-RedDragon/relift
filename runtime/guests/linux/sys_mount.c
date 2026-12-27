@@ -21,6 +21,7 @@
 
 #include "gorder.h"
 
+#include <stdio.h>
 #include <string.h>
 
 enum {
@@ -332,7 +333,7 @@ static int64_t sys_fsmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return refused();
 }
 
-static int64_t move_mount_path(int32_t dirfd, uint64_t addr, char guest[PATH_CAP], bool *directory)
+static int64_t named_mount_path(int32_t dirfd, uint64_t addr, bool follow, char guest[PATH_CAP], bool *directory)
 {
     char text[PATH_CAP], path[PATH_CAP], host[PATH_CAP];
     int64_t rc = lx_cstr(addr, text, sizeof text);
@@ -358,12 +359,12 @@ static int64_t move_mount_path(int32_t dirfd, uint64_t addr, char guest[PATH_CAP
             return -L_ENAMETOOLONG;
         start = path;
     }
-    rc = lx_mnt_resolve(start, false, guest, host, sizeof host);
+    rc = lx_mnt_resolve(start, follow, guest, host, sizeof host);
     if (rc < 0)
         return rc;
     l_stat st;
-    rc = hio_stat(HIO_CWD, host, true, &st);
-    if (rc == 0)
+    rc = hio_stat(HIO_CWD, host, !follow, &st);
+    if (rc == 0 && directory)
         *directory = (st.st_mode & L_S_IFMT) == L_S_IFDIR;
     return rc;
 }
@@ -391,8 +392,8 @@ static int64_t sys_move_mount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     }
     bool from_dir = false, to_dir = false;
-    if ((rc = move_mount_path(fromfd, a[1], from, &from_dir)) < 0 ||
-        (rc = move_mount_path(tofd, a[3], to, &to_dir)) < 0)
+    if ((rc = named_mount_path(fromfd, a[1], false, from, &from_dir)) < 0 ||
+        (rc = named_mount_path(tofd, a[3], false, to, &to_dir)) < 0)
         return rc;
     if (from_dir != to_dir)
         return -L_ENOTDIR;
@@ -412,7 +413,35 @@ static int64_t sys_mount_setattr(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_E2BIG;
     if (size < MOUNT_ATTR_SIZE0)
         return -L_EINVAL;
-    return refused();
+    if (!lx_cred_capable(CAP_SYS_ADMIN) || flags)
+        return refused();
+    uint64_t attr[4];
+    if (!lx_get_u64s(a[3], attr, 4))
+        return -L_EFAULT;
+    if (size > MOUNT_ATTR_SIZE0) {
+        uint8_t extra[L_PAGE - MOUNT_ATTR_SIZE0];
+        size_t n = (size_t)size - MOUNT_ATTR_SIZE0;
+        if (!lx_get(extra, a[3] + MOUNT_ATTR_SIZE0, n))
+            return -L_EFAULT;
+        for (size_t i = 0; i < n; ++i)
+            if (extra[i])
+                return -L_E2BIG;
+    }
+    uint64_t changed = attr[0] | attr[1];
+    if (changed & ~UINT64_C(0x003000ff))
+        return -L_EINVAL;
+    if (attr[2] || (changed & ~(uint64_t)(LX_MS_RDONLY | LX_MS_NOSUID | LX_MS_NODEV | LX_MS_NOEXEC)))
+        return refused();
+    char path[PATH_CAP];
+    int32_t dirfd = (int32_t)a[0];
+    int64_t rc;
+    if (!lx_mnt_active()) {
+        int dir;
+        rc = lookup(dirfd, a[1], true, false, false, path, &dir);
+        return rc < 0 ? rc : -L_EINVAL;
+    }
+    rc = named_mount_path(dirfd, a[1], true, path, NULL);
+    return rc < 0 ? rc : lx_mnt_set_basic_attrs(path, (uint32_t)attr[0], (uint32_t)attr[1]);
 }
 
 /** @brief The file systems sysfs lists when the host kernel does not say: the ones a guest meets through the runtime. */
