@@ -274,7 +274,7 @@ struct rl_n64 {
         n64_pak pak[4];
         uint64_t keyboard_keys[4];
         bool pad_ports;
-        bool pad_mouse;
+        uint8_t pad1_device;
         bool pad_keyboard;
     } pif;
 
@@ -475,6 +475,7 @@ void rl_n64_si_bus_write(rl_n64 *m, uint32_t a, uint32_t v);
 /** @brief Reads the controller state from the port table when the machine was told to (before the joybus commands run). */
 void rl_n64_pad_refresh(rl_n64 *m);
 void rl_n64_pad_declare(void);
+void rl_n64_pad_teardown(rl_n64 *m);
 /** @brief Sets up SI's events. */
 void rl_n64_si_attach(rl_n64 *m);
 /** @brief Removes SI's events from the scheduler. */

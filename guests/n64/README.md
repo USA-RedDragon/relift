@@ -123,6 +123,12 @@ It reports common held keys using the [documented key matrix](https://n64brew.de
 and the [measured Joybus packet](https://sites.google.com/site/consoleprotocols/home/nintendo-joy-bus-documentation/n64-specific/randnet-keyboard).
 LED output and the full Japanese key layout are not emulated.
 
+Set `n64.p1.device=train` for the native train controller. The left and right
+triggers select power and brake positions. Change these inputs with
+`bind.n64_train.power` and `bind.n64_train.brake`. This uses the
+[measured button and lever values](https://sites.google.com/site/consoleprotocols/home/nintendo-joy-bus-documentation/n64-specific/train-controller)
+for settled levers, not the transient codes between detents.
+
 The picture is what VI scans out (ares' software path: 640 by 480, or 576
 for a PAL cartridge, scaled and window-clipped by the video registers, one
 field per frame when interlaced; no anti-aliasing, dither, divot or gamma)

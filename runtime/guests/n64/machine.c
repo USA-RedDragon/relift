@@ -103,11 +103,7 @@ void rl_n64_destroy(rl_n64 *m)
         rl_n64_si_detach(m);
         rl_n64_cart_detach(m);
     }
-    if (m->pif.pad_mouse)
-        rl_n64_pad_use_ports(m, false);
-    else
-        for (unsigned i = 0; i < 4; ++i)
-            rl_n64_pak_disconnect(m, i);
+    rl_n64_pad_teardown(m);
     rl_n64_dd_free(m);
     free(m->code.state);
     free(m->code.sp_runs);

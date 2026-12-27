@@ -219,3 +219,39 @@ TEST(n64_randnet_keyboard_reports_matrix_positions_and_rollover)
     rl_ports_reset();
     rl_settings_reset();
 }
+
+TEST(n64_train_controller_encodes_levers_and_buttons_without_stick_data)
+{
+    uint8_t rom[0x2000] = {0}, b[64];
+    rl_n64_declare_settings(NULL);
+    CHECK_EQ(rl_settings_set("n64.p1.device", "train"), RL_SETTING_OK);
+    rl_n64 *m = rl_n64_create(rom, sizeof rom);
+    CHECK(m);
+    rl_input_snapshot snapshot = {0};
+    snapshot.pads[0].connected = true;
+    rl_input_set_source(pads_source, &snapshot);
+    rl_n64_pad_use_ports(m, true);
+    mouse_joybus(m, 0, 3, b);
+    const uint8_t id[] = {5, 0, 2};
+    CHECK(!memcmp(b + 3, id, sizeof id));
+    mouse_joybus(m, 1, 4, b);
+    const uint8_t neutral[] = {0x28, 0, 0, 0};
+    CHECK(!memcmp(b + 3, neutral, sizeof neutral));
+    snapshot.pads[0].lt = 153;
+    snapshot.pads[0].rt = 109;
+    snapshot.pads[0].buttons = (1u << RL_BTN_SOUTH) | (1u << RL_BTN_START) | (1u << RL_BTN_BACK);
+    mouse_joybus(m, 1, 4, b);
+    const uint8_t drive[] = {0x59, 0x16, 0, 0};
+    CHECK(!memcmp(b + 3, drive, sizeof drive));
+    snapshot.pads[0].lt = snapshot.pads[0].rt = 255;
+    snapshot.pads[0].buttons = 0;
+    mouse_joybus(m, 1, 4, b);
+    const uint8_t limit[] = {0x01, 0x0E, 0, 0};
+    CHECK(!memcmp(b + 3, limit, sizeof limit));
+    mouse_joybus(m, 2, 4, b);
+    CHECK_EQ(b[1], 0x84);
+    rl_input_set_source(NULL, NULL);
+    rl_n64_destroy(m);
+    rl_ports_reset();
+    rl_settings_reset();
+}

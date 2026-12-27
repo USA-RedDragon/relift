@@ -35,9 +35,10 @@
 
 static const char *const port_ids[] = {"p1", "n64_p2", "n64_p3", "n64_p4"};
 
-static const char *const devices[] = {"controller", "mouse"};
+enum { PAD_STANDARD, PAD_MOUSE, PAD_TRAIN };
+static const char *const devices[] = {"controller", "mouse", "train"};
 static const rl_setting_def device = {.key = "n64.p1.device", .type = RL_SETTING_ENUM, .choices = devices,
-                                      .nchoices = 2, .apply = RL_APPLY_LIVE};
+                                      .nchoices = sizeof devices / sizeof devices[0], .apply = RL_APPLY_LIVE};
 static const char *const devices_p4[] = {"controller", "keyboard"};
 static const rl_setting_def device_p4 = {.key = "n64.p4.device", .type = RL_SETTING_ENUM, .choices = devices_p4,
                                          .nchoices = 2, .apply = RL_APPLY_LIVE};
@@ -205,8 +206,38 @@ void rl_n64_pad_declare(void)
     static const rl_control_decl reset = {"reset", RL_CONTROL_BUTTON, NULL};
     static const rl_port_decl system = {"n64_system", "Nintendo 64 console", 1, &reset};
     bool system_added = !rl_ports_control_count(system.id) && rl_ports_declare(&system, 1);
-    if (declare_aux_ports() || added || system_added)
+    static const rl_control_decl train_controls[] = {
+        {"a", RL_CONTROL_BUTTON, "gamepad:south,key:x"}, {"b", RL_CONTROL_BUTTON, "gamepad:west,key:z"},
+        {"c", RL_CONTROL_BUTTON, "gamepad:east,key:c"}, {"start", RL_CONTROL_BUTTON, "gamepad:start,key:enter"},
+        {"select", RL_CONTROL_BUTTON, "gamepad:back"}, {"power", RL_CONTROL_TRIGGER, "gamepad:left_trigger"},
+        {"brake", RL_CONTROL_TRIGGER, "gamepad:right_trigger"},
+    };
+    static const rl_port_decl train = {"n64_train", "Nintendo 64 train controller",
+                                       sizeof train_controls / sizeof train_controls[0], train_controls};
+    bool train_added = !rl_ports_control_count(train.id) && rl_ports_declare(&train, 1);
+    if (declare_aux_ports() || added || system_added || train_added)
         rl_ports_bind_defaults();
+}
+
+static float train_input(const rl_input_snapshot *snapshot, const char *id)
+{
+    return rl_ports_eval(rl_ports_find("n64_train", id), snapshot);
+}
+
+static void sample_train(n64_pad *pad, const rl_input_snapshot *snapshot)
+{
+    static const uint16_t power_code[] = {0x2800, 0x2100, 0x2000, 0x0900, 0x0800, 0x0100};
+    static const struct {
+        const char *id;
+        uint16_t mask;
+    } buttons[] = {{"a", 0x4000}, {"b", 0x8000}, {"c", 0x20}, {"start", 0x1000}, {"select", 0x10}};
+    float power = train_input(snapshot, "power"), brake = train_input(snapshot, "brake");
+    unsigned p = power <= 0 ? 0 : power >= 1 ? 5 : (unsigned)(power * 5 + 0.5f);
+    unsigned b = brake <= 0 ? 0 : brake >= 1 ? 14 : (unsigned)(brake * 14 + 0.5f);
+    pad->buttons = power_code[p] | (uint16_t)b;
+    for (unsigned i = 0; i < sizeof buttons / sizeof buttons[0]; ++i)
+        if (train_input(snapshot, buttons[i].id) >= 0.5f)
+            pad->buttons |= buttons[i].mask;
 }
 
 /** @brief Samples all four Joybus controller channels from one host snapshot. */
@@ -214,8 +245,10 @@ static void sample_ports(rl_n64 *m)
 {
     rl_input_snapshot snapshot;
     rl_input_sample(&snapshot);
-    if (!m->pif.pad_mouse)
+    if (m->pif.pad1_device == PAD_STANDARD)
         sample_port(m, 0, &snapshot);
+    else if (m->pif.pad1_device == PAD_TRAIN)
+        sample_train(&m->pif.pad[0], &snapshot);
     for (unsigned i = 1; i < 4; ++i) {
         if (i == 3 && m->pif.pad_keyboard)
             memcpy(m->pif.keyboard_keys, snapshot.keys, sizeof m->pif.keyboard_keys);
@@ -235,25 +268,34 @@ void rl_n64_pad_use_ports(rl_n64 *m, bool on)
         declare_aux_ports();
         rl_n64_pad_refresh(m);
     } else {
-        if (m->pif.pad_mouse) {
+        if (m->pif.pad1_device == PAD_MOUSE)
             rl_mouse_hid_request(false);
-            m->pif.pad_mouse = false;
-        }
+        m->pif.pad1_device = PAD_STANDARD;
         m->pif.pad_keyboard = false;
         for (unsigned i = 0; i < 4; ++i)
             rl_n64_pad_remove(m, i);
     }
 }
 
+void rl_n64_pad_teardown(rl_n64 *m)
+{
+    if (m->pif.pad1_device == PAD_MOUSE)
+        rl_n64_pad_use_ports(m, false);
+    else
+        for (unsigned i = 0; i < 4; ++i)
+            rl_n64_pak_disconnect(m, i);
+}
+
 void rl_n64_pad_refresh(rl_n64 *m)
 {
     if (m->pif.pad_ports) {
-        bool mouse = rl_setting_enum(device.key) == 1;
-        if (m->pif.pad_mouse != mouse) {
+        unsigned next_device = rl_setting_enum(device.key);
+        if (m->pif.pad1_device != next_device) {
             rl_n64_pad_remove(m, 0);
-            rl_mouse_hid_request(mouse);
-            m->pif.pad_mouse = mouse;
-            m->pif.pad[0].present = mouse;
+            if (m->pif.pad1_device == PAD_MOUSE || next_device == PAD_MOUSE)
+                rl_mouse_hid_request(next_device == PAD_MOUSE);
+            m->pif.pad1_device = (uint8_t)next_device;
+            m->pif.pad[0].present = next_device != PAD_STANDARD;
         }
         bool keyboard = rl_setting_enum(device_p4.key) == 1;
         if (m->pif.pad_keyboard != keyboard) {
@@ -346,8 +388,25 @@ static unsigned mouse_comm(uint8_t cmd, unsigned recv, uint8_t *out)
 
 unsigned rl_n64_pad_comm(rl_n64 *m, unsigned port, unsigned send, unsigned recv, const uint8_t *input, uint8_t *output)
 {
-    if (port == 0 && m->pif.pad_mouse)
+    if (port == 0 && m->pif.pad1_device == PAD_MOUSE)
         return send ? mouse_comm(input[0], recv, output) : 0;
+    if (port == 0 && m->pif.pad1_device == PAD_TRAIN) {
+        if (send != 1)
+            return 0;
+        if (input[0] == 0 || input[0] == 0xFF) {
+            output[0] = 5;
+            output[1] = 0;
+            output[2] = 2;
+            return 1u | (recv > 3 ? 2u : 0u);
+        }
+        if (input[0] != 1)
+            return 0;
+        uint16_t packet = m->pif.pad[0].buttons;
+        output[0] = (uint8_t)(packet >> 8);
+        output[1] = (uint8_t)packet;
+        output[2] = output[3] = 0;
+        return 1u | (recv > 4 ? 2u : 0u);
+    }
     if (port == 3 && m->pif.pad_keyboard)
         return keyboard_comm(m, input, send, recv, output);
     bool valid = false, over = false;
