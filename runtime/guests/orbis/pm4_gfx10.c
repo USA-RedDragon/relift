@@ -345,7 +345,9 @@ static void scissor(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_rast
     uint32_t mode = rl_orbis_pm4_reg(p, 0xA292);
     if (mode & 16)
         rl_orbis_pm4_fail(p, k, "unsupported PA_SC_MODE_CNTL_0[4]");
-    if (mode & ~2u)
+    /** @brief Mesa d31140da radv_cmd_buffer.c:14064 enables ALTERNATE_RBS_PER_TILE
+     * on GFX9+ independent of coverage. Vulkan selects the host render backend. */
+    if (mode & ~0x22u)
         rl_orbis_pm4_fail(p, k, "unsupported PA_SC_MODE_CNTL_0 %#x", mode);
     if (rl_orbis_pm4_reg(p, 0xA080))
         rl_orbis_pm4_fail(p, k, "unsupported PA_SC_WINDOW_OFFSET");

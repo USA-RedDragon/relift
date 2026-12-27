@@ -961,7 +961,19 @@ static const uint32_t fullscreen[] = {
         g_mem[1024 + i] = 0xFF200000u | i;
     CHECK(rl_orbis_pm4_run(p, BASE, sizeof discard / 4));
     CHECK(!memcmp(reference, g_mem + 1024, sizeof reference));
-    g_mem[2] |= 1u << 23;
+    g_mem[1] = 0x292;
+    g_mem[2] = 1u << 5;
+    for (unsigned i = 0; i < 1024; i++)
+        g_mem[1024 + i] = 0xFF200000u | i;
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof discard / 4));
+    CHECK(!memcmp(reference, g_mem + 1024, sizeof reference));
+    g_mem[2] |= 1u << 4;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof discard / 4));
+    CHECK(strstr(p->error, "PA_SC_MODE_CNTL_0[4]"));
+    g_mem[2] = 0;
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof discard / 4));
+    g_mem[1] = 0x204;
+    g_mem[2] = (1u << 19) | (1u << 24) | (1u << 23);
     CHECK(!rl_orbis_pm4_run(p, BASE, sizeof discard / 4));
     CHECK(strstr(p->error, "PA_CL_CLIP_CNTL.reserved"));
     g_mem[2] = 1u << 19;
