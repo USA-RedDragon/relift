@@ -248,6 +248,13 @@ typedef struct rl_orbis_segment {
     uint32_t prot;
 } rl_orbis_segment;
 
+/** @brief Pixel requirements. A combined sampler uses set 1 binding 3; 3D selects its image dimension. */
+#define RL_ORBIS_PS_POSITION_XY 1u
+#define RL_ORBIS_PS_TEXTURE 2u
+#define RL_ORBIS_PS_NO_LIVE_INPUTS 4u
+#define RL_ORBIS_PS_3D 8u
+#define RL_ORBIS_PS_COMBINED_SAMPLER 16u
+
 /** @brief Immutable PS5 shader and its exact draw-state key. Source is diagnostic only. */
 typedef struct rl_orbis_graphics {
     const uint32_t *code, *spv;
@@ -255,7 +262,7 @@ typedef struct rl_orbis_graphics {
     /** @brief Stage 1 is pixel. Match RSRC1 bits 0x8ff000 and wave size 32 or 64. */
     uint32_t stage, user_sgprs, rsrc1_mode, ps_input_addr, color_format, wave_size;
     uint64_t source;
-    /** @brief PS bits: 0 position XY, 1 textures, 2 proven free of live VGPR inputs. */
+    /** @brief RL_ORBIS_PS_* flags. NO_LIVE_INPUTS means no live VGPR inputs. */
     uint32_t requirements;
 } rl_orbis_graphics;
 
