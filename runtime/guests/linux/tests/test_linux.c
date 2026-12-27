@@ -707,6 +707,22 @@ TEST(the_kernel_header_values_match_the_uapi_headers_where_the_host_has_them)
 #endif
 }
 
+TEST(rseq_is_absent_from_the_syscalls_auxv_and_membarrier)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK_EQ(sys(c, NR_rseq, 0x401000, 32, 0, 0x53053053, 0, 0), -L_ENOSYS);
+    CHECK_EQ(sys(c, NR_rseq, 0, 0, 1, 0, 0, 0), -L_ENOSYS);
+    const uint64_t *pairs;
+    size_t count = lx_auxv(&pairs);
+    CHECK(count != 0);
+    for (size_t i = 0; i < count; i++)
+        CHECK(pairs[2 * i] != 27 && pairs[2 * i] != 28);
+    int64_t mask = sys(c, 283, 0, 0, 0, 0, 0, 0);
+    CHECK(mask >= 0);
+    CHECK_EQ(mask & (128 | 256), 0);
+}
+
 TEST(futex2_matches_linux)
 {
     rl_ctx *c = boot();
