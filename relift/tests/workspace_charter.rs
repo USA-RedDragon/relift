@@ -2451,7 +2451,12 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-odyssey2-analyze",
         why: "build-time Odyssey 2 code discovery over the lifted MCS-48 IR: the BIOS and the cartridge windows as one program space with the page P1 or the latch selects and the A11 latch, from the reset and interrupt vectors, calls, returns, JMPP and MOVP through known pages; analysis only",
-        normal: &["relift-cpu-mcs48", "relift-ir", "relift-odyssey2-formats"],
+        normal: &[
+            "relift-cpu-mcs48",
+            "relift-discover",
+            "relift-ir",
+            "relift-odyssey2-formats",
+        ],
         dev: NONE,
         build: NONE,
     },

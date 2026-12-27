@@ -13,29 +13,28 @@
 //! source (the BIOS or a cartridge page, as the runtime's `o2_code_source`
 //! names it), so the same address in two pages is two instructions. A
 //! cartridge target whose page is not known is followed in every page the
-//! board has, and a jump or call while A11 is not known under both values;
+//! board has. Paths with different A11 values stay separate at joins;
 //! the runtime's dispatch picks the code of the page mapped at run time.
 //! Misses on such assumed paths are kept apart ([`Report::guessed`]): those
 //! bytes may not be code, and the runtime stops if one is ever reached.
 //! Each address keeps up to [`Config::states`] distinct states per source,
 //! then joins them, so a subroutine called from a few places returns to
 //! each; `JMPP @A` and `MOVP` reach the addresses and bytes of tables at a
-//! known page. The interrupt vectors start from the join of P1 and the
-//! latch over every state found. A return whose address is not known goes
-//! back to the instruction after one of the calls found (all of which are
-//! roots of their own). Any other transfer with no known target and an
-//! address with no bytes (no BIOS) are reported, never run.
+//! known page. The interrupt vectors start from the joined page mapping;
+//! handler writes invalidate RAM and page choices at unmasked sync points.
+//! Unknown returns resume at call continuations. Other unknown targets and
+//! addresses with no bytes (no BIOS) are reported, never run.
 
-mod eval;
 mod image;
+mod mapped;
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
-use relift_cpu_mcs48::{Entry, Mcs48, Options, Ram, SyncPolicy, lift_bytes, regs};
-use relift_ir::{Flow, Op};
+use relift_cpu_mcs48::{Mcs48, Options, Ram, SyncPolicy, lift_bytes, regs};
+use relift_ir::Op;
 
-pub use eval::{Handlers, IN_EXTERNAL, IN_TIMER, RAM_LEN, State, Step, step};
 pub use image::{BIOS_LEN, BIOS_SOURCE, CART_BASE, Image, SPACE, Source, io_map};
+pub use mapped::analyze;
 
 /// The reset vector.
 pub const RESET: u16 = 0x000;
@@ -153,274 +152,4 @@ impl Report {
         };
         set.entry(at).or_default().insert(m);
     }
-}
-
-struct Seen {
-    states: Vec<State>,
-    joined: Option<State>,
-}
-
-struct Walk<'a> {
-    img: &'a Image,
-    opts: Options,
-    cfg: Config,
-    seen: BTreeMap<Loc, Seen>,
-    work: VecDeque<(u16, State)>,
-    report: Report,
-    ambient: Option<State>,
-    returns_pending: Vec<u16>,
-    handlers: Handlers,
-    found: Handlers,
-}
-
-impl Walk<'_> {
-    fn push(&mut self, at: u16, mut st: State) {
-        let Some(src) = self.img.source(at, st.page(self.img)) else {
-            return;
-        };
-        if at >= CART_BASE {
-            st.assumed = u8::try_from(src).ok();
-        }
-        let limit = self.cfg.states;
-        let seen = self.seen.entry(Loc { src, addr: at }).or_insert(Seen {
-            states: Vec::new(),
-            joined: None,
-        });
-        if let Some(j) = &seen.joined {
-            let n = j.join(&st);
-            if n == *j {
-                return;
-            }
-            seen.joined = Some(n.clone());
-            self.work.push_back((at, n));
-            return;
-        }
-        if seen.states.contains(&st) {
-            return;
-        }
-        if seen.states.len() < limit {
-            seen.states.push(st.clone());
-            self.work.push_back((at, st));
-            return;
-        }
-        let mut j = st;
-        for s in &seen.states {
-            j = j.join(s);
-        }
-        seen.joined = Some(j.clone());
-        self.work.push_back((at, j));
-    }
-
-    fn target(&mut self, from: Loc, t: u64, st: &State) {
-        if t == Entry::External.addr() || t == Entry::Timer.addr() {
-            return;
-        }
-        let Ok(a) = u16::try_from(t) else {
-            self.report.miss(from, Miss::Computed, st.guess);
-            return;
-        };
-        if (CART_BASE..SPACE).contains(&a) && st.page(self.img).is_none() {
-            self.report.all_pages.insert(a);
-            for p in 0..self.img.pages() {
-                let mut s = st.clone();
-                s.assumed = u8::try_from(p).ok();
-                s.guess = true;
-                if self.img.byte(a, Some(p)).is_some() {
-                    self.push(a, s);
-                }
-            }
-            return;
-        }
-        if self.img.byte(a, st.page(self.img)).is_none() {
-            self.report.miss(from, Miss::NoCode(a), st.guess);
-            return;
-        }
-        self.push(a, st.clone());
-    }
-
-    fn note(&mut self, st: &State) {
-        let mut probe = State::unknown();
-        probe.regs[regs::P1.index()] = st.p1().map(u64::from);
-        probe.latch = st.latch;
-        probe.assumed = st.assumed;
-        self.ambient = Some(match &self.ambient {
-            Some(a) => a.join(&probe),
-            None => probe,
-        });
-    }
-
-    fn run(&mut self) {
-        while let Some((at, st)) = self.work.pop_front() {
-            if self.report.steps >= self.cfg.steps {
-                self.report.truncated = true;
-                return;
-            }
-            self.report.steps += 1;
-            self.note(&st);
-            let page = st.page(self.img);
-            let Some(src) = self.img.source(at, page) else {
-                continue;
-            };
-            let loc = Loc { src, addr: at };
-            let bytes = self.img.window(at, page);
-            let l = match lift_bytes(&bytes, u64::from(at), &self.opts) {
-                Ok(l) => l,
-                Err(_) => {
-                    self.report.miss(loc, Miss::Unlifted, st.guess);
-                    continue;
-                }
-            };
-            let used = bytes[..usize::from(l.len).min(bytes.len())].to_vec();
-            self.report.code.insert(loc, used);
-            if at >= CART_BASE
-                && let Some(p) = page
-            {
-                self.report.pages.insert(p);
-            }
-            let flow = l.block.exit.flow;
-            if let Flow::Call { ret } = flow
-                && let Ok(r) = u16::try_from(ret)
-            {
-                self.returns_pending.push(r);
-                self.report.returns.insert(r);
-            }
-            let reads_mb = l
-                .block
-                .insts
-                .iter()
-                .any(|i| matches!(i.op, Op::Get(r) if r == regs::MB));
-            let states: Vec<State> = if reads_mb && st.mb().is_none() {
-                (0..2u64)
-                    .map(|v| {
-                        let mut s = st.clone();
-                        s.regs[regs::MB.index()] = Some(v);
-                        s.guess = true;
-                        s
-                    })
-                    .collect()
-            } else {
-                vec![st]
-            };
-            for st in states {
-                let s = step(&l.block, &st, self.img, &self.handlers);
-                let lost = s
-                    .next
-                    .iter()
-                    .any(|n| n.is_none() && !matches!(flow, Flow::Return));
-                let stores: BTreeSet<u8> = if lost {
-                    (0..RAM_LEN as u8).collect()
-                } else {
-                    s.stores.clone()
-                };
-                if st.isr & IN_EXTERNAL != 0 {
-                    self.found.external.extend(stores.iter().copied());
-                }
-                if st.isr & IN_TIMER != 0 {
-                    self.found.timer.extend(stores.iter().copied());
-                }
-                self.note(&s.state);
-                if s.paged && at >= CART_BASE {
-                    self.report.switches.insert(loc);
-                }
-                for n in &s.next {
-                    match n {
-                        Some(t) => self.target(loc, *t, &s.state),
-                        None if matches!(flow, Flow::Return) => {}
-                        None => self.report.miss(loc, Miss::Computed, st.guess),
-                    }
-                }
-            }
-        }
-    }
-
-    fn vector_state(&self) -> State {
-        let mut s = self.ambient.clone().unwrap_or_else(State::unknown);
-        s.regs[regs::MB.index()] = Some(0);
-        s
-    }
-}
-
-/// Discovers the code of `img` from the reset vector, the interrupt vectors
-/// and `extra` roots. Discovery runs again while the internal RAM the
-/// interrupt handlers store to grows, so every sync point where an
-/// interrupt may be taken forgets all of it.
-#[must_use]
-pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
-    let mut handlers = Handlers::default();
-    loop {
-        let (report, found) = analyze_with(img, extra, cfg, &handlers);
-        let mut next = handlers.clone();
-        next.external.extend(found.external);
-        next.timer.extend(found.timer);
-        if next == handlers || report.truncated {
-            return report;
-        }
-        handlers = next;
-    }
-}
-
-fn analyze_with(
-    img: &Image,
-    extra: &[u16],
-    cfg: Config,
-    handlers: &Handlers,
-) -> (Report, Handlers) {
-    let mut w = Walk {
-        img,
-        opts: options(),
-        cfg,
-        seen: BTreeMap::new(),
-        work: VecDeque::new(),
-        report: Report::default(),
-        ambient: None,
-        returns_pending: Vec::new(),
-        handlers: handlers.clone(),
-        found: Handlers::default(),
-    };
-    if img.byte(RESET, None).is_some() {
-        w.push(RESET, State::reset());
-    }
-    for r in extra {
-        w.push(*r, State::reset());
-    }
-    let mut vectors: Option<State> = None;
-    let mut returned: BTreeSet<u16> = BTreeSet::new();
-    loop {
-        w.run();
-        if w.report.truncated {
-            break;
-        }
-        let mut more = false;
-        let v = w.vector_state();
-        if vectors.as_ref() != Some(&v) {
-            vectors = Some(v.clone());
-            for (at, isr) in [(EXTERNAL, IN_EXTERNAL), (TIMER, IN_TIMER)] {
-                if img.byte(at, None).is_some() {
-                    let mut v = v.clone();
-                    v.isr = isr;
-                    w.push(at, v);
-                    more = true;
-                }
-            }
-        }
-        for r in std::mem::take(&mut w.returns_pending) {
-            if w.seen.keys().any(|l| l.addr == r)
-                || (r < CART_BASE && img.byte(r, None).is_none())
-                || !returned.insert(r)
-            {
-                continue;
-            }
-            let st = w.vector_state();
-            let from = Loc {
-                src: BIOS_SOURCE,
-                addr: r,
-            };
-            w.target(from, u64::from(r), &st);
-            more = true;
-        }
-        if !more && w.work.is_empty() {
-            break;
-        }
-    }
-    (w.report, w.found)
 }

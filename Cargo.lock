@@ -4562,6 +4562,7 @@ name = "relift-odyssey2-analyze"
 version = "0.0.0"
 dependencies = [
  "relift-cpu-mcs48",
+ "relift-discover",
  "relift-ir",
  "relift-odyssey2-formats",
 ]

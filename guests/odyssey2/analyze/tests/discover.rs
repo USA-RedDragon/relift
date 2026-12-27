@@ -243,3 +243,102 @@ fn ram_stays_known_while_interrupts_are_off() {
     assert!(at(&r, BIOS_SOURCE, 0x028).is_some());
     assert!(at(&r, BIOS_SOURCE, 0x02A).is_none());
 }
+fn irq_call(inside: bool, enabled: bool) -> relift_odyssey2_analyze::Report {
+    let mut b = irq_counter(if enabled { 0x05 } else { 0x15 });
+    put(&mut b, 0x10, &[0xd5, 0x14, 0x40, 0x93]);
+    put(&mut b, 0x40, &[0x83]);
+    if inside {
+        put(&mut b, 0x40, &[0xb8, 0x30, 0x10, 0x83]);
+    } else {
+        put(&mut b, 0x13, &[0xb8, 0x30, 0x10, 0x93]);
+    }
+    analyze(
+        &Image::new(Some(&b), &[], Board::Standard),
+        &[],
+        Config::default(),
+    )
+}
+#[test]
+fn irq_call_writes_inside_the_callee_reach_the_main_loop() {
+    for enabled in [true, false] {
+        let r = irq_call(true, enabled);
+        assert!(r.has(0x42));
+        assert_eq!(r.has(0x2a), enabled);
+    }
+}
+#[test]
+fn irq_call_writes_after_return_reach_the_main_loop() {
+    for enabled in [true, false] {
+        let r = irq_call(false, enabled);
+        assert!(r.has(0x15));
+        assert_eq!(r.has(0x2a), enabled);
+    }
+}
+#[test]
+fn a_handler_can_select_the_page_after_an_enabled_sync() {
+    for enabled in [true, false] {
+        let mut b = bios(&[if enabled { 0x05 } else { 0x15 }, 0x84, 0x00]);
+        put(&mut b, 3, &[0x99, 0xfc, 0x93]);
+        let mut rom = vec![0; 0x1000];
+        for p in [0, 0x800] {
+            put(&mut rom, p, &[0x84, 0]);
+        }
+        let r = analyze(
+            &Image::new(Some(&b), &rom, Board::Standard),
+            &[],
+            Config::default(),
+        );
+        assert!(at(&r, 1, 0x400).is_some());
+        assert_eq!(at(&r, 0, 0x400).is_some(), enabled);
+    }
+}
+#[test]
+fn the_return_page_follows_the_callee_not_the_ambient_mapping() {
+    let mut rom = vec![0; 0x1000];
+    put(&mut rom, 0x800, &[0x09, 0x53, 0xfe, 0x39, 0x84, 0x04]);
+    put(&mut rom, 4, &[0x94, 0x10, 0x09, 0x84, 0x06]);
+    put(&mut rom, 0x10, &[0x23, 0x36, 0x39, 0x83]);
+    put(&mut rom, 0x806, &[0x84, 0x06]);
+    let r = analyze(
+        &Image::new(Some(&bios(&[0x84, 0])), &rom, Board::Standard),
+        &[],
+        Config::default(),
+    );
+    assert!(at(&r, 0, 0x406).is_some());
+    assert!(at(&r, 1, 0x406).is_none());
+}
+#[test]
+fn joined_address_latch_covers_both_halves() {
+    let mut rom = vec![0xff; 0x800];
+    put(&mut rom, 0, &[0x96, 0x04, 0xf5, 0x00, 0x84, 0x20]);
+    for p in [0x20, 0x420] {
+        put(&mut rom, p, &[0x84, 0x20]);
+    }
+    let r = analyze(
+        &Image::new(None, &rom, Board::Standard),
+        &[0x400],
+        Config {
+            states: 0,
+            ..Config::default()
+        },
+    );
+    assert!(r.has(0x420) && r.has(0xc20), "{:?}", r.unresolved);
+}
+#[test]
+fn an_unknown_page_at_return_keeps_both_continuations() {
+    let mut rom = vec![0; 0x1000];
+    put(&mut rom, 0x800, &[0x94, 0x10]);
+    put(&mut rom, 0x810, &[0x09, 0x39]);
+    for p in [0, 0x800] {
+        put(&mut rom, p + 2, &[0x84, 2]);
+        put(&mut rom, p + 0x12, &[0x83]);
+    }
+    let r = analyze(
+        &Image::new(Some(&bios(&[0x84, 0])), &rom, Board::Standard),
+        &[],
+        Config::default(),
+    );
+    for p in [0, 1] {
+        assert!(at(&r, p, 0x402).is_some(), "{r:?}");
+    }
+}
