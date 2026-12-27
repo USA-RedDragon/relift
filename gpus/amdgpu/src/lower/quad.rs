@@ -1,3 +1,5 @@
+mod discard;
+pub use discard::lower_guarded_discard;
 mod join;
 use super::tx::Tx;
 use crate::Inst;

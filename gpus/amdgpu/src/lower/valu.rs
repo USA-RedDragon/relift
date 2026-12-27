@@ -569,7 +569,7 @@ impl Tx {
             }
             "V_LOG_F32"
                 if i.isa == crate::Isa::Ps5
-                    && (self.kat || self.waves.is_some() || self.quad)
+                    && (self.kat || self.waves.is_some() || self.quad || self.discard)
                     && self.flush
                     && !self.ieee
                     && ((i.encoding().name == "ENC_VOP1"
@@ -582,7 +582,7 @@ impl Tx {
             }
             "V_EXP_F32"
                 if i.isa == crate::Isa::Ps5
-                    && (self.kat || self.waves.is_some() || self.quad)
+                    && (self.kat || self.waves.is_some() || self.quad || self.discard)
                     && self.flush
                     && !self.ieee
                     && i.encoding().name == "ENC_VOP1"

@@ -380,7 +380,9 @@ impl Catalog {
             && program.iter().any(|i| i.encoding().name.ends_with("DPP16"))
             && program.iter().any(|i| i.name() == "S_LOAD_DWORDX8")
             && program.iter().any(|i| i.name() == "V_INTERP_P1_F32");
-        if quad_join {
+        let discard = program.iter().any(|i| i.name() == "S_QUADMASK_B64")
+            && program.iter().any(|i| i.name() == "IMAGE_SAMPLE");
+        if quad_join || discard {
             quad_bary(
                 *ctx.get(&0x1b3).ok_or("SPI_PS_INPUT_ENA")?,
                 inputs,
@@ -407,20 +409,29 @@ impl Catalog {
         let persp = program
             .iter()
             .any(|i| matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P2_F32"));
-        if persp && inputs & 0x2000 != 0 {
+        if discard && (inputs != 0x2002 || !persp || quad_join) {
+            return Err("discard launch".into());
+        }
+        if !discard && persp && inputs & 0x2000 != 0 {
             return Err("pixel ANCILLARY input unsupported".into());
         }
-        if (flat || persp) && (inputs != 2 || ctx[&0x1b6] & 31 != 1) {
+        if !discard && (flat || persp) && (inputs != 2 || ctx[&0x1b6] & 31 != 1) {
             return Err("PS requires one center parameter".into());
         }
         let sample = program.iter().find(|i| i.name() == "IMAGE_SAMPLE");
-        if quad_join {
+        if quad_join || discard {
             if users != 6 || colour != 4 || mode != 0xc0000 || ctx[&0x1b6] != 1 || flat {
                 return Err("guarded quad launch".into());
             }
-            let requirements = 256 | 2 | 16 | 1024 | 2048 | 4096 | 8192;
+            let requirements =
+                256 | 2 | 16 | 1024 | 4096 | 8192 | if discard { 16384 } else { 2048 };
             let (mode, clamp) = pixel_key(sh[&10], requirements);
-            let (record, spv) = indirect::quad(&program, clamp.ok_or("guarded quad clamp key")?)?;
+            let clamp = clamp.ok_or("guarded quad clamp key")?;
+            let (record, spv) = if discard {
+                indirect::discard(&program, clamp)?
+            } else {
+                indirect::quad(&program, clamp)?
+            };
             let key = Variant {
                 stage: 1,
                 code,

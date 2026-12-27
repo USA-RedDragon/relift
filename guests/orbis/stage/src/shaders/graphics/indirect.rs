@@ -62,20 +62,35 @@ impl Record {
 
 pub(super) fn quad(program: &[Inst], dx10: bool) -> Result<(Record, Vec<u32>), String> {
     let proof = relift_gpu_amdgpu::lower::lower_quad_texture(program, dx10)?;
+    paths(program, proof, 14, [13, 15, 18], [16, 21, 22])
+}
+
+pub(super) fn discard(program: &[Inst], dx10: bool) -> Result<(Record, Vec<u32>), String> {
+    let proof = relift_gpu_amdgpu::lower::lower_guarded_discard(program, dx10)?;
+    paths(program, proof, 18, [16, 22, 23], [15, 17, 21])
+}
+
+fn paths(
+    program: &[Inst],
+    proof: relift_gpu_amdgpu::lower::QuadTexture,
+    table: usize,
+    [right, image_scale, image_load]: [usize; 3],
+    [mask, sampler_scale, sampler_load]: [usize; 3],
+) -> Result<(Record, Vec<u32>), String> {
     let cmp = &program[4];
-    let pair = (program[14].raw[0] & 63) * 2;
-    let scalar = program[14].raw[1] & 0xfffff;
+    let pair = (program[table].raw[0] & 63) * 2;
+    let scalar = program[table].raw[1] & 0xfffff;
     let image = Path {
         pair,
         scalar,
         word: proof.image_word,
-        immediate: program[18].raw[1] & 0xfffff,
+        immediate: program[image_load].raw[1] & 0xfffff,
         words: 8,
         offset: Offset {
             kind: 2,
-            user: program[13].raw[0] & 255,
-            right: program[13].raw[0] >> 8 & 31,
-            left: program[15].raw[0] >> 8 & 31,
+            user: program[right].raw[0] & 255,
+            right: program[right].raw[0] >> 8 & 31,
+            left: program[image_scale].raw[0] >> 8 & 31,
             mask: 0,
         },
     };
@@ -83,14 +98,14 @@ pub(super) fn quad(program: &[Inst], dx10: bool) -> Result<(Record, Vec<u32>), S
         pair,
         scalar,
         word: proof.sampler_word,
-        immediate: program[22].raw[1] & 0xfffff,
+        immediate: program[sampler_load].raw[1] & 0xfffff,
         words: 4,
         offset: Offset {
             kind: 1,
-            user: program[16].raw[0] & 255,
-            mask: program[16].raw[1],
+            user: program[mask].raw[0] & 255,
+            mask: program[mask].raw[1],
             right: 0,
-            left: program[21].raw[0] >> 8 & 31,
+            left: program[sampler_scale].raw[0] >> 8 & 31,
         },
     };
     let guard = 1 + (cmp.raw[0] >> 8 & 255);

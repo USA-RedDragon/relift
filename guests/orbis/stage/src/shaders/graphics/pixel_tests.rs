@@ -356,6 +356,137 @@ fn guarded_quad_ignores_only_an_absent_front_face() {
     }
 }
 
+const DISCARD: &[u32] = &[
+    0xbfa00001, 0xbefc0306, 0xbea0047e, 0xbefe0a7e, 0xbf070280, 0xc8100000, 0xc8140100, 0x7e1002f2,
+    0x7e1202f2, 0x7e1402f2, 0xc8110001, 0xc8150101, 0x7e1602f2, 0xbf840016, 0xd5480006, 0x02051102,
+    0x876aff05, 0x000000ff, 0x906b8805, 0x8f6a846a, 0xf40c0400, 0xfa000000, 0x7d840cf9, 0x06868c81,
+    0xbf8cc07f, 0xf4280008, 0xd4000000, 0x8f6b856b, 0xf42c060a, 0xd6000000, 0xbeea2d0c, 0x8f6a8c6a,
+    0xbf8cc07f, 0x88036a03, 0xf0800f09, 0x00060804, 0x7e182804, 0xbeea03ff, 0x43000000, 0xbf8c3f70,
+    0x1018170c, 0x7c08186a, 0x8aa26a20, 0xbf84003a, 0xbefe0a22, 0x93eaff04, 0x00080008, 0x7e1a2404,
+    0x7e1c2204, 0x7e1e2604, 0x876bff04, 0x000000ff, 0x9385ff04, 0x00080010, 0xbf0b8a6a, 0xbeea03ff,
+    0x3b739b09, 0x8580807e, 0x42201a6a, 0x3d558919, 0x42221c6a, 0x3d558919, 0x42241e6a, 0x3d558919,
+    0x101a1aff, 0x399f22b4, 0x101c1cff, 0x399f22b4, 0x7e204f10, 0x7e224f11, 0x7e244f12, 0x101e1eff,
+    0x399f22b4, 0xbf0b8a6b, 0x102020ff, 0x4019999a, 0x102222ff, 0x4019999a, 0x102424ff, 0x4019999a,
+    0x8582807e, 0xbf0b8a05, 0x7e204b10, 0x7e224b11, 0x7e244b12, 0x85ea807e, 0x101818ff, 0x3b808081,
+    0xd501000d, 0x00021b10, 0xd501000e, 0x000a1d11, 0x021e1f12, 0x101a1b09, 0x101c1d08, 0x101e1f0a,
+    0x5e1c1b0e, 0x5e1e190f, 0xbefe0422, 0xf8001c0f, 0x00000f0e, 0xbf810000, 0xbefe0480, 0xf8001800,
+    0x00000000, 0xbf810000,
+];
+
+#[test]
+fn guarded_discard_keeps_the_sampler_and_image_paths() {
+    for mode in [0xc0000, 0x2c0000] {
+        let rows = catalog_mode(DISCARD, 4, 0x2002, 0x2002, 6, mode).unwrap();
+        let (key, _) = rows.entries.first_key_value().unwrap();
+        assert_eq!(
+            (key.requirements, key.mode, key.inputs, key.wave),
+            (256 | 2 | 16 | 1024 | 16384 | 4096 | 8192, mode, 0x2002, 64)
+        );
+        let mut text = String::new();
+        rows.emit_indirect(&mut text).unwrap();
+        assert!(text.contains(".guard = 3, .guard_value = 0"));
+        assert!(text.contains(".image = { 0, 0, 4, 0, 8, 2, 5, 0, 8, 5 }"));
+        assert!(text.contains(".sampler = { 0, 0, 0, 0, 4, 1, 5, 255, 0, 4 }"));
+    }
+}
+
+#[test]
+fn guarded_discard_tracks_independent_descriptor_displacements() {
+    let mut words = DISCARD.to_vec();
+    words[17] = 127;
+    words[21] |= 32;
+    words[26] |= 16;
+    words[29] |= 64;
+    let rows = catalog(&words, 4, 0x2002, 0x2002, 6).unwrap();
+    let mut text = String::new();
+    rows.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".image = { 0, 32, 4, 64, 8, 2, 5, 0, 8, 5 }"));
+    assert!(text.contains(".sampler = { 0, 32, 0, 16, 4, 1, 5, 127, 0, 4 }"));
+}
+
+#[test]
+fn guarded_discard_requires_exact_launch_state() {
+    for (ena, addr, reason) in [
+        (2, 2, "discard launch"),
+        (2, 0x2002, "PS input enable or depth export"),
+        (0x2002, 2, "PS input enable or depth export"),
+        (0x2003, 0x2003, "discard launch"),
+    ] {
+        assert_eq!(
+            catalog(DISCARD, 4, ena, addr, 6).err().as_deref(),
+            Some(reason)
+        );
+    }
+    for (users, colour, mode) in [(5, 4, 0xc0000), (6, 9, 0xc0000), (6, 4, 0xc1000)] {
+        assert_eq!(
+            catalog_mode(DISCARD, colour, 0x2002, 0x2002, users, mode)
+                .err()
+                .as_deref(),
+            Some("guarded quad launch")
+        );
+    }
+    assert_eq!(
+        catalog_bary(DISCARD, 4, 0x2002, 0x2002, 6, 0xc0000, 1)
+            .err()
+            .as_deref(),
+        Some("SPI_BARYC_CNTL PERSP_CENTER_CNTL")
+    );
+}
+
+#[test]
+fn guarded_discard_rejects_misbound_channels_and_masks() {
+    let run = |words: &[u32]| catalog(words, 4, 0x2002, 0x2002, 6).err();
+    for (index, replacement, rule) in [
+        (7, 0x7e1202f2, "default"),
+        (8, 0x7e1002f2, "default"),
+        (12, 0xbf800000, "default"),
+        (13, 0xbf840017, "guard"),
+        (15, 0x02051302, "ancillary BFE"),
+        (18, 0x906b8905, "descriptor"),
+        (21, 0xfa000001, "descriptor"),
+        (23, 0x06868c80, "SDWA"),
+        (23, 0x00868c81, "SDWA"),
+        (24, 0xbf8cc17f, "descriptor wait"),
+        (26, 0xd6000000, "descriptor"),
+        (29, 0xd4000000, "descriptor"),
+        (30, 0xbeea2d0e, "quad mask"),
+        (31, 0x8f6a8c6b, "quad mask"),
+        (32, 0xbf8cc17f, "descriptor wait"),
+        (33, 0x88026a02, "sampler OR"),
+        (35, 0x00070804, "sample"),
+        (36, 0x7e102804, "join overwrite"),
+        (39, 0xbf8c3f71, "VM wait"),
+        (40, 0x1018150c, "sample use"),
+        (41, 0x7c04186a, "ordered compare"),
+        (42, 0x8aa2206a, "saved mask"),
+        (43, 0xbf85003a, "SCC branch"),
+        (43, 0xbf84003b, "SCC branch"),
+        (44, 0xbefe0a20, "live expansion"),
+        (47, 0x7e1a2502, "scalar source"),
+        (55, 0xbea203ff, "live restore"),
+        (55, 0xbea303ff, "live restore"),
+        (57, 0x85808022, "mask select"),
+        (58, 0x42201a00, "arithmetic"),
+        (58, 0x42201a01, "arithmetic"),
+        (91, 0x00021d11, "mask select"),
+        (98, 0xbefe0420, "live restore"),
+        (103, 0xf8001801, "empty tail"),
+    ] {
+        let mut words = DISCARD.to_vec();
+        words[index] = replacement;
+        assert_eq!(run(&words), Some(format!("discard {rule}")), "word {index}");
+    }
+    let mut words = DISCARD.to_vec();
+    words[58..60].copy_from_slice(&DISCARD[34..36]);
+    assert_eq!(run(&words).as_deref(), Some("discard arithmetic"));
+    let mut words = DISCARD.to_vec();
+    words.swap(39, 40);
+    assert_eq!(run(&words).as_deref(), Some("discard VM wait"));
+    let mut words = DISCARD.to_vec();
+    words.insert(43, 0xbf0b8a04);
+    assert_eq!(run(&words).as_deref(), Some("discard schedule"));
+}
+
 fn packed_indices() -> Vec<u32> {
     let mut w = WALK.to_vec();
     w[14] = 0x906a8805;

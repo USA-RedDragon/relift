@@ -107,6 +107,7 @@ pub(super) struct Tx {
     pub valid: Option<u32>,
     pub barycentric: bool,
     pub(super) quad: bool,
+    pub(super) discard: bool,
     pub flat_param0: bool,
     /// Graphics form: an input is read per sample.
     pub sample_rate: bool,
@@ -205,6 +206,7 @@ impl Tx {
             valid: None,
             barycentric: false,
             quad: false,
+            discard: false,
             flat_param0: o.flat_param0,
             sample_rate: false,
             tables: BTreeMap::new(),
@@ -1067,10 +1069,7 @@ impl Tx {
         Ok(self.testk(o, v, 0))
     }
 
-    /// Only reached after the WQM proof. The draw validates `s[0:7]` and
-    /// `s[8:11]` as RGBA8, one level, normalized clamp-to-edge and identical
-    /// min/mag point or linear filters. Explicit zero LOD avoids derivatives
-    /// under the lane mask. Linear weights use host GPU precision.
+    /// RDNA 2 §8.2.7: only the structured, draw-uniform discard path uses implicit LOD.
     fn sample_single_level(&mut self, i: &Inst) -> Res<()> {
         const UNIFORM_CONSTANT: u32 = 0;
         const LOD: u32 = 2;
@@ -1118,11 +1117,16 @@ impl Tx {
         let coord = self.m.emit(op::COMPOSITE_CONSTRUCT, vec, &components);
         let zero = self.m.c_f32(0);
         let rgba = self.m.t_vec(float, 4);
-        let color = self.m.emit(
-            op::IMAGE_SAMPLE_EXPLICIT_LOD,
-            rgba,
-            &[resource, coord, LOD, zero],
-        );
+        let color = if self.discard {
+            self.m
+                .emit(op::IMAGE_SAMPLE_IMPLICIT_LOD, rgba, &[resource, coord])
+        } else {
+            self.m.emit(
+                op::IMAGE_SAMPLE_EXPLICIT_LOD,
+                rgba,
+                &[resource, coord, LOD, zero],
+            )
+        };
         for c in 0..(i.raw[0] >> 8 & 15).count_ones() {
             let value = self.m.emit(op::COMPOSITE_EXTRACT, float, &[color, c]);
             let bits = self.u(value);
@@ -1504,6 +1508,58 @@ fn validate_snorm(p: &[Inst], o: &Options) -> Res<()> {
         return Err(fail());
     }
     Ok(())
+}
+
+pub(super) fn lower_discard(p: &[Inst], dx10: bool) -> Res<Vec<u32>> {
+    let mut o = Options::graphics(Stage::Pixel, 6, 2);
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    o.color_format = 4;
+    o.dx10_clamp = Some(dx10);
+    let mut t = Tx::new(&o);
+    t.flush = true;
+    t.discard = true;
+    let void = t.m.t_void();
+    let ty = t.m.t_fn(void);
+    let main = t.m.id();
+    let entry = t.m.id();
+    t.m.emit_void(op::FUNCTION, &[void, main, 0, ty]);
+    t.m.emit_void(op::LABEL, &[entry]);
+    let splice = t.m.body.len();
+    t.graphics_inputs(&o)?;
+    for i in &p[4..13] {
+        t.inst(i)?;
+    }
+    let bypass = t.branch_cond(&p[13])?;
+    let sample = t.m.id();
+    let join = t.m.id();
+    t.m.emit_void(op::SELECTION_MERGE, &[join, 0]);
+    t.m.emit_void(op::BRANCH_CONDITIONAL, &[bypass, join, sample]);
+    t.m.emit_void(op::LABEL, &[sample]);
+    t.sample_single_level(&p[28])?;
+    t.m.emit_void(op::BRANCH, &[join]);
+    t.m.emit_void(op::LABEL, &[join]);
+    for i in &p[29..33] {
+        t.inst(i)?;
+    }
+    let lane = t.cu(0);
+    let threshold = t.sreg(p[33].raw[0] & 255);
+    let alpha = t.vreg(p[33].raw[0] >> 9 & 255, lane);
+    let reject = t.ftest(op::F_ORD_GREATER_THAN, threshold, alpha);
+    let kill = t.m.id();
+    let keep = t.m.id();
+    t.m.emit_void(op::SELECTION_MERGE, &[keep, 0]);
+    t.m.emit_void(op::BRANCH_CONDITIONAL, &[reject, kill, keep]);
+    t.m.emit_void(op::LABEL, &[kill]);
+    t.m.emit_void(op::KILL, &[]);
+    t.m.emit_void(op::LABEL, &[keep]);
+    for i in &p[37..74] {
+        t.inst(i)?;
+    }
+    t.export(&p[75])?;
+    t.m.emit_void(op::RETURN, &[]);
+    t.m.emit_void(op::FUNCTION_END, &[]);
+    Ok(t.finish(main, splice, false))
 }
 
 pub(super) fn lower_join(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
