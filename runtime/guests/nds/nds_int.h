@@ -467,6 +467,7 @@ typedef struct nds_tsc {
     bool read;
     /** @brief The pen state the program last saw in the buffer page, and a change it has not seen. */
     bool pen_seen, changed;
+    double adc_gain;
     uint8_t regs[256][128];
 } nds_tsc;
 
@@ -1286,6 +1287,7 @@ void nds_i2c_buttons(rl_nds *m, const rl_nds_input *before, const rl_nds_input *
 uint8_t nds_tsc_byte(rl_nds *m, unsigned pos, uint8_t in);
 void nds_tsc_reset(rl_nds *m);
 bool nds_tsc_mic_enabled(const rl_nds *m);
+int16_t nds_tsc_adc_gain(const rl_nds *m, int16_t sample);
 /** @brief The microphone interface (mic.c). */
 void nds_mic_reset(rl_nds *m);
 void nds_mic_attach(rl_nds *m);

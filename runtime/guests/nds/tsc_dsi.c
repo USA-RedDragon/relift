@@ -11,6 +11,7 @@
  */
 #include "nds_int.h"
 
+#include <math.h>
 #include <string.h>
 
 enum { PAGE_TOUCH = 3, PAGE_BUFFER = 0xFC, PAGE_MODE = 0xFF, IDX_MODE = 5 };
@@ -22,6 +23,7 @@ void nds_tsc_reset(rl_nds *m)
     bool dsi = t->dsi;
     memset(t, 0, sizeof *t);
     t->dsi = dsi;
+    t->adc_gain = 1.0;
     static const uint8_t page0[][2] = {{0x05, 0x11}, {0x06, 0x04}, {0x0B, 0x01}, {0x0C, 0x01}, {0x0E, 0x80}, {0x0F, 0x80}, {0x10, 0x08},
                                        {0x12, 0x01}, {0x13, 0x01}, {0x14, 0x80}, {0x15, 0x80}, {0x16, 0x04}, {0x1A, 0x01},
                                        {0x52, 0x80}};
@@ -61,6 +63,30 @@ bool nds_tsc_mic_enabled(const rl_nds *m)
 {
     const nds_tsc *t = &m->dd.tsc;
     return (t->regs[1][0x2E] & 3u) && (t->regs[0][0x51] & 0x88u) == 0x80u && !(t->regs[0][0x52] & 0x80u);
+}
+
+static void adc_set_gain(nds_tsc *t)
+{
+    unsigned code = t->regs[0][0x53] & 0x7Fu;
+    int coarse = (int)(code ^ 0x40u) - 0x40;
+    if (coarse > 40)
+        coarse = 40;
+    else if (coarse < -24)
+        coarse = -24;
+    unsigned fine = (t->regs[0][0x52] >> 4) & 7u;
+    if (fine > 4)
+        fine = 4;
+    t->adc_gain = pow(10.0, (5 * coarse - (int)fine) / 200.0);
+}
+
+int16_t nds_tsc_adc_gain(const rl_nds *m, int16_t sample)
+{
+    double value = sample * m->dd.tsc.adc_gain;
+    if (value >= 32767.0)
+        return INT16_MAX;
+    if (value <= -32768.0)
+        return INT16_MIN;
+    return (int16_t)(value + (value < 0 ? -0.5 : 0.5));
 }
 
 static uint8_t touch_read(rl_nds *m, uint8_t i)
@@ -141,8 +167,11 @@ static void reg_write(rl_nds *m, uint8_t i, uint8_t in)
     }
     if (t->page == PAGE_MODE && i == IDX_MODE && in == 0)
         t->dsi = false;
-    if (!read_only(t->page, i))
+    if (!read_only(t->page, i)) {
         t->regs[t->page][i] = in;
+        if (t->page == 0 && (i == 0x52 || i == 0x53))
+            adc_set_gain(t);
+    }
 }
 
 /**

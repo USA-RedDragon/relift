@@ -90,7 +90,8 @@ static void sample_fire(rl_sched *s, rl_event *e, uint64_t when)
     if (m->dd.mic_sample && nds_tsc_mic_enabled(m)) {
         uint64_t ticks = period(c);
         const uint32_t rate = (uint32_t)((RL_NDS_TICK_HZ + ticks / 2) / ticks);
-        sample = (uint16_t)m->dd.mic_sample(m->dd.mic_user, rate);
+        const int16_t input = m->dd.mic_sample(m->dd.mic_user, rate);
+        sample = (uint16_t)nds_tsc_adc_gain(m, input);
     }
     push_sample(m, sample, when);
     if ((c->cnt & 3) == 0)

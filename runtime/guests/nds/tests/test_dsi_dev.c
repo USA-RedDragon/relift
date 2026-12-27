@@ -503,6 +503,40 @@ TEST(mic_fifo_packs_signed_capture_only_when_codec_is_enabled_and_unmuted)
     CHECK_EQ(source.samples, 3);
 }
 
+static int16_t mic_gain_pattern(void *user, uint32_t rate)
+{
+    (void)rate;
+    unsigned *samples = user;
+    return (*samples)++ & 1 ? -4096 : 4096;
+}
+
+TEST(tsc_adc_coarse_gain_is_signed_and_does_not_wrap_on_overload)
+{
+    ndst *t = dsi();
+    rl_nds_dsi_set_tsc_mode(t->m, true);
+    unsigned samples = 0;
+    rl_nds_dsi_set_mic_source(t->m, mic_gain_pattern, &samples);
+    tsc_write1(t, 1, 0x2E, 3);
+    tsc_write1(t, 0, 0x51, 0x80);
+    tsc_write1(t, 0, 0x52, 0);
+    tsc_write1(t, 0, 0x53, 0x0C);
+    mic_start(t, 0x8000 | 2);
+    advance(t, 4096);
+    CHECK_EQ(r7(t, MIC_DATA, 4), 0xE0131FEDu);
+    tsc_write1(t, 0, 0x53, 0x74);
+    advance(t, 4096);
+    CHECK_EQ(r7(t, MIC_DATA, 4), 0xF7FB0805u);
+    tsc_write1(t, 0, 0x53, 0x28);
+    advance(t, 4096);
+    CHECK_EQ(r7(t, MIC_DATA, 4), 0x80007FFFu);
+    w7(t, MIC_CNT, 2, 0);
+    tsc_write1(t, 0, 0x53, 0);
+    tsc_write1(t, 0, 0x52, 0x40);
+    w7(t, MIC_CNT, 2, 0x8000 | 2);
+    advance(t, 4096);
+    CHECK_EQ(r7(t, MIC_DATA, 4), 0xF0B80F48u);
+}
+
 TEST(mic_fifo_fills_at_the_sample_rate_with_half_full_irq_and_overrun)
 {
     ndst *t = dsi();
