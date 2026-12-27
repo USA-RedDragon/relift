@@ -367,7 +367,8 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         .viewportCount = 1, .pViewports = &vp, .scissorCount = 1, .pScissors = &sc };
     VkPipelineVertexInputStateCreateInfo vi = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
     VkPipelineInputAssemblyStateCreateInfo ia = { .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-        .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
+        .topology = d->primitive == RL_ORBIS_PRIM_TRIANGLE_STRIP ? VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP :
+                    VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
     VkPipelineRasterizationStateCreateInfo rs = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
         .polygonMode = VK_POLYGON_MODE_FILL, .lineWidth = 1, .frontFace = r->clockwise ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE,
         .cullMode = (r->cull_front ? VK_CULL_MODE_FRONT_BIT : 0) | (r->cull_back ? VK_CULL_MODE_BACK_BIT : 0) };
@@ -1000,8 +1001,11 @@ static void check_targets(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
 {
     const rl_orbis_raster *r = &d->raster;
     const rl_orbis_attachment *a = &d->color[0].image;
-    if (d->primitive != RL_ORBIS_PRIM_TRIANGLES)
+    bool strip = d->primitive == RL_ORBIS_PRIM_TRIANGLE_STRIP;
+    if (d->primitive != RL_ORBIS_PRIM_TRIANGLES && !strip)
         rl_orbis_pm4_fail(p, k, "unsupported primitive");
+    if (strip && (rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13)))
+        rl_orbis_pm4_fail(p, k, "unsupported NGG triangle strip");
     unsigned colors = rl_orbis_color_count(rl_orbis_pm4_reg(p, 0xA1C5));
     if (colors == 1 && !d->color[0].write_mask)
         rl_orbis_pm4_fail(p, k, "missing color target 0");

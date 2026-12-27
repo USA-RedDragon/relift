@@ -731,6 +731,18 @@ static const uint32_t fullscreen[] = {
     programs.device = rl_vkdev();
     uint32_t reference[1024];
     memcpy(reference, g_mem + 1024, sizeof reference);
+    uint32_t strip[] = { hdr(0x7A, 2), 0x10000242, RL_ORBIS_PRIM_TRIANGLE_STRIP,
+                         hdr(0x7A, 2), 0x20000243, 0, hdr(RL_PM4_DRAW_INDEX_2, 5), 4,
+                         BASE + sizeof g_mem - 8, 0, 4, 0 };
+    const uint16_t strip_indices[] = { 0, 0, 1, 2 };
+    memcpy(g_mem, strip, sizeof strip);
+    memcpy((uint8_t *)g_mem + sizeof g_mem - 8, strip_indices, sizeof strip_indices);
+    for (unsigned i = 0; i < 1024; i++)
+        g_mem[1024 + i] = 0xFF200000u | i;
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof strip / 4));
+    CHECK(!memcmp(reference, g_mem + 1024, sizeof reference));
+    g_mem[2] = RL_ORBIS_PRIM_TRIANGLES;
+    CHECK(rl_orbis_pm4_run(p, BASE, 3));
     for (unsigned type = 0; type < 3; type++) {
         unsigned stride = type == 2 ? 1 : type == 0 ? 2 : 4;
         uint32_t indexed[] = { hdr(0x7A, 2), 0x20000243, type, hdr(RL_PM4_DRAW_INDEX_2, 5), 3,
