@@ -76,36 +76,10 @@ impl State<'_> {
             self.set(reg, v);
         }
     }
-    pub(super) fn program_ptr(&self, v: V) -> V {
-        let page = self.get(PCMHI);
-        self.b.borrow_mut().concat(page, v)
-    }
     fn program_read(&self, addr: V) -> V {
         self.b
             .borrow_mut()
             .intrinsic("teak_program_read", &[addr], Some(Width::W16))
-    }
-    pub(in crate::lift) fn program_store(&self, r: u128, s: u128, u: u128, t: u128) {
-        let src = self.step(r, s);
-        let dst = self.program_ptr(self.step(4 + u, t));
-        let v = self.read(src);
-        self.b
-            .borrow_mut()
-            .intrinsic("teak_program_write", &[dst, v], None);
-    }
-    pub(in crate::lift) fn program_load(&self, a: u128, d: u128, full: u128) {
-        let v = self.get(ACC[2 + a as usize]);
-        let src = if full != 0 {
-            self.z(self.and(v, self.wide(0x3ffff)), 32)
-        } else {
-            self.program_ptr(self.z(v, 16))
-        };
-        self.mov_dst(d, self.program_read(src));
-    }
-    pub(in crate::lift) fn program_copy(&self, r: u128, s: u128, u: u128, t: u128) {
-        let src = self.program_ptr(self.step(r, s));
-        let dst = self.step(u, t);
-        self.store(dst, self.program_read(src));
     }
     pub(in crate::lift) fn program_jump(&self, a: u128, indirect: u128, next: &mut Next) {
         let v = self.get(ACC[a as usize]);

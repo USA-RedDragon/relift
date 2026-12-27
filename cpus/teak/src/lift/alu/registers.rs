@@ -97,14 +97,6 @@ impl State<'_> {
                 )
             })
     }
-    pub(in crate::lift) fn write_bus_flags(&self, r: u128, v: V, flags: V) {
-        self.set(FLAGS, flags);
-        if r == 40 {
-            self.set(R6, v);
-        } else {
-            self.put_bus(r, v);
-        }
-    }
     pub(super) fn put_bus(&self, r: u128, v: V) {
         if r == 30 {
             self.loop_counter(Some(v));

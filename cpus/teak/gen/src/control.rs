@@ -28,28 +28,10 @@ impl Cpu for Teak {
             "SearchAb" => "search_ab",
             "SearchMem" => "search_mem",
             "TestIndex" => "test_index",
-            "MovAcc" => "mov_acc",
-            "FromLow" => "move_low",
-            "ToPage" => "store_page",
-            "StoreLow" => "store_low",
-            "LoadAx" => "load_ax",
-            "LoadPage" => "load_page",
-            "FromSpecial" => "move_special",
-            "LoadImmediate" => "load_immediate",
-            "SpecialBus" => "special_bus",
-            "RegToB" => "reg_to_b",
-            "RegCopy" => "reg_copy",
-            "FixedCopy" => "fixed_copy",
             "LowStatus" => "low_status",
             "StatusMemory" => "status_memory",
             "StatusOffset" => "status_offset",
-            "MoveProduct" => "move_product",
-            "WideMove" => "wide_move",
             "MoveShift" => "move_shift",
-            "HighY" => "high_y",
-            "PairMove" => "pair_move",
-            "HighPair" => "high_pair",
-            "Exchange" => "exchange",
             "Rounded" => "rounded",
             "Limit" => "limit",
             "PushImm" => "push_imm",
@@ -59,9 +41,6 @@ impl Cpu for Teak {
             "StackProduct" => "stack_product",
             "StackSpecial" => "stack_special",
             "StackAcc" => "stack_acc",
-            "ProgramStore" => "program_store",
-            "ProgramLoad" => "program_load",
-            "ProgramCopy" => "program_copy",
             "ProgramJump" => "program_jump",
             "Bank" => "bank",
             "BankAddress" => "bank_address",
@@ -84,12 +63,7 @@ impl Cpu for Teak {
                 .join(", ");
             let extra = if matches!(
                 method,
-                "reg_copy"
-                    | "program_jump"
-                    | "call_direct"
-                    | "call_acc"
-                    | "return_pc"
-                    | "block_repeat"
+                "program_jump" | "call_direct" | "call_acc" | "return_pc" | "block_repeat"
             ) {
                 ", next"
             } else {
@@ -99,16 +73,44 @@ impl Cpu for Teak {
             return Ok(Some(V::Unit));
         }
         match name {
+            "WriteAddress" => {
+                let i = g.sx(&args[0])?;
+                let v = g.dx(&args[1])?;
+                g.effect(format!(
+                    "b.set([AR0, AR1, ARP0, ARP1, ARP2, ARP3][{i} as usize], {v});"
+                ));
+                return Ok(Some(V::Unit));
+            }
+            "WriteBus" => {
+                let i = g.sx(&args[0])?;
+                let v = g.dx(&args[1])?;
+                g.effect(format!("write_slot(b, {i}, {v});"));
+                return Ok(Some(V::Unit));
+            }
+            "NextWord" => return Ok(Some(g.dy(K::Bits(32), "b.next_word(*next)".to_string()))),
+            "ProgramRead" => {
+                let a = g.dx(&args[0])?;
+                return Ok(Some(g.dy(
+                    K::Bits(16),
+                    format!("b.intrinsic(\"teak_program_read\", &[{a}], Some(Width::W16))"),
+                )));
+            }
+            "ProgramWrite" => {
+                let a = g.dx(&args[0])?;
+                let v = g.dx(&args[1])?;
+                g.effect(format!(
+                    "b.intrinsic(\"teak_program_write\", &[{a}, {v}], None);"
+                ));
+                return Ok(Some(V::Unit));
+            }
             "MoveSource" => {
                 let r = g.sx(&args[0])?;
-                return Ok(Some(
-                    g.dy(K::Bits(16), format!("alu::State::new(b).mov_src({r})")),
-                ));
+                return Ok(Some(g.dy(K::Bits(16), format!("move_read(b, {r})"))));
             }
             "MoveDestination" => {
                 let r = g.sx(&args[0])?;
                 let v = g.dx(&args[1])?;
-                g.effect(format!("alu::State::new(b).mov_dst({r}, {v});"));
+                g.effect(format!("move_write(b, {r}, {v});"));
                 return Ok(Some(V::Unit));
             }
             "ReadAr" => {
@@ -174,9 +176,8 @@ impl Cpu for Teak {
                 let i = g.sx(&args[0])?;
                 let v = g.dx(&args[1])?;
                 let f = g.dx(&args[2])?;
-                g.effect(format!(
-                    "alu::State::new(b).write_bus_flags({i}, {v}, {f});"
-                ));
+                g.effect(format!("b.set(FLAGS, {f});"));
+                g.effect(format!("write_slot(b, {i}, {v});"));
                 return Ok(Some(V::Unit));
             }
             "ReadAcc" => {
@@ -193,9 +194,7 @@ impl Cpu for Teak {
             }
             "ReadBus" => {
                 let i = g.sx(&args[0])?;
-                return Ok(Some(
-                    g.dy(K::Bits(16), format!("alu::State::new(b).bus({i})")),
-                ));
+                return Ok(Some(g.dy(K::Bits(16), format!("read_slot(b, {i})"))));
             }
             "DataRead" => {
                 let addr = g.dx(&args[0])?;
@@ -209,14 +208,11 @@ impl Cpu for Teak {
                 g.effect(format!("data_write(b, {addr}, {val});"));
                 return Ok(Some(V::Unit));
             }
-            "Offset" | "Paged" => {
-                let base = g.dx(&args[0])?;
-                let offset = g.sx(&args[1])?;
-                let helper = if name == "Offset" { "offset" } else { "paged" };
-                g.used_cut.insert("Address");
-                return Ok(Some(
-                    g.dy(K::Bits(16), format!("{helper}(b, {base}, {offset})")),
-                ));
+            "BusInput" => return Ok(Some(g.dy(K::Bits(16), "input".to_string()))),
+            "BusOutput" => {
+                let v = g.dx(&args[0])?;
+                g.effect(v.to_string());
+                return Ok(Some(V::Unit));
             }
             "Branch" => (),
             _ => return Ok(None),
@@ -250,9 +246,19 @@ impl Cpu for Teak {
     fn read_reg(g: &mut Gen<'_, Self>, name: &str) -> Option<R<V>> {
         let width =
             match name {
-                "PAGE" => 8,
-                "STEPI" | "STEPJ" | "MODI" | "MODJ" => {
-                    let width = if name.starts_with("STEP") { 7 } else { 9 };
+                "P0" | "P1" => 32,
+                "M3" | "MIXP" | "LC" | "LOOP1COUNT" | "LOOP2COUNT" | "LOOP3COUNT" | "STT2"
+                | "EXT0" | "EXT1" | "EXT2" | "EXT3" => 16,
+                "STEPI" | "STEPJ" | "MODI" | "MODJ" | "PAGE" | "PS0" | "PS1" | "PCMHI" | "FC1"
+                | "IE" | "PE0" | "PE1" | "PRPAGE" => {
+                    let width = match name {
+                        "PAGE" => 8,
+                        "STEPI" | "STEPJ" => 7,
+                        "MODI" | "MODJ" => 9,
+                        "PS0" | "PS1" | "PCMHI" => 2,
+                        "PRPAGE" => 4,
+                        _ => 1,
+                    };
                     let raw = g.dy(K::Bits(16), format!("b.get({name})"));
                     return Some(g.dx(&raw).map(|v| {
                         g.dy(K::Bits(width), format!("b.trunc({v}, Width::new({width}))"))
@@ -269,8 +275,7 @@ impl Cpu for Teak {
     fn assign_reg(g: &mut Gen<'_, Self>, name: &str, value: &V) -> Option<R<()>> {
         if let V::D(_, v) = value {
             g.used_cut.insert("STATE");
-            if matches!(name, "PE0" | "PE1") {
-                assert!(matches!(value, V::D(K::Bits(1), _)));
+            if matches!(value, V::D(K::Bits(1..=15), _)) {
                 let word = g.dy(K::Bits(16), format!("b.zext({v}, Width::new(16))"));
                 let v = g.dx(&word).expect("extended product sign");
                 g.effect(format!("b.set({name}, {v});"));
@@ -314,6 +319,73 @@ impl Form for Control {
     }
 }
 
+fn generate_bus(model: &mut Model, out: &mut String) {
+    let clauses = model
+        .decode_rows("busenc", 16)
+        .unwrap()
+        .into_iter()
+        .map(|r| {
+            (
+                r.raw.clone(),
+                r.clause(Expr::Call("transferBus".into(), vec![r.value.clone()])),
+            )
+        })
+        .collect();
+    model.define("control", clauses);
+    for op in stage::clauses(model, "control", 16) {
+        let name = ["read_slot", "write_slot", "move_read", "move_write"][op.index];
+        let signature = if op.index & 1 == 0 {
+            ") -> relift_ir::Value"
+        } else {
+            ", input: relift_ir::Value)"
+        };
+        writeln!(
+            out,
+            "\nfn {name}(b: &mut Builder, r: u128{signature} {{\n    match r {{"
+        )
+        .unwrap();
+        for r in 0..=40 {
+            if matches!(r, 12 | 35)
+                || op.index == 1 && matches!(r, 24 | 25)
+                || op.index >= 2 && r >= 32
+            {
+                continue;
+            }
+            let mut p = op.clone();
+            p.mask = 65535;
+            p.value |= r;
+            let template = stage::template::<Teak>(model, &Control(p, 16)).unwrap();
+            let start = out.len();
+            writeln!(out, "        {r} => {{").unwrap();
+            for line in template.lines {
+                if let Line::Stmt(s) = line {
+                    if let Some((before, last)) = out.trim_end().rsplit_once('\n')
+                        && let Some(expr) = last.trim().strip_prefix(&format!("let {s} = "))
+                    {
+                        let expr = expr.trim_end_matches(';').to_string();
+                        out.truncate(before.len() + 1);
+                        writeln!(out, "            {expr}").unwrap();
+                    } else {
+                        writeln!(out, "            {s}").unwrap();
+                    }
+                }
+            }
+            if out[start..].lines().count() == 2 && op.index & 1 == 0 {
+                let arm = out.split_off(start);
+                writeln!(
+                    out,
+                    "        {r} => {},",
+                    arm.lines().nth(1).unwrap().trim()
+                )
+                .unwrap();
+            } else {
+                out.push_str("        }\n");
+            }
+        }
+        out.push_str("        _ => unreachable!(),\n    }\n}\n");
+    }
+}
+
 pub fn generate() -> String {
     let mut model = Model::default();
     model.load_text(include_str!("../teak.sail"));
@@ -325,6 +397,8 @@ pub fn generate() -> String {
     model.load_text(include_str!("../address.sail"));
     model.load_text(include_str!("../indirect.sail"));
     model.load_text(include_str!("../product.sail"));
+    model.load_text(include_str!("../bus.sail"));
+    model.load_text(include_str!("../moves.sail"));
     let mut out = String::from(
         "use super::*;\nuse relift_ir::{BinOp, CmpOp, UnOp};\n\npub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) -> bool {\n    let w = u128::from(word);\n    match id {\n",
     );
@@ -351,6 +425,9 @@ pub fn generate() -> String {
         for p in stage::clauses(&model, "control", bits) {
             let id = ids[p.index];
             let (shift, count) = match id {
+                224 => (0, 32),
+                225 if p.value & 31 == 12 => (5, 32),
+                276 => (0, 2),
                 2 | 87 | 88 => (0, 16),
                 72 => (24, 8),
                 73..=75 => (8, 8),
@@ -377,7 +454,10 @@ pub fn generate() -> String {
                 let start = out.len();
                 for line in template.lines {
                     if let Line::Stmt(s) = line {
-                        let mut text = s.to_string().replace("(w >> 0)", "w");
+                        let mut text = s
+                            .to_string()
+                            .replace("(w >> 0)", "w")
+                            .replace("(16i128)", "16i128").replace("{ 0xffffffff80000000u128 } else { 0x7fffffffu128 }", "{\n                0xffffffff80000000u128\n            } else {\n                0x7fffffffu128\n            }");
                         if let Some((before, after)) = text.split_once(" >> 0)")
                             && let Some((prefix, name)) = before.rsplit_once("(s")
                             && name.parse::<usize>().is_ok()
@@ -405,7 +485,8 @@ pub fn generate() -> String {
                         .unwrap();
                     }
                 }
-                if matches!(id, 48..=61 | 72..=83 | 86 | 326..=328 | 350..=359 | 363..=442) {
+                if matches!(id, 267..=282 | 291..=300 | 48..=61 | 72..=83 | 86 | 326..=328 | 350..=359 | 363..=442)
+                {
                     let body = out.split_off(start);
                     let has_word = body.contains("(w ") || body.contains("= w ");
                     let arg = if has_word { ", w" } else { "" };
@@ -427,6 +508,7 @@ pub fn generate() -> String {
     }
     out.push_str("        _ => return false,\n    }\n    true\n}\n");
     out.push_str(&helpers);
+    generate_bus(&mut model, &mut out);
     out.replace("=> {\n        }", "=> {}")
 }
 
@@ -501,4 +583,42 @@ fn products_are_staged_from_sail() {
             "{name}"
         );
     }
+}
+#[test]
+fn moves_are_staged_from_sail() {
+    let templates = generate();
+    for name in [
+        "bus(",
+        "write_bus_flags(",
+        "mov_src(",
+        "mov_dst(",
+        "move_special(",
+        "load_immediate(",
+        "special_bus(",
+        "fixed_copy(",
+        "move_low(",
+        "wide_move(",
+        "load_page(",
+        "pair_move(",
+        "exchange(",
+        "store_low(",
+        "load_ax(",
+        "store_page(",
+        "program_load(",
+        "move_product(",
+        "mov_acc(",
+        "reg_to_b(",
+        "reg_copy(",
+        "program_store(",
+        "program_copy(",
+        "high_y(",
+        "high_pair(",
+    ] {
+        assert!(
+            !templates.contains(&format!("State::new(b).{name}")),
+            "{name}"
+        );
+    }
+    assert!(!templates.contains("paged(b,"));
+    assert!(!templates.contains("offset(b,"));
 }

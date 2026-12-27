@@ -104,12 +104,14 @@ int main() {
         if (word == 0xd280) directed = std::size(shifts) * 8 + 1;
         bool direct = word == 0x4990 || word == 0x4998 || word == 0x5da0 || word == 0x5da8;
         bool pair = word == 0xd294 || word == 0x0d80 || word == 0x8464 || word == 0x0d81;
-        bool wrap = word == 0x9028 || word == 0x9030 || word == 0x0688 || word == 0x5e4d || word == 0x5e6d;
+        bool wrap = word == 0x9028 || word == 0x9030 || word == 0x0688 || word == 0x5e4d || word == 0x5e6d || word == 0x5e60;
         bool alias = (form == 217 || form == 223) && (word & 31) == (8 | (word >> 5 & 31)) &&
                      (word >> 5 & 31) >= 1 && (word >> 5 & 31) <= 5;
         bool mac = word == 0x8061 || word == 0xca00 || word == 0xca01 || (word & 0xfff1) == 0x5ea0;
         if (direct || pair || wrap || alias) directed = 1;
-        if (mac) directed = 32;
+        if (direct && word != 0x4990) directed = 2;
+        if (mac) directed = word == 0x5eaa ? 33 : 32;
+        if (word == 0x906c) directed = 1;
         std::mt19937 saved;
         for (int trial = 0; trial < 8 + directed; ++trial) {
             if (trial == 8) saved = rng;
@@ -262,6 +264,7 @@ int main() {
                     state.Set<Teakra::mod2>(1);
                     state.modi = 5;
                     state.r[0] = word == 0x4990 || word == 0x4998 ? 4 : 0;
+                    if (trial == 9) state.r[0] = word == 0x4998 ? 0xfffe : 2;
                     state.fr = 0;
                 }
                 if (pair) {
@@ -273,6 +276,7 @@ int main() {
                 if (wrap) {
                     state.r[0] = word == 0x9030 ? 0 : 0xffff;
                     state.sp = word == 0x5e4d ? 0 : 0xffff;
+                    if (word == 0x5e6d || word == 0x5e60) data_ram[0xffff] = 0xa55a;
                 }
                 if (alias) state.r[word & 7] = 0xffff;
                 if (mac) {
@@ -297,6 +301,15 @@ int main() {
                     state.y[1] = 0x8003;
                     state.a[0] = state.b[0] = 0x7fffffffffull;
                     state.fvl = state.flm = 0;
+                }
+                if (word == 0x5eaa && trial == 40) state.r[6] = state.y[0] = 0xffff;
+                if (word == 0x906c) {
+                    state.Set<Teakra::mod0>(2);
+                    state.b[0] = 0x7fffffffffull;
+                    state.p[0] = state.p[1] = 1;
+                    state.ps[0] = state.ps[1] = state.pe[0] = state.pe[1] = 0;
+                    state.fz = state.fm = state.fn = state.fc0 = state.fv = state.fe = 0;
+                    state.flm = state.fvl = state.fr = state.iu[0] = state.iu[1] = 0;
                 }
                 if (bitrev) {
                     state.r[7] = reverse_inputs[trial - 8];

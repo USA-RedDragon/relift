@@ -1,4 +1,45 @@
-use relift_ir::{Block, Builder, Exit, Flow, Next, Reg, RegDecl, RegFile, Width};
+use relift_ir::{Block, Exit, Flow, Next, Reg, RegDecl, RegFile, Width};
+
+struct Builder {
+    ir: relift_ir::Builder,
+    writes: Vec<(Reg, relift_ir::Value)>,
+}
+
+impl std::ops::Deref for Builder {
+    type Target = relift_ir::Builder;
+    fn deref(&self) -> &Self::Target {
+        &self.ir
+    }
+}
+
+impl std::ops::DerefMut for Builder {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.ir
+    }
+}
+
+impl Builder {
+    fn get(&mut self, reg: Reg) -> relift_ir::Value {
+        self.writes
+            .iter()
+            .find(|(r, _)| *r == reg)
+            .map_or_else(|| self.ir.get(reg), |x| x.1)
+    }
+    fn set(&mut self, reg: Reg, v: relift_ir::Value) {
+        if let Some(entry) = self.writes.iter_mut().find(|(r, _)| *r == reg) {
+            entry.1 = v;
+        } else {
+            self.writes.push((reg, v));
+        }
+    }
+    fn next_word(&mut self, next: Next) -> relift_ir::Value {
+        match next {
+            Next::Const(x) => self.konst(Width::W32, x.into()),
+            Next::Dynamic(pc) => pc,
+            _ => unreachable!(),
+        }
+    }
+}
 
 mod alu;
 mod control;
@@ -541,11 +582,6 @@ pub fn registers() -> RegFile {
     RegFile::new("teak", &DECLS)
 }
 
-fn offset(b: &mut Builder, base: relift_ir::Value, imm: u128) -> relift_ir::Value {
-    let off = b.konst(Width::W16, imm);
-    b.add(base, off)
-}
-
 fn paged(b: &mut Builder, base: relift_ir::Value, imm: u128) -> relift_ir::Value {
     let page = b.extract(base, 0, Width::W8);
     let off = b.konst(Width::W8, imm);
@@ -619,7 +655,8 @@ fn transfer(
 }
 
 fn write(b: &mut Builder, reg: Reg, bits: u128) {
-    let value = b.konst(b.regs().width(reg), bits);
+    let width = b.regs().width(reg);
+    let value = b.konst(width, bits);
     b.set(reg, value);
 }
 
@@ -647,7 +684,10 @@ fn build(pc: u32, words: &[u16], sequenced: bool) -> Result<Block, u16> {
         2 => (u32::from(word) << 16) | u32::from(*words.get(1).ok_or(word)?),
         _ => return Err(word),
     };
-    let mut b = Builder::new(registers(), Width::W32, u64::from(pc));
+    let mut b = Builder {
+        ir: relift_ir::Builder::new(registers(), Width::W32, u64::from(pc)),
+        writes: Vec::new(),
+    };
     let mut next = if sequenced {
         Next::Dynamic(b.intrinsic("teak_next_pc", &[], Some(Width::W32)))
     } else {
@@ -659,7 +699,10 @@ fn build(pc: u32, words: &[u16], sequenced: bool) -> Result<Block, u16> {
     if !control::control(&mut b, id, raw, &mut next) {
         return Err(word);
     }
-    Ok(b.finish(
+    for (reg, v) in b.writes {
+        b.ir.set(reg, v);
+    }
+    Ok(b.ir.finish(
         len as u32,
         Exit {
             next,
