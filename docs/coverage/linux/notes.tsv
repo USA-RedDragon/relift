@@ -181,3 +181,6 @@ syscalls-x86_64	partial	248 249 250	guest-only keyrings support user, logon and 
 syscalls-i386	partial	286 287 288	guest-only keyrings support user, logon and keyring types and a subset of keyctl; a fork inherits private snapshots, not live shared keyrings; relift self-exec starts with an empty store; external key types and request-key upcalls are not implemented
 syscalls-arm	partial	309 310 311	guest-only keyrings support user, logon and keyring types and a subset of keyctl; a fork inherits private snapshots, not live shared keyrings; relift self-exec starts with an empty store; external key types and request-key upcalls are not implemented
 syscalls-arm	partial	0xffff0f60 0xffff0fa0 0xffff0fc0 0xffff0fe0 0xffff0ffc	the helpers run as the runtime's own effect when the program calls their address (atomic on guest memory, per-thread TLS, a full fence), not as lifted code; no guest instruction is interpreted, but code the image itself carries for that page is not lifted yet
+isa-mips32r2	partial	teq teqi tge tgei tgeiu tgeu tlt tlti tltiu tltu tne tnei	A trap that is not taken continues; a taken trap stops the program by name instead of raising SIGTRAP.
+isa-mips32r2	partial	div divu	A zero divisor stops the program by name at the division.
+isa-mips32r2	partial	sync	Only SYNC with stype 0 is decoded.

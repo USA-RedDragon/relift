@@ -34,6 +34,7 @@ cpus/mips	ps1	CPU: COP0, exceptions, GTE
 cpus/mips	ps1	R3000A and GTE instructions	
 cpus/mips	ps2	CPU: COP0, COP1, COP2, MMI, VU	
 cpus/mips	ps2	R5900 instructions	
+cpus/mips	linux	MIPS32 Release 2 instructions	
 cpus/mips	psp	Allegrex instructions	
 cpus/m6809	vectrex	6809 instructions	
 cpus/mos6502	a2600	6507 instructions	
