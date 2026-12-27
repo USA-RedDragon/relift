@@ -2,6 +2,14 @@ use relift_ir::{Block, Builder, Exit, Flow, Next, Reg, RegDecl, RegFile, Width};
 
 mod control;
 
+mod rt {
+    pub(super) fn sext(value: u128, from: u32, to: u32) -> u128 {
+        let shift = 128 - from;
+        let signed = ((value << shift) as i128) >> shift;
+        (signed as u128) & (u128::MAX >> (128 - to))
+    }
+}
+
 const PS0: Reg = Reg(0);
 const PS1: Reg = Reg(1);
 const STEPI: Reg = Reg(2);
@@ -11,10 +19,22 @@ const MODI: Reg = Reg(5);
 const MODJ: Reg = Reg(6);
 const PCMHI: Reg = Reg(7);
 const IE: Reg = Reg(8);
+const EXT0: Reg = Reg(9);
+const EXT1: Reg = Reg(10);
+const EXT2: Reg = Reg(11);
+const EXT3: Reg = Reg(12);
+const SV: Reg = Reg(13);
+const PRPAGE: Reg = Reg(14);
+const VTR0: Reg = Reg(15);
+const VTR1: Reg = Reg(16);
+const P0: Reg = Reg(17);
+const P1: Reg = Reg(18);
+const PE0: Reg = Reg(19);
+const PE1: Reg = Reg(20);
 
 /// Control register slots. The architectural field widths are enforced by the model.
 pub fn registers() -> RegFile {
-    static DECLS: [RegDecl; 9] = [
+    static DECLS: [RegDecl; 21] = [
         RegDecl {
             name: "ps0",
             width: Width::W16,
@@ -51,12 +71,60 @@ pub fn registers() -> RegFile {
             name: "ie",
             width: Width::W16,
         },
+        RegDecl {
+            name: "ext0",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "ext1",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "ext2",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "ext3",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "sv",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "prpage",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "vtr0",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "vtr1",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "p0",
+            width: Width::W32,
+        },
+        RegDecl {
+            name: "p1",
+            width: Width::W32,
+        },
+        RegDecl {
+            name: "pe0",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "pe1",
+            width: Width::W16,
+        },
     ];
     RegFile::new("teak", &DECLS)
 }
 
 fn write(b: &mut Builder, reg: Reg, bits: u128) {
-    let value = b.konst(Width::W16, bits);
+    let value = b.konst(b.regs().width(reg), bits);
     b.set(reg, value);
 }
 

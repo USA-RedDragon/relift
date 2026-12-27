@@ -44,6 +44,59 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u16) -> bool {
         167 => {
             write(b, IE, 0x1u128);
         }
+        207 => {
+            let s1: u128 = w & 0xff;
+            let s2: u128 = rt::sext(s1, 8, 16);
+            write(b, EXT0, s2);
+        }
+        208 => {
+            let s1: u128 = w & 0xff;
+            let s2: u128 = rt::sext(s1, 8, 16);
+            write(b, EXT1, s2);
+        }
+        209 => {
+            let s1: u128 = w & 0xff;
+            let s2: u128 = rt::sext(s1, 8, 16);
+            write(b, EXT2, s2);
+        }
+        210 => {
+            let s1: u128 = w & 0xff;
+            let s2: u128 = rt::sext(s1, 8, 16);
+            write(b, EXT3, s2);
+        }
+        212 => {
+            let s1: u128 = w & 0xff;
+            let s2: u128 = rt::sext(s1, 8, 16);
+            write(b, SV, s2);
+        }
+        237 => {
+            let s1: u128 = w & 0xf;
+            write(b, PRPAGE, s1);
+        }
+        307 => {
+            write(b, VTR0, 0x0u128);
+        }
+        308 => {
+            write(b, VTR1, 0x0u128);
+        }
+        309 => {
+            write(b, VTR0, 0x0u128);
+            write(b, VTR1, 0x0u128);
+        }
+        314 => {
+            write(b, P0, 0x0u128);
+            write(b, PE0, 0x0u128);
+        }
+        315 => {
+            write(b, P1, 0x0u128);
+            write(b, PE1, 0x0u128);
+        }
+        316 => {
+            write(b, P0, 0x0u128);
+            write(b, PE0, 0x0u128);
+            write(b, P1, 0x0u128);
+            write(b, PE1, 0x0u128);
+        }
         _ => return false,
     }
     true

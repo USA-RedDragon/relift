@@ -76,7 +76,16 @@ impl Frontend for Check {
 fn main() {
     let dir = PathBuf::from(std::env::args_os().nth(1).unwrap());
     let blocks: Vec<_> = (0..=u16::MAX)
-        .filter(|&word| matches!(decode(word), Some((0 | 120..=127 | 166 | 167, _, _))))
+        .filter(|&word| {
+            matches!(
+                decode(word),
+                Some((
+                    0 | 120..=127 | 166 | 167 | 207..=210 | 212 | 237 | 307..=309 | 314..=316,
+                    _,
+                    _,
+                ))
+            )
+        })
         .map(|word| {
             let block = Check
                 .lift(&word.to_le_bytes(), u64::from(word) * 2)

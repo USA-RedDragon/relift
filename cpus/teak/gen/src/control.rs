@@ -62,7 +62,8 @@ pub fn generate() -> String {
             panic!("constructor")
         };
         let id = ctor[1..4].parse::<usize>().unwrap();
-        if !matches!(id, 0 | 120..=127 | 166 | 167) {
+        if !matches!(id, 0 | 120..=127 | 166 | 167 | 207..=210 | 212 | 237 | 307..=309 | 314..=316)
+        {
             continue;
         }
         ids.push(id);
