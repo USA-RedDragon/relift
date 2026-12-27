@@ -156,6 +156,7 @@ static bool target(draw_job *j, const rl_orbis_pm4_draw *d)
     switch (c->format) {
     case RL_ORBIS_RGBA8: break;
     case RL_ORBIS_R32F: fmt = VK_FORMAT_R32_SFLOAT; break;
+    case RL_ORBIS_RA32F:
     case RL_ORBIS_RG32F: fmt = VK_FORMAT_R32G32_SFLOAT; break;
     case RL_ORBIS_RGBA16F: fmt = VK_FORMAT_R16G16B16A16_SFLOAT; break;
     case RL_ORBIS_RGBA16_UNORM: fmt = VK_FORMAT_R16G16B16A16_UNORM; break;
@@ -292,7 +293,10 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
     };
     static const VkBlendOp ops[] = { VK_BLEND_OP_ADD, VK_BLEND_OP_SUBTRACT, VK_BLEND_OP_MIN, VK_BLEND_OP_MAX, VK_BLEND_OP_REVERSE_SUBTRACT };
     const rl_orbis_color *c = d->color;
-    VkPipelineColorBlendAttachmentState state = { .colorWriteMask = c->write_mask, .blendEnable = c->blend,
+    unsigned mask = c->write_mask;
+    if (c->format == RL_ORBIS_RA32F)
+        mask = (mask & 1) | ((mask & 8) >> 2);
+    VkPipelineColorBlendAttachmentState state = { .colorWriteMask = mask, .blendEnable = c->blend,
         .srcColorBlendFactor = factors[c->rgb.source], .dstColorBlendFactor = factors[c->rgb.destination], .colorBlendOp = ops[c->rgb.operation],
         .srcAlphaBlendFactor = factors[c->alpha.source], .dstAlphaBlendFactor = factors[c->alpha.destination], .alphaBlendOp = ops[c->alpha.operation] };
     VkPipelineColorBlendStateCreateInfo cb = { .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
@@ -672,6 +676,12 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     if (ngg && rl_orbis_pm4_reg(p, 0xA2A5))
         rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
     uint32_t req = pair.pixel ? pair.pixel->requirements : 0;
+    bool ar = req == (RL_ORBIS_PS_NO_LIVE_INPUTS | RL_ORBIS_PS_AR_TO_RG);
+    if (ar) {
+        if (pair.pixel->color_format != 3)
+            rl_orbis_pm4_fail(p, k, "32_AR requirements need SPI_SHADER_COL_FORMAT 3");
+        req &= ~RL_ORBIS_PS_AR_TO_RG;
+    }
     uint32_t point = RL_ORBIS_PS_POSITION_XY | RL_ORBIS_PS_TEXTURE;
     uint32_t unknown = req & ~(point | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_3D | RL_ORBIS_PS_NO_LIVE_INPUTS);
     if (unknown)
@@ -695,6 +705,13 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
      * CB_SHADER_MASK includes alpha, but only R is stored without blending. */
     case RL_ORBIS_R32F: match = (format == 1 && mask == 1) || (format == 3 && mask == 9); break;
     case RL_ORBIS_RG32F: match = format == 2 && mask == 3; break;
+    /** @brief Mesa ac_shader_util.c and ac_nir_lower_ps_late.c: COLOR_32_32
+     * SWAP_ALT stores RA, with alpha exported in Y on GFX10. */
+    case RL_ORBIS_RA32F:
+        if (!ar)
+            rl_orbis_pm4_fail(p, k, "32_AR needs proven XY exports");
+        match = format == 3 && mask == 9;
+        break;
     case RL_ORBIS_RGBA16F: match = format == 4 && mask == 15; break;
     case RL_ORBIS_RGBA16_UNORM: match = format == 5 && mask == 15; break;
     case RL_ORBIS_RGBA16_UINT: match = format == 7 && mask == 15; break;

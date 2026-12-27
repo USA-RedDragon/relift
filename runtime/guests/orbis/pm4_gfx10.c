@@ -397,6 +397,7 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     switch (info) {
     case (7 << 8) | (4 << 2): c->format = RL_ORBIS_R32F; break;
     case (7 << 8) | (11 << 2): c->format = RL_ORBIS_RG32F; break;
+    case (1 << 11) | (7 << 8) | (11 << 2): c->format = RL_ORBIS_RA32F; break;
     case (7 << 8) | (12 << 2): c->format = RL_ORBIS_RGBA16F; break;
     case 12 << 2: c->format = RL_ORBIS_RGBA16_UNORM; break;
     case (7 << 16) | (4 << 8) | (12 << 2): c->format = RL_ORBIS_RGBA16_UINT; break;
@@ -421,7 +422,9 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     if ((attr & ~0x4C07DFFFu) != (1u << 24))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3 resource %#x", i, attr);
     c->srgb = type == 6;
-    c->swap_rb = swap == 1;
+    c->swap_rb = c->format == RL_ORBIS_RGBA8 && swap == 1;
+    if (c->format == RL_ORBIS_RA32F && (c->write_mask & ~9u))
+        rl_orbis_pm4_fail(p, k, "unsupported 32_AR CB_TARGET_MASK %#x", c->write_mask);
     uint32_t blend = rl_orbis_pm4_reg(p, 0xA1E0 + i);
     if (blend & 0x8000E000u)
         rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL %#x", i, blend);

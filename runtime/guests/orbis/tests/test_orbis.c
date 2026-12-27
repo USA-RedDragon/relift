@@ -2604,6 +2604,20 @@ TEST(orbis_gfx10_submit_graphics)
             CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
         else
             CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
+        if (n == 2) {
+            target[2] = target[3] = 9;
+            target[6] |= 1 << 11;
+            memcpy(tail + sizeof unused, target, sizeof target);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "32_AR"));
+            stages[1].requirements |= RL_ORBIS_PS_AR_TO_RG;
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+            target[2] = 3;
+            memcpy(tail + sizeof unused, target, sizeof target);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_TARGET_MASK"));
+            target[6] &= ~(1 << 11);
+            memcpy(tail + sizeof unused, target, sizeof target);
+            stages[1].requirements = RL_ORBIS_PS_NO_LIVE_INPUTS;
+        }
         tail[sizeof unused + 12] = mask;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
         tail[4 * 6] = n;
