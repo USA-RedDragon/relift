@@ -984,17 +984,52 @@ static int svc_create_guest_session(rl_ctx *c, ctr_thread *t)
     return RL_OK;
 }
 
-static uint32_t guest_ipc_bytes(const ctr_thread *t)
+#define GUEST_IPC_WORDS 64u
+
+static uint32_t guest_ipc_read(const ctr_thread *from, uint32_t cmd[GUEST_IPC_WORDS])
 {
-    uint32_t hdr = ctr_read32(ctr_cmdbuf(t));
-    return ctr_ipc_translate(hdr) || ctr_ipc_id(hdr) == 0xFFFFu ? 0 : 4u * (1u + ctr_ipc_normal(hdr));
+    const uint32_t addr = ctr_cmdbuf(from), hdr = ctr_read32(addr);
+    const uint32_t first = 1u + ctr_ipc_normal(hdr), end = first + ctr_ipc_translate(hdr);
+    if (end > GUEST_IPC_WORDS || ctr_ipc_id(hdr) == 0xFFFFu || !ctr_read(addr, cmd, end * 4u))
+        return 0;
+    for (uint32_t i = 0; i < end; i++)
+        cmd[i] = rl_guest_order32(cmd[i]);
+    if (cmd[0] != hdr)
+        return 0;
+    for (uint32_t i = first; i < end;) {
+        const uint32_t d = cmd[i++], count = (d >> 26) + 1u;
+        const uint32_t kind = d & 0x03FFFFFFu;
+        if (count > end - i || (kind != 0 && kind != 0x10u && (kind != 0x20u || count != 1)))
+            return 0;
+        i += count;
+    }
+    return end;
 }
 
-static bool guest_ipc_copy(const ctr_thread *from, const ctr_thread *to)
+static bool guest_ipc_copy(ctr_thread *from, const ctr_thread *to)
 {
-    uint8_t bytes[64 * 4];
-    uint32_t n = guest_ipc_bytes(from);
-    return n && ctr_read(ctr_cmdbuf(from), bytes, n) && ctr_write(ctr_cmdbuf(to), bytes, n);
+    uint32_t cmd[GUEST_IPC_WORDS];
+    const uint32_t n = guest_ipc_read(from, cmd), addr = ctr_cmdbuf(to);
+    if (!n || !ctr_mem_ok(addr, n * 4u, true))
+        return false;
+    for (uint32_t i = 1u + ctr_ipc_normal(cmd[0]); i < n;) {
+        const uint32_t d = cmd[i++], count = (d >> 26) + 1u;
+        if (d == 0x20u) {
+            cmd[i++] = ctr_p.pid;
+            continue;
+        }
+        for (uint32_t k = 0; k < count; k++, i++) {
+            uint32_t source = cmd[i], target = 0;
+            ctr_obj *o = source ? ctr_handle_get(from, source) : NULL;
+            if (o && ctr_handle_add(o, &target) == CTR_OK && (d & 0x10u) &&
+                source != CTR_CUR_THREAD && source != CTR_CUR_PROCESS)
+                ctr_handle_close(source);
+            cmd[i] = target;
+        }
+    }
+    for (uint32_t i = 0; i < n; i++)
+        cmd[i] = rl_guest_order32(cmd[i]);
+    return ctr_write(addr, cmd, n * 4u);
 }
 
 static int send_guest_ipc(rl_ctx *c, ctr_thread *t, ctr_guest_session *client)
@@ -1004,7 +1039,8 @@ static int send_guest_ipc(rl_ctx *c, ctr_thread *t, ctr_guest_session *client)
         c->r[0] = CTR_SESSION_CLOSED;
         return RL_OK;
     }
-    if (!guest_ipc_bytes(t))
+    uint32_t cmd[GUEST_IPC_WORDS];
+    if (!guest_ipc_read(t, cmd))
         return stop(c, "svcSendSyncRequest: unsupported guest IPC header or translation descriptors");
     t->wn = 0;
     t->warb = NULL;
@@ -1098,7 +1134,7 @@ static int svc_guest_reply_receive(rl_ctx *c, ctr_thread *t)
         }
         if (server->request && !server->receiver) {
             if (!guest_ipc_copy(server->request, t))
-                return stop(c, "svcReplyAndReceive: inaccessible guest request");
+                return stop(c, "svcReplyAndReceive: unsupported or inaccessible guest request");
             server->receiver = t;
             t->ipc_received++;
             c->r[1] = (uint32_t)index;
