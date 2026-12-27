@@ -73,7 +73,7 @@ vr4300.vector.tlb-refill	TLB refill vectors (32-bit and 64-bit)	VR4300 exception
 vr4300.vector.cache-error	Cache error exception	VR4300 exception
 vr4300.irq.timer	Timer interrupt (Count equals Compare, IP7)	VR4300 exception
 vr4300.irq.mi	RCP interrupt line (IP2) from MI	VR4300 exception
-vr4300.irq.pre-nmi	Pre-NMI line (IP6) and the reset button	VR4300 exception
+vr4300.irq.pre-nmi	Pre-NMI line (IP4) and the reset button	VR4300 exception
 vr4300.tlb.tlbr	TLBR	VR4300 TLB
 vr4300.tlb.tlbwi	TLBWI	VR4300 TLB
 vr4300.tlb.tlbwr	TLBWR	VR4300 TLB

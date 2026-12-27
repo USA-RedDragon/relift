@@ -261,9 +261,9 @@ static void reset_input(void *user, rl_input_snapshot *input)
 static uint64_t reset_vector_test(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
-    if (c->cp0_cause & 0x4000u)
+    if ((c->cp0_cause & 0x5000u) == 0x1000u)
         reset_irqs++;
-    c->cp0_status &= ~0x4000u;
+    c->cp0_status &= ~0x5000u;
     RL_MUSTTAIL return rl_mips_eret_to(c, rl_mips_eret(c))(c, mem);
 }
 
@@ -273,7 +273,7 @@ static uint64_t reset_guest_test(rl_ctx *c, uint8_t *mem)
         reset_boot_at = rl_sched_cycles(run.k);
         return RL_OK;
     }
-    c->cp0_status = 0x34004001u;
+    c->cp0_status = 0x34005001u;
     int rc = rl_n64_cp0_sync(c, mem, K0(0x1004));
     while (!rc && rl_sched_cycles(run.k) < RL_N64_HZ) {
         c->time.budget -= 25000;

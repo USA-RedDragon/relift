@@ -166,7 +166,7 @@ static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
     if (rl_n64_dd_irq(machine(c)))
         ip |= 1u << RL_N64_LINE_CART;
     if (r->reset_pending)
-        ip |= 1u << 6;
+        ip |= 1u << 4;
     uint64_t pc = rl_mips_irq_enter(c, next, ip);
     if (pc != RL_NO_IRQ)
         c->pc = pc;
