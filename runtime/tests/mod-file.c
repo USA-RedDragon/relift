@@ -3,8 +3,10 @@
 #include "save_journal.h"
 #endif
 #ifdef TEST_OVERLAP
+#include <errno.h>
 #include <pthread.h>
-#include <stdatomic.h>
+#include <stdlib.h>
+#include <time.h>
 #endif
 #include <assert.h>
 #include <relift/mods.h>
@@ -190,22 +192,69 @@ static void check_global_host_aliases(void)
 }
 #endif
 #ifdef TEST_OVERLAP
-static pthread_barrier_t staged, written;
-static atomic_bool pause_swap;
-int __real_rename(const char *from, const char *to);
-int __wrap_rename(const char *from, const char *to);
-int __wrap_rename(const char *from, const char *to)
+enum overlap_state { IDLE, ARMED, PAUSED, RESUME, FINISHED };
+static enum overlap_state overlap_state;
+static pthread_mutex_t overlap_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t overlap_changed;
+static int overlap_result;
+
+static void wait_for_overlap(enum overlap_state expected, const char *message)
 {
-    if (!strcmp(from, "profile/journal") && atomic_exchange(&pause_swap, false)) {
-        pthread_barrier_wait(&staged);
-        pthread_barrier_wait(&written);
+    struct timespec deadline;
+    assert(!clock_gettime(CLOCK_MONOTONIC, &deadline));
+    deadline.tv_sec += 5;
+    while (overlap_state != expected && overlap_state != FINISHED) {
+        int rc = pthread_cond_timedwait(&overlap_changed, &overlap_lock, &deadline);
+        if (rc == ETIMEDOUT)
+            break;
+        assert(!rc);
     }
-    return __real_rename(from, to);
+    if (overlap_state != expected) {
+        fprintf(stderr, "mod-file overlap: %s (state %d, journal result %d)\n", message, overlap_state, overlap_result);
+        exit(EXIT_FAILURE);
+    }
 }
+
+static void advance_overlap(enum overlap_state next)
+{
+    overlap_state = next;
+    assert(!pthread_cond_broadcast(&overlap_changed));
+}
+
+int __real_renameat(int source, const char *from, int target, const char *to);
+int __wrap_renameat(int source, const char *from, int target, const char *to);
+int __wrap_renameat(int source, const char *from, int target, const char *to)
+{
+    int result = __real_renameat(source, from, target, to);
+    if (!result && !strcmp(from, "journal") && !strcmp(to, ".journal.old")) {
+        assert(!pthread_mutex_lock(&overlap_lock));
+        if (overlap_state == ARMED) {
+            advance_overlap(PAUSED);
+            wait_for_overlap(RESUME, "sidecar writer did not finish while publication was paused");
+        }
+        assert(!pthread_mutex_unlock(&overlap_lock));
+    }
+    return result;
+}
+
 static void *commit_thread(void *arg)
 {
-    assert(!rl_save_commit(arg));
+    int rc = rl_save_commit(arg);
+    assert(!pthread_mutex_lock(&overlap_lock));
+    overlap_result = rc;
+    advance_overlap(FINISHED);
+    assert(!pthread_mutex_unlock(&overlap_lock));
     return NULL;
+}
+
+static void expect_save_bytes(const char *path, const char *text)
+{
+    char data[16];
+    FILE *file = fopen(path, "rb");
+    assert(file);
+    size_t n = fread(data, 1, sizeof data, file);
+    assert(n == strlen(text) && !memcmp(data, text, n));
+    assert(!fclose(file));
 }
 #endif
 #ifdef RL_TEST_SPARSE
@@ -370,22 +419,41 @@ int main(void)
     rl_save_event_committed(&ev, rl_save_parent_open("profile/journal", "main"));
     assert(rl_mod_file_scope_from_save(0, &ev, &s) == RL_MOD_FILE_OK);
 #ifdef TEST_OVERLAP
-    assert(!pthread_barrier_init(&staged, NULL, 2));
-    assert(!pthread_barrier_init(&written, NULL, 2));
-    atomic_store(&pause_swap, true);
+    f = fopen(game, "wb");
+    assert(f && fputs("save2", f) >= 0 && !fclose(f));
+    pthread_condattr_t clock;
+    assert(!pthread_condattr_init(&clock));
+    assert(!pthread_condattr_setclock(&clock, CLOCK_MONOTONIC));
+    assert(!pthread_cond_init(&overlap_changed, &clock));
+    assert(!pthread_condattr_destroy(&clock));
+    overlap_state = ARMED;
     pthread_t thread;
     assert(!pthread_create(&thread, NULL, commit_thread, mount));
-    pthread_barrier_wait(&staged);
+    assert(!pthread_mutex_lock(&overlap_lock));
+    wait_for_overlap(PAUSED, "journal did not reach the renameat publication gate");
+    assert(!pthread_mutex_unlock(&overlap_lock));
+    expect_save_bytes("profile/.journal.old/main", "save1");
+    expect_save_bytes("profile/.journal.new/main", "save2");
+    assert(access("profile/journal", F_OK) == -1 && errno == ENOENT);
 #endif
     roundtrip(s);
+#ifdef TEST_OVERLAP
+    assert(!pthread_mutex_lock(&overlap_lock));
+    assert(overlap_state == PAUSED);
+    advance_overlap(RESUME);
+    wait_for_overlap(FINISHED, "journal did not finish after the sidecar write");
+    assert(!pthread_mutex_unlock(&overlap_lock));
+    assert(!pthread_join(thread, NULL));
+    assert(!overlap_result);
+    assert(!pthread_cond_destroy(&overlap_changed));
+    expect_save_bytes("profile/journal/main", "save2");
+    assert(access("profile/.journal.old", F_OK) == -1 && errno == ENOENT);
+    assert(rl_mod_file_read(s, "side.bin", buf, sizeof buf, &n) == RL_MOD_FILE_OK && n == 2 &&
+           !memcmp(buf, "ab", 2) && "sidecar must survive overlapping journal publication");
+#endif
     rl_mod_file_scope_close(s);
     verify_sibling("profile/.relift-mods");
-#ifdef TEST_OVERLAP
-    pthread_barrier_wait(&written);
-    assert(!pthread_join(thread, NULL));
-    pthread_barrier_destroy(&written);
-    pthread_barrier_destroy(&staged);
-#else
+#ifndef TEST_OVERLAP
     f = fopen(game, "wb");
     assert(f && fputs("save2", f) >= 0 && !fclose(f));
 #ifdef TEST_RECOVERY
