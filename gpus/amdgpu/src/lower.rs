@@ -199,26 +199,45 @@ pub trait Lower {
     fn lower(&self, program: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError>;
 }
 
-impl Lower for Isa {
-    fn lower(&self, program: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {
-        if program.iter().any(|i| i.isa != *self) {
-            return Err(LowerError::Unsupported(
-                "mixed AMD instruction targets".into(),
-            ));
-        }
-        if *self == Isa::Ps5 {
-            for i in program {
-                if crate::ps5::unverified(i.name()) {
-                    return Err(LowerError::Unsupported(format!(
-                        "{}: not established for PS5",
-                        i.name()
-                    )));
-                }
+/// Prove an unmodified PRIM export and lane-independent position from
+/// VertexIndex. The caller must additionally prove one nonempty wave,
+/// non-indexed triangles at first vertex zero, sole instance zero and no
+/// restart. No other geometry lowering grants this draw contract.
+pub fn lower_ngg_passthrough(program: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {
+    if options.stage != Stage::Geometry {
+        return Err(LowerError::Unsupported(
+            "NGG requires geometry stage".into(),
+        ));
+    }
+    validate_target(Isa::Ps5, program)?;
+    ngg::lower(program, options)
+}
+
+fn validate_target(isa: Isa, program: &[Inst]) -> Result<(), LowerError> {
+    if program.iter().any(|i| i.isa != isa) {
+        return Err(LowerError::Unsupported(
+            "mixed AMD instruction targets".into(),
+        ));
+    }
+    if isa == Isa::Ps5 {
+        for i in program {
+            if crate::ps5::unverified(i.name()) {
+                return Err(LowerError::Unsupported(format!(
+                    "{}: not established for PS5",
+                    i.name()
+                )));
             }
         }
+    }
+    Ok(())
+}
+
+impl Lower for Isa {
+    fn lower(&self, program: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {
         if *self == Isa::Ps5 && options.stage == Stage::Geometry {
-            return ngg::lower(program, options);
+            return lower_ngg_passthrough(program, options);
         }
+        validate_target(*self, program)?;
         if *self == Isa::Ps5
             && options.stage == Stage::Pixel
             && !options.known_answer

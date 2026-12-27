@@ -1,4 +1,4 @@
-//! Direct x64 call arguments and AGC v24 pixel and single-triangle primitive variants.
+//! Direct x64 call arguments and AGC v24 pixel and single-wave primitive variants.
 
 use super::{BoxError, Inst, Isa, Lower, Options, at, reachable, word};
 use relift_gpu_amdgpu::lower::Stage;
@@ -155,9 +155,12 @@ impl Catalog {
             if rsrc2 & ((31 << 1) | (1 << 27)) != 0 || mode & 0x3000 != 0 {
                 return Err("NGG user SGPRs or non-nearest rounding".into());
             }
-            let spv = Isa::Ps5
-                .lower(&program, &Options::graphics(Stage::Geometry, 0, 0))
-                .map_err(|e| e.to_string())?;
+            const VERTEX_PASSTHROUGH: u32 = 1;
+            let spv = relift_gpu_amdgpu::lower::lower_ngg_passthrough(
+                &program,
+                &Options::graphics(Stage::Geometry, 0, 0),
+            )
+            .map_err(|e| e.to_string())?;
             for wave in [32, 64] {
                 let key = Variant {
                     stage: 2,
@@ -167,7 +170,7 @@ impl Catalog {
                     inputs: 0,
                     colour: 0,
                     wave,
-                    requirements: 0,
+                    requirements: VERTEX_PASSTHROUGH,
                 };
                 self.entries.entry(key).or_insert_with(|| (pc, spv.clone()));
             }

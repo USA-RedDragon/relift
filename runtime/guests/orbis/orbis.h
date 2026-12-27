@@ -255,6 +255,9 @@ typedef struct rl_orbis_segment {
 #define RL_ORBIS_PS_3D 8u
 #define RL_ORBIS_PS_COMBINED_SAMPLER 16u
 
+/** @brief Stage 2: unmodified PRIM and lane-local POS0. Draw must prove one nonempty wave. */
+#define RL_ORBIS_GS_VERTEX_PASSTHROUGH 1u
+
 /** @brief Immutable PS5 shader and its exact draw-state key. Source is diagnostic only. */
 typedef struct rl_orbis_graphics {
     const uint32_t *code, *spv;
@@ -262,7 +265,7 @@ typedef struct rl_orbis_graphics {
     /** @brief Stage 1 is pixel. Match RSRC1 bits 0x8ff000 and wave size 32 or 64. */
     uint32_t stage, user_sgprs, rsrc1_mode, ps_input_addr, color_format, wave_size;
     uint64_t source;
-    /** @brief RL_ORBIS_PS_* flags. NO_LIVE_INPUTS means no live VGPR inputs. */
+    /** @brief Stage 1: RL_ORBIS_PS_* flags. Stage 2: RL_ORBIS_GS_* flags, zero for a single triangle. */
     uint32_t requirements;
 } rl_orbis_graphics;
 

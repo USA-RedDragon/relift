@@ -49,7 +49,7 @@ fn packed_half_rounds_toward_zero() {
 }
 
 #[test]
-fn single_triangle_ngg() {
+fn single_wave_ngg_passthrough() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
     let words = prog(&[
         vec![0x9390_ff03, 0x80008],
@@ -77,10 +77,15 @@ fn single_triangle_ngg() {
         inputs: vec![(builtin(1, 42), vec![2]), (builtin(1, 43), vec![0])],
         outputs: vec![(builtin(3, 0), 4)],
     };
-    assert_eq!(
-        execute_module(&spv, &o, &inv, [0; 3], 0).outputs[0],
-        [f(2.0), ONE, f(2.0), ONE]
-    );
+    let mut inv = inv;
+    for vertex in 0..63 {
+        inv.inputs[0].1[0] = vertex;
+        let x = f(vertex as f32);
+        assert_eq!(
+            execute_module(&spv, &o, &inv, [0; 3], 0).outputs[0],
+            [x, ONE, x, ONE]
+        );
+    }
     for (at, bit) in [
         (1, 1),
         (5, 1),

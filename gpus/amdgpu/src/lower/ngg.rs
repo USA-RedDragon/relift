@@ -1,9 +1,12 @@
 //! Specialize an NGG passthrough wave to a Vulkan vertex entry point.
-//! The draw contract is one non-indexed triangle at vertex and instance
-//! zero. Merged wave info therefore has three ES and one GS lane. Both
-//! counts are nonzero so the RDNA S_LSHR_B64 shift of 64-count builds
-//! precisely their low lane masks, for either wave size. M0 must request
-//! the same counts (Mesa ac_nir_prerast_utils.c, GS_ALLOC_REQ).
+//! The draw must prove a nonempty non-indexed triangle list in one wave,
+//! first vertex and sole instance zero. Both counts are nonzero and at
+//! most the wave width, so shifting all ones right by 64-count builds
+//! exactly the low lane masks for ES and GS. M0 requests the same counts
+//! (Mesa ac_nir_prerast_utils.c, GS_ALLOC_REQ). PRIM consumes untouched v0
+//! before vertex work. POS1 reads the untouched instance v8. Only v5 is
+//! defined for POS0 data flow: every accepted vector operation depends
+//! solely on VertexIndex, prior lane-local values and inline constants.
 
 use super::tx::{Res, unsupported};
 use super::{LowerError, Options, Stage, tx};

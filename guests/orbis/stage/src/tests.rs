@@ -146,6 +146,13 @@ fn a_graphics_call_binds_its_header_and_program() {
     assert!(emit(context).contains(".graphics_count = 0"));
     let variants = emit(primitive.clone());
     assert_eq!(variants.matches(".stage = 2,").count(), 2);
+    assert_eq!(variants.matches(".requirements = 1 ").count(), 2);
+    for (word, mask) in [(11, 1u32), (14, 1 << 9), (25, 1 << 16), (27, 2)] {
+        let mut bad = primitive.clone();
+        let at = 512 + word * 4;
+        bad[at..at + 4].copy_from_slice(&(shader[word] ^ mask).to_le_bytes());
+        assert!(emit(bad).contains(".graphics_count = 0"), "word {word}");
+    }
     for wave in [32, 64] {
         assert!(variants.contains(&format!(".wave_size = {wave}")));
     }
