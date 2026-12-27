@@ -267,3 +267,37 @@ uint64_t h_sceAgcCbReleaseMem(rl_orbis_call *k)
     uint32_t packet[8] = { 0xc0064900u, 0x500u | event };
     return append_dcb(k->a[0], packet, sizeof packet, name);
 }
+
+static uint64_t append_event(rl_orbis_call *k, uint32_t event, const char *name)
+{
+    uint32_t packet[2] = { 0xc0004600u, event };
+    return append_dcb(k->a[0], packet, sizeof packet, name);
+}
+
+/** @brief Emits the measured legacy-pipeline event, not other DCB event forms.
+ * obSCEne de5efc40 report-20261013-172400.log:23417-23420.
+ */
+uint64_t h_sceAgcDcbEventWrite(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDcbEventWrite";
+    if ((uint32_t)k->a[1] != 0x3e || (uint32_t)k->a[2])
+        rl_orbis_stop("orbis-agc", "%s: unmeasured event or event control", name);
+    return append_event(k, 0x3e, name);
+}
+
+/** @brief Emits only the zero event recorded in the ACB probe.
+ * obSCEne de5efc40 report-20261013-172400.log:24292-24303.
+ */
+uint64_t h_sceAgcAcbEventWrite(rl_orbis_call *k)
+{
+    const char *name = "sceAgcAcbEventWrite";
+    if ((uint32_t)k->a[1] > 1 || (uint32_t)k->a[2])
+        rl_orbis_stop("orbis-agc", "%s: unmeasured event or event control", name);
+    return append_event(k, 0, name);
+}
+
+uint64_t h_sceAgcAcbEventWriteGetSize(rl_orbis_call *k)
+{
+    (void)k;
+    return 2 * sizeof(uint32_t);
+}

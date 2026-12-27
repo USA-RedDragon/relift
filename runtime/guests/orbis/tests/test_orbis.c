@@ -58,6 +58,7 @@ static const char *const g_imports[] = {
     "sceAgcSetCxRegIndirectPatchSetAddress", "sceAgcSetUcRegIndirectPatchSetAddress",
     "sceAgcSetCxRegIndirectPatchAddRegisters", "sceAgcSetUcRegIndirectPatchAddRegisters",
     "sceAgcAcbAcquireMem", "sceAgcAcbAcquireMemGetSize", "sceAgcDcbAcquireMem", "sceAgcDcbAcquireMemGetSize",
+    "sceAgcAcbEventWrite", "sceAgcAcbEventWriteGetSize", "sceAgcDcbEventWrite",
     "sceAgcCbReleaseMem", "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
     "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
@@ -2967,6 +2968,31 @@ TEST(orbis_ps5_agc_release_builder_feeds_the_packet_processor)
     bool ok = rl_orbis_pm4_run(p, first, 8) && p->packets == 1;
     rl_orbis_pm4_free(p);
     CHECK(ok);
+}
+
+TEST(orbis_ps5_agc_event_builders_emit_measured_packets_with_named_stops)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t first = INSTANCE_WORDS + 4, end = first + 8;
+    const uint64_t record[] = { INSTANCE_WORDS, end + 4, first, end };
+    const struct { const char *api; uint32_t arg, body; } cases[] = {
+        { "sceAgcDcbEventWrite", 0x3e, 0x3e },
+        { "sceAgcAcbEventWrite", 0, 0 },
+    };
+    CHECK_EQ(H0("sceAgcAcbEventWriteGetSize"), 8);
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
+        CHECK_EQ(H2(cases[i].api, INSTANCE_DCB, cases[i].arg), first);
+        CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), end);
+        CHECK_EQ(rl_ld32(rl_orbis_mem(), first), 0xc0004600u);
+        CHECK_EQ(rl_ld32(rl_orbis_mem(), first + 4), cases[i].body);
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+        CHECK(p != NULL);
+        bool ok = !rl_orbis_pm4_run(p, first, 2) && strstr(p->error, "EVENT_WRITE") != NULL;
+        rl_orbis_pm4_free(p);
+        CHECK(ok);
+    }
 }
 
 TEST(orbis_sce_pthread_attrs_and_synchronization_share_guest_state)

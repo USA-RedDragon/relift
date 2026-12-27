@@ -4447,10 +4447,13 @@ scanf	freebsd
 scanf_l	freebsd
 sceAgcAcbAcquireMem	relift
 sceAgcAcbAcquireMemGetSize	relift
+sceAgcAcbEventWrite	relift
+sceAgcAcbEventWriteGetSize	relift
 sceAgcCbReleaseMem	relift
 sceAgcCbSetShRegisterRangeDirect	relift
 sceAgcDcbAcquireMem	relift
 sceAgcDcbAcquireMemGetSize	relift
+sceAgcDcbEventWrite	relift
 sceAgcDcbSetCxRegisterDirect	relift
 sceAgcDcbSetCxRegistersIndirect	relift
 sceAgcDcbSetIndexBuffer	relift

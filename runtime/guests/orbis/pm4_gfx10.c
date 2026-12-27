@@ -163,6 +163,11 @@ static bool load_indirect_register_pairs(rl_orbis_pm4 *p, const rl_orbis_pm4_pac
     return true;
 }
 
+static bool unsupported_event_write(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    return rl_orbis_pm4_fail(p, k, "EVENT_WRITE execution is not implemented");
+}
+
 static bool direct_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
     bool offset = k->opcode == RL_PM4_DRAW_INDEX_OFFSET_2;
@@ -549,6 +554,7 @@ const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
         [RL_PM4_WRITE_DATA] = write_data,
         [RL_PM4_INDIRECT_BUFFER] = rl_orbis_pm4_indirect_buffer,
         [0x42] = pfp_sync_me,
+        [0x46] = unsupported_event_write,
         [RELEASE_MEM] = release_mem,
         [ACQUIRE_MEM] = acquire_mem,
         [0x63] = load_indirect_register_pairs,
