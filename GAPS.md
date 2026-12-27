@@ -743,7 +743,7 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 
 #### PICA200 texture, geometry and display edges (large; needs console captures for ordering)
 
-- Missing: 3DSX and NCCH/CXI are read and can feed ARM11 discovery and a running guest. Vulkan rendering already covers ordinary draws, cube sampling and tested point-mode geometry. Projected and shadow textures, gas operations and custom border colors still stop; geometry register and EMIT ordering and display timing are incomplete or unverified.
+- Missing: 3DSX and NCCH/CXI are read and can feed ARM11 discovery and a running guest. Vulkan rendering already covers ordinary draws, cube sampling and tested point-mode geometry. Projected and shadow textures and gas operations still stop; geometry register and EMIT ordering and display timing are incomplete or unverified.
 - Why: A passing draw does not establish register ordering, packed-target precision or display interrupt behavior outside that case.
 - Where: `runtime/guests/3ds/pica.c`, `runtime/guests/3ds/lcd.c`, `gpus/pica/`, `relift/tests/e2e_3ds_geometry.rs`.
 - Read first: [3DS coverage notes](docs/coverage/3ds/notes.tsv).
