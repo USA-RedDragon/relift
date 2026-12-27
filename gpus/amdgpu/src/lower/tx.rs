@@ -581,6 +581,15 @@ impl Tx {
             let reg = self.cu(n);
             return self.indexed_ptr(reg, lane);
         }
+        self.array_ptr(n, lane)
+    }
+
+    /// One private staging array outside the VGPR file for simultaneous wave writes.
+    pub(super) fn staged_lane(&mut self, lane: u32) -> u32 {
+        self.array_ptr(256, lane)
+    }
+
+    fn array_ptr(&mut self, n: u32, lane: u32) -> u32 {
         let var = if let Some(&v) = self.vregs.get(&n) {
             v
         } else {
@@ -834,6 +843,7 @@ impl Tx {
         let enc = i.encoding().name;
         match enc {
             "ENC_DS" => self.ds(i),
+            "VOP2_VOP_DPP16" => self.dpp16(i),
             "ENC_SOPP" if i.name() == "S_BARRIER" && self.waves.is_some() => {
                 let wg = self.cu(2);
                 let sem = self.cu(0x148);

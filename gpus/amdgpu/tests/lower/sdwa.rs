@@ -10,6 +10,84 @@ fn sdwa(words: [u32; 2], wave: &Wave) -> Wave {
 }
 
 #[test]
+fn dpp16_scan_and_masks() {
+    let mut w = Wave::new();
+    w.v[10] = std::array::from_fn(|i| i as u32 + 1);
+    w.s[EXEC_LO as usize] = !0x400004;
+    let mut expected = w.v[10];
+    let mut steps = vec![];
+    for delta in [1, 2, 4, 8] {
+        let prev = expected;
+        for l in 0usize..32 {
+            if l % 16 >= delta
+                && w.s[EXEC_LO as usize] >> l & 1 != 0
+                && w.s[EXEC_LO as usize] >> (l - delta) & 1 != 0
+            {
+                expected[l] += prev[l - delta];
+            }
+        }
+        steps.push(vec![0x4a1414fa, 0xff01100a | (delta as u32) << 8]);
+    }
+    let p = Isa::Ps5.decode_all(&prog(&steps)).unwrap();
+    let spv = Isa::Ps5.lower(&p, &options()).unwrap();
+    spirv_val(&spv);
+    let r = run_module(&Module::parse(&spv), &w);
+    assert_eq!(r.v[10], expected);
+    w.splat(7, 100);
+    for (op, ctrl, mask) in [
+        (37, 0x111, 0x3d),
+        (37, 0xe4, 0xaf),
+        (19, 0x1b, 0xff),
+        (37, 0x11f, 0xff),
+    ] {
+        let r = sdwa([(op << 25) | 0x140efa, (mask << 24) | (ctrl << 8) | 10], &w);
+        for l in 0usize..32 {
+            let src = match ctrl {
+                0xe4 => l,
+                0x1b => l ^ 3,
+                _ => l.wrapping_sub(ctrl as usize & 15),
+            };
+            let value = if src >= 32 || w.s[EXEC_LO as usize] >> src & 1 == 0 {
+                0
+            } else {
+                w.v[10][src]
+            };
+            let want = if src / 16 != l / 16
+                || w.s[EXEC_LO as usize] >> l & 1 == 0
+                || mask >> (4 + l / 16) & 1 == 0
+                || mask >> (l / 4 % 4) & 1 == 0
+            {
+                w.v[10][l]
+            } else if op == 19 {
+                value.min(100)
+            } else {
+                100 + value
+            };
+            assert_eq!(r.v[10][l], want, "lane {l} ctrl {ctrl}");
+        }
+    }
+    for (op, want) in [(3, 5f32), (15, 2.), (16, 3.)] {
+        w.splat(7, 2f32.to_bits());
+        w.splat(10, 3f32.to_bits());
+        let r = sdwa([(op << 25) | 0x140efa, 0xff01110a], &w);
+        assert_eq!(r.v[10][1], want.to_bits());
+        assert_eq!(r.v[10][0], 3f32.to_bits());
+    }
+    for bad in [0x10100, 0x20000, 0x40000, 0x80000, 0x100000] {
+        let p = Isa::Ps5
+            .decode_all(&prog(&[vec![0x4a140efa, 0xff00000a | bad]]))
+            .unwrap();
+        assert!(
+            Isa::Ps5
+                .lower(&p, &options())
+                .unwrap_err()
+                .to_string()
+                .contains("DPP16")
+        );
+    }
+}
+
+#[test]
 fn add_nc_clamps_unsigned_overflow() {
     let mut w = Wave::new();
     w.splat(2, u32::MAX - 2);

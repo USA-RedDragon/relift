@@ -690,6 +690,70 @@ impl Tx {
         Ok(())
     }
 
+    /// RDNA §13.3.9, tables 87–88. FI=0 reads zero for an inactive
+    /// source; BC=0 instead suppresses a write across a row boundary.
+    pub(super) fn dpp16(&mut self, i: &Inst) -> Res<()> {
+        if (!self.kat && self.waves.is_none())
+            || !matches!(
+                i.name(),
+                "V_ADD_NC_U32" | "V_ADD_F32" | "V_MIN_U32" | "V_MIN_F32" | "V_MAX_F32"
+            )
+        {
+            return unsupported(i, "DPP16 wave operation");
+        }
+        let ctrl = self.vfield(i, "DPP_CTRL")?;
+        if !matches!(ctrl,0..=255|0x111..=0x11f) {
+            return unsupported(i, "DPP16 control");
+        }
+        if i.raw[1] & 0xfe0000 != 0 {
+            return unsupported(i, "DPP16 FI, BOUND_CTRL, modifiers or reserved bit");
+        }
+        let rows = self.vfield(i, "ROW_MASK")?;
+        let banks = self.vfield(i, "BANK_MASK")?;
+        let shift = if ctrl > 255 { ctrl & 15 } else { 0 };
+        let mut writes = 0;
+        for l in 0..32 {
+            if l % 16 >= shift && rows >> (l / 16) & 1 != 0 && banks >> (l / 4 % 4) & 1 != 0 {
+                writes |= 1 << l;
+            }
+        }
+        let exec = self.sreg(EXEC_LO);
+        let enabled = self.opk(op::BITWISE_AND, exec, writes);
+        let a = self.vfield(i, "VSRC0")?;
+        let b = self.vfield(i, "VSRC1")?;
+        let d = self.vfield(i, "VDST")?;
+        let zero = self.cu(0);
+        self.lanes(enabled, |t, l| {
+            let src = if shift != 0 {
+                t.opk(op::I_SUB, l, shift)
+            } else {
+                let lo = t.opk(op::BITWISE_AND, l, 3);
+                let bits = t.opk(op::SHIFT_LEFT_LOGICAL, lo, 1);
+                let c = t.cu(ctrl);
+                let sel = t.op(op::SHIFT_RIGHT_LOGICAL, c, bits);
+                let sel = t.opk(op::BITWISE_AND, sel, 3);
+                let group = t.opk(op::BITWISE_AND, l, !3);
+                t.op(op::BITWISE_OR, group, sel)
+            };
+            let active = t.op(op::SHIFT_RIGHT_LOGICAL, exec, src);
+            let active = t.opk(op::BITWISE_AND, active, 1);
+            let active = t.nz(active);
+            let x = t.vreg(a, src);
+            let x = t.sel(active, x, zero);
+            let y = t.vreg(b, l);
+            let value = t.vvalue(i, &[x, y], l, zero, zero)?;
+            let p = t.staged_lane(l);
+            t.st(p, value);
+            Ok(())
+        })?;
+        self.lanes(enabled, |t, l| {
+            let p = t.staged_lane(l);
+            let r = t.ld(p);
+            t.set_vreg(d, l, r);
+            Ok(())
+        })
+    }
+
     pub(super) fn valu(&mut self, i: &Inst) -> Res<()> {
         let name = i.name();
         let enc = i.encoding().name;
