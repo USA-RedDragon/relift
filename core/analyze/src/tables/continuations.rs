@@ -198,6 +198,18 @@ pub fn continuations(
     layout: &mut Layout,
     ranges: &[Range<u64>],
 ) -> ContinuationStats {
+    continuations_for(fe, module, layout, ranges, &BTreeSet::new())
+}
+
+/// Also expose a known table's targets to the dispatcher when another root
+/// reaches the same jump without a table. No root inherits another's edges.
+pub fn continuations_for(
+    fe: &dyn Frontend,
+    module: &Module,
+    layout: &mut Layout,
+    ranges: &[Range<u64>],
+    unresolved: &BTreeSet<u64>,
+) -> ContinuationStats {
     let mut stats = ContinuationStats::default();
     let pads = module_pads(module);
     let entries = layout.functions.keys().copied().collect::<BTreeSet<_>>();
@@ -214,7 +226,9 @@ pub fn continuations(
         let mut sites = owner
             .pcs()
             .filter(|pc| {
-                if !range.contains(pc) || owner.tables.contains_key(pc) {
+                if !range.contains(pc)
+                    || (owner.tables.contains_key(pc) && !unresolved.contains(pc))
+                {
                     return false;
                 }
                 let Insn::Lifted(b) = l.get(*pc) else {

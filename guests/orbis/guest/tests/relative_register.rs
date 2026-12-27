@@ -184,3 +184,24 @@ fn a_landing_pad_after_the_base_has_no_register_facts() {
     );
     assert!(stats.owners.is_empty());
 }
+#[test]
+fn shared_jump_adds_dispatch_entries_without_inheriting_the_first_base() {
+    let mut code = vec![0xeb, 3, 0xc3, 0xc3, 0xc3, 0x48, 0x8d, 0x15];
+    code.extend(14i32.to_le_bytes());
+    code.extend([0x83, 0xfe, 2, 0x77, 0xf1, 0x89, 0xf6, 0x48, 0x8d, 0x0d]);
+    code.extend((0x4000i32 - 26).to_le_bytes());
+    code.extend([0x48, 0x63, 0x04, 0xb1, 0x48, 0x01, 0xc8, 0xff, 0xe0, 0xc3]);
+    let p = from_code(code, &[2, 3, 4, 35], 36, true);
+    let e = p.entry();
+    let d = discover(&p);
+    let site = e + 33;
+    assert_eq!(d.layout.functions[&e].tables[&site].len(), 3);
+    let other = &d.layout.functions[&(e + 26)];
+    assert!(other.pcs().any(|pc| pc == site));
+    assert!(!other.tables.contains_key(&site));
+    assert!(d.unresolved.contains(&site));
+    assert!(!d.layout.functions.contains_key(&(e + 35)));
+    for t in [2, 3, 4] {
+        assert!(d.layout.functions.contains_key(&(e + t)));
+    }
+}

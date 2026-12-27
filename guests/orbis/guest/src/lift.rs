@@ -313,8 +313,13 @@ impl Discovered {
                 Some(r.clone())
             })
             .collect();
-        let mut stats =
-            relift_analyze::continuations(&fe, &self.module, &mut self.layout, &selected);
+        let mut stats = relift_analyze::continuations_for(
+            &fe,
+            &self.module,
+            &mut self.layout,
+            &selected,
+            &unresolved,
+        );
         let mut relocations = BTreeSet::new();
         if let Some(d) = &p.elf.dynamic {
             relocations.extend(

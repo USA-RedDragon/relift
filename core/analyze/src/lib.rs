@@ -44,7 +44,9 @@ use relift_guest::{Frontend, LiftFailure, Module, RootKind};
 use relift_ir::{Block, Flow, Next, Reg};
 
 pub use runs::Runs;
-pub use tables::continuations::{ContinuationStats, continuations, register_continuations};
+pub use tables::continuations::{
+    ContinuationStats, continuations, continuations_for, register_continuations,
+};
 
 /// Why analysis treats an address as a function entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
