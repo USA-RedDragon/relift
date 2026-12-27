@@ -17,6 +17,19 @@ use relift_gpu_nv::spirv::op;
 const M0: u32 = 124;
 const VCC_HI: u32 = 107;
 
+pub(super) fn live_load(i: &Inst) -> bool {
+    if i.field("OFFSET").is_none_or(|v| v >= 1 << 20) {
+        return false;
+    }
+    let source = i.field("SOFFSET");
+    if i.name().starts_with("S_LOAD_DWORD") {
+        return source == Some(NULL);
+    }
+    i.name().starts_with("S_BUFFER_LOAD_DWORD")
+        && i.field("SBASE").is_some_and(|s| s % 2 == 0)
+        && matches!(source, Some(NULL | 106 | VCC_HI))
+}
+
 impl Tx {
     fn sfield(&self, i: &Inst, name: &str) -> Res<u32> {
         match i.field(name) {

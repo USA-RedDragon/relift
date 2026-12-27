@@ -346,3 +346,21 @@ fn ps5_live_scalar_buffer_bounds_and_missing_backing() {
         assert!(lower_ps5_live_v1(&p, &Options::compute_wave(8, [1, 1, 1], 0, 0)).is_err());
     }
 }
+#[test]
+fn ps5_live_scalar_buffer_vcc_offsets() {
+    let mut abi = [0; 42];
+    abi[2] = 16;
+    let mem = [9, 15, 43, 77];
+    for (source, want) in [(106, 43), (107, 77)] {
+        let mut code = vec![0xbeea0384, 0xbeeb0388];
+        code.extend(scalar_copy(8, source, 4));
+        let (a, m) = run_live(&code, &abi, &mem);
+        assert_eq!((a[33], m[0]), (0, want));
+        code[0] = 0xbeea03ff;
+        code[1] = u32::MAX;
+        code.insert(2, 0xbeeb036a);
+        let (a, _) = run_live(&code, &abi, &mem);
+        assert_eq!(a[33], fault::RESOURCE);
+        assert_eq!(&a[38..], &[0; 4]);
+    }
+}
