@@ -1379,6 +1379,28 @@ static uint64_t agc_dcb_instances_fn(rl_ctx *c, uint8_t *mem)
         rl_ld32(mem, INSTANCE_WORDS + 36) || rl_ld64(mem, INSTANCE_DCB + 16) != INSTANCE_WORDS + 40 ||
         rl_ld32(mem, INSTANCE_WORDS + 40) != 0xace00ffau)
         return rl_guest_fatal(c, "test", "wrong DCB parser stall packet or cursor");
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    if (!p)
+        return rl_guest_fatal(c, "test", "could not allocate packet processor");
+    bool ok = rl_orbis_pm4_run(p, INSTANCE_WORDS + 4, 2) && rl_orbis_pm4_reg(p, 0xc24d) == 1;
+    rl_orbis_pm4_free(p);
+    if (!ok)
+        return rl_guest_fatal(c, "test", "packet processor did not apply NUM_INSTANCES");
+    const struct { unsigned offset, words; const char *name; } unsupported[] = {
+        { 12, 3, "INDEX_BASE" }, { 24, 2, "INDEX_BUFFER_SIZE" }, { 32, 2, "PFP_SYNC_ME" },
+    };
+    for (unsigned i = 0; i < sizeof unsupported / sizeof unsupported[0]; i++) {
+        p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+        if (!p)
+            return rl_guest_fatal(c, "test", "could not allocate packet processor");
+        ok = !rl_orbis_pm4_run(p, INSTANCE_WORDS + unsupported[i].offset, unsupported[i].words) &&
+             strstr(p->error, unsupported[i].name) != NULL;
+        if (!ok)
+            fprintf(stderr, "expected %s stop; got %s\n", unsupported[i].name, p->error);
+        rl_orbis_pm4_free(p);
+        if (!ok)
+            return rl_guest_fatal(c, "test", "builder packet did not stop by name");
+    }
     c->r[RL_X64_RDI] = 46;
     CALL_SLOT(SLOT_EXIT, CODE + 0xd60, CODE + 0xd50);
     return rl_guest_fatal(c, "test", "_exit returned");
@@ -2616,6 +2638,69 @@ static uint64_t scratch(void)
     uint64_t a = rl_orbis_kernel_alloc(RL_ORBIS_PAGE);
     return a;
 }
+
+#ifndef _WIN32
+typedef struct agc_builder_refusal {
+    const char *api, *reason;
+    uint32_t offset, count, room;
+    bool readable;
+} agc_builder_refusal;
+
+static uint64_t g_agc_before[4];
+static const uint32_t g_agc_words_before[] = { 0xbad0, 0xbad1, 0xbad2, 0xbad3, 0xbad4, 0xbad5 };
+
+static void agc_builder_refusal_snapshot(const char *kind, const char *text)
+{
+    (void)kind;
+    (void)text;
+    uint64_t record[4];
+    uint32_t words[sizeof g_agc_words_before / sizeof g_agc_words_before[0]];
+    if (rl_orbis_read(INSTANCE_DCB, record, sizeof record) && rl_orbis_read(INSTANCE_WORDS, words, sizeof words) &&
+        !memcmp(record, g_agc_before, sizeof record) && !memcmp(words, g_agc_words_before, sizeof words))
+        fprintf(stderr, "AGC builder record and packet buffer unchanged\n");
+}
+
+static int agc_builder_refusal_child(void *value)
+{
+    const agc_builder_refusal *t = value;
+    g_c = boot(NULL);
+    if (!g_c)
+        return 81;
+    g_agc_before[0] = g_agc_before[2] = INSTANCE_WORDS;
+    g_agc_before[1] = g_agc_before[3] = INSTANCE_WORDS + t->room;
+    if (!rl_orbis_write(INSTANCE_DCB, g_agc_before, sizeof g_agc_before) ||
+        !rl_orbis_write(INSTANCE_WORDS, g_agc_words_before, sizeof g_agc_words_before))
+        return 82;
+    rl_orbis_set_stop_hook(agc_builder_refusal_snapshot);
+    (void)hle(t->api, INSTANCE_DCB, t->offset, t->readable ? SH_RANGE_VALUES : 1, t->count, 0, 0);
+    return 83;
+}
+
+TEST(orbis_ps5_agc_register_builder_refusal_preserves_cursor_and_buffer)
+{
+    agc_builder_refusal cases[] = {
+        { "sceAgcDcbSetCxRegisterDirect", "unsupported register offset", 0x2000, 0, 24, true },
+        { "sceAgcDcbSetUcRegisterDirect", "unsupported register offset", 0x4000, 0, 24, true },
+        { "sceAgcCbSetShRegisterRangeDirect", "unsupported register range", 0x400, 1, 24, true },
+        { "sceAgcCbSetShRegisterRangeDirect", "unsupported register range", 8, 0, 24, true },
+        { "sceAgcCbSetShRegisterRangeDirect", "unsupported register range", 0x3ff, 2, 24, true },
+        { "sceAgcCbSetShRegisterRangeDirect", "unreadable register values", 8, 2, 24, false },
+        { "sceAgcDcbSetCxRegisterDirect", "overflow callback required", 0x200, 0, 8, true },
+        { "sceAgcDcbSetUcRegisterDirect", "overflow callback required", 0x242, 0, 8, true },
+        { "sceAgcCbSetShRegisterRangeDirect", "overflow callback required", 8, 2, 12, true },
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        char out[4096];
+        int rc = in_child(agc_builder_refusal_child, &cases[i], out, sizeof out);
+        if (rc != 70 || !strstr(out, cases[i].api) || !strstr(out, cases[i].reason) ||
+            !strstr(out, "AGC builder record and packet buffer unchanged"))
+            fprintf(stderr, "refusal %u: %s\n", i, out);
+        CHECK_EQ(rc, 70);
+        CHECK(strstr(out, "orbis-agc:") != NULL && strstr(out, cases[i].api) != NULL && strstr(out, cases[i].reason) != NULL);
+        CHECK(strstr(out, "AGC builder record and packet buffer unchanged") != NULL);
+    }
+}
+#endif
 
 TEST(orbis_sce_pthread_attrs_and_synchronization_share_guest_state)
 {

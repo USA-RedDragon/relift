@@ -90,6 +90,12 @@ static bool num_instances(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     return rl_orbis_pm4_set(p, RL_PM4_UCONFIG, 0xC24D, k->body, 1);
 }
 
+static bool unsupported_builder_packet(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    const char *name = k->opcode == 0x13 ? "INDEX_BUFFER_SIZE" : k->opcode == 0x26 ? "INDEX_BASE" : "PFP_SYNC_ME";
+    return rl_orbis_pm4_fail(p, k, "%s execution is not implemented", name);
+}
+
 static bool direct_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
     bool indexed = k->opcode == RL_PM4_DRAW_INDEX_2;
@@ -440,13 +446,16 @@ const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
     .handlers = {
         [RL_PM4_NOP] = rl_orbis_pm4_nop,
         [RL_PM4_SET_BASE] = rl_orbis_pm4_set_base,
+        [0x13] = unsupported_builder_packet,
         [RL_PM4_DISPATCH_DIRECT] = rl_orbis_pm4_dispatch_direct,
         [RL_PM4_DISPATCH_INDIRECT] = rl_orbis_pm4_dispatch_indirect,
+        [0x26] = unsupported_builder_packet,
         [RL_PM4_DRAW_INDEX_2] = direct_draw,
         [RL_PM4_DRAW_INDEX_AUTO] = direct_draw,
         [0x2F] = num_instances,
         [RL_PM4_WRITE_DATA] = write_data,
         [RL_PM4_INDIRECT_BUFFER] = rl_orbis_pm4_indirect_buffer,
+        [0x42] = unsupported_builder_packet,
         [RELEASE_MEM] = release_mem,
         [ACQUIRE_MEM] = acquire_mem,
         [RL_PM4_SET_CONTEXT_REG] = rl_orbis_pm4_set_context_reg,
