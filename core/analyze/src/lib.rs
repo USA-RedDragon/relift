@@ -496,6 +496,16 @@ pub(crate) fn live_from(
 /// [`successors`], over the jump tables found in it and from the landing
 /// pads that serve its calls.
 fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Extent {
+    extent_with_copies(lifter, entries, entry, true)
+}
+
+fn extent_with_copies(
+    lifter: &mut Lifter<'_>,
+    entries: &BTreeSet<u64>,
+    entry: u64,
+    allow: bool,
+) -> Extent {
+    let mut copies = BTreeSet::new();
     let mut insts: BTreeMap<u64, Insn> = BTreeMap::new();
     let mut tables: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
     let mut tried: BTreeMap<u64, usize> = BTreeMap::new();
@@ -523,7 +533,7 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
             work.extend(new_pads);
             continue;
         }
-        let jumps: Vec<(u64, Arc<Block>)> = insts
+        let mut jumps: Vec<(u64, Arc<Block>)> = insts
             .iter()
             .filter(|(pc, _)| tables.get(pc).is_none_or(Vec::is_empty))
             .filter(|(pc, _)| tried.get(pc) != Some(&insts.len()))
@@ -536,8 +546,15 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
                 _ => None,
             })
             .collect();
-        if jumps.is_empty() {
-            break;
+        let verify = jumps.is_empty();
+        if verify {
+            if copies.is_empty() {
+                break;
+            }
+            jumps.extend(copies.iter().filter_map(|pc| match &insts[pc] {
+                Insn::Lifted(b) => Some((*pc, b.clone())),
+                Insn::Failed(_) => None,
+            }));
         }
         let dead = dead_returns(lifter.fe, &insts);
         let live = live_from(&insts, &tables, &pads, entry, &dead);
@@ -643,7 +660,9 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
                     .cloned()
                     .collect::<Vec<_>>()
             };
+            let used = std::cell::Cell::new(false);
             let facts = tables::Known {
+                copied: allow.then_some(&used),
                 external: &|a| a == entry || pads.contains(&a),
                 stack_regs: &stack_regs,
                 regs: &known,
@@ -700,7 +719,17 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
                 })
             };
             let t = tables::resolve(module, pc, &b, &mut at, &entering, &facts).unwrap_or_default();
+            if verify {
+                if !used.get() || tables.get(&pc) != Some(&t) {
+                    return extent_with_copies(lifter, entries, entry, false);
+                }
+            } else if used.get() {
+                copies.insert(pc);
+            }
             resolved.push((pc, t));
+        }
+        if verify {
+            break;
         }
         for (pc, t) in resolved {
             work.extend(
@@ -712,7 +741,7 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
             tried.insert(pc, insts.len());
             tables.insert(pc, t);
         }
-        if !found {
+        if !found && copies.is_empty() {
             break;
         }
     }

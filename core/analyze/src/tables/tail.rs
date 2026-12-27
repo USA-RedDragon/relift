@@ -48,7 +48,7 @@ fn comparison(k: &Known<'_>, branch: &Block) -> Option<Arc<Block>> {
 
 /// Borrow from zero-extended x minus a constant, with an optional
 /// equality flag allowing the equal case on the same edge.
-fn upper(cmp: &Block, branch: &Block, to: u64, bits: u32) -> Option<(Reg, u128)> {
+fn upper(cmp: &Block, branch: &Block, to: u64, bits: u32) -> Option<(Reg, u32, u128)> {
     for i in &cmp.insts {
         let Op::Set(f, v) = i.op else { continue };
         let Op::Extract(d, n) = cmp.insts[v.index()].op else {
@@ -73,7 +73,7 @@ fn upper(cmp: &Block, branch: &Block, to: u64, bits: u32) -> Option<(Reg, u128)>
             continue;
         }
         if flag_target(branch, f, None) == Some(to) {
-            return Some((r, c.checked_sub(1)?));
+            return Some((r, w, c.checked_sub(1)?));
         }
         for j in &cmp.insts {
             if let Op::Set(g, u) = j.op
@@ -81,7 +81,7 @@ fn upper(cmp: &Block, branch: &Block, to: u64, bits: u32) -> Option<(Reg, u128)>
                 && eq_of(cmp, u) == Some((r, w, c))
                 && flag_target(branch, f, Some(g)) == Some(to)
             {
-                return Some((r, c));
+                return Some((r, w, c));
             }
         }
     }
@@ -240,7 +240,7 @@ pub(super) fn count(
             b = p.clone();
         }
         let cmp = comparison(k, &b)?;
-        let (counter, upper) = upper(&cmp, &b, to, bits)?;
+        let (counter, _, upper) = upper(&cmp, &b, to, bits)?;
         d.add(counter, mask);
         let delta = d.constant(k, cmp.pc)?;
         if delta <= mask / 2 || upper > mask {
@@ -253,4 +253,44 @@ pub(super) fn count(
         bound = bound.max(high + 1);
     }
     u64::try_from(bound).ok().filter(|&n| n <= MAX_ENTRIES)
+}
+/// Prove that every path into the comparison sets the index to precisely
+/// the compared low bits. A cycle preserves this obligation until a write
+/// discharges it; changing either register invalidates the relation.
+pub(super) fn copied(k: &Known<'_>, branch: &Block, to: u64, index: Reg) -> Option<u64> {
+    let cmp = comparison(k, branch)?;
+    let (source, bits, high) = upper(&cmp, branch, to, 1)?;
+    if source == index || !matches!(bits, 8 | 16 | 32) || high >= u128::from(MAX_ENTRIES) {
+        return None;
+    }
+    let mut work = vec![cmp.pc];
+    let mut seen = std::collections::BTreeSet::new();
+    let mut defined = false;
+    while let Some(at) = work.pop() {
+        if !seen.insert(at) {
+            continue;
+        }
+        let preds = (k.preds)(at);
+        if (k.external)(at) || preds.is_empty() {
+            return None;
+        }
+        for (pc, b) in preds {
+            if b.exit.flow != Flow::Jump || super::writes(&b, source) {
+                return None;
+            }
+            let mut defs = b.insts.iter().filter_map(|i| match i.op {
+                Op::Set(r, v) if r == index => Some(v),
+                _ => None,
+            });
+            if let Some(v) = defs.next() {
+                if defs.next().is_some() || low_of(&b, v) != Some((source, bits)) {
+                    return None;
+                }
+                defined = true;
+            } else {
+                work.push(pc);
+            }
+        }
+    }
+    defined.then_some(high as u64 + 1)
 }

@@ -366,6 +366,7 @@ fn slice(body: &[Arc<Block>]) -> Vec<Arc<Block>> {
 
 /// What the constant propagation knows of a function, for [`resolve`].
 pub(crate) struct Known<'a> {
+    pub(crate) copied: Option<&'a std::cell::Cell<bool>>,
     /// An entry with incoming state not represented by the predecessor list.
     pub(crate) external: &'a dyn Fn(u64) -> bool,
     /// The registers that point into the stack at an address: the stack pointer and the frame
@@ -812,10 +813,25 @@ fn resolve_with(
                 .get(&r)
                 .and_then(|&m| u64::try_from(m).ok()?.checked_add(1))
                 .filter(|&n| n <= MAX_ENTRIES);
+            let copied = if checked.is_none()
+                && !was_known
+                && all.copied.is_some()
+                && attempt == 0
+                && !crossed
+                && foreign.is_empty()
+                && !body_pcs.iter().any(|p| (all.external)(*p))
+            {
+                branch
+                    .as_ref()
+                    .and_then(|b| tail::copied(all, b, enter, r))
+                    .filter(|&n| ranged.is_none_or(|m| n < m))
+            } else {
+                None
+            };
             let Some(bound) = (if was_known {
                 checked
             } else {
-                checked.or(ranged).or_else(|| {
+                checked.or(copied).or(ranged).or_else(|| {
                     if skip != 0
                         || crossed
                         || !foreign.is_empty()
@@ -850,6 +866,9 @@ fn resolve_with(
                 .as_ref()
                 .is_none_or(|b| distinct(&targets) > distinct(b))
             {
+                if let Some(used) = all.copied {
+                    used.set(copied.is_some());
+                }
                 best = Some(targets);
             }
         }
