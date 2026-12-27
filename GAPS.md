@@ -27,18 +27,18 @@ Also coordinate before editing [PowerPC estimates](cpus/ppc/SPEC.md), the R5900 
 
 | Area | Entries |
 |---|---|
-| [1. Guests](#1-guests) | Open work on existing guests, including WebAssembly and macOS |
+| [1. Guests](#1-guests) | Platform gaps, including format-only, planned and runnable guests |
 | [2. CPU and GPU translators](#2-cpu-and-gpu-translators) | Instruction lifting, shader translation and graphics APIs |
 | [3. Runtime and hosts](#3-runtime-and-hosts) | Native hosts (including PS4 for GameCube), browser gameplay, presentation and packaging |
 | [4. Player features](#4-player-features) | Anti-aliasing, upscalers, save states, input, settings, menus and the launcher |
 | [5. Tooling, CI and docs](#5-tooling-ci-and-docs) | Test ROMs, CI and package checks, build tools, commands and docs |
-| [6. New guests](#6-new-guests) | NES, Genesis / Mega Drive, Super NES, Nintendo 3DS and Dreamcast |
+| [6. New guests](#6-new-guests) | How to propose platforms not listed above |
 
 ---
 
 ## 1. Guests
 
-### Switch
+### Switch (`switch`)
 
 #### Missing system services (medium each)
 
@@ -66,8 +66,8 @@ Also coordinate before editing [PowerPC estimates](cpus/ppc/SPEC.md), the R5900 
 
 #### Runtime loading of NRO modules (medium)
 
-- Done: `ldr:ro` and `ro:1` register NRR records and map, relocate and unload NROs that the build lifted ahead of time. The build lifts every NRO a romfs NRR lists as its own module and treats the program as closed only when all of them are lifted. An unlisted or unbuilt module stops with its SHA-256 and is never interpreted. Tests: `relift/tests/e2e_ldrro.rs` (register, two loads, a callback through relocations, unload), `runtime/guests/switch/tests/test_loader.c` and `test_srv_ldrro.c`. A retail program with 126 listed NROs lifts all of them with no unlifted instructions.
-- Missing: no retail program has loaded a module at run time yet; the first one tried stops on a missing shared font before its first `LoadModule`. A session holds at most 64 records and 64 mapped modules. `ro:1` shares `ldr:ro`'s table and has no behavior of its own.
+- Done: `ldr:ro` and `ro:1` register NRR records and map, relocate and unload NROs that the build lifted ahead of time. The build lifts every NRO a romfs NRR lists as its own module and treats the program as closed only when all of them are lifted. An unlisted or unbuilt module stops with its SHA-256 and is never interpreted. Tests: `relift/tests/e2e_ldrro.rs` (register, two loads, a callback through relocations, unload), `runtime/guests/switch/tests/test_loader.c` and `test_srv_ldrro.c`. The synthetic test does not establish compatibility with every module set.
+- Missing: coverage outside the synthetic fixture is incomplete. A session holds at most 64 records and 64 mapped modules. `ro:1` shares `ldr:ro`'s table and has no behavior of its own.
 - Why: a program that loads a module the synthetic fixture does not cover (several NRRs, many modules mapped at once, a module that imports another module's symbols) can still fail at run time.
 - Where: `runtime/guests/switch/srv_ldrro.c`, `runtime/guests/switch/loader.c`, `relift/src/switch/closed.rs`, `guests/switch/formats/src/nrr.rs`.
 - Read first: Switchbrew's RO service page and the `nn::ro` calls the program makes; the `ldr:ro` log lines name each module loaded and unloaded with its address.
@@ -205,11 +205,11 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 - Read first: the source and assumption in the comment for the chosen value.
 - Verify: isolate the command in a console test and keep its measured output as a test vector. Until then, leave the value labeled `inferred:`.
 
-### Game Boy and Game Boy Color
+### Game Boy and Game Boy Color (`gb`)
 
-#### Unsupported cartridge mappers (small to medium each)
+#### Cartridge banking and devices (small to medium each)
 
-- Missing: MMM01 (0x0B to 0x0D), MBC6, MBC7, Pocket Camera, TAMA5, HuC3 and HuC1 are marked unsupported. A runtime header entry alone is not enough: the device library also constructs the cartridge.
+- Missing: MMM01 and TAMA5 lack complete support. The device library models MBC6, MBC7, Pocket Camera, HuC3 and HuC1, but discovery does not model their banking. The portable machine has only four MBC30 RAM banks. Camera, tilt, infrared and rumble also need host connections where the mapper uses them.
 - Why: ROMs using these mappers need their banking rules and, for some mappers, new devices such as an accelerometer, clock or camera.
 - Where: `runtime/guests/gb/cart.c`, `runtime/guests/gb/mbc.c`, `guests/gb/formats`, `guests/gb/devices`.
 - Read first: Pan Docs and the device library's cartridge interface.
@@ -232,7 +232,7 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 - Read first: Pan Docs on SGB packets and the `samesuite_sgb` CI cases.
 - Verify: test a palette packet, a visible border and an independent second controller against known answers, not just post-boot register state.
 
-### Game Boy Advance
+### Game Boy Advance (`gba`)
 
 #### Discovery of code copied into EWRAM (medium)
 
@@ -298,15 +298,15 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 - Read first: GBATEK's Green Swap register and the `gba` coverage notes.
 - Verify: draw known colors on adjacent pixels and compare enabled and disabled frames with hardware, including a write during a scanline.
 
-### Nintendo 64
+### Nintendo 64 (`n64`)
 
-#### Alternative controllers and accessories (medium)
+#### Controller and accessory behavior (medium, needs hardware)
 
-- Missing: Transfer Pak, mouse, Randnet keyboard, train controller and VRU. The Bio Sensor has a simulated pulse, not physical input. The browser input transport still exposes only `p1`.
-- Why: software that requests those devices sees a disconnected or unsupported device.
-- Where: `runtime/guests/n64/pif.c`, `runtime/guests/n64/pad.c`, and `runtime/guests/n64/pak.c`.
-- Read first: N64brew's Joybus and PIF pages and libdragon's pad code.
-- Verify: compare device-specific commands and state with hardware, then exercise the packets and configured input in a synthetic guest.
+- Missing: mapper and cartridge RAM support for Transfer Pak, transient train lever states, less common Randnet keys and LED behavior, and a VRU device. Native mouse input and a virtual Bio Sensor exist; browser accessory input and the physical timing are not established.
+- Why: a correct accessory ID does not establish that data and status responses match the console.
+- Where: `runtime/guests/n64/pif.c`, `runtime/guests/n64/pad.c` and `runtime/guests/n64/pak.c`.
+- Read first: the Joybus commands for the chosen accessory and the existing runtime tests.
+- Verify: use synthetic Joybus transactions and compare reset status, reply bytes, packet timing and motion or lever transitions with a physical accessory.
 
 #### Cartridge checksums and high-level boot state (small)
 
@@ -317,21 +317,21 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 - Verify: Add a synthetic checksum fixture with a known header answer and check that a changed payload fails validation. Separately compare the high-level startup state with a console observation.
 - **Good first issue:** a measured checksum variant.
 
-#### RDP exactness and timing (large; coordinate)
+#### RDP timing and exact output (large, needs hardware; coordinate)
 
-- Missing: parallel-rdp consumes commands for the picture. `dp_render` finishes whole commands at submission and raises the interrupt at Sync Full there; it does not model hardware completion times or incremental fetch behind `CURRENT`.
-- Why: code that polls a busy bit or waits for a DP interrupt can run at the wrong time.
-- Where: `runtime/guests/n64/sp.c` and `runtime/guests/n64/rdp/prdp.cpp`.
-- Read first: Sync Full and DP busy behavior and the existing command queue code.
-- Verify: measure busy bits, `CURRENT` and IRQ timing on hardware; compare RDRAM and frame hashes with the ares reference.
+- Missing: independent timings for incremental command fetch, busy bits and interrupt delivery. The command FIFO defers Sync Full until it drains, but the timing model is not a measurement of the RDP.
+- Why: register or IRQ timing can differ even if a frame hash agrees.
+- Where: `runtime/guests/n64/sp.c` and `runtime/guests/n64/rdp/`.
+- Read first: the command FIFO and Sync Full fixtures under `runtime/guests/n64/tests/`.
+- Verify: capture the command list, `CURRENT`, status and interrupt on the same time base. Recheck RDRAM and frames separately.
 
-#### 64DD support (large)
+#### 64DD drive behavior (medium to large, needs hardware)
 
-- Missing: the peripheral address range goes to the cartridge path; there is no disk controller or disk format reader. Naming the 8303 boot variant is not disk support.
-- Why: a disk program has no drive from which to boot or read.
-- Where: `runtime/guests/n64/machine.c`, `runtime/guests/n64/pi.c`, `runtime/guests/n64/cart.c`, and `guests/n64/formats`.
-- Read first: n64brew's 64DD pages and the PI bus wiring.
-- Verify: parse a synthetic disk image, then read a sector through the controller and verify interrupt order before attempting a boot.
+- Missing: measured mechanical and buffer-manager timing, including error, retry and sequence behavior. Relift has disk readers, an ASIC and drive model, IPL boot, disk changes and per-disk saves.
+- Why: a successful read or IPL boot does not establish the order of interrupts, status and retries on the drive.
+- Where: `runtime/guests/n64/dd.c`, `runtime/guests/n64/pi.c` and `guests/n64/formats/`.
+- Read first: the 64DD coverage notes and existing drive command and buffer-manager tests.
+- Verify: extend the synthetic disk and register fixtures with measured command, sector, status and IRQ sequences; compare normal reads and errors.
 
 #### TLB-mapped code discovery (small investigation)
 
@@ -341,31 +341,31 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 - Read first: segment lookup and runtime TLB translation.
 - Verify: a synthetic ROM that installs a TLB entry and calls the same RDRAM instructions through the alias; require zero missed code and the correct exception without the entry.
 
-### Nintendo DS
+### Nintendo DS (`nds`)
 
-#### Wi-Fi (large)
+#### Wireless communication (large; needs hardware for timing)
 
-- Missing: firmware contains a calibration block and the interrupt bit exists, but the ARM7 decoder excludes the Wi-Fi MMIO window. There is no device to probe or exchange packets with.
-- Why: Programs that use the wireless registers cannot reach the expected device behavior.
-- Where: `runtime/guests/nds/mem.c` (`decode7`), `runtime/guests/nds/io.c`, `runtime/guests/nds/sysreg.c`, `runtime/guests/nds/firmware.c`.
-- Read first: GBATEK's wireless communication section; agree on a transport before adding peers.
-- Verify: match RF-less register and interrupt behavior first, then public Wi-Fi tests and a two-peer exchange.
+- Missing: peer traffic and measured radio timing. Original DS has a local offline MAC, baseband, transmit completion and interrupt model. DSi SDIO enumerates offline with a limited mailbox model; it does not run radio firmware or exchange packets.
+- Why: local register access and enumeration do not implement association, retries or packet exchange.
+- Where: `runtime/guests/nds/wifi.c` and `runtime/guests/nds/sdio.c`.
+- Read first: GBATEK's DS wireless and DSi SDIO sections; agree on a transport before adding peers.
+- Verify: compare register and IRQ timing with an authored console test; add a reproducible two-peer exchange for transport changes.
 
-#### Microphone (small to medium)
+#### Microphone capture and codec behavior (medium; needs hardware for parity)
 
-- Missing: the SPI touch controller uses a fixed auxiliary-channel level and has no host audio capture input. The power-chip registers by themselves do not provide samples.
-- Why: microphone checks and microphone-driven input see no sound.
-- Where: `runtime/guests/nds/spi.c` (`touch_value`, `power_byte`) and the host audio/input layer.
-- Read first: GBATEK's touch-controller and microphone sections.
-- Verify: feed a scripted waveform through the enabled channel and verify both ADC widths, timing and disabled behavior.
+- Missing: native DSi runs can opt in to mono SDL microphone PCM, routed through the codec's power, mute and digital-gain controls. The original DS SPI auxiliary path, non-SDL capture, and measured analog gain and settling remain open.
+- Why: feeding a synthetic waveform through the DSi FIFO does not prove original DS ADC behavior or the physical codec's response.
+- Where: `runtime/guests/nds/spi.c`, `runtime/guests/nds/mic.c`, `runtime/guests/nds/tsc_dsi.c` and the host audio input layer.
+- Read first: GBATEK's touch controller and DSi codec sections.
+- Verify: compare scripted ADC width, sample timing, gain and disabled behavior with the existing DSi fixtures. On hardware measure the same waveform with the input gate changed at a known time.
 
-#### DSi mode (large)
+#### DSi device compatibility and timing (large, needs hardware)
 
-- Missing: the header reader stores the unit code, but the loader uses the DS ARM9/ARM7 sections and DS memory map. It does not run the DSi-specific CPUs, memory, SD or camera hardware.
-- Why: a program needing DSi mode cannot use those devices, even if its DS-compatible part imports.
-- Where: `guests/nds/formats/src/header.rs`, `guests/nds/guest`, `runtime/guests/nds/mem.c`.
-- Read first: GBATEK's DSi mode and extended cartridge header sections; agree on a first boot milestone.
-- Verify: a synthetic enhanced image whose DS and DSi paths give different results; check which path is selected and its memory map.
+- Missing: measured timing and reset effects for DSi device behavior. The runtime boots DSi-mode code and models extended memory, NDMA, storage, camera and other devices. Bus stalls, clock transitions, slot IRQ edges, camera FIFO and trim timing, and DSP host-port timing remain incomplete; there is no general DSP execution.
+- Why: a successful DSi-mode boot does not verify peripherals or interrupt ordering.
+- Where: `guests/nds/`, `runtime/guests/nds/{scfg,ndma,sdmmc,camera,dsp}.c` and their tests.
+- Read first: the DSi section of GBATEK and `docs/coverage/nds/notes.tsv`.
+- Verify: isolate one register or event sequence, log ticks and IRQ edges on a DSi, and keep the DS compatibility controls in the synthetic fixture.
 
 #### Backup chip coverage (small to medium)
 
@@ -384,7 +384,7 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 - Read first: GBATEK's Slot-2 section, including bus ownership.
 - Verify: a synthetic ROM detects the chosen accessory, checks reads and writes from the owning CPU, and still sees the empty-slot result with it disabled.
 
-### Master System, Game Gear and SG-1000
+### Master System, Game Gear and SG-1000 (`sms`)
 
 #### Extend static code discovery (large)
 
@@ -441,7 +441,7 @@ The [hardware probes](guests/supervision/tools/probes/README.md) are original MI
 
 - Missing: measured DAC voltage for each code and channel (`snd.analog`). Relift models the digital mixer and scales it to host PCM. Published digital sums do not establish the DAC's voltage curve.
 - Why: a recording at the headphone jack includes the downstream amplifier and cannot by itself establish the DAC's offset or step heights.
-- Where: `runtime/guests/supervision/machine.c`.
+- Where: `runtime/guests/supervision/sound.c`.
 - Verify: run `sound.sv`. Capture the DC-coupled low and high levels for all steps on both channels, the supply voltage and the reference ground. Label any headphone measurements separately and record load and volume.
 
 #### LCD and DMA clock alignment (medium, needs hardware)
@@ -451,7 +451,7 @@ The [hardware probes](guests/supervision/tools/probes/README.md) are original MI
 - Where: `runtime/guests/supervision/machine.c`.
 - Verify: run `dma-*.sv` with the display enabled and disabled. Use the generator's marker table to identify the trigger and resume instructions. Record the reference and pixel clocks, line boundary, VRAM strobes, trigger, first and last DMA writes and first resumed CPU fetch.
 
-### Neo Geo Pocket
+### Neo Geo Pocket (`ngp`)
 
 #### Interrupts inside CPIR and CPDR are inferred, not hardware-confirmed (small, needs hardware)
 
@@ -483,7 +483,7 @@ The [hardware probes](guests/supervision/tools/probes/README.md) are original MI
 - Read first: the parity README and the TLCS-900/H interrupt acceptance in `runtime/cpus/tlcs900h/tlcs900h.c`.
 - Verify: a trace that names the first differing write for each row; where the cause is interrupt timing, a hardware run of the same cart that records the stack bytes at the frame.
 
-### Linux
+### Linux (`linux`)
 
 Coordinate with the Linux and x86 work. The corpus runs in CI for both x86 and x86-64. Hosted auto jobs take static and static-PIE builds, including C++ inputs; that job is not a dynamic-link corpus.
 
@@ -535,7 +535,7 @@ Coordinate with the Linux and x86 work. The corpus runs in CI for both x86 and x
 - Read first: the 64-bit GL harness and the corpus's dynamic import setup.
 - Verify: lift a program with redistributable test inputs or one you own, check stdout and a frame or sample hash against the native run, and turn each fix into a corpus or layer test.
 
-### Windows
+### Windows (`windows`)
 
 The Windows guest lifts an x86-64 EXE and its own DLLs to PE images. It uses the system DLLs through the Windows loader, or Wine. The Windows corpus checks native results for console programs, callbacks, exceptions and small D3D11 and Vulkan programs.
 
@@ -587,7 +587,7 @@ The Windows guest lifts an x86-64 EXE and its own DLLs to PE images. It uses the
 - Read first: the floating-point environment section of `docs/abi.md`.
 - Verify: a faulting lifted call with a nondefault MXCSR, followed by checking the handler's expected host state and restored guest state. Test on Windows before removing the refusal.
 
-### GameCube
+### GameCube (`gc`)
 
 #### Timing for high-level DSP tasks (medium to large)
 
@@ -607,7 +607,7 @@ The Windows guest lifts an x86-64 EXE and its own DLLs to PE images. It uses the
 - Read first: WiiBrew's IPC and IOS device descriptions and `docs/coverage/gc/suites.tsv`.
 - Verify: test one device at a time with an IPC fixture and a permitted Wii homebrew sample. Compare status, data and IRQ ordering; unloaded devices must still return the correct error.
 
-### PlayStation
+### PlayStation (`ps1`)
 
 #### PlayStation scanline and timer checks on hardware (medium)
 
@@ -641,7 +641,7 @@ The Windows guest lifts an x86-64 EXE and its own DLLs to PE images. It uses the
 - Read first: the existing PS-EXE and device test runners, and the public suite's license.
 - Verify: Pin a suitably licensed public PS-EXE with a recorded console answer. Import, build and run it through the CLI and fail CI on a timeout or wrong output.
 
-### PlayStation 2
+### PlayStation 2 (`ps2`)
 
 #### EE graphics, DMA and IOP code (large, several PRs)
 
@@ -651,7 +651,7 @@ The Windows guest lifts an x86-64 EXE and its own DLLs to PE images. It uses the
 - Read first: `guests/ps2/guest/tests/run.rs` and `docs/coverage/ps2/{modes,suites}.tsv`; some CPU and SIF notes there predate the runner.
 - Verify: keep the EE arithmetic case exact. Add a console-matched DMA or VIF trace and a small GS frame as separate milestones; check IOP test modules independently.
 
-### PlayStation 3
+### PlayStation 3 (`ps3`)
 
 #### A shipped PPU and SPU build (large)
 
@@ -661,7 +661,7 @@ The Windows guest lifts an x86-64 EXE and its own DLLs to PE images. It uses the
 - Read first: the fixture's LV2 call list and the SPU hardware known-answer tests.
 - Verify: emit and link the existing sample's PPU and SPU code, then match a console TTY record without running an interpreter in the shipped build.
 
-### Wii U
+### Wii U (`wiiu`)
 
 #### Latte color rounding and interpolation (small once hardware is available)
 
@@ -671,7 +671,7 @@ The Windows guest lifts an x86-64 EXE and its own DLLs to PE images. It uses the
 - Read first: AMD's R6xx/R7xx color-buffer register reference, the comments in `gpus/r700/src/export.rs`, and the Wii U coverage tables. GX2 already draws the in-tree fixtures.
 - Verify: on a console, export uniform floats around half-LSB thresholds in an RGBA8 UNORM strip, with and without `BLEND_FLOAT32`; also capture a vertex-color triangle at known subpixel positions. Add the results to the `relift-gpu-r700` export tests and check the GX2 frame fixtures.
 
-### WebAssembly
+### WebAssembly (`wasm`)
 
 This is the guest that takes `.wasm` inputs. A browser host for other guests is separate.
 
@@ -691,7 +691,7 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 - Read first: the pinned WebAssembly testsuite and the script-to-JSON runner's supported assertions.
 - Verify: run selected upstream scripts with recorded expected results in CI, show a wrong result is detected, and keep each job under 15 minutes.
 
-### macOS
+### macOS (`macos`)
 
 `relift import` accepts arm64 and x86-64 Mach-O executables with the matching player-supplied dyld cache. The BSD and Mach layers answer only part of the OS surface.
 
@@ -728,6 +728,624 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 - Verify: paths and symlinks outside the agreed namespace are not reachable and mount and attribute queries describe the same view.
 
 ---
+
+### 3DO (`3do`)
+
+#### From Opera files to a running AIF (large; hardware comparison later)
+
+- Missing: Opera directories and AIF headers are readable, and the ARM60 frontend exists. There is no executable discovery, guest build or Portfolio machine path. Start with a simple AIF before adding broader Portfolio calls, Madam/Clio, CEL rendering, DSP and control-port input. Compressed AIFs are detected, not expanded.
+- Why: Parsing the entry address does not establish the load map, OS contract or device behavior.
+- Where: `guests/3do/formats/`, `cpus/arm32/`, `docs/coverage/3do/`.
+- Verify: Extract a synthetic Opera file, lift its AIF into C and check a known output and named unsupported call. Test display and audio separately against a reference.
+
+### Nintendo 3DS (`3ds`)
+
+#### PICA200 texture, geometry and display edges (large; needs console captures for ordering)
+
+- Missing: 3DSX and NCCH/CXI are read and can feed ARM11 discovery and a running guest. Vulkan rendering already covers ordinary draws, cube sampling and tested point-mode geometry. Projected and shadow textures, gas operations and custom border colors still stop; geometry register and EMIT ordering and display timing are incomplete or unverified.
+- Why: A passing draw does not establish register ordering, packed-target precision or display interrupt behavior outside that case.
+- Where: `runtime/guests/3ds/pica.c`, `runtime/guests/3ds/lcd.c`, `gpus/pica/`, `relift/tests/e2e_3ds_geometry.rs`.
+- Read first: [3DS coverage notes](docs/coverage/3ds/notes.tsv).
+- Verify: Use authored command lists to isolate each sampler and geometry mode; compare output and emission order with console captures, and test scanout timing separately from rendered pixels.
+
+#### Kernel contracts and audio services (medium per group; needs console captures)
+
+- Missing: In-process threads, synchronization, IPC and common services run. Reply/receive ordering, endpoint closure, pulse timers and heap aliases still have unverified edges. CSND and the standard DSP audio pipe cover subsets, not capture or custom DSP behavior.
+- Why: A normal client startup does not cover races, failure precedence or audio scheduling.
+- Where: `runtime/guests/3ds/svc.c`, `runtime/guests/3ds/ipc.c`, `runtime/guests/3ds/srv_csnd.c`, `runtime/guests/3ds/srv_dsp.c`.
+- Read first: [console verification cases](docs/coverage/3ds/NEEDS-HARDWARE.md) and [SVC contracts](docs/coverage/3ds/svc-contracts.md).
+- Verify: Record model, firmware, registers and results for each accessible SVC probe. Add isolated audio fixtures for each newly supported operation; keep inaccessible calls as named stops.
+
+### Atari 2600 (`a2600`)
+
+#### Cartridge-to-console build (large; hardware comparison later)
+
+- Missing: The format tool classifies `.a26` and `.bin` bankswitch schemes, and TIA video, TIA audio and RIOT have separate runtime code. There is no build path that lifts and runs a cartridge. Scheme detection, including detect-only DPC, is not mapper execution.
+- Why: The 6507's bus accesses, bank changes and TIA writes must be ordered against the same scanline clock.
+- Where: `guests/a2600/formats/`, `runtime/guests/a2600/`.
+- Verify: Run `make -C runtime test-a2600`; then lift an authored fixed-bank ROM and a banked ROM and compare scanline, audio, RIOT timer and bank-switch traces with a reference.
+
+### Atari 5200 (`a5200`)
+
+#### First runnable cartridge (large; hardware not needed for first fixture)
+
+- Missing: The reader identifies `.a52` and raw cartridge layouts and checks BIOS size. There is no guest build or console runtime. Connect the 6502C frontend to a 5200 map, ANTIC/GTIA, POKEY and analog controller inputs; treat the 40 KiB banked board separately.
+- Why: The size-based layout and BIOS check cannot boot a cartridge or expose controller and interrupt timing.
+- Where: `guests/a5200/formats/`, `runtime/guests/a8/` for related devices.
+- Verify: Lift a synthetic boot fixture and fixed-layout cartridge, assert its frame and controller result, then test both bank windows of a 40 KiB fixture.
+
+### Atari 7800 (`a7800`)
+
+#### MARIA and first cartridge boot (large; hardware not needed for first fixture)
+
+- Missing: `.a78` versions 1 to 4 and headerless mapper guesses are readable. There is no running guest, MARIA display-list DMA or 7800 bus and device integration. Header flags for sound chips, controllers and saves are not device implementations.
+- Why: DMA steals CPU time, and cartridge mapping determines what both CPU and display fetches see.
+- Where: `guests/a7800/formats/`, `runtime/guests/a2600/` for TIA/RIOT interfaces.
+- Verify: Boot an authored linear cart, compare display bytes and DMA timing, then exercise one banked mapper and an optional audio chip independently.
+
+### Atari 8-bit computers (`a8`)
+
+#### Lift the OS and start a program (large; hardware comparison later)
+
+- Missing: ATR, XFD, ATX, XEX, CAS and cartridge formats can be inspected. The machine and scheduler run hand-written lifted-style blocks, and the replacement OS and BASIC build. There is no guest crate discovering and lifting the OS and a program into a runnable build. Cartridge banking covers only a subset of recognized types; disk seek/rotation and cassette signal timing remain partial.
+- Why: Device tests do not prove that a reset vector, banked OS calls and interrupts resolve through generated code.
+- Where: `guests/a8/`, `runtime/guests/a8/`, `docs/coverage/a8/`.
+- Verify: Run `make -C runtime test-a8`; then lift the replacement OS and an authored XEX, checking reset, a bank change, an IRQ and a displayed result. Keep disk and cassette timing as separate checks.
+
+### Amiga and CD32 (`amiga`)
+
+#### First lifted machine (large; hardware comparison later)
+
+- Missing: ADF and extended ADF, disk/filesystem layouts, hunks and Kickstart identification are read-only tools today. There is no discovery, guest, runtime or import stage. Start with a 68000 hunk and one OCS configuration before ECS/AGA, 68EC020, CD32 and more complex disk/filesystem variants.
+- Why: Hunk relocations alone do not define startup, custom-chip DMA or interrupt ordering.
+- Where: `guests/amiga/formats/`, `guests/amiga/tools/`, `cpus/m68k/`.
+- Verify: Lift an authored hunk with a relocation and a known memory result; then compare Copper, Blitter, Paula and CIA events for small separate fixtures before testing a boot sequence.
+
+### Android (`android`)
+
+#### APK staging, Android services and native libraries (large; hardware not needed for first fixture)
+
+- Missing: APK metadata, resources, DEX and ABI-specific libraries can be inspected. A closed DEX program emits C and runs on the shared Java runtime outside `relift build`. There is no Android app stage with framework lifecycle, input, display, audio or JNI/native-library integration.
+- Why: A correct DEX console program is not an Android activity, and finding an ABI library is not linking or running it.
+- Where: `guests/android/formats/`, `guests/android/guest/`, `cpus/dalvik/`, `runtime/cpus/jvm/`.
+- Verify: Preserve the JVM comparison fixtures. Import an authored APK and run a minimal activity lifecycle with a known result before adding a separately checked JNI call and rendered or audio output.
+
+### Apple II, II+, IIe and IIc (`apple2`)
+
+#### Disk II and lifted startup (large; hardware captures needed for analog/video edge cases)
+
+- Missing: Disk and ROM readers, the machine and the video path exist and have synthetic tests; monochrome video also has an oracle comparison. There is no Disk II device or guest discovery/build path. WOZ FLUX/WRIT handling and some right-edge and composite color behavior remain unverified or unimplemented.
+- Why: A bit-level image is not a timed drive, and a generated frame is not lifted firmware reaching that frame.
+- Where: `guests/apple2/formats/`, `runtime/guests/apple2/`, `docs/coverage/apple2/notes.tsv`.
+- Verify: Run `make -C runtime test-apple2`; lift an authored ROM that reads a synthetic disk track. Compare latch/track timing and verify disputed composite edges separately with captures.
+
+### Atari ST / STE (`atarist`)
+
+#### Lifted boot and unfinished device modes (large; hardware needed for disputed timing)
+
+- Missing: ST/MSA/STX sector inputs, FAT12, GEMDOS and ROM headers can be read; discovery and machine devices including a Shifter are present. There is no guest build or lifted TOS boot. Mid-line border opening, STE DMA sound and Blitter effects, and ACSI go beyond the modeled subset.
+- Why: Shifter fixtures exercise the device, not the OS boot path or the remaining bus arbitration.
+- Where: `guests/atarist/analyze/`, `runtime/guests/atarist/`, `docs/coverage/atarist/notes.tsv`.
+- Verify: Run `make -C runtime test-atarist`; lift an authored boot sector and confirm its display and floppy/IRQ ordering. Use hardware evidence for palette and YM2149 readback disagreements.
+
+### BBC Micro (`bbc`)
+
+#### Boot and filing-system devices (large; hardware comparison later)
+
+- Missing: SSD/DSD, UEF and sideways ROM readers, a discovery adapter and machine/display/keyboard code exist. There is no runnable guest. ACIA/serial ULA, ADC and Tube are stubs or absent; readable UEF content is not a working cassette path.
+- Why: Startup must bind lifted MOS and program code to paging, the slow bus and the actual device IRQ sources.
+- Where: `guests/bbc/analyze/`, `guests/bbc/formats/`, `runtime/guests/bbc/`, `docs/coverage/bbc/notes.tsv`.
+- Verify: Run `make -C runtime test-bbc`; lift an authored reset and sideways-ROM fixture with a known screen result, then test disc and cassette IRQ traces separately.
+
+### Commodore 64 (`c64`)
+
+#### Real drive, tape and cartridge behavior (large; hardware comparison later)
+
+- Missing: The CLI runs PRG, P00, the first program in T64 or D64, and type 0 CRT with supplied ROMs; end-to-end tests use synthetic ROMs. D64/T64 program injection is not 1541 or datasette loading. The running guest lacks drive CPU integration, TAP loading, banked CRT and disk saves; G64 parsing does not make it runnable.
+- Why: Loaders and writes observe the IEC or tape protocol and mapping, not just extracted file bytes.
+- Where: `guests/c64/stage/`, `runtime/guests/c64/`, `relift/tests/e2e_c64.rs`.
+- Verify: Add authored IEC read/write, tape pulse and CRT bank fixtures. Check bytes, signal transitions, save/reload, and a named stop on an unsupported mapping.
+
+#### SID analog and readback accuracy (medium per group; needs hardware captures)
+
+- Missing: The runnable guest produces SID audio, but combined waveforms, chip-dependent filter response and 8580 bus decay remain approximate or unchecked.
+- Why: A non-silent mix does not distinguish revisions or validate register readback and analog levels.
+- Where: `runtime/guests/c64/`, `docs/coverage/c64/notes.tsv`.
+- Verify: Isolate each mode in an authored register script. Compare OSC3 bytes and calibrated audio across documented 6581 and 8580 revisions; report variation separately from model error.
+
+### CD-i (`cdi`)
+
+#### From disc and modules to CD-RTOS execution (large; hardware comparison later)
+
+- Missing: Raw, stripped and cooked Green Book sectors and OS-9/68K modules can be inspected. The SCC68070 frontend exists, but there is no CD-i guest or runtime. Logical file interleave is not a real-time CDIC audio/video channel.
+- Why: Module parsing supplies neither a CD-RTOS service contract nor MCD212, CDIC or input behavior.
+- Where: `guests/cdi/formats/`, `cpus/m68k/`, `docs/coverage/cdi/notes.tsv`.
+- Verify: Build a synthetic disc and module, lift its entry and verify one service result. Separately compare video and ADPCM timing and real-time sector/channel selection.
+
+### Fairchild Channel F (`channelf`)
+
+#### BIOS fidelity and timing (medium per group; needs hardware captures)
+
+- Missing: The CLI imports, builds and runs cartridges using the bundled replacement BIOS or a supplied BIOS. The replacement lacks the built-in games; its glyph drawing and paths that read code as pixels can differ in timing. Tone decay and machine behavior lack hardware verification.
+- Why: A passing synthetic cartridge does not establish BIOS entry timing or the analog tone envelope.
+- Where: `guests/channelf/bios/`, `guests/channelf/stage/`, `runtime/guests/channelf/`, `relift/tests/e2e_channelf.rs`.
+- Verify: Compare authored cartridge video and port traces for key BIOS calls, bank transitions and tone decay. Record the console revision and distinguish replacement BIOS behavior from machine timing.
+
+### Amstrad CPC (`cpc`)
+
+#### Wire shared formats to a CPC machine (large; hardware not needed for first fixture)
+
+- Missing: The shared `zx` readers handle CDT tape, CPC snapshots and DSK/EDSK images; the Z80 frontend is available. There is no separate CPC CLI guest or running CPC machine. Add model-specific paging, CRTC and gate array, PPI/AY interaction and media timing without duplicating the readers.
+- Why: A snapshot can restore bytes on paper but needs a device and interrupt clock to resume execution.
+- Where: `guests/zx/formats/`, `cpus/z80/`, `docs/coverage/planned.tsv`.
+- Verify: Lift and resume an authored snapshot, check a frame and an IRQ trace, then test tape and floppy separately. Keep CPC-specific checks with the shared Spectrum/CPC implementation.
+
+### Dreamcast (`dreamcast`)
+
+#### Connect SH-4 discovery to a first boot (large; hardware comparison later)
+
+- Missing: GDI, CUE, CHD, ISO 9660, IP.BIN, homebrew ELF and boot ROM/flash readers exist. The SH-4 frontend, boot ROM discovery and pieces of the Holly/on-chip runtime exist, but there is no end-to-end boot. The path still needs guest emission and dispatch, GD-ROM integration, PowerVR drawing, AICA and Maple beyond the current device subset.
+- Why: A discovered boot block and modeled registers do not establish that emitted code reaches a loaded program.
+- Where: `guests/dreamcast/analyze/`, `guests/dreamcast/formats/`, `cpus/sh/`, `runtime/guests/dreamcast/`.
+- Read first: [SH-4 frontend limits](cpus/sh/README.md) and [Dreamcast coverage notes](docs/coverage/dreamcast/notes.tsv).
+- Verify: Test the SH-4 frontend and `make -C runtime test-dreamcast`; then execute a lifted synthetic boot ROM and authored ELF to a known serial or memory result. Keep FPU estimate and display timing measurements separate.
+
+### Enterprise 64/128 (`enterprise`)
+
+#### EXOS startup and machine timing (large; needs hardware for disputed timing)
+
+- Missing: EXOS modules and EXDOS FAT12 images can be read; machine, Nick and Dave code is present. There is no runnable guest. Nick/Dave VINT edge placement, bus wait states, palette and analog sound behavior still have reference disagreements or no hardware measurement.
+- Why: An oracle that omits wait states cannot prove CPU contention or interrupt timing.
+- Where: `guests/enterprise/formats/`, `runtime/guests/enterprise/`, `docs/coverage/enterprise/notes.tsv`.
+- Verify: Run `make -C runtime test-enterprise`; lift a small authored EXOS program and check output. Record VINT edges and contended memory accesses on hardware rather than treating an oracle match as timing evidence.
+
+### ESP32 (`esp32`)
+
+#### Xtensa LX6 and first firmware execution (large; hardware comparison later)
+
+- Missing: App, bootloader, partition and whole-flash images can be inspected, including OTA selection metadata. ELF identification is header-only. There is no LX6 frontend, runtime or runnable guest; start with an authored standalone image and minimal memory map before ROM/ESP-IDF calls and peripherals.
+- Why: Segment addresses and a selected boot slot do not establish instruction or peripheral behavior.
+- Where: `guests/esp32/formats/`, `guests/esp32/tools/`, `docs/coverage/esp32/`.
+- Verify: Test synthetic firmware layout and instruction known answers, then lift a fixture to a known memory or UART result with a named stop on an unmodeled peripheral.
+
+### Flash (`flash`)
+
+#### AVM2 player integration and distinct AVM1 path (large; no console hardware needed)
+
+- Missing: SWF inspection walks timelines, actions and embedded ABC files; supported AVM2 methods emit C, with named stops for failures. The separate headless Ruffle trace harness is not execution of that C. The AVM2 object/runtime primitives and player integration are unfinished; AVM1 actions are collected, not lifted.
+- Why: Bytecode, timeline scheduling and player services must agree before a lifted movie can run.
+- Where: `guests/flash/formats/`, `guests/flash/guest/`, `cpus/avm2/`, `runtime/guests/flash/`.
+- Verify: Execute emitted methods from an authored SWF and compare trace, object effects and frame order to the reference harness. Keep AVM1 and dynamically loaded code as separate tests and require a named stop where unsupported.
+
+### FM Towns (`fmtowns`)
+
+#### First public input and boot milestone (large; hardware not needed for first fixture)
+
+- Missing: The README lists FM Towns in progress. The pinned tree has no FM Towns format crate, CPU mode, guest or runtime. Start with one documented IPL, executable or disc input, an i386 machine contract and an authored startup fixture.
+- Why: Shared i386 translation does not supply the Towns startup map, BIOS interfaces or devices.
+- Where: `docs/coverage/planned.tsv`, `cpus/x86/`, `core/stage/`.
+- Verify: Prove a synthetic input parser separately from lifted startup, then check a known output and a named stop for an unmodeled device.
+
+### Genesis / Mega Drive (`genesis`)
+
+#### Serial, external interrupt and accessory timing (medium per group; needs console captures)
+
+- Missing: The registered stage imports, builds and runs supported Genesis cartridges; synthetic runs cover uploaded Z80 code, video, audio and save I/O. UART and external IRQ paths exist, but status-read arming, overrun, framing error, acknowledge ordering and physical latency are not verified. Accessory packet checks do not prove live input or settling times.
+- Why: A scripted packet or IRQ does not cover what real controller ports latch as signals change.
+- Where: `guests/genesis/stage/`, `runtime/guests/genesis/mdio.c`, `runtime/guests/genesis/mdserial.c`, `relift/tests/e2e_genesis.rs`.
+- Read first: [serial and external IRQ probe](docs/coverage/genesis/probes/serial-irq.md).
+- Verify: Capture timing and status across the probe phases on a documented board revision; add replay cases from the measurements and keep accessory host-input checks separate.
+
+### Intellivision (`intv`)
+
+#### STIC and runnable console stage (large; hardware comparison later)
+
+- Missing: BIN+CFG, Intellicart and supported LUIGI files are mapped; CP1610 discovery emits lifted units. A bus, PSG and controller runtime exists, but STIC is an unfilled device interface and there is no CLI run stage. Copies of code into RAM are not a supported execution path.
+- Why: Video bus requests affect CPU execution, and lifted units alone do not connect reset, firmware and machine events.
+- Where: `guests/intv/guest/`, `guests/intv/analyze/`, `runtime/guests/intv/intv.h`.
+- Verify: Run `make -C runtime test-intv`; lift authored EXEC and cartridge fixtures and verify bank dispatch, a STIC bus request and a frame. Preserve a named stop for undiscovered RAM code.
+
+### iOS and iPadOS (`ios`)
+
+#### Run a lifted app (large; device comparison after first fixture)
+
+- Missing: IPA, `.app` and supported bare Mach-O inputs can feed import and build through the macOS stage and an app's dependency closure. There is synthetic evidence for that path. `relift run` refuses iOS apps; process startup, framework lifecycle, display, audio and input remain missing.
+- Why: Resolving the app, cache and embedded images does not establish execution in an iOS process environment.
+- Where: `guests/ios/formats/`, `guests/ios/guest/`, `guests/ios/stage/`, `relift/tests/ios_import.rs`.
+- Verify: Retain import/build and platform rejection tests. Start a lifted synthetic app with a known entry and exit result, then verify one framework lifecycle callback before adding user-facing services.
+
+### Atari Jaguar (`jaguar`)
+
+#### First 68000 guest, then Tom and Jerry (large; hardware comparison later)
+
+- Missing: The tools inspect cartridge images, ABS/COFF executables and blobs with a load address. The M68000 frontend exists; the Tom GPU and Jerry DSP instruction paths, runtime and console build stage do not.
+- Why: Format entry addresses do not cover bus ownership, shared memory or GPU/DSP work started by the 68000.
+- Where: `guests/jaguar/formats/`, `cpus/m68k/`, `docs/coverage/jaguar/`.
+- Verify: Lift an authored 68000 fixture to a known memory result, then independently verify Tom/Jerry known-answer cases, shared-memory notifications and a rendered frame.
+
+### Java ME (`java`)
+
+#### MIDP UI, input and lifecycle beyond startup (large; no device needed for first fixture)
+
+- Missing: JAR/JAD suites with supported class files can import, build and run headlessly; the first MIDlet is constructed and starts. The small bootstrap class library is not full CLDC/MIDP. LCDUI/Canvas, key events, persistence, audio and lifecycle transitions beyond the current headless subset need separate coverage.
+- Why: Printing a result from `startApp` does not exercise the event loop, repaint order or persistence.
+- Where: `guests/java/guest/`, `guests/java/stage/`, `runtime/cpus/jvm/`, `relift/tests/e2e_java.rs`.
+- Verify: Run an authored MIDlet that starts, paints and handles a scripted key; check lifecycle ordering and frame output, then add a record-store restart test and separate audio checks.
+
+### Atari Lynx (`lynx`)
+
+#### First runnable BLL program (large; hardware comparison later)
+
+- Missing: `.lnx`, headerless `.lyx` and BLL files can be inspected. There is no console runtime or runnable guest. Start with an authored BLL program and the 65SC02 frontend, then model Suzy, Mikey, input, timers and cartridge access.
+- Why: A BLL load address or cartridge bank size does not provide the machine state or sprite and audio timing.
+- Where: `guests/lynx/formats/`, `guests/lynx/tools/`, `docs/coverage/lynx/`.
+- Verify: Lift a small authored BLL fixture to a known memory result, then compare sprite output, timer IRQ order and Mikey audio independently.
+
+### Classic Macintosh (68k) (`mac68k`)
+
+#### Load and run one segmented application (large; hardware comparison later)
+
+- Missing: Disk images, MFS/HFS, resource forks and `CODE` segments are read; compressed resource data is not expanded. Nothing is lifted or run. Define a first 68000 Segment Loader and Toolbox contract before adding later 68k profiles and full machine devices.
+- Why: Reading segment tables does not resolve intersegment calls, A-line traps, QuickDraw or event delivery.
+- Where: `guests/mac68k/formats/`, `guests/mac68k/tools/`, `cpus/m68k/`.
+- Verify: Load an authored application with two `CODE` segments, lift a call across them and check a named trap result. Test framebuffer and input as separate milestones.
+
+### PowerPC Macintosh (`macppc`)
+
+#### PEF load and first lifted PowerPC program (large; hardware needed for disputed CPU results)
+
+- Missing: PEF, `cfrg`, ROM metadata and HFS+/HFSX readers exist, including PEF fixups. No runnable Macintosh guest connects them to imports, startup and hardware. HFS+ journal recognition is not replay. The G3/G4 frontends exist; mixed-mode 68k and additional PowerPC profiles are separate gaps.
+- Why: Parsed fixups do not establish import calling conventions, a usable OS environment or the mixed-mode transition.
+- Where: `guests/macppc/formats/`, `cpus/ppc/`, `docs/coverage/macppc/notes.tsv`.
+- Verify: Lift an authored PEF executable and library and check a resolved import, relocation and result. Keep Mixed Mode and G4 estimate/non-IEEE behavior as distinct tests with hardware evidence where needed.
+
+### Neo Geo (`neogeo`)
+
+#### First cartridge machine, then CD boot (large; hardware comparison later)
+
+- Missing: Cartridge sets and Neo Geo CD disc metadata (CUE, ISO 9660 and IPL.TXT) can be read, and the YM2610 runs as a C device. There is no runnable guest or LSPC video; the 68000 and Z80 paths are not integrated into a Neo Geo machine.
+- Why: Disc metadata and a standalone audio core do not establish BIOS startup, sprite rendering or main/sound CPU communication.
+- Where: `guests/neogeo/formats/`, `runtime/guests/neogeo/`, `docs/coverage/neogeo/`.
+- Verify: Lift an authored cartridge and sound program, checking command exchange, frame and audio output; prove CD loading and IPL ordering with a separate synthetic disc.
+
+### NES and Famicom (`nes`)
+
+#### Wire cartridge import and lifted execution (large; hardware comparison later)
+
+- Missing: iNES, NES 2.0, UNIF, FDS and QD are read; the 2A03 frontend and runtime bus, PPU, APU, controller and several mapper implementations are present. There is no guest build stage tying discovery and emitted code to the machine. Reading FDS/QD files is not Famicom Disk System execution.
+- Why: Board-specific bank changes, DMA and PPU/APU interrupts must reach the right lifted code at the right cycle.
+- Where: `guests/nes/formats/`, `runtime/guests/nes/`, `docs/coverage/nes/`.
+- Verify: Run `make -C runtime test-nes`; then import and lift an authored NROM, verify frames and CPU/PPU IRQ timing against a reference, and repeat with a bank-switching fixture. Treat Disk System boot as a separate milestone.
+
+### Odyssey 2 and Videopac (`odyssey2`)
+
+#### Execution from RAM (medium; synthetic only)
+
+- Missing: The cartridge, user-supplied 8048 BIOS and 8244 character ROM already build and run through the CLI. The lifter covers cartridge banks and BIOS, but a jump into code copied to RAM stops as a discovery miss.
+- Why: A program that copies a routine into RAM cannot call it, even when the copied bytes can be established ahead of time.
+- Where: `guests/odyssey2/analyze/`, `guests/odyssey2/guest/`, `runtime/guests/odyssey2/run/`.
+- Verify: Extend `relift/tests/e2e_odyssey2.rs` with a known copy followed by a call and a separate unknown target that still produces a stop report.
+
+#### Videopac+ and voice (large; needs hardware captures)
+
+- Missing: The 8243 and EF9340/EF9341 for Videopac+ and the voice module are not modeled.
+- Why: The base 8244 display and sound do not supply the extra video, I/O or speech behavior.
+- Where: `runtime/guests/odyssey2/ports.c`, `runtime/guests/odyssey2/vdc.c`, `docs/coverage/odyssey2/`.
+- Verify: Use separate register, display and speech fixtures; compare with hardware recordings before claiming parity.
+
+### PlayStation 4 (`orbis`)
+
+#### GNM and controller bring-up (large; synthetic baseline, hardware parity unverified)
+
+- Missing: The CLI runs a synthetic Sony x86-64 executable using the Jaguar profile. Clear Sony ELF, clear SELF and extracted folders containing `eboot.bin` are accepted. The shared runtime has basic legacy 48 kHz PCM, but this does not establish PS4 GNM rendering or the DualShock 4 ABI.
+- Why: A headless exit through a kernel import does not exercise the GFX7 packet, shader or controller paths; PS5-specific tests do not establish PS4 support.
+- Where: `guests/orbis/stage/`, `runtime/guests/orbis/pm4_gfx7.c`, `runtime/guests/orbis/pad.c`.
+- Read first: `docs/coverage/orbis/areas.tsv` and `docs/coverage/orbis/gpu-isa.tsv`.
+- Verify: Add separate PS4 synthetic tests for one GNM draw with pixel readback and one pad lifecycle with scripted input; compare each with a public hardware answer if available.
+
+#### File and wait semantics (medium per family; console parity unverified)
+
+- Missing: The read-only application mount, positioned I/O and descriptor waits serve a subset. Guest signals do not interrupt descriptor waits, and Windows does not implement the POSIX readiness path.
+- Why: The same file or wait code can behave differently on different hosts, even after the application starts.
+- Where: `runtime/guests/orbis/fs.c`, `runtime/guests/orbis/readiness.c`, `runtime/guests/orbis/kernel.c`.
+- Read first: `docs/coverage/orbis/notes.tsv`.
+- Verify: Add descriptor, EOF, timeout and signal cases with exact results and explicit refusals for unsupported cases.
+
+### Palm OS (`palm`)
+
+#### First lifted 68k application (large; no hardware baseline for a run)
+
+- Missing: The PDB, PRC and PQA readers and bitmap, font and code discovery tools exist, but discovered 68k app segments are not lifted or run. Palm OS traps and managers have no runtime. PNOlet discovery is not ARM execution support.
+- Why: Listing resources and finding entry points does not start an application or service its event loop.
+- Where: `guests/palm/formats/`, `guests/palm/analyze/`, `cpus/m68k/`, `docs/coverage/palm/traps.tsv`.
+- Read first: `docs/coverage/palm/notes.tsv` for unprocessed relocations and cross-reference bytes.
+- Verify: Start with a synthetic 68k PRC, link its discovered segments to a minimal launch and event trap layer, and check a known trap result, exit and unknown-trap diagnostic.
+
+### NEC PC-98 (`pc98`)
+
+#### First V30 program and device timing (large; hardware timing unresolved)
+
+- Missing: Disk, partition, FAT, executable and font ROM readers and parts of the machine (DMA, interrupts, keyboard, clock and beeper) exist, but the V30 guest has no build stage. BIOS/DOS and GDC graphics are not established.
+- Why: Parsing a disk and testing individual ports do not execute its programs. Some 8255 and 8259 reads disagree with MAME and lack hardware answers.
+- Where: `guests/pc98/formats/`, `runtime/guests/pc98/machine.c`, `runtime/guests/pc98/ppi.c`, `runtime/guests/pc98/pic.c`.
+- Read first: `docs/coverage/pc98/notes.tsv` and the linked 8255A/8259A behavior described there.
+- Verify: Run an authored program to a known memory write and IRQ return, then check the disputed interrupt edges with a separate hardware probe.
+
+### PC Engine / TurboGrafx-16 (`pce`)
+
+#### SuperGrafx and PSG accuracy (medium per device; hardware unverified)
+
+- Missing: HuCards already import, lift and run with video, joypad and PSG audio; the end-to-end proof is a synthetic headless card. SuperGrafx mixing has register tests but no test card or hardware comparison. PSG noise and LFO and VCE grayscale and RGB levels lack hardware answers.
+- Why: Register readback and a base-system frame cannot show correct dual-VDC priority or matching audio and color output.
+- Where: `runtime/guests/pce/vpc.c`, `runtime/guests/pce/vce.c`, `runtime/guests/pce/psg.c`, `relift/tests/e2e_pce.rs`.
+- Read first: `docs/coverage/pce/notes.tsv`.
+- Verify: Use authored overlap and window patterns plus isolated PSG and palette probes; compare rendered pixels or recorded signals, not just register values.
+
+#### CD-ROM and System Card (large; no runnable baseline)
+
+- Missing: The HuCard stage does not boot CD-ROM discs or provide CD-ROM System Card calls.
+- Why: Disc software needs a boot and sector path and device timing beyond the cartridge mapper.
+- Where: `guests/pce/stage/`, `runtime/guests/pce/`, `docs/coverage/pce/areas.tsv`.
+- Verify: Begin with a synthetic disc and authored boot fixture that checks sector reads, end-of-media errors and completion interrupts before adding audio.
+
+### PC-FX (`pcfx`)
+
+#### Disc boot and machine runtime (large; no runnable baseline)
+
+- Missing: BIN/CUE, cooked ISO and raw BIN are inspected, including the boot record and program bytes; CHD is not read. A V810 frontend exists, but there is no PC-FX machine, runtime or build stage.
+- Why: Extracting an entry point is not a boot. The program needs memory, interrupts and disc services before it can drive KING, Rainbow or sound.
+- Where: `guests/pcfx/formats/`, `cpus/v810/`, `docs/coverage/pcfx/areas.tsv`.
+- Read first: `guests/pcfx/README.md` for the boot track and load-range rules.
+- Verify: Load and lift an authored boot track at its declared RAM address; check entry, memory results, one interrupt and named refusal of unsupported devices.
+
+### Pokémon Mini (`pokemini`)
+
+#### Interrupts, BIOS and RAM code (large; hardware answers needed for disputed timing)
+
+- Missing: Cartridge import, ahead-of-time lifting and native reset-slot LCD output work. Accepted interrupts and BIOS service transfers still stop by name, and execution from RAM is not wired.
+- Why: Programs that depend on timers or system calls cannot continue, and interrupt-priority and acceptance rules differ between the documentation and the PokeMini oracle.
+- Where: `guests/pokemini/analyze/`, `runtime/guests/pokemini/irq.c`, `runtime/guests/pokemini/run/`.
+- Read first: `docs/coverage/pokemini/notes.tsv` and `check/oracle/pokemini/README.md`.
+- Verify: Add a cartridge that lifts an interrupt handler and returns to the interrupted code, plus a separate bounded RAM-copy test. Compare simultaneous-source ordering with a hardware capture.
+
+#### Audio, input and EEPROM in the runner (medium; synthetic first)
+
+- Missing: The timer-driven speaker, key input and EEPROM device models are not wired into the native runner as host audio, host input or persistent saves.
+- Why: Headless LCD output alone cannot exercise playing and saving a session.
+- Where: `runtime/guests/pokemini/audio.c`, `runtime/guests/pokemini/input.c`, `runtime/guests/pokemini/eeprom.c`, `relift/tests/e2e_pokemini.rs`.
+- Verify: Script a key, measure the resulting sample stream, and restart a fixture that writes and reads a known EEPROM value.
+
+### PlayStation 5 (`ps5`)
+
+#### AGC draw and scanout semantics (large; synthetic coverage, console parity unverified)
+
+- Missing: In progress. Clear PS5 executables run via the Orbis CLI with the Zen 2 profile; the synthetic exit fixture and tiled RGBA8 flip tests are not full AGC support. Other output layouts, post-registration status and flip release-label waits remain incomplete. General guest wave packing and graphics export routing are not established by compute known answers.
+- Why: Correct headless execution or presentation of a prepared buffer does not prove that a guest draw, its synchronization and its displayed output agree.
+- Where: `guests/orbis/stage/`, `runtime/guests/orbis/videoout.c`, `runtime/guests/orbis/agc_flip.c`, `runtime/guests/orbis/pm4_gfx10.c`, `gpus/amdgpu/`.
+- Read first: `docs/coverage/ps5/formats-notes.md` and the VideoOut and ISA rows in `docs/coverage/ps5/notes.tsv`.
+- Verify: Extend packet-to-pixel tests with one unsupported layout or flip at a time. Assert output, event order and label state; separate host-backend agreement from public console evidence.
+
+#### Local services, audio and input (medium per family; partial synthetic and public probe evidence)
+
+- Missing: One local user and scripted pad, legacy 48 kHz mono/stereo PCM, and some offline service lifecycles are modeled. Additional users, full physical pad state, surround, AudioOut2, and network transport are not implemented. Build-time companion binding is not arbitrary runtime module loading.
+- Why: Applications that go beyond the synthetic startup, pad and PCM paths can stop or observe a deliberately limited service.
+- Where: `runtime/guests/orbis/pad.c`, `runtime/guests/orbis/audio_out.c`, `runtime/guests/orbis/user_service.c`, `guests/orbis/stage/`.
+- Read first: `docs/coverage/ps5/audio-notes.md`, `docs/coverage/ps5/formats-notes.md` and `docs/coverage/ps5/notes.tsv`.
+- Verify: For each added operation, check output bytes, lifecycle, unsupported cases and isolation between users, ports or modules. Record what has a public native answer and what remains synthetic.
+
+### PlayStation Portable (`psp`)
+
+#### Guest CLI, imports and kernel scheduling (large; partial conformance and timing unverified)
+
+- Missing: Readers cover clear EBOOT.PBP payloads, PARAM.SFO, ELF, PRX and UMD; one Allegrex ELF/PRX can already run through the guest crate and HLE runtime, but no top-level PSP stage is registered. Module services, message pipes, mailboxes, pool allocators, VTimers and interrupts other than vblank are incomplete or absent.
+- Why: A single running module does not establish the normal application workflow or the kernel behavior needed by multi-module and asynchronous programs.
+- Where: `guests/psp/formats/`, `guests/psp/guest/`, `runtime/guests/psp/kernel.c`, `relift/src/guests.rs`.
+- Read first: `guests/psp/STATE.md`, `docs/coverage/psp/imports.tsv` and `docs/coverage/psp/notes.tsv`.
+- Verify: Add CLI coverage for a single authored module first; then add one syscall family at a time with pspautotests or authored traces for argument errors, wakeup order and timing.
+
+#### GE and audio (large; no hardware parity baseline)
+
+- Missing: The existing display path presents a guest framebuffer and the pad has scripted input. It does not execute GE command lists or implement PSP audio.
+- Why: Framebuffer output alone does not establish accelerated drawing or sound.
+- Where: `runtime/guests/psp/display.c`, `runtime/guests/psp/hle.c`, `docs/coverage/psp/areas.tsv`.
+- Verify: Use separate synthetic probes for one GE draw and a timed audio queue; assert pixels, completion and accepted sample counts independently.
+
+### Sinclair QL (`ql`)
+
+#### QDOS boot and media-backed runtime (large; CPU timing gaps need hardware)
+
+- Missing: QLay Microdrive, QL5A/QL5B floppy, QDOS header, job and ROM readers exist, with synthetic media writing. No QL runtime or guest runs, and writing back into existing media is not implemented.
+- Why: QDOS jobs need the 68008 memory map, system calls and device behavior; a synthetic image writer is not persistence.
+- Where: `guests/ql/formats/`, `guests/ql/tools/`, `cpus/m68k/`.
+- Read first: `docs/coverage/ql/notes.tsv` for the remaining 68008 timing probes.
+- Verify: Boot a small authored job through a minimal runtime and check a known QDOS result and deterministic media state. Measure the unverified SR/CCR, divide, TAS and interrupt-acknowledge timings separately.
+
+### SAM Coupé (`samcoupe`)
+
+#### Z80 guest and raster-time video (large; oracle comparisons, no hardware color measurements)
+
+- Missing: Disk and SBT inspection and machine/video components exist, but there is no runnable guest. The renderer samples final register and memory state rather than rendering mid-frame border, palette and mode changes.
+- Why: A static screen can match SimCoupe even when raster effects visibly differ.
+- Where: `guests/samcoupe/formats/`, `runtime/guests/samcoupe/sam.c`, `runtime/guests/samcoupe/video.c`, `cpus/z80/`.
+- Read first: `docs/coverage/samcoupe/notes.tsv` and `check/oracle/simcoupe/README.md`.
+- Verify: Build an authored program that toggles the border and palette on known scanlines. Keep the static screen comparisons and add pixel and timing assertions for the raster changes.
+
+### Sega Saturn (`saturn`)
+
+#### SH-2 boot stage and machine scheduling (large; no runnable baseline)
+
+- Missing: ISO, BIN/CUE and raw sectors are read, including IP.BIN and ISO 9660; CHD is not read. The SH-2 frontend and memory, bus, SCU, SMPC and VDP2 code exist, but no guest build stage ties them together.
+- Why: A first-read file and device unit tests do not prove reset, boot or coordinated execution of the two CPUs.
+- Where: `guests/saturn/formats/`, `cpus/sh/`, `runtime/guests/saturn/`, `relift/src/guests.rs`.
+- Read first: `guests/saturn/README.md` and `docs/coverage/saturn/areas.tsv`.
+- Verify: Stage an authored disc and lift its first program. Check one CPU communicating with the other through the machine bus, with deterministic interrupt delivery, before expanding display and audio.
+
+### Sega CD / Mega-CD (`segacd`)
+
+#### Disc program discovery and device behavior (large; synthetic end-to-end coverage)
+
+- Missing: The native CLI stage imports ISO, BIN, CUE and CHD discs and requires a user-supplied BIOS. It lifts the main and sub BIOS and the declared disc system program, not a general solution for code loaded later. Synthetic fixtures cover boot through pixels, sound, input, disc calls and backup RAM. CDC read-error reporting and exact CD-DA filter behavior remain incomplete. Mods and packaged output are not supported by the stage.
+- Why: A known boot program does not establish dispatch to subsequently loaded code or exact optical and audio behavior.
+- Where: `guests/segacd/stage/`, `guests/segacd/analyze/`, `runtime/guests/segacd/cdc.c`, `runtime/guests/segacd/cdda.c`.
+- Read first: `docs/coverage/segacd/notes.tsv` and `relift/tests/e2e_segacd.rs`.
+- Verify: Extend the synthetic disc with a statically discoverable load and call after boot; retain a stop for an unknown target. Test CDC error bits and CD-DA separately using independent documented or measured answers.
+
+### SNES / Super Famicom (`snes`)
+
+#### First runnable cartridge (large; no runnable baseline)
+
+- Missing: The `.sfc` and `.smc` readers identify cartridge maps and enhancement chips, and 65C816 discovery follows vectors and control flow. The 65C816 and SPC700 CPU crates exist, but no SNES machine or CLI stage connects them to a cartridge, PPU or audio DSP. Recognizing enhancement chips is not support for executing them.
+- Why: Cartridge maps and CPU lifting alone cannot reproduce frame and sound behavior or interactions between the processors.
+- Where: `guests/snes/formats/`, `guests/snes/analyze/`, `cpus/w65c816/`, `cpus/spc700/`.
+- Read first: `guests/snes/README.md` and `docs/coverage/snes/areas.tsv`.
+- Verify: Use a plain authored LoROM cartridge for reset, interrupt and memory tests. Add PPU and audio fixtures after CPU and device ordering is testable; leave enhancement boards as separate work.
+
+### Symbian OS (first device: Nokia N-Gage) (`symbian`)
+
+#### First EKA1 ARM application (large; no runnable baseline)
+
+- Missing: EKA1 E32 images, pre-9.1 SIS installers and extracted drive trees are inspected. EKA2 and SISX are refused explicitly. There is no runnable N-Gage guest or Symbian kernel/runtime path for the loaded image.
+- Why: Parsed imports, relocations and drive files do not execute the application or implement the services it calls.
+- Where: `guests/symbian/formats/`, `cpus/arm32/`, `docs/coverage/symbian/e32.tsv`.
+- Read first: `docs/coverage/symbian/notes.tsv` for how non-ARM CPU IDs and companion data are handled.
+- Verify: Lift one authored ARMv4T E32 image and check relocation readback, one supported import, exit and a named unsupported-import stop. Keep EKA2/SISX refusal tests separate.
+
+### TI calculators (`ticalc`)
+
+#### First linked calculator program (large; device-level evidence only)
+
+- Missing: The link-file tools inspect Z80 and 68k variables, flash files and ROM dumps; they distinguish formats such as Z80 and eZ80 assembly. Device models and analysis exist, but no guest build stage connects one model's executable format, lifter and machine. Format identification is not eZ80 execution support.
+- Why: A program's load address and ASIC registers need to agree before a keypad, LCD or timer interaction can run end to end.
+- Where: `guests/ticalc/formats/`, `guests/ticalc/analyze/`, `runtime/guests/ticalc/`.
+- Read first: `guests/ticalc/README.md` and the TI Link Protocol Guide and WikiTI references named there.
+- Verify: Start with one model and an authored assembly variable. Check its load address, a scripted key, a timer interrupt and the LCD bytes before adding another CPU family.
+
+### TRS-80 (`trs80`)
+
+#### Program loading and timed media (large; oracle timing, hardware gaps remain)
+
+- Missing: CMD, CAS, JV1, JV3 and DMK readers and machine, cassette and video models exist, but there is no build stage. Level I cassette checksum handling is best effort, and disk controller timing is not hardware-proven by the synthetic MAME comparisons.
+- Why: Program loading, media timing and CPU I/O must work together; sector and status tests in isolation do not prove boot.
+- Where: `guests/trs80/formats/`, `runtime/guests/trs80/`, `runtime/chips/wd/`, `cpus/z80/`.
+- Read first: `docs/coverage/trs80/notes.tsv`.
+- Verify: Lift an authored CMD first, then add synthetic cassette and floppy fixtures that check data and status/IRQ timing; compare disputed timing against a hardware capture separately.
+
+### Virtual Boy (`vb`)
+
+#### VIP rendering and pad input (large; headless synthetic baseline, hardware unverified)
+
+- Missing: `.vb` cartridges import and lift to a desktop headless program. The VIP exposes interrupt and status registers on a stand-in frame schedule but draws nothing; no window or live pad input is wired. VSU audio and cartridge RAM persistence already have synthetic tests.
+- Why: Audio and a running CPU do not verify stereo graphics or the pad's serial read and interrupt behavior.
+- Where: `guests/vb/stage/`, `runtime/guests/vb/vb.c`, `runtime/guests/vb/vbrun.c`, `relift/tests/e2e_vb.rs`.
+- Read first: `docs/coverage/vb/notes.tsv`.
+- Verify: Add an authored cartridge with independent left/right patterns and known VIP busy and interrupt transitions. Add a scripted button fixture that checks pad read completion and interrupt timing.
+
+#### V810 and VSU timing (medium per family; needs hardware recordings)
+
+- Missing: Timing and sound have Mednafen comparisons, not hardware captures. Wait-control readback does not charge distinct wait settings; stores, LDSR and several VSU details have unresolved reference differences.
+- Why: Small timing differences can change register-driven sound or interrupt order without producing a CPU correctness failure.
+- Where: `cpus/v810/timing.tsv`, `runtime/guests/vb/vsu.c`, `docs/coverage/vb/notes.tsv`.
+- Read first: `check/oracle/vb-timing/README.md`.
+- Verify: Resolve each disputed case with an authored hardware probe and compare the captured clock or sample sequence independently of the existing oracle results.
+
+### Vectrex (`vectrex`)
+
+#### Analog beam and audio fidelity (medium per device; synthetic and emulator evidence)
+
+- Missing: Plain and PB6-banked `.vec` cartridges run as native or WASI programs, with synthetic Linux, Wasmtime and Chromium checks. An optional user-supplied system ROM is lifted; without it, transfers to ROM stop by name. These runs do not establish physical beam output or hardware audio fidelity.
+- Why: Glow, Sharp and Phosphor presentation styles are separate from whether VIA and beam timing produce the right vectors.
+- Where: `runtime/guests/vectrex/beam.c`, `runtime/guests/vectrex/ay.c`, `relift/tests/e2e_vectrex.rs`.
+- Read first: `guests/vectrex/README.md` and `check/oracle/vectrex/README.md`.
+- Verify: Extend synthetic beam and sound cases with timed VIA changes and independent captures. Assert vector geometry and audio samples before comparing presentation styles.
+
+### PlayStation Vita (`vita`)
+
+#### Beyond framebuffer, local files and scripted input (large; synthetic and SDK fixture coverage)
+
+- Missing: Clear SELF/ELF and app trees can enter the ARM/Thumb-2 CLI path. The runtime has a framebuffer, scripted pad and touch, and scoped `app0:`, `ux0:data` and `savedata0:` access, in addition to basic kernel services; this is not a full GPU or filesystem implementation. Unsupported imports still stop by name.
+- Why: Simple sample output and file access do not establish accelerated rendering, general mount semantics or physical-device behavior.
+- Where: `guests/vita/stage/`, `runtime/guests/vita/display.c`, `runtime/guests/vita/fs.c`, `runtime/guests/vita/ctrl.c`, `runtime/guests/vita/imports.c`.
+- Read first: `docs/coverage/vita/imports.tsv` and `relift/tests/e2e_vita.rs`.
+- Verify: Retain the framebuffer, input and scoped-file sample checks; add one new service at a time with known outputs, unknown-import diagnostics and explicit mount boundary tests.
+
+### Windows 3.x (16-bit) (`win16`)
+
+#### NE execution and first Win16 imports (large; no runnable baseline)
+
+- Missing: The NE reader understands segments, relocations, entries, names, imports and resources. Several image resources retain raw pixels. There is no segmented guest lift/run path or Win16 KERNEL, USER and GDI runtime.
+- Why: Parsing an NE does not resolve its far pointers and imported calls at execution time.
+- Where: `guests/win16/formats/`, `cpus/x86/`, `docs/coverage/win16/kernel.tsv`.
+- Read first: `docs/coverage/win16/notes.tsv` and `docs/coverage/win16/formats.tsv`.
+- Verify: Use an authored NE with a far relocation and an ordinal import; validate its return value and exit before adding window messages or graphics.
+
+### Windows CE and Windows Mobile (`wince`)
+
+#### `coredll` runtime and ARM entry (large; lift-only baseline)
+
+- Missing: The readers handle CE PE32 ARM, MIPS and SH files, CAB/MSZIP installers and supported setup/resource records. ARM and Thumb images already relocate, discover and emit C, but import traps have no `coredll` runtime and there is no runnable guest stage. MIPS and SH reader support is not a lift path.
+- Why: The emitted program cannot start with the correct CE ABI or make its first system call.
+- Where: `guests/wince/formats/`, `guests/wince/guest/`, `cpus/arm32/`, `docs/coverage/wince/machines.tsv`.
+- Read first: `guests/wince/STATE.md` for CPU profiles, relocation seeds and coprocessor call boundaries.
+- Verify: Stage a small authored ARM or Thumb PE, check relocation at two bases, and verify one `coredll` call and exit with a named refusal for unsupported imports or machine types.
+
+### WonderSwan (`ws`)
+
+#### Banked V30MZ execution and devices (large; synthetic lift and ares CPU checks only)
+
+- Missing: WonderSwan and Color cartridge readers, the V30MZ lifter and bank-wise C emission are present. No runtime implements cartridge bank windows, machine I/O or save behavior, and no guest runs yet.
+- Why: The bank-number-to-image-offset reader cannot dispatch code under a changed runtime mapping.
+- Where: `guests/ws/formats/`, `guests/ws/analyze/`, `guests/ws/guest/`.
+- Read first: `docs/coverage/ws/notes.tsv` and `guests/ws/STATE.md`.
+- Verify: Run a synthetic cartridge that changes banks and calls the same offset in each, verifies distinct answers, and saves and reloads a known value. Test monochrome and color devices separately.
+
+### Sharp X68000 (`x68k`)
+
+#### Human68k program and machine bring-up (large; no runnable baseline)
+
+- Missing: Floppy and hard disk readers inspect Human68k files and HU executables, but there is no CPU wiring, runtime or guest stage.
+- Why: Extracting an HU executable does not apply a running machine's memory map, DOS and IOCS services or display and sound behavior.
+- Where: `guests/x68k/formats/`, `guests/x68k/tools/`, `cpus/m68k/`, `docs/coverage/x68k/areas.tsv`.
+- Read first: `guests/x68k/README.md`.
+- Verify: Load an authored HU from a synthetic image, check entry and memory layout, and run one documented DOS or IOCS call with a known result and exit.
+
+### Xbox (`xbox`)
+
+#### Interrupt delivery and kernel/device expansion (large; synthetic baseline)
+
+- Missing: The guest reads XBE and XDVDFS, resolves imports by ordinal and lifts 32-bit x86. A synthetic XBE runs through the CLI with a subset of memory and thread services. Interrupt objects are partly modeled, but interrupts are not delivered; graphics, audio and controllers are absent.
+- Why: A thread can start without proving that device events wake it or that a program can present frames, play sound or read a pad.
+- Where: `guests/xbox/stage/`, `runtime/guests/xbox/interrupt.c`, `runtime/guests/xbox/hal.c`, `docs/coverage/xbox/devices.tsv`.
+- Read first: `docs/coverage/xbox/notes.tsv` and `runtime/guests/xbox/README.md`.
+- Verify: Extend `relift/tests/e2e_xbox.rs` with one authored device interrupt and check registration, delivery, acknowledgment and waiter order before adding display and input fixtures.
+
+### Xbox 360 (`xbox360`)
+
+#### CLI and kernel beyond `DbgPrint` (large; synthetic execution and QEMU CPU baseline)
+
+- Missing: Clear XEX with no or basic compression loads and lifts on the Xenon profile. A synthetic test runs through the crate/runtime with `DbgPrint` only, but there is no relift CLI stage, broader kernel/XAM HLE, GPU, audio or input.
+- Why: Matching QEMU output for a CPU test does not prove console kernel, device or application startup behavior.
+- Where: `guests/xbox360/formats/`, `guests/xbox360/guest/`, `runtime/guests/xbox360/`, `gpus/xenos/`.
+- Read first: `guests/xbox360/STATE.md`, `docs/coverage/xbox360/kernel.tsv` and `docs/coverage/xbox360/xam.tsv`.
+- Verify: Expose the authored XEX through import/build/run, keep its known stdout check, then add one measured memory or thread import at a time with ordinal resolution and explicit unknown-import stops.
+
+### Xbox One (`xboxone`)
+
+#### Planned format and ABI baseline (large; no hardware or runnable baseline documented)
+
+- Missing: Planned only. The coverage inventory has CPU and GPU ISA tables, not an Xbox One loader, runtime or CLI stage. The README lists no public OS or graphics spec for the guest.
+- Why: An ISA inventory does not define what executable inputs, kernel calls or graphics packets the guest can use.
+- Where: `docs/coverage/xboxone/areas.tsv`, `docs/coverage/xboxone/isa.tsv`, `README.md`.
+- Verify: First identify publicly documented input and ABI surfaces and write synthetic format fixtures. Require an authored executable with a measurable exit before describing a runnable guest; treat GPU support as a separate milestone.
+
+### ZX Spectrum and Amstrad CPC (`zx`)
+
+#### Spectrum snapshot execution and tape flow (large; reader-only baseline)
+
+- Missing: TAP, TZX/CDT, `.z80`, Spectrum/CPC `.sna` and DSK/EDSK inspection is present. The Spectrum still has no CPU-to-machine wiring or runnable guest. Several TZX control-flow blocks are framed without executing jumps, calls, returns or selections.
+- Why: A snapshot's stored registers and banks and a tape's block listing do not reconstruct a running ULA, keyboard or tape input.
+- Where: `guests/zx/formats/`, `guests/zx/tools/`, `cpus/z80/`.
+- Read first: `guests/zx/README.md` and `docs/coverage/zx/notes.tsv`. Treat a standalone CPC machine as a separate stage from shared media parsing.
+- Verify: Restore an authored Spectrum snapshot, lift the entry and drive a known screen and keyboard result. Add a separate tape case with bounded call/return and pulse assertions.
 
 ## 2. CPU and GPU translators
 
