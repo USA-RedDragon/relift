@@ -325,9 +325,9 @@ guests/snes/formats/src/map.rs	coverage	snes/modes	map.lorom map.hirom map.exhir
 guests/n64/stage/src/lib.rs	coverage	n64/disk	ipl.import save.disk-swap
 guests/n64/analyze/tests/ipl.rs	coverage-test	n64/disk	ipl.lift boot.ipl
 runtime/guests/n64/si.c	coverage	n64/modes	si.dma.4byte
-runtime/guests/n64/si.c	coverage	n64/registers	0x04800008 0x04800014
+runtime/guests/n64/si.c	coverage	n64/registers	0x04800008 0x04800014 0x1FC00800
 runtime/guests/n64/tests/test_si.c	coverage-test	n64/modes	si.dma.4byte
-runtime/guests/n64/tests/test_si.c	coverage-test	n64/registers	0x04800008 0x04800014
+runtime/guests/n64/tests/test_si.c	coverage-test	n64/registers	0x04800008 0x04800014 0x1FC00800
 runtime/guests/n64/pad.c	coverage	n64/modes	pif.ports.1 pif.ports.2-4
 runtime/guests/n64/tests/test_pad.c	coverage-test	n64/modes	pif.ports.2-4
 runtime/guests/n64/pak.c	coverage	n64/modes	pif.pak.controller pif.pak.rumble pif.pak.status-byte pif.pak.bio

@@ -55,7 +55,7 @@ registers	partial	0x04700018	Write clears the latch; no error or over-range flag
 registers	partial	0x0470001C	Write resets the bank latch; active bank status is not computed
 registers	partial	0x04800008 0x04800014	Shared latch transfers use the last direct PIF address; exact busy and interrupt behavior needs hardware measurement
 registers	partial	0x1FC00000	Reads give 0; the console's PIF boot is not run, the runtime sets what it leaves
-registers	n/a	0x1FC00800	Reserved, unknown usage; no program uses it
+registers	partial	0x1FC00800	PIF RAM aliases are readable and writable across the 1 MiB SI window; ROM aliases share the zero-filled boot replacement
 registers	n/a	0x1FD00000 0x20000000	Unused address range forwarded to the PI bus; no device answers
 registers	partial	0x1FC007FF:0x02	The flag skips the joybus run; the 15-byte challenge is not answered
 registers	n/a	0x1FC007FF:0x10	Sent only by the PIF-ROM boot code, which relift does not run

@@ -291,6 +291,23 @@ TEST(n64_pif_ram_by_the_cpu_and_the_write_window_of_the_bus)
     mach_free(&t);
 }
 
+TEST(n64_pif_rom_and_ram_mirror_across_the_si_address_window)
+{
+    mach t;
+    mach_new(&t);
+    rl_n64_write(t.m, 0x1FCFFFC4u, 4, 0x1234ABCDu);
+    advance(&t, 4000);
+    CHECK_EQ(rl_n64_read(t.m, PIF_RAM + 4u, 4), 0x1234ABCDu);
+    CHECK_EQ(rl_n64_read(t.m, PIF_RAM + 0x804u, 4), 0x1234ABCDu);
+    CHECK_EQ(rl_n64_read(t.m, PIF_RAM + 8u, 4), 0u);
+    rl_n64_write(t.m, 0x1FC00800u, 4, 0xFFFFFFFFu);
+    advance(&t, 4000);
+    CHECK_EQ(rl_n64_read(t.m, 0x1FC00800u, 4), 0u);
+    CHECK_EQ(rl_n64_read(t.m, 0x1FC00000u, 4), 0u);
+    CHECK_EQ(rl_n64_read(t.m, PIF_RAM + 4u, 4), 0x1234ABCDu);
+    mach_free(&t);
+}
+
 TEST(n64_si_short_write_uses_the_latched_pif_address_not_rdram)
 {
     mach t;
