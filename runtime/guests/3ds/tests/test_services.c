@@ -800,6 +800,48 @@ TEST(fs_deletes_entries_only_inside_owned_directories)
     CHECK(access(local, F_OK) != 0);
 }
 
+TEST(fs_project_roots_keep_legacy_data_separate)
+{
+    char dir[512], old[600], next[600], path[700], log[600], text[2048];
+    if (!T_FIXTURE(t_fixture_mkdtemp(dir, sizeof dir, "rl_3ds_project_XXXXXX")) || !T_FIXTURE(boot()))
+        return;
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
+    rl_settings_set_game("alpha");
+    ctr_fs_configure(NULL, "same title");
+    snprintf(old, sizeof old, "%s/same_title-sdmc", dir);
+    snprintf(next, sizeof next, "%s/3ds-alpha/sdmc", dir);
+    snprintf(log, sizeof log, "%s/messages", dir);
+    if (!T_FIXTURE(mkdir(old, 0700) == 0))
+        return;
+    FILE *capture = fopen(log, "wb");
+    int saved = dup(STDERR_FILENO);
+    if (!T_FIXTURE(capture && saved >= 0 && dup2(fileno(capture), STDERR_FILENO) >= 0))
+        return;
+    bool resolved = ctr_fs_host_dir(9, path, sizeof path) && ctr_fs_host_dir(9, path, sizeof path);
+    fflush(stderr);
+    int restored = dup2(saved, STDERR_FILENO);
+    close(saved);
+    fclose(capture);
+    CHECK(restored >= 0);
+    CHECK(resolved);
+    CHECK(!strcmp(path, next));
+    CHECK(host_text(log, text, sizeof text));
+    const char *warning = strstr(text, old);
+    CHECK(warning && strstr(text, next));
+    CHECK(!strstr(warning + strlen(old), old));
+    CHECK(access(old, F_OK) == 0 && access(next, F_OK) != 0);
+    rl_ctx *c = caller();
+    uint32_t fs = service(c, "fs:USER"), hi = 0;
+    CHECK(sdmc_archive(c, fs, 9, &hi) != 0);
+    CHECK(access(old, F_OK) == 0 && access(next, F_OK) == 0);
+    rl_settings_set_game("beta");
+    ctr_fs_configure(NULL, "same title");
+    snprintf(next, sizeof next, "%s/3ds-beta/savedata", dir);
+    CHECK(ctr_fs_host_dir(4, path, sizeof path));
+    CHECK(!strcmp(path, next));
+}
+
 TEST(fs_delete_extdata_unlinks_only_the_link)
 {
     char dir[512], tree[600], other[600], link[640], sentinel[640], text[32];
