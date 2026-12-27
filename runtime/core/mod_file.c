@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <relift/filesave.h>
 #include <relift/mod_file.h>
+#include <relift/save_paths.h>
 #include <relift/settings.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -27,9 +28,9 @@ struct rl_save_parent {
     bool uncertain;
 };
 
-static int descend(int parent, const char *name, bool *uncertain, bool create_dirs)
+static int descend(int parent, const char *name, bool *uncertain, bool create_dirs, bool follow)
 {
-    int flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+    int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC | (follow ? 0 : O_NOFOLLOW);
     int fd = openat(parent, name, flags);
     if (create_dirs && fd < 0 && errno == ENOENT) {
         if (mkdirat(parent, name, 0700) && errno != EEXIST)
@@ -37,6 +38,18 @@ static int descend(int parent, const char *name, bool *uncertain, bool create_di
         if (fsync(parent))
             *uncertain = true;
         fd = openat(parent, name, flags);
+    }
+    return fd;
+}
+static int walk_dirs(rl_save_parent *s, int fd, char *path, bool create_dirs, bool follow)
+{
+    char *ctx = NULL;
+    for (char *p = strtok_r(path, "/", &ctx); fd >= 0 && p; p = strtok_r(NULL, "/", &ctx)) {
+        if (!strcmp(p, "."))
+            continue;
+        int child = !follow && !strcmp(p, "..") ? -1 : descend(fd, p, &s->uncertain, create_dirs, follow);
+        close(fd);
+        fd = child;
     }
     return fd;
 }
@@ -74,20 +87,24 @@ static bool pin_root(rl_save_parent *s, char *path, bool create_dirs)
 #else
     int fd = open(*path == '/' ? "/" : ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 #endif
-    char *ctx = NULL;
-    for (char *p = strtok_r(path, "/", &ctx); fd >= 0 && p; p = strtok_r(NULL, "/", &ctx)) {
-        if (!strcmp(p, "."))
-            continue;
-        int child = !strcmp(p, "..") ? -1 : descend(fd, p, &s->uncertain, create_dirs);
-        close(fd);
-        fd = child;
-    }
-    s->dir = fd;
-    return fd >= 0;
+    s->dir = walk_dirs(s, fd, path, create_dirs, false);
+    return s->dir >= 0;
 }
+#if !defined(__wasi__)
+static bool pin_global_root(rl_save_parent *s, char *base, char *path)
+{
+    int fd = open(base, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0 && errno == ENOENT) {
+        fd = open(*base == '/' ? "/" : ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        fd = walk_dirs(s, fd, base, true, true);
+    }
+    s->dir = walk_dirs(s, fd, path, true, false);
+    return s->dir >= 0;
+}
+#endif
 static bool pin_child(rl_save_parent *s, const rl_save_parent *p, const char *name)
 {
-    s->dir = descend(p->dir, name, &s->uncertain, true);
+    s->dir = descend(p->dir, name, &s->uncertain, true, false);
     return s->dir >= 0;
 }
 static void close_parent(rl_save_parent *s)
@@ -170,14 +187,20 @@ void rl_save_parent_release(rl_save_parent *p)
         close_parent(p);
 }
 
-static rl_mod_file_result open_parent(char *path, bool create_dirs, rl_save_parent **out)
+static rl_mod_file_result open_parent(char *path, bool create_dirs, char *trusted, rl_save_parent **out)
 {
     *out = NULL;
     rl_save_parent *p = calloc(1, sizeof *p);
     if (!p)
         return RL_MOD_FILE_IO;
     atomic_init(&p->refs, 1);
-    if (!pin_root(p, path, create_dirs)) {
+#if !defined(_WIN32) && !defined(__wasi__)
+    bool ok = trusted ? pin_global_root(p, trusted, path) : pin_root(p, path, create_dirs);
+#else
+    (void)trusted;
+    bool ok = pin_root(p, path, create_dirs);
+#endif
+    if (!ok) {
         free(p);
         return RL_MOD_FILE_UNAVAILABLE;
     }
@@ -218,7 +241,7 @@ rl_save_parent *rl_save_parent_open(const char *mount, const char *relative)
         return NULL;
     slash[1] = 0;
     rl_save_parent *parent;
-    open_parent(path, false, &parent);
+    open_parent(path, false, NULL, &parent);
     return parent;
 }
 
@@ -244,6 +267,40 @@ void rl_mod_file_scope_close(rl_mod_file_scope *s)
         rl_save_parent_release(s->parent);
         free(s);
     }
+}
+
+static rl_mod_file_result open_global_parent(const char *id, rl_save_parent **out)
+{
+#if defined(_WIN32) || defined(__wasi__)
+    char root[4096], path[4352];
+    if (!rl_file_save_path(root, sizeof root, "save/mod-data", ""))
+        return RL_MOD_FILE_UNAVAILABLE;
+    snprintf(path, sizeof path, "%s/%s/global", root, id);
+    return open_parent(path, true, NULL, out);
+#else
+    char base[4096] = ".", path[128];
+    const char *managed = "save/mod-data";
+    const char *dir = rl_setting_str("save.dir");
+    if (*dir) {
+        size_t len = strlen(dir);
+        while (len > 1 && rl_save_path_sep(dir[len - 1]))
+            len--;
+        if (len >= sizeof base)
+            return RL_MOD_FILE_UNAVAILABLE;
+        memcpy(base, dir, len);
+        base[len] = 0;
+        managed = "mod-data";
+    } else {
+        const char *app = rl_settings_app();
+        if (!app || !rl_settings_user_dir(base, sizeof base - sizeof "/save", app))
+            memcpy(base, ".", sizeof ".");
+    }
+    size_t len = strlen(base);
+    if (len + !rl_save_path_sep(base[len - 1]) + strlen(managed) >= sizeof base)
+        return RL_MOD_FILE_UNAVAILABLE;
+    snprintf(path, sizeof path, "%s/%s/global", managed, id);
+    return open_parent(path, true, base, out);
+#endif
 }
 
 static rl_mod_file_result acquire(uint32_t mod, const rl_mod_save_file *event, rl_mod_file_scope **out)
@@ -289,11 +346,7 @@ static rl_mod_file_result acquire(uint32_t mod, const rl_mod_save_file *event, r
             result = directory(mods, id, &s->parent);
         rl_save_parent_release(mods);
     } else {
-        char root[4096], path[4352];
-        if (rl_file_save_path(root, sizeof root, "save/mod-data", "")) {
-            snprintf(path, sizeof path, "%s/%s/global", root, id);
-            result = open_parent(path, true, &s->parent);
-        }
+        result = open_global_parent(id, &s->parent);
     }
     if (result != RL_MOD_FILE_OK) {
         free(s);

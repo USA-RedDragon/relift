@@ -177,13 +177,22 @@ static void trim_games(DIR *root, const char *current)
     free(games);
 }
 
-static bool prepare_game(const char *base, const char *key)
+static bool prepare_game(const char *base, const char *subdir, const char *key)
 {
     if (!make_dirs(base))
         return false;
-    int parent = open_dir(AT_FDCWD, base);
+    int parent = open(base, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (parent < 0)
         return false;
+    if (subdir) {
+        int child = -1;
+        if (mkdirat(parent, subdir, 0755) == 0 || errno == EEXIST)
+            child = open_dir(parent, subdir);
+        close(parent);
+        if (child < 0)
+            return false;
+        parent = child;
+    }
     DIR *root = fdopendir(parent);
     if (!root) {
         close(parent);
@@ -210,7 +219,7 @@ static bool prepare_game(const char *base, const char *key)
     return ok;
 }
 
-int rl_driver_cache_apply(const char *base, const char *game)
+static int apply(const char *base, const char *subdir, const char *game)
 {
     if (!base || !*base)
         return 0;
@@ -241,7 +250,8 @@ int rl_driver_cache_apply(const char *base, const char *game)
 #endif
     if (mesa || nvidia) {
         char dir[1024];
-        if (snprintf(dir, sizeof dir, "%s/%s", base, key) >= (int)sizeof dir || !prepare_game(base, key)) {
+        int n = snprintf(dir, sizeof dir, "%s%s%s/%s", base, subdir ? "/" : "", subdir ? subdir : "", key);
+        if (n < 0 || n >= (int)sizeof dir || !prepare_game(base, subdir, key)) {
             rl_log(RL_LOG_WARN, "driver-cache", "driver shader cache: cannot make a folder under %s", base);
             return 0;
         }
@@ -265,6 +275,8 @@ int rl_driver_cache_apply(const char *base, const char *game)
     return set;
 }
 
+int rl_driver_cache_apply(const char *base, const char *game) { return apply(base, NULL, game); }
+
 /** @brief Set once rl_driver_cache_setup has run (rl_driver_cache_rearm clears it for a test). */
 static int g_done;
 
@@ -283,11 +295,10 @@ void rl_driver_cache_setup(void)
     char base[1024];
     if (!rl_settings_user_dir(base, sizeof base - sizeof "/driver-cache", "relift"))
         return;
-    strcat(base, "/driver-cache");
     const char *game = rl_driver_cache_game();
     if (!game)
         game = rl_app_title(NULL, 0);
-    rl_driver_cache_apply(base, game ? game : rl_settings_app());
+    apply(base, "driver-cache", game ? game : rl_settings_app());
 }
 #else
 

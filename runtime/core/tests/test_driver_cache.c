@@ -80,6 +80,63 @@ TEST(driver_cache_bounds_nvidia_and_mesa_in_the_same_game_folder)
     clear_env();
 }
 
+TEST(driver_cache_accepts_a_configured_base_link)
+{
+    clear_env();
+    char root[PATH_MAX], base[PATH_MAX + 16], target[PATH_MAX + 16], game[PATH_MAX + 32];
+    CHECK(t_mkdtemp(root, sizeof root, "rl_driver_cache_XXXXXX"));
+    snprintf(base, sizeof base, "%s/alias", root);
+    snprintf(target, sizeof target, "%s/target", root);
+    snprintf(game, sizeof game, "%s/game-link", target);
+    CHECK_EQ(mkdir(target, 0700), 0);
+    CHECK_EQ(symlink("target", base), 0);
+    CHECK_EQ(rl_driver_cache_apply(base, "link"), 5);
+    struct stat st;
+    CHECK_EQ(stat(game, &st), 0);
+    CHECK(S_ISDIR(st.st_mode));
+    snprintf(game, sizeof game, "%s/game-link", base);
+    CHECK(!strcmp(getenv("MESA_SHADER_CACHE_DIR"), game));
+    rl_driver_cache_rearm();
+    clear_env();
+    CHECK_EQ(nftw(root, remove_entry, 16, FTW_DEPTH | FTW_PHYS), 0);
+}
+
+TEST(driver_cache_setup_rejects_links_below_the_user_folder)
+{
+    clear_env();
+    char root[PATH_MAX], alias[PATH_MAX + 16], cache[PATH_MAX + 32], target[PATH_MAX + 16];
+    CHECK(t_mkdtemp(root, sizeof root, "rl_driver_cache_XXXXXX"));
+    char abs[PATH_MAX];
+    CHECK(realpath(root, abs));
+    char *xdg = getenv("XDG_DATA_HOME") ? strdup(getenv("XDG_DATA_HOME")) : NULL;
+    CHECK_EQ(setenv("XDG_DATA_HOME", abs, 1), 0);
+    snprintf(alias, sizeof alias, "%s/relift", root);
+    snprintf(target, sizeof target, "%s/target", root);
+    snprintf(cache, sizeof cache, "%s/driver-cache", alias);
+    CHECK_EQ(mkdir(target, 0700), 0);
+    CHECK_EQ(symlink("target", alias), 0);
+    CHECK_EQ(symlink(".", cache), 0);
+    rl_driver_cache_rearm();
+    rl_driver_cache_setup();
+    CHECK(!getenv("MESA_SHADER_CACHE_DIR"));
+    CHECK_EQ(unlink(cache), 0);
+    CHECK_EQ(mkdir(cache, 0700), 0);
+    rl_driver_cache_rearm();
+    rl_driver_cache_setup();
+    CHECK(getenv("MESA_SHADER_CACHE_DIR"));
+    struct stat st;
+    CHECK_EQ(stat(getenv("MESA_SHADER_CACHE_DIR"), &st), 0);
+    CHECK(S_ISDIR(st.st_mode));
+    rl_driver_cache_rearm();
+    clear_env();
+    if (xdg)
+        CHECK_EQ(setenv("XDG_DATA_HOME", xdg, 1), 0);
+    else
+        CHECK_EQ(unsetenv("XDG_DATA_HOME"), 0);
+    free(xdg);
+    CHECK_EQ(nftw(root, remove_entry, 16, FTW_DEPTH | FTW_PHYS), 0);
+}
+
 /* Sparse files model a full disk cache without spending GiBs in the suite. The newest game gets room to grow. */
 TEST(driver_cache_evicts_oversize_and_least_recently_used_games)
 {

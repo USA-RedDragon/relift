@@ -8,6 +8,7 @@
 #endif
 #include <assert.h>
 #include <relift/mods.h>
+#include <relift/settings.h>
 #include <stdio.h>
 #include <string.h>
 #include <dirent.h>
@@ -60,10 +61,27 @@ int __wrap_fstat(int fd, struct stat *st)
 bool rl_mod_on(uint32_t i) { return i < 2; }
 const char *rl_mod_file_key(uint32_t i) { return i == 0 ? "mod.first" : i == 1 ? "mod.second" : NULL; }
 const char *rl_settings_game(void) { return "game"; }
+#ifndef _WIN32
+static const char *save_dir = "", *app_dir;
+const char *rl_setting_str(const char *key) { assert(!strcmp(key, "save.dir")); return save_dir; }
+const char *rl_settings_app(void) { return app_dir ? "game" : NULL; }
+bool rl_settings_user_dir(char *out, size_t n, const char *app)
+{
+    assert(!strcmp(app, "game"));
+    int len = app_dir ? snprintf(out, n, "%s", app_dir) : -1;
+    return len > 0 && (size_t)len < n;
+}
+#endif
 bool rl_file_save_path(char *out, size_t n, const char *rom, const char *suffix)
 {
     (void)rom;
     (void)suffix;
+#ifndef _WIN32
+    if (*save_dir)
+        return snprintf(out, n, "%s/mod-data", save_dir) > 0;
+    if (app_dir)
+        return snprintf(out, n, "%s/save/mod-data", app_dir) > 0;
+#endif
     return snprintf(out, n, "save/mod-data") > 0;
 }
 #ifdef TEST_FORCE_NT_PLAIN
@@ -132,6 +150,45 @@ static void verify_sibling(const char *dir)
     closedir(d);
     assert(found == 1 && "expected a namespaced sidecar beside the save");
 }
+#ifndef _WIN32
+static void check_global_host_aliases(void)
+{
+    assert(!make_dir("alias-target"));
+    assert(!symlink("alias-target", "alias-root"));
+    save_dir = "alias-root/new/nested";
+    assert(!make_dir("explicit-target"));
+    assert(!symlink("explicit-target", "explicit-root"));
+    rl_mod_file_scope *s = NULL;
+    assert(rl_mod_file_scope_open(0, &s) == RL_MOD_FILE_OK);
+    roundtrip(s);
+    rl_mod_file_scope_close(s);
+    assert(!access("alias-target/new/nested/mod-data", F_OK));
+    assert(access("alias-target/new/nested/save", F_OK));
+
+    save_dir = "explicit-root";
+    assert(rl_mod_file_scope_open(0, &s) == RL_MOD_FILE_OK);
+    roundtrip(s);
+    rl_mod_file_scope_close(s);
+    assert(!access("explicit-target/mod-data", F_OK));
+
+    save_dir = "";
+    app_dir = "alias-root";
+    assert(!make_dir("outside"));
+    assert(!symlink("../outside", "alias-target/save"));
+    assert(rl_mod_file_scope_open(0, &s) == RL_MOD_FILE_UNAVAILABLE && !s);
+    assert(access("outside/mod-data", F_OK));
+    assert(!unlink("alias-target/save"));
+    assert(!make_dir("alias-target/save"));
+    assert(!symlink("../../outside", "alias-target/save/mod-data"));
+    assert(rl_mod_file_scope_open(0, &s) == RL_MOD_FILE_UNAVAILABLE && !s);
+    assert(!unlink("alias-target/save/mod-data"));
+    assert(rl_mod_file_scope_open(0, &s) == RL_MOD_FILE_OK);
+    roundtrip(s);
+    rl_mod_file_scope_close(s);
+    assert(!access("alias-target/save/mod-data", F_OK));
+    app_dir = NULL;
+}
+#endif
 #ifdef TEST_OVERLAP
 static pthread_barrier_t staged, written;
 static atomic_bool pause_swap;
@@ -215,6 +272,9 @@ static void large_write(rl_mod_file_scope *scope)
 int main(void)
 {
     rl_mod_file_scope *s = NULL;
+#ifndef _WIN32
+    check_global_host_aliases();
+#endif
 #ifdef TEST_ALLOC_FAILURE
     check_allocations(NULL);
 #endif
