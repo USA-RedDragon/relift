@@ -12,25 +12,34 @@ use relift_gb_formats::synth;
 
 #[test]
 fn mbc7_release_executes_reset_zero_and_high_rom_banks() {
+    banked_release_runs(0x22, 0x07, [(1, 1), (0, 0), (0x81, 0x81)]);
+}
+
+#[test]
+fn huc1_release_executes_reset_zero_and_masked_rom_banks() {
+    banked_release_runs(0xff, 0x06, [(1, 1), (0, 0), (0x7f, 0x3f)]);
+}
+
+fn banked_release_runs(cart_type: u8, rom_size: u8, banks: [(u8, u8); 3]) {
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");
         return;
     }
-    let root = tiny::scratch("e2e-gb-mbc7");
+    let root = tiny::scratch(&format!("e2e-gb-banks-{cart_type:02x}"));
     let project = root.join("sample");
     std::fs::create_dir_all(&project).unwrap();
-    let image = root.join("mbc7.gbc");
+    let image = root.join("banked.gbc");
     let cache = root.join("cache").display().to_string();
     let mut rom = synth::rom(&synth::Spec {
-        cart_type: 0x22,
-        rom_size: 0x07,
+        cart_type,
+        rom_size,
         ..synth::Spec::default()
     });
     rom[0x150..].fill(0xd3);
     let mut pc = 0x150;
-    for (bank, marker) in [(1, 0x5a), (0, 0xa5), (0x81, 0x3c)] {
+    for ((selector, bank), marker) in banks.into_iter().zip([0x5a, 0xa5, 0x3c]) {
         if pc != 0x150 {
-            let switch = [0x3e, bank, 0xea, 0, 0x20];
+            let switch = [0x3e, selector, 0xea, 0, 0x20];
             rom[pc..pc + switch.len()].copy_from_slice(&switch);
             pc += switch.len();
         }

@@ -107,6 +107,25 @@ fn mbc7_discovers_reset_bank_zero_and_high_rom_bit() {
 }
 
 #[test]
+fn huc1_discovers_six_bit_rom_banks_including_zero() {
+    let r = Cart::new(0xff, 0x06)
+        .put(
+            0,
+            0x150,
+            &[
+                0xaf, 0xea, 0x04, 0x20, 0xcd, 0x00, 0x42, 0x3e, 0x7f, 0xea, 0xff, 0x3f, 0xcd, 0x00,
+                0x43, 0xc9,
+            ],
+        )
+        .put(0, 0x4200, &[0xc9])
+        .put(0x3f, 0x4300, &[0xc9])
+        .analyze();
+    assert!(has(&r, 0, 0x4200), "bank zero: {:?}", r.functions.keys());
+    assert!(has(&r, 0x3f, 0x4300));
+    assert!(!has(&r, 0x7f, 0x4300));
+}
+
+#[test]
 fn reset_state_maps_bank_one() {
     let r = Cart::new(0x19, 0x02)
         .put(0, 0x150, &[0xCD, 0x00, 0x40, 0xC9])
