@@ -54,7 +54,7 @@ pub(super) fn live_buffer(i: &Inst) -> bool {
     let Ok(k) = kind(i, "BUFFER_") else {
         return false;
     };
-    k.size == 4 && i.field("VDATA").is_some_and(|v| v <= 256 - k.count)
+    (k.size == 4 || (k.load && !k.signed)) && i.field("VDATA").is_some_and(|v| v <= 256 - k.count)
 }
 
 impl Tx {

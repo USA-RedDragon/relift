@@ -221,3 +221,34 @@ fn ps5_live_vector_dwords_check_each_component() {
         }
     }
 }
+#[test]
+fn ps5_live_unsigned_narrow_loads_end_exactly_at_the_bound() {
+    let mut abi = [0; 42];
+    abi[3] = 0x31014fac;
+    let mem = [5, 0xface1234];
+    for (op, bytes, value) in [(8, 1, 0xfa), (10, 2, 0xface)] {
+        let code = [
+            0xe0000000 | (op << 18) | (8 - bytes),
+            0x80000100,
+            0xbf8c0000,
+            0xdc708000,
+            0x00060100,
+            0xbf810000,
+        ];
+        for (limit, expected) in [(8, value), (7, 0)] {
+            abi[2] = limit;
+            let (a, m) = run_live(&code, &abi, &mem);
+            assert_eq!((a[33], m[0], m[1]), (0, expected, mem[1]));
+        }
+        abi[2] = 8;
+        let (a, _) = run_live(&code, &abi, &mem[..1]);
+        assert_eq!(a[33], fault::OUTSIDE);
+        assert_eq!(&a[38..], &[1, 8 - bytes, 0, bytes]);
+    }
+    for op in [9, 11, 24, 26] {
+        let p = Isa::Ps5
+            .decode_all(&[0xe0000000 | (op << 18), 0x80000100, 0xbf810000])
+            .unwrap();
+        assert!(lower_ps5_live_v1(&p, &Options::compute_wave(8, [1, 1, 1], 0, 0)).is_err());
+    }
+}
