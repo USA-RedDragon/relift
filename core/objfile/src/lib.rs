@@ -67,8 +67,32 @@ pub enum Machine {
     Mips32,
     /// 32-bit little-endian MIPS.
     Mips32El,
+    /// Big-endian MIPS with 64-bit registers and the ELF32 n32 ABI.
+    MipsN32,
+    /// Little-endian MIPS with 64-bit registers and the ELF32 n32 ABI.
+    MipsN32El,
+    /// Big-endian MIPS with 64-bit registers and pointers.
+    Mips64,
+    /// Little-endian MIPS with 64-bit registers and pointers.
+    Mips64El,
     /// Another machine, by its format's code.
     Other(u32),
+}
+
+impl Machine {
+    /// Whether this is any MIPS machine and ABI recognized by the object reader.
+    #[must_use]
+    pub fn is_mips(self) -> bool {
+        matches!(
+            self,
+            Self::Mips32
+                | Self::Mips32El
+                | Self::MipsN32
+                | Self::MipsN32El
+                | Self::Mips64
+                | Self::Mips64El
+        )
+    }
 }
 
 /// The size of a pointer in the file's own address space.

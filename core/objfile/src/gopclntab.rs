@@ -47,6 +47,10 @@ fn code_alignment(machine: Machine) -> u64 {
         | Machine::Riscv32
         | Machine::Mips32
         | Machine::Mips32El
+        | Machine::MipsN32
+        | Machine::MipsN32El
+        | Machine::Mips64
+        | Machine::Mips64El
         | Machine::Other(_) => 4,
     }
 }

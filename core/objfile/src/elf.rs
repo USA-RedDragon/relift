@@ -17,6 +17,7 @@ const PT_TLS: u32 = 7;
 const PT_GNU_EH_FRAME: u32 = 0x6474_e550;
 const PT_GNU_STACK: u32 = 0x6474_e551;
 const PT_MIPS_ABIFLAGS: u32 = 0x7000_0003;
+const EF_MIPS_ABI2: u32 = 0x20;
 
 const SHT_SYMTAB: u32 = 2;
 const SHT_NOBITS: u32 = 8;
@@ -294,6 +295,7 @@ fn parse_inner(file: &[u8], seal: Option<&mut Vec<std::ops::Range<u64>>>) -> Res
         }
         None => return err("truncated ELF header"),
     };
+    let flags = lay.u32(file, if lay.wide { 48 } else { 36 }).unwrap_or(0);
     let machine = match lay.u16(file, 18) {
         Some(EM_AARCH64) => Machine::Aarch64,
         Some(EM_386) => Machine::X86,
@@ -301,13 +303,14 @@ fn parse_inner(file: &[u8], seal: Option<&mut Vec<std::ops::Range<u64>>>) -> Res
         Some(EM_PPC) => Machine::Ppc,
         Some(EM_PPC64) => Machine::Ppc64,
         Some(EM_ARM) => Machine::Arm,
-        Some(EM_MIPS) if !lay.wide => {
-            if lay.big {
-                Machine::Mips32
-            } else {
-                Machine::Mips32El
-            }
-        }
+        Some(EM_MIPS) => match (lay.wide, flags & EF_MIPS_ABI2 != 0, lay.big) {
+            (false, false, true) => Machine::Mips32,
+            (false, false, false) => Machine::Mips32El,
+            (false, true, true) => Machine::MipsN32,
+            (false, true, false) => Machine::MipsN32El,
+            (true, _, true) => Machine::Mips64,
+            (true, _, false) => Machine::Mips64El,
+        },
         Some(EM_RISCV) if !lay.big => {
             if lay.wide {
                 Machine::Riscv64
@@ -430,9 +433,9 @@ fn parse_inner(file: &[u8], seal: Option<&mut Vec<std::ops::Range<u64>>>) -> Res
         exec_stack: false,
         gnu_stack: None,
         bti: false,
-        flags: lay.u32(file, if lay.wide { 48 } else { 36 }).unwrap_or(0),
+        flags,
         arm_cpu_arch: None,
-        mips_fp_abi: if matches!(machine, Machine::Mips32 | Machine::Mips32El) {
+        mips_fp_abi: if machine.is_mips() {
             phdrs
                 .iter()
                 .find(|p| p.kind == PT_MIPS_ABIFLAGS)
