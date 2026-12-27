@@ -240,7 +240,7 @@ TEST(a_waiter_wakes_for_a_blocked_signal_in_its_mask_and_is_interrupted_by_a_han
 typedef struct sfd_change {
     long reader;
     int64_t fd, changed;
-    bool parked, read_done, fallback;
+    bool replace, parked, read_done, fallback;
     pthread_mutex_t lock;
     pthread_cond_t cond;
 } sfd_change;
@@ -277,6 +277,11 @@ static void *sfd_change_mask(void *arg)
         rl_thread_bind(rt);
         lx_signal_post(L_SIGUSR2, L_SI_USER, 99, 0);
         uint64_t args[6] = { (uint64_t)s->fd, SET + 8, 8, 0, 0, 0 };
+        if (s->replace) {
+            uint64_t old[6] = { (uint64_t)s->fd };
+            lx_dispatch(rt->ctx, rl_mem_base(), NR_close, old);
+            args[0] = (uint64_t)-1;
+        }
         s->changed = lx_dispatch(rt->ctx, rl_mem_base(), NR_signalfd4, args);
         rl_thread_bind(NULL);
         rl_thread_free(rt);
@@ -323,6 +328,35 @@ TEST(a_blocked_signalfd_read_rechecks_the_descriptor_mask_after_a_change)
     CHECK_EQ(si32(0), L_SIGUSR2);
     CHECK(!s.fallback);
     CHECK_EQ(sq_sys(c, NR_close, fd, 0, 0, 0), 0);
+}
+
+TEST(a_blocked_signalfd_read_keeps_its_own_mask_when_the_descriptor_is_replaced)
+{
+    rl_ctx *c = sq_boot();
+    CHECK(c != NULL);
+    uint64_t masks[] = { sbit(L_SIGUSR1), sbit(L_SIGUSR2) };
+    lx_cur()->blocked = masks[0] | masks[1];
+    rl_vm_kernel_write(&lx.vm, SET, masks, sizeof masks);
+    int64_t fd = sq_sys(c, NR_signalfd4, (uint64_t)-1, SET, 8, 0);
+    CHECK(fd >= 0);
+    sfd_change s = { .reader = syscall(SYS_gettid), .fd = fd, .replace = true, .changed = -L_ENOMEM,
+                     .lock = PTHREAD_MUTEX_INITIALIZER, .cond = PTHREAD_COND_INITIALIZER };
+    pthread_t th;
+    CHECK_EQ(pthread_create(&th, NULL, sfd_change_mask, &s), 0);
+    int64_t got = sq_sys(c, NR_read, fd, INFO, 128, 0);
+    pthread_mutex_lock(&s.lock);
+    s.read_done = true;
+    pthread_cond_signal(&s.cond);
+    pthread_mutex_unlock(&s.lock);
+    CHECK_EQ(pthread_join(th, NULL), 0);
+    pthread_mutex_destroy(&s.lock);
+    pthread_cond_destroy(&s.cond);
+    CHECK(s.parked);
+    CHECK(s.changed >= 0);
+    CHECK_EQ(got, 128);
+    CHECK_EQ(si32(0), L_SIGUSR1);
+    CHECK(s.fallback);
+    CHECK_EQ(sq_sys(c, NR_close, (uint64_t)s.changed, 0, 0, 0), 0);
 }
 #endif
 
