@@ -1001,7 +1001,7 @@ impl Tx {
             rgba,
             &[resource, coord, LOD, zero],
         );
-        for c in 0..4 {
+        for c in 0..(i.raw[0] >> 8 & 15).count_ones() {
             let value = self.m.emit(op::COMPOSITE_EXTRACT, float, &[color, c]);
             let bits = self.u(value);
             self.set_vreg(dst + c, lane, bits);

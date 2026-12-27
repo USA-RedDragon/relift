@@ -228,11 +228,11 @@ pub fn lower_ngg_window(
             "NGG requires geometry stage".into(),
         ));
     }
-    validate_target(Isa::Ps5, program)?;
+    validate_target(Isa::Ps5, program, options.stage)?;
     ngg::lower(program, options)
 }
 
-fn validate_target(isa: Isa, program: &[Inst]) -> Result<(), LowerError> {
+fn validate_target(isa: Isa, program: &[Inst], stage: Stage) -> Result<(), LowerError> {
     if program.iter().any(|i| i.isa != isa) {
         return Err(LowerError::Unsupported(
             "mixed AMD instruction targets".into(),
@@ -240,6 +240,12 @@ fn validate_target(isa: Isa, program: &[Inst]) -> Result<(), LowerError> {
     }
     if isa == Isa::Ps5 {
         for i in program {
+            if i.op().opcode == 160 && i.name() == "IMAGE_SAMPLE" && stage != Stage::Pixel {
+                let error = crate::decode::unknown_mimg(i.encoding(), 160, &i.raw);
+                return Err(LowerError::Unsupported(format!(
+                    "{error} requires pixel stage"
+                )));
+            }
             if crate::ps5::unverified(i.name()) {
                 return Err(LowerError::Unsupported(format!(
                     "{}: not established for PS5",
@@ -311,7 +317,7 @@ impl Lower for Isa {
         if *self == Isa::Ps5 && options.stage == Stage::Geometry {
             return lower_ngg_passthrough(program, options);
         }
-        validate_target(*self, program)?;
+        validate_target(*self, program, options.stage)?;
         if *self == Isa::Ps5
             && options.stage == Stage::Pixel
             && !options.known_answer

@@ -61,14 +61,24 @@ impl Inst {
 pub enum Error {
     /// No encoding of the generation matches the first dword.
     Unknown(u32),
+    UnknownMimg {
+        opcode: u32,
+        fields: String,
+    },
     /// The encoding needs more dwords than were given.
-    Truncated { needed: usize, have: usize },
+    Truncated {
+        needed: usize,
+        have: usize,
+    },
 }
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Unknown(w) => write!(f, "no instruction matches {w:#010x}"),
+            Error::UnknownMimg { opcode, fields } => {
+                write!(f, "unknown MIMG opcode {opcode}:{fields}")
+            }
             Error::Truncated { needed, have } => {
                 write!(f, "instruction needs {needed} dwords, {have} given")
             }
@@ -113,9 +123,16 @@ impl Decode for Isa {
                 .iter()
                 .find(|f| f.name == "OP")
                 .map_or(0, |f| extract(&raw, f.spans));
-            let Ok(at) = e.ops.binary_search_by_key(&opcode, |&(o, _)| u32::from(o)) else {
-                continue;
-            };
+            let entry = e.ops.binary_search_by_key(&opcode, |&(o, _)| u32::from(o));
+            if e.name == "ENC_MIMG"
+                && (entry.is_err() || (opcode == 160 && !crate::ps5::sample_160(&raw)))
+            {
+                if n < 2 {
+                    return Err(Error::Truncated { needed: 2, have: n });
+                }
+                return Err(unknown_mimg(e, opcode, &raw));
+            }
+            let Ok(at) = entry else { continue };
             let index = e.ops[at].1;
             let op = &table.ops[usize::from(index)];
             if !holds(e, op, &raw) {
@@ -158,4 +175,17 @@ fn holds(e: &Encoding, op: &Op, raw: &[u32]) -> bool {
                 .is_some_and(|f| values.contains(&(extract(raw, f.spans) as u16)))
         })
     })
+}
+pub(crate) fn unknown_mimg(e: &Encoding, opcode: u32, raw: &[u32; MAX_WORDS]) -> Error {
+    use std::fmt::Write;
+    let mut fields = String::new();
+    for field in e.fields {
+        let name = match field.name {
+            "ENCODING" | "OP" | "VADDR" | "VDATA" | "SRSRC" | "SSAMP" => continue,
+            "UNORM" => "UNRM",
+            name => name,
+        };
+        write!(fields, " {name}={}", extract(raw, field.spans)).unwrap();
+    }
+    Error::UnknownMimg { opcode, fields }
 }

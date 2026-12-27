@@ -37,6 +37,7 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     let mut saved = None;
     let mut whole = false;
     let mut sampled = false;
+    let mut red_only = false;
     let mut ready = false;
     let mut restored = false;
     let mut export = false;
@@ -87,20 +88,26 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
             "IMAGE_SAMPLE"
                 if whole
                     && !sampled
-                    && word == if volume { 0xf080_0f10 } else { 0xf080_0f08 }
+                    && if volume {
+                        word == 0xf080_0f10
+                    } else {
+                        matches!(word & !1, 0xf080_0108 | 0xf080_0f08)
+                    }
                     && i.raw[1] >> 16 == 0x40
                     && i.words() == 2 =>
             {
                 let addr = (i.raw[1] & 255) as usize;
                 let dst = (i.raw[1] >> 8 & 255) as usize;
-                if dst > 252
+                let channels = (word >> 8 & 15).count_ones() as usize;
+                if dst + channels > values.len()
                     || addr > 254
                     || values[addr..addr + 2] != [Coordinate; 2]
                     || volume && values.get(addr + 2) != Some(&Slice)
                 {
                     return unsupported(i, "point texture coordinates");
                 }
-                values[dst..dst + 4].fill(Texel);
+                values[dst..dst + channels].fill(Texel);
+                red_only = channels == 1;
                 sampled = true;
                 body.push(*i);
             }
@@ -110,8 +117,9 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
                     && !export
                     && i.words() == 1
                     && a >= 256
-                    && values[a - 256] == Texel
-                    && values[b] == Texel =>
+                    && [values[a - 256], values[b]]
+                        .into_iter()
+                        .all(|v| v == Texel || (red_only && v == Coordinate)) =>
             {
                 values[d] = Packed;
                 body.push(*i);

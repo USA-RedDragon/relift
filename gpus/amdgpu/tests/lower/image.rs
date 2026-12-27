@@ -9,6 +9,99 @@ use crate::common::*;
 use relift_gpu_amdgpu::lower::{LowerError, fault};
 use relift_gpu_nv::spirv::norm_f32;
 
+#[test]
+fn unknown_mimg_reports_split_opcode_and_flags() {
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let mut words = mimg(160, 5, 9, true, [3, 8, 2, 4]);
+    words[0] |= (1 << 7) | (1 << 15) | (1 << 17) | (1 << 25);
+    words[1] |= 1 << 30;
+    for isa in [Isa::Ps5, Isa::Gfx10_3] {
+        assert_eq!(
+            isa.decode(&words).unwrap_err().to_string(),
+            "unknown MIMG opcode 160: NSA=0 DIM=5 DLC=1 DMASK=9 UNRM=1 GLC=0 DA=0 R128=1 TFE=0 LWE=1 SLC=1 A16=1 D16=0"
+        );
+        words[0] &= !1;
+        assert_eq!(isa.decode(&words).unwrap().name(), "IMAGE_SAMPLE");
+        words[0] |= 1;
+    }
+}
+
+#[test]
+fn ps5_sample_160_is_limited_to_measured_pixel_forms() {
+    use relift_gpu_amdgpu::lower::{Lower, Options, Stage};
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    for mask in [1, 15] {
+        let words = mimg(160, 1, mask, false, [6, 8, 0, 2]);
+        let inst = Isa::Ps5.decode(&words).unwrap();
+        assert_eq!(inst.name(), "IMAGE_SAMPLE");
+        assert_eq!(inst.field("OP"), Some(160));
+        assert_eq!(inst.op().opcode, 160);
+        assert!(Isa::Gfx10_3.decode(&words).is_err());
+        for stage in [
+            Stage::Compute,
+            Stage::Vertex,
+            Stage::Geometry,
+            Stage::Hull,
+            Stage::Domain,
+        ] {
+            let options = Options::graphics(stage, 0, 0);
+            let why = Isa::Ps5.lower(&[inst], &options).unwrap_err().to_string();
+            assert!(
+                why.contains("MIMG opcode 160:") && why.contains("DIM=1"),
+                "{why}"
+            );
+        }
+        for bit in (1..18).chain([25, 62, 63]) {
+            let mut bad = words.clone();
+            bad[bit / 32] ^= 1 << (bit % 32);
+            let why = Isa::Ps5.decode(&bad).unwrap_err().to_string();
+            assert!(why.contains("MIMG opcode 160:"), "{bit}: {why}");
+        }
+    }
+}
+
+#[test]
+fn ps5_red_sample_preserves_three_live_registers() {
+    use relift_gpu_amdgpu::lower::{Lower, Options, Stage};
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let mut options = Options::graphics(Stage::Pixel, 15, 0x302);
+    options.color_format = 4;
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.combined_sampler = true;
+    let lower = |op, mask, preload| {
+        let mut words = vec![0xbe90_047e, 0xbefe_0a7e, 0x100c_040c, 0x100e_060d];
+        if preload {
+            words.extend([0x1012_040e, 0x1014_060e, 0x1016_040e]);
+        }
+        words.extend(mimg(op, 1, mask, false, [6, 8, 0, 2]));
+        words.extend([
+            0xbf8c_3f70,
+            0xbefe_0410,
+            0x5e00_1308,
+            0x5e02_170a,
+            0xf800_1c0f,
+            0xffff_0100,
+            0xbf81_0000,
+        ]);
+        let program = Isa::Ps5.decode_all(&words).unwrap();
+        Isa::Ps5.lower(&program, &options)
+    };
+    let red = lower(32, 1, true).unwrap();
+    assert_eq!(lower(160, 1, true).unwrap(), red);
+    assert_ne!(lower(32, 15, true).unwrap(), red);
+    assert_eq!(
+        lower(32, 15, false).unwrap(),
+        lower(160, 15, false).unwrap()
+    );
+    for op in [32, 160] {
+        assert!(lower(op, 1, false).is_err());
+    }
+}
+
 const IDENTITY: [u32; 4] = [4, 5, 6, 7];
 const R_ONLY: [u32; 4] = [4, 0, 0, 1];
 
