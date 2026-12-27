@@ -40,14 +40,25 @@ uint64_t h_sceKernelReleaseDirectMemory(rl_orbis_call *k)
     return rl_orbis_sce_error(rc);
 }
 
+static uint64_t direct_pool(rl_orbis_call *k, const char *name)
+{
+    uint64_t size = rl_orbis_direct_pool();
+    if (!size)
+        rl_orbis_stop_import_args(k->a, "orbis-memory", name, "no verified base PS5 pool size: missing native title memory parameters");
+    if (rl_orbis_mmap_lo() >= rl_orbis_stub_base() || size > rl_orbis_stub_base() - rl_orbis_mmap_lo())
+        rl_orbis_stop_import_args(k->a, "orbis-memory", name, "configured direct pool does not fit the guest virtual arena");
+    return size;
+}
+
 uint64_t h_sceKernelGetDirectMemorySize(rl_orbis_call *k)
 {
-    (void)k;
-    rl_orbis_stop("orbis-memory", "sceKernelGetDirectMemorySize: no verified base PS5 pool size");
+    return direct_pool(k, "sceKernelGetDirectMemorySize");
 }
 
 uint64_t h_sceKernelAllocateMainDirectMemory(rl_orbis_call *k)
 {
-    (void)k;
-    rl_orbis_stop("orbis-memory", "sceKernelAllocateMainDirectMemory: no verified base PS5 pool bounds");
+    uint64_t size = direct_pool(k, "sceKernelAllocateMainDirectMemory");
+    if ((uint32_t)k->a[2] != 12)
+        rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelAllocateMainDirectMemory", "unsupported direct memory type");
+    return rl_orbis_sce_error(rl_orbis_direct_allocate(0, size, k->a[0], k->a[1], k->a[3]));
 }

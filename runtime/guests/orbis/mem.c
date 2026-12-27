@@ -58,6 +58,7 @@ struct direct_alloc {
 };
 
 static direct_alloc *g_direct_allocs;
+static uint64_t g_direct_limit, g_flex_limit;
 static direct_view *g_direct_views;
 enum { DIRECT_TAG = 8, RESERVATION_TAG = 9 };
 static uint64_t g_reservation_id;
@@ -566,6 +567,43 @@ static bool direct_align(uint64_t align)
     return align >= RL_ORBIS_PAGE && align <= (UINT64_C(1) << 40) && (align & (align - 1)) == 0;
 }
 
+/** Standard budget: two points on one retail base CFI-2015, firmware 13.60.
+ * https://github.com/LukAlves/ps5lm-plus/blob/7158f5918a594128100d51de82019c354b6af264/docs/CONSOLE.md
+ * Extended bit 22: one firmware 13.60 owner report; all three model queries returned unknown, so SKU is not independently confirmed.
+ * https://github.com/sainsaji/EVO-PLAYER-PS5/issues/356#issuecomment-7786403719
+ * The extension delta was measured at 1024 MiB flexible only; applying it at other sizes is an inference.
+ */
+uint64_t rl_orbis_memory_budget(uint64_t flexible_bytes, bool extended)
+{
+    const uint64_t total = (UINT64_C(12736) + (extended ? 1216u : 0u)) << 20;
+    if (!flexible_bytes || flexible_bytes >= total || flexible_bytes % RL_ORBIS_PAGE)
+        return 0;
+    return total - flexible_bytes;
+}
+
+int rl_orbis_set_memory_parameters(uint64_t flexible_bytes, bool extended)
+{
+    uint64_t direct = rl_orbis_memory_budget(flexible_bytes, extended);
+    if (!direct)
+        return RL_ORBIS_EINVAL;
+    pthread_mutex_lock(&g_lock);
+    int rc = g_ready || g_direct_limit ? RL_ORBIS_EBUSY : 0;
+    if (!rc) {
+        g_flex_limit = flexible_bytes;
+        g_direct_limit = direct;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return rc;
+}
+
+uint64_t rl_orbis_direct_pool(void)
+{
+    pthread_mutex_lock(&g_lock);
+    uint64_t limit = g_direct_limit;
+    pthread_mutex_unlock(&g_lock);
+    return limit;
+}
+
 int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t align, uint64_t out)
 {
     if (!size || size % RL_ORBIS_PAGE || !direct_align(align) || lo >= hi || hi > INT64_MAX)
@@ -573,6 +611,8 @@ int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t a
     if (!user_access(out, sizeof(uint64_t), RL_VM_W))
         return RL_ORBIS_EFAULT;
     pthread_mutex_lock(&g_lock);
+    if (g_direct_limit && hi > g_direct_limit)
+        hi = g_direct_limit;
     direct_alloc **p = &g_direct_allocs;
     uint64_t offset = (lo + align - 1) & ~(align - 1);
     while (*p) {
@@ -789,6 +829,23 @@ int rl_orbis_flex_map(uint64_t out, uint64_t len, uint32_t prot, bool fixed, boo
         if (!addr)
             addr = find_gap(g_mmap_lo, g_mmap_hi, len, RL_ORBIS_PAGE);
         if (!addr)
+            rc = RL_ORBIS_ENOMEM;
+    }
+    if (!rc && g_flex_limit) {
+        uint64_t used = 0, replaced = 0;
+        for (uint64_t p = g_mmap_lo; p < g_mmap_hi;) {
+            rl_vm_block block = rl_vm_query(&g_vm, p);
+            uint64_t end = block.addr + block.size;
+            if (is_flex(block.tag)) {
+                used += block.size;
+                uint64_t a = p > addr ? p : addr;
+                uint64_t e = end < addr + len ? end : addr + len;
+                if (a < e)
+                    replaced += e - a;
+            }
+            p = end;
+        }
+        if (used - replaced > g_flex_limit || len > g_flex_limit - (used - replaced))
             rc = RL_ORBIS_ENOMEM;
     }
     flex_name *entry = !rc && name ? calloc(1, sizeof *entry) : NULL;

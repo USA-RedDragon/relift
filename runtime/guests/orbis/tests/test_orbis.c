@@ -6468,6 +6468,35 @@ TEST(orbis_sce_named_flexible_memory_keeps_names_on_surviving_ranges)
     CHECK_EQ(H2("sceKernelMunmap", middle, page), 0);
 }
 
+TEST(orbis_ps5_memory_pool_matches_package_budget_and_allocation_bounds)
+{
+    const uint64_t mib = UINT64_C(1) << 20, page = RL_ORBIS_PAGE;
+    static const struct { unsigned flexible, direct; bool extended; } cases[] = {
+        { 448, 12288, false }, { 1024, 11712, false }, { 256, 12480, false },
+        { 1024, 12928, true }, { 512, 13440, true },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i)
+        CHECK_EQ(rl_orbis_memory_budget(cases[i].flexible * mib, cases[i].extended), cases[i].direct * mib);
+    const uint64_t limit = cases[4].direct * mib;
+    CHECK_EQ(rl_orbis_set_memory_parameters(14000 * mib, false), RL_ORBIS_EINVAL);
+    CHECK_EQ(rl_orbis_set_memory_parameters(cases[4].flexible * mib, cases[4].extended), 0);
+    CHECK_EQ(rl_orbis_set_memory_parameters(448 * mib, false), RL_ORBIS_EBUSY);
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    CHECK_EQ(rl_orbis_set_memory_parameters(448 * mib, false), RL_ORBIS_EBUSY);
+    CHECK_EQ(H0("sceKernelGetDirectMemorySize"), limit);
+    uint64_t io = scratch();
+    CHECK(io != 0);
+    CHECK_EQ(H6("sceKernelAllocateDirectMemory", limit - page, limit, page, page, 12, io), 0);
+    CHECK_EQ(rl_orbis_ld64(io), limit - page);
+    CHECK_EQ((uint32_t)H6("sceKernelAllocateDirectMemory", limit, limit + page, page, page, 12, io), 0x8002000cu);
+    CHECK_EQ(rl_orbis_ld64(io), limit - page);
+    CHECK_EQ(H2("sceKernelReleaseDirectMemory", limit - page, page), 0);
+    CHECK_EQ(hle("sceKernelAllocateMainDirectMemory", page, page, 12, io, 0, 0), 0);
+    CHECK_EQ(H2("sceKernelReleaseDirectMemory", rl_orbis_ld64(io), page), 0);
+    CHECK_EQ((uint32_t)H6("sceKernelMapFlexibleMemory", io, 512 * mib + page, 3, 0, 0, 0), 0x8002000cu);
+}
+
 TEST(orbis_sce_direct_views_share_backing_across_unmap)
 {
     g_c = boot(NULL);
