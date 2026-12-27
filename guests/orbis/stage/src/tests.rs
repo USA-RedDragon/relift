@@ -165,6 +165,17 @@ fn a_graphics_call_binds_its_header_and_program() {
     let mut wave32 = image.clone();
     wave32[357] = 0x80;
     assert!(emit(wave32).contains(".wave_size = 32"));
+    let mut ar = image.clone();
+    ar[332] = 3;
+    ar[528] = 9;
+    assert!(emit(ar.clone()).contains(".requirements = 4 "));
+    ar[528] = 3;
+    assert!(emit(ar.clone()).contains(".requirements = 36 "));
+    for (at, value) in [(528, 1), (528, 15), (532, 4), (533, 4)] {
+        let mut bad = ar.clone();
+        bad[at] = value;
+        assert!(emit(bad).contains(".graphics_count = 0"));
+    }
     let mut compressed = image.clone();
     compressed[332] = 4;
     compressed[529] = 0x1c;

@@ -78,9 +78,12 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String>
     if export.field("COMPR") != Some(u32::from(packed)) {
         return Err("EXP COMPR and SPI_SHADER_COL_FORMAT mismatch or unsupported format".into());
     }
+    const AR_TO_RG: u32 = 32;
+    let ar_xy = colour == 3 && export.field("EN") == Some(3);
     let mask = match colour {
         1 => 1,
         2 => 3,
+        3 if ar_xy => 3,
         3 => 9,
         4 | 5 | 7..=9 => 15,
         _ => return Err("SPI_SHADER_COL_FORMAT".into()),
@@ -122,7 +125,7 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String>
             return Err("EXP reads an undefined VGPR".into());
         }
     }
-    Ok(PROVEN_NO_LIVE_INPUT)
+    Ok(PROVEN_NO_LIVE_INPUT | if ar_xy { AR_TO_RG } else { 0 })
 }
 
 impl Catalog {
