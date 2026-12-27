@@ -161,6 +161,60 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String>
     Ok(flags | if ar_xy { AR_TO_RG } else { 0 })
 }
 
+/// Only complete P1/P2 pairs using the original perspective-center I/J.
+/// Both destinations must be disjoint from the barycentric pair (HALF_LDS).
+fn perspective(program: &[Inst], users: u32, colour: u32, mode: u32) -> Result<u32, String> {
+    const PERSP_PARAM0: u32 = 256;
+    const PARAM0_ZW: u32 = 128;
+    let [first, body @ .., export, end] = program else {
+        return Err("incomplete perspective pixel program".into());
+    };
+    if users > 32 || first.raw[0] != (0xbefc0300 | users) || mode != 0xc0000 {
+        return Err("perspective PS primitive mask or float mode".into());
+    }
+    let mask = match colour {
+        1 => 1,
+        2 => 3,
+        9 => 15,
+        _ => return Err("perspective MRT0 format".into()),
+    };
+    if end.name() != "S_ENDPGM" || export.name() != "EXP" || export.raw[0] != (0xf8001800 | mask) {
+        return Err("perspective MRT0 export".into());
+    }
+    let mut defined = [false; 256];
+    let mut flags = PERSP_PARAM0;
+    let (pairs, tail) = body.as_chunks::<2>();
+    if !tail.is_empty() {
+        return Err("unpaired interpolation".into());
+    }
+    for [p1, p2] in pairs {
+        if p1.name() != "V_INTERP_P1_F32"
+            || p2.name() != "V_INTERP_P2_F32"
+            || p1.encoding().name != "ENC_VINTRP"
+            || p2.encoding().name != "ENC_VINTRP"
+            || p1.field("ATTR") != Some(0)
+            || p1.field("VSRC") != Some(0)
+            || p2.raw[0] != (p1.raw[0] | 0x10001)
+        {
+            return Err("expected paired ATTR0 P1 and P2 from center I/J".into());
+        }
+        let dst = (p1.raw[0] >> 18 & 255) as usize;
+        if dst < 2 {
+            return Err("interpolation overwrites I/J".into());
+        }
+        defined[dst] = true;
+        if p1.field("ATTRCHAN").is_some_and(|c| c >= 2) {
+            flags |= PARAM0_ZW;
+        }
+    }
+    for c in 0..4 {
+        if mask >> c & 1 != 0 && !defined[((export.raw[1] >> (c * 8)) & 255) as usize] {
+            return Err("perspective export reads undefined VGPR".into());
+        }
+    }
+    Ok(flags)
+}
+
 impl Catalog {
     fn add(&mut self, loads: Loads<'_>, addr: u64, pc: u64, h: &[u8]) -> Result<(), String> {
         let len = word(&h[68..]) as usize;
@@ -243,11 +297,16 @@ impl Catalog {
         };
         let mode = sh.get(&10).ok_or("SPI_SHADER_PGM_RSRC1_PS")? & 0x8ff000;
         let flat = program.iter().any(|i| i.name() == "V_INTERP_MOV_F32");
-        if flat && (inputs != 2 || ctx[&0x1b6] & 31 != 1) {
-            return Err("flat PS requires one center parameter".into());
+        let persp = program
+            .iter()
+            .any(|i| matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P2_F32"));
+        if (flat || persp) && (inputs != 2 || ctx[&0x1b6] & 31 != 1) {
+            return Err("PS requires one center parameter".into());
         }
         let sample = program.iter().find(|i| i.name() == "IMAGE_SAMPLE");
-        let requirements = if let (0x302, Some(i)) = (inputs, sample) {
+        let requirements = if persp {
+            perspective(&program, users, colour, mode)?
+        } else if let (0x302, Some(i)) = (inputs, sample) {
             const POSITION_TEXTURE_COMBINED: u32 = 1 | 2 | 16;
             const VOLUME: u32 = 8;
             match i.field("DIM") {
@@ -272,7 +331,7 @@ impl Catalog {
             let mut options = Options::graphics(
                 Stage::Pixel,
                 users,
-                if sample.is_some() { inputs } else { 0 },
+                if sample.is_some() || persp { inputs } else { 0 },
             );
             options.float_mode = (mode >> 12) as u8;
             options.ieee = mode & (1 << 23) != 0;

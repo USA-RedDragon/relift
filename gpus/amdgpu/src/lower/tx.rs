@@ -1310,9 +1310,19 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     };
     let mut t = Tx::new(o);
     t.point = point;
+    let center = o.stage == Stage::Pixel
+        && !o.known_answer
+        && o.ps_input_addr == 2
+        && !o.native_f32_flush
+        && p.iter().any(|i| i.name() == "V_INTERP_P1_F32")
+        && p.iter().all(|i| {
+            matches!(
+                i.name(),
+                "V_INTERP_P1_F32" | "V_INTERP_P2_F32" | "EXP" | "S_ENDPGM" | "S_MOV_B32"
+            )
+        });
     t.flush = o.float_mode == 0xc0
-        && o.stage == Stage::Compute
-        && (o.workgroup.is_some() || o.known_answer)
+        && (center || (o.stage == Stage::Compute && (o.workgroup.is_some() || o.known_answer)))
         && p.first().is_some_and(|i| i.isa == crate::Isa::Ps5);
     t.native_flush = t.flush && o.native_f32_flush;
     t.combined_sampler = point && o.combined_sampler;

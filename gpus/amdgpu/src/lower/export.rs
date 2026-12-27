@@ -310,6 +310,11 @@ impl Tx {
             return self.u(p0);
         }
         let pk = vert(self, sel);
+        if self.flush {
+            let pk = self.u(pk);
+            let p0 = self.u(p0);
+            return self.farith(op::F_SUB, pk, p0);
+        }
         let d = self.m.emit(op::F_SUB, f32t, &[pk, p0]);
         self.m.deco(d, DECO_NO_CONTRACTION, &[]);
         self.u(d)

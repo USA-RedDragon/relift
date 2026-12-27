@@ -219,6 +219,43 @@ fn a_graphics_call_binds_its_header_and_program() {
         )
         .unwrap()
     };
+    let mut persp = image.clone();
+    persp[332] = 2;
+    persp[356] = 1;
+    persp[286] = 12;
+    for (dst, word) in persp[512..544].as_chunks_mut::<4>().0.iter_mut().zip([
+        0xbefc0304u32,
+        0xc8080000,
+        0xc8090001,
+        0xc80c0100,
+        0xc80d0101,
+        0xf8001803,
+        0x0302,
+        0xbf810000,
+    ]) {
+        *dst = word.to_le_bytes();
+    }
+    assert!(emit(persp.clone()).contains(".requirements = 256 "));
+    for (at, mask) in [
+        (512, 1),
+        (516, 1),
+        (517, 4),
+        (521, 1),
+        (522, 4),
+        (524, 1),
+        (528, 1),
+        (356, 1),
+        (340, 1),
+        (536, 2),
+        (286, 3),
+    ] {
+        let mut bad = persp.clone();
+        bad[at] ^= mask;
+        assert!(
+            emit(bad).contains(".graphics_count = 0"),
+            "perspective byte {at}"
+        );
+    }
     let mut flat = image.clone();
     flat[356] = 1;
     for (dst, word) in flat[512..544].as_chunks_mut::<4>().0.iter_mut().zip([
