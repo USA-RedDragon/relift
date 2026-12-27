@@ -183,6 +183,10 @@ static bool set_reg(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_
         return rl_orbis_pm4_fail(p, k, "SET_%s_REG of %" PRIu32 " registers from %#" PRIx32 " (%s) leaves the %s range", g_space[s], k->count - 1,
                                  reg * 4, name ? name : "unnamed", g_space[s]);
     }
+    if (p->launch_writers && s == RL_PM4_SH)
+        for (uint32_t j = 0; j < k->count - 1; ++j)
+            if (reg + j >= 0x2e40 && reg + j < 0x2e60)
+                p->launch_writers[reg + j - 0x2e40] = k->addr + 8 + 4 * j;
     return true;
 }
 

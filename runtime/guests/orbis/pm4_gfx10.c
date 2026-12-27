@@ -156,6 +156,8 @@ static bool load_indirect_register_pairs(rl_orbis_pm4 *p, const rl_orbis_pm4_pac
     for (unsigned i = 0; i < count; ++i) {
         uint32_t offset = pairs[2 * i];
         rl_orbis_pm4_set(p, space, range.first + offset, pairs + 2 * i + 1, 1);
+        if (p->launch_writers && space == RL_PM4_SH && offset >= 0x240 && offset < 0x260)
+            p->launch_writers[offset - 0x240] = addr + 8 * i + 4;
         if (space == RL_PM4_UCONFIG && offset == 0x243)
             p->index_type_invalid = false;
     }

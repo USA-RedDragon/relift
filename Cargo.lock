@@ -3897,6 +3897,7 @@ dependencies = [
  "relift-gpu-nv",
  "relift-gpu-spvi",
  "relift-proc",
+ "sha2 0.11.3",
 ]
 
 [[package]]

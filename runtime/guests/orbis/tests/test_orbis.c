@@ -10,6 +10,7 @@
 #include "orbis_int.h"
 #include "core.h"
 #include "agc_tess.h"
+#include "data_sha256.h"
 #include "compute.h"
 #include "draw.h"
 #include "pm4.h"
@@ -1072,8 +1073,20 @@ static void quad_snapshot(const char *kind, const char *text)
         fprintf(stderr, "quad target unchanged\n");
 }
 
+static void calls_snapshot(const char *kind, const char *text)
+{
+    (void)kind;
+    (void)text;
+    if (rl_orbis_ld64(FENCE) == 0 && rl_orbis_ld64(OUTPUT) == 0)
+        fprintf(stderr, "calls fence unchanged\n");
+    if (rl_orbis_ld64(FENCE) == 0 && rl_orbis_ld64(OUTPUT) == 0x76543210)
+        fprintf(stderr, "calls after ordinary dispatch\n");
+}
+
 static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
 {
+    if (rl_ld32(mem, DATA + 0x4C) == 17)
+        rl_orbis_set_stop_hook(calls_snapshot);
     if (rl_ld32(mem, DATA + 0x4C) == 16)
         rl_orbis_set_stop_hook(quad_snapshot);
     if (rl_ld32(mem, DATA + 0x48)) {
@@ -2970,6 +2983,127 @@ TEST(orbis_gfx10_submit_dcb_import)
         return;
     }
     CHECK_EQ(rc, 33);
+}
+
+TEST(orbis_ps5_call_capture_private_before_fence)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOT_MISSING, table_nid("sceAgcDriverSubmitDcb"), "libSceAgcDriver", "libSceAgcDriver" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, 2, NULL, 0);
+    p.entry = CODE + 0x500;
+    p.gfx10 = true;
+    static const uint32_t code[] = { 0x7e080202, 0xdc708000, 0x00000400, 0xbf810000 };
+    static const uint32_t spv[] = {
+#include "compute_spv.inc"
+    };
+    static const rl_orbis_compute kernel = {
+        .code = code, .code_bytes = sizeof code, .spv = spv, .spv_bytes = sizeof spv, .rsrc2 = 6, .threads = { 1, 1, 1 }, .rsrc1_mode = 0x8f0000, .base = OUTPUT, .bytes = 16
+    };
+    p.kernels = &kernel;
+    p.kernel_count = 1;
+    const uint32_t first[] = {
+        0xc0067602, 0x204, 0, 0, 0, 1, 1, 1,
+        0xc0027602, 0x20c, (DATA + 0xd00) >> 8, 0,
+        0xc0027602, 0x212, 0x8f0000, 6,
+        0xc0037602, 0x240, OUTPUT, 0, 0x76543210,
+        0xc0031502, 1, 1, 1, 0x8001,
+    };
+    memcpy(g_data + 0xd00, code, sizeof code);
+    enum { A = DATA + 0xb00, B = DATA + 0xc00 };
+    const uint32_t caller[] = { 0xbe8e0400, 0xbe8e210e, 0xbe8e0402, 0xbe8e210e, 0xbf810000 };
+    const uint32_t one[] = { 0xbe820380, 0xbe80200e }, two[] = { 0xbe80200e };
+    const uint32_t cmds[] = {
+        0xc0067602, 0x204, 0, 0, 0, 1, 1, 1,
+        0xc0027602, 0x20c, SHADER >> 8, 0,
+        0xc0027602, 0x212, 0xc0000, 0x88,
+        0xc0047602, 0x240, A, 0, B, 0,
+        0xc0031500, 1, 1, 1, 0x41,
+        0xc0064900, 0x514, 1u << 29, FENCE, 0, 0x12345678, 0, 0,
+    };
+    rl_st64(g_data, 0x40, DCB);
+    rl_st32(g_data, 0x4c, 17);
+    rl_st64(g_data, DCB - DATA, WORDS);
+    rl_st32(g_data, DCB - DATA + 8, sizeof cmds / 4);
+    memcpy(g_data + (WORDS - DATA), cmds, sizeof cmds);
+    memcpy(g_data + (SHADER - DATA), caller, sizeof caller);
+    memcpy(g_data + (A - DATA), one, sizeof one);
+    memcpy(g_data + (B - DATA), two, sizeof two);
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "callsXXXXXX"));
+    run_args args = { &p, dir.path };
+    char out[4096], path[PATH_MAX + 32], result[PATH_MAX + 32];
+    snprintf(path, sizeof path, "%s/calls", dir.path);
+    CHECK_EQ(mkdir(path, 0700), 0);
+    snprintf(path, sizeof path, "%s/calls/request", dir.path);
+    uint8_t digest[32];
+    rl_data_sha256_state sha;
+    rl_data_sha256_init(&sha);
+    rl_data_sha256_add(&sha, (const uint8_t *)caller, sizeof caller);
+    rl_data_sha256_final(&sha, digest);
+    snprintf(result, sizeof result, "%s/launch", dir.path);
+    CHECK_EQ(in_child(run_it, &args, out, sizeof out), 70);
+    CHECK(strstr(out, "AOT shader") && access(result, F_OK) != 0);
+    for (unsigned mode = 0; mode < 7; ++mode) {
+        const uint64_t hdr[] = { 0x31514552, 5, 2 };
+        const uint64_t rows[] = { 1, 0, mode ? A : 0, mode ? 2 : 0, 3, 1, mode == 3 ? A : mode ? B : 0, mode ? 1 : 0 };
+        FILE *f = fopen(path, "wb");
+        CHECK(f && fchmod(fileno(f), 0600) == 0);
+        CHECK(fwrite(hdr, sizeof hdr, 1, f) == 1 && fwrite((uint8_t[32]){0}, 32, 1, f) == 1 &&
+              fwrite(rows, sizeof rows, 1, f) == 1 && fwrite(hdr, sizeof hdr, 1, f) == 1 &&
+              fwrite(digest, sizeof digest, 1, f) == 1 &&
+              fwrite(rows, sizeof rows, 1, f) == 1 && fclose(f) == 0);
+        size_t preceding = mode ? 0 : sizeof first;
+        memcpy(g_data + (WORDS - DATA), first, preceding);
+        memcpy(g_data + (WORDS - DATA) + preceding, cmds, sizeof cmds);
+        rl_st32(g_data, DCB - DATA + 8, (sizeof cmds + preceding) / 4);
+        if (mode == 4)
+            CHECK_EQ(chmod(path, 0644), 0);
+        if (mode == 5)
+            g_data[SHADER - DATA] ^= 1;
+        if (mode == 6) {
+            g_data[SHADER - DATA] ^= 1;
+            rl_st32(g_data, WORDS - DATA + 15 * 4, 4);
+        }
+        CHECK_EQ(setenv("RELIFT_ORBIS_CALLS", dir.path, 1), 0);
+        if (mode >= 2)
+            CHECK_EQ(setenv("RELIFT_ORBIS_CALL_BYTES", "1", 1), 0);
+        int rc = in_child(run_it, &args, out, sizeof out);
+        unsetenv("RELIFT_ORBIS_CALLS");
+        unsetenv("RELIFT_ORBIS_CALL_BYTES");
+        CHECK_EQ(rc, 70);
+        CHECK(strstr(out, mode ? "calls fence unchanged" : "calls after ordinary dispatch") && !strstr(out, "be8e") && !strstr(out, "404b00"));
+        if (mode == 1 || mode >= 3) {
+            const char *why = mode == 5 ? "AOT shader" : mode == 4 ? "call manifest refused" : "matched call capture refused";
+            CHECK(strstr(out, why) && access(result, F_OK) != 0);
+            continue;
+        }
+        CHECK(strstr(out, "call capture complete"));
+        struct stat st;
+        CHECK_EQ(stat(result, &st), 0);
+        CHECK_EQ(st.st_mode & 0777, 0600);
+        CHECK_EQ(st.st_size, (off_t)(8 * (20 + 2 * 10) + (mode ? 32 : 0)));
+        f = fopen(result, "rb");
+        uint64_t record[40];
+        CHECK(f && fread(record, sizeof record, 1, f) == 1);
+        CHECK_EQ(record[0], 0x314c4143);
+        CHECK(!memcmp(record + 16, digest, sizeof digest));
+        CHECK_EQ(record[22], A);
+        CHECK_EQ(record[32], B);
+        CHECK_EQ(record[23], WORDS + preceding + 18 * 4);
+        CHECK_EQ(record[24], WORDS + preceding + 19 * 4);
+        CHECK(record[5] && record[25] <= A && record[26] >= A + sizeof one - record[25]);
+        if (mode) {
+            uint32_t data[8];
+            CHECK(fread(data, sizeof data, 1, f) == 1 && !memcmp(data, caller, sizeof caller) &&
+                  !memcmp(data + 5, one, sizeof one) && !memcmp(data + 7, two, sizeof two));
+        }
+        fclose(f);
+        CHECK_EQ(unlink(result), 0);
+    }
 }
 
 TEST(orbis_ps5_wave_report_observes_original_dispatch_before_refusal)

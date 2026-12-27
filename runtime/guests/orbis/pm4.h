@@ -235,6 +235,7 @@ struct rl_orbis_pm4 {
     bool ordered_memory;
     void (*observe)(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k);
     void (*observe_done)(bool complete);
+    uint64_t *launch_writers;
 };
 
 /** @brief The PS4 (Liverpool, gfx7) and PS5 (gfx10.3) profiles. */

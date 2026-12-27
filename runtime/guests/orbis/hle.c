@@ -35,7 +35,10 @@
 #include <stdlib.h>
 #include <string.h>
 #if !defined(_WIN32)
+#include "data_sha256.h"
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 typedef struct bound {
@@ -145,9 +148,187 @@ static _Noreturn void shader_miss(const rl_orbis_pm4 *p, const rl_orbis_pm4_disp
     rl_orbis_stop_private("orbis-agc", reason, detail);
 }
 
+#ifndef _WIN32
+static bool call_private(int fd, bool directory, struct stat *st)
+{
+    return fd >= 0 && fstat(fd, st) == 0 && st->st_uid == geteuid() && !(st->st_mode & 077) &&
+           (directory ? S_ISDIR(st->st_mode) : S_ISREG(st->st_mode) && st->st_nlink == 1);
+}
+
+static bool call_match(uint64_t pc, const uint8_t *code, size_t n)
+{
+    uint8_t buf[4096];
+    for (size_t off = 0; off < n;) {
+        size_t k = n - off < sizeof buf ? n - off : sizeof buf;
+        if (!agc_read(pc + off, buf, k) || memcmp(buf, code + off, k))
+            return false;
+        off += k;
+    }
+    return true;
+}
+
+enum call_status { CALL_INVALID, CALL_UNMATCHED, CALL_REFUSED, CALL_COMPLETE };
+
+static enum call_status call_record(int dir, FILE *request, uint64_t len, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
+{
+    uint64_t pc = ((uint64_t)rl_orbis_pm4_reg(p, 0x2e0d) << 40) | ((uint64_t)rl_orbis_pm4_reg(p, 0x2e0c) << 8);
+    rl_vm *vm = rl_orbis_vm();
+    if (rl_orbis_pm4_reg(p, 0x2e0d) > 255 || !pc || pc >= vm->size)
+        return CALL_UNMATCHED;
+    uint64_t gen, after;
+    rl_vm_changed_since_at(vm, 0, pc, 4, &gen);
+    uint64_t hdr[3], match = 0;
+    uint8_t digest[32], expected[32], buf[4096];
+    rl_data_sha256_state sha;
+    rl_data_sha256_init(&sha);
+    size_t at = 0, count = 0, bytes = 0;
+    bool available = true;
+    for (uint64_t pos = 0; pos < len;) {
+        if (len - pos < 56 || fread(hdr, sizeof hdr, 1, request) != 1 || hdr[0] != 0x31514552 ||
+            !hdr[1] || !hdr[2] || hdr[1] > SIZE_MAX / 4 || hdr[2] > SIZE_MAX / 80 ||
+            hdr[1] * 4 < at || hdr[2] > (len - pos - 56) / 32 || fread(expected, 32, 1, request) != 1)
+            return CALL_INVALID;
+        size_t n = hdr[1] * 4;
+        while (available && at < n) {
+            size_t k = n - at < sizeof buf ? n - at : sizeof buf;
+            if (n > vm->size - pc || !agc_read(pc + at, buf, k)) {
+                available = false;
+                break;
+            }
+            rl_data_sha256_add(&sha, buf, k);
+            at += k;
+        }
+        if (available) {
+            rl_data_sha256_state prefix = sha;
+            uint8_t value[32];
+            rl_data_sha256_final(&prefix, value);
+            if (!memcmp(value, expected, 32)) {
+                if (match)
+                    return CALL_REFUSED;
+                match = pos + 56;
+                bytes = n;
+                count = hdr[2];
+                memcpy(digest, value, 32);
+            }
+        }
+        pos += 56 + hdr[2] * 32;
+        if (fseeko(request, (off_t)pos, SEEK_SET))
+            return CALL_INVALID;
+    }
+    if (!match)
+        return CALL_UNMATCHED;
+    if (fseeko(request, (off_t)match, SEEK_SET))
+        return CALL_REFUSED;
+    const char *opt = getenv("RELIFT_ORBIS_CALL_BYTES");
+    bool copy = opt && !strcmp(opt, "1");
+    uint8_t *code = malloc(bytes);
+    uint64_t (*rows)[10] = calloc(count, sizeof *rows);
+    uint8_t **bodies = calloc(count, sizeof *bodies);
+    bool ok = false;
+    if (!code || !rows || !bodies || !agc_read(pc, code, bytes))
+        goto done;
+    rl_data_sha256_init(&sha);
+    rl_data_sha256_add(&sha, code, bytes);
+    rl_data_sha256_final(&sha, expected);
+    if (memcmp(expected, digest, 32))
+        goto done;
+    uint32_t r2 = rl_orbis_pm4_reg(p, 0x2e13);
+    uint64_t header[] = { 0x314c4143, copy ? bytes / 4 : 0, count, pc, d->addr, gen, d->x, d->y, d->z,
+                          d->initiator, rl_orbis_pm4_reg(p, 0x2e12), r2, rl_orbis_pm4_reg(p, 0x2e07),
+                          rl_orbis_pm4_reg(p, 0x2e08), rl_orbis_pm4_reg(p, 0x2e09), bytes / 4 };
+    for (size_t j = 0; j < count; ++j) {
+        uint64_t in[4];
+        if (fread(in, sizeof in, 1, request) != 1 || in[0] >= bytes / 4 || (j && in[0] <= rows[j - 1][0]) ||
+            in[1] >= 16 || in[1] == 7 || 2 * in[1] + 1 >= ((r2 >> 1) & 31) ||
+            (copy ? !in[3] : in[2] || in[3]) || in[3] > SIZE_MAX / 4)
+            goto done;
+        unsigned s = 2 * (unsigned)in[1];
+        uint64_t lo = p->launch_writers[s], hi = p->launch_writers[s + 1];
+        uint64_t target = rl_orbis_pm4_reg(p, 0x2e40 + s) | ((uint64_t)rl_orbis_pm4_reg(p, 0x2e41 + s) << 32);
+        if (!lo || !hi || !target || (target & 3) || target >= vm->size || target >> 48 || (copy && in[2] != target))
+            goto done;
+        rl_vm_block b = rl_vm_query(vm, target);
+        size_t n = in[3] * 4;
+        if (!b.tag || !(b.perm & RL_VM_R) || n > b.size - (target - b.addr))
+            goto done;
+        uint64_t row[] = { in[0], in[1], target, lo, hi, b.addr, b.size, b.tag, b.perm, in[3] };
+        memcpy(rows[j], row, sizeof row);
+        if (copy && (!(bodies[j] = malloc(n)) || !agc_read(target, bodies[j], n)))
+            goto done;
+    }
+    for (size_t j = 0; copy && j < count; ++j)
+        if (!call_match(rows[j][2], bodies[j], rows[j][9] * 4))
+            goto done;
+    if (!call_match(pc, code, bytes) || rl_vm_changed_since_at(vm, gen, pc, bytes, &after) || after != gen)
+        goto done;
+    int fd = openat(dir, "launch", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0)
+        goto done;
+    FILE *out = fdopen(fd, "wb");
+    if (!out) {
+        close(fd);
+    } else {
+        ok = fwrite(header, sizeof header, 1, out) == 1 && fwrite(digest, 32, 1, out) == 1 &&
+             fwrite(rows, sizeof *rows, count, out) == count &&
+             (!copy || fwrite(code, bytes, 1, out) == 1);
+        for (size_t j = 0; copy && ok && j < count; ++j)
+            ok = fwrite(bodies[j], rows[j][9] * 4, 1, out) == 1;
+        if (fclose(out))
+            ok = false;
+    }
+    if (!ok)
+        unlinkat(dir, "launch", 0);
+done:
+    if (bodies)
+        for (size_t j = 0; j < count; ++j)
+            free(bodies[j]);
+    free(bodies);
+    free(rows);
+    free(code);
+    return ok ? CALL_COMPLETE : CALL_REFUSED;
+}
+
+static enum call_status call_capture(const char *folder, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
+{
+    if (*folder != '/')
+        return CALL_INVALID;
+    int dir = open(folder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    struct stat st;
+    enum call_status status = CALL_INVALID;
+    if (call_private(dir, true, &st)) {
+        int sub = openat(dir, "calls", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        int fd = call_private(sub, true, &st) ? openat(sub, "request", O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK) : -1;
+        if (sub >= 0)
+            close(sub);
+        FILE *input = NULL;
+        if (call_private(fd, false, &st) && st.st_size >= 24 && (input = fdopen(fd, "rb"))) {
+            status = call_record(dir, input, (uint64_t)st.st_size, p, d);
+            fclose(input);
+        } else if (fd >= 0) {
+            close(fd);
+        }
+    }
+    if (dir >= 0)
+        close(dir);
+    return status;
+}
+#endif
+
 static bool agc_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
 {
-    (void)user;
+    if (user) {
+#ifndef _WIN32
+        enum call_status status = call_capture(user, p, d);
+        if (status == CALL_COMPLETE)
+            rl_orbis_stop("orbis-agc", "call capture complete");
+        if (status == CALL_REFUSED)
+            rl_orbis_stop("orbis-agc", "matched call capture refused");
+        if (status == CALL_INVALID)
+            rl_orbis_stop("orbis-agc", "call manifest refused");
+#else
+        rl_orbis_stop("orbis-agc", "call capture unavailable");
+#endif
+    }
     const char *state = rl_orbis_compute_state(p, d);
     if (state)
         shader_miss(p, d, state);
@@ -215,6 +396,12 @@ uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
     p->diagnose_draw = agc_diagnose;
     p->read = agc_read;
     p->write = agc_write;
+    uint64_t writers[32] = {0};
+    const char *folder = getenv("RELIFT_ORBIS_CALLS");
+    if (folder && *folder) {
+        p->launch_writers = writers;
+        p->cb.user = (void *)folder;
+    }
     rl_orbis_wave_submit(p);
     rl_orbis_pm4_submit(p, addr, count);
     rl_orbis_pm4_free(p);
