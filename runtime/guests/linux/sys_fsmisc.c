@@ -154,12 +154,12 @@ void lx_fanotify_events(uint8_t *b, uint64_t n)
     }
 }
 
-/** @brief The bytes between the guest's iovecs of a process_vm call, one segment at a time: in from (remote) out to (local) when write is false. A segment the remote side cannot reach ends the copy, as the kernel's page-by-page copy does. */
+/** @brief Copy between checked guest pages, stopping with a short count at the first inaccessible page on either side. */
 static int64_t vm_copy(uint8_t *mem, uint64_t (*local)[2], uint64_t ln, uint64_t (*remote)[2], uint64_t rn, bool write)
 {
     uint64_t done = 0, li = 0, loff = 0;
     for (uint64_t ri = 0; ri < rn && li < ln; ri++) {
-        uint64_t raddr = remote[ri][0], rlen = remote[ri][1];
+        uint64_t raddr = lx_arch_untag(remote[ri][0]), rlen = remote[ri][1];
         while (rlen && li < ln) {
             uint64_t lleft = local[li][1] - loff;
             if (!lleft) {
@@ -167,13 +167,17 @@ static int64_t vm_copy(uint8_t *mem, uint64_t (*local)[2], uint64_t ln, uint64_t
                 loff = 0;
                 continue;
             }
+            uint64_t laddr = lx_arch_untag(local[li][0]) + loff;
             uint64_t k = rlen < lleft ? rlen : lleft;
-            uint64_t page = L_PAGE - (raddr & (L_PAGE - 1));
-            if (k > page)
-                k = page;
-            if (!lx_ok(raddr, k, write ? RL_VM_W : RL_VM_R))
+            uint64_t rp = L_PAGE - (raddr & (L_PAGE - 1));
+            uint64_t lp = L_PAGE - (laddr & (L_PAGE - 1));
+            if (k > rp)
+                k = rp;
+            if (k > lp)
+                k = lp;
+            if (!lx_ok(raddr, k, write ? RL_VM_W : RL_VM_R) || !lx_ok(laddr, k, write ? RL_VM_R : RL_VM_W))
                 return done ? (int64_t)done : -L_EFAULT;
-            uint8_t *l = mem + local[li][0] + loff, *r = mem + raddr;
+            uint8_t *l = mem + laddr, *r = mem + raddr;
             memmove(write ? r : l, write ? l : r, k);
             done += k;
             loff += k;
@@ -184,6 +188,21 @@ static int64_t vm_copy(uint8_t *mem, uint64_t (*local)[2], uint64_t ln, uint64_t
     return (int64_t)done;
 }
 
+static int64_t vm_iov_get(uint64_t addr, uint64_t count, uint64_t (*iov)[2], uint64_t *total)
+{
+    if (count > IOV_MAX_COUNT)
+        return -L_EINVAL;
+    *total = 0;
+    for (uint64_t i = 0; i < count; i++) {
+        if (!lx_get_iov(addr, i, iov[i]))
+            return -L_EFAULT;
+        if (iov[i][1] > 0x7ffff000u - *total)
+            return -L_EINVAL;
+        *total += iov[i][1];
+    }
+    return 0;
+}
+
 /** @brief process_vm_readv(2) and process_vm_writev(2): the flags, both iovec arrays, then the process. The calling process (any of its threads) is copied within; another process's memory lives in its own runtime, which this one cannot reach, so it is refused with EPERM, as the kernel does when ptrace access is not allowed (ESRCH when there is no such process). */
 static int64_t process_vm(uint8_t *mem, const uint64_t a[6], bool write)
 {
@@ -191,22 +210,12 @@ static int64_t process_vm(uint8_t *mem, const uint64_t a[6], bool write)
         return -L_EINVAL;
     static _Thread_local uint64_t local[IOV_MAX_COUNT][2], remote[IOV_MAX_COUNT][2];
     uint64_t ltotal, rtotal;
-    int64_t rc = lx_iov_get(a[1], a[2], local, &ltotal, write ? RL_VM_R : RL_VM_W);
+    int64_t rc = vm_iov_get(a[1], a[2], local, &ltotal);
     if (rc < 0)
         return rc;
-    if (a[4] > IOV_MAX_COUNT)
-        return -L_EINVAL;
-    rtotal = 0;
-    for (uint64_t i = 0; i < a[4]; i++) {
-        uint64_t e[2];
-        if (!lx_get_iov(a[3], i, e))
-            return -L_EFAULT;
-        if (e[1] > 0x7ffff000u || rtotal + e[1] > 0x7ffff000u)
-            return -L_EINVAL;
-        remote[i][0] = e[0];
-        remote[i][1] = e[1];
-        rtotal += e[1];
-    }
+    rc = vm_iov_get(a[3], a[4], remote, &rtotal);
+    if (rc < 0)
+        return rc;
     if (!ltotal)
         return 0;
     int32_t pid = (int32_t)a[0];

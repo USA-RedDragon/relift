@@ -2023,6 +2023,31 @@ TEST(process_vm_calls_copy_within_the_process_and_refuse_others)
     CHECK(memcmp(at(M + 0x40), "WXYZ", 4) == 0);
 }
 
+TEST(process_vm_copies_a_prefix_before_a_local_page_fault)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t me = S0(c, NR_getpid);
+    int64_t map = sys6(c, NR_mmap, 0, 2 * L_PAGE, L_PROT_READ | L_PROT_WRITE,
+                       L_MAP_PRIVATE | L_MAP_ANONYMOUS, (uint64_t)-1, 0);
+    CHECK(map > 0);
+    uint64_t split = (uint64_t)map + L_PAGE;
+    CHECK_EQ(sys(c, NR_mprotect, split, L_PAGE, 0, 0, 0), 0);
+    memcpy(at(M), "abcdefg", 8);
+    put_iov(M + 0x100, split - 4, 8, 0, 0);
+    put_iov(M + 0x120, M, 8, 0, 0);
+    CHECK_EQ(sys6(c, NR_process_vm_readv, me, M + 0x100, 1, M + 0x120, 1, 0), 4);
+    CHECK(memcmp(at(split - 4), "abcd", 4) == 0);
+    memcpy(at(split - 4), "WXYZ", 4);
+    CHECK_EQ(sys6(c, NR_process_vm_writev, me, M + 0x100, 1, M + 0x120, 1, 0), 4);
+    CHECK(memcmp(at(M), "WXYZefg", 8) == 0);
+    put_iov(M + 0x100, split, 8, 0, 0);
+    CHECK_EQ(sys6(c, NR_process_vm_readv, me, M + 0x100, 1, M + 0x120, 1, 0), -L_EFAULT);
+    CHECK_EQ(sys6(c, NR_process_vm_readv, me, M + 0x100, 1, M + 0x120, 0, 0), 0);
+    CHECK_EQ(S2(c, NR_munmap, map, 2 * L_PAGE), 0);
+}
+
 TEST(calls_relift_cannot_honor_get_the_kernels_own_refusal)
 {
     T_SCOPED_DIR(d);
