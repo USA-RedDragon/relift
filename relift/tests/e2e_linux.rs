@@ -30,6 +30,9 @@ mod riscv;
 #[cfg(target_os = "linux")]
 #[path = "e2e_linux/mips.rs"]
 mod mips;
+#[cfg(target_os = "linux")]
+#[path = "e2e_linux/mips_wide.rs"]
+mod mips_wide;
 
 use std::path::Path;
 
