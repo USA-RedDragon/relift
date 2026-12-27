@@ -14,7 +14,7 @@ Each compact big-endian 24-byte record holds a 1-based case ID, D0, D1, A0, A1, 
 
 | Group | Current runnable evidence | What a real run would still need |
 |---|---|---|
-| CD-BIOS selectors | `cdbios.json` invokes CDBCHK, CDBSTAT, CDBTOCREAD (data, audio and missing), CDCSTOP, and CDCSTAT (no sector). | TOC outputs need a successful original handoff and verified disc layout. CDBCHK needs both busy and complete; CDBSTAT needs status block contents; CDCSTOP needs a state transition; CDCSTAT also needs the prepared case. |
+| CD-BIOS selectors | `cdbios.json` invokes CDBCHK, CDBSTAT, CDBTOCREAD (data, audio and missing), CDCSTOP, CDCSTAT and CDCREAD (no sector), SCDINIT, and SCDREAD/SCDPQ/SCDPQL (not ready). | TOC outputs need a successful original handoff and verified disc layout. CDBCHK needs both busy and complete; CDBSTAT needs status block contents; CDCSTOP needs a state transition; CDC readiness and subcode also need positive data cases. |
 | Backup RAM and disc boot selectors | No grouped probe in this patch. | For Backup RAM, file and format results on a disposable save; for disc boot, polling at the documented cadence and observable completion on the selected media. |
 | Main CPU utilities, transfers, vector stubs and callbacks | No grouped probe in this patch. | Utility side effects, transfer targets, per-event entry markers, and documented stack or return state. |
 

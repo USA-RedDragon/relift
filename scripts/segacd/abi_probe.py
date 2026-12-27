@@ -40,16 +40,19 @@ def generate(spec, root):
     assert len(spec["cases"]) > 0
     root.mkdir(parents=True, exist_ok=True)
     loop = [
-        0x36DC, 0x301C, 0x221C, 0x205C, 0x225C, 0x244F, 0x003C, 1,
+        0x36DC, 0x301C, 0x221C, 0x205C, 0x225C, 0x244F, 0x361C, 0x44C3,
         0x4EB8, spec["entry"], 0x40C3,
         0x26C0, 0x26C1, 0x26C8, 0x26C9, 0x36C3,
         0x7800, 0xB5CF, 0x57C4, 0x36C4, 0x2E4A, 0x36FC, DONE,
     ]
-    start = words(0x47F8, 0x7000, 0x49F8, 0x6200, 0x343C, len(spec["cases"]) - 1)
+    start = words(
+        0x31FC, 0x0300, 0x8004,
+        0x47F8, 0x7000, 0x49F8, 0x6200, 0x343C, len(spec["cases"]) - 1,
+    )
     end = words(0x51CA, -(len(loop) * 2 + 2), 0x31FC, 0x600D, 0x8022, 0x4E75)
     sub = start + words(*loop) + end
     table = b"".join(
-        struct.pack(">HHIII", idx, row["selector"], *row["input"])
+        struct.pack(">HHIIIH", idx, row["selector"], *row["input"], 1 - row["expected"].get("carry", 0))
         for idx, row in enumerate(spec["cases"], 1)
     )
     assert len(sub) <= 0x1D0 and len(table) <= 0x600

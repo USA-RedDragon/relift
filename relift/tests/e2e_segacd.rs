@@ -439,17 +439,33 @@ fn group_probe_rom(receiver: &[u8]) -> Vec<u8> {
                 0x203c, 0x0002, 0x3202, 0x7200, 0x4e75, 0x7000, 0x4e75,
             ],
         ),
-        (0x0089, &[0x31fc, 0x000a, 0x8004, 0x31fc, 0, 0x8006, 0x4e75]),
+        (
+            0x0089,
+            &[
+                0x31fc, 0x000a, 0x8004, 0x31fc, 0, 0x8006, 0x31fc, 0x000f, 0x8004, 0x3038, 0x8006,
+                0x4e75,
+            ],
+        ),
         (0x008a, &[0x003c, 0x0001, 0x4e75]),
+        (
+            0x008b,
+            &[
+                0x31fc, 0x000f, 0x8004, 0x3038, 0x8006, 0x0800, 7, 0x6704, 0x003c, 1, 0x4e75,
+            ],
+        ),
+        (0x008e, &[0x4210, 0x31fc, 1, 0x7800, 0x4e75]),
+        (0x0092, &[0x4a78, 0x7800, 0x6704, 0x003c, 1, 0x4e75]),
+        (0x0093, &[0x4a78, 0x7800, 0x6704, 0x003c, 1, 0x4e75]),
+        (0x0094, &[0x4a78, 0x7800, 0x6704, 0x003c, 1, 0x4e75]),
     ] {
         dispatcher.extend([0x0c40, selector, 0x6600 | (2 * body.len()) as u16]);
         dispatcher.extend_from_slice(body);
     }
     dispatcher.push(0x4e75);
-    assert!(dispatcher.len() <= 0x40);
+    assert!(dispatcher.len() <= 0x80);
     emit_words(&mut rom, 0x1700, &dispatcher);
     let mut main = vec![0x13fc, 2, 0xa1, 0x2001];
-    for (start, size) in [(0, 8), (0x200, 0x100), (0x700, 0x80), (0x5f22, 6)] {
+    for (start, size) in [(0, 8), (0x200, 0x100), (0x700, 0x100), (0x5f22, 6)] {
         main.extend([
             0x41f9,
             0,
@@ -490,7 +506,7 @@ fn disc_records_a_cdbios_group_in_main_ram() {
     let receiver = std::fs::read(root.join("receiver.bin")).unwrap();
     let ram = run_probe(&root, &root.join("probe.cue"), &group_probe_rom(&receiver));
     assert_eq!(
-        &ram[0x10a6..0x10a8],
+        &ram[0x111e..0x1120],
         &[0xa5, 0x5a],
         "all group calls returned"
     );

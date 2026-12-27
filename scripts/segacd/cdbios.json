@@ -8,6 +8,11 @@
     {"id": "cdbios.0x0083", "case": "audio", "selector": 131, "input": [2, 0, 0], "expected": {"d0": [4294967295, 143874], "d1": [255, 0]}, "strictness": "masked registers", "source": "Sega Mega-CD BIOS Manual §3-B p.21"},
     {"id": "cdbios.0x0083", "case": "missing", "selector": 131, "input": [3, 0, 0], "expected": {"d0": [255, 0]}, "strictness": "masked registers", "source": "Sega Mega-CD BIOS Manual §3-B p.21"},
     {"id": "cdbios.0x0089", "case": "stop-decoding", "selector": 137, "input": [0, 0, 0], "expected": {}, "strictness": "unresolved: stopping side effect not separately observed", "source": "Sega Mega-CD BIOS Manual §3-C p.24"},
-    {"id": "cdbios.0x008a", "case": "no-sector-after-stop", "selector": 138, "input": [0, 0, 0], "expected": {"carry": 1}, "strictness": "carry; prepared-data case still missing", "source": "Sega Mega-CD BIOS Manual §3-C p.24"}
+    {"id": "cdbios.0x008a", "case": "no-sector-after-stop", "selector": 138, "input": [0, 0, 0], "expected": {"carry": 1}, "strictness": "carry; prepared-data case still missing", "source": "Sega Mega-CD BIOS Manual §3-C p.24"},
+    {"id": "cdbios.0x008b", "case": "no-sector-after-stop", "selector": 139, "input": [0, 0, 0], "expected": {"carry": 1}, "strictness": "carry; prepared-data case still missing", "source": "Sega Mega-CD BIOS Manual §3-C p.24"},
+    {"id": "cdbios.0x008e", "case": "init-empty-subcode-reader", "selector": 142, "input": [0, 36864, 0], "expected": {}, "strictness": "unresolved: positive acquisition needed after init", "source": "Sega Mega-CD BIOS Manual §3-S p.26"},
+    {"id": "cdbios.0x0092", "case": "no-rw-packet-before-start", "selector": 146, "input": [0, 38912, 0], "expected": {"carry": 1}, "strictness": "carry; successful packet copy still missing", "source": "Sega Mega-CD BIOS Manual §3-S p.27"},
+    {"id": "cdbios.0x0093", "case": "no-pq-packet-before-start", "selector": 147, "input": [0, 38976, 0], "expected": {"carry": 1}, "strictness": "carry; successful packet copy still missing", "source": "Sega Mega-CD BIOS Manual §3-S p.28"},
+    {"id": "cdbios.0x0094", "case": "no-last-pq-packet-before-start", "selector": 148, "input": [0, 39008, 0], "expected": {"carry": 1}, "strictness": "carry; successful packet copy still missing", "source": "Sega Mega-CD BIOS Manual §3-S p.28"}
   ]
 }
