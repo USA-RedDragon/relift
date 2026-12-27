@@ -339,6 +339,53 @@ fn ps5_wave64_mask_alias_reads_the_original_scalar() {
 }
 
 #[test]
+fn ps5_wave64_scalar_compare_alias_uses_original_pair() {
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options};
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.wave64 = true;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![0x57575757; 128],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    for (a, want) in [(1, u32::MAX), (3, 0)] {
+        for (d, hi, b, insn) in [
+            (VCC_LO, 0, int(2), vop3(230, VCC_LO, [10, VCC_LO, 0])),
+            (8, 0, int(2), vop3(227, 8, [8, 10, 0])),
+            (
+                8,
+                if a == 1 { 0x3e800000 } else { 0x3f800000 },
+                240,
+                vec![0x7c0614f9, 0x86868809],
+            ),
+        ] {
+            let p = prog(&[
+                vop2(26, 1, int(2), 0),
+                sop1(3, d, int(a)),
+                [sop1(3, d + 1, LIT), vec![hi]].concat(),
+                sop1(3, 10, b),
+                sop1(3, 11, int(0)),
+                insn,
+                vop1(1, 2, d),
+                vop1(1, 3, d + 1),
+                global(28, 0, 1, 2, 0, 0),
+                global(28, 0, 1, 3, 0, 256),
+                sopp(12, 0),
+            ]);
+            let code = Isa::Ps5.decode_all(&p).unwrap();
+            let spv = Isa::Ps5.lower(&code, &o).unwrap();
+            spirv_val(&spv);
+            let r = execute_module(&spv, &o, &inv, [0; 3], 0);
+            assert_eq!(r.abi[ABI_FAULT as usize], 0);
+            assert_eq!(r.mem, [want; 128]);
+        }
+    }
+}
+
+#[test]
 fn ps5_wave64_refuses_unproved_pass_dependencies() {
     let mut o = relift_gpu_amdgpu::lower::Options::compute_wave(2, [64, 1, 1], 0, 0);
     o.wave64 = true;
@@ -347,6 +394,10 @@ fn ps5_wave64_refuses_unproved_pass_dependencies() {
         (vop3(129, 8, [8, v(0), 0]), "wave64 overlap"),
         (vop3(129, 8, [9, v(0), 0]), "wave64 overlap"),
         (vop3(193, 8, [8, 10, 0]), "wave64 overlap"),
+        (vop3(230, 8, [10, 8, 0]), "wave64 overlap"),
+        (vop3(227, 8, [10, 8, 0]), "wave64 overlap"),
+        (vop3(227, 8, [8, 8, 0]), "wave64 overlap"),
+        (vec![0x7c0614f9, 0x86868808], "wave64 overlap"),
         (vop3b(784, 6, 8, [8, v(0), 0]), "wave64 overlap"),
         (vop3(864, 8, [v(3), 8, 0]), "wave64 overlap"),
         (vec![vop2(37, 2, 250, 0)[0], 0x4f091102], "V_ADD_NC_U32"),

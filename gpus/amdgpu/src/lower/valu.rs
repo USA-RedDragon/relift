@@ -101,6 +101,20 @@ fn measured_alias(i: &Inst, d: u32, inputs: &[u32], args: &[Arg]) -> bool {
         return false;
     }
     let enc = i.encoding().name;
+    if args.iter().all(|a| matches!(a.src, Src::Uniform(_))) {
+        return match (enc, i.name(), inputs) {
+            ("ENC_VOP3", "V_CMP_GE_U64", [a, _, b, _]) => {
+                d == VCC_LO && *b == d && *a < VCC_LO && a.is_multiple_of(2)
+            }
+            ("ENC_VOP3", "V_CMP_LE_U64", [a, _, b, _]) => {
+                d < VCC_LO && *a == d && *b < VCC_LO && *b != d && b.is_multiple_of(2)
+            }
+            ("VOPC_VOP_SDWA_SDST_ENC", "V_CMP_LE_F32", [a, b]) => {
+                d < VCC_LO && *a == d + 1 && *b < VCC_LO && *b != d && a != b
+            }
+            _ => false,
+        };
+    }
     let pair = matches!(
         i.name(),
         "V_CMP_LT_U64" | "V_CMP_GE_U64" | "V_CMP_GT_U64" | "V_CMP_LE_U64"
