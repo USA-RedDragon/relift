@@ -12,6 +12,12 @@ repos:
         language: system
         types: [rust]
         pass_filenames: false
+      - id: coverage-readme
+        name: coverage bars and README guest table
+        entry: python3 -I scripts/coverage/refresh.py
+        language: system
+        files: ^(README\.md|assets/coverage/|docs/coverage/|core/|cpus/|gpus/|guests/|relift/|runtime/)
+        pass_filenames: false
       - id: cargo-clippy
         name: cargo clippy
         entry: cargo clippy --workspace --all-targets --all-features -- -D warnings
