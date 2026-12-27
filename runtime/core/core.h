@@ -757,6 +757,8 @@ RL_RUNTIME_API void rl_shm_destroy(rl_shm *s);
  * gives the permissions). addr and size must be host-page aligned. Returns 0 or -1.
  */
 RL_RUNTIME_API int rl_vm_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s);
+/** @brief Maps a host-page-aligned subrange of shared backing at a guest address. */
+RL_RUNTIME_API int rl_vm_map_shm_range(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s, uint64_t off);
 /**
  * @brief Maps size bytes of the host file fd from offset off over
  * [addr, addr+size) shared (MAP_SHARED: writes reach the file and every

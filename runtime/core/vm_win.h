@@ -203,9 +203,9 @@ finish:
     return rc;
 }
 
-static int os_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
+static int os_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s, uint64_t off)
 {
-    return os_map_section(vm, addr, size, (HANDLE)s->handle, 0, PAGE_READWRITE);
+    return os_map_section(vm, addr, size, (HANDLE)s->handle, off, PAGE_READWRITE);
 }
 
 static int os_map_file(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off, bool shared)

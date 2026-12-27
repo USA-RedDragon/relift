@@ -549,16 +549,21 @@ int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, bool fixed, 
     direct_alloc *a = g_direct_allocs;
     while (a && !(offset >= a->offset && offset - a->offset < a->size))
         a = a->next;
-    int rc = !a ? RL_ORBIS_EINVAL : offset != a->offset || size != a->size ? RL_ORBIS_EOPNOTSUPP : 0;
-    if (!rc && a->backing.size != size)
-        rc = RL_ORBIS_EOPNOTSUPP;
+    uint64_t inside = a ? offset - a->offset : 0;
+    int rc = !a || size > a->size - inside ? RL_ORBIS_EINVAL : 0;
+    if (!rc && ((inside | size) & (g_vm.host_page - 1)))
+        rc = RL_ORBIS_DIRECT_HOST_PAGE;
     if (!rc && fixed) {
         uint64_t next;
         if (addr % align || addr < g_mmap_lo || addr >= g_mmap_hi || size > g_mmap_hi - addr)
             rc = RL_ORBIS_EINVAL;
+        else if (addr & (g_vm.host_page - 1))
+            rc = RL_ORBIS_DIRECT_HOST_PAGE;
         else if (!range_free(addr, size, &next))
             rc = RL_ORBIS_EOPNOTSUPP;
     } else if (!rc) {
+        if (align < g_vm.host_page)
+            align = g_vm.host_page;
         addr = addr >= g_mmap_lo && addr < g_mmap_hi ? find_gap(addr, g_mmap_hi, size, align) : 0;
         if (!addr)
             addr = find_gap(g_mmap_lo, g_mmap_hi, size, align);
@@ -569,7 +574,7 @@ int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, bool fixed, 
         direct_view *v = calloc(1, sizeof *v);
         if (!v) {
             rc = RL_ORBIS_ENOMEM;
-        } else if (rl_vm_map_shm(&g_vm, addr, size, &a->backing)) {
+        } else if (rl_vm_map_shm_range(&g_vm, addr, size, &a->backing, inside)) {
             free(v);
             rc = RL_ORBIS_ENOMEM;
         } else if (rl_vm_set(&g_vm, addr, size, perm_of(prot), DIRECT_TAG, RL_VM_KEEP)) {

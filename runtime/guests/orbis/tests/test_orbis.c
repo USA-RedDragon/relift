@@ -8,6 +8,7 @@
  * links the core, the x86-64 layer and the orbis layer only.
  */
 #include "orbis.h"
+#include "core.h"
 #include "agc_tess.h"
 #include "compute.h"
 #include "pm4.h"
@@ -3416,6 +3417,30 @@ TEST(orbis_sce_direct_views_share_backing_across_unmap)
     CHECK_EQ(H2("sceKernelReleaseDirectMemory", offset, 2 * page), 0);
 }
 
+TEST(orbis_sce_direct_subviews_alias_only_their_shared_pages)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t io = scratch(), a_out = io + 8, b_out = io + 16, both_out = io + 24;
+    uint64_t page = RL_ORBIS_PAGE;
+    CHECK_EQ(H6("sceKernelAllocateDirectMemory", 0, 8 * page, 4 * page, page, 12, io), 0);
+    uint64_t offset = rl_orbis_ld64(io);
+    CHECK_EQ(H6("sceKernelMapDirectMemory", a_out, page, 3, 0, offset + page, page), 0);
+    CHECK_EQ(H6("sceKernelMapDirectMemory", b_out, page, 3, 0, offset + 2 * page, page), 0);
+    CHECK_EQ(H6("sceKernelMapDirectMemory", both_out, 2 * page, 3, 0, offset + page, page), 0);
+    uint64_t a = rl_orbis_ld64(a_out), b = rl_orbis_ld64(b_out), both = rl_orbis_ld64(both_out);
+    CHECK(a && b && both && a != b && a != both && b != both);
+    uint64_t mark_a = 42, mark_b = 81;
+    CHECK(rl_orbis_write(a, &mark_a, sizeof mark_a));
+    CHECK(rl_orbis_write(both + page, &mark_b, sizeof mark_b));
+    CHECK_EQ(rl_orbis_ld64(both), mark_a);
+    CHECK_EQ(rl_orbis_ld64(b), mark_b);
+    CHECK_EQ(H2("munmap", a, page), 0);
+    CHECK_EQ(H2("sceKernelMunmap", b, page), 0);
+    CHECK_EQ(H2("sceKernelMunmap", both, 2 * page), 0);
+    CHECK_EQ(H2("sceKernelReleaseDirectMemory", offset, 4 * page), 0);
+}
+
 #ifndef _WIN32
 static int unsupported_direct_call(void *arg)
 {
@@ -3441,14 +3466,63 @@ static int unsupported_direct_call(void *arg)
         H2("sceKernelReleaseDirectMemory", offset, 2 * page);
     if (which == 3)
         H6("sceKernelMapDirectMemory", map, 2 * page, 3, 0x10, offset, page);
+    uint64_t addr = rl_orbis_ld64(map);
+    if (which == 6)
+        H3("sceKernelMprotect", addr, page, 1);
+    if (which == 7)
+        H6("sceKernelVirtualQuery", addr, 0, io + 64, 72, 0, 0);
+    if (which == 8)
+        H6("sceKernelQueryMemoryProtection", addr, io + 64, io + 72, io + 80, 0, 0);
+    if (which == 9)
+        H6("sceKernelMapFlexibleMemory", map, 2 * page, 3, 0x10, 0, 0);
+    if (which == 10)
+        H2("munmap", addr, page);
+    if (which == 11)
+        H2("sceKernelMunmap", addr, page);
     return 0;
+}
+
+static int direct_below_host_page(void *arg)
+{
+    const unsigned which = *(const unsigned *)arg;
+    uint64_t page = RL_ORBIS_PAGE;
+    rl_cfg()->host_page = (uint32_t)(2 * page);
+    g_c = boot(NULL);
+    if (!g_c)
+        return 0;
+    uint64_t io = scratch(), map = io + 8;
+    if (H6("sceKernelAllocateDirectMemory", 0, 8 * page, 4 * page, 2 * page, 12, io))
+        return 0;
+    uint64_t off = rl_orbis_ld64(io);
+    if (which == 2) {
+        if (H6("sceKernelMapDirectMemory", map, 2 * page, 3, 0, off, page))
+            return 0;
+        uint64_t base = rl_orbis_ld64(map), fixed = base + page;
+        if (H2("sceKernelMunmap", base, 2 * page) || !rl_orbis_write(map, &fixed, sizeof fixed))
+            return 0;
+        H6("sceKernelMapDirectMemory", map, 2 * page, 3, 0x10, off, page);
+    } else {
+        H6("sceKernelMapDirectMemory", map, which ? 2 * page : page, 3, 0, off + (which ? page : 0), page);
+    }
+    return 0;
+}
+
+TEST(orbis_sce_direct_subview_names_the_host_page_limit)
+{
+    for (unsigned i = 0; i < 3; i++) {
+        char out[4096];
+        int status = in_child(direct_below_host_page, &i, out, sizeof out);
+        CHECK(status > 0 && status < 1000);
+        CHECK(strstr(out, "sceKernelMapDirectMemory: view exceeds host page granularity") != NULL);
+    }
 }
 
 TEST(orbis_sce_direct_rejects_unverified_pool_operations)
 {
     const char *const names[] = { "sceKernelAllocateDirectMemory", "sceKernelReleaseDirectMemory",
         "sceKernelReleaseDirectMemory", "sceKernelMapDirectMemory", "sceKernelGetDirectMemorySize",
-        "sceKernelAllocateMainDirectMemory" };
+        "sceKernelAllocateMainDirectMemory", "sceKernelMprotect", "sceKernelVirtualQuery",
+        "sceKernelQueryMemoryProtection", "sceKernelMapFlexibleMemory", "munmap", "sceKernelMunmap" };
     for (int i = 0; i < (int)(sizeof names / sizeof names[0]); i++) {
         char out[4096];
         int status = in_child(unsupported_direct_call, &i, out, sizeof out);

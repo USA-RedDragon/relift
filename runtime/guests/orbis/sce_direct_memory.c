@@ -16,8 +16,10 @@ uint64_t h_sceKernelMapDirectMemory(rl_orbis_call *k)
     if (flags != 0 && flags != 0x10)
         rl_orbis_stop("orbis-memory", "sceKernelMapDirectMemory: unsupported flags %#x", flags);
     int rc = rl_orbis_direct_map(k->a[0], k->a[1], prot, flags == 0x10, k->a[4], k->a[5]);
+    if (rc == RL_ORBIS_DIRECT_HOST_PAGE)
+        rl_orbis_stop("orbis-memory", "sceKernelMapDirectMemory: view exceeds host page granularity");
     if (rc == RL_ORBIS_EOPNOTSUPP)
-        rl_orbis_stop("orbis-memory", "sceKernelMapDirectMemory: unsupported partial or overlapping view");
+        rl_orbis_stop("orbis-memory", "sceKernelMapDirectMemory: unsupported overlapping fixed view");
     if (rc == RL_ORBIS_EIO)
         rl_orbis_stop("orbis-memory", "sceKernelMapDirectMemory: could not publish or restore the view");
     return rl_orbis_sce_error(rc);

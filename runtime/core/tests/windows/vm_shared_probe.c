@@ -92,6 +92,31 @@ static int aliases(void)
     return 0;
 }
 
+static int offset_aliases(void)
+{
+    rl_vm vm;
+    rl_shm shm;
+    const uint64_t a = 0x24000, b = 0x54000, page = 0x4000;
+    CHECK(rl_vm_init(&vm, 25, page) == 0);
+    CHECK(rl_shm_create(&shm, 3 * page) == 0);
+    shm.host[page] = 7;
+    shm.host[2 * page] = 9;
+    CHECK(rl_vm_map_shm_range(&vm, a, 2 * page, &shm, page) == 0);
+    CHECK(rl_vm_map_shm_range(&vm, b, page, &shm, 2 * page) == 0);
+    CHECK(rl_vm_set(&vm, a, 2 * page, RL_VM_RW, 1, RL_VM_KEEP) == 0);
+    CHECK(rl_vm_set(&vm, b, page, RL_VM_RW, 1, RL_VM_KEEP) == 0);
+    CHECK(vm.base[a] == 7 && vm.base[a + page] == 9 && vm.base[b] == 9);
+    vm.base[b + page - 1] = 11;
+    CHECK(vm.base[a + 2 * page - 1] == 11);
+    CHECK(shm.host[3 * page - 1] == 11 && shm.host[page - 1] == 0);
+    CHECK(rl_vm_set(&vm, b, page, RL_VM_NONE, 0, RL_VM_DISCARD) == 0);
+    CHECK(vm.base[a + 2 * page - 1] == 11);
+    rl_shm_destroy(&shm);
+    rl_vm_destroy(&vm);
+    puts("PASS Windows nonzero shared offset, aliasing and discard");
+    return 0;
+}
+
 static int rollback(void)
 {
     rl_vm vm;
@@ -140,6 +165,8 @@ int main(int argc, char **argv)
         return 2;
     if (!strcmp(argv[1], "aliases"))
         return aliases();
+    if (!strcmp(argv[1], "offset"))
+        return offset_aliases();
     if (!strcmp(argv[1], "rollback"))
         return rollback();
     return 2;

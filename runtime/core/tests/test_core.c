@@ -425,6 +425,44 @@ TEST(vm_failed_host_protection_preserves_the_interval)
 }
 #endif
 
+TEST(vm_shared_ranges_validate_offsets_before_replacing_existing_memory)
+{
+    rl_vm vm;
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    CHECK_EQ(rl_vm_init(&vm, 32, 0x4000), 0);
+    uint64_t page = vm.host_page, old = 8 * page, a = 10 * page, b = 14 * page;
+    rl_shm shm;
+    CHECK_EQ(rl_shm_create(&shm, 3 * page), 0);
+    CHECK_EQ(rl_vm_set(&vm, old, page, RL_VM_RW, 5, RL_VM_FRESH), 0);
+    vm.base[old] = 0x13;
+    uint64_t gen = vm.map_gen;
+    CHECK_EQ(rl_vm_map_shm_range(&vm, old, page, &shm, 1), -1);
+    CHECK_EQ(rl_vm_map_shm_range(&vm, old, page, &shm, 3 * page), -1);
+    CHECK_EQ(rl_vm_map_shm_range(&vm, old, 2 * page, &shm, 2 * page), -1);
+    CHECK_EQ(rl_vm_map_shm_range(&vm, old, page, &shm, UINT64_MAX & ~(page - 1)), -1);
+    CHECK_EQ(vm.map_gen, gen);
+    CHECK_EQ(rl_vm_query(&vm, old).tag, 5);
+    CHECK_EQ(vm.base[old], 0x13);
+    shm.host[page] = 0x41;
+    shm.host[2 * page] = 0x82;
+    CHECK_EQ(rl_vm_map_shm_range(&vm, a, 2 * page, &shm, page), 0);
+    CHECK(rl_vm_changed_since(&vm, gen, a, 2 * page));
+    CHECK_EQ(rl_vm_map_shm_range(&vm, b, page, &shm, 2 * page), 0);
+    CHECK_EQ(rl_vm_set(&vm, a, 2 * page, RL_VM_RW, 1, RL_VM_KEEP), 0);
+    CHECK_EQ(rl_vm_set(&vm, b, page, RL_VM_RW, 1, RL_VM_KEEP), 0);
+    CHECK_EQ(vm.base[a], 0x41);
+    CHECK_EQ(vm.base[a + page], 0x82);
+    CHECK_EQ(vm.base[b], 0x82);
+    vm.base[b] = 0x2a;
+    CHECK_EQ(vm.base[a + page], 0x2a);
+    CHECK_EQ(vm.base[a], 0x41);
+    CHECK_EQ(shm.host[0], 0);
+    CHECK_EQ(rl_vm_set(&vm, b, page, RL_VM_NONE, 0, RL_VM_DISCARD), 0);
+    CHECK_EQ(vm.base[a + page], 0x2a);
+    rl_shm_destroy(&shm);
+    rl_vm_destroy(&vm);
+}
+
 TEST(vm_publishes_changes_after_host_protection_and_remapping)
 {
     rl_vm vm;

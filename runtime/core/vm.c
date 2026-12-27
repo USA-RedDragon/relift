@@ -1033,14 +1033,14 @@ void rl_shm_destroy(rl_shm *s)
     s->fd = -1;
 }
 
-static int vm_map_shm_c(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
+static int vm_map_shm_c(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s, uint64_t off)
 {
-    if (!size || ((addr | size) & (vm->host_page - 1)) || !s || !s->handle || size > s->size ||
-        !c_contains(vm, addr, size))
+    if (!size || ((addr | size | off) & (vm->host_page - 1)) || !s || !s->handle ||
+        off > s->size || size > s->size - off || !c_contains(vm, addr, size))
         return -1;
     const rl_vm_change_hook *h = change_begin(vm, addr, size, RL_VM_DISCARD);
     vm_lock(vm);
-    int rc = os_map_shm(vm, addr, size, s);
+    int rc = os_map_shm(vm, addr, size, s, off);
     if (!rc) {
         rl_dirty_mark_vm(vm, addr, size);
         note_change(vm, addr, size);
@@ -1091,11 +1091,11 @@ void rl_shm_destroy(rl_shm *s)
     s->fd = -1;
 }
 
-static int os_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
+static int os_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s, uint64_t off)
 {
     vm_address_t at = (vm_address_t)(uintptr_t)(vm->base + addr);
     kern_return_t kr = vm_map(mach_task_self(), &at, (vm_size_t)size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
-                              (mach_port_t)(uintptr_t)s->handle, 0, FALSE, VM_PROT_NONE, VM_PROT_READ | VM_PROT_WRITE,
+                              (mach_port_t)(uintptr_t)s->handle, (vm_offset_t)off, FALSE, VM_PROT_NONE, VM_PROT_READ | VM_PROT_WRITE,
                               VM_INHERIT_NONE);
     return kr == KERN_SUCCESS ? 0 : -1;
 }
@@ -1147,21 +1147,22 @@ void rl_shm_destroy(rl_shm *s)
     s->fd = -1;
 }
 
-static int os_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
+static int os_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s, uint64_t off)
 {
-    void *p = mmap(vm->base + addr, size, PROT_NONE, MAP_SHARED | MAP_FIXED, s->fd, 0);
+    void *p = mmap(vm->base + addr, size, PROT_NONE, MAP_SHARED | MAP_FIXED, s->fd, (off_t)off);
     return p == MAP_FAILED ? -1 : 0;
 }
 #endif
 
 #if !defined(_WIN32)
-static int vm_map_shm_c(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
+static int vm_map_shm_c(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s, uint64_t off)
 {
-    if (!size || ((addr | size) & (vm->host_page - 1)) || size > s->size || !c_contains(vm, addr, size))
+    if (!size || ((addr | size | off) & (vm->host_page - 1)) || !s ||
+        off > s->size || size > s->size - off || !c_contains(vm, addr, size))
         return -1;
     const rl_vm_change_hook *h = change_begin(vm, addr, size, RL_VM_DISCARD);
     vm_lock(vm);
-    int rc = os_map_shm(vm, addr, size, s);
+    int rc = os_map_shm(vm, addr, size, s, off);
     if (!rc) {
         rl_dirty_mark_vm(vm, addr, size);
         note_change(vm, addr, size);
@@ -1361,8 +1362,13 @@ int rl_vm_kernel_read_checked(rl_vm *vm, void *dst, uint64_t src, uint64_t size)
 
 int rl_vm_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *sh)
 {
+    return rl_vm_map_shm_range(vm, addr, size, sh, 0);
+}
+
+int rl_vm_map_shm_range(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *sh, uint64_t off)
+{
     SLOT_IN(addr, size, c, -1);
-    return vm_map_shm_c(vm, c, size, sh);
+    return vm_map_shm_c(vm, c, size, sh, off);
 }
 
 int rl_vm_map_fd(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off)
