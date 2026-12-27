@@ -5060,6 +5060,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-segacd"
+version = "0.0.0"
+dependencies = [
+ "relift-emit",
+ "relift-genesis",
+ "relift-segacd-analyze",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "relift-segacd-analyze"
 version = "0.0.0"
 dependencies = [

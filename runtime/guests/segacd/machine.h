@@ -66,6 +66,7 @@
 #include "gate.h"
 #include "m68k.h"
 #include "pcm.h"
+#include "sub_bus.h"
 
 struct md_cart;
 struct rl_md_expansion;
@@ -200,10 +201,5 @@ int segacd_machine_attach(segacd_machine *m, rl_sched *s, rl_sched_cpu *main_cpu
                           const rl_unit *const *units, uint32_t count);
 /** @brief Spawns the sub CPU's fiber: it waits for the gate to release it, then runs from its reset entry. */
 int segacd_machine_spawn(segacd_machine *m);
-
-/** @brief The sub CPU's device read: the rl_io_read of its lifted code. */
-uint64_t segacd_sub_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size);
-/** @brief The sub CPU's device write: the rl_io_write of its lifted code. */
-void segacd_sub_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64_t value);
 
 #endif

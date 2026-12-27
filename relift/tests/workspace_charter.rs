@@ -2377,6 +2377,13 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-segacd",
+        why: "ahead-of-time Sega CD BIOS emission; Sega CD is a hardware add-on to the Genesis and uses its 68000 emitter with distinct main and sub CPU bus calls",
+        normal: &["relift-emit", "relift-genesis", "relift-segacd-analyze", "sha2"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-segacd-analyze",
         why: "build-time Mega-CD BIOS code discovery for the user's own boot ROM: main 68000 code from its vectors, the sub BIOS image the boot code writes into PRG-RAM recovered by running the writer, and sub 68000 code from its vectors and the $5F00 jump table, over abstract values of the lifted IR; analysis only",
         normal: &["relift-cpu-m68k", "relift-discover", "relift-ir", "sha2"],
