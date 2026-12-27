@@ -894,6 +894,9 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                         if (volume)
                             blue += filter == 1 ? (x >= 8 ? 128 : 0) : x < 4 ? 0 : x > 11 ? 128 : x * 16 - 56;
                         expected = 0xFF000000u | (blue << 16) | (green << 8) | red;
+                        unsigned bc = rl_ld32(mem, DATA + 0x6C);
+                        if (bc)
+                            expected = bc == 4 ? 0xFFFFFFFFu : 0xFF000000u | (x >= 9 ? 255u : 0) | (y >= 9 ? 0xFF00u : 0);
                     }
                 }
                 if (value != (x < (kind >= 3 && kind != 9 ? 32 : 16) ? expected : 0))
@@ -2684,6 +2687,50 @@ TEST(orbis_gfx10_submit_graphics)
     stages[1].requirements |= RL_ORBIS_PS_COMBINED_SAMPLER;
     image[0x5C] = 1;
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    static const uint32_t formats[] = { 169, 171, 173, 181 };
+    uint32_t bc[sizeof sample / sizeof *sample];
+    memcpy(bc, sample, sizeof bc);
+    bc[10] = (DATA + 0x4000) >> 8;
+    bc[12] = 0x80000001 | (6 << 14);
+    bc[14] = 0;
+    for (unsigned i = 0; i < sizeof formats / sizeof *formats; i++) {
+        unsigned bytes = i ? 16 : 8;
+        bc[11] = (2u << 30) | (formats[i] << 20);
+        memcpy(image + (tail - g_data), bc, sizeof bc);
+        image[0x6C] = i + 1;
+        for (unsigned j = 0; j < 4; j++) {
+            uint8_t *block = image + 0x4000 + j / 2 * 256 + j % 2 * bytes;
+            memset(block, 0, bytes);
+            if (i == 3) {
+                memset(block, 255, bytes);
+                block[0] = 0xC0;
+            } else {
+                if (i == 1)
+                    memset(block, 255, 8);
+                if (i == 2)
+                    block[0] = 255;
+                uint16_t color = (j & 1 ? 0xF800 : 0) | (j & 2 ? 0x7E0 : 0);
+                memcpy(block + bytes - 8, &color, 2);
+            }
+        }
+        int result = in_child(run_it, &a, out, sizeof out);
+        if (result != 33 && strstr(out, "missing textureCompressionBC") && !getenv("RELIFT_VK_REQUIRE")) {
+            fputs("BC sampling unavailable: missing textureCompressionBC\n", stderr);
+            break;
+        }
+        CHECK_EQ(result, 33);
+        fprintf(stderr, "GFX10 BC format %u: 256 pixels matched\n", formats[i]);
+    }
+    bc[14] = 63;
+    memcpy(image + (tail - g_data), bc, sizeof bc);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unsupported BC"));
+    bc[14] = 0;
+    bc[13] |= RL_ORBIS_64KB_R_X << 20;
+    memcpy(image + (tail - g_data), bc, sizeof bc);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unsupported BC"));
+    image[0x6C] = 0;
+    memset(image + 0x4000, 0, 512);
+    memcpy(image + (tail - g_data), sample, sizeof sample);
     uint32_t filtered[sizeof sample / sizeof *sample];
     memcpy(filtered, sample, sizeof filtered);
     filtered[18] = 18;

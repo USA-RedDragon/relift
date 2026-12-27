@@ -45,13 +45,16 @@ typedef struct draw_job {
     uint8_t *before, *after;
 } draw_job;
 
-static bool writable_stages;
+static bool writable_stages, block_compression;
 
 static bool draw_features(void *user, rl_vkdev_build *b)
 {
     (void)user;
     size_t full = offsetof(VkPhysicalDeviceFeatures, fullDrawIndexUint32) / sizeof(uint32_t);
     b->want[full] = b->have[full];
+    size_t bc = offsetof(VkPhysicalDeviceFeatures, textureCompressionBC) / sizeof(uint32_t);
+    block_compression = b->have[bc] != 0;
+    b->want[bc] = b->have[bc];
     size_t vs = offsetof(VkPhysicalDeviceFeatures, vertexPipelineStoresAndAtomics) / sizeof(uint32_t);
     size_t ps = offsetof(VkPhysicalDeviceFeatures, fragmentStoresAndAtomics) / sizeof(uint32_t);
     writable_stages = b->have[vs] && b->have[ps];
@@ -470,7 +473,8 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
         VkSamplerCreateInfo sampler = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = filter, .minFilter = filter,
             .addressModeU = modes[programs->texture->clamp_x], .addressModeV = modes[programs->texture->clamp_y],
             .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
-        if (!create_image(j, &programs->texture->image, 2, VK_FORMAT_R8G8B8A8_UNORM,
+        VkFormat fmt = programs->texture->block_format ? (VkFormat)programs->texture->block_format : VK_FORMAT_R8G8B8A8_UNORM;
+        if (!create_image(j, &programs->texture->image, 2, fmt,
                           programs->texture->volume ? programs->texture->depth : 0) ||
             rl_vkdev_result(j->CreateSampler(j->device, &sampler, NULL, &j->sampler)))
             return rl_orbis_pm4_fail(p, k, "Vulkan sampled image or sampler creation failed");
@@ -529,8 +533,17 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
      * MAX_LOD zero, MIP_FILTER none. Only BASE_LEVEL can be accessed. */
     if (level > last || last > max_mip)
         rl_orbis_pm4_fail(p, k, "unsupported texture BASE_LEVEL, LAST_LEVEL or MAX_MIP");
-    if ((t[1] & 0x3FFFFF00) != (56 << 20))
-        rl_orbis_pm4_fail(p, k, "unsupported texture FORMAT or MIN_LOD");
+    uint32_t format = (t[1] >> 20) & 511;
+    switch (format) {
+    case 56: break;
+    case 169: texture->block_format = VK_FORMAT_BC1_RGBA_UNORM_BLOCK; break;
+    case 171: texture->block_format = VK_FORMAT_BC2_UNORM_BLOCK; break;
+    case 173: texture->block_format = VK_FORMAT_BC3_UNORM_BLOCK; break;
+    case 181: texture->block_format = VK_FORMAT_BC7_UNORM_BLOCK; break;
+    default: rl_orbis_pm4_fail(p, k, "unsupported texture FORMAT %u", format); break;
+    }
+    if (t[1] & 0x200FFF00)
+        rl_orbis_pm4_fail(p, k, "unsupported texture MIN_LOD or control");
     if ((t[2] & 0xF0003000) != 0x80000000 || (t[5] & ~0x7000F0u))
         rl_orbis_pm4_fail(p, k, "unsupported texture RESOURCE_LEVEL or WORD5");
     if ((t[3] & 0xE000FFF) != 0xFAC)
@@ -538,6 +551,8 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     if (t[4] >> 14)
         rl_orbis_pm4_fail(p, k, "unsupported texture BASE_ARRAY");
     uint32_t mode = (t[3] >> 20) & 31;
+    if (texture->block_format && (!texture->combined || texture->volume || t[4] || max_mip || mode))
+        rl_orbis_pm4_fail(p, k, "unsupported BC sampler ABI, TYPE, PITCH, MAX_MIP or SW_MODE");
     if (texture->volume) {
         if (mode)
             rl_orbis_pm4_fail(p, k, "unsupported 3D texture SW_MODE");
@@ -608,9 +623,17 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     }
     if (p->error[0])
         return;
-    if ((uint64_t)pitch * rows * 4 > (UINT64_C(1) << 48) - address)
+    /** @brief Mesa addrlib Gfx10Lib::HwlComputeSurfaceInfoLinear aligns
+     * the block pitch to 256 bytes. Vulkan extents remain in texels. */
+    uint32_t bytes = 4;
+    if (texture->block_format) {
+        bytes = format == 169 ? 8 : 16;
+        pitch = ((w + 3) / 4 * bytes + 255) / 256 * (256 / bytes);
+        rows = (h + 3) / 4;
+    }
+    if ((uint64_t)pitch * rows * bytes > (UINT64_C(1) << 48) - address)
         rl_orbis_pm4_fail(p, k, "unsupported texture address overflow");
-    *image = (rl_orbis_attachment){ address, w, h, pitch * 4, 4, mode, pipe_bank, rows };
+    *image = (rl_orbis_attachment){ address, w, h, pitch * bytes, bytes, mode, pipe_bank, rows };
     if (overlaps(image, &d->color[0].image) || (d->depth.test && overlaps(image, &d->depth.image)))
         rl_orbis_pm4_fail(p, k, "unsupported texture overlaps active attachment");
     if (!texture->volume)
@@ -786,14 +809,22 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
             free(j);
             return rl_orbis_pm4_fail(p, k, "texture exceeds maxImageDimension3D");
         }
-        uint64_t length = (uint64_t)tex->width * tex->height * depth * 4;
+        rl_orbis_attachment source = *tex;
+        source.height *= depth;
+        if (pair->texture->block_format) {
+            if (!block_compression) {
+                free(j);
+                return rl_orbis_pm4_fail(p, k, "missing textureCompressionBC");
+            }
+            source.width = (tex->width + 3) / 4;
+            source.height = tex->storage_rows;
+        }
+        uint64_t length = (uint64_t)source.width * source.height * source.bytes_per_pixel;
         if (length > l->maxStorageBufferRange || !(j->texels = malloc((size_t)length))) {
             free(j);
             return rl_orbis_pm4_fail(p, k, "texture allocation or maxStorageBufferRange");
         }
         j->texture_bytes = (size_t)length;
-        rl_orbis_attachment source = *tex;
-        source.height *= depth;
         if (!transfer(p, &source, j->texels, NULL)) {
             free(j->texels);
             free(j);
