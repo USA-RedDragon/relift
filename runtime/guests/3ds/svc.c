@@ -111,6 +111,33 @@ static int svc_query_process_memory(rl_ctx *c, ctr_thread *t)
     return RL_OK;
 }
 
+static int svc_control_process_memory(rl_ctx *c, ctr_thread *t)
+{
+    if (c->r[0] == CTR_CUR_PROCESS)
+        return stop(c, "svcControlProcessMemory: the current-process alias is unsupported");
+    if (!ctr_handle_kind(t, c->r[0], CTR_K_PROCESS)) {
+        c->r[0] = CTR_INVALID_HANDLE;
+        return RL_OK;
+    }
+    uint32_t addr = c->r[1], size = c->r[3], operation = c->r[4], perm = c->r[5];
+    if (operation != 6 || (perm != CTR_PERM_R && perm != (CTR_PERM_R | CTR_PERM_W)))
+        return stop(c, "svcControlProcessMemory: only non-executable heap protection is implemented");
+    if (!size || ((addr | size) & (CTR_PAGE - 1u)) ||
+        addr < CTR_HEAP_BASE || (uint64_t)addr + size > CTR_HEAP_END)
+        return stop(c, "svcControlProcessMemory: unsupported heap protection range");
+    uint32_t query[4];
+    for (uint64_t p = addr, end = p + size; p < end; p = (uint64_t)query[0] + query[1]) {
+        if (ctr_query_memory((uint32_t)p, query) != CTR_OK || query[3] != CTR_MS_PRIVATE ||
+            (uint64_t)query[0] + query[1] <= p)
+            return stop(c, "svcControlProcessMemory: heap protection requires a mapped private range");
+    }
+    uint32_t ignored;
+    if (ctr_control_memory(operation, addr, 0, size, perm, &ignored) != CTR_OK)
+        return stop(c, "svcControlProcessMemory: cannot change the heap protection");
+    c->r[0] = CTR_OK;
+    return RL_OK;
+}
+
 static int svc_exit_process(rl_ctx *c, ctr_thread *t)
 {
     (void)t;
@@ -861,7 +888,7 @@ static int svc_cache(rl_ctx *c, ctr_thread *t)
 
 /// coverage: 3ds/svc 0x01 0x02 0x03 0x08 0x09 0x0A 0x0B 0x0C 0x0D 0x0F 0x11 0x13 0x14 0x15 0x16 0x17 0x18 0x19 0x1A 0x1B 0x1C 0x1D 0x1E 0x1F 0x20 0x21 0x22 0x23 0x24 0x25 0x27 0x28 0x29 0x2A 0x2B 0x2C 0x2D 0x32 0x35 0x36 0x37 0x38 0x39 0x3A 0x3C 0x3D 0x52 0x53 0x54
 /// coverage: 3ds/svc 0x0E 0x10 0x26 0x2E 0x2F 0x30 0x31 0x3B 0x4B 0x4C 0x4D 0x4E 0x74
-/// coverage: 3ds/svc 0x33 0x34 0x7D
+/// coverage: 3ds/svc 0x33 0x34 0x70 0x7D
 static svc_fn *const g_svcs[256] = {
     [0x01] = svc_control_memory,
     [0x02] = svc_query_memory,
@@ -926,6 +953,7 @@ static svc_fn *const g_svcs[256] = {
     [0x52] = svc_cache,
     [0x53] = svc_cache,
     [0x54] = svc_cache,
+    [0x70] = svc_control_process_memory,
     [0x74] = svc_native_firm_stub,
     [0x7d] = svc_query_process_memory,
 };

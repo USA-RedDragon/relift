@@ -698,6 +698,43 @@ TEST(process_info_reports_threads_and_documented_kernel_selectors)
     CHECK(expect_process_info(c, 19, CTR_OK, 0x100));
 }
 
+TEST(control_process_memory_protects_existing_heap_bytes)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    c->r[1] = CTR_CUR_PROCESS;
+    CHECK_EQ(svc(c, 0x27), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t process = c->r[1];
+    uint32_t a = CTR_HEAP_BASE;
+    c->r[0] = 3;
+    c->r[1] = a;
+    c->r[2] = 0;
+    c->r[3] = CTR_PAGE;
+    c->r[4] = CTR_PERM_R | CTR_PERM_W;
+    CHECK_EQ(svc(c, 0x01), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    ctr_write32(a, 0x4B45524Eu);
+    for (uint32_t perm = 1; perm <= 3; perm += 2) {
+        c->r[0] = process;
+        c->r[1] = a;
+        c->r[2] = 0;
+        c->r[3] = CTR_PAGE;
+        c->r[4] = 6;
+        c->r[5] = perm;
+        CHECK_EQ(svc(c, 0x70), RL_OK);
+        CHECK_EQ(c->r[0], CTR_OK);
+        CHECK_EQ(ctr_read32(a), 0x4B45524Eu);
+        CHECK_EQ(ctr_mem_ok(a, 4, true), perm == 3);
+        c->r[2] = a;
+        CHECK_EQ(svc(c, 0x02), RL_OK);
+        CHECK_EQ(c->r[3], perm);
+        CHECK_EQ(c->r[4], CTR_MS_PRIVATE);
+    }
+}
+
 TEST(an_unimplemented_svc_stops_the_program)
 {
     if (!T_FIXTURE(boot()))

@@ -272,6 +272,39 @@ fn process_info_program() -> Vec<u8> {
     })
 }
 
+fn process_protect_program() -> Vec<u8> {
+    let mut a = Arm::default();
+    a.mov32(1, 0xFFFF_8001);
+    a.0.extend([0xEF00_0027, 0xE1A0_6000, 0xE1A0_8001]);
+    a.mov32(9, 0x0800_0000);
+    a.mov32(0, 3);
+    a.0.push(0xE1A0_1009);
+    a.mov32(2, 0);
+    a.mov32(3, 0x1000);
+    a.mov32(4, 3);
+    a.0.extend([0xEF00_0001, 0xE186_6000]);
+    a.mov32(7, 0x1234_5678);
+    a.0.push(0xE589_7000);
+    for perm in [1, 3] {
+        a.0.extend([0xE1A0_0008, 0xE1A0_1009]);
+        a.mov32(2, 0);
+        a.mov32(3, 0x1000);
+        a.mov32(4, 6);
+        a.mov32(5, perm);
+        a.0.extend([0xEF00_0070, 0xE186_6000]);
+        a.0.extend([0xE1A0_2009, 0xEF00_0002, 0xE186_6000]);
+        a.mov32(5, perm);
+        a.0.extend([0xE023_3005, 0xE186_6003]);
+        a.0.extend([0xE599_0000, 0xE020_0007, 0xE186_6000]);
+    }
+    kernel_probe_result(&mut a, DATA);
+    x3dsx(&X3dsxSpec {
+        code: a.0,
+        data: vec![u32::from_le_bytes(*b"?\n\0\0")],
+        ..Default::default()
+    })
+}
+
 fn kernel_probe_result(a: &mut Arm, addr: u32) {
     a.mov32(4, addr);
     a.0.extend([
@@ -315,6 +348,11 @@ fn the_current_process_and_thread_can_be_reopened_and_queried() {
 #[test]
 fn process_info_tracks_handles_and_reports_standard_selectors() {
     run_kernel_probe("procinfo", &process_info_program());
+}
+
+#[test]
+fn control_process_memory_changes_heap_permissions_without_discarding_bytes() {
+    run_kernel_probe("protect", &process_protect_program());
 }
 
 fn run_kernel_probe(name: &str, program: &[u8]) {

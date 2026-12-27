@@ -156,3 +156,22 @@ Sources: [libctru `svc.s`](https://github.com/devkitPro/libctru/blob/b6a148795aa
 for registers, [libctru `svc.h`](https://github.com/devkitPro/libctru/blob/b6a148795aa173d5708ddf8352bc6411c1671fad/libctru/include/3ds/svc.h)
 and [3dbrew ResetType](https://www.3dbrew.org/wiki/SVC#enum_ResetType)
 for one-waiter pulse timer semantics.
+
+## 0x70 ControlProcessMemory: non-executable heap protection
+
+The input registers are `r0` process handle, `r1` destination, `r2` source,
+`r3` size, `r4` operation and `r5` permissions. The result is in `r0`.
+Operation `6` changes permissions on an existing mapping and ignores the
+source. This guest supports nonempty page-aligned regions of the current
+process's committed private heap, selected by a real process handle. The
+change to `R` (`1`) or `RW` (`3`) preserves bytes and does not change the
+memory state. Success returns `0`; a missing or wrong-type real handle
+returns `0xD8E007F7`. The current-process pseudo-handle, unsupported
+ranges, map/unmap operations, and executable permissions are named stops;
+this does not model their kernel error results or permit writable code.
+
+Sources: [libctru `svc.s`](https://github.com/devkitPro/libctru/blob/b6a148795aa173d5708ddf8352bc6411c1671fad/libctru/source/svc.s)
+for registers, [3dbrew Memory Mapping](https://www.3dbrew.org/wiki/Memory_Management#Memory_Mapping)
+for type 6, permission bits, and the pseudo-handle restriction, and
+[3dbrew's result codes](https://www.3dbrew.org/wiki/SVC#Kernel_error-codes)
+for the general invalid-handle result.
