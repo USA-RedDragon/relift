@@ -38,6 +38,24 @@ TEST(md_psg_tone_toggles_by_its_pitch_and_mixes_at_the_console_gain)
     }
 }
 
+TEST(md_psg_software_envelope_changes_only_on_timed_guest_writes)
+{
+    md_psg_reset(&p);
+    const unsigned period = MD_PSG_SAMPLE_MCLK;
+    md_psg_write(&p, 0, 0x80);
+    md_psg_write(&p, 0, 0x01);
+    md_psg_write(&p, 0, 0x91);
+    md_psg_write(&p, 3 * period, 0x97);
+    md_psg_write(&p, 7 * period, 0x9f);
+    md_psg_catch_up(&p, 12 * period);
+    sms_psg_sample out[12];
+    CHECK_EQ(sms_psg_drain(&p, out, 12), 12u);
+    for (unsigned sample = 0; sample < 12; sample++) {
+        CHECK_EQ(out[sample].att[0], sample < 3 ? 1 : sample < 7 ? 7 : 15);
+        CHECK_EQ(out[sample].att[1], 15);
+    }
+}
+
 TEST(md_psg_write_lands_at_its_z80_clock)
 {
     md_psg_reset(&p);

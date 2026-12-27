@@ -69,6 +69,32 @@ TEST(md_ym_timer_a_overflows_after_1024_minus_period_samples)
     CHECK_EQ(again - due, (uint64_t)(1024 - 0x3FC) * MD_YM_SAMPLE_MCLK);
 }
 
+TEST(md_ym_timer_a_pulses_all_channel_three_keys_in_csm)
+{
+    for (unsigned mode = 0; mode < 4; mode++) {
+        md_ym_reset(&y);
+        w(0, 0x24, 0xff, 0);
+        w(0, 0x25, 0x01, 0);
+        w(0, 0x28, 0x12, 0);
+        w(0, 0x27, (uint8_t)(mode << 6) | 1u, 0);
+        const uint64_t sample = MD_YM_SAMPLE_MCLK;
+        md_ym_catch_up(&y, 4 * sample - 1);
+        CHECK(y.s.ch[2].op[0].key_on);
+        for (unsigned op = 1; op < 4; op++)
+            CHECK(!y.s.ch[2].op[op].key_on);
+        CHECK_EQ(md_ym_read(&y, 4 * sample, 0) & 1u, 0u);
+        for (unsigned op = 1; op < 4; op++)
+            CHECK_EQ(y.s.ch[2].op[op].key_on, mode == 2);
+        CHECK(!y.s.ch[1].op[1].key_on);
+        md_ym_catch_up(&y, 5 * sample);
+        CHECK(y.s.ch[2].op[0].key_on);
+        for (unsigned op = 1; op < 4; op++)
+            CHECK(!y.s.ch[2].op[op].key_on);
+        md_ym_catch_up(&y, 7 * sample);
+        CHECK_EQ(y.s.ch[2].op[1].key_on, mode == 2);
+    }
+}
+
 TEST(md_ym_timer_b_counts_every_16_samples)
 {
     md_ym_reset(&y);

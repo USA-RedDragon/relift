@@ -178,7 +178,7 @@ static void cart_write(md_bus *b, uint32_t addr, bool upper, bool lower, uint16_
         break;
     case MD_SRAM_EVEN:
         if (upper)
-            c->sram[i] = (uint8_t)data;
+            c->sram[i] = (uint8_t)(data >> 8);
         break;
     case MD_SRAM_ODD:
         if (lower)
@@ -294,8 +294,10 @@ static void io_write(md_bus *b, uint64_t now, uint32_t addr, bool upper, bool lo
         if (addr == 0xA130F0u) {
             b->sram_enable = data & 1u;
             b->sram_writable = b->cart.ssf2 ? (data & 2u) != 0 : (data & 2u) == 0;
-        } else {
+        } else if (b->cart.ssf2) {
             b->bank[(addr & 0xFu) >> 1] = (uint8_t)(data & 0x3Fu);
+        } else {
+            return;
         }
         map_pages(b);
         return;

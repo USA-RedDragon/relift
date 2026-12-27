@@ -9,4 +9,4 @@ modes	partial	vdp-debug.general-remarks	bits 11-8 select a register; not all reg
 modes	partial	kabuto-hardware-notes.precise-details-of-sprite-rendering.sprites-beyond-80	H32 scans retained entries 64-79 and maps them through 0-15; links 80-127 have no cache and their unstable latch decay is not modeled
 modes	partial	kabuto-hardware-notes.timing-tricks-with-the-h40-mode-flags	all four line periods are modeled; switching clock sources mid-line and the resulting corruption are not
 modes	partial	kabuto-hardware-notes.v28-v30-tricks	missing the border compare keeps the horizontal counter running and exposes rows through 239; the upper border and lines beyond the active picture are not captured
-sound	partial	ym:0:0x27	the timer controls, reset bits and the channel 3 mode are handled; CSM key-on (bit 7) is not, as in ares
+sound	partial	ym:0:0x27	timer A overflow keys all four channel 3 operators for one sample in mode 2, independently of its status-enable bit (YMFM OPN timer); initial LOAD and total-level envelope timing still require hardware comparison (see Nuked-OPN2)

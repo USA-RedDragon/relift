@@ -138,6 +138,14 @@ static void boot(uint32_t rom_size, bool ssf2, bool with_sram)
     b.open_bus = 0x4E71;
 }
 
+TEST(md_bus_time_bank_writes_only_switch_banks_on_a_banked_cartridge)
+{
+    boot(0x100000, false, false);
+    CHECK_EQ(md_bus_read16(&b, 0, 0x080000), 0xB001);
+    md_bus_write8(&b, 0, 0xA130F3, 0);
+    CHECK_EQ(md_bus_read16(&b, 0, 0x080000), 0xB001);
+}
+
 TEST(md_bus_rom_pages_read_in_place_and_ram_mirrors_over_e00000)
 {
     boot(0x100000, false, false);
@@ -153,6 +161,25 @@ TEST(md_bus_rom_pages_read_in_place_and_ram_mirrors_over_e00000)
     CHECK_EQ(md_bus_read16(&b, 0, 0xFF1234), 0xBE42);
     md_bus_write16(&b, 0, 0x001234, 0);
     CHECK_EQ(md_bus_read16(&b, 0, 0x001234), rom_at(0x1234));
+}
+
+TEST(md_bus_cartridge_word_write_uses_the_fitted_sram_lane)
+{
+    for (unsigned lanes = MD_SRAM_ODD; lanes <= MD_SRAM_WORD; lanes++) {
+        boot(0x100000, false, true);
+        md_cart cart = b.cart;
+        cart.sram_lanes = (md_sram_lanes)lanes;
+        cart.sram_start = 0x200000u + (lanes == MD_SRAM_ODD);
+        cart.sram_end = 0x20fffeu + (lanes != MD_SRAM_EVEN);
+        md_bus_reset(&b, &cart, false);
+        md_bus_write16(&b, 0, 0x200000, 0xa65b);
+        CHECK_EQ(sram[0], lanes == MD_SRAM_ODD ? 0x5b : 0xa6);
+        CHECK_EQ(sram[1], lanes == MD_SRAM_WORD ? 0x5b : 0);
+        md_bus_write8(&b, 0, 0x200000, 0x41);
+        md_bus_write8(&b, 0, 0x200001, 0x73);
+        CHECK_EQ(sram[0], lanes == MD_SRAM_ODD ? 0x73 : 0x41);
+        CHECK_EQ(sram[1], lanes == MD_SRAM_WORD ? 0x73 : 0);
+    }
 }
 
 TEST(md_bus_sram_on_a_small_cart_is_always_mapped_and_a130f1_write_protects_it)

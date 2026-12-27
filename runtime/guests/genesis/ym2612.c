@@ -119,11 +119,12 @@ static void update_pitch(const md_ym2612 *y, const md_ym_channel *ch, md_ym_op *
     update_envelope(op);
 }
 
-static void update_key_state(md_ym2612 *y, md_ym_channel *ch, md_ym_op *op)
+static void update_key_state(md_ym2612 *y, md_ym_channel *ch, md_ym_op *op, bool csm_key)
 {
-    if (op->key_on == op->key_line)
+    bool key = op->key_line || csm_key;
+    if (op->key_on == key)
         return;
-    op->key_on = op->key_line;
+    op->key_on = key;
     if (op->key_on) {
         op->phase_value = 0;
         op->ssg_invert = false;
@@ -168,9 +169,9 @@ static void run_envelope(md_ym2612 *y, md_ym_channel *ch, md_ym_op *op)
     update_level(y, ch, op);
 }
 
-static void run_phase(md_ym2612 *y, md_ym_channel *ch, md_ym_op *op)
+static void run_phase(md_ym2612 *y, md_ym_channel *ch, md_ym_op *op, bool csm_key)
 {
-    update_key_state(y, ch, op);
+    update_key_state(y, ch, op, csm_key);
     op->phase_value = (op->phase_value + op->phase_delta) & 0xFFFFFu;
     if (!(op->ssg_enable && op->env_value >= 0x200))
         return;
@@ -254,15 +255,17 @@ static int32_t sclamp(int32_t v, int bits)
     return v > hi ? hi : v < lo ? lo : v;
 }
 
-static void timer_a(md_ym2612 *y)
+static bool timer_a(md_ym2612 *y)
 {
     md_ym_timer *t = &y->s.timer_a;
     t->counter = (t->counter + 1u) & 0x3FFu;
+    bool overflow = !t->counter && t->enable_latch;
     if (!t->counter)
         t->line |= t->irq & t->enable_latch;
     if (t->enable_latch < t->enable || !t->counter)
         t->counter = t->period;
     t->enable_latch = t->enable;
+    return overflow;
 }
 
 static void timer_b(md_ym2612 *y)
@@ -283,7 +286,7 @@ static void make_sample(md_ym2612 *y)
 {
     md_ym_state *s = &y->s;
     int32_t left = 0, right = 0;
-    timer_a(y);
+    bool csm_key = timer_a(y) && s->ch[2].mode == 2;
     timer_b(y);
     if (++s->env_divider == 3) {
         s->env_divider = 0;
@@ -307,7 +310,7 @@ static void make_sample(md_ym2612 *y)
         for (unsigned n = 0; n < 4; n++)
             op[n].prior = op[n].output;
         for (unsigned n = 0; n < 4; n++) {
-            run_phase(y, ch, &op[n]);
+            run_phase(y, ch, &op[n], c == 2 && csm_key);
             if (s->env_divider)
                 continue;
             run_envelope(y, ch, &op[n]);
