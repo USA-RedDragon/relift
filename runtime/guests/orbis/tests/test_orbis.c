@@ -2502,7 +2502,7 @@ static uint64_t companion_main(rl_ctx *c, uint8_t *mem)
         }
         c->r[RL_X64_RDI] = loaded ? 43 : 44;
     } else {
-        const uint64_t expected = mode < 2 || mode == 15 ? 12 : mode == 2 || mode == 4 || mode >= 9 ? 1 : 0;
+        const uint64_t expected = mode < 2 || mode == 15 || mode == 18 ? 12 : mode == 2 || mode == 4 || mode >= 9 ? 1 : 0;
         c->r[RL_X64_RDI] = rl_ld64(mem, COMP_LOG) == expected ? 43 : 44;
     }
     CALL_SLOT(SLOT_EXIT, CODE + 1, CODE);
@@ -2526,7 +2526,8 @@ TEST(orbis_companions_initialize_dependency_first_before_main)
     rl_orbis_segment segs[4];
     fill_segments(segs);
     segs[2] = (rl_orbis_segment){ COMP_A, 0x4000, NULL, 0, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC };
-    static const uint8_t b_image[0x103] = { [0x102] = 57 };
+    uint8_t b_image[0x110] = { [0x102] = 57 };
+    rl_st64(b_image, 0x108, COMP_B);
     segs[3] = (rl_orbis_segment){ COMP_B, 0x4000, b_image, sizeof b_image, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC };
     const rl_fn_entry fns[] = {
         { CODE, 0x10, 0, companion_main }, { COMP_A, 0x10, 0, companion_a_init }, { COMP_B, 0x10, 0, companion_b_init },
@@ -2558,11 +2559,11 @@ TEST(orbis_companions_initialize_dependency_first_before_main)
     const size_t a_dep = 0, b_dep = 1;
     const char *const expected[] = { NULL, "b: initializer returned 17", NULL, "companion dependency cycle",
         "b: initializer is not a mapped lifted entry", "sceSysmoduleLoadModule: bundled module start is not verified",
-        "bundled module start is not verified", "companion TLS and DT_PREINIT_ARRAY are not initialized", "encrypted or compressed",
+        "bundled module start is not verified", "a: companion TLS is not initialized", "encrypted or compressed",
         "b: initializer is not a mapped lifted entry", "b: initializer is not a mapped lifted entry",
         "b: init array is not readable companion storage", NULL, "bundled module start is not verified", "a: companion TLS is not initialized",
         NULL, "b: companion TLS is not initialized", "b: companion TLS is not initialized",
-        "b: companion DT_PREINIT_ARRAY is not verified", "b: companion TLS is not initialized" };
+        "b: ignoring shared object DT_PREINIT_ARRAY", "b: companion TLS is not initialized" };
     for (size_t i = 0; i < sizeof expected / sizeof expected[0]; i++) {
         rl_orbis_companion rows[] = {
             { .name = "b", .image_base = COMP_B, .entry = COMP_B, .dependencies = &b_dep, .dependency_count = 1, .startup = true },
@@ -2590,10 +2591,9 @@ TEST(orbis_companions_initialize_dependency_first_before_main)
                 rows[0].dependency_count = 0;
                 rows[1].needs_tls = true;
             }
-        } else if (i == 7) {
+        } else if (i == 7)
             rows[1].needs_tls = true;
-            rows[1].preinit.size = 8;
-        } else if (i == 8)
+        else if (i == 8)
             rows[1].unavailable = "encrypted or compressed";
         else if (i == 9)
             rows[0].entry = COMP_B + 0x20;
@@ -2609,7 +2609,7 @@ TEST(orbis_companions_initialize_dependency_first_before_main)
             if (i == 17)
                 tls[2] = (rl_orbis_tls_template){0};
             else if (i == 18)
-                rows[0].preinit.size = 8;
+                rows[0].preinit = (rl_orbis_image_range){ COMP_B + 0x108, 8 };
             else if (i == 19)
                 tls[2].addr = COMP_A;
             p.tls_templates = tls;
@@ -2617,6 +2617,7 @@ TEST(orbis_companions_initialize_dependency_first_before_main)
             p.tls_extent = 64;
             p.tls_max_align = 32;
         }
+        p.gfx10 = i == 18;
         rl_st64(g_data, COMP_MODE - DATA, i);
         rl_st64(g_data, COMP_MODE + 8 - DATA, COMP_B);
         companion_test_run a = { &p, rows, i == 13 ? 0 : 2 };

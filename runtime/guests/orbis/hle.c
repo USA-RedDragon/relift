@@ -978,20 +978,37 @@ static bool companion_read_init(const rl_orbis_program *p, const rl_orbis_compan
     return true;
 }
 
+static bool companion_shared_image(const rl_orbis_program *p, const rl_orbis_companion *m)
+{
+    bool found = false;
+    for (size_t i = 0; p->images && i < p->image_count; i++) {
+        if (p->images[i].base != m->image_base)
+            continue;
+        if (!i || found || !p->images[i].segment_count)
+            return false;
+        found = true;
+    }
+    return found;
+}
+
 /** @brief Infer dependency-first initialization on the main thread from generic ELF rtld.
  * Native PS5 LoadStart observations do not establish this callback ABI. For an isolated
  * module entry or DT_INIT we supply no startup block (zero integer arguments).
+ * The ELF gABI (Dynamic Section), FreeBSD rtld (preinit_main) and Kyty (StartModule)
+ * do not run shared-object preinit arrays; native PS5 behavior is not established.
  */
 static bool companion_init(const rl_orbis_program *p, rl_ctx *c, const rl_orbis_companion *m)
 {
     const uint64_t first = m->init ? m->init : m->entry;
-    if ((m->needs_tls || m->tls_module_id) && !companion_has_tls(p, c, m)) {
-        companion_warning(m, m->preinit.size ? "companion TLS and DT_PREINIT_ARRAY are not initialized"
-                                               : "companion TLS is not initialized", first);
-        return false;
-    }
     if (m->preinit.size) {
-        companion_warning(m, "companion DT_PREINIT_ARRAY is not verified", m->preinit.addr);
+        if (!p->gfx10 || !companion_shared_image(p, m)) {
+            companion_warning(m, "companion DT_PREINIT_ARRAY is not verified", m->preinit.addr);
+            return false;
+        }
+        companion_warning(m, "ignoring shared object DT_PREINIT_ARRAY", m->preinit.addr);
+    }
+    if ((m->needs_tls || m->tls_module_id) && !companion_has_tls(p, c, m)) {
+        companion_warning(m, "companion TLS is not initialized", first);
         return false;
     }
     if ((m->entry && m->init && m->entry != m->init) || (first && m->init_array.size)) {
