@@ -1,0 +1,113 @@
+#include "runner.h"
+#include "machine_internal.h"
+#include "m68k.h"
+#include "md_main.h"
+
+static md_machine machine;
+static const rl_guest_desc guest = {.name = "md", .page_size = 4096, .address_bits = 32, .tick_hz = MD_MCLK_PAL};
+static const uint8_t rom[65536] = {0};
+
+TEST(md_machine_routes_pad_and_region_through_the_main_bus)
+{
+    md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom}, .pal = true};
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    CHECK_EQ(md_machine_master_of(&machine, 105), 105);
+    CHECK_EQ(md_bus_read8(&machine.bus, 0, 0xa10001), 0xe0);
+    md_io_set_buttons(&machine.io, 0, MD_PAD_UP);
+    CHECK_EQ(md_bus_read8(&machine.bus, 0, 0xa10003) & 1, 0);
+    md_machine_free(&machine);
+}
+
+TEST(md_machine_psg_uses_the_low_byte_of_all_four_ports)
+{
+    md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom}};
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    for (uint32_t i = 0; i < 4; i++) {
+        md_bus_write8(&machine.bus, 0, 0xc00011 + 2*i, (uint8_t)(0x90 + i));
+        CHECK_EQ(machine.state->psg.s.tone[0].volume, i);
+        md_bus_write8(&machine.bus, 0, 0xc00010 + 2*i, 0x9f);
+        CHECK_EQ(machine.state->psg.s.tone[0].volume, i);
+    }
+    md_machine_free(&machine);
+}
+
+static void clock_config(void *opaque, rl_sched_config *cfg, uint64_t *ticks)
+{
+    (void)opaque;
+    cfg->ordered = true;
+    *ticks = 500000;
+}
+
+TEST(md_machine_expansion_clock_dma_and_interrupt_wiring)
+{
+    static const uint8_t src[65536] = {[0x2000] = 0xab, [0x2001] = 0xcd};
+    const md_machine_expansion expansion = {.sched_config = clock_config};
+    md_machine_config cfg = {.cart = {.rom = src, .rom_size = sizeof src}, .expansion = &expansion};
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    md_machine *m = &machine;
+    CHECK_EQ(md_machine_master_of(m, 1500001), 3);
+    CHECK_EQ(md_bus_read8(&m->bus, 0, 0xa10001), 0x80);
+    md_machine_irq2(m);
+    CHECK_EQ(m->state->main_thread->ctx->irq_level, 2);
+    CHECK_EQ(m->state->main_ints->ack(m, 2), RL_M68K_AUTOVECTOR);
+    CHECK_EQ(m->state->main_thread->ctx->irq_level, 0);
+    static const uint16_t words[] = {0x8114, 0x8f02, 0x9380, 0x9400, 0x9500, 0x9610, 0x9700, 0x7000, 0x0080};
+    for (size_t i = 0; i < sizeof words / sizeof *words; i++)
+        md_bus_write16(&m->bus, 0, 0xc00004, words[i]);
+    CHECK(m->bus.dma_until > 0);
+    md_machine_charge(m);
+    CHECK_EQ(md_machine_master_of(m, rl_sched_now(m->main_cpu)),
+             (m->bus.dma_until + MD_M68K_DIV - 1) / MD_M68K_DIV * MD_M68K_DIV);
+    md_vdp_run(&m->vdp, m->bus.dma_until + 2000);
+    CHECK_EQ(m->vdp.vram[0x1800], 0xabcd);
+    rl_sched_stall(m->z80_cpu, 1);
+    CHECK_EQ(md_machine_master_of(m, rl_sched_now(m->z80_cpu)), 15);
+    md_machine_free(m);
+}
+
+extern const rl_unit md_test_z80;
+
+static RL_LIFTED(reset)
+{
+    md_main_write(c, mem, 0xff0000, 4, 0x12345678);
+    md_main_write(c, mem, 0xa11100, 2, 1);
+    md_main_write(c, mem, 0xa11200, 2, 1);
+    md_main_write(c, mem, 0xa00000, 1, 0x42);
+    md_main_write(c, mem, 0xa11100, 2, 0);
+    for (;;) {
+        c->time.budget -= 16;
+        if (rl_sync(c, mem, 0x200))
+            return RL_PENDING;
+    }
+}
+
+static bool done(void *opaque, md_machine *m, const int16_t *samples, size_t n)
+{
+    (void)m;
+    (void)samples;
+    *(size_t *)opaque = n;
+    return m->vdp.frames >= 3;
+}
+
+TEST(md_machine_both_cpus_run_through_full_pal_frames)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, reset}};
+    static const rl_unit main = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "main"};
+    const rl_unit *a[] = {&main}, *b[] = {&md_test_z80};
+    size_t frames = 0;
+    md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom}, .main_units = a, .z80_units = b,
+        .main_count = 1, .z80_count = 1, .frame = done, .user = &frames, .pal = true};
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    CHECK_EQ(md_machine_run(&machine), 0);
+    CHECK_EQ(machine.bus.ram[0], 0x78);
+    CHECK_EQ(machine.bus.ram[3], 0x12);
+    CHECK_EQ(machine.bus.zram[1], 0x43);
+    CHECK_EQ(machine.state->psg.dropped, 0);
+    CHECK_EQ(machine.state->audio.frames, machine.vdp.clock * MD_AUDIO_RATE / MD_MCLK_PAL);
+    CHECK(frames > 900);
+    md_machine_free(&machine);
+}

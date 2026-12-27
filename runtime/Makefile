@@ -185,7 +185,7 @@ S1C88_INC := $(CORE_INC) -Icpus/s1c88/include -Icpus/s1c88
 SH_INC := $(CORE_INC) -Icpus/sh/include -Icpus/sh
 SATURN_INC := $(SH_INC) -Iguests/saturn
 MOS6502_INC := $(CORE_INC) -Icpus/mos6502/include -Icpus/mos6502
-GENESIS_INC := $(CORE_INC) -Iguests/genesis -Iguests/sms
+GENESIS_INC := $(M68K_INC) -Icpus/z80/include -Icpus/z80 -Iguests/genesis -Iguests/sms
 DC_INC := $(CORE_INC) -Iguests/dreamcast
 A2600_INC := $(CORE_INC) -Iguests/a2600
 NES_INC := $(CORE_INC) -Iguests/nes
@@ -2163,7 +2163,7 @@ $(S1C88_TESTS): $(S1C88_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(S1C88_OBJS)
 $(SH_TESTS): $(SH_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SH_OBJS)
 $(SATURN_TESTS): $(SATURN_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SH_OBJS) $(SATURN_OBJS)
 $(MOS6502_TESTS): $(MOS6502_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MOS6502_OBJS)
-$(GENESIS_TESTS): $(GENESIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GENESIS_OBJS) $(call obj,guests/sms/psg.c)
+$(GENESIS_TESTS): $(GENESIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GENESIS_OBJS) $(M68K_OBJS) $(Z80_OBJS) $(call obj,guests/sms/psg.c)
 $(DC_TESTS): $(DC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(DC_OBJS)
 $(GENESIS_VDP_REPLAY): $(BUILD)/obj/guests/genesis/tests/tool/vdp_replay.o $(call obj,guests/genesis/vdp.c core/crc32.c)
 $(GENESIS_YM2612_SCRIPT): $(BUILD)/obj/guests/genesis/tests/tool/ym2612_script.o $(call obj,guests/genesis/ym2612.c)
