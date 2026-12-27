@@ -6,6 +6,8 @@
 #ifndef RELIFT_SAVE_JOURNAL_H
 #define RELIFT_SAVE_JOURNAL_H
 
+#include <stdint.h>
+
 /** @brief How a save data directory is mounted. */
 enum {
     RL_SAVE_JOURNALED = 0,
@@ -24,6 +26,8 @@ typedef struct rl_save_mount rl_save_mount;
  * mount serves dir itself. Returns 0 or an errno value.
  */
 int rl_save_open(const char *dir, int mode, rl_save_mount **out);
+/** @brief Mounts a journal below an already walked parent handle, retaining its own duplicate. */
+int rl_save_open_at(const char *dir, intptr_t parent, rl_save_mount **out);
 /** @brief The host directory a mount's file operations use. */
 const char *rl_save_root(const rl_save_mount *m);
 /** @brief Whether the mount refuses writes. */

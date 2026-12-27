@@ -959,13 +959,24 @@ static uint32_t open_archive(ctr_call *k, uint32_t id, uint32_t type, uint32_t s
     }
     case AR_SAVEDATA: {
         char dir[PATH_MAX];
-        char probe[PATH_MAX + 2];
         if (!ctr_fs_host_dir(id, dir, sizeof dir))
             return FS_IO;
-        snprintf(probe, sizeof probe, "%s", dir);
-        if (!rl_file_save_make_parents(probe))
+        char *slash = strrchr(dir, '/');
+        if (!slash)
             return FS_IO;
-        int e = rl_save_open(dir, RL_SAVE_JOURNALED, &a->mount);
+        char first = slash[1];
+        slash[1] = 0;
+        fs_handle parent = walk_host_root(dir, true);
+        slash[1] = first;
+        int e = errno;
+        if (parent != FS_HANDLE_INVALID) {
+            e = rl_save_open_at(dir, (intptr_t)parent, &a->mount);
+            fs_host_close(parent);
+        }
+        if (e == ENOSYS) {
+            *stop = ctr_unsupported(k, "host handle-relative 3DS save journal");
+            return CTR_OK;
+        }
         if (e)
             return host_error(e);
         snprintf(a->root, sizeof a->root, "%s", rl_save_root(a->mount));
@@ -1412,6 +1423,8 @@ static int fs_open_directory(ctr_call *k)
     return reply_session(k, s);
 }
 
+/** @brief https://3dbrew.org/wiki/FS:ControlArchive defines action 0 as commit. Relift discards
+ * uncommitted work on close and recovers a whole generation on remount using a publication marker. */
 static int fs_control_archive(ctr_call *k)
 {
     fs_archive *a = archive_of(k->cmd[1], k->cmd[2]);
@@ -1421,6 +1434,8 @@ static int fs_control_archive(ctr_call *k)
     if (action == 0) {
         if (a->mount) {
             int e = rl_save_commit(a->mount);
+            if (e == ENOSYS)
+                return ctr_unsupported(k, "host handle-relative 3DS save commit");
             if (e)
                 return ctr_reply(k, host_error(e), 1);
         }

@@ -14,6 +14,9 @@
  */
 #include "save_journal.h"
 
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -24,11 +27,13 @@
 #include <string.h>
 #if !defined(_WIN32)
 #include <sys/file.h>
+#include <sys/statvfs.h>
 #endif
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "hostio_win.h"
+#define FS_GUEST_PATH 1023u
+#include "fs_host.h"
 
 /** @brief Size of the buffer that moves file contents between directories. */
 #define SAVE_COPY_CHUNK 0x10000u
@@ -40,7 +45,8 @@ struct rl_save_mount {
     char stage[PATH_MAX];
     char old[PATH_MAX];
     char marker[PATH_MAX];
-    char parent[PATH_MAX];
+    fs_handle parent;
+    char root[PATH_MAX];
     int direct;
     int read_only;
     int crashed;
@@ -51,10 +57,28 @@ struct rl_save_mount {
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_fault;
 
-static int exists(const char *path)
+static bool owned_file(int fd)
 {
+#if defined(_WIN32)
+    BY_HANDLE_FILE_INFORMATION info;
+    fs_handle h = (fs_handle)_get_osfhandle(fd);
+    return GetFileInformationByHandle(h, &info) && info.nNumberOfLinks == 1;
+#else
     struct stat st;
-    return lstat(path, &st) == 0;
+    return fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_nlink == 1;
+#endif
+}
+
+static int present(fs_handle parent, const char *name, bool directory, bool *found)
+{
+    fs_entry entry;
+    *found = false;
+    if (fs_host_stat(parent, name, &entry))
+        return errno == ENOENT ? 0 : errno;
+    if (directory ? !entry.directory : !entry.regular)
+        return EACCES;
+    *found = true;
+    return 0;
 }
 
 static int sync_fd(int fd)
@@ -66,58 +90,69 @@ static int sync_fd(int fd)
     return fsync(fd) == 0 ? 0 : errno;
 }
 
-static int sync_dir(const char *path)
+static int sync_dir(fs_handle dir)
 {
 #if defined(_WIN32)
-    (void)path;
+    (void)dir;
     return 0;
 #else
-    int fd = open(path, O_RDONLY | O_CLOEXEC);
-    int e;
-    if (fd < 0)
-        return errno;
-    e = sync_fd(fd);
-    close(fd);
-    return e;
+    return sync_fd(dir);
 #endif
 }
 
-static int remove_tree(const char *path)
+static int remove_entry_tree(fs_handle parent, const char *name, size_t remaining)
 {
-    struct stat st;
+    fs_handle dir = fs_host_directory(parent, name);
+    if (dir == FS_HANDLE_INVALID)
+        return errno;
+    fs_iter it;
     int e = 0;
-    if (lstat(path, &st) != 0)
-        return errno == ENOENT ? 0 : errno;
-    if (S_ISDIR(st.st_mode)) {
-        DIR *d = opendir(path);
-        struct dirent *de;
-        if (!d)
-            return errno;
-        while (!e && (de = readdir(d)) != NULL) {
-            char child[PATH_MAX];
-            if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
+    if (fs_iter_start(dir, &it)) {
+        e = errno;
+    } else {
+        char child[FS_GUEST_PATH + 1];
+        int next = 0;
+        while (!e && (next = fs_iter_next(dir, &it, child)) > 0) {
+            if (!strcmp(child, ".") || !strcmp(child, ".."))
                 continue;
-            if (snprintf(child, sizeof child, "%s/%s", path, de->d_name) >= (int)sizeof child)
-                e = ENAMETOOLONG;
-            else
-                e = remove_tree(child);
+            fs_entry entry;
+            if (fs_host_stat(dir, child, &entry)) {
+                e = errno;
+            } else if (entry.directory) {
+                size_t step = strlen(child) + 1;
+                e = step > remaining ? ENAMETOOLONG : remove_entry_tree(dir, child, remaining - step);
+            } else if (fs_host_unlink(dir, child, false)) {
+                e = errno;
+            }
         }
-        closedir(d);
-        if (!e && rmdir(path) != 0)
+        if (next < 0)
             e = errno;
-        return e;
+        fs_iter_end(&it);
     }
-    return unlink(path) == 0 ? 0 : errno;
+    fs_host_close(dir);
+    if (!e && fs_host_unlink(parent, name, true))
+        e = errno;
+    return e;
 }
 
-static int copy_file(const char *src, const char *dst, int sync)
+static int remove_tree(fs_handle parent, const char *name)
 {
-    int in = open(src, O_RDONLY | O_CLOEXEC);
+    int e = remove_entry_tree(parent, name, FS_GUEST_PATH);
+    return e == ENOENT ? 0 : e;
+}
+
+static int copy_file(fs_handle src, fs_handle dst, const char *name, int sync)
+{
+    int in = fs_host_file(src, name, O_RDONLY);
     int out, e = 0;
     char *buf;
     if (in < 0)
         return errno;
-    out = open(dst, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+    if (!owned_file(in)) {
+        close(in);
+        return EACCES;
+    }
+    out = fs_host_file(dst, name, O_WRONLY | O_CREAT | O_EXCL);
     if (out < 0) {
         e = errno;
         close(in);
@@ -155,84 +190,103 @@ static int copy_file(const char *src, const char *dst, int sync)
 }
 
 /** @brief Copies the files and directories under src into the new directory dst. */
-static int copy_tree(const char *src, const char *dst, int sync)
+static int copy_tree(fs_handle from, const char *src, fs_handle to, const char *dst, int sync, size_t left)
 {
-    DIR *d;
-    struct dirent *de;
+    fs_handle in = fs_host_directory(from, src);
+    if (in == FS_HANDLE_INVALID)
+        return errno;
     int e = 0;
-    if (mkdir(dst, 0777) != 0)
-        return errno;
-    d = opendir(src);
-    if (!d)
-        return errno;
-    while (!e && (de = readdir(d)) != NULL) {
-        char from[PATH_MAX], to[PATH_MAX];
-        struct stat st;
-        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
-            continue;
-        if (snprintf(from, sizeof from, "%s/%s", src, de->d_name) >= (int)sizeof from ||
-            snprintf(to, sizeof to, "%s/%s", dst, de->d_name) >= (int)sizeof to) {
-            e = ENAMETOOLONG;
-        } else if (lstat(from, &st) != 0) {
-            e = errno;
-        } else if (S_ISDIR(st.st_mode)) {
-            e = copy_tree(from, to, sync);
-        } else if (S_ISREG(st.st_mode)) {
-            e = copy_file(from, to, sync);
+    fs_handle out = FS_HANDLE_INVALID;
+    if (fs_host_mkdir(to, dst) || (out = fs_host_directory(to, dst)) == FS_HANDLE_INVALID)
+        e = errno;
+    fs_iter it;
+    if (!e && fs_iter_start(in, &it))
+        e = errno;
+    if (!e) {
+        int next = 0;
+        char child[FS_GUEST_PATH + 1];
+        while (!e && (next = fs_iter_next(in, &it, child)) > 0) {
+            if (!strcmp(child, ".") || !strcmp(child, ".."))
+                continue;
+            fs_entry entry;
+            size_t step = strlen(child) + 1;
+            if (step > left)
+                e = ENAMETOOLONG;
+            else if (fs_host_stat(in, child, &entry))
+                e = errno;
+            else if (entry.directory)
+                e = copy_tree(in, child, out, child, sync, left - step);
+            else if (entry.regular)
+                e = copy_file(in, out, child, sync);
+            else
+                e = EACCES;
         }
+        if (next < 0)
+            e = errno;
+        fs_iter_end(&it);
     }
-    closedir(d);
     if (!e && sync)
-        e = sync_dir(dst);
+        e = sync_dir(out);
+    if (out != FS_HANDLE_INVALID)
+        fs_host_close(out);
+    fs_host_close(in);
     return e;
 }
 
-static int sibling(char *out, const char *parent, const char *name, const char *kind)
+static int sibling(char *out, const char *name, const char *kind)
 {
-    return snprintf(out, PATH_MAX, "%s/.%s.%s", parent, name, kind) < PATH_MAX ? 0 : ENAMETOOLONG;
+    return snprintf(out, PATH_MAX, ".%s.%s", name, kind) < PATH_MAX ? 0 : ENAMETOOLONG;
 }
 
-/**
- * @brief Brings the save directory to one committed state: finishes a swap
- * whose marker was written, drops the leftovers of one that was not.
- */
+/** @brief A marker selects the complete staged tree; without it retain the last published tree. */
 static int recover_dir(const rl_save_mount *m)
 {
-    int e;
-    if (exists(m->marker)) {
-        if (exists(m->stage)) {
-            if (exists(m->dir) && rename(m->dir, m->old) != 0)
+    fs_handle p = m->parent;
+    bool marker, stage, dir, old;
+    int e = present(p, m->marker, false, &marker);
+    if (!e)
+        e = present(p, m->stage, true, &stage);
+    if (!e)
+        e = present(p, m->dir, true, &dir);
+    if (!e)
+        e = present(p, m->old, true, &old);
+    if (e)
+        return e;
+    if (marker) {
+        if (stage) {
+            if (dir && old)
+                return EIO;
+            if (dir && fs_host_rename(p, m->dir, p, m->old))
                 return errno;
-            if (rename(m->stage, m->dir) != 0)
+            if (fs_host_rename(p, m->stage, p, m->dir))
                 return errno;
+        } else if (!dir) {
+            return EIO;
         }
-        e = remove_tree(m->old);
-        if (e)
-            return e;
-        if (unlink(m->marker) != 0 && errno != ENOENT)
-            return errno;
+        e = sync_dir(p);
+        if (!e && fs_host_unlink(p, m->marker, false))
+            e = errno;
     } else {
-        e = remove_tree(m->stage);
-        if (e)
-            return e;
-        if (!exists(m->dir) && exists(m->old)) {
-            if (rename(m->old, m->dir) != 0)
-                return errno;
-        } else {
-            e = remove_tree(m->old);
-            if (e)
-                return e;
-        }
+        if (stage)
+            e = remove_tree(p, m->stage);
+        if (!e && !dir && old && fs_host_rename(p, m->old, p, m->dir))
+            e = errno;
     }
-    return sync_dir(m->parent);
+    if (!e)
+        e = sync_dir(p);
+    return e ? e : remove_tree(p, m->old);
 }
 
-static int lock_save(const char *path, int *out)
+static int lock_save(fs_handle parent, const char *path, int *out)
 {
-#if defined(_WIN32)
-    int fd = open(path, O_RDWR | O_CREAT | _O_BINARY | _O_NOINHERIT, 0666);
+    int fd = fs_host_file(parent, path, O_RDWR | O_CREAT);
     if (fd < 0)
         return errno;
+    if (!owned_file(fd)) {
+        close(fd);
+        return EACCES;
+    }
+#if defined(_WIN32)
     OVERLAPPED offset = { 0 };
     if (!LockFileEx((HANDLE)_get_osfhandle(fd), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0,
                     &offset)) {
@@ -241,9 +295,6 @@ static int lock_save(const char *path, int *out)
         return error == ERROR_LOCK_VIOLATION ? EBUSY : error == ERROR_ACCESS_DENIED ? EACCES : EIO;
     }
 #else
-    int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0666);
-    if (fd < 0)
-        return errno;
     int rc;
     do {
         rc = flock(fd, LOCK_EX | LOCK_NB);
@@ -260,44 +311,62 @@ static int lock_save(const char *path, int *out)
 
 void rl_save_set_fault(int step) { g_fault = step; }
 
-int rl_save_open(const char *dir, int mode, rl_save_mount **out)
+static int mount_save(const char *dir, int mode, fs_handle base, rl_save_mount **out)
 {
-    rl_save_mount *m;
     const char *slash = strrchr(dir, '/');
-    char name[NAME_MAX + 1], lock[PATH_MAX];
-    int e = 0;
-    if (!slash || !slash[1] || strlen(slash + 1) > NAME_MAX)
+    if (!slash || !slash[1] || strlen(slash + 1) > NAME_MAX || !strcmp(slash + 1, ".") ||
+        !strcmp(slash + 1, "..") || strpbrk(slash + 1, "\\:"))
         return EINVAL;
-    m = calloc(1, sizeof *m);
+    rl_save_mount *m = calloc(1, sizeof *m);
     if (!m)
         return ENOMEM;
-    snprintf(m->parent, sizeof m->parent, "%.*s", slash == dir ? 1 : (int)(slash - dir), dir);
-    snprintf(name, sizeof name, "%s", slash + 1);
-    if (snprintf(m->dir, sizeof m->dir, "%s", dir) >= (int)sizeof m->dir || sibling(m->work, m->parent, name, "work") ||
-        sibling(m->stage, m->parent, name, "new") || sibling(m->old, m->parent, name, "old") ||
-        sibling(m->marker, m->parent, name, "commit") || sibling(lock, m->parent, name, "lock")) {
+    const char *name = slash + 1;
+    char lock[PATH_MAX];
+    snprintf(m->dir, sizeof m->dir, "%s", name);
+    bool direct = mode != RL_SAVE_JOURNALED;
+    if (strlen(dir) >= PATH_MAX || sibling(m->work, name, "work") || sibling(m->stage, name, "new") ||
+        sibling(m->old, name, "old") || sibling(m->marker, name, "commit") || sibling(lock, name, "lock") ||
+        snprintf(m->root, sizeof m->root, "%.*s%s", (int)(slash - dir + 1), dir, direct ? name : m->work) >= PATH_MAX) {
         free(m);
         return ENAMETOOLONG;
     }
-    m->direct = mode != RL_SAVE_JOURNALED;
+    if (base == FS_HANDLE_INVALID) {
+        char parent[PATH_MAX];
+        snprintf(parent, sizeof parent, "%.*s", slash == dir ? 1 : (int)(slash - dir), dir);
+        m->parent = fs_host_root(parent);
+    } else {
+        m->parent = fs_host_directory(base, ".");
+    }
+    if (m->parent == FS_HANDLE_INVALID) {
+        int error = errno;
+        free(m);
+        return error;
+    }
+    int e;
+    bool found;
+    m->direct = direct;
     m->read_only = mode == RL_SAVE_READONLY;
     m->lock_fd = -1;
     pthread_mutex_lock(&g_lock);
-    e = lock_save(lock, &m->lock_fd);
+    e = lock_save(m->parent, lock, &m->lock_fd);
     if (e == EBUSY && m->read_only) {
-        e = exists(m->dir) ? 0 : ENOENT;
+        e = present(m->parent, m->dir, true, &found);
+        if (!e && !found)
+            e = ENOENT;
     } else if (!e) {
         if (mode != RL_SAVE_DIRECT) {
             e = recover_dir(m);
             if (!e)
-                e = remove_tree(m->work);
+                e = remove_tree(m->parent, m->work);
         }
-        if (!e && !exists(m->dir) && mkdir(m->dir, 0777) != 0)
+        if (!e)
+            e = present(m->parent, m->dir, true, &found);
+        if (!e && !found && fs_host_mkdir(m->parent, m->dir))
             e = errno;
         if (!e && !m->direct) {
-            e = copy_tree(m->dir, m->work, 0);
+            e = copy_tree(m->parent, m->dir, m->parent, m->work, 0, FS_GUEST_PATH);
             if (e)
-                remove_tree(m->work);
+                remove_tree(m->parent, m->work);
         }
     }
     if ((e || m->read_only) && m->lock_fd >= 0) {
@@ -306,11 +375,24 @@ int rl_save_open(const char *dir, int mode, rl_save_mount **out)
     }
     pthread_mutex_unlock(&g_lock);
     if (e) {
+        fs_host_close(m->parent);
         free(m);
         return e;
     }
     *out = m;
     return 0;
+}
+
+int rl_save_open(const char *dir, int mode, rl_save_mount **out)
+{
+    return mount_save(dir, mode, FS_HANDLE_INVALID, out);
+}
+
+int rl_save_open_at(const char *dir, intptr_t parent, rl_save_mount **out)
+{
+    if ((fs_handle)parent == FS_HANDLE_INVALID)
+        return EINVAL;
+    return mount_save(dir, RL_SAVE_JOURNALED, (fs_handle)parent, out);
 }
 
 int rl_save_read_only(const rl_save_mount *m) { return m->read_only; }
@@ -319,7 +401,7 @@ void rl_save_set_context(rl_save_mount *m, void *context) { m->context = context
 
 void *rl_save_context(const rl_save_mount *m) { return m ? m->context : NULL; }
 
-const char *rl_save_root(const rl_save_mount *m) { return m->direct ? m->dir : m->work; }
+const char *rl_save_root(const rl_save_mount *m) { return m->root; }
 
 static int fault_at(rl_save_mount *m, int step)
 {
@@ -340,55 +422,56 @@ int rl_save_commit(rl_save_mount *m)
         pthread_mutex_unlock(&g_lock);
         return EIO;
     }
-    e = remove_tree(m->stage);
+    e = remove_tree(m->parent, m->stage);
     if (!e)
-        e = copy_tree(m->work, m->stage, 1);
+        e = copy_tree(m->parent, m->work, m->parent, m->stage, 1, FS_GUEST_PATH);
     if (!e)
         e = fault_at(m, 1);
     if (e) {
         if (!m->crashed)
-            remove_tree(m->stage);
+            remove_tree(m->parent, m->stage);
         pthread_mutex_unlock(&g_lock);
         return e;
     }
-    {
-        int fd = open(m->marker, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
+    e = sync_dir(m->parent);
+    if (!e) {
+        int fd = fs_host_file(m->parent, m->marker, O_WRONLY | O_CREAT | O_EXCL);
         if (fd < 0) {
             e = errno;
         } else {
             e = sync_fd(fd);
-            close(fd);
+            if (close(fd) && !e)
+                e = errno;
         }
     }
     if (!e)
         e = sync_dir(m->parent);
     if (e) {
-        unlink(m->marker);
-        remove_tree(m->stage);
+        m->crashed = 1;
         pthread_mutex_unlock(&g_lock);
         return e;
     }
     e = fault_at(m, 2);
-    if (!e && rename(m->dir, m->old) != 0)
+    if (!e && fs_host_rename(m->parent, m->dir, m->parent, m->old) != 0)
         e = errno;
     if (!e)
         e = fault_at(m, 3);
-    if (!e && rename(m->stage, m->dir) != 0)
+    if (!e && fs_host_rename(m->parent, m->stage, m->parent, m->dir) != 0)
         e = errno;
     if (!e)
         e = sync_dir(m->parent);
     if (!e)
         e = fault_at(m, 4);
-    if (!e && unlink(m->marker) != 0)
+    if (!e && fs_host_unlink(m->parent, m->marker, false) != 0)
         e = errno;
     if (!e)
         e = sync_dir(m->parent);
     if (!e)
         e = fault_at(m, 5);
     if (!e)
-        e = remove_tree(m->old);
-    if (e && !m->crashed)
-        e = recover_dir(m) ? e : 0;
+        e = remove_tree(m->parent, m->old);
+    if (e)
+        m->crashed = 1;
     pthread_mutex_unlock(&g_lock);
     return e;
 }
@@ -397,9 +480,10 @@ void rl_save_close(rl_save_mount *m)
 {
     pthread_mutex_lock(&g_lock);
     if (!m->direct && !m->crashed)
-        remove_tree(m->work);
+        remove_tree(m->parent, m->work);
     if (m->lock_fd >= 0)
         close(m->lock_fd);
+    fs_host_close(m->parent);
     pthread_mutex_unlock(&g_lock);
     free(m);
 }
