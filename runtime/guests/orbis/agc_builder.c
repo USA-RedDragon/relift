@@ -215,6 +215,8 @@ static uint64_t append_acquire(rl_orbis_call *k, uint32_t control, const char *n
 
 /** @brief The observed zero-range ACB barrier, including the GCR selector.
  * obSCEne de5efc40 agc.c:22425-22432, report-20261013-172400.log:23581-23597.
+ * The selector and a4 use 32-bit caller writes; a2 and a3 have full-width writes.
+ * R9 is not consumed by this wrapper; its role is not measured.
  */
 uint64_t h_sceAgcAcbAcquireMem(rl_orbis_call *k)
 {
@@ -235,7 +237,7 @@ uint64_t h_sceAgcDcbAcquireMem(rl_orbis_call *k)
     uint32_t poll;
     if (!sp || sp > UINT64_MAX - 8 || !rl_orbis_guest_accessible(sp + 8, sizeof poll, RL_VM_R) ||
         !rl_orbis_read(sp + 8, &poll, sizeof poll))
-        rl_orbis_stop("orbis-agc", "%s: unreadable poll interval argument", name);
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unreadable poll interval argument");
     uint64_t selector = k->a[1];
     if ((selector != 0 && selector != 0x1000) || (uint32_t)k->a[2] || (uint32_t)k->a[3] || k->a[4] || k->a[5] || poll)
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured engine, cache control, memory range or poll interval");
@@ -255,7 +257,9 @@ uint64_t h_sceAgcDcbAcquireMemGetSize(rl_orbis_call *k)
 }
 
 /** @brief Emits the measured release event without a destination, payload or interrupt.
- * obSCEne de5efc40 report-20261013-172400.log:23924-23930,24011-24022.
+ * obSCEne de5efc40 report-20261013-172400.log:23924-24022 measures inputs through a11.
+ * Direct call sites suggest 32-bit a2 through a4. The observed a5 and a7 span both
+ * dwords; the other stack widths are unverified, so the baseline checks full slots.
  */
 uint64_t h_sceAgcCbReleaseMem(rl_orbis_call *k)
 {
@@ -263,13 +267,14 @@ uint64_t h_sceAgcCbReleaseMem(rl_orbis_call *k)
     uint64_t sp = k->c->r[RL_X64_RSP], extra[6];
     if (!sp || sp > UINT64_MAX - 8 || !rl_orbis_guest_accessible(sp + 8, sizeof extra, RL_VM_R) ||
         !rl_orbis_read(sp + 8, extra, sizeof extra))
-        rl_orbis_stop("orbis-agc", "%s: unreadable stack arguments", name);
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unreadable stack arguments");
     for (unsigned i = 0; i < sizeof extra / sizeof extra[0]; ++i)
         if (extra[i])
-            rl_orbis_stop("orbis-agc", "%s: unsupported release payload or interrupt", name);
+            rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported release payload or interrupt");
     uint32_t event = (uint32_t)k->a[1];
-    if ((event != 0 && event != 1 && event != 0x2b) || k->a[2] || k->a[3] || k->a[4] || k->a[5])
-        rl_orbis_stop("orbis-agc", "%s: unsupported release event, cache control or destination", name);
+    if ((event != 0 && event != 1 && event != 0x2b) ||
+        (uint32_t)k->a[2] || (uint32_t)k->a[3] || (uint32_t)k->a[4] || k->a[5])
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported release event, cache control or destination");
     uint32_t packet[8] = { 0xc0064900u, 0x500u | event };
     return append_dcb(k->a[0], packet, sizeof packet, name);
 }
@@ -287,7 +292,7 @@ uint64_t h_sceAgcDcbEventWrite(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbEventWrite";
     if ((uint32_t)k->a[1] != 0x3e || (uint32_t)k->a[2])
-        rl_orbis_stop("orbis-agc", "%s: unmeasured event or event control", name);
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured event or event control");
     return append_event(k, 0x3e, name);
 }
 
@@ -318,7 +323,7 @@ uint64_t h_sceAgcDcbWriteData(rl_orbis_call *k)
     uint64_t sp = k->c->r[RL_X64_RSP], flags[2];
     if (!sp || sp > UINT64_MAX - 8 || !rl_orbis_guest_accessible(sp + 8, sizeof flags, RL_VM_R) ||
         !rl_orbis_read(sp + 8, flags, sizeof flags))
-        rl_orbis_stop("orbis-agc", "%s: unreadable stack arguments", name);
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unreadable stack arguments");
     unsigned first = (uint8_t)k->a[1], second = (uint8_t)k->a[2], count = (uint32_t)k->a[5];
     unsigned increment = (uint8_t)flags[0], confirm = (uint8_t)flags[1];
     uint64_t addr = k->a[3];
@@ -330,7 +335,7 @@ uint64_t h_sceAgcDcbWriteData(rl_orbis_call *k)
     else if (!increment && first == 1 && second == 3 && count == 2 && !confirm)
         control = 0x46000000u;
     else
-        rl_orbis_stop("orbis-agc", "%s: unmeasured write control or count", name);
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured write control or count");
     uint32_t packet[6] = { 0xc0023700u + (count << 16), control, (uint32_t)addr, (uint32_t)(addr >> 32) };
     size_t bytes = count * sizeof packet[0];
     if (!k->a[4] || !rl_orbis_guest_accessible(k->a[4], bytes, RL_VM_R) || !rl_orbis_read(k->a[4], packet + 4, bytes))
@@ -345,6 +350,6 @@ uint64_t h_sceAgcDcbWriteDataGetSize(rl_orbis_call *k)
 {
     uint32_t count = (uint32_t)k->a[0];
     if (count > 2)
-        rl_orbis_stop("orbis-agc", "sceAgcDcbWriteDataGetSize: unmeasured data word count");
+        rl_orbis_stop_import_args(k->a, "orbis-agc", "sceAgcDcbWriteDataGetSize", "unmeasured data word count");
     return (4 + count) * sizeof(uint32_t);
 }

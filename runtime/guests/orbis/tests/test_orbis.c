@@ -3343,7 +3343,8 @@ TEST(orbis_ps5_agc_release_builder_feeds_the_packet_processor)
     CHECK(rl_orbis_write(INSTANCE_WORDS + 96, extra, sizeof extra));
     rl_st32(rl_orbis_mem(), INSTANCE_WORDS, 0x419);
     rl_st32(rl_orbis_mem(), end, 0x529);
-    CHECK_EQ(H2("sceAgcCbReleaseMem", INSTANCE_DCB, 0x2b), first);
+    CHECK_EQ(H6("sceAgcCbReleaseMem", INSTANCE_DCB, 0x2b, UINT64_C(0x116677aa00000000),
+                UINT64_C(0x2299bbcc00000000), UINT64_C(0x33aaddff00000000), 0), first);
     CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), end);
     const uint32_t expect[] = { 0xc0064900u, 0x52b, 0, 0, 0, 0, 0, 0 };
     uint32_t words[sizeof expect / sizeof expect[0]];
