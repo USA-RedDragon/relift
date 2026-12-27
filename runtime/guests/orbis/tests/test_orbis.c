@@ -27,6 +27,7 @@
 
 #include <errno.h>
 #include <inttypes.h>
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,6 +38,7 @@
 #else
 #include <dirent.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -1255,7 +1257,9 @@ static uint64_t scan_reference_address(uint32_t x, uint32_t y)
 static bool scan_capture, scan_default_aa, scan_events;
 static unsigned scan_close_after;
 static unsigned scan_draws;
-static bool scan_idle, scan_queue, scan_queue_release;
+static bool scan_idle, scan_queue, scan_queue_released;
+static pthread_mutex_t scan_queue_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t scan_queue_changed = PTHREAD_COND_INITIALIZER;
 static unsigned scan_dcb_case;
 static bool scan_dcb_close, scan_dcb_close_started;
 static bool scan_dcb_final_entered, scan_dcb_final_returned, scan_dcb_blocked, scan_dcb_wrong_pixel;
@@ -1264,6 +1268,18 @@ static const rl_window_backend scan_backend;
 
 static int scan_fake_init(void) { return 0; }
 static void scan_fake_wake(void) {}
+
+static void scan_queue_unblock(bool *held)
+{
+    if (!*held)
+        return;
+    pthread_mutex_lock(&scan_queue_lock);
+    scan_queue_released = true;
+    pthread_cond_broadcast(&scan_queue_changed);
+    pthread_mutex_unlock(&scan_queue_lock);
+    *held = false;
+}
+
 static rl_window *scan_fake_open(const char *title, uint32_t width, uint32_t height)
 {
     (void)title;
@@ -1302,9 +1318,11 @@ static void scan_fake_draw(rl_window *win, const uint8_t *rgb, uint32_t w, uint3
         }
     }
     if (scan_queue && draws == 1) {
-        uint64_t end = rl_clock_ns() + 1000000000;
-        while (!__atomic_load_n(&scan_queue_release, __ATOMIC_ACQUIRE) && rl_clock_ns() < end)
-            rl_sleep_ns(1000000);
+        pthread_mutex_lock(&scan_queue_lock);
+        pthread_cond_broadcast(&scan_queue_changed);
+        while (!scan_queue_released)
+            pthread_cond_wait(&scan_queue_changed, &scan_queue_lock);
+        pthread_mutex_unlock(&scan_queue_lock);
     }
     if (scan_close_after == 2 && draws == 2) {
         uint64_t end = rl_clock_ns() + 1000000000;
@@ -1511,11 +1529,11 @@ static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
         return rl_guest_fatal(c, "test", "_exit returned");
     }
     if (scan_queue) {
-        uint64_t end = rl_clock_ns() + 1000000000;
-        while (!__atomic_load_n(&scan_draws, __ATOMIC_ACQUIRE) && rl_clock_ns() < end)
-            rl_sleep_ns(1000000);
-        if (!__atomic_load_n(&scan_draws, __ATOMIC_ACQUIRE))
-            return rl_guest_fatal(c, "test", "queue proof did not block the first presentation");
+        bool held __attribute__((cleanup(scan_queue_unblock))) = true;
+        pthread_mutex_lock(&scan_queue_lock);
+        while (!__atomic_load_n(&scan_draws, __ATOMIC_ACQUIRE))
+            pthread_cond_wait(&scan_queue_changed, &scan_queue_lock);
+        pthread_mutex_unlock(&scan_queue_lock);
         for (unsigned i = 1; i <= 16; ++i) {
             c->r[RL_X64_RDI] = handle;
             c->r[RL_X64_RSI] = 2;
@@ -1530,7 +1548,7 @@ static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
         CALL_SLOT(SLOT_VIDEO_STATUS, CODE + 0x7b0, CODE + 0x7a0);
         if (c->r[RL_X64_RAX] || rl_ld64(mem, SCAN_STATUS) != 0 || rl_ld32(mem, SCAN_STATUS + 52) != 16)
             return rl_guest_fatal(c, "test", "full pending count was not reported");
-        __atomic_store_n(&scan_queue_release, true, __ATOMIC_RELEASE);
+        scan_queue_unblock(&held);
         uint64_t completed = 0;
         for (unsigned i = 0; i < 24 && completed < 16; ++i) {
             c->r[RL_X64_RDI] = handle;
@@ -2487,6 +2505,15 @@ static int run_scanout(void *arg)
     scan_capture = r->capture != NULL || r->default_aa;
     scan_default_aa = r->default_aa;
     scan_events = r->events;
+    if (r->queue) {
+        sigset_t signals;
+        if (sigemptyset(&signals) || sigaddset(&signals, SIGALRM) ||
+            signal(SIGALRM, SIG_DFL) == SIG_ERR || pthread_sigmask(SIG_UNBLOCK, &signals, NULL)) {
+            fputs("cannot arm the queue fixture child watchdog\n", stderr);
+            return 44;
+        }
+        alarm(30);
+    }
     return rl_orbis_run(r->program);
 }
 
