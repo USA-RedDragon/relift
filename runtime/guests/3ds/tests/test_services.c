@@ -366,6 +366,43 @@ TEST(cfg_answers_the_blocks_libctru_reads)
     CHECK_EQ(ctr_p.exit_code, RL_EXIT_SOFTWARE);
 }
 
+TEST(sslc_empty_chain_handles_have_session_lifetimes)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t ssl = service(c, "ssl:C"), out[16];
+    CHECK(ssl != 0);
+    uint32_t init[] = { 0x00010002u, 0x20, 0 };
+    uint32_t make[] = { 0x00030000u };
+    CHECK_EQ(request(c, ssl, init, 3, out), RL_OK);
+    CHECK_EQ(out[0], 0x00010040u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(request(c, ssl, make, 1, out), RL_OK);
+    CHECK_EQ(out[0], 0x00030080u);
+    CHECK_EQ(out[1], CTR_OK);
+    uint32_t destroy[] = { 0x00040040u, out[2] };
+    CHECK_EQ(request(c, ssl, make, 1, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    uint32_t other = out[2];
+    CHECK(other != destroy[1]);
+    CHECK_EQ(request(c, ssl, destroy, 2, out), RL_OK);
+    CHECK_EQ(out[0], 0x00040040u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(request(c, ssl, destroy, 2, out), RL_OK);
+    CHECK_EQ(out[1], 0xD8A0B836u);
+    CHECK_EQ(ctr_handle_close(ssl), CTR_OK);
+    ssl = service(c, "ssl:C");
+    CHECK(ssl != 0);
+    CHECK_EQ(request(c, ssl, init, 3, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    destroy[1] = other;
+    CHECK_EQ(request(c, ssl, destroy, 2, out), RL_OK);
+    CHECK_EQ(out[1], 0xD8A0B836u);
+    uint32_t context[] = { 0x000200C2u, 1, 0, 0, 0xA, 0 };
+    CHECK_EQ(request(c, ssl, context, 6, out), RL_PENDING);
+}
+
 TEST(boss_caller_sessions_report_missing_tasks_without_creating_them)
 {
     if (!T_FIXTURE(boot()))
