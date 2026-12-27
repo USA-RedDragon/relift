@@ -72,6 +72,7 @@ static uint32_t g_mod_n;
 static const rl_report_guest *g_guest;
 static rl_report_word_reader g_word_reader;
 static uint32_t g_word_bytes;
+static rl_report_fallthrough_check g_is_fallthrough;
 static char g_dir[1024];
 static char g_text[96 * 1024];
 static volatile int g_busy;
@@ -79,10 +80,12 @@ static _Thread_local const char *t_stop_detail;
 
 void rl_report_set_guest(const rl_report_guest *g) { g_guest = g; }
 
-void rl_report_set_word_reader(rl_report_word_reader reader, uint32_t word_bytes)
+void rl_report_set_code_view(rl_report_word_reader reader, uint32_t word_bytes,
+                             rl_report_fallthrough_check is_fallthrough)
 {
     g_word_reader = reader;
     g_word_bytes = word_bytes;
+    g_is_fallthrough = is_fallthrough;
 }
 
 static void copy(char *dst, size_t n, const char *src)
@@ -140,7 +143,7 @@ void rl_report_reset(void)
     g_info_n = 0;
     g_mod_n = 0;
     g_guest = NULL;
-    rl_report_set_word_reader(NULL, 0);
+    rl_report_set_code_view(NULL, 0, NULL);
     g_dir[0] = 0;
 }
 
@@ -369,7 +372,9 @@ static size_t format(rl_ctx *c, const char *kind, const char *summary, const rl_
         put(&o, "thread: %llu\n", (unsigned long long)t->host_tid);
     put(&o, "time: %lld\n", (long long)time(NULL));
     if (m) {
-        put(&o, "transfer: %s\n", reason_name(m->reason));
+        bool fallthrough = m->reason == RL_MISS_JUMP && m->site != RL_SITE_NONE && g_is_fallthrough &&
+                           g_is_fallthrough(c, m->site, m->target);
+        put(&o, "transfer: %s\n", fallthrough ? "fallthrough" : reason_name(m->reason));
         if (m->reason == RL_MISS_NONE) {
             put(&o, "at: 0x%llx", (unsigned long long)m->target);
             put_place(&o, m->target);

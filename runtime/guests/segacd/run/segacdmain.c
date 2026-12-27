@@ -189,6 +189,17 @@ static bool boot_rom_word(const rl_ctx *c, uint64_t addr, uint64_t *word)
     return true;
 }
 
+static bool boot_rom_fallthrough(const rl_ctx *c, uint64_t site, uint64_t target)
+{
+    uint64_t word;
+    if (target < 2 || target - 2 != site || site == 0x70 || site == 0x72 ||
+        !boot_rom_word(c, site, &word) || (word >> 12) != 2)
+        return false;
+    unsigned src_mode = (unsigned)(word >> 3) & 7;
+    unsigned dst_mode = (unsigned)(word >> 6) & 7;
+    return src_mode <= 4 && dst_mode <= 4;
+}
+
 static void sub_exit(void *opaque, int code)
 {
     segacd_run *run = opaque;
@@ -289,9 +300,9 @@ int segacd_main(const segacd_program *program, int argc, char **argv)
     if (run->main_code_mem)
         expansion.exp.wram_written = main_ram_written;
     run->take_audio = true;
-    rl_report_set_word_reader(boot_rom_word, 2);
+    rl_report_set_code_view(boot_rom_word, 2, boot_rom_fallthrough);
     rc = md_main(&run->md_cfg, program->title, program->id, true, argc, argv);
-    rl_report_set_word_reader(NULL, 0);
+    rl_report_set_code_view(NULL, 0, NULL);
     if (!rc && !backup_flush(run)) {
         fprintf(stderr, "relift-segacd: unable to save backup RAM\n");
         rc = 1;
