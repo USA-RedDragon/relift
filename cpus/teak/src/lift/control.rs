@@ -566,6 +566,91 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let s3: u128 = (w >> 2) & 0x3;
             write(b, PS1, s3);
         }
+        129 => {
+            let s1: u128 = w & 0x1f;
+            alu::State::new(b).stack_bus(s1, 0x0u128);
+        }
+        130 => {
+            let s1: u128 = (w >> 1) & 0x3;
+            alu::State::new(b).stack_ext(s1, 0x0u128);
+        }
+        131 => {
+            let s1: u128 = w & 0xf;
+            alu::State::new(b).stack_status(s1, 0x0u128);
+        }
+        132 => {
+            alu::State::new(b).stack_special(0x0u128, 0x0u128);
+        }
+        133 => {
+            let s1: u128 = (w >> 1) & 0x1;
+            alu::State::new(b).stack_product(s1, 0x0u128);
+        }
+        134 => {
+            alu::State::new(b).stack_special(0x1u128, 0x0u128);
+        }
+        135 => {
+            alu::State::new(b).stack_special(0x2u128, 0x0u128);
+        }
+        136 => {
+            alu::State::new(b).stack_special(0x3u128, 0x0u128);
+        }
+        137 => {
+            alu::State::new(b).stack_special(0x4u128, 0x0u128);
+        }
+        138 => {
+            alu::State::new(b).stack_special(0x5u128, 0x0u128);
+        }
+        139 => {
+            let s4: u128 = (w >> 6) & 0x3;
+            alu::State::new(b).stack_acc(s4, 0x0u128);
+        }
+        140 => {
+            let s3: u128 = (w >> 1) & 0x3;
+            alu::State::new(b).stack_acc(s3, 0x0u128);
+        }
+        141 => {
+            let s1: u128 = w & 0x1f;
+            alu::State::new(b).stack_bus(s1, 0x1u128);
+        }
+        142 => {
+            let s1: u128 = w & 0x3;
+            alu::State::new(b).stack_ext(s1, 0x1u128);
+        }
+        143 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).stack_status(s1, 0x1u128);
+        }
+        144 => {
+            let s1: u128 = (w >> 5) & 0x1;
+            let s3: u128 = (0x3u128 << 1) | s1;
+            alu::State::new(b).stack_special(s3, 0x1u128);
+        }
+        145 => {
+            alu::State::new(b).stack_special(0x0u128, 0x1u128);
+        }
+        146 => {
+            let s1: u128 = w & 0x1;
+            alu::State::new(b).stack_product(s1, 0x1u128);
+        }
+        147 => {
+            alu::State::new(b).stack_special(0x1u128, 0x1u128);
+        }
+        148 => {
+            alu::State::new(b).stack_special(0x2u128, 0x1u128);
+        }
+        149 => {
+            alu::State::new(b).stack_special(0x3u128, 0x1u128);
+        }
+        150 => {
+            alu::State::new(b).stack_special(0x4u128, 0x1u128);
+        }
+        151 => {
+            alu::State::new(b).stack_special(0x5u128, 0x1u128);
+        }
+        152 => {
+            let s1: u128 = w & 0x3;
+            alu::State::new(b).stack_acc(s1, 0x1u128);
+        }
         156 => {
             let s1: u128 = (w >> 10) & 0x3;
             let s2: u128 = (w >> 5) & 0x3;
@@ -1288,6 +1373,35 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let s1: u128 = w & 0xf;
             write(b, PRPAGE, s1);
         }
+        238 => {
+            let s1: u128 = (w >> 5) & 0x3;
+            let s2: u128 = (w >> 3) & 0x3;
+            let s3: u128 = (w >> 2) & 0x1;
+            let s4: u128 = w & 0x3;
+            alu::State::new(b).program_store(s4, s2, s3, s1);
+        }
+        239 => {
+            let s1: u128 = (w >> 5) & 0x1;
+            let s2: u128 = w & 0x1f;
+            alu::State::new(b).program_load(s1, s2, 0x0u128);
+        }
+        240 => {
+            let s1: u128 = (w >> 5) & 0x1;
+            let s2: u128 = w & 0x1f;
+            alu::State::new(b).program_load(s1, s2, 0x1u128);
+        }
+        241 => {
+            let s1: u128 = (w >> 7) & 0x3;
+            let s2: u128 = (w >> 5) & 0x3;
+            let s3: u128 = (w >> 3) & 0x3;
+            let s4: u128 = w & 0x7;
+            alu::State::new(b).program_copy(s4, s3, s2, s1);
+        }
+        242 => {
+            let s1: u128 = (w >> 8) & 0x1;
+            let s2: u128 = (0x1u128 << 1) | s1;
+            alu::State::new(b).program_jump(s2, 0x1u128, next);
+        }
         243 => {
             alu::State::new(b).fixed_copy(0x0u128);
         }
@@ -1369,6 +1483,15 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let s2: u128 = (w >> 4) & 0x1;
             let s3: u128 = (w >> 3) & 0x1;
             alu::State::new(b).status_memory(s2, s3, s1, 0x5u128);
+        }
+        265 => {
+            let s1: u128 = (w >> 8) & 0x1;
+            let s2: u128 = (0x1u128 << 1) | s1;
+            alu::State::new(b).program_jump(s2, 0x0u128, next);
+        }
+        266 => {
+            let s2: u128 = (w >> 8) & 0x3;
+            alu::State::new(b).program_jump(s2, 0x0u128, next);
         }
         267 => {
             let s1: u128 = (w >> 3) & 0x1;
@@ -2757,6 +2880,10 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let mask = table[(s2 >> 3) as usize] >> (12 * (s2 & 7)) & 0xfff;
             let clear = 0x309du128 >> s2 & 1 != 0;
             *next = branch(b, *next, s4, 0x0u128, mask, clear);
+        }
+        128 => {
+            let s1: u128 = w & 0xffff;
+            alu::State::new(b).push_imm(s1);
         }
         164 => {
             let s1: u128 = (w >> 16) & 0x7;

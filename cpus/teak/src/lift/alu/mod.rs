@@ -10,6 +10,7 @@ mod pairs;
 mod product;
 mod registers;
 mod shift;
+mod stack;
 mod viterbi;
 
 const ACC: [Reg; 4] = [B0, B1, A0, A1];

@@ -6,12 +6,21 @@
 #include <vector>
 struct Event { unsigned write, address, data; };
 static std::vector<Event> events;
+static unsigned fetches;
 static uint16_t data_ram[65536];
 namespace Teakra {
 MemoryInterface::MemoryInterface(SharedMemory& ram, MemoryInterfaceUnit& unit)
     : shared_memory(ram), memory_interface_unit(unit) {}
-u16 MemoryInterface::ProgramRead(u32 pc) const { return shared_memory.ReadWord(pc); }
-void MemoryInterface::ProgramWrite(u32 pc, u16 word) { shared_memory.WriteWord(pc, word); }
+u16 MemoryInterface::ProgramRead(u32 pc) const {
+    u16 v = shared_memory.ReadWord(pc);
+    if (fetches) --fetches;
+    else events.push_back({2, pc, v});
+    return v;
+}
+void MemoryInterface::ProgramWrite(u32 pc, u16 word) {
+    events.push_back({3, pc, word});
+    shared_memory.WriteWord(pc, word);
+}
 u16 MemoryInterface::DataRead(u16 address, bool) {
     events.push_back({0, address, data_ram[address]});
     return data_ram[address];
@@ -63,11 +72,10 @@ int main() {
                        state.Get<Teakra::arp2>(), state.Get<Teakra::arp3>(), state.mixp, state.p0h_cbs})
             std::printf(" %u", unsigned(v));
     };
-    unsigned word, form, imm;
-    while (std::scanf("%u%u%u", &word, &form, &imm) == 3) {
+    unsigned word, form, imm, length;
+    while (std::scanf("%u%u%u%u", &word, &form, &imm, &length) == 4) {
         const unsigned pc = word * 4;
-        memory.ProgramWrite(pc, word);
-        memory.ProgramWrite(pc + 1, imm);
+
         for (int trial = 0; trial < 8; ++trial) {
             state = {};
             state.Set<Teakra::mod0>(rng());
@@ -135,6 +143,19 @@ int main() {
             if (trial == 7) state.Set<Teakra::mod2>(0);
             else for (auto offsets : {&state.aroffset, &state.arpoffseti, &state.arpoffsetj})
                 for (auto& off : *offsets) if (off == 2) off = trial & 1 ? 3 : 1;
+            if (form == 242) {
+                auto& address = state.a[(word >> 8) & 1];
+                address = rng() & 0x1ffff;
+                memory.ProgramWrite(address, rng() & 3);
+                memory.ProgramWrite(address + 1, rng());
+            }
+            memory.ProgramWrite(pc, word);
+            memory.ProgramWrite(pc + 1, imm);
+            fetches = length;
+            if (form == 265 || form == 266) {
+                for (auto& v : state.a) v &= 0x3ffff;
+                for (auto& v : state.b) v &= 0x3ffff;
+            }
             std::printf("%u", word);
             dump();
             events.clear();

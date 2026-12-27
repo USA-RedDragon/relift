@@ -16,6 +16,10 @@ static unsigned access_bus(unsigned address, unsigned writing) {
     --accesses;
     return data;
 }
+uint16_t teak_program_read(uint32_t addr) { return (uint16_t)access_bus(addr, 2); }
+void teak_program_write(uint32_t addr, uint16_t value) {
+    if (access_bus(addr, 3) != value) abort();
+}
 uint16_t teak_data_read(uint16_t addr) { return (uint16_t)access_bus(addr, 0); }
 void teak_data_write(uint16_t addr, uint16_t value) {
     if (access_bus(addr, 1) != value) { fprintf(stderr, "%04x write mismatch\n", word); abort(); }
@@ -48,5 +52,5 @@ int main(void) {
         ++rows;
     }
     printf("%u random states compared\n", rows);
-    return rows != 128720;
+    return rows != 136136;
 }

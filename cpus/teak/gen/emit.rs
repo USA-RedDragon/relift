@@ -39,9 +39,11 @@ impl Frontend for Check {
     }
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
         match name {
-            "teak_data_read" | "teak_data_write" | "teak_check_minus_modulo" => {
-                Some(format!("{name}({})", args.join(", ")))
-            }
+            "teak_program_read"
+            | "teak_program_write"
+            | "teak_data_read"
+            | "teak_data_write"
+            | "teak_check_minus_modulo" => Some(format!("{name}({})", args.join(", "))),
             _ => None,
         }
     }
@@ -87,6 +89,9 @@ fn main() {
     let mut samples = [0; 443];
     let blocks: Vec<_> = (0..=u16::MAX)
         .filter(|&word| {
+            if let Some((128..=152 | 238..=242 | 265..=266, _, _)) = decode(word) {
+                return relift_cpu_teak::named_stop(word).is_none();
+            }
             if let Some((
                 id @ (186..=199
                 | 201..=206
@@ -183,7 +188,8 @@ fn main() {
             } else {
                 word.wrapping_mul(0x91af) ^ 0xaaaa | 1
             };
-            writeln!(inputs, "{word} {} {imm}", decode(word).unwrap().0).unwrap();
+            let (id, _, length) = decode(word).unwrap();
+            writeln!(inputs, "{word} {id} {imm} {length}").unwrap();
             let block = Check
                 .lift(
                     &[word.to_le_bytes(), imm.to_le_bytes()].concat(),

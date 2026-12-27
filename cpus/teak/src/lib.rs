@@ -8,6 +8,9 @@ pub fn named_stop(word: u16) -> Option<&'static str> {
     let (id, _, _) = decode(word)?;
     let reg = word & 31;
     match id {
+        129 | 141 | 239 | 240 if reg == 12 => Some("teak.stack-program.pc-bus"),
+        131 if matches!(word & 15, 6 | 7 | 11) => Some("teak.stack.reserved-status"),
+        143 if matches!(word >> 8 & 15, 6 | 7 | 11) => Some("teak.stack.reserved-status"),
         187 | 201 => Some("teak.move.dvm"),
         204 | 218 | 219 | 221 | 222 | 224 | 271 | 281 | 282 | 288 | 303 if reg == 12 => {
             Some("teak.move.pc-bus")

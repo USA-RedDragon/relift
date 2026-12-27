@@ -109,6 +109,17 @@ impl Cpu for Teak {
             "Exchange" => "exchange",
             "Rounded" => "rounded",
             "Limit" => "limit",
+            "PushImm" => "push_imm",
+            "StackBus" => "stack_bus",
+            "StackExt" => "stack_ext",
+            "StackStatus" => "stack_status",
+            "StackProduct" => "stack_product",
+            "StackSpecial" => "stack_special",
+            "StackAcc" => "stack_acc",
+            "ProgramStore" => "program_store",
+            "ProgramLoad" => "program_load",
+            "ProgramCopy" => "program_copy",
+            "ProgramJump" => "program_jump",
             _ => "",
         };
         if !method.is_empty() {
@@ -118,7 +129,11 @@ impl Cpu for Teak {
                 .map(|a| g.sx(a))
                 .collect::<R<Vec<_>>>()?
                 .join(", ");
-            let extra = if method == "reg_copy" { ", next" } else { "" };
+            let extra = if matches!(method, "reg_copy" | "program_jump") {
+                ", next"
+            } else {
+                ""
+            };
             g.effect(format!("alu::State::new(b).{method}({params}{extra});"));
             return Ok(Some(V::Unit));
         }
@@ -239,7 +254,7 @@ pub fn generate() -> String {
                 panic!("constructor")
             };
             let id = ctor[1..4].parse::<usize>().unwrap();
-            if !matches!(id, 0..=2 | 4..=88 | 101..=105 | 120..=127 | 156..=186 | 188..=200 | 202..=237 | 243..=264 | 267..=442)
+            if !matches!(id, 0..=2 | 4..=88 | 101..=105 | 120..=152 | 156..=186 | 188..=200 | 202..=442)
             {
                 continue;
             }

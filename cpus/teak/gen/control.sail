@@ -139,6 +139,18 @@ val Exchange : (bits(1), bits(2), bits(2), bits(2), bits(2)) -> unit
 val Rounded : (bits(5), bits(2), bits(4)) -> unit
 val Limit : (bits(1), bits(1)) -> unit
 
+val PushImm : bits(16) -> unit
+val StackBus : (bits(5), bits(1)) -> unit
+val StackExt : (bits(2), bits(1)) -> unit
+val StackStatus : (bits(4), bits(1)) -> unit
+val StackProduct : (bits(1), bits(1)) -> unit
+val StackSpecial : (bits(4), bits(1)) -> unit
+val StackAcc : (bits(2), bits(1)) -> unit
+val ProgramStore : (bits(2), bits(2), bits(1), bits(2)) -> unit
+val ProgramLoad : (bits(1), bits(5), bits(1)) -> unit
+val ProgramCopy : (bits(3), bits(2), bits(2), bits(2)) -> unit
+val ProgramJump : (bits(2), bits(1)) -> unit
+
 val execute : instruction -> unit
 scattered function execute
 function clause execute(T000_nop()) = ()
@@ -520,4 +532,36 @@ function clause execute(T303_movr(a, b)) = Rounded(a, 0b1 @ b, 0x2)
 function clause execute(T304_movr(a, b)) = Rounded(0x0 @ a, 0b1 @ b, 0x3)
 function clause execute(T305_movr_r6_to(a)) = Rounded(0b00000, 0b1 @ a, 0x4)
 function clause execute(T306_lim(a, b)) = Limit(a, b)
+function clause execute(T128_push(a)) = PushImm(a)
+function clause execute(T129_push(a)) = StackBus(a, 0b0)
+function clause execute(T130_push(a, b)) = StackExt(a, 0b0)
+function clause execute(T131_push(a)) = StackStatus(a, 0b0)
+function clause execute(T132_push_prpage(a, b)) = StackSpecial(0x0, 0b0)
+function clause execute(T133_push(a, b)) = StackProduct(a, 0b0)
+function clause execute(T134_push_r6(a)) = StackSpecial(0x1, 0b0)
+function clause execute(T135_push_repc(a, b)) = StackSpecial(0x2, 0b0)
+function clause execute(T136_push_x0(a)) = StackSpecial(0x3, 0b0)
+function clause execute(T137_push_x1(a)) = StackSpecial(0x4, 0b0)
+function clause execute(T138_push_y1(a)) = StackSpecial(0x5, 0b0)
+function clause execute(T139_pusha(a, b, c)) = StackAcc(0b1 @ a, 0b0)
+function clause execute(T140_pusha(a, b)) = StackAcc(0b0 @ a, 0b0)
+function clause execute(T141_pop(a)) = StackBus(a, 0b1)
+function clause execute(T142_pop(a)) = StackExt(a, 0b1)
+function clause execute(T143_pop(a)) = StackStatus(a, 0b1)
+function clause execute(T144_pop(a, b)) = StackSpecial(0b011 @ a, 0b1)
+function clause execute(T145_pop_prpage(a, b)) = StackSpecial(0x0, 0b1)
+function clause execute(T146_pop(a)) = StackProduct(a, 0b1)
+function clause execute(T147_pop_r6(a)) = StackSpecial(0x1, 0b1)
+function clause execute(T148_pop_repc(a, b)) = StackSpecial(0x2, 0b1)
+function clause execute(T149_pop_x0()) = StackSpecial(0x3, 0b1)
+function clause execute(T150_pop_x1()) = StackSpecial(0x4, 0b1)
+function clause execute(T151_pop_y1(a)) = StackSpecial(0x5, 0b1)
+function clause execute(T152_popa(a)) = StackAcc(a, 0b1)
+function clause execute(T238_movd(a, b, c, d)) = ProgramStore(a, b, c, d)
+function clause execute(T239_movp(a, b)) = ProgramLoad(a, b, 0b0)
+function clause execute(T240_movp(a, b)) = ProgramLoad(a, b, 0b1)
+function clause execute(T241_movp(a, b, c, d)) = ProgramCopy(a, b, c, d)
+function clause execute(T242_movpdw(a)) = ProgramJump(0b1 @ a, 0b1)
+function clause execute(T265_mov_pc(a)) = ProgramJump(0b1 @ a, 0b0)
+function clause execute(T266_mov_pc(a)) = ProgramJump(0b0 @ a, 0b0)
 end execute
