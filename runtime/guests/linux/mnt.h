@@ -113,6 +113,18 @@ int64_t lx_mnt_resolve(const char *guest, bool follow, char *resolved, char *hos
 /** @brief The guest path of the directory guest descriptor fd is open on: 0, -EBADF or -ENOENT. */
 int64_t lx_fd_guest_dir(int fd, char *out, size_t cap);
 
+/** @brief One mount's metadata, copied under the table lock. */
+typedef struct lx_mnt_view {
+    uint64_t id, parent;
+    uint32_t old, parent_old, flags, sb_flags, prop, peer;
+    uint8_t kind;
+    char point[1024], root[1024], backing[1024];
+    char fstype[32], source[256], options[128];
+} lx_mnt_view;
+
+/** @brief Copies the active guest table's mount ID into view, or returns false if not present. */
+bool lx_mnt_inspect(uint64_t id, lx_mnt_view *view);
+
 /** @brief Enumerates mount IDs in one guest subtree (parent=0 for the table), excluding the parent and the cursor. */
 int64_t lx_mnt_list(uint64_t parent, uint64_t cursor, bool reverse, uint64_t *ids, size_t limit);
 

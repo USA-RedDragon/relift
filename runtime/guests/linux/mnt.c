@@ -1162,6 +1162,31 @@ static int mount_id_slot(uint64_t id)
     return -1;
 }
 
+bool lx_mnt_inspect(uint64_t id, lx_mnt_view *view)
+{
+    lock();
+    int slot = mount_id_slot(id);
+    if (slot < 0) {
+        unlock();
+        return false;
+    }
+    const mnt_ent *e = &T->e[slot];
+    const mnt_sb *sb = sb_of(e->sb);
+    *view = (lx_mnt_view){ .id = e->id, .parent = e->parent, .old = e->old, .parent_old = e->parent_old,
+                           .flags = effective(e), .sb_flags = sb ? sb->flags & LX_MS_RDONLY : 0,
+                           .prop = e->prop, .peer = e->peer, .kind = e->kind };
+    if (e->forced_ro)
+        view->sb_flags |= LX_MS_RDONLY;
+    snprintf(view->point, sizeof view->point, "%s", e->point);
+    snprintf(view->root, sizeof view->root, "%s", e->root);
+    snprintf(view->backing, sizeof view->backing, "%s", e->backing);
+    snprintf(view->fstype, sizeof view->fstype, "%s", e->fstype);
+    snprintf(view->source, sizeof view->source, "%s", e->source);
+    mount_opts(view->flags, view->options, sizeof view->options);
+    unlock();
+    return true;
+}
+
 int64_t lx_mnt_list(uint64_t parent, uint64_t cursor, bool reverse, uint64_t *ids, size_t limit)
 {
     uint64_t matches[MNT_MAX];

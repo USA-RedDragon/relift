@@ -1761,6 +1761,63 @@ TEST(listmount_walks_the_active_guest_mount_table)
     CHECK_EQ(S2(c, NR_umount2, parent_path, 2), 0);
 }
 
+TEST(statmount_reports_the_active_guest_mount_metadata)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint32_t root[3] = { 0, 0, 0 };
+    lx_cred_seed(root, root, NULL, 0, true);
+    fixture();
+    const uint64_t point = str(M, "dd"), source = str(M + 0x80, "none"), type = str(M + 0x100, "tmpfs");
+    CHECK_EQ(sys(c, NR_mount, source, point, type, 1 | 8, 0), 0);
+    const uint64_t R = M + 0x300, B = M + 0x400;
+    uint64_t id, parent;
+    CHECK_EQ(sys(c, NR_statx, CWD, point, 0, 0x4000, B), 0);
+    memcpy(&id, at(B + 144), 8);
+    CHECK_EQ(sys(c, NR_statx, CWD, str(M + 0x180, "."), 0, 0x4000, B), 0);
+    memcpy(&parent, at(B + 144), 8);
+    CHECK(id != parent);
+    uint64_t mask = 1 | 2 | 8 | 16 | 32 | 128 | 512;
+    uint64_t req[4] = { 24, id, mask, 0 };
+    memcpy(at(R), req, sizeof(req));
+    at(B)[0] = 0x5a;
+    CHECK_EQ(S4(c, NR_statmount, R, B, 512, 0), -L_EOVERFLOW);
+    CHECK_EQ(at(B)[0], 0x5a);
+    CHECK_EQ(S4(c, NR_statmount, R, B, 0x1000, 0), 0);
+    uint64_t actual_mask, magic, ids[2], attr;
+    uint32_t size;
+    memcpy(&size, at(B), 4);
+    CHECK(size > 512 && size <= 0x1000);
+    memcpy(&actual_mask, at(B + 8), 8);
+    CHECK_EQ(actual_mask, mask);
+    memcpy(&magic, at(B + 24), 8);
+    CHECK_EQ(magic, 0x01021994);
+    memcpy(ids, at(B + 40), 16);
+    CHECK_EQ(ids[0], id);
+    CHECK_EQ(ids[1], parent);
+    memcpy(&attr, at(B + 64), 8);
+    CHECK_EQ(attr & (1 | 8), 1 | 8);
+    const uint32_t offsets[] = { 4, 36, 104, 108, 124 };
+    const char *values[5];
+    for (size_t i = 0; i < sizeof offsets / sizeof *offsets; ++i) {
+        uint32_t s;
+        memcpy(&s, at(B + offsets[i]), 4);
+        CHECK(s < size - 512);
+        values[i] = (const char *)at(B + 512 + s);
+        CHECK(memchr(values[i], 0, size - 512 - s) != NULL);
+    }
+    CHECK(strncmp(values[0], "ro", 2) == 0);
+    CHECK(strstr(values[0], "noexec") != NULL);
+    CHECK(strcmp(values[1], "tmpfs") == 0);
+    CHECK(strcmp(values[2], "/") == 0);
+    size_t point_len = strlen(values[3]);
+    CHECK(point_len >= 3 && strcmp(values[3] + point_len - 3, "/dd") == 0);
+    CHECK(strcmp(values[4], "none") == 0);
+    CHECK_EQ(S2(c, NR_umount2, point, 2), 0);
+    CHECK_EQ(S4(c, NR_statmount, R, B, 0x1000, 0), -L_ENOENT);
+}
+
 TEST(listmount_and_statmount_read_the_mounts)
 {
     T_SCOPED_DIR(d);

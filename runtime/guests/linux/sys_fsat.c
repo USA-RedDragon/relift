@@ -670,67 +670,89 @@ static const char *fs_name(int64_t magic)
     }
 }
 
-/** @brief statmount(2) where the host keeps no Linux mounts: the guest root as the one mount there is. */
-static int64_t own_statmount(uint64_t mask, uint64_t buf, uint64_t size)
+static void statmount_u32(uint8_t *o, uint32_t v)
 {
-    const char *root = lx.root ? lx.root : "/";
+    v = lx_g32(v);
+    memcpy(o, &v, sizeof v);
+}
+
+static void statmount_u64(uint8_t *o, uint64_t v)
+{
+    v = lx_g64(v);
+    memcpy(o, &v, sizeof v);
+}
+
+static uint64_t statmount_attr(uint32_t flags)
+{
+    uint64_t attr = flags & (LX_MS_RDONLY | LX_MS_NOSUID | LX_MS_NODEV | LX_MS_NOEXEC);
+    if (flags & LX_MS_NOATIME)
+        attr |= 0x10;
+    else if (flags & LX_MS_STRICTATIME)
+        attr |= 0x20;
+    if (flags & LX_MS_NODIRATIME)
+        attr |= 0x80;
+    return attr;
+}
+
+/** @brief Serializes a guest mount snapshot, or the lone guest root on a host without Linux mount IDs. */
+static int64_t render_statmount(const lx_mnt_view *m, uint64_t mask, uint64_t buf, uint64_t size)
+{
+    const char *backing = m ? m->backing : lx.root ? lx.root : "/";
     l_stat st;
     l_statfs sf;
-    if (hio_stat(HIO_CWD, root, false, &st) < 0)
+    if (hio_stat(HIO_CWD, backing, false, &st) < 0)
         memset(&st, 0, sizeof st);
-    if (hio_statfs(-1, root, &sf) < 0)
+    if (hio_statfs(-1, backing, &sf) < 0)
         memset(&sf, 0, sizeof sf);
     enum { SB_BASIC = 1, MNT_BASIC = 2, PROP_FROM = 4, MNT_ROOT = 8, MNT_POINT = 0x10, FS_TYPE = 0x20, NS_ID = 0x40, MNT_OPTS = 0x80, SB_SOURCE = 0x200, SUPPORTED = 0x1000 };
-    const uint64_t have = SB_BASIC | MNT_BASIC | PROP_FROM | MNT_ROOT | MNT_POINT | FS_TYPE | NS_ID | MNT_OPTS | SB_SOURCE | SUPPORTED;
-    static uint8_t o[STATMOUNT_HEADER + 64];
-    memset(o, 0, sizeof o);
+    const uint64_t have = SB_BASIC | MNT_BASIC | PROP_FROM | MNT_ROOT | MNT_POINT | FS_TYPE | MNT_OPTS | SB_SOURCE | SUPPORTED | (m ? 0 : NS_ID);
+    uint8_t o[STATMOUNT_HEADER + sizeof m->point + sizeof m->root + sizeof m->fstype + sizeof m->options + sizeof m->source] = { 0 };
     uint32_t used = 0;
     char *strs = (char *)o + STATMOUNT_HEADER;
     uint64_t done = mask & have;
-#define PUT_STR(off, s)                                    \
-    do {                                                   \
-        uint32_t at_ = used;                               \
-        size_t n_ = strlen(s) + 1;                         \
-        memcpy(strs + used, (s), n_);                      \
-        used += (uint32_t)n_;                              \
-        memcpy(o + (off), &at_, 4);                        \
+#define PUT_STR(off, s)                                  \
+    do {                                                 \
+        const char *s_ = (s);                            \
+        size_t n_ = strlen(s_) + 1;                      \
+        statmount_u32(o + (off), used);                   \
+        memcpy(strs + used, s_, n_);                     \
+        used += (uint32_t)n_;                            \
     } while (0)
     if (done & MNT_OPTS)
-        PUT_STR(4, "rw");
+        PUT_STR(4, m ? m->options : "rw");
     if (done & SB_BASIC) {
-        const uint32_t dev[2] = { (uint32_t)((st.st_dev >> 8) & 0xfff), (uint32_t)((st.st_dev & 0xff) | ((st.st_dev >> 12) & 0xfff00)) };
-        uint64_t magic = (uint64_t)sf.f_type;
-        memcpy(o + 16, dev, 8);
-        memcpy(o + 24, &magic, 8);
+        statmount_u32(o + 16, (uint32_t)((st.st_dev >> 8) & 0xfff));
+        statmount_u32(o + 20, (uint32_t)((st.st_dev & 0xff) | ((st.st_dev >> 12) & 0xfff00)));
+        statmount_u64(o + 24, m && m->kind == LX_MNT_TMPFS ? 0x01021994u : (uint64_t)sf.f_type);
+        statmount_u32(o + 32, m ? m->sb_flags : 0);
     }
     if (done & FS_TYPE)
-        PUT_STR(36, fs_name(sf.f_type));
+        PUT_STR(36, m ? m->fstype : fs_name(sf.f_type));
     if (done & MNT_BASIC) {
-        const uint64_t ids[2] = { ROOT_MNT, ROOT_MNT };
-        const uint32_t old[2] = { 1, 1 };
-        const uint64_t prop = 1u << 18;
-        memcpy(o + 40, ids, 16);
-        memcpy(o + 56, old, 8);
-        memcpy(o + 72, &prop, 8);
+        statmount_u64(o + 40, m ? m->id : ROOT_MNT);
+        statmount_u64(o + 48, m ? m->parent : ROOT_MNT);
+        statmount_u32(o + 56, m ? m->old : 1);
+        statmount_u32(o + 60, m ? m->parent_old : 1);
+        statmount_u64(o + 64, m ? statmount_attr(m->flags) : 0);
+        statmount_u64(o + 72, m ? m->prop : 1u << 18);
+        statmount_u64(o + 80, m ? m->peer : 0);
     }
     if (done & MNT_ROOT)
-        PUT_STR(104, "/");
+        PUT_STR(104, m ? m->root : "/");
     if (done & MNT_POINT)
-        PUT_STR(108, "/");
-    if (done & NS_ID) {
-        const uint64_t ns = 1;
-        memcpy(o + 112, &ns, 8);
-    }
+        PUT_STR(108, m ? m->point : "/");
+    if (done & NS_ID)
+        statmount_u64(o + 112, 1);
     if (done & SB_SOURCE)
-        PUT_STR(124, "none");
+        PUT_STR(124, m ? m->source : "none");
     if (done & SUPPORTED)
-        memcpy(o + 160, &have, 8);
+        statmount_u64(o + 160, have);
 #undef PUT_STR
     uint32_t total = STATMOUNT_HEADER + used;
-    memcpy(o, &total, 4);
-    memcpy(o + 8, &done, 8);
     if (size < total)
         return -L_EOVERFLOW;
+    statmount_u32(o, total);
+    statmount_u64(o + 8, done);
     return lx_put(buf, o, total) ? 0 : -L_EFAULT;
 }
 
@@ -746,6 +768,16 @@ static int64_t sys_statmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return rc;
     if (a[2] && !lx_ok(a[1], a[2], RL_VM_W))
         return -L_EFAULT;
+    if (lx_mnt_active()) {
+        if (r[3])
+            return -L_ENOENT;
+        if (r[1] < MNT_UNIQUE_ID_OFFSET)
+            return -L_EINVAL;
+        lx_mnt_view view;
+        if (!lx_mnt_inspect(r[1], &view))
+            return -L_ENOENT;
+        return render_statmount(&view, r[2], a[1], a[2]);
+    }
     size_t size = a[2] > MAX_RW ? MAX_RW : (size_t)a[2];
     void *buf = size ? malloc(size) : NULL;
     if (size && !buf)
@@ -764,7 +796,7 @@ static int64_t sys_statmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_ENOENT;
     if ((rc = own_mnt(r[1])) < 0)
         return rc;
-    return own_statmount(r[2], a[1], a[2]);
+    return render_statmount(NULL, r[2], a[1], a[2]);
 }
 
 lx_sys_fn *lx_sys_fsat_call(uint32_t nr)
