@@ -219,6 +219,8 @@ int rl_orbis_direct_release(uint64_t offset, uint64_t size);
 void rl_orbis_direct_reset(void);
 int rl_orbis_flex_protect(uint64_t addr, uint64_t len, uint32_t prot);
 int rl_orbis_ps5_mprotect(uint64_t addr, uint64_t len, uint32_t prot, const char **kind, const char **reason);
+bool rl_orbis_image_gpu_access(uint64_t addr, size_t size, uint32_t need);
+void rl_orbis_set_image_headers(const rl_orbis_segment *headers, size_t count);
 int rl_orbis_flex_vquery(uint64_t addr, uint64_t out);
 int rl_orbis_flex_query_protection(uint64_t addr, uint64_t start, uint64_t end, uint64_t prot);
 

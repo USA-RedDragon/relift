@@ -73,6 +73,15 @@ static rl_shm g_direct_backing = { .fd = -1 };
 #endif
 static uint64_t g_direct_limit, g_flex_limit;
 static direct_view *g_direct_views;
+typedef struct image_gpu_range {
+    struct image_gpu_range *next;
+    uint64_t start, end;
+} image_gpu_range;
+static image_gpu_range *g_image_gpu[2];
+static bool g_image_gpu_assumed;
+static const rl_orbis_segment *g_image_headers;
+static size_t g_image_header_count;
+static const uint32_t g_image_gpu_bits[] = { RL_ORBIS_PROT_GPU_READ, RL_ORBIS_PROT_GPU_WRITE };
 enum { DIRECT_TAG = 8, RESERVATION_TAG = 9 };
 static uint64_t g_reservation_id, g_direct_view_id;
 
@@ -937,6 +946,15 @@ void rl_orbis_direct_reset(void)
 #endif
     g_direct_prefix = &g_direct_allocs;
     g_direct_prefix_end = 0;
+    for (unsigned i = 0; i < 2; ++i)
+        while (g_image_gpu[i]) {
+            image_gpu_range *r = g_image_gpu[i];
+            g_image_gpu[i] = r->next;
+            free(r);
+        }
+    g_image_gpu_assumed = false;
+    g_image_headers = NULL;
+    g_image_header_count = 0;
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -1121,6 +1139,146 @@ static const char *protection_kind(uint64_t tag)
     }
 }
 
+static uint32_t image_gpu_at(uint64_t at, uint64_t *lo, uint64_t *hi)
+{
+    uint32_t prot = 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        image_gpu_range *r = g_image_gpu[i];
+        while (r && r->end <= at) {
+            if (r->end > *lo)
+                *lo = r->end;
+            r = r->next;
+        }
+        if (!r)
+            continue;
+        if (at < r->start) {
+            if (r->start < *hi)
+                *hi = r->start;
+        } else {
+            if (r->start > *lo)
+                *lo = r->start;
+            if (r->end < *hi)
+                *hi = r->end;
+            prot |= g_image_gpu_bits[i];
+        }
+    }
+    return prot;
+}
+
+bool rl_orbis_image_gpu_access(uint64_t addr, size_t size, uint32_t need)
+{
+    if (size > UINT64_MAX - addr)
+        return false;
+    pthread_mutex_lock(&g_lock);
+    uint64_t end = addr + size;
+    bool allowed = true;
+    for (uint64_t at = addr; at < end;) {
+        uint64_t lo = 0, hi = end;
+        uint32_t prot = image_gpu_at(at, &lo, &hi);
+        if (prot && (prot & need) != need) {
+            allowed = false;
+            break;
+        }
+        at = hi;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return allowed;
+}
+
+static void image_gpu_insert(image_gpu_range **p, image_gpu_range *r)
+{
+    while (*p && (*p)->end < r->start)
+        p = &(*p)->next;
+    while (*p && (*p)->start <= r->end) {
+        image_gpu_range *old = *p;
+        if (old->start < r->start)
+            r->start = old->start;
+        if (old->end > r->end)
+            r->end = old->end;
+        *p = old->next;
+        free(old);
+    }
+    r->next = *p;
+    *p = r;
+}
+
+static bool image_gpu_needs_split(image_gpu_range *r, uint64_t start, uint64_t end)
+{
+    while (r && r->end <= start)
+        r = r->next;
+    return r && r->start < start && r->end > end;
+}
+
+static void image_gpu_remove(image_gpu_range **p, uint64_t start, uint64_t end, image_gpu_range *split)
+{
+    while (*p && (*p)->end <= start)
+        p = &(*p)->next;
+    while (*p && (*p)->start < end) {
+        image_gpu_range *r = *p;
+        if (r->start < start) {
+            if (r->end > end) {
+                *split = (image_gpu_range){ r->next, end, r->end };
+                r->next = split;
+                r->end = start;
+                return;
+            }
+            r->end = start;
+            p = &r->next;
+        } else if (r->end > end) {
+            r->start = end;
+            return;
+        } else {
+            *p = r->next;
+            free(r);
+        }
+    }
+}
+
+static int image_protect(uint64_t start, uint64_t end, uint32_t prot)
+{
+    image_gpu_range *pending[2] = { NULL, NULL };
+    for (unsigned i = 0; i < 2; ++i) {
+        if (!(prot & g_image_gpu_bits[i]) && !image_gpu_needs_split(g_image_gpu[i], start, end))
+            continue;
+        pending[i] = malloc(sizeof *pending[i]);
+        if (!pending[i]) {
+            free(pending[0]);
+            return RL_ORBIS_ENOMEM;
+        }
+        *pending[i] = (image_gpu_range){ .start = start, .end = end };
+    }
+    if (rl_vm_set(&g_vm, start, end - start, perm_of(prot), RL_ORBIS_TAG_IMAGE, RL_VM_KEEP)) {
+        free(pending[0]);
+        free(pending[1]);
+        return RL_ORBIS_ENOMEM;
+    }
+    for (unsigned i = 0; i < 2; ++i) {
+        if (prot & g_image_gpu_bits[i])
+            image_gpu_insert(&g_image_gpu[i], pending[i]);
+        else
+            image_gpu_remove(&g_image_gpu[i], start, end, pending[i]);
+    }
+    return 0;
+}
+
+void rl_orbis_set_image_headers(const rl_orbis_segment *headers, size_t count)
+{
+    pthread_mutex_lock(&g_lock);
+    g_image_headers = headers;
+    g_image_header_count = count;
+    pthread_mutex_unlock(&g_lock);
+}
+
+static const rl_orbis_segment *image_header_at(uint64_t addr)
+{
+    for (size_t i = 0; i < g_image_header_count; ++i) {
+        const rl_orbis_segment *s = &g_image_headers[i];
+        if (addr >= s->addr && addr - s->addr < page_up(s->size))
+            return s;
+    }
+    return NULL;
+}
+
 /** Range rounding follows FreeBSD kern_mprotect, not a measured PS5 range contract.
  * https://github.com/freebsd/freebsd-src/blob/0c4dc10b29e8f3f51ef841ebd554366a40c22ce3/sys/vm/vm_mmap.c#L674-L703
  * PS5 13.60 flexible/direct protection observations (facts only):
@@ -1145,21 +1303,53 @@ int rl_orbis_ps5_mprotect(uint64_t addr, uint64_t len, uint32_t prot, const char
         *reason = "unsupported protection";
     } else if (!first) {
         *reason = "unmapped gap";
-    } else if (first != FLEX_TAG && first != DIRECT_TAG) {
+    } else if (first == RL_ORBIS_TAG_IMAGE && !(prot & (RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE))) {
+        *reason = "request must retain CPU read";
+    } else if (first != FLEX_TAG && first != DIRECT_TAG && first != RL_ORBIS_TAG_IMAGE) {
         *reason = "unverified backing";
     }
+    uint32_t effective = legacy ? prot : direct_protection(prot);
+    uint32_t image_max = 0;
     for (uint64_t at = start; !*reason && at < end;) {
         rl_vm_block block = rl_vm_query(&g_vm, at);
-        if (!block.tag)
+        uint64_t next = block.addr + block.size;
+        if (!block.tag) {
             *reason = "unmapped gap";
-        else if ((block.tag & FLEX_TAG_MASK) != first)
+        } else if ((block.tag & FLEX_TAG_MASK) != first) {
             *reason = "mixed mappings";
-        else if (first == DIRECT_TAG && (block.tag & ~FLEX_PROT_MASK) != (tag & ~FLEX_PROT_MASK))
+        } else if (first == DIRECT_TAG && (block.tag & ~FLEX_PROT_MASK) != (tag & ~FLEX_PROT_MASK)) {
             *reason = "crosses direct views";
-        at = block.addr + block.size;
+        } else if (first == RL_ORBIS_TAG_IMAGE) {
+            const rl_orbis_segment *s = image_header_at(at);
+            if (!s) {
+                *reason = "no loaded image segment header";
+            } else {
+                uint64_t segment_end = s->addr + page_up(s->size);
+                if (segment_end < next)
+                    next = segment_end;
+                if (s->prot != RL_ORBIS_PROT_READ && s->prot != (RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE))
+                    *reason = "image header access is not read or read/write";
+                else if (image_max && image_max != s->prot)
+                    *reason = "mixed image header access";
+                else if ((effective & (RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE)) & ~s->prot)
+                    *reason = "CPU access exceeds image header";
+                image_max = s->prot;
+            }
+        }
+        at = next;
     }
     int rc = *reason ? RL_ORBIS_EOPNOTSUPP : 0;
-    uint32_t effective = legacy ? prot : direct_protection(prot);
+    if (first == RL_ORBIS_TAG_IMAGE) {
+        if (!rc)
+            rc = image_protect(start, end, effective);
+        bool report = !rc && !g_image_gpu_assumed;
+        if (!rc)
+            g_image_gpu_assumed = true;
+        pthread_mutex_unlock(&g_lock);
+        if (report)
+            rl_log(RL_LOG_WARN, "orbis-assume", "sceKernelMprotect: data image protection within segment header access is inferred, not measured");
+        return rc;
+    }
     for (uint64_t at = start; !rc && at < end;) {
         rl_vm_block block = rl_vm_query(&g_vm, at);
         uint64_t next = block.addr + block.size < end ? block.addr + block.size : end;
@@ -1221,11 +1411,16 @@ int rl_orbis_flex_query_protection(uint64_t addr, uint64_t start, uint64_t end, 
     pthread_mutex_lock(&g_lock);
     flex_info info;
     const direct_view *view = direct_view_at(addr);
+    rl_vm_block block = addr < g_stub_base ? rl_vm_query(&g_vm, addr) : (rl_vm_block){ 0 };
     int rc = 0;
     if (view) {
-        rl_vm_block block = rl_vm_query(&g_vm, addr);
         info = (flex_info){ .start = block.addr, .end = block.addr + block.size,
                             .protection = (uint32_t)(block.tag >> FLEX_PROT_SHIFT) };
+    } else if (g_ps5_space && block.tag == RL_ORBIS_TAG_IMAGE &&
+               (block.perm == RL_VM_R || block.perm == RL_VM_RW) && image_header_at(addr)) {
+        info = (flex_info){ .start = block.addr, .end = block.addr + block.size };
+        uint32_t gpu = image_gpu_at(addr, &info.start, &info.end);
+        info.protection = RL_ORBIS_PROT_READ | (block.perm & RL_VM_W ? RL_ORBIS_PROT_WRITE : 0) | gpu;
     } else {
         rc = query_flex(addr, &info);
     }

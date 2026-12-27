@@ -127,12 +127,14 @@ bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm)
 
 static bool agc_read(uint64_t addr, void *dst, size_t n)
 {
-    return rl_orbis_guest_accessible(addr, n, RL_VM_R) && rl_orbis_read(addr, dst, n);
+    return rl_orbis_image_gpu_access(addr, n, RL_ORBIS_PROT_GPU_READ) &&
+           rl_orbis_guest_accessible(addr, n, RL_VM_R) && rl_orbis_read(addr, dst, n);
 }
 
 static bool agc_write(uint64_t addr, const void *src, size_t n)
 {
-    return rl_orbis_guest_accessible(addr, n, RL_VM_W) && rl_orbis_write(addr, src, n);
+    return rl_orbis_image_gpu_access(addr, n, RL_ORBIS_PROT_GPU_WRITE) &&
+           rl_orbis_guest_accessible(addr, n, RL_VM_W) && rl_orbis_write(addr, src, n);
 }
 
 static _Noreturn void shader_miss(const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d, const char *reason)
@@ -389,7 +391,7 @@ uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
     uint8_t record[13];
     uint64_t addr;
     uint32_t count;
-    if (!agc_read(k->a[0], record, sizeof record))
+    if (!rl_orbis_guest_accessible(k->a[0], sizeof record, RL_VM_R) || !rl_orbis_read(k->a[0], record, sizeof record))
         rl_orbis_stop("orbis-agc", "unreadable DCB descriptor at %#" PRIx64, k->a[0]);
     memcpy(&addr, record, 8);
     memcpy(&count, record + 8, 4);
@@ -1391,6 +1393,8 @@ static int start(companion_run *run)
     for (size_t i = 0; i < p->segment_count; i++)
         if (rl_orbis_protect(p->segments[i].addr, p->segments[i].size, p->segments[i].prot) != 0)
             return 64 + 2;
+    if (p->gfx10)
+        rl_orbis_set_image_headers(p->segments, p->segment_count);
     rl_startup *tx = rl_startup_begin();
     bool direct = p->native_unit && rl_orbis_vm()->native_exec;
     if (rl_startup_flat(tx, p->code_lo, p->code_hi, p->units, p->unit_count, NULL) != 0 ||

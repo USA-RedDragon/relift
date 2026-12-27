@@ -8754,23 +8754,137 @@ TEST(orbis_ps5_mprotect_rounds_a_direct_subrange_without_touching_adjacent_pages
     CHECK_EQ(H2("sceKernelReleaseDirectMemory", offset, size), 0);
 }
 
+TEST(orbis_ps5_mprotect_adds_only_gpu_metadata_to_a_writable_image)
+{
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    const uint64_t page = RL_ORBIS_PAGE, size = 0x40000, end = DATA + 0x2c000;
+    const uint64_t marker = UINT64_C(0x1122334455667788);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, size, 3), 0);
+    const rl_orbis_segment segment = { .addr = DATA, .size = size, .prot = 3 };
+    rl_orbis_set_image_headers(&segment, 1);
+    uint64_t io = scratch();
+    CHECK(io != 0);
+    const uint64_t probes[] = { DATA, end - page, end, DATA + size - page };
+    for (size_t i = 0; i < sizeof probes / sizeof probes[0]; ++i)
+        CHECK(rl_orbis_write(probes[i], &marker, sizeof marker));
+    CHECK_EQ(H3("sceKernelMprotect", DATA, 0x2afd0, 0x12), 0);
+    CHECK_EQ(H3("sceKernelMprotect", DATA + page, page, 0x12), 0);
+    CHECK(rl_orbis_image_gpu_access(DATA, size, RL_ORBIS_PROT_GPU_READ));
+    CHECK(!rl_orbis_image_gpu_access(DATA, size, RL_ORBIS_PROT_GPU_WRITE));
+    CHECK(rl_orbis_image_gpu_access(end, page, RL_ORBIS_PROT_GPU_WRITE));
+    for (size_t i = 0; i < sizeof probes / sizeof probes[0]; ++i) {
+        uint64_t addr = probes[i];
+        CHECK_EQ(rl_orbis_ld64(addr), marker);
+        CHECK_EQ(rl_vm_query(rl_orbis_vm(), addr).perm, RL_VM_RW);
+        CHECK_EQ(rl_vm_query(rl_orbis_vm(), addr).tag, RL_ORBIS_TAG_IMAGE);
+        CHECK(rl_orbis_guest_private(addr, sizeof marker));
+        CHECK_EQ(H6("sceKernelQueryMemoryProtection", addr, io, io + 8, io + 16, 0, 0), 0);
+        CHECK_EQ(rl_orbis_ld64(io), addr < end ? DATA : end);
+        CHECK_EQ(rl_orbis_ld64(io + 8), addr < end ? end : DATA + size);
+        CHECK_EQ(rl_orbis_ld64(io + 16), addr < end ? 0x13 : 3);
+    }
+    CHECK_EQ(H3("sceKernelMprotect", DATA + page, page, 0x22), 0);
+    CHECK(!rl_orbis_image_gpu_access(DATA + page, page, RL_ORBIS_PROT_GPU_READ));
+    CHECK(rl_orbis_image_gpu_access(DATA, page, RL_ORBIS_PROT_GPU_READ));
+    CHECK(!rl_orbis_image_gpu_access(DATA + page, 2 * page, RL_ORBIS_PROT_GPU_WRITE));
+    CHECK_EQ(H6("sceKernelQueryMemoryProtection", DATA + page, io, io + 8, io + 16, 0, 0), 0);
+    CHECK_EQ(rl_orbis_ld64(io), DATA + page);
+    CHECK_EQ(rl_orbis_ld64(io + 8), DATA + 2 * page);
+    CHECK_EQ(rl_orbis_ld64(io + 16), 0x23);
+}
+
+#ifndef _WIN32
+static int image_guest_store(void *where)
+{
+    uint64_t addr = *(const uint64_t *)where;
+    *(volatile uint64_t *)(rl_orbis_mem() + addr) = 0xaabb;
+    return 0;
+}
+#endif
+
+TEST(orbis_ps5_mprotect_reduces_and_restores_writable_image_access)
+{
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    const uint64_t page = RL_ORBIS_PAGE, size = 5 * RL_ORBIS_PAGE;
+    const uint64_t marker = UINT64_C(0x1122334455667788);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, size, 3), 0);
+    const rl_orbis_segment segment = { .addr = DATA, .size = size, .prot = 3 };
+    rl_orbis_set_image_headers(&segment, 1);
+    uint64_t io = scratch();
+    CHECK(io != 0);
+    for (uint64_t i = 0; i < 5; ++i)
+        CHECK(rl_orbis_write(DATA + i * page, &marker, sizeof marker));
+    CHECK_EQ(H3("sceKernelMprotect", DATA, 2 * page - 8, 0x12), 0);
+    CHECK_EQ(H3("sceKernelMprotect", DATA + 2 * page, 2 * page - 8, 0x11), 0);
+    const uint32_t expected[] = { 0x13, 0x13, 0x11, 0x11, 3 };
+    for (uint64_t i = 0; i < 5; ++i) {
+        uint64_t addr = DATA + i * page;
+        CHECK_EQ(H6("sceKernelQueryMemoryProtection", addr, io, io + 8, io + 16, 0, 0), 0);
+        CHECK_EQ(rl_orbis_ld64(io + 16), expected[i]);
+        CHECK_EQ(rl_orbis_ld64(addr), marker);
+        CHECK_EQ(rl_vm_query(rl_orbis_vm(), addr).tag, RL_ORBIS_TAG_IMAGE);
+        CHECK(rl_orbis_guest_private(addr, sizeof marker));
+        CHECK_EQ(rl_orbis_guest_accessible(addr, sizeof marker, RL_VM_W), i < 2 || i == 4);
+        CHECK(rl_orbis_guest_accessible(addr, sizeof marker, RL_VM_R));
+        CHECK_EQ(rl_vm_query(rl_orbis_vm(), addr).perm, i < 2 || i == 4 ? RL_VM_RW : RL_VM_R);
+    }
+#ifndef _WIN32
+    char out[4096];
+    uint64_t addr = DATA + 2 * page;
+    int status = in_child(image_guest_store, &addr, out, sizeof out);
+    CHECK(status == 70 || status == 1000 + SIGSEGV || status == 1000 + SIGBUS);
+    addr = DATA + page;
+    CHECK_EQ(in_child(image_guest_store, &addr, out, sizeof out), 0);
+#endif
+    CHECK_EQ(H3("sceKernelMprotect", DATA + 2 * page, page, 0x12), 0);
+    CHECK(rl_orbis_guest_accessible(DATA + 2 * page, sizeof marker, RL_VM_W));
+    CHECK(!rl_orbis_guest_accessible(DATA + 3 * page, sizeof marker, RL_VM_W));
+    CHECK_EQ(H6("sceKernelQueryMemoryProtection", DATA + 2 * page, io, io + 8, io + 16, 0, 0), 0);
+    CHECK_EQ(rl_orbis_ld64(io + 16), 0x13);
+    CHECK_EQ(H3("sceKernelMprotect", DATA + 2 * page, page, 0x22), 0);
+    CHECK_EQ(H6("sceKernelQueryMemoryProtection", DATA + 2 * page, io, io + 8, io + 16, 0, 0), 0);
+    CHECK_EQ(rl_orbis_ld64(io + 16), 0x23);
+    CHECK(!rl_orbis_image_gpu_access(DATA + 2 * page, page, RL_ORBIS_PROT_GPU_READ));
+    CHECK(rl_orbis_image_gpu_access(DATA + 3 * page, page, RL_ORBIS_PROT_GPU_READ));
+    CHECK_EQ(H3("sceKernelMprotect", DATA + 2 * page, page, 1), 0);
+    CHECK_EQ(H6("sceKernelQueryMemoryProtection", DATA + 2 * page, io, io + 8, io + 16, 0, 0), 0);
+    CHECK_EQ(rl_orbis_ld64(io + 16), 1);
+}
+
 #ifndef _WIN32
 static int ps5_mprotect_image_child(void *unused)
 {
-    (void)unused;
-    if (rl_orbis_init_ps5_space(NULL, false, 0) || rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, 3))
+    unsigned mode = *(const unsigned *)unused;
+    const uint32_t initial[] = { 5, 1, 3, 3, 3, 3, 3, 3, 3 };
+    const uint32_t requested[] = { 0x12, 0x12, 0x10, 0x16, 0x92, 0x212, 0x11, 0x12, 0x20 };
+    const rl_orbis_segment segments[] = {
+        { .addr = DATA, .size = RL_ORBIS_PAGE, .prot = initial[mode] },
+        { .addr = DATA + RL_ORBIS_PAGE, .size = RL_ORBIS_PAGE, .prot = 1 },
+    };
+    if (rl_orbis_init_ps5_space(NULL, false, 0) || rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, initial[mode]))
         return 94;
-    H3("sceKernelMprotect", DATA, RL_ORBIS_PAGE, 0x12);
+    if (mode == 6 && rl_orbis_map_fixed(DATA + RL_ORBIS_PAGE, RL_ORBIS_PAGE, 1))
+        return 94;
+    rl_orbis_set_image_headers(segments, mode == 6 ? 2 : 1);
+    H3("sceKernelMprotect", DATA, mode == 6 || mode == 7 ? 2 * RL_ORBIS_PAGE : RL_ORBIS_PAGE, requested[mode]);
     return 95;
 }
 
 TEST(orbis_ps5_mprotect_names_the_unverified_image_range_without_address)
 {
-    char out[4096];
-    CHECK_EQ(in_child(ps5_mprotect_image_child, NULL, out, sizeof out), 70);
-    CHECK(strstr(out, "sceKernelMprotect") != NULL);
-    CHECK(strstr(out, "memory kind: image") != NULL);
-    CHECK(strstr(out, "404000") == NULL);
+    const char *const reasons[] = {
+        "image header access is not read or read/write", "CPU access exceeds image header", "request must retain CPU read",
+        "unsupported protection", "unsupported protection", "unsupported protection", "mixed image header access",
+        "unmapped gap", "request must retain CPU read",
+    };
+    for (unsigned i = 0; i < sizeof reasons / sizeof reasons[0]; ++i) {
+        char out[4096];
+        CHECK_EQ(in_child(ps5_mprotect_image_child, &i, out, sizeof out), 70);
+        CHECK(strstr(out, "sceKernelMprotect") != NULL);
+        CHECK(strstr(out, "memory kind: image") != NULL);
+        CHECK(strstr(out, reasons[i]) != NULL);
+        CHECK(strstr(out, "404000") == NULL);
+    }
 }
 
 static int ps5_mprotect_unverified_range_child(void *which)
