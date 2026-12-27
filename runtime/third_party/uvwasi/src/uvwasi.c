@@ -1579,12 +1579,11 @@ uvwasi_errno_t uvwasi_fd_readdir(uvwasi_t* uvwasi,
           break;
       }
 
-      /* Write dirent to the buffer if it will fit. */
-      if (UVWASI_SERDES_SIZE_dirent_t + *bufused > buf_len) {
-        /* If there are more entries to be written to the buffer we set
-         * bufused, which is the return value, to the length of the buffer
-         * which indicates that there are more entries to be read.
-         */
+      available = buf_len - *bufused;
+      if (available < UVWASI_SERDES_SIZE_dirent_t) {
+        char header[UVWASI_SERDES_SIZE_dirent_t] = {0};
+        uvwasi_serdes_write_dirent_t(header, 0, &dirent);
+        memcpy((char*)buf + *bufused, header, available);
         *bufused = buf_len;
         break;
       }

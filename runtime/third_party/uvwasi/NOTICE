@@ -14,6 +14,12 @@ src/, include/  uvwasi v0.0.23 (https://github.com/nodejs/uvwasi, tag v0.0.23,
                 (fcntl F_SETFL O_APPEND, readdir) built for Windows and
                 Android.
 
+  0004-readdir-truncated-header.patch
+                Write the serialized dirent prefix when it cannot fit, as
+                required by WASI Preview 1 (wasi-0.1/preview1/docs.md#fd_readdir
+                in https://github.com/WebAssembly/WASI). Tested through the
+                WASI import in runtime/cpus/wasm/tests/wasi_readdir.c.
+
 uvwasi is the WASI preview1 system call layer Node.js uses, built on libuv
 (runtime/third_party/libuv). It is MIT licensed; the text is in LICENSE
 beside this file. relift's WebAssembly layer (runtime/cpus/wasm/wasi.c)

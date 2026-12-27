@@ -2691,6 +2691,13 @@ test-host-wasi:
 		-Wl,--gc-sections cpus/wasm/tests/wasi_outputs.c cpus/wasm/wasi.c \
 		third_party/uvwasi/src/*.c $$(pkg-config --cflags --libs libuv) -o $(BUILD)/wasi-output/wasi-outputs
 	cd $(BUILD)/wasi-output && printf x | ./wasi-outputs
+	$(CC) $(filter-out $(WARN) -MMD -MP,$(CFLAGS_BASE)) $(CORE_INC) -Icpus/wasm -Icpus/wasm/include \
+		-Ithird_party/uvwasi/include -Ithird_party/uvwasi/src -ffunction-sections -fdata-sections \
+		-Wl,--gc-sections cpus/wasm/tests/wasi_readdir.c cpus/wasm/wasi.c \
+		third_party/uvwasi/src/*.c $$(pkg-config --cflags --libs libuv) -o $(BUILD)/wasi-output/wasi-readdir
+	@dir=$$(mktemp -d "$(abspath $(BUILD))/wasi-output/readdir.XXXXXXXX") || exit 1; \
+	trap 'rm -rf "$$dir"' EXIT; \
+	touch "$$dir/alpha" "$$dir/bravo" && $(BUILD)/wasi-output/wasi-readdir "$$dir"
 endif
 
 test: export RELIFT_VIDEO := headless

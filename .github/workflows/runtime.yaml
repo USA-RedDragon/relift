@@ -62,9 +62,13 @@ jobs:
           echo "RELIFT_VK_REQUIRE=1" >> "$GITHUB_ENV"
           echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
 
-      - name: Install gdb
+      - name: Install dependencies for Linux runtime fixtures
         if: runner.os == 'Linux' && matrix.part == 'default'
-        run: scripts/ci/apt-install.sh gdb gdb-multiarch
+        run: scripts/ci/apt-install.sh gdb gdb-multiarch libuv1-dev
+
+      - name: Test native WASI imports
+        if: runner.os == 'Linux' && matrix.part == 'default'
+        run: make -C runtime test-host-wasi CC=clang
 
       - name: Save the packages the install downloaded
         if: (runner.os == 'Linux') && steps.apt-restore-1.outputs.cache-hit != 'true'
