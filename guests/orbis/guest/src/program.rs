@@ -205,6 +205,9 @@ impl Program {
             return Err(ProgramError::Entry(entry));
         }
         if let Some(d) = &elf.dynamic {
+            if d.relr.iter().any(|&addr| !relocation_word_fits(&elf, addr)) {
+                return Err(ProgramError::Image);
+            }
             for rel in d.rela.iter().chain(&d.jmprel) {
                 if rel.kind == r::RELATIVE
                     && (rel.sym != 0 || !relocation_word_fits(&elf, rel.offset))
@@ -262,7 +265,7 @@ impl Program {
             imports: Vec::new(),
             pointers: BTreeSet::new(),
         };
-        p.relocate();
+        p.relocate()?;
         Ok(p)
     }
 
@@ -282,10 +285,21 @@ impl Program {
         Some(u64::from_le_bytes(b.try_into().ok()?))
     }
 
-    fn relocate(&mut self) {
+    fn relocate(&mut self) -> Result<(), ProgramError> {
         let Some(d) = self.elf.dynamic.clone() else {
-            return;
+            return Ok(());
         };
+        for offset in d.relr {
+            let at = offset.checked_add(self.bias).ok_or(ProgramError::Image)?;
+            let value = self
+                .word(at)
+                .ok_or(ProgramError::Image)?
+                .wrapping_add(self.bias);
+            self.put(at, value);
+            if self.is_code(value) {
+                self.pointers.insert(value);
+            }
+        }
         let defined: BTreeMap<usize, u64> = d
             .symbols
             .iter()
@@ -335,6 +349,7 @@ impl Program {
             }
         }
         self.imports.sort_by_key(|i| i.slot);
+        Ok(())
     }
 
     /// The entry point after loading.

@@ -100,6 +100,12 @@ pub mod dt {
     pub const PREINIT_ARRAY: u64 = 32;
     /// Size of the preinitialization array.
     pub const PREINIT_ARRAYSZ: u64 = 33;
+    /// Size of the packed relative relocation table.
+    pub const RELRSZ: u64 = 35;
+    /// Address of the packed relative relocation table.
+    pub const RELR: u64 = 36;
+    /// Size of one packed relative relocation entry.
+    pub const RELRENT: u64 = 37;
     /// Module fingerprint (20 bytes in the string table).
     pub const SCE_FINGERPRINT: u64 = 0x6100_0007;
     /// The file name the module was built as.
@@ -327,6 +333,8 @@ pub struct Dynamic {
     pub export_libs: Vec<LibraryRef>,
     /// Symbols, index 0 included.
     pub symbols: Vec<Symbol>,
+    /// Locations of packed relative relocations, before applying the load bias.
+    pub relr: Vec<u64>,
     /// Relocations.
     pub rela: Vec<Rela>,
     /// PLT relocations.
@@ -686,6 +694,21 @@ impl SonyElf {
         for v in all_either(dt::SCE_EXPORT_LIB) {
             d.export_libs.push(library(v, dt::SCE_EXPORT_LIB_ATTR)?);
         }
+        let relr_tags = [dt::RELR, dt::RELRSZ, dt::RELRENT];
+        if relr_tags.iter().any(|&tag| get(tag).is_some()) {
+            if relr_tags.iter().any(|&tag| all(tag).count() != 1) {
+                return format("incomplete or duplicate RELR tags");
+            }
+            let (Some(addr), Some(size), Some(8)) =
+                (get(dt::RELR), get(dt::RELRSZ), get(dt::RELRENT))
+            else {
+                return format("invalid RELR entry size");
+            };
+            if !size.is_multiple_of(8) {
+                return format("partial RELR entry");
+            }
+            d.relr = read_relr(by_addr(addr, size, "packed relative relocations")?)?;
+        }
         let rela = table(
             dt::SCE_RELA,
             dt::SCE_RELASZ,
@@ -772,6 +795,45 @@ fn read_proc_param(b: &crate::fself::ElfFile<'_>, s: &Segment) -> Result<ProcPar
         entries: u32_at(p, 12, "process parameter entries")?,
         sdk_version: u64_at(p, 16, "process parameter SDK version")?,
     })
+}
+
+fn read_relr(bytes: &[u8]) -> Result<Vec<u64>> {
+    let (entries, tail) = bytes.as_chunks::<8>();
+    if !tail.is_empty() {
+        return format("partial RELR entry");
+    }
+    let mut offsets = Vec::new();
+    let mut cursor = None;
+    for entry in entries.iter().copied().map(u64::from_le_bytes) {
+        if entry & 1 == 0 {
+            if offsets.try_reserve(1).is_err() {
+                return format("cannot allocate RELR destinations");
+            }
+            offsets.push(entry);
+            cursor = entry.checked_add(8);
+        } else {
+            let Some(start) = cursor else {
+                return format("RELR bitmap has no valid base address");
+            };
+            cursor = start.checked_add(63 * 8);
+            if cursor.is_none() {
+                return format("RELR bitmap range overflows");
+            }
+            let mut bits = entry >> 1;
+            if offsets.try_reserve(bits.count_ones() as usize).is_err() {
+                return format("cannot allocate RELR destinations");
+            }
+            while bits != 0 {
+                offsets.push(start + 8 * u64::from(bits.trailing_zeros()));
+                bits &= bits - 1;
+            }
+        }
+    }
+    offsets.sort_unstable();
+    if offsets.windows(2).any(|w| w[1] - w[0] < 8) {
+        return format("overlapping RELR destinations");
+    }
+    Ok(offsets)
 }
 
 /// coverage: orbis/formats elf.relocations

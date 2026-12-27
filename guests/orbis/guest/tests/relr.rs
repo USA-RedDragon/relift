@@ -13,8 +13,8 @@ fn ps5_relr_file(words: &[u64], address: u64, size: u64, ent: u64, tags: usize) 
     ] {
         code[slot..slot + 8].copy_from_slice(&value.to_le_bytes());
     }
-    for (slot, &word) in code[0x400..].chunks_exact_mut(8).zip(words) {
-        slot.copy_from_slice(&word.to_le_bytes());
+    for (slot, &word) in code[0x400..].as_chunks_mut::<8>().0.iter_mut().zip(words) {
+        *slot = word.to_le_bytes();
     }
     let mut bytes = synth::build(&Spec {
         code,
