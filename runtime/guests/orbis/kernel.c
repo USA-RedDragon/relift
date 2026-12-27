@@ -8,6 +8,7 @@
  */
 #include "orbis_int.h"
 #include "hle_handlers.h"
+#include "relift/mutex.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,7 +26,8 @@ typedef struct sig_entry {
 } sig_entry;
 
 static sig_entry g_sig[NSIG_GUEST + 1];
-static pthread_mutex_t g_sig_lock = PTHREAD_MUTEX_INITIALIZER;
+static rl_mutex g_sig_lock = RL_MUTEX_INIT;
+static rl_cond g_sig_ready = RL_COND_INIT;
 static int g_exit_status;
 static bool g_exited;
 
@@ -116,14 +118,33 @@ static bool ignored_by_default(unsigned sig)
     return sig == SIGURG_NUM || sig == SIGCONT_NUM || sig == SIGCHLD_NUM || sig == SIGWINCH_NUM || sig == SIGINFO_NUM;
 }
 
-static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig)
+static bool sig_ignored(sig_entry e, unsigned sig)
 {
-    pthread_mutex_lock(&g_sig_lock);
-    sig_entry e = g_sig[sig];
-    if (e.handler != SIG_DFL_VALUE && e.handler != SIG_IGN_VALUE && (e.flags & FB_SA_RESETHAND))
-        g_sig[sig] = (sig_entry){ 0 };
-    pthread_mutex_unlock(&g_sig_lock);
-    if (e.handler == SIG_IGN_VALUE || (e.handler == SIG_DFL_VALUE && ignored_by_default(sig)))
+    return e.handler == SIG_IGN_VALUE || (e.handler == SIG_DFL_VALUE && ignored_by_default(sig));
+}
+
+int rl_orbis_signal_post(rl_orbis_thread *t, int32_t sig, bool peer)
+{
+    if (!sig_valid(sig))
+        return RL_ORBIS_EINVAL;
+    rl_mutex_lock(&g_sig_lock);
+    const sig_entry e = g_sig[sig];
+    int error = 0;
+    if (!sig_ignored(e, (unsigned)sig)) {
+        if (peer && (e.handler == SIG_DFL_VALUE || (e.flags & ~(FB_SA_RESTART | FB_SA_RESETHAND | FB_SA_NODEFER)))) {
+            error = RL_ORBIS_EOPNOTSUPP;
+        } else {
+            set_bit(t->pending, (unsigned)sig);
+            rl_cond_broadcast(&g_sig_ready);
+        }
+    }
+    rl_mutex_unlock(&g_sig_lock);
+    return error;
+}
+
+static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e)
+{
+    if (sig_ignored(e, sig))
         return;
     if (e.handler == SIG_DFL_VALUE) {
         fflush(NULL);
@@ -144,7 +165,11 @@ static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig)
         if (!info || !uc || !rl_orbis_write(info, si, sizeof si))
             rl_orbis_stop("orbis-signal", "no memory for the siginfo of signal %u", sig);
     }
+    rl_ctx saved_cpu;
+    memcpy(&saved_cpu, c, offsetof(rl_ctx, pend));
     (void)rl_orbis_call_guest(c, e.handler, sig, info, uc);
+    if (!rl_orbis_pending(c))
+        memcpy(c, &saved_cpu, offsetof(rl_ctx, pend));
     memcpy(t->mask, saved, sizeof saved);
     if (info)
         rl_orbis_release(info, RL_ORBIS_PAGE);
@@ -152,16 +177,86 @@ static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig)
         rl_orbis_release(uc, RL_ORBIS_PAGE);
 }
 
+static bool take_signal(rl_orbis_thread *t, rl_orbis_call *k, unsigned first)
+{
+    for (unsigned sig = first; sig <= NSIG_GUEST; ++sig) {
+        if (!has_bit(t->pending, sig) || has_bit(t->mask, sig))
+            continue;
+        clear_bit(t->pending, sig);
+        const sig_entry e = g_sig[sig];
+        if (sig_ignored(e, sig))
+            continue;
+        if (e.handler != SIG_DFL_VALUE && (e.flags & FB_SA_RESETHAND))
+            g_sig[sig] = (sig_entry){0};
+        k->wait_signal.handler = e.handler;
+        k->wait_signal.flags = e.flags;
+        memcpy(k->wait_signal.mask, e.mask, sizeof e.mask);
+        k->wait_signal.number = sig;
+        return true;
+    }
+    return false;
+}
+
+bool rl_orbis_signal_take(rl_orbis_call *k)
+{
+    rl_orbis_thread *t = rl_orbis_self();
+    if (!t || !k->c || rl_orbis_pending(k->c))
+        return false;
+    rl_mutex_lock(&g_sig_lock);
+    const bool caught = take_signal(t, k, 1);
+    rl_mutex_unlock(&g_sig_lock);
+    return caught;
+}
+
+bool rl_orbis_signal_sleep(rl_orbis_call *k, uint64_t duration, uint64_t *remaining)
+{
+    rl_orbis_thread *t = rl_orbis_self();
+    if (!t) {
+        rl_sleep_ns(duration);
+        return false;
+    }
+    const uint64_t start = rl_clock_ns();
+    rl_mutex_lock(&g_sig_lock);
+    for (;;) {
+        const uint64_t elapsed = rl_clock_ns() - start;
+        if (elapsed >= duration)
+            break;
+        *remaining = duration - elapsed;
+        if (!rl_orbis_pending(k->c) && take_signal(t, k, 1)) {
+            rl_mutex_unlock(&g_sig_lock);
+            return true;
+        }
+        (void)rl_cond_wait(&g_sig_ready, &g_sig_lock, (int64_t)*remaining);
+    }
+    rl_mutex_unlock(&g_sig_lock);
+    return false;
+}
+
+void rl_orbis_signal_finish(rl_orbis_call *k)
+{
+    const unsigned sig = k->wait_signal.number;
+    if (sig) {
+        sig_entry e = { .handler = k->wait_signal.handler, .flags = k->wait_signal.flags };
+        memcpy(e.mask, k->wait_signal.mask, sizeof e.mask);
+        k->wait_signal.number = 0;
+        deliver_one(k->c, rl_orbis_self(), sig, e);
+    }
+}
+
 void rl_orbis_signals_deliver(rl_ctx *c)
 {
     rl_orbis_thread *t = rl_orbis_self();
     if (!t)
         return;
-    for (unsigned s = 1; s <= NSIG_GUEST; s++) {
-        if (has_bit(t->pending, s) && !has_bit(t->mask, s) && !rl_orbis_pending(c)) {
-            clear_bit(t->pending, s);
-            deliver_one(c, t, s);
-        }
+    rl_orbis_call k = { .c = c };
+    for (unsigned first = 1; !rl_orbis_pending(c);) {
+        rl_mutex_lock(&g_sig_lock);
+        const bool caught = take_signal(t, &k, first);
+        rl_mutex_unlock(&g_sig_lock);
+        if (!caught)
+            break;
+        first = k.wait_signal.number + 1;
+        rl_orbis_signal_finish(&k);
     }
 }
 
@@ -208,9 +303,9 @@ uint64_t h_sigaction(rl_orbis_call *k)
         if (!rl_orbis_read(k->a[1], in, sizeof in))
             return rl_orbis_fail(RL_ORBIS_EFAULT);
     }
-    pthread_mutex_lock(&g_sig_lock);
+    rl_mutex_lock(&g_sig_lock);
     sig_entry old = g_sig[sig];
-    pthread_mutex_unlock(&g_sig_lock);
+    rl_mutex_unlock(&g_sig_lock);
     if (k->a[2]) {
         uint8_t out[32] = { 0 };
         memcpy(out, &old.handler, 8);
@@ -224,9 +319,9 @@ uint64_t h_sigaction(rl_orbis_call *k)
         memcpy(&e.handler, in, 8);
         memcpy(&e.flags, in + 8, 4);
         memcpy(e.mask, in + 16, 16);
-        pthread_mutex_lock(&g_sig_lock);
+        rl_mutex_lock(&g_sig_lock);
         g_sig[sig] = e;
-        pthread_mutex_unlock(&g_sig_lock);
+        rl_mutex_unlock(&g_sig_lock);
     }
     return 0;
 }
@@ -236,10 +331,10 @@ uint64_t h_signal(rl_orbis_call *k)
     int32_t sig = (int32_t)k->a[0];
     if (!sig_valid(sig) || sig == SIGKILL_NUM || sig == SIGSTOP_NUM)
         return rl_orbis_fail(RL_ORBIS_EINVAL);
-    pthread_mutex_lock(&g_sig_lock);
+    rl_mutex_lock(&g_sig_lock);
     uint64_t old_handler = g_sig[sig].handler;
     g_sig[sig] = (sig_entry){ .handler = k->a[1], .flags = FB_SA_RESTART };
-    pthread_mutex_unlock(&g_sig_lock);
+    rl_mutex_unlock(&g_sig_lock);
     return old_handler;
 }
 
@@ -251,7 +346,7 @@ uint64_t h_raise(rl_orbis_call *k)
         return rl_orbis_fail(RL_ORBIS_EINVAL);
     if (!t)
         return rl_orbis_fail(RL_ORBIS_ESRCH);
-    set_bit(t->pending, sig);
+    (void)rl_orbis_signal_post(t, sig, false);
     rl_orbis_signals_deliver(k->c);
     if (rl_orbis_pending(k->c))
         k->leave = true;

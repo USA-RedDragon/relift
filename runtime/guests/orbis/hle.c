@@ -930,6 +930,11 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     case 232: result = rl_orbis_sys_clock(&k, false); break;
     case 234: result = rl_orbis_sys_clock(&k, true); break;
     case 240: result = rl_orbis_sys_nanosleep(&k); break;
+    case 433:
+        if (k.a[0] != UINT64_MAX)
+            goto unsupported;
+        result = rl_orbis_signal_peers((int32_t)k.a[1]);
+        break;
     case 116: result = rl_orbis_sys_gettimeofday(&k); break;
     case 3: result = rl_orbis_sys_transfer(&k, false, false, false); break;
     case 4: result = rl_orbis_sys_transfer(&k, true, false, false); break;
@@ -963,7 +968,8 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     }
     c->cf = result < 0;
     c->r[RL_X64_RAX] = (uint64_t)(result < 0 ? -result : result);
-    return RL_OK;
+    rl_orbis_signal_finish(&k);
+    return rl_orbis_pending(c) ? RL_PENDING : RL_OK;
 }
 
 void rl_orbis_install_hooks(void)

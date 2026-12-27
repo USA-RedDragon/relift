@@ -82,6 +82,10 @@ typedef struct rl_orbis_call {
     uint64_t a[6];
     /** @brief Set by a function that ended the process or thread (a pending record is set; RAX is not written). */
     bool leave;
+    struct {
+        uint64_t handler;
+        uint32_t flags, mask[4], number;
+    } wait_signal;
 } rl_orbis_call;
 
 /** @brief A host function served by NID; the value goes to RAX. */

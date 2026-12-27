@@ -852,6 +852,7 @@ TEST(orbis_the_cpuid_hook_filters_what_lifted_code_reads)
 }
 
 static uint64_t g_handler_hits, g_handler_sig, g_once_hits;
+static atomic_bool g_signal_wait_entering;
 
 static uint64_t pop64(rl_ctx *c, uint8_t *mem)
 {
@@ -870,6 +871,25 @@ static uint64_t handler_fn(rl_ctx *c, uint8_t *mem)
 {
     g_handler_hits++;
     g_handler_sig = c->r[RL_X64_RDI];
+    return pop64(c, mem);
+}
+
+static uint64_t signal_sender_fn(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t sig = c->r[RL_X64_RDI];
+    const uint64_t start = rl_clock_ns();
+    while (!atomic_load(&g_signal_wait_entering) && rl_clock_ns() - start < UINT64_C(1000000000))
+        rl_host_yield();
+    if (!atomic_load(&g_signal_wait_entering)) {
+        c->r[RL_X64_RAX] = UINT64_MAX;
+        return pop64(c, mem);
+    }
+    rl_sleep_ns(UINT64_C(15000000));
+    c->r[RL_X64_RAX] = 433;
+    c->r[RL_X64_RDI] = UINT64_MAX;
+    c->r[RL_X64_RSI] = sig;
+    if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf)
+        c->r[RL_X64_RAX] = UINT64_MAX;
     return pop64(c, mem);
 }
 
@@ -2489,6 +2509,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x3c0, 8, 0, policy_probe_fn },
     { CODE + 0x3e0, 8, 0, net_errno_probe_fn },
     { CODE + 0x3f0, 8, 0, timed_reader_fn },
+    { CODE + 0x3f8, 8, 0, signal_sender_fn },
     { CODE + 0x400, 0x20, 0, gpu_entry },
     { KEY_WORKER, 8, 0, key_worker_fn }, { KEY_DESTRUCTOR, 8, 0, key_destructor_fn },
     { CODE + 0x500, 0x30, 0, submit_fn },
@@ -8901,6 +8922,41 @@ TEST(orbis_ps5_raw_clock_getres) { raw_clock_getres_contract(true); }
 TEST(orbis_ps4_raw_clock_getres) { raw_clock_getres_contract(false); }
 TEST(orbis_ps5_raw_clock_nanosleep) { raw_nanosleep_contract(true); }
 TEST(orbis_ps4_raw_clock_nanosleep) { raw_nanosleep_contract(false); }
+
+static void raw_nanosleep_guest_signal(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t s = scratch(), req = s + 64, rem = s + 96, worker = s + 128;
+    const uint64_t guard = UINT64_C(0x5a4b3c2d1e0f0718);
+    const uint64_t act[4] = { CODE + 0x300, 2, 0, 0 };
+    const uint64_t delay[2] = { 0, 250000000 };
+    const uint64_t guarded[4] = { guard, guard, guard, guard };
+    CHECK(rl_orbis_write(s, act, sizeof act));
+    CHECK_EQ(H3("sigaction", 30, s, 0), 0);
+    CHECK(rl_orbis_write(req, delay, sizeof delay));
+    CHECK(rl_orbis_write(rem - 8, guarded, sizeof guarded));
+    g_handler_hits = 0;
+    atomic_store(&g_signal_wait_entering, false);
+    CHECK_EQ(H6("scePthreadCreate", worker, 0, CODE + 0x3f8, 30, 0, 0), 0);
+    atomic_store(&g_signal_wait_entering, true);
+    const int rc = raw_clock_trap(240, req, rem);
+    const uint64_t carry = g_c->cf, result = g_c->r[RL_X64_RAX];
+    CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(worker), worker + 8), 0);
+    CHECK_EQ(rc, RL_OK);
+    CHECK_EQ(carry, 1);
+    CHECK_EQ(result, RL_ORBIS_EINTR);
+    CHECK_EQ(rl_orbis_ld64(worker + 8), 0);
+    CHECK_EQ(g_handler_hits, 1);
+    CHECK_EQ(g_handler_sig, 30);
+    CHECK_EQ(rl_orbis_ld64(rem - 8), guard);
+    CHECK_EQ(rl_orbis_ld64(rem + 16), guard);
+    CHECK_EQ(rl_orbis_ld64(rem), 0);
+    CHECK(rl_orbis_ld64(rem + 8) > 0 && rl_orbis_ld64(rem + 8) < delay[1] - 1000000);
+}
+
+TEST(orbis_ps5_raw_nanosleep_guest_signal) { raw_nanosleep_guest_signal(true); }
+TEST(orbis_ps4_raw_nanosleep_guest_signal) { raw_nanosleep_guest_signal(false); }
 
 TEST(orbis_sce_elapsed_clocks_share_the_paused_guest_clock)
 {

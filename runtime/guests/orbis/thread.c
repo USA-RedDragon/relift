@@ -246,6 +246,23 @@ static rl_orbis_thread *find(uint64_t handle)
     return NULL;
 }
 
+int64_t rl_orbis_signal_peers(int32_t sig)
+{
+    if (sig < 0 || sig > 128)
+        return -RL_ORBIS_EINVAL;
+    int result = RL_ORBIS_ESRCH;
+    pthread_mutex_lock(&g_lock);
+    for (rl_orbis_thread *t = g_threads; t; t = t->next) {
+        if (t == t_self || t->finished)
+            continue;
+        result = sig ? rl_orbis_signal_post(t, sig, true) : 0;
+        if (!sig || result)
+            break;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return -result;
+}
+
 static void unlink_thread(rl_orbis_thread *t)
 {
     rl_orbis_thread **p = &g_threads;

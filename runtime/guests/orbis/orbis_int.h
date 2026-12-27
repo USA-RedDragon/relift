@@ -165,6 +165,11 @@ bool rl_orbis_pending(const rl_ctx *c);
 #define RL_ORBIS_MAIN_STACK (8ull << 20)
 /** @brief Reads the FreeBSD sigset of a guest address into four words. */
 bool rl_orbis_read_sigset(uint64_t addr, uint32_t out[4]);
+int rl_orbis_signal_post(rl_orbis_thread *t, int32_t sig, bool peer);
+int64_t rl_orbis_signal_peers(int32_t sig);
+bool rl_orbis_signal_take(rl_orbis_call *k);
+bool rl_orbis_signal_sleep(rl_orbis_call *k, uint64_t duration, uint64_t *remaining);
+void rl_orbis_signal_finish(rl_orbis_call *k);
 /** @brief The text of s, or "unknown" for NULL (reports). */
 const char *rl_orbis_or_unknown(const char *s);
 

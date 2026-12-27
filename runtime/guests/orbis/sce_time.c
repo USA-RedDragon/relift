@@ -320,6 +320,10 @@ int64_t rl_orbis_sys_nanosleep(rl_orbis_call *k)
     const uint64_t max_ns = (UINT32_MAX - UINT64_C(1)) * (NS_PER_S / 1000);
     if ((uint64_t)req[0] > (max_ns - (uint64_t)req[1]) / NS_PER_S)
         rl_orbis_stop_import_args(k->a, "orbis-time", "sys_nanosleep", "duration exceeds portable timer range");
-    rl_sleep_ns((uint64_t)req[0] * NS_PER_S + (uint64_t)req[1]);
-    return 0;
+    uint64_t remaining;
+    if (!rl_orbis_signal_sleep(k, (uint64_t)req[0] * NS_PER_S + (uint64_t)req[1], &remaining))
+        return 0;
+    if (k->a[1] && copy_time(k->a[1], remaining / NS_PER_S, remaining % NS_PER_S))
+        return -RL_ORBIS_EFAULT;
+    return -RL_ORBIS_EINTR;
 }
