@@ -437,6 +437,9 @@ TEST(pm4_gfx10_raster_state_at_draw)
     CHECK(strstr(p->error, "transform overflow") != NULL);
     g_mem[7] = words[7];
     g_mem[8] = words[8];
+    g_mem[sizeof words / 4 - 4] = 1;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(strstr(p->error, "PA_SC_MODE_CNTL_0.MSAA_ENABLE"));
     g_mem[sizeof words / 4 - 4] = 0;
     CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4));
     CHECK(!r->dx_clip && r->min_depth == -0.25f && r->max_depth == 0.75f);
@@ -489,6 +492,7 @@ TEST(pm4_gfx10_attachment_state_at_draw)
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 7, (31 << 16) | 63,
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x12, 0x500,
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x14, 0x500,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x31D, 0,
         hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
     };
     size_t count = sizeof words / 4;
@@ -511,6 +515,7 @@ TEST(pm4_gfx10_attachment_state_at_draw)
         unsigned offset, bit;
         const char *field;
     } bad[] = {
+        { 41, 12, "CB_COLOR0_ATTRIB.NUM_SAMPLES" }, { 41, 15, "CB_COLOR0_ATTRIB.NUM_FRAGMENTS" },
         { 14, 18, "CB_COLOR0_INFO.ROUND_MODE" },
         { 14, 15, "INFO[15]" }, { 14, 28, "DCC_ENABLE" }, { 14, 13, "FAST_CLEAR" }, { 14, 14, "COMPRESSION" },
         { 20, 14, "COLOR_SW_MODE" }, { 20, 31, "ATTRIB3[31]" }, { 14, 31, "INFO[31]" },

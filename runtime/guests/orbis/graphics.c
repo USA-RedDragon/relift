@@ -129,7 +129,7 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             continue;
         bool clamp = ps && (v->requirements & RL_ORBIS_PS_DX10_CLAMP);
         uint32_t expected = clamp ? 1 + ((v->rsrc1_mode >> 21) & 1) : 0;
-        if (v->dx10_clamp_key != expected || (clamp && !(v->requirements & RL_ORBIS_PS_QUAD_CONTROL)))
+        if (v->dx10_clamp_key != expected || (clamp && !(v->requirements & (RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD))))
             issue(pair, "quad requirements: DX10_CLAMP key");
         uint32_t keyed_mode = mode | (clamp ? rl_orbis_pm4_reg(p, rsrc) & (1u << 21) : 0);
         unsigned mismatch = (v->user_sgprs != users) | ((v->rsrc1_mode != keyed_mode) << 1) | ((v->wave_size != wave) << 2) |
@@ -171,6 +171,78 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
     return false;
 }
 
+/** @brief Mesa c2d46a57 gfx103.json: single-sample, fine, late-Z discard. */
+static void discard_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair)
+{
+    static const struct { unsigned reg, mask; const char *name; } fields[] = {
+        { 0xA292, 1, "PA_SC_MODE_CNTL_0.MSAA_ENABLE" },
+        { 0xA293, 1u << 16, "PA_SC_MODE_CNTL_1.PS_ITER_SAMPLE" },
+        { 0xA2F8, 7, "PA_SC_AA_CONFIG.MSAA_NUM_SAMPLES" },
+        { 0xA2F8, 7u << 20, "PA_SC_AA_CONFIG.MSAA_EXPOSED_SAMPLES" },
+        { 0xA201, 7, "DB_EQAA.MAX_ANCHOR_SAMPLES" },
+        { 0xA201, 7u << 4, "DB_EQAA.PS_ITER_SAMPLES" },
+        { 0xA201, 7u << 8, "DB_EQAA.MASK_EXPORT_NUM_SAMPLES" },
+        { 0xA201, 7u << 12, "DB_EQAA.ALPHA_TO_MASK_NUM_SAMPLES" },
+        { 0xA201, 7u << 24, "DB_EQAA.OVERRASTERIZATION_AMOUNT" },
+        { 0xA201, 1u << 27, "DB_EQAA.ENABLE_POSTZ_OVERRASTERIZATION" },
+        { 0xA31D, 7u << 12, "CB_COLOR0_ATTRIB.NUM_SAMPLES" },
+        { 0xA31D, 3u << 15, "CB_COLOR0_ATTRIB.NUM_FRAGMENTS" },
+        { 0xA200, 1, "DB_DEPTH_CONTROL.STENCIL_ENABLE" },
+        { 0xA200, 2, "DB_DEPTH_CONTROL.Z_ENABLE" },
+        { 0xA200, 4, "DB_DEPTH_CONTROL.Z_WRITE_ENABLE" },
+        { 0xA200, 8, "DB_DEPTH_CONTROL.DEPTH_BOUNDS_ENABLE" },
+        { 0xA010, 3u << 2, "DB_Z_INFO.NUM_SAMPLES" },
+        { 0xA000, UINT32_MAX, "DB_RENDER_CONTROL" },
+        { 0xA203, 1, "DB_SHADER_CONTROL.Z_EXPORT_ENABLE" },
+        { 0xA203, 1u << 1, "DB_SHADER_CONTROL.STENCIL_TEST_VAL_EXPORT_ENABLE" },
+        { 0xA203, 1u << 2, "DB_SHADER_CONTROL.STENCIL_OP_VAL_EXPORT_ENABLE" },
+        { 0xA203, 3u << 4, "DB_SHADER_CONTROL.Z_ORDER" },
+        { 0xA203, 1u << 6, "DB_SHADER_CONTROL.KILL_ENABLE" },
+        { 0xA203, 1u << 7, "DB_SHADER_CONTROL.COVERAGE_TO_MASK_ENABLE" },
+        { 0xA203, 1u << 8, "DB_SHADER_CONTROL.MASK_EXPORT_ENABLE" },
+        { 0xA203, 1u << 9, "DB_SHADER_CONTROL.EXEC_ON_HIER_FAIL" },
+        { 0xA203, 1u << 10, "DB_SHADER_CONTROL.EXEC_ON_NOOP" },
+        { 0xA203, 1u << 11, "DB_SHADER_CONTROL.ALPHA_TO_MASK_DISABLE" },
+        { 0xA203, 1u << 12, "DB_SHADER_CONTROL.DEPTH_BEFORE_SHADER" },
+        { 0xA203, 3u << 13, "DB_SHADER_CONTROL.CONSERVATIVE_Z_EXPORT" },
+        { 0xA203, 1u << 15, "DB_SHADER_CONTROL.DUAL_QUAD_DISABLE" },
+        { 0xA203, 1u << 16, "DB_SHADER_CONTROL.PRIMITIVE_ORDERED_PIXEL_SHADER" },
+        { 0xA203, 1u << 17, "DB_SHADER_CONTROL.EXEC_IF_OVERLAPPED" },
+        { 0xA203, 7u << 20, "DB_SHADER_CONTROL.POPS_OVERLAP_NUM_SAMPLES" },
+        { 0xA203, 1u << 23, "DB_SHADER_CONTROL.PRE_SHADER_DEPTH_COVERAGE_ENABLE" },
+        { 0xA203, ~0xF3FFF7u, "DB_SHADER_CONTROL reserved bits" },
+        { 0xA2DC, 1, "DB_ALPHA_TO_MASK.ALPHA_TO_MASK_ENABLE" },
+        { 0xA019, 7, "DB_VRS_OVERRIDE_CNTL.VRS_OVERRIDE_RATE_COMBINER_MODE" },
+        { 0xA019, 3u << 4, "DB_VRS_OVERRIDE_CNTL.VRS_OVERRIDE_RATE_X" },
+        { 0xA019, 3u << 6, "DB_VRS_OVERRIDE_CNTL.VRS_OVERRIDE_RATE_Y" },
+        { 0xA019, ~0xF7u, "DB_VRS_OVERRIDE_CNTL reserved bits" },
+        { 0xA212, 7, "PA_CL_VRS_CNTL.VERTEX_RATE_COMBINER_MODE" },
+        { 0xA212, 7u << 3, "PA_CL_VRS_CNTL.PRIMITIVE_RATE_COMBINER_MODE" },
+        { 0xA212, 7u << 6, "PA_CL_VRS_CNTL.HTILE_RATE_COMBINER_MODE" },
+        { 0xA212, 7u << 9, "PA_CL_VRS_CNTL.SAMPLE_ITER_COMBINER_MODE" },
+        { 0xA212, 1u << 13, "PA_CL_VRS_CNTL.EXPOSE_VRS_PIXELS_MASK" },
+        { 0xA212, 1u << 14, "PA_CL_VRS_CNTL.CMASK_RATE_HINT_FORCE_ZERO" },
+        { 0xA212, ~0x6FFFu, "PA_CL_VRS_CNTL reserved bits" },
+        { 0xC263, UINT32_MAX, "GE_VRS_RATE" },
+        { 0xA191, UINT32_MAX, "SPI_PS_INPUT_CNTL_0" },
+        { 0xA1B8, ~(1u << 24), "SPI_BARYC_CNTL" },
+        { 0xA1C4, UINT32_MAX, "SPI_SHADER_Z_FORMAT" },
+    };
+    for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++) {
+        unsigned reg = fields[i].reg;
+        if (reg == 0xA010 && !(rl_orbis_pm4_reg(p, 0xA200) & 2))
+            continue;
+        rl_orbis_pm4_space space = reg < 0xC000 ? RL_PM4_CONTEXT : RL_PM4_UCONFIG;
+        if (!p->written[space][reg - p->profile->ranges[space].first]) {
+            if (!i || fields[i - 1].reg != reg)
+                issue(pair, "unwritten discard state");
+            issue(pair, fields[i].name);
+        } else if ((rl_orbis_pm4_reg(p, reg) ^ (reg == 0xA203 ? 0x40u : 0)) & fields[i].mask) {
+            issue(pair, fields[i].name);
+        }
+    }
+}
+
 const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair)
 {
     *pair = (rl_orbis_graphics_pair){ 0 };
@@ -184,10 +256,11 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
          * zero, one interpolator, perspective center enabled only. */
         uint32_t gs = pair->vertex->requirements, ps = pair->pixel->requirements;
         bool param = stage == 2 && (gs & RL_ORBIS_GS_PARAM0);
-        if (ps & RL_ORBIS_PS_QUAD_CONTROL) {
+        bool discard = (ps & RL_ORBIS_PS_DISCARD) != 0;
+        if (discard || (ps & RL_ORBIS_PS_QUAD_CONTROL)) {
             const rl_orbis_graphics *v = pair->pixel;
-            bool joined = (ps & RL_ORBIS_PS_GUARDED_JOIN) != 0;
-            unsigned required = RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_QUAD_CONTROL;
+            bool joined = discard || (ps & RL_ORBIS_PS_GUARDED_JOIN);
+            unsigned required = RL_ORBIS_PS_PERSP_PARAM0 | (discard ? RL_ORBIS_PS_DISCARD : RL_ORBIS_PS_QUAD_CONTROL);
             if (joined)
                 required |= RL_ORBIS_PS_GUARDED_JOIN | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER |
                             RL_ORBIS_PS_INDIRECT | RL_ORBIS_PS_DX10_CLAMP;
@@ -196,7 +269,9 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
                 issue(pair, ps & RL_ORBIS_PS_GUARDED_JOIN ? "quad requirements; guarded perspective requirements" : "quad requirements");
             /** @brief Mesa gfx103.json: FRONT_FACE_ALL_BITS has no consumer with
              * only PERSP_CENTER_ENA. Keep all interpolation controls at zero. */
-            if (joined && (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24)))
+            if (discard && ps == required)
+                discard_state(p, pair);
+            else if (joined && (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24)))
                 issue(pair, "quad SPI_BARYC_CNTL");
             if (v->user_sgprs != (joined ? 6u : 4u))
                 issue(pair, "quad USER_SGPR");
@@ -240,7 +315,7 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
                 issue(pair, "SPI_PS_INPUT_CNTL_0");
             if ((rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) != 1)
                 issue(pair, "SPI_PS_IN_CONTROL");
-            if (pair->pixel->ps_input_addr != 2)
+            if (pair->pixel->ps_input_addr != (discard ? 0x2002u : 2u))
                 issue(pair, "PARAM0 SPI_PS_INPUT_ADDR");
         }
     }

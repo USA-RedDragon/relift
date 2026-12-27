@@ -1405,6 +1405,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (ngg && rl_orbis_pm4_reg(p, 0xA2A5))
         rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
     uint32_t req = pair->pixel ? pair->pixel->requirements : 0;
+    bool discard = (req & RL_ORBIS_PS_DISCARD) != 0;
     bool quad = (req & RL_ORBIS_PS_QUAD_CONTROL) != 0;
     req &= ~(RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DX10_CLAMP);
     bool indirect = (req & RL_ORBIS_PS_INDIRECT) != 0;
@@ -1437,7 +1438,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         rl_orbis_pm4_fail(p, k, "unsupported RL_ORBIS_PS_3D combination");
     bool combined = joined || volume || req == (point | RL_ORBIS_PS_COMBINED_SAMPLER);
     bool sampled = req == point || combined;
-    if (sampled && ((!indirect && pair->pixel->user_sgprs < 12) || pair->pixel->ps_input_addr != (joined ? 2u : 0x302u) ||
+    unsigned inputs = discard ? 0x2002u : joined ? 2u : 0x302u;
+    if (sampled && ((!indirect && pair->pixel->user_sgprs < 12) || pair->pixel->ps_input_addr != inputs ||
                     pair->pixel->color_format != 4))
         rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
     if (pair->pixel && !sampled && !param &&

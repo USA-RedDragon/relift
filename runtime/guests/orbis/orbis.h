@@ -271,6 +271,7 @@ typedef struct rl_orbis_segment {
  * and a single perspective sample, rejoining before export. */
 #define RL_ORBIS_PS_GUARDED_JOIN 4096u
 #define RL_ORBIS_PS_DX10_CLAMP 8192u
+#define RL_ORBIS_PS_DISCARD 16384u
 
 /** @brief Proven S_LOAD_DWORDX8 then S_BUFFER_LOAD_DWORDX4/8 path. Offsets
  * in bytes, indices in dwords. Kinds 0,1,2 add zero, (user & mask) << left,

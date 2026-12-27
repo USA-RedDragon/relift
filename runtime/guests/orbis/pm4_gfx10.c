@@ -345,6 +345,8 @@ static void scissor(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_rast
     uint32_t mode = rl_orbis_pm4_reg(p, 0xA292);
     if (mode & 16)
         rl_orbis_pm4_fail(p, k, "unsupported PA_SC_MODE_CNTL_0[4]");
+    if (mode & 1)
+        rl_orbis_pm4_fail(p, k, "unsupported PA_SC_MODE_CNTL_0.MSAA_ENABLE");
     /** @brief Mesa d31140da radv_cmd_buffer.c:14064 enables ALTERNATE_RBS_PER_TILE
      * on GFX9+ independent of coverage. Vulkan selects the host render backend. */
     if (mode & ~0x22u)
@@ -525,7 +527,12 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     uint32_t slice = view & 0x1FFF, last = attr & 0x1FFF;
     if ((view >> 13) != slice || slice > last || size >> 28)
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_VIEW slice or mip", i);
-    if (rl_orbis_pm4_reg(p, base + 5))
+    uint32_t attrib = rl_orbis_pm4_reg(p, base + 5);
+    if (attrib & (7u << 12))
+        rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB.NUM_SAMPLES", i);
+    if (attrib & (3u << 15))
+        rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB.NUM_FRAGMENTS", i);
+    if (attrib & ~(31u << 12))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB samples or control", i);
     uint32_t mode = (attr >> 14) & 31;
     if (mode && (mode != RL_ORBIS_64KB_R_X || bytes != 4))

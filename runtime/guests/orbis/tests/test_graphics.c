@@ -7,9 +7,12 @@
 #include <string.h>
 
 static uint32_t image[130];
+static unsigned descriptor_reads;
 
 static bool read_code(uint64_t addr, void *dst, size_t bytes)
 {
+    if (addr == 0x20000)
+        descriptor_reads++;
     if (addr < 0x10000 || addr - 0x10000 >= sizeof image || bytes > sizeof image - (addr - 0x10000))
         return false;
     memcpy(dst, (uint8_t *)image + (addr - 0x10000), bytes);
@@ -223,6 +226,87 @@ TEST(orbis_graphics_exact_variants)
         }
         CHECK(!rl_orbis_graphics_select(&program, p, &pair));
     }
+    catalog[0].requirements = 256 | 2 | 16 | 1024 | 16384 | 4096 | 8192;
+    catalog[0].ps_input_addr = 0x2002;
+    set(p, 0xA1B3, 0x2002);
+    set(p, 0xA1B4, 0x2002);
+    reason = rl_orbis_graphics_select(&program, p, &pair);
+    CHECK(reason && strstr(reason, "PA_SC_MODE_CNTL_0.MSAA_ENABLE"));
+    const unsigned state[] = { 0xA292, 0xA293, 0xA2F8, 0xA201, 0xA31D, 0xA200, 0xA2DC, 0xA019, 0xA212, 0xA191,
+                               0xA1C4, 0xA000, 0xC263 };
+    for (unsigned i = 0; i < sizeof state / sizeof *state; i++)
+        set(p, state[i], 0);
+    set(p, 0xA203, 0x40);
+    for (unsigned clamp = 0; clamp < 2; clamp++) {
+        catalog[0].rsrc1_mode = 0xC0000 | (clamp << 21);
+        set(p, 0x2C0A, catalog[0].rsrc1_mode);
+        catalog[0].dx10_clamp_key = 2 - clamp;
+        reason = rl_orbis_graphics_select(&program, p, &pair);
+        CHECK(reason && strstr(reason, "DX10_CLAMP key"));
+        catalog[0].dx10_clamp_key = 1 + clamp;
+        CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+        for (uint32_t bit = 1; bit; bit <<= 1) {
+            catalog[0].requirements ^= bit;
+            reason = rl_orbis_graphics_select(&program, p, &pair);
+            CHECK(reason && strstr(reason, "requirements"));
+            catalog[0].requirements ^= bit;
+        }
+    }
+    set(p, 0xC25B, 1 | (32 << 9));
+    set(p, 0xA1FF, 32);
+    set(p, 0xA291, 32 | (1 << 11) | (1 << 22));
+    set(p, 0xA08F, 15);
+    set(p, 0x2C0C, 0x20000);
+    set(p, 0x2C0D, 0);
+    const rl_orbis_indirect recipe = { .version = 1, .guard = 3, .image.words = 8, .sampler.words = 4 };
+    program.indirect = &recipe;
+    program.indirect_count = 1;
+    p->ordered_memory = true;
+    const rl_orbis_pm4_packet packet = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    const rl_orbis_pm4_draw draw = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .instances = 1, .count = 3,
+                                     .primitive = RL_ORBIS_PRIM_TRIANGLES, .color[0].format = RL_ORBIS_RGBA8 };
+    const struct { unsigned reg, bit; const char *field; } changes[] = {
+        { 0xA292, 0, "PA_SC_MODE_CNTL_0.MSAA_ENABLE" }, { 0xA293, 16, "PA_SC_MODE_CNTL_1.PS_ITER_SAMPLE" },
+        { 0xA2F8, 2, "PA_SC_AA_CONFIG.MSAA_NUM_SAMPLES" }, { 0xA2F8, 22, "PA_SC_AA_CONFIG.MSAA_EXPOSED_SAMPLES" },
+        { 0xA201, 4, "DB_EQAA.PS_ITER_SAMPLES" }, { 0xA201, 1, "DB_EQAA.MAX_ANCHOR_SAMPLES" },
+        { 0xA201, 8, "DB_EQAA.MASK_EXPORT_NUM_SAMPLES" }, { 0xA201, 14, "DB_EQAA.ALPHA_TO_MASK_NUM_SAMPLES" },
+        { 0xA201, 25, "DB_EQAA.OVERRASTERIZATION_AMOUNT" }, { 0xA201, 27, "DB_EQAA.ENABLE_POSTZ_OVERRASTERIZATION" },
+        { 0xA31D, 12, "CB_COLOR0_ATTRIB.NUM_SAMPLES" }, { 0xA31D, 16, "CB_COLOR0_ATTRIB.NUM_FRAGMENTS" },
+        { 0xA200, 0, "DB_DEPTH_CONTROL.STENCIL_ENABLE" }, { 0xA200, 1, "DB_DEPTH_CONTROL.Z_ENABLE" },
+        { 0xA200, 2, "DB_DEPTH_CONTROL.Z_WRITE_ENABLE" }, { 0xA200, 3, "DB_DEPTH_CONTROL.DEPTH_BOUNDS_ENABLE" },
+        { 0xA203, 4, "DB_SHADER_CONTROL.Z_ORDER" }, { 0xA203, 6, "DB_SHADER_CONTROL.KILL_ENABLE" },
+        { 0xA203, 12, "DB_SHADER_CONTROL.DEPTH_BEFORE_SHADER" }, { 0xA203, 8, "DB_SHADER_CONTROL.MASK_EXPORT_ENABLE" },
+        { 0xA2DC, 0, "DB_ALPHA_TO_MASK.ALPHA_TO_MASK_ENABLE" }, { 0xC263, 0, "GE_VRS_RATE" },
+        { 0xA019, 4, "DB_VRS_OVERRIDE_CNTL.VRS_OVERRIDE_RATE_X" }, { 0xA212, 6, "PA_CL_VRS_CNTL.HTILE_RATE_COMBINER_MODE" },
+        { 0xA203, 0, "DB_SHADER_CONTROL.Z_EXPORT_ENABLE" }, { 0xA203, 1, "DB_SHADER_CONTROL.STENCIL_TEST_VAL_EXPORT_ENABLE" },
+        { 0xA203, 2, "DB_SHADER_CONTROL.STENCIL_OP_VAL_EXPORT_ENABLE" }, { 0xA203, 7, "DB_SHADER_CONTROL.COVERAGE_TO_MASK_ENABLE" },
+        { 0xA191, 1, "SPI_PS_INPUT_CNTL_0" }, { 0xA1B8, 0, "SPI_BARYC_CNTL" },
+        { 0xA1C4, 0, "SPI_SHADER_Z_FORMAT" }, { 0xA000, 0, "DB_RENDER_CONTROL" },
+    };
+    for (unsigned i = 0; i < sizeof changes / sizeof *changes; i++) {
+        unsigned reg = changes[i].reg, saved = rl_orbis_pm4_reg(p, reg);
+        rl_orbis_pm4_space space = reg < 0xC000 ? RL_PM4_CONTEXT : RL_PM4_UCONFIG;
+        p->written[space][reg - p->profile->ranges[space].first] = 0;
+        reason = rl_orbis_graphics_select(&program, p, &pair);
+        CHECK(reason && strstr(reason, "unwritten") && strstr(reason, changes[i].field));
+        set(p, reg, saved ^ (1u << changes[i].bit));
+        for (unsigned guard = 0; guard < 2; guard++) {
+            set(p, 0x2C0E, guard);
+            p->error[0] = p->detail[0] = 0;
+            CHECK(!rl_orbis_draw_catalog(&program, p, &packet, &draw));
+            CHECK(strstr(p->error, changes[i].field) && !descriptor_reads);
+        }
+        set(p, reg, saved);
+        CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    }
+    set(p, 0xA200, 2);
+    set(p, 0xA010, 4);
+    reason = rl_orbis_graphics_select(&program, p, &pair);
+    CHECK(reason && strstr(reason, "DB_Z_INFO.NUM_SAMPLES"));
+    set(p, 0xA200, 0);
+    p->error[0] = p->detail[0] = 0;
+    CHECK(!rl_orbis_draw_catalog(&program, p, &packet, &draw));
+    CHECK(strstr(p->error, "indirect descriptor unreadable") && descriptor_reads == 1);
     CHECK(strstr(rl_orbis_quad_stop(false, true, true), "VK_KHR_shader_quad_control"));
     CHECK(strstr(rl_orbis_quad_stop(true, false, true), "VK_KHR_shader_maximal_reconvergence"));
     CHECK(strstr(rl_orbis_quad_stop(true, true, false), "fragment subgroup QUAD"));
