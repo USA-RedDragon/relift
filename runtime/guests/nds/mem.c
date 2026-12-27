@@ -116,7 +116,7 @@ static nds_where decode7(rl_nds *m, uint32_t addr)
         return at(p ? p : &m->wram7[addr & (RL_NDS_WRAM7_SIZE - 1)], false);
     }
     case 0x04:
-        return (nds_where){.kind = addr < 0x04800000u ? NDS_K_IO : NDS_K_NONE};
+        return (nds_where){.kind = addr < 0x04810000u ? NDS_K_IO : NDS_K_NONE};
     case 0x06:
         return vram_at(m, RL_NDS_ARM7, addr);
     case 0x08:

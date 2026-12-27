@@ -613,6 +613,17 @@ typedef struct nds_dsidev {
     nds_aes aes;
 } nds_dsidev;
 
+/** @brief Original DS wireless registers, RAM and emulated RF oscillator. */
+typedef struct nds_wifi {
+    rl_event ev;
+    uint64_t count, compare, last;
+    uint32_t phase;
+    uint16_t ports[0x2F8 / 2], ram[0x2000 / 2], random, tx_slot, tx_addr;
+    uint32_t tx_left;
+    bool tx_failed;
+    uint8_t bb[0x69], cmd_phase;
+} nds_wifi;
+
 /** @brief The machine. */
 struct rl_nds {
     uint8_t main[RL_NDS_DSI_MAIN_SIZE];
@@ -702,6 +713,7 @@ struct rl_nds {
     /** @brief POWCNT2 (ARM7 0x04000304, bits 0 and 1) and WIFIWAITCNT (0x04000206, all 16 bits). */
     uint8_t powcnt2;
     uint16_t wifiwait;
+    nds_wifi wifi;
 
     /** @brief The tick from which main RAM is free, and who booked it last (NDS_RAM_...). */
     uint64_t ram_free;
@@ -899,6 +911,15 @@ static inline uint32_t nds_vram_rd(const rl_nds *m, unsigned view, uint32_t addr
 
 /** @brief Decodes addr for a bus master that has no TCM access (a DMA channel of cpu). */
 nds_where nds_decode_bus(rl_nds *m, unsigned cpu, uint32_t addr, bool write);
+/** @brief Tests the two Wi-Fi bus windows. */
+bool nds_wifi_address(uint32_t addr);
+void nds_wifi_reset(rl_nds *m);
+void nds_wifi_run(rl_nds *m, uint64_t now);
+void nds_wifi_power(rl_nds *m, uint64_t now);
+uint32_t nds_wifi_read(rl_nds *m, uint32_t addr, unsigned size, uint64_t now, bool peek);
+void nds_wifi_write(rl_nds *m, uint32_t addr, unsigned size, uint32_t value, uint64_t now);
+unsigned nds_wifi_wait_ticks(const rl_nds *m, uint32_t addr, unsigned size, bool seq);
+
 /** @brief Rebuilds the GBA slot rows of the cost table from EXMEMCNT. */
 void nds_costs_rebuild(rl_nds *m);
 /** @brief The open bus value of the GBA slot for cpu at addr. */

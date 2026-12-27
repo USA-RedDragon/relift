@@ -272,6 +272,8 @@ static void write32(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t 
 
 uint32_t nds_io_read(rl_nds *m, unsigned cpu, uint32_t addr, unsigned size, uint64_t now)
 {
+    if (nds_wifi_address(addr))
+        return cpu == RL_NDS_ARM7 ? nds_wifi_read(m, addr, size, now, false) : 0;
     uint32_t off = addr - 0x04000000u;
     uint32_t w = read32(m, cpu, off & ~3u, now, false);
     return (w >> (8 * (off & 3))) & nds_mask(size);
@@ -297,6 +299,11 @@ void rl_nds_set_debug_hook(rl_nds *m, rl_nds_debug_fn *fn, void *user)
 
 void nds_io_write(rl_nds *m, unsigned cpu, uint32_t addr, unsigned size, uint32_t value, uint64_t now)
 {
+    if (nds_wifi_address(addr)) {
+        if (cpu == RL_NDS_ARM7)
+            nds_wifi_write(m, addr, size, value, now);
+        return;
+    }
     uint32_t off = addr - 0x04000000u;
     if (off == 0xFFFA10u && size == 4) {
         debug_string(m, cpu, value);
@@ -351,6 +358,8 @@ static uint64_t io_read(rl_device *d, uint64_t addr, uint32_t size, uint64_t now
 static uint64_t io_peek(rl_device *d, uint64_t addr, uint32_t size, uint64_t now)
 {
     rl_nds *m = ((nds_dev *)d->opaque)->m;
+    if (nds_wifi_address((uint32_t)addr))
+        return (addr >> 32) == RL_NDS_ARM7 ? nds_wifi_read(m, (uint32_t)addr, size, now, true) : 0;
     uint32_t off = (uint32_t)addr - 0x04000000u;
     uint32_t w = read32(m, (unsigned)(addr >> 32), off & ~3u, now, true);
     return (w >> (8 * (off & 3))) & nds_mask(size);

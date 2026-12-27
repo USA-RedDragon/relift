@@ -87,6 +87,8 @@ static bool ram_cut(const rl_nds *m, unsigned cpu) { return m->ram_side != cpu; 
 
 unsigned nds_cost(const rl_nds *m, unsigned cpu, unsigned kind, uint32_t addr, unsigned size, bool seq)
 {
+    if (cpu == RL_NDS_ARM7 && (m->powcnt2 & 2) && nds_wifi_address(addr))
+        return nds_wifi_wait_ticks(m, addr, size, seq);
     unsigned r = addr >> 24;
     return m->costs.t[cpu][kind][r > 14 ? 15 : r][size >> 1][seq];
 }
