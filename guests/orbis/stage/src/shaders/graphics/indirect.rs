@@ -82,6 +82,52 @@ fn load(i: &Inst, users: u32, words: u32, op: u32) -> Result<(u32, u32, u32, u32
 }
 
 pub(super) fn resolve(program: &[Inst], users: u32) -> Result<(Record, Vec<Inst>), String> {
+    resolve_inner(program, users, None)
+}
+
+pub(super) fn joined(program: &[Inst], users: u32) -> Result<(Record, Vec<Inst>), String> {
+    let [fallback, cmp, branch, rest @ ..] = program else {
+        return Err("pixel guard prefix".into());
+    };
+    if !matches!(fallback.name(), "V_MOV_B32" | "S_NOP") || branch.name() != "S_CBRANCH_SCC0" {
+        return Err("pixel guard prefix".into());
+    }
+    let span = branch.field("SIMM16").ok_or("pixel join target")? as usize;
+    let mut total = 0;
+    let join = rest
+        .iter()
+        .position(|i| {
+            let at = total;
+            total += i.words();
+            at == span
+        })
+        .ok_or("pixel join target")?;
+    if rest[join..].iter().any(|i| i.name().starts_with("IMAGE_")) {
+        return Err("pixel image access outside guard".into());
+    }
+    if rest[join].name() != "V_CVT_PKRTZ_F16_F32"
+        || rest[join..]
+            .iter()
+            .any(|i| !matches!(i.name(), "V_CVT_PKRTZ_F16_F32" | "EXP" | "S_ENDPGM"))
+    {
+        return Err("pixel join tail".into());
+    }
+    let (record, mut body) = resolve_inner(&program[1..], users, Some(rest.len() - join))?;
+    let mut skip = *branch;
+    let width = body[..body.len() - (rest.len() - join)]
+        .iter()
+        .map(Inst::words)
+        .sum::<usize>();
+    skip.raw[0] = skip.raw[0] & !0xffff | width as u32;
+    body.splice(..0, [*fallback, *cmp, skip]);
+    Ok((record, body))
+}
+
+fn resolve_inner(
+    program: &[Inst],
+    users: u32,
+    tail: Option<usize>,
+) -> Result<(Record, Vec<Inst>), String> {
     let [cmp, branch, table, wait, rest @ ..] = program else {
         return Err("indirect guard prefix".into());
     };
@@ -93,7 +139,7 @@ pub(super) fn resolve(program: &[Inst], users: u32) -> Result<(Record, Vec<Inst>
     let span = program[2..].iter().map(Inst::words).sum::<usize>() - 1;
     if branch.name() != "S_CBRANCH_SCC0"
         || span > 32767
-        || branch.field("SIMM16") != Some(span as u32)
+        || (tail.is_none() && branch.field("SIMM16") != Some(span as u32))
         || program.last().is_none_or(|i| i.name() != "S_ENDPGM")
     {
         return Err("indirect guard bypass target".into());
@@ -173,7 +219,7 @@ pub(super) fn resolve(program: &[Inst], users: u32) -> Result<(Record, Vec<Inst>
                 wait_ready = false;
             }
             "S_WAITCNT" if w == 0xbf8cc07f => wait_ready = true,
-            "S_MOV_B64" => {
+            "S_MOV_B64" | "S_MOV_B32" if (i.name() == "S_MOV_B32") == tail.is_some() => {
                 let (tex, image) = image.ok_or("indirect image missing")?;
                 let (samp, sampler) = sampler.ok_or("indirect sampler missing")?;
                 if !wait_ready || (tex < samp + 4 && samp < tex + 8) {
@@ -181,7 +227,35 @@ pub(super) fn resolve(program: &[Inst], users: u32) -> Result<(Record, Vec<Inst>
                 }
                 let mut body = rest[k..].to_vec();
                 let saved = body[0].raw[0] >> 16 & 127;
-                if (saved < tex + 8 && tex < saved + 2) || (saved < samp + 4 && samp < saved + 2) {
+                if let Some(tail) = tail {
+                    if base <= users || tex <= users || samp <= users || body.len() <= tail {
+                        return Err("pixel primitive mask overwritten".into());
+                    }
+                    let guarded = &body[..body.len() - tail];
+                    if !guarded.iter().all(|i| {
+                        matches!(
+                            i.name(),
+                            "S_MOV_B32"
+                                | "V_INTERP_P1_F32"
+                                | "V_INTERP_P2_F32"
+                                | "S_NOP"
+                                | "IMAGE_SAMPLE"
+                                | "S_WAITCNT"
+                        )
+                    }) {
+                        return Err("pixel guard region".into());
+                    }
+                    if guarded
+                        .iter()
+                        .filter(|i| i.name() == "IMAGE_SAMPLE")
+                        .count()
+                        != 1
+                    {
+                        return Err("pixel guarded sample count".into());
+                    }
+                } else if (saved < tex + 8 && tex < saved + 2)
+                    || (saved < samp + 4 && samp < saved + 2)
+                {
                     return Err("indirect EXEC alias".into());
                 }
                 let sample = body

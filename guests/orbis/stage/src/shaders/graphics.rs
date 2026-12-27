@@ -374,7 +374,21 @@ impl Catalog {
             return Err("PS requires one center parameter".into());
         }
         let sample = program.iter().find(|i| i.name() == "IMAGE_SAMPLE");
-        let requirements = if persp {
+        let joined =
+            if persp && sample.is_some() && program.iter().any(|i| i.name() == "S_LOAD_DWORDX8") {
+                if users != 6 || colour != 4 || mode != 0xc0000 || ctx[&0x1b6] != 1 || flat {
+                    return Err("pixel guarded center launch".into());
+                }
+                Some(indirect::joined(&program, users)?)
+            } else {
+                None
+            };
+        let requirements = if let Some((_, body)) = &joined {
+            if pixel::prove(body, users, colour, true)? != 256 {
+                return Err("pixel guarded center parameter".into());
+            }
+            256 | 2 | 16 | 4096
+        } else if persp {
             perspective(&program, users, colour, mode).or_else(|reason| {
                 if ctx[&0x1b6] & !0x8000 != 1 {
                     return Err(reason);
@@ -397,7 +411,7 @@ impl Catalog {
         {
             Some(indirect::resolve(&program, users)?)
         } else {
-            None
+            joined
         };
         let key = Variant {
             stage: 1,
@@ -422,7 +436,11 @@ impl Catalog {
             options.color_format = colour;
             options.combined_sampler = sample.is_some();
             options.flat_param0 = flat;
-            let spv = if let Some((_, body)) = resolved {
+            let spv = if let Some((_, body)) = &resolved
+                && persp
+            {
+                Isa::Ps5.lower(body, &options)
+            } else if let Some((_, body)) = resolved {
                 relift_gpu_amdgpu::lower::lower_guarded_point(
                     &body,
                     &options,

@@ -1520,13 +1520,19 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
                     | "S_CMP_LG_U32"
                     | "S_CMP_EQ_U32"
                     | "V_CVT_PKRTZ_F16_F32"
-            )
+            ) || o.combined_sampler
+                && (i.name() == "S_WAITCNT"
+                    || (i.name() == "IMAGE_SAMPLE"
+                        && i.words() == 2
+                        && i.raw[0] & !1 == 0xf0800108
+                        && i.raw[1] >> 16 == 0x40
+                        && i.raw[1] & 255 != 255))
         });
     t.flush = o.float_mode == 0xc0
         && (center || (o.stage == Stage::Compute && (o.workgroup.is_some() || o.known_answer)))
         && p.first().is_some_and(|i| i.isa == crate::Isa::Ps5);
     t.native_flush = t.flush && o.native_f32_flush;
-    t.combined_sampler = point && o.combined_sampler;
+    t.combined_sampler = (point || center) && o.combined_sampler;
     let void = t.m.t_void();
     let fnt = t.m.t_fn(void);
     let main = t.m.id();

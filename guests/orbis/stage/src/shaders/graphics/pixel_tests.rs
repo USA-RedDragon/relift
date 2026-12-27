@@ -172,6 +172,85 @@ const GUARDED: [u32; 27] = [
     0xf8001c0f, 0xffff0100, 0xbf810000,
 ];
 
+#[test]
+fn pixel_scalar_overwrites_stop_before_entry_reads() {
+    for (word, stop) in [
+        (0xbe840380, "pixel primitive mask overwritten"),
+        (0xbe800380, "pixel user SGPR overwritten"),
+    ] {
+        let mut bad = SCHEDULED;
+        bad[0] = word;
+        assert_eq!(refusal(&bad, 4), stop);
+    }
+}
+
+const CENTER_SAMPLE: [u32; 27] = [
+    0x7e100203, 0xbf070280, 0xbf840014, 0xf40c0400, 0xfa000020, 0xbf8cc07f, 0x876a8f02, 0x8f6a846a,
+    0xf428080a, 0xd4000010, 0x906b8402, 0x8f6a856b, 0xf42c0608, 0xd4000010, 0xbf8cc07f, 0xbefc0306,
+    0xc8080000, 0xc80c0100, 0xc8090001, 0xc80d0101, 0xf0800109, 0x01060802, 0xbf8c3f70, 0x5e081108,
+    0xf8001c0f, 0xffff0404, 0xbf810000,
+];
+
+#[test]
+fn pixel_guarded_center_texture() {
+    let c = catalog(&CENTER_SAMPLE, 4, 2, 2, 6).unwrap();
+    let row = c.entries.keys().next().unwrap();
+    assert_eq!(row.requirements, 5394);
+    assert!(row.indirect.is_some());
+    let mut changed = CENTER_SAMPLE;
+    changed[1] = 0xbf070491;
+    let other = catalog(&changed, 4, 2, 2, 6).unwrap();
+    let mut paths = String::new();
+    other.emit_indirect(&mut paths).unwrap();
+    assert!(paths.contains(".guard = 5, .guard_value = 17"));
+    assert_ne!(
+        other.entries.values().next().unwrap().1,
+        c.entries.values().next().unwrap().1
+    );
+    for (k, w) in [
+        (15, 0xbefc0305),
+        (16, 0xc8080200),
+        (17, 0xc80c0000),
+        (20, 0xf0800309),
+        (21, 0x01060803),
+        (23, 0x5e081308),
+        (2, 0xbf840013),
+    ] {
+        let mut bad = CENTER_SAMPLE;
+        bad[k] = w;
+        assert!(catalog(&bad, 4, 2, 2, 6).is_err(), "{k}");
+    }
+    assert!(catalog(&CENTER_SAMPLE, 4, 2, 2, 7).is_err());
+}
+
+#[test]
+fn pixel_guarded_center_rejects_observable_dummy() {
+    for (k, w, why) in [
+        (0, 0xbf800000, "pixel undefined VGPR on incoming edge"),
+        (19, 0xbf800000, "pixel incomplete interpolation"),
+        (22, 0xbf800000, "pixel sample not ready at join"),
+    ] {
+        let mut bad = CENTER_SAMPLE;
+        bad[k] = w;
+        assert_eq!(catalog(&bad, 4, 2, 2, 6).err().unwrap(), why);
+    }
+    let mut race = CENTER_SAMPLE.to_vec();
+    race[2] += 2;
+    race.splice(22..22, [0xc8200000, 0xc8210001]);
+    assert_eq!(
+        catalog(&race, 4, 2, 2, 6).err().as_deref(),
+        Some("pixel interpolation overwrites pending sample")
+    );
+    for op in [[0xf0380308, 0x00060602], [0xf0800109, 0x01060802]] {
+        let mut bad = CENTER_SAMPLE.to_vec();
+        bad.splice(23..23, op);
+        assert_eq!(
+            catalog(&bad, 4, 2, 2, 6).err().unwrap(),
+            "pixel image access outside guard"
+        );
+    }
+}
+
 fn guarded(words: &[u32]) -> Result<String, String> {
     let graphics = catalog(words, 4, 0x302, 0x302, 15)?;
     let mut code = String::new();

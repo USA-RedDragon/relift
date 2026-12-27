@@ -6,6 +6,8 @@ use super::Inst;
 enum Value {
     Undefined,
     First(u8),
+    Center(u8),
+    Pending,
     Ready,
     Packed,
 }
@@ -22,6 +24,7 @@ impl State {
     fn require(&self, reg: u32) -> Result<Value, String> {
         match self.values[reg as usize] {
             Value::Undefined => Err("pixel undefined VGPR on incoming edge".into()),
+            Value::Pending => Err("pixel sample not ready".into()),
             Value::First(_) => Err("pixel incomplete interpolation".into()),
             value => Ok(value),
         }
@@ -33,6 +36,9 @@ impl State {
         }
         let first = i.name() == "V_INTERP_P1_F32";
         let dst = (i.raw[0] >> 18 & 255) as usize;
+        if self.values[dst] == Value::Pending {
+            return Err("pixel interpolation overwrites pending sample".into());
+        }
         if dst < 2 {
             return Err("pixel interpolation overwrites center I/J".into());
         }
@@ -47,7 +53,7 @@ impl State {
             self.values[dst] = Value::First(attr);
         } else {
             match self.values[dst] {
-                Value::First(a) if a == attr => self.values[dst] = Value::Ready,
+                Value::First(a) if a == attr => self.values[dst] = Value::Center(a),
                 Value::First(_) => return Err("pixel P2 attribute mismatch".into()),
                 _ => return Err("pixel P2 without matching P1".into()),
             }
@@ -62,9 +68,15 @@ impl State {
         self.uniform_scc &= other.uniform_scc;
         self.primitive &= other.primitive;
         for (live, incoming) in self.values.iter_mut().zip(other.values) {
+            if matches!(incoming, Value::Pending) || *live == Value::Pending {
+                return Err("pixel sample not ready at join".into());
+            }
             if *live != incoming {
                 *live = match (*live, incoming) {
-                    (Value::Ready, Value::Packed) | (Value::Packed, Value::Ready) => Value::Ready,
+                    (
+                        Value::Ready | Value::Center(_) | Value::Packed,
+                        Value::Ready | Value::Center(_) | Value::Packed,
+                    ) => Value::Ready,
                     _ => Value::Undefined,
                 };
             }
@@ -87,6 +99,15 @@ pub(super) fn fallback(
     if users > 32 || inputs != 2 || !matches!(colour, 4 | 9) || mode != 0xc0000 {
         return Err("pixel branch requires center inputs, MRT0 ABGR32 or FP16 and mode c0".into());
     }
+    prove(program, users, colour, false)
+}
+
+pub(super) fn prove(
+    program: &[Inst],
+    users: u32,
+    colour: u32,
+    guarded: bool,
+) -> Result<u32, String> {
     let mut offset = 0;
     let starts: Vec<_> = program
         .iter()
@@ -157,6 +178,12 @@ pub(super) fn fallback(
                 }
                 state.primitive = true;
             }
+            "S_MOV_B32" | "S_MOV_B64" if (i.raw[0] >> 16 & 127) < users => {
+                return Err("pixel user SGPR overwritten".into());
+            }
+            "S_MOV_B32" | "S_MOV_B64" if (i.raw[0] >> 16 & 127) == users => {
+                return Err("pixel primitive mask overwritten".into());
+            }
             "V_INTERP_P1_F32" | "V_INTERP_P2_F32" => flags |= state.interpolate(i)?,
             "V_CVT_PKRTZ_F16_F32" if i.encoding().name == "ENC_VOP2" && i.raw[0] & 256 != 0 => {
                 state.require(i.raw[0] & 255)?;
@@ -166,6 +193,28 @@ pub(super) fn fallback(
                     return Err("pixel pack overwrites center I/J".into());
                 }
                 state.values[dst] = Value::Packed;
+            }
+            "IMAGE_SAMPLE" if guarded => {
+                if i.words() != 2 || i.raw[0] & !1 != 0xf0800108 || i.raw[1] >> 16 != 0x40 {
+                    return Err("pixel guarded sample modifiers".into());
+                }
+                let a = i.raw[1] & 255;
+                let d = (i.raw[1] >> 8 & 255) as usize;
+                if a == 255
+                    || d < 2
+                    || state.require(a)? != Value::Center(0)
+                    || state.require(a + 1)? != Value::Center(1)
+                {
+                    return Err("pixel guarded center coordinates".into());
+                }
+                state.values[d] = Value::Pending;
+            }
+            "S_WAITCNT" if guarded && i.raw[0] == 0xbf8c3f70 => {
+                for v in &mut state.values {
+                    if *v == Value::Pending {
+                        *v = Value::Ready;
+                    }
+                }
             }
             "EXP" if colour == 4 && i.raw[0] == 0xf8001c0f => {
                 for reg in &i.raw[1].to_le_bytes()[..2] {
