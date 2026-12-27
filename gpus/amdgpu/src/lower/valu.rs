@@ -575,7 +575,8 @@ impl Tx {
                     && ((i.encoding().name == "ENC_VOP1"
                         && matches!(i.field("SRC0"), Some(256..=511)))
                         || (i.encoding().name == "VOP1_VOP_SDWA"
-                            && i.raw[1] & 0xffffff00 == 0x00060600)) =>
+                            && (i.raw[1] & 0xffffff00 == 0x00060600
+                                || self.wave64 && i.raw[1] & 0xffffff00 == 0x00260600))) =>
             {
                 self.ps5_log(a)
             }

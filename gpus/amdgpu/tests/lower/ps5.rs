@@ -693,6 +693,58 @@ fn check_double(opcode: u32, src: u32, acc: usize, name: &str) {
 }
 
 #[test]
+fn ps5_wave64_log_sdwa_abs_clears_only_sign() {
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options};
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.wave64 = true;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let mut inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![0; 128],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    let pairs = [
+        (0xc0000000, 0x3f800000),
+        (0x80000000, 0xff800000),
+        (0x807fffff, 0xff800000),
+        (0xff800000, 0x7f800000),
+        (0xff800001, 0x7f800001),
+        (0xffc01234, 0x7fc01234),
+        (0xbf800040, 0x3738aa0d),
+        (0x3f7fffff, 0xb3b8aa3c),
+    ];
+    for l in 0..64 {
+        inv.mem[l] = pairs[l % 8].0;
+    }
+    let lower = |bits, o: &Options| {
+        let code = prog(&[
+            vop2(26, 3, int(2), 0),
+            global(12, 2, 3, 0, 0, 0),
+            sopp(12, 0),
+            vec![0x7e024ef9, bits],
+            global(28, 0, 3, 1, 0, 256),
+            sopp(12, 0),
+        ]);
+        Isa::Ps5.lower(&Isa::Ps5.decode_all(&code).unwrap(), o)
+    };
+    let bits = 0x00260602;
+    let spv = lower(bits, &o).unwrap();
+    spirv_val(&spv);
+    let out = execute_module(&spv, &o, &inv, [0; 3], 0);
+    assert_eq!(out.abi[ABI_FAULT as usize], 0);
+    for l in 0..64 {
+        assert_eq!(out.mem[64 + l], pairs[l % 8].1);
+    }
+    for bit in [8, 11, 13, 14, 16, 19, 20, 23, 24] {
+        assert!(lower(bits ^ (1 << bit), &o).is_err_and(|e| e.to_string().contains("V_LOG_F32")));
+    }
+    o.wave64 = false;
+    assert!(lower(bits, &o).is_err());
+}
+
+#[test]
 fn ps5_log_matches_native_dword_forms_only() {
     let mut w = Wave::new();
     let pairs = [
