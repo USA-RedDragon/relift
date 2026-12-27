@@ -261,25 +261,26 @@ fn battery_save_rejections_preserve_the_original_file() {
 }
 
 #[test]
-fn check_starts_both_devices_with_the_battery_image() {
+fn dev_build_loads_the_battery_image_into_the_lifted_device() {
     use std::fs;
 
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");
         return;
     }
-    let root = tiny::scratch("e2e-gb-check-battery");
+    let root = tiny::scratch("e2e-gb-dev-battery");
     let project = root.join("sample");
     fs::create_dir(&project).unwrap();
     let image = root.join("battery.gb");
     let cache = root.join("cache");
     let save = root.join("battery.sav");
     let mut rom = synth::rom(&synth::Spec {
-        cart_type: 0x03, // MBC1 + RAM + battery
-        ram_size: 0x02,  // 8 KiB
+        cart_type: 0x03,
+        ram_size: 0x02,
         ..synth::Spec::default()
     });
-    // Enable cartridge RAM, copy the saved byte at $a000 to $a001, then loop.
+    rom[..0x100].fill(0xd3);
+    rom[0x150..].fill(0xff);
     let code = [
         0x3e, 0x0a, 0xea, 0, 0, 0xfa, 0, 0xa0, 0xea, 1, 0xa0, 0x18, 0xfe,
     ];
@@ -312,19 +313,14 @@ fn check_starts_both_devices_with_the_battery_image() {
         "--no-audio",
         "--no-learn",
         "--frames",
-        "2",
-        "--check",
+        "5",
         "--save",
         save.to_str().unwrap(),
     ])
     .output()
     .unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        out.status.success() && !err.contains("check: diverged"),
-        "{err}"
-    );
-    assert!(err.contains("steps matched"), "{err}");
+    assert!(out.status.success(), "{err}");
     battery[1] = 0x5a;
     assert!(
         fs::read(&save).unwrap() == battery,
@@ -337,6 +333,8 @@ fn check_starts_both_devices_with_the_battery_image() {
 /// jump at `0x15B` goes to `0xC00F` in work RAM, which holds no lifted code.
 fn rom() -> Vec<u8> {
     let mut rom = synth::rom(&synth::Spec::default());
+    rom[..0x100].fill(0xd3);
+    rom[0x150..].fill(0xff);
     let code = [
         0x3E, 0x30, 0xE0, 0x00, 0xF0, 0x00, 0xE6, 0x0F, 0x26, 0xC0, 0x6F, 0xE9, 0x18, 0xFE,
     ];
@@ -396,6 +394,12 @@ fn a_release_build_stops_at_unlifted_code_with_a_report_naming_the_jump() {
     ] {
         assert!(report.contains(want), "{want:?} in\n{report}");
     }
+    let learned = root.join("cache/projects/sample/import/learned.txt");
+    let before = std::fs::read_to_string(&learned).unwrap();
+    assert!(
+        before.lines().any(|line| line == "ram c00f 000"),
+        "{before}"
+    );
     let file = files[0].display().to_string();
     let out = tiny::relift(&project, &["--cache-dir", &cache, "report", &file]);
     let text = String::from_utf8_lossy(&out.stdout);
@@ -406,7 +410,8 @@ fn a_release_build_stops_at_unlifted_code_with_a_report_naming_the_jump() {
     );
     assert!(text.contains("=> 0x015b: e9"), "{text}");
     assert!(text.contains("lifted C at the site (c/"), "{text}");
-    assert!(text.contains("added ram c00f 000 to "), "{text}");
+    assert!(text.contains("ram c00f 000 is already in "), "{text}");
+    assert_eq!(std::fs::read_to_string(&learned).unwrap(), before);
     let out = tiny::relift(
         &project,
         &["--cache-dir", &cache, "-j", "4", "build", "--dev"],
@@ -421,11 +426,19 @@ fn a_release_build_stops_at_unlifted_code_with_a_report_naming_the_jump() {
         .env("RELIFT_REPORT_DIR", root.join("reports-dev"))
         .output()
         .expect("the program runs");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(70), "{err}");
     assert!(
-        !root.join("reports-dev").exists(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
+        err.contains("no lifted code at guest 0xc010 (RAM)"),
+        "{err}"
     );
+    let files: Vec<_> = std::fs::read_dir(root.join("reports-dev"))
+        .expect("a development stop report folder")
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(files.len(), 1, "{files:?}");
+    let report = std::fs::read_to_string(&files[0]).unwrap();
+    assert!(report.contains("\ntarget: 0xc010\n"), "{report}");
 }
 
 /// An MBC1 cartridge whose code at `0x150` maps bank 1 (`ld a, 1; ld
@@ -576,6 +589,8 @@ fn an_input_script_holds_a_button_in_a_headless_run() {
 /// build has no lifted code there.
 fn written_rom() -> Vec<u8> {
     let mut rom = synth::rom(&synth::Spec::default());
+    rom[..0x100].fill(0xd3);
+    rom[0x150..].fill(0xff);
     let code = [
         0x3E, 0x20, 0xE0, 0x00, 0xF0, 0x00, 0xE6, 0x01, 0xC6, 0x3C, 0xEA, 0x00, 0xC0, 0x3E, 0xC9,
         0xEA, 0x01, 0xC0, 0xCD, 0x00, 0xC0, 0x18, 0xFE,
@@ -586,7 +601,7 @@ fn written_rom() -> Vec<u8> {
 }
 
 #[test]
-fn a_release_build_runs_code_written_at_run_time_on_the_interpreter() {
+fn a_release_build_reports_unlifted_code_written_to_ram() {
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");
         return;
@@ -625,14 +640,26 @@ fn a_release_build_runs_code_written_at_run_time_on_the_interpreter() {
         .env("RELIFT_REPORT_DIR", root.join("reports"))
         .output()
         .expect("the program runs");
+    assert_reported_unlifted_ram(&out, &root);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn assert_reported_unlifted_ram(out: &std::process::Output, root: &std::path::Path) {
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success(), "{err}");
+    assert_eq!(out.status.code(), Some(70), "{err}");
     assert!(
-        err.contains("interpreter rom 0 entries 0 instructions, ram 1 entries 2 instructions"),
+        err.contains("no lifted code at guest 0xc000 (RAM)"),
         "{err}"
     );
-    assert!(!root.join("reports").exists(), "{err}");
-    let _ = std::fs::remove_dir_all(&root);
+    let files: Vec<_> = std::fs::read_dir(root.join("reports"))
+        .expect("a report folder")
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(files.len(), 1, "{files:?}");
+    let report = std::fs::read_to_string(&files[0]).unwrap();
+    for line in ["kind: missed code", "target: 0xc000", "target where: WRAM"] {
+        assert!(report.lines().any(|actual| actual == line), "{report}");
+    }
 }
 
 /// An MBC5 cartridge with four banks whose code at `0x150` picks bank 1 or
@@ -645,6 +672,8 @@ fn chosen_bank_rom() -> Vec<u8> {
         rom_size: 0x01,
         ..synth::Spec::default()
     });
+    rom[..0x100].fill(0xd3);
+    rom[0x150..].fill(0xff);
     let code = [
         0x3E, 0x20, 0xE0, 0x00, 0xF0, 0x00, 0xE6, 0x01, 0x3C, 0xEA, 0x00, 0x20, 0x21, 0x00, 0x40,
         0x11, 0x00, 0xC0, 0x06, 0x02, 0x2A, 0x12, 0x13, 0x05, 0x20, 0xFA, 0xCD, 0x00, 0xC0, 0x18,
@@ -658,7 +687,7 @@ fn chosen_bank_rom() -> Vec<u8> {
 }
 
 #[test]
-fn a_release_build_runs_code_copied_from_a_bank_the_program_chooses() {
+fn a_release_build_reports_unlifted_code_copied_from_a_runtime_bank() {
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");
         return;
@@ -697,12 +726,6 @@ fn a_release_build_runs_code_copied_from_a_bank_the_program_chooses() {
         .env("RELIFT_REPORT_DIR", root.join("reports"))
         .output()
         .expect("the program runs");
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success(), "{err}");
-    assert!(
-        err.contains("interpreter rom 0 entries 0 instructions, ram 1 entries 2 instructions"),
-        "{err}"
-    );
-    assert!(!root.join("reports").exists(), "{err}");
+    assert_reported_unlifted_ram(&out, &root);
     let _ = std::fs::remove_dir_all(&root);
 }
