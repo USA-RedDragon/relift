@@ -1109,7 +1109,9 @@ impl Gpu {
         };
         let fstate = self.regs.frag();
         let mut cfg = frag::Config::of(&fstate);
-        let vk = match merger::vulkan(&Merger::of(&self.regs), false) {
+        let merger = Merger::of(&self.regs);
+        let needs_logic_op = !merger.blend && !matches!(merger.logic_op, 0 | 3 | 6);
+        let vk = match merger::vulkan(&merger, needs_logic_op) {
             Ok(v) => v,
             Err(e) => {
                 sink(Event::Stop(format!("output merger: {}", e.0)));

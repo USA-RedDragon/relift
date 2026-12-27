@@ -84,6 +84,8 @@ const CUBE_W: [f32; 2] = [0.5, -0.4];
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Plain,
+    /// Inverted copy of red, then XOR with red, yielding white.
+    Logic,
     Procedural,
     Cube,
     /// Two additive draws of [`Kind::src`] into a colour target of the
@@ -129,7 +131,7 @@ impl Kind {
 
     fn draws(self) -> usize {
         match self {
-            Kind::Blend(_) | Kind::FlushBlend | Kind::Depth16 => 2,
+            Kind::Blend(_) | Kind::FlushBlend | Kind::Depth16 | Kind::Logic => 2,
             _ => 1,
         }
     }
@@ -337,13 +339,21 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
     l.one(0x065, 0);
     l.put(0x0C0, &[0, 0, 0, 0, 0], true);
     match kind {
-        Kind::Plain | Kind::Blend(_) | Kind::FlushBlend | Kind::Narrow(_) | Kind::Depth16 => {}
+        Kind::Plain
+        | Kind::Logic
+        | Kind::Blend(_)
+        | Kind::FlushBlend
+        | Kind::Narrow(_)
+        | Kind::Depth16 => {}
         Kind::Procedural => proctex(&mut l),
         Kind::Cube => cube(&mut l),
     }
     l.one(0x25E, 0);
     let per_draw = vertices(kind).len() as u32 / 8 / if kind == Kind::Depth16 { 2 } else { 1 };
     for n in 0..kind.draws() as u32 {
+        if kind == Kind::Logic {
+            l.one(0x102, if n == 0 { 5 } else { 11 });
+        }
         if kind == Kind::FlushBlend && n == 1 {
             l.one(0x110, 1);
             l.one(0x11C, phys(DEPTH + 0x10_0000) >> 3);
@@ -584,6 +594,13 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
         return None;
     }
     assert_eq!(out.status.code(), Some(0), "{err}");
+    if kind == Kind::Logic && err.contains("requires logicOp") {
+        assert!(err.contains("Vulkan logic op 12 requires logicOp"), "{err}");
+        assert!(err.contains("Vulkan logic op 6 requires logicOp"), "{err}");
+        assert!(err.contains("0 draws, 0 triangles, 2 not drawn"), "{err}");
+        eprintln!("{err}");
+        return None;
+    }
     let tris = vertices(kind).len() / 24
         * if kind == Kind::Depth16 {
             1
@@ -781,6 +798,21 @@ fn check_target(kind: Kind, top: &[u8]) {
         bad.len(),
         &bad[..bad.len().min(8)]
     );
+}
+
+#[test]
+fn logic_ops_invert_and_xor_the_same_triangle() {
+    let Some(top) = draw("logic", SHADER, Kind::Logic) else {
+        return;
+    };
+    for y in 0..H {
+        for x in 0..W {
+            if edge(x, y).abs() >= 2.0 {
+                let want = if covered(x, y) { [255; 3] } else { [0; 3] };
+                assert_eq!(screen_rgb(&top, x, y), want, "pixel ({x}, {y})");
+            }
+        }
+    }
 }
 
 #[test]

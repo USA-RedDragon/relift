@@ -653,6 +653,8 @@ static rlvk_handle pipe_get(const rlpc_draw *dr, const target *t)
                                     .alphaBlendOp = (int32_t)v->alpha_op,
                                     .colorWriteMask = v->write_mask };
         gxv_color_blend_state cb = { .sType = GXV_ST_PIPELINE_COLOR_BLEND_STATE,
+                                     .logicOpEnable = v->logic_op_enable,
+                                     .logicOp = (int32_t)v->logic_op,
                                      .attachmentCount = 1,
                                      .pAttachments = &ba };
         memcpy(cb.blendConstants, v->blend_constants, sizeof cb.blendConstants);
@@ -1085,6 +1087,11 @@ static void on_draw(void *user, const rlpc_draw *dr)
     (void)user;
     if (!dr->vertex_count || !begin())
         return;
+    if (dr->vk.logic_op_enable && !g->d->has_logic_op) {
+        rl_log(RL_LOG_WARN, "3ds-gpu", "draw not made: Vulkan logic op %u requires logicOp", dr->vk.logic_op);
+        g->stats.stops++;
+        return;
+    }
     const rlpc_target *k = &dr->target;
     if (!k->width || !k->height || k->width % 8u || k->height % 8u || !g_api->format_bytes(k->color_format, 0)) {
         rl_log(RL_LOG_WARN, "3ds-gpu", "draw skipped: render target %ux%u format %u", k->width, k->height,
