@@ -59,6 +59,7 @@ static struct {
     uint32_t gx[CTR_GX_REGS_SIZE / 4u];
     uint32_t colour[2][256];
     uint8_t index[2];
+    uint64_t remaining[2];
     ctr_memblock *shm;
     gsp_queue q[QUEUES];
     bool registered_once;
@@ -92,6 +93,8 @@ int ctr_gsp_init(void)
     if (G.shm)
         ctr_obj_unref(&G.shm->o);
     memset(&G, 0, sizeof G);
+    G.gx[0x400u / 4u] = G.gx[0x500u / 4u] = 450;
+    G.gx[0x424u / 4u] = G.gx[0x524u / 4u] = 413;
     G.gx[0x474u / 4u] = G.gx[0x574u / 4u] = 0x10501u;
     for (uint32_t i = 0; i < 256; i++)
         G.colour[0][i] = G.colour[1][i] = i * 0x010101u;
@@ -330,6 +333,27 @@ void ctr_gsp_screen_get(uint32_t screen, ctr_gsp_screen *out)
  * Both start with libctru gspHardwareInit's control word so a client using only SetBufferSwap gets refresh events. */
 static bool pdc_vblank_enabled(uint32_t base) { return (*reg(base + 0x74u) & 0x201u) == 1u; }
 
+/// coverage: 3ds/gpu gpuext:0x10400400 gpuext:0x10400424 gpuext:0x10400500 gpuext:0x10400524
+/** @brief 3dbrew GPU/External Registers: VClock = (ARM11 / 24) / (HTotal + 1) / (VTotal + 1).
+ * Sample each divider at the beginning of its own frame. The initial totals match libctru gspHardwareInit. */
+uint64_t ctr_gsp_next_vblank(bool *top)
+{
+    for (uint32_t s = 0; s < 2; s++) {
+        if (G.remaining[s])
+            continue;
+        uint32_t base = s ? 0x500u : 0x400u;
+        uint64_t h = *reg(base) + 1ull, v = *reg(base + 0x24u) + 1ull;
+        if (h > UINT64_MAX / 1000000000ull / 24u / v)
+            return 0;
+        G.remaining[s] = h * v * 24u;
+    }
+    *top = G.remaining[0] <= G.remaining[1];
+    uint64_t ticks = G.remaining[*top ? 0 : 1];
+    G.remaining[0] -= ticks;
+    G.remaining[1] -= ticks;
+    return ticks;
+}
+
 void ctr_gsp_vblank(void)
 {
     uint8_t *m = shm();
@@ -338,6 +362,8 @@ void ctr_gsp_vblank(void)
             if (!G.q[i].used)
                 continue;
             for (uint32_t s = 0; s < 2; s++) {
+                if (G.remaining[s])
+                    continue;
                 uint8_t *h = m + 0x200u + 0x80u * i + 0x40u * s;
                 uint32_t old = load32(h);
                 if (!(old >> 8 & 0xFFu))
@@ -350,11 +376,11 @@ void ctr_gsp_vblank(void)
                     old = load32(h);
             }
         }
-    if (pdc_vblank_enabled(0x400u)) {
+    if (!G.remaining[0] && pdc_vblank_enabled(0x400u)) {
         *reg(0x478u) |= 1u << 17;
         ctr_gsp_irq(CTR_IRQ_VBLANK0);
     }
-    if (pdc_vblank_enabled(0x500u)) {
+    if (!G.remaining[1] && pdc_vblank_enabled(0x500u)) {
         *reg(0x578u) |= 1u << 17;
         ctr_gsp_irq(CTR_IRQ_VBLANK1);
     }

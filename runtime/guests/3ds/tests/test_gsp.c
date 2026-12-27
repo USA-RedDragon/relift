@@ -194,6 +194,41 @@ TEST(a_full_relay_queue_sets_its_error_flag)
     CHECK_EQ(shm8(2), 1);
 }
 
+TEST(pdc_total_registers_start_at_the_libctru_display_cadence)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    for (uint32_t base = 0x400u; base <= 0x500u; base += 0x100u) {
+        CHECK_EQ(ctr_gsp_reg_read(CTR_GX_REGS + base), 450);
+        CHECK_EQ(ctr_gsp_reg_read(CTR_GX_REGS + base + 0x24u), 413);
+    }
+}
+
+TEST(pdc_vertical_totals_schedule_each_interrupt_at_its_own_deadline)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t ev, code;
+    CHECK(registered(caller(), &ev, &code) != 0);
+    bool top[3];
+    uint64_t ticks[3];
+    ctr_lock();
+    ctr_gsp_reg_write(CTR_GX_REGS + 0x424u, 494);
+    for (uint32_t i = 0; i < 3; i++) {
+        ticks[i] = ctr_gsp_next_vblank(&top[i]);
+        ctr_gsp_vblank();
+    }
+    ctr_unlock();
+    CHECK_EQ(ticks[0], 4481136);
+    CHECK_EQ(ticks[1], 876744);
+    CHECK_EQ(ticks[2], 3604392);
+    CHECK(!top[0] && top[1] && !top[2]);
+    CHECK_EQ(shm8(1), 3);
+    CHECK_EQ(shm8(0xC), CTR_IRQ_VBLANK1);
+    CHECK_EQ(shm8(0xD), CTR_IRQ_VBLANK0);
+    CHECK_EQ(shm8(0xE), CTR_IRQ_VBLANK1);
+}
+
 TEST(pdc_vblank_status_is_write_one_to_clear_per_screen)
 {
     if (!T_FIXTURE(boot()))

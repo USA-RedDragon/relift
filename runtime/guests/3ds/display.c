@@ -1,10 +1,10 @@
 /**
  * @file display.c
  * @brief The run with its screens: the main thread starts, and the run's
- * own thread keeps the LCDs' refresh at the console's rate (one frame is
- * 4481136 ARM11 ticks, 59.83 Hz) on relift's frame pacing. At each vertical
- * blank the GSP takes the framebuffers the program asked for and queues
- * VBlank0 and VBlank1, then both screens go to the window through the
+ * own thread paces each LCD at its programmed rate (initially 4481136
+ * ARM11 ticks, 59.83 Hz). Each vertical blank takes pending framebuffers
+ * and raises that display's interrupt. At the top display's cadence
+ * both screens go to the window through the
  * two-screen layout the DS guest uses (the top one above the bottom one by
  * default, a second display when there is one), or headless to PNG dumps
  * of the stacked screens (400 x 480, the bottom one centred). The top
@@ -31,9 +31,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-
-/** @brief ARM11 ticks per LCD frame. */
-#define FRAME_TICKS 4481136ull
 
 static const uint32_t g_sizes[RL_SCREENS][2] = { { CTR_TOP_W, CTR_SCREEN_H }, { CTR_BOTTOM_W, CTR_SCREEN_H } };
 
@@ -153,9 +150,27 @@ static int body(void *arg)
     rl_pacing_frame_clock clock = { 0 };
     uint64_t n = 0;
     for (;;) {
-        uint64_t wait = rl_pacing_frame_wait_ratio_ns(&clock, rl_clock_ns(), FRAME_TICKS * 1000000000ull, (uint32_t)CTR_TICK_HZ);
+        bool top;
+        ctr_lock();
+        uint64_t ticks = ctr_gsp_next_vblank(&top);
+        if (!ticks) {
+            fprintf(stderr, "relift-3ds: unsupported PDC HTotal/VTotal exceeds the pacing clock range\n");
+            r->status = -1;
+            if (!ctr_p.exiting)
+                ctr_process_exit(1);
+        }
+        ctr_unlock();
+        if (!ticks)
+            break;
+        uint64_t wait = rl_pacing_frame_wait_ratio_ns(&clock, rl_clock_ns(), ticks * 1000000000ull, (uint32_t)CTR_TICK_HZ);
         if (ended_within(wait))
             break;
+        if (!top) {
+            ctr_lock();
+            ctr_gsp_vblank();
+            ctr_unlock();
+            continue;
+        }
         frame(r, ++n);
         bool stop = r->o->frames && n >= r->o->frames;
         if (stop || __atomic_load_n(&r->quit, __ATOMIC_ACQUIRE)) {

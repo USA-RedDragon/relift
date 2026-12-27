@@ -122,9 +122,10 @@ uint32_t ctr_gsp_reg_read(uint32_t off);
 void ctr_gsp_reg_write(uint32_t off, uint32_t v);
 /** @brief Pushes interrupt irq to every registered relay queue and signals its event. Lock held. */
 void ctr_gsp_irq(uint32_t irq);
+/** @brief ARM11 ticks until the next blank (zero if unrepresentable) and whether it includes the top display. Lock held. */
+uint64_t ctr_gsp_next_vblank(bool *top);
 /**
- * @brief The vertical blank of both screens: takes the framebuffer each registered thread asked for in shared memory,
- * then pushes VBlank0 and VBlank1. Lock held.
+ * @brief Take pending framebuffers and relay interrupts for the displays whose deadlines arrived. Lock held.
  */
 void ctr_gsp_vblank(void);
 
