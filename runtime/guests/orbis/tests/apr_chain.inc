@@ -93,6 +93,34 @@ TEST(orbis_ps5_apr_chain_orders_bytes_before_completion)
 }
 
 #ifndef _WIN32
+static int apr_private_cursor_probe(void *arg)
+{
+    bool signal = *(const bool *)arg;
+    H1("sceAmprCommandBufferConstructor", APR_OBJ);
+    H3("sceAmprAprCommandBufferConstructor", APR_OBJ, APR_OBJ + 24, APR_OBJ + 32);
+    H3("sceAmprCommandBufferSetBuffer", APR_OBJ, APR_BUF, 0x100);
+    uint32_t id = rl_ld32(rl_orbis_mem(), APR_ID);
+    if (apr_enqueue(id, APR_DST, 2))
+        return 91;
+    if (signal && H6("sceAmprCommandBufferWriteAddress_04_00", APR_OBJ, APR_DONE, 4, 0, 0, 0))
+        return 92;
+    return (int)H1("sceAmprCommandBufferGetCurrentOffset", APR_OBJ);
+}
+
+TEST(orbis_ps5_apr_cursor_stops_before_exposing_private_record_sizes)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-apr-cursorXXXXXX"));
+    CHECK(apr_fixture_file(dir.path));
+    CHECK(apr_fixture(dir.path) != 0);
+    for (unsigned i = 0; i < 2; ++i) {
+        bool signal = i != 0;
+        char out[4096];
+        CHECK_EQ(in_child(apr_private_cursor_probe, &signal, out, sizeof out), 70);
+        CHECK(strstr(out, "sceAmprCommandBufferGetCurrentOffset: native APR cursor is not established") != NULL);
+    }
+}
+
 static void apr_no_completion(const char *kind, const char *reason)
 {
     (void)kind;
