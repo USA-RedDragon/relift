@@ -16,6 +16,7 @@ doctest = false
 [dependencies]
 relift-channelf-formats = { workspace = true }
 relift-cpu-f8 = { workspace = true }
+relift-discover = { workspace = true }
 relift-ir = { workspace = true }
 
 [lints]

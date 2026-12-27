@@ -220,3 +220,186 @@ fn scratchpad_stays_known_while_interrupts_are_off() {
     assert!(r.code.contains_key(&fixed(0x0811)));
     assert!(!r.code.contains_key(&fixed(0x0813)));
 }
+#[test]
+fn disjoint_vector_installations_do_not_cross_pair() {
+    let mut rom = cart(&[0x20, 0x0a, 0x27, 0x0c, 0x20, 0x40, 0x27, 0x0d, 0x90, 0xff]);
+    at(
+        &mut rom,
+        0x900,
+        &[0x20, 0x0b, 0x27, 0x0c, 0x20, 0x50, 0x27, 0x0d, 0x90, 0xff],
+    );
+    for a in [0xa40, 0xb50, 0xa50, 0xb40] {
+        at(&mut rom, a, &[0x1c]);
+    }
+    let r = analyze(
+        &Image::new(None, &rom, Board::Ram3853),
+        &[0x900],
+        Config::default(),
+    );
+    assert_eq!(r.vectors, std::collections::BTreeSet::from([0xa40, 0xb50]));
+    assert!(!r.has(0xa50) && !r.has(0xb40));
+}
+#[test]
+fn unknown_data_counter_is_not_an_io_port() {
+    let rom = cart(&[0x17, 0x90, 0xff]);
+    let r = analyze(
+        &Image::new(None, &rom, Board::Ram3853),
+        &[],
+        Config::default(),
+    );
+    assert!(r.vectors.is_empty() && r.complete());
+    let rom = cart(&[0x27, 0x0c, 0x90, 0xff]);
+    let r = analyze(
+        &Image::new(None, &rom, Board::Ram3853),
+        &[],
+        Config::default(),
+    );
+    assert_eq!(misses(&r, CART_ENTRY), Some(vec![Miss::Vector]));
+}
+#[test]
+fn a_return_in_another_bank_is_not_already_seen() {
+    let mut rom = multi(&[0x55, 0x2b, 0x94, 0x04, 0x28, 0x09, 0x00, 0x90, 0xff]);
+    at(&mut rom, 0x900, &[0x2a, 0x30, 0, 0x20, 1, 0x17]);
+    let o = multi_offset(1, 0x906);
+    rom[o..o + 2].copy_from_slice(&[0x09, 0x1c]);
+    let o = multi_offset(1, 0x807);
+    rom[o..o + 2].copy_from_slice(&[0x90, 0xff]);
+    let r = analyze(
+        &Image::new(None, &rom, Board::Multi),
+        &[],
+        Config::default(),
+    );
+    assert!(r.returns.contains(&0x807));
+    assert!(r.code.contains_key(&Loc {
+        src: 1,
+        addr: 0x907
+    }));
+    let sources: Vec<_> = r
+        .code
+        .keys()
+        .filter(|k| k.addr == 0x807)
+        .map(|k| k.src)
+        .collect();
+    assert_eq!(sources, vec![0, 1]);
+}
+#[test]
+fn bank_write_is_a_dispatch_even_if_the_bank_is_unchanged() {
+    let rom = multi(&[0x55, 0x2b, 0x2a, 0x30, 0, 0x20, 0, 0x17, 0x90, 0xff]);
+    let r = analyze(
+        &Image::new(None, &rom, Board::Multi),
+        &[],
+        Config::default(),
+    );
+    assert_eq!(
+        r.switches,
+        std::collections::BTreeSet::from([Loc {
+            src: 0,
+            addr: 0x807
+        }])
+    );
+    assert!(r.complete());
+}
+#[test]
+fn an_assumed_bank_miss_is_not_a_proven_miss() {
+    let mut rom = multi(&[0x55, 0x2b, 0x2a, 0x30, 0, 0x17]);
+    let o = multi_offset(2, 0x806);
+    rom[o..o + 3].copy_from_slice(&[0x29, 0x28, 0]);
+    let r = analyze(
+        &Image::new(None, &rom, Board::Multi),
+        &[],
+        Config::default(),
+    );
+    assert!(r.complete());
+    assert_eq!(
+        r.guessed.get(&Loc {
+            src: 2,
+            addr: 0x806
+        }),
+        Some(&std::collections::BTreeSet::from([Miss::NoCode(0x2800)]))
+    );
+}
+#[test]
+fn an_unresolved_callee_keeps_its_continuation() {
+    let mut rom = cart(&[0x28, 0x09, 0x00, 0x90, 0xff]);
+    at(&mut rom, 0x900, &[0x0d]);
+    let r = analyze(&Image::new(None, &rom, Board::Rom), &[], Config::default());
+    assert!(r.has(0x805));
+    assert_eq!(misses(&r, 0x900), Some(vec![Miss::Computed]));
+}
+
+#[test]
+fn a_known_zero_flag_is_independent_of_interrupt_enable() {
+    let rom = cart(&[0x20, 0x55, 0x25, 0x55, 0x94, 0x03, 0x90, 0xff, 0x90, 0xff]);
+    let r = analyze(&Image::new(None, &rom, Board::Rom), &[], Config::default());
+    assert!(r.has(0x808));
+    assert!(!r.has(0x80a));
+}
+#[test]
+fn an_unknown_zero_flag_keeps_both_paths() {
+    let rom = cart(&[0x25, 0x55, 0x94, 0x03, 0x90, 0xff, 0x90, 0xff]);
+    let r = analyze(&Image::new(None, &rom, Board::Rom), &[], Config::default());
+    assert!(r.has(0x806));
+    assert!(r.has(0x808));
+}
+#[test]
+fn two_known_values_at_a_shared_jump_reach_both_targets() {
+    let mut rom = cart(&[
+        0x20, 0x0a, 0x06, 0x94, 0x07, 0x20, 0x10, 0x07, 0x29, 0x09, 0x00, 0x20, 0x20, 0x07, 0x29,
+        0x09, 0x00,
+    ]);
+    at(&mut rom, 0x900, &[0x0d]);
+    for pc in [0xa10, 0xa20] {
+        at(&mut rom, pc, &[0x90, 0xff]);
+    }
+    let r = analyze(&Image::new(None, &rom, Board::Rom), &[], Config::default());
+    assert!(r.has(0xa10) && r.has(0xa20), "{:?}", r.unresolved);
+    assert!(r.complete());
+}
+fn installed_call(known: bool, inside: bool) -> Report {
+    let mut rom = cart(&[
+        0x20, 0x0a, 0x27, 0x0c, 0x20, 0x40, 0x27, 0x0d, 0x1b, 0x70, 0x55, 0x45, 0x07, 0x20, 0x0b,
+        0x06, 0x0d,
+    ]);
+    let mut irq = vec![0x28, 0x0a, 0x80];
+    if !inside {
+        irq.extend([0x71, 0x55]);
+    }
+    irq.extend([0x90, 0xff]);
+    at(&mut rom, 0xa40, &irq);
+    let mut sub = if inside { vec![0x71, 0x55] } else { vec![] };
+    if !known {
+        sub.push(0x09);
+    }
+    sub.push(0x1c);
+    at(&mut rom, 0xa80, &sub);
+    at(&mut rom, 0xb00, &[0x90, 0xff]);
+    analyze(
+        &Image::new(None, &rom, Board::Ram3853),
+        &[],
+        Config::default(),
+    )
+}
+#[test]
+fn installed_call_writes_in_the_callee_invalidate_a_target() {
+    for known in [true, false] {
+        let r = installed_call(known, true);
+        assert_eq!(
+            misses(&r, 0x812),
+            Some(vec![Miss::Computed]),
+            "known={known} {:?}",
+            r.unresolved
+        );
+    }
+}
+#[test]
+fn installed_call_writes_after_the_return_invalidate_a_target() {
+    for known in [true, false] {
+        let r = installed_call(known, false);
+        assert_eq!(
+            misses(&r, 0x812),
+            Some(vec![Miss::Computed]),
+            "known={known} {:?}",
+            r.unresolved
+        );
+    }
+}

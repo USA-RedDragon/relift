@@ -2659,6 +2659,7 @@ version = "0.0.0"
 dependencies = [
  "relift-channelf-formats",
  "relift-cpu-f8",
+ "relift-discover",
  "relift-ir",
 ]
 

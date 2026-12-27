@@ -2425,7 +2425,12 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-channelf-analyze",
         why: "build-time Channel F code discovery over the lifted F8 IR: the BIOS and cartridge as one 64 KiB space from the reset vector and the cartridge entry, calls, returns, PK and LR P0,Q through known values and the 3853 vectors; analysis only",
-        normal: &["relift-channelf-formats", "relift-cpu-f8", "relift-ir"],
+        normal: &[
+            "relift-channelf-formats",
+            "relift-cpu-f8",
+            "relift-discover",
+            "relift-ir",
+        ],
         dev: NONE,
         build: NONE,
     },
