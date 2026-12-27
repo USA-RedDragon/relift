@@ -1597,26 +1597,27 @@ static int64_t sys_lseek(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return hio_lseek(h, (int64_t)a[1], (int)a[2]);
 }
 
+int64_t lx_fstat(int fd, l_stat *st)
+{
+    const rl_linux_module *vm = lx_virt_fd(fd);
+    if (vm) {
+        virt_stat(vm, st);
+        return 0;
+    }
+    if (lx_vdir_fd(fd)) {
+        vdir_stat(st);
+        return 0;
+    }
+    int h = lx_host_fd(fd);
+    return h < 0 ? -L_EBADF : hio_fstat(h, st);
+}
+
 static int64_t sys_fstat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
-    const rl_linux_module *vm = lx_virt_fd((int)a[0]);
-    if (vm) {
-        l_stat st;
-        virt_stat(vm, &st);
-        return lx_put_stat(a[1], &st) ? 0 : -L_EFAULT;
-    }
-    if (lx_vdir_fd((int)a[0])) {
-        l_stat st;
-        vdir_stat(&st);
-        return lx_put_stat(a[1], &st) ? 0 : -L_EFAULT;
-    }
-    int h = lx_host_fd((int)a[0]);
-    if (h < 0)
-        return -L_EBADF;
     l_stat st;
-    int64_t rc = hio_fstat(h, &st);
+    int64_t rc = lx_fstat((int)a[0], &st);
     if (rc < 0)
         return rc;
     return lx_put_stat(a[1], &st) ? 0 : -L_EFAULT;

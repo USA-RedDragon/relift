@@ -139,6 +139,28 @@ void lx_arch_sys_restart(rl_ctx *c, uint32_t nr, const uint64_t a[6])
 }
 void lx_arch_sys_begin(rl_ctx *c) { (void)c; }
 
+static int64_t sys_fstat64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    l_stat st;
+    int64_t rc = lx_fstat((int)a[0], &st);
+    if (rc < 0)
+        return rc;
+    lx_mips_stat64 value = {
+        .dev = (uint32_t)st.st_dev, .ino = st.st_ino, .mode = st.st_mode,
+        .nlink = st.st_nlink, .uid = st.st_uid, .gid = st.st_gid,
+        .rdev = (uint32_t)st.st_rdev, .size = (uint64_t)st.st_size,
+        .atime = (uint32_t)st.st_atime_sec, .atime_ns = (uint32_t)st.st_atime_ns,
+        .mtime = (uint32_t)st.st_mtime_sec, .mtime_ns = (uint32_t)st.st_mtime_ns,
+        .ctime = (uint32_t)st.st_ctime_sec, .ctime_ns = (uint32_t)st.st_ctime_ns,
+        .blksize = (uint32_t)st.st_blksize, .blocks = (uint64_t)st.st_blocks,
+    };
+    uint8_t out[LX_MIPS_STAT64_BYTES];
+    lx_mips_pack_stat64(out, &value, lx_arch_big);
+    return lx_put(a[1], out, sizeof out) ? 0 : -L_EFAULT;
+}
+
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     const char *name = "unknown";
@@ -147,7 +169,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case LX_MIPS_EXIT: return lx_dispatch(c, mem, NR_exit, a);
     case LX_MIPS_EXIT_GROUP: return lx_dispatch(c, mem, NR_exit_group, a);
     case LX_MIPS_READ: name = "read"; break;
-    case LX_MIPS_FSTAT64_LAYOUT: name = "fstat64"; break;
+    case LX_MIPS_FSTAT64_LAYOUT: return lx_io_call(sys_fstat64, c, mem, a);
     case LX_MIPS_UNMAPPED: break;
     }
     rl_guest_stop_at(c, "MIPS o32 syscall", c->pc - 4, "unsupported MIPS o32 syscall %u (%s)", nr, name);

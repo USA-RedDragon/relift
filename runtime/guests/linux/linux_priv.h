@@ -357,6 +357,7 @@ int64_t lx_epoll_wait(int ep, hio_epoll_event *out, int max, int64_t timeout_ns)
 /** @brief The file and descriptor system calls, by number: NULL for a number they do not take. */
 lx_sys_fn *lx_fs_call(uint32_t nr);
 int64_t lx_io_call(lx_sys_fn *fn, rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
+int64_t lx_fstat(int fd, l_stat *st);
 lx_fd *lx_io_fd(int fd);
 void lx_io_fork_child(void);
 /** @brief The process, time and information system calls. */
