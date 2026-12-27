@@ -16,6 +16,7 @@
  * interpreted or compiled at run time.
  */
 #include "orbis_int.h"
+#include "service_import_stops.h"
 #include "equeue.h"
 #include "compute.h"
 #include "draw.h"
@@ -441,6 +442,9 @@ static const char *detail_import_name(const bound *b)
     for (size_t i = 0; i < sizeof detail_imports / sizeof detail_imports[0]; i++)
         if (detail_imports[i].nid == b->nid && !strcmp(b->library, detail_libraries[detail_imports[i].library]))
             return detail_imports[i].name;
+    for (size_t i = 0; i < sizeof service_import_stops / sizeof service_import_stops[0]; i++)
+        if (service_import_stops[i].nid == b->nid && !strcmp(b->library, service_import_stops[i].library))
+            return service_import_stops[i].name;
     return NULL;
 }
 

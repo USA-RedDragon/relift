@@ -3048,6 +3048,22 @@ static void check_selected_import_reports(const char *only)
         { "sceVideoOutSubmitChangeBufferAttribute2", "libSceVideoOut", UINT64_C(0x1ee5625b81e7acec) },
         { "sceVideoOutSetFlipRate", "libSceVideoOut", UINT64_C(0x0818aee26084d430) },
         { "sceVideoOutUnregisterBuffers", "libSceVideoOut", UINT64_C(0x379283b642238c9e) },
+        { "sceAppContentAddcontDelete", "libSceAppContent", UINT64_C(0x662013a4ff601240) },
+        { "sceImeDialogGetPanelSizeExtended", "libSceImeDialog", UINT64_C(0x0910fe8d212b1094) },
+        { "sceMsgDialogGetResult", "libSceMsgDialog.native", UINT64_C(0x2ebf28bc71fd97a0) },
+        { "sceNetGetMacAddress", "libSceNet", UINT64_C(0xe8e7346cbb0861ed) },
+        { "sceNetCtlGetInfo", "libSceNetCtl", UINT64_C(0xa1bbb17538b0905f) },
+        { "sceNpAuthAbortRequest", "libSceNpAuth", UINT64_C(0x704ef022ca97759f) },
+        { "sceNpCommerceDialogGetResult", "libSceNpCommerce", UINT64_C(0xaf8d9b59c41bb596) },
+        { "sceNpEntitlementAccessAbortRequest", "libSceNpEntitlementAccess", UINT64_C(0x1c571097d4cc7054) },
+        { "sceNpGameIntentGetPropertyValueString", "libSceNpGameIntent", UINT64_C(0xacf97420d35cfccf) },
+        { "sceNpAbortRequest", "libSceNpManager", UINT64_C(0x3b32af4ef8376585) },
+        { "sceNpTrophy2AbortHandle", "libSceNpTrophy2", UINT64_C(0x7d86a9580f715660) },
+        { "sceNpUniversalDataSystemAbortHandle", "libSceNpUniversalDataSystem", UINT64_C(0x8d90aa58580c7a11) },
+        { "sceNpWebApi2AbortRequest", "libSceNpWebApi2", UINT64_C(0xce988fb07edd6c54) },
+        { "sceSaveDataDialogInitialize", "libSceSaveDataDialog.native", UINT64_C(0xb3d7b7f98a519f3c) },
+        { "sceSaveDataCommit", "libSceSaveData_native", UINT64_C(0x89eeea859e17d027) },
+        { "sceSystemServiceDisableNoticeScreenSkipFlagAutoSet", "libSceSystemService", UINT64_C(0xf0ba3a66ff786a1a) },
     };
     char expected[129], edge[33];
     bool found = false;
