@@ -97,6 +97,12 @@ to `true` for a cartridge with a Joybus clock; the default is off. Clock
 changes are saved per game in `<rom name>.rtc`. Running clocks account for
 elapsed host time between launches; stopped clocks retain the saved time.
 
+On native hosts, set `n64.p1.device=mouse` to replace the first controller with
+the two-button [N64 Mouse](https://n64brew.dev/wiki/Mouse). Use the existing
+mouse capture control; the mouse does not accept controller accessories. Its
+identification and relative packet layout follow the
+[ares mouse model](https://github.com/ares-emulator/ares/blob/master/ares/n64/controller/mouse/mouse.cpp).
+
 The picture is what VI scans out (ares' software path: 640 by 480, or 576
 for a PAL cartridge, scaled and window-clipped by the video registers, one
 field per frame when interlaced; no anti-aliasing, dither, divot or gamma)

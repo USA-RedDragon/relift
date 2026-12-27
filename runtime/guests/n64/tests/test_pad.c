@@ -4,6 +4,7 @@
 
 #include <relift/input.h>
 #include <relift/menu.h>
+#include <relift/mouse.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
 
@@ -88,4 +89,56 @@ TEST(n64_runtime_only_pad_bindings_do_not_add_controls_rows)
     CHECK_EQ(n_after, n_before);
     CHECK(!strcmp(before_title, after_title));
     CHECK(!memcmp(before, after, sizeof before));
+}
+
+static void mouse_joybus(rl_n64 *m, uint8_t cmd, unsigned recv, uint8_t b[64])
+{
+    memset(b, 0, 64);
+    b[0] = 1;
+    b[1] = (uint8_t)recv;
+    b[2] = cmd;
+    b[3 + recv] = 0xFE;
+    b[63] = 1;
+    rl_n64_rdram_put(m, 0, b, 64);
+    rl_n64_pif_dma_write(m, 0x1FC007C0u, 0);
+    rl_n64_pif_dma_read(m, 0x1FC007C0u, 0x1000);
+    rl_n64_rdram_get(m, 0x1000, b, 64);
+}
+
+TEST(n64_mouse_joybus_reports_buttons_and_consumes_relative_motion)
+{
+    uint8_t rom[0x2000] = {0}, b[64];
+    rl_n64_declare_settings(NULL);
+    CHECK_EQ(rl_settings_set("n64.p1.device", "mouse"), RL_SETTING_OK);
+    rl_n64 *m = rl_n64_create(rom, sizeof rom);
+    rl_ports_reset();
+    CHECK(rl_ports_declare(rl_n64_ports, rl_n64_ports_count));
+    rl_n64_pad_use_ports(m, true);
+    mouse_joybus(m, 0, 3, b);
+    CHECK_EQ(b[3], 0x02);
+    CHECK_EQ(b[4], 0x00);
+    CHECK_EQ(b[5], 0x02);
+    CHECK(rl_mouse_hid_requested(NULL));
+    rl_mouse_set_captured(true);
+    rl_input_snapshot snapshot = {.pointer = {.dx = 300, .dy = 9, .buttons = 1u << RL_PTR_RIGHT}};
+    rl_input_publish(&snapshot);
+    mouse_joybus(m, 0, 3, b);
+    mouse_joybus(m, 1, 4, b);
+    CHECK_EQ(b[3], 0x40);
+    CHECK_EQ(b[4], 0);
+    CHECK_EQ(b[5], 127);
+    CHECK_EQ(b[6], (uint8_t)-9);
+    mouse_joybus(m, 1, 4, b);
+    CHECK_EQ(b[3], 0x40);
+    CHECK_EQ(b[5], 0);
+    CHECK_EQ(b[6], 0);
+    mouse_joybus(m, 2, 4, b);
+    CHECK_EQ(b[1], 0x84);
+    rl_n64_destroy(m);
+    CHECK(!rl_mouse_hid_requested(NULL));
+    rl_mouse_set_captured(false);
+    rl_input_snapshot blank = {0};
+    rl_input_publish(&blank);
+    rl_ports_reset();
+    CHECK_EQ(rl_settings_set("n64.p1.device", "controller"), RL_SETTING_OK);
 }

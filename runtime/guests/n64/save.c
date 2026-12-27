@@ -331,5 +331,6 @@ uint8_t *rl_n64_cache_load(const char *name, size_t *len)
 void rl_n64_declare_settings(const char *const *picture)
 {
     rl_settings_declare_runtime();
+    rl_n64_pad_declare();
     rl_n64_declare_picture(picture);
 }

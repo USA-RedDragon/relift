@@ -25,13 +25,21 @@
 #include "n64_int.h"
 
 #include <relift/input.h>
+#include <relift/mouse.h>
 #include <relift/pad.h>
 #include <relift/ports.h>
+#include <relift/settings.h>
 
 #include <stdio.h>
 #include <string.h>
 
 static const char *const port_ids[] = {"p1", "n64_p2", "n64_p3", "n64_p4"};
+
+static const char *const devices[] = {"controller", "mouse"};
+static const rl_setting_def device = {.key = "n64.p1.device", .type = RL_SETTING_ENUM, .choices = devices,
+                                      .nchoices = 2, .apply = RL_APPLY_LIVE};
+
+void rl_n64_pad_declare(void) { rl_settings_declare(&device, 1); }
 
 enum {
     STICK_MAX = 85,
@@ -190,7 +198,8 @@ static void sample_ports(rl_n64 *m)
 {
     rl_input_snapshot snapshot;
     rl_input_sample(&snapshot);
-    sample_port(m, 0, &snapshot);
+    if (!m->pif.pad_mouse)
+        sample_port(m, 0, &snapshot);
     for (unsigned i = 1; i < 4; ++i) {
         if (snapshot.pads[i].connected)
             sample_port(m, i, &snapshot);
@@ -206,8 +215,12 @@ void rl_n64_pad_use_ports(rl_n64 *m, bool on)
     m->pif.pad_ports = on;
     if (on) {
         declare_aux_ports();
-        sample_ports(m);
+        rl_n64_pad_refresh(m);
     } else {
+        if (m->pif.pad_mouse) {
+            rl_mouse_hid_request(false);
+            m->pif.pad_mouse = false;
+        }
         for (unsigned i = 0; i < 4; ++i)
             rl_n64_pad_remove(m, i);
     }
@@ -215,13 +228,53 @@ void rl_n64_pad_use_ports(rl_n64 *m, bool on)
 
 void rl_n64_pad_refresh(rl_n64 *m)
 {
-    if (m->pif.pad_ports)
+    if (m->pif.pad_ports) {
+        bool mouse = rl_setting_enum(device.key) == 1;
+        if (m->pif.pad_mouse != mouse) {
+            rl_n64_pad_remove(m, 0);
+            rl_mouse_hid_request(mouse);
+            m->pif.pad_mouse = mouse;
+            m->pif.pad[0].present = mouse;
+        }
         sample_ports(m);
+    }
     rl_n64_pak_refresh(m);
+}
+
+static uint8_t mouse_axis(int64_t count)
+{
+    return (uint8_t)(count > 127 ? 127 : count < -128 ? -128 : count);
+}
+
+static unsigned mouse_comm(uint8_t cmd, unsigned recv, uint8_t *out)
+{
+    if (cmd == 0 || cmd == 0xFF) {
+        out[0] = 2;
+        out[1] = 0;
+        out[2] = 2;
+        return 1;
+    }
+    if (cmd != 1)
+        return 0;
+    rl_input_hid_source source;
+    rl_input_snapshot input;
+    rl_mouse_hid_state mouse;
+    rl_input_hid_prepare(&source);
+    if (rl_input_hid_snapshot(&source, recv > 2, &input, &mouse)) {
+        uint32_t buttons = input.pointer.buttons;
+        out[0] = ((buttons & (1u << RL_PTR_LEFT)) ? 0x80u : 0u) |
+                 ((buttons & (1u << RL_PTR_RIGHT)) ? 0x40u : 0u);
+        out[1] = 0;
+        out[2] = mouse_axis(input.pointer.dx);
+        out[3] = mouse_axis(-(int64_t)input.pointer.dy);
+    }
+    return 1u | (recv > 4 ? 2u : 0u);
 }
 
 unsigned rl_n64_pad_comm(rl_n64 *m, unsigned port, unsigned send, unsigned recv, const uint8_t *input, uint8_t *output)
 {
+    if (port == 0 && m->pif.pad_mouse)
+        return send ? mouse_comm(input[0], recv, output) : 0;
     bool valid = false, over = false;
 
     /* coverage: n64/registers joybus:0xFF */

@@ -328,8 +328,8 @@ runtime/guests/n64/si.c	coverage	n64/modes	si.dma.4byte
 runtime/guests/n64/si.c	coverage	n64/registers	0x04800008 0x04800014 0x1FC00800
 runtime/guests/n64/tests/test_si.c	coverage-test	n64/modes	si.dma.4byte
 runtime/guests/n64/tests/test_si.c	coverage-test	n64/registers	0x04800008 0x04800014 0x1FC00800
-runtime/guests/n64/pad.c	coverage	n64/modes	pif.ports.1 pif.ports.2-4
-runtime/guests/n64/tests/test_pad.c	coverage-test	n64/modes	pif.ports.2-4
+runtime/guests/n64/pad.c	coverage	n64/modes	pif.ports.1 pif.ports.2-4 pif.pad.mouse
+runtime/guests/n64/tests/test_pad.c	coverage-test	n64/modes	pif.ports.2-4 pif.pad.mouse
 runtime/guests/n64/pak.c	coverage	n64/modes	pif.pak.controller pif.pak.rumble pif.pak.status-byte pif.pak.bio
 runtime/guests/n64/tests/test_pak.c	coverage-test	n64/modes	pif.pak.controller pif.pak.rumble pif.pak.status-byte pif.pak.bio
 runtime/guests/n64/tests/test_pak.c	coverage-test	n64/registers	joybus:0x02 joybus:0x03

@@ -26,6 +26,7 @@ modes	partial	pif.boot.cic-8303	Variant named only; no 64DD
 modes	partial	pif.boot.checksum	Computed for 6101, 6102, 6103 and 6106 only
 modes	n/a	pif.boot.region	A region mismatch cannot occur: relift runs the cartridge on its own region's console
 modes	partial	pif.pak.bio	Provides a deterministic 60 BPM pulse; no physical pulse input or hardware timing measurement
+modes	partial	pif.pad.mouse	Native port 1 supplies mouse ID, two buttons and signed relative motion; physical clipping, packet timing and browser input are unverified
 modes	partial	pif.rtc	Optional cartridge clock supports BCD and stop, set and run; write timing is not hardware-verified
 modes	partial	save.eeprom-4k	Selected only when a 512-byte .eep file exists; not found by the game's behavior
 modes	partial	save.flashram-id	One chip ID is answered
