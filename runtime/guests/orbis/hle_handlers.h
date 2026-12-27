@@ -156,6 +156,7 @@ uint64_t h_sceKernelDeleteEventFlag(rl_orbis_call *k);
 uint64_t h_sceKernelDeleteSema(rl_orbis_call *k);
 uint64_t h_sceKernelFstat(rl_orbis_call *k);
 uint64_t h_sceKernelGetDirectMemorySize(rl_orbis_call *k);
+uint64_t h_sceKernelGetModuleInfoFromAddr(rl_orbis_call *k);
 uint64_t h_sceKernelGetProcParam(rl_orbis_call *k);
 uint64_t h_sceKernelGetProcessTime(rl_orbis_call *k);
 uint64_t h_sceKernelGetProcessTimeCounter(rl_orbis_call *k);

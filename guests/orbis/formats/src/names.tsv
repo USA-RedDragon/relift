@@ -4550,6 +4550,7 @@ sceKernelDeleteEventFlag	relift
 sceKernelDeleteSema	relift
 sceKernelFstat	orbdata,relift
 sceKernelGetDirectMemorySize	orbdata,relift
+sceKernelGetModuleInfoFromAddr	relift
 sceKernelGetProcParam	relift
 sceKernelGetProcessTime	orbdata,relift
 sceKernelGetProcessTimeCounter	orbdata,relift

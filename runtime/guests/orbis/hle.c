@@ -54,6 +54,7 @@ static bound *g_bound;
 static size_t g_nbound;
 static const rl_orbis_program *g_agc;
 static _Atomic uint64_t g_thread_dtor;
+static atomic_bool g_module_info_warned;
 static pthread_mutex_t heap_trace_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t heap_trace_storage;
 static const rl_orbis_program *g_data_faults;
@@ -99,6 +100,16 @@ const rl_orbis_image *rl_orbis_find_image(const rl_orbis_program *p, uint64_t ad
 const rl_orbis_image *rl_orbis_staged_image(uint64_t addr)
 {
     return rl_orbis_find_image(g_agc, addr);
+}
+
+/** @brief Stable guest-visible handle for a staged image, independent of TLS and sysmodule IDs. */
+int32_t rl_orbis_module_handle(uint64_t addr)
+{
+    const rl_orbis_image *image = rl_orbis_staged_image(addr);
+    if (!image)
+        return 0;
+    const size_t index = (size_t)(image - g_agc->images);
+    return index < INT32_MAX ? (int32_t)(index + 1) : 0;
 }
 
 bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm)
@@ -748,8 +759,6 @@ static void stop_module_query(const char *name, const uint64_t args[6])
     const char *reason;
     if (!strcmp(name, "sceKernelGetModuleInfoForUnwind"))
         reason = "unverified module name/visibility";
-    else if (!strcmp(name, "sceKernelGetModuleInfoFromAddr"))
-        reason = "unverified loader module ID/TLS index/refcount";
     else if (!strcmp(name, "sceKernelInternalMemoryGetModuleSegmentInfo"))
         rl_orbis_stop_import_args(args, "orbis-import-abi", name, "unverified libkernel text address/size");
     else
@@ -970,6 +979,36 @@ uint64_t h_sceLibcHeapGetTraceInfo(rl_orbis_call *k)
     if (!rl_orbis_write(addr + TRACE_OUTPUT, outputs, sizeof outputs))
         rl_orbis_stop_import_args(k->a, "orbis-heap-trace", name, "could not write trace pointers");
     return k->c->r[RL_X64_RAX];
+}
+
+/** @brief Model the flags-2 handle field from Kyty 4733b7e1, LibKernel.cpp.
+ * A real caller's 424-byte size and sole 32-bit field use at +0x108 agree with that model.
+ * The handle is a Relift ID; native miss status and other fields are unverified.
+ */
+uint64_t h_sceKernelGetModuleInfoFromAddr(rl_orbis_call *k)
+{
+    enum { RECORD_SIZE = 0x1a8, HANDLE_OFFSET = 0x108 };
+    const char *name = "sceKernelGetModuleInfoFromAddr";
+    const uint64_t addr = k->a[2];
+    uint64_t size;
+    if (k->a[1] != 2)
+        rl_orbis_stop_import_args(k->a, "orbis-import-abi", name, "expected module info flags 2");
+    if (!addr || !rl_orbis_guest_accessible(addr, sizeof size, RL_VM_R) || !rl_orbis_read(addr, &size, sizeof size))
+        rl_orbis_stop_import_args(k->a, "orbis-import-abi", name, "module info size is unreadable");
+    if (size != RECORD_SIZE)
+        rl_orbis_stop_import_args(k->a, "orbis-import-abi", name, "expected a 424-byte module info record");
+    if (!rl_orbis_guest_accessible(addr, RECORD_SIZE, RL_VM_W))
+        rl_orbis_stop_import_args(k->a, "orbis-import-abi", name, "module info record is not writable");
+    const int32_t handle = rl_orbis_module_handle(k->a[0]);
+    if (!handle)
+        rl_orbis_stop_import_args(k->a, "orbis-import-abi", name, "address is outside all staged images or has no representable handle");
+    if (!rl_orbis_mapped(k->a[0], 1))
+        rl_orbis_stop_import_args(k->a, "orbis-import-abi", name, "address is not mapped");
+    if (!rl_orbis_write(addr + HANDLE_OFFSET, &handle, sizeof handle))
+        rl_orbis_stop_import_args(k->a, "orbis-import-abi", name, "could not write the module handle");
+    if (!atomic_exchange(&g_module_info_warned, true))
+        rl_log(RL_LOG_WARN, "orbis-module", "%s: other module info fields are not filled", name);
+    return 0;
 }
 
 /** @brief Register one PS5 libc thread destructor callback. obSCEne's native libc-startup-hooks
@@ -1256,6 +1295,7 @@ static int start(companion_run *run)
         return 64 + 1;
     rl_orbis_exit_reset();
     atomic_store(&g_thread_dtor, 0);
+    atomic_store(&g_module_info_warned, false);
     pthread_mutex_lock(&heap_trace_lock);
     heap_trace_storage = 0;
     pthread_mutex_unlock(&heap_trace_lock);

@@ -216,6 +216,7 @@ static const char *const g_imports[] = {
     "__tls_get_addr",
     "_sceKernelSetThreadDtors",
     "sceLibcHeapGetTraceInfo",
+    "sceKernelGetModuleInfoFromAddr",
     "memcpy", "memset", "strcmp", "strlen", "strncat", "strncmp", "strncpy", "strstr",
     "__cxa_atexit", "__cxa_finalize",
     "sceSslInit", "sceHttp2Init", "sceHttp2Term",
@@ -1038,6 +1039,37 @@ static uint64_t module_stop_probe_fn(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_RDX] = DATA + 0x500;
     CALL_SLOT(SLOT_MISSING, CODE + 0x2b0, CODE + 0x2a0);
     return rl_guest_fatal(c, "test", "unimplemented module query returned");
+}
+
+enum { MODULE_QUERY_ENTRY = CODE + 0x8e0, MODULE_QUERY_OUT = DATA + 0xa00,
+       MODULE_QUERY_MODE = DATA + 0x560, MODULE_QUERY_RO = DATA + 2 * RL_ORBIS_PAGE,
+       MODULE_QUERY_UNMAPPED = DATA + 4 * RL_ORBIS_PAGE,
+       MODULE_QUERY_SIZE = 0x1a8, MODULE_QUERY_HANDLE = 0x108 };
+
+static uint64_t module_handle_probe(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t mode = rl_ld64(mem, MODULE_QUERY_MODE);
+    const uint64_t addrs[] = { CODE + 0x20, CODE + 0x90, DATA + 0x400 };
+    uint32_t handles[3];
+    bool good = true;
+    for (size_t i = 0; i < sizeof addrs / sizeof addrs[0]; i++) {
+        rl_st32(mem, MODULE_QUERY_OUT + MODULE_QUERY_HANDLE, UINT32_MAX);
+        c->r[RL_X64_RDI] = mode == 3 ? DATA + 0x2100 : mode == 5 ? MODULE_QUERY_UNMAPPED : addrs[i];
+        c->r[RL_X64_RSI] = mode == 2 ? 1 : 2;
+        c->r[RL_X64_RDX] = mode == 4 ? MODULE_QUERY_RO : MODULE_QUERY_OUT;
+        c->r[RL_X64_RAX] = UINT64_MAX;
+        CALL_SLOT(SLOT_MISSING, MODULE_QUERY_ENTRY + 1, MODULE_QUERY_ENTRY);
+        good &= (uint32_t)c->r[RL_X64_RAX] == 0;
+        handles[i] = rl_ld32(mem, MODULE_QUERY_OUT + MODULE_QUERY_HANDLE);
+        good &= handles[i] > 0 && handles[i] <= INT32_MAX;
+        good &= rl_ld64(mem, MODULE_QUERY_OUT) == MODULE_QUERY_SIZE;
+        for (size_t j = 8; j <= MODULE_QUERY_SIZE; j++)
+            if (j < MODULE_QUERY_HANDLE || j >= MODULE_QUERY_HANDLE + sizeof(uint32_t))
+                good &= rl_ld8(mem, MODULE_QUERY_OUT + j) == 0xa5;
+    }
+    c->r[RL_X64_RDI] = good && handles[0] == handles[1] && handles[0] != handles[2] ? 23 : 1;
+    CALL_SLOT(SLOT_EXIT, MODULE_QUERY_ENTRY + 2, MODULE_QUERY_ENTRY + 1);
+    return rl_guest_fatal(c, "test", "_exit returned");
 }
 
 enum { DTOR_SLOT = SLOTS + 32, DTOR_MODE = DATA + 0x530, DTOR_ENTRY = CODE + 0x840,
@@ -2289,6 +2321,7 @@ static const rl_fn_entry g_fns[] = {
     { DTOR_WORKER, 8, 0, dtor_worker_probe }, { DTOR_CALLBACK, 8, 0, dtor_callback_probe },
     { DTOR_KEY_CALLBACK, 8, 0, dtor_key_callback_probe },
     { TRACE_ENTRY, 8, 0, heap_trace_probe },
+    { MODULE_QUERY_ENTRY, 8, 0, module_handle_probe },
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x180, 0x40, 0, argc_fn },
     { CODE + 0x1c0, 0x30, 0, proc_param_fn },
@@ -5692,8 +5725,54 @@ TEST(orbis_report_remaining_kernel_calls_in_private)
     check_selected_import_reports("_sceKernelSetThreadAtexitReport");
     check_selected_import_reports("getrusage");
     check_selected_import_reports("sceKernelGetModuleInfoForUnwind");
-    check_selected_import_reports("sceKernelGetModuleInfoFromAddr");
     check_selected_import_reports("sceKernelInternalMemoryGetModuleSegmentInfo");
+}
+
+TEST(orbis_ps5_module_query_reports_only_a_stable_image_handle)
+{
+    rl_orbis_segment segs[3];
+    fill_segments(segs);
+    static const uint64_t read_only_size = MODULE_QUERY_SIZE;
+    segs[2] = (rl_orbis_segment){ MODULE_QUERY_RO, RL_ORBIS_PAGE, (const uint8_t *)&read_only_size,
+                                 sizeof read_only_size, RL_ORBIS_PROT_READ };
+    const rl_orbis_image_segment ranges[] = {
+        { CODE, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC },
+        { DATA, 0x1000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE },
+        { MODULE_QUERY_UNMAPPED, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ },
+    };
+    const rl_orbis_image images[] = { { .base = CODE, .segments = &ranges[0], .segment_count = 1 },
+                                      { .base = DATA, .segments = &ranges[1], .segment_count = 2 } };
+    const rl_orbis_import imports[] = {
+        { SLOT_MISSING, UINT64_C(0x7fb28139a7f2b17a), "libkernel", "libkernel" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, 2, NULL, 0);
+    p.gfx10 = true;
+    p.entry = MODULE_QUERY_ENTRY;
+    p.images = images;
+    p.image_count = 2;
+    p.segment_count = 3;
+    run_args a = { &p, NULL };
+    const char *const reasons[] = { NULL, "expected a 424-byte module info record", "expected module info flags 2",
+                                   "address is outside all staged images", "module info record is not writable",
+                                   "address is not mapped" };
+    for (size_t i = 0; i < sizeof reasons / sizeof reasons[0]; i++) {
+        memset(g_data + MODULE_QUERY_OUT - DATA, 0xa5, MODULE_QUERY_SIZE + 1);
+        rl_st64(g_data, MODULE_QUERY_OUT - DATA, i == 1 ? UINT64_C(0x1000001a8) : MODULE_QUERY_SIZE);
+        rl_st64(g_data, MODULE_QUERY_MODE - DATA, i);
+        char out[4096];
+        int status = in_child(run_it, &a, out, sizeof out);
+        if (!i && status != 23)
+            fputs(out, stderr);
+        CHECK_EQ(status, i ? 70 : 23);
+        if (i) {
+            CHECK(strstr(out, "sceKernelGetModuleInfoFromAddr:") && strstr(out, reasons[i]));
+        } else {
+            const char *warning = "sceKernelGetModuleInfoFromAddr: other module info fields are not filled";
+            const char *first = strstr(out, warning);
+            CHECK(first && !strstr(first + 1, warning));
+        }
+    }
 }
 
 TEST(orbis_module_query_reports_image_and_caller_size_privately)
@@ -5709,7 +5788,6 @@ TEST(orbis_module_query_reports_image_and_caller_size_privately)
     };
     static const struct { uint64_t nid; const char *reason; bool query; } cases[] = {
         { UINT64_C(0x4694092552938853), "module name/visibility", true },
-        { UINT64_C(0x7fb28139a7f2b17a), "loader module ID/TLS index/refcount", true },
         { UINT64_C(0xfd84d6faa5dcdc24), "libkernel text address/size", false },
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
