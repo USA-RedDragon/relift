@@ -1,6 +1,7 @@
 //! Exports (ISA chapter 11) and parameter interpolation (§10.4.2).
 //!
-//! EXP: targets MRT0-7 (0-7), Z (8), NULL (9), POS0-3 (12-15) and
+//! EXP: targets MRT0-7 (0-7), Z (8), NULL (9), POS0-4 (12-16, POS4 in the
+//! PS5 known-answer form only) and
 //! PARAM0-31 (32-63). COMPR is limited to FP16, UINT16, SINT16, SNORM16 and UNORM16 MRTs in the pixel
 //! graphics form (RDNA 1 and 2, section 11.1). The lanes EXEC
 //! holds export the components EN enables; VM makes EXEC the pixel valid
@@ -171,7 +172,13 @@ impl Tx {
     pub(super) fn export(&mut self, i: &Inst) -> Res<()> {
         let compressed = self.xfield(i, "COMPR")? != 0;
         let tgt = self.xfield(i, "TGT")?;
-        if !matches!(tgt, 0..=9 | 12..=15 | 32..=63) {
+        let last_pos = if self.kat && self.stage == Stage::Vertex && i.isa == crate::Isa::Ps5 {
+            16
+        } else {
+            15
+        };
+        let position = (12..=last_pos).contains(&tgt);
+        if !position && !matches!(tgt, 0..=9 | 32..=63) {
             return unsupported(i, &format!("target {tgt}"));
         }
         let en = self.xfield(i, "EN")?;
@@ -301,7 +308,7 @@ impl Tx {
             self.store_word(KAT_VALID, exec);
         }
         if done {
-            let bit = if (12..=15).contains(&tgt) { 2 } else { 1 };
+            let bit = if position { 2 } else { 1 };
             let d = self.load_word(KAT_DONE);
             let d = self.opk(op::BITWISE_OR, d, bit);
             self.store_word(KAT_DONE, d);

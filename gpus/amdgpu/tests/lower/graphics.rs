@@ -16,6 +16,50 @@ use relift_gpu_nv::spirv::norm_f32;
 const ONE: u32 = 0x3f80_0000;
 
 #[test]
+fn ps5_pos4_records_enabled_components_and_lanes() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let mut w = Wave::new();
+    w.exp.fill(0xdead_beef);
+    let exec = 0x8001_0042u32;
+    w.s[EXEC_LO as usize] = exec;
+    w.exported[16] = 1;
+    w.done = 1;
+    let regs = [3usize, 5, 7, 11];
+    let words = prog(&[
+        exp(12, 15, false, false, [0; 4]),
+        exp(16, 5, true, false, [3, 5, 7, 11]),
+    ]);
+    let opt = Options {
+        stage: Stage::Vertex,
+        ..options()
+    };
+    let program = Isa::Ps5.decode_all(&words).unwrap();
+    let spv = Isa::Ps5
+        .lower(&program, &opt)
+        .expect("POS4 must lower in the answer buffer");
+    spirv_val(&spv);
+    let out = run_module(&relift_gpu_spvi::Module::parse(&spv), &w);
+    assert_eq!(out.fault, 0);
+    assert_eq!(out.done, 3);
+    assert_eq!(out.exported[16], exec | 1);
+    for (component, reg) in regs.into_iter().enumerate() {
+        for lane in 0..32 {
+            let expected = if exec & (1 << lane) != 0 && [0, 2].contains(&component) {
+                w.v[reg][lane as usize]
+            } else {
+                0xdead_beef
+            };
+            assert_eq!(out.exp_at(16, component as u32, lane), expected);
+        }
+    }
+    assert!(matches!(
+        Isa::Ps5.lower(&program, &Options::graphics(Stage::Vertex, 0, 0)),
+        Err(LowerError::Unsupported(why)) if why.starts_with("EXP")
+    ));
+}
+
+#[test]
 fn packed_half_rounds_toward_zero() {
     let cases = [
         (0, 0),
