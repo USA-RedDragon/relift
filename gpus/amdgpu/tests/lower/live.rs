@@ -11,7 +11,7 @@ const COPY: &[u32] = &[
 ];
 fn run_live(code: &[u32], abi: &[u32], mem: &[u32]) -> (Vec<u32>, Vec<u32>) {
     let p = Isa::Ps5.decode_all(code).unwrap();
-    let mut o = Options::compute_wave(7, [1, 1, 1], 0, 0);
+    let mut o = Options::compute_wave(8, [1, 1, 1], 0, 0);
     o.wave64 = true;
     let spv = lower_ps5_live_v1(&p, &o).unwrap();
     spirv_val(&spv);
@@ -88,14 +88,24 @@ fn ps5_live_wrap_and_bad_descriptor_do_not_claim() {
     abi[36] = 0;
     abi[37] = 0;
     abi[2] = 4;
-    for bit in [24, 23, 28, 30] {
+    for bit in [24, 23, 19, 25, 26, 27, 30] {
         abi[3] = 0x31014fac ^ (1 << bit);
         let (a, m) = run_live(COPY, &abi, &[5, 2, 9]);
-        assert_eq!(a[33], fault::RESOURCE);
+        let reason = match bit {
+            23 => 1 << 18,
+            19 | 25..=27 => 1 << 19,
+            _ => 0,
+        };
+        assert_eq!(a[33], fault::RESOURCE | reason);
         assert_eq!(&a[38..], &[0; 4]);
         assert_eq!(m, [5, 5, 9]);
     }
     abi[3] = 0x31014004;
+    for bit in [30, 31] {
+        abi[1] = 1 << bit;
+        let (a, _) = run_live(COPY, &abi, &[5, 2, 9]);
+        assert_eq!(a[33], fault::RESOURCE | (1 << 17));
+    }
     abi[1] = 1 << 16;
     let (a, _) = run_live(COPY, &abi, &[5, 2, 9]);
     assert_eq!(a[33], fault::RESOURCE);
@@ -103,7 +113,7 @@ fn ps5_live_wrap_and_bad_descriptor_do_not_claim() {
 #[test]
 fn ps5_live_rejects_unsupported_address_modes() {
     let o = Options::compute_wave(7, [1, 1, 1], 0, 0);
-    for (index, mask) in [(4, 1 << 12), (4, 1 << 13), (5, 1 << 24), (1, 1 << 20)] {
+    for (index, mask) in [(5, 1 << 24), (1, 1 << 20)] {
         let mut code = COPY.to_vec();
         code[index] ^= mask;
         let p = Isa::Ps5.decode_all(&code).unwrap();
@@ -111,4 +121,58 @@ fn ps5_live_rejects_unsupported_address_modes() {
     }
     let p = Isa::Ps5.decode_all(COPY).unwrap();
     assert!(lower_ps5_live_v1(&p, &Options::compute_wave(7, [33, 1, 1], 0, 0)).is_err());
+}
+#[test]
+fn ps5_live_linear_dword_address_modes() {
+    let mut abi = [0; 42];
+    let mem = [1, 2, 3, 4, 5, 6, 7, 8];
+    abi[..8].copy_from_slice(&[0xffff_fff8, 1 | (8 << 16), 3, 0x01014004, 1, 4, 0x14, 2]);
+    abi[36] = abi[0];
+    abi[37] = 1;
+    let mut code = [
+        0x7e020204, 0x7e040205, 0x7e0602a5, 0xe0703000, 0x80000301, 0xbf810000,
+    ];
+    for (mode, address, index) in [(0, 1, 0), (0x1000, 2, 1), (0x2000, 1, 2), (0x3000, 1, 3)] {
+        code[3] = 0xe0700000 | mode;
+        code[4] = 0x80000300 | address;
+        let (a, m) = run_live(&code, &abi, &mem);
+        assert_eq!(a[33], 0);
+        let mut expected = mem;
+        expected[index] = 37;
+        assert_eq!(m, expected);
+    }
+    code[3] = 0xe0703004;
+    let (a, m) = run_live(&code, &abi, &mem);
+    assert_eq!((a[33], m), (0, mem.to_vec()));
+    abi[3] = 0x11014004;
+    let (a, m) = run_live(&code, &abi, &mem);
+    assert_eq!((a[33], m[4]), (0, 37));
+    abi[4] = 3;
+    let (a, m) = run_live(&code, &abi, &mem);
+    assert_eq!((a[33], m), (0, mem.to_vec()));
+    assert_eq!(&a[38..], &[0; 4]);
+    abi[3] = 0x21014004;
+    let (a, _) = run_live(&code, &abi, &mem);
+    assert_eq!(a[33], fault::OUTSIDE);
+    assert_eq!(&a[38..], &[1, 24, 2, 4]);
+    abi[2] = 0;
+    let (a, m) = run_live(&code, &abi, &mem);
+    assert_eq!((a[33], m), (0, mem.to_vec()));
+    abi[1] = 1;
+    abi[2] = 8;
+    abi[3] = 0x31014004;
+    abi[5] = 0xffff_fffc;
+    let (a, m) = run_live(&code, &abi, &mem);
+    assert_eq!((a[33], m), (0, mem.to_vec()));
+    abi[5] = 0;
+    abi[4] = 0;
+    let load = [
+        0x7e020204, 0x7e040205, 0xe0303004, 0x80000301, 0xbf8c0000, 0xdc708000, 0x00060300,
+        0xbf810000,
+    ];
+    for (num, want) in [(8, 2), (7, 0)] {
+        abi[2] = num;
+        let (a, m) = run_live(&load, &abi, &mem);
+        assert_eq!((a[33], m[7]), (0, want));
+    }
 }

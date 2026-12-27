@@ -552,5 +552,8 @@ pub mod fault {
     pub const TRAP: u32 = 64;
     pub const LDS_PADDING: u32 = 128;
     pub const WRAP: u32 = 1 << 16;
+    pub const SWIZZLE: u32 = 1 << 17;
+    pub const ADD_TID: u32 = 1 << 18;
+    pub const RESERVED: u32 = 1 << 19;
     pub const QUAD_LAYOUT: u32 = 0x4000_0000;
 }

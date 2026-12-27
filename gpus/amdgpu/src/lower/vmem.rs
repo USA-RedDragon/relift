@@ -175,17 +175,9 @@ impl Tx {
         let tid = self.nz(tid);
         let oob = self.opk(op::SHIFT_RIGHT_LOGICAL, w3, 28);
         let oob = self.opk(op::BITWISE_AND, oob, 3);
-        let mut bad = self.or_b(swz, tid);
-        if self.live_view {
-            let upper = self.testk(op::U_GREATER_THAN, w1, 0xffff);
-            let scalar = self.testk(op::I_NOT_EQUAL, w3, 0x3101_4004);
-            let identity = self.testk(op::I_NOT_EQUAL, w3, 0x3101_4fac);
-            let form = self.and_b(scalar, identity);
-            let reject = self.or_b(upper, form);
-            bad = self.or_b(bad, reject);
-        }
+        let bad = self.or_b(swz, tid);
         let exec = self.sreg(EXEC_LO);
-        Ok(Buf {
+        let mut b = Buf {
             base,
             stride,
             num,
@@ -199,7 +191,27 @@ impl Tx {
             vaddr,
             data,
             exec,
-        })
+        };
+        if self.live_view {
+            let flags = self.opk(op::BITWISE_AND, w1, 0xc000_0000);
+            let swizzle = self.nz(flags);
+            let bits = self.opk(op::BITWISE_AND, w3, 0x0e18_0000);
+            let reserved = self.nz(bits);
+            self.resource_fault(&b, swizzle, fault::SWIZZLE);
+            self.resource_fault(&b, tid, fault::ADD_TID);
+            self.resource_fault(&b, reserved, fault::RESERVED);
+            let word = self.opk(op::BITWISE_AND, w3, !0x3000_0000);
+            let scalar = self.testk(op::I_NOT_EQUAL, word, 0x0101_4004);
+            let identity = self.testk(op::I_NOT_EQUAL, word, 0x0101_4fac);
+            let form = self.and_b(scalar, identity);
+            let raw = self.testk(op::I_EQUAL, oob, 3);
+            let strided = self.nz(stride);
+            let ambiguous = self.and_b(raw, strided);
+            let reject = self.or_b(swizzle, form);
+            let reject = self.or_b(reject, ambiguous);
+            b.bad = self.or_b(bad, reject);
+        }
+        Ok(b)
     }
 
     /// Reports `bad` resources of a wave with lanes running.
@@ -229,6 +241,11 @@ impl Tx {
         } else {
             self.cu(0)
         };
+        if self.live_view {
+            let v = self.zext(voff);
+            let off = self.opk64(op::I_ADD, v, u64::from(b.inst_off));
+            return (self.zext(index), off);
+        }
         let off = self.opk(op::I_ADD, voff, b.inst_off);
         (self.zext(index), self.zext(off))
     }
@@ -271,8 +288,12 @@ impl Tx {
             kind(i, "BUFFER_")?
         };
         let b = self.buffer(i)?;
-        let not_raw = self.testk(op::I_NOT_EQUAL, b.oob, 3);
-        let bad = self.or_b(b.bad, not_raw);
+        let bad = if self.live_view {
+            b.bad
+        } else {
+            let not_raw = self.testk(op::I_NOT_EQUAL, b.oob, 3);
+            self.or_b(b.bad, not_raw)
+        };
         self.resource_fault(&b, bad, fault::RESOURCE);
         let good = self.not_b(bad);
         let data = b.data;
@@ -293,6 +314,20 @@ impl Tx {
             let valid = move |t: &mut Tx, c: u32| {
                 let end = t.opk64(op::I_ADD, checked, u64::from(4 * c) + size);
                 let inside = t.test(op::U_LESS_THAN_EQUAL, end, limit);
+                if t.live_view {
+                    let at = t.opk64(op::I_ADD, off, u64::from(4 * c));
+                    let in_stride = t.test(op::U_LESS_THAN, at, st);
+                    let in_index = t.test(op::U_LESS_THAN, idx, limit);
+                    let structured = t.and_b(in_index, in_stride);
+                    let index_only = t.testk(op::I_EQUAL, b.oob, 1);
+                    let first = t.sel_b(index_only, in_index, structured);
+                    let nonempty = t.nz(b.num);
+                    let raw = t.testk(op::I_EQUAL, b.oob, 3);
+                    let last = t.sel_b(raw, inside, nonempty);
+                    let indexed = t.testk(op::U_LESS_THAN, b.oob, 2);
+                    let valid = t.sel_b(indexed, first, last);
+                    return t.and_b(valid, good);
+                }
                 t.and_b(inside, good)
             };
             if atomic.is_some() || float {

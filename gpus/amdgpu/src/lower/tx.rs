@@ -1642,8 +1642,9 @@ pub fn lower_ps5_live_v1(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
                 }
                 "ENC_MUBUF" => {
                     !matches!(i.name(), "BUFFER_LOAD_DWORD" | "BUFFER_STORE_DWORD")
-                        || i.field("OFFEN") != Some(0)
-                        || i.field("IDXEN") != Some(0)
+                        || (i.field("OFFEN") == Some(1)
+                            && i.field("IDXEN") == Some(1)
+                            && i.field("VADDR") == Some(255))
                         || i.field("SOFFSET") != Some(128)
                 }
                 "ENC_FLAT_GLBL" => !matches!(i.name(), "GLOBAL_LOAD_DWORD" | "GLOBAL_STORE_DWORD"),
