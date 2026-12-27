@@ -107,7 +107,14 @@ struct n64_dd {
 };
 
 /** @brief The save stores, bits of the dirty mask. */
-enum { SAVE_EEPROM = 1, SAVE_SRAM = 2, SAVE_FLASH = 4 };
+enum { SAVE_EEPROM = 1, SAVE_SRAM = 2, SAVE_FLASH = 4, SAVE_PAK1 = 8, SAVE_PAK2 = 16, SAVE_PAK3 = 32, SAVE_PAK4 = 64 };
+
+enum { RL_N64_PAK_SIZE = 0x8000 };
+typedef struct n64_pak {
+    uint8_t ram[RL_N64_PAK_SIZE];
+    uint8_t kind;
+    bool formatted, changed, address_error, probe, rumbling;
+} n64_pak;
 
 /** @brief The PI device a cartridge bus access reaches. */
 enum { BUS_NONE, BUS_ROM, BUS_SRAM, BUS_FLASH, BUS_DD };
@@ -251,6 +258,7 @@ struct rl_n64 {
         bool joy_skip[5];
         bool joy_reset[5];
         n64_pad pad[4];
+        n64_pak pak[4];
         bool pad_ports;
     } pif;
 
@@ -457,6 +465,13 @@ void rl_n64_pif_dma_write(rl_n64 *m, uint32_t a, uint32_t dram);
 uint32_t rl_n64_pif_estimate(const rl_n64 *m);
 /** @brief One standard controller's joybus command: send bytes in input, recv expected back in output. Returns bit 0 valid, bit 1 over. */
 unsigned rl_n64_pad_comm(rl_n64 *m, unsigned port, unsigned send, unsigned recv, const uint8_t *input, uint8_t *output);
+void rl_n64_pak_declare(void);
+void rl_n64_pak_disconnect(rl_n64 *m, unsigned port);
+void rl_n64_pak_refresh(rl_n64 *m);
+uint8_t rl_n64_pak_status(rl_n64 *m, unsigned port);
+bool rl_n64_pak_address(rl_n64 *m, unsigned port, uint16_t encoded);
+void rl_n64_pak_read(const rl_n64 *m, unsigned port, unsigned address, uint8_t *data, unsigned n);
+void rl_n64_pak_write(rl_n64 *m, unsigned port, unsigned address, const uint8_t *data, unsigned n);
 
 /** @brief AI register read (index 0 to 7), with the DAC brought up to now. */
 uint32_t rl_n64_ai_read(rl_n64 *m, unsigned index);

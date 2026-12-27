@@ -300,14 +300,13 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 
 ### Nintendo 64
 
-#### Controllers 2 to 4 and accessories (medium)
+#### Alternative controllers and accessories (medium)
 
-- Missing: Joybus can address four pad slots but only `p1` is fed by host input. Standard pad pak commands acknowledge as a pad with no accessory. There is no Controller Pak storage, Rumble Pak, Transfer Pak, mouse, keyboard or VRU.
-- Why: local multiplayer and saving to a Controller Pak are unavailable through the player runtime.
-- Where: `runtime/guests/n64/pif.c`, `runtime/guests/n64/pad.c`, `runtime/guests/n64/save.c`; `core/input/src/native.rs`.
-- Read first: n64brew's Joybus and PIF pages and libdragon's pad code.
-- Verify: independent host pad inputs in SI tests; accessory commands and saved data read back in a synthetic ROM.
-- **Good first issue:** wire standard pads 2 to 4 (small).
+- Missing: Transfer Pak, Bio Sensor, mouse, Randnet keyboard, train controller and VRU. The browser input transport still exposes only `p1`.
+- Why: software that requests those devices sees a disconnected or unsupported device.
+- Where: `runtime/guests/n64/pif.c`, `runtime/guests/n64/pad.c`, and `runtime/guests/n64/pak.c`.
+- Read first: N64brew's Joybus and PIF pages and libdragon's pad code.
+- Verify: compare device-specific commands and state with hardware, then exercise the packets and configured input in a synthetic guest.
 
 #### Cartridge checksums and high-level boot state (small)
 

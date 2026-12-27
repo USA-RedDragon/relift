@@ -84,6 +84,7 @@ rl_n64 *rl_n64_create(const uint8_t *rom, size_t rom_len)
     rl_n64_sp_init(m);
     rl_n64_pif_init(m);
     rl_n64_cart_init(m);
+    rl_n64_pak_declare();
     rl_n64_ai_init(m);
     return m;
 }
@@ -101,6 +102,8 @@ void rl_n64_destroy(rl_n64 *m)
         rl_n64_si_detach(m);
         rl_n64_cart_detach(m);
     }
+    for (unsigned i = 0; i < 4; ++i)
+        rl_n64_pak_disconnect(m, i);
     rl_n64_dd_free(m);
     free(m->code.state);
     free(m->code.sp_runs);

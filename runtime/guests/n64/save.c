@@ -24,10 +24,28 @@ static const struct {
     uint8_t store;
     const char *ext;
 /* coverage: n64/modes save.detect save.files */
-} stores[] = {{SAVE_EEPROM, ".eep"}, {SAVE_SRAM, ".sra"}, {SAVE_FLASH, ".fla"}};
+} stores[] = {
+    {SAVE_EEPROM, ".eep"}, {SAVE_SRAM, ".sra"}, {SAVE_FLASH, ".fla"}, {SAVE_PAK1, ".p1.mpk"},
+    {SAVE_PAK2, ".p2.mpk"}, {SAVE_PAK3, ".p3.mpk"}, {SAVE_PAK4, ".p4.mpk"},
+};
+
+enum { SAVE_EXT_SPACE = sizeof ".p1.mpk" };
+
+static n64_pak *saved_pak(rl_n64 *m, uint8_t store)
+{
+    for (unsigned i = 0; i < 4; ++i)
+        if (store == (SAVE_PAK1 << i))
+            return &m->pif.pak[i];
+    return NULL;
+}
 
 static uint8_t *data_of(rl_n64 *m, uint8_t store, size_t *len)
 {
+    n64_pak *p = saved_pak(m, store);
+    if (p) {
+        *len = sizeof p->ram;
+        return p->ram;
+    }
     switch (store) {
     case SAVE_EEPROM:
         *len = m->cart.eeprom_len;
@@ -52,11 +70,15 @@ static int load_store(rl_n64 *m, uint8_t store, const uint8_t *data, size_t len)
             return -1;
         memset(m->cart.eeprom, 0xFF, sizeof m->cart.eeprom);
         m->cart.eeprom_len = (uint32_t)len;
-    } else if (len != (store == SAVE_SRAM ? SRAM_LEN : FLASH_LEN)) {
-        return -1;
     }
     size_t n;
-    memcpy(data_of(m, store, &n), data, len);
+    uint8_t *out = data_of(m, store, &n);
+    if (len != n)
+        return -1;
+    memcpy(out, data, len);
+    n64_pak *p = saved_pak(m, store);
+    if (p)
+        p->formatted = true;
     if (store == SAVE_FLASH)
         m->cart.flash_armed = true;
     m->cart.dirty &= (uint8_t)~store;
@@ -68,7 +90,7 @@ int rl_n64_save_load(rl_n64 *m, const char *base)
     int loaded = 0;
     bool failed = false;
     size_t bl = strlen(base);
-    char *path = malloc(bl + 5);
+    char *path = malloc(bl + SAVE_EXT_SPACE);
     uint8_t *buf = malloc(FLASH_LEN + 1);
     if (!path || !buf) {
         free(path);
@@ -76,7 +98,7 @@ int rl_n64_save_load(rl_n64 *m, const char *base)
         return -1;
     }
     for (unsigned i = 0; i < sizeof stores / sizeof stores[0]; i++) {
-        snprintf(path, bl + 5, "%s%s", base, stores[i].ext);
+        snprintf(path, bl + SAVE_EXT_SPACE, "%s%s", base, stores[i].ext);
         FILE *f = rl_file_save_open(path);
         if (!f)
             continue;
@@ -102,7 +124,7 @@ int rl_n64_save_write(rl_n64 *m, const char *base)
 {
     int written = 0;
     size_t bl = strlen(base);
-    char *path = malloc(bl + 5);
+    char *path = malloc(bl + SAVE_EXT_SPACE);
     if (!path)
         return -1;
     for (unsigned i = 0; i < sizeof stores / sizeof stores[0]; i++) {
@@ -110,7 +132,7 @@ int rl_n64_save_write(rl_n64 *m, const char *base)
             continue;
         size_t len;
         const uint8_t *data = data_of(m, stores[i].store, &len);
-        snprintf(path, bl + 5, "%s%s", base, stores[i].ext);
+        snprintf(path, bl + SAVE_EXT_SPACE, "%s%s", base, stores[i].ext);
         if (!rl_n64_write_file(path, data, len)) {
             free(path);
             return -1;

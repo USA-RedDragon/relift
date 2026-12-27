@@ -88,7 +88,10 @@ Saves go in the user folder's `save` folder as `<rom name>.eep`, `.sra` and `.fl
 `--save BASE` change the place, `--no-save` turns it off); only the stores
 the game changed are written. EEPROM is reported as 16 Kbit unless a 512-byte
 `.eep` exists; a game that only addresses blocks below 64 works the same
-either way. The Controller Pak is absent.
+either way. Set `n64.p1.pak` through `n64.p4.pak` to `controller` or `rumble`
+to insert a virtual accessory; the default is `none`. A 32 KiB Controller
+Pak starts with an empty filesystem and uses a per-game, per-port save
+(`<rom name>.p1.mpk`, and likewise for the other ports).
 
 The picture is what VI scans out (ares' software path: 640 by 480, or 576
 for a PAL cartridge, scaled and window-clipped by the video registers, one

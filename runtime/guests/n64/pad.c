@@ -1,8 +1,8 @@
 /**
  * @file pad.c
  * @brief Standard controllers on the four Joybus ports: buttons and sticks
- * from the caller or native input bindings, and the responses of a controller
- * with no pak inserted. The channel layout is documented in
+ * from the caller or native input bindings, and accessory bus commands.
+ * The channel layout is documented in
  * https://n64brew.dev/wiki/PIF-NUS#Joybus_frame_(controller_and_EEPROM_communication).
  *
  * The command answers are ported from ares (n64/controller/gamepad), which
@@ -128,10 +128,11 @@ void rl_n64_set_pad(rl_n64 *m, unsigned port, uint16_t buttons, int8_t x, int8_t
 
 void rl_n64_pad_remove(rl_n64 *m, unsigned port)
 {
-    if (m && port < 4)
-        memset(&m->pif.pad[port], 0, sizeof m->pif.pad[port]);
-    if (m && port < 4)
-        publish(port, false, 0, 0, 0);
+    if (!m || port >= 4)
+        return;
+    rl_n64_pak_disconnect(m, port);
+    memset(&m->pif.pad[port], 0, sizeof m->pif.pad[port]);
+    publish(port, false, 0, 0, 0);
 }
 
 /** @brief Samples the native port table for one connected controller. */
@@ -216,6 +217,7 @@ void rl_n64_pad_refresh(rl_n64 *m)
 {
     if (m->pif.pad_ports)
         sample_ports(m);
+    rl_n64_pak_refresh(m);
 }
 
 unsigned rl_n64_pad_comm(rl_n64 *m, unsigned port, unsigned send, unsigned recv, const uint8_t *input, uint8_t *output)
@@ -227,7 +229,7 @@ unsigned rl_n64_pad_comm(rl_n64 *m, unsigned port, unsigned send, unsigned recv,
         output[0] = 0x05;
         output[1] = 0x00;
         /* coverage: n64/modes pif.pak.status-byte */
-        output[2] = 0x02;
+        output[2] = rl_n64_pak_status(m, port);
         valid = true;
     }
 
@@ -246,16 +248,25 @@ unsigned rl_n64_pad_comm(rl_n64 *m, unsigned port, unsigned send, unsigned recv,
     if (input[0] == 0x02 && send >= 3 && recv >= 1) {
         unsigned n = recv < 33 ? recv : 33;
         memset(output, 0, n);
+        unsigned encoded = (unsigned)input[1] << 8 | input[2];
+        bool active = rl_n64_pak_address(m, port, (uint16_t)encoded);
+        if (active)
+            rl_n64_pak_read(m, port, encoded & ~31u, output, n < 32 ? n : 32);
         valid = true;
         if (recv >= 33)
-            output[32] = data_crc(output) ^ 0xFF;
+            output[32] = data_crc(output) ^ (active ? 0u : 0xFFu);
     }
 
     /* coverage: n64/registers joybus:0x03 */
     if (input[0] == 0x03 && send >= 4 && recv >= 1) {
         unsigned n = send - 3 < 32 ? send - 3 : 32;
+        unsigned encoded = (unsigned)input[1] << 8 | input[2];
+        bool active = rl_n64_pak_address(m, port, (uint16_t)encoded);
+        if (active)
+            rl_n64_pak_write(m, port, encoded & ~31u, &input[3], n);
         output[0] = n == 32 ? data_crc(&input[3]) : 0x00;
-        output[0] ^= 0xFF;
+        if (!active)
+            output[0] ^= 0xFF;
         valid = true;
     }
 
