@@ -154,7 +154,7 @@ static const char *const g_imports[] = {
     "scePadSetVibration", "scePadSetLightBar", "scePadResetLightBar", "scePadSetTriggerEffect", "scePadGetTriggerEffectState",
     "getargc", "getargv", "clock_gettime", "gettimeofday", "sceKernelGetProcParam",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
-    "lseek", "sigaction", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
+    "lseek", "sigaction", "signal", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
     "pthread_setspecific", "pthread_equal", "pthread_mutex_unlock", "pthread_cond_timedwait", "poll", "pthread_rwlock_unlock",
     "pthread_detach", "pthread_mutexattr_init", "pthread_mutex_lock", "munmap", "pthread_mutex_destroy", "pthread_mutex_trylock",
     "sched_yield", "pthread_join", "pthread_getspecific", "pthread_mutexattr_destroy", "pthread_self", "pthread_mutexattr_settype",
@@ -3395,7 +3395,6 @@ static void check_selected_import_reports(const char *only)
         { "sceKernelGetModuleInfoForUnwind", "libkernel", UINT64_C(0x4694092552938853) },
         { "sceKernelGetModuleInfoFromAddr", "libkernel", UINT64_C(0x7fb28139a7f2b17a) },
         { "sceKernelInternalMemoryGetModuleSegmentInfo", "libkernel", UINT64_C(0xfd84d6faa5dcdc24) },
-        { "signal", "libkernel", UINT64_C(0x5400dcdcc350ddc3) },
         { "sceAppContentInitialize", "libSceAppContent", UINT64_C(0x47d940f363ab68db) },
         { "sceAppContentAppParamGetInt", "libSceAppContent", UINT64_C(0xf7d6fcd88297a47e) },
         { "sceWebBrowserDialogInitialize", "libSceWebBrowserDialog", UINT64_C(0x8ea6fb1e7b454057) },
@@ -3555,7 +3554,6 @@ TEST(orbis_report_remaining_kernel_calls_in_private)
     check_selected_import_reports("sceKernelGetModuleInfoForUnwind");
     check_selected_import_reports("sceKernelGetModuleInfoFromAddr");
     check_selected_import_reports("sceKernelInternalMemoryGetModuleSegmentInfo");
-    check_selected_import_reports("signal");
 }
 
 TEST(orbis_report_unconfigured_user_profile_stops_are_private)
@@ -6291,6 +6289,56 @@ TEST(orbis_raise_uses_the_low_signed_signal_word)
     CHECK_EQ(H1("raise", UINT64_C(0x12345678ffffffff)), (uint64_t)-1);
     CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
     CHECK_EQ(g_handler_hits, 1);
+}
+
+TEST(orbis_ps5_libkernel_signal_installs_a_persistent_guest_handler)
+{
+    uint64_t nid;
+    CHECK(rl_orbis_nid_parse("VADc3MNQ3cM", &nid));
+    const rl_orbis_hle *entry = rl_orbis_hle_find(nid);
+    CHECK(entry != NULL);
+    CHECK(!strcmp(entry->name, "signal"));
+    CHECK(entry->library && !strcmp(entry->library, "libkernel"));
+    CHECK_EQ(entry->profiles, RL_ORBIS_HLE_PS5);
+
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t signum = UINT64_C(0xa5a5a5a50000000a);
+    const uint64_t handler = CODE + 0x300;
+    const uint64_t old_handler = UINT64_C(0x1200400300);
+    const uint32_t errno_marker = 0x7777;
+    CHECK(rl_orbis_write(H0("__error"), &errno_marker, sizeof errno_marker));
+    CHECK_EQ(H2("signal", signum, old_handler), 0);
+    CHECK_EQ(rl_orbis_errno(), errno_marker);
+    CHECK_EQ(H3("sigaction", 10, 0, DATA), 0);
+    CHECK_EQ(rl_orbis_ld64(DATA), old_handler);
+
+    uint64_t act[4] = { old_handler, 0x44, UINT64_MAX, UINT64_MAX };
+    CHECK(rl_orbis_write(DATA, act, sizeof act));
+    CHECK_EQ(H3("sigaction", 10, DATA, 0), 0);
+    CHECK_EQ(H2("signal", signum, handler), old_handler);
+    CHECK_EQ(H3("sigaction", 10, 0, DATA), 0);
+    CHECK(rl_orbis_read(DATA, act, sizeof act));
+    CHECK_EQ(act[0], handler);
+    CHECK_EQ(act[1], 2);
+    CHECK_EQ(act[2], 0);
+    CHECK_EQ(act[3], 0);
+
+    const uint64_t invalid[] = { UINT64_C(0x12345678ffffffff), 0, 9, 17, 129 };
+    for (size_t i = 0; i < sizeof invalid / sizeof *invalid; i++) {
+        CHECK_EQ(H2("signal", invalid[i], 1), UINT64_MAX);
+        CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
+    }
+    g_handler_hits = 0;
+    CHECK_EQ(H1("raise", 10), 0);
+    CHECK_EQ(g_handler_hits, 1);
+    CHECK_EQ(g_handler_sig, 10);
+    CHECK_EQ(H1("raise", 10), 0);
+    CHECK_EQ(g_handler_hits, 2);
+    CHECK_EQ(H2("signal", signum, 1), handler);
+    CHECK_EQ(H1("raise", 10), 0);
+    CHECK_EQ(g_handler_hits, 2);
+    CHECK_EQ(H2("signal", signum, 0), 1);
 }
 
 TEST(orbis_return_stubs_follow_the_last_import)

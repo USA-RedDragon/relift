@@ -88,6 +88,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x52a0c68d7039c943ull, "munmap", h_munmap, NULL, RL_ORBIS_HLE_BOTH },
     { 0x536249b52a8d2992ull, "sceVideoOutGetEventId", h_sceVideoOutGetEventId, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
     { 0x538e8dc0e889a72bull, "sceVideoOutSubmitFlip", h_sceVideoOutSubmitFlip, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
+    { 0x5400dcdcc350ddc3ull, "signal", h_signal, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x540cecc2f4ce0b32ull, "unlink", h_unlink, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x58571f2f697389daull, "sceKernelQueryMemoryProtection", h_sceKernelQueryMemoryProtection, NULL, RL_ORBIS_HLE_BOTH },
     { 0x589deba85c3299ecull, "sceRtcFormatRFC3339", h_sceRtcFormatRFC3339, "libSceRtc", RL_ORBIS_HLE_PS5 },
@@ -320,4 +321,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xff81827d874d175bull, "sceImeUpdate", h_sceImeUpdate, "libSceIme", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 313;
+const size_t rl_orbis_hle_count = 314;

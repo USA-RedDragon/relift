@@ -80,6 +80,7 @@ _ioctl
 nanosleep
 lseek
 sigaction
+signal
 _exit
 pthread_cond_broadcast
 pthread_rwlock_wrlock

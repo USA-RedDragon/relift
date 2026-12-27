@@ -14,7 +14,7 @@
 
 enum { NSIG_GUEST = 128, SIG_DFL_VALUE = 0, SIG_IGN_VALUE = 1 };
 
-enum { FB_SA_RESETHAND = 4, FB_SA_NODEFER = 0x10, FB_SA_SIGINFO = 0x40 };
+enum { FB_SA_RESTART = 2, FB_SA_RESETHAND = 4, FB_SA_NODEFER = 0x10, FB_SA_SIGINFO = 0x40 };
 
 enum { SIGKILL_NUM = 9, SIGSTOP_NUM = 17, SIGURG_NUM = 16, SIGCONT_NUM = 19, SIGCHLD_NUM = 20, SIGWINCH_NUM = 28, SIGINFO_NUM = 29 };
 
@@ -227,6 +227,18 @@ uint64_t h_sigaction(rl_orbis_call *k)
         pthread_mutex_unlock(&g_sig_lock);
     }
     return 0;
+}
+
+uint64_t h_signal(rl_orbis_call *k)
+{
+    int32_t sig = (int32_t)k->a[0];
+    if (!sig_valid(sig) || sig == SIGKILL_NUM || sig == SIGSTOP_NUM)
+        return rl_orbis_fail(RL_ORBIS_EINVAL);
+    pthread_mutex_lock(&g_sig_lock);
+    uint64_t old_handler = g_sig[sig].handler;
+    g_sig[sig] = (sig_entry){ .handler = k->a[1], .flags = FB_SA_RESTART };
+    pthread_mutex_unlock(&g_sig_lock);
+    return old_handler;
 }
 
 uint64_t h_raise(rl_orbis_call *k)

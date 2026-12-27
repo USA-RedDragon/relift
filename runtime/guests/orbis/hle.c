@@ -447,7 +447,6 @@ static const struct {
     { UINT64_C(0x4694092552938853), 26, "sceKernelGetModuleInfoForUnwind" },
     { UINT64_C(0x7fb28139a7f2b17a), 26, "sceKernelGetModuleInfoFromAddr" },
     { UINT64_C(0xfd84d6faa5dcdc24), 26, "sceKernelInternalMemoryGetModuleSegmentInfo" },
-    { UINT64_C(0x5400dcdcc350ddc3), 26, "signal" },
 };
 
 static const char *detail_import_name(const bound *b)

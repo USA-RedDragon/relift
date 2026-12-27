@@ -1,0 +1,5 @@
+# Orbis PS5 libkernel `signal`
+
+The [orbdata PS5 libkernel measurement](https://github.com/orbkit-dev/orbdata/blob/4d899a8687592a2d0a50ca5fd6f002dfd1677b67/measured/ps5/libkernel/core.json) for `VADc3MNQ3cM` observes a 32-bit signal number, a 64-bit handler forwarded in the action record, and a 64-bit return. [FreeBSD's BSD `signal` wrapper](https://github.com/freebsd/freebsd-src/blob/d106002967eff712894ab8b5337bbbff106ce5e0/lib/libc/gen/signal.c#L46-L58) establishes the empty action mask and previous-handler or `SIG_ERR` return convention.
+
+The PS5 libkernel binding uses the same guest dispositions and delivery as `sigaction` and `raise`. It follows the existing guest `sigaction` registration limits; invalid signal numbers and attempts to register `SIGKILL` or `SIGSTOP` return `SIG_ERR` and set guest `errno` to `EINVAL`. The wrapper records BSD's default `SA_RESTART` flag so a `sigaction` query reports it, but does not implement `siginterrupt` or restart interrupted operations. This is guest signal delivery, not host signal forwarding. No PS4 binding is added.

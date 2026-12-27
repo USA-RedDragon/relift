@@ -4803,7 +4803,7 @@ siginterrupt	freebsd
 sigisemptyset	freebsd
 sigismember	freebsd
 siglongjmp	freebsd
-signal	freebsd
+signal	freebsd,relift
 signalcontext	freebsd
 signgam	freebsd
 significand	freebsd
