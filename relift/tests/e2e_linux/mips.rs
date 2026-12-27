@@ -247,6 +247,28 @@ fn mips_o32_little_endian_branch_likely() {
     );
 }
 
+#[test]
+fn mips_o32_big_endian_full_sync() {
+    check_program(
+        "mips",
+        4001,
+        include_bytes!("mips_sync.S"),
+        b"mips sync\n",
+        20,
+    );
+}
+
+#[test]
+fn mips_o32_little_endian_full_sync() {
+    check_program(
+        "mipsel",
+        4246,
+        include_bytes!("mips_sync.S"),
+        b"mips sync\n",
+        20,
+    );
+}
+
 fn check_program(arch: &str, exit_nr: u32, assembly: &[u8], stdout: &[u8], code: i32) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
