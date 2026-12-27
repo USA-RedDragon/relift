@@ -6,6 +6,7 @@ cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	addiu 
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	add addi addu sub subu dadd daddi daddu dsub dsubu
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	and andi or ori xor xori nor slt sltu slti sltiu
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	sllv sra srav srl srlv dsllv dsra dsra32 dsrav dsrl dsrlv
+cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	rotr rotrv drotr drotr32 drotrv
 runtime/guests/linux/mips64/arch_mips64.c	coverage	linux/syscalls-mips-n32	6001 6058 6205
 runtime/guests/linux/mips64/arch_mips64.c	coverage	linux/syscalls-mips-n64	5001 5058 5205
 runtime/guests/segacd/machine.c	coverage	segacd/modes	cart.mode

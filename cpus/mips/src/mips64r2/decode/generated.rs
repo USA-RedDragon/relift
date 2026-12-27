@@ -7,6 +7,16 @@
 /// A MIPS64r2 encoding: a decode clause of sail-cheri-mips or the overlay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
+    /// `ROTR`.
+    Rotr,
+    /// `ROTRV`.
+    Rotrv,
+    /// `DROTR`.
+    Drotr,
+    /// `DROTR32`.
+    Drotr32,
+    /// `DROTRV`.
+    Drotrv,
     /// `DADDIU`.
     Daddiu,
     /// `DADDU`.
@@ -97,15 +107,21 @@ pub enum Encoding {
 
 /// The mnemonic of every encoding, in `Encoding` order.
 pub(crate) const NAMES: &[&str] = &[
-    "DADDIU", "DADDU", "DADDI", "DADD", "ADD", "ADDI", "ADDU", "ADDIU", "DSUBU", "DSUB", "SUB",
-    "SUBU", "AND", "ANDI", "OR", "ORI", "NOR", "XOR", "XORI", "LUI", "DSLL", "DSLL32", "DSLLV",
-    "DSRA", "DSRA32", "DSRAV", "DSRL", "DSRL32", "DSRLV", "SLL", "SLLV", "SRA", "SRAV", "SRL",
-    "SRLV", "SLT", "SLTI", "SLTU", "SLTIU", "BNE", "SYSCALL", "LW", "LD",
+    "ROTR", "ROTRV", "DROTR", "DROTR32", "DROTRV", "DADDIU", "DADDU", "DADDI", "DADD", "ADD",
+    "ADDI", "ADDU", "ADDIU", "DSUBU", "DSUB", "SUB", "SUBU", "AND", "ANDI", "OR", "ORI", "NOR",
+    "XOR", "XORI", "LUI", "DSLL", "DSLL32", "DSLLV", "DSRA", "DSRA32", "DSRAV", "DSRL", "DSRL32",
+    "DSRLV", "SLL", "SLLV", "SRA", "SRAV", "SRL", "SRLV", "SLT", "SLTI", "SLTU", "SLTIU", "BNE",
+    "SYSCALL", "LW", "LD",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
 /// model's decode order.
 pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
+    (Encoding::Rotr, 0xffe0003f, 0x00200002, "base"),
+    (Encoding::Rotrv, 0xfc0007ff, 0x00000046, "base"),
+    (Encoding::Drotr, 0xffe0003f, 0x0020003a, "base"),
+    (Encoding::Drotr32, 0xffe0003f, 0x0020003e, "base"),
+    (Encoding::Drotrv, 0xfc0007ff, 0x00000056, "base"),
     (Encoding::Daddiu, 0xfc000000, 0x64000000, "base"),
     (Encoding::Daddu, 0xfc0007ff, 0x0000002d, "base"),
     (Encoding::Daddi, 0xfc000000, 0x60000000, "base"),

@@ -11,6 +11,123 @@ use crate::mips64r2::lift::{
 };
 use relift_ir::{BinOp, Builder, CmpOp, Width};
 
+/// `Rotr`.
+///
+/// Cut: rGPR, wGPR.
+fn rotr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 16) & 0x1f;
+    let s2: u128 = (w >> 11) & 0x1f;
+    let s3: u128 = (w >> 6) & 0x1f;
+    let v4 = st.gpr(b, (s1) as u8);
+    let v5 = b.extract(v4, 0, Width::new(32));
+    let s6: i128 = s3 as i128;
+    let v7 = b.konst(Width::new(128), (s6) as u128);
+    let v8 = b.extract(v7, 0, Width::new(32));
+    let v9 = b.bin(BinOp::LShr, v5, v8);
+    let s10: i128 = (32i128).wrapping_sub(s6);
+    let v11 = b.konst(Width::new(128), (s10) as u128);
+    let v12 = b.extract(v11, 0, Width::new(32));
+    let v13 = b.bin(BinOp::Shl, v5, v12);
+    let v14 = b.bin(BinOp::Or, v9, v13);
+    let v15 = b.sext(v14, Width::new(64));
+    st.set_gpr(b, (s2) as u8, v15, None);
+    Ok(())
+}
+
+/// `Rotrv`.
+///
+/// Cut: rGPR, wGPR.
+fn rotrv(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = (w >> 11) & 0x1f;
+    let v4 = st.gpr(b, (s2) as u8);
+    let v5 = b.extract(v4, 0, Width::new(32));
+    let v6 = st.gpr(b, (s1) as u8);
+    let v7 = b.extract(v6, 0, Width::new(5));
+    let v8 = b.zext(v7, Width::W128);
+    let v9 = b.extract(v8, 0, Width::new(32));
+    let v10 = b.bin(BinOp::LShr, v5, v9);
+    let v11 = b.konst(Width::new(128), 32u128);
+    let v12 = b.bin(BinOp::Sub, v11, v8);
+    let v13 = b.extract(v12, 0, Width::new(32));
+    let v14 = b.bin(BinOp::Shl, v5, v13);
+    let v15 = b.bin(BinOp::Or, v10, v14);
+    let v16 = b.sext(v15, Width::new(64));
+    st.set_gpr(b, (s3) as u8, v16, None);
+    Ok(())
+}
+
+/// `Drotr`.
+///
+/// Cut: rGPR, wGPR.
+fn drotr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 16) & 0x1f;
+    let s2: u128 = (w >> 11) & 0x1f;
+    let s3: u128 = (w >> 6) & 0x1f;
+    let v4 = st.gpr(b, (s1) as u8);
+    let s5: i128 = s3 as i128;
+    let v6 = b.konst(Width::new(128), (s5) as u128);
+    let v7 = b.extract(v6, 0, Width::new(64));
+    let v8 = b.bin(BinOp::LShr, v4, v7);
+    let s9: i128 = (64i128).wrapping_sub(s5);
+    let v10 = b.konst(Width::new(128), (s9) as u128);
+    let v11 = b.extract(v10, 0, Width::new(64));
+    let v12 = b.bin(BinOp::Shl, v4, v11);
+    let v13 = b.bin(BinOp::Or, v8, v12);
+    st.set_gpr(b, (s2) as u8, v13, None);
+    Ok(())
+}
+
+/// `Drotr32`.
+///
+/// Cut: rGPR, wGPR.
+fn drotr32(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 16) & 0x1f;
+    let s2: u128 = (w >> 11) & 0x1f;
+    let s3: u128 = (w >> 6) & 0x1f;
+    let v4 = st.gpr(b, (s1) as u8);
+    let s5: i128 = s3 as i128;
+    let s6: i128 = (32i128).wrapping_add(s5);
+    let v7 = b.konst(Width::new(128), (s6) as u128);
+    let v8 = b.extract(v7, 0, Width::new(64));
+    let v9 = b.bin(BinOp::LShr, v4, v8);
+    let s10: i128 = (64i128).wrapping_sub(s6);
+    let v11 = b.konst(Width::new(128), (s10) as u128);
+    let v12 = b.extract(v11, 0, Width::new(64));
+    let v13 = b.bin(BinOp::Shl, v4, v12);
+    let v14 = b.bin(BinOp::Or, v9, v13);
+    st.set_gpr(b, (s2) as u8, v14, None);
+    Ok(())
+}
+
+/// `Drotrv`.
+///
+/// Cut: rGPR, wGPR.
+fn drotrv(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = (w >> 11) & 0x1f;
+    let v4 = st.gpr(b, (s2) as u8);
+    let v5 = st.gpr(b, (s1) as u8);
+    let v6 = b.extract(v5, 0, Width::new(6));
+    let v7 = b.zext(v6, Width::W128);
+    let v8 = b.extract(v7, 0, Width::new(64));
+    let v9 = b.bin(BinOp::LShr, v4, v8);
+    let v10 = b.konst(Width::new(128), 64u128);
+    let v11 = b.bin(BinOp::Sub, v10, v7);
+    let v12 = b.extract(v11, 0, Width::new(64));
+    let v13 = b.bin(BinOp::Shl, v4, v12);
+    let v14 = b.bin(BinOp::Or, v9, v13);
+    st.set_gpr(b, (s3) as u8, v14, None);
+    Ok(())
+}
+
 /// `Daddiu`.
 ///
 /// Cut: rGPR, wGPR.
@@ -828,6 +945,11 @@ fn ld(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
 
 pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
     Some(match enc {
+        Encoding::Rotr => rotr,
+        Encoding::Rotrv => rotrv,
+        Encoding::Drotr => drotr,
+        Encoding::Drotr32 => drotr32,
+        Encoding::Drotrv => drotrv,
         Encoding::Daddiu => daddiu,
         Encoding::Daddu => daddu,
         Encoding::Daddi => daddi,
