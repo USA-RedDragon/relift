@@ -96,7 +96,7 @@ bool rl_orbis_compute_require(void)
 
 static bool native_dispatch(const rl_orbis_pm4_dispatch *d)
 {
-    return d->header == 0xc0031500u || d->header == 0xc0011600u;
+    return d->header == 0xc0031500u || d->header == 0xc0011600u || d->header == 0xc0021600u;
 }
 
 enum { USER_SGPR_MASK = 0x3e, TGID_X_EN = 0x80, WAVE32_INITIATOR = 0x8041 };

@@ -344,6 +344,89 @@ TEST(orbis_compute_live_view_orders_access_and_discards_failed_attempts)
     }
 }
 
+static bool mec_rd(uint64_t a, void *dst, size_t n)
+{
+    const uint64_t xyz = UINT64_C(0x100000000) + 512;
+    if (a == xyz && n == 12)
+        return rd(512, dst, n);
+    return rd(a, dst, n);
+}
+
+static bool mec_wr(uint64_t a, const void *src, size_t n)
+{
+    if (a == 32 && (mem[4] != 37 || mem[5] != 37 || mem[6] != 37))
+        return false;
+    return wr(a, src, n);
+}
+
+static bool mec_run_compute(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
+{
+    const rl_orbis_compute *kernel = user;
+    const char *why = rl_orbis_compute_state(p, d, kernel);
+    if (why)
+        return rl_orbis_pm4_fail(p, packet, "%s", why);
+    if (rl_orbis_compute_select(kernel, 1, p, d, NULL) != kernel)
+        return rl_orbis_pm4_fail(p, packet, "MEC fixture did not select the authored shader");
+    return rl_orbis_compute_dispatch(user, p, packet, d);
+}
+
+TEST(orbis_compute_mec_indirect_vulkan_publishes_before_completion)
+{
+    static const uint32_t shader[] = {
+        0xf4000202, 0xfa000008, 0xbf8c0000, 0x7e020208, 0xe0700000, 0x80000100, 0xbbfd0000,
+        0xdc308000, 0x02040000, 0xbf8c0000, 0xdc708004, 0x00040200, 0xbbfd0000, 0xbf810000,
+    };
+    static const uint32_t spv[] = {
+#include "compute_view_spv.inc"
+    };
+    rl_orbis_compute kernel = {
+        .code = shader, .code_bytes = sizeof shader, .spv = spv, .spv_bytes = sizeof spv,
+        .rsrc2 = 0x8e, .threads = { 1, 1, 1 }, .rsrc1_mode = 0xc0000,
+        .base = 16, .bytes = 12, .raw_buffer = true, .wave64 = true, .view_abi = 1,
+    };
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    const char *const refusals[] = { NULL, "unsupported MEC DISPATCH_INDIRECT", "not mapped", "compute live view requires one workgroup" };
+    for (unsigned i = 0; i < sizeof refusals / sizeof refusals[0]; ++i) {
+        memset(mem, 0, sizeof mem);
+        memcpy(mem + 512, shader, sizeof shader);
+        mem[3] = 0xaabbccdd;
+        mem[4] = 1;
+        mem[5] = 2;
+        mem[6] = 37;
+        mem[7] = 0xddccbbaa;
+        mem[128] = i == 3 ? 2 : 1;
+        mem[129] = mem[130] = 1;
+        const uint32_t commands[] = {
+            SH(0x207, 3), 1, 1, 1, SH(0x20c, 2), 8, 0,
+            SH(0x212, 2), 0xc0000, 0x8e,
+            SH(0x240, 7), 16, 0, 4, 0x31014fac, 16, 0, 0,
+            0xc0021600u, i == 2 ? 516 : 512, 1, i == 1 ? 0x8041 : 0x41,
+            0xc0004600u, 0x407,
+            0xc0064900u, 0x514, 1u << 29, 32, 0, 0x12345678, 0, 0,
+        };
+        memcpy(mem + 64, commands, sizeof commands);
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ .user = &kernel, .dispatch = mec_run_compute });
+        CHECK(p != NULL);
+        p->read = mec_rd;
+        p->write = mec_wr;
+        bool ok = rl_orbis_pm4_run(p, 256, sizeof commands / 4);
+        if (!ok)
+            fprintf(stderr, "MEC case %u: %s\n", i, p->error);
+        CHECK_EQ(ok, i == 0);
+        if (i)
+            CHECK(strstr(p->error, refusals[i]) != NULL);
+        CHECK_EQ(mem[3], 0xaabbccddu);
+        CHECK_EQ(mem[4], i ? 1 : 37);
+        CHECK_EQ(mem[5], i ? 2 : 37);
+        CHECK_EQ(mem[6], 37);
+        CHECK_EQ(mem[7], 0xddccbbaau);
+        CHECK_EQ(mem[8], i ? 0 : 0x12345678);
+        rl_orbis_pm4_free(p);
+    }
+}
+
 struct view_live_case {
     const uint32_t *code, *spv;
     size_t code_bytes, spv_bytes;
