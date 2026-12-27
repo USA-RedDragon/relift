@@ -1,6 +1,7 @@
 #include "abi_mips.h"
 #include "arch.h"
 #include "hostio.h"
+#include "mips_mman.h"
 #include "runner.h"
 
 #ifndef RL_LINUX_MIPS_BIG
@@ -183,6 +184,38 @@ TEST(mips_o32_rt_sigaction_uses_the_24_byte_guest_layout)
     for (uint32_t off = 8; off < 24; off += 4)
         CHECK_EQ(word(mem, old + off), 0);
     CHECK_EQ(word(mem, old + 24), 0xa5a5a5a5u);
+}
+
+TEST(mips_mapping_flags_translate_only_the_admitted_uapi_bits)
+{
+    const struct { uint64_t guest, canonical; } cases[] = {
+        { 0x001, L_MAP_SHARED },
+        { 0x002, L_MAP_PRIVATE },
+        { 0x012, L_MAP_PRIVATE | L_MAP_FIXED },
+        { 0x802, L_MAP_PRIVATE | L_MAP_ANONYMOUS },
+        { 0x100801, L_MAP_SHARED | L_MAP_ANONYMOUS | L_MAP_FIXED_NOREPLACE },
+    };
+    uint64_t flags = 0;
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        CHECK(lx_mips_mmap_flags(cases[i].guest, &flags));
+        CHECK_EQ(flags, cases[i].canonical);
+    }
+    CHECK(!lx_mips_mmap_flags(0x022, &flags));
+    CHECK(!lx_mips_mmap_flags(0x003, &flags));
+    CHECK(!lx_mips_mmap_flags(0x800, &flags));
+    CHECK(!lx_mips_mmap_flags(0x100000802ull, &flags));
+}
+
+TEST(mips_o32_mmap2_checks_the_stacked_arguments)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    c->r[29] = UINT32_MAX - 7;
+    CHECK_EQ(syscall_o32(c, 4210, 0, L_PAGE, L_PROT_READ, 0x802), RL_OK);
+    CHECK_EQ(c->r[2], L_EFAULT);
+    CHECK_EQ(c->r[7], 1);
+    CHECK_EQ(syscall_o32(c, 4210, 0, L_PAGE, L_PROT_READ, 0x022), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
 }
 
 TEST(mips_o32_unsupported_syscall_stops_instead_of_returning_errno)

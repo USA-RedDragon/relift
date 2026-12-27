@@ -2,6 +2,7 @@
 #include "arch.h"
 #include "gorder.h"
 #include "mips_errno.h"
+#include "mips_mman.h"
 
 #ifndef RL_LINUX_MIPS_BIG
 #define RL_LINUX_MIPS_BIG 0
@@ -24,6 +25,10 @@ enum {
     MIPS_SA_SIGINFO = 8,
     MIPS_SIGSET_BYTES = 16,
     MIPS_SIGACTION_WORDS = 6,
+    MIPS_NR_BRK = 4045,
+    MIPS_NR_MUNMAP = 4091,
+    MIPS_NR_MPROTECT = 4125,
+    MIPS_NR_MMAP2 = 4210,
     MIPS_NR_RT_SIGRETURN = 4193,
     MIPS_NR_RT_SIGACTION = 4194,
     MIPS_NR_GETTID = 4222,
@@ -196,6 +201,24 @@ static int64_t sys_rt_sigaction(rl_ctx *c, const uint64_t a[6])
     return a[1] ? lx_sigaction_swap(L_SIGUSR1, &next, NULL) : 0;
 }
 
+static int64_t sys_mmap2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    uint64_t flags;
+    if (!lx_mips_mmap_flags(a[3], &flags)) {
+        rl_guest_stop_at(c, "MIPS o32 mmap2 flags", c->pc - 4, "unsupported MIPS o32 mmap2 flags 0x%llx", (unsigned long long)a[3]);
+        return LX_PENDING;
+    }
+    if (!lx_mips_mmap_prot(a[2])) {
+        rl_guest_stop_at(c, "MIPS o32 mmap2 protection", c->pc - 4, "unsupported MIPS o32 mmap2 protection 0x%llx", (unsigned long long)a[2]);
+        return LX_PENDING;
+    }
+    uint32_t stack[2];
+    if (!lx_get_u32s((uint64_t)c->r[29] + 16, stack, 2))
+        return -L_EFAULT;
+    const uint64_t args[6] = {a[0], a[1], a[2], flags, stack[0], (uint64_t)stack[1] << 12};
+    return lx_dispatch(c, mem, NR_mmap, args);
+}
+
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     if (nr == LX_MIPS_O32_SET_THREAD_AREA) {
@@ -203,6 +226,15 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         return 0;
     }
     switch (nr) {
+    case MIPS_NR_BRK: return lx_dispatch(c, mem, NR_brk, a);
+    case MIPS_NR_MUNMAP: return lx_dispatch(c, mem, NR_munmap, a);
+    case MIPS_NR_MPROTECT:
+        if (!lx_mips_mmap_prot(a[2])) {
+            rl_guest_stop_at(c, "MIPS o32 mprotect protection", c->pc - 4, "unsupported MIPS o32 mprotect protection 0x%llx", (unsigned long long)a[2]);
+            return LX_PENDING;
+        }
+        return lx_dispatch(c, mem, NR_mprotect, a);
+    case MIPS_NR_MMAP2: return sys_mmap2(c, mem, a);
     case MIPS_NR_RT_SIGACTION: return sys_rt_sigaction(c, a);
     case MIPS_NR_GETTID: return lx_dispatch(c, mem, NR_gettid, a);
     case MIPS_NR_TKILL: {
