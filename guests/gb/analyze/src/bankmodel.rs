@@ -40,7 +40,8 @@ impl BankModel {
             | MapperKind::Mbc5
             | MapperKind::Mbc7
             | MapperKind::Huc1
-            | MapperKind::Huc3 => Some(BankModel {
+            | MapperKind::Huc3
+            | MapperKind::PocketCamera => Some(BankModel {
                 kind: Some(kind),
                 banks,
             }),
@@ -85,9 +86,11 @@ impl BankModel {
                 _ => None,
             },
             MapperKind::Mbc2 => (addr < 0x4000 && addr & 0x100 != 0).then_some(BankReg::Lo),
-            MapperKind::Mbc3 | MapperKind::Mbc7 | MapperKind::Huc1 | MapperKind::Huc3 => {
-                (0x2000..=0x3FFF).contains(&addr).then_some(BankReg::Lo)
-            }
+            MapperKind::Mbc3
+            | MapperKind::Mbc7
+            | MapperKind::Huc1
+            | MapperKind::Huc3
+            | MapperKind::PocketCamera => (0x2000..=0x3FFF).contains(&addr).then_some(BankReg::Lo),
             MapperKind::Mbc5 => match addr {
                 0x2000..=0x2FFF => Some(BankReg::Lo),
                 0x3000..=0x3FFF => Some(BankReg::Hi),
@@ -123,7 +126,7 @@ impl BankModel {
     fn direct_mask(kind: MapperKind) -> Option<u16> {
         match kind {
             MapperKind::Mbc7 => Some(0xFF),
-            MapperKind::Huc1 => Some(0x3F),
+            MapperKind::Huc1 | MapperKind::PocketCamera => Some(0x3F),
             MapperKind::Huc3 => Some(0x7F),
             _ => None,
         }

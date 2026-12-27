@@ -108,7 +108,16 @@ fn mbc7_discovers_reset_bank_zero_and_high_rom_bit() {
 
 #[test]
 fn huc1_discovers_six_bit_rom_banks_including_zero() {
-    let r = Cart::new(0xff, 0x06)
+    check_six_bit_rom_banks(0xff);
+}
+
+#[test]
+fn pocket_camera_discovers_six_bit_rom_banks_including_zero() {
+    check_six_bit_rom_banks(0xfc);
+}
+
+fn check_six_bit_rom_banks(cart_type: u8) {
+    let r = Cart::new(cart_type, 0x06)
         .put(
             0,
             0x150,

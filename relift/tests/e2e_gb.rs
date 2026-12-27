@@ -25,6 +25,11 @@ fn huc3_release_executes_reset_zero_and_masked_rom_banks() {
     banked_release_runs(0xfe, 0x07, [(1, 1), (0, 0), (0xff, 0x7f)]);
 }
 
+#[test]
+fn pocket_camera_release_executes_reset_zero_and_masked_rom_banks() {
+    banked_release_runs(0xfc, 0x06, [(1, 1), (0, 0), (0x7f, 0x3f)]);
+}
+
 fn banked_release_runs(cart_type: u8, rom_size: u8, banks: [(u8, u8); 3]) {
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");
