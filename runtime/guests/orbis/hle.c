@@ -1008,6 +1008,7 @@ static int run_program(void *arg)
         rl_orbis_pad_reset();
         rl_orbis_netctl_reset();
         rl_orbis_system_service_reset();
+        rl_orbis_app_content_reset();
     }
     rl_orbis_equeue_reset();
     rl_orbis_kernel_sync_reset();
