@@ -2689,7 +2689,7 @@ TEST(orbis_gfx10_submit_dcb_import)
 #include "compute_spv.inc"
     };
     static const rl_orbis_compute kernel = {
-        .code = code, .code_bytes = sizeof code, .spv = spv, .spv_bytes = sizeof spv, .user_sgprs = 3, .rsrc1_mode = 0x8f0000, .base = OUTPUT, .bytes = 16
+        .code = code, .code_bytes = sizeof code, .spv = spv, .spv_bytes = sizeof spv, .rsrc2 = 6, .rsrc1_mode = 0x8f0000, .base = OUTPUT, .bytes = 16
     };
     static const uint32_t commands[] = {
         0xc0067602, 0x204, 0, 0, 0, 1, 1, 1,
@@ -2763,7 +2763,7 @@ TEST(orbis_gfx10_submit_dcb_import)
     p.kernels = table;
     p.kernel_count = 2;
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "AOT shader"));
-    table[0].user_sgprs = 4;
+    table[0].rsrc2 = 8;
     g_data[0x48] = 1;
     int rc = in_child(run_it, &a, out, sizeof out);
     if (rc == 35 || rc == 36) {

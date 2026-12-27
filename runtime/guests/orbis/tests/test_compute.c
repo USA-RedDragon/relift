@@ -75,13 +75,50 @@ static void attempt(const rl_orbis_pm4_profile *profile, rl_orbis_pm4_callbacks 
     rl_orbis_pm4_free(p);
 }
 
+TEST(orbis_compute_rsrc2_refuses_unmatched_shader_state_by_field)
+{
+    const rl_orbis_pm4_dispatch dispatch = { .header = 0xc0031500u, .x = 3, .y = 1, .z = 1, .initiator = 0x41 };
+    const struct { uint32_t setting; const char *field; } cases[] = {
+        { 0x84, NULL },
+        { 0x84 | 1u, "SCRATCH_EN" },
+        { 0x84 | 0x3eu, "USER_SGPR" },
+        { 0x84 | 0x40u, "TRAP_PRESENT" },
+        { 4, "TGID_X_EN" },
+        { 0x84 | 0x100u, "TGID_Y_EN" },
+        { 0x84 | 0x200u, "TGID_Z_EN" },
+        { 0x84 | 0x400u, "TG_SIZE_EN" },
+        { 0x84 | 0x800u, "TIDIG_COMP_CNT" },
+        { 0x84 | 0x8000u, "LDS_SIZE" },
+        { 0x84 | 0x2000u, "EXCP_EN" },
+        { 0x84 | 0x80000000u, "reserved" },
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        uint32_t commands[] = { SH(0x207, 3), 1, 1, 1, SH(0x213, 1), cases[i].setting };
+        memcpy(mem + 64, commands, sizeof commands);
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+        CHECK(p != NULL);
+        p->read = rd;
+        bool ok = rl_orbis_pm4_run(p, 256, sizeof commands / 4);
+        const char *reason = rl_orbis_compute_state(p, &dispatch);
+        rl_orbis_pm4_free(p);
+        CHECK(ok);
+        if (cases[i].field) {
+            if (!reason || !strstr(reason, cases[i].field))
+                fprintf(stderr, "expected %s diagnostic, got %s\n", cases[i].field, reason ? reason : "none");
+            CHECK(reason && strstr(reason, cases[i].field));
+        } else {
+            CHECK(reason == NULL);
+        }
+    }
+}
+
 TEST(orbis_compute_one_vulkan)
 {
     static const uint32_t spv[] = {
 #include "compute_spv.inc"
     };
     rl_orbis_compute kernel = {
-        .code = code, .code_bytes = sizeof code, .spv = spv, .spv_bytes = sizeof spv, .user_sgprs = 3, .rsrc1_mode = 0x8f0000, .base = 16, .bytes = 16
+        .code = code, .code_bytes = sizeof code, .spv = spv, .spv_bytes = sizeof spv, .rsrc2 = 6, .rsrc1_mode = 0x8f0000, .base = 16, .bytes = 16
     };
     CHECK(rl_orbis_compute_require());
     if (!T_NEED_VK(rl_vkdev_probe()))

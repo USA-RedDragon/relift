@@ -88,6 +88,38 @@ static bool native_dispatch(const rl_orbis_pm4_dispatch *d)
     return d->header == 0xc0031500u || d->header == 0xc0011600u;
 }
 
+enum { USER_SGPR_MASK = 0x3e, TGID_X_EN = 0x80 };
+
+static uint32_t user_sgprs(uint32_t rsrc2)
+{
+    return (rsrc2 & USER_SGPR_MASK) >> 1;
+}
+
+/** @brief AMD PAL c5e80007 gfx9_plus_merged_mask.h:495-505.
+ * TG_SIZE and scratch are named even though their input ABIs are not translated.
+ */
+static const char *rsrc2_mismatch(uint32_t live, uint32_t compiled)
+{
+    static const struct { uint32_t mask; const char *reason; } fields[] = {
+        { 0x00000001u, "unsupported COMPUTE_PGM_RSRC2.SCRATCH_EN" },
+        { USER_SGPR_MASK, "unsupported COMPUTE_PGM_RSRC2.USER_SGPR" },
+        { 0x00000040u, "unsupported COMPUTE_PGM_RSRC2.TRAP_PRESENT" },
+        { TGID_X_EN, "unsupported COMPUTE_PGM_RSRC2.TGID_X_EN" },
+        { 0x00000100u, "unsupported COMPUTE_PGM_RSRC2.TGID_Y_EN" },
+        { 0x00000200u, "unsupported COMPUTE_PGM_RSRC2.TGID_Z_EN" },
+        { 0x00000400u, "unsupported COMPUTE_PGM_RSRC2.TG_SIZE_EN" },
+        { 0x00001800u, "unsupported COMPUTE_PGM_RSRC2.TIDIG_COMP_CNT" },
+        { 0x00ff8000u, "unsupported COMPUTE_PGM_RSRC2.LDS_SIZE" },
+        { 0x7f006000u, "unsupported COMPUTE_PGM_RSRC2.EXCP_EN" },
+        { 0x80000000u, "unsupported COMPUTE_PGM_RSRC2 reserved bit" },
+    };
+    uint32_t difference = live ^ compiled;
+    for (size_t i = 0; i < sizeof fields / sizeof fields[0]; ++i)
+        if (difference & fields[i].mask)
+            return fields[i].reason;
+    return NULL;
+}
+
 /** @brief AMD PAL c5e80007 gfx9_plus_merged_shift.h:456-467: native uses CS enable
  * and ORDER_MODE, not W32, FORCE_START, THREAD_DIMENSIONS or PARTIAL_TG.
  * The multi-group profile is one active wave64 lane with X group IDs and
@@ -117,9 +149,12 @@ const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dis
             return "unsupported COMPUTE_NUM_THREAD state (expected one lane)";
     }
     uint32_t rsrc2 = rl_orbis_pm4_reg(p, 0x2e13);
-    uint32_t mask = native_dispatch(d) ? 0x80 : 0;
-    if ((rsrc2 & ~0x3eu) != mask || (rsrc2 & 0x3eu) > 32)
-        return "unsupported COMPUTE_PGM_RSRC2 for dispatch wave and group IDs";
+    uint32_t compiled = (rsrc2 & USER_SGPR_MASK) | (native_dispatch(d) ? TGID_X_EN : 0);
+    if (user_sgprs(rsrc2) > 16)
+        return "unsupported COMPUTE_PGM_RSRC2.USER_SGPR count";
+    const char *mismatch = rsrc2_mismatch(rsrc2, compiled);
+    if (mismatch)
+        return mismatch;
     if (rl_orbis_pm4_reg(p, 0x2e28))
         return "unsupported compute scratch state";
     return NULL;
@@ -132,7 +167,7 @@ static bool matches(const rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_o
     if (!k->code || !k->code_bytes || k->code_bytes % 4 || !k->spv || k->spv_bytes < 20 || k->spv_bytes % 4 || !k->bytes ||
         k->bytes % 4 || k->base % 4 || k->base > UINT64_MAX - k->bytes)
         return false;
-    if (k->user_sgprs > 16 || (rl_orbis_pm4_reg(p, 0x2e13) & 0x3eu) != k->user_sgprs * 2 ||
+    if (rsrc2_mismatch(rl_orbis_pm4_reg(p, 0x2e13), k->rsrc2) ||
         (rl_orbis_pm4_reg(p, 0x2e12) & 0x8ff000u) != k->rsrc1_mode)
         return false;
     uint32_t hi = rl_orbis_pm4_reg(p, 0x2e0d);
@@ -327,13 +362,13 @@ const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, co
     if (!k->pointer_pair)
         return k->raw_buffer ? "V# missing" : NULL;
     uint32_t s = k->pointer_pair - 1;
-    if (s >= 16 || s + 1 >= k->user_sgprs)
+    if (s >= 16 || s + 1 >= user_sgprs(k->rsrc2))
         return "invalid USER_SGPR pair";
     uint32_t reg = USER_DATA + s;
     uint32_t hi = rl_orbis_pm4_reg(p, reg + 1);
     uint64_t addr = rl_orbis_pm4_reg(p, reg) | ((uint64_t)hi << 32);
     if (k->raw_buffer) {
-        if (s % 4 || s + 3 >= k->user_sgprs)
+        if (s % 4 || s + 3 >= user_sgprs(k->rsrc2))
             return "V# USER_SGPR quad";
         uint32_t count = rl_orbis_pm4_reg(p, reg + 2);
         uint32_t flags = rl_orbis_pm4_reg(p, reg + 3);
@@ -385,7 +420,7 @@ bool rl_orbis_compute_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_p
             return rl_orbis_pm4_fail(p, packet, "compute dispatch Int64Atomics needs a qword-aligned window");
     }
     uint32_t abi[ABI_WORDS] = { 0 };
-    for (unsigned i = 0; i < k->user_sgprs; i++)
+    for (unsigned i = 0; i < user_sgprs(k->rsrc2); i++)
         abi[i] = rl_orbis_pm4_reg(p, USER_DATA + i);
     abi[ABI_BASE] = (uint32_t)k->base;
     abi[ABI_BASE + 1] = (uint32_t)(k->base >> 32);

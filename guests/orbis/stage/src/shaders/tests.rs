@@ -38,6 +38,7 @@ fn ps5_group_store_discovery_keeps_the_tgid_x_abi() {
     let mut output = String::new();
     assert_eq!(emit(&catalog, &mut output).unwrap().1, 1);
     assert!(output.contains(".group_store = true"));
+    assert!(output.contains(".rsrc2 = 0x84"));
 }
 
 #[test]

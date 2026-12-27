@@ -45,7 +45,7 @@ fn word(data: &[u8]) -> u32 {
 #[derive(Ord, PartialOrd, Eq, PartialEq)]
 struct Compute {
     code: Vec<u32>,
-    users: u32,
+    rsrc2: u32,
     mode: u32,
     group_store: bool,
 }
@@ -195,7 +195,7 @@ fn add(catalog: &mut Catalog, pc: u64, data: &[u8], rsrc2: u32, mode: u32) -> Re
     let group_store = rsrc2 & 0x80 != 0;
     let key = Compute {
         code,
-        users,
+        rsrc2,
         mode,
         group_store,
     };
@@ -426,8 +426,8 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
         }
         writeln!(
             rows,
-            "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .source = {:#x}ull, .pointer_pair = {}, .raw_buffer = {}, .displacement = {}, .bytes = {}, .group_store = {} }},",
-            key.users,
+            "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .rsrc2 = {:#x}, .rsrc1_mode = {:#x}, .source = {:#x}ull, .pointer_pair = {}, .raw_buffer = {}, .displacement = {}, .bytes = {}, .group_store = {} }},",
+            key.rsrc2,
             key.mode,
             k.source,
             k.pair + 1,
