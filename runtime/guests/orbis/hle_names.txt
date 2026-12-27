@@ -136,6 +136,9 @@ sceNetCtlCheckCallback
 sceNetCtlGetState
 sceNetCtlRegisterCallback
 sceNetCtlUnregisterCallback
+sceNetErrnoLoc
+sceNetInetPton
+sceNetSocketClose
 sceNpGetAccountIdA
 sceRtcFormatRFC3339
 sceRtcGetCurrentClock

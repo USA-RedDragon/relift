@@ -41,6 +41,9 @@ strstr	libSceLibcInternal	ps5
 sceNetCtlGetState	libSceNetCtl	ps5
 sceNetCtlRegisterCallback	libSceNetCtl	ps5
 sceNetCtlUnregisterCallback	libSceNetCtl	ps5
+sceNetErrnoLoc	libSceNet	ps5
+sceNetInetPton	libSceNet	ps5
+sceNetSocketClose	libSceNet	ps5
 sceNpGetAccountIdA	libSceNpManager	ps5
 sceRtcFormatRFC3339	libSceRtc	ps5
 sceRtcGetCurrentClock	libSceRtc	ps5

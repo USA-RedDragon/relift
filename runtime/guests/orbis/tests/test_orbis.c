@@ -50,6 +50,7 @@ static uint64_t table_nid(const char *name)
 
 static const char *const g_imports[] = {
     "sceNetCtlCheckCallback", "sceNetCtlGetState", "sceNetCtlRegisterCallback", "sceNetCtlUnregisterCallback",
+    "sceNetErrnoLoc", "sceNetInetPton", "sceNetSocketClose",
     "sceNpGetAccountIdA",
     "sceAgcDcbSetIndexBuffer", "sceAgcDcbSetIndexCount", "sceAgcDcbSetNumInstances",
     "sceAgcDcbSetCxRegisterDirect", "sceAgcDcbSetUcRegisterDirect", "sceAgcCbSetShRegisterRangeDirect",
@@ -601,6 +602,24 @@ static uint64_t once_fn(rl_ctx *c, uint8_t *mem)
 static uint64_t counter_fn(rl_ctx *c, uint8_t *mem)
 {
     c->r[RL_X64_RAX] = c->r[RL_X64_RDI] + 100;
+    return pop64(c, mem);
+}
+
+static uint64_t net_errno_probe_fn(rl_ctx *c, uint8_t *mem)
+{
+    const rl_orbis_hle *loc = rl_orbis_hle_find(table_nid("sceNetErrnoLoc"));
+    const rl_orbis_hle *close = rl_orbis_hle_find(table_nid("sceNetSocketClose"));
+    rl_orbis_call k = { .c = c, .mem = mem, .a = { 9999 } };
+    const uint64_t out = c->r[RL_X64_RDI];
+    if (loc && close) {
+        const uint64_t address = loc->fn(&k);
+        c->r[RL_X64_RAX] = close->fn(&k);
+        uint32_t value;
+        if (rl_orbis_read(address, &value, sizeof value)) {
+            rl_st64(mem, out, address);
+            rl_st64(mem, out + 8, value);
+        }
+    }
     return pop64(c, mem);
 }
 
@@ -1468,6 +1487,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
     { CODE + 0x3c0, 8, 0, policy_probe_fn },
+    { CODE + 0x3e0, 8, 0, net_errno_probe_fn },
     { CODE + 0x400, 0x20, 0, gpu_entry },
     { CODE + 0x500, 0x30, 0, submit_fn },
     { CODE + 0x600, 0x50, 0, video_open_fn },
@@ -3968,6 +3988,109 @@ TEST(orbis_errno_is_per_thread_and_reached_through_error)
     CHECK(rl_orbis_read(addr, &e, 4));
     CHECK_EQ(e, RL_ORBIS_EBADF);
     CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EBADF);
+}
+
+TEST(orbis_offline_net_rejects_an_absent_socket)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    CHECK_EQ(H1("sceNetSocketClose", 9999), UINT32_C(0x80410109));
+}
+
+TEST(orbis_offline_net_exposes_sticky_guest_errno)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t error = H0("sceNetErrnoLoc");
+    CHECK(error != 0 && error != UINT64_C(0xdeadbeef));
+    CHECK_EQ(error, H0("sceNetErrnoLoc"));
+    const uint64_t posix = H0("__error");
+    CHECK(error != posix);
+    const uint32_t guard = UINT32_C(0xa5a5a5a5);
+    CHECK(rl_orbis_write(posix, &guard, sizeof guard));
+    CHECK_EQ(H1("sceNetSocketClose", 9999), UINT32_C(0x80410109));
+    uint32_t value;
+    CHECK(rl_orbis_read(error, &value, sizeof value));
+    CHECK_EQ(value, 9);
+    const char literal[] = "192.168.1.1";
+    CHECK(rl_orbis_write(DATA, literal, sizeof literal));
+    CHECK_EQ(H3("sceNetInetPton", 2, DATA, 0), 1);
+    CHECK(rl_orbis_read(error, &value, sizeof value));
+    CHECK_EQ(value, 9);
+    CHECK(rl_orbis_read(posix, &value, sizeof value));
+    CHECK_EQ(value, guard);
+}
+
+TEST(orbis_offline_net_parses_without_transport)
+{
+    static const struct {
+        uint64_t family;
+        const char *literal;
+        uint32_t result;
+        uint32_t error;
+        uint8_t count, bytes[16];
+    } cases[] = {
+        { 2, "192.168.1.2", 1, 0x7777, 4, { 192, 168, 1, 2 } },
+        { 2, "1.2.3.4 ", 1, 0x7777, 4, { 1, 2, 3, 4 } },
+        { 2, "0.0.0.0", 1, 0x7777, 4, { 0 } },
+        { 2, "01.2.3.4", 0, 0x7777, 0, { 0 } },
+        { 2, " 1.2.3.4", 0, 0x7777, 0, { 0 } },
+        { 2, "256.0.0.1", 0, 0x7777, 0, { 0 } },
+        { 28, "::1", 1, 0x7777, 16, { [15] = 1 } },
+        { 28, "::ffff:1.2.3.4", 1, 0x7777, 16, { [10] = 255, 255, 1, 2, 3, 4 } },
+        { 28, "1111:2222:3333:4444:5555:6666:7777:8888", 1, 0x7777, 16,
+          { 0x11, 0x11, 0x22, 0x22, 0x33, 0x33, 0x44, 0x44, 0x55, 0x55, 0x66, 0x66, 0x77, 0x77, 0x88, 0x88 } },
+        { 28, "1::2::3", 0, 0x7777, 0, { 0 } },
+        { 28, "12345::1", 0, 0x7777, 0, { 0 } },
+        { 28, "1111:2222:3333:4444:5555:6666:7777:8888:9999", 0, 0x7777, 0, { 0 } },
+        { 99, "1.2.3.4", UINT32_C(0x8041012f), 0x2f, 0, { 0 } },
+        { 2, NULL, UINT32_C(0x80410116), 0x16, 0, { 0 } },
+    };
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const rl_orbis_hle *h = rl_orbis_hle_find(table_nid("sceNetInetPton"));
+    CHECK(h != NULL);
+    CHECK_EQ(h->profiles, RL_ORBIS_HLE_PS5);
+    CHECK(!strcmp(h->library, "libSceNet"));
+    const uint64_t error = H0("sceNetErrnoLoc");
+    CHECK(error != 0 && error != UINT64_C(0xdeadbeef));
+    uint8_t guard[32];
+    memset(guard, 0xa5, sizeof guard);
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        const uint32_t initial = 0x7777;
+        const uint64_t src = cases[i].literal ? DATA : 0;
+        if (src)
+            CHECK(rl_orbis_write(src, cases[i].literal, strlen(cases[i].literal) + 1));
+        CHECK(rl_orbis_write(error, &initial, sizeof initial));
+        CHECK(rl_orbis_write(DATA + 64, guard, sizeof guard));
+        CHECK_EQ(H3("sceNetInetPton", cases[i].family, src, DATA + 64), cases[i].result);
+        uint32_t value;
+        CHECK(rl_orbis_read(error, &value, sizeof value));
+        CHECK_EQ(value, cases[i].error);
+        uint8_t out[sizeof guard];
+        CHECK(rl_orbis_read(DATA + 64, out, sizeof out));
+        CHECK(!memcmp(out, cases[i].bytes, cases[i].count));
+        CHECK(!memcmp(out + cases[i].count, guard, sizeof out - cases[i].count));
+    }
+}
+
+TEST(orbis_offline_net_errno_is_isolated_between_guest_threads)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t error = H0("sceNetErrnoLoc");
+    CHECK(error != 0 && error != UINT64_C(0xdeadbeef));
+    const uint32_t marker = 0x7777;
+    CHECK(rl_orbis_write(error, &marker, sizeof marker));
+    CHECK_EQ(H6("scePthreadCreate", DATA, 0, CODE + 0x3e0, DATA + 16, 0, 0), 0);
+    CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(DATA), DATA + 8), 0);
+    CHECK_EQ(rl_orbis_ld64(DATA + 8), UINT32_C(0x80410109));
+    CHECK(rl_orbis_ld64(DATA + 16) != 0 && rl_orbis_ld64(DATA + 16) != error);
+    CHECK_EQ(rl_orbis_ld64(DATA + 24), 9);
+    CHECK_EQ(H0("sceNetErrnoLoc"), error);
+    uint32_t value;
+    CHECK(rl_orbis_read(error, &value, sizeof value));
+    CHECK_EQ(value, marker);
 }
 
 TEST(orbis_time_poll_sleep_and_sysconf)

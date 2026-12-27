@@ -4527,6 +4527,9 @@ sceNetCtlCheckCallback	relift
 sceNetCtlGetState	relift
 sceNetCtlRegisterCallback	relift
 sceNetCtlUnregisterCallback	relift
+sceNetErrnoLoc	relift
+sceNetInetPton	relift
+sceNetSocketClose	relift
 sceNpGetAccountIdA	relift
 scePadClose	relift
 scePadGetControllerInformation	relift

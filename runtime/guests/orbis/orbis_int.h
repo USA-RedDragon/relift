@@ -112,6 +112,8 @@ struct rl_orbis_thread {
 /** @brief The offset in the control block of the self pointer, the stack canary and the errno word. */
 enum { RL_ORBIS_TCB_SELF = 0x0, RL_ORBIS_TCB_SELF2 = 0x10, RL_ORBIS_TCB_CANARY = 0x28, RL_ORBIS_TCB_ERRNO = 0x800, RL_ORBIS_TCB_SIZE = 0x1000 };
 
+enum { RL_ORBIS_TCB_NET_ERRNO = RL_ORBIS_TCB_ERRNO + sizeof(uint32_t) };
+
 /** @brief Allocates a thread's kernel block with its TLS and control block; false when out of memory. */
 bool rl_orbis_thread_block(rl_orbis_thread *t);
 /** @brief Makes the main thread object over a runtime thread. */
