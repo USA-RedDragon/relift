@@ -122,7 +122,35 @@ pub fn url() -> String {
 }
 
 /// The prepared-tree revision, independent of the downloaded archive pin.
-const PREPARED: &str = "1cycle-lodfrac-v1";
+const PREPARED: &str = "lod-v2";
+
+/// SPIR-V replacements indexed by their word offsets in the pinned bank.
+const COPY_LOD_MODULES: &[(usize, &[u8])] = &[
+    (
+        55_934,
+        include_bytes!("../shaders/copy-lod/ubershader-0-0.spv"),
+    ),
+    (
+        107_622,
+        include_bytes!("../shaders/copy-lod/ubershader-0-1.spv"),
+    ),
+    (
+        159_440,
+        include_bytes!("../shaders/copy-lod/ubershader-1-0.spv"),
+    ),
+    (
+        212_077,
+        include_bytes!("../shaders/copy-lod/ubershader-1-1.spv"),
+    ),
+    (
+        328_900,
+        include_bytes!("../shaders/copy-lod/rasterizer-0-None.spv"),
+    ),
+    (
+        369_723,
+        include_bytes!("../shaders/copy-lod/rasterizer-1-None.spv"),
+    ),
+];
 
 /// Where the unpacked tree sits in the cache.
 #[must_use]
@@ -151,17 +179,23 @@ fn marker() -> String {
     format!("{SHA256}\nspirv: local access chains\nrenderer: {PREPARED}\n")
 }
 
-/// The one-cycle combiner uses the second mux, including LODFrac. The
-/// pinned SPIR-V already evaluates LOD when the renderer sets USES_LOD.
-fn enable_one_cycle_lod(dir: &Path) -> Result<(), String> {
+/// The pinned SPIR-V already evaluates LOD when the renderer sets USES_LOD
+/// for the one-cycle combiner. Copy TexLOD can select a different format,
+/// so do not specialize those draws to the base tile's format and size.
+fn enable_lod(dir: &Path) -> Result<(), String> {
     const OLD: &str = "static bool combiner_uses_lod_frac(const StaticRasterizationState &state)\n{\n\tif ((state.flags & RASTERIZATION_MULTI_CYCLE_BIT) != 0)\n\t\treturn combiner_accesses_lod_frac(state.combiner[0]) || combiner_accesses_lod_frac(state.combiner[1]);\n\telse\n\t\treturn false;\n}";
     const NEW: &str = "static bool combiner_uses_lod_frac(const StaticRasterizationState &state)\n{\n\treturn combiner_accesses_lod_frac(state.combiner[1]) ||\n\t       ((state.flags & RASTERIZATION_MULTI_CYCLE_BIT) != 0 && combiner_accesses_lod_frac(state.combiner[0]));\n}";
+    const OLD_FORMAT: &str = "\n\t// We have a static format.\n";
+    const NEW_FORMAT: &str = "\n\telse if ((state.flags & RASTERIZATION_TEX_LOD_ENABLE_BIT) != 0)\n\t\treturn;\n\n\t// We have a static format.\n";
     let path = dir.join("parallel-rdp").join("rdp_renderer.cpp");
     let source = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if source.matches(OLD).count() != 1 {
-        return Err(format!("{}: unexpected LODFrac classifier", path.display()));
+    if source.matches(OLD).count() != 1 || source.matches(OLD_FORMAT).count() != 1 {
+        return Err(format!("{}: unexpected texture classifier", path.display()));
     }
-    relift_cache::write_if_changed(&path, source.replacen(OLD, NEW, 1).as_bytes())
+    let source = source
+        .replacen(OLD, NEW, 1)
+        .replacen(OLD_FORMAT, NEW_FORMAT, 1);
+    relift_cache::write_if_changed(&path, source.as_bytes())
         .map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(())
 }
@@ -173,13 +207,14 @@ fn complete(dir: &Path) -> bool {
 
 /// Prepares the renderer and SPIR-V bank at `dir` and marks it complete.
 fn convert(dir: &Path) -> Result<(), String> {
-    enable_one_cycle_lod(dir)?;
+    enable_lod(dir)?;
     let path = dir
         .join("parallel-rdp")
         .join("shaders")
         .join("slangmosh.hpp");
     let header = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let text = spirv::convert_bank(&header).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = spirv::convert_bank(&header, COPY_LOD_MODULES)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     relift_cache::write_if_changed(&path, text.as_bytes()).map_err(|e| e.to_string())?;
     relift_cache::write_if_changed(&dir.join(DONE), marker().as_bytes())
         .map_err(|e| e.to_string())?;

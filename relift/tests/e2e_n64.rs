@@ -447,6 +447,10 @@ fn vi_rom() -> Vec<u8> {
 }
 
 fn vi_rom_with(dl: &[u32], snapshot_dp: bool) -> Vec<u8> {
+    vi_rom_with_texels(dl, snapshot_dp, &[])
+}
+
+fn vi_rom_with_texels(dl: &[u32], snapshot_dp: bool, texels: &[(u16, u32)]) -> Vec<u8> {
     let mut rom = synth::rom(&synth::Spec {
         entry: 0x8000_1000,
         ..synth::Spec::default()
@@ -470,7 +474,18 @@ fn vi_rom_with(dl: &[u32], snapshot_dp: bool) -> Vec<u8> {
         T4 << 21 | 8,
         NOP,
     ];
-    let mut boot = vec![lui(T0, 0xA028)];
+    let mut boot = vec![];
+    if !texels.is_empty() {
+        boot.push(lui(T0, 0xA001));
+        for &(offset, word) in texels {
+            boot.extend([
+                lui(T1, (word >> 16) as u16),
+                ori(T1, T1, word as u16),
+                sw(T1, offset, T0),
+            ]);
+        }
+    }
+    boot.push(lui(T0, 0xA028));
     for (k, w) in dl.iter().enumerate() {
         let off = u16::try_from(4 * k).expect("fits");
         boot.extend([
@@ -588,10 +603,71 @@ fn rdp_one_cycle_combiner_reads_lod_fraction() {
         0xE900_0000,
         0,
     ];
-    let Some((root, host)) = build("e2e-n64-rdp-lod", &vi_rom_with(&dl, false), &[]) else {
+    let Some(rdram) = rdp_readback("e2e-n64-rdp-lod", &vi_rom_with(&dl, false)) else {
         return;
     };
-    let dump = root.join("lod");
+    assert_eq!(rdp_pixel(&rdram, 4), 0xF801, "primitive-color control");
+    assert_eq!(
+        rdp_pixel(&rdram, 20),
+        0xF801,
+        "one-cycle LODFrac at the last tile"
+    );
+}
+
+/// DETAIL and TexLOD select the next tile when copy-mode batch derivatives
+/// indicate minification, even when the primitive has a maximum level of zero.
+#[test]
+fn rdp_copy_lod_selects_the_detail_tile() {
+    let dl: Vec<u32> = [
+        [0xFF10_013F, 0x0030_0000],
+        [0xED00_0000, 0x0050_03C0],
+        [0xFD10_0007, 0x0001_1000],
+        [0xF510_0400, 0],
+        [0xF400_0000, 0x0001_C000],
+        [0xE600_0000, 0],
+        [0xFD10_0007, 0x0001_1100],
+        [0xF510_0402, 0x0100_0000],
+        [0xF400_0000, 0x0101_C000],
+        [0xE600_0000, 0],
+        [0xEF20_00F0, 0],
+        [0xE400_C008, 0],
+        [0, 0x1000_0000],
+        [0xE402_C008, 0x0102_0000],
+        [0, 0x1000_0000],
+        [0xE700_0000, 0],
+        [0xEF25_00F0, 0],
+        [0xE401_C008, 0x0001_0000],
+        [0, 0x1000_0000],
+        [0xE900_0000, 0],
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let texels: Vec<_> = (0..16)
+        .step_by(4)
+        .flat_map(|k| [(0x1000 + k, 0xF801_F801), (0x1100 + k, 0x07C1_07C1)])
+        .collect();
+    let rom = vi_rom_with_texels(&dl, false, &texels);
+    let Some(rdram) = rdp_readback("e2e-n64-rdp-copy-lod", &rom) else {
+        return;
+    };
+    assert_eq!(rdp_pixel(&rdram, 0), 0xF801, "base tile control");
+    assert_eq!(rdp_pixel(&rdram, 8), 0x07C1, "detail tile control");
+    assert_eq!(
+        rdp_pixel(&rdram, 4),
+        0x07C1,
+        "copy TexLOD selected the detail tile"
+    );
+}
+
+fn rdp_pixel(rdram: &[u8], x: usize) -> u16 {
+    let at = 0x30_0000 + 320 * 2 + 2 * x;
+    u16::from_be_bytes(rdram[at..at + 2].try_into().expect("pixel"))
+}
+
+fn rdp_readback(name: &str, rom: &[u8]) -> Option<Vec<u8>> {
+    let (root, host) = build(name, rom, &[])?;
+    let dump = root.join("rdp");
     let out = relift_proc::command(host.join("sample"))
         .args(["--headless", "--no-audio", "--frames", "3", "--dump"])
         .arg(&dump)
@@ -602,15 +678,9 @@ fn rdp_one_cycle_combiner_reads_lod_fraction() {
     if err.contains("the RDP draws nothing") {
         assert!(std::env::var_os("RELIFT_VK_REQUIRE").is_none(), "{err}");
         relift_build::skip_test(&format!("no Vulkan device for parallel-rdp ({err})"));
-        return;
+        return None;
     }
-    let rdram = std::fs::read(dump.with_extension("rdram")).expect("the RDRAM dump");
-    let pixel = |x: usize| {
-        let at = 0x30_0000 + 320 * 2 + 2 * x;
-        u16::from_be_bytes(rdram[at..at + 2].try_into().expect("pixel"))
-    };
-    assert_eq!(pixel(4), 0xF801, "primitive-color control");
-    assert_eq!(pixel(20), 0xF801, "one-cycle LODFrac at the last tile");
+    Some(std::fs::read(dump.with_extension("rdram")).expect("the RDRAM dump"))
 }
 
 #[test]

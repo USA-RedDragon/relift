@@ -226,14 +226,14 @@ pub fn convert_local_access_chains(words: &[u32]) -> Result<Vec<u32>, String> {
     Ok(out)
 }
 
-/// The text of a slangmosh header with every SPIR-V module of its
-/// `spirv_bank` converted ([`convert_local_access_chains`]) and the bank's
-/// offsets and sizes moved to match.
+/// The text of a slangmosh header with modules at the given original word
+/// offsets replaced, every module converted ([`convert_local_access_chains`]),
+/// and the bank's offsets and sizes moved to match.
 ///
 /// # Errors
 ///
-/// The header has no `spirv_bank` or a module in it is not SPIR-V.
-pub fn convert_bank(header: &str) -> Result<String, String> {
+/// The header or a replacement does not describe a valid SPIR-V module bank.
+pub fn convert_bank(header: &str, replacements: &[(usize, &[u8])]) -> Result<String, String> {
     const START: &str = "static const uint32_t spirv_bank[] =\n{\n";
     let open = header.find(START).ok_or("no spirv_bank")? + START.len();
     let close = open + header[open..].find("};").ok_or("spirv_bank does not end")?;
@@ -266,14 +266,36 @@ pub fn convert_bank(header: &str) -> Result<String, String> {
     order.sort_unstable();
     order.dedup();
     let mut new_bank: Vec<u32> = Vec::with_capacity(bank.len());
+    let mut pending = HashMap::new();
+    for &(off, bytes) in replacements {
+        if !bytes.len().is_multiple_of(4) || pending.insert(off, bytes).is_some() {
+            return Err(format!("invalid replacement for bank + {off}"));
+        }
+    }
     let mut moved: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
     for &(off, size) in &order {
         let words = bank
             .get(off..off + size / 4)
             .ok_or_else(|| format!("bank + {off}, {size} is past the bank"))?;
+        let replacement;
+        let words = if let Some(bytes) = pending.remove(&off) {
+            replacement = bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .copied()
+                .map(u32::from_le_bytes)
+                .collect::<Vec<_>>();
+            &replacement[..]
+        } else {
+            words
+        };
         let conv = convert_local_access_chains(words)?;
         moved.insert((off, size), (new_bank.len(), conv.len() * 4));
         new_bank.extend(conv);
+    }
+    if !pending.is_empty() {
+        return Err("replacement for a missing bank module".into());
     }
     let mut text = String::with_capacity(header.len() + header.len() / 16);
     text.push_str(&header[..open]);
@@ -382,7 +404,7 @@ mod tests {
         header.push_str(&format!(
             "}};\nx(spirv_bank + 0, 20);\ny(spirv_bank + 5, {size});\nz(spirv_bank + 0, 20);\n"
         ));
-        let out = convert_bank(&header).expect("converts");
+        let out = convert_bank(&header, &[]).expect("converts");
         let conv = convert_local_access_chains(&m).expect("converts");
         assert!(out.contains("x(spirv_bank + 0, 20);\n"), "{out}");
         assert!(
@@ -397,5 +419,12 @@ mod tests {
             "{out}"
         );
         assert_ne!(conv, m);
+        let bytes: Vec<_> = m.into_iter().flat_map(u32::to_le_bytes).collect();
+        let replaced = convert_bank(&header, &[(0, &bytes)]).expect("replaces and converts");
+        let words = conv.len();
+        assert!(replaced.contains(&format!("x(spirv_bank + 0, {});", words * 4)));
+        assert!(replaced.contains(&format!("y(spirv_bank + {words}, {});", words * 4)));
+        assert!(replaced.contains(&format!("z(spirv_bank + 0, {});", words * 4)));
+        assert!(convert_bank(&header, &[(1, &bytes)]).is_err());
     }
 }
