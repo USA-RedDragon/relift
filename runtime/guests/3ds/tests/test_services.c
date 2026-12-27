@@ -366,6 +366,46 @@ TEST(cfg_answers_the_blocks_libctru_reads)
     CHECK_EQ(ctr_p.exit_code, RL_EXIT_SOFTWARE);
 }
 
+TEST(uds_versioned_session_starts_disconnected_and_releases_the_shared_buffer)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t uds = service(c, "nwm::UDS"), out[16], h;
+    CHECK(uds != 0);
+    CHECK_EQ(ctr_memblock_create(BUF, CTR_PAGE, 0, 3, &h), CTR_OK);
+    ctr_memblock *block = ctr_handle_kind(ctr_self(c), h, CTR_K_MEMBLOCK);
+    CHECK(block != NULL);
+    uint32_t refs = block->o.refs;
+    uint32_t init[15] = { 0x001B0302u, CTR_PAGE, [12] = 0x400, [14] = h };
+    uint32_t status[] = { 0x000B0000u }, end[] = { 0x00030000u };
+    for (unsigned i = 0; i < 2; i++) {
+        CHECK_EQ(request(c, uds, init, 15, out), RL_OK);
+        CHECK_EQ(out[0], 0x001B0042u);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], 0u);
+        CHECK_EQ(block->o.refs, refs + 1);
+        uint32_t event = out[3];
+        ctr_event *ev = ctr_handle_kind(ctr_self(c), event, CTR_K_EVENT);
+        CHECK(ev && !ev->signaled);
+        CHECK_EQ(request(c, uds, status, 1, out), RL_OK);
+        CHECK_EQ(out[0], 0x000B0340u);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], 3u);
+        for (unsigned j = 3; j < 14; j++)
+            CHECK_EQ(out[j], 0u);
+        if (!i) {
+            CHECK_EQ(request(c, uds, end, 1, out), RL_OK);
+            CHECK_EQ(out[1], CTR_OK);
+        } else {
+            CHECK_EQ(ctr_handle_close(uds), CTR_OK);
+        }
+        CHECK_EQ(block->o.refs, refs);
+        CHECK_EQ(ctr_handle_close(event), CTR_OK);
+    }
+    CHECK_EQ(ctr_handle_close(h), CTR_OK);
+}
+
 TEST(sslc_empty_chain_handles_have_session_lifetimes)
 {
     if (!T_FIXTURE(boot()))
