@@ -269,6 +269,28 @@ fn mips_o32_little_endian_full_sync() {
     );
 }
 
+#[test]
+fn mips_o32_big_endian_integer_alu() {
+    check_program(
+        "mips",
+        4001,
+        include_bytes!("mips_alu.S"),
+        b"mips alu\n",
+        22,
+    );
+}
+
+#[test]
+fn mips_o32_little_endian_integer_alu() {
+    check_program(
+        "mipsel",
+        4246,
+        include_bytes!("mips_alu.S"),
+        b"mips alu\n",
+        22,
+    );
+}
+
 fn check_program(arch: &str, exit_nr: u32, assembly: &[u8], stdout: &[u8], code: i32) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
