@@ -423,6 +423,30 @@ fn a_graphics_call_binds_its_header_and_program() {
             "raw word {index}"
         );
     }
+    let mut indexed = raw.clone();
+    let mut words = body[..9].to_vec();
+    words.extend([
+        0xf4201ac0, 0xfa000034, 0xbf8cc07f, 0x876a8f6b, 0x906b846b, 0xd5690007, 0x02020a6b,
+        0x4a0e0e6a, 0xe0381000, 0x80000a07, 0xbf8c0070, 0x7e1c02f2,
+    ]);
+    words.extend_from_slice(&body[16..]);
+    indexed[196..200].copy_from_slice(&((14 + words.len() as u32) * 4).to_le_bytes());
+    for (dst, word) in indexed[568..].as_chunks_mut::<4>().0.iter_mut().zip(&words) {
+        *dst = word.to_le_bytes();
+    }
+    assert_eq!(
+        emit(indexed.clone()).matches(".requirements = 15").count(),
+        2
+    );
+    for (index, bit) in [(11, 1 << 8), (12, 1), (14, 1 << 15), (15, 1 << 12), (16, 4)] {
+        let mut bad = indexed.clone();
+        let at = 568 + index * 4;
+        bad[at..at + 4].copy_from_slice(&(words[index] ^ bit).to_le_bytes());
+        assert!(
+            emit(bad).contains(".graphics_count = 0"),
+            "indexed word {index}"
+        );
+    }
     let mut param = primitive.clone();
     param[324] = 0;
     param[332] = 4;

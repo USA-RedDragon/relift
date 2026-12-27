@@ -1482,6 +1482,8 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
                         | "S_MOV_B32"
                         | "S_BUFFER_LOAD_DWORD"
                         | "V_LSHLREV_B32"
+                        | "V_MUL_LO_U32"
+                        | "V_ADD_NC_U32"
                         | "BUFFER_LOAD_DWORDX2"
                         | "BUFFER_LOAD_DWORDX3"
                         | "BUFFER_LOAD_DWORDX4"

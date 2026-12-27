@@ -60,11 +60,15 @@ pub(super) fn descriptor(p: &[Inst], users: u32) -> Res<RawWindow> {
 pub(super) struct Reads {
     pub window: Option<RawWindow>,
     scalar: Option<u32>,
+    uniform: [bool; 2],
     pending: bool,
     vector: bool,
 }
 
 impl Reads {
+    fn known(&self, reg: u32) -> bool {
+        matches!(reg, 106 | 107) && self.uniform[(reg - 106) as usize]
+    }
     pub fn ready(&self) -> bool {
         self.vector && !self.pending
     }
@@ -75,10 +79,13 @@ impl Reads {
                 if word & !0x1fc0 == 0xf4200000 && i.raw[1] & 0xfff00003 == 0xfa000000 =>
             {
                 let dst = (word >> 6) & 127;
-                if !(4..=105).contains(&dst) || self.scalar.is_some() {
+                if !(4..=107).contains(&dst) || self.scalar.is_some() {
                     return unsupported(i, "NGG scalar load destination");
                 }
                 self.scalar = Some(dst);
+                if dst >= 106 {
+                    self.uniform[(dst - 106) as usize] = true;
+                }
                 self.pending = true;
             }
             "BUFFER_LOAD_DWORDX2" | "BUFFER_LOAD_DWORDX3" | "BUFFER_LOAD_DWORDX4"
@@ -102,7 +109,36 @@ impl Reads {
                 self.pending = true;
                 self.vector = true;
             }
-            "S_WAITCNT" if word == 0xbf8c0070 => self.pending = false,
+            "S_WAITCNT" if word == 0xbf8c0070 || (word == 0xbf8cc07f && !self.vector) => {
+                self.pending = false
+            }
+            "S_AND_B32" | "S_LSHR_B32"
+                if !self.pending
+                    && self.known(word & 255)
+                    && (128..=192).contains(&(word >> 8 & 255))
+                    && matches!(word >> 16 & 127, 106 | 107) =>
+            {
+                self.uniform[((word >> 16 & 127) - 106) as usize] = true;
+            }
+            "V_MUL_LO_U32"
+                if !self.pending
+                    && word & 0xffffff00 == 0xd5690000
+                    && i.raw[1] & 0xfffe0000 == 0x02020000
+                    && self.known(i.raw[1] & 511)
+                    && defined[(i.raw[1] >> 9 & 255) as usize]
+                    && word & 255 != 8 =>
+            {
+                defined[(word & 255) as usize] = true;
+            }
+            "V_ADD_NC_U32"
+                if !self.pending
+                    && i.words() == 1
+                    && self.known(word & 511)
+                    && defined[(word >> 9 & 255) as usize]
+                    && (word >> 17 & 255) != 8 =>
+            {
+                defined[(word >> 17 & 255) as usize] = true;
+            }
             "V_MOV_B32"
                 if word & 0xfe01ff00 == 0x7e000200
                     && Some(word & 255) == self.scalar
