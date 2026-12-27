@@ -8,6 +8,7 @@
 #include "ctr.h"
 #include "services.h"
 #include "srv_fs.h"
+#include "save_journal.h"
 #include "srv_hid.h"
 #include "gsp.h"
 #include "sysfont.h"
@@ -836,6 +837,55 @@ TEST(fs_delete_extdata_unlinks_only_the_link)
     CHECK(!strcmp(text, "keep"));
 }
 
+TEST(fs_savedata_publishes_only_whole_generations)
+{
+    char dir[512], save[640], first[700], second[700], text[32], other[640];
+    if (!T_FIXTURE(t_fixture_mkdtemp(dir, sizeof dir, "rl_3ds_journal_XXXXXX")) || !T_FIXTURE(boot()))
+        return;
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
+    ctr_fs_configure(NULL, "journal");
+    CHECK(ctr_fs_host_dir(4, save, sizeof save));
+    snprintf(first, sizeof first, "%s/a", save);
+    snprintf(second, sizeof second, "%s/b", save);
+    snprintf(other, sizeof other, "%s/other", dir);
+    if (!T_FIXTURE(mkdir(other, 0700) == 0) || !T_FIXTURE(symlink(other, save) == 0))
+        return;
+    rl_ctx *c = caller();
+    uint32_t fs = service(c, "fs:USER"), hi = 0, out[16], result;
+    CHECK_EQ(sdmc_archive(c, fs, 4, &hi), 0u);
+    CHECK_EQ(unlink(save), 0);
+    const char *expected = "zero";
+    const char *versions[] = { "zero", "skip", "two!", "tri!", "four", "five", "drop" };
+    for (unsigned i = 0; i < 7; i++) {
+        uint32_t lo = sdmc_archive(c, fs, 4, &hi);
+        CHECK(lo != 0);
+        CHECK_EQ(write_text(c, open_file(c, fs, lo, hi, "/a", 6, &result), versions[i]), CTR_OK);
+        CHECK_EQ(write_text(c, open_file(c, fs, lo, hi, "/b", 6, &result), versions[i]), CTR_OK);
+        if (i != 6) {
+            uint32_t commit[] = { 0x080D0144u, lo, hi, 0, 0, 0, 0xAu, 0, 0xCu, 0 };
+            rl_save_set_fault((int)i);
+            CHECK_EQ(request(c, fs, commit, 10, out), RL_OK);
+            CHECK((out[1] == CTR_OK) == (i == 0));
+            if (i >= 2)
+                expected = versions[i];
+        }
+        uint32_t end[] = { 0x080E0080u, lo, hi };
+        CHECK_EQ(request(c, fs, end, 3, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        end[1] = sdmc_archive(c, fs, 4, &end[2]);
+        CHECK(end[1] != 0);
+        CHECK(host_text(first, text, sizeof text));
+        CHECK(!strcmp(text, expected));
+        CHECK(host_text(second, text, sizeof text));
+        CHECK(!strcmp(text, expected));
+        CHECK_EQ(request(c, fs, end, 3, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+    }
+    CHECK_EQ(unlink(first), 0);
+    CHECK_EQ(symlink(other, first), 0);
+    CHECK_EQ(sdmc_archive(c, fs, 4, &hi), 0u);
+}
 TEST(fs_recursive_delete_does_not_follow_directory_links)
 {
     char dir[512], sd[600], tree[640], outside[640], name[700], sentinel[700], text[32];
