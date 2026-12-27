@@ -2,14 +2,23 @@
 #define RELIFT_FAULT_EXIT_H
 
 #include <unistd.h>
-#if defined(__linux__)
+#if defined(_WIN32)
+#include <windows.h>
+#include "core.h"
+#elif defined(__linux__)
 #include <fcntl.h>
 #include <sys/stat.h>
 #endif
 
 static inline void rl_fault_write(const char *message, size_t length)
 {
-#if defined(__linux__)
+#if defined(_WIN32)
+    HANDLE sink = GetStdHandle(STD_ERROR_HANDLE);
+    if (GetFileType(sink) == FILE_TYPE_DISK) {
+        DWORD written;
+        (void)WriteFile(sink, message, (DWORD)length, &written, NULL);
+    }
+#elif defined(__linux__)
     int fd = fcntl(STDERR_FILENO, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
     if (fd < 0)
         return;
@@ -38,10 +47,24 @@ static inline void rl_fault_write(const char *message, size_t length)
 #endif
 }
 
+#if !defined(_WIN32)
 extern void rl_signal_file(const char *text, size_t len) __attribute__((weak));
+#endif
 
 static inline _Noreturn void rl_fault_fatal(int status, const char *message, size_t length)
 {
+#if defined(_WIN32)
+    if (status == 70) {
+        char reason[512];
+        size_t n = 0;
+        while (n < length && n < sizeof reason - 1) {
+            reason[n] = message[n];
+            n++;
+        }
+        reason[n] = 0;
+        rl_emergency_report(reason);
+    }
+#else
     if (status == 70 && rl_signal_file) {
         static const char header[] = "relift stop report 1\nkind: signal stop\nsummary: ";
         char text[512];
@@ -55,7 +78,11 @@ static inline _Noreturn void rl_fault_fatal(int status, const char *message, siz
         text[n++] = '\n';
         rl_signal_file(text, n);
     }
+#endif
     rl_fault_write(message, length);
+#if defined(_WIN32)
+    (void)TerminateProcess(GetCurrentProcess(), (UINT)status);
+#endif
     _exit(status);
 }
 

@@ -27,15 +27,13 @@
 #include "user_service.h"
 #include "videoout.h"
 #include "pad.h"
+#include "fault_exit.h"
 
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#if defined(_WIN32)
-#include <windows.h>
-#else
-#include "fault_exit.h"
+#if !defined(_WIN32)
 #include <sys/stat.h>
 #endif
 
@@ -63,21 +61,12 @@ static bool data_fault(const rl_fault *f)
         const rl_orbis_missing_data *d = &p->missing_data[i];
         if (f->guest_addr - d->addr >= d->size)
             continue;
-#if defined(_WIN32)
-        rl_emergency_report(d->message);
-        HANDLE sink = GetStdHandle(STD_ERROR_HANDLE);
-        if (GetFileType(sink) == FILE_TYPE_DISK) {
-            DWORD written;
-            (void)WriteFile(sink, d->message, (DWORD)d->message_size, &written, NULL);
-        }
-        (void)TerminateProcess(GetCurrentProcess(), 70);
-        _Exit(70);
-#else
+#if !defined(_WIN32)
         struct stat st;
         if (fstat(STDERR_FILENO, &st) == 0 && S_ISREG(st.st_mode))
             (void)write(STDERR_FILENO, d->message, d->message_size);
-        rl_signal_stop(d->message, d->message_size);
 #endif
+        rl_signal_stop(d->message, d->message_size);
     }
     __atomic_sub_fetch(&g_data_fault_readers, 1, __ATOMIC_SEQ_CST);
     return false;
