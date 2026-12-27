@@ -26,6 +26,8 @@
  */
 #include "n64_int.h"
 
+#include <relift/settings.h>
+
 #include <string.h>
 
 enum {
@@ -48,10 +50,14 @@ enum {
     ST_BUSY = 0x03,
     ST_ERASE = 0x02,
     ST_PROGRAM = 0x01,
-    /* coverage: n64/modes save.flashram-id */
-    MAKER = 0x00C2,
-    DEVICE = 0x001D,
 };
+
+enum { FLASH_MX29L1101, FLASH_MX29L1100, FLASH_MN63F81MPN };
+static const char *const identities[] = {"mx29l1101", "mx29l1100", "mn63f81mpn"};
+static const rl_setting_def flash_id = {.key = "n64.cart.flash_id", .type = RL_SETTING_ENUM, .choices = identities,
+                                       .nchoices = sizeof identities / sizeof identities[0]};
+
+void rl_n64_flash_declare(void) { rl_settings_declare(&flash_id, 1); }
 
 enum {
     TICKS_PER_MS = 93750,
@@ -59,10 +65,15 @@ enum {
     PROGRAM_TICKS = 3500 * TICKS_PER_MS / 1000,
 };
 
-static uint16_t silicon_half(unsigned index)
+static uint16_t silicon_half(const n64_flash *f, unsigned index)
 {
-    static const uint16_t id[4] = {0x1111, 0x8001, MAKER, DEVICE};
-    return id[index & 3u];
+    static const uint16_t ids[][4] = {
+        [FLASH_MX29L1101] = {0x1111, 0x8001, 0xC2, 0x1D},
+        [FLASH_MX29L1100] = {0x1111, 0x8001, 0xC2, 0x1E},
+        [FLASH_MN63F81MPN] = {0x1111, 0x8001, 0x32, 0xF1},
+    };
+    unsigned slot = index >= 4 && f->identity == FLASH_MN63F81MPN ? 3 : index & 3u;
+    return ids[f->identity][slot];
 }
 
 void rl_n64_flash_power(rl_n64 *m)
@@ -73,6 +84,8 @@ void rl_n64_flash_power(rl_n64 *m)
     rl_event done = f->done;
     memset(f, 0, sizeof *f);
     f->done = done;
+    rl_n64_flash_declare();
+    f->identity = (uint8_t)rl_setting_enum(flash_id.key);
     f->mode = MODE_ARRAY;
     f->status = ST_READY | ST_OK;
     memset(f->page, 0xFF, sizeof f->page);
@@ -127,7 +140,7 @@ bool rl_n64_flash_read(rl_n64 *m, uint16_t *out)
     }
 
     if (f->mode == MODE_ID) {
-        uint16_t data = silicon_half(f->burst);
+        uint16_t data = silicon_half(f, f->burst);
         f->stale_value = data;
         f->offset += 2;
         f->burst++;

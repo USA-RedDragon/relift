@@ -53,6 +53,7 @@ typedef struct n64_flash {
     uint8_t pending_cmd;
     uint8_t pending_count;
     uint16_t burst;
+    uint8_t identity;
     rl_event done;
 } n64_flash;
 
@@ -450,6 +451,7 @@ bool rl_n64_flash_read(rl_n64 *m, uint16_t *out);
 void rl_n64_flash_write(rl_n64 *m, uint16_t v);
 /** @brief Puts the Flash chip in its power-on state. */
 void rl_n64_flash_power(rl_n64 *m);
+void rl_n64_flash_declare(void);
 /** @brief Sets up the Flash chip's event. */
 void rl_n64_flash_attach(rl_n64 *m);
 /** @brief The joybus command of channel 4 (the cartridge's EEPROM): returns bit 0 valid, bit 1 over. */

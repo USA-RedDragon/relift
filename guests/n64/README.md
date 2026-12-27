@@ -95,6 +95,10 @@ addresses `0x08000000`, `0x08040000` and `0x08080000`, as used by the
 [banked SRAM probe](https://github.com/meeq/SaveTest-N64/blob/main/savetest.c).
 An existing 96 KiB `.sra` also selects this layout. Unpopulated window behavior
 has not been verified on a cartridge.
+`n64.cart.flash_id` selects the FlashRAM ID response: `mx29l1101` (default),
+`mx29l1100`, or `mn63f81mpn`. The IDs and burst patterns follow the
+[ares FlashRAM model](https://github.com/ares-emulator/ares/blob/master/ares/n64/cartridge/flash.cpp).
+This does not change erase or program timing.
 Set `n64.p1.pak` through `n64.p4.pak` to `controller`, `rumble`,
 or `bio` to insert a virtual accessory; the default is `none`. The Bio Sensor
 supplies a simulated 60 BPM pulse. A 32 KiB Controller

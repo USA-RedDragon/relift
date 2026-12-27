@@ -34,7 +34,7 @@ modes	partial	pif.pad.keyboard	Native port 4 reports a keyboard and maps common 
 modes	partial	pif.pad.train	Native port 1 reports train buttons and settled lever positions; transient lever states and physical packet timing are not modeled
 modes	partial	pif.rtc	Optional cartridge clock supports BCD and stop, set and run; write timing is not hardware-verified
 modes	partial	save.sram-768k	Three 32 KiB bank windows and a 96 KiB save work; mirrors and DMA crossing unpopulated areas need hardware measurements
-modes	partial	save.flashram-id	One chip ID is answered
+modes	partial	save.flashram-id	Returns selectable Macronix and Matsushita ID words and burst patterns; model-specific address and timing effects are not verified
 registers	partial	0x00000000	Always 8 MiB (the Expansion Pak size); no 4 MiB console size, no RI-driven sizing, no bank error flags, no RDRAM address swizzle
 registers	partial	0x03F00004	Device IDs select the chip register file; plain lifted RAM accesses still use a fixed mapping
 registers	partial	0x03F00008	Write delay gates register writes and the boot repeat; no effect on data transfer timing
