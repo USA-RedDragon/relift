@@ -1,6 +1,7 @@
 #include "abi_mips64.h"
 #include "arch.h"
 #include "../mips/mips_errno.h"
+#include "../mips/mips_mman.h"
 
 #ifndef RL_LINUX_MIPS_BIG
 #define RL_LINUX_MIPS_BIG 0
@@ -12,11 +13,13 @@
 #if RL_LINUX_MIPS_N32
 #define MIPS_ABI LX_MIPS_N32
 #define MIPS_NAME "mipsn32"
+#define MIPS_SYSCALL_BASE 6000u
 #define MIPS_ADDRESS_BITS 32
 #define MIPS_WORD 4
 #else
 #define MIPS_ABI LX_MIPS_N64
 #define MIPS_NAME "mips64"
+#define MIPS_SYSCALL_BASE 5000u
 #define MIPS_ADDRESS_BITS 36
 #define MIPS_WORD 8
 #endif
@@ -120,8 +123,39 @@ void lx_arch_sys_restart(rl_ctx *c, uint32_t nr, const uint64_t a[6])
 }
 void lx_arch_sys_begin(rl_ctx *c) { (void)c; }
 
+enum {
+    MIPS_NR_MMAP = MIPS_SYSCALL_BASE + 9,
+    MIPS_NR_MPROTECT = MIPS_SYSCALL_BASE + 10,
+    MIPS_NR_MUNMAP = MIPS_SYSCALL_BASE + 11,
+    MIPS_NR_BRK = MIPS_SYSCALL_BASE + 12,
+};
+
+static uint64_t vm_word(uint64_t v) { return RL_LINUX_MIPS_N32 ? (uint32_t)v : v; }
+
+static int64_t sys_memory(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
+{
+    uint64_t args[6] = {vm_word(a[0]), vm_word(a[1]), vm_word(a[2]), 0, a[4], a[5]};
+    if (nr == MIPS_NR_BRK)
+        return lx_dispatch(c, mem, NR_brk, args);
+    if (nr == MIPS_NR_MUNMAP)
+        return lx_dispatch(c, mem, NR_munmap, args);
+    if (!lx_mips_mmap_prot(args[2])) {
+        rl_guest_stop_at(c, MIPS_NAME " memory protection", c->pc - 4, "unsupported %s memory protection 0x%llx", MIPS_NAME, (unsigned long long)args[2]);
+        return LX_PENDING;
+    }
+    if (nr == MIPS_NR_MPROTECT)
+        return lx_dispatch(c, mem, NR_mprotect, args);
+    if (!lx_mips_mmap_flags(vm_word(a[3]), &args[3])) {
+        rl_guest_stop_at(c, MIPS_NAME " mmap flags", c->pc - 4, "unsupported %s mmap flags 0x%llx", MIPS_NAME, (unsigned long long)vm_word(a[3]));
+        return LX_PENDING;
+    }
+    return lx_dispatch(c, mem, NR_mmap, args);
+}
+
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
+    if (nr >= MIPS_NR_MMAP && nr <= MIPS_NR_BRK)
+        return sys_memory(c, mem, nr, a);
     const char *name = "unknown";
     const lx_mips_call call = lx_mips_call_id(MIPS_ABI, nr);
     switch (call) {
