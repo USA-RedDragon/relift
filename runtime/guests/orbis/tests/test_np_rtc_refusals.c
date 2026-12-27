@@ -3,6 +3,7 @@
 
 #include <setjmp.h>
 #include <string.h>
+#include <time.h>
 
 static const uint64_t data = UINT64_C(0x404000);
 static const uint64_t sentinel = UINT64_C(0xa5a5a5a5cccccccc);
@@ -71,12 +72,48 @@ TEST(orbis_np_rtc_refusals_check_callback_does_not_claim_to_dispatch)
     check_stop(h, (rl_orbis_call){ 0 });
 }
 
-TEST(orbis_np_rtc_refusals_network_time_does_not_substitute_the_host_clock)
+static uint64_t wall_tick(struct timespec time)
+{
+    return UINT64_C(62135596800000000) + (uint64_t)time.tv_sec * UINT64_C(1000000) + (uint64_t)time.tv_nsec / 1000;
+}
+
+TEST(orbis_rtc_network_tick_writes_one_synchronized_utc_tick)
 {
     const rl_orbis_hle *h = service_find("sceRtcGetCurrentNetworkTick");
     CHECK(h != NULL);
+    CHECK_EQ(h->profiles, RL_ORBIS_HLE_PS5);
     CHECK(h->library && !strcmp(h->library, "libSceRtc"));
     prepare();
+    CHECK(rl_orbis_write(data + 16, &sentinel, sizeof sentinel));
+    CHECK(rl_orbis_write(data + 8, &sentinel, sizeof sentinel));
+    struct timespec before, after;
+    CHECK_EQ(timespec_get(&before, TIME_UTC), TIME_UTC);
+    expected = h->name;
+    named = false;
+    volatile uint64_t rc = UINT64_MAX;
+    rl_orbis_set_stop_hook(catch_stop);
+    if (!setjmp(stopped)) {
+        rl_orbis_call k = { .a = { data + 8, UINT64_MAX, 17, 23, 29, 31 } };
+        rc = h->fn(&k);
+    }
+    rl_orbis_set_stop_hook(NULL);
+    CHECK_EQ(rc, 0);
+    CHECK_EQ(timespec_get(&after, TIME_UTC), TIME_UTC);
+    const uint64_t tick = rl_orbis_ld64(data + 8);
+    const uint64_t tolerance_usec = 250000;
+    CHECK(tick + tolerance_usec >= wall_tick(before));
+    CHECK(tick <= wall_tick(after) + tolerance_usec);
+    CHECK_EQ(rl_orbis_ld64(data), sentinel);
+    CHECK_EQ(rl_orbis_ld64(data + 16), sentinel);
+}
+
+TEST(orbis_rtc_network_tick_stops_for_unverified_output_errors)
+{
+    const rl_orbis_hle *h = service_find("sceRtcGetCurrentNetworkTick");
+    CHECK(h != NULL);
+    prepare();
+    CHECK_EQ(rl_orbis_protect(data, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ), 0);
+    check_stop(h, (rl_orbis_call){ 0 });
     check_stop(h, (rl_orbis_call){ .a = { data } });
     CHECK_EQ(rl_orbis_ld64(data), sentinel);
 }

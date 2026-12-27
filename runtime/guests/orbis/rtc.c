@@ -147,9 +147,19 @@ uint64_t h_sceRtcGetCurrentTick(rl_orbis_call *k)
     rl_orbis_stop_import_args(k->a, "orbis-rtc", "sceRtcGetCurrentTick", "native current-tick ABI is not verified");
 }
 
+/** @brief PS5 12.40 measured success with one 64-bit Gregorian microsecond tick.
+ * Relift models a previously synchronized clock using host UTC even when offline;
+ * this is a policy choice, not a measured offline result. Relift uses no network.
+ */
 uint64_t h_sceRtcGetCurrentNetworkTick(rl_orbis_call *k)
 {
-    rl_orbis_stop_import_args(k->a, "orbis-rtc", "sceRtcGetCurrentNetworkTick", "offline network clock result is not verified");
+    const char *api = "sceRtcGetCurrentNetworkTick";
+    if (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], sizeof(uint64_t), RL_VM_W))
+        rl_orbis_stop_import_args(k->a, "orbis-rtc", api, "network tick output pointer error is not verified");
+    const uint64_t tick = utc_tick(wall_time(api), api);
+    if (!rl_orbis_write(k->a[0], &tick, sizeof tick))
+        rl_orbis_stop_import_args(k->a, "orbis-rtc", api, "network tick output could not be written");
+    return 0;
 }
 
 uint64_t h_sceRtcGetCurrentClock(rl_orbis_call *k)
