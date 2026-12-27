@@ -254,6 +254,81 @@ static const ctr_cmd ssl_cmds[] = {
 CTR_SERVICE_TABLE(ssl, ssl_cmds)
 const ctr_service ctr_srv_ssl_c = { "ssl:C", ssl_handle, ssl_name };
 
+typedef struct uds_session {
+    ctr_obj *buffer;
+    ctr_event *changed;
+} uds_session;
+
+static void uds_drop(ctr_obj *obj)
+{
+    ctr_session *session = (ctr_session *)obj;
+    uds_session *uds = session->state;
+    if (uds) {
+        ctr_obj_unref(uds->buffer);
+        ctr_obj_unref(&uds->changed->o);
+        free(uds);
+        session->state = NULL;
+    }
+}
+
+/** @brief https://3dbrew.org/wiki/NWMUDS:InitializeWithVersion and libctru services/uds.c
+ * udsipc_InitializeWithVersion. No bindings or network exist on the offline console. */
+static int uds_initialize(ctr_call *k)
+{
+    if (k->s->state || k->cmd[0] != 0x001B0302u || k->cmd[12] != 0x400 || k->cmd[13] ||
+        k->r.handle_count != 1 || k->r.handles[0]->kind != CTR_K_MEMBLOCK)
+        return ctr_unsupported(k, "expected a new UDS v0x400 session with shared memory");
+    ctr_memblock *block = (ctr_memblock *)k->r.handles[0];
+    if (!block->size || block->size != k->cmd[1] || block->my_perm || block->other_perm != 3)
+        return ctr_unsupported(k, "UDS shared memory size or permissions");
+    uds_session *uds = calloc(1, sizeof *uds);
+    if (!uds || !(uds->changed = ctr_event_new(CTR_RESET_ONESHOT))) {
+        free(uds);
+        return ctr_unsupported(k, "cannot allocate UDS status event");
+    }
+    uds->buffer = &block->o;
+    ctr_obj_ref(uds->buffer);
+    k->s->state = uds;
+    k->s->o.drop = uds_drop;
+    ctr_obj *event = &uds->changed->o;
+    ctr_reply_handles(k, CTR_OK, 1, &event, 1);
+    if (!k->cmd[3]) {
+        uds_drop(&k->s->o);
+        return ctr_unsupported(k, "cannot share UDS status event");
+    }
+    k->cmd[2] = 0;
+    return 0;
+}
+
+/** @brief https://3dbrew.org/wiki/NWMUDS:GetConnectionStatus specifies 0x30 zero bytes except status 3
+ * immediately after initialization. https://3dbrew.org/wiki/NWMUDS:Finalize releases the session. */
+static int uds_control(ctr_call *k)
+{
+    if (!k->s->state || k->r.normal || k->r.translate)
+        return ctr_unsupported(k, "expected an initialized UDS session without parameters");
+    if (k->r.id == 3) {
+        uds_drop(&k->s->o);
+        return ctr_reply(k, CTR_OK, 1);
+    }
+    k->cmd[2] = 3;
+    for (unsigned i = 3; i < 14; i++)
+        k->cmd[i] = 0;
+    return ctr_reply(k, CTR_OK, 13);
+}
+
+/// coverage: 3ds/ipc nwm::UDS:0x0003 nwm::UDS:0x000B nwm::UDS:0x001B
+static const ctr_cmd uds_cmds[] = {
+    { 0x0001, "Initialize", NULL },
+    { 0x0003, "Finalize", uds_control },
+    { 0x000B, "GetConnectionStatus", uds_control },
+    { 0x000F, "StartScan", NULL },
+    { 0x0012, "Bind", NULL },
+    { 0x001B, "InitializeWithVersion", uds_initialize },
+};
+
+CTR_SERVICE_TABLE(uds, uds_cmds)
+const ctr_service ctr_srv_uds = { "nwm::UDS", uds_handle, uds_name };
+
 CTR_SERVICE_TABLE(soc, soc_cmds)
 CTR_SERVICE_TABLE(http, http_cmds)
 
