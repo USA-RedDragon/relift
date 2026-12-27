@@ -3,6 +3,12 @@
 use super::{BoxError, at, word};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Debug, PartialEq)]
+pub(super) struct Extent {
+    pub bytes: usize,
+    pub wave64: Option<bool>,
+}
+
 pub(super) struct Header<'a> {
     pub code: &'a [u8],
     pub rsrc1: u32,
@@ -97,14 +103,24 @@ impl Widths {
         Self::unique(self.0.get(&(pc, code.to_vec()))?.wave)
     }
 
-    pub(super) fn at_entry(&self, pc: u64, data: &[u8]) -> Option<bool> {
-        let bits = self
+    pub(super) fn at_entry(&self, pc: u64, data: &[u8]) -> Result<Option<Extent>, String> {
+        let mut found = None;
+        for ((_, code), row) in self
             .0
             .range((pc, Vec::new())..)
             .take_while(|((addr, _), _)| *addr == pc)
-            .filter(|((_, code), _)| data.starts_with(code))
-            .fold(0, |bits, (_, r)| bits | r.wave);
-        Self::unique(bits)
+        {
+            if data.starts_with(code) {
+                if found.is_some() {
+                    return Err("ambiguous compute header extent".into());
+                }
+                found = Some(Extent {
+                    bytes: code.len(),
+                    wave64: Self::unique(row.wave),
+                });
+            }
+        }
+        Ok(found)
     }
 
     fn unique(bits: u8) -> Option<bool> {

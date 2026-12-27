@@ -215,9 +215,20 @@ fn add(
     rsrc2: u32,
     mode: u32,
     threads: [u32; 3],
-    declared: Option<bool>,
+    header: Option<width::Extent>,
 ) -> Result<(), String> {
-    let (code, program) = reachable(data)?;
+    let (mut code, program) = reachable(&data[..header.as_ref().map_or(data.len(), |h| h.bytes)])?;
+    if let Some(h) = &header {
+        code.extend(
+            data[code.len() * 4..h.bytes]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .copied()
+                .map(u32::from_le_bytes),
+        );
+    }
+    let declared = header.and_then(|h| h.wave64);
     let users = (rsrc2 & 0x3e) >> 1;
     let native = rsrc2 & 0x80 != 0;
     let raw = program.iter().any(|i| i.field("SRSRC").is_some());
@@ -371,7 +382,10 @@ fn add_header(catalog: &mut Catalog, pc: u64, h: &width::Header<'_>) -> Result<(
         h.rsrc2,
         h.rsrc1 & 0x8ff000,
         h.threads,
-        h.wave64,
+        Some(width::Extent {
+            bytes: h.code.len(),
+            wave64: h.wave64,
+        }),
     )
 }
 
@@ -428,7 +442,7 @@ fn add_dcb(
         users << 1,
         mode,
         [1, 1, 1],
-        widths.at_entry(pc, data),
+        widths.at_entry(pc, data)?,
     )
 }
 

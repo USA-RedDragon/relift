@@ -25,7 +25,10 @@ fn native_wave64_catalog_keeps_a_bounded_raw_buffer() {
         0x88,
         0xc0000,
         [1, 1, 1],
-        Some(true),
+        Some(width::Extent {
+            bytes: code.len(),
+            wave64: Some(true),
+        }),
     )
     .unwrap();
     assert_same_emitted_compute(&catalog, &paired);
@@ -112,7 +115,10 @@ fn native_single_lane_preserves_an_assembled_vsharp_recipe() {
         0x88,
         0xc0000,
         [1, 1, 1],
-        Some(true),
+        Some(width::Extent {
+            bytes: code.len(),
+            wave64: Some(true),
+        }),
     );
     assert!(got.is_ok(), "{got:?}");
     let mut emitted = String::new();
@@ -182,7 +188,10 @@ fn vcc_recipe_keeps_each_half_and_kills_written_words() {
         0x88,
         0xc0000,
         [1, 1, 1],
-        Some(true),
+        Some(width::Extent {
+            bytes: code.len(),
+            wave64: Some(true),
+        }),
     )
     .unwrap();
     let mut emitted = String::new();
@@ -301,8 +310,17 @@ fn verified_header_keeps_width_even_when_launch_state_is_unsupported() {
     assert!(catalog.is_empty());
     add_dcb(&mut catalog, 0x500, &data, 4, 0x8f0000, &known_width).unwrap();
     assert_eq!(catalog.len(), 1);
+    h.wave64 = None;
+    let mut unresolved = Widths::default();
+    unresolved.insert(0x400, &h);
+    let mut full = Catalog::new();
+    add_dcb(&mut full, 0x400, &data, 4, 0x8f0000, &unresolved).unwrap();
+    assert_eq!(full.keys().next().unwrap().code.len() * 4, code.len());
+    h.code = &data[..code.len() + 4];
+    unresolved.insert(0x400, &h);
+    assert!(unresolved.at_entry(0x400, &data).is_err());
     data[code.len() - 1] ^= 1;
-    assert_eq!(known_width.at_entry(0x400, &data), None);
+    assert_eq!(known_width.at_entry(0x400, &data).unwrap(), None);
 }
 
 #[test]
@@ -355,6 +373,20 @@ fn native_wave32_header_preserves_exact_local_shape() {
     add(&mut before, 0x300, &shader, 0x88, 0xc0000, [33, 1, 1], None).unwrap();
     add(&mut after, 0x300, h.code, rsrc2, mode, threads, None).unwrap();
     assert_same_emitted_compute(&before, &after);
+    image[68..72].copy_from_slice(&(shader.len() as u32 + 4).to_le_bytes());
+    let mut tails = Catalog::new();
+    for tail in [0xdead_beefu32, 0xbeef_dead] {
+        image[0x200 + shader.len()..0x204 + shader.len()].copy_from_slice(&tail.to_le_bytes());
+        let h = header(&[(0x100, &image)], 0x100, 0x300).unwrap();
+        add_header(&mut tails, 0x300, &h).unwrap();
+        assert!(tails.keys().any(|k| k.code.last() == Some(&tail)));
+    }
+    assert_eq!(tails.len(), 2);
+    assert!(
+        tails
+            .values()
+            .all(|k| k.spv == after.values().next().unwrap().spv)
+    );
     let mut catalog = Catalog::new();
     for n in [2, 33] {
         add(&mut catalog, 0x300, &shader, rsrc2, mode, [n, 1, 1], None).unwrap();
