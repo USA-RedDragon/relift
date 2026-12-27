@@ -203,8 +203,11 @@ Reply-only with an empty receive set follows the behavior reported by
 and is not hardware-verified. IPC transfer supports normal words and type-0
 IPC descriptors: aliases for shared handles, moves that close the original
 only after creating the alias, and the sender process ID. A zero handle stays
-zero. Other translation types and an exiting server thread with an unreplied
-request stop explicitly. The host-service IPC path is unchanged.
+zero. Type-1 static buffers in requests and replies are copied into the
+receiver's indexed TLS buffer slot; the received command carries that slot's
+address. A transfer exceeding the slot's capacity stops before copying.
+Mapped and PXI buffers and an exiting server thread with an unreplied request
+stop explicitly. The host-service IPC path is unchanged.
 
 ## 0x47 CreatePort, 0x48 CreateSessionToPort, 0x4A AcceptSession, 0x2D ConnectToPort
 

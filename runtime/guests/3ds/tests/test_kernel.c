@@ -408,6 +408,80 @@ static uint64_t ipc_handles_client(rl_ctx *c, uint8_t *mem)
     return (uint64_t)svc(c, 0x03);
 }
 
+static uint32_t ipc_static_desc(uint32_t size, uint32_t slot)
+{
+    return size << 14 | slot << 10 | 2u;
+}
+
+static void ipc_static_slot(const ctr_thread *t, uint32_t slot, uint32_t addr, uint32_t size)
+{
+    const uint32_t entry = t->tls + 0x180u + slot * 8u;
+    ctr_write32(entry, ipc_static_desc(size, slot));
+    ctr_write32(entry + 4u, addr);
+}
+
+static uint64_t ipc_static_server(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    const uint32_t server = c->r[0], handles = LOG + 0x950u;
+    const uint32_t dst = LOG + 0x960u, src = LOG + 0x970u;
+    const uint32_t tls = ctr_cmdbuf(ctr_self(c));
+    ipc_static_slot(ctr_self(c), 15, dst, 8);
+    ctr_write32(dst, 0xDDDDDDDDu);
+    ctr_write32(dst + 4u, 0xCCCCCCCCu);
+    ctr_write32(handles, server);
+    c->r[1] = handles;
+    c->r[2] = 1;
+    c->r[3] = 0;
+    if (svc(c, 0x4F) || c->r[0] != CTR_OK || c->r[1] != 0 ||
+        ctr_read32(tls) != 0x10002u || ctr_read32(tls + 4u) != ipc_static_desc(5, 15) ||
+        ctr_read32(tls + 8u) != dst || ctr_read32(dst) != 0x10203040u ||
+        ctr_read32(dst + 4u) != 0xCCCCCC50u)
+        return RL_PENDING;
+    ctr_write32(src, 0x718293A4u);
+    ctr_write32(tls, 0x10002u);
+    ctr_write32(tls + 4u, ipc_static_desc(3, 4));
+    ctr_write32(tls + 8u, src);
+    c->r[2] = 0;
+    c->r[3] = server;
+    if (svc(c, 0x4F) || c->r[0] != CTR_OK)
+        return RL_PENDING;
+    return (uint64_t)svc(c, 0x09);
+}
+
+static uint64_t ipc_static_client(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    const uint32_t src = LOG + 0x980u, dst = LOG + 0x990u;
+    const uint32_t tls = ctr_cmdbuf(ctr_self(c));
+    const bool short_slot = ctr_read32(LOG + 0x954u) != 0;
+    if (svc(c, 0x49) || c->r[0] != CTR_OK)
+        return RL_PENDING;
+    const uint32_t client = c->r[2];
+    c->r[0] = 0x28;
+    c->r[2] = c->r[1];
+    c->r[1] = TEXT + 0xE00u;
+    c->r[3] = CTR_STACK_TOP - CTR_PAGE;
+    c->r[4] = 0;
+    if (svc(c, 0x08) || c->r[0] != CTR_OK)
+        return RL_PENDING;
+    ipc_static_slot(ctr_self(c), 4, dst, short_slot ? 2 : 4);
+    ctr_write32(dst, 0x5A5A5A5Au);
+    ctr_write32(src, 0x10203040u);
+    ctr_write32(src + 4u, 0xEEEEEE50u);
+    ctr_write32(tls, 0x10002u);
+    ctr_write32(tls + 4u, ipc_static_desc(5, 15));
+    ctr_write32(tls + 8u, src);
+    c->r[0] = client;
+    if (svc(c, 0x32) || c->r[0] != CTR_OK ||
+        ctr_read32(tls) != 0x10002u || ctr_read32(tls + 4u) != ipc_static_desc(3, 4) ||
+        ctr_read32(tls + 8u) != dst || ctr_read32(dst) != 0x5A8293A4u ||
+        ctr_read32(src) != 0x10203040u || ctr_read32(src + 4u) != 0xEEEEEE50u)
+        return RL_PENDING;
+    log_ch('B');
+    return (uint64_t)svc(c, 0x03);
+}
+
 static const rl_fn_entry g_fns[] = {
     { TEXT + 0x000u, 4, RL_FN_MAY_UNWIND, main_wait },
     { TEXT + 0x100u, 4, RL_FN_MAY_UNWIND, thread_b },
@@ -423,6 +497,8 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 0xB00u, 4, RL_FN_MAY_UNWIND, ipc_queue_server },
     { TEXT + 0xC00u, 4, RL_FN_MAY_UNWIND, ipc_handles_server },
     { TEXT + 0xD00u, 4, RL_FN_MAY_UNWIND, ipc_handles_client },
+    { TEXT + 0xE00u, 4, RL_FN_MAY_UNWIND, ipc_static_server },
+    { TEXT + 0xF00u, 4, RL_FN_MAY_UNWIND, ipc_static_client },
 };
 
 /** @brief A fresh process with the code set above and its lifted functions in the dispatch table. */
@@ -1177,6 +1253,29 @@ TEST(guest_session_copies_a_request_and_reply_between_threads)
     CHECK_EQ(code, 0);
     CHECK_EQ(ctr_read32(LOG), 1);
     CHECK_EQ(ctr_read32(LOG + 4), 'I');
+}
+
+TEST(guest_ipc_static_buffers_copy_request_and_reply_into_the_selected_slots)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t code = 0;
+    CHECK_EQ(ctr_run_main(TEXT + 0xF00u, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+    CHECK_EQ(ctr_read32(LOG), 1);
+    CHECK_EQ(ctr_read32(LOG + 4u), 'B');
+}
+
+TEST(guest_ipc_static_buffers_refuse_a_reply_that_exceeds_the_receiver_capacity)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    ctr_write32(LOG + 0x954u, 1);
+    uint32_t code = 0;
+    CHECK_EQ(ctr_run_main(TEXT + 0xF00u, 0x30, &code), 0);
+    CHECK_EQ(code, 0x46);
+    CHECK_EQ(ctr_read32(LOG + 0x960u), 0x10203040u);
+    CHECK_EQ(ctr_read32(LOG + 0x990u), 0x5A5A5A5Au);
 }
 
 TEST(guest_ipc_translates_copy_move_null_and_pid_descriptors)

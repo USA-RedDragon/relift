@@ -12,6 +12,7 @@
 #include "dsp.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *const g_names[256] = {
@@ -986,6 +987,11 @@ static int svc_create_guest_session(rl_ctx *c, ctr_thread *t)
 
 #define GUEST_IPC_WORDS 64u
 
+static bool guest_ipc_static(uint32_t d)
+{
+    return (d & 0x3FFu) == 2u;
+}
+
 static uint32_t guest_ipc_read(const ctr_thread *from, uint32_t cmd[GUEST_IPC_WORDS])
 {
     const uint32_t addr = ctr_cmdbuf(from), hdr = ctr_read32(addr);
@@ -997,11 +1003,17 @@ static uint32_t guest_ipc_read(const ctr_thread *from, uint32_t cmd[GUEST_IPC_WO
     if (cmd[0] != hdr)
         return 0;
     for (uint32_t i = first; i < end;) {
-        const uint32_t d = cmd[i++], count = (d >> 26) + 1u;
-        const uint32_t kind = d & 0x03FFFFFFu;
-        if (count > end - i || (kind != 0 && kind != 0x10u && (kind != 0x20u || count != 1)))
-            return 0;
-        i += count;
+        const uint32_t d = cmd[i++];
+        if (guest_ipc_static(d)) {
+            if (i == end)
+                return 0;
+            i++;
+        } else {
+            const uint32_t count = (d >> 26) + 1u, kind = d & 0x03FFFFFFu;
+            if (count > end - i || (kind != 0 && kind != 0x10u && (kind != 0x20u || count != 1)))
+                return 0;
+            i += count;
+        }
     }
     return end;
 }
@@ -1012,8 +1024,38 @@ static bool guest_ipc_copy(ctr_thread *from, const ctr_thread *to)
     const uint32_t n = guest_ipc_read(from, cmd), addr = ctr_cmdbuf(to);
     if (!n || !ctr_mem_ok(addr, n * 4u, true))
         return false;
-    for (uint32_t i = 1u + ctr_ipc_normal(cmd[0]); i < n;) {
-        const uint32_t d = cmd[i++], count = (d >> 26) + 1u;
+    const uint32_t first = 1u + ctr_ipc_normal(cmd[0]);
+    uint32_t static_target[GUEST_IPC_WORDS], max_size = 0;
+    for (uint32_t i = first; i < n;) {
+        const uint32_t d = cmd[i++];
+        if (!guest_ipc_static(d)) {
+            i += (d >> 26) + 1u;
+            continue;
+        }
+        const uint32_t slot = (d >> 10) & 0xFu, size = d >> 14;
+        const uint32_t entry = to->tls + 0x180u + 8u * slot;
+        const uint32_t target = ctr_read32(entry + 4u);
+        if ((ctr_read32(entry) >> 14) < size || !ctr_mem_ok(cmd[i], size, false) || !ctr_mem_ok(target, size, true))
+            return false;
+        static_target[i++] = target;
+        if (size > max_size)
+            max_size = size;
+    }
+    uint8_t *buffer = max_size ? malloc(max_size) : NULL;
+    if (max_size && !buffer)
+        return false;
+    for (uint32_t i = first; i < n;) {
+        const uint32_t d = cmd[i++];
+        if (guest_ipc_static(d)) {
+            const uint32_t size = d >> 14, target = static_target[i];
+            if (size && (!ctr_read(cmd[i], buffer, size) || !ctr_write(target, buffer, size))) {
+                free(buffer);
+                return false;
+            }
+            cmd[i++] = target;
+            continue;
+        }
+        const uint32_t count = (d >> 26) + 1u;
         if (d == 0x20u) {
             cmd[i++] = ctr_p.pid;
             continue;
@@ -1027,6 +1069,7 @@ static bool guest_ipc_copy(ctr_thread *from, const ctr_thread *to)
             cmd[i] = target;
         }
     }
+    free(buffer);
     for (uint32_t i = 0; i < n; i++)
         cmd[i] = rl_guest_order32(cmd[i]);
     return ctr_write(addr, cmd, n * 4u);
