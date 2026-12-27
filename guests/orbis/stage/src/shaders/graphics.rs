@@ -489,7 +489,7 @@ impl Catalog {
             independent(&program, users, colour)
                 .or_else(|reason| pixel::fallback(&program, users, colour, inputs, mode, reason))?
         };
-        if requirements & 2048 != 0 && (ctx[&0x1b6] != 1 || ctx[&0x1b8] != 0) {
+        if requirements & (2048 | 65536) != 0 && (ctx[&0x1b6] != 1 || ctx[&0x1b8] != 0) {
             return Err("pixel quad raster state".into());
         }
         let resolved = if requirements == 19 && program.iter().any(|i| i.name() == "S_LOAD_DWORDX8")

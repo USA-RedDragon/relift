@@ -283,6 +283,18 @@ TEST(orbis_graphics_exact_variants)
         CHECK(rl_orbis_graphics_select(&program, p, &pair));
         set(p, restricted[i], 0);
     }
+    catalog[0].requirements = 65536 | 256;
+    set(p, 0xA1B8, 0);
+    catalog[0].user_sgprs = 4;
+    set(p, 0x2C0B, 8);
+    CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    for (unsigned i = 0; i < sizeof restricted / sizeof *restricted; i++) {
+        set(p, restricted[i], 1);
+        CHECK(rl_orbis_graphics_select(&program, p, &pair));
+        set(p, restricted[i], 0);
+    }
+    set(p, 0xA1B8, 1u << 24);
+    set(p, 0x2C0B, original.user_sgprs * 2);
     catalog[0] = original;
     set(p, 0xA1B3, 0x2002);
     set(p, 0xA1B4, 0x2002);

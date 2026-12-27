@@ -275,6 +275,7 @@ typedef struct rl_orbis_segment {
 #define RL_ORBIS_PS_DX10_CLAMP 8192u
 #define RL_ORBIS_PS_DISCARD 16384u
 #define RL_ORBIS_PS_PROJECTED 32768u
+#define RL_ORBIS_PS_QUAD_PERMUTE 65536u
 
 /** @brief Proven S_LOAD_DWORDX8 then S_BUFFER_LOAD_DWORDX4/8 path. Offsets
  * in bytes, indices in dwords. Kinds 0,1,2 add zero, (user & mask) << left,

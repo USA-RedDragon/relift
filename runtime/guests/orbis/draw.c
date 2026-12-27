@@ -1524,6 +1524,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if ((req & ~RL_ORBIS_PS_PARAM0_ZW) == (RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_PERSP_PARAM0))
         req &= ~RL_ORBIS_PS_PROJECTED;
     bool discard = (req & RL_ORBIS_PS_DISCARD) != 0;
+    if (req == (RL_ORBIS_PS_QUAD_PERMUTE | RL_ORBIS_PS_PERSP_PARAM0))
+        req = RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_PERSP_PARAM0;
     bool quad = (req & RL_ORBIS_PS_QUAD_CONTROL) != 0;
     req &= ~(RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DX10_CLAMP);
     bool indirect = (req & RL_ORBIS_PS_INDIRECT) != 0;

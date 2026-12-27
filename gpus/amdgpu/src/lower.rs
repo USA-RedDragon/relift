@@ -63,7 +63,9 @@ pub use point::prove_size;
 mod projection;
 pub use projection::vertex_lane_local;
 mod quad;
-pub use quad::{QuadTexture, lower_guarded_discard, lower_quad_texture, prove_quad};
+pub use quad::{
+    QuadTexture, lower_guarded_discard, lower_quad_texture, prove_quad, quad_permutation,
+};
 mod rcp;
 mod salu;
 mod smem;

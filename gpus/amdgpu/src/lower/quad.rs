@@ -186,8 +186,33 @@ impl Masks {
     }
 }
 
+pub fn quad_permutation(i: &Inst) -> bool {
+    i.encoding().name == "VOP1_VOP_DPP16"
+        && i.name() == "V_MOV_B32"
+        && i.raw[1] & 0xffff0000 == 0xff080000
+        && i.raw[1] & 0xff00 != 0
+}
+
 /// RDNA 2 S_WQM_B64, DPP_QUAD_PERM and Vulkan fragment derivative groups.
 pub fn prove_quad(program: &[Inst]) -> Result<bool, String> {
+    if program.iter().any(quad_permutation)
+        && program.iter().any(|i| {
+            !matches!(
+                i.name(),
+                "S_NOP"
+                    | "S_MOV_B32"
+                    | "S_MOV_B64"
+                    | "S_WQM_B64"
+                    | "V_INTERP_P1_F32"
+                    | "V_INTERP_P2_F32"
+                    | "V_MOV_B32"
+                    | "EXP"
+                    | "S_ENDPGM"
+            )
+        })
+    {
+        return Err("pixel quad permutation outside pure WQM".into());
+    }
     let mut clamp = false;
     let mut values = [Value::Undefined; 256];
     let mut masks = Masks::default();
@@ -268,11 +293,12 @@ pub fn prove_quad(program: &[Inst]) -> Result<bool, String> {
                 let d = (w >> 17 & 255) as usize;
                 let ctrl = i.raw[1] & !255;
                 if d < 2
-                    || !matches!(
-                        (i.encoding().name, i.name(), ctrl),
-                        ("VOP1_VOP_DPP16", "V_MOV_B32", 0xff080000)
-                            | ("VOP2_VOP_DPP16", "V_SUB_F32", 0xff085500 | 0xff08aa00)
-                    )
+                    || !quad_permutation(i)
+                        && !matches!(
+                            (i.encoding().name, i.name(), ctrl),
+                            ("VOP1_VOP_DPP16", "V_MOV_B32", 0xff080000)
+                                | ("VOP2_VOP_DPP16", "V_SUB_F32", 0xff085500 | 0xff08aa00)
+                        )
                 {
                     return Err("pixel quad DPP modifiers".into());
                 }

@@ -1230,7 +1230,7 @@ static uint64_t gpu_entry(rl_ctx *c, uint8_t *mem)
 
 enum { DCB = DATA + 0x100, WORDS = DATA + 0x200, SHADER = DATA + 0x800, OUTPUT = DATA + 0x900, FENCE = OUTPUT + 16 };
 
-static double quad_value(unsigned x, unsigned y, bool reverse)
+static double quad_value(int x, int y, bool reverse)
 {
     double i = 2 * (reverse ? 15 - x : x) + 1, j = 2 * (reverse ? 15 - y : y) + 1;
     double a = reverse ? 197 : 22, b = reverse ? 164 : 113, c = reverse ? 61 : 212;
@@ -1247,6 +1247,22 @@ static uint32_t quad_pixel(unsigned x, unsigned y, bool reverse)
     double dy = quad_value(left, top + 1, reverse) - tl;
     return (uint32_t)(dx * 255 + 0.5) | ((uint32_t)(dy * 255 + 0.5) << 8) |
            ((uint32_t)(tl * 255 + 0.5) << 16) | ((uint32_t)(quad_value(x, y, reverse) * 255 + 0.5) << 24);
+}
+
+static uint32_t permuted_pixel(unsigned x, unsigned y, unsigned variant)
+{
+    bool reverse = variant == 1;
+    unsigned shift = variant == 2;
+    if (x >= 16 || x < shift || (reverse ? 30 - x - y : x - shift + y) > 6)
+        return 0x55555555;
+    uint32_t result = 0;
+    for (unsigned channel = 0; channel < 4; channel++) {
+        unsigned flip = (channel + 1) & 3;
+        double value = quad_value((int)(x ^ (flip & 1)) - (int)shift, y ^ (flip >> 1), reverse);
+        unsigned code = value <= 0 ? 0 : value >= 1 ? 255 : (unsigned)(value * 255 + 0.5);
+        result |= code << (8 * channel);
+    }
+    return result;
 }
 
 static void quad_snapshot(const char *kind, const char *text)
@@ -1282,7 +1298,7 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
             return rl_guest_fatal(c, "test", "_exit returned");
         }
     }
-    if (rl_ld32(mem, DATA + 0x4C) == 31)
+    if (rl_ld32(mem, DATA + 0x4C) >= 31 && rl_ld32(mem, DATA + 0x4C) <= 34)
         for (unsigned i = 0; i < 1024; i++)
             rl_st32(mem, DATA + 0x1000 + 4 * i, 0x55555555);
     if (rl_ld32(mem, DATA + 0x4C) == 12) {
@@ -1338,6 +1354,14 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                                 fprintf(stderr, "UNORM8 %u MRT%u %u,%u %08x != %08x\n", kind, i, x, y, got, expected);
                             done = false;
                         }
+                    }
+                    continue;
+                }
+                if (kind >= 32 && kind <= 34) {
+                    uint32_t expected = permuted_pixel(x, y, kind - 32);
+                    if (value != expected && done) {
+                        fprintf(stderr, "quad permutation %u,%u expected=%08x actual=%08x\n", x, y, expected, value);
+                        done = false;
                     }
                     continue;
                 }
@@ -4350,6 +4374,42 @@ static void submit_graphics(enum graphics_feature feature)
                 CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "fragment quads are not at even origins") &&
                       strstr(out, "quad target unchanged"));
             }
+#include "permute_spv.inc"
+            quad[1] = QuadRows[0];
+            quad[1].requirements = RL_ORBIS_PS_QUAD_PERMUTE | RL_ORBIS_PS_PERSP_PARAM0;
+            quad[1].code = PermuteCode;
+            quad[1].code_bytes = sizeof PermuteCode;
+            quad[1].spv = PermuteSpv;
+            quad[1].spv_bytes = sizeof PermuteSpv;
+            memcpy(g_data + (SHADER - DATA) + 0x200, PermuteCode, sizeof PermuteCode);
+            const unsigned controls[] = { 0x292, 0x293, 0x2F8, 0x201, 0x200, 0x2DC, 0x019, 0x212,
+                                          0x1C4, 0x000, 0x203, 0x1B8, 0x31D, 0x263 };
+            for (unsigned j = 0; j < sizeof controls / sizeof *controls; j++) {
+                uint32_t packet[] = { controls[j] == 0x263 ? 0xC0017900 : 0xC0016900, controls[j], 0 };
+                memcpy(g_data + (WORDS - DATA) + (n - 11) * 4, packet, sizeof packet);
+                n += 3;
+            }
+            memcpy(g_data + (WORDS - DATA) + (n - 11) * 4, commands + prefix, 44);
+            memcpy(g_data + (DCB - DATA) + 8, &n, 4);
+            for (unsigned i = 0; i < 3; i++) {
+                if (i == 2) {
+                    uint32_t shift[] = { 0xC0016900, 0x110, 0x41100000 };
+                    memcpy(g_data + (WORDS - DATA) + (n - 11) * 4, shift, sizeof shift);
+                    n += 3;
+                    memcpy(g_data + (WORDS - DATA) + (n - 11) * 4, commands + prefix, 44);
+                    memcpy(g_data + (DCB - DATA) + 8, &n, 4);
+                }
+                quad[0].spv = i == 1 ? QuadBR : QuadTL;
+                quad[0].spv_bytes = i == 1 ? sizeof QuadBR : sizeof QuadTL;
+                g_data[0x4C] = 32 + i;
+                rc = in_child(run_it, &a, out, sizeof out);
+                if (rc != 33)
+                    fprintf(stderr, "permutation %u: %s\n", i, out);
+                CHECK(refused ? rc > 0 && (strstr(out, "VK_KHR_shader_quad_control") ||
+                      strstr(out, "VK_KHR_shader_maximal_reconvergence") || strstr(out, "fragment subgroup QUAD") ||
+                      strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric")) : rc == 33);
+            }
+            fprintf(stderr, "GFX10 quad permutation: %s\n", refused ? "device refusal" : "both edges and sentinels matched");
             fprintf(stderr, "GFX10 fragment quads: %s\n", refused ? "device refusal" : "both edges and shifted origin matched");
             memcpy(g_data + (SHADER - DATA) + 0x200, ps, sizeof ps);
             return;

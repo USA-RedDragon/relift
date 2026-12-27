@@ -1093,7 +1093,8 @@ impl Tx {
     }
 
     /// Vulkan Quad Scope and FragCoord, RDNA 2 DPP_QUAD_PERM.
-    fn check_quad_layout(&mut self) {
+    fn check_quad_layout(&mut self, permutation: bool) -> u32 {
+        let mut lane = self.cu(0);
         let f = self.m.t_f32();
         let xyzw = self.m.t_vec(f, 4);
         let coord = self.io_var(STORAGE_INPUT, xyzw, None, Some(15));
@@ -1106,6 +1107,11 @@ impl Tx {
             let floor = self.ext(f, relift_gpu_nv::spirv::glsl::FLOOR, &[pos]);
             let pixel = self.m.emit(op::CONVERT_F_TO_S, self.i32t, &[floor]);
             let pixel = self.m.bitcast(self.u32t, pixel);
+            if permutation {
+                let bit = self.opk(op::BITWISE_AND, pixel, 1);
+                let offset = self.opk(op::SHIFT_LEFT_LOGICAL, bit, axis);
+                lane = self.op(op::BITWISE_OR, lane, offset);
+            }
             let origin = self.opk(op::BITWISE_AND, pixel, !1);
             for lane in 0..4 {
                 let actual = self.quad_broadcast(pixel, lane);
@@ -1119,6 +1125,17 @@ impl Tx {
         let fault = self.cu(fault::QUAD_LAYOUT);
         let bits = self.sel(valid, zero, fault);
         self.fault(bits);
+        lane
+    }
+
+    fn quad_permute(&mut self, source: u32, lane: u32, control: u32) -> u32 {
+        let peers = [0, 1, 2, 3].map(|n| self.quad_broadcast(source, n));
+        let mut value = peers[(control & 3) as usize];
+        for n in 1..4 {
+            let selected = self.testk(op::I_EQUAL, lane, n);
+            value = self.sel(selected, peers[(control >> (2 * n) & 3) as usize], value);
+        }
+        value
     }
 
     fn rendezvous(&mut self) {
@@ -1967,10 +1984,11 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     } else {
         None
     };
+    let mut quad_lane = 0;
     if !o.known_answer && !packed {
         t.graphics_inputs(o)?;
         if quad {
-            t.check_quad_layout();
+            quad_lane = t.check_quad_layout(!joined && p.iter().any(super::quad_permutation));
         }
     }
     let mut fixed = None;
@@ -2052,7 +2070,11 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                 "V_MOV_B32" | "V_SUB_F32" if quad && i.encoding().name.ends_with("DPP16") => {
                     let zero = t.cu(0);
                     let source = t.vreg(i.raw[1] & 255, zero);
-                    let x = t.quad_broadcast(source, i.raw[1] >> 8 & 3);
+                    let x = if !joined && super::quad_permutation(i) {
+                        t.quad_permute(source, quad_lane, i.raw[1] >> 8)
+                    } else {
+                        t.quad_broadcast(source, i.raw[1] >> 8 & 3)
+                    };
                     let value = if name == "V_SUB_F32" {
                         let y = t.vreg(i.raw[0] >> 9 & 255, zero);
                         t.farith(op::F_SUB, x, y)

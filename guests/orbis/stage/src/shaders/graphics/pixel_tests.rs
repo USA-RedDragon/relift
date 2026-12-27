@@ -199,6 +199,45 @@ const QUAD: [u32; 15] = [
     0xff085502, 0x080c08fa, 0xff08aa02, 0xbefe0408, 0xf800180f, 0x02040605, 0xbf810000,
 ];
 
+const PERMUTE: [u32; 15] = [
+    0xbe88047e, 0xbefe0a7e, 0xbefc0304, 0xc8080000, 0xc8090001, 0x7e0802fa, 0xff08b102, 0x7e0a02fa,
+    0xff084e02, 0x7e0c02fa, 0xff081b02, 0xbefe0408, 0xf800180f, 0x02060504, 0xbf810000,
+];
+
+#[test]
+fn full_quad_permutation_requires_exact_restore_and_helpers() {
+    let c = catalog(&PERMUTE, 9, 2, 2, 4).unwrap();
+    let (key, (_, words)) = c.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 65536 | 256);
+    assert_eq!(words.iter().filter(|&&w| w == (6 << 16 | 365)).count(), 20);
+    for (index, value) in [
+        (0, 0xbf800000),
+        (1, 0xbf800000),
+        (4, 0xbf800000),
+        (6, 0xff08b103),
+        (6, 0xff09b102),
+        (6, 0xef08b102),
+        (11, 0xbefe040a),
+        (12, 0xf800080f),
+    ] {
+        let mut p = PERMUTE;
+        p[index] = value;
+        assert!(compile(&p).is_err(), "{index} {value:x}");
+    }
+    for (at, extra) in [
+        (1, &[0xbefe0480][..]),
+        (5, &[0xf8001890, 0]),
+        (5, &[0xf800180f, 0x02020202]),
+        (5, &[0xbf880001]),
+        (11, &[0xbefe0480]),
+        (12, &[0x7e0802fa, 0xff08b102]),
+    ] {
+        let mut p = PERMUTE.to_vec();
+        p.splice(at..at, extra.iter().copied());
+        assert!(compile(&p).is_err(), "{at} {extra:x?}");
+    }
+}
+
 #[test]
 fn pixel_quad_requires_all_sources_in_whole_quad_mode() {
     let catalog = catalog(&QUAD, 9, 2, 2, 4).unwrap();

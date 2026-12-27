@@ -302,6 +302,12 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
             single_sample_state(p, pair, false);
             ps &= ~RL_ORBIS_PS_PROJECTED;
         }
+        if (ps == (RL_ORBIS_PS_QUAD_PERMUTE | RL_ORBIS_PS_PERSP_PARAM0)) {
+            single_sample_state(p, pair, false);
+            if (rl_orbis_pm4_reg(p, 0xA1B8) || pair->pixel->rsrc1_mode != 0xC0000)
+                issue(pair, "quad permutation raster state");
+            ps = RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_PERSP_PARAM0;
+        }
         bool discard = (ps & RL_ORBIS_PS_DISCARD) != 0;
         if (discard || (ps & RL_ORBIS_PS_QUAD_CONTROL)) {
             const rl_orbis_graphics *v = pair->pixel;

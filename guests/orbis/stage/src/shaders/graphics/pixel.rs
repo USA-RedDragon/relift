@@ -208,6 +208,12 @@ pub(super) fn fallback(
             return Err("pixel quad launch".into());
         }
         let clamp = relift_gpu_amdgpu::lower::prove_quad(program)?;
+        if program
+            .iter()
+            .any(relift_gpu_amdgpu::lower::quad_permutation)
+        {
+            return Ok(256 | 65536);
+        }
         return Ok(256 | 2048 | if clamp { 8192 } else { 0 });
     }
     if !program.iter().any(|i| i.name().starts_with("S_CBRANCH_")) {
