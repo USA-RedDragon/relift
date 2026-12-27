@@ -1230,6 +1230,34 @@ static void drop_caps(rl_ctx *c)
     CHECK_EQ(S2(c, NR_capset, M + 0xf00, M + 0xf10), 0);
 }
 
+TEST(move_mount_relocates_an_attached_guest_mount)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint32_t root[3] = { 0, 0, 0 };
+    lx_cred_seed(root, root, NULL, 0, true);
+    fixture();
+    uint64_t from = str(M, "dd"), dest = str(M + 0x80, "dest");
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, dest, 0755, 0), 0);
+    CHECK_EQ(sys(c, NR_mount, str(M + 0x100, "none"), from, str(M + 0x180, "tmpfs"), 0, 0), 0);
+    int64_t fd = gopen(c, "dd/probe", L_O_CREAT | L_O_WRONLY);
+    CHECK(fd >= 0);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    int64_t base = gopen(c, ".", L_O_RDONLY | L_O_DIRECTORY);
+    CHECK(base >= 0);
+    CHECK_EQ(sys(c, NR_move_mount, base, from, base, dest, 0x1000), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_move_mount, base, 0, base, dest, 0), -L_EFAULT);
+    CHECK_EQ(sys(c, NR_move_mount, base, from, base, dest, 0), 0);
+    CHECK_EQ(gopen(c, "dd/probe", L_O_RDONLY), -L_ENOENT);
+    fd = gopen(c, "dest/probe", L_O_RDONLY);
+    CHECK(fd >= 0);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    CHECK_EQ(S1(c, NR_close, base), 0);
+    CHECK_EQ(S2(c, NR_umount2, dest, 2), 0);
+    CHECK_EQ(gopen(c, "dest/probe", L_O_RDONLY), -L_ENOENT);
+}
+
 TEST(mount_family_answers_an_unprivileged_caller_as_the_kernel_does)
 {
     T_SCOPED_DIR(d);
@@ -1405,7 +1433,7 @@ static int privileged_child(t_scoped_dir *d)
     bad += failed(S2(c, NR_fsopen, TMPFS, 0) != -L_EPERM, "S2(c, NR_fsopen, TMPFS, 0) != -L_EPERM", __LINE__);
     bad += failed(sys(c, NR_fspick, (uint64_t)-100, ROOT, 0, 0, 0) != -L_EPERM, "sys(c, NR_fspick, (uint64_t)-100, ROOT, 0, 0, 0) != -L_EPERM", __LINE__);
     bad += failed(sys(c, NR_fsmount, 3, 0, 0, 0, 0) != -L_EPERM, "sys(c, NR_fsmount, 3, 0, 0, 0, 0) != -L_EPERM", __LINE__);
-    bad += failed(sys(c, NR_move_mount, (uint64_t)-100, DIR, (uint64_t)-100, ROOT, 0) != -L_EPERM, "sys(c, NR_move_mount, (uint64_t)-100, DIR, (uint64_t)-100, ROOT, 0) != -L_EPERM", __LINE__);
+    bad += failed(sys(c, NR_move_mount, (uint64_t)-100, DIR, (uint64_t)-100, ROOT, 4) != -L_EPERM, "move_mount with F_EMPTY_PATH is not supported", __LINE__);
     uint64_t attr[4] = { 1, 0, 0, 0 };
     memcpy(at(M + 0x200), attr, 32);
     bad += failed(sys(c, NR_mount_setattr, (uint64_t)-100, ROOT, 0x8000, M + 0x200, 32) != -L_EPERM, "sys(c, NR_mount_setattr, (uint64_t)-100, ROOT, 0x8000, M + 0x200, 32) != -L_EPERM", __LINE__);

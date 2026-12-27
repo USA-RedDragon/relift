@@ -39,6 +39,7 @@ enum {
     UMOUNT_NOFOLLOW = 8,
     SWAP_FLAGS = 0x7ffff,
     FSMOUNT_CLOEXEC = 1,
+    MOVE_MOUNT_FLAGS = 0x377,
     AT_NOFOLLOW = 0x100,
     AT_NO_AUTOMOUNT = 0x800,
     AT_EMPTY = 0x1000,
@@ -57,7 +58,7 @@ enum {
     FS_LIST_CAP = 4096,
 };
 
-/** @brief The answer after a mount call's checks: relift keeps no mounts of its own and never mounts on the host, so the call is refused as the kernel refuses a process that may not mount. */
+/** @brief Refuses host-changing operations and guest mount operations the table does not yet implement. */
 static int64_t refused(void) { return -L_EPERM; }
 
 /**
@@ -331,13 +332,71 @@ static int64_t sys_fsmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return refused();
 }
 
-/** @brief move_mount(2): the kernel checks CAP_SYS_ADMIN first; refused. */
+static int64_t move_mount_path(int32_t dirfd, uint64_t addr, char guest[PATH_CAP], bool *directory)
+{
+    char text[PATH_CAP], path[PATH_CAP], host[PATH_CAP];
+    int64_t rc = lx_cstr(addr, text, sizeof text);
+    if (rc < 0)
+        return rc;
+    if (!text[0])
+        return -L_ENOENT;
+    const char *start = text;
+    if (text[0] != '/' && dirfd != L_AT_FDCWD) {
+        int h = lx_host_fd(dirfd);
+        if (h < 0)
+            return -L_EBADF;
+        l_stat st;
+        if ((rc = hio_fstat(h, &st)) < 0)
+            return rc;
+        if ((st.st_mode & L_S_IFMT) != L_S_IFDIR)
+            return -L_ENOTDIR;
+        char base[PATH_CAP];
+        if ((rc = lx_fd_guest_dir(dirfd, base, sizeof base)) < 0)
+            return rc;
+        int n = snprintf(path, sizeof path, "%s%s%s", base, base[0] == '/' && !base[1] ? "" : "/", text);
+        if (n < 0 || (size_t)n >= sizeof path)
+            return -L_ENAMETOOLONG;
+        start = path;
+    }
+    rc = lx_mnt_resolve(start, false, guest, host, sizeof host);
+    if (rc < 0)
+        return rc;
+    l_stat st;
+    rc = hio_stat(HIO_CWD, host, true, &st);
+    if (rc == 0)
+        *directory = (st.st_mode & L_S_IFMT) == L_S_IFDIR;
+    return rc;
+}
+
+/** @brief Moves an attached mount between ordinary guest paths without consulting the host mount API. */
 static int64_t sys_move_mount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
-    (void)a;
-    return refused();
+    if (!lx_cred_capable(CAP_SYS_ADMIN))
+        return refused();
+    uint32_t flags = (uint32_t)a[4];
+    if (flags & ~(uint32_t)MOVE_MOUNT_FLAGS)
+        return -L_EINVAL;
+    if (flags)
+        return refused();
+    int32_t fromfd = (int32_t)a[0], tofd = (int32_t)a[2];
+    char from[PATH_CAP], to[PATH_CAP];
+    int64_t rc;
+    if (!lx_mnt_active()) {
+        int dir;
+        if ((rc = lookup(fromfd, a[1], false, false, false, from, &dir)) < 0 ||
+            (rc = lookup(tofd, a[3], false, false, false, to, &dir)) < 0)
+            return rc;
+        return -L_EINVAL;
+    }
+    bool from_dir = false, to_dir = false;
+    if ((rc = move_mount_path(fromfd, a[1], from, &from_dir)) < 0 ||
+        (rc = move_mount_path(tofd, a[3], to, &to_dir)) < 0)
+        return rc;
+    if (from_dir != to_dir)
+        return -L_ENOTDIR;
+    return lx_mnt_move(from, to);
 }
 
 /** @brief mount_setattr(2): the flags, the size, the privilege, then the attributes and the path. */
