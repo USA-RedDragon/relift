@@ -1,5 +1,7 @@
 //! Closed straight-line native regions for x86-64.
 
+mod unit;
+
 /// A boundary proven by the guest to return or to terminate execution.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Boundary {
