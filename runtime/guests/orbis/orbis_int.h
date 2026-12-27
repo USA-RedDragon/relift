@@ -102,6 +102,8 @@ int rl_orbis_thread_sched_set(uint64_t handle, uint32_t policy, int32_t priority
 int rl_orbis_thread_sched_setaffinity(uint64_t handle, uint64_t mask);
 /** @brief Copies a live thread's guest name to addr. */
 int rl_orbis_thread_getname(uint64_t handle, uint64_t addr);
+int64_t rl_orbis_sys_clock(rl_orbis_call *k, bool resolution);
+int64_t rl_orbis_sys_nanosleep(rl_orbis_call *k);
 /** @brief Captures the process clock baselines for a new guest launch. */
 void rl_orbis_time_reset(void);
 void rl_orbis_process_set_args(int argc, uint64_t argv);

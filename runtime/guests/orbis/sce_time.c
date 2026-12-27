@@ -88,7 +88,7 @@ typedef enum guest_clock {
     CLOCK_PROCESS_USER, CLOCK_PROCESS_TOTAL, CLOCK_THREAD_TOTAL, CLOCK_PROCESS_ELAPSED, CLOCK_PROCESS_MICRO
 } guest_clock;
 
-/** FreeBSD 11.4 ABI IDs: https://github.com/freebsd/freebsd-src/blob/d106002967eff712894ab8b5337bbbff106ce5e0/sys/sys/time.h#L384-L397
+/** FreeBSD 11.0 ABI IDs: https://github.com/freebsd/freebsd-src/blob/8d2708de5d6112a492744d367cfdfb8fd219227a/sys/sys/time.h#L338-L352
  * PS5 12.00 title and 13.59/13.60 payload measurements: https://github.com/boykopovar/AnyPS5/issues/15725
  * PS5 diverges at 15 (elapsed time, no resolution query) and 21 (process CPU at microsecond precision).
  * FAST uses the corresponding precise host source; the original cached update cadence is not modeled.
@@ -297,4 +297,29 @@ uint64_t h_sceKernelNanosleep(rl_orbis_call *k)
         return rl_orbis_sce_error(RL_ORBIS_EFAULT);
     rl_sleep_ns((uint64_t)v[0] * NS_PER_S + (uint64_t)v[1]);
     return k->a[1] ? rl_orbis_sce_error(copy_time(k->a[1], 0, 0)) : 0;
+}
+
+int64_t rl_orbis_sys_clock(rl_orbis_call *k, bool resolution)
+{
+    if (resolution && !k->a[1] && !rl_orbis_ps5_space())
+        return 0;
+    return -clock_time(k, resolution ? "sys_clock_getres" : "sys_clock_gettime", resolution);
+}
+
+int64_t rl_orbis_sys_nanosleep(rl_orbis_call *k)
+{
+    int64_t req[2];
+    if (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], sizeof req, RL_VM_R) || !rl_orbis_read(k->a[0], req, sizeof req))
+        return -RL_ORBIS_EFAULT;
+    if (k->a[1] && !rl_orbis_guest_accessible(k->a[1], sizeof req, RL_VM_W))
+        return -RL_ORBIS_EFAULT;
+    if ((uint64_t)req[1] >= NS_PER_S)
+        return -RL_ORBIS_EINVAL;
+    if (req[0] < 0 || (!req[0] && !req[1]))
+        return 0;
+    const uint64_t max_ns = (UINT32_MAX - UINT64_C(1)) * (NS_PER_S / 1000);
+    if ((uint64_t)req[0] > (max_ns - (uint64_t)req[1]) / NS_PER_S)
+        rl_orbis_stop_import_args(k->a, "orbis-time", "sys_nanosleep", "duration exceeds portable timer range");
+    rl_sleep_ns((uint64_t)req[0] * NS_PER_S + (uint64_t)req[1]);
+    return 0;
 }

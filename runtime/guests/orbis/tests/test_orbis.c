@@ -8093,6 +8093,126 @@ TEST(orbis_sce_pthread_explicit_and_inherited_policy_reaches_the_worker)
 static uint64_t g_test_time = UINT64_C(70123456789);
 static uint64_t test_orbis_time(void) { return g_test_time; }
 
+static int raw_clock_trap(uint64_t nr, uint64_t a, uint64_t b)
+{
+    g_c->r[RL_X64_RAX] = nr;
+    g_c->r[RL_X64_RDI] = a;
+    g_c->r[RL_X64_RSI] = b;
+    g_c->cf = 1;
+    return rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL);
+}
+
+static void raw_clock_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t out = DATA + 8, guard = UINT64_C(0xb1c2d3e4f5071829);
+    const uint64_t initial[4] = { guard, guard, guard, guard };
+    CHECK(rl_orbis_write(DATA, initial, sizeof initial));
+    CHECK_EQ(raw_clock_trap(232, UINT64_C(1) << 32 | 13, out), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 0);
+    CHECK(rl_orbis_ld64(out) > 0 && rl_orbis_ld64(out) != guard);
+    CHECK_EQ(rl_orbis_ld64(out + 8), 0);
+    CHECK_EQ(rl_orbis_ld64(DATA), guard);
+    CHECK_EQ(rl_orbis_ld64(out + 16), guard);
+    CHECK_EQ(raw_clock_trap(232, 0, 0), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EFAULT);
+    CHECK_EQ(raw_clock_trap(232, 0, CODE), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EFAULT);
+    CHECK_EQ(raw_clock_trap(232, 0, DATA + 0x4000 - 8), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EFAULT);
+}
+
+static void raw_clock_getres_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t out = DATA + 8, guard = UINT64_C(0xb1c2d3e4f5071829);
+    const uint64_t initial[4] = { guard, guard, guard, guard };
+    CHECK(rl_orbis_write(DATA, initial, sizeof initial));
+    CHECK_EQ(raw_clock_trap(234, 13, out), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 0);
+    CHECK_EQ(rl_orbis_ld64(out), 1);
+    CHECK_EQ(rl_orbis_ld64(out + 8), 0);
+    CHECK_EQ(rl_orbis_ld64(DATA), guard);
+    CHECK_EQ(rl_orbis_ld64(out + 16), guard);
+    CHECK_EQ(raw_clock_trap(234, 13, 0), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 0);
+    CHECK_EQ(raw_clock_trap(234, 13, CODE), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EFAULT);
+    CHECK_EQ(raw_clock_trap(234, 15, out), RL_OK);
+    CHECK_EQ(g_c->cf, ps5);
+    CHECK_EQ(g_c->r[RL_X64_RAX], ps5 ? RL_ORBIS_EINVAL : 0);
+    if (ps5) {
+        CHECK_EQ(rl_orbis_ld64(out), 1);
+        CHECK_EQ(rl_orbis_ld64(out + 8), 0);
+        CHECK_EQ(raw_clock_trap(234, 21, out), RL_OK);
+        CHECK_EQ(g_c->cf, 0);
+        CHECK_EQ(rl_orbis_ld64(out), 0);
+        CHECK_EQ(rl_orbis_ld64(out + 8), 1000);
+    }
+}
+
+static void raw_nanosleep_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t req = DATA + 8, rem = DATA + 32, guard = UINT64_C(0xb1c2d3e4f5071829);
+    const uint64_t initial[] = { guard, 0, 0, guard, guard, guard, guard };
+    CHECK(rl_orbis_write(DATA, initial, sizeof initial));
+    CHECK_EQ(raw_clock_trap(240, req, rem), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 0);
+    uint64_t after[sizeof initial / sizeof initial[0]];
+    CHECK(rl_orbis_read(DATA, after, sizeof after));
+    CHECK(!memcmp(initial, after, sizeof after));
+    CHECK_EQ(raw_clock_trap(240, req, 0), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(raw_clock_trap(240, 0, rem), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EFAULT);
+    CHECK_EQ(raw_clock_trap(240, UINT64_MAX, rem), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EFAULT);
+    CHECK_EQ(raw_clock_trap(240, req, CODE), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EFAULT);
+    const int64_t invalid = 1000000000;
+    CHECK(rl_orbis_write(req + 8, &invalid, sizeof invalid));
+    CHECK_EQ(raw_clock_trap(240, req, rem), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EINVAL);
+    CHECK_EQ(rl_orbis_ld64(rem), guard);
+    CHECK_EQ(rl_orbis_ld64(rem + 8), guard);
+    const uint64_t edge = DATA + 0x4000 - 16;
+    const int64_t delay[] = { 0, 2000000 };
+    CHECK(rl_orbis_write(edge, delay, sizeof delay));
+    const uint64_t start = rl_clock_ns();
+    CHECK_EQ(raw_clock_trap(240, edge, rem), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 0);
+    CHECK(rl_clock_ns() - start >= (uint64_t)delay[1]);
+    CHECK_EQ(rl_orbis_ld64(rem), guard);
+    CHECK_EQ(rl_orbis_ld64(rem + 8), guard);
+    CHECK_EQ(raw_clock_trap(240, edge + 8, rem), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EFAULT);
+}
+
+TEST(orbis_ps5_raw_clock_gettime) { raw_clock_contract(true); }
+TEST(orbis_ps4_raw_clock_gettime) { raw_clock_contract(false); }
+TEST(orbis_ps5_raw_clock_getres) { raw_clock_getres_contract(true); }
+TEST(orbis_ps4_raw_clock_getres) { raw_clock_getres_contract(false); }
+TEST(orbis_ps5_raw_clock_nanosleep) { raw_nanosleep_contract(true); }
+TEST(orbis_ps4_raw_clock_nanosleep) { raw_nanosleep_contract(false); }
+
 TEST(orbis_sce_elapsed_clocks_share_the_paused_guest_clock)
 {
     rl_set_guest_clock(test_orbis_time);
