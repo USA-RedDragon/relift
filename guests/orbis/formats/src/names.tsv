@@ -4,6 +4,7 @@ _Exit	freebsd
 _Fork	freebsd
 _PathLocale	freebsd
 _ThreadRuneLocale	freebsd
+_ZN3sce4Json11InitializerC1Ev	relift
 _ZNKSt10bad_typeid4whatEv	llvm
 _ZNKSt11logic_error4whatEv	llvm
 _ZNKSt12bad_any_cast4whatEv	llvm

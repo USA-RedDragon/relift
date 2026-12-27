@@ -168,7 +168,6 @@ static const struct {
     { UINT64_C(0xf722ba164f2628e4), "libSceGameLiveStreaming", "sceGameLiveStreamingTerminate" },
     { UINT64_C(0x0b1c32ef01eae09d), "libSceJson2", "_ZN3sce4Json11Initializer10initializeEPKNS0_13InitParameterE" },
     { UINT64_C(0x3d1e64d697a704b3), "libSceJson2", "_ZN3sce4Json11Initializer9terminateEv" },
-    { UINT64_C(0x70ae9b6077ff4391), "libSceJson2", "_ZN3sce4Json11InitializerC1Ev" },
     { UINT64_C(0x46e8d4c5baf785a3), "libSceJson2", "_ZN3sce4Json11InitializerD1Ev" },
     { UINT64_C(0xfe125171ef309f55), "libSceJson2", "_ZN3sce4Json12MemAllocatorC2Ev" },
     { UINT64_C(0x39c0203f172ae559), "libSceJson2", "_ZN3sce4Json12MemAllocatorD2Ev" },
