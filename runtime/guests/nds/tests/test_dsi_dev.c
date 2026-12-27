@@ -322,6 +322,13 @@ static uint8_t tsc_read1(ndst *t, uint8_t page, uint8_t i)
     return (uint8_t)tsc(t, false, 0);
 }
 
+static void tsc_write1(ndst *t, uint8_t page, uint8_t i, uint8_t value)
+{
+    tsc_page(t, page);
+    tsc(t, true, (uint8_t)(i << 1));
+    tsc(t, false, value);
+}
+
 TEST(tsc_dsi_mode_pages_store_and_read_back)
 {
     ndst *t = dsi();
@@ -453,6 +460,47 @@ TEST(sndexcnt_bit_13_writes_only_while_disabled_and_ratio_reads_back)
     CHECK_EQ(r7(t, SNDEXCNT, 2), 0xA004);
     w7(t, SNDEXCNT, 2, 0x4004);
     CHECK_EQ(r7(t, SNDEXCNT, 2), 0x6004);
+}
+
+typedef struct test_mic_source {
+    unsigned samples;
+    uint32_t rate;
+} test_mic_source;
+
+static int16_t mic_pattern(void *user, uint32_t rate)
+{
+    test_mic_source *s = user;
+    s->rate = rate;
+    return s->samples++ & 1 ? 0x2468 : -0x1234;
+}
+
+TEST(mic_fifo_packs_signed_capture_only_when_codec_is_enabled_and_unmuted)
+{
+    ndst *t = dsi();
+    rl_nds_dsi_set_tsc_mode(t->m, true);
+    test_mic_source source = {0};
+    rl_nds_dsi_set_mic_source(t->m, mic_pattern, &source);
+    mic_start(t, 0x8000 | 2);
+    advance(t, 4096);
+    CHECK_EQ(r7(t, MIC_DATA, 4), 0);
+    CHECK_EQ(source.samples, 0);
+    tsc_write1(t, 1, 0x2E, 3);
+    tsc_write1(t, 0, 0x51, 0x80);
+    tsc_write1(t, 0, 0x52, 0);
+    advance(t, 4096);
+    CHECK_EQ(r7(t, MIC_DATA, 4), 0x2468EDCCu);
+    CHECK_EQ(source.samples, 2);
+    CHECK_EQ(source.rate, 32728);
+    w7(t, SNDEXCNT, 2, 0xC000);
+    w7(t, MIC_CNT, 2, 0);
+    w7(t, MIC_CNT, 2, 0x8000);
+    advance(t, 2048);
+    CHECK_EQ(r7(t, MIC_DATA, 4), 0xEDCCEDCCu);
+    CHECK_EQ(source.samples, 3);
+    tsc_write1(t, 0, 0x52, 0x80);
+    advance(t, 2048);
+    CHECK_EQ(r7(t, MIC_DATA, 4), 0);
+    CHECK_EQ(source.samples, 3);
 }
 
 TEST(mic_fifo_fills_at_the_sample_rate_with_half_full_irq_and_overrun)

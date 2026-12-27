@@ -3,7 +3,7 @@
  * @brief The DSi's microphone interface and SNDEXCNT on the ARM7: MIC_CNT (data format, sampling rate divider, the
  * FIFO flags and their interrupt, clear, enable), MIC_DATA (two 16-bit samples per word out of a 16-word FIFO that
  * stops on overrun), the NDMA start mode 0Ch while the FIFO holds a block of 8 words, and SNDEXCNT (the NITRO and DSP
- * mix ratio, the I2S frequency of 32.73 or 47.61 kHz that times the samples, mute, enable). The samples are silence.
+ * mix ratio, the I2S frequency of 32.73 or 47.61 kHz that times the samples, mute, enable). The microphone source defaults to silence.
  *
  * Fresh C from GBATEK ("DSi Microphone and SoundExt").
  */
@@ -86,13 +86,25 @@ static void sample_fire(rl_sched *s, rl_event *e, uint64_t when)
     nds_mic *c = &m->dd.mic;
     if (!running(c))
         return;
-    push_sample(m, 0, when);
+    uint16_t sample = 0;
+    if (m->dd.mic_sample && nds_tsc_mic_enabled(m)) {
+        uint64_t ticks = period(c);
+        const uint32_t rate = (uint32_t)((RL_NDS_TICK_HZ + ticks / 2) / ticks);
+        sample = (uint16_t)m->dd.mic_sample(m->dd.mic_user, rate);
+    }
+    push_sample(m, sample, when);
     if ((c->cnt & 3) == 0)
-        push_sample(m, 0, when);
+        push_sample(m, sample, when);
     arm(m, when);
 }
 
 void nds_mic_attach(rl_nds *m) { m->dd.mic.ev = (rl_event){.fire = sample_fire, .opaque = m}; }
+
+void rl_nds_dsi_set_mic_source(rl_nds *m, int16_t (*sample)(void *user, uint32_t rate), void *user)
+{
+    m->dd.mic_sample = sample;
+    m->dd.mic_user = user;
+}
 
 /**
  * coverage: nds/dsi sound.mic.format sound.mic.rate sound.mic.fifo sound.mic.clear sound.mic.irq sound.mic.enable

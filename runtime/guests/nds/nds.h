@@ -431,6 +431,8 @@ void rl_nds_set_input(rl_nds *m, const rl_nds_input *in);
  * SOUNDBIAS, times 64; silence while POWCNT2 turns the speakers off.
  */
 uint32_t rl_nds_audio_take(rl_nds *m, int16_t *pcm, uint32_t max);
+/** @brief Attaches a nonblocking signed mono microphone source; NULL selects silence. Call on the guest owner thread. */
+void rl_nds_dsi_set_mic_source(rl_nds *m, int16_t (*sample)(void *user, uint32_t rate), void *user);
 /** @brief Frames the sound controller dropped because rl_nds_audio_take did not keep up. */
 uint64_t rl_nds_audio_dropped(const rl_nds *m);
 

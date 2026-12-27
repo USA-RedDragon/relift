@@ -4,8 +4,8 @@
  * it: the first byte of a transfer is the register index and the direction, index 0 selects the page, and reads and
  * writes step the index. Page 3 gives the touch status and the converted pen position, pressure, auxiliary and
  * temperature readings, page 0FCh the buffer of five X and five Y samples with the pen state, page 0FFh switches
- * the chip to the NDS compatibility mode (spi.c). Every other page is register storage that reads back what was
- * written; the codec behind it (PLL, DAC, ADC, microphone path) does nothing.
+ * the chip to the NDS compatibility mode (spi.c). The codec control pages also gate the microphone signal; most
+ * other codec registers currently store the values written to them.
  *
  * Fresh C from GBATEK ("DSi Touchscreen/Sound Controller", "DSi TSC, Register Summary", "DSi TSC[3:xxh]").
  */
@@ -23,7 +23,8 @@ void nds_tsc_reset(rl_nds *m)
     memset(t, 0, sizeof *t);
     t->dsi = dsi;
     static const uint8_t page0[][2] = {{0x05, 0x11}, {0x06, 0x04}, {0x0B, 0x01}, {0x0C, 0x01}, {0x0E, 0x80}, {0x0F, 0x80}, {0x10, 0x08},
-                                       {0x12, 0x01}, {0x13, 0x01}, {0x14, 0x80}, {0x15, 0x80}, {0x16, 0x04}, {0x1A, 0x01}};
+                                       {0x12, 0x01}, {0x13, 0x01}, {0x14, 0x80}, {0x15, 0x80}, {0x16, 0x04}, {0x1A, 0x01},
+                                       {0x52, 0x80}};
     for (unsigned i = 0; i < sizeof page0 / sizeof page0[0]; i++)
         t->regs[0][page0[i][0]] = page0[i][1];
     static const uint8_t page3[][2] = {{0x06, 0x20}, {0x0D, 0x03}, {0x0E, 0x0F}, {0x0F, 0x40}, {0x10, 0x81}, {0x11, 0x81}};
@@ -54,6 +55,12 @@ static uint16_t value(const rl_nds *m, unsigned what)
     default:
         return 0x380;
     }
+}
+
+bool nds_tsc_mic_enabled(const rl_nds *m)
+{
+    const nds_tsc *t = &m->dd.tsc;
+    return (t->regs[1][0x2E] & 3u) && (t->regs[0][0x51] & 0x88u) == 0x80u && !(t->regs[0][0x52] & 0x80u);
 }
 
 static uint8_t touch_read(rl_nds *m, uint8_t i)

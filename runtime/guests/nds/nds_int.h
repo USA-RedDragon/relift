@@ -610,6 +610,8 @@ typedef struct nds_dsidev {
     nds_i2c i2c;
     nds_tsc tsc;
     nds_mic mic;
+    int16_t (*mic_sample)(void *user, uint32_t rate);
+    void *mic_user;
     nds_gpio gpio;
     nds_sdmmc sd;
     nds_aes aes;
@@ -1283,6 +1285,7 @@ void nds_i2c_buttons(rl_nds *m, const rl_nds_input *before, const rl_nds_input *
 /** @brief The TSC in DSi mode: one SPI byte at position pos of a transfer. */
 uint8_t nds_tsc_byte(rl_nds *m, unsigned pos, uint8_t in);
 void nds_tsc_reset(rl_nds *m);
+bool nds_tsc_mic_enabled(const rl_nds *m);
 /** @brief The microphone interface (mic.c). */
 void nds_mic_reset(rl_nds *m);
 void nds_mic_attach(rl_nds *m);
