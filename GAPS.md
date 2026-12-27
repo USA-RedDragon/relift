@@ -412,6 +412,45 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 - Read first: SMS Power's mapper and controller pages.
 - Verify: synthetic ROMs for the chosen mapper or port and a public device test where one exists.
 
+### Watara Supervision (`supervision`)
+
+The [hardware probes](guests/supervision/tools/probes/README.md) are original MIT-licensed test programs. The Python generator contains their source and builds the cartridge images; no built images are checked in. The programs generate controlled stimuli, not hardware results. Record the image name, console and board revision, clock, power supply and unprocessed capture. See the [coverage notes](docs/coverage/supervision/notes.tsv) for the current row status.
+
+#### Stock LCD tone levels (medium, needs hardware)
+
+- Missing: calibrated optical measurements of the four stock LCD tones (`lcd.greys`). Relift covers the digital field codes and displays them as `FF/AA/55/00`; the published scans and photos do not establish the panel's tone transfer.
+- Why: an uncalibrated photo or a TV-Link palette cannot establish the stock panel's response.
+- Where: `runtime/guests/supervision/machine.c`.
+- Verify: use `greys-0.sv` through `greys-3.sv` to rotate the tone codes across physical stripes. Keep calibrated reflectance or linear luminance, dark and light references, both field polarities, lighting, viewing angle and contrast settings.
+
+#### Unmapped reads and register decode (medium, needs hardware)
+
+- Missing: measured reads from `$2030` to `$3FFF` and `$6000` to `$7FFF` (`mem.openbus`). Relift returns its last driven byte for unmapped reads; published notes do not give returned bytes for these windows.
+- Why: a fixed read, register alias and data latch can look identical if the observed previous byte never changes.
+- Where: `runtime/guests/supervision/machine.c`.
+- Verify: run `bus.sv` with and without buttons held. Record its displayed result table and the address, data and timing of the reads, including indexed fixup cycles. Compare the result with the previous driven byte; keep the display and audio DMA state with the capture.
+
+#### LCD fetch stride and wrap (medium, needs hardware)
+
+- Missing: a measured fetch sequence for the `$1FE0` jump, its effect on the next line and wide-mode stride (`lcd.quirk`). Relift models a `$40` jump and uses a `$70` stride at width `$C4` and above. Published wide strides disagree, and a stride measurement alone cannot settle the wrap.
+- Why: a wrong fetch address can change both the pixels after the crossing and the start of the next line.
+- Where: `runtime/guests/supervision/machine.c`.
+- Verify: run the matched low/high `lcd-*.sv` pairs, including no-wrap controls. Keep the data pins, pixel clock, line latch and field boundaries, and recover the addresses on either side of the jump and at the start of each line. Use an address probe where the fetch is not visible on the LCD pins.
+
+#### Analog audio transfer (medium, needs hardware)
+
+- Missing: measured DAC voltage for each code and channel (`snd.analog`). Relift models the digital mixer and scales it to host PCM. Published digital sums do not establish the DAC's voltage curve.
+- Why: a recording at the headphone jack includes the downstream amplifier and cannot by itself establish the DAC's offset or step heights.
+- Where: `runtime/guests/supervision/machine.c`.
+- Verify: run `sound.sv`. Capture the DC-coupled low and high levels for all steps on both channels, the supply voltage and the reference ground. Label any headphone measurements separately and record load and volume.
+
+#### LCD and DMA clock alignment (medium, needs hardware)
+
+- Missing: the clock alignment of the trigger write, LCD read and DMA writes (`dma.phase`). Relift reserves its phase-zero LCD fetch clock. Published descriptions do not align the LCD's slot within the copy group to a measured trigger or fetch edge.
+- Why: the same average copy rate can hide different CPU resume times and LCD read positions.
+- Where: `runtime/guests/supervision/machine.c`.
+- Verify: run `dma-*.sv` with the display enabled and disabled. Use the generator's marker table to identify the trigger and resume instructions. Record the reference and pixel clocks, line boundary, VRAM strobes, trigger, first and last DMA writes and first resumed CPU fetch.
+
 ### Neo Geo Pocket
 
 #### Interrupts inside CPIR and CPDR are inferred, not hardware-confirmed (small, needs hardware)
