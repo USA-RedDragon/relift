@@ -193,7 +193,7 @@ const U_BOOL: u32 = 100;
 /// bits, 1 for W buffering (`GPUREG_DEPTHMAP_ENABLE` clear), 0). The
 /// vertex form writes `Position.z` so that Vulkan's `z / w` is the
 /// PICA200's window depth: `scale z + offset w`, or with W buffering
-/// `(scale z + offset) w`; clipping to `0 <= z <= w` is then the
+/// `(scale z + offset w) w`; clipping to `0 <= z <= w` is then the
 /// PICA200's `0 <= depth <= 1`.
 pub const UNIFORM_DEPTH: u32 = 101;
 pub const UNIFORM_LEN: u32 = 102;
@@ -1918,9 +1918,9 @@ fn depth_map(t: &mut Tx<'_>, pos: u32) {
     let one = t.m.c_f32(1.0f32.to_bits());
     let k = t.m.emit(op::SELECT, t.f32t, &[wbuf, w, one]);
     let zs = t.fop(op::F_MUL, z, s);
-    let a = t.fop(op::F_MUL, zs, k);
     let ow = t.fop(op::F_MUL, o, w);
-    let r = t.fop(op::F_ADD, a, ow);
+    let mapped = t.fop(op::F_ADD, zs, ow);
+    let r = t.fop(op::F_MUL, mapped, k);
     t.m.emit_void(op::STORE, &[pz, r]);
 }
 

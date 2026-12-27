@@ -100,6 +100,7 @@ enum Kind {
     /// A red draw at a depth, then a green one a 24-bit step nearer with
     /// the less-than test, into a D16 depth buffer.
     Depth16,
+    DepthOffset(u32),
 }
 
 const RGBA4: u32 = 4;
@@ -352,6 +353,10 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
         | Kind::FlushBlend
         | Kind::Narrow(_)
         | Kind::Depth16 => {}
+        Kind::DepthOffset(mode) => {
+            l.one(0x06D, mode);
+            l.put(0x04C, &[1, 0, f24(0.75)], true);
+        }
         Kind::Procedural => proctex(&mut l),
         Kind::Cube => cube(&mut l),
         Kind::Mip(_) => {
@@ -428,6 +433,13 @@ fn vertices(kind: Kind) -> Vec<u32> {
             .collect();
     }
     let tri = [[-1.0f32, -1.0], [1.0, -1.0], [-1.0, 1.0]];
+    if matches!(kind, Kind::DepthOffset(_)) {
+        return tri
+            .iter()
+            .flat_map(|&[x, y]| [x * 2.0, y * 2.0, -0.5, 2.0].into_iter().chain(red))
+            .map(f32::to_bits)
+            .collect();
+    }
     if kind == Kind::Depth16 {
         let green = [0.0f32, 1.0, 0.0, 1.0];
         return [(DEPTH_FAR, red), (DEPTH_NEAR, green)]
@@ -930,6 +942,23 @@ fn an_unblended_draw_into_an_rgba4_target_truncates_to_4_bits() {
         return;
     };
     check_target(Kind::Narrow(RGBA4), &top);
+}
+
+/// At clip w=2, a constant transformed depth of 0.75 lies inside the
+/// Z range but becomes 1.5 with W buffering and clips the triangle.
+#[test]
+fn w_buffering_scales_the_depth_offset() {
+    for (name, mode) in [("zoffset", 1), ("woffset", 0)] {
+        let Some(top) = draw(name, SHADER, Kind::DepthOffset(mode)) else {
+            return;
+        };
+        let red = top.chunks(3).filter(|p| *p == [255, 0, 0]).count();
+        if mode == 1 {
+            assert!(red.abs_diff(400 * 240 / 2) < 200, "{red} red pixels");
+        } else {
+            assert_eq!(red, 0, "W-buffered triangle was not clipped");
+        }
+    }
 }
 
 #[test]
