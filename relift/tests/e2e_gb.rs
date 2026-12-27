@@ -10,6 +10,72 @@ mod tiny;
 
 use relift_gb_formats::synth;
 
+#[test]
+fn mbc7_release_executes_reset_zero_and_high_rom_banks() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-gb-mbc7");
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).unwrap();
+    let image = root.join("mbc7.gbc");
+    let cache = root.join("cache").display().to_string();
+    let mut rom = synth::rom(&synth::Spec {
+        cart_type: 0x22,
+        rom_size: 0x07,
+        ..synth::Spec::default()
+    });
+    rom[0x150..].fill(0xd3);
+    let mut pc = 0x150;
+    for (bank, marker) in [(1, 0x5a), (0, 0xa5), (0x81, 0x3c)] {
+        if pc != 0x150 {
+            let switch = [0x3e, bank, 0xea, 0, 0x20];
+            rom[pc..pc + switch.len()].copy_from_slice(&switch);
+            pc += switch.len();
+        }
+        let call_and_assert = [0xcd, 0, 0x42, 0xfe, marker, 0x28, 1, 0xd3];
+        rom[pc..pc + call_and_assert.len()].copy_from_slice(&call_and_assert);
+        pc += call_and_assert.len();
+        let offset = usize::from(bank) * 0x4000 + 0x200;
+        rom[offset..offset + 3].copy_from_slice(&[0x3e, marker, 0xc9]);
+    }
+    rom[pc..pc + 2].copy_from_slice(&[0x18, 0xfe]);
+    synth::fix_checksums(&mut rom);
+    relift_cache::write_if_changed(&image, &rom).unwrap();
+    for args in [
+        vec!["--cache-dir", &cache, "import", image.to_str().unwrap()],
+        vec!["--cache-dir", &cache, "-j", "2", "build"],
+    ] {
+        let out = tiny::relift(&project, &args);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let out = relift_proc::command(
+        root.join("cache/projects/sample/build/host")
+            .join(format!("sample{}", std::env::consts::EXE_SUFFIX)),
+    )
+    .args([
+        "--headless",
+        "--no-save",
+        "--no-audio",
+        "--frames",
+        "2",
+        "--stats",
+    ])
+    .output()
+    .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(
+        err.contains("interpreter rom 0 entries 0 instructions, ram 0 entries 0 instructions"),
+        "{err}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn battery_save_rejections_preserve_the_original_file() {

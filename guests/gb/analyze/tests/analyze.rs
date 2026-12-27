@@ -86,6 +86,27 @@ fn constant_bank_write_names_the_callee_bank() {
 }
 
 #[test]
+fn mbc7_discovers_reset_bank_zero_and_high_rom_bit() {
+    let r = Cart::new(0x22, 0x07)
+        .put(
+            0,
+            0x150,
+            &[
+                0xcd, 0x00, 0x41, 0xaf, 0xea, 0x00, 0x20, 0xcd, 0x00, 0x42, 0x3e, 0x81, 0xea, 0x00,
+                0x20, 0xcd, 0x00, 0x43, 0xc9,
+            ],
+        )
+        .put(1, 0x4100, &[0xc9])
+        .put(0, 0x4200, &[0xc9])
+        .put(0x81, 0x4300, &[0xc9])
+        .analyze();
+    assert!(has(&r, 1, 0x4100), "reset bank: {:?}", r.functions.keys());
+    assert!(has(&r, 0, 0x4200), "bank zero: {:?}", r.functions.keys());
+    assert!(!has(&r, 1, 0x4200));
+    assert!(has(&r, 0x81, 0x4300));
+}
+
+#[test]
 fn reset_state_maps_bank_one() {
     let r = Cart::new(0x19, 0x02)
         .put(0, 0x150, &[0xCD, 0x00, 0x40, 0xC9])

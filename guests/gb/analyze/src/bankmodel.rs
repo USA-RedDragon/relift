@@ -37,7 +37,8 @@ impl BankModel {
             | MapperKind::Mbc1M
             | MapperKind::Mbc2
             | MapperKind::Mbc3
-            | MapperKind::Mbc5 => Some(BankModel {
+            | MapperKind::Mbc5
+            | MapperKind::Mbc7 => Some(BankModel {
                 kind: Some(kind),
                 banks,
             }),
@@ -46,7 +47,7 @@ impl BankModel {
     }
 
     /// The model of a cartridge whose ROM banking is not modelled (an
-    /// unassigned type byte, HuC, MBC6 and 7, MMM01): the common register
+    /// unassigned type byte, HuC, MBC6, MMM01): the common register
     /// is assumed, a constant written anywhere in `$2000-$3FFF` names the
     /// bank (a zero names bank 1), and the bank is not known before the
     /// first such write. A wrong guess only finds code in the wrong bank.
@@ -82,7 +83,9 @@ impl BankModel {
                 _ => None,
             },
             MapperKind::Mbc2 => (addr < 0x4000 && addr & 0x100 != 0).then_some(BankReg::Lo),
-            MapperKind::Mbc3 => (0x2000..=0x3FFF).contains(&addr).then_some(BankReg::Lo),
+            MapperKind::Mbc3 | MapperKind::Mbc7 => {
+                (0x2000..=0x3FFF).contains(&addr).then_some(BankReg::Lo)
+            }
             MapperKind::Mbc5 => match addr {
                 0x2000..=0x2FFF => Some(BankReg::Lo),
                 0x3000..=0x3FFF => Some(BankReg::Hi),
@@ -103,7 +106,7 @@ impl BankModel {
             (MapperKind::Mbc1, BankReg::Lo) => v & 0x1F,
             (MapperKind::Mbc1M | MapperKind::Mbc2, BankReg::Lo) => v & 0x0F,
             (MapperKind::Mbc3, BankReg::Lo) => v & 0x7F,
-            (MapperKind::Mbc5, BankReg::Lo) => v,
+            (MapperKind::Mbc5 | MapperKind::Mbc7, BankReg::Lo) => v,
             (MapperKind::Mbc1 | MapperKind::Mbc1M, BankReg::Hi) => v & 3,
             (MapperKind::Mbc5, BankReg::Hi) => v & 1,
             _ => 0,
@@ -191,6 +194,10 @@ impl BankModel {
                 Err(OutOfRange(raw))
             };
         };
+        if kind == MapperKind::Mbc7 {
+            let bank = usize::from(lo & 0xFF) % self.banks.max(1);
+            return Ok(u16::try_from(bank).unwrap_or(u16::MAX));
+        }
         let low = match kind {
             MapperKind::Mbc5 => lo,
             _ if lo == 0 => 1,
