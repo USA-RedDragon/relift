@@ -1159,6 +1159,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                     float coordinate = ((x % 2 ? y : x / 2) + 0.5f) / 16;
                     memcpy(&expected, &coordinate, 4);
                 }
+                if (kind == 30)
+                    expected = x % 2 ? 0x3C003800 : 0xB8004000;
                 if (kind == 4)
                     expected = x % 2 ? 0x3C003C00 : 0x38003C00;
                 if (kind == 5)
@@ -3721,7 +3723,24 @@ static void submit_graphics(enum graphics_feature feature)
             tail[4 * 6] = fmt;
             stages[1].color_format = fmt;
             CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-            if (fmt == 6) {
+            if (fmt == 4) {
+                /** @brief Subtract zero from source times (2,-1,0.5); take max for alpha. */
+                uint32_t blend[] = {
+                    0xC0046900, 0x105, 0x40000000, 0xBF800000, 0x3F000000, 0,
+                    0xC0016900, 0x1E0, (3u << 29) | (0x161 << 16) | 0x12D,
+                };
+                memcpy(tail + sizeof unused + sizeof target, blend, sizeof blend);
+                memcpy(tail + sizeof unused + sizeof target + sizeof blend, commands + prefix, 44);
+                length += sizeof blend / 4;
+                memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+                g_data[0x4C] = 30;
+                CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+                g_data[0x4C] = fmt;
+                length -= sizeof blend / 4;
+                memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+                memcpy(tail + sizeof unused + sizeof target, commands + prefix, 44);
+                fprintf(stderr, "GFX10 FP16 blend: signed constants, subtract, max and padding matched\n");
+            } else {
                 uint32_t blend[] = { 0xC0016900, 0x1E0, 1u << 30 };
                 memcpy(tail + sizeof unused + sizeof target, blend, sizeof blend);
                 memcpy(tail + sizeof unused + sizeof target + sizeof blend, commands + prefix, 44);

@@ -534,8 +534,11 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
         rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL %#x", i, blend);
     c->blend = (blend & (1u << 30)) != 0;
     unsigned channels = c->format == RL_ORBIS_R32F ? 1 : rg || c->format == RL_ORBIS_RG32F ? 2 : 4;
-    bool can_blend = c->format == RL_ORBIS_RGBA8 ||
-                     (c->format == RL_ORBIS_RGBA16F && rl_orbis_pm4_reg(p, 0xA1C5) == 0x4444);
+    /** @brief Mesa d31140da ac_shader_util.c:910-942 selects FP16_ABGR with or without
+     * blending for FLOAT. Normalized 16-bit blending needs full-width exports. */
+    uint32_t export_type = (rl_orbis_pm4_reg(p, 0xA1C5) >> (4 * i)) & 15;
+    bool fp16_blend = c->format == RL_ORBIS_RGBA16F && export_type == 4;
+    bool can_blend = c->format == RL_ORBIS_RGBA8 || fp16_blend;
     if ((!can_blend && c->blend) || (c->write_mask >> channels))
         rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL or CB_TARGET_MASK", i);
     if (c->blend) {
@@ -551,7 +554,11 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
                 continue;
             uint32_t bits = rl_orbis_pm4_reg(p, 0xA105 + j);
             memcpy(&c->constants[j], &bits, sizeof bits);
-            if (!isfinite(c->constants[j]) || c->constants[j] < 0 || c->constants[j] > 1)
+            /** @brief radv_cmd_buffer.c:4645 and ac_descriptors.c:1480-1502:
+             * float constants are emitted unchanged, with BLEND_CLAMP off for FLOAT. */
+            if (!isfinite(c->constants[j]))
+                rl_orbis_pm4_fail(p, k, "unsupported nonfinite CB_BLEND_%s", names[j]);
+            if (!fp16_blend && (c->constants[j] < 0 || c->constants[j] > 1))
                 rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND_%s outside [0,1]", names[j]);
         }
     }
