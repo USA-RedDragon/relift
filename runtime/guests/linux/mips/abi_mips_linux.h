@@ -47,7 +47,7 @@ static inline lx_mips_call lx_mips_call_id(lx_mips_abi abi, uint32_t number)
     return LX_MIPS_UNMAPPED;
 }
 
-enum { LX_MIPS_ENOSYS = 89, LX_MIPS_STAT64_BYTES = 104 };
+enum { LX_MIPS_ENOSYS = 89, LX_MIPS_STAT64_BYTES = 104, LX_MIPS_O32_SET_THREAD_AREA = 4283 };
 
 typedef struct lx_mips_result {
     uint64_t v0;

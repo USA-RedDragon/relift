@@ -30,6 +30,11 @@ slots are unchanged. For signed overflow Sail's truncated quotient is
 the pinned Sail clauses: this profile stops with `lift::DIVISION_BY_ZERO`
 (with `lift::IN_DELAY` in a delay slot) without writing HI or LO.
 
+The `RDHWR` specialization lifts only selector 29 (`CP0UserLocal`), the
+user-enabled branch of the pinned Sail `RDHWR` clause. The userspace
+profile has no kernel/CU0 state or cycle-counter model. Other selectors
+stop by name. Linux o32 `set_thread_area` supplies the 32-bit value.
+
 ```sh
 cargo test -p relift-cpu-mips
 ```

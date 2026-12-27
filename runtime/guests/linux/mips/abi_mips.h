@@ -13,6 +13,7 @@ struct rl_ctx {
     RL_PTR(rl_fn *, disp_table);
     uint64_t disp_lo;
     uint64_t disp_count;
+    uint32_t userlocal;
 };
 
 _Static_assert(offsetof(rl_ctx, disp_count) - offsetof(rl_ctx, pend) == offsetof(rl_ctx_common, disp_count), "MIPS common layout");

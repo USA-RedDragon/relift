@@ -46,6 +46,17 @@ fn clo(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     Ok(())
 }
 
+/// `Rdhwr`.
+///
+/// Cut: SYS, wGPR.
+fn rdhwr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 16) & 0x1f;
+    let v2 = st.reg(b, "CP0UserLocal");
+    st.set_gpr(b, (s1) as u8, v2, None);
+    Ok(())
+}
+
 /// `Ext`.
 ///
 /// Cut: rGPR, wGPR.
@@ -2054,6 +2065,7 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
     Some(match enc {
         Encoding::Clz => clz,
         Encoding::Clo => clo,
+        Encoding::Rdhwr => rdhwr,
         Encoding::Ext => ext,
         Encoding::Ins => ins,
         Encoding::Wsbh => wsbh,

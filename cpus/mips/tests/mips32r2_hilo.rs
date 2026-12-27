@@ -1,4 +1,4 @@
-use relift_cpu_mips::mips32r2::lift;
+use relift_cpu_mips::mips32r2::{lift, regs};
 use relift_ir::interp::{self, FlatMemory, NoIntrinsics, State};
 use relift_ir::{Endian, Flow, Width};
 
@@ -30,7 +30,7 @@ fn run(endian: Endian, state: &mut State, word: u32, slot: Option<u32>) -> Flow 
 }
 
 fn check_pair(endian: Endian, opcode: u32, lhs: u32, rhs: u32, hi: u32, lo: u32) {
-    let mut state = State::new(34);
+    let mut state = State::new(regs::file().len());
     state.regs[8] = u128::from(lhs);
     state.regs[9] = u128::from(rhs);
     state.regs[32] = 0x4444;
@@ -50,7 +50,7 @@ fn check_pair(endian: Endian, opcode: u32, lhs: u32, rhs: u32, hi: u32, lo: u32)
 #[test]
 fn moves_use_distinct_32_bit_hi_lo_slots_and_leave_zero_unchanged() {
     for endian in ORDERS {
-        let mut state = State::new(34);
+        let mut state = State::new(regs::file().len());
         state.regs[8] = 0x8123_4567;
         state.regs[9] = 0xfedc_ba98;
         run(endian, &mut state, 0x0100_0011, None);
@@ -61,8 +61,7 @@ fn moves_use_distinct_32_bit_hi_lo_slots_and_leave_zero_unchanged() {
         assert_eq!(state.regs[0], 0);
         assert_eq!(&state.regs[10..12], &[0x8123_4567, 0xfedc_ba98]);
         assert_eq!(&state.regs[32..34], &[0x8123_4567, 0xfedc_ba98]);
-        let declarations = relift_cpu_mips::mips32r2::regs::file().decls();
-        assert_eq!(declarations.len(), 34);
+        let declarations = regs::file().decls();
         assert_eq!(
             (declarations[32].name, declarations[32].width),
             ("HI", Width::W32)
@@ -103,7 +102,7 @@ fn zero_divisor_stops_without_writing_hi_or_lo() {
     const DIVISION_BY_ZERO: u32 = 0x2000;
     for endian in ORDERS {
         for opcode in [0x1a, 0x1b] {
-            let mut state = State::new(34);
+            let mut state = State::new(regs::file().len());
             state.regs[8] = 0xffff_ffe9;
             state.regs[32] = 0x4444;
             state.regs[33] = 0x5555;

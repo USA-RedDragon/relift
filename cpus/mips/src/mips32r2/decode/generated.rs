@@ -11,6 +11,8 @@ pub enum Encoding {
     Clz,
     /// `CLO`.
     Clo,
+    /// `RDHWR`.
+    Rdhwr,
     /// `EXT`.
     Ext,
     /// `INS`.
@@ -191,14 +193,14 @@ pub enum Encoding {
 
 /// The mnemonic of every encoding, in `Encoding` order.
 pub(crate) const NAMES: &[&str] = &[
-    "CLZ", "CLO", "EXT", "INS", "WSBH", "SEB", "SEH", "ROTR", "ROTRV", "ADD", "ADDI", "ADDU",
-    "ADDIU", "SUB", "SUBU", "AND", "ANDI", "OR", "ORI", "NOR", "XOR", "XORI", "LUI", "SLL", "SLLV",
-    "SRA", "SRAV", "SRL", "SRLV", "SLT", "SLTI", "SLTU", "SLTIU", "MOVN", "MOVZ", "MFHI", "MFLO",
-    "MTHI", "MTLO", "MUL", "MULT", "MULTU", "DIV", "DIVU", "J", "JAL", "JR", "JALR", "BEQ", "BEQL",
-    "BNE", "BNEL", "BLTZ", "BLTZAL", "BLTZL", "BLTZALL", "BGEZ", "BGEZAL", "BGEZL", "BGEZALL",
-    "BGTZ", "BGTZL", "BLEZ", "BLEZL", "SYSCALL", "TGE", "TGEU", "TLT", "TLTU", "TEQ", "TNE",
-    "TEQI", "TNEI", "TGEI", "TGEIU", "TLTI", "TLTIU", "LB", "LBU", "LH", "LHU", "LW", "SB", "SH",
-    "SW", "LWL", "LWR", "SWL", "SWR", "SYNC",
+    "CLZ", "CLO", "RDHWR", "EXT", "INS", "WSBH", "SEB", "SEH", "ROTR", "ROTRV", "ADD", "ADDI",
+    "ADDU", "ADDIU", "SUB", "SUBU", "AND", "ANDI", "OR", "ORI", "NOR", "XOR", "XORI", "LUI", "SLL",
+    "SLLV", "SRA", "SRAV", "SRL", "SRLV", "SLT", "SLTI", "SLTU", "SLTIU", "MOVN", "MOVZ", "MFHI",
+    "MFLO", "MTHI", "MTLO", "MUL", "MULT", "MULTU", "DIV", "DIVU", "J", "JAL", "JR", "JALR", "BEQ",
+    "BEQL", "BNE", "BNEL", "BLTZ", "BLTZAL", "BLTZL", "BLTZALL", "BGEZ", "BGEZAL", "BGEZL",
+    "BGEZALL", "BGTZ", "BGTZL", "BLEZ", "BLEZL", "SYSCALL", "TGE", "TGEU", "TLT", "TLTU", "TEQ",
+    "TNE", "TEQI", "TNEI", "TGEI", "TGEIU", "TLTI", "TLTIU", "LB", "LBU", "LH", "LHU", "LW", "SB",
+    "SH", "SW", "LWL", "LWR", "SWL", "SWR", "SYNC",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
@@ -206,6 +208,7 @@ pub(crate) const NAMES: &[&str] = &[
 pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
     (Encoding::Clz, 0xfc0007ff, 0x70000020, "base"),
     (Encoding::Clo, 0xfc0007ff, 0x70000021, "base"),
+    (Encoding::Rdhwr, 0xffe0ffff, 0x7c00e83b, "base"),
     (Encoding::Ext, 0xfc00003f, 0x7c000000, "base"),
     (Encoding::Ins, 0xfc00003f, 0x7c000004, "base"),
     (Encoding::Wsbh, 0xffe007ff, 0x7c0000a0, "base"),

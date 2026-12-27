@@ -163,6 +163,10 @@ static int64_t sys_fstat64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
+    if (nr == LX_MIPS_O32_SET_THREAD_AREA) {
+        c->userlocal = (uint32_t)a[0];
+        return 0;
+    }
     const char *name = "unknown";
     switch (lx_mips_call_id(LX_MIPS_O32, nr)) {
     case LX_MIPS_WRITE: return lx_dispatch(c, mem, NR_write, a);
@@ -225,7 +229,12 @@ int lx_arch_fork_regs(rl_ctx *c, uint64_t flags, const uint64_t a[6])
 bool lx_arch_has_guarded_pages(const rl_linux_program *p) { (void)p; return false; }
 void lx_arch_set_guarded(uint64_t addr, uint64_t size, bool on) { (void)addr; (void)size; (void)on; }
 void lx_arch_copy_guarded(uint64_t dst, uint64_t src, uint64_t size) { (void)dst; (void)src; (void)size; }
-void lx_arch_start_regs(rl_ctx *c, uint64_t sp, uint64_t entry) { lx_arch_set_sp(c, sp); c->pc = entry; }
+void lx_arch_start_regs(rl_ctx *c, uint64_t sp, uint64_t entry)
+{
+    lx_arch_set_sp(c, sp);
+    c->pc = entry;
+    c->userlocal = 0;
+}
 
 static int run(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t ret)
 {

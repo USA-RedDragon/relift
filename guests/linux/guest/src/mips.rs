@@ -166,6 +166,7 @@ impl Frontend for Mips {
         Home::Field(match reg {
             regs::HI => "c->hi".into(),
             regs::LO => "c->lo".into(),
+            regs::USER_LOCAL => "c->userlocal".into(),
             _ => format!("c->r[{}]", reg.index()),
         })
     }

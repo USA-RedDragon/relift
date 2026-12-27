@@ -29,6 +29,10 @@ val MIPS_UserSync : unit -> unit
 
 function clause execute (SYNC()) = MIPS_UserSync()
 
+union clause ast = MIPS32_RDHWR_USERLOCAL : regno
+function clause decode (0b011111 @ 0b00000 @ rt : regno @ 0b11101 @ 0b00000 @ 0b111011) = Some(MIPS32_RDHWR_USERLOCAL(rt))
+function clause execute (MIPS32_RDHWR_USERLOCAL(rt)) = wGPR(rt) = CP0UserLocal
+
 union clause ast = EXT : (regno, regno, regno, regno)
 function clause decode (0b011111 @ rs : regno @ rt : regno @ msbd : regno @ lsb : regno @ 0b000000) = Some(EXT(rs, rt, msbd, lsb))
 function clause execute (EXT(rs, rt, msbd, lsb)) = {

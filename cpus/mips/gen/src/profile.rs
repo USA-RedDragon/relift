@@ -130,6 +130,7 @@ pub static MIPS32R2: Profile = Profile {
         ),
         ("SYSCALL", &["SYSCALL"], "base"),
         ("SYNC", &["SYNC"], "base"),
+        ("MIPS32_RDHWR_USERLOCAL", &["RDHWR"], "base"),
         ("MOVN", &["MOVN"], "base"),
         ("MOVZ", &["MOVZ"], "base"),
         (
@@ -149,7 +150,7 @@ pub static MIPS32R2: Profile = Profile {
         ("SWL", &["SWL"], "base"),
         ("SWR", &["SWR"], "base"),
     ],
-    has_slot: |n| matches!(n, "HI" | "LO"),
+    has_slot: |n| matches!(n, "HI" | "LO" | "CP0UserLocal"),
 };
 
 impl Profile {
