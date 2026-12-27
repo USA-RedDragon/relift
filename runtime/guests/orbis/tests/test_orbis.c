@@ -2591,6 +2591,17 @@ TEST(orbis_gfx10_submit_graphics)
         tail[4 * 6] = n;
         stages[1].color_format = n;
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        tail[4 * 6] = 3;
+        stages[1].color_format = 3;
+        tail[sizeof unused + 12] = 9;
+        if (n == 1)
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        else
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
+        tail[sizeof unused + 12] = mask;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
+        tail[4 * 6] = n;
+        stages[1].color_format = n;
         tail[sizeof unused + 12] ^= 1;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
     }

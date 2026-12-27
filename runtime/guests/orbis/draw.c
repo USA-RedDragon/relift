@@ -684,7 +684,9 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     bool match = false;
     switch (d->color[0].format) {
     case RL_ORBIS_RGBA8: match = (format == 4 || format == 9) && mask == 15; break;
-    case RL_ORBIS_R32F: match = format == 1 && mask == 1; break;
+    /** @brief Mesa ac_shader_util.c: COLOR_32 SWAP_STD can receive 32_AR.
+     * CB_SHADER_MASK includes alpha, but only R is stored without blending. */
+    case RL_ORBIS_R32F: match = (format == 1 && mask == 1) || (format == 3 && mask == 9); break;
     case RL_ORBIS_RG32F: match = format == 2 && mask == 3; break;
     case RL_ORBIS_RGBA16F: match = format == 4 && mask == 15; break;
     case RL_ORBIS_RGBA16_UNORM: match = format == 5 && mask == 15; break;
