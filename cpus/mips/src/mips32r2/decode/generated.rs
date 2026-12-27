@@ -7,12 +7,30 @@
 /// A MIPS32r2 encoding: a decode clause of sail-cheri-mips or the overlay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
+    /// `ROTR`.
+    Rotr,
+    /// `ROTRV`.
+    Rotrv,
     /// `ADDIU`.
     Addiu,
     /// `LUI`.
     Lui,
     /// `SLL`.
     Sll,
+    /// `SLLV`.
+    Sllv,
+    /// `SRA`.
+    Sra,
+    /// `SRAV`.
+    Srav,
+    /// `SRL`.
+    Srl,
+    /// `SRLV`.
+    Srlv,
+    /// `MOVN`.
+    Movn,
+    /// `MOVZ`.
+    Movz,
     /// `BNE`.
     Bne,
     /// `SYSCALL`.
@@ -33,19 +51,37 @@ pub enum Encoding {
     Sh,
     /// `SW`.
     Sw,
+    /// `LWL`.
+    Lwl,
+    /// `LWR`.
+    Lwr,
+    /// `SWL`.
+    Swl,
+    /// `SWR`.
+    Swr,
 }
 
 /// The mnemonic of every encoding, in `Encoding` order.
 pub(crate) const NAMES: &[&str] = &[
-    "ADDIU", "LUI", "SLL", "BNE", "SYSCALL", "LB", "LBU", "LH", "LHU", "LW", "SB", "SH", "SW",
+    "ROTR", "ROTRV", "ADDIU", "LUI", "SLL", "SLLV", "SRA", "SRAV", "SRL", "SRLV", "MOVN", "MOVZ",
+    "BNE", "SYSCALL", "LB", "LBU", "LH", "LHU", "LW", "SB", "SH", "SW", "LWL", "LWR", "SWL", "SWR",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
 /// model's decode order.
 pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
+    (Encoding::Rotr, 0xffe0003f, 0x00200002, "base"),
+    (Encoding::Rotrv, 0xfc0007ff, 0x00000046, "base"),
     (Encoding::Addiu, 0xfc000000, 0x24000000, "base"),
     (Encoding::Lui, 0xffe00000, 0x3c000000, "base"),
     (Encoding::Sll, 0xffe0003f, 0x00000000, "base"),
+    (Encoding::Sllv, 0xfc0007ff, 0x00000004, "base"),
+    (Encoding::Sra, 0xffe0003f, 0x00000003, "base"),
+    (Encoding::Srav, 0xfc0007ff, 0x00000007, "base"),
+    (Encoding::Srl, 0xffe0003f, 0x00000002, "base"),
+    (Encoding::Srlv, 0xfc0007ff, 0x00000006, "base"),
+    (Encoding::Movn, 0xfc0007ff, 0x0000000b, "base"),
+    (Encoding::Movz, 0xfc0007ff, 0x0000000a, "base"),
     (Encoding::Bne, 0xfc000000, 0x14000000, "base"),
     (Encoding::Syscall, 0xfc00003f, 0x0000000c, "base"),
     (Encoding::Lb, 0xfc000000, 0x80000000, "base"),
@@ -56,4 +92,8 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
     (Encoding::Sb, 0xfc000000, 0xa0000000, "base"),
     (Encoding::Sh, 0xfc000000, 0xa4000000, "base"),
     (Encoding::Sw, 0xfc000000, 0xac000000, "base"),
+    (Encoding::Lwl, 0xfc000000, 0x88000000, "base"),
+    (Encoding::Lwr, 0xfc000000, 0x98000000, "base"),
+    (Encoding::Swl, 0xfc000000, 0xa8000000, "base"),
+    (Encoding::Swr, 0xfc000000, 0xb8000000, "base"),
 ];

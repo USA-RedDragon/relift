@@ -9,11 +9,21 @@ const EF_MIPS32R2_O32: u32 = 0x7000_1000;
 const EF_MIPS_LINK_FLAGS: u32 = 7;
 const MIPS_ABI_FP_SOFT: u8 = 3;
 const TRAP_PC: &str = "mips.linux.trap_pc";
-const INTRINSICS: &[IntrinsicSig] = &[IntrinsicSig {
-    name: TRAP_PC,
-    args: 1,
-    result: false,
-}];
+const fn intrinsic(name: &'static str, args: usize, result: bool) -> IntrinsicSig {
+    IntrinsicSig { name, args, result }
+}
+
+const INTRINSICS: &[IntrinsicSig] = &[
+    intrinsic(TRAP_PC, 1, false),
+    intrinsic(lift::LOAD_PART[0], 2, true),
+    intrinsic(lift::LOAD_PART[1], 2, true),
+    intrinsic(lift::LOAD_PART[2], 2, true),
+    intrinsic(lift::LOAD_PART[3], 2, true),
+    intrinsic(lift::STORE_PART[0], 3, false),
+    intrinsic(lift::STORE_PART[1], 3, false),
+    intrinsic(lift::STORE_PART[2], 3, false),
+    intrinsic(lift::STORE_PART[3], 3, false),
+];
 
 pub(crate) fn validate_executable(object: &Object) -> Result<(), &'static str> {
     if object.flags & !EF_MIPS_LINK_FLAGS != EF_MIPS32R2_O32
@@ -51,6 +61,47 @@ impl Mips {
                 Endian::Little => u32::from_le_bytes(word),
             })
         })
+    }
+
+    fn memory_order(&self, bits: usize, value: &str) -> String {
+        if self.0 == Endian::Big && bits > 8 {
+            format!("__builtin_bswap{bits}((uint{bits}_t)({value}))")
+        } else {
+            format!("(uint{bits}_t)({value})")
+        }
+    }
+
+    fn load_part(&self, n: usize, cond: &str, addr: &str) -> String {
+        let load = if n == 3 {
+            let half = self.memory_order(16, &format!("rl_ld16(mem, {addr})"));
+            let byte = format!("(uint32_t)rl_ld8(mem, ({addr}) + 2u)");
+            if self.0 == Endian::Big {
+                format!("((uint32_t)({half}) << 8) | ({byte})")
+            } else {
+                format!("({half}) | (({byte}) << 16)")
+            }
+        } else {
+            let bits = n * 8;
+            self.memory_order(bits, &format!("rl_ld{bits}(mem, {addr})"))
+        };
+        format!("(({cond}) ? ({load}) : 0u)")
+    }
+
+    fn store_part(&self, n: usize, cond: &str, addr: &str, value: &str) -> String {
+        let store = if n == 3 {
+            let (half, byte) = if self.0 == Endian::Big {
+                (format!("({value}) >> 8"), format!("({value})"))
+            } else {
+                (format!("({value})"), format!("({value}) >> 16"))
+            };
+            let half = self.memory_order(16, &half);
+            format!("rl_st16(mem, {addr}, {half}); rl_st8(mem, ({addr}) + 2u, (uint8_t)({byte}))")
+        } else {
+            let bits = n * 8;
+            let value = self.memory_order(bits, value);
+            format!("rl_st{bits}(mem, {addr}, {value})")
+        };
+        format!("if ({cond}) {{ {store}; }}")
     }
 }
 
@@ -117,6 +168,14 @@ impl Frontend for Mips {
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
         match (name, args) {
             (TRAP_PC, [pc]) => Some(format!("c->pc = {pc}")),
+            (name, [cond, addr]) => lift::LOAD_PART
+                .iter()
+                .position(|&intrinsic| intrinsic == name)
+                .map(|i| self.load_part(i + 1, cond, addr)),
+            (name, [cond, addr, value]) => lift::STORE_PART
+                .iter()
+                .position(|&intrinsic| intrinsic == name)
+                .map(|i| self.store_part(i + 1, cond, addr, value)),
             _ => None,
         }
     }

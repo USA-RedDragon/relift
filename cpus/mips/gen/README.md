@@ -18,8 +18,11 @@ folder. Neither the generator nor the Sail sources are needed to build;
 
 The MIPS32r2 profile selects a user-mode subset of the non-CHERI decode
 and execute clauses at the same pinned revision: startup instructions,
-BNE from BEQ, and the naturally aligned byte, halfword and word forms of
-Load and Store. The overlay chooses natural alignment and elides issue
+BNE from BEQ, MOVN/MOVZ, word shifts and rotates, the naturally aligned byte,
+halfword and word forms of Load and Store, and LWL/LWR/SWL/SWR. The partial-word
+clauses keep the pinned model's register merge and slice rules. The Linux-profile
+range cut selects the byte span for the ELF byte order; each size arm emits
+an exact guarded access. The overlay chooses natural alignment and elides issue
 timing. The cut leaves data addresses untranslated and maps the Sail
 system-call exception to a resumable IR trap rather than modeling a kernel.
 
@@ -140,6 +143,10 @@ slots, every other register the runtime's through `EE_Cop0Read` and
 and the TLB and CACHE operations as cuts. LQ and SQ are in
 `r5900-mmi.sail`. The R5900's `St::translate` is the kernel's fixed map
 (kseg0, kseg1, the uncached RAM mirrors, the scratchpad after RAM).
+
+`mips32r2.sail` uses the pinned word shifts. The pinned model has no
+rotate-right clauses, so the profile uses equivalent Sail rotations based
+on the existing Allegrex overlay's `ROTR` and `ROTRV` bitvector formulas.
 
 ## Shared helpers
 

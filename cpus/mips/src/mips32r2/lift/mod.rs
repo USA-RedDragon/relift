@@ -19,6 +19,20 @@ use rt::St;
 pub use crate::common::rt::IN_DELAY;
 
 pub const SYSCALL: u32 = 0;
+/// Guarded partial-word load intrinsics, indexed by byte width minus one.
+pub const LOAD_PART: [&str; 4] = [
+    "mips32r2.load_if8",
+    "mips32r2.load_if16",
+    "mips32r2.load_if24",
+    "mips32r2.load_if32",
+];
+/// Guarded partial-word store intrinsics, indexed by byte width minus one.
+pub const STORE_PART: [&str; 4] = [
+    "mips32r2.store_if8",
+    "mips32r2.store_if16",
+    "mips32r2.store_if24",
+    "mips32r2.store_if32",
+];
 pub const ADDRESS_ERROR_LOAD: u32 = crate::common::rt::EXC_GUARD + rt::Exc::AdEL.code();
 pub const ADDRESS_ERROR_STORE: u32 = crate::common::rt::EXC_GUARD + rt::Exc::AdES.code();
 

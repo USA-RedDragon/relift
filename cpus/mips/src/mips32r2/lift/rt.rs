@@ -1,6 +1,7 @@
-use relift_ir::{Builder, Endian, Order, Value, Width};
+use relift_ir::{BinOp, Builder, Endian, Order, Value, Width};
 
 use super::super::regs;
+use super::{LOAD_PART, STORE_PART};
 use crate::common::rt::Core;
 pub(super) use crate::common::rt::{Exc, Target, sext};
 
@@ -47,16 +48,38 @@ impl St {
         self.core.delay_slot();
     }
 
+    pub(super) fn partial_range(&self, b: &mut Builder, addr: Value, left: bool) -> (Value, Value) {
+        let addr = b.trunc(addr, Width::W32);
+        let off = b.extract(addr, 0, Width::new(2));
+        let off = b.zext(off, Width::W128);
+        if left == (self.endian == Endian::Little) {
+            let mask = b.konst(Width::W32, u128::from(!3_u32));
+            let start = b.and(addr, mask);
+            let start = b.zext(start, Width::W64);
+            let one = b.konst(Width::W128, 1);
+            (start, b.bin(BinOp::Add, off, one))
+        } else {
+            let start = b.zext(addr, Width::W64);
+            let four = b.konst(Width::W128, 4);
+            (start, b.bin(BinOp::Sub, four, off))
+        }
+    }
+
     pub(super) fn load(
         &self,
         b: &mut Builder,
         addr: Value,
         n: u32,
         _: bool,
-        _: Option<Value>,
+        g: Option<Value>,
     ) -> Value {
         let addr = b.trunc(addr, Width::W32);
-        b.load(addr, Width::new(8 * n), self.endian, Order::Plain)
+        let width = Width::new(8 * n);
+        if let Some(g) = self.core.guard(b, g) {
+            b.intrinsic(LOAD_PART[n as usize - 1], &[g, addr], Some(width))
+        } else {
+            b.load(addr, width, self.endian, Order::Plain)
+        }
     }
 
     pub(super) fn store(
@@ -65,11 +88,15 @@ impl St {
         addr: Value,
         n: u32,
         value: Value,
-        _: Option<Value>,
+        g: Option<Value>,
     ) {
         let addr = b.trunc(addr, Width::W32);
         let value = b.trunc(value, Width::new(8 * n));
-        b.store(addr, value, self.endian, Order::Plain);
+        if let Some(g) = self.core.guard(b, g) {
+            b.intrinsic(STORE_PART[n as usize - 1], &[g, addr, value], None);
+        } else {
+            b.store(addr, value, self.endian, Order::Plain);
+        }
     }
 
     pub(super) fn exception(

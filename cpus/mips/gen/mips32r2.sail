@@ -17,3 +17,19 @@ function isAddressAligned (addr, wordType) = match wordType {
   W => addr[1 .. 0] == 0b00,
   D => addr[2 .. 0] == 0b000
 }
+
+union clause ast = MIPS32_ROTR : (regno, regno, regno)
+function clause decode (0b000000 @ 0b00001 @ rt : regno @ rd : regno @ sa : regno @ 0b000010) = Some(MIPS32_ROTR(rt, rd, sa))
+function clause execute (MIPS32_ROTR(rt, rd, sa)) = {
+  let x = rGPR(rt)[31 .. 0];
+  let n = unsigned(sa);
+  wGPR(rd) = sign_extend((x >> n) | (x << (32 - n)))
+}
+
+union clause ast = MIPS32_ROTRV : (regno, regno, regno)
+function clause decode (0b000000 @ rs : regno @ rt : regno @ rd : regno @ 0b00001 @ 0b000110) = Some(MIPS32_ROTRV(rs, rt, rd))
+function clause execute (MIPS32_ROTRV(rs, rt, rd)) = {
+  let x = rGPR(rt)[31 .. 0];
+  let n = unsigned(rGPR(rs)[4 .. 0]);
+  wGPR(rd) = sign_extend((x >> n) | (x << (32 - n)))
+}

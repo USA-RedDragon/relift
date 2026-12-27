@@ -343,6 +343,21 @@ fn value(g: &mut Gen<'_, Mips>, v: &V) -> R<String> {
 }
 
 fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
+    if name == "addrWrapperUnaligned" && profile().name == "mips32r2" {
+        let addr = g.dx(&a[0])?;
+        let side = enum_name(g, &a[2], "WordTypeUnaligned")?;
+        let left = match side.as_str() {
+            "WL" => true,
+            "WR" => false,
+            _ => return fail("MIPS32r2 partial word side"),
+        };
+        g.used_cut.insert("addrWrapperUnaligned");
+        let pair = g.dy_name(format!("st.partial_range(b, {addr}, {left})"));
+        return Ok(Some(V::tuple(vec![
+            g.dy(K::Bits(64), format!("{pair}.0")),
+            g.dy(K::Int, format!("{pair}.1")),
+        ])));
+    }
     if name == "MIPS_Cycles" {
         let n = g.cint(&a[0])?;
         if n > 0 {
