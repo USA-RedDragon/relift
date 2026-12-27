@@ -30,6 +30,14 @@ sceImeDialogTerm	libSceImeDialog	ps5
 sceAppContentAppParamGetInt	libSceAppContent	ps5
 sceAppContentInitialize	libSceAppContent	ps5
 sceNetCtlCheckCallback	libSceNetCtl	ps5
+memcpy	libSceLibcInternal	ps5
+memset	libSceLibcInternal	ps5
+strcmp	libSceLibcInternal	ps5
+strlen	libSceLibcInternal	ps5
+strncat	libSceLibcInternal	ps5
+strncmp	libSceLibcInternal	ps5
+strncpy	libSceLibcInternal	ps5
+strstr	libSceLibcInternal	ps5
 sceNetCtlGetState	libSceNetCtl	ps5
 sceNetCtlRegisterCallback	libSceNetCtl	ps5
 sceNetCtlUnregisterCallback	libSceNetCtl	ps5

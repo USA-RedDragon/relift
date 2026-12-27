@@ -17,6 +17,8 @@ uint64_t h_close(rl_orbis_call *k);
 uint64_t h_fstat(rl_orbis_call *k);
 uint64_t h_lseek(rl_orbis_call *k);
 uint64_t h_madvise(rl_orbis_call *k);
+uint64_t h_memcpy(rl_orbis_call *k);
+uint64_t h_memset(rl_orbis_call *k);
 uint64_t h_mmap(rl_orbis_call *k);
 uint64_t h_munmap(rl_orbis_call *k);
 uint64_t h_nanosleep(rl_orbis_call *k);
@@ -214,6 +216,12 @@ uint64_t h_sceVideoOutWaitVblank(rl_orbis_call *k);
 uint64_t h_sched_yield(rl_orbis_call *k);
 uint64_t h_sigaction(rl_orbis_call *k);
 uint64_t h_sigprocmask(rl_orbis_call *k);
+uint64_t h_strcmp(rl_orbis_call *k);
+uint64_t h_strlen(rl_orbis_call *k);
+uint64_t h_strncat(rl_orbis_call *k);
+uint64_t h_strncmp(rl_orbis_call *k);
+uint64_t h_strncpy(rl_orbis_call *k);
+uint64_t h_strstr(rl_orbis_call *k);
 uint64_t h_sysconf(rl_orbis_call *k);
 
 #endif

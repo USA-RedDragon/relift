@@ -75,6 +75,7 @@ static const char *const g_imports[] = {
     "sceKernelOpen", "sceKernelClose", "sceKernelStat", "sceKernelFstat", "sceKernelRead", "sceKernelGetdents", "sceKernelPread",
     "sceKernelUnlink", "sceKernelRename", "sceKernelUtimes", "sceKernelMkdir",
     "__tls_get_addr",
+    "memcpy", "memset", "strcmp", "strlen", "strncat", "strncmp", "strncpy", "strstr",
     "scePadSetVibration", "scePadSetLightBar", "scePadResetLightBar", "scePadSetTriggerEffect", "scePadGetTriggerEffectState",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
@@ -2732,6 +2733,54 @@ TEST(orbis_ps5_agc_indirect_register_builders_and_address_patches_share_a_packet
         rl_orbis_pm4_free(p);
         CHECK(ok);
     }
+}
+
+TEST(orbis_libc_memory_returns_guest_addresses_and_copies_exact_bytes)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t src = scratch(), dst = scratch();
+    unsigned char input[600], output[600];
+    for (size_t i = 0; i < sizeof input; ++i)
+        input[i] = (unsigned char)(i * 7);
+    CHECK(rl_orbis_write(src, input, sizeof input));
+    CHECK_EQ(H3("memset", dst, 0x187, sizeof output), dst);
+    CHECK(rl_orbis_read(dst, output, sizeof output));
+    for (size_t i = 0; i < sizeof output; ++i)
+        CHECK_EQ(output[i], 0x87);
+    CHECK_EQ(H3("memcpy", dst, src, sizeof input), dst);
+    CHECK(rl_orbis_read(dst, output, sizeof output));
+    CHECK(memcmp(input, output, sizeof input) == 0);
+    CHECK_EQ(H3("memcpy", dst, 0, 0), dst);
+}
+
+TEST(orbis_libc_string_functions_preserve_standard_c_boundaries)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t a = scratch(), b = a + 16, c = a + 32;
+    CHECK(rl_orbis_write(a, "abc", 4));
+    const char high[] = { (char)0xfe, 0 };
+    CHECK(rl_orbis_write(c, high, sizeof high));
+    CHECK(rl_orbis_write(b, "abcdef", 7));
+    CHECK_EQ(H1("strlen", a), 3);
+    CHECK((int32_t)H2("strcmp", a, c) < 0);
+    CHECK_EQ(H3("strncmp", a, b, 3), 0);
+    CHECK((int32_t)H3("strncmp", a, b, 4) < 0);
+    CHECK_EQ(H2("strstr", b, a), b);
+    CHECK_EQ(H2("strstr", b, c), 0);
+    CHECK(rl_orbis_write(c, "d", 2));
+    CHECK_EQ(H2("strstr", b, c), b + 3);
+    CHECK_EQ(H3("strncat", a, c, 1), a);
+    char out[8];
+    CHECK(rl_orbis_read(a, out, 5));
+    CHECK(memcmp(out, "abcd", 5) == 0);
+    CHECK_EQ(H3("strncpy", c, a, 7), c);
+    CHECK(rl_orbis_read(c, out, 7));
+    CHECK(memcmp(out, "abcd\0\0", 7) == 0);
+    CHECK_EQ(H3("strncpy", c, b, 3), c);
+    CHECK(rl_orbis_read(c, out, 4));
+    CHECK(memcmp(out, "abcd", 4) == 0);
 }
 
 TEST(orbis_sce_pthread_attrs_and_synchronization_share_guest_state)

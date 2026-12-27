@@ -34,6 +34,14 @@ sysconf
 open
 __error
 __tls_get_addr
+memcpy
+memset
+strcmp
+strlen
+strncat
+strncmp
+strncpy
+strstr
 mmap
 sigprocmask
 fstat
