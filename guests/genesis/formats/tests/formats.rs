@@ -47,6 +47,23 @@ fn device_field_distinguishes_multitap_from_its_supported_peripherals() {
 }
 
 #[test]
+fn unpadded_raw_header_wins_over_copier_extension_and_marker() {
+    for len in [SMD_HEADER + SMD_BLOCK, SMD_HEADER + SMD_BLOCK + 1] {
+        let mut raw = synth::rom(&Spec {
+            len,
+            ..Spec::default()
+        });
+        raw[8..10].copy_from_slice(&[0xAA, 0xBB]);
+        let image = Cartridge::parse(&raw, Some("smd")).expect("raw header survives");
+        assert_eq!(image.container, Container::Raw);
+        assert_eq!(image.rom, raw);
+        assert_eq!(image.image_bytes, len);
+        assert_eq!(image.header.domestic_title, "SYNTHETIC CARTRIDGE");
+        assert!(image.header.checksum_ok);
+    }
+}
+
+#[test]
 fn checksum_sums_words_from_0x200() {
     let mut rom = vec![0u8; 0x208];
     rom[0x200..0x204].copy_from_slice(&[0x12, 0x34, 0xFF, 0xFF]);

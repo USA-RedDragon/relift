@@ -170,6 +170,7 @@ guests/sms/formats/src/codemasters.rs	coverage	sms/header	cm.banks cm.date cm.ch
 guests/sms/formats/src/system.rs	coverage	sms/header	sys.detect
 runtime/guests/ps2/kernel.c	coverage	ps2/modes	iop.sifrpc iop.sifdma
 guests/genesis/formats/src/header.rs	coverage	genesis/modes	rom-header.system-type rom-header.copyright-and-release-date rom-header.game-title rom-header.serial-number rom-header.rom-checksum rom-header.device-support rom-header.rom-address-range rom-header.ram-address-range rom-header.extra-memory rom-header.extra-memory.if-there-s-no-extra-memory rom-header.extra-memory.if-it-has-sram-or-fram rom-header.extra-memory.if-it-has-eeprom rom-header.modem-support saving-sram.rom-header-changes
+guests/genesis/formats/src/container.rs	coverage	genesis/modes	hardware-issues.emulation-issues.unpadded-roms-may-trip-file-type-detection
 guests/genesis/formats/src/header.rs	coverage	genesis/modes	sega-multitap.peripheral-id-in-rom-header ea-multitap.peripheral-id-in-rom-header
 guests/genesis/formats/tests/formats.rs	coverage-test	genesis/modes	sega-multitap.peripheral-id-in-rom-header ea-multitap.peripheral-id-in-rom-header
 guests/genesis/formats/src/mapper.rs	coverage	genesis/modes	beyond-4mb.rom-header
