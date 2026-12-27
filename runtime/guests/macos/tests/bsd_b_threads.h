@@ -8,6 +8,7 @@
 #define RL_MAC_BSD_B_THREADS_H
 
 #include "bsd_b_cases.h"
+#include "bsync.h"
 #include "mac_priv.h"
 #include "mach_ipc.h"
 #include "mach_vm.h"
@@ -346,6 +347,7 @@ typedef struct bt_wqlog {
 
 static bt_wqlog bt_wq_log[BT_WQ_LOG];
 static int bt_wq_nlog;
+static mac_lock bt_wq_log_lock = MAC_LOCK_INIT;
 
 /** @brief Calls the BSD call nr with up to four arguments through the ISA's trap on the calling guest thread's context,
  * as libpthread's stubs do; the trap's own return (RL_PENDING when the call ends the run). */
@@ -490,9 +492,11 @@ static uint64_t bt_wq_start(rl_ctx *c, uint8_t *mem)
 #else
     const uint64_t got[8] = { c->x[0], c->x[1], c->x[2], c->x[3], c->x[4], c->x[5], c->sp, c->tpidrro_el0 };
 #endif
-    int at = __atomic_fetch_add(&bt_wq_nlog, 1, __ATOMIC_SEQ_CST);
+    mac_lock_take(&bt_wq_log_lock);
+    int at = bt_wq_nlog++;
     if (at < BT_WQ_LOG)
         memcpy(bt_wq_log[at].r, got, sizeof got);
+    mac_lock_drop(&bt_wq_log_lock);
     bt_guest_ctx = c;
     bt_my_port = (uint32_t)got[1];
     if ((int64_t)got[5] == -1)
@@ -609,15 +613,37 @@ static inline void bt_workq_contract(bt_env *e)
         BT_EXPECT(e, bt_wq_wait(&conc[i]));
     BT_EXPECT(e, !bar.late);
     BT_EXPECT(e, mac_workq_workers() >= CONC);
-    int nlog = __atomic_load_n(&bt_wq_nlog, __ATOMIC_SEQ_CST);
+    mac_lock_take(&bt_wq_log_lock);
+    uint64_t stack = bt_wq_log[0].r[2];
+    mac_lock_drop(&bt_wq_log_lock);
+    uint64_t at = stack;
+    mac_vm_info info;
+    memset(&info, 0, sizeof info);
+    BT_EQ(e, mac_vm_region(&at, 0, &info), 0);
+    BT_EQ(e, info.tag, 30);
+    BT_EXPECT(e, !mac_user_span(stack - MAC_PAGE, 8, RL_VM_R));
+    mac_workq_set_idle_ns(20000000);
+    for (int i = 0; i < 5000 && (mac_workq_workers() || mac_thread_b_live()); i++)
+        bt_nap();
+    BT_EQ(e, mac_workq_workers(), 0);
+    BT_EQ(e, mac_thread_b_live(), 0);
+    mac_lock_take(&bt_wq_log_lock);
+    int nlog = bt_wq_nlog;
     BT_EXPECT(e, nlog > 0 && nlog < BT_WQ_LOG);
     uint32_t main_port = (uint32_t)e->trap(27, 0);
     uint32_t ports[64];
     int nports = 0;
     bool overcommit = false;
+    int ends = 0;
     for (int i = 0; i < nlog && i < BT_WQ_LOG; i++) {
         const uint64_t *r = bt_wq_log[i].r;
         uint32_t flags = (uint32_t)r[4];
+        if ((int64_t)r[5] == -1) {
+            ends++;
+            BT_EXPECT(e, (flags & 0xfffu) <= 4);
+            BT_EQ(e, flags & 0x20000u, 0x20000u);
+            continue;
+        }
         BT_EQ(e, r[0] - r[2], 512 * 1024 + BT_PTHREAD_T_OFFSET);
         BT_EQ(e, r[3], 0);
         BT_EQ(e, r[5], 0);
@@ -640,28 +666,9 @@ static inline void bt_workq_contract(bt_env *e)
     }
     BT_EXPECT(e, overcommit);
     BT_EXPECT(e, nports >= CONC);
-    uint64_t at = bt_wq_log[0].r[2];
-    mac_vm_info info;
-    memset(&info, 0, sizeof info);
-    BT_EQ(e, mac_vm_region(&at, 0, &info), 0);
-    BT_EQ(e, info.tag, 30);
-    BT_EXPECT(e, !mac_user_span(bt_wq_log[0].r[2] - MAC_PAGE, 8, RL_VM_R));
-    mac_workq_set_idle_ns(20000000);
-    for (int i = 0; i < 5000 && (mac_workq_workers() || mac_thread_b_live()); i++)
-        bt_nap();
-    BT_EQ(e, mac_workq_workers(), 0);
-    BT_EQ(e, mac_thread_b_live(), 0);
-    int ends = 0, total = __atomic_load_n(&bt_wq_nlog, __ATOMIC_SEQ_CST);
-    for (int i = nlog; i < total && i < BT_WQ_LOG; i++) {
-        const uint64_t *r = bt_wq_log[i].r;
-        if ((int64_t)r[5] != -1)
-            continue;
-        ends++;
-        BT_EXPECT(e, ((uint32_t)r[4] & 0xfffu) <= 4);
-        BT_EQ(e, (uint32_t)r[4] & 0x20000u, 0x20000u);
-    }
+    mac_lock_drop(&bt_wq_log_lock);
     BT_EQ(e, ends, nports);
-    BT_EXPECT(e, !mac_user_span(bt_wq_log[0].r[2], 8, RL_VM_R));
+    BT_EXPECT(e, !mac_user_span(stack, 8, RL_VM_R));
 }
 
 /** @brief Puts the thread starts into the dispatch table as lifted entries (flat, or code windows on x86_64). */
@@ -825,7 +832,8 @@ static inline void bt_kwl_contract(bt_env *e)
     bt_kwq_read(e);
     bt_wl_deliver(e);
     BT_EQ(e, bt_kq_bad, 0);
-    int nlog = __atomic_load_n(&bt_wq_nlog, __ATOMIC_SEQ_CST), kev = 0, wls = 0;
+    mac_lock_take(&bt_wq_log_lock);
+    int nlog = bt_wq_nlog, kev = 0, wls = 0;
     BT_EXPECT(e, nlog > 0 && nlog < BT_WQ_LOG);
     for (int i = 0; i < nlog && i < BT_WQ_LOG; i++) {
         const uint64_t *r = bt_wq_log[i].r;
@@ -842,6 +850,7 @@ static inline void bt_kwl_contract(bt_env *e)
         BT_EQ(e, r[7], r[0] + BT_TSD_OFFSET);
         BT_EQ(e, f & 0x5dffffu, wl ? 0x4d4004u : 0x0d4003u);
     }
+    mac_lock_drop(&bt_wq_log_lock);
     BT_EXPECT(e, kev > 0 && wls > 0 && kev > wls);
 }
 #endif
