@@ -159,6 +159,28 @@ fn conditional_moves(arch: &str, encode: fn(u32) -> [u8; 4]) {
     check_program(arch, 4001, include_bytes!("mips_movcond.S"), &stdout, 0);
 }
 
+#[test]
+fn mips_o32_big_endian_bitfield_and_shuffle() {
+    check_program(
+        "mips",
+        4001,
+        include_bytes!("mips_bitfield.S"),
+        b"mips bitfield\n",
+        17,
+    );
+}
+
+#[test]
+fn mips_o32_little_endian_bitfield_and_shuffle() {
+    check_program(
+        "mipsel",
+        4246,
+        include_bytes!("mips_bitfield.S"),
+        b"mips bitfield\n",
+        17,
+    );
+}
+
 fn check_program(arch: &str, exit_nr: u32, assembly: &[u8], stdout: &[u8], code: i32) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
