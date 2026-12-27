@@ -202,10 +202,11 @@ struct rl_orbis_pm4 {
     unsigned depth, hops;
     /** @brief Packets the walk handled. */
     uint64_t packets;
-    /** @brief The first failure's text, empty when none. */
-    char error[512];
+    /** @brief The first failed packet, including independent GFX10 draw issues. */
+    char error[16384];
     /** @brief One packet body. */
     uint32_t body[RL_ORBIS_PM4_MAX_BODY];
+    void (*diagnose_draw)(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
 };
 
 /** @brief The PS4 (Liverpool, gfx7) and PS5 (gfx10.3) profiles. */

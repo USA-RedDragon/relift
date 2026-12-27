@@ -97,21 +97,28 @@ static bool direct_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     if (k->count != (indexed ? 5u : 2u))
         return rl_orbis_pm4_fail(p, k, "%s with %" PRIu32 " dwords", name, k->count);
     if (k->header & 0xFF)
-        return rl_orbis_pm4_fail(p, k, "%s unsupported %s", name, k->predicate ? "predicate" : k->compute ? "shader type" : "header control");
+        rl_orbis_pm4_fail(p, k, "%s unsupported %s", name, k->predicate ? "predicate" : k->compute ? "shader type" : "header control");
     uint32_t init = k->body[k->count - 1];
     if ((init & 3) != (indexed ? 0u : 2u))
-        return rl_orbis_pm4_fail(p, k, "%s VGT_DRAW_INITIATOR.SOURCE_SELECT %u", name, init & 3);
-    if (init & ~3u) {
-        const char *field = init & 12 ? "MAJOR_MODE" : init & 16 ? "SPRITE_EN_R6XX" : init & 32 ? "NOT_EOP" :
-                            init & 64 ? "USE_OPAQUE" : init >> 29 ? "REG_RT_INDEX" : "reserved";
-        return rl_orbis_pm4_fail(p, k, "%s VGT_DRAW_INITIATOR.%s (%#x)", name, field, init);
-    }
+        rl_orbis_pm4_fail(p, k, "%s VGT_DRAW_INITIATOR.SOURCE_SELECT %u", name, init & 3);
+    if (init & 0xCu)
+        rl_orbis_pm4_fail(p, k, "unsupported VGT_DRAW_INITIATOR.MAJOR_MODE %#x", init);
+    if (init & 0x10u)
+        rl_orbis_pm4_fail(p, k, "unsupported VGT_DRAW_INITIATOR.SPRITE_EN_R6XX %#x", init);
+    if (init & 0x20u)
+        rl_orbis_pm4_fail(p, k, "unsupported VGT_DRAW_INITIATOR.NOT_EOP %#x", init);
+    if (init & 0x40u)
+        rl_orbis_pm4_fail(p, k, "unsupported VGT_DRAW_INITIATOR.USE_OPAQUE %#x", init);
+    if (init & 0xE0000000u)
+        rl_orbis_pm4_fail(p, k, "unsupported VGT_DRAW_INITIATOR.REG_RT_INDEX %#x", init);
+    if (init & ~0xE000007Fu)
+        rl_orbis_pm4_fail(p, k, "unsupported VGT_DRAW_INITIATOR.reserved %#x", init);
     if (!indexed)
         return rl_orbis_pm4_draw_index_auto(p, k);
     if (k->body[2] >> 16)
-        return rl_orbis_pm4_fail(p, k, "DRAW_INDEX_2 unsupported INDEX_BASE_HI %#x", k->body[2]);
+        rl_orbis_pm4_fail(p, k, "DRAW_INDEX_2 unsupported INDEX_BASE_HI");
     if (k->body[3] > k->body[0])
-        return rl_orbis_pm4_fail(p, k, "DRAW_INDEX_2 count %u exceeds MAX_SIZE %u", k->body[3], k->body[0]);
+        rl_orbis_pm4_fail(p, k, "DRAW_INDEX_2 count %u exceeds MAX_SIZE %u", k->body[3], k->body[0]);
     return rl_orbis_pm4_draw_index_2(p, k);
 }
 
@@ -136,13 +143,13 @@ static bool uconfig(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 
 /** @brief Invert the viewport transform documented by Mesa RADV's
  * radv_get_viewport_xform. Reject nonfinite inputs and derived bounds. */
-static bool viewport(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r)
+static void viewport(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r)
 {
     uint32_t vte = rl_orbis_pm4_reg(p, 0xA206);
     if (!vte)
-        return true;
+        return;
     if ((vte & ~0x400u) != 0x3F)
-        return rl_orbis_pm4_fail(p, k, "unsupported PA_CL_VTE_CNTL %#x", vte);
+        rl_orbis_pm4_fail(p, k, "unsupported PA_CL_VTE_CNTL %#x", vte);
     r->viewport_enabled = true;
     r->w0_format = (vte & 0x400) != 0;
     static const char *const field[] = { "XSCALE", "XOFFSET", "YSCALE", "YOFFSET", "ZSCALE", "ZOFFSET" };
@@ -151,7 +158,7 @@ static bool viewport(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_ras
         uint32_t bits = rl_orbis_pm4_reg(p, 0xA10F + i);
         memcpy(&v[i], &bits, sizeof bits);
         if (!isfinite(v[i]))
-            return rl_orbis_pm4_fail(p, k, "nonfinite PA_CL_VPORT_%s", field[i]);
+            rl_orbis_pm4_fail(p, k, "nonfinite PA_CL_VPORT_%s", field[i]);
     }
     r->x = v[1] - v[0];
     r->y = v[3] - v[2];
@@ -161,26 +168,25 @@ static bool viewport(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_ras
     r->max_depth = v[5] + v[4];
     if (!isfinite(r->x) || !isfinite(r->y) || !isfinite(r->width) || !isfinite(r->height) ||
         !isfinite(r->min_depth) || !isfinite(r->max_depth))
-        return rl_orbis_pm4_fail(p, k, "PA_CL_VPORT transform overflow");
-    return true;
+        rl_orbis_pm4_fail(p, k, "PA_CL_VPORT transform overflow");
 }
 
-static bool scissor(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r)
+static void scissor(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r)
 {
     uint32_t mode = rl_orbis_pm4_reg(p, 0xA292);
     if (mode & 16)
-        return rl_orbis_pm4_fail(p, k, "unsupported PA_SC_MODE_CNTL_0[4]");
+        rl_orbis_pm4_fail(p, k, "unsupported PA_SC_MODE_CNTL_0[4]");
     if (mode & ~2u)
-        return rl_orbis_pm4_fail(p, k, "unsupported PA_SC_MODE_CNTL_0 %#x", mode);
+        rl_orbis_pm4_fail(p, k, "unsupported PA_SC_MODE_CNTL_0 %#x", mode);
     if (rl_orbis_pm4_reg(p, 0xA080))
-        return rl_orbis_pm4_fail(p, k, "unsupported PA_SC_WINDOW_OFFSET");
+        rl_orbis_pm4_fail(p, k, "unsupported PA_SC_WINDOW_OFFSET");
     const uint32_t regs[] = { 0xA00C, 0xA081, 0xA090, 0xA094 };
     const char *const names[] = { "SCREEN", "WINDOW", "GENERIC", "VPORT" };
     r->right = r->bottom = UINT32_MAX;
     for (unsigned i = 0; i < (mode & 2 ? 4u : 3u); i++) {
         uint32_t tl = rl_orbis_pm4_reg(p, regs[i]), br = rl_orbis_pm4_reg(p, regs[i] + 1);
         if ((tl & (i ? 0x8000u : 0x80008000u)) || (br & 0x80008000u))
-            return rl_orbis_pm4_fail(p, k, "unsupported PA_SC_%s_SCISSOR coordinates", names[i]);
+            rl_orbis_pm4_fail(p, k, "unsupported PA_SC_%s_SCISSOR coordinates", names[i]);
         uint32_t x = tl & 0x7FFF, y = (tl >> 16) & 0x7FFF;
         uint32_t end_x = br & 0x7FFF, end_y = br >> 16;
         if (x > r->left)
@@ -196,29 +202,43 @@ static bool scissor(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_rast
         r->right = r->left;
     if (r->top > r->bottom)
         r->bottom = r->top;
-    return true;
 }
 
-static bool raster(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r)
+static void raster(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r)
 {
     uint32_t mode = rl_orbis_pm4_reg(p, 0xA205), clip = rl_orbis_pm4_reg(p, 0xA204);
     if (mode & (1u << 19))
-        return rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.PROVOKING_VTX_LAST");
-    if (mode & ~0x7E7u) {
-        const char *field = mode & 0x18 ? "POLY_MODE" : mode & 0x3800 ? "POLY_OFFSET" : mode & 0x10000 ? "VTX_WINDOW_OFFSET_ENABLE" :
-                            mode & 0x100000 ? "PERSP_CORR_DIS" : mode & 0x200000 ? "MULTI_PRIM_IB_ENA" : "other";
-        return rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.%s %#x", field, mode);
-    }
-    if (clip & ~(1u << 19)) {
-        const char *field = clip & 0x3F ? "UCP_ENA" : clip & 0x10000 ? "CLIP_DISABLE" : clip & 0x400000 ? "DX_RASTERIZATION_KILL" :
-                            clip & 0x1000000 ? "DX_LINEAR_ATTR_CLIP_ENA" : clip & 0xC000000 ? "ZCLIP_DISABLE" : "other";
-        return rl_orbis_pm4_fail(p, k, "unsupported PA_CL_CLIP_CNTL.%s %#x", field, clip);
-    }
+        rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.PROVOKING_VTX_LAST");
+    if (mode & 0x18u)
+        rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.POLY_MODE %#x", mode);
+    if (mode & 0x3800u)
+        rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.POLY_OFFSET %#x", mode);
+    if (mode & 0x10000u)
+        rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.VTX_WINDOW_OFFSET_ENABLE %#x", mode);
+    if (mode & 0x100000u)
+        rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.PERSP_CORR_DIS %#x", mode);
+    if (mode & 0x200000u)
+        rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.MULTI_PRIM_IB_ENA %#x", mode);
+    if (mode & ~0x393FFFu)
+        rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.reserved %#x", mode);
+    if (clip & 0x3Fu)
+        rl_orbis_pm4_fail(p, k, "unsupported PA_CL_CLIP_CNTL.UCP_ENA %#x", clip);
+    if (clip & 0x10000u)
+        rl_orbis_pm4_fail(p, k, "unsupported PA_CL_CLIP_CNTL.CLIP_DISABLE %#x", clip);
+    if (clip & 0x400000u)
+        rl_orbis_pm4_fail(p, k, "unsupported PA_CL_CLIP_CNTL.DX_RASTERIZATION_KILL %#x", clip);
+    if (clip & 0x1000000u)
+        rl_orbis_pm4_fail(p, k, "unsupported PA_CL_CLIP_CNTL.DX_LINEAR_ATTR_CLIP_ENA %#x", clip);
+    if (clip & 0xC000000u)
+        rl_orbis_pm4_fail(p, k, "unsupported PA_CL_CLIP_CNTL.ZCLIP_DISABLE %#x", clip);
+    if (clip & ~0xD49003Fu)
+        rl_orbis_pm4_fail(p, k, "unsupported PA_CL_CLIP_CNTL.reserved %#x", clip);
     r->cull_front = (mode & 1) != 0;
     r->cull_back = (mode & 2) != 0;
     r->clockwise = (mode & 4) != 0;
     r->dx_clip = (clip & (1u << 19)) != 0;
-    return viewport(p, k, r) && scissor(p, k, r);
+    viewport(p, k, r);
+    scissor(p, k, r);
 }
 
 /** @brief Single-level 2D surfaces. Mesa ac_descriptors.c combines
@@ -227,14 +247,14 @@ static bool surface(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_atta
                     uint32_t lo, uint32_t hi, uint32_t w, uint32_t h, uint32_t bpp, uint32_t mode)
 {
     if (hi > 255)
-        return rl_orbis_pm4_fail(p, k, "attachment BASE_HI %#x outside 48-bit space", hi);
+        return rl_orbis_pm4_fail(p, k, "attachment BASE_HI outside 48-bit space");
     uint64_t address = ((uint64_t)hi << 40) | ((uint64_t)lo << 8);
     uint32_t pitch = (w * bpp + 255) & ~255u;
     uint32_t rows = h, pipe_bank = 0;
     if (mode) {
         pipe_bank = lo & 255;
         if (pipe_bank & ~0xCFu)
-            return rl_orbis_pm4_fail(p, k, "unsupported attachment pipe/bank XOR %#x", pipe_bank);
+            return rl_orbis_pm4_fail(p, k, "unsupported attachment pipe/bank XOR");
         address &= ~UINT64_C(65535);
         pitch = (w * bpp + 511) & ~511u;
         rows = (h + 127) & ~127u;
@@ -245,36 +265,39 @@ static bool surface(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_atta
     return true;
 }
 
-static bool equation(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned slot, uint32_t bits, const char *channel,
+static void equation(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned slot, uint32_t bits, const char *channel,
                      rl_orbis_equation *out)
 {
     out->source = bits & 31;
     out->destination = (bits >> 8) & 31;
     out->operation = (bits >> 5) & 7;
     if ((out->operation == 2 || out->operation == 3) && (out->source != 1 || out->destination != 1))
-        return rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL.%s_MIN/MAX factors %u, %u", slot, channel, out->source, out->destination);
-    if (out->source > 10 || out->destination > 10 || out->operation > 4) {
-        const char *field = out->source > 10 ? "SRCBLEND" : out->destination > 10 ? "DESTBLEND" : "COMB_FCN";
-        return rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL.%s_%s %#x", slot, channel, field, bits & 0x1FFF);
-    }
-    return true;
+        rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL.%s_MIN/MAX factors %u, %u", slot, channel, out->source, out->destination);
+    if (out->source > 10)
+        rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL.%s_SRCBLEND %u", slot, channel, out->source);
+    if (out->destination > 10)
+        rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL.%s_DESTBLEND %u", slot, channel, out->destination);
+    if (out->operation > 4)
+        rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL.%s_COMB_FCN %u", slot, channel, out->operation);
 }
 
-static bool color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_orbis_color *c)
+static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_orbis_color *c)
 {
     uint32_t base = 0xA318 + 15 * i, info = rl_orbis_pm4_reg(p, base + 4);
     uint32_t size = rl_orbis_pm4_reg(p, 0xA3B0 + i), attr = rl_orbis_pm4_reg(p, 0xA3B8 + i);
     unsigned type = (info >> 8) & 7, swap = (info >> 11) & 3;
     if (info & (1u << 15))
-        return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO[15]", i);
+        rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO[15]", i);
     if (info & (1u << 31))
-        return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO[31]", i);
+        rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO[31]", i);
     if (attr & (1u << 31))
-        return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3[31]", i);
+        rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3[31]", i);
     if (info & (1u << 28))
-        return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO.DCC_ENABLE", i);
-    if (info & 0x6000)
-        return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO.%s", i, info & 0x2000 ? "FAST_CLEAR" : "COMPRESSION");
+        rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO.DCC_ENABLE", i);
+    if (info & 0x2000)
+        rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO.FAST_CLEAR", i);
+    if (info & 0x4000)
+        rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO.COMPRESSION", i);
     switch (info) {
     case (7 << 8) | (4 << 2): c->format = RL_ORBIS_R32F; break;
     case (7 << 8) | (11 << 2): c->format = RL_ORBIS_RG32F; break;
@@ -284,93 +307,91 @@ static bool color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     case (7 << 16) | (5 << 8) | (12 << 2): c->format = RL_ORBIS_RGBA16_SINT; break;
     default:
         if ((info & 0xFF) != (10 << 2) || (type != 0 && type != 6) || swap > 1 || (info & ~0x21FFFu))
-            return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO format or control %#x", i, info);
+            rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO format or control %#x", i, info);
         c->format = RL_ORBIS_RGBA8;
     }
     unsigned bytes = c->format == RL_ORBIS_RGBA8 || c->format == RL_ORBIS_R32F ? 4 : 8;
     uint32_t view = rl_orbis_pm4_reg(p, base + 3);
     uint32_t slice = view & 0x1FFF, last = attr & 0x1FFF;
     if ((view >> 13) != slice || slice > last || size >> 28)
-        return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_VIEW slice or mip", i);
+        rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_VIEW slice or mip", i);
     if (rl_orbis_pm4_reg(p, base + 5))
-        return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB samples or control", i);
+        rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB samples or control", i);
     uint32_t mode = (attr >> 14) & 31;
     if (mode && (mode != RL_ORBIS_64KB_R_X || bytes != 4))
-        return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3.COLOR_SW_MODE %u", i, (attr >> 14) & 31);
+        rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3.COLOR_SW_MODE %u", i, (attr >> 14) & 31);
     if (mode && last)
-        return rl_orbis_pm4_fail(p, k, "unsupported tiled CB_COLOR%u_VIEW slice", i);
+        rl_orbis_pm4_fail(p, k, "unsupported tiled CB_COLOR%u_VIEW slice", i);
     if ((attr & ~0x4C07DFFFu) != (1u << 24))
-        return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3 resource %#x", i, attr);
+        rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3 resource %#x", i, attr);
     c->srgb = type == 6;
     c->swap_rb = swap == 1;
     uint32_t blend = rl_orbis_pm4_reg(p, 0xA1E0 + i);
     if (blend & 0x8000E000u)
-        return rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL %#x", i, blend);
+        rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL %#x", i, blend);
     c->blend = (blend & (1u << 30)) != 0;
     unsigned channels = c->format == RL_ORBIS_R32F ? 1 : c->format == RL_ORBIS_RG32F ? 2 : 4;
     if (c->format != RL_ORBIS_RGBA8 && (c->blend || (c->write_mask >> channels)))
-        return rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL or CB_TARGET_MASK", i);
+        rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL or CB_TARGET_MASK", i);
     if (c->blend) {
-        if (!equation(p, k, i, blend, "COLOR", &c->rgb))
-            return false;
+        equation(p, k, i, blend, "COLOR", &c->rgb);
         c->alpha = c->rgb;
-        if ((blend & (1u << 29)) && !equation(p, k, i, blend >> 16, "ALPHA", &c->alpha))
-            return false;
+        if (blend & (1u << 29))
+            equation(p, k, i, blend >> 16, "ALPHA", &c->alpha);
     }
     if (!surface(p, k, &c->image, rl_orbis_pm4_reg(p, base), rl_orbis_pm4_reg(p, 0xA390 + i),
                  1 + ((size >> 14) & 0x3FFF), 1 + (size & 0x3FFF), bytes, mode))
-        return false;
+        return;
     uint64_t stride = (uint64_t)c->image.pitch * c->image.storage_rows;
     if (stride * (last + 1) > (UINT64_C(1) << 48) - c->image.address)
-        return rl_orbis_pm4_fail(p, k, "CB_COLOR%u_VIEW slice address overflow", i);
+        rl_orbis_pm4_fail(p, k, "CB_COLOR%u_VIEW slice address overflow", i);
     c->image.address += stride * slice;
-    return true;
 }
 
-static bool attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d)
+static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d)
 {
     uint32_t cb = rl_orbis_pm4_reg(p, 0xA202), mask = rl_orbis_pm4_reg(p, 0xA08E);
     if (cb & 2)
-        return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR_CONTROL[1]");
+        rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR_CONTROL[1]");
     if (cb && cb != 0xCC0010)
-        return rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR_CONTROL.MODE or ROP3 %#x", cb);
+        rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR_CONTROL.MODE or ROP3 %#x", cb);
     for (unsigned i = 0; cb && i < 8; i++) {
         d->color[i].write_mask = (mask >> (4 * i)) & 15;
-        if (d->color[i].write_mask && !color(p, k, i, &d->color[i]))
-            return false;
+        if (d->color[i].write_mask)
+            color(p, k, i, &d->color[i]);
     }
     uint32_t ctrl = rl_orbis_pm4_reg(p, 0xA200);
     if (rl_orbis_pm4_reg(p, 0xA000) & (1u << 13))
-        return rl_orbis_pm4_fail(p, k, "unsupported DB_RENDER_CONTROL[13]");
+        rl_orbis_pm4_fail(p, k, "unsupported DB_RENDER_CONTROL[13]");
     if (rl_orbis_pm4_reg(p, 0xA000))
-        return rl_orbis_pm4_fail(p, k, "unsupported DB_RENDER_CONTROL");
+        rl_orbis_pm4_fail(p, k, "unsupported DB_RENDER_CONTROL");
     if (ctrl & 1)
-        return rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_CONTROL.STENCIL_ENABLE");
+        rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_CONTROL.STENCIL_ENABLE");
     if (ctrl & ~0x76u)
-        return rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_CONTROL %#x", ctrl);
+        rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_CONTROL %#x", ctrl);
     if (!(ctrl & 2))
-        return true;
+        return;
     uint32_t info = rl_orbis_pm4_reg(p, 0xA010), size = rl_orbis_pm4_reg(p, 0xA007);
     if (info & (1u << 29))
-        return rl_orbis_pm4_fail(p, k, "unsupported DB_Z_INFO.TILE_SURFACE_ENABLE (HTILE)");
+        rl_orbis_pm4_fail(p, k, "unsupported DB_Z_INFO.TILE_SURFACE_ENABLE (HTILE)");
     if (info & 12)
-        return rl_orbis_pm4_fail(p, k, "unsupported DB_Z_INFO.NUM_SAMPLES");
+        rl_orbis_pm4_fail(p, k, "unsupported DB_Z_INFO.NUM_SAMPLES");
     uint32_t mode = (info >> 4) & 31;
     if (mode && mode != RL_ORBIS_64KB_Z_X)
-        return rl_orbis_pm4_fail(p, k, "unsupported DB_Z_INFO.SW_MODE");
+        rl_orbis_pm4_fail(p, k, "unsupported DB_Z_INFO.SW_MODE");
     d->depth.zrange_precision = (info >> 31) != 0;
     info &= ~0x800001F0u;
     if (info != 1 && info != 3)
-        return rl_orbis_pm4_fail(p, k, "unsupported DB_Z_INFO format or control %#x", info);
+        rl_orbis_pm4_fail(p, k, "unsupported DB_Z_INFO format or control %#x", info);
     if (rl_orbis_pm4_reg(p, 0xA002) || (size & 0xC000C000u))
-        return rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_VIEW or DB_DEPTH_SIZE_XY");
+        rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_VIEW or DB_DEPTH_SIZE_XY");
     d->depth.test = true;
     d->depth.write = (ctrl & 4) != 0;
     d->depth.compare = (ctrl >> 4) & 7;
     uint32_t lo = rl_orbis_pm4_reg(p, 0xA012), hi = rl_orbis_pm4_reg(p, 0xA01A);
     if (d->depth.write && (lo != rl_orbis_pm4_reg(p, 0xA014) || hi != rl_orbis_pm4_reg(p, 0xA01C)))
-        return rl_orbis_pm4_fail(p, k, "separate DB_Z_WRITE_BASE unsupported");
-    return surface(p, k, &d->depth.image, lo, hi, 1 + (size & 0x3FFF), 1 + (size >> 16), info == 1 ? 2 : 4, mode);
+        rl_orbis_pm4_fail(p, k, "separate DB_Z_WRITE_BASE unsupported");
+    surface(p, k, &d->depth.image, lo, hi, 1 + (size & 0x3FFF), 1 + (size >> 16), info == 1 ? 2 : 4, mode);
 }
 
 /** @brief Mesa gfx10.json VGT_DI_PRIM_TYPE and VGT_INDEX_TYPE_MODE.
@@ -379,31 +400,33 @@ static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orb
 {
     uint32_t primitive = rl_orbis_pm4_reg(p, 0xC242);
     if (primitive > RL_ORBIS_PRIM_TRIANGLE_STRIP)
-        return rl_orbis_pm4_fail(p, k, "unsupported VGT_PRIMITIVE_TYPE %#x", primitive);
-    if (!raster(p, k, &d->raster) || !attachments(p, k, d))
-        return false;
+        rl_orbis_pm4_fail(p, k, "unsupported VGT_PRIMITIVE_TYPE %#x", primitive);
+    raster(p, k, &d->raster);
+    attachments(p, k, d);
     d->primitive = (rl_orbis_primitive)primitive;
     d->instances = rl_orbis_pm4_reg(p, 0xC24D);
     if (d->opcode == RL_PM4_DRAW_INDEX_AUTO) {
+        if (p->error[0])
+            return false;
         p->index_type_invalid = true;
         return true;
     }
     if (p->index_type_invalid)
-        return rl_orbis_pm4_fail(p, k, "VGT_INDEX_TYPE not restored after DRAW_INDEX_AUTO");
+        rl_orbis_pm4_fail(p, k, "VGT_INDEX_TYPE not restored after DRAW_INDEX_AUTO");
     uint32_t type = rl_orbis_pm4_reg(p, 0xC243);
     if (type & (1u << 14))
-        return rl_orbis_pm4_fail(p, k, "unsupported VGT_INDEX_TYPE[14]");
+        rl_orbis_pm4_fail(p, k, "unsupported VGT_INDEX_TYPE[14]");
     if (type > 2)
-        return rl_orbis_pm4_fail(p, k, "unsupported VGT_INDEX_TYPE %#x", type);
+        rl_orbis_pm4_fail(p, k, "unsupported VGT_INDEX_TYPE %#x", type);
     d->index_stride = type == 0 ? 2 : type == 1 ? 4 : 1;
     if (d->index_addr % d->index_stride)
-        return rl_orbis_pm4_fail(p, k, "DRAW_INDEX_2 INDEX_BASE alignment %u", d->index_stride);
+        rl_orbis_pm4_fail(p, k, "DRAW_INDEX_2 INDEX_BASE alignment %u", d->index_stride);
     if ((uint64_t)d->count * d->index_stride > (UINT64_C(1) << 48) - d->index_addr)
-        return rl_orbis_pm4_fail(p, k, "DRAW_INDEX_2 index address overflow");
+        rl_orbis_pm4_fail(p, k, "DRAW_INDEX_2 index address overflow");
     uint32_t restart = rl_orbis_pm4_reg(p, 0xA2A5);
     if (restart)
-        return rl_orbis_pm4_fail(p, k, "unsupported VGT_MULTI_PRIM_IB_RESET_EN %#x", restart);
-    return true;
+        rl_orbis_pm4_fail(p, k, "unsupported VGT_MULTI_PRIM_IB_RESET_EN %#x", restart);
+    return !p->error[0];
 }
 
 const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {

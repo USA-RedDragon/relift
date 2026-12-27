@@ -189,6 +189,34 @@ TEST(pm4_chained_buffers_jump_in_place_and_a_self_chain_stops)
     rl_orbis_pm4_free(p);
 }
 
+TEST(pm4_gfx10_draw_reports_independent_state_without_addresses)
+{
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(p != NULL);
+    uint32_t words[] = {
+        hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x204, 1, 1 << 19,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x202, 0xCC0010,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x8E, 0xFF,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x31C, (1 << 28) | (1 << 13),
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x32B, 1 << 28,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x200, 3,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x10, (1 << 29) | 4,
+        hdr(RL_PM4_SET_UCONFIG_REG, 2), 0x242, 55,
+        hdr(RL_PM4_DRAW_INDEX_2, 5), 2, 0xDEADBEEF, 0xFACECAFE, 3, 64,
+    };
+    memcpy(g_mem, words, sizeof words);
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK_EQ(s.draws, 0);
+    const char *fields[] = { "USE_OPAQUE", "INDEX_BASE_HI", "MAX_SIZE", "VGT_PRIMITIVE_TYPE", "PROVOKING_VTX_LAST",
+                             "UCP_ENA", "CB_COLOR0_INFO.DCC_ENABLE", "FAST_CLEAR", "CB_COLOR1_INFO.DCC_ENABLE",
+                             "STENCIL_ENABLE", "HTILE", "NUM_SAMPLES" };
+    for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++)
+        CHECK(strstr(p->error, fields[i]) != NULL);
+    CHECK(!strstr(p->error, " at 0x") && !strstr(p->error, "deadbeef") && !strstr(p->error, "facecafe"));
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_gfx10_direct_draws_validate_before_callbacks)
 {
     seen s = { 0 };
@@ -216,7 +244,7 @@ TEST(pm4_gfx10_direct_draws_validate_before_callbacks)
         memcpy(g_mem, bad[i].w, sizeof bad[i].w);
         CHECK(!rl_orbis_pm4_run(p, BASE, 6));
         CHECK(strstr(p->error, bad[i].reason) != NULL);
-        CHECK(strstr(p->error, "at 0x10000") != NULL);
+        CHECK((strstr(p->error, "at 0x10000") != NULL) == (i < 2));
         CHECK_EQ(rl_orbis_pm4_reg(p, 0xC24D), 7);
         CHECK_EQ(s.draws, 1);
     }

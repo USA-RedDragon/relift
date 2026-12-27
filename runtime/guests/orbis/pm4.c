@@ -26,6 +26,22 @@ enum { IB_SIZE_MASK = 0xFFFFF, IB_CHAIN = 1u << 20, TYPE_SHIFT = 30, COUNT_SHIFT
 
 bool rl_orbis_pm4_fail(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const char *fmt, ...)
 {
+    bool drawing = p->profile == &rl_orbis_pm4_gfx10 && k &&
+                   (k->opcode == RL_PM4_DRAW_INDEX_AUTO || k->opcode == RL_PM4_DRAW_INDEX_2);
+    if (drawing) {
+        size_t used = strlen(p->error);
+        if (used + 2 >= sizeof p->error)
+            return false;
+        if (used) {
+            p->error[used++] = ';';
+            p->error[used++] = ' ';
+        }
+        va_list args;
+        va_start(args, fmt);
+        vsnprintf(p->error + used, sizeof p->error - used, fmt, args);
+        va_end(args);
+        return false;
+    }
     if (p->error[0])
         return false;
     char text[400];
@@ -166,12 +182,15 @@ bool rl_orbis_pm4_indirect_buffer(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 
 static bool draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d)
 {
-    if (p->profile->prepare_draw && !p->profile->prepare_draw(p, k, d))
+    if (p->profile->prepare_draw && !p->profile->prepare_draw(p, k, d)) {
+        if (p->diagnose_draw)
+            p->diagnose_draw(p, k, d);
         return false;
+    }
     if (!p->cb.draw)
         return rl_orbis_pm4_fail(p, k, "draw opcode %#" PRIx32 " with no draw callback", k->opcode);
     if (!p->cb.draw(p->cb.user, p, k, d))
-        return rl_orbis_pm4_fail(p, k, "the draw of opcode %#" PRIx32 " failed", k->opcode);
+        return p->error[0] ? false : rl_orbis_pm4_fail(p, k, "the draw of opcode %#" PRIx32 " failed", k->opcode);
     return true;
 }
 
@@ -287,6 +306,17 @@ bool rl_orbis_pm4_run(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
 
 void rl_orbis_pm4_submit(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
 {
-    if (!rl_orbis_pm4_run(p, addr, dwords))
-        rl_orbis_stop("orbis-pm4", "%s", p->error);
+    if (!rl_orbis_pm4_run(p, addr, dwords)) {
+        const char *part = p->error;
+        while (strlen(part) > 800) {
+            size_t length = 800;
+            while (length && part[length - 1] != ';')
+                length--;
+            if (!length)
+                length = 800;
+            rl_log(RL_LOG_WARN, "orbis-pm4", "%.*s", (int)length, part);
+            part += length;
+        }
+        rl_orbis_stop("orbis-pm4", "%s", part);
+    }
 }

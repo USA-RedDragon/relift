@@ -456,58 +456,61 @@ static bool overlaps(const rl_orbis_attachment *a, const rl_orbis_attachment *b)
 /** @brief GFX10.3 direct T# and S# in PS user data. See Mesa gfx10-rsrc.json,
  * ac_descriptors.c and gpus/amdgpu/src/lower/mimg.rs. Only the private ABI
  * copy receives the dense pitch; the guest descriptor stays unchanged. */
-static const char *sampled_image(uint32_t *t, const rl_orbis_pm4_draw *d, rl_orbis_attachment *image)
+static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_t *t,
+                          const rl_orbis_pm4_draw *d, rl_orbis_attachment *image)
 {
     if ((t[3] >> 28) != 9)
-        return "texture TYPE";
+        rl_orbis_pm4_fail(p, k, "unsupported texture TYPE");
     if (t[6] & (3 << 20))
-        return "texture COMPRESSION_EN or WRITE_COMPRESS_ENABLE";
+        rl_orbis_pm4_fail(p, k, "unsupported texture COMPRESSION_EN or WRITE_COMPRESS_ENABLE");
     if (t[6] || t[7])
-        return "texture metadata or control";
+        rl_orbis_pm4_fail(p, k, "unsupported texture metadata or control");
     uint32_t level = (t[3] >> 12) & 15, last = (t[3] >> 16) & 15, max_mip = (t[5] >> 4) & 15;
     if (level != last || last > max_mip)
-        return "texture BASE_LEVEL, LAST_LEVEL or MAX_MIP";
+        rl_orbis_pm4_fail(p, k, "unsupported texture BASE_LEVEL, LAST_LEVEL or MAX_MIP");
     if ((t[1] & 0x3FFFFF00) != (56 << 20))
-        return "texture FORMAT or MIN_LOD";
+        rl_orbis_pm4_fail(p, k, "unsupported texture FORMAT or MIN_LOD");
     if ((t[2] & 0xF0003000) != 0x80000000 || (t[5] & ~0x7000F0u))
-        return "texture RESOURCE_LEVEL or WORD5";
+        rl_orbis_pm4_fail(p, k, "unsupported texture RESOURCE_LEVEL or WORD5");
     if ((t[3] & 0xE000FFF) != 0xFAC)
-        return "texture DST_SEL or BC_SWIZZLE";
+        rl_orbis_pm4_fail(p, k, "unsupported texture DST_SEL or BC_SWIZZLE");
     if (t[4] >> 14)
-        return "texture BASE_ARRAY";
+        rl_orbis_pm4_fail(p, k, "unsupported texture BASE_ARRAY");
     uint32_t mode = (t[3] >> 20) & 31;
     if (mode && mode != RL_ORBIS_64KB_R_X)
-        return "texture SW_MODE";
+        rl_orbis_pm4_fail(p, k, "unsupported texture SW_MODE");
     if (mode && t[4])
-        return "tiled texture DEPTH or PITCH";
+        rl_orbis_pm4_fail(p, k, "unsupported tiled texture DEPTH or PITCH");
     if ((t[8] & 63) != 18)
-        return "sampler CLAMP_X or CLAMP_Y";
+        rl_orbis_pm4_fail(p, k, "unsupported sampler CLAMP_X or CLAMP_Y");
     if ((t[8] & ~0x81FFu) != (1u << 27))
-        return "sampler TRUNC_COORD, anisotropy or control";
+        rl_orbis_pm4_fail(p, k, "unsupported sampler TRUNC_COORD, anisotropy or control");
     if (t[9] || t[10] || t[11])
-        return "sampler LOD, FILTER or border control";
+        rl_orbis_pm4_fail(p, k, "unsupported sampler LOD, FILTER or border control");
     uint32_t w = 1 + ((t[1] >> 30) | ((t[2] & 4095) << 2));
     uint32_t h = 1 + ((t[2] >> 14) & 16383);
     uint32_t pitch = t[4] ? t[4] + 1 : (w + 63) & ~63u;
     if (pitch < w || pitch % 64)
-        return "texture PITCH";
+        rl_orbis_pm4_fail(p, k, "unsupported texture PITCH");
     uint64_t address = ((uint64_t)(t[1] & 255) << 40) | ((uint64_t)t[0] << 8);
     if (max_mip) {
         if (mode)
-            return "tiled texture MAX_MIP";
+            rl_orbis_pm4_fail(p, k, "unsupported tiled texture MAX_MIP");
         if (t[4])
-            return "linear texture mip PITCH";
+            rl_orbis_pm4_fail(p, k, "unsupported linear texture mip PITCH");
         if ((w & (w - 1)) || (h & (h - 1)))
-            return "non-power-of-two texture MAX_MIP";
+            rl_orbis_pm4_fail(p, k, "unsupported non-power-of-two texture MAX_MIP");
         if (!((w | h) >> max_mip))
-            return "texture MAX_MIP exceeds dimensions";
+            rl_orbis_pm4_fail(p, k, "unsupported texture MAX_MIP exceeds dimensions");
+        if (p->error[0])
+            return;
         for (uint32_t i = max_mip; i > level; i--) {
             uint32_t cols = (w >> i) ? w >> i : 1;
             uint32_t lines = (h >> i) ? h >> i : 1;
             address += (uint64_t)((cols + 63) & ~63u) * lines * 4;
         }
         if (address >= (UINT64_C(1) << 48))
-            return "texture mip address overflow";
+            rl_orbis_pm4_fail(p, k, "unsupported texture mip address overflow");
         w = (w >> level) ? w >> level : 1;
         h = (h >> level) ? h >> level : 1;
         pitch = (w + 63) & ~63u;
@@ -521,22 +524,46 @@ static const char *sampled_image(uint32_t *t, const rl_orbis_pm4_draw *d, rl_orb
     if (mode) {
         pipe_bank = t[0] & 255;
         if (pipe_bank & ~0xCFu)
-            return "texture pipe/bank XOR";
+            rl_orbis_pm4_fail(p, k, "unsupported texture pipe/bank XOR");
         address &= ~UINT64_C(65535);
         pitch = (w + 127) & ~127u;
         rows = (h + 127) & ~127u;
         t[0] &= ~255u;
         t[3] &= ~(31u << 20);
     }
+    if (p->error[0])
+        return;
     if ((uint64_t)pitch * rows * 4 > (UINT64_C(1) << 48) - address)
-        return "texture address overflow";
+        rl_orbis_pm4_fail(p, k, "unsupported texture address overflow");
     *image = (rl_orbis_attachment){ address, w, h, pitch * 4, 4, mode, pipe_bank, rows };
     if (overlaps(image, &d->color[0].image) || (d->depth.test && overlaps(image, &d->depth.image)))
-        return "texture overlaps active attachment";
+        rl_orbis_pm4_fail(p, k, "unsupported texture overlaps active attachment");
     t[4] = w - 1;
     t[34] = (uint32_t)address;
     t[35] = (uint32_t)(address >> 32);
-    return NULL;
+}
+
+static void check_targets(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
+{
+    const rl_orbis_raster *r = &d->raster;
+    const rl_orbis_attachment *a = &d->color[0].image;
+    if (d->primitive != RL_ORBIS_PRIM_TRIANGLES)
+        rl_orbis_pm4_fail(p, k, "unsupported primitive %u", d->primitive);
+    if (!d->color[0].write_mask)
+        rl_orbis_pm4_fail(p, k, "missing color target 0");
+    const rl_orbis_attachment *z = &d->depth.image;
+    if (d->depth.test) {
+        if (z->width != a->width || z->height != a->height)
+            rl_orbis_pm4_fail(p, k, "unsupported depth target size mismatch");
+        if (overlaps(a, z))
+            rl_orbis_pm4_fail(p, k, "unsupported overlapping color and depth targets");
+    }
+    if (!r->viewport_enabled || !r->dx_clip || !r->w0_format || r->width <= 0 || r->height == 0 ||
+        r->min_depth < 0 || r->max_depth < 0 || r->min_depth > 1 || r->max_depth > 1)
+        rl_orbis_pm4_fail(p, k, "unsupported viewport or clip transform");
+    for (unsigned i = 1; i < 8; i++)
+        if (d->color[i].write_mask)
+            rl_orbis_pm4_fail(p, k, "unsupported extra color target %u", i);
 }
 
 bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
@@ -544,21 +571,21 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     rl_orbis_graphics_pair pair;
     const char *error = rl_orbis_graphics_select(program, p, &pair);
     if (error)
-        return rl_orbis_pm4_fail(p, k, "%s", error);
-    bool ngg = pair.vertex->stage == 2;
+        rl_orbis_pm4_fail(p, k, "%s", error);
+    bool ngg = (rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13)) != 0;
     if (ngg && d->instances != 1)
-        return rl_orbis_pm4_fail(p, k, "NGG layer export requires exactly one instance at base zero");
+        rl_orbis_pm4_fail(p, k, "NGG layer export requires exactly one instance at base zero");
     if (ngg && (d->opcode != RL_PM4_DRAW_INDEX_AUTO || d->count != 3 || d->primitive != RL_ORBIS_PRIM_TRIANGLES))
-        return rl_orbis_pm4_fail(p, k, "NGG single triangle requires non-indexed triangle list with three vertices");
+        rl_orbis_pm4_fail(p, k, "NGG single triangle requires non-indexed triangle list with three vertices");
     if (ngg && rl_orbis_pm4_reg(p, 0xA2A5))
-        return rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
-    bool sampled = pair.pixel->requirements == 3;
+        rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
+    bool sampled = pair.pixel && pair.pixel->requirements == 3;
     if (sampled && (pair.pixel->user_sgprs < 12 || pair.pixel->ps_input_addr != 0x302 || pair.pixel->color_format != 4))
-        return rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
-    if (!sampled && ((pair.pixel->requirements & ~4u) || (pair.pixel->ps_input_addr && pair.pixel->requirements != 4)))
-        return rl_orbis_pm4_fail(p, k, "unsupported live pixel inputs or resources: SPI_PS_INPUT_ADDR %#x, requirements %#x",
+        rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
+    if (pair.pixel && !sampled && ((pair.pixel->requirements & ~4u) || (pair.pixel->ps_input_addr && pair.pixel->requirements != 4)))
+        rl_orbis_pm4_fail(p, k, "unsupported live pixel inputs or resources: SPI_PS_INPUT_ADDR %#x, requirements %#x",
                                  pair.pixel->ps_input_addr, pair.pixel->requirements);
-    unsigned format = pair.pixel->color_format;
+    unsigned format = rl_orbis_pm4_reg(p, 0xA1C5);
     unsigned mask = rl_orbis_pm4_reg(p, 0xA08F);
     bool match = false;
     switch (d->color[0].format) {
@@ -571,15 +598,21 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     case RL_ORBIS_RGBA16_SINT: match = format == 8 && mask == 15; break;
     }
     if (!match)
-        return rl_orbis_pm4_fail(p, k, "unsupported SPI_SHADER_COL_FORMAT %#x or CB_SHADER_MASK %#x for target", format, mask);
+        rl_orbis_pm4_fail(p, k, "unsupported SPI_SHADER_COL_FORMAT %#x or CB_SHADER_MASK %#x for target", format, mask);
     uint32_t abi[2][36] = { 0 };
+    rl_orbis_attachment texture;
+    if (pair.pixel) {
+        for (unsigned i = 0; i < pair.pixel->user_sgprs; i++)
+            abi[1][i] = rl_orbis_pm4_reg(p, 0x2C0C + i);
+        if (sampled && pair.pixel->user_sgprs >= 12)
+            sampled_image(p, k, abi[1], d, &texture);
+    }
+    if (p->error[0]) {
+        check_targets(p, k, d);
+        return false;
+    }
     for (unsigned i = 0; i < pair.vertex->user_sgprs; i++)
         abi[0][i] = rl_orbis_pm4_reg(p, (ngg ? 0x2C8C : 0x2C4C) + i);
-    for (unsigned i = 0; i < pair.pixel->user_sgprs; i++)
-        abi[1][i] = rl_orbis_pm4_reg(p, 0x2C0C + i);
-    rl_orbis_attachment texture;
-    if (sampled && (error = sampled_image(abi[1], d, &texture)))
-        return rl_orbis_pm4_fail(p, k, "unsupported %s", error);
     rl_orbis_draw_programs modules = { pair.vertex->spv, pair.pixel->spv, pair.vertex->spv_bytes, pair.pixel->spv_bytes,
                                        rl_vkdev(), abi, sampled ? &texture : NULL };
     if (!writable_stages)
@@ -596,23 +629,10 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     if (!((d->opcode == RL_PM4_DRAW_INDEX_AUTO && !d->index_stride) ||
           (d->opcode == RL_PM4_DRAW_INDEX_2 && (d->index_stride == 1 || d->index_stride == 2 || d->index_stride == 4))))
         return rl_orbis_pm4_fail(p, k, "unsupported draw opcode %#x or index stride %u", d->opcode, d->index_stride);
-    if (d->primitive != RL_ORBIS_PRIM_TRIANGLES)
-        return rl_orbis_pm4_fail(p, k, "unsupported primitive %u", d->primitive);
-    if (!d->color[0].write_mask)
-        return rl_orbis_pm4_fail(p, k, "missing color target 0");
+    check_targets(p, k, d);
+    if (p->error[0])
+        return false;
     const rl_orbis_attachment *z = &d->depth.image;
-    if (d->depth.test) {
-        if (z->width != a->width || z->height != a->height)
-            return rl_orbis_pm4_fail(p, k, "unsupported depth target size mismatch");
-        if (overlaps(a, z))
-            return rl_orbis_pm4_fail(p, k, "unsupported overlapping color and depth targets");
-    }
-    if (!r->viewport_enabled || !r->dx_clip || !r->w0_format || r->width <= 0 || r->height == 0 ||
-        r->min_depth < 0 || r->max_depth < 0 || r->min_depth > 1 || r->max_depth > 1)
-        return rl_orbis_pm4_fail(p, k, "unsupported viewport or clip transform");
-    for (unsigned i = 1; i < 8; i++)
-        if (d->color[i].write_mask)
-            return rl_orbis_pm4_fail(p, k, "unsupported extra color target %u", i);
     const rl_orbis_draw_programs *pair = programs;
     const rlvk_dev *v = pair->device;
     if (!v || rl_vkdev_lost())

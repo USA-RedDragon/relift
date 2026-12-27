@@ -106,6 +106,12 @@ static bool agc_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_d
     return rl_orbis_compute_dispatch(&bound_kernel, p, d);
 }
 
+static void agc_diagnose(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
+{
+    if (p->error[0])
+        rl_orbis_draw_catalog(g_agc, p, k, d);
+}
+
 static bool agc_draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
 {
     (void)user;
@@ -139,6 +145,7 @@ uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
     if (!p)
         rl_orbis_stop("orbis-agc", "cannot allocate command processor");
+    p->diagnose_draw = agc_diagnose;
     p->read = agc_read;
     p->write = agc_write;
     rl_orbis_pm4_submit(p, addr, count);

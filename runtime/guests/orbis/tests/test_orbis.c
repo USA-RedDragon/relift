@@ -1754,6 +1754,16 @@ TEST(orbis_gfx10_submit_graphics)
     memcpy(g_data + (DCB - DATA) + 8, &extended, 4);
     memcpy(g_data + (WORDS - DATA) + 4 * prefix, launch, sizeof launch);
     memcpy(g_data + (WORDS - DATA) + 4 * prefix + sizeof launch, commands + prefix, 44);
+    uint32_t errors[] = { 0xC0016900, 0x205, 1u << 19, 0xC0016900, 0x1C4, 1, 0xC0016900, 0x2E5, 1 };
+    uint32_t combined = extended + sizeof errors / 4;
+    uint8_t *bad_state = g_data + (WORDS - DATA) + 4 * prefix + sizeof launch;
+    memcpy(g_data + (DCB - DATA) + 8, &combined, 4);
+    memcpy(bad_state, errors, sizeof errors);
+    memcpy(bad_state + sizeof errors, commands + prefix, 44);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PROVOKING_VTX_LAST") &&
+          strstr(out, "SPI_SHADER_Z_FORMAT") && strstr(out, "VGT_STRMOUT_CONFIG") && !strstr(out, "fnv1a64"));
+    memcpy(g_data + (DCB - DATA) + 8, &extended, 4);
+    memcpy(bad_state, commands + prefix, 44);
     g_data[WORDS - DATA + 4] = 2;
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "NGG layer"));
     g_data[WORDS - DATA + 4] = 1;
@@ -1883,6 +1893,16 @@ TEST(orbis_gfx10_submit_graphics)
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, invalid[i].field));
         memcpy(word, sample + 10 + invalid[i].word, 4);
     }
+    uint32_t malformed[sizeof sample / sizeof *sample];
+    memcpy(malformed, sample, sizeof malformed);
+    malformed[13] = 0xA0000FAC;
+    malformed[16] = 1 << 21;
+    malformed[18] = 0;
+    malformed[20] = 5 << 20;
+    memcpy(image + (tail - g_data), malformed, sizeof malformed);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "texture TYPE") && strstr(out, "COMPRESSION_EN") &&
+          strstr(out, "CLAMP_X") && strstr(out, "TRUNC_COORD") && strstr(out, "FILTER"));
+    memcpy(image + (tail - g_data), sample, sizeof sample);
     uint32_t slice[] = {
         0xC0016900, 0x318, (DATA + 0x4000) >> 8,
         0xC0016900, 0x31B, 1 | (1 << 13),

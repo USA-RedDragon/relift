@@ -9,7 +9,7 @@
 
 typedef struct rl_orbis_graphics_pair {
     const rl_orbis_graphics *vertex, *pixel;
-    char error[384];
+    char error[2048];
 } rl_orbis_graphics_pair;
 
 /** @brief Returns NULL on success or a diagnostic in pair->error. */

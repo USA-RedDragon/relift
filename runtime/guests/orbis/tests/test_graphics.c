@@ -47,7 +47,13 @@ TEST(orbis_graphics_exact_variants)
     CHECK(pair.pixel == catalog && pair.vertex == catalog + 1);
     set(p, 0x2C0B, 6);
     const char *reason = rl_orbis_graphics_select(&program, p, &pair);
-    CHECK(reason && strstr(reason, "fnv1a64=c9c28939c99668c6") && strstr(reason, "pixel") && strstr(reason, "USER_SGPR"));
+    CHECK(reason && !strstr(reason, "fnv1a64") && !strstr(reason, " at 0x") && strstr(reason, "pixel") && strstr(reason, "USER_SGPR"));
+    set(p, 0xA1C4, 1);
+    set(p, 0xA2E5, 1);
+    reason = rl_orbis_graphics_select(&program, p, &pair);
+    CHECK(reason && strstr(reason, "SPI_SHADER_Z_FORMAT") && strstr(reason, "VGT_STRMOUT_CONFIG") && strstr(reason, "USER_SGPR"));
+    set(p, 0xA1C4, 0);
+    set(p, 0xA2E5, 0);
     set(p, 0x2C0B, 8);
     image[1]++;
     CHECK(strstr(rl_orbis_graphics_select(&program, p, &pair), "pixel") != NULL);
