@@ -179,6 +179,20 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
          * zero, one interpolator, perspective center enabled only. */
         uint32_t gs = pair->vertex->requirements, ps = pair->pixel->requirements;
         bool param = stage == 2 && (gs & RL_ORBIS_GS_PARAM0);
+        if (ps & RL_ORBIS_PS_GUARDED_JOIN) {
+            const rl_orbis_graphics *v = pair->pixel;
+            if (ps != (RL_ORBIS_PS_GUARDED_JOIN | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_TEXTURE |
+                       RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT) ||
+                gs != (RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0) || !param)
+                issue(pair, "guarded perspective requirements");
+            if (v->user_sgprs != 6)
+                issue(pair, "guarded perspective USER_SGPR");
+            if (v->wave_size != 64 || v->rsrc1_mode != 0xC0000)
+                issue(pair, "guarded perspective wave or RSRC1_MODE");
+            if (v->color_format != 4)
+                issue(pair, "guarded perspective SPI_SHADER_COL_FORMAT");
+            ps = RL_ORBIS_PS_PERSP_PARAM0;
+        }
         if (ps & RL_ORBIS_PS_MRT) {
             if (rl_orbis_color_count(pair->pixel->color_format) == 1)
                 issue(pair, "unsupported multiple render targets");

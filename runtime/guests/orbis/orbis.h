@@ -265,6 +265,9 @@ typedef struct rl_orbis_segment {
 /** @brief Dense MRT outputs; requires a separate attachment mapping for each format nibble. */
 #define RL_ORBIS_PS_MRT 512u
 #define RL_ORBIS_PS_INDIRECT 1024u
+/** @brief AOT proof of one draw-uniform branch enclosing descriptor loads
+ * and a single perspective sample, rejoining before export. */
+#define RL_ORBIS_PS_GUARDED_JOIN 4096u
 
 /** @brief Proven S_LOAD_DWORDX8 then S_BUFFER_LOAD_DWORDX4/8 path. Offsets
  * in bytes, indices in dwords. Kinds 0,1,2 add zero, (user & mask) << left,

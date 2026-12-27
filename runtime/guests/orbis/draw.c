@@ -970,13 +970,24 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
         return rl_orbis_pm4_fail(p, k, "missing indirect descriptor metadata");
     if (record->version != 1)
         return rl_orbis_pm4_fail(p, k, "unsupported indirect descriptor version");
+    bool joined = (ps->requirements & RL_ORBIS_PS_GUARDED_JOIN) != 0;
+    if (joined && !record->guard)
+        return rl_orbis_pm4_fail(p, k, "missing perspective guard");
     if (record->guard > ps->user_sgprs || (!record->guard && record->guard_value))
         return rl_orbis_pm4_fail(p, k, "unsupported indirect guard");
     const uint8_t *written = p->written[RL_PM4_SH] + (0x2C0C - p->profile->ranges[RL_PM4_SH].first);
     if (record->guard && !written[record->guard - 1])
         return rl_orbis_pm4_fail(p, k, "unwritten indirect guard");
-    if (record->guard && user[record->guard - 1] == record->guard_value)
-        return rl_orbis_pm4_fail(p, k, "indirect guard bypass needs no-sample variant");
+    if (record->guard && user[record->guard - 1] == record->guard_value) {
+        if (!joined)
+            return rl_orbis_pm4_fail(p, k, "indirect guard bypass needs no-sample variant");
+        texture->internal_zero = true;
+        texture->image = (rl_orbis_attachment){ .width = 1, .height = 1, .bytes_per_pixel = 4 };
+        texture->depth = 1;
+        texture->selectors = 0xFAC;
+        texture->sampled_format = VK_FORMAT_R8G8B8A8_UNORM;
+        return true;
+    }
     uint32_t resolved[36] = { 0 }, table[8];
     uint64_t previous = 0;
     for (unsigned i = 0; i < 2; i++) {
@@ -1011,6 +1022,8 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
         if (!descriptor_read(p, k, d, base + offset, bytes, resolved + i * 8))
             return false;
     }
+    if (joined && ((resolved[3] & 0xFF000u) || (resolved[5] & 0xF0u)))
+        return rl_orbis_pm4_fail(p, k, "perspective single-level view requires BASE_LEVEL, LAST_LEVEL and MAX_MIP zero");
     sampled_image(p, k, resolved, d, texture);
     return !p->error[0];
 }
@@ -1178,7 +1191,10 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     uint32_t req = pair->pixel ? pair->pixel->requirements : 0;
     bool indirect = (req & RL_ORBIS_PS_INDIRECT) != 0;
     req &= ~RL_ORBIS_PS_INDIRECT;
-    if (indirect && req != (RL_ORBIS_PS_POSITION_XY | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER))
+    bool joined = (req & RL_ORBIS_PS_GUARDED_JOIN) != 0;
+    if (joined)
+        req = RL_ORBIS_PS_PERSP_PARAM0;
+    if (indirect && !joined && req != (RL_ORBIS_PS_POSITION_XY | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER))
         rl_orbis_pm4_fail(p, k, "unsupported indirect descriptor requirements");
     bool mrt = (req & RL_ORBIS_PS_MRT) != 0;
     if (mrt) {
@@ -1201,9 +1217,10 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     bool volume = req == (point | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_3D);
     if ((req & RL_ORBIS_PS_3D) && !volume)
         rl_orbis_pm4_fail(p, k, "unsupported RL_ORBIS_PS_3D combination");
-    bool combined = volume || req == (point | RL_ORBIS_PS_COMBINED_SAMPLER);
+    bool combined = joined || volume || req == (point | RL_ORBIS_PS_COMBINED_SAMPLER);
     bool sampled = req == point || combined;
-    if (sampled && ((!indirect && pair->pixel->user_sgprs < 12) || pair->pixel->ps_input_addr != 0x302 || pair->pixel->color_format != 4))
+    if (sampled && ((!indirect && pair->pixel->user_sgprs < 12) || pair->pixel->ps_input_addr != (joined ? 2u : 0x302u) ||
+                    pair->pixel->color_format != 4))
         rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
     if (pair->pixel && !sampled && !param &&
         ((req & ~RL_ORBIS_PS_NO_LIVE_INPUTS) || (pair->pixel->ps_input_addr && req != RL_ORBIS_PS_NO_LIVE_INPUTS)))
@@ -1357,7 +1374,7 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
         total = (total + 7) & ~UINT64_C(7);
         offsets[i] = (size_t)total;
         total += (uint64_t)b->width * b->height * b->bytes_per_pixel;
-        if (pair->texture && overlaps(&pair->texture->image, b))
+        if (pair->texture && !pair->texture->internal_zero && overlaps(&pair->texture->image, b))
             return rl_orbis_pm4_fail(p, k, "unsupported texture overlaps active attachment");
     }
     size_t depth_offset = (size_t)total;
@@ -1397,7 +1414,9 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
             return rl_orbis_pm4_fail(p, k, "texture allocation or maxStorageBufferRange");
         }
         j->texture_bytes = (size_t)length;
-        if (!transfer(p, &source, j->texels, NULL, pair->texture->tail_x, pair->texture->tail_y)) {
+        if (pair->texture->internal_zero)
+            memset(j->texels, 0, j->texture_bytes);
+        else if (!transfer(p, &source, j->texels, NULL, pair->texture->tail_x, pair->texture->tail_y)) {
             free(j->texels);
             free(j);
             return rl_orbis_pm4_fail(p, k, "guest texture read failed");

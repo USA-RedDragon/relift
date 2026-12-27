@@ -15,7 +15,7 @@ typedef struct rl_orbis_texture {
     unsigned clamp_x, clamp_y, clamp_z;
     uint32_t sampled_format, block_format, tail_x, tail_y;
     uint32_t depth, selectors;
-    bool remap, mip_linear;
+    bool remap, mip_linear, internal_zero;
     float min_lod, max_lod;
 } rl_orbis_texture;
 

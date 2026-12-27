@@ -1051,6 +1051,18 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 if (slice && (rl_ld32(mem, DATA + 0x4000 + off) || rl_ld32(mem, DATA + 0x6000 + off)))
                     done = false;
                 unsigned kind = rl_ld32(mem, DATA + 0x4C);
+                if (kind == 13) {
+                    /** @brief At pixel center t=(2x+1)/64 is the second vertex's screen weight.
+                     * Its W=2 gives u=2*(t/2)/(1-t/2); sample the 8-wide red ramp. */
+                    unsigned u = 16 * (2 * x + 1) / (128 - (2 * x + 1));
+                    uint32_t red = x < 16 ? (u * 32) * 0x01010101u : 0;
+                    /** @brief An exact UNORM8 endpoint outside the ramp, including unused texels. */
+                    uint32_t bypass = x < 16 ? UINT32_MAX : 0;
+                    if (value != red || rl_ld32(mem, DATA + 0x3000 + off) != bypass ||
+                        rl_ld32(mem, DATA + 0x4000 + off) != red)
+                        done = false;
+                    continue;
+                }
                 if (kind == 11 || kind == 12) {
                     static const uint32_t dual[] = { 0x38003C00, 0xFFFF0201 };
                     static const uint32_t quad[] = { 0x3C003C00, 0x3A003A00, 0x38003800, 0x30003000 };
@@ -2848,6 +2860,33 @@ static void private_gpu_report(const char *dir, char *text, size_t capacity)
     CHECK_EQ(count, 1);
 }
 
+static const uint8_t *join_memory;
+static unsigned join_reads;
+
+static bool join_read(uint64_t addr, void *dst, size_t size)
+{
+    if (addr < DATA || size > 0x1000 || addr - DATA > 0x1000 - size) {
+        join_reads++;
+        return false;
+    }
+    memcpy(dst, join_memory + (addr - DATA), size);
+    return true;
+}
+
+static int join_probe(void *arg)
+{
+    rl_orbis_pm4 *probe = arg;
+    uint32_t count;
+    memcpy(&count, join_memory + (DCB - DATA) + 8, 4);
+    if (rl_orbis_pm4_run(probe, WORDS, count))
+        return 1;
+    if (!join_reads && strstr(probe->error, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"))
+        return 21;
+    if (join_reads == 1 && strstr(probe->error, "indirect descriptor unreadable"))
+        return 22;
+    return 2;
+}
+
 static bool unordered_read(uint64_t addr, void *dst, size_t size)
 {
     if (addr < DATA || size > sizeof g_data || addr - DATA > sizeof g_data - size)
@@ -3356,6 +3395,115 @@ TEST(orbis_gfx10_submit_graphics)
     memcpy(image + 0x6830, sample + 18, 16);
     memcpy(image + (tail - g_data), indirect, sizeof indirect);
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    {
+#include "join_spv.inc"
+        rl_orbis_graphics joined[] = { JoinRows[0], center[0] };
+        joined[1].spv = WeightedVertex;
+        joined[1].spv_bytes = sizeof WeightedVertex;
+        memcpy(image + (SHADER - DATA) + 0x200, ps_code0, sizeof ps_code0);
+        rl_orbis_indirect proof = JoinProofs[0];
+        proof.guard = 0;
+        p.graphics = joined;
+        p.indirect = &proof;
+        uint32_t setup[] = {
+            0xC0016900, 0x207, 0, 0xC0016900, 0x1C3, 4, 0xC0016900, 0x1B1, 0,
+            0xC0016900, 0x191, 0, 0xC0016900, 0x1B6, 1, 0xC0026900, 0x1B3, 2, 2,
+            0xC0016900, 0x1C5, 4, 0xC0087600, 0x0A, 0xC0000, 12, DATA + 0x6000, 0, 17, 0x3F800000, 0, 0,
+        };
+        uint8_t *stream = image + (tail - g_data);
+        uint32_t joined_count = extended + 9 + sizeof setup / 4;
+        memcpy(image + (DCB - DATA) + 8, &joined_count, 4);
+        memcpy(stream, group, 36);
+        memcpy(stream + 36, setup, sizeof setup);
+        memcpy(stream + 36 + sizeof setup, commands + prefix, 44);
+        memcpy(image + 0x6820, sample + 18, 16);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "missing perspective guard"));
+        proof.guard = JoinProofs[0].guard;
+        const struct { unsigned word, value; } mips[] = { { 3, 1u << 12 }, { 3, 1u << 16 }, { 5, 1u << 4 } };
+        for (unsigned i = 0; i < sizeof mips / sizeof mips[0]; i++) {
+            unsigned word = mips[i].word;
+            uint32_t changed = sample[10 + word] | mips[i].value;
+            memcpy(image + 0x6430 + word * 4, &changed, 4);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "perspective single-level"));
+            memcpy(image + 0x6430, sample + 10, 32);
+        }
+        const struct { unsigned word, value; uint32_t *key; uint32_t key_value; const char *stop; } bad_join[] = {
+            { 11, 1, NULL, 0, "SPI_PS_INPUT_CNTL_0" },
+            { 14, 2, NULL, 0, "SPI_PS_IN_CONTROL" },
+            { 14, 0x8001, &joined[0].wave_size, 32, "guarded perspective wave" },
+            { 17, 0, NULL, 0, "SPI_PS_INPUT_ENA" },
+            { 18, 0, &joined[0].ps_input_addr, 0, "SPI_PS_INPUT_ENA" },
+            { 21, 9, &joined[0].color_format, 9, "guarded perspective SPI_SHADER_COL_FORMAT" },
+            { 24, 0x8C0000, &joined[0].rsrc1_mode, 0x8C0000, "RSRC1_MODE" },
+            { 24, 0xF0000, &joined[0].rsrc1_mode, 0xF0000, "RSRC1_MODE" },
+            { 25, 10, &joined[0].user_sgprs, 5, "guarded perspective USER_SGPR" },
+        };
+        for (unsigned i = 0; i < sizeof bad_join / sizeof bad_join[0]; i++) {
+            uint32_t *key = bad_join[i].key;
+            uint32_t saved = key ? *key : 0;
+            if (key)
+                *key = bad_join[i].key_value;
+            memcpy(stream + 36 + bad_join[i].word * 4, &bad_join[i].value, 4);
+            int bad_result = in_child(run_it, &a, out, sizeof out);
+            if (!strstr(out, bad_join[i].stop))
+                fprintf(stderr, "join %u: %s\n", i, out);
+            CHECK(bad_result > 0 && strstr(out, bad_join[i].stop));
+            memcpy(stream + 36, setup, sizeof setup);
+            if (key)
+                *key = saved;
+        }
+        for (uint32_t bit = 1; bit < RL_ORBIS_PS_GUARDED_JOIN; bit <<= 1) {
+            joined[0].requirements ^= bit;
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "guarded perspective requirements"));
+            joined[0].requirements ^= bit;
+        }
+        joined[1].requirements |= RL_ORBIS_GS_PARAM0_ZW;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "guarded perspective requirements"));
+        joined[1].requirements &= ~RL_ORBIS_GS_PARAM0_ZW;
+        joined[0].requirements ^= RL_ORBIS_PS_GUARDED_JOIN;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM0 requirements"));
+        joined[0].requirements ^= RL_ORBIS_PS_GUARDED_JOIN;
+        uint32_t again[] = {
+            0xC0016900, 0x318, (DATA + 0x3000) >> 8, 0xC0037600, 0x0C, 0xF0000000, 0, 0, 0xC0012D00, 3, 2,
+            0xC0016900, 0x318, (DATA + 0x4000) >> 8, 0xC0037600, 0x0C, DATA + 0x6000, 0, 17, 0xC0012D00, 3, 2,
+        };
+        image[0x4C] = 13;
+        join_memory = image;
+        for (unsigned equal = 0; equal < 2; equal++) {
+            uint32_t fault[] = { 0xF0000000, 0, equal ? 0 : 17 };
+            memcpy(stream + 36 + 26 * 4, fault, sizeof fault);
+            join_reads = 0;
+            rl_orbis_pm4_callbacks cb = { .user = &p, .draw = unordered_draw };
+            rl_orbis_pm4 *probe = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
+            CHECK(probe);
+            probe->read = join_read;
+            probe->ordered_memory = true;
+            CHECK_EQ(in_child(join_probe, probe, out, sizeof out), equal ? 21 : 22);
+            rl_orbis_pm4_free(probe);
+        }
+        join_memory = NULL;
+        if (unsupported)
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"));
+        memcpy(stream + 36, setup, sizeof setup);
+        uint8_t *next = stream + 36 + sizeof setup + 12;
+        memcpy(next, again, sizeof again);
+        memcpy(next + sizeof again, commands + prefix + 3, 32);
+        joined_count += sizeof again / 4;
+        memcpy(image + (DCB - DATA) + 8, &joined_count, 4);
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (unsupported)
+            CHECK(rc > 0 && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"));
+        else
+            CHECK_EQ(rc, 33);
+        fprintf(stderr, "GFX10 guarded perspective: %s\n", unsupported ? "device refusal" : "17/0/17 matched");
+        image[0x4C] = 9;
+        memcpy(image + (SHADER - DATA) + 0x200, ps, sizeof ps);
+        memcpy(image + (DCB - DATA) + 8, &nwords, 4);
+        memcpy(stream, indirect, sizeof indirect);
+        memcpy(stream + sizeof indirect, commands + prefix, 44);
+        p.indirect = paths;
+        p.graphics = stages;
+    }
     rl_orbis_pm4_callbacks callbacks = { .user = &p, .draw = unordered_draw };
     rl_orbis_pm4 *unordered = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, callbacks);
     CHECK(unordered && !unordered->ordered_memory);
