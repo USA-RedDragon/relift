@@ -70,6 +70,14 @@ impl St {
         self.core.annul(b, g);
     }
 
+    pub(super) fn sync(&self, b: &mut Builder, g: Option<Value>) {
+        if let Some(g) = self.core.guard(b, g) {
+            b.intrinsic(super::SYNC_IF, &[g], None);
+        } else {
+            b.fence(Order::SeqCst);
+        }
+    }
+
     pub(super) fn partial_range(&self, b: &mut Builder, addr: Value, left: bool) -> (Value, Value) {
         let addr = b.trunc(addr, Width::W32);
         let off = b.extract(addr, 0, Width::new(2));

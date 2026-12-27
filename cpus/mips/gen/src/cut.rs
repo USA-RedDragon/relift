@@ -104,6 +104,7 @@ const CUT: &[&str] = &[
     "wFPR",
     "MIPS_Branch",
     "MIPS_DivZero",
+    "MIPS_UserSync",
     "TLBTranslate",
     "MEMr_wrapper",
     "MEMr_reserve_wrapper",
@@ -489,6 +490,11 @@ fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
         "MIPS_DivZero" => {
             let gd = g.gd();
             g.effect(format!("st.div_zero(b, {gd});"));
+            V::Unit
+        }
+        "MIPS_UserSync" => {
+            let gd = g.gd();
+            g.effect(format!("st.sync(b, {gd});"));
             V::Unit
         }
         "TLBTranslate" => {

@@ -125,6 +125,8 @@ pub enum Encoding {
     Swl,
     /// `SWR`.
     Swr,
+    /// `SYNC`.
+    Sync,
 }
 
 /// The mnemonic of every encoding, in `Encoding` order.
@@ -133,7 +135,7 @@ pub(crate) const NAMES: &[&str] = &[
     "SRAV", "SRL", "SRLV", "MOVN", "MOVZ", "MFHI", "MFLO", "MTHI", "MTLO", "MULT", "MULTU", "DIV",
     "DIVU", "BEQL", "BNE", "BNEL", "BLTZL", "BLTZALL", "BGEZL", "BGEZALL", "BGTZL", "BLEZL",
     "SYSCALL", "TGE", "TGEU", "TLT", "TLTU", "TEQ", "TNE", "TEQI", "TNEI", "TGEI", "TGEIU", "TLTI",
-    "TLTIU", "LB", "LBU", "LH", "LHU", "LW", "SB", "SH", "SW", "LWL", "LWR", "SWL", "SWR",
+    "TLTIU", "LB", "LBU", "LH", "LHU", "LW", "SB", "SH", "SW", "LWL", "LWR", "SWL", "SWR", "SYNC",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
@@ -198,4 +200,5 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
     (Encoding::Lwr, 0xfc000000, 0x98000000, "base"),
     (Encoding::Swl, 0xfc000000, 0xa8000000, "base"),
     (Encoding::Swr, 0xfc000000, 0xb8000000, "base"),
+    (Encoding::Sync, 0xfffff83f, 0x0000000f, "base"),
 ];

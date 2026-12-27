@@ -103,6 +103,7 @@ pub static MIPS32R2: Profile = Profile {
             "base",
         ),
         ("SYSCALL", &["SYSCALL"], "base"),
+        ("SYNC", &["SYNC"], "base"),
         ("MOVN", &["MOVN"], "base"),
         ("MOVZ", &["MOVZ"], "base"),
         (

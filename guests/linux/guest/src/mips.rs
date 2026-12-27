@@ -15,6 +15,7 @@ const fn intrinsic(name: &'static str, args: usize, result: bool) -> IntrinsicSi
 
 const INTRINSICS: &[IntrinsicSig] = &[
     intrinsic(TRAP_PC, 1, false),
+    intrinsic(lift::SYNC_IF, 1, false),
     intrinsic(lift::LOAD_PART[0], 2, true),
     intrinsic(lift::LOAD_PART[1], 2, true),
     intrinsic(lift::LOAD_PART[2], 2, true),
@@ -172,6 +173,7 @@ impl Frontend for Mips {
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
         match (name, args) {
             (TRAP_PC, [pc]) => Some(format!("c->pc = {pc}")),
+            (lift::SYNC_IF, [cond]) => Some(format!("if ({cond}) rl_dmb_full()")),
             (name, [cond, addr]) => lift::LOAD_PART
                 .iter()
                 .position(|&intrinsic| intrinsic == name)

@@ -1360,6 +1360,14 @@ fn swr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     Ok(())
 }
 
+/// `Sync`.
+///
+/// Cut: MIPS_UserSync.
+fn sync(_: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    st.sync(b, None);
+    Ok(())
+}
+
 pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
     Some(match enc {
         Encoding::Ext => ext,
@@ -1421,5 +1429,6 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         Encoding::Lwr => lwr,
         Encoding::Swl => swl,
         Encoding::Swr => swr,
+        Encoding::Sync => sync,
     })
 }

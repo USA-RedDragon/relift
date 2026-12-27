@@ -19,6 +19,8 @@ use rt::St;
 pub use crate::common::rt::IN_DELAY;
 
 pub const SYSCALL: u32 = 0;
+/// Full fence guarded by the delay-slot execution predicate.
+pub const SYNC_IF: &str = "mips32r2.sync_if";
 /// Guarded partial-word load intrinsics, indexed by byte width minus one.
 pub const LOAD_PART: [&str; 4] = [
     "mips32r2.load_if8",
