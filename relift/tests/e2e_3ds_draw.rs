@@ -90,6 +90,7 @@ enum Kind {
     Cube,
     Border([u32; 2]),
     Mip(u32),
+    BorderProbe(u16, u16),
     /// Two additive draws of [`Kind::src`] into a colour target of the
     /// given raw format, over [`Kind::background`].
     Blend(u32),
@@ -292,6 +293,55 @@ fn cube(l: &mut List) {
     }
 }
 
+const PROBE_BORDER: [u8; 4] = [24, 48, 72, 120];
+const PROBE_BASE: [u8; 4] = [200, 0, 0, 200];
+const PROBE_MIP: [u8; 4] = [0, 160, 0, 80];
+
+fn border_probe(l: &mut List, unit: u16, mode: u16) {
+    let i = usize::from(unit);
+    let base = [0x081, 0x091, 0x099][i];
+    let format = [0x08E, 0x096, 0x09E][i];
+    let filter = match mode {
+        1 => 6,
+        4 => 1 << 24,
+        _ => 0,
+    };
+    let bias = match mode {
+        3 => 0x100,
+        4 => 0x80,
+        _ => 0,
+    };
+    l.one(0x080, 1 << unit);
+    l.put(
+        base,
+        &[
+            u32::from_le_bytes(PROBE_BORDER),
+            16 << 16 | 16,
+            1 << 12 | 2 << 8 | filter,
+            1 << 16 | bias,
+            phys(BLOB + TEX_AT) >> 3,
+        ],
+        true,
+    );
+    l.one(format, 0);
+    let src = 3 + u32::from(unit);
+    l.put(0x0C0, &[src | src << 16, 0, 0, 0, 0], true);
+    for base in [0x0C8, 0x0D0, 0x0D8, 0x0F0, 0x0F8] {
+        l.put(base, &[0xF | 0xF << 16, 0, 0, 0, 0], true);
+    }
+}
+
+fn probe_texels() -> impl Iterator<Item = u32> {
+    std::iter::repeat_n(u32::from_be_bytes(PROBE_BASE), 16 * 16)
+        .chain(std::iter::repeat_n(u32::from_be_bytes(PROBE_MIP), 8 * 8))
+}
+
+fn probe_shader(unit: u16) -> String {
+    SHADER_PT
+        .replace(" texcoord0", &format!(" texcoord{unit}"))
+        .replace("mov outtc0, inpos", "mov outtc0, inclr")
+}
+
 /// The six faces as RGBA8 words in PICA200 byte order.
 fn cube_texels() -> Vec<u32> {
     FACE_RGB
@@ -358,6 +408,7 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
             l.put(0x04C, &[1, 0, f24(0.75)], true);
         }
         Kind::Procedural => proctex(&mut l),
+        Kind::BorderProbe(unit, mode) => border_probe(&mut l, unit, mode),
         Kind::Cube => cube(&mut l),
         Kind::Mip(_) => {
             cube(&mut l);
@@ -449,6 +500,17 @@ fn vertices(kind: Kind) -> Vec<u32> {
             .map(f32::to_bits)
             .collect();
     }
+    if let Kind::BorderProbe(_, mode) = kind {
+        return tri
+            .iter()
+            .flat_map(|&[x, y]| {
+                let s = if mode == 1 { 0.0 } else { x };
+                let t = if mode >= 2 { y * 12.5 } else { 0.5 };
+                [x, y, -0.5, 1.0, s, t, 0.0, 1.0]
+            })
+            .map(f32::to_bits)
+            .collect();
+    }
     let color = if kind.color_format() == 0 {
         red
     } else {
@@ -528,6 +590,10 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
         );
         blob.resize(TEX_AT as usize / 4, 0);
         blob.extend(cube_texels());
+    }
+    if matches!(kind, Kind::BorderProbe(_, _)) {
+        blob.resize(TEX_AT as usize / 4, 0);
+        blob.extend(probe_texels());
     }
     if let Some(bg) = kind.background() {
         assert!(
@@ -760,6 +826,33 @@ fn check_border(name: &str, colors: [u32; 2], want: [u8; 3]) {
         "{border} border pixels"
     );
     assert!(red.abs_diff(tri / 4) < tri / 100, "{red} red");
+}
+
+#[test]
+fn all_texture_units_filter_arbitrary_border_color() {
+    for unit in 0..3 {
+        let shader = probe_shader(unit);
+        for (mode, inside) in [
+            (0, [200, 0, 0]),
+            (1, [112, 24, 36]),
+            (2, [200, 0, 0]),
+            (3, [0, 160, 0]),
+            (4, [100, 80, 0]),
+        ] {
+            let name = format!("border-{unit}-{mode}");
+            let Some(top) = draw(&name, &shader, Kind::BorderProbe(unit, mode)) else {
+                return;
+            };
+            let n = top.as_chunks::<3>().0.iter().filter(|&&p| p == inside).count();
+            if mode == 1 {
+                assert!(n > 47_500, "{name}: {n} mixed pixels");
+            } else {
+                assert!(n > 10_000, "{name}: {n} texture pixels");
+                let border = top.as_chunks::<3>().0.iter().filter(|&&p| p == [24, 48, 72]).count();
+                assert!(border > 35_000, "{name}: {border} border pixels");
+            }
+        }
+    }
 }
 
 #[test]
