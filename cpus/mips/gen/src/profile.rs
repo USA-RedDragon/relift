@@ -204,7 +204,12 @@ pub static MIPS64R2: Profile = Profile {
         ("MIPS64_DROTR32", &["DROTR32"], "base"),
         ("MIPS64_DROTRV", &["DROTRV"], "base"),
         ("BEQ", &["BNE"], "base"),
-        ("Load", &["LW", "LD"], "base"),
+        (
+            "Load",
+            &["LB", "LBU", "LH", "LHU", "LW", "LWU", "LD"],
+            "base",
+        ),
+        ("Store", &["SB", "SH", "SW", "SD"], "base"),
         ("SYSCALL", &["SYSCALL"], "base"),
     ],
     has_slot: |_| false,
@@ -215,8 +220,21 @@ impl Profile {
         if self.name == "mips64r2" {
             return match ctor {
                 "Load" => [
+                    "Some(Load(B, true,  false, base, rt, offset))",
+                    "Some(Load(B, false, false, base, rt, offset))",
+                    "Some(Load(H, true,  false, base, rt, offset))",
+                    "Some(Load(H, false, false, base, rt, offset))",
                     "Some(Load(W, true,  false, base, rt, offset))",
+                    "Some(Load(W, false, false, base, rt, offset))",
                     "Some(Load(D, false, false, base, rt, offset))",
+                ]
+                .iter()
+                .any(|prefix| body.starts_with(prefix)),
+                "Store" => [
+                    "Some(Store(B, false, base, rt, offset))",
+                    "Some(Store(H, false, base, rt, offset))",
+                    "Some(Store(W, false, base, rt, offset))",
+                    "Some(Store(D, false, base, rt, offset))",
                 ]
                 .iter()
                 .any(|prefix| body.starts_with(prefix)),

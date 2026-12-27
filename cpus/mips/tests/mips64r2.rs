@@ -130,7 +130,7 @@ fn delays_and_unknown_words_have_named_stops() {
     };
     let bne = 0x158d_0003u32;
     let syscall = 0x0000_000cu32;
-    let outside_slice = 0xffff_ffffu32;
+    let outside_slice = 0x0000_0005u32;
     let nop = [0; 4];
     assert!(decode::decode(bne).expect("BNE").has_delay_slot());
     assert!(!decode::decode(syscall).expect("SYSCALL").has_delay_slot());
@@ -153,7 +153,7 @@ fn delays_and_unknown_words_have_named_stops() {
     ] {
         let err = result.err().expect("outside startup slice");
         assert_eq!(err, LiftError::Unsupported(outside_slice));
-        assert_eq!(err.to_string(), "unsupported MIPS64r2 word 0xffffffff");
+        assert_eq!(err.to_string(), "unsupported MIPS64r2 word 0x00000005");
     }
     let lifted = lifted(bne, Some(&nop)).expect("branch and nop");
     assert_eq!(lifted.encs, [Encoding::Bne, Encoding::Sll]);

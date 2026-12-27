@@ -58,6 +58,20 @@ impl St {
         b.load(addr, Width::new(8 * n), self.endian, Order::Plain)
     }
 
+    pub(super) fn store(
+        &self,
+        b: &mut Builder,
+        addr: Value,
+        n: u32,
+        value: Value,
+        guard: Option<Value>,
+    ) {
+        debug_assert!(self.core.guard(b, guard).is_none());
+        let addr = b.trunc(addr, b.addr_width());
+        let value = b.trunc(value, Width::new(8 * n));
+        b.store(addr, value, self.endian, Order::Plain);
+    }
+
     pub(super) fn exception(
         &mut self,
         b: &mut Builder,

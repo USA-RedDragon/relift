@@ -99,10 +99,28 @@ pub enum Encoding {
     Bne,
     /// `SYSCALL`.
     Syscall,
+    /// `LB`.
+    Lb,
+    /// `LBU`.
+    Lbu,
+    /// `LH`.
+    Lh,
+    /// `LHU`.
+    Lhu,
     /// `LW`.
     Lw,
+    /// `LWU`.
+    Lwu,
     /// `LD`.
     Ld,
+    /// `SB`.
+    Sb,
+    /// `SH`.
+    Sh,
+    /// `SW`.
+    Sw,
+    /// `SD`.
+    Sd,
 }
 
 /// The mnemonic of every encoding, in `Encoding` order.
@@ -111,7 +129,7 @@ pub(crate) const NAMES: &[&str] = &[
     "ADDI", "ADDU", "ADDIU", "DSUBU", "DSUB", "SUB", "SUBU", "AND", "ANDI", "OR", "ORI", "NOR",
     "XOR", "XORI", "LUI", "DSLL", "DSLL32", "DSLLV", "DSRA", "DSRA32", "DSRAV", "DSRL", "DSRL32",
     "DSRLV", "SLL", "SLLV", "SRA", "SRAV", "SRL", "SRLV", "SLT", "SLTI", "SLTU", "SLTIU", "BNE",
-    "SYSCALL", "LW", "LD",
+    "SYSCALL", "LB", "LBU", "LH", "LHU", "LW", "LWU", "LD", "SB", "SH", "SW", "SD",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
@@ -163,6 +181,15 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
     (Encoding::Sltiu, 0xfc000000, 0x2c000000, "base"),
     (Encoding::Bne, 0xfc000000, 0x14000000, "base"),
     (Encoding::Syscall, 0xfc00003f, 0x0000000c, "base"),
+    (Encoding::Lb, 0xfc000000, 0x80000000, "base"),
+    (Encoding::Lbu, 0xfc000000, 0x90000000, "base"),
+    (Encoding::Lh, 0xfc000000, 0x84000000, "base"),
+    (Encoding::Lhu, 0xfc000000, 0x94000000, "base"),
     (Encoding::Lw, 0xfc000000, 0x8c000000, "base"),
+    (Encoding::Lwu, 0xfc000000, 0x9c000000, "base"),
     (Encoding::Ld, 0xfc000000, 0xdc000000, "base"),
+    (Encoding::Sb, 0xfc000000, 0xa0000000, "base"),
+    (Encoding::Sh, 0xfc000000, 0xa4000000, "base"),
+    (Encoding::Sw, 0xfc000000, 0xac000000, "base"),
+    (Encoding::Sd, 0xfc000000, 0xfc000000, "base"),
 ];
