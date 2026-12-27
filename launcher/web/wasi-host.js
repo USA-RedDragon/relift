@@ -4,9 +4,13 @@
 // It holds no policy: the launcher decides what to stage and what to read back.
 // Runs in a Worker (or Node for tests); never touches the network or the page.
 
-const ESUCCESS = 0, EBADF = 8, EEXIST = 20, EINVAL = 28, EIO = 29, EISDIR = 31, ENOENT = 44, ENOSYS = 52, ENOTDIR = 54, ENOTEMPTY = 55, ESPIPE = 70;
-const DIR = 3, FILE = 4, CHAR = 2;
+const ESUCCESS = 0, EBADF = 8, EEXIST = 20, EFAULT = 21, EINVAL = 28, EIO = 29, EISDIR = 31, ENOENT = 44, ENOSYS = 52, ENOTDIR = 54, ENOTEMPTY = 55, ENOTSUP = 58, ESPIPE = 70;
+const DIR = 3, FILE = 4, CHAR = 2, APPEND = 1;
 const ALL = 0xffffffffffffffffn;
+const CLOCK = 0, FD_READ = 1, FD_WRITE = 2, REALTIME = 0, MONOTONIC = 1, ABSTIME = 1;
+const SUBSCRIPTION_BYTES = 48, EVENT_BYTES = 32;
+const clockNs = id => BigInt(Math.floor((id === REALTIME ? Date.now() : performance.now()) * 1e6));
+const waitMs = ns => Math.min(0x7fffffff, Math.ceil(Number(ns) / 1e6));
 
 export function normalize(path) {
   const out = [];
@@ -196,19 +200,82 @@ export async function runWasi({ module, args, tree, preopens, env = {}, stdin = 
     markChanged(f.path);
   };
 
+  let sleepWord;
+  const poll = (input, output, n, count, asyncWait) => {
+    input >>>= 0; output >>>= 0; n >>>= 0; count >>>= 0;
+    const v = view(), end = v.byteLength;
+    if (!n) return EINVAL;
+    if (input + n * SUBSCRIPTION_BYTES > end || output + n * EVENT_BYTES > end || count + 4 > end) return EFAULT;
+    const subs = [];
+    const start = clockNs(MONOTONIC);
+    for (let i = 0; i < n; i++) {
+      const p = input + i * SUBSCRIPTION_BYTES;
+      const userdata = v.getBigUint64(p, true), type = v.getUint8(p + 8);
+      const id = v.getUint32(p + 16, true);
+      if (type === FD_READ || type === FD_WRITE) {
+        subs.push({ userdata, type, error: id < 3 || fds.has(id) ? ENOTSUP : EBADF });
+      } else if (type === CLOCK) {
+        const flags = v.getUint16(p + 40, true);
+        if ((id !== REALTIME && id !== MONOTONIC) || (flags & ~ABSTIME)) {
+          subs.push({ userdata, type, error: EINVAL });
+        } else {
+          const timeout = v.getBigUint64(p + 24, true);
+          subs.push({ userdata, type, clock: flags ? id : MONOTONIC, deadline: flags ? timeout : start + timeout });
+        }
+      } else return EINVAL;
+    }
+    const ready = (cannotWait = false) => {
+      const now = [clockNs(REALTIME), clockNs(MONOTONIC)];
+      const data = view(), bytes = mem();
+      let written = 0, next;
+      for (const sub of subs) {
+        const left = sub.error ? 0n : sub.deadline - now[sub.clock];
+        if (left > 0n && !cannotWait) {
+          if (next === undefined || left < next) next = left;
+          continue;
+        }
+        const p = output + written++ * EVENT_BYTES;
+        bytes.fill(0, p, p + EVENT_BYTES);
+        data.setBigUint64(p, sub.userdata, true);
+        data.setUint16(p + 8, sub.error ?? (left > 0n ? ENOTSUP : 0), true);
+        data.setUint8(p + 10, sub.type);
+      }
+      data.setUint32(count, written, true);
+      return written ? undefined : next;
+    };
+    if (asyncWait) return (async () => {
+      for (let left; (left = ready()) !== undefined;) await new Promise(resolve => setTimeout(resolve, waitMs(left)));
+      return ESUCCESS;
+    })();
+    for (let left; (left = ready()) !== undefined;) {
+      if (typeof document !== 'undefined' || typeof SharedArrayBuffer === 'undefined') {
+        ready(true);
+        break;
+      }
+      sleepWord ??= new Int32Array(new SharedArrayBuffer(4));
+      try { Atomics.wait(sleepWord, 0, 0, waitMs(left)); }
+      catch (e) {
+        if (!(e instanceof TypeError)) throw e;
+        ready(true);
+        break;
+      }
+    }
+    return ESUCCESS;
+  };
+
   const wasi = {
     args_sizes_get(n, size) { view().setUint32(n, argv.length, true); view().setUint32(size, argv.reduce((a, s) => a + s.length, 0), true); return 0; },
     args_get(p, b) { for (const s of argv) { view().setUint32(p, b, true); mem().set(s, b); b += s.length; p += 4; } return 0; },
     environ_sizes_get(n, size) { view().setUint32(n, envv.length, true); view().setUint32(size, envv.reduce((a, s) => a + s.length, 0), true); return 0; },
     environ_get(p, b) { for (const s of envv) { view().setUint32(p, b, true); mem().set(s, b); b += s.length; p += 4; } return 0; },
     clock_time_get(id, _precision, p) {
-      view().setBigUint64(p, BigInt(Math.floor((id === 0 ? Date.now() : performance.now()) * 1e6)), true);
+      view().setBigUint64(p, clockNs(id), true);
       return 0;
     },
     clock_res_get(_id, p) { view().setBigUint64(p, 1000n, true); return 0; },
     random_get(p, n) { for (let i = 0; i < n; i += 65536) crypto.getRandomValues(new Uint8Array(memory.buffer, p + i, Math.min(n - i, 65536))); return 0; },
     sched_yield() { return 0; },
-    poll_oneoff(_in, _out, _n, count) { view().setUint32(count, 0, true); return 0; },
+    poll_oneoff(inPtr, outPtr, n, count) { return poll(inPtr, outPtr, n, count, false); },
     proc_exit(code) { throw new Exit(code); },
     proc_raise() { return ENOSYS; },
 
@@ -230,11 +297,18 @@ export async function runWasi({ module, args, tree, preopens, env = {}, stdin = 
       if (!f) return EBADF;
       mem().fill(0, p, p + 24);
       view().setUint8(p, f.kind === 'dir' ? DIR : FILE);
+      view().setUint16(p + 2, f.append ? APPEND : 0, true);
       view().setBigUint64(p + 8, ALL, true); view().setBigUint64(p + 16, ALL, true);
       return 0;
     },
-    fd_fdstat_set_flags() { return 0; },
-    fd_fdstat_set_rights() { return 0; },
+    fd_fdstat_set_flags(fd, flags) {
+      const f = fds.get(fd);
+      if (!f) return fd < 3 ? ENOSYS : EBADF;
+      if (f.kind !== 'file' || (flags & ~APPEND)) return ENOSYS;
+      f.append = !!(flags & APPEND);
+      return ESUCCESS;
+    },
+    fd_fdstat_set_rights() { return ENOSYS; },
     fd_filestat_get(fd, p) {
       const f = fds.get(fd);
       if (fd < 3) { filestat(p, 0, CHAR); return 0; }
@@ -251,8 +325,8 @@ export async function runWasi({ module, args, tree, preopens, env = {}, stdin = 
       grow(f, size); if (size > f.len) f.buf.fill(0, f.len, size); f.len = size; f.write = true; commit(f);
       return 0;
     },
-    fd_filestat_set_times() { return 0; },
-    fd_allocate() { return 0; },
+    fd_filestat_set_times() { return ENOSYS; },
+    fd_allocate() { return ENOSYS; },
     fd_advise() { return 0; },
     fd_sync(fd) { const f = fds.get(fd); if (!f) return fd < 3 ? 0 : EBADF; return tree.sync(f.path) ? 0 : EIO; },
     fd_datasync(fd) { return wasi.fd_sync(fd); },
@@ -416,7 +490,7 @@ export async function runWasi({ module, args, tree, preopens, env = {}, stdin = 
       filestat(buf, f.length ?? f.size, FILE, path);
       return 0;
     },
-    path_filestat_set_times() { return 0; },
+    path_filestat_set_times() { return ENOSYS; },
     path_create_directory(dir, p, n) {
       const path = resolve(dir, p, n);
       if (path === null) return EBADF;
@@ -488,6 +562,7 @@ export async function runWasi({ module, args, tree, preopens, env = {}, stdin = 
   let startFiber, failFiber, stopFibers;
   if (fibers) {
     if (!WebAssembly.Suspending || !WebAssembly.promising) throw new Error('This program requires WebAssembly JSPI');
+    wasi.poll_oneoff = new WebAssembly.Suspending((inPtr, outPtr, n, count) => poll(inPtr, outPtr, n, count, true));
     // JSPI preserves Wasm frames, not the shared C stack pointer. Save both at
     // each hand-off; only the CPU chosen by the guest scheduler may resume.
     const parked = new Map();

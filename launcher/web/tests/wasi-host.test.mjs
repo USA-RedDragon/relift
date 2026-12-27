@@ -45,6 +45,69 @@ async function runGuest(t, tree, start, shared = false) {
   await runWasi({ args: [], tree, preopens: { '/': '/' } });
 }
 
+test('unsupported WASI imports return ENOSYS rather than success', async (t) => {
+  const tree = new Tree();
+  tree.write('/file', Uint8Array.of(7));
+  await runGuest(t, tree, (wasi, path, bytes, view) => {
+    const [dir, ptr, len] = path(64, 'file');
+    assert.equal(wasi.path_open(dir, 0, ptr, len, 0, 0n, 0n, 0, 0), 0);
+    const fd = view.getUint32(0, true);
+    const enosys = 52;
+    assert.equal(wasi.fd_fdstat_set_flags(fd, 2), enosys);
+    assert.equal(wasi.fd_fdstat_set_rights(fd, 0n, 0n), enosys);
+    assert.equal(wasi.fd_filestat_set_times(fd, 0n, 0n, 1), enosys);
+    assert.equal(wasi.path_filestat_set_times(dir, 0, ptr, len, 0n, 0n, 1), enosys);
+    assert.equal(wasi.fd_allocate(fd, 0n, 16n), enosys);
+    assert.deepEqual(tree.read('/file'), Uint8Array.of(7));
+  });
+});
+
+test('poll packs due clocks and descriptor errors without inventing readiness', async (t) => {
+  await runGuest(t, new Tree(), (wasi, _path, bytes, v) => {
+    const put = (i, data, type, clock, timeout, flags) => {
+      const p = 128 + i * 48;
+      v.setBigUint64(p, data, true);
+      v.setUint8(p + 8, type);
+      v.setUint32(p + 16, clock, true);
+      v.setBigUint64(p + 24, timeout, true);
+      v.setUint16(p + 40, flags, true);
+    };
+    wasi.clock_time_get(0, 0n, 16);
+    const realtime = v.getBigUint64(16, true);
+    put(0, 0x123456789abcdffen, 0, 0, realtime, 1);
+    put(1, 5n, 0, 1, 60000000000n, 0);
+    put(2, 7n, 1, 123, 0n, 0);
+    put(3, 9n, 2, 1, 0n, 0);
+    put(4, 11n, 0, 9, 0n, 0);
+    bytes.fill(0xa5, 512, 672);
+    assert.equal(wasi.poll_oneoff(128, 512, 5, 32), 0);
+    assert.equal(v.getUint32(32, true), 4);
+    const events = Array.from({ length: 4 }, (_, i) => {
+      const p = 512 + i * 32;
+      assert.deepEqual(bytes.slice(p + 11, p + 32), new Uint8Array(21));
+      return [v.getBigUint64(p, true), v.getUint16(p + 8, true), v.getUint8(p + 10)];
+    });
+    assert.deepEqual(events, [[0x123456789abcdffen, 0, 0], [7n, 8, 1], [9n, 58, 2], [11n, 28, 0]]);
+    assert.deepEqual(bytes.slice(640, 672), new Uint8Array(32).fill(0xa5));
+    assert.equal(wasi.poll_oneoff(128, 512, 0, 32), 28);
+    assert.equal(wasi.poll_oneoff(65530, 512, 1, 32), 21);
+  });
+});
+
+test('a synchronous page cannot block for a future clock', async (t) => {
+  Object.defineProperty(globalThis, 'document', { value: {}, configurable: true });
+  t.after(() => { delete globalThis.document; });
+  await runGuest(t, new Tree(), (wasi, _path, _bytes, v) => {
+    v.setBigUint64(128, 19n, true);
+    v.setUint32(144, 1, true);
+    v.setBigUint64(152, 1000000000n, true);
+    assert.equal(wasi.poll_oneoff(128, 512, 1, 32), 0);
+    assert.equal(v.getUint32(32, true), 1);
+    assert.equal(v.getBigUint64(512, true), 19n);
+    assert.equal(v.getUint16(520, true), 58);
+  });
+});
+
 test('durable sync and rename report persistence failure and permit retry', async (t) => {
   const tree = new Tree(), attempts = [];
   tree.write('/data/save', Uint8Array.of(1));

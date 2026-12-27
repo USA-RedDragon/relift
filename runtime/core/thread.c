@@ -9,8 +9,10 @@
 #include "core.h"
 #include "place.h"
 #include "gdbstub.h"
+#include <relift/finish.h>
 #include "../host/code_threads.h"
 
+#include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -315,9 +317,14 @@ void rl_sleep_ns(uint64_t ns)
 {
     struct timespec ts = { (time_t)(ns / 1000000000ull), (long)(ns % 1000000000ull) };
     int active = rl_code_wait_begin();
-    while (nanosleep(&ts, &ts) != 0)
-        ;
+    int rc;
+    do {
+        rc = nanosleep(&ts, &ts);
+    } while (rc != 0 && errno == EINTR);
+    int error = rc ? errno : 0;
     rl_code_wait_end(active);
+    if (rc != 0)
+        rl_stop("sleep", "nanosleep failed: %s", strerror(error));
 }
 
 void rl_host_yield(void) { sched_yield(); }
