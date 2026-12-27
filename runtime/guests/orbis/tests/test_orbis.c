@@ -681,13 +681,16 @@ TEST(orbis_rtc_current_clock_uses_the_explicit_offset)
     CHECK_EQ(rl_orbis_init(NULL), 0);
     CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
     const uint64_t epoch = UINT64_C(62135596800000000);
-    const uint64_t before = epoch + ((uint64_t)time(NULL) + 3600) * UINT64_C(1000000);
+    struct timespec before, after;
     rl_orbis_call k = { .a = { DATA, 60 } };
+    CHECK_EQ(timespec_get(&before, TIME_UTC), TIME_UTC);
     CHECK_EQ(h->fn(&k), 0);
+    CHECK_EQ(timespec_get(&after, TIME_UTC), TIME_UTC);
     k.a[1] = DATA + 32;
     CHECK_EQ(convert->fn(&k), 0);
-    const uint64_t after = epoch + ((uint64_t)time(NULL) + 3601) * UINT64_C(1000000);
-    CHECK(rl_orbis_ld64(DATA + 32) >= before && rl_orbis_ld64(DATA + 32) < after);
+    const uint64_t lo = epoch + ((uint64_t)before.tv_sec + 3600) * UINT64_C(1000000) + before.tv_nsec / 1000;
+    const uint64_t hi = epoch + ((uint64_t)after.tv_sec + 3600) * UINT64_C(1000000) + after.tv_nsec / 1000;
+    CHECK(rl_orbis_ld64(DATA + 32) >= lo && rl_orbis_ld64(DATA + 32) <= hi);
 }
 
 TEST(orbis_rtc_current_local_clock_uses_the_host_timezone)
@@ -696,12 +699,13 @@ TEST(orbis_rtc_current_local_clock_uses_the_host_timezone)
     CHECK(h != NULL);
     CHECK_EQ(rl_orbis_init(NULL), 0);
     CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
-    const time_t before = time(NULL);
+    struct timespec before, after;
     rl_orbis_call k = { .a = { DATA } };
+    CHECK_EQ(timespec_get(&before, TIME_UTC), TIME_UTC);
     CHECK_EQ(h->fn(&k), 0);
-    const time_t after = time(NULL);
-    const struct tm earliest = *localtime(&before);
-    const struct tm latest = *localtime(&after);
+    CHECK_EQ(timespec_get(&after, TIME_UTC), TIME_UTC);
+    const struct tm earliest = *localtime(&before.tv_sec);
+    const struct tm latest = *localtime(&after.tv_sec);
     uint16_t fields[6];
     CHECK(rl_orbis_read(DATA, fields, sizeof fields));
     const uint16_t first[] = { earliest.tm_year + 1900, earliest.tm_mon + 1,
