@@ -34,7 +34,7 @@ pub(super) fn descriptor(
         let dst = w >> 16 & 127;
         let shift = b & 31;
         match i.name() {
-            "V_MOV_B32" => super::vector(i, defined)?,
+            "V_MOV_B32" => super::vector(i, defined, true)?,
             "S_LSHL_B64"
                 if dst == 0
                     && window.pair == 0
@@ -96,6 +96,7 @@ pub(super) struct Reads {
     scalar: Option<u32>,
     uniform: [bool; 2],
     pending: bool,
+    outstanding: Vec<std::ops::Range<usize>>,
     vector: bool,
 }
 
@@ -104,16 +105,67 @@ impl Reads {
         matches!(reg, 106 | 107) && self.uniform[(reg - 106) as usize]
     }
     pub fn ready(&self) -> bool {
-        self.vector && !self.pending
+        self.vector && !self.pending && self.outstanding.is_empty()
+    }
+    /// SCC comes only from uniform, awaited scalar reads. The skipped
+    /// path retains its defaults, so no new definitions escape the arm.
+    pub fn guarded(&mut self, p: &[Inst], defined: &[bool; 256]) -> Res<usize> {
+        let cmp = &p[0];
+        let Some(branch) = p.get(1) else {
+            return unsupported(cmp, "NGG missing branch");
+        };
+        if self.pending
+            || !self.known(cmp.raw[0] >> 8 & 255)
+            || !(128..=208).contains(&(cmp.raw[0] & 255))
+            || branch.name() != "S_CBRANCH_SCC1"
+        {
+            return unsupported(cmp, "NGG uniform branch predicate");
+        }
+        let mut left = i32::from(branch.raw[0] as u16 as i16);
+        let mut local = *defined;
+        let before = self.uniform;
+        for (n, i) in p.iter().enumerate().skip(2) {
+            left -= i.words() as i32;
+            if left < 0
+                || !matches!(
+                    i.name(),
+                    "S_AND_B32"
+                        | "S_LSHR_B32"
+                        | "V_MUL_LO_U32"
+                        | "V_ADD_NC_U32"
+                        | "BUFFER_LOAD_DWORDX2"
+                        | "BUFFER_LOAD_DWORDX3"
+                        | "BUFFER_LOAD_DWORDX4"
+                )
+                || !self.consume(i, &mut local)?
+            {
+                return unsupported(i, "NGG conditional fetch arm");
+            }
+            if i.name().starts_with("BUFFER_") {
+                if left != 0 {
+                    return unsupported(i, "NGG conditional fetch target");
+                }
+                self.uniform = before;
+                return Ok(n + 1);
+            }
+        }
+        unsupported(branch, "NGG missing conditional fetch")
     }
     pub fn consume(&mut self, i: &Inst, defined: &mut [bool; 256]) -> Res<bool> {
         let word = i.raw[0];
+        let free = |r: usize| !self.outstanding.iter().any(|range| range.contains(&r));
         match i.name() {
+            "S_MOV_B32" if word == 0xbe8303ff && i.raw[1] & 0xfff80000 == 0x30000000 => (),
+            "V_MOV_B32"
+                if matches!(word&511,128..=208|240..=248) && free((word >> 17 & 255) as usize) =>
+            {
+                super::vector(i, defined, true)?
+            }
             "S_BUFFER_LOAD_DWORD"
                 if word & !0x1fc0 == 0xf4200000 && i.raw[1] & 0xfff00003 == 0xfa000000 =>
             {
                 let dst = (word >> 6) & 127;
-                if !(4..=107).contains(&dst) || self.scalar.is_some() {
+                if !(4..=107).contains(&dst) || self.pending {
                     return unsupported(i, "NGG scalar load destination");
                 }
                 self.scalar = Some(dst);
@@ -132,24 +184,26 @@ impl Reads {
                     "BUFFER_LOAD_DWORDX3" => 3,
                     _ => 4,
                 };
-                if !defined[src]
-                    || dst + count > 256
-                    || (dst..dst + count).contains(&8)
-                    || self.vector
+                if !defined[src] || dst + count > 256 || !free(src) || !(dst..dst + count).all(free)
                 {
                     return unsupported(i, "NGG vector address or destination");
                 }
                 defined[dst..dst + count].fill(true);
-                self.pending = true;
+                self.outstanding.push(dst..dst + count);
                 self.vector = true;
             }
-            "S_WAITCNT" if word == 0xbf8c0070 || (word == 0xbf8cc07f && !self.vector) => {
-                self.pending = false
+            "S_WAITCNT" if matches!(word, 0xbf8c0070 | 0xbf8cc07f | 0xbf8c3f70) => {
+                if word != 0xbf8c3f70 {
+                    self.pending = false;
+                }
+                if word != 0xbf8cc07f {
+                    self.outstanding.clear();
+                }
             }
             "S_AND_B32" | "S_LSHR_B32"
                 if !self.pending
                     && self.known(word & 255)
-                    && (128..=192).contains(&(word >> 8 & 255))
+                    && (128..=208).contains(&(word >> 8 & 255))
                     && matches!(word >> 16 & 127, 106 | 107) =>
             {
                 self.uniform[((word >> 16 & 127) - 106) as usize] = true;
@@ -157,7 +211,9 @@ impl Reads {
             "V_MUL_LO_U32"
                 if !self.pending
                     && word & 0xffffff00 == 0xd5690000
-                    && i.raw[1] & 0xfffe0000 == 0x02020000
+                    && matches!(i.raw[1] & 0xfffe0000, 0x02020000 | 0x00020000)
+                    && free((i.raw[1] >> 9 & 255) as usize)
+                    && free((word & 255) as usize)
                     && self.known(i.raw[1] & 511)
                     && defined[(i.raw[1] >> 9 & 255) as usize]
                     && word & 255 != 8 =>
@@ -168,6 +224,8 @@ impl Reads {
                 if !self.pending
                     && i.words() == 1
                     && self.known(word & 511)
+                    && free((word >> 9 & 255) as usize)
+                    && free((word >> 17 & 255) as usize)
                     && defined[(word >> 9 & 255) as usize]
                     && (word >> 17 & 255) != 8 =>
             {
@@ -176,12 +234,13 @@ impl Reads {
             "V_MOV_B32"
                 if word & 0xfe01ff00 == 0x7e000200
                     && Some(word & 255) == self.scalar
+                    && free((word >> 17 & 255) as usize)
                     && !self.pending
                     && (word >> 17 & 255) != 8 =>
             {
                 defined[(word >> 17 & 255) as usize] = true;
             }
-            _ if self.pending && (self.vector || !i.name().starts_with("V_")) => {
+            _ if !self.outstanding.is_empty() || (self.pending && !i.name().starts_with("V_")) => {
                 return unsupported(i, "NGG missing memory wait");
             }
             _ => return Ok(false),

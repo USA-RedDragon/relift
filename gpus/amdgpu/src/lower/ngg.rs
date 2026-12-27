@@ -79,7 +79,7 @@ impl Wave {
     }
 }
 
-fn vector(i: &Inst, defined: &mut [bool; 256]) -> Res<()> {
+fn vector(i: &Inst, defined: &mut [bool; 256], raw: bool) -> Res<()> {
     let word = i.raw[0];
     let src = word & 511;
     let dst = (word >> 17 & 255) as usize;
@@ -91,7 +91,7 @@ fn vector(i: &Inst, defined: &mut [bool; 256]) -> Res<()> {
         }
         _ => false,
     };
-    if !valid || i.words() != 1 || dst == 8 {
+    if !valid || i.words() != 1 || (dst == 8 && !raw) {
         return unsupported(i, "NGG vector form or live input");
     }
     defined[dst] = true;
@@ -144,6 +144,11 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>
                 vertex.extend_from_slice(&p[n..skip]);
                 continue;
             }
+            if i.name() == "S_CMP_LG_U32" {
+                skip = n + reads.guarded(&p[n..], &defined)?;
+                vertex.extend_from_slice(&p[n..skip]);
+                continue;
+            }
             if reads.consume(i, &mut defined)? {
                 vertex.push(*i);
                 continue;
@@ -171,6 +176,7 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>
                 if i.raw[0] == 0xf80000d4
                     && i.raw[1] >> 16 & 255 == 8
                     && wave.vertices
+                    && o.user_sgprs == 0
                     && !wave.layer
                     && !wave.position =>
             {
@@ -212,7 +218,7 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>
                 return Ok((spv, reads.window));
             }
             name if name.starts_with("V_") && wave.vertices && !wave.position => {
-                vector(i, &mut defined)?;
+                vector(i, &mut defined, false)?;
                 vertex.push(*i);
             }
             name if name.starts_with("S_") && !wave.vertices && i.raw[0] >> 30 == 2 => {

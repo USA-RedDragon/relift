@@ -478,6 +478,38 @@ fn a_graphics_call_binds_its_header_and_program() {
             "scheduled word {index}"
         );
     }
+    let mut conditional = raw.clone();
+    let mut guarded = flow[..14].to_vec();
+    guarded.extend([
+        0x7e140280, 0x7e160280, 0x7e180280, 0x7e1a02f2, 0x876a816b, 0xbf076a80, 0xbf850007,
+    ]);
+    guarded.extend_from_slice(&flow[14..21]);
+    guarded.push(0xbf8c3f70);
+    guarded.extend_from_slice(&body[16..]);
+    conditional[196..200].copy_from_slice(&((14 + guarded.len() as u32) * 4).to_le_bytes());
+    for (dst, word) in conditional[568..]
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(&guarded)
+    {
+        *dst = word.to_le_bytes();
+    }
+    assert_eq!(
+        emit(conditional.clone())
+            .matches(".requirements = 15")
+            .count(),
+        2
+    );
+    for (index, bit) in [(14, 1 << 17), (19, 4 << 8), (20, 1), (20, 0x8000), (28, 1)] {
+        let mut bad = conditional.clone();
+        let at = 568 + index * 4;
+        bad[at..at + 4].copy_from_slice(&(guarded[index] ^ bit).to_le_bytes());
+        assert!(
+            emit(bad).contains(".graphics_count = 0"),
+            "conditional word {index}"
+        );
+    }
     let mut param = primitive.clone();
     param[324] = 0;
     param[332] = 4;
