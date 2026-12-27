@@ -188,10 +188,13 @@ static uint16_t cdc_read(void *user, uint32_t address, bool upper, bool lower, u
 {
     (void)upper;
     (void)lower;
-    (void)data;
     segacd_machine *m = user;
     if (address == 0xA12004u)
         return segacd_cdc_main_ctrl(&m->cdc);
+    if (address == 0xA12008u && m->cdc.transfer.destination != SEGACD_CDC_DEST_MAIN)
+        return data;
+    if (address == 0xFF8008u && m->cdc.transfer.destination != SEGACD_CDC_DEST_SUB)
+        return data;
     uint16_t v = segacd_cdc_io_read(&m->cdc, address & 0x1FFu);
     poll_lines(m);
     return v;

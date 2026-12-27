@@ -657,6 +657,26 @@ TEST(machine_cdc_dma_of_a_disc_sector_into_prg_ram_raises_irq5)
     finish(&h);
 }
 
+TEST(machine_main_cdc_host_port_transfers_words_and_completes)
+{
+    harness h;
+    CHECK_EQ(boot(&h), 0);
+    h.m->cdc.ram[0x100] = 0x12;
+    h.m->cdc.ram[0x101] = 0x34;
+    h.m->cdc.ram[0x102] = 0x56;
+    h.m->cdc.ram[0x103] = 0x78;
+    CHECK(segacd_machine_sub_write(h.m, 0xFF8004u, true, true, 0x0201));
+    const uint8_t regs[] = {0x02, 3, 0, 0, 1, 0};
+    for (uint32_t i = 0; i < sizeof(regs); i++)
+        CHECK(segacd_machine_sub_write(h.m, 0xFF8006u, false, true, regs[i]));
+    CHECK_EQ(h.exp.read_io(h.m, 0, 0xA12004u, true, true, 0), 0x4200);
+    (void)segacd_machine_sub_read(h.m, 0xFF8008u, true, true);
+    CHECK_EQ(h.exp.read_io(h.m, 0, 0xA12008u, true, true, 0), 0x1234);
+    CHECK_EQ(h.exp.read_io(h.m, 0, 0xA12008u, true, true, 0), 0x5678);
+    CHECK_EQ(h.exp.read_io(h.m, 0, 0xA12004u, true, true, 0), 0x8200);
+    finish(&h);
+}
+
 static uint64_t asic_start, asic_seen;
 
 static void put_byte(segacd_machine *m, uint32_t b, uint8_t v)

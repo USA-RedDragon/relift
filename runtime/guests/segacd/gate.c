@@ -269,6 +269,9 @@ uint16_t segacd_gate_main_io_read(segacd_gate *g, uint32_t address, uint16_t dat
         data = forward_read(g, g->ops.cdc_read, address, true, true, data);
     } else if (address == 0xA12006u) {
         data = (uint16_t)g->vector_level4;
+    /// coverage: segacd/registers 0xa12008
+    } else if (address == 0xA12008u) {
+        data = forward_read(g, g->ops.cdc_read, address, true, true, data);
     } else if (address == 0xA1200Cu) {
         data = put(data, 0, 11, g->stopwatch);
     } else if (address == 0xA1200Eu) {
