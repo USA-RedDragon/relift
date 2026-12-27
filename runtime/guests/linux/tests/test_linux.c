@@ -1300,8 +1300,13 @@ TEST(memfd_seals_ids_and_priority)
     uint32_t ids[3];
     memcpy(ids, rl_mem_base() + m, sizeof ids);
     CHECK(ids[0] == hio_uid() && ids[1] == ids[0] && ids[2] == ids[0]);
-    CHECK_EQ(sys(c, NR_setpriority, 0, 0, 5, 0, 0, 0), 0);
-    CHECK_EQ(sys(c, NR_getpriority, 0, 0, 0, 0, 0, 0), 15);
+    int64_t priority = sys(c, NR_getpriority, 0, 0, 0, 0, 0, 0);
+    CHECK(priority >= 1 && priority <= 40);
+    int64_t inherited_nice = 20 - priority;
+    int64_t requested = inherited_nice < 5 ? 5 : inherited_nice + 1;
+    int64_t expected_nice = requested <= 19 ? requested : 19;
+    CHECK_EQ(sys(c, NR_setpriority, 0, 0, (uint64_t)requested, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_getpriority, 0, 0, 0, 0, 0, 0), 20 - expected_nice);
     CHECK_EQ(sys(c, NR_sched_getscheduler, 0, 0, 0, 0, 0, 0), 0);
     uint64_t mask = 1;
     rl_vm_kernel_write(&lx.vm, m, &mask, 8);
