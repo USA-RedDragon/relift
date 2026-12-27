@@ -14,6 +14,7 @@ pub struct Wasm {
     pub(crate) abi: Option<crate::direct::Abi>,
     regs: RegFile,
     globals: u16,
+    stride: u32,
 }
 
 static FILES: Mutex<Option<HashMap<(usize, usize), RegFile>>> = Mutex::new(None);
@@ -30,6 +31,11 @@ impl Wasm {
     ///
     /// More than 65,535 slots in all.
     pub fn new(globals: usize, frame: usize) -> Wasm {
+        Self::with_stride(globals, frame, 1)
+    }
+
+    pub(crate) fn with_stride(globals: usize, frame: usize, stride: u32) -> Wasm {
+        let globals = globals * stride as usize;
         assert!(
             1 + globals + frame <= usize::from(u16::MAX),
             "too many slots"
@@ -56,6 +62,7 @@ impl Wasm {
         Wasm {
             regs,
             globals: globals as u16,
+            stride,
             abi: None,
         }
     }
@@ -68,6 +75,15 @@ impl Wasm {
     /// Global `i`.
     pub fn global(&self, i: u32) -> Reg {
         Reg(1 + i as u16)
+    }
+
+    pub(crate) fn stride(&self) -> u32 {
+        self.stride
+    }
+
+    pub(crate) fn global_hi(&self, i: u32) -> Reg {
+        debug_assert_eq!(self.stride, 2);
+        self.global(u32::from(self.globals) / 2 + i)
     }
 
     /// Window slot `i`.
@@ -172,6 +188,10 @@ impl Frontend for Wasm {
                 a(1),
                 a(2)
             ),
+            _ if name.starts_with("wasm.pure_simd_") => {
+                let f = name.strip_prefix("wasm.pure_simd_")?;
+                format!("rl_wasm_simd_{f}({})", args.join(", "))
+            }
             _ if name.starts_with("wasm.pure_lazy_") => {
                 let f = name.strip_prefix("wasm.pure_lazy_")?;
                 format!("rl_wasm_lazy_{f}({})", args.join(", "))

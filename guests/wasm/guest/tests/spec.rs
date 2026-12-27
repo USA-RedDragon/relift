@@ -9,7 +9,7 @@
 
 mod support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -51,6 +51,7 @@ struct Tally {
     modules: usize,
     broken: usize,
     notes: Vec<String>,
+    simd: BTreeSet<String>,
 }
 
 fn value_bits(v: &Value) -> Option<(u8, u64)> {
@@ -73,6 +74,48 @@ fn value_bits(v: &Value) -> Option<(u8, u64)> {
         }
         _ => None,
     }
+}
+
+fn values(v: &Value) -> Option<Vec<(u8, u64)>> {
+    let Some(items) = v.as_array() else {
+        return Some(Vec::new());
+    };
+    let mut out = Vec::new();
+    for item in items {
+        if item["type"] != "v128" {
+            out.push(value_bits(item)?);
+            continue;
+        }
+        let (width, float) = match item["lane_type"].as_str()? {
+            "i8" => (8, false),
+            "i16" => (16, false),
+            "i32" => (32, false),
+            "i64" => (64, false),
+            "f32" => (32, true),
+            "f64" => (64, true),
+            _ => return None,
+        };
+        let lanes = item["value"].as_array()?;
+        if lanes.len() != 128 / width {
+            return None;
+        }
+        for half in lanes.chunks_exact(64 / width) {
+            let mut bits = 0;
+            let mut kind = 0;
+            for (i, lane) in half.iter().enumerate() {
+                match lane.as_str()? {
+                    "nan:canonical" if float => kind |= 1 << (i * 2),
+                    "nan:arithmetic" if float => kind |= 2 << (i * 2),
+                    value => bits |= value.parse::<u64>().ok()? << (i * width),
+                }
+            }
+            if kind != 0 {
+                kind = if width == 32 { 16 | kind } else { kind + 2 };
+            }
+            out.push((kind, bits));
+        }
+    }
+    Some(out)
 }
 
 fn export(m: &Module, name: &str, kind: ExportKind) -> Option<u32> {
@@ -197,17 +240,11 @@ fn main_c(m: &Module, regs: &Registered<'_>, cmds: &[&Value]) -> (String, usize,
         } else {
             export(m, field, ExportKind::Func)
         };
-        let args: Option<Vec<(u8, u64)>> = action["args"]
-            .as_array()
-            .map(|a| a.iter().map(value_bits).collect())
-            .unwrap_or(Some(Vec::new()));
-        let exps: Option<Vec<(u8, u64)>> = if kind == 1 {
+        let args = values(&action["args"]);
+        let exps = if kind == 1 {
             Some(Vec::new())
         } else {
-            c["expected"]
-                .as_array()
-                .map(|a| a.iter().map(value_bits).collect())
-                .unwrap_or(Some(Vec::new()))
+            values(&c["expected"])
         };
         let (Some(idx), Some(args), Some(exps)) = (idx, args, exps) else {
             skipped += 1;
@@ -295,6 +332,20 @@ static int nan_ok(uint8_t k, uint64_t v)
     }}
 }}
 
+static int matches(uint8_t k, uint64_t got, uint64_t want)
+{{
+    if (!(k & 16))
+        return k ? nan_ok(k, got) : got == want;
+    for (unsigned i = 0; i < 2; i++) {{
+        uint8_t lane = (k >> (i * 2)) & 3;
+        uint32_t a = (uint32_t)(got >> (i * 32));
+        uint32_t b = (uint32_t)(want >> (i * 32));
+        if (!(lane ? nan_ok(lane, a) : a == b))
+            return 0;
+    }}
+    return 1;
+}}
+
 int main(void)
 {{
     uint8_t *mem;
@@ -306,9 +357,10 @@ int main(void)
             continue;
         uint64_t r[{MAX_VALS}] = {{0}};
         if (k->kind == 3) {{
-            uint64_t v = c->g[k->idx];
-            int ok = k->ek[0] ? nan_ok(k->ek[0], v) : v == k->e[0];
-            printf("%s %d get %#llx\n", ok ? "ok" : "FAIL", k->line, (unsigned long long)v);
+            int ok = matches(k->ek[0], c->g[k->idx], k->e[0]);
+            if (k->ne == 2)
+                ok &= matches(k->ek[1], c->g[m_module.nglobals + k->idx], k->e[1]);
+            printf("%s %d get %#llx\n", ok ? "ok" : "FAIL", k->line, (unsigned long long)c->g[k->idx]);
             continue;
         }}
         t = rl_wasm_call(c, mem, (uint32_t)k->idx, k->a, r);
@@ -323,16 +375,8 @@ int main(void)
             continue;
         }}
         int ok = 1;
-        for (unsigned j = 0; j < k->ne; j++) {{
-            uint64_t want = k->e[j];
-            uint64_t got = r[j];
-            if (k->ek[j])
-                ok &= nan_ok(k->ek[j], got);
-            else if (want >> 32 == 0 && got >> 32 == 0)
-                ok &= got == want;
-            else
-                ok &= got == want;
-        }}
+        for (unsigned j = 0; j < k->ne; j++)
+            ok &= matches(k->ek[j], r[j], k->e[j]);
         if (ok)
             printf("ok %d\n", k->line);
         else
@@ -361,6 +405,57 @@ fn spectest_globals(m: &Module, c: &str) -> String {
         }
     }
     out
+}
+
+fn simd_coverage_seed() -> BTreeSet<&'static str> {
+    macro_rules! include_simd {
+        (simd, $op:ident, $set:ident) => {{
+            $set.insert(stringify!($op));
+        }};
+        ($other:ident, $op:ident, $set:ident) => {};
+    }
+    macro_rules! roster {
+        ($( @$proposal:ident $op:ident $({ $($arg:ident: $ty:ty),* })? => $visit:ident ($($ann:tt)*) )*) => {{
+            let mut out = BTreeSet::new();
+            $(include_simd!($proposal, $op, out);)*
+            out
+        }};
+    }
+    wasmparser::for_each_operator!(roster)
+}
+
+fn collect_simd(covered: &mut BTreeSet<String>, bytes: &[u8], m: &Module, func: u32) {
+    use wasmparser::{BinaryReader, Operator as O, OperatorsReader};
+    let Some(i) = func.checked_sub(m.imported_funcs()) else {
+        return;
+    };
+    let range = m.funcs[i as usize].body.ops.clone();
+    let mut ops = OperatorsReader::new(BinaryReader::new(&bytes[range], 0));
+    let roster = simd_coverage_seed();
+    while let Ok(op) = ops.read() {
+        if matches!(
+            op,
+            O::If { .. }
+                | O::Loop { .. }
+                | O::Block { .. }
+                | O::Else
+                | O::End
+                | O::Br { .. }
+                | O::BrIf { .. }
+                | O::BrTable { .. }
+                | O::Return
+                | O::Call { .. }
+                | O::CallIndirect { .. }
+                | O::Unreachable
+        ) {
+            break;
+        }
+        let dbg = format!("{op:?}");
+        let name = dbg.split([' ', '{']).next().unwrap_or("");
+        if roster.contains(name) {
+            covered.insert(name.to_string());
+        }
+    }
 }
 
 fn run_module(
@@ -437,9 +532,17 @@ fn run_module(
     let text = String::from_utf8_lossy(&out.stdout).to_string();
     let mut t = tally.lock().unwrap_or_else(|e| e.into_inner());
     let (mut pass, mut fail) = (0, 0);
+    let mut passed = BTreeSet::new();
     for l in text.lines() {
-        if l.starts_with("ok ") {
+        if let Some(ok) = l.strip_prefix("ok ") {
             pass += 1;
+            if let Some(line) = ok
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<i64>().ok())
+            {
+                passed.insert(line);
+            }
         } else if l.starts_with("FAIL") {
             fail += 1;
             if t.notes.len() < 40 {
@@ -456,6 +559,25 @@ fn run_module(
             out.status.code()
         ));
         fail = n - pass;
+    }
+    if file.starts_with("simd_") {
+        let mut invocations = BTreeMap::new();
+        for cmd in cmds {
+            let line = cmd["line"].as_i64().unwrap_or(0);
+            let field = cmd["action"]["field"].as_str().unwrap_or("");
+            let f = (cmd["type"] == "assert_return" && cmd["action"]["type"] == "invoke")
+                .then(|| export(&m, field, ExportKind::Func))
+                .flatten();
+            invocations
+                .entry(line)
+                .and_modify(|v| *v = None)
+                .or_insert(f);
+        }
+        for line in passed {
+            if let Some(Some(f)) = invocations.get(&line) {
+                collect_simd(&mut t.simd, wasm, &m, *f);
+            }
+        }
     }
     t.pass += pass;
     t.fail += fail;
@@ -522,6 +644,70 @@ fn run_file(spec: &Path, name: &str, scratch: &Path) -> Tally {
 }
 
 #[test]
+fn vector_splat_runs_as_emitted_c() {
+    if !support::have_clang() {
+        eprintln!("skipped: no clang");
+        return;
+    }
+    let wasm = [
+        0, 97, 115, 109, 1, 0, 0, 0, 1, 6, 1, 0x60, 1, 0x7f, 1, 0x7b, 3, 2, 1, 0, 7, 9, 1, 5, b's',
+        b'p', b'l', b'a', b't', 0, 0, 10, 8, 1, 6, 0, 0x20, 0, 0xfd, 0x0f, 0x0b,
+    ];
+    let cmd = serde_json::json!({
+        "type": "assert_return", "line": 1,
+        "action": {"type": "invoke", "field": "splat", "args": [{"type": "i32", "value": "4294967295"}]},
+        "expected": [{"type": "v128", "lane_type": "i64", "value": ["18446744073709551615", "18446744073709551615"]}]
+    });
+    let tally = Mutex::new(Tally::default());
+    run_module(
+        &support::scratch("wasm-vector-splat"),
+        &wasm,
+        &[],
+        &[&cmd],
+        &tally,
+        "splat",
+    );
+    let tally = tally.into_inner().unwrap_or_else(|e| e.into_inner());
+    assert_eq!((tally.pass, tally.fail, tally.skip), (1, 0, 0), "{tally:?}");
+}
+
+#[test]
+fn untyped_select_preserves_both_vector_words() {
+    if !support::have_clang() {
+        eprintln!("skipped: no clang");
+        return;
+    }
+    let wasm = [
+        0, 97, 115, 109, 1, 0, 0, 0, 1, 8, 1, 0x60, 3, 0x7b, 0x7b, 0x7f, 1, 0x7b, 3, 2, 1, 0, 7,
+        10, 1, 6, b's', b'e', b'l', b'e', b'c', b't', 0, 0, 10, 11, 1, 9, 0, 0x20, 0, 0x20, 1,
+        0x20, 2, 0x1b, 0x0b,
+    ];
+    let one = serde_json::json!({"type": "v128", "lane_type": "i64", "value": ["1", "18446744073709551615"]});
+    let two = serde_json::json!({"type": "v128", "lane_type": "i64", "value": ["2", "9223372036854775808"]});
+    let yes = serde_json::json!({
+        "type": "assert_return", "line": 1,
+        "action": {"type": "invoke", "field": "select", "args": [one, two, {"type": "i32", "value": "1"}]},
+        "expected": [one]
+    });
+    let no = serde_json::json!({
+        "type": "assert_return", "line": 2,
+        "action": {"type": "invoke", "field": "select", "args": [one, two, {"type": "i32", "value": "0"}]},
+        "expected": [two]
+    });
+    let tally = Mutex::new(Tally::default());
+    run_module(
+        &support::scratch("wasm-vector-select"),
+        &wasm,
+        &[],
+        &[&yes, &no],
+        &tally,
+        "select",
+    );
+    let tally = tally.into_inner().unwrap_or_else(|e| e.into_inner());
+    assert_eq!((tally.pass, tally.fail, tally.skip), (2, 0, 0), "{tally:?}");
+}
+
+#[test]
 fn the_spec_core_files_run_as_emitted_c() {
     let Some(spec) = std::env::var_os("RELIFT_WASM_SPEC").map(PathBuf::from) else {
         eprintln!("skipped: RELIFT_WASM_SPEC is not set");
@@ -561,10 +747,23 @@ fn the_spec_core_files_run_as_emitted_c() {
             .expect("writes the table");
     }
     let _ = std::fs::remove_dir_all(&scratch);
-    for name in MUST_PASS {
-        if let Some(t) = results.get(*name) {
+    for (name, t) in &results {
+        if MUST_PASS.contains(&name.as_str()) || name.starts_with("simd_") {
             assert_eq!(t.fail, 0, "{name}: {:?}", t.notes);
         }
+    }
+    if std::env::var_os("RELIFT_WASM_SIMD_COVERAGE").is_some() {
+        let covered: BTreeSet<_> = results
+            .values()
+            .flat_map(|t| t.simd.iter().map(String::as_str))
+            .collect();
+        let roster = simd_coverage_seed();
+        let missing: Vec<_> = roster.difference(&covered).collect();
+        eprintln!("SIMD exercised: {} / {}", covered.len(), roster.len());
+        assert!(
+            missing.is_empty(),
+            "SIMD operators without a passing straight-line case: {missing:?}"
+        );
     }
     assert!(p > 0, "nothing passed");
 }

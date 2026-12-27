@@ -304,7 +304,7 @@ static rl_ctx *create(const rl_wasm_module *m, uint64_t min_pages, uint64_t max_
 
 static rl_ctx *ctx_rest(rl_ctx *c, const rl_wasm_module *m)
 {
-    c->g = calloc(m->nglobals ? m->nglobals : 1, sizeof(uint64_t));
+    c->g = calloc(m->nglobals ? m->nglobals : 1, sizeof(uint64_t) * (m->func_wide ? 2 : 1));
     c->tables = calloc(m->ntables ? m->ntables : 1, sizeof(rl_wasm_table));
     for (uint32_t i = 0; i < m->ntables; i++) {
         c->tables[i].size = m->table_lim[i][0];
@@ -506,8 +506,20 @@ int rl_wasm_call(rl_ctx *c, uint8_t *mem, uint32_t func, const uint64_t *args, u
     const rl_wasm_module *m = c->mod;
     uint32_t np = m->func_arity[func][0], nr = m->func_arity[func][1];
     uint64_t *fp = c->fp;
-    for (uint32_t i = 0; i < np; i++)
-        fp[i] = args[i];
+    if (m->func_wide) {
+        const uint8_t *wide = m->func_wide[func][0];
+        size_t word = np;
+        if (wide)
+            for (uint32_t i = 0; i < np; i++)
+                word += wide[i] != 0;
+        for (size_t i = np; i-- > 0;) {
+            fp[2 * i + 1] = wide && wide[i] ? args[--word] : 0;
+            fp[2 * i] = args[--word];
+        }
+    } else {
+        for (uint32_t i = 0; i < np; i++)
+            fp[i] = args[i];
+    }
     c->trap = 0;
     c->depth = 1;
     uint64_t rc = m->funcs[func](c, mem);
@@ -515,8 +527,18 @@ int rl_wasm_call(rl_ctx *c, uint8_t *mem, uint32_t func, const uint64_t *args, u
     c->depth = 0;
     if (rc != RL_OK)
         return c->trap ? (int)c->trap : RL_WASM_TRAP_UNSUPPORTED;
-    for (uint32_t i = 0; i < nr; i++)
-        results[i] = fp[i];
+    if (m->func_wide) {
+        const uint8_t *wide = m->func_wide[func][1];
+        size_t word = 0;
+        for (size_t i = 0; i < nr; i++) {
+            results[word++] = fp[2 * i];
+            if (wide && wide[i])
+                results[word++] = fp[2 * i + 1];
+        }
+    } else {
+        for (uint32_t i = 0; i < nr; i++)
+            results[i] = fp[i];
+    }
     return 0;
 }
 

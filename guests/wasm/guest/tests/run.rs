@@ -37,7 +37,7 @@ fn section(id: u8, body: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn vector_globals_are_rejected_before_scalar_emission() {
+fn vector_global_initializers_emit_both_words() {
     for (kind, body) in [
         (2, vec![1, 3, b'e', b'n', b'v', 1, b'g', 3, 0x7b, 0]),
         (6, {
@@ -50,10 +50,12 @@ fn vector_globals_are_rejected_before_scalar_emission() {
         let mut wasm = b"\0asm\x01\0\0\0".to_vec();
         wasm.extend(section(kind, &body));
         assert!(relift_wasm_formats::parse(&wasm).is_ok());
-        let Err(error) = relift_wasm::build(&wasm, "t") else {
-            panic!("emitted scalar C for v128 global from section {kind}");
-        };
-        assert!(error.contains("v128 global 0"), "{error}");
+        let built = relift_wasm::build(&wasm, "t").expect("v128 globals lift");
+        assert!(built.failed.is_empty());
+        assert_eq!(built.undefined, 0);
+        if kind == 6 {
+            assert_eq!(built.module_c.matches("0x2a2a2a2a2a2a2a2a").count(), 2);
+        }
     }
 }
 

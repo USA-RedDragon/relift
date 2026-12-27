@@ -184,20 +184,22 @@ static uint64_t invoke(rl_ctx *c, uint8_t *mem, const char *name, const uint64_t
                        uint64_t *result, unsigned nr)
 {
     int64_t f = rl_wasm_export_index(c->mod, name, RL_WASM_FUNC);
-    if (f < 0 || c->mod->func_arity[f][0] != n || c->mod->func_arity[f][1] != nr)
+    if (f < 0 || c->mod->func_arity[f][0] != n || c->mod->func_arity[f][1] != nr ||
+        rl_wasm_word_arity(c->mod, (uint32_t)f, 0) != n || rl_wasm_word_arity(c->mod, (uint32_t)f, 1) != nr)
         return rl_wasm_trap(c, mem, RL_WASM_TRAP_SIGNATURE, c->pc);
     uint64_t *fp = c->fp;
     if (c->depth >= c->depth_max || (uint64_t)(c->fp_hi - fp) < c->mod->func_frame[f])
         return rl_wasm_trap(c, mem, RL_WASM_TRAP_STACK, c->pc);
+    unsigned stride = c->mod->func_wide ? 2 : 1;
     for (unsigned i = 0; i < n; i++)
-        fp[i] = args[i];
+        fp[stride * i] = args[i];
     c->depth++;
     uint64_t rc = c->mod->funcs[f](c, mem);
     c->depth--;
     c->fp = fp;
     if (rc == RL_OK)
         for (unsigned i = 0; i < nr; i++)
-            result[i] = fp[i];
+            result[i] = fp[stride * i];
     return rc;
 }
 
@@ -692,7 +694,7 @@ rlw_val rlw_start_workers(rl_ctx *c, uint8_t *mem, rlw_val module, rlw_val memor
     int64_t f = rl_wasm_export_index(c->mod, "wbg_rayon_start_worker", RL_WASM_FUNC);
     rayon_gate gate = {.lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER};
     unsigned started = 0;
-    if (count <= 64 && f >= 0 && c->mod->func_arity[f][0] == 1 && !c->mod->func_arity[f][1]) {
+    if (count <= 64 && f >= 0 && rl_wasm_word_arity(c->mod, (uint32_t)f, 0) == 1 && !c->mod->func_arity[f][1]) {
         while (started < count) {
             rayon_job *job = calloc(1, sizeof *job);
             if (!job)

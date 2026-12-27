@@ -209,20 +209,6 @@ fn atomic_fence_is_a_sequentially_consistent_barrier() {
 }
 
 #[test]
-fn vector_conversions_do_not_fall_through_to_scalar_lowering() {
-    let encs = encodings();
-    for r in reference().iter().filter(|r| {
-        r.proposal == "simd" && (r.name.contains("Convert") || r.name.contains("TruncSat"))
-    }) {
-        let body = bodies(r, &encs[r.name]).expect("valid vector conversion");
-        let Err(message) = build(&module(&body), "census") else {
-            panic!("{} must not lift as a scalar conversion", r.name);
-        };
-        assert!(message.contains(r.name), "{message}");
-    }
-}
-
-#[test]
 fn the_census_is_current() {
     let encs = encodings();
     let mut total = 0;

@@ -272,8 +272,11 @@ static uint64_t complete(rl_ctx *c, uint8_t *mem, uint32_t info, completion r, W
     CHECK(c->mod->ntables && cb[2] < c->tables[0].size);
     rl_wasm_elem e = c->tables[0].e[cb[2]];
     CHECK(e.fn && e.value && c->depth < c->depth_max && e.frame <= (uint64_t)(c->fp_hi - c->fp));
-    const uint32_t *arity = c->mod->func_arity[e.value - 1];
-    CHECK(arity[0] == (map ? 4u : 5u) && !arity[1] && (uint64_t)(c->fp_hi - c->fp) >= arity[0]);
+    uint32_t f = (uint32_t)(e.value - 1);
+    const uint32_t *arity = c->mod->func_arity[f];
+    unsigned stride = c->mod->func_wide ? 2 : 1;
+    CHECK(arity[0] == (map ? 4u : 5u) && !arity[1] && rl_wasm_word_arity(c->mod, f, 0) == arity[0] &&
+          (uint64_t)(c->fp_hi - c->fp) >= stride * arity[0]);
     if (!empty) {
         uint32_t page = rl_wasm_grow(c, mem, c->mem_size, 1);
         CHECK(page != UINT32_MAX);
@@ -283,10 +286,10 @@ static uint64_t complete(rl_ctx *c, uint8_t *mem, uint32_t info, completion r, W
     uint64_t *fp = c->fp;
     fp[0] = r.status;
     if (!map)
-        fp[1] = r.handle;
-    fp[arity[0] - 3] = empty;
-    fp[arity[0] - 2] = cb[3];
-    fp[arity[0] - 1] = cb[4];
+        fp[stride] = r.handle;
+    fp[stride * (arity[0] - 3)] = empty;
+    fp[stride * (arity[0] - 2)] = cb[3];
+    fp[stride * (arity[0] - 1)] = cb[4];
     c->depth++;
     uint64_t rc = e.fn(c, mem);
     c->depth--;

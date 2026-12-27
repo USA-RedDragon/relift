@@ -16,6 +16,24 @@ without a lift still fails the build. Convert `.wat` to `.wasm` first.
 [WASI 0.2 components](COMPONENTS.md), arbitrary JavaScript imports and
 Emscripten's JS-runtime pthread ABI are not command inputs.
 
+## Fixed-width SIMD conformance
+
+The fixed-width SIMD operators use WebAssembly's lane order and mask
+semantics. Floating-point arithmetic emits a deterministic canonical NaN
+where the specification permits one; bitwise float operations, lane
+transfers and pseudo-minimum/maximum preserve the specified operand bits.
+Native callers pass a `v128` as two consecutive `uint64_t` words, low word
+first; scalar arguments and results still occupy one word each.
+
+Convert the `simd_*.wast` files from the
+[WebAssembly testsuite pin](https://github.com/WebAssembly/testsuite/tree/65da18cc90a8c19d33665ca7d6dd778778d87a51)
+with `wast2json`, each into its own directory (`simd_splat/simd_splat.json`,
+for example). Set `RELIFT_WASM_SPEC` to the parent directory,
+`RELIFT_WASM_FILES` to the comma-separated names and
+`RELIFT_WASM_SIMD_COVERAGE=1` to require at least one successful
+straight-line execution per fixed-width SIMD operator. Run
+`cargo test -p relift-wasm --test spec -- --nocapture`.
+
 ## wasm-bindgen and Servo
 
 Vendored Servo runs the package's JavaScript glue and Web APIs, not the

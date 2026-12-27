@@ -51,6 +51,10 @@ typedef struct rl_wasm_module {
     const rl_wasm_import *imports;
     int64_t start;
     int (*instantiate)(rl_ctx *c, uint8_t *mem);
+    /** @brief Per-function parameter/result vector flags; NULL flags mean all scalar.
+     * A non-NULL table means two words per internal value, and global high words after the low words.
+     */
+    const uint8_t *const (*func_wide)[2];
 } rl_wasm_module;
 
 /** @brief Value stack slots and call depth of a new context. */
@@ -95,8 +99,21 @@ RL_RUNTIME_API rl_ctx *rl_wasm_new_on_memory(const rl_wasm_module *m, struct rl_
 RL_RUNTIME_API void rl_wasm_free(rl_ctx *c, uint8_t *mem);
 /** @brief Runs the generated instantiation (globals, element and data segments) and the start function; the trap code. */
 RL_RUNTIME_API int rl_wasm_instantiate(rl_ctx *c, uint8_t *mem);
-/** @brief Calls function func with args (one 64-bit slot each) and copies its results; the trap code, 0 when it returned. */
+/** @brief Calls func with packed arguments and copies packed results on success.
+ * Scalars use one 64-bit word; vectors use two, low word first. Returns the trap code or 0.
+ */
 RL_RUNTIME_API int rl_wasm_call(rl_ctx *c, uint8_t *mem, uint32_t func, const uint64_t *args, uint64_t *results);
+/** @brief Number of packed host words for a parameter list (0) or result list (1). */
+static inline uint32_t rl_wasm_word_arity(const rl_wasm_module *m, uint32_t f, unsigned side)
+{
+    uint32_t n = m->func_arity[f][side], words = n;
+    const uint8_t *wide = m->func_wide ? m->func_wide[f][side] : NULL;
+    if (wide)
+        for (uint32_t i = 0; i < n; i++)
+            words += wide[i] != 0;
+    return words;
+}
+
 /** @brief The index of export name of kind, or -1. */
 RL_RUNTIME_API int64_t rl_wasm_export_index(const rl_wasm_module *m, const char *name, uint32_t kind);
 /** @brief Sets element i of tb: v is 0 for null, else a function index plus one. */

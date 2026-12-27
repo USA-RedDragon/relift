@@ -412,4 +412,7 @@ static inline uint64_t rl_wasm_u64_f64(uint64_t a) { return rl_wasm_db((double)a
 static inline uint64_t rl_wasm_promote(uint32_t a) { return rl_wasm_dq((double)rl_wasm_f(a)); }
 static inline uint32_t rl_wasm_demote(uint64_t a) { return rl_wasm_fq((float)rl_wasm_d(a)); }
 
+#include <relift/wasm/simd_int.h>
+#include <relift/wasm/simd_float.h>
+
 #endif

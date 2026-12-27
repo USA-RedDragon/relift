@@ -173,6 +173,9 @@ fn arity(m: &Module, bt: BlockType) -> (u32, u32) {
 /// Operand stack effect of a non-control operator: (pops, pushes).
 fn effect(m: &Module, op: &Operator<'_>) -> Option<(u32, u32)> {
     use Operator as O;
+    if let Some(s) = simd::shape(op) {
+        return Some((s.pops, s.pushes));
+    }
     Some(match op {
         O::Nop | O::AtomicFence { .. } => (0, 0),
         O::Drop => (1, 0),
@@ -682,48 +685,79 @@ fn pass1(m: &Module, ops: &[Op<'_>], results: u32) -> Result<(Vec<Info>, u32), S
     Ok((info, max + 1))
 }
 
-struct Ctx<'a> {
+#[path = "simd.rs"]
+mod simd;
+
+pub(crate) struct Ctx<'a> {
     fe: &'a Wasm,
     m: &'a Module,
     locals: u32,
     results: u32,
     shared: bool,
+    globals: Vec<relift_wasm_formats::ValType>,
 }
 
 impl Ctx<'_> {
     fn slot(&self, d: u32) -> relift_ir::Reg {
-        self.fe.slot(self.locals + d)
+        self.fe.slot((self.locals + d) * self.fe.stride())
     }
 
-    fn get(&self, b: &mut Builder, d: u32, w: Width) -> Value {
+    fn pair(&self, b: &mut Builder, lo: relift_ir::Reg) -> Value {
+        let hi = b.get(relift_ir::Reg(lo.0 + 1));
+        let lo = b.get(lo);
+        b.concat(hi, lo)
+    }
+
+    fn set_pair(&self, b: &mut Builder, lo: relift_ir::Reg, v: Value) {
+        let l = b.extract(v, 0, Width::W64);
+        let h = b.extract(v, 64, Width::W64);
+        b.set(lo, l);
+        b.set(relift_ir::Reg(lo.0 + 1), h);
+    }
+
+    pub(crate) fn get(&self, b: &mut Builder, d: u32, w: Width) -> Value {
+        if w == Width::W128 {
+            return self.pair(b, self.slot(d));
+        }
         let v = b.get(self.slot(d));
         if w == Width::W64 { v } else { b.trunc(v, w) }
     }
 
-    fn put(&self, b: &mut Builder, d: u32, v: Value) {
+    pub(crate) fn put(&self, b: &mut Builder, d: u32, v: Value) {
         let w = b.width(v);
-        let v = if w == Width::W64 {
-            v
+        if w == Width::W128 {
+            self.set_pair(b, self.slot(d), v);
         } else {
-            b.zext(v, Width::W64)
-        };
-        b.set(self.slot(d), v);
+            let v = if w == Width::W64 {
+                v
+            } else {
+                b.zext(v, Width::W64)
+            };
+            b.set(self.slot(d), v);
+            if self.fe.stride() == 2 {
+                let zero = b.konst(Width::W64, 0);
+                b.set(relift_ir::Reg(self.slot(d).0 + 1), zero);
+            }
+        }
     }
 
     fn copy(&self, b: &mut Builder, from: u32, to: u32, n: u32, cond: Option<Value>) {
         if from == to {
             return;
         }
-        for k in 0..n {
-            let v = b.get(self.slot(from + k));
+        let stride = self.fe.stride();
+        for k in 0..n * stride {
+            let src = self.fe.slot((self.locals + from) * stride + k);
+            let dst = self.fe.slot((self.locals + to) * stride + k);
+            let v = b.get(src);
             let v = match cond {
                 Some(c) => {
-                    let old = b.get(self.slot(to + k));
+                    let old = b.get(dst);
                     b.select(c, v, old)
                 }
                 None => v,
             };
-            b.set(self.slot(to + k), v);
+            b.set(dst, v);
         }
     }
 }
@@ -751,7 +785,7 @@ fn mem_size(cx: &Ctx<'_>, b: &mut Builder) -> Value {
 }
 
 /// The bounds check and effective address of an access of `n` bytes.
-fn address(cx: &Ctx<'_>, b: &mut Builder, d: u32, arg: &MemArg, n: u32) -> Value {
+pub(crate) fn address(cx: &Ctx<'_>, b: &mut Builder, d: u32, arg: &MemArg, n: u32) -> Value {
     let base = cx.get(b, d, Width::W32);
     let base = b.zext(base, Width::W64);
     let off = konst(b, Width::W64, arg.offset);
@@ -935,12 +969,23 @@ fn trunc_guards(b: &mut Builder, x: Value, from: Width, to: Width, signed: bool)
 /// A body does not decode, or has an operator stage 1 has no shape for.
 pub fn lift_module(m: &Module, bytes: &[u8]) -> Result<(Wasm, Vec<Lifted>), String> {
     let first = m.imported_funcs();
+    use relift_wasm_formats::ValType::V128;
+    let globals: Vec<_> = m.global_types().iter().map(|g| g.ty).collect();
+    let mut wide = globals.contains(&V128)
+        || m.types
+            .iter()
+            .any(|t| t.params.contains(&V128) || t.results.contains(&V128));
     let mut frame = 0u32;
-    for i in 0..m.funcs.len() as u32 {
-        let (l, h) = shape(m, bytes, first + i)?;
-        frame = frame.max(l + h);
+    for (i, f) in m.funcs.iter().enumerate() {
+        let ops = decode(bytes, f.body.ops.clone())?;
+        let ty = m.func_type(first + i as u32);
+        let l = (ty.params.len() + f.body.locals.len()) as u32;
+        let (_, h) = pass1(m, &ops, ty.results.len() as u32)?;
+        frame = frame.max(l.max(ty.results.len() as u32) + h);
+        wide |= f.body.locals.contains(&V128) || ops.iter().any(|o| simd::shape(&o.op).is_some());
     }
-    let fe = Wasm::new(m.global_types().len(), frame as usize);
+    let stride = if wide { 2 } else { 1 };
+    let fe = Wasm::with_stride(globals.len(), (frame * stride) as usize, stride);
     let mut out = Vec::new();
     for i in 0..m.funcs.len() as u32 {
         out.push(lift_func(&fe, m, bytes, first + i)?);
@@ -963,6 +1008,7 @@ fn lift_func(fe: &Wasm, m: &Module, bytes: &[u8], index: u32) -> Result<Lifted, 
         locals,
         results,
         shared: m.memory_types().first().is_some_and(|t| t.shared),
+        globals: m.global_types().iter().map(|g| g.ty).collect(),
     };
     let entry = f.body.start as u64;
     let mut blocks = BTreeMap::new();
@@ -970,7 +1016,7 @@ fn lift_func(fe: &Wasm, m: &Module, bytes: &[u8], index: u32) -> Result<Lifted, 
     let mut sites = Vec::new();
     let mut b = Builder::new(fe.regs(), Width::W64, entry);
     let zero = konst(&mut b, Width::W64, 0);
-    for l in nparams..locals {
+    for l in nparams * fe.stride()..locals * fe.stride() {
         b.set(fe.slot(l), zero);
     }
     let first = ops.first().map_or(entry, |o| o.off);
@@ -992,7 +1038,7 @@ fn lift_func(fe: &Wasm, m: &Module, bytes: &[u8], index: u32) -> Result<Lifted, 
         span: (f.body.ops.end - f.body.start) as u64,
         blocks,
         tables,
-        frame: locals + h,
+        frame: (locals + h).max(results) * fe.stride(),
         sites,
     })
 }
@@ -1013,14 +1059,20 @@ fn lift_op(
     let next = o.off + u64::from(o.len);
     let mut exit = jump(next);
     let top = |k: u32| h - 1 - k;
+    if let Some(s) = simd::shape(&o.op) {
+        simd::lift(cx, b, &o.op, h, s);
+        return Ok(bb.finish(o.len, exit));
+    }
     match &o.op {
         O::Nop | O::Drop | O::Block { .. } | O::Loop { .. } => {}
         O::AtomicFence {
             ordering: wasmparser::Ordering::SeqCst,
         } => b.fence(Order::SeqCst),
         O::End if inf.func_end => {
-            for k in 0..cx.results {
-                let v = b.get(cx.slot(h - cx.results + k));
+            let stride = fe.stride();
+            let start = (cx.locals + h - cx.results) * stride;
+            for k in 0..cx.results * stride {
+                let v = b.get(fe.slot(start + k));
                 b.set(fe.slot(k), v);
             }
             exit = Exit {
@@ -1088,8 +1140,10 @@ fn lift_op(
             };
         }
         O::Return => {
-            for k in 0..cx.results {
-                let v = b.get(cx.slot(h - cx.results + k));
+            let stride = fe.stride();
+            let start = (cx.locals + h - cx.results) * stride;
+            for k in 0..cx.results * stride {
+                let v = b.get(fe.slot(start + k));
                 b.set(fe.slot(k), v);
             }
             exit = Exit {
@@ -1108,7 +1162,7 @@ fn lift_op(
         }
         O::Call { function_index } => {
             let t = cx.m.func_type(*function_index);
-            let shift = cx.locals + h - t.params.len() as u32;
+            let shift = (cx.locals + h - t.params.len() as u32) * fe.stride();
             sites.push(Site {
                 pc: o.off,
                 callee: Callee::Func(*function_index),
@@ -1124,7 +1178,7 @@ fn lift_op(
             table_index,
         } => {
             let t = &cx.m.types[*type_index as usize];
-            let shift = cx.locals + h - 1 - t.params.len() as u32;
+            let shift = (cx.locals + h - 1 - t.params.len() as u32) * fe.stride();
             sites.push(Site {
                 pc: o.off,
                 callee: Callee::Indirect {
@@ -1142,26 +1196,52 @@ fn lift_op(
             let c = cx.get(b, top(0), Width::W32);
             let z = konst(b, Width::W32, 0);
             let t = b.cmp(CmpOp::Ne, c, z);
-            let x = cx.get(b, top(2), Width::W64);
-            let y = cx.get(b, top(1), Width::W64);
+            let w = if fe.stride() == 2 {
+                Width::W128
+            } else {
+                Width::W64
+            };
+            let x = cx.get(b, top(2), w);
+            let y = cx.get(b, top(1), w);
             let v = b.select(t, x, y);
             cx.put(b, top(2), v);
         }
         O::LocalGet { local_index } => {
-            let v = b.get(fe.slot(*local_index));
+            let src = fe.slot(*local_index * fe.stride());
+            let v = if fe.stride() == 2 {
+                cx.pair(b, src)
+            } else {
+                b.get(src)
+            };
             cx.put(b, h, v);
         }
         O::LocalSet { local_index } | O::LocalTee { local_index } => {
-            let v = b.get(cx.slot(top(0)));
-            b.set(fe.slot(*local_index), v);
+            let dst = fe.slot(*local_index * fe.stride());
+            if fe.stride() == 2 {
+                let v = cx.get(b, top(0), Width::W128);
+                cx.set_pair(b, dst, v);
+            } else {
+                let v = b.get(cx.slot(top(0)));
+                b.set(dst, v);
+            }
         }
         O::GlobalGet { global_index } => {
-            let v = b.get(fe.global(*global_index));
+            let lo = b.get(fe.global(*global_index));
+            let v = if cx.globals[*global_index as usize] == relift_wasm_formats::ValType::V128 {
+                let hi = b.get(fe.global_hi(*global_index));
+                b.concat(hi, lo)
+            } else {
+                lo
+            };
             cx.put(b, h, v);
         }
         O::GlobalSet { global_index } => {
-            let v = b.get(cx.slot(top(0)));
-            b.set(fe.global(*global_index), v);
+            let lo = b.get(cx.slot(top(0)));
+            b.set(fe.global(*global_index), lo);
+            if cx.globals[*global_index as usize] == relift_wasm_formats::ValType::V128 {
+                let hi = b.get(relift_ir::Reg(cx.slot(top(0)).0 + 1));
+                b.set(fe.global_hi(*global_index), hi);
+            }
         }
         O::RefNull { .. } => {
             let v = konst(b, Width::W64, 0);

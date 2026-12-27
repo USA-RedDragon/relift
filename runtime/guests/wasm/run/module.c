@@ -63,8 +63,8 @@ int main(int argc, char **argv)
     (void)argv;
 #endif
     int64_t entry = rl_wasm_export_index(&m_module, "_start", RL_WASM_FUNC);
-    if (entry < 0 || m_module.func_arity[entry][0] || m_module.func_arity[entry][1] > 1) {
-        fprintf(stderr, "WebAssembly: expected _start with no parameters and at most one result\n");
+    if (entry < 0 || m_module.func_arity[entry][0] || rl_wasm_word_arity(&m_module, (uint32_t)entry, 1) > 1) {
+        fprintf(stderr, "WebAssembly: expected _start with no parameters and at most one scalar result\n");
         return rl_finish_main(1);
     }
     uint8_t *mem;

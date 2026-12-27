@@ -161,16 +161,17 @@ static uint64_t call_import(rl_ctx *c, uint8_t *memory, int i)
     if (c != instance || memory != base)
         return RL_PENDING;
     struct frame *f = active;
-    const uint32_t *a = m_module.func_arity[i];
-    if (a[0] > 30 || a[1] > 30)
+    uint32_t inputs = rl_wasm_word_arity(&m_module, (uint32_t)i, 0);
+    uint32_t results = rl_wasm_word_arity(&m_module, (uint32_t)i, 1);
+    if (inputs > 30 || results > 30)
         return RL_PENDING;
-    memcpy(f->b, c->fp, a[0] * 8);
+    memcpy(f->b, c->fp, inputs * 8);
     f->b[31] = i;
     if (++imports <= 3 || imports % 10000 == 0)
         fprintf(stderr, "native import %d total=%u exports=%u tid=%d\n", i, imports, exports, gettid());
     if (!callback(f))
         return RL_PENDING;
-    memcpy(c->fp, f->b, a[1] * 8);
+    memcpy(c->fp, f->b, results * 8);
     return RL_OK;
 }
 #define invoke(context, index) call_import(context, mem, index)
@@ -307,7 +308,8 @@ static int dispatch(int op, uint8_t *mem, size_t len, uint64_t *b, bool nested)
     } else if (op == -5) {
         b[0] = rl_wasm_size(instance);
     } else if (op >= 0 && (uint32_t)op < m_module.nfuncs &&
-               m_module.func_arity[op][0] <= 30 && m_module.func_arity[op][1] <= 30) {
+               rl_wasm_word_arity(&m_module, (uint32_t)op, 0) <= 30 &&
+               rl_wasm_word_arity(&m_module, (uint32_t)op, 1) <= 30) {
         uint64_t *save = instance->fp;
         unsigned depth = instance->depth;
         if (nested) {

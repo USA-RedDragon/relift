@@ -40,17 +40,9 @@ pub struct Built {
 /// shape in stage 1.
 pub fn build(bytes: &[u8], prefix: &str) -> Result<Built, String> {
     let m = relift_wasm_formats::parse(bytes).map_err(|e| format!("{e:?}"))?;
-    if let Some(index) = m
-        .global_types()
-        .iter()
-        .position(|g| g.ty == relift_wasm_formats::ValType::V128)
-    {
-        return Err(format!(
-            "v128 global {index} is not supported by the AOT ABI"
-        ));
-    }
     let (mut fe, lifted) = lift::lift_module(&m, bytes)?;
-    fe.abi = Some(direct::Abi::new(&m, &lifted, prefix));
+    let stride = fe.stride() as usize;
+    fe.abi = Some(direct::Abi::new(&m, &lifted, prefix, stride));
     let mut failed = Vec::new();
     for f in &lifted {
         for (pc, b) in &f.blocks {
@@ -113,7 +105,7 @@ pub fn build(bytes: &[u8], prefix: &str) -> Result<Built, String> {
     if let Some(abi) = &fe.abi {
         abi.result_types(&mut out.files);
     }
-    let module_c = cgen::module_c(&m, &lifted, prefix, &mut out.files);
+    let module_c = cgen::module_c(&m, &lifted, prefix, &mut out.files, stride);
     Ok(Built {
         files: out.files,
         module_c,

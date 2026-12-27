@@ -69,7 +69,7 @@ fn konst(k: &ConstExpr) -> String {
         ConstExpr::I64(v) => format!("UINT64_C({:#x})", v as u64),
         ConstExpr::F32(v) => format!("UINT64_C({v:#x})"),
         ConstExpr::F64(v) => format!("UINT64_C({v:#x})"),
-        ConstExpr::V128(_) => unreachable!("v128 globals are rejected before emission"),
+        ConstExpr::V128(v) => format!("UINT64_C({:#x})", v as u64),
         ConstExpr::RefNull => "UINT64_C(0)".into(),
         ConstExpr::RefFunc(f) => format!("UINT64_C({})", u64::from(f) + 1),
         ConstExpr::Global(g) => format!("c->g[{g}]"),
@@ -95,6 +95,7 @@ pub(crate) fn module_c(
     funcs: &[Lifted],
     prefix: &str,
     files: &mut Vec<relift_emit::File>,
+    stride: usize,
 ) -> String {
     let mut t =
         String::from("#include <relift/wasm/abi.h>\n#include <wasm.h>\n#include <stdlib.h>\n\n");
@@ -103,7 +104,15 @@ pub(crate) fn module_c(
     let mut names = Vec::new();
     for i in &m.imports {
         if let ImportKind::Func(_) = i.kind {
-            names.push(import_name(&i.module, &i.name));
+            let import = import_name(&i.module, &i.name);
+            if stride == 2 {
+                let index = names.len();
+                let name = format!("{prefix}_I{index}");
+                import_wrapper(&mut t, &name, &import, m.func_type(index as u32));
+                names.push(name);
+            } else {
+                names.push(import);
+            }
         }
     }
     names.extend(funcs.iter().map(|f| func_name(prefix, f.index)));
@@ -113,7 +122,7 @@ pub(crate) fn module_c(
     let frame = |idx: u32| -> u64 {
         if idx < nimp {
             let ty = m.func_type(idx);
-            ty.params.len().max(ty.results.len()) as u64
+            (ty.params.len().max(ty.results.len()) * stride) as u64
         } else {
             u64::from(funcs[(idx - nimp) as usize].frame)
         }
@@ -157,6 +166,9 @@ pub(crate) fn module_c(
         let _ = writeln!(t, "    {{{p}, {r}}},");
     }
     t.push_str("};\n\n");
+    if stride == 2 {
+        wide_function_types(&mut t, m, total);
+    }
     let sites: Vec<_> = funcs
         .iter()
         .flat_map(|f| &f.sites)
@@ -164,7 +176,7 @@ pub(crate) fn module_c(
         .collect();
     if sites.len() <= 4096 {
         for site in sites {
-            thunk(&mut t, m, prefix, site, &names, &frame);
+            thunk(&mut t, m, prefix, site, &names, &frame, stride);
         }
     } else {
         for (i, group) in sites.chunks(4096).enumerate() {
@@ -176,7 +188,7 @@ pub(crate) fn module_c(
                 {
                     let _ = writeln!(text, "RL_LIFTED({});", names[idx as usize]);
                 }
-                thunk(&mut text, m, prefix, site, &names, &frame);
+                thunk(&mut text, m, prefix, site, &names, &frame, stride);
             }
             files.push(relift_emit::File {
                 name: format!("thunk{i:04}.c"),
@@ -186,8 +198,86 @@ pub(crate) fn module_c(
         }
     }
     instantiate(&mut t, m, prefix);
-    exports(&mut t, m, prefix);
+    exports(&mut t, m, prefix, stride);
     t
+}
+
+fn wide_function_types(t: &mut String, m: &Module, total: u32) {
+    let _ = writeln!(
+        t,
+        "static const uint8_t *const func_wide[{}][2] = {{",
+        total.max(1)
+    );
+    if total == 0 {
+        t.push_str("    {NULL, NULL},\n");
+    }
+    for i in 0..total {
+        let ty = m.func_type(i);
+        t.push_str("    {");
+        for (j, types) in [&ty.params, &ty.results].into_iter().enumerate() {
+            if j != 0 {
+                t.push_str(", ");
+            }
+            if types.contains(&ValType::V128) {
+                t.push_str("(const uint8_t[]){");
+                for ty in types {
+                    let _ = write!(t, "{},", u8::from(*ty == ValType::V128));
+                }
+                t.push('}');
+            } else {
+                t.push_str("NULL");
+            }
+        }
+        t.push_str("},\n");
+    }
+    t.push_str("};\n\n");
+}
+
+fn import_wrapper(t: &mut String, name: &str, import: &str, ty: &FuncType) {
+    let _ = writeln!(t, "RL_LIFTED({import});\nRL_LIFTED({name})\n{{");
+    if ty.params.is_empty() && ty.results.is_empty() {
+        let _ = writeln!(t, "    return {import}(c, mem);\n}}\n");
+        return;
+    }
+    t.push_str("    uint64_t *fp = c->fp;\n    (void)fp;\n");
+    let mut packed = 0;
+    for (i, ty) in ty.params.iter().enumerate() {
+        let lo = 2 * i;
+        if packed != lo {
+            let _ = writeln!(t, "    fp[{packed}] = fp[{lo}];");
+        }
+        packed += 1;
+        if *ty == ValType::V128 {
+            if packed != lo + 1 {
+                let _ = writeln!(t, "    fp[{packed}] = fp[{}];", lo + 1);
+            }
+            packed += 1;
+        }
+    }
+    let _ = writeln!(t, "    uint64_t rc = {import}(c, mem);");
+    if !ty.results.is_empty() {
+        t.push_str("    if (rc == RL_OK) {\n");
+        let mut packed =
+            ty.results.len() + ty.results.iter().filter(|ty| **ty == ValType::V128).count();
+        for (i, ty) in ty.results.iter().enumerate().rev() {
+            let hi = 2 * i + 1;
+            if *ty == ValType::V128 {
+                packed -= 1;
+                if packed != hi {
+                    let _ = writeln!(t, "        fp[{hi}] = fp[{packed}];");
+                }
+            } else {
+                let _ = writeln!(t, "        fp[{hi}] = 0;");
+            }
+            packed -= 1;
+            let lo = 2 * i;
+            if packed != lo {
+                let _ = writeln!(t, "        fp[{lo}] = fp[{packed}];");
+            }
+        }
+        t.push_str("    }\n");
+    }
+    t.push_str("    return rc;\n}\n\n");
 }
 
 fn thunk(
@@ -197,6 +287,7 @@ fn thunk(
     s: &Site,
     names: &[String],
     frame: &dyn Fn(u32) -> u64,
+    stride: usize,
 ) {
     let name = thunk_name(prefix, s.pc);
     let pc = s.pc;
@@ -212,7 +303,7 @@ fn thunk(
             names[f as usize].clone()
         }
         Callee::Indirect { table, ty } => {
-            let n = m.types[ty as usize].params.len();
+            let n = m.types[ty as usize].params.len() * stride;
             let id = type_id(&m.types[ty as usize]);
             let _ = writeln!(
                 t,
@@ -313,13 +404,22 @@ fn elems(t: &mut String, m: &Module) {
 fn instantiate(t: &mut String, m: &Module, prefix: &str) {
     data(t, m);
     elems(t, m);
-    let gi = m.global_types().len() - m.globals.len();
+    let ng = m.global_types().len();
+    let gi = ng - m.globals.len();
     let _ = writeln!(
         t,
         "static int {prefix}_instantiate(rl_ctx *c, uint8_t *mem)\n{{\n    (void)mem;"
     );
     for (i, g) in m.globals.iter().enumerate() {
         let _ = writeln!(t, "    c->g[{}] = {};", gi + i, konst(&g.init));
+        if g.ty == ValType::V128 {
+            let hi = match g.init {
+                ConstExpr::V128(v) => format!("UINT64_C({:#x})", (v >> 64) as u64),
+                ConstExpr::Global(j) => format!("c->g[{}]", ng + j as usize),
+                _ => unreachable!("validated v128 global initializer"),
+            };
+            let _ = writeln!(t, "    c->g[{}] = {hi};", ng + gi + i);
+        }
     }
     for (si, e) in m.elems.iter().enumerate() {
         let ElemMode::Active { table, offset } = e.mode else {
@@ -358,7 +458,7 @@ fn instantiate(t: &mut String, m: &Module, prefix: &str) {
     t.push_str("    return RL_OK;\n}\n\n");
 }
 
-fn exports(t: &mut String, m: &Module, prefix: &str) {
+fn exports(t: &mut String, m: &Module, prefix: &str, stride: usize) {
     let _ = writeln!(
         t,
         "static const rl_wasm_export exports[{}] = {{",
@@ -438,9 +538,10 @@ fn exports(t: &mut String, m: &Module, prefix: &str) {
     };
     let total = m.imported_funcs() as usize + m.funcs.len();
     let start = m.start.map_or(-1i64, i64::from);
+    let wide = if stride == 2 { "func_wide" } else { "NULL" };
     let _ = writeln!(
         t,
-        "const rl_wasm_module {prefix}_module = {{\n    .nfuncs = {total},\n    .funcs = funcs,\n    .func_type = func_type,\n    .func_frame = func_frame,\n    .func_arity = func_arity,\n    .nglobals = {},\n    .ntables = {},\n    .table_lim = table_lim,\n    .has_memory = {has},\n    .mem_min = {min},\n    .mem_max = {max},\n    .mem_shared = {shared},\n    .ndata = {},\n    .data = data_seg,\n    .data_len = data_len,\n    .nelems = {},\n    .elem = elem_seg,\n    .elem_len = elem_len,\n    .nexports = {},\n    .exports = exports,\n    .nimports = {},\n    .imports = imports,\n    .start = {start},\n    .instantiate = {prefix}_instantiate,\n}};",
+        "const rl_wasm_module {prefix}_module = {{\n    .nfuncs = {total},\n    .funcs = funcs,\n    .func_type = func_type,\n    .func_frame = func_frame,\n    .func_arity = func_arity,\n    .func_wide = {wide},\n    .nglobals = {},\n    .ntables = {},\n    .table_lim = table_lim,\n    .has_memory = {has},\n    .mem_min = {min},\n    .mem_max = {max},\n    .mem_shared = {shared},\n    .ndata = {},\n    .data = data_seg,\n    .data_len = data_len,\n    .nelems = {},\n    .elem = elem_seg,\n    .elem_len = elem_len,\n    .nexports = {},\n    .exports = exports,\n    .nimports = {},\n    .imports = imports,\n    .start = {start},\n    .instantiate = {prefix}_instantiate,\n}};",
         m.global_types().len(),
         tables.len(),
         m.data.len(),

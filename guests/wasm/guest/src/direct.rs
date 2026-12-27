@@ -100,7 +100,7 @@ impl Function {
 }
 
 impl Abi {
-    pub(crate) fn new(m: &Module, funcs: &[Lifted], prefix: &str) -> Self {
+    pub(crate) fn new(m: &Module, funcs: &[Lifted], prefix: &str, stride: usize) -> Self {
         let mut functions = BTreeMap::new();
         let mut sites = BTreeMap::new();
         let imports = m.imported_funcs();
@@ -110,8 +110,8 @@ impl Abi {
                 f.entry,
                 Function {
                     name: func_name(prefix, f.index),
-                    params: ty.params.len(),
-                    results: ty.results.len(),
+                    params: ty.params.len() * stride,
+                    results: ty.results.len() * stride,
                     frame: f.frame,
                     // Computed transfers use the tail-call ABI; keep very wide windows off the native stack.
                     local: f.tables.is_empty() && f.frame <= 128,
@@ -131,8 +131,8 @@ impl Abi {
                     Call {
                         site,
                         entry,
-                        inputs: ty.params.len() + extra,
-                        results: ty.results.len(),
+                        inputs: (ty.params.len() + extra) * stride,
+                        results: ty.results.len() * stride,
                         thunk: thunk_name(prefix, site.pc),
                     },
                 );
