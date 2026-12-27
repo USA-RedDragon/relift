@@ -156,6 +156,29 @@ TEST(the_first_relay_queue_asks_for_hardware_init_and_gets_vblanks)
     CHECK_EQ(code2, 0);
 }
 
+TEST(each_display_controller_masks_its_own_vblank)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t ev, code;
+    CHECK(registered(c, &ev, &code) != 0);
+    ctr_lock();
+    ctr_gsp_reg_write(CTR_GX_REGS + 0x474u, 0x10701u);
+    ctr_gsp_reg_write(CTR_GX_REGS + 0x574u, 0x10501u);
+    ctr_gsp_vblank();
+    ctr_unlock();
+    CHECK_EQ(shm8(1), 1);
+    CHECK_EQ(shm8(0xC), CTR_IRQ_VBLANK1);
+    ctr_lock();
+    ctr_gsp_reg_write(CTR_GX_REGS + 0x474u, 0x10501u);
+    ctr_gsp_reg_write(CTR_GX_REGS + 0x574u, 0x10500u);
+    ctr_gsp_vblank();
+    ctr_unlock();
+    CHECK_EQ(shm8(1), 2);
+    CHECK_EQ(shm8(0xD), CTR_IRQ_VBLANK0);
+}
+
 TEST(a_full_relay_queue_sets_its_error_flag)
 {
     if (!T_FIXTURE(boot()))

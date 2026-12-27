@@ -90,6 +90,7 @@ int ctr_gsp_init(void)
     if (G.shm)
         ctr_obj_unref(&G.shm->o);
     memset(&G, 0, sizeof G);
+    G.gx[0x474u / 4u] = G.gx[0x574u / 4u] = 0x10501u;
     ctr_lcd_reset();
     return rl_vm_set(&ctr_p.vm, CTR_VRAM, CTR_VRAM_SIZE, RL_VM_RW, ctr_tag(CTR_MS_IO, CTR_PERM_R | CTR_PERM_W),
                      RL_VM_FRESH);
@@ -291,6 +292,11 @@ void ctr_gsp_screen_get(uint32_t screen, ctr_gsp_screen *out)
     out->wide = !screen && !(fmt & 0x70u);
 }
 
+/// coverage: 3ds/gpu gpuext:0x10400474 gpuext:0x10400574
+/** @brief 3dbrew GPU/External Registers, PDC control: bit 0 enables the controller and bit 9 masks VBlank.
+ * Both start with libctru gspHardwareInit's control word so a client using only SetBufferSwap gets refresh events. */
+static bool pdc_vblank_enabled(uint32_t base) { return (*reg(base + 0x74u) & 0x201u) == 1u; }
+
 void ctr_gsp_vblank(void)
 {
     uint8_t *m = shm();
@@ -311,8 +317,10 @@ void ctr_gsp_vblank(void)
                     old = load32(h);
             }
         }
-    ctr_gsp_irq(CTR_IRQ_VBLANK0);
-    ctr_gsp_irq(CTR_IRQ_VBLANK1);
+    if (pdc_vblank_enabled(0x400u))
+        ctr_gsp_irq(CTR_IRQ_VBLANK0);
+    if (pdc_vblank_enabled(0x500u))
+        ctr_gsp_irq(CTR_IRQ_VBLANK1);
 }
 
 /** @brief Runs one GX command (gx.c's eight words). */
