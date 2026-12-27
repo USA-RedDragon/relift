@@ -1,4 +1,70 @@
+use super::tx::Tx;
 use crate::Inst;
+use relift_gpu_nv::spirv::op;
+
+/// RDNA 2 §§6.2.2, 6.8, 13.3: VOP2 SDWA DWORD, DST_U=0, no SEXT.
+#[derive(Clone, Copy)]
+enum Sdwa {
+    AddAbs,
+    MulNeg,
+    MulHalf,
+}
+
+impl Sdwa {
+    fn decode(i: &Inst) -> Result<Self, String> {
+        if i.encoding().name == "VOP2_VOP_SDWA" {
+            match (i.name(), i.raw[1] >> 8) {
+                ("V_ADD_F32", 0x262606) => return Ok(Self::AddAbs),
+                ("V_MUL_F32", 0x061606) => return Ok(Self::MulNeg),
+                ("V_MUL_F32", 0x0606c6) => return Ok(Self::MulHalf),
+                ("V_MUL_F32", 0x060626) => {
+                    return Err("pixel quad SDWA needs checked DX10_CLAMP for possible NaN".into());
+                }
+                _ => (),
+            }
+        }
+        Err("pixel quad SDWA modifiers".into())
+    }
+}
+
+impl Tx {
+    pub(super) fn quad_sdwa(&mut self, i: &Inst) {
+        let kind = Sdwa::decode(i).expect("validated quad SDWA");
+        let zero = self.cu(0);
+        let a = self.vreg(i.raw[1] & 255, zero);
+        let b = self.vreg(i.raw[0] >> 9 & 255, zero);
+        let (opcode, a, b) = match kind {
+            Sdwa::AddAbs => (
+                op::F_ADD,
+                self.opk(op::BITWISE_AND, a, 0x7fff_ffff),
+                self.opk(op::BITWISE_AND, b, 0x7fff_ffff),
+            ),
+            Sdwa::MulNeg => (op::F_MUL, self.opk(op::BITWISE_XOR, a, 0x8000_0000), b),
+            Sdwa::MulHalf => (op::F_MUL, a, b),
+        };
+        let a = self.flush_bits(a);
+        let b = self.flush_bits(b);
+        let result = self.farith(opcode, a, b);
+        let result = self.flush_bits(result);
+        let invalid = self.is_nan(result);
+        let result = if matches!(kind, Sdwa::MulHalf) {
+            let minus_zero = self.testk(op::I_EQUAL, result, 0x8000_0000);
+            let result = self.sel(minus_zero, zero, result);
+            let half = self.cu(0x3f00_0000);
+            let scaled = self.farith(op::F_MUL, result, half);
+            self.flush_bits(scaled)
+        } else {
+            result
+        };
+        let nan = self.cu(0xffc0_0000);
+        let result = self.sel(invalid, nan, result);
+        let b_nan = self.is_nan(b);
+        let result = self.sel(b_nan, b, result);
+        let a_nan = self.is_nan(a);
+        let result = self.sel(a_nan, a, result);
+        self.set_vreg(i.raw[0] >> 17 & 255, zero, result);
+    }
+}
 
 #[derive(Clone, Copy)]
 enum Value {
@@ -65,6 +131,19 @@ pub fn prove_quad(program: &[Inst]) -> Result<(), String> {
                 } else {
                     return Err("pixel quad interpolation provenance".into());
                 };
+            }
+            "V_ADD_F32" | "V_MUL_F32" => {
+                if !whole {
+                    return Err("pixel inactive quad source".into());
+                }
+                Sdwa::decode(i)?;
+                let d = (w >> 17 & 255) as usize;
+                if d < 2 {
+                    return Err("pixel quad center input".into());
+                }
+                values[(i.raw[1] & 255) as usize].require()?;
+                values[(w >> 9 & 255) as usize].require()?;
+                values[d] = Value::Ready;
             }
             "V_MOV_B32" | "V_SUB_F32" => {
                 if !whole {

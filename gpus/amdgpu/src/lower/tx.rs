@@ -1703,6 +1703,10 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
             end = match name {
                 "S_ENDPGM" => End::Stop,
                 "S_WQM_B64" | "S_MOV_B64" if quad => End::Next,
+                "V_ADD_F32" | "V_MUL_F32" if quad => {
+                    t.quad_sdwa(i);
+                    End::Next
+                }
                 "V_MOV_B32" | "V_SUB_F32" if quad => {
                     let zero = t.cu(0);
                     let source = t.vreg(i.raw[1] & 255, zero);

@@ -174,6 +174,55 @@ fn pixel_quad_requires_all_sources_in_whole_quad_mode() {
     }
 }
 
+const SDWA: [u32; 8] = [
+    0x060e0cf9, 0x26260605, 0x10100cf9, 0x06160605, 0x10120cf9, 0x0606c605, 0x10140cf9, 0x06062605,
+];
+
+fn sdwa_quad() -> Vec<u32> {
+    let mut words = QUAD.to_vec();
+    words[13] = 0x05090807;
+    words.splice(11..11, SDWA[..6].iter().copied());
+    words
+}
+
+#[test]
+fn pixel_quad_sdwa_requires_full_width_defined_operands() {
+    let words = sdwa_quad();
+    assert_eq!(compile(&words), Ok(1));
+    for (at, bit) in [
+        (12, 8),
+        (12, 11),
+        (12, 13),
+        (12, 16),
+        (12, 19),
+        (12, 20),
+        (12, 21),
+        (12, 22),
+        (12, 23),
+        (12, 24),
+        (12, 27),
+        (12, 28),
+        (12, 29),
+        (12, 30),
+        (12, 31),
+        (14, 20),
+        (16, 14),
+    ] {
+        let mut bad = words.clone();
+        bad[at] ^= 1 << bit;
+        assert_eq!(refusal(&bad, 4), "pixel quad SDWA modifiers");
+    }
+    let mut bad = words.clone();
+    bad.splice(11..11, SDWA[6..].iter().copied());
+    assert_eq!(
+        refusal(&bad, 4),
+        "pixel quad SDWA needs checked DX10_CLAMP for possible NaN"
+    );
+    let mut bad = words;
+    bad[12] ^= 16;
+    assert_eq!(refusal(&bad, 4), "pixel undefined VGPR on incoming edge");
+}
+
 const SCHEDULED: [u32; 15] = [
     0xbfa00001, 0xbefc0304, 0xc8080000, 0xc80c0100, 0xc8090001, 0xc80d0101, 0xbf070080, 0xbf840002,
     0x5e080702, 0xbf820001, 0x5e080503, 0x5e0a0503, 0xf8001c0f, 0x0504, 0xbf810000,
