@@ -13,6 +13,8 @@ use crate::import::{BoxError, cache_root};
 use crate::settings::Settings;
 use crate::ui::Ui;
 
+mod size_model;
+
 fn c_files(dir: &Path) -> Result<Vec<PathBuf>, BoxError> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
@@ -62,6 +64,8 @@ pub(crate) struct Layers {
     pub(crate) share_lifted: bool,
     /// Place cold copies beyond the small-model runtime on x86-64 ELF.
     pub(crate) far_cold: bool,
+    /// Whether oversized builds use the large code model for all lifted files.
+    pub(crate) far_large: bool,
     /// Whether a release build uses [`crate::build::release_compiler`]
     /// (or the host's C compiler, as a dev build does).
     pub(crate) release_compiler: bool,
@@ -218,6 +222,7 @@ impl Layers {
         cx16: false,
         share_lifted: false,
         far_cold: false,
+        far_large: false,
         release_compiler: true,
         cross_vk: false,
         game_backends: true,
@@ -284,6 +289,29 @@ pub(crate) fn compile_layers(
     (release, cross): (bool, Option<&cross::Build>),
     ui: &mut Ui,
 ) -> Result<bool, BoxError> {
+    let arch = cross.map_or(std::env::consts::ARCH, |c| {
+        c.triple().split('-').next().unwrap_or_default()
+    });
+    let os = match cross {
+        Some(cross::Build::Android(_)) => "android",
+        Some(cross::Build::Ios(_)) => "ios",
+        None => std::env::consts::OS,
+    };
+    let far_large = if layers.far_large && arch == "x86_64" && layers.command.is_none() {
+        let source_bytes = lifted.iter().try_fold(0u64, |total, path| {
+            std::fs::metadata(path).map(|m| total.saturating_add(m.len()))
+        })?;
+        let estimated = size_model::estimate(source_bytes);
+        let large = size_model::choose(source_bytes, arch, os, cross.is_none())?.is_some();
+        let model = if large { "large" } else { "small" };
+        ui.note(&Line::new().text(format!(
+            "x86-64 code model: {model} (estimated lifted text and read-only data: {estimated} bytes; small-model budget: {} bytes)",
+            size_model::NEAR_TEXT_BUDGET,
+        )));
+        large
+    } else {
+        false
+    };
     let row = ui.row("");
     ui.begin(row, "tools");
     let rt_real = crate::build::runtime_dir(settings)?;
@@ -422,7 +450,7 @@ pub(crate) fn compile_layers(
     };
     let far = far && lifted.iter().any(|s| is_cold(s));
     let (kept, lifted): (Vec<&PathBuf>, Vec<&PathBuf>) = lifted.iter().partition(|f| {
-        layers.share_lifted && shared && f.file_name().is_some_and(|n| n != "unit.c")
+        !far_large && layers.share_lifted && shared && f.file_name().is_some_and(|n| n != "unit.c")
     });
     // The cold copy of a unit (the files under its `cold` directory) runs
     // only code that discovery missed, and a Switch build already compiles
@@ -440,13 +468,20 @@ pub(crate) fn compile_layers(
                 .map(String::from),
         )
         .collect();
+    let large_flags: Vec<String> = if far_large {
+        size_model::flags(&lifted_flags, relift_build::FAR_CFLAGS)
+    } else {
+        Vec::new()
+    };
     let mut compiles: Vec<Compile> = lifted
         .iter()
         .map(|s| Compile {
             src: (*s).clone(),
             obj: obj(s, "lifted"),
             flags: {
-                let flags = if is_cold(s) {
+                let flags = if far_large {
+                    &large_flags
+                } else if is_cold(s) {
                     &cold_flags
                 } else {
                     &lifted_flags
@@ -551,7 +586,7 @@ pub(crate) fn compile_layers(
         link.push("-pie".into());
     }
     let mut link_inputs = extra_libs.to_vec();
-    if far {
+    if far || far_large {
         let script = out.join("cold.ld");
         relift_cache::write_if_changed(&script, relift_build::COLD_SCRIPT.as_bytes())?;
         link.extend(["-T".into(), script.display().to_string()]);

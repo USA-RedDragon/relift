@@ -316,6 +316,8 @@ pub struct Layers {
     /// Whether cold copies are placed beyond the small-model runtime on
     /// x86-64 ELF.
     pub far_cold: bool,
+    /// Whether oversized builds move all lifted code outside the small-model runtime.
+    pub far_large: bool,
     /// Whether the layers include the A64 header, which needs 16-byte
     /// compare-and-swap on an x86-64 host.
     pub cx16: bool,
@@ -376,6 +378,7 @@ impl Layers {
         lifted_extra_flags: &[],
         omit_release_line_tables: false,
         far_cold: false,
+        far_large: false,
         cx16: false,
         share_lifted: false,
         cache: "",

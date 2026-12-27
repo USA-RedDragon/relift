@@ -56,6 +56,7 @@ const LAYERS: Layers = Layers {
         "gpuapi/vk/gen",
     ],
     cache: "orbis-runtime",
+    far_large: true,
     ..Layers::BASE
 };
 

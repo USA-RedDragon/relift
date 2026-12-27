@@ -470,6 +470,7 @@ impl Toolkit for Session<'_> {
             libraries: layers.libraries,
             skip: layers.skip,
             far_cold: layers.far_cold,
+            far_large: layers.far_large,
             cache: layers.cache,
             release_compiler: layers.release_compiler,
             cross_vk: layers.cross_vk,
