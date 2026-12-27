@@ -313,6 +313,25 @@ TEST(orbis_ps5_ampr_constructs_exactly_24_guest_bytes)
         CHECK_EQ(bytes[i], i >= 4 && i < 28 ? 0 : 0xa5);
 }
 
+TEST(orbis_ps5_apr_constructs_only_the_two_extension_slots)
+{
+    const rl_orbis_hle *ctor = ampr_import("a8uLzYY--tM");
+    CHECK(ctor != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint64_t object = DATA + 8;
+    uint8_t original[56], after[56];
+    memset(original, 0xa5, sizeof original);
+    CHECK(rl_orbis_write(DATA, original, sizeof original));
+    rl_ctx c = {0};
+    c.r[RL_X64_RAX] = UINT64_C(0xa5a512345678abcd);
+    rl_orbis_call k = { .c = &c, .a = { object, object + 0x18, object + 0x20, 0, DATA + 0x100, 1 } };
+    ctor->fn(&k);
+    memset(original + 8 + 0x18, 0, 16);
+    CHECK(rl_orbis_read(DATA, after, sizeof after));
+    CHECK(!memcmp(original, after, sizeof after));
+}
+
 TEST(orbis_ps5_ampr_set_buffer_records_capacity_and_pointer)
 {
     const rl_orbis_hle *set = ampr_import("N-FSPA4S3nI");
