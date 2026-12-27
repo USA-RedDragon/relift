@@ -8,6 +8,16 @@ fn rv64_stat_syscalls_write_the_generic_64_bit_layout() {
     check_program("stat", include_str!("riscv_stat.S"), b"riscv stat\n", 8);
 }
 
+#[test]
+fn rv64_signal_frame_restores_the_modified_user_context() {
+    check_program(
+        "signal",
+        include_str!("riscv_signal.S"),
+        b"riscv signal\n",
+        9,
+    );
+}
+
 fn check_program(name: &str, assembly: &str, stdout: &[u8], status: i32) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
