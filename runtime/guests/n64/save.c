@@ -102,35 +102,37 @@ static int load_store(rl_n64 *m, uint8_t store, const uint8_t *data, size_t len)
 int rl_n64_save_load(rl_n64 *m, const char *base)
 {
     int loaded = 0;
-    bool failed = false;
+    uint8_t blocked = m->cart.save_blocked;
     size_t bl = strlen(base);
     char *path = malloc(bl + SAVE_EXT_SPACE);
     uint8_t *buf = malloc(FLASH_LEN + 1);
-    if (!path || !buf) {
-        free(path);
-        free(buf);
-        rl_log(RL_LOG_WARN, "n64", "a save of %s does not fit this cartridge; it is ignored", base);
-        return -1;
-    }
-    for (unsigned i = 0; i < sizeof stores / sizeof stores[0]; i++) {
+    if (!path || !buf)
+        m->cart.save_blocked = UINT8_MAX;
+    for (unsigned i = 0; path && buf && i < sizeof stores / sizeof stores[0]; i++) {
+        uint8_t store = stores[i].store;
+        if (blocked & store)
+            continue;
         snprintf(path, bl + SAVE_EXT_SPACE, "%s%s", base, stores[i].ext);
         FILE *f = rl_file_save_open(path);
-        if (!f)
+        if (!f) {
+            if (errno != ENOENT)
+                m->cart.save_blocked |= store;
             continue;
+        }
         size_t n = fread(buf, 1, FLASH_LEN + 1, f);
         bool bad = ferror(f) != 0;
-        fclose(f);
-        if (bad || load_store(m, stores[i].store, buf, n) != 0)
-            failed = true;
+        if (fclose(f) != 0 || bad || load_store(m, store, buf, n) != 0)
+            m->cart.save_blocked |= store;
         else
             loaded++;
     }
     free(path);
     free(buf);
-    if (failed)
+    m->cart.dirty &= (uint8_t)~m->cart.save_blocked;
+    if (m->cart.save_blocked != blocked)
         rl_log(RL_LOG_WARN, "n64", "a save of %s does not fit this cartridge; it is ignored", base);
     int transfer = rl_n64_transfer_save(m, base, false);
-    return failed || transfer < 0 ? -1 : loaded + transfer;
+    return m->cart.save_blocked || transfer < 0 ? -1 : loaded + transfer;
 }
 
 bool rl_n64_write_file(const char *path, const uint8_t *data, size_t len)
@@ -143,9 +145,8 @@ int rl_n64_save_write(rl_n64 *m, const char *base)
     int written = 0;
     size_t bl = strlen(base);
     char *path = malloc(bl + SAVE_EXT_SPACE);
-    if (!path)
-        return -1;
-    for (unsigned i = 0; i < sizeof stores / sizeof stores[0]; i++) {
+    bool failed = !path;
+    for (unsigned i = 0; path && i < sizeof stores / sizeof stores[0]; i++) {
         if (!(m->cart.dirty & stores[i].store))
             continue;
         size_t len;
@@ -160,15 +161,15 @@ int rl_n64_save_write(rl_n64 *m, const char *base)
         }
         snprintf(path, bl + SAVE_EXT_SPACE, "%s%s", base, stores[i].ext);
         if (!rl_n64_write_file(path, data, len)) {
-            free(path);
-            return -1;
+            failed = true;
+            continue;
         }
         m->cart.dirty &= (uint8_t)~stores[i].store;
         written++;
     }
     free(path);
     int transfer = rl_n64_transfer_save(m, base, true);
-    return transfer < 0 ? -1 : written + transfer;
+    return failed || transfer < 0 ? -1 : written + transfer;
 }
 
 int rl_n64_save_poll(rl_n64 *m, const char *base, uint64_t quiet)

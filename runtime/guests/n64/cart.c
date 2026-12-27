@@ -89,8 +89,11 @@ void rl_n64_cart_detach(rl_n64 *m)
 
 void rl_n64_cart_touch(rl_n64 *m, uint8_t stores)
 {
-    m->cart.dirty |= stores;
-    m->cart.changed = rl_n64_now(m);
+    stores &= (uint8_t)~m->cart.save_blocked;
+    if (stores) {
+        m->cart.dirty |= stores;
+        m->cart.changed = rl_n64_now(m);
+    }
 }
 
 void rl_n64_bus_select(rl_n64 *m, uint32_t a)

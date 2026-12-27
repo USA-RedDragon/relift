@@ -557,6 +557,39 @@ TEST(n64_the_save_files_hold_only_what_the_game_changed_and_load_back)
     remove_saves(base);
 }
 
+TEST(n64_truncated_cartridge_save_stays_unchanged_after_guest_writes)
+{
+    char base[512], file[520];
+    path_of(base, sizeof base, "truncated");
+    snprintf(file, sizeof file, "%s.sra", base);
+    const uint8_t truncated[] = {0x23, 0x45, 0x67};
+    FILE *f = fopen(file, "wb");
+    CHECK(f);
+    CHECK_EQ(fwrite(truncated, 1, sizeof truncated, f), sizeof truncated);
+    CHECK_EQ(fclose(f), 0);
+
+    mach t;
+    mach_new(&t);
+    CHECK_EQ(rl_n64_save_load(t.m, base), -1);
+    rl_n64_write(t.m, SRAM + 4, 4, 0x0A0B0C0Du);
+    CHECK_EQ(rl_n64_read(t.m, SRAM + 4, 4), 0x0A0B0C0Du);
+    int polled = rl_n64_save_poll(t.m, base, 0);
+    int written = rl_n64_save_write(t.m, base);
+    f = fopen(file, "rb");
+    CHECK(f);
+    uint8_t actual[sizeof truncated];
+    CHECK_EQ(fread(actual, 1, sizeof actual, f), sizeof actual);
+    CHECK(!memcmp(actual, truncated, sizeof actual));
+    CHECK_EQ(fgetc(f), EOF);
+    CHECK(!ferror(f));
+    CHECK_EQ(fclose(f), 0);
+    CHECK_EQ(polled, 0);
+    CHECK_EQ(written, 0);
+    CHECK(!rl_n64_save_dirty(t.m));
+    CHECK_EQ(remove(file), 0);
+    mach_free(&t);
+}
+
 TEST(n64_a_flash_file_makes_the_chip_answer_from_the_start_and_a_small_eeprom_file_reports_4_kbit)
 {
     char base[512];

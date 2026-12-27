@@ -301,7 +301,7 @@ struct rl_n64 {
         uint32_t eeprom_len;
         bool eeprom_busy;
         bool flash_armed;
-        uint8_t dirty;
+        uint8_t dirty, save_blocked;
         uint64_t changed;
         n64_flash fl;
         n64_cart_rtc rtc;
