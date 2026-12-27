@@ -1,11 +1,19 @@
-/** @file Standalone Linux x86-64 native transition test. */
+/** @file Linux x86-64 native transition test. */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#include "runner.h"
+
+#if defined(__linux__) && defined(__x86_64__) && !defined(__ILP32__)
 #include <relift/x64/native.h>
 
 #include <assert.h>
 #include <asm/prctl.h>
+#include <cpuid.h>
+#include <sys/prctl.h>
+#ifndef PR_SET_SYSCALL_USER_DISPATCH
+#define PR_SET_SYSCALL_USER_DISPATCH 59
+#endif
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
@@ -93,8 +101,23 @@ static int dispatch(rl_ctx *c, uint8_t *mem, uint64_t arg)
     return 37;
 }
 
-int main(void)
+TEST(x64_native_transition)
 {
+    unsigned a, b, ecx, d;
+    if (syscall(SYS_arch_prctl, ARCH_GET_CPUID, 0UL) != 1) {
+        t_skip("Linux ARCH_GET_CPUID unavailable");
+        return;
+    }
+    if (!__get_cpuid(1, &a, &b, &ecx, &d) || !(ecx & bit_OSXSAVE)) {
+        t_skip("OS-managed XSAVE unavailable");
+        return;
+    }
+    unsigned char allow = 0;
+    if (prctl(PR_SET_SYSCALL_USER_DISPATCH, 1UL, 0UL, 0UL, &allow)) {
+        t_skip("Linux Syscall User Dispatch unavailable");
+        return;
+    }
+    assert(!prctl(PR_SET_SYSCALL_USER_DISPATCH, 0UL, 0UL, 0UL, 0UL));
     rl_ctx c = {.pc = (uintptr_t)start, .pf = 1, .af = 1, .zf = 1, .sf = 1, .df = 1, .of = 1, .if_ = 1,
                 .mxcsr = 0x3f80, .fcw = 0x77f, .xmm[5] = 77, .ymmh[6] = 88, .st[7] = 99};
     for (unsigned i = 0; i < 16; ++i)
@@ -162,5 +185,10 @@ int main(void)
     for (unsigned i = 0; i < 16; ++i)
         assert(stack[i] == 0xa5a5a5a5a5a5a5a5);
     puts("native x64: blocked SIGILL refused; import and syscall round trip passed");
-    return 0;
 }
+#else
+TEST(x64_native_transition)
+{
+    t_skip("Linux x86-64 host required");
+}
+#endif

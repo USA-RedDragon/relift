@@ -1,5 +1,10 @@
 /** @file Test immutable views of linked pages at guest addresses. */
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
+#include "runner.h"
+
+#if defined(__linux__) && defined(__x86_64__) && !defined(__ILP32__)
 #include <relift/x64/native.h>
 #include <assert.h>
 #include <signal.h>
@@ -17,7 +22,7 @@ __asm__(".pushsection .rodata\n"
         "helper: mov $18,%eax; ret; .fill 4090,1,0xcc\n"
         ".popsection");
 
-int main(void)
+TEST(x64_native_view)
 {
     uintptr_t addr = 0x100000000ull;
     uint8_t *p = (uint8_t *)addr;
@@ -43,5 +48,10 @@ int main(void)
     assert(rl_x64_native_view(addr, helper, 4096) == 0);
     assert(entry() == 18 && !munmap(p, 4096));
     puts("native x64: RX placement, collision, protection and alternate page passed");
-    return 0;
 }
+#else
+TEST(x64_native_view)
+{
+    t_skip("Linux x86-64 host required");
+}
+#endif
