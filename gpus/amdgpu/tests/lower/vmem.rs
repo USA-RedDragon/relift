@@ -178,6 +178,95 @@ fn raw_resource(w: &mut Wave, quad: usize, base: u32, num_records: u32) {
 }
 
 #[test]
+fn ps5_atomic_x2_updates_and_returns_a_single_qword() {
+    use relift_gpu_amdgpu::{
+        Decode, Isa,
+        lower::{ABI_BINDING, ABI_FAULT, Lower, MEMORY_BINDING, Options},
+    };
+    use relift_gpu_spvi::{Memory, group::run_workgroup};
+    let o = Options::compute_wave(6, [1, 1, 1], 0, 0);
+    let x = 0x55aa55aa01234567u64;
+    let old = 0xabcdef0123456789u64;
+    for (op, result) in [
+        (0xe1400000, x),
+        (0xe1640000, old & x),
+        (0xe1680000, old | x),
+    ] {
+        for (glc, offset, limit) in [(true, 0, 8), (false, 0, 8), (true, 0, 7), (true, 4, 16)] {
+            let w = prog(&[
+                vop1(1, 2, 4),
+                vop1(1, 3, 5),
+                vec![op | offset | (u32::from(glc) << 14), 0x80000200],
+                global(28, 0, 0, 2, 0, 8),
+                global(28, 0, 0, 3, 0, 12),
+            ]);
+            let p = Isa::Ps5.decode_all(&w).unwrap();
+            let spv = Isa::Ps5.lower(&p, &o).unwrap();
+            spirv_val(&spv);
+            assert!(spv.windows(2).any(|w| w == [0x20011, 12]));
+            let mut words = &spv[5..];
+            let mut bound = std::collections::BTreeSet::new();
+            let mut aliases = std::collections::BTreeSet::new();
+            while !words.is_empty() {
+                let (inst, rest) = words.split_at((words[0] >> 16) as usize);
+                match inst {
+                    [0x40047, id, 33, MEMORY_BINDING] => {
+                        bound.insert(*id);
+                    }
+                    [0x30047, id, 20] => {
+                        aliases.insert(*id);
+                    }
+                    _ => {}
+                }
+                words = rest;
+            }
+            assert_eq!(bound.len(), 2);
+            assert_eq!(aliases, bound);
+            let mut env = env();
+            env.uniforms.insert((0, ABI_BINDING), 0x10000);
+            env.uniforms.insert((0, MEMORY_BINDING), 0x100000);
+            let mut mem = Memory {
+                regions: vec![(0x10000, vec![0; 512]), (0x100000, vec![0; 16])],
+            };
+            mem.write(0x10008, 4, limit);
+            mem.write(0x1000c, 4, 0x30027fac);
+            mem.write(0x10010, 8, x);
+            mem.write(0x100000, 8, old);
+            let mut done = run_workgroup(
+                &spv,
+                &env,
+                &Memory { regions: vec![] },
+                mem,
+                [1, 1, 1],
+                1,
+                1000000,
+            )
+            .unwrap();
+            let valid = limit == 8;
+            assert_eq!(done.mem.read(0x100000, 8), if valid { result } else { old });
+            assert_eq!(
+                done.mem.read(0x100008, 8),
+                if !glc {
+                    x
+                } else if valid {
+                    old
+                } else {
+                    0
+                }
+            );
+            assert_eq!(
+                done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4),
+                u64::from(offset != 0)
+            );
+        }
+    }
+    let p = Isa::Ps5
+        .decode_all(&[0xe1680000, 0x8000ff00, 0xbf810000])
+        .unwrap();
+    assert!(Isa::Ps5.lower(&p, &o).is_err());
+}
+
+#[test]
 fn float_atomics_flush_inputs_but_return_raw_memory() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
     let mut w = wave_with_memory();

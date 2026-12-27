@@ -218,16 +218,23 @@ impl Tx {
         if let Some(n) = i.name().strip_prefix("BUFFER_LOAD_FORMAT_") {
             return self.mubuf_format(i, n.len() as u32);
         }
+        let wide = matches!(
+            i.name(),
+            "BUFFER_ATOMIC_OR_X2" | "BUFFER_ATOMIC_AND_X2" | "BUFFER_ATOMIC_SWAP_X2"
+        );
+        if wide && (i.isa != crate::Isa::Ps5 || self.waves.is_none()) {
+            return unsupported(i, "PS5 compute wave required");
+        }
         let atomic = match i.name() {
-            "BUFFER_ATOMIC_SWAP" => Some(op::ATOMIC_EXCHANGE),
+            "BUFFER_ATOMIC_SWAP" | "BUFFER_ATOMIC_SWAP_X2" => Some(op::ATOMIC_EXCHANGE),
             "BUFFER_ATOMIC_CMPSWAP" => Some(op::ATOMIC_COMPARE_EXCHANGE),
             "BUFFER_ATOMIC_ADD" | "BUFFER_ATOMIC_SUB" => Some(op::ATOMIC_I_ADD),
             "BUFFER_ATOMIC_SMIN" => Some(op::ATOMIC_S_MIN),
             "BUFFER_ATOMIC_UMIN" => Some(op::ATOMIC_U_MIN),
             "BUFFER_ATOMIC_SMAX" => Some(op::ATOMIC_S_MAX),
             "BUFFER_ATOMIC_UMAX" => Some(op::ATOMIC_U_MAX),
-            "BUFFER_ATOMIC_AND" => Some(op::ATOMIC_AND),
-            "BUFFER_ATOMIC_OR" => Some(op::ATOMIC_OR),
+            "BUFFER_ATOMIC_AND" | "BUFFER_ATOMIC_AND_X2" => Some(op::ATOMIC_AND),
+            "BUFFER_ATOMIC_OR" | "BUFFER_ATOMIC_OR_X2" => Some(op::ATOMIC_OR),
             "BUFFER_ATOMIC_XOR" => Some(op::ATOMIC_XOR),
             _ => None,
         };
@@ -237,7 +244,7 @@ impl Tx {
         let k = if atomic.is_some() || float {
             Kind {
                 load: false,
-                size: 4,
+                size: if wide { 8 } else { 4 },
                 count: 1,
                 signed: false,
             }
@@ -250,8 +257,8 @@ impl Tx {
         self.resource_fault(&b, bad, fault::RESOURCE);
         let good = self.not_b(bad);
         let data = b.data;
-        if atomic == Some(op::ATOMIC_COMPARE_EXCHANGE) && data == 255 {
-            return unsupported(i, "compare pair crosses VGPR range");
+        if (wide || atomic == Some(op::ATOMIC_COMPARE_EXCHANGE)) && data == 255 {
+            return unsupported(i, "atomic pair crosses VGPR range");
         }
         self.lanes(b.exec, |t, lane| {
             let (idx, off) = t.buffer_lane(&b, lane);
@@ -271,7 +278,7 @@ impl Tx {
             };
             if atomic.is_some() || float {
                 let in_range = valid(t, 0);
-                let (ok, word) = t.checked(a, 4, in_range);
+                let (ok, word) = t.checked(a, k.size, in_range);
                 let x = t.vreg(data, lane);
                 let zero = t.cu(0);
                 let x = if i.name() == "BUFFER_ATOMIC_SUB" {
@@ -282,6 +289,25 @@ impl Tx {
                 let glc = i.field("GLC") == Some(1);
                 if glc {
                     t.set_vreg(data, lane, zero);
+                }
+                if let Some(opcode) = atomic.filter(|_| wide) {
+                    let hi = t.vreg(data + 1, lane);
+                    let both = t.pair(x, hi);
+                    if glc {
+                        t.set_vreg(data + 1, lane, zero);
+                    }
+                    return t.when(ok, |t| {
+                        let p = t.qword_ptr(word);
+                        let device = t.cu(1);
+                        let old = t.m.emit(opcode, t.u64t, &[p, device, zero, both]);
+                        if glc {
+                            let lo = t.lo(old);
+                            let hi = t.hi(old);
+                            t.set_vreg(data, lane, lo);
+                            t.set_vreg(data + 1, lane, hi);
+                        }
+                        Ok(())
+                    });
                 }
                 return t.when(ok, |t| {
                     let p = t.window_ptr(word);

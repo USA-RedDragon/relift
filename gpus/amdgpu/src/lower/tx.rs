@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 const STORAGE_FUNCTION: u32 = 7;
 const STORAGE_BUFFER: u32 = 12;
 const DECO_BLOCK: u32 = 2;
+const DECO_ALIASED: u32 = 20;
 const DECO_ARRAY_STRIDE: u32 = 6;
 const DECO_BINDING: u32 = 33;
 const DECO_DESCRIPTOR_SET: u32 = 34;
@@ -76,6 +77,7 @@ pub(super) struct Tx {
     pword: u32,
     /// The graphics form's memory window.
     mem: u32,
+    wide_mem: Option<u32>,
     prologue: Vec<u32>,
     inits: Vec<(u32, u32)>,
     lane_var: Option<u32>,
@@ -176,6 +178,7 @@ impl Tx {
             buf,
             pword,
             mem,
+            wide_mem: None,
             prologue: Vec::new(),
             inits: Vec::new(),
             lane_var: None,
@@ -743,6 +746,30 @@ impl Tx {
         Ok(())
     }
 
+    pub(super) fn qword_ptr(&mut self, word: u32) -> u32 {
+        let mem = *self.wide_mem.get_or_insert_with(|| {
+            let m = &mut self.m;
+            let arr = m.id();
+            inst(&mut m.types, op::TYPE_RUNTIME_ARRAY, &[arr, self.u64t]);
+            m.deco(arr, DECO_ARRAY_STRIDE, &[8]);
+            let st = m.t_struct_unique(&[arr]);
+            m.deco(st, DECO_BLOCK, &[]);
+            m.member_deco(st, 0, DECO_OFFSET, &[0]);
+            let pt = m.t_ptr(STORAGE_BUFFER, st);
+            let v = m.global(pt, STORAGE_BUFFER);
+            m.deco(v, DECO_DESCRIPTOR_SET, &[0]);
+            m.deco(v, DECO_BINDING, &[MEMORY_BINDING]);
+            m.deco(v, DECO_ALIASED, &[]);
+            m.deco(self.mem, DECO_ALIASED, &[]);
+            self.interface.push(v);
+            v
+        });
+        let pt = self.m.t_ptr(STORAGE_BUFFER, self.u64t);
+        let zero = self.cu(0);
+        let index = self.opk(op::SHIFT_RIGHT_LOGICAL, word, 1);
+        self.m.emit(op::ACCESS_CHAIN, pt, &[mem, zero, index])
+    }
+
     /// The pointer to word `k` (a `u32` value) of the memory window.
     pub(super) fn window_ptr(&mut self, k: u32) -> u32 {
         if self.kat {
@@ -985,6 +1012,9 @@ impl Tx {
         }
         self.m.body.splice(splice_at..splice_at, pro);
         let mut caps = vec![CAP_SHADER, CAP_INT64];
+        if self.wide_mem.is_some() {
+            caps.push(12);
+        }
         let float = self.m.has_f32() && !bitwise_exports;
         let denorm = if !self.flush {
             Some((CAP_DENORM_PRESERVE, MODE_DENORM_PRESERVE))

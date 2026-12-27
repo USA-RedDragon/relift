@@ -15,6 +15,44 @@ enum { SHADER_INT64 = offsetof(VkPhysicalDeviceFeatures, shaderInt64) / sizeof(u
 static bool registered;
 static uint32_t max_storage_range;
 
+static bool atomic64_enabled(const void *chain)
+{
+    for (const VkBaseInStructure *f = chain; f; f = f->pNext) {
+        if (f->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES)
+            return ((const VkPhysicalDeviceVulkan12Features *)f)->shaderBufferInt64Atomics;
+        if (f->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_INT64_FEATURES)
+            return ((const VkPhysicalDeviceShaderAtomicInt64Features *)f)->shaderBufferInt64Atomics;
+    }
+    return false;
+}
+
+static void enable_atomic64(rl_vkdev_build *b)
+{
+    for (const VkBaseInStructure *f = b->pnext; f; f = f->pNext)
+        if (f->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES ||
+            f->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_INT64_FEATURES)
+            return;
+    typedef void(RLVK_CALL *features_fn)(rlvk_handle, VkPhysicalDeviceFeatures2 *);
+    features_fn get = (features_fn)b->gipa(b->instance, "vkGetPhysicalDeviceFeatures2");
+    if (!get)
+        return;
+    static VkPhysicalDeviceShaderAtomicInt64Features atom;
+    atom = (VkPhysicalDeviceShaderAtomicInt64Features){ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_INT64_FEATURES };
+    VkPhysicalDeviceFeatures2 features = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &atom };
+    get(b->phys, &features);
+    atom.shaderSharedInt64Atomics = 0;
+    if (atom.shaderBufferInt64Atomics)
+        rl_vkdev_chain(b, &atom);
+}
+
+static bool needs_atomic64(const rl_orbis_compute *k)
+{
+    for (size_t i = 5; i + 1 < k->spv_bytes / 4 && k->spv[i] == 0x20011; i += 2)
+        if (k->spv[i + 1] == 12)
+            return true;
+    return false;
+}
+
 static bool require_features(void *user, rl_vkdev_build *b)
 {
     (void)user;
@@ -27,6 +65,7 @@ static bool require_features(void *user, rl_vkdev_build *b)
     if (info.apiVersion < RLVK_API_VERSION_1_2)
         return false;
     max_storage_range = info.limits.maxStorageBufferRange;
+    enable_atomic64(b);
     b->want[SHADER_INT64] = 1;
     return true;
 }
@@ -285,6 +324,12 @@ bool rl_orbis_compute_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     if (rl_orbis_compute_bind(&bound, p))
         return false;
     k = &bound;
+    if (needs_atomic64(k)) {
+        if (!atomic64_enabled(rl_vkdev()->device_pnext))
+            return rl_orbis_pm4_fail(p, packet, "compute dispatch requires shaderBufferInt64Atomics");
+        if (k->base % 8)
+            return rl_orbis_pm4_fail(p, packet, "compute dispatch Int64Atomics needs a qword-aligned window");
+    }
     uint32_t abi[ABI_WORDS] = { 0 };
     for (unsigned i = 0; i < k->user_sgprs; i++)
         abi[i] = rl_orbis_pm4_reg(p, USER_DATA + i);

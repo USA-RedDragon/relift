@@ -30,7 +30,7 @@ static bool wr(uint64_t a, const void *src, size_t n)
     memcpy((uint8_t *)mem + a, src, n);
     return true;
 }
-enum variant { DIRECT, CHANGED_CODE, START, LOCAL_SIZE, SYSTEM_SGPR, OUTSIDE, GROUPS, WAVE64, PREDICATE, GRAPHICS, INDIRECT, TOO_LARGE };
+enum variant { DIRECT, CHANGED_CODE, START, LOCAL_SIZE, SYSTEM_SGPR, OUTSIDE, GROUPS, WAVE64, PREDICATE, GRAPHICS, INDIRECT, TOO_LARGE, UNALIGNED_X2 };
 
 #define SH(offset, n) (0xc0007602u | ((n) << 16)), (offset)
 static void attempt(const rl_orbis_pm4_profile *profile, rl_orbis_pm4_callbacks cb, enum variant change, bool success)
@@ -62,6 +62,8 @@ static void attempt(const rl_orbis_pm4_profile *profile, rl_orbis_pm4_callbacks 
     bool ok = rl_orbis_pm4_run(p, 256, sizeof commands / 4);
     fprintf(stderr, "%s case %u: dispatch=%u result=%#x fence=%#x\n", profile->name, change, (unsigned)ok, mem[4], mem[8]);
     CHECK_EQ(ok, success);
+    if (change == UNALIGNED_X2)
+        CHECK(strstr(p->error, "Int64Atomics") != NULL);
     if (change == OUTSIDE) {
         fprintf(stderr, "outside: %s\n", p->error);
         CHECK(strstr(p->error, "outside memory window") != NULL);
@@ -101,4 +103,14 @@ TEST(orbis_compute_one_vulkan)
     window_reads = 0;
     attempt(&rl_orbis_pm4_gfx10, cb, TOO_LARGE, false);
     CHECK_EQ(window_reads, 0);
+    uint32_t wide[sizeof spv / sizeof *spv + 2];
+    memcpy(wide, spv, 5 * sizeof *spv);
+    wide[5] = 0x20011;
+    wide[6] = 12;
+    memcpy(wide + 7, spv + 5, sizeof spv - 5 * sizeof *spv);
+    kernel.spv = wide;
+    kernel.spv_bytes = sizeof wide;
+    kernel.base = 12;
+    kernel.bytes = 16;
+    attempt(&rl_orbis_pm4_gfx10, cb, UNALIGNED_X2, false);
 }
