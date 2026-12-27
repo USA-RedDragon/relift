@@ -478,6 +478,49 @@ TEST(boss_caller_sessions_report_missing_tasks_without_creating_them)
     CHECK_EQ(request(c, priv, init, 5, out), RL_PENDING);
 }
 
+TEST(soc_nonblocking_flags_belong_to_each_open_socket)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t soc = service(c, "soc:U"), out[16], h;
+    CHECK(soc != 0);
+    CHECK_EQ(ctr_memblock_create(BUF, CTR_PAGE, 0, 3, &h), CTR_OK);
+    uint32_t init[] = { 0x00010044u, CTR_PAGE, 0x20, 0, 0, h };
+    uint32_t open[] = { 0x000200C2u, 2, 1, 0, 0x20, 0 };
+    CHECK_EQ(request(c, soc, init, 6, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(request(c, soc, open, 6, out), RL_OK);
+    uint32_t fd = out[2];
+    uint32_t get[] = { 0x001300C2u, fd, 3, 0, 0x20, 0 };
+    uint32_t set[] = { 0x001300C2u, fd, 4, 4, 0x20, 0 };
+    CHECK_EQ(request(c, soc, get, 6, out), RL_OK);
+    CHECK_EQ(out[0], 0x00130080u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 0u);
+    CHECK_EQ(request(c, soc, set, 6, out), RL_OK);
+    CHECK_EQ(out[0], 0x00130080u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 0u);
+    CHECK_EQ(request(c, soc, open, 6, out), RL_OK);
+    get[1] = out[2];
+    CHECK_EQ(request(c, soc, get, 6, out), RL_OK);
+    CHECK_EQ(out[2], 0u);
+    get[1] = fd;
+    CHECK_EQ(request(c, soc, get, 6, out), RL_OK);
+    CHECK_EQ(out[2], 4u);
+    uint32_t close[] = { 0x000B0042u, fd, 0x20, 0 };
+    CHECK_EQ(request(c, soc, close, 4, out), RL_OK);
+    CHECK_EQ(request(c, soc, get, 6, out), RL_OK);
+    CHECK_EQ(out[2], (uint32_t)-8);
+    CHECK_EQ(request(c, soc, open, 6, out), RL_OK);
+    CHECK_EQ(out[2], fd);
+    CHECK_EQ(request(c, soc, get, 6, out), RL_OK);
+    CHECK_EQ(out[2], 0u);
+    set[3] = 8;
+    CHECK_EQ(request(c, soc, set, 6, out), RL_PENDING);
+}
+
 TEST(soc_offline_descriptors_close_and_reset_with_the_buffer)
 {
     if (!T_FIXTURE(boot()))
