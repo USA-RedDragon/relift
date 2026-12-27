@@ -24,6 +24,7 @@
 //!   `input` (`frame[@ly]:buttons,...`, buttons joined by `+`, `-` releases
 //!   all), `cart` (`lazy_sram_cs`) and `mode` (read and ignored: the
 //!   hardware is the machine's, and the colours of a PNG reference decide the colour conversion).
+//! - `device=printer`: attach a Game Boy Printer for this scripted case.
 //!
 //! `protocol=run` grades nothing: it runs `frames` LCD frames (or `cycles`)
 //! and passes, reporting `frame <16 hex digits> serial <escaped text>`.
@@ -270,6 +271,7 @@ impl Case {
         let mut expect_hex = None;
         let mut lazy = false;
         let mut audible = false;
+        let mut printer = false;
         for line in spec.lines() {
             let line = line.trim();
             if line.is_empty() {
@@ -302,6 +304,8 @@ impl Case {
                 "audible" => audible = v == "true",
                 "cart" => lazy = v == "lazy_sram_cs",
                 "mode" => {}
+                "device" if v == "printer" => printer = true,
+                "device" => return Err(format!("unknown case device {v:?}")),
                 other => return Err(format!("unknown spec key {other:?}")),
             }
         }
@@ -395,6 +399,14 @@ impl Case {
         );
         let frames_given = frames.is_some();
         let frames = frames.unwrap_or(DEFAULT_FRAMES);
+        let input = if uses_input {
+            parse_input(&input)?
+        } else {
+            Vec::new()
+        };
+        if printer {
+            m.gb.attach_printer();
+        }
         Ok(Self {
             prev_sb: m.gb.read_memory(0xFF01),
             frames_at_open: m.frames,
@@ -402,11 +414,7 @@ impl Case {
             frames,
             frames_given,
             cycle_key,
-            input: if uses_input {
-                parse_input(&input)?
-            } else {
-                Vec::new()
-            },
+            input,
             input_next: 0,
             cycles: 0,
             last_now: None,
