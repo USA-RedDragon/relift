@@ -256,7 +256,18 @@ fn the_n64_has_one_controller_with_a_stick_and_c_buttons() {
     assert_eq!(s.ports().len(), 1);
     let p = s.port("p1").unwrap();
     assert_eq!(p.kind, "Nintendo 64 controller");
-    assert_eq!(p.controls.len(), 16);
+    let controls: Vec<_> = p
+        .controls
+        .iter()
+        .map(|control| control.id.as_str())
+        .collect();
+    assert_eq!(
+        controls,
+        [
+            "a", "b", "z", "start", "l", "r", "up", "down", "left", "right", "c_up", "c_down",
+            "c_left", "c_right", "stick_x", "stick_y",
+        ]
+    );
     let b = Bindings::defaults(&s);
     assert_eq!(
         b.get("p1", "c_up").unwrap()[0].to_string(),

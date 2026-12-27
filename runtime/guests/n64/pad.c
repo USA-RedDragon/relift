@@ -1,9 +1,9 @@
 /**
  * @file pad.c
- * @brief The standard controller on a joybus port: its buttons and stick
- * (set by the caller or read from the p1 port of the native port table),
- * the status, state and Controller Pak commands as a console with no pak
- * inserted answers them.
+ * @brief Standard controllers on the four Joybus ports: buttons and sticks
+ * from the caller or native input bindings, and the responses of a controller
+ * with no pak inserted. The channel layout is documented in
+ * https://n64brew.dev/wiki/PIF-NUS#Joybus_frame_(controller_and_EEPROM_communication).
  *
  * The command answers are ported from ares (n64/controller/gamepad), which
  * carries this notice:
@@ -24,10 +24,14 @@
  */
 #include "n64_int.h"
 
+#include <relift/input.h>
 #include <relift/pad.h>
 #include <relift/ports.h>
 
+#include <stdio.h>
 #include <string.h>
+
+static const char *const port_ids[] = {"p1", "n64_p2", "n64_p3", "n64_p4"};
 
 enum {
     STICK_MAX = 85,
@@ -130,20 +134,68 @@ void rl_n64_pad_remove(rl_n64 *m, unsigned port)
         publish(port, false, 0, 0, 0);
 }
 
-/** @brief Reads the p1 port of the port table into controller 1. */
-static void sample_ports(rl_n64 *m)
+/** @brief Samples the native port table for one connected controller. */
+static void sample_port(rl_n64 *m, unsigned port, const rl_input_snapshot *snapshot)
 {
+    const char *id = port_ids[port];
     uint16_t buttons = 0;
     for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++) {
-        rl_control_ref r = rl_ports_find("p1", keys[i].name);
-        if (r != RL_PORT_NONE && rl_ports_read(r) >= 0.5f)
+        rl_control_ref r = rl_ports_find(id, keys[i].name);
+        if (rl_ports_eval(r, snapshot) >= 0.5f)
             buttons |= keys[i].bit;
     }
-    rl_control_ref rx = rl_ports_find("p1", "stick_x"), ry = rl_ports_find("p1", "stick_y");
-    float x = rx == RL_PORT_NONE ? 0.0f : rl_ports_read(rx);
-    float y = ry == RL_PORT_NONE ? 0.0f : rl_ports_read(ry);
-    /* coverage: n64/modes pif.ports.1 */
-    rl_n64_set_pad(m, 0, buttons, stick_units(x), stick_units(y));
+    rl_control_ref rx = rl_ports_find(id, "stick_x"), ry = rl_ports_find(id, "stick_y");
+    float x = rl_ports_eval(rx, snapshot);
+    float y = rl_ports_eval(ry, snapshot);
+    rl_n64_set_pad(m, port, buttons, stick_units(x), stick_units(y));
+}
+
+/**
+ * @brief Adds runtime-only binding keys for the other three Joybus ports
+ * without adding Controls-page rows. These use numbered host gamepads
+ * with the standard button map; only p1 inherits keyboard defaults.
+ */
+static void declare_aux_ports(void)
+{
+    enum { CONTROL_COUNT = sizeof keys / sizeof keys[0] + 2 };
+    const rl_port_decl *base = &rl_n64_ports[0];
+    if (base->count != CONTROL_COUNT)
+        return;
+    for (unsigned i = 1; i < 4; ++i) {
+        if (rl_ports_control_count(port_ids[i]))
+            continue;
+        rl_control_decl controls[CONTROL_COUNT];
+        char defaults[CONTROL_COUNT][64];
+        for (unsigned j = 0; j < CONTROL_COUNT; ++j) {
+            controls[j] = base->controls[j];
+            const char *binding = controls[j].defaults;
+            controls[j].defaults = NULL;
+            if (binding && !strncmp(binding, "gamepad:", 8)) {
+                binding += 8;
+                const char *end = strchr(binding, ',');
+                int len = (int)(end ? (size_t)(end - binding) : strlen(binding));
+                int n = snprintf(defaults[j], sizeof defaults[j], "gamepad%u:%.*s", i + 1, len, binding);
+                if (n >= 0 && (size_t)n < sizeof defaults[j])
+                    controls[j].defaults = defaults[j];
+            }
+        }
+        const rl_port_decl p = {port_ids[i], base->kind, CONTROL_COUNT, controls};
+        rl_ports_declare(&p, 1);
+    }
+}
+
+/** @brief Samples all four Joybus controller channels from one host snapshot. */
+static void sample_ports(rl_n64 *m)
+{
+    rl_input_snapshot snapshot;
+    rl_input_sample(&snapshot);
+    sample_port(m, 0, &snapshot);
+    for (unsigned i = 1; i < 4; ++i) {
+        if (snapshot.pads[i].connected)
+            sample_port(m, i, &snapshot);
+        else if (m->pif.pad[i].present)
+            rl_n64_pad_remove(m, i);
+    }
 }
 
 void rl_n64_pad_use_ports(rl_n64 *m, bool on)
@@ -151,10 +203,13 @@ void rl_n64_pad_use_ports(rl_n64 *m, bool on)
     if (!m)
         return;
     m->pif.pad_ports = on;
-    if (on)
+    if (on) {
+        declare_aux_ports();
         sample_ports(m);
-    else
-        rl_n64_pad_remove(m, 0);
+    } else {
+        for (unsigned i = 0; i < 4; ++i)
+            rl_n64_pad_remove(m, i);
+    }
 }
 
 void rl_n64_pad_refresh(rl_n64 *m)

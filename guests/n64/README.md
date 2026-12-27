@@ -79,9 +79,12 @@ code, the overlays over it and what remains of the code around them) is
 lifted as its own image, with the IMEM its DMAs may overwrite entered only
 through the layer's byte check.
 
-Controller 1 reads the `p1` port (`bind.p1.<control>` settings, a gamepad
-or the keyboard: arrows for the stick, X, Z and C for A, B and Z, I, J, K,
-L for the C buttons, WASD for the pad). Saves go in the user folder's `save` folder as `<rom name>.eep`, `.sra` and `.fla` (`save.dir` or
+Controller 1 reads `p1` (`bind.p1.<control>` settings; gamepad or keyboard).
+The native runner reads gamepads 2–4 on the corresponding Joybus ports by
+default. Their bindings use `bind.n64_p2.<control>` through
+`bind.n64_p4.<control>` and aren't shown on the Controls page. The browser
+still exposes its existing single-controller input manifest.
+Saves go in the user folder's `save` folder as `<rom name>.eep`, `.sra` and `.fla` (`save.dir` or
 `--save BASE` change the place, `--no-save` turns it off); only the stores
 the game changed are written. EEPROM is reported as 16 Kbit unless a 512-byte
 `.eep` exists; a game that only addresses blocks below 64 works the same
