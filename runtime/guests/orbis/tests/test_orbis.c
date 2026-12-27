@@ -2720,12 +2720,12 @@ TEST(orbis_ps5_agc_indirect_register_builders_and_address_patches_share_a_packet
     g_c = boot(NULL);
     CHECK(g_c != NULL);
     const struct {
-        const char *builder, *patch, *packet;
+        const char *builder, *patch;
         uint32_t header;
     } cases[] = {
-        { "sceAgcDcbSetCxRegistersIndirect", "sceAgcSetCxRegIndirectPatchSetAddress", "LOAD_CONTEXT_REG_INDEX", 0xc0039f00u },
-        { "sceAgcDcbSetShRegistersIndirect", NULL, "LOAD_SH_REG_INDEX", 0xc0036300u },
-        { "sceAgcDcbSetUcRegistersIndirect", "sceAgcSetUcRegIndirectPatchSetAddress", "LOAD_UCONFIG_REG_INDEX", 0xc0036400u },
+        { "sceAgcDcbSetCxRegistersIndirect", "sceAgcSetCxRegIndirectPatchSetAddress", 0xc0039f00u },
+        { "sceAgcDcbSetShRegistersIndirect", NULL, 0xc0036300u },
+        { "sceAgcDcbSetUcRegistersIndirect", "sceAgcSetUcRegIndirectPatchSetAddress", 0xc0036400u },
     };
     const uint64_t first = INSTANCE_WORDS + 4;
     for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
@@ -2749,9 +2749,9 @@ TEST(orbis_ps5_agc_indirect_register_builders_and_address_patches_share_a_packet
         }
         rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
         CHECK(p != NULL);
-        bool ok = !rl_orbis_pm4_run(p, first, 5) && strstr(p->error, cases[i].packet) != NULL;
+        bool ok = rl_orbis_pm4_run(p, first, 5) && p->packets == 1;
         if (!ok)
-            fprintf(stderr, "expected %s stop; got %s\n", cases[i].packet, p->error);
+            fprintf(stderr, "could not consume %s output: %s\n", cases[i].builder, p->error);
         rl_orbis_pm4_free(p);
         CHECK(ok);
     }

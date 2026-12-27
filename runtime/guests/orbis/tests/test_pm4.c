@@ -105,6 +105,50 @@ TEST(pm4_set_reg_packets_write_each_space_of_both_profiles)
     rl_orbis_pm4_free(p);
 }
 
+TEST(pm4_gfx10_loads_direct_indirect_register_pairs_without_partial_invalid_writes)
+{
+    const struct { uint32_t opcode, space, limit; const char *name; } cases[] = {
+        { 0x9f, 0xa000, 0x2000, "LOAD_CONTEXT_REG_INDEX" },
+        { 0x63, 0x2c00, 0x0400, "LOAD_SH_REG_INDEX" },
+        { 0x64, 0xc000, 0x4000, "LOAD_UCONFIG_REG_INDEX" },
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        uint32_t second = i == 2 ? 0x243 : 0x0a;
+        uint32_t w[] = { hdr(cases[i].opcode, 4), BASE + 32, 0, 0x80000000u, 2, 0, 0, 0,
+                         0x08, 0x11223344, second, 0xaabbccdd };
+        memcpy(g_mem, w, sizeof w);
+        seen s = { 0 };
+        rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+        CHECK(p != NULL);
+        p->index_type_invalid = true;
+        bool ok = rl_orbis_pm4_run(p, BASE, 5);
+        if (!ok)
+            fprintf(stderr, "%s\n", p->error);
+        CHECK(ok);
+        CHECK_EQ(rl_orbis_pm4_reg(p, cases[i].space + 8), 0x11223344);
+        CHECK_EQ(rl_orbis_pm4_reg(p, cases[i].space + 9), 0);
+        CHECK_EQ(rl_orbis_pm4_reg(p, cases[i].space + second), 0xaabbccdd);
+        CHECK_EQ(p->index_type_invalid, i != 2);
+        rl_orbis_pm4_free(p);
+
+        g_mem[10] = cases[i].limit;
+        p = make(&rl_orbis_pm4_gfx10, &s);
+        CHECK(p != NULL);
+        CHECK(!rl_orbis_pm4_run(p, BASE, 5));
+        CHECK(strstr(p->error, cases[i].name) != NULL);
+        CHECK(strstr(p->error, "register offset") != NULL);
+        CHECK_EQ(rl_orbis_pm4_reg(p, cases[i].space + 8), 0);
+        rl_orbis_pm4_free(p);
+
+        g_mem[1] = BASE + sizeof g_mem;
+        p = make(&rl_orbis_pm4_gfx10, &s);
+        CHECK(p != NULL);
+        CHECK(!rl_orbis_pm4_run(p, BASE, 5));
+        CHECK(strstr(p->error, cases[i].name) != NULL && strstr(p->error, "unreadable") != NULL);
+        rl_orbis_pm4_free(p);
+    }
+}
+
 TEST(pm4_a_register_write_outside_its_range_fails_naming_it)
 {
     uint32_t w[] = { hdr(RL_PM4_SET_SH_REG, 3), 0x3FF, 1, 2 };

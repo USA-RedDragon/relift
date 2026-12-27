@@ -22,6 +22,7 @@
 
 #include <inttypes.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum {
@@ -119,11 +120,47 @@ static bool pfp_sync_me(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 
 /** @brief LOAD_*_REG_INDEX opcodes from AMD PAL c5e80007,
  * gfx9_plus_merged_pm4_it_opcodes.h:101-102,138 (MIT, facts only).
+ * The PFP packet declarations and gfx9CmdUtil.cpp:3136-3147 specify
+ * address mode, offset-and-data records, and count in register pairs.
  */
-static bool unsupported_indirect_register_packet(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+static bool load_indirect_register_pairs(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
-    const char *name = k->opcode == 0x63 ? "LOAD_SH_REG_INDEX" : k->opcode == 0x64 ? "LOAD_UCONFIG_REG_INDEX" : "LOAD_CONTEXT_REG_INDEX";
-    return rl_orbis_pm4_fail(p, k, "%s execution is not implemented", name);
+    rl_orbis_pm4_space space = k->opcode == 0x63 ? RL_PM4_SH : k->opcode == 0x64 ? RL_PM4_UCONFIG : RL_PM4_CONTEXT;
+    const char *name = space == RL_PM4_SH ? "LOAD_SH_REG_INDEX" : space == RL_PM4_UCONFIG ? "LOAD_UCONFIG_REG_INDEX" : "LOAD_CONTEXT_REG_INDEX";
+    if (k->count != 4 || (k->header & 0xff))
+        return rl_orbis_pm4_fail(p, k, "%s with unsupported packet length or header control", name);
+    if ((k->body[0] & 3u) || k->body[1] > 0xffffu || k->body[2] != 0x80000000u || k->body[3] > 0x3fffu)
+        return rl_orbis_pm4_fail(p, k, "%s requires direct 48-bit address and offset/value pairs", name);
+    unsigned count = k->body[3];
+    if (!count)
+        return true;
+    uint64_t addr = ((uint64_t)k->body[1] << 32) | k->body[0];
+    size_t bytes = (size_t)count * 2 * sizeof(uint32_t);
+    if (!addr || addr > (UINT64_C(1) << 48) - bytes)
+        return rl_orbis_pm4_fail(p, k, "%s invalid register-pair address", name);
+    uint32_t *pairs = malloc(bytes);
+    if (!pairs)
+        return rl_orbis_pm4_fail(p, k, "%s cannot allocate register pairs", name);
+    if (!p->read(addr, pairs, bytes)) {
+        free(pairs);
+        return rl_orbis_pm4_fail(p, k, "%s unreadable register-pair memory", name);
+    }
+    rl_orbis_pm4_range range = p->profile->ranges[space];
+    for (unsigned i = 0; i < count; ++i) {
+        uint32_t offset = pairs[2 * i];
+        if (offset >= range.count) {
+            free(pairs);
+            return rl_orbis_pm4_fail(p, k, "%s invalid register offset %#x", name, offset);
+        }
+    }
+    for (unsigned i = 0; i < count; ++i) {
+        uint32_t offset = pairs[2 * i];
+        p->regs[space][offset] = pairs[2 * i + 1];
+        if (space == RL_PM4_UCONFIG && offset == 0x243)
+            p->index_type_invalid = false;
+    }
+    free(pairs);
+    return true;
 }
 
 static bool direct_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
@@ -514,12 +551,12 @@ const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
         [0x42] = pfp_sync_me,
         [RELEASE_MEM] = release_mem,
         [ACQUIRE_MEM] = acquire_mem,
-        [0x63] = unsupported_indirect_register_packet,
-        [0x64] = unsupported_indirect_register_packet,
+        [0x63] = load_indirect_register_pairs,
+        [0x64] = load_indirect_register_pairs,
         [RL_PM4_SET_CONTEXT_REG] = rl_orbis_pm4_set_context_reg,
         [RL_PM4_SET_SH_REG] = rl_orbis_pm4_set_sh_reg,
         [RL_PM4_SET_UCONFIG_REG] = uconfig,
         [0x7A] = uconfig,
-        [0x9F] = unsupported_indirect_register_packet,
+        [0x9F] = load_indirect_register_pairs,
     },
 };
