@@ -477,6 +477,16 @@ impl Tx {
                 let s = self.opk(op::BITWISE_AND, s, 0xff);
                 self.i2f(s, false)
             }
+            "V_RCP_IFLAG_F32"
+                if i.isa == crate::Isa::Ps5
+                    && (self.kat || self.waves.is_some())
+                    && self.flush
+                    && !self.ieee
+                    && i.encoding().name == "ENC_VOP1"
+                    && matches!(i.field("SRC0"), Some(256..=511)) =>
+            {
+                self.ps5_rcp(a)
+            }
             "V_RCP_F32" if i.isa == crate::Isa::Ps5 && (self.kat || self.waves.is_some()) => {
                 self.ps5_rcp(a)
             }

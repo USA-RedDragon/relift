@@ -87,7 +87,12 @@ fn survey() -> Survey {
         }
         words.push(0xbf81_0000);
         let p = Isa::Ps5.decode_all(&words).expect("PS5 program");
-        match Isa::Ps5.lower(&p, &options()) {
+        let mut o = options();
+        if name == "V_RCP_IFLAG_F32" {
+            o.float_mode = 0xc0;
+            o.ieee = false;
+        }
+        match Isa::Ps5.lower(&p, &o) {
             Ok(_) => {
                 s.lowered
                     .entry(inst.encoding().name.to_string())
@@ -168,4 +173,4 @@ fn the_ps5_coverage_rows_are_current() {
 }
 
 /// The instructions (by name) of which at least one form lowers.
-const LOWERED: usize = 434;
+const LOWERED: usize = 435;

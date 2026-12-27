@@ -269,7 +269,37 @@ fn ps5_reciprocal_matches_radv_and_preserves_nan_bits() {
             assert_eq!(out.v[1][lane], *y, "{x:08x}");
         }
     }
+    let mut o = options();
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let ordinary = Isa::Ps5.lower(&p, &o).unwrap();
     let p = Isa::Ps5.decode_all(&prog(&[vop1(43, 1, v(2))])).unwrap();
+    assert_eq!(Isa::Ps5.lower(&p, &o).unwrap(), ordinary);
+    for (mode, ieee) in [(0xf0, false), (0xc0, true), (0xc1, false)] {
+        o.float_mode = mode;
+        o.ieee = ieee;
+        assert!(
+            Isa::Ps5
+                .lower(&p, &o)
+                .is_err_and(|e| e.to_string().contains("V_RCP_IFLAG_F32"))
+        );
+    }
+    o.float_mode = 0xc0;
+    for part in [
+        vop1(43, 1, 0),
+        vop3m(427, 1, [v(2), 0, 0], 1, 0, 0),
+        vop3m(427, 1, [v(2), 0, 0], 0, 1, 0),
+    ] {
+        let q = Isa::Ps5.decode_all(&prog(&[part])).unwrap();
+        assert!(Isa::Ps5.lower(&q, &o).is_err());
+    }
+    for reg in [0xb910f803, 0xb910f801, 0xb990f801] {
+        let q = Isa::Ps5
+            .decode_all(&prog(&[vop1(43, 1, v(2)), vec![reg]]))
+            .unwrap();
+        assert!(Isa::Ps5.lower(&q, &o).is_err());
+    }
+    assert!(lower_with(&prog(&[vop1(43, 1, v(2))]), &o).is_err());
     assert!(
         Isa::Ps5
             .lower(&p, &options())

@@ -2,6 +2,11 @@
 //! subnormals, not the exact approximation. gfx1036 and gfx1150 agree on
 //! every mantissa; matching the console silicon remains an assumption.
 //! `gen/rcp.py` fits the sweep and emits sorted ±1 corrections and digests.
+//! Native gfx1036 and gfx1150 captures of V_RCP_IFLAG_F32 (#43) match
+//! those #42 digests on wave32 and wave64 (VOP1 VGPR, MODE 0xc0, IEEE off).
+//! Neither is PS5 gfx1013. Only the value is shared: #43 can signal integer
+//! divide by zero instead of FP exceptions. Compute staging excludes traps
+//! and exception enables; hardware register accesses remain unsupported.
 
 use super::tx::Tx;
 use relift_gpu_nv::spirv::op;

@@ -66,6 +66,10 @@ fn ps5_group_store_discovery_keeps_the_tgid_x_abi() {
     assert_eq!(emit(&catalog, &mut output).unwrap().1, 1);
     assert!(output.contains(".group_store = true"));
     assert!(output.contains(".rsrc2 = 0x84"));
+    for bit in [6, 13, 14, 24, 25, 26, 27, 28, 29, 30] {
+        image[148..152].copy_from_slice(&(0x84u32 | (1 << bit)).to_le_bytes());
+        assert!(header(&[(0x100, &image)], 0x100, 0x300).is_none());
+    }
 }
 
 #[test]
