@@ -253,6 +253,7 @@ int segacd_main(const segacd_program *program, int argc, char **argv)
     segacd_machine_config cd_cfg = {.user = run, .main_irq2 = irq2,
         .master_hz = program->pal ? MD_MCLK_PAL : MD_MCLK_NTSC,
         .sub_code = program->sub_code, .sub_code_end = program->sub_code_end,
+        .later_base = program->later_base, .later_end = program->later_end,
         .sub_exit = program->sub_code ? sub_exit : NULL};
     if (segacd_machine_init(&run->cd, &cd_cfg)) {
         fclose(run->disc);

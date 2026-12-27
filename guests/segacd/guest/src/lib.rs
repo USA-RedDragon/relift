@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use relift_emit::Output;
 use relift_genesis::m68k;
-use relift_segacd_analyze::{BIOS_LEN, Code, Config, Moment, Report, analyze_boot};
+use relift_segacd_analyze::{BIOS_LEN, Code, Config, Moment, Report, analyze_boot_media};
 pub use relift_segacd_analyze::{IP_BASE, SP_BASE};
 use sha2::{Digest, Sha256};
 
@@ -79,7 +79,7 @@ pub fn lift_bios(rom: &[u8]) -> Result<Bios, String> {
 /// # Errors
 /// Returns an error for invalid boot code or a system program outside PRG RAM.
 pub fn lift_with_sp(rom: &[u8], sp: &[u8]) -> Result<Bios, String> {
-    lift_programs(rom, &[], 0, sp, 0, false)
+    lift_programs(rom, &[], 0, sp, 0, false, &|_| None)
 }
 
 /// Lift the BIOS and the disc boot program payloads with RAM entry guards.
@@ -93,7 +93,22 @@ pub fn lift_boot(
     sp: &[u8],
     sp_entry: u32,
 ) -> Result<Bios, String> {
-    lift_programs(rom, ip, ip_entry, sp, sp_entry, true)
+    lift_boot_media(rom, ip, ip_entry, sp, sp_entry, &|_| None)
+}
+
+/// Lift boot and proven later code from a cooked Mode 1 disc source.
+///
+/// # Errors
+/// The boot image or a program mapping is invalid, or a lift failed.
+pub fn lift_boot_media(
+    rom: &[u8],
+    ip: &[u8],
+    ip_entry: u32,
+    sp: &[u8],
+    sp_entry: u32,
+    data_sector: &dyn Fn(u32) -> Option<[u8; 2048]>,
+) -> Result<Bios, String> {
+    lift_programs(rom, ip, ip_entry, sp, sp_entry, true, data_sector)
 }
 
 fn lift_programs(
@@ -103,6 +118,7 @@ fn lift_programs(
     sp: &[u8],
     sp_entry: u32,
     guarded: bool,
+    data_sector: &dyn Fn(u32) -> Option<[u8; 2048]>,
 ) -> Result<Bios, String> {
     if rom.len() != BIOS_LEN as usize {
         return Err(format!(
@@ -110,7 +126,15 @@ fn lift_programs(
             rom.len()
         ));
     }
-    let report = analyze_boot(rom, Config::default(), ip, ip_entry, sp, sp_entry);
+    let report = analyze_boot_media(
+        rom,
+        Config::default(),
+        ip,
+        ip_entry,
+        sp,
+        sp_entry,
+        data_sector,
+    );
     check_reset(&report.main, rom, "main")?;
     let upload = report
         .sub_image
@@ -129,6 +153,12 @@ fn lift_programs(
         "sub",
     )?;
     image[start..end].copy_from_slice(sp);
+    let later_range = report.later_sub.as_ref().map(|later| {
+        let range = later.load.destination_range();
+        let range = range.start as usize..range.end as usize;
+        image[range.clone()].copy_from_slice(&later.bytes);
+        range
+    });
     let image_id = Sha256::digest(rom).into();
     let mut main_code = code_bytes(&report.main, rom, ip, "main")?;
     for (&pc, bytes) in &report.main_stubs {
@@ -157,6 +187,12 @@ fn lift_programs(
         Sha256::new()
             .chain_update(rom)
             .chain_update(sp)
+            .chain_update(
+                report
+                    .later_sub
+                    .as_ref()
+                    .map_or(&[][..], |p| p.bytes.as_slice()),
+            )
             .finalize()
             .into()
     };
@@ -193,8 +229,13 @@ fn lift_programs(
                 .take_while(|&&written| written)
                 .count();
         let guard_end = end.max(resident_end);
-        resident
-            .retain(|&pc, bytes| (pc as usize) < guard_end && pc as usize + bytes.len() > start);
+        resident.retain(|&pc, bytes| {
+            let pc = pc as usize;
+            (pc < guard_end && pc + bytes.len() > start)
+                || later_range
+                    .as_ref()
+                    .is_some_and(|range| range.contains(&pc))
+        });
         (
             sub,
             Some(SubOverlay {

@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use crate::arch::{Arch, IP_BASE, JUMP_TABLE, M68k, SP_BASE};
 use crate::boot::{self, Moment};
 use crate::engine::{Engine, Limits};
-use crate::report::{Code, Open, Report, Slot, SubImage};
+use crate::report::{Code, LaterProgram, Open, Report, Slot, SubImage};
 
 /// The limits of an analysis.
 #[derive(Clone, Copy, Debug)]
@@ -331,6 +331,21 @@ pub fn analyze_boot(
     sp: &[u8],
     sp_entry: u32,
 ) -> Report {
+    analyze_boot_media(bios, config, ip, ip_entry, sp, sp_entry, &|_| None)
+}
+
+/// Discover boot and later programs whose Sub loader proves a Mode 1 sector DMA.
+/// `data_sector` returns only cooked Mode 1 sectors from the immutable source.
+#[must_use]
+pub fn analyze_boot_media(
+    bios: &[u8],
+    config: Config,
+    ip: &[u8],
+    ip_entry: u32,
+    sp: &[u8],
+    sp_entry: u32,
+    data_sector: &dyn Fn(u32) -> Option<[u8; 2048]>,
+) -> Report {
     let main = M68k::main(Rc::from(bios));
     let roots = vector_roots(&main, false);
     let (eng, rounds) = walk(&main, &roots, Some((0xA0_0000, 0x2_0000, 0x3_FFFF)), config);
@@ -460,6 +475,44 @@ pub fn analyze_boot(
     let (seng, _) = walk(&sub, &sroots, None, config);
     let sstarts: BTreeSet<u32> = sroots.iter().map(|r| r.0).collect();
     rep.sub = code_of(&sub, &seng, &sstarts);
+    let sp_roots: Vec<_> = sroots
+        .iter()
+        .filter(|(_, name)| name.starts_with("disc:sp-"))
+        .map(|(pc, _)| *pc)
+        .collect();
+    if let Some((load, entry)) = crate::cdc_load::discover(sp, &rep.sub.instructions, &sp_roots) {
+        let range = load.destination_range();
+        let range = range.start as usize..range.end as usize;
+        let sp_range = SP_BASE as usize..SP_BASE as usize + sp.len();
+        let source = load.source_range();
+        let start = (source.start % 2048) as usize;
+        let end = start + (source.end - source.start) as usize;
+        if range.start >= sp_range.end
+            && !up.mask[range.clone()].contains(&true)
+            && let Some(sector) = data_sector((source.start / 2048) as u32)
+        {
+            let data = sector[start..end].to_vec();
+            let mut bytes = up.bytes.clone();
+            let mut mask = up.mask.clone();
+            bytes[sp_range.clone()].copy_from_slice(sp);
+            mask[sp_range].fill(true);
+            bytes[range.clone()].copy_from_slice(&data);
+            mask[range].fill(true);
+            let sub = M68k::sub(Rc::from(bytes), Rc::from(mask));
+            sroots.push((entry, "disc:cdc-load".into()));
+            let (seng, _) = walk(&sub, &sroots, None, config);
+            let starts = sroots.iter().map(|r| r.0).collect();
+            let code = code_of(&sub, &seng, &starts);
+            if code.instructions.contains_key(&entry) {
+                rep.sub = code;
+                rep.later_sub = Some(LaterProgram {
+                    load,
+                    entry,
+                    bytes: data,
+                });
+            }
+        }
+    }
     rep
 }
 

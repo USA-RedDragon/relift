@@ -753,13 +753,136 @@ fn replaced_sub_program_stops_on_an_unknown_instruction() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+fn cdc_later_disc() -> Vec<u8> {
+    let mut image = handoff_disc();
+    emit_words(&mut image, 0x830, &[0x4ef9, 0, 0x6100]);
+    emit_words(&mut image, 8 * 2048, &[0x31fc, 0xbeef, 0x8024, 0x4e75]);
+    emit_words(
+        &mut image,
+        0xc00,
+        &[
+            0x33fc, 0xabcd, 0xff, 0x1008, 0x33fc, 1, 0xa1, 0x2010, 0x33f9, 0xa1, 0x2024, 0xff,
+            0x1010, 0x0c79, 0x600d, 0xa1, 0x2022, 0x66ec, 0x23f9, 0xa1, 0x2024, 0xff, 0x1000,
+            0x23f9, 0xa1, 0x2028, 0xff, 0x1004, 0x60fe,
+        ],
+    );
+    let mut sub = Vec::new();
+    fn writes(words: &mut Vec<u16>, pairs: &[(u16, u16)]) {
+        words.extend(
+            pairs
+                .iter()
+                .flat_map(|&(addr, value)| [0x31fc, value, addr]),
+        );
+    }
+    writes(
+        &mut sub,
+        &[
+            (0x8024, 0x1101),
+            (0x8004, 0x000f),
+            (0x8006, 0),
+            (0x8004, 0x000f),
+        ],
+    );
+    sub.extend([0x3038, 0x8006]);
+    writes(
+        &mut sub,
+        &[
+            (0x8004, 0x000c),
+            (0x8006, 0),
+            (0x8006, 0),
+            (0x8004, 0x000a),
+            (0x8006, 0x84),
+            (0x8006, 0),
+            (0x8042, 0x0300),
+            (0x8044, 0),
+            (0x8046, 2),
+            (0x8048, 0x0101),
+            (0x804a, 8),
+        ],
+    );
+    sub.extend([0x31fc, 0x000f, 0x8004, 0x3038, 0x8006, 0x0800, 7, 0x66f0]);
+    writes(
+        &mut sub,
+        &[(0x8004, 0x000a), (0x8006, 0), (0x8024, 0x1102), (0x8004, 4)],
+    );
+    for byte in [0, 2, 8, 1, 0x30, 9] {
+        sub.extend([0x3038, 0x8006, 0x0c00, byte, 0x66fe]);
+    }
+    writes(
+        &mut sub,
+        &[
+            (0x8024, 0x1103),
+            (0x8004, 0x0501),
+            (0x800a, 0x0e00),
+            (0x8006, 2),
+            (0x8006, 7),
+            (0x8006, 0),
+            (0x8006, 0x34),
+            (0x8006, 9),
+            (0x8006, 0),
+        ],
+    );
+    sub.extend([
+        0x4a78, 0x8004, 0x6afa, 0x0c78, 0x31fc, 0x7000, 0x66fe, 0x31fc, 0x7dac, 0x8026, 0x4eb8,
+        0x7000, 0x4e75,
+    ]);
+    emit_words(&mut image, 0x900, &sub);
+    image
+}
+
+#[test]
+fn disc_runs_code_loaded_later_by_sub_cdc_dma() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-segacd-later-cdc");
+    let image = root.join("later.iso");
+    relift_cache::write_if_changed(&image, &cdc_later_disc()).unwrap();
+    let exe = compile(&root, &image, &handoff_rom(false));
+    let report = std::fs::read_to_string(exe.with_file_name("bios-discovery.txt")).unwrap();
+    assert!(report.contains("Sub CDC load: sector 8, size 8, entry 007000"));
+    let out = run_probe_exe(&root, &exe, "96");
+    success(&out);
+    let ram = std::fs::read(root.join("ram.bin")).unwrap();
+    assert_eq!(
+        &ram[0x1000..0x1004],
+        &[0xbe, 0xef, 0x12, 0x31],
+        "last Sub checkpoint: {:?}",
+        &ram[0x1010..0x1012]
+    );
+    let build = exe.parent().unwrap();
+    let launcher = std::fs::read_to_string(build.join("c/launcher.c")).unwrap();
+    let (_, asset) = launcher.split_once(".disc_asset = \"").unwrap();
+    let (asset, _) = asset.split_once('"').unwrap();
+    assert!(asset.starts_with("segacd-") && asset.ends_with(".sectors"));
+    let asset = build.join(asset);
+    let mut packed = std::fs::read(&asset).unwrap();
+    let operand = 8 * (2352 + 1 + 96) + 18;
+    assert_eq!(&packed[operand..operand + 2], &0xbeefu16.to_be_bytes());
+    packed[operand..operand + 2].copy_from_slice(&0x5a5au16.to_be_bytes());
+    relift_cache::write_if_changed(&asset, &packed).unwrap();
+    let out = run_probe_exe(&root, &exe, "96");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "stale code ran: {err}");
+    assert!(
+        err.contains("later disc SP bytes do not match at 0x7000"),
+        "{err}"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 fn execute_probe(root: &Path, image: &Path, rom: &[u8]) -> std::process::Output {
     let exe = compile(root, image, rom);
-    relift_proc::command(&exe)
+    run_probe_exe(root, &exe, "24")
+}
+
+fn run_probe_exe(root: &Path, exe: &Path, frames: &str) -> std::process::Output {
+    relift_proc::command(exe)
         .args([
             "--headless",
             "--frames",
-            "24",
+            frames,
             "--dump-ram",
             "ram.bin",
             "--save",

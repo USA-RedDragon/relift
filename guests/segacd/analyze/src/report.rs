@@ -5,6 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
+use relift_discover::loaded::LoadRange;
+
 pub use crate::boot::{Moment, Run};
 pub use crate::engine::{Access, Site};
 pub use crate::eval::Stop;
@@ -114,6 +116,17 @@ pub struct Stats {
     pub slots: usize,
 }
 
+/// One later Sub program found in a proved cooked-sector DMA load.
+#[derive(Clone, Debug)]
+pub struct LaterProgram {
+    /// The source offsets, loader site and PRG-RAM range.
+    pub load: LoadRange<()>,
+    /// The first PC entered by a proved transfer.
+    pub entry: u32,
+    /// The exact source payload materialized at build time.
+    pub bytes: Vec<u8>,
+}
+
 /// The discovery of one Mega-CD BIOS.
 #[derive(Clone, Debug, Default)]
 pub struct Report {
@@ -139,6 +152,8 @@ pub struct Report {
     pub rounds: u32,
     /// Unusual disc boot metadata and why it was accepted or left unlifted.
     pub boot_notes: Vec<String>,
+    /// One disjoint later load, when the Sub loader proved it.
+    pub later_sub: Option<LaterProgram>,
 }
 
 fn counts(c: &Code) -> [usize; 4] {
@@ -219,6 +234,17 @@ impl Report {
         }
         for (a, sl) in &self.jump_table {
             let _ = writeln!(t, "slot {a:04x}: {} {:06x}", sl.op, sl.target);
+        }
+        if let Some(later) = &self.later_sub {
+            let source = later.load.source_range();
+            let _ = writeln!(
+                t,
+                "Sub CDC load: sector {}, size {}, entry {:06x}, trigger {:06x}",
+                source.start / 2048,
+                source.end - source.start,
+                later.entry,
+                later.load.site().pc
+            );
         }
         for note in &self.boot_notes {
             let _ = writeln!(t, "boot: {note}");

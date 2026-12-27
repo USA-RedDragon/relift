@@ -96,6 +96,7 @@ typedef struct segacd_machine_config {
     uint32_t master_hz;
     const rl_rc_table *sub_code;
     uint32_t sub_code_end;
+    uint32_t later_base, later_end;
     /** @brief Pass a pending Sub process exit status to the host machine. */
     void (*sub_exit)(void *user, int code);
 } segacd_machine_config;

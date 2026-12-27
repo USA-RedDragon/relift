@@ -316,6 +316,9 @@ int segacd_machine_init(segacd_machine *m, const segacd_machine_config *cfg)
     uint32_t end = m->cfg.sub_code_end;
     if ((m->cfg.sub_code != NULL) != (end != 0) || (end && (end <= SEGACD_SUB_CODE_BASE || end > SEGACD_PRG_BYTES)))
         return -1;
+    if (m->cfg.later_end && (!end || m->cfg.later_base < end ||
+                              m->cfg.later_base >= m->cfg.later_end || m->cfg.later_end > SEGACD_PRG_BYTES))
+        return -1;
     m->sub_mem = calloc(1, (size_t)SEGACD_SUB_SPACE_SIZE);
     if (!m->sub_mem)
         return -1;
@@ -481,7 +484,7 @@ int segacd_sub_code_guard(rl_ctx *c, uint64_t pc, uint64_t end, const rl_unit *u
     if (end <= SEGACD_SUB_CODE_BASE)
         return RL_OK;
     segacd_machine *m = machine_of(c);
-    if (!m || pc >= m->cfg.sub_code_end)
+    if (!m)
         return RL_OK;
     rl_fn match = rl_rc_find_exact(m->sub_code_cpu, pc, 0);
     if (match) {
@@ -489,6 +492,14 @@ int segacd_sub_code_guard(rl_ctx *c, uint64_t pc, uint64_t end, const rl_unit *u
             *next = match;
         return RL_OK;
     }
+    if (pc >= m->cfg.later_base && pc < m->cfg.later_end) {
+        rl_miss_info miss = {pc, RL_SITE_NONE, RL_MISS_JUMP, 0};
+        return rl_pend_exit_process(c, rl_stop_code_miss(c, "missed code", &miss,
+                                                        "later disc SP bytes do not match at 0x%llx",
+                                                        (unsigned long long)pc));
+    }
+    if (pc >= m->cfg.sub_code_end)
+        return RL_OK;
     static const char *const names[] = {"disc SP"};
     return rl_rc_missed(m->sub_code_cpu, c, pc, 0, names, 1);
 }

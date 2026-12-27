@@ -227,8 +227,8 @@ impl LoadedCode {
         }
     }
 
-    fn versions(&self, instructions: &std::collections::BTreeMap<u32, u8>) -> Versions {
-        let found: Vec<_> = instructions
+    fn found(&self, instructions: &std::collections::BTreeMap<u32, u8>) -> Vec<Found> {
+        instructions
             .range(self.base..self.end().max(self.base))
             .map(|(&pc, &len)| {
                 let start = (pc - self.base) as usize;
@@ -246,8 +246,7 @@ impl LoadedCode {
                     bytes: self.bytes[start..start + usize::from(len)].to_vec(),
                 }
             })
-            .collect();
-        Versions::build(&found, &AllBytes)
+            .collect()
     }
 }
 
@@ -350,7 +349,7 @@ fn push_sub_versions<'a>(versions: &mut Versions, code: impl Iterator<Item = (u3
     versions.blobs.push(storage);
 }
 
-fn sub_versions(bios: &Bios, sp: &LoadedCode) -> (Versions, u32) {
+fn sub_versions(bios: &Bios, sp: &LoadedCode, later: Option<&LoadedCode>) -> (Versions, u32) {
     let mut versions = Versions::default();
     if let Some(overlay) = &bios.sub_overlay {
         for code in [&overlay.resident, &overlay.replacement] {
@@ -362,18 +361,17 @@ fn sub_versions(bios: &Bios, sp: &LoadedCode) -> (Versions, u32) {
         (versions, overlay.guard_end)
     } else {
         let end = sp.end();
-        let entries = bios
-            .report
-            .sub
-            .instructions
-            .range(SP_BASE..end.max(SP_BASE));
-        push_sub_versions(
-            &mut versions,
-            entries.map(|(&pc, &len)| {
-                let start = (pc - SP_BASE) as usize;
-                (pc, &sp.bytes[start..start + usize::from(len)])
-            }),
-        );
+        let instructions = &bios.report.sub.instructions;
+        let spans = std::iter::once(sp).chain(later);
+        let entries = spans.flat_map(|code| {
+            instructions
+                .range(code.base..code.end().max(code.base))
+                .map(|(&pc, &len)| {
+                    let start = (pc - code.base) as usize;
+                    (pc, &code.bytes[start..start + usize::from(len)])
+                })
+        });
+        push_sub_versions(&mut versions, entries);
         (versions, end)
     }
 }
@@ -382,10 +380,12 @@ fn launcher(
     p: &Project,
     disc_name: &str,
     id: &str,
-    (ip, sub_code_end): (&LoadedCode, u32),
+    (ip, sub_code_end, later): (&LoadedCode, u32, Option<&LoadedCode>),
     (main, sub): (&Versions, &Versions),
 ) -> String {
     let main_code_end = ip.end();
+    let later_base = later.map_or(0, |p| p.base);
+    let later_end = later.map_or(0, LoadedCode::end);
     let main_code = versions_c(main, "main_code", &|_| "rl_unit_segacd_main".into());
     let sub_code = versions_c(sub, "sub_code", &|v| {
         if v.blob == 1 {
@@ -434,6 +434,7 @@ int main(int argc, char **argv) {{
         .main_units = main_units, .main_count = 1, .sub_units = sub_units, .sub_count = sizeof sub_units / sizeof *sub_units,
         .main_code = {main_code_end} ? &main_code : NULL, .main_code_end = {main_code_end},
         .sub_code = {sub_code_end} ? &sub_code : NULL, .sub_code_end = {sub_code_end},
+        .later_base = {later_base}, .later_end = {later_end},
         .toc = &disc, .disc_asset = "{disc_name}", .title = {title}, .id = "segacd-{id}",
         .pal = {pal}, .japan = {japan} }};
     return rl_finish_main(segacd_main(&program, argc, argv));
@@ -454,13 +455,32 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
     let row = ui.row("code");
     ui.begin(row, "lift BIOS");
     let (ip, sp) = boot_code(&p.disc)?;
-    let mut bios = relift_segacd::lift_boot(&p.bios, &ip.bytes, ip.entry, &sp.bytes, sp.entry)?;
+    let mut bios = relift_segacd::lift_boot_media(
+        &p.bios,
+        &ip.bytes,
+        ip.entry,
+        &sp.bytes,
+        sp.entry,
+        &|lba| {
+            if p.disc.track_at(lba)?.kind != relift_segacd_formats::disc::TrackKind::Mode1 {
+                return None;
+            }
+            let raw = p.disc.read_raw(lba).ok()?;
+            (raw[15] == 1).then(|| raw[16..16 + 2048].try_into().unwrap())
+        },
+    )?;
     if let Some(note) = &ip.note {
         ui.summary(&Line::new().text(format!("warning: {note}")));
         bios.report.boot_notes.push(note.clone());
     }
-    let main_code = ip.versions(&bios.report.main.instructions);
-    let (sub_code, sub_code_end) = sub_versions(&bios, &sp);
+    let main_code = Versions::build(&ip.found(&bios.report.main.instructions), &AllBytes);
+    let later = bios.report.later_sub.as_ref().map(|p| LoadedCode {
+        bytes: p.bytes.clone(),
+        base: p.load.destination().addr as u32,
+        entry: p.entry,
+        note: None,
+    });
+    let (sub_code, sub_code_end) = sub_versions(&bios, &sp, later.as_ref());
     let report = bios.report.summary();
     relift_cache::write_if_changed(&out.join("bios-discovery.txt"), report.as_bytes())?;
     ui.done(
@@ -520,7 +540,7 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
                 &p,
                 &disc_name,
                 &disc_id,
-                (&ip, sub_code_end),
+                (&ip, sub_code_end, later.as_ref()),
                 (&main_code, &sub_code),
             ),
         ),
