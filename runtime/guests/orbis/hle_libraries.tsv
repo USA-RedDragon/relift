@@ -3,6 +3,7 @@ sceAgcAcbAcquireMem	libSceAgc	ps5
 sceAgcAcbAcquireMemGetSize	libSceAgc	ps5
 sceAgcDcbAcquireMem	libSceAgc	ps5
 sceAgcDcbAcquireMemGetSize	libSceAgc	ps5
+sceAgcCbReleaseMem	libSceAgc	ps5
 sceAgcCbSetShRegisterRangeDirect	libSceAgc	ps5
 sceAgcDcbSetCxRegistersIndirect	libSceAgc	ps5
 sceAgcDcbSetShRegistersIndirect	libSceAgc	ps5

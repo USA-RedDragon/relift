@@ -167,6 +167,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xc15c0f539d294b57ull, "sceAudioOutSetMixLevelPadSpk", h_sceAudioOutSetMixLevelPadSpk, "libSceAudioOut", RL_ORBIS_HLE_PS5 },
     { 0xc16fa4db57266f04ull, "_ioctl", h__ioctl, NULL, RL_ORBIS_HLE_BOTH },
     { 0xc28369bbee3944b9ull, "sceUserServiceGetAgeLevel", h_sceUserServiceGetAgeLevel, "libSceUserService", RL_ORBIS_HLE_PS5 },
+    { 0xc2bdb774f2b259cdull, "sceAgcCbReleaseMem", h_sceAgcCbReleaseMem, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xc2e0aba081a3b768ull, "open", h_open, NULL, RL_ORBIS_HLE_BOTH },
     { 0xc38fddd27eb485daull, "sceAgcDcbSetUcRegisterDirect", h_sceAgcDcbSetUcRegisterDirect, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xc64d0071aacfdd5eull, "scePadOpen", h_scePadOpen, "libScePad", RL_ORBIS_HLE_PS5 },
@@ -235,4 +236,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xff763918efbf8bbfull, "sceUserServiceGetAccessibilityTriggerEffect", h_sceUserServiceGetAccessibilityTriggerEffect, "libSceUserService", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 228;
+const size_t rl_orbis_hle_count = 229;

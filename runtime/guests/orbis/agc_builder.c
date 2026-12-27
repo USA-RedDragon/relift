@@ -247,3 +247,23 @@ uint64_t h_sceAgcDcbAcquireMemGetSize(rl_orbis_call *k)
     (void)k;
     return ACQUIRE_DWORDS * sizeof(uint32_t);
 }
+
+/** @brief Emits the measured release event without a destination, payload or interrupt.
+ * obSCEne de5efc40 report-20261013-172400.log:23924-23930,24011-24022.
+ */
+uint64_t h_sceAgcCbReleaseMem(rl_orbis_call *k)
+{
+    const char *name = "sceAgcCbReleaseMem";
+    uint64_t sp = k->c->r[RL_X64_RSP], extra[6];
+    if (!sp || sp > UINT64_MAX - 8 || !rl_orbis_guest_accessible(sp + 8, sizeof extra, RL_VM_R) ||
+        !rl_orbis_read(sp + 8, extra, sizeof extra))
+        rl_orbis_stop("orbis-agc", "%s: unreadable stack arguments", name);
+    for (unsigned i = 0; i < sizeof extra / sizeof extra[0]; ++i)
+        if (extra[i])
+            rl_orbis_stop("orbis-agc", "%s: unsupported release payload or interrupt", name);
+    uint32_t event = (uint32_t)k->a[1];
+    if ((event != 0 && event != 1 && event != 0x2b) || k->a[2] || k->a[3] || k->a[4] || k->a[5])
+        rl_orbis_stop("orbis-agc", "%s: unsupported release event, cache control or destination", name);
+    uint32_t packet[8] = { 0xc0064900u, 0x500u | event };
+    return append_dcb(k->a[0], packet, sizeof packet, name);
+}

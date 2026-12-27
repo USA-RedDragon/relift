@@ -58,7 +58,7 @@ static const char *const g_imports[] = {
     "sceAgcSetCxRegIndirectPatchSetAddress", "sceAgcSetUcRegIndirectPatchSetAddress",
     "sceAgcSetCxRegIndirectPatchAddRegisters", "sceAgcSetUcRegIndirectPatchAddRegisters",
     "sceAgcAcbAcquireMem", "sceAgcAcbAcquireMemGetSize", "sceAgcDcbAcquireMem", "sceAgcDcbAcquireMemGetSize",
-    "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
+    "sceAgcCbReleaseMem", "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
     "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
     "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent", "sceVideoOutClose", "sceVideoOutOpen",
@@ -2940,6 +2940,33 @@ TEST(orbis_ps5_agc_acquire_builders_feed_the_packet_processor)
         rl_orbis_pm4_free(p);
         CHECK(ok);
     }
+}
+
+TEST(orbis_ps5_agc_release_builder_feeds_the_packet_processor)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t first = INSTANCE_WORDS + 4, end = first + 32;
+    const uint64_t record[] = { INSTANCE_WORDS, end + 4, first, end };
+    CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
+    g_c->r[RL_X64_RSP] = INSTANCE_WORDS + 96;
+    uint64_t extra[7] = { 0 };
+    CHECK(rl_orbis_write(INSTANCE_WORDS + 96, extra, sizeof extra));
+    rl_st32(rl_orbis_mem(), INSTANCE_WORDS, 0x419);
+    rl_st32(rl_orbis_mem(), end, 0x529);
+    CHECK_EQ(H2("sceAgcCbReleaseMem", INSTANCE_DCB, 0x2b), first);
+    CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), end);
+    const uint32_t expect[] = { 0xc0064900u, 0x52b, 0, 0, 0, 0, 0, 0 };
+    uint32_t words[sizeof expect / sizeof expect[0]];
+    CHECK(rl_orbis_read(first, words, sizeof words));
+    CHECK(!memcmp(words, expect, sizeof words));
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), INSTANCE_WORDS), 0x419);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), end), 0x529);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    bool ok = rl_orbis_pm4_run(p, first, 8) && p->packets == 1;
+    rl_orbis_pm4_free(p);
+    CHECK(ok);
 }
 
 TEST(orbis_sce_pthread_attrs_and_synchronization_share_guest_state)
