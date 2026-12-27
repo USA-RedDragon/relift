@@ -225,6 +225,10 @@ sceImeDialogInit
 sceImeKeyboardOpen
 sceImeKeyboardClose
 sceImeUpdate
+sceSaveDataGetSaveDataMemory2
+sceSaveDataSetSaveDataMemory2
+sceSaveDataSetupSaveDataMemory2
+sceSaveDataTerminate
 scePadGetControllerInformation
 sceKernelMapFlexibleMemory
 sceKernelMapNamedFlexibleMemory

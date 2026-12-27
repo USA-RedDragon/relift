@@ -4641,6 +4641,10 @@ sceRtcGetTick	relift
 sceRtcGetTime_t	relift
 sceRtcSetTick	relift
 sceRtcSetTime_t	relift
+sceSaveDataGetSaveDataMemory2	relift
+sceSaveDataSetSaveDataMemory2	relift
+sceSaveDataSetupSaveDataMemory2	relift
+sceSaveDataTerminate	relift
 sceSslInit	relift
 sceSysmoduleIsLoaded	relift
 sceSysmoduleLoadModule	relift

@@ -50,6 +50,10 @@ sceImeUpdate	libSceIme	ps5
 sceImeDialogTerm	libSceImeDialog	ps5
 sceAppContentAppParamGetInt	libSceAppContent	ps5
 sceAppContentInitialize	libSceAppContent	ps5
+sceSaveDataGetSaveDataMemory2	libSceSaveData_native	ps5
+sceSaveDataSetSaveDataMemory2	libSceSaveData_native	ps5
+sceSaveDataSetupSaveDataMemory2	libSceSaveData_native	ps5
+sceSaveDataTerminate	libSceSaveData_native	ps5
 sceNetCtlCheckCallback	libSceNetCtl	ps5
 memcpy	libSceLibcInternal	ps5
 memset	libSceLibcInternal	ps5

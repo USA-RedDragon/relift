@@ -1,0 +1,110 @@
+#include "orbis.h"
+#include "runner.h"
+
+#include <setjmp.h>
+#include <string.h>
+
+static const uint64_t data = UINT64_C(0x404000);
+static const uint64_t descriptor = UINT64_C(0x404100);
+static const uint64_t buffer = UINT64_C(0x404200);
+static jmp_buf stopped;
+static const char *expected;
+static bool named;
+
+static const rl_orbis_hle *save_find(const char *name)
+{
+    for (size_t i = 0; i < rl_orbis_hle_count; ++i)
+        if (!strcmp(name, rl_orbis_hle_table[i].name))
+            return &rl_orbis_hle_table[i];
+    return NULL;
+}
+
+static void catch_stop(const char *kind, const char *text)
+{
+    named = !strcmp(kind, "orbis-save-data") && strstr(text, expected) != NULL;
+    longjmp(stopped, 1);
+}
+
+static void check_stop(const rl_orbis_hle *h, rl_orbis_call k)
+{
+    expected = h->name;
+    named = false;
+    rl_orbis_set_stop_hook(catch_stop);
+    if (!setjmp(stopped))
+        (void)h->fn(&k);
+    rl_orbis_set_stop_hook(NULL);
+    CHECK(named);
+}
+
+static void prepare(void)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(data, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+}
+
+TEST(orbis_save_refusals_setup_does_not_touch_measured_options)
+{
+    const rl_orbis_hle *h = save_find("sceSaveDataSetupSaveDataMemory2");
+    CHECK(h != NULL);
+    CHECK_EQ(h->profiles, RL_ORBIS_HLE_PS5);
+    CHECK(h->library && !strcmp(h->library, "libSceSaveData_native"));
+    prepare();
+    uint64_t options[8] = { UINT64_C(1) << 32, 0x200000 }, after[8];
+    CHECK(rl_orbis_write(data, options, sizeof options));
+    rl_orbis_call k = { .a = { data } };
+    CHECK_EQ(h->fn(&k), UINT32_C(0x809f0001));
+    check_stop(h, (rl_orbis_call){ .a = { data, buffer } });
+    CHECK(rl_orbis_read(data, after, sizeof after));
+    CHECK(!memcmp(options, after, sizeof options));
+}
+
+static void check_buffer_refusal(const rl_orbis_hle *h, bool set)
+{
+    prepare();
+    const uint64_t fill = UINT64_C(0xcccccccccccccccc);
+    const uint64_t options[8] = { (fill & ~UINT64_C(0xffffffff)) | 1, descriptor, 0, 0,
+                                 (fill & ~UINT64_C(0xffffffff)) | set, fill, fill, fill };
+    const uint64_t desc[4] = { buffer, set ? 0x10 : 0x400, 0, 0 };
+    uint8_t payload[0x400], after_payload[0x400];
+    memset(payload, 0xa5, sizeof payload);
+    if (set)
+        for (uint8_t i = 0; i < 0x10; ++i)
+            payload[i] = i;
+    CHECK(rl_orbis_write(data, options, sizeof options));
+    CHECK(rl_orbis_write(descriptor, desc, sizeof desc));
+    CHECK(rl_orbis_write(buffer, payload, desc[1]));
+    rl_orbis_call k = { .a = { data } };
+    CHECK_EQ(h->fn(&k), UINT32_C(0x809f0001));
+    uint64_t after[8];
+    CHECK(rl_orbis_read(data, after, sizeof options));
+    CHECK(!memcmp(after, options, sizeof options));
+    CHECK(rl_orbis_read(descriptor, after, sizeof desc));
+    CHECK(!memcmp(after, desc, sizeof desc));
+    CHECK(rl_orbis_read(buffer, after_payload, desc[1]));
+    CHECK(!memcmp(after_payload, payload, desc[1]));
+    check_stop(h, (rl_orbis_call){ .a = { descriptor } });
+}
+
+TEST(orbis_save_refusals_get_does_not_synthesize_save_bytes)
+{
+    const rl_orbis_hle *h = save_find("sceSaveDataGetSaveDataMemory2");
+    CHECK(h != NULL);
+    rl_orbis_call k = { 0 };
+    CHECK_EQ(h->fn(&k), UINT32_C(0x809f0001));
+    check_buffer_refusal(h, false);
+}
+
+TEST(orbis_save_refusals_set_does_not_write_save_bytes)
+{
+    const rl_orbis_hle *h = save_find("sceSaveDataSetSaveDataMemory2");
+    CHECK(h != NULL);
+    check_buffer_refusal(h, true);
+}
+
+TEST(orbis_save_refusals_terminate_requires_initialization)
+{
+    const rl_orbis_hle *h = save_find("sceSaveDataTerminate");
+    CHECK(h != NULL);
+    rl_orbis_call k = { 0 };
+    CHECK_EQ(h->fn(&k), UINT32_C(0x809f0001));
+}
