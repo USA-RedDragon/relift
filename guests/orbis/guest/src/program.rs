@@ -467,6 +467,29 @@ impl Program {
             .collect()
     }
 
+    /// Half-open guest address ranges from FDEs wholly within executable segments.
+    pub fn function_ranges(&self) -> Vec<std::ops::Range<u64>> {
+        let Some(at) = self.unwind_table() else {
+            return Vec::new();
+        };
+        let mut ranges: Vec<_> = unwind::fde_ranges(&self.image, at, self.unwind_format())
+            .into_iter()
+            .filter_map(|r| Some(self.base.checked_add(r.start)?..self.base.checked_add(r.end)?))
+            .filter(|r| {
+                self.elf.segments.iter().any(|s| {
+                    s.kind == PT_LOAD
+                        && s.flags & 1 != 0
+                        && s.vaddr
+                            .checked_add(self.bias)
+                            .is_some_and(|start| start <= r.start && r.end - start <= s.memsz)
+                })
+            })
+            .collect();
+        ranges.sort_unstable_by_key(|r| (r.start, r.end));
+        ranges.dedup();
+        ranges
+    }
+
     /// The landing pads of the unwind table.
     pub fn pads(&self) -> Vec<Pad> {
         let Some(at) = self.unwind_table() else {

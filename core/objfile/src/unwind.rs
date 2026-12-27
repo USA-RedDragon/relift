@@ -209,6 +209,29 @@ pub fn fde_starts(img: &[u8], start: usize, fmt: Format) -> Vec<u64> {
         .collect()
 }
 
+/// Nonempty, half-open image offsets covered by each FDE, in record order.
+/// The length is the FDE's address range, not the distance to the next start.
+pub fn fde_ranges(img: &[u8], start: usize, fmt: Format) -> Vec<std::ops::Range<u64>> {
+    fdes(img, start, fmt)
+        .into_iter()
+        .filter_map(|at| {
+            let mut r = Reader { img, at, fmt };
+            let len = r.fixed(4)? as usize;
+            r.img = img.get(..r.at.checked_add(len)?)?;
+            let cie = r.fde_cie(start)?;
+            if cie.fde_enc & 0x80 != 0 {
+                return None;
+            }
+            let begin = r.encoded(cie.fde_enc, start)?;
+            let size = r.value(cie.fde_enc)?;
+            if size == 0 || (cie.fde_enc & 8 != 0 && size > i64::MAX as u64) {
+                return None;
+            }
+            Some(begin..begin.checked_add(size)?)
+        })
+        .collect()
+}
+
 /// Decodes the frame pointer from a bounded GNU EH frame header, as an image offset.
 pub fn frame_pointer(img: &[u8], header: std::ops::Range<usize>, fmt: Format) -> Option<usize> {
     let img = img.get(..header.end)?;
@@ -289,12 +312,18 @@ fn fdes(img: &[u8], start: usize, fmt: Format) -> Vec<usize> {
     out
 }
 
+impl Reader<'_> {
+    fn fde_cie(&mut self, data_base: usize) -> Option<Cie> {
+        let id_at = self.at;
+        let id = self.fixed(4)? as usize;
+        parse_cie(self.img, id_at.checked_sub(id)?, data_base, self.fmt)
+    }
+}
+
 fn fde_start(img: &[u8], at: usize, data_base: usize, fmt: Format) -> Option<u64> {
     let mut r = Reader { img, at, fmt };
     r.fixed(4)?;
-    let id_at = r.at;
-    let id = r.fixed(4)?;
-    let cie = parse_cie(img, id_at.checked_sub(id as usize)?, data_base, fmt)?;
+    let cie = r.fde_cie(data_base)?;
     if !cie.augmented {
         return None;
     }
@@ -309,14 +338,7 @@ fn fde_pads(img: &[u8], at: usize, data_base: usize, base: u64, fmt: Format) -> 
     if len == 0 || len == 0xffff_ffff {
         return Vec::new();
     }
-    let id_at = r.at;
-    let Some(id) = r.fixed(4) else {
-        return Vec::new();
-    };
-    let Some(cie_at) = id_at.checked_sub(id as usize) else {
-        return Vec::new();
-    };
-    let Some(cie) = parse_cie(img, cie_at, data_base, fmt) else {
+    let Some(cie) = r.fde_cie(data_base) else {
         return Vec::new();
     };
     if !cie.augmented || !cie.has_lsda {
@@ -614,6 +636,53 @@ mod tests {
         t[fde_at + 17..fde_at + 21].fill(0);
         assert!(landing_pads(&t, 0, 0x8000_0000, Format::LE64).is_empty());
         assert_eq!(fde_starts(&t, 0, Format::LE64), [0x1000]);
+    }
+
+    #[test]
+    fn exact_fde_ranges_use_the_encoded_length_within_the_record() {
+        for fmt in [Format::LE64, BE32] {
+            let t = table_in(&[], fmt.big_endian);
+            let ranges = fde_ranges(&t, 0, fmt);
+            assert_eq!(ranges.len(), 1);
+            assert_eq!(ranges[0], 0x1000..0x1040);
+        }
+        let mut t = table(&[]);
+        let at = 4 + u32::from_le_bytes(t[..4].try_into().unwrap()) as usize;
+        t[at..at + 4].copy_from_slice(&8u32.to_le_bytes());
+        assert!(fde_ranges(&t, 0, Format::LE64).is_empty());
+    }
+
+    #[test]
+    fn exact_fde_ranges_rebase_only_the_initial_location() {
+        let fmt = Format {
+            image_base: 0x1_0000,
+            ..Format::LE64
+        };
+        let mut t = vec![1, 0x1b, 0xff, 0xff, 4, 0, 0, 0];
+        let cie = t.len();
+        t.extend_from_slice(&[12, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0x78, 16, 0, 0, 0]);
+        for (addr, size) in [(0x1_0010u64, 5u64), (0x1_0040, 9), (u64::MAX, 0x1_0001)] {
+            put32(&mut t, 20, false);
+            let id = (t.len() - cie) as u32;
+            put32(&mut t, id, false);
+            t.extend_from_slice(&addr.to_le_bytes());
+            t.extend_from_slice(&size.to_le_bytes());
+        }
+        put32(&mut t, 0, false);
+        assert_eq!(fde_ranges(&t, 0, fmt), [0x10..0x15, 0x40..0x49]);
+    }
+
+    #[test]
+    fn exact_fde_ranges_skip_empty_negative_and_overflowing_lengths() {
+        let mut t = table(&[]);
+        let at = 4 + u32::from_le_bytes(t[..4].try_into().unwrap()) as usize;
+        for size in [0i32, -1] {
+            t[at + 12..at + 16].copy_from_slice(&size.to_le_bytes());
+            assert!(fde_ranges(&t, 0, Format::LE64).is_empty());
+        }
+        t[at + 8..at + 12].copy_from_slice(&(-((at + 9) as i32)).to_le_bytes());
+        t[at + 12..at + 16].copy_from_slice(&1u32.to_le_bytes());
+        assert!(fde_ranges(&t, 0, Format::LE64).is_empty());
     }
 
     #[test]
