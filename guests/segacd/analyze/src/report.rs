@@ -119,6 +119,8 @@ pub struct Stats {
 pub struct Report {
     /// The main CPU's code in the boot ROM.
     pub main: Code,
+    /// Main RAM vector stubs with unambiguous constant writes.
+    pub main_stubs: BTreeMap<u32, [u8; 6]>,
     /// The main CPU instructions that write PRG-RAM.
     pub upload_sites: BTreeSet<u32>,
     /// The concrete runs of those instructions' frames.

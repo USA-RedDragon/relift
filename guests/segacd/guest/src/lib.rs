@@ -80,8 +80,12 @@ pub fn lift_with_sp(rom: &[u8], sp: &[u8]) -> Result<Bios, String> {
     check_reset(&report.sub, &upload.bytes, "sub")?;
     image[0x6000..end].copy_from_slice(sp);
     let image_id = Sha256::digest(rom).into();
+    let mut main_code = code_bytes(&report.main, rom, "main")?;
+    for (&pc, bytes) in &report.main_stubs {
+        main_code.insert(pc, bytes.to_vec());
+    }
     let main = m68k::emit(
-        &code_bytes(&report.main, rom, "main")?,
+        &main_code,
         "segacd_main",
         &["md_main.h"],
         ("md_main_read", "md_main_write"),

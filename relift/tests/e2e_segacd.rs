@@ -300,8 +300,29 @@ fn trap_rom() -> Vec<u8> {
             0xfffc,
         ]);
     }
+    for n in 0..16u16 {
+        let slot = 0xfd18 + n * 6;
+        let handler = 0x900 + n * 4;
+        emit_words(&mut rom, 0x80 + usize::from(n * 4), &[0xff, slot]);
+        emit_words(&mut rom, usize::from(handler), &[0x7001 + n, 0x4e73]);
+        main.extend([0x31fc, 0x4ef9, slot, 0x21fc, 0, handler, slot + 2]);
+    }
+    main.extend([0x13fc, 1, 0xa1, 0x2001, 0x7200, 0x244f]);
+    for n in 0..16u16 {
+        main.extend([
+            0x7000,
+            0x4e40 + n,
+            0x660c,
+            0x0c40,
+            n + 1,
+            0x6606,
+            0xb5cf,
+            0x6602,
+            0x5241,
+        ]);
+    }
     main.extend([
-        0x13fc, 1, 0xa1, 0x2001, 0x23f9, 0xa1, 0x2020, 0xff, 0x1000, 0x60f4,
+        0x33c1, 0xff, 0x1004, 0x23f9, 0xa1, 0x2020, 0xff, 0x1000, 0x60f4,
     ]);
     emit_words(&mut rom, 0x200, &main);
     rom[0x1000..0x7000].copy_from_slice(&sub);
@@ -383,7 +404,8 @@ fn disc_system_program_returns_from_each_sub_trap() {
     );
     success(&out);
     let ram = std::fs::read(root.join("ram.bin")).unwrap();
-    println!("Sub traps: {:02x?}", &ram[0x1000..0x1004]);
+    println!("Sub and Main traps: {:02x?}", &ram[0x1000..0x1006]);
+    assert_eq!(&ram[0x1004..0x1006], &[0, 16]);
     assert_eq!(&ram[0x1000..0x1004], &[0, 16, 0x60, 0x0d]);
     std::fs::remove_dir_all(&root).unwrap();
 }

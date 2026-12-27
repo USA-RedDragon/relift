@@ -161,7 +161,6 @@ fn walk<'a>(
 ) -> (Engine<'a>, u32) {
     let mut refs: Vec<u32> = Vec::new();
     let mut risks = Default::default();
-    let mut resumes = BTreeSet::new();
     let mut rounds = 0;
     loop {
         rounds += 1;
@@ -178,18 +177,28 @@ fn walk<'a>(
         for (t, k) in roots {
             eng.root(*t, k);
         }
-        for &pc in &resumes {
-            eng.root(pc, "trap-return");
-        }
-        eng.run_round(&mut risks);
-        let before = resumes.len();
-        for &pc in eng.found.keys() {
-            if arch.byte(pc) == Some(0x4e) && matches!(arch.byte(pc + 1), Some(0x40..=0x4f)) {
-                resumes.insert(pc + 2);
+        let mut resumes = BTreeSet::new();
+        loop {
+            eng.run_round(&mut risks);
+            let pending: Vec<_> = eng
+                .found
+                .keys()
+                .copied()
+                .filter(|&pc| {
+                    arch.byte(pc) == Some(0x4e)
+                        && matches!(arch.byte(pc + 1), Some(0x40..=0x4f))
+                        && resumes.insert(pc + 2)
+                })
+                .collect();
+            if pending.is_empty() || eng.truncated {
+                break;
+            }
+            for pc in pending {
+                eng.root(pc + 2, "trap-return");
             }
         }
         let nr = eng.datarefs();
-        if (nr == refs && resumes.len() == before) || rounds >= config.rounds {
+        if nr == refs || rounds >= config.rounds {
             return (eng, rounds);
         }
         refs = if rounds < 3 {
@@ -276,6 +285,42 @@ pub fn analyze_with_sp(bios: &[u8], config: Config, sp: &[u8]) -> Report {
     let Some(up) = pick else {
         return rep;
     };
+    let mut extended = roots.clone();
+    for (pc, _) in &roots {
+        if !(0xff_fd00..0xff_fd78).contains(pc) || !(pc - 0xff_fd00).is_multiple_of(6) {
+            continue;
+        }
+        let mut bytes = [None; 6];
+        let mut conflict = false;
+        for write in rep.accesses.iter().filter(|w| w.write) {
+            let addr = write.addr & 0xff_ffff;
+            for k in 0..u32::from(write.size) {
+                let Some(slot) = bytes.get_mut((addr + k).wrapping_sub(*pc) as usize) else {
+                    continue;
+                };
+                let value = write
+                    .value
+                    .and_then(|v| v.checked_shr(8 * (u32::from(write.size) - 1 - k)))
+                    .map(|v| v as u8);
+                conflict |= value.is_none() || (slot.is_some() && *slot != value);
+                *slot = value;
+            }
+        }
+        if conflict || bytes.contains(&None) {
+            continue;
+        }
+        let bytes = bytes.map(Option::unwrap);
+        if !bytes.starts_with(&[0x4e, 0xf9]) {
+            continue;
+        }
+        let target = u32::from_be_bytes(bytes[2..].try_into().unwrap()) & 0xff_ffff;
+        rep.main_stubs.insert(*pc, bytes);
+        extended.push((target, format!("ram-vector:{pc:06x}")));
+    }
+    if !rep.main_stubs.is_empty() {
+        let (extra, _) = walk(&main, &extended, None, config);
+        rep.main = code_of(&main, &extra, &extended.iter().map(|r| r.0).collect());
+    }
     let written = up.mask.iter().filter(|b| **b).count();
     let lo = up.mask.iter().position(|b| *b);
     let hi = up.mask.iter().rposition(|b| *b);
