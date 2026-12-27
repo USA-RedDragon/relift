@@ -304,6 +304,41 @@ TEST(apt_stops_at_a_home_menu_jump)
     CHECK_EQ(ctr_p.exit_code, RL_EXIT_SOFTWARE);
 }
 
+TEST(cfg_country_code_table_round_trips_and_rejects_gaps)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t cfg = service(c, "cfg:u"), out[16], count = 0;
+    CHECK(cfg != 0);
+    for (uint32_t id = 0; id <= 0xBB; id++) {
+        uint32_t code[] = { 0x00090040u, id };
+        CHECK_EQ(request(c, cfg, code, 2, out), RL_OK);
+        if (out[1] != CTR_OK) {
+            CHECK_EQ(out[1], 0xD90103FAu);
+            CHECK(id != 1 && id != 49 && id != 186);
+            continue;
+        }
+        CHECK(id != 0 && id != 7 && id != 0xBB);
+        CHECK_EQ(out[0], 0x00090080u);
+        if (id == 1)
+            CHECK_EQ(out[2], 'J' | 'P' << 8);
+        if (id == 49)
+            CHECK_EQ(out[2], 'U' | 'S' << 8);
+        if (id == 186)
+            CHECK_EQ(out[2], 'B' | 'M' << 8);
+        uint32_t lookup[] = { 0x000A0040u, out[2] };
+        CHECK_EQ(request(c, cfg, lookup, 2, out), RL_OK);
+        CHECK_EQ(out[0], 0x000A0080u);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], id);
+        count++;
+    }
+    CHECK_EQ(count, 133u);
+    uint32_t unknown[] = { 0x000A0040u, 'Z' | 'Z' << 8 };
+    CHECK_EQ(request(c, cfg, unknown, 2, out), RL_PENDING);
+}
+
 TEST(cfg_answers_the_blocks_libctru_reads)
 {
     if (!T_FIXTURE(boot()))
