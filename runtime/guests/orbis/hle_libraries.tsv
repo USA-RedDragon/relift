@@ -167,6 +167,7 @@ sceKernelMapDirectMemory	libkernel	ps5
 sceKernelMapDirectMemory2	libkernel	ps5
 getargc	libkernel	ps5
 getargv	libkernel	ps5
+sceKernelGetProcParam	libkernel	ps5
 clock_gettime	libkernel	ps5
 gettimeofday	libkernel	ps5
 scePthreadAttrGetstacksize	libkernel	ps5

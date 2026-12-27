@@ -101,7 +101,7 @@ static const char *const g_imports[] = {
     "sceSslInit", "sceHttp2Init", "sceHttp2Term",
     "sceSysmoduleIsLoaded", "sceSysmoduleLoadModule", "sceSysmoduleUnloadModule",
     "scePadSetVibration", "scePadSetLightBar", "scePadResetLightBar", "scePadSetTriggerEffect", "scePadGetTriggerEffectState",
-    "getargc", "getargv", "clock_gettime", "gettimeofday",
+    "getargc", "getargv", "clock_gettime", "gettimeofday", "sceKernelGetProcParam",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
     "pthread_setspecific", "pthread_equal", "pthread_mutex_unlock", "pthread_cond_timedwait", "poll", "pthread_rwlock_unlock",
@@ -836,6 +836,19 @@ static uint64_t argc_fn(rl_ctx *c, uint8_t *mem)
                !strcmp((const char *)mem + rl_ld64(mem, argv + 16), "two");
     c->r[RL_X64_RDI] = good ? 23 : 1;
     CALL_SLOT(SLOT_EXIT, CODE + 0x1b0, CODE + 0x1a8);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+#define TEST_PROC_PARAM UINT64_C(0x100004000)
+
+static uint64_t proc_param_fn(rl_ctx *c, uint8_t *mem)
+{
+    c->r[RL_X64_RDI] = UINT64_MAX;
+    c->r[RL_X64_RSI] = UINT64_MAX;
+    CALL_SLOT(SLOT_MISSING, CODE + 0x1d0, CODE + 0x1c0);
+    uint64_t addr = c->r[RL_X64_RAX];
+    c->r[RL_X64_RDI] = addr == TEST_PROC_PARAM && rl_ld64(mem, addr) == 0x12345678 ? 23 : 1;
+    CALL_SLOT(SLOT_EXIT, CODE + 0x1e0, CODE + 0x1d0);
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
@@ -1702,6 +1715,7 @@ static uint64_t av_free_fn(rl_ctx *c, uint8_t *mem)
 static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x180, 0x40, 0, argc_fn },
+    { CODE + 0x1c0, 0x30, 0, proc_param_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
     { CODE + 0x3c0, 8, 0, policy_probe_fn },
     { CODE + 0x3e0, 8, 0, net_errno_probe_fn },
@@ -3108,6 +3122,30 @@ TEST(orbis_getargv_and_getargc_return_the_staged_guest_arguments)
         char out[1024];
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 23);
     }
+}
+
+TEST(orbis_sce_get_proc_param_returns_main_program_pointer_or_stops_by_name)
+{
+    rl_orbis_segment segs[3];
+    fill_segments(segs);
+    const uint64_t marker = 0x12345678;
+    segs[2] = (rl_orbis_segment){ .addr = TEST_PROC_PARAM, .size = RL_ORBIS_PAGE, .data = (const uint8_t *)&marker,
+                                   .data_size = sizeof marker, .prot = RL_ORBIS_PROT_READ };
+    const rl_orbis_import imports[] = {
+        { SLOT_MISSING, UINT64_C(0xf79f6aadaccf22b8), "libkernel", "libkernel" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, 2, NULL, 0);
+    p.entry = CODE + 0x1c0;
+    p.gfx10 = true;
+    p.segment_count = 3;
+    p.proc_param = TEST_PROC_PARAM;
+    run_args a = { &p, NULL };
+    char out[2048];
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 23);
+    p.proc_param = 0;
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+    CHECK(strstr(out, "sceKernelGetProcParam: no staged process parameter") != NULL);
 }
 
 TEST(orbis_tls_lookup_uses_the_thread_pointer_and_zero_fills_tbss)

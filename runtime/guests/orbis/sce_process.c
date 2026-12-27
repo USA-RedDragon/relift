@@ -1,6 +1,15 @@
 #include "orbis_int.h"
 #include "hle_handlers.h"
 
+uint64_t h_sceKernelGetProcParam(rl_orbis_call *k)
+{
+    (void)k;
+    uint64_t addr = rl_orbis_proc_param();
+    if (!addr)
+        rl_orbis_stop("orbis-process", "sceKernelGetProcParam: no staged process parameter");
+    return addr;
+}
+
 static int g_argc = -1;
 static uint64_t g_argv;
 
