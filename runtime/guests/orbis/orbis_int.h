@@ -175,7 +175,9 @@ int rl_orbis_flex_map(uint64_t out, uint64_t len, uint32_t prot, bool fixed, boo
 int rl_orbis_set_memory_parameters(uint64_t flexible_bytes, bool extended);
 uint64_t rl_orbis_memory_budget(uint64_t flexible_bytes, bool extended);
 uint64_t rl_orbis_direct_pool(void);
-int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t align, uint64_t out);
+enum { RL_ORBIS_DIRECT_CACHED = 11, RL_ORBIS_DIRECT_CACHED_SHARED = 12 };
+int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t align, uint32_t type, uint64_t out);
+bool rl_orbis_direct_view_info(uint64_t addr, uint32_t *type, uint32_t *protection);
 enum { RL_ORBIS_DIRECT_HOST_PAGE = -1 };
 int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, bool fixed, uint64_t offset, uint64_t align);
 int rl_orbis_direct_release(uint64_t offset, uint64_t size);

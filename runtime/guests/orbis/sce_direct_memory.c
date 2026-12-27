@@ -1,27 +1,42 @@
 #include "orbis_int.h"
 #include "hle_handlers.h"
 
+/** Native title measurements used type 11 for cached CPU writes and reads:
+ * https://github.com/sainsaji/EVO-PLAYER-PS5/blob/3d7804bf9cd7b08857f9b75057950193ef70df48/docs/hardware/memory-budget.md
+ * Native RADV uses type 12 with CPU/GPU access:
+ * https://github.com/mihawk-99/PS5_Mesa/blob/25771336e69cad54f8d8a6dacdfa198fd00cf9a9/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c
+ * SharpProspero corroborates the listed cached (11) and cached shared (12) constants only:
+ * https://github.com/SvenGDK/SharpProspero/blob/5dfdb4b0b166e83dc9ae275001afb695f12c7174/src/SharpProspero/Interop/Kernel/KernelMemory.cs#L18-L22
+ * CPU backing is identical here; no GPU cache-coherency contract is implied.
+ */
+static uint32_t direct_type(rl_orbis_call *k, const char *name, unsigned index)
+{
+    uint32_t type = (uint32_t)k->a[index];
+    if (type != RL_ORBIS_DIRECT_CACHED && type != RL_ORBIS_DIRECT_CACHED_SHARED)
+        rl_orbis_stop_import_args(k->a, "orbis-memory", name, "unsupported memory type");
+    return type;
+}
+
 uint64_t h_sceKernelAllocateDirectMemory(rl_orbis_call *k)
 {
-    if ((uint32_t)k->a[4] != 12)
-        rl_orbis_stop("orbis-memory", "sceKernelAllocateDirectMemory: unsupported memory type %u", (uint32_t)k->a[4]);
-    return rl_orbis_sce_error(rl_orbis_direct_allocate(k->a[0], k->a[1], k->a[2], k->a[3], k->a[5]));
+    uint32_t type = direct_type(k, "sceKernelAllocateDirectMemory", 4);
+    return rl_orbis_sce_error(rl_orbis_direct_allocate(k->a[0], k->a[1], k->a[2], k->a[3], type, k->a[5]));
 }
 
 uint64_t h_sceKernelMapDirectMemory(rl_orbis_call *k)
 {
     uint32_t prot = (uint32_t)k->a[2], flags = (uint32_t)k->a[3];
     if (prot != 0 && prot != 1 && prot != 3)
-        rl_orbis_stop("orbis-memory", "sceKernelMapDirectMemory: unsupported protection %#x", prot);
+        rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelMapDirectMemory", "unsupported protection");
     if (flags != 0 && flags != 0x10)
-        rl_orbis_stop("orbis-memory", "sceKernelMapDirectMemory: unsupported flags %#x", flags);
+        rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelMapDirectMemory", "unsupported flags");
     int rc = rl_orbis_direct_map(k->a[0], k->a[1], prot, flags == 0x10, k->a[4], k->a[5]);
     if (rc == RL_ORBIS_DIRECT_HOST_PAGE)
-        rl_orbis_stop("orbis-memory", "sceKernelMapDirectMemory: view exceeds host page granularity");
+        rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelMapDirectMemory", "view exceeds host page granularity");
     if (rc == RL_ORBIS_EOPNOTSUPP)
-        rl_orbis_stop("orbis-memory", "sceKernelMapDirectMemory: unsupported overlapping fixed view");
+        rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelMapDirectMemory", "unsupported overlapping fixed view");
     if (rc == RL_ORBIS_EIO)
-        rl_orbis_stop("orbis-memory", "sceKernelMapDirectMemory: could not publish or restore the view");
+        rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelMapDirectMemory", "could not publish or restore the view");
     return rl_orbis_sce_error(rc);
 }
 
@@ -34,9 +49,9 @@ uint64_t h_sceKernelReleaseDirectMemory(rl_orbis_call *k)
 {
     int rc = rl_orbis_direct_release(k->a[0], k->a[1]);
     if (rc == RL_ORBIS_EBUSY)
-        rl_orbis_stop("orbis-memory", "sceKernelReleaseDirectMemory: allocation still has live views");
+        rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelReleaseDirectMemory", "allocation still has live views");
     if (rc == RL_ORBIS_EOPNOTSUPP)
-        rl_orbis_stop("orbis-memory", "sceKernelReleaseDirectMemory: unsupported partial release");
+        rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelReleaseDirectMemory", "unsupported partial release");
     return rl_orbis_sce_error(rc);
 }
 
@@ -57,8 +72,8 @@ uint64_t h_sceKernelGetDirectMemorySize(rl_orbis_call *k)
 
 uint64_t h_sceKernelAllocateMainDirectMemory(rl_orbis_call *k)
 {
-    uint64_t size = direct_pool(k, "sceKernelAllocateMainDirectMemory");
-    if ((uint32_t)k->a[2] != 12)
-        rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelAllocateMainDirectMemory", "unsupported direct memory type");
-    return rl_orbis_sce_error(rl_orbis_direct_allocate(0, size, k->a[0], k->a[1], k->a[3]));
+    const char *name = "sceKernelAllocateMainDirectMemory";
+    uint64_t size = direct_pool(k, name);
+    uint32_t type = direct_type(k, name, 2);
+    return rl_orbis_sce_error(rl_orbis_direct_allocate(0, size, k->a[0], k->a[1], type, k->a[3]));
 }

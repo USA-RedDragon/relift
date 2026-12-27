@@ -143,7 +143,7 @@ TEST(orbis_libc_transfer_preserves_overlap_through_direct_memory_aliases)
     CHECK_EQ(rl_orbis_init(NULL), 0);
     const uint64_t io = rl_orbis_kernel_alloc(RL_ORBIS_PAGE);
     CHECK(io != 0);
-    CHECK_EQ(rl_orbis_direct_allocate(0, 4 * RL_ORBIS_PAGE, RL_ORBIS_PAGE, RL_ORBIS_PAGE, io), 0);
+    CHECK_EQ(rl_orbis_direct_allocate(0, 4 * RL_ORBIS_PAGE, RL_ORBIS_PAGE, RL_ORBIS_PAGE, RL_ORBIS_DIRECT_CACHED_SHARED, io), 0);
     const uint64_t offset = rl_orbis_ld64(io);
     CHECK_EQ(rl_orbis_direct_map(io + 8, RL_ORBIS_PAGE, 3, false, offset, RL_ORBIS_PAGE), 0);
     CHECK_EQ(rl_orbis_direct_map(io + 16, RL_ORBIS_PAGE, 3, false, offset, RL_ORBIS_PAGE), 0);

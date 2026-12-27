@@ -125,7 +125,7 @@ TEST(orbis_native_identity_shares_image_stack_heap_and_direct_views)
     *(volatile uint64_t *)(uintptr_t)stack = rl_orbis_ld64(DATA) + 1;
     *(volatile uint64_t *)(uintptr_t)heap = rl_orbis_ld64(stack) + 1;
     CHECK_EQ(rl_orbis_ld64(heap), 125);
-    CHECK_EQ(rl_orbis_direct_allocate(0, page, page, page, DATA), 0);
+    CHECK_EQ(rl_orbis_direct_allocate(0, page, page, page, RL_ORBIS_DIRECT_CACHED_SHARED, DATA), 0);
     CHECK_EQ(rl_orbis_direct_map(DATA + 8, page, rw, false, 0, page), 0);
     CHECK_EQ(rl_orbis_direct_map(DATA + 16, page, rw, false, 0, page), 0);
     uint64_t a = rl_orbis_ld64(DATA + 8), b = rl_orbis_ld64(DATA + 16);
@@ -6496,6 +6496,43 @@ TEST(orbis_ps5_memory_pool_matches_package_budget_and_allocation_bounds)
     CHECK_EQ(H2("sceKernelReleaseDirectMemory", rl_orbis_ld64(io), page), 0);
     CHECK_EQ((uint32_t)H6("sceKernelMapFlexibleMemory", io, 512 * mib + page, 3, 0, 0, 0), 0x8002000cu);
 }
+
+#ifndef _WIN32
+static int direct_type11_fixture(void *arg)
+{
+    (void)arg;
+    if (rl_orbis_set_memory_parameters(UINT64_C(448) << 20, false))
+        return 90;
+    g_c = boot(NULL);
+    if (!g_c)
+        return 91;
+    uint64_t io = scratch();
+    const uint64_t page = RL_ORBIS_PAGE;
+    if (H6("sceKernelAllocateDirectMemory", 0, 8 * page, page, page, 11, io) ||
+        H6("sceKernelAllocateMainDirectMemory", page, page, 11, io + 8, 0, 0))
+        return 92;
+    uint64_t offset = rl_orbis_ld64(io), second = rl_orbis_ld64(io + 8);
+    if (offset == second || H6("sceKernelMapDirectMemory", io + 16, page, 3, 0, offset, page))
+        return 93;
+    uint64_t view = rl_orbis_ld64(io + 16);
+    const uint64_t marker = 0xa385;
+    uint32_t type, protection;
+    if (!rl_orbis_direct_view_info(view, &type, &protection) || type != RL_ORBIS_DIRECT_CACHED || protection != 3 ||
+        !rl_orbis_write(view, &marker, sizeof marker) || rl_orbis_ld64(view) != marker)
+        return 94;
+    if (H2("sceKernelMunmap", view, page) || H2("sceKernelReleaseDirectMemory", offset, page) ||
+        H2("sceKernelReleaseDirectMemory", second, page))
+        return 95;
+    return 0;
+}
+
+TEST(orbis_ps5_direct_type11_backs_cpu_views_for_both_allocators)
+{
+    char out[4096];
+    CHECK_EQ(in_child(direct_type11_fixture, NULL, out, sizeof out), 0);
+}
+
+#endif
 
 TEST(orbis_sce_direct_views_share_backing_across_unmap)
 {

@@ -49,11 +49,13 @@ typedef struct direct_view {
     struct direct_view *next;
     direct_alloc *alloc;
     uint64_t addr, size;
+    uint32_t protection;
 } direct_view;
 
 struct direct_alloc {
     direct_alloc *next;
     uint64_t offset, size;
+    uint32_t type;
     rl_shm backing;
 };
 
@@ -604,7 +606,7 @@ uint64_t rl_orbis_direct_pool(void)
     return limit;
 }
 
-int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t align, uint64_t out)
+int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t align, uint32_t type, uint64_t out)
 {
     if (!size || size % RL_ORBIS_PAGE || !direct_align(align) || lo >= hi || hi > INT64_MAX)
         return RL_ORBIS_EINVAL;
@@ -632,6 +634,7 @@ int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t a
                 if (rl_orbis_write(out, &offset, sizeof offset)) {
                     a->offset = offset;
                     a->size = size;
+                    a->type = type;
                     a->next = *p;
                     *p = a;
                     rc = 0;
@@ -690,7 +693,7 @@ int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, bool fixed, 
             free(v);
             rc = rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, RL_VM_DISCARD) ? RL_ORBIS_EIO : RL_ORBIS_ENOMEM;
         } else {
-            *v = (direct_view){ g_direct_views, a, addr, size };
+            *v = (direct_view){ g_direct_views, a, addr, size, prot };
             g_direct_views = v;
             if (!rl_orbis_write(out, &addr, sizeof addr))
                 rc = RL_ORBIS_EIO;
@@ -698,6 +701,23 @@ int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, bool fixed, 
     }
     pthread_mutex_unlock(&g_lock);
     return rc;
+}
+
+bool rl_orbis_direct_view_info(uint64_t addr, uint32_t *type, uint32_t *protection)
+{
+    pthread_mutex_lock(&g_lock);
+    direct_view *v = g_direct_views;
+    while (v && (addr < v->addr || addr - v->addr >= v->size))
+        v = v->next;
+    bool found = v != NULL;
+    if (found) {
+        if (type)
+            *type = v->alloc->type;
+        if (protection)
+            *protection = v->protection;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return found;
 }
 
 int rl_orbis_direct_release(uint64_t offset, uint64_t size)
