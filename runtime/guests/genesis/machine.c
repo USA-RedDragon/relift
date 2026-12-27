@@ -272,7 +272,9 @@ uint64_t md_main_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
 static uint8_t tas(void *opaque, uint32_t addr)
 {
     md_machine *m = opaque;
-    return (uint8_t)md_main_read(m->state->main_thread->ctx, m->state->mem, addr, 1);
+    uint8_t value = md_bus_tas(&m->bus, main_now(m), addr, false);
+    md_machine_charge(m);
+    return value;
 }
 
 void md_main_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64_t value)

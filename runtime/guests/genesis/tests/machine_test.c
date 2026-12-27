@@ -7,6 +7,18 @@ static md_machine machine;
 static const rl_guest_desc guest = {.name = "md", .page_size = 4096, .address_bits = 32, .tick_hz = MD_MCLK_PAL};
 static const uint8_t rom[65536] = {0};
 
+TEST(md_machine_68000_tas_does_not_write_on_the_default_console)
+{
+    md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom}};
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    md_bus_write16(&machine.bus, 0, 0xff0040, 0x1a05);
+    rl_ctx *ctx = machine.state->main_thread->ctx;
+    CHECK_EQ(rl_m68k_tas(ctx, machine.state->mem, 0xff0041), 0x05u);
+    CHECK_EQ(md_bus_read16(&machine.bus, 0, 0xff0040), 0x1a05u);
+    md_machine_free(&machine);
+}
+
 TEST(md_machine_routes_pad_and_region_through_the_main_bus)
 {
     md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom}, .pal = true};
