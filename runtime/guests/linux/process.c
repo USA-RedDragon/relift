@@ -202,8 +202,13 @@ int64_t lx_fork(rl_ctx *c, const uint64_t a[6])
         return -L_EPERM;
     bool vfork = (flags & L_CLONE_VFORK) != 0;
     int vp[2] = { -1, -1 };
-    if (vfork && hio_pipe(vp) < 0)
+    void *mounts = (flags & CLONE_NEWNS_) ? lx_mnt_copy_new() : NULL;
+    if ((flags & CLONE_NEWNS_) && !mounts)
+        return -L_ENOMEM;
+    if (vfork && hio_pipe(vp) < 0) {
+        lx_mnt_copy_free(mounts);
         return -L_EAGAIN;
+    }
     lx_threads_fork(RL_FORK_PREPARE);
     rl_vm_fork(&lx.vm, RL_FORK_PREPARE);
     rl_log_fork(RL_FORK_PREPARE);
@@ -212,6 +217,7 @@ int64_t lx_fork(rl_ctx *c, const uint64_t a[6])
         rl_log_fork(RL_FORK_PARENT);
         rl_vm_fork(&lx.vm, RL_FORK_PARENT);
         lx_threads_fork(RL_FORK_PARENT);
+        lx_mnt_copy_free(mounts);
         if (pid < 0) {
             if (vfork) {
                 hio_close(vp[0]);
@@ -244,7 +250,7 @@ int64_t lx_fork(rl_ctx *c, const uint64_t a[6])
     lx_keys_fork_child();
     lx_mnt_forked();
     if (flags & CLONE_NEWNS_)
-        lx_mnt_unshare();
+        lx_mnt_unshare(mounts);
     start_helper();
     if (vfork)
         hio_close(vp[0]);

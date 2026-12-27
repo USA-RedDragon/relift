@@ -100,7 +100,13 @@ int64_t lx_mnt_propagation(const char *dst, uint32_t flags);
 int64_t lx_mnt_umount(const char *dst, uint32_t flags);
 
 /** @brief unshare and clone with CLONE_NEWNS: the process gets its own copy of the table (every mount with a new id, the file systems shared with the namespace it leaves), or renumbers the table in place when no other process shares it. */
-int64_t lx_mnt_unshare(void);
+int64_t lx_mnt_unshare(void *copy);
+
+/** @brief Room for a copy of the table, taken before a fork so that its failure reaches the caller; lx_mnt_unshare uses it up. NULL when there is no memory. */
+void *lx_mnt_copy_new(void);
+
+/** @brief Gives back room from lx_mnt_copy_new in a process that does not use it. */
+void lx_mnt_copy_free(void *copy);
 
 /** @brief pivot_root(2) after the lookups and the privilege, in the kernel's order: EINVAL for a shared mount at put_old or above new_root or the root, a locked new_root, new_root not a mount point or put_old not at or under it; EBUSY when new_root or put_old is on the root's own mount. Then new_root is the root, the old root is mounted at put_old, and the working directory follows. */
 int64_t lx_mnt_pivot(const char *new_root, const char *put_old);

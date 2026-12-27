@@ -90,6 +90,8 @@ int64_t hio_pidfd_open(int32_t pid);
 
 /** @brief Zeroed memory of n bytes that a forked child shares with its parent (anonymous MAP_SHARED; plain memory on Windows, which does not fork), or NULL. */
 void *hio_shared_alloc(size_t n);
+/** @brief Frees this process's view of n bytes from hio_shared_alloc; NULL is allowed. */
+void hio_shared_free(void *p, size_t n);
 
 /** @brief Whether host process pid is still running (a process the caller may not signal counts as running). */
 bool hio_pid_alive(int32_t pid);

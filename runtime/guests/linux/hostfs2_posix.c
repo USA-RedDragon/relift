@@ -53,6 +53,12 @@ void *hio_shared_alloc(size_t n)
     return p == MAP_FAILED ? NULL : p;
 }
 
+void hio_shared_free(void *p, size_t n)
+{
+    if (p)
+        munmap(p, n);
+}
+
 void hio_yield(void) { sched_yield(); }
 
 bool hio_pid_alive(int32_t pid) { return kill((pid_t)pid, 0) == 0 || errno == EPERM; }

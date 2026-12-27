@@ -29,6 +29,7 @@
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <sys/uio.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #endif
 
@@ -1433,7 +1434,6 @@ static bool become_ns_root(void)
     return geteuid() == 0;
 }
 
-/** @brief In a child where relift itself is privileged: a guest with every capability runs the mount, swap and quota-set calls, and none changes the host. The exit status is the count of failed checks, 77 when user namespaces are off. */
 /** @brief Counts a failed check of privileged_child, naming it on stderr: 1 when cond is true, else 0. */
 static int failed(bool cond, const char *what, int line)
 {
@@ -1442,6 +1442,7 @@ static int failed(bool cond, const char *what, int line)
     return cond;
 }
 
+/** @brief In a child where relift itself is privileged: a guest with every capability runs the mount, swap and quota-set calls, and none changes the host. The exit status is the count of failed checks, 77 when user namespaces are off. */
 static int privileged_child(t_scoped_dir *d)
 {
     if (!become_ns_root())
@@ -2439,6 +2440,49 @@ TEST(pivot_root_and_mount_namespaces_follow_the_kernel_in_the_guests_view)
     CHECK_EQ(WEXITSTATUS(st), 0);
 #endif
 }
+
+#if defined(__linux__)
+static int newns_nomem_child(t_scoped_dir *d)
+{
+    rl_ctx *c = boot(d);
+    if (!c)
+        return 90;
+    const uint32_t ids[3] = { 0, 0, 0 };
+    lx_cred_seed(ids, ids, NULL, 0, true);
+    char statm[128];
+    if (slurp("/proc/self/statm", statm, sizeof statm) <= 0)
+        return 91;
+    struct rlimit lim;
+    if (getrlimit(RLIMIT_AS, &lim))
+        return 92;
+    lim.rlim_cur = (rlim_t)strtoull(statm, NULL, 10) * (rlim_t)sysconf(_SC_PAGESIZE) + (64u << 10);
+    if (setrlimit(RLIMIT_AS, &lim))
+        return 93;
+    int64_t pid = sys(c, NR_clone, 0x20000 | 17, 0, 0, 0, 0);
+    if (pid == 0)
+        _Exit(0);
+    if (pid > 0) {
+        int st = 0;
+        waitpid((pid_t)pid, &st, 0);
+        return 1;
+    }
+    return pid == -L_ENOMEM ? 0 : 2;
+}
+
+TEST(clone_newns_fails_when_the_mount_table_cannot_be_copied)
+{
+    T_SCOPED_DIR(d);
+    fflush(NULL);
+    pid_t p = fork();
+    if (p == 0)
+        _exit(newns_nomem_child(&d));
+    CHECK(p > 0);
+    int st = 0;
+    CHECK_EQ(waitpid(p, &st, 0), p);
+    CHECK(WIFEXITED(st));
+    CHECK_EQ(WEXITSTATUS(st), 0);
+}
+#endif
 
 TEST(stat_of_a_deep_path_without_mounts_bench)
 {

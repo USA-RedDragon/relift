@@ -350,6 +350,12 @@ int64_t hio_pidfd_open(int32_t pid)
 
 void *hio_shared_alloc(size_t n) { return calloc(1, n); }
 
+void hio_shared_free(void *p, size_t n)
+{
+    (void)n;
+    free(p);
+}
+
 void hio_yield(void) { SwitchToThread(); }
 
 bool hio_pid_alive(int32_t pid)

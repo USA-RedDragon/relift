@@ -32,6 +32,12 @@ enum { FL_KEEP = 1, FL_PUNCH = 2, FL_ZERO = 0x10, SFR_WRITE = 2, SFR_WAIT_AFTER 
 
 void *hio_shared_alloc(size_t n) { return calloc(1, n); }
 
+void hio_shared_free(void *p, size_t n)
+{
+    (void)n;
+    free(p);
+}
+
 void hio_yield(void)
 {
     if (__wasi_sched_yield() != 0)

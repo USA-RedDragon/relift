@@ -1017,17 +1017,22 @@ static void renumber(void)
     }
 }
 
-int64_t lx_mnt_unshare(void)
+void *lx_mnt_copy_new(void) { return T ? hio_shared_alloc(sizeof *T) : NULL; }
+
+void lx_mnt_copy_free(void *copy) { hio_shared_free(copy, sizeof *T); }
+
+int64_t lx_mnt_unshare(void *copy)
 {
     if (!T)
         return -L_ENOMEM;
     if (__atomic_load_n(&T->procs, __ATOMIC_ACQUIRE) <= 1) {
+        lx_mnt_copy_free(copy);
         lock();
         renumber();
         unlock();
         return 0;
     }
-    mnt_table *n = hio_shared_alloc(sizeof *n);
+    mnt_table *n = copy ? copy : lx_mnt_copy_new();
     if (!n)
         return -L_ENOMEM;
     lock();
