@@ -13,7 +13,7 @@
 
 /** @brief v_mov_b32 v4, s2; global_store_dword v0, v4, s[0:1]; s_endpgm */
 static const uint32_t code[] = { 0x7e080202, 0xdc708000, 0x00000400, 0xbf810000 };
-static uint32_t mem[1024];
+static uint32_t mem[RL_ORBIS_PAGE / 4 + 1];
 static unsigned window_reads;
 static bool rd(uint64_t a, void *dst, size_t n)
 {
@@ -311,20 +311,20 @@ struct view_live_case {
     size_t code_bytes, spv_bytes;
 };
 
-static void run_view_live_case(const struct view_live_case *c, const uint32_t sgpr[8], const uint32_t *initial,
-                               const uint32_t *expected, size_t bytes, const char *failure)
+static void run_view_at(const struct view_live_case *c, const uint32_t sgpr[8], const uint32_t *initial,
+                               const uint32_t *expected, size_t bytes, const char *failure, uint32_t base)
 {
     const rl_orbis_compute kernel = {
         .code = c->code, .code_bytes = c->code_bytes, .spv = c->spv, .spv_bytes = c->spv_bytes,
         .rsrc2 = 0x90, .threads = { 1, 1, 1 }, .rsrc1_mode = 0xc0000,
-        .base = 16, .bytes = bytes, .raw_buffer = true, .wave64 = true, .view_abi = 1,
+        .base = base, .bytes = bytes, .raw_buffer = true, .wave64 = true, .view_abi = 1,
     };
     uint32_t commands[] = {
         SH(0x207, 3), 1, 1, 1, SH(0x20c, 2), 8, 0,
         SH(0x212, 2), 0xc0000, 0x90, SH(0x240, 8), 0, 0, 0, 0, 0, 0, 0, 0,
     };
     memcpy(commands + sizeof commands / sizeof *commands - 8, sgpr, 8 * sizeof *sgpr);
-    memcpy(mem + 4, initial, bytes);
+    memcpy(mem + base / 4, initial, bytes);
     memcpy(mem + 64, commands, sizeof commands);
     memcpy(mem + 512, c->code, c->code_bytes);
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
@@ -337,12 +337,55 @@ static void run_view_live_case(const struct view_live_case *c, const uint32_t sg
     view_writes = 0;
     CHECK_EQ(rl_orbis_compute_dispatch(&kernel, p, &packet, &d), failure == NULL);
     CHECK_EQ(view_writes, failure ? 0 : 1);
-    CHECK_EQ(memcmp(mem + 4, expected, bytes), 0);
+    CHECK_EQ(memcmp(mem + base / 4, expected, bytes), 0);
     if (failure) {
         fprintf(stderr, "%s\n", p->error);
         CHECK(strstr(p->error, failure) != NULL);
     }
     rl_orbis_pm4_free(p);
+}
+
+static void run_view_live_case(const struct view_live_case *c, const uint32_t sgpr[8], const uint32_t *initial,
+                               const uint32_t *expected, size_t bytes, const char *failure)
+{
+    run_view_at(c, sgpr, initial, expected, bytes, failure, 16);
+}
+
+TEST(orbis_compute_live_view_executes_scalar_and_atomic_buffer_forms)
+{
+    static const uint32_t scalar90_code[] = { 0xbeea0384, 0xbeeb0388, 0xbe88038c, 0xf4200400, 0xfa000010, 0xf4200440, 0xd4000010, 0xf4200480, 0xd6000010, 0xf42004c0, 0x10000010, 0xbf8c0000, 0x7e020210, 0x7e040211, 0x7e060212, 0x7e080213, 0xe0780000, 0x80010100, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t scalar90_spv[] = {
+#include "compute_scalar90_spv.inc"
+    };
+    const struct view_live_case scalar90 = { scalar90_code, scalar90_spv, sizeof scalar90_code, sizeof scalar90_spv };
+    static const uint32_t atomic93_code[] = { 0x7e020206, 0xe0c84000, 0x80000100, 0xbf8c0000, 0xe0700000, 0x80010100, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t atomic93_spv[] = {
+#include "compute_atomic93_spv.inc"
+    };
+    const struct view_live_case atomic93 = { atomic93_code, atomic93_spv, sizeof atomic93_code, sizeof atomic93_spv };
+    static const uint32_t extreme94_code[] = { 0x7e020207, 0xe0fc4000, 0x80000100, 0xbf8c0000, 0xdc708000, 0x00040100, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t extreme94_spv[] = {
+#include "compute_extreme94_spv.inc"
+    };
+    const struct view_live_case extreme94 = { extreme94_code, extreme94_spv, sizeof extreme94_code, sizeof extreme94_spv };
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    const uint32_t input[] = { 1, 2, 3, 4, 0xface1234, 6, 7, 8 };
+    uint32_t sgpr[] = { 16, 0, 32, 0x31014fac, 16, 0, 16, 0x31014fac };
+    run_view_live_case(&scalar90, sgpr, input, (const uint32_t[]){ 0xface1234, 6, 7, 8, 0xface1234, 6, 7, 8 }, sizeof input, NULL);
+    sgpr[2] = 31;
+    run_view_live_case(&scalar90, sgpr, input, input, sizeof input, "compute live view fault 0x4");
+    uint32_t args[] = { RL_ORBIS_PAGE - 4, 0, 4, 0x31014fac, RL_ORBIS_PAGE, 0, 4, 0x31014fac };
+    const uint32_t pair[] = { 7, 0 };
+    run_view_at(&atomic93, args, pair, pair, sizeof *pair, "compute live view miss", args[0]);
+    run_view_at(&atomic93, args, pair, (const uint32_t[]){ 11, 7 }, sizeof pair, NULL, args[0]);
+    args[6] = 0;
+    args[7] = 0x80000001;
+    const uint32_t floats[] = { 1, 0 };
+    run_view_at(&extreme94, args, floats, (const uint32_t[]){ 0x80000000, 1 }, sizeof floats, NULL, args[0]);
+    args[7] = 0xff800003;
+    run_view_at(&extreme94, args, floats, (const uint32_t[]){ 0xffc00003, 1 }, sizeof floats, NULL, args[0]);
 }
 
 TEST(orbis_compute_live_view_executes_wider_buffer_forms)
