@@ -398,10 +398,12 @@ static void command(rl_n64 *m, uint16_t cmd)
         motor_stop(m);
         break;
     case 0x06:
-        d->ctl.standby_off = true;
+        d->ctl.standby_off = (d->io.data & 0x0100u) != 0;
+        d->ctl.standby_delay = (uint16_t)((d->io.data & 0xFFu) * 0x17u);
         break;
     case 0x07:
-        d->ctl.sleep_off = true;
+        d->ctl.sleep_off = (d->io.data & 0x0100u) != 0;
+        d->ctl.sleep_delay = (uint16_t)((d->io.data & 0xFFu) * 0x17u);
         break;
     case 0x08:
         d->io.disk_changed = false;

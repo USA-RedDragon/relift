@@ -204,6 +204,35 @@ TEST(n64_dd_sleep_stops_the_spindle_and_standby_leaves_it_spinning)
     mach_free(&t);
 }
 
+TEST(n64_dd_programs_and_disables_each_motor_timer)
+{
+    mach t;
+    mach_new(&t, NULL, 0, true);
+    const uint32_t motor = ST_HEAD_RETRACTED | ST_SPINDLE_STOPPED;
+    const uint64_t second = 93750000u;
+    CHECK_EQ(cmd(&t, 0x06, 0x0101) & (ST_MECHA | ST_ERROR), ST_MECHA);
+    CHECK_EQ(cmd(&t, 0x07, 0x0101) & (ST_MECHA | ST_ERROR), ST_MECHA);
+    CHECK_EQ(cmd(&t, 0x05, 0) & motor, 0u);
+    advance(&t, 4 * second);
+    CHECK_EQ(rd(&t, ASIC_STATUS) & motor, 0u);
+    CHECK_EQ(cmd(&t, 0x0D, 0) & motor, ST_HEAD_RETRACTED);
+    advance(&t, 4 * second);
+    CHECK_EQ(rd(&t, ASIC_STATUS) & motor, ST_HEAD_RETRACTED);
+
+    CHECK_EQ(cmd(&t, 0x06, 1) & (ST_MECHA | ST_ERROR), ST_MECHA);
+    CHECK_EQ(cmd(&t, 0x07, 2) & (ST_MECHA | ST_ERROR), ST_MECHA);
+    CHECK_EQ(cmd(&t, 0x05, 0) & motor, 0u);
+    advance(&t, second / 2);
+    CHECK_EQ(rd(&t, ASIC_STATUS) & motor, 0u);
+    advance(&t, second);
+    CHECK_EQ(rd(&t, ASIC_STATUS) & motor, ST_HEAD_RETRACTED);
+    advance(&t, second);
+    CHECK_EQ(rd(&t, ASIC_STATUS) & motor, ST_HEAD_RETRACTED);
+    advance(&t, second);
+    CHECK_EQ(rd(&t, ASIC_STATUS) & motor, motor);
+    mach_free(&t);
+}
+
 TEST(n64_dd_index_lock_retry_requires_a_disk_without_moving_the_heads)
 {
     mach t;
