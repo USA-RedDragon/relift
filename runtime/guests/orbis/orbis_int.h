@@ -135,6 +135,8 @@ _Noreturn void rl_orbis_stop_import_args(const uint64_t args[6], const char *kin
 size_t rl_orbis_import_count(void);
 /** @brief Whether a whole guest range has the requested access permissions. */
 bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm);
+/** @brief Whether the whole range is backed by private, non-aliasing guest pages. */
+bool rl_orbis_guest_private(uint64_t addr, size_t n);
 /** @brief Discards process-local dialog initialization state. */
 void rl_orbis_dialogs_reset(void);
 

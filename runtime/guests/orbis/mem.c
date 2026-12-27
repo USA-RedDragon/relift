@@ -315,6 +315,21 @@ int rl_orbis_protect(uint64_t addr, uint64_t len, uint32_t prot)
 
 static bool is_flex(uint64_t tag) { return (tag & FLEX_TAG_MASK) == FLEX_TAG; }
 
+bool rl_orbis_guest_private(uint64_t addr, size_t n)
+{
+    if (n > UINT64_MAX - addr)
+        return false;
+    const uint64_t end = addr + n;
+    for (uint64_t at = addr; at < end;) {
+        rl_vm_block b = rl_vm_query(&g_vm, at);
+        if (b.tag != RL_ORBIS_TAG_MMAP && b.tag != RL_ORBIS_TAG_STACK &&
+            b.tag != RL_ORBIS_TAG_KERNEL && b.tag != RL_ORBIS_TAG_IMAGE && !is_flex(b.tag))
+            return false;
+        at = b.addr + b.size;
+    }
+    return true;
+}
+
 /** @brief Whether [addr, addr + len) holds only memory mmap may replace (nothing, or mappings it made). */
 static bool replaceable(uint64_t addr, uint64_t len, bool unmap)
 {

@@ -5,9 +5,11 @@
 #include "orbis_int.h"
 #include "hle_handlers.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #define LIBC_CHUNK 256u
+#define LIBC_TRANSFER_MIN 4096u
 
 typedef struct guest_string {
     uint64_t base, chunk;
@@ -65,9 +67,44 @@ static uint64_t length(const char *name, uint64_t a, uint64_t limit)
     return n;
 }
 
-static void copy_bytes(const char *name, uint64_t dst, uint64_t src, uint64_t len)
+/** @brief Use heap scratch so a wide transfer doesn't consume a host thread's stack. */
+static bool large_transfer(const char *name, uint64_t dst, uint64_t src, uint8_t value, uint64_t len)
+{
+    uint8_t *buf = malloc(RL_ORBIS_PAGE);
+    if (!buf)
+        return false;
+    if (!src)
+        memset(buf, value, len < RL_ORBIS_PAGE ? (size_t)len : RL_ORBIS_PAGE);
+    const char *error = NULL;
+    while (len) {
+        const size_t n = len < RL_ORBIS_PAGE ? (size_t)len : RL_ORBIS_PAGE;
+        if (src && !rl_orbis_read(src, buf, n)) {
+            error = "cannot read guest bytes";
+            break;
+        }
+        if (!rl_orbis_write(dst, buf, n)) {
+            error = "cannot write guest bytes";
+            break;
+        }
+        if (src)
+            src += n;
+        dst += n;
+        len -= n;
+    }
+    free(buf);
+    if (error)
+        rl_orbis_stop("orbis-libc", "%s: %s", name, error);
+    return true;
+}
+
+static void copy_bytes(const char *name, uint64_t dst, uint64_t src, uint64_t len, bool wide)
 {
     require_range(name, src, len, RL_VM_R);
+    const uint64_t distance = dst < src ? src - dst : dst - src;
+    if (wide && len >= LIBC_TRANSFER_MIN && distance >= len &&
+        rl_orbis_guest_private(src, (size_t)len) && rl_orbis_guest_private(dst, (size_t)len) &&
+        large_transfer(name, dst, src, 0, len))
+        return;
     uint8_t buf[LIBC_CHUNK];
     while (len) {
         size_t n = chunk_size(len);
@@ -79,8 +116,10 @@ static void copy_bytes(const char *name, uint64_t dst, uint64_t src, uint64_t le
     }
 }
 
-static void fill_bytes(const char *name, uint64_t dst, uint8_t value, uint64_t len)
+static void fill_bytes(const char *name, uint64_t dst, uint8_t value, uint64_t len, bool wide)
 {
+    if (wide && len >= LIBC_TRANSFER_MIN && large_transfer(name, dst, 0, value, len))
+        return;
     uint8_t buf[LIBC_CHUNK];
     memset(buf, value, sizeof buf);
     while (len) {
@@ -94,14 +133,14 @@ static void fill_bytes(const char *name, uint64_t dst, uint8_t value, uint64_t l
 uint64_t h_memcpy(rl_orbis_call *k)
 {
     require_range("memcpy", k->a[0], k->a[2], RL_VM_W);
-    copy_bytes("memcpy", k->a[0], k->a[1], k->a[2]);
+    copy_bytes("memcpy", k->a[0], k->a[1], k->a[2], true);
     return k->a[0];
 }
 
 uint64_t h_memset(rl_orbis_call *k)
 {
     require_range("memset", k->a[0], k->a[2], RL_VM_W);
-    fill_bytes("memset", k->a[0], (uint8_t)k->a[1], k->a[2]);
+    fill_bytes("memset", k->a[0], (uint8_t)k->a[1], k->a[2], true);
     return k->a[0];
 }
 
@@ -131,8 +170,8 @@ uint64_t h_strncpy(rl_orbis_call *k)
     uint64_t dst = k->a[0], src = k->a[1], len = k->a[2];
     require_range("strncpy", dst, len, RL_VM_W);
     uint64_t n = length("strncpy", src, len);
-    copy_bytes("strncpy", dst, src, n);
-    fill_bytes("strncpy", dst + n, 0, len - n);
+    copy_bytes("strncpy", dst, src, n, false);
+    fill_bytes("strncpy", dst + n, 0, len - n, false);
     return dst;
 }
 
@@ -142,8 +181,8 @@ uint64_t h_strncat(rl_orbis_call *k)
     uint64_t at = dst + length("strncat", dst, UINT64_MAX);
     uint64_t n = length("strncat", src, k->a[2]);
     require_range("strncat", at, n + 1, RL_VM_W);
-    copy_bytes("strncat", at, src, n);
-    fill_bytes("strncat", at + n, 0, 1);
+    copy_bytes("strncat", at, src, n, false);
+    fill_bytes("strncat", at + n, 0, 1, false);
     return dst;
 }
 
