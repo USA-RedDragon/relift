@@ -63,3 +63,27 @@ Sources: [libctru `svc.s`](https://github.com/devkitPro/libctru/blob/b6a148795aa
 for registers, [3dbrew, ExitThread](https://www.3dbrew.org/wiki/Multi-threading#ExitThread)
 for release at exit, and [3dbrew, Queueable mutex state](https://www.3dbrew.org/wiki/KMutex)
 for the per-thread ownership list.
+
+## Native FIRM error-only entries
+
+In the modeled 11.x ARM11 NATIVE_FIRM these entries do not carry out the
+operation in their name. They consume no argument registers, return
+`0xF8C007F4` in `r0`, and do not write an output buffer or terminate the
+caller.
+
+| IDs | Calls |
+| --- | --- |
+| `0x0E`, `0x10` | SetThreadAffinityMask, SetThreadIdealProcessor |
+| `0x26` | SignalAndWait |
+| `0x2E`–`0x31` | SendSyncRequest1–4 |
+| `0x3B` | GetThreadContext |
+| `0x4B`–`0x4E` | ReplyAndReceive1–4 |
+| `0x74` | RandomStub |
+
+The two thread setters were replaced by these error-only entries in
+8.0.0-18. Earlier firmware's affinity mutation is not modeled. The
+numbered IPC forms are distinct from the ordinary IPC calls `0x32` and
+`0x4F`; their error result does not implement IPC.
+
+Source: [3dbrew's SVC table and kernel result codes](https://www.3dbrew.org/wiki/SVC),
+which list the above entries as stubs and document their result code.

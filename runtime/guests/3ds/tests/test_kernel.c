@@ -519,6 +519,28 @@ TEST(thread_exit_releases_every_level_of_an_owned_mutex)
     CHECK_EQ(log[1], 'A');
 }
 
+TEST(documented_native_firmware_stubs_return_an_error_without_stopping)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    const uint32_t calls[] = { 0x0E, 0x10, 0x26, 0x2E, 0x2F, 0x30, 0x31, 0x3B, 0x4B, 0x4C, 0x4D, 0x4E, 0x74 };
+    ctr_write32(LOG, 0xA5A5A5A5u);
+    for (size_t i = 0; i < sizeof calls / sizeof calls[0]; ++i) {
+        c->r[0] = LOG;
+        c->r[1] = CTR_CUR_THREAD;
+        c->r[2] = 2;
+        int status = svc(c, calls[i]);
+        CHECK_EQ(status, RL_OK);
+        if (status != RL_OK)
+            return;
+        CHECK_EQ(c->r[0], 0xF8C007F4u);
+    }
+    CHECK_EQ(ctr_read32(LOG), 0xA5A5A5A5u);
+    CHECK(!ctr_p.exiting);
+}
+
 TEST(an_unimplemented_svc_stops_the_program)
 {
     if (!T_FIXTURE(boot()))

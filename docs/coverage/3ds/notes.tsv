@@ -3,6 +3,7 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
 svc	partial	0x0D 0x0F	Old 3DS initial thread core settings only; non-full affinity counts or invalid buffers stop; mutation and New 3DS core settings are not modelled
+svc	partial	0x0E 0x10	returns the documented error-only result on modern NATIVE_FIRM; firmware before 8.0.0-18 affinity setters are not modelled
 svc	partial	0x13 0x14	mutex creation, recursive ownership and release are implemented; priority donation is not modelled
 svc	partial	0x29 0x2A 0x2B	answers the info types libctru asks for; any other type stops with a report
 svc	partial	0x2D	connects to the srv: port only; any other port stops with a report

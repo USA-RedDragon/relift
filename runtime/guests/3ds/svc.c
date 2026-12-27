@@ -69,6 +69,13 @@ static int stop(rl_ctx *c, const char *what)
     return rl_pend_exit_process(c, code);
 }
 
+static int svc_native_firm_stub(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    c->r[0] = CTR_INVALID_ENUM;
+    return RL_OK;
+}
+
 static int svc_control_memory(rl_ctx *c, ctr_thread *t)
 {
     (void)t;
@@ -793,6 +800,7 @@ static int svc_cache(rl_ctx *c, ctr_thread *t)
 }
 
 /// coverage: 3ds/svc 0x01 0x02 0x03 0x08 0x09 0x0A 0x0B 0x0C 0x0D 0x0F 0x11 0x13 0x14 0x15 0x16 0x17 0x18 0x19 0x1A 0x1B 0x1C 0x1D 0x1E 0x1F 0x20 0x21 0x22 0x23 0x24 0x25 0x27 0x28 0x29 0x2A 0x2B 0x2C 0x2D 0x32 0x35 0x36 0x37 0x38 0x39 0x3A 0x3C 0x3D 0x52 0x53 0x54
+/// coverage: 3ds/svc 0x0E 0x10 0x26 0x2E 0x2F 0x30 0x31 0x3B 0x4B 0x4C 0x4D 0x4E 0x74
 static svc_fn *const g_svcs[256] = {
     [0x01] = svc_control_memory,
     [0x02] = svc_query_memory,
@@ -803,7 +811,9 @@ static svc_fn *const g_svcs[256] = {
     [0x0b] = svc_get_thread_priority,
     [0x0c] = svc_set_thread_priority,
     [0x0d] = svc_get_thread_affinity_mask,
+    [0x0e] = svc_native_firm_stub,
     [0x0f] = svc_get_thread_ideal_processor,
+    [0x10] = svc_native_firm_stub,
     [0x11] = svc_processor,
     [0x13] = svc_create_mutex,
     [0x14] = svc_release_mutex,
@@ -824,6 +834,7 @@ static svc_fn *const g_svcs[256] = {
     [0x23] = svc_close_handle,
     [0x24] = svc_wait1,
     [0x25] = svc_wait_n,
+    [0x26] = svc_native_firm_stub,
     [0x27] = svc_duplicate,
     [0x28] = svc_tick,
     [0x29] = svc_handle_info,
@@ -831,6 +842,10 @@ static svc_fn *const g_svcs[256] = {
     [0x2b] = svc_process_info,
     [0x2c] = svc_thread_info,
     [0x2d] = svc_connect,
+    [0x2e] = svc_native_firm_stub,
+    [0x2f] = svc_native_firm_stub,
+    [0x30] = svc_native_firm_stub,
+    [0x31] = svc_native_firm_stub,
     [0x32] = svc_send_sync,
     [0x35] = svc_process_id,
     [0x36] = svc_process_id_of_thread,
@@ -838,11 +853,17 @@ static svc_fn *const g_svcs[256] = {
     [0x38] = svc_resource_limit,
     [0x39] = svc_limit_values,
     [0x3a] = svc_current_values,
+    [0x3b] = svc_native_firm_stub,
     [0x3c] = svc_break,
     [0x3d] = svc_debug_string,
+    [0x4b] = svc_native_firm_stub,
+    [0x4c] = svc_native_firm_stub,
+    [0x4d] = svc_native_firm_stub,
+    [0x4e] = svc_native_firm_stub,
     [0x52] = svc_cache,
     [0x53] = svc_cache,
     [0x54] = svc_cache,
+    [0x74] = svc_native_firm_stub,
 };
 
 int rl_3ds_svc(rl_ctx *c, uint8_t *mem, uint32_t code)
