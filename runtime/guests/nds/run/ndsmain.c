@@ -69,6 +69,9 @@ typedef struct host {
     rl_nds_arrangement arrange;
     /** @brief The pen as the last poll saw it, for the frame that follows. */
     rl_audio_out *out;
+    rl_audio_input *mic;
+    uint32_t mic_rate, mic_pos, mic_count;
+    int16_t mic_pcm[128];
     rl_pacing_frame_clock frame_clock;
     /** @brief The controls the input comes from. */
     rl_nds_controls controls;
@@ -444,8 +447,32 @@ static void free_options(void)
     free(H.peek);
 }
 
+static int16_t microphone_sample(void *user, uint32_t rate)
+{
+    host *h = user;
+    if (h->mic_rate != rate) {
+        h->mic_rate = rate;
+        h->mic_pos = h->mic_count = 0;
+    }
+    if (h->mic_pos == h->mic_count) {
+        h->mic_pos = 0;
+        h->mic_count = rl_audio_input_read(h->mic, rate, h->mic_pcm, sizeof h->mic_pcm / sizeof *h->mic_pcm);
+    }
+    return h->mic_pos < h->mic_count ? h->mic_pcm[h->mic_pos++] : 0;
+}
+
+static void close_microphone(void)
+{
+    if (H.mic) {
+        rl_nds_dsi_set_mic_source(H.run.m, NULL, NULL);
+        rl_audio_input_close(H.mic);
+        H.mic = NULL;
+    }
+}
+
 static void on_exit_code(uint32_t code)
 {
+    close_microphone();
     save_now();
     report();
     free_options();
@@ -600,7 +627,16 @@ static int run_body(void *arg)
     if (H.win || H.png_every || H.png_frame_count || H.stop_frames || H.frame_log || rl_ports_script_wanted() ||
         getenv("RELIFT_INPUT_SCRIPT"))
         rl_nds_set_frame_hook(H.run.m, on_frame, NULL);
+    if (rl_nds_is_dsi(H.run.m) && rl_setting_source_of("dsi.microphone") == RL_SOURCE_ENV &&
+        rl_setting_bool("dsi.microphone")) {
+        H.mic = rl_audio_input_open();
+        if (H.mic)
+            rl_nds_dsi_set_mic_source(H.run.m, microphone_sample, &H);
+        else
+            rl_log(RL_LOG_WARN, "nds", "microphone capture unavailable; using silence");
+    }
     int r = rl_nds_run_start(&H.run);
+    close_microphone();
     save_now();
     rl_audio_close(H.out);
     H.out = NULL;

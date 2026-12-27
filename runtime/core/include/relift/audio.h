@@ -37,7 +37,12 @@ typedef struct rl_audio_out {
     const rl_audio_backend *b;
 } rl_audio_out;
 
-/** @brief Operations of an output backend. */
+/** @brief An open host recording stream. A backend embeds this as its first member. */
+typedef struct rl_audio_input {
+    const rl_audio_backend *b;
+} rl_audio_input;
+
+/** @brief Operations of a host audio backend. */
 struct rl_audio_backend {
     /** @brief Backend name for logs. */
     const char *name;
@@ -55,6 +60,9 @@ struct rl_audio_backend {
     uint32_t (*held)(rl_audio_out *o);
     /** @brief Writes the names of the host's output devices (at most max, 128 bytes each); returns the count. NULL: none. */
     uint32_t (*outputs)(char (*names)[128], uint32_t max);
+    rl_audio_input *(*input_open)(void);
+    uint32_t (*input_read)(rl_audio_input *in, uint32_t rate, int16_t *pcm, uint32_t max);
+    void (*input_close)(rl_audio_input *in);
 };
 
 /** @brief Tells the audio whether the game's window has the focus (audio.mute_background). */
@@ -86,6 +94,13 @@ RL_RUNTIME_API void rl_audio_write(rl_audio_out *o, const int16_t *pcm, uint32_t
 RL_RUNTIME_API uint32_t rl_audio_queued(rl_audio_out *o);
 /** @brief Pauses or resumes playback. */
 RL_RUNTIME_API void rl_audio_pause(rl_audio_out *o, bool paused);
+
+/** @brief Opens default microphone capture on the current backend; NULL when unavailable. Call only after opt-in. */
+RL_RUNTIME_API rl_audio_input *rl_audio_input_open(void);
+/** @brief Reads available signed mono samples at rate, without waiting for more. NULL yields no samples. */
+RL_RUNTIME_API uint32_t rl_audio_input_read(rl_audio_input *in, uint32_t rate, int16_t *pcm, uint32_t max);
+/** @brief Closes and discards a microphone capture; NULL is allowed. */
+RL_RUNTIME_API void rl_audio_input_close(rl_audio_input *in);
 
 /**
  * @brief The frames a guest sees queued when a host output keeps lead frames

@@ -790,7 +790,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         ),
-        "rtc.time" | "save.type" | "console.mode" | "dsi.sd" | "dsi.nand" => {
+        "rtc.time" | "save.type" | "console.mode" | "dsi.sd" | "dsi.nand" | "dsi.microphone" => {
             ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[])
         }
         "vk.device" => ui(
@@ -2467,6 +2467,15 @@ pub fn nds_settings() -> Vec<Setting> {
             ui: runtime_ui("dsi.nand"),
         },
         Setting {
+            key: "dsi.microphone".into(),
+            label: "DSi capture opt-in".into(),
+            description: "Process setting RELIFT_DSI_MIC=true allows the DSi title to read the host microphone".into(),
+            apply: Apply::Start,
+            default: Value::Bool(false),
+            kind: SettingKind::Bool,
+            ui: runtime_ui("dsi.microphone"),
+        },
+        Setting {
             key: "save.type".into(),
             label: "Backup chip".into(),
             description: "The cartridge's backup chip when no save file names it by its length: auto, eeprom512, eeprom8k, eeprom64k, eeprom128k, fram8k, fram32k, flash256k, flash512k or flash1m".into(),
@@ -4119,6 +4128,7 @@ shown_when = "layout=Custom"
                 "console.mode",
                 "dsi.sd",
                 "dsi.nand",
+                "dsi.microphone",
                 "save.type",
                 "video.nds_layout",
                 "video.nds_displays",
@@ -4139,7 +4149,12 @@ shown_when = "layout=Custom"
         );
         assert_eq!(ds[1].default, Value::String("auto".into()));
         assert_eq!(ds[1].ui.audience, Audience::Debug);
-        for path in &ds[2..5] {
+        let microphone = &ds[4];
+        assert_eq!(microphone.apply, Apply::Start);
+        assert_eq!(microphone.kind, SettingKind::Bool);
+        assert_eq!(microphone.default, Value::Bool(false));
+        assert_eq!(microphone.ui.audience, Audience::Debug);
+        for path in [&ds[2], &ds[3], &ds[5]] {
             assert_eq!(path.apply, Apply::Start);
             assert_eq!(path.kind, SettingKind::String);
             assert_eq!(path.default, Value::String(String::new()));

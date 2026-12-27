@@ -72,6 +72,14 @@ static const rl_setting_def g_defs[] = {
         .audience = RL_AUDIENCE_DEBUG,
     },
     {
+        .key = "dsi.microphone",
+        .type = RL_SETTING_BOOL,
+        .label = "DSi capture opt-in",
+        .description = "Process setting RELIFT_DSI_MIC=true allows the DSi title to read the host microphone",
+        .env = "RELIFT_DSI_MIC",
+        .audience = RL_AUDIENCE_DEBUG,
+    },
+    {
         .key = "save.type",
         .type = RL_SETTING_STRING,
         .label = "Backup chip",

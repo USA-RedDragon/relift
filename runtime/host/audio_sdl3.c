@@ -18,6 +18,7 @@
 
 #include <relift/settings.h>
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -256,6 +257,67 @@ static void sdl_pause(rl_audio_out *h, bool paused)
     }
 }
 
+typedef struct sdl_input {
+    rl_audio_input head;
+    SDL_AudioStream *stream;
+    uint32_t rate;
+} sdl_input;
+
+static void SDLCALL input_bound(void *user, SDL_AudioStream *stream, int additional, int total)
+{
+    (void)user;
+    (void)additional;
+    (void)total;
+    SDL_AudioSpec src;
+    if (SDL_GetAudioStreamFormat(stream, &src, NULL) && src.freq > 0 &&
+        SDL_GetAudioStreamQueued(stream) > (int64_t)src.freq * SDL_AUDIO_FRAMESIZE(src) / 4)
+        SDL_ClearAudioStream(stream);
+}
+
+static rl_audio_input *input_open(void)
+{
+    if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO))
+        return NULL;
+    sdl_input *in = calloc(1, sizeof *in);
+    if (!in)
+        return NULL;
+    SDL_AudioSpec mono = {.format = SDL_AUDIO_S16, .channels = 1, .freq = 48000};
+    in->rate = (uint32_t)mono.freq;
+    in->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_RECORDING, &mono, NULL, NULL);
+    if (!in->stream || !SDL_SetAudioStreamPutCallback(in->stream, input_bound, NULL) ||
+        !SDL_ResumeAudioStreamDevice(in->stream)) {
+        if (in->stream)
+            SDL_DestroyAudioStream(in->stream);
+        free(in);
+        return NULL;
+    }
+    return &in->head;
+}
+
+static uint32_t input_read(rl_audio_input *h, uint32_t rate, int16_t *pcm, uint32_t max)
+{
+    sdl_input *in = (sdl_input *)h;
+    if (rate > INT_MAX)
+        return 0;
+    if (rate != in->rate) {
+        SDL_AudioSpec mono = {.format = SDL_AUDIO_S16, .channels = 1, .freq = (int)rate};
+        if (!SDL_SetAudioStreamFormat(in->stream, NULL, &mono))
+            return 0;
+        in->rate = rate;
+    }
+    if (max > INT_MAX / sizeof *pcm)
+        max = INT_MAX / sizeof *pcm;
+    int bytes = SDL_GetAudioStreamData(in->stream, pcm, (int)(max * sizeof *pcm));
+    return bytes > 0 ? (uint32_t)bytes / sizeof *pcm : 0;
+}
+
+static void input_close(rl_audio_input *h)
+{
+    sdl_input *in = (sdl_input *)h;
+    SDL_DestroyAudioStream(in->stream);
+    free(in);
+}
+
 static const rl_audio_backend g_sdl = {
     .name = "sdl3",
     .open = sdl_open,
@@ -265,6 +327,9 @@ static const rl_audio_backend g_sdl = {
     .pause = sdl_pause,
     .held = sdl_held_stats,
     .outputs = sdl_outputs,
+    .input_open = input_open,
+    .input_read = input_read,
+    .input_close = input_close,
 };
 
 const rl_audio_backend *rl_host_audio_backend(void) { return &g_sdl; }

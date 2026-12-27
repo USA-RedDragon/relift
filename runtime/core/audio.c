@@ -117,6 +117,28 @@ const rl_audio_backend *rl_audio_backend_current(void)
     return &g_null_audio;
 }
 
+rl_audio_input *rl_audio_input_open(void)
+{
+    const rl_audio_backend *b = rl_audio_backend_current();
+    if (!b->input_open || !b->input_read || !b->input_close)
+        return NULL;
+    rl_audio_input *in = b->input_open();
+    if (in)
+        in->b = b;
+    return in;
+}
+
+uint32_t rl_audio_input_read(rl_audio_input *in, uint32_t rate, int16_t *pcm, uint32_t max)
+{
+    return in && pcm && max && rate ? in->b->input_read(in, rate, pcm, max) : 0;
+}
+
+void rl_audio_input_close(rl_audio_input *in)
+{
+    if (in)
+        in->b->input_close(in);
+}
+
 typedef struct tap_out {
     rl_audio_out head;
     rl_audio_out *in;

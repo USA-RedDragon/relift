@@ -9,6 +9,7 @@
 #include "nds_int.h"
 #include "runner.h"
 #include "stop_report.h"
+#include <relift/audio.h>
 #include <relift/settings.h>
 
 #include <string.h>
@@ -1106,6 +1107,89 @@ static int init_dsi(rl_nds_run *r, uint8_t unit, uint32_t ext7, const char *cons
     g_prog.rom = g_dsi_rom;
     g_prog.rom_len = sizeof g_dsi_rom;
     return rl_nds_run_init(r, &g_prog);
+}
+
+static const rl_audio_backend mic_backend;
+static rl_audio_input mic_input = {.b = &mic_backend};
+static int mic_events;
+
+static rl_audio_input *open_test_mic(void)
+{
+    if (write(mic_events, "O", 1) != 1)
+        _exit(8);
+    return &mic_input;
+}
+
+static unsigned read_test_mic(rl_audio_input *in, uint32_t rate, int16_t *pcm, uint32_t max)
+{
+    (void)in;
+    (void)rate;
+    (void)pcm;
+    (void)max;
+    return 0;
+}
+
+static void close_test_mic(rl_audio_input *in)
+{
+    if (in != &mic_input || write(mic_events, "C", 1) != 1)
+        _exit(9);
+}
+
+static const rl_audio_backend mic_backend = {
+    .name = "test-mic",
+    .input_open = open_test_mic,
+    .input_read = read_test_mic,
+    .input_close = close_test_mic,
+};
+
+static void check_mic_runner(const char *opt_in, bool enhanced)
+{
+    int events[2];
+    CHECK_EQ(pipe(events), 0);
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        close(events[0]);
+        mic_events = events[1];
+        alarm(5);
+        if (opt_in ? setenv("RELIFT_DSI_MIC", opt_in, 1) : unsetenv("RELIFT_DSI_MIC"))
+            _exit(4);
+        const char *const defaults[] = {"dsi.microphone", "true"};
+        if (rl_settings_game_defaults(defaults, 1) != 1)
+            _exit(5);
+        make_rom(0x90);
+        make_program();
+        if (enhanced) {
+            make_dsi_rom(2, 0x93FFFB06u);
+            g_prog.rom = g_dsi_rom;
+            g_prog.rom_len = sizeof g_dsi_rom;
+        }
+        rl_audio_set_backend(&mic_backend);
+        char *argv[] = {"nds", "--headless", "--no-save", "--frames", "1"};
+        _exit(rl_nds_main(&g_prog, sizeof argv / sizeof *argv, argv));
+    }
+    close(events[1]);
+    int status = 0;
+    pid_t joined = waitpid(pid, &status, 0);
+    char trace[8] = {0};
+    ssize_t count = read(events[0], trace, sizeof trace);
+    close(events[0]);
+    CHECK_EQ(joined, pid);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), 0);
+    bool capture = opt_in && !strcmp(opt_in, "true") && enhanced;
+    CHECK_EQ(count, capture ? 2 : 0);
+    if (capture)
+        CHECK_EQ(memcmp(trace, "OC", 2), 0);
+}
+
+TEST(dsi_runner_opens_and_closes_capture_only_with_explicit_opt_in)
+{
+    check_mic_runner(NULL, true);
+    check_mic_runner("invalid", true);
+    check_mic_runner("false", true);
+    check_mic_runner("true", false);
+    check_mic_runner("true", true);
 }
 
 static uint32_t g_scfg_reads[3];
