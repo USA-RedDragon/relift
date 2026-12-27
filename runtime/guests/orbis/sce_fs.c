@@ -829,6 +829,8 @@ static uint64_t sce_read(rl_orbis_call *k, bool positional, const char *api)
     return n < 0 ? rl_orbis_sce_error((int)-n) : (uint64_t)n;
 }
 
+int64_t rl_orbis_sys_pread(rl_orbis_call *k) { return read_bytes(k, true, "pread"); }
+
 uint64_t h_sceKernelRead(rl_orbis_call *k) { return sce_read(k, false, "sceKernelRead"); }
 uint64_t h_sceKernelPread(rl_orbis_call *k) { return sce_read(k, true, "sceKernelPread"); }
 

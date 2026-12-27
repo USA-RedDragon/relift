@@ -32,6 +32,7 @@ int rl_orbis_fd_install(int host, bool sce_writable, void *data, void (*drop)(vo
 int64_t rl_orbis_fd_visit(int fd, int64_t (*visit)(int, void *, void *), void *arg);
 /** Takes a private reference to the current descriptor; caller closes it. */
 int rl_orbis_fd_dup(int fd);
+int64_t rl_orbis_sys_pread(rl_orbis_call *k);
 /** Releases a guest descriptor, returning a FreeBSD errno or zero. */
 int rl_orbis_fd_close(int fd);
 

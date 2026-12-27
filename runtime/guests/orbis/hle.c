@@ -884,8 +884,22 @@ uint32_t rl_orbis_jaguar_cpuid(uint32_t leaf, uint32_t sub, unsigned reg, uint32
 
 static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
 {
-    (void)mem;
-    return rl_guest_fatal(c, "orbis-trap", "trap %#x at guest pc %#" PRIx64 ": the program makes no direct system calls", code, c->pc);
+    if (code != RL_X64_TRAP_SYSCALL)
+        return rl_guest_fatal(c, "orbis-trap", "trap %#x at guest pc %#" PRIx64, code, c->pc);
+    rl_orbis_call k = { .c = c, .mem = mem, .a = {
+        c->r[RL_X64_RDI], c->r[RL_X64_RSI], c->r[RL_X64_RDX],
+        c->r[RL_X64_R10], c->r[RL_X64_R8], c->r[RL_X64_R9],
+    } };
+    int64_t result;
+    switch ((uint32_t)c->r[RL_X64_RAX]) {
+    case 475: result = rl_orbis_sys_pread(&k); break;
+    default:
+        return rl_guest_fatal(c, "orbis-syscall", "unimplemented syscall %" PRIu32 " at guest pc %#" PRIx64,
+                              (uint32_t)c->r[RL_X64_RAX], c->pc);
+    }
+    c->cf = result < 0;
+    c->r[RL_X64_RAX] = (uint64_t)(result < 0 ? -result : result);
+    return RL_OK;
 }
 
 void rl_orbis_install_hooks(void)
