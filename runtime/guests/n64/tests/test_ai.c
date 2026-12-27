@@ -144,6 +144,32 @@ TEST(n64_ai_does_not_play_while_disabled)
     mach_free(&t);
 }
 
+TEST(n64_ai_serial_clocks_run_without_dma_and_pause_at_zero)
+{
+    mach t;
+    mach_new(&t, 'E');
+    rl_n64_write(t.m, AI_DACRATE, 4, 1103u);
+    rl_n64_write(t.m, AI_BITRATE, 4, 15u);
+    const uint32_t serial = 0x97FFEu;
+    for (unsigned tick = 0; tick < 2200; tick++) {
+        uint32_t video = (uint32_t)((uint64_t)tick * 48681818u / RL_N64_HZ);
+        uint32_t expected = (551u - video % 552u) << 1;
+        expected |= (video / 16u & 1u) << 16;
+        expected |= (video / 552u & 1u) << 19;
+        CHECK_EQ(rl_n64_read(t.m, AI_STATUS, 4) & serial, expected);
+        advance(&t, 1);
+    }
+    uint32_t before = rl_n64_read(t.m, AI_STATUS, 4) & serial;
+    rl_n64_write(t.m, AI_BITRATE, 4, 0u);
+    advance(&t, RL_N64_HZ);
+    CHECK_EQ(rl_n64_read(t.m, AI_STATUS, 4) & serial, before);
+    rl_n64_write(t.m, AI_BITRATE, 4, 3u);
+    advance(&t, 8);
+    CHECK_EQ((rl_n64_read(t.m, AI_STATUS, 4) ^ before) & 0x10000u, 0x10000u);
+    CHECK_EQ(rl_n64_read(t.m, AI_LEN, 4), 0u);
+    mach_free(&t);
+}
+
 TEST(n64_ai_zero_bitrate_pauses_a_queued_transfer_until_clock_resumes)
 {
     mach t;

@@ -15,7 +15,7 @@ modes	n/a	vi.type.reserved	Reserved by the spec; no program sets it
 modes	partial	vi.pixel-advance	Passed to the renderer with VI_CTRL; the software path ignores it
 modes	partial	vi.test-mode	Idle indexed diagnostic accesses work; scanout does not share the diagnostic line-buffer storage
 registers	partial	0x0440003C	Test-mode reads and writes are modeled; live VI DMA does not update the indexed data
-modes	partial	ai.bitrate-regs	Zero stops sampling; nonzero serial BCLK cadence and undersupplied I2S frame behavior are not modeled
+modes	partial	ai.bitrate-regs	Serial BC, WC and COUNT run independently of DMA and stop on zero. DAC output with undersupplied I2S frames requires measurement.
 modes	partial	si.bus-access	PIF RAM works; PIF ROM reads give 0
 modes	partial	si.dma.4byte	The registers perform short PIF bus transfers via the shared latch, not RDRAM DMA; timing and overlap are not hardware-verified
 modes	partial	pif.boot.hle	IPL1 and IPL2 are replaced by their end state; IPL3 runs lifted for known variants
@@ -45,7 +45,6 @@ registers	n/a	0x040C0000	Unmapped by the RCP: an access freezes the CPU, and no 
 registers	partial	0x04200004 0x0420000C	Idle span test access and the word masks are implemented; spans and counters do not reflect live rendering
 registers	partial	0x04300000	Upper selects odd register readback and repeat affects Rambus register writes; plain RAM accesses bypass MI
 registers	n/a	0x04300014 0x0430002C 0x04300038 0x0430003C 0x04600040 0x04600048 0x0460004C 0x04600058 0x0460005C 0x04600060 0x04600070 0x04610000 0x04610500	iQue Player only; not on a retail console
-registers	partial	0x04500014	Zero stops sampling; nonzero divisors are stored without modeling the serial clock
 registers	partial	0x04700000	Stored; the boot value is set; no effect on RDRAM timing
 registers	partial	0x04700004 0x04700014	Stored; no effect on RDRAM timing
 registers	partial	0x04700008	Current load and mixed-bit readback; no analog calibration

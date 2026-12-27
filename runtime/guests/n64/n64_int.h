@@ -239,6 +239,9 @@ struct rl_n64 {
         uint32_t count;
         uint32_t dacrate;
         uint32_t bitrate;
+        uint64_t serial_epoch, frame_phase;
+        uint32_t bit_phase;
+        bool bit_clock;
         /** @brief The DAC's rate in Hz and its sample period in half CPU cycles. */
         uint32_t freq;
         uint32_t period;

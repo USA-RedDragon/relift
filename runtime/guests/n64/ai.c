@@ -155,7 +155,41 @@ void rl_n64_ai_init(rl_n64 *m)
     set_rate(m, 44100u);
 }
 
-void rl_n64_ai_attach(rl_n64 *m) { m->ai.next = rl_n64_now(m) * 2u; }
+static uint64_t video_clock(const rl_n64 *m)
+{
+    uint64_t now = rl_n64_now(m);
+    uint32_t hz = rl_n64_video_hz(m);
+    return (now / RL_N64_HZ) * hz + (now % RL_N64_HZ) * hz / RL_N64_HZ;
+}
+
+static uint64_t serial_elapsed(const rl_n64 *m)
+{
+    return m->ai.bitrate ? video_clock(m) - m->ai.serial_epoch : 0u;
+}
+
+static bool bit_level(const rl_n64 *m, uint64_t elapsed)
+{
+    if (!m->ai.bitrate)
+        return m->ai.bit_clock;
+    return m->ai.bit_clock ^ (((m->ai.bit_phase + elapsed) / (m->ai.bitrate + 1u)) & 1u);
+}
+
+static uint32_t serial_status(const rl_n64 *m)
+{
+    uint64_t elapsed = serial_elapsed(m);
+    uint32_t period = m->ai.dacrate + 1u;
+    uint32_t phase = (uint32_t)((m->ai.frame_phase + elapsed) % period);
+    uint32_t split = (period + 1u) / 2u;
+    bool right = phase >= split;
+    uint32_t remaining = (right ? period : split) - phase - 1u;
+    return (remaining << 1) | ((uint32_t)bit_level(m, elapsed) << 16) | ((uint32_t)right << 19);
+}
+
+void rl_n64_ai_attach(rl_n64 *m)
+{
+    m->ai.serial_epoch = video_clock(m);
+    m->ai.next = rl_n64_now(m) * 2u;
+}
 
 void rl_n64_ai_detach(rl_n64 *m) { rl_sched_cancel(m->s, &m->ai.done); }
 
@@ -163,7 +197,7 @@ uint32_t rl_n64_ai_peek(rl_n64 *m, unsigned i)
 {
     if (i != 3u)
         return m->ai.len[0] & 0x3FFFFu;
-    return (m->ai.count > 1u ? 1u : 0u) | 1u << 20 | 1u << 24 | (m->ai.enable ? 1u : 0u) << 25 |
+    return serial_status(m) | (m->ai.count > 1u ? 1u : 0u) | 1u << 20 | 1u << 24 | (m->ai.enable ? 1u : 0u) << 25 |
            (m->ai.count > 0u ? 1u : 0u) << 30 | (m->ai.count > 1u ? 1u : 0u) << 31;
 }
 
@@ -204,10 +238,22 @@ void rl_n64_ai_write(rl_n64 *m, unsigned i, uint32_t v)
     case 4:
         /* coverage: n64/registers 0x04500010 */
         m->ai.dacrate = v & 0x3FFFu;
+        m->ai.frame_phase = (m->ai.dacrate + 1u - serial_elapsed(m) % (m->ai.dacrate + 1u)) % (m->ai.dacrate + 1u);
         update_rate(m);
         break;
     case 5: {
         uint32_t next_rate = v & 0xFu;
+        if (next_rate == m->ai.bitrate)
+            break;
+        uint64_t elapsed = serial_elapsed(m);
+        if (m->ai.bitrate) {
+            m->ai.bit_clock = bit_level(m, elapsed);
+            m->ai.bit_phase = (uint32_t)((m->ai.bit_phase + elapsed) % (m->ai.bitrate + 1u));
+        }
+        if (next_rate)
+            m->ai.bit_phase %= next_rate + 1u;
+        m->ai.frame_phase = (m->ai.frame_phase + elapsed) % (m->ai.dacrate + 1u);
+        m->ai.serial_epoch = video_clock(m);
         uint64_t now = rl_n64_now(m) * 2u;
         if (m->ai.bitrate && !next_rate)
             m->ai.next -= now;
