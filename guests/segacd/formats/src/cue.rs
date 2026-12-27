@@ -85,11 +85,24 @@ pub fn parse(text: &str, open: &mut Opener<'_>) -> Result<Disc, Error> {
 }
 
 /// Reads a CUE sheet file; the files it names are looked up beside it.
+/// An adjacent SUB file uses the same base name and LBA indexing as Main_MiSTer
+/// `support/megacd/megacdd.cpp` at `0d894524ef78f4253a69269f9c1c3711840bd929`.
 pub fn open(path: &Path) -> Result<Disc, Error> {
     let text = String::from_utf8_lossy(&std::fs::read(path)?).into_owned();
     let dir = path.parent().unwrap_or(Path::new("."));
-    parse(&text, &mut |name| {
+    let mut disc = parse(&text, &mut |name| {
         let s = FileSource::open(&dir.join(name))?;
         Ok(Arc::new(s))
-    })
+    })?;
+    for extension in ["sub", "SUB"] {
+        match FileSource::open(&path.with_extension(extension)) {
+            Ok(source) => {
+                disc.attach_subcode(source)?;
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(disc)
 }

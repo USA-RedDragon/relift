@@ -121,7 +121,10 @@ pub struct Disc {
     tracks: Vec<Track>,
     segments: Vec<Segment>,
     lead_out: u32,
+    subcode: Option<FileSource>,
 }
+
+const SUBCODE_SIZE: usize = 96;
 
 fn to_u32(v: u64) -> Result<u32, Error> {
     u32::try_from(v).map_err(|_| Error::Truncated)
@@ -205,6 +208,7 @@ impl Disc {
             tracks,
             segments,
             lead_out,
+            subcode: None,
         })
     }
 
@@ -274,6 +278,41 @@ impl Disc {
                 postgap: 0,
             }],
         }])
+    }
+
+    pub(crate) fn attach_subcode(&mut self, source: FileSource) -> Result<(), Error> {
+        let expected = u64::from(self.lead_out) * SUBCODE_SIZE as u64;
+        match source.len().cmp(&expected) {
+            std::cmp::Ordering::Less => return Err(Error::Truncated),
+            std::cmp::Ordering::Greater => {
+                return Err(Error::Cue("SUB size does not match the disc".into()));
+            }
+            std::cmp::Ordering::Equal => self.subcode = Some(source),
+        }
+        Ok(())
+    }
+
+    /// Returns the packed P–W symbols of a program sector from an adjacent CUE SUB file.
+    /// The sidecar stores 12 consecutive bytes per channel, P first, with one block
+    /// per LBA starting at zero. The resulting symbols put P at bit 7 and W at bit 0.
+    /// `None` means the image has no sidecar; the drive may synthesize P and Q.
+    pub fn read_subcode(&self, lba: u32) -> Result<Option<[u8; SUBCODE_SIZE]>, Error> {
+        if lba >= self.lead_out {
+            return Err(Error::OutOfRange(lba));
+        }
+        let Some(source) = &self.subcode else {
+            return Ok(None);
+        };
+        let mut stored = [0u8; SUBCODE_SIZE];
+        source.read_at(u64::from(lba) * SUBCODE_SIZE as u64, &mut stored)?;
+        let mut symbols = [0u8; SUBCODE_SIZE];
+        for (i, symbol) in symbols.iter_mut().enumerate() {
+            for channel in 0..8 {
+                let bit = (stored[channel * 12 + i / 8] >> (7 - i % 8)) & 1;
+                *symbol |= bit << (7 - channel);
+            }
+        }
+        Ok(Some(symbols))
     }
 
     /// The tracks in order.

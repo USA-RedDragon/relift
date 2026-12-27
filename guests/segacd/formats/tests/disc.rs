@@ -585,6 +585,31 @@ fn files_open_by_extension_and_content() {
     assert_eq!(a.lead_out(), 2);
     let b = Disc::open(&dir.join("b.cue")).unwrap();
     assert_eq!(b.read_sector(1).unwrap(), user(1));
+    assert_eq!(b.read_subcode(1).unwrap(), None);
     assert!(Disc::open(&dir.join("missing.cue")).is_err());
+    write_if_changed(&dir.join("b.sub"), &[0; 191]).unwrap();
+    assert!(matches!(
+        Disc::open(&dir.join("b.cue")),
+        Err(Error::Truncated)
+    ));
+
+    let mut channel_major = [0; 192];
+    channel_major[0] = 0x80;
+    channel_major[12] = 0x40;
+    channel_major[84] = 0x80;
+    channel_major[96 + 35] = 0x01;
+    channel_major[96 + 84] = 0x80;
+    write_if_changed(&dir.join("b.sub"), &channel_major).unwrap();
+    let b = Disc::open(&dir.join("b.cue")).unwrap();
+    let mut first = [0; 96];
+    first[0] = 0x81;
+    first[1] = 0x40;
+    let mut second = [0; 96];
+    second[0] = 0x01;
+    second[95] = 0x20;
+    assert_eq!(b.read_subcode(1).unwrap(), Some(second));
+    assert_eq!(b.read_subcode(0).unwrap(), Some(first));
+    assert!(matches!(b.read_subcode(2), Err(Error::OutOfRange(2))));
+    drop(b);
     std::fs::remove_dir_all(&dir).unwrap();
 }
