@@ -28,6 +28,7 @@
 #include "videoout.h"
 #include "pad.h"
 #include "fault_exit.h"
+#include "wave_report.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -117,6 +118,8 @@ static bool agc_write(uint64_t addr, const void *src, size_t n)
 
 static _Noreturn void shader_miss(const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d, const char *reason)
 {
+    if (p->observe_done)
+        p->observe_done(false);
     uint64_t pc = ((uint64_t)rl_orbis_pm4_reg(p, 0x2e0d) << 40) | ((uint64_t)rl_orbis_pm4_reg(p, 0x2e0c) << 8);
     size_t bytes = 0;
     for (size_t i = 0; g_agc->kernels && i < g_agc->kernel_count; i++) {
@@ -204,6 +207,7 @@ uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
     p->diagnose_draw = agc_diagnose;
     p->read = agc_read;
     p->write = agc_write;
+    rl_orbis_wave_submit(p);
     rl_orbis_pm4_submit(p, addr, count);
     rl_orbis_pm4_free(p);
     pthread_mutex_unlock(&g_submit);
@@ -774,8 +778,10 @@ static int start(const rl_orbis_program *p)
 static int run_program(void *arg)
 {
     const rl_orbis_program *p = arg;
-    if (p->gfx10)
+    if (p->gfx10) {
+        rl_orbis_wave_start(p);
         rl_orbis_videoout_title(p->name);
+    }
     int r = start(p);
     if (p->missing_data_count) {
         __atomic_store_n(&g_data_faults, NULL, __ATOMIC_SEQ_CST);
@@ -785,6 +791,7 @@ static int run_program(void *arg)
     if (p->gfx10)
         rl_orbis_videoout_reset();
     pthread_mutex_lock(&g_submit);
+    rl_orbis_wave_end();
     g_agc = NULL;
     pthread_mutex_unlock(&g_submit);
     if (p->gfx10) {

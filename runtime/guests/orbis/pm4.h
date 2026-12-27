@@ -224,6 +224,8 @@ struct rl_orbis_pm4 {
     void (*diagnose_draw)(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
     /** @brief Serialized walker with synchronous guest writeback between packets. */
     bool ordered_memory;
+    void (*observe)(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k);
+    void (*observe_done)(bool complete);
 };
 
 /** @brief The PS4 (Liverpool, gfx7) and PS5 (gfx10.3) profiles. */

@@ -304,11 +304,19 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
         k.count = ((k.header >> COUNT_SHIFT) & COUNT_MASK) + 1;
         k.predicate = (k.header & 1) != 0;
         k.compute = (k.header & 2) != 0;
-        if (addr + 4 + (uint64_t)k.count * 4 > end)
+        if (addr + 4 + (uint64_t)k.count * 4 > end) {
+            if (p->observe)
+                p->observe(p, &k);
             return rl_orbis_pm4_fail(p, &k, "opcode %#" PRIx32 " with %" PRIu32 " dwords runs past the buffer's end", k.opcode, k.count);
-        if (!p->read(addr + 4, p->body, (size_t)k.count * 4))
+        }
+        if (!p->read(addr + 4, p->body, (size_t)k.count * 4)) {
+            if (p->observe)
+                p->observe(p, &k);
             return rl_orbis_pm4_fail(p, &k, "the body of opcode %#" PRIx32 " is not mapped", k.opcode);
+        }
         k.body = p->body;
+        if (p->observe)
+            p->observe(p, &k);
         if (rl_orbis_agc_flip_starts(p, &k)) {
             if (!rl_orbis_agc_flip_decode(p, &k, end))
                 return false;
@@ -347,7 +355,10 @@ bool rl_orbis_pm4_run(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
 
 void rl_orbis_pm4_submit(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
 {
-    if (!rl_orbis_pm4_run(p, addr, dwords)) {
+    bool complete = rl_orbis_pm4_run(p, addr, dwords);
+    if (p->observe_done)
+        p->observe_done(complete);
+    if (!complete) {
         const char *part = p->error;
         while (strlen(part) > 800) {
             size_t length = 800;

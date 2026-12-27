@@ -1,5 +1,6 @@
 #include "hle_handlers.h"
 #include "orbis_int.h"
+#include "wave_report.h"
 
 static uint64_t append_dcb(uint64_t dcb, const uint32_t *words, size_t bytes, const char *name)
 {
@@ -361,7 +362,9 @@ uint64_t h_sceAgcDcbWriteDataGetSize(rl_orbis_call *k)
 uint64_t h_sceAgcCbDispatch(rl_orbis_call *k)
 {
     uint32_t packet[] = { 0xc0031500u, (uint32_t)k->a[1], (uint32_t)k->a[2], (uint32_t)k->a[3], 0x41 };
-    return append_dcb(k->a[0], packet, sizeof packet, "sceAgcCbDispatch");
+    uint64_t at = append_dcb(k->a[0], packet, sizeof packet, "sceAgcCbDispatch");
+    rl_orbis_wave_replacement(at, RL_ORBIS_WAVE_DIRECT, k->a);
+    return at;
 }
 
 /** @brief Appends the measured automatic-index draw form.
@@ -388,7 +391,9 @@ uint64_t h_sceAgcDcbDispatchIndirect(rl_orbis_call *k)
     if (offset != 0 && offset != 0x1000)
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured indirect dispatch offset");
     uint32_t packet[] = { 0xc0011600u, offset, 0x41 };
-    return append_dcb(k->a[0], packet, sizeof packet, name);
+    uint64_t at = append_dcb(k->a[0], packet, sizeof packet, name);
+    rl_orbis_wave_replacement(at, RL_ORBIS_WAVE_GFX_INDIRECT, k->a);
+    return at;
 }
 
 /** @brief Emits the ACB dispatch form measured in obSCEne de5efc40 report-20261013-172400.log:24269-24284.
@@ -402,5 +407,7 @@ uint64_t h_sceAgcAcbDispatchIndirect(rl_orbis_call *k)
     if (address & 3)
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unaligned indirect dispatch address");
     uint32_t packet[] = { 0xc0021600u, (uint32_t)address, (uint32_t)(address >> 32), 0x41 };
-    return append_dcb(k->a[0], packet, sizeof packet, name);
+    uint64_t at = append_dcb(k->a[0], packet, sizeof packet, name);
+    rl_orbis_wave_replacement(at, RL_ORBIS_WAVE_MEC_INDIRECT, k->a);
+    return at;
 }

@@ -2000,6 +2000,34 @@ static uint64_t data_import_entry_fn(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+static uint64_t wave_replacement_fn(rl_ctx *c, uint8_t *mem)
+{
+    const uint32_t n = rl_ld32(mem, DATA + 0x4c);
+    const uint64_t init_at = WORDS + (n - 1) * 4;
+    rl_st64(mem, DCB, WORDS);
+    rl_st64(mem, DCB + 8, WORDS + n * 4);
+    rl_st64(mem, DCB + 16, WORDS);
+    rl_st64(mem, DCB + 24, WORDS + n * 4);
+    c->r[RL_X64_RDI] = DCB;
+    c->r[RL_X64_RSI] = n == 5 ? 1 : n == 4 ? OUTPUT : 0;
+    c->r[RL_X64_RDX] = n == 5 ? 1 : 0;
+    c->r[RL_X64_RCX] = n == 5 ? 1 : UINT64_C(0x1234567800008001);
+    c->r[RL_X64_R8] = UINT64_C(0x1234567800008001);
+    c->r[RL_X64_R9] = UINT64_C(0x1234567800000000);
+    CALL_SLOT(SLOT_WRITE, CODE + 0xfa8, CODE + 0xfa0);
+    if (c->r[RL_X64_RAX] != WORDS || rl_ld64(mem, DCB + 16) != WORDS + n * 4 || rl_ld32(mem, init_at) != 0x41)
+        return rl_guest_fatal(c, "test", "replacement builder changed its packet or cursor");
+    fputs("replacement builder emitted 0x41\n", stderr);
+    rl_st32(mem, init_at, rl_ld32(mem, DATA + 0x50));
+    rl_st64(mem, DCB, WORDS);
+    rl_st64(mem, DCB + 8, n);
+    c->r[RL_X64_RDI] = DCB;
+    CALL_SLOT(SLOT_MISSING, CODE + 0xfb0, CODE + 0xfa8);
+    c->r[RL_X64_RDI] = 29;
+    CALL_SLOT(SLOT_EXIT, CODE + 0xfb8, CODE + 0xfb0);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
 static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x180, 0x40, 0, argc_fn },
@@ -2026,6 +2054,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0xd00, 0x70, 0, agc_dcb_instances_fn },
     { CODE + 0xe00, 0x40, 0, agc_dcb_packed_register_fn },
     { CODE + 0xf00, 0x30, 0, agc_cb_sh_range_fn },
+    { CODE + 0xfa0, 0x20, 0, wave_replacement_fn },
     { AV_ALLOC, 8, 0, av_alloc_fn },
     { AV_FREE, 8, 0, av_free_fn },
 };
@@ -2873,6 +2902,112 @@ TEST(orbis_gfx10_submit_dcb_import)
         return;
     }
     CHECK_EQ(rc, 33);
+}
+
+TEST(orbis_ps5_wave_report_observes_original_dispatch_before_refusal)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOT_MISSING, table_nid("sceAgcDriverSubmitDcb"), "libSceAgcDriver", "libSceAgcDriver" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    static const rl_orbis_compute kernels[] = { { .source = SHADER }, { .source = SHADER + 256 } };
+    rl_orbis_program p = make_program(segs, imports, 2, NULL, 0);
+    p.entry = CODE + 0x500;
+    p.gfx10 = true;
+    p.kernels = kernels;
+    p.kernel_count = 2;
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "waveXXXXXX"));
+    run_args a = { &p, dir.path };
+    const uint64_t record = DCB, addr = WORDS;
+    memcpy(g_data + 0x40, &record, sizeof record);
+    memcpy(g_data + (DCB - DATA), &addr, sizeof addr);
+    const struct { uint32_t n, words[5]; const char *row, *stop; } cases[] = {
+        { 5, { 0xc0031500, 1, 1, 1, 0x8041 }, "direct 1 0 0", "wave32 COMPUTE_NUM_THREAD_X" },
+        { 3, { 0xc0011600, 0, 0x41 }, "gfx-indirect 0 1 0", "group counts" },
+        { 4, { 0xc0021600, WORDS, 0, 0x8041 }, "mec-indirect 1 0 0", "MEC DISPATCH_INDIRECT" },
+        { 5, { 0xc0031500, 1, 1, 1, 0x8000 }, "direct 0 0 1", "COMPUTE_DISPATCH_INITIATOR" },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        const uint32_t bind[] = { 0xc0027602, 0x20c, SHADER >> 8, 0 };
+        const uint32_t n = 4 + cases[i].n;
+        memcpy(g_data + (DCB - DATA) + 8, &n, sizeof n);
+        memcpy(g_data + (WORDS - DATA), bind, sizeof bind);
+        memcpy(g_data + (WORDS - DATA) + sizeof bind, cases[i].words, cases[i].n * 4);
+        char path[PATH_MAX + 32], out[8192];
+        snprintf(path, sizeof path, "%s/wave%zu", dir.path, i);
+        CHECK_EQ(setenv("RELIFT_ORBIS_WAVE_REPORT", path, 1), 0);
+        int rc = in_child(run_it, &a, out, sizeof out);
+        unsetenv("RELIFT_ORBIS_WAVE_REPORT");
+        CHECK_EQ(rc, 70);
+        CHECK(strstr(out, cases[i].stop));
+        struct stat st;
+        CHECK_EQ(stat(path, &st), 0);
+        CHECK_EQ(st.st_mode & 0777, 0600);
+        FILE *f = fopen(path, "r");
+        CHECK(f != NULL);
+        char text[4096];
+        text[fread(text, 1, sizeof text - 1, f)] = 0;
+        fclose(f);
+        CHECK(strstr(text, cases[i].row));
+        CHECK(strstr(out, cases[i].row));
+        CHECK(strstr(text, " pgm ") && !strstr(out, " pgm "));
+        CHECK(strstr(text, "absent 1") && strstr(out, "unresolved 0"));
+    }
+}
+
+TEST(orbis_ps5_wave_report_classifies_replacements_and_ignored_arguments)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_import imports[] = {
+        { SLOT_MISSING, table_nid("sceAgcDriverSubmitDcb"), "libSceAgcDriver", "libSceAgcDriver" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+        { SLOT_WRITE, 0, "libSceAgc", "libSceAgc" },
+    };
+    rl_orbis_program p = make_program(segs, imports, 3, NULL, 0);
+    p.entry = CODE + 0xfa0;
+    p.gfx10 = true;
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "waveXXXXXX"));
+    run_args a = { &p, dir.path };
+    const struct { const char *name; uint32_t n, init; const char *counts, *args; } cases[] = {
+        { "sceAgcCbDispatch", 5, 0x41, "1 0 0 0", "direct a4 0 1 0 a5 0 0 1" },
+        { "sceAgcCbDispatch", 5, 0x8041, "0 1 0 0", "direct a4 0 1 0 a5 0 0 1" },
+        { "sceAgcDcbDispatchIndirect", 3, 0x1, "0 0 1 0", "gfx-indirect a2 1 0 0 a3 0 1 0 a4 0 1 0 a5 0 0 1" },
+        { "sceAgcAcbDispatchIndirect", 4, 0x8000, "0 0 0 1", "mec-indirect a2 1 0 0 a3 0 1 0 a4 0 1 0 a5 0 0 1" },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        imports[2].nid = table_nid(cases[i].name);
+        memcpy(g_data + 0x4c, &cases[i].n, sizeof cases[i].n);
+        memcpy(g_data + 0x50, &cases[i].init, sizeof cases[i].init);
+        char path[PATH_MAX + 32], out[8192], baseline[8192], row[128];
+        snprintf(path, sizeof path, "%s/wave%zu", dir.path, i);
+        int expected = in_child(run_it, &a, baseline, sizeof baseline);
+        CHECK(expected == 70 || expected == 29);
+        CHECK(strstr(baseline, "replacement builder emitted 0x41"));
+        CHECK_EQ(setenv("RELIFT_ORBIS_WAVE_REPORT", path, 1), 0);
+        int rc = in_child(run_it, &a, out, sizeof out);
+        unsetenv("RELIFT_ORBIS_WAVE_REPORT");
+        CHECK_EQ(rc, expected);
+        CHECK(strstr(out, "replacement builder emitted 0x41"));
+        struct stat st;
+        CHECK_EQ(stat(path, &st), 0);
+        CHECK_EQ(st.st_mode & 0777, 0600);
+        FILE *f = fopen(path, "r");
+        CHECK(f != NULL);
+        char text[8192];
+        text[fread(text, 1, sizeof text - 1, f)] = 0;
+        fclose(f);
+        snprintf(row, sizeof row, "replacement 1 unchanged/changed-W32/changed-W64/other %s", cases[i].counts);
+        CHECK(strstr(text, row) && strstr(out, row));
+        CHECK(strstr(text, cases[i].args) && strstr(out, cases[i].args));
+        CHECK(strstr(text, "direct 0 0 0; gfx-indirect 0 0 0; mec-indirect 0 0 0"));
+        CHECK(strstr(text, "1234567800008001") && !strstr(out, "1234567800008001"));
+        CHECK(strstr(text, "1234567800000000") && !strstr(out, "1234567800000000"));
+    }
 }
 
 static void private_gpu_report(const char *dir, char *text, size_t capacity)
