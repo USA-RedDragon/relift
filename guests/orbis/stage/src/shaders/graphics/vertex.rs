@@ -16,9 +16,7 @@ fn window(program: &[Inst], users: u32) -> Result<(Option<RawWindow>, u32), Stri
             2 * i.field("SBASE").ok_or("VS SBASE")?
         } else {
             address |= i.name().starts_with("GLOBAL_LOAD_") || i.name().starts_with("S_LOAD_");
-            if i.name().starts_with("IMAGE_") {
-                return Err("VS image binding".into());
-            }
+
             continue;
         };
         if q + 4 > users {
@@ -49,6 +47,28 @@ fn window(program: &[Inst], users: u32) -> Result<(Option<RawWindow>, u32), Stri
         ..RawWindow::default()
     };
     Ok((Some(raw), quads))
+}
+
+/// Direct s[0:7] is the sole linear 2D T#. A straight-line fetch prefix
+/// keeps descriptor provenance and forces completion before consumers.
+fn image_binding(p: &[Inst], users: u32) -> Result<bool, String> {
+    let Some(last) = p.iter().rposition(|i| i.name().starts_with("IMAGE_")) else {
+        return Ok(false);
+    };
+    if users < 8 || p.iter().any(|i| i.name().contains("BRANCH")) {
+        return Err("VS image binding requires direct s[0:7] without back edges".into());
+    }
+    for (n, i) in p[..=last].iter().enumerate() {
+        match i.name() {
+            "IMAGE_LOAD"
+                if i.raw[0] & !0xf00 == 0xf0000008
+                    && i.raw[1] >> 16 == 0
+                    && p.get(n + 1).is_some_and(|w| w.raw[0] == 0xbf8c0070) => {}
+            "V_MOV_B32" | "S_NOP" | "S_WAITCNT" | "S_INST_PREFETCH" => (),
+            _ => return Err("VS image binding, immutable 2D T# or VM wait".into()),
+        }
+    }
+    Ok(true)
 }
 
 /// The draw disables stream-out and admits at most one interpolator,
@@ -152,12 +172,16 @@ impl Catalog {
             .collect();
         let mut program = Isa::Ps5.decode_all(&code).map_err(|e| e.to_string())?;
         let flags = exports(&mut program, *ctx.get(&0x1b1).ok_or("SPI_VS_OUT_CONFIG")?)?;
+        let image = image_binding(&program, users)?;
         let (raw, raw_quads) = window(&program, users)?;
+        if image && raw.is_some() {
+            return Err("VS mixed T# and V# spans".into());
+        }
         for wave in [32, 64] {
             let mut o = Options::graphics(Stage::Vertex, users, 0);
             o.float_mode = (mode >> 12) as u8;
             o.ieee = mode & (1 << 23) != 0;
-            let projected = vertex_lane_local(&program, wave == 64)
+            let projected = (!image && vertex_lane_local(&program, wave == 64))
                 .then(|| Isa::Ps5.lower(&program, &o))
                 .and_then(Result::ok);
             let (spv, packed) = if let Some(v) = projected {
@@ -181,6 +205,7 @@ impl Catalog {
                 colour: 0,
                 wave,
                 requirements: flags
+                    | if image { 32 } else { 0 }
                     | if packed { 16 } else { 0 }
                     | if raw.is_some() { 4 } else { 0 },
                 raw,

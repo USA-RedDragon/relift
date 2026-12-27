@@ -53,7 +53,7 @@ static void vs_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pai
     uint32_t param = RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW;
     uint32_t layout = flags >> 8;
     uint32_t count = layout ? layout - 1 : (flags & param ? 2 : 0);
-    if ((flags & ~(param | RL_ORBIS_GS_RAW_BUFFER | RL_ORBIS_VS_PACKED | 0x3F00u)) || count > 32 ||
+    if ((flags & ~(param | RL_ORBIS_GS_RAW_BUFFER | RL_ORBIS_VS_PACKED | RL_ORBIS_VS_IMAGE | 0x3F00u)) || count > 32 ||
         (!!count != !!(flags & RL_ORBIS_GS_PARAM0)) || (!count && (flags & RL_ORBIS_GS_PARAM0_ZW)) ||
         (!layout && count && (flags & param) != param))
         issue(pair, "unsupported VS requirements");

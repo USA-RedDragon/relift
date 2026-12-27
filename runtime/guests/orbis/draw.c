@@ -1346,14 +1346,32 @@ static bool raw_union(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_or
 static bool raw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                        const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes)
 {
-    if (s->stage == 1 || !(s->requirements & RL_ORBIS_GS_RAW_BUFFER)) {
+    bool image = s->stage == 3 && (s->requirements & RL_ORBIS_VS_IMAGE);
+    if (!image && (s->stage == 1 || !(s->requirements & RL_ORBIS_GS_RAW_BUFFER))) {
         if (s->raw_quads || s->raw_pair || s->raw_base_lshift || s->raw_size_word || s->raw_size_rshift || s->raw_size_lshift)
             return rl_orbis_pm4_fail(p, k, "unexpected V# metadata");
         return true;
     }
     uint64_t base;
     uint32_t n;
-    if (s->raw_quads) {
+    if (image) {
+        if (s->user_sgprs < 8 || !(s->requirements & RL_ORBIS_VS_PACKED) || (s->requirements & RL_ORBIS_GS_RAW_BUFFER) ||
+            s->raw_quads || s->raw_pair || s->raw_size_word || s->raw_base_lshift || s->raw_size_rshift || s->raw_size_lshift)
+            return rl_orbis_pm4_fail(p, k, "VS image binding requires a single packed T#");
+        if ((abi[1] & 0x3FFFFF00) != (77u << 20) || (abi[2] & 0xF0003000) != 0x80000000 || abi[3] != 0x90000FAC ||
+            abi[4] >> 14 || abi[5] || abi[6] || abi[7])
+            return rl_orbis_pm4_fail(p, k, "VS image descriptor requires linear RGBA32_FLOAT 2D level zero");
+        uint32_t width = ((abi[1] >> 30) | ((abi[2] & 4095) << 2)) + 1;
+        uint32_t height = ((abi[2] >> 14) & 16383) + 1;
+        uint32_t pitch = abi[4] + 1;
+        if (pitch < width || pitch % 16)
+            return rl_orbis_pm4_fail(p, k, "VS image pitch or dimensions");
+        base = ((uint64_t)(abi[1] & 255) << 40) | ((uint64_t)abi[0] << 8);
+        uint64_t span = ((uint64_t)(height - 1) * pitch + width) * 16;
+        if (span > UINT32_MAX || base + span > (UINT64_C(1) << 48))
+            return rl_orbis_pm4_fail(p, k, "VS image span exceeds 32-bit window or wraps guest address");
+        n = (uint32_t)span;
+    } else if (s->raw_quads) {
         if (!raw_union(p, k, s, abi, &base, &n))
             return false;
     } else {

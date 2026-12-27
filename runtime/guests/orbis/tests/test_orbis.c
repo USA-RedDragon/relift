@@ -3897,6 +3897,7 @@ enum graphics_feature {
     GFX_NGG,
     GFX_VERTEX_WAVES,
     GFX_VERTEX_WINDOWS,
+    GFX_VERTEX_IMAGE,
     GFX_FLAT_RAW,
     GFX_PERSPECTIVE,
     GFX_QUADS,
@@ -4021,7 +4022,7 @@ static void submit_graphics(enum graphics_feature feature)
         fprintf(stderr, "%s", out);
     CHECK_EQ(rc, 33);
 #include "flat_spv.inc"
-    if (feature == GFX_VERTEX_WAVES || feature == GFX_VERTEX_WINDOWS) {
+    if (feature == GFX_VERTEX_WAVES || feature == GFX_VERTEX_WINDOWS || feature == GFX_VERTEX_IMAGE) {
 #include "vertex_waves.inc"
         const rl_orbis_graphics variants[] = {
             { packed_code, packed_spv, sizeof packed_code, sizeof packed_spv, 3, 0, 0xC0000, 0, 0, 32, .requirements = 26 },
@@ -4044,6 +4045,35 @@ static void submit_graphics(enum graphics_feature feature)
         uint8_t *tail = g_data + (WORDS - DATA) + 4 * (count - 11);
         memcpy(tail, state, sizeof state);
         tail += sizeof state;
+        if (feature == GFX_VERTEX_IMAGE) {
+#include "vertex_image.inc"
+            pair[0] = VertexImage[0];
+            memcpy(g_data + (SHADER - DATA), pair[0].code, pair[0].code_bytes);
+            const float vertices[3][4] = { { -1, -1, 0.5f, 1 }, { 3, -1, 0.5f, 1 }, { -1, 3, 0.5f, 1 } };
+            memcpy(g_data + 0xE00, vertices, sizeof vertices);
+            uint32_t users[] = { 0xC0097600, 0x4B, 16, (DATA + 0xD00) >> 8, 0x84D00000, 0x80004000,
+                                 0x90000FAC, 15, 0, 0, 0 };
+            uint32_t length = count + (sizeof state + sizeof users) / 4;
+            memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+            memcpy(tail, users, sizeof users);
+            memcpy(tail + sizeof users, commands + count - 11, 44);
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (rc != 33)
+                fprintf(stderr, "%s", out);
+            CHECK_EQ(rc, 33);
+            users[7] = 1;
+            memcpy(tail, users, sizeof users);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "VS image pitch"));
+            users[7] = 15;
+            users[9] = 1u << 21;
+            memcpy(tail, users, sizeof users);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "VS image descriptor"));
+            users[9] = 0;
+            users[3] = (DATA + 0x1000) >> 8;
+            memcpy(tail, users, sizeof users);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "overlaps"));
+            return;
+        }
         if (feature == GFX_VERTEX_WINDOWS) {
 #include "raw_spv.inc"
             enum { base = DATA + 0xD00 };
@@ -5546,6 +5576,11 @@ TEST(orbis_gfx10_submit_graphics_mrt_unorm8)
 TEST(orbis_gfx10_submit_graphics_ngg)
 {
     submit_graphics(GFX_NGG);
+}
+
+TEST(orbis_gfx10_submit_graphics_vertex_image)
+{
+    submit_graphics(GFX_VERTEX_IMAGE);
 }
 
 TEST(orbis_gfx10_submit_graphics_vertex_waves)

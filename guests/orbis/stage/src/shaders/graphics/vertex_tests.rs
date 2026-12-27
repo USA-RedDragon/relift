@@ -208,3 +208,26 @@ fn new_ngg_direct_descriptors_must_be_complete_and_immutable() {
     p.insert(15, 0xbe880380);
     assert!(ngg_catalog(&p, 8, 0).is_err());
 }
+#[test]
+fn new_image_vertex_direct_load() {
+    let mut p = vec![0x7e020281, 0xf0000f08, 0x00000400, 0xbf8c0070, 0x7e060280];
+    p.extend([
+        0xf80008cf, 0x07060504, 0xf800020f, 0x07030307, 0xf800021f, 0x03030303, 0xbf810000,
+    ]);
+    let c = catalog(&p, 8);
+    assert_eq!(c.entries.len(), 2, "{:?}", c.omitted);
+    assert!(c.entries.keys().all(|k| k.requirements == 58));
+    assert!(catalog(&p, 7).entries.is_empty());
+    for (k, word) in [
+        (0, 0xbe800380),
+        (2, 0x00010400),
+        (1, 0xf0000f00),
+        (1, 0xf0800f08),
+    ] {
+        let mut bad = p.clone();
+        bad[k] = word;
+        assert!(catalog(&bad, 8).entries.is_empty());
+    }
+    p.insert(4, 0xbf82fffc);
+    assert!(catalog(&p, 8).entries.is_empty());
+}
