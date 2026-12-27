@@ -106,6 +106,21 @@ TEST(dsi_main_ram_limit_modes)
     CHECK_EQ(r7(t, 0x0D000000u, 1), 0);
 }
 
+TEST(dsi_post_boot_lcd_ready_is_read_only_on_both_cpus)
+{
+    ndst *t = ndst_new();
+    uint32_t stat = 0x04000004u;
+    w9(t, stat, 2, 0x40);
+    w7(t, stat, 2, 0x40);
+    CHECK_EQ(r9(t, stat, 2) & 0x40, 0);
+    CHECK_EQ(r7(t, stat, 2) & 0x40, 0);
+    rl_nds_set_dsi(t->m, true);
+    w9(t, stat, 2, 0);
+    w7(t, stat, 2, 0);
+    CHECK_EQ(r9(t, stat, 2) & 0x40, 0x40);
+    CHECK_EQ(r7(t, stat, 2) & 0x40, 0x40);
+}
+
 TEST(dsi_fake_gba_slot_reads_ff_on_the_owner)
 {
     ndst *t = dsi();

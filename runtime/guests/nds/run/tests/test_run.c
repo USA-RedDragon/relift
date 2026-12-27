@@ -1078,7 +1078,7 @@ static void make_dsi_rom(uint8_t unit, uint32_t ext7)
         put32(g_dsi_rom + 0x1A0 + 4 * i, win7[i]);
     }
     put32(g_dsi_rom + 0x1AC, 0x00FCFF0Fu);
-    g_dsi_rom[0x1AF] = 3;
+    g_dsi_rom[0x1AF] = 2;
     put32(g_dsi_rom + 0x1B8, ext7);
     put32(g_dsi_rom + 0x1C0, DSI_ARM9I_OFF);
     put32(g_dsi_rom + 0x1C8, DSI_ARM9I_RAM);
@@ -1216,7 +1216,7 @@ TEST(nds_run_boots_a_dsi_enhanced_cartridge_in_dsi_mode)
     CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x04004050u, 4), 0x94909C98u);
     CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x04004054u, 4), 0x03000000u & 0x1FF03FF0u);
     CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x04004058u, 4), 0x07C03000u & 0x1FF83FF8u);
-    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x04000247u, 1), 3);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x04000247u, 1), 2);
     CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, DSI_ARM9I_RAM, 4), 0xA3A2A1A0u);
     CHECK_EQ(rl_nds_read(m, RL_NDS_ARM7, DSI_ARM7I_RAM, 4), 0xB3B2B1B0u);
     CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, ENTRY9, 4), 0x93929190u);

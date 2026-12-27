@@ -235,6 +235,7 @@ static void begin(rl_nds *m, nds_ndma *d, unsigned i, uint64_t ready)
 /**
  * coverage: nds/dsi ndma.channels ndma.start.timer ndma.start.card ndma.start.vblank ndma.start.arm9.hblank
  * coverage: nds/dsi ndma.start.arm9.geometry ndma.mode.repeat.total ndma.mode.repeat.infinite
+ * coverage: nds/dsi ndma.start.arm7.sdmmc ndma.start.arm7.mic irq.ie.ndma0 irq.ie.ndma1 irq.ie.ndma2 irq.ie.ndma3
  */
 void nds_ndma_start(rl_nds *m, unsigned cpu, unsigned mode, uint64_t tick)
 {

@@ -127,6 +127,12 @@ uint32_t nds_lcd_read(const rl_nds *m, unsigned cpu, uint64_t now)
     uint64_t p = nds_lcd_pos(m, now);
     unsigned line = (unsigned)(p / RL_NDS_LINE_TICKS), dot = (unsigned)(p % RL_NDS_LINE_TICKS);
     uint32_t v = m->lcd.stat[cpu] & 0xFFB8u;
+    /**
+     * @brief Cartridge execution begins after LCD initialization (GBATEK, DSi I/O Map, DISPSTAT).
+     * coverage: nds/dsi memory.dispstat
+     */
+    if (m->dsi.on)
+        v |= 0x40u;
     if (line >= NDS_VISIBLE && line < RL_NDS_LINES - 1)
         v |= 1;
     if (dot >= NDS_HBLANK_TICKS)

@@ -93,6 +93,32 @@ TEST(ndma_immediate_copy_moves_a_logical_block_and_clears_enable)
     CHECK_EQ(r9(t, 0x02200020u, 4), 0);
 }
 
+TEST(ndma_each_channel_signals_its_own_interrupt_on_both_cpus)
+{
+    ndst *t = dsi();
+    uint32_t ie = 0x04000210u;
+    w9(t, ie, 4, 0xF0000000u);
+    w7(t, ie, 4, 0xF0000000u);
+    for (unsigned i = 0; i < 4; i++) {
+        uint32_t bit = 1u << (28 + i);
+        CHECK_EQ(r9(t, ie, 4) & bit, bit);
+        CHECK_EQ(r7(t, ie, 4) & bit, bit);
+        w9(t, NDMA(i, DAD), 4, 0x02000400u);
+        w7(t, NDMA(i, DAD), 4, 0x03800400u);
+        w9(t, NDMA(i, WCNT), 4, 1);
+        w7(t, NDMA(i, WCNT), 4, 1);
+        w9(t, NDMA(i, CNT), 4, ON | IMM | IRQ | (3u << 13));
+        w7(t, NDMA(i, CNT), 4, ON | IMM | IRQ | (3u << 13));
+        run_to(t, 4000 * (i + 1));
+        CHECK_EQ(r9(t, IF, 4) & 0xF0000000u, bit);
+        CHECK_EQ(r7(t, IF, 4) & 0xF0000000u, bit);
+        w9(t, IF, 4, bit);
+        w7(t, IF, 4, bit);
+        CHECK_EQ(r9(t, IF, 4) & bit, 0);
+        CHECK_EQ(r7(t, IF, 4) & bit, 0);
+    }
+}
+
 TEST(ndma_arm7_channel_copies_in_wram7)
 {
     ndst *t = dsi();

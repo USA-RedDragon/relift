@@ -765,7 +765,7 @@ static uint32_t dsi_ext7(const rl_nds_program *p)
  * MBK5 from header 0x180, MBK6 to MBK8 of the ARM9 from 0x194 and of the ARM7 from 0x1A0, MBK9 from the three bytes at
  * 0x1AC and the old shared WRAM control from 0x1AF.
  *
- * coverage: nds/dsi cartridge.mbk.apply
+ * coverage: nds/dsi cartridge.mbk.apply scfg.ext7.header nwram.header nwram.wramcnt
  */
 static void dsi_settings(rl_nds *m, const rl_nds_program *p)
 {

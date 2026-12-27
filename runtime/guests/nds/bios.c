@@ -260,7 +260,7 @@ static rl_nds_swi_status swi_intr_wait(const nds_bios_env *e, uint32_t r[4])
     uint32_t mask = r[1];
     if (e->cpu == RL_NDS_ARM7 && r[2] != 0 && nds_bios_dsi(e)) {
         /**
-         * coverage: nds/dsi irq.bios.intrwait
+         * coverage: nds/dsi irq.bios.intrwait memory.boot.irqcheck
          */
         flags = 0x0380FFC0u;
         mask = r[2];

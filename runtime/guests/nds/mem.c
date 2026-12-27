@@ -162,7 +162,7 @@ uint32_t nds_slot_read(const rl_nds *m, unsigned cpu, uint32_t addr, unsigned si
     if (cpu != owner)
         return 0;
     /**
-     * coverage: nds/dsi memory.gba.fake
+     * coverage: nds/dsi memory.gba.fake modes.gba.absent
      */
     if (m->dsi.on)
         return nds_mask(size);
