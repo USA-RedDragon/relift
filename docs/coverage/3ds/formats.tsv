@@ -1,0 +1,72 @@
+# title: Nintendo 3DS program and companion data structures
+# source: 3dbrew structures: https://3dbrew.org/wiki/3DSX_Format, https://3dbrew.org/wiki/NCCH, https://3dbrew.org/wiki/NCCH/Extended_Header, https://3dbrew.org/wiki/ExeFS, https://3dbrew.org/wiki/RomFS, https://3dbrew.org/wiki/SMDH, https://3dbrew.org/wiki/CRO0 (revision 23758), https://3dbrew.org/wiki/CRR0, https://3dbrew.org/wiki/BCFNT, https://3dbrew.org/wiki/CIA and https://3dbrew.org/wiki/NCSD.
+# scope: Documented structures grouped by purpose. A complete reader operation counts even if a separate loader operation is missing; reading a header does not imply using its policy fields or enforcing its access rules. Neither copied bytes nor recognized magic count as decoding a subordinate format. This is a decrypted-input measure; encryption, key processing, NAND images and hardware-only cartridge state are out of scope.
+id	name	group
+3dsx.header	3DSX header, sizes, version and flags	3dsx
+3dsx.ext.smdh	Embedded SMDH descriptor and bytes	3dsx
+3dsx.ext.romfs	Embedded RomFS offset and bytes	3dsx
+3dsx.segments	Code, read-only data, initialized data and zero-filled BSS	3dsx
+3dsx.reloc.counts	Per-segment relocation counts and bounded run tables	3dsx
+3dsx.reloc.absolute	Absolute word relocations	3dsx
+3dsx.reloc.relative	PC-relative word relocations	3dsx
+ncch.header	NCCH container header and media-unit size fields	ncch
+ncch.identity	Partition, program, product and maker identifiers	ncch
+ncch.flags	Plaintext container flags and CXI/CFA distinction	ncch
+ncch.exheader	Extended header descriptor and bytes	ncch
+ncch.plain	Plain region descriptor and bytes	ncch
+ncch.logo	Logo descriptor and bytes	ncch
+ncch.exefs	ExeFS region descriptor and filesystem	ncch
+ncch.romfs	RomFS region descriptor and filesystem	ncch
+ncch.hashes	Integrity checks on declared plaintext header regions	ncch
+ncch.signature	NCCH header signature validation	ncch
+ncch.cfa	Standalone non-executable CFA import and binding	ncch
+exheader.codeset	Text, read-only and data segment information, stack and BSS sizes	exheader
+exheader.sci	Application identifier, flags and remaster version	exheader
+exheader.dependencies	System module dependency list	exheader
+exheader.sysinfo	System save-data size and jump ID	exheader
+exheader.local	ARM11 local capabilities and storage access fields	exheader
+exheader.services	Service access-control entries	exheader
+exheader.kernel	ARM11 kernel-capability descriptors	exheader
+exheader.arm9	ARM9 access descriptor bytes and version	exheader
+exheader.accessdesc	Signed access-descriptor binding and capability enforcement	exheader
+exefs.files	File names, offsets, sizes and bytes	exefs
+exefs.hashes	Per-file integrity checks in reverse slot order	exefs
+exefs.code	Plain .code and reverse-LZ compressed .code	exefs
+exefs.banner	Home Menu banner and its assets	exefs
+romfs.ivfc.header	IVFC header and level 3 location	romfs
+romfs.ivfc.hashes	IVFC master, level 1 and level 2 integrity verification	romfs
+romfs.level3	Level 3 header and table/data offsets	romfs
+romfs.dirs	Directory metadata and traversal	romfs
+romfs.files	File metadata, file names and data extents	romfs
+romfs.buckets	Path lookup through directory and file hash-bucket chains	romfs
+smdh.header	SMDH signature and version	smdh
+smdh.titles	Localized short/long titles and publisher strings	smdh
+smdh.settings	Settings fields: ratings, region, matchmaker, flags, EULA, animation and CEC	smdh
+smdh.icons	Tiled RGB565 small and large icons	smdh
+cro.header	CRO/CRS header and table bounds	cro
+cro.segments	Segment records and file-backed segment data	cro
+cro.exports	Named and indexed export records	cro
+cro.trie	Export trie lookup	cro
+cro.imports	Named, indexed and anonymous import records	cro
+cro.relocs	Internal and import relocation records	cro
+cro.hashes	Standalone section integrity checks	cro
+cro.crr	CRR registration records and module authorization	cro
+cro.aot	Ahead-of-time module binding and relocation at guest load	cro
+font.cfnt	Version 3 little-endian standalone CFNT and FINF	font
+font.cfnu	Shared CFNU with relocated pointers	font
+font.v4	Version 4 font structures	font
+font.be	Big-endian font structures	font
+font.tglp	Sheet geometry, texture format field and atlas bytes	font
+font.cwdh	Glyph-width table chain	font
+font.cmap	Direct, table and scan character maps	font
+cia.header	Archive header and aligned section ranges	cia
+cia.index	Content index bitmap	cia
+cia.certs	Certificate chain records	cia
+cia.ticket	Ticket section metadata	cia
+cia.tmd	Title metadata and content records	cia
+cia.contents	Bounded plaintext content membership and selection	cia
+cia.meta	Optional metadata and icon	cia
+ncsd.header	NCSD/CCI header and media units	ncsd
+ncsd.partitions	Partition flags, IDs and extent table	ncsd
+ncsd.cardinfo	Game-card information header	ncsd
+ncsd.contents	Bounded NCCH partition selection	ncsd

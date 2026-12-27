@@ -25,6 +25,47 @@ fn the_coverage_breaks_no_rule() {
 }
 
 #[test]
+fn ctr_program_formats_count_reads_but_not_unsupported_structures() {
+    let root = root();
+    let (guests, _) = relift_coverage::load(&root);
+    let report = derive_all(&guests, &Sources::read(&root));
+    let (areas, problems) = relift_coverage::areas::from_tables(&root, &report, "3ds");
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    let formats = areas
+        .iter()
+        .find(|area| area.kind == relift_coverage::instructions::Kind::Formats)
+        .expect("3DS program formats area");
+    assert!(formats.have > 0, "program formats must be measured");
+    assert!(formats.have < formats.total);
+    let (_, tables) = report.guest("3ds").unwrap();
+    let table = tables
+        .iter()
+        .find(|table| table.table.name == "formats")
+        .unwrap();
+    for (id, status) in [
+        ("3dsx.reloc.relative", Status::Implemented),
+        ("ncch.exefs", Status::Implemented),
+        ("cro.header", Status::Implemented),
+        ("cro.aot", Status::Missing),
+        ("romfs.ivfc.hashes", Status::Missing),
+        ("cia.index", Status::Missing),
+        ("ncsd.partitions", Status::Missing),
+    ] {
+        let row = table.rows.iter().find(|row| row.entry.id == id).unwrap();
+        assert_eq!(row.status, status, "{id}");
+    }
+    assert_eq!(formats.total, table.rows.len());
+    assert_eq!(
+        formats.have,
+        table
+            .rows
+            .iter()
+            .filter(|row| row.status == Status::Implemented)
+            .count()
+    );
+}
+
+#[test]
 fn every_guest_row_names_its_cpus() {
     let root = root();
     for g in relift_coverage::guests::folders(&root) {

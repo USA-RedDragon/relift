@@ -149,6 +149,15 @@ runtime/guests/wiiu/fs.c	region	wiiu/exports	anchor=g_fns[] kind=entries
 runtime/guests/wiiu/gx2.c	region	wiiu/exports	anchor=g_fns[] kind=entries
 runtime/guests/wiiu/sysmods.c	region	wiiu/exports	anchor=g_fns[] kind=entries
 runtime/guests/wiiu/threads.c	region	wiiu/exports	anchor=g_fns[] kind=entries
+guests/3ds/formats/src/x3dsx.rs	coverage	3ds/formats	3dsx.header 3dsx.ext.smdh 3dsx.ext.romfs 3dsx.segments 3dsx.reloc.counts 3dsx.reloc.absolute 3dsx.reloc.relative
+guests/3ds/formats/src/ncch.rs	coverage	3ds/formats	ncch.header ncch.identity ncch.flags ncch.exheader ncch.plain ncch.logo ncch.exefs ncch.romfs ncch.hashes
+guests/3ds/formats/src/exheader.rs	coverage	3ds/formats	exheader.codeset exheader.sci exheader.dependencies exheader.sysinfo exheader.local exheader.services exheader.kernel exheader.arm9
+guests/3ds/formats/src/exefs.rs	coverage	3ds/formats	exefs.files exefs.hashes exefs.code
+guests/3ds/formats/src/romfs.rs	coverage	3ds/formats	romfs.ivfc.header romfs.level3 romfs.dirs romfs.files
+guests/3ds/formats/src/smdh.rs	coverage	3ds/formats	smdh.header smdh.titles smdh.settings smdh.icons
+guests/3ds/formats/src/cro.rs	coverage	3ds/formats	cro.header cro.segments cro.exports cro.imports cro.relocs cro.hashes
+guests/3ds/formats/src/bcfnt.rs	coverage	3ds/formats	font.cfnt font.tglp font.cwdh font.cmap
+guests/3ds/formats/src/shared_font.rs	coverage	3ds/formats	font.cfnu
 guests/nds/formats/src/header.rs	coverage	nds/formats	hdr.title hdr.gamecode hdr.makercode hdr.unitcode hdr.seed hdr.capacity hdr.version hdr.autostart hdr.arm9 hdr.arm7 hdr.fnt hdr.fat hdr.ovt hdr.securecrc hdr.usedsize hdr.headersize hdr.logo hdr.crc hdr.region hdr.portsettings hdr.autoload hdr.nand hdr.debug
 guests/nds/formats/src/banner.rs	coverage	nds/formats	hdr.icon icon.version icon.crc icon.bitmap icon.titles icon.anim
 guests/nds/formats/src/fs.rs	coverage	nds/formats	fs.fnt fs.fat

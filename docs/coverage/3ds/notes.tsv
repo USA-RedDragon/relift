@@ -19,6 +19,7 @@ ipc	partial	APT:U:0x000D APT:U:0x000E APT:U:0x0035 APT:U:0x004B	parameters and d
 ipc	partial	APT:U:0x0044	without game.font the shared font is relift's own, Latin only (printable ASCII, Latin-1 and a few punctuation marks); CJK, Greek, Cyrillic and the button symbols map to its replacement glyph and need the user's own font dump (game.font)
 ipc	partial	fs:USER:0x0803 fs:USER:0x080C	the RomFS, SD card, save data and extra data archives; any other archive stops with a report
 ipc	partial	fs:USER:0x080D	the save data commit action; any other action stops with a report
+formats	partial	ncch.hashes	checks plaintext regions on demand; oversized declared hash spans are clamped to the actual region, not rejected
 gpu	partial	pica:0x0080	2D and cube sampling; projected and shadow textures stop
 gpu	partial	pica:0x0081 pica:0x0091 pica:0x0099	2D clamp-to-border supports transparent black, opaque black and opaque white; custom RGBA stops the draw
 gpu	partial	pica:0x0083 pica:0x0093 pica:0x009B	Nearest and linear mip filters and documented wrap modes 0-3; undocumented wrap encodings 4-7 stop

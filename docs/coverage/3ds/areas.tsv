@@ -13,4 +13,4 @@ Graphics: GPU registers	gpu	gpu	*
 Registers: I/O blocks	registers	registers	*
 ARMv6K instructions	cpu	census:cpus/arm32/census.tsv	armv6k
 PICA200 shader operations	gpu	census:gpus/pica/census.tsv	pica
-Program formats: 3DSX, NCCH, CIA	formats	-	-
+Program formats: 3DSX, NCCH, CIA and companion data	formats	formats	*
