@@ -929,6 +929,8 @@ static int query_flex(uint64_t addr, flex_info *info)
     rl_vm_block b = rl_vm_query(&g_vm, addr);
     if (!b.tag)
         return RL_ORBIS_EACCES;
+    if (is_reservation(b.tag))
+        return RL_ORBIS_QUERY_RESERVED;
     if (!is_flex(b.tag))
         return RL_ORBIS_EOPNOTSUPP;
     *info = (flex_info){ .start = b.addr, .end = b.addr + b.size, .attributes = 1 };

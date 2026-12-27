@@ -6391,6 +6391,33 @@ TEST(orbis_ps5_reserves_exact_large_virtual_range_without_access)
     CHECK_EQ(rl_orbis_ld64(io), base);
 }
 
+TEST(orbis_ps5_fixed_direct_view_replaces_only_middle_of_reservation)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t granule = 4 * RL_ORBIS_PAGE;
+    const uint64_t base = rl_orbis_mmap_lo() + (UINT64_C(32) << 20);
+    const uint64_t middle = base + granule;
+    const uint64_t io = scratch(), off = io + 8;
+    CHECK(io != 0);
+    CHECK(rl_orbis_write(io, &base, sizeof base));
+    CHECK_EQ(H6("sceKernelReserveVirtualRange", io, 3 * granule, 0x400090, granule, 0, 0), 0);
+    CHECK_EQ(H6("sceKernelAllocateDirectMemory", granule, 2 * granule, granule, granule, 12, off), 0);
+    CHECK(rl_orbis_write(io, &middle, sizeof middle));
+    CHECK_EQ(H6("sceKernelMapDirectMemory", io, granule, 3, 0x10, rl_orbis_ld64(off), granule), 0);
+    CHECK_EQ(rl_orbis_ld64(io), middle);
+    CHECK(rl_orbis_write(middle, &base, sizeof base));
+    CHECK_EQ(rl_orbis_ld64(middle), base);
+    CHECK_EQ(H2("sceKernelMunmap", middle, granule), 0);
+    CHECK_EQ(rl_vm_query(rl_orbis_vm(), middle).tag, 0);
+    CHECK(rl_vm_query(rl_orbis_vm(), base).tag != 0);
+    CHECK_EQ(rl_vm_query(rl_orbis_vm(), base).size, granule);
+    CHECK(rl_vm_query(rl_orbis_vm(), middle + granule).tag != 0);
+    CHECK(!rl_orbis_mapped(base, 1));
+    CHECK(!rl_orbis_mapped(middle + granule, 1));
+    CHECK_EQ(H2("sceKernelReleaseDirectMemory", rl_orbis_ld64(off), granule), 0);
+}
+
 TEST(orbis_sce_flexible_map_protect_and_query)
 {
     g_c = boot(NULL);
@@ -6708,6 +6735,35 @@ TEST(orbis_sce_flexible_fixed_overwrite_preserves_neighbors)
 }
 
 #ifndef _WIN32
+static int reserved_range_query(void *arg)
+{
+    const char *name = arg;
+    g_c = boot(NULL);
+    if (!g_c)
+        return 91;
+    uint64_t io = scratch();
+    if (!io || H6("sceKernelReserveVirtualRange", io, RL_ORBIS_PAGE, 0, 0, 0, 0))
+        return 92;
+    uint64_t addr = rl_orbis_ld64(io);
+    if (!strcmp(name, "sceKernelVirtualQuery"))
+        H6(name, addr, 0, io + 32, 72, 0, 0);
+    else
+        H6(name, addr, io + 8, io + 16, io + 24, 0, 0);
+    return 93;
+}
+
+TEST(orbis_ps5_reserved_range_queries_record_the_named_stop)
+{
+    char vquery[] = "sceKernelVirtualQuery", protection[] = "sceKernelQueryMemoryProtection";
+    char *const names[] = { vquery, protection };
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; ++i) {
+        char out[4096];
+        CHECK_EQ(in_child(reserved_range_query, names[i], out, sizeof out), 70);
+        CHECK(strstr(out, names[i]) != NULL);
+        CHECK(strstr(out, "reserved range") != NULL);
+    }
+}
+
 static int unsupported_memory_call(void *arg)
 {
     const char *name = arg;

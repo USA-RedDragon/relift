@@ -83,7 +83,11 @@ uint64_t h_sceKernelMunmap(rl_orbis_call *k)
 
 uint64_t h_sceKernelQueryMemoryProtection(rl_orbis_call *k)
 {
-    return checked_result(k, "sceKernelQueryMemoryProtection", rl_orbis_flex_query_protection(k->a[0], k->a[1], k->a[2], k->a[3]));
+    const char *name = "sceKernelQueryMemoryProtection";
+    int rc = rl_orbis_flex_query_protection(k->a[0], k->a[1], k->a[2], k->a[3]);
+    if (rc == RL_ORBIS_QUERY_RESERVED)
+        rl_orbis_stop_import_args(k->a, "orbis-memory", name, "reserved range protection result is not verified");
+    return checked_result(k, name, rc);
 }
 
 uint64_t h_sceKernelVirtualQuery(rl_orbis_call *k)
@@ -94,5 +98,8 @@ uint64_t h_sceKernelVirtualQuery(rl_orbis_call *k)
         rl_orbis_stop_import_args(k->a, "orbis-memory", name, "unsupported mode");
     if (k->a[3] != RL_ORBIS_VQUERY_SIZE)
         return rl_orbis_sce_error(RL_ORBIS_EINVAL);
-    return checked_result(k, name, rl_orbis_flex_vquery(k->a[0], k->a[2]));
+    int rc = rl_orbis_flex_vquery(k->a[0], k->a[2]);
+    if (rc == RL_ORBIS_QUERY_RESERVED)
+        rl_orbis_stop_import_args(k->a, "orbis-memory", name, "reserved range query record is not verified");
+    return checked_result(k, name, rc);
 }
