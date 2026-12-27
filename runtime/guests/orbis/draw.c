@@ -617,6 +617,8 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     case 169: texture->block_format = VK_FORMAT_BC1_RGBA_UNORM_BLOCK; break;
     case 171: texture->block_format = VK_FORMAT_BC2_UNORM_BLOCK; break;
     case 173: texture->block_format = VK_FORMAT_BC3_UNORM_BLOCK; break;
+    case 175: texture->block_format = VK_FORMAT_BC4_UNORM_BLOCK; break;
+    case 177: texture->block_format = VK_FORMAT_BC5_UNORM_BLOCK; break;
     case 181: texture->block_format = VK_FORMAT_BC7_UNORM_BLOCK; break;
     default: rl_orbis_pm4_fail(p, k, "unsupported texture FORMAT %u", format); break;
     }
@@ -624,7 +626,10 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         rl_orbis_pm4_fail(p, k, "unsupported texture MIN_LOD or control");
     if ((t[2] & 0xF0003000) != 0x80000000 || (t[5] & ~0x7000F0u))
         rl_orbis_pm4_fail(p, k, "unsupported texture RESOURCE_LEVEL or WORD5");
-    if ((t[3] & 0xE000FFF) != 0xFAC)
+    /** @brief SQ_SEL X001 or XY01 for BC4/BC5 respectively: Vulkan fills
+     * absent color components with zero and absent alpha with one. */
+    uint32_t selectors = format == 175 ? 0x204 : format == 177 ? 0x22C : 0xFAC;
+    if ((t[3] & 0xE000FFF) != selectors)
         rl_orbis_pm4_fail(p, k, "unsupported texture DST_SEL or BC_SWIZZLE");
     if (t[4] >> 14)
         rl_orbis_pm4_fail(p, k, "unsupported texture BASE_ARRAY");
@@ -706,7 +711,7 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
      * the block pitch to 256 bytes. Vulkan extents remain in texels. */
     uint32_t bytes = 4;
     if (texture->block_format) {
-        bytes = format == 169 ? 8 : 16;
+        bytes = format == 169 || format == 175 ? 8 : 16;
         pitch = ((w + 3) / 4 * bytes + 255) / 256 * (256 / bytes);
         rows = (h + 3) / 4;
     }

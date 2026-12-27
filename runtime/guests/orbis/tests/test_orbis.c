@@ -997,7 +997,7 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                         expected = 0xFF000000u | (blue << 16) | (green << 8) | red;
                         unsigned bc = rl_ld32(mem, DATA + 0x6C);
                         if (bc)
-                            expected = bc == 4 ? 0xFFFFFFFFu : 0xFF000000u | (x >= 9 ? 255u : 0) | (y >= 9 ? 0xFF00u : 0);
+                            expected = bc == 4 ? 0xFFFFFFFFu : 0xFF000000u | (x >= 9 ? 255u : 0) | (bc != 5 && y >= 9 ? 0xFF00u : 0);
                     }
                 }
                 if (value != (x < (kind >= 3 && kind != 9 ? 32 : 16) ? expected : 0))
@@ -2936,21 +2936,26 @@ TEST(orbis_gfx10_submit_graphics)
     stages[1].requirements |= RL_ORBIS_PS_COMBINED_SAMPLER;
     image[0x5C] = 1;
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-    static const uint32_t formats[] = { 169, 171, 173, 181 };
+    static const uint32_t formats[] = { 169, 171, 173, 181, 175, 177 };
     uint32_t bc[sizeof sample / sizeof *sample];
     memcpy(bc, sample, sizeof bc);
     bc[10] = (DATA + 0x4000) >> 8;
     bc[12] = 0x80000001 | (6 << 14);
     bc[14] = 0;
     for (unsigned i = 0; i < sizeof formats / sizeof *formats; i++) {
-        unsigned bytes = i ? 16 : 8;
+        unsigned bytes = i == 0 || i == 4 ? 8 : 16;
+        bc[13] = (sample[13] & ~0xFFFu) | (i == 4 ? 0x204 : i == 5 ? 0x22C : 0xFAC);
         bc[11] = (2u << 30) | (formats[i] << 20);
         memcpy(image + (tail - g_data), bc, sizeof bc);
         image[0x6C] = i + 1;
         for (unsigned j = 0; j < 4; j++) {
             uint8_t *block = image + 0x4000 + j / 2 * 256 + j % 2 * bytes;
             memset(block, 0, bytes);
-            if (i == 3) {
+            if (i >= 4) {
+                block[0] = j & 1 ? 255 : 0;
+                if (i == 5)
+                    block[8] = j & 2 ? 255 : 0;
+            } else if (i == 3) {
                 memset(block, 255, bytes);
                 block[0] = 0xC0;
             } else {
@@ -2970,6 +2975,10 @@ TEST(orbis_gfx10_submit_graphics)
         CHECK_EQ(result, 33);
         fprintf(stderr, "GFX10 BC format %u: 256 pixels matched\n", formats[i]);
     }
+    bc[13] ^= 1;
+    memcpy(image + (tail - g_data), bc, sizeof bc);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "DST_SEL"));
+    bc[13] ^= 1;
     bc[14] = 63;
     memcpy(image + (tail - g_data), bc, sizeof bc);
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unsupported BC"));
