@@ -519,6 +519,25 @@ TEST(mips_watch_matches_physical_doubleword_and_direction_before_access)
     CHECK_EQ(c->r[5], 0xaa);
 }
 
+TEST(mips_guard_charges_only_successful_load_interlocks_on_the_selected_edge)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    c->cp0_status = 0;
+    c->r[4] = K0(0x100);
+    uint32_t lw = 0x8c830000u, beql = 0x50220004u, beq = 0x10220004u;
+    uint32_t code = RL_MIPS_GUARD_EXC | RL_MIPS_EXC_TLBL;
+    CHECK_EQ(rl_mips_guard(c, test_mem, code, K0(0x2000), lw), RL_OK);
+    CHECK_EQ(CYCLES(c, rl_mips_guard(c, test_mem, code | 0x400u, K0(0x2000), lw)), 3);
+    code |= RL_MIPS_GUARD_IN_DELAY;
+    c->r[1] = c->r[2] = 1;
+    CHECK_EQ(CYCLES(c, rl_mips_guard_exit(c, test_mem, code | 0x400u, K0(0x2000), beql, lw)), 4);
+    c->r[1] = 2;
+    CHECK_EQ(CYCLES(c, rl_mips_guard_exit(c, test_mem, code | 0xc00u, K0(0x2000), beql, lw)), 1);
+    CHECK_EQ(CYCLES(c, rl_mips_guard_exit(c, test_mem, code | 0x400u, K0(0x2000), beq, lw)), 3);
+    CHECK_EQ(CYCLES(c, rl_mips_guard_exit(c, test_mem, code | 0x800u, K0(0x2000), beq, lw)), 4);
+}
+
 TEST(mips_guard_runs_a_tlb_mapped_load_and_store)
 {
     rl_ctx *c = boot();

@@ -347,8 +347,11 @@ int rl_mips_guard(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint32_t 
 {
     uint64_t v;
     issue(c, pc);
-    if (!run_guarded(c, mem, code & ~(uint32_t)RL_MIPS_GUARD_IN_DELAY, pc, w0, false, &v))
+    if (!run_guarded(c, mem, code & ~(uint32_t)RL_MIPS_GUARD_IN_DELAY, pc, w0, false, &v)) {
+        if (code & RL_MIPS_LOAD_TAKEN)
+            c->time.budget--;
         return RL_OK;
+    }
     return rl_mips_redirect(c, v);
 }
 
@@ -437,6 +440,8 @@ rl_fn rl_mips_guard_exit(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, ui
             rl_mips_redirect(c, v);
             return rl_mips_pending;
         }
+        if (code & (b.taken ? RL_MIPS_LOAD_TAKEN : RL_MIPS_LOAD_FALL))
+            c->time.budget--;
     }
     return rl_indirect(c, b.target);
 }

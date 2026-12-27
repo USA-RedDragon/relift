@@ -40,7 +40,7 @@ use relift_cpu_mips::regs;
 use relift_guest::{Frontend, Home, LiftFailure};
 use relift_ir::{
     AddrClass, Block, CryptoOp, Exit, Flow, FpOp, FpRound, Inst, IoMap, IoRange, Konst, Next, Op,
-    Reg, RegFile, Value, Width,
+    Reg, RegFile, UnOp, Value, Width,
 };
 
 /// The end of RDRAM: physical addresses below it are plain memory.
@@ -182,6 +182,79 @@ pub fn dispatch_exit(b: &mut Block, local: impl Fn(u64) -> bool) {
     b.insts.extend(sync.flatten());
 }
 
+const LOAD_TAKEN: u32 = 0x400;
+const LOAD_FALL: u32 = 0x800;
+
+/// Integer instructions compare both encoded fields. COP1 operands must
+/// instead be looked up by bank and operation (VR4300 manual, p. 41; Sail COP1 templates).
+fn uses_load(fp: bool, dest: u32, word: u32) -> bool {
+    let op = word >> 26;
+    let rs = word >> 21 & 31;
+    let rt = word >> 16 & 31;
+    let fs = word >> 11 & 31;
+    let fun = word & 63;
+    match op {
+        0x31 | 0x35 => !fp && dest == rs,
+        0x39 | 0x3d => dest == if fp { rt } else { rs },
+        0x11 => match rs {
+            0 | 1 => fp && dest == fs,
+            4..=6 => !fp && dest == rt,
+            16 | 17 | 20 | 21 => fp && (dest == fs || (!(4..48).contains(&fun) && dest == rt)),
+            _ => false,
+        },
+        _ => !fp && (dest == rs || dest == rt),
+    }
+}
+
+/// Only a successful load and a successor in the same bound code run
+/// qualify. The guard gets the same edge costs as the lifted path.
+fn interlock(b: &mut Block, load: u32, lookup: impl Fn(u64) -> Option<u32>) {
+    let dest = load >> 16 & 31;
+    let fp = match load >> 26 {
+        0x31 | 0x35 => true,
+        0x1a | 0x1b | 0x20..=0x27 | 0x30 | 0x34 | 0x37 if dest != 0 => false,
+        _ => return,
+    };
+    let stalls = |at| lookup(at).is_some_and(|w| uses_load(fp, dest, w));
+    let likely = b.insts.iter().any(|i| matches!(i.op, Op::TickIf(..)));
+    let (flags, edge) = match b.exit.next {
+        Next::Dynamic(_) => return,
+        Next::Const(t) if stalls(t) => (LOAD_TAKEN | LOAD_FALL, None),
+        Next::Const(_) => return,
+        Next::Select {
+            cond,
+            taken,
+            not_taken,
+        } => match (stalls(taken), !likely && stalls(not_taken)) {
+            (false, false) => return,
+            (true, true) => (LOAD_TAKEN | LOAD_FALL, None),
+            (true, false) if likely => (LOAD_TAKEN, None),
+            (true, false) => (LOAD_TAKEN, Some(cond)),
+            (false, true) => (
+                LOAD_FALL,
+                Some(push(b, Op::Un(UnOp::Not, cond), Some(Width::W1))),
+            ),
+        },
+    };
+    for i in &mut b.insts {
+        if let Op::Guard(_, code) = &mut i.op
+            && (*code & IN_DELAY != 0) == (b.len == 8)
+        {
+            *code |= flags;
+        }
+    }
+    if let Some(c) = edge {
+        push(b, Op::TickIf(c, 1), None);
+    } else {
+        for i in b.insts.iter_mut().rev() {
+            if let Op::Tick(n) | Op::TickIf(_, n) = &mut i.op {
+                *n += 1;
+                break;
+            }
+        }
+    }
+}
+
 /// What the reshape does to a lifted instruction.
 struct Shape {
     /// `ERET`: the guard that leaves to the runtime's return.
@@ -308,6 +381,18 @@ impl N64 {
     ///
     /// The instruction does not lift.
     pub fn lift_at(self, pc: u64, word: u32, slot: u32) -> Result<Block, LiftFailure> {
+        self.lift_run(pc, word, slot, |at| {
+            (at == pc.wrapping_add(4)).then_some(slot)
+        })
+    }
+
+    pub(crate) fn lift_run(
+        self,
+        pc: u64,
+        word: u32,
+        slot: u32,
+        lookup: impl Fn(u64) -> Option<u32>,
+    ) -> Result<Block, LiftFailure> {
         let opts = Options {
             plain_below: Some(RDRAM_END),
         };
@@ -339,6 +424,7 @@ impl N64 {
             || b.insts.iter().any(
                 |i| matches!(i.op, Op::Set(r, _) if r == regs::CP0_COUNT || r == regs::CP0_WIRED),
             );
+        interlock(&mut b, if l.encs.len() == 2 { slot } else { word }, lookup);
         reshape(&mut b, &shape);
         if in_sp_memory(pc) {
             for i in &mut b.insts {
@@ -599,6 +685,121 @@ mod tests {
             ticks(0xFFFF_FFFF_A400_0040, beq),
             [1 + SP_FETCH, 1 + SP_FETCH]
         );
+    }
+
+    fn load_ticks(load: u32, next: u32) -> u32 {
+        let b = N64.lift_at(PC, load, next).expect("lifts");
+        b.verify().expect("valid");
+        b.insts
+            .iter()
+            .map(|i| match i.op {
+                Op::Tick(n) => n,
+                _ => 0,
+            })
+            .sum()
+    }
+
+    #[test]
+    fn interlock_distinguishes_operand_banks_and_formats() {
+        let lw = 0x8c82_0000;
+        let lwc = 0xc482_0000;
+        let add = 0x4603_1040;
+        for (load, next, cycles) in [
+            (lwc, add, 2),
+            (0xc483_0000, add, 2),
+            (0xc490_0000, add, 1),
+            (lwc, 0xc445_0000, 1),
+            (lw, 0xc445_0000, 2),
+            (lw, add, 1),
+            (lwc, 0x2441_0001, 1),
+            (lwc, 0x4405_1000, 2),
+            (lwc, 0x4485_1000, 1),
+            (lw, 0x4482_1800, 2),
+            (lw, 0x44c2_f800, 2),
+            (lw, 0x4442_f800, 1),
+            (lwc, 0x4501_0002, 1),
+            (lwc, 0xe482_0000, 2),
+            (0xd482_0000, 0xf482_0000, 2),
+            (lw, 0xf445_0000, 2),
+            (lw, 0x1040_0004, 2),
+            (lw, lw, 2),
+            (0x8c80_0000, 0, 1),
+            (0xc480_0000, 0x4603_0040, 2),
+        ] {
+            assert_eq!(load_ticks(load, next), cycles, "{load:x} -> {next:x}");
+        }
+    }
+
+    #[test]
+    fn interlock_across_blocks_matches_a_streaming_integer_scoreboard() {
+        let mut last = 0;
+        let mut simple = 0;
+        let mut folded = 0;
+        let mut state = 17_u32;
+        let mut stream = Vec::new();
+        for _ in 0..512 {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            let op = if state & 4 == 0 { 0x23 } else { 9 };
+            stream.push(op << 26 | (state >> 16 & 7) << 21 | (state >> 20 & 7) << 16);
+        }
+        stream.push(0);
+        for pair in stream.windows(2) {
+            let w = pair[0];
+            let rs = w >> 21 & 31;
+            let rt = w >> 16 & 31;
+            simple += 1 + u32::from(last != 0 && (last == rs || last == rt));
+            last = if w >> 26 == 0x23 { rt } else { 0 };
+            folded += load_ticks(w, pair[1]);
+        }
+        assert!(simple > 512);
+        assert_eq!(simple, folded);
+    }
+
+    #[test]
+    fn interlock_charges_only_the_executed_slot_and_known_successor() {
+        let lw = 0x8c83_0000;
+        let consumer = 0x2462_0001;
+        let lift = |branch, target, fall| {
+            let b = N64
+                .lift_run(PC, branch, lw, |at| {
+                    if at == PC + 20 {
+                        target
+                    } else if at == PC + 8 {
+                        fall
+                    } else {
+                        None
+                    }
+                })
+                .expect("lifts");
+            b.verify().expect("valid");
+            b
+        };
+        let likely = lift(0x5022_0004, Some(consumer), Some(consumer));
+        assert!(
+            likely
+                .insts
+                .iter()
+                .any(|i| matches!(i.op, Op::TickIf(_, 2)))
+        );
+        assert!(
+            likely
+                .insts
+                .iter()
+                .any(|i| matches!(i.op, Op::Guard(_, code) if code & 0xc00 == 0x400))
+        );
+        for (target, fall, expected) in
+            [(Some(consumer), None, 0x400), (None, Some(consumer), 0x800)]
+        {
+            let b = lift(0x1022_0004, target, fall);
+            assert!(
+                b.insts
+                    .iter()
+                    .any(|i| matches!(i.op, Op::Guard(_, code) if code & 0xc00 == expected))
+            );
+            assert!(b.insts.iter().any(|i| matches!(i.op, Op::TickIf(_, 1))));
+        }
+        let unknown = N64.lift_run(PC, lw, consumer, |_| None).expect("lifts");
+        assert!(unknown.insts.iter().any(|i| matches!(i.op, Op::Tick(1))));
     }
 
     #[test]

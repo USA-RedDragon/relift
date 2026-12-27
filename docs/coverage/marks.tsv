@@ -274,8 +274,10 @@ runtime/guests/n64/dd.c	coverage	n64/registers	0x05000000 0x05000400 0x05000580 
 runtime/guests/n64/dd.c	coverage	n64/disk	irq.mecha irq.bm drive.motor drive.write-protect layout.zones bm.read bm.c1 bm.block-transfer bm.write save.ram-area rtc.tick cmd.timing drive.disk-change rtc.bcd cmd.undefined irq.ack bm.reset drive.mseq drive.hard-reset ipl.font rtc.save boot.hle save.disk-swap
 runtime/guests/n64/tests/test_n64.c	coverage-test	n64/registers	0x03F00000 0x03F00004 0x03F00008 0x03F0000C 0x03F00010 0x03F00014 0x03F00018 0x03F0001C 0x03F00020 0x03F00024 0x03F80000 0x04300000 0x04700008 0x0470000C 0x0470001C
 cpus/rsp/tests/lift.rs	coverage-test	n64/modes	rsp.invalid-instr
+guests/n64/guest/src/frontend.rs	coverage	n64/modes	vr4300.quirk.load-delay
+guests/n64/guest/src/frontend.rs	coverage-test	n64/modes	vr4300.quirk.load-delay
 runtime/cpus/mips/guard.c	coverage	n64/modes	vr4300.exc.23
-runtime/cpus/mips/tests/test_mips.c	coverage-test	n64/modes	vr4300.cp0.18 vr4300.cp0.19 vr4300.exc.23 vr4300.tlb.cache-attr
+runtime/cpus/mips/tests/test_mips.c	coverage-test	n64/modes	vr4300.cp0.18 vr4300.cp0.19 vr4300.exc.23 vr4300.tlb.cache-attr vr4300.quirk.load-delay
 cpus/mips/src/vr4300/lift/generated/int.rs	coverage	n64/modes	vr4300.quirk.sra-bug
 cpus/mips/tests/lift.rs	coverage-test	n64/modes	vr4300.cp0.27 vr4300.cp0.29 vr4300.quirk.sra-bug
 runtime/guests/n64/dd.c	coverage	n64/modes	save.64dd

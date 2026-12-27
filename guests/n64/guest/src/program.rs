@@ -351,7 +351,13 @@ pub fn lift_with_ipl(
                 } else {
                     0
                 };
-                let mut r = fe.lift_at(pc, w, slot);
+                let mut r = fe.lift_run(pc, w, slot, |at| {
+                    let delta = at.checked_sub(sext(u.link.unwrap_or(link)))?;
+                    if delta + 4 > u64::from(u.len) {
+                        return None;
+                    }
+                    be32(bytes, u.offset as usize + delta as usize)
+                });
                 if let Ok(b) = &mut r {
                     dispatch_exit(b, |t| runs.together(pc, t));
                 }

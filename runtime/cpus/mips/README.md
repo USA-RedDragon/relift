@@ -6,6 +6,28 @@ address translation (`tlb.c`), the FPU slow path (`fpu.c`, `softfloat.c`),
 the guard slow paths (`guard.c`) and the run loop. `../../README.md` has the
 full description; the frontend is the `vr4300` profile of `cpus/mips`.
 
+## VR4300 issue timing
+
+The NEC VR4300 user's manual, p. 41 (Load Interlock), describes a one-cycle
+stall for an immediate load use, even after a cache miss. [N64brew, revision
+5928](https://n64brew.dev/wiki/VR4300?oldid=5928#Load_Delay_Interlock)
+reports integer false matches on both encoded fields, including a second
+load to the same register, and exempts GPR zero. For COP1 the frontend uses
+the operand roles in the VR4300 Sail profile (`cpus/mips/src/vr4300/lift/generated/`
+`cop1.rs`, `branch.rs` and the load/store templates), not the integer field
+positions. The format is not an FPR. Transfers use the source bank only.
+False dependencies on COP1 destinations or unused fields, and FR=0 aliases
+between distinct register numbers, are not modeled.
+
+A successful load pays the cycle at its own tick, including on a guard exit.
+This preserves direct entry to the consumer. The lookup stays within the
+same bound code run; no successor is presumed across an overlay boundary
+or after a register jump's delay slot. A likely branch annuls the extra
+cycle with its slot. At the intervening sync a deadline may therefore fire
+one instruction earlier; if an interrupt diverts execution the speculative
+cycle is not refunded. A consumer observing the clock before its tick may
+also see that extra cycle. The manual does not settle these boundary cases.
+
 ## VR4300 data watches and cache attributes
 
 The NEC VR4300 user's manual (WatchLo, WatchHi and Watch exception)
