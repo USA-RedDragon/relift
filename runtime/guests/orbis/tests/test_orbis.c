@@ -53,6 +53,7 @@ static const char *const g_imports[] = {
     "sceNetErrnoLoc", "sceNetInetPton", "sceNetSocketClose",
     "sceNpGetAccountIdA",
     "sceAvPlayerClose", "sceAvPlayerInitEx", "sceAvPlayerIsActive", "sceAvPlayerPostInit", "sceAvPlayerStop", "sceAvPlayerStreamCount",
+    "sceNpUniversalDataSystemInitialize", "sceNpUniversalDataSystemCreateContext", "sceNpUniversalDataSystemCreateHandle",
     "sceAgcDcbSetIndexBuffer", "sceAgcDcbSetIndexCount", "sceAgcDcbSetNumInstances",
     "sceAgcDcbSetCxRegisterDirect", "sceAgcDcbSetUcRegisterDirect", "sceAgcCbSetShRegisterRangeDirect",
     "sceAgcDcbSetCxRegistersIndirect", "sceAgcDcbSetShRegistersIndirect", "sceAgcDcbSetUcRegistersIndirect",

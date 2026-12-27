@@ -1,0 +1,76 @@
+#include "orbis.h"
+#include "runner.h"
+
+#include <setjmp.h>
+#include <stdio.h>
+#include <string.h>
+
+static const uint64_t data = UINT64_C(0x404000);
+static const uint64_t marker = UINT64_C(0xa5a5a5a5a5a5a5a5);
+static jmp_buf stopped;
+static char stop_kind[48], stop_text[160];
+
+static const rl_orbis_hle *uds_find(const char *name)
+{
+    for (size_t i = 0; i < rl_orbis_hle_count; ++i)
+        if (!strcmp(name, rl_orbis_hle_table[i].name))
+            return &rl_orbis_hle_table[i];
+    return NULL;
+}
+
+static void catch_stop(const char *kind, const char *text)
+{
+    snprintf(stop_kind, sizeof stop_kind, "%s", kind);
+    snprintf(stop_text, sizeof stop_text, "%s", text);
+    longjmp(stopped, 1);
+}
+
+static void check_uds_stop(const char *name, uint64_t first, uint64_t second)
+{
+    const rl_orbis_hle *h = uds_find(name);
+    CHECK(h != NULL);
+    CHECK_EQ(h->profiles, RL_ORBIS_HLE_PS5);
+    CHECK(!strcmp(h->library, "libSceNpUniversalDataSystem"));
+    rl_orbis_set_stop_hook(catch_stop);
+    const int hit = setjmp(stopped);
+    if (!hit) {
+        rl_orbis_call k = { .a = { first, second } };
+        (void)h->fn(&k);
+    }
+    rl_orbis_set_stop_hook(NULL);
+    CHECK(hit);
+    CHECK(!strcmp(stop_kind, "orbis-np-uds"));
+    CHECK(strstr(stop_text, name) != NULL);
+}
+
+TEST(orbis_uds_rejects_the_native_all_zero_case)
+{
+    const rl_orbis_hle *init = uds_find("sceNpUniversalDataSystemInitialize");
+    CHECK(init != NULL);
+    rl_orbis_call k = { 0 };
+    CHECK_EQ(init->fn(&k), UINT32_C(0x80553118));
+}
+
+TEST(orbis_uds_stops_before_accepting_an_unverified_pool)
+{
+    check_uds_stop("sceNpUniversalDataSystemInitialize", data, 0);
+}
+
+static void check_no_output(const char *name, uint64_t second)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(data, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK(rl_orbis_write(data, &marker, sizeof marker));
+    check_uds_stop(name, data, second);
+    CHECK_EQ(rl_orbis_ld64(data), marker);
+}
+
+TEST(orbis_uds_does_not_invent_a_context_without_a_pool)
+{
+    check_no_output("sceNpUniversalDataSystemCreateContext", 1);
+}
+
+TEST(orbis_uds_does_not_invent_a_handle_without_a_pool)
+{
+    check_no_output("sceNpUniversalDataSystemCreateHandle", 0);
+}

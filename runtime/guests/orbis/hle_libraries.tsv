@@ -59,6 +59,9 @@ sceNetErrnoLoc	libSceNet	ps5
 sceNetInetPton	libSceNet	ps5
 sceNetSocketClose	libSceNet	ps5
 sceNpGetAccountIdA	libSceNpManager	ps5
+sceNpUniversalDataSystemInitialize	libSceNpUniversalDataSystem	ps5
+sceNpUniversalDataSystemCreateContext	libSceNpUniversalDataSystem	ps5
+sceNpUniversalDataSystemCreateHandle	libSceNpUniversalDataSystem	ps5
 sceRtcFormatRFC3339	libSceRtc	ps5
 sceRtcGetCurrentClock	libSceRtc	ps5
 sceRtcGetCurrentClockLocalTime	libSceRtc	ps5

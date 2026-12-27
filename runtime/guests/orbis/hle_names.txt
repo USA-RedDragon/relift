@@ -160,6 +160,9 @@ sceNetErrnoLoc
 sceNetInetPton
 sceNetSocketClose
 sceNpGetAccountIdA
+sceNpUniversalDataSystemInitialize
+sceNpUniversalDataSystemCreateContext
+sceNpUniversalDataSystemCreateHandle
 sceRtcFormatRFC3339
 sceRtcGetCurrentClock
 sceRtcGetCurrentClockLocalTime

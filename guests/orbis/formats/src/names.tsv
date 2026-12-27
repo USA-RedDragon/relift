@@ -4550,6 +4550,9 @@ sceNetErrnoLoc	relift
 sceNetInetPton	relift
 sceNetSocketClose	relift
 sceNpGetAccountIdA	relift
+sceNpUniversalDataSystemCreateContext	relift
+sceNpUniversalDataSystemCreateHandle	relift
+sceNpUniversalDataSystemInitialize	relift
 scePadClose	relift
 scePadGetControllerInformation	relift
 scePadGetTriggerEffectState	relift
