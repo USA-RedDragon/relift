@@ -133,3 +133,26 @@ unmodeled.
 Sources: [3dbrew, GetProcessInfo](https://www.3dbrew.org/wiki/SVC#GetProcessInfo),
 [the kernel handle table](https://www.3dbrew.org/wiki/KProcess#KProcessHandleTable),
 and [the exheader memory type](https://www.3dbrew.org/wiki/NCCH/Extended_Header).
+
+## 0x1A–0x1D Timer reset and wake behavior
+
+`CreateTimer` takes the reset type in `r1`: one-shot (`0`), sticky (`1`),
+or pulse (`2`). It returns the result in `r0` and the handle in `r1` on
+success. `SetTimer` takes the handle in `r0`, the signed initial delay in
+`r2:r3`, and the signed interval in `r1:r4` (low word first, nanoseconds).
+`CancelTimer` and `ClearTimer` take the handle in `r0`: cancel disarms the
+schedule, clear resets the pending signal. These three calls return the
+result in `r0`: success is `0`, and an invalid or wrong-type handle is
+`0xD8E007F7`. Negative time values are not supported.
+
+At an expiry, a sticky timer allows all eligible waiters to consume the
+signal until cleared. An acquired one-shot signal clears immediately. A
+pulse also clears at acquisition, so one expiry cannot wake a second
+waiter; the next scheduled expiry can. This patch does not change the
+timer clock, pulse events, or the existing behavior when no thread is
+waiting at the instant of a pulse.
+
+Sources: [libctru `svc.s`](https://github.com/devkitPro/libctru/blob/b6a148795aa173d5708ddf8352bc6411c1671fad/libctru/source/svc.s)
+for registers, [libctru `svc.h`](https://github.com/devkitPro/libctru/blob/b6a148795aa173d5708ddf8352bc6411c1671fad/libctru/include/3ds/svc.h)
+and [3dbrew ResetType](https://www.3dbrew.org/wiki/SVC#enum_ResetType)
+for one-waiter pulse timer semantics.

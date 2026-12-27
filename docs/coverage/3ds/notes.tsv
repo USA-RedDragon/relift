@@ -5,6 +5,7 @@ table	status	ids	note
 svc	partial	0x0D 0x0F	Old 3DS initial thread core settings only; non-full affinity counts or invalid buffers stop; mutation and New 3DS core settings are not modelled
 svc	partial	0x0E 0x10	returns the documented error-only result on modern NATIVE_FIRM; firmware before 8.0.0-18 affinity setters are not modelled
 svc	partial	0x13 0x14	mutex creation, recursive ownership and release are implemented; priority donation is not modelled
+svc	partial	0x17 0x18 0x19 0x1A 0x1B 0x1C 0x1D	event and timer lifecycle is implemented; pulse event semantics and precise hardware timing are unverified
 svc	partial	0x29 0x2A	answers the info types libctru asks for; any other type stops with a report
 svc	partial	0x2B	current application process and selectors 0, 2 and 4–20; unknown selectors and full physical-memory accounting remain unmodelled
 svc	partial	0x2D	connects to the srv: port only; any other port stops with a report

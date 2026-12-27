@@ -182,7 +182,7 @@ void ctr_obj_acquire(ctr_obj *o, ctr_thread *t)
     case CTR_K_EVENT:
     case CTR_K_TIMER: {
         ctr_event *e = (ctr_event *)o;
-        if (e->reset == CTR_RESET_ONESHOT)
+        if (e->reset == CTR_RESET_ONESHOT || (o->kind == CTR_K_TIMER && e->reset == CTR_RESET_PULSE))
             e->signaled = false;
         break;
     }

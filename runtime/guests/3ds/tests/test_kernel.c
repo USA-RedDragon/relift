@@ -398,6 +398,36 @@ TEST(a_timer_fires_for_a_waiting_thread)
     CHECK_EQ(c->r[0], CTR_TIMEOUT);
 }
 
+TEST(a_periodic_pulse_wakes_only_one_waiter_per_expiry)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    ctr_thread *high = NULL, *low = NULL;
+    ctr_lock();
+    uint32_t h = ctr_thread_create(TEXT, 0, CTR_STACK_TOP, 0x28, 0, &high);
+    uint32_t l = ctr_thread_create(TEXT, 0, CTR_STACK_TOP, 0x38, 0, &low);
+    ctr_unlock();
+    CHECK_EQ(h, CTR_OK);
+    CHECK_EQ(l, CTR_OK);
+    ctr_event timer = { .o = { .kind = CTR_K_TIMER }, .reset = CTR_RESET_PULSE };
+    ctr_lock();
+    high->wn = low->wn = 1;
+    high->wobj[0] = low->wobj[0] = &timer.o;
+    high->wdone = low->wdone = false;
+    timer.signaled = true;
+    ctr_obj_signaled(&timer.o);
+    bool first_high = high->wdone, first_low = low->wdone, first_reset = !timer.signaled;
+    timer.signaled = true;
+    ctr_obj_signaled(&timer.o);
+    bool second_low = low->wdone, second_reset = !timer.signaled;
+    ctr_unlock();
+    CHECK(first_high);
+    CHECK(!first_low);
+    CHECK(first_reset);
+    CHECK(second_low);
+    CHECK(second_reset);
+}
+
 TEST(resource_limits_and_ids_answer)
 {
     if (!T_FIXTURE(boot()))
