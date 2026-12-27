@@ -15,7 +15,7 @@ syscalls	n/a	537 589	the wiki says these always return ENOSYS on retail consoles
 syscalls	partial	5	only the read-only /app0 folder opens; every other absolute path is refused
 syscalls	partial	54	every request on an open descriptor returns ENOTTY
 syscalls	partial	92	Descriptor duplication and close-on-exec flags work; append and nonblocking status on owned POSIX descriptors work. Advisory locking, owner/signal commands, read-ahead, inherited stream changes and Windows status flags are not modeled.
-syscalls	partial	289 476	Raw positioned I/O preserves the descriptor offset on POSIX; Windows requires an independent, access-checked host file handle and stops. Native direct-memory and device behavior is not claimed.
+syscalls	partial	289 476	Raw positioned I/O preserves the descriptor cursor on POSIX and for access-checked, reopenable Windows files under Wine. Native Windows execution is unverified; direct-memory and device behavior are not claimed.
 syscalls	partial	75	the range and advice are checked, the advice itself has no effect
 syscalls	partial	209 252	POSIX readiness and caught guest peer signal EINTR proved for 209, not separately for 252; POLLINIGNEOF and Windows descriptor waits are unsupported
 syscalls	partial	93	POSIX fd-set readiness, timeout, and caught guest peer signal EINTR; Windows descriptor waits return ENOSYS, and signal races are unverified

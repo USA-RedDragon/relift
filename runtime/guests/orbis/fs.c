@@ -20,6 +20,8 @@
 
 #ifdef _WIN32
 #include <io.h>
+#include <windows.h>
+#include <winternl.h>
 #else
 #include <unistd.h>
 #endif
@@ -559,6 +561,64 @@ static int64_t host_seek(int fd, int64_t offset, int whence)
 #endif
 }
 
+#ifdef _WIN32
+static int windows_positioned_errno(DWORD error)
+{
+    switch (error) {
+    case ERROR_INVALID_HANDLE: return EBADF;
+    case ERROR_ACCESS_DENIED: return EACCES;
+    case ERROR_SHARING_VIOLATION: case ERROR_LOCK_VIOLATION: return EBUSY;
+    case ERROR_INVALID_PARAMETER: case ERROR_NEGATIVE_SEEK: return EINVAL;
+    case ERROR_NOT_ENOUGH_MEMORY: case ERROR_OUTOFMEMORY: return ENOMEM;
+    case ERROR_DISK_FULL: case ERROR_HANDLE_DISK_FULL: return ENOSPC;
+    case ERROR_FILE_TOO_LARGE: return EFBIG;
+    case ERROR_WRITE_PROTECT: return EROFS;
+    default: return EIO;
+    }
+}
+
+static int64_t windows_positioned_transfer(int fd, uint8_t *buf, DWORD n, uint64_t offset, bool output)
+{
+    HANDLE original = (HANDLE)_get_osfhandle(fd);
+    if (original == INVALID_HANDLE_VALUE || original == (HANDLE)(intptr_t)-2) {
+        errno = EBADF;
+        return -1;
+    }
+    if (GetFileType(original) != FILE_TYPE_DISK) {
+        errno = ESPIPE;
+        return -1;
+    }
+    FARPROC proc = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryObject");
+    NTSTATUS (NTAPI *query)(HANDLE, OBJECT_INFORMATION_CLASS, PVOID, ULONG, PULONG);
+    memcpy(&query, &proc, sizeof query);
+    PUBLIC_OBJECT_BASIC_INFORMATION info;
+    const DWORD access = output ? FILE_WRITE_DATA : FILE_READ_DATA;
+    if (!query || query(original, ObjectBasicInformation, &info, sizeof info, NULL) < 0) {
+        errno = EIO;
+        return -1;
+    }
+    if (!(info.GrantedAccess & access)) {
+        errno = EBADF;
+        return -1;
+    }
+    HANDLE independent = ReOpenFile(original, access | SYNCHRONIZE,
+                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0);
+    if (independent == INVALID_HANDLE_VALUE) {
+        errno = windows_positioned_errno(GetLastError());
+        return -1;
+    }
+    OVERLAPPED at = { .Offset = (DWORD)offset, .OffsetHigh = (DWORD)(offset >> 32) };
+    DWORD done = 0;
+    BOOL ok = output ? WriteFile(independent, buf, n, &done, &at) : ReadFile(independent, buf, n, &done, &at);
+    DWORD error = ok ? ERROR_SUCCESS : GetLastError();
+    CloseHandle(independent);
+    if (ok || (!output && error == ERROR_HANDLE_EOF))
+        return done;
+    errno = windows_positioned_errno(error);
+    return -1;
+}
+#endif
+
 static int64_t transfer_bytes(int fd, uint8_t *buf, size_t n, int64_t offset, bool output, bool positional)
 {
 #ifdef _WIN32
@@ -567,8 +627,7 @@ static int64_t transfer_bytes(int fd, uint8_t *buf, size_t n, int64_t offset, bo
         return -1;
     }
     if (positional)
-        rl_orbis_stop("orbis-fd", "Windows positional vector read and write require an independent file handle");
-    (void)offset;
+        return windows_positioned_transfer(fd, buf, (DWORD)n, (uint64_t)offset, output);
     return output ? write(fd, buf, (unsigned)n) : read(fd, buf, (unsigned)n);
 #else
     if (positional)

@@ -28,6 +28,7 @@
 #include <relift/window.h>
 
 #include <errno.h>
+#include <fcntl.h>
 #include <inttypes.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -41,9 +42,9 @@
 
 #ifdef _WIN32
 #include <direct.h>
+#include <io.h>
 #else
 #include <dirent.h>
-#include <fcntl.h>
 #include <signal.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -2550,6 +2551,7 @@ static void make_unit(void)
     g_unit.name = "orbis-test";
 }
 
+#ifndef _WIN32
 static const uint8_t g_msg[] = "hello\n";
 static const uint8_t g_tdata[4] = { 1, 2, 3, 4 };
 
@@ -2588,8 +2590,6 @@ static void fill_segments(rl_orbis_segment segs[2])
     segs[0] = (rl_orbis_segment){ CODE, 0x4000, NULL, 0, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC };
     segs[1] = (rl_orbis_segment){ DATA, 0x4000, g_data, sizeof g_data, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE };
 }
-
-#ifndef _WIN32
 
 /** @brief Runs fn in a forked child with stdout and stderr in a pipe; the output and how the child ended. */
 static int in_child(int (*fn)(void *), void *arg, char *out, size_t n)
@@ -6535,7 +6535,6 @@ static void raw_fd_contract(bool ps5)
 TEST(orbis_ps5_raw_fd_reports_table_limit_syncs_and_releases_file) { raw_fd_contract(true); }
 TEST(orbis_ps4_raw_fd_reports_table_limit_syncs_and_releases_file) { raw_fd_contract(false); }
 
-#ifndef _WIN32
 static bool raw_io_result(uint64_t nr, uint64_t fd, uint64_t buf, uint64_t count, uint64_t off, int64_t expected)
 {
     g_c->r[RL_X64_RAX] = nr;
@@ -6548,6 +6547,75 @@ static bool raw_io_result(uint64_t nr, uint64_t fd, uint64_t buf, uint64_t count
            g_c->cf == (expected < 0) && g_c->r[RL_X64_RAX] == (uint64_t)(expected < 0 ? -expected : expected);
 }
 
+static int positioned_fixture_open(const char *path, int mode)
+{
+#ifdef _WIN32
+    return _open(path, mode | _O_BINARY | _O_NOINHERIT);
+#else
+    return open(path, mode | O_CLOEXEC);
+#endif
+}
+
+static void raw_positioned_contract(bool ps5, bool output)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-positioned-XXXXXX"));
+    char path[PATH_MAX];
+    CHECK(snprintf(path, sizeof path, "%s/data", dir.path) < (int)sizeof path);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite("ABCDE", 1, 5, f), 5);
+    CHECK_EQ(fclose(f), 0);
+    g_c = boot_profile(dir.path, ps5);
+    CHECK(g_c != NULL);
+    const int host = positioned_fixture_open(path, output ? O_WRONLY : O_RDONLY);
+    CHECK(host >= 0);
+    const int fd = rl_orbis_fd_install(host, output, NULL, NULL);
+    CHECK_EQ(fd, 3);
+    CHECK(raw_io_result(41, fd, 0, 0, 0, 4));
+    CHECK(raw_io_result(478, 4, 2, 0, 0, 2));
+    const uint64_t first = DATA + 0x100, second = DATA + 0x200, vec = DATA + 0x300;
+    const uint64_t iov[] = { first, 2, second, 3 };
+    CHECK(rl_orbis_write(vec, iov, sizeof iov));
+    CHECK(rl_orbis_write(first, "xy!!!", 5));
+    CHECK(rl_orbis_write(second, "!!!!!", 5));
+    const uint32_t nr = output ? 476 : 289;
+    const uint64_t buffer = output ? first : vec;
+    CHECK(raw_io_result(nr, fd, buffer, 2, 1, output ? 2 : 4));
+    CHECK(raw_io_result(478, fd, 0, 1, 0, 2));
+    CHECK(raw_io_result(478, 4, 0, 1, 0, 2));
+    char got[5];
+    if (!output) {
+        CHECK(raw_io_result(nr, fd, buffer, 2, UINT64_C(0x100000001), 0));
+        CHECK(rl_orbis_read(first, got, sizeof got));
+        CHECK(!memcmp(got, "BC!!!", sizeof got));
+        CHECK(rl_orbis_read(second, got, sizeof got));
+        CHECK(!memcmp(got, "DE!!!", sizeof got));
+    }
+    CHECK(raw_io_result(nr, fd, buffer, 2, UINT64_MAX, -RL_ORBIS_EINVAL));
+    CHECK_EQ(rl_orbis_fd_close(4), 0);
+    CHECK_EQ(rl_orbis_fd_close(fd), 0);
+    const int denied_host = positioned_fixture_open(path, output ? O_RDONLY : O_WRONLY);
+    CHECK(denied_host >= 0);
+    const int denied = rl_orbis_fd_install(denied_host, !output, NULL, NULL);
+    CHECK_EQ(denied, fd);
+    CHECK(raw_io_result(nr, denied, buffer, 2, 0, -RL_ORBIS_EBADF));
+    CHECK_EQ(rl_orbis_fd_close(denied), 0);
+    CHECK(raw_io_result(nr, fd, buffer, 2, 0, -RL_ORBIS_EBADF));
+    f = fopen(path, "rb");
+    CHECK(f != NULL);
+    CHECK_EQ(fread(got, 1, sizeof got, f), sizeof got);
+    CHECK(!memcmp(got, output ? "AxyDE" : "ABCDE", sizeof got));
+    CHECK_EQ(fgetc(f), EOF);
+    CHECK_EQ(fclose(f), 0);
+}
+
+TEST(orbis_ps4_raw_positioned_preadv) { raw_positioned_contract(false, false); }
+TEST(orbis_ps4_raw_positioned_pwrite) { raw_positioned_contract(false, true); }
+TEST(orbis_ps5_raw_positioned_preadv) { raw_positioned_contract(true, false); }
+TEST(orbis_ps5_raw_positioned_pwrite) { raw_positioned_contract(true, true); }
+
+#ifndef _WIN32
 static void raw_io_contract(bool ps5)
 {
     T_SCOPED_DIR(dir);
