@@ -50,6 +50,13 @@ fn kind(i: &Inst, prefix: &str) -> Res<Kind> {
     })
 }
 
+pub(super) fn live_buffer(i: &Inst) -> bool {
+    let Ok(k) = kind(i, "BUFFER_") else {
+        return false;
+    };
+    k.size == 4 && i.field("VDATA").is_some_and(|v| v <= 256 - k.count)
+}
+
 impl Tx {
     fn mfield(&self, i: &Inst, name: &str) -> Res<u32> {
         match i.field(name) {

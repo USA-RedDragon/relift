@@ -1641,7 +1641,7 @@ pub fn lower_ps5_live_v1(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
                         || i.field("OFFSET").is_none_or(|v| v >= 1 << 20)
                 }
                 "ENC_MUBUF" => {
-                    !matches!(i.name(), "BUFFER_LOAD_DWORD" | "BUFFER_STORE_DWORD")
+                    !super::vmem::live_buffer(i)
                         || (i.field("OFFEN") == Some(1)
                             && i.field("IDXEN") == Some(1)
                             && i.field("VADDR") == Some(255))

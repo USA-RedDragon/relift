@@ -176,3 +176,48 @@ fn ps5_live_linear_dword_address_modes() {
         assert_eq!((a[33], m[7]), (0, want));
     }
 }
+#[test]
+fn ps5_live_vector_dwords_check_each_component() {
+    let mut abi = [0; 42];
+    abi[3] = 0x31014fac;
+    let mem = [1, 2, 3, 4, 5, 6, 7, 8];
+    for (op, n) in [(13, 2usize), (15, 3), (14, 4)] {
+        let load = 0xe0000000 | (op << 18);
+        let store = load | 1 << 22;
+        let mut code = [
+            0x7e020290,
+            load | 0x1000,
+            0x80000101,
+            0xbf8c0000,
+            store,
+            0x80000100,
+            0xbf810000,
+        ];
+        abi[2] = 16 + 4 * n as u32 - 1;
+        let (a, m) = run_live(&code, &abi, &mem);
+        assert_eq!(a[33], 0);
+        assert_eq!(&a[38..], &[0; 4]);
+        let mut expected = mem;
+        expected[..n - 1].copy_from_slice(&mem[4..4 + n - 1]);
+        expected[n - 1] = 0;
+        assert_eq!(m, expected);
+        abi[2] += 1;
+        let (a, _) = run_live(&code, &abi, &mem[..4 + n - 1]);
+        assert_eq!(a[33], fault::OUTSIDE);
+        assert_eq!(&a[38..], &[1, abi[2] - 4, 0, 4]);
+        code[1] = load;
+        code[4] = store | 16;
+        abi[2] -= 1;
+        let (a, m) = run_live(&code, &abi, &mem);
+        assert_eq!(a[33], 0);
+        let mut expected = mem;
+        expected[4..4 + n - 1].copy_from_slice(&mem[..n - 1]);
+        assert_eq!(m, expected);
+        for j in [2, 5] {
+            let mut bad = code;
+            bad[j] = 0x8000ff00;
+            let p = Isa::Ps5.decode_all(&bad).unwrap();
+            assert!(lower_ps5_live_v1(&p, &Options::compute_wave(8, [1, 1, 1], 0, 0)).is_err());
+        }
+    }
+}
