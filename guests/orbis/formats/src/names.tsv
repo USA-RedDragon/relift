@@ -4554,11 +4554,15 @@ sceKernelWaitEqueue	relift
 sceKernelWaitEventFlag	relift
 sceKernelWaitSema	relift
 sceNetCtlCheckCallback	relift
+sceNetCtlGetResult	relift
 sceNetCtlGetState	relift
 sceNetCtlRegisterCallback	relift
 sceNetCtlUnregisterCallback	relift
 sceNetErrnoLoc	relift
 sceNetInetPton	relift
+sceNetPoolCreate	relift
+sceNetRecv	relift
+sceNetSend	relift
 sceNetSocketClose	relift
 sceNpGetAccountIdA	relift
 sceNpUniversalDataSystemCreateContext	relift

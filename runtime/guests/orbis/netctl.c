@@ -5,6 +5,7 @@
 #define NETCTL_CALLBACK_MISSING UINT32_C(0x80412104)
 #define NETCTL_CALLBACK_ID UINT32_C(0x80412105)
 #define NETCTL_PARAMETER UINT32_C(0x80412107)
+#define NETCTL_EVENT_UNAVAILABLE UINT32_C(0x8041210f)
 
 enum { NETCTL_DISCONNECTED = 0, NETCTL_CALLBACK_COUNT = 8 };
 
@@ -24,6 +25,17 @@ uint64_t h_sceNetCtlCheckCallback(rl_orbis_call *k)
 {
     (void)k;
     return 0;
+}
+
+uint64_t h_sceNetCtlGetResult(rl_orbis_call *k)
+{
+    const uint32_t event = (uint32_t)k->a[0];
+    if (event == 1 && !k->a[1])
+        return NETCTL_PARAMETER;
+    if ((event == 2 || event == 3) && k->a[1] &&
+        rl_orbis_guest_accessible(k->a[1], sizeof(uint32_t), RL_VM_W))
+        return NETCTL_EVENT_UNAVAILABLE;
+    rl_orbis_stop_import_args(k->a, "orbis-netctl", "sceNetCtlGetResult", "event result is not modeled");
 }
 
 uint64_t h_sceNetCtlGetState(rl_orbis_call *k)

@@ -19,6 +19,21 @@ static uint64_t net_error(uint32_t error, const char *name)
     return UINT32_C(0x80410100) + error;
 }
 
+uint64_t h_sceNetPoolCreate(rl_orbis_call *k)
+{
+    rl_orbis_stop_import_args(k->a, "orbis-net", "sceNetPoolCreate", "local network pools are not modeled");
+}
+
+uint64_t h_sceNetRecv(rl_orbis_call *k)
+{
+    rl_orbis_stop_import_args(k->a, "orbis-net", "sceNetRecv", "socket receive state is not modeled");
+}
+
+uint64_t h_sceNetSend(rl_orbis_call *k)
+{
+    rl_orbis_stop_import_args(k->a, "orbis-net", "sceNetSend", "socket send state is not modeled");
+}
+
 uint64_t h_sceNetErrnoLoc(rl_orbis_call *k)
 {
     (void)k;

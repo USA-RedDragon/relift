@@ -54,6 +54,7 @@ static const char *const g_imports[] = {
     "sceAmprCommandBufferSetBuffer", "sceAmprCommandBufferWriteAddress_04_00",
     "sceNetCtlCheckCallback", "sceNetCtlGetState", "sceNetCtlRegisterCallback", "sceNetCtlUnregisterCallback",
     "sceNetErrnoLoc", "sceNetInetPton", "sceNetSocketClose",
+    "sceNetPoolCreate", "sceNetRecv", "sceNetSend", "sceNetCtlGetResult",
     "sceNpGetAccountIdA",
     "sceAvPlayerClose", "sceAvPlayerInitEx", "sceAvPlayerIsActive", "sceAvPlayerPostInit", "sceAvPlayerStop", "sceAvPlayerStreamCount",
     "sceNpUniversalDataSystemInitialize", "sceNpUniversalDataSystemCreateContext", "sceNpUniversalDataSystemCreateHandle",
