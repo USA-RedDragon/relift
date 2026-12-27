@@ -2,6 +2,40 @@ use super::*;
 use relift_orbis_formats::synth::{self, Spec};
 
 #[test]
+fn a_held_output_lock_reports_before_waiting() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let out = std::env::temp_dir().join(format!("orbis-build-lock-{}", std::process::id()));
+    std::fs::create_dir_all(&out).unwrap();
+    let held = acquire_build_lock(&out, |_| panic!("uncontended lock reported a wait")).unwrap();
+    let (notify, events) = mpsc::channel();
+    let (done, ready) = mpsc::channel();
+    let path = out.clone();
+    let worker = std::thread::spawn(move || {
+        let lock = acquire_build_lock(&path, |message| notify.send(message).unwrap()).unwrap();
+        done.send(()).unwrap();
+        drop(lock);
+    });
+    let waiting = events.recv_timeout(Duration::from_secs(3));
+    let premature = ready.try_recv().is_ok();
+    drop(held);
+    let resumed = premature || ready.recv_timeout(Duration::from_secs(3)).is_ok();
+    worker.join().unwrap();
+    std::fs::remove_dir_all(&out).unwrap();
+    assert_eq!(
+        waiting.unwrap(),
+        format!(
+            "another build is using {}; waiting for it to finish",
+            out.display()
+        )
+    );
+    assert!(!premature);
+    assert!(resumed);
+    assert!(events.try_recv().is_err());
+}
+
+#[test]
 fn completed_c_units_do_not_enter_the_emitter() {
     let out = std::env::temp_dir().join(format!("orbis-emit-unit-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();

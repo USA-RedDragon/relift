@@ -145,6 +145,22 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
     })
 }
 
+fn acquire_build_lock(out: &Path, waiting: impl FnOnce(String)) -> std::io::Result<std::fs::File> {
+    let lock = relift_cache::lock_file(&out.join("orbis-build.lock"))?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => {
+            waiting(format!(
+                "another build is using {}; waiting for it to finish",
+                out.display()
+            ));
+            lock.lock()?;
+        }
+        Err(std::fs::TryLockError::Error(error)) => return Err(error),
+    }
+    Ok(lock)
+}
+
 fn build(
     tk: &mut dyn Toolkit,
     mods: &[PathBuf],
@@ -185,8 +201,7 @@ fn build(
     } = project;
     let (name, out) = tk.project_out()?;
     std::fs::create_dir_all(&out)?;
-    let build_lock = relift_cache::lock_file(&out.join("orbis-build.lock"))?;
-    build_lock.lock()?;
+    let _build_lock = acquire_build_lock(&out, |text| ui.summary(&Line::new().text(text)))?;
     let cdir = out.join("c");
     ui.title(&format!("relift build: {name} ({title})"));
     if encrypted != 0 {
