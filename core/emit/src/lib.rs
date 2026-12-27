@@ -642,7 +642,12 @@ pub fn emit_with(
                     let r = merged(fe, f, &targets, opts, &mut |t| {
                         region::Owned::of(fe, index.get(&t)?)
                     });
-                    take(emit_one(fe, f, &targets, opts, r.as_ref()));
+                    take(clip_tail(
+                        &heads,
+                        k,
+                        f,
+                        emit_one(fe, f, &targets, opts, r.as_ref()),
+                    ));
                 }
             },
         ),
@@ -762,6 +767,29 @@ impl Head {
             pads: f.pads.clone(),
         }
     }
+}
+
+/// Clip a split tail to an actual instruction after its guest neighbor.
+/// Do this after reuse: the preceding span is not part of the cache key.
+fn clip_tail(heads: &[Head], k: usize, f: &Function<'_>, mut e: func::Emitted1) -> func::Emitted1 {
+    if e.pieces.len() > 1
+        && let Some(prev) = heads[..k].last()
+    {
+        let floor = prev.entry.saturating_add(prev.span).min(f.entry);
+        let mut first = None;
+        for pc in e.pieces.iter_mut().filter_map(|p| p.first_pc.as_mut()) {
+            if *pc >= floor {
+                break;
+            }
+            *pc = *first.get_or_insert_with(|| {
+                f.insts
+                    .range(floor..f.entry)
+                    .next()
+                    .map_or(f.entry, |(&addr, _)| addr)
+            });
+        }
+    }
+    e
 }
 
 /// Lends functions to [`emit_streamed`]: called with indices into its
@@ -906,7 +934,8 @@ pub fn emit_with_owners(
                 let ahead = AHEAD * relift_proc::workers::jobs();
                 let one = |g: &&[usize]| {
                     let mut out = Vec::with_capacity(g.len());
-                    lend(g, &mut |_, f| {
+                    lend(g, &mut |k, f| {
+                        let clip = |e| clip_tail(heads, k, f, e);
                         let fault = opts.test_fault == Some(f.entry);
                         let seen = Targets::new(targets);
                         let region = merged(fe, f, &seen, opts, &mut |t| {
@@ -917,7 +946,7 @@ pub fn emit_with_owners(
                         });
                         let emit = || emit_one(fe, f, &seen, opts, region.as_ref());
                         let Some(store) = store else {
-                            out.push((emit(), None));
+                            out.push((clip(emit()), None));
                             return;
                         };
                         let mut input = reuse::input(fe, &salt, f, fault);
@@ -928,12 +957,12 @@ pub fn emit_with_owners(
                         if let Some(bytes) = store.get(&key)
                             && let Some(e) = reuse::reuse(&bytes, targets)
                         {
-                            out.push((e, Some((f.entry, key, bytes, true))));
+                            out.push((clip(e), Some((f.entry, key, bytes, true))));
                             return;
                         }
                         let e = emit();
                         let kept = reuse::output(&e, &seen).map(|b| (f.entry, key, b, false));
-                        out.push((e, kept));
+                        out.push((clip(e), kept));
                     });
                     out
                 };
@@ -1155,17 +1184,11 @@ fn emit_core(
             w.cur.declared.extend(names.iter().cloned());
         }
         let end = f.entry.saturating_add(span);
-        // A below-entry tail may extend into an unclaimed gap, but not
-        // into the previous function's clipped span. Use guest neighbors
-        // even when either function moves to another shard or group.
-        let floor = fns[..k]
-            .last()
-            .map_or(0, |prev| prev.entry.saturating_add(prev.span).min(f.entry));
         let starts: Vec<u64> = e
             .pieces
             .iter()
             .filter_map(|p| p.first_pc)
-            .map(|pc| pc.clamp(floor, end))
+            .map(|pc| pc.min(end))
             .collect();
         let lo = starts.first().map_or(f.entry, |&pc| pc.min(f.entry));
         let mut pieces = e.pieces;

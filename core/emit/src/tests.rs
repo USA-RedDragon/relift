@@ -1871,6 +1871,37 @@ fn crash_lookup_finds_entry_across_a_gap_larger_than_u32() {
 }
 
 #[test]
+fn split_pieces_do_not_claim_an_empty_gap_before_the_entry() {
+    let mut blocks = lift_all(
+        &[word(0x03, 0, 0), word(0x05, 0, 1), branch(0x01, 0, -2)],
+        0x100,
+    );
+    blocks.remove(1);
+    let mut later = function(0x108, &blocks);
+    later.span = 4;
+    let fns = [function(0x100, &blocks[..1]), later];
+    for piece_bytes in [1, usize::MAX] {
+        let opts = Options {
+            piece_bytes,
+            ..Options::default()
+        };
+        let output = emit(&Toy, &fns, &[], &opts);
+        let rows: Vec<_> = output
+            .files
+            .iter()
+            .filter(|f| f.name.starts_with("shard"))
+            .flat_map(guest_rows)
+            .collect();
+        assert!(rows.iter().any(|r| r.start == 0x108 && r.size == 4));
+        assert!(
+            !rows
+                .iter()
+                .any(|r| r.start <= 0x104 && 0x104 - r.start < u64::from(r.size))
+        );
+    }
+}
+
+#[test]
 fn below_entry_pieces_never_steal_guest_ownership_when_regrouped() {
     let blocks = lift_all(
         &[word(0x03, 0, 0), word(0x05, 0, 1), branch(0x01, 0, -2)],
