@@ -5,13 +5,14 @@ if [ $# -ne 2 ]; then
     exit 2
 fi
 target=${CARGO_TARGET_DIR:-target}
-profiles="vr4300 r3000a r5900 allegrex"
+profiles="vr4300 r3000a r5900 allegrex mips32r2"
 classes() {
     case $1 in
     vr4300) echo "int ldst branch system cop1" ;;
     r3000a) echo "int ldst branch system cop2" ;;
     r5900) echo "int mmi cop1 cop2 ldst branch system" ;;
     allegrex) echo "int ldst branch system cop1 cop2" ;;
+    mips32r2) echo "base" ;;
     esac
 }
 for p in $profiles; do

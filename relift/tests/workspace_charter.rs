@@ -3073,6 +3073,7 @@ const CHARTERS: &[Charter] = &[
             "relift-analyze",
             "relift-cpu-arm32",
             "relift-cpu-arm64",
+            "relift-cpu-mips",
             "relift-cpu-ppc",
             "relift-cpu-riscv",
             "relift-cpu-x86",

@@ -16,6 +16,7 @@ const PT_PHDR: u32 = 6;
 const PT_TLS: u32 = 7;
 const PT_GNU_EH_FRAME: u32 = 0x6474_e550;
 const PT_GNU_STACK: u32 = 0x6474_e551;
+const PT_MIPS_ABIFLAGS: u32 = 0x7000_0003;
 
 const SHT_SYMTAB: u32 = 2;
 const SHT_NOBITS: u32 = 8;
@@ -62,6 +63,7 @@ const DF_BIND_NOW: u64 = 8;
 const DF_1_NOW: u64 = 1;
 
 const EM_386: u16 = 3;
+const EM_MIPS: u16 = 8;
 const EM_X86_64: u16 = 62;
 const R_X86_64_64: u32 = 1;
 const R_X86_64_PC32: u32 = 2;
@@ -299,6 +301,13 @@ fn parse_inner(file: &[u8], seal: Option<&mut Vec<std::ops::Range<u64>>>) -> Res
         Some(EM_PPC) => Machine::Ppc,
         Some(EM_PPC64) => Machine::Ppc64,
         Some(EM_ARM) => Machine::Arm,
+        Some(EM_MIPS) if !lay.wide => {
+            if lay.big {
+                Machine::Mips32
+            } else {
+                Machine::Mips32El
+            }
+        }
         Some(EM_RISCV) if !lay.big => {
             if lay.wide {
                 Machine::Riscv64
@@ -423,6 +432,16 @@ fn parse_inner(file: &[u8], seal: Option<&mut Vec<std::ops::Range<u64>>>) -> Res
         bti: false,
         flags: lay.u32(file, if lay.wide { 48 } else { 36 }).unwrap_or(0),
         arm_cpu_arch: None,
+        mips_fp_abi: if matches!(machine, Machine::Mips32 | Machine::Mips32El) {
+            phdrs
+                .iter()
+                .find(|p| p.kind == PT_MIPS_ABIFLAGS)
+                .and_then(|p| slice(file, p.offset, p.filesz))
+                .filter(|b| b.len() == 24 && lay.u16(b, 0) == Some(0))
+                .map(|b| b[7])
+        } else {
+            None
+        },
     };
     for p in &phdrs {
         match p.kind {

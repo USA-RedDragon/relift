@@ -10,6 +10,7 @@ pub mod arm;
 pub mod cpu;
 pub mod library;
 pub mod lift;
+pub mod mips;
 pub mod program;
 pub mod riscv;
 pub mod sysroot;
@@ -24,7 +25,12 @@ pub mod thunks;
 pub fn reservation(machine: relift_objfile::Machine) -> u64 {
     use relift_objfile::Machine;
     match machine {
-        Machine::X86 | Machine::Ppc | Machine::Arm | Machine::Riscv32 => 1 << 32,
+        Machine::X86
+        | Machine::Ppc
+        | Machine::Arm
+        | Machine::Riscv32
+        | Machine::Mips32
+        | Machine::Mips32El => 1 << 32,
         Machine::Aarch64
         | Machine::X86_64
         | Machine::Ppc64

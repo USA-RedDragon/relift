@@ -67,9 +67,38 @@ pub static ALLEGREX: Profile = Profile {
     has_slot: |n| allegrex::regs::slot(n).is_some(),
 };
 
+pub static MIPS32R2: Profile = Profile {
+    name: "mips32r2",
+    title: "MIPS32r2",
+    module: "crate::mips32r2",
+    classes: &["base"],
+    mnemonics: &[
+        ("ADDIU", &["ADDIU"], "base"),
+        ("LUI", &["LUI"], "base"),
+        ("SLL", &["SLL"], "base"),
+        ("BEQ", &["BNE"], "base"),
+        ("SYSCALL", &["SYSCALL"], "base"),
+        ("Load", &["LW"], "base"),
+    ],
+    has_slot: |_| false,
+};
+
+impl Profile {
+    pub fn keeps_clause(&self, ctor: &str, body: &str) -> bool {
+        if self.name != "mips32r2" {
+            return true;
+        }
+        match ctor {
+            "BEQ" => body.starts_with("Some(BEQ(rs, rt, imm, true , false))"),
+            "Load" => body.starts_with("Some(Load(W, true,  false, base, rt, offset))"),
+            _ => self.mnemonics.iter().any(|(name, _, _)| *name == ctor),
+        }
+    }
+}
+
 /// The profile named `name`.
 pub fn by_name(name: &str) -> Option<&'static Profile> {
-    [&VR4300, &R3000A, &R5900, &ALLEGREX]
+    [&VR4300, &R3000A, &R5900, &ALLEGREX, &MIPS32R2]
         .into_iter()
         .find(|p| p.name == name)
 }

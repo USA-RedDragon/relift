@@ -117,7 +117,7 @@ fn constructor(body: &str) -> String {
 /// Copies the model's `decode` clauses into one group whose bodies run
 /// `execute` through the overlay's `mips_run`, with the model's synonym
 /// field types spelled as bit vectors, and gives each clause's constructor.
-fn build_group(m: &mut Model) -> Vec<String> {
+fn build_group(m: &mut Model, profile: &Profile) -> Vec<String> {
     let raws = m.funcs.get("decode").cloned().unwrap_or_default();
     let mut text = String::new();
     let mut ctors = Vec::new();
@@ -133,7 +133,11 @@ fn build_group(m: &mut Model) -> Vec<String> {
             pat = pat.replace(&format!(": {syn}"), &format!(": bits({w})"));
         }
         let body = after.trim_start().strip_prefix('=').unwrap_or("").trim();
-        ctors.push(constructor(body));
+        let ctor = constructor(body);
+        if !profile.keeps_clause(&ctor, body) {
+            continue;
+        }
+        ctors.push(ctor);
         let _ = write!(text, "function clause {GROUP} {pat} = mips_run({body})\n\n");
     }
     m.load_text(&text);
@@ -163,7 +167,7 @@ fn load(lib: &str, src: &str, overlay: &str) -> Result<(Model, Vec<Enc>), String
     if !stale.is_empty() {
         return Err(format!("overlay lines that change nothing: {stale:?}"));
     }
-    let ctors = build_group(&mut m);
+    let ctors = build_group(&mut m, profile);
     let mut seen: HashMap<String, usize> = HashMap::new();
     let mut encs: Vec<Enc> = Vec::new();
     for p in stage::clauses(&m, GROUP, 32) {
@@ -249,6 +253,9 @@ fn write_class(
     class: &str,
     fails: &mut Vec<(String, String)>,
 ) -> String {
+    if p.name == "mips32r2" {
+        return write_mips32r2_class(p, m, encs, fails);
+    }
     let mut s = header(p);
     s.push_str("\n#![allow(non_snake_case, unused, clippy::all)]\n\n");
     s.push_str("use relift_ir::{BinOp, Builder, CmpOp, UnOp, Width};\n\n");
@@ -286,6 +293,65 @@ fn write_class(
     }
     s.push_str("        _ => return None,\n    })\n}\n");
     s
+}
+
+fn write_mips32r2_class(
+    p: &Profile,
+    m: &Model,
+    encs: &[Enc],
+    fails: &mut Vec<(String, String)>,
+) -> String {
+    let mut out = header(p);
+    out.push_str("\nuse relift_ir::{BinOp, Builder, CmpOp, Width};\nuse crate::mips32r2::decode::Encoding;\nuse crate::mips32r2::lift::{GenFn, LiftError, rt::{self, Exc, St, Target}};\n\n");
+    for e in encs {
+        match stage::template::<Mips>(m, e) {
+            Ok(t) => {
+                let name = e.name.to_ascii_lowercase();
+                let code = t.code.replace(
+                    &format!("pub(super) fn {}(", e.name),
+                    &format!("fn {name}("),
+                );
+                let reads_word = code.contains("w >>");
+                let code = if reads_word {
+                    code
+                } else {
+                    code.replace("word: u32", "_: u32")
+                };
+                for line in code.lines() {
+                    let trimmed = line.trim();
+                    if trimmed.starts_with("const ENC: ")
+                        || trimmed.starts_with("let pc = ")
+                        || (!reads_word && trimmed.starts_with("let w = "))
+                    {
+                        continue;
+                    }
+                    let line = line.replace("(w >> 0)", "w");
+                    if let Some((lhs, rhs)) = line.split_once(" = (")
+                        && let Some(rhs) = rhs.strip_suffix(") | 0x0u128;")
+                    {
+                        let _ = writeln!(out, "{lhs} = {rhs};");
+                    } else {
+                        let _ = writeln!(out, "{line}");
+                    }
+                }
+                out.push('\n');
+            }
+            Err(err) => fails.push((e.name.clone(), err)),
+        }
+    }
+    out.push_str(
+        "pub(crate) fn template(enc: Encoding) -> Option<GenFn> {\n    Some(match enc {\n",
+    );
+    for e in encs {
+        let _ = writeln!(
+            out,
+            "        Encoding::{} => {},",
+            e.name,
+            e.name.to_ascii_lowercase()
+        );
+    }
+    out.push_str("    })\n}\n");
+    out
 }
 
 fn real_main() -> ExitCode {

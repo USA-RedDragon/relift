@@ -14,6 +14,13 @@ folder. Neither the generator nor the Sail sources are needed to build;
 | `allegrex` | `allegrex.sail`, `allegrex-fpu.sail` | `int`, `ldst`, `branch`, `system`, `cop1` |
 | `r3000a` | `r3000a.sail`, `gte.sail` | `int`, `ldst`, `branch`, `system`, `cop2` |
 | `r5900` | `r5900.sail`, `r5900-mmi.sail`, `r5900-fpu.sail`, `vu.sail`, `r5900-cop0.sail` | `int`, `mmi`, `cop1`, `cop2`, `ldst`, `branch`, `system` |
+| `mips32r2` | `mips32r2.sail` | `base` |
+
+The MIPS32r2 bootstrap selects six existing non-CHERI decode and execute
+clauses at the same pinned revision, specializing BEQ to BNE and Load to
+LW. The overlay chooses natural alignment and elides issue timing. The
+cut leaves load addresses untranslated and maps the Sail system-call
+exception to a resumable IR trap rather than modeling a kernel.
 
 An overlay names its profile with a `$relift profile NAME` line (`vr4300`
 without one). `src/profile.rs` gives each profile its mnemonic table, its

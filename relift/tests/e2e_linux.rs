@@ -27,6 +27,10 @@ mod library_native;
 #[path = "e2e_linux/riscv.rs"]
 mod riscv;
 
+#[cfg(target_os = "linux")]
+#[path = "e2e_linux/mips.rs"]
+mod mips;
+
 use std::path::Path;
 
 use relift_objfile::synth::{Builder, SegmentSpec};

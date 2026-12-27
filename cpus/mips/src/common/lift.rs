@@ -11,6 +11,8 @@ pub(crate) type Template<S, E> = fn(u32, &mut Builder, &mut S) -> Result<(), E>;
 
 /// A profile's lift-time state, as the block driver sees it.
 pub(crate) trait Profile: Sized {
+    const TIMED: bool = true;
+
     /// The profile's encoding.
     type Enc: Copy;
     /// Why an instruction did not lift.
@@ -115,7 +117,9 @@ pub(crate) fn body<S: Profile>(
                     encs.push(senc);
                 }
             }
-            branch_tick = Some(b.push(Op::Tick(n), None).index());
+            if S::TIMED {
+                branch_tick = Some(b.push(Op::Tick(n), None).index());
+            }
         }
     }
     let [fetch_addr, fetch] = st.fetch(b, pc).map_or([None; 2], |ops| ops.map(Some));
@@ -123,7 +127,9 @@ pub(crate) fn body<S: Profile>(
         .and_then(|_| st.fetch(b, pc.wrapping_add(4)))
         .map_or([None; 2], |ops| ops.map(Some));
     let timing = [fetch_addr, fetch, branch_tick, slot_addr, slot_fetch];
-    st.core().tick(b);
+    if S::TIMED {
+        st.core().tick(b);
+    }
     st.before_finish(b);
     let c = st.core();
     c.finish(b);

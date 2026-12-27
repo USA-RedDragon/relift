@@ -63,6 +63,10 @@ pub enum Machine {
     Riscv64,
     /// 32-bit little-endian RISC-V.
     Riscv32,
+    /// 32-bit big-endian MIPS.
+    Mips32,
+    /// 32-bit little-endian MIPS.
+    Mips32El,
     /// Another machine, by its format's code.
     Other(u32),
 }
@@ -431,6 +435,8 @@ pub struct Object {
     /// 32-bit Arm: `Tag_CPU_arch` of the file's `.ARM.attributes` (the
     /// architecture the code is built for), `None` without one.
     pub arm_cpu_arch: Option<u8>,
+    /// MIPS floating-point ABI identifier from the version-zero ABI flags.
+    pub mips_fp_abi: Option<u8>,
 }
 
 /// The loaded bytes of an object in one block, from its lowest address.

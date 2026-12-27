@@ -2289,6 +2289,26 @@ test-linux-i386-gpu: $(BUILD)/linux_i386_gpu_tests
 
 $(LINUX_X64_TESTS): $(LINUX_X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_X64_OBJS)
 $(LINUX_PPC_TESTS): $(LINUX_PPC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_PPC_OBJS)
+LINUX_MIPS_TESTS := $(BUILD)/linux_mips_tests $(BUILD)/linux_mipsel_tests
+LINUX_MIPS_COMMON_OBJS := $(call obj,$(LINUX_COMMON_SRCS))
+LINUX_MIPS_HDRS := $(CORE_HDRS) $(wildcard guests/linux/*.h guests/linux/mips/*.h) $(RUNNER_HDRS)
+LINUX_MIPS_ARCH_SRCS := guests/linux/mips/arch_mips.c guests/linux/tests/mips/test_o32.c
+LINUX_MIPS_BE_OBJS := $(patsubst %.c,$(BUILD)/obj-lxmips/%.o,$(LINUX_MIPS_ARCH_SRCS))
+LINUX_MIPS_LE_OBJS := $(patsubst %.c,$(BUILD)/obj-lxmipsel/%.o,$(LINUX_MIPS_ARCH_SRCS))
+$(LINUX_MIPS_BE_OBJS): $(BUILD)/obj-lxmips/%.o: %.c $(LINUX_MIPS_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(CORE_INC) -Iguests/linux -Iguests/linux/mips $(RUNNER_INC) $(CFLAGS) -DRL_LINUX_MIPS_BIG=1 -c $< -o $@
+$(LINUX_MIPS_LE_OBJS): $(BUILD)/obj-lxmipsel/%.o: %.c $(LINUX_MIPS_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(CORE_INC) -Iguests/linux -Iguests/linux/mips $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(BUILD)/linux_mips_tests: $(LINUX_MIPS_BE_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_MIPS_COMMON_OBJS)
+$(BUILD)/linux_mipsel_tests: $(LINUX_MIPS_LE_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_MIPS_COMMON_OBJS)
+
+.PHONY: test-linux-mips
+test-linux-mips: $(LINUX_MIPS_TESTS)
+	RELIFT_VIDEO=headless sh core/tests/read-only-cwd.sh $(abspath $(BUILD)/linux_mips_tests)
+	RELIFT_VIDEO=headless sh core/tests/read-only-cwd.sh $(abspath $(BUILD)/linux_mipsel_tests)
+
 $(LINUX_ARM_TESTS): $(LINUX_ARM_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_ARM_OBJS)
 $(MACOS_X64_TESTS): $(MACOS_X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MACOS_X64_OBJS)
 $(SMS_TESTS): $(SMS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(Z80_OBJS) $(SMS_OBJS) $(SMSR_OBJS)
@@ -2377,7 +2397,7 @@ $(MIPS_FPU_CASES): $(MIPS_TOOL_OBJS) $(MIPS_OBJS) $(CORE_OBJS)
 ifneq ($(origin LDLIBS),command line)
 test_wrap_ldlibs = $(TEST_WRAP_LDLIBS_$@)
 endif
-$(TESTS):
+$(TESTS) $(LINUX_MIPS_TESTS):
 	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $^ -o $@ $(TEST_LDFLAGS) $(LDLIBS) $(test_wrap_ldlibs) $(if $(filter $(RUNNER_OBJS),$^),$(TEST_SPIRV_LIBS))
 
 # The crash test links only the crash handler and the fibers, the fiber

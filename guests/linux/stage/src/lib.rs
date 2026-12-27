@@ -314,6 +314,20 @@ const LINUX_LAYERS_RISCV32: Layers = Layers {
     ..LINUX_LAYERS_RISCV
 };
 
+const LINUX_LAYERS_MIPSEL: Layers = Layers {
+    dirs: &["core", "guests/linux", "guests/linux/mips"],
+    lifted_inc: &["core/include", "guests/linux", "guests/linux/mips"],
+    rt_inc: &["core/include", "core", "guests/linux", "guests/linux/mips"],
+    cache: "linux-runtime-mipsel",
+    ..LINUX_LAYERS_RISCV
+};
+
+const LINUX_LAYERS_MIPS: Layers = Layers {
+    cache: "linux-runtime-mips",
+    rt_defines: |_| vec!["-DRL_LINUX_MIPS_BIG=1".into()],
+    ..LINUX_LAYERS_MIPSEL
+};
+
 /// The runtime layers of a program's architecture.
 fn layers_of(arch: relift_linux::cpu::Arch) -> &'static Layers {
     match arch {
@@ -324,6 +338,8 @@ fn layers_of(arch: relift_linux::cpu::Arch) -> &'static Layers {
         relift_linux::cpu::Arch::Arm => &LINUX_LAYERS_ARM,
         relift_linux::cpu::Arch::Riscv64 => &LINUX_LAYERS_RISCV,
         relift_linux::cpu::Arch::Riscv32 => &LINUX_LAYERS_RISCV32,
+        relift_linux::cpu::Arch::MipsO32 => &LINUX_LAYERS_MIPS,
+        relift_linux::cpu::Arch::MipsO32El => &LINUX_LAYERS_MIPSEL,
     }
 }
 
@@ -346,6 +362,8 @@ pub fn is_executable(path: &Path) -> bool {
                         | Machine::Arm
                         | Machine::Riscv64
                         | Machine::Riscv32
+                        | Machine::Mips32
+                        | Machine::Mips32El
                 )
             })
     })
@@ -907,7 +925,9 @@ fn thunk_sources(
         relift_linux::cpu::Arch::Ppc
         | relift_linux::cpu::Arch::Arm
         | relift_linux::cpu::Arch::Riscv64
-        | relift_linux::cpu::Arch::Riscv32 => return Vec::new(),
+        | relift_linux::cpu::Arch::Riscv32
+        | relift_linux::cpu::Arch::MipsO32
+        | relift_linux::cpu::Arch::MipsO32El => return Vec::new(),
     };
     if let Some((dir, arch_c)) = lp64 {
         let core = rt.join("gpuapi/lp64");
@@ -1403,6 +1423,14 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
                     (&cdir, &emit),
                     ui,
                 )?,
+                relift_linux::cpu::Arch::MipsO32 | relift_linux::cpu::Arch::MipsO32El => emit_cold(
+                    &*tk,
+                    &relift_linux::mips::Mips::for_object(&placed[0].object),
+                    &placed[i],
+                    (i, lifted),
+                    (&cdir, &emit),
+                    ui,
+                )?,
                 relift_linux::cpu::Arch::Riscv32 => emit_cold(
                     &*tk,
                     &relift_linux::riscv::RV32,
@@ -1518,7 +1546,9 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
         | relift_linux::cpu::Arch::Ppc
         | relift_linux::cpu::Arch::Arm
         | relift_linux::cpu::Arch::Riscv64
-        | relift_linux::cpu::Arch::Riscv32 => None,
+        | relift_linux::cpu::Arch::Riscv32
+        | relift_linux::cpu::Arch::MipsO32
+        | relift_linux::cpu::Arch::MipsO32El => None,
     };
     let mut libs = Vec::new();
     if let Some((text, feature)) = engine {

@@ -469,6 +469,7 @@ fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
             g.effect(format!("st.branch(b, {t}, {gd});"));
             V::Unit
         }
+        "TLBTranslate" if profile().name == "mips32r2" => a[0].clone(),
         "TLBTranslate" => {
             let kind = enum_name(g, &a[1], "MemAccessType")?;
             let x = g.dx(&a[0])?;

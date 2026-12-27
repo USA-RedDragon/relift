@@ -97,6 +97,10 @@ pub enum Arch {
     Riscv64,
     /// 32-bit little-endian RISC-V Linux.
     Riscv32,
+    /// MIPS32r2 o32 soft-float, big-endian.
+    MipsO32,
+    /// MIPS32r2 o32 soft-float, little-endian.
+    MipsO32El,
 }
 
 impl Arch {
@@ -110,6 +114,8 @@ impl Arch {
             relift_objfile::Machine::Arm => Some(Arch::Arm),
             relift_objfile::Machine::Riscv64 => Some(Arch::Riscv64),
             relift_objfile::Machine::Riscv32 => Some(Arch::Riscv32),
+            relift_objfile::Machine::Mips32 => Some(Arch::MipsO32),
+            relift_objfile::Machine::Mips32El => Some(Arch::MipsO32El),
             _ => None,
         }
     }
@@ -124,6 +130,8 @@ impl Arch {
             Arch::Arm => relift_objfile::Machine::Arm,
             Arch::Riscv64 => relift_objfile::Machine::Riscv64,
             Arch::Riscv32 => relift_objfile::Machine::Riscv32,
+            Arch::MipsO32 => relift_objfile::Machine::Mips32,
+            Arch::MipsO32El => relift_objfile::Machine::Mips32El,
         }
     }
 
@@ -137,6 +145,8 @@ impl Arch {
             Arch::Arm => "arm",
             Arch::Riscv64 => "riscv64",
             Arch::Riscv32 => "riscv32",
+            Arch::MipsO32 => "mips",
+            Arch::MipsO32El => "mipsel",
         }
     }
 
@@ -150,7 +160,7 @@ impl Arch {
             Arch::X64 => 0x4000_0000,
             Arch::Ppc => 0x0040_0000,
             Arch::Arm => 0x0040_0000,
-            Arch::Riscv64 | Arch::Riscv32 => 0x4000_0000,
+            Arch::Riscv64 | Arch::Riscv32 | Arch::MipsO32 | Arch::MipsO32El => 0x4000_0000,
         }
     }
 
@@ -164,7 +174,7 @@ impl Arch {
             Arch::Ppc => 0xc000_0000,
             Arch::Arm => 0xbf00_0000,
             Arch::Riscv64 => 1 << 36,
-            Arch::Riscv32 => 1 << 32,
+            Arch::Riscv32 | Arch::MipsO32 | Arch::MipsO32El => 1 << 32,
         }
     }
 
@@ -178,6 +188,7 @@ impl Arch {
             Arch::Ppc => PPC_HWCAP_750,
             Arch::Arm => ARM_HWCAP_V6K,
             Arch::Riscv64 | Arch::Riscv32 => (1 << (b'I' - b'A')) | (1 << (b'M' - b'A')),
+            Arch::MipsO32 | Arch::MipsO32El => 0,
         }
     }
 }

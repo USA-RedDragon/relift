@@ -86,7 +86,7 @@ pub enum Exc {
 
 impl Exc {
     /// The Cause.ExcCode number.
-    pub fn code(self) -> u32 {
+    pub const fn code(self) -> u32 {
         match self {
             Exc::Interrupt => 0,
             Exc::TLBMod => 1,
