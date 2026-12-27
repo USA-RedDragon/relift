@@ -1188,7 +1188,6 @@ fn explore<T: Send>(
     let pads = module_pads(module);
     let memo = memo::Memo::new();
     let (skip, covered) = (known.skip, known.covered);
-    let mut done: BTreeSet<u64> = skip.keys().copied().collect();
     let mut explored: HashMap<u64, (Outline, T)> = HashMap::new();
     let outline = |e: u64, kind: EntryKind, ext: Extent| {
         let o = Outline::new(e, kind, granule, &ext);
@@ -1207,24 +1206,19 @@ fn explore<T: Send>(
     // inside a function (a jump-table base or a loop head taken with adr),
     // and cutting there would lose the state the code before them set up.
     // They still get a function of their own for indirect jumps to them.
-    let stops = |kinds: &BTreeMap<u64, EntryKind>| -> BTreeSet<u64> {
-        kinds
-            .iter()
-            .filter(|(_, k)| **k != EntryKind::AddressTaken)
-            .map(|(&a, _)| a)
-            .collect()
-    };
-    loop {
-        let todo: Vec<_> = kinds
-            .iter()
-            .filter(|(e, _)| !done.contains(*e))
-            .map(|(&e, &kind)| (e, kind))
-            .collect();
-        if todo.is_empty() {
-            break;
-        }
-        let mut entries = stops(&kinds);
-        entries.extend(covered.iter().copied());
+    let mut entries: BTreeSet<u64> = kinds
+        .iter()
+        .filter(|(_, k)| **k != EntryKind::AddressTaken)
+        .map(|(&a, _)| a)
+        .collect();
+    entries.extend(covered.iter().copied());
+    let mut todo: Vec<_> = kinds
+        .iter()
+        .filter(|(e, _)| !skip.contains_key(*e))
+        .map(|(&e, &kind)| (e, kind))
+        .collect();
+    let mut next = Vec::new();
+    while !todo.is_empty() {
         let groups: Vec<_> = todo.chunks(GROUP).collect();
         let jobs = relift_proc::workers::jobs().min(groups.len());
         relift_proc::workers::ordered_with(
@@ -1274,20 +1268,28 @@ fn explore<T: Send>(
             |found| {
                 for ((o, v), new) in found {
                     for (a, k) in new {
-                        kinds.entry(a).or_insert(k);
+                        if let std::collections::btree_map::Entry::Vacant(slot) = kinds.entry(a) {
+                            slot.insert(k);
+                            next.push((a, k));
+                        }
                     }
-                    done.insert(o.entry);
                     explored.insert(o.entry, (o, v));
                     on(Progress::Found {
                         entries: kinds.len(),
-                        explored: done.len(),
+                        explored: skip.len() + explored.len(),
                     });
                 }
             },
         );
+        next.sort_unstable_by_key(|&(a, _)| a);
+        entries.extend(
+            next.iter()
+                .filter(|(_, k)| *k != EntryKind::AddressTaken)
+                .map(|&(a, _)| a),
+        );
+        todo.clear();
+        std::mem::swap(&mut todo, &mut next);
     }
-    let mut entries = stops(&kinds);
-    entries.extend(covered.iter().copied());
     let all: Vec<(u64, EntryKind)> = kinds
         .into_iter()
         .filter(|(a, _)| !skip.contains_key(a))

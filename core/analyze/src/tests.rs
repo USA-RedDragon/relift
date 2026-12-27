@@ -82,6 +82,32 @@ fn distinct_proof_walks_share_the_same_lifted_instruction() {
     assert!(Arc::ptr_eq(&first, &second));
 }
 
+#[test]
+fn a_chain_of_calls_discovers_each_entry_once_in_wave_order() {
+    let mut code = Vec::new();
+    for _ in 1..128 {
+        code.extend([branch(2, 0, 2), word(3, 0, 0)]);
+    }
+    code.push(word(3, 0, 0));
+    let m = module(&code, &[], &[BASE]);
+    let mut found = Vec::new();
+    let (_, visits) = outline_visit(
+        &Toy,
+        &m,
+        &mut |p| {
+            if let Progress::Found { entries, explored } = p {
+                found.push((entries, explored));
+            }
+        },
+        &|f| f.entry,
+    );
+    assert_eq!(
+        found,
+        (1..=128).map(|n| ((n + 1).min(128), n)).collect::<Vec<_>>()
+    );
+    assert_eq!(visits, (0..128).map(|i| BASE + 8 * i).collect::<Vec<_>>());
+}
+
 fn entries(a: &Analysis) -> Vec<u64> {
     a.functions.keys().copied().collect()
 }
