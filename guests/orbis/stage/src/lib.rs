@@ -356,6 +356,12 @@ fn build(
     let row = ui.row("");
     let (sources, blobs) = track(ui, row, "data", "writing data blobs", |report| {
         write_if_changed(&out.join("unlifted.txt"), notes.as_bytes())?;
+        if program.ps5 {
+            write_if_changed(
+                &out.join("ps5-compute-widths.v1"),
+                &shaders.width_witness()?,
+            )?;
+        }
         let programs: Vec<_> = programs.collect();
         let mut segs = Vec::new();
         for &p in &programs {

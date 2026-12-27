@@ -8,12 +8,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 mod graphics;
+mod width;
+use width::{Widths, header};
 #[cfg(test)]
 mod tests;
 
 #[derive(Default)]
 pub(super) struct Shaders {
     compute: Catalog,
+    widths: Widths,
     graphics: graphics::Catalog,
 }
 
@@ -24,9 +27,19 @@ impl Shaders {
         found: &relift_orbis::Discovered,
     ) -> Result<(), BoxError> {
         if p.ps5 {
-            discover(p, &mut self.compute, &mut self.graphics, found)?;
+            discover(
+                p,
+                &mut self.compute,
+                &mut self.graphics,
+                &mut self.widths,
+                found,
+            )?;
         }
         Ok(())
+    }
+
+    pub(super) fn width_witness(&self) -> Result<Vec<u8>, BoxError> {
+        self.widths.emit()
     }
 
     pub(super) fn emit(&self, c: &mut String) -> Result<String, BoxError> {
@@ -320,48 +333,9 @@ fn dcb(mut data: &[u8], entries: &mut BTreeSet<(u64, u32, u32)>) {
     }
 }
 
-/// AGC v24 compute metadata: a self-relative SH table, byte extent and
-/// stage. The two zero PGM registers are patched at submission, so only a
-/// separate relocated code reference can supply the build-time entry.
-fn header(loads: &[(u64, &[u8])], addr: u64, pc: u64) -> Option<(usize, u32, u32, [u32; 3])> {
-    let h = at(loads, addr)?.get(..96)?;
-    if &h[..8] != b"1234\x18\0\0\0" || h[90] != 0 || !pc.is_multiple_of(256) {
-        return None;
-    }
-    let len = word(&h[68..]) as usize;
-    if len == 0 || !len.is_multiple_of(4) || at(loads, pc)?.len() < len {
-        return None;
-    }
-    let offset = i64::from_le_bytes(h[32..40].try_into().ok()?);
-    let table = addr.checked_add(32)?.checked_add_signed(offset)?;
-    let count = usize::from(h[92]);
-    let data = at(loads, table)?.get(..count * 8)?;
-    let mut regs = BTreeMap::new();
-    for pair in data.as_chunks::<8>().0 {
-        let reg = word(pair);
-        if reg != 0x22a && regs.insert(reg, word(&pair[4..])).is_some() {
-            return None;
-        }
-    }
-    for (reg, value) in [(0x208, 1), (0x209, 1), (0x20c, 0), (0x20d, 0), (0x228, 0)] {
-        if regs.get(&reg) != Some(&value) {
-            return None;
-        }
-    }
-    let rsrc2 = *regs.get(&0x213)?;
-    if rsrc2 & !0xbe != 0 || (rsrc2 & 0x3e) > 32 {
-        return None;
-    }
-    let threads = [*regs.get(&0x207)?, 1, 1];
-    if threads != [1, 1, 1] && (rsrc2 != 0x88 || !matches!(threads, [2..=64, 1, 1])) {
-        return None;
-    }
-    Some((len, rsrc2, regs.get(&0x212)? & 0x8ff000, threads))
-}
-
 /// Resolve adjacent header and code pointer slots after ELF relocation.
 /// A marker alone, or even a complete unreferenced header, is insufficient.
-fn referenced(p: &Program, loads: &[(u64, &[u8])], catalog: &mut Catalog) {
+fn referenced(p: &Program, loads: &[(u64, &[u8])], catalog: &mut Catalog, widths: &mut Widths) {
     let Some(dynamic) = &p.elf.dynamic else {
         return;
     };
@@ -380,9 +354,12 @@ fn referenced(p: &Program, loads: &[(u64, &[u8])], catalog: &mut Catalog) {
         }
         let addr = u64::from_le_bytes(pair[..8].try_into().unwrap());
         let pc = u64::from_le_bytes(pair[8..].try_into().unwrap());
-        if let Some((len, rsrc2, mode, threads)) = header(loads, addr, pc)
-            && let Some(code) = at(loads, pc).and_then(|d| d.get(..len))
-            && let Err(e) = add(catalog, pc, code, rsrc2, mode, threads)
+        let Some(h) = header(loads, addr, pc) else {
+            continue;
+        };
+        widths.insert(pc, &h);
+        if h.legacy()
+            && let Err(e) = add(catalog, pc, h.code, h.rsrc2, h.rsrc1 & 0x8ff000, h.threads)
         {
             eprintln!("warning: PS5 gfx10.3 compute at {pc:#x} omitted: {e}");
         }
@@ -393,6 +370,7 @@ fn discover(
     p: &Program,
     catalog: &mut Catalog,
     graphics: &mut graphics::Catalog,
+    widths: &mut Widths,
     found: &relift_orbis::Discovered,
 ) -> Result<(), BoxError> {
     let mut loads = Vec::new();
@@ -409,7 +387,7 @@ fn discover(
         }
     }
     graphics.discover(&loads, found);
-    referenced(p, &loads, catalog);
+    referenced(p, &loads, catalog, widths);
     let mut entries = BTreeSet::new();
     let mut seen = BTreeSet::new();
     for &(_, data) in &loads {

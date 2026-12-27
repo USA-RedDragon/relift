@@ -103,6 +103,75 @@ fn native_wave64_raw_copy_uses_multiple_low_lanes() {
     assert_eq!(spv[0], 0x0723_0203);
 }
 
+fn assert_same_emitted_compute(before: &Catalog, after: &Catalog) {
+    let mut old_c = String::new();
+    let mut new_c = String::new();
+    assert_eq!(
+        emit(before, &mut old_c).unwrap(),
+        emit(after, &mut new_c).unwrap()
+    );
+    assert_eq!(old_c.as_bytes(), new_c.as_bytes());
+}
+
+#[test]
+fn verified_header_keeps_width_even_when_launch_state_is_unsupported() {
+    let mut image = vec![0; 0x404];
+    image[..8].copy_from_slice(b"1234\x18\0\0\0");
+    image[32..40].copy_from_slice(&64u64.to_le_bytes());
+    image[40..48].copy_from_slice(&0xd8u64.to_le_bytes());
+    image[64..68].copy_from_slice(&0x120u32.to_le_bytes());
+    image[68..72].copy_from_slice(&4u32.to_le_bytes());
+    image[88..90].copy_from_slice(&20u16.to_le_bytes());
+    image[92] = 9;
+    for (i, (r, v)) in [
+        (0x207u32, 64u32),
+        (0x208, 2),
+        (0x209, 1),
+        (0x20c, 0),
+        (0x20d, 0),
+        (0x212, 0xc0000),
+        (0x213, 0x188),
+        (0x228, 0),
+        (0x22a, 0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let at = 96 + 8 * i;
+        image[at..at + 4].copy_from_slice(&r.to_le_bytes());
+        image[at + 4..at + 8].copy_from_slice(&v.to_le_bytes());
+    }
+    image[0x110..0x114].copy_from_slice(&0x8021u32.to_le_bytes());
+    image[0x400..0x404].copy_from_slice(&0xbf810000u32.to_le_bytes());
+    let mut widths = Widths::default();
+    let h = header(&[(0, image.as_slice())], 0, 0x400).unwrap();
+    assert_eq!((h.wave64, h.threads), (Some(false), [64, 2, 1]));
+    assert!(!h.legacy());
+    widths.insert(0x400, &h);
+    let rows = widths.emit().unwrap();
+    assert_eq!(&rows[..8], b"RLWID\x01\0\0");
+    assert_eq!(
+        (word(&rows[8..]), word(&rows[20..]), word(&rows[24..])),
+        (1, 4, 1)
+    );
+    assert_eq!(&rows[32..36], &0xbf810000u32.to_le_bytes());
+    assert_eq!(&rows[36..], &bytes(&[64, 2, 1, 0xc0000, 0x188, 0]));
+    image[0x110..0x114].copy_from_slice(&0x21u32.to_le_bytes());
+    let other = header(&[(0, image.as_slice())], 0, 0x400).unwrap();
+    widths.insert(0x400, &other);
+    assert_eq!(word(&widths.emit().unwrap()[24..]), 3);
+    image[64..68].copy_from_slice(&0x110u32.to_le_bytes());
+    let invalid = header(&[(0, image.as_slice())], 0, 0x400).unwrap();
+    assert_eq!(invalid.wave64, None);
+    let mut known_then_unreadable = Widths::default();
+    known_then_unreadable.insert(0x400, &invalid);
+    assert_eq!(word(&known_then_unreadable.emit().unwrap()[24..]), 4);
+    image[64..68].copy_from_slice(&0x120u32.to_le_bytes());
+    let known = header(&[(0, image.as_slice())], 0, 0x400).unwrap();
+    known_then_unreadable.insert(0x400, &known);
+    assert_eq!(word(&known_then_unreadable.emit().unwrap()[24..]), 6);
+}
+
 #[test]
 fn native_wave32_header_preserves_exact_local_shape() {
     let mut image = vec![0; 0x400];
@@ -143,9 +212,16 @@ fn native_wave32_header_preserves_exact_local_shape() {
         image[96 + 8 * i..104 + 8 * i].copy_from_slice(&bytes(&[r, v]));
     }
     image[0x200..0x200 + shader.len()].copy_from_slice(&shader);
-    let (len, rsrc2, mode, threads) = header(&[(0x100, &image)], 0x100, 0x300)
+    let h = header(&[(0x100, &image)], 0x100, 0x300)
         .expect("a paired native shader header must carry the 33-lane launch shape");
-    assert_eq!((len, threads), (shader.len(), [33, 1, 1]));
+    assert!(h.legacy());
+    assert_eq!((h.code, h.threads), (shader.as_slice(), [33, 1, 1]));
+    let (rsrc2, mode, threads) = (h.rsrc2, h.rsrc1 & 0x8ff000, h.threads);
+    let mut before = Catalog::new();
+    let mut after = Catalog::new();
+    add(&mut before, 0x300, &shader, 0x88, 0xc0000, [33, 1, 1]).unwrap();
+    add(&mut after, 0x300, h.code, rsrc2, mode, threads).unwrap();
+    assert_same_emitted_compute(&before, &after);
     let mut catalog = Catalog::new();
     for n in [2, 33] {
         add(&mut catalog, 0x300, &shader, rsrc2, mode, [n, 1, 1]).unwrap();
@@ -198,18 +274,29 @@ fn ps5_group_store_discovery_keeps_the_tgid_x_abi() {
         0x7e000202, 0x34000082, 0x7e020202, 0xdc708000, 0x100, 0xbf810000,
     ]);
     image[0x200..0x200 + shader.len()].copy_from_slice(&shader);
-    let (len, config, mode, threads) =
-        header(&[(0x100, &image)], 0x100, 0x300).expect("one lane with TGID_X");
-    assert_eq!(len, shader.len());
+    let h = header(&[(0x100, &image)], 0x100, 0x300).expect("one lane with TGID_X");
+    assert!(h.legacy());
+    assert_eq!(h.code, shader.as_slice());
     let mut catalog = Catalog::new();
-    add(&mut catalog, 0x300, &shader, config, mode, threads).unwrap();
+    add(
+        &mut catalog,
+        0x300,
+        h.code,
+        h.rsrc2,
+        h.rsrc1 & 0x8ff000,
+        h.threads,
+    )
+    .unwrap();
+    let mut before = Catalog::new();
+    add(&mut before, 0x300, &shader, 0x84, 0xc0000, [1, 1, 1]).unwrap();
+    assert_same_emitted_compute(&before, &catalog);
     let mut output = String::new();
     assert_eq!(emit(&catalog, &mut output).unwrap().1, 1);
     assert!(output.contains(".group_store = true"));
     assert!(output.contains(".rsrc2 = 0x84"));
     for bit in [6, 13, 14, 24, 25, 26, 27, 28, 29, 30] {
         image[148..152].copy_from_slice(&(0x84u32 | (1 << bit)).to_le_bytes());
-        assert!(header(&[(0x100, &image)], 0x100, 0x300).is_none());
+        assert!(!header(&[(0x100, &image)], 0x100, 0x300).unwrap().legacy());
     }
 }
 
