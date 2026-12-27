@@ -894,6 +894,40 @@ TEST(md_vdp_mode4_h40_sprite_can_extend_past_the_32nd_column)
     CHECK_EQ(px(260, 16) & 511u, 0);
 }
 
+TEST(md_vdp_mode4_h40_prefetch_rotates_early_sprites_into_the_extra_columns)
+{
+    boot(false);
+    mode5(true, false);
+    v.cram[17] = 3;
+    v.cram[18] = 12;
+    for (unsigned k = 0; k < 4; k++) {
+        cmd(vram_w(0x3E02 + 4 * k));
+        data(0x0F0F);
+    }
+    cmd(vram_w(0x3E12));
+    data(0xD0);
+    for (unsigned k = 0; k < 8; k++) {
+        cmd(vram_w(0x3F02 + 4 * k));
+        data((uint16_t)((k == 3 ? 2 : 1) << 8 | (k * 8 + 1)));
+    }
+    cmd(vram_w(0x40));
+    data(0x0080);
+    cmd(vram_w(0x80));
+    data(0x8000);
+    run_to(now + 2000);
+    reg(2, 14);
+    reg(5, 0x7E);
+    reg(1, 0x40);
+    run_frames(3);
+    CHECK_EQ(px(1, 16) & 511u, 0);
+    CHECK_EQ(px(33, 16) & 511u, 6);
+    CHECK_EQ(px(265, 16) & 511u, 6);
+    CHECK_EQ(px(273, 16) & 511u, 6);
+    CHECK_EQ(px(289, 16) & 511u, 48);
+    CHECK_EQ(px(313, 16) & 511u, 48);
+    CHECK_EQ(px(314, 16) & 511u, 0);
+}
+
 TEST(md_vdp_mode4_shares_vram_and_scrolls_planar_tiles)
 {
     boot(false);

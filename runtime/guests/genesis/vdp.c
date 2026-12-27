@@ -867,7 +867,7 @@ static void sms_pixel(md_vdp *v, unsigned x, bool draw)
     unsigned index = 16u | (v->io.background & 15u);
     if (draw && !(v->io.left_blank && x < 8)) {
         uint8_t a, s;
-        sms_vdp_mode4_dot(&v->sms, x, y, &a, &s);
+        sms_vdp_mode4_dot(&v->sms, x, y, v->early_sprites, &a, &s);
         v->spr.collision |= v->sms.collision;
         v->sms.collision = false;
         index = s && !(a & 32u) ? 16u | s : a & 31u;
@@ -1173,6 +1173,10 @@ static void line_begin(md_vdp *v)
             }
             v->sms.overflow = false;
             sms_vdp_mode4_line(&v->sms, (unsigned)v->row);
+            v->early_sprites = 0;
+            if (v->line_h40)
+                while (v->early_sprites < 4 && v->sms.objects[4 + v->early_sprites].y != 0xD0)
+                    v->early_sprites++;
             v->spr.overflow |= v->sms.overflow && v->io.display;
         }
         v->row_width[v->row] = v->line_h40 ? 320 : 256;

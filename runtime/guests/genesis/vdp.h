@@ -105,6 +105,7 @@ typedef struct md_vdp {
 
     sms_vdp sms;
     bool sms_dirty;
+    uint8_t early_sprites;
     uint16_t vram[0x8000];
     bool vram_mode;
     bool refreshing;

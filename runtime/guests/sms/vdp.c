@@ -296,16 +296,27 @@ static uint8_t sprite_tms(sms_vdp *v, unsigned hoffset, unsigned voffset)
 }
 
 /* coverage: sms/modes vdp.sprites */
-static uint8_t sprite_m4(sms_vdp *v, unsigned hoffset, unsigned voffset)
+static uint8_t sprite_m4(sms_vdp *v, unsigned hoffset, unsigned voffset, unsigned early)
 {
     uint8_t out = 0;
     int hlimit = (int)((8u << v->sprite_zoom) - 1u) & 15;
     unsigned vlimit = (((8u << v->sprite_zoom) << v->sprite_size) - 1u) & 31u;
     for (unsigned k = 0; k < 8; k++) {
         const sms_vdp_object *o = &v->objects[k];
-        if (o->y == 0xD0 || (int)hoffset < o->x || (int)hoffset > o->x + hlimit)
+        unsigned dx = (unsigned)((int)hoffset - o->x);
+        if (k < early) {
+            unsigned col = hoffset >> 3;
+            if (k == 0 && col != 33)
+                continue;
+            if ((k == 1 || k == 2) && col != 33 + k && !(col == 32 + k && (dx & 7u) < 4))
+                continue;
+            if (k == 3 && col < 35)
+                continue;
+            dx &= 7u;
+        } else if (o->y == 0xD0 || dx > (unsigned)hlimit) {
             continue;
-        unsigned x = (unsigned)((int)hoffset - o->x) >> v->sprite_zoom;
+        }
+        unsigned x = dx >> v->sprite_zoom;
         unsigned y = (unsigned)((int)voffset - o->y) >> v->sprite_zoom;
         uint32_t a = ((((uint32_t)o->pattern << 3) + (y & vlimit)) & 0x7FFu) << 2;
         a |= (uint32_t)((v->sprite_pattern >> 2) & 1u) << 13;
@@ -331,13 +342,13 @@ void sms_vdp_mode4_line(sms_vdp *v, unsigned y)
     sprite_setup(v, y);
 }
 
-void sms_vdp_mode4_dot(sms_vdp *v, unsigned x, unsigned y, uint8_t *plane, uint8_t *object)
+void sms_vdp_mode4_dot(sms_vdp *v, unsigned x, unsigned y, unsigned early, uint8_t *plane, uint8_t *object)
 {
     bg_out bg = {0};
     if (x < SMS_VDP_W)
         graphics3(v, x, y, sms_vdp_vlines(v), &bg);
     *plane = (uint8_t)(bg.priority << 5 | bg.palette << 4 | bg.color);
-    *object = sprite_m4(v, x, y);
+    *object = sprite_m4(v, x, y, early);
 }
 
 static uint8_t sprite(sms_vdp *v, unsigned x, unsigned y)
@@ -352,7 +363,7 @@ static uint8_t sprite(sms_vdp *v, unsigned x, unsigned y)
     case 0xC:
     case 0xE:
     case 0xF:
-        return sprite_m4(v, x, y);
+        return sprite_m4(v, x, y, 0);
     default:
         return 0;
     }
