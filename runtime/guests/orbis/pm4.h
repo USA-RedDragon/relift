@@ -115,6 +115,7 @@ typedef struct rl_orbis_color {
     enum { RL_ORBIS_RGBA8, RL_ORBIS_R32F, RL_ORBIS_RG32F, RL_ORBIS_RA32F, RL_ORBIS_RGBA16F, RL_ORBIS_RGBA16_UNORM,
            RL_ORBIS_RGBA16_UINT, RL_ORBIS_RGBA16_SINT } format;
     rl_orbis_equation rgb, alpha;
+    float constants[4];
 } rl_orbis_color;
 
 typedef struct rl_orbis_depth {

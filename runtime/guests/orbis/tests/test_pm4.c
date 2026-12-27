@@ -472,7 +472,7 @@ TEST(pm4_gfx10_attachment_state_at_draw)
     } bad[] = {
         { 14, 15, "INFO[15]" }, { 14, 28, "DCC_ENABLE" }, { 14, 13, "FAST_CLEAR" }, { 14, 14, "COMPRESSION" },
         { 20, 14, "COLOR_SW_MODE" }, { 20, 31, "ATTRIB3[31]" }, { 14, 31, "INFO[31]" },
-        { 2, 1, "CB_COLOR_CONTROL[1]" }, { 23, 4, "COLOR_SRCBLEND" }, { 26, 0, "STENCIL_ENABLE" },
+        { 2, 1, "CB_COLOR_CONTROL[1]" }, { 23, 3, "COLOR_SRCBLEND" }, { 26, 0, "STENCIL_ENABLE" },
         { 29, 29, "HTILE" }, { 29, 2, "NUM_SAMPLES" }, { 38, 2, "DB_Z_WRITE_BASE" },
     };
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
@@ -730,6 +730,30 @@ static const uint32_t fullscreen[] = {
         bool covered = x >= 2 && x < 14 && y >= 3 && y < 13;
         CHECK_EQ(g_mem[1024 + i], covered ? 0x40FFFFFFu - (reference[i] & 0xFFFFFF) : 0x40FFFFFFu);
     }
+    uint32_t constants[] = {
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x1E0, 0,
+        hdr(RL_PM4_SET_CONTEXT_REG, 5), 0x105, 0, 0x3F800000, 0x3F2AAAAB, 0x3EAAAAAB,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+    };
+    static const uint32_t factor[] = { 13, 14, 19, 20 };
+    static const uint32_t result[] = { 0x55AAFF00, 0xAA5500FF, 0x55555555, 0xAAAAAAAA };
+    for (unsigned n = 0; n < 4; n++) {
+        constants[2] = (1u << 30) | (factor[n] << 8);
+        memcpy(g_mem, constants, sizeof constants);
+        memset(g_mem + 1024, 255, sizeof reference);
+        CHECK(rl_orbis_pm4_run(p, BASE, sizeof constants / 4));
+        for (unsigned i = 0; i < 1024; i++) {
+            unsigned x = i % 64, y = i / 64;
+            bool covered = x >= 2 && x < 14 && y >= 3 && y < 13;
+            CHECK_EQ(g_mem[1024 + i], covered ? result[n] : 0xFFFFFFFFu);
+        }
+    }
+    g_mem[8] = 0x7FC00000;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof constants / 4));
+    CHECK(strstr(p->error, "CB_BLEND_ALPHA") != NULL);
+    g_mem[2] = (1u << 30) | 15;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof constants / 4));
+    CHECK(strstr(p->error, "COLOR_SRCBLEND") != NULL);
     g_mem[2] = 0;
     CHECK(rl_orbis_pm4_run(p, BASE, 3));
     uint32_t depth[] = {

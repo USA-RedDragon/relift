@@ -347,6 +347,8 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_FACTOR_DST_ALPHA,
         VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA, VK_BLEND_FACTOR_DST_COLOR, VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR,
         VK_BLEND_FACTOR_SRC_ALPHA_SATURATE,
+        [13] = VK_BLEND_FACTOR_CONSTANT_COLOR, [14] = VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR,
+        [19] = VK_BLEND_FACTOR_CONSTANT_ALPHA, [20] = VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA,
     };
     static const VkBlendOp ops[] = { VK_BLEND_OP_ADD, VK_BLEND_OP_SUBTRACT, VK_BLEND_OP_MIN, VK_BLEND_OP_MAX, VK_BLEND_OP_REVERSE_SUBTRACT };
     const rl_orbis_color *c = d->color;
@@ -358,6 +360,7 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         .srcAlphaBlendFactor = factors[c->alpha.source], .dstAlphaBlendFactor = factors[c->alpha.destination], .alphaBlendOp = ops[c->alpha.operation] };
     VkPipelineColorBlendStateCreateInfo cb = { .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
         .attachmentCount = 1, .pAttachments = &state };
+    memcpy(cb.blendConstants, c->constants, sizeof cb.blendConstants);
     VkPipelineDepthStencilStateCreateInfo ds = { .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
         .depthTestEnable = d->depth.test, .depthWriteEnable = d->depth.write, .depthCompareOp = (VkCompareOp)d->depth.compare };
     VkGraphicsPipelineCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .stageCount = 2, .pStages = stages,

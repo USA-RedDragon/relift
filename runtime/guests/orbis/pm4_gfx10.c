@@ -357,6 +357,14 @@ static bool surface(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_atta
     return true;
 }
 
+/** @brief Mesa gfx103.json BlendOp, radv_cmd_buffer.c R_028414_CB_BLEND_RED. */
+static unsigned constant_mask(unsigned factor, bool alpha)
+{
+    if (factor == 13 || factor == 14)
+        return alpha ? 8 : 7;
+    return factor == 19 || factor == 20 ? 8 : 0;
+}
+
 static void equation(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned slot, uint32_t bits, const char *channel,
                      rl_orbis_equation *out)
 {
@@ -365,9 +373,9 @@ static void equation(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned slo
     out->operation = (bits >> 5) & 7;
     if ((out->operation == 2 || out->operation == 3) && (out->source != 1 || out->destination != 1))
         rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL.%s_MIN/MAX factors %u, %u", slot, channel, out->source, out->destination);
-    if (out->source > 10)
+    if (out->source > 10 && !constant_mask(out->source, false))
         rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL.%s_SRCBLEND %u", slot, channel, out->source);
-    if (out->destination > 10)
+    if (out->destination > 10 && !constant_mask(out->destination, false))
         rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL.%s_DESTBLEND %u", slot, channel, out->destination);
     if (out->operation > 4)
         rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL.%s_COMB_FCN %u", slot, channel, out->operation);
@@ -437,6 +445,17 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
         c->alpha = c->rgb;
         if (blend & (1u << 29))
             equation(p, k, i, blend >> 16, "ALPHA", &c->alpha);
+        unsigned used = constant_mask(c->rgb.source, false) | constant_mask(c->rgb.destination, false) |
+                        constant_mask(c->alpha.source, true) | constant_mask(c->alpha.destination, true);
+        static const char *const names[] = { "RED", "GREEN", "BLUE", "ALPHA" };
+        for (unsigned j = 0; j < 4; j++) {
+            if (!(used & (1u << j)))
+                continue;
+            uint32_t bits = rl_orbis_pm4_reg(p, 0xA105 + j);
+            memcpy(&c->constants[j], &bits, sizeof bits);
+            if (!isfinite(c->constants[j]) || c->constants[j] < 0 || c->constants[j] > 1)
+                rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND_%s outside [0,1]", names[j]);
+        }
     }
     if (!surface(p, k, &c->image, rl_orbis_pm4_reg(p, base), rl_orbis_pm4_reg(p, 0xA390 + i),
                  1 + ((size >> 14) & 0x3FFF), 1 + (size & 0x3FFF), bytes, mode))
