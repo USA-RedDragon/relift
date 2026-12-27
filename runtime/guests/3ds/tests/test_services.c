@@ -668,6 +668,13 @@ TEST(ndm_local_mode_and_settings_round_trip_across_sessions)
     CHECK_EQ(out[2], 0u);
     uint32_t sets[][2] = { { 0x00100040u, 77 }, { 0x00120040u, 13 }, { 0x00140040u, 5 } };
     uint32_t gets[] = { 0x00110000u, 0x00130000u, 0x00160000u };
+    const uint32_t initial[] = { 30, 10, 9 };
+    for (unsigned i = 0; i < 3; i++) {
+        CHECK_EQ(request(c, a, &gets[i], 1, out), RL_OK);
+        CHECK_EQ(out[0], gets[i] | 0x80u);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], initial[i]);
+    }
     for (unsigned i = 0; i < 3; i++) {
         CHECK_EQ(request(c, a, sets[i], 2, out), RL_OK);
         CHECK_EQ(out[1], CTR_OK);
@@ -682,7 +689,7 @@ TEST(ndm_local_mode_and_settings_round_trip_across_sessions)
     CHECK_EQ(request(c, b, reset, 1, out), RL_OK);
     CHECK_EQ(out[1], CTR_OK);
     CHECK_EQ(request(c, a, &gets[2], 1, out), RL_OK);
-    CHECK_EQ(out[2], 0u);
+    CHECK_EQ(out[2], initial[2]);
     uint32_t unknown[] = { 0x000C0000u };
     CHECK_EQ(request(c, a, unknown, 1, out), RL_PENDING);
 }
