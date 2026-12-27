@@ -11,6 +11,5 @@ syscalls	partial	416	handlers run only for signals the program raises itself
 syscalls	partial	477	a shared writable file mapping is refused
 syscalls	partial	74 547 572	libkernel HLE serves CPU protection and mode-zero queries for anonymous flexible mappings only; virtual query returns the supplied name or a synthetic anonymous name, with no physical backing metadata
 syscalls	partial	538 549	private FIFO objects only; priority, shared names and non-default options stop
-syscalls	partial	116	libkernel timeval wrapper only; the obsolete timezone output is not exposed
 syscalls	partial	232	only realtime and monotonic clock IDs are supported; elapsed libkernel clocks share the guest monotonic clock and stop when it is frozen. GetProcessTime instead measures host process CPU time, including relift service threads, so it can run ahead of console CPU time; orbdata derives this interpretation from libkernel without identifying firmware/profile, and no console sleep test verifies it
 syscalls	partial	240	guest signals do not interrupt the host sleep
