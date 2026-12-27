@@ -3331,10 +3331,20 @@ TEST(orbis_gfx10_submit_graphics)
         fprintf(stderr, "GFX10 sampled format %u: 256 pixels matched\n", sampled[i].format);
         memset(image + 0x4000, 0, 2048);
     }
+    uint32_t swizzled[sizeof sample / 4];
+    memcpy(swizzled, sample, sizeof swizzled);
+    swizzled[13] = 0x90000000 | 6 | (1 << 3) | (6 << 9);
+    uint32_t mapped = 0x2200FF22;
+    memcpy(image + 0x78, &mapped, 4);
+    memcpy(image + (tail - g_data), swizzled, sizeof swizzled);
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    stages[1].requirements &= ~RL_ORBIS_PS_COMBINED_SAMPLER;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "DST_SEL"));
+    stages[1].requirements |= RL_ORBIS_PS_COMBINED_SAMPLER;
     memset(image + 0x78, 0, 4);
     uint32_t bad_sample[sizeof sample / 4];
     memcpy(bad_sample, sample, sizeof sample);
-    bad_sample[13] ^= 1;
+    bad_sample[13] ^= 6;
     bad_sample[18] |= 7;
     bad_sample[19] = 1;
     memcpy(image + (tail - g_data), bad_sample, sizeof bad_sample);
@@ -3428,10 +3438,10 @@ TEST(orbis_gfx10_submit_graphics)
             image[0x74] = 0;
         }
     }
-    bc[13] ^= 1;
+    bc[13] ^= 7;
     memcpy(image + (tail - g_data), bc, sizeof bc);
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "DST_SEL"));
-    bc[13] ^= 1;
+    bc[13] ^= 7;
     bc[14] = 63;
     memcpy(image + (tail - g_data), bc, sizeof bc);
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unsupported BC"));

@@ -181,8 +181,10 @@ static void destroy(rlvk_retired *entry)
     free(j);
 }
 
-static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, VkFormat fmt, uint32_t volume_depth)
+static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, VkFormat fmt,
+                         const rl_orbis_texture *texture)
 {
+    uint32_t volume_depth = texture && texture->volume ? texture->depth : 0;
     VkImageCreateInfo image = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
         .format = fmt, .extent = { a->width, a->height, 1 }, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
         .usage = (i == j->colors ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT };
@@ -204,6 +206,15 @@ static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, 
     VkMemoryAllocateInfo alloc = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size, .memoryTypeIndex = (unsigned)type };
     VkImageViewCreateInfo view = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = j->image[i],
         .viewType = volume_depth ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D, .format = fmt, .subresourceRange = { i == j->colors ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+    if (texture && texture->remap) {
+        static const VkComponentSwizzle map[] = {
+            VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_IDENTITY,
+            VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_G,
+            VK_COMPONENT_SWIZZLE_B, VK_COMPONENT_SWIZZLE_A,
+        };
+        uint32_t sel = texture->selectors;
+        view.components = (VkComponentMapping){ map[sel & 7], map[sel >> 3 & 7], map[sel >> 6 & 7], map[sel >> 9 & 7] };
+    }
     if (rl_vkdev_result(j->AllocateMemory(j->device, &alloc, NULL, &j->memory[i])) ||
         rl_vkdev_result(j->BindImageMemory(j->device, j->image[i], j->memory[i], 0)) ||
         rl_vkdev_result(j->CreateImageView(j->device, &view, NULL, &j->view[i])))
@@ -242,7 +253,7 @@ static bool target(draw_job *j, const rl_orbis_pm4_draw *d)
         const rl_orbis_attachment *image = depth ? &d->depth.image : &d->color[i].image;
         VkFormat fmt = depth ? (image->bytes_per_pixel == 2 ? VK_FORMAT_D16_UNORM : VK_FORMAT_D32_SFLOAT)
                              : color_format(&d->color[i]);
-        if (!create_image(j, image, i, fmt, 0))
+        if (!create_image(j, image, i, fmt, NULL))
             return false;
         VkImageLayout layout = depth ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         attachments[i] = (VkAttachmentDescription){ .format = fmt, .samples = VK_SAMPLE_COUNT_1_BIT,
@@ -587,8 +598,7 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
             .addressModeW = programs->texture->volume ? modes[programs->texture->clamp_z] : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
         VkFormat fmt = programs->texture->block_format ? (VkFormat)programs->texture->block_format :
                        (VkFormat)programs->texture->sampled_format;
-        if (!create_image(j, &programs->texture->image, SAMPLED, fmt,
-                          programs->texture->volume ? programs->texture->depth : 0) ||
+        if (!create_image(j, &programs->texture->image, SAMPLED, fmt, programs->texture) ||
             rl_vkdev_result(j->CreateSampler(j->device, &sampler, NULL, &j->sampler)))
             return rl_orbis_pm4_fail(p, k, "Vulkan sampled image or sampler creation failed");
     }
@@ -714,12 +724,18 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         rl_orbis_pm4_fail(p, k, "unsupported texture MIN_LOD or control");
     if ((t[2] & 0xF0003000) != 0x80000000 || (t[5] & ~0x7000F0u))
         rl_orbis_pm4_fail(p, k, "unsupported texture RESOURCE_LEVEL or WORD5");
-    /** @brief SQ_SEL X001 or XY01 for BC4/BC5 respectively: Vulkan fills
-     * absent color components with zero and absent alpha with one. */
-    uint32_t selectors = format == 175 || format == 1 ? 0x204 :
-                         format == 177 || format == 14 ? 0x22C : format == 36 ? 0x3AC : 0xFAC;
-    if ((t[3] & 0xE000FFF) != selectors)
-        rl_orbis_pm4_fail(p, k, "unsupported texture DST_SEL or BC_SWIZZLE");
+    uint32_t channels = format == 175 || format == 1 ? 1 :
+                        format == 177 || format == 14 ? 2 : format == 36 ? 3 : 4;
+    texture->selectors = t[3] & 4095;
+    for (unsigned i = 0; i < 4; i++) {
+        unsigned sel = (texture->selectors >> (3 * i)) & 7;
+        unsigned identity = i < channels ? 4 + i : i == 3;
+        if (sel == 2 || sel == 3 || sel >= 4 + channels)
+            rl_orbis_pm4_fail(p, k, "unsupported texture DST_SEL%u %u", i, sel);
+        texture->remap |= sel != identity;
+    }
+    if ((texture->remap && !texture->combined) || (t[3] & 0xE000000))
+        rl_orbis_pm4_fail(p, k, "unsupported texture DST_SEL ABI or BC_SWIZZLE");
     if (t[4] >> 14)
         rl_orbis_pm4_fail(p, k, "unsupported texture BASE_ARRAY");
     uint32_t mode = (t[3] >> 20) & 31;
@@ -1131,6 +1147,10 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
         return rl_orbis_pm4_fail(p, k, "Vulkan missing vkGetPhysicalDeviceFormatProperties");
     if (pair->texture && pair->texture->combined) {
         const rl_orbis_texture *sample = pair->texture;
+        if (sample->remap)
+            for (uint32_t i = 0; i < v->ndevice_exts; i++)
+                if (!strcmp(v->device_exts[i], "VK_KHR_portability_subset"))
+                    return rl_orbis_pm4_fail(p, k, "texture DST_SEL requires imageViewFormatSwizzle");
         VkFormat fmt = (VkFormat)(sample->block_format ? sample->block_format : sample->sampled_format);
         VkFormatProperties sample_props;
         query((VkPhysicalDevice)(uintptr_t)v->phys, fmt, &sample_props);

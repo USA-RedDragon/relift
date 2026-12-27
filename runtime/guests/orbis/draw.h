@@ -14,7 +14,8 @@ typedef struct rl_orbis_texture {
     bool combined, linear, volume;
     unsigned clamp_x, clamp_y, clamp_z;
     uint32_t sampled_format, block_format, tail_x, tail_y;
-    uint32_t depth;
+    uint32_t depth, selectors;
+    bool remap;
 } rl_orbis_texture;
 
 typedef struct rl_orbis_draw_programs {
