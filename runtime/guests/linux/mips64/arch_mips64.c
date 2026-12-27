@@ -127,6 +127,7 @@ void lx_arch_sys_begin(rl_ctx *c) { (void)c; }
 enum {
     MIPS_NR_OPEN = MIPS_SYSCALL_BASE + 2,
     MIPS_NR_CLOSE = MIPS_SYSCALL_BASE + 3,
+    MIPS_NR_LSEEK = MIPS_SYSCALL_BASE + 8,
     MIPS_NR_MMAP = MIPS_SYSCALL_BASE + 9,
     MIPS_NR_MPROTECT = MIPS_SYSCALL_BASE + 10,
     MIPS_NR_MUNMAP = MIPS_SYSCALL_BASE + 11,
@@ -165,6 +166,15 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         return lx_mips_openat(c, mem, MIPS_NAME, (uint32_t)a[0], vm_word(a[1]), (uint32_t)a[2], (uint32_t)a[3]);
     case MIPS_NR_CLOSE:
         return lx_mips_file_result(c, MIPS_NAME, lx_dispatch(c, mem, NR_close, a));
+    case MIPS_NR_LSEEK: {
+        uint32_t whence = (uint32_t)a[2];
+        if (whence == 3 || whence == 4) {
+            rl_guest_stop_at(c, MIPS_NAME " seek", c->pc - 4, "unsupported %s seek whence %u", MIPS_NAME, whence);
+            return LX_PENDING;
+        }
+        const uint64_t args[6] = {a[0], a[1], whence};
+        return lx_mips_file_result(c, MIPS_NAME, lx_dispatch(c, mem, NR_lseek, args));
+    }
     }
     if (nr >= MIPS_NR_MMAP && nr <= MIPS_NR_BRK)
         return sys_memory(c, mem, nr, a);
