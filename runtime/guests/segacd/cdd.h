@@ -28,11 +28,13 @@
  *
  * Time is in sub CPU clocks (12.5 MHz): the drive ticks every 384 * 434
  * clocks (75.004 Hz) and the DAC takes one frame every 12500000 / 44100
- * clocks, counted exactly. The disc comes from a table of contents rather
- * than from subchannel data, so the drive builds the session ares would
- * decode (lead-in from -7350 to -151, track 1's pregap from -150, each track
- * up to the next one's start, lead-out of 6750 sectors) and raises no
- * subcode interrupt. Seek latency, the Idle fix-up and the checksum are as
+ * clocks, counted exactly. The supplied table of contents defines the session
+ * (lead-in from -7350 to -151, track 1's pregap from -150, each track up to the
+ * next one's start, lead-out of 6750 sectors). A sector's P–W symbols come
+ * from the disc when present, or its P and Q channels follow the CD format
+ * in ECMA-130 and IEC 60908. The ring and IRQ follow ares md/mcd/cdd.cpp
+ * and io-internal.cpp at 0b928930af4cc59ed99e942996f0d3c815379388.
+ * Seek latency, the Idle fix-up and the checksum are as
  * in ares. Where ares reports a command error, this drive also handles
  * fast forward and rewind (Scanning, SEGACD_CDD_SCAN_STEP sectors per tick
  * until Play or Pause) and the tray (DoorOpen reports TrayMoving for one
@@ -143,6 +145,8 @@ typedef struct segacd_disc_ops {
     bool (*toc)(void *user, segacd_toc *out);
     /** @brief Reads the 2352 raw bytes at lba into out; false when unreadable. */
     bool (*read_raw)(void *user, int32_t lba, uint8_t *out);
+    /** @brief Optional: reads 96 packed P–W symbols, P at bit 7, W at bit 0. */
+    bool (*read_subcode)(void *user, int32_t lba, uint8_t *out);
 } segacd_disc_ops;
 
 /** @brief The drive's state. */
@@ -185,6 +189,11 @@ typedef struct segacd_cdd {
     bool status_pending;
     /** @brief The status nibbles at $FF8038-$FF8041. */
     uint8_t status[10];
+    /** @brief Sub-code ring and even byte address of the latest block. */
+    uint16_t subcode[64];
+    uint8_t subcode_address;
+    /** @brief A block completed since the machine last checked IRQ6. */
+    bool subcode_pending;
     /** @brief The command nibbles at $FF8042-$FF804B. */
     uint8_t command[10];
     /** @brief Sub clocks toward the next divider count. */

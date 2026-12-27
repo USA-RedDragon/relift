@@ -221,6 +221,48 @@ static bool read_sector(segacd_cdd *d, int32_t lba)
     return true;
 }
 
+static uint8_t bcd(unsigned n)
+{
+    return (uint8_t)((n / 10u) << 4 | n % 10u);
+}
+
+static void synthesize_subcode(const segacd_cdd *d, uint8_t symbols[96])
+{
+    int32_t relative = d->sector - track_start(d, d->track);
+    bool pregap = relative < 0;
+    msf r = msf_from_frames(pregap ? -relative : relative);
+    msf a = msf_from_lba(d->sector);
+    uint8_t q[12] = {segacd_cdd_track_is_data(d, d->track) ? 0x41 : 0x01,
+                     bcd(d->track), !pregap, bcd(r.minute), bcd(r.second), bcd(r.frame),
+                     0, bcd(a.minute), bcd(a.second), bcd(a.frame), 0, 0};
+    uint16_t crc = 0;
+    for (unsigned i = 0; i < 10; i++) {
+        crc ^= (unsigned)q[i] << 8;
+        for (unsigned bit = 0; bit < 8; bit++)
+            crc = (uint16_t)((unsigned)crc << 1 ^ ((crc & 0x8000u) ? 0x1021u : 0));
+    }
+    crc = (uint16_t)~crc;
+    q[10] = (uint8_t)(crc >> 8);
+    q[11] = (uint8_t)crc;
+    for (unsigned i = 0; i < 96; i++)
+        symbols[i] = (uint8_t)((pregap ? 0x80u : 0) | ((q[i / 8u] >> (7u - i % 8u)) & 1u) << 6);
+}
+
+/// coverage: segacd/modes subcode.buffer subcode.cdg
+static void load_subcode(segacd_cdd *d)
+{
+    uint8_t symbols[96];
+    if (!d->loaded || !segacd_cdd_track_at(d, d->sector))
+        return;
+    if (!d->disc.read_subcode || !d->disc.read_subcode(d->disc.user, d->sector, symbols))
+        synthesize_subcode(d, symbols);
+    d->subcode_address = (d->subcode_address + 98u) & 0x7Eu;
+    unsigned first = d->subcode_address / 2u;
+    for (unsigned i = 0; i < 48; i++)
+        d->subcode[(first + i) & 63u] = (uint16_t)(symbols[2u * i] << 8 | symbols[2u * i + 1u]);
+    d->subcode_pending = true;
+}
+
 void segacd_cdd_tick(segacd_cdd *d)
 {
     if (!d->host_clock)
@@ -249,6 +291,7 @@ void segacd_cdd_tick(segacd_cdd *d)
         }
         break;
     case SEGACD_CDD_PLAYING:
+        load_subcode(d);
         if (track_is_audio(d, d->track))
             break;
         if (d->cdc)
@@ -487,6 +530,11 @@ uint16_t segacd_cdd_io_read(segacd_cdd *d, uint32_t addr)
     addr &= 0x1FEu;
     if (addr == 0x036)
         return (uint16_t)(d->host_clock << 2 | segacd_cdd_track_is_data(d, d->track) << 8);
+    /// coverage: segacd/registers 0xff8068 0xff8100
+    if (addr == 0x068)
+        return d->subcode_address;
+    if (addr >= 0x100)
+        return d->subcode[(addr >> 1) & 63u];
     if (addr >= 0x038 && addr <= 0x041) {
         uint32_t i = addr - 0x038;
         return (uint16_t)((d->status[i | 1] & 0xFu) | (d->status[i] & 0xFu) << 8);

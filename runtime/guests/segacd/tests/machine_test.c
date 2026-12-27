@@ -573,7 +573,7 @@ static bool disc_read(void *user, int32_t lba, uint8_t *out)
     return true;
 }
 
-static const segacd_disc_ops disc = {NULL, disc_toc, disc_read};
+static const segacd_disc_ops disc = {.toc = disc_toc, .read_raw = disc_read};
 
 static void drive_ready(segacd_machine *m)
 {
@@ -596,6 +596,73 @@ static void cdd_command(harness *h, segacd_machine *m, const uint8_t n[9])
         else
             (void)segacd_machine_sub_write(m, 0xFF8042u + i, true, true, w);
     }
+}
+
+TEST(machine_subcode_position_buffer_mirror_and_irq)
+{
+    harness h;
+    CHECK_EQ(boot(&h), 0);
+    drive_ready(h.m);
+    CHECK(segacd_machine_sub_write(h.m, 0xFF8036u, false, true, 0x0004));
+    const uint8_t play[9] = {SEGACD_CDD_CMD_PLAY};
+    cdd_command(NULL, h.m, play);
+    uint64_t period = (uint64_t)SEGACD_CDD_TICK * h.m->sub_ratio;
+    segacd_machine_catch_up(h.m, period - 1u);
+    CHECK_EQ(segacd_machine_sub_read(h.m, 0xFF8068u, true, true) & 0xFEu, 0);
+    segacd_machine_catch_up(h.m, period);
+    CHECK_EQ(segacd_machine_sub_read(h.m, 0xFF8068u, true, true) & 0xFEu, 98);
+    CHECK(!h.m->gate.irq_pending[SEGACD_IRQ_SUBCODE]);
+
+    const uint8_t q[] = {0x41, 1, 1, 0, 0, 0, 0, 0, 2, 0, 0x28, 0x32};
+    for (unsigned i = 0; i < 48; i++) {
+        unsigned offset = (98u + 2u * i) & 127u;
+        uint16_t w = segacd_machine_sub_read(h.m, 0xFF8100u + offset, true, true);
+        unsigned bits = (q[i / 4] >> (6u - 2u * (i % 4))) & 3u;
+        CHECK_EQ(w, ((bits & 2u) << 13) | ((bits & 1u) << 6));
+        CHECK_EQ(segacd_machine_sub_read(h.m, 0xFF8180u + offset, true, true), w);
+    }
+    CHECK(segacd_machine_sub_write(h.m, 0xFF8032u, false, true, 0x0040));
+    CHECK(!h.m->gate.irq_pending[SEGACD_IRQ_SUBCODE]);
+    segacd_machine_catch_up(h.m, 2u * period);
+    CHECK_EQ(segacd_machine_sub_read(h.m, 0xFF8068u, true, true) & 0xFEu, 68);
+    CHECK(h.m->gate.irq_pending[SEGACD_IRQ_SUBCODE]);
+    CHECK_EQ(h.m->sub_thread->ctx->irq_level, 6);
+    finish(&h);
+}
+
+static bool disc_subcode(void *user, int32_t lba, uint8_t *out)
+{
+    (void)user;
+    if (lba != 300)
+        return false;
+    memset(out, 0, 96);
+    out[0] = 0x09;
+    out[1] = 0x01;
+    out[47] = 0x3F;
+    out[95] = 0x27;
+    return true;
+}
+
+TEST(machine_reads_raw_graphics_channels_from_the_disc)
+{
+    harness h;
+    CHECK_EQ(boot(&h), 0);
+    const segacd_disc_ops image = {.toc = disc_toc, .read_raw = disc_read, .read_subcode = disc_subcode};
+    segacd_machine_insert_disc(h.m, &image);
+    h.m->cdd.status_code = SEGACD_CDD_PAUSED;
+    h.m->cdd.toc_read = true;
+    h.m->cdd.sector = 300;
+    h.m->cdd.track = 2;
+    CHECK(segacd_machine_sub_write(h.m, 0xFF8036u, false, true, 4));
+    const uint8_t play[9] = {SEGACD_CDD_CMD_PLAY};
+    cdd_command(NULL, h.m, play);
+    segacd_machine_catch_up(h.m, (uint64_t)SEGACD_CDD_TICK * h.m->sub_ratio);
+    CHECK_EQ(segacd_machine_sub_read(h.m, 0xFF8162u, true, true), 0x0901);
+    CHECK_EQ(segacd_machine_sub_read(h.m, 0xFF8110u, true, true), 0x003F);
+    CHECK_EQ(segacd_machine_sub_read(h.m, 0xFF8140u, true, true), 0x0027);
+    (void)segacd_machine_sub_write(h.m, 0xFF8162u, true, true, 0xFFFF);
+    CHECK_EQ(segacd_machine_sub_read(h.m, 0xFF8162u, true, true), 0x0901);
+    finish(&h);
 }
 
 static uint8_t dma_expect[64];

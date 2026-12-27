@@ -63,7 +63,7 @@ static bool disc_read(void *user, int32_t lba, uint8_t *out)
     return true;
 }
 
-static const segacd_disc_ops disc = { NULL, disc_toc, disc_read };
+static const segacd_disc_ops disc = {.toc = disc_toc, .read_raw = disc_read};
 
 static void command(const uint8_t n[9])
 {

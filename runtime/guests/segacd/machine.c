@@ -80,6 +80,10 @@ static void poll_lines(segacd_machine *m)
     if (c4 && !m->cdd_line)
         segacd_gate_raise_sub_irq(&m->gate, SEGACD_IRQ_CDD);
     m->cdd_line = c4;
+    if (m->cdd.subcode_pending) {
+        m->cdd.subcode_pending = false;
+        segacd_gate_raise_sub_irq(&m->gate, SEGACD_IRQ_SUBCODE);
+    }
 }
 
 static void advance(segacd_machine *m, uint64_t clocks)
