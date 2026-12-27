@@ -47,6 +47,7 @@ uint64_t h_pthread_rwlock_wrlock(rl_orbis_call *k);
 uint64_t h_pthread_self(rl_orbis_call *k);
 uint64_t h_pthread_setspecific(rl_orbis_call *k);
 uint64_t h_raise(rl_orbis_call *k);
+uint64_t h_sceAgcCbSetShRegisterRangeDirect(rl_orbis_call *k);
 uint64_t h_sceAgcDcbSetCxRegisterDirect(rl_orbis_call *k);
 uint64_t h_sceAgcDcbSetIndexBuffer(rl_orbis_call *k);
 uint64_t h_sceAgcDcbSetIndexCount(rl_orbis_call *k);

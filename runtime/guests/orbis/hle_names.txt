@@ -1,3 +1,4 @@
+sceAgcCbSetShRegisterRangeDirect
 sceAgcDcbSetCxRegisterDirect
 sceAgcDcbSetIndexBuffer
 sceAgcDcbSetUcRegisterDirect

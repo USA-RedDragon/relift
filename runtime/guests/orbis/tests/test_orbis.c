@@ -51,7 +51,7 @@ static const char *const g_imports[] = {
     "sceNetCtlCheckCallback", "sceNetCtlGetState", "sceNetCtlRegisterCallback", "sceNetCtlUnregisterCallback",
     "sceNpGetAccountIdA",
     "sceAgcDcbSetIndexBuffer", "sceAgcDcbSetIndexCount", "sceAgcDcbSetNumInstances",
-    "sceAgcDcbSetCxRegisterDirect", "sceAgcDcbSetUcRegisterDirect",
+    "sceAgcDcbSetCxRegisterDirect", "sceAgcDcbSetUcRegisterDirect", "sceAgcCbSetShRegisterRangeDirect",
     "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
     "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
@@ -1417,6 +1417,40 @@ static uint64_t agc_dcb_packed_register_fn(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+enum { SLOT_CB_SH_RANGE = DATA + 0xf00, SH_RANGE_VALUES = DATA + 0xf08 };
+
+static uint64_t agc_cb_sh_range_fn(rl_ctx *c, uint8_t *mem)
+{
+    rl_st64(mem, INSTANCE_DCB, INSTANCE_WORDS);
+    rl_st64(mem, INSTANCE_DCB + 8, INSTANCE_WORDS + 24);
+    rl_st64(mem, INSTANCE_DCB + 16, INSTANCE_WORDS + 4);
+    rl_st64(mem, INSTANCE_DCB + 24, INSTANCE_WORDS + 24);
+    rl_st32(mem, INSTANCE_WORDS, 0x91d);
+    rl_st32(mem, INSTANCE_WORDS + 20, 0x92d);
+    rl_st32(mem, SH_RANGE_VALUES, 0x11223344);
+    rl_st32(mem, SH_RANGE_VALUES + 4, 0x55);
+    c->r[RL_X64_RDI] = INSTANCE_DCB;
+    c->r[RL_X64_RSI] = 8;
+    c->r[RL_X64_RDX] = SH_RANGE_VALUES;
+    c->r[RL_X64_RCX] = 2;
+    CALL_SLOT(SLOT_CB_SH_RANGE, CODE + 0xf10, CODE + 0xf00);
+    if (c->r[RL_X64_RAX] != INSTANCE_WORDS + 4 || rl_ld64(mem, INSTANCE_DCB + 16) != INSTANCE_WORDS + 20 ||
+        rl_ld32(mem, INSTANCE_WORDS) != 0x91d || rl_ld32(mem, INSTANCE_WORDS + 20) != 0x92d ||
+        rl_ld32(mem, INSTANCE_WORDS + 4) != 0xc0027600u)
+        return rl_guest_fatal(c, "test", "wrong shader-register range packet or cursor");
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    if (!p)
+        return rl_guest_fatal(c, "test", "could not allocate packet processor");
+    bool ok = rl_orbis_pm4_run(p, INSTANCE_WORDS + 4, 4) && p->packets == 1 &&
+              rl_orbis_pm4_reg(p, 0x2c08) == 0x11223344 && rl_orbis_pm4_reg(p, 0x2c09) == 0x55;
+    rl_orbis_pm4_free(p);
+    if (!ok)
+        return rl_guest_fatal(c, "test", "packet processor did not apply the shader-register range");
+    c->r[RL_X64_RDI] = 48;
+    CALL_SLOT(SLOT_EXIT, CODE + 0xf20, CODE + 0xf10);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
 static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
@@ -1431,6 +1465,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0xc00, 0x40, 0, agc_resource_fn },
     { CODE + 0xd00, 0x70, 0, agc_dcb_instances_fn },
     { CODE + 0xe00, 0x40, 0, agc_dcb_packed_register_fn },
+    { CODE + 0xf00, 0x30, 0, agc_cb_sh_range_fn },
 };
 
 static rl_unit g_unit;
@@ -1573,6 +1608,25 @@ TEST(orbis_ps5_agc_packed_register_builders_feed_the_packet_processor)
     if (status != 47)
         fprintf(stderr, "%s", out);
     CHECK_EQ(status, 47);
+}
+
+TEST(orbis_ps5_agc_sh_register_range_builder_feeds_the_packet_processor)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOT_CB_SH_RANGE, UINT64_C(0x9f67c3e00fa96fe8), "libSceAgc", "libSceAgc" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+    p.entry = CODE + 0xf00;
+    p.gfx10 = true;
+    run_args a = { &p, NULL };
+    char out[4096];
+    int status = in_child(run_it, &a, out, sizeof out);
+    if (status != 48)
+        fprintf(stderr, "%s", out);
+    CHECK_EQ(status, 48);
 }
 
 TEST(orbis_ps5_agc_refuses_retail_resource_registration)

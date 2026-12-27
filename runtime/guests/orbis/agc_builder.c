@@ -84,3 +84,20 @@ uint64_t h_sceAgcDcbSetUcRegisterDirect(rl_orbis_call *k)
 {
     return append_packed_register(k, 0xc0017900u, 0x4000u, "sceAgcDcbSetUcRegisterDirect");
 }
+
+/** @brief Copies the observed contiguous value array into a SET_SH_REG packet.
+ * obSCEne de5efc40 report-20261013-172400.log:23239-23244.
+ */
+uint64_t h_sceAgcCbSetShRegisterRangeDirect(rl_orbis_call *k)
+{
+    enum { SH_REGS = 0x400 };
+    uint32_t offset = (uint32_t)k->a[1], count = (uint32_t)k->a[3];
+    if (offset >= SH_REGS || !count || count > SH_REGS - offset)
+        rl_orbis_stop("orbis-agc", "sceAgcCbSetShRegisterRangeDirect: unsupported register range");
+    uint32_t words[SH_REGS + 2] = { 0xc0007600u | (count << 16), offset };
+    size_t bytes = (size_t)count * sizeof words[0];
+    uint64_t src = k->a[2];
+    if (!src || !rl_orbis_guest_accessible(src, bytes, RL_VM_R) || !rl_orbis_read(src, words + 2, bytes))
+        rl_orbis_stop("orbis-agc", "sceAgcCbSetShRegisterRangeDirect: unreadable register values");
+    return append_dcb(k->a[0], words, bytes + 2 * sizeof words[0], "sceAgcCbSetShRegisterRangeDirect");
+}
