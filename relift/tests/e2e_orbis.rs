@@ -362,6 +362,121 @@ fn gfx10_compute() {
 
 use relift_orbis_formats::synth::{self, ImportSpec, Spec};
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod native_ps5 {
+    use super::{ImportSpec, Spec, synth, tiny};
+    use std::path::{Path, PathBuf};
+
+    const MESSAGE: &[u8] = b"ps5 write\n";
+
+    fn image() -> Vec<u8> {
+        let mut code = vec![0xbf, 1, 0, 0, 0, 0x48, 0x8d, 0x35];
+        code.extend((0x4000_i32 - 12).to_le_bytes());
+        code.push(0xba);
+        code.extend((MESSAGE.len() as u32).to_le_bytes());
+        code.extend([0xff, 0x15]);
+        code.extend((0x4010_i32 - 23).to_le_bytes());
+        code.extend([0xbf, 37, 0, 0, 0, 0xff, 0x15]);
+        code.extend((0x4018_i32 - 34).to_le_bytes());
+        synth::build_split(
+            &Spec {
+                code,
+                imports: vec![ImportSpec {
+                    library: "libkernel".into(),
+                    library_id: 1,
+                    module: "libkernel".into(),
+                    module_id: 1,
+                    funcs: vec!["_write".into(), "_exit".into()],
+                }],
+                ps5_tags: true,
+                ..Spec::default()
+            },
+            MESSAGE,
+        )
+    }
+
+    fn build(root: &Path, name: &str, bytes: &[u8], mode: &str) -> (PathBuf, std::process::Output) {
+        let project = root.join(name);
+        std::fs::create_dir_all(&project).unwrap();
+        let input = root.join("eboot.bin");
+        relift_cache::write_if_changed(&input, bytes).unwrap();
+        let cache = root.join("cache");
+        let run = |args: &[&str]| {
+            let mut cmd = vec!["--cache-dir", cache.to_str().unwrap(), "-j", "4"];
+            cmd.extend_from_slice(args);
+            tiny::relift_env(&project, &cmd, &[("RELIFT_TEST_SEED", "off")])
+        };
+        let imported = run(&["import", input.to_str().unwrap()]);
+        assert!(imported.status.success(), "{imported:?}");
+        let dir = cache.join("projects").join(name).join("build/host");
+        (dir, run(&["build", "--emit.exec", mode]))
+    }
+
+    #[test]
+    fn returning_import_then_exit() {
+        let root = tiny::scratch("orbis-native");
+        for mode in ["lifted", "native", "both"] {
+            let (dir, built) = build(&root, mode, &image(), mode);
+            assert!(built.status.success(), "{mode}: {built:?}");
+            let unit = dir.join("c/orbis");
+            let shards = unit.exists()
+                && std::fs::read_dir(unit).unwrap().any(|file| {
+                    let name = file.unwrap().file_name();
+                    let name = name.to_string_lossy();
+                    name.starts_with("shard") && name.ends_with(".c")
+                });
+            assert_eq!(shards, mode != "native", "{mode}: {dir:?}");
+            for engine in ["lifted", "native"] {
+                if mode != "both" && mode != engine {
+                    continue;
+                }
+                let out = relift_proc::command(dir.join(mode))
+                    .current_dir(root.join(mode))
+                    .env("RELIFT_CPU_EXEC", engine)
+                    .env("RELIFT_X64_NATIVE_TRACE", "1")
+                    .output()
+                    .unwrap();
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                assert_eq!(out.status.code(), Some(37), "{mode}/{engine}: {stderr}");
+                assert_eq!(out.stdout, MESSAGE, "{mode}/{engine}: {stderr}");
+                assert_eq!(
+                    stderr.matches("native-x64: boundary").count(),
+                    if engine == "native" { 2 } else { 0 },
+                    "{mode}/{engine}: {stderr}"
+                );
+            }
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_writable_code_and_unproved_edges() {
+        let root = tiny::scratch("orbis-refuse");
+        let mut writable = image();
+        writable[0x40 + 4] |= 2;
+        let mut indirect = image();
+        let text = relift_orbis_formats::SonyElf::parse(&indirect)
+            .unwrap()
+            .segment(relift_orbis_formats::elf::PT_LOAD)
+            .unwrap()
+            .offset as usize;
+        indirect[text..text + 2].copy_from_slice(&[0xff, 0xe0]);
+        for (name, bytes, reason) in [
+            ("rwx", writable, "native-x64-writable-code"),
+            ("indirect", indirect, "native-x64-unproved-edge"),
+        ] {
+            let (dir, out) = build(&root, name, &bytes, "native");
+            assert!(!out.status.success(), "{name}: {out:?}");
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains(reason),
+                "{name}: {out:?}"
+            );
+            assert!(!dir.join(name).exists());
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
 #[test]
 fn completed_module_discovery_is_reused() {
     let root = tiny::scratch("orbis-checkpoint");

@@ -1,0 +1,89 @@
+//! Closed PS5 entry regions. No native guest stack or data access.
+
+use crate::Program;
+use relift_cpu_x86::native::{Boundary, Plan, Transfer, plan};
+use relift_orbis_formats::{elf::PT_LOAD, nid};
+use std::fmt::Write as _;
+
+/// Build a closed entry region and bind each call to its exact import index.
+pub fn region(p: &Program) -> Result<Plan, String> {
+    if !p.ps5 {
+        return Err("native-x64-profile: need PS5".into());
+    }
+    let entry = p.entry();
+    let s = p
+        .elf
+        .segments
+        .iter()
+        .find(|s| {
+            s.kind == PT_LOAD
+                && s.flags & 1 != 0
+                && (s.vaddr + p.bias..s.vaddr + p.bias + s.filesz).contains(&entry)
+        })
+        .ok_or("native-x64-unproved-edge: entry")?;
+    if let Some(d) = &p.elf.dynamic {
+        for rel in d.rela.iter().chain(&d.jmprel) {
+            let at = rel
+                .offset
+                .checked_add(p.bias)
+                .ok_or("native-x64-relocation")?;
+            if (0..8).any(|i| p.is_code(at.saturating_add(i))) {
+                return Err("native-x64-text-relocation".into());
+            }
+        }
+    }
+    let start = (entry - p.base) as usize;
+    let end = (s.vaddr + p.bias + s.filesz - p.base) as usize;
+    plan(
+        entry,
+        p.image
+            .get(start..end)
+            .ok_or("native-x64-unproved-edge: text")?,
+        |t| {
+            let Transfer::Import(slot) = t else {
+                return None;
+            };
+            let import = p.import_at(slot)?;
+            match import.nid.nid {
+                n if n == nid("_write") => Some(Boundary::Resume),
+                n if n == nid("_exit") => Some(Boundary::Exit),
+                _ => None,
+            }
+        },
+    )
+}
+
+/// Imports run through the existing HLE path with the guest return address on its stack.
+pub fn unit(p: &Program, plan: &Plan) -> String {
+    let mut adapter = String::from(
+        r#"#include "orbis.h"
+static int native_service(rl_ctx *c, uint8_t *mem, uint64_t slot)
+{
+    uint64_t stub = 0;
+    switch (slot) {
+"#,
+    );
+    for (i, import) in p.imports.iter().enumerate() {
+        writeln!(
+            adapter,
+            "    case UINT64_C({:#x}): stub = rl_orbis_stub_address({i}); break;",
+            import.slot
+        )
+        .unwrap();
+    }
+    adapter.push_str(
+        r#"    default: return -1;
+    }
+    if (!stub || rl_orbis_ld64(slot) != stub) return -1;
+    uint64_t resume = c->pc;
+    c->r[RL_X64_RSP] -= 8;
+    if (!rl_orbis_write(c->r[RL_X64_RSP], &resume, 8)) return -1;
+    c->pc = stub;
+    uint64_t to = rl_orbis_miss(c, stub)(c, mem);
+    c->pc = resume;
+    return to == resume ? 0 : to == RL_PENDING ? RL_PENDING : -1;
+}
+"#,
+    );
+    plan.unit([0; 32], &adapter)
+}

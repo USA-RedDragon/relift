@@ -10,6 +10,7 @@
 
 mod checkpoint;
 pub mod lift;
+pub mod native;
 pub mod program;
 
 pub use checkpoint::discover_cached;

@@ -1,7 +1,6 @@
-//! Builds small Sony ELF files for tests: one load segment holding the
-//! code, a GOT, the process parameter and the dynamic section, and the
-//! string table, symbols and relocations either in `PT_SCE_DYNLIBDATA`
-//! (as PS4 files keep them) or in the load segment under standard tags.
+//! Builds small Sony ELF files for tests with one load segment or separate
+//! RX and RW loads. The string table, symbols and relocations live either
+//! in `PT_SCE_DYNLIBDATA` (as on PS4) or in loaded data under standard tags.
 
 use crate::elf::{
     EM_X86_64, ET_SCE_DYNEXEC, Layout, PROC_PARAM_MAGIC, PT_DYNAMIC, PT_LOAD, PT_SCE_DYNLIBDATA,
@@ -11,7 +10,7 @@ use crate::nid::{NidName, nid};
 
 /// Load address of the synthetic image.
 pub const BASE: u64 = 0x40_0000;
-const IMAGE_OFFSET: u64 = 0x1000;
+const PAGE: u64 = 0x4000;
 
 /// A library to import from.
 #[derive(Debug, Clone, Default)]
@@ -127,11 +126,29 @@ pub fn build(spec: &Spec) -> Vec<u8> {
 
 /// Append RELATIVE relocations for (slot, target) offsets in the code image.
 pub fn build_with_pointers(spec: &Spec, pointers: &[(u64, u64)]) -> Vec<u8> {
+    build_image(spec, pointers, None)
+}
+
+/// Put the code in an RX load and `data` at the next 16 KiB boundary in
+/// an RW load. The GOT follows `data`, aligned to 16 bytes.
+pub fn build_split(spec: &Spec, data: &[u8]) -> Vec<u8> {
+    build_image(spec, &[], Some(data))
+}
+
+fn build_image(spec: &Spec, pointers: &[(u64, u64)], data: Option<&[u8]>) -> Vec<u8> {
     let mut strs = Strings(vec![0]);
     let mut syms = Vec::new();
     sym(&mut syms, 0, 0, 0, 0);
     let mut nsyms = 1u32;
     let mut image = spec.code.clone();
+    let image_offset = if data.is_some() { PAGE } else { 0x1000 };
+    let split = data.map(|bytes| {
+        assert!(!image.is_empty());
+        align(&mut image, PAGE as usize);
+        let start = image.len() as u64;
+        image.extend_from_slice(bytes);
+        start
+    });
     align(&mut image, 16);
     let got = image.len() as u64;
     let mut jmprel = Vec::new();
@@ -296,18 +313,27 @@ pub fn build_with_pointers(spec: &Spec, pointers: &[(u64, u64)]) -> Vec<u8> {
     }
     let dyn_len = image.len() as u64 - dyn_at;
 
-    let mut phdrs: Vec<[u64; 7]> = vec![[
-        u64::from(PT_LOAD) | (7 << 32),
-        IMAGE_OFFSET,
-        BASE,
-        image.len() as u64,
-        image.len() as u64,
-        0x4000,
-        0,
-    ]];
+    let load = |flags: u64, start: u64, size: u64| {
+        [
+            u64::from(PT_LOAD) | (flags << 32),
+            image_offset + start,
+            BASE + start,
+            size,
+            size,
+            PAGE,
+            0,
+        ]
+    };
+    let mut phdrs = match split {
+        Some(start) => vec![
+            load(5, 0, spec.code.len() as u64),
+            load(6, start, image.len() as u64 - start),
+        ],
+        None => vec![load(7, 0, image.len() as u64)],
+    };
     phdrs.push([
         u64::from(PT_DYNAMIC) | (6 << 32),
-        IMAGE_OFFSET + dyn_at,
+        image_offset + dyn_at,
         BASE + dyn_at,
         dyn_len,
         dyn_len,
@@ -317,7 +343,7 @@ pub fn build_with_pointers(spec: &Spec, pointers: &[(u64, u64)]) -> Vec<u8> {
     if let Some(p) = proc_param {
         phdrs.push([
             u64::from(PT_SCE_PROCPARAM) | (4 << 32),
-            IMAGE_OFFSET + p,
+            image_offset + p,
             BASE + p,
             0x40,
             0x40,
@@ -325,7 +351,7 @@ pub fn build_with_pointers(spec: &Spec, pointers: &[(u64, u64)]) -> Vec<u8> {
             0,
         ]);
     }
-    let dynlib_off = (IMAGE_OFFSET + image.len() as u64).next_multiple_of(16);
+    let dynlib_off = (image_offset + image.len() as u64).next_multiple_of(16);
     if spec.layout == Layout::Dynlibdata {
         phdrs.push([
             u64::from(PT_SCE_DYNLIBDATA) | (4 << 32),
@@ -370,7 +396,7 @@ pub fn build_with_pointers(spec: &Spec, pointers: &[(u64, u64)]) -> Vec<u8> {
         put(&mut out, at + 40, &p[4].to_le_bytes());
         put(&mut out, at + 48, &p[5].to_le_bytes());
     }
-    put(&mut out, IMAGE_OFFSET as usize, &image);
+    put(&mut out, image_offset as usize, &image);
     if spec.layout == Layout::Dynlibdata {
         put(&mut out, dynlib_off as usize, &dynlib);
     }

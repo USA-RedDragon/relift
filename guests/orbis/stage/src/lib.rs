@@ -191,6 +191,14 @@ fn build(
             noun(encrypted as u64, "bundled module")
         )));
     }
+    let (lifted, native) = tk.execution()?;
+    if native
+        && (!cfg!(all(target_os = "linux", target_arch = "x86_64"))
+            || !companions.is_empty()
+            || encrypted != 0)
+    {
+        return Err("native-x64-unavailable: need one decrypted module on Linux x86-64".into());
+    }
     let ordered = tk.weakly_ordered();
     let tool = tk.lift_hash(STAGE.key);
     let mut notes = String::new();
@@ -244,6 +252,16 @@ fn build(
                 if cached { " (discovery cached)" } else { "" },
             )),
         );
+        if native {
+            if segments(p)?.iter().any(|s| s.prot & 6 == 6) {
+                return Err("native-x64-writable-code".into());
+            }
+            let region = relift_orbis::native::region(p)?;
+            let path = cdir.join("native.c");
+            write_if_changed(&cdir.join("native.bin"), &region.code)?;
+            write_if_changed(&path, relift_orbis::native::unit(p, &region).as_bytes())?;
+            units.push("native".to_owned());
+        }
         let before = files.len();
         track(ui, row, "emit", "writing C files", |report| {
             for failure in &found.unlifted {
@@ -252,6 +270,9 @@ fn build(
                     "{:#x}  {:016x}  {}",
                     failure.at, failure.raw, failure.message
                 )?;
+            }
+            if !lifted {
+                return Ok(());
             }
             let mut wrote = Ok(());
             found.emit_unit(p, ordered, None, &name, &mut |f: relift_emit::File| {
@@ -276,7 +297,9 @@ fn build(
         })?;
         ui.done(row, Line::new().text("shader discovery complete"));
         imports.extend(p.imports.iter().cloned());
-        units.push(name);
+        if lifted {
+            units.push(name);
+        }
     }
     let row = ui.row("");
     let (sources, blobs) = track(ui, row, "data", "writing data blobs", |report| {
@@ -312,13 +335,16 @@ fn build(
         doc.input = relift_input::input_section(&relift_input::native_ports(STAGE.key)?);
         doc.save.kind = "none".into();
         tk.stamp(&mut doc)?;
-        let sources = [
+        let mut sources = vec![
             cdir.join("data.c"),
             cdir.join("program.c"),
             tk.write_info(&cdir, &doc)?,
         ];
         write_if_changed(&sources[0], data.as_bytes())?;
         write_if_changed(&sources[1], prog.as_bytes())?;
+        if native {
+            sources.push(cdir.join("native.c"));
+        }
         Ok::<_, BoxError>((sources, blobs))
     })?;
     ui.done(row, Line::new().text(noun(blobs, "data blob")));
@@ -501,13 +527,25 @@ extern int relift_info_main(void);
         c.push_str("};\n");
         "imports"
     };
+    let dual = units.len() > 1 && units[0] == "native";
+    let select = if dual {
+        c.push_str("#include <stdlib.h>\n");
+        "    const char *mode = getenv(\"RELIFT_CPU_EXEC\");\n    int direct = mode && strcmp(mode, \"native\") == 0;\n"
+    } else {
+        ""
+    };
+    let table = if dual { "units + !direct" } else { "units" };
     let bindings = shaders.emit(&mut c)?;
     c.push_str(
         r#"int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "--relift-info") == 0)
         return rl_finish_main(relift_info_main());
-    const rl_orbis_program program = {
+"#,
+    );
+    c.push_str(select);
+    c.push_str(
+        r#"    const rl_orbis_program program = {
 "#,
     );
     if let Some(s) = p.elf.segment(elf::PT_TLS) {
@@ -534,7 +572,7 @@ extern int relift_info_main(void);
         r#"        .name = {}, .app0 = {},
         .segments = segments, .segment_count = {}, .entry = {:#x}ull,
         .imports = {bound}, .import_count = {},
-        .units = units, .unit_count = {}, .code_lo = {lo:#x}ull, .code_hi = {hi:#x}ull,
+        .units = {table}, .unit_count = {}, .code_lo = {lo:#x}ull, .code_hi = {hi:#x}ull,
         .argc = argc, .argv = (const char *const *)argv,
         .gfx10 = {},
         {bindings}
@@ -546,7 +584,7 @@ extern int relift_info_main(void);
         segs.len(),
         p.entry(),
         imports.len(),
-        units.len(),
+        if dual { 1 } else { units.len() },
         p.ps5
     )?;
     Ok(c)
