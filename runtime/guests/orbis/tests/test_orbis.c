@@ -8031,6 +8031,128 @@ TEST(orbis_ps4_retains_the_original_placement_and_stub_boundary)
     CHECK_EQ(H6("sceKernelReserveVirtualRange", io, RL_ORBIS_PAGE, 0x400090, RL_ORBIS_PAGE, 0, 0), 0x80020016u);
 }
 
+TEST(orbis_ps5_mprotect_reports_measured_cpu_and_gpu_bits)
+{
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    const uint64_t size = 0x10000, zero = 0, marker = 0x12345678;
+    uint64_t io = scratch();
+    CHECK(io != 0);
+    CHECK(rl_orbis_write(io, &zero, sizeof zero));
+    CHECK_EQ(H6("sceKernelMapFlexibleMemory", io, size, 3, 0, 0, 0), 0);
+    uint64_t flex = rl_orbis_ld64(io);
+    CHECK_EQ(H6("sceKernelAllocateDirectMemory", 0, size, size, size, 12, io + 8), 0);
+    uint64_t offset = rl_orbis_ld64(io + 8);
+    CHECK(rl_orbis_write(io, &zero, sizeof zero));
+    CHECK_EQ(H6("sceKernelMapDirectMemory", io, size, 3, 0, offset, 0), 0);
+    uint64_t direct = rl_orbis_ld64(io);
+    const uint64_t views[] = { flex, direct };
+    const struct { uint32_t input, output; } cases[] = {
+        { 0x12, 0x13 }, { 0x20, 0x20 }, { 0x22, 0x23 }, { 0x30, 0x30 },
+    };
+    for (size_t i = 0; i < sizeof views / sizeof views[0]; ++i) {
+        uint64_t base = views[i];
+        for (size_t j = 0; j < sizeof cases / sizeof cases[0]; ++j) {
+            CHECK_EQ(H3("sceKernelMprotect", base, size, cases[j].input), 0);
+            CHECK_EQ(H6("sceKernelQueryMemoryProtection", base, io, io + 8, io + 16, 0, 0), 0);
+            CHECK_EQ(rl_orbis_ld64(io), base);
+            CHECK_EQ(rl_orbis_ld64(io + 8), base + size);
+            CHECK_EQ(rl_orbis_ld64(io + 16), cases[j].output);
+            bool cpu_write = (cases[j].input & 2) != 0;
+            CHECK_EQ(rl_orbis_guest_accessible(base, sizeof marker, RL_VM_RW), cpu_write);
+            if (cpu_write) {
+                CHECK(rl_orbis_write(base, &marker, sizeof marker));
+                CHECK_EQ(rl_orbis_ld64(base), marker);
+            } else {
+                CHECK(!rl_orbis_guest_accessible(base, sizeof marker, RL_VM_R));
+            }
+            if (base == direct) {
+                uint32_t prot = 0;
+                CHECK(rl_orbis_direct_view_info(base, NULL, &prot));
+                CHECK_EQ(prot, cases[j].output);
+            }
+        }
+        CHECK_EQ(H2("sceKernelMunmap", base, size), 0);
+    }
+    CHECK_EQ(H2("sceKernelReleaseDirectMemory", offset, size), 0);
+}
+
+TEST(orbis_ps5_mprotect_rounds_a_direct_subrange_without_touching_adjacent_pages)
+{
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    const uint64_t page = RL_ORBIS_PAGE, size = 0x40000, zero = 0;
+    uint64_t io = scratch();
+    CHECK(io != 0);
+    CHECK_EQ(H6("sceKernelAllocateDirectMemory", 0, size, size, size, 12, io), 0);
+    uint64_t offset = rl_orbis_ld64(io);
+    CHECK(rl_orbis_write(io, &zero, sizeof zero));
+    CHECK_EQ(H6("sceKernelMapDirectMemory", io, size, 3, 0, offset, 0), 0);
+    uint64_t base = rl_orbis_ld64(io);
+    CHECK_EQ(H3("sceKernelMprotect", base + page + 0x10, 0x2afd0, 1), 0);
+    CHECK_EQ(H3("sceKernelMprotect", base + page + 0x10, 0x2afd0, 0x12), 0);
+    const uint64_t probes[] = { base, base + page, base + 0x2ffff, base + 0x30000 };
+    const uint32_t expected[] = { 3, 0x13, 0x13, 3 };
+    for (size_t i = 0; i < sizeof probes / sizeof probes[0]; ++i) {
+        uint32_t prot = 0;
+        CHECK(rl_orbis_direct_view_info(probes[i], NULL, &prot));
+        CHECK_EQ(prot, expected[i]);
+    }
+    CHECK_EQ(H6("sceKernelQueryMemoryProtection", base + 2 * page, io, io + 8, io + 16, 0, 0), 0);
+    CHECK_EQ(rl_orbis_ld64(io), base + page);
+    CHECK_EQ(rl_orbis_ld64(io + 8), base + 0x30000);
+    CHECK_EQ(rl_orbis_ld64(io + 16), 0x13);
+    CHECK_EQ(H2("sceKernelMunmap", base, size), 0);
+    CHECK_EQ(H2("sceKernelReleaseDirectMemory", offset, size), 0);
+}
+
+#ifndef _WIN32
+static int ps5_mprotect_image_child(void *unused)
+{
+    (void)unused;
+    if (rl_orbis_init_ps5_space(NULL, false, 0) || rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, 3))
+        return 94;
+    H3("sceKernelMprotect", DATA, RL_ORBIS_PAGE, 0x12);
+    return 95;
+}
+
+TEST(orbis_ps5_mprotect_names_the_unverified_image_range_without_address)
+{
+    char out[4096];
+    CHECK_EQ(in_child(ps5_mprotect_image_child, NULL, out, sizeof out), 70);
+    CHECK(strstr(out, "sceKernelMprotect") != NULL);
+    CHECK(strstr(out, "memory kind: image") != NULL);
+    CHECK(strstr(out, "404000") == NULL);
+}
+
+static int ps5_mprotect_unverified_range_child(void *which)
+{
+    unsigned mode = *(const unsigned *)which;
+    if (rl_orbis_init_ps5_space(NULL, false, 0))
+        return 94;
+    const uint64_t page = RL_ORBIS_PAGE;
+    uint64_t io = scratch(), base = rl_orbis_mmap_lo();
+    if (!rl_orbis_write(io, &base, sizeof base) ||
+        H6("sceKernelMapFlexibleMemory", io, page, 3, 0x10, 0, 0))
+        return 94;
+    if (mode == 1 && rl_orbis_map_fixed(base + page, page, 3))
+        return 94;
+    const uint32_t prot[] = { 0x12, 0x12, 0x80, 0x200 };
+    H3("sceKernelMprotect", base, mode < 2 ? 2 * page : page, prot[mode]);
+    return 95;
+}
+
+TEST(orbis_ps5_mprotect_names_gaps_mixed_ranges_and_unmodeled_device_bits)
+{
+    const char *const expected[] = { "unmapped gap", "mixed mappings", "unsupported protection", "unsupported protection" };
+    for (unsigned i = 0; i < sizeof expected / sizeof expected[0]; ++i) {
+        char out[4096];
+        CHECK_EQ(in_child(ps5_mprotect_unverified_range_child, &i, out, sizeof out), 70);
+        CHECK(strstr(out, "sceKernelMprotect") != NULL);
+        CHECK(strstr(out, "memory kind: flexible") != NULL);
+        CHECK(strstr(out, expected[i]) != NULL);
+    }
+}
+#endif
+
 TEST(orbis_sce_flexible_map_protect_and_query)
 {
     g_c = boot(NULL);

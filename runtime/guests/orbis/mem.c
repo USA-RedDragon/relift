@@ -50,7 +50,6 @@ typedef struct direct_view {
     struct direct_view *next;
     direct_alloc *alloc;
     uint64_t addr, size;
-    uint32_t protection, requested_protection;
     uint64_t offset;
 } direct_view;
 
@@ -839,12 +838,12 @@ int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t fla
     }
     if (!rc) {
         uint64_t id = g_direct_view_id + 1;
-        if (id > (UINT64_MAX >> FLEX_TAG_SHIFT)) {
+        if (id >= (UINT64_C(1) << (FLEX_PROT_SHIFT - FLEX_TAG_SHIFT))) {
             pthread_mutex_unlock(&g_lock);
             return RL_ORBIS_ENOMEM;
         }
-        uint64_t tag = (id << FLEX_TAG_SHIFT) | DIRECT_TAG;
         uint32_t effective = direct_protection(prot);
+        uint64_t tag = flex_tag((id << FLEX_TAG_SHIFT) | DIRECT_TAG, effective);
         direct_view *v = calloc(1, sizeof *v);
         if (!v) {
             rc = RL_ORBIS_ENOMEM;
@@ -856,7 +855,7 @@ int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t fla
             rc = rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, RL_VM_DISCARD) ? RL_ORBIS_EIO : RL_ORBIS_ENOMEM;
         } else {
             g_direct_view_id = id;
-            *v = (direct_view){ g_direct_views, a, addr, size, effective, prot, inside };
+            *v = (direct_view){ g_direct_views, a, addr, size, inside };
             g_direct_views = v;
             if (!rl_orbis_write(out, &addr, sizeof addr))
                 rc = RL_ORBIS_EIO;
@@ -883,7 +882,7 @@ bool rl_orbis_direct_view_info(uint64_t addr, uint32_t *type, uint32_t *protecti
         if (type)
             *type = v->alloc->type;
         if (protection)
-            *protection = v->protection;
+            *protection = (uint32_t)(rl_vm_query(&g_vm, addr).tag >> FLEX_PROT_SHIFT);
     }
     pthread_mutex_unlock(&g_lock);
     return found;
@@ -1093,11 +1092,7 @@ int rl_orbis_flex_protect(uint64_t addr, uint64_t len, uint32_t prot)
         int rc = RL_ORBIS_EOPNOTSUPP;
         if (view->addr == addr && view->size == len) {
             rl_vm_block block = rl_vm_query(&g_vm, addr);
-            rc = rl_vm_set(&g_vm, addr, len, perm_of(prot), block.tag, RL_VM_KEEP) ? RL_ORBIS_ENOMEM : 0;
-            if (!rc) {
-                view->protection = prot;
-                view->requested_protection = prot;
-            }
+            rc = rl_vm_set(&g_vm, addr, len, perm_of(prot), flex_tag(block.tag, prot), RL_VM_KEEP) ? RL_ORBIS_ENOMEM : 0;
         }
         pthread_mutex_unlock(&g_lock);
         return rc;
@@ -1109,6 +1104,68 @@ int rl_orbis_flex_protect(uint64_t addr, uint64_t len, uint32_t prot)
         if (rl_vm_set(&g_vm, p, end - p, perm_of(prot), flex_tag(b.tag, prot), RL_VM_KEEP) != 0)
             rc = RL_ORBIS_ENOMEM;
         p = end;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return rc;
+}
+
+static const char *protection_kind(uint64_t tag)
+{
+    switch (tag & FLEX_TAG_MASK) {
+    case 0: return "unmapped";
+    case DIRECT_TAG: return "direct";
+    case FLEX_TAG: return "flexible";
+    case RL_ORBIS_TAG_IMAGE: return "image";
+    case RESERVATION_TAG: return "reserved";
+    default: return "other mapped memory";
+    }
+}
+
+/** Range rounding follows FreeBSD kern_mprotect, not a measured PS5 range contract.
+ * https://github.com/freebsd/freebsd-src/blob/0c4dc10b29e8f3f51ef841ebd554366a40c22ce3/sys/vm/vm_mmap.c#L674-L703
+ * PS5 13.60 flexible/direct protection observations (facts only):
+ * https://github.com/boykopovar/AnyPS5/pull/6825
+ */
+int rl_orbis_ps5_mprotect(uint64_t addr, uint64_t len, uint32_t prot, const char **kind, const char **reason)
+{
+    if (!len || len > UINT64_MAX - addr || addr + len > UINT64_MAX - (RL_ORBIS_PAGE - 1))
+        return RL_ORBIS_EINVAL;
+    uint64_t start = addr & ~(uint64_t)(RL_ORBIS_PAGE - 1), end = page_up(addr + len);
+    pthread_mutex_lock(&g_lock);
+    uint64_t tag = start < g_stub_base ? rl_vm_query(&g_vm, start).tag : 0;
+    const uint64_t first = tag & FLEX_TAG_MASK;
+    *kind = protection_kind(tag);
+    const uint32_t allowed = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE | RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE;
+    bool legacy = prot == (allowed & ~RL_ORBIS_PROT_WRITE) + RL_ORBIS_AMPR_READ + RL_ORBIS_AMPR_WRITE;
+    direct_view *view = first == DIRECT_TAG ? direct_view_at(start) : NULL;
+    if (end > g_stub_base) {
+        *reason = "outside supported guest mapping range";
+    } else if ((prot & ~allowed) && !(legacy && addr == start && len == end - start && view &&
+                                      start == view->addr && end - start == view->size)) {
+        *reason = "unsupported protection";
+    } else if (!first) {
+        *reason = "unmapped gap";
+    } else if (first != FLEX_TAG && first != DIRECT_TAG) {
+        *reason = "unverified backing";
+    }
+    for (uint64_t at = start; !*reason && at < end;) {
+        rl_vm_block block = rl_vm_query(&g_vm, at);
+        if (!block.tag)
+            *reason = "unmapped gap";
+        else if ((block.tag & FLEX_TAG_MASK) != first)
+            *reason = "mixed mappings";
+        else if (first == DIRECT_TAG && (block.tag & ~FLEX_PROT_MASK) != (tag & ~FLEX_PROT_MASK))
+            *reason = "crosses direct views";
+        at = block.addr + block.size;
+    }
+    int rc = *reason ? RL_ORBIS_EOPNOTSUPP : 0;
+    uint32_t effective = legacy ? prot : direct_protection(prot);
+    for (uint64_t at = start; !rc && at < end;) {
+        rl_vm_block block = rl_vm_query(&g_vm, at);
+        uint64_t next = block.addr + block.size < end ? block.addr + block.size : end;
+        if (rl_vm_set(&g_vm, at, next - at, perm_of(effective), flex_tag(block.tag, effective), RL_VM_KEEP))
+            rc = RL_ORBIS_ENOMEM;
+        at = next;
     }
     pthread_mutex_unlock(&g_lock);
     return rc;
@@ -1165,10 +1222,13 @@ int rl_orbis_flex_query_protection(uint64_t addr, uint64_t start, uint64_t end, 
     flex_info info;
     const direct_view *view = direct_view_at(addr);
     int rc = 0;
-    if (view)
-        info = (flex_info){ .start = view->addr, .end = view->addr + view->size, .protection = view->protection };
-    else
+    if (view) {
+        rl_vm_block block = rl_vm_query(&g_vm, addr);
+        info = (flex_info){ .start = block.addr, .end = block.addr + block.size,
+                            .protection = (uint32_t)(block.tag >> FLEX_PROT_SHIFT) };
+    } else {
         rc = query_flex(addr, &info);
+    }
     if (!rc && (!user_access(start, sizeof info.start, RL_VM_W) || !user_access(end, sizeof info.end, RL_VM_W) ||
                 !user_access(prot, sizeof info.protection, RL_VM_W) || !rl_orbis_write(start, &info.start, sizeof info.start) ||
                 !rl_orbis_write(end, &info.end, sizeof info.end) || !rl_orbis_write(prot, &info.protection, sizeof info.protection)))

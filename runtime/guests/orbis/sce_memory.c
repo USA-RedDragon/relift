@@ -71,7 +71,13 @@ uint64_t h_sceKernelMapNamedFlexibleMemory(rl_orbis_call *k) { return map_flexib
 uint64_t h_sceKernelMprotect(rl_orbis_call *k)
 {
     const char *name = "sceKernelMprotect";
-    return checked_result(k, name, rl_orbis_flex_protect(k->a[0], k->a[1], cpu_prot(k, name, k->a[2])));
+    if (!rl_orbis_ps5_space())
+        return checked_result(k, name, rl_orbis_flex_protect(k->a[0], k->a[1], cpu_prot(k, name, k->a[2])));
+    const char *kind = NULL, *reason = NULL;
+    int rc = rl_orbis_ps5_mprotect(k->a[0], k->a[1], (uint32_t)k->a[2], &kind, &reason);
+    if (reason)
+        rl_orbis_stop("orbis-memory", "%s: %s (memory kind: %s)", name, reason, kind);
+    return rl_orbis_sce_error(rc);
 }
 
 uint64_t h_sceKernelMunmap(rl_orbis_call *k)

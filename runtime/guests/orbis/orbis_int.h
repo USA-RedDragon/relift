@@ -204,6 +204,7 @@ int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t fla
 int rl_orbis_direct_release(uint64_t offset, uint64_t size);
 void rl_orbis_direct_reset(void);
 int rl_orbis_flex_protect(uint64_t addr, uint64_t len, uint32_t prot);
+int rl_orbis_ps5_mprotect(uint64_t addr, uint64_t len, uint32_t prot, const char **kind, const char **reason);
 int rl_orbis_flex_vquery(uint64_t addr, uint64_t out);
 int rl_orbis_flex_query_protection(uint64_t addr, uint64_t start, uint64_t end, uint64_t prot);
 
