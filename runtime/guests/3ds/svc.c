@@ -85,16 +85,29 @@ static int svc_control_memory(rl_ctx *c, ctr_thread *t)
     return RL_OK;
 }
 
-static int svc_query_memory(rl_ctx *c, ctr_thread *t)
+static int query_memory(rl_ctx *c, uint32_t addr)
 {
-    (void)t;
     uint32_t m[4];
-    c->r[0] = ctr_query_memory(c->r[2], m);
+    c->r[0] = ctr_query_memory(addr, m);
     c->r[1] = m[0];
     c->r[2] = m[1];
     c->r[3] = m[2];
     c->r[4] = m[3];
     c->r[5] = 0;
+    return RL_OK;
+}
+
+static int svc_query_memory(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    return query_memory(c, c->r[2]);
+}
+
+static int svc_query_process_memory(rl_ctx *c, ctr_thread *t)
+{
+    if (ctr_handle_kind(t, c->r[2], CTR_K_PROCESS))
+        return query_memory(c, c->r[3]);
+    c->r[0] = CTR_INVALID_HANDLE;
     return RL_OK;
 }
 
@@ -706,6 +719,37 @@ static int svc_send_sync(rl_ctx *c, ctr_thread *t)
     return r;
 }
 
+static int svc_open_process(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    uint32_t h = 0;
+    c->r[0] = c->r[1] == ctr_p.pid ? ctr_handle_add(&ctr_p.o, &h) : 0xD9001818u;
+    c->r[1] = h;
+    return RL_OK;
+}
+
+static int svc_open_thread(rl_ctx *c, ctr_thread *t)
+{
+    if (!c->r[1])
+        return stop(c, "svcOpenThread: process handle zero is not implemented");
+    if (!ctr_handle_kind(t, c->r[1], CTR_K_PROCESS)) {
+        c->r[0] = CTR_INVALID_HANDLE;
+        return RL_OK;
+    }
+    for (ctr_thread *x = ctr_p.threads; x; x = x->next) {
+        if (x->id != c->r[2])
+            continue;
+        if (x->state == CTR_TS_DEAD)
+            return stop(c, "svcOpenThread: reopening an exited thread is not implemented");
+        uint32_t h = 0;
+        c->r[0] = ctr_handle_add(&x->o, &h);
+        c->r[1] = h;
+        return RL_OK;
+    }
+    c->r[0] = 0xD9001819u;
+    return RL_OK;
+}
+
 static int svc_process_id(rl_ctx *c, ctr_thread *t)
 {
     bool ok = ctr_handle_kind(t, c->r[1], CTR_K_PROCESS) != NULL;
@@ -801,6 +845,7 @@ static int svc_cache(rl_ctx *c, ctr_thread *t)
 
 /// coverage: 3ds/svc 0x01 0x02 0x03 0x08 0x09 0x0A 0x0B 0x0C 0x0D 0x0F 0x11 0x13 0x14 0x15 0x16 0x17 0x18 0x19 0x1A 0x1B 0x1C 0x1D 0x1E 0x1F 0x20 0x21 0x22 0x23 0x24 0x25 0x27 0x28 0x29 0x2A 0x2B 0x2C 0x2D 0x32 0x35 0x36 0x37 0x38 0x39 0x3A 0x3C 0x3D 0x52 0x53 0x54
 /// coverage: 3ds/svc 0x0E 0x10 0x26 0x2E 0x2F 0x30 0x31 0x3B 0x4B 0x4C 0x4D 0x4E 0x74
+/// coverage: 3ds/svc 0x33 0x34 0x7D
 static svc_fn *const g_svcs[256] = {
     [0x01] = svc_control_memory,
     [0x02] = svc_query_memory,
@@ -847,6 +892,8 @@ static svc_fn *const g_svcs[256] = {
     [0x30] = svc_native_firm_stub,
     [0x31] = svc_native_firm_stub,
     [0x32] = svc_send_sync,
+    [0x33] = svc_open_process,
+    [0x34] = svc_open_thread,
     [0x35] = svc_process_id,
     [0x36] = svc_process_id_of_thread,
     [0x37] = svc_thread_id,
@@ -864,6 +911,7 @@ static svc_fn *const g_svcs[256] = {
     [0x53] = svc_cache,
     [0x54] = svc_cache,
     [0x74] = svc_native_firm_stub,
+    [0x7d] = svc_query_process_memory,
 };
 
 int rl_3ds_svc(rl_ctx *c, uint8_t *mem, uint32_t code)

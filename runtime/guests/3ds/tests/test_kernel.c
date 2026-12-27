@@ -541,6 +541,84 @@ TEST(documented_native_firmware_stubs_return_an_error_without_stopping)
     CHECK(!ctr_p.exiting);
 }
 
+TEST(process_and_thread_ids_open_owned_handles)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    c->r[1] = CTR_CUR_PROCESS;
+    CHECK_EQ(svc(c, 0x35), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t pid = c->r[1];
+    c->r[1] = CTR_CUR_THREAD;
+    CHECK_EQ(svc(c, 0x37), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t tid = c->r[1];
+    c->r[1] = pid;
+    int status = svc(c, 0x33);
+    CHECK_EQ(status, RL_OK);
+    if (status != RL_OK)
+        return;
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t process = c->r[1];
+    CHECK(process != CTR_CUR_PROCESS);
+    c->r[1] = process;
+    c->r[2] = tid;
+    status = svc(c, 0x34);
+    CHECK_EQ(status, RL_OK);
+    if (status != RL_OK)
+        return;
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t thread = c->r[1];
+    CHECK(thread != CTR_CUR_THREAD);
+    c->r[1] = thread;
+    CHECK_EQ(svc(c, 0x37), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(c->r[1], tid);
+    c->r[0] = thread;
+    CHECK_EQ(svc(c, 0x23), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    c->r[1] = thread;
+    CHECK_EQ(svc(c, 0x37), RL_OK);
+    CHECK_EQ(c->r[0], CTR_INVALID_HANDLE);
+    c->r[1] = process;
+    c->r[2] = UINT32_MAX;
+    CHECK_EQ(svc(c, 0x34), RL_OK);
+    CHECK_EQ(c->r[0], 0xD9001819u);
+    c->r[1] = CTR_CUR_THREAD;
+    c->r[2] = tid;
+    CHECK_EQ(svc(c, 0x34), RL_OK);
+    CHECK_EQ(c->r[0], CTR_INVALID_HANDLE);
+    c->r[1] = UINT32_MAX;
+    CHECK_EQ(svc(c, 0x33), RL_OK);
+    CHECK_EQ(c->r[0], 0xD9001818u);
+}
+
+TEST(process_memory_query_uses_the_requested_process_and_range)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    c->r[2] = CTR_CUR_PROCESS;
+    c->r[3] = TEXT + 0x34u;
+    int status = svc(c, 0x7D);
+    CHECK_EQ(status, RL_OK);
+    if (status != RL_OK)
+        return;
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(c->r[1], TEXT);
+    CHECK_EQ(c->r[2], CTR_PAGE);
+    CHECK_EQ(c->r[3], CTR_PERM_R | CTR_PERM_X);
+    CHECK_EQ(c->r[4], CTR_MS_CODE);
+    CHECK_EQ(c->r[5], 0);
+    c->r[2] = CTR_CUR_THREAD;
+    c->r[3] = TEXT;
+    CHECK_EQ(svc(c, 0x7D), RL_OK);
+    CHECK_EQ(c->r[0], CTR_INVALID_HANDLE);
+}
+
 TEST(an_unimplemented_svc_stops_the_program)
 {
     if (!T_FIXTURE(boot()))

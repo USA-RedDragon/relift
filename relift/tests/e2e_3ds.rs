@@ -217,6 +217,30 @@ fn native_firmware_stub_program() -> Vec<u8> {
     })
 }
 
+fn process_handle_program() -> Vec<u8> {
+    let mut a = Arm::default();
+    a.mov32(1, 0xFFFF_8001);
+    a.0.extend([0xEF00_0035, 0xE1A0_6000, 0xEF00_0033, 0xE186_6000]);
+    a.0.push(0xE1A0_8001);
+    a.mov32(1, 0xFFFF_8000);
+    a.0.extend([0xEF00_0037, 0xE186_6000, 0xE1A0_9001]);
+    a.0.extend([0xE1A0_2001, 0xE1A0_1008, 0xEF00_0034, 0xE186_6000]);
+    a.0.extend([0xEF00_0037, 0xE186_6000, 0xE021_1009, 0xE186_6001]);
+    a.0.push(0xE1A0_2008);
+    a.mov32(3, 0x0010_0034);
+    a.0.extend([0xEF00_007D, 0xE186_6000]);
+    for (reg, want) in [(1, 0x0010_0000), (2, 0x1000), (3, 5), (4, 4), (5, 0)] {
+        a.mov32(7, want);
+        a.0.extend([0xE020_0007 | reg << 16, 0xE186_6000]);
+    }
+    kernel_probe_result(&mut a, DATA);
+    x3dsx(&X3dsxSpec {
+        code: a.0,
+        data: vec![u32::from_le_bytes(*b"?\n\0\0")],
+        ..Default::default()
+    })
+}
+
 fn kernel_probe_result(a: &mut Arm, addr: u32) {
     a.mov32(4, addr);
     a.0.extend([
@@ -250,6 +274,11 @@ fn an_exiting_threads_recursively_locked_mutex_can_be_acquired() {
 #[test]
 fn native_firmware_stub_calls_return_the_guest_error() {
     run_kernel_probe("stubs", &native_firmware_stub_program());
+}
+
+#[test]
+fn the_current_process_and_thread_can_be_reopened_and_queried() {
+    run_kernel_probe("handles", &process_handle_program());
 }
 
 fn run_kernel_probe(name: &str, program: &[u8]) {

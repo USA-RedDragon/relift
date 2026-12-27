@@ -87,3 +87,26 @@ numbered IPC forms are distinct from the ordinary IPC calls `0x32` and
 
 Source: [3dbrew's SVC table and kernel result codes](https://www.3dbrew.org/wiki/SVC),
 which list the above entries as stubs and document their result code.
+
+## 0x33 OpenProcess, 0x34 OpenThread and 0x7D QueryProcessMemory
+
+`OpenProcess` takes a process ID in `r1`; `OpenThread` takes the process
+handle in `r1` and the thread ID in `r2`. Both return a result in `r0` and
+on success a new independently closeable handle in `r1`. This guest has
+one process. A missing process ID returns `0xD9001818`; a missing thread
+ID in that process returns `0xD9001819`. A nonzero invalid or wrong-type
+process handle returns `0xD8E007F7`. OpenThread with handle 0 or with a
+known exited thread stops by name; these cases are not verified here.
+
+`QueryProcessMemory` takes a process handle in `r2` and a virtual address
+in `r3`. Its successful outputs in `r1` through `r5` are region base,
+region size, permissions, memory state and page flags. It queries the same
+address map as `QueryMemory` in the one-process model (`r0` gives the
+result); a wrong or invalid process handle returns `0xD8E007F7`. Per-page
+flags beyond the existing address model and other processes are not modeled.
+
+Sources: [libctru `svc.s`](https://github.com/devkitPro/libctru/blob/b6a148795aa173d5708ddf8352bc6411c1671fad/libctru/source/svc.s)
+and [3dbrew SVC](https://www.3dbrew.org/wiki/SVC) for ABI and query results;
+[Azahar](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/kernel/svc.cpp#L694-L725)
+for the two missing-ID error values only. Those values have not been
+independently verified against hardware.
