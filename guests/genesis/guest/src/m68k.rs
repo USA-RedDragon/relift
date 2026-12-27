@@ -43,6 +43,23 @@ pub fn emit_with_guard(
     image_id: [u8; 32],
     entry_guard: bool,
 ) -> Result<Output, String> {
+    emit_guarded_from(code, name, headers, io, image_id, entry_guard, None)
+        .map(|(output, _)| output)
+}
+
+/// Emit a RAM-code alternative after the previous unit’s synthetic exception entries.
+///
+/// # Errors
+/// Returns the address of an invalid or unliftable instruction.
+pub fn emit_guarded_from(
+    code: &BTreeMap<u32, Vec<u8>>,
+    name: &str,
+    headers: &'static [&'static str],
+    io: (&'static str, &'static str),
+    image_id: [u8; 32],
+    entry_guard: bool,
+    next_site: Option<u64>,
+) -> Result<(Output, u64), String> {
     let mut cpu = M68k::new(devices());
     cpu.sync = SyncPolicy::Every;
     let bus = Bus {
@@ -57,13 +74,24 @@ pub fn emit_with_guard(
         }
         insert(&bus, &mut blocks, u64::from(pc), bytes)?;
     }
-    for pc in [entry(0), entry(24)]
-        .into_iter()
-        .chain((1..=7).map(autovector))
-    {
-        insert(&bus, &mut blocks, pc, &[])?;
+    if next_site.is_none() {
+        for pc in [entry(0), entry(24)]
+            .into_iter()
+            .chain((1..=7).map(autovector))
+        {
+            insert(&bus, &mut blocks, pc, &[])?;
+        }
     }
-    emit_unit_with_guard(&bus, name, &compact(blocks)?, image_id, entry_guard)
+    let first_site = next_site.unwrap_or(HALT + 1);
+    let next_site = first_site + blocks.range(HALT + 1..).count() as u64;
+    let output = emit_unit_with_guard(
+        &bus,
+        name,
+        &compact(blocks, first_site)?,
+        image_id,
+        entry_guard,
+    )?;
+    Ok((output, next_site))
 }
 
 fn target(pc: u64, code: u32) -> u64 {
@@ -77,10 +105,10 @@ fn target(pc: u64, code: u32) -> u64 {
 /// The hardware PC is 24 bits. The CPU model also names exception paths
 /// above 4 GiB. Pack only those synthetic paths after HALT so the runtime's
 /// flat table need not span all their encoded site and subsite numbers.
-fn compact(blocks: Blocks) -> Result<Blocks, String> {
+fn compact(blocks: Blocks, first_site: u64) -> Result<Blocks, String> {
     let names: BTreeMap<_, _> = blocks
         .range(HALT + 1..)
-        .zip(HALT + 1..)
+        .zip(first_site..)
         .map(|((&pc, _), id)| (pc, id))
         .collect();
     let mut out = Blocks::new();

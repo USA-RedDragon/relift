@@ -1,5 +1,5 @@
 use relift_emit::Output;
-use relift_segacd::lift_bios;
+use relift_segacd::{lift_bios, lift_boot};
 use relift_segacd_analyze::BIOS_LEN;
 
 fn write_words(image: &mut [u8], address: usize, words: &[u16]) {
@@ -51,6 +51,57 @@ fn the_uploaded_bios_has_its_own_68000_unit_and_bus_calls() {
     assert!(contains(&lifted.sub, "segacd_sub_write("));
     assert!(!contains(&lifted.main, "segacd_sub_write("));
     assert!(!contains(&lifted.sub, "md_main_write("));
+}
+
+fn overlapping_boot_rom() -> Vec<u8> {
+    let mut image = vec![0; BIOS_LEN as usize];
+    write_words(&mut image, 0, &[0x00ff, 0xff00, 0, 0x0200]);
+    let mut main = vec![0x13fc, 2, 0x00a1, 0x2001];
+    for (address, size) in [(0u32, 0x5400), (0x6000, 0x800), (0x18000, 0x8000)] {
+        let source = address + if address < 0x18000 { 0x800 } else { 0 };
+        let target = address + 0x20000;
+        main.extend([
+            0x41f9,
+            (source >> 16) as u16,
+            source as u16,
+            0x43f9,
+            (target >> 16) as u16,
+            target as u16,
+            0x303c,
+            size / 2 - 1,
+            0x32d8,
+            0x51c8,
+            0xfffc,
+        ]);
+    }
+    main.extend([0x13fc, 1, 0x00a1, 0x2001, 0x60fe]);
+    write_words(&mut image, 0x200, &main);
+    write_words(&mut image, 0x800, &[0, 0x2000, 0, 0x200]);
+    write_words(&mut image, 0xa00, &[0x4eb8, 0x6000, 0x60fe]);
+    write_words(&mut image, 0x6800, &[0x4eb8, 0x6030, 0x4e75]);
+    write_words(&mut image, 0x6830, &[0x4eb9, 1, 0x8000, 0x4e75]);
+    write_words(&mut image, 0x18000, &[0x31fc, 0xcafe, 0x8020, 0x4e75]);
+    image
+}
+
+#[test]
+fn lifts_both_sub_programs_with_shorter_and_longer_disc_payloads() {
+    for len in [0x400, 0xc00] {
+        let mut sp = vec![0; len];
+        sp[..12].copy_from_slice(b"MAIN    SUB\0");
+        write_words(&mut sp, 0x18, &[0, 0x20, 0, 0, 0x10, 0]);
+        write_words(&mut sp, 0x30, &[0x31fc, 0x600d, 0x8022, 0x4e75]);
+        let lifted = lift_boot(&overlapping_boot_rom(), &[], 0, &sp, 0)
+            .expect("the released BIOS and replacement disc SP both lift");
+        let release = lifted.report.sub_release.as_ref().unwrap();
+        assert!(release.instructions.contains_key(&0x18000));
+        let overlay = lifted.sub_overlay.as_ref().unwrap();
+        assert_eq!(overlay.resident[&0x6030], [0x4e, 0xb9, 0, 1, 0x80, 0]);
+        assert_eq!(
+            overlay.replacement[&0x6030],
+            [0x31, 0xfc, 0x60, 0x0d, 0x80, 0x22]
+        );
+    }
 }
 
 #[test]

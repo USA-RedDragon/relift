@@ -418,15 +418,32 @@ pub fn analyze_boot(
         sroots.push((a, format!("jump-table:{a:04x}")));
         sroots.push((sl.target, format!("jump-table-target:{a:04x}")));
     }
-    let sub = if sp.is_empty() {
-        sub
-    } else {
-        let mut bytes = up.bytes.clone();
-        let mut mask = up.mask.clone();
-        let range = SP_BASE as usize..SP_BASE as usize + sp.len();
-        if range.end > bytes.len() || mask[range.clone()].contains(&true) {
+    let start = SP_BASE as usize;
+    let resident_len = up.mask[start..]
+        .iter()
+        .take_while(|&&written| written)
+        .count();
+    let mut release_roots = sroots.clone();
+    if let Ok(roots) = sp_roots(&up.bytes[start..start + resident_len], &mut Vec::new()) {
+        release_roots.extend(
+            roots
+                .into_iter()
+                .map(|(pc, name)| (pc, name.replacen("disc:", "bios:", 1))),
+        );
+    }
+    let range = start..start.saturating_add(sp.len());
+    if sp.is_empty() || range.end > up.bytes.len() || up.mask[range.clone()].contains(&true) {
+        let (seng, _) = walk(&sub, &release_roots, None, config);
+        let release = code_of(&sub, &seng, &release_roots.iter().map(|r| r.0).collect());
+        if sp.is_empty() || range.end > up.bytes.len() {
+            rep.sub = release;
             return rep;
         }
+        rep.sub_release = Some(release);
+    }
+    let sub = {
+        let mut bytes = up.bytes.clone();
+        let mut mask = up.mask.clone();
         bytes[range.clone()].copy_from_slice(sp);
         mask[range].fill(true);
         match sp_roots(sp, &mut rep.boot_notes) {

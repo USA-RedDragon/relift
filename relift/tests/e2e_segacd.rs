@@ -654,6 +654,95 @@ fn disc_boot_stops_at_an_overwritten_main_ip() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+fn replacing_sp_rom(size: u16, corrupt: bool) -> Vec<u8> {
+    let mut rom = trap_rom(false);
+    let source = rom[0x1200..0x1300].to_vec();
+    emit_words(&mut rom, 0x1200, &[0x4eb8, 0x6030]);
+    rom[0x1204..0x1304].copy_from_slice(&source);
+    let count = words_find(&rom[0x1200..0x1304], &[0x31fc, 7, 0x8006]);
+    emit_words(&mut rom, 0x1200 + count + 2, &[(size - 1) >> 8]);
+    if corrupt {
+        let at = words_find(&rom[0x1200..0x1304], &[0x4eb8, 0x6030, 0x60fe]);
+        emit_words(
+            &mut rom,
+            0x1200 + at,
+            &[0x31fc, 0x7001, 0x6030, 0x4eb8, 0x6030, 0x60fe],
+        );
+    }
+    emit_words(&mut rom, 0x7030, &[0x4eb9, 1, 0x8000, 0x4e75]);
+    emit_words(&mut rom, 0x7500, &[0x1234]);
+    emit_words(&mut rom, 0x18000, &[0x31fc, 0xcafe, 0x8024, 0x4e75]);
+    let mut main = vec![0x13fc, 2, 0xa1, 0x2001];
+    for (source, offset, size) in [
+        (0x1000u32, 0u32, 0x5400),
+        (0x7000, 0x6000, 0x600),
+        (0x18000, 0x18000, 0x8000),
+    ] {
+        main.push(0x41f9);
+        main.extend(long_words(source));
+        main.push(0x43f9);
+        main.extend(long_words(0x20000 + offset));
+        main.extend([0x303c, size / 2 - 1, 0x32d8, 0x51c8, 0xfffc]);
+    }
+    main.extend([
+        0x13fc, 1, 0xa1, 0x2001, 0x23f9, 0xa1, 0x2020, 0xff, 0x1000, 0x33f9, 0xa1, 0x2024, 0xff,
+        0x1004, 0x60ea,
+    ]);
+    emit_words(&mut rom, 0x200, &main);
+    rom
+}
+
+fn replacing_sp_disc(size: u16) -> Vec<u8> {
+    let mut image = handoff_disc();
+    emit_words(&mut image, 0x46, &[size]);
+    emit_words(&mut image, 0x822, &[0]);
+    emit_words(
+        &mut image,
+        0x830,
+        &[0x31f8, 0x6500, 0x8020, 0x31fc, 0x600d, 0x8022, 0x4e75],
+    );
+    emit_words(&mut image, 0xd00, &[0x5678]);
+    image
+}
+
+#[test]
+fn disc_replaces_the_running_bios_module_without_clearing_its_tail() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    for (size, result) in [(0x400, [0x12, 0x34]), (0x800, [0x56, 0x78])] {
+        let root = tiny::scratch(&format!("e2e-segacd-replace-sp-{size:x}"));
+        std::fs::create_dir_all(&root).unwrap();
+        let image = root.join("replacement.iso");
+        relift_cache::write_if_changed(&image, &replacing_sp_disc(size)).unwrap();
+        let ram = run_probe(&root, &image, &replacing_sp_rom(size, false));
+        assert_eq!(&ram[0x1000..0x1002], &result);
+        assert_eq!(&ram[0x1002..0x1006], &[0x60, 0x0d, 0xca, 0xfe]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+#[test]
+fn replaced_sub_program_stops_on_an_unknown_instruction() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-segacd-replace-sp-changed");
+    std::fs::create_dir_all(&root).unwrap();
+    let image = root.join("replacement.iso");
+    relift_cache::write_if_changed(&image, &replacing_sp_disc(0x400)).unwrap();
+    let out = execute_probe(&root, &image, &replacing_sp_rom(0x400, true));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "stale code ran: {err}");
+    assert!(
+        err.contains("missed code") && err.contains("disc SP") && err.contains("0x6030"),
+        "{err}"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 fn execute_probe(root: &Path, image: &Path, rom: &[u8]) -> std::process::Output {
     let exe = compile(root, image, rom);
     relift_proc::command(&exe)

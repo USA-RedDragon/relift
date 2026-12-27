@@ -129,6 +129,8 @@ pub struct Report {
     pub sub_image: Option<SubImage>,
     /// The sub CPU's code in that image.
     pub sub: Code,
+    /// The pre-disc code when the disc SP replaces bytes in the uploaded module.
+    pub sub_release: Option<Code>,
     /// The jump table at `$5F00-$5FFF`: slot address and entry.
     pub jump_table: BTreeMap<u32, Slot>,
     /// Main CPU accesses at constant device addresses.

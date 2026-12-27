@@ -7,8 +7,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use relift_progress::{Line, Paint, duration};
-use relift_ramcode::{AllBytes, Found, Place, Versions, versions_c};
-use relift_segacd::{IP_BASE, SP_BASE};
+use relift_ramcode::{AllBytes, Found, Place, Version, Versions, hash_skipping, versions_c};
+use relift_segacd::{IP_BASE, SP_BASE, SubOverlay};
 use relift_segacd_formats::{Disc, Region};
 use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
 
@@ -320,6 +320,42 @@ fn boot_code(disc: &Disc) -> Result<(LoadedCode, LoadedCode), BoxError> {
     Ok((main, sub))
 }
 
+fn overlay_versions(overlay: &SubOverlay) -> Versions {
+    let mut versions = Versions::default();
+    for (blob, code) in [&overlay.resident, &overlay.replacement]
+        .into_iter()
+        .enumerate()
+    {
+        let mut storage = Vec::new();
+        for (&pc, bytes) in code {
+            let addr = u64::from(pc);
+            let at = Place {
+                src: 0,
+                ctx: 0,
+                off: addr,
+            };
+            let hash = hash_skipping(bytes, &[]);
+            versions.by_key.insert(
+                (at, hash),
+                Version {
+                    at,
+                    addr,
+                    block: addr,
+                    len: bytes.len() as u64,
+                    blob,
+                    blob_off: storage.len() as u64,
+                    skips: Vec::new(),
+                    insns: Vec::new(),
+                    hash,
+                },
+            );
+            storage.extend_from_slice(bytes);
+        }
+        versions.blobs.push(storage);
+    }
+    versions
+}
+
 fn launcher(
     p: &Project,
     disc_name: &str,
@@ -330,7 +366,19 @@ fn launcher(
     let main_code_end = ip.end();
     let sub_code_end = sp.end();
     let main_code = versions_c(main, "main_code", &|_| "rl_unit_segacd_main".into());
-    let sub_code = versions_c(sub, "sub_code", &|_| "rl_unit_segacd_sub".into());
+    let sub_code = versions_c(sub, "sub_code", &|v| {
+        if v.blob == 1 {
+            "rl_unit_segacd_sub_sp"
+        } else {
+            "rl_unit_segacd_sub"
+        }
+        .into()
+    });
+    let sub_overlay = if sub.blobs.len() == 2 {
+        ", &rl_unit_segacd_sub_sp"
+    } else {
+        ""
+    };
     let mut toc_rows = String::new();
     for t in p.disc.tracks() {
         let _ = writeln!(
@@ -351,10 +399,10 @@ fn launcher(
 #include <string.h>
 RL_TEXT_BOUNDS_DEFINE()
 extern const uint8_t segacd_bios[];
-extern const rl_unit rl_unit_segacd_main, rl_unit_segacd_sub;
+extern const rl_unit rl_unit_segacd_main, rl_unit_segacd_sub, rl_unit_segacd_sub_sp;
 extern int relift_info_main(void);
 static const rl_unit *const main_units[] = {{ &rl_unit_segacd_main }};
-static const rl_unit *const sub_units[] = {{ &rl_unit_segacd_sub }};
+static const rl_unit *const sub_units[] = {{ &rl_unit_segacd_sub{sub_overlay} }};
 {main_code}
 {sub_code}
 static const segacd_toc disc = {{ .count = {n}, .lead_out = {lead}, .track = {{
@@ -362,7 +410,7 @@ static const segacd_toc disc = {{ .count = {n}, .lead_out = {lead}, .track = {{
 int main(int argc, char **argv) {{
     if (argc > 1 && !strcmp(argv[1], "--relift-info")) return rl_finish_main(relift_info_main());
     static const segacd_program program = {{ .bios = segacd_bios,
-        .main_units = main_units, .main_count = 1, .sub_units = sub_units, .sub_count = 1,
+        .main_units = main_units, .main_count = 1, .sub_units = sub_units, .sub_count = sizeof sub_units / sizeof *sub_units,
         .main_code = {main_code_end} ? &main_code : NULL, .main_code_end = {main_code_end},
         .sub_code = {sub_code_end} ? &sub_code : NULL, .sub_code_end = {sub_code_end},
         .toc = &disc, .disc_asset = "{disc_name}", .title = {title}, .id = "segacd-{id}",
@@ -391,7 +439,10 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
         bios.report.boot_notes.push(note.clone());
     }
     let main_code = ip.versions(&bios.report.main.instructions);
-    let sub_code = sp.versions(&bios.report.sub.instructions);
+    let sub_code = bios.sub_overlay.as_ref().map_or_else(
+        || sp.versions(&bios.report.sub.instructions),
+        overlay_versions,
+    );
     let report = bios.report.summary();
     relift_cache::write_if_changed(&out.join("bios-discovery.txt"), report.as_bytes())?;
     ui.done(
@@ -403,7 +454,10 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
         )),
     );
     let mut files = Vec::new();
-    for (side, unit) in [("main", bios.main), ("sub", bios.sub)] {
+    for (side, unit) in [("main", bios.main), ("sub", bios.sub)]
+        .into_iter()
+        .chain(bios.sub_overlay.map(|overlay| ("sub_sp", overlay.output)))
+    {
         let dir = cdir.join(side);
         std::fs::create_dir_all(&dir)?;
         relift_cache::write_if_changed(

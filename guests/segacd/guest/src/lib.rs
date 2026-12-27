@@ -13,7 +13,16 @@ use sha2::{Digest, Sha256};
 pub struct Bios {
     pub main: Output,
     pub sub: Output,
+    pub sub_overlay: Option<SubOverlay>,
     pub report: Report,
+}
+
+/// Instructions whose live PRG-RAM bytes select the Sub CPU lift.
+#[derive(Debug)]
+pub struct SubOverlay {
+    pub output: Output,
+    pub resident: BTreeMap<u32, Vec<u8>>,
+    pub replacement: BTreeMap<u32, Vec<u8>>,
 }
 
 fn code_bytes(
@@ -67,7 +76,7 @@ pub fn lift_bios(rom: &[u8]) -> Result<Bios, String> {
 /// Lift the BIOS with a system program loaded at $6000 by the sub CPU.
 ///
 /// # Errors
-/// Returns an error for invalid boot code or an overlapping system program.
+/// Returns an error for invalid boot code or a system program outside PRG RAM.
 pub fn lift_with_sp(rom: &[u8], sp: &[u8]) -> Result<Bios, String> {
     lift_programs(rom, &[], 0, sp, 0, false)
 }
@@ -109,11 +118,15 @@ fn lift_programs(
         .ok_or("Sega CD sub BIOS upload not recovered at CPU release")?;
     let mut image = upload.bytes.clone();
     let start = SP_BASE as usize;
-    let end = start + sp.len();
-    if end > image.len() || upload.mask[start..end].contains(&true) {
-        return Err("Sega CD system program overlaps BIOS or exceeds PRG RAM".into());
+    let end = start.saturating_add(sp.len());
+    if end > image.len() {
+        return Err("Sega CD system program exceeds PRG RAM".into());
     }
-    check_reset(&report.sub, &upload.bytes, "sub")?;
+    check_reset(
+        report.sub_release.as_ref().unwrap_or(&report.sub),
+        &upload.bytes,
+        "sub",
+    )?;
     image[start..end].copy_from_slice(sp);
     let image_id = Sha256::digest(rom).into();
     let mut main_code = code_bytes(&report.main, rom, ip, "main")?;
@@ -136,21 +149,69 @@ fn lift_programs(
         },
         guarded && !ip.is_empty(),
     )?;
-    let sub = m68k::emit_with_guard(
-        &code_bytes(&report.sub, &image, &[], "sub")?,
-        "segacd_sub",
-        &["segacd/sub_bus.h"],
-        ("segacd_sub_read", "segacd_sub_write"),
-        if sp.is_empty() {
-            image_id
-        } else {
-            Sha256::new()
-                .chain_update(rom)
-                .chain_update(sp)
-                .finalize()
-                .into()
-        },
-        guarded && !sp.is_empty(),
-    )?;
-    Ok(Bios { main, sub, report })
+    let disc_code = code_bytes(&report.sub, &image, &[], "sub")?;
+    let sub_id = if sp.is_empty() {
+        image_id
+    } else {
+        Sha256::new()
+            .chain_update(rom)
+            .chain_update(sp)
+            .finalize()
+            .into()
+    };
+    let io = ("segacd_sub_read", "segacd_sub_write");
+    let headers = &["segacd/sub_bus.h"];
+    let (sub, sub_overlay) = if let Some(release) = &report.sub_release {
+        let mut resident = code_bytes(release, &upload.bytes, &[], "sub release")?;
+        let mut replacement = BTreeMap::new();
+        for (pc, bytes) in disc_code {
+            match resident.entry(pc) {
+                std::collections::btree_map::Entry::Vacant(slot) => {
+                    slot.insert(bytes);
+                }
+                std::collections::btree_map::Entry::Occupied(slot) if slot.get() != &bytes => {
+                    replacement.insert(pc, bytes);
+                }
+                _ => {}
+            }
+        }
+        let (sub, next_site) =
+            m68k::emit_guarded_from(&resident, "segacd_sub", headers, io, sub_id, true, None)?;
+        let (output, _) = m68k::emit_guarded_from(
+            &replacement,
+            "segacd_sub_sp",
+            &["segacd/sub_sp_bus.h"],
+            io,
+            sub_id,
+            true,
+            Some(next_site),
+        )?;
+        resident.retain(|&pc, bytes| (pc as usize) < end && pc as usize + bytes.len() > start);
+        (
+            sub,
+            Some(SubOverlay {
+                output,
+                resident,
+                replacement,
+            }),
+        )
+    } else {
+        (
+            m68k::emit_with_guard(
+                &disc_code,
+                "segacd_sub",
+                headers,
+                io,
+                sub_id,
+                guarded && !sp.is_empty(),
+            )?,
+            None,
+        )
+    };
+    Ok(Bios {
+        main,
+        sub,
+        sub_overlay,
+        report,
+    })
 }

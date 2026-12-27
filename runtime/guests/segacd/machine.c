@@ -476,15 +476,19 @@ static void dev_catch_up(rl_device *d, uint64_t from, uint64_t to)
 
 static segacd_machine *machine_of(const rl_ctx *c) { return c->ints ? c->ints->opaque : NULL; }
 
-int segacd_sub_code_guard(rl_ctx *c, uint64_t pc)
+int segacd_sub_code_guard(rl_ctx *c, uint64_t pc, uint64_t end, const rl_unit *unit, rl_fn *next)
 {
-    if (pc < SEGACD_SUB_CODE_BASE)
+    if (end <= SEGACD_SUB_CODE_BASE)
         return RL_OK;
     segacd_machine *m = machine_of(c);
     if (!m || pc >= m->cfg.sub_code_end)
         return RL_OK;
-    if (rl_rc_find(m->sub_code_cpu, pc, 0))
+    rl_fn match = rl_rc_find(m->sub_code_cpu, pc, 0);
+    if (match) {
+        if (rl_rc_last(m->sub_code_cpu)->unit != unit)
+            *next = match;
         return RL_OK;
+    }
     static const char *const names[] = {"disc SP"};
     return rl_rc_missed(m->sub_code_cpu, c, pc, 0, names, 1);
 }
