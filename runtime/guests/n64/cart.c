@@ -1,8 +1,8 @@
 /**
  * @file cart.c
  * @brief The cartridge bus as the PI sees it: the ROM, and in domain 2
- * the save memory the game uses. The type is never looked up: SRAM answers
- * at 0x08000000 until the game writes the Flash chip's command register
+ * the save memory the game uses. By default SRAM answers at 0x08000000
+ * until the game writes the Flash chip's command register
  * (0x08010000), which makes the chip answer there from then on; EEPROM
  * answers on joybus channel 4 (eeprom.c). The device is selected by the
  * address, reads and writes move a halfword at a time, and an access to
@@ -28,6 +28,7 @@
  */
 #include "n64_int.h"
 
+#include <relift/settings.h>
 #include <string.h>
 
 enum {
@@ -37,15 +38,23 @@ enum {
     /* coverage: n64/registers 0x10000000 */
     ROM_BASE = 0x10000000u,
     /* coverage: n64/modes save.sram-256k */
-    SRAM_SIZE = 0x8000,
+    SRAM_SIZE = RL_N64_SRAM_BANK,
     WRITE_TICKS = 200,
     /* coverage: n64/registers 0x08010000 */
     FLASH_COMMAND = 0x10000u,
 };
 
+static const char *const sram_types[] = {"auto", "768k"};
+static const rl_setting_def sram_type = {.key = "n64.cart.sram", .type = RL_SETTING_ENUM,
+                                        .choices = sram_types, .nchoices = 2};
+
+void rl_n64_cart_declare(void) { rl_settings_declare(&sram_type, 1); }
+
 void rl_n64_cart_init(rl_n64 *m)
 {
+    rl_n64_cart_declare();
     memset(m->cart.sram, 0, sizeof m->cart.sram);
+    m->cart.sram_len = rl_setting_enum(sram_type.key) ? RL_N64_SRAM_BANKED : SRAM_SIZE;
     memset(m->cart.flash, 0xFF, sizeof m->cart.flash);
     rl_n64_eeprom_init(m);
     rl_n64_flash_power(m);
@@ -97,12 +106,21 @@ void rl_n64_bus_select(rl_n64 *m, uint32_t a)
         m->cart.view = a - ROM_BASE;
     } else if (a >= DOMAIN2 && a <= DOMAIN2_END) {
         m->cart.raw = a - DOMAIN2;
-        if (m->cart.flash_armed) {
+        if (m->cart.flash_armed && m->cart.sram_len == SRAM_SIZE) {
             m->cart.dev = BUS_FLASH;
             rl_n64_flash_select(m, m->cart.raw);
-        } else {
+        } else if (m->cart.sram_len == SRAM_SIZE) {
             m->cart.dev = BUS_SRAM;
             m->cart.view = m->cart.raw & (SRAM_SIZE - 1u);
+            m->cart.sram_bus_end = SRAM_SIZE;
+        } else {
+            uint32_t bank = m->cart.raw >> 18;
+            uint32_t offset = m->cart.raw & 0x3FFFFu;
+            if (bank < 3 && offset < SRAM_SIZE) {
+                m->cart.dev = BUS_SRAM;
+                m->cart.view = bank * SRAM_SIZE + offset;
+                m->cart.sram_bus_end = (bank + 1) * SRAM_SIZE;
+            }
         }
     }
 }
@@ -125,7 +143,7 @@ uint16_t rl_n64_bus_read_half(rl_n64 *m)
         }
     } else if (m->cart.dev == BUS_SRAM) {
         uint32_t o = m->cart.view;
-        if (o < SRAM_SIZE) {
+        if (o < m->cart.sram_bus_end) {
             m->cart.view += 2;
             m->cart.raw += 2;
             return give(m, (uint16_t)(m->cart.sram[o] << 8 | m->cart.sram[o + 1]));
@@ -142,7 +160,7 @@ void rl_n64_bus_write_half(rl_n64 *m, uint16_t v)
 {
     if (!m->pi.io_busy)
         m->pi.latch = (uint32_t)v << 16 | v;
-    if (m->cart.dev == BUS_SRAM) {
+    if (m->cart.dev == BUS_SRAM && m->cart.sram_len == SRAM_SIZE) {
         if ((m->cart.raw & ~1u) == FLASH_COMMAND || (m->cart.raw & ~1u) == FLASH_COMMAND + 2) {
             m->cart.flash_armed = true;
             m->cart.dev = BUS_FLASH;
@@ -155,7 +173,7 @@ void rl_n64_bus_write_half(rl_n64 *m, uint16_t v)
         rl_n64_flash_write(m, v);
     } else if (m->cart.dev == BUS_SRAM) {
         uint32_t o = m->cart.view;
-        if (o < SRAM_SIZE) {
+        if (o < m->cart.sram_bus_end) {
             if (m->cart.sram[o] != (uint8_t)(v >> 8) || m->cart.sram[o + 1] != (uint8_t)v) {
                 m->cart.sram[o] = (uint8_t)(v >> 8);
                 m->cart.sram[o + 1] = (uint8_t)v;

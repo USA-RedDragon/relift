@@ -18,7 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { EEPROM_SMALL = 512, EEPROM_LARGE = 2048, SRAM_LEN = 0x8000, FLASH_LEN = 0x20000 };
+enum { EEPROM_SMALL = 512, EEPROM_LARGE = 2048, FLASH_LEN = 0x20000 };
 
 static const struct {
     uint8_t store;
@@ -51,7 +51,7 @@ static uint8_t *data_of(rl_n64 *m, uint8_t store, size_t *len)
         *len = m->cart.eeprom_len;
         return m->cart.eeprom;
     case SAVE_SRAM:
-        *len = SRAM_LEN;
+        *len = m->cart.sram_len;
         return m->cart.sram;
     default:
         *len = FLASH_LEN;
@@ -76,6 +76,11 @@ static int load_store(rl_n64 *m, uint8_t store, const uint8_t *data, size_t len)
             return -1;
         memset(m->cart.eeprom, 0xFF, sizeof m->cart.eeprom);
         m->cart.eeprom_len = (uint32_t)len;
+    }
+    if (store == SAVE_SRAM) {
+        if (len != RL_N64_SRAM_BANK && len != RL_N64_SRAM_BANKED)
+            return -1;
+        m->cart.sram_len = (uint32_t)len;
     }
     size_t n;
     uint8_t *out = data_of(m, store, &n);
@@ -335,5 +340,6 @@ void rl_n64_declare_settings(const char *const *picture)
     rl_n64_pak_declare();
     rl_n64_rtc_declare();
     rl_n64_eeprom_declare();
+    rl_n64_cart_declare();
     rl_n64_declare_picture(picture);
 }

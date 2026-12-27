@@ -375,6 +375,40 @@ TEST(n64_explicit_4k_eeprom_starts_without_an_existing_save)
     CHECK_EQ(rl_settings_set("n64.cart.eeprom", "auto"), RL_SETTING_OK);
 }
 
+TEST(n64_banked_sram_keeps_three_separate_pi_windows_and_persists)
+{
+    rl_n64_declare_settings(NULL);
+    CHECK_EQ(rl_settings_set("n64.cart.sram", "768k"), RL_SETTING_OK);
+    mach t;
+    mach_new(&t);
+    static const uint32_t banks[] = {0x08000000u, 0x08040000u, 0x08080000u};
+    for (unsigned i = 0; i < 3; ++i) {
+        ram_set(t.m, 0x3000u, (uint8_t)(0x4Eu + i), 8);
+        pi_dma(&t, true, 0x3000u, banks[i], 8);
+    }
+    ram_set(t.m, 0x3000u, 0xD8u, 8);
+    pi_dma(&t, true, 0x3000u, 0x080C0000u, 8);
+    for (unsigned i = 0; i < 3; ++i) {
+        pi_dma(&t, false, 0x4000u + 8u * i, banks[i], 8);
+        uint8_t block[8];
+        rl_n64_rdram_get(t.m, 0x4000u + 8u * i, block, sizeof block);
+        for (unsigned j = 0; j < sizeof block; ++j)
+            CHECK_EQ(block[j], 0x4Eu + i);
+    }
+    char base[512];
+    path_of(base, sizeof base, "sram-banked");
+    CHECK_EQ(rl_n64_save_write(t.m, base), 1);
+    CHECK_EQ(file_size(base, ".sra"), 0x18000u);
+    mach_free(&t);
+    CHECK_EQ(rl_settings_set("n64.cart.sram", "auto"), RL_SETTING_OK);
+    mach_new(&t);
+    CHECK_EQ(rl_n64_save_load(t.m, base), 1);
+    for (unsigned i = 0; i < 3; ++i)
+        CHECK_EQ(rl_n64_read(t.m, banks[i], 4), (0x4Eu + i) * 0x01010101u);
+    mach_free(&t);
+    remove_saves(base);
+}
+
 TEST(n64_save_path_preserves_root_precedence_and_stem)
 {
     static const struct {

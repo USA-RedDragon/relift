@@ -90,6 +90,11 @@ the game changed are written. Set `n64.cart.eeprom=4k` to start with a
 [512-byte, 64-block EEPROM](https://danielcosenza.com/posts/rg-n64-cartridge-eeprom-joybus-block-contracts/)
 or `16k` to start with 2 KiB. The default `auto` starts with 16 Kbit. An
 existing `.eep` keeps its capacity regardless of the setting.
+Set `n64.cart.sram=768k` to start with three 32 KiB SRAM banks at physical
+addresses `0x08000000`, `0x08040000` and `0x08080000`, as used by the
+[banked SRAM probe](https://github.com/meeq/SaveTest-N64/blob/main/savetest.c).
+An existing 96 KiB `.sra` also selects this layout. Unpopulated window behavior
+has not been verified on a cartridge.
 Set `n64.p1.pak` through `n64.p4.pak` to `controller`, `rumble`,
 or `bio` to insert a virtual accessory; the default is `none`. The Bio Sensor
 supplies a simulated 60 BPM pulse. A 32 KiB Controller

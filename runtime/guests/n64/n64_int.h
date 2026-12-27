@@ -113,6 +113,7 @@ enum {
 };
 
 enum { RL_N64_PAK_SIZE = 0x8000, RL_N64_RTC_SAVE_SIZE = 40 };
+enum { RL_N64_SRAM_BANK = 0x8000, RL_N64_SRAM_BANKED = 3 * RL_N64_SRAM_BANK };
 typedef struct n64_pak {
     uint8_t ram[RL_N64_PAK_SIZE];
     uint8_t transfer_rom[0x8000];
@@ -279,7 +280,8 @@ struct rl_n64 {
     } pif;
 
     struct {
-        uint8_t sram[0x8000];
+        uint8_t sram[RL_N64_SRAM_BANKED];
+        uint32_t sram_len, sram_bus_end;
         uint8_t flash[0x20000];
         uint8_t eeprom[2048];
         uint32_t eeprom_len;
@@ -433,6 +435,7 @@ uint16_t rl_n64_bus_read_half(rl_n64 *m);
 void rl_n64_bus_write_half(rl_n64 *m, uint16_t v);
 /** @brief The save chips at creation: SRAM zeroed, Flash and EEPROM erased, EEPROM at its larger size. */
 void rl_n64_cart_init(rl_n64 *m);
+void rl_n64_cart_declare(void);
 /** @brief Sets up the save chips' events. */
 void rl_n64_cart_attach(rl_n64 *m);
 /** @brief Removes the save chips' events from the scheduler. */
