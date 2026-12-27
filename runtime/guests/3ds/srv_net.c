@@ -24,7 +24,7 @@ static bool buffer_request(const ctr_call *k)
  */
 static struct {
     ctr_session *owner;
-    uint8_t type[64];
+    uint8_t type[64], flags[64];
 } sockets;
 
 static void release_buffer(ctr_obj *obj)
@@ -89,6 +89,7 @@ static int socket_open(ctr_call *k)
     for (size_t i = 0; i < sizeof sockets.type; i++) {
         if (!sockets.type[i]) {
             sockets.type[i] = (uint8_t)k->cmd[2];
+            sockets.flags[i] = 0;
             return socket_result(k, (int)i + 1);
         }
     }
@@ -118,12 +119,30 @@ static int socket_operation(ctr_call *k)
     return socket_result(k, -38);
 }
 
-/// coverage: 3ds/ipc soc:U:0x0001 soc:U:0x0002 soc:U:0x0006 soc:U:0x000B soc:U:0x0019 http:C:0x0001
+/** @brief https://3dbrew.org/wiki/SOCU:fcntl and libctru services/soc/soc_fcntl.c.
+ * The guest flag bit is independent of the host's O_NONBLOCK. */
+static int socket_flags(ctr_call *k)
+{
+    if (k->s != sockets.owner || k->cmd[0] != 0x001300C2u || !k->r.has_pid)
+        return ctr_unsupported(k, "expected initialized fcntl request with process ID");
+    uint32_t slot = k->cmd[1] - 1;
+    if (slot >= sizeof sockets.type || !sockets.type[slot])
+        return socket_result(k, -8);
+    if (k->cmd[2] == 3)
+        return socket_result(k, sockets.flags[slot]);
+    if (k->cmd[2] != 4 || (k->cmd[3] & ~4u))
+        return ctr_unsupported(k, "unknown fcntl operation or socket flags");
+    sockets.flags[slot] = (uint8_t)k->cmd[3];
+    return socket_result(k, 0);
+}
+
+/// coverage: 3ds/ipc soc:U:0x0001 soc:U:0x0002 soc:U:0x0006 soc:U:0x000B soc:U:0x0013 soc:U:0x0019 http:C:0x0001
 static const ctr_cmd soc_cmds[] = {
     { 0x0001, "InitializeSockets", initialize_sockets },
     { 0x0002, "socket", socket_open },
     { 0x0006, "connect", socket_operation },
     { 0x000B, "close", socket_operation },
+    { 0x0013, "fcntl", socket_flags },
     { 0x0019, "ShutdownSockets", shutdown_sockets },
 };
 
