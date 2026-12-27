@@ -3,8 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-extern const rl_fn cases[65536];
-extern const uint32_t sequential[65536];
+extern const rl_fn cases[65538];
+extern const uint32_t sequential[65538];
 uint64_t teak_regs[RL_TEAK_SLOTS];
 uint32_t teak_next;
 static unsigned target, accesses, word;
@@ -41,7 +41,7 @@ int main(void) {
     unsigned rows = 0;
     static uint8_t mem[16];
     while (scanf("%u", &word) == 1) {
-        if (word > 65535 || !cases[word]) return 1;
+        if (word > 65537 || !cases[word]) return 1;
         rl_ctx c = {0};
         enum { slots = 102 };
         unsigned long long values[2 * slots + 1];
@@ -61,5 +61,5 @@ int main(void) {
         ++rows;
     }
     printf("%u random states compared\n", rows);
-    return rows != 145856;
+    return rows != 145872;
 }

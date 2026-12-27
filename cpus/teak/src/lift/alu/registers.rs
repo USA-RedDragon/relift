@@ -75,7 +75,10 @@ fn layout(r: u128) -> &'static [(Reg, u32, u32, u32)] {
     }
 }
 impl State<'_> {
-    pub(super) fn bus(&self, r: u128) -> V {
+    pub(in crate::lift) fn bus(&self, r: u128) -> V {
+        if r == 32 + 8 {
+            return self.get(R6);
+        }
         if r == 30 {
             return self.loop_counter(None);
         }

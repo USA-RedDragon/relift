@@ -22,7 +22,7 @@ impl State<'_> {
         let next = self.or(high, self.sel(negative, dec, inc));
         self.sel(self.and(self.nz(s), self.nz(modulus)), next, address)
     }
-    pub(super) fn step(&self, unit: u128, step: u128) -> V {
+    pub(in crate::lift) fn step(&self, unit: u128, step: u128) -> V {
         let n = unit as usize;
         let reg = RN[n];
         let j = n / 4;

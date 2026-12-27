@@ -192,27 +192,34 @@ fn main() {
                     ))
                 )
         })
-        .map(|word| {
-            let imm = if decode(word).unwrap().0 == 164 {
-                word & 15
-            } else {
-                word.wrapping_mul(0x91af) ^ 0xaaaa | 1
-            };
+        .map(|word| (u32::from(word), word, None))
+        .chain([(65536, 0x0028, Some(16)), (65537, 0x0028, Some(31))])
+        .map(|(case, word, extension)| {
+            let imm = extension.unwrap_or_else(|| {
+                if decode(word).unwrap().0 == 164 {
+                    word & 15
+                } else {
+                    word.wrapping_mul(0x91af) ^ 0xaaaa | 1
+                }
+            });
             let (id, _, length) = decode(word).unwrap();
-            writeln!(inputs, "{word} {id} {imm} {length}").unwrap();
+            let pc = match case {
+                65536 => 3,
+                65537 => 7,
+                0 => 2,
+                _ => u64::from(word) * 4,
+            };
+            writeln!(inputs, "{case} {word} {id} {imm} {length} {pc}").unwrap();
             let block = Check
-                .lift(
-                    &[word.to_le_bytes(), imm.to_le_bytes()].concat(),
-                    if word == 0 { 2 } else { u64::from(word) * 4 },
-                )
+                .lift(&[word.to_le_bytes(), imm.to_le_bytes()].concat(), pc)
                 .unwrap();
             block.verify().unwrap();
-            (word, block)
+            (case, block)
         })
         .collect();
     relift_cache::write_if_changed(&dir.join("inputs"), inputs.as_bytes()).unwrap();
     let mut table = String::from("#include <relift/arm64/abi.h>\n");
-    let functions: Vec<_> = blocks
+    let mut functions: Vec<_> = blocks
         .iter()
         .map(|(word, b)| {
             let name = format!("control_{word}");
@@ -226,7 +233,11 @@ fn main() {
                     b.pc,
                     Insn::Lifted {
                         block: b,
-                        raw: u64::from(*word),
+                        raw: if *word > 65535 {
+                            0x0028
+                        } else {
+                            u64::from(*word)
+                        },
                     },
                 )]),
                 tables: BTreeMap::new(),
@@ -236,14 +247,15 @@ fn main() {
             }
         })
         .collect();
+    functions.sort_by_key(|f| f.entry);
     let out = emit(&Check, &functions, &[], &Options::default());
     assert_eq!(out.undefined, 0);
-    table.push_str("const rl_fn cases[65536] = {\n");
+    table.push_str("const rl_fn cases[65538] = {\n");
     for (word, _) in &blocks {
         writeln!(table, "    [{word}] = control_{word},").unwrap();
     }
     table.push_str("};\n");
-    table.push_str("const uint32_t sequential[65536] = {\n");
+    table.push_str("const uint32_t sequential[65538] = {\n");
     for (word, b) in &blocks {
         writeln!(table, "    [{word}] = {},", b.pc + u64::from(b.len)).unwrap();
     }

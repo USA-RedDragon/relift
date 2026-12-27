@@ -75,11 +75,6 @@ impl Cpu for Teak {
             "ShiftCond" => "shift_cond",
             "ShiftImm" => "shift_imm",
             "TestIndex" => "test_index",
-            "TestPage" => "test_page",
-            "TestStep" => "test_step",
-            "TestReg" => "test_reg",
-            "TestStatus" => "test_status",
-            "AndAcc" => "and_acc",
             "ExpReg" => "exp_reg",
             "ExpStep" => "exp_step",
             "Adjust" => "adjust",
@@ -156,6 +151,31 @@ impl Cpu for Teak {
             return Ok(Some(V::Unit));
         }
         match name {
+            "ReadAcc" => {
+                let i = g.sx(&args[0])?;
+                return Ok(Some(
+                    g.dy(K::Bits(64), format!("b.get(alu::ACC[{i} as usize])")),
+                ));
+            }
+            "WriteAcc" => {
+                let i = g.sx(&args[0])?;
+                let v = g.dx(&args[1])?;
+                g.effect(format!("b.set(alu::ACC[{i} as usize], {v});"));
+                return Ok(Some(V::Unit));
+            }
+            "ReadBus" => {
+                let i = g.sx(&args[0])?;
+                return Ok(Some(
+                    g.dy(K::Bits(16), format!("alu::State::new(b).bus({i})")),
+                ));
+            }
+            "StepAddress" => {
+                let r = g.sx(&args[0])?;
+                let s = g.sx(&args[1])?;
+                return Ok(Some(
+                    g.dy(K::Bits(16), format!("alu::State::new(b).step({r}, {s})")),
+                ));
+            }
             "DataRead" => {
                 let addr = g.dx(&args[0])?;
                 g.used_cut.insert("DataRead");
@@ -209,7 +229,7 @@ impl Cpu for Teak {
     fn read_reg(g: &mut Gen<'_, Self>, name: &str) -> Option<R<V>> {
         let width = match name {
             "PAGE" => 8,
-            "SV" | "R7" | "SP" | "REPC" => 16,
+            "FLAGS" | "SV" | "R7" | "SP" | "REPC" => 16,
             _ => return None,
         };
         g.used_cut.insert("STATE");
@@ -260,8 +280,9 @@ pub fn generate() -> String {
     let mut model = Model::default();
     model.load_text(include_str!("../teak.sail"));
     model.load_text(include_str!("../control.sail"));
+    model.load_text(include_str!("../logic.sail"));
     let mut out = String::from(
-        "use super::*;\n\npub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) -> bool {\n    let w = u128::from(word);\n    match id {\n",
+        "use super::*;\nuse relift_ir::{BinOp, CmpOp};\n\npub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) -> bool {\n    let w = u128::from(word);\n    match id {\n",
     );
     for bits in [16, 32] {
         let rows = model.decode_rows(&format!("encdec{bits}"), bits).unwrap();

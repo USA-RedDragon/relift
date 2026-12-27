@@ -9,7 +9,7 @@ fn modify() {
         else {
             continue;
         };
-        let result = lift_words(0x100, &[word, 0xface]);
+        let result = lift_words(0x100, &[word, if id == 164 { 15 } else { 0xface }]);
         if (id == 2 && word & 15 >= 14)
             || (matches!(id, 162 | 172 | 173) && word & 31 == 12)
             || (id == 164 && word & 7 == 3)

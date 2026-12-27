@@ -66,24 +66,6 @@ impl State<'_> {
         self.flag(0, yes);
         self.flag(3, yes);
     }
-    pub(in crate::lift) fn test_page(&self, a: u128, n: u128) {
-        self.flag(0, self.bit(self.read(self.page(a)), n as u32));
-    }
-    pub(in crate::lift) fn test_step(&self, r: u128, s: u128, n: u128) {
-        self.flag(0, self.bit(self.read(self.step(r, s)), n as u32));
-    }
-    pub(in crate::lift) fn test_reg(&self, r: u128, n: u128) {
-        let v = if r == 32 { self.get(R6) } else { self.bus(r) };
-        self.flag(0, self.bit(v, n as u32));
-    }
-    pub(in crate::lift) fn test_status(&self, r: u128, n: u128) {
-        self.flag(0, self.bit(self.bus(32 + r), (n & 15) as u32));
-    }
-    pub(in crate::lift) fn and_acc(&self, a: u128, b: u128, d: u128) {
-        let v = self.and(self.get(ACC[a as usize]), self.get(ACC[b as usize]));
-        self.acc_flags(v);
-        self.set(ACC[2 + d as usize], v);
-    }
     fn exponent(&self, v: V, d: u128) {
         let x = self.sel(self.bit(v, 39), self.inv(v), v);
         let count = self.b.borrow_mut().un(UnOp::Clz, x);

@@ -1,4 +1,5 @@
 use super::*;
+use relift_ir::{BinOp, CmpOp};
 
 pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) -> bool {
     let w = u128::from(word);
@@ -764,147 +765,591 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
         160 => {
             let s1: u128 = (w >> 8) & 0xf;
             let s2: u128 = w & 0xff;
-            alu::State::new(b).test_page(s2, s1);
+            let v3 = b.get(PAGE);
+            let v4 = paged(b, v3, s2);
+            let v5 = data_read(b, v4);
+            let s6: u128 = s1;
+            let v7 = b.konst(Width::new(16), 0x0);
+            let v8 = b.concat(v7, v5);
+            let s9: i128 = s6 as i128;
+            let v10 = b.konst(Width::new(128), (s9) as u128);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            let v12 = b.bin(BinOp::LShr, v8, v11);
+            let v13 = b.get(FLAGS);
+            let v14 = b.extract(v13, 1, Width::new(15));
+            let v15 = b.extract(v12, 0, Width::new(1));
+            let v16 = b.concat(v14, v15);
+            b.set(FLAGS, v16);
         }
         161 => {
             let s1: u128 = (w >> 8) & 0xf;
             let s2: u128 = (w >> 3) & 0x3;
             let s3: u128 = w & 0x7;
-            alu::State::new(b).test_step(s3, s2, s1);
+            let v4 = alu::State::new(b).step(s3, s2);
+            let v5 = data_read(b, v4);
+            let s6: u128 = s1;
+            let v7 = b.konst(Width::new(16), 0x0);
+            let v8 = b.concat(v7, v5);
+            let s9: i128 = s6 as i128;
+            let v10 = b.konst(Width::new(128), (s9) as u128);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            let v12 = b.bin(BinOp::LShr, v8, v11);
+            let v13 = b.get(FLAGS);
+            let v14 = b.extract(v13, 1, Width::new(15));
+            let v15 = b.extract(v12, 0, Width::new(1));
+            let v16 = b.concat(v14, v15);
+            b.set(FLAGS, v16);
         }
         162 if w & 0xf0ff == 0x9000 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x0u128, s1);
+            let v2 = alu::State::new(b).bus(0x0u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x9001 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x1u128, s1);
+            let v2 = alu::State::new(b).bus(0x1u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x9002 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x2u128, s1);
+            let v2 = alu::State::new(b).bus(0x2u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x9003 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x3u128, s1);
+            let v2 = alu::State::new(b).bus(0x3u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x9004 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x4u128, s1);
+            let v2 = alu::State::new(b).bus(0x4u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x9005 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x5u128, s1);
+            let v2 = alu::State::new(b).bus(0x5u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x9006 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x6u128, s1);
+            let v2 = alu::State::new(b).bus(0x6u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x9007 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x7u128, s1);
+            let v2 = alu::State::new(b).bus(0x7u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x9008 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x8u128, s1);
+            let v2 = alu::State::new(b).bus(0x8u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x9009 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x9u128, s1);
+            let v2 = alu::State::new(b).bus(0x9u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x900a => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0xau128, s1);
+            let v2 = alu::State::new(b).bus(0xau128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x900b => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0xbu128, s1);
+            let v2 = alu::State::new(b).bus(0xbu128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x900c => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0xcu128, s1);
+            let v2 = alu::State::new(b).bus(0xcu128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x900d => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0xdu128, s1);
+            let v2 = alu::State::new(b).bus(0xdu128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x900e => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0xeu128, s1);
+            let v2 = alu::State::new(b).bus(0xeu128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x900f => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0xfu128, s1);
+            let v2 = alu::State::new(b).bus(0xfu128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x9010 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x10u128, s1);
+            let v2 = alu::State::new(b).bus(0x10u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x9011 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x11u128, s1);
+            let v2 = alu::State::new(b).bus(0x11u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x9012 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x12u128, s1);
+            let v2 = alu::State::new(b).bus(0x12u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x9013 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x13u128, s1);
+            let v2 = alu::State::new(b).bus(0x13u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x9014 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x14u128, s1);
+            let v2 = alu::State::new(b).bus(0x14u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x9015 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x15u128, s1);
+            let v2 = alu::State::new(b).bus(0x15u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x9016 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x16u128, s1);
+            let v2 = alu::State::new(b).bus(0x16u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x9017 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x17u128, s1);
+            let v2 = alu::State::new(b).bus(0x17u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x9019 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x19u128, s1);
+            let v2 = alu::State::new(b).bus(0x19u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x901a => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x1au128, s1);
+            let v2 = alu::State::new(b).bus(0x1au128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x901b => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x1bu128, s1);
+            let v2 = alu::State::new(b).bus(0x1bu128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x901c => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x1cu128, s1);
+            let v2 = alu::State::new(b).bus(0x1cu128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x901d => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x1du128, s1);
+            let v2 = alu::State::new(b).bus(0x1du128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x901e => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x1eu128, s1);
+            let v2 = alu::State::new(b).bus(0x1eu128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         162 if w & 0xf0ff == 0x901f => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x1fu128, s1);
+            let v2 = alu::State::new(b).bus(0x1fu128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         163 => {
             let s1: u128 = (w >> 8) & 0xf;
-            alu::State::new(b).test_reg(0x20u128, s1);
+            let v2 = alu::State::new(b).bus(0x28u128);
+            let s3: u128 = s1;
+            let v4 = b.konst(Width::new(16), 0x0);
+            let v5 = b.concat(v4, v2);
+            let s6: i128 = s3 as i128;
+            let v7 = b.konst(Width::new(128), (s6) as u128);
+            let v8 = b.extract(v7, 0, Width::new(32));
+            let v9 = b.bin(BinOp::LShr, v5, v8);
+            let v10 = b.get(FLAGS);
+            let v11 = b.extract(v10, 1, Width::new(15));
+            let v12 = b.extract(v9, 0, Width::new(1));
+            let v13 = b.concat(v11, v12);
+            b.set(FLAGS, v13);
         }
         165 => {
-            let s1: u128 = (w >> 12) & 0x1;
             let s2: u128 = (w >> 2) & 0x3;
             let s3: u128 = w & 0x3;
-            alu::State::new(b).and_acc(s2, s3, s1);
+            let v4 = b.get(alu::ACC[s2 as usize]);
+            let v5 = b.get(alu::ACC[s3 as usize]);
+            let v6 = b.bin(BinOp::And, v4, v5);
+            let v7 = b.get(FLAGS);
+            let v8 = b.konst(Width::new(64), 0x0);
+            let v9 = b.cmp(CmpOp::Eq, v6, v8);
+            let v10 = b.extract(v6, 0, Width::new(32));
+            let v11 = b.sext(v10, Width::new(64));
+            let v12 = b.cmp(CmpOp::Ne, v6, v11);
+            let v13 = b.not(v12);
+            let v14 = b.extract(v6, 31, Width::new(1));
+            let v15 = b.extract(v6, 30, Width::new(1));
+            let v16 = b.cmp(CmpOp::Ne, v14, v15);
+            let v17 = b.and(v13, v16);
+            let v18 = b.or(v9, v17);
+            let v19 = b.extract(v7, 6, Width::new(10));
+            let v21 = b.konst(Width::new(1), 0x1);
+            let v22 = b.konst(Width::new(1), 0x0);
+            let v23 = b.select(v12, v21, v22);
+            let v24 = b.extract(v7, 3, Width::new(2));
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v18, v26, v27);
+            let v29 = b.extract(v6, 39, Width::new(1));
+            let v31 = b.konst(Width::new(1), 0x1);
+            let v32 = b.konst(Width::new(1), 0x0);
+            let v33 = b.select(v9, v31, v32);
+            let v34 = b.concat(v29, v33);
+            let v35 = b.concat(v28, v34);
+            let v36 = b.concat(v24, v35);
+            let v37 = b.concat(v23, v36);
+            let v38 = b.concat(v19, v37);
+            b.set(FLAGS, v38);
+            let s39: u128 = (w >> 12) & 0x3;
+            b.set(alu::ACC[s39 as usize], v6);
         }
         166 => {
             write(b, IE, 0x0u128);
@@ -3001,7 +3446,19 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
         164 => {
             let s1: u128 = (w >> 16) & 0x7;
             let s2: u128 = w & 0xffff;
-            alu::State::new(b).test_status(s1, s2);
+            let s3: u128 = (0x4u128 << 3) | s1;
+            let v4 = alu::State::new(b).bus(s3);
+            let v5 = b.konst(Width::new(16), 0x0);
+            let v6 = b.concat(v5, v4);
+            let s7: i128 = s2 as i128;
+            let v8 = b.konst(Width::new(128), (s7) as u128);
+            let v9 = b.extract(v8, 0, Width::new(32));
+            let v10 = b.bin(BinOp::LShr, v6, v9);
+            let v11 = b.get(FLAGS);
+            let v12 = b.extract(v11, 1, Width::new(15));
+            let v13 = b.extract(v10, 0, Width::new(1));
+            let v14 = b.concat(v12, v13);
+            b.set(FLAGS, v14);
         }
         192 => {
             let s1: u128 = (w >> 24) & 0x1;

@@ -643,7 +643,7 @@ fn build(pc: u32, words: &[u16], sequenced: bool) -> Result<Block, u16> {
     } else {
         Next::Const(u64::from(pc.wrapping_add(len as u32) & 0x3ffff))
     };
-    if crate::named_stop(word).is_some() {
+    if crate::named_stop_words(words).is_some() {
         return Err(word);
     }
     if !control::control(&mut b, id, raw, &mut next) {

@@ -36,6 +36,14 @@ pub fn named_stop(word: u16) -> Option<&'static str> {
     }
 }
 
+/// Rejection reason including selectors encoded in the extension word.
+#[must_use]
+pub fn named_stop_words(words: &[u16]) -> Option<&'static str> {
+    let &word = words.first()?;
+    named_stop(word)
+        .or_else(|| (decode(word)?.0 == 164 && *words.get(1)? >= 32).then_some("teak.tstb.index"))
+}
+
 mod lift;
 pub use lift::{lift, lift_sequenced, lift_words, registers};
 

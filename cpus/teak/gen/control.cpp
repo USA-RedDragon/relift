@@ -93,9 +93,8 @@ int main() {
             if (i) std::printf(" %u", unsigned(f.lc));
         }
     };
-    unsigned word, form, imm, length;
-    while (std::scanf("%u%u%u%u", &word, &form, &imm, &length) == 4) {
-        const unsigned pc = word == 0 ? 2 : word * 4;
+    unsigned key, word, form, imm, length, pc;
+    while (std::scanf("%u%u%u%u%u%u", &key, &word, &form, &imm, &length, &pc) == 6) {
 
         for (int trial = 0; trial < 8; ++trial) {
             state = {};
@@ -228,7 +227,8 @@ int main() {
                 for (auto& v : state.a) v &= 0x3ffff;
                 for (auto& v : state.b) v &= 0x3ffff;
             }
-            std::printf("%u", word);
+            if (form == 164 && imm >= 16) state.flm = 1;
+            std::printf("%u", key);
             dump();
             events.clear();
             cpu.Run(1);
