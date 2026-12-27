@@ -14,6 +14,7 @@ registers	partial	arm9:0x04000070	register file stub: the value is kept and read
 registers	partial	arm7:0x04000120 arm7:0x04000128 arm7:0x04000134	kept as written; no link port is modeled
 registers	partial	arm9:0x040001B0 arm9:0x040001B4 arm9:0x040001B8 arm9:0x040001BA arm7:0x040001B0 arm7:0x040001B4 arm7:0x040001B8 arm7:0x040001BA	accepted and ignored: images are decrypted, KEY1 and KEY2 are transparent
 registers	n/a	arm7:0x04700000	3DS hardware only: a DS program never runs where it exists
+registers	n/a	arm9:0x04000002	in DS mode 04000002h is the upper half of DISPCNT; the GBA guest owns Green Swap in GBA mode (https://mgba-emu.github.io/gbatek/#lcd-io-display-control)
 registers	n/a	arm9:0x04FFF000	emulator and devkit debug ports; not console hardware
 dsi	n/a	memory.ram.probe	detects the debugger RAM chip, which retail hardware lacks
 dsi	n/a	memory.2ndslot.regs	prototype relic: retail consoles have one slot
