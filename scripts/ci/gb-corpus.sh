@@ -11,7 +11,11 @@ target=${CARGO_TARGET_DIR:-target}
 cargo build --locked -p relift
 if [ "$part" != gdb ]; then
   only=()
-  [ "$part" = all ] || only=(--part "$part")
+  case "$part" in
+    behavior-*) only=(--cases runtime/guests/gb/devtests/ci_behavior_cases.toml --part "${part#behavior-}");;
+    all) ;;
+    *) only=(--part "$part");;
+  esac
   python3 -I runtime/guests/gb/devtests/ci_corpus.py --relift "$target/debug/relift" \
     --roms "$CI_WORK/gb-roms" --fetch --work "$CI_WORK/gb-work" --jobs "${CI_JOBS:-4}" "${only[@]}"
 fi

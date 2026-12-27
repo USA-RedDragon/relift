@@ -166,6 +166,7 @@ def main():
     ap.add_argument("--roms", required=True)
     ap.add_argument("--work", required=True)
     ap.add_argument("--fetch", action="store_true")
+    ap.add_argument("--cases", default=os.path.join(HERE, "ci_cases.toml"))
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     ap.add_argument("--only", help="run only the cases whose id this regular expression finds")
     ap.add_argument("--part", help="PART/PARTS: run only the ROMs dealt to part PART of PARTS")
@@ -177,7 +178,7 @@ def main():
         fetch(args.roms)
     args.local = os.path.join(args.work, "local-roms")
     subprocess.run([sys.executable, "-I", os.path.join(HERE, "gen_roms.py"), args.local], check=True)
-    with open(os.path.join(HERE, "ci_cases.toml"), "rb") as f:
+    with open(args.cases, "rb") as f:
         cases = tomllib.load(f)["case"]
     if args.only:
         cases = [c for c in cases if re.search(args.only, c["id"])]

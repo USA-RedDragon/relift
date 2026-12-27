@@ -1,0 +1,549 @@
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/ppu/intr_2_mode0_timing:dmg"
+rom = "mooneye-test-suite/acceptance/ppu/intr_2_mode0_timing.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/ppu/intr_2_mode0_timing:cgb"
+rom = "mooneye-test-suite/acceptance/ppu/intr_2_mode0_timing.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/ppu/intr_2_mode0_timing_sprites:dmg"
+rom = "mooneye-test-suite/acceptance/ppu/intr_2_mode0_timing_sprites.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/ppu/intr_2_mode0_timing_sprites:cgb"
+rom = "mooneye-test-suite/acceptance/ppu/intr_2_mode0_timing_sprites.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/bits/unused_hwio-GS:dmg"
+rom = "mooneye-test-suite/acceptance/bits/unused_hwio-GS.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/misc/bits/unused_hwio-C:cgb"
+rom = "mooneye-test-suite/misc/bits/unused_hwio-C.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/timer/tim00_div_trigger:dmg"
+rom = "mooneye-test-suite/acceptance/timer/tim00_div_trigger.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/timer/tim00_div_trigger:cgb"
+rom = "mooneye-test-suite/acceptance/timer/tim00_div_trigger.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/timer/tim01_div_trigger:dmg"
+rom = "mooneye-test-suite/acceptance/timer/tim01_div_trigger.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/timer/tim01_div_trigger:cgb"
+rom = "mooneye-test-suite/acceptance/timer/tim01_div_trigger.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/timer/tim10_div_trigger:dmg"
+rom = "mooneye-test-suite/acceptance/timer/tim10_div_trigger.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/timer/tim10_div_trigger:cgb"
+rom = "mooneye-test-suite/acceptance/timer/tim10_div_trigger.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/timer/tim11_div_trigger:dmg"
+rom = "mooneye-test-suite/acceptance/timer/tim11_div_trigger.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/timer/tim11_div_trigger:cgb"
+rom = "mooneye-test-suite/acceptance/timer/tim11_div_trigger.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/timer/rapid_toggle:dmg"
+rom = "mooneye-test-suite/acceptance/timer/rapid_toggle.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/timer/rapid_toggle:cgb"
+rom = "mooneye-test-suite/acceptance/timer/rapid_toggle.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/timer/tima_reload:dmg"
+rom = "mooneye-test-suite/acceptance/timer/tima_reload.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/timer/tima_reload:cgb"
+rom = "mooneye-test-suite/acceptance/timer/tima_reload.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/timer/tima_write_reloading:dmg"
+rom = "mooneye-test-suite/acceptance/timer/tima_write_reloading.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/timer/tima_write_reloading:cgb"
+rom = "mooneye-test-suite/acceptance/timer/tima_write_reloading.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/timer/tma_write_reloading:dmg"
+rom = "mooneye-test-suite/acceptance/timer/tma_write_reloading.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/timer/tma_write_reloading:cgb"
+rom = "mooneye-test-suite/acceptance/timer/tma_write_reloading.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/boot_regs-dmg0:dmg0"
+rom = "mooneye-test-suite/acceptance/boot_regs-dmg0.gb"
+mode = "dmg"
+hardware = "dmg0"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/misc/boot_regs-cgb:cgb"
+rom = "mooneye-test-suite/misc/boot_regs-cgb.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/misc/boot_regs-A:agb"
+rom = "mooneye-test-suite/misc/boot_regs-A.gb"
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/acceptance/boot_hwio-dmgABCmgb:dmg"
+rom = "mooneye-test-suite/acceptance/boot_hwio-dmgABCmgb.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye:mooneye-test-suite/misc/boot_hwio-C:cgb"
+rom = "mooneye-test-suite/misc/boot_hwio-C.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye_wilbertpol:mooneye-test-suite-wilbertpol/acceptance/gpu/ly_lyc_153_write-GS:dmg"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/ly_lyc_153_write-GS.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye_ed"
+marker = 237
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye_wilbertpol:mooneye-test-suite-wilbertpol/acceptance/gpu/ly_lyc_153_write-C:cgb"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/ly_lyc_153_write-C.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye_ed"
+marker = 237
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye_wilbertpol:mooneye-test-suite-wilbertpol/acceptance/gpu/stat_write_if-GS:dmg"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/stat_write_if-GS.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye_ed"
+marker = 237
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mooneye_wilbertpol:mooneye-test-suite-wilbertpol/acceptance/gpu/stat_write_if-C:cgb"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/stat_write_if-C.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye_ed"
+marker = 237
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "mealybug:mealybug-tearoom-tests/ppu/m3_lcdc_win_map_change:dmg"
+rom = "mealybug-tearoom-tests/ppu/m3_lcdc_win_map_change.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_lcdc_win_map_change_dmg_blob.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "mealybug:mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_change:dmg"
+rom = "mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_change.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_change_dmg_blob.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "mealybug:mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change:dmg"
+rom = "mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change_dmg_blob.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "mealybug:mealybug-tearoom-tests/ppu/m3_lcdc_bg_map_change:dmg"
+rom = "mealybug-tearoom-tests/ppu/m3_lcdc_bg_map_change.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_lcdc_bg_map_change_dmg_blob.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "mealybug:mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change:dmg"
+rom = "mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change_dmg_blob.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "mealybug:mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change_variant:dmg"
+rom = "mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change_variant.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change_variant_dmg_blob.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "mealybug:mealybug-tearoom-tests/ppu/m3_lcdc_bg_en_change:dmg"
+rom = "mealybug-tearoom-tests/ppu/m3_lcdc_bg_en_change.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_lcdc_bg_en_change_dmg_blob.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "age:age-test-roms/vram/vram-read-dmgC:dmg"
+rom = "age-test-roms/vram/vram-read-dmgC.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "age:age-test-roms/vram/vram-read-cgbBCE:cgbe"
+rom = "age-test-roms/vram/vram-read-cgbBCE.gb"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "age:age-test-roms/speed-switch/spsw-ch2-lc-delay-cgbBCE:cgbe"
+rom = "age-test-roms/speed-switch/spsw-ch2-lc-delay-cgbBCE.gb"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "samesuite_nonapu:same-suite/dma/hdma_mode0:cgb"
+rom = "same-suite/dma/hdma_mode0.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "samesuite_nonapu:same-suite/dma/hdma_lcd_off:cgb"
+rom = "same-suite/dma/hdma_lcd_off.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "samesuite_apu:same-suite/apu/channel_1/channel_1_sweep:cgb"
+rom = "same-suite/apu/channel_1/channel_1_sweep.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "samesuite_apu:same-suite/apu/channel_1/channel_1_sweep_restart:cgb"
+rom = "same-suite/apu/channel_1/channel_1_sweep_restart.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "samesuite_apu:same-suite/apu/channel_1/channel_1_volume:cgbe"
+rom = "same-suite/apu/channel_1/channel_1_volume.gb"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "samesuite_apu:same-suite/apu/channel_2/channel_2_volume_div:cgb"
+rom = "same-suite/apu/channel_2/channel_2_volume_div.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "samesuite_apu:same-suite/apu/channel_3/channel_3_freq_change_delay:cgb"
+rom = "same-suite/apu/channel_3/channel_3_freq_change_delay.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "samesuite_apu:same-suite/apu/channel_3/channel_3_extra_length_clocking-cgb0:cgb0"
+rom = "same-suite/apu/channel_3/channel_3_extra_length_clocking-cgb0.gb"
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "samesuite_apu:same-suite/apu/channel_3/channel_3_first_sample:cgb"
+rom = "same-suite/apu/channel_3/channel_3_first_sample.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "samesuite_apu:same-suite/apu/channel_3/channel_3_restart_during_delay:cgb"
+rom = "same-suite/apu/channel_3/channel_3_restart_during_delay.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "samesuite_apu:same-suite/apu/channel_3/channel_3_wave_ram_locked_write:cgb"
+rom = "same-suite/apu/channel_3/channel_3_wave_ram_locked_write.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "samesuite_apu:same-suite/apu/channel_4/channel_4_equivalent_frequencies:cgb"
+rom = "same-suite/apu/channel_4/channel_4_equivalent_frequencies.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "samesuite_apu:same-suite/apu/channel_4/channel_4_volume_div:cgb"
+rom = "same-suite/apu/channel_4/channel_4_volume_div.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "samesuite_apu:same-suite/apu/channel_4/channel_4_lfsr_15_7:cgb"
+rom = "same-suite/apu/channel_4/channel_4_lfsr_15_7.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
