@@ -109,6 +109,44 @@ fn run_spv(spv: &[u32], o: &Options) -> relift_gpu_spvi::group::Done {
     .unwrap()
 }
 #[test]
+fn integer_extrema_and_bits_are_atomic_across_waves() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.workgroup.as_mut().unwrap().lds_blocks = 1;
+    for (opcode, initial, expected) in [
+        (5, 0, 0x80000000u64),
+        (6, 0, 0),
+        (7, 0, 0),
+        (8, 0, 0x8000003f),
+        (9, -1, 0x80000000),
+        (10, 0, 0x8000003f),
+    ] {
+        let op = 0xd8000000 | (opcode << 18);
+        let p = prog(&[
+            vop1(1, 1, int(0)),
+            vec![vop2(29, 2, 255, 0)[0], 0x80000000],
+            vop1(1, 3, int(initial)),
+            vopc(210, int(0), 0),
+            vec![0xd83401fc, 0x00000301],
+            sop1(3, EXEC_LO, int(-1)),
+            sopp(10, 0),
+            vec![op | 508, 0x00000201],
+            sopp(10, 0),
+            vec![op | 0x800000 | 508, 0x03000201],
+            vop2(26, 4, int(2), 0),
+            global(28, 0, 4, 3, 0, 0),
+        ]);
+        let p = Isa::Ps5.decode_all(&p).unwrap();
+        let spv = Isa::Ps5.lower(&p, &o).unwrap();
+        let mut done = run_spv(&spv, &o);
+        for lane in 0..64u64 {
+            assert_eq!(done.mem.read(0x100000 + 4 * lane, 4), expected);
+        }
+        assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
+    }
+}
+
+#[test]
 fn lds_float_extrema_contend_on_one_word_across_waves() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
     let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);

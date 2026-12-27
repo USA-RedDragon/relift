@@ -42,9 +42,20 @@ impl Tx {
                 i.name(),
                 "DS_MIN_F32" | "DS_MAX_F32" | "DS_MIN_RTN_F32" | "DS_MAX_RTN_F32"
             );
+        let atomic = match i.name() {
+            "DS_ADD_U32" | "DS_ADD_RTN_U32" => Some(op::ATOMIC_I_ADD),
+            _ if i.isa != crate::Isa::Ps5 => None,
+            "DS_MIN_I32" | "DS_MIN_RTN_I32" => Some(op::ATOMIC_S_MIN),
+            "DS_MAX_I32" | "DS_MAX_RTN_I32" => Some(op::ATOMIC_S_MAX),
+            "DS_MIN_U32" | "DS_MIN_RTN_U32" => Some(op::ATOMIC_U_MIN),
+            "DS_MAX_U32" | "DS_MAX_RTN_U32" => Some(op::ATOMIC_U_MAX),
+            "DS_AND_B32" | "DS_AND_RTN_B32" => Some(op::ATOMIC_AND),
+            "DS_OR_B32" | "DS_OR_RTN_B32" => Some(op::ATOMIC_OR),
+            _ => None,
+        };
         let (width, pair) = match i.name() {
-            "DS_READ_B32" | "DS_WRITE_B32" | "DS_ADD_U32" | "DS_ADD_RTN_U32" => (1, false),
-            _ if float => (1, false),
+            "DS_READ_B32" | "DS_WRITE_B32" => (1, false),
+            _ if float || atomic.is_some() => (1, false),
             "DS_READ_B64" | "DS_WRITE_B64" => (2, false),
             "DS_READ_B128" | "DS_WRITE_B128" => (4, false),
             "DS_READ2_B32" | "DS_WRITE2_B32" => (1, true),
@@ -94,12 +105,11 @@ impl Tx {
                                 if i.name().contains("_RTN_") {
                                     t.set_vreg(f("VDST"), lane, old);
                                 }
-                            } else if matches!(i.name(), "DS_ADD_U32" | "DS_ADD_RTN_U32") {
+                            } else if let Some(opcode) = atomic {
                                 let workgroup = t.cu(2);
                                 let relaxed = t.cu(0);
-                                let old =
-                                    t.m.emit(op::ATOMIC_I_ADD, t.u32t, &[p, workgroup, relaxed, v]);
-                                if i.name() == "DS_ADD_RTN_U32" {
+                                let old = t.m.emit(opcode, t.u32t, &[p, workgroup, relaxed, v]);
+                                if i.name().contains("_RTN_") {
                                     t.set_vreg(f("VDST"), lane, old);
                                 }
                             } else {
