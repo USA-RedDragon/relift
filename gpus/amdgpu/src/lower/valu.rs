@@ -828,12 +828,20 @@ impl Tx {
         }
         let name = i.name();
         let d = self.vfield(i, "VDST")?;
+        let mask = if self.wave64 { 63 } else { 31 };
+        if self.wave64
+            && ["ABS", "NEG", "OMOD", "CLAMP", "OP_SEL"]
+                .iter()
+                .any(|key| i.field(key).unwrap_or(0) != 0)
+        {
+            return unsupported(i, "wave64 lane access modifiers");
+        }
         if name == "V_WRITELANE_B32" {
             let s = self.vfield(i, "SRC0")?;
             let v = self.scode32(i, s)?;
             let l = self.vfield(i, "SRC1")?;
             let l = self.scode32(i, l)?;
-            let l = self.opk(op::BITWISE_AND, l, 31);
+            let l = self.opk(op::BITWISE_AND, l, mask);
             if d > 255 {
                 return unsupported(i, "VGPR");
             }
@@ -846,13 +854,25 @@ impl Tx {
         }
         let lane = if name == "V_READLANE_B32" {
             let l = self.vfield(i, "SRC1")?;
+            if self.wave64 && l == d {
+                return unsupported(i, "wave64 overlap between lane index and destination");
+            }
             let l = self.scode32(i, l)?;
-            self.opk(op::BITWISE_AND, l, 31)
+            self.opk(op::BITWISE_AND, l, mask)
         } else {
             let e = self.sreg(EXEC_LO);
             let first = self.lsb(e);
             let z = self.testk(op::I_EQUAL, e, 0);
-            self.selk_keep(z, 0, first)
+            if self.wave64 {
+                let upper = self.sreg(EXEC_LO + 1);
+                let bit = self.lsb(upper);
+                let index = self.opk(op::I_ADD, bit, 32);
+                let empty = self.testk(op::I_EQUAL, upper, 0);
+                let other = self.selk_keep(empty, 0, index);
+                self.sel(z, other, first)
+            } else {
+                self.selk_keep(z, 0, first)
+            }
         };
         let v = self.vreg(s - 256, lane);
         if d > 127 {

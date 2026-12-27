@@ -1583,14 +1583,7 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
         }
         for (i, _) in p.iter().zip(&live).filter(|(_, l)| **l) {
             if i.name().starts_with("S_SUBVECTOR_LOOP")
-                || matches!(
-                    i.name(),
-                    "V_PERMLANEX16_B32"
-                        | "V_READFIRSTLANE_B32"
-                        | "V_READLANE_B32"
-                        | "V_WRITELANE_B32"
-                        | "S_BARRIER"
-                )
+                || matches!(i.name(), "V_PERMLANEX16_B32" | "S_BARRIER")
                 || matches!(
                     i.encoding().name,
                     "ENC_DS" | "VOP2_VOP_DPP16" | "ENC_EXP" | "ENC_VINTRP"

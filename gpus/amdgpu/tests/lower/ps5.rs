@@ -32,6 +32,51 @@ fn ps5_wave64_image_fault_uses_both_halves() {
 }
 
 #[test]
+fn ps5_wave64_lane_access_finds_the_first_active_bit_or_zero() {
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options};
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.wave64 = true;
+    let inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![u32::MAX; 192],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    for (lo, hi, expected) in [
+        (0u32, 0u32, 0),
+        (0, 1, 32),
+        (0, 1 << 31, 63),
+        (1 << 31, 1, 31),
+    ] {
+        let p = prog(&[
+            vop2(26, 1, int(2), 0),
+            sop1(3, 8, int(-1)),
+            [sop1(3, EXEC_LO, LIT), vec![lo]].concat(),
+            [sop1(3, EXEC_HI, LIT), vec![hi]].concat(),
+            vop1(2, 9, v(0)),
+            vop3(865, 3, [int(42), 8, 0]),
+            vop3(864, 10, [v(3), 8, 0]),
+            sop1(4, EXEC_LO, int(-1)),
+            vop1(1, 2, 9),
+            global(28, 0, 1, 2, 0, 0),
+            vop1(1, 2, 10),
+            global(28, 0, 1, 2, 0, 256),
+            global(28, 0, 1, 3, 0, 512),
+            sopp(12, 0),
+        ]);
+        let code = Isa::Ps5.decode_all(&p).unwrap();
+        let spv = Isa::Ps5.lower(&code, &o).unwrap();
+        spirv_val(&spv);
+        let r = execute_module(&spv, &o, &inv, [0; 3], 0);
+        assert_eq!(r.abi[ABI_FAULT as usize], 0);
+        assert_eq!(r.mem[..64], [expected; 64]);
+        assert_eq!(r.mem[64..128], [42; 64]);
+        assert_eq!(r.mem[128..191], [0; 63]);
+        assert_eq!(r.mem[191], 42);
+    }
+}
+
+#[test]
 fn ps5_wave64_masks_follow_the_actual_tail() {
     use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options};
     let words = prog(&[
@@ -129,9 +174,7 @@ fn ps5_wave64_refuses_unproved_pass_dependencies() {
     for (words, why) in [
         (vopc(193, VCC_LO, 0), "wave64 overlap"),
         (vop3(193, 8, [8, v(0), 0]), "wave64 overlap"),
-        (vop1(2, 9, v(0)), "V_READFIRSTLANE_B32"),
-        (vop3(864, 10, [v(3), 8, 0]), "V_READLANE_B32"),
-        (vop3(865, 3, [int(42), 8, 0]), "V_WRITELANE_B32"),
+        (vop3(864, 8, [v(3), 8, 0]), "wave64 overlap"),
         (vec![vop2(37, 2, 250, 0)[0], 0x4f011102], "V_ADD_NC_U32"),
         (vop3(888, 2, [v(2), 4, 6]), "V_PERMLANEX16_B32"),
         (sopk(27, 16, 0), "S_SUBVECTOR_LOOP_BEGIN"),
