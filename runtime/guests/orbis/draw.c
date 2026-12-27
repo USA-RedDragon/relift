@@ -460,6 +460,18 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         stages[i] = (VkPipelineShaderStageCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
             .stage = i ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT, .module = j->shader[i], .pName = "main" };
     }
+    /** @brief Each draw creates a new pipeline. The fragment specialization is part of its identity.
+     * VkSpecializationMapEntry ignores IDs absent from older modules. Never quantize before blending. */
+    uint32_t unorm8 = 0;
+    for (unsigned i = 0; i < j->colors; i++) {
+        const rl_orbis_color *target = &d->color[i];
+        if (target->format == RL_ORBIS_RGBA8 && !target->srgb && !target->blend)
+            unorm8 |= 1u << i;
+    }
+    VkSpecializationMapEntry entry = { .constantID = 0x554E, .size = sizeof unorm8 };
+    VkSpecializationInfo conversion = { .mapEntryCount = 1, .pMapEntries = &entry,
+                                        .dataSize = sizeof unorm8, .pData = &unorm8 };
+    stages[1].pSpecializationInfo = &conversion;
     if (programs->abi && !bind_stages(j, programs->abi))
         return false;
     VkDescriptorSetLayout layouts[2] = { (VkDescriptorSetLayout)j->bindings[0], (VkDescriptorSetLayout)j->bindings[1] };

@@ -485,6 +485,9 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
                           i, (attr >> 14) & 31, (info >> 2) & 31, type, 1u << ((samples >> 12) & 7),
                           slices & 8191, (slices >> 13) & 8191, (slices >> 26) & 15, size >> 28);
     }
+    /** @brief PAL gfx9ColorTargetView and gfx103.json: normalized CB conversion uses ROUND_BY_HALF. */
+    if (type == 0 && (info & (1u << 18)))
+        rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO.ROUND_MODE", i);
     if (info & 0x2000)
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO.FAST_CLEAR", i);
     if (info & 0x4000)

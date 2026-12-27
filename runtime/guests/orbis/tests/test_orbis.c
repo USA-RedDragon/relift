@@ -1081,6 +1081,26 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 if (slice && (rl_ld32(mem, DATA + 0x4000 + off) || rl_ld32(mem, DATA + 0x6000 + off)))
                     done = false;
                 unsigned kind = rl_ld32(mem, DATA + 0x4C);
+                if (kind >= 17 && kind <= 26) {
+                    for (unsigned i = 0; i < (kind < 21 ? 1u : 4u); i++) {
+                        uint32_t expected = 0;
+                        for (unsigned j = 0; x < 16 && j < 4; j++) {
+                            static const unsigned rounded[] = { 127, 128, 128, 255 };
+                            unsigned code = kind >= 25 ? (x + 16 * y + 17 * i + 64 * j) & 255 :
+                                            rounded[(kind - 17 + i + j) % 4];
+                            expected |= code << (8 * j);
+                        }
+                        if (kind == 26 && (x < 4 || x >= 12))
+                            expected = 0;
+                        uint32_t got = rl_ld32(mem, DATA + (i + 1) * 0x1000 + off);
+                        if (got != expected) {
+                            if (done)
+                                fprintf(stderr, "UNORM8 %u MRT%u %u,%u %08x != %08x\n", kind, i, x, y, got, expected);
+                            done = false;
+                        }
+                    }
+                    continue;
+                }
                 if (kind == 14 || kind == 15) {
                     uint32_t expected = quad_pixel(x, y, kind == 15);
                     if (value != expected) {
@@ -1095,8 +1115,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                      * Its W=2 gives u=2*(t/2)/(1-t/2); sample the 8-wide red ramp. */
                     unsigned u = 16 * (2 * x + 1) / (128 - (2 * x + 1));
                     uint32_t red = x < 16 ? (u * 32) * 0x01010101u : 0;
-                    /** @brief An exact UNORM8 endpoint outside the ramp, including unused texels. */
-                    uint32_t bypass = x < 16 ? UINT32_MAX : 0;
+                    /** @brief AOT half-up of 0.5 must produce 128 even on hosts that convert the tie to 127. */
+                    uint32_t bypass = x < 16 ? 0x80808080u : 0;
                     if (value != red || rl_ld32(mem, DATA + 0x3000 + off) != bypass ||
                         rl_ld32(mem, DATA + 0x4000 + off) != red)
                         done = false;
@@ -3173,6 +3193,78 @@ TEST(orbis_gfx10_submit_graphics)
             fprintf(stderr, "%s", out);
         CHECK_EQ(rc, 33);
         fprintf(stderr, "GFX10 MRT %u: 256 pixels and padding matched on each attachment\n", n);
+        if (!dual) {
+#include "unorm_spv.inc"
+            targets[5] = 0xFFFF;
+            for (unsigned i = 0; i < 4; i++) {
+                targets[12 + i * 15] = 10 << 2;
+                targets[21 + i * 15] = 0;
+            }
+            memcpy(tail, targets, at * 4);
+            mrt[1].spv = UnormCodes;
+            mrt[1].spv_bytes = sizeof UnormCodes;
+            g_data[0x4C] = 25;
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (rc != 33)
+                fprintf(stderr, "%s", out);
+            CHECK_EQ(rc, 33);
+            /** @brief Same module across masks 15,5,15. Require 5 to export the ramp;
+             * the middle strip enables copy blending only on targets one and three. */
+            uint32_t mixed[sizeof UnormCodes / 4];
+            memcpy(mixed, UnormCodes, sizeof mixed);
+            CHECK_EQ(mixed[155], 15);
+            mixed[155] = 5;
+            mrt[1].spv = mixed;
+            uint32_t change[] = {
+                0xC0012D00, 3, 2,
+                0xC0016900, 0x1E1, 0x40000001, 0xC0016900, 0x1E3, 0x40000001,
+                0xC0026900, 0x81, 0x80000004, 0x00100010, 0xC0012D00, 3, 2,
+                0xC0016900, 0x1E1, 0, 0xC0016900, 0x1E3, 0,
+                0xC0026900, 0x81, 0x8000000C, 0x00100010,
+            };
+            memcpy(tail + at * 4, change, sizeof change);
+            memcpy(tail + at * 4 + sizeof change, commands + count - 11, 44);
+            length += sizeof change / 4;
+            memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+            g_data[0x4C] = 26;
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (rc != 33)
+                fprintf(stderr, "%s", out);
+            CHECK_EQ(rc, 33);
+            for (unsigned row = 0; row < 8; row++) {
+                bool four = row >= 4;
+                mrt[1] = four ? RoundFour[0] : RoundOne[0];
+                memcpy(g_data + (SHADER - DATA) + 0x200, mrt[1].code, mrt[1].code_bytes);
+                unsigned pos = four ? at : 0;
+                uint32_t config[] = { 0xC0016900, 0x1B6, 0, 0xC0027600, 0x0A, 0xC0000,
+                    four ? 16 : 8 };
+                uint32_t users[10] = { four ? 0xC0087600 : 0xC0047600, 0x0C };
+                for (unsigned j = 0; j < (four ? 16u : 4u); j++) {
+                    static const uint32_t f32[] = { 0x3EFFFFFF, 0x3F000000, 0x3F000001, 0x3F800000 };
+                    static const uint32_t f16[] = { 0x37FF, 0x3800, 0x3801, 0x3C00 };
+                    unsigned at_value = (row + j + j / 4) % 4;
+                    if (four)
+                        users[2 + j / 2] |= f16[at_value] << (16 * (j % 2));
+                    else
+                        users[2 + j] = f32[at_value];
+                }
+                memcpy(tail, targets, pos * 4);
+                memcpy(tail + pos * 4, config, sizeof config);
+                pos += 7;
+                memcpy(tail + pos * 4, users, four ? 40 : 24);
+                pos += four ? 10 : 6;
+                memcpy(tail + pos * 4, commands + count - 11, 44);
+                length = count + pos;
+                memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+                g_data[0x4C] = 17 + row;
+                rc = in_child(run_it, &a, out, sizeof out);
+                if (rc != 33)
+                    fprintf(stderr, "%s", out);
+                CHECK_EQ(rc, 33);
+            }
+            memcpy(g_data + (SHADER - DATA) + 0x200, ps, sizeof ps);
+            fprintf(stderr, "GFX10 UNORM8: every byte and both sides of half matched, single and MRT4\n");
+        }
         if (dual) {
             const struct { unsigned index, value; const char *reason; } invalid[] = {
                 { 24, targets[9], "overlapping color targets" },
@@ -3624,7 +3716,7 @@ TEST(orbis_gfx10_submit_graphics)
         uint32_t setup[] = {
             0xC0016900, 0x207, 0, 0xC0016900, 0x1C3, 4, 0xC0016900, 0x1B1, 0,
             0xC0016900, 0x191, 0, 0xC0016900, 0x1B6, 1, 0xC0026900, 0x1B3, 2, 2,
-            0xC0016900, 0x1C5, 4, 0xC0087600, 0x0A, 0xC0000, 12, DATA + 0x6000, 0, 17, 0x3F800000, 0, 0,
+            0xC0016900, 0x1C5, 4, 0xC0087600, 0x0A, 0xC0000, 12, DATA + 0x6000, 0, 17, 0x3F000000, 0, 0,
         };
         uint8_t *stream = image + (tail - g_data);
         uint32_t joined_count = extended + 9 + sizeof setup / 4;

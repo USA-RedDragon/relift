@@ -509,6 +509,7 @@ TEST(pm4_gfx10_attachment_state_at_draw)
         unsigned offset, bit;
         const char *field;
     } bad[] = {
+        { 14, 18, "CB_COLOR0_INFO.ROUND_MODE" },
         { 14, 15, "INFO[15]" }, { 14, 28, "DCC_ENABLE" }, { 14, 13, "FAST_CLEAR" }, { 14, 14, "COMPRESSION" },
         { 20, 14, "COLOR_SW_MODE" }, { 20, 31, "ATTRIB3[31]" }, { 14, 31, "INFO[31]" },
         { 2, 1, "CB_COLOR_CONTROL[1]" }, { 23, 3, "COLOR_SRCBLEND" }, { 26, 0, "STENCIL_ENABLE" },
