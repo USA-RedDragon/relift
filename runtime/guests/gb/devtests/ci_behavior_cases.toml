@@ -717,3 +717,115 @@ expect = 255
 local = true
 timeout_frames = 15
 timeout_cycles = 1053360
+
+[[case]]
+id = "next:relift:cgb-video-gate:cgb"
+rom = "cgb-video-gate.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "next:relift:dmg-video-gate:cgb"
+rom = "dmg-video-gate.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "next:mealybug:mealybug-tearoom-tests/ppu/m3_lcdc_bg_en_change2:cgbc"
+rom = "mealybug-tearoom-tests/ppu/m3_lcdc_bg_en_change2.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_lcdc_bg_en_change2_cgb_c.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "next:mealybug:mealybug-tearoom-tests/ppu/m3_lcdc_bg_map_change2:cgbc"
+rom = "mealybug-tearoom-tests/ppu/m3_lcdc_bg_map_change2.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_lcdc_bg_map_change2_cgb_c.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "next:mealybug:mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_change2:cgbc"
+rom = "mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_change2.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_change2_cgb_c.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "next:mealybug:mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change2:cgbc"
+rom = "mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change2.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change2_cgb_c.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "next:mealybug:mealybug-tearoom-tests/ppu/m3_lcdc_win_map_change2:cgbc"
+rom = "mealybug-tearoom-tests/ppu/m3_lcdc_win_map_change2.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_lcdc_win_map_change2_cgb_c.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "next:mealybug:mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change:cgbc"
+rom = "mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change_cgb_c.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "next:mealybug:mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change_variant:cgbc"
+rom = "mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change_variant.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change_variant_cgb_c.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "next:mooneye_wilbertpol:mooneye-test-suite-wilbertpol/acceptance/gpu/ly_lyc_153-GS:dmg"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/ly_lyc_153-GS.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye_ed"
+marker = 237
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+[[case]]
+id = "next:mooneye_wilbertpol:mooneye-test-suite-wilbertpol/acceptance/gpu/ly_lyc_153-C:cgb"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/ly_lyc_153-C.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye_ed"
+marker = 237
+timeout_frames = 3560
+timeout_cycles = 249997440

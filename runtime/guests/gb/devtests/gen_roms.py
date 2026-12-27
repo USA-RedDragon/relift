@@ -197,6 +197,17 @@ def nr52_power_cycle():
     return cartridge([(0x150, main), (FAIL_AT, FAIL)], cgb=True)
 
 
+def cgb_video_gate(cgb):
+    main = (
+        bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+        + write(0xFF4F, 0) + load(0xFF4F) + check(0xFE) + write(0x8000, 0x4E)
+        + write(0xFF4F, 1) + load(0xFF4F) + check(0xFF if cgb else 0xFE) + write(0x8000, 0xDA)
+        + write(0xFF4F, 0) + load(0xFF4F) + check(0xFE) + load(0x8000) + check(0x4E if cgb else 0xDA)
+        + write(0xFF4F, 1) + load(0x8000) + check(0xDA) + PASS
+    )
+    return cartridge([(0x150, main), (FAIL_AT, FAIL)], cgb=cgb)
+
+
 ROMS = {
     "cb-fetch-dma.gb": cb_fetch_during_dma,
     "irq-priority-ladder.gb": irq_priority_ladder,
@@ -207,6 +218,8 @@ ROMS = {
     "sgb-header-no-flag.gb": lambda: sgb_header_gate(flag=0),
     "sgb-header-old-licensee.gb": lambda: sgb_header_gate(licensee=1),
     "nr52-power-cycle.gb": nr52_power_cycle,
+    "cgb-video-gate.gb": lambda: cgb_video_gate(True),
+    "dmg-video-gate.gb": lambda: cgb_video_gate(False),
 }
 
 
