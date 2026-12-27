@@ -594,6 +594,8 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
             VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
         VkFilter filter = programs->texture->linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
         VkSamplerCreateInfo sampler = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = filter, .minFilter = filter,
+            .mipmapMode = programs->texture->mip_linear ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST,
+            .minLod = programs->texture->min_lod, .maxLod = programs->texture->max_lod,
             .addressModeU = modes[programs->texture->clamp_x], .addressModeV = modes[programs->texture->clamp_y],
             .addressModeW = programs->texture->volume ? modes[programs->texture->clamp_z] : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
         VkFormat fmt = programs->texture->block_format ? (VkFormat)programs->texture->block_format :
@@ -694,8 +696,7 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     if (t[6] || t[7])
         rl_orbis_pm4_fail(p, k, "unsupported texture metadata or control");
     uint32_t level = (t[3] >> 12) & 15, last = (t[3] >> 16) & 15, max_mip = (t[5] >> 4) & 15;
-    /** @brief Mesa gfx10-rsrc.json SQ_IMG_SAMP_WORD1/2: MIN_LOD and
-     * MAX_LOD zero, MIP_FILTER none. Only BASE_LEVEL can be accessed. */
+    /** @brief Only BASE_LEVEL can be sampled until derivative selection is proven. */
     if (level > last || last > max_mip)
         rl_orbis_pm4_fail(p, k, "unsupported texture BASE_LEVEL, LAST_LEVEL or MAX_MIP");
     uint32_t format = (t[1] >> 20) & 511;
@@ -764,10 +765,21 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     texture->clamp_y = (t[8] >> 3) & 7;
     if (texture->clamp_x > 2 || texture->clamp_y > 2 || (!texture->combined && (t[8] & 63) != 18))
         rl_orbis_pm4_fail(p, k, "unsupported sampler CLAMP_X or CLAMP_Y");
-    texture->linear = texture->combined && t[10] == (5u << 20);
+    /** @brief Mesa ac_descriptors.c uses unsigned fixed-point LOD with eight
+     * fraction bits. radv_sampler.c maps POINT and LINEAR mip modes. */
+    uint32_t mip_filter = (t[10] >> 26) & 3;
+    uint32_t filters = t[10] & ~(3u << 26);
+    uint32_t min_lod = t[9] & 4095, max_lod = (t[9] >> 12) & 4095;
+    if ((t[9] || mip_filter) && level != last)
+        rl_orbis_pm4_fail(p, k, "unsupported multi-level sampler LOD or FILTER");
+    texture->min_lod = min_lod / 256.0f;
+    texture->max_lod = max_lod / 256.0f;
+    texture->mip_linear = mip_filter == 2;
+    texture->linear = texture->combined && filters == (5u << 20);
     if ((t[8] & ~0x81FFu) != (texture->linear ? 0 : 1u << 27))
         rl_orbis_pm4_fail(p, k, "unsupported sampler TRUNC_COORD, anisotropy or control");
-    if (t[9] || (!texture->linear && t[10]) || t[11])
+    if ((t[9] >> 24) || min_lod > max_lod || max_lod > 15 * 256 || mip_filter == 3 ||
+        (!texture->combined && (mip_filter || t[9])) || (!texture->linear && filters) || t[11])
         rl_orbis_pm4_fail(p, k, "unsupported sampler LOD, FILTER or border control");
     uint32_t w = 1 + ((t[1] >> 30) | ((t[2] & 4095) << 2));
     uint32_t h = 1 + ((t[2] >> 14) & 16383);
@@ -1270,7 +1282,7 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
         VkFormatProperties sample_props;
         query((VkPhysicalDevice)(uintptr_t)v->phys, fmt, &sample_props);
         uint32_t required = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
-        if (sample->linear)
+        if (sample->linear || sample->mip_linear)
             required |= VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
         if ((sample_props.optimalTilingFeatures & required) != required)
             return rl_orbis_pm4_fail(p, k, "missing Vulkan sampled texture format features for %u", (unsigned)fmt);

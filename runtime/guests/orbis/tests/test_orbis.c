@@ -3540,6 +3540,22 @@ TEST(orbis_gfx10_submit_graphics)
     memcpy(image + (tail - g_data), filtered, sizeof filtered);
     image[0x5C] = 2;
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    filtered[19] = (3840 << 12) | 128;
+    for (unsigned mip_filter = 1; mip_filter <= 2; mip_filter++) {
+        filtered[20] = (5 << 20) | (mip_filter << 26);
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    }
+    filtered[19] = (64 << 12) | 128;
+    memcpy(image + (tail - g_data), filtered, sizeof filtered);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "sampler LOD"));
+    filtered[19] = 256 << 12;
+    filtered[13] |= 1 << 16;
+    filtered[14] = 0;
+    filtered[15] = 1 << 4;
+    memcpy(image + (tail - g_data), filtered, sizeof filtered);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "multi-level"));
+    memcpy(filtered, sample, sizeof filtered);
     uint32_t repeated[sizeof Filtered / 4];
     memcpy(repeated, Filtered, sizeof repeated);
     CHECK_EQ(repeated[101], 0x3D800000);
