@@ -87,8 +87,10 @@ fn lds_shares_values_between_two_guest_waves() {
     assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
 }
 fn run(p: &[u32], o: &Options) -> relift_gpu_spvi::group::Done {
-    let spv = lower_with(p, o).unwrap();
-    spirv_val(&spv);
+    run_spv(&lower_with(p, o).unwrap(), o)
+}
+fn run_spv(spv: &[u32], o: &Options) -> relift_gpu_spvi::group::Done {
+    spirv_val(spv);
     let mut env = env();
     env.uniforms.insert((0, ABI_BINDING), 0x10000);
     env.uniforms.insert((0, MEMORY_BINDING), 0x100000);
@@ -96,7 +98,7 @@ fn run(p: &[u32], o: &Options) -> relift_gpu_spvi::group::Done {
         regions: vec![(0x10000, vec![0; 512]), (0x100000, vec![255; 256])],
     };
     run_workgroup(
-        &spv,
+        spv,
         &env,
         &Memory { regions: vec![] },
         mem,
@@ -106,6 +108,39 @@ fn run(p: &[u32], o: &Options) -> relift_gpu_spvi::group::Done {
     )
     .unwrap()
 }
+#[test]
+fn lds_float_extrema_contend_on_one_word_across_waves() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.workgroup.as_mut().unwrap().lds_blocks = 1;
+    for (op, rtn, expected) in [
+        (0xd8480000, 0xd8c80000, 0x3f800000),
+        (0xd84c0000, 0xd8cc0000, 0x3f80003f),
+    ] {
+        let p = prog(&[
+            vop1(1, 1, int(0)),
+            vec![vop2(29, 2, 255, 0)[0], 0x3f800000],
+            vop1(1, 3, int(-1)),
+            vopc(210, int(0), 0),
+            vec![0xd8340000, 0x00000301],
+            sop1(3, EXEC_LO, int(-1)),
+            sopp(10, 0),
+            vec![op, 0x00000201],
+            sopp(10, 0),
+            vec![rtn, 0x03000201],
+            vop2(26, 4, int(2), 0),
+            global(28, 0, 4, 3, 0, 0),
+        ]);
+        let p = Isa::Ps5.decode_all(&p).unwrap();
+        let spv = Isa::Ps5.lower(&p, &o).unwrap();
+        let mut done = run_spv(&spv, &o);
+        for lane in 0..64u64 {
+            assert_eq!(done.mem.read(0x100000 + 4 * lane, 4), expected);
+        }
+        assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
+    }
+}
+
 #[test]
 fn two_waves_atomically_increment_one_lds_word() {
     let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);

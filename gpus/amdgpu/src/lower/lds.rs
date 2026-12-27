@@ -37,8 +37,14 @@ impl Tx {
         let Some((var, words)) = self.lds else {
             return unsupported(i, "requires wave32 LDS allocation");
         };
+        let float = i.isa == crate::Isa::Ps5
+            && matches!(
+                i.name(),
+                "DS_MIN_F32" | "DS_MAX_F32" | "DS_MIN_RTN_F32" | "DS_MAX_RTN_F32"
+            );
         let (width, pair) = match i.name() {
             "DS_READ_B32" | "DS_WRITE_B32" | "DS_ADD_U32" | "DS_ADD_RTN_U32" => (1, false),
+            _ if float => (1, false),
             "DS_READ_B64" | "DS_WRITE_B64" => (2, false),
             "DS_READ_B128" | "DS_WRITE_B128" => (4, false),
             "DS_READ2_B32" | "DS_WRITE2_B32" => (1, true),
@@ -83,7 +89,12 @@ impl Tx {
                             t.set_vreg(f("VDST") + width * j + k, lane, v);
                         } else {
                             let v = t.vreg(if j == 0 { f("DATA0") } else { f("DATA1") } + k, lane);
-                            if matches!(i.name(), "DS_ADD_U32" | "DS_ADD_RTN_U32") {
+                            if float {
+                                let old = t.atomic_float(p, v, i.name().starts_with("DS_MAX"), 2);
+                                if i.name().contains("_RTN_") {
+                                    t.set_vreg(f("VDST"), lane, old);
+                                }
+                            } else if matches!(i.name(), "DS_ADD_U32" | "DS_ADD_RTN_U32") {
                                 let workgroup = t.cu(2);
                                 let relaxed = t.cu(0);
                                 let old =
