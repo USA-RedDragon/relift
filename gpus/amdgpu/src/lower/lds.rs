@@ -13,7 +13,8 @@ impl Tx {
         if self.wave64
             && !matches!(
                 i.name(),
-                "DS_MIN_F32"
+                "DS_BPERMUTE_B32"
+                    | "DS_MIN_F32"
                     | "DS_MAX_F32"
                     | "DS_MAX_U32"
                     | "DS_AND_B32"
@@ -33,9 +34,13 @@ impl Tx {
                 let addr = t.opk(op::I_ADD, addr, f("OFFSET0"));
                 let src = t.opk(op::SHIFT_RIGHT_LOGICAL, addr, 2);
                 let src = t.opk(op::BITWISE_AND, src, 31);
-                let active = t.op(op::SHIFT_RIGHT_LOGICAL, exec, src);
-                let active = t.opk(op::BITWISE_AND, active, 1);
-                let active = t.nz(active);
+                let src = if t.wave64 {
+                    let half = t.opk(op::BITWISE_AND, lane, 32);
+                    t.op(op::BITWISE_OR, half, src)
+                } else {
+                    src
+                };
+                let active = t.source_active(exec, src);
                 let value = t.vreg(f("DATA0"), src);
                 let value = t.sel(active, value, zero);
                 let p = t.staged_lane(lane);
