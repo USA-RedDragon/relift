@@ -2,6 +2,148 @@ use super::common::*;
 use relift_gpu_spvi::Module;
 
 #[test]
+fn ps5_wave64_image_fault_uses_both_halves() {
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options, fault};
+    let mut o = Options::compute_wave(16, [33, 1, 1], 0, 0);
+    o.wave64 = true;
+    let inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![u32::MAX; 64],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    let mut faults = Vec::new();
+    for op in [0, 8] {
+        for high in [0, 1] {
+            let words = prog(&[
+                sop1(3, EXEC_LO, int(0)),
+                sop1(3, EXEC_HI, int(high)),
+                mimg(op, 1, 1, true, [0, 4, 2, 0]),
+            ]);
+            let p = Isa::Ps5.decode_all(&words).unwrap();
+            let spv = Isa::Ps5.lower(&p, &o).unwrap();
+            spirv_val(&spv);
+            let r = execute_module(&spv, &o, &inv, [0; 3], 0);
+            assert_eq!(r.mem, inv.mem);
+            faults.push(r.abi[ABI_FAULT as usize]);
+        }
+    }
+    assert_eq!(faults, [0, fault::IMAGE, 0, fault::IMAGE]);
+}
+
+#[test]
+fn ps5_wave64_masks_follow_the_actual_tail() {
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options};
+    let words = prog(&[
+        vop2(26, 3, int(2), 0),
+        vop3(869, 1, [int(-1), int(0), 0]),
+        vop3(870, 1, [int(-1), v(1), 0]),
+        global(28, 0, 3, 1, 0, 0),
+        vopc(193, int(31), 1),
+        sopp(6, 8),
+        vop2(1, 2, int(7), 1),
+        sop1(36, 8, VCC_LO),
+        sopp(4, 5),
+        sopp(8, 4),
+        sop2(17, EXEC_LO, EXEC_LO, 8),
+        global(28, 0, 3, 2, 0, 512),
+        sopp(12, 0),
+    ]);
+    let p = Isa::Ps5.decode_all(&words).unwrap();
+    let inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![u32::MAX; 256],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    for n in [33u32, 64, 65] {
+        let mut o = Options::compute_wave(2, [n, 1, 1], 0, 0);
+        o.wave64 = true;
+        let spv = Isa::Ps5.lower(&p, &o).unwrap();
+        spirv_val(&spv);
+        for wave in 0..n.div_ceil(64) {
+            let r = execute_module(&spv, &o, &inv, [0; 3], wave);
+            assert_eq!(r.abi[ABI_FAULT as usize], 0);
+            for id in 0..128u32 {
+                let active = id / 64 == wave && id < n;
+                assert_eq!(
+                    r.mem[id as usize],
+                    if active { id % 64 } else { u32::MAX },
+                    "n={n} wave={wave} lane={id}"
+                );
+                assert_eq!(
+                    r.mem[128 + id as usize],
+                    if active && wave == 0 {
+                        if id < 32 { 7 } else { id }
+                    } else {
+                        u32::MAX
+                    },
+                    "mask n={n} wave={wave} lane={id}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ps5_wave64_carry_consumes_the_corresponding_half() {
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options};
+    let words = prog(&[
+        vop2(26, 3, int(2), 0),
+        [sop1(3, 6, LIT), vec![0xffff_ffe0]].concat(),
+        vop3b(783, 1, 8, [6, v(0), 0]),
+        vop3(257, 2, [int(7), v(0), 8]),
+        global(28, 0, 3, 2, 0, 0),
+        vopc(193, int(31), 0),
+        vop2(40, 4, int(-1), 0),
+        global(28, 0, 3, 4, 0, 256),
+        vop2(1, 5, int(7), 0),
+        global(28, 0, 3, 5, 0, 512),
+        sopp(12, 0),
+    ]);
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.wave64 = true;
+    let p = Isa::Ps5.decode_all(&words).unwrap();
+    let spv = Isa::Ps5.lower(&p, &o).unwrap();
+    spirv_val(&spv);
+    let inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![0; 192],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    let r = execute_module(&spv, &o, &inv, [0; 3], 0);
+    assert_eq!(r.abi[ABI_FAULT as usize], 0);
+    for i in 0..64u32 {
+        let j = i as usize;
+        assert_eq!(r.mem[j], if i < 32 { 7 } else { i });
+        assert_eq!(r.mem[64 + j], if i < 32 { i.wrapping_sub(1) } else { i });
+        assert_eq!(r.mem[128 + j], if i == 0 { 7 } else { i });
+    }
+}
+
+#[test]
+fn ps5_wave64_refuses_unproved_pass_dependencies() {
+    let mut o = relift_gpu_amdgpu::lower::Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.wave64 = true;
+    for (words, why) in [
+        (vopc(193, VCC_LO, 0), "wave64 overlap"),
+        (vop3(193, 8, [8, v(0), 0]), "wave64 overlap"),
+        (vop1(2, 9, v(0)), "V_READFIRSTLANE_B32"),
+        (vop3(864, 10, [v(3), 8, 0]), "V_READLANE_B32"),
+        (vop3(865, 3, [int(42), 8, 0]), "V_WRITELANE_B32"),
+        (vec![vop2(37, 2, 250, 0)[0], 0x4f011102], "V_ADD_NC_U32"),
+        (vop3(888, 2, [v(2), 4, 6]), "V_PERMLANEX16_B32"),
+        (sopk(27, 16, 0), "S_SUBVECTOR_LOOP_BEGIN"),
+        (sopk(28, 16, 0), "S_SUBVECTOR_LOOP_END"),
+    ] {
+        let p = Isa::Ps5.decode_all(&prog(&[words])).unwrap();
+        let e = Isa::Ps5.lower(&p, &o).unwrap_err();
+        assert!(e.to_string().contains(why), "{e}");
+    }
+}
+
+#[test]
 fn ps5_wave64_single_lane_group_store_has_a_bounded_address() {
     let words = [
         0x7e000202, 0x34000082, 0x7e020202, 0xdc708000, 0x100, 0xbf810000,
@@ -15,12 +157,12 @@ fn ps5_wave64_single_lane_group_store_has_a_bounded_address() {
     let mut aliasing = words;
     aliasing[1] ^= 2;
     let p = Isa::Ps5.decode_all(&aliasing).unwrap();
-    assert!(Isa::Ps5.lower(&p, &o).is_err());
+    assert!(relift_gpu_amdgpu::lower::ps5_group_store(&p, o.user_sgprs).is_none());
 
     let mut wide = relift_gpu_amdgpu::lower::Options::compute_wave(2, [2, 1, 1], 1, 0);
     wide.wave64 = true;
     let p = Isa::Ps5.decode_all(&words).unwrap();
-    assert!(Isa::Ps5.lower(&p, &wide).is_err());
+    spirv_val(&Isa::Ps5.lower(&p, &wide).unwrap());
 }
 
 #[test]

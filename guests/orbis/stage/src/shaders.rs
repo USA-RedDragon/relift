@@ -262,6 +262,13 @@ fn add(
         } else {
             (raw.then(|| buffer_window(&program, users)).transpose()?, 0)
         };
+        if wave64
+            && raw
+            && !multi_lane
+            && !relift_gpu_amdgpu::lower::ps5_single_lane_raw_copy(&program, users)
+        {
+            return Err("unsupported wave64 workgroup program".into());
+        }
         let mut options = if native {
             Options::compute_wave(users, threads, 1, 0)
         } else {

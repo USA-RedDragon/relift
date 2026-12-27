@@ -60,12 +60,12 @@ impl Tx {
             0..=127 => self.sreg(c),
             240..=248 => self.cu(F32_INLINE[(c - 240) as usize]),
             251 => {
-                let v = self.sreg(VCC_LO);
+                let v = self.mask_union(VCC_LO);
                 let z = self.testk(op::I_EQUAL, v, 0);
                 self.bit(z)
             }
             252 => {
-                let v = self.sreg(EXEC_LO);
+                let v = self.mask_union(EXEC_LO);
                 let z = self.testk(op::I_EQUAL, v, 0);
                 self.bit(z)
             }

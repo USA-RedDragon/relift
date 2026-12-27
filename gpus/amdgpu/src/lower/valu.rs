@@ -532,7 +532,8 @@ impl Tx {
             "V_FLOOR_F32" => self.fext(glsl::FLOOR, a),
             "V_CNDMASK_B32" => {
                 need(2)?;
-                let s = self.op(op::SHIFT_RIGHT_LOGICAL, mask, lane);
+                let index = self.bit_index(lane);
+                let s = self.op(op::SHIFT_RIGHT_LOGICAL, mask, index);
                 let s = self.opk(op::BITWISE_AND, s, 1);
                 let on = self.nz(s);
                 self.sel(on, b, a)
@@ -756,10 +757,24 @@ impl Tx {
                 let n = self.un(op::BIT_COUNT, a);
                 self.op(op::I_ADD, n, b)
             }
-            "V_MBCNT_LO_U32_B32" => {
+            "V_MBCNT_LO_U32_B32" | "V_MBCNT_HI_U32_B32"
+                if self.wave64 || name == "V_MBCNT_LO_U32_B32" =>
+            {
+                let index = self.bit_index(lane);
                 let one = self.cu(1);
-                let m = self.op(op::SHIFT_LEFT_LOGICAL, one, lane);
+                let m = self.op(op::SHIFT_LEFT_LOGICAL, one, index);
                 let m = self.op(op::I_SUB, m, one);
+                let m = if self.wave64 {
+                    let all = self.cu(u32::MAX);
+                    let zero = self.cu(0);
+                    if name == "V_MBCNT_LO_U32_B32" {
+                        self.lane_word(m, all, lane)
+                    } else {
+                        self.lane_word(zero, m, lane)
+                    }
+                } else {
+                    m
+                };
                 let v = self.op(op::BITWISE_AND, a, m);
                 let n = self.un(op::BIT_COUNT, v);
                 self.op(op::I_ADD, n, b)
@@ -1044,6 +1059,7 @@ impl Tx {
         let carry = name.contains("_CO_");
         let mut args = Vec::new();
         let mut mask_src = None;
+        let mut scalar_inputs = Vec::new();
         for o in i.op().operands.iter().filter(|o| o.input) {
             let Some(f) = o.field else {
                 continue;
@@ -1077,6 +1093,12 @@ impl Tx {
                 "VSRC1" => Src::Vgpr(code),
                 _ => self.vsrc(i, code)?,
             };
+            if self.wave64 && matches!(src, Src::Uniform(_)) && f != "LITERAL" {
+                scalar_inputs.push(code);
+                if wide {
+                    scalar_inputs.push(code + 1);
+                }
+            }
             let k = match f {
                 "SRC0" => Some(0),
                 "SRC1" => Some(1),
@@ -1139,11 +1161,48 @@ impl Tx {
         } else {
             Out::Value
         };
+        if self.wave64
+            && let Out::Mask(d) | Out::Carry(d) = out
+            && d != NULL
+        {
+            if d > EXEC_LO || d == 124 || !d.is_multiple_of(2) {
+                return unsupported(i, "invalid wave64 mask destination");
+            }
+            if scalar_inputs.contains(&d)
+                || (d == VCC_LO && scalar_inputs.contains(&251))
+                || (d == EXEC_LO && scalar_inputs.contains(&252))
+            {
+                return unsupported(
+                    i,
+                    "wave64 overlap between scalar source and low mask output",
+                );
+            }
+        }
+        let upper = if self.wave64 && uses_mask {
+            let c = mask_src.unwrap_or(VCC_LO);
+            if c < 128 && c != NULL && (!c.is_multiple_of(2) || c == 124) {
+                return unsupported(i, "invalid wave64 mask source");
+            }
+            let pair = self.scode64(i, c, false)?;
+            self.hi(pair)
+        } else {
+            mask
+        };
         let vdst = if is_cmp { 0 } else { self.vfield(i, "VDST")? };
         let acc = self.var(0);
         let zero = self.cu(0);
         self.st(acc, zero);
+        let high = (self.wave64 && !matches!(out, Out::Value)).then(|| {
+            let h = self.var(0);
+            self.st(h, zero);
+            h
+        });
         self.lanes(exec, |t, lane| {
+            let mask = if uses_mask {
+                t.lane_word(mask, upper, lane)
+            } else {
+                mask
+            };
             let x: Vec<u32> = args.iter().map(|&a| t.arg(a, lane)).collect();
             let bit = match out {
                 Out::Value if half_add => {
@@ -1208,7 +1267,8 @@ impl Tx {
                     }
                 }
                 Out::Carry(_) => {
-                    let s = t.op(op::SHIFT_RIGHT_LOGICAL, mask, lane);
+                    let index = t.bit_index(lane);
+                    let s = t.op(op::SHIFT_RIGHT_LOGICAL, mask, index);
                     let cin = t.opk(op::BITWISE_AND, s, 1);
                     let (r, c) = t.vcarry(i, &x, cin)?;
                     dst.store(t, vdst, lane, r, unused);
@@ -1217,7 +1277,17 @@ impl Tx {
             };
             if let Some(b) = bit {
                 let b = t.bit(b);
-                let b = t.op(op::SHIFT_LEFT_LOGICAL, b, lane);
+                let index = t.bit_index(lane);
+                let b = t.op(op::SHIFT_LEFT_LOGICAL, b, index);
+                let b = if let Some(h) = high {
+                    let old = t.ld(h);
+                    let hi = t.lane_word(zero, b, lane);
+                    let new = t.op(op::BITWISE_OR, old, hi);
+                    t.st(h, new);
+                    t.lane_word(b, zero, lane)
+                } else {
+                    b
+                };
                 let m = t.ld(acc);
                 let m = t.op(op::BITWISE_OR, m, b);
                 t.st(acc, m);
@@ -1232,6 +1302,12 @@ impl Tx {
                     return unsupported(i, "scalar destination");
                 }
                 self.set_sreg(d, m);
+                if let Some(h) = high
+                    && d != NULL
+                {
+                    let hi = self.ld(h);
+                    self.set_sreg(d + 1, hi);
+                }
             }
         }
         Ok(())

@@ -292,7 +292,7 @@ pub fn ps5_group_store(program: &[Inst], users: u32) -> Option<(u32, i32)> {
 }
 
 /// A singleton wave64 workgroup copies one dword within one raw descriptor.
-pub(super) fn ps5_single_lane_raw_copy(program: &[Inst], users: u32) -> bool {
+pub fn ps5_single_lane_raw_copy(program: &[Inst], users: u32) -> bool {
     let [load, wait, store, end] = program else {
         return false;
     };

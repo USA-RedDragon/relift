@@ -190,7 +190,12 @@ impl Tx {
 
     /// Reports `bad` resources of a wave with lanes running.
     fn resource_fault(&mut self, b: &Buf, bad: u32, bits: u32) {
-        let any = self.nz(b.exec);
+        let active = if self.wave64 {
+            self.mask_union(EXEC_LO)
+        } else {
+            b.exec
+        };
+        let any = self.nz(active);
         let report = self.and_b(bad, any);
         self.fault_if(report, bits);
     }

@@ -90,6 +90,7 @@ pub(super) struct Tx {
     sampler_var: Option<u32>,
     pub waves: Option<u32>,
     pub lds: Option<(u32, u32)>,
+    pub(super) wave64: bool,
     lane_array: Option<u32>,
     indexed_bank: Option<u32>,
     /// The graphics form's registers: scalar by operand code (SCC at
@@ -193,6 +194,7 @@ impl Tx {
             sampler_var: None,
             waves: None,
             lds: None,
+            wave64: o.wave64 && o.workgroup.is_some(),
             lane_array: None,
             indexed_bank: None,
             sregs: BTreeMap::new(),
@@ -560,7 +562,7 @@ impl Tx {
     }
 
     fn indexed_ptr(&mut self, reg: u32, lane: u32) -> u32 {
-        let base = self.opk(op::SHIFT_LEFT_LOGICAL, reg, 5);
+        let base = self.opk(op::SHIFT_LEFT_LOGICAL, reg, if self.wave64 { 6 } else { 5 });
         let index = self.op(op::I_ADD, base, lane);
         if self.kat {
             let word = self.opk(op::I_ADD, index, KAT_VGPR);
@@ -647,7 +649,7 @@ impl Tx {
                 a
             } else {
                 let a = self.m.id();
-                let len = self.cu(32);
+                let len = self.cu(self.width());
                 inst(&mut self.m.types, op::TYPE_ARRAY, &[a, self.u32t, len]);
                 self.lane_array = Some(a);
                 a
@@ -703,7 +705,36 @@ impl Tx {
         Ok(())
     }
 
-    /// Runs `body` for each lane set in the `u32` mask `exec`, lane 0
+    fn width(&self) -> u32 {
+        if self.wave64 { 64 } else { 32 }
+    }
+
+    pub(super) fn mask_union(&mut self, reg: u32) -> u32 {
+        let lo = self.sreg(reg);
+        if !self.wave64 {
+            return lo;
+        }
+        let hi = self.sreg(reg + 1);
+        self.op(op::BITWISE_OR, lo, hi)
+    }
+
+    pub(super) fn bit_index(&mut self, lane: u32) -> u32 {
+        if self.wave64 {
+            self.opk(op::BITWISE_AND, lane, 31)
+        } else {
+            lane
+        }
+    }
+
+    pub(super) fn lane_word(&mut self, lo: u32, hi: u32, lane: u32) -> u32 {
+        if !self.wave64 {
+            return lo;
+        }
+        let first = self.testk(op::U_LESS_THAN, lane, 32);
+        self.sel(first, lo, hi)
+    }
+
+    /// Runs `body` for each lane set in EXEC, lane 0
     /// first, giving it the lane number. In the graphics form the
     /// invocation is lane 0 of a one-lane wave.
     pub fn lanes<F: FnOnce(&mut Tx, u32) -> Res<()>>(&mut self, exec: u32, body: F) -> Res<()> {
@@ -727,12 +758,19 @@ impl Tx {
         self.m.emit_void(op::BRANCH, &[header]);
         self.m.emit_void(op::LABEL, &[header]);
         let l = self.ld(lv);
-        let go = self.testk(op::U_LESS_THAN, l, 32);
+        let go = self.testk(op::U_LESS_THAN, l, self.width());
         self.m.emit_void(op::LOOP_MERGE, &[merge, cont, 0]);
         self.m
             .emit_void(op::BRANCH_CONDITIONAL, &[go, inner, merge]);
         self.m.emit_void(op::LABEL, &[inner]);
-        let sh = self.op(op::SHIFT_RIGHT_LOGICAL, exec, l);
+        let word = if self.wave64 {
+            let hi = self.sreg(EXEC_LO + 1);
+            self.lane_word(exec, hi, l)
+        } else {
+            exec
+        };
+        let bit = self.bit_index(l);
+        let sh = self.op(op::SHIFT_RIGHT_LOGICAL, word, bit);
         let b = self.opk(op::BITWISE_AND, sh, 1);
         let on = self.nz(b);
         self.m.emit_void(op::SELECTION_MERGE, &[skip, 0]);
@@ -997,10 +1035,10 @@ impl Tx {
         let (v, zero) = match name {
             "S_CBRANCH_SCC0" => (self.scc(), true),
             "S_CBRANCH_SCC1" => (self.scc(), false),
-            "S_CBRANCH_VCCZ" => (self.sreg(VCC_LO), true),
-            "S_CBRANCH_VCCNZ" => (self.sreg(VCC_LO), false),
-            "S_CBRANCH_EXECZ" => (self.sreg(EXEC_LO), true),
-            "S_CBRANCH_EXECNZ" => (self.sreg(EXEC_LO), false),
+            "S_CBRANCH_VCCZ" => (self.mask_union(VCC_LO), true),
+            "S_CBRANCH_VCCNZ" => (self.mask_union(VCC_LO), false),
+            "S_CBRANCH_EXECZ" => (self.mask_union(EXEC_LO), true),
+            "S_CBRANCH_EXECNZ" => (self.mask_union(EXEC_LO), false),
             _ => return unsupported(i, "branch"),
         };
         let o = if zero { op::I_EQUAL } else { op::I_NOT_EQUAL };
@@ -1167,7 +1205,7 @@ impl Tx {
     /// WorkgroupId and LocalInvocationIndex address a group and a wave,
     /// respectively. RDNA local IDs increment X first, then Y and Z.
     fn wave_inputs(&mut self, g: super::Workgroup, users: u32) -> Res<()> {
-        let bad = || LowerError::Unsupported("gfx10_3: invalid wave32 workgroup state".into());
+        let bad = || LowerError::Unsupported("gfx10_3: invalid wave workgroup state".into());
         let count = g
             .threads
             .into_iter()
@@ -1176,7 +1214,8 @@ impl Tx {
         if count == 0 || count > 1024 || g.group_ids > 7 || g.thread_components > 2 || users > 16 {
             return Err(bad());
         }
-        self.waves = Some(count.div_ceil(32));
+        let width = self.width();
+        self.waves = Some(count.div_ceil(width));
         if g.group_ids != 0 {
             let ty = self.m.t_vec(self.u32t, 3);
             let var = self.io_var(STORAGE_INPUT, ty, None, Some(26));
@@ -1192,9 +1231,14 @@ impl Tx {
         }
         let index = self.io_var(STORAGE_INPUT, self.u32t, None, Some(29));
         let wave = self.ld(index);
-        let base = self.opk(op::I_MUL, wave, 32);
-        let last = self.testk(op::I_EQUAL, wave, (count - 1) / 32);
-        let mask = self.selk(last, u32::MAX >> ((32 - count % 32) % 32), u32::MAX);
+        let base = self.opk(op::I_MUL, wave, width);
+        let last = self.testk(op::I_EQUAL, wave, (count - 1) / width);
+        let tail = u64::MAX >> (63 - (count - 1) % width);
+        let mask = self.selk(last, tail as u32, u32::MAX);
+        if self.wave64 {
+            let hi = self.selk(last, (tail >> 32) as u32, u32::MAX);
+            self.set_sreg(EXEC_LO + 1, hi);
+        }
         self.set_sreg(EXEC_LO, mask);
         self.lanes(mask, |t, lane| {
             let mut linear = t.op(op::I_ADD, base, lane);
@@ -1477,7 +1521,7 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
         let mut todo = vec![0usize];
         while let Some(k) = todo.pop() {
             let Some(i) = p.get(k) else {
-                return form("gfx10_3: reachable path past end of wave32 compute");
+                return form("gfx10_3: reachable path past end of wave compute");
             };
             if std::mem::replace(&mut live[k], true) {
                 continue;
@@ -1496,7 +1540,7 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
                 || i.name().contains("_F16")
                 || i.name().starts_with("V_PK_")
             {
-                return unsupported(i, "wave32 compute");
+                return unsupported(i, "wave compute");
             }
         }
     }
@@ -1534,25 +1578,26 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
         return form("gfx10_3: only compute, vertex and pixel programs");
     }
     if o.wave64 && !point {
-        let singleton = o.workgroup.is_some_and(|g| {
-            g.threads == [1, 1, 1]
-                && g.group_ids == 1
-                && g.thread_components == 0
-                && g.lds_blocks == 0
-        });
-        let bounded_raw = o.workgroup.is_some_and(|g| {
-            matches!(g.threads, [2..=32, 1, 1])
-                && g.group_ids == 1
-                && g.thread_components == 0
-                && g.lds_blocks == 0
-                && super::ps5_raw_lane_copy_window(p, o.user_sgprs, g.threads[0]).is_ok()
-        });
-        if !(bounded_raw
-            || (singleton
-                && (super::ps5_group_store(p, o.user_sgprs).is_some()
-                    || super::ps5_single_lane_raw_copy(p, o.user_sgprs))))
-        {
+        if o.workgroup.is_none() || p.first().is_none_or(|i| i.isa != crate::Isa::Ps5) {
             return form("gfx10_3: unsupported wave64 workgroup program");
+        }
+        for (i, _) in p.iter().zip(&live).filter(|(_, l)| **l) {
+            if i.name().starts_with("S_SUBVECTOR_LOOP")
+                || matches!(
+                    i.name(),
+                    "V_PERMLANEX16_B32"
+                        | "V_READFIRSTLANE_B32"
+                        | "V_READLANE_B32"
+                        | "V_WRITELANE_B32"
+                        | "S_BARRIER"
+                )
+                || matches!(
+                    i.encoding().name,
+                    "ENC_DS" | "VOP2_VOP_DPP16" | "ENC_EXP" | "ENC_VINTRP"
+                )
+            {
+                return unsupported(i, "wave64 compute");
+            }
         }
     }
     let phases = o.workgroup.is_some()
@@ -1657,7 +1702,7 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
             )
         })
     {
-        let ty = t.m.t_array(t.u32t, 256 * 32);
+        let ty = t.m.t_array(t.u32t, 256 * t.width());
         let pt = t.m.t_ptr(STORAGE_FUNCTION, ty);
         let var = t.m.id();
         inst(&mut t.prologue, op::VARIABLE, &[pt, var, STORAGE_FUNCTION]);
