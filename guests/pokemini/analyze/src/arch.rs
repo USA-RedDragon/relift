@@ -4,11 +4,11 @@
 //! bytes known to be there, and the entry state of a frame.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use relift_cpu_s1c88::{HALF, Options, lift_bytes, physical, regs};
-use relift_discover::arch::{Arch, Insn, kind_of};
+use relift_discover::arch::{Arch, Insn, LiftCache, kind_of};
 use relift_discover::val::Val;
 use relift_ir::Block;
 
@@ -53,7 +53,7 @@ pub(crate) struct Mini<'a> {
     ram: BTreeMap<u32, u8>,
     reset: u64,
     opts: Options,
-    cache: RefCell<HashMap<u64, Option<Rc<Insn>>>>,
+    cache: LiftCache,
     bounded: RefCell<std::collections::BTreeSet<u64>>,
 }
 
@@ -64,7 +64,7 @@ impl<'a> Mini<'a> {
             ram,
             reset,
             opts: crate::analysis::options(),
-            cache: RefCell::new(HashMap::new()),
+            cache: LiftCache::default(),
             bounded: RefCell::default(),
         }
     }
@@ -244,12 +244,7 @@ impl Arch for Mini<'_> {
     }
 
     fn lift(&self, pc: u64) -> Option<Rc<Insn>> {
-        if let Some(x) = self.cache.borrow().get(&pc) {
-            return x.clone();
-        }
-        let x = self.lift_uncached(pc);
-        self.cache.borrow_mut().insert(pc, x.clone());
-        x
+        self.cache.get(pc, || self.lift_uncached(pc))
     }
 
     fn insn_addr(&self, pc: u64) -> Option<u32> {
@@ -310,4 +305,18 @@ impl Arch for Mini<'_> {
     fn low(&self) -> u32 {
         BIOS_END as u32
     }
+}
+
+#[test]
+fn copied_ram_is_lifted_again_in_the_next_image() {
+    let image = Image::new(&[]);
+    let at = 0x1800;
+    let first = Mini::new(image.clone(), BTreeMap::from([(at, 0xF8)]), 0x2200);
+    let pc = u64::from(at);
+    let ret = first.lift(pc).unwrap();
+    assert!(Rc::ptr_eq(&ret, &first.lift(pc).unwrap()));
+    let second = Mini::new(image, BTreeMap::from([(at, CP_A), (at + 1, 7)]), 0x2200);
+    let compare = second.lift(pc).unwrap();
+    assert_eq!((ret.len, compare.len), (1, 2));
+    assert!(Rc::ptr_eq(&ret, &first.lift(pc).unwrap()));
 }

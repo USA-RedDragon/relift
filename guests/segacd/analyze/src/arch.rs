@@ -3,11 +3,9 @@
 //! CPU's map with the boot ROM at `$000000` or over the sub CPU's map with
 //! the recovered PRG-RAM image.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
-pub(crate) use relift_discover::arch::{Arch, Insn, kind_of};
+pub(crate) use relift_discover::arch::{Arch, Insn, LiftCache, kind_of};
 use relift_discover::val::Val;
 use relift_ir::IoMap;
 
@@ -44,7 +42,7 @@ pub(crate) enum Side {
 /// A Mega-CD 68000.
 pub(crate) struct M68k {
     side: Side,
-    cache: RefCell<HashMap<u64, Option<Rc<Insn>>>>,
+    cache: LiftCache,
     opts: relift_cpu_m68k::Options,
 }
 
@@ -60,7 +58,7 @@ impl M68k {
     fn new(side: Side) -> M68k {
         M68k {
             side,
-            cache: RefCell::new(HashMap::new()),
+            cache: LiftCache::default(),
             opts: relift_cpu_m68k::Options::new(IoMap::memory()),
         }
     }
@@ -151,12 +149,7 @@ impl Arch for M68k {
     }
 
     fn lift(&self, pc: u64) -> Option<Rc<Insn>> {
-        if let Some(x) = self.cache.borrow().get(&pc) {
-            return x.clone();
-        }
-        let x = self.lift_uncached(pc);
-        self.cache.borrow_mut().insert(pc, x.clone());
-        x
+        self.cache.get(pc, || self.lift_uncached(pc))
     }
 
     fn insn_addr(&self, pc: u64) -> Option<u32> {

@@ -208,6 +208,25 @@ fn cases(n: usize) -> BTreeSet<u32> {
 }
 
 #[test]
+fn cached_lifts_keep_the_block_address_and_image_identity() {
+    use crate::arch::LiftCache;
+    let image = Toy::new();
+    let cache = LiftCache::default();
+    let insn = cache.get(OUT, || image.lift(OUT)).unwrap();
+    let same = cache.get(OUT, || panic!("lifted twice")).unwrap();
+    assert!(Rc::ptr_eq(&insn, &same));
+    let continuation = OUT | (1 << 32);
+    assert!(cache.get(continuation, || None).is_none());
+    assert!(
+        cache
+            .get(continuation, || panic!("retried a miss"))
+            .is_none()
+    );
+    let remapped = LiftCache::default();
+    assert!(remapped.get(continuation, || Some(insn)).is_some());
+}
+
+#[test]
 fn direct_arithmetic_keeps_only_the_expression_a_table_needs() {
     let mut t = Toy::new();
     t.put(0x100, |mut b| {

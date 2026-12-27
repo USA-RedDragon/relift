@@ -3,12 +3,10 @@
 //! code into, each with its lifter, its memory map and the entry state of a
 //! frame.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use relift_cpu_sh::{Options, Variant, regs};
-use relift_discover::arch::{Arch, Insn, kind_of};
+use relift_discover::arch::{Arch, Insn, LiftCache, kind_of};
 use relift_discover::val::Val;
 use relift_ir::IoMap;
 
@@ -67,7 +65,7 @@ impl Image {
 pub struct Sh4 {
     rom: Rc<[u8]>,
     images: Vec<Image>,
-    cache: RefCell<HashMap<u64, Option<Rc<Insn>>>>,
+    cache: LiftCache,
     opts: Options,
 }
 
@@ -80,7 +78,7 @@ impl Sh4 {
         Sh4 {
             rom,
             images,
-            cache: RefCell::new(HashMap::new()),
+            cache: LiftCache::default(),
             opts: Options::new(IoMap::memory(), Variant::Sh4),
         }
     }
@@ -153,12 +151,7 @@ impl Arch for Sh4 {
     }
 
     fn lift(&self, pc: u64) -> Option<Rc<Insn>> {
-        if let Some(x) = self.cache.borrow().get(&pc) {
-            return x.clone();
-        }
-        let x = self.lift_uncached(pc);
-        self.cache.borrow_mut().insert(pc, x.clone());
-        x
+        self.cache.get(pc, || self.lift_uncached(pc))
     }
 
     fn insn_addr(&self, pc: u64) -> Option<u32> {

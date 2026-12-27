@@ -2,12 +2,10 @@
 //! over the board's power-on address map, its block addresses with the
 //! mode field, and the entry state of a frame.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use relift_cpu_w65c816::{MODE_SET, MODE_SHIFT, Mode, Options, STP, block_addr, lift_bytes, regs};
-use relift_discover::arch::{Arch, Insn, kind_of};
+use relift_discover::arch::{Arch, Insn, LiftCache, kind_of};
 use relift_discover::val::Val;
 use relift_ir::IoMap;
 use relift_snes_formats::{Map, Target, Vectors};
@@ -38,7 +36,7 @@ pub fn unit(addr: u32, mode: Mode) -> u32 {
 pub(crate) struct Snes {
     rom: Rc<[u8]>,
     map: Map,
-    cache: RefCell<HashMap<u64, Option<Rc<Insn>>>>,
+    cache: LiftCache,
     opts: Options,
     interrupts: bool,
 }
@@ -51,7 +49,7 @@ impl Snes {
                 .any(|a| a != 0),
             rom: Rc::from(rom),
             map,
-            cache: RefCell::new(HashMap::new()),
+            cache: LiftCache::default(),
             opts: Options::new(IoMap::memory()),
         }
     }
@@ -117,12 +115,7 @@ impl Arch for Snes {
     }
 
     fn lift(&self, pc: u64) -> Option<Rc<Insn>> {
-        if let Some(x) = self.cache.borrow().get(&pc) {
-            return x.clone();
-        }
-        let x = self.lift_uncached(pc);
-        self.cache.borrow_mut().insert(pc, x.clone());
-        x
+        self.cache.get(pc, || self.lift_uncached(pc))
     }
 
     fn insn_addr(&self, pc: u64) -> Option<u32> {

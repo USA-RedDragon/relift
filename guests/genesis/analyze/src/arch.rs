@@ -2,18 +2,17 @@
 //! the Z80 over a sound driver image, each with its lifter, its memory map
 //! and the entry state of a frame.
 
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::Rc;
 
-pub(crate) use relift_discover::arch::{Arch, Insn, kind_of};
+pub(crate) use relift_discover::arch::{Arch, Insn, LiftCache, kind_of};
 use relift_discover::val::Val;
 use relift_ir::IoMap;
 
 /// The 68000 of a Mega Drive cartridge.
 pub(crate) struct M68k {
     rom: Rc<[u8]>,
-    cache: RefCell<HashMap<u64, Option<Rc<Insn>>>>,
+    cache: LiftCache,
     opts: relift_cpu_m68k::Options,
 }
 
@@ -21,7 +20,7 @@ impl M68k {
     pub(crate) fn new(rom: Rc<[u8]>) -> M68k {
         M68k {
             rom,
-            cache: RefCell::new(HashMap::new()),
+            cache: LiftCache::default(),
             opts: relift_cpu_m68k::Options::new(IoMap::memory()),
         }
     }
@@ -80,12 +79,7 @@ impl Arch for M68k {
     }
 
     fn lift(&self, pc: u64) -> Option<Rc<Insn>> {
-        if let Some(x) = self.cache.borrow().get(&pc) {
-            return x.clone();
-        }
-        let x = self.lift_uncached(pc);
-        self.cache.borrow_mut().insert(pc, x.clone());
-        x
+        self.cache.get(pc, || self.lift_uncached(pc))
     }
 
     fn insn_addr(&self, pc: u64) -> Option<u32> {
@@ -163,7 +157,7 @@ pub(crate) struct Z80 {
     image: Rc<[u8]>,
     valid: Rc<[bool]>,
     written: HashSet<u16>,
-    cache: RefCell<HashMap<u64, Option<Rc<Insn>>>>,
+    cache: LiftCache,
     opts: relift_cpu_z80::Options,
 }
 
@@ -175,7 +169,7 @@ impl Z80 {
             image,
             valid,
             written,
-            cache: RefCell::new(HashMap::new()),
+            cache: LiftCache::default(),
             opts: relift_cpu_z80::Options::new(IoMap::memory()),
         }
     }
@@ -229,12 +223,7 @@ impl Arch for Z80 {
     }
 
     fn lift(&self, pc: u64) -> Option<Rc<Insn>> {
-        if let Some(x) = self.cache.borrow().get(&pc) {
-            return x.clone();
-        }
-        let x = self.lift_uncached(pc);
-        self.cache.borrow_mut().insert(pc, x.clone());
-        x
+        self.cache.get(pc, || self.lift_uncached(pc))
     }
 
     fn insn_addr(&self, pc: u64) -> Option<u32> {

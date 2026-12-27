@@ -1,6 +1,8 @@
 //! A CPU the discovery walks, with its lifter, its memory map and the
 //! entry state of a frame.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use relift_ir::{Block, Flow, Next};
@@ -29,6 +31,25 @@ pub struct Insn {
     pub block: Block,
     pub len: u8,
     pub kind: Kind,
+}
+
+/// Memoizes lifts and misses for one immutable image and its CPU options.
+/// Use a fresh cache when RAM code, mapping or options change. The full
+/// block address distinguishes continuations at the same instruction.
+#[derive(Default)]
+pub struct LiftCache(RefCell<HashMap<u64, Option<Rc<Insn>>>>);
+
+impl LiftCache {
+    /// Lift a block on its first lookup, outside the map borrow so that
+    /// the lifter may also look up another block.
+    pub fn get(&self, pc: u64, lift: impl FnOnce() -> Option<Rc<Insn>>) -> Option<Rc<Insn>> {
+        if let Some(insn) = self.0.borrow().get(&pc) {
+            return insn.clone();
+        }
+        let insn = lift();
+        self.0.borrow_mut().insert(pc, insn.clone());
+        insn
+    }
 }
 
 /// A CPU and the memory it sees.
