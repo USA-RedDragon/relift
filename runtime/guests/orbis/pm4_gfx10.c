@@ -247,6 +247,10 @@ static void subgroup(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
                             onchip & 2047, (onchip >> 11) & 2047, onchip >> 22);
     }
     reported(p, 0xA2A5, "VGT_MULTI_PRIM_IB_RESET_EN");
+    reported(p, 0xC24B, "GE_MULTI_PRIM_IB_RESET_EN");
+    reported(p, 0xA103, "VGT_MULTI_PRIM_IB_RESET_INDX");
+    reported(p, 0xC263, "GE_VRS_RATE");
+    reported(p, 0xC260, "GE_PC_ALLOC");
     reported(p, 0xC24A, "GE_INDX_OFFSET");
     reported(p, 0xA102, "VGT_INDX_OFFSET");
     if (reported(p, 0xC242, "VGT_PRIMITIVE_TYPE"))
@@ -619,6 +623,15 @@ static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orb
     attachments(p, k, d);
     d->primitive = (rl_orbis_primitive)primitive;
     d->instances = rl_orbis_pm4_reg(p, 0xC24D);
+    /** @brief Mesa d31140da radv_cmd_buffer.c writes the GFX9+ UCONFIG
+     * restart control and the GFX10.3 per-draw VRS rate. GE_PC_ALLOC only
+     * sizes parameter cache oversubscription (radv_shader_graphics.c). */
+    if (rl_orbis_pm4_reg(p, 0xC24B))
+        rl_orbis_pm4_fail(p, k, "unsupported GE_MULTI_PRIM_IB_RESET_EN");
+    if (rl_orbis_pm4_reg(p, 0xC263))
+        rl_orbis_pm4_fail(p, k, "unsupported GE_VRS_RATE");
+    if (rl_orbis_pm4_reg(p, 0xC260) & ~0x7FFu)
+        rl_orbis_pm4_fail(p, k, "unsupported GE_PC_ALLOC reserved bits");
     if (d->opcode == RL_PM4_DRAW_INDEX_AUTO) {
         if (p->error[0])
             return false;
