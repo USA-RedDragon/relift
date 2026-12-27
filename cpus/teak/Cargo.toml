@@ -10,6 +10,9 @@ publish.workspace = true
 [package.metadata.relift]
 band = "2"
 
+[dependencies]
+relift-ir = { workspace = true }
+
 [lints]
 workspace = true
 

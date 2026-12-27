@@ -22,3 +22,14 @@ rustc --edition=2024 gen/compare.rs --extern relift_cpu_teak="$OUT/libteak.rlib"
 ```
 
 This compares the selected form, visitor name, word count and undefined holes for every first word. It does not verify execution or operand semantics.
+
+## Control instructions
+
+Regenerate the control templates from the repository root:
+
+```sh
+cargo run -p relift-cpu-teak-gen -- control > cpus/teak/src/lift/control.rs
+TEAKRA=/path/to/the/pinned/checkout bash cpus/teak/gen/differential.sh
+```
+
+The second command is an offline Linux x86-64 check using Clang, C++20 and the cached Cargo dependencies. It tests NOP, the eight control loads and the interrupt-enable pair. `control.cpp` runs Teakra for one instruction with no pending interrupts or repeats, for every word in those forms and eight deterministic random initial states per word. Separately, `emit.rs` lifts the same words to IR and emits one C function per word. The harness uses the emitter test convention of borrowing ARM64 ABI slots as storage only. It compares the nine control registers and the next PC offset. Teakra is never linked to the generated functions or the guest runtime.

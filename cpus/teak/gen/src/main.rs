@@ -1,5 +1,7 @@
 //! Generate the shared decoder from the short and extended Teak Sail mappings.
 
+mod control;
+
 use relift_sail::{ast::Expr, model::Model, stage};
 use std::fmt::Write;
 
@@ -51,7 +53,11 @@ fn generate() -> String {
 }
 
 fn main() {
-    print!("{}", generate());
+    match std::env::args().nth(1).as_deref() {
+        None => print!("{}", generate()),
+        Some("control") => print!("{}", control::generate()),
+        _ => panic!("expected control or no argument"),
+    }
 }
 
 #[test]

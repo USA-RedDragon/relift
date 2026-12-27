@@ -1,0 +1,101 @@
+use relift_sail::{
+    ast::Expr,
+    eval::{Cpu, Gen, R},
+    model::Model,
+    stage::{self, Form, Line, Stage},
+    value::V,
+};
+use std::fmt::Write;
+
+#[derive(Default)]
+struct Teak;
+
+impl Cpu for Teak {
+    fn cut(_: &mut Gen<'_, Self>, _: &str, _: &[V], _: Option<u32>) -> R<Option<V>> {
+        Ok(None)
+    }
+
+    fn assign_reg(g: &mut Gen<'_, Self>, name: &str, value: &V) -> Option<R<()>> {
+        Some(g.sx(value).map(|v| {
+            g.used_cut.insert("STATE");
+            g.effect(format!("write(b, {name}, {v});"));
+        }))
+    }
+}
+
+impl Stage for Teak {
+    const MAX_SPLIT: u32 = 0;
+}
+
+struct Control(stage::DecodeClause);
+
+impl Form for Control {
+    fn name(&self) -> String {
+        format!("control_{}", self.0.index)
+    }
+    fn mask(&self) -> u64 {
+        self.0.mask
+    }
+    fn value(&self) -> u64 {
+        self.0.value
+    }
+    fn word_bits(&self) -> u32 {
+        16
+    }
+    fn group(&self) -> Option<&'static str> {
+        Some("control")
+    }
+    fn reachable(&self, _: u64, _: u64) -> bool {
+        true
+    }
+}
+
+pub fn generate() -> String {
+    let mut model = Model::default();
+    model.load_text(include_str!("../teak.sail"));
+    model.load_text(include_str!("../control.sail"));
+    let rows = model.decode_rows("encdec16", 16).unwrap();
+    let mut ids = Vec::new();
+    let mut clauses = Vec::new();
+    for r in rows {
+        let Expr::Call(ctor, _) = &r.value else {
+            panic!("constructor")
+        };
+        let id = ctor[1..4].parse::<usize>().unwrap();
+        if !matches!(id, 0 | 120..=127 | 166 | 167) {
+            continue;
+        }
+        ids.push(id);
+        clauses.push((
+            r.raw.clone(),
+            r.clause(Expr::Call("execute".into(), vec![r.value.clone()])),
+        ));
+    }
+    model.define("control", clauses);
+    let mut out = String::from(
+        "use super::*;\n\npub(super) fn control(b: &mut Builder, id: usize, word: u16) -> bool {\n    let w = u128::from(word);\n    match id {\n",
+    );
+    for p in stage::clauses(&model, "control", 16) {
+        let id = ids[p.index];
+        let template = stage::template::<Teak>(&model, &Control(p)).unwrap();
+        writeln!(out, "        {id} => {{").unwrap();
+        for line in template.lines {
+            if let Line::Stmt(s) = line {
+                writeln!(
+                    out,
+                    "            {}",
+                    s.to_string().replace("(w >> 0)", "w")
+                )
+                .unwrap();
+            }
+        }
+        out.push_str("        }\n");
+    }
+    out.push_str("        _ => return false,\n    }\n    true\n}\n");
+    out.replace("=> {\n        }", "=> {}")
+}
+
+#[test]
+fn control_templates_are_current() {
+    assert_eq!(generate(), include_str!("../../src/lift/control.rs"));
+}

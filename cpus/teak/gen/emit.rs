@@ -1,0 +1,124 @@
+//! Emit one function per control word for the Teakra differential check.
+
+use relift_cpu_teak::{decode, lift, registers};
+use relift_emit::{Function, Insn, Options, emit};
+use relift_guest::{Frontend, Home, LiftFailure};
+use relift_ir::{Block, CryptoOp, FpOp, Reg, RegFile, Width};
+use std::{collections::BTreeMap, fmt::Write, path::PathBuf};
+
+struct Check;
+
+impl Frontend for Check {
+    fn granule(&self) -> u64 {
+        1
+    }
+    fn regs(&self) -> RegFile {
+        registers()
+    }
+    fn stack_pointer(&self) -> Option<Reg> {
+        None
+    }
+    fn preserved(&self) -> Vec<Reg> {
+        Vec::new()
+    }
+    fn lift(&self, bytes: &[u8], pc: u64) -> Result<Block, LiftFailure> {
+        let word = u16::from_le_bytes(bytes.try_into().unwrap());
+        lift(pc as u32, word).map_err(|w| LiftFailure {
+            insn: w.into(),
+            message: "unsupported Teak word".into(),
+        })
+    }
+    fn abi_headers(&self) -> &'static [&'static str] {
+        &["relift/arm64/abi.h"]
+    }
+    fn home(&self, r: Reg) -> Home {
+        Home::Field(format!("c->x[{}]", r.index()))
+    }
+    fn intrinsic(&self, _: &str, _: &[String]) -> Option<String> {
+        None
+    }
+    fn trap(&self, _: u32) -> String {
+        panic!("unexpected trap")
+    }
+    fn undefined(&self, _: u64, _: u64) -> String {
+        panic!("unexpected undefined")
+    }
+    fn monitor(&self) -> &'static str {
+        "NULL"
+    }
+    fn fp(
+        &self,
+        _op: FpOp,
+        _from: Width,
+        _to: Width,
+        _args: &[String],
+        _reg: &dyn Fn(Reg) -> String,
+    ) -> Option<String> {
+        None
+    }
+
+    fn crypto(&self, _op: CryptoOp, _arg: &str) -> Option<String> {
+        None
+    }
+
+    fn fp_state(&self) -> Vec<Reg> {
+        Vec::new()
+    }
+
+    fn guard_state(&self, _code: u32) -> Option<Reg> {
+        None
+    }
+
+    fn guard_slow(&self, _code: u32, _pc: u64, _insn: u64) -> Option<String> {
+        None
+    }
+}
+fn main() {
+    let dir = PathBuf::from(std::env::args_os().nth(1).unwrap());
+    let blocks: Vec<_> = (0..=u16::MAX)
+        .filter(|&word| matches!(decode(word), Some((0 | 120..=127 | 166 | 167, _, _))))
+        .map(|word| {
+            let block = Check
+                .lift(&word.to_le_bytes(), u64::from(word) * 2)
+                .unwrap();
+            block.verify().unwrap();
+            (word, block)
+        })
+        .collect();
+    let mut table = String::from("#include <relift/arm64/abi.h>\n");
+    let functions: Vec<_> = blocks
+        .iter()
+        .map(|(word, b)| {
+            let name = format!("control_{word}");
+            writeln!(table, "RL_LIFTED({name});").unwrap();
+            Function {
+                entry: b.pc,
+                name,
+                guest_name: None,
+                span: 1,
+                insts: BTreeMap::from([(
+                    b.pc,
+                    Insn::Lifted {
+                        block: b,
+                        raw: u64::from(*word),
+                    },
+                )]),
+                tables: BTreeMap::new(),
+                pads: Default::default(),
+                guesses: Default::default(),
+                entries: Default::default(),
+            }
+        })
+        .collect();
+    let out = emit(&Check, &functions, &[], &Options::default());
+    assert_eq!(out.undefined, 0);
+    table.push_str("const rl_fn cases[65536] = {\n");
+    for (word, _) in &blocks {
+        writeln!(table, "    [{word}] = control_{word},").unwrap();
+    }
+    table.push_str("};\n");
+    relift_cache::write_if_changed(&dir.join("cases.c"), table.as_bytes()).unwrap();
+    for file in out.files {
+        relift_cache::write_if_changed(&dir.join(file.name), file.text.as_bytes()).unwrap();
+    }
+}

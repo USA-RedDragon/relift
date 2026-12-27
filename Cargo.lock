@@ -3104,6 +3104,9 @@ dependencies = [
 [[package]]
 name = "relift-cpu-teak"
 version = "0.0.0"
+dependencies = [
+ "relift-ir",
+]
 
 [[package]]
 name = "relift-cpu-teak-gen"

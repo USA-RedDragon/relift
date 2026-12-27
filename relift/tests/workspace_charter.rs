@@ -557,8 +557,8 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-cpu-teak",
-        why: "shared TeakLite II instruction decoder for ahead-of-time lifting",
-        normal: NONE,
+        why: "shared TeakLite II decoder and ahead-of-time lifting templates over the IR",
+        normal: &["relift-ir"],
         dev: NONE,
         build: NONE,
     },
