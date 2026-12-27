@@ -19,8 +19,8 @@
 //! `_BURAM` and the interrupt hooks) and its targets.
 //!
 //! Every transfer either walk cannot resolve is reported with its site;
-//! the walk never guesses past one. The disc's IP and SP are not part of
-//! this discovery.
+//! the walk never guesses past one. The optional disc SP is mapped at
+//! `$6000` for the sub walk only. The disc IP is not discovered.
 
 mod analysis;
 mod arch;
@@ -29,6 +29,6 @@ mod report;
 
 use relift_discover::{engine, eval};
 
-pub use analysis::{Config, analyze, vector_name};
+pub use analysis::{Config, analyze, analyze_with_sp, vector_name};
 pub use arch::{BIOS_LEN, JUMP_TABLE, PRG_RAM_LEN};
 pub use report::{Access, Code, Moment, Open, Report, Run, Site, Slot, Stats, Stop, SubImage};

@@ -161,6 +161,7 @@ fn walk<'a>(
 ) -> (Engine<'a>, u32) {
     let mut refs: Vec<u32> = Vec::new();
     let mut risks = Default::default();
+    let mut resumes = BTreeSet::new();
     let mut rounds = 0;
     loop {
         rounds += 1;
@@ -177,9 +178,18 @@ fn walk<'a>(
         for (t, k) in roots {
             eng.root(*t, k);
         }
+        for &pc in &resumes {
+            eng.root(pc, "trap-return");
+        }
         eng.run_round(&mut risks);
+        let before = resumes.len();
+        for &pc in eng.found.keys() {
+            if arch.byte(pc) == Some(0x4e) && matches!(arch.byte(pc + 1), Some(0x40..=0x4f)) {
+                resumes.insert(pc + 2);
+            }
+        }
         let nr = eng.datarefs();
-        if nr == refs || rounds >= config.rounds {
+        if (nr == refs && resumes.len() == before) || rounds >= config.rounds {
             return (eng, rounds);
         }
         refs = if rounds < 3 {
@@ -236,6 +246,12 @@ fn jump_table(arch: &M68k) -> Vec<(u32, Slot)> {
 /// writes into PRG-RAM.
 #[must_use]
 pub fn analyze(bios: &[u8], config: Config) -> Report {
+    analyze_with_sp(bios, config, &[])
+}
+
+/// Discover a disc system program alongside the uploaded BIOS without treating it as an upload.
+#[must_use]
+pub fn analyze_with_sp(bios: &[u8], config: Config, sp: &[u8]) -> Report {
     let main = M68k::main(Rc::from(bios));
     let roots = vector_roots(&main, false);
     let (eng, rounds) = walk(&main, &roots, Some((0xA0_0000, 0x2_0000, 0x3_FFFF)), config);
@@ -281,6 +297,19 @@ pub fn analyze(bios: &[u8], config: Config) -> Report {
         sroots.push((a, format!("jump-table:{a:04x}")));
         sroots.push((sl.target, format!("jump-table-target:{a:04x}")));
     }
+    let sub = if sp.is_empty() {
+        sub
+    } else {
+        let mut bytes = up.bytes.clone();
+        let mut mask = up.mask.clone();
+        let range = 0x6000..0x6000 + sp.len();
+        if range.end > bytes.len() || mask[range.clone()].contains(&true) {
+            return rep;
+        }
+        bytes[range.clone()].copy_from_slice(sp);
+        mask[range].fill(true);
+        M68k::sub(Rc::from(bytes), Rc::from(mask))
+    };
     let (seng, _) = walk(&sub, &sroots, None, config);
     let sstarts: BTreeSet<u32> = sroots.iter().map(|r| r.0).collect();
     rep.sub = code_of(&sub, &seng, &sstarts);

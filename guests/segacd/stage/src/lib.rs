@@ -259,7 +259,26 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
     ui.title(&format!("relift build: {}", p.title));
     let row = ui.row("code");
     ui.begin(row, "lift BIOS");
-    let bios = relift_segacd::lift_bios(&p.bios)?;
+    let sp = p.disc.boot_header()?.sp;
+    let mut program = Vec::new();
+    if sp.size != 0 {
+        let end = sp
+            .offset
+            .checked_add(sp.size)
+            .ok_or("Sega CD system program wraps")?;
+        if sp.size > 0x7a000 || end > p.disc.lead_out() * 2048 {
+            return Err("Sega CD system program outside PRG RAM or disc".into());
+        }
+        let mut pos = sp.offset;
+        while pos < end {
+            let sector = p.disc.read_sector(pos / 2048)?;
+            let from = pos % 2048;
+            let n = (end - pos).min(2048 - from);
+            program.extend_from_slice(&sector[from as usize..(from + n) as usize]);
+            pos += n;
+        }
+    }
+    let bios = relift_segacd::lift_with_sp(&p.bios, &program)?;
     let report = bios.report.summary();
     relift_cache::write_if_changed(&out.join("bios-discovery.txt"), report.as_bytes())?;
     ui.done(

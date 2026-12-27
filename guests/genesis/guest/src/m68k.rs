@@ -91,7 +91,7 @@ fn insert(bus: &Bus<'_>, blocks: &mut Blocks, pc: u64, bytes: &[u8]) -> Result<(
         .lift(bytes, pc)
         .map_err(|e| format!("68000 at {pc:#x}: {}", e.message))?;
     if matches!(block.exit.flow, Flow::Call { .. } | Flow::Return)
-        && !bytes.starts_with(&[0x4e, 0x73])
+        && !matches!(bytes, [0x4e, 0x40..=0x4f | 0x73, ..])
     {
         block.exit.flow = Flow::Jump;
     }

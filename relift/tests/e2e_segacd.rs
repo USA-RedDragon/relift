@@ -72,8 +72,7 @@ fn success(out: &std::process::Output) {
 }
 
 fn build(root: &Path, compare: u16, envelope: u16, graphics: bool) -> PathBuf {
-    let project = root.join("sample");
-    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(root).unwrap();
     let image = root.join("test.cue");
     relift_cache::write_if_changed(
         &image,
@@ -94,8 +93,14 @@ fn build(root: &Path, compare: u16, envelope: u16, graphics: bool) -> PathBuf {
         frame[95] = 1;
         relift_cache::write_if_changed(&root.join("test.sub"), &sub).unwrap();
     }
+    compile(root, &image, &bios(compare, envelope))
+}
+
+fn compile(root: &Path, image: &Path, rom: &[u8]) -> PathBuf {
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).unwrap();
     let firmware = root.join("own-bios.bin");
-    relift_cache::write_if_changed(&firmware, &bios(compare, envelope)).unwrap();
+    relift_cache::write_if_changed(&firmware, rom).unwrap();
     let cache = root.join("cache");
     let cache = cache.to_str().unwrap();
     success(&tiny::relift(
@@ -233,5 +238,152 @@ fn lifted_sub_boot_reaches_pixels_sound_input_and_persistent_backup_ram() {
     let ram = std::fs::read(positive_root.join("graphics.bin")).unwrap();
     assert_eq!(&ram[10..12], &[0, 1]);
     assert_eq!(&ram[4..10], &[9, 1, 0, 0x3f, 0, 1]);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+fn install_sub_traps(sub: &mut [u8], handlers: [u32; 16]) {
+    const JMP_ABS_LONG: u16 = 0x4ef9;
+    assert!(sub.len() >= 0x6000);
+    for (n, handler) in (0_u16..16).zip(handlers) {
+        let vector = 4 * (32 + usize::from(n));
+        let address = 0x5fa0 + 6 * n;
+        let stub = usize::from(address);
+        sub[vector..vector + 4].copy_from_slice(&u32::from(address).to_be_bytes());
+        sub[stub..stub + 2].copy_from_slice(&JMP_ABS_LONG.to_be_bytes());
+        sub[stub + 2..stub + 6].copy_from_slice(&handler.to_be_bytes());
+    }
+}
+
+fn trap_rom() -> Vec<u8> {
+    let mut rom = vec![0; 0x20000];
+    let mut sub = vec![0; 0x6000];
+    emit_words(&mut sub, 0, &[0, 0x5e00, 0, 0x200]);
+    install_sub_traps(&mut sub, std::array::from_fn(|i| 0x6400 + 4 * i as u32));
+    let mut loader = Vec::new();
+    for (port, data) in [
+        (0x8036, 4),
+        (0x8004, 10),
+        (0x8006, 0x84),
+        (0x8006, 0),
+        (0x8042, 0x0300),
+        (0x8044, 0),
+        (0x8046, 2),
+        (0x8048, 4),
+        (0x804a, 6),
+    ] {
+        loader.extend([0x31fc, data, port]);
+    }
+    loader.extend([
+        0x4a78, 0x8068, 0x67fa, 0x31fc, 0x0501, 0x8004, 0x31fc, 0x0c00, 0x800a,
+    ]);
+    for v in [2, 0xff, 7, 0x34, 9, 0] {
+        loader.extend([0x31fc, v, 0x8006]);
+    }
+    loader.extend([
+        0x4a78, 0x8004, 0x6afa, 0x21f8, 0x6000, 0x8020, 0x0cb8, 0x4d41, 0x494e, 0x6000, 0x66fe,
+        0x4eb8, 0x6030, 0x60fe,
+    ]);
+    emit_words(&mut sub, 0x200, &loader);
+    emit_words(&mut rom, 0, &[0xff, 0xfc00, 0, 0x200]);
+    let mut main = vec![0x13fc, 2, 0xa1, 0x2001];
+    for (start, size) in [(0, 0xc0), (0x200, 0x100), (0x5fa0, 0x60)] {
+        main.extend([
+            0x41f9,
+            0,
+            0x1000 + start,
+            0x43f9,
+            2,
+            start,
+            0x303c,
+            size / 2 - 1,
+            0x32d8,
+            0x51c8,
+            0xfffc,
+        ]);
+    }
+    main.extend([
+        0x13fc, 1, 0xa1, 0x2001, 0x23f9, 0xa1, 0x2020, 0xff, 0x1000, 0x60f4,
+    ]);
+    emit_words(&mut rom, 0x200, &main);
+    rom[0x1000..0x7000].copy_from_slice(&sub);
+    rom
+}
+
+fn trap_disc() -> Vec<u8> {
+    let mut image = disc();
+    emit_words(&mut image, 0x40, &[0, 0x800, 0, 0x800, 0, 0, 0, 0]);
+    let sp = &mut image[0x800..0x1000];
+    sp[..12].copy_from_slice(b"MAIN    SUB\0");
+    emit_words(
+        sp,
+        12,
+        &[
+            0x100, 0, 0, 0, 0, 0x800, 0, 0x20, 0, 0, 0x10, 0xc, 0xc, 0xc, 0, 0, 0x4e75,
+        ],
+    );
+    let mut probe = vec![0x31fc, 0xabcd, 0x8020, 0x7200, 0x244f];
+    for n in 0..16u16 {
+        let slot = 0x5fa0 + n * 6;
+        let handler = 0x6400 + n * 4;
+        emit_words(sp, usize::from(handler - 0x6000), &[0x7001 + n, 0x4e73]);
+        probe.extend([
+            0x21fc,
+            0,
+            handler,
+            slot + 2,
+            0x31fc,
+            0x4ef9,
+            slot,
+            0x7000,
+            0x4e40 + n,
+            0x660c,
+            0x0c40,
+            n + 1,
+            0x6606,
+            0xb5cf,
+            0x6602,
+            0x5241,
+            0x31c1,
+            0x8020,
+        ]);
+    }
+    probe.extend([0x31fc, 0x600d, 0x8022, 0x4e75]);
+    emit_words(sp, 0x30, &probe);
+    image
+}
+
+#[test]
+fn disc_system_program_returns_from_each_sub_trap() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-segacd-traps");
+    std::fs::create_dir_all(&root).unwrap();
+    let image = root.join("traps.iso");
+    relift_cache::write_if_changed(&image, &trap_disc()).unwrap();
+    let exe = compile(&root, &image, &trap_rom());
+    let out = relift_proc::command(&exe)
+        .args([
+            "--headless",
+            "--frames",
+            "24",
+            "--dump-ram",
+            "ram.bin",
+            "--save",
+            "backup.bin",
+        ])
+        .current_dir(&root)
+        .env("RELIFT_REPORT_DIR", &root)
+        .output()
+        .unwrap();
+    assert!(
+        !String::from_utf8_lossy(&out.stderr).contains("missed code"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    success(&out);
+    let ram = std::fs::read(root.join("ram.bin")).unwrap();
+    println!("Sub traps: {:02x?}", &ram[0x1000..0x1004]);
+    assert_eq!(&ram[0x1000..0x1004], &[0, 16, 0x60, 0x0d]);
     std::fs::remove_dir_all(&root).unwrap();
 }
