@@ -101,7 +101,7 @@ static const char *const g_imports[] = {
     "sceSslInit", "sceHttp2Init", "sceHttp2Term",
     "sceSysmoduleIsLoaded", "sceSysmoduleLoadModule", "sceSysmoduleUnloadModule",
     "scePadSetVibration", "scePadSetLightBar", "scePadResetLightBar", "scePadSetTriggerEffect", "scePadGetTriggerEffectState",
-    "getargc", "clock_gettime", "gettimeofday",
+    "getargc", "getargv", "clock_gettime", "gettimeofday",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
     "pthread_setspecific", "pthread_equal", "pthread_mutex_unlock", "pthread_cond_timedwait", "poll", "pthread_rwlock_unlock",
@@ -814,12 +814,26 @@ static uint64_t missing_fn(rl_ctx *c, uint8_t *mem)
 
 static uint64_t argc_fn(rl_ctx *c, uint8_t *mem)
 {
-    c->r[RL_X64_R12] = rl_ld64(mem, c->r[RL_X64_RDI]);
+    uint64_t entry_block = c->r[RL_X64_RDI];
+    c->r[RL_X64_R12] = rl_ld64(mem, entry_block);
+    c->r[RL_X64_R15] = entry_block + 8;
+    c->r[RL_X64_RDI] = UINT64_MAX;
     CALL_SLOT(SLOT_MISSING, CODE + 0x190, CODE + 0x180);
     c->r[RL_X64_R13] = c->r[RL_X64_RAX];
     CALL_SLOT(SLOT_MISSING, CODE + 0x1a0, CODE + 0x190);
-    c->r[RL_X64_RDI] = c->r[RL_X64_RAX] == c->r[RL_X64_R12] && c->r[RL_X64_R13] == c->r[RL_X64_R12] ? 23 : 1;
-    CALL_SLOT(SLOT_EXIT, CODE + 0x1b0, CODE + 0x1a0);
+    c->r[RL_X64_R14] = c->r[RL_X64_RAX] == c->r[RL_X64_R12] && c->r[RL_X64_R13] == c->r[RL_X64_R12];
+    CALL_SLOT(SLOT_ERROR, CODE + 0x1a4, CODE + 0x1a0);
+    c->r[RL_X64_R13] = c->r[RL_X64_RAX];
+    CALL_SLOT(SLOT_ERROR, CODE + 0x1a8, CODE + 0x1a4);
+    uint64_t argv = c->r[RL_X64_RAX];
+    const uint64_t argc = c->r[RL_X64_R12];
+    bool good = c->r[RL_X64_R14] && argv == c->r[RL_X64_R13] && argv == c->r[RL_X64_R15] &&
+                rl_ld64(mem, argv + 8 * argc) == 0;
+    if (good && argc == 3)
+        good = !strcmp((const char *)mem + rl_ld64(mem, argv), "sample") &&
+               !strcmp((const char *)mem + rl_ld64(mem, argv + 16), "two");
+    c->r[RL_X64_RDI] = good ? 23 : 1;
+    CALL_SLOT(SLOT_EXIT, CODE + 0x1b0, CODE + 0x1a8);
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
@@ -2999,17 +3013,18 @@ TEST(orbis_a_program_starts_writes_through_imports_and_exits)
     CHECK(strstr(out, "hello\nabc") != NULL);
 }
 
-TEST(orbis_getargc_returns_the_staged_guest_argument_count)
+TEST(orbis_getargv_and_getargc_return_the_staged_guest_arguments)
 {
     rl_orbis_segment segs[2];
     fill_segments(segs);
     rl_orbis_import imports[] = {
         { SLOT_MISSING, UINT64_C(0x88a24c5ab02e98f1), "libkernel", "libkernel" },
         { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+        { SLOT_ERROR, UINT64_C(0x1499a09664cc76be), "libkernel", "libkernel" },
     };
     const char *argv[] = { "sample", "one", "two" };
     for (int argc = 0; argc <= 3; argc += 3) {
-        rl_orbis_program p = make_program(segs, imports, 2, argv, argc);
+        rl_orbis_program p = make_program(segs, imports, 3, argv, argc);
         p.gfx10 = true;
         p.entry = CODE + 0x180;
         run_args a = { &p, NULL };

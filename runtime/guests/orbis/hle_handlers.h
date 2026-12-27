@@ -24,6 +24,7 @@ uint64_t h_clock_gettime(rl_orbis_call *k);
 uint64_t h_close(rl_orbis_call *k);
 uint64_t h_fstat(rl_orbis_call *k);
 uint64_t h_getargc(rl_orbis_call *k);
+uint64_t h_getargv(rl_orbis_call *k);
 uint64_t h_gettimeofday(rl_orbis_call *k);
 uint64_t h_lseek(rl_orbis_call *k);
 uint64_t h_madvise(rl_orbis_call *k);

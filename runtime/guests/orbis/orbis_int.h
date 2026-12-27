@@ -77,7 +77,7 @@ int rl_orbis_thread_sched_setaffinity(uint64_t handle, uint64_t mask);
 int rl_orbis_thread_getname(uint64_t handle, uint64_t addr);
 /** @brief Captures the process clock baselines for a new guest launch. */
 void rl_orbis_time_reset(void);
-void rl_orbis_process_set_argc(int argc);
+void rl_orbis_process_set_args(int argc, uint64_t argv);
 
 /** @brief Keys a process holds. */
 #define RL_ORBIS_KEYS 256u

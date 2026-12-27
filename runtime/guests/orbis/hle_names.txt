@@ -280,6 +280,7 @@ scePthreadSetaffinity
 scePthreadSetprio
 sceKernelClockGettime
 getargc
+getargv
 clock_gettime
 gettimeofday
 sceKernelGetProcessTime

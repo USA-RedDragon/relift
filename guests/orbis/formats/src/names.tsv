@@ -3632,6 +3632,7 @@ gammaf_r	freebsd
 get_myaddress	freebsd
 getaddrinfo	freebsd
 getargc	orbdata,relift
+getargv	relift
 getbootfile	freebsd
 getbsize	freebsd
 getc	freebsd

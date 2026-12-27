@@ -627,7 +627,7 @@ static int start(const rl_orbis_program *p)
     c->r[RL_X64_RSP] = block - 8;
     c->r[RL_X64_RDI] = block;
     c->r[RL_X64_RDX] = 0;
-    rl_orbis_process_set_argc(argc);
+    rl_orbis_process_set_args(argc, block + 8);
     int rc = rl_x64_start_guest(c, rl_orbis_mem(), p->entry);
     fflush(stdout);
     fflush(stderr);
@@ -665,7 +665,7 @@ static int run_program(void *arg)
     rl_orbis_offline_web_reset();
     rl_orbis_sysmodule_reset();
     rl_orbis_dialogs_reset();
-    rl_orbis_process_set_argc(-1);
+    rl_orbis_process_set_args(-1, 0);
     return r;
 }
 
