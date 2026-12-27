@@ -406,8 +406,8 @@ static void raster(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raste
     /** @brief Mesa d31140da radv_emit_raster_state maps DX_RASTERIZATION_KILL
      * directly to rasterizer discard, keeping vertex work active. */
     r->discard = (clip & (1u << 22)) != 0;
-    if (clip & 0x1000000u)
-        rl_orbis_pm4_fail(p, k, "unsupported PA_CL_CLIP_CNTL.DX_LINEAR_ATTR_CLIP_ENA %#x", clip);
+    /** @brief Mesa d31140da radv_emit_raster_state sets DX_LINEAR_ATTR_CLIP_ENA
+     * for Vulkan clipping. No alternate interpolation mode is needed for bit 24. */
     if (clip & 0xC000000u)
         rl_orbis_pm4_fail(p, k, "unsupported PA_CL_CLIP_CNTL.ZCLIP_DISABLE %#x", clip);
     if (clip & ~0xD49003Fu)
