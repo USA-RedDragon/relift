@@ -147,7 +147,7 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>
     let mut projected = false;
     let mut suffix = 0;
     let mut exported = false;
-    let mut parameter = false;
+    let mut parameters = 0u32;
     let mut reads = raw::Reads::default();
     let mut skip = 0;
     for (n, i) in p.iter().enumerate() {
@@ -222,27 +222,36 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>
                 wave.position = true;
                 vertex.push(*i);
             }
-            "EXP"
-                if matches!(i.raw[0], 0xf8000203 | 0xf800020f)
-                    && wave.position
-                    && !wave.layer
-                    && !parameter =>
-            {
-                let count = if i.raw[0] & 15 == 3 { 2 } else { 4 };
-                if !i.raw[1].to_le_bytes()[..count]
-                    .iter()
-                    .all(|&s| defined[s as usize])
+            "EXP" if wave.position && !wave.layer && i.raw[0] & !0x1ff == 0xf8000200 => {
+                let index = i.raw[0] >> 4 & 31;
+                let mask = i.raw[0] & 15;
+                if mask == 0
+                    || parameters & (1 << index) != 0
+                    || index == 0 && !matches!(mask, 3 | 15)
                 {
-                    return unsupported(i, "NGG PARAM0 reads an undefined VGPR");
+                    return unsupported(i, "NGG duplicate or unsupported parameter mask");
                 }
-                parameter = true;
-                vertex.push(*i);
+                for (k, src) in i.raw[1].to_le_bytes().into_iter().enumerate() {
+                    if mask & (1 << k) != 0 && !defined[src as usize] {
+                        return unsupported(i, "NGG parameter reads an undefined VGPR");
+                    }
+                }
+                parameters |= 1 << index;
+                if index == 0 {
+                    vertex.push(*i);
+                }
             }
             "S_ENDPGM"
-                if n + 1 == p.len() && exported && wave.position && (wave.layer != parameter) =>
+                if n + 1 == p.len()
+                    && exported
+                    && wave.position
+                    && (wave.layer != (parameters != 0)) =>
             {
+                if parameters.trailing_ones() != parameters.count_ones() {
+                    return unsupported(i, "NGG sparse parameter targets");
+                }
                 vertex.push(*i);
-                if o.user_sgprs != 0 && (!reads.ready() || !parameter) {
+                if o.user_sgprs != 0 && (!reads.ready() || parameters == 0) {
                     return unsupported(i, "NGG incomplete raw read or parameter");
                 }
                 let body = &vertex[suffix..];

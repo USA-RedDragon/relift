@@ -1498,7 +1498,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         uint32_t flags = pair->vertex->requirements;
         if ((flags & RL_ORBIS_GS_RAW_BUFFER) && !(flags & RL_ORBIS_GS_VERTEX_PASSTHROUGH))
             rl_orbis_pm4_fail(p, k, "GS_RAW_BUFFER needs passthrough");
-        if (flags & ~(RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW | RL_ORBIS_GS_RAW_BUFFER))
+        if (flags & ~(RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW | RL_ORBIS_GS_RAW_BUFFER |
+                      RL_ORBIS_GS_EXTRA_PARAMS))
             rl_orbis_pm4_fail(p, k, "unsupported NGG requirements %#x", flags);
         if (!flags && d->count != 3)
             rl_orbis_pm4_fail(p, k, "NGG single triangle requires three vertices");

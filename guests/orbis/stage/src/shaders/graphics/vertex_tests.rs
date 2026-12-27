@@ -125,3 +125,62 @@ fn vertex_branch_loads_a_bounded_descriptor() {
         );
     }
 }
+
+fn ngg_catalog(words: &[u32], users: u32, config: u32) -> Result<Catalog, String> {
+    let mut h = [0u8; 176];
+    h[24..32].copy_from_slice(&72i64.to_le_bytes());
+    h[32..40].copy_from_slice(&112i64.to_le_bytes());
+    h[90] = 2;
+    h[92] = 4;
+    for (pair, (reg, value)) in h[96..].as_chunks_mut::<8>().0.iter_mut().zip([
+        (0x1b1u32, config),
+        (0x1c3, 4),
+        (0x207, 0),
+        (0x1c2, 1),
+        (0x2d3, 1),
+        (0x2e4, 0),
+        (0xc8, 0),
+        (0xc9, 0),
+        (0x8a, 0),
+        (0x8b, users * 2),
+    ]) {
+        pair[..4].copy_from_slice(&reg.to_le_bytes());
+        pair[4..].copy_from_slice(&value.to_le_bytes());
+    }
+    let data: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let mut c = Catalog::default();
+    c.lower(&[(0, &h)], 0, 256, &h[..96], &data)?;
+    Ok(c)
+}
+
+const NGG: [u32; 14] = [
+    0x9390ff03, 0x80008, 0x8713ff03, 255, 0x8f118c10, 0x887c1311, 0xbf800000, 0xbf900009,
+    0x819210c0, 0x90fe12c1, 0xf8000941, 0, 0x819513c0, 0x90fe15c1,
+];
+
+#[test]
+fn new_ngg_parameter_count_matches_registers() {
+    let mut single = None;
+    for count in [1, 2, 3, 32] {
+        let mut p = NGG.to_vec();
+        p.extend([0x7e140b05, 0x7e1802f2, 0xf80008cf, 0x0c0a0c0a]);
+        for k in (0..count).rev() {
+            p.extend([0xf8000203 + 16 * k, 0xffff0c0a]);
+        }
+        p.push(0xbf810000);
+        let config = (count - 1) * 2;
+        let c = ngg_catalog(&p, 0, config).unwrap();
+        assert_eq!(c.entries.len(), 2);
+        for (key, (_, spv)) in c.entries {
+            assert_eq!(key.requirements, 3 | ((count - 1) << 8));
+            assert_eq!(&spv, single.get_or_insert_with(|| spv.clone()));
+        }
+        assert!(ngg_catalog(&p, 0, config ^ 2).is_err());
+        if count > 1 {
+            for bad in [0xf8000203, 0xf8000210, 0xf8000613, 0xf8000813] {
+                p[18] = bad;
+                assert!(ngg_catalog(&p, 0, config).is_err());
+            }
+        }
+    }
+}

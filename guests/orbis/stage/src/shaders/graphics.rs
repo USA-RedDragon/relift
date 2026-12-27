@@ -336,8 +336,15 @@ impl Catalog {
                 Some(_) => (0, 4, 0, PARAM0),
                 None => (0x80, 0x44, 0x1240000, 0),
             };
+            let extra = program
+                .iter()
+                .filter(|i| i.name() == "EXP" && matches!(i.field("TGT"), Some(33..=63)))
+                .count() as u32;
+            if extra > 31 || extra > 0 && parameter.is_none() {
+                return Err("NGG parameter count".into());
+            }
             for (reg, value, name) in [
-                (0x1b1, config, "SPI_VS_OUT_CONFIG"),
+                (0x1b1, config + 2 * extra, "SPI_VS_OUT_CONFIG"),
                 (0x1c3, position, "SPI_SHADER_POS_FORMAT"),
                 (0x207, control, "PA_CL_VS_OUT_CNTL"),
             ] {
@@ -368,6 +375,7 @@ impl Catalog {
                     colour: 0,
                     wave,
                     requirements: VERTEX_PASSTHROUGH
+                        | (extra << 8)
                         | flags
                         | if raw.is_some() { RAW_BUFFER } else { 0 },
                     raw,

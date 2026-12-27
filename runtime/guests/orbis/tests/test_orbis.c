@@ -4367,6 +4367,14 @@ static void submit_graphics(enum graphics_feature feature)
     uint8_t *regs = draw + 36 + sizeof params;
     if (feature == GFX_FLAT_RAW) {
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        for (unsigned extra = 1; extra <= 31; extra += 30) {
+            flat[0].requirements |= extra << 8;
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_VS_OUT_CONFIG"));
+            draw[36 + 32] = extra * 2;
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+            draw[36 + 32] = 0;
+            flat[0].requirements &= 0xff;
+        }
         uint32_t last[] = { 0xC0016900, 0x205, 1u << 19 };
         uint32_t last_count = flat_count + 3;
         memcpy(g_data + (DCB - DATA) + 8, &last_count, 4);

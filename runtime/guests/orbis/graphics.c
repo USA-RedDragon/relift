@@ -80,8 +80,12 @@ static bool valid_module(const rl_orbis_graphics *v)
     return words >= 11 && compute >= 5 && compute <= words - 6 && v->spv[1] == 0x07230203 && v->spv[compute + 1] == 0x07230203;
 }
 
-static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pair *pair, bool param)
+static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pair *pair, uint32_t flags)
 {
+    bool param = (flags & RL_ORBIS_GS_PARAM0) != 0;
+    unsigned extra = (flags & RL_ORBIS_GS_EXTRA_PARAMS) >> 8;
+    if (extra && (!param || !(flags & RL_ORBIS_GS_VERTEX_PASSTHROUGH)))
+        issue(pair, "NGG additional parameter requirements");
     vertex_inputs(p, pair);
     uint32_t capacity = rl_orbis_pm4_reg(p, 0xA1FF);
     if (capacity < 3 || capacity > 256)
@@ -109,7 +113,7 @@ static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pa
             issue(pair, fields[i]);
     if (delta >> 28)
         issue(pair, "PA_CL_VS_OUT_CNTL reserved bits");
-    if (rl_orbis_pm4_reg(p, 0xA1B1) != (param ? 0 : 0x80))
+    if (rl_orbis_pm4_reg(p, 0xA1B1) != (param ? 2 * extra : 0x80))
         issue(pair, "SPI_VS_OUT_CONFIG");
     if (rl_orbis_pm4_reg(p, 0xA1C3) != (param ? 4 : 0x44))
         issue(pair, "SPI_SHADER_POS_FORMAT");
@@ -190,7 +194,7 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             pair->diagnostic_vertex = found;
     }
     if (ngg)
-        ngg_outputs(p, r2, pair, found && (found->requirements & RL_ORBIS_GS_PARAM0));
+        ngg_outputs(p, r2, pair, found ? found->requirements : 0);
     if (stage == 3 && found && found->requirements)
         vs_outputs(p, r2, pair, found->requirements);
     if (found && !pair->error[start]) {
@@ -295,6 +299,8 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
         /** @brief Mesa gfx103.json and radv_shader_graphics.c: PARAM0 offset
          * zero, one interpolator, perspective center enabled only. */
         uint32_t gs = pair->vertex->requirements, ps = pair->pixel->requirements;
+        if (stage == 2)
+            gs &= ~RL_ORBIS_GS_EXTRA_PARAMS;
         bool param = (gs & RL_ORBIS_GS_PARAM0) != 0;
         if ((ps & ~RL_ORBIS_PS_PARAM0_ZW) == (RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_PERSP_PARAM0)) {
             if (pair->pixel->color_format != 9 || pair->pixel->rsrc1_mode != 0xC0000)

@@ -303,6 +303,7 @@ typedef struct rl_orbis_indirect {
 #define RL_ORBIS_GS_RAW_BUFFER 4u
 #define RL_ORBIS_GS_PARAM0_ZW 8u
 #define RL_ORBIS_VS_PACKED 16u
+#define RL_ORBIS_GS_EXTRA_PARAMS 0x1F00u
 
 /** @brief Immutable PS5 shader and its exact draw-state key. Source is diagnostic only. */
 typedef struct rl_orbis_graphics {
