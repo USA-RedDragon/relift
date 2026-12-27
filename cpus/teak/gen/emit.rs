@@ -87,6 +87,32 @@ fn main() {
     let mut samples = [0; 443];
     let blocks: Vec<_> = (0..=u16::MAX)
         .filter(|&word| {
+            if let Some((
+                id @ (186..=199
+                | 201..=206
+                | 211
+                | 213..=226
+                | 228..=231
+                | 236
+                | 243..=260
+                | 262
+                | 264
+                | 267..=282
+                | 284..=306),
+                _,
+                _,
+            )) = decode(word)
+            {
+                return relift_cpu_teak::named_stop(word).is_none()
+                    && match id {
+                        191 | 196..=199 | 206 | 211 | 213 | 220 | 286 => {
+                            matches!(word & 255, 0 | 127 | 128 | 255)
+                        }
+                        194 | 215 => matches!(word & 127, 0 | 63 | 64 | 127),
+                        217 | 223 | 290 => matches!(word & 31, 0 | 15 | 16 | 31),
+                        _ => true,
+                    };
+            }
             if let Some((id @ (48..=83 | 86 | 326..=328 | 350..=359 | 363..=442), _, _)) =
                 decode(word)
             {

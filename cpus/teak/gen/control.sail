@@ -113,6 +113,32 @@ val ExpStep : (bits(3), bits(2), bits(2)) -> unit
 val Adjust : (bits(3), bits(3), bits(1)) -> unit
 val AdjustPair : (bits(2), bits(2), bits(2), bits(2)) -> unit
 
+val MovAcc : (bits(2), bits(2)) -> unit
+val FromLow : (bits(2), bits(4)) -> unit
+val ToPage : (bits(3), bits(8), bits(1)) -> unit
+val StoreLow : (bits(1), bits(16), bits(1)) -> unit
+val LoadAx : (bits(16), bits(1), bits(1)) -> unit
+val LoadPage : (bits(8), bits(3), bits(4)) -> unit
+val FromSpecial : (bits(2), bits(4)) -> unit
+val LoadImmediate : (bits(16), bits(5), bits(4)) -> unit
+val StepMove : (bits(3), bits(2), bits(5), bits(4)) -> unit
+val SpecialBus : (bits(5), bits(4)) -> unit
+val RegToB : (bits(5), bits(1)) -> unit
+val RegCopy : (bits(5), bits(5)) -> unit
+val FixedCopy : bits(4) -> unit
+val LowStatus : (bits(2), bits(3), bits(2)) -> unit
+val StatusMemory : (bits(1), bits(1), bits(3), bits(4)) -> unit
+val StatusOffset : (bits(4), bits(16), bits(1)) -> unit
+val MoveProduct : (bits(2), bits(1)) -> unit
+val WideMove : (bits(2), bits(2), bits(2), bits(4)) -> unit
+val MoveShift : (bits(8), bits(2), bits(5), bits(4)) -> unit
+val HighY : (bits(1), bits(2), bits(2)) -> unit
+val PairMove : (bits(2), bits(1), bits(1), bits(1), bits(2)) -> unit
+val HighPair : (bits(2), bits(2), bits(1), bits(1)) -> unit
+val Exchange : (bits(1), bits(2), bits(2), bits(2), bits(2)) -> unit
+val Rounded : (bits(5), bits(2), bits(4)) -> unit
+val Limit : (bits(1), bits(1)) -> unit
+
 val execute : instruction -> unit
 scattered function execute
 function clause execute(T000_nop()) = ()
@@ -397,4 +423,101 @@ function clause execute(T182_modr_eemod(a, b, c)) = AdjustPair(a, b, c, 0b00)
 function clause execute(T183_modr_edmod(a, b, c)) = AdjustPair(a, b, c, 0b01)
 function clause execute(T184_modr_demod(a, b, c)) = AdjustPair(a, b, c, 0b10)
 function clause execute(T185_modr_ddmod(a, b, c)) = AdjustPair(a, b, c, 0b11)
+function clause execute(T186_mov(a, b)) = MovAcc(a, b)
+function clause execute(T188_mov_x0(a)) = FromLow(a, 0x0)
+function clause execute(T189_mov_x1(a)) = FromLow(a, 0x1)
+function clause execute(T190_mov_y1(a)) = FromLow(a, 0x2)
+function clause execute(T191_mov(a, b)) = ToPage(a, b, 0b0)
+function clause execute(T192_mov(a, b)) = StoreLow(a, b, 0b0)
+function clause execute(T193_mov(a, b)) = StoreLow(a, b, 0b1)
+function clause execute(T194_mov(a, b)) = StoreLow(a, sign_extend(b, 16), 0b1)
+function clause execute(T195_mov(a, b)) = LoadAx(a, b, 0b0)
+function clause execute(T196_mov(a, b)) = LoadPage(a, 0b0 @ b, 0x0)
+function clause execute(T197_mov(a, b)) = LoadPage(a, b, 0x1)
+function clause execute(T198_mov_eu(a, b)) = LoadPage(a, 0b00 @ b, 0x2)
+function clause execute(T199_mov(a, b)) = LoadPage(a, b, 0x3)
+function clause execute(T202_mov_icr_to(a)) = FromSpecial(a, 0x0)
+function clause execute(T203_mov(a, b)) = LoadImmediate(a, 0x0 @ b, 0x0)
+function clause execute(T204_mov(a, b)) = LoadImmediate(a, b, 0x1)
+function clause execute(T205_mov_icr(a)) = LoadImmediate(0b00000000000 @ a, 0b00000, 0x2)
+function clause execute(T206_mov(a, b)) = LoadImmediate(sign_extend(a, 16), 0x0 @ b, 0x3)
+function clause execute(T211_mov(a, b)) = LoadImmediate(sign_extend(a, 16), 0b00 @ b, 0x4)
+function clause execute(T213_mov(a, b)) = LoadImmediate(0x00 @ a, 0x0 @ b, 0x5)
+function clause execute(T214_mov(a, b)) = LoadAx(a, b, 0b1)
+function clause execute(T215_mov(a, b)) = LoadAx(sign_extend(a, 16), b, 0b1)
+function clause execute(T216_mov(a, b, c)) = StepMove(a, b, 0x0 @ c, 0x0)
+function clause execute(T217_mov(a, b, c)) = StepMove(a, b, c, 0x1)
+function clause execute(T218_mov_memsp_to(a)) = SpecialBus(a, 0x0)
+function clause execute(T219_mov_mixp_to(a)) = SpecialBus(a, 0x1)
+function clause execute(T220_mov(a, b)) = ToPage(a, b, 0b1)
+function clause execute(T221_mov_icr(a)) = SpecialBus(a, 0x2)
+function clause execute(T222_mov_mixp(a)) = SpecialBus(a, 0x3)
+function clause execute(T223_mov(a, b, c)) = StepMove(b, c, a, 0x2)
+function clause execute(T224_mov(a, b)) = RegToB(a, b)
+function clause execute(T225_mov(a, b)) = RegCopy(a, b)
+function clause execute(T226_mov_repc_to(a)) = FromSpecial(a, 0x1)
+function clause execute(T228_mov_x0_to(a)) = FromSpecial(a, 0x2)
+function clause execute(T229_mov_x1_to(a)) = FromSpecial(a, 0x3)
+function clause execute(T230_mov_y1_to(a)) = FromSpecial(a, 0x4)
+function clause execute(T231_mov(a, b)) = LoadImmediate(a, 0b00 @ b, 0x6)
+function clause execute(T236_mov(a, b)) = LoadImmediate(a, 0b00 @ b, 0x7)
+function clause execute(T243_mov_a0h_stepi0()) = FixedCopy(0x0)
+function clause execute(T244_mov_a0h_stepj0()) = FixedCopy(0x1)
+function clause execute(T245_mov_stepi0_a0h()) = FixedCopy(0x2)
+function clause execute(T246_mov_stepj0_a0h()) = FixedCopy(0x3)
+function clause execute(T247_mov_prpage(a)) = FromLow(a, 0x3)
+function clause execute(T248_mov_repc(a)) = FromLow(a, 0x4)
+function clause execute(T249_mov(a, b)) = LowStatus(a, b, 0b00)
+function clause execute(T250_mov(a, b)) = LowStatus(a, b, 0b01)
+function clause execute(T251_mov_prpage_to(a)) = FromSpecial(a, 0x5)
+function clause execute(T252_mov_repc_to(a)) = FromSpecial(a, 0x6)
+function clause execute(T253_mov(a, b)) = LowStatus(b, a, 0b10)
+function clause execute(T254_mov(a, b)) = LowStatus(b, a, 0b11)
+function clause execute(T255_mov_repc_to(a, b)) = StatusMemory(a, b, 0b000, 0x0)
+function clause execute(T256_mov(a, b, c)) = StatusMemory(b, c, a, 0x1)
+function clause execute(T257_mov(a, b, c)) = StatusMemory(b, c, a, 0x2)
+function clause execute(T258_mov_repc(a, b)) = StatusMemory(a, b, 0b000, 0x3)
+function clause execute(T259_mov(a, b, c)) = StatusMemory(a, b, c, 0x4)
+function clause execute(T260_mov(a, b, c)) = StatusMemory(a, b, c, 0x5)
+function clause execute(T262_mov(a, b)) = StatusOffset(a, b, 0b0)
+function clause execute(T264_mov(a, b)) = StatusOffset(b, a, 0b1)
+function clause execute(T267_mov_mixp_to(a)) = FromSpecial(0b0 @ a, 0x7)
+function clause execute(T268_mov_mixp_r6()) = FixedCopy(0x4)
+function clause execute(T269_mov_p0h_to(a)) = FromSpecial(0b0 @ a, 0x8)
+function clause execute(T270_mov_p0h_r6()) = FixedCopy(0x5)
+function clause execute(T271_mov_p0h_to(a)) = SpecialBus(a, 0x4)
+function clause execute(T272_mov_p0(a)) = MoveProduct(a, 0b0)
+function clause execute(T273_mov_p1_to(a)) = MoveProduct(a, 0b1)
+function clause execute(T274_mov2(a, b, c)) = WideMove(0b0 @ a, b, c, 0x0)
+function clause execute(T275_mov2s(a, b, c)) = WideMove(0b0 @ a, b, c, 0x1)
+function clause execute(T276_mov2(a, b, c)) = WideMove(0b0 @ c, a, b, 0x2)
+function clause execute(T277_mova(a, b, c)) = WideMove(a, b, c, 0x3)
+function clause execute(T278_mova(a, b, c)) = WideMove(c, a, b, 0x4)
+function clause execute(T279_mov_r6_to(a)) = FromSpecial(0b0 @ a, 0x9)
+function clause execute(T280_mov_r6_mixp()) = FixedCopy(0x6)
+function clause execute(T281_mov_r6_to(a)) = SpecialBus(a, 0x5)
+function clause execute(T282_mov_r6(a)) = SpecialBus(a, 0x6)
+function clause execute(T284_mov_r6_to(a, b)) = StepMove(a, b, 0b00000, 0x3)
+function clause execute(T285_mov_r6(a, b)) = StepMove(a, b, 0b00000, 0x4)
+function clause execute(T286_movs(a, b)) = MoveShift(a, b, 0b00000, 0x0)
+function clause execute(T287_movs(a, b, c)) = MoveShift(0b000 @ a @ b, c, 0b00000, 0x1)
+function clause execute(T288_movs(a, b)) = MoveShift(0b000 @ a, b, 0b00000, 0x2)
+function clause execute(T289_movs_r6_to(a)) = MoveShift(0x00, 0b1 @ a, 0b00000, 0x3)
+function clause execute(T290_movsi(a, b, c)) = MoveShift(0b00000 @ a, b, c, 0x4)
+function clause execute(T291_mov2_axh_m_y0_m(a, b, c)) = HighY(a, b, c)
+function clause execute(T292_mov2_ax_mij(a, b, c, d)) = PairMove(a, b, c, d, 0b00)
+function clause execute(T293_mov2_ax_mji(a, b, c, d)) = PairMove(a, b, c, d, 0b01)
+function clause execute(T294_mov2_mij_ax(a, b, c, d)) = PairMove(d, a, b, c, 0b10)
+function clause execute(T295_mov2_mji_ax(a, b, c, d)) = PairMove(d, a, b, c, 0b11)
+function clause execute(T296_mov2_abh_m(a, b, c, d)) = HighPair(a, b, c, d)
+function clause execute(T297_exchange_iaj(a, b, c, d)) = Exchange(a, b, c, d, 0b00)
+function clause execute(T298_exchange_riaj(a, b, c, d)) = Exchange(a, b, c, d, 0b01)
+function clause execute(T299_exchange_jai(a, b, c, d)) = Exchange(a, b, c, d, 0b10)
+function clause execute(T300_exchange_rjai(a, b, c, d)) = Exchange(a, b, c, d, 0b11)
+function clause execute(T301_movr(a, b, c)) = Rounded(0b0 @ a @ b, c, 0x0)
+function clause execute(T302_movr(a, b, c)) = Rounded(a @ b, 0b1 @ c, 0x1)
+function clause execute(T303_movr(a, b)) = Rounded(a, 0b1 @ b, 0x2)
+function clause execute(T304_movr(a, b)) = Rounded(0x0 @ a, 0b1 @ b, 0x3)
+function clause execute(T305_movr_r6_to(a)) = Rounded(0b00000, 0b1 @ a, 0x4)
+function clause execute(T306_lim(a, b)) = Limit(a, b)
 end execute

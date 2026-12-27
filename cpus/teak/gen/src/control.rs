@@ -84,6 +84,31 @@ impl Cpu for Teak {
             "ExpStep" => "exp_step",
             "Adjust" => "adjust",
             "AdjustPair" => "adjust_pair",
+            "MovAcc" => "mov_acc",
+            "FromLow" => "move_low",
+            "ToPage" => "store_page",
+            "StoreLow" => "store_low",
+            "LoadAx" => "load_ax",
+            "LoadPage" => "load_page",
+            "FromSpecial" => "move_special",
+            "LoadImmediate" => "load_immediate",
+            "StepMove" => "step_move",
+            "SpecialBus" => "special_bus",
+            "RegToB" => "reg_to_b",
+            "RegCopy" => "reg_copy",
+            "FixedCopy" => "fixed_copy",
+            "LowStatus" => "low_status",
+            "StatusMemory" => "status_memory",
+            "StatusOffset" => "status_offset",
+            "MoveProduct" => "move_product",
+            "WideMove" => "wide_move",
+            "MoveShift" => "move_shift",
+            "HighY" => "high_y",
+            "PairMove" => "pair_move",
+            "HighPair" => "high_pair",
+            "Exchange" => "exchange",
+            "Rounded" => "rounded",
+            "Limit" => "limit",
             _ => "",
         };
         if !method.is_empty() {
@@ -93,7 +118,8 @@ impl Cpu for Teak {
                 .map(|a| g.sx(a))
                 .collect::<R<Vec<_>>>()?
                 .join(", ");
-            g.effect(format!("alu::State::new(b).{method}({params});"));
+            let extra = if method == "reg_copy" { ", next" } else { "" };
+            g.effect(format!("alu::State::new(b).{method}({params}{extra});"));
             return Ok(Some(V::Unit));
         }
         match name {
@@ -213,7 +239,7 @@ pub fn generate() -> String {
                 panic!("constructor")
             };
             let id = ctor[1..4].parse::<usize>().unwrap();
-            if !matches!(id, 0..=2 | 4..=88 | 101..=105 | 120..=127 | 156..=185 | 200 | 227 | 261 | 263 | 283 | 207..=210 | 212 | 232..=235 | 237 | 307..=442)
+            if !matches!(id, 0..=2 | 4..=88 | 101..=105 | 120..=127 | 156..=186 | 188..=200 | 202..=237 | 243..=264 | 267..=442)
             {
                 continue;
             }
@@ -226,7 +252,7 @@ pub fn generate() -> String {
         model.define("control", clauses);
         for p in stage::clauses(&model, "control", bits) {
             let id = ids[p.index];
-            let pattern = if matches!(id, 23..=27 | 84 | 162) {
+            let pattern = if matches!(id, 23..=27 | 84 | 162 | 223 | 225) {
                 format!("{id} if w & {:#x} == {:#x}", p.mask, p.value)
             } else {
                 id.to_string()

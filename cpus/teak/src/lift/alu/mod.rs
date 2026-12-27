@@ -5,6 +5,8 @@ mod address;
 mod arithmetic;
 mod indirect;
 mod modify;
+mod moves;
+mod pairs;
 mod product;
 mod registers;
 mod shift;
