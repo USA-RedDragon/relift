@@ -1,0 +1,256 @@
+//! An index guarded against negative values may have its upper check
+//! on each incoming path. Subtract the checked register from the index
+//! and prove the difference constant modulo the index width. A back edge
+//! must reproduce the entire affine difference, not just its constant.
+
+use super::{Known, MAX_ENTRIES, RUN_BACK};
+use crate::ranges::{const_of, eq_of, flag_target, low_of};
+use relift_ir::{BinOp, Block, Flow, Next, Op, Reg, Value};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+fn predecessors(k: &Known<'_>, at: u64) -> Option<Vec<(u64, Arc<Block>)>> {
+    if (k.external)(at) {
+        return None;
+    }
+    let ps = (k.preds)(at);
+    (!ps.is_empty()
+        && ps
+            .iter()
+            .all(|(_, b)| b.exit.flow == Flow::Jump && !matches!(b.exit.next, Next::Dynamic(_))))
+    .then_some(ps)
+}
+
+fn comparison(k: &Known<'_>, branch: &Block) -> Option<Arc<Block>> {
+    if !matches!(branch.exit.next, Next::Select { taken, not_taken, .. } if taken != not_taken)
+        || branch.insts.iter().any(|i| matches!(i.op, Op::Set(..)))
+    {
+        return None;
+    }
+    let ps = predecessors(k, branch.pc)?;
+    let [(_, cmp)] = ps.as_slice() else {
+        return None;
+    };
+    if !matches!(cmp.exit.next, Next::Const(_)) {
+        return None;
+    }
+    let mut seen = Vec::new();
+    for i in &cmp.insts {
+        if let Op::Set(r, _) = i.op {
+            if cmp.regs.width(r).bits() != 1 || seen.contains(&r) {
+                return None;
+            }
+            seen.push(r);
+        }
+    }
+    Some(cmp.clone())
+}
+
+/// Borrow from zero-extended x minus a constant, with an optional
+/// equality flag allowing the equal case on the same edge.
+fn upper(cmp: &Block, branch: &Block, to: u64, bits: u32) -> Option<(Reg, u128)> {
+    for i in &cmp.insts {
+        let Op::Set(f, v) = i.op else { continue };
+        let Op::Extract(d, n) = cmp.insts[v.index()].op else {
+            continue;
+        };
+        let Op::Bin(BinOp::Sub, x, y) = cmp.insts[d.index()].op else {
+            continue;
+        };
+        let Op::Concat(z, a) = cmp.insts[x.index()].op else {
+            continue;
+        };
+        let Some((r, w)) = low_of(cmp, a) else {
+            continue;
+        };
+        let Some(c) = const_of(cmp, y) else { continue };
+        if w < bits
+            || u32::from(n) != w
+            || cmp.width_of(a)?.bits() != w
+            || const_of(cmp, z) != Some(0)
+            || c >= 1u128 << w
+        {
+            continue;
+        }
+        if flag_target(branch, f, None) == Some(to) {
+            return Some((r, c.checked_sub(1)?));
+        }
+        for j in &cmp.insts {
+            if let Op::Set(g, u) = j.op
+                && f != g
+                && eq_of(cmp, u) == Some((r, w, c))
+                && flag_target(branch, f, Some(g)) == Some(to)
+            {
+                return Some((r, c));
+            }
+        }
+    }
+    None
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct Difference {
+    terms: BTreeMap<Reg, u128>,
+    offset: u128,
+    mask: u128,
+}
+
+impl Difference {
+    fn add(&mut self, r: Reg, c: u128) {
+        let v = self.terms.entry(r).or_default();
+        *v = v.wrapping_add(c) & self.mask;
+        if *v == 0 {
+            self.terms.remove(&r);
+        }
+    }
+
+    fn expand(&mut self, b: &Block, v: Value, c: u128) -> Option<()> {
+        if b.width_of(v)?.mask() < self.mask {
+            return None;
+        }
+        match b.insts[v.index()].op {
+            Op::Get(r) => self.add(r, c),
+            Op::Const(n) => {
+                self.offset = self.offset.wrapping_add(n.get().wrapping_mul(c)) & self.mask
+            }
+            Op::Ext(_, x) | Op::Extract(x, 0) => self.expand(b, x, c)?,
+            Op::Bin(op @ (BinOp::Add | BinOp::Sub), x, y) => {
+                self.expand(b, x, c)?;
+                self.expand(
+                    b,
+                    y,
+                    if op == BinOp::Sub {
+                        c.wrapping_neg()
+                    } else {
+                        c
+                    },
+                )?;
+            }
+            Op::Bin(BinOp::Xor, x, y) if low_of(b, x).is_some() && low_of(b, x) == low_of(b, y) => {
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
+    fn before(&mut self, b: &Block) -> Option<()> {
+        let mut writes = Vec::new();
+        for i in &b.insts {
+            match i.op {
+                Op::Set(r, v) => {
+                    if writes.iter().any(|&(s, _)| s == r) {
+                        return None;
+                    }
+                    writes.push((r, v));
+                }
+                Op::Get(r) if writes.iter().any(|&(s, _)| s == r) => return None,
+                _ => {}
+            }
+        }
+        let mut pending = Vec::new();
+        for (r, v) in writes {
+            if let Some(c) = self.terms.remove(&r) {
+                pending.push((v, c));
+            }
+        }
+        for (v, c) in pending {
+            self.expand(b, v, c)?;
+        }
+        Some(())
+    }
+
+    fn constant(self, k: &Known<'_>, at: u64) -> Option<u128> {
+        let mut seen = BTreeMap::new();
+        let mut work = vec![(at, self)];
+        let mut result = None;
+        while let Some((pc, d)) = work.pop() {
+            if d.terms.is_empty() {
+                if result.replace(d.offset).is_some_and(|old| old != d.offset) {
+                    return None;
+                }
+                continue;
+            }
+            if let Some(old) = seen.get(&pc) {
+                if old != &d {
+                    return None;
+                }
+                continue;
+            }
+            if seen.len() >= RUN_BACK {
+                return None;
+            }
+            for (a, b) in predecessors(k, pc)? {
+                let mut prev = d.clone();
+                prev.before(&b)?;
+                work.push((a, prev));
+            }
+            seen.insert(pc, d);
+        }
+        result
+    }
+}
+
+pub(super) fn count(
+    k: &Known<'_>,
+    branch: &Block,
+    enter: u64,
+    r: Reg,
+    max: Option<u128>,
+) -> Option<u64> {
+    if !matches!(predecessors(k, enter)?.as_slice(), [(p, _)] if *p == branch.pc) {
+        return None;
+    }
+    let test = comparison(k, branch)?;
+    let bits = test.insts.iter().find_map(|i| {
+        let Op::Set(f, v) = i.op else { return None };
+        let Op::Extract(x, n) = test.insts[v.index()].op else {
+            return None;
+        };
+        let Op::Bin(BinOp::And, a, b) = test.insts[x.index()].op else {
+            return None;
+        };
+        let bits = u32::from(n) + 1;
+        (bits > 1
+            && bits <= 64
+            && low_of(&test, a) == Some((r, bits))
+            && low_of(&test, b) == Some((r, bits))
+            && flag_target(branch, f, None)? != enter)
+            .then_some(bits)
+    })?;
+    let mask = (1u128 << bits) - 1;
+    if max.unwrap_or(branch.regs.width(r).mask()) > mask {
+        return None;
+    }
+    let mut bound = 0;
+    for (_, mut b) in predecessors(k, test.pc)? {
+        let mut d = Difference {
+            mask,
+            ..Default::default()
+        };
+        d.add(r, 1);
+        let mut to = test.pc;
+        for _ in 0..RUN_BACK {
+            if !matches!(b.exit.next, Next::Const(_)) {
+                break;
+            }
+            d.before(&b)?;
+            to = b.pc;
+            let ps = predecessors(k, to)?;
+            let [(_, p)] = ps.as_slice() else { return None };
+            b = p.clone();
+        }
+        let cmp = comparison(k, &b)?;
+        let (counter, upper) = upper(&cmp, &b, to, bits)?;
+        d.add(counter, mask);
+        let delta = d.constant(k, cmp.pc)?;
+        if delta <= mask / 2 || upper > mask {
+            return None;
+        }
+        let high = (upper + delta) & mask;
+        if high > mask / 2 {
+            return None;
+        }
+        bound = bound.max(high + 1);
+    }
+    u64::try_from(bound).ok().filter(|&n| n <= MAX_ENTRIES)
+}

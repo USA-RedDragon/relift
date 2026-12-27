@@ -29,7 +29,7 @@ use crate::Insn;
 /// (a loop that keeps adding to it).
 const WIDEN: u32 = 4;
 
-fn const_of(b: &Block, v: Value) -> Option<u128> {
+pub(super) fn const_of(b: &Block, v: Value) -> Option<u128> {
     match b.insts.get(v.index())?.op {
         Op::Const(c) => Some(c.get()),
         _ => None,
@@ -80,7 +80,7 @@ struct Bounds {
 
 /// The register and bit count whose low bits `v` is, zero-extended or not:
 /// a read of the whole register, or an extract of its low bits.
-fn low_of(b: &Block, v: Value) -> Option<(Reg, u32)> {
+pub(super) fn low_of(b: &Block, v: Value) -> Option<(Reg, u32)> {
     let w = b.width_of(v)?.bits();
     match &b.insts.get(v.index())?.op {
         Op::Get(r) => Some((*r, w)),
@@ -111,7 +111,7 @@ fn minus_const(b: &Block, x: Value) -> Option<(Reg, u32, u128)> {
 /// low bits with the constant, a compare of their difference with 0, or
 /// the borrow out of `difference - 1` (1 exactly when the difference is 0:
 /// how x86's ZF comes out of the Sail model, `zext(x - k) - 1` at bit 32).
-fn eq_of(b: &Block, v: Value) -> Option<(Reg, u32, u128)> {
+pub(super) fn eq_of(b: &Block, v: Value) -> Option<(Reg, u32, u128)> {
     match &b.insts.get(v.index())?.op {
         Op::Cmp(CmpOp::Eq, x, y) => {
             for (a, c) in [(*x, *y), (*y, *x)] {
@@ -180,13 +180,18 @@ const OTHER_BITS: usize = 8;
 /// only, at most [`OTHER_BITS`]; x86's `jne` reads every flag and picks
 /// ZF's bit), the target follows `flag` and nothing else.
 fn where_set(b: &Block, flag: Reg) -> Option<u64> {
+    flag_target(b, flag, None)
+}
+
+/// As `where_set`, with an optional second bit held clear.
+pub(super) fn flag_target(b: &Block, flag: Reg, clear: Option<Reg>) -> Option<u64> {
     if !matches!(b.exit.next, Next::Select { .. }) {
         return None;
     }
     let mut others = Vec::new();
     for i in &b.insts {
         match &i.op {
-            Op::Get(r) if *r == flag => {}
+            Op::Get(r) if *r == flag || Some(*r) == clear => {}
             Op::Get(r) if b.regs.width(*r).bits() == 1 => {
                 if !others.contains(r) {
                     others.push(*r);

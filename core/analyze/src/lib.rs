@@ -643,6 +643,7 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
                     .collect::<Vec<_>>()
             };
             let facts = tables::Known {
+                external: &|a| a == entry || pads.contains(&a),
                 stack_regs: &stack_regs,
                 regs: &known,
                 bounds: &bounded,

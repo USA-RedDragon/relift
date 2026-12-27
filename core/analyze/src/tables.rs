@@ -31,6 +31,8 @@ use relift_ir::{Block, Flow, IoKind, Next, Op, Reg, Value};
 
 use crate::consts;
 
+mod tail;
+
 /// The most instructions between the conditional branch and the jump.
 const RUN_BACK: usize = 32;
 /// The most instructions before the conditional branch in the check.
@@ -363,6 +365,8 @@ fn slice(body: &[Arc<Block>]) -> Vec<Arc<Block>> {
 
 /// What the constant propagation knows of a function, for [`resolve`].
 pub(crate) struct Known<'a> {
+    /// An entry with incoming state not represented by the predecessor list.
+    pub(crate) external: &'a dyn Fn(u64) -> bool,
     /// The registers that point into the stack at an address: the stack pointer and the frame
     /// pointers copied from it.
     pub(crate) stack_regs: &'a dyn Fn(u64) -> BTreeSet<Reg>,
@@ -810,7 +814,23 @@ fn resolve_with(
             let Some(bound) = (if was_known {
                 checked
             } else {
-                checked.or(ranged)
+                checked.or(ranged).or_else(|| {
+                    if skip != 0
+                        || crossed
+                        || !foreign.is_empty()
+                        || attempt == sliced.len()
+                        || body_pcs.iter().any(|p| (all.external)(*p))
+                    {
+                        return None;
+                    }
+                    tail::count(
+                        all,
+                        branch.as_deref()?,
+                        enter,
+                        r,
+                        bounds(at).get(&r).copied(),
+                    )
+                })
             }) else {
                 continue;
             };
