@@ -370,6 +370,45 @@ TEST(network_initializers_follow_libctru_buffer_lifetimes)
     uint32_t create[] = { 0x00020082u, 0, 0, 0, 0 };
     CHECK_EQ(request(c, http, create, 5, out), RL_PENDING);
 }
+TEST(ndm_local_mode_and_settings_round_trip_across_sessions)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t a = service(c, "ndm:u"), b = service(c, "ndm:u"), out[16];
+    CHECK(a && b);
+    uint32_t enter[] = { 0x00010042u, 2, 0x20, 0 };
+    uint32_t leave[] = { 0x00020002u, 0x20, 0 };
+    uint32_t mode[] = { 0x00030000u };
+    CHECK_EQ(request(c, a, enter, 4, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(request(c, b, mode, 1, out), RL_OK);
+    CHECK_EQ(out[2], 2u);
+    CHECK_EQ(request(c, a, leave, 3, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(request(c, b, mode, 1, out), RL_OK);
+    CHECK_EQ(out[2], 0u);
+    uint32_t sets[][2] = { { 0x00100040u, 77 }, { 0x00120040u, 13 }, { 0x00140040u, 5 } };
+    uint32_t gets[] = { 0x00110000u, 0x00130000u, 0x00160000u };
+    for (unsigned i = 0; i < 3; i++) {
+        CHECK_EQ(request(c, a, sets[i], 2, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+    }
+    for (unsigned i = 0; i < 3; i++) {
+        CHECK_EQ(request(c, b, &gets[i], 1, out), RL_OK);
+        CHECK_EQ(out[0], gets[i] | 0x80u);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], sets[i][1]);
+    }
+    uint32_t reset[] = { 0x00150000u };
+    CHECK_EQ(request(c, b, reset, 1, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(request(c, a, &gets[2], 1, out), RL_OK);
+    CHECK_EQ(out[2], 0u);
+    uint32_t unknown[] = { 0x000C0000u };
+    CHECK_EQ(request(c, a, unknown, 1, out), RL_PENDING);
+}
+
 TEST(ptm_ndm_and_ac_describe_a_charged_offline_console)
 {
     if (!T_FIXTURE(boot()))
