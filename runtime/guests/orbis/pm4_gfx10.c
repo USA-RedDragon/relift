@@ -483,6 +483,7 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     case (1 << 11) | (7 << 8) | (11 << 2): c->format = RL_ORBIS_RA32F; break;
     case (7 << 8) | (12 << 2): c->format = RL_ORBIS_RGBA16F; break;
     case 12 << 2: c->format = RL_ORBIS_RGBA16_UNORM; break;
+    case (1 << 8) | (12 << 2): c->format = RL_ORBIS_RGBA16_SNORM; break;
     case (7 << 16) | (4 << 8) | (12 << 2): c->format = RL_ORBIS_RGBA16_UINT; break;
     case (7 << 16) | (5 << 8) | (12 << 2): c->format = RL_ORBIS_RGBA16_SINT; break;
     default:

@@ -224,6 +224,7 @@ static VkFormat color_format(const rl_orbis_color *c)
     case RL_ORBIS_RG32F: fmt = VK_FORMAT_R32G32_SFLOAT; break;
     case RL_ORBIS_RGBA16F: fmt = VK_FORMAT_R16G16B16A16_SFLOAT; break;
     case RL_ORBIS_RGBA16_UNORM: fmt = VK_FORMAT_R16G16B16A16_UNORM; break;
+    case RL_ORBIS_RGBA16_SNORM: fmt = VK_FORMAT_R16G16B16A16_SNORM; break;
     case RL_ORBIS_RGBA16_UINT: fmt = VK_FORMAT_R16G16B16A16_UINT; break;
     case RL_ORBIS_RGBA16_SINT: fmt = VK_FORMAT_R16G16B16A16_SINT; break;
     }
@@ -1043,6 +1044,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         break;
     case RL_ORBIS_RGBA16F: match = format == 4 && mask == 15; break;
     case RL_ORBIS_RGBA16_UNORM: match = format == 5 && mask == 15; break;
+    case RL_ORBIS_RGBA16_SNORM: match = format == 6 && mask == 15; break;
     case RL_ORBIS_RGBA16_UINT: match = format == 7 && mask == 15; break;
     case RL_ORBIS_RGBA16_SINT: match = format == 8 && mask == 15; break;
     }

@@ -1069,6 +1069,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                     expected = x % 2 ? 0x3C003C00 : 0x38003C00;
                 if (kind == 5)
                     expected = x % 2 ? 0xFFFFFFFF : 0x1234FFFF;
+                if (kind == 6)
+                    expected = x % 2 ? 0x7FFF7FFF : 0x80017FFF;
                 if (kind == 7)
                     expected = x % 2 ? 0x00078000 : 0xFFFF0000;
                 if (kind == 8)
@@ -3226,13 +3228,11 @@ TEST(orbis_gfx10_submit_graphics)
     }
     static const unsigned types[] = { 7, 0, 1, 4, 5 };
     for (unsigned fmt = 4; fmt <= 8; fmt++) {
-        if (fmt == 6)
-            continue;
         if (fmt >= 7) {
             stages[1].spv = fmt == 7 ? PixelUint : PixelSint;
             stages[1].spv_bytes = fmt == 7 ? sizeof PixelUint : sizeof PixelSint;
         }
-        float green = fmt == 4 ? 0.5f : 0x1234 / 65535.0f;
+        float green = fmt == 4 ? 0.5f : fmt == 6 ? -1.0f : 0x1234 / 65535.0f;
         uint32_t target[] = {
             0xC0026900, 0x8E, 15, 15, 0xC0016900, 0x31C, (fmt >= 7 ? 7 << 16 : 0) | (types[fmt - 4] << 8) | (12 << 2),
             0xC0017600, 0x0D, 0,
@@ -3246,7 +3246,18 @@ TEST(orbis_gfx10_submit_graphics)
         tail[4 * 6] = fmt;
         stages[1].color_format = fmt;
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-        tail[sizeof unused + 25] ^= fmt >= 7 ? 1 : 7;
+        if (fmt == 6) {
+            uint32_t blend[] = { 0xC0016900, 0x1E0, 1u << 30 };
+            memcpy(tail + sizeof unused + sizeof target, blend, sizeof blend);
+            memcpy(tail + sizeof unused + sizeof target + sizeof blend, commands + prefix, 44);
+            length += sizeof blend / 4;
+            memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_BLEND0_CONTROL"));
+            length -= sizeof blend / 4;
+            memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+            memcpy(tail + sizeof unused + sizeof target, commands + prefix, 44);
+        }
+        tail[sizeof unused + 25] ^= fmt >= 6 ? 1 : 7;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_SHADER_COL_FORMAT"));
     }
     static uint8_t image[0x1C000];
