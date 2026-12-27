@@ -5983,6 +5983,55 @@ static void raw_pread_contract(bool ps5)
 TEST(orbis_ps5_raw_pread_preserves_position_and_reports_bsd_errors) { raw_pread_contract(true); }
 TEST(orbis_ps4_raw_pread_preserves_position_and_reports_bsd_errors) { raw_pread_contract(false); }
 
+static int raw_gettimeofday(uint64_t tv, uint64_t tz)
+{
+    g_c->r[RL_X64_RAX] = 116;
+    g_c->r[RL_X64_RDI] = tv;
+    g_c->r[RL_X64_RSI] = tz;
+    g_c->cf = 1;
+    return rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL);
+}
+
+static void raw_gettimeofday_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    CHECK_EQ(raw_gettimeofday(0, 0), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 0);
+    const uint64_t tz = DATA + 0x100;
+    const uint64_t sentinel = UINT64_C(0xa1b2c3d4e5f60718);
+    CHECK(rl_orbis_write(tz, &sentinel, sizeof sentinel));
+    CHECK(rl_orbis_write(tz + 8, &sentinel, sizeof sentinel));
+    CHECK_EQ(raw_gettimeofday(0, tz), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(rl_orbis_ld64(tz), 0);
+    CHECK_EQ(rl_orbis_ld64(tz + 8), sentinel);
+    CHECK(rl_orbis_write(DATA + 16, &sentinel, sizeof sentinel));
+    CHECK_EQ(raw_gettimeofday(DATA, 0), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK(rl_orbis_ld64(DATA) > 0);
+    CHECK(rl_orbis_ld64(DATA + 8) < 1000000);
+    CHECK_EQ(rl_orbis_ld64(DATA + 16), sentinel);
+    CHECK(rl_orbis_write(tz, &sentinel, sizeof sentinel));
+    CHECK_EQ(raw_gettimeofday(CODE, tz), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EFAULT);
+    CHECK_EQ(rl_orbis_ld64(tz), sentinel);
+    const uint64_t zero = 0;
+    CHECK(rl_orbis_write(DATA, &zero, sizeof zero));
+    CHECK_EQ(raw_gettimeofday(DATA, CODE), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EFAULT);
+    CHECK(rl_orbis_ld64(DATA) > 0);
+    CHECK_EQ(raw_gettimeofday(DATA, tz), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(rl_orbis_ld64(tz), 0);
+}
+
+TEST(orbis_ps5_raw_gettimeofday_uses_independent_bsd_outputs) { raw_gettimeofday_contract(true); }
+TEST(orbis_ps4_raw_gettimeofday_uses_independent_bsd_outputs) { raw_gettimeofday_contract(false); }
+
 static uint64_t scratch(void)
 {
     uint64_t a = rl_orbis_kernel_alloc(RL_ORBIS_PAGE);
