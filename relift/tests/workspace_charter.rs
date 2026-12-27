@@ -4821,7 +4821,7 @@ const GUEST_WORD_CEILINGS: &[(&str, usize)] = &[
     ("cpu.rs", 1),
     ("dev.rs", 2),
     ("display_version.rs", 3),
-    ("game_settings.rs", 90),
+    ("game_settings.rs", 82),
     ("game_settings/schema_tests.rs", 34),
     ("gamedata.rs", 7),
     ("guest_settings.rs", 23),

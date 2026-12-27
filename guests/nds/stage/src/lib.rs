@@ -12,6 +12,7 @@
 use std::path::{Path, PathBuf};
 
 mod identity;
+mod settings;
 
 use relift_progress::{Discovery, Line, Paint, discover_events, duration, noun};
 use relift_stage::{
@@ -19,6 +20,7 @@ use relift_stage::{
 };
 
 pub use identity::from_nds;
+pub use settings::settings;
 
 /// The stage of the guest table. The DS executable embeds its cartridge
 /// and banner, so the Linux packager needs the same host assets as the
