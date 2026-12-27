@@ -327,7 +327,7 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 
 #### Controller and accessory behavior (medium, needs hardware)
 
-- Missing: mapper and cartridge RAM support for Transfer Pak, transient train lever states, less common Randnet keys and LED behavior, and a VRU device. Native mouse input and a virtual Bio Sensor exist; browser accessory input and the physical timing are not established.
+- Missing: Transfer Pak cartridges with chips other than MBC1, MBC2, MBC3 and MBC5, transient train lever states, less common Randnet keys and LED behavior, and a VRU device. Native mouse input and a virtual Bio Sensor exist; browser accessory input and the physical timing are not established.
 - Why: a correct accessory ID does not establish that data and status responses match the console.
 - Where: `runtime/guests/n64/pif.c`, `runtime/guests/n64/pad.c` and `runtime/guests/n64/pak.c`.
 - Read first: the Joybus commands for the chosen accessory and the existing runtime tests.
