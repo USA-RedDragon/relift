@@ -5877,10 +5877,10 @@ TEST(orbis_a_computed_call_to_a_lifted_entry_binds_through_the_table)
 
 #endif
 
-static rl_ctx *boot(const char *app0)
+static rl_ctx *boot_profile(const char *app0, bool ps5)
 {
     rl_orbis_set_bits(36);
-    if (rl_orbis_init(app0) != 0)
+    if ((ps5 ? rl_orbis_init_ps5_space(app0, false, 0) : rl_orbis_init(app0)) != 0)
         return NULL;
     if (rl_orbis_map_fixed(CODE, 0x4000, RL_ORBIS_PROT_READ) != 0 || rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE) != 0)
         return NULL;
@@ -5898,6 +5898,8 @@ static rl_ctx *boot(const char *app0)
     rl_orbis_set_proc_param(0);
     return rl_orbis_thread_ctx(t);
 }
+
+static rl_ctx *boot(const char *app0) { return boot_profile(app0, false); }
 
 static rl_ctx *g_c;
 
@@ -5918,6 +5920,68 @@ static uint64_t hle(const char *name, uint64_t a0, uint64_t a1, uint64_t a2, uin
 #define H2(n, a, b) hle(n, (a), (b), 0, 0, 0, 0)
 #define H3(n, a, b, c) hle(n, (a), (b), (c), 0, 0, 0)
 #define H6(n, a, b, c, d, e, f) hle(n, (a), (b), (c), (d), (e), (f))
+
+static int raw_pread(uint64_t fd, uint64_t out, uint64_t count, uint64_t offset)
+{
+    g_c->r[RL_X64_RAX] = 475;
+    g_c->r[RL_X64_RDI] = fd;
+    g_c->r[RL_X64_RSI] = out;
+    g_c->r[RL_X64_RDX] = count;
+    g_c->r[RL_X64_R10] = offset;
+    g_c->cf = 1;
+    return rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL);
+}
+
+static void raw_pread_contract(bool ps5)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-pread-XXXXXX"));
+    char path[PATH_MAX];
+    CHECK(snprintf(path, sizeof path, "%s/input", dir.path) < (int)sizeof path);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite("abcdef", 1, 6, f), 6);
+    CHECK_EQ(fclose(f), 0);
+    g_c = boot_profile(dir.path, ps5);
+    CHECK(g_c != NULL);
+    CHECK(rl_orbis_write(DATA, "/app0/input", sizeof "/app0/input"));
+    uint64_t fd = H3("sceKernelOpen", DATA, 0, 0);
+    CHECK(fd >= 3 && fd < 1024);
+    uint64_t out = DATA + 0x100;
+    CHECK(rl_orbis_write(out, "!!!!!!", 6));
+    CHECK_EQ(raw_pread(fd, out, 6, 4), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 2);
+    char buf[6];
+    CHECK(rl_orbis_read(out, buf, sizeof buf));
+    CHECK(!memcmp(buf, "ef!!!!", sizeof buf));
+    CHECK_EQ(H3("sceKernelRead", fd, out, 1), 1);
+    CHECK(rl_orbis_read(out, buf, sizeof buf));
+    CHECK(!memcmp(buf, "af!!!!", sizeof buf));
+    CHECK_EQ(raw_pread(fd, out, 6, 6), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 0);
+    CHECK_EQ(raw_pread(fd, out, 1, UINT64_MAX), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EINVAL);
+    CHECK_EQ(raw_pread(fd, CODE, 1, 0), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EFAULT);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    CHECK_EQ(raw_pread(fd, out, 1, 0), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EBADF);
+    CHECK(rl_orbis_write(DATA, "/app0", sizeof "/app0"));
+    fd = H3("sceKernelOpen", DATA, 0x20000, 0);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(raw_pread(fd, out, 1, 0), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EISDIR);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+}
+
+TEST(orbis_ps5_raw_pread_preserves_position_and_reports_bsd_errors) { raw_pread_contract(true); }
+TEST(orbis_ps4_raw_pread_preserves_position_and_reports_bsd_errors) { raw_pread_contract(false); }
 
 static uint64_t scratch(void)
 {
