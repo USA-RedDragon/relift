@@ -93,6 +93,28 @@ struct Rows {
 pub(super) struct Widths(BTreeMap<(u64, Vec<u8>), Rows>);
 
 impl Widths {
+    pub(super) fn resolve(&self, pc: u64, code: &[u8]) -> Option<bool> {
+        Self::unique(self.0.get(&(pc, code.to_vec()))?.wave)
+    }
+
+    pub(super) fn at_entry(&self, pc: u64, data: &[u8]) -> Option<bool> {
+        let bits = self
+            .0
+            .range((pc, Vec::new())..)
+            .take_while(|((addr, _), _)| *addr == pc)
+            .filter(|((_, code), _)| data.starts_with(code))
+            .fold(0, |bits, (_, r)| bits | r.wave);
+        Self::unique(bits)
+    }
+
+    fn unique(bits: u8) -> Option<bool> {
+        match bits {
+            1 => Some(false),
+            2 => Some(true),
+            _ => None,
+        }
+    }
+
     pub(super) fn insert(&mut self, pc: u64, h: &Header<'_>) {
         let row = self.0.entry((pc, h.code.to_vec())).or_default();
         row.wave |= match h.wave64 {

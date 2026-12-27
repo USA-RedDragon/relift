@@ -213,6 +213,7 @@ fn add(
     rsrc2: u32,
     mode: u32,
     threads: [u32; 3],
+    declared: Option<bool>,
 ) -> Result<(), String> {
     let (code, program) = reachable(data)?;
     let users = (rsrc2 & 0x3e) >> 1;
@@ -229,7 +230,18 @@ fn add(
         (false, _) if native => &[true],
         (false, _) => &[false],
     };
+    if let Some(wide) = declared
+        && !widths.contains(&wide)
+    {
+        return Err(format!(
+            "unsupported header wave{} launch shape",
+            if wide { 64 } else { 32 }
+        ));
+    }
     for &wave64 in widths {
+        if declared.is_some_and(|wide| wide != wave64) {
+            continue;
+        }
         let key = Compute {
             code: code.clone(),
             rsrc2,
@@ -333,6 +345,18 @@ fn dcb(mut data: &[u8], entries: &mut BTreeSet<(u64, u32, u32)>) {
     }
 }
 
+fn add_header(catalog: &mut Catalog, pc: u64, h: &width::Header<'_>) -> Result<(), String> {
+    add(
+        catalog,
+        pc,
+        h.code,
+        h.rsrc2,
+        h.rsrc1 & 0x8ff000,
+        h.threads,
+        h.wave64,
+    )
+}
+
 /// Resolve adjacent header and code pointer slots after ELF relocation.
 /// A marker alone, or even a complete unreferenced header, is insufficient.
 fn referenced(p: &Program, loads: &[(u64, &[u8])], catalog: &mut Catalog, widths: &mut Widths) {
@@ -345,6 +369,7 @@ fn referenced(p: &Program, loads: &[(u64, &[u8])], catalog: &mut Catalog, widths
         .filter(|r| r.kind == elf::r::RELATIVE && r.sym == 0)
         .filter_map(|r| r.offset.checked_add(p.bias))
         .collect();
+    let mut headers = Vec::new();
     for slot in &slots {
         let Some(pair) = at(loads, *slot).and_then(|d| d.get(..16)) else {
             continue;
@@ -358,12 +383,35 @@ fn referenced(p: &Program, loads: &[(u64, &[u8])], catalog: &mut Catalog, widths
             continue;
         };
         widths.insert(pc, &h);
-        if h.legacy()
-            && let Err(e) = add(catalog, pc, h.code, h.rsrc2, h.rsrc1 & 0x8ff000, h.threads)
-        {
+        if h.legacy() {
+            headers.push((pc, h));
+        }
+    }
+    for (pc, mut h) in headers {
+        h.wave64 = widths.resolve(pc, h.code);
+        if let Err(e) = add_header(catalog, pc, &h) {
             eprintln!("warning: PS5 gfx10.3 compute at {pc:#x} omitted: {e}");
         }
     }
+}
+
+fn add_dcb(
+    catalog: &mut Catalog,
+    pc: u64,
+    data: &[u8],
+    users: u32,
+    mode: u32,
+    widths: &Widths,
+) -> Result<(), String> {
+    add(
+        catalog,
+        pc,
+        data,
+        users << 1,
+        mode,
+        [1, 1, 1],
+        widths.at_entry(pc, data),
+    )
 }
 
 fn discover(
@@ -410,7 +458,7 @@ fn discover(
     }
     for (pc, users, mode) in entries {
         if let Some(data) = at(&loads, pc)
-            && let Err(e) = add(catalog, pc, data, users << 1, mode, [1, 1, 1])
+            && let Err(e) = add_dcb(catalog, pc, data, users, mode, widths)
         {
             eprintln!("warning: PS5 gfx10.3 compute at {pc:#x} omitted: {e}");
         }

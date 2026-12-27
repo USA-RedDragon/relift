@@ -15,7 +15,8 @@ fn native_wave64_catalog_keeps_a_bounded_raw_buffer() {
         0xbf81_0000,
     ]);
     let mut catalog = Catalog::new();
-    add(&mut catalog, 0x300, &code, 0x88, 0xc0000, [1, 1, 1]).expect("native singleton raw buffer");
+    add(&mut catalog, 0x300, &code, 0x88, 0xc0000, [1, 1, 1], None)
+        .expect("native singleton raw buffer");
     let (key, kernel) = catalog.first_key_value().unwrap();
     assert_eq!(key.rsrc2, 0x88);
     assert_eq!(
@@ -31,6 +32,7 @@ fn native_wave64_catalog_keeps_a_bounded_raw_buffer() {
         0x88,
         0xc0000,
         [1, 1, 1],
+        None,
     )
     .unwrap_err();
     assert!(
@@ -61,7 +63,7 @@ fn native_raw_x_grid_proves_disjoint_group_stride() {
     assert_eq!(program[3].field("SRC0"), Some(258));
     assert_eq!(program[3].field("VSRC1"), Some(1));
     let mut catalog = Catalog::new();
-    add(&mut catalog, 0x300, &code, 0x88, 0xc0000, [3, 1, 1])
+    add(&mut catalog, 0x300, &code, 0x88, 0xc0000, [3, 1, 1], None)
         .expect("native raw copies with a disjoint stride per X workgroup");
     assert_eq!(catalog.len(), 2);
     assert!(
@@ -78,6 +80,7 @@ fn native_raw_x_grid_proves_disjoint_group_stride() {
         0x88,
         0xc0000,
         [3, 1, 1],
+        None,
     )
     .unwrap_err();
     assert!(err.contains("X groups have overlapping windows"), "{err}");
@@ -158,7 +161,9 @@ fn verified_header_keeps_width_even_when_launch_state_is_unsupported() {
     assert_eq!(&rows[36..], &bytes(&[64, 2, 1, 0xc0000, 0x188, 0]));
     image[0x110..0x114].copy_from_slice(&0x21u32.to_le_bytes());
     let other = header(&[(0, image.as_slice())], 0, 0x400).unwrap();
+    assert_eq!(widths.resolve(0x400, other.code), Some(false));
     widths.insert(0x400, &other);
+    assert_eq!(widths.resolve(0x400, other.code), None);
     assert_eq!(word(&widths.emit().unwrap()[24..]), 3);
     image[64..68].copy_from_slice(&0x110u32.to_le_bytes());
     let invalid = header(&[(0, image.as_slice())], 0, 0x400).unwrap();
@@ -170,6 +175,30 @@ fn verified_header_keeps_width_even_when_launch_state_is_unsupported() {
     let known = header(&[(0, image.as_slice())], 0, 0x400).unwrap();
     known_then_unreadable.insert(0x400, &known);
     assert_eq!(word(&known_then_unreadable.emit().unwrap()[24..]), 6);
+    assert_eq!(known_then_unreadable.resolve(0x400, known.code), None);
+    let mut known_width = Widths::default();
+    let mut h = known;
+    let code = bytes(&[
+        0x7e08_0200,
+        0xdc70_8ffc,
+        0x20400,
+        0xdc70_8008,
+        0x20400,
+        0xbf81_0000,
+        0,
+    ]);
+    h.code = &code;
+    known_width.insert(0x400, &h);
+    let mut data = code.clone();
+    data.extend([0; 64]);
+    let mut catalog = Catalog::new();
+    let result = add_dcb(&mut catalog, 0x400, &data, 4, 0x8f0000, &known_width);
+    assert!(result.unwrap_err().contains("wave64"));
+    assert!(catalog.is_empty());
+    add_dcb(&mut catalog, 0x500, &data, 4, 0x8f0000, &known_width).unwrap();
+    assert_eq!(catalog.len(), 1);
+    data[code.len() - 1] ^= 1;
+    assert_eq!(known_width.at_entry(0x400, &data), None);
 }
 
 #[test]
@@ -219,12 +248,12 @@ fn native_wave32_header_preserves_exact_local_shape() {
     let (rsrc2, mode, threads) = (h.rsrc2, h.rsrc1 & 0x8ff000, h.threads);
     let mut before = Catalog::new();
     let mut after = Catalog::new();
-    add(&mut before, 0x300, &shader, 0x88, 0xc0000, [33, 1, 1]).unwrap();
-    add(&mut after, 0x300, h.code, rsrc2, mode, threads).unwrap();
+    add(&mut before, 0x300, &shader, 0x88, 0xc0000, [33, 1, 1], None).unwrap();
+    add(&mut after, 0x300, h.code, rsrc2, mode, threads, None).unwrap();
     assert_same_emitted_compute(&before, &after);
     let mut catalog = Catalog::new();
     for n in [2, 33] {
-        add(&mut catalog, 0x300, &shader, rsrc2, mode, [n, 1, 1]).unwrap();
+        add(&mut catalog, 0x300, &shader, rsrc2, mode, [n, 1, 1], None).unwrap();
     }
     assert_eq!(catalog.len(), 3);
     assert!(
@@ -241,10 +270,40 @@ fn native_wave32_header_preserves_exact_local_shape() {
         assert!(kernel.raw);
         assert_eq!(kernel.bytes as u32, 256 + 4 * key.threads[0]);
     }
+    image[40..48].copy_from_slice(&216i64.to_le_bytes());
+    image[64..68].copy_from_slice(&276u32.to_le_bytes());
+    image[88..90].copy_from_slice(&20u16.to_le_bytes());
+    for (lanes, wide) in [(2u32, true), (2, false), (33, false), (33, true)] {
+        image[100..104].copy_from_slice(&lanes.to_le_bytes());
+        image[272..276].copy_from_slice(&(u32::from(!wide) << 15).to_le_bytes());
+        let h = header(&[(0x100, &image)], 0x100, 0x300).unwrap();
+        assert_eq!(h.wave64, Some(wide));
+        let mut selected = Catalog::new();
+        let result = add_header(&mut selected, 0x300, &h);
+        if wide && lanes == 33 {
+            assert!(result.unwrap_err().contains("wave64"));
+            assert!(selected.is_empty());
+        } else {
+            result.unwrap();
+            assert_eq!(
+                selected.keys().map(|k| k.wave64).collect::<Vec<_>>(),
+                [wide]
+            );
+        }
+    }
     let mut overlap = shader;
     overlap[16] = 4;
     overlap[17] = 0x10;
-    let err = add(&mut Catalog::new(), 0x300, &overlap, rsrc2, mode, threads).unwrap_err();
+    let err = add(
+        &mut Catalog::new(),
+        0x300,
+        &overlap,
+        rsrc2,
+        mode,
+        threads,
+        None,
+    )
+    .unwrap_err();
     assert!(err.contains("overlapping spans"), "{err}");
 }
 
@@ -285,10 +344,11 @@ fn ps5_group_store_discovery_keeps_the_tgid_x_abi() {
         h.rsrc2,
         h.rsrc1 & 0x8ff000,
         h.threads,
+        None,
     )
     .unwrap();
     let mut before = Catalog::new();
-    add(&mut before, 0x300, &shader, 0x84, 0xc0000, [1, 1, 1]).unwrap();
+    add(&mut before, 0x300, &shader, 0x84, 0xc0000, [1, 1, 1], None).unwrap();
     assert_same_emitted_compute(&before, &catalog);
     let mut output = String::new();
     assert_eq!(emit(&catalog, &mut output).unwrap().1, 1);
@@ -329,7 +389,16 @@ fn code_and_abi_identify_the_kernel_not_its_address() {
     ]);
     let mut catalog = Catalog::new();
     for (pc, users) in [(256, 4), (512, 4), (512, 5)] {
-        add(&mut catalog, pc, &code, users << 1, 0x8f0000, [1, 1, 1]).unwrap();
+        add(
+            &mut catalog,
+            pc,
+            &code,
+            users << 1,
+            0x8f0000,
+            [1, 1, 1],
+            None,
+        )
+        .unwrap();
     }
     assert_eq!(catalog.len(), 2);
     for k in catalog.values() {
@@ -343,7 +412,16 @@ fn code_and_abi_identify_the_kernel_not_its_address() {
             "single",
         ),
     ] {
-        let err = add(&mut catalog, 256, &bytes(&code), 8, 0x8f0000, [1, 1, 1]).unwrap_err();
+        let err = add(
+            &mut catalog,
+            256,
+            &bytes(&code),
+            8,
+            0x8f0000,
+            [1, 1, 1],
+            None,
+        )
+        .unwrap_err();
         assert!(err.contains(reason), "{err}");
     }
 }
