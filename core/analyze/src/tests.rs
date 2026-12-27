@@ -67,6 +67,21 @@ fn nested_proofs_reuse_only_matching_call_contexts() {
     assert_eq!(lifter.code_keeps(BASE, &regs, 2), first);
 }
 
+#[test]
+fn distinct_proof_walks_share_the_same_lifted_instruction() {
+    let m = module(&[word(3, 0, 0)], &[], &[BASE]);
+    let memo = memo::Memo::new();
+    let proof = || {
+        let mut lifter = Lifter::new(&Toy, &m, &NO_PADS);
+        lifter.memo = Some(&memo);
+        keeps::Code::block(&mut lifter, BASE).unwrap()
+    };
+    let first = proof();
+    let second = proof();
+    assert_eq!(first, second);
+    assert!(Arc::ptr_eq(&first, &second));
+}
+
 fn entries(a: &Analysis) -> Vec<u64> {
     a.functions.keys().copied().collect()
 }

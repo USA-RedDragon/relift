@@ -259,7 +259,7 @@ impl keeps::Code for Lifter<'_> {
         if !self.module.is_code(pc) {
             return None;
         }
-        match self.get(pc) {
+        match self.get_with(pc, self.memo) {
             Insn::Lifted(b) => Some(b),
             Insn::Failed(_) => None,
         }
@@ -282,16 +282,21 @@ impl Lifter<'_> {
     }
 
     fn get(&mut self, pc: u64) -> Insn {
+        self.get_with(pc, None)
+    }
+
+    fn get_with(&mut self, pc: u64, memo: Option<&memo::Memo>) -> Insn {
         if let Some(i) = self.cache.get(&pc) {
             return i.clone();
         }
-        let i = match self.fe.lift_in_module(self.module, pc) {
+        let lift = || match self.fe.lift_in_module(self.module, pc) {
             Ok(mut b) => {
                 b.insts.shrink_to_fit();
                 Insn::Lifted(Arc::new(b))
             }
             Err(e) => Insn::Failed(e),
         };
+        let i = memo.map_or_else(lift, |m| m.block(pc, lift));
         self.cache.insert(pc, i.clone());
         i
     }

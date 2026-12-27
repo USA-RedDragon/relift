@@ -8,9 +8,9 @@
 //! budget is local to each walk, so even an exhausted walk replays exactly.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 
-use relift_ir::Reg;
+use relift_ir::{Block, Op, Reg};
 
 use super::keeps::Proof;
 use super::{PcHash, SHARDS};
@@ -72,18 +72,62 @@ struct Shard {
     bytes: usize,
 }
 
-pub(super) struct Memo([Mutex<Shard>; SHARDS]);
+/// A collision evicts only the saved instruction. The direct map bounds
+/// both the number of blocks and lookup work, independent of image size.
+const SLOTS: usize = 32 * 1024;
+
+type Slot = Mutex<Option<(u64, Arc<Block>)>>;
+
+pub(super) struct Memo {
+    proofs: [Mutex<Shard>; SHARDS],
+    blocks: OnceLock<Vec<Slot>>,
+}
 
 impl Memo {
     pub(super) fn new() -> Self {
-        Self(std::array::from_fn(|_| Mutex::default()))
+        Self {
+            proofs: std::array::from_fn(|_| Mutex::default()),
+            blocks: OnceLock::new(),
+        }
     }
 
     fn shard(&self, target: u64) -> std::sync::MutexGuard<'_, Shard> {
         let i = target.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (64 - SHARDS.ilog2());
-        self.0[i as usize]
+        self.proofs[i as usize]
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Proof walks repeatedly lift the same callees across groups. Share
+    /// successful lifts, not group-local facts. Never hold a lock over a
+    /// lift or keep a block with unbounded auxiliary allocations.
+    pub(super) fn block(&self, pc: u64, lift: impl FnOnce() -> super::Insn) -> super::Insn {
+        let slots = self
+            .blocks
+            .get_or_init(|| (0..SLOTS).map(|_| Mutex::default()).collect());
+        let index = pc.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (64 - SLOTS.ilog2());
+        let lock = || {
+            slots[index as usize]
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        };
+        if let Some((key, block)) = &*lock()
+            && *key == pc
+        {
+            return super::Insn::Lifted(block.clone());
+        }
+        let insn = lift();
+        if let super::Insn::Lifted(block) = &insn
+            && block.insts.capacity() <= 64
+            && !block
+                .insts
+                .iter()
+                .any(|i| matches!(i.op, Op::Intrinsic(_) | Op::Permute(_)))
+        {
+            let old = lock().replace((pc, block.clone()));
+            drop(old);
+        }
+        insn
     }
 
     pub(super) fn replay(
