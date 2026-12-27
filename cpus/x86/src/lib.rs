@@ -3,6 +3,7 @@
 //! one set per mode, and the `Frontend`s for the emitters and the run-time
 //! code interpreter: [`X86`] for 32-bit code, [`X64`] for 64-bit mode.
 
+mod arithmetic_flags;
 pub mod features;
 mod frontend;
 mod frontend64;

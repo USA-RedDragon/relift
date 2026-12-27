@@ -29,7 +29,7 @@ use crate::program::{Import, Program};
 /// ordered host ([`relift_cpu_x86::lift::tso`]).
 pub fn frontend(p: &Program, ordered: bool) -> X64 {
     let cpu = if p.ps5 { X64::zen2() } else { X64::jaguar() };
-    cpu.ordered(ordered)
+    cpu.ordered(ordered).compact_arithmetic_flags(true)
 }
 
 /// An instruction that did not lift.

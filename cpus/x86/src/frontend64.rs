@@ -132,6 +132,7 @@ pub struct X64 {
     abi: Abi,
     cpu: Cpu,
     ordered: bool,
+    compact_flags: bool,
 }
 
 /// The x86-64 frontend for System V guests (Linux).
@@ -139,6 +140,7 @@ pub const X64: X64 = X64 {
     abi: Abi::SysV,
     cpu: Cpu::Any,
     ordered: false,
+    compact_flags: false,
 };
 
 impl X64 {
@@ -147,6 +149,7 @@ impl X64 {
         abi: Abi::Win64,
         cpu: Cpu::Any,
         ordered: false,
+        compact_flags: false,
     };
 
     /// The x86-64 frontend for the PlayStation 4's AMD Jaguar: System V
@@ -158,6 +161,7 @@ impl X64 {
             abi: Abi::SysV,
             cpu: Cpu::Jaguar,
             ordered: false,
+            compact_flags: false,
         }
     }
 
@@ -171,6 +175,7 @@ impl X64 {
             abi: Abi::SysV,
             cpu: Cpu::Zen2,
             ordered: false,
+            compact_flags: false,
         }
     }
 
@@ -180,6 +185,15 @@ impl X64 {
     pub const fn ordered(self, on: bool) -> X64 {
         X64 {
             ordered: on,
+            ..self
+        }
+    }
+
+    /// Use compact exact parity and auxiliary carry expressions for ADD, SUB and CMP.
+    #[must_use]
+    pub const fn compact_arithmetic_flags(self, on: bool) -> X64 {
+        X64 {
+            compact_flags: on,
             ..self
         }
     }
@@ -242,7 +256,14 @@ impl Frontend for X64 {
             Cpu::Zen2 => lift_bytes64_zen2(bytes, pc),
         };
         lifted
-            .map(|l| order(l.block, self.ordered))
+            .map(|l| {
+                let block = if self.compact_flags {
+                    crate::arithmetic_flags::compact(l.block, bytes)
+                } else {
+                    l.block
+                };
+                order(block, self.ordered)
+            })
             .map_err(|e| LiftFailure {
                 insn: insn_word(bytes),
                 message: e.to_string(),
