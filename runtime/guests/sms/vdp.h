@@ -125,7 +125,7 @@ typedef struct sms_vdp {
 } sms_vdp;
 
 /** @brief Latch Mode 4 scroll and evaluate sprites for a shared renderer scanline. */
-void sms_vdp_mode4_line(sms_vdp *v, unsigned y);
+void sms_vdp_mode4_line(sms_vdp *v, unsigned y, uint8_t prior[16]);
 /** @brief Mode 4 indices before palette lookup. Early is the number of sprites fetched during H40 active scan (0-4). */
 void sms_vdp_mode4_dot(sms_vdp *v, unsigned x, unsigned y, unsigned early, uint8_t *plane, uint8_t *object);
 

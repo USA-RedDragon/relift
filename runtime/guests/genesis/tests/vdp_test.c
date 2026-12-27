@@ -1007,6 +1007,44 @@ TEST(md_vdp_mode4_h40_prefetch_rotates_early_sprites_into_the_extra_columns)
     CHECK_EQ(px(314, 16) & 511u, 0);
 }
 
+TEST(md_vdp_mode4_h40_right_halves_overwrite_the_preceding_raster)
+{
+    boot(false);
+    mode5(true, false);
+    v.cram[17] = 3;
+    v.cram[18] = 12;
+    for (unsigned k = 0; k < 4; k++) {
+        cmd(vram_w(0x3E02 + 4 * k));
+        data(0x0F0F);
+    }
+    cmd(vram_w(0x3E12));
+    data(0xD0);
+    for (unsigned k = 0; k < 8; k++) {
+        cmd(vram_w(0x3F02 + 4 * k));
+        data((uint16_t)((k + 1) << 8 | k * 8));
+    }
+    cmd(vram_w(0x40));
+    data(0x0008);
+    cmd(vram_w(0x80));
+    data(0x000c);
+    cmd(vram_w(0xc0));
+    data(0x0f00);
+    run_to(now + 2000);
+    reg(2, 14);
+    reg(5, 0x7E);
+    reg(1, 0x40);
+    run_frames(3);
+    CHECK_EQ(px(276, 15) & 511u, 0);
+    CHECK_EQ(px(277, 15) & 511u, 6);
+    CHECK_EQ(px(278, 15) & 511u, 0);
+    CHECK_EQ(px(284, 15) & 511u, 0);
+    CHECK_EQ(px(285, 15) & 511u, 0);
+    CHECK_EQ(px(286, 15) & 511u, 48);
+    CHECK_EQ(px(276, 16) & 511u, 0);
+    CHECK_EQ(px(277, 16) & 511u, 0);
+    CHECK_EQ(px(268, 16) & 511u, 6);
+}
+
 TEST(md_vdp_mode4_shares_vram_and_scrolls_planar_tiles)
 {
     boot(false);

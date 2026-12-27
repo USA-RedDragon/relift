@@ -296,11 +296,24 @@ static uint8_t sprite_tms(sms_vdp *v, unsigned hoffset, unsigned voffset)
 }
 
 /* coverage: sms/modes vdp.sprites */
+static uint8_t m4_color(const sms_vdp *v, const sms_vdp_object *o, unsigned dx, unsigned voffset)
+{
+    unsigned vlimit = (((8u << v->sprite_zoom) << v->sprite_size) - 1u) & 31u;
+    unsigned x = dx >> v->sprite_zoom;
+    unsigned y = (unsigned)((int)voffset - o->y) >> v->sprite_zoom;
+    uint32_t a = ((((uint32_t)o->pattern << 3) + (y & vlimit)) & 0x7FFu) << 2;
+    a |= (uint32_t)((v->sprite_pattern >> 2) & 1u) << 13;
+    unsigned index = (x ^ 7u) & 7u;
+    uint8_t c = 0;
+    for (unsigned b = 0; b < 4; b++)
+        c |= (uint8_t)(((vram_at(v, a | b) >> index) & 1u) << b);
+    return c;
+}
+
 static uint8_t sprite_m4(sms_vdp *v, unsigned hoffset, unsigned voffset, unsigned early)
 {
     uint8_t out = 0;
     int hlimit = (int)((8u << v->sprite_zoom) - 1u) & 15;
-    unsigned vlimit = (((8u << v->sprite_zoom) << v->sprite_size) - 1u) & 31u;
     for (unsigned k = 0; k < 8; k++) {
         const sms_vdp_object *o = &v->objects[k];
         unsigned dx = (unsigned)((int)hoffset - o->x);
@@ -316,14 +329,7 @@ static uint8_t sprite_m4(sms_vdp *v, unsigned hoffset, unsigned voffset, unsigne
         } else if (o->y == 0xD0 || dx > (unsigned)hlimit) {
             continue;
         }
-        unsigned x = dx >> v->sprite_zoom;
-        unsigned y = (unsigned)((int)voffset - o->y) >> v->sprite_zoom;
-        uint32_t a = ((((uint32_t)o->pattern << 3) + (y & vlimit)) & 0x7FFu) << 2;
-        a |= (uint32_t)((v->sprite_pattern >> 2) & 1u) << 13;
-        unsigned index = (x ^ 7u) & 7u;
-        uint8_t c = 0;
-        for (unsigned b = 0; b < 4; b++)
-            c |= (uint8_t)(((vram_at(v, a | b) >> index) & 1u) << b);
+        uint8_t c = m4_color(v, o, dx, voffset);
         if (!c)
             continue;
         if (out && v->display) {
@@ -335,8 +341,30 @@ static uint8_t sprite_m4(sms_vdp *v, unsigned hoffset, unsigned voffset, unsigne
     return out;
 }
 
-void sms_vdp_mode4_line(sms_vdp *v, unsigned y)
+static void m4_prior(sms_vdp *v, unsigned y, uint8_t prior[16])
 {
+    bool overflow = v->overflow;
+    uint8_t index = v->overflow_index;
+    sprite_setup(v, y);
+    v->overflow = overflow;
+    v->overflow_index = index;
+    memset(prior, 0xff, 16);
+    for (unsigned k = 1; k <= 2 && v->objects[k + 4].y != 0xd0; k++) {
+        const sms_vdp_object *prev = &v->objects[k - 1];
+        const sms_vdp_object *cur = &v->objects[k];
+        for (unsigned x = 0; x < 8; x++) {
+            unsigned dx = (x - (unsigned)cur->x) & 7u;
+            unsigned px = (x - (unsigned)prev->x) & 7u;
+            if (dx >= 4 && !m4_color(v, prev, px, y))
+                prior[(k - 1) * 8 + x] = m4_color(v, cur, dx, y);
+        }
+    }
+}
+
+void sms_vdp_mode4_line(sms_vdp *v, unsigned y, uint8_t prior[16])
+{
+    if (prior)
+        m4_prior(v, y + 1u, prior);
     v->latch_hscroll = v->hscroll;
     v->latch_vscroll = v->vscroll;
     sprite_setup(v, y);
