@@ -8,6 +8,7 @@ enum Sdwa {
     AddAbs,
     MulNeg,
     MulHalf,
+    MulClamp,
 }
 
 impl Sdwa {
@@ -17,9 +18,7 @@ impl Sdwa {
                 ("V_ADD_F32", 0x262606) => return Ok(Self::AddAbs),
                 ("V_MUL_F32", 0x061606) => return Ok(Self::MulNeg),
                 ("V_MUL_F32", 0x0606c6) => return Ok(Self::MulHalf),
-                ("V_MUL_F32", 0x060626) => {
-                    return Err("pixel quad SDWA needs checked DX10_CLAMP for possible NaN".into());
-                }
+                ("V_MUL_F32", 0x060626) => return Ok(Self::MulClamp),
                 _ => (),
             }
         }
@@ -28,7 +27,7 @@ impl Sdwa {
 }
 
 impl Tx {
-    pub(super) fn quad_sdwa(&mut self, i: &Inst) {
+    pub(super) fn quad_sdwa(&mut self, i: &Inst, dx10: Option<bool>) {
         let kind = Sdwa::decode(i).expect("validated quad SDWA");
         let zero = self.cu(0);
         let a = self.vreg(i.raw[1] & 255, zero);
@@ -40,7 +39,7 @@ impl Tx {
                 self.opk(op::BITWISE_AND, b, 0x7fff_ffff),
             ),
             Sdwa::MulNeg => (op::F_MUL, self.opk(op::BITWISE_XOR, a, 0x8000_0000), b),
-            Sdwa::MulHalf => (op::F_MUL, a, b),
+            Sdwa::MulHalf | Sdwa::MulClamp => (op::F_MUL, a, b),
         };
         let a = self.flush_bits(a);
         let b = self.flush_bits(b);
@@ -62,6 +61,22 @@ impl Tx {
         let result = self.sel(b_nan, b, result);
         let a_nan = self.is_nan(a);
         let result = self.sel(a_nan, a, result);
+        let result = if matches!(kind, Sdwa::MulClamp) {
+            let nan = self.is_nan(result);
+            let one = self.cu(0x3f80_0000);
+            let negative = self.testk(op::U_GREATER_THAN, result, 0x7fff_ffff);
+            let above = self.testk(op::U_GREATER_THAN, result, 0x3f80_0000);
+            let upper = self.sel(above, one, result);
+            let clamped = self.sel(negative, zero, upper);
+            let on_nan = if dx10.expect("validated DX10_CLAMP") {
+                zero
+            } else {
+                result
+            };
+            self.sel(nan, on_nan, clamped)
+        } else {
+            result
+        };
         self.set_vreg(i.raw[0] >> 17 & 255, zero, result);
     }
 }
@@ -168,7 +183,8 @@ impl Masks {
 }
 
 /// RDNA 2 S_WQM_B64, DPP_QUAD_PERM and Vulkan fragment derivative groups.
-pub fn prove_quad(program: &[Inst]) -> Result<(), String> {
+pub fn prove_quad(program: &[Inst]) -> Result<bool, String> {
+    let mut clamp = false;
     let mut values = [Value::Undefined; 256];
     let mut masks = Masks::default();
     let mut saved = None;
@@ -180,7 +196,7 @@ pub fn prove_quad(program: &[Inst]) -> Result<(), String> {
     for (k, i) in program.iter().enumerate() {
         let w = i.raw[0];
         match i.name() {
-            "S_ENDPGM" if exported && k + 1 == program.len() => return Ok(()),
+            "S_ENDPGM" if exported && k + 1 == program.len() => return Ok(clamp),
             _ if exported => return Err("pixel quad instruction after export".into()),
             "S_NOP" if w == 0xbf800000 => (),
             "S_MOV_B32" if w == 0xbefc0304 => primitive = true,
@@ -232,7 +248,7 @@ pub fn prove_quad(program: &[Inst]) -> Result<(), String> {
                 if !whole {
                     return Err("pixel inactive quad source".into());
                 }
-                Sdwa::decode(i)?;
+                clamp |= matches!(Sdwa::decode(i)?, Sdwa::MulClamp);
                 let d = (w >> 17 & 255) as usize;
                 if d < 2 {
                     return Err("pixel quad center input".into());

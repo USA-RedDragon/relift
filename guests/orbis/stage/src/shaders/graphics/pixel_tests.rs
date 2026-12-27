@@ -9,6 +9,17 @@ fn launch(words: &[u32], colour: u32, ena: u32, addr: u32) -> Result<usize, Stri
 }
 
 fn catalog(words: &[u32], colour: u32, ena: u32, addr: u32, users: u32) -> Result<Catalog, String> {
+    catalog_mode(words, colour, ena, addr, users, 0xc0000)
+}
+
+fn catalog_mode(
+    words: &[u32],
+    colour: u32,
+    ena: u32,
+    addr: u32,
+    users: u32,
+    mode: u32,
+) -> Result<Catalog, String> {
     let mut blob = [0u8; 192];
     blob[24..32].copy_from_slice(&72i64.to_le_bytes());
     blob[32..40].copy_from_slice(&112i64.to_le_bytes());
@@ -32,7 +43,7 @@ fn catalog(words: &[u32], colour: u32, ena: u32, addr: u32, users: u32) -> Resul
         9,
         0,
         10,
-        0xc0000,
+        mode,
         11,
         users * 2,
     ]) {
@@ -295,10 +306,20 @@ fn pixel_quad_sdwa_requires_full_width_defined_operands() {
     }
     let mut bad = words.clone();
     bad.splice(11..11, SDWA[6..].iter().copied());
-    assert_eq!(
-        refusal(&bad, 4),
-        "pixel quad SDWA needs checked DX10_CLAMP for possible NaN"
-    );
+    let mut modules = Vec::new();
+    for mode in [0xc0000, 0x2c0000] {
+        let rows = catalog_mode(&bad, 9, 2, 2, 4, mode).unwrap();
+        let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+        assert_eq!((key.mode, key.requirements), (mode, 2304 | 8192));
+        modules.push(spv.clone());
+        let mut text = String::new();
+        rows.emit(&mut text).unwrap();
+        assert!(text.contains(&format!(".dx10_clamp_key = {}", 1 + (mode >> 21))));
+    }
+    assert_ne!(modules[0], modules[1]);
+    let old = catalog(&words, 9, 2, 2, 4).unwrap();
+    let other = catalog_mode(&words, 9, 2, 2, 4, 0x2c0000).unwrap();
+    assert!(old.entries == other.entries);
     let mut bad = words;
     bad[12] ^= 16;
     assert_eq!(refusal(&bad, 4), "pixel undefined VGPR on incoming edge");

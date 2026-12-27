@@ -1521,7 +1521,10 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
         {
             return form("pixel quad launch");
         }
-        super::prove_quad(p).map_err(LowerError::Unsupported)?;
+        let clamp = super::prove_quad(p).map_err(LowerError::Unsupported)?;
+        if clamp != o.dx10_clamp.is_some() {
+            return form("pixel DX10_CLAMP key");
+        }
     }
     if o.workgroup.is_some() && (o.known_answer || o.stage != Stage::Compute) {
         return form("gfx10_3: workgroup requires runtime compute");
@@ -1796,7 +1799,7 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
                 "S_ENDPGM" => End::Stop,
                 "S_WQM_B64" | "S_MOV_B64" if quad => End::Next,
                 "V_ADD_F32" | "V_MUL_F32" if quad && i.encoding().name == "VOP2_VOP_SDWA" => {
-                    t.quad_sdwa(i);
+                    t.quad_sdwa(i, o.dx10_clamp);
                     End::Next
                 }
                 "V_MOV_B32" | "V_SUB_F32" if quad => {
