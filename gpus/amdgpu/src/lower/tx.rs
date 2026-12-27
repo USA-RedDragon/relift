@@ -1636,7 +1636,9 @@ pub fn lower_ps5_live_v1(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
             || i.name() == "S_BARRIER"
             || match i.encoding().name {
                 "ENC_SMEM" => {
-                    !i.name().starts_with("S_LOAD_DWORD")
+                    !(i.name().starts_with("S_LOAD_DWORD")
+                        || (i.name().starts_with("S_BUFFER_LOAD_DWORD")
+                            && i.field("SBASE").is_some_and(|s| s % 2 == 0)))
                         || i.field("SOFFSET") != Some(NULL)
                         || i.field("OFFSET").is_none_or(|v| v >= 1 << 20)
                 }

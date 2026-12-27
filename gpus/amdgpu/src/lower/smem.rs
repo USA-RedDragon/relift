@@ -3,9 +3,11 @@
 //! PS5 unswizzled byte stride (RDNA 2 section 7.2.1: bounds only; its
 //! base and NUM_RECORDS in bytes), each `ADDR = base + inst_offset +
 //! {M0 or SGPR[SOFFSET] or zero}` with the two LSBs dropped (§7.2.1).
-//! A dword outside the window, or past NUM_RECORDS, reads zero; §7.5
-//! leaves it unwritten, and relift writes zero so a result never depends
-//! on the registers' earlier contents. The cache invalidations do nothing.
+//! The legacy path reads zero past NUM_RECORDS. Live views fault instead:
+//! §7.5 leaves the hardware result unresolved for an out-of-bounds dword.
+//! §7.2.1 gives m_size = 1 for zero stride without defining the cache
+//! helper's units; use the byte limit from §8.1.8 for strides 0 and 1.
+//! The cache invalidations do nothing.
 
 use super::fault;
 use super::tx::{NULL, Res, Tx, unsupported};
@@ -91,6 +93,19 @@ impl Tx {
             self.fault(f);
             let num = self.sreg(base + 2);
             let num = self.zext(num);
+            if self.live_view {
+                let swizzle = self.testk(op::U_GREATER_THAN_EQUAL, hi, 1 << 30);
+                self.fault_if(swizzle, fault::SWIZZLE);
+                let low = self.opk(op::BITWISE_AND, lo, 3);
+                let misaligned = self.nz(low);
+                let aligned = self.opk64(op::BITWISE_AND, offset, !3);
+                let end = self.opk64(op::I_ADD, aligned, u64::from(4 * count));
+                let past = self.test(op::U_GREATER_THAN, end, num);
+                let bad = self.or_b(misaligned, past);
+                self.fault_if(bad, fault::RESOURCE);
+                let valid = self.not_b(bad);
+                ok = self.and_b(ok, valid);
+            }
             let a = self.op64(op::I_ADD, b, offset);
             let good = self.not_b(strided);
             (a, Some((num, offset, good)))

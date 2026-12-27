@@ -289,3 +289,60 @@ fn ps5_live_xyz_uses_guarded_identity_and_whole_element_bounds() {
     assert_eq!(a[33], 0);
     assert_eq!(m, [0; 3]);
 }
+fn scalar_copy(op: u32, source: u32, offset: i32) -> Vec<u32> {
+    let mut code = smem(op, 16, 0, source, offset);
+    let last = 15 + (1 << (op - 8));
+    code.extend([
+        0xbf8c0000,
+        0x7e020200 | last,
+        0xdc708000,
+        0x00060100,
+        0xbbfd0000,
+        0xbf810000,
+    ]);
+    code
+}
+#[test]
+fn ps5_live_scalar_buffer_bounds_and_missing_backing() {
+    let mem: Vec<_> = (0..17).map(|i| 0xabc00000 | i).collect();
+    let mut abi = [0; 42];
+    for op in 8..=12 {
+        let code = scalar_copy(op, 125, 4);
+        let n = 1 << (op - 8);
+        for stride in [0, 1] {
+            abi[1] = stride << 16;
+            abi[2] = 4 + 4 * n;
+            let (a, m) = run_live(&code, &abi, &mem);
+            assert_eq!((a[33], m[0]), (0, mem[n as usize]));
+            let (a, _) = run_live(&code, &abi, &mem[..n as usize]);
+            assert_eq!(a[33], fault::OUTSIDE);
+            assert_eq!(&a[38..], &[1, 4 * n, 0, 4]);
+            abi[2] -= 1;
+            let (a, _) = run_live(&code, &abi, &mem[..n as usize]);
+            assert_eq!(a[33], fault::RESOURCE);
+            assert_eq!(&a[38..], &[0; 4]);
+        }
+    }
+    let code = scalar_copy(8, 125, 4);
+    abi[2] = 8;
+    for (lo, hi, bits) in [
+        (1, 0, 0),
+        (0, 2 << 16, 0),
+        (0, 1 << 31, 1 << 17),
+        (0, 1 << 30, 1 << 17),
+    ] {
+        abi[0] = lo;
+        abi[1] = hi;
+        let (a, _) = run_live(&code, &abi, &mem);
+        assert_eq!(a[33], fault::RESOURCE | bits);
+        assert_eq!(&a[38..], &[0; 4]);
+    }
+    for bad in [
+        smem(8, 16, 1, 125, 4),
+        smem(8, 16, 0, 125, -4),
+        smem(8, 16, 0, 124, 4),
+    ] {
+        let p = Isa::Ps5.decode_all(&prog(&[bad])).unwrap();
+        assert!(lower_ps5_live_v1(&p, &Options::compute_wave(8, [1, 1, 1], 0, 0)).is_err());
+    }
+}
