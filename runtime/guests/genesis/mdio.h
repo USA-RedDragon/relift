@@ -14,6 +14,8 @@
 #ifndef RELIFT_GENESIS_MDIO_H
 #define RELIFT_GENESIS_MDIO_H
 
+#include "mdserial.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -40,6 +42,9 @@ typedef enum md_io_device {
     MD_IO_PAD6 = 2,
     MD_IO_MOUSE = 3,
     MD_IO_MOUSE2 = 4,
+    MD_IO_PRINTER = 5,
+    MD_IO_TEN_KEY = 6,
+    MD_IO_SEGA_TAP = 7,
 } md_io_device;
 
 /** @brief Motion to send in the next mouse packet, positive right and up; buttons are Start, middle, right and left (bits 3–0). */
@@ -48,13 +53,20 @@ typedef struct md_io_mouse_input {
     uint8_t buttons;
 } md_io_mouse_input;
 
+/** @brief A peripheral connected to one port of a multitap. */
+typedef struct md_io_slot {
+    md_io_device device;
+    uint16_t buttons;
+    md_io_mouse_input mouse;
+} md_io_slot;
+
 /** @brief The 6-button pad's count resets this many microseconds after the last TH rise. */
 #define MD_IO_PAD6_TIMEOUT_US 1600u
 
 /** @brief Nibble link packet, clock input TR and acknowledgement TL. */
 typedef struct md_io_nibbles {
     uint8_t data[31];
-    uint8_t index;
+    uint8_t index, size;
     bool tr, tl;
     uint64_t data_at, ack_at;
 } md_io_nibbles;
@@ -65,9 +77,9 @@ typedef struct md_io_port {
     uint8_t control;
     uint8_t data_latch;
     uint8_t data_lines;
-    uint8_t serial_control;
-    uint8_t serial_tx;
-    uint8_t serial_rx;
+    mdserial serial;
+    uint8_t external_value, external_mask;
+    bool external_irq;
     /** @brief The device's TH input, the 6-button count (0 to 4) and the master clock its count resets at. */
     bool select;
     uint8_t counter;
@@ -78,6 +90,12 @@ typedef struct md_io_port {
     md_io_mouse_input mouse;
     md_io_mouse_input mouse_packet;
     md_io_nibbles nibbles;
+    md_io_slot tap[4];
+    md_io_mouse_input tap_packet[4];
+    uint8_t keypad[10];
+    uint8_t printer_pins, printer_shift, printer_bits;
+    void (*printer_byte)(void *, uint8_t);
+    void *printer_user;
 } md_io_port;
 
 /** @brief The chip. */
@@ -98,6 +116,14 @@ void md_io_reset(md_io *io, uint32_t mclk, bool overseas, bool pal, bool no_expa
 void md_io_connect(md_io *io, unsigned port, md_io_device device);
 /** @brief The buttons held on port's pad. */
 void md_io_set_buttons(md_io *io, unsigned port, uint16_t buttons);
+/** @brief Add mouse motion (positive right and up), replacing the held buttons. */
+void md_io_add_mouse(md_io *io, unsigned port, int32_t dx, int32_t dy, uint8_t buttons);
+/** @brief Update the externally driven parallel pin mask and levels at now. */
+void md_io_drive(md_io *io, unsigned port, uint64_t now, uint8_t mask, uint8_t levels);
+/** @brief External interrupt request before the VDP mask. */
+bool md_io_irq_at(md_io *io, uint64_t now);
+/** @brief Acknowledge latched TH changes; the receive request follows the UART's data-ready flag. */
+void md_io_ack_external(md_io *io);
 /** @brief A read of register reg at master clock now. */
 uint8_t md_io_read(md_io *io, uint64_t now, unsigned reg);
 /** @brief A write of register reg at master clock now. */

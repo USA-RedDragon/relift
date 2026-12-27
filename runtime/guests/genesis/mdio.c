@@ -25,17 +25,13 @@
 
 #include <string.h>
 
-static void port_power(md_io_port *p)
+static void port_power(md_io_port *p, uint32_t mclk)
 {
-    uint8_t device = p->device;
-    uint16_t buttons = p->buttons;
     memset(p, 0, sizeof *p);
-    p->device = device;
-    p->buttons = buttons;
     p->data_latch = 0x7F;
     p->data_lines = 0x7F;
-    p->serial_tx = 0xFF;
     p->select = true;
+    rl_mdserial_reset(&p->serial, mclk);
 }
 
 void md_io_reset(md_io *io, uint32_t mclk, bool overseas, bool pal, bool no_expansion, bool model)
@@ -47,7 +43,7 @@ void md_io_reset(md_io *io, uint32_t mclk, bool overseas, bool pal, bool no_expa
     io->no_expansion = no_expansion;
     io->model = model;
     for (unsigned i = 0; i < 3; i++)
-        port_power(&io->port[i]);
+        port_power(&io->port[i], mclk);
 }
 
 void md_io_connect(md_io *io, unsigned port, md_io_device device)
@@ -62,6 +58,11 @@ void md_io_connect(md_io *io, unsigned port, md_io_device device)
     p->mouse = (md_io_mouse_input){0};
     p->mouse_packet = (md_io_mouse_input){0};
     p->nibbles = (md_io_nibbles){.tr = true, .tl = true};
+    memset(p->tap, 0, sizeof p->tap);
+    memset(p->tap_packet, 0, sizeof p->tap_packet);
+    memset(p->keypad, 0, sizeof p->keypad);
+    p->printer_pins = 7;
+    p->printer_shift = p->printer_bits = 0;
 }
 
 void md_io_set_buttons(md_io *io, unsigned port, uint16_t buttons)
@@ -143,20 +144,25 @@ static bool is_mouse(const md_io_port *p)
     return p->device == MD_IO_MOUSE || p->device == MD_IO_MOUSE2;
 }
 
+static void pack_mouse(uint8_t *d, md_io_mouse_input sample, bool two_buttons)
+{
+    int32_t x = sample.dx, y = sample.dy;
+    d[0] = (uint8_t)((x < 0 ? 1u : 0u) | (y < 0 ? 2u : 0u) |
+                     (x < -255 || x > 255 ? 4u : 0u) | (y < -255 || y > 255 ? 8u : 0u));
+    d[1] = sample.buttons & (two_buttons ? 3u : 15u);
+    d[2] = (uint8_t)x >> 4;
+    d[3] = (uint8_t)x & 15u;
+    d[4] = (uint8_t)y >> 4;
+    d[5] = (uint8_t)y & 15u;
+}
+
 static void mouse_packet(md_io_port *p)
 {
     p->mouse_packet = p->mouse;
-    int32_t x = p->mouse_packet.dx, y = p->mouse_packet.dy;
     uint8_t *d = p->nibbles.data;
     d[0] = 11;
     d[1] = d[2] = 15;
-    d[3] = (uint8_t)((x < 0 ? 1u : 0u) | (y < 0 ? 2u : 0u) |
-                     (x < -255 || x > 255 ? 4u : 0u) | (y < -255 || y > 255 ? 8u : 0u));
-    d[4] = p->mouse_packet.buttons & (p->device == MD_IO_MOUSE2 ? 3u : 15u);
-    d[5] = (uint8_t)x >> 4;
-    d[6] = (uint8_t)x & 15u;
-    d[7] = (uint8_t)y >> 4;
-    d[8] = (uint8_t)y & 15u;
+    pack_mouse(d + 3, p->mouse_packet, p->device == MD_IO_MOUSE2);
 }
 
 static int32_t bounded_motion(int64_t amount)
@@ -206,18 +212,165 @@ static uint8_t mouse_lines(const md_io *io, md_io_port *p, uint64_t now, uint8_t
     return (uint8_t)((th ? 0 : n->data[n->index]) | (n->tl ? 0x10u : 0));
 }
 
+void md_io_add_mouse(md_io *io, unsigned port, int32_t dx, int32_t dy, uint8_t buttons)
+{
+    if (port >= 3)
+        return;
+    md_io_mouse_input *m = &io->port[port].mouse;
+    m->dx = bounded_motion((int64_t)m->dx + dx);
+    m->dy = bounded_motion((int64_t)m->dy + dy);
+    m->buttons = buttons;
+}
+
+static void tap_packet(md_io_port *p)
+{
+    md_io_nibbles *n = &p->nibbles;
+    n->data[0] = 15;
+    n->data[1] = n->data[2] = 0;
+    unsigned pos = 7;
+    for (unsigned i = 0; i < 4; i++) {
+        md_io_slot *s = &p->tap[i];
+        unsigned b = s->buttons;
+        p->tap_packet[i] = (md_io_mouse_input){0};
+        if (s->device == MD_IO_MOUSE || s->device == MD_IO_MOUSE2) {
+            n->data[3 + i] = 2;
+            p->tap_packet[i] = s->mouse;
+            pack_mouse(n->data + pos, s->mouse, s->device == MD_IO_MOUSE2);
+            pos += 6;
+        } else if (s->device == MD_IO_PAD3 || s->device == MD_IO_PAD6) {
+            bool six = s->device == MD_IO_PAD6;
+            n->data[3 + i] = (uint8_t)six;
+            n->data[pos++] = (uint8_t)(~b & 15u);
+            n->data[pos++] = (uint8_t)(15u ^ (((b >> 5) & 3u) | ((b >> 2) & 4u) | ((b >> 4) & 8u)));
+            if (six)
+                n->data[pos++] = (uint8_t)(15u ^ (((b >> 10) & 1u) | ((b >> 8) & 2u) |
+                                                ((b >> 6) & 4u) | ((b >> 8) & 8u)));
+        } else {
+            n->data[3 + i] = 15;
+        }
+    }
+    n->size = (uint8_t)pos;
+}
+
+static void keypad_packet(md_io_port *p)
+{
+    static const uint8_t used[] = {0xC0, 0, 0xA0, 0xD0, 0xFF, 0x83, 9, 6, 0, 0x81};
+    for (unsigned i = 0; i < sizeof used; i++) {
+        uint8_t keys = p->keypad[i] & used[i];
+        p->nibbles.data[2 * i] = keys & 15u;
+        p->nibbles.data[2 * i + 1] = keys >> 4;
+    }
+    p->nibbles.size = 20;
+}
+
+/** @brief Team Player and keypad nibble sequences from Plutiedev sega-multitap and ten-key-pad. */
+static uint8_t packet_lines(md_io_port *p, uint8_t host)
+{
+    md_io_nibbles *n = &p->nibbles;
+    bool tap = p->device == MD_IO_SEGA_TAP;
+    bool th = (host & 0x40u) != 0;
+    bool tr = (host & 0x20u) != 0;
+    if (th) {
+        n->index = 0;
+    } else if (p->select) {
+        if (tap)
+            tap_packet(p);
+        else
+            keypad_packet(p);
+    } else if (tr != n->tr && n->index + 1u < n->size) {
+        n->index++;
+        if (tap && n->index + 1u == n->size) {
+            for (unsigned i = 0; i < 4; i++) {
+                md_io_mouse_input *m = &p->tap[i].mouse;
+                m->dx = bounded_motion((int64_t)m->dx - p->tap_packet[i].dx);
+                m->dy = bounded_motion((int64_t)m->dy - p->tap_packet[i].dy);
+            }
+        }
+    }
+    n->tr = tr;
+    p->select = th;
+    return (uint8_t)((tr ? 0x10u : 0u) | (th ? (tap ? 3u : 15u) : n->data[n->index]));
+}
+
+/** @brief Host shift clock D1 and byte strobe D2 from Plutiedev printer. */
+static uint8_t printer_lines(md_io_port *p, uint8_t host)
+{
+    if ((p->control & 0x7Fu) != 7u) {
+        p->printer_bits = 0;
+        p->printer_pins = 7;
+        return 0x78;
+    }
+    uint8_t rising = (uint8_t)(host & ~p->printer_pins);
+    if ((rising & 2u) && (host & p->printer_pins & 4u)) {
+        p->printer_shift = (uint8_t)((unsigned)p->printer_shift << 1 | (host & 1u));
+        if (p->printer_bits < 8)
+            p->printer_bits++;
+    }
+    if (rising & 4u) {
+        if (p->printer_bits == 8 && p->printer_byte)
+            p->printer_byte(p->printer_user, p->printer_shift);
+        p->printer_bits = 0;
+    }
+    p->printer_pins = host;
+    return 0x77;
+}
+
 static void update(md_io *io, md_io_port *p, uint64_t now)
 {
     uint8_t out_mask = (uint8_t)(0x80u | p->control);
-    uint8_t host = (uint8_t)((p->data_latch & out_mask) | (0x7Fu & ~out_mask));
+    uint8_t latch = p->data_latch;
+    if (p->serial.control & 0x20u)
+        out_mask &= (uint8_t)~0x20u;
+    if (p->serial.control & 0x10u) {
+        out_mask |= 0x10u;
+        latch = (uint8_t)((latch & ~0x10u) | (rl_mdserial_tx(&p->serial) ? 0x10u : 0u));
+    }
+    uint8_t pull = (uint8_t)((p->external_value & p->external_mask) | (0x7Fu & ~p->external_mask));
+    uint8_t host = (uint8_t)((latch & out_mask) | (pull & ~out_mask));
     uint8_t in = 0x7F;
     if (p->device == MD_IO_PAD3 || p->device == MD_IO_PAD6) {
         pad_write(io, p, now, host);
         in = pad_data(p) | 0x40u;
     } else if (is_mouse(p)) {
         in = mouse_lines(io, p, now, host) | 0x60u;
+    } else if (p->device == MD_IO_SEGA_TAP || p->device == MD_IO_TEN_KEY) {
+        in = packet_lines(p, host) | 0x60u;
+    } else if (p->device == MD_IO_PRINTER) {
+        in = printer_lines(p, host);
     }
+    in = (uint8_t)((in & ~p->external_mask) | (pull & p->external_mask));
     p->data_lines = (uint8_t)((in & ~out_mask) | (host & out_mask));
+}
+
+void md_io_drive(md_io *io, unsigned port, uint64_t now, uint8_t mask, uint8_t levels)
+{
+    if (port >= 3)
+        return;
+    md_io_port *p = &io->port[port];
+    uint8_t old = p->data_lines;
+    p->external_mask = mask & 0x7Fu;
+    p->external_value = levels;
+    rl_mdserial_rx(&p->serial, ((levels | ~mask) & 0x20u) != 0, now);
+    update(io, p, now);
+    if ((p->control & 0xC0u) == 0x80u && (old & 0x40u) && !(p->data_lines & 0x40u))
+        p->external_irq = true;
+}
+
+bool md_io_irq_at(md_io *io, uint64_t now)
+{
+    bool pending = false;
+    for (unsigned i = 0; i < 3; i++) {
+        md_io_port *p = &io->port[i];
+        rl_mdserial_advance(&p->serial, now);
+        pending |= p->external_irq || rl_mdserial_irq(&p->serial);
+    }
+    return pending;
+}
+
+void md_io_ack_external(md_io *io)
+{
+    for (unsigned i = 0; i < 3; i++)
+        io->port[i].external_irq = false;
 }
 
 static uint8_t version(const md_io *io)
@@ -234,22 +387,15 @@ uint8_t md_io_read(md_io *io, uint64_t now, unsigned reg)
     if (reg <= 3) {
         md_io_port *p = &io->port[reg - 1];
         expire(p, now);
-        if (p->device != MD_IO_NONE)
+        rl_mdserial_advance(&p->serial, now);
+        if (p->device == MD_IO_PAD3 || p->device == MD_IO_PAD6)
             poll(p);
         update(io, p, now);
         return p->data_lines;
     }
     if (reg <= 6)
         return io->port[reg - 4].control;
-    md_io_port *p = &io->port[(reg - 7) / 3];
-    switch ((reg - 7) % 3) {
-    case 0:
-        return p->serial_tx;
-    case 1:
-        return p->serial_rx;
-    default:
-        return p->serial_control;
-    }
+    return rl_mdserial_read(&io->port[(reg - 7) / 3].serial, (reg - 7) % 3, now);
 }
 
 void md_io_write(md_io *io, uint64_t now, unsigned reg, uint8_t data)
@@ -257,29 +403,17 @@ void md_io_write(md_io *io, uint64_t now, unsigned reg, uint8_t data)
     reg &= 15u;
     if (reg == 0)
         return;
-    if (reg <= 3) {
-        md_io_port *p = &io->port[reg - 1];
-        expire(p, now);
-        p->data_latch = data;
-        update(io, p, now);
-        return;
-    }
     if (reg <= 6) {
-        md_io_port *p = &io->port[reg - 4];
+        md_io_port *p = &io->port[(reg - 1) % 3];
         expire(p, now);
-        p->control = data;
+        rl_mdserial_advance(&p->serial, now);
+        if (reg <= 3)
+            p->data_latch = data;
+        else
+            p->control = data;
         update(io, p, now);
         return;
     }
     md_io_port *p = &io->port[(reg - 7) / 3];
-    switch ((reg - 7) % 3) {
-    case 0:
-        p->serial_tx = data;
-        break;
-    case 1:
-        break;
-    default:
-        p->serial_control = (uint8_t)((p->serial_control & 0x07u) | (data & 0xF8u));
-        break;
-    }
+    rl_mdserial_write(&p->serial, (reg - 7) % 3, data, now);
 }

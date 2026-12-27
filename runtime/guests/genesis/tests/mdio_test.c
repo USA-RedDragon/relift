@@ -175,3 +175,90 @@ TEST(md_io_passive_pad_th_pulls_high_when_the_console_releases_it)
     md_io_write(&io, 20000, 4, 0);
     CHECK_EQ(md_io_read(&io, 40000, 1), 0x7F);
 }
+
+TEST(md_io_sega_tap_reports_four_types_then_their_variable_length_packets)
+{
+    boot();
+    md_io_connect(&io, 0, MD_IO_SEGA_TAP);
+    CHECK_EQ(peripheral_id(0), 7);
+    io.port[0].tap[0] = (md_io_slot){.device = MD_IO_PAD3, .buttons = MD_PAD_UP | MD_PAD_B};
+    io.port[0].tap[1] = (md_io_slot){.device = MD_IO_PAD6, .buttons = MD_PAD_START | MD_PAD_X};
+    io.port[0].tap[2] = (md_io_slot){.device = MD_IO_MOUSE, .mouse = {-1, 3, 1}};
+    const uint8_t expect[] = {15, 0, 0, 0, 1, 2, 15, 14, 14, 15, 7, 11, 1, 1, 15, 15, 0, 3};
+    md_io_write(&io, 0, 4, 0x60);
+    md_io_write(&io, 0, 1, 0x60);
+    CHECK_EQ(md_io_read(&io, 0, 1) & 15, 3);
+    for (unsigned i = 0; i < sizeof expect; i++) {
+        unsigned tr = i % 2 ? 0 : 0x20;
+        md_io_write(&io, i * 10000, 1, (uint8_t)tr);
+        CHECK_EQ(md_io_read(&io, i * 10000 + 9999, 1) & 31, (tr >> 1) | expect[i]);
+    }
+}
+
+TEST(md_io_ten_key_pad_sends_low_nibble_first_and_masks_unwired_bits)
+{
+    boot();
+    md_io_connect(&io, 1, MD_IO_TEN_KEY);
+    const uint8_t sample[] = {0x80, 0, 0, 0, 0x15, 0x81, 0x09, 0x04, 0, 0x81};
+    for (unsigned i = 0; i < sizeof sample; i++)
+        io.port[1].keypad[i] = sample[i];
+    io.port[1].keypad[8] = 0xFF;
+    md_io_write(&io, 0, 5, 0x60);
+    md_io_write(&io, 0, 2, 0x60);
+    for (unsigned i = 0; i < sizeof sample; i++) {
+        md_io_write(&io, i * 20000, 2, 0x20);
+        CHECK_EQ(md_io_read(&io, i * 20000 + 9999, 2) & 15, sample[i] & 15);
+        md_io_write(&io, i * 20000 + 10000, 2, 0);
+        CHECK_EQ(md_io_read(&io, i * 20000 + 19999, 2) & 15, sample[i] >> 4);
+    }
+}
+
+static void printer_witness(void *out, uint8_t value)
+{
+    uint16_t *word = out;
+    *word = (uint16_t)((*word & 0xFF00u) + 0x100u + value);
+}
+
+TEST(md_io_printer_clocks_eight_bits_then_strobes_exactly_once)
+{
+    boot();
+    md_io_connect(&io, 1, MD_IO_PRINTER);
+    CHECK_EQ(peripheral_id(1), 10);
+    uint16_t out = 0;
+    io.port[1].printer_byte = printer_witness;
+    io.port[1].printer_user = &out;
+    md_io_write(&io, 0, 2, 0xFF);
+    md_io_write(&io, 0, 5, 7);
+    CHECK_EQ(md_io_read(&io, 0, 2) & 8, 0);
+    for (unsigned i = 0; i < 8; i++) {
+        uint8_t data = (uint8_t)((0xA6u >> (7 - i)) & 1u);
+        md_io_write(&io, i * 100 + 1, 2, 0xFC | data);
+        md_io_write(&io, i * 100 + 2, 2, 0xFE | data);
+    }
+    CHECK_EQ(out, 0);
+    md_io_write(&io, 900, 2, 0xFB);
+    md_io_write(&io, 1000, 2, 0xFF);
+    CHECK_EQ(out, 0x1A6);
+    md_io_write(&io, 1100, 2, 0xFB);
+    md_io_write(&io, 1200, 2, 0xFF);
+    CHECK_EQ(out, 0x1A6);
+}
+
+TEST(md_io_each_uart_multiplexes_tl_without_changing_the_parallel_latch)
+{
+    boot();
+    for (unsigned port = 0; port < 3; port++) {
+        unsigned serial = 7 + port * 3;
+        md_io_write(&io, 0, 1 + port, 0x10);
+        md_io_write(&io, 0, 4 + port, 0x10);
+        md_io_write(&io, 0, serial + 2, 0x10);
+        md_io_write(&io, 0, serial, 0xA5);
+        CHECK_EQ(md_io_read(&io, 0, serial), 0xA5);
+        CHECK_EQ(md_io_read(&io, 0, serial + 2), 0x11);
+        CHECK_EQ(md_io_read(&io, 0, 1 + port) & 0x10, 0);
+        CHECK_EQ(md_io_read(&io, 200000, serial + 2), 0x10);
+        CHECK_EQ(md_io_read(&io, 200000, 1 + port) & 0x10, 0x10);
+        md_io_write(&io, 200000, serial + 2, 0);
+        CHECK_EQ(md_io_read(&io, 200000, 1 + port) & 0x10, 0x10);
+    }
+}
