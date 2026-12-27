@@ -534,3 +534,25 @@ fn ps5_live_atomic_pair_checks_both_words_before_access() {
     let p = Isa::Ps5.decode_all(&code).unwrap();
     assert!(lower_ps5_live_v1(&p, &Options::compute_wave(8, [1, 1, 1], 0, 0)).is_err());
 }
+#[test]
+fn ps5_live_bpermute_without_lds() {
+    let code = prog(&[
+        vop2(26, 1, int(2), 0),
+        vec![vop2(29, 2, 255, 0)[0], 128],
+        vec![0xdacc007f, 0x02000201],
+        global(28, 0, 1, 2, 0, 0),
+    ]);
+    for (threads, wave64) in [(32, false), (64, true)] {
+        let mut o = Options::compute_wave(8, [threads, 1, 1], 0, 0);
+        o.wave64 = wave64;
+        let (a, m) = run_live_with(&code, &[0; 42], &[0; 64], &o);
+        assert_eq!(a[33], 0);
+        for lane in 0..threads {
+            assert_eq!(m[lane as usize], 128 + (lane & 32) + ((lane + 31) & 31));
+        }
+    }
+    for op in [0xdace0000, 0xd8d80000, 0xd8340000] {
+        let p = Isa::Ps5.decode_all(&prog(&[vec![op, 0x02000201]])).unwrap();
+        assert!(lower_ps5_live_v1(&p, &Options::compute_wave(8, [1, 1, 1], 0, 0)).is_err());
+    }
+}
