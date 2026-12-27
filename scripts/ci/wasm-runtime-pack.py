@@ -48,6 +48,15 @@ GUESTS = {
                     'guests/gba/run/cpu.c', 'host/wasm/gba.c'],
         'globs': ['guests/gba/*.c', 'guests/gba/ppu/*.c', 'guests/gba/bios/*.c'],
     },
+    'genesis': {
+        'defines': ['-DRL_WASM_JSPI'],
+        'link_libs': ['wasi-emulated-getpid'],
+        'include': ['core/include', 'core', 'cpus/m68k/include', 'cpus/m68k',
+                    'cpus/z80/include', 'cpus/z80', 'guests/genesis', 'guests/genesis/run', 'guests/sms'],
+        'include_extra': [],
+        'roster': ['genesis-sources.txt'],
+        'globs': ['guests/genesis/*.c'],
+    },
     'sms': {
         **CONSOLE,
         'include': ['core', 'core/include', 'cpus/z80', 'cpus/z80/include',

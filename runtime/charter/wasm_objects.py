@@ -16,6 +16,7 @@ OWNERS = {
 }
 NDS_ORDERED_EXIT = {("rl_process_exit", "on_frame"): 3, ("rl_process_exit", "power_off"): 1}
 INCLUDES = {
+    "genesis.c": ("guests/genesis", "guests/genesis/run", "guests/sms"),
     "gb.c": ("cpus/sm83", "cpus/sm83/include", "guests/gb", "guests/gb/exact", "guests/gb/exact/include"),
     "gba.c": ("cpus/arm32", "cpus/arm32/include", "guests/gba", "guests/gba/ppu",
               "guests/gba/run", "guests/gba/run/include"),
@@ -86,7 +87,7 @@ def check_objects(root, read):
             if path.name == "linux.c":
                 (work / "image.bin").write_bytes(b"\0")
                 flags += [f"--embed-dir={work}", "-DRL_IMAGE_BASE=65536", "-DRL_IMAGE_ENTRY=65536"]
-            variants = (True,) if path.name == "nds.c" else (False, True)
+            variants = (True,) if path.name in {"nds.c", "genesis.c"} else (False, True)
             for jspi in variants:
                 mode = "jspi" if jspi else "wasi"
                 defines = ["-DRL_WASM_JSPI"] if jspi else []

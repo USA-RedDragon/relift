@@ -187,6 +187,27 @@ fn the_psp_has_one_pad_with_a_stick() {
 }
 
 #[test]
+fn genesis_pads_follow_the_controller_bit_order() {
+    let pads = native_ports("genesis").unwrap();
+    assert_eq!(pads.ports().len(), 2);
+    for pad in pads.ports() {
+        let ids: Vec<_> = pad.controls.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "up", "down", "left", "right", "a", "b", "c", "start", "x", "y", "z", "mode"
+            ]
+        );
+    }
+    let bindings = Bindings::defaults(&pads);
+    assert_eq!(bindings.get("p1", "b").unwrap()[1].to_string(), "key:x");
+    assert_eq!(
+        bindings.get("p2", "b").unwrap()[0].to_string(),
+        "gamepad2:south"
+    );
+}
+
+#[test]
 fn cartridge_joypads_match_the_runtime_bindings() {
     for (guest, kind, source) in [
         (
@@ -294,6 +315,10 @@ fn the_ps3_has_seven_dualshock_3_ports_with_the_keyboard_on_the_first() {
 
 #[test]
 fn generated_c_files_are_current() {
+    check_file(
+        "genesis/run/ports_gen.c",
+        native_c_file("genesis", "md_ports").unwrap(),
+    );
     check_file(
         "n64/ports_gen.c",
         native_c_file("n64", "rl_n64_ports").unwrap(),

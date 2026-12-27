@@ -191,7 +191,7 @@ def stage(args):
     subprocess.run(['node', WEB / 'tools/preflight.mjs', packs / 'relift.wasm', '--check'], check=True)
     stage_pack(args.runtime_gb, packs / 'runtime', 'gb')
     stage_pack(args.runtime_nds, packs / 'runtime-nds', 'nds')
-    for guest in ('gba', 'n64', 'sms'):
+    for guest in ('gba', 'n64', 'sms', 'genesis'):
         if source := getattr(args, f'runtime_{guest}', None):
             stage_pack(source, packs / f'runtime-{guest}', guest)
     stage_pack(args.toolchain, packs / 'toolchain')
@@ -210,7 +210,7 @@ def main():
     parser.add_argument('--pkg', type=Path, required=True, help='wasm-bindgen web output')
     parser.add_argument('--cli', type=Path, required=True, help='CLI Wasm file')
     parser.add_argument('--runtime-library', type=Path, help='optional Linux AArch64 embed headers pack')
-    for guest in ('gba', 'n64', 'sms'):
+    for guest in ('gba', 'n64', 'sms', 'genesis'):
         parser.add_argument(f'--runtime-{guest}', type=Path, help=f'optional {guest.upper()} runtime pack')
     for pack in ('runtime-gb', 'runtime-nds', 'toolchain'):
         parser.add_argument('--' + pack, type=Path, required=True, help='directory with manifest.json')

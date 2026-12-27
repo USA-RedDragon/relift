@@ -438,7 +438,7 @@ fn cartridge_inputs(
         "n64" => ("rom", &["rom.z64"]),
         "pokemini" => ("rom", &["rom.min"]),
         "sms" | "ngp" | "vb" | "odyssey2" | "channelf" | "supervision" | "c64" | "pce"
-        | "vectrex" => ("rom", &["rom.bin"]),
+        | "vectrex" | "genesis" => ("rom", &["rom.bin"]),
         "orbis" | "vita" => ("rom", &["eboot.bin"]),
         "java" => ("rom", &["suite.jar"]),
         "3ds" => ("rom", &["program.3dsx", "program.cxi"]),

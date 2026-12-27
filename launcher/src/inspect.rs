@@ -27,6 +27,7 @@ pub(crate) fn guest_name(id: &str) -> &str {
         "odyssey2" => "Odyssey²",
         "channelf" => "Channel F",
         "supervision" => "Supervision",
+        "genesis" => "Genesis",
         "c64" => "Commodore 64",
         "pokemini" => "Pokémon Mini",
         "pce" => "PC Engine",
@@ -724,6 +725,7 @@ mod tests {
         for guest in [
             "orbis",
             "supervision",
+            "genesis",
             "c64",
             "pokemini",
             "pce",

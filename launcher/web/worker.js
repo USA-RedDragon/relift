@@ -326,6 +326,7 @@ async function build({ id, rom, projectFiles, projectKind = 'game', projectGuest
     if (source === 'library') throw new Error('The library runtime cannot build a game.');
     guest = !source || ['gbc', 'cgb', 'sgb'].includes(source) ? 'gb' : source;
     if (source === 'z64' || source === 'v64') guest = 'n64';
+    if (['gen', 'md', 'smd'].includes(source)) guest = 'genesis';
   }
   const runtimes = packs.runtimes ?? { gb: packs.runtime };
   const runtimeBase = runtimes[guest];

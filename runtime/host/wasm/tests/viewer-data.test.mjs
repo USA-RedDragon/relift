@@ -312,7 +312,7 @@ test('a GB battery follows its image across rebuilds but not across systems', as
 });
 
 test('flush-capable browser guests preserve image-scoped saves across rebuilds', async () => {
-    for (const system of ['gb', 'gba', 'nds', 'n64']) {
+    for (const system of ['gb', 'gba', 'nds', 'n64', 'genesis']) {
         const storage = database();
         const marker = image.replace('nds', system);
         const exports = [[marker], ['relift_save_flush']];

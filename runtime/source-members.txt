@@ -35,6 +35,7 @@ guests/wiiu/NOTICE-addrlib
 host/dav1d/NOTICE
 host/wasm/console-gb-sources.txt
 host/wasm/console-sources.txt
+host/wasm/genesis-sources.txt
 host/wasm/nds-sources.txt
 standalone-sources.txt
 third_party/asr/LICENSE

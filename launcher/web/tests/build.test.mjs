@@ -59,12 +59,12 @@ test('one-job recovery sets the real WASI argv worker limit for import and lift'
   ]);
 });
 
-test('DS uses one CLI job, links the runtime without devices and exports the JSPI stack', async (t) => {
+for (const [guest, ext] of [['nds', 'nds'], ['genesis', 'md']]) test(`${guest} uses one CLI job, links the runtime without devices and exports the JSPI stack`, async (t) => {
   const tree = new Tree();
   tree.write('/cache/projects/demo/build/wasm32-wasip1/c/data.c', Uint8Array.of(0));
-  const pack = { guest: 'nds', runtime: 'lib/librelift_runtime.a', defines: ['-DRL_WASM_JSPI'],
-    include_dirs: ['guests/nds'], link_libs: ['wasi-emulated-getpid'] };
-  const [load, lift, cc, ld] = await liftCommands(t, tree, 'demo.nds', 4, null, pack, 8);
+  const pack = { guest, runtime: 'lib/librelift_runtime.a', defines: ['-DRL_WASM_JSPI'],
+    include_dirs: [`guests/${guest}`], link_libs: ['wasi-emulated-getpid'] };
+  const [load, lift, cc, ld] = await liftCommands(t, tree, `demo.${ext}`, 4, null, pack, 8);
   for (const args of [load, lift]) assert.deepEqual(args.slice(3, 5), ['--jobs', '1']);
   assert.ok(cc.includes('-DRL_WASM_JSPI'));
   assert.deepEqual(ld.filter(arg => arg.startsWith('/runtime/')), ['/runtime/lib/librelift_runtime.a']);

@@ -841,7 +841,8 @@ const keys = ['KeyZ','KeyX','ShiftRight','Enter','ArrowRight','ArrowLeft','Arrow
 // DS ports in KEYINPUT order, then X and Y. Keep the legacy bindings for other guests.
 const dsKeys = ['KeyX','KeyZ','Backspace','Enter','ArrowRight','ArrowLeft','ArrowUp','ArrowDown','KeyW','KeyQ','KeyS','KeyA'];
 const dsButtons = [1,0,8,9,15,14,12,13,5,4,3,2];
-let ds = false, pointer = null, pen = 0;
+const genesisKeys = ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyZ','KeyX','KeyC','Enter','KeyA','KeyS','KeyD','ShiftRight'];
+let ds = false, genesis = false, pointer = null, pen = 0;
 function resetInput() {
     pad = pen = 0;
     pointer = null;
@@ -894,7 +895,7 @@ function key(event) {
         if (event.type === 'keydown' && noticeNav(nav)) event.preventDefault();
         return;
     }
-    const bit = (ds ? dsKeys : keys).indexOf(event.code);
+    const bit = (ds ? dsKeys : genesis ? genesisKeys : keys).indexOf(event.code);
     if (canvas.hidden || bit < 0) return;
     event.preventDefault();
     if (event.type === 'keydown') pad |= 1 << bit;
@@ -913,7 +914,7 @@ async function programData(bytes, exports) {
     // to avoid collisions with the exact Wasm hashes used by older programs.
     const markers = exports.filter(e => e.name.startsWith('relift_save_') && e.name !== 'relift_save_flush');
     const [marker] = markers;
-    const key = markers.length === 1 && marker.kind === 'function' && /^relift_save_v1_(?:gb|gba|n64|nds)_[0-9a-f]{64}$/.test(marker.name)
+    const key = markers.length === 1 && marker.kind === 'function' && /^relift_save_v1_(?:gb|gba|n64|nds|genesis)_[0-9a-f]{64}$/.test(marker.name)
         ? marker.name
         : Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
             b => b.toString(16).padStart(2, '0')).join('');
@@ -1048,6 +1049,7 @@ async function run(file) {
     const wasmBytes = await file.arrayBuffer();
     const compiled = await WebAssembly.compile(wasmBytes);
     const exports = WebAssembly.Module.exports(compiled);
+    genesis = exports.some(e => /^relift_save_v1_genesis_[0-9a-f]{64}$/.test(e.name));
     if (exports.some(e => e.name === 'relift_width'))
         return stream(wasmBytes, file.name, document.querySelector('#args').value.split(/\s+/).filter(Boolean), exports);
     let memory;

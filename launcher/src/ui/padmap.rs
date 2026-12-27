@@ -64,7 +64,9 @@ impl PadMap {
     pub(super) fn for_guest(guest: Option<&str>) -> &'static Self {
         static LEGACY: OnceLock<PadMap> = OnceLock::new();
         static EXTENDED: OnceLock<PadMap> = OnceLock::new();
+        static GENESIS: OnceLock<PadMap> = OnceLock::new();
         match guest {
+            Some("genesis") => GENESIS.get_or_init(|| Self::build("genesis", &[], false)),
             Some("nds") => EXTENDED.get_or_init(|| Self::build("nds", EXTENDED_BITS, false)),
             _ => LEGACY.get_or_init(|| Self::build("gb", &[], true)),
         }
@@ -74,8 +76,17 @@ impl PadMap {
         let set = native_ports(guest).expect("native ports for the browser guest");
         let port = set.port("p1").expect("the browser pad port");
         let mut map = Self::default();
-        for (bit, &id) in BASE_BITS.iter().chain(extra).enumerate() {
-            let control = port.control(id).expect("a browser pad control");
+        let controls = if guest == "genesis" {
+            port.controls.iter().collect::<Vec<_>>()
+        } else {
+            BASE_BITS
+                .iter()
+                .chain(extra)
+                .map(|id| port.control(id).expect("a browser pad control"))
+                .collect()
+        };
+        for (bit, control) in controls.into_iter().enumerate() {
+            let id = control.id.as_str();
             let mask = 1 << bit;
             for input in &control.defaults {
                 match input.device {
@@ -84,6 +95,7 @@ impl PadMap {
                         let key = match (legacy_keyboard, id) {
                             (true, "a") => Some(Key::Z),
                             (true, "b") => Some(Key::X),
+                            (false, "mode") => Some(Key::Backspace),
                             _ => Key::ALL
                                 .iter()
                                 .copied()
@@ -135,6 +147,13 @@ impl PadState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn genesis_uses_the_native_pad_bit_order() {
+        let pad = PadMap::for_guest(Some("genesis"));
+        assert_eq!(pad.gamepad(&down(&[12, 0, 1, 8])), 1 | 32 | 64 | 2048);
+        assert_eq!(pad.keyboard(|k| k == Key::Z || k == Key::X), 16 | 32);
+    }
 
     fn pad_mask(state: &PadState) -> u32 {
         PadMap::for_guest(None).gamepad(state)

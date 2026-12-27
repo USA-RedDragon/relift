@@ -84,7 +84,7 @@ impl Receipt {
     /// neither a matching leaf nor a matching digest elsewhere is an original.
     fn original_digest(&self, slot: &str) -> Option<&str> {
         match (self.guest.as_deref()?, slot) {
-            ("nds" | "gb" | "gba" | "sms" | "n64", "game.rom")
+            ("nds" | "gb" | "gba" | "sms" | "n64" | "genesis", "game.rom")
             | ("n64", "game.disk")
             | ("linux", "game.program")
             | ("ps1", "game.disc") => {}

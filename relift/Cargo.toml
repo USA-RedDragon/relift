@@ -67,6 +67,7 @@ relift-3ds-stage = { workspace = true }
 relift-gb-stage = { workspace = true }
 relift-gc-stage = { workspace = true }
 relift-gba-stage = { workspace = true }
+relift-genesis-stage = { workspace = true }
 relift-ps1-stage = { workspace = true }
 relift-ps3-stage = { workspace = true }
 relift-orbis-stage = { workspace = true }

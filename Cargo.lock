@@ -2246,6 +2246,7 @@ dependencies = [
  "relift-gba-formats",
  "relift-gba-stage",
  "relift-gc-stage",
+ "relift-genesis-stage",
  "relift-gpu-nv",
  "relift-gpu-pica",
  "relift-gpu-sm86",
@@ -3858,6 +3859,22 @@ dependencies = [
 [[package]]
 name = "relift-genesis-formats"
 version = "0.0.0"
+
+[[package]]
+name = "relift-genesis-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-emit",
+ "relift-genesis",
+ "relift-genesis-formats",
+ "relift-guest",
+ "relift-input",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "toml",
+]
 
 [[package]]
 name = "relift-genesis-tools"

@@ -236,6 +236,56 @@ fn sega_pad(kind: &str, console: &[(&str, &str, &str)]) -> Port {
     .labeled("Player 1")
 }
 
+/// Six-button pad in the bit order of MD_PAD_*.
+fn genesis_pad(player: u8) -> Port {
+    let rows: &[Row] = &[
+        ("up", B, "Up", "gamepad:dpad_up,gamepad:left_y+,key:up"),
+        (
+            "down",
+            B,
+            "Down",
+            "gamepad:dpad_down,gamepad:left_y-,key:down",
+        ),
+        (
+            "left",
+            B,
+            "Left",
+            "gamepad:dpad_left,gamepad:left_x-,key:left",
+        ),
+        (
+            "right",
+            B,
+            "Right",
+            "gamepad:dpad_right,gamepad:left_x+,key:right",
+        ),
+        ("a", B, "A", "gamepad:west,key:z"),
+        ("b", B, "B", "gamepad:south,key:x"),
+        ("c", B, "C", "gamepad:east,key:c"),
+        ("start", B, "Start", "gamepad:start,key:enter"),
+        ("x", B, "X", "gamepad:left_shoulder,key:a"),
+        ("y", B, "Y", "gamepad:north,key:s"),
+        ("z", B, "Z", "gamepad:right_shoulder,key:d"),
+        ("mode", B, "Mode", "gamepad:back,key:right_shift"),
+    ];
+    let buttons = rows
+        .iter()
+        .map(|(id, kind, label, defaults)| {
+            let text = if player == 1 {
+                (*defaults).to_owned()
+            } else {
+                defaults
+                    .split(',')
+                    .filter(|part| !part.starts_with("key:"))
+                    .map(|part| part.replace("gamepad:", "gamepad2:"))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            };
+            Control::new(id, *kind).labeled(label).bound(&text)
+        })
+        .collect();
+    Port::new(&format!("p{player}"), "Genesis", buttons).labeled(&format!("Player {player}"))
+}
+
 /// The ColecoVision controller: the stick, both fire buttons and the twelve keypad keys. The keypad is on the
 /// number keys, `-` is the star key and `=` the pound key; a gamepad reaches the keys games ask for most (1, 2, 3,
 /// 4, star and pound) on Start, Back, the face buttons and the shoulders.
@@ -678,6 +728,7 @@ pub fn native_ports(platform: &str) -> Result<PortSet, Error> {
             Port::new("p1", "Nintendo 3DS pad", controls(&[CTR_PAD], true)).labeled("Player 1"),
             touch(),
         ],
+        "genesis" => vec![genesis_pad(1), genesis_pad(2)],
         "sms" => vec![sega_pad(
             "Master System pad",
             &[

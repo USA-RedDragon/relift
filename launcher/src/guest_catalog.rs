@@ -11,6 +11,7 @@ pub const IMPORTED_ONLY_GUESTS: &[(&str, bool)] = &[
     ("odyssey2", true),
     ("channelf", true),
     ("supervision", true),
+    ("genesis", true),
     ("c64", true),
     ("pokemini", true),
     ("pce", true),

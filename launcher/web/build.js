@@ -8,10 +8,10 @@ import { decodeAudio, decodeAudioParts } from './audio.js';
 export async function buildProgram({ modules, tree, rom, originals = {}, jobs, checkpoint, log = () => {}, gate = async () => {} }) {
   const pack = JSON.parse(new TextDecoder().decode(tree.read('/runtime/manifest.json')));
   tree.mkdir('/cache');
-  const nds = pack.guest === 'nds';
+  const jspi = ['nds', 'genesis'].includes(pack.guest);
   const library = pack.guest === 'library';
   // Plain WASI cannot spawn analysis threads. Limit the CLI, not the JS worker pool.
-  const cliJobs = nds || library || ['gba', 'n64', 'sms'].includes(pack.guest) ? 1 : jobs;
+  const cliJobs = jspi || library || ['gba', 'n64', 'sms'].includes(pack.guest) ? 1 : jobs;
   const workers = cliJobs ? ['--jobs', String(cliJobs)] : [];
   const lift = async (args) => {
     const r = await runWasi({ module: modules.relift, args: ['relift', '--cache-dir', '/cache', ...workers, ...args], tree, preopens: { '/cache': '/cache', '/w': '/w', '.': '/w' }, env: { PWD: '/w' }, cwd: '/w' });
@@ -78,7 +78,7 @@ export async function buildProgram({ modules, tree, rom, originals = {}, jobs, c
     '-L/tc/sysroot/lib/wasm32-wasip1', ...(pack.link_libs || []).map((l) => '-l' + l),
     '-lc', '/tc/resource/lib/wasm32-unknown-wasip1/libclang_rt.builtins.a', '--gc-sections', '-z', 'stack-size=1048576',
     // JSPI saves Wasm frames; wasi-host swaps the C stack between DS CPUs.
-    ...(nds ? ['--export=__stack_pointer'] : []),
+    ...(jspi ? ['--export=__stack_pointer'] : []),
   ], tree, preopens });
   if (ld.code !== 0) throw new Error('wasm-ld: ' + ld.stderr);
   // Finalize before the worker transfers the program for hashing and storage.
