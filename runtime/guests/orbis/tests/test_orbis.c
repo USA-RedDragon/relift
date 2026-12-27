@@ -2637,12 +2637,25 @@ TEST(orbis_ps5_video_reports_an_unsupported_wait_on_a_flip_label)
     check_video_scanout(NULL, false, 0, false, false, 4);
 }
 
+static int scanout_probe_device(void *arg)
+{
+    (void)arg;
+    return rl_vkdev_probe();
+}
+
 TEST(orbis_ps5_video_scanout_matches_every_gpu_pixel)
 {
+    char out[8192] = { 0 };
+    int status = in_child(scanout_probe_device, NULL, out, sizeof out);
+    if (status != 1)
+        fputs(out, stderr);
+    if (!T_NEED_VK(status))
+        return;
+    T_SCOPED_DIR(dir);
     const char *capture = getenv("RELIFT_TEST_ORBIS_SCANOUT_DIR");
     if (!capture || !*capture) {
-        t_skip("set RELIFT_TEST_ORBIS_SCANOUT_DIR to an empty absolute capture directory and select a Vulkan device");
-        return;
+        CHECK(t_scoped_dir_make(&dir, "orbis-scanout-XXXXXX"));
+        capture = dir.path;
     }
     check_video_scanout(capture, false, 0, false, false, 0);
     check_video_scanout(NULL, true, 0, false, false, 0);
