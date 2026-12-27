@@ -686,6 +686,58 @@ TEST(fs_host_archive_opens_require_owned_regular_entries)
     CHECK(!strcmp(text, "owner"));
     CHECK(open_file(c, fs, lo, hi, "/owned.txt", 6, &result) != 0);
 }
+
+TEST(fs_creates_entries_only_inside_owned_directories)
+{
+    char dir[512], sd[600], entry[700], outside[600];
+    if (!T_FIXTURE(t_fixture_mkdtemp(dir, sizeof dir, "rl_3ds_create_XXXXXX")) || !T_FIXTURE(boot()))
+        return;
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
+    ctr_fs_configure(NULL, "create test");
+    rl_ctx *c = caller();
+    uint32_t fs = service(c, "fs:USER");
+    uint32_t hi = 0, lo = sdmc_archive(c, fs, 9, &hi);
+    CHECK(lo != 0);
+    if (!T_FIXTURE(ctr_fs_host_dir(9, sd, sizeof sd)))
+        return;
+    snprintf(entry, sizeof entry, "%s/shared", sd);
+    if (!T_FIXTURE(symlink(dir, entry) == 0))
+        return;
+    const char *escaped = "/shared/escaped";
+    uint32_t d = text_at(BUF + 0x900u, escaped, 0), out[16];
+    uint32_t mkdir_cmd[] = { 0x08090182u, 0, lo, hi, 3, (uint32_t)strlen(escaped) + 1, 0, d, BUF + 0x900u };
+    CHECK_EQ(request(c, fs, mkdir_cmd, 9, out), RL_OK);
+    uint32_t escaped_mkdir_result = out[1];
+    CHECK(escaped_mkdir_result != CTR_OK);
+    snprintf(outside, sizeof outside, "%s/escaped", dir);
+    CHECK(access(outside, F_OK) != 0);
+    uint32_t create[] = { 0x08080202u, 0, lo, hi, 3, (uint32_t)strlen(escaped) + 1, 0, 4, 0, d, BUF + 0x900u };
+    CHECK_EQ(request(c, fs, create, 11, out), RL_OK);
+    CHECK(out[1] != CTR_OK);
+    CHECK(access(outside, F_OK) != 0);
+    const char *owned = "/created";
+    mkdir_cmd[5] = (uint32_t)strlen(owned) + 1;
+    mkdir_cmd[7] = text_at(BUF + 0x900u, owned, 0);
+    CHECK_EQ(request(c, fs, mkdir_cmd, 9, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    owned = "/created/file";
+    create[5] = (uint32_t)strlen(owned) + 1;
+    create[9] = text_at(BUF + 0x900u, owned, 0);
+    CHECK_EQ(request(c, fs, create, 11, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(request(c, fs, create, 11, out), RL_OK);
+    CHECK_EQ(out[1], 0xC82044BEu);
+    snprintf(entry, sizeof entry, "%s%s", sd, owned);
+    FILE *f = fopen(entry, "rb");
+    if (!T_FIXTURE(f != NULL))
+        return;
+    uint8_t data[5] = { 1, 1, 1, 1, 1 };
+    size_t n = fread(data, 1, sizeof data, f);
+    fclose(f);
+    CHECK_EQ(n, 4u);
+    CHECK_EQ(data[0] | data[1] | data[2] | data[3], 0u);
+}
 #endif
 
 #define RNONE 0xFFFFFFFFu
