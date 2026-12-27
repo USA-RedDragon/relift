@@ -371,6 +371,25 @@ TEST(md_bus_ssf2_switch_is_seen_by_z80_banked_rom_reads)
     CHECK_EQ(md_bus_z80_read(&b, 210, 0x8001), 7u);
 }
 
+TEST(md_bus_ssf2_fitted_capacity_limits_both_cpus_without_changing_bank_zero)
+{
+    for (unsigned pages = 9; pages <= 10; pages++) {
+        boot(pages << 19, true, false);
+        rom[0x400001] = 8;
+        rom[0x480000] = 0xb0;
+        rom[0x480001] = 9;
+        b.open_bus = 0x4e71;
+        for (unsigned i = 0; i < 9; i++)
+            md_bus_z80_write(&b, 0, 0x6000, (uint8_t)((0x380000u >> (15u + i)) & 1u));
+        md_bus_write8(&b, 100, 0xa130ff, 9);
+        CHECK_EQ(md_bus_read16(&b, 110, 0x380000), pages == 10 ? 0xb009u : 0xffffu);
+        CHECK_EQ(md_bus_z80_read(&b, 120, 0x8001), pages == 10 ? 9u : 0xffu);
+        md_bus_write8(&b, 200, 0xa130ff, 8);
+        CHECK_EQ(md_bus_z80_read(&b, 210, 0x8001), 8u);
+        CHECK_EQ(md_bus_read16(&b, 220, 0x000000), 0xb000u);
+    }
+}
+
 TEST(md_bus_upload_survives_reset_and_mailbox_waits_for_bus_grant)
 {
     static const uint8_t program[] = {0x3E, 0x5A, 0x32, 0xFF, 0x1F, 0x76};
