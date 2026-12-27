@@ -151,6 +151,8 @@ typedef struct md_bus {
     uint8_t bank[8];
     bool sram_enable;
     bool sram_writable;
+    bool save_dirty;
+    const char *save_path;
 
     uint8_t ram[0x10000];
     uint8_t zram[0x2000];
@@ -185,6 +187,11 @@ typedef struct md_bus {
 
 /** @brief Power on with cart (copied) and the console's TMSS: RAM cleared, banks at their power-on values, Z80 held in reset. */
 void md_bus_reset(md_bus *b, const md_cart *cart, bool tmss);
+/** @brief Load battery RAM from a resolved per-game save path after power-on. NULL or empty disables saves.
+ * Returns 0 on success or if there is no old file, -1 for an unreadable or wrong-sized file. Path must outlive the bus. */
+int md_cart_save_attach(md_bus *b, const char *path);
+/** @brief Atomically persist changed battery RAM on the attached path. Returns 0 if clean or written, -1 on failure. */
+int md_cart_save_flush(md_bus *b);
 /** @brief Connects the expansion (NULL for none) and re-points the pages. */
 void md_bus_set_expansion(md_bus *b, const rl_md_expansion *exp);
 

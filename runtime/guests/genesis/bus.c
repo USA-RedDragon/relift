@@ -161,6 +161,14 @@ static uint16_t cart_read(md_bus *b, uint32_t addr, uint16_t open)
     return rom_word(b, off, c->ssf2 ? 0xFFFFu : open);
 }
 
+static void sram_write(md_bus *b, uint32_t i, uint8_t value)
+{
+    if (b->cart.sram[i] != value) {
+        b->cart.sram[i] = value;
+        b->save_dirty = true;
+    }
+}
+
 static void cart_write(md_bus *b, uint32_t addr, bool upper, bool lower, uint16_t data)
 {
     const md_cart *c = &b->cart;
@@ -172,17 +180,17 @@ static void cart_write(md_bus *b, uint32_t addr, bool upper, bool lower, uint16_
     switch (c->sram_lanes) {
     case MD_SRAM_WORD:
         if (upper)
-            c->sram[i] = (uint8_t)(data >> 8);
+            sram_write(b, i, (uint8_t)(data >> 8));
         if (lower)
-            c->sram[i + 1u] = (uint8_t)data;
+            sram_write(b, i + 1u, (uint8_t)data);
         break;
     case MD_SRAM_EVEN:
         if (upper)
-            c->sram[i] = (uint8_t)(data >> 8);
+            sram_write(b, i, (uint8_t)(data >> 8));
         break;
     case MD_SRAM_ODD:
         if (lower)
-            c->sram[i] = (uint8_t)data;
+            sram_write(b, i, (uint8_t)data);
         break;
     default:
         break;
