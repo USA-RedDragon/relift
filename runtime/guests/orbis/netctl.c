@@ -20,6 +20,12 @@ void rl_orbis_netctl_reset(void)
     pthread_mutex_unlock(&g_netctl_lock);
 }
 
+uint64_t h_sceNetCtlCheckCallback(rl_orbis_call *k)
+{
+    (void)k;
+    return 0;
+}
+
 uint64_t h_sceNetCtlGetState(rl_orbis_call *k)
 {
     if (!k->a[0])

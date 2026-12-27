@@ -21,6 +21,7 @@ sceImeDialogInit	libSceImeDialog	ps5
 sceImeDialogTerm	libSceImeDialog	ps5
 sceAppContentAppParamGetInt	libSceAppContent	ps5
 sceAppContentInitialize	libSceAppContent	ps5
+sceNetCtlCheckCallback	libSceNetCtl	ps5
 sceNetCtlGetState	libSceNetCtl	ps5
 sceNetCtlRegisterCallback	libSceNetCtl	ps5
 sceNetCtlUnregisterCallback	libSceNetCtl	ps5

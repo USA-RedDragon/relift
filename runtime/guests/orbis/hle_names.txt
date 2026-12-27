@@ -113,6 +113,7 @@ sceAudioOutClose
 sceAudioOutSetVolume
 sceAppContentAppParamGetInt
 sceAppContentInitialize
+sceNetCtlCheckCallback
 sceNetCtlGetState
 sceNetCtlRegisterCallback
 sceNetCtlUnregisterCallback

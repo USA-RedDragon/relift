@@ -47,7 +47,8 @@ static uint64_t table_nid(const char *name)
 }
 
 static const char *const g_imports[] = {
-    "sceNetCtlGetState", "sceNetCtlRegisterCallback", "sceNetCtlUnregisterCallback", "sceNpGetAccountIdA",
+    "sceNetCtlCheckCallback", "sceNetCtlGetState", "sceNetCtlRegisterCallback", "sceNetCtlUnregisterCallback",
+    "sceNpGetAccountIdA",
     "sceAgcDcbSetIndexBuffer", "sceAgcDcbSetIndexCount", "sceAgcDcbSetNumInstances",
     "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
     "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
@@ -3684,6 +3685,25 @@ TEST(orbis_rwlocks_keys_once_and_thread_identity)
     CHECK_EQ(H2("pthread_once", once, CODE + 0x340), 0);
     CHECK_EQ(H2("pthread_once", once, CODE + 0x340), 0);
     CHECK_EQ(g_once_hits, 1);
+}
+
+TEST(orbis_offline_netctl_polls_without_invoking_registered_callbacks)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t callback = CODE + 0x300;
+    g_handler_hits = 0;
+    (void)rl_orbis_call_guest(g_c, callback, 0, 0, 0);
+    CHECK_EQ(g_handler_hits, 1);
+    CHECK_EQ(H0("sceNetCtlCheckCallback"), 0);
+    for (uint64_t i = 0; i < 8; i++) {
+        CHECK_EQ(H3("sceNetCtlRegisterCallback", callback, i, DATA), 0);
+        CHECK_EQ(rl_orbis_ld64(DATA), i);
+    }
+    for (unsigned i = 0; i < 3; i++) {
+        CHECK_EQ(H0("sceNetCtlCheckCallback"), 0);
+        CHECK_EQ(g_handler_hits, 1);
+    }
 }
 
 TEST(orbis_signals_are_stored_blocked_and_raised_into_handlers)

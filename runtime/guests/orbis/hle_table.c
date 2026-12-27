@@ -101,6 +101,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x87d09c3f7274a153ull, "pthread_join", h_pthread_join, NULL, RL_ORBIS_HLE_BOTH },
     { 0x8868ecaf5580b48dull, "pthread_rwlock_rdlock", h_pthread_rwlock_rdlock, NULL, RL_ORBIS_HLE_BOTH },
     { 0x88ca7c42913e5ceeull, "scePthreadMutexattrSettype", h_scePthreadMutexattrSettype, NULL, RL_ORBIS_HLE_BOTH },
+    { 0x890c378903e1bd44ull, "sceNetCtlCheckCallback", h_sceNetCtlCheckCallback, "libSceNetCtl", RL_ORBIS_HLE_PS5 },
     { 0x8e91639a0002e401ull, "sceKernelDeleteEqueue", h_sceKernelDeleteEqueue, NULL, RL_ORBIS_HLE_BOTH },
     { 0x8f6008a92a893f4cull, "sceKernelGetdents", h_sceKernelGetdents, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x8f760cbb531534daull, "sceUserServiceInitialize", h_sceUserServiceInitialize, "libSceUserService", RL_ORBIS_HLE_PS5 },
@@ -202,4 +203,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xff763918efbf8bbfull, "sceUserServiceGetAccessibilityTriggerEffect", h_sceUserServiceGetAccessibilityTriggerEffect, "libSceUserService", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 195;
+const size_t rl_orbis_hle_count = 196;
