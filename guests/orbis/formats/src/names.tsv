@@ -4591,6 +4591,7 @@ sceNpCheckCallback	relift
 sceNpGameIntentInitialize	relift
 sceNpGetAccountCountryA	relift
 sceNpGetAccountIdA	relift
+sceNpGetState	relift
 sceNpUniversalDataSystemCreateContext	relift
 sceNpUniversalDataSystemCreateHandle	relift
 sceNpUniversalDataSystemInitialize	relift

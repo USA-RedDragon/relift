@@ -194,6 +194,7 @@ sceNetSend
 sceNetSocketClose
 sceNpGetAccountIdA
 sceNpGetAccountCountryA
+sceNpGetState
 sceNpCheckCallback
 sceNpGameIntentInitialize
 sceNpUniversalDataSystemInitialize

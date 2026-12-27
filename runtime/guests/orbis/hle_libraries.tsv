@@ -86,6 +86,7 @@ sceNetSend	libSceNet	ps5
 sceNetSocketClose	libSceNet	ps5
 sceNpGetAccountIdA	libSceNpManager	ps5
 sceNpGetAccountCountryA	libSceNpManager	ps5
+sceNpGetState	libSceNpManager	ps5
 sceNpCheckCallback	libSceNpManager	ps5
 sceNpGameIntentInitialize	libSceNpGameIntent	ps5
 sceNpUniversalDataSystemInitialize	libSceNpUniversalDataSystem	ps5

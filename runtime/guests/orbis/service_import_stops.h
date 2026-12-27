@@ -56,7 +56,6 @@ static const struct {
     { UINT64_C(0x4bb4139fbd8fac3c), "libSceNpManager", "sceNpDeleteRequest" },
     { UINT64_C(0xfb80de82306a5758), "libSceNpManager", "sceNpGetAccountAge" },
     { UINT64_C(0x5c39dc5d02095129), "libSceNpManager", "sceNpGetOnlineId" },
-    { UINT64_C(0x7901fb9d63dc0207), "libSceNpManager", "sceNpGetState" },
     { UINT64_C(0xbaa70f24b58bd3c3), "libSceNpManager", "sceNpPollAsync" },
     { UINT64_C(0x870e4a36a0007a5b), "libSceNpManager", "sceNpRegisterNpReachabilityStateCallback" },
     { UINT64_C(0xfb2aa369bd9f5090), "libSceNpManager", "sceNpRegisterPremiumEventCallback" },

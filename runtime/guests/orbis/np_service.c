@@ -4,6 +4,23 @@
 
 #define NP_SIGNED_OUT UINT32_C(0x80550006)
 
+/** @brief PS5 local user's int32_t state, obSCEne (MIT OR Apache-2.0),
+ * de5efc406319ade18df00654025494804405a7fb, wave2_checks.inc:5605,5645-5673;
+ * report-20261018-gt14-census.log:2715-2718,2756-2758. The report does not label
+ * PSN sign-in state, but separately measures the signed-out account ID refusal.
+ * Relift exposes the measured local-user value for its signed-out console.
+ */
+uint64_t h_sceNpGetState(rl_orbis_call *k)
+{
+    if ((uint32_t)k->a[0] != RL_ORBIS_LOCAL_USER_ID)
+        rl_orbis_stop_import_args(k->a, "orbis-np", "sceNpGetState", "unknown local user");
+    const int32_t state = 1;
+    if (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], sizeof state, RL_VM_W) ||
+        !rl_orbis_write(k->a[1], &state, sizeof state))
+        rl_orbis_stop_import_args(k->a, "orbis-np", "sceNpGetState", "unwritable state output");
+    return 0;
+}
+
 uint64_t h_sceNpGetAccountCountryA(rl_orbis_call *k)
 {
     for (size_t i = 0; i < 6; ++i)

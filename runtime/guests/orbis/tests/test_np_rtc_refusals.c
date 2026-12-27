@@ -84,6 +84,24 @@ TEST(orbis_game_intent_accepts_the_measured_local_init_once)
     CHECK(!memcmp(record, after, sizeof record));
 }
 
+TEST(orbis_np_local_state_writes_only_one_i32_and_refuses_unknown_inputs)
+{
+    const rl_orbis_hle *h = service_find("sceNpGetState");
+    CHECK(h != NULL);
+    CHECK_EQ(h->profiles, RL_ORBIS_HLE_PS5);
+    CHECK(h->library && !strcmp(h->library, "libSceNpManager"));
+    prepare();
+    check_stop(h, (rl_orbis_call){ .a = { 2, data } });
+    check_stop(h, (rl_orbis_call){ .a = { 1, 0 } });
+    CHECK_EQ(rl_orbis_ld64(data), sentinel);
+    CHECK_EQ(rl_orbis_protect(data, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ), 0);
+    check_stop(h, (rl_orbis_call){ .a = { 1, data } });
+    CHECK_EQ(rl_orbis_protect(data, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    rl_orbis_call k = { .a = { UINT64_C(0xabcdef0000000001), data } };
+    CHECK_EQ(h->fn(&k), 0);
+    CHECK_EQ(rl_orbis_ld64(data), (sentinel & UINT64_C(0xffffffff00000000)) | 1);
+}
+
 TEST(orbis_np_rtc_refusals_check_callback_does_not_claim_to_dispatch)
 {
     const rl_orbis_hle *h = service_find("sceNpCheckCallback");

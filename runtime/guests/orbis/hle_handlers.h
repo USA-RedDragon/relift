@@ -195,6 +195,7 @@ uint64_t h_sceNpCheckCallback(rl_orbis_call *k);
 uint64_t h_sceNpGameIntentInitialize(rl_orbis_call *k);
 uint64_t h_sceNpGetAccountCountryA(rl_orbis_call *k);
 uint64_t h_sceNpGetAccountIdA(rl_orbis_call *k);
+uint64_t h_sceNpGetState(rl_orbis_call *k);
 uint64_t h_sceNpUniversalDataSystemCreateContext(rl_orbis_call *k);
 uint64_t h_sceNpUniversalDataSystemCreateHandle(rl_orbis_call *k);
 uint64_t h_sceNpUniversalDataSystemInitialize(rl_orbis_call *k);

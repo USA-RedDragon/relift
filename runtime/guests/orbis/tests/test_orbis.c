@@ -157,7 +157,7 @@ static const char *const g_imports[] = {
     "sceNetCtlCheckCallback", "sceNetCtlGetState", "sceNetCtlRegisterCallback", "sceNetCtlUnregisterCallback",
     "sceNetErrnoLoc", "sceNetInetPton", "sceNetSocketClose",
     "sceNetPoolCreate", "sceNetRecv", "sceNetSend", "sceNetCtlGetResult",
-    "sceNpGetAccountIdA",
+    "sceNpGetAccountIdA", "sceNpGetState",
     "sceNpGetAccountCountryA", "sceNpCheckCallback", "sceNpGameIntentInitialize", "sceRtcGetCurrentNetworkTick",
     "sceAvPlayerClose", "sceAvPlayerInitEx", "sceAvPlayerIsActive", "sceAvPlayerPostInit", "sceAvPlayerStop", "sceAvPlayerStreamCount",
     "sceNpUniversalDataSystemInitialize", "sceNpUniversalDataSystemCreateContext", "sceNpUniversalDataSystemCreateHandle",
