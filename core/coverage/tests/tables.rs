@@ -415,6 +415,39 @@ fn write(dir: &std::path::Path, rel: &str, text: &str) {
 }
 
 #[test]
+fn coverage_check_requires_exact_guest_headings_in_gaps() {
+    let s = Scratch::new("relift-gaps-headings");
+    write(&s.0, "guests/demo/STATE.md", "# Demo\n\nState.\n");
+    write(&s.0, "docs/coverage/demo/areas.tsv", "# cpus: CPU\n");
+    write(
+        &s.0,
+        "docs/coverage/planned.tsv",
+        "guest\tname\tcpu\tstate\tbranch\ncpc\tAmstrad CPC\tZ80\tIn progress.\t\nfmtowns\tFM Towns\ti386\tPlanned.\t\n",
+    );
+    let (guests, _) = relift_coverage::load(&s.0);
+    let gaps = "# Gaps\n\n## 1. Guests\n\n### Different Display Name (`demo`)\n\n### Amstrad CPC (`cpc-plus`)\n\n#### FM Towns (`fmtowns`)\n\n```md\n### FM Towns (`fmtowns`)\n```\n\n## 2. Hosts\n\n### Amstrad CPC (`cpc`)\n";
+    write(&s.0, "GAPS.md", gaps);
+    assert_eq!(
+        relift_coverage::guests::check(&s.0, &guests),
+        [
+            "GAPS.md: missing guest heading for `cpc` under '## 1. Guests'",
+            "GAPS.md: missing guest heading for `fmtowns` under '## 1. Guests'",
+        ],
+        "expected missing GAPS.md guest heading diagnostics"
+    );
+    write(
+        &s.0,
+        "GAPS.md",
+        &gaps.replace(
+            "## 2. Hosts",
+            "### Amstrad CPC (`cpc`)\n\n### FM Towns (`fmtowns`)\n\n## 2. Hosts",
+        ),
+    );
+    let problems = relift_coverage::guests::check(&s.0, &guests);
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
+#[test]
 fn a_group_pattern_with_whitespace_is_an_error() {
     let s = Scratch::new("relift-areas-space");
     write(

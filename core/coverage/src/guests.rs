@@ -240,7 +240,61 @@ pub fn check(root: &Path, guests: &[Guest]) -> Vec<String> {
             ));
         }
     }
+    let ids = on_branch
+        .iter()
+        .map(String::as_str)
+        .chain(seen)
+        .collect::<BTreeSet<_>>();
+    match std::fs::read_to_string(root.join("GAPS.md")) {
+        Ok(text) => {
+            let headings = gap_guest_ids(&text);
+            for id in ids.difference(&headings) {
+                problems.push(format!(
+                    "GAPS.md: missing guest heading for `{id}` under '## 1. Guests'"
+                ));
+            }
+        }
+        Err(e) => problems.push(format!("GAPS.md: {e}")),
+    }
     problems
+}
+
+fn gap_guest_ids(text: &str) -> BTreeSet<&str> {
+    let mut ids = BTreeSet::new();
+    let mut in_guests = false;
+    let mut fence = None;
+    for line in text.lines().map(str::trim_end) {
+        let marker_line = line.trim_start_matches(' ');
+        if line.len() - marker_line.len() <= 3
+            && let Some(marker @ (b'`' | b'~')) = marker_line.bytes().next()
+        {
+            let width = marker_line.bytes().take_while(|&b| b == marker).count();
+            match fence {
+                Some((m, n)) if m == marker && width >= n && width == marker_line.len() => {
+                    fence = None;
+                    continue;
+                }
+                None if width >= 3 => fence = Some((marker, width)),
+                _ => {}
+            }
+        }
+        if fence.is_some() {
+            continue;
+        }
+        if line == "## 1. Guests" {
+            in_guests = true;
+        } else if line.starts_with("## ") || line.starts_with("# ") {
+            in_guests = false;
+        } else if in_guests
+            && let Some(title) = line.strip_prefix("### ")
+            && let Some((name, id)) = title.strip_suffix("`)").and_then(|s| s.rsplit_once(" (`"))
+            && !name.trim().is_empty()
+            && valid_id(id)
+        {
+            ids.insert(id);
+        }
+    }
+    ids
 }
 
 /// The CPUs of a guest's README subline: the `# cpus:` line of its
