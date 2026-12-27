@@ -3285,6 +3285,7 @@ clntudp_create	freebsd
 clntunix_create	freebsd
 clock	freebsd
 clock_getcpuclockid	freebsd
+clock_gettime	relift
 clock_nanosleep	freebsd
 clog	freebsd
 clogf	freebsd
@@ -3625,7 +3626,7 @@ gammaf	freebsd
 gammaf_r	freebsd
 get_myaddress	freebsd
 getaddrinfo	freebsd
-getargc	orbdata
+getargc	orbdata,relift
 getbootfile	freebsd
 getbsize	freebsd
 getc	freebsd
@@ -3720,6 +3721,7 @@ getservent	freebsd
 getservent_r	freebsd
 getsourcefilter	freebsd
 getsubopt	freebsd
+gettimeofday	relift
 getttyent	freebsd
 getttynam	freebsd
 getusershell	freebsd

@@ -93,6 +93,7 @@ static const char *const g_imports[] = {
     "sceSslInit", "sceHttp2Init", "sceHttp2Term",
     "sceSysmoduleIsLoaded", "sceSysmoduleLoadModule", "sceSysmoduleUnloadModule",
     "scePadSetVibration", "scePadSetLightBar", "scePadResetLightBar", "scePadSetTriggerEffect", "scePadGetTriggerEffectState",
+    "getargc", "clock_gettime", "gettimeofday",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
     "pthread_setspecific", "pthread_equal", "pthread_mutex_unlock", "pthread_cond_timedwait", "poll", "pthread_rwlock_unlock",
@@ -799,6 +800,17 @@ static uint64_t missing_fn(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_RCX] = DATA + RL_ORBIS_PAGE - 16;
     CALL_SLOT(SLOT_MISSING, CODE + 0x110, CODE + 0x100);
     return pop64(c, mem);
+}
+
+static uint64_t argc_fn(rl_ctx *c, uint8_t *mem)
+{
+    c->r[RL_X64_R12] = rl_ld64(mem, c->r[RL_X64_RDI]);
+    CALL_SLOT(SLOT_MISSING, CODE + 0x190, CODE + 0x180);
+    c->r[RL_X64_R13] = c->r[RL_X64_RAX];
+    CALL_SLOT(SLOT_MISSING, CODE + 0x1a0, CODE + 0x190);
+    c->r[RL_X64_RDI] = c->r[RL_X64_RAX] == c->r[RL_X64_R12] && c->r[RL_X64_R13] == c->r[RL_X64_R12] ? 23 : 1;
+    CALL_SLOT(SLOT_EXIT, CODE + 0x1b0, CODE + 0x1a0);
+    return rl_guest_fatal(c, "test", "_exit returned");
 }
 
 static uint64_t computed_fn(rl_ctx *c, uint8_t *mem)
@@ -1638,6 +1650,7 @@ static uint64_t av_free_fn(rl_ctx *c, uint8_t *mem)
 
 static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
+    { CODE + 0x180, 0x40, 0, argc_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
     { CODE + 0x3c0, 8, 0, policy_probe_fn },
     { CODE + 0x3e0, 8, 0, net_errno_probe_fn },
@@ -2770,6 +2783,25 @@ TEST(orbis_a_program_starts_writes_through_imports_and_exits)
     int st = in_child(run_it, &a, out, sizeof out);
     CHECK_EQ(st, (40 + 2 + 10 + 100 + 1000) & 255);
     CHECK(strstr(out, "hello\nabc") != NULL);
+}
+
+TEST(orbis_getargc_returns_the_staged_guest_argument_count)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_import imports[] = {
+        { SLOT_MISSING, UINT64_C(0x88a24c5ab02e98f1), "libkernel", "libkernel" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    const char *argv[] = { "sample", "one", "two" };
+    for (int argc = 0; argc <= 3; argc += 3) {
+        rl_orbis_program p = make_program(segs, imports, 2, argv, argc);
+        p.gfx10 = true;
+        p.entry = CODE + 0x180;
+        run_args a = { &p, NULL };
+        char out[1024];
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 23);
+    }
 }
 
 TEST(orbis_tls_lookup_uses_the_thread_pointer_and_zero_fills_tbss)
@@ -3995,6 +4027,33 @@ TEST(orbis_sce_clocks_report_portable_guest_units)
     CHECK_EQ(H2("sceKernelNanosleep", tm, tm + 16), 0);
     CHECK_EQ(rl_orbis_ld64(tm + 16), 0);
     CHECK_EQ(rl_orbis_ld64(tm + 24), 0);
+}
+
+TEST(orbis_posix_clock_exports_use_guest_units_and_thread_errno)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t tm = scratch(), errno_addr = H0("__error");
+    CHECK(errno_addr != 0);
+    rl_set_guest_clock(test_orbis_time);
+    uint64_t rc = H2("clock_gettime", 4, tm);
+    rl_set_guest_clock(NULL);
+    CHECK_EQ(rc, 0);
+    CHECK_EQ(rl_orbis_ld64(tm), 70);
+    CHECK_EQ(rl_orbis_ld64(tm + 8), 123456789);
+    CHECK_EQ((uint32_t)H2("clock_gettime", 4, 0), UINT32_MAX);
+    int32_t guest_errno;
+    CHECK(rl_orbis_read(errno_addr, &guest_errno, sizeof guest_errno));
+    CHECK_EQ(guest_errno, 14);
+    int64_t lo = (int64_t)time(NULL);
+    CHECK_EQ(H2("gettimeofday", tm, 0), 0);
+    int64_t hi = (int64_t)time(NULL), secs = (int64_t)rl_orbis_ld64(tm);
+    CHECK(secs >= lo && secs <= hi);
+    CHECK(rl_orbis_ld64(tm + 8) < 1000000);
+    CHECK_EQ(H2("gettimeofday", 0, 0), 0);
+    CHECK_EQ((uint32_t)H2("gettimeofday", UINT64_MAX, 0), UINT32_MAX);
+    CHECK(rl_orbis_read(errno_addr, &guest_errno, sizeof guest_errno));
+    CHECK_EQ(guest_errno, 14);
 }
 
 TEST(orbis_memory_allocates_page_aligned_zeroed_blocks_and_frees_them)

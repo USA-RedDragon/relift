@@ -245,6 +245,9 @@ scePthreadGetprio
 scePthreadSetaffinity
 scePthreadSetprio
 sceKernelClockGettime
+getargc
+clock_gettime
+gettimeofday
 sceKernelGetProcessTime
 sceKernelGetProcessTimeCounter
 sceKernelGetProcessTimeCounterFrequency

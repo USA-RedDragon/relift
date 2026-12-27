@@ -66,10 +66,10 @@ uint64_t h_sceKernelGetProcessTime(rl_orbis_call *k)
     return (ns - g_start_cpu_ns) / NS_PER_US;
 }
 
-static uint64_t copy_time(uint64_t out, int64_t seconds, int64_t subsecond)
+static int copy_time(uint64_t out, int64_t seconds, int64_t subsecond)
 {
     int64_t value[2] = { seconds, subsecond };
-    return rl_orbis_sce_error(out && rl_orbis_guest_accessible(out, sizeof value, RL_VM_W) && rl_orbis_write(out, value, sizeof value) ? 0 : RL_ORBIS_EFAULT);
+    return out && rl_orbis_guest_accessible(out, sizeof value, RL_VM_W) && rl_orbis_write(out, value, sizeof value) ? 0 : RL_ORBIS_EFAULT;
 }
 
 static struct timespec realtime(void)
@@ -80,26 +80,52 @@ static struct timespec realtime(void)
     return ts;
 }
 
-uint64_t h_sceKernelClockGettime(rl_orbis_call *k)
+static int clock_time(uint32_t clock, uint64_t out, const char *name)
 {
-    switch ((uint32_t)k->a[0]) {
+    switch (clock) {
     case 0: {
         struct timespec ts = realtime();
-        return copy_time(k->a[1], (int64_t)ts.tv_sec, ts.tv_nsec);
+        return copy_time(out, (int64_t)ts.tv_sec, ts.tv_nsec);
     }
     case 4: {
         uint64_t ns = rl_guest_clock_ns();
-        return copy_time(k->a[1], (int64_t)(ns / NS_PER_S), (int64_t)(ns % NS_PER_S));
+        return copy_time(out, (int64_t)(ns / NS_PER_S), (int64_t)(ns % NS_PER_S));
     }
     default:
-        rl_orbis_stop("orbis-time", "sceKernelClockGettime: unsupported clock ID %#x", (uint32_t)k->a[0]);
+        rl_orbis_stop("orbis-time", "%s: unsupported clock ID %#x", name, clock);
     }
+}
+
+static int wall_time(uint64_t out)
+{
+    struct timespec ts = realtime();
+    return copy_time(out, (int64_t)ts.tv_sec, ts.tv_nsec / (int64_t)NS_PER_US);
+}
+
+uint64_t h_sceKernelClockGettime(rl_orbis_call *k)
+{
+    return rl_orbis_sce_error(clock_time((uint32_t)k->a[0], k->a[1], "sceKernelClockGettime"));
 }
 
 uint64_t h_sceKernelGettimeofday(rl_orbis_call *k)
 {
-    struct timespec ts = realtime();
-    return copy_time(k->a[0], (int64_t)ts.tv_sec, ts.tv_nsec / (int64_t)NS_PER_US);
+    return rl_orbis_sce_error(wall_time(k->a[0]));
+}
+
+uint64_t h_clock_gettime(rl_orbis_call *k)
+{
+    int e = clock_time((uint32_t)k->a[0], k->a[1], "clock_gettime");
+    return e ? rl_orbis_fail(e) : 0;
+}
+
+uint64_t h_gettimeofday(rl_orbis_call *k)
+{
+    if (k->a[1])
+        rl_orbis_stop_import_args(k->a, "orbis-time", "gettimeofday", "guest timezone output is not verified");
+    if (!k->a[0])
+        return 0;
+    int e = wall_time(k->a[0]);
+    return e ? rl_orbis_fail(e) : 0;
 }
 
 uint64_t h_sceKernelNanosleep(rl_orbis_call *k)
@@ -113,5 +139,5 @@ uint64_t h_sceKernelNanosleep(rl_orbis_call *k)
     if (k->a[1] && !rl_orbis_guest_accessible(k->a[1], sizeof v, RL_VM_W))
         return rl_orbis_sce_error(RL_ORBIS_EFAULT);
     rl_sleep_ns((uint64_t)v[0] * NS_PER_S + (uint64_t)v[1]);
-    return k->a[1] ? copy_time(k->a[1], 0, 0) : 0;
+    return k->a[1] ? rl_orbis_sce_error(copy_time(k->a[1], 0, 0)) : 0;
 }
