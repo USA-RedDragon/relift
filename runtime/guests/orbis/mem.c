@@ -146,6 +146,7 @@ _Noreturn void rl_orbis_stop_import_args(const uint64_t args[6], const char *kin
 rl_vm *rl_orbis_vm(void) { return &g_vm; }
 uint8_t *rl_orbis_mem(void) { return g_vm.base; }
 unsigned rl_orbis_bits(void) { return g_bits; }
+bool rl_orbis_ps5_space(void) { return g_ps5_space; }
 uint64_t rl_orbis_stub_base(void) { return g_stub_base; }
 uint64_t rl_orbis_mmap_lo(void) { return g_mmap_lo; }
 uint64_t rl_orbis_mmap_hi(void) { return g_mmap_hi; }

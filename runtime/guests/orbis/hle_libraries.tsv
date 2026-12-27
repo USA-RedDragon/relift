@@ -177,6 +177,8 @@ scePthreadOnce	libkernel	ps5
 scePthreadExit	libkernel	ps5
 scePthreadAttrSetguardsize	libkernel	ps5
 clock_gettime	libkernel	ps5
+clock_getres	libkernel	ps5
+sceKernelClockGetres	libkernel	ps5
 gettimeofday	libkernel	ps5
 scePthreadAttrGetstacksize	libkernel	ps5
 scePthreadAttrSetdetachstate	libkernel	ps5

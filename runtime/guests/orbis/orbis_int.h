@@ -18,6 +18,7 @@
 /** @brief Prefer exact guest addresses, falling back to the lifted space before loading any segments. */
 int rl_orbis_init_space(const char *app0, bool direct);
 int rl_orbis_init_ps5_space(const char *app0, bool direct, size_t imports);
+bool rl_orbis_ps5_space(void);
 
 /** Adds private context before the bounded argument dump without changing the public stop. */
 _Noreturn void rl_orbis_stop_import_args_detail(const uint64_t args[6], const char *kind, const char *name,

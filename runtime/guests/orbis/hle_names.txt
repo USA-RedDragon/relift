@@ -296,6 +296,7 @@ scePthreadGetprio
 scePthreadSetaffinity
 scePthreadSetprio
 sceKernelClockGettime
+sceKernelClockGetres
 getargc
 getargv
 sceKernelGetProcParam
@@ -303,6 +304,7 @@ sceKernelHasTrinityMode
 sceKernelIsTrinityMode
 sceAgcGetIsTrinityMode
 clock_gettime
+clock_getres
 gettimeofday
 sceKernelGetProcessTime
 sceKernelGetProcessTimeCounter

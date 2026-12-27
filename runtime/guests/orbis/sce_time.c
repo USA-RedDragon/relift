@@ -1,9 +1,12 @@
 #include "orbis_int.h"
 #include "hle_handlers.h"
+#include <stdio.h>
 #include <time.h>
 
 #if defined(_WIN32)
 #include <windows.h>
+#else
+#include <sys/resource.h>
 #endif
 
 #define NS_PER_S UINT64_C(1000000000)
@@ -80,20 +83,152 @@ static struct timespec realtime(void)
     return ts;
 }
 
-static int clock_time(uint32_t clock, uint64_t out, const char *name)
+typedef enum guest_clock {
+    CLOCK_UNSUPPORTED, CLOCK_WALL, CLOCK_MONO, CLOCK_BOOT, CLOCK_WHOLE_SECOND,
+    CLOCK_PROCESS_USER, CLOCK_PROCESS_TOTAL, CLOCK_THREAD_TOTAL, CLOCK_PROCESS_ELAPSED, CLOCK_PROCESS_MICRO
+} guest_clock;
+
+/** FreeBSD 11.4 ABI IDs: https://github.com/freebsd/freebsd-src/blob/d106002967eff712894ab8b5337bbbff106ce5e0/sys/sys/time.h#L384-L397
+ * PS5 12.00 title and 13.59/13.60 payload measurements: https://github.com/boykopovar/AnyPS5/issues/15725
+ * PS5 diverges at 15 (elapsed time, no resolution query) and 21 (process CPU at microsecond precision).
+ * FAST uses the corresponding precise host source; the original cached update cadence is not modeled.
+ */
+static const guest_clock clock_ids[] = {
+    [0] = CLOCK_WALL, [1] = CLOCK_PROCESS_USER, [2] = CLOCK_PROCESS_TOTAL,
+    [4] = CLOCK_MONO, [5] = CLOCK_BOOT, [7] = CLOCK_BOOT, [8] = CLOCK_BOOT,
+    [9] = CLOCK_WALL, [10] = CLOCK_WALL, [11] = CLOCK_MONO, [12] = CLOCK_MONO,
+    [13] = CLOCK_WHOLE_SECOND, [14] = CLOCK_THREAD_TOTAL, [15] = CLOCK_PROCESS_TOTAL,
+};
+
+static struct timespec nanos(uint64_t ns)
 {
+    return (struct timespec){ .tv_sec = (time_t)(ns / NS_PER_S), .tv_nsec = (long)(ns % NS_PER_S) };
+}
+
+#if defined(_WIN32)
+static uint64_t file_ticks(FILETIME t)
+{
+    return ((uint64_t)t.dwHighDateTime << 32) | t.dwLowDateTime;
+}
+
+static bool clock_sample(guest_clock clock, bool resolution, struct timespec *ts)
+{
+    if (clock == CLOCK_WALL) {
+        if (!resolution) {
+            FILETIME ft;
+            GetSystemTimePreciseAsFileTime(&ft);
+            const uint64_t epoch = UINT64_C(116444736000000000), ticks = file_ticks(ft);
+            if (ticks < epoch)
+                return false;
+            *ts = nanos((ticks - epoch) * 100);
+            return true;
+        }
+    } else if (clock == CLOCK_MONO) {
+        LARGE_INTEGER f;
+        if (resolution && (!QueryPerformanceFrequency(&f) || f.QuadPart <= 0))
+            return false;
+        *ts = nanos(resolution ? (NS_PER_S + (uint64_t)f.QuadPart - 1) / (uint64_t)f.QuadPart : rl_guest_clock_ns());
+        return true;
+    } else if (!resolution) {
+        if (clock == CLOCK_BOOT) {
+            ULONGLONG ticks;
+            QueryUnbiasedInterruptTimePrecise(&ticks);
+            *ts = nanos(ticks * 100);
+            return true;
+        }
+        FILETIME creation, exit, kernel, user;
+        BOOL ok = clock == CLOCK_THREAD_TOTAL ? GetThreadTimes(GetCurrentThread(), &creation, &exit, &kernel, &user)
+                                              : GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernel, &user);
+        if (!ok)
+            return false;
+        uint64_t ticks = file_ticks(user) + (clock == CLOCK_PROCESS_USER ? 0 : file_ticks(kernel));
+        *ts = nanos(ticks * 100);
+        return true;
+    }
+    *ts = nanos(100);
+    return true;
+}
+#else
+static bool clock_sample(guest_clock clock, bool resolution, struct timespec *ts)
+{
+    clockid_t id = CLOCK_REALTIME;
+    if (clock == CLOCK_MONO && !resolution) {
+        *ts = nanos(rl_guest_clock_ns());
+        return true;
+    }
+    if (clock == CLOCK_PROCESS_USER) {
+        if (!resolution) {
+            struct rusage usage;
+            if (getrusage(RUSAGE_SELF, &usage) != 0)
+                return false;
+            *ts = (struct timespec){ .tv_sec = usage.ru_utime.tv_sec, .tv_nsec = usage.ru_utime.tv_usec * 1000 };
+        } else {
+            *ts = nanos(1000);
+        }
+        return true;
+    }
     switch (clock) {
-    case 0: {
-        struct timespec ts = realtime();
-        return copy_time(out, (int64_t)ts.tv_sec, ts.tv_nsec);
+    case CLOCK_BOOT:
+#if defined(__APPLE__)
+        id = CLOCK_UPTIME_RAW;
+#else
+        id = CLOCK_MONOTONIC;
+#endif
+        break;
+    case CLOCK_MONO: id = CLOCK_MONOTONIC; break;
+    case CLOCK_PROCESS_TOTAL: id = CLOCK_PROCESS_CPUTIME_ID; break;
+    case CLOCK_THREAD_TOTAL:
+#if defined(CLOCK_THREAD_CPUTIME_ID)
+        id = CLOCK_THREAD_CPUTIME_ID;
+        break;
+#else
+        return false;
+#endif
+    default: break;
     }
-    case 4: {
-        uint64_t ns = rl_guest_clock_ns();
-        return copy_time(out, (int64_t)(ns / NS_PER_S), (int64_t)(ns % NS_PER_S));
+    return (resolution ? clock_getres(id, ts) : clock_gettime(id, ts)) == 0;
+}
+#endif
+
+static int clock_time(rl_orbis_call *k, const char *name, bool resolution)
+{
+    uint32_t id = (uint32_t)k->a[0];
+    guest_clock clock = id < sizeof clock_ids / sizeof clock_ids[0] ? clock_ids[id] : CLOCK_UNSUPPORTED;
+    bool ps5 = rl_orbis_ps5_space();
+    if (ps5 && id == 15)
+        clock = CLOCK_PROCESS_ELAPSED;
+    if (ps5 && id == 21)
+        clock = CLOCK_PROCESS_MICRO;
+    if (!clock) {
+        char reason[48];
+        snprintf(reason, sizeof reason, "unsupported clock ID %#x", id);
+        rl_orbis_stop_import_args(k->a, "orbis-time", name, reason);
     }
-    default:
-        rl_orbis_stop("orbis-time", "%s: unsupported clock ID %#x", name, clock);
+    struct timespec ts;
+    if (clock == CLOCK_PROCESS_ELAPSED) {
+        if (resolution)
+            return RL_ORBIS_EINVAL;
+        uint64_t now = rl_guest_clock_ns();
+        ts = nanos(now >= g_start_tsc ? now - g_start_tsc : 0);
+    } else if (clock == CLOCK_PROCESS_MICRO || (ps5 && clock == CLOCK_THREAD_TOTAL)) {
+        guest_clock source = clock == CLOCK_PROCESS_MICRO ? CLOCK_PROCESS_TOTAL : CLOCK_THREAD_TOTAL;
+        if (!clock_sample(source, resolution, &ts))
+            rl_orbis_stop_import_args(k->a, "orbis-time", name, "host CPU clock unavailable");
+        if (resolution)
+            ts = nanos(NS_PER_US);
+        else
+            ts.tv_nsec -= ts.tv_nsec % (long)NS_PER_US;
+    } else if (clock == CLOCK_WHOLE_SECOND && resolution) {
+        ts = nanos(NS_PER_S);
+    } else if (ps5 && resolution && (id == 1 || id == 2)) {
+        ts = nanos(1000000);
+    } else {
+        if (!clock_sample(clock == CLOCK_WHOLE_SECOND ? CLOCK_WALL : clock, resolution, &ts))
+            rl_orbis_stop_import_args(k->a, "orbis-time", name, "host clock unavailable");
+        if (clock == CLOCK_WHOLE_SECOND)
+            ts.tv_nsec = 0;
     }
+    return resolution && !k->a[1] ? 0 : copy_time(k->a[1], (int64_t)ts.tv_sec, ts.tv_nsec);
 }
 
 static int wall_time(uint64_t out)
@@ -104,7 +239,12 @@ static int wall_time(uint64_t out)
 
 uint64_t h_sceKernelClockGettime(rl_orbis_call *k)
 {
-    return rl_orbis_sce_error(clock_time((uint32_t)k->a[0], k->a[1], "sceKernelClockGettime"));
+    return rl_orbis_sce_error(clock_time(k, "sceKernelClockGettime", false));
+}
+
+uint64_t h_sceKernelClockGetres(rl_orbis_call *k)
+{
+    return rl_orbis_sce_error(clock_time(k, "sceKernelClockGetres", true));
 }
 
 uint64_t h_sceKernelGettimeofday(rl_orbis_call *k)
@@ -114,7 +254,13 @@ uint64_t h_sceKernelGettimeofday(rl_orbis_call *k)
 
 uint64_t h_clock_gettime(rl_orbis_call *k)
 {
-    int e = clock_time((uint32_t)k->a[0], k->a[1], "clock_gettime");
+    int e = clock_time(k, "clock_gettime", false);
+    return e ? rl_orbis_fail(e) : 0;
+}
+
+uint64_t h_clock_getres(rl_orbis_call *k)
+{
+    int e = clock_time(k, "clock_getres", true);
     return e ? rl_orbis_fail(e) : 0;
 }
 

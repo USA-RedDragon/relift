@@ -200,7 +200,7 @@ static const char *const g_imports[] = {
     "sceSslInit", "sceHttp2Init", "sceHttp2Term",
     "sceSysmoduleIsLoaded", "sceSysmoduleLoadModule", "sceSysmoduleUnloadModule",
     "scePadSetVibration", "scePadSetLightBar", "scePadResetLightBar", "scePadSetTriggerEffect", "scePadGetTriggerEffectState",
-    "getargc", "getargv", "clock_gettime", "gettimeofday", "sceKernelGetProcParam",
+    "getargc", "getargv", "clock_gettime", "clock_getres", "sceKernelClockGetres", "gettimeofday", "sceKernelGetProcParam",
     "sceKernelHasTrinityMode", "sceKernelIsTrinityMode", "sceAgcGetIsTrinityMode",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "signal", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
@@ -6382,11 +6382,47 @@ TEST(orbis_sce_clocks_report_portable_guest_units)
 
 TEST(orbis_posix_clock_exports_use_guest_units_and_thread_errno)
 {
+    rl_orbis_set_bits(36);
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
     g_c = boot(NULL);
     CHECK(g_c != NULL);
     uint64_t tm = scratch(), errno_addr = H0("__error");
     CHECK(errno_addr != 0);
     rl_set_guest_clock(test_orbis_time);
+    rl_orbis_time_reset();
+    CHECK_EQ(H2("clock_gettime", 15, tm), 0);
+    CHECK_EQ(rl_orbis_ld64(tm), 0);
+    CHECK_EQ(rl_orbis_ld64(tm + 8), 0);
+    CHECK_EQ(H2("sceKernelClockGetres", 15, tm), (uint32_t)0x80020016u);
+    CHECK_EQ((uint32_t)H2("clock_getres", 15, tm), UINT32_MAX);
+    CHECK_EQ(H2("clock_gettime", 13, tm), 0);
+    int64_t second[2];
+    CHECK(rl_orbis_read(tm, second, sizeof second));
+    CHECK(second[0] > 0);
+    CHECK_EQ(second[1], 0);
+    CHECK_EQ(H2("sceKernelClockGettime", 13, tm), 0);
+    CHECK_EQ(rl_orbis_ld64(tm + 8), 0);
+    const uint32_t clocks[] = { 0, 1, 2, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 21 };
+    for (size_t i = 0; i < sizeof clocks / sizeof clocks[0]; i++) {
+        uint32_t id = clocks[i];
+        CHECK_EQ(H2("sceKernelClockGettime", id, tm), 0);
+        CHECK(rl_orbis_ld64(tm + 8) < 1000000000);
+        CHECK_EQ(H2("clock_getres", id, tm), 0);
+        CHECK_EQ(H2("sceKernelClockGetres", id, tm + 16), 0);
+        CHECK_EQ(rl_orbis_ld64(tm), rl_orbis_ld64(tm + 16));
+        CHECK_EQ(rl_orbis_ld64(tm + 8), rl_orbis_ld64(tm + 24));
+        CHECK(rl_orbis_ld64(tm) || rl_orbis_ld64(tm + 8));
+        CHECK_EQ(H2("clock_getres", id, 0), 0);
+    }
+    CHECK_EQ(H2("clock_getres", 21, tm), 0);
+    CHECK_EQ(rl_orbis_ld64(tm), 0);
+    CHECK_EQ(rl_orbis_ld64(tm + 8), 1000);
+    CHECK_EQ(H2("clock_getres", 13, tm), 0);
+    CHECK_EQ(rl_orbis_ld64(tm), 1);
+    CHECK_EQ(rl_orbis_ld64(tm + 8), 0);
+    CHECK_EQ(H2("clock_gettime", 12, tm), 0);
+    CHECK_EQ(rl_orbis_ld64(tm), 70);
+    CHECK_EQ(rl_orbis_ld64(tm + 8), 123456789);
     uint64_t rc = H2("clock_gettime", 4, tm);
     rl_set_guest_clock(NULL);
     CHECK_EQ(rc, 0);

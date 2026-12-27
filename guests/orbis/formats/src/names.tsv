@@ -3290,6 +3290,7 @@ clntudp_create	freebsd
 clntunix_create	freebsd
 clock	freebsd
 clock_getcpuclockid	freebsd
+clock_getres	relift
 clock_gettime	relift
 clock_nanosleep	freebsd
 clog	freebsd
@@ -4522,6 +4523,7 @@ sceImeUpdate	relift
 sceKernelAllocateDirectMemory	relift
 sceKernelAllocateMainDirectMemory	relift
 sceKernelChmod	relift
+sceKernelClockGetres	relift
 sceKernelClockGettime	relift
 sceKernelClose	relift
 sceKernelCreateEqueue	relift
