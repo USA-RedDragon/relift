@@ -86,6 +86,35 @@ pub trait Map: Arch {
     /// Only a single byte at an exact address can carry a known latch value.
     fn write(&self, m: &mut Mapping, range: RangeInclusive<u32>, v: Option<u32>);
     fn masked(&self, m: Mapping, regs: &[Val]) -> u32;
+    /// Reset is optional for loader-only images.
+    fn has_reset(&self) -> bool {
+        true
+    }
+    /// Run handlers in each observed mapping instead of their join.
+    fn separate_interrupt_banks(&self) -> bool {
+        false
+    }
+    /// Track bounded handler writes and revisit only rounds where new effects
+    /// could erase a live fact at an unmasked synchronization point.
+    fn precise_interrupt_writes(&self) -> bool {
+        false
+    }
+    /// A partial window can expose unmapped bytes or devices.
+    fn executable(&self, _: u64, _: Option<u32>) -> bool {
+        true
+    }
+    /// Does changing the selector leave the direct dispatch unit?
+    fn leaves_source(&self, pc: u64, t: u64, before: Option<u32>, after: Option<u32>) -> bool {
+        !self.redispatch() && self.window(pc) && before != after && self.window(t)
+    }
+    /// Low and high byte locations of a late-bound memory vector.
+    fn pointer(&self, _: &Fetch) -> Option<[u32; 2]> {
+        None
+    }
+    /// Store addresses relevant to memory vectors.
+    fn pointer_slot(&self, _: u32) -> bool {
+        false
+    }
     /// Resolve finite addresses and targets, recording call entries and tables.
     fn finite_transfers(&self) -> bool {
         false
@@ -130,6 +159,10 @@ pub trait Map: Arch {
     }
     /// Forget selector inputs an interrupt could have changed.
     fn forget_selector(&self, _: &mut [Val]) {}
+    /// Whether a store range may write any mapping register.
+    fn writes_bank(&self, range: &RangeInclusive<u32>) -> bool {
+        self.bank_register().is_some_and(|p| range.contains(&p))
+    }
     /// Memory-mapped bank selector, including writes made by handlers.
     fn bank_register(&self) -> Option<u32> {
         None
@@ -160,7 +193,15 @@ pub trait Map: Arch {
     fn distinct_states(&self) -> u32 {
         0
     }
-    /// Additional roots entered in the reset mapping, not an arbitrary bank.
+    /// Include already visited states in the first overflow join.
+    fn join_history(&self) -> bool {
+        false
+    }
+    /// Select the initial mapping for each loader or hardware root.
+    fn root_mapping(&self, _: u64, reset: Mapping) -> Mapping {
+        reset
+    }
+    /// Additional roots with a known initial mapping.
     fn reset_roots(&self) -> &[u64] {
         &[]
     }
@@ -250,6 +291,7 @@ struct Bus<'a, M> {
     unknown: bool,
     prior: &'a [Effect],
     next: &'a mut [Effect],
+    exposed: &'a mut [BTreeSet<u32>],
 }
 impl<M: Map> Mem for Bus<'_, M> {
     fn load(&mut self, a: &Val, n: u8) -> Val {
@@ -287,7 +329,7 @@ impl<M: Map> Mem for Bus<'_, M> {
             _ => 0..=mask,
         };
         let value = if n == 1 && k(a).is_some() { k(v) } else { None };
-        if self.map.bank_register().is_some_and(|p| range.contains(&p)) {
+        if self.map.writes_bank(&range) {
             self.switched |= self.map.redispatch();
             if let Some(i) = self.path.m.handler {
                 self.next[i].bank = true;
@@ -307,12 +349,16 @@ impl<M: Map> Mem for Bus<'_, M> {
         if self.map.observes_stores() {
             self.stores.push((range.clone(), value));
         }
-        self.map.write(&mut self.path.m, range, value);
+        self.map.write(&mut self.path.m, range.clone(), value);
         if let Some(i) = self.path.m.handler {
             if let Some(a) = k(a) {
                 self.next[i].written.extend(
                     (0..u32::from(n)).filter_map(|x| self.map.ram(a.wrapping_add(x) & mask)),
                 )
+            } else if self.map.precise_interrupt_writes() && range.end() - range.start() <= 255 {
+                self.next[i]
+                    .written
+                    .extend(range.filter_map(|x| self.map.ram(x)));
             } else {
                 self.next[i].all = true
             }
@@ -337,6 +383,12 @@ impl<M: Map> Bus<'_, M> {
                     !e.all && !matches!(loc, Loc::Abs(a) if e.written.contains(a))
                 });
                 st.facts.mem.clear();
+            }
+            if self.map.precise_interrupt_writes() {
+                self.exposed[i].extend(st.mem.keys().filter_map(|l| match l {
+                    Loc::Abs(a) => Some(*a),
+                    _ => None,
+                }));
             }
         }
     }
@@ -399,6 +451,44 @@ impl Links {
         Some((*ret, self.intern(rest)))
     }
 }
+type ReadSite = (Site, [u32; 2], Path, State, BTreeSet<u32>);
+#[derive(Default)]
+struct Pointers {
+    bytes: BTreeMap<u32, BTreeSet<u8>>,
+    unknown: BTreeSet<(u32, u32)>,
+    reads: Vec<ReadSite>,
+}
+impl Pointers {
+    fn record(&mut self, map: &impl Map, range: &RangeInclusive<u32>, value: Option<u32>) {
+        let a = *range.start();
+        if a == *range.end() && !map.pointer_slot(a) {
+            return;
+        }
+        if let Some(v) = value {
+            self.bytes.entry(a).or_default().insert(v as u8);
+        } else {
+            self.unknown.insert((a, *range.end()));
+        }
+    }
+    fn resolve(&mut self, w: &mut Sources<'_, impl Map>) {
+        for (site, slot, path, st, seen) in &mut self.reads {
+            let [lo, hi] = slot.map(|a| {
+                let mut set = self.bytes.get(&a).cloned().unwrap_or_default();
+                set.extend(w.map.byte(a, path.m.bank));
+                set
+            });
+            for &h in &hi {
+                for &l in &lo {
+                    let target = u32::from(u16::from_le_bytes([l, h]));
+                    if seen.insert(target) {
+                        w.report.tables.entry(*site).or_default().insert(target);
+                        w.edge(*site, u64::from(target), *path, st.clone());
+                    }
+                }
+            }
+        }
+    }
+}
 struct Sources<'a, M> {
     map: &'a M,
     engine: Engine<'a>,
@@ -406,9 +496,14 @@ struct Sources<'a, M> {
     distinct: HashMap<(Fid, u64), Vec<Snapshot>>,
     report: Report,
     ambient: Option<Option<u32>>,
+    modes: BTreeSet<u32>,
 }
 impl<M: Map> Sources<'_, M> {
     fn note(&mut self, b: Option<u32>) {
+        if self.map.separate_interrupt_banks() {
+            self.modes.extend(b);
+            return;
+        }
         self.ambient = Some(match self.ambient {
             Some(old) if old != b => None,
             _ => b,
@@ -429,8 +524,12 @@ impl<M: Map> Sources<'_, M> {
             return;
         }
         if self.map.window(pc) && path.m.bank.is_none() {
-            self.report.fanout.insert(pc as u32);
+            let mut any = false;
             for b in 0..self.map.banks() {
+                if !self.map.executable(pc, Some(b)) {
+                    continue;
+                }
+                any = true;
                 self.enqueue(
                     pc,
                     Path {
@@ -444,11 +543,20 @@ impl<M: Map> Sources<'_, M> {
                     st.clone(),
                 )
             }
+            if any {
+                self.report.fanout.insert(pc as u32);
+            } else {
+                self.report
+                    .miss(from, Miss::Outside(pc as u32), path.guessed);
+            }
+        } else if !self.map.executable(pc, path.m.bank) {
+            self.report
+                .miss(from, Miss::Outside(pc as u32), path.guessed);
         } else {
             self.enqueue(pc, path, st)
         }
     }
-    fn enqueue(&mut self, pc: u64, mut path: Path, st: State) {
+    fn enqueue(&mut self, pc: u64, mut path: Path, mut st: State) {
         path.address = self.map.address_latch(&st.regs);
         let Some(src) = self.map.source(pc, path.m.bank) else {
             return;
@@ -475,6 +583,22 @@ impl<M: Map> Sources<'_, M> {
                     mem: st.mem.into_iter().collect(),
                 });
                 return;
+            }
+            if self.map.join_history()
+                && !self
+                    .engine
+                    .states
+                    .contains_key(&(fid, pc, ANY_DEPTH, false))
+            {
+                for old in paths {
+                    for (v, seen) in st.regs.iter_mut().zip(&old.regs) {
+                        if v != seen {
+                            *v = Val::Top;
+                        }
+                    }
+                    st.mem
+                        .retain(|k, v| old.mem.iter().any(|(a, b)| a == k && b == v));
+                }
             }
         }
         self.engine
@@ -508,6 +632,14 @@ pub fn discover<M: Map>(
         vec![Effect::default(); vectors.len() + usize::from(map.vector_ports().is_some())];
     loop {
         let mut next = effects.clone();
+        let mut exposed = vec![
+            BTreeSet::new();
+            if map.precise_interrupt_writes() {
+                next.len()
+            } else {
+                0
+            }
+        ];
         let mut w = Sources {
             map,
             engine: Engine::new(
@@ -521,16 +653,20 @@ pub fn discover<M: Map>(
             distinct: HashMap::new(),
             report: Report::default(),
             ambient: None,
+            modes: BTreeSet::new(),
         };
         let root = |pc: u64| Site {
             addr: pc as u32,
             source: map.source(reset.0, reset.1.bank).unwrap_or_default(),
         };
-        for &pc in std::iter::once(&reset.0).chain(map.reset_roots()) {
+        for &pc in std::iter::once(&reset.0)
+            .filter(|_| map.has_reset())
+            .chain(map.reset_roots())
+        {
             w.enqueue(
                 pc,
                 Path {
-                    m: reset.1,
+                    m: map.root_mapping(pc, reset.1),
                     ..Path::default()
                 },
                 State {
@@ -551,6 +687,8 @@ pub fn discover<M: Map>(
         let mut banks = BTreeSet::new();
         let mut seen = BTreeSet::new();
         let mut irq = None;
+        let mut entered = BTreeSet::new();
+        let mut pointers = Pointers::default();
         loop {
             while let Some(k) = w.engine.wl.pop_front() {
                 if w.report.steps == limits.steps {
@@ -618,6 +756,7 @@ pub fn discover<M: Map>(
                     unknown: false,
                     prior: &effects,
                     next: &mut next,
+                    exposed: &mut exposed,
                 };
                 let mut done = eval::transfer::<false>(
                     map,
@@ -629,6 +768,9 @@ pub fn discover<M: Map>(
                     },
                     &mut bus,
                 );
+                for (range, value) in &bus.stores {
+                    pointers.record(map, range, *value);
+                }
                 if map.select(&mut bus.path.m, &f.block, &mut done.state.regs, &bus.stores) {
                     bus.switched = true;
                     if let Some(i) = m.handler {
@@ -739,11 +881,7 @@ pub fn discover<M: Map>(
                             addr: t as u32,
                         });
                     }
-                    if !map.redispatch()
-                        && map.window(pc)
-                        && m.bank != instruction_bank
-                        && map.window(t)
-                    {
+                    if map.leaves_source(pc, t, m.bank, instruction_bank) {
                         w.report
                             .misses
                             .entry(site)
@@ -774,6 +912,12 @@ pub fn discover<M: Map>(
                         }
                     }
                     Exit::Dyn(_) => {
+                        if let Some(slot) = map.pointer(f) {
+                            pointers
+                                .reads
+                                .push((site, slot, after, done.state, BTreeSet::new()));
+                            continue;
+                        }
                         if let Some(i) = m.handler
                             && !matches!(done.flow, Flow::Return)
                         {
@@ -787,14 +931,22 @@ pub fn discover<M: Map>(
                     }
                 }
             }
-            if irq != w.ambient {
+            pointers.resolve(&mut w);
+            let mut modes = Vec::new();
+            if map.separate_interrupt_banks() {
+                modes.extend(w.modes.difference(&entered).copied().map(Some));
+                entered.extend(&w.modes);
+            } else if irq != w.ambient {
                 irq = w.ambient;
+                modes.push(irq.flatten());
+            }
+            for bank in modes {
                 for (i, &pc) in vectors.iter().enumerate() {
                     w.enqueue(
                         pc,
                         Path {
                             m: Mapping {
-                                bank: irq.flatten(),
+                                bank,
                                 handler: Some(map.interrupt_group(i)),
                                 masked: 0,
                             },
@@ -854,7 +1006,28 @@ pub fn discover<M: Map>(
                 break;
             }
         }
-        if effects == next {
+        if effects == next
+            || (map.precise_interrupt_writes()
+                && effects
+                    .iter()
+                    .zip(&next)
+                    .zip(&exposed)
+                    .all(|((old, new), live)| {
+                        old.bank == new.bank && old.all == new.all && new.written.is_disjoint(live)
+                    }))
+        {
+            for (site, slot, path, _, seen) in &pointers.reads {
+                if seen.is_empty()
+                    || slot.iter().any(|a| {
+                        pointers
+                            .unknown
+                            .iter()
+                            .any(|&(lo, hi)| (lo..=hi).contains(a))
+                    })
+                {
+                    w.report.miss(*site, Miss::Computed, path.guessed);
+                }
+            }
             w.report.keys = w.engine.states.len();
             return w.report;
         }
