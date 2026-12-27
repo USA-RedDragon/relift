@@ -128,17 +128,22 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 134: return lx_dispatch(c, mem, NR_rt_sigaction, a);
     case 139: return lx_dispatch(c, mem, NR_rt_sigreturn, a);
     case 172: return lx_dispatch(c, mem, NR_getpid, a);
-    default: break;
-    }
-    if (RISCV_XLEN == 32)
-        return -L_ENOSYS;
-    switch (nr) {
-    case 79: return lx_dispatch(c, mem, NR_newfstatat, a);
-    case 80: return lx_dispatch(c, mem, NR_fstat, a);
     case 220:
         if (a[0] & ~(UINT64_C(0xff) | L_CLONE_SETTLS))
             return -L_ENOSYS;
         return lx_dispatch(c, mem, NR_clone, a);
+    default: break;
+    }
+    if (RISCV_XLEN == 32) {
+        switch (nr) {
+        case 95: return a[4] ? -L_ENOSYS : lx_dispatch(c, mem, NR_waitid, a);
+        case 291: return lx_dispatch(c, mem, NR_statx, a);
+        default: return -L_ENOSYS;
+        }
+    }
+    switch (nr) {
+    case 79: return lx_dispatch(c, mem, NR_newfstatat, a);
+    case 80: return lx_dispatch(c, mem, NR_fstat, a);
     case 260:
         if (a[3])
             return -L_ENOSYS;
