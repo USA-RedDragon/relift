@@ -95,6 +95,8 @@ pub enum Arch {
     Arm,
     /// 64-bit little-endian RISC-V Linux.
     Riscv64,
+    /// 32-bit little-endian RISC-V Linux.
+    Riscv32,
 }
 
 impl Arch {
@@ -107,6 +109,7 @@ impl Arch {
             relift_objfile::Machine::Ppc => Some(Arch::Ppc),
             relift_objfile::Machine::Arm => Some(Arch::Arm),
             relift_objfile::Machine::Riscv64 => Some(Arch::Riscv64),
+            relift_objfile::Machine::Riscv32 => Some(Arch::Riscv32),
             _ => None,
         }
     }
@@ -120,6 +123,7 @@ impl Arch {
             Arch::Ppc => relift_objfile::Machine::Ppc,
             Arch::Arm => relift_objfile::Machine::Arm,
             Arch::Riscv64 => relift_objfile::Machine::Riscv64,
+            Arch::Riscv32 => relift_objfile::Machine::Riscv32,
         }
     }
 
@@ -132,6 +136,7 @@ impl Arch {
             Arch::Ppc => "ppc",
             Arch::Arm => "arm",
             Arch::Riscv64 => "riscv64",
+            Arch::Riscv32 => "riscv32",
         }
     }
 
@@ -145,7 +150,7 @@ impl Arch {
             Arch::X64 => 0x4000_0000,
             Arch::Ppc => 0x0040_0000,
             Arch::Arm => 0x0040_0000,
-            Arch::Riscv64 => 0x4000_0000,
+            Arch::Riscv64 | Arch::Riscv32 => 0x4000_0000,
         }
     }
 
@@ -159,6 +164,7 @@ impl Arch {
             Arch::Ppc => 0xc000_0000,
             Arch::Arm => 0xbf00_0000,
             Arch::Riscv64 => 1 << 36,
+            Arch::Riscv32 => 1 << 32,
         }
     }
 
@@ -171,7 +177,7 @@ impl Arch {
             Arch::X64 => X64_CPUID_EDX,
             Arch::Ppc => PPC_HWCAP_750,
             Arch::Arm => ARM_HWCAP_V6K,
-            Arch::Riscv64 => (1 << (b'I' - b'A')) | (1 << (b'M' - b'A')),
+            Arch::Riscv64 | Arch::Riscv32 => (1 << (b'I' - b'A')) | (1 << (b'M' - b'A')),
         }
     }
 }

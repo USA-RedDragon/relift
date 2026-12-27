@@ -2,12 +2,22 @@
 #include "arch.h"
 #include "gorder.h"
 
-const char lx_arch_name[] = "riscv64";
-const char lx_arch_platform[] = "riscv64";
-const unsigned lx_arch_word = 8;
+#ifdef RL_LINUX_RV32
+#define RISCV_NAME "riscv32"
+#define RISCV_XLEN 32
+#define RISCV_ADDRESS_BITS 32
+#else
+#define RISCV_NAME "riscv64"
+#define RISCV_XLEN 64
+#define RISCV_ADDRESS_BITS 36
+#endif
+
+const char lx_arch_name[] = RISCV_NAME;
+const char lx_arch_platform[] = RISCV_NAME;
+const unsigned lx_arch_word = RISCV_XLEN / 8;
 const bool lx_arch_big = false;
 
-#define RISCV_VM_SIZE (UINT64_C(1) << 36)
+#define RISCV_VM_SIZE (UINT64_C(1) << RISCV_ADDRESS_BITS)
 /** @brief Internal signal return target; no guest vDSO is advertised. */
 #define RISCV_SIGRETURN RISCV_VM_SIZE
 
@@ -24,11 +34,11 @@ static bool trampoline;
 static const rl_guest_desc linux_guest = {
     .name = "linux",
     .page_size = L_PAGE,
-    .address_bits = 36,
+    .address_bits = RISCV_ADDRESS_BITS,
     .tick_hz = 1000000000,
 };
 static const rl_cpu_desc cpu = {
-    .name = "riscv64",
+    .name = RISCV_NAME,
     .ctx_size = sizeof(rl_ctx),
     .ctx_align = _Alignof(rl_ctx),
     .common_offset = offsetof(rl_ctx, pend),
@@ -99,7 +109,7 @@ void lx_arch_sys_args(const rl_ctx *c, uint32_t *nr, uint64_t a[6])
     memcpy(a, c->x + 10, 6 * sizeof *a);
 }
 
-void lx_arch_sys_result(rl_ctx *c, int64_t r) { c->x[10] = (uint64_t)r; }
+void lx_arch_sys_result(rl_ctx *c, int64_t r) { c->x[10] = RISCV_XLEN == 32 ? (uint32_t)r : (uint64_t)r; }
 void lx_arch_sys_restart(rl_ctx *c, uint32_t nr, const uint64_t a[6])
 {
     c->x[17] = nr;
@@ -111,10 +121,15 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
 {
     switch (nr) {
     case 64: return lx_dispatch(c, mem, NR_write, a);
-    case 79: return lx_dispatch(c, mem, NR_newfstatat, a);
-    case 80: return lx_dispatch(c, mem, NR_fstat, a);
     case 93: return lx_dispatch(c, mem, NR_exit, a);
     case 94: return lx_dispatch(c, mem, NR_exit_group, a);
+    default: break;
+    }
+    if (RISCV_XLEN == 32)
+        return -L_ENOSYS;
+    switch (nr) {
+    case 79: return lx_dispatch(c, mem, NR_newfstatat, a);
+    case 80: return lx_dispatch(c, mem, NR_fstat, a);
     case 129: return lx_dispatch(c, mem, NR_kill, a);
     case 134: return lx_dispatch(c, mem, NR_rt_sigaction, a);
     case 139: return lx_dispatch(c, mem, NR_rt_sigreturn, a);

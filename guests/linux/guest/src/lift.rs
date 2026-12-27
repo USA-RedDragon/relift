@@ -545,7 +545,7 @@ impl Target for crate::arm::ArmLinux {
     }
 }
 
-impl Target for crate::riscv::Riscv64 {
+impl Target for crate::riscv::Riscv {
     fn clone_continuations_in(&self, _: &relift_analyze::Function) -> Vec<u64> {
         Vec::new()
     }
@@ -849,15 +849,12 @@ fn lift_arch(
             lift_with_progress(&fe, placed, from, image_id, emit, sink, on)
         }
         Arch::Ppc => lift_with_progress(&frontend_ppc(), placed, from, image_id, emit, sink, on),
-        Arch::Riscv64 => lift_with_progress(
-            &crate::riscv::Riscv64,
-            placed,
-            from,
-            image_id,
-            emit,
-            sink,
-            on,
-        ),
+        Arch::Riscv64 => {
+            lift_with_progress(&crate::riscv::RV64, placed, from, image_id, emit, sink, on)
+        }
+        Arch::Riscv32 => {
+            lift_with_progress(&crate::riscv::RV32, placed, from, image_id, emit, sink, on)
+        }
         Arch::Arm => {
             let fe = crate::arm::ArmLinux::for_object(&placed[0].object)?;
             lift_with_progress(&fe, placed, from, image_id, emit, sink, on)

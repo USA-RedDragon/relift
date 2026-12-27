@@ -24,7 +24,7 @@ pub mod thunks;
 pub fn reservation(machine: relift_objfile::Machine) -> u64 {
     use relift_objfile::Machine;
     match machine {
-        Machine::X86 | Machine::Ppc | Machine::Arm => 1 << 32,
+        Machine::X86 | Machine::Ppc | Machine::Arm | Machine::Riscv32 => 1 << 32,
         Machine::Aarch64
         | Machine::X86_64
         | Machine::Ppc64

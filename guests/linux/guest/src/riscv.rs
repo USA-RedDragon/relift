@@ -1,4 +1,4 @@
-//! The Linux guest frontend for freestanding RV64IM executables.
+//! The Linux guest frontend for freestanding RISC-V IM executables.
 
 use relift_cpu_riscv::{Encoding, Profile, lift, regs};
 use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink};
@@ -18,16 +18,24 @@ const INTRINSICS: &[IntrinsicSig] = &[
     },
 ];
 
-/// Little-endian RV64 integer code lifted by the Sail-generated frontend.
-pub struct Riscv64;
+/// Little-endian RISC-V integer code lifted by the Sail-generated frontend.
+pub struct Riscv(pub Profile);
 
-impl Frontend for Riscv64 {
+/// RV64IM userspace.
+pub const RV64: Riscv = Riscv(Profile::Rv64IM);
+/// RV32IM userspace.
+pub const RV32: Riscv = Riscv(Profile::Rv32IM);
+
+impl Frontend for Riscv {
+    fn address_bits(&self) -> u32 {
+        self.0.xlen()
+    }
     fn granule(&self) -> u64 {
         4
     }
 
     fn regs(&self) -> RegFile {
-        regs::regs(64)
+        regs::regs(self.0.xlen())
     }
 
     fn stack_pointer(&self) -> Option<Reg> {
@@ -50,9 +58,9 @@ impl Frontend for Riscv64 {
         let word = bytes.first_chunk::<4>().copied().map(u32::from_le_bytes);
         let word = word.filter(|_| pc & 3 == 0).ok_or_else(|| LiftFailure {
             insn: u64::from(word.unwrap_or(0)),
-            message: format!("missing or unaligned RV64 instruction at {pc:#x}"),
+            message: format!("missing or unaligned RISC-V instruction at {pc:#x}"),
         })?;
-        let lifted = lift(Profile::Rv64IM, pc, word).map_err(|err| LiftFailure {
+        let lifted = lift(self.0, pc, word).map_err(|err| LiftFailure {
             insn: u64::from(word),
             message: err.to_string(),
         })?;
@@ -64,7 +72,7 @@ impl Frontend for Riscv64 {
             | Encoding::Csrrsi
             | Encoding::Csrrci => Err(LiftFailure {
                 insn: u64::from(word),
-                message: "RV64 userspace CSR access is not supported".into(),
+                message: "RISC-V userspace CSR access is not supported".into(),
             }),
             _ => {
                 let mut block = lifted.block;

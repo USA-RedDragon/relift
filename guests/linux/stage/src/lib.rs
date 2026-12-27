@@ -308,6 +308,12 @@ const LINUX_LAYERS_RISCV: Layers = Layers {
     ..Layers::BASE
 };
 
+const LINUX_LAYERS_RISCV32: Layers = Layers {
+    cache: "linux-runtime-riscv32",
+    rt_defines: |_| vec!["-DRL_LINUX_RV32".into()],
+    ..LINUX_LAYERS_RISCV
+};
+
 /// The runtime layers of a program's architecture.
 fn layers_of(arch: relift_linux::cpu::Arch) -> &'static Layers {
     match arch {
@@ -317,6 +323,7 @@ fn layers_of(arch: relift_linux::cpu::Arch) -> &'static Layers {
         relift_linux::cpu::Arch::Ppc => &LINUX_LAYERS_PPC,
         relift_linux::cpu::Arch::Arm => &LINUX_LAYERS_ARM,
         relift_linux::cpu::Arch::Riscv64 => &LINUX_LAYERS_RISCV,
+        relift_linux::cpu::Arch::Riscv32 => &LINUX_LAYERS_RISCV32,
     }
 }
 
@@ -338,6 +345,7 @@ pub fn is_executable(path: &Path) -> bool {
                         | Machine::Ppc
                         | Machine::Arm
                         | Machine::Riscv64
+                        | Machine::Riscv32
                 )
             })
     })
@@ -898,7 +906,8 @@ fn thunk_sources(
         relift_linux::cpu::Arch::Aarch64 => Some(("aarch64", "arch_a64.c")),
         relift_linux::cpu::Arch::Ppc
         | relift_linux::cpu::Arch::Arm
-        | relift_linux::cpu::Arch::Riscv64 => return Vec::new(),
+        | relift_linux::cpu::Arch::Riscv64
+        | relift_linux::cpu::Arch::Riscv32 => return Vec::new(),
     };
     if let Some((dir, arch_c)) = lp64 {
         let core = rt.join("gpuapi/lp64");
@@ -1388,7 +1397,15 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
                 )?,
                 relift_linux::cpu::Arch::Riscv64 => emit_cold(
                     &*tk,
-                    &relift_linux::riscv::Riscv64,
+                    &relift_linux::riscv::RV64,
+                    &placed[i],
+                    (i, lifted),
+                    (&cdir, &emit),
+                    ui,
+                )?,
+                relift_linux::cpu::Arch::Riscv32 => emit_cold(
+                    &*tk,
+                    &relift_linux::riscv::RV32,
                     &placed[i],
                     (i, lifted),
                     (&cdir, &emit),
@@ -1500,7 +1517,8 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
         relift_linux::cpu::Arch::X64
         | relift_linux::cpu::Arch::Ppc
         | relift_linux::cpu::Arch::Arm
-        | relift_linux::cpu::Arch::Riscv64 => None,
+        | relift_linux::cpu::Arch::Riscv64
+        | relift_linux::cpu::Arch::Riscv32 => None,
     };
     let mut libs = Vec::new();
     if let Some((text, feature)) = engine {

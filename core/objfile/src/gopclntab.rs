@@ -44,6 +44,7 @@ fn code_alignment(machine: Machine) -> u64 {
         | Machine::Ppc64
         | Machine::Arm
         | Machine::Riscv64
+        | Machine::Riscv32
         | Machine::Other(_) => 4,
     }
 }

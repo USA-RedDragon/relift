@@ -299,7 +299,13 @@ fn parse_inner(file: &[u8], seal: Option<&mut Vec<std::ops::Range<u64>>>) -> Res
         Some(EM_PPC) => Machine::Ppc,
         Some(EM_PPC64) => Machine::Ppc64,
         Some(EM_ARM) => Machine::Arm,
-        Some(EM_RISCV) if lay.wide && !lay.big => Machine::Riscv64,
+        Some(EM_RISCV) if !lay.big => {
+            if lay.wide {
+                Machine::Riscv64
+            } else {
+                Machine::Riscv32
+            }
+        }
         Some(m) => Machine::Other(u32::from(m)),
         None => return err("truncated ELF header"),
     };
