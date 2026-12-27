@@ -70,6 +70,8 @@ uint64_t h_sceAgcDcbSetUcRegisterDirect(rl_orbis_call *k);
 uint64_t h_sceAgcDcbSetUcRegistersIndirect(rl_orbis_call *k);
 uint64_t h_sceAgcDcbStallCommandBufferParser(rl_orbis_call *k);
 uint64_t h_sceAgcDcbStallCommandBufferParserGetSize(rl_orbis_call *k);
+uint64_t h_sceAgcDcbWriteData(rl_orbis_call *k);
+uint64_t h_sceAgcDcbWriteDataGetSize(rl_orbis_call *k);
 uint64_t h_sceAgcDriverRegisterOwner(rl_orbis_call *k);
 uint64_t h_sceAgcDriverRegisterResource(rl_orbis_call *k);
 uint64_t h_sceAgcDriverSetHsOffchipParam(rl_orbis_call *k);

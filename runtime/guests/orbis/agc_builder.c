@@ -301,3 +301,43 @@ uint64_t h_sceAgcAcbEventWriteGetSize(rl_orbis_call *k)
     (void)k;
     return 2 * sizeof(uint32_t);
 }
+
+/** @brief Emits the observed DCB write encodings without inferring other control combinations.
+ * obSCEne de5efc40 report-20261013-172400.log:24882-24901.
+ */
+uint64_t h_sceAgcDcbWriteData(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDcbWriteData";
+    uint64_t sp = k->c->r[RL_X64_RSP], flags[2];
+    if (!sp || sp > UINT64_MAX - 8 || !rl_orbis_guest_accessible(sp + 8, sizeof flags, RL_VM_R) ||
+        !rl_orbis_read(sp + 8, flags, sizeof flags))
+        rl_orbis_stop("orbis-agc", "%s: unreadable stack arguments", name);
+    unsigned first = (uint8_t)k->a[1], second = (uint8_t)k->a[2], count = (uint32_t)k->a[5];
+    unsigned increment = (uint8_t)flags[0], confirm = (uint8_t)flags[1];
+    uint64_t addr = k->a[3];
+    uint32_t control;
+    if (!increment && first == 4 && second == 0 && !addr && count == 1 && confirm <= 1)
+        control = 0x00000200u | (confirm << 20);
+    else if (!increment && first == 4 && second == 2 && count == 1 && confirm == 1)
+        control = 0x04021000u;
+    else if (!increment && first == 1 && second == 3 && count == 2 && !confirm)
+        control = 0x46000000u;
+    else
+        rl_orbis_stop("orbis-agc", "%s: unmeasured write control or count", name);
+    uint32_t packet[6] = { 0xc0023700u + (count << 16), control, (uint32_t)addr, (uint32_t)(addr >> 32) };
+    size_t bytes = count * sizeof packet[0];
+    if (!k->a[4] || !rl_orbis_guest_accessible(k->a[4], bytes, RL_VM_R) || !rl_orbis_read(k->a[4], packet + 4, bytes))
+        rl_orbis_stop("orbis-agc", "%s: unreadable write payload", name);
+    return append_dcb(k->a[0], packet, bytes + 4 * sizeof packet[0], name);
+}
+
+/** @brief Returns the measured byte count for zero, one or two data words.
+ * obSCEne de5efc40 report-20261013-172400.log:24878-24880.
+ */
+uint64_t h_sceAgcDcbWriteDataGetSize(rl_orbis_call *k)
+{
+    uint32_t count = (uint32_t)k->a[0];
+    if (count > 2)
+        rl_orbis_stop("orbis-agc", "sceAgcDcbWriteDataGetSize: unmeasured data word count");
+    return (4 + count) * sizeof(uint32_t);
+}

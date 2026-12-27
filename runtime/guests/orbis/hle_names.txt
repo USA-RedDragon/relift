@@ -5,6 +5,8 @@ sceAgcDcbAcquireMemGetSize
 sceAgcAcbEventWrite
 sceAgcAcbEventWriteGetSize
 sceAgcDcbEventWrite
+sceAgcDcbWriteData
+sceAgcDcbWriteDataGetSize
 sceAgcCbReleaseMem
 sceAgcCbSetShRegisterRangeDirect
 sceAgcDcbSetCxRegistersIndirect

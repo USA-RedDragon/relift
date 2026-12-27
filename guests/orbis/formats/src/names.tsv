@@ -4464,6 +4464,8 @@ sceAgcDcbSetUcRegisterDirect	relift
 sceAgcDcbSetUcRegistersIndirect	relift
 sceAgcDcbStallCommandBufferParser	relift
 sceAgcDcbStallCommandBufferParserGetSize	relift
+sceAgcDcbWriteData	relift
+sceAgcDcbWriteDataGetSize	relift
 sceAgcDriverRegisterOwner	relift
 sceAgcDriverRegisterResource	relift
 sceAgcDriverSetHsOffchipParam	relift

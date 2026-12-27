@@ -60,6 +60,7 @@ static const char *const g_imports[] = {
     "sceAgcSetCxRegIndirectPatchAddRegisters", "sceAgcSetUcRegIndirectPatchAddRegisters",
     "sceAgcAcbAcquireMem", "sceAgcAcbAcquireMemGetSize", "sceAgcDcbAcquireMem", "sceAgcDcbAcquireMemGetSize",
     "sceAgcAcbEventWrite", "sceAgcAcbEventWriteGetSize", "sceAgcDcbEventWrite",
+    "sceAgcDcbWriteData", "sceAgcDcbWriteDataGetSize",
     "sceAgcCbReleaseMem", "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
     "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
@@ -3103,6 +3104,47 @@ TEST(orbis_avplayer_stops_on_unmeasured_inputs_and_active_abi)
     CHECK(strstr(out, "sceAvPlayerIsActive: return ABI is not established") != NULL);
 }
 #endif
+
+TEST(orbis_ps5_agc_dcb_write_data_builder_models_observed_controls)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t first = INSTANCE_WORDS + 4, source = INSTANCE_WORDS + 64;
+    const uint64_t sp = INSTANCE_WORDS + 96;
+    g_c->r[RL_X64_RSP] = sp;
+    const uint32_t payload[] = { 0x912067ab, 0x878542cf };
+    CHECK(rl_orbis_write(source, payload, sizeof payload));
+    for (uint64_t i = 0; i <= 2; ++i)
+        CHECK_EQ(H1("sceAgcDcbWriteDataGetSize", i), 16 + 4 * i);
+    const struct { uint32_t a1, a2, count, confirm, control; uint64_t addr; const char *stop; } cases[] = {
+        { 4, 0, 1, 1, 0x00100200, 0, "WRITE_DATA writes" },
+        { 4, 2, 1, 1, 0x04021000, UINT64_C(0x234567800), "unsupported WRITE_DATA control" },
+        { 1, 3, 2, 0, 0x46000000, UINT64_C(0x345678900), "unsupported WRITE_DATA control" },
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        uint64_t end = first + 16 + 4 * cases[i].count;
+        const uint64_t record[] = { INSTANCE_WORDS, end, first, end };
+        const uint64_t extra[] = { 0, 0, cases[i].confirm };
+        CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
+        CHECK(rl_orbis_write(sp, extra, sizeof extra));
+        CHECK_EQ(H6("sceAgcDcbWriteData", INSTANCE_DCB, cases[i].a1, cases[i].a2, cases[i].addr, source, cases[i].count), first);
+        CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), end);
+        uint32_t words[6];
+        CHECK(rl_orbis_read(first, words, (size_t)(end - first)));
+        CHECK_EQ(words[0], 0xc0023700u + ((uint32_t)cases[i].count << 16));
+        CHECK_EQ(words[1], cases[i].control);
+        CHECK_EQ(words[2], (uint32_t)cases[i].addr);
+        CHECK_EQ(words[3], (uint32_t)(cases[i].addr >> 32));
+        CHECK(!memcmp(words + 4, payload, cases[i].count * sizeof payload[0]));
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+        CHECK(p != NULL);
+        bool ok = !rl_orbis_pm4_run(p, first, (end - first) / 4) && strstr(p->error, cases[i].stop) != NULL;
+        if (!ok)
+            fprintf(stderr, "expected %s, got %s\n", cases[i].stop, p->error);
+        rl_orbis_pm4_free(p);
+        CHECK(ok);
+    }
+}
 
 TEST(orbis_sce_pthread_attrs_and_synchronization_share_guest_state)
 {
