@@ -185,7 +185,7 @@ fn effect(m: &Module, op: &Operator<'_>) -> Option<(u32, u32)> {
         O::MemoryGrow { .. } => (1, 1),
         O::MemoryCopy { .. } | O::MemoryFill { .. } | O::MemoryInit { .. } => (3, 0),
         O::DataDrop { .. } | O::ElemDrop { .. } => (0, 0),
-        O::RefNull { .. } | O::TableSize { .. } => (0, 1),
+        O::RefNull { .. } | O::RefFunc { .. } | O::TableSize { .. } => (0, 1),
         O::TableGrow { .. } => (2, 1),
         O::TableGet { .. } | O::RefIsNull => (1, 1),
         O::TableSet { .. } => (2, 0),
@@ -1165,6 +1165,10 @@ fn lift_op(
         }
         O::RefNull { .. } => {
             let v = konst(b, Width::W64, 0);
+            cx.put(b, h, v);
+        }
+        O::RefFunc { function_index } => {
+            let v = konst(b, Width::W64, u64::from(*function_index) + 1);
             cx.put(b, h, v);
         }
         O::RefIsNull => {
