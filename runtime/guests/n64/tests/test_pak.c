@@ -70,7 +70,7 @@ static void battery_pair_free(rl_n64 *m, const char *path)
 TEST(n64_transfer_pak_bad_load_preserves_both_ports_saves)
 {
     char base[512], path[600], saves[2][600];
-    snprintf(base, sizeof base, "%s/n64-tpak-bad-load", t_tmpdir());
+    snprintf(base, sizeof base, "%s/n64-tpak-bad-load-%d", t_tmpdir(), (int)getpid());
     rl_n64 *m = NULL;
     battery_pair(&m, base, path, saves);
     CHECK(m);
@@ -102,7 +102,7 @@ TEST(n64_transfer_pak_bad_load_preserves_both_ports_saves)
 TEST(n64_transfer_pak_bad_write_keeps_later_ports_saving)
 {
     char base[512], path[600], saves[2][600];
-    snprintf(base, sizeof base, "%s/n64-tpak-bad-write", t_tmpdir());
+    snprintf(base, sizeof base, "%s/n64-tpak-bad-write-%d", t_tmpdir(), (int)getpid());
     rl_n64 *m = NULL;
     battery_pair(&m, base, path, saves);
     CHECK(m);
