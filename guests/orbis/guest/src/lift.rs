@@ -315,6 +315,48 @@ impl Discovered {
             .collect();
         let mut stats =
             relift_analyze::continuations(&fe, &self.module, &mut self.layout, &selected);
+        let mut relocations = BTreeSet::new();
+        if let Some(d) = &p.elf.dynamic {
+            relocations.extend(
+                d.rela
+                    .iter()
+                    .chain(&d.jmprel)
+                    .map(|r| r.offset.saturating_add(p.bias)),
+            );
+            relocations.extend(d.relr.iter().map(|v| v.saturating_add(p.bias)));
+        }
+        let immutable = |at: u64| {
+            relocations
+                .range(at.saturating_sub(7)..=at.saturating_add(3))
+                .next()
+                .is_none()
+                && p.elf
+                    .segments
+                    .iter()
+                    .filter(|s| s.kind == relift_orbis_formats::elf::PT_LOAD)
+                    .all(|s| {
+                        let lo = s.vaddr.saturating_add(p.bias);
+                        let end = lo.saturating_add(s.memsz);
+                        end <= at
+                            || lo > at.saturating_add(3)
+                            || (s.flags & 2 == 0
+                                && at >= lo
+                                && at - lo <= s.filesz.saturating_sub(4)
+                                && s.filesz >= 4)
+                    })
+        };
+        let extra = relift_analyze::register_continuations(
+            &fe,
+            &self.module,
+            &mut self.layout,
+            &selected,
+            &unresolved,
+            &immutable,
+        );
+        stats.owners.extend(extra.owners);
+        stats.tables += extra.tables;
+        stats.incomplete_sites += extra.incomplete_sites;
+        stats.ambiguous += extra.ambiguous;
         stats.ambiguous += ambiguous;
         if stats.owners.is_empty() {
             return stats;

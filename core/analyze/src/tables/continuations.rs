@@ -1,6 +1,8 @@
 //! Independent dispatch entries for relative tables without a proven extent.
+mod register;
 use super::{Answers, RUN_BACK, slice};
 use crate::{EntryKind, Insn, Layout, Lifter, Outline, module_pads, successors};
+pub use register::register_continuations;
 use relift_guest::{Frontend, Module, RootKind, SectionKind};
 use relift_ir::interp::{self, Fault, GuestMemory, NoDevices, State};
 use relift_ir::{Block, Flow, Next, Op};
