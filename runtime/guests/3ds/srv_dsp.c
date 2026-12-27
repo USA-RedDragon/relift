@@ -110,6 +110,7 @@ static void detach(void)
 static int unload(ctr_call *k)
 {
     detach();
+    ctr_dsp_close();
     if (semaphore)
         ctr_obj_unref(&semaphore->o);
     semaphore = NULL;
@@ -224,9 +225,9 @@ const char *ctr_dsp_signal(void)
     uint32_t bank = 0x1FF50000u + (counter & 1) * 0x20000u;
     if ((uint16_t)ctr_read32(bank) != counter)
         return "dsp::DSP frame counter or bank mismatch";
-    for (unsigned i = 0; i < 24; i++)
-        if (ctr_read32(bank + 64 + 192*i))
-            return "dsp::DSP active mixer input";
+    const char *error = ctr_dsp_mix(bank - 0x10000, layout + 1);
+    if (error)
+        return error;
     counter = counter == 65535 ? 2 : counter + 1;
     irq->due = ctr_deadline(4888000);
     ctr_timers_kick();

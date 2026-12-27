@@ -9,4 +9,7 @@
 const char *ctr_dsp_signal(void);
 bool ctr_dsp_doorbell(const ctr_event *e);
 
+void ctr_dsp_close(void);
+const char *ctr_dsp_mix(uint32_t bank, const uint16_t *layout);
+
 #endif

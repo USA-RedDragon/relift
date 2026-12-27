@@ -3,6 +3,8 @@
  * @brief Authored IPC probes using libctru's command headers and kernel events.
  */
 #include "ctr.h"
+#include "dsp.h"
+#include <relift/audio.h>
 #include "runner.h"
 
 #include <string.h>
@@ -235,4 +237,95 @@ TEST(dsp_pipe_negotiates_two_banks_and_frame_interrupts)
     CHECK_EQ(call(c, a.dsp, (uint32_t[]){ 0x20040, 0 }), 0u);
     call(c, a.dsp, (uint32_t[]){ 0x150082, 2, 2, 0, 0 });
     call(c, a.dsp, (uint32_t[]){ 0x120000 });
+}
+static int16_t captured[320];
+static unsigned writes;
+static rl_audio_out sink;
+
+static rl_audio_out *capture_open(uint32_t rate, uint32_t channels)
+{
+    return rate == 32728 && channels == 2 ? &sink : NULL;
+}
+
+static void capture_write(rl_audio_out *o, const int16_t *pcm, uint32_t frames)
+{
+    CHECK(o == &sink);
+    CHECK_EQ(frames, 160u);
+    memcpy(captured, pcm, sizeof captured);
+    writes++;
+}
+
+static uint32_t capture_queued(rl_audio_out *o) { (void)o; return 0; }
+static void capture_close(rl_audio_out *o) { (void)o; }
+static void capture_pause(rl_audio_out *o, bool paused) { (void)o; (void)paused; }
+static const rl_audio_backend backend = {
+    .name = "3ds-test", .open = capture_open, .write = capture_write, .queued = capture_queued,
+    .close = capture_close, .pause = capture_pause
+};
+
+static uint32_t swap_words(uint32_t x) { return (x << 16) | (x >> 16); }
+
+static void voice(uint32_t at, uint32_t pa, uint32_t count, uint32_t format, uint32_t rate)
+{
+    ctr_write32(at, 0x5E270010);
+    ctr_write32(at + 4, 0x3F800000);
+    ctr_write32(at + 8, 0x3F000000);
+    ctr_write32(at + 52, rate);
+    ctr_write32(at + 56, 2);
+    ctr_write32(at + 160, 0x70001);
+    ctr_write32(at + 172, swap_words(pa));
+    ctr_write32(at + 176, swap_words(count));
+    ctr_write32(at + 180, format);
+    ctr_write32(at + 188, 0x10000);
+}
+
+TEST(dsp_mixes_signed_pcm_loop_queue_and_predictor_into_host_audio)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    audio_client a = { 0 };
+    start(c, &a);
+    CHECK(a.ready);
+    uint32_t va;
+    CHECK_EQ(ctr_control_memory(0x10003, 0, 0, 0x1000, 3, &va), CTR_OK);
+    CHECK_EQ(va, CTR_LINEAR_BASE);
+    ctr_write32(va, 0xFFF00020);
+    ctr_write32(va + 4, 0x00400080);
+    ctr_write32(va + 8, 0x0000FF01);
+    ctr_write32(va + 12, 0x00002100);
+    uint32_t v = a.vars[1];
+    voice(v, 0x20000000, 2, 5, 0x3F800000);
+    ctr_write32(v, 0x5E2F0010);
+    ctr_write32(v + 74, 1);
+    ctr_write32(v + 76, swap_words(0x20000004));
+    ctr_write32(v + 80, swap_words(1));
+    ctr_write32(v + 92, 2);
+    voice(v + 192, 0x20000008, 2, 1, 0x3F800000);
+    ctr_write32(v + 192 + 188, 0x10002);
+    voice(v + 384, 0x2000000C, 2, 9, 0x3F800000);
+    ctr_write32(v + 384, 0x5E270014);
+    ctr_write32(a.vars[3] + 64, 2048);
+    ctr_write32(a.vars[0], 4);
+    ctr_lock();
+    const char *error = ctr_dsp_signal();
+    ctr_unlock();
+    CHECK(!error);
+    irq_wait(c, a.irq);
+    CHECK_EQ(writes, 1u);
+    /** @brief Two samples of delay; then 32+256+2, -16-256+3, 128+256 and -256. */
+    static const int16_t expected[] = { 0, 0, 0, 0, 290, 145, -269, -134, 384, 192, -256, -128 };
+    CHECK(!memcmp(captured, expected, sizeof expected));
+    uint32_t out = a.vars[6] + 0x20000;
+    CHECK_EQ(ctr_read32(out + 4) & 65535, 290u);
+    CHECK_EQ(ctr_read32(out + 324) & 65535, 145u);
+    CHECK_EQ(ctr_read32(a.vars[2] + 0x20000), 0x70100u);
+    CHECK_EQ(ctr_read32(a.vars[2] + 0x20008), 0x20000u);
+    CHECK_EQ(ctr_read32(v), 0u);
+    frame(c, &a, 5);
+    CHECK_EQ(captured[0], 256);
+    CHECK_EQ(captured[2], -256);
+    call(c, a.dsp, (uint32_t[]){ 0x120000 });
+    rl_audio_set_backend(NULL);
 }
