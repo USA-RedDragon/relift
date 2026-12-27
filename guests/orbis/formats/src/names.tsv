@@ -4616,6 +4616,9 @@ sceRtcGetTime_t	relift
 sceRtcSetTick	relift
 sceRtcSetTime_t	relift
 sceSslInit	relift
+sceSysmoduleIsLoaded	relift
+sceSysmoduleLoadModule	relift
+sceSysmoduleUnloadModule	relift
 sceSystemServiceGetStatus	relift
 sceSystemServiceReceiveEvent	relift
 sceUserServiceGetAccessibilityChatTranscription	relift

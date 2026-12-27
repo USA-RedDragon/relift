@@ -59,6 +59,9 @@ __cxa_finalize
 sceSslInit
 sceHttp2Init
 sceHttp2Term
+sceSysmoduleIsLoaded
+sceSysmoduleLoadModule
+sceSysmoduleUnloadModule
 mmap
 sigprocmask
 fstat

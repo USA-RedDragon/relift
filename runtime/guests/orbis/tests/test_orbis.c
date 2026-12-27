@@ -87,6 +87,7 @@ static const char *const g_imports[] = {
     "memcpy", "memset", "strcmp", "strlen", "strncat", "strncmp", "strncpy", "strstr",
     "__cxa_atexit", "__cxa_finalize",
     "sceSslInit", "sceHttp2Init", "sceHttp2Term",
+    "sceSysmoduleIsLoaded", "sceSysmoduleLoadModule", "sceSysmoduleUnloadModule",
     "scePadSetVibration", "scePadSetLightBar", "scePadResetLightBar", "scePadSetTriggerEffect", "scePadGetTriggerEffectState",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
@@ -3166,6 +3167,19 @@ TEST(orbis_offline_http2_contexts_have_distinct_local_lifetimes)
     CHECK(c != a && c != b);
     CHECK_EQ(H1("sceHttp2Term", b), 0);
     CHECK_EQ(H1("sceHttp2Term", c), 0);
+}
+
+TEST(orbis_sysmodule_tracks_the_offline_http2_registration)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x001b), UINT64_C(0x805a1001));
+    CHECK_EQ(H1("sceSysmoduleLoadModule", 0x001b), 0);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x001b), 0);
+    CHECK_EQ(H1("sceSysmoduleUnloadModule", 0x001b), 0);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x001b), UINT64_C(0x805a1001));
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0), UINT64_C(0x805a1000));
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x7fff), UINT64_C(0x805a1000));
 }
 
 TEST(orbis_sce_pthread_attrs_and_synchronization_share_guest_state)
