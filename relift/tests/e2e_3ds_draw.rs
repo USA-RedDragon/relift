@@ -88,7 +88,7 @@ enum Kind {
     Logic,
     Procedural,
     Cube,
-    Border,
+    Border([u32; 2]),
     Mip(u32),
     /// Two additive draws of [`Kind::src`] into a colour target of the
     /// given raw format, over [`Kind::background`].
@@ -138,7 +138,7 @@ impl Kind {
             | Kind::FlushBlend
             | Kind::Depth16
             | Kind::Logic
-            | Kind::Border
+            | Kind::Border(_)
             | Kind::Mip(_) => 2,
             _ => 1,
         }
@@ -364,7 +364,7 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
             l.one(0x082, 16 << 16 | 16);
             l.one(0x084, 1 << 16);
         }
-        Kind::Border => {
+        Kind::Border(_) => {
             cube(&mut l);
             l.one(0x083, 1 << 12);
         }
@@ -378,10 +378,8 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
                 l.one(0x084, 1 << 16 | lod);
             }
         }
-        if kind == Kind::Border && n == 1 {
-            l.one(0x081, 0xFF33_2211);
-            l.one(0x22E, 1);
-            l.one(0x081, u32::MAX);
+        if let Kind::Border(colors) = kind {
+            l.one(0x081, colors[n as usize]);
         }
         if kind == Kind::Logic {
             l.one(0x102, if n == 0 { 5 } else { 11 });
@@ -523,7 +521,7 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
         blob.extend(std::iter::repeat_n(0xFF00_00FF, 16 * 16));
         blob.extend(std::iter::repeat_n(0x00FF_00FF, 8 * 8));
     }
-    if matches!(kind, Kind::Cube | Kind::Border) {
+    if matches!(kind, Kind::Cube | Kind::Border(_)) {
         assert!(
             blob.len() <= TEX_AT as usize / 4,
             "the vertices fit before the texture"
@@ -651,16 +649,9 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
         } else {
             kind.draws()
         };
-    let stops = usize::from(kind == Kind::Border);
-    if kind == Kind::Border {
-        assert!(
-            err.contains("unsupported texture border RGBA 17,34,51,255"),
-            "{err}"
-        );
-    }
     assert!(
         err.contains(&format!(
-            "{} draws, {tris} triangles, {stops} not drawn",
+            "{} draws, {tris} triangles, 0 not drawn",
             kind.draws()
         )),
         "{err}"
@@ -741,21 +732,33 @@ fn changing_the_mipmap_filter_selects_the_nearest_level() {
 
 #[test]
 fn border_color_changes_without_reuploading_the_texture() {
-    let Some(top) = draw("border", SHADER_PT, Kind::Border) else {
+    check_border("border", [0, u32::MAX], [255; 3]);
+}
+
+#[test]
+fn arbitrary_border_color_changes_without_reuploading_the_texture() {
+    check_border("customborder", [0xFF66_5544, 0xFF33_2211], [17, 34, 51]);
+}
+
+fn check_border(name: &str, colors: [u32; 2], want: [u8; 3]) {
+    let Some(top) = draw(name, SHADER_PT, Kind::Border(colors)) else {
         return;
     };
-    let mut white = 0usize;
+    let mut border = 0usize;
     let mut red = 0usize;
     for p in top.chunks(3) {
         match p {
-            [255, 255, 255] => white += 1,
+            p if p == want => border += 1,
             [255, 0, 0] => red += 1,
             [0, 0, 0] => {}
             _ => panic!("unexpected texture pixel {p:?}"),
         }
     }
     let tri = 400 * 240 / 2;
-    assert!(white.abs_diff(tri * 3 / 4) < tri / 100, "{white} white");
+    assert!(
+        border.abs_diff(tri * 3 / 4) < tri / 100,
+        "{border} border pixels"
+    );
     assert!(red.abs_diff(tri / 4) < tri / 100, "{red} red");
 }
 

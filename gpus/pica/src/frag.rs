@@ -103,6 +103,7 @@ pub struct Config {
     pub alpha_test: Option<u8>,
     /// Texture units 0-2 enabled, and texture 3 (procedural).
     pub tex_enabled: [bool; 4],
+    pub tex_custom_border: [bool; 3],
     /// Texture unit 0's type (0 2D, 1 cube; the others are refused).
     pub tex0_kind: u8,
     pub tex2_uses_coord1: bool,
@@ -134,6 +135,12 @@ impl Config {
                 s.tex[2].enabled,
                 s.tex_config.tex3_enabled,
             ],
+            tex_custom_border: s.tex.each_ref().map(|t| {
+                t.enabled
+                    && t.kind == 0
+                    && (t.wrap_s == 1 || t.wrap_t == 1)
+                    && !matches!(t.border, [0, 0, 0, 0 | 255] | [255, 255, 255, 255])
+            }),
             tex0_kind: s.tex[0].kind,
             tex2_uses_coord1: s.tex_config.tex2_uses_coord1,
             lighting: s.lighting.enabled,
@@ -174,11 +181,18 @@ impl Config {
             .iter()
             .enumerate()
             .fold(0, |a, (i, &e)| a | u32::from(e) << i);
+        let custom_border = self
+            .tex_custom_border
+            .iter()
+            .enumerate()
+            .fold(0, |a, (i, &e)| a | u32::from(e) << i);
         w.extend([
             u32::from(self.rgb_update) | u32::from(self.alpha_update) << 4,
             u32::from(self.fog_mode) | u32::from(self.z_flip) << 8,
             self.alpha_test.map_or(0, |f| 0x100 | u32::from(f)),
-            tex | u32::from(self.tex0_kind) << 4 | u32::from(self.tex2_uses_coord1) << 8,
+            tex | u32::from(self.tex0_kind) << 4
+                | u32::from(self.tex2_uses_coord1) << 8
+                | custom_border << 9,
             u32::from(self.lighting),
         ]);
         if self.lighting {
@@ -228,7 +242,8 @@ pub const DATA_FOG_LUT: u32 = 9;
 /// here; the procedural texture's parameters ([`proctex::P_U_AMP`] and
 /// on, f32) take [`proctex::DATA_ELEMENTS`] elements.
 pub const DATA_PROCTEX: u32 = light::LIGHT_DATA_END;
-pub const DATA_LEN: u32 = DATA_PROCTEX + proctex::DATA_ELEMENTS;
+const DATA_BORDER: u32 = DATA_PROCTEX + proctex::DATA_ELEMENTS;
+pub const DATA_LEN: u32 = DATA_BORDER + 3;
 /// The tables follow the data, and the fragment form reads them from
 /// [`LUT_BINDING`]: the lighting tables ([`light::LUT_LEN`] elements),
 /// then the procedural texture's ([`proctex::LUT_LEN`], from
@@ -255,6 +270,11 @@ pub fn data(s: &FragState) -> Vec<u32> {
     }
     for (k, &v) in s.fog.color.iter().enumerate() {
         put(DATA_FOG_COLOR, k, u32::from(v));
+    }
+    for (i, t) in s.tex.iter().enumerate() {
+        for (k, &v) in t.border.iter().enumerate() {
+            put(DATA_BORDER + i as u32, k, (f32::from(v) / 255.0).to_bits());
+        }
     }
     put(DATA_PARAMS, 0, u32::from(s.alpha_test.reference));
     put(DATA_PARAMS, 1, u32::from(s.fog.linear_slope));
@@ -297,6 +317,7 @@ pub const DATA_BINDING: u32 = 0;
 /// Texture unit n: set 0, binding `TEX_BINDING + n`, a combined image and
 /// sampler.
 pub const TEX_BINDING: u32 = 1;
+pub const BORDER_BINDING: u32 = 10;
 /// The tables: set 0, this binding, a read-only storage block of
 /// [`LUT_TOTAL`] `uvec4`.
 pub const LUT_BINDING: u32 = 5;
@@ -522,6 +543,15 @@ impl<'a> Gen<'a> {
         v.map(|x| self.unorm8(x))
     }
 
+    fn sampled_image(&mut self, ty: u32, binding: u32) -> u32 {
+        let ptr = self.m.t_ptr(STORAGE_UNIFORM_CONSTANT, ty);
+        let var = self.m.global(ptr, STORAGE_UNIFORM_CONSTANT);
+        self.m.deco(var, DECO_DESCRIPTOR_SET, &[0]);
+        self.m.deco(var, DECO_BINDING, &[binding]);
+        self.interface.push(var);
+        self.m.emit(op::LOAD, ty, &[var])
+    }
+
     fn sample(&mut self, unit: u32) -> Result<Rgba, Unsupported> {
         let cube = unit == 0 && self.c.tex0_kind == 1;
         if unit == 0 && !matches!(self.c.tex0_kind, 0 | 1) {
@@ -546,12 +576,7 @@ impl<'a> Gen<'a> {
         let dim = if cube { DIM_CUBE } else { DIM_2D };
         let img = self.m.t_image([self.f32t, dim, 0, 0, 0, 1, 0]);
         let si = self.m.t_sampled_image(img);
-        let pt = self.m.t_ptr(STORAGE_UNIFORM_CONSTANT, si);
-        let var = self.m.global(pt, STORAGE_UNIFORM_CONSTANT);
-        self.m.deco(var, DECO_DESCRIPTOR_SET, &[0]);
-        self.m.deco(var, DECO_BINDING, &[TEX_BINDING + unit]);
-        self.interface.push(var);
-        let s = self.m.emit(op::LOAD, si, &[var]);
+        let s = self.sampled_image(si, TEX_BINDING + unit);
         let v4 = self.m.t_vec(self.f32t, 4);
         let v2 = self.m.t_vec(self.f32t, 2);
         let t = self.m.emit(op::LOAD, v4, &[tc]);
@@ -564,8 +589,20 @@ impl<'a> Gen<'a> {
             self.m.emit(op::VECTOR_SHUFFLE, v2, &[t, t, 0, 1])
         };
         let texel = self.m.emit(op::IMAGE_SAMPLE_IMPLICIT_LOD, v4, &[s, st]);
-        let comps =
+        let mut comps =
             [0, 1, 2, 3].map(|c| self.m.emit(op::COMPOSITE_EXTRACT, self.f32t, &[texel, c]));
+        if self.c.tex_custom_border[unit as usize] {
+            let white = self.sampled_image(si, BORDER_BINDING + unit);
+            let sample = self.m.emit(op::IMAGE_SAMPLE_IMPLICIT_LOD, v4, &[white, st]);
+            let alpha = self.m.emit(op::COMPOSITE_EXTRACT, self.f32t, &[sample, 3]);
+            let weight = self.f2(op::F_SUB, alpha, comps[3]);
+            for (c, v) in comps.iter_mut().enumerate() {
+                let bits = self.data(DATA_BORDER + unit, c as u32);
+                let border = self.m.emit(op::BITCAST, self.f32t, &[bits]);
+                let part = self.f2(op::F_MUL, border, weight);
+                *v = self.f2(op::F_ADD, *v, part);
+            }
+        }
         Ok(self.unorm4(comps))
     }
 

@@ -14,11 +14,15 @@ use std::ffi::CString;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// The version of this ABI; `rlpc.h`'s `RLPC_ABI` must equal it.
-pub const ABI: u32 = 6;
+pub const ABI: u32 = 7;
 
 const _: () = assert!(VERTEX_FLOATS == 64, "RLPC_VERTEX_FLOATS");
 const _: () = assert!(relift_gpu_pica::frag::DATA_BINDING == 0, "RLPC_BIND_FRAG");
 const _: () = assert!(relift_gpu_pica::frag::TEX_BINDING == 1, "RLPC_BIND_TEX");
+const _: () = assert!(
+    relift_gpu_pica::frag::BORDER_BINDING == 10,
+    "RLPC_BIND_BORDER"
+);
 const _: () = assert!(relift_gpu_pica::frag::LUT_BINDING == 5, "RLPC_BIND_LUT");
 const _: () = assert!(
     relift_gpu_pica::translate::UNIFORM_BINDING == 6,

@@ -468,6 +468,33 @@ fn textured(pre: &[u32], tex: &[u8]) -> Result<relift_gpu_pica::cmd::Texture, St
 }
 
 #[test]
+fn custom_border_selects_a_shader_without_keying_on_its_color() {
+    let mut l = Vec::new();
+    cmd(&mut l, relift_gpu_pica::regs::id::TEXUNIT_CONFIG, &[1]);
+    cmd(&mut l, TEXUNIT0_TYPE, &[0]);
+    for (wrap, color) in [(0, 0x8855_3311), (1, 0x8855_3311), (1, 0x6644_2200)] {
+        cmd(
+            &mut l,
+            TEXUNIT0,
+            &[color, 8 << 16 | 8, wrap << 12, 0, TEX_AT >> 3],
+        );
+        l.extend(list(3, 0));
+    }
+    let mut r = ram();
+    r.0.resize(0x4000, 0);
+    let mut seen = Vec::new();
+    Gpu::new().run(&l, &r, &mut |e| match e {
+        Event::Draw(d) => seen.push((d.fs_key, d.frag_data.clone())),
+        Event::Stop(s) => panic!("{s}"),
+        Event::Flush => {}
+    });
+    assert_eq!(seen.len(), 3);
+    assert_ne!(seen[0].0, seen[1].0, "custom border shader");
+    assert_eq!(seen[1].0, seen[2].0, "the shader accepts either color");
+    assert_ne!(seen[1].1, seen[2].1, "colors are draw data");
+}
+
+#[test]
 fn unknown_wrap_encodings_do_not_alias_documented_modes() {
     for axis in [8, 12] {
         for wrap in 0..8 {

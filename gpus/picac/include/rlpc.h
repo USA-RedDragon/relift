@@ -21,7 +21,7 @@ extern "C" {
 #endif
 
 /** @brief The ABI version this header describes; rlpc_abi() must equal it. */
-#define RLPC_ABI 6
+#define RLPC_ABI 7
 
 /** @brief Floats a set-up vertex takes: the shader inputs v0..v15, four components each, at vertex locations 0..15. */
 #define RLPC_VERTEX_FLOATS 64
@@ -30,6 +30,7 @@ extern "C" {
  * the lighting tables (storage block) and the vertex uniforms (uniform block). */
 #define RLPC_BIND_FRAG 0
 #define RLPC_BIND_TEX 1
+#define RLPC_BIND_BORDER 10
 #define RLPC_BIND_LUT 5
 #define RLPC_BIND_VERT 6
 /** @brief The geometry stage's compute passes (rlpc_geometry), storage blocks of set 0: the pass's input (the

@@ -68,6 +68,7 @@
 #define BORDER_TRANSPARENT_BLACK 0
 #define BORDER_OPAQUE_BLACK 2
 #define BORDER_OPAQUE_WHITE 4
+#define BORDER_CUSTOM 6
 #define FRONT_FACE_CLOCKWISE 1
 #define IMAGE_CREATE_CUBE_COMPATIBLE 0x10u
 #define VIEW_TYPE_CUBE 3
@@ -700,25 +701,29 @@ static rlvk_handle pipe_get(const rlpc_draw *dr, const target *t)
     return p;
 }
 
-static rlvk_handle sampler(const rlpc_texture *t)
+static unsigned border_for(const rlpc_texture *t)
+{
+    if (t->faces != 1 || (t->wrap_s != 1 && t->wrap_t != 1))
+        return BORDER_TRANSPARENT_BLACK;
+    const uint8_t *c = t->border;
+    if (c[0] == 255 && c[1] == 255 && c[2] == 255 && c[3] == 255)
+        return BORDER_OPAQUE_WHITE;
+    if (!c[0] && !c[1] && !c[2]) {
+        if (!c[3])
+            return BORDER_TRANSPARENT_BLACK;
+        if (c[3] == 255)
+            return BORDER_OPAQUE_BLACK;
+    }
+    return BORDER_CUSTOM;
+}
+
+static rlvk_handle sampler(const rlpc_texture *t, unsigned border)
 {
     static const int32_t wrap[4] = { GXV_ADDRESS_CLAMP_TO_EDGE, ADDRESS_CLAMP_TO_BORDER, GXV_ADDRESS_REPEAT,
                                      GXV_ADDRESS_MIRRORED_REPEAT };
     unsigned i = (t->wrap_s & 3u) * 16u + (t->wrap_t & 3u) * 4u + (t->mag_linear ? 2u : 0u) + (t->min_linear ? 1u : 0u);
     if (t->mip_linear)
         i += 64u;
-    unsigned border = BORDER_TRANSPARENT_BLACK;
-    if (t->faces == 1 && (t->wrap_s == 1 || t->wrap_t == 1)) {
-        const uint8_t *c = t->border;
-        if (c[0] == 255 && c[1] == 255 && c[2] == 255 && c[3] == 255)
-            border = BORDER_OPAQUE_WHITE;
-        else if (!c[0] && !c[1] && !c[2] && c[3] == 255)
-            border = BORDER_OPAQUE_BLACK;
-        else if (c[0] || c[1] || c[2] || c[3]) {
-            rl_log(RL_LOG_WARN, "3ds-gpu", "unsupported texture border RGBA %u,%u,%u,%u", c[0], c[1], c[2], c[3]);
-            return 0;
-        }
-    }
     uint32_t key = i | border << 7 | (uint32_t)t->min_level << 10 | (uint32_t)(uint16_t)t->lod_bias << 14;
     for (uint32_t j = 0; j < g->nsamplers; j++)
         if (g->sampler_keys[j] == key)
@@ -991,15 +996,19 @@ static bool draw_record(const rlpc_draw *dr, target *t, rlvk_handle p, tex *cons
         { g->arena.buffer, at->lo, dr->lut_words ? (size_t)dr->lut_words * 4u : 16u },
         { g->arena.buffer, at->uo, (size_t)dr->vert_uniform_words * 4u },
     };
-    rlvk_descriptor_image_info imgs[3];
+    rlvk_descriptor_image_info imgs[6];
     for (int n = 0; n < 3; n++) {
         tex *x = tx[n] ? tx[n] : &g->dummy;
-        rlvk_handle smp = tx[n] ? sampler(&dr->tex[n]) : g->samplers[0];
-        if (!smp)
+        unsigned border = border_for(&dr->tex[n]);
+        bool custom = tx[n] && border == BORDER_CUSTOM;
+        rlvk_handle smp = tx[n] ? sampler(&dr->tex[n], custom ? BORDER_TRANSPARENT_BLACK : border) : g->samplers[0];
+        rlvk_handle white = custom ? sampler(&dr->tex[n], BORDER_OPAQUE_WHITE) : g->samplers[0];
+        if (!smp || !white)
             return false;
         imgs[n] = (rlvk_descriptor_image_info){ smp, x->view, GXV_LAYOUT_SHADER_READ_ONLY };
+        imgs[3 + n] = (rlvk_descriptor_image_info){ white, custom ? x->view : g->dummy.view, GXV_LAYOUT_SHADER_READ_ONLY };
     }
-    rlvk_write_descriptor_set w[6] = {
+    rlvk_write_descriptor_set w[9] = {
         { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = RLPC_BIND_FRAG, .descriptorCount = 1,
           .descriptorType = RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .pBufferInfo = &bufs[0] },
         { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = RLPC_BIND_LUT, .descriptorCount = 1,
@@ -1007,14 +1016,14 @@ static bool draw_record(const rlpc_draw *dr, target *t, rlvk_handle p, tex *cons
         { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = RLPC_BIND_VERT, .descriptorCount = 1,
           .descriptorType = RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .pBufferInfo = &bufs[2] },
     };
-    for (int n = 0; n < 3; n++)
+    for (uint32_t n = 0; n < 6; n++)
         w[3 + n] = (rlvk_write_descriptor_set){ .sType = RLVK_ST_WRITE_DESCRIPTOR_SET,
                                                 .dstSet = set,
-                                                .dstBinding = RLPC_BIND_TEX + (uint32_t)n,
+                                                .dstBinding = n < 3 ? RLPC_BIND_TEX + n : RLPC_BIND_BORDER + n - 3,
                                                 .descriptorCount = 1,
                                                 .descriptorType = RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                                                 .pImageInfo = &imgs[n] };
-    g->d->vkUpdateDescriptorSets(g->d->device, 6, w, 0, NULL);
+    g->d->vkUpdateDescriptorSets(g->d->device, 9, w, 0, NULL);
     pass_begin(t);
     g->d->vkCmdBindPipeline(g->cmd, GXV_PIPELINE_BIND_POINT_GRAPHICS, p);
     g->d->vkCmdBindDescriptorSets(g->cmd, GXV_PIPELINE_BIND_POINT_GRAPHICS, g->layout, 0, 1, &set, 0, NULL);
@@ -1247,7 +1256,7 @@ static bool setup(void)
 #undef PC_LOAD
     typedef void(RLVK_CALL * fmt_fn)(rlvk_handle, int32_t, uint32_t *);
     g->format_props = (fmt_fn)d->gipa(d->instance, "vkGetPhysicalDeviceFormatProperties");
-    rlvk_descriptor_set_layout_binding b[9] = {
+    rlvk_descriptor_set_layout_binding b[] = {
         { RLPC_BIND_FRAG, RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, GXV_SHADER_STAGE_FRAGMENT, NULL },
         { RLPC_BIND_TEX, RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, GXV_SHADER_STAGE_FRAGMENT, NULL },
         { RLPC_BIND_TEX + 1, RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, GXV_SHADER_STAGE_FRAGMENT, NULL },
@@ -1258,9 +1267,12 @@ static bool setup(void)
         { RLPC_BIND_GS_IN, RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, RLVK_SHADER_STAGE_COMPUTE_BIT, NULL },
         { RLPC_BIND_GS_OUT, RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, RLVK_SHADER_STAGE_COMPUTE_BIT, NULL },
         { RLPC_BIND_GS_GATHER, RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, RLVK_SHADER_STAGE_COMPUTE_BIT, NULL },
+        { RLPC_BIND_BORDER, RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, GXV_SHADER_STAGE_FRAGMENT, NULL },
+        { RLPC_BIND_BORDER + 1, RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, GXV_SHADER_STAGE_FRAGMENT, NULL },
+        { RLPC_BIND_BORDER + 2, RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, GXV_SHADER_STAGE_FRAGMENT, NULL },
     };
     rlvk_descriptor_set_layout_create_info li = { .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-                                                  .bindingCount = 9,
+                                                  .bindingCount = sizeof b / sizeof b[0],
                                                   .pBindings = b };
     if (!ok(d->vkCreateDescriptorSetLayout(d->device, &li, NULL, &g->dsl), "vkCreateDescriptorSetLayout"))
         return false;
@@ -1272,7 +1284,7 @@ static bool setup(void)
     rlvk_descriptor_pool_size ps[3] = {
         { RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 * SETS },
         { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 * SETS },
-        { RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 * SETS },
+        { RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 6 * SETS },
     };
     rlvk_descriptor_pool_create_info dpi = { .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO,
                                              .maxSets = SETS,
@@ -1310,7 +1322,7 @@ static bool setup(void)
                     RLVK_IMAGE_ASPECT_COLOR_BIT, &g->dummy.img, &g->dummy.mem, &g->dummy.view))
         return false;
     rlpc_texture none = { 0 };
-    if (!sampler(&none) || !begin())
+    if (!sampler(&none, BORDER_TRANSPARENT_BLACK) || !begin())
         return false;
     static const uint8_t zero[8 * 8 * 4];
     if (!tex_upload(&g->dummy, zero))
