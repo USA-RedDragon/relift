@@ -83,6 +83,7 @@ pub(super) struct Tx {
     pub point: bool,
     pub flush: bool,
     native_flush: bool,
+    combined_sampler: bool,
     pub waves: Option<u32>,
     pub lds: Option<(u32, u32)>,
     lane_array: Option<u32>,
@@ -180,6 +181,7 @@ impl Tx {
             point: false,
             flush: false,
             native_flush: false,
+            combined_sampler: false,
             waves: None,
             lds: None,
             lane_array: None,
@@ -907,6 +909,7 @@ impl Tx {
             "ENC_SMEM" => self.smem(i),
             "ENC_EXP" => self.export(i),
             "ENC_VINTRP" => self.vintrp(i),
+            "ENC_MIMG" if self.combined_sampler => self.sample_single_level(i),
             "ENC_MIMG" | "MIMG_NSA1" | "MIMG_NSA2" | "MIMG_NSA3" => self.mimg(i),
             _ => unsupported(i, &format!("encoding {enc}")),
         }
@@ -926,6 +929,49 @@ impl Tx {
         };
         let o = if zero { op::I_EQUAL } else { op::I_NOT_EQUAL };
         Ok(self.testk(o, v, 0))
+    }
+
+    /// Only reached after the WQM proof. The draw validates `s[0:7]` and
+    /// `s[8:11]` as RGBA8, one level, normalized clamp-to-edge and identical
+    /// min/mag point or linear filters. Explicit zero LOD avoids derivatives
+    /// under the lane mask. Linear weights use host GPU precision.
+    fn sample_single_level(&mut self, i: &Inst) -> Res<()> {
+        const UNIFORM_CONSTANT: u32 = 0;
+        const LOD: u32 = 2;
+        let dim = match i.field("DIM") {
+            Some(d @ (1 | 2)) => d,
+            _ => return unsupported(i, "sampled image dimension"),
+        };
+        let addr = i.raw[1] & 255;
+        let dst = i.raw[1] >> 8 & 255;
+        let float = self.m.t_f32();
+        let image = self.m.t_image([float, dim, 0, 0, 0, 1, 0]);
+        let sampled = self.m.t_sampled_image(image);
+        let sampler = self.io_var(UNIFORM_CONSTANT, sampled, None, None);
+        self.m.deco(sampler, DECO_DESCRIPTOR_SET, &[1]);
+        self.m.deco(sampler, DECO_BINDING, &[3]);
+        let resource = self.m.emit(op::LOAD, sampled, &[sampler]);
+        let lane = self.cu(0);
+        let mut components = Vec::new();
+        for n in 0..=dim {
+            let bits = self.vreg(addr + n, lane);
+            components.push(self.f(bits));
+        }
+        let vec = self.m.t_vec(float, dim + 1);
+        let coord = self.m.emit(op::COMPOSITE_CONSTRUCT, vec, &components);
+        let zero = self.m.c_f32(0);
+        let rgba = self.m.t_vec(float, 4);
+        let color = self.m.emit(
+            op::IMAGE_SAMPLE_EXPLICIT_LOD,
+            rgba,
+            &[resource, coord, LOD, zero],
+        );
+        for c in 0..4 {
+            let value = self.m.emit(op::COMPOSITE_EXTRACT, float, &[color, c]);
+            let bits = self.u(value);
+            self.set_vreg(dst + c, lane, bits);
+        }
+        Ok(())
     }
 
     fn finish(mut self, main: u32, splice_at: usize, bitwise_exports: bool) -> Vec<u32> {
@@ -1257,6 +1303,7 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
         && (o.workgroup.is_some() || o.known_answer)
         && p.first().is_some_and(|i| i.isa == crate::Isa::Ps5);
     t.native_flush = t.flush && o.native_f32_flush;
+    t.combined_sampler = point && o.combined_sampler;
     let void = t.m.t_void();
     let fnt = t.m.t_fn(void);
     let main = t.m.id();

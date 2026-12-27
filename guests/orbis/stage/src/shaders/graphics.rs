@@ -192,9 +192,15 @@ impl Catalog {
             64
         };
         let mode = sh.get(&10).ok_or("SPI_SHADER_PGM_RSRC1_PS")? & 0x8ff000;
-        let requirements = if inputs == 0x302 && program.iter().any(|i| i.name() == "IMAGE_SAMPLE")
-        {
-            3
+        let sample = program.iter().find(|i| i.name() == "IMAGE_SAMPLE");
+        let requirements = if let (0x302, Some(i)) = (inputs, sample) {
+            const POSITION_TEXTURE_COMBINED: u32 = 1 | 2 | 16;
+            const VOLUME: u32 = 8;
+            match i.field("DIM") {
+                Some(1) => POSITION_TEXTURE_COMBINED,
+                Some(2) => POSITION_TEXTURE_COMBINED | VOLUME,
+                _ => return Err("IMAGE_SAMPLE dimension".into()),
+            }
         } else {
             independent(&program, users, colour)?
         };
@@ -212,11 +218,12 @@ impl Catalog {
             let mut options = Options::graphics(
                 Stage::Pixel,
                 users,
-                if requirements == 3 { inputs } else { 0 },
+                if sample.is_some() { inputs } else { 0 },
             );
             options.float_mode = (mode >> 12) as u8;
             options.ieee = mode & (1 << 23) != 0;
             options.color_format = colour;
+            options.combined_sampler = sample.is_some();
             let spv = Isa::Ps5
                 .lower(&program, &options)
                 .map_err(|e| e.to_string())?;

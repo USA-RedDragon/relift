@@ -2,6 +2,7 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 # host difference: D16 depth 0.5 rounds to 0x7fff on RTX 3090 and 0x8000 on Radeon 890M and llvmpipe. Console rounding is unverified; exact depth comparisons can differ.
+# Single-mip RGBA8 pixel samples with equal nearest or linear MIN/MAG use explicit LOD zero and normalized clamp-to-edge. Linear filter weights have host GPU precision, not console bit parity.
 table	status	ids	note
 isa	partial	exp:0x00	compressed MRT0 supports FP16, UINT16, SINT16 and UNORM16 ABGR; paired integer and UNORM conversions are pixel-only without modifiers; NGG supports only single-triangle primitive passthrough with POS0 and instance layer zero; POS4 is not lowered
 libraries	partial	libSceAudioOut	legacy main and BGM playback support 48 kHz mono and stereo PCM with per-port timing and channel gain; a null buffer drains existing PCM and returns the grain size as in Kyty, unverified on hardware; dedicated mono controller speaker ports route only to pad audio; port state, the pad speaker mix level, surround, and AudioOut2 are not implemented

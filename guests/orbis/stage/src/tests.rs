@@ -225,7 +225,18 @@ fn a_graphics_call_binds_its_header_and_program() {
     for (chunk, word) in texture[512..].as_chunks_mut::<4>().0.iter_mut().zip(sample) {
         chunk.copy_from_slice(&word.to_le_bytes());
     }
-    assert!(emit(texture.clone()).contains(".requirements = 3"));
+    assert!(emit(texture.clone()).contains(".requirements = 19"));
+    let mut volume = texture.clone();
+    volume.copy_within(528..564, 532);
+    volume[196] += 4;
+    volume[528..532].copy_from_slice(&0x7e10_020eu32.to_le_bytes());
+    volume[532] = 16;
+    assert!(emit(volume.clone()).contains(".requirements = 27"));
+    for (at, value) in [(528, 7), (528, 15), (532, 24), (538, 0)] {
+        let mut bad = volume.clone();
+        bad[at] = value;
+        assert!(emit(bad).contains(".graphics_count = 0"));
+    }
     for (at, value) in [
         (520, 4),
         (528, 16),

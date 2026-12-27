@@ -1,6 +1,6 @@
-//! A single mip with identical MIN/MAG point filters, anisotropy off and
+//! A single mip with identical MIN/MAG filters, anisotropy off and
 //! no LOD queries makes the implicit derivatives unobservable. Prove the
-//! WQM region is lane-local, reads only a point texture and saves/restores
+//! WQM region is lane-local, reads only one texture and saves/restores
 //! EXEC around the sample. Each covered invocation then computes just its
 //! own values. Vulkan helper invocations cannot commit exports or atomics.
 
@@ -12,6 +12,7 @@ use crate::Inst;
 enum Value {
     Unknown,
     Position,
+    Slice,
     Coordinate,
     Texel,
     Packed,
@@ -19,13 +20,9 @@ enum Value {
 
 pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     use Value::*;
-    if p.iter()
-        .any(|i| i.name() == "IMAGE_SAMPLE" && i.field("DIM") != Some(1))
-    {
-        return Err(LowerError::Unsupported(
-            "IMAGE_SAMPLE requires a 2D texture".into(),
-        ));
-    }
+    let volume = o.combined_sampler
+        && p.iter()
+            .any(|i| i.name() == "IMAGE_SAMPLE" && i.field("DIM") == Some(2));
     if o.color_format != 4
         || !(12..=32).contains(&o.user_sgprs)
         || o.float_mode & 0xb3 != 0x80
@@ -78,16 +75,29 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
                 values[d] = Coordinate;
                 body.push(*i);
             }
+            "V_MOV_B32"
+                if volume
+                    && !sampled
+                    && word & 0xfe01_fe00 == 0x7e00_0200
+                    && (12..o.user_sgprs).contains(&(a as u32)) =>
+            {
+                values[d] = Slice;
+                body.push(*i);
+            }
             "IMAGE_SAMPLE"
                 if whole
                     && !sampled
-                    && word == 0xf080_0f08
+                    && word == if volume { 0xf080_0f10 } else { 0xf080_0f08 }
                     && i.raw[1] >> 16 == 0x40
                     && i.words() == 2 =>
             {
                 let addr = (i.raw[1] & 255) as usize;
                 let dst = (i.raw[1] >> 8 & 255) as usize;
-                if dst > 252 || addr > 254 || values[addr..addr + 2] != [Coordinate; 2] {
+                if dst > 252
+                    || addr > 254
+                    || values[addr..addr + 2] != [Coordinate; 2]
+                    || volume && values.get(addr + 2) != Some(&Slice)
+                {
                     return unsupported(i, "point texture coordinates");
                 }
                 values[dst..dst + 4].fill(Texel);

@@ -113,6 +113,10 @@ pub struct Options {
     pub ps_input_addr: u32,
     /// Pixel `SPI_SHADER_COL_FORMAT`. Zero disables compressed exports.
     pub color_format: u32,
+    /// Bind a validated, single-level RGBA8 image and sampler at set 1,
+    /// binding 3 instead of the legacy 2D point-sampled storage buffer.
+    /// Linear filter weights have host GPU precision, not console bit parity.
+    pub combined_sampler: bool,
 }
 
 impl Options {
@@ -130,6 +134,7 @@ impl Options {
             user_sgprs: 0,
             ps_input_addr: 0,
             color_format: 0,
+            combined_sampler: false,
         }
     }
 
