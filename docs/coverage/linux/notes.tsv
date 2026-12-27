@@ -78,6 +78,7 @@ isa-mips64r2	partial	bne	the startup fixtures exercise the not-taken path; a tra
 isa-mips64r2	partial	ld lw	the startup fixtures load an aligned argument count; misaligned loads stop instead of delivering a guest signal
 isa-mips64r2	partial	sll	the startup fixtures exercise only the all-zero NOP encoding
 isa-mips64r2	partial	syscall	the startup fixtures exercise write, exit and exit_group; unsupported syscall numbers and a syscall in a delay slot stop by name
+isa-mips64r2	partial	add addi sub dadd daddi dsub	the arithmetic fixtures exercise results without overflow; signed overflow stops instead of delivering a guest signal
 syscalls-riscv32	n/a	18 42	the kernel returns ENOSYS for this number at all times
 syscalls-riscv64	n/a	18 42	the kernel returns ENOSYS for this number at all times
 syscalls-x86_64	partial	203	places the thread on the host on Linux, Android and Windows; macOS has no thread placement, so there the mask is kept and read back but not enforced

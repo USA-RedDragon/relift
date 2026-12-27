@@ -9,8 +9,28 @@
 pub enum Encoding {
     /// `DADDIU`.
     Daddiu,
+    /// `DADDU`.
+    Daddu,
+    /// `DADDI`.
+    Daddi,
+    /// `DADD`.
+    Dadd,
+    /// `ADD`.
+    Add,
+    /// `ADDI`.
+    Addi,
+    /// `ADDU`.
+    Addu,
     /// `ADDIU`.
     Addiu,
+    /// `DSUBU`.
+    Dsubu,
+    /// `DSUB`.
+    Dsub,
+    /// `SUB`.
+    Sub,
+    /// `SUBU`.
+    Subu,
     /// `LUI`.
     Lui,
     /// `DSLL`.
@@ -33,14 +53,25 @@ pub enum Encoding {
 
 /// The mnemonic of every encoding, in `Encoding` order.
 pub(crate) const NAMES: &[&str] = &[
-    "DADDIU", "ADDIU", "LUI", "DSLL", "DSLL32", "DSRL32", "SLL", "BNE", "SYSCALL", "LW", "LD",
+    "DADDIU", "DADDU", "DADDI", "DADD", "ADD", "ADDI", "ADDU", "ADDIU", "DSUBU", "DSUB", "SUB",
+    "SUBU", "LUI", "DSLL", "DSLL32", "DSRL32", "SLL", "BNE", "SYSCALL", "LW", "LD",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
 /// model's decode order.
 pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
     (Encoding::Daddiu, 0xfc000000, 0x64000000, "base"),
+    (Encoding::Daddu, 0xfc0007ff, 0x0000002d, "base"),
+    (Encoding::Daddi, 0xfc000000, 0x60000000, "base"),
+    (Encoding::Dadd, 0xfc0007ff, 0x0000002c, "base"),
+    (Encoding::Add, 0xfc0007ff, 0x00000020, "base"),
+    (Encoding::Addi, 0xfc000000, 0x20000000, "base"),
+    (Encoding::Addu, 0xfc0007ff, 0x00000021, "base"),
     (Encoding::Addiu, 0xfc000000, 0x24000000, "base"),
+    (Encoding::Dsubu, 0xfc0007ff, 0x0000002f, "base"),
+    (Encoding::Dsub, 0xfc0007ff, 0x0000002e, "base"),
+    (Encoding::Sub, 0xfc0007ff, 0x00000022, "base"),
+    (Encoding::Subu, 0xfc0007ff, 0x00000023, "base"),
     (Encoding::Lui, 0xffe00000, 0x3c000000, "base"),
     (Encoding::Dsll, 0xffe0003f, 0x00000038, "base"),
     (Encoding::Dsll32, 0xffe0003f, 0x0000003c, "base"),

@@ -27,6 +27,136 @@ fn daddiu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     Ok(())
 }
 
+/// `Daddu`.
+///
+/// Cut: rGPR, wGPR.
+fn daddu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = (w >> 11) & 0x1f;
+    let v4 = st.gpr(b, (s1) as u8);
+    let v5 = st.gpr(b, (s2) as u8);
+    let v6 = b.bin(BinOp::Add, v4, v5);
+    st.set_gpr(b, (s3) as u8, v6, None);
+    Ok(())
+}
+
+/// `Daddi`.
+///
+/// Cut: SignalException, rGPR, wGPR.
+fn daddi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = w & 0xffff;
+    let v4 = st.gpr(b, (s1) as u8);
+    let v5 = b.sext(v4, Width::new(65));
+    let s6: u128 = rt::sext(s3, 16, 65);
+    let v7 = b.konst(Width::new(65), s6);
+    let v8 = b.bin(BinOp::Add, v5, v7);
+    let v9 = b.extract(v8, 64, Width::new(1));
+    let v10 = b.extract(v8, 63, Width::new(1));
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.exception(b, Exc::Ov, None, Some(v11));
+    let v12 = b.not(v11);
+    let v13 = b.extract(v8, 0, Width::new(64));
+    st.set_gpr(b, (s2) as u8, v13, Some(v12));
+    Ok(())
+}
+
+/// `Dadd`.
+///
+/// Cut: SignalException, rGPR, wGPR.
+fn dadd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = (w >> 11) & 0x1f;
+    let v4 = st.gpr(b, (s1) as u8);
+    let v5 = b.sext(v4, Width::new(65));
+    let v6 = st.gpr(b, (s2) as u8);
+    let v7 = b.sext(v6, Width::new(65));
+    let v8 = b.bin(BinOp::Add, v5, v7);
+    let v9 = b.extract(v8, 64, Width::new(1));
+    let v10 = b.extract(v8, 63, Width::new(1));
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.exception(b, Exc::Ov, None, Some(v11));
+    let v12 = b.not(v11);
+    let v13 = b.extract(v8, 0, Width::new(64));
+    st.set_gpr(b, (s3) as u8, v13, Some(v12));
+    Ok(())
+}
+
+/// `Add`.
+///
+/// Cut: SignalException, rGPR, wGPR.
+fn add(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = (w >> 11) & 0x1f;
+    let v4 = st.gpr(b, (s1) as u8);
+    let v5 = st.gpr(b, (s2) as u8);
+    let v6 = b.extract(v4, 0, Width::new(32));
+    let v7 = b.sext(v6, Width::new(33));
+    let v8 = b.extract(v5, 0, Width::new(32));
+    let v9 = b.sext(v8, Width::new(33));
+    let v10 = b.bin(BinOp::Add, v7, v9);
+    let v11 = b.extract(v10, 32, Width::new(1));
+    let v12 = b.extract(v10, 31, Width::new(1));
+    let v13 = b.cmp(CmpOp::Ne, v11, v12);
+    st.exception(b, Exc::Ov, None, Some(v13));
+    let v14 = b.not(v13);
+    let v15 = b.extract(v10, 0, Width::new(32));
+    let v16 = b.sext(v15, Width::new(64));
+    st.set_gpr(b, (s3) as u8, v16, Some(v14));
+    Ok(())
+}
+
+/// `Addi`.
+///
+/// Cut: SignalException, rGPR, wGPR.
+fn addi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = w & 0xffff;
+    let v4 = st.gpr(b, (s1) as u8);
+    let v5 = b.extract(v4, 0, Width::new(32));
+    let v6 = b.sext(v5, Width::new(33));
+    let s7: u128 = rt::sext(s3, 16, 33);
+    let v8 = b.konst(Width::new(33), s7);
+    let v9 = b.bin(BinOp::Add, v6, v8);
+    let v10 = b.extract(v9, 32, Width::new(1));
+    let v11 = b.extract(v9, 31, Width::new(1));
+    let v12 = b.cmp(CmpOp::Ne, v10, v11);
+    st.exception(b, Exc::Ov, None, Some(v12));
+    let v13 = b.not(v12);
+    let v14 = b.extract(v9, 0, Width::new(32));
+    let v15 = b.sext(v14, Width::new(64));
+    st.set_gpr(b, (s2) as u8, v15, Some(v13));
+    Ok(())
+}
+
+/// `Addu`.
+///
+/// Cut: rGPR, wGPR.
+fn addu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = (w >> 11) & 0x1f;
+    let v4 = st.gpr(b, (s1) as u8);
+    let v5 = st.gpr(b, (s2) as u8);
+    let v6 = b.extract(v4, 0, Width::new(32));
+    let v7 = b.extract(v5, 0, Width::new(32));
+    let v8 = b.bin(BinOp::Add, v6, v7);
+    let v9 = b.sext(v8, Width::new(64));
+    st.set_gpr(b, (s3) as u8, v9, None);
+    Ok(())
+}
+
 /// `Addiu`.
 ///
 /// Cut: rGPR, wGPR.
@@ -42,6 +172,88 @@ fn addiu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v8 = b.bin(BinOp::Add, v5, v7);
     let v9 = b.sext(v8, Width::new(64));
     st.set_gpr(b, (s2) as u8, v9, None);
+    Ok(())
+}
+
+/// `Dsubu`.
+///
+/// Cut: rGPR, wGPR.
+fn dsubu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = (w >> 11) & 0x1f;
+    let v4 = st.gpr(b, (s1) as u8);
+    let v5 = st.gpr(b, (s2) as u8);
+    let v6 = b.bin(BinOp::Sub, v4, v5);
+    st.set_gpr(b, (s3) as u8, v6, None);
+    Ok(())
+}
+
+/// `Dsub`.
+///
+/// Cut: SignalException, rGPR, wGPR.
+fn dsub(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = (w >> 11) & 0x1f;
+    let v4 = st.gpr(b, (s1) as u8);
+    let v5 = b.sext(v4, Width::new(65));
+    let v6 = st.gpr(b, (s2) as u8);
+    let v7 = b.sext(v6, Width::new(65));
+    let v8 = b.bin(BinOp::Sub, v5, v7);
+    let v9 = b.extract(v8, 64, Width::new(1));
+    let v10 = b.extract(v8, 63, Width::new(1));
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.exception(b, Exc::Ov, None, Some(v11));
+    let v12 = b.not(v11);
+    let v13 = b.extract(v8, 0, Width::new(64));
+    st.set_gpr(b, (s3) as u8, v13, Some(v12));
+    Ok(())
+}
+
+/// `Sub`.
+///
+/// Cut: SignalException, rGPR, wGPR.
+fn sub(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = (w >> 11) & 0x1f;
+    let v4 = st.gpr(b, (s1) as u8);
+    let v5 = st.gpr(b, (s2) as u8);
+    let v6 = b.extract(v4, 0, Width::new(32));
+    let v7 = b.sext(v6, Width::new(33));
+    let v8 = b.extract(v5, 0, Width::new(32));
+    let v9 = b.sext(v8, Width::new(33));
+    let v10 = b.bin(BinOp::Sub, v7, v9);
+    let v11 = b.extract(v10, 32, Width::new(1));
+    let v12 = b.extract(v10, 31, Width::new(1));
+    let v13 = b.cmp(CmpOp::Ne, v11, v12);
+    st.exception(b, Exc::Ov, None, Some(v13));
+    let v14 = b.not(v13);
+    let v15 = b.extract(v10, 0, Width::new(32));
+    let v16 = b.sext(v15, Width::new(64));
+    st.set_gpr(b, (s3) as u8, v16, Some(v14));
+    Ok(())
+}
+
+/// `Subu`.
+///
+/// Cut: rGPR, wGPR.
+fn subu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = (w >> 11) & 0x1f;
+    let v4 = st.gpr(b, (s1) as u8);
+    let v5 = st.gpr(b, (s2) as u8);
+    let v6 = b.extract(v4, 0, Width::new(32));
+    let v7 = b.extract(v5, 0, Width::new(32));
+    let v8 = b.bin(BinOp::Sub, v6, v7);
+    let v9 = b.sext(v8, Width::new(64));
+    st.set_gpr(b, (s3) as u8, v9, None);
     Ok(())
 }
 
@@ -222,7 +434,17 @@ fn ld(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
 pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
     Some(match enc {
         Encoding::Daddiu => daddiu,
+        Encoding::Daddu => daddu,
+        Encoding::Daddi => daddi,
+        Encoding::Dadd => dadd,
+        Encoding::Add => add,
+        Encoding::Addi => addi,
+        Encoding::Addu => addu,
         Encoding::Addiu => addiu,
+        Encoding::Dsubu => dsubu,
+        Encoding::Dsub => dsub,
+        Encoding::Sub => sub,
+        Encoding::Subu => subu,
         Encoding::Lui => lui,
         Encoding::Dsll => dsll,
         Encoding::Dsll32 => dsll32,

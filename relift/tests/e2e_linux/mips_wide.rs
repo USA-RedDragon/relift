@@ -19,6 +19,64 @@ fn mips_n32_little_endian_static_start() {
 }
 
 fn check(n64: bool, little: bool, emulator: &str, write_nr: u32, exit_nr: u32) {
+    check_fixture(
+        (n64, little, emulator, write_nr, exit_nr),
+        include_bytes!("mips64r2_start.S"),
+        ("startup", b"mips wide\n", 27),
+    );
+}
+
+macro_rules! arithmetic {
+    ($name:ident, $abi:literal, $little:literal, $qemu:literal, $write:literal, $exit:literal) => {
+        #[test]
+        fn $name() {
+            check_fixture(
+                ($abi, $little, $qemu, $write, $exit),
+                include_bytes!("mips64r2_arithmetic.S"),
+                ("arithmetic", b"mips arithmetic\n", 28),
+            );
+        }
+    };
+}
+
+arithmetic!(
+    mips_n64_big_endian_arithmetic,
+    true,
+    false,
+    "mips64",
+    5001,
+    5058
+);
+arithmetic!(
+    mips_n64_little_endian_arithmetic,
+    true,
+    true,
+    "mips64el",
+    5001,
+    5205
+);
+arithmetic!(
+    mips_n32_big_endian_arithmetic,
+    false,
+    false,
+    "mipsn32",
+    6001,
+    6058
+);
+arithmetic!(
+    mips_n32_little_endian_arithmetic,
+    false,
+    true,
+    "mipsn32el",
+    6001,
+    6205
+);
+
+fn check_fixture(
+    (n64, little, emulator, write_nr, exit_nr): (bool, bool, &str, u32, u32),
+    assembly: &[u8],
+    (case, stdout, code): (&str, &[u8], i32),
+) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("ld.lld"),
@@ -27,7 +85,7 @@ fn check(n64: bool, little: bool, emulator: &str, write_nr: u32, exit_nr: u32) {
         relift_build::skip_test("no clang with ld.lld on PATH");
         return;
     };
-    let root = super::tiny::scratch(emulator);
+    let root = super::tiny::scratch(&format!("{emulator}-{case}"));
     let source = root.join("start.S");
     let image = root.join("start");
     let (target, abi, bits) = (
@@ -35,7 +93,7 @@ fn check(n64: bool, little: bool, emulator: &str, write_nr: u32, exit_nr: u32) {
         if n64 { "64" } else { "n32" },
         if n64 { 64 } else { 32 },
     );
-    relift_cache::write_if_changed(&source, include_bytes!("mips64r2_start.S")).unwrap();
+    relift_cache::write_if_changed(&source, assembly).unwrap();
     let mut command = relift_proc::command(clang);
     if n64 {
         command.arg("-Wl,--image-base=0x120000000");
@@ -71,8 +129,8 @@ fn check(n64: bool, little: bool, emulator: &str, write_nr: u32, exit_nr: u32) {
             .arg(&image)
             .output()
             .unwrap();
-        assert_eq!(oracle.stdout, b"mips wide\n", "{oracle:?}");
-        assert_eq!(oracle.status.code(), Some(27), "{oracle:?}");
+        assert_eq!(oracle.stdout, stdout, "{oracle:?}");
+        assert_eq!(oracle.status.code(), Some(code), "{oracle:?}");
     } else {
         assert!(std::env::var_os("RELIFT_TEST_MIPS_REQUIRE_QEMU").is_none());
     }
@@ -88,7 +146,7 @@ fn check(n64: bool, little: bool, emulator: &str, write_nr: u32, exit_nr: u32) {
         .env("RELIFT_REPORT_DIR", &root)
         .output()
         .unwrap();
-    assert_eq!(out.stdout, b"mips wide\n", "{out:?}");
-    assert_eq!(out.status.code(), Some(27), "{out:?}");
+    assert_eq!(out.stdout, stdout, "{out:?}");
+    assert_eq!(out.status.code(), Some(code), "{out:?}");
     std::fs::remove_dir_all(root).unwrap();
 }
