@@ -10,6 +10,46 @@ fn sdwa(words: [u32; 2], wave: &Wave) -> Wave {
 }
 
 #[test]
+fn sdwa_half_scale_uses_mode_and_normalizes_negative_zero() {
+    let mut o = options();
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    for (op, a, b, want) in [
+        (3, 4f32, 2f32, 3f32),
+        (4, 2., 4., -1.),
+        (3, -0., -0., 0.),
+        (4, -0., 0., 0.),
+        (4, -f32::MIN_POSITIVE, 0., 0.),
+        (3, f32::from_bits(1), f32::MIN_POSITIVE, 0.),
+        (3, f32::INFINITY, 1., f32::INFINITY),
+    ] {
+        let p = Isa::Ps5
+            .decode_all(&prog(&[vec![op << 25 | 0x140ef9, 0x0606c602]]))
+            .unwrap();
+        let module = Isa::Ps5.lower(&p, &o).unwrap();
+        spirv_val(&module);
+        let mut w = Wave::new();
+        w.splat(2, a.to_bits());
+        w.splat(7, b.to_bits());
+        assert_eq!(
+            run_module(&Module::parse(&module), &w).v[10],
+            [want.to_bits(); 32]
+        );
+    }
+    for (op, hi) in [
+        (3, 0x06064602),
+        (4, 0x06068602),
+        (8, 0x0606c602),
+        (3, 0x0606e602),
+    ] {
+        let p = Isa::Ps5
+            .decode_all(&prog(&[vec![op << 25 | 0x140ef9, hi]]))
+            .unwrap();
+        assert!(Isa::Ps5.lower(&p, &o).is_err());
+    }
+}
+
+#[test]
 fn dpp16_scan_and_masks() {
     let mut w = Wave::new();
     w.v[10] = std::array::from_fn(|i| i as u32 + 1);

@@ -824,8 +824,15 @@ impl Tx {
             return unsupported(i, "VOP3 OMOD");
         }
         let saturating_add = name == "V_ADD_NC_U32" && get("CLAMP") != 0;
+        let half_scale = self.flush
+            && !self.ieee
+            && destination
+            && matches!(name, "V_ADD_F32" | "V_SUB_F32")
+            && get("OMOD") == 3;
         if destination
-            && (unused == 3 || get("OMOD") != 0 || (get("CLAMP") != 0 && !saturating_add))
+            && (unused == 3
+                || (get("OMOD") != 0 && !half_scale)
+                || (get("CLAMP") != 0 && !saturating_add))
         {
             return unsupported(i, "reserved SDWA destination or CLAMP/OMOD");
         }
@@ -975,6 +982,12 @@ impl Tx {
                         let overflow = t.test(op::U_LESS_THAN, r, x[0]);
                         let max = t.cu(u32::MAX);
                         r = t.sel(overflow, max, r);
+                    }
+                    if half_scale {
+                        let half = t.cu(0x3f00_0000);
+                        r = t.farith(op::F_MUL, r, half);
+                        let minus_zero = t.testk(op::I_EQUAL, r, 0x8000_0000);
+                        r = t.sel(minus_zero, zero, r);
                     }
                     dst.store(t, vdst, lane, r, unused);
                     None
