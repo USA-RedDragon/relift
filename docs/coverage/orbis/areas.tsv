@@ -5,6 +5,7 @@
 # cpus: x86-64
 # Binary formats: the table includes documented PS4 application and package formats, but its retail inventory is not known to be exhaustive. Refusing an encrypted input is not support for it.
 # Sources checked: https://github.com/pedrocluis/sce-elf/tree/2b7c12d8d05ecd7d7ded8c7a6c613515eeef1b70 (MIT OR Apache-2.0; SELF/ELF parser, no PKG inventory); https://github.com/maxton/LibOrbisPkg/tree/643477263b2644e0803e0f58b8726ea4e3f3b7d4 (LGPL-3.0; package tooling, not a complete console format catalog).
+# Audio: unmeasured. https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/tree/0a1aaf9dd4a92695538bdeb09fb056d06dd11725 (GPL-3.0) covers homebrew-facing audio calls; https://github.com/idc/ps4libdoc/tree/a71315e7f36e312ae71e9e3a92982e9ffbfc725f (no stated license) catalogs a single firmware and does not establish the full audio API. Neither is a complete licensed audio denominator.
 area	kind	table	groups
 Binary formats: Sony ELF, SELF and parameter files	formats	formats	*
 x86-64 opcodes	cpu	x86:cpus/x86/gen/missing64.txt	-
