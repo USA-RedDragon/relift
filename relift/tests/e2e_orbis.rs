@@ -576,7 +576,11 @@ mod native_ps5 {
         code.extend((0x4010_i32 - 37).to_le_bytes());
         code.extend([0xbf, 37, 0, 0, 0, 0xff, 0x15]);
         code.extend((0x4018_i32 - 48).to_le_bytes());
-        code.extend([0xe8, 1, 0, 0, 0, 0xc3, 0x83, 0xc0, 1, 0xc3]);
+        code.extend([0xe8, 1, 0, 0, 0, 0xc3, 0xc6, 5]);
+        code.extend((0x4000_i32 - 61).to_le_bytes());
+        code.extend([b'p', 0x8b, 5]);
+        code.extend((0x4000_i32 - 67).to_le_bytes());
+        code.push(0xc3);
         synth::build_split(
             &Spec {
                 code,
@@ -590,7 +594,7 @@ mod native_ps5 {
                 ps5_tags: true,
                 ..Spec::default()
             },
-            MESSAGE,
+            b"?s5 write\n",
         )
     }
 

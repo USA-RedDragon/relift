@@ -1,7 +1,7 @@
 //! Closed PS5 entry regions in the direct guest window.
 
 use crate::{Discovered, Program};
-use relift_cpu_x86::native::{Boundary, Plan, outlined};
+use relift_cpu_x86::native::{Boundary, Plan, outlined_data};
 use relift_orbis_formats::{elf::PT_LOAD, nid};
 use std::fmt::Write as _;
 
@@ -52,7 +52,7 @@ pub fn region(p: &Program, found: &Discovered) -> Result<Plan, String> {
             .filter(|pc| !f.failed.iter().any(|(bad, _)| pc == bad))
             .map(move |pc| (pc, owner))
     });
-    outlined(
+    outlined_data(
         entry,
         p.image
             .get(start..end)
@@ -65,6 +65,24 @@ pub fn region(p: &Program, found: &Discovered) -> Result<Plan, String> {
                 n if n == nid("_exit") => Some(Boundary::Exit),
                 _ => None,
             }
+        },
+        |addr, width, store| {
+            let Some(end) = addr.checked_add(width) else {
+                return false;
+            };
+            let required = if store { 6 } else { 4 };
+            p.elf.segments.iter().any(|s| {
+                let Some(base) = s.vaddr.checked_add(p.bias) else {
+                    return false;
+                };
+                s.kind == PT_LOAD
+                    && s.flags & (required | 1) == required
+                    && addr >= base
+                    && end <= base.saturating_add(s.memsz)
+            }) && !p
+                .imports
+                .iter()
+                .any(|i| i.slot < end && i.slot.saturating_add(8) > addr)
         },
     )
 }

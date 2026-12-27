@@ -11,6 +11,19 @@ pub fn outlined(
     starts: impl IntoIterator<Item = (u64, u64)>,
     import: impl Fn(u64) -> Option<Boundary>,
 ) -> Result<Plan, String> {
+    outlined_data(entry, text, starts, import, |_, _, _| false)
+}
+
+/// As [`outlined`], allowing fixed memory ranges vouched for by the guest.
+/// The last argument of `plain` is true for a store. No tracked, aliased,
+/// executable or device-backed range may be admitted.
+pub fn outlined_data(
+    entry: u64,
+    text: &[u8],
+    starts: impl IntoIterator<Item = (u64, u64)>,
+    import: impl Fn(u64) -> Option<Boundary>,
+    plain: impl Fn(u64, u64, bool) -> bool,
+) -> Result<Plan, String> {
     let mut owners = BTreeMap::new();
     let stop = |pc| format!("native-x64-unproved-edge: {pc:#x}");
     for (pc, owner) in starts {
@@ -42,6 +55,14 @@ pub fn outlined(
         let mut trap = None;
         let size = match text.get(off..).ok_or_else(fail)? {
             [0x90, ..] => 1,
+            [0xc6, 5, a, b, c, d, _, ..] if plain(relative(7, disp(*a, *b, *c, *d))?, 1, true) => 7,
+            [op @ (0x8b | 0x89), reg, a, b, c, d, ..]
+                if reg & 0xc7 == 5
+                    && *reg != 0x25
+                    && plain(relative(6, disp(*a, *b, *c, *d))?, 4, *op == 0x89) =>
+            {
+                6
+            }
             [0xb8..=0xbb | 0xbd..=0xbf, _, _, _, _, ..] => 5,
             [0x48, 0x8d, reg, _, _, _, _, ..] if reg & 0xc7 == 5 && *reg != 0x25 => 7,
             [0x48, 0x8b, reg, 0x24, ..] if reg & 0xc7 == 4 && *reg != 0x24 => 4,

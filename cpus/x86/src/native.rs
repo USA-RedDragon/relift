@@ -3,7 +3,7 @@
 mod outline;
 mod unit;
 
-pub use outline::outlined;
+pub use outline::{outlined, outlined_data};
 
 /// A boundary proven by the guest to return or to terminate execution.
 #[derive(Debug, PartialEq, Eq)]
@@ -34,14 +34,14 @@ pub struct Site {
     pub arg: u64,
 }
 
-/// An immutable executable copy. Original guest bytes remain readable as data.
+/// An immutable executable copy. A direct view replaces the corresponding text pages.
 #[derive(Debug)]
 pub struct Plan {
     /// Original guest entry address.
     pub entry: u64,
     /// Patched instructions up to the proven exit, excluding trailing data.
     pub code: Vec<u8>,
-    /// Boundaries in execution order.
+    /// Boundaries sorted by their guest addresses.
     pub sites: Vec<Site>,
     /// Native calls push one return address below the entry stack pointer.
     pub stack_slot: bool,
@@ -247,6 +247,33 @@ mod tests {
         bad[28] = 5;
         let gap = make(&bad).unwrap();
         assert_eq!(&gap.code[27..29], &[0xcc, 0xcc]);
+    }
+
+    #[test]
+    fn rip_relative_data_needs_explicit_permission() {
+        let text = [
+            0xc6, 5, 93, 0, 0, 0, b'p', 0x8b, 5, 87, 0, 0, 0, 0xff, 0x15, 1, 0, 0, 0,
+        ];
+        let starts = [(0, 0), (7, 0), (13, 0)];
+        let make = |tracked: bool| {
+            outlined_data(
+                0,
+                &text,
+                starts,
+                |_| Some(Boundary::Exit),
+                |addr, size, store| {
+                    addr == 100
+                        && if store {
+                            size == 1 && !tracked
+                        } else {
+                            size == 4
+                        }
+                },
+            )
+        };
+        assert!(make(true).is_err());
+        let result = make(false);
+        assert_eq!(&result.unwrap().code[..13], &text[..13]);
     }
 
     #[test]
