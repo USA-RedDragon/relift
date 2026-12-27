@@ -208,15 +208,13 @@ impl State<'_> {
         }
     }
     pub(in crate::lift) fn reg_copy(&self, a: u128, b: u128, next: &Next) {
-        let Next::Const(pc) = *next else {
-            unreachable!()
-        };
+        let pc = self.pc(*next);
         match a {
             11 => self.finish_sum(ACC[2 + (b as usize & 1)], self.product(0), false),
             12 if matches!(b, 24 | 25) => {
-                self.finish_sum(ACC[(b - 22) as usize], self.wide(pc.into()), false)
+                self.finish_sum(ACC[(b - 22) as usize], self.z(pc, 64), false)
             }
-            12 => self.mov_dst(b, self.k((pc & 65535).into())),
+            12 => self.mov_dst(b, self.z(pc, 16)),
             _ => self.mov_dst(b, self.mov_src(a)),
         }
     }

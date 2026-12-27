@@ -558,13 +558,6 @@ fn branch(
     mask: u128,
     clear: bool,
 ) -> Next {
-    let Next::Const(not_taken) = next else {
-        unreachable!()
-    };
-    let taken = (address as u64 + relative as u64 * not_taken) & 0x3ffff;
-    if mask == 0 {
-        return Next::Const(taken);
-    }
     let flags = b.get(FLAGS);
     let test = b.konst(Width::W16, mask);
     let bits = b.and(flags, test);
@@ -575,10 +568,43 @@ fn branch(
         relift_ir::CmpOp::Ne
     };
     let cond = b.cmp(op, bits, zero);
-    Next::Select {
-        cond,
-        taken,
-        not_taken,
+    transfer(b, next, address, relative, cond, mask == 0)
+}
+fn transfer(
+    b: &mut Builder,
+    next: Next,
+    address: u128,
+    relative: u128,
+    cond: relift_ir::Value,
+    always: bool,
+) -> Next {
+    match next {
+        Next::Const(not_taken) => {
+            let taken = (address as u64 + relative as u64 * not_taken) & 0x3ffff;
+            if always {
+                Next::Const(taken)
+            } else {
+                Next::Select {
+                    cond,
+                    taken,
+                    not_taken,
+                }
+            }
+        }
+        Next::Dynamic(pc) => {
+            let mut target = b.konst(Width::W32, address);
+            if relative != 0 {
+                let mask = b.konst(Width::W32, 0x3ffff);
+                let sum = b.add(pc, target);
+                target = b.and(sum, mask);
+            }
+            Next::Dynamic(if always {
+                target
+            } else {
+                b.select(cond, target, pc)
+            })
+        }
+        _ => unreachable!(),
     }
 }
 
@@ -594,6 +620,16 @@ pub fn lift(pc: u32, word: u16) -> Result<Block, u16> {
 
 /// Lift one instruction, rejecting a missing extension before creating any IR.
 pub fn lift_words(pc: u32, words: &[u16]) -> Result<Block, u16> {
+    build(pc, words, false)
+}
+
+/// Emit a runtime step. The dispatcher supplies the result of rl_teak_sequence
+/// through teak_next_pc before entering the compiled instruction.
+pub fn lift_sequenced(pc: u32, words: &[u16]) -> Result<Block, u16> {
+    build(pc, words, true)
+}
+
+fn build(pc: u32, words: &[u16], sequenced: bool) -> Result<Block, u16> {
     let word = *words.first().ok_or(0u16)?;
     let (id, _, len) = crate::decode(word).ok_or(word)?;
     let raw = match len {
@@ -602,7 +638,11 @@ pub fn lift_words(pc: u32, words: &[u16]) -> Result<Block, u16> {
         _ => return Err(word),
     };
     let mut b = Builder::new(registers(), Width::W32, u64::from(pc));
-    let mut next = Next::Const(u64::from(pc.wrapping_add(len as u32) & 0x3ffff));
+    let mut next = if sequenced {
+        Next::Dynamic(b.intrinsic("teak_next_pc", &[], Some(Width::W32)))
+    } else {
+        Next::Const(u64::from(pc.wrapping_add(len as u32) & 0x3ffff))
+    };
     if crate::named_stop(word).is_some() {
         return Err(word);
     }

@@ -17,5 +17,5 @@ for dep in cpus/teak core/emit core/ir core/guest core/cache; do
 done
 cargo run --offline --manifest-path "$out/Cargo.toml" -- "$out"
 "$out/oracle" < "$out/inputs" > "$out/vectors"
-clang -include cpus/teak/gen/bus.h -std=c11 -O0 -mcx16 -D_GNU_SOURCE -Iruntime/core/include -Iruntime/cpus/arm64/include -Iruntime/core -Iruntime/cpus/arm64 "$out"/shard*.c "$out/cases.c" cpus/teak/gen/check.c -o "$out/check"
+clang -include cpus/teak/gen/bus.h -std=c11 -O0 -mcx16 -D_GNU_SOURCE -Iruntime/cpus/teak/include -Iruntime/core/include -Iruntime/cpus/arm64/include -Iruntime/core -Iruntime/cpus/arm64 "$out"/shard*.c "$out/cases.c" cpus/teak/gen/check.c -o "$out/check"
 "$out/check" < "$out/vectors"

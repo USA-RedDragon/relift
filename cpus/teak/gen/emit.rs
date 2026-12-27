@@ -1,6 +1,6 @@
 //! Emit one function per control word for the Teakra differential check.
 
-use relift_cpu_teak::{decode, lift_words, registers};
+use relift_cpu_teak::{decode, lift_sequenced, registers};
 use relift_emit::{Function, Insn, Options, emit};
 use relift_guest::{Frontend, Home, LiftFailure};
 use relift_ir::{Block, CryptoOp, FpOp, Reg, RegFile, Width};
@@ -26,7 +26,7 @@ impl Frontend for Check {
             .chunks_exact(2)
             .map(|v| u16::from_le_bytes([v[0], v[1]]))
             .collect();
-        lift_words(pc as u32, &words).map_err(|w| LiftFailure {
+        lift_sequenced(pc as u32, &words).map_err(|w| LiftFailure {
             insn: w.into(),
             message: "unsupported Teak word".into(),
         })
@@ -39,6 +39,7 @@ impl Frontend for Check {
     }
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
         match name {
+            "teak_next_pc" => Some("teak_next".into()),
             "teak_check_loop"
             | "teak_read_if"
             | "teak_store_if"
@@ -202,7 +203,7 @@ fn main() {
             let block = Check
                 .lift(
                     &[word.to_le_bytes(), imm.to_le_bytes()].concat(),
-                    u64::from(word) * 4 + 2 * u64::from(id == 110 && (word >> 4) & 127 == 63),
+                    if word == 0 { 2 } else { u64::from(word) * 4 },
                 )
                 .unwrap();
             block.verify().unwrap();
@@ -240,6 +241,11 @@ fn main() {
     table.push_str("const rl_fn cases[65536] = {\n");
     for (word, _) in &blocks {
         writeln!(table, "    [{word}] = control_{word},").unwrap();
+    }
+    table.push_str("};\n");
+    table.push_str("const uint32_t sequential[65536] = {\n");
+    for (word, b) in &blocks {
+        writeln!(table, "    [{word}] = {},", b.pc + u64::from(b.len)).unwrap();
     }
     table.push_str("};\n");
     relift_cache::write_if_changed(&dir.join("cases.c"), table.as_bytes()).unwrap();

@@ -95,7 +95,7 @@ int main() {
     };
     unsigned word, form, imm, length;
     while (std::scanf("%u%u%u%u", &word, &form, &imm, &length) == 4) {
-        const unsigned pc = word * 4 + 2 * (form == 110 && ((word >> 4) & 127) == 63);
+        const unsigned pc = word == 0 ? 2 : word * 4;
 
         for (int trial = 0; trial < 8; ++trial) {
             state = {};
@@ -208,6 +208,18 @@ int main() {
                 address = rng() & 0x1ffff;
                 memory.ProgramWrite(address, rng() & 3);
                 memory.ProgramWrite(address + 1, rng());
+            }
+            if (form == 0 || form == 89 || form == 104 || form == 105 || (form >= 107 && form <= 113) || (form == 225 && (word & 31) == 12)) {
+                state.rep = trial < 3;
+                state.repc = trial;
+                state.bcn = trial < 2 ? 0 : (trial % 3) + 1;
+                state.lp = state.bcn != 0;
+                if (state.lp) {
+                    auto& f = state.bkrep_stack[state.bcn-1];
+                    f.end = pc + length - 1 - (trial == 2);
+                    f.start = (pc + 0x1ff42) & 0x3ffff;
+                    f.lc = (trial & 1) ? 0 : 123;
+                }
             }
             memory.ProgramWrite(pc, word);
             memory.ProgramWrite(pc + 1, imm);

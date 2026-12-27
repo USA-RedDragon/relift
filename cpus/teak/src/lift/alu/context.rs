@@ -93,13 +93,20 @@ impl State<'_> {
             self.set(FLAGS, self.sel(exchange, self.get(FLAGS), flags));
         }
     }
-    fn save_pc(&self, pc: u64, active: V) {
+    pub(super) fn pc(&self, next: Next) -> V {
+        match next {
+            Next::Const(x) => self.z(self.wide(x.into()), 32),
+            Next::Dynamic(pc) => pc,
+            _ => unreachable!(),
+        }
+    }
+    fn save_pc(&self, pc: V, active: V) {
         let sp = self.get(SP);
         let first = self.sub(sp, self.k(1));
         let second = self.sub(sp, self.k(2));
         let cpc = self.bit(self.get(M3), 14);
-        let hi = self.k((pc >> 16).into());
-        let lo = self.k((pc & 65535).into());
+        let hi = self.field(pc, 16, 16);
+        let lo = self.z(pc, 16);
         for (addr, val) in [
             (first, self.sel(cpc, hi, lo)),
             (second, self.sel(cpc, lo, hi)),
@@ -117,26 +124,20 @@ impl State<'_> {
         cc: u128,
         next: &mut Next,
     ) {
-        let Next::Const(pc) = *next else {
-            unreachable!()
-        };
+        let pc = self.pc(*next);
         let cond = self.passes(cc);
         self.save_pc(pc, cond);
-        let taken = (address as u64 + relative as u64 * pc) & 0x3ffff;
-        *next = if cc == 0 {
-            Next::Const(taken)
-        } else {
-            Next::Select {
-                cond,
-                taken,
-                not_taken: pc,
-            }
-        };
+        *next = transfer(
+            &mut self.b.borrow_mut(),
+            *next,
+            address,
+            relative,
+            cond,
+            cc == 0,
+        );
     }
     pub(in crate::lift) fn call_acc(&self, a: u128, full: u128, next: &mut Next) {
-        let Next::Const(pc) = *next else {
-            unreachable!()
-        };
+        let pc = self.pc(*next);
         self.save_pc(pc, self.bit(self.k(1), 0));
         let target = self.and(
             self.get(ACC[2 + a as usize]),
@@ -151,9 +152,7 @@ impl State<'_> {
         drop: u128,
         next: &mut Next,
     ) {
-        let Next::Const(pc) = *next else {
-            unreachable!()
-        };
+        let pc = self.pc(*next);
         let cond = self.passes(cc);
         let sp = self.get(SP);
         let read = |p| {
@@ -175,6 +174,6 @@ impl State<'_> {
             self.context(1);
         }
         self.predicate(cond);
-        *next = Next::Dynamic(self.sel(cond, target, self.z(self.wide(pc.into()), 32)));
+        *next = Next::Dynamic(self.sel(cond, target, pc));
     }
 }

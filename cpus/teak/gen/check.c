@@ -1,9 +1,12 @@
 #include <relift/arm64/abi.h>
+#include <relift/teak/sequence.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 extern const rl_fn cases[65536];
-uint64_t teak_regs[102];
+extern const uint32_t sequential[65536];
+uint64_t teak_regs[RL_TEAK_SLOTS];
+uint32_t teak_next;
 static unsigned target, accesses, word;
 void teak_check_loop(unsigned invalid) { if (invalid) abort(); }
 void teak_check_minus_modulo(unsigned unsupported) { if (unsupported) { fprintf(stderr,"%04x unsupported modulo\n",word); abort(); } }
@@ -45,6 +48,7 @@ int main(void) {
         for (unsigned i = 0; i < 2 * slots + 1; i++) if (scanf("%llu", &values[i]) != 1) return 2;
         for (unsigned i = 0; i < slots; i++) teak_regs[i] = values[i];
         if (scanf("%u", &accesses) != 1) return 5;
+        teak_next = rl_teak_sequence(teak_regs, sequential[word]);
         target = 0;
         if (cases[word](&c, mem) != RL_OK || target != values[2 * slots]) { fprintf(stderr,"%04x pc expected %llu got %u\n",word,values[2*slots],target); return 3; }
         for (unsigned i = 0; i < slots; i++) {

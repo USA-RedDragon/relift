@@ -47,15 +47,13 @@ impl State<'_> {
         self.set(REP, self.k(1));
     }
     pub(in crate::lift) fn block_repeat(&self, k: u128, v: u128, end: u128, next: &Next) {
-        let Next::Const(pc) = *next else {
-            unreachable!()
-        };
-        let pc = u128::from(pc);
-        let end = if k == 0 { end | (pc & 0x30000) } else { end };
+        let pc = self.pc(*next);
+        let hi = self.field(pc, 16, 2);
+        let end_hi = if k == 0 { hi } else { self.k(end >> 16) };
         let data = [
-            self.k(pc & 65535),
+            self.z(pc, 16),
             self.k(end & 65535),
-            self.k((pc >> 16) | ((end >> 16) << 8)),
+            self.or(hi, self.sh(end_hi, 8)),
             self.repeat_source(k, v),
         ];
         let n = self.depth();
