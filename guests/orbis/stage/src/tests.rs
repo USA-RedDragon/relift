@@ -1,4 +1,5 @@
 use super::*;
+use relift_orbis_formats::synth::{self, Spec};
 
 #[test]
 fn download_mount_emits_only_valid_effective_ps5_metadata() {
@@ -21,17 +22,21 @@ fn download_mount_emits_only_valid_effective_ps5_metadata() {
     let param = sys.join("param.json");
     let target = sys.join("target-param.json");
     let origin = sys.join("origin-param.json");
-    write_if_changed(&param, br#"{"titleId":"TEST00001","downloadDataSize":7}"#).unwrap();
     write_if_changed(&origin, br#"{"titleId":"TEST00002","downloadDataSize":8}"#).unwrap();
+    assert!(!emit(true).contains("rl_orbis_download_mount_configure("));
+    write_if_changed(&param, br#"{"titleId":"TEST00001","downloadDataSize":7}"#).unwrap();
     assert!(emit(true).contains("rl_orbis_download_mount_configure(\"TEST00001\", 7ull)"));
     write_if_changed(&target, br#"{"titleId":"TEST00003","downloadDataSize":9}"#).unwrap();
     let generated = emit(true);
-    let (before_run, _) = generated.split_once("rl_orbis_run(&program)").unwrap();
+    let (before_run, _) = generated
+        .split_once("rl_orbis_run_with_companions(&program,")
+        .unwrap();
     assert!(before_run.contains("rl_orbis_download_mount_configure(\"TEST00003\", 9ull)"));
     assert!(!emit(false).contains("rl_orbis_download_mount_configure("));
     for bytes in [
         br#"{"titleId":"TEST00003","downloadDataSize":0}"#.as_slice(),
         br#"{"titleId":"../bad","downloadDataSize":9}"#,
+        br#"{"downloadDataSize":9}"#,
         br#"{"titleId":"TEST00003","downloadDataSize":"9"}"#,
     ] {
         write_if_changed(&target, bytes).unwrap();
@@ -41,10 +46,13 @@ fn download_mount_emits_only_valid_effective_ps5_metadata() {
     let error = Launch::snapshot(true, "sample".into(), Some(&app))
         .err()
         .unwrap();
-    assert!(error.to_string().contains("ambiguous PS5 package memory parameters"));
+    assert!(
+        error
+            .to_string()
+            .contains("ambiguous PS5 package memory parameters")
+    );
     std::fs::remove_dir_all(app).unwrap();
 }
-use relift_orbis_formats::synth::{self, Spec};
 
 #[test]
 fn ps5_program_c_distinguishes_empty_and_nonempty_tls_headers() {

@@ -229,6 +229,8 @@ _Noreturn void rl_orbis_stop(const char *kind, const char *fmt, ...) RL_PRINTF(2
 int rl_orbis_fs_init(const char *app0);
 /** @brief Closes every guest descriptor but the standard ones. */
 void rl_orbis_fs_reset(void);
+/** @brief Set the PS5 download mount metadata before launch; zero or invalid metadata disables it. */
+void rl_orbis_download_mount_configure(const char *title_id, uint64_t declared_size);
 /** @brief pread on a guest descriptor: the count or a negative FreeBSD errno. */
 int64_t rl_orbis_fd_pread(int fd, void *buf, size_t n, uint64_t off);
 /** @brief Delivers pending unblocked signals of the calling thread. */

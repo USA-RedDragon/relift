@@ -1,0 +1,221 @@
+static char download_id[10];
+static fs_handle download_root = FS_HANDLE_INVALID;
+static bool download_announced;
+
+void rl_orbis_download_mount_configure(const char *title_id, uint64_t declared_size)
+{
+    pthread_mutex_lock(&g_mount_lock);
+    if (download_root != FS_HANDLE_INVALID) {
+        fs_host_close(download_root);
+        download_root = FS_HANDLE_INVALID;
+    }
+    download_announced = false;
+    download_id[0] = 0;
+    if (declared_size && title_id && strlen(title_id) == sizeof download_id - 1 &&
+        strspn(title_id, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == 4 && strspn(title_id + 4, "0123456789") == 5)
+        memcpy(download_id, title_id, sizeof download_id);
+    pthread_mutex_unlock(&g_mount_lock);
+}
+
+static bool download_same_directory(fs_handle a, fs_handle b)
+{
+    if (b == FS_HANDLE_INVALID)
+        return false;
+#ifdef _WIN32
+    BY_HANDLE_FILE_INFORMATION x, y;
+    return !GetFileInformationByHandle(a, &x) || !GetFileInformationByHandle(b, &y) ||
+           (x.dwVolumeSerialNumber == y.dwVolumeSerialNumber &&
+            x.nFileIndexHigh == y.nFileIndexHigh && x.nFileIndexLow == y.nFileIndexLow);
+#else
+    struct stat x, y;
+    return fstat(a, &x) || fstat(b, &y) || (x.st_dev == y.st_dev && x.st_ino == y.st_ino);
+#endif
+}
+
+static size_t download_volume_length(const char *path)
+{
+#ifdef _WIN32
+    return ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) &&
+           path[1] == ':' && (path[2] == '/' || path[2] == '\\') ? 3 : 0;
+#else
+    return path[0] == '/' ? 1 : 0;
+#endif
+}
+
+static fs_handle download_open_root(void)
+{
+    char key[sizeof download_id + 4], path[PATH_BYTES], full[PATH_BYTES];
+    snprintf(key, sizeof key, "ps5-%s", download_id);
+    if (!rl_file_save_path(path, sizeof path, key, "")) {
+        errno = ENAMETOOLONG;
+        return FS_HANDLE_INVALID;
+    }
+    if (!download_volume_length(path) && !*rl_setting_str("save.dir")) {
+        char user[PATH_BYTES];
+        if (!rl_settings_user_dir(user, sizeof user, "relift") ||
+            snprintf(path, sizeof path, "%s/save/%s", user, key) >= (int)sizeof path) {
+            errno = ENAMETOOLONG;
+            return FS_HANDLE_INVALID;
+        }
+    }
+    if (!rl_file_save_path_in(full, sizeof full, path, "download0")) {
+        errno = ENAMETOOLONG;
+        return FS_HANDLE_INVALID;
+    }
+#ifdef _WIN32
+    for (char *p = full; *p; p++)
+        if (*p == '\\')
+            *p = '/';
+#endif
+    size_t volume = download_volume_length(full);
+    if (!volume) {
+        errno = EACCES;
+        return FS_HANDLE_INVALID;
+    }
+    char root[4] = {0};
+    memcpy(root, full, volume);
+    fs_handle cur = fs_host_user_base(root);
+    for (char *p = full + volume; cur != FS_HANDLE_INVALID;) {
+        if (download_same_directory(cur, g_root)) {
+            fs_host_close(cur);
+            errno = EACCES;
+            return FS_HANDLE_INVALID;
+        }
+        p += strspn(p, "/");
+        if (!*p)
+            break;
+        char *end = p + strcspn(p, "/");
+        bool more = *end != 0;
+        *end = 0;
+        if (!strcmp(p, ".") || !strcmp(p, "..") || strpbrk(p, "\\:") || strlen(p) > FS_GUEST_PATH) {
+            fs_host_close(cur);
+            errno = EACCES;
+            return FS_HANDLE_INVALID;
+        }
+        fs_handle next = fs_host_directory(cur, p);
+        if (next == FS_HANDLE_INVALID && errno == ENOENT && (!fs_host_mkdir(cur, p) || errno == EEXIST))
+            next = fs_host_directory(cur, p);
+        int error = errno;
+        fs_host_close(cur);
+        errno = error;
+        cur = next;
+        p = end + more;
+    }
+    return cur;
+}
+
+static fs_handle download_directory(int *error)
+{
+    if (!download_id[0] || !rl_orbis_ps5_space()) {
+        *error = ENOENT;
+        return FS_HANDLE_INVALID;
+    }
+    if (download_root == FS_HANDLE_INVALID)
+        download_root = download_open_root();
+    if (download_root == FS_HANDLE_INVALID) {
+        *error = errno;
+        return FS_HANDLE_INVALID;
+    }
+    if (!download_announced) {
+        download_announced = true;
+        rl_log(RL_LOG_INFO, "orbis-fs", "compatibility assumption: positive downloadDataSize enables persistent /download0; no console quota is emulated");
+    }
+    fs_handle dir = fs_host_directory(download_root, ".");
+    *error = errno;
+    return dir;
+}
+
+static bool is_download0(const char *path)
+{
+    return !strncmp(path, "/download0", 10) && (!path[10] || path[10] == '/');
+}
+
+static const char *mutation_mount(const char *path, unsigned index)
+{
+    if (is_download0(path))
+        return index ? "mount root: /download0 (destination)" : "mount root: /download0";
+    if (!strncmp(path, "/temp0", 6) && (!path[6] || path[6] == '/'))
+        return index ? "mount root: /temp0 (destination)" : "mount root: /temp0";
+    return index ? "mount root: unrecognized (destination)" : "mount root: unrecognized";
+}
+
+static int download_entry_errno(fs_handle parent, const char *leaf)
+{
+    fs_entry st;
+    if (fs_host_stat(parent, leaf, &st))
+        return errno;
+    if (st.link || (!st.directory && !st.regular))
+        return EACCES;
+    return st.directory ? 0 : ENOTDIR;
+}
+
+/** @brief Mkdir-only compatibility policy: a positive declaration permits a private host mount.
+ * obSCEne FW 12.40 statfs failed on /download0 in its public probe context;
+ * native presence, persistence, quota/size units and stat mode/owner are unverified.
+ * Ordinary directory errors use FreeBSD 11.4 mkdir(2), not measured Sony results.
+ */
+static int download_mkdir(rl_orbis_call *k, char *path)
+{
+    const char *api = "sceKernelMkdir";
+    int error = 0;
+    for (const char *p = path + 10; *p;) {
+        const char *s = ++p;
+        p += strcspn(s, "/");
+        size_t n = (size_t)(p - s);
+        if (n > FS_GUEST_PATH)
+            return RL_ORBIS_ENAMETOOLONG;
+        if ((n == 2 && !memcmp(s, "..", n)) || memchr(s, '\\', n) || memchr(s, ':', n))
+            return RL_ORBIS_EACCES;
+    }
+    pthread_mutex_lock(&g_mount_lock);
+    bool enabled = download_id[0] && rl_orbis_ps5_space();
+    fs_handle dir = enabled && (uint32_t)k->a[1] == 0777 ? download_directory(&error) : FS_HANDLE_INVALID;
+    pthread_mutex_unlock(&g_mount_lock);
+    if (!enabled || (uint32_t)k->a[1] != 0777)
+        rl_orbis_stop_import_args_detail(k->a, "orbis-fs", api,
+            enabled ? "unsupported directory mode" : "no writable guest mount registered", mutation_mount(path, 0));
+    if (dir == FS_HANDLE_INVALID) {
+        if (error == ENOSPC)
+            return RL_ORBIS_ENOSPC;
+        rl_orbis_stop_import_args_detail(k->a, "orbis-fs", api, "could not open confined save mount", mutation_mount(path, 0));
+    }
+    char *p = path + 10;
+    while (true) {
+        p += strspn(p, "/");
+        if (!*p) {
+            error = EEXIST;
+            break;
+        }
+        char *end = p + strcspn(p, "/");
+        char *rest = end + strspn(end, "/");
+        *end = 0;
+        if (!strcmp(p, ".")) {
+            p = rest;
+            continue;
+        }
+        error = download_entry_errno(dir, p);
+        if (!*rest) {
+            if (error == ENOENT)
+                error = fs_host_mkdir(dir, p) ? errno : 0;
+            else if (!error || error == ENOTDIR)
+                error = EEXIST;
+            break;
+        }
+        if (error)
+            break;
+        fs_handle next = fs_host_directory(dir, p);
+        error = errno;
+        if (next == FS_HANDLE_INVALID)
+            break;
+        fs_host_close(dir);
+        dir = next;
+        p = rest;
+    }
+    fs_host_close(dir);
+    switch (error) {
+    case 0: case ENOENT: case EEXIST: case ENOTDIR: case EACCES: case ENOSPC: case ENAMETOOLONG: case EROFS:
+        return error ? guest_errno(error) : 0;
+    default:
+        rl_orbis_stop_import_args_detail(k->a, "orbis-fs", api, "unsupported host mkdir result", "mount root: /download0");
+    }
+}

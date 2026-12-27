@@ -8,6 +8,8 @@
  */
 #include "orbis_int.h"
 #include "hle_handlers.h"
+#include <relift/filesave.h>
+#include <relift/settings.h>
 
 #include <dirent.h>
 #include <errno.h>
@@ -413,14 +415,16 @@ static void drop_dir(void *data)
     free(d);
 }
 
-static int read_only_path(uint64_t addr, const char *api)
+#include "download_mount.inc"
+
+static int read_only_path(rl_orbis_call *k, unsigned index, const char *api)
 {
     char path[PATH_BYTES];
-    int e = copy_guest_path(addr, path, api);
+    int e = copy_guest_path(k->a[index], path, api);
     if (e)
         return e;
     if (!is_app0(path))
-        rl_orbis_stop("orbis-fs", "%s: no writable guest mount registered", api);
+        rl_orbis_stop_import_args_detail(k->a, "orbis-fs", api, "no writable guest mount registered", mutation_mount(path, index));
     fs_handle parent;
     const char *leaf;
     bool directory;
@@ -432,9 +436,9 @@ static int read_only_path(uint64_t addr, const char *api)
 
 static int refuse_app0_write(rl_orbis_call *k, const char *api, bool rename, bool utimes)
 {
-    int e = read_only_path(k->a[0], api);
+    int e = read_only_path(k, 0, api);
     if (!e && rename)
-        e = read_only_path(k->a[1], api);
+        e = read_only_path(k, 1, api);
     if (!e && utimes && k->a[1]) {
         uint8_t times[32];
         if (!rl_orbis_guest_accessible(k->a[1], sizeof times, RL_VM_R) || !rl_orbis_read(k->a[1], times, sizeof times))
@@ -448,7 +452,15 @@ static int refuse_app0_write(rl_orbis_call *k, const char *api, bool rename, boo
 uint64_t h_sceKernelUnlink(rl_orbis_call *k) { return rl_orbis_sce_error(refuse_app0_write(k, "sceKernelUnlink", false, false)); }
 uint64_t h_sceKernelRename(rl_orbis_call *k) { return rl_orbis_sce_error(refuse_app0_write(k, "sceKernelRename", true, false)); }
 uint64_t h_sceKernelUtimes(rl_orbis_call *k) { return rl_orbis_sce_error(refuse_app0_write(k, "sceKernelUtimes", false, true)); }
-uint64_t h_sceKernelMkdir(rl_orbis_call *k) { return rl_orbis_sce_error(refuse_app0_write(k, "sceKernelMkdir", false, false)); }
+uint64_t h_sceKernelMkdir(rl_orbis_call *k)
+{
+    const char *api = "sceKernelMkdir";
+    char path[PATH_BYTES];
+    int error = copy_guest_path(k->a[0], path, api);
+    if (!error)
+        error = is_download0(path) ? download_mkdir(k, path) : refuse_app0_write(k, api, false, false);
+    return rl_orbis_sce_error(error);
+}
 uint64_t h_sceKernelRmdir(rl_orbis_call *k) { return rl_orbis_sce_error(refuse_app0_write(k, "sceKernelRmdir", false, false)); }
 uint64_t h_rmdir(rl_orbis_call *k) { return rl_orbis_fail(refuse_app0_write(k, "rmdir", false, false)); }
 uint64_t h_unlink(rl_orbis_call *k) { return rl_orbis_fail(refuse_app0_write(k, "unlink", false, false)); }

@@ -8170,8 +8170,6 @@ TEST(orbis_files_read_only_under_app0_with_freebsd_stat_and_flags)
 }
 
 #ifndef _WIN32
-extern void rl_orbis_download_mount_configure(const char *, uint64_t) __attribute__((weak));
-
 static int run_download_mkdir(void *root)
 {
     rl_orbis_segment segs[2];
@@ -8188,8 +8186,7 @@ static int run_download_mkdir(void *root)
     rl_settings_declare_runtime();
     if (rl_settings_set("save.dir", root) != RL_SETTING_OK)
         return 94;
-    if (rl_orbis_download_mount_configure)
-        rl_orbis_download_mount_configure("TEST00002", 17);
+    rl_orbis_download_mount_configure("TEST00002", 17);
     return rl_orbis_run(&p);
 }
 
@@ -8215,7 +8212,7 @@ TEST(orbis_mkdir_download_mount_creates_only_a_confined_child)
     rl_settings_declare_runtime();
     CHECK_EQ(rl_settings_set("save.dir", dir.path), RL_SETTING_OK);
     CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
-    CHECK(rl_orbis_download_mount_configure != NULL);
+
     char id[] = "TEST00001";
     rl_orbis_download_mount_configure(id, 1);
     id[4] = '9';

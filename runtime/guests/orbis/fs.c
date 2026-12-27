@@ -110,6 +110,7 @@ int rl_orbis_fs_init(const char *app0)
 
 void rl_orbis_fs_reset(void)
 {
+    rl_orbis_download_mount_configure(NULL, 0);
     rl_orbis_sce_fs_mount(NULL);
     pthread_mutex_lock(&g_lock);
     for (int i = 3; i < MAX_FDS; i++) {

@@ -11,6 +11,7 @@ use relift_progress::{Discovery, Line, Paint, count, discover_events, noun, trac
 use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
 
 mod companions;
+mod download;
 mod emission;
 mod memory;
 mod metadata;
@@ -133,6 +134,7 @@ struct Project {
 struct Launch {
     title: String,
     app: Option<String>,
+    download: Option<download::Mount>,
     memory: Option<memory::Parameters>,
     unavailable_companions: Vec<std::ffi::OsString>,
 }
@@ -142,6 +144,7 @@ impl Launch {
         Ok(Self {
             title,
             app: app.map(|path| path.display().to_string()),
+            download: download::snapshot(ps5, app),
             memory: memory::snapshot(ps5, app)?,
             unavailable_companions: Vec::new(),
         })
@@ -733,6 +736,14 @@ extern int relift_info_main(void);
 "#,
         );
     }
+    if let Some(mount) = &launch.download {
+        writeln!(
+            c,
+            "    rl_orbis_download_mount_configure({}, {}ull);",
+            c_string(&mount.title_id),
+            mount.declared_size
+        )?;
+    }
     if p.ps5 {
         let rows = if companion_count == 0 {
             "NULL"
@@ -746,5 +757,6 @@ extern int relift_info_main(void);
     } else {
         c.push_str("    return rl_finish_main(rl_orbis_run(&program));\n}");
     }
+
     Ok(c)
 }
