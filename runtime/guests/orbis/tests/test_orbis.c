@@ -184,7 +184,7 @@ static const char *const g_imports[] = {
     "sceAgcDcbRewindGetSize",
     "sceAgcCbNop",
     "sceAgcDcbWriteData", "sceAgcDcbWriteDataGetSize",
-    "sceAgcCbDispatch", "sceAgcAcbDispatchIndirect", "sceAgcDcbDispatchIndirect", "sceAgcDcbDrawIndexAuto", "sceAgcCbReleaseMem", "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
+    "sceAgcCbDispatch", "sceAgcAcbDispatchIndirect", "sceAgcDcbDispatchIndirect", "sceAgcDcbDrawIndex", "sceAgcDcbDrawIndexAuto", "sceAgcCbReleaseMem", "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
     "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
     "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent", "sceVideoOutClose", "sceVideoOutOpen",
@@ -7411,6 +7411,67 @@ TEST(orbis_ps4_raw_readiness_select) { raw_select_contract(false, 93); }
 TEST(orbis_ps5_raw_readiness_pselect) { raw_select_contract(true, 522); }
 TEST(orbis_ps4_raw_readiness_pselect) { raw_select_contract(false, 522); }
 #endif
+TEST(orbis_ps5_agc_indexed_draw_builder_matches_measured_pm4)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t first = INSTANCE_WORDS + 4, end = first + 24;
+    const uint64_t record[] = { INSTANCE_WORDS, end, first, end };
+    const uint32_t source = 0x12345678;
+    const uint32_t expected[] = { 0xc0042700, 3, source, 0, 3, 0 };
+    for (unsigned flags = 0; flags < 3; ++flags) {
+        uint32_t got[8];
+        memset(got, 0xa5, sizeof got);
+        CHECK(rl_orbis_write(INSTANCE_WORDS, got, sizeof got));
+        CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
+        CHECK_EQ(H6("sceAgcDcbDrawIndex", INSTANCE_DCB, 3, source, flags, 0, 0), first);
+        CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), end);
+        CHECK(rl_orbis_read(INSTANCE_WORDS, got, sizeof got));
+        CHECK(!memcmp(got + 1, expected, sizeof expected));
+        CHECK_EQ(got[0], 0xa5a5a5a5);
+        CHECK_EQ(got[7], 0xa5a5a5a5);
+        rl_orbis_pm4_draw seen = { 0 };
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10,
+            (rl_orbis_pm4_callbacks){ .user = &seen, .draw = record_agc_draw });
+        CHECK(p != NULL);
+        bool ok = rl_orbis_pm4_run(p, first, sizeof expected / sizeof expected[0]);
+        rl_orbis_pm4_free(p);
+        CHECK(ok);
+        CHECK_EQ(seen.addr, first);
+        CHECK_EQ(seen.index_addr, source);
+        CHECK_EQ(seen.index_max, 3);
+        CHECK_EQ(seen.count, 3);
+        CHECK_EQ(seen.initiator, 0);
+    }
+}
+
+#ifndef _WIN32
+static int agc_unmeasured_indexed_draw(void *arg)
+{
+    unsigned mode = *(const unsigned *)arg;
+    g_c = boot(NULL);
+    if (!g_c)
+        return 91;
+    const uint64_t start = INSTANCE_WORDS, end = start + (mode == 4 ? 20 : 24);
+    const uint64_t row[] = { start, end, start, end };
+    if (!rl_orbis_write(INSTANCE_DCB, row, sizeof row))
+        return 92;
+    uint64_t source = mode == 0 ? UINT64_C(0x112345678) : mode == 1 ? 0x12345679 : 0x12345678;
+    (void)H6("sceAgcDcbDrawIndex", INSTANCE_DCB, mode == 2 ? 6 : 3, source, mode == 3 ? 3 : 0, 0, 0);
+    return 0;
+}
+
+TEST(orbis_ps5_agc_indexed_draw_builder_refuses_unmeasured_forms)
+{
+    for (unsigned mode = 0; mode < 5; ++mode) {
+        char out[4096];
+        CHECK_EQ(in_child(agc_unmeasured_indexed_draw, &mode, out, sizeof out), 70);
+        CHECK(strstr(out, "sceAgcDcbDrawIndex:"));
+        CHECK(strstr(out, mode == 4 ? "invalid builder cursor" : "unmeasured indexed draw arguments"));
+    }
+}
+#endif
+
 TEST(orbis_ps5_agc_auto_index_builder_reaches_the_pm4_draw_callback)
 {
     g_c = boot(NULL);

@@ -24,6 +24,7 @@ sceAgcDcbWriteDataGetSize	libSceAgc	ps5
 sceAgcCbDispatch	libSceAgc	ps5
 sceAgcAcbDispatchIndirect	libSceAgc	ps5
 sceAgcDcbDispatchIndirect	libSceAgc	ps5
+sceAgcDcbDrawIndex	libSceAgc	ps5
 sceAgcDcbDrawIndexAuto	libSceAgc	ps5
 sceAgcCbReleaseMem	libSceAgc	ps5
 sceAgcCbSetShRegisterRangeDirect	libSceAgc	ps5

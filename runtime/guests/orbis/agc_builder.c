@@ -555,6 +555,21 @@ uint64_t h_sceAgcCbDispatch(rl_orbis_call *k)
     return at;
 }
 
+/** @brief Emits the observed six-dword DRAW_INDEX_2 form, without reading the indices.
+ * obSCEne de5efc40 agc.c:5024-5053, report-20261013-172400.log:23388-23415.
+ * AMD PAL c5e80007 PFP packet layout: DWORD 3 holds INDEX_BASE_LO.
+ * Only the measured count and flags, and a nonzero aligned low address, are supported. */
+uint64_t h_sceAgcDcbDrawIndex(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDcbDrawIndex";
+    uint32_t count = (uint32_t)k->a[1], flags = (uint32_t)k->a[3];
+    uint64_t source = k->a[2];
+    if (count != 3 || flags > 2 || !source || source > UINT32_MAX || (source & 3))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured indexed draw arguments");
+    const uint32_t packet[] = { 0xc0042700u, count, (uint32_t)source, 0, count, 0 };
+    return append_dcb(k->a[0], packet, sizeof packet, name);
+}
+
 /** @brief Appends the measured automatic-index draw form.
  * obSCEne de5efc40 agc.c:4355-4383, report-20261013-172400.log:23247-23251.
  */
