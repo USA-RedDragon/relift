@@ -46,7 +46,8 @@ static uint64_t table_nid(const char *name)
 }
 
 static const char *const g_imports[] = {
-    "sceAgcDcbSetNumInstances",
+    "sceAgcDcbSetIndexBuffer", "sceAgcDcbSetIndexCount", "sceAgcDcbSetNumInstances",
+    "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
     "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
     "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent", "sceVideoOutClose", "sceVideoOutOpen",
@@ -1116,27 +1117,53 @@ static uint64_t agc_resource_fn(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
-enum { SLOT_DCB_INSTANCES = DATA + 0xd00, INSTANCE_DCB = DATA + 0xd20, INSTANCE_WORDS = DATA + 0xd80 };
+enum {
+    SLOT_DCB_INSTANCES = DATA + 0xd00, SLOT_DCB_INDEX_BASE = DATA + 0xd08, SLOT_DCB_INDEX_COUNT = DATA + 0xd10,
+    SLOT_DCB_STALL = DATA + 0xd18, INSTANCE_DCB = DATA + 0xd20, SLOT_DCB_STALL_SIZE = DATA + 0xd48, INSTANCE_WORDS = DATA + 0xd80,
+};
 
 static uint64_t agc_dcb_instances_fn(rl_ctx *c, uint8_t *mem)
 {
     rl_st64(mem, INSTANCE_DCB, INSTANCE_WORDS);
-    rl_st64(mem, INSTANCE_DCB + 8, INSTANCE_WORDS + 16);
+    rl_st64(mem, INSTANCE_DCB + 8, INSTANCE_WORDS + 48);
     rl_st64(mem, INSTANCE_DCB + 16, INSTANCE_WORDS + 4);
-    rl_st64(mem, INSTANCE_DCB + 24, INSTANCE_WORDS + 16);
-    for (unsigned i = 0; i < 4; ++i)
+    rl_st64(mem, INSTANCE_DCB + 24, INSTANCE_WORDS + 48);
+    for (unsigned i = 0; i < 12; ++i)
         rl_st32(mem, INSTANCE_WORDS + i * 4, 0xace00ff0u + i);
     c->r[RL_X64_RDI] = INSTANCE_DCB;
     c->r[RL_X64_RSI] = 1;
     CALL_SLOT(SLOT_DCB_INSTANCES, CODE + 0xd10, CODE + 0xd00);
     if (c->r[RL_X64_RAX] != INSTANCE_WORDS + 4 || rl_ld64(mem, INSTANCE_DCB + 16) != INSTANCE_WORDS + 12 ||
-        rl_ld64(mem, INSTANCE_DCB) != INSTANCE_WORDS || rl_ld64(mem, INSTANCE_DCB + 8) != INSTANCE_WORDS + 16 ||
-        rl_ld64(mem, INSTANCE_DCB + 24) != INSTANCE_WORDS + 16 || rl_ld32(mem, INSTANCE_WORDS) != 0xace00ff0u ||
+        rl_ld64(mem, INSTANCE_DCB) != INSTANCE_WORDS || rl_ld64(mem, INSTANCE_DCB + 8) != INSTANCE_WORDS + 48 ||
+        rl_ld64(mem, INSTANCE_DCB + 24) != INSTANCE_WORDS + 48 || rl_ld32(mem, INSTANCE_WORDS) != 0xace00ff0u ||
         rl_ld32(mem, INSTANCE_WORDS + 4) != 0xc0002f00u || rl_ld32(mem, INSTANCE_WORDS + 8) != 1 ||
         rl_ld32(mem, INSTANCE_WORDS + 12) != 0xace00ff3u)
         return rl_guest_fatal(c, "test", "the DCB instance-count packet was written incorrectly");
+    c->r[RL_X64_RDI] = INSTANCE_DCB;
+    c->r[RL_X64_RSI] = 0x12345678;
+    CALL_SLOT(SLOT_DCB_INDEX_BASE, CODE + 0xd20, CODE + 0xd10);
+    if (c->r[RL_X64_RAX] != INSTANCE_WORDS + 12 || rl_ld32(mem, INSTANCE_WORDS + 12) != 0xc0012600u ||
+        rl_ld32(mem, INSTANCE_WORDS + 16) != 0x12345678 || rl_ld32(mem, INSTANCE_WORDS + 20) ||
+        rl_ld64(mem, INSTANCE_DCB + 16) != INSTANCE_WORDS + 24)
+        return rl_guest_fatal(c, "test", "wrong DCB index-base packet or cursor");
+    c->r[RL_X64_RDI] = INSTANCE_DCB;
+    c->r[RL_X64_RSI] = 0x1003;
+    CALL_SLOT(SLOT_DCB_INDEX_COUNT, CODE + 0xd30, CODE + 0xd20);
+    if (c->r[RL_X64_RAX] != INSTANCE_WORDS + 24 || rl_ld32(mem, INSTANCE_WORDS + 24) != 0xc0001300u ||
+        rl_ld32(mem, INSTANCE_WORDS + 28) != 0x1003 || rl_ld64(mem, INSTANCE_DCB + 16) != INSTANCE_WORDS + 32)
+        return rl_guest_fatal(c, "test", "wrong DCB index-count packet or cursor");
+    c->r[RL_X64_RDI] = 0;
+    CALL_SLOT(SLOT_DCB_STALL_SIZE, CODE + 0xd40, CODE + 0xd30);
+    if (c->r[RL_X64_RAX] != 8)
+        return rl_guest_fatal(c, "test", "wrong DCB parser stall size");
+    c->r[RL_X64_RDI] = INSTANCE_DCB;
+    CALL_SLOT(SLOT_DCB_STALL, CODE + 0xd50, CODE + 0xd40);
+    if (c->r[RL_X64_RAX] != INSTANCE_WORDS + 32 || rl_ld32(mem, INSTANCE_WORDS + 32) != 0xc0004200u ||
+        rl_ld32(mem, INSTANCE_WORDS + 36) || rl_ld64(mem, INSTANCE_DCB + 16) != INSTANCE_WORDS + 40 ||
+        rl_ld32(mem, INSTANCE_WORDS + 40) != 0xace00ffau)
+        return rl_guest_fatal(c, "test", "wrong DCB parser stall packet or cursor");
     c->r[RL_X64_RDI] = 46;
-    CALL_SLOT(SLOT_EXIT, CODE + 0xd20, CODE + 0xd10);
+    CALL_SLOT(SLOT_EXIT, CODE + 0xd60, CODE + 0xd50);
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
@@ -1152,7 +1179,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0xa00, 0x60, 0, video_output_status_fn },
     { CODE + 0xb00, 0x40, 0, tess_state_fn },
     { CODE + 0xc00, 0x40, 0, agc_resource_fn },
-    { CODE + 0xd00, 0x30, 0, agc_dcb_instances_fn },
+    { CODE + 0xd00, 0x70, 0, agc_dcb_instances_fn },
 };
 
 static rl_unit g_unit;
@@ -1254,12 +1281,16 @@ static int run_it(void *a)
     return rl_orbis_run(r->p);
 }
 
-TEST(orbis_ps5_agc_appends_dcb_instance_count_at_the_cursor)
+TEST(orbis_ps5_agc_appends_dcb_packets_in_order_at_the_cursor)
 {
     rl_orbis_segment segs[2];
     fill_segments(segs);
     const rl_orbis_import imports[] = {
         { SLOT_DCB_INSTANCES, UINT64_C(0xb520718403f2cad4), "libSceAgc", "libSceAgc" },
+        { SLOT_DCB_INDEX_BASE, UINT64_C(0x9787ccf4afcbca4b), "libSceAgc", "libSceAgc" },
+        { SLOT_DCB_INDEX_COUNT, UINT64_C(0xf0ddad993de3982f), "libSceAgc", "libSceAgc" },
+        { SLOT_DCB_STALL, UINT64_C(0xbb64f60e20398512), "libSceAgc", "libSceAgc" },
+        { SLOT_DCB_STALL_SIZE, UINT64_C(0xfaee9d2922d6336a), "libSceAgc", "libSceAgc" },
         { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
     };
     rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);

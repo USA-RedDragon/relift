@@ -1,4 +1,8 @@
+sceAgcDcbSetIndexBuffer
+sceAgcDcbSetIndexCount
 sceAgcDcbSetNumInstances
+sceAgcDcbStallCommandBufferParser
+sceAgcDcbStallCommandBufferParserGetSize
 sceAgcDriverRegisterOwner
 sceAgcDriverRegisterResource
 sceAgcDriverSetHsOffchipParam

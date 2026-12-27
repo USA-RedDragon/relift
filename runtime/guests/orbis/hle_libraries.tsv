@@ -1,5 +1,9 @@
 __tls_get_addr	libkernel	both
+sceAgcDcbSetIndexBuffer	libSceAgc	ps5
+sceAgcDcbSetIndexCount	libSceAgc	ps5
 sceAgcDcbSetNumInstances	libSceAgc	ps5
+sceAgcDcbStallCommandBufferParser	libSceAgc	ps5
+sceAgcDcbStallCommandBufferParserGetSize	libSceAgc	ps5
 sceAgcDriverRegisterOwner	libSceAgcDriver	ps5
 sceAgcDriverRegisterResource	libSceAgcDriver	ps5
 sceAgcDriverSetHsOffchipParam	libSceAgcDriver	ps5

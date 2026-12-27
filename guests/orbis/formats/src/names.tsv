@@ -4445,7 +4445,11 @@ scandirat	freebsd
 scandirat_b	freebsd
 scanf	freebsd
 scanf_l	freebsd
+sceAgcDcbSetIndexBuffer	relift
+sceAgcDcbSetIndexCount	relift
 sceAgcDcbSetNumInstances	relift
+sceAgcDcbStallCommandBufferParser	relift
+sceAgcDcbStallCommandBufferParserGetSize	relift
 sceAgcDriverRegisterOwner	relift
 sceAgcDriverRegisterResource	relift
 sceAgcDriverSetHsOffchipParam	relift
