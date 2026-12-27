@@ -203,6 +203,8 @@ pub static MIPS64R2: Profile = Profile {
         ("MIPS64_DROTR", &["DROTR"], "base"),
         ("MIPS64_DROTR32", &["DROTR32"], "base"),
         ("MIPS64_DROTRV", &["DROTRV"], "base"),
+        ("MOVN", &["MOVN"], "base"),
+        ("MOVZ", &["MOVZ"], "base"),
         ("BEQ", &["BNE"], "base"),
         (
             "Load",

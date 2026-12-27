@@ -855,6 +855,38 @@ fn sltiu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     Ok(())
 }
 
+/// `Movn`.
+///
+/// Cut: rGPR, wGPR.
+fn movn(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = (w >> 11) & 0x1f;
+    let v4 = st.gpr(b, (s2) as u8);
+    let v5 = b.konst(Width::new(64), 0x0);
+    let v6 = b.cmp(CmpOp::Ne, v4, v5);
+    let v7 = st.gpr(b, (s1) as u8);
+    st.set_gpr(b, (s3) as u8, v7, Some(v6));
+    Ok(())
+}
+
+/// `Movz`.
+///
+/// Cut: rGPR, wGPR.
+fn movz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = (w >> 11) & 0x1f;
+    let v4 = st.gpr(b, (s2) as u8);
+    let v5 = b.konst(Width::new(64), 0x0);
+    let v6 = b.cmp(CmpOp::Eq, v4, v5);
+    let v7 = st.gpr(b, (s1) as u8);
+    st.set_gpr(b, (s3) as u8, v7, Some(v6));
+    Ok(())
+}
+
 /// `Bne`.
 ///
 /// Cut: DELAY, MIPS_Branch, SignalException, rGPR.
@@ -1690,6 +1722,8 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         Encoding::Slti => slti,
         Encoding::Sltu => sltu,
         Encoding::Sltiu => sltiu,
+        Encoding::Movn => movn,
+        Encoding::Movz => movz,
         Encoding::Bne => bne,
         Encoding::Syscall => syscall,
         Encoding::Lb => lb,
