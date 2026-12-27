@@ -98,7 +98,10 @@ int main() {
 
         constexpr int shifts[] = {0, 16, -16, 32, -32, 39, -39, 40, -40, 41, -41, -32768, 32767};
         int directed = word == 0x4980 || word == 0x4984 || word == 0x9060 || word == 0xd7e7 || word == 0x94d4;
-        if (word == 0xd280) directed = std::size(shifts) * 8;
+        constexpr uint16_t reverse_inputs[] = {1, 0, 0x8000, 0xffff};
+        bool bitrev = word == 0x5ebf || word == 0xd7ef || word == 0xd7e7;
+        if (bitrev) directed = std::size(reverse_inputs);
+        if (word == 0xd280) directed = std::size(shifts) * 8 + 1;
         std::mt19937 saved;
         for (int trial = 0; trial < 8 + directed; ++trial) {
             if (trial == 8) saved = rng;
@@ -242,16 +245,20 @@ int main() {
                 state.a[1] = word == 0x4984 ? 0x80000000u : 0;
                 state.b[0] = word == 0x9060 ? ~uint64_t(0) : 0;
                 state.b[1] = 0;
-                state.r[7] = 1;
+                if (bitrev) {
+                    state.r[7] = reverse_inputs[trial - 8];
+                    if (word == 0xd7ef) state.Set<Teakra::mod2>(0x80ff);
+                }
                 if (word == 0x94d4) {
                     state.Set<Teakra::mod2>(0);
                     state.r[4] = 1;
                     state.fn = state.fr = 0;
                 }
                 if (word == 0xd280) {
-                    int i = trial - 8;
+                    bool clamp = trial == 8 + directed - 1;
+                    int i = clamp ? 0 : trial - 8;
                     state.sv = uint16_t(shifts[i / 8]);
-                    state.b[0] = (i & 1) ? ~uint64_t(0) : 1;
+                    state.b[0] = clamp ? 0x80000000u : (i & 1) ? ~uint64_t(0) : 1;
                     state.Set<Teakra::mod0>((i & 2) | ((i & 4) << 5));
                     state.fz = state.fm = state.fn = state.fc0 = state.fv = state.fe = 0;
                     state.fvl = state.fr = state.iu[0] = state.iu[1] = 0;

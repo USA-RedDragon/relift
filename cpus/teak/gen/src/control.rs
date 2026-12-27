@@ -52,8 +52,6 @@ impl Cpu for Teak {
             "SearchAb" => "search_ab",
             "SearchMem" => "search_mem",
             "TestIndex" => "test_index",
-            "Adjust" => "adjust",
-            "AdjustPair" => "adjust_pair",
             "MovAcc" => "mov_acc",
             "FromLow" => "move_low",
             "ToPage" => "store_page",
@@ -136,6 +134,13 @@ impl Cpu for Teak {
                 let v = g.dx(&args[1])?;
                 g.effect(format!("alu::State::new(b).mov_dst({r}, {v});"));
                 return Ok(Some(V::Unit));
+            }
+            "ReadArp" => {
+                let r = g.sx(&args[0])?;
+                return Ok(Some(g.dy(
+                    K::Bits(16),
+                    format!("b.get([ARP0, ARP1, ARP2, ARP3][{r} as usize])"),
+                )));
             }
             "ReadRn" => {
                 let r = g.sx(&args[0])?;
@@ -293,6 +298,7 @@ impl Cpu for Teak {
 }
 
 impl Stage for Teak {
+    const PURE_READS: &'static [&'static str] = &["b.get("];
     const MAX_SPLIT: u32 = 0;
 }
 
@@ -328,6 +334,7 @@ pub fn generate() -> String {
     model.load_text(include_str!("../transform.sail"));
     model.load_text(include_str!("../shift.sail"));
     model.load_text(include_str!("../address.sail"));
+    model.load_text(include_str!("../indirect.sail"));
     let mut out = String::from(
         "use super::*;\nuse relift_ir::{BinOp, CmpOp, UnOp};\n\npub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) -> bool {\n    let w = u128::from(word);\n    match id {\n",
     );
@@ -463,4 +470,9 @@ fn accumulator_shifts_are_staged_from_sail() {
 fn direct_address_steps_are_staged_from_sail() {
     let templates = generate();
     assert!(!templates.contains("State::new(b).step"));
+}
+#[test]
+fn indirect_address_updates_are_staged_from_sail() {
+    let templates = generate();
+    assert!(!templates.contains("State::new(b).adjust"));
 }

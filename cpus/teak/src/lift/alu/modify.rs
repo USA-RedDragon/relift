@@ -16,12 +16,4 @@ impl State<'_> {
         self.flag(0, yes);
         self.flag(3, yes);
     }
-    pub(in crate::lift) fn adjust(&self, r: u128, s: u128, dmod: u128) {
-        self.indirect(self.k(r), self.k(s), dmod != 0, false);
-        self.flag(8, self.inv(self.nz(self.get(RN[r as usize]))));
-    }
-    pub(in crate::lift) fn adjust_pair(&self, r: u128, i: u128, j: u128, mode: u128) {
-        self.arp(r, i, false, mode & 2 != 0, false);
-        self.arp(r, j, true, mode & 1 != 0, false);
-    }
 }
