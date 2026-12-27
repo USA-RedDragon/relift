@@ -319,6 +319,11 @@ impl Toolkit for Session<'_> {
         crate::cli::originals().clone()
     }
 
+    fn execution(&self) -> Result<(bool, bool), BoxError> {
+        let mode = relift_native::Exec::parse(&self.settings.emit.exec)?;
+        Ok((mode.lifted(), mode.native()))
+    }
+
     fn emit_settings(&self) -> relift_stage::EmitSettings {
         let emit = &self.settings.emit;
         relift_stage::EmitSettings {

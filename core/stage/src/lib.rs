@@ -528,6 +528,11 @@ pub struct Cartridge {
 
 /// The command's services a stage builds with.
 pub trait Toolkit {
+    /// Whether this build requests lifted and native execution, respectively.
+    fn execution(&self) -> Result<(bool, bool), BoxError> {
+        Ok((true, false))
+    }
+
     /// The import directory of the project at `project`.
     ///
     /// # Errors
