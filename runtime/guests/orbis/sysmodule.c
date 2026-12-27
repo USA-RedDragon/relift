@@ -9,6 +9,10 @@
  * Accepting their first load is Relift compatibility policy, not a native load measurement.
  * That revision's psysmod2.log:15-23 measured reference counting on 0x008c only.
  * Relift infers this behavior for other accepted IDs, without releasing native preloads.
+ * See docs/reference/orbis-sysmodule-census.md for the 13.60 standalone payload status
+ * and the 12.40 obSCEne test-app load sweep. Neither excludes a preload in a game.
+ * For PlayGo (0x0083), Relift assumes the initial status and first-load result and
+ * infers counting from the 0x008c sequence. A status-only row does not permit loading.
  */
 #include "orbis_int.h"
 #include "orbis_companion.h"
@@ -20,13 +24,14 @@
 
 #define SYSMODULE_INVALID UINT32_C(0x805a1000)
 #define SYSMODULE_NOT_LOADED UINT32_C(0x805a1001)
-#define COUNT_MASK (UINT_MAX >> 1)
+#define COUNT_MASK (UINT_MAX >> 2)
 #define EVER_LOADED (COUNT_MASK + 1)
+#define STATUS_WARNED (EVER_LOADED << 1)
 
 static struct sysmodule {
     uint32_t id;
     const char *name;
-    enum { UNMEASURED, UNLOADED, PRELOADED, UNLOADED_ASSUME_FIRST_LOAD } initial;
+    enum { UNMEASURED, UNLOADED, PRELOADED, UNLOADED_ASSUME_FIRST_LOAD, UNLOADED_ASSUME_STATUS_ONLY } initial;
     atomic_uint state;
 } modules[] = {
 #include "sysmodule_ids.inc"
@@ -84,8 +89,13 @@ uint64_t h_sceSysmoduleIsLoaded(rl_orbis_call *k)
         const unsigned state = atomic_load(&m->state);
         if ((state & COUNT_MASK) || m->initial == PRELOADED)
             return 0;
-        if ((state & EVER_LOADED) || m->initial == UNLOADED || m->initial == UNLOADED_ASSUME_FIRST_LOAD)
+        if ((state & EVER_LOADED) || m->initial == UNLOADED)
             return SYSMODULE_NOT_LOADED;
+        if (m->initial == UNLOADED_ASSUME_FIRST_LOAD || m->initial == UNLOADED_ASSUME_STATUS_ONLY) {
+            if (!(atomic_fetch_or(&m->state, STATUS_WARNED) & STATUS_WARNED))
+                rl_log(RL_LOG_WARN, "orbis-sysmodule", "assuming initially unloaded for %s (0x%04" PRIx32 ")", m->name, id);
+            return SYSMODULE_NOT_LOADED;
+        }
     }
     rl_orbis_stop_import_args_detail(k->a, "orbis-sysmodule", "sceSysmoduleIsLoaded",
                                      "module status is not verified", m ? m->name : NULL);
@@ -107,7 +117,7 @@ static uint64_t transition(rl_orbis_call *k, const char *api, bool load)
     if (bundled != RL_COMPANION_ABSENT)
         rl_orbis_stop_import_args_detail(k->a, "orbis-sysmodule", api,
                                          load ? "bundled module start is not verified" : "bundled module unload is not verified", name);
-    if (m) {
+    if (m && id != 0x0115 && m->initial != UNLOADED_ASSUME_STATUS_ONLY) {
         unsigned state = atomic_load(&m->state);
         for (;;) {
             const unsigned refs = state & COUNT_MASK;
@@ -118,10 +128,10 @@ static uint64_t transition(rl_orbis_call *k, const char *api, bool load)
                     break;
                 return SYSMODULE_NOT_LOADED;
             }
-            const unsigned next = EVER_LOADED | (load ? refs + 1 : refs - 1);
+            const unsigned next = (state & STATUS_WARNED) | EVER_LOADED | (load ? refs + 1 : refs - 1);
             if (atomic_compare_exchange_weak(&m->state, &state, next)) {
                 if (load && !(state & EVER_LOADED) && m->initial == UNLOADED_ASSUME_FIRST_LOAD)
-                    rl_log(RL_LOG_WARN, "orbis-sysmodule", "accepting unmeasured first load for unknown module 0x%04" PRIx32, id);
+                    rl_log(RL_LOG_WARN, "orbis-sysmodule", "accepting unmeasured first load for %s (0x%04" PRIx32 ")", m->name, id);
                 return 0;
             }
         }
