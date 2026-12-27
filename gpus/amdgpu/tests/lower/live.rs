@@ -495,3 +495,42 @@ fn ps5_live_buffer_atomic_extrema_reject_unverified_modes() {
             .contains("BUFFER_ATOMIC_FMIN")
     );
 }
+#[test]
+fn ps5_live_atomic_pair_checks_both_words_before_access() {
+    let mut abi = [0; 42];
+    abi[..8].copy_from_slice(&[8, 0, 8, 0x31014fac, 16, 0, 8, 0x31014fac]);
+    abi[36] = 4;
+    let mem = [77, 3, 5, 9, 10];
+    let mut code = [
+        0x7e020206, 0x7e040207, 0xe1684000, 0x80000100, 0xbf8c0000, 0xe0740000, 0x80010100,
+        0xbbfd0000, 0xbf810000,
+    ];
+    for (op, want) in [
+        (0xe1684000, [77, 11, 0x31014fad, 3, 5]),
+        (0xe1400000, [77, 8, 0x31014fac, 8, 0x31014fac]),
+    ] {
+        code[2] = op;
+        let (a, m) = run_live(&code, &abi, &mem);
+        assert_eq!(a[33], 0);
+        assert_eq!(m, want);
+    }
+    abi[6] = 0;
+    let (a, m) = run_live(&code, &abi, &mem[..2]);
+    assert_eq!(a[33], fault::OUTSIDE);
+    assert_eq!(&a[38..], &[1, 8, 0, 8]);
+    assert_eq!(m, mem[..2]);
+    abi[2] = 7;
+    let (a, m) = run_live(&code, &abi, &mem[..2]);
+    assert_eq!(a[33], 0);
+    assert_eq!(m, mem[..2]);
+    abi[2] = 8;
+    abi[0] = 4;
+    let (a, m) = run_live(&code, &abi, &mem);
+    assert_eq!(a[33], fault::MISALIGNED);
+    assert_eq!(m, mem);
+    let p = Isa::Ps5.decode_all(&code).unwrap();
+    assert!(lower_ps5_live_v1(&p, &Options::compute_wave(8, [65, 1, 1], 0, 0)).is_err());
+    code[3] = 0x8000ff00;
+    let p = Isa::Ps5.decode_all(&code).unwrap();
+    assert!(lower_ps5_live_v1(&p, &Options::compute_wave(8, [1, 1, 1], 0, 0)).is_err());
+}

@@ -51,6 +51,9 @@ fn kind(i: &Inst, prefix: &str) -> Res<Kind> {
 }
 
 pub(super) fn live_buffer(i: &Inst, mode: u8) -> bool {
+    if matches!(i.name(), "BUFFER_ATOMIC_OR_X2" | "BUFFER_ATOMIC_SWAP_X2") {
+        return i.field("VDATA").is_some_and(|v| v < 255);
+    }
     if matches!(i.name(), "BUFFER_ATOMIC_FMIN" | "BUFFER_ATOMIC_FMAX") {
         return matches!(mode, 0xc0 | 0xd0 | 0xe0 | 0xf0);
     }
@@ -373,6 +376,25 @@ impl Tx {
                 }
                 if let Some(opcode) = atomic.filter(|_| wide) {
                     let hi = t.vreg(data + 1, lane);
+                    if t.live_view {
+                        if t.waves != Some(1) {
+                            return unsupported(i, "private X2 requires one serialized wave");
+                        }
+                        if glc {
+                            t.set_vreg(data + 1, lane, zero);
+                        }
+                        return t.when(ok, |t| {
+                            let next = t.opk(op::I_ADD, word, 1);
+                            for (at, value, dst) in [(word, x, data), (next, hi, data + 1)] {
+                                let p = t.window_ptr(at);
+                                let old = t.atomic(opcode, p, value);
+                                if glc {
+                                    t.set_vreg(dst, lane, old);
+                                }
+                            }
+                            Ok(())
+                        });
+                    }
                     let both = t.pair(x, hi);
                     if glc {
                         t.set_vreg(data + 1, lane, zero);
