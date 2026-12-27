@@ -96,6 +96,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
 {
     switch (nr) {
     case 64: return lx_dispatch(c, mem, NR_write, a);
+    case 79: return lx_dispatch(c, mem, NR_newfstatat, a);
+    case 80: return lx_dispatch(c, mem, NR_fstat, a);
     case 93: return lx_dispatch(c, mem, NR_exit, a);
     case 94: return lx_dispatch(c, mem, NR_exit_group, a);
     default: return -L_ENOSYS;
