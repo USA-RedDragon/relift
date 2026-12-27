@@ -84,6 +84,50 @@ fn a_graphics_call_binds_its_header_and_program() {
         )
         .unwrap()
     };
+    let mut flat = image.clone();
+    flat[356] = 1;
+    for (dst, word) in flat[512..544].as_chunks_mut::<4>().0.iter_mut().zip([
+        0xbefc0304u32,
+        0xc8020002,
+        0xc8060102,
+        0xc80a0202,
+        0xc80e0302,
+        0xf800180f,
+        0x03020100,
+        0xbf810000,
+    ]) {
+        *dst = word.to_le_bytes();
+    }
+    assert!(emit(flat.clone()).contains(".requirements = 192 "));
+    for at in [512, 516, 517, 356, 340, 536] {
+        let mut bad = flat.clone();
+        bad[at] ^= 4;
+        assert!(emit(bad).contains(".graphics_count = 0"), "flat byte {at}");
+    }
+    flat[332] = 2;
+    flat[520..536].copy_from_slice(&[2, 1, 6, 200, 3, 24, 0, 248, 0, 1, 0, 0, 0, 0, 129, 191]);
+    assert!(emit(flat).contains(".requirements = 64 "));
+    let mut packed = image.clone();
+    packed[0] = 0xc3;
+    packed[120..124].copy_from_slice(&384u32.to_le_bytes());
+    packed[124..128].copy_from_slice(&32u32.to_le_bytes());
+    packed.copy_within(120..544, 121);
+    packed.truncate(545);
+    assert!(emit(packed.clone()).contains(".graphics_count = 1"));
+    for at in [121, 125, 153, 161, 197, 219, 529] {
+        let mut bad = packed.clone();
+        bad[at] ^= 255;
+        assert!(
+            emit(bad).contains(".graphics_count = 0"),
+            "packed byte {at}"
+        );
+    }
+    let mut overflow = packed.clone();
+    overflow[121..125].fill(255);
+    assert!(emit(overflow).contains(".graphics_count = 0"));
+    let mut outside = packed.clone();
+    outside[153..161].copy_from_slice(&(-32i64).to_le_bytes());
+    assert!(emit(outside).contains(".graphics_count = 0"));
     let mut primitive = image.clone();
     primitive[218] = 2;
     let shader = [

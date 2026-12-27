@@ -119,6 +119,8 @@ pub struct Options {
     /// binding 3 instead of the legacy 2D point-sampled storage buffer.
     /// Linear filter weights have host GPU precision, not console bit parity.
     pub combined_sampler: bool,
+    /// PS5 ATTR0 P0 from a flat input at location zero. Requires first provoking vertex.
+    pub flat_param0: bool,
 }
 
 impl Options {
@@ -137,6 +139,7 @@ impl Options {
             ps_input_addr: 0,
             color_format: 0,
             combined_sampler: false,
+            flat_param0: false,
         }
     }
 

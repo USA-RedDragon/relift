@@ -1,4 +1,4 @@
-//! Direct x64 call arguments and AGC v24 pixel and single-wave primitive variants.
+//! Direct x64 arguments and length-prefixed AGC v24 graphics records.
 
 use super::{BoxError, Inst, Isa, Lower, Options, at, reachable, word};
 use relift_gpu_amdgpu::lower::Stage;
@@ -91,8 +91,39 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String>
     if export.field("EN") != Some(mask) {
         return Err("EXP channel mask".into());
     }
+    const FLAT_PARAM0: u32 = 64;
+    const PARAM0_ZW: u32 = 128;
+    let flat = moves.iter().any(|i| i.name() == "V_INTERP_MOV_F32");
+    let moves = if flat {
+        let [first, rest @ ..] = moves else {
+            return Err("missing M0".into());
+        };
+        if users > 32 || first.raw[0] != (0xbefc0300 | users) {
+            return Err("missing M0 from PS primitive mask".into());
+        }
+        rest
+    } else {
+        moves
+    };
+    let mut flags = if flat {
+        FLAT_PARAM0
+    } else {
+        PROVEN_NO_LIVE_INPUT
+    };
     let mut defined = [false; 256];
     for i in moves {
+        if flat
+            && i.name() == "V_INTERP_MOV_F32"
+            && i.encoding().name == "ENC_VINTRP"
+            && i.field("ATTR") == Some(0)
+            && i.field("VSRC") == Some(2)
+        {
+            if i.field("ATTRCHAN").is_some_and(|c| c >= 2) {
+                flags |= PARAM0_ZW;
+            }
+            defined[(i.raw[0] >> 18 & 255) as usize] = true;
+            continue;
+        }
         if matches!(
             (colour, i.name(), i.raw[0] & !255),
             (4, "V_CVT_PKRTZ_F16_F32", 0xd52f_0000)
@@ -101,7 +132,9 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String>
                 | (8, "V_CVT_PK_I16_I32", 0xd76b_0000)
         ) {
             let pair = i.raw[1];
-            if !matches!(pair >> 18, 0 | 128) || pair & 511 >= users || (pair >> 9) & 511 >= users {
+            let valid =
+                |src: u32| src < users || (flat && src >= 256 && defined[(src - 256) as usize]);
+            if !matches!(pair >> 18, 0 | 128) || !valid(pair & 511) || !valid((pair >> 9) & 511) {
                 return Err(format!("{} needs two direct user SGPRs", i.name()));
             }
             defined[(i.raw[0] & 255) as usize] = true;
@@ -125,7 +158,7 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String>
             return Err("EXP reads an undefined VGPR".into());
         }
     }
-    Ok(PROVEN_NO_LIVE_INPUT | if ar_xy { AR_TO_RG } else { 0 })
+    Ok(flags | if ar_xy { AR_TO_RG } else { 0 })
 }
 
 impl Catalog {
@@ -137,6 +170,17 @@ impl Catalog {
         let data = at(loads, pc)
             .and_then(|b| b.get(..len))
             .ok_or("code outside file-backed load")?;
+        self.lower(loads, addr, pc, h, data)
+    }
+
+    fn lower(
+        &mut self,
+        loads: Loads<'_>,
+        addr: u64,
+        pc: u64,
+        h: &[u8],
+        data: &[u8],
+    ) -> Result<(), String> {
         let sh = table(loads, addr, h, 32, usize::from(h[92])).ok_or("invalid SH table")?;
         let ctx = table(loads, addr, h, 24, 6).ok_or("invalid context prefix")?;
         let (code, program) = reachable(data)?;
@@ -198,6 +242,10 @@ impl Catalog {
             64
         };
         let mode = sh.get(&10).ok_or("SPI_SHADER_PGM_RSRC1_PS")? & 0x8ff000;
+        let flat = program.iter().any(|i| i.name() == "V_INTERP_MOV_F32");
+        if flat && (inputs != 2 || ctx[&0x1b6] & 31 != 1) {
+            return Err("flat PS requires one center parameter".into());
+        }
         let sample = program.iter().find(|i| i.name() == "IMAGE_SAMPLE");
         let requirements = if let (0x302, Some(i)) = (inputs, sample) {
             const POSITION_TEXTURE_COMBINED: u32 = 1 | 2 | 16;
@@ -230,6 +278,7 @@ impl Catalog {
             options.ieee = mode & (1 << 23) != 0;
             options.color_format = colour;
             options.combined_sampler = sample.is_some();
+            options.flat_param0 = flat;
             let spv = Isa::Ps5
                 .lower(&program, &options)
                 .map_err(|e| e.to_string())?;
@@ -238,7 +287,52 @@ impl Catalog {
         Ok(())
     }
 
+    /// Packed records precede the header with its size and the code size.
+    /// Only the uploaded copy needs GPU alignment. Confine relative table
+    /// lookups to the header, and never use the file location for dispatch.
+    fn packed(&mut self, base: u64, bytes: &[u8]) {
+        for (start, _) in bytes.iter().enumerate().filter(|(_, b)| **b == b'1') {
+            let Some(prefix) = start.checked_sub(8) else {
+                continue;
+            };
+            let Some(h) = bytes[start..].get(..96) else {
+                break;
+            };
+            if &h[..8] != b"1234\x18\0\0\0" || !matches!(h[90], 1 | 2) {
+                continue;
+            }
+            let size = word(&bytes[prefix..]) as usize;
+            let len = word(&bytes[prefix + 4..]) as usize;
+            if size < 96
+                || !size.is_multiple_of(4)
+                || len == 0
+                || !len.is_multiple_of(4)
+                || len != word(&h[68..]) as usize
+            {
+                continue;
+            }
+            let Some(header) = bytes[start..].get(..size) else {
+                continue;
+            };
+            let Some(code) = bytes[start + size..].get(..len) else {
+                continue;
+            };
+            let Some(addr) = base.checked_add(start as u64) else {
+                continue;
+            };
+            let Some(source) = addr.checked_add(size as u64) else {
+                continue;
+            };
+            if let Err(e) = self.lower(&[(addr, header)], addr, source, h, code) {
+                *self.omitted.entry(format!("packed: {e}")).or_default() += 1;
+            }
+        }
+    }
+
     pub(super) fn discover(&mut self, loads: Loads<'_>, found: &relift_orbis::Discovered) {
+        for &(base, bytes) in loads {
+            self.packed(base, bytes);
+        }
         for f in found.layout.functions.values() {
             for &(_, ret) in &f.calls {
                 if let Some((addr, pc)) = arguments(loads, ret)

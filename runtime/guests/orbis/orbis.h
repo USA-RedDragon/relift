@@ -259,6 +259,11 @@ typedef struct rl_orbis_segment {
 
 /** @brief Stage 2: unmodified PRIM and lane-local POS0. Draw must prove one nonempty wave. */
 #define RL_ORBIS_GS_VERTEX_PASSTHROUGH 1u
+#define RL_ORBIS_PS_FLAT_PARAM0 64u
+#define RL_ORBIS_PS_PARAM0_ZW 128u
+#define RL_ORBIS_GS_FLAT_PARAM0 2u
+#define RL_ORBIS_GS_RAW_BUFFER 4u
+#define RL_ORBIS_GS_PARAM0_ZW 8u
 
 /** @brief Immutable PS5 shader and its exact draw-state key. Source is diagnostic only. */
 typedef struct rl_orbis_graphics {

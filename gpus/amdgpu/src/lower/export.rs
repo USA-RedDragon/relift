@@ -259,6 +259,13 @@ impl Tx {
         }
         let f32t = self.m.t_f32();
         let v4 = self.m.t_vec(f32t, 4);
+        if self.flat_param0 {
+            const FLAT: u32 = 14;
+            let v = self.io_var(STORAGE_INPUT, v4, Some(a), None);
+            self.m.deco(v, FLAT, &[]);
+            self.attrs.insert(a, v);
+            return v;
+        }
         let arr = self.m.t_array(v4, 3);
         let v = self.io_var(STORAGE_INPUT, arr, Some(a), None);
         self.m.deco(v, DECO_PER_VERTEX, &[]);
@@ -288,6 +295,11 @@ impl Tx {
         let var = self.attr_var(a);
         let pt = self.m.t_ptr(STORAGE_INPUT, f32t);
         let ck = self.cu(c);
+        if self.flat_param0 {
+            let p = self.m.emit(op::ACCESS_CHAIN, pt, &[var, ck]);
+            let val = self.m.emit(op::LOAD, f32t, &[p]);
+            return self.u(val);
+        }
         let vert = |t: &mut Tx, k: u32| {
             let kk = t.cu(k);
             let p = t.m.emit(op::ACCESS_CHAIN, pt, &[var, kk, ck]);
@@ -311,6 +323,9 @@ impl Tx {
         let c = self.xfield(i, "ATTRCHAN")?;
         if a > 32 {
             return unsupported(i, "ATTR");
+        }
+        if self.flat_param0 && (a != 0 || name != "V_INTERP_MOV_F32" || vsrc != 2) {
+            return unsupported(i, "flat PARAM0 requires ATTR0 P0");
         }
         let mov_sel = match (name, vsrc) {
             ("V_INTERP_MOV_F32", 0) => Some(1),

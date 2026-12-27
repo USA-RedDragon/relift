@@ -102,6 +102,7 @@ pub(super) struct Tx {
     /// Graphics form, pixel stage: the valid mask's variable (bit 0).
     pub valid: Option<u32>,
     pub barycentric: bool,
+    pub flat_param0: bool,
     /// Graphics form: an input is read per sample.
     pub sample_rate: bool,
     pub tables: BTreeMap<&'static str, u32>,
@@ -195,6 +196,7 @@ impl Tx {
             attrs: BTreeMap::new(),
             valid: None,
             barycentric: false,
+            flat_param0: o.flat_param0,
             sample_rate: false,
             tables: BTreeMap::new(),
         }
@@ -1211,6 +1213,14 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     if o.workgroup.is_some() && (o.known_answer || o.stage != Stage::Compute) {
         return form("gfx10_3: workgroup requires runtime compute");
     }
+    if o.flat_param0
+        && (o.stage != Stage::Pixel
+            || o.known_answer
+            || o.ps_input_addr != 0
+            || p.iter().any(|i| i.isa != crate::Isa::Ps5))
+    {
+        return form("flat PARAM0 requires PS5 pixel stage without barycentric inputs");
+    }
     let (starts, len) = layout(p);
     let mut live = vec![o.workgroup.is_none(); p.len()];
     if o.workgroup.is_some() {
@@ -1450,27 +1460,29 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     let bitwise_exports = !o.known_answer
         && matches!(o.stage, Stage::Vertex | Stage::Pixel)
         && p.iter().all(|i| {
-            matches!(
-                i.name(),
-                "V_MOV_B32"
-                    | "V_CVT_PKRTZ_F16_F32"
-                    | "V_CVT_PK_U16_U32"
-                    | "V_CVT_PK_I16_I32"
-                    | "V_CVT_PKNORM_U16_F32"
-                    | "V_AND_B32"
-                    | "V_XOR_B32"
-                    | "V_LSHRREV_B32"
-                    | "V_SUB_NC_U32"
-                    | "EXP"
-                    | "S_ENDPGM"
-            )
+            (o.flat_param0 && matches!(i.name(), "V_INTERP_MOV_F32" | "S_MOV_B32"))
+                || matches!(
+                    i.name(),
+                    "V_MOV_B32"
+                        | "V_CVT_PKRTZ_F16_F32"
+                        | "V_CVT_PK_U16_U32"
+                        | "V_CVT_PK_I16_I32"
+                        | "V_CVT_PKNORM_U16_F32"
+                        | "V_AND_B32"
+                        | "V_XOR_B32"
+                        | "V_LSHRREV_B32"
+                        | "V_SUB_NC_U32"
+                        | "EXP"
+                        | "S_ENDPGM"
+                )
         });
     let reachable = || p.iter().zip(&live).filter_map(|(i, &yes)| yes.then_some(i));
     if o.float_mode & 0x80 == 0 && reachable().any(|i| i.name() == "V_CVT_PKRTZ_F16_F32") {
         return form("PKRTZ requires FP16 denormal output preservation");
     }
     let float_ops = reachable().any(|i| {
-        !matches!(i.name(), "V_CVT_PKRTZ_F16_F32" | "V_CVT_PKNORM_U16_F32")
+        !(o.flat_param0 && i.name() == "V_INTERP_MOV_F32")
+            && !matches!(i.name(), "V_CVT_PKRTZ_F16_F32" | "V_CVT_PKNORM_U16_F32")
             && (i.name().contains("_F32")
                 || i.op().operands.iter().any(|arg| arg.format == "NUM_F32"))
     });
