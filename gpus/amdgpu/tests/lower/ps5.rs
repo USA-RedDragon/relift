@@ -2,6 +2,89 @@ use super::common::*;
 use relift_gpu_spvi::Module;
 
 #[test]
+fn ps5_wave64_rows_stage_aliased_sources_on_each_half() {
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options};
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.wave64 = true;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![u32::MAX; 128],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    let mask = 0xfeff_ffdf_ffff_fff7u64;
+    for (op, ctrl, rows) in [
+        (37u32, 0x111, 0xad),
+        (19, 0x1b, 0xff),
+        (3, 0x1b, 0xff),
+        (15, 0x111, 0x5f),
+        (16, 0x1b, 0xff),
+    ] {
+        let mut perm = vop3(888, 3, [v(3), 4, 6]);
+        perm[0] |= 2 << 11;
+        let bias = if op <= 16 { 0x3f800000u32 } else { 0 };
+        let p = prog(&[
+            vop2(26, 1, int(2), 0),
+            vec![vop2(29, 2, 255, 0)[0], bias],
+            vop1(1, 3, v(0)),
+            [sop1(3, 4, LIT), vec![0x89abcdef]].concat(),
+            [sop1(3, 6, LIT), vec![0x01234567]].concat(),
+            [sop1(3, EXEC_LO, LIT), vec![mask as u32]].concat(),
+            [sop1(3, EXEC_HI, LIT), vec![(mask >> 32) as u32]].concat(),
+            vec![vop2(op, 2, 250, 2)[0], (rows << 24) | (ctrl << 8) | 2],
+            perm,
+            sop1(4, EXEC_LO, int(-1)),
+            global(28, 0, 1, 2, 0, 0),
+            global(28, 0, 1, 3, 0, 256),
+            sopp(12, 0),
+        ]);
+        let code = Isa::Ps5.decode_all(&p).unwrap();
+        let spv = Isa::Ps5.lower(&code, &o).unwrap();
+        spirv_val(&spv);
+        let r = execute_module(&spv, &o, &inv, [0; 3], 0);
+        assert_eq!(r.abi[ABI_FAULT as usize], 0);
+        for l in 0..64u32 {
+            let on = |k: u32| mask >> k & 1 != 0;
+            let src = if ctrl == 0x111 {
+                l.wrapping_sub(1)
+            } else {
+                l ^ 3
+            };
+            let y = bias + l;
+            let want = if !on(l)
+                || l / 16 != src / 16
+                || rows >> (4 + l / 16) & 1 == 0
+                || rows >> (l / 4 % 4) & 1 == 0
+            {
+                y
+            } else {
+                let x = if on(src) { bias + src } else { 0 };
+                match op {
+                    37 => x + y,
+                    3 => (f32::from_bits(x) + f32::from_bits(y)).to_bits(),
+                    16 => x.max(y),
+                    _ => x.min(y),
+                }
+            };
+            assert_eq!(r.mem[l as usize], want, "op {op} lane {l}");
+            assert_eq!(
+                r.mem[64 + l as usize],
+                if !on(l) {
+                    l
+                } else if on(l ^ 31) {
+                    l ^ 31
+                } else {
+                    0
+                },
+                "perm lane {l}"
+            );
+        }
+    }
+}
+
+#[test]
 fn ps5_wave64_image_fault_uses_both_halves() {
     use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options, fault};
     let mut o = Options::compute_wave(16, [33, 1, 1], 0, 0);
@@ -175,7 +258,7 @@ fn ps5_wave64_refuses_unproved_pass_dependencies() {
         (vopc(193, VCC_LO, 0), "wave64 overlap"),
         (vop3(193, 8, [8, v(0), 0]), "wave64 overlap"),
         (vop3(864, 8, [v(3), 8, 0]), "wave64 overlap"),
-        (vec![vop2(37, 2, 250, 0)[0], 0x4f011102], "V_ADD_NC_U32"),
+        (vec![vop2(37, 2, 250, 0)[0], 0x4f091102], "V_ADD_NC_U32"),
         (vop3(888, 2, [v(2), 4, 6]), "V_PERMLANEX16_B32"),
         (sopk(27, 16, 0), "S_SUBVECTOR_LOOP_BEGIN"),
         (sopk(28, 16, 0), "S_SUBVECTOR_LOOP_END"),

@@ -903,19 +903,29 @@ impl Tx {
         let rows = self.vfield(i, "ROW_MASK")?;
         let banks = self.vfield(i, "BANK_MASK")?;
         let shift = if ctrl > 255 { ctrl & 15 } else { 0 };
-        let mut writes = 0;
-        for l in 0..32 {
-            if l % 16 >= shift && rows >> (l / 16) & 1 != 0 && banks >> (l / 4 % 4) & 1 != 0 {
-                writes |= 1 << l;
+        let writes = |base: u32| {
+            let mut bits = 0;
+            for l in 0..32 {
+                if l % 16 >= shift
+                    && rows >> ((l + base) / 16) & 1 != 0
+                    && banks >> (l / 4 % 4) & 1 != 0
+                {
+                    bits |= 1 << l;
+                }
             }
-        }
+            bits
+        };
         let exec = self.sreg(EXEC_LO);
-        let enabled = self.opk(op::BITWISE_AND, exec, writes);
+        let enabled = self.opk(op::BITWISE_AND, exec, writes(0));
+        let upper = self.wave64.then(|| {
+            let hi = self.sreg(EXEC_LO + 1);
+            self.opk(op::BITWISE_AND, hi, writes(32))
+        });
         let a = self.vfield(i, "VSRC0")?;
         let b = self.vfield(i, "VSRC1")?;
         let d = self.vfield(i, "VDST")?;
         let zero = self.cu(0);
-        self.lanes(enabled, |t, l| {
+        self.masked_lanes(enabled, upper, |t, l| {
             let src = if shift != 0 {
                 t.opk(op::I_SUB, l, shift)
             } else {
@@ -927,9 +937,7 @@ impl Tx {
                 let group = t.opk(op::BITWISE_AND, l, !3);
                 t.op(op::BITWISE_OR, group, sel)
             };
-            let active = t.op(op::SHIFT_RIGHT_LOGICAL, exec, src);
-            let active = t.opk(op::BITWISE_AND, active, 1);
-            let active = t.nz(active);
+            let active = t.source_active(exec, src);
             let x = t.vreg(a, src);
             let x = t.sel(active, x, zero);
             let y = t.vreg(b, l);
@@ -938,7 +946,7 @@ impl Tx {
             t.st(p, value);
             Ok(())
         })?;
-        self.lanes(enabled, |t, l| {
+        self.masked_lanes(enabled, upper, |t, l| {
             let p = t.staged_lane(l);
             let r = t.ld(p);
             t.set_vreg(d, l, r);
@@ -954,7 +962,7 @@ impl Tx {
                 .iter()
                 .any(|f| i.field(f) != Some(0))
         {
-            return unsupported(i, "wave32 with OP_SEL=2 and no modifiers required");
+            return unsupported(i, "wave with OP_SEL=2 and no modifiers required");
         }
         let a = self.vfield(i, "SRC0")?;
         if a < 256 {
@@ -973,12 +981,10 @@ impl Tx {
             let bits = t.opk(op::SHIFT_LEFT_LOGICAL, idx, 2);
             let nibble = t.op(op::SHIFT_RIGHT_LOGICAL, selectors, bits);
             let col = t.opk(op::BITWISE_AND, nibble, 15);
-            let row = t.opk(op::BITWISE_AND, l, 16);
+            let row = t.opk(op::BITWISE_AND, l, if t.wave64 { 48 } else { 16 });
             let other = t.opk(op::BITWISE_XOR, row, 16);
             let src = t.op(op::BITWISE_OR, other, col);
-            let active = t.op(op::SHIFT_RIGHT_LOGICAL, exec, src);
-            let active = t.opk(op::BITWISE_AND, active, 1);
-            let active = t.nz(active);
+            let active = t.source_active(exec, src);
             let value = t.vreg(a - 256, src);
             let value = t.sel(active, value, zero);
             let p = t.staged_lane(l);

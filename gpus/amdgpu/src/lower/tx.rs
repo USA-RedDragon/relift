@@ -738,6 +738,28 @@ impl Tx {
     /// first, giving it the lane number. In the graphics form the
     /// invocation is lane 0 of a one-lane wave.
     pub fn lanes<F: FnOnce(&mut Tx, u32) -> Res<()>>(&mut self, exec: u32, body: F) -> Res<()> {
+        self.masked_lanes(exec, None, body)
+    }
+
+    pub(super) fn source_active(&mut self, exec: u32, src: u32) -> u32 {
+        let word = if self.wave64 {
+            let hi = self.sreg(EXEC_LO + 1);
+            self.lane_word(exec, hi, src)
+        } else {
+            exec
+        };
+        let bit = self.bit_index(src);
+        let active = self.op(op::SHIFT_RIGHT_LOGICAL, word, bit);
+        let active = self.opk(op::BITWISE_AND, active, 1);
+        self.nz(active)
+    }
+
+    pub(super) fn masked_lanes<F: FnOnce(&mut Tx, u32) -> Res<()>>(
+        &mut self,
+        exec: u32,
+        upper: Option<u32>,
+        body: F,
+    ) -> Res<()> {
         if !self.kat && self.waves.is_none() {
             let b = self.opk(op::BITWISE_AND, exec, 1);
             let on = self.nz(b);
@@ -764,7 +786,7 @@ impl Tx {
             .emit_void(op::BRANCH_CONDITIONAL, &[go, inner, merge]);
         self.m.emit_void(op::LABEL, &[inner]);
         let word = if self.wave64 {
-            let hi = self.sreg(EXEC_LO + 1);
+            let hi = upper.unwrap_or_else(|| self.sreg(EXEC_LO + 1));
             self.lane_word(exec, hi, l)
         } else {
             exec
@@ -1583,11 +1605,8 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
         }
         for (i, _) in p.iter().zip(&live).filter(|(_, l)| **l) {
             if i.name().starts_with("S_SUBVECTOR_LOOP")
-                || matches!(i.name(), "V_PERMLANEX16_B32" | "S_BARRIER")
-                || matches!(
-                    i.encoding().name,
-                    "VOP2_VOP_DPP16" | "ENC_EXP" | "ENC_VINTRP"
-                )
+                || i.name() == "S_BARRIER"
+                || matches!(i.encoding().name, "ENC_EXP" | "ENC_VINTRP")
             {
                 return unsupported(i, "wave64 compute");
             }
