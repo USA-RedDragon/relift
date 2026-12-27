@@ -79,7 +79,10 @@ struct Shard {
 /// both the number of blocks and lookup work, independent of image size.
 const SLOTS: usize = 32 * 1024;
 
-type Slot = Mutex<Option<(u64, Arc<Block>)>>;
+/// The last field counts reuse. Halve it on a collision so that a
+/// one-off visit leaves a hot block in place but a new working set
+/// can replace even a saturated counter after eight such misses.
+type Slot = Mutex<Option<(u64, Arc<Block>, u8)>>;
 
 pub(super) struct Memo {
     proofs: [Mutex<Shard>; SHARDS],
@@ -114,10 +117,19 @@ impl Memo {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
         };
-        if let Some((key, block)) = &*lock()
-            && *key == pc
         {
-            return super::Insn::Lifted(block.clone());
+            let mut slot = lock();
+            if let Some((key, block, credit)) = &mut *slot {
+                if *key == pc {
+                    *credit = credit.saturating_add(1);
+                    return super::Insn::Lifted(block.clone());
+                }
+                if *credit != 0 {
+                    *credit >>= 1;
+                    drop(slot);
+                    return lift();
+                }
+            }
         }
         let insn = lift();
         if let super::Insn::Lifted(block) = &insn
@@ -127,7 +139,7 @@ impl Memo {
                 .iter()
                 .any(|i| matches!(i.op, Op::Intrinsic(_) | Op::Permute(_)))
         {
-            let old = lock().replace((pc, block.clone()));
+            let old = lock().replace((pc, block.clone(), 0));
             drop(old);
         }
         insn

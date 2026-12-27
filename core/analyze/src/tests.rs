@@ -85,6 +85,26 @@ fn distinct_proof_walks_share_the_same_lifted_instruction() {
 }
 
 #[test]
+fn a_cold_collision_does_not_evict_a_reused_proof_block() {
+    let other = BASE + 46368;
+    let m = module(
+        &vec![word(3, 0, 0); ((other - BASE) / 4 + 1) as usize],
+        &[],
+        &[BASE],
+    );
+    let memo = memo::Memo::new();
+    let proof = |pc| {
+        let mut lifter = Lifter::new(&Toy, &m, &NO_PADS);
+        lifter.memo = Some(&memo);
+        keeps::Code::block(&mut lifter, pc).unwrap()
+    };
+    let first = proof(BASE);
+    assert!(Arc::ptr_eq(&first, &proof(BASE)));
+    assert_eq!(proof(other).pc, other);
+    assert!(Arc::ptr_eq(&first, &proof(BASE)));
+}
+
+#[test]
 fn a_chain_of_calls_discovers_each_entry_once_in_wave_order() {
     let mut code = Vec::new();
     for _ in 1..128 {
