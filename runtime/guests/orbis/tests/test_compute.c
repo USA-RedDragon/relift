@@ -62,6 +62,10 @@ static void attempt(const rl_orbis_pm4_profile *profile, rl_orbis_pm4_callbacks 
     bool ok = rl_orbis_pm4_run(p, 256, sizeof commands / 4);
     fprintf(stderr, "%s case %u: dispatch=%u result=%#x fence=%#x\n", profile->name, change, (unsigned)ok, mem[4], mem[8]);
     CHECK_EQ(ok, success);
+    if (change == OUTSIDE) {
+        fprintf(stderr, "outside: %s\n", p->error);
+        CHECK(strstr(p->error, "outside memory window") != NULL);
+    }
     CHECK_EQ(mem[4], success ? 0x76543210 : 0xdeadbeef);
     CHECK_EQ(mem[8], success ? 0x12345678 : 0);
     if (!success)

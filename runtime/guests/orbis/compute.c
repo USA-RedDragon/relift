@@ -275,7 +275,7 @@ const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p)
     return NULL;
 }
 
-bool rl_orbis_compute_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
+bool rl_orbis_compute_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
 {
     const rl_orbis_compute *k = user;
     if (!registered || !matches(k, p, d) || !rl_vkdev() || k->bytes > max_storage_range)
@@ -292,5 +292,12 @@ bool rl_orbis_compute_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis
     void *memory = malloc(k->bytes);
     bool ok = memory && p->read(k->base, memory, k->bytes) && execute(k, abi, memory) && p->write(k->base, memory, k->bytes);
     free(memory);
+    uint32_t fault = abi[ABI_FAULT];
+    if (fault)
+        return rl_orbis_pm4_fail(p, packet, "compute dispatch fault %#x:%s%s%s%s%s%s%s", fault,
+                                 fault & 1 ? " misaligned memory access;" : "", fault & 2 ? " outside memory window;" : "",
+                                 fault & 4 ? " unsupported buffer resource;" : "", fault & 8 ? " ran past shader end;" : "",
+                                 fault & 16 ? " unsupported image, sampler or buffer format;" : "", fault & 32 ? " VGPR index out of range;" : "",
+                                 fault & ~63u ? " unknown fault bits;" : "");
     return ok;
 }

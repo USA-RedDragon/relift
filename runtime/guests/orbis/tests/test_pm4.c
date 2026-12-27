@@ -50,8 +50,9 @@ static bool on_draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, c
     return true;
 }
 
-static bool on_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
+static bool on_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
 {
+    (void)packet;
     (void)p;
     seen *s = user;
     s->dispatches++;

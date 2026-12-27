@@ -221,7 +221,7 @@ static bool dispatch(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orb
 {
     if (!p->cb.dispatch)
         return rl_orbis_pm4_fail(p, k, "dispatch opcode %#" PRIx32 " with no dispatch callback", k->opcode);
-    if (!p->cb.dispatch(p->cb.user, p, d))
+    if (!p->cb.dispatch(p->cb.user, p, k, d))
         return rl_orbis_pm4_fail(p, k, "the dispatch of opcode %#" PRIx32 " failed", k->opcode);
     return true;
 }

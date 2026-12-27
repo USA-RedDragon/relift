@@ -177,7 +177,7 @@ typedef struct rl_orbis_pm4_callbacks {
     void *user;
     uint32_t (*flip)(uint32_t index, uint64_t marker);
     bool (*draw)(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
-    bool (*dispatch)(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d);
+    bool (*dispatch)(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d);
     /** @brief The GPU clock counter an end-of-pipe timestamp writes; NULL when the runtime has none. */
     uint64_t (*timestamp)(void *user);
     /** @brief An end-of-pipe interrupt with the address and value the packet wrote; NULL when the runtime takes none. */

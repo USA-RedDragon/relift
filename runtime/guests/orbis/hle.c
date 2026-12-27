@@ -91,7 +91,7 @@ static _Noreturn void shader_miss(const rl_orbis_pm4 *p, const rl_orbis_pm4_disp
                   reason, pc, hash, n, !n ? ", unreadable" : n == bytes ? "" : ", prefix", rl_orbis_pm4_reg(p, 0x2e12), rl_orbis_pm4_reg(p, 0x2e13), d->addr);
 }
 
-static bool agc_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
+static bool agc_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
 {
     (void)user;
     const rl_orbis_compute *kernel = rl_orbis_compute_select(g_agc->kernels, g_agc->kernel_count, p, d);
@@ -103,7 +103,7 @@ static bool agc_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_d
         shader_miss(p, d, reason);
     if (kernel->raw_buffer && !rl_orbis_guest_accessible(bound_kernel.base, kernel->bytes, RL_VM_R | RL_VM_W))
         shader_miss(p, d, "V# base is not accessible");
-    return rl_orbis_compute_dispatch(&bound_kernel, p, d);
+    return rl_orbis_compute_dispatch(&bound_kernel, p, packet, d);
 }
 
 static void agc_diagnose(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)

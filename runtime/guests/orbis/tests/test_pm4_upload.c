@@ -35,8 +35,9 @@ static bool write_mem(uint64_t addr, const void *src, size_t n)
 
 static uint32_t hdr(uint32_t opcode, uint32_t n) { return 0xC0000000u | ((n - 1) << 16) | (opcode << 8); }
 
-static bool consume(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
+static bool consume(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
 {
+    (void)packet;
     (void)p;
     *(rl_orbis_pm4_dispatch *)user = *d;
     return mem[FENCE] == 0;
