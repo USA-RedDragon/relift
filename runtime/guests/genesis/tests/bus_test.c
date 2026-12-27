@@ -202,6 +202,19 @@ TEST(md_bus_time_bank_writes_only_switch_banks_on_a_banked_cartridge)
     CHECK_EQ(md_bus_read16(&b, 0, 0x080000), 0xB001);
 }
 
+TEST(md_bus_tas_returns_the_old_byte_without_unwanted_lane_writes)
+{
+    for (unsigned write_back = 0; write_back < 2; write_back++) {
+        boot(0x100000, false, false);
+        md_bus_write16(&b, 0, 0xff0020, 0x2305);
+        CHECK_EQ(md_bus_tas(&b, 10, 0xff0021, write_back != 0), 0x05);
+        CHECK_EQ(md_bus_read16(&b, 10, 0xff0020), write_back ? 0x2385 : 0x2305);
+        CHECK_EQ(md_bus_tas(&b, 20, 0xff0020, write_back != 0), 0x23);
+        CHECK_EQ(md_bus_read16(&b, 20, 0xff0020), write_back ? 0xa385 : 0x2305);
+        CHECK_EQ(md_bus_tas(&b, 30, 0xff0020, write_back != 0), write_back ? 0xa3 : 0x23);
+    }
+}
+
 TEST(md_bus_rom_pages_read_in_place_and_ram_mirrors_over_e00000)
 {
     boot(0x100000, false, false);

@@ -227,6 +227,8 @@ uint8_t md_bus_read8(md_bus *b, uint64_t now, uint32_t addr);
 void md_bus_write16(md_bus *b, uint64_t now, uint32_t addr, uint16_t data);
 /** @brief A 68000 byte write: the byte is on both halves of the data bus. */
 void md_bus_write8(md_bus *b, uint64_t now, uint32_t addr, uint8_t data);
+/** @brief Return the original addressed byte for 68000 TAS; only the Model 3 VA2-style board writes back. */
+uint8_t md_bus_tas(md_bus *b, uint64_t now, uint32_t addr, bool write_back);
 
 /** @brief The Z80 reads addr. Sets z80_wait. */
 uint8_t md_bus_z80_read(md_bus *b, uint64_t now, uint16_t addr);

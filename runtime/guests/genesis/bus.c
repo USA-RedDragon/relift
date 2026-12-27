@@ -557,3 +557,11 @@ void md_bus_write8(md_bus *b, uint64_t now, uint32_t addr, uint8_t data)
     bool odd = addr & 1u;
     md_bus_write(b, now, addr, !odd, odd, (uint16_t)(data * 0x0101u));
 }
+
+uint8_t md_bus_tas(md_bus *b, uint64_t now, uint32_t addr, bool write_back)
+{
+    uint8_t value = md_bus_read8(b, now, addr);
+    if (write_back)
+        md_bus_write8(b, now, addr, (uint8_t)(value | 0x80u));
+    return value;
+}
