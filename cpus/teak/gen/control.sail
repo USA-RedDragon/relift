@@ -82,6 +82,19 @@ val MmaStore : (bits(1), bits(1), bits(2), bits(2), bits(2), bits(12)) -> unit
 val MmaCounter : (bits(2), bits(2), bits(2), bits(12)) -> unit
 val AddHigh : (bits(2), bits(2), bits(1), bits(1)) -> unit
 
+val VtrMove : (bits(1), bits(4)) -> unit
+val MinMax : (bits(1), bits(2), bits(4)) -> unit
+val DivStep : (bits(8), bits(1)) -> unit
+val Compare : (bits(2), bits(2)) -> unit
+val CompareProd : bits(1) -> unit
+val VtrCounter : (bits(1), bits(1)) -> unit
+val VtrSelect : (bits(1), bits(1), bits(1)) -> unit
+val VtrStore : (bits(1), bits(1), bits(1), bits(1), bits(4)) -> unit
+val VtrPair : (bits(1), bits(1), bits(1), bits(1), bits(1), bits(4)) -> unit
+val SearchA : (bits(1), bits(1)) -> unit
+val SearchAb : (bits(1), bits(1), bits(1)) -> unit
+val SearchMem : (bits(1), bits(1), bits(1), bits(1)) -> unit
+
 val execute : instruction -> unit
 scattered function execute
 function clause execute(T000_nop()) = ()
@@ -292,4 +305,41 @@ function clause execute(T439_mma_mov(a, b, c, d, e)) = MmaStore(a, b, 0b0 @ c, 0
 function clause execute(T440_mma_mov(a, b, c)) = MmaCounter(a, 0b0 @ b, 0b1 @ c, 0x3d2)
 function clause execute(T441_mma_mov(a, b, c)) = MmaCounter(a, 0b0 @ b, 0b1 @ c, 0x3d3)
 function clause execute(T442_addhp(a, b, c, d)) = AddHigh(a, b, c, d)
+function clause execute(T310_vtrmov0(a)) = VtrMove(a, 0x0)
+function clause execute(T311_vtrmov1(a)) = VtrMove(a, 0x1)
+function clause execute(T312_vtrmov(a)) = VtrMove(a, 0x2)
+function clause execute(T313_vtrshr()) = VtrMove(0b0, 0x3)
+function clause execute(T317_max_ge(a, b)) = MinMax(a, b, 0x0)
+function clause execute(T318_max_gt(a, b)) = MinMax(a, b, 0x1)
+function clause execute(T319_min_le(a, b)) = MinMax(a, b, 0x2)
+function clause execute(T320_min_lt(a, b)) = MinMax(a, b, 0x3)
+function clause execute(T321_max_ge_r0(a, b)) = MinMax(a, b, 0x4)
+function clause execute(T322_max_gt_r0(a, b)) = MinMax(a, b, 0x5)
+function clause execute(T323_min_le_r0(a, b)) = MinMax(a, b, 0x6)
+function clause execute(T324_min_lt_r0(a, b)) = MinMax(a, b, 0x7)
+function clause execute(T325_divs(a, b)) = DivStep(a, b)
+function clause execute(T329_cmp(a, b)) = Compare(0b1 @ a, 0b0 @ b)
+function clause execute(T330_cmp_b0_b1()) = Compare(0b00, 0b01)
+function clause execute(T331_cmp_b1_b0()) = Compare(0b01, 0b00)
+function clause execute(T332_cmp(a, b)) = Compare(0b0 @ a, 0b1 @ b)
+function clause execute(T333_cmp_p1_to(a)) = CompareProd(a)
+function clause execute(T334_max2_vtr(a)) = VtrCounter(a, 0b0)
+function clause execute(T335_min2_vtr(a)) = VtrCounter(a, 0b1)
+function clause execute(T336_max2_vtr(a, b)) = VtrSelect(a, b, 0b0)
+function clause execute(T337_min2_vtr(a, b)) = VtrSelect(a, b, 0b1)
+function clause execute(T338_max2_vtr_movl(a, b, c, d)) = VtrStore(a, b, c, d, 0x0)
+function clause execute(T339_max2_vtr_movh(a, b, c, d)) = VtrStore(a, b, c, d, 0x1)
+function clause execute(T340_max2_vtr_movl(a, b, c, d)) = VtrStore(a, b, c, d, 0x2)
+function clause execute(T341_max2_vtr_movh(a, b, c, d)) = VtrStore(a, b, c, d, 0x3)
+function clause execute(T342_min2_vtr_movl(a, b, c, d)) = VtrStore(a, b, c, d, 0x4)
+function clause execute(T343_min2_vtr_movh(a, b, c, d)) = VtrStore(a, b, c, d, 0x5)
+function clause execute(T344_min2_vtr_movl(a, b, c, d)) = VtrStore(a, b, c, d, 0x6)
+function clause execute(T345_min2_vtr_movh(a, b, c, d)) = VtrStore(a, b, c, d, 0x7)
+function clause execute(T346_max2_vtr_movij(a, b, c, d, e)) = VtrPair(a, b, c, d, e, 0x0)
+function clause execute(T347_max2_vtr_movji(a, b, c, d, e)) = VtrPair(a, b, c, d, e, 0x1)
+function clause execute(T348_min2_vtr_movij(a, b, c, d, e)) = VtrPair(a, b, c, d, e, 0x2)
+function clause execute(T349_min2_vtr_movji(a, b, c, d, e)) = VtrPair(a, b, c, d, e, 0x3)
+function clause execute(T360_cbs(a, b)) = SearchA(a, b)
+function clause execute(T361_cbs(a, b, c)) = SearchAb(a, b, c)
+function clause execute(T362_cbs(a, b, c, d)) = SearchMem(a, b, c, d)
 end execute

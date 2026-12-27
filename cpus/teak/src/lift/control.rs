@@ -516,6 +516,21 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             write(b, VTR0, 0x0u128);
             write(b, VTR1, 0x0u128);
         }
+        310 => {
+            let s1: u128 = w & 0x1;
+            alu::State::new(b).vtr_move(s1, 0x0u128);
+        }
+        311 => {
+            let s1: u128 = w & 0x1;
+            alu::State::new(b).vtr_move(s1, 0x1u128);
+        }
+        312 => {
+            let s1: u128 = (w >> 4) & 0x1;
+            alu::State::new(b).vtr_move(s1, 0x2u128);
+        }
+        313 => {
+            alu::State::new(b).vtr_move(0x0u128, 0x3u128);
+        }
         314 => {
             write(b, P0, 0x0u128);
             write(b, PE0, 0x0u128);
@@ -529,6 +544,51 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             write(b, PE0, 0x0u128);
             write(b, P1, 0x0u128);
             write(b, PE1, 0x0u128);
+        }
+        317 => {
+            let s1: u128 = (w >> 8) & 0x1;
+            let s2: u128 = (w >> 3) & 0x3;
+            alu::State::new(b).min_max(s1, s2, 0x0u128);
+        }
+        318 => {
+            let s1: u128 = (w >> 8) & 0x1;
+            let s2: u128 = (w >> 3) & 0x3;
+            alu::State::new(b).min_max(s1, s2, 0x1u128);
+        }
+        319 => {
+            let s1: u128 = (w >> 8) & 0x1;
+            let s2: u128 = (w >> 3) & 0x3;
+            alu::State::new(b).min_max(s1, s2, 0x2u128);
+        }
+        320 => {
+            let s1: u128 = (w >> 8) & 0x1;
+            let s2: u128 = (w >> 3) & 0x3;
+            alu::State::new(b).min_max(s1, s2, 0x3u128);
+        }
+        321 => {
+            let s1: u128 = (w >> 8) & 0x1;
+            let s2: u128 = (w >> 3) & 0x3;
+            alu::State::new(b).min_max(s1, s2, 0x4u128);
+        }
+        322 => {
+            let s1: u128 = (w >> 8) & 0x1;
+            let s2: u128 = (w >> 3) & 0x3;
+            alu::State::new(b).min_max(s1, s2, 0x5u128);
+        }
+        323 => {
+            let s1: u128 = (w >> 3) & 0x1;
+            let s2: u128 = w & 0x3;
+            alu::State::new(b).min_max(s1, s2, 0x6u128);
+        }
+        324 => {
+            let s1: u128 = (w >> 3) & 0x1;
+            let s2: u128 = w & 0x3;
+            alu::State::new(b).min_max(s1, s2, 0x7u128);
+        }
+        325 => {
+            let s1: u128 = (w >> 8) & 0x1;
+            let s2: u128 = w & 0xff;
+            alu::State::new(b).div_step(s2, s1);
         }
         326 => {
             let s1: u128 = (w >> 2) & 0x3;
@@ -545,6 +605,134 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let s1: u128 = (w >> 4) & 0x3;
             let s2: u128 = w & 0x3;
             alu::State::new(b).square_mix(s1, s2);
+        }
+        329 => {
+            let s2: u128 = w & 0x1;
+            let s3: u128 = (w >> 1) & 0x3;
+            let s4: u128 = s2;
+            alu::State::new(b).compare(s3, s4);
+        }
+        330 => {
+            alu::State::new(b).compare(0x0u128, 0x1u128);
+        }
+        331 => {
+            alu::State::new(b).compare(0x1u128, 0x0u128);
+        }
+        332 => {
+            let s1: u128 = (w >> 10) & 0x1;
+            let s3: u128 = s1;
+            let s4: u128 = w & 0x3;
+            alu::State::new(b).compare(s3, s4);
+        }
+        333 => {
+            let s1: u128 = (w >> 4) & 0x1;
+            alu::State::new(b).compare_prod(s1);
+        }
+        334 => {
+            let s1: u128 = (w >> 8) & 0x1;
+            alu::State::new(b).vtr_counter(s1, 0x0u128);
+        }
+        335 => {
+            let s1: u128 = w & 0x1;
+            alu::State::new(b).vtr_counter(s1, 0x1u128);
+        }
+        336 => {
+            let s1: u128 = (w >> 1) & 0x1;
+            let s2: u128 = w & 0x1;
+            alu::State::new(b).vtr_select(s1, s2, 0x0u128);
+        }
+        337 => {
+            let s1: u128 = (w >> 8) & 0x1;
+            let s2: u128 = w & 0x1;
+            alu::State::new(b).vtr_select(s1, s2, 0x1u128);
+        }
+        338 => {
+            let s1: u128 = (w >> 4) & 0x1;
+            let s2: u128 = (w >> 3) & 0x1;
+            let s3: u128 = (w >> 1) & 0x1;
+            let s4: u128 = w & 0x1;
+            alu::State::new(b).vtr_store(s2, s1, s3, s4, 0x0u128);
+        }
+        339 => {
+            let s1: u128 = (w >> 4) & 0x1;
+            let s2: u128 = (w >> 3) & 0x1;
+            let s3: u128 = (w >> 1) & 0x1;
+            let s4: u128 = w & 0x1;
+            alu::State::new(b).vtr_store(s2, s1, s3, s4, 0x1u128);
+        }
+        340 => {
+            let s1: u128 = (w >> 4) & 0x1;
+            let s2: u128 = (w >> 3) & 0x1;
+            let s3: u128 = (w >> 1) & 0x1;
+            let s4: u128 = w & 0x1;
+            alu::State::new(b).vtr_store(s1, s2, s3, s4, 0x2u128);
+        }
+        341 => {
+            let s1: u128 = (w >> 4) & 0x1;
+            let s2: u128 = (w >> 3) & 0x1;
+            let s3: u128 = (w >> 1) & 0x1;
+            let s4: u128 = w & 0x1;
+            alu::State::new(b).vtr_store(s1, s2, s3, s4, 0x3u128);
+        }
+        342 => {
+            let s1: u128 = (w >> 4) & 0x1;
+            let s2: u128 = (w >> 3) & 0x1;
+            let s3: u128 = (w >> 1) & 0x1;
+            let s4: u128 = w & 0x1;
+            alu::State::new(b).vtr_store(s2, s1, s3, s4, 0x4u128);
+        }
+        343 => {
+            let s1: u128 = (w >> 4) & 0x1;
+            let s2: u128 = (w >> 3) & 0x1;
+            let s3: u128 = (w >> 1) & 0x1;
+            let s4: u128 = w & 0x1;
+            alu::State::new(b).vtr_store(s2, s1, s3, s4, 0x5u128);
+        }
+        344 => {
+            let s1: u128 = (w >> 4) & 0x1;
+            let s2: u128 = (w >> 3) & 0x1;
+            let s3: u128 = (w >> 1) & 0x1;
+            let s4: u128 = w & 0x1;
+            alu::State::new(b).vtr_store(s1, s2, s3, s4, 0x6u128);
+        }
+        345 => {
+            let s1: u128 = (w >> 4) & 0x1;
+            let s2: u128 = (w >> 3) & 0x1;
+            let s3: u128 = (w >> 1) & 0x1;
+            let s4: u128 = w & 0x1;
+            alu::State::new(b).vtr_store(s1, s2, s3, s4, 0x7u128);
+        }
+        346 => {
+            let s1: u128 = (w >> 6) & 0x1;
+            let s2: u128 = (w >> 5) & 0x1;
+            let s3: u128 = (w >> 2) & 0x1;
+            let s4: u128 = (w >> 1) & 0x1;
+            let s5: u128 = w & 0x1;
+            alu::State::new(b).vtr_pair(s1, s2, s3, s5, s4, 0x0u128);
+        }
+        347 => {
+            let s1: u128 = (w >> 4) & 0x1;
+            let s2: u128 = (w >> 3) & 0x1;
+            let s3: u128 = (w >> 2) & 0x1;
+            let s4: u128 = (w >> 1) & 0x1;
+            let s5: u128 = w & 0x1;
+            alu::State::new(b).vtr_pair(s1, s2, s3, s5, s4, 0x1u128);
+        }
+        348 => {
+            let s1: u128 = (w >> 11) & 0x1;
+            let s2: u128 = (w >> 10) & 0x1;
+            let s3: u128 = (w >> 2) & 0x1;
+            let s4: u128 = (w >> 1) & 0x1;
+            let s5: u128 = w & 0x1;
+            alu::State::new(b).vtr_pair(s1, s2, s3, s5, s4, 0x2u128);
+        }
+        349 => {
+            let s1: u128 = (w >> 4) & 0x1;
+            let s2: u128 = (w >> 3) & 0x1;
+            let s3: u128 = (w >> 2) & 0x1;
+            let s4: u128 = (w >> 1) & 0x1;
+            let s5: u128 = w & 0x1;
+            alu::State::new(b).vtr_pair(s1, s2, s3, s5, s4, 0x3u128);
         }
         350 => {
             let s2: u128 = (w >> 2) & 0x1;
@@ -623,6 +811,24 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let s5: u128 = (0x1u128 << 1) | s2;
             let s6: u128 = s3;
             alu::State::new(b).load_app(s4, s5, s6, 0x17u128);
+        }
+        360 => {
+            let s1: u128 = (w >> 8) & 0x1;
+            let s2: u128 = w & 0x1;
+            alu::State::new(b).search_a(s2, s1);
+        }
+        361 => {
+            let s1: u128 = (w >> 8) & 0x1;
+            let s2: u128 = (w >> 5) & 0x1;
+            let s3: u128 = w & 0x1;
+            alu::State::new(b).search_ab(s1, s2, s3);
+        }
+        362 => {
+            let s1: u128 = (w >> 3) & 0x1;
+            let s2: u128 = (w >> 2) & 0x1;
+            let s3: u128 = (w >> 1) & 0x1;
+            let s4: u128 = w & 0x1;
+            alu::State::new(b).search_mem(s2, s4, s3, s1);
         }
         363 => {
             let s1: u128 = (w >> 1) & 0x1;

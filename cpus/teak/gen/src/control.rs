@@ -55,6 +55,18 @@ impl Cpu for Teak {
             "MmaStore" => "mma_store",
             "MmaCounter" => "mma_counter",
             "AddHigh" => "add_high",
+            "VtrMove" => "vtr_move",
+            "MinMax" => "min_max",
+            "DivStep" => "div_step",
+            "Compare" => "compare",
+            "CompareProd" => "compare_prod",
+            "VtrCounter" => "vtr_counter",
+            "VtrSelect" => "vtr_select",
+            "VtrStore" => "vtr_store",
+            "VtrPair" => "vtr_pair",
+            "SearchA" => "search_a",
+            "SearchAb" => "search_ab",
+            "SearchMem" => "search_mem",
             _ => "",
         };
         if !method.is_empty() {
@@ -184,7 +196,7 @@ pub fn generate() -> String {
                 panic!("constructor")
             };
             let id = ctor[1..4].parse::<usize>().unwrap();
-            if !matches!(id, 0 | 4..=83 | 86 | 326..=328 | 350..=359 | 363..=442 | 104 | 105 | 120..=127 | 166 | 167 | 200 | 227 | 261 | 263 | 283 | 207..=210 | 212 | 232..=235 | 237 | 307..=309 | 314..=316)
+            if !matches!(id, 0 | 4..=83 | 86 | 104 | 105 | 120..=127 | 166 | 167 | 200 | 227 | 261 | 263 | 283 | 207..=210 | 212 | 232..=235 | 237 | 307..=442)
             {
                 continue;
             }

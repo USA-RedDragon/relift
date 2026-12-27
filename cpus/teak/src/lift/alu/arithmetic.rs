@@ -1,6 +1,6 @@
 use super::*;
 impl State<'_> {
-    fn acc_flags(&self, v: V) -> V {
+    pub(super) fn acc_flags(&self, v: V) -> V {
         let zero = self.inv(self.nz(v));
         let ext = self.inv(self.eq(v, self.sx(v, 32, 64)));
         let normalized = self.xor(self.bit(v, 31), self.bit(v, 30));

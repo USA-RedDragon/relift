@@ -16,6 +16,12 @@ impl State<'_> {
         let mode = self.field(b, if j { 5 } else { 0 }, 5);
         self.indirect(unit, mode, dmod, offset)
     }
+    pub(super) fn arp_pointer(&self, r: u128) -> V {
+        let unit = self.field(self.get(ARP[r as usize]), 10, 2);
+        RN[..4].iter().enumerate().fold(self.k(0), |v, (n, &reg)| {
+            self.sel(self.eq(unit, self.k(n as u128)), self.get(reg), v)
+        })
+    }
     fn dynamic_bit(&self, value: V, unit: V) -> V {
         let v = self.b.borrow_mut().bin(BinOp::LShr, value, unit);
         self.bit(v, 0)

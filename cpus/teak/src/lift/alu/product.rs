@@ -1,6 +1,6 @@
 use super::*;
 impl State<'_> {
-    fn mac_product(&self, i: usize, sx: bool, sy: bool) {
+    pub(super) fn mac_product(&self, i: usize, sx: bool, sy: bool) {
         let x = self.get([X0, X1][i]);
         let y = self.get([Y0, Y1][i]);
         let h = self.field(self.get(M0), 5, 2);
@@ -176,7 +176,7 @@ impl State<'_> {
         }
         self.both(cfg);
     }
-    fn sat_bus(&self, reg: Reg) -> V {
+    pub(super) fn sat_bus(&self, reg: Reg) -> V {
         let v = self.get(reg);
         let limit = self.sel(
             self.bit(v, 39),

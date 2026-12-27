@@ -60,7 +60,7 @@ int main() {
                     unsigned(state.fc1));
         for (auto v : {state.x[1], state.y[1], state.Get<Teakra::ar0>(), state.Get<Teakra::ar1>(),
                        state.Get<Teakra::arp0>(), state.Get<Teakra::arp1>(),
-                       state.Get<Teakra::arp2>(), state.Get<Teakra::arp3>()})
+                       state.Get<Teakra::arp2>(), state.Get<Teakra::arp3>(), state.mixp, state.p0h_cbs})
             std::printf(" %u", unsigned(v));
     };
     unsigned word, form, imm;
@@ -122,6 +122,8 @@ int main() {
             state.pcmhi = rng() & 3;
             state.ie = rng() & 1;
             state.sp = rng();
+            state.mixp = rng();
+            state.p0h_cbs = rng();
             state.x[1] = rng();
             state.y[1] = rng();
             state.Set<Teakra::ar0>(rng());

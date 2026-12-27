@@ -3,7 +3,7 @@
 #include <stdlib.h>
 
 extern const rl_fn cases[65536];
-uint64_t teak_regs[55];
+uint64_t teak_regs[57];
 static unsigned target, accesses, word;
 void teak_check_minus_modulo(unsigned unsupported) { if (unsupported) abort(); }
 static unsigned access_bus(unsigned address, unsigned writing) {
@@ -31,7 +31,7 @@ int main(void) {
     while (scanf("%u", &word) == 1) {
         if (word > 65535 || !cases[word]) return 1;
         rl_ctx c = {0};
-        enum { slots = 55 };
+        enum { slots = 57 };
         unsigned long long values[2 * slots + 1];
         for (unsigned i = 0; i < 2 * slots + 1; i++) if (scanf("%llu", &values[i]) != 1) return 2;
         for (unsigned i = 0; i < slots; i++) teak_regs[i] = values[i];
@@ -48,5 +48,5 @@ int main(void) {
         ++rows;
     }
     printf("%u random states compared\n", rows);
-    return rows != 60600;
+    return rows != 67728;
 }
