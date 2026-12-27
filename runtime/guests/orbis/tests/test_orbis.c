@@ -5766,6 +5766,71 @@ TEST(orbis_sysmodule_accepts_native_load_only_id_without_guessing_a_name)
     CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x010f), 0);
 }
 
+TEST(orbis_sysmodule_reference_counts_the_measured_png_sequence)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x008c), UINT64_C(0x805a1001));
+    CHECK_EQ(H1("sceSysmoduleLoadModule", 0x008c), 0);
+    CHECK_EQ(H1("sceSysmoduleLoadModule", 0x008c), 0);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x008c), 0);
+    CHECK_EQ(H1("sceSysmoduleUnloadModule", 0x008c), 0);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x008c), 0);
+    CHECK_EQ(H1("sceSysmoduleUnloadModule", 0x008c), 0);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x008c), UINT64_C(0x805a1001));
+    CHECK_EQ(H1("sceSysmoduleUnloadModule", 0x008c), UINT64_C(0x805a1001));
+}
+
+TEST(orbis_sysmodule_reference_counts_are_independent_of_preloads)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    CHECK_EQ(H1("sceSysmoduleLoadModule", 0x0096), 0);
+    CHECK_EQ(H1("sceSysmoduleLoadModule", 0x001b), 0);
+    CHECK_EQ(H1("sceSysmoduleLoadModule", 0x0096), 0);
+    CHECK_EQ(H1("sceSysmoduleUnloadModule", 0x001b), 0);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x001b), UINT64_C(0x805a1001));
+    CHECK_EQ(H1("sceSysmoduleUnloadModule", 0x0096), 0);
+    CHECK_EQ(H1("sceSysmoduleUnloadModule", 0x0096), 0);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x0096), 0);
+    CHECK_EQ(H1("sceSysmoduleUnloadModule", 0x001b), UINT64_C(0x805a1001));
+}
+
+#ifndef _WIN32
+static void *sysmodule_count_worker(void *arg)
+{
+    const char *api = arg;
+    for (unsigned i = 0; i < 128; i++)
+        if (H1(api, 0x008c) != 0)
+            return arg;
+    return NULL;
+}
+
+TEST(orbis_sysmodule_reference_counts_concurrent_loads_and_unloads)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    char load[] = "sceSysmoduleLoadModule", unload[] = "sceSysmoduleUnloadModule";
+    char *apis[] = { load, unload };
+    for (size_t phase = 0; phase < sizeof apis / sizeof apis[0]; phase++) {
+        pthread_t threads[8];
+        size_t n = 0;
+        while (n < sizeof threads / sizeof threads[0] && pthread_create(&threads[n], NULL, sysmodule_count_worker, apis[phase]) == 0)
+            n++;
+        bool ok = true;
+        for (size_t i = 0; i < n; i++) {
+            void *result = NULL;
+            if (pthread_join(threads[i], &result) || result)
+                ok = false;
+        }
+        CHECK_EQ(n, sizeof threads / sizeof threads[0]);
+        CHECK(ok);
+        CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x008c), phase ? UINT64_C(0x805a1001) : 0);
+    }
+    CHECK_EQ(H1("sceSysmoduleUnloadModule", 0x008c), UINT64_C(0x805a1001));
+}
+#endif
+
 TEST(orbis_sysmodule_tracks_listed_ids_independently)
 {
     g_c = boot(NULL);
@@ -5791,6 +5856,8 @@ TEST(orbis_sysmodule_tracks_listed_ids_independently)
     CHECK_EQ(H1("sceSysmoduleLoadModule", UINT32_C(0x8000001c)), 0);
     CHECK_EQ(H1("sceSysmoduleLoadModule", 0x0106), 0);
     CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x0106), 0);
+    CHECK_EQ(H1("sceSysmoduleUnloadModule", 0x0106), 0);
+    CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x0106), UINT64_C(0x805a1001));
 }
 
 TEST(orbis_sysmodule_registration_does_not_enter_lifted_code)
@@ -5833,8 +5900,10 @@ static int sysmodule_compatibility_child(void *arg)
     if (!g_c || H1("sceSysmoduleIsLoaded", id) != UINT64_C(0x805a1001) ||
         H1("sceSysmoduleLoadModule", id) != 0 || H1("sceSysmoduleIsLoaded", id) != 0)
         return 81;
-    (void)H1("sceSysmoduleLoadModule", id);
-    return 82;
+    if (H1("sceSysmoduleLoadModule", id) != 0 || H1("sceSysmoduleUnloadModule", id) != 0 ||
+        H1("sceSysmoduleUnloadModule", id) != 0 || H1("sceSysmoduleLoadModule", id) != 0)
+        return 82;
+    return 43;
 }
 
 TEST(orbis_sysmodule_warns_once_on_unmeasured_first_load)
@@ -5843,19 +5912,16 @@ TEST(orbis_sysmodule_warns_once_on_unmeasured_first_load)
     for (size_t i = 0; i < sizeof ids / sizeof ids[0]; i++) {
         char out[8192], message[128];
         snprintf(message, sizeof message, "accepting unmeasured first load for unknown module 0x%04" PRIx32, ids[i]);
-        CHECK_EQ(in_child(sysmodule_compatibility_child, &ids[i], out, sizeof out), 70);
+        CHECK_EQ(in_child(sysmodule_compatibility_child, &ids[i], out, sizeof out), 43);
         const char *warning = strstr(out, message);
         CHECK(warning && !strstr(warning + 1, message));
-        CHECK(strstr(out, "sceSysmoduleLoadModule: module transition is not verified") != NULL);
     }
 }
 
 TEST(orbis_sysmodule_keeps_unverified_transitions_and_imports_named)
 {
     const sysmodule_case cases[] = {
-        { "sceSysmoduleLoadModule", "module transition is not verified", 0x0096, true },
         { "sceSysmoduleUnloadModule", "module transition is not verified", 0x0096, false },
-        { "sceSysmoduleUnloadModule", "module transition is not verified", 0x0106, true },
         { "sceSysmoduleIsLoaded", "module status is not verified", 0x0106, false },
         { "sceSysmoduleLoadModule", "module transition is not verified", 0xabcd0096, false },
         { "sceSysmoduleLoadModule", "module transition is not verified", 0x0111, false },

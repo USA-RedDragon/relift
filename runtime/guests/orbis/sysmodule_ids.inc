@@ -25,7 +25,7 @@
     { UINT32_C(0x0088), "libSceAudiodec", PRELOADED, false },
     { UINT32_C(0x008a), "libSceJpegDec", UNMEASURED, false },
     { UINT32_C(0x008b), "libSceJpegEnc", UNMEASURED, false },
-    { UINT32_C(0x008c), "libScePngDec", UNMEASURED, false },
+    { UINT32_C(0x008c), "libScePngDec", UNLOADED, false },
     { UINT32_C(0x008d), "libScePngEnc", UNMEASURED, false },
     { UINT32_C(0x008e), "libSceVideodec", UNMEASURED, false },
     { UINT32_C(0x008f), "libSceMove", UNMEASURED, false },
