@@ -347,6 +347,32 @@ TEST(cdd_stop_pause_play_and_lead_out)
     CHECK_EQ(s[0], SEGACD_CDD_LEAD_OUT_AREA);
 }
 
+static bool mode2_read(void *user, int32_t lba, uint8_t *out)
+{
+    if (!disc_read(user, lba, out))
+        return false;
+    out[15] = 2;
+    return true;
+}
+
+TEST(cdd_delivers_the_raw_sector_mode_to_head3)
+{
+    ready();
+    d.disc.read_raw = mode2_read;
+    segacd_cdc_io_write(&c, 0x004, 0x000A, false, true);
+    segacd_cdc_io_write(&c, 0x006, 0x0084, false, true);
+    segacd_cdc_io_write(&c, 0x006, 0x0008, false, true);
+    const uint8_t cue[9] = {SEGACD_CDD_CMD_TRACK_CUE, 0, 0, 1};
+    command(cue);
+    for (unsigned i = 0; i < 200 && d.status_code == SEGACD_CDD_SEEKING; i++)
+        segacd_cdd_tick(&d);
+    CHECK_EQ(d.status_code, SEGACD_CDD_PLAYING);
+    segacd_cdd_tick(&d);
+    CHECK_EQ(c.decoded, 1u);
+    segacd_cdc_io_write(&c, 0x004, 0x0007, false, true);
+    CHECK_EQ(segacd_cdc_io_read(&c, 0x006) & 0xFFu, 0x02u);
+}
+
 TEST(cdd_forward_and_reverse_scan_until_play)
 {
     ready();

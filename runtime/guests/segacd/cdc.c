@@ -118,7 +118,7 @@ void segacd_cdc_decode(segacd_cdc *c, int32_t lba, const uint8_t *raw)
     c->header[0] = bcd(frames / (75 * 60) % 100);
     c->header[1] = bcd(frames / 75 % 60);
     c->header[2] = bcd(frames % 75);
-    c->header[3] = 0x01;
+    c->header[3] = raw[15];
     memcpy(c->subheader, raw + 16, 4);
     c->decoder.valid = true;
     c->decoder_irq.pending = true;
