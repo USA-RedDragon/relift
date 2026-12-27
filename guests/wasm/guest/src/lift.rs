@@ -220,6 +220,9 @@ fn effect(m: &Module, op: &Operator<'_>) -> Option<(u32, u32)> {
 fn numeric(op: &Operator<'_>) -> Option<u32> {
     let name = format!("{op:?}");
     let name = name.split([' ', '{']).next().unwrap_or("");
+    if name.as_bytes().get(3) == Some(&b'x') {
+        return None;
+    }
     let un = [
         "I32Eqz",
         "I64Eqz",
