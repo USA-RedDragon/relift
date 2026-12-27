@@ -123,6 +123,13 @@ wide_fixture!(
     38,
     Some(&super::super::mips::memory_input())
 );
+wide_fixture!(
+    open_syscalls,
+    "mips_open_syscalls.S",
+    b"file",
+    39,
+    Some(b"file")
+);
 wide_fixture!(unaligned, "mips64r2_unaligned.S", b"mips unaligned\n", 33);
 wide_fixture!(movcond, "mips64r2_movcond.S", b"mips movcond\n", 34);
 wide_fixture!(branches, "mips64r2_branches.S", b"mips branches\n", 35);
