@@ -73,6 +73,10 @@ typedef struct rl_z80_ints {
     uint8_t (*in)(void *opaque, uint16_t port);
     /** @brief An OUT. NULL drops the write. */
     void (*out)(void *opaque, uint16_t port, uint8_t value);
+    /** @brief First of the two scheduler lines, 0 to 62. */
+    uint8_t line_base;
+    /** @brief Optional bus arbitration at a sync point. Nonzero restarts execution at reset. */
+    uint8_t (*reset_requested)(void *opaque);
 } rl_z80_ints;
 
 /**

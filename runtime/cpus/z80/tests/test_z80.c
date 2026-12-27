@@ -189,6 +189,26 @@ static int boot_with(const rl_z80_ints *machine, struct rl_thread **out, rl_sche
 
 static int boot(struct rl_thread **out, rl_sched **sout, rl_sched_cpu **kout) { return boot_with(&ints, out, sout, kout); }
 
+TEST(z80_shifted_lines_keep_the_primary_cpu_out_of_the_mask)
+{
+    struct rl_thread *t;
+    rl_sched *s;
+    rl_sched_cpu *k;
+    const rl_z80_ints shifted = {.pending = mc_pending, .line_base = 16};
+    CHECK_EQ(boot_with(&shifted, &t, &s, &k), 0);
+    set_iff1(t->ctx, 1);
+    rl_sched_raise(s, 0);
+    CHECK_EQ(rl_sched_pending(k), 0);
+    rl_sched_raise(s, 16);
+    CHECK_EQ(rl_sched_pending(k), 1ull << 16);
+    set_iff1(t->ctx, 0);
+    CHECK_EQ(rl_sched_pending(k), 0);
+    rl_sched_raise(s, 17);
+    CHECK_EQ(rl_sched_pending(k), 1ull << 17);
+    rl_sched_destroy(s);
+    rl_thread_free(t);
+}
+
 static int capture_begin(int fds[2])
 {
     fflush(stderr);

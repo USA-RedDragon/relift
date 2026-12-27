@@ -24,14 +24,15 @@ static int deliverable(const rl_ctx *c, uint8_t iff1)
     return (p & RL_Z80_PEND_NMI) || ((p & RL_Z80_PEND_INT) && iff1);
 }
 
-static uint64_t lines_for(uint8_t iff1)
+static uint64_t lines_for(const rl_ctx *c, uint8_t iff1)
 {
-    return iff1 ? LINES_ALL : 1u << RL_Z80_LINE_NMI;
+    uint64_t lines = iff1 ? LINES_ALL : 1u << RL_Z80_LINE_NMI;
+    return lines << (c->ints ? c->ints->line_base : 0);
 }
 
 void rl_z80_iff(rl_ctx *c, uint8_t iff1)
 {
-    rl_set_irq_mask(c, lines_for(iff1));
+    rl_set_irq_mask(c, lines_for(c, iff1));
 }
 
 uint8_t rl_z80_in(rl_ctx *c, uint16_t port)
@@ -61,11 +62,11 @@ uint8_t rl_z80_halt(rl_ctx *c, uint8_t *mem, uint8_t iff1, uint8_t r)
         return r;
     }
     uint64_t start = rl_sched_cycles(k);
-    rl_sched_set_mask(k, lines_for(iff1));
+    rl_sched_set_mask(k, lines_for(c, iff1));
     c->halted = 1;
     int woke = rl_sched_halt(k);
     c->halted = 0;
-    rl_sched_set_mask(k, lines_for(iff1));
+    rl_sched_set_mask(k, lines_for(c, iff1));
     if (!woke) {
         (void)rl_guest_fatal(c, "z80", "HALT with no interrupt that can wake the CPU");
         return r;
@@ -83,6 +84,12 @@ static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
     const rl_z80_ints *m = c->ints;
     if (!m)
         return RL_NO_IRQ;
+    if (m->reset_requested && m->reset_requested(m->opaque)) {
+        c->iff1 = c->iff2 = c->ei = c->im = c->i = c->r = c->pc = 0;
+        rl_z80_iff(c, 0);
+        c->pend = (rl_pending){.kind = RL_PEND_REDIRECT, .pc = 0, .sp = RL_SP_NONE};
+        return RL_IRQ_REDIRECT;
+    }
     uint8_t pend = m->pending(m->opaque);
     uint32_t kind;
     if (pend & RL_Z80_PEND_NMI) {
@@ -115,10 +122,14 @@ static uint64_t irq_return(rl_ctx *c, uint8_t *mem, uint64_t expected)
 
 int rl_z80_attach(rl_sched_cpu *k, struct rl_thread *t, const rl_z80_ints *ints)
 {
-    if (rl_sched_attach(k, t) != 0)
+    if ((ints && ints->line_base > RL_SCHED_LINES - 2) || rl_sched_attach(k, t) != 0)
         return -1;
     t->ctx->ints = ints;
-    rl_sched_set_mask(k, lines_for(t->ctx->iff1));
+    if (ints && ints->line_base) {
+        rl_sched_route(rl_sched_of(k), ints->line_base, rl_sched_index(k));
+        rl_sched_route(rl_sched_of(k), ints->line_base + 1u, rl_sched_index(k));
+    }
+    rl_sched_set_mask(k, lines_for(t->ctx, t->ctx->iff1));
     rl_sched_set_irq(k, irq_enter);
     rl_sched_set_irq_return(k, irq_return);
     return 0;
