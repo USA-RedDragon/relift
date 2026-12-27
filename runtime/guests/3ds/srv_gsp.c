@@ -354,7 +354,7 @@ void ctr_gsp_vblank(void)
         ctr_gsp_irq(CTR_IRQ_VBLANK1);
 }
 
-/** @brief Runs one GX command (gx.c's eight words). */
+/** @brief Runs one GX command (gx.c's eight words). A dual fill relays only PSC0 (3dbrew GSP Shared Memory). */
 static void gx_command(const uint32_t *c)
 {
     switch (c[0] & 0xFFu) {
@@ -367,14 +367,12 @@ static void gx_command(const uint32_t *c)
         ctr_gsp_irq(CTR_IRQ_P3D);
         break;
     case 2:
-        if (c[1]) {
+        if (c[1])
             memory_fill(c[1], c[3], c[2], c[7] & 0xFFFFu);
-            ctr_gsp_irq(CTR_IRQ_PSC0);
-        }
-        if (c[4]) {
+        if (c[4])
             memory_fill(c[4], c[6], c[5], c[7] >> 16);
-            ctr_gsp_irq(CTR_IRQ_PSC1);
-        }
+        if (c[1] || c[4])
+            ctr_gsp_irq(c[1] ? CTR_IRQ_PSC0 : CTR_IRQ_PSC1);
         break;
     case 3:
         display_transfer(c[1], c[2], c[3], c[4], c[5]);

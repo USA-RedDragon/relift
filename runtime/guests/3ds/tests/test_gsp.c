@@ -299,6 +299,28 @@ static void submit(const uint32_t cmd[8])
     ctr_write32(SHM + 0x800u, (hdr & 0xFFFF00FFu) | (total + 1u) << 8);
 }
 
+TEST(a_dual_gx_fill_signals_only_psc0_after_filling_both_buffers)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t ev, code, out[12], trig[] = { 0x000C0000u };
+    uint32_t gpu = registered(c, &ev, &code);
+    uint32_t fill[8] = { 0x01000102u, CTR_VRAM, 0x1122u, CTR_VRAM + 8u, CTR_VRAM + 8u, 0x55667788u,
+                         CTR_VRAM + 16u, 0x02010001u };
+    submit(fill);
+    CHECK_EQ(request(c, gpu, trig, 1, out), RL_OK);
+    CHECK_EQ(ctr_read32(CTR_VRAM), 0x11221122u);
+    CHECK_EQ(ctr_read32(CTR_VRAM + 12u), 0x55667788u);
+    CHECK_EQ(shm8(1), 1);
+    CHECK_EQ(shm8(0xC), CTR_IRQ_PSC0);
+    fill[1] = 0;
+    submit(fill);
+    CHECK_EQ(request(c, gpu, trig, 1, out), RL_OK);
+    CHECK_EQ(shm8(1), 2);
+    CHECK_EQ(shm8(0xD), CTR_IRQ_PSC1);
+}
+
 TEST(the_gx_queue_runs_a_fill_and_a_display_transfer)
 {
     if (!T_FIXTURE(boot()))
