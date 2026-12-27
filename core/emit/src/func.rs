@@ -2182,7 +2182,8 @@ fn block(
     if let Some(extra) = extra_dirty {
         cx.dirty.union(extra);
     }
-    let out_store = cx.store(&cx.dirty);
+    let stored = std::cell::OnceCell::new();
+    let out_store = |cx: &Ctx<'_>| stored.get_or_init(|| cx.store(&cx.dirty));
     let (link, lp_sp) = (cx.link, cx.lp_sp.clone());
     let fe = cx.fe;
     let tail_site = cx.links.tail_calls.get(&key).copied();
@@ -2216,7 +2217,7 @@ fn block(
         let _ = writeln!(
             s,
             "{}{statement}\n{check}\n{}",
-            Ctx::line(&out_store, "    "),
+            Ctx::line(out_store(cx), "    "),
             Ctx::line(&rl, "    ").trim_end_matches('\n')
         );
         if s.ends_with("\n\n") {
@@ -2288,7 +2289,7 @@ fn block(
                 cx.fe,
                 guest,
                 &next_expr(cx.fe, guest, &val),
-                &out_store,
+                out_store(cx),
                 &rl,
             ));
         }
@@ -2327,7 +2328,7 @@ fn block(
             let _ = write!(
                 s,
                 "    if (RL_UNLIKELY(rl_time_spent(&{clk}))) {{\n{}        c->pc = {};\n        RL_MUSTTAIL return {}(c, mem);\n    }}\n",
-                Ctx::line(&out_store, "        "),
+                Ctx::line(out_store(cx), "        "),
                 next_expr(cx.fe, b, &val),
                 cx.fe.preempt_resume_fn()
             );
@@ -2356,7 +2357,7 @@ fn block(
                 s,
                 "    if (RL_UNLIKELY({to} != {})) {{\n{}        return {}(c, {to}, {});\n    }}",
                 guest_pc(fe, crate::key_pc(ret)),
-                Ctx::line(&out_store, "        "),
+                Ctx::line(out_store(cx), "        "),
                 link.elsewhere,
                 guest_pc(fe, site),
             );
@@ -2476,7 +2477,7 @@ fn block(
                 let _ = writeln!(
                     s,
                     "{}    {}({}, {});",
-                    Ctx::line(&out_store, "    "),
+                    Ctx::line(out_store(cx), "    "),
                     if matches!(b.exit.flow, Flow::Call { .. }) {
                         "RL_CALL"
                     } else {
