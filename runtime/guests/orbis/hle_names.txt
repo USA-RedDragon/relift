@@ -208,6 +208,9 @@ sceImeDialogGetStatus
 sceImeDialogTerm
 sceImeDialogGetResult
 sceImeDialogInit
+sceImeKeyboardOpen
+sceImeKeyboardClose
+sceImeUpdate
 scePadGetControllerInformation
 sceKernelMapFlexibleMemory
 sceKernelMapNamedFlexibleMemory

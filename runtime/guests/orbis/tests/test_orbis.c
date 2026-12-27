@@ -81,6 +81,7 @@ static const char *const g_imports[] = {
     "sceRtcSetTick", "sceRtcSetTime_t",
     "scePadInit", "scePadOpen", "scePadClose", "scePadReadState",
     "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
+    "sceImeKeyboardOpen", "sceImeKeyboardClose", "sceImeUpdate",
     "sceVideoOutGetFlipStatus", "sceVideoOutGetOutputStatus", "sceVideoOutRegisterBuffers2", "sceVideoOutSetBufferAttribute2",
     "sceVideoOutSubmitFlip", "sceVideoOutWaitVblank",
     "scePadGetControllerInformation",

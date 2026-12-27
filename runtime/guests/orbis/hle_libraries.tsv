@@ -42,6 +42,9 @@ sceCommonDialogInitialize	libSceCommonDialog	ps5
 sceImeDialogGetResult	libSceImeDialog	ps5
 sceImeDialogGetStatus	libSceImeDialog	ps5
 sceImeDialogInit	libSceImeDialog	ps5
+sceImeKeyboardOpen	libSceIme	ps5
+sceImeKeyboardClose	libSceIme	ps5
+sceImeUpdate	libSceIme	ps5
 sceImeDialogTerm	libSceImeDialog	ps5
 sceAppContentAppParamGetInt	libSceAppContent	ps5
 sceAppContentInitialize	libSceAppContent	ps5

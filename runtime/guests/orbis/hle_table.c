@@ -54,6 +54,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x3b1f62d1cecbe70dull, "scePthreadRwlockRdlock", h_scePthreadRwlockRdlock, NULL, RL_ORBIS_HLE_BOTH },
     { 0x3b2e88a7082d60e9ull, "lseek", h_lseek, NULL, RL_ORBIS_HLE_BOTH },
     { 0x3ba216d7f0f09bfcull, "sceUserServiceGetAccessibilityZoomFollowFocus", h_sceUserServiceGetAccessibilityZoomFollowFocus, "libSceUserService", RL_ORBIS_HLE_PS5 },
+    { 0x3cc55e85295f67deull, "sceImeKeyboardClose", h_sceImeKeyboardClose, "libSceIme", RL_ORBIS_HLE_PS5 },
     { 0x3e34b9b804b0715full, "sceVideoOutSetBufferAttribute2", h_sceVideoOutSetBufferAttribute2, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
     { 0x4018bb1c22b4de1cull, "sceKernelClockGettime", h_sceKernelClockGettime, NULL, RL_ORBIS_HLE_BOTH },
     { 0x40e42d6de0eab13eull, "sceAudioOutOutput", h_sceAudioOutOutput, "libSceAudioOut", RL_ORBIS_HLE_BOTH },
@@ -111,6 +112,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x791d9b6450005344ull, "sceSysmoduleUnloadModule", h_sceSysmoduleUnloadModule, "libSceSysmodule", RL_ORBIS_HLE_PS5 },
     { 0x795f70003dab8880ull, "sceKernelStat", h_sceKernelStat, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x7976d44a911a4ec0ull, "scePthreadAttrSetinheritsched", h_scePthreadAttrSetinheritsched, NULL, RL_ORBIS_HLE_BOTH },
+    { 0x79a1578df26fdf1bull, "sceImeKeyboardOpen", h_sceImeKeyboardOpen, "libSceIme", RL_ORBIS_HLE_PS5 },
     { 0x7a37a471a35036adull, "sceKernelGettimeofday", h_sceKernelGettimeofday, NULL, RL_ORBIS_HLE_BOTH },
     { 0x7a436fb13db6aec6ull, "sceAudioOutOpen", h_sceAudioOutOpen, "libSceAudioOut", RL_ORBIS_HLE_BOTH },
     { 0x7b0a1b01078ca399ull, "sceAgcAcbAcquireMemGetSize", h_sceAgcAcbAcquireMemGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },
@@ -267,6 +269,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xfef9e54cf3d73ebcull, "sceAgcDcbAcquireMemGetSize", h_sceAgcDcbAcquireMemGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xff62115023bffcf3ull, "sceKernelReadTsc", h_sceKernelReadTsc, NULL, RL_ORBIS_HLE_BOTH },
     { 0xff763918efbf8bbfull, "sceUserServiceGetAccessibilityTriggerEffect", h_sceUserServiceGetAccessibilityTriggerEffect, "libSceUserService", RL_ORBIS_HLE_PS5 },
+    { 0xff81827d874d175bull, "sceImeUpdate", h_sceImeUpdate, "libSceIme", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 262;
+const size_t rl_orbis_hle_count = 265;
