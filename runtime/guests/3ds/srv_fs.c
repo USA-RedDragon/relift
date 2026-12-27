@@ -104,6 +104,8 @@ static struct {
 
 static char g_romfs[PATH_MAX];
 static bool g_warned;
+static fs_handle g_base = FS_HANDLE_INVALID;
+static char g_prefix[PATH_MAX];
 static char g_name[128] = "program";
 
 void ctr_fs_configure(const char *romfs, const char *name)
@@ -119,6 +121,10 @@ void ctr_fs_configure(const char *romfs, const char *name)
     }
     g_name[n] = 0;
     g_warned = false;
+    if (g_base != FS_HANDLE_INVALID)
+        fs_host_close(g_base);
+    g_base = FS_HANDLE_INVALID;
+    g_prefix[0] = 0;
 }
 
 static void fresh(void)
@@ -166,6 +172,13 @@ static bool project_dir(const char *leaf, const char *legacy, char *out, size_t 
         snprintf(name, sizeof name, "3ds-%s", id) >= (int)sizeof name ||
         !rl_file_save_path(root, sizeof root, name, "") || !rl_file_save_path_in(out, size, root, leaf))
         return false;
+    size_t prefix = strlen(root) - strlen(name);
+    if (!g_prefix[0]) {
+        memcpy(g_prefix, root, prefix);
+        g_prefix[prefix] = 0;
+    } else if (strlen(g_prefix) != prefix || memcmp(g_prefix, root, prefix)) {
+        return false;
+    }
     if (!g_warned) {
         fs_handle dir = walk_host_root(out, false);
         if (dir != FS_HANDLE_INVALID) {
@@ -316,18 +329,6 @@ static uint32_t host_path(const char *root, const char *p, char *out, size_t cap
     return CTR_OK;
 }
 
-static bool parent_component(const char *path, const char *separators)
-{
-    while (*path) {
-        path += strspn(path, separators);
-        size_t n = strcspn(path, separators);
-        if (n == 2 && path[0] == '.' && path[1] == '.')
-            return true;
-        path += n;
-    }
-    return false;
-}
-
 static fs_handle descend(fs_handle parent, const char *name)
 {
     fs_handle next = fs_host_directory(parent, name);
@@ -337,48 +338,56 @@ static fs_handle descend(fs_handle parent, const char *name)
     return next;
 }
 
+/** @brief Follow links only in the user-selected save directory, never in the project or archive. */
+static fs_handle open_save_base(void)
+{
+#if defined(_WIN32)
+    wchar_t *wide = rl_file_save_wide_path(g_prefix);
+    if (!wide)
+        return FS_HANDLE_INVALID;
+    DWORD access = FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
+    DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    fs_handle dir = fs_win_directory(CreateFileW(wide, access, share, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL));
+    int error = errno;
+    free(wide);
+    errno = error;
+    return dir;
+#else
+    return open(g_prefix, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+#endif
+}
+
 static fs_handle walk_host_root(const char *path, bool create)
 {
+    size_t prefix = strlen(g_prefix);
+    if (!prefix || strncmp(path, g_prefix, prefix)) {
+        errno = EACCES;
+        return FS_HANDLE_INVALID;
+    }
+    if (g_base == FS_HANDLE_INVALID) {
+        g_base = open_save_base();
+        if (g_base == FS_HANDLE_INVALID && create && errno == ENOENT && rl_file_save_make_parents(g_prefix))
+            g_base = open_save_base();
+        if (g_base == FS_HANDLE_INVALID)
+            return FS_HANDLE_INVALID;
+    }
     char full[PATH_MAX];
-#if defined(_WIN32)
-    const char *rest = path[0] && path[1] == ':' ? path + 2 : path;
-    if (parent_component(rest, "/\\")) {
-        errno = EACCES;
-        return FS_HANDLE_INVALID;
-    }
-    DWORD n = GetFullPathNameA(path, sizeof full, full, NULL);
-    if (!n || n >= sizeof full) {
-        errno = n ? ENAMETOOLONG : fs_win_error(GetLastError());
-        return FS_HANDLE_INVALID;
-    }
-    if (n < 3 || full[1] != ':' || full[2] != '\\' ||
-        !((full[0] >= 'A' && full[0] <= 'Z') || (full[0] >= 'a' && full[0] <= 'z'))) {
-        errno = ENOSYS;
-        return FS_HANDLE_INVALID;
-    }
-    char drive[] = { full[0], ':', '\\', 0 };
-    fs_handle dir = fs_host_root(drive);
-    char *p = full + 3;
-    for (char *q = p; *q; q++)
-        if (*q == '\\')
-            *q = '/';
-#else
-    if (parent_component(path, "/")) {
-        errno = EACCES;
-        return FS_HANDLE_INVALID;
-    }
-    if (snprintf(full, sizeof full, "%s", path) >= (int)sizeof full) {
+    if (snprintf(full, sizeof full, "%s", path + prefix) >= (int)sizeof full) {
         errno = ENAMETOOLONG;
         return FS_HANDLE_INVALID;
     }
-    fs_handle dir = fs_host_root(*full == '/' ? "/" : ".");
+    fs_handle dir = fs_host_directory(g_base, ".");
     char *p = full;
-#endif
     while (dir != FS_HANDLE_INVALID && *p) {
         p += strspn(p, "/");
         char *end = p + strcspn(p, "/");
         char sep = *end;
         *end = 0;
+        if (!strcmp(p, "..") || strpbrk(p, "\\:")) {
+            fs_host_close(dir);
+            errno = EACCES;
+            return FS_HANDLE_INVALID;
+        }
         if (*p && strcmp(p, ".")) {
             fs_handle next = fs_host_directory(dir, p);
             if (next == FS_HANDLE_INVALID && create && errno == ENOENT &&
