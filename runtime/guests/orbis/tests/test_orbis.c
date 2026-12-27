@@ -8253,6 +8253,111 @@ TEST(orbis_mkdir_download_mount_creates_only_a_confined_child)
     rl_orbis_download_mount_configure(NULL, 0);
 }
 
+TEST(orbis_download_mount_creates_transfers_and_persists_a_file)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-download-file-XXXXXX"));
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir.path), RL_SETTING_OK);
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    rl_orbis_download_mount_configure("TEST00001", 1);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint64_t out = DATA + 128, bytes = DATA + 512;
+    CHECK(rl_orbis_write(DATA, "/download0/chunk", sizeof "/download0/chunk"));
+    CHECK(rl_orbis_write(bytes, "data", 4));
+    uint64_t fd = H3("sceKernelOpen", DATA, 0xa02, 0600);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H3("sceKernelOpen", DATA, 0xa02, 0600), 0x80020011u);
+    CHECK_EQ(H3("sceKernelWrite", fd, UINT64_MAX, 4), 0x8002000eu);
+    CHECK_EQ(H3("sceKernelWrite", fd, bytes, 4), 4);
+    CHECK_EQ(H2("sceKernelFstat", fd, out), 0);
+    CHECK_EQ(rl_orbis_ld64(out + 72), 4);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    CHECK_EQ(H1("sceKernelClose", fd), 0x80020009u);
+    rl_orbis_download_mount_configure("TEST00002", 1);
+    CHECK_EQ(H3("sceKernelOpen", DATA, 0, 0), 0x80020002u);
+    rl_orbis_download_mount_configure("TEST00001", 1);
+    CHECK_EQ(H2("sceKernelStat", DATA, out), 0);
+    CHECK_EQ(rl_orbis_ld64(out + 72), 4);
+    fd = H3("sceKernelOpen", DATA, 0, 0);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H3("sceKernelWrite", fd, bytes, 4), 0x80020009u);
+    CHECK_EQ(H3("sceKernelRead", fd, out, 8), 4);
+    char got[4];
+    CHECK(rl_orbis_read(out, got, sizeof got));
+    CHECK(!memcmp(got, "data", sizeof got));
+    CHECK_EQ(H3("sceKernelRead", fd, out, 8), 0);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    fd = H3("sceKernelOpen", DATA, 0x409, 0);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H3("sceKernelWrite", fd, bytes, 1), 1);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    fd = H3("sceKernelOpen", DATA, 0x009, 0);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H3("sceKernelWrite", fd, bytes + 1, 2), 2);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    fd = H3("sceKernelOpen", DATA, 0, 0);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H3("sceKernelRead", fd, out, 8), 3);
+    CHECK(rl_orbis_read(out, got, 3));
+    CHECK(!memcmp(got, "dat", 3));
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    rl_orbis_download_mount_configure(NULL, 0);
+}
+
+TEST(orbis_download_mount_renames_lists_and_unlinks_without_following_links)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-download-path-XXXXXX"));
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir.path), RL_SETTING_OK);
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    rl_orbis_download_mount_configure("TEST00001", 1);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint64_t to = DATA + 128, out = DATA + 256;
+    CHECK(rl_orbis_write(DATA, "/download0/old", sizeof "/download0/old"));
+    CHECK(rl_orbis_write(to, "/download0/new", sizeof "/download0/new"));
+    uint64_t fd = H3("sceKernelOpen", DATA, 0x201, 0600);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    CHECK_EQ(H2("sceKernelRename", DATA, to), 0);
+    CHECK_EQ(H2("sceKernelStat", DATA, out), 0x80020002u);
+    CHECK_EQ(H2("sceKernelStat", to, out), 0);
+    CHECK(rl_orbis_write(DATA, "/app0/new", sizeof "/app0/new"));
+    CHECK_EQ(H2("sceKernelRename", to, DATA), 0x8002001eu);
+    CHECK_EQ(H2("sceKernelRename", DATA, to), 0x8002001eu);
+    CHECK_EQ(H2("sceKernelStat", to, out), 0);
+    char path[PATH_MAX];
+    CHECK(snprintf(path, sizeof path, "%s/ps5-TEST00001/download0/link", dir.path) < (int)sizeof path);
+    CHECK_EQ(symlink("new", path), 0);
+    CHECK(rl_orbis_write(DATA, "/download0/link", sizeof "/download0/link"));
+    CHECK_EQ(H3("sceKernelOpen", DATA, 0x401, 0), 0x8002003eu);
+    CHECK_EQ(H2("sceKernelStat", DATA, out), 0x8002003eu);
+    CHECK_EQ(H1("sceKernelUnlink", DATA), 0x8002003eu);
+    CHECK_EQ(H2("sceKernelRename", to, DATA), 0x8002003eu);
+    CHECK_EQ(H2("sceKernelRename", DATA, to), 0x8002003eu);
+    CHECK(rl_orbis_write(DATA, "/download0/../escape", sizeof "/download0/../escape"));
+    CHECK_EQ(H3("sceKernelOpen", DATA, 0x201, 0600), 0x8002000du);
+    CHECK(rl_orbis_write(DATA, "/download0", sizeof "/download0"));
+    fd = H3("sceKernelOpen", DATA, 0x20000, 0);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H3("sceKernelGetdents", fd, out, 4), 0x80020016u);
+    CHECK_EQ(H3("sceKernelGetdents", fd, out, 128), 12);
+    uint8_t entry[12];
+    CHECK(rl_orbis_read(out, entry, sizeof entry));
+    CHECK_EQ(entry[4], sizeof entry);
+    CHECK_EQ(entry[6], 8);
+    CHECK_EQ(entry[7], 3);
+    CHECK(!memcmp(entry + 8, "new", 4));
+    CHECK_EQ(H3("sceKernelGetdents", fd, out, 128), 0);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    CHECK_EQ(H1("sceKernelUnlink", to), 0);
+    CHECK_EQ(H2("sceKernelStat", to, out), 0x80020002u);
+    CHECK_EQ(H1("sceKernelUnlink", to), 0x80020002u);
+    CHECK_EQ(H1("sceKernelUnlink", DATA), 0x80020001u);
+    rl_orbis_download_mount_configure(NULL, 0);
+}
+
 static int unsupported_mkdir_report(void *arg)
 {
     static const char path[] = "/download0/private-mkdir-fixture";
