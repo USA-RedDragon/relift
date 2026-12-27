@@ -370,6 +370,46 @@ fn bpermute_wraps_and_stages_each_wave_without_lds() {
     assert!(lower_with(&prog(&[vec![0xdace0000, 0x02000201]]), &o).is_err());
 }
 #[test]
+fn ps5_st64_pairs_use_offsets_in_units_of_256_bytes() {
+    use relift_gpu_amdgpu::{
+        Decode, Isa,
+        lower::{Lower, fault},
+    };
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.workgroup.as_mut().unwrap().lds_blocks = 2;
+    let words = [
+        0x34020082, 0x7e04028b, 0xd83c0301, 0x20001, 0xbf8a0000, 0x3a0602ff, 0x80, 0xd8dc40c0,
+        0x4000003, 0xd8e00103, 0x6000003, 0xdc708000, 0x401, 0xdc708100, 0x501, 0xdc708200, 0x601,
+        0xdc708300, 0x701, 0xbf810000,
+    ];
+    let p = Isa::Ps5.decode_all(&words).unwrap();
+    let mut done = run_spv(&Isa::Ps5.lower(&p, &o).unwrap(), &o);
+    let status = 0x10000 + 4 * u64::from(ABI_FAULT);
+    assert_eq!(done.mem.read(status, 4), 0);
+    for lane in 0..64u64 {
+        for (j, val) in [11, lane ^ 32, 11, lane ^ 32].into_iter().enumerate() {
+            assert_eq!(done.mem.read(0x100000 + 4 * lane + 256 * j as u64, 4), val);
+        }
+    }
+    assert!(lower_with(&words, &o).is_err());
+    for pair in [
+        [0xd83c0101, 0x201],
+        [0xd8e00100, 0xff000000],
+        [0xd83e0100, 0],
+    ] {
+        let p = Isa::Ps5.decode_all(&prog(&[pair.to_vec()])).unwrap();
+        assert!(Isa::Ps5.lower(&p, &o).is_err());
+    }
+    for op in [0xd83c0400, 0xd8e00004] {
+        let p = Isa::Ps5
+            .decode_all(&prog(&[vop2(26, 1, int(2), 0), vec![op, 1]]))
+            .unwrap();
+        let mut d = run_spv(&Isa::Ps5.lower(&p, &o).unwrap(), &o);
+        assert_eq!(d.mem.read(status, 4), u64::from(fault::OUTSIDE));
+    }
+}
+
+#[test]
 fn paired_qwords_use_eight_byte_offsets_and_distinct_register_pairs() {
     let mut o = Options::compute_wave(2, [1, 1, 1], 0, 0);
     o.workgroup.as_mut().unwrap().lds_blocks = 1;

@@ -55,7 +55,10 @@ impl Tx {
         };
         let addtid = i.isa == crate::Isa::Ps5
             && matches!(i.name(), "DS_READ_ADDTID_B32" | "DS_WRITE_ADDTID_B32");
+        let st64 = i.isa == crate::Isa::Ps5
+            && matches!(i.name(), "DS_READ2ST64_B32" | "DS_WRITE2ST64_B32");
         let (width, pair) = match i.name() {
+            _ if st64 && f("OFFSET0") != f("OFFSET1") => (1, true),
             "DS_READ_B32" | "DS_WRITE_B32" => (1, false),
             _ if addtid || float || atomic.is_some() => (1, false),
             "DS_READ_B64" | "DS_WRITE_B64" => (2, false),
@@ -85,7 +88,8 @@ impl Tx {
             };
             for j in 0..count {
                 let offset = if pair {
-                    4 * width * if j == 0 { f("OFFSET0") } else { f("OFFSET1") }
+                    let stride = if st64 { 256 } else { 4 * width };
+                    stride * if j == 0 { f("OFFSET0") } else { f("OFFSET1") }
                 } else {
                     i.raw[0] & 65535
                 };
