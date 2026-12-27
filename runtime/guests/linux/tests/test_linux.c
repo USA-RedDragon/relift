@@ -1447,6 +1447,34 @@ TEST(shared_mappings_reach_the_file_and_a_forked_child)
         CHECK_EQ(sys(c, NR_mmap, 0, 4096, L_PROT_READ | L_PROT_WRITE, L_MAP_SHARED, (uint64_t)ro, 0), -L_EACCES);
 }
 
+TEST(execveat_checks_the_name_before_resolving_the_directory)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint64_t name = 0x401000;
+    put_str(name, "");
+    CHECK_EQ(sys(c, 281, -1, 0, 0, 0, 1, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, 281, -1, 0, 0, 0, L_AT_EMPTY_PATH, 0), -L_EFAULT);
+    CHECK_EQ(sys(c, 281, -1, name, 0, 0, 1, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, 281, -1, name, 0, 0, 0, 0), -L_ENOENT);
+    CHECK_EQ(sys(c, 281, -1, name, 0, 0, L_AT_EMPTY_PATH, 0), -L_EBADF);
+    CHECK_EQ(sys(c, 281, L_AT_FDCWD, name, 0, 0, L_AT_EMPTY_PATH, 0), -L_EACCES);
+    put_str(name, "probe");
+    CHECK_EQ(sys(c, 281, -1, name, 0, 0, 0, 0), -L_EBADF);
+    CHECK_EQ(sys(c, 281, -1, name, 0, 0, 1, 0), -L_EINVAL);
+    put_str(name, "/proc/self/exe");
+    CHECK_EQ(sys(c, 281, -1, name, 0, 0, L_AT_SYMLINK_NOFOLLOW, 0), -L_ELOOP);
+    put_str(name, ".");
+    int64_t dir = sys(c, NR_openat, L_AT_FDCWD, name, L_O_RDONLY, 0, 0, 0);
+    CHECK(dir >= 0);
+    CHECK_EQ(sys(c, 281, dir, name, 0, 0, 0, 0), -L_EACCES);
+    put_str(name, "");
+    CHECK_EQ(sys(c, 281, dir, name, 0, 0, L_AT_EMPTY_PATH, 0), -L_EACCES);
+    put_str(name, "missing-execveat-example");
+    CHECK_EQ(sys(c, 281, dir, name, 0, 0, 0, 0), -L_ENOENT);
+    CHECK_EQ(sys(c, NR_close, dir, 0, 0, 0, 0, 0), 0);
+}
+
 TEST(execve_of_another_program_finds_nothing)
 {
     rl_ctx *c = boot();

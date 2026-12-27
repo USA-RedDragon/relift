@@ -293,6 +293,7 @@ int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
     case NR_clone: return lx_clone_call(c, mem, a);
     case NR_rt_sigreturn: return lx_sigreturn(c);
     case NR_rseq: return -L_ENOSYS;
+    case NR_execveat:
     case NR_execve: return lx_io_call(lx_process_call(nr), c, mem, a);
     case NR_inotify_init1:
     case NR_eventfd2:

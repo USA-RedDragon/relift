@@ -19,6 +19,7 @@ enum rl_i386_nr {
     I386_waitpid = 7,
     I386_unlink = 10,
     I386_execve = 11,
+    I386_execveat = 358,
     I386_chdir = 12,
     I386_chmod = 15,
     I386_lseek = 19,

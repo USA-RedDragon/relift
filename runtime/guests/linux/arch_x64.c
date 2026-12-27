@@ -745,6 +745,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_setsockopt: id = NR_setsockopt; break;
     case X64_getsockopt: id = NR_getsockopt; break;
     case X64_execve: id = NR_execve; break;
+    case X64_execveat: id = NR_execveat; break;
     case X64_getresuid: id = NR_getresuid; break;
     case X64_getresgid: id = NR_getresgid; break;
     case X64_sched_getscheduler: id = NR_sched_getscheduler; break;

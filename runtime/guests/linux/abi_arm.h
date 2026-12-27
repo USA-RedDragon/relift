@@ -30,6 +30,7 @@ enum {
     ARM_link = 9,
     ARM_unlink = 10,
     ARM_execve = 11,
+    ARM_execveat = 387,
     ARM_chdir = 12,
     ARM_mknod = 14,
     ARM_chmod = 15,

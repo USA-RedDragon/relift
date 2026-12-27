@@ -65,6 +65,7 @@ enum rl_x64_nr {
     X64_fork = 57,
     X64_vfork = 58,
     X64_execve = 59,
+    X64_execveat = 322,
     X64_exit = 60,
     X64_wait4 = 61,
     X64_kill = 62,

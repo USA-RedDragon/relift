@@ -163,6 +163,7 @@ enum rl_linux_nr {
     NR_sendmsg = 211,
     NR_recvmsg = 212,
     NR_execve = 221,
+    NR_execveat = 281,
     NR_memfd_create = 279,
     NR_accept4 = 242,
     NR_wait4 = 260,

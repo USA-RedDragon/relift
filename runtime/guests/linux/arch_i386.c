@@ -927,6 +927,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         b[1] = 0;
         break;
     case I386_execve: id = NR_execve; break;
+    case I386_execveat: id = NR_execveat; break;
     case I386_pause:
         id = NR_ppoll;
         b[0] = b[1] = b[2] = b[3] = 0;

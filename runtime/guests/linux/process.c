@@ -28,6 +28,7 @@
 #include "arch.h"
 #include "compat.h"
 #include "hostio.h"
+#include "hostfs2.h"
 #include "gorder.h"
 #include "linux_priv.h"
 #include "mnt.h"
@@ -291,6 +292,8 @@ static void free_strings(char **v)
     free(v);
 }
 
+static int64_t exec_self(uint64_t args, uint64_t env);
+
 static int64_t sys_execve(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -318,11 +321,77 @@ static int64_t sys_execve(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
                lx.prog ? lx.prog->exec_path : "?");
         return -L_ENOENT;
     }
-    int64_t err;
-    char **argv = read_strings(a[1], &err);
+    return exec_self(a[1], a[2]);
+}
+
+static int64_t sys_execveat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    uint32_t flags = (uint32_t)a[4];
+    if (flags & ~(uint32_t)(L_AT_EMPTY_PATH | L_AT_SYMLINK_NOFOLLOW))
+        return -L_EINVAL;
+    char path[PATH_CAP], hp[PATH_CAP], own[32];
+    int64_t rc = lx_cstr(a[1], path, sizeof path);
+    if (rc < 0)
+        return rc;
+    bool nofollow = (flags & L_AT_SYMLINK_NOFOLLOW) != 0;
+    snprintf(own, sizeof own, "/proc/%d/exe", (int)lx.pid);
+    if (!strcmp(path, "/proc/self/exe") || !strcmp(path, "/proc/thread-self/exe") || !strcmp(path, own)) {
+        if (nofollow)
+            return -L_ELOOP;
+        return g_self[0] && g_prog[0] ? exec_self(a[2], a[3]) : -L_ENOENT;
+    }
+    int dir = HIO_CWD;
+    l_stat target;
+    if (!path[0]) {
+        if (!(flags & L_AT_EMPTY_PATH))
+            return -L_ENOENT;
+        if ((int32_t)a[0] == L_AT_FDCWD)
+            return -L_EACCES;
+        dir = lx_host_fd((int32_t)a[0]);
+        if (dir < 0)
+            return -L_EBADF;
+        rc = hio_fstat(dir, &target);
+    } else {
+        rc = lx_dir_arg((int32_t)a[0], path, &dir);
+        if (!rc)
+            rc = lx_host_path_at(path, hp, sizeof hp, !nofollow);
+        if (!rc)
+            rc = hio_stat(dir, hp, nofollow, &target);
+    }
+    if (rc < 0)
+        return rc;
+    if ((target.st_mode & L_S_IFMT) == L_S_IFLNK)
+        return -L_ELOOP;
+    if ((target.st_mode & L_S_IFMT) != L_S_IFREG)
+        return -L_EACCES;
+    if (path[0]) {
+        rc = lx_mnt_exec_ok();
+        if (!rc)
+            rc = hio_access(dir, hp, 1);
+    } else {
+        lx_mnt_hit hit;
+        if (lx_mnt_fd_hit(dir, &hit) && (hit.flags & LX_MS_NOEXEC))
+            return -L_EACCES;
+        rc = hio_access_fd(dir, 1);
+    }
+    if (rc < 0)
+        return rc;
+    l_stat program;
+    if (!g_prog[0] || !g_self[0] || hio_stat(HIO_CWD, g_prog, false, &program) < 0 ||
+        !target.st_ino || program.st_dev != target.st_dev || program.st_ino != target.st_ino)
+        return -L_ENOENT;
+    return exec_self(a[2], a[3]);
+}
+
+static int64_t exec_self(uint64_t args, uint64_t env)
+{
+    int64_t err, rc;
+    char **argv = read_strings(args, &err);
     if (!argv)
         return err;
-    char **envp = read_strings(a[2], &err);
+    char **envp = read_strings(env, &err);
     if (!envp) {
         free_strings(argv);
         return err;
@@ -404,6 +473,7 @@ lx_sys_fn *lx_process_call(uint32_t nr)
     /* coverage:region linux/syscalls-arm64 */
     switch (nr) {
     case NR_execve: return sys_execve;
+    case NR_execveat: return sys_execveat;
     case NR_setsid: return sys_setsid;
     case NR_setpgid: return sys_setpgid;
     case NR_getpgid: return sys_getpgid;

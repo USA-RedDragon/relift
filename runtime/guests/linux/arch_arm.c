@@ -804,6 +804,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         break;
     case ARM_clone3: id = NR_clone3; break;
     case ARM_execve: id = NR_execve; break;
+    case ARM_execveat: id = NR_execveat; break;
     case ARM_pause:
         id = NR_ppoll;
         b[0] = b[1] = b[2] = b[3] = 0;

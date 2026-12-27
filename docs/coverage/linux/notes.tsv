@@ -4,6 +4,10 @@
 # rseq stays missing: as on a kernel without CONFIG_RSEQ, registration returns ENOSYS and auxv advertises no area; lifted code cannot abort a critical section on host preemption or migration
 table	status	ids	note
 syscalls-arm64	n/a	18 42	the kernel returns ENOSYS for this number at all times
+syscalls-arm64	partial	281	only the lifted executable can replace the process; other programs or files without a stable identity return ENOENT, and hosts without exec return ENOSYS
+syscalls-arm	partial	387	only the lifted executable can replace the process; other programs or files without a stable identity return ENOENT, and hosts without exec return ENOSYS
+syscalls-x86_64	partial	322	only the lifted executable can replace the process; other programs or files without a stable identity return ENOENT, and hosts without exec return ENOSYS
+syscalls-i386	partial	358	only the lifted executable can replace the process; other programs or files without a stable identity return ENOENT, and hosts without exec return ENOSYS
 syscalls-arm64	partial	449 454 455 456	the 32-bit words share a wait queue with futex within one guest process; shared mappings at different addresses or in other processes do not share that queue, NUMA placement is not supported and the standalone WASI command returns ENOSYS
 syscalls-arm	partial	449 454 455 456	the 32-bit words share a wait queue with futex within one guest process; shared mappings at different addresses or in other processes do not share that queue, NUMA placement is not supported and the standalone WASI command returns ENOSYS
 syscalls-x86_64	partial	449 454 455 456	the 32-bit words share a wait queue with futex within one guest process; shared mappings at different addresses or in other processes do not share that queue, NUMA placement is not supported and the standalone WASI command returns ENOSYS
