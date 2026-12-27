@@ -2335,7 +2335,7 @@ __cpuset_free	freebsd
 __creat	freebsd
 __cxa_allocate_dependent_exception	llvm
 __cxa_allocate_exception	llvm
-__cxa_atexit	freebsd
+__cxa_atexit	freebsd,relift
 __cxa_bad_cast	llvm
 __cxa_bad_typeid	llvm
 __cxa_begin_catch	llvm
@@ -2347,7 +2347,7 @@ __cxa_decrement_exception_refcount	llvm
 __cxa_deleted_virtual	llvm
 __cxa_demangle	llvm
 __cxa_end_catch	llvm
-__cxa_finalize	freebsd
+__cxa_finalize	freebsd,relift
 __cxa_free_dependent_exception	llvm
 __cxa_free_exception	llvm
 __cxa_get_exception_ptr	llvm

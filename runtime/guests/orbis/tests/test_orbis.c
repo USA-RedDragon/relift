@@ -83,6 +83,7 @@ static const char *const g_imports[] = {
     "sceKernelUnlink", "sceKernelRename", "sceKernelUtimes", "sceKernelMkdir",
     "__tls_get_addr",
     "memcpy", "memset", "strcmp", "strlen", "strncat", "strncmp", "strncpy", "strstr",
+    "__cxa_atexit", "__cxa_finalize",
     "scePadSetVibration", "scePadSetLightBar", "scePadResetLightBar", "scePadSetTriggerEffect", "scePadGetTriggerEffectState",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
@@ -4571,6 +4572,28 @@ TEST(orbis_offline_netctl_polls_without_invoking_registered_callbacks)
         CHECK_EQ(H0("sceNetCtlCheckCallback"), 0);
         CHECK_EQ(g_handler_hits, 1);
     }
+}
+
+TEST(orbis_cxx_finalizes_guest_registrations_in_reverse_dso_order)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    CHECK_EQ(rl_orbis_protect(CODE, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC), 0);
+    const uint64_t dso_a = scratch(), dso_b = scratch();
+    const uint64_t callback = CODE + 0x300;
+    g_handler_hits = 0;
+    CHECK_EQ(H3("__cxa_atexit", callback, 101, dso_a), 0);
+    CHECK_EQ(H3("__cxa_atexit", callback, 202, dso_b), 0);
+    CHECK_EQ(H3("__cxa_atexit", callback, 303, dso_a), 0);
+    CHECK_EQ(g_handler_hits, 0);
+    (void)H1("__cxa_finalize", dso_a);
+    CHECK_EQ(g_handler_hits, 2);
+    CHECK_EQ(g_handler_sig, 101);
+    (void)H1("__cxa_finalize", dso_a);
+    CHECK_EQ(g_handler_hits, 2);
+    (void)H1("__cxa_finalize", 0);
+    CHECK_EQ(g_handler_hits, 3);
+    CHECK_EQ(g_handler_sig, 202);
 }
 
 TEST(orbis_signals_are_stored_blocked_and_raised_into_handlers)

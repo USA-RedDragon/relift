@@ -52,6 +52,8 @@ strncat
 strncmp
 strncpy
 strstr
+__cxa_atexit
+__cxa_finalize
 mmap
 sigprocmask
 fstat

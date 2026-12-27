@@ -48,6 +48,8 @@ strncat	libSceLibcInternal	ps5
 strncmp	libSceLibcInternal	ps5
 strncpy	libSceLibcInternal	ps5
 strstr	libSceLibcInternal	ps5
+__cxa_atexit	libSceLibcInternal	ps5
+__cxa_finalize	libSceLibcInternal	ps5
 sceNetCtlGetState	libSceNetCtl	ps5
 sceNetCtlRegisterCallback	libSceNetCtl	ps5
 sceNetCtlUnregisterCallback	libSceNetCtl	ps5
