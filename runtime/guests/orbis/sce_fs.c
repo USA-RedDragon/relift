@@ -1,6 +1,6 @@
 /**
  * @file sce_fs.c
- * @brief SCE libkernel filesystem imports over a pinned, read-only app0.
+ * @brief SCE libkernel filesystem imports over pinned app0 and PS5 download mounts.
  *
  * orbkit-dev/orbdata 6f2b24249767, names/libkernel.yaml identifies the BSD
  * stat/fstat wrappers. Use the pre-inode64 amd64 record (FreeBSD 9
@@ -101,18 +101,22 @@ static bool is_app0(const char path[PATH_BYTES])
     return !strncmp(path, "/app0", 5) && (path[5] == 0 || path[5] == '/');
 }
 
-static int read_path(uint64_t addr, char path[PATH_BYTES], const char *api)
+#include "download_mount.inc"
+
+static int sce_file_path(uint64_t addr, char path[PATH_BYTES], const char *api)
 {
     int e = copy_guest_path(addr, path, api);
-    if (e || is_app0(path))
+    if (e || is_app0(path) || is_download0(path))
         return e;
     return named_error(api, "unsupported path", RL_ORBIS_ENOENT);
 }
 
-static int resolve(char path[PATH_BYTES], const char *api, fs_handle *out, const char **leaf, bool *directory)
+static int resolve_locked(char path[PATH_BYTES], const char *api, fs_handle *out, const char **leaf, bool *directory)
 {
+    bool download = is_download0(path);
+    size_t mount_len = download ? 10 : 5;
     *directory = false;
-    for (const char *p = path + 5; *p;) {
+    for (const char *p = path + mount_len; *p;) {
         const char *start = ++p;
         while (*p && *p != '/')
             p++;
@@ -122,13 +126,20 @@ static int resolve(char path[PATH_BYTES], const char *api, fs_handle *out, const
         if ((len == 2 && !memcmp(start, "..", len)) || memchr(start, '\\', len) || memchr(start, ':', len))
             return named_error(api, "unsupported path component", RL_ORBIS_EACCES);
     }
-    pthread_mutex_lock(&g_mount_lock);
-    fs_handle dir = g_root == FS_HANDLE_INVALID ? FS_HANDLE_INVALID : fs_host_directory(g_root, ".");
-    int e = g_root == FS_HANDLE_INVALID ? RL_ORBIS_ENOENT : guest_errno(errno);
-    pthread_mutex_unlock(&g_mount_lock);
+    int error = ENOENT;
+    fs_handle dir = download ? download_directory(&error) :
+                    g_root == FS_HANDLE_INVALID ? FS_HANDLE_INVALID : fs_host_directory(g_root, ".");
+    if (!download && g_root != FS_HANDLE_INVALID)
+        error = errno;
+    if (download && dir != FS_HANDLE_INVALID && download_same_directory(dir, g_root)) {
+        fs_host_close(dir);
+        dir = FS_HANDLE_INVALID;
+        error = EACCES;
+    }
+    int e = guest_errno(error);
     if (dir == FS_HANDLE_INVALID)
         return e;
-    char *p = path + 5;
+    char *p = path + mount_len;
     while (*p == '/')
         p++;
     while (*p) {
@@ -153,6 +164,10 @@ static int resolve(char path[PATH_BYTES], const char *api, fs_handle *out, const
             fs_host_close(dir);
             if (next == FS_HANDLE_INVALID)
                 return e;
+            if (download && download_same_directory(next, g_root)) {
+                fs_host_close(next);
+                return RL_ORBIS_EACCES;
+            }
             dir = next;
         }
         p = sep;
@@ -161,6 +176,14 @@ static int resolve(char path[PATH_BYTES], const char *api, fs_handle *out, const
     *leaf = ".";
     *directory = true;
     return 0;
+}
+
+static int resolve(char path[PATH_BYTES], const char *api, fs_handle *out, const char **leaf, bool *directory)
+{
+    pthread_mutex_lock(&g_mount_lock);
+    int e = resolve_locked(path, api, out, leaf, directory);
+    pthread_mutex_unlock(&g_mount_lock);
+    return e;
 }
 
 static void put16(uint8_t *p, uint16_t v) { memcpy(p, &v, sizeof v); }
@@ -415,8 +438,6 @@ static void drop_dir(void *data)
     free(d);
 }
 
-#include "download_mount.inc"
-
 static int read_only_path(rl_orbis_call *k, unsigned index, const char *api)
 {
     char path[PATH_BYTES];
@@ -449,8 +470,67 @@ static int refuse_app0_write(rl_orbis_call *k, const char *api, bool rename, boo
     return e ? e : named_error(api, "app0 is read-only", RL_ORBIS_EROFS);
 }
 
-uint64_t h_sceKernelUnlink(rl_orbis_call *k) { return rl_orbis_sce_error(refuse_app0_write(k, "sceKernelUnlink", false, false)); }
-uint64_t h_sceKernelRename(rl_orbis_call *k) { return rl_orbis_sce_error(refuse_app0_write(k, "sceKernelRename", true, false)); }
+static int download_file_leaf(fs_handle parent, const char *leaf, bool directory, bool allow_missing)
+{
+    uint8_t st[STAT_BYTES] = {0};
+    int e = copy_path_stat(parent, leaf, st);
+    if (directory && !e && stat_type(st) != 040000)
+        return RL_ORBIS_ENOTDIR;
+    if (allow_missing && !directory && e == RL_ORBIS_ENOENT)
+        return 0;
+    return e ? e : stat_type(st) == 040000 ? RL_ORBIS_EISDIR : 0;
+}
+
+static int mutate_file(rl_orbis_call *k, const char *api, bool rename)
+{
+    char from[PATH_BYTES], to[PATH_BYTES];
+    int e = copy_guest_path(k->a[0], from, api);
+    if (!e && rename)
+        e = copy_guest_path(k->a[1], to, api);
+    if (e)
+        return e;
+    bool src_download = is_download0(from), dst_download = rename && is_download0(to);
+    if (!src_download && !dst_download)
+        return refuse_app0_write(k, api, rename, false);
+    if (is_app0(from) || (rename && is_app0(to)))
+        return named_error(api, "app0 is read-only", RL_ORBIS_EROFS);
+
+    pthread_mutex_lock(&g_mount_lock);
+    bool enabled = download_id[0] && rl_orbis_ps5_space();
+    if (!src_download || (rename && !dst_download) || !enabled) {
+        pthread_mutex_unlock(&g_mount_lock);
+        unsigned index = src_download && rename && !dst_download;
+        rl_orbis_stop_import_args_detail(k->a, "orbis-fs", api, "no writable guest mount registered",
+                                         mutation_mount(index ? to : from, index));
+    }
+
+    fs_handle source, target;
+    const char *old, *name;
+    bool directory, target_directory;
+    e = resolve_locked(from, api, &source, &old, &directory);
+    if (e) {
+        pthread_mutex_unlock(&g_mount_lock);
+        return e;
+    }
+    e = download_file_leaf(source, old, directory, false);
+    if (!rename) {
+        if (!e && fs_host_unlink(source, old, false))
+            e = guest_errno(errno);
+        if (e == RL_ORBIS_EISDIR)
+            e = RL_ORBIS_EPERM;
+    } else if (!e && !(e = resolve_locked(to, api, &target, &name, &target_directory))) {
+        e = download_file_leaf(target, name, target_directory, true);
+        if (!e && fs_host_rename_mode(source, old, target, name, true))
+            e = guest_errno(errno);
+        fs_host_close(target);
+    }
+    fs_host_close(source);
+    pthread_mutex_unlock(&g_mount_lock);
+    return e;
+}
+
+uint64_t h_sceKernelUnlink(rl_orbis_call *k) { return rl_orbis_sce_error(mutate_file(k, "sceKernelUnlink", false)); }
+uint64_t h_sceKernelRename(rl_orbis_call *k) { return rl_orbis_sce_error(mutate_file(k, "sceKernelRename", true)); }
 uint64_t h_sceKernelUtimes(rl_orbis_call *k) { return rl_orbis_sce_error(refuse_app0_write(k, "sceKernelUtimes", false, true)); }
 uint64_t h_sceKernelMkdir(rl_orbis_call *k)
 {
@@ -463,23 +543,54 @@ uint64_t h_sceKernelMkdir(rl_orbis_call *k)
 }
 uint64_t h_sceKernelRmdir(rl_orbis_call *k) { return rl_orbis_sce_error(refuse_app0_write(k, "sceKernelRmdir", false, false)); }
 uint64_t h_rmdir(rl_orbis_call *k) { return rl_orbis_fail(refuse_app0_write(k, "rmdir", false, false)); }
-uint64_t h_unlink(rl_orbis_call *k) { return rl_orbis_fail(refuse_app0_write(k, "unlink", false, false)); }
+uint64_t h_unlink(rl_orbis_call *k)
+{
+    int e = mutate_file(k, "unlink", false);
+    return e ? rl_orbis_fail(e) : 0;
+}
+
+static int download_writable_file(int fd, bool truncate)
+{
+#ifdef _WIN32
+    HANDLE h = fd_handle(fd);
+    BY_HANDLE_FILE_INFORMATION st;
+    if (!GetFileInformationByHandle(h, &st))
+        return guest_errno(fs_win_error(GetLastError()));
+    if (st.nNumberOfLinks != 1)
+        return RL_ORBIS_EACCES;
+    if (truncate && !SetEndOfFile(h))
+        return guest_errno(fs_win_error(GetLastError()));
+#else
+    struct stat st;
+    if (fstat(fd, &st))
+        return guest_errno(errno);
+    if (st.st_nlink != 1)
+        return RL_ORBIS_EACCES;
+    if (truncate && ftruncate(fd, 0))
+        return guest_errno(errno);
+#endif
+    return 0;
+}
 
 uint64_t h_sceKernelOpen(rl_orbis_call *k)
 {
     const char *api = "sceKernelOpen";
     char path[PATH_BYTES];
-    int e = read_path(k->a[0], path, api);
+    int e = sce_file_path(k->a[0], path, api);
     if (e)
         return rl_orbis_sce_error(e);
+    bool download = is_download0(path);
     unsigned flags = (uint32_t)k->a[1];
     const unsigned write = FB_O_ACCMODE | FB_O_APPEND | FB_O_CREAT | FB_O_TRUNC;
     const unsigned known = write | FB_O_EXCL | FB_O_NONBLOCK | FB_O_DIRECTORY | FB_O_CLOEXEC | FB_O_NOFOLLOW;
     if ((flags & FB_O_ACCMODE) == FB_O_ACCMODE || (flags & ~known) ||
         ((flags & FB_O_EXCL) && !(flags & FB_O_CREAT)))
         return rl_orbis_sce_error(named_error(api, "unsupported open flags", RL_ORBIS_EINVAL));
-    if (flags & write)
+    bool writable = (flags & FB_O_ACCMODE) != 0;
+    if (!download && (flags & write))
         return rl_orbis_sce_error(named_error(api, "app0 is read-only", RL_ORBIS_EROFS));
+    if (download && !writable && (flags & (FB_O_TRUNC | FB_O_APPEND)))
+        return rl_orbis_sce_error(RL_ORBIS_EINVAL);
     fs_handle parent;
     const char *leaf;
     bool directory;
@@ -489,12 +600,27 @@ uint64_t h_sceKernelOpen(rl_orbis_call *k)
     uint8_t b[STAT_BYTES] = { 0 };
     e = copy_path_stat(parent, leaf, b);
     int h = -1;
-    if (!e && stat_type(b) == 040000)
-        h = open_directory(parent, leaf);
-    else if (!e && (directory || (flags & FB_O_DIRECTORY)))
+    if (!e && (flags & FB_O_CREAT) && (flags & FB_O_EXCL))
+        e = RL_ORBIS_EEXIST;
+    if (!e && stat_type(b) == 040000) {
+        if (flags & write)
+            e = RL_ORBIS_EISDIR;
+        else
+            h = open_directory(parent, leaf);
+    } else if (!e && (directory || (flags & FB_O_DIRECTORY))) {
         e = RL_ORBIS_ENOTDIR;
-    else if (!e)
-        h = fs_host_file(parent, leaf, O_RDONLY);
+    } else if (!e || (download && e == RL_ORBIS_ENOENT && (flags & FB_O_CREAT) &&
+                      !directory && !(flags & FB_O_DIRECTORY))) {
+        int host_flags = (flags & FB_O_ACCMODE) == 1 ? O_WRONLY : writable ? O_RDWR : O_RDONLY;
+        if (flags & FB_O_CREAT)
+            host_flags |= O_CREAT;
+        if (flags & FB_O_EXCL)
+            host_flags |= O_EXCL;
+        if (flags & FB_O_APPEND)
+            host_flags |= O_APPEND;
+        e = 0;
+        h = fs_host_file_mode(parent, leaf, host_flags, (unsigned)k->a[2] & 0777);
+    }
     if (!e && h < 0)
         e = guest_errno(errno);
     fs_host_close(parent);
@@ -509,7 +635,9 @@ uint64_t h_sceKernelOpen(rl_orbis_call *k)
         if (!d)
             e = RL_ORBIS_ENOMEM;
     }
-    int fd = e ? -1 : rl_orbis_fd_install(h, d, d ? drop_dir : NULL);
+    if (!e && writable)
+        e = stat_type(b) == 0100000 ? download_writable_file(h, (flags & FB_O_TRUNC) != 0) : RL_ORBIS_EISDIR;
+    int fd = e ? -1 : rl_orbis_fd_install(h, writable, d, d ? drop_dir : NULL);
     if (fd < 0) {
         free(d);
         close(h);
@@ -538,7 +666,7 @@ static int path_stat(rl_orbis_call *k, const char *api)
     const char *leaf;
     fs_handle parent;
     bool directory;
-    int e = read_path(k->a[0], path, api);
+    int e = sce_file_path(k->a[0], path, api);
     if (!e)
         e = resolve(path, api, &parent, &leaf, &directory);
     if (e)

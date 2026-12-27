@@ -147,8 +147,9 @@ static inline fs_handle fs_host_directory(fs_handle parent, const char *name)
                                                                                          : fs_win_directory(h);
 }
 
-static inline int fs_host_file(fs_handle parent, const char *name, int flags)
+static inline int fs_host_file_mode(fs_handle parent, const char *name, int flags, unsigned mode)
 {
+    (void)mode;
     ACCESS_MASK access = FILE_READ_ATTRIBUTES;
     if (!(flags & O_WRONLY))
         access |= GENERIC_READ;
@@ -215,7 +216,7 @@ static inline int fs_host_unlink(fs_handle parent, const char *name, bool direct
     return rc;
 }
 
-static inline int fs_host_rename(fs_handle source, const char *old, fs_handle target, const char *name)
+static inline int fs_host_rename_mode(fs_handle source, const char *old, fs_handle target, const char *name, bool replace)
 {
     union {
         FILE_RENAME_INFORMATION info;
@@ -232,6 +233,7 @@ static inline int fs_host_rename(fs_handle source, const char *old, fs_handle ta
         errno = fs_win_error(GetLastError());
         return -1;
     }
+    data.info.ReplaceIfExists = replace;
     data.info.RootDirectory = target;
     data.info.FileNameLength = (ULONG)((n - 1) * sizeof(WCHAR));
     FS_WIN_PROC(NtSetInformationFile);
@@ -340,9 +342,9 @@ static inline fs_handle fs_host_directory(fs_handle parent, const char *name)
     return openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 }
 
-static inline int fs_host_file(fs_handle parent, const char *name, int flags)
+static inline int fs_host_file_mode(fs_handle parent, const char *name, int flags, unsigned mode)
 {
-    return openat(parent, name, flags | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0666);
+    return openat(parent, name, flags | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, mode);
 }
 
 static inline int fs_host_stat(fs_handle parent, const char *name, fs_entry *out)
@@ -364,8 +366,9 @@ static inline int fs_host_unlink(fs_handle parent, const char *name, bool direct
     return unlinkat(parent, name, directory ? AT_REMOVEDIR : 0);
 }
 
-static inline int fs_host_rename(fs_handle source, const char *old, fs_handle target, const char *name)
+static inline int fs_host_rename_mode(fs_handle source, const char *old, fs_handle target, const char *name, bool replace)
 {
+    (void)replace;
     return renameat(source, old, target, name);
 }
 
@@ -414,4 +417,15 @@ static inline int fs_host_space(fs_handle h, bool total, uint64_t *bytes)
 }
 
 #endif
+
+static inline int fs_host_file(fs_handle parent, const char *name, int flags)
+{
+    return fs_host_file_mode(parent, name, flags, 0666);
+}
+
+static inline int fs_host_rename(fs_handle source, const char *old, fs_handle target, const char *name)
+{
+    return fs_host_rename_mode(source, old, target, name, false);
+}
+
 #endif

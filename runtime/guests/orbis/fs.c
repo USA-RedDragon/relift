@@ -38,7 +38,7 @@ enum { FB_POLLIN = 1, FB_POLLPRI = 2, FB_POLLOUT = 4, FB_POLLRDNORM = 0x40, FB_P
 
 typedef struct fd_slot {
     int host;
-    bool used;
+    bool used, sce_writable;
     void *data;
     void (*drop)(void *data);
 } fd_slot;
@@ -130,7 +130,7 @@ static int host_fd(int fd)
     return h;
 }
 
-int rl_orbis_fd_dup(int fd)
+static int fd_dup(int fd, bool sce_write)
 {
     if (fd < 0 || fd >= MAX_FDS) {
         errno = EBADF;
@@ -138,7 +138,7 @@ int rl_orbis_fd_dup(int fd)
     }
     pthread_mutex_lock(&g_lock);
     int h = -1;
-    if (g_fds[fd].used) {
+    if (g_fds[fd].used && (!sce_write || fd == 1 || fd == 2 || g_fds[fd].sce_writable)) {
 #ifdef _WIN32
         h = dup(g_fds[fd].host);
 #else
@@ -152,13 +152,15 @@ int rl_orbis_fd_dup(int fd)
     return h;
 }
 
-int rl_orbis_fd_install(int h, void *data, void (*drop)(void *))
+int rl_orbis_fd_dup(int fd) { return fd_dup(fd, false); }
+
+int rl_orbis_fd_install(int h, bool sce_writable, void *data, void (*drop)(void *))
 {
     pthread_mutex_lock(&g_lock);
     int fd = -1;
     for (int i = 3; i < MAX_FDS; i++)
         if (!g_fds[i].used) {
-            g_fds[i] = (fd_slot){ h, true, data, drop };
+            g_fds[i] = (fd_slot){ h, true, sce_writable, data, drop };
             fd = i;
             break;
         }
@@ -235,7 +237,7 @@ uint64_t h_open(rl_orbis_call *k)
     int h = open(host, hf, (int)k->a[2] & 0777);
     if (h < 0)
         return rl_orbis_fail_host(errno);
-    int fd = rl_orbis_fd_install(h, NULL, NULL);
+    int fd = rl_orbis_fd_install(h, false, NULL, NULL);
     if (fd < 0) {
         close(h);
         return rl_orbis_fail(RL_ORBIS_EMFILE);
@@ -307,9 +309,9 @@ static uint64_t sce_write(rl_orbis_call *k, bool positional)
     uint64_t addr = k->a[1], n = k->a[2];
     if (n > INT_MAX)
         return rl_orbis_sce_error(RL_ORBIS_EINVAL);
-    if (fd != 1 && fd != 2)
+    if (positional && fd != 1 && fd != 2)
         return rl_orbis_sce_error(RL_ORBIS_EBADF);
-    int h = rl_orbis_fd_dup(fd);
+    int h = fd_dup(fd, true);
     if (h < 0)
         return rl_orbis_sce_error(rl_orbis_errno_from_host(errno));
     int64_t result;
