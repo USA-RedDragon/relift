@@ -595,7 +595,7 @@ int rl_report_stop(rl_ctx *c, const char *kind, const char *summary, const rl_mi
     out_buf local = { g_text, sizeof g_text, len };
     if (files && detail)
         put(&local, "\n%s", detail);
-    int rc = files ? write_file("relift-stop", g_text, local.len, file, sizeof file, detail != NULL) : 1;
+    int rc = files ? write_file("relift-stop", g_text, local.len, file, sizeof file, true) : 1;
     if (local.len > len)
         memset(g_text + len, 0, local.len - len);
     if (rc == 0)

@@ -1625,7 +1625,14 @@ TEST(core_stop_report_names_the_jump_site_and_the_target)
     static char out[65536], file[65536];
     int saved = capture_begin(fds);
     CHECK(saved >= 0);
-    CHECK_EQ(rl_report_stop(c, "missed code", "no function at guest 0x1800", &m, path, sizeof path), 0);
+#ifndef _WIN32
+    mode_t previous_umask = umask(0);
+#endif
+    int report_rc = rl_report_stop(c, "missed code", "no function at guest 0x1800", &m, path, sizeof path);
+#ifndef _WIN32
+    umask(previous_umask);
+#endif
+    CHECK_EQ(report_rc, 0);
     capture_end(fds, saved, out, sizeof out);
     CHECK(strncmp(path, dir, strlen(dir)) == 0);
     CHECK(read_all(path, file, sizeof file) > 0);
@@ -1640,6 +1647,11 @@ TEST(core_stop_report_names_the_jump_site_and_the_target)
     CHECK_EQ(count_of(file, "\ntarget code: not lifted (outside every lifted function)\n"), 1);
     CHECK_EQ(count_of(file, "\ntarget where: fake segment at 0x1800\n"), 1);
     CHECK_EQ(count_of(file, "\ntarget words 0x1800: d503201f d65f03c0 00000000 00000000\n"), 1);
+#ifndef _WIN32
+    struct stat report_st;
+    CHECK_EQ(stat(path, &report_st), 0);
+    CHECK_EQ(report_st.st_mode & 0777, 0600);
+#endif
     CHECK_EQ(count_of(file, "\nsite: 0x1008 fake+0x8\nsite function: 0x1000 fake+0x0 guest::fake::a() +0x8\n"), 1);
     CHECK_EQ(count_of(file, "\nsite words: unreadable\n"), 1);
     CHECK_EQ(count_of(file, "\nregisters:\n  r15 0x1234\n"), 1);
