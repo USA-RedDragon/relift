@@ -65,8 +65,6 @@ fn inc_dec(cx: &mut Cx, dst: Operand, dec: bool) -> Lifted<()> {
 }
 
 fn alu8(cx: &mut Cx, op: &Opcode) -> Lifted<()> {
-    // coverage: gb/modes cpu.cpu-registers-and-flags.the-carry-flag-c-or-cy
-    // coverage: gb/modes cpu.cpu-registers-and-flags.the-zero-flag-z
     let a = cx.get(regs::A);
     let x = cx.read8(op.src)?;
     let (res, n, h, c) = match op.mnemonic {

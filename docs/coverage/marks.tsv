@@ -549,3 +549,29 @@ runtime/guests/orbis/tests/test_orbis.c	coverage-test	ps5/audio	QOQtbeDqsT4 b+uA
 runtime/guests/orbis/pad.c	coverage	ps5/libraries	libScePad
 runtime/guests/orbis/http2_offline.c	coverage	ps5/libraries	libSceSsl libSceHttp2
 runtime/guests/orbis/avplayer.c	coverage	ps5/libraries	libSceAvPlayer
+cpus/sm83/src/lift/alu.rs	coverage	gb/modes	cpu.cpu-registers-and-flags.the-carry-flag-c-or-cy
+cpus/sm83/src/lift/alu.rs	coverage	gb/modes	cpu.cpu-registers-and-flags.the-zero-flag-z
+cpus/sm83/src/lift/load.rs	coverage	gb/modes	cpu.cpu-registers-and-flags.the-flags-register-lower-8-bits-of-af-register
+cpus/sm83/src/regs.rs	coverage	gb/modes	cpu.cpu-registers-and-flags.registers
+guests/gb/devices/src/lib.rs	coverage	gb/modes	cgb.cgb-registers.detecting-gbc sgb.sgb-unlocking.cartridge-header
+guests/gb/devices/src/lib.rs	coverage	gb/modes	mem.memory-map.jump-vectors-in-first-rom-bank
+guests/gb/devices/src/lib.rs	coverage	gb/modes	irq.interrupts.interrupt-priorities irq.interrupts.nested-interrupt-handling
+guests/gb/devices/src/lib.rs	coverage	gb/modes	mem.memory-map.external-memory-and-hardware
+guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.stat.lcd-status-registers
+guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.stat.line-153 ppu.accessing-vram-and-oam.vram-memory-area-at-8000-9fff-is-accessible-duri
+guests/gb/devices/src/lib.rs	coverage	gb/modes	mem.memory-map.vram-memory-map ppu.lcdc.lcdc-2-obj-size
+guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.oam-corruption-bug.write-corruption
+guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.palettes.palettes
+guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.cmd11
+guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.sgb-command-multiplayer.sgb-command-11-mlt-req
+guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.sgb-command-packet.command-packet-transfers
+guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.lcdc.lcdc-6-window-tile-map-area ppu.lcdc.lcdc-4-bg-and-window-tile-data-area
+guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.lcdc.lcdc-3-bg-tile-map-area ppu.lcdc.lcdc-1-obj-enable ppu.stat.spurious-stat-interrupts
+guests/gb/devices/src/lib.rs	coverage	gb/modes	apu.audio-details.pulse-channel-with-sweep-ch1 cpu.reducing-power-consumption.disabling-the-sound-controller
+guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.oam.drawing-priority ppu.oam.object-attribute-memory-oam ppu.oam.selection-priority
+guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.pixel-fifo.pixel-rendering ppu.tile-data.data-format ppu.tile-maps.background-bg
+guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.tile-maps.bg-map-attributes-cgb-mode-only
+guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.tile-maps.bg-to-obj-priority-in-cgb-mode ppu.tile-maps.tile-indexes
+guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.tile-maps.window
+guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.rendering.obj-penalty-algorithm
+guests/gb/devices/src/lib.rs	coverage	gb/modes	cpu.reducing-power-consumption.using-the-halt-instruction

@@ -9,7 +9,6 @@ use relift_ir::{Reg, RegDecl, RegFile, Width};
 
 use crate::Reg8;
 
-// coverage: gb/modes cpu.cpu-registers-and-flags.registers
 /// Accumulator.
 pub const A: Reg = Reg(0);
 /// `b`.

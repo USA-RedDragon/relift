@@ -94,7 +94,6 @@ fn push(cx: &mut Cx, op: &Opcode) -> Lifted<()> {
 }
 
 fn pop(cx: &mut Cx, op: &Opcode) -> Lifted<()> {
-    // coverage: gb/modes cpu.cpu-registers-and-flags.the-flags-register-lower-8-bits-of-af-register
     let r = reg16(op.dst)?;
     let sp = cx.pair(Reg16::Sp);
     let one = cx.k16(1);
