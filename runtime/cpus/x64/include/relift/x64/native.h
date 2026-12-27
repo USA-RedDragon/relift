@@ -6,6 +6,9 @@
 
 #include <relift/x64/abi.h>
 
+/** @brief Map whole immutable pages of the main executable RX at a vacant guest address, or return -1. */
+RL_RUNTIME_API int rl_x64_native_view(uint64_t addr, const uint8_t *image, size_t size);
+
 /** @brief A planned UD2 at host address pc; next skips the whole original instruction. */
 typedef struct {
     uint64_t pc;

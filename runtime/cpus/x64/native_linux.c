@@ -19,6 +19,9 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <fcntl.h>
+#include <link.h>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #ifndef PR_SET_SYSCALL_USER_DISPATCH
 #define PR_SET_SYSCALL_USER_DISPATCH 59
@@ -27,6 +30,52 @@
 #include <ucontext.h>
 #include <unistd.h>
 
+typedef struct {
+    uintptr_t image;
+    size_t size;
+    off_t offset;
+} native_view;
+
+/** @brief Visit only the main executable, whose file is available through /proc/self/exe. */
+static int find_image(struct dl_phdr_info *info, size_t length, void *arg)
+{
+    (void)length;
+    native_view *view = arg;
+    for (unsigned i = 0; i < info->dlpi_phnum; ++i) {
+        const Elf64_Phdr *ph = info->dlpi_phdr + i;
+        if (ph->p_type != PT_LOAD || ph->p_flags != PF_R || ph->p_filesz < view->size)
+            continue;
+        uintptr_t start = info->dlpi_addr + ph->p_vaddr;
+        if (view->image < start || view->image - start > ph->p_filesz - view->size)
+            continue;
+        view->offset = (off_t)(ph->p_offset + (view->image - start));
+        break;
+    }
+    return 1;
+}
+
+int rl_x64_native_view(uint64_t addr, const uint8_t *image, size_t size)
+{
+    native_view view = {(uintptr_t)image, size, -1};
+    if (!addr || !size || addr > UINTPTR_MAX - size || ((addr | view.image | size) & 4095) ||
+        sysconf(_SC_PAGESIZE) != 4096)
+        return -1;
+    dl_iterate_phdr(find_image, &view);
+    if (view.offset < 0 || (view.offset & 4095))
+        return -1;
+    int fd = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return -1;
+    void *target = (void *)(uintptr_t)addr;
+    void *mapped = mmap(target, size, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_FIXED_NOREPLACE, fd, view.offset);
+    close(fd);
+    if (mapped == MAP_FAILED)
+        return -1;
+    if (mapped == target && !memcmp(mapped, image, size))
+        return 0;
+    munmap(mapped, size);
+    return -1;
+}
 static const int registers[] = {
     REG_RAX, REG_RCX, REG_RDX, REG_RBX, REG_RSP, REG_RBP, REG_RSI, REG_RDI,
     REG_R8, REG_R9, REG_R10, REG_R11, REG_R12, REG_R13, REG_R14, REG_R15,
