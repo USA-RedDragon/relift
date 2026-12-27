@@ -512,14 +512,6 @@ The [hardware probes](guests/supervision/tools/probes/README.md) are original MI
 
 Coordinate with the Linux and x86 work. The corpus runs in CI for both x86 and x86-64. Hosted auto jobs take static and static-PIE builds, including C++ inputs; that job is not a dynamic-link corpus.
 
-#### C++ exception corpus in auto mode (small, check first)
-
-- Missing: current CI includes static C++ programs. Check whether auto mode discovers every indirect target in the exception case and compare its output with cold mode.
-- Why: A static fixture that starts in one mode can still miss a target needed to catch an exception.
-- Where: `guests/linux/guest/corpus/cxx_exceptions`, `core/analyze` and `guests/linux/guest/src/lift.rs`.
-- Read first: how discovery finds table bounds and how `scripts/ci/tests-i386-corpus.sh` selects programs for both architectures.
-- Verify: Run the static C++ exception fixture in both auto and cold mode. Compare exit status and output against the native answer, and isolate any indirect target missed by auto discovery in a small regression test.
-
 #### More dynamic x86 corpus answers (small each)
 
 - Missing: x86-64 has native expected files for `processes`, `sockets`, `dlopen_lib` and `shared_lib`. The other dynamic-only cases (`cxx_throw_lib`, `iconv_plugins`, `nss_files`) still lack x86-64 expected files, and the dynamic-only set lacks i386 expected files. `coroutines` and `sig_async` use ARM64 registers and need x86 equivalents.
@@ -678,13 +670,13 @@ The Windows guest lifts an x86-64 EXE and its own DLLs to PE images. It uses the
 
 ### PlayStation 3 (`ps3`)
 
-#### A shipped PPU and SPU build (large)
+#### LV2, SPU channels and RSX fidelity (large; needs hardware for timing and inferred formats)
 
-- Missing: a guest test runs a PPU ELF and its SPU work through the IR checker and a small LV2 shim. That is not a shipped native build: emitted-C integration, a runtime for general LV2 calls and RSX are still missing.
-- Why: the existing test checks lifting but cannot run a program as a player build.
-- Where: `guests/ps3/guest/tests/ps3.rs`, `cpus/ppc`, `cpus/spu` and `docs/coverage/ps3`.
-- Read first: the fixture's LV2 call list and the SPU hardware known-answer tests.
-- Verify: emit and link the existing sample's PPU and SPU code, then match a console TTY record without running an interpreter in the shipped build.
+- Missing: native PPU and SPU lifting and CLI runs exist, with a limited LV2 and RSX runtime. General MFC queue behavior, SPU mailbox and event timing, additional kernel and library calls, and RSX formats and modes beyond the implemented set are open.
+- Why: a correct SDK sample and FIFO flip do not establish DMA ordering, interrupt effects or texture and target behavior outside those cases.
+- Where: `runtime/guests/ps3/`, `guests/ps3/guest/` and `relift/tests/e2e_ps3.rs`.
+- Read first: the [PlayStation 3 coverage notes](docs/coverage/ps3/notes.tsv), including the inferred texture cases.
+- Verify: keep the synthetic native run passing. Add one authored MFC or RSX case at a time; compare raw output, status and event order with an independent answer. Use a console record for disputed timing and format behavior.
 
 ### Wii U (`wiiu`)
 
@@ -700,14 +692,6 @@ The Windows guest lifts an x86-64 EXE and its own DLLs to PE images. It uses the
 
 This is the guest that takes `.wasm` inputs. A browser host for other guests is separate.
 
-#### WASI socket preopens (medium)
-
-- Missing: the Preview 1 socket imports are forwarded, but the command runner sets up file and directory preopens only. It does not give a program a listening or connected socket. Portable `fd_readdir` is already in the bundled library.
-- Why: a lifted command that expects a socket from its runner cannot exercise those imports.
-- Where: `runtime/cpus/wasm/wasi.c` (`rl_wasi_init`), `runtime/guests/wasm/run/threads.c`, `relift/src/wasm_command.rs`.
-- Read first: the Preview 1 socket contract and `docs/coverage/wasm/notes.tsv`. Agree on how a user grants a specific socket; do not expose host network access by default.
-- Verify: a bounded loopback command accepts a peer, exchanges bytes and shuts down. Without a grant it should still be refused. Add the result to `relift/tests/e2e_wasm.rs`.
-
 #### Core spec tests in CI (small to medium)
 
 - Missing: the Wasm guest spec runner accepts converted test scripts, but the selected upstream suite is a manual check. The command and Node worker tests do not replace it.
@@ -719,14 +703,6 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 ### macOS (`macos`)
 
 `relift import` accepts arm64 and x86-64 Mach-O executables with the matching player-supplied dyld cache. The BSD and Mach layers answer only part of the OS surface.
-
-#### Signals, threads and restartable ranges (large)
-
-- Missing: the BSD layer acknowledges signal actions, masks and alternate stacks without keeping or dispatching them. It also accepts thread registration without keeping entry points. Mach restartable ranges are stored, but synchronization never resets another thread to the recovery address. The one-thread model also does not deliver asynchronous signals yet.
-- Why: libraries that use signal handlers, pthread or workqueue startup, or restartable critical sections need more than a successful return code.
-- Where: `runtime/guests/macos/bsd.c`, `runtime/guests/macos/svc.c`, `runtime/guests/macos/mig.c`, `runtime/guests/macos/x64.c`.
-- Read first: XNU's signal, thread and restartable-range contracts, and `docs/coverage/macos/notes.tsv`. Check both guest ABIs rather than assuming the arm64 implementation is shared. See XNU's `osfmk/kern/restartable.c` for when synchronization resets another thread.
-- Verify: a native/lifted Mach-O pair checks signal delivery, mask restore and the alternate stack; add a second test that interrupts another thread inside and outside a registered range and checks that only the thread inside it resumes at the recovery address.
 
 #### Mach port rights and messages (large, split by operation)
 
@@ -1598,8 +1574,8 @@ Every runtime stop that exits with status 70 now writes a stop report. The [stop
 
 ### WebAssembly output: guests outside the current target list (large)
 
-- Current: `wasm32-wasip1` accepts Game Boy, Game Boy Advance, Nintendo DS and Nintendo 64 cartridge projects, static x86-64 Linux projects and `input.wasm`. All four cartridge guests support mods in browser builds. The non-cartridge routes do not support `--mods`.
-- Missing: runnable WebAssembly output for guests outside that list. Browser mod support for the four cartridge guests does not extend the target list.
+- Current: `wasm32-wasip1` accepts Game Boy, Game Boy Advance, Nintendo DS, Nintendo 64, Master System family and Genesis cartridge projects, static x86-64 Linux projects and `input.wasm`. Game Boy, Game Boy Advance, Nintendo DS and Nintendo 64 support mods in browser builds.
+- Missing: runnable WebAssembly output for guests outside that list. Browser mod support is a separate feature from accepting the build target.
 - Why: those inputs cannot be distributed for Wasmtime or the browser runner.
 - Where: `relift/src/build.rs` (`run_build`), `relift/src/wasm_c.rs`, `runtime/host/wasm`, `.github/workflows/cross.yaml`.
 - Read first: the linked C path and the existing fiber and frame-channel adapters. The Nintendo DS has two CPUs and two screens; do not assume it fits the Game Boy host.
@@ -1911,48 +1887,3 @@ Every runtime stop that exits with status 70 now writes a stop report. The [stop
 This section is for systems with no guest implementation. Open work on systems with code belongs under [Guests](#1-guests) or [CPU and GPU translators](#2-cpu-and-gpu-translators). Propose a plan in an issue before writing code: a new guest takes several PRs.
 
 The Game Boy guest is a model for a small hardware-register guest. See `cpus/sm83` for the decoder, Sail model and generated lift, `guests/gb/` for formats, discovery and tools, and `runtime/guests/gb/` for the machine. Start with one documented input format, one public or synthetic test program and a way to compare its results. A new guest needs a README, the workspace and runtime charter checks, and zero interpreted guest instructions at run time. If no suitable Sail model exists, see `cpus/sm83/sail/sm83.sail` and `core/sail` for how to write one.
-
-### NES (large)
-
-- Missing: no 2A03 CPU model or NES guest.
-- Why: The CPU and device timing are prerequisites for a lifted NES program.
-- Where: Start with `cpus/` and `guests/`; keep machine devices separate from CPU translation.
-- Plan: a 6502 model with the 2A03's behavior, iNES and NES 2.0 import, and runtime devices for the PPU, APU, pads and cartridge mapper. Agree which unofficial opcodes and which mapper the first test needs.
-- Read first: nesdev's CPU, PPU timing, APU and mapper references.
-- Verify: CPU known-answer cases, then a licensed public test ROM and frame hashes against a reference.
-
-### Sega Genesis and Mega Drive (large)
-
-- Missing: no 68000 lifter or Genesis guest. The Z80 lifter and runtime already exist.
-- Why: The existing Z80 support is only one part of the machine.
-- Where: Start with `cpus/` and `guests/`; see `runtime/guests/sms/` for the existing Sega 8-bit path.
-- Plan: start with a 68000 model and cartridge import; add the VDP, audio and bus arbitration. Show how to find Z80 code uploaded at run time without interpreting it.
-- Read first: the 68000 programmer's manual, the Sega hardware references and ares as an oracle.
-- Verify: licensed 68000 known-answer cases and a public test ROM, with frame and audio hashes against a reference.
-
-### Super NES (large)
-
-- Missing: no 65816 or SPC700 lifter and no Super NES guest.
-- Why: Both CPUs and their shared timing determine the output of a running machine.
-- Where: Start with `cpus/` and `guests/`; use the existing two-CPU guests as structural references.
-- Plan: model both CPUs and the ordered machine that runs them. Start with a simple cartridge, PPU and sound DSP; leave cartridge coprocessors for later.
-- Read first: the SNES development wiki, the console hardware references and `runtime/guests/nds/order.c` for an ordered machine with two CPUs.
-- Verify: licensed CPU cases for both processors, then frame and audio hashes from a public or synthetic test ROM.
-
-### Nintendo 3DS (large)
-
-- Missing: no ARMv6K/ARM11 profile and no 3DS guest.
-- Why: The current ARM32 profiles and Nintendo DS devices do not supply a 3DS machine.
-- Where: `cpus/arm32/`, `guests/`, and the shared runtime interfaces.
-- Plan: a guest with kernel objects and services like Switch, plus an ARM11 profile and a PICA200 graphics path. Start with a small CPU and service test before graphics.
-- Read first: 3dbrew and the existing ARM32 profiles. Treat copyleft reference code as a source of facts only.
-- Verify: CPU known-answer tests and a public homebrew test program with a recorded result.
-
-### Dreamcast (large, no plan yet)
-
-- Missing: no SH-4 lifter, PowerVR path or Dreamcast guest.
-- Why: A first milestone needs to separate CPU lifting from basic machine startup and graphics work.
-- Where: Start with the guest inventory in `docs/coverage/planned.tsv` and the existing CPU and guest interfaces.
-- Read first: The SH-4 architecture manual and public Dreamcast hardware references.
-- Verify: Agree on the first milestone before writing a port. Name a synthetic instruction fixture and a boot result that can be compared with a reference.
-- Plan: propose the CPU description, the first input format and one public program that can run before graphics. Use a hardware reference or a licensed oracle for the first comparison.
