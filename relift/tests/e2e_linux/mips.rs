@@ -313,7 +313,41 @@ fn mips_o32_little_endian_direct_and_indirect_control() {
     );
 }
 
+#[test]
+fn mips_o32_big_endian_compiled_c() {
+    compiled_c("mips", 4001);
+}
+
+#[test]
+fn mips_o32_little_endian_compiled_c() {
+    compiled_c("mipsel", 4246);
+}
+
+fn compiled_c(arch: &str, exit_nr: u32) {
+    for optimization in ["-O0", "-O2"] {
+        check_source(
+            arch,
+            exit_nr,
+            include_bytes!("mips_compiled.c"),
+            b"mips compiled C\n",
+            17,
+            Some(optimization),
+        );
+    }
+}
+
 fn check_program(arch: &str, exit_nr: u32, assembly: &[u8], stdout: &[u8], code: i32) {
+    check_source(arch, exit_nr, assembly, stdout, code, None);
+}
+
+fn check_source(
+    arch: &str,
+    exit_nr: u32,
+    source_bytes: &[u8],
+    stdout: &[u8],
+    code: i32,
+    optimization: Option<&str>,
+) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("ld.lld"),
@@ -325,10 +359,18 @@ fn check_program(arch: &str, exit_nr: u32, assembly: &[u8], stdout: &[u8], code:
     static NEXT_FIXTURE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let id = NEXT_FIXTURE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let root = super::tiny::scratch(&format!("{arch}-{code}-{id}"));
-    let source = root.join("start.S");
+    let source = root.join(if optimization.is_some() {
+        "start.c"
+    } else {
+        "start.S"
+    });
     let image = root.join("start");
-    relift_cache::write_if_changed(&source, assembly).unwrap();
-    let out = relift_proc::command(clang)
+    relift_cache::write_if_changed(&source, source_bytes).unwrap();
+    let mut compile = relift_proc::command(clang);
+    if let Some(optimization) = optimization {
+        compile.args([optimization, "-ffreestanding", "-fno-builtin", "-G0"]);
+    }
+    let out = compile
         .arg(format!("--target={arch}-linux-gnu"))
         .arg(format!("-DEXIT_NR={exit_nr}"))
         .args([
