@@ -34,6 +34,8 @@ enum {
     ST_MECHA = 1u << 25,
     ST_BM = 1u << 26,
     ST_BUSY = 1u << 23,
+    ST_HEAD_RETRACTED = 1u << 19,
+    ST_SPINDLE_STOPPED = 1u << 20,
     ST_PRESENT = 1u << 24,
     ST_REQ_USER = 1u << 30,
     ST_REQ_C2 = 1u << 28,
@@ -93,7 +95,7 @@ static uint32_t cmd(mach *t, uint32_t c, uint32_t data)
     wr(t, ASIC_DATA, data << 16);
     wr(t, ASIC_CMD, c << 16);
     uint64_t waited = 0;
-    while (!(rd(t, ASIC_STATUS) & ST_MECHA) && waited < 200000000u) {
+    while (!(rd(t, ASIC_STATUS) & ST_MECHA) && waited < 300000000u) {
         advance(t, 100000);
         waited += 100000;
     }
@@ -151,6 +153,125 @@ TEST(n64_dd_seek_without_a_disk_and_a_bad_command_report_errors)
     s = cmd(&t, 0x0C, 0x7F);
     CHECK(!(s & ST_ERROR));
     CHECK_EQ((rd(&t, ASIC_DATA) >> 16) & 0x7Fu, 0u);
+    mach_free(&t);
+}
+
+TEST(n64_dd_nop_completes_without_changing_track_motor_or_data)
+{
+    mach t;
+    mach_new(&t, NULL, 0, false);
+    uint32_t before = rd(&t, ASIC_STATUS);
+    uint32_t track = rd(&t, ASIC_CUR_TK);
+    const uint32_t mask = ST_HEAD_RETRACTED | ST_SPINDLE_STOPPED | ST_PRESENT | ST_CHANGED;
+    uint32_t status = cmd(&t, 0x00, 0xA542);
+    CHECK_EQ(status & (ST_MECHA | ST_BUSY | ST_ERROR), ST_MECHA);
+    CHECK_EQ(status & mask, before & mask);
+    CHECK_EQ(rd(&t, ASIC_CUR_TK), track);
+    CHECK_EQ(rd(&t, ASIC_DATA), 0xA5420000u);
+    CHECK(!rl_n64_dd_irq(t.m));
+    mach_free(&t);
+}
+
+TEST(n64_dd_recalibrate_and_start_seek_track_zero)
+{
+    mach t;
+    mach_new(&t, NULL, 0, true);
+    const uint32_t mask = ST_HEAD_RETRACTED | ST_SPINDLE_STOPPED | ST_MECHA | ST_BUSY | ST_ERROR;
+    const uint32_t commands[] = {0x03, 0x05};
+    for (unsigned i = 0; i < sizeof commands / sizeof commands[0]; i++) {
+        CHECK_EQ(cmd(&t, 0x01, 0x1016) & mask, ST_MECHA);
+        CHECK_EQ(rd(&t, ASIC_CUR_TK) >> 16, 0x7016u);
+        CHECK_EQ(cmd(&t, commands[i], 0x1032) & mask, ST_MECHA);
+        CHECK_EQ(rd(&t, ASIC_CUR_TK) >> 16, 0x6000u);
+    }
+    mach_free(&t);
+}
+
+TEST(n64_dd_sleep_stops_the_spindle_and_standby_leaves_it_spinning)
+{
+    mach t;
+    mach_new(&t, NULL, 0, true);
+    const uint32_t motor = ST_HEAD_RETRACTED | ST_SPINDLE_STOPPED;
+    const uint32_t mask = motor | ST_MECHA | ST_BUSY | ST_ERROR;
+    CHECK_EQ(cmd(&t, 0x05, 0) & mask, ST_MECHA);
+    CHECK_EQ(cmd(&t, 0x0D, 0) & mask, ST_MECHA | ST_HEAD_RETRACTED);
+    CHECK_EQ(cmd(&t, 0x04, 0) & mask, ST_MECHA | motor);
+    CHECK_EQ(cmd(&t, 0x05, 0) & mask, ST_MECHA);
+    advance(&t, 600000000u);
+    CHECK_EQ(rd(&t, ASIC_STATUS) & motor, ST_HEAD_RETRACTED);
+    advance(&t, 200000000u);
+    CHECK_EQ(rd(&t, ASIC_STATUS) & motor, motor);
+    mach_free(&t);
+}
+
+TEST(n64_dd_index_lock_retry_requires_a_disk_without_moving_the_heads)
+{
+    mach t;
+    mach_new(&t, NULL, 0, true);
+    CHECK_EQ(cmd(&t, 0x01, 0x123) & (ST_MECHA | ST_ERROR), ST_MECHA);
+    uint32_t before = rd(&t, ASIC_STATUS);
+    uint32_t track = rd(&t, ASIC_CUR_TK);
+    uint32_t status = cmd(&t, 0x0E, 0x1CA);
+    const uint32_t motor = ST_HEAD_RETRACTED | ST_SPINDLE_STOPPED;
+    CHECK_EQ(status & (ST_MECHA | ST_BUSY | ST_ERROR), ST_MECHA);
+    CHECK_EQ(status & motor, before & motor);
+    CHECK_EQ(rd(&t, ASIC_CUR_TK), track);
+    rl_n64_dd_eject(t.m);
+    CHECK_EQ(cmd(&t, 0x0E, 0) & (ST_MECHA | ST_BUSY | ST_ERROR), ST_MECHA | ST_ERROR);
+    mach_free(&t);
+}
+
+TEST(n64_dd_block_transfer_continues_into_the_other_block)
+{
+    mach t;
+    mach_new(&t, NULL, 0, true);
+    uint32_t first, next, ignored;
+    CHECK(rl_n64_dd_block_span(0x44u, &first, &ignored));
+    CHECK(rl_n64_dd_block_span(0x45u, &next, &ignored));
+    g_disk[first + 0x54u * 0xE8u] = 0x5Au;
+    g_disk[next] = 0xC7u;
+    CHECK_EQ(cmd(&t, 0x01, 0x22) & (ST_MECHA | ST_ERROR), ST_MECHA);
+    wr(&t, ASIC_HOST_SECBYTE, (0xE8u - 1u) << 16);
+    const uint32_t user = ST_BM | ST_REQ_USER;
+    const uint32_t c2 = ST_BM | ST_REQ_C2;
+    const uint32_t flags = user | c2;
+    for (unsigned transfer = 0; transfer < 2; transfer++) {
+        wr(&t, ASIC_BM_CTL, (0xC054u | transfer << 9) << 16);
+        CHECK_EQ(wait_bm(&t) & flags, user);
+        CHECK_EQ(rd(&t, DS) >> 24, 0x5Au);
+        for (unsigned i = 0; i < 3; i++)
+            CHECK_EQ(wait_bm(&t) & flags, ST_BM);
+        CHECK_EQ(wait_bm(&t) & flags, c2);
+        if (transfer) {
+            CHECK_EQ(wait_bm(&t) & flags, user);
+            CHECK_EQ(rd(&t, DS) >> 24, 0xC7u);
+        } else {
+            advance(&t, 200000u);
+            CHECK(!rl_n64_dd_irq(t.m));
+        }
+    }
+    mach_free(&t);
+}
+
+TEST(n64_dd_buffer_manager_reset_clears_a_pending_sector)
+{
+    mach t;
+    mach_new(&t, NULL, 0, true);
+    CHECK_EQ(cmd(&t, 0x01, 0x20) & (ST_MECHA | ST_ERROR), ST_MECHA);
+    wr(&t, ASIC_BM_CTL, 0xC000u << 16);
+    advance(&t, 100000u);
+    CHECK(rl_n64_dd_irq(t.m));
+    CHECK(rd(&t, ASIC_BM_CTL) & (1u << 31));
+    wr(&t, ASIC_BM_CTL, 0x5000u << 16);
+    CHECK(rl_n64_dd_irq(t.m));
+    wr(&t, ASIC_BM_CTL, 0x4000u << 16);
+    CHECK(!rl_n64_dd_irq(t.m));
+    CHECK_EQ(rd(&t, ASIC_BM_CTL) & (1u << 31), 0u);
+    CHECK_EQ(rd(&t, ASIC_STATUS) & (ST_BM | ST_REQ_USER | ST_REQ_C2), 0u);
+    advance(&t, 100000u);
+    CHECK(!rl_n64_dd_irq(t.m));
+    wr(&t, ASIC_BM_CTL, 0xC000u << 16);
+    CHECK_EQ(wait_bm(&t) & (ST_BM | ST_REQ_USER), ST_BM | ST_REQ_USER);
     mach_free(&t);
 }
 

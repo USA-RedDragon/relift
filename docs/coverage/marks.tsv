@@ -266,6 +266,7 @@ cpus/mips/src/vr4300/lift/generated/int.rs	coverage	n64/modes	vr4300.quirk.sra-b
 cpus/mips/tests/lift.rs	coverage-test	n64/modes	vr4300.cp0.27 vr4300.cp0.29 vr4300.quirk.sra-bug
 runtime/guests/n64/dd.c	coverage	n64/modes	save.64dd
 runtime/guests/n64/tests/test_dd.c	coverage-test	n64/disk	cmd.0x0A cmd.0x1B cmd.0x08 cmd.0x09 irq.mecha drive.hard-reset cmd.0x01 cmd.undefined cmd.0x0C irq.bm irq.ack bm.read cmd.0x0B bm.write cmd.0x02 drive.write-protect save.ram-area cmd.0x0F cmd.0x10 cmd.0x11 cmd.0x12 cmd.0x13 cmd.0x14 rtc.bcd rtc.tick rtc.save ipl.font drive.mseq boot.hle drive.disk-change save.disk-swap
+runtime/guests/n64/tests/test_dd.c	coverage-test	n64/disk	cmd.0x00 cmd.0x03 cmd.0x04 cmd.0x05 cmd.0x0D cmd.0x0E bm.block-transfer bm.reset drive.motor
 runtime/guests/n64/dd.c	region	n64/disk	anchor=has_disk prefix=cmd.
 guests/pc98/formats/src/boot.rs	coverage	pc98/formats	boot.jump boot.oem boot.ipl1 boot.signature bpb.bytes-per-sector bpb.sectors-per-cluster bpb.reserved bpb.fats bpb.root-entries bpb.total16 bpb.media bpb.sectors-per-fat bpb.sectors-per-track bpb.heads bpb.hidden bpb.total32
 guests/pc98/formats/src/partition.rs	coverage	pc98/formats	part.mid part.sid part.ipl part.start part.end part.name part.entries
