@@ -181,6 +181,28 @@ fn mips_o32_little_endian_bitfield_and_shuffle() {
     );
 }
 
+#[test]
+fn mips_o32_big_endian_hilo() {
+    check_program(
+        "mips",
+        4001,
+        include_bytes!("mips_hilo.S"),
+        b"mips hilo\n",
+        14,
+    );
+}
+
+#[test]
+fn mips_o32_little_endian_hilo() {
+    check_program(
+        "mipsel",
+        4246,
+        include_bytes!("mips_hilo.S"),
+        b"mips hilo\n",
+        14,
+    );
+}
+
 fn check_program(arch: &str, exit_nr: u32, assembly: &[u8], stdout: &[u8], code: i32) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
