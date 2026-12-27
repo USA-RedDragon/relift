@@ -99,6 +99,13 @@ impl Tx {
         {
             return unsupported(i, "VGPR range");
         }
+        let store = !read && !float && atomic.is_none();
+        if self.live_view {
+            if self.waves != Some(1) {
+                return unsupported(i, "checked LDS requires one serialized wave");
+            }
+            self.begin_lds(words, store);
+        }
         let ptr = self.m.t_ptr(4, self.u32t);
         let exec = self.sreg(EXEC_LO);
         self.lanes(exec, |t, lane| {
@@ -134,7 +141,9 @@ impl Tx {
                 let inside = t.testk(op::U_LESS_THAN, base, limit);
                 let ok = t.and_b(aligned, inside);
                 let mis = t.selk(aligned, 0, fault::MISALIGNED);
-                let out = if t.wave64 {
+                let out = if t.live_view {
+                    t.selk(inside, 0, fault::LDS_BOUNDS)
+                } else if t.wave64 {
                     if read {
                         let zero = t.cu(0);
                         for k in 0..width {
@@ -163,32 +172,42 @@ impl Tx {
                     let first = t.opk(op::SHIFT_RIGHT_LOGICAL, address, 2);
                     for k in 0..width {
                         let index = t.opk(op::I_ADD, first, k);
-                        let p = t.m.emit(op::ACCESS_CHAIN, ptr, &[var, index]);
-                        if read {
-                            let v = t.ld(p);
-                            t.set_vreg(f("VDST") + width * j + k, lane, v);
-                        } else {
-                            let v = t.vreg(if j == 0 { f("DATA0") } else { f("DATA1") } + k, lane);
-                            if float {
-                                let old = t.atomic_float(
-                                    p,
-                                    v,
-                                    i.name().starts_with("DS_MAX"),
-                                    super::atomic::Target::Lds,
-                                );
-                                if i.name().contains("_RTN_") {
-                                    t.set_vreg(f("VDST"), lane, old);
-                                }
-                            } else if let Some(opcode) = atomic {
-                                let workgroup = t.cu(2);
-                                let relaxed = t.cu(0);
-                                let old = t.m.emit(opcode, t.u32t, &[p, workgroup, relaxed, v]);
-                                if i.name().contains("_RTN_") {
-                                    t.set_vreg(f("VDST"), lane, old);
-                                }
+                        let access = |t: &mut Tx| {
+                            let p = t.m.emit(op::ACCESS_CHAIN, ptr, &[var, index]);
+                            if read {
+                                let v = t.ld(p);
+                                t.set_vreg(f("VDST") + width * j + k, lane, v);
                             } else {
-                                t.st(p, v);
+                                let v =
+                                    t.vreg(if j == 0 { f("DATA0") } else { f("DATA1") } + k, lane);
+                                if float {
+                                    let old = t.atomic_float(
+                                        p,
+                                        v,
+                                        i.name().starts_with("DS_MAX"),
+                                        super::atomic::Target::Lds,
+                                    );
+                                    if i.name().contains("_RTN_") {
+                                        t.set_vreg(f("VDST"), lane, old);
+                                    }
+                                } else if let Some(opcode) = atomic {
+                                    let workgroup = t.cu(2);
+                                    let relaxed = t.cu(0);
+                                    let old = t.m.emit(opcode, t.u32t, &[p, workgroup, relaxed, v]);
+                                    if i.name().contains("_RTN_") {
+                                        t.set_vreg(f("VDST"), lane, old);
+                                    }
+                                } else {
+                                    t.st(p, v);
+                                }
                             }
+                            Ok(())
+                        };
+                        if t.live_view {
+                            let ready = t.check_lds(index, store);
+                            t.when(ready, access)?;
+                        } else {
+                            access(t)?;
                         }
                     }
                     Ok(())

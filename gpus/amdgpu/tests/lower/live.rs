@@ -556,3 +556,57 @@ fn ps5_live_bpermute_without_lds() {
         assert!(lower_ps5_live_v1(&p, &Options::compute_wave(8, [1, 1, 1], 0, 0)).is_err());
     }
 }
+fn checked_lds(body: &[u32], threads: u32) -> (u32, u32) {
+    let mut o = Options::compute_wave(8, [threads, 1, 1], 0, 0);
+    o.wave64 = true;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    o.workgroup.as_mut().unwrap().lds_blocks = 1;
+    let code = [
+        &[0x7e020280, 0x7e0402a5][..],
+        body,
+        &[0xbf8c0000, 0xdc708000, 0x00000301, 0xbbfd0000, 0xbf810000],
+    ]
+    .concat();
+    let p = Isa::Ps5.decode_all(&code).unwrap();
+    let spv = lower_ps5_live_v1(&p, &o).unwrap();
+    spirv_val(&spv);
+    let mut env = env();
+    env.uniforms.insert((0, 0), 0x10000);
+    env.uniforms.insert((0, 1), 0x100000);
+    let mut result = relift_gpu_spvi::group::run_workgroup(
+        &spv,
+        &env,
+        &Memory { regions: vec![] },
+        Memory {
+            regions: vec![(0x10000, vec![0; 168]), (0x100000, vec![0; 4])],
+        },
+        [1, 1, 1],
+        1,
+        1000000,
+    )
+    .unwrap();
+    (
+        result.mem.read(0x10000 + 132, 4) as u32,
+        result.mem.read(0x100000, 4) as u32,
+    )
+}
+#[test]
+fn ps5_live_lds_checks_before_reading_and_rejects_conflicting_stores() {
+    let w = [0xd8340000, 0x201, 0xbf8c0000];
+    let r = [0xd8d80000, 0x03000001];
+    let wr = [&w[..], &r].concat();
+    assert_eq!(checked_lds(&wr, 1), (0, 37));
+    assert_eq!(checked_lds(&[&w[..], &wr].concat(), 1), (0, 37));
+    assert_eq!(checked_lds(&r, 1).0, 1 << 20);
+    assert_eq!(
+        checked_lds(&[&w[..], &[0xd8d80004, 0x03000001]].concat(), 1).0,
+        1 << 20
+    );
+    assert_eq!(checked_lds(&wr, 2).0, 1 << 21);
+    assert_eq!(checked_lds(&[0xd8d80200, 0x03000001], 1).0, 1 << 22);
+    assert_eq!(
+        checked_lds(&[0xd8d80001, 0x03000001], 1).0,
+        fault::MISALIGNED
+    );
+}

@@ -92,6 +92,7 @@ pub(super) struct Tx {
     sampler_var: Option<u32>,
     pub waves: Option<u32>,
     pub lds: Option<(u32, u32)>,
+    lds_marks: Option<[u32; 3]>,
     pub(super) wave64: bool,
     lane_array: Option<u32>,
     indexed_bank: Option<u32>,
@@ -199,6 +200,7 @@ impl Tx {
             sampler_var: None,
             waves: None,
             lds: None,
+            lds_marks: None,
             wave64: o.wave64 && o.workgroup.is_some(),
             lane_array: None,
             indexed_bank: None,
@@ -640,6 +642,63 @@ impl Tx {
             return self.indexed_ptr(reg, lane);
         }
         self.array_ptr(n, lane)
+    }
+
+    /// One persistent initialized bit per LDS dword and one write bit per
+    /// dword reset on each dynamic store instruction. A single invocation
+    /// serializes the wave; no other invocation may touch these words.
+    pub(super) fn begin_lds(&mut self, words: u32, store: bool) {
+        let [_, written, zero] = if let Some(marks) = self.lds_marks {
+            marks
+        } else {
+            let ty = self.m.t_array(self.u32t, words.div_ceil(32));
+            let pt = self.m.t_ptr(STORAGE_FUNCTION, ty);
+            let zero = self.m.c_null(ty);
+            let mut bits = || {
+                let var = self.m.id();
+                inst(
+                    &mut self.prologue,
+                    op::VARIABLE,
+                    &[pt, var, STORAGE_FUNCTION],
+                );
+                var
+            };
+            let marks = [bits(), bits(), zero];
+            self.inits.push((marks[0], zero));
+            self.lds_marks = Some(marks);
+            marks
+        };
+        if store {
+            self.st(written, zero);
+        }
+    }
+
+    pub(super) fn check_lds(&mut self, index: u32, store: bool) -> u32 {
+        let [init, written, _] = self.lds_marks.expect("begin_lds before access");
+        let pt = self.m.t_ptr(STORAGE_FUNCTION, self.u32t);
+        let word = self.opk(op::SHIFT_RIGHT_LOGICAL, index, 5);
+        let shift = self.opk(op::BITWISE_AND, index, 31);
+        let one = self.cu(1);
+        let mask = self.op(op::SHIFT_LEFT_LOGICAL, one, shift);
+        let p = self.m.emit(op::ACCESS_CHAIN, pt, &[init, word]);
+        let old = self.ld(p);
+        if store {
+            let q = self.m.emit(op::ACCESS_CHAIN, pt, &[written, word]);
+            let seen = self.ld(q);
+            let conflict = self.op(op::BITWISE_AND, seen, mask);
+            let bad = self.nz(conflict);
+            self.fault_if(bad, fault::LDS_CONFLICT);
+            let marked = self.op(op::BITWISE_OR, seen, mask);
+            self.st(q, marked);
+            let valid = self.op(op::BITWISE_OR, old, mask);
+            self.st(p, valid);
+            self.not_b(bad)
+        } else {
+            let ready = self.op(op::BITWISE_AND, old, mask);
+            let bad = self.testk(op::I_EQUAL, ready, 0);
+            self.fault_if(bad, fault::LDS_UNINITIALIZED);
+            self.not_b(bad)
+        }
     }
 
     /// One private staging array outside the VGPR file for simultaneous wave writes.
@@ -1648,7 +1707,7 @@ pub fn lower_ps5_live_v1(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
                         || i.field("SOFFSET") != Some(128)
                 }
                 "ENC_FLAT_GLBL" => !matches!(i.name(), "GLOBAL_LOAD_DWORD" | "GLOBAL_STORE_DWORD"),
-                "ENC_DS" => i.name() != "DS_BPERMUTE_B32",
+                "ENC_DS" => !matches!(i.name(), "DS_BPERMUTE_B32" | "DS_READ_B32" | "DS_WRITE_B32"),
                 "ENC_MIMG" | "MIMG_NSA1" | "MIMG_NSA2" | "MIMG_NSA3" => true,
                 _ => false,
             }

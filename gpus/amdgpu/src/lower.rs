@@ -555,5 +555,8 @@ pub mod fault {
     pub const SWIZZLE: u32 = 1 << 17;
     pub const ADD_TID: u32 = 1 << 18;
     pub const RESERVED: u32 = 1 << 19;
+    pub const LDS_UNINITIALIZED: u32 = 1 << 20;
+    pub const LDS_CONFLICT: u32 = 1 << 21;
+    pub const LDS_BOUNDS: u32 = 1 << 22;
     pub const QUAD_LAYOUT: u32 = 0x4000_0000;
 }
