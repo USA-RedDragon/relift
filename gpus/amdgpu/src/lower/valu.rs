@@ -85,6 +85,46 @@ enum Out {
     Carry(u32),
 }
 
+/// AMD RDNA 2 §6.2.4 calls first-pass scalar overlap unpredictable.
+/// gfx1036 measured the original source for both passes; gfx1013 unverified.
+/// Uniform operands are read before the lane loop publishes either mask word.
+fn measured_alias(i: &Inst, d: u32, inputs: &[u32], args: &[Arg]) -> bool {
+    if d > VCC_LO
+        || args.len() != 2
+        || args
+            .iter()
+            .any(|a| a.select.width != 32 || a.sext || a.abs || a.neg)
+        || ["OP_SEL", "CLAMP", "OMOD"]
+            .iter()
+            .any(|f| i.field(f).unwrap_or(0) != 0)
+    {
+        return false;
+    }
+    let enc = i.encoding().name;
+    let pair = matches!(
+        i.name(),
+        "V_CMP_LT_U64" | "V_CMP_GE_U64" | "V_CMP_GT_U64" | "V_CMP_LE_U64"
+    );
+    if pair {
+        return matches!(enc, "ENC_VOPC" | "ENC_VOP3")
+            && inputs == [d, d + 1]
+            && args.iter().any(|a| matches!(a.src, Src::Pair(_)));
+    }
+    if !matches!(inputs,[s] if *s==d||*s==d+1)
+        || !args.iter().any(|a| matches!(a.src, Src::Vgpr(_)))
+    {
+        return false;
+    }
+    match i.name() {
+        "V_CMP_LT_U32" | "V_CMP_GE_U32" | "V_CMP_EQ_U32" | "V_CMP_NE_U32" | "V_CMP_GT_U32"
+        | "V_CMP_LE_U32" | "V_CMP_LE_I32" | "V_CMP_LE_F32" | "V_CMP_NEQ_F32" => {
+            matches!(enc, "ENC_VOPC" | "ENC_VOP3" | "VOPC_VOP_SDWA_SDST_ENC")
+        }
+        "V_ADD_CO_U32" | "V_SUBREV_CO_U32" => enc == "VOP3_SDST_ENC",
+        _ => false,
+    }
+}
+
 const QUIET: u32 = 0x40_0000;
 
 impl Tx {
@@ -1194,14 +1234,12 @@ impl Tx {
             if d > EXEC_LO || d == 124 || !d.is_multiple_of(2) {
                 return unsupported(i, "invalid wave64 mask destination");
             }
-            if scalar_inputs.contains(&d)
+            let alias = scalar_inputs.contains(&d)
+                || scalar_inputs.contains(&(d + 1))
                 || (d == VCC_LO && scalar_inputs.contains(&251))
-                || (d == EXEC_LO && scalar_inputs.contains(&252))
-            {
-                return unsupported(
-                    i,
-                    "wave64 overlap between scalar source and low mask output",
-                );
+                || (d == EXEC_LO && scalar_inputs.contains(&252));
+            if alias && !measured_alias(i, d, &scalar_inputs, &args) {
+                return unsupported(i, "wave64 overlap between scalar source and mask output");
             }
         }
         let upper = if self.wave64 && uses_mask {

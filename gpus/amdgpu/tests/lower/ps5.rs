@@ -251,12 +251,103 @@ fn ps5_wave64_carry_consumes_the_corresponding_half() {
 }
 
 #[test]
+fn ps5_wave64_mask_alias_reads_the_original_scalar() {
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options};
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.wave64 = true;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![u32::MAX; 192],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    for (op, want) in [
+        (193, 0xfffffe00u32),
+        (194, 0x100),
+        (195, 0xffffff00),
+        (196, 0xff),
+        (197, 0xfffffeff),
+        (198, 0x1ff),
+        (131, 0xffffff00),
+        (3, 0xffffff00),
+        (13, 0xfffffeff),
+        (225, 0xfffffe00),
+        (227, 0xffffff00),
+        (228, 0xff),
+        (230, 0x1ff),
+        (783, 0xff),
+        (793, 0xff),
+    ] {
+        let wide = (225..=230).contains(&op);
+        let float = op == 3 || op == 13;
+        let scalar = if float { 0x3f800028 } else { 40 };
+        let mut cases = Vec::new();
+        for k in 0..=u32::from(!wide) {
+            if op >= 783 {
+                cases.push((8, vop3b(op, 6, 8, [8 + k, v(4), 0])));
+                continue;
+            }
+            cases.push((VCC_LO, vopc(op, VCC_LO + k, 4)));
+            cases.push((8, vop3(op, 8, [8 + k, v(4), 0])));
+            if !wide {
+                cases.push((8, vec![vopc(op, 249, 4)[0], 0x06868808 | k]));
+            }
+        }
+        for (d, insn) in cases {
+            let p = prog(&[
+                vop2(26, 1, int(2), 0),
+                vop2(27, 4, int(31), 0),
+                vec![vop2(29, 4, 255, 4)[0], if float { 0x3f800020 } else { 32 }],
+                if op == 783 {
+                    vop1(55, 4, v(4))
+                } else {
+                    vop1(1, 5, int(0))
+                },
+                [sop1(3, d, LIT), vec![scalar]].concat(),
+                [sop1(3, d + 1, LIT), vec![if wide { 0 } else { scalar }]].concat(),
+                insn,
+                vop1(1, 2, d),
+                vop1(1, 3, d + 1),
+                global(28, 0, 1, 2, 0, 0),
+                global(28, 0, 1, 3, 0, 256),
+                global(28, 0, 1, 6, 0, 512),
+                sopp(12, 0),
+            ]);
+            let code = Isa::Ps5.decode_all(&p).unwrap();
+            let spv = Isa::Ps5.lower(&code, &o).unwrap();
+            spirv_val(&spv);
+            let r = execute_module(&spv, &o, &inv, [0; 3], 0);
+            assert_eq!(r.abi[ABI_FAULT as usize], 0);
+            assert_eq!(r.mem[..128], [want; 128], "op {op}");
+            if op >= 783 {
+                for j in 0..64 {
+                    let lane = j as u32 % 32 + 32;
+                    assert_eq!(
+                        r.mem[128 + j],
+                        if op == 783 {
+                            39u32.wrapping_sub(lane)
+                        } else {
+                            lane.wrapping_sub(40)
+                        }
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn ps5_wave64_refuses_unproved_pass_dependencies() {
     let mut o = relift_gpu_amdgpu::lower::Options::compute_wave(2, [64, 1, 1], 0, 0);
     o.wave64 = true;
     for (words, why) in [
-        (vopc(193, VCC_LO, 0), "wave64 overlap"),
-        (vop3(193, 8, [8, v(0), 0]), "wave64 overlap"),
+        (vopc(129, VCC_LO, 0), "wave64 overlap"),
+        (vop3(129, 8, [8, v(0), 0]), "wave64 overlap"),
+        (vop3(129, 8, [9, v(0), 0]), "wave64 overlap"),
+        (vop3(193, 8, [8, 10, 0]), "wave64 overlap"),
+        (vop3b(784, 6, 8, [8, v(0), 0]), "wave64 overlap"),
         (vop3(864, 8, [v(3), 8, 0]), "wave64 overlap"),
         (vec![vop2(37, 2, 250, 0)[0], 0x4f091102], "V_ADD_NC_U32"),
         (vop3(888, 2, [v(2), 4, 6]), "V_PERMLANEX16_B32"),
