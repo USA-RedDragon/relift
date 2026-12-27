@@ -743,10 +743,16 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                     unsigned v = !y ? 0 : y > 8 ? 7 : y - 1;
                     expected = 0xFF220000 | (v << 13) | (u << 5);
                     unsigned filter = rl_ld32(mem, DATA + 0x5C);
+                    bool volume = filter > 2;
+                    if (volume)
+                        filter -= 2;
                     if (filter) {
                         unsigned red = filter == 1 ? (x / 2) * 32 : !x ? 0 : x >= 15 ? 224 : x * 16 - 8;
                         unsigned green = filter == 1 ? (y / 2) * 32 : !y ? 0 : y >= 15 ? 224 : y * 16 - 8;
-                        expected = 0xFF220000 | (green << 8) | red;
+                        unsigned blue = 34;
+                        if (volume)
+                            blue += filter == 1 ? (x >= 8 ? 128 : 0) : x < 4 ? 0 : x > 11 ? 128 : x * 16 - 56;
+                        expected = 0xFF000000u | (blue << 16) | (green << 8) | red;
                     }
                 }
                 if (value != (x < (kind >= 3 && kind != 9 ? 32 : 16) ? expected : 0))
@@ -2165,6 +2171,7 @@ TEST(orbis_gfx10_submit_graphics)
     /** @brief Synthetic NGG passthrough from the Orbis stage triangle fixture. */
 #include "prim_spv.inc"
 #include "filtered_spv.inc"
+#include "volume.inc"
     rl_orbis_graphics stages[] = { { PrimCode, Prim, sizeof PrimCode, sizeof Prim, 2, 0, 0, 0, 0, 32, .source = SHADER }, catalog[1] };
     memcpy(g_data + (SHADER - DATA), PrimCode, sizeof PrimCode);
     p.graphics = stages;
@@ -2313,6 +2320,33 @@ TEST(orbis_gfx10_submit_graphics)
     filtered[20] = 1 << 20;
     memcpy(image + (tail - g_data), filtered, sizeof filtered);
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "FILTER"));
+    stages[1].spv = Volume;
+    stages[1].spv_bytes = sizeof Volume;
+    stages[1].requirements |= RL_ORBIS_PS_3D;
+    for (unsigned y = 0; y < 8; y++) {
+        for (unsigned x = 0; x < 8; x++) {
+            uint32_t pixel = 0xFFA20000u | (y << 13) | (x << 5);
+            memcpy(image + 0x2800 + y * 256 + x * 4, &pixel, 4);
+        }
+    }
+    filtered[13] = 0xA0000FAC;
+    filtered[14] = 1;
+    filtered[18] = (1 << 27) | 146;
+    filtered[20] = 0;
+    memcpy(image + (tail - g_data), filtered, sizeof filtered);
+    image[0x5C] = 3;
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    filtered[18] = 146;
+    filtered[20] = 5 << 20;
+    memcpy(image + (tail - g_data), filtered, sizeof filtered);
+    image[0x5C] = 4;
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    filtered[18] = 18;
+    memcpy(image + (tail - g_data), filtered, sizeof filtered);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CLAMP_Z"));
+    filtered[13] |= 27 << 20;
+    memcpy(image + (tail - g_data), filtered, sizeof filtered);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "3D texture SW_MODE"));
     stages[1].requirements |= 1u << 7;
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unknown pixel requirement"));
     stages[1].spv = Point;

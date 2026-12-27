@@ -11,7 +11,8 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
 
 typedef struct rl_orbis_texture {
     rl_orbis_attachment image;
-    bool combined, linear;
+    bool combined, linear, volume;
+    uint32_t depth;
 } rl_orbis_texture;
 
 typedef struct rl_orbis_draw_programs {
