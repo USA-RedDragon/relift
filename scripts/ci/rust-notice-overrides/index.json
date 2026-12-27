@@ -334,5 +334,17 @@
         "note": "bundled jitterentropy BSD grant selected by AWS-LC"
       }
     ]
+  },
+  {
+    "packages": [
+      "chd 0.4.0"
+    ],
+    "revision": "fcab65a097299f077aae1ac2158ac055c6a8815d",
+    "texts": [
+      {
+        "source": "https://raw.githubusercontent.com/SnowflakePowered/chd-rs/fcab65a097299f077aae1ac2158ac055c6a8815d/LICENSE.md",
+        "sha256": "5e43cc088d55f3740675ae6cb74f1fb69c62958ff6c3ac043ae649281785e788"
+      }
+    ]
   }
 ]
