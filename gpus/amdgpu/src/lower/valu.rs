@@ -925,7 +925,11 @@ impl Tx {
         if vop3 && get("OP_SEL") != 0 {
             return unsupported(i, "OP_SEL");
         }
-        let mad_double = vop3 && name == "V_MAD_F32" && get("OMOD") == 1 && abs == 0 && neg == 0;
+        let mad_double = vop3
+            && matches!(name, "V_MAD_F32" | "V_MAC_F32")
+            && get("OMOD") == 1
+            && abs == 0
+            && neg == 0;
         if matches!(name, "V_MAC_F32" | "V_MAD_F32" | "V_CVT_PKRTZ_F16_F32")
             && get("OMOD") != 0
             && !mad_double

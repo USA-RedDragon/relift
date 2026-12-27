@@ -152,18 +152,21 @@ fn ps5_mode_c0_preserves_raw_bits_and_flushes_numeric_values() {
 
 #[test]
 fn ps5_mad_double_scales_the_flushed_result() {
+    check_double(0xd5410001, 0x04120702, 4, "V_MAD_F32");
+    check_double(0xd51f0001, 0x02020702, 1, "V_MAC_F32");
+}
+
+fn check_double(opcode: u32, src: u32, acc: usize, name: &str) {
     let p = Isa::Ps5
-        .decode_all(&prog(&[vec![0xd5410001, 0x0c120702]]))
+        .decode_all(&prog(&[vec![opcode, src | 0x08000000]]))
         .unwrap();
     let mut w = Wave::new();
-    for bits in [0x14120702, 0x1c120702, 0x2c120702] {
-        let p = Isa::Ps5
-            .decode_all(&prog(&[vec![0xd5410001, bits]]))
-            .unwrap();
+    for bits in [src | 0x10000000, src | 0x18000000, src | 0x28000000] {
+        let p = Isa::Ps5.decode_all(&prog(&[vec![opcode, bits]])).unwrap();
         assert!(
             Isa::Ps5
                 .lower(&p, &options())
-                .is_err_and(|e| e.to_string().contains("V_MAD_F32"))
+                .is_err_and(|e| e.to_string().contains(name))
         );
     }
     for (ieee, mode, scale) in [
@@ -180,14 +183,12 @@ fn ps5_mad_double_scales_the_flushed_result() {
         let spv = Isa::Ps5.lower(&p, &o).unwrap();
         spirv_val(&spv);
         let m = Module::parse(&spv);
-        let plain = Isa::Ps5
-            .decode_all(&prog(&[vec![0xd5410001, 0x04120702]]))
-            .unwrap();
+        let plain = Isa::Ps5.decode_all(&prog(&[vec![opcode, src]])).unwrap();
         let plain = Module::parse(&Isa::Ps5.lower(&plain, &o).unwrap());
         for nan in [0x7fc01234, 0xff800001] {
             w.splat(2, nan);
             w.splat(3, 0x3f800000);
-            w.splat(4, 0);
+            w.splat(acc, 0);
             let out = run_module(&m, &w).v[1];
             assert!(f32::from_bits(out[0]).is_nan());
             assert_eq!(out, run_module(&plain, &w).v[1]);
@@ -203,7 +204,7 @@ fn ps5_mad_double_scales_the_flushed_result() {
         ] {
             w.splat(2, a);
             w.splat(3, b);
-            w.splat(4, c);
+            w.splat(acc, c);
             assert_eq!(
                 run_module(&m, &w).v[1],
                 [if scale { doubled } else { plain }; 32]
