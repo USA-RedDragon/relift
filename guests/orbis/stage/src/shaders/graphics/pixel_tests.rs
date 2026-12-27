@@ -20,6 +20,18 @@ fn catalog_mode(
     users: u32,
     mode: u32,
 ) -> Result<Catalog, String> {
+    catalog_bary(words, colour, ena, addr, users, mode, 0)
+}
+
+fn catalog_bary(
+    words: &[u32],
+    colour: u32,
+    ena: u32,
+    addr: u32,
+    users: u32,
+    mode: u32,
+    bary: u32,
+) -> Result<Catalog, String> {
     let mut blob = [0u8; 192];
     blob[24..32].copy_from_slice(&72i64.to_le_bytes());
     blob[32..40].copy_from_slice(&112i64.to_le_bytes());
@@ -37,7 +49,7 @@ fn catalog_mode(
         0x1b6,
         1,
         0x1b8,
-        0,
+        bary,
         8,
         0,
         9,
@@ -231,6 +243,142 @@ fn pixel_exponents_and_logs_use_defined_quad_vectors() {
             assert!(compile(&words).is_err());
         }
     }
+}
+
+const WALK: &[u32] = &[
+    0xbfa00001, 0xbefc0306, 0xbea0047e, 0xbefe0a7e, 0xbf070280, 0xc8080000, 0xc80c0100, 0x7e082804,
+    0xc8090001, 0xc80d0101, 0x100808ff, 0x3b808081, 0xbf840045, 0x7e0a0280, 0x906a8402, 0xf40c0400,
+    0xfa000020, 0x8f6a856a, 0x876bff02, 0x00000123, 0xbf8cc07f, 0xf42c0608, 0xd4000010, 0xbf8cc07f,
+    0xf0380308, 0x00060505, 0x8f6b846b, 0xf428000a, 0xd6000010, 0xbf8cc07f, 0xf0800109, 0x00060702,
+    0xbf8c3f71, 0x7e0a0b05, 0x7e0c0b06, 0xbf8c3f70, 0xd5410007, 0x03c60ef2, 0x10100b03, 0x10120d02,
+    0x7e1402fa, 0xff080007, 0x7e1602fa, 0xff080008, 0x7e1802fa, 0xff080009, 0x081a16fa, 0xff085508,
+    0x081c16fa, 0xff08aa08, 0x081e18fa, 0xff085509, 0x082018fa, 0xff08aa09, 0x061a1cf9, 0x2626060d,
+    0x082214fa, 0xff085507, 0x061e20f9, 0x2626060f, 0x082414fa, 0xff08aa07, 0xd554000d, 0x04361ef0,
+    0x062224f9, 0x26260611, 0x10221af9, 0x0606c611, 0xd5570011, 0x03fe22f0, 0x3f001234, 0x102422f4,
+    0x06262307, 0x7e245512, 0x102626f9, 0x06062612, 0x102826f9, 0x06160613, 0x422a26f4, 0x3f011234,
+    0x102c2904, 0x3e082d15, 0x7e0a2204, 0x7e0c2404, 0x7e0e2604, 0xbe8003ff, 0x3b808081, 0x876aff04,
+    0x000001ff, 0x42100a00, 0x3d432345, 0x42120c00, 0x3d432345, 0x42140e00, 0x3d432345, 0x93ebff04,
+    0x00080008, 0x9382ff04, 0x00080010, 0x7e104f08, 0x7e124f09, 0x7e144f0a, 0xbf0b8a6a, 0x100a0aff,
+    0x39123456, 0x101010ff, 0x4019999a, 0x101212ff, 0x4019999a, 0x101414ff, 0x4019999a, 0x100c0cff,
+    0x39123456, 0x100e0eff, 0x39123456, 0x7e104b08, 0x7e124b09, 0x7e144b0a, 0x8580807e, 0xbf0b8a6b,
+    0xd5010005, 0x00020b08, 0x8580807e, 0xbf0b8a02, 0xd5010006, 0x00020d09, 0x85ea807e, 0x020e0f0a,
+    0x5e0a0d05, 0x5e0e0907, 0xbefe0420, 0xf8001c0f, 0x00000705, 0xbf810000,
+];
+
+#[test]
+fn guarded_quad_reconciles_both_edges_before_packing() {
+    for mode in [0xc0000, 0x2c0000] {
+        let rows = catalog_mode(WALK, 4, 2, 2, 6, mode).unwrap();
+        let (key, _) = rows.entries.first_key_value().unwrap();
+        assert_eq!(
+            (key.requirements, key.mode),
+            (256 | 2 | 16 | 1024 | 2048 | 4096 | 8192, mode)
+        );
+        assert!(key.indirect.is_some());
+    }
+    for (index, word) in [
+        (3, 0xbf800000),
+        (12, 0xbf840044),
+        (20, 0xbf800000),
+        (23, 0xbf800000),
+        (29, 0xbf800000),
+        (30, 0xf0800309),
+        (32, 0xbf8c3f72),
+        (35, 0xbf8c3f71),
+        (41, 0xff0800ff),
+        (10, 0x102e08ff),
+        (82, 0x7e0a2200),
+        (129, 0x5e0e1307),
+        (130, 0xbefe0422),
+        (132, 0x00000710),
+    ] {
+        let mut bad = WALK.to_vec();
+        bad[index] = word;
+        assert!(catalog(&bad, 4, 2, 2, 6).is_err(), "accepted {index}");
+    }
+}
+
+#[test]
+fn guarded_quad_refuses_stale_definitions() {
+    for (index, word, rule) in [
+        (82, 0x7e0a2200, "guarded quad overwritten user"),
+        (89, 0x42100a01, "guarded quad scalar multiply source"),
+        (10, 0x102e08ff, "guarded quad missing incoming alpha"),
+        (129, 0x5e0e1307, "guarded quad bypass alpha"),
+        (119, 0xbf0b8a00, "guarded quad scalar comparison source"),
+        (28, 0xd4000010, "guarded quad descriptor dependency"),
+        (32, 0xbf8c3f72, "guarded quad image wait"),
+        (20, 0xbf800000, "guarded quad descriptor wait"),
+        (
+            41,
+            0xff0800ff,
+            "guarded quad undefined helper or bypass value",
+        ),
+        (130, 0xbefe0422, "guarded quad EXEC restore"),
+        (132, 0x00000710, "guarded quad packed export"),
+    ] {
+        let mut words = WALK.to_vec();
+        words[index] = word;
+        assert_eq!(
+            catalog(&words, 4, 2, 2, 6).err().as_deref(),
+            Some(rule),
+            "{index}"
+        );
+    }
+}
+
+#[test]
+fn guarded_quad_ignores_only_an_absent_front_face() {
+    let words = packed_indices();
+    let run = |ena, addr, bary| catalog_bary(&words, 4, ena, addr, 6, 0x2c0000, bary);
+    let base = run(2, 2, 0).unwrap();
+    assert!(base.entries == run(2, 2, 1 << 24).unwrap().entries);
+    for (ena, addr) in [(4098, 2), (2, 4098), (4098, 4098)] {
+        assert_eq!(
+            run(ena, addr, 1 << 24).err().as_deref(),
+            Some("guarded quad FRONT_FACE_ENA")
+        );
+    }
+    for (bit, name) in [
+        (0, "PERSP_CENTER_CNTL"),
+        (4, "PERSP_CENTROID_CNTL"),
+        (8, "LINEAR_CENTER_CNTL"),
+        (12, "LINEAR_CENTROID_CNTL"),
+        (16, "POS_FLOAT_LOCATION"),
+        (17, "POS_FLOAT_LOCATION"),
+        (20, "POS_FLOAT_ULC"),
+        (30, "reserved"),
+    ] {
+        assert_eq!(
+            run(2, 2, 1 << bit).err(),
+            Some(format!("SPI_BARYC_CNTL {name}"))
+        );
+    }
+}
+
+fn packed_indices() -> Vec<u32> {
+    let mut w = WALK.to_vec();
+    w[14] = 0x906a8805;
+    w[16] = 0xfa000000;
+    w[18] = 0x876bff05;
+    w[19] = 255;
+    w[21] = 0xf42c060a;
+    w[22] = 0xd4000000;
+    w[27] = 0xf4280008;
+    w[28] = 0xd6000000;
+    w
+}
+
+#[test]
+fn packed_descriptor_indices_use_their_own_table_halves() {
+    let packed = packed_indices();
+    let a = catalog(WALK, 4, 2, 2, 6).unwrap();
+    let b = catalog(&packed, 4, 2, 2, 6).unwrap();
+    assert_eq!(a.entries.values().next(), b.entries.values().next());
+    let mut text = String::new();
+    b.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".image = { 0, 0, 4, 0, 8, 2, 5, 0, 8, 5 }"));
+    assert!(text.contains(".sampler = { 0, 0, 0, 0, 4, 1, 5, 255, 0, 4 }"));
 }
 
 fn arithmetic_quad() -> Vec<u32> {

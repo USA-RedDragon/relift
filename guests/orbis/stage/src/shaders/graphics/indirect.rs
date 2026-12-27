@@ -60,6 +60,52 @@ impl Record {
     }
 }
 
+pub(super) fn quad(program: &[Inst], dx10: bool) -> Result<(Record, Vec<u32>), String> {
+    let proof = relift_gpu_amdgpu::lower::lower_quad_texture(program, dx10)?;
+    let cmp = &program[4];
+    let pair = (program[14].raw[0] & 63) * 2;
+    let scalar = program[14].raw[1] & 0xfffff;
+    let image = Path {
+        pair,
+        scalar,
+        word: proof.image_word,
+        immediate: program[18].raw[1] & 0xfffff,
+        words: 8,
+        offset: Offset {
+            kind: 2,
+            user: program[13].raw[0] & 255,
+            right: program[13].raw[0] >> 8 & 31,
+            left: program[15].raw[0] >> 8 & 31,
+            mask: 0,
+        },
+    };
+    let sampler = Path {
+        pair,
+        scalar,
+        word: proof.sampler_word,
+        immediate: program[22].raw[1] & 0xfffff,
+        words: 4,
+        offset: Offset {
+            kind: 1,
+            user: program[16].raw[0] & 255,
+            mask: program[16].raw[1],
+            right: 0,
+            left: program[21].raw[0] >> 8 & 31,
+        },
+    };
+    let guard = 1 + (cmp.raw[0] >> 8 & 255);
+    let value = constant(cmp, cmp.raw[0] & 255).ok_or("guarded quad comparison")?;
+    Ok((
+        Record {
+            image,
+            sampler,
+            guard,
+            value,
+        },
+        proof.spv,
+    ))
+}
+
 fn constant(i: &Inst, code: u32) -> Option<u32> {
     match code {
         128..=192 => Some(code - 128),

@@ -61,7 +61,7 @@ mod log;
 mod point;
 pub use point::prove_size;
 mod quad;
-pub use quad::prove_quad;
+pub use quad::{QuadTexture, lower_quad_texture, prove_quad};
 mod rcp;
 mod salu;
 mod smem;

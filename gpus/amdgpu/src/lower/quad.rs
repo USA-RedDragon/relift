@@ -1,5 +1,7 @@
+mod join;
 use super::tx::Tx;
 use crate::Inst;
+pub use join::{QuadTexture, lower_quad_texture};
 use relift_gpu_nv::spirv::op;
 
 /// RDNA 2 §§6.2.2, 6.8, 13.3: VOP2 SDWA DWORD, DST_U=0, no SEXT.
@@ -109,12 +111,12 @@ impl Masks {
         s < 4 && self.pairs & (1 << (s & !1)) == 0
     }
 
-    fn arithmetic(&self, i: &Inst, values: &mut [Value; 256]) -> Result<(), String> {
+    fn arithmetic(&self, i: &Inst, values: &mut [Value; 256], first: usize) -> Result<(), String> {
         let w = i.raw[0];
         let bits = i.raw[1];
         let vop3 = matches!(i.encoding().name, "ENC_VOP3" | "VOP3_INST_LITERAL");
         let d = if vop3 { w & 255 } else { w >> 17 & 255 } as usize;
-        if d < 2 || vop3 && (w & 0xff00 != 0 || bits >> 27 != 0) {
+        if d < first || vop3 && (w & 0xff00 != 0 || bits >> 27 != 0) {
             return Err("pixel arithmetic controls".into());
         }
         let a = if vop3 { bits } else { w } & 511;
@@ -288,7 +290,7 @@ pub fn prove_quad(program: &[Inst]) -> Result<bool, String> {
                 }
                 exported = true;
             }
-            name if whole && name.starts_with("V_") => masks.arithmetic(i, &mut values)?,
+            name if whole && name.starts_with("V_") => masks.arithmetic(i, &mut values, 2)?,
             _ => return Err(format!("pixel quad unsupported {}", i.name())),
         }
     }

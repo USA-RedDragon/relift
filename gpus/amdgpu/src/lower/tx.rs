@@ -1462,11 +1462,11 @@ fn static_barriers(p: &[Inst], live: &[bool], pred: &[Vec<usize>]) -> Res<u32> {
 }
 
 pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
-    translate(p, o, false)
+    translate(p, o, false, false)
 }
 
 pub(super) fn lower_point(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
-    translate(p, o, true)
+    translate(p, o, true, false)
 }
 
 /// Mesa d31140da ac_nir_lower_ps_late.c packs signed pairs for compressed
@@ -1506,13 +1506,16 @@ fn validate_snorm(p: &[Inst], o: &Options) -> Res<()> {
     Ok(())
 }
 
-fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
+pub(super) fn lower_join(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+    translate(p, o, false, true)
+}
+fn translate(p: &[Inst], o: &Options, point: bool, joined: bool) -> Res<Vec<u32>> {
     let form = |why: &str| Err(LowerError::Unsupported(why.to_string()));
     let quad = o.stage == Stage::Pixel
         && !o.known_answer
         && !point
         && p.iter().any(|i| i.encoding().name.ends_with("DPP16"));
-    if quad {
+    if quad && !joined {
         if p.iter().any(|i| i.isa != crate::Isa::Ps5)
             || (o.user_sgprs, o.ps_input_addr, o.color_format, o.float_mode) != (4, 2, 9, 0xc0)
             || o.ieee
@@ -1644,7 +1647,8 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     let mut t = Tx::new(o);
     t.point = point;
     t.quad = quad;
-    let size = o.combined_sampler && super::prove_size(p).map_err(LowerError::Unsupported)?;
+    let size =
+        !joined && o.combined_sampler && super::prove_size(p).map_err(LowerError::Unsupported)?;
     let center = o.stage == Stage::Pixel
         && !o.known_answer
         && o.ps_input_addr == 2
@@ -1700,7 +1704,7 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
             || (o.stage == Stage::Compute && (o.workgroup.is_some() || o.known_answer)))
         && p.first().is_some_and(|i| i.isa == crate::Isa::Ps5);
     t.native_flush = t.flush && o.native_f32_flush;
-    t.combined_sampler = (point || center) && o.combined_sampler;
+    t.combined_sampler = (joined || point || center) && o.combined_sampler;
     let void = t.m.t_void();
     let fnt = t.m.t_fn(void);
     let main = t.m.id();
@@ -1802,7 +1806,7 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
                     t.quad_sdwa(i, o.dx10_clamp);
                     End::Next
                 }
-                "V_MOV_B32" | "V_SUB_F32" if quad => {
+                "V_MOV_B32" | "V_SUB_F32" if quad && i.encoding().name.ends_with("DPP16") => {
                     let zero = t.cu(0);
                     let source = t.vreg(i.raw[1] & 255, zero);
                     let x = t.quad_broadcast(source, i.raw[1] >> 8 & 3);

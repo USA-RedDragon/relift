@@ -32,6 +32,27 @@ pub(super) struct Catalog {
     omitted: BTreeMap<String, usize>,
 }
 
+/// Mesa c2d46a57 gfx103.json:4383–4390,14148–14156,14226–14240.
+fn quad_bary(ena: u32, addr: u32, bary: u32) -> Result<(), String> {
+    if (ena | addr) & (1 << 12) != 0 {
+        return Err("guarded quad FRONT_FACE_ENA".into());
+    }
+    for (mask, name) in [
+        (1, "PERSP_CENTER_CNTL"),
+        (1 << 4, "PERSP_CENTROID_CNTL"),
+        (1 << 8, "LINEAR_CENTER_CNTL"),
+        (1 << 12, "LINEAR_CENTROID_CNTL"),
+        (3 << 16, "POS_FLOAT_LOCATION"),
+        (1 << 20, "POS_FLOAT_ULC"),
+        (!0x01131111, "reserved"),
+    ] {
+        if bary & mask != 0 {
+            return Err(format!("SPI_BARYC_CNTL {name}"));
+        }
+    }
+    Ok(())
+}
+
 fn pixel_key(mode: u32, requirements: u32) -> (u32, Option<bool>) {
     let clamp = (requirements & 8192 != 0).then_some(mode & (1 << 21) != 0);
     (
@@ -355,6 +376,17 @@ impl Catalog {
         let rsrc2 = *sh.get(&11).ok_or("SPI_SHADER_PGM_RSRC2_PS")?;
         let users = ((rsrc2 >> 1) & 31) | ((rsrc2 >> 22) & 32);
         let inputs = *ctx.get(&0x1b4).ok_or("SPI_PS_INPUT_ADDR")?;
+        let quad_join = program.iter().any(|i| i.name() == "IMAGE_SAMPLE")
+            && program.iter().any(|i| i.encoding().name.ends_with("DPP16"))
+            && program.iter().any(|i| i.name() == "S_LOAD_DWORDX8")
+            && program.iter().any(|i| i.name() == "V_INTERP_P1_F32");
+        if quad_join {
+            quad_bary(
+                *ctx.get(&0x1b3).ok_or("SPI_PS_INPUT_ENA")?,
+                inputs,
+                *ctx.get(&0x1b8).ok_or("SPI_BARYC_CNTL")?,
+            )?;
+        }
         if ctx.get(&0x1b3) != Some(&inputs)
             || ctx.get(&0x1c4) != Some(&0)
             || !ctx.contains_key(&0x1b8)
@@ -382,6 +414,28 @@ impl Catalog {
             return Err("PS requires one center parameter".into());
         }
         let sample = program.iter().find(|i| i.name() == "IMAGE_SAMPLE");
+        if quad_join {
+            if users != 6 || colour != 4 || mode != 0xc0000 || ctx[&0x1b6] != 1 || flat {
+                return Err("guarded quad launch".into());
+            }
+            let requirements = 256 | 2 | 16 | 1024 | 2048 | 4096 | 8192;
+            let (mode, clamp) = pixel_key(sh[&10], requirements);
+            let (record, spv) = indirect::quad(&program, clamp.ok_or("guarded quad clamp key")?)?;
+            let key = Variant {
+                stage: 1,
+                code,
+                users,
+                mode,
+                inputs,
+                colour,
+                wave,
+                requirements,
+                raw: None,
+                indirect: Some(record),
+            };
+            self.entries.entry(key).or_insert((pc, spv));
+            return Ok(());
+        }
         let joined =
             if persp && sample.is_some() && program.iter().any(|i| i.name() == "S_LOAD_DWORDX8") {
                 if users != 6 || colour != 4 || mode != 0xc0000 || ctx[&0x1b6] != 1 || flat {
