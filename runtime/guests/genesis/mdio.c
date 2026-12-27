@@ -59,6 +59,9 @@ void md_io_connect(md_io *io, unsigned port, md_io_device device)
     p->select = true;
     p->counter = 0;
     p->timeout_at = 0;
+    p->mouse = (md_io_mouse_input){0};
+    p->mouse_packet = (md_io_mouse_input){0};
+    p->nibbles = (md_io_nibbles){.tr = true, .tl = true};
 }
 
 void md_io_set_buttons(md_io *io, unsigned port, uint16_t buttons)
@@ -135,20 +138,86 @@ static void pad_write(md_io *io, md_io_port *p, uint64_t now, uint8_t lines)
     p->select = th;
 }
 
+static bool is_mouse(const md_io_port *p)
+{
+    return p->device == MD_IO_MOUSE || p->device == MD_IO_MOUSE2;
+}
+
+static void mouse_packet(md_io_port *p)
+{
+    p->mouse_packet = p->mouse;
+    int32_t x = p->mouse_packet.dx, y = p->mouse_packet.dy;
+    uint8_t *d = p->nibbles.data;
+    d[0] = 11;
+    d[1] = d[2] = 15;
+    d[3] = (uint8_t)((x < 0 ? 1u : 0u) | (y < 0 ? 2u : 0u) |
+                     (x < -255 || x > 255 ? 4u : 0u) | (y < -255 || y > 255 ? 8u : 0u));
+    d[4] = p->mouse_packet.buttons & (p->device == MD_IO_MOUSE2 ? 3u : 15u);
+    d[5] = (uint8_t)x >> 4;
+    d[6] = (uint8_t)x & 15u;
+    d[7] = (uint8_t)y >> 4;
+    d[8] = (uint8_t)y & 15u;
+}
+
+static int32_t bounded_motion(int64_t amount)
+{
+    return amount > INT32_MAX ? INT32_MAX : amount < INT32_MIN ? INT32_MIN : (int32_t)amount;
+}
+
+/** @brief Mouse TR/TL handshaking follows Plutiedev mouse and ares's measured 12–14 us response. */
+static uint8_t mouse_lines(const md_io *io, md_io_port *p, uint64_t now, uint8_t host)
+{
+    md_io_nibbles *n = &p->nibbles;
+    bool th = (host & 0x40u) != 0;
+    bool tr = (host & 0x20u) != 0;
+    if (th || p->select) {
+        n->index = 0;
+        n->data_at = n->ack_at = 0;
+        n->tr = tr;
+        n->tl = true;
+        if (!th)
+            mouse_packet(p);
+    } else {
+        if (n->data_at && now >= n->data_at) {
+            if (n->index < 8)
+                n->index++;
+            n->data_at = 0;
+        }
+        if (n->ack_at && now >= n->ack_at) {
+            n->tl = n->tr;
+            n->ack_at = 0;
+            if (n->index == 8) {
+                p->mouse.dx = bounded_motion((int64_t)p->mouse.dx - p->mouse_packet.dx);
+                p->mouse.dy = bounded_motion((int64_t)p->mouse.dy - p->mouse_packet.dy);
+                p->mouse_packet.dx = p->mouse_packet.dy = 0;
+            }
+        }
+        if (tr != n->tr) {
+            n->tr = tr;
+            if (tr == n->tl) {
+                n->data_at = n->ack_at = 0;
+            } else {
+                n->data_at = now + ((uint64_t)io->mclk * 9u + 999999u) / 1000000u;
+                n->ack_at = now + ((uint64_t)io->mclk * 14u + 999999u) / 1000000u;
+            }
+        }
+    }
+    p->select = th;
+    return (uint8_t)((th ? 0 : n->data[n->index]) | (n->tl ? 0x10u : 0));
+}
+
 static void update(md_io *io, md_io_port *p, uint64_t now)
 {
-    uint8_t in = 0x7F, mask = 0x7F;
-    if (p->device != MD_IO_NONE) {
-        in = pad_data(p);
-        mask = 0x3F;
-    }
     uint8_t out_mask = (uint8_t)(0x80u | p->control);
-    uint8_t prev = p->data_lines;
-    uint8_t lines = (uint8_t)((in & mask) | (prev & ~mask));
-    lines = (uint8_t)((p->data_latch & out_mask) | (lines & ~out_mask));
-    p->data_lines = lines;
-    if (p->device != MD_IO_NONE && prev != lines)
-        pad_write(io, p, now, lines);
+    uint8_t host = (uint8_t)((p->data_latch & out_mask) | (0x7Fu & ~out_mask));
+    uint8_t in = 0x7F;
+    if (p->device == MD_IO_PAD3 || p->device == MD_IO_PAD6) {
+        pad_write(io, p, now, host);
+        in = pad_data(p) | 0x40u;
+    } else if (is_mouse(p)) {
+        in = mouse_lines(io, p, now, host) | 0x60u;
+    }
+    p->data_lines = (uint8_t)((in & ~out_mask) | (host & out_mask));
 }
 
 static uint8_t version(const md_io *io)

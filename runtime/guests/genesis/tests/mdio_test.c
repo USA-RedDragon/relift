@@ -114,3 +114,64 @@ TEST(md_io_opposite_directions_swap_once_while_both_held)
     md_io_set_buttons(&io, 0, 0);
     CHECK_EQ(md_io_read(&io, 0, 1) & 0x03, 0x03);
 }
+
+static unsigned peripheral_id(unsigned port)
+{
+    md_io_write(&io, 0, 4 + port, 0x40);
+    uint8_t high = th(0, port, true);
+    uint8_t low = th(0, port, false);
+    th(0, port, true);
+    return (high & 12 ? 8u : 0u) | (high & 3 ? 4u : 0u) |
+           (low & 12 ? 2u : 0u) | (low & 3 ? 1u : 0u);
+}
+
+TEST(md_io_mouse_reads_one_nibble_per_th_tr_request_on_the_extension_port)
+{
+    boot();
+    md_io_connect(&io, 2, MD_IO_MOUSE);
+    CHECK_EQ(peripheral_id(2), 3);
+    md_io_write(&io, 0, 6, 0x60);
+    md_io_write(&io, 0, 3, 0x60);
+    CHECK_EQ(md_io_read(&io, 0, 3) & 15, 0);
+    static const uint8_t packet[] = {11, 15, 15, 0, 0, 0, 0, 0, 0};
+    for (unsigned i = 0; i < sizeof packet; i++) {
+        uint8_t tr = i % 2 ? 0 : 0x20;
+        md_io_write(&io, 10000 * (i + 1), 3, tr);
+        CHECK_EQ(md_io_read(&io, 10000 * (i + 2) - 1, 3) & 31, (tr >> 1) | packet[i]);
+        CHECK_EQ(md_io_read(&io, 10000 * (i + 2) - 1, 3) & 31, (tr >> 1) | packet[i]);
+    }
+    md_io_write(&io, 100000, 3, 0x60);
+    CHECK_EQ(md_io_read(&io, 100000, 3) & 15, 0);
+}
+
+TEST(md_io_mouse_latches_signed_motion_and_the_region_button_mask)
+{
+    boot();
+    md_io_connect(&io, 1, MD_IO_MOUSE2);
+    md_io_write(&io, 0, 5, 0x60);
+    md_io_write(&io, 0, 2, 0x60);
+    io.port[1].mouse = (md_io_mouse_input){-17, 64, 15};
+    static const uint8_t packet[] = {11, 15, 15, 1, 3, 14, 15, 4, 0};
+    uint64_t t = 0;
+    for (unsigned i = 0; i < sizeof packet; i++) {
+        uint8_t tr = i % 2 ? 0 : 0x20;
+        md_io_write(&io, t, 2, tr);
+        if (i == 1)
+            CHECK_EQ(md_io_read(&io, t, 2) & 31, 0x1B);
+        t += 10000;
+        CHECK_EQ(md_io_read(&io, t, 2) & 31, (tr >> 1) | packet[i]);
+    }
+    CHECK_EQ(io.port[1].mouse.dx, 0);
+    CHECK_EQ(io.port[1].mouse.dy, 0);
+}
+
+TEST(md_io_passive_pad_th_pulls_high_when_the_console_releases_it)
+{
+    boot();
+    md_io_connect(&io, 0, MD_IO_PAD3);
+    CHECK_EQ(peripheral_id(0), 13);
+    md_io_write(&io, 0, 1, 0);
+    CHECK_EQ(md_io_read(&io, 20000, 1), 0x33);
+    md_io_write(&io, 20000, 4, 0);
+    CHECK_EQ(md_io_read(&io, 40000, 1), 0x7F);
+}

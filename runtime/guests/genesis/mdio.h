@@ -38,10 +38,26 @@ typedef enum md_io_device {
     MD_IO_NONE = 0,
     MD_IO_PAD3 = 1,
     MD_IO_PAD6 = 2,
+    MD_IO_MOUSE = 3,
+    MD_IO_MOUSE2 = 4,
 } md_io_device;
+
+/** @brief Motion to send in the next mouse packet, positive right and up; buttons are Start, middle, right and left (bits 3–0). */
+typedef struct md_io_mouse_input {
+    int32_t dx, dy;
+    uint8_t buttons;
+} md_io_mouse_input;
 
 /** @brief The 6-button pad's count resets this many microseconds after the last TH rise. */
 #define MD_IO_PAD6_TIMEOUT_US 1600u
+
+/** @brief Nibble link packet, clock input TR and acknowledgement TL. */
+typedef struct md_io_nibbles {
+    uint8_t data[31];
+    uint8_t index;
+    bool tr, tl;
+    uint64_t data_at, ack_at;
+} md_io_nibbles;
 
 /** @brief One port and its device. */
 typedef struct md_io_port {
@@ -59,6 +75,9 @@ typedef struct md_io_port {
     uint16_t buttons;
     bool y_hold, x_hold;
     bool up, down, left, right;
+    md_io_mouse_input mouse;
+    md_io_mouse_input mouse_packet;
+    md_io_nibbles nibbles;
 } md_io_port;
 
 /** @brief The chip. */
