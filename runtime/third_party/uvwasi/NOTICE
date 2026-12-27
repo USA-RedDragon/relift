@@ -20,6 +20,11 @@ src/, include/  uvwasi v0.0.23 (https://github.com/nodejs/uvwasi, tag v0.0.23,
                 in https://github.com/WebAssembly/WASI). Tested through the
                 WASI import in runtime/cpus/wasm/tests/wasi_readdir.c.
 
+  0005-command-socket-preopens.patch
+                Validate bound endpoints and allow a TCP client or listener as
+                an explicit, non-directory WASI descriptor. Close initialized
+                socket handles if startup fails.
+
 uvwasi is the WASI preview1 system call layer Node.js uses, built on libuv
 (runtime/third_party/libuv). It is MIT licensed; the text is in LICENSE
 beside this file. relift's WebAssembly layer (runtime/cpus/wasm/wasi.c)

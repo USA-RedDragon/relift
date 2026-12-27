@@ -134,4 +134,16 @@ RL_RUNTIME_API const char *rl_wasm_trap_message(uint32_t code);
 RL_RUNTIME_API int rl_wasi_init(int argc, const char **argv, const char **envp, int npre, const char **guest,
                                 const char **host);
 
+/** A TCP capability supplied by the host. Zero connect listens; nonzero connects. */
+typedef struct {
+    const char *address;
+    int port;
+    int connect;
+} rl_wasi_socket;
+
+/** Like rl_wasi_init, also assigning socket descriptors after directory preopens. */
+RL_RUNTIME_API int rl_wasi_init_sockets(int argc, const char **argv, const char **envp, int npre,
+                                       const char **guest, const char **host, int nsock,
+                                       const rl_wasi_socket *sockets);
+
 #endif

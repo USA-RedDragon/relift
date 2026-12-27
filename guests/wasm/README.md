@@ -73,6 +73,13 @@ passes the explicit preopen and environment variable to WASI preview 1 and
 one argument to `_start`'s libc. Without those flags the command gets standard
 streams but no preopens or environment. This is native code, not a sandbox.
 
+Add `--wasi-listen=PORT` for a TCP listening socket or `--wasi-connect=PORT`
+for a TCP connection. Both use IPv4 loopback (`127.0.0.1`) by default. An
+explicit `IP:PORT` chooses another numeric IPv4 address; no socket is opened
+by default. Socket descriptors follow directory preopens in option order,
+starting at fd 3 when no directories are preopened. Like the other host
+options, these must precede guest arguments or the `--` separator.
+
 `relift build` produces a host executable. For standalone cross commands use
 `relift build --target windows-x64`, `--target windows-arm64` or
 `--target macos-arm64` with Zig, or

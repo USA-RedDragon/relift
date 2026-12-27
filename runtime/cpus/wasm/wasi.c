@@ -18,28 +18,48 @@
 static uvwasi_t g_wasi;
 static int g_ready;
 
-int rl_wasi_init(int argc, const char **argv, const char **envp, int npre, const char **guest, const char **host)
+int rl_wasi_init_sockets(int argc, const char **argv, const char **envp, int npre,
+                         const char **guest, const char **host, int nsock, const rl_wasi_socket *sockets)
 {
+    if (argc < 0 || npre < 0 || nsock < 0 || (nsock && !sockets))
+        return -1;
     uvwasi_options_t o;
     uvwasi_options_init(&o);
     uvwasi_preopen_t *pre = calloc(npre > 0 ? (size_t)npre : 1, sizeof *pre);
-    if (!pre)
+    uvwasi_preopen_socket_t *net = nsock ? calloc((size_t)nsock, sizeof *net) : NULL;
+    if (!pre || (nsock && !net)) {
+        free(pre);
+        free(net);
         return -1;
+    }
     for (int i = 0; i < npre; i++) {
         pre[i].mapped_path = guest[i];
         pre[i].real_path = host[i];
+    }
+    for (int i = 0; i < nsock; i++) {
+        net[i].address = sockets[i].address;
+        net[i].port = sockets[i].port;
+        net[i].connect = sockets[i].connect;
     }
     o.argc = (uvwasi_size_t)argc;
     o.argv = argv;
     o.envp = envp;
     o.preopenc = (uvwasi_size_t)npre;
     o.preopens = pre;
+    o.preopen_socketc = (uvwasi_size_t)nsock;
+    o.preopen_sockets = net;
     uvwasi_errno_t e = uvwasi_init(&g_wasi, &o);
+    free(net);
     free(pre);
     if (e != UVWASI_ESUCCESS)
         return -1;
     g_ready = 1;
     return 0;
+}
+
+int rl_wasi_init(int argc, const char **argv, const char **envp, int npre, const char **guest, const char **host)
+{
+    return rl_wasi_init_sockets(argc, argv, envp, npre, guest, host, 0, NULL);
 }
 
 #define A32(i) ((uint32_t)c->fp[i])

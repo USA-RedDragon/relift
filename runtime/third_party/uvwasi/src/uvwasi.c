@@ -249,6 +249,47 @@ void on_new_connection(uv_stream_t *server, int status) {
   // just do nothing
 }
 
+typedef struct socket_connect_s {
+  int status;
+  int done;
+} socket_connect_t;
+
+static void socket_connected(uv_connect_t* req, int status) {
+  socket_connect_t* result = req->data;
+  result->status = status;
+  result->done = 1;
+}
+
+static int open_socket(uv_tcp_t* socket, const struct sockaddr* address, int connect) {
+  if (!connect) {
+    int r = uv_tcp_bind(socket, address, 0);
+    return r == 0 ? uv_listen((uv_stream_t*) socket, 128, on_new_connection) : r;
+  }
+
+  socket_connect_t result = {0, 0};
+  uv_connect_t req;
+  req.data = &result;
+  int r = uv_tcp_connect(&req, socket, address, socket_connected);
+  if (r != 0)
+    return r;
+
+  uv_loop_t* loop = uv_handle_get_loop((uv_handle_t*) socket);
+  while (!result.done)
+    uv_run(loop, UV_RUN_ONCE);
+  return result.status;
+}
+
+static void free_socket_handle(uv_handle_t* handle) {
+  uvwasi_t* uvwasi = uv_loop_get_data(uv_handle_get_loop(handle));
+  uvwasi__free(uvwasi, handle);
+}
+
+static void close_socket_handle(uv_handle_t* handle, void* unused) {
+  (void) unused;
+  if (!uv_is_closing(handle))
+    uv_close(handle, free_socket_handle);
+}
+
 uvwasi_errno_t uvwasi_init(uvwasi_t* uvwasi, const uvwasi_options_t* options) {
   uv_fs_t realpath_req;
   uv_fs_t open_req;
@@ -350,9 +391,14 @@ uvwasi_errno_t uvwasi_init(uvwasi_t* uvwasi, const uvwasi_options_t* options) {
     }
   }
 
+  if (options->preopen_socketc != 0 && options->preopen_sockets == NULL) {
+    err = UVWASI_EINVAL;
+    goto exit;
+  }
   for (i = 0; i < options->preopen_socketc; ++i) {
-    if (options->preopen_sockets[i].address == NULL ||
-        options->preopen_sockets[i].port > 65535) {
+    const uvwasi_preopen_socket_t* endpoint = &options->preopen_sockets[i];
+    if (endpoint->address == NULL || endpoint->port < 0 || endpoint->port > 65535 ||
+        uv_ip4_addr(endpoint->address, endpoint->port, &addr) != 0) {
       err = UVWASI_EINVAL;
       goto exit;
     }
@@ -394,35 +440,43 @@ uvwasi_errno_t uvwasi_init(uvwasi_t* uvwasi, const uvwasi_options_t* options) {
   }
 
   if (options->preopen_socketc > 0) {
-    uvwasi->loop = uvwasi__malloc(uvwasi, sizeof(uv_loop_t));
-
-    if (uvwasi->loop == NULL)
-      return UVWASI_ENOMEM;
-
-    r = uv_loop_init(uvwasi->loop);
+    uv_loop_t* loop = uvwasi__malloc(uvwasi, sizeof(*loop));
+    if (loop == NULL) {
+      err = UVWASI_ENOMEM;
+      goto exit;
+    }
+    r = uv_loop_init(loop);
     if (r != 0) {
+      uvwasi__free(uvwasi, loop);
       err = uvwasi__translate_uv_error(r);
       goto exit;
     }
+    uv_loop_set_data(loop, uvwasi);
+    uvwasi->loop = loop;
   }
 
   for (i = 0; i < options->preopen_socketc; ++i) {
-    uv_tcp_t* socket = (uv_tcp_t*) malloc(sizeof(uv_tcp_t));
-    uv_tcp_init(uvwasi->loop, socket);
-
-    uv_ip4_addr(options->preopen_sockets[i].address, options->preopen_sockets[i].port, &addr);
-
-    uv_tcp_bind(socket, (const struct sockaddr*)&addr, 0);
-    r = uv_listen((uv_stream_t*) socket, 128, on_new_connection);
+    const uvwasi_preopen_socket_t* endpoint = &options->preopen_sockets[i];
+    uv_tcp_t* socket = uvwasi__malloc(uvwasi, sizeof(*socket));
+    if (socket == NULL) {
+      err = UVWASI_ENOMEM;
+      goto exit;
+    }
+    r = uv_tcp_init(uvwasi->loop, socket);
+    if (r != 0) {
+      uvwasi__free(uvwasi, socket);
+      err = uvwasi__translate_uv_error(r);
+      goto exit;
+    }
+    r = uv_ip4_addr(endpoint->address, endpoint->port, &addr);
+    if (r == 0)
+      r = open_socket(socket, (const struct sockaddr*) &addr, endpoint->connect);
     if (r != 0) {
       err = uvwasi__translate_uv_error(r);
       goto exit;
     }
 
-    err = uvwasi_fd_table_insert_preopen_socket(uvwasi,
-                                         uvwasi->fds,
-                                         socket);
-
+    err = uvwasi_fd_table_insert_preopen_socket(uvwasi, uvwasi->fds, socket);
     if (err != UVWASI_ESUCCESS)
       goto exit;
   }
@@ -445,7 +499,8 @@ void uvwasi_destroy(uvwasi_t* uvwasi) {
   uvwasi__free(uvwasi, uvwasi->env_buf);
   uvwasi__free(uvwasi, uvwasi->env);
   if (uvwasi->loop != NULL) {
-    uv_stop(uvwasi->loop);
+    uv_walk(uvwasi->loop, close_socket_handle, NULL);
+    uv_run(uvwasi->loop, UV_RUN_DEFAULT);
     uv_loop_close(uvwasi->loop);
     uvwasi__free(uvwasi, uvwasi->loop);
     uvwasi->loop = NULL;

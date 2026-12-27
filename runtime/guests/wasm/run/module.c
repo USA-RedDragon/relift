@@ -7,7 +7,27 @@
 extern const rl_wasm_module m_module;
 
 #ifdef RL_WASM_WASI
-/** No ambient environment or directory access. Only leading host options
+static int parse_socket(char *value, int connect, rl_wasi_socket *socket)
+{
+    char *colon = strchr(value, ':');
+    char *digits = colon ? colon + 1 : value;
+    int port = 0;
+    for (const char *p = digits; *p; p++) {
+        if (*p < '0' || *p > '9')
+            return -1;
+        port = port * 10 + (*p - '0');
+        if (port > 65535)
+            return -1;
+    }
+    if (port == 0 || colon == value)
+        return -1;
+    if (colon)
+        *colon = '\0';
+    *socket = (rl_wasi_socket){.address = colon ? value : "127.0.0.1", .port = port, .connect = connect};
+    return 0;
+}
+
+/** No ambient environment, directory or network access. Only leading host options
  * are consumed; a second -- passes all following arguments literally. */
 static int configure(int argc, char **argv)
 {
@@ -15,8 +35,9 @@ static int configure(int argc, char **argv)
     const char **env = calloc(count, sizeof *env);
     const char **guest = calloc(count, sizeof *guest);
     const char **host = calloc(count, sizeof *host);
-    int rc = -1, nenv = 0, npre = 0, i = 1;
-    if (!env || !guest || !host)
+    rl_wasi_socket *sockets = calloc(count, sizeof *sockets);
+    int rc = -1, nenv = 0, npre = 0, nsock = 0, i = 1;
+    if (!env || !guest || !host || !sockets)
         goto done;
     while (i < argc) {
         char *arg = argv[i];
@@ -36,14 +57,23 @@ static int configure(int argc, char **argv)
             if (!eq || eq == key)
                 goto done;
             env[nenv++] = key;
+        } else if (!strncmp(arg, "--wasi-listen=", 14)) {
+            if (parse_socket(arg + 14, 0, &sockets[nsock]))
+                goto done;
+            nsock++;
+        } else if (!strncmp(arg, "--wasi-connect=", 15)) {
+            if (parse_socket(arg + 15, 1, &sockets[nsock]))
+                goto done;
+            nsock++;
         } else {
             break;
         }
         i++;
     }
     memmove(argv + 1, argv + i, (size_t)(argc - i + 1) * sizeof *argv);
-    rc = rl_wasi_init(argc - i + 1, (const char **)argv, env, npre, guest, host);
+    rc = rl_wasi_init_sockets(argc - i + 1, (const char **)argv, env, npre, guest, host, nsock, sockets);
 done:
+    free(sockets);
     free(env);
     free(guest);
     free(host);
@@ -55,7 +85,8 @@ int main(int argc, char **argv)
 {
 #ifdef RL_WASM_WASI
     if (configure(argc, argv)) {
-        fprintf(stderr, "WASI: cannot initialize; expected --wasi-dir=/guest=host or --wasi-env=NAME=value\n");
+        fprintf(stderr, "WASI: cannot initialize; expected --wasi-dir=/guest=host, --wasi-env=NAME=value, "
+                        "--wasi-listen=[IP:]PORT or --wasi-connect=[IP:]PORT\n");
         return rl_finish_main(1);
     }
 #else

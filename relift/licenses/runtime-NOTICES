@@ -3223,6 +3223,17 @@ src/, include/  uvwasi v0.0.23 (https://github.com/nodejs/uvwasi, tag v0.0.23,
                 (fcntl F_SETFL O_APPEND, readdir) built for Windows and
                 Android.
 
+  0004-readdir-truncated-header.patch
+                Write the serialized dirent prefix when it cannot fit, as
+                required by WASI Preview 1 (wasi-0.1/preview1/docs.md#fd_readdir
+                in https://github.com/WebAssembly/WASI). Tested through the
+                WASI import in runtime/cpus/wasm/tests/wasi_readdir.c.
+
+  0005-command-socket-preopens.patch
+                Validate bound endpoints and allow a TCP client or listener as
+                an explicit, non-directory WASI descriptor. Close initialized
+                socket handles if startup fails.
+
 uvwasi is the WASI preview1 system call layer Node.js uses, built on libuv
 (runtime/third_party/libuv). It is MIT licensed; the text is in LICENSE
 beside this file. relift's WebAssembly layer (runtime/cpus/wasm/wasi.c)
@@ -5316,7 +5327,9 @@ License: MIT
 Source in relift: runtime/guests/orbis/LICENSE-addrlib
 
 surface_gfx10.c and the test offset folds use GFX10 address equations from
-Mesa src/amd/addrlib/src/gfx10/gfx10SwizzlePattern.h at
+Mesa src/amd/addrlib/src/gfx10/gfx10SwizzlePattern.h; draw.c uses the linear and
+tiled mip layouts from gfx10addrlib.cpp and gfx10addrlib.h in the same
+directory and src/amd/addrlib/src/core/addrlib2.cpp at
 https://gitlab.freedesktop.org/mesa/mesa/-/commit/d31140da86c68e665afb20119f9248beab56c65b
 
 Copyright (C) 2007-2026 Advanced Micro Devices, Inc. All rights reserved.

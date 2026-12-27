@@ -59,6 +59,7 @@ typedef struct uvwasi_preopen_s {
 typedef struct uvwasi_preopen_socket_s {
   const char* address;
   int port;
+  int connect;
 } uvwasi_preopen_socket_t;
 
 typedef struct uvwasi_options_s {
