@@ -10110,6 +10110,118 @@ TEST(orbis_mkdir_download_mount_survives_guest_launch)
     CHECK(S_ISDIR(st.st_mode));
 }
 
+TEST(orbis_download_mount_accepts_a_linked_host_save_base)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-download-linked-XXXXXX"));
+    char alias[PATH_MAX], save[PATH_MAX], path[PATH_MAX], out[4096];
+    CHECK(snprintf(alias, sizeof alias, "%s/alias", dir.path) < (int)sizeof alias);
+    CHECK_EQ(symlink(".", alias), 0);
+    CHECK(snprintf(save, sizeof save, "%s/new-save", alias) < (int)sizeof save);
+    int status = in_child(run_download_mkdir, save, out, sizeof out);
+    if (status != 27)
+        fprintf(stderr, "%s", out);
+    CHECK_EQ(status, 27);
+    CHECK(snprintf(path, sizeof path, "%s/new-save/ps5-TEST00002/download0/launched", dir.path) < (int)sizeof path);
+    struct stat st;
+    CHECK_EQ(stat(path, &st), 0);
+    CHECK(S_ISDIR(st.st_mode));
+}
+
+typedef struct download_mkdir_paths {
+    const char *app, *save;
+} download_mkdir_paths;
+
+static int mkdir_with_program_root(void *arg)
+{
+    const download_mkdir_paths *paths = arg;
+    rl_settings_declare_runtime();
+    if (rl_settings_set("save.dir", paths->save) != RL_SETTING_OK)
+        return 91;
+    g_c = boot_profile(paths->app, true);
+    if (!g_c || !rl_orbis_write(DATA, "/download0/child", sizeof "/download0/child"))
+        return 92;
+    rl_orbis_download_mount_configure("TEST00001", 1);
+    return H2("sceKernelMkdir", DATA, 0777) == 0 ? 27 : 93;
+}
+
+TEST(orbis_download_mount_rejects_a_host_alias_into_the_program)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-download-program-XXXXXX"));
+    char app[PATH_MAX], alias[PATH_MAX], save[PATH_MAX], path[PATH_MAX], out[4096];
+    CHECK(snprintf(app, sizeof app, "%s/app", dir.path) < (int)sizeof app);
+    CHECK(snprintf(alias, sizeof alias, "%s/alias", dir.path) < (int)sizeof alias);
+    CHECK(snprintf(save, sizeof save, "%s/sub/new-save", alias) < (int)sizeof save);
+    CHECK(snprintf(path, sizeof path, "%s/sub", app) < (int)sizeof path);
+    CHECK_EQ(mkdir(app, 0700), 0);
+    CHECK_EQ(mkdir(path, 0700), 0);
+    CHECK_EQ(symlink("app", alias), 0);
+    download_mkdir_paths paths = { app, save };
+    CHECK_EQ(in_child(mkdir_with_program_root, &paths, out, sizeof out), 70);
+    CHECK(strstr(out, "could not open confined save mount") != NULL);
+    CHECK(snprintf(path, sizeof path, "%s/sub/new-save", app) < (int)sizeof path);
+    CHECK_EQ(access(path, F_OK), -1);
+    CHECK_EQ(errno, ENOENT);
+}
+
+TEST(orbis_download_mount_rejects_the_resolved_program_root)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-download-app-alias-XXXXXX"));
+    char app_alias[PATH_MAX], path[PATH_MAX], out[4096];
+    CHECK(snprintf(app_alias, sizeof app_alias, "%s/alias", dir.path) < (int)sizeof app_alias);
+    CHECK_EQ(symlink(".", app_alias), 0);
+    download_mkdir_paths paths = { app_alias, dir.path };
+    CHECK_EQ(in_child(mkdir_with_program_root, &paths, out, sizeof out), 70);
+    CHECK(strstr(out, "could not open confined save mount") != NULL);
+    CHECK(snprintf(path, sizeof path, "%s/ps5-TEST00001", dir.path) < (int)sizeof path);
+    CHECK_EQ(access(path, F_OK), -1);
+    CHECK_EQ(errno, ENOENT);
+}
+
+TEST(orbis_download_mount_does_not_follow_a_managed_title_link)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-download-title-link-XXXXXX"));
+    char alias[PATH_MAX], title[PATH_MAX], path[PATH_MAX], out[4096];
+    CHECK(snprintf(alias, sizeof alias, "%s/alias", dir.path) < (int)sizeof alias);
+    CHECK(snprintf(title, sizeof title, "%s/ps5-TEST00002", dir.path) < (int)sizeof title);
+    CHECK_EQ(symlink(".", alias), 0);
+    CHECK_EQ(symlink(".", title), 0);
+    CHECK_EQ(in_child(run_download_mkdir, alias, out, sizeof out), 70);
+    CHECK(strstr(out, "could not open confined save mount") != NULL);
+    CHECK(snprintf(path, sizeof path, "%s/download0", dir.path) < (int)sizeof path);
+    CHECK_EQ(access(path, F_OK), -1);
+    CHECK_EQ(errno, ENOENT);
+}
+
+#if defined(__linux__)
+static int run_download_mkdir_with_user_data(void *data)
+{
+    if (setenv("XDG_DATA_HOME", data, 1))
+        return 94;
+    return run_download_mkdir("");
+}
+
+TEST(orbis_download_mount_accepts_a_linked_user_data_folder)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-download-user-data-XXXXXX"));
+    char alias[PATH_MAX], path[PATH_MAX], out[4096];
+    CHECK(snprintf(alias, sizeof alias, "%s/alias", dir.path) < (int)sizeof alias);
+    CHECK_EQ(symlink(".", alias), 0);
+    int status = in_child(run_download_mkdir_with_user_data, alias, out, sizeof out);
+    if (status != 27)
+        fprintf(stderr, "%s", out);
+    CHECK_EQ(status, 27);
+    CHECK(snprintf(path, sizeof path, "%s/relift/save/ps5-TEST00002/download0/launched", dir.path) < (int)sizeof path);
+    struct stat st;
+    CHECK_EQ(stat(path, &st), 0);
+    CHECK(S_ISDIR(st.st_mode));
+}
+#endif
+
 TEST(orbis_mkdir_download_mount_creates_only_a_confined_child)
 {
     T_SCOPED_DIR(dir);

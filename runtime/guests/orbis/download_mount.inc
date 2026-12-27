@@ -42,15 +42,85 @@ static size_t download_volume_length(const char *path)
 #endif
 }
 
+static bool download_outside_program(fs_handle base)
+{
+    if (g_root == FS_HANDLE_INVALID)
+        return true;
+#ifdef _WIN32
+    wchar_t app[PATH_BYTES], path[PATH_BYTES];
+    DWORD a = GetFinalPathNameByHandleW(g_root, app, PATH_BYTES, VOLUME_NAME_NT);
+    DWORD n = GetFinalPathNameByHandleW(base, path, PATH_BYTES, VOLUME_NAME_NT);
+    if (!a || a >= PATH_BYTES || !n || n >= PATH_BYTES)
+        return false;
+    if (app[a - 1] == L'\\')
+        a--;
+    if (n < a || (path[a] && path[a] != L'\\'))
+        return true;
+    int order = CompareStringOrdinal(app, (int)a, path, (int)a, TRUE);
+    return order == CSTR_LESS_THAN || order == CSTR_GREATER_THAN;
+#else
+    struct stat app, here, above;
+    if (fstat(g_root, &app))
+        return false;
+    fs_handle dir = fs_host_directory(base, ".");
+    while (dir != FS_HANDLE_INVALID) {
+        if (fstat(dir, &here) || (here.st_dev == app.st_dev && here.st_ino == app.st_ino)) {
+            fs_host_close(dir);
+            return false;
+        }
+        fs_handle parent = fs_host_directory(dir, "..");
+        fs_host_close(dir);
+        if (parent == FS_HANDLE_INVALID)
+            return false;
+        if (fstat(parent, &above)) {
+            fs_host_close(parent);
+            return false;
+        }
+        if (here.st_dev == above.st_dev && here.st_ino == above.st_ino) {
+            fs_host_close(parent);
+            return true;
+        }
+        dir = parent;
+    }
+    return false;
+#endif
+}
+
+static fs_handle download_pin_host_base(char *path, char *volume, char **tail)
+{
+    for (;;) {
+        char saved = **tail;
+        **tail = 0;
+        fs_handle dir = fs_host_user_base(path);
+        int error = errno;
+        **tail = saved;
+        if (dir != FS_HANDLE_INVALID) {
+            if (download_outside_program(dir))
+                return dir;
+            fs_host_close(dir);
+            errno = EACCES;
+            return FS_HANDLE_INVALID;
+        }
+        if (error != ENOENT || *tail == volume) {
+            errno = error;
+            return FS_HANDLE_INVALID;
+        }
+        do {
+            --*tail;
+        } while (*tail > volume && **tail != '/');
+    }
+}
+
 static fs_handle download_open_root(void)
 {
     char key[sizeof download_id + 4], path[PATH_BYTES], full[PATH_BYTES];
+    bool default_base = !*rl_setting_str("save.dir");
     snprintf(key, sizeof key, "ps5-%s", download_id);
     if (!rl_file_save_path(path, sizeof path, key, "")) {
         errno = ENAMETOOLONG;
         return FS_HANDLE_INVALID;
     }
-    if (!download_volume_length(path) && !*rl_setting_str("save.dir")) {
+    if (!download_volume_length(path) && default_base) {
         char user[PATH_BYTES];
         if (!rl_settings_user_dir(user, sizeof user, "relift") ||
             snprintf(path, sizeof path, "%s/save/%s", user, key) >= (int)sizeof path) {
@@ -72,10 +142,13 @@ static fs_handle download_open_root(void)
         errno = EACCES;
         return FS_HANDLE_INVALID;
     }
-    char root[4] = {0};
-    memcpy(root, full, volume);
-    fs_handle cur = fs_host_user_base(root);
-    for (char *p = full + volume; cur != FS_HANDLE_INVALID;) {
+    char *tail = full + strlen(full) - (sizeof "/download0" - 1) - strlen(key);
+    if (default_base)
+        tail -= sizeof "save/" - 1;
+    if (tail > full + volume)
+        tail--;
+    fs_handle cur = download_pin_host_base(full, full + volume, &tail);
+    for (char *p = tail; cur != FS_HANDLE_INVALID;) {
         if (download_same_directory(cur, g_root)) {
             fs_host_close(cur);
             errno = EACCES;

@@ -63,7 +63,7 @@ void rl_orbis_sce_fs_mount(const char *app0)
     pthread_mutex_lock(&g_mount_lock);
     if (g_root != FS_HANDLE_INVALID)
         fs_host_close(g_root);
-    g_root = app0 ? fs_host_root(app0) : FS_HANDLE_INVALID;
+    g_root = app0 ? fs_host_user_base(app0) : FS_HANDLE_INVALID;
     pthread_mutex_unlock(&g_mount_lock);
     pthread_mutex_unlock(&g_apr_lock);
 }
