@@ -108,6 +108,21 @@ if sys.argv[-1] == 'build':
         self.assertEqual(self.run_fixture(report),
                          "cdbios: run failed (exit status 70; stop kind: missed code)\n")
 
+    def test_run_failure_reports_only_the_allowlisted_genesis_summary(self):
+        report = (b"relift stop report 1\nkind: genesis\nsummary: unlifted Z80 upload at reset\n"
+                  b"guest layer: segacd\npath: /private/authored\nend of report\n")
+        self.assertEqual(self.run_fixture(report),
+                         "cdbios: run failed (exit status 70; stop kind: genesis; "
+                         "summary: unlifted Z80 upload at reset)\n")
+
+    def test_run_failure_ignores_other_genesis_summaries(self):
+        for body in (b"summary: authored private summary\nsummary: unlifted Z80 upload at reset\nend of report\n",
+                     b"summary: unlifted Z80 upload at reset /private/authored\nend of report\n",
+                     b"summary: unlifted Z80 upload at reset\n"):
+            with self.subTest(body=body):
+                report = b"relift stop report 1\nkind: genesis\n" + body
+                self.assertEqual(self.run_fixture(report), "cdbios: run failed (exit status 70)\n")
+
     def test_run_failure_ignores_unrecognized_or_missing_stop_report(self):
         for report in (None,
                        b"relift stop report 1\nkind: missed code /private/authored\n",

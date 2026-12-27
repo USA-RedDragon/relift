@@ -136,6 +136,10 @@ def run_failure_detail(status, report_dir):
                 with reports[0].open("rb") as report:
                     if report.readline(32) == b"relift stop report 1\n":
                         line = report.readline(64)
+                        if (line == b"kind: genesis\n"
+                                and report.readline(64) == b"summary: unlifted Z80 upload at reset\n"
+                                and b"\nend of report\n" in b"\n" + report.read(96 * 1024)):
+                            detail += "; stop kind: genesis; summary: unlifted Z80 upload at reset"
                         for kind in STOP_KINDS:
                             if line == f"kind: {kind}\n".encode("ascii"):
                                 detail += f"; stop kind: {kind}"
