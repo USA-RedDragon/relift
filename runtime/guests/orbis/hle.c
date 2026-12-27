@@ -726,8 +726,8 @@ static int start(const rl_orbis_program *p)
             return 64 + 2;
     rl_startup *tx = rl_startup_begin();
     bool direct = p->native_unit && rl_orbis_vm()->native_exec;
-    const rl_unit *const *units = direct ? &p->native_unit : p->units;
-    if (rl_startup_flat(tx, p->code_lo, p->code_hi, units, direct ? 1 : p->unit_count, NULL) != 0) {
+    if (rl_startup_flat(tx, p->code_lo, p->code_hi, p->units, p->unit_count, NULL) != 0 ||
+        (direct && rl_startup_units(tx, &p->native_unit, 1) != 0)) {
         rl_startup_abort(tx);
         return 64 + 4;
     }

@@ -8,6 +8,7 @@
  * the core and the x64 layer only.
  */
 #include "x64.h"
+#include <relift/x64/native.h>
 #include "runner.h"
 
 #include <string.h>
@@ -113,10 +114,23 @@ static int trap_hook(rl_ctx *c, uint8_t *mem, uint32_t code)
     return RL_OK;
 }
 
+static uint64_t wrong_stack(rl_ctx *c, uint8_t *mem)
+{
+    return rl_ld64(mem, c->r[4]);
+}
+
+static bool write_return(uint64_t addr, const void *bytes, size_t size)
+{
+    if (addr != STACK - 8 || size != 8)
+        return false;
+    memcpy(g_mem + addr, bytes, size);
+    return true;
+}
+
 static const rl_fn_entry fns[] = {
     {0x1000, 4, 0, leaf},   {0x1100, 11, 0, caller},  {0x1200, 8, 0, liar},
     {0x1280, 5, 0, fooled}, {0x1300, 6, 0, landing},  {0x1400, 3, 0, syscall_fn},
-    {0x1600, 2, 0, thread_exit},
+    {0x1600, 2, 0, thread_exit}, {0x1700, 1, 0, wrong_stack},
 };
 
 static rl_ctx *boot(void)
@@ -175,6 +189,55 @@ TEST(x64_calls_return_through_the_guest_stack)
     CHECK_EQ(c->r[9], 2);
     CHECK_EQ(c->r[4], STACK);
     CHECK_EQ(c->pc, 0x7FFF00009000ull);
+}
+
+TEST(x64_native_leaf_refuses_a_different_return_address)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    c->pc = 0x1105;
+    CHECK_EQ(rl_x64_native_leaf(c, g_mem, 0x1200, write_return), -1);
+    CHECK_EQ(c->r[4], STACK);
+    CHECK_EQ(rl_ld64(g_mem, STACK - 8), 0x1300);
+}
+
+TEST(x64_native_leaf_refuses_an_unpopped_slot)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    c->pc = 0x1105;
+    CHECK_EQ(rl_x64_native_leaf(c, g_mem, 0x1700, write_return), -1);
+    CHECK_EQ(c->r[4], STACK - 8);
+    CHECK_EQ(rl_ld64(g_mem, STACK - 8), 0x1105);
+}
+
+TEST(x64_native_leaf_propagates_pending_without_resuming)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    c->pc = 0x1105;
+    CHECK_EQ(rl_x64_native_leaf(c, g_mem, 0x1600, write_return), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_THREAD);
+    CHECK_EQ(c->r[4], STACK - 8);
+    CHECK_EQ(c->pc, 0x1600);
+}
+
+TEST(x64_native_twice_matches_the_lifted_context)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    rl_ctx reference = *c;
+    const uint64_t returns[] = {0x1105, 0x110a};
+    for (unsigned i = 0; i < 2; ++i) {
+        push64(&reference, g_mem, returns[i]);
+        reference.pc = rl_indirect(&reference, 0x1000)(&reference, g_mem);
+        memset(g_mem + STACK - 8, 0, 8);
+        c->pc = returns[i];
+        CHECK_EQ(rl_x64_native_leaf(c, g_mem, 0x1000, write_return), RL_OK);
+        CHECK_EQ(rl_ld64(g_mem, STACK - 8), returns[i]);
+        CHECK(!memcmp(&reference, c, sizeof reference));
+    }
+    CHECK_EQ(c->r[9], 2);
 }
 
 TEST(x64_a_return_elsewhere_goes_on_through_dispatch)

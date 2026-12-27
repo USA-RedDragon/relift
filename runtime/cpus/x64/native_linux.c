@@ -12,6 +12,24 @@
 #endif
 #include <relift/x64/native.h>
 
+int rl_x64_native_leaf(rl_ctx *c, uint8_t *mem, uint64_t target,
+                       bool (*write_slot)(uint64_t, const void *, size_t))
+{
+    uint64_t ra = c->pc, sp = c->r[4];
+    rl_fn fn = rl_find(c, target);
+    if (!fn || sp < 8 || c->pend.kind != RL_PEND_NONE || !write_slot(sp - 8, &ra, sizeof ra))
+        return -1;
+    c->r[4] = sp - 8;
+    c->pc = target;
+    uint64_t to = fn(c, mem);
+    if (to == RL_PENDING && c->pend.kind != RL_PEND_NONE)
+        return RL_PENDING;
+    if (to != ra || c->r[4] != sp || c->pend.kind != RL_PEND_NONE)
+        return -1;
+    c->pc = ra;
+    return RL_OK;
+}
+
 #if defined(__linux__) && defined(__x86_64__) && !defined(__ILP32__)
 #include <asm/prctl.h>
 #include <cpuid.h>

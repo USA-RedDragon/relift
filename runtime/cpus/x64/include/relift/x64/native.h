@@ -4,7 +4,15 @@
 #ifndef RELIFT_X64_NATIVE_H
 #define RELIFT_X64_NATIVE_H
 
+#include <stdbool.h>
 #include <relift/x64/abi.h>
+
+/** @brief Call a build-time proven lifted leaf with the exact guest return address in c->pc.
+ * Return RL_OK only on a normal return to that address and original SP, RL_PENDING for a
+ * pending record, or -1 for an invalid transition. Never follow an unexpected return.
+ */
+RL_RUNTIME_API int rl_x64_native_leaf(rl_ctx *c, uint8_t *mem, uint64_t target,
+                                      bool (*write_slot)(uint64_t, const void *, size_t));
 
 /** @brief Map whole immutable pages of the main executable RX at a vacant guest address, or return -1. */
 RL_RUNTIME_API int rl_x64_native_view(uint64_t addr, const uint8_t *image, size_t size);

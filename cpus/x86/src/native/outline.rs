@@ -24,6 +24,36 @@ pub fn outlined_data(
     import: impl Fn(u64) -> Option<Boundary>,
     plain: impl Fn(u64, u64, bool) -> bool,
 ) -> Result<Plan, String> {
+    outlined_leaves(entry, text, starts, import, plain, &BTreeSet::new())
+}
+
+/// A straight-line register leaf with one plain return and no stack writes.
+pub fn register_leaf(text: &[u8], entry: u64, starts: impl Iterator<Item = u64>) -> bool {
+    let mut offset = 0;
+    for pc in starts {
+        if entry.checked_add(offset as u64) != Some(pc) {
+            return false;
+        }
+        offset += match &text[offset..] {
+            [0xc3] => return true,
+            [0x8d, m, sib, ..] if m & 0xc7 == 4 && *m != 0x24 && sib & 7 != 5 => 3,
+            [0x89 | 0x01 | 0x29 | 0x39, reg @ 0xc0..=0xff, ..] if reg & 7 != 4 => 2,
+            [0xb8..=0xbb | 0xbd..=0xbf, _, _, _, _, ..] => 5,
+            _ => return false,
+        };
+    }
+    false
+}
+
+/// With a nonempty leaf set, admit only a straight-line caller of those proven functions.
+pub fn outlined_leaves(
+    entry: u64,
+    text: &[u8],
+    starts: impl IntoIterator<Item = (u64, u64)>,
+    import: impl Fn(u64) -> Option<Boundary>,
+    plain: impl Fn(u64, u64, bool) -> bool,
+    leaves: &BTreeSet<u64>,
+) -> Result<Plan, String> {
     let mut owners = BTreeMap::new();
     let stop = |pc| format!("native-x64-unproved-edge: {pc:#x}");
     for (pc, owner) in starts {
@@ -91,6 +121,7 @@ pub fn outlined_data(
                 3
             }
             [0x01 | 0x29 | 0x39 | 0x89, reg @ 0xc0..=0xff, ..] if reg & 7 != 4 => 2,
+            [0x70..=0x7f | 0xeb | 0xe9 | 0x0f, ..] if !leaves.is_empty() => return Err(fail()),
             [op @ (0x70..=0x7f | 0xeb), d, ..] => {
                 edges.push((relative(2, i64::from(*d as i8))?, owner));
                 next = *op != 0xeb;
@@ -103,7 +134,13 @@ pub fn outlined_data(
             [op @ (0xe8 | 0xe9), a, b, c, d, ..] => {
                 let to = relative(5, disp(*a, *b, *c, *d))?;
                 next = *op == 0xe8;
-                edges.push((to, if next { to } else { owner }));
+                if leaves.is_empty() {
+                    edges.push((to, if next { to } else { owner }));
+                } else if next && to != entry && to >> 62 == 0 && leaves.contains(&to) {
+                    trap = Some(to | (1 << 62));
+                } else {
+                    return Err(fail());
+                }
                 5
             }
             [0xc3, ..] if owner != entry => {
@@ -112,7 +149,7 @@ pub fn outlined_data(
             }
             [0xff, 0x15, a, b, c, d, ..] => {
                 let slot = relative(6, disp(*a, *b, *c, *d))?;
-                if slot == 0 || slot >> 63 != 0 {
+                if slot == 0 || slot >> 62 != 0 {
                     return Err(fail());
                 }
                 if import(slot).ok_or_else(fail)? == Boundary::Exit {

@@ -1,7 +1,7 @@
 //! Closed PS4 and PS5 regions restricted to the common Jaguar and Zen 2 subset.
 
 use crate::{Discovered, Program};
-use relift_cpu_x86::native::{Boundary, Plan, outlined_data};
+use relift_cpu_x86::native::{Boundary, Plan, outlined_data, outlined_leaves, register_leaf};
 use relift_orbis_formats::{elf::PT_LOAD, nid};
 use std::fmt::Write as _;
 
@@ -49,38 +49,72 @@ pub fn region(p: &Program, found: &Discovered) -> Result<Plan, String> {
             .filter(|pc| !f.failed.iter().any(|(bad, _)| pc == bad))
             .map(move |pc| (pc, owner))
     });
-    outlined_data(
-        entry,
-        p.image
-            .get(start..end)
-            .ok_or("native-x64-unproved-edge: text")?,
-        starts,
-        |slot| {
-            let import = p.import_at(slot)?;
-            match import.nid.nid {
-                n if n == nid("_write") => Some(Boundary::Resume),
-                n if n == nid("_exit") => Some(Boundary::Exit),
-                _ => None,
-            }
-        },
-        |addr, width, store| {
-            let Some(end) = addr.checked_add(width) else {
+    let text = p
+        .image
+        .get(start..end)
+        .ok_or("native-x64-unproved-edge: text")?;
+    let import = |slot| {
+        let import = p.import_at(slot)?;
+        match import.nid.nid {
+            n if n == nid("_write") => Some(Boundary::Resume),
+            n if n == nid("_exit") => Some(Boundary::Exit),
+            _ => None,
+        }
+    };
+    let plain = |addr: u64, width, store| {
+        let Some(end) = addr.checked_add(width) else {
+            return false;
+        };
+        let required = if store { 6 } else { 4 };
+        p.elf.segments.iter().any(|s| {
+            let Some(base) = s.vaddr.checked_add(p.bias) else {
                 return false;
             };
-            let required = if store { 6 } else { 4 };
-            p.elf.segments.iter().any(|s| {
-                let Some(base) = s.vaddr.checked_add(p.bias) else {
-                    return false;
-                };
-                s.kind == PT_LOAD
-                    && s.flags & (required | 1) == required
-                    && addr >= base
-                    && end <= base.saturating_add(s.memsz)
-            }) && !p
-                .imports
-                .iter()
-                .any(|i| i.slot < end && i.slot.saturating_add(8) > addr)
-        },
+            s.kind == PT_LOAD
+                && s.flags & (required | 1) == required
+                && addr >= base
+                && end <= base.saturating_add(s.memsz)
+        }) && !p
+            .imports
+            .iter()
+            .any(|i| i.slot < end && i.slot.saturating_add(8) > addr)
+    };
+    let original = outlined_data(entry, text, starts, import, plain);
+    let caller = &found.layout.functions[&entry];
+    if original.is_ok()
+        || caller.calls.is_empty()
+        || !caller.pads.is_empty()
+        || !caller.failed.is_empty()
+    {
+        return original;
+    }
+    let mut leaves = std::collections::BTreeSet::new();
+    for &(target, _) in &caller.calls {
+        let f = &found.layout.functions[&target];
+        if target < entry
+            || target < caller.reach
+            || f.reach > p.base + end as u64
+            || f.reach < target
+            || !f.calls.is_empty()
+            || !f.failed.is_empty()
+            || !f.pads.is_empty()
+            || !register_leaf(
+                &text[(target - entry) as usize..(f.reach - entry) as usize],
+                target,
+                f.pcs(),
+            )
+        {
+            return original;
+        }
+        leaves.insert(target);
+    }
+    outlined_leaves(
+        entry,
+        text,
+        caller.pcs().map(|pc| (pc, entry)),
+        |slot| import(slot).filter(|kind| *kind == Boundary::Exit),
+        plain,
+        &leaves,
     )
 }
 
@@ -104,6 +138,20 @@ static int native_service(rl_ctx *c, uint8_t *mem, uint64_t slot)
     );
     let mut loads = std::collections::BTreeSet::new();
     for site in &plan.sites {
+        if let Some(target) = site.lifted_target()
+            && loads.insert(site.arg)
+        {
+            writeln!(
+                adapter,
+                r#"    case UINT64_C({:#x}): {{
+        const char *trace = getenv("RELIFT_X64_NATIVE_TRACE");
+        if (trace && !strcmp(trace, "1")) fputs("native-x64: lifted leaf\n", stderr);
+        return rl_x64_native_leaf(c, mem, UINT64_C({target:#x}), rl_orbis_write);
+    }}"#,
+                site.arg
+            )
+            .unwrap();
+        }
         if let Some((dst, disp)) = site.fs_read()
             && loads.insert(site.arg)
         {

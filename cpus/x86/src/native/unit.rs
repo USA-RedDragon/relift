@@ -102,7 +102,7 @@ static uint64_t enter(rl_ctx *c, uint8_t *mem)
 "#);
         writeln!(
             source,
-            "static const rl_fn_entry functions[] = {{{{ GUEST_ENTRY, {}, 0, enter }}}};",
+            "static const rl_fn_entry functions[] = {{{{ GUEST_ENTRY, {}, RL_FN_OVERRIDE | RL_FN_LIFTED, enter }}}};",
             self.code.len()
         )
         .unwrap();

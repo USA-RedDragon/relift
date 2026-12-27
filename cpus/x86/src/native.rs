@@ -3,7 +3,7 @@
 mod outline;
 mod unit;
 
-pub use outline::{outlined, outlined_data};
+pub use outline::{outlined, outlined_data, outlined_leaves, register_leaf};
 
 /// A boundary proven by the guest to return or to terminate execution.
 #[derive(Debug, PartialEq, Eq)]
@@ -35,6 +35,11 @@ pub struct Site {
 }
 
 impl Site {
+    /// The proven lifted target of a direct call, not an address from guest memory.
+    pub fn lifted_target(&self) -> Option<u64> {
+        (self.arg >> 62 == 1).then_some(self.arg & !(1 << 62))
+    }
+
     /// Destination GPR and TCB offset for a build-time FS load.
     pub fn fs_read(&self) -> Option<(u8, u8)> {
         (self.arg >> 63 != 0).then_some((((self.arg >> 32) & 15) as u8, self.arg as u8))
@@ -211,6 +216,33 @@ mod tests {
         assert_eq!(&p.code[..7], &[0xbe, 0, 0x40, 0, 0, 0x90, 0x90]);
         assert_eq!(p.sites[0].arg, 0x4010);
         assert!(plan(0x4000, &bytes, |_| Some(Boundary::Resume)).is_err());
+    }
+
+    #[test]
+    fn mixed_requires_contiguous_register_leaves_and_a_straight_caller() {
+        let proof = |code: &[u8], pcs: &[u64]| register_leaf(code, 16, pcs.iter().copied());
+        assert!(proof(&[0x8d, 0x3c, 0x3f, 0xc3], &[16, 19]));
+        assert!(!proof(&[0x8d, 0x3c, 0x3f, 0xc3], &[16, 18]));
+        assert!(!proof(&[0x8d, 0x24, 0x3f, 0xc3], &[16, 19]));
+        assert!(!proof(&[0x8b, 0x07, 0xc3], &[16, 18]));
+        assert!(!proof(&[0xe8, 0xfb, 0xff, 0xff, 0xff, 0xc3], &[16, 21]));
+        assert!(!proof(&[0x89, 0xc0, 0xc2, 8, 0], &[16, 18]));
+        let plan = |target, branch| {
+            let text = [0xe8, target, 0, 0, 0, branch, 0xf9, 0xff, 0x15, 1, 0, 0, 0];
+            outlined_leaves(
+                0,
+                &text,
+                [(0, 0), (5, 0), (7, 0)],
+                |_| Some(Boundary::Exit),
+                |_, _, _| false,
+                &[16].into(),
+            )
+        };
+        assert!(plan(11, 0x75).is_err());
+        assert!(plan(12, 0x89).is_err());
+        let p = plan(11, 0x89).unwrap();
+        assert_eq!(p.sites[0].lifted_target(), Some(16));
+        assert_eq!(&p.code[..5], &[15, 11, 0xcc, 0xcc, 0xcc]);
     }
 
     #[test]

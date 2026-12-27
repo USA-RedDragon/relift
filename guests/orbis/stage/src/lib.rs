@@ -216,7 +216,7 @@ fn build(
     let data_imports = data_bindings.guard.is_some()
         || data_bindings.progname.is_some()
         || !data_bindings.missing.is_empty();
-    let native = requested && !data_imports;
+    let mut native = requested && !data_imports;
     if requested && data_imports {
         ui.summary(&Line::new().text(
             "native-x64-unavailable: PS5 guest data imports need the lifted runner; using lifted",
@@ -291,13 +291,29 @@ fn build(
             if segments(p)?.iter().any(|s| s.prot & 6 == 6) {
                 return Err("native-x64-writable-code".into());
             }
-            let region = relift_orbis::native::region(p, &found)?;
-            let path = cdir.join("native.c");
-            write_if_changed(&cdir.join("native.bin"), &region.code)?;
-            use sha2::{Digest as _, Sha256};
-            let id = Sha256::digest(&region.code).into();
-            write_if_changed(&path, relift_orbis::native::unit(p, &region, id).as_bytes())?;
-            units.push("native".to_owned());
+            match relift_orbis::native::region(p, &found) {
+                Err(reason)
+                    if reason.starts_with("native-x64-unproved-edge")
+                        && (lifted
+                            || found
+                                .layout
+                                .functions
+                                .get(&p.entry())
+                                .is_some_and(|f| !f.calls.is_empty())) =>
+                {
+                    ui.summary(&Line::new().text(format!("{reason}; using lifted")));
+                    native = false;
+                }
+                Err(reason) => return Err(reason.into()),
+                Ok(region) => {
+                    let path = cdir.join("native.c");
+                    write_if_changed(&cdir.join("native.bin"), &region.code)?;
+                    use sha2::{Digest as _, Sha256};
+                    let id = Sha256::digest(&region.code).into();
+                    write_if_changed(&path, relift_orbis::native::unit(p, &region, id).as_bytes())?;
+                    units.push("native".to_owned());
+                }
+            }
         }
         for failure in &found.unlifted {
             writeln!(

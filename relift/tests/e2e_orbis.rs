@@ -625,6 +625,60 @@ mod native_ps5 {
     }
 
     #[test]
+    fn mixed_leaf_returns_twice_with_lifted_result() {
+        let root = tiny::scratch("orbis-mixed");
+        for (name, leaf, status, mixed) in [
+            ("mixed-run", &[0x8d, 0x3c, 0x3f, 0xc3][..], 76, true),
+            ("lifted-run", &[0x0f, 0xcf, 0xc3][..], 19, false),
+        ] {
+            let mut code = vec![
+                0xbf, 19, 0, 0, 0, 0xe8, 11, 0, 0, 0, 0xe8, 6, 0, 0, 0, 0xff, 0x15,
+            ];
+            code.extend((0x4000_i32 - 21).to_le_bytes());
+            code.extend(leaf);
+            let bytes = synth::build_split(
+                &Spec {
+                    code,
+                    imports: vec![ImportSpec {
+                        library: "libkernel".into(),
+                        library_id: 1,
+                        module: "libkernel".into(),
+                        module_id: 1,
+                        funcs: vec!["_exit".into()],
+                    }],
+                    ps5_tags: true,
+                    ..Spec::default()
+                },
+                &[],
+            );
+            let (dir, built) = build(&root, name, &bytes, "both");
+            assert!(built.status.success(), "{built:?}");
+            for engine in ["lifted", "native"] {
+                let out = relift_proc::command(dir.join(name))
+                    .current_dir(root.join(name))
+                    .env("RELIFT_CPU_EXEC", engine)
+                    .env("RELIFT_X64_NATIVE_TRACE", "1")
+                    .output()
+                    .unwrap();
+                assert_eq!(out.status.code(), Some(status), "{out:?}");
+                let direct = mixed && engine == "native";
+                let log = String::from_utf8_lossy(&out.stderr);
+                assert_eq!(
+                    log.matches("native-x64: boundary").count(),
+                    if direct { 3 } else { 0 },
+                    "{log}"
+                );
+                assert_eq!(
+                    log.matches("native-x64: lifted leaf").count(),
+                    if direct { 2 } else { 0 },
+                    "{log}"
+                );
+            }
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn guest_fs_loads_use_the_orbis_thread_pointer() {
         let root = tiny::scratch("orbis-fs-read");
         let mut code = vec![0x64, 0x48, 0x8b, 0x3c, 0x25, 8, 0, 0, 0];

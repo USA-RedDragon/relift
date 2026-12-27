@@ -134,6 +134,58 @@ static int dispatch(rl_ctx *c, uint8_t *mem, uint64_t arg)
     return 37;
 }
 
+extern const uint8_t mixed_first[], mixed_second[], mixed_exit[], mixed_end[];
+__asm__(".pushsection .text\n"
+        "mixed_first: ud2; .fill 3,1,0xcc\n"
+        "mixed_second: ud2; .fill 3,1,0xcc\n"
+        "mixed_exit: ud2\n"
+        "mixed_end: nop\n"
+        ".popsection");
+
+static uint8_t slot[16];
+
+static bool store_slot(uint64_t addr, const void *src, size_t len)
+{
+    if (addr != 8 || len != 8)
+        return false;
+    memcpy(slot + addr, src, len);
+    return true;
+}
+
+static uint64_t double_arg(rl_ctx *c, uint8_t *mem)
+{
+    c->r[7] = (uint32_t)(c->r[7] + c->r[7]);
+    c->r[4] += 8;
+    return rl_ld64(mem, c->r[4] - 8);
+}
+
+static int mixed_call(rl_ctx *c, uint8_t *mem, uint64_t arg)
+{
+    return arg == 2 ? 42 : rl_x64_native_leaf(c, mem, arg, store_slot);
+}
+
+static void mixed_parity(void)
+{
+    const rl_x64_native_site sites[] = {{(uintptr_t)mixed_first, (uintptr_t)mixed_second, 1},
+                                        {(uintptr_t)mixed_second, (uintptr_t)mixed_exit, 1},
+                                        {(uintptr_t)mixed_exit, (uintptr_t)mixed_end, 2}};
+    rl_fn table[] = {double_arg};
+    rl_ctx c = {.pc = sites[0].pc, .disp_lo = 1, .disp_count = 1, .disp_table = table,
+                .r[4] = 16, .r[7] = 19, .cf = 1, .of = 1, .xmm[3] = 91, .mxcsr = 0x1f80};
+    rl_ctx reference = c;
+    uint8_t expected[16] = {0};
+    for (unsigned i = 0; i < 2; i++) {
+        reference.r[4] -= 8;
+        rl_st64(expected, reference.r[4], sites[i].next);
+        reference.pc = double_arg(&reference, expected);
+        assert(reference.pc == sites[i + 1].pc);
+    }
+    reference.pc = sites[2].next;
+    assert(rl_x64_native_run(&c, slot, sites, 3, mixed_call) == 42);
+    assert(!memcmp(slot, expected, sizeof slot));
+    assert(!memcmp(&c, &reference, sizeof c));
+}
+
 TEST(x64_native_transition)
 {
     unsigned a, b, ecx, d;
@@ -151,6 +203,7 @@ TEST(x64_native_transition)
         return;
     }
     assert(!prctl(PR_SET_SYSCALL_USER_DISPATCH, 0UL, 0UL, 0UL, 0UL));
+    mixed_parity();
     rl_ctx c = {.pc = (uintptr_t)start, .pf = 1, .af = 1, .zf = 1, .sf = 1, .df = 1, .of = 1, .if_ = 1,
                 .mxcsr = 0x3f80, .fcw = 0x77f, .xmm[5] = 77, .xmm[7] = 0x3fc00000, .ymmh[6] = 88, .st[7] = 99};
     for (unsigned i = 0; i < 16; ++i)
