@@ -165,6 +165,7 @@ static int boss_initialize(ctr_call *k)
 }
 
 /** @brief https://3dbrew.org/wiki/BOSSU:CancelTask and https://3dbrew.org/wiki/BOSSU:GetTaskState.
+ * https://3dbrew.org/wiki/BOSSU:UnregisterTask uses a step ID and the same mapped task ID.
  * No tasks are registered on this offline console: https://3dbrew.org/wiki/BOSS_Services#Errors.
  */
 static int boss_task(ctr_call *k)
@@ -172,7 +173,9 @@ static int boss_task(ctr_call *k)
     bool state = k->cmd[0] == 0x00200082u;
     uint32_t n = k->cmd[1];
     uint8_t end;
-    if (k->s->state != &ctr_p || (!state && k->cmd[0] != 0x001E0042u) || k->r.mapped_count != 1 ||
+    bool unregister = k->cmd[0] == 0x000C0082u && k->cmd[2] <= 0xFF;
+    if (k->s->state != &ctr_p || (!state && !unregister && k->cmd[0] != 0x001E0042u) ||
+        k->r.mapped_count != 1 ||
         k->r.mapped[0].perm != 1 || n < 2 || n != k->r.mapped[0].size ||
         !ctr_read(k->r.mapped[0].addr + n - 1, &end, 1) || end)
         return ctr_unsupported(k, "expected an initialized BOSS session and terminated task ID");
@@ -183,13 +186,24 @@ static int boss_task(ctr_call *k)
     return 0;
 }
 
-/// coverage: 3ds/ipc boss:U:0x0001 boss:U:0x001E boss:U:0x0020
+/** @brief https://3dbrew.org/wiki/BOSSU:DeleteNsData and https://3dbrew.org/wiki/BOSS_Services#Errors.
+ * No SpotPass content has been downloaded for the current program. */
+static int boss_delete_data(ctr_call *k)
+{
+    if (k->s->state != &ctr_p || k->cmd[0] != 0x00260040u)
+        return ctr_unsupported(k, "expected an initialized BOSS session and one NS data ID");
+    return ctr_reply(k, 0xC8A0F843u, 1);
+}
+
+/// coverage: 3ds/ipc boss:U:0x0001 boss:U:0x000C boss:U:0x001E boss:U:0x0020 boss:U:0x0026
 static const ctr_cmd boss_cmds[] = {
     { 0x0001, "InitializeSession", boss_initialize },
     { 0x0002, "SetStorageInfo", NULL },
     { 0x000B, "RegisterTask", NULL },
+    { 0x000C, "UnregisterTask", boss_task },
     { 0x001E, "CancelTask", boss_task },
     { 0x0020, "GetTaskState", boss_task },
+    { 0x0026, "DeleteNsData", boss_delete_data },
     { 0x0401, "InitializeSessionPrivileged", boss_initialize },
 };
 
