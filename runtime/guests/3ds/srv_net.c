@@ -5,6 +5,8 @@
 #include "ctrsvc.h"
 #include "services.h"
 
+#include <stdlib.h>
+
 static bool buffer_request(const ctr_call *k)
 {
     if (k->cmd[0] != 0x00010044u || k->cmd[2] != 0x20 || k->cmd[4] != 0 || !k->r.has_pid)
@@ -175,6 +177,82 @@ static const ctr_cmd boss_cmds[] = {
 CTR_SERVICE_TABLE(boss, boss_cmds)
 const ctr_service ctr_srv_boss_u = { "boss:U", boss_handle, boss_name };
 const ctr_service ctr_srv_boss_p = { "boss:P", boss_handle, boss_name };
+
+/** @brief Session-local empty containers, not certificates or TLS connections. */
+typedef struct ssl_chain {
+    uint32_t id;
+    struct ssl_chain *next;
+} ssl_chain;
+
+typedef struct ssl_main {
+    uint32_t last;
+    ssl_chain *chains;
+} ssl_main;
+
+static void ssl_drop(ctr_obj *obj)
+{
+    ctr_session *session = (ctr_session *)obj;
+    ssl_main *main = session->state;
+    while (main->chains) {
+        ssl_chain *chain = main->chains;
+        main->chains = chain->next;
+        free(chain);
+    }
+    free(main);
+}
+
+/** @brief https://3dbrew.org/wiki/SSLC:Initialize and libctru services/sslc.c sslcInit/sslcExit. */
+static int ssl_initialize(ctr_call *k)
+{
+    if (k->cmd[0] != 0x00010002u || !k->r.has_pid || k->s->state)
+        return ctr_unsupported(k, "expected a new SSL main session and process ID");
+    k->s->state = calloc(1, sizeof(ssl_main));
+    if (!k->s->state)
+        return ctr_unsupported(k, "cannot allocate SSL session");
+    k->s->o.drop = ssl_drop;
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+/** @brief https://3dbrew.org/wiki/SSLC:CreateRootCertChain, https://3dbrew.org/wiki/SSLC:DestroyRootCertChain
+ * and https://3dbrew.org/wiki/SSL_Services (missing root-chain handle 0xD8A0B836). */
+static int ssl_container(ctr_call *k)
+{
+    ssl_main *main = k->s->state;
+    if (!main || (k->cmd[0] != 0x00030000u && k->cmd[0] != 0x00040040u))
+        return ctr_unsupported(k, "expected main-session root chain request");
+    if (k->r.id == 3) {
+        ssl_chain *chain = main->last == UINT32_MAX ? NULL : malloc(sizeof *chain);
+        if (!chain)
+            return ctr_unsupported(k, "cannot allocate empty chain handle");
+        chain->id = ++main->last;
+        chain->next = main->chains;
+        main->chains = chain;
+        k->cmd[2] = chain->id;
+        return ctr_reply(k, CTR_OK, 2);
+    }
+    ssl_chain **link = &main->chains;
+    while (*link && (*link)->id != k->cmd[1])
+        link = &(*link)->next;
+    if (!*link)
+        return ctr_reply(k, 0xD8A0B836u, 1);
+    ssl_chain *chain = *link;
+    *link = chain->next;
+    free(chain);
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+/// coverage: 3ds/ipc ssl:C:0x0001 ssl:C:0x0003 ssl:C:0x0004
+static const ctr_cmd ssl_cmds[] = {
+    { 0x0001, "Initialize", ssl_initialize },
+    { 0x0002, "CreateContext", NULL },
+    { 0x0003, "CreateRootCertChain", ssl_container },
+    { 0x0004, "DestroyRootCertChain", ssl_container },
+    { 0x0005, "AddTrustedRootCA", NULL },
+    { 0x0012, "InitializeConnectionSession", NULL },
+};
+
+CTR_SERVICE_TABLE(ssl, ssl_cmds)
+const ctr_service ctr_srv_ssl_c = { "ssl:C", ssl_handle, ssl_name };
 
 CTR_SERVICE_TABLE(soc, soc_cmds)
 CTR_SERVICE_TABLE(http, http_cmds)

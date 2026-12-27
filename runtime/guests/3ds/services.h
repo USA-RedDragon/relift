@@ -22,6 +22,7 @@ extern const ctr_service ctr_srv_ac_u;
 extern const ctr_service ctr_srv_ac_i;
 extern const ctr_service ctr_srv_boss_u;
 extern const ctr_service ctr_srv_boss_p;
+extern const ctr_service ctr_srv_ssl_c;
 extern const ctr_service ctr_srv_soc_u;
 extern const ctr_service ctr_srv_http_c;
 extern const ctr_service ctr_srv_hid_user;
