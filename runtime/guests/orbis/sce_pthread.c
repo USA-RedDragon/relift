@@ -318,3 +318,14 @@ SCE_PTHREAD(CondSignal, cond_signal)
 SCE_PTHREAD(RwlockRdlock, rwlock_rdlock)
 SCE_PTHREAD(RwlockWrlock, rwlock_wrlock)
 SCE_PTHREAD(RwlockUnlock, rwlock_unlock)
+
+uint64_t h_scePthreadRwlockInit(rl_orbis_call *k)
+{
+    if (k->a[1])
+        rl_orbis_stop_import_args(k->a, "orbis-pthread", "scePthreadRwlockInit", "non-default attributes are not verified");
+    return rl_orbis_sce_error(rl_orbis_rwlock_init(k->a[0]));
+}
+
+uint64_t h_scePthreadRwlockDestroy(rl_orbis_call *k) { return rl_orbis_sce_error(rl_orbis_rwlock_destroy(k->a[0])); }
+uint64_t h_scePthreadRwlockTryrdlock(rl_orbis_call *k) { return rl_orbis_sce_error(rl_orbis_rwlock_try(k->a[0], false)); }
+uint64_t h_scePthreadRwlockTrywrlock(rl_orbis_call *k) { return rl_orbis_sce_error(rl_orbis_rwlock_try(k->a[0], true)); }

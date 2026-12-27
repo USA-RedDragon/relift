@@ -87,11 +87,12 @@ static void drop(uint64_t h)
 static object *resolve(uint64_t addr, unsigned kind, int default_type, int *err)
 {
     uint64_t h;
+    pthread_mutex_lock(&g_reg);
     if (!rl_orbis_read(addr, &h, 8)) {
+        pthread_mutex_unlock(&g_reg);
         *err = RL_ORBIS_EFAULT;
         return NULL;
     }
-    pthread_mutex_lock(&g_reg);
     object *o = NULL;
     if (h == 0 || (h == 1 && kind == KIND_MUTEX)) {
         int type = h == 1 ? TYPE_ADAPTIVE : default_type;
@@ -110,6 +111,8 @@ static object *resolve(uint64_t addr, unsigned kind, int default_type, int *err)
         if (!o)
             *err = RL_ORBIS_EINVAL;
     }
+    if (o && kind == KIND_RWLOCK)
+        pthread_mutex_lock(&o->m);
     pthread_mutex_unlock(&g_reg);
     return o;
 }
@@ -392,33 +395,87 @@ uint64_t h_pthread_cond_timedwait(rl_orbis_call *k) { return cond_wait(k, true, 
 
 int rl_orbis_cond_timedwait(rl_orbis_call *k) { return (int)cond_wait(k, true, true); }
 
-static uint64_t rw_acquire(uint64_t addr, bool write)
+int rl_orbis_rwlock_init(uint64_t addr)
 {
-    int err = 0;
-    object *o = resolve(addr, KIND_RWLOCK, 0, &err);
-    if (!o)
-        return (uint64_t)err;
-    uint64_t me = self_handle();
-    pthread_mutex_lock(&o->m);
+    uint64_t old, h;
+    pthread_mutex_lock(&g_reg);
     int rc = 0;
-    if (o->owner == me && o->owner) {
-        rc = RL_ORBIS_EDEADLK;
-    } else if (write) {
-        while (o->owner || o->readers > 0)
-            pthread_cond_wait(&o->cv, &o->m);
-        o->owner = me;
-    } else {
-        while (o->owner)
-            pthread_cond_wait(&o->cv, &o->m);
-        o->readers++;
+    if (!addr || !rl_orbis_guest_accessible(addr, sizeof old, RL_VM_RW) || !rl_orbis_read(addr, &old, sizeof old))
+        rc = RL_ORBIS_EFAULT;
+    else if (lookup(old, KIND_RWLOCK))
+        rc = RL_ORBIS_EBUSY;
+    else if (!make(KIND_RWLOCK, &h))
+        rc = RL_ORBIS_ENOMEM;
+    else if (!rl_orbis_write(addr, &h, sizeof h)) {
+        drop(h);
+        rc = RL_ORBIS_EFAULT;
     }
-    pthread_mutex_unlock(&o->m);
-    return (uint64_t)rc;
+    pthread_mutex_unlock(&g_reg);
+    return rc;
 }
 
-uint64_t h_pthread_rwlock_rdlock(rl_orbis_call *k) { return rw_acquire(k->a[0], false); }
+int rl_orbis_rwlock_destroy(uint64_t addr)
+{
+    uint64_t h;
+    pthread_mutex_lock(&g_reg);
+    int rc = 0;
+    if (!addr || !rl_orbis_guest_accessible(addr, sizeof h, RL_VM_RW) || !rl_orbis_read(addr, &h, sizeof h)) {
+        rc = RL_ORBIS_EFAULT;
+    } else if (h) {
+        object *o = lookup(h, KIND_RWLOCK);
+        if (!o) {
+            rc = RL_ORBIS_EINVAL;
+        } else {
+            pthread_mutex_lock(&o->m);
+            if (o->owner || o->readers || o->waiters)
+                rc = RL_ORBIS_EBUSY;
+            else {
+                uint64_t dead = HANDLE_DESTROYED;
+                if (!rl_orbis_write(addr, &dead, sizeof dead))
+                    rc = RL_ORBIS_EFAULT;
+            }
+            pthread_mutex_unlock(&o->m);
+            if (!rc)
+                drop(h);
+        }
+    }
+    pthread_mutex_unlock(&g_reg);
+    return rc;
+}
 
-uint64_t h_pthread_rwlock_wrlock(rl_orbis_call *k) { return rw_acquire(k->a[0], true); }
+static int rw_acquire(uint64_t addr, bool write, bool nonblock)
+{
+    int rc = 0;
+    object *o = resolve(addr, KIND_RWLOCK, 0, &rc);
+    if (!o)
+        return rc;
+    uint64_t me = self_handle();
+    if (nonblock && (o->owner || (write && o->readers))) {
+        rc = RL_ORBIS_EBUSY;
+    } else if (o->owner && o->owner == me) {
+        rc = RL_ORBIS_EDEADLK;
+    } else {
+        while (o->owner || (write && o->readers)) {
+            o->waiters++;
+            pthread_cond_wait(&o->cv, &o->m);
+            o->waiters--;
+        }
+        if (write)
+            o->owner = me;
+        else if (o->readers == INT32_MAX)
+            rc = RL_ORBIS_EAGAIN;
+        else
+            o->readers++;
+    }
+    pthread_mutex_unlock(&o->m);
+    return rc;
+}
+
+int rl_orbis_rwlock_try(uint64_t addr, bool write) { return rw_acquire(addr, write, true); }
+
+uint64_t h_pthread_rwlock_rdlock(rl_orbis_call *k) { return (uint64_t)rw_acquire(k->a[0], false, false); }
+
+uint64_t h_pthread_rwlock_wrlock(rl_orbis_call *k) { return (uint64_t)rw_acquire(k->a[0], true, false); }
 
 uint64_t h_pthread_rwlock_unlock(rl_orbis_call *k)
 {
@@ -426,7 +483,6 @@ uint64_t h_pthread_rwlock_unlock(rl_orbis_call *k)
     object *o = resolve(k->a[0], KIND_RWLOCK, 0, &err);
     if (!o)
         return (uint64_t)err;
-    pthread_mutex_lock(&o->m);
     int rc = 0;
     if (o->owner && o->owner == self_handle())
         o->owner = 0;

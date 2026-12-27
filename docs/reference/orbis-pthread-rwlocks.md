@@ -1,0 +1,5 @@
+# Orbis PS5 pthread read-write locks
+
+New PS5 libkernel imports initialize default read-write locks, release idle locks, and acquire without blocking. They share Relift's existing guest descriptor and host mutex/condition-variable owner; unverified non-default attributes stop by name. A busy lock is not destroyed. Relift rejects this misuse instead of freeing an object still in use. Writer fairness, non-default attribute layouts, and timed acquisition are outside this group.
+
+[Kyty's MIT-licensed interface at `4733b7e1`](https://github.com/InoriRus/Kyty/blob/4733b7e1c91b10554a52007903d74dc76c39a230/source/emulator/src/Kernel/Pthread.cpp) provides the SCE call shapes. [FreeBSD 11.4 libthr](https://github.com/freebsd/freebsd-src/blob/5ed7eb0d97ba4436218e810f61bd059acba984c2/lib/libthr/thread/thr_rwlock.c) provides reference behavior for static initialization, destroyed handles, and try-locks. No upstream implementation is included. The synthetic fixture proves Relift's behavior; exact hardware error precedence is not verified.

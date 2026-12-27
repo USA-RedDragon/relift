@@ -110,6 +110,7 @@ static const char *const g_imports[] = {
     "scePthreadMutexDestroy", "scePthreadMutexInit", "scePthreadMutexLock", "scePthreadMutexTrylock",
     "scePthreadMutexUnlock", "scePthreadMutexattrDestroy", "scePthreadMutexattrInit", "scePthreadMutexattrSettype",
     "scePthreadRwlockRdlock", "scePthreadRwlockUnlock", "scePthreadRwlockWrlock", "scePthreadSelf",
+    "scePthreadRwlockInit", "scePthreadRwlockDestroy", "scePthreadRwlockTryrdlock", "scePthreadRwlockTrywrlock",
     "scePthreadYield",
     "sceAudioOutOpen", "sceAudioOutOutput", "sceAudioOutClose", "sceAudioOutSetVolume",
     "sceAudioOutSetMixLevelPadSpk",
@@ -5233,6 +5234,38 @@ TEST(orbis_condition_variables_wait_signal_and_time_out)
 }
 
 #endif
+
+TEST(orbis_sce_pthread_rwlock_initializes_and_refuses_live_destruction)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t lock = scratch();
+    CHECK_EQ(H3("scePthreadRwlockInit", lock, 0, 0), 0);
+    CHECK_EQ(H1("scePthreadRwlockRdlock", lock), 0);
+    CHECK_EQ(H1("scePthreadRwlockDestroy", lock), 0x80020010u);
+    CHECK_EQ(H1("scePthreadRwlockUnlock", lock), 0);
+    CHECK_EQ(H1("scePthreadRwlockDestroy", lock), 0);
+    CHECK_EQ(H1("scePthreadRwlockRdlock", lock), 0x80020016u);
+    CHECK_EQ(H3("scePthreadRwlockInit", lock, 0, 0), 0);
+    CHECK_EQ(H1("scePthreadRwlockDestroy", lock), 0);
+}
+
+TEST(orbis_sce_pthread_rwlock_try_reports_contention_without_blocking)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t lock = scratch();
+    CHECK_EQ(H1("scePthreadRwlockRdlock", lock), 0);
+    CHECK_EQ(H1("scePthreadRwlockTrywrlock", lock), 0x80020010u);
+    CHECK_EQ(H1("scePthreadRwlockTryrdlock", lock), 0);
+    CHECK_EQ(H1("scePthreadRwlockUnlock", lock), 0);
+    CHECK_EQ(H1("scePthreadRwlockUnlock", lock), 0);
+    CHECK_EQ(H1("scePthreadRwlockTrywrlock", lock), 0);
+    CHECK_EQ(H1("scePthreadRwlockTryrdlock", lock), 0x80020010u);
+    CHECK_EQ(H1("scePthreadRwlockTrywrlock", lock), 0x80020010u);
+    CHECK_EQ(H1("scePthreadRwlockUnlock", lock), 0);
+    CHECK_EQ(H1("scePthreadRwlockDestroy", lock), 0);
+}
 
 TEST(orbis_rwlocks_keys_once_and_thread_identity)
 {

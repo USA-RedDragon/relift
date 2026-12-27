@@ -152,6 +152,10 @@ gettimeofday	libkernel	ps5
 scePthreadAttrGetstacksize	libkernel	ps5
 scePthreadAttrSetdetachstate	libkernel	ps5
 scePthreadEqual	libkernel	ps5
+scePthreadRwlockInit	libkernel	ps5
+scePthreadRwlockDestroy	libkernel	ps5
+scePthreadRwlockTryrdlock	libkernel	ps5
+scePthreadRwlockTrywrlock	libkernel	ps5
 sceKernelReleaseDirectMemory	libkernel	ps5
 scePadSetVibration	libScePad	ps5
 scePadSetLightBar	libScePad	ps5

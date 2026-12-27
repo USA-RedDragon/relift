@@ -149,6 +149,10 @@ scePthreadMutexattrSettype
 scePthreadRwlockRdlock
 scePthreadRwlockUnlock
 scePthreadRwlockWrlock
+scePthreadRwlockInit
+scePthreadRwlockDestroy
+scePthreadRwlockTryrdlock
+scePthreadRwlockTrywrlock
 scePthreadSelf
 scePthreadYield
 sceAudioOutOpen

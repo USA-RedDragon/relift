@@ -4620,7 +4620,11 @@ scePthreadMutexUnlock	relift
 scePthreadMutexattrDestroy	relift
 scePthreadMutexattrInit	relift
 scePthreadMutexattrSettype	relift
+scePthreadRwlockDestroy	relift
+scePthreadRwlockInit	relift
 scePthreadRwlockRdlock	relift
+scePthreadRwlockTryrdlock	relift
+scePthreadRwlockTrywrlock	relift
 scePthreadRwlockUnlock	relift
 scePthreadRwlockWrlock	relift
 scePthreadSelf	relift
