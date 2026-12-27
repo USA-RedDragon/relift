@@ -126,6 +126,27 @@ fn huc1_discovers_six_bit_rom_banks_including_zero() {
 }
 
 #[test]
+fn huc3_discovers_seven_bit_rom_banks_including_zero() {
+    let r = Cart::new(0xfe, 0x07)
+        .put(
+            0,
+            0x150,
+            &[
+                0xcd, 0x00, 0x41, 0xaf, 0xea, 0x00, 0x20, 0xcd, 0x00, 0x42, 0x3e, 0xff, 0xea, 0x00,
+                0x30, 0xcd, 0x00, 0x43, 0xc9,
+            ],
+        )
+        .put(1, 0x4100, &[0xc9])
+        .put(0, 0x4200, &[0xc9])
+        .put(0x7f, 0x4300, &[0xc9])
+        .analyze();
+    assert!(has(&r, 1, 0x4100));
+    assert!(has(&r, 0, 0x4200), "bank zero: {:?}", r.functions.keys());
+    assert!(has(&r, 0x7f, 0x4300));
+    assert!(!has(&r, 0xff, 0x4300));
+}
+
+#[test]
 fn reset_state_maps_bank_one() {
     let r = Cart::new(0x19, 0x02)
         .put(0, 0x150, &[0xCD, 0x00, 0x40, 0xC9])
@@ -605,8 +626,8 @@ fn coverage_counts_distinct_bytes_per_bank() {
 }
 
 #[test]
-fn an_unmodelled_mapper_finds_only_the_fixed_bank() {
-    let r = Cart::new(0xFE, 0x01)
+fn an_unmodelled_mapper_follows_a_common_bank_write() {
+    let r = Cart::new(0x0B, 0x01)
         .put(
             0,
             0x150,
@@ -617,15 +638,15 @@ fn an_unmodelled_mapper_finds_only_the_fixed_bank() {
         .put(0, 0x200, &[0xC9])
         .put(2, 0x4000, &[0xC9])
         .analyze();
-    assert_eq!(r.mapper, "huc3");
+    assert_eq!(r.mapper, "mmm01");
     assert!(has(&r, 0, 0x200));
     assert!(r.coverage[&2].bytes > 0, "{:?}", r.coverage);
     assert!(kinds(&r).is_empty(), "{:?}", kinds(&r));
 }
 
 #[test]
-fn an_unmodelled_mapper_maps_bank_one_until_a_write() {
-    let r = Cart::new(0xFE, 0x01)
+fn an_unmodelled_mapper_does_not_guess_bank_two_at_reset() {
+    let r = Cart::new(0x0B, 0x01)
         .put(0, 0x150, &[0xC3, 0x00, 0x40])
         .put(2, 0x4000, &[0xC9])
         .analyze();

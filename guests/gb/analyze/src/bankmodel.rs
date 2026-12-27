@@ -39,7 +39,8 @@ impl BankModel {
             | MapperKind::Mbc3
             | MapperKind::Mbc5
             | MapperKind::Mbc7
-            | MapperKind::Huc1 => Some(BankModel {
+            | MapperKind::Huc1
+            | MapperKind::Huc3 => Some(BankModel {
                 kind: Some(kind),
                 banks,
             }),
@@ -48,7 +49,7 @@ impl BankModel {
     }
 
     /// The model of a cartridge whose ROM banking is not modelled (an
-    /// unassigned type byte, HuC3, MBC6, MMM01): the common register
+    /// unassigned type byte, MBC6, MMM01): the common register
     /// is assumed, a constant written anywhere in `$2000-$3FFF` names the
     /// bank (a zero names bank 1), and the bank is not known before the
     /// first such write. A wrong guess only finds code in the wrong bank.
@@ -84,7 +85,7 @@ impl BankModel {
                 _ => None,
             },
             MapperKind::Mbc2 => (addr < 0x4000 && addr & 0x100 != 0).then_some(BankReg::Lo),
-            MapperKind::Mbc3 | MapperKind::Mbc7 | MapperKind::Huc1 => {
+            MapperKind::Mbc3 | MapperKind::Mbc7 | MapperKind::Huc1 | MapperKind::Huc3 => {
                 (0x2000..=0x3FFF).contains(&addr).then_some(BankReg::Lo)
             }
             MapperKind::Mbc5 => match addr {
@@ -123,6 +124,7 @@ impl BankModel {
         match kind {
             MapperKind::Mbc7 => Some(0xFF),
             MapperKind::Huc1 => Some(0x3F),
+            MapperKind::Huc3 => Some(0x7F),
             _ => None,
         }
     }
@@ -283,7 +285,7 @@ mod tests {
 
     #[test]
     fn unmodelled_mappers_are_refused() {
-        assert!(BankModel::new(MapperKind::Huc3, 64).is_none());
+        assert!(BankModel::new(MapperKind::Mmm01, 64).is_none());
     }
 
     #[test]
