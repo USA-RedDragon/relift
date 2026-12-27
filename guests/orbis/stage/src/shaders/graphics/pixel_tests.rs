@@ -196,6 +196,53 @@ fn pixel_clamp_key_is_only_required_for_sensitive_rows() {
     }
 }
 
+fn arithmetic_quad() -> Vec<u32> {
+    let mut words = QUAD.to_vec();
+    words[13] = 0x0a090807;
+    words.splice(
+        11..11,
+        [
+            0x100e0d05, 0x06100d05, 0x3e0e0d05, 0x42100c01, 0x3f000123, 0xd5410008, 0x03ca0cf0,
+            0xd5540008, 0x04160cf0, 0xd5570009, 0x03fe0cf0, 0x3f000123, 0x7e122203, 0x7e122403,
+            0x7e122603, 0x7e122803, 0xbf0b8100, 0x8580807e, 0xd501000a, 0x00020d05, 0x85ea807e,
+            0x02140d05, 0x100e0cf0, 0x100e0cff, 0x3f000123, 0x42100cf2, 0x3f000123,
+        ],
+    );
+    words
+}
+
+#[test]
+fn pixel_arithmetic_checks_sources_masks_and_modifiers() {
+    let words = arithmetic_quad();
+    assert_eq!(compile(&words), Ok(1));
+    for (at, replacement) in [
+        (11, 0x100e0d07),
+        (13, 0x3e180d05),
+        (14, 0x42100c04),
+        (16, 0xd5418008),
+        (17, 0x23ca0cf0),
+        (18, 0xd5540108),
+        (21, 0x0bfe0cf0),
+        (23, 0x7e122204),
+        (27, 0xbf0b8105),
+        (28, 0x8580817e),
+        (28, 0x85808000),
+        (28, 0x8581807e),
+        (28, 0x8582807e),
+        (30, 0x000a0d05),
+        (31, 0x8582807e),
+        (32, 0x02140d0b),
+        (36, 0x42100c01),
+    ] {
+        let mut bad = words.clone();
+        bad[at] = replacement;
+        assert!(compile(&bad).is_err(), "word {at}");
+    }
+    let mut missing = words;
+    missing.remove(27);
+    assert!(compile(&missing).is_err());
+}
+
 const SDWA: [u32; 8] = [
     0x060e0cf9, 0x26260605, 0x10100cf9, 0x06160605, 0x10120cf9, 0x0606c605, 0x10140cf9, 0x06062605,
 ];

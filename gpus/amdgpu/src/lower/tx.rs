@@ -1795,7 +1795,7 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
             end = match name {
                 "S_ENDPGM" => End::Stop,
                 "S_WQM_B64" | "S_MOV_B64" if quad => End::Next,
-                "V_ADD_F32" | "V_MUL_F32" if quad => {
+                "V_ADD_F32" | "V_MUL_F32" if quad && i.encoding().name == "VOP2_VOP_SDWA" => {
                     t.quad_sdwa(i);
                     End::Next
                 }

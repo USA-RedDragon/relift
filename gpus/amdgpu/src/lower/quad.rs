@@ -83,9 +83,93 @@ impl Value {
     }
 }
 
+#[derive(Default)]
+struct Masks {
+    pairs: u128,
+    compared: bool,
+}
+
+impl Masks {
+    fn user(&self, s: u32) -> bool {
+        s < 4 && self.pairs & (1 << (s & !1)) == 0
+    }
+
+    fn arithmetic(&self, i: &Inst, values: &mut [Value; 256]) -> Result<(), String> {
+        let w = i.raw[0];
+        let bits = i.raw[1];
+        let vop3 = matches!(i.encoding().name, "ENC_VOP3" | "VOP3_INST_LITERAL");
+        let d = if vop3 { w & 255 } else { w >> 17 & 255 } as usize;
+        if d < 2 || vop3 && (w & 0xff00 != 0 || bits >> 27 != 0) {
+            return Err("pixel arithmetic controls".into());
+        }
+        let a = if vop3 { bits } else { w } & 511;
+        let b = if vop3 {
+            bits >> 9 & 511
+        } else {
+            256 + (w >> 9 & 255)
+        };
+        let c = bits >> 18 & 511;
+        let inline = matches!(a, 128..=208 | 240..=248);
+        let read = |s: u32| -> Result<(), String> {
+            if s < 256 {
+                return Err("pixel needs VGPR".into());
+            }
+            values[(s & 255) as usize].require()
+        };
+        match (i.name(), i.encoding().name) {
+            (
+                "V_CVT_F32_UBYTE0" | "V_CVT_F32_UBYTE1" | "V_CVT_F32_UBYTE2" | "V_CVT_F32_UBYTE3",
+                "ENC_VOP1",
+            ) if self.user(a) => (),
+            ("V_ADD_F32" | "V_MAC_F32", "ENC_VOP2") => {
+                read(a)?;
+                read(b)?;
+                if i.name() == "V_MAC_F32" {
+                    values[d].require()?;
+                }
+            }
+            ("V_MUL_F32", "ENC_VOP2" | "VOP2_INST_LITERAL") => {
+                if !inline && a != 255 {
+                    read(a)?;
+                }
+                read(b)?;
+            }
+            ("V_MADAK_F32", "VOP2_INST_LITERAL" | "ENC_VOP2")
+                if (inline || self.user(a)) && i.words() == 2 =>
+            {
+                read(b)?
+            }
+            ("V_MAD_F32", "ENC_VOP3") if inline && matches!(c, 128..=208 | 240..=248) => read(b)?,
+            ("V_MAX3_F32", "ENC_VOP3") if inline => {
+                read(b)?;
+                read(c)?;
+            }
+            ("V_MED3_F32", "VOP3_INST_LITERAL") if inline && c == 255 => read(b)?,
+            ("V_CNDMASK_B32", "ENC_VOP2" | "ENC_VOP3") => {
+                let pair = if vop3 { c } else { 106 };
+                if vop3 && pair >= 4 || pair > 106 || self.pairs & (1 << pair) == 0 {
+                    return Err("pixel mask needs EXEC or zero".into());
+                }
+                read(a)?;
+                read(b)?;
+            }
+            _ => {
+                return Err(format!(
+                    "pixel arithmetic form {} {}",
+                    i.name(),
+                    i.encoding().name
+                ));
+            }
+        }
+        values[d] = Value::Ready;
+        Ok(())
+    }
+}
+
 /// RDNA 2 S_WQM_B64, DPP_QUAD_PERM and Vulkan fragment derivative groups.
 pub fn prove_quad(program: &[Inst]) -> Result<(), String> {
     let mut values = [Value::Undefined; 256];
+    let mut masks = Masks::default();
     let mut saved = None;
     let mut whole = false;
     let mut restored = false;
@@ -132,7 +216,18 @@ pub fn prove_quad(program: &[Inst]) -> Result<(), String> {
                     return Err("pixel quad interpolation provenance".into());
                 };
             }
-            "V_ADD_F32" | "V_MUL_F32" => {
+            "S_CMP_LE_U32" if whole && masks.user(w & 255) && matches!(w >> 8 & 255, 128..=192) => {
+                masks.compared = true
+            }
+            "S_CSELECT_B64"
+                if whole
+                    && masks.compared
+                    && w & 0xffff == 0x807e
+                    && matches!(w >> 16 & 127, 0 | 2 | 106) =>
+            {
+                masks.pairs |= 1 << (w >> 16 & 127);
+            }
+            "V_ADD_F32" | "V_MUL_F32" if i.encoding().name == "VOP2_VOP_SDWA" => {
                 if !whole {
                     return Err("pixel inactive quad source".into());
                 }
@@ -176,6 +271,7 @@ pub fn prove_quad(program: &[Inst]) -> Result<(), String> {
                 }
                 exported = true;
             }
+            name if whole && name.starts_with("V_") => masks.arithmetic(i, &mut values)?,
             _ => return Err(format!("pixel quad unsupported {}", i.name())),
         }
     }
