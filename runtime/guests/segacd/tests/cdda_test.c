@@ -27,9 +27,9 @@ TEST(cdda_unity_fader_halves_the_sample)
 TEST(cdda_fader_fields_and_ramp)
 {
     segacd_cdda_reset(&d);
-    segacd_cdda_write_fader(&d, 0x200E);
+    segacd_cdda_write_fader(&d, 0x2002);
     CHECK_EQ(d.rate, 1);
-    CHECK_EQ(d.deemphasis, 3);
+    CHECK_EQ(d.deemphasis, 0);
     CHECK_EQ(d.attenuator, 0x2000);
     CHECK_EQ(d.attenuated, 0x4000);
     segacd_cdda_frame(&d, 0x4000, 0);
@@ -52,6 +52,26 @@ TEST(cdda_fader_fields_and_ramp)
     segacd_cdda_write_fader(&d, 0x403F);
     CHECK_EQ(d.attenuator, 0x4000);
     CHECK_EQ(d.deemphasis, 3);
+}
+
+TEST(cdda_def_selects_the_nominal_cd_deemphasis_response)
+{
+    const int16_t first[] = {15000, 6441, 7000, 6310};
+    for (unsigned def = 0; def < 4; def++) {
+        segacd_cdda_reset(&d);
+        segacd_cdda_write_fader(&d, (uint16_t)(0x4000u | def << 2));
+        segacd_cdda_frame(&d, 30000, 0);
+        int16_t out[2];
+        CHECK_EQ(segacd_cdda_drain(&d, out, 1), 1u);
+        CHECK(out[0] >= first[def] - 2 && out[0] <= first[def] + 2);
+        CHECK_EQ(out[1], 0);
+        for (unsigned n = 0; n < 80; n++) {
+            segacd_cdda_frame(&d, 30000, 0);
+            CHECK_EQ(segacd_cdda_drain(&d, out, 1), 1u);
+        }
+        CHECK(out[0] >= 14998 && out[0] <= 15002);
+        CHECK_EQ(out[1], 0);
+    }
 }
 
 TEST(cdda_above_unity_saturates)

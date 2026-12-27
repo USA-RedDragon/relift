@@ -44,6 +44,9 @@ typedef struct segacd_cdda {
     uint8_t rate;
     /** @brief $FF8034 bits 2-3: 0 off, 1 44.1 kHz, 2 32 kHz, 3 48 kHz. */
     uint8_t deemphasis;
+    /** @brief History per channel for the first-order 50/15 µs filter. */
+    double filter_state[2];
+    int16_t filter_input[2];
     /** @brief The written coefficient; bits 6-15 come from $FF8034. */
     uint16_t attenuator;
     /** @brief The coefficient applied to the next frame. */

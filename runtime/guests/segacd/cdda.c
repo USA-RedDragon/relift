@@ -34,7 +34,12 @@ void segacd_cdda_reset(segacd_cdda *d)
 void segacd_cdda_write_fader(segacd_cdda *d, uint16_t v)
 {
     d->rate = v >> 1 & 1;
-    d->deemphasis = v >> 2 & 3;
+    uint8_t def = v >> 2 & 3;
+    if (d->deemphasis != def) {
+        memset(d->filter_state, 0, sizeof d->filter_state);
+        memset(d->filter_input, 0, sizeof d->filter_input);
+        d->deemphasis = def;
+    }
     d->attenuator = (uint16_t)((d->attenuator & 0x3Fu) | (v & 0xFFC0u));
 }
 
@@ -49,10 +54,25 @@ static int16_t scale(int16_t s, uint16_t k)
     return (int16_t)v;
 }
 
+/** @brief Bilinear transform of the nominal IEC 60908 figure 1 playback response. */
+static int16_t deemphasize(segacd_cdda *d, unsigned channel, int16_t x)
+{
+    static const unsigned rates[] = {0, 44100, 32000, 48000};
+    double k = 0.0001 * rates[d->deemphasis];
+    double y = ((k - 1) * d->filter_state[channel] + x + d->filter_input[channel]) / (k + 1);
+    d->filter_input[channel] = x;
+    d->filter_state[channel] = y;
+    return (int16_t)(0.3 * x + 0.7 * y);
+}
+
 void segacd_cdda_frame(segacd_cdda *d, int16_t left, int16_t right)
 {
     int16_t l = scale(left, d->attenuated);
     int16_t r = scale(right, d->attenuated);
+    if (d->deemphasis) {
+        l = deemphasize(d, 0, l);
+        r = deemphasize(d, 1, r);
+    }
     if (d->attenuated < d->attenuator)
         d->attenuated++;
     else if (d->attenuated > d->attenuator)
