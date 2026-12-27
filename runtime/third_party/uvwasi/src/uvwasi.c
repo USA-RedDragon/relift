@@ -1,8 +1,13 @@
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
 #ifndef _WIN32
+# include <poll.h>
+# include <fcntl.h>
 # include <sched.h>
+# include <sys/socket.h>
+# include <sys/uio.h>
 # include <sys/types.h>
 # include <unistd.h>
 # include <dirent.h>
@@ -245,49 +250,98 @@ typedef struct new_connection_data_s {
   int done;
 } new_connection_data_t;
 
-void on_new_connection(uv_stream_t *server, int status) {
-  // just do nothing
+static int socket_error(void) {
+#ifdef _WIN32
+  return uv_translate_sys_error(WSAGetLastError());
+#else
+  return uv_translate_sys_error(errno);
+#endif
 }
 
-typedef struct socket_connect_s {
-  int status;
-  int done;
-} socket_connect_t;
-
-static void socket_connected(uv_connect_t* req, int status) {
-  socket_connect_t* result = req->data;
-  result->status = status;
-  result->done = 1;
+void uvwasi__socket_close(uv_os_sock_t sock) {
+#ifdef _WIN32
+  closesocket(sock);
+#else
+  close(sock);
+#endif
 }
 
-static int open_socket(uv_tcp_t* socket, const struct sockaddr* address, int connect) {
-  if (!connect) {
-    int r = uv_tcp_bind(socket, address, 0);
-    return r == 0 ? uv_listen((uv_stream_t*) socket, 128, on_new_connection) : r;
+int uvwasi__socket_duplicate(uv_os_sock_t sock, uv_os_sock_t* out) {
+  uv_os_sock_t dup;
+#ifdef _WIN32
+  WSAPROTOCOL_INFOW info;
+  if (WSADuplicateSocketW(sock, GetCurrentProcessId(), &info) != 0)
+    return socket_error();
+  dup = WSASocketW(FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO,
+                   &info, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
+#else
+  dup = fcntl(sock, F_DUPFD_CLOEXEC, 0);
+#endif
+  if (dup == UVWASI_SOCKET_NONE)
+    return socket_error();
+  *out = dup;
+  return 0;
+}
+
+#ifdef _WIN32
+static uv_once_t socket_once = UV_ONCE_INIT;
+static int socket_init_error;
+
+static void socket_init(void) {
+  WSADATA data;
+  int r = WSAStartup(MAKEWORD(2, 2), &data);
+  socket_init_error = r == 0 ? 0 : uv_translate_sys_error(r);
+}
+#endif
+
+static int socket_configure(uv_os_sock_t sock) {
+#ifdef _WIN32
+  u_long on = 1;
+  if (!SetHandleInformation((HANDLE) sock, HANDLE_FLAG_INHERIT, 0))
+    return uv_translate_sys_error(GetLastError());
+  if (ioctlsocket(sock, FIONBIO, &on) != 0)
+    return socket_error();
+#else
+  if (fcntl(sock, F_SETFD, FD_CLOEXEC) == -1 || fcntl(sock, F_SETFL, O_NONBLOCK) == -1)
+    return socket_error();
+#if !defined(MSG_NOSIGNAL) && defined(SO_NOSIGPIPE)
+  const int on = 1;
+  if (setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on)) != 0)
+    return socket_error();
+#endif
+#endif
+  return 0;
+}
+
+static int open_socket(uv_os_sock_t* out, const struct sockaddr_in* address, int outbound) {
+#ifdef _WIN32
+  uv_once(&socket_once, socket_init);
+  if (socket_init_error != 0)
+    return socket_init_error;
+  uv_os_sock_t sock = WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, NULL, 0,
+                                WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
+#elif defined(SOCK_CLOEXEC)
+  uv_os_sock_t sock = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, IPPROTO_TCP);
+#else
+  uv_os_sock_t sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+#endif
+  if (sock == UVWASI_SOCKET_NONE)
+    return socket_error();
+  int r;
+  if (outbound) {
+    r = connect(sock, (const struct sockaddr*) address, sizeof(*address));
+  } else {
+    r = bind(sock, (const struct sockaddr*) address, sizeof(*address));
+    if (r == 0)
+      r = listen(sock, 128);
   }
-
-  socket_connect_t result = {0, 0};
-  uv_connect_t req;
-  req.data = &result;
-  int r = uv_tcp_connect(&req, socket, address, socket_connected);
-  if (r != 0)
+  r = r == 0 ? socket_configure(sock) : socket_error();
+  if (r != 0) {
+    uvwasi__socket_close(sock);
     return r;
-
-  uv_loop_t* loop = uv_handle_get_loop((uv_handle_t*) socket);
-  while (!result.done)
-    uv_run(loop, UV_RUN_ONCE);
-  return result.status;
-}
-
-static void free_socket_handle(uv_handle_t* handle) {
-  uvwasi_t* uvwasi = uv_loop_get_data(uv_handle_get_loop(handle));
-  uvwasi__free(uvwasi, handle);
-}
-
-static void close_socket_handle(uv_handle_t* handle, void* unused) {
-  (void) unused;
-  if (!uv_is_closing(handle))
-    uv_close(handle, free_socket_handle);
+  }
+  *out = sock;
+  return 0;
 }
 
 uvwasi_errno_t uvwasi_init(uvwasi_t* uvwasi, const uvwasi_options_t* options) {
@@ -306,7 +360,6 @@ uvwasi_errno_t uvwasi_init(uvwasi_t* uvwasi, const uvwasi_options_t* options) {
   if (uvwasi == NULL || options == NULL || options->fd_table_size == 0)
     return UVWASI_EINVAL;
 
-  // loop is only needed if there were pre-open sockets
   uvwasi->loop = NULL;
 
   uvwasi->allocator = options->allocator;
@@ -439,44 +492,19 @@ uvwasi_errno_t uvwasi_init(uvwasi_t* uvwasi, const uvwasi_options_t* options) {
       goto exit;
   }
 
-  if (options->preopen_socketc > 0) {
-    uv_loop_t* loop = uvwasi__malloc(uvwasi, sizeof(*loop));
-    if (loop == NULL) {
-      err = UVWASI_ENOMEM;
-      goto exit;
-    }
-    r = uv_loop_init(loop);
-    if (r != 0) {
-      uvwasi__free(uvwasi, loop);
-      err = uvwasi__translate_uv_error(r);
-      goto exit;
-    }
-    uv_loop_set_data(loop, uvwasi);
-    uvwasi->loop = loop;
-  }
-
   for (i = 0; i < options->preopen_socketc; ++i) {
     const uvwasi_preopen_socket_t* endpoint = &options->preopen_sockets[i];
-    uv_tcp_t* socket = uvwasi__malloc(uvwasi, sizeof(*socket));
-    if (socket == NULL) {
-      err = UVWASI_ENOMEM;
-      goto exit;
-    }
-    r = uv_tcp_init(uvwasi->loop, socket);
-    if (r != 0) {
-      uvwasi__free(uvwasi, socket);
-      err = uvwasi__translate_uv_error(r);
-      goto exit;
-    }
+    uv_os_sock_t sock;
     r = uv_ip4_addr(endpoint->address, endpoint->port, &addr);
     if (r == 0)
-      r = open_socket(socket, (const struct sockaddr*) &addr, endpoint->connect);
+      r = open_socket(&sock, &addr, endpoint->connect);
     if (r != 0) {
       err = uvwasi__translate_uv_error(r);
       goto exit;
     }
-
-    err = uvwasi_fd_table_insert_preopen_socket(uvwasi, uvwasi->fds, socket);
+    err = uvwasi_fd_table_insert_preopen_socket(uvwasi, uvwasi->fds, sock);
+    if (err != UVWASI_ESUCCESS)
+      uvwasi__socket_close(sock);
     if (err != UVWASI_ESUCCESS)
       goto exit;
   }
@@ -498,13 +526,7 @@ void uvwasi_destroy(uvwasi_t* uvwasi) {
   uvwasi__free(uvwasi, uvwasi->argv);
   uvwasi__free(uvwasi, uvwasi->env_buf);
   uvwasi__free(uvwasi, uvwasi->env);
-  if (uvwasi->loop != NULL) {
-    uv_walk(uvwasi->loop, close_socket_handle, NULL);
-    uv_run(uvwasi->loop, UV_RUN_DEFAULT);
-    uv_loop_close(uvwasi->loop);
-    uvwasi__free(uvwasi, uvwasi->loop);
-    uvwasi->loop = NULL;
-  }
+
   uvwasi->fds = NULL;
   uvwasi->argv_buf = NULL;
   uvwasi->argv = NULL;
@@ -852,17 +874,13 @@ uvwasi_errno_t uvwasi_fd_close(uvwasi_t* uvwasi, uvwasi_fd_t fd) {
   if (err != UVWASI_ESUCCESS)
     goto exit;
 
-  if (wrap->sock == NULL) {
+  if (wrap->sock == UVWASI_SOCKET_NONE) {
     r = uv_fs_close(NULL, &req, wrap->fd, NULL);
     uv_mutex_unlock(&wrap->mutex);
     uv_fs_req_cleanup(&req);
   } else {
     r = 0;
-    err = free_handle_sync(uvwasi, (uv_handle_t*) wrap->sock);
     uv_mutex_unlock(&wrap->mutex);
-    if (err != UVWASI_ESUCCESS) {
-      goto exit;
-    }
   }
 
   if (r != 0) {
@@ -932,6 +950,11 @@ uvwasi_errno_t uvwasi_fd_fdstat_get(uvwasi_t* uvwasi,
   buf->fs_filetype = wrap->type;
   buf->fs_rights_base = wrap->rights_base;
   buf->fs_rights_inheriting = wrap->rights_inheriting;
+  if (wrap->sock != UVWASI_SOCKET_NONE) {
+    buf->fs_flags = wrap->socket_flags;
+    uv_mutex_unlock(&wrap->mutex);
+    return UVWASI_ESUCCESS;
+  }
 #ifdef _WIN32
   buf->fs_flags = 0;  /* TODO(cjihrig): Missing Windows support. */
 #else
@@ -981,6 +1004,15 @@ uvwasi_errno_t uvwasi_fd_fdstat_set_flags(uvwasi_t* uvwasi,
   if (err != UVWASI_ESUCCESS)
     return err;
 
+  if (wrap->sock != UVWASI_SOCKET_NONE) {
+    if (flags & ~UVWASI_FDFLAG_NONBLOCK) {
+      uv_mutex_unlock(&wrap->mutex);
+      return UVWASI_EINVAL;
+    }
+    wrap->socket_flags = flags;
+    uv_mutex_unlock(&wrap->mutex);
+    return UVWASI_ESUCCESS;
+  }
   if (wrap->type != UVWASI_FILETYPE_REGULAR_FILE) {
     uv_mutex_unlock(&wrap->mutex);
     return UVWASI_ESUCCESS;
@@ -1053,6 +1085,15 @@ uvwasi_errno_t uvwasi_fd_fdstat_set_flags(uvwasi_t* uvwasi,
   if (err != UVWASI_ESUCCESS)
     return err;
 
+  if (wrap->sock != UVWASI_SOCKET_NONE) {
+    if (flags & ~UVWASI_FDFLAG_NONBLOCK) {
+      uv_mutex_unlock(&wrap->mutex);
+      return UVWASI_EINVAL;
+    }
+    wrap->socket_flags = flags;
+    uv_mutex_unlock(&wrap->mutex);
+    return UVWASI_ESUCCESS;
+  }
   mapped_flags = 0;
 
   if ((flags & UVWASI_FDFLAG_APPEND) == UVWASI_FDFLAG_APPEND)
@@ -1157,7 +1198,19 @@ uvwasi_errno_t uvwasi_fd_filestat_get(uvwasi_t* uvwasi,
   if (err != UVWASI_ESUCCESS)
     return err;
 
+#ifdef _WIN32
+  if (wrap->sock != UVWASI_SOCKET_NONE) {
+    memset(buf, 0, sizeof(*buf));
+    buf->st_filetype = UVWASI_FILETYPE_SOCKET_STREAM;
+    uv_mutex_unlock(&wrap->mutex);
+    return UVWASI_ESUCCESS;
+  }
+#endif
+#ifdef _WIN32
   r = uv_fs_fstat(NULL, &req, wrap->fd, NULL);
+#else
+  r = uv_fs_fstat(NULL, &req, wrap->sock == UVWASI_SOCKET_NONE ? wrap->fd : wrap->sock, NULL);
+#endif
   if (r != 0) {
     err = uvwasi__translate_uv_error(r);
     goto exit;
@@ -1459,6 +1512,14 @@ uvwasi_errno_t uvwasi_fd_pwrite(uvwasi_t* uvwasi,
 }
 
 
+static uvwasi_errno_t socket_recv_locked(uvwasi_t* wasi, struct uvwasi_fd_wrap_t* wrap,
+                                         const uvwasi_iovec_t* iovs, uvwasi_size_t count,
+                                         uvwasi_riflags_t flags, uvwasi_size_t* nread,
+                                         uvwasi_roflags_t* ro_flags);
+static uvwasi_errno_t socket_send_locked(uvwasi_t* wasi, struct uvwasi_fd_wrap_t* wrap,
+                                         const uvwasi_ciovec_t* iovs, uvwasi_size_t count,
+                                         uvwasi_size_t* nwritten);
+
 uvwasi_errno_t uvwasi_fd_read(uvwasi_t* uvwasi,
                               uvwasi_fd_t fd,
                               const uvwasi_iovec_t* iovs,
@@ -1484,6 +1545,12 @@ uvwasi_errno_t uvwasi_fd_read(uvwasi_t* uvwasi,
   err = uvwasi_fd_table_get(uvwasi->fds, fd, &wrap, UVWASI_RIGHT_FD_READ, 0);
   if (err != UVWASI_ESUCCESS)
     return err;
+
+  if (wrap->sock != UVWASI_SOCKET_NONE) {
+    uvwasi_roflags_t flags;
+    ++wrap->socket_users;
+    return socket_recv_locked(uvwasi, wrap, iovs, iovs_len, 0, nread, &flags);
+  }
 
   // libuv returns EINVAL in this case.  To behave consistently with other
   // Wasm runtimes, return OK here with a no-op.
@@ -1800,6 +1867,11 @@ uvwasi_errno_t uvwasi_fd_write(uvwasi_t* uvwasi,
   err = uvwasi_fd_table_get(uvwasi->fds, fd, &wrap, UVWASI_RIGHT_FD_WRITE, 0);
   if (err != UVWASI_ESUCCESS)
     return err;
+
+  if (wrap->sock != UVWASI_SOCKET_NONE) {
+    ++wrap->socket_users;
+    return socket_send_locked(uvwasi, wrap, iovs, iovs_len, nwritten);
+  }
 
   // libuv returns EINVAL in this case.  To behave consistently with other
   // Wasm runtimes, return OK here with a no-op.
@@ -2260,7 +2332,7 @@ uvwasi_errno_t uvwasi_path_open(uvwasi_t* uvwasi,
   err = uvwasi_fd_table_insert(uvwasi,
                                uvwasi->fds,
                                r,
-                               NULL,
+                               UVWASI_SOCKET_NONE,
                                resolved_path,
                                resolved_path,
                                filetype,
@@ -2818,6 +2890,77 @@ uvwasi_errno_t uvwasi_sched_yield(uvwasi_t* uvwasi) {
   return UVWASI_ESUCCESS;
 }
 
+static int socket_wait(struct uvwasi_fd_wrap_t* wrap, int write) {
+  uv_os_sock_t fd = wrap->sock;
+  uv_mutex_unlock(&wrap->mutex);
+  int r;
+#ifdef _WIN32
+  fd_set fds;
+  struct timeval timeout = {0, 20000};
+  FD_ZERO(&fds);
+  FD_SET(fd, &fds);
+  r = select(0, write ? NULL : &fds, write ? &fds : NULL, NULL, &timeout);
+#else
+  struct pollfd pfd = { fd, write ? POLLOUT : POLLIN, 0 };
+  r = poll(&pfd, 1, 20);
+#endif
+  if (r < 0)
+    r = socket_error();
+  uv_mutex_lock(&wrap->mutex);
+  if (wrap->socket_closed)
+    return UV_EBADF;
+  return r < 0 && r != UV_EINTR ? r : 0;
+}
+
+static uvwasi_errno_t get_socket(uvwasi_t* wasi,
+                                 uvwasi_fd_t sock,
+                                 uvwasi_rights_t right,
+                                 struct uvwasi_fd_wrap_t** wrap,
+                                 uv_os_sock_t* fd) {
+  uvwasi_errno_t err = uvwasi_fd_table_get(wasi->fds, sock, wrap, 0, 0);
+  if (err != UVWASI_ESUCCESS)
+    return err;
+  if ((*wrap)->sock == UVWASI_SOCKET_NONE)
+    err = UVWASI_ENOTSOCK;
+  else if (((*wrap)->rights_base & right) != right)
+    err = UVWASI_ENOTCAPABLE;
+  else {
+    *fd = (*wrap)->sock;
+    ++(*wrap)->socket_users;
+    return UVWASI_ESUCCESS;
+  }
+  uv_mutex_unlock(&(*wrap)->mutex);
+  return err;
+}
+
+static void put_socket(uvwasi_t* wasi, struct uvwasi_fd_wrap_t* wrap) {
+  int dispose = --wrap->socket_users == 0 && wrap->socket_closed;
+  uv_mutex_unlock(&wrap->mutex);
+  if (dispose)
+    uvwasi__fd_dispose(wasi, wrap);
+}
+
+static void scatter_bytes(const uvwasi_iovec_t* data,
+                          uvwasi_size_t count,
+                          size_t offset,
+                          const char* bytes,
+                          size_t len) {
+  for (uvwasi_size_t i = 0; i < count && len != 0; ++i) {
+    size_t n = data[i].buf_len;
+    if (offset >= n) {
+      offset -= n;
+      continue;
+    }
+    n -= offset;
+    if (n > len)
+      n = len;
+    memcpy((char*) data[i].buf + offset, bytes, n);
+    offset = 0;
+    bytes += n;
+    len -= n;
+  }
+}
+
 uvwasi_errno_t uvwasi_sock_recv(uvwasi_t* uvwasi,
                                 uvwasi_fd_t sock,
                                 const uvwasi_iovec_t* ri_data,
@@ -2826,51 +2969,122 @@ uvwasi_errno_t uvwasi_sock_recv(uvwasi_t* uvwasi,
                                 uvwasi_size_t* ro_datalen,
                                 uvwasi_roflags_t* ro_flags) {
   struct uvwasi_fd_wrap_t* wrap;
-  uvwasi_errno_t err = 0;
-  recv_data_t recv_data;
-
-  UVWASI_DEBUG("uvwasi_sock_recv(uvwasi=%p, sock=%d, ri_data=%p, "
-	       "ri_data_len=%d, ri_flags=%d, ro_datalen=%p, ro_flags=%p)\n",
-               uvwasi,
-               sock,
-               ri_data,
-               ri_data_len,
-               ri_flags,
-               ro_datalen,
-               ro_flags);
-
-  if (uvwasi == NULL || ri_data == NULL || ro_datalen == NULL || ro_flags == NULL)
+  uv_os_sock_t fd;
+  if (uvwasi == NULL || (ri_data == NULL && ri_data_len != 0) ||
+      ro_datalen == NULL || ro_flags == NULL ||
+      (ri_flags & ~(UVWASI_SOCK_RECV_PEEK | UVWASI_SOCK_RECV_WAITALL)))
     return UVWASI_EINVAL;
-
-  if (ri_flags != 0)
-    return UVWASI_ENOTSUP;
-
-  err = uvwasi_fd_table_get(uvwasi->fds,
-                            sock,
-                            &wrap,
-                            UVWASI__RIGHTS_SOCKET_BASE,
-                            0);
+  uvwasi_errno_t err = get_socket(uvwasi, sock, UVWASI_RIGHT_FD_READ, &wrap, &fd);
   if (err != UVWASI_ESUCCESS)
     return err;
-
-  recv_data.base = ri_data->buf;
-  recv_data.len = ri_data->buf_len;
-  err = read_stream_sync(uvwasi, (uv_stream_t*) wrap->sock, &recv_data);
-  uv_mutex_unlock(&wrap->mutex);
-  if (err != 0) {
-    return err;
-  }
-
-  if (recv_data.nread == 0) {
-    return UVWASI_EAGAIN;
-  } else if (recv_data.nread < 0) {
-    return uvwasi__translate_uv_error(recv_data.nread);
-  }
-
-  *ro_datalen = recv_data.nread;
-  return UVWASI_ESUCCESS;
+  return socket_recv_locked(uvwasi, wrap, ri_data, ri_data_len, ri_flags, ro_datalen, ro_flags);
 }
 
+static uvwasi_errno_t socket_recv_locked(uvwasi_t* uvwasi, struct uvwasi_fd_wrap_t* wrap,
+                                         const uvwasi_iovec_t* ri_data, uvwasi_size_t ri_data_len,
+                                         uvwasi_riflags_t ri_flags, uvwasi_size_t* ro_datalen,
+                                         uvwasi_roflags_t* ro_flags) {
+  uv_os_sock_t fd = wrap->sock;
+  size_t capacity = 0;
+  size_t total;
+  int r = 0;
+  int peek = (ri_flags & UVWASI_SOCK_RECV_PEEK) != 0;
+  int waitall = (ri_flags & UVWASI_SOCK_RECV_WAITALL) != 0;
+  char buf[16384];
+
+  for (uvwasi_size_t i = 0; i < ri_data_len; ++i) {
+    if (ri_data[i].buf_len > UINT32_MAX - capacity ||
+        (ri_data[i].buf == NULL && ri_data[i].buf_len != 0)) {
+      put_socket(uvwasi, wrap);
+      return UVWASI_EINVAL;
+    }
+    capacity += ri_data[i].buf_len;
+  }
+
+  if (peek && capacity > 65536)
+    capacity = 65536;
+  total = capacity < wrap->peek_len ? capacity : wrap->peek_len;
+  if (!peek && total != 0) {
+    scatter_bytes(ri_data, ri_data_len, 0, wrap->peek_buf, total);
+    wrap->peek_len -= total;
+    if (wrap->peek_len != 0) {
+      memmove(wrap->peek_buf, wrap->peek_buf + total, wrap->peek_len);
+    } else {
+      uvwasi__free(uvwasi, wrap->peek_buf);
+      wrap->peek_buf = NULL;
+      wrap->peek_capacity = 0;
+    }
+  }
+  while (total < capacity && !wrap->read_shutdown && (waitall || total == 0)) {
+    if (peek) {
+      total = capacity < wrap->peek_len ? capacity : wrap->peek_len;
+      if (total == capacity || (!waitall && total != 0))
+        break;
+    } else if (wrap->peek_len != 0) {
+      size_t n = capacity - total;
+      if (n > wrap->peek_len)
+        n = wrap->peek_len;
+      scatter_bytes(ri_data, ri_data_len, total, wrap->peek_buf, n);
+      total += n;
+      wrap->peek_len -= n;
+      memmove(wrap->peek_buf, wrap->peek_buf + n, wrap->peek_len);
+      if (total == capacity || !waitall)
+        break;
+    }
+    size_t chunk = capacity - total;
+    char* dest = buf;
+    if (chunk > sizeof(buf))
+      chunk = sizeof(buf);
+    if (peek) {
+      if (wrap->peek_capacity - wrap->peek_len < chunk) {
+        size_t needed = wrap->peek_len + chunk;
+        size_t size = wrap->peek_capacity;
+        if (size <= capacity / 2)
+          size *= 2;
+        if (size < needed)
+          size = needed;
+        dest = uvwasi__realloc(uvwasi, wrap->peek_buf, size);
+        if (dest == NULL) {
+          r = UV_ENOMEM;
+          break;
+        }
+        wrap->peek_buf = dest;
+        wrap->peek_capacity = size;
+      }
+      dest = wrap->peek_buf + wrap->peek_len;
+    }
+    r = (int) recv(fd, dest, (int) chunk, 0);
+    if (r < 0) {
+      r = socket_error();
+      if (r == UV_EINTR)
+        continue;
+      if (r == UV_EAGAIN && !(wrap->socket_flags & UVWASI_FDFLAG_NONBLOCK)) {
+        r = socket_wait(wrap, 0);
+        if (r == 0)
+          continue;
+      }
+      break;
+    }
+    if (r == 0)
+      break;
+    if (peek)
+      wrap->peek_len += r;
+    else
+      scatter_bytes(ri_data, ri_data_len, total, dest, r);
+    total += r;
+  }
+  if (peek) {
+    total = capacity < wrap->peek_len ? capacity : wrap->peek_len;
+    if (total != 0)
+      scatter_bytes(ri_data, ri_data_len, 0, wrap->peek_buf, total);
+  }
+  put_socket(uvwasi, wrap);
+  if (r < 0 && total == 0)
+    return uvwasi__translate_uv_error(r);
+  *ro_datalen = (uvwasi_size_t) total;
+  *ro_flags = 0;
+  return UVWASI_ESUCCESS;
+}
 
 uvwasi_errno_t uvwasi_sock_send(uvwasi_t* uvwasi,
                                 uvwasi_fd_t sock,
@@ -2878,45 +3092,90 @@ uvwasi_errno_t uvwasi_sock_send(uvwasi_t* uvwasi,
                                 uvwasi_size_t si_data_len,
                                 uvwasi_siflags_t si_flags,
                                 uvwasi_size_t* so_datalen) {
-
   struct uvwasi_fd_wrap_t* wrap;
-  uvwasi_errno_t err = 0;
-  uv_buf_t* bufs;
-  int r = 0;
-
-  UVWASI_DEBUG("uvwasi_sock_send(uvwasi=%p, sock=%d, si_data=%p, "
-	       "si_data_len=%d, si_flags=%d, so_datalen=%p)\n",
-               uvwasi,
-               sock,
-               si_data,
-               si_data_len,
-               si_flags,
-               so_datalen);
-
-  if (uvwasi == NULL || si_data == NULL || so_datalen == NULL ||
-      si_flags != 0)
+  uv_os_sock_t fd;
+  if (uvwasi == NULL || (si_data == NULL && si_data_len != 0) ||
+      so_datalen == NULL || si_flags != 0)
     return UVWASI_EINVAL;
-
-  err = uvwasi_fd_table_get(uvwasi->fds,
-                            sock,
-                            &wrap,
-                            UVWASI__RIGHTS_SOCKET_BASE,
-                            0);
+  uvwasi_errno_t err = get_socket(uvwasi, sock, UVWASI_RIGHT_FD_WRITE, &wrap, &fd);
   if (err != UVWASI_ESUCCESS)
     return err;
+  return socket_send_locked(uvwasi, wrap, si_data, si_data_len, so_datalen);
+}
 
-  err = uvwasi__setup_ciovs(uvwasi, &bufs, si_data, si_data_len);
-  if (err != UVWASI_ESUCCESS) {
-    uv_mutex_unlock(&wrap->mutex);
-    return err;
+static uvwasi_errno_t socket_send_locked(uvwasi_t* uvwasi, struct uvwasi_fd_wrap_t* wrap,
+                                         const uvwasi_ciovec_t* si_data, uvwasi_size_t si_data_len,
+                                         uvwasi_size_t* so_datalen) {
+  uv_os_sock_t fd = wrap->sock;
+  unsigned int count = 0;
+  unsigned int size = 0;
+  int r = 0;
+#ifdef _WIN32
+  WSABUF bufs[16];
+#else
+  struct iovec bufs[16];
+  struct msghdr msg = {0};
+#endif
+
+  for (uvwasi_size_t i = 0; i < si_data_len; ++i) {
+    size_t len = si_data[i].buf_len;
+    if (len == 0)
+      continue;
+    if (si_data[i].buf == NULL) {
+      put_socket(uvwasi, wrap);
+      return UVWASI_EINVAL;
+    }
+    if (count == sizeof(bufs) / sizeof(bufs[0]) || size == INT_MAX)
+      continue;
+    if (len > INT_MAX - size)
+      len = INT_MAX - size;
+#ifdef _WIN32
+    bufs[count].buf = (char*) si_data[i].buf;
+    bufs[count].len = (ULONG) len;
+#else
+    bufs[count].iov_base = (void*) si_data[i].buf;
+    bufs[count].iov_len = len;
+#endif
+    ++count;
+    size += (unsigned int) len;
   }
-
-  r = uv_try_write((uv_stream_t*) wrap->sock, bufs, si_data_len);
-  uvwasi__free(uvwasi, bufs);
-  uv_mutex_unlock(&wrap->mutex);
+  if (count == 0)
+    goto done;
+#ifndef _WIN32
+  msg.msg_iov = bufs;
+  msg.msg_iovlen = count;
+#endif
+  for (;;) {
+    if (wrap->write_shutdown) {
+      r = UV_EPIPE;
+      break;
+    }
+#ifdef _WIN32
+    DWORD sent;
+    r = WSASend(fd, bufs, count, &sent, 0, NULL, NULL);
+    if (r == 0)
+      r = (int) sent;
+#elif defined(MSG_NOSIGNAL)
+    r = (int) sendmsg(fd, &msg, MSG_NOSIGNAL);
+#else
+    r = (int) sendmsg(fd, &msg, 0);
+#endif
+    if (r >= 0)
+      break;
+    r = socket_error();
+    if (r == UV_EINTR)
+      continue;
+    if (r == UV_EAGAIN && !(wrap->socket_flags & UVWASI_FDFLAG_NONBLOCK)) {
+      r = socket_wait(wrap, 1);
+      if (r == 0)
+        continue;
+    }
+    break;
+  }
+done:
+  put_socket(uvwasi, wrap);
   if (r < 0)
-    return uvwasi__translate_uv_error(r);
-
+    return uvwasi__translate_uv_error(r == UV_ESHUTDOWN ? UV_EPIPE : r);
   *so_datalen = (uvwasi_size_t) r;
   return UVWASI_ESUCCESS;
 }
@@ -2925,42 +3184,36 @@ uvwasi_errno_t uvwasi_sock_shutdown(uvwasi_t* uvwasi,
                                     uvwasi_fd_t sock,
                                     uvwasi_sdflags_t how) {
   struct uvwasi_fd_wrap_t* wrap;
-  uvwasi_errno_t err = 0;
-  shutdown_data_t shutdown_data = {0};
+  uv_os_sock_t fd;
+  uvwasi_errno_t err;
+  int r;
+#ifdef _WIN32
+  const int directions[] = { SD_RECEIVE, SD_SEND, SD_BOTH };
+#else
+  const int directions[] = { SHUT_RD, SHUT_WR, SHUT_RDWR };
+#endif
 
-  if (how & ~UVWASI_SHUT_WR)
-    return UVWASI_ENOTSUP;
-
-  UVWASI_DEBUG("uvwasi_sock_shutdown(uvwasi=%p, sock=%d, how=%d)\n",
-               uvwasi,
-               sock,
-               how);
-
-  if (uvwasi == NULL)
+  if (uvwasi == NULL || how == 0 || (how & ~(UVWASI_SHUT_RD | UVWASI_SHUT_WR)))
     return UVWASI_EINVAL;
-
-  err = uvwasi_fd_table_get(uvwasi->fds,
-                            sock,
-                            &wrap,
-                            UVWASI__RIGHTS_SOCKET_BASE,
-                            0);
+  err = get_socket(uvwasi, sock, UVWASI_RIGHT_SOCK_SHUTDOWN, &wrap, &fd);
   if (err != UVWASI_ESUCCESS)
     return err;
-
-  if (how & UVWASI_SHUT_WR) {
-    err = shutdown_stream_sync(uvwasi, (uv_stream_t*) wrap->sock, &shutdown_data);
-    if (err != UVWASI_ESUCCESS) {
-      uv_mutex_unlock(&wrap->mutex);
-      return err;
-    }
+  do {
+    r = shutdown(fd, directions[how - 1]);
+    if (r < 0)
+      r = socket_error();
+  } while (r == UV_EINTR);
+  if (r == 0 && (how & UVWASI_SHUT_RD)) {
+    uvwasi__free(uvwasi, wrap->peek_buf);
+    wrap->peek_buf = NULL;
+    wrap->peek_capacity = 0;
+    wrap->peek_len = 0;
+    wrap->read_shutdown = 1;
   }
-
-  uv_mutex_unlock(&wrap->mutex);
-
-  if (shutdown_data.status != 0)
-    return uvwasi__translate_uv_error(shutdown_data.status);
-
-  return UVWASI_ESUCCESS;
+  if (r == 0 && (how & UVWASI_SHUT_WR))
+    wrap->write_shutdown = 1;
+  put_socket(uvwasi, wrap);
+  return r == 0 ? UVWASI_ESUCCESS : uvwasi__translate_uv_error(r);
 }
 
 uvwasi_errno_t uvwasi_sock_accept(uvwasi_t* uvwasi,
@@ -2969,107 +3222,64 @@ uvwasi_errno_t uvwasi_sock_accept(uvwasi_t* uvwasi,
                                   uvwasi_fd_t* connect_sock) {
   struct uvwasi_fd_wrap_t* wrap;
   struct uvwasi_fd_wrap_t* connected_wrap;
-  uvwasi_errno_t err = 0;
-  uv_loop_t* sock_loop = NULL;
-  int r = 0;
+  uvwasi_errno_t err;
+  uvwasi_rights_t rights;
+  uv_os_sock_t fd;
+  uv_os_sock_t client;
+  int r;
+  int listening;
+#ifdef _WIN32
+  int len = sizeof(listening);
+#else
+  socklen_t len = sizeof(listening);
+#endif
 
-  UVWASI_DEBUG("uvwasi_sock_accept(uvwasi=%p, sock=%d, flags=%d, "
-               "connect_sock=%p)\n",
-               uvwasi,
-               sock,
-               flags,
-               connect_sock);
-
-  if (uvwasi == NULL || connect_sock == NULL)
+  if (uvwasi == NULL || connect_sock == NULL || (flags & ~UVWASI_FDFLAG_NONBLOCK))
     return UVWASI_EINVAL;
-
-  if (flags & ~UVWASI_FDFLAG_NONBLOCK)
-    return UVWASI_ENOTSUP;
-
-  err = uvwasi_fd_table_get(uvwasi->fds,
-                            sock,
-                            &wrap,
-                            UVWASI__RIGHTS_SOCKET_BASE,
-                            0);
+  err = get_socket(uvwasi, sock, UVWASI_RIGHT_SOCK_ACCEPT, &wrap, &fd);
   if (err != UVWASI_ESUCCESS)
     return err;
-
-  sock_loop = uv_handle_get_loop((uv_handle_t*) wrap->sock);
-  uv_tcp_t* uv_connect_sock = (uv_tcp_t*) uvwasi__malloc(uvwasi, sizeof(uv_tcp_t));
-
-  if (uv_connect_sock == NULL)
-    return UVWASI_ENOMEM;
-
-  uv_tcp_init(sock_loop, uv_connect_sock);
-
-  r = uv_accept((uv_stream_t*) wrap->sock, (uv_stream_t*) uv_connect_sock);
-  if (r != 0) {
-    if (r == UV_EAGAIN) {
-      // if not blocking then just return as we have to wait for a connection
-      if (flags & UVWASI_FDFLAG_NONBLOCK) {
-        err = free_handle_sync(uvwasi, (uv_handle_t*) uv_connect_sock);
-        uv_mutex_unlock(&wrap->mutex);
-        if (err != UVWASI_ESUCCESS) {
-          return err;
-	}
-        return UVWASI_EAGAIN;
-      }
-    } else {
-      err = uvwasi__translate_uv_error(r);
-      goto close_sock_and_error_exit;
-    }
-
-    // request was blocking and we have no connection yet. run
-    // the loop until a connection comes in
-    while (1) {
-      err = 0;
-      if (uv_run(sock_loop, UV_RUN_ONCE) == 0) {
-        err = UVWASI_ECONNABORTED;
-        goto close_sock_and_error_exit;
-      }
-
-      r = uv_accept((uv_stream_t*) wrap->sock, (uv_stream_t*) uv_connect_sock);
-      if (r == UV_EAGAIN) {
-	// still no connection or error so run the loop again
-        continue;
-      }
-
-      if (r != 0) {
-	// An error occurred accepting the connection. Break out of the loop and
-	// report an error.
-        err = uvwasi__translate_uv_error(r);
-        goto close_sock_and_error_exit;
-      }
-
-      // if we get here a new connection was successfully accepted
+  if (getsockopt(fd, SOL_SOCKET, SO_ACCEPTCONN, (char*) &listening, &len) != 0)
+    r = socket_error();
+  else if (!listening)
+    r = UV_EINVAL;
+  else for (;;) {
+    client = accept(fd, NULL, NULL);
+    if (client != UVWASI_SOCKET_NONE) {
+      r = 0;
       break;
     }
+    r = socket_error();
+    if (r == UV_EINTR)
+      continue;
+    if (r == UV_EAGAIN && !((flags | wrap->socket_flags) & UVWASI_FDFLAG_NONBLOCK)) {
+      r = socket_wait(wrap, 0);
+      if (r == 0)
+        continue;
+    }
+    break;
   }
+  rights = wrap->rights_inheriting & UVWASI__RIGHTS_SOCKET_BASE;
+  put_socket(uvwasi, wrap);
+  if (r < 0)
+    return uvwasi__translate_uv_error(r);
 
-  err = uvwasi_fd_table_insert(uvwasi,
-                               uvwasi->fds,
-                               -1,
-                               uv_connect_sock,
-                               NULL,
-                               NULL,
-                               UVWASI_FILETYPE_SOCKET_STREAM,
-                               UVWASI__RIGHTS_SOCKET_BASE,
-                               UVWASI__RIGHTS_SOCKET_INHERITING,
-                               1,
-                               &connected_wrap);
-
-  if (err != UVWASI_ESUCCESS)
-    goto close_sock_and_error_exit;
-
+  r = socket_configure(client);
+  if (r != 0) {
+    uvwasi__socket_close(client);
+    return uvwasi__translate_uv_error(r);
+  }
+  err = uvwasi_fd_table_insert(uvwasi, uvwasi->fds, -1, client,
+                               NULL, NULL, UVWASI_FILETYPE_SOCKET_STREAM,
+                               rights, 0, 0, &connected_wrap);
+  if (err != UVWASI_ESUCCESS) {
+    uvwasi__socket_close(client);
+    return err;
+  }
+  connected_wrap->socket_flags = flags;
   *connect_sock = connected_wrap->id;
-  uv_mutex_unlock(&wrap->mutex);
   uv_mutex_unlock(&connected_wrap->mutex);
   return UVWASI_ESUCCESS;
-
-close_sock_and_error_exit:
-  uvwasi__free(uvwasi, uv_connect_sock);
-  uv_mutex_unlock(&wrap->mutex);
-  return err;
 }
 
 

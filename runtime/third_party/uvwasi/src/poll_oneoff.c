@@ -7,16 +7,20 @@
 static void poll_cb(uv_poll_t* handle, int status, int events) {
   struct uvwasi_poll_oneoff_state_t* state;
   struct uvwasi__poll_fdevent_t* event;
+  uvwasi_size_t i;
 
   uv_poll_stop(handle);
-  event = uv_handle_get_data((uv_handle_t*) handle);
-  event->revents = events;
-
-  if (status != 0)
-    event->error = UVWASI_EIO;
-
   state = uv_loop_get_data(handle->loop);
-  state->result++;
+  for (i = 0; i < state->fdevent_cnt; i++) {
+    event = &state->fdevents[i];
+    if (event->poll_handle != handle)
+      continue;
+    if (status != 0 && event->revents == 0)
+      event->error = UVWASI_EIO;
+    event->revents |= events & event->events;
+    if (event->error != UVWASI_ESUCCESS || event->revents != 0)
+      state->result = 1;
+  }
 }
 
 
@@ -45,6 +49,7 @@ uvwasi_errno_t uvwasi__poll_oneoff_state_init(
   state->uvwasi = NULL;
   state->timeout = 0;
   state->has_timer = 0;
+  state->has_socket = 0;
   state->fdevents = NULL;
   state->poll_handles = NULL;
   state->max_fds = 0;
@@ -82,8 +87,8 @@ uvwasi_errno_t uvwasi__poll_oneoff_state_init(
 
 error_exit:
   uv_loop_close(&state->loop);
-  uvwasi__free(state->uvwasi, state->fdevents);
-  uvwasi__free(state->uvwasi, state->poll_handles);
+  uvwasi__free(uvwasi, state->fdevents);
+  uvwasi__free(uvwasi, state->poll_handles);
   return err;
 }
 
@@ -104,17 +109,18 @@ uvwasi_errno_t uvwasi__poll_oneoff_state_cleanup(
     uv_close((uv_handle_t*) &state->timer, NULL);
   }
 
-  for (i = 0; i < state->fdevent_cnt; i++) {
-    event = &state->fdevents[i];
-
-    if (event->is_duplicate_fd == 0 && event->wrap != NULL)
-      uv_mutex_unlock(&event->wrap->mutex);
-  }
-
   for (i = 0; i < state->handle_cnt; i++)
     uv_close((uv_handle_t*) &state->poll_handles[i], NULL);
 
-  uv_run(&state->loop, UV_RUN_NOWAIT);
+  uv_run(&state->loop, UV_RUN_DEFAULT);
+
+  for (i = 0; i < state->fdevent_cnt; i++) {
+    event = &state->fdevents[i];
+    if (event->wrap != NULL)
+      uv_mutex_unlock(&event->wrap->mutex);
+    if (event->sock != UVWASI_SOCKET_NONE)
+      uvwasi__socket_close(event->sock);
+  }
 
   state->max_fds = 0;
   state->fdevent_cnt = 0;
@@ -174,6 +180,8 @@ uvwasi_errno_t uvwasi__poll_oneoff_state_add_fdevent(
   event = &state->fdevents[state->fdevent_cnt];
   fd = subscription->u.fd_readwrite.fd;
   type = subscription->type;
+  event->fd = fd;
+  event->sock = UVWASI_SOCKET_NONE;
 
   if (type == UVWASI_EVENTTYPE_FD_READ) {
     event->events = UV_DISCONNECT | UV_READABLE;
@@ -185,63 +193,77 @@ uvwasi_errno_t uvwasi__poll_oneoff_state_add_fdevent(
     return UVWASI_EINVAL;
   }
 
-  /* Check if the same file descriptor is already being polled. If so, use the
-     wrap and poll handle from the first descriptor. The reasons are that libuv
-     does not support polling the same fd more than once at the same time, and
-     uvwasi has the fd's mutex locked. */
-  event->is_duplicate_fd = 0;
   for (i = 0; i < state->fdevent_cnt; i++) {
     dup = &state->fdevents[i];
-    if (dup->wrap->id == fd) {
-      event->is_duplicate_fd = 1;
-      event->wrap = dup->wrap;
-      event->poll_handle = dup->poll_handle;
-      err = event->error;
+    if (dup->fd != fd)
+      continue;
+    err = dup->error;
+    if (err != UVWASI_ESUCCESS)
       goto poll_config_done;
+    if ((rights & ~dup->rights_base) != 0)
+      return UVWASI_ENOTCAPABLE;
+    event->socket_read_events = dup->socket_read_events;
+    event->poll_handle = dup->poll_handle;
+    if ((event->events & ~dup->poll_events) != 0) {
+      r = uv_poll_start(dup->poll_handle, dup->poll_events | event->events,
+                        poll_cb);
+      if (r != 0)
+        return uvwasi__translate_uv_error(r);
+      dup->poll_events |= event->events;
     }
+    goto poll_config_done;
   }
 
   /* Get the file descriptor. If UVWASI_EBADF is returned, continue on, but
      don't do any polling with the handle. */
   err = uvwasi_fd_table_get(state->uvwasi->fds, fd, &event->wrap, rights, 0);
   if (err == UVWASI_EBADF)
-    event->wrap = NULL;
-  else if (err != UVWASI_ESUCCESS)
+    goto poll_config_done;
+  if (err != UVWASI_ESUCCESS)
     return err;
 
-  if (err == UVWASI_ESUCCESS) {
-    /* The fd is valid, so setup the poll handle. */
-    poll_handle = &state->poll_handles[state->handle_cnt];
-    r = uv_poll_init(&state->loop, poll_handle, event->wrap->fd);
-
-    if (r != 0) {
-      /* If uv_poll_init() fails (for example on Windows because only sockets
-         are supported), set the error for this event to UVWASI_EBADF, but don't
-         do any polling with the handle. */
-      uv_mutex_unlock(&event->wrap->mutex);
+  event->rights_base = event->wrap->rights_base;
+  poll_handle = &state->poll_handles[state->handle_cnt];
+  if (event->wrap->sock != UVWASI_SOCKET_NONE) {
+    state->has_socket = 1;
+    if (event->wrap->peek_len != 0)
+      event->socket_read_events = UV_READABLE;
+    else if (event->wrap->read_shutdown)
+      event->socket_read_events = UV_READABLE | UV_DISCONNECT;
+    r = uvwasi__socket_duplicate(event->wrap->sock, &event->sock);
+    uv_mutex_unlock(&event->wrap->mutex);
+    event->wrap = NULL;
+    if (r != 0)
       return uvwasi__translate_uv_error(r);
-    } else {
-      r = uv_poll_start(poll_handle,
-                        event->events,
-                        poll_cb);
-      if (r != 0) {
-        uv_mutex_unlock(&event->wrap->mutex);
-        uv_close((uv_handle_t*) poll_handle, NULL);
-        return uvwasi__translate_uv_error(r);
-      }
-
-      uv_handle_set_data((uv_handle_t*) poll_handle,
-                         (void*) &state->fdevents[state->fdevent_cnt]);
-      event->poll_handle = poll_handle;
-      state->handle_cnt++;
-    }
+    r = uv_poll_init_socket(&state->loop, poll_handle, event->sock);
+  } else {
+    r = uv_poll_init(&state->loop, poll_handle, event->wrap->fd);
   }
+
+  if (r != 0) {
+    if (event->wrap != NULL)
+      uv_mutex_unlock(&event->wrap->mutex);
+    if (event->sock != UVWASI_SOCKET_NONE)
+      uvwasi__socket_close(event->sock);
+    return uvwasi__translate_uv_error(r);
+  }
+  event->poll_handle = poll_handle;
+  state->handle_cnt++;
+  r = uv_poll_start(poll_handle, event->events, poll_cb);
+  if (r != 0) {
+    state->fdevent_cnt++;
+    return uvwasi__translate_uv_error(r);
+  }
+  event->poll_events = event->events;
 
 poll_config_done:
   event->type = type;
   event->userdata = subscription->userdata;
   event->error = err;
-  event->revents = 0;
+  if (type == UVWASI_EVENTTYPE_FD_READ)
+    event->revents = event->socket_read_events;
+  if (err != UVWASI_ESUCCESS || event->revents != 0)
+    state->result = 1;
   state->fdevent_cnt++;
   return UVWASI_ESUCCESS;
 }
@@ -252,6 +274,11 @@ uvwasi_errno_t uvwasi__poll_oneoff_run(
                                     ) {
   int r;
 
+  if (state->result != 0) {
+    uv_run(&state->loop, UV_RUN_NOWAIT);
+    return UVWASI_ESUCCESS;
+  }
+
   if (state->has_timer == 1) {
     r = uv_timer_start(&state->timer, timeout_cb, state->timeout, 0);
     if (r != 0)
@@ -259,6 +286,12 @@ uvwasi_errno_t uvwasi__poll_oneoff_run(
 
     if (state->fdevent_cnt > 0)
       uv_unref((uv_handle_t*) &state->timer);
+  }
+
+  if (state->has_socket) {
+    while (state->result == 0 && uv_run(&state->loop, UV_RUN_ONCE) != 0)
+      ;
+    return UVWASI_ESUCCESS;
   }
 
   r = uv_run(&state->loop, UV_RUN_DEFAULT);

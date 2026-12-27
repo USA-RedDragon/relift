@@ -5,13 +5,23 @@
 #include "uv.h"
 #include "wasi_types.h"
 
+#define UVWASI_SOCKET_NONE ((uv_os_sock_t) -1)
+
 struct uvwasi_s;
 struct uvwasi_options_s;
 
 struct uvwasi_fd_wrap_t {
   uvwasi_fd_t id;
   uv_file fd;
-  uv_tcp_t* sock;
+  uv_os_sock_t sock;
+  char* peek_buf;
+  size_t peek_len;
+  size_t peek_capacity;
+  uvwasi_fdflags_t socket_flags;
+  unsigned int socket_users;
+  int socket_closed;
+  int read_shutdown;
+  int write_shutdown;
   char* path;
   char* real_path;
   char* normalized_path;
@@ -21,6 +31,10 @@ struct uvwasi_fd_wrap_t {
   int preopen;
   uv_mutex_t mutex;
 };
+
+void uvwasi__socket_close(uv_os_sock_t sock);
+int uvwasi__socket_duplicate(uv_os_sock_t sock, uv_os_sock_t* out);
+void uvwasi__fd_dispose(struct uvwasi_s* wasi, struct uvwasi_fd_wrap_t* entry);
 
 struct uvwasi_fd_table_t {
   struct uvwasi_fd_wrap_t** fds;
@@ -36,7 +50,7 @@ void uvwasi_fd_table_free(struct uvwasi_s* uvwasi,
 uvwasi_errno_t uvwasi_fd_table_insert(struct uvwasi_s* uvwasi,
                                       struct uvwasi_fd_table_t* table,
                                       uv_file fd,
-                                      uv_tcp_t* sock,
+                                      uv_os_sock_t sock,
                                       const char* mapped_path,
                                       const char* real_path,
                                       uvwasi_filetype_t type,
@@ -51,7 +65,7 @@ uvwasi_errno_t uvwasi_fd_table_insert_preopen(struct uvwasi_s* uvwasi,
                                               const char* real_path);
 uvwasi_errno_t uvwasi_fd_table_insert_preopen_socket(struct uvwasi_s* uvwasi,
                                               struct uvwasi_fd_table_t* table,
-                                              uv_tcp_t* sock);
+                                              uv_os_sock_t sock);
 uvwasi_errno_t uvwasi_fd_table_get(struct uvwasi_fd_table_t* table,
                                    const uvwasi_fd_t id,
                                    struct uvwasi_fd_wrap_t** wrap,

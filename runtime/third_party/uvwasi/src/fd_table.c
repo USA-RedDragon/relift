@@ -37,7 +37,7 @@ static uvwasi_errno_t uvwasi__insert_stdio(uvwasi_t* uvwasi,
   err = uvwasi_fd_table_insert(uvwasi,
                                table,
                                fd,
-                               NULL,
+                               UVWASI_SOCKET_NONE,
                                name,
                                name,
                                type,
@@ -59,7 +59,7 @@ static uvwasi_errno_t uvwasi__insert_stdio(uvwasi_t* uvwasi,
 uvwasi_errno_t uvwasi_fd_table_insert(uvwasi_t* uvwasi,
                                       struct uvwasi_fd_table_t* table,
                                       uv_file fd,
-                                      uv_tcp_t* sock,
+                                      uv_os_sock_t sock,
                                       const char* mapped_path,
                                       const char* real_path,
                                       uvwasi_filetype_t type,
@@ -112,7 +112,7 @@ uvwasi_errno_t uvwasi_fd_table_insert(uvwasi_t* uvwasi,
     err = uvwasi__normalize_path(mp_copy, mp_len, np_copy, mp_len);
     if (err) {
       uvwasi__free(uvwasi, entry);
-      goto exit;
+      return err;
     }
   }
 
@@ -153,17 +153,25 @@ uvwasi_errno_t uvwasi_fd_table_insert(uvwasi_t* uvwasi,
     }
   }
 
-  table->fds[index] = entry;
-
   r = uv_mutex_init(&entry->mutex);
   if (r != 0) {
+    uvwasi__free(uvwasi, entry);
     err = uvwasi__translate_uv_error(r);
     goto exit;
   }
 
+  table->fds[index] = entry;
   entry->id = index;
   entry->fd = fd;
   entry->sock = sock;
+  entry->peek_buf = NULL;
+  entry->peek_len = 0;
+  entry->peek_capacity = 0;
+  entry->socket_flags = 0;
+  entry->socket_users = 0;
+  entry->socket_closed = 0;
+  entry->read_shutdown = 0;
+  entry->write_shutdown = 0;
   entry->path = mp_copy;
   entry->real_path = rp_copy;
   entry->normalized_path = np_copy;
@@ -238,6 +246,22 @@ error_exit:
 }
 
 
+void uvwasi__fd_dispose(uvwasi_t* wasi, struct uvwasi_fd_wrap_t* entry) {
+  if (entry->sock != UVWASI_SOCKET_NONE)
+    uvwasi__socket_close(entry->sock);
+  uv_mutex_destroy(&entry->mutex);
+  uvwasi__free(wasi, entry->peek_buf);
+  uvwasi__free(wasi, entry);
+}
+
+static void retire_locked(uvwasi_t* wasi, struct uvwasi_fd_wrap_t* entry) {
+  entry->socket_closed = 1;
+  int dispose = entry->socket_users == 0;
+  uv_mutex_unlock(&entry->mutex);
+  if (dispose)
+    uvwasi__fd_dispose(wasi, entry);
+}
+
 void uvwasi_fd_table_free(uvwasi_t* uvwasi, struct uvwasi_fd_table_t* table) {
   struct uvwasi_fd_wrap_t* entry;
   uint32_t i;
@@ -251,8 +275,7 @@ void uvwasi_fd_table_free(uvwasi_t* uvwasi, struct uvwasi_fd_table_t* table) {
     if (entry == NULL)
       continue;
 
-    uv_mutex_destroy(&entry->mutex);
-    uvwasi__free(uvwasi, entry);
+    uvwasi__fd_dispose(uvwasi, entry);
   }
 
   if (table->fds != NULL) {
@@ -294,7 +317,7 @@ uvwasi_errno_t uvwasi_fd_table_insert_preopen(uvwasi_t* uvwasi,
   return uvwasi_fd_table_insert(uvwasi,
                                 table,
                                 fd,
-                                NULL,
+                                UVWASI_SOCKET_NONE,
                                 path,
                                 real_path,
                                 UVWASI_FILETYPE_DIRECTORY,
@@ -307,8 +330,8 @@ uvwasi_errno_t uvwasi_fd_table_insert_preopen(uvwasi_t* uvwasi,
 
 uvwasi_errno_t uvwasi_fd_table_insert_preopen_socket(uvwasi_t* uvwasi,
                                               struct uvwasi_fd_table_t* table,
-                                              uv_tcp_t* sock) {
-  if (table == NULL || sock == NULL)
+                                              uv_os_sock_t sock) {
+  if (table == NULL || sock == UVWASI_SOCKET_NONE)
     return UVWASI_EINVAL;
 
   return uvwasi_fd_table_insert(uvwasi,
@@ -367,13 +390,12 @@ uvwasi_errno_t uvwasi_fd_table_get_nolock(struct uvwasi_fd_table_t* table,
   if (entry == NULL || entry->id != id)
     return UVWASI_EBADF;
 
-  /* Validate that the fd has the necessary rights. */
+  uv_mutex_lock(&entry->mutex);
   if ((~entry->rights_base & rights_base) != 0 ||
       (~entry->rights_inheriting & rights_inheriting) != 0) {
+    uv_mutex_unlock(&entry->mutex);
     return UVWASI_ENOTCAPABLE;
   }
-
-  uv_mutex_lock(&entry->mutex);
   *wrap = entry;
   return UVWASI_ESUCCESS;
 }
@@ -395,10 +417,10 @@ uvwasi_errno_t uvwasi_fd_table_remove_nolock(uvwasi_t* uvwasi,
   if (entry == NULL || entry->id != id)
     return UVWASI_EBADF;
 
-  uv_mutex_destroy(&entry->mutex);
-  uvwasi__free(uvwasi, entry);
   table->fds[id] = NULL;
   table->used--;
+  uv_mutex_lock(&entry->mutex);
+  retire_locked(uvwasi, entry);
   return UVWASI_ESUCCESS;
 }
 
@@ -439,8 +461,11 @@ uvwasi_errno_t uvwasi_fd_table_renumber(struct uvwasi_s* uvwasi,
   uv_mutex_lock(&src_entry->mutex);
 
   /* Close the existing destination descriptor. */
-  r = uv_fs_close(NULL, &req, dst_entry->fd, NULL);
-  uv_fs_req_cleanup(&req);
+  r = 0;
+  if (dst_entry->sock == UVWASI_SOCKET_NONE) {
+    r = uv_fs_close(NULL, &req, dst_entry->fd, NULL);
+    uv_fs_req_cleanup(&req);
+  }
   if (r != 0) {
     uv_mutex_unlock(&src_entry->mutex);
     uv_mutex_unlock(&dst_entry->mutex);
@@ -455,10 +480,7 @@ uvwasi_errno_t uvwasi_fd_table_renumber(struct uvwasi_s* uvwasi,
   table->fds[src] = NULL;
   table->used--;
 
-  /* Clean up what's left of the old destination entry. */
-  uv_mutex_unlock(&dst_entry->mutex);
-  uv_mutex_destroy(&dst_entry->mutex);
-  uvwasi__free(uvwasi, dst_entry);
+  retire_locked(uvwasi, dst_entry);
 
   err = UVWASI_ESUCCESS;
 exit:

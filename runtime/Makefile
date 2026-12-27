@@ -2702,9 +2702,20 @@ $(BUILD)/console_close_test: core/tests/console/close.c core/tests/console/direc
 	$(CC) $(filter-out -MMD -MP,$(CFLAGS_BASE)) -D_WIN32 -DRL_STATIC_RUNTIME -Icore/tests/console -Icore/include \
 		-ffunction-sections -Wl,--gc-sections -pthread $< core/finish.c -o $@
 
-.PHONY: test-host-wasi
+.PHONY: test-host-wasi test-wasi-sockets
 
-test-host-wasi:
+test-wasi-sockets:
+	@mkdir -p $(BUILD)/wasi-output
+	$(CC) $(filter-out $(WARN) -MMD -MP,$(CFLAGS_BASE)) -Dpoll=wasi_socket_test_poll \
+		-Ithird_party/uvwasi/include -Ithird_party/uvwasi/src \
+		cpus/wasm/tests/wasi_sockets.c third_party/uvwasi/src/*.c $$(pkg-config --cflags --libs libuv) \
+		-o $(BUILD)/wasi-output/wasi-sockets
+	@ulimit -c 0; rc=0; for case in scatter peek eof flags send shutdown accept \
+		unrelated-progress same-fd-progress concurrent-shutdown concurrent-close concurrent-renumber; do \
+		echo "WASI sockets: $$case"; $(BUILD)/wasi-output/wasi-sockets $$case || rc=1; \
+	done; exit $$rc
+
+test-host-wasi: test-wasi-sockets
 	@mkdir -p $(BUILD)/wasi-output
 	sh cpus/wasm/tests/wasi-iovs.sh $(abspath $(BUILD))/wasi-output
 	$(CC) $(filter-out $(WARN) -MMD -MP,$(CFLAGS_BASE)) $(CORE_INC) -Icpus/wasm -Icpus/wasm/include \

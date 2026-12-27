@@ -8,11 +8,15 @@ struct uvwasi_s;
 
 struct uvwasi__poll_fdevent_t {
   struct uvwasi_fd_wrap_t* wrap;
+  uvwasi_fd_t fd;
+  uv_os_sock_t sock;
+  uvwasi_rights_t rights_base;
   uvwasi_userdata_t userdata;
   uvwasi_eventtype_t type;
   uvwasi_errno_t error;
   uv_poll_t* poll_handle;
-  int is_duplicate_fd;
+  int poll_events;
+  int socket_read_events;
   int events;
   int revents;
 };
@@ -26,6 +30,7 @@ struct uvwasi_poll_oneoff_state_t {
   uv_loop_t loop;
   uvwasi_size_t max_fds;
   int has_timer;
+  int has_socket;
   uvwasi_size_t fdevent_cnt;
   uvwasi_size_t handle_cnt;
   int result;

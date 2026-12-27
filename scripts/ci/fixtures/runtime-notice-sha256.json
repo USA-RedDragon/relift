@@ -155,7 +155,7 @@
       "runtime/third_party/libuv/LICENSE-extra": "262c44bd2cdba037e6d2a82fba15f5800d292bc993a6f5d6b6ea487744d02836"
     },
     "uvwasi": {
-      "runtime/third_party/uvwasi/NOTICE": "65327ee4897cd2da1178df6ce7bced3b17d8b24ac691c1de9f52ac2e094ffa69",
+      "runtime/third_party/uvwasi/NOTICE": "0d223df6b637f89d0ee79f2533e1eaa198792d3336f4a1b80b7aaef34f4b38fc",
       "runtime/third_party/uvwasi/LICENSE": "3a94b84af77767e64afdf5fc31d4196810c9717ce2ac2be089f06fec4bfc0e99"
     },
     "Zstandard": {
@@ -220,7 +220,7 @@
       "vendor/aosp-libcore/xml/src/main/java/org/xmlpull/v1/LICENSE.txt": "4eeafa29d1d9a0cdbdad0f5178cd553527329b57b5808ffe912cb9c698343612"
     },
     "AMD GFX10 addrlib swizzle equations": {
-      "runtime/guests/orbis/LICENSE-addrlib": "728027e1c35936498b410feb04d16e309eee005f1d4559407c604061dcba5a64"
+      "runtime/guests/orbis/LICENSE-addrlib": "323b90051490725cac9d7a26501478d1e094eb9a58f3eedad42b2dcc2a4ceaee"
     },
     "DualSense adaptive trigger effects": {
       "runtime/guests/orbis/LICENSE-pad-effects": "d0b3510a15f284da0fb4106c5f39bba2fb126d57b5890932303ce35b9670b1e1"
