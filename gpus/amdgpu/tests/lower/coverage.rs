@@ -88,7 +88,7 @@ fn survey() -> Survey {
         words.push(0xbf81_0000);
         let p = Isa::Ps5.decode_all(&words).expect("PS5 program");
         let mut o = options();
-        if name == "V_RCP_IFLAG_F32" {
+        if matches!(name.as_str(), "V_RCP_IFLAG_F32" | "V_EXP_F32" | "V_LOG_F32") {
             o.float_mode = 0xc0;
             o.ieee = false;
         }
@@ -173,4 +173,4 @@ fn the_ps5_coverage_rows_are_current() {
 }
 
 /// The instructions (by name) of which at least one form lowers.
-const LOWERED: usize = 439;
+const LOWERED: usize = 441;

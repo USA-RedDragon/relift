@@ -1,0 +1,53 @@
+//! Shared bucket lookup for sparse signed corrections to fixed-point cubics.
+
+use super::tx::Tx;
+use relift_gpu_nv::spirv::op;
+
+impl Tx {
+    fn cubic_pair(&mut self, table: u32, offset: u32, index: u32) -> u32 {
+        let word = self.opk(op::SHIFT_RIGHT_LOGICAL, index, 1);
+        let word = self.opk(op::I_ADD, word, offset);
+        let pair = self.m.table_load(table, word);
+        let shift = self.opk(op::BITWISE_AND, index, 1);
+        let shift = self.opk(op::I_MUL, shift, 16);
+        let half = self.op(op::SHIFT_RIGHT_LOGICAL, pair, shift);
+        self.opk(op::BITWISE_AND, half, 65535)
+    }
+
+    /// Each bucket contains at most 256 sorted (low 15 bits, sign) pairs.
+    pub(super) fn cubic_correction(
+        &mut self,
+        table: u32,
+        first: u32,
+        buckets: u32,
+        key: u32,
+    ) -> u32 {
+        let high = self.opk(op::SHIFT_RIGHT_LOGICAL, key, 15);
+        let index = self.opk(op::I_ADD, high, first);
+        let bounds = self.m.table_load(table, index);
+        let present = self.testk(op::I_NOT_EQUAL, bounds, u32::MAX);
+        let zero = self.cu(0);
+        let bounds = self.sel(present, bounds, zero);
+        let mut index = self.opk(op::BITWISE_AND, bounds, 65535);
+        let end = self.opk(op::SHIFT_RIGHT_LOGICAL, bounds, 16);
+        let low = self.opk(op::BITWISE_AND, key, 32767);
+        let offset = first + buckets;
+        for bit in (0..8).rev() {
+            let next = self.opk(op::I_ADD, index, 1 << bit);
+            let small = self.test(op::U_LESS_THAN, next, end);
+            let next = self.sel(small, next, end);
+            let pair = self.cubic_pair(table, offset, next);
+            let candidate = self.opk(op::SHIFT_RIGHT_LOGICAL, pair, 1);
+            let take = self.test(op::U_LESS_THAN_EQUAL, candidate, low);
+            index = self.sel(take, next, index);
+        }
+        let pair = self.cubic_pair(table, offset, index);
+        let candidate = self.opk(op::SHIFT_RIGHT_LOGICAL, pair, 1);
+        let hit = self.test(op::I_EQUAL, candidate, low);
+        let hit = self.and_b(hit, present);
+        let up = self.opk(op::BITWISE_AND, pair, 1);
+        let up = self.nz(up);
+        let delta = self.selk(up, 1, u32::MAX);
+        self.sel(hit, delta, zero)
+    }
+}

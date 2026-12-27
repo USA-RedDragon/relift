@@ -85,6 +85,53 @@ fn ps5_wave64_rows_stage_aliased_sources_on_each_half() {
 }
 
 #[test]
+fn ps5_exp_log_masked_compute_widths() {
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options};
+    let inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![u32::MAX; 64],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    for width in [32, 64] {
+        let mut o = Options::compute_wave(2, [width, 1, 1], 0, 0);
+        o.wave64 = width == 64;
+        o.float_mode = 0xc0;
+        o.ieee = false;
+        for (inst, expected) in [
+            (vop1(37, 1, v(2)), 0x40800000),
+            (vop1(39, 1, v(2)), 0x3f800000),
+            (vec![0x7e024ef9, 0x00060602], 0x3f800000),
+        ] {
+            let mut code = vec![
+                vop2(26, 3, int(2), 0),
+                vop1(1, 1, int(7)),
+                [vop1(1, 2, LIT), vec![0x40000000]].concat(),
+            ];
+            if o.wave64 {
+                code.push(sop1(3, EXEC_LO, int(0)));
+            }
+            code.push(inst);
+            code.push(sop1(3, EXEC_LO, int(-1)));
+            code.push(global(28, 0, 3, 1, 0, 0));
+            let program = Isa::Ps5.decode_all(&prog(&code)).unwrap();
+            let spv = Isa::Ps5.lower(&program, &o).unwrap();
+            spirv_val(&spv);
+            let out = execute_module(&spv, &o, &inv, [0; 3], 0);
+            assert_eq!(out.abi[ABI_FAULT as usize], 0);
+            for (lane, &value) in out.mem.iter().enumerate() {
+                let want = match (width, lane) {
+                    (64, 0..32) => 7,
+                    (32, 32..) => u32::MAX,
+                    _ => expected,
+                };
+                assert_eq!(value, want, "width={width} lane={lane}");
+            }
+        }
+    }
+}
+
+#[test]
 fn ps5_wave64_image_fault_uses_both_halves() {
     use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options, fault};
     let mut o = Options::compute_wave(16, [33, 1, 1], 0, 0);
@@ -642,6 +689,120 @@ fn check_double(opcode: u32, src: u32, acc: usize, name: &str) {
                 [if scale { doubled } else { plain }; 32]
             );
         }
+    }
+}
+
+#[test]
+fn ps5_log_matches_native_dword_forms_only() {
+    let mut w = Wave::new();
+    let pairs = [
+        (0, 0xff800000),
+        (0x80000000, 0xff800000),
+        (0x007fffff, 0xff800000),
+        (0x807fffff, 0xff800000),
+        (0x00800000, 0xc2fc0000),
+        (0x80800000, 0xffc00000),
+        (0x3f800000, 0),
+        (0x3f800001, 0x3438aa3b),
+        (0x3f800040, 0x3738aa0d),
+        (0x3f83ffff, 0x3d35d66f),
+        (0x3f840000, 0x3d35d69c),
+        (0x3f880001, 0x3db31fce),
+        (0x3fffffff, 0x3f7fffff),
+        (0x3f7fffff, 0xb3b8aa3c),
+        (0x3f7c0000, 0xbcba1f74),
+        (0x3f7ffff0, 0xb5b8aa41),
+        (0x7f800000, 0x7f800000),
+        (0xff800000, 0xffc00000),
+        (0x7fc01234, 0x7fc01234),
+        (0xff800001, 0xff800001),
+    ];
+    for (lane, (x, _)) in pairs.iter().enumerate() {
+        w.v[2][lane] = *x;
+    }
+    let mut o = options();
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    for part in [vop1(39, 1, v(2)), vec![0x7e024ef9, 0x00060602]] {
+        let p = Isa::Ps5.decode_all(&prog(&[part])).unwrap();
+        let spv = Isa::Ps5.lower(&p, &o).unwrap();
+        spirv_val(&spv);
+        let out = run_module(&Module::parse(&spv), &w);
+        for (lane, (x, y)) in pairs.iter().enumerate() {
+            assert_eq!(out.v[1][lane], *y, "{x:08x}");
+        }
+        for (mode, ieee) in [(0xf0, false), (0xc0, true), (0xc1, false)] {
+            let mut other = options();
+            other.float_mode = mode;
+            other.ieee = ieee;
+            assert!(
+                Isa::Ps5
+                    .lower(&p, &other)
+                    .is_err_and(|e| e.to_string().contains("V_LOG_F32"))
+            );
+        }
+    }
+    for bit in [8, 11, 13, 14, 16, 19, 20, 21, 23, 24] {
+        let part = vec![0x7e024ef9, 0x00060602 ^ (1 << bit)];
+        let q = Isa::Ps5.decode_all(&prog(&[part])).unwrap();
+        assert!(
+            Isa::Ps5
+                .lower(&q, &o)
+                .is_err_and(|e| e.to_string().contains("V_LOG_F32"))
+        );
+    }
+}
+
+#[test]
+fn ps5_exp_matches_native_bits_only_in_measured_mode() {
+    let mut w = Wave::new();
+    let pairs = [
+        (0, 0x3f800000),
+        (0x80000000, 0x3f800000),
+        (1, 0x3f800000),
+        (0x807fffff, 0x3f800000),
+        (0x3f80002c, 0x4000001e),
+        (0x3f80477b, 0x40003196),
+        (0x3f000000, 0x3fb504f3),
+        (0xbf800001, 0x3efffffe),
+        (0xc2fc0000, 0x00800000),
+        (0xc2fc0001, 0),
+        (0x42ffffff, 0x7f7fffa7),
+        (0x43000000, 0x7f800000),
+        (0x7f800000, 0x7f800000),
+        (0xff800000, 0),
+        (0x7fc01234, 0x7fc01234),
+        (0xff800001, 0xff800001),
+    ];
+    for (lane, (x, _)) in pairs.iter().enumerate() {
+        w.v[2][lane] = *x;
+    }
+    let mut o = options();
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let p = Isa::Ps5.decode_all(&prog(&[vop1(37, 1, v(2))])).unwrap();
+    let spv = Isa::Ps5.lower(&p, &o).unwrap();
+    spirv_val(&spv);
+    let out = run_module(&Module::parse(&spv), &w);
+    for (lane, (x, y)) in pairs.iter().enumerate() {
+        assert_eq!(out.v[1][lane], *y, "{x:08x}");
+    }
+    for part in [vop1(37, 1, 0), vop3m(421, 1, [v(2), 0, 0], 1, 0, 0)] {
+        let q = Isa::Ps5.decode_all(&prog(&[part])).unwrap();
+        assert!(
+            Isa::Ps5
+                .lower(&q, &o)
+                .is_err_and(|e| e.to_string().contains("V_EXP_F32"))
+        );
+    }
+    for (mode, ieee) in [(0xf0, false), (0xc0, true), (0xc1, false)] {
+        o.float_mode = mode;
+        o.ieee = ieee;
+        assert!(
+            Isa::Ps5
+                .lower(&p, &o)
+                .is_err_and(|e| e.to_string().contains("V_EXP_F32"))
+        );
     }
 }
 
