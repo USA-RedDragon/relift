@@ -1114,11 +1114,12 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                     }
                     continue;
                 }
-                if (kind == 13) {
+                if (kind == 13 || kind == 27) {
                     /** @brief At pixel center t=(2x+1)/64 is the second vertex's screen weight.
                      * Its W=2 gives u=2*(t/2)/(1-t/2); sample the 8-wide red ramp. */
                     unsigned u = 16 * (2 * x + 1) / (128 - (2 * x + 1));
-                    uint32_t red = x < 16 ? (u * 32) * 0x01010101u : 0;
+                    unsigned channel = kind == 27 ? rl_ld32(mem, DATA + 0x68) : u * 32;
+                    uint32_t red = x < 16 ? channel * 0x01010101u : 0;
                     /** @brief AOT half-up of 0.5 must produce 128 even on hosts that convert the tie to 127. */
                     uint32_t bypass = x < 16 ? 0x80808080u : 0;
                     if (value != red || rl_ld32(mem, DATA + 0x3000 + off) != bypass ||
@@ -3855,6 +3856,28 @@ static void submit_graphics(enum graphics_feature feature)
             else
                 CHECK_EQ(rc, 33);
             fprintf(stderr, "GFX10 guarded perspective: %s\n", unsupported ? "device refusal" : "17/0/17 matched");
+#include "size_spv.inc"
+            image[0x4C] = 27;
+            for (unsigned axis = 0; axis < 2; axis++) {
+                joined[0] = SizeRows[axis];
+                memcpy(image + (SHADER - DATA) + 0x200, joined[0].code, joined[0].code_bytes);
+                uint32_t base = sample[13] | (1u << 12);
+                memcpy(image + 0x643C, &base, 4);
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "perspective single-level"));
+                memcpy(image + 0x6430, sample + 10, 32);
+                if (unsupported)
+                    continue;
+                for (unsigned tiny = 0; tiny < 2; tiny++) {
+                    uint32_t w = tiny ? 1 : 7, h = tiny ? 1 : 3;
+                    uint32_t extent[] = { ((w - 1) << 30) | (56 << 20), 0x80000000u | ((w - 1) >> 2) | ((h - 1) << 14) };
+                    memcpy(image + 0x6434, extent, sizeof extent);
+                    image[0x68] = (axis ? h : w) * 8;
+                    rc = in_child(run_it, &a, out, sizeof out);
+                    fprintf(stderr, "GFX10 size %ux%u %s: %s\n", w, h, axis ? "height" : "width",
+                            rc == 33 ? "17/0/17 matched" : out);
+                    CHECK_EQ(rc, 33);
+                }
+            }
             return;
         }
         rl_orbis_pm4_callbacks callbacks = { .user = &p, .draw = unordered_draw };
