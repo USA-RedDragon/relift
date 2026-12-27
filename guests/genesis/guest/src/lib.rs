@@ -1,0 +1,123 @@
+//! Ahead-of-time Genesis code for the cartridge and recovered Z80 uploads.
+
+mod frontend;
+pub mod m68k;
+mod z80;
+
+use std::collections::BTreeMap;
+
+use relift_emit::{Function, Insn, Options, Output};
+use relift_genesis_analyze::{Config, analyze};
+use relift_ir::Block;
+use sha2::{Digest, Sha256};
+
+use frontend::{Bus, devices};
+
+/// Separate translation units because each CPU defines its own context ABI.
+#[derive(Debug)]
+pub struct Lifted {
+    pub units: Vec<Unit>,
+    /// Defines `md_program`, which installs both tables in the machine config.
+    pub program_c: String,
+}
+
+#[derive(Debug)]
+pub struct Unit {
+    pub dir: String,
+    pub output: Output,
+    /// Discovered instructions, excluding generated interrupt and fault blocks.
+    pub instructions: usize,
+}
+
+type Blocks = BTreeMap<u64, (Block, u64)>;
+
+fn emit_unit(
+    bus: &Bus<'_>,
+    name: &str,
+    blocks: &Blocks,
+    image_id: [u8; 32],
+) -> Result<Output, String> {
+    let functions: Vec<_> = blocks
+        .iter()
+        .map(|(&entry, (block, raw))| Function {
+            entry,
+            name: format!("{name}_{entry:x}"),
+            guest_name: None,
+            span: u64::from(block.len.max(1)),
+            insts: BTreeMap::from([(entry, Insn::Lifted { block, raw: *raw })]),
+            tables: BTreeMap::new(),
+            pads: Default::default(),
+            guesses: BTreeMap::new(),
+            entries: BTreeMap::new(),
+        })
+        .collect();
+    let opts = Options {
+        unit_name: name.into(),
+        unit_symbol: format!("rl_unit_{name}"),
+        io_map: devices(),
+        image_id,
+        regs_in_context: true,
+        ..Options::default()
+    };
+    let output = relift_emit::emit(bus, &functions, &[], &opts);
+    if output.undefined != 0 {
+        return Err(format!(
+            "{name}: {} undefined instructions",
+            output.undefined
+        ));
+    }
+    Ok(output)
+}
+
+/// Discover and lift one normalized cartridge. Indirect targets not proved
+/// by discovery are left to the runtime's named dispatch miss.
+///
+/// # Errors
+/// A missing reset instruction, conflicting uploaded opcodes at the same
+/// address, or a block that cannot be lifted or emitted.
+pub fn lift(rom: &[u8]) -> Result<Lifted, String> {
+    let reset = rom.get(4..8).ok_or("missing reset vector")?;
+    let pc = u32::from_be_bytes(reset.try_into().unwrap()) & 0xff_ffff;
+    let report = analyze(rom, Config::default());
+    if !report.m68k.instructions.contains_key(&pc) {
+        return Err(format!("missing 68000 reset instruction at {pc:#x}"));
+    }
+    let code: BTreeMap<_, _> = report
+        .m68k
+        .instructions
+        .iter()
+        .map(|(&addr, &len)| {
+            let start = addr as usize;
+            (addr, rom[start..start + usize::from(len)].to_vec())
+        })
+        .collect();
+    let image_id = Sha256::digest(rom).into();
+    let main = Unit {
+        dir: "main".into(),
+        instructions: code.len(),
+        output: m68k::emit(
+            &code,
+            "md_main",
+            &["md_main.h"],
+            ("md_main_read", "md_main_write"),
+            image_id,
+        )?,
+    };
+    Ok(Lifted {
+        units: vec![main, z80::unit(&report.images, image_id)?],
+        program_c: PROGRAM.into(),
+    })
+}
+
+const PROGRAM: &str = r#"#include "machine.h"
+extern const rl_unit rl_unit_md_main, rl_unit_md_z80;
+static const rl_unit *const main_units[] = { &rl_unit_md_main };
+static const rl_unit *const z80_units[] = { &rl_unit_md_z80 };
+void md_program(md_machine_config *config)
+{
+    config->main_units = main_units;
+    config->main_count = 1;
+    config->z80_units = z80_units;
+    config->z80_count = 1;
+}
+"#;

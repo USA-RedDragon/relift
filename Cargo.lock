@@ -3831,6 +3831,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-genesis"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-m68k",
+ "relift-cpu-z80",
+ "relift-emit",
+ "relift-genesis-analyze",
+ "relift-guest",
+ "relift-ir",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "relift-genesis-analyze"
 version = "0.0.0"
 dependencies = [

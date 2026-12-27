@@ -2277,6 +2277,21 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-genesis",
+        why: "lift discovered Mega Drive cartridge code and uploaded sound drivers to separate 68000 and Z80 units",
+        normal: &[
+            "relift-cpu-m68k",
+            "relift-cpu-z80",
+            "relift-emit",
+            "relift-genesis-analyze",
+            "relift-guest",
+            "relift-ir",
+            "sha2",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-genesis-formats",
         why: "the Genesis and Mega Drive cartridge format: raw and interleaved .smd images, the $100-$1FF header and checksum, Genesis or 32X, the SRAM and EEPROM descriptor, region, a static mapper guess; reads bytes only",
         normal: NONE,
