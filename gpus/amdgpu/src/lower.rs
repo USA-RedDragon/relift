@@ -48,6 +48,7 @@
 //! vector arithmetic, DPP, SDWA, LDS, indirect and subroutine flow, and the
 //! CLAMP and OP_SEL modifiers.
 
+mod atomic;
 mod export;
 mod format;
 mod lds;

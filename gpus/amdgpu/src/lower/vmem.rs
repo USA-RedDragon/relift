@@ -231,7 +231,10 @@ impl Tx {
             "BUFFER_ATOMIC_XOR" => Some(op::ATOMIC_XOR),
             _ => None,
         };
-        let k = if atomic.is_some() {
+        let float = matches!(i.name(), "BUFFER_ATOMIC_FMIN" | "BUFFER_ATOMIC_FMAX")
+            && i.isa == crate::Isa::Ps5
+            && (self.kat || self.waves.is_some());
+        let k = if atomic.is_some() || float {
             Kind {
                 load: false,
                 size: 4,
@@ -266,7 +269,7 @@ impl Tx {
                 let inside = t.test(op::U_LESS_THAN_EQUAL, end, limit);
                 t.and_b(inside, good)
             };
-            if let Some(o) = atomic {
+            if atomic.is_some() || float {
                 let in_range = valid(t, 0);
                 let (ok, word) = t.checked(a, 4, in_range);
                 let x = t.vreg(data, lane);
@@ -282,12 +285,14 @@ impl Tx {
                 }
                 return t.when(ok, |t| {
                     let p = t.window_ptr(word);
-                    let old = if o == op::ATOMIC_COMPARE_EXCHANGE {
-                        let cmp = t.vreg(data + 1, lane);
-                        let scope = t.cu(1);
-                        t.m.emit(o, t.u32t, &[p, scope, zero, zero, x, cmp])
-                    } else {
-                        t.atomic(o, p, x)
+                    let old = match atomic {
+                        None => t.atomic_float(p, x, i.name() == "BUFFER_ATOMIC_FMAX", 1),
+                        Some(o @ op::ATOMIC_COMPARE_EXCHANGE) => {
+                            let cmp = t.vreg(data + 1, lane);
+                            let scope = t.cu(1);
+                            t.m.emit(o, t.u32t, &[p, scope, zero, zero, x, cmp])
+                        }
+                        Some(o) => t.atomic(o, p, x),
                     };
                     if glc {
                         t.set_vreg(data, lane, old);

@@ -178,6 +178,44 @@ fn raw_resource(w: &mut Wave, quad: usize, base: u32, num_records: u32) {
 }
 
 #[test]
+fn float_atomics_flush_inputs_but_return_raw_memory() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    let mut w = wave_with_memory();
+    raw_resource(&mut w, 1, 0x400, 128);
+    w.s[EXEC_LO as usize] = 255;
+    let cases = [
+        (0, 0x80000000, 0x80000000, 0),
+        (1, 0x80000001, 0x80000000, 0),
+        (0x7fc00123, 0x3f800000, 0x3f800000, 0x3f800000),
+        (0xff800003, 0x7fc00123, 0xffc00003, 0xffc00003),
+        (0x7f800012, 0xff800003, 0xffc00003, 0xffc00003),
+        (0x7fc00033, 0xffc00044, 0xffc00044, 0xffc00044),
+        (0xbf800000, 0x7f800000, 0xbf800000, 0x7f800000),
+        (0xff800000, 0x80800000, 0xff800000, 0x80800000),
+    ];
+    for (l, &(old, x, _, _)) in cases.iter().enumerate() {
+        w.mem[256 + l] = old;
+        w.v[2][l] = 4 * l as u32;
+        w.v[6][l] = x;
+    }
+    for op in [63, 64] {
+        for glc in [true, false] {
+            let mut code = mubuf(op, 6, 2, 1, int(0), 0);
+            code[0] |= u32::from(glc) << 14;
+            let p = Isa::Ps5.decode_all(&prog(&[code])).unwrap();
+            let spv = Isa::Ps5.lower(&p, &options()).unwrap();
+            spirv_val(&spv);
+            let out = run_module(&relift_gpu_spvi::Module::parse(&spv), &w);
+            for (l, &(old, x, min, max)) in cases.iter().enumerate() {
+                assert_eq!(out.mem[256 + l], if op == 63 { min } else { max });
+                assert_eq!(out.v[6][l], if glc { old } else { x });
+            }
+            assert_eq!(out.fault, 0);
+        }
+    }
+}
+
+#[test]
 fn buffer_atomics_return_previous_value_only_with_glc() {
     let mut w = wave_with_memory();
     raw_resource(&mut w, 1, 0x400, 4);
