@@ -7,6 +7,26 @@
 #include <stdlib.h>
 #include <time.h>
 
+#include <stdatomic.h>
+
+static atomic_bool notice_auto_set_disabled;
+
+void rl_orbis_system_service_reset(void)
+{
+    atomic_store(&notice_auto_set_disabled, false);
+}
+
+/** @brief PS5 int(void), measured zero: obSCEne (MIT OR Apache-2.0),
+ * 7dd902890d1d654380aa03cc13347da0d1fad60e, wave2_checks.inc:4967,5120-5135;
+ * report-20261017-gt04.log:1234. Relift does not automatically set the flag.
+ */
+uint64_t h_sceSystemServiceDisableNoticeScreenSkipFlagAutoSet(rl_orbis_call *k)
+{
+    (void)k;
+    atomic_store(&notice_auto_set_disabled, true);
+    return 0;
+}
+
 #define RL_ORBIS_SYSTEM_SERVICE_NO_EVENT UINT32_C(0x80a10004)
 #define RL_ORBIS_SYSTEM_SERVICE_INVALID_PARAM UINT32_C(0x80a10003)
 

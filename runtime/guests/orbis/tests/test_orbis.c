@@ -175,6 +175,7 @@ static const char *const g_imports[] = {
     "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent", "sceVideoOutClose", "sceVideoOutOpen",
     "sceSystemServiceGetStatus", "sceSystemServiceReceiveEvent", "sceSystemServiceParamGetInt",
     "sceSystemServiceGetHdrToneMapLuminance", "sceSystemServiceGetNoticeScreenSkipFlag",
+    "sceSystemServiceDisableNoticeScreenSkipFlagAutoSet",
     "sceAppContentAppParamGetInt", "sceAppContentInitialize",
     "sceSaveDataGetSaveDataMemory2", "sceSaveDataSetSaveDataMemory2", "sceSaveDataSetupSaveDataMemory2", "sceSaveDataTerminate",
     "sceUserServiceGetAccessibilityChatTranscription", "sceUserServiceGetAccessibilityPressAndHoldDelay",
@@ -5030,7 +5031,7 @@ static void check_selected_import_reports(const char *only)
         { "sceNpWebApi2AbortRequest", "libSceNpWebApi2", UINT64_C(0xce988fb07edd6c54) },
         { "sceSaveDataDialogInitialize", "libSceSaveDataDialog.native", UINT64_C(0xb3d7b7f98a519f3c) },
         { "sceSaveDataCommit", "libSceSaveData_native", UINT64_C(0x89eeea859e17d027) },
-        { "sceSystemServiceDisableNoticeScreenSkipFlagAutoSet", "libSceSystemService", UINT64_C(0xf0ba3a66ff786a1a) },
+        { "sceSystemServiceGetDisplaySafeAreaInfo", "libSceSystemService", UINT64_C(0xd67dfbab506f7396) },
     };
     char expected[129], edge[33];
     bool found = false;

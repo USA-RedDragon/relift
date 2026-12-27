@@ -195,6 +195,7 @@ int rl_orbis_flex_query_protection(uint64_t addr, uint64_t start, uint64_t end, 
 
 /** @brief Clears the process's offline network callback registrations. */
 void rl_orbis_netctl_reset(void);
+void rl_orbis_system_service_reset(void);
 void rl_orbis_game_intent_reset(void);
 
 #endif

@@ -45,6 +45,20 @@ static void prepare(void)
     CHECK(rl_orbis_write(data, &guard, sizeof guard));
 }
 
+TEST(orbis_system_disables_notice_auto_set_without_guest_io)
+{
+    const rl_orbis_hle *h = sys_find("sceSystemServiceDisableNoticeScreenSkipFlagAutoSet");
+    CHECK(h != NULL);
+    CHECK_EQ(h->profiles, RL_ORBIS_HLE_PS5);
+    CHECK(!strcmp(h->library, "libSceSystemService"));
+    prepare();
+    rl_orbis_call k = { 0 };
+    CHECK_EQ(h->fn(&k), 0);
+    k = (rl_orbis_call){ .a = { data, UINT64_MAX, data + 1, 9, data + 2, 1 } };
+    CHECK_EQ(h->fn(&k), 0);
+    CHECK_EQ(rl_orbis_ld64(data), guard);
+}
+
 static uint64_t call_without_stop(const rl_orbis_hle *h, rl_orbis_call k)
 {
     volatile uint64_t rc = UINT64_MAX;

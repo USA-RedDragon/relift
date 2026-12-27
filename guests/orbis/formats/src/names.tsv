@@ -4680,6 +4680,7 @@ sceSslInit	relift
 sceSysmoduleIsLoaded	relift
 sceSysmoduleLoadModule	relift
 sceSysmoduleUnloadModule	relift
+sceSystemServiceDisableNoticeScreenSkipFlagAutoSet	relift
 sceSystemServiceGetHdrToneMapLuminance	relift
 sceSystemServiceGetNoticeScreenSkipFlag	relift
 sceSystemServiceGetStatus	relift

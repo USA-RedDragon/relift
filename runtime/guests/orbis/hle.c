@@ -1007,6 +1007,7 @@ static int run_program(void *arg)
     if (p->gfx10) {
         rl_orbis_pad_reset();
         rl_orbis_netctl_reset();
+        rl_orbis_system_service_reset();
     }
     rl_orbis_equeue_reset();
     rl_orbis_kernel_sync_reset();
