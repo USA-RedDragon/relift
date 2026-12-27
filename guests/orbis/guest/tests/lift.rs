@@ -63,6 +63,50 @@ fn invalid_load_ranges_are_rejected_before_allocating() {
 }
 
 #[test]
+fn ps5_relative_relocation_writes_bias_plus_addend_and_checks_the_target() {
+    let bytes = synth::build_with_pointers(
+        &Spec {
+            code: vec![0xc3; 32],
+            ps5_tags: true,
+            ..Spec::default()
+        },
+        &[(8, 24)],
+    );
+    let bias = LOAD_BASE * 3;
+    let p = Program::parse_at(&bytes, bias).unwrap();
+    assert!(p.ps5);
+    assert_eq!(&p.image[8..16], &(bias + BASE + 24).to_le_bytes());
+    assert_eq!(p.image[7], 0xc3);
+    assert_eq!(p.image[16], 0xc3);
+    assert!(p.pointers.contains(&(bias + BASE + 24)));
+
+    let target_bytes = (BASE + 8).to_le_bytes();
+    let mut record = [0; 24];
+    record[..8].copy_from_slice(&target_bytes);
+    record[8] = 8;
+    record[16..].copy_from_slice(&(BASE + 24).to_le_bytes());
+    let at = bytes
+        .windows(record.len())
+        .position(|w| w == record)
+        .unwrap();
+    let load = p.elf.segments.iter().find(|s| s.kind == 1).unwrap();
+    for target in [BASE - 1, load.vaddr + load.memsz - 7] {
+        let mut bad = bytes.clone();
+        bad[at..at + 8].copy_from_slice(&target.to_le_bytes());
+        assert!(
+            Program::parse_at(&bad, bias).is_err(),
+            "bad target {target:#x}"
+        );
+    }
+    let mut bad = bytes;
+    bad[at + 12] = 1;
+    assert!(
+        Program::parse_at(&bad, bias).is_err(),
+        "nonzero symbol index"
+    );
+}
+
+#[test]
 fn sparse_self_file_offsets_do_not_allocate_the_holes() {
     let raw = synth::build(&spec());
     let expected = Program::parse(&raw).unwrap();
