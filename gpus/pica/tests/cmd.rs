@@ -98,6 +98,27 @@ fn a_draw_reads_its_vertices_through_the_loaders_and_permutation() {
 }
 
 #[test]
+fn early_depth_is_not_silently_replaced_by_ordinary_depth() {
+    use relift_gpu_pica::regs::id as rid;
+    for enable in [rid::EARLYDEPTH_TEST1, rid::EARLYDEPTH_TEST2] {
+        let mut l = Vec::new();
+        cmd(&mut l, rid::EARLYDEPTH_FUNC, &[2]);
+        cmd(&mut l, rid::EARLYDEPTH_DATA, &[0xabcdef]);
+        cmd(&mut l, enable, &[1]);
+        l.extend(list(3, 0));
+        cmd(&mut l, enable, &[0]);
+        cmd(&mut l, id::DRAWARRAYS, &[1]);
+        let seen = run(&l);
+        assert_eq!(seen.len(), 2);
+        assert_eq!(
+            seen[0].as_ref().expect_err("early depth must stop"),
+            "output merger: early depth buffer (function 2, clear 0xabcdef)"
+        );
+        assert!(seen[1].is_ok());
+    }
+}
+
+#[test]
 fn a_strip_becomes_triangles_that_keep_their_winding() {
     let seen = run(&list(4, 1));
     let v = seen[0].as_ref().expect("a draw");

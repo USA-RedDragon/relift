@@ -219,8 +219,8 @@ pub struct VkState {
 /// `logic_op_feature` false (the device lacks
 /// `logicOp`), the logic ops fixed function can express otherwise are used
 /// (COPY as no blending, NOOP as a zero write mask, CLEAR as ZERO/ZERO
-/// blending); the others are refused, as are the gas and shadow modes and
-/// block-32 buffers.
+/// blending); the others are refused, as are gas, shadow, the separate
+/// early depth buffer and block-32 buffers.
 pub fn vulkan(m: &Merger, logic_op_feature: bool) -> Result<VkState, Unsupported> {
     match m.mode {
         0 => {}
@@ -230,6 +230,12 @@ pub fn vulkan(m: &Merger, logic_op_feature: bool) -> Result<VkState, Unsupported
     }
     if m.block32 {
         return Err(Unsupported("32x32 block framebuffer".into()));
+    }
+    if m.early_depth {
+        return Err(Unsupported(format!(
+            "early depth buffer (function {}, clear 0x{:06x})",
+            m.early_func, m.early_clear
+        )));
     }
     let mut write_mask = if m.color_write {
         m.color_mask
