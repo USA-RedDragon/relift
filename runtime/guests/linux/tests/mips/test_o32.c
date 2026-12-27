@@ -114,11 +114,51 @@ TEST(mips_o32_exit_group_ends_process_with_low_status_byte)
     CHECK_EQ(c->pend.code, 0x37);
 }
 
+TEST(mips_o32_fstat64_writes_the_guest_layout)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint8_t *mem = rl_mem_base();
+    uint32_t at = (c->r[29] - 256) & ~7u;
+    memset(mem + at - 4, 0xa5, 112);
+    int pipefd[2];
+    CHECK_EQ(hio_pipe(pipefd), 0);
+    int64_t fd = lx_fd_install(pipefd[0], false);
+    CHECK(fd >= 0);
+    l_stat st;
+    CHECK_EQ(hio_fstat(pipefd[0], &st), 0);
+    CHECK_EQ(syscall_o32(c, 4215, UINT32_MAX, at, 0, 1), RL_OK);
+    CHECK_EQ(c->r[2], L_EBADF);
+    CHECK_EQ(c->r[7], 1);
+    CHECK_EQ(word(mem, at), 0xa5a5a5a5u);
+    CHECK_EQ(syscall_o32(c, 4215, (uint32_t)fd, UINT32_MAX, 0, 0), RL_OK);
+    CHECK_EQ(c->r[2], L_EFAULT);
+    CHECK_EQ(c->r[7], 1);
+    CHECK_EQ(syscall_o32(c, 4215, (uint32_t)fd, at, 0, 1), RL_OK);
+    CHECK_EQ(c->r[2], 0);
+    CHECK_EQ(c->r[7], 0);
+    CHECK_EQ(word(mem, at - 4), 0xa5a5a5a5u);
+    CHECK_EQ(word(mem, at), (uint32_t)st.st_dev);
+    CHECK_EQ(word(mem, at + 4), 0);
+    CHECK_EQ(word(mem, at + (RL_LINUX_MIPS_BIG ? 16 : 20)), (uint32_t)(st.st_ino >> 32));
+    CHECK_EQ(word(mem, at + (RL_LINUX_MIPS_BIG ? 20 : 16)), (uint32_t)st.st_ino);
+    CHECK_EQ(word(mem, at + 24), st.st_mode);
+    CHECK_EQ(word(mem, at + 28), st.st_nlink);
+    CHECK_EQ(word(mem, at + 56), 0);
+    CHECK_EQ(word(mem, at + 60), 0);
+    CHECK_EQ(word(mem, at + 88), (uint32_t)st.st_blksize);
+    CHECK_EQ(word(mem, at + 92), 0);
+    CHECK_EQ(word(mem, at + 96), 0);
+    CHECK_EQ(word(mem, at + 100), 0);
+    CHECK_EQ(word(mem, at + 104), 0xa5a5a5a5u);
+    CHECK_EQ(hio_close(pipefd[1]), 0);
+}
+
 TEST(mips_o32_unsupported_syscall_stops_instead_of_returning_errno)
 {
     rl_ctx *c = boot();
     CHECK(c != NULL);
-    CHECK_EQ(syscall_o32(c, 4215, 0, 0, 0, 0), RL_PENDING);
+    CHECK_EQ(syscall_o32(c, 4003, 0, 0, 0, 0), RL_PENDING);
     CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
     CHECK_EQ(c->pend.code, RL_EXIT_SOFTWARE);
 }

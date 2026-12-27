@@ -314,6 +314,28 @@ fn mips_o32_little_endian_direct_and_indirect_control() {
 }
 
 #[test]
+fn mips_o32_big_endian_fstat64() {
+    check_program(
+        "mips",
+        4001,
+        include_bytes!("mips_stat64.S"),
+        b"mips stat64\n",
+        24,
+    );
+}
+
+#[test]
+fn mips_o32_little_endian_fstat64() {
+    check_program(
+        "mipsel",
+        4246,
+        include_bytes!("mips_stat64.S"),
+        b"mips stat64\n",
+        24,
+    );
+}
+
+#[test]
 fn mips_o32_big_endian_compiled_c() {
     compiled_c("mips", 4001);
 }
