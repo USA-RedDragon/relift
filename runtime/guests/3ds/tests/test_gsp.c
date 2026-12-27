@@ -194,6 +194,26 @@ TEST(a_full_relay_queue_sets_its_error_flag)
     CHECK_EQ(shm8(2), 1);
 }
 
+TEST(pdc_vblank_status_is_write_one_to_clear_per_screen)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t top = CTR_GX_REGS + 0x478u, bottom = CTR_GX_REGS + 0x578u;
+    ctr_lock();
+    ctr_gsp_reg_write(top, 1u << 17);
+    uint32_t before = ctr_gsp_reg_read(top);
+    ctr_gsp_vblank();
+    ctr_gsp_reg_write(top, 1u);
+    uint32_t pending = ctr_gsp_reg_read(top);
+    ctr_gsp_reg_write(top, 1u << 17 | 1u);
+    uint32_t after = ctr_gsp_reg_read(top), other = ctr_gsp_reg_read(bottom);
+    ctr_unlock();
+    CHECK_EQ(before & (1u << 17), 0);
+    CHECK_EQ(pending & 0x20001u, 0x20001u);
+    CHECK_EQ(after & 0x20001u, 1);
+    CHECK_EQ(other & (1u << 17), 1u << 17);
+}
+
 TEST(hw_registers_write_and_read_back_through_static_buffers)
 {
     if (!T_FIXTURE(boot()))

@@ -291,6 +291,8 @@ void ctr_gsp_reg_write(uint32_t off, uint32_t v)
         G.colour[screen][G.index[screen]++] = v & 0xFFFFFFu;
         return;
     }
+    if (gx_off == 0x478u || gx_off == 0x578u)
+        v = (v & ~0x20000u) | (*reg(gx_off) & ~v & 0x20000u);
     *reg(gx_off) = v;
     started(gx_off, v);
 }
@@ -303,7 +305,7 @@ static void buffer_swap(uint32_t screen, const uint32_t info[7])
     *reg(base + (b ? 0x98u : 0x94u)) = ctr_gsp_to_phys(info[2]);
     *reg(base + 0x70u) = (*reg(base + 0x70u) & 0xFFFF0000u) | (info[4] & 0xFFFFu);
     *reg(base + 0x90u) = info[3];
-    *reg(base + 0x78u) = info[5];
+    ctr_gsp_reg_write(CTR_GX_REGS + base + 0x78u, info[5] & 1u);
 }
 
 /// coverage: 3ds/gpu gpuext:0x10400468 gpuext:0x1040046C gpuext:0x10400470 gpuext:0x10400478 gpuext:0x10400490 gpuext:0x10400494 gpuext:0x10400498 gpuext:0x10400568 gpuext:0x1040056C gpuext:0x10400570 gpuext:0x10400578 gpuext:0x10400590 gpuext:0x10400594 gpuext:0x10400598
@@ -348,10 +350,14 @@ void ctr_gsp_vblank(void)
                     old = load32(h);
             }
         }
-    if (pdc_vblank_enabled(0x400u))
+    if (pdc_vblank_enabled(0x400u)) {
+        *reg(0x478u) |= 1u << 17;
         ctr_gsp_irq(CTR_IRQ_VBLANK0);
-    if (pdc_vblank_enabled(0x500u))
+    }
+    if (pdc_vblank_enabled(0x500u)) {
+        *reg(0x578u) |= 1u << 17;
         ctr_gsp_irq(CTR_IRQ_VBLANK1);
+    }
 }
 
 /** @brief Runs one GX command (gx.c's eight words). A dual fill relays only PSC0 (3dbrew GSP Shared Memory). */
