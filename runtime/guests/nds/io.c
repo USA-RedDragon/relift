@@ -31,6 +31,8 @@ static void regs_put(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t
 
 static uint16_t exmem_read(const rl_nds *m, unsigned cpu)
 {
+    if (m->dsi.on)
+        return (uint16_t)((m->exmem[RL_NDS_ARM9] & 0xFF00) | 0x6000);
     if (cpu == RL_NDS_ARM9)
         return (uint16_t)(m->exmem[RL_NDS_ARM9] | 0x6000);
     return (uint16_t)((m->exmem[RL_NDS_ARM7] & 0x7F) | ((m->exmem[RL_NDS_ARM9] & 0xFF80) | 0x6000));
@@ -39,6 +41,12 @@ static uint16_t exmem_read(const rl_nds *m, unsigned cpu)
 /* coverage: nds/registers arm9:0x04000204 arm7:0x04000204 */
 static void exmem_write(rl_nds *m, unsigned cpu, uint16_t v, uint16_t mask)
 {
+    /**
+     * @brief GBATEK DSi I/O maps remove bits 0 through 7 of EXMEMCNT on both CPUs.
+     * coverage: nds/dsi memory.gba.exmemcnt
+     */
+    if (m->dsi.on)
+        mask &= 0xFF00u;
     uint16_t own = mask & 0x7F;
     m->exmem[cpu] = (uint16_t)((m->exmem[cpu] & ~own) | (v & own));
     if (cpu == RL_NDS_ARM9) {

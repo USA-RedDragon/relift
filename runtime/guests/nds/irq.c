@@ -39,6 +39,12 @@ void nds_irq_update(rl_nds *m, unsigned cpu, uint64_t tick)
 
 void nds_irq_set(rl_nds *m, unsigned cpu, uint32_t bits, uint64_t tick)
 {
+    /**
+     * @brief GBATEK DSi GBA Slot and DS Interrupts: IE retains its latch, but no external pin can drive IF13.
+     * coverage: nds/dsi memory.gba.irq irq.ie.gba.removed
+     */
+    if (m->dsi.on)
+        bits &= ~RL_NDS_IRQ_SLOT;
     m->irq[cpu].iflag |= bits;
     nds_irq_update(m, cpu, tick);
 }

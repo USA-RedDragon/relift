@@ -20,6 +20,32 @@ static ndst *dsi(void)
     return t;
 }
 
+TEST(dsi_exmem_omits_gba_waits_and_keeps_the_nds_owner)
+{
+    ndst *t = dsi();
+    w9(t, 0x04000204u, 2, 0xE8FFu);
+    w7(t, 0x04000204u, 1, 0x7Fu);
+    CHECK_EQ(r9(t, 0x04000204u, 2), 0xE800u);
+    CHECK_EQ(r7(t, 0x04000204u, 2), 0xE800u);
+}
+
+TEST(dsi_gba_irq_has_an_enable_latch_but_no_external_source)
+{
+    ndst *t = dsi();
+    uint32_t bits = RL_NDS_IRQ_SLOT | RL_NDS_IRQ_TIMER0;
+    w9(t, 0x04000210u, 4, bits);
+    w7(t, 0x04000210u, 4, bits);
+    CHECK_EQ(r9(t, 0x04000210u, 4), bits);
+    CHECK_EQ(r7(t, 0x04000210u, 4), bits);
+    rl_nds_request_irq(t->m, RL_NDS_ARM9, bits);
+    rl_nds_request_irq(t->m, RL_NDS_ARM7, bits);
+    CHECK_EQ(r9(t, 0x04000214u, 4) & bits, RL_NDS_IRQ_TIMER0);
+    CHECK_EQ(r7(t, 0x04000214u, 4) & bits, RL_NDS_IRQ_TIMER0);
+    ndst *ds = ndst_new();
+    rl_nds_request_irq(ds->m, RL_NDS_ARM9, bits);
+    CHECK_EQ(r9(ds, 0x04000214u, 4) & bits, bits);
+}
+
 TEST(ds_mode_keeps_four_mebibytes_and_reads_scfg_as_zero)
 {
     ndst *t = ndst_new();
