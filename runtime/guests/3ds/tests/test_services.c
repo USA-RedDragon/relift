@@ -478,6 +478,32 @@ TEST(boss_caller_sessions_report_missing_tasks_without_creating_them)
     CHECK_EQ(request(c, priv, init, 5, out), RL_PENDING);
 }
 
+TEST(boss_cleanup_reports_absent_data_and_tasks)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t user = service(c, "boss:U"), out[16];
+    CHECK(user != 0);
+    uint32_t init[] = { 0x00010082u, 0, 0, 0x20, 0 };
+    CHECK_EQ(request(c, user, init, 5, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    uint32_t remove[] = { 0x00260040u, 123 };
+    CHECK_EQ(request(c, user, remove, 2, out), RL_OK);
+    CHECK_EQ(out[0], 0x00260040u);
+    CHECK_EQ(out[1], 0xC8A0F843u);
+    ctr_write(BUF, "job", 4);
+    uint32_t unregister[] = { 0x000C0082u, 4, 0, 0x4A, BUF };
+    CHECK_EQ(request(c, user, unregister, 5, out), RL_OK);
+    CHECK_EQ(out[0], 0x000C0042u);
+    CHECK_EQ(out[1], 0xC8A0F833u);
+    CHECK_EQ(out[2], 0x4Au);
+    CHECK_EQ(out[3], BUF);
+    uint32_t other = service(c, "boss:U");
+    CHECK(other != 0);
+    CHECK_EQ(request(c, other, remove, 2, out), RL_PENDING);
+}
+
 TEST(soc_nonblocking_flags_belong_to_each_open_socket)
 {
     if (!T_FIXTURE(boot()))
