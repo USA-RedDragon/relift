@@ -95,7 +95,7 @@ fn run_spv(spv: &[u32], o: &Options) -> relift_gpu_spvi::group::Done {
     env.uniforms.insert((0, ABI_BINDING), 0x10000);
     env.uniforms.insert((0, MEMORY_BINDING), 0x100000);
     let mem = Memory {
-        regions: vec![(0x10000, vec![0; 512]), (0x100000, vec![255; 256])],
+        regions: vec![(0x10000, vec![0; 512]), (0x100000, vec![255; 1024])],
     };
     run_workgroup(
         spv,
@@ -108,6 +108,39 @@ fn run_spv(spv: &[u32], o: &Options) -> relift_gpu_spvi::group::Done {
     )
     .unwrap()
 }
+#[test]
+fn three_dwords_cross_waves_without_touching_a_fourth() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.workgroup.as_mut().unwrap().lds_blocks = 2;
+    let p = Isa::Ps5
+        .decode_all(&[
+            0x34020084, 0x7e040287, 0x7e060300, 0x7e080289, 0xdb780004, 0x201, 0xbf8a0000,
+            0x3a0a02ff, 0x200, 0xdbf80004, 0x5000005, 0xdc708000, 0x501, 0xdc708004, 0x601,
+            0xdc708008, 0x701, 0xbf810000,
+        ])
+        .unwrap();
+    let mut done = run_spv(&Isa::Ps5.lower(&p, &o).unwrap(), &o);
+    for lane in 0..64u64 {
+        let base = 0x100000 + 16 * lane;
+        assert_eq!(done.mem.read(base, 4), 7);
+        assert_eq!(done.mem.read(base + 4, 4), lane ^ 32);
+        assert_eq!(done.mem.read(base + 8, 4), 9);
+        assert_eq!(done.mem.read(base + 12, 4), u64::from(u32::MAX));
+    }
+    assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
+    for words in [[0xdb780000, 0xfe00], [0xdbf80000, 0xfe000000]] {
+        let p = Isa::Ps5.decode_all(&prog(&[words.to_vec()])).unwrap();
+        assert!(
+            Isa::Ps5
+                .lower(&p, &o)
+                .unwrap_err()
+                .to_string()
+                .contains("VGPR range")
+        );
+    }
+}
+
 #[test]
 fn addtid_uses_low_m0_and_wave_local_lane() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};

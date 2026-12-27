@@ -59,6 +59,7 @@ impl Tx {
             "DS_READ_B32" | "DS_WRITE_B32" => (1, false),
             _ if addtid || float || atomic.is_some() => (1, false),
             "DS_READ_B64" | "DS_WRITE_B64" => (2, false),
+            "DS_READ_B96" | "DS_WRITE_B96" if i.isa == crate::Isa::Ps5 => (3, false),
             "DS_READ_B128" | "DS_WRITE_B128" => (4, false),
             "DS_READ2_B32" | "DS_WRITE2_B32" => (1, true),
             "DS_READ2_B64" | "DS_WRITE2_B64" if f("OFFSET0") != f("OFFSET1") => (2, true),
