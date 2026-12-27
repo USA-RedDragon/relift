@@ -708,10 +708,13 @@ impl Tx {
         let bits = i.raw[1];
         let unused = if destination { (bits >> 11) & 3 } else { 0 };
         let dst = Subword::new(i, if destination { (bits >> 8) & 7 } else { 6 })?;
-        if destination && (unused == 3 || bits & 0xe000 != 0) {
+        let saturating_add = name == "V_ADD_NC_U32" && get("CLAMP") != 0;
+        if destination
+            && (unused == 3 || get("OMOD") != 0 || (get("CLAMP") != 0 && !saturating_add))
+        {
             return unsupported(i, "reserved SDWA destination or CLAMP/OMOD");
         }
-        if vop3 && get("CLAMP") != 0 && !is_cmp {
+        if vop3 && get("CLAMP") != 0 && !is_cmp && !saturating_add {
             return unsupported(i, "CLAMP");
         }
         match name {
@@ -852,7 +855,12 @@ impl Tx {
                     } else {
                         zero
                     };
-                    let r = t.vvalue(i, &x, lane, d, mask)?;
+                    let mut r = t.vvalue(i, &x, lane, d, mask)?;
+                    if saturating_add {
+                        let overflow = t.test(op::U_LESS_THAN, r, x[0]);
+                        let max = t.cu(u32::MAX);
+                        r = t.sel(overflow, max, r);
+                    }
                     dst.store(t, vdst, lane, r, unused);
                     None
                 }

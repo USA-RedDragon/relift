@@ -10,6 +10,21 @@ fn sdwa(words: [u32; 2], wave: &Wave) -> Wave {
 }
 
 #[test]
+fn add_nc_clamps_unsigned_overflow() {
+    let mut w = Wave::new();
+    w.splat(2, u32::MAX - 2);
+    w.v[7] = std::array::from_fn(|i| i as u32);
+    w.s[VCC_LO as usize] = 0x5555;
+    for words in [[0xd525800a, 0x02020f02], [0x4a140ef9, 0x06062602]] {
+        let r = sdwa(words, &w);
+        assert_eq!(r.s[VCC_LO as usize], 0x5555);
+        for l in 0..32 {
+            assert_eq!(r.v[10][l], w.v[2][l].saturating_add(w.v[7][l]));
+        }
+    }
+}
+
+#[test]
 fn sdwa_subwords_and_masks() {
     let mut w = Wave::new();
     w.splat(1, 0x81828384);
