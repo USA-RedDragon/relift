@@ -586,8 +586,25 @@ static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_
         rl_orbis_pm4_fail(p, k, "unsupported DB_RENDER_CONTROL");
     if (ctrl & 1)
         rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_CONTROL.STENCIL_ENABLE");
-    if (ctrl & ~0x76u)
+    if (ctrl & ~0x7Eu)
         rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_CONTROL %#x", ctrl);
+    /** @brief Mesa d31140da gfx103.json and radv_cmd_buffer.c:13610-13691:
+     * DB_DEPTH_BOUNDS_MIN/MAX hold the Vulkan limits as float bits. */
+    if (ctrl & 8) {
+        if (!(ctrl & 2))
+            rl_orbis_pm4_fail(p, k, "unsupported DEPTH_BOUNDS_ENABLE without Z_ENABLE");
+        d->depth.bounds = true;
+        uint32_t lo = rl_orbis_pm4_reg(p, 0xA008), hi = rl_orbis_pm4_reg(p, 0xA009);
+        float min, max;
+        memcpy(&min, &lo, sizeof min);
+        memcpy(&max, &hi, sizeof max);
+        if (!isfinite(min) || min < 0 || min > 1)
+            rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_BOUNDS_MIN outside [0,1]");
+        if (!isfinite(max) || max < 0 || max > 1)
+            rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_BOUNDS_MAX outside [0,1]");
+        d->depth.bounds_min = min;
+        d->depth.bounds_max = max;
+    }
     if (!(ctrl & 2))
         return;
     uint32_t info = rl_orbis_pm4_reg(p, 0xA010), size = rl_orbis_pm4_reg(p, 0xA007);

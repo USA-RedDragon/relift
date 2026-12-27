@@ -50,7 +50,7 @@ typedef struct draw_job {
     uint8_t *before, *after;
 } draw_job;
 
-static bool writable_stages, block_compression, perspective, independent_blend;
+static bool writable_stages, block_compression, perspective, independent_blend, depth_bounds;
 
 static bool rectangular_lines, provoking_vertex;
 
@@ -236,6 +236,30 @@ static void enable_quads(rl_vkdev_build *b)
     quad_control = true;
 }
 
+/** @brief Mesa 26.2.4 llvmpipe wrote D32 outside the scissor. Mesa d31140da
+ * lp_bld_depth.c:1111 replaces coverage with the depth bounds mask. */
+static bool broken_bounds_writes;
+
+static bool check_bounds_writes(rl_vkdev_build *b)
+{
+    bool extension = has_extension(b, "VK_KHR_driver_properties");
+    if (b->instance_api < RLVK_API_VERSION_1_2 && !extension)
+        return false;
+    PFN_vkGetPhysicalDeviceProperties2 props = (PFN_vkGetPhysicalDeviceProperties2)
+        b->gipa(b->instance, "vkGetPhysicalDeviceProperties2");
+    if (!props)
+        return false;
+    VkPhysicalDevice phys = (VkPhysicalDevice)(uintptr_t)b->phys;
+    VkPhysicalDeviceProperties2 info = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
+    props(phys, &info);
+    if (info.properties.apiVersion < RLVK_API_VERSION_1_2 && !extension)
+        return false;
+    VkPhysicalDeviceDriverProperties driver = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES };
+    info.pNext = &driver;
+    props(phys, &info);
+    return driver.driverID == VK_DRIVER_ID_MESA_LLVMPIPE && info.properties.driverVersion <= ((26u << 22) | (2u << 12) | 4u);
+}
+
 static bool draw_features(void *user, rl_vkdev_build *b)
 {
     (void)user;
@@ -244,6 +268,10 @@ static bool draw_features(void *user, rl_vkdev_build *b)
     size_t blend = offsetof(VkPhysicalDeviceFeatures, independentBlend) / sizeof(uint32_t);
     b->want[blend] = b->have[blend];
     independent_blend = b->have[blend] != 0;
+    size_t bounds = offsetof(VkPhysicalDeviceFeatures, depthBounds) / sizeof(uint32_t);
+    b->want[bounds] = b->have[bounds];
+    depth_bounds = b->have[bounds] != 0;
+    broken_bounds_writes = depth_bounds && check_bounds_writes(b);
     perspective = enable_perspective(b);
     rectangular_lines = enable_lines(b);
     enable_quads(b);
@@ -564,6 +592,7 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
             if (d->color[i].constants[component] != 0)
                 cb.blendConstants[component] = d->color[i].constants[component];
     VkPipelineDepthStencilStateCreateInfo ds = { .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+        .depthBoundsTestEnable = d->depth.bounds, .minDepthBounds = d->depth.bounds_min, .maxDepthBounds = d->depth.bounds_max,
         .depthTestEnable = d->depth.test, .depthWriteEnable = d->depth.write, .depthCompareOp = (VkCompareOp)d->depth.compare };
     VkGraphicsPipelineCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .stageCount = 2, .pStages = stages,
         .pVertexInputState = &vi, .pInputAssemblyState = &ia, .pViewportState = &viewport, .pRasterizationState = &rs,
@@ -1442,6 +1471,9 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     const rl_orbis_attachment *z = &d->depth.image;
     const rl_orbis_draw_programs *pair = programs;
     const rlvk_dev *v = pair->device;
+    if (d->depth.bounds && !depth_bounds)
+        return rl_orbis_pm4_fail(p, k, "DB_DEPTH_CONTROL.DEPTH_BOUNDS_ENABLE requires depthBounds");
+
     if (r->provoking_last && !provoking_vertex)
         return rl_orbis_pm4_fail(p, k, "PA_SU_SC_MODE_CNTL.PROVOKING_VTX_LAST requires VK_EXT_provoking_vertex provokingVertexLast");
     if (r->wireframe && !rectangular_lines)
@@ -1453,6 +1485,8 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     if (!get)
         return rl_orbis_pm4_fail(p, k, "Vulkan missing vkGetPhysicalDeviceProperties");
     get((VkPhysicalDevice)(uintptr_t)v->phys, &props);
+    if (d->depth.bounds && d->depth.write && broken_bounds_writes)
+        return rl_orbis_pm4_fail(p, k, "unsupported llvmpipe depth bounds writes");
     const VkPhysicalDeviceLimits *l = &props.limits;
     if (a->width > l->maxFramebufferWidth || a->height > l->maxFramebufferHeight || a->width > l->maxImageDimension2D ||
         a->height > l->maxImageDimension2D || r->width > l->maxViewportDimensions[0] || r->height > l->maxViewportDimensions[1] ||

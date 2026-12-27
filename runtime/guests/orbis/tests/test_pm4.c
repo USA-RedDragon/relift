@@ -11,6 +11,7 @@
 #include "surface_gfx10.h"
 #include "draw.h"
 #include "vkdev.h"
+#include "vkg_types.h"
 #include "runner.h"
 
 #include <string.h>
@@ -1039,6 +1040,58 @@ static const uint32_t fullscreen[] = {
         CHECK_EQ(g_mem[1024 + i], covered ? reference[i] : 0);
         CHECK_EQ(g_mem[2048 + i], covered ? 0x3F000000 : (i & 1) ? 0x3F800000 : 0x3E800000);
     }
+    /** @brief Depth bounds use the stored Z, not the incoming 0.5. Include both endpoints. */
+    uint32_t bounds[] = {
+        hdr(RL_PM4_SET_CONTEXT_REG, 3), 8, 0x3E800000, 0x3F400000,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x200, 0x7E,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+    };
+    static const uint32_t stored[] = { 0x3E7FFFFF, 0x3E800000, 0x3F400000, 0x3F400001 };
+    memcpy(g_mem, bounds, sizeof bounds);
+    const rlvk_dev *vk = rl_vkdev();
+    VkPhysicalDeviceDriverProperties drv = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES };
+    VkPhysicalDeviceProperties2 info = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
+    PFN_vkGetPhysicalDeviceProperties2 props = (PFN_vkGetPhysicalDeviceProperties2)vk->gipa(vk->instance, "vkGetPhysicalDeviceProperties2");
+    if (props) {
+        props((VkPhysicalDevice)(uintptr_t)vk->phys, &info);
+        if (info.properties.apiVersion >= RLVK_API_VERSION_1_2) {
+            info.pNext = &drv;
+            props((VkPhysicalDevice)(uintptr_t)vk->phys, &info);
+        }
+    }
+    fprintf(stderr, "GFX10 depth bounds driver=%u version=%u %s\n", (unsigned)drv.driverID, info.properties.driverVersion, drv.driverInfo);
+    for (unsigned write = 0; write < 2; write++) {
+        for (unsigned i = 0; i < 1024; i++) {
+            g_mem[1024 + i] = 0;
+            g_mem[2048 + i] = stored[i % 4];
+        }
+        g_mem[6] = 0x7A | (write << 2);
+        bool supported = rl_orbis_pm4_run(p, BASE, sizeof bounds / 4);
+        if (drv.driverID == VK_DRIVER_ID_MESA_LLVMPIPE && write && info.properties.driverVersion <= ((26u << 22) | (2u << 12) | 4u))
+            CHECK(!supported && strstr(p->error, "llvmpipe depth bounds writes"));
+        else if (drv.driverID == VK_DRIVER_ID_MESA_RADV || drv.driverID == VK_DRIVER_ID_NVIDIA_PROPRIETARY)
+            CHECK(supported);
+        else
+            CHECK(supported || strstr(p->error, "DEPTH_BOUNDS_ENABLE requires depthBounds"));
+        for (unsigned i = 0; i < 1024; i++) {
+            unsigned x = i % 64, y = i / 64;
+            bool hit = supported && x >= 2 && x < 14 && y >= 3 && y < 13 && (x % 4 == 1 || x % 4 == 2);
+            CHECK_EQ(g_mem[1024 + i], hit ? reference[i] : 0);
+            CHECK_EQ(g_mem[2048 + i], hit && write ? 0x3F000000 : stored[i % 4]);
+        }
+        fprintf(stderr, "GFX10 depth bounds write=%u: %s\n", write, supported ? "color, D32 and padding matched" : "device refusal");
+    }
+    g_mem[3] = 0x7FC00000;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof bounds / 4));
+    CHECK(strstr(p->error, "DB_DEPTH_BOUNDS_MAX") != NULL);
+    g_mem[2] = 0xBF800000;
+    g_mem[3] = 0x3F800000;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof bounds / 4));
+    CHECK(strstr(p->error, "DB_DEPTH_BOUNDS_MIN") != NULL);
+    g_mem[6] = 8;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof bounds / 4));
+    CHECK(strstr(p->error, "DEPTH_BOUNDS_ENABLE without Z_ENABLE") != NULL);
+    memcpy(g_mem, depth, sizeof depth);
     g_mem[11] = g_mem[14] = (BASE + 4096) >> 8;
     CHECK(!rl_orbis_pm4_run(p, BASE, sizeof depth / 4));
     CHECK(strstr(p->error, "overlapping color and depth") != NULL);

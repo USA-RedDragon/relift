@@ -126,7 +126,8 @@ typedef struct rl_orbis_color {
 
 typedef struct rl_orbis_depth {
     rl_orbis_attachment image;
-    bool test, write, zrange_precision;
+    bool test, write, zrange_precision, bounds;
+    float bounds_min, bounds_max;
     unsigned compare;
 } rl_orbis_depth;
 
