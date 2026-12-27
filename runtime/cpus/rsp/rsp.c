@@ -451,6 +451,30 @@ int rl_rsp_step_branch(rl_ctx *c, uint32_t pc, uint32_t target, uint32_t link)
     return RL_PENDING;
 }
 
+/** @brief Dispatches a bound branch without its slot on an explicit single step. */
+static bool step_branch(rl_rsp *r, uint32_t w)
+{
+    uint32_t k = r->slot_image[w];
+    if (r->disp[w] == rl_rsp_enter)
+        return false;
+    const rl_rsp_image *im = r->images[k];
+    uint32_t offset = (w * 4u - r->bases[w]) & 0xFFCu;
+    uint32_t lo = 0, hi = im->step_count;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2u;
+        if (im->steps[mid].offset < offset)
+            lo = mid + 1u;
+        else
+            hi = mid;
+    }
+    if (lo == im->step_count || im->steps[lo].offset != offset)
+        return false;
+    r->c.base = r->bases[w];
+    r->c.pc = offset;
+    im->steps[lo].run(&r->c);
+    return true;
+}
+
 uint64_t rl_rsp_enter(rl_ctx *c, uint8_t *mem)
 {
     rl_rsp *r = of(c);
@@ -470,6 +494,8 @@ uint64_t rl_rsp_enter(rl_ctx *c, uint8_t *mem)
     for (uint32_t i = lo; i < r->nplaces && r->places[i].word == word; i++) {
         candidates++;
         if (check(r, r->places[i].image, r->places[i].offset, w)) {
+            if (c->single_step && step_branch(r, w))
+                return RL_PENDING;
             take_hold(r, w);
             RL_MUSTTAIL return rl_indirect(c, w * 4u)(c, mem);
         }
@@ -563,8 +589,10 @@ uint64_t rl_rsp_run_mode(rl_rsp *r, uint32_t *pc, uint64_t from, uint64_t to, bo
         }
         take_hold(r, c->pc >> 2);
         r->leave = false;
-        rl_fn f = rl_indirect(c, c->pc);
-        f(c, r->dmem);
+        if (!c->single_step || !step_branch(r, c->pc >> 2)) {
+            rl_fn f = rl_indirect(c, c->pc);
+            f(c, r->dmem);
+        }
         if (slot)
             c->pc = target;
         if (c->single_step && now(c) <= from)

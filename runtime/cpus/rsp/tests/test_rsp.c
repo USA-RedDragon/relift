@@ -87,8 +87,6 @@ static uint64_t loop_fn(rl_ctx *c, uint8_t *mem)
         if (c->time.budget <= 0 && (rc = rl_rsp_sync(c, mem, 0x4)) != RL_OK)
             return rc;
     L_4:
-        if (c->single_step)
-            return rl_rsp_step_branch(c, 4, c->base, 0);
         c->r[2]++;
         c->time.budget -= 2;
         if (c->time.budget <= 0 && (rc = rl_rsp_sync(c, mem, 0x0)) != RL_OK)
@@ -112,7 +110,11 @@ static const rl_unit g_loop_unit = {
     .name = "loop",
 };
 
-static const rl_rsp_image g_loop = {&g_loop_unit, 16, 0x1234, g_loop_bytes, g_loop_succ, NULL, NULL};
+static int loop_step(rl_ctx *c) { return rl_rsp_step_branch(c, 4, c->base, 0); }
+
+static const rl_rsp_step_entry g_steps[] = {{4, loop_step}};
+
+static const rl_rsp_image g_loop = {&g_loop_unit, 16, 0x1234, g_loop_bytes, g_loop_succ, NULL, NULL, g_steps, 1};
 
 typedef struct fixture {
     uint8_t dmem[0x1000];
@@ -293,7 +295,7 @@ static const rl_unit g_cop0_unit = {
     .name = "cop0",
 };
 
-static const rl_rsp_image g_cop0 = {&g_cop0_unit, 12, 0x5678, g_cop0_bytes, g_cop0_succ, NULL, NULL};
+static const rl_rsp_image g_cop0 = {&g_cop0_unit, 12, 0x5678, g_cop0_bytes, g_cop0_succ, NULL, NULL, NULL, 0};
 
 TEST(rsp_cop0_goes_to_the_bus_at_the_rsp_cycle)
 {
@@ -376,7 +378,7 @@ static const rl_unit g_wrap_unit = {
     .name = "wrap",
 };
 
-static const rl_rsp_image g_wrap = {&g_wrap_unit, 0x1000, 0x9abc, g_wrap_bytes, g_wrap_succ, NULL, NULL};
+static const rl_rsp_image g_wrap = {&g_wrap_unit, 0x1000, 0x9abc, g_wrap_bytes, g_wrap_succ, NULL, NULL, NULL, 0};
 
 TEST(rsp_a_delay_slot_past_the_end_of_imem_is_checked_at_its_start)
 {
@@ -433,8 +435,8 @@ static const rl_unit g_hold_unit = {
 static const uint64_t g_empty_pipe[3] = {0, 0, 0};
 static const uint16_t g_loop_pipe_at[4] = {0, 0, 0, 0};
 static const rl_rsp_image g_loop_piped = {&g_loop_unit,  16,           0x1235,        g_loop_bytes,
-                                          g_loop_succ,   g_empty_pipe, g_loop_pipe_at};
-static const rl_rsp_image g_hold = {&g_hold_unit, 4, 0x4321, g_hold_bytes, g_hold_succ, NULL, NULL};
+                                          g_loop_succ,   g_empty_pipe, g_loop_pipe_at, g_steps, 1};
+static const rl_rsp_image g_hold = {&g_hold_unit, 4, 0x4321, g_hold_bytes, g_hold_succ, NULL, NULL, NULL, 0};
 
 TEST(rsp_a_pipeline_held_at_a_halt_is_charged_at_the_next_start)
 {

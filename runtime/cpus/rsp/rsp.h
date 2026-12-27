@@ -45,6 +45,12 @@
 /** @brief rl_rsp_image.pipe_at of a word that is no block's. */
 #define RL_RSP_NO_PIPE 0xFFFFu
 
+/** @brief A specialized branch that retires without its delay slot. */
+typedef struct rl_rsp_step_entry {
+    uint32_t offset;
+    int (*run)(rl_ctx *c);
+} rl_rsp_step_entry;
+
 /** @brief One lifted RSP image, as the program lists it. */
 typedef struct rl_rsp_image {
     /** @brief The unit; its function entries are offsets in the image. */
@@ -72,6 +78,9 @@ typedef struct rl_rsp_image {
      * word's block assumes on entry (RL_RSP_NO_PIPE for none), or NULL.
      */
     const uint16_t *pipe_at;
+    /** @brief Branches sorted by increasing image byte offset. */
+    const rl_rsp_step_entry *steps;
+    uint32_t step_count;
 } rl_rsp_image;
 
 /** @brief The guest layer's side of COP0 and BREAK; cycle is the RSP cycle of the access. */
