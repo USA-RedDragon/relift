@@ -1,4 +1,4 @@
-# Opcodes without a template: 1701 of 1778 generate.
+# Opcodes without a template: 1702 of 1778 generate.
 Op6C: signature mismatch zeros []
 Op6D: signature mismatch zeros []
 Op6E: signature mismatch zeros []
@@ -21,7 +21,6 @@ OpCA: signature mismatch zero_extend [Bits]
 OpCB: signature mismatch zero_extend [Bits]
 OpCE: select of unions Some and None
 OpCF: unconfigured register LDTR_limit
-OpD7: signature mismatch zero_extend [Bits]
 OpE4: signature mismatch zeros []
 OpE5: signature mismatch zeros []
 OpE6: signature mismatch zeros []

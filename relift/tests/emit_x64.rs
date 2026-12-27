@@ -891,3 +891,93 @@ fn zen2_vptest_c_matches_the_interpreter_and_hardware() {
     assert_eq!(records, expected);
     eprintln!("{header}; {} vectors", expected.lines().count());
 }
+
+#[test]
+fn xlat_c_matches_the_interpreter_and_hardware() {
+    use relift_cpu_x86::regs64 as regs;
+    use relift_ir::interp::{FlatMemory, NoIntrinsics, State, run};
+
+    let Some(cc) = relift_build::find_tool("clang") else {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    };
+    let fe = X64::zen2();
+    let mut cases = Vec::new();
+    let mut expected = String::new();
+    for (id, (bytes, address)) in [
+        (&[0xd7][..], 0x191),
+        (&[0x67, 0xd7][..], 0x71),
+        (&[0x64, 0xd7][..], 0x2191),
+        (&[0x65, 0xd7][..], 0x4191),
+        (&[0x64, 0x67, 0xd7][..], 0x2071),
+        (&[0x65, 0x67, 0xd7][..], 0x4071),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let pc = CODE + id as u64 * 0x1000;
+        let block = fe.lift(bytes, pc).expect("XLATB template");
+        let mut st = State::new(regs::regs().len());
+        st.regs[regs::gpr(0).index()] = 0x1234_5678_9abc_de81;
+        st.regs[regs::gpr(3).index()] = if id == 1 || id >= 4 {
+            0xaaaa_bbbb_ffff_fff0
+        } else {
+            0x110
+        };
+        st.regs[regs::FS_BASE.index()] = 0x2000;
+        st.regs[regs::GS_BASE.index()] = 0x4000;
+        let flags = [
+            regs::CF,
+            regs::PF,
+            regs::AF,
+            regs::ZF,
+            regs::SF,
+            regs::DF,
+            regs::OF,
+        ];
+        for f in flags {
+            st.regs[f.index()] = 1;
+        }
+        let mut mem = FlatMemory {
+            base: address,
+            bytes: vec![0x2a],
+        };
+        let step = run(&block, &mut st, &mut mem, &mut NoIntrinsics).expect("interpret XLATB");
+        assert_eq!(step.flow, Flow::Jump);
+        let bits = flags
+            .into_iter()
+            .zip([0, 2, 4, 6, 7, 10, 11])
+            .fold(0, |a, (f, n)| a | st.regs[f.index()] << n);
+        writeln!(
+            expected,
+            "{:x} {bits:x} {:x}",
+            st.regs[regs::gpr(0).index()],
+            step.next
+        )
+        .unwrap();
+        cases.push((pc, bytes.to_vec(), block));
+    }
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("emit-x64-xlat");
+    let exe = compile(
+        &cc,
+        &fe,
+        &cases,
+        &dir,
+        include_str!("emit_x64_xlat.c"),
+        false,
+    );
+    let output = relift_proc::command(exe)
+        .output()
+        .expect("XLATB harness runs");
+    assert!(
+        output.status.success(),
+        "XLATB harness {:?}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let (header, records) = stdout.split_once('\n').unwrap();
+    assert!(matches!(header, "native-xlat=0" | "native-xlat=1"));
+    assert_eq!(records, expected);
+    eprintln!("{header}; 6 addressing cases and fault state");
+}

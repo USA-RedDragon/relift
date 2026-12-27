@@ -744,6 +744,10 @@ $relift patch dispatch_x87_d9 251 => match x87_trig_source(true) {\n            
 $relift patch dispatch_x87_d9 254 => match x87_trig_source(false) {\n              Some(x) => x87_write_result(0, __f80_sin(x)),\n              None() => (),\n            } ==> 254 => {\n              let x = x87_operand(0);\n              if x87_trig_ok(x, false) then x87_write_result(0, __f80_sin(x))\n            }
 $relift patch dispatch_x87_d9 255 => match x87_trig_source(false) {\n              Some(x) => x87_write_result(0, __f80_cos(x)),\n              None() => (),\n            } ==> 255 => {\n              let x = x87_operand(0);\n              if x87_trig_ok(x, false) then x87_write_result(0, __f80_cos(x))\n            }
 
+$relift patch decode_execute let al : qword = zero_extend(v(8, RAX)); ==> let al : qword = zero_extend(64, v(8, RAX));
+$relift patch decode_execute let sum : qword = zero_extend(v(asz, RBX)) + al; ==> let sum : qword = zero_extend(64, v(asz, RBX)) + al;
+$relift patch decode_execute addr = zero_extend(sum[asz - 1 .. 0]) ==> addr = zero_extend(64, sum[asz - 1 .. 0])
+
 val relift_system : unit -> bool
 val relift_sys : (int, qword, qword) -> qword
 val relift_enter_nesting : range(0, 31) -> range(0, 31)

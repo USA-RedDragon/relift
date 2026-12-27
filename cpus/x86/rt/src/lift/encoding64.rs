@@ -353,6 +353,8 @@ pub enum Encoding {
     OpD5,
     /// `OpD6`.
     OpD6,
+    /// `OpD7`.
+    OpD7,
     /// `OpD8`.
     OpD8,
     /// `OpD9`.
