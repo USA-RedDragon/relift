@@ -314,6 +314,28 @@ fn mips_o32_little_endian_direct_and_indirect_control() {
 }
 
 #[test]
+fn mips_o32_big_endian_userlocal() {
+    check_program(
+        "mips",
+        4001,
+        include_bytes!("mips_tls.S"),
+        b"mips tls\n",
+        25,
+    );
+}
+
+#[test]
+fn mips_o32_little_endian_userlocal() {
+    check_program(
+        "mipsel",
+        4246,
+        include_bytes!("mips_tls.S"),
+        b"mips tls\n",
+        25,
+    );
+}
+
+#[test]
 fn mips_o32_big_endian_fstat64() {
     check_program(
         "mips",
