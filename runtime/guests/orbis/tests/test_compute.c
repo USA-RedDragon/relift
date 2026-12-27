@@ -4,6 +4,7 @@
  * fence.
  */
 #include "compute.h"
+#include "orbis_int.h"
 #include "runner.h"
 #include <stdio.h>
 #include "vkdev.h"
@@ -402,6 +403,113 @@ TEST(orbis_compute_live_view_executes_wider_buffer_forms)
     sgpr[2] = 12;
     sgpr[3] = 0x31048fad;
     run_view_live_case(&xyz, sgpr, input, input, sizeof input, "compute live view fault");
+}
+
+static uint64_t retry_reads[3];
+static unsigned retry_read_count, retry_writes;
+static size_t retry_bytes_read, retry_bytes_written;
+
+static bool read_retry(uint64_t a, void *dst, size_t n)
+{
+    if (a < sizeof mem)
+        return rd(a, dst, n);
+    if (retry_read_count < sizeof retry_reads / sizeof *retry_reads)
+        retry_reads[retry_read_count] = a;
+    ++retry_read_count;
+    retry_bytes_read += n;
+    return rl_orbis_read(a, dst, n);
+}
+
+static bool write_retry(uint64_t a, const void *src, size_t n)
+{
+    ++retry_writes;
+    retry_bytes_written += n;
+    return rl_orbis_write(a, src, n);
+}
+
+TEST(orbis_compute_live_view_retries_inside_a_huge_span_without_publishing_failures)
+{
+    static const uint32_t shader[] = {
+        0xf4000203, 0xfa000008, 0xbf8c0000, 0x7e020208, 0xe0700000, 0x80000100, 0xbbfd0000,
+        0xdc308000, 0x02040000, 0xbf8c0000, 0xdc708004, 0x00040200, 0xbbfd0000, 0xbf810000,
+    };
+    static const uint32_t spv[] = {
+#include "compute_retry_spv.inc"
+    };
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    const rlvk_dev *v = rl_vkdev();
+    typedef void(RLVK_CALL *props_fn)(rlvk_handle, void *);
+    props_fn props = (props_fn)v->gipa(v->instance, "vkGetPhysicalDeviceProperties");
+    CHECK(props != NULL);
+    VkPhysicalDeviceProperties info = { 0 };
+    props(v->phys, &info);
+    const uint64_t page = 16384;
+    const uint64_t huge = ((uint64_t)info.limits.maxStorageBufferRange / page + 1) * page;
+    CHECK(huge >= 4 * page);
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    memcpy(mem + 512, shader, sizeof shader);
+    for (unsigned miss = 0; miss < 2; ++miss) {
+        uint64_t left = UINT64_C(0x400000000) + miss * UINT64_C(0x200000000);
+        uint64_t center = left + page, right = center + page;
+        uint64_t map_bytes = miss ? 2 * page : huge;
+        CHECK_EQ(rl_orbis_map_fixed(left, map_bytes, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+        const uint32_t old = 1, s = 37, incoming = 29, guard = 2;
+        CHECK(rl_orbis_write(left, &old, sizeof old));
+        CHECK(rl_orbis_write(center + 8, &s, sizeof s));
+        if (!miss) {
+            CHECK(rl_orbis_write(right, &incoming, sizeof incoming));
+            CHECK(rl_orbis_write(right + 4, &guard, sizeof guard));
+        }
+        const uint32_t commands[] = {
+            SH(0x207, 3), 1, 1, 1, SH(0x20c, 2), 8, 0,
+            SH(0x212, 2), 0xc0000, 0x90,
+            SH(0x240, 8), (uint32_t)left, (uint32_t)(left >> 32), 4, 0x31014fac,
+            (uint32_t)right, (uint32_t)(right >> 32), (uint32_t)center, (uint32_t)(center >> 32),
+        };
+        memcpy(mem + 64, commands, sizeof commands);
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+        CHECK(p != NULL);
+        p->read = read_retry;
+        p->write = write_retry;
+        CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+        const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+        const rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = 1, .y = 1, .z = 1, .initiator = 0x41 };
+        rl_orbis_compute k = {
+            .code = shader, .code_bytes = sizeof shader, .spv = spv, .spv_bytes = sizeof spv,
+            .rsrc2 = 0x90, .threads = { 1, 1, 1 }, .rsrc1_mode = 0xc0000,
+            .raw_buffer = true, .wave64 = true, .view_abi = 1, .pointer_pair = 7, .displacement = 8,
+        };
+        CHECK(!rl_orbis_compute_bind(&k, p, &d));
+        CHECK(!rl_orbis_compute_view_lock(k.base, &k.base, &k.bytes));
+        CHECK_EQ(k.bytes, map_bytes);
+        retry_read_count = retry_writes = 0;
+        retry_bytes_read = retry_bytes_written = 0;
+        bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
+        rl_orbis_compute_view_unlock();
+        fprintf(stderr, "live view pass %u: %s, attempts %u, guest read %zu bytes, guest publish %zu bytes\n",
+                miss, p->error, retry_read_count, retry_bytes_read, retry_bytes_written);
+        CHECK_EQ(ok, !miss);
+        CHECK_EQ(retry_writes, miss ? 0 : 1);
+        CHECK_EQ(retry_read_count, miss ? 2 : 3);
+        CHECK_EQ(retry_reads[0], center);
+        CHECK_EQ(retry_reads[1], left);
+        if (!miss)
+            CHECK_EQ(retry_reads[2], right);
+        CHECK_EQ(retry_bytes_read, (miss ? 2 : 3) * page);
+        CHECK_EQ(retry_bytes_written, miss ? 0 : 3 * page);
+        uint32_t got = 0;
+        CHECK(rl_orbis_read(left, &got, sizeof got));
+        CHECK_EQ(got, miss ? old : s);
+        if (miss) {
+            CHECK(strstr(p->error, "outside mapped span") != NULL);
+        } else {
+            CHECK(rl_orbis_read(right + 4, &got, sizeof got));
+            CHECK_EQ(got, incoming);
+        }
+        rl_orbis_pm4_free(p);
+    }
 }
 
 TEST(orbis_compute_dispatch_uses_the_checked_window_without_rebinding)

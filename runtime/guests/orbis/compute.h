@@ -38,6 +38,8 @@ typedef struct rl_orbis_compute {
     const rl_orbis_recipe_op *recipe;
     size_t recipe_count;
     uint32_t view_abi;
+    /** @brief Bound address before the mapping lock expands base and bytes. */
+    uint64_t view_anchor;
 } rl_orbis_compute;
 
 /** @brief Register once at startup before creating the shared Vulkan device. */

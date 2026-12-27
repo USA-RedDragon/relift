@@ -5,6 +5,7 @@
  * and gfx9_plus_merged_mask.h (MIT). These are not GNM register definitions.
  */
 #include "compute.h"
+#include "orbis.h"
 #include "compute_recipe.h"
 #include "vkdev.h"
 #include "vkg_types.h"
@@ -401,6 +402,7 @@ const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, co
         uint64_t at = addr + (uint64_t)(int64_t)k->displacement;
         if (addr >= (UINT64_C(1) << 48) || at >= (UINT64_C(1) << 48) || at % 4)
             return "compute live view anchor wraps or is misaligned";
+        k->view_anchor = at;
         k->base = at;
         return NULL;
     }
@@ -471,6 +473,85 @@ const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, co
     return NULL;
 }
 
+/** @brief Each retry strictly enlarges the page window inside one finite locked
+ * block. Only new edges need reading: execute copies back from its private
+ * Vulkan buffer only on success, so failed stores and atomics never reach the
+ * saved input. Each attempt uploads that original input and a fresh ABI.
+ */
+static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet,
+                       const rl_orbis_pm4_dispatch *d, uint32_t abi[VIEW_WORDS])
+{
+    rl_orbis_compute window = *k;
+    uint64_t end = k->base + k->bytes;
+    uint64_t lo = k->base, hi = end;
+    if (k->view_abi) {
+        uint64_t anchor = k->pointer_pair ? k->view_anchor : lo;
+        if (anchor < lo || anchor >= end)
+            return rl_orbis_pm4_fail(p, packet, "compute live view anchor outside mapped span");
+        uint64_t page = anchor & ~(RL_ORBIS_PAGE - 1);
+        if (page > lo)
+            lo = page;
+        if (page + RL_ORBIS_PAGE < hi)
+            hi = page + RL_ORBIS_PAGE;
+    }
+    uint8_t *memory = NULL;
+    window.base = lo;
+    window.bytes = 0;
+    bool ok = false;
+    for (;;) {
+        if (hi - lo > max_storage_range) {
+            rl_orbis_pm4_fail(p, packet, "dispatch exceeds host storage buffer range");
+            break;
+        }
+        uint8_t *next = realloc(memory, (size_t)(hi - lo));
+        if (!next) {
+            rl_orbis_pm4_fail(p, packet, "compute window allocation failed");
+            break;
+        }
+        memory = next;
+        uint64_t old_end = window.base + window.bytes;
+        if (lo < window.base) {
+            size_t prefix = (size_t)(window.base - lo);
+            memmove(memory + prefix, memory, window.bytes);
+            if (!p->read(lo, memory, prefix))
+                break;
+        }
+        if (hi > old_end && !p->read(old_end, memory + (old_end - lo), (size_t)(hi - old_end)))
+            break;
+        window.base = lo;
+        window.bytes = (size_t)(hi - lo);
+        memset(abi, 0, VIEW_WORDS * sizeof *abi);
+        for (unsigned i = 0; i < user_sgprs(k->rsrc2); i++)
+            abi[i] = rl_orbis_pm4_reg(p, USER_DATA + i);
+        unsigned base_word = k->view_abi ? VIEW_BASE : ABI_BASE;
+        abi[base_word] = (uint32_t)lo;
+        abi[base_word + 1] = (uint32_t)(lo >> 32);
+        if (execute(&window, d, abi, memory)) {
+            ok = p->write(lo, memory, window.bytes);
+            break;
+        }
+        if (!k->view_abi || abi[ABI_FAULT] != 2 || abi[VIEW_MISS] != 1)
+            break;
+        uint64_t at = abi[VIEW_MISS + 1] | ((uint64_t)abi[VIEW_MISS + 2] << 32);
+        uint32_t n = abi[VIEW_MISS + 3];
+        if (!n || at < k->base || at >= end || n > end - at || (at >= lo && at + n <= hi))
+            break;
+        abi[ABI_FAULT] = 0;
+        if (at < lo) {
+            lo = at & ~(RL_ORBIS_PAGE - 1);
+            if (lo < k->base)
+                lo = k->base;
+        }
+        if (at + n > hi) {
+            hi = (at + n + RL_ORBIS_PAGE - 1) & ~(RL_ORBIS_PAGE - 1);
+            if (hi > end)
+                hi = end;
+        }
+    }
+    free(memory);
+    return ok;
+}
+
 bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
 {
     if (!registered || rl_orbis_compute_state(p, d) || !matches(k, p, d))
@@ -485,8 +566,6 @@ bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const
         return rl_orbis_pm4_fail(p, packet, "invalid compute live view span");
     if (d->x > max_group_count[0] || d->y > max_group_count[1] || d->z > max_group_count[2])
         return rl_orbis_pm4_fail(p, packet, "dispatch exceeds host workgroup limits");
-    if (k->bytes > max_storage_range)
-        return rl_orbis_pm4_fail(p, packet, "dispatch exceeds host storage buffer range");
     if (needs_atomic64(k)) {
         if (!atomic64_enabled(v->device_pnext))
             return rl_orbis_pm4_fail(p, packet, "compute dispatch requires shaderBufferInt64Atomics");
@@ -494,14 +573,7 @@ bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const
             return rl_orbis_pm4_fail(p, packet, "compute dispatch Int64Atomics needs a qword-aligned window");
     }
     uint32_t abi[VIEW_WORDS] = { 0 };
-    for (unsigned i = 0; i < user_sgprs(k->rsrc2); i++)
-        abi[i] = rl_orbis_pm4_reg(p, USER_DATA + i);
-    unsigned base_word = k->view_abi ? VIEW_BASE : ABI_BASE;
-    abi[base_word] = (uint32_t)k->base;
-    abi[base_word + 1] = (uint32_t)(k->base >> 32);
-    void *memory = malloc(k->bytes);
-    bool ok = memory && p->read(k->base, memory, k->bytes) && execute(k, d, abi, memory) && p->write(k->base, memory, k->bytes);
-    free(memory);
+    bool ok = run_window(k, p, packet, d, abi);
     uint32_t fault = abi[ABI_FAULT];
     if (fault && k->view_abi) {
         if (fault & VIEW_WRAP)
@@ -511,7 +583,7 @@ bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const
                                 (unsigned long long)((uint64_t)abi[VIEW_MISS + 1] |
                                                      ((uint64_t)abi[VIEW_MISS + 2] << 32)),
                                 abi[VIEW_MISS + 3], fault);
-            return rl_orbis_pm4_fail(p, packet, "compute live view miss (%u bytes; fault %#x)", abi[VIEW_MISS + 3], fault);
+            return rl_orbis_pm4_fail(p, packet, "compute live view miss (%u bytes; fault %#x) outside mapped span or no progress", abi[VIEW_MISS + 3], fault);
         }
         return rl_orbis_pm4_fail(p, packet, "compute live view fault %#x:%s%s%s", fault,
                                  fault & VIEW_SWIZZLE ? " unsupported V# swizzle;" : "",
