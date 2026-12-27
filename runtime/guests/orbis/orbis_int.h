@@ -20,6 +20,9 @@ int rl_orbis_init_space(const char *app0, bool direct);
 int rl_orbis_init_ps5_space(const char *app0, bool direct, size_t imports);
 bool rl_orbis_ps5_space(void);
 
+/** @brief Whether the active program uses the PS5 HLE profile. */
+bool rl_orbis_is_ps5(void);
+
 /** Adds private context before the bounded argument dump without changing the public stop. */
 _Noreturn void rl_orbis_stop_import_args_detail(const uint64_t args[6], const char *kind, const char *name,
                                                  const char *reason, const char *context);

@@ -61,9 +61,9 @@ formats	partial	dt.sce_fingerprint dt.sce_original_filename dt.sce_export_lib_at
 formats	partial	rela.1 rela.6	Works for supported defined symbols and typed companion data providers; arbitrary providers are not emulated.
 formats	partial	self.extended	Only the synthetic clear form and authorization ID are exercised; no authenticity check.
 formats	partial	param.json	Reads identifiers, versions and titles only; not a complete metadata schema validator.
-audio	partial	ekNvsT22rsY	Supports a subset of port types, index zero, selected PCM formats and 48 kHz. Unsupported arguments can stop instead of producing a console error.
+audio	partial	ekNvsT22rsY	Supports a subset of port types, index zero, selected PCM formats and 48 kHz. The measured main mono 44.1 kHz shapes return 0x80260008. Remaining rate, index, mode and error combinations are not established.
 audio	partial	QOQtbeDqsT4	Supports the opened PCM port subset. Queue pacing and drain behavior depend on the host backend; hardware timing parity is unverified.
-audio	partial	s1--uE9mBFw	Releases a supported local port and wakes waiters. No general port coverage or native queued-close timing parity.
+audio	partial	s1--uE9mBFw	Releases a supported local port and wakes waiters. PS5 queued host PCM gets a bounded wait before teardown. Native timing, concurrency and other route behavior are not established.
 audio	partial	b+uAV89IlxE	Supports fixed-point gain through unity on modeled mono and stereo channels. Unsupported gains stop and other channel modes are not implemented.
 libraries	partial	libScePad	One local pad lifecycle and scripted state. No full physical controller ABI; see the separate input table. Test: orbis_ps5_pad_lifecycle_and_scripted_state_wire.
 libraries	partial	libSceSsl	One supported local pool initialization; no TLS or transport. Test: orbis_offline_http2_contexts_have_distinct_local_lifetimes.

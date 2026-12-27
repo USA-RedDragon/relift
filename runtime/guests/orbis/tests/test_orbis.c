@@ -2306,6 +2306,9 @@ static uint64_t av_free_fn(rl_ctx *c, uint8_t *mem)
 static uint64_t key_worker_fn(rl_ctx *c, uint8_t *mem);
 static uint64_t key_destructor_fn(rl_ctx *c, uint8_t *mem);
 static uint64_t apr_poll_data(rl_ctx *c, uint8_t *mem);
+#ifndef _WIN32
+static uint64_t ps5_audio_probe_fn(rl_ctx *c, uint8_t *mem);
+#endif
 
 enum { KEY_WORKER = CODE + 0x460, KEY_DESTRUCTOR = CODE + 0x470, KEY_LOG = DATA + 0x1800 };
 static uint64_t data_guard_companion_fn(rl_ctx *c, uint8_t *mem)
@@ -2477,6 +2480,9 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0xe00, 0x40, 0, agc_dcb_packed_register_fn },
     { CODE + 0xf00, 0x30, 0, agc_cb_sh_range_fn },
     { CODE + 0xfa0, 0x20, 0, wave_replacement_fn },
+#ifndef _WIN32
+    { CODE + 0xfc0, 0x20, 0, ps5_audio_probe_fn },
+#endif
     { AV_ALLOC, 8, 0, av_alloc_fn },
     { AV_FREE, 8, 0, av_free_fn },
 };
@@ -8162,6 +8168,74 @@ static const rl_audio_backend g_pcm_backend = {
     .name = "orbis-pcm-test", .open = pcm_open, .close = pcm_close, .write = pcm_write,
     .queued = pcm_queued, .pause = pcm_pause,
 };
+
+#ifndef _WIN32
+static bool g_audio_close_probe;
+static uint32_t g_audio_pending_polls;
+
+static uint32_t ps5_close_queued(rl_audio_out *out)
+{
+    (void)out;
+    if (!g_audio_pending_polls)
+        return 0;
+    g_audio_pending_polls--;
+    return 512;
+}
+
+static const rl_audio_backend g_ps5_close_backend = {
+    .name = "orbis-ps5-close-test", .open = pcm_open, .close = pcm_close, .write = pcm_write,
+    .queued = ps5_close_queued, .pause = pcm_pause,
+};
+
+static uint64_t ps5_audio_probe_fn(rl_ctx *c, uint8_t *mem)
+{
+    if (!g_audio_close_probe) {
+        const uint32_t grains[] = {256, 512, 1024, 2048};
+        for (size_t i = 0; i < sizeof grains / sizeof grains[0]; i++)
+            if (H6("sceAudioOutOpen", 255, 0, 0, grains[i], 44100, 0) != UINT32_C(0x80260008))
+                return rl_guest_fatal(c, "test-audio", "wrong measured sample rate rejection");
+    } else {
+        g_pcm_output.b = &g_ps5_close_backend;
+        g_pcm_frames = g_pcm_closes = 0;
+        rl_audio_set_backend(&g_ps5_close_backend);
+        uint64_t port = H6("sceAudioOutOpen", 255, 0, 0, 512, 48000, 1);
+        const int16_t pcm[1024] = {512, -1024, 2048, -4096};
+        if ((int32_t)port <= 0 || !rl_orbis_write(DATA + 0x1000, pcm, sizeof pcm) ||
+            H2("sceAudioOutOutput", port, DATA + 0x1000) != 512 || g_pcm_frames != 512 ||
+            memcmp(g_pcm, pcm, sizeof pcm))
+            return rl_guest_fatal(c, "test-audio", "PCM did not reach the stereo sink");
+        g_audio_pending_polls = 3;
+        if (H1("sceAudioOutClose", port) != 0 || g_audio_pending_polls || g_pcm_closes != 1 ||
+            H1("sceAudioOutClose", port) != UINT32_C(0x80260003))
+            return rl_guest_fatal(c, "test-audio", "queued close did not pace and release the port");
+        rl_audio_set_backend(NULL);
+    }
+    c->r[RL_X64_RDI] = 43;
+    CALL_SLOT(SLOT_EXIT, CODE + 0xfd0, CODE + 0xfc0);
+    return rl_guest_fatal(c, "test-audio", "_exit returned");
+}
+
+TEST(orbis_ps5_audioout_measured_rate_rejection_and_queued_close)
+{
+    rl_orbis_segment segments[2];
+    fill_segments(segments);
+    rl_orbis_import imp = { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" };
+    rl_orbis_program p = make_program(segments, &imp, 1, NULL, 0);
+    p.gfx10 = true;
+    p.entry = CODE + 0xfc0;
+    run_args a = { &p, NULL };
+    char log[2048];
+    int results[2];
+    for (unsigned close_case = 0; close_case < 2; close_case++) {
+        g_audio_close_probe = close_case != 0;
+        results[close_case] = in_child(run_it, &a, log, sizeof log);
+        if (results[close_case] != 43)
+            fputs(log, stderr);
+    }
+    CHECK_EQ(results[0], 43);
+    CHECK_EQ(results[1], 43);
+}
+#endif
 
 TEST(orbis_audioout_writes_stereo_pcm_and_paces_each_port)
 {

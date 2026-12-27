@@ -19,6 +19,7 @@
 #define AUDIO_INVALID_PORT UINT64_C(0x80260003)
 #define AUDIO_INVALID_POINTER UINT64_C(0x80260004)
 #define AUDIO_PORT_FULL UINT64_C(0x80260005)
+#define AUDIO_INVALID_SAMPLE_FREQ UINT64_C(0x80260008)
 #define AUDIO_OUT_OF_MEMORY UINT64_C(0x8026000d)
 
 enum { PORTS = 32, MAX_FRAMES = 4096, UNITY = 32768, AUDIO_RATE = 48000, PAD_SPEAKER = 4 };
@@ -30,7 +31,7 @@ typedef struct audio_port {
     uint64_t ready_ns, generation, submitted;
     uint32_t frames, channels;
     int32_t volume[2];
-    bool floating, playing, pad_speaker, dropped;
+    bool floating, playing, pad_speaker, dropped, closing;
 } audio_port;
 
 static audio_port g_ports[PORTS];
@@ -55,7 +56,7 @@ static audio_port *lock_port(uint32_t handle)
     pthread_once(&g_once, setup_ports);
     audio_port *p = &g_ports[handle - 1];
     pthread_mutex_lock(&p->lock);
-    if (port_open(p))
+    if (port_open(p) && !p->closing)
         return p;
     pthread_mutex_unlock(&p->lock);
     return NULL;
@@ -68,6 +69,7 @@ static void close_locked(audio_port *p)
         pthread_cond_broadcast(&p->closed);
     p->out = NULL;
     p->pad_speaker = false;
+    p->closing = false;
     pthread_mutex_unlock(&p->lock);
     rl_audio_close(out);
 }
@@ -85,6 +87,9 @@ uint64_t h_sceAudioOutOpen(rl_orbis_call *k)
 {
     uint32_t type = (uint32_t)k->a[1], index = (uint32_t)k->a[2];
     uint32_t frames = (uint32_t)k->a[3], rate = (uint32_t)k->a[4], format = (uint32_t)k->a[5];
+    if (rl_orbis_is_ps5() && (uint32_t)k->a[0] == 255 && type == 0 && index == 0 && format == 0 && rate == 44100 &&
+        (frames == 256 || frames == 512 || frames == 1024 || frames == 2048))
+        return AUDIO_INVALID_SAMPLE_FREQ;
     bool pad = type == PAD_SPEAKER;
     if ((!pad && type > 1) || index || !frames || frames > MAX_FRAMES || rate != AUDIO_RATE)
         rl_orbis_stop("orbis-audioout", "unsupported sceAudioOutOpen port type %u, index %u, frame count %u or rate %u",
@@ -118,15 +123,6 @@ uint64_t h_sceAudioOutOpen(rl_orbis_call *k)
     return AUDIO_PORT_FULL;
 }
 
-uint64_t h_sceAudioOutClose(rl_orbis_call *k)
-{
-    audio_port *p = lock_port((uint32_t)k->a[0]);
-    if (!p)
-        return AUDIO_INVALID_PORT;
-    close_locked(p);
-    return 0;
-}
-
 static int16_t pcm_sample(double sample, int32_t volume)
 {
     double scaled = sample * volume / UNITY;
@@ -137,11 +133,11 @@ static int16_t pcm_sample(double sample, int32_t volume)
     return isnan(scaled) ? 0 : (int16_t)(scaled + (scaled < 0 ? -0.5 : 0.5));
 }
 
-/** @brief Null output drains the current queue (PS5 Audio Output guide,
- * drakmor/ps5-audio-decoding-research at 1772c938, Queue semantics).
- * The grain count is the Kyty reference's return; native return is unverified.
+/** @brief Wait for existing PCM, bounded by the host drain policy.
+ * obSCEne de5efc40 reports a grain-sized result for null output on a
+ * 512-frame main port. The same probe observes a wait on queued close.
  */
-static uint64_t drain_locked(audio_port *p)
+static uint64_t drain_locked(audio_port *p, bool closing)
 {
     uint64_t generation = p->generation, deadline = p->ready_ns, submitted = p->submitted;
     uint64_t now = rl_clock_ns();
@@ -166,7 +162,7 @@ static uint64_t drain_locked(audio_port *p)
             until.tv_sec++;
         }
         int rc = pthread_cond_timedwait(&p->closed, &p->lock, &until);
-        if (!port_open(p) || p->generation != generation)
+        if (!port_open(p) || p->generation != generation || p->closing != closing)
             return AUDIO_INVALID_PORT;
         if (rc && rc != ETIMEDOUT) {
             rl_log(RL_LOG_WARN, "orbis-audioout", "cannot wait for the PCM queue: %d", rc);
@@ -175,10 +171,27 @@ static uint64_t drain_locked(audio_port *p)
     }
 }
 
+uint64_t h_sceAudioOutClose(rl_orbis_call *k)
+{
+    audio_port *p = lock_port((uint32_t)k->a[0]);
+    if (!p)
+        return AUDIO_INVALID_PORT;
+    if (rl_orbis_is_ps5() && !p->pad_speaker && p->submitted) {
+        p->closing = true;
+        pthread_cond_broadcast(&p->closed);
+        if (drain_locked(p, true) == AUDIO_INVALID_PORT) {
+            pthread_mutex_unlock(&p->lock);
+            return AUDIO_INVALID_PORT;
+        }
+    }
+    close_locked(p);
+    return 0;
+}
+
 static uint64_t output(audio_port *p, uint64_t data)
 {
     if (!data)
-        return drain_locked(p);
+        return drain_locked(p, false);
     uint64_t interval = (UINT64_C(1000000000) * p->frames + AUDIO_RATE - 1) / AUDIO_RATE;
     union {
         float f32[MAX_FRAMES * 2];
@@ -196,7 +209,7 @@ static uint64_t output(audio_port *p, uint64_t data)
         pthread_mutex_unlock(&p->lock);
         rl_sleep_ns(delay);
         pthread_mutex_lock(&p->lock);
-        if (!port_open(p) || p->generation != generation)
+        if (!port_open(p) || p->generation != generation || p->closing)
             return AUDIO_INVALID_PORT;
         now = rl_clock_ns();
     }

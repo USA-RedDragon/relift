@@ -526,6 +526,8 @@ static bool hle_library_matches(const rl_orbis_hle *hle, const char *library, un
     return false;
 }
 
+bool rl_orbis_is_ps5(void) { return g_agc != NULL; }
+
 int rl_orbis_bind_imports(const rl_orbis_import *imports, size_t count)
 {
     clear_bound();
@@ -537,7 +539,7 @@ int rl_orbis_bind_imports(const rl_orbis_import *imports, size_t count)
         if (!g_bound)
             return -1;
     }
-    const unsigned profile = g_agc ? RL_ORBIS_HLE_PS5 : RL_ORBIS_HLE_PS4;
+    const unsigned profile = rl_orbis_is_ps5() ? RL_ORBIS_HLE_PS5 : RL_ORBIS_HLE_PS4;
     for (size_t i = 0; i < count; i++) {
         g_bound[i].nid = imports[i].nid;
         g_bound[i].library = imports[i].library ? strdup(imports[i].library) : NULL;
