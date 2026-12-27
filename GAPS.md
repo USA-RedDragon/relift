@@ -27,12 +27,37 @@ Also coordinate before editing [PowerPC estimates](cpus/ppc/SPEC.md), the R5900 
 
 | Area | Entries |
 |---|---|
+| [Console captures wanted](#console-captures-wanted) | Hardware questions and authored test starting points |
 | [1. Guests](#1-guests) | Platform gaps, including format-only, planned and runnable guests |
 | [2. CPU and GPU translators](#2-cpu-and-gpu-translators) | Instruction lifting, shader translation and graphics APIs |
 | [3. Runtime and hosts](#3-runtime-and-hosts) | Native hosts (including PS4 for GameCube), browser gameplay, presentation and packaging |
 | [4. Player features](#4-player-features) | Anti-aliasing, upscalers, save states, input, settings, menus and the launcher |
 | [5. Tooling, CI and docs](#5-tooling-ci-and-docs) | Test ROMs, CI and package checks, build tools, commands and docs |
 | [6. New guests](#6-new-guests) | How to propose platforms not listed above |
+
+---
+
+## Console captures wanted
+
+Use an authored test and synthetic inputs. Report the model and board revision, firmware where relevant, region or video mode, peripherals, exact test and control runs, and raw results. Include the timebase for traces and the capture conditions for optical and electrical measurements. Keep unit identifiers and private data out of the report. A host fixture is useful even if it has not been packaged as a console test; do not treat it as a hardware result.
+
+| Console | Useful capture | Test starting point |
+|---|---|---|
+| Watara Supervision | Stock LCD tones, fetch wrap and wide stride, unmapped reads, LCD/DMA phase, and stereo DAC levels | [Build and run the Supervision probes](guests/supervision/tools/probes/README.md). The generator builds all five test families. |
+| Game Boy and Game Boy Color | Unused-area readback by model, STOP and clock-switch edges, link timing and optical IR decay | The public Mooneye and SameSuite cases listed under [Game Boy coverage](docs/coverage/gb/). A physical link or optical test needs an authored peer or stimulus. |
+| Game Boy Advance | Bus contention and prefetch edges, BIOS timing and display green swap | The [console timing test vectors](runtime/guests/gba/tests/console_timing.h) and public cases under [GBA coverage](docs/coverage/gba/). Add a hardware routine for the chosen unmeasured edge. |
+| Nintendo 64 and 64DD | Joybus accessory replies, CPU and RSP interlocks, RDP/VI and audio timing, and drive command and buffer-manager IRQ order | Use the public tests listed under [N64 coverage](docs/coverage/n64/) and the [synthetic runtime fixtures](runtime/guests/n64/tests/). A fixture for the host does not by itself run on a console. |
+| Genesis / Mega Drive | Serial port edges, unread-byte and TH interrupt order, delayed controller replies, VDP boundary behavior, bus ownership and FM timing | [Build the serial/IRQ cartridge](docs/coverage/genesis/probes/serial-irq.md) for serial and TH. The [Genesis test inventory](docs/coverage/genesis/) distinguishes other host fixtures from hardware evidence. |
+| Sega CD / Mega-CD | Disc scan responses, CD-DA rate, decoder errors and ASIC dot timing on authored media | Start with the synthetic boot and disc fixtures in `relift/tests/e2e_segacd.rs`; a physical drive test needs authored media with known tracks and the corresponding command routine. |
+| Nintendo DS and DSi | DS rendering underflow and wireless timing; DSi clock switches, NDMA contention, slot IRQs, camera and audio FIFO timing, and storage/SDIO latency | [DS coverage and suite inventory](docs/coverage/nds/) and `runtime/guests/nds/tests/` provide public test references and host fixtures. Prepare a console version for the selected DSi edge. |
+| Nintendo 3DS | Port and session ordering, timer pulses, initial thread affinity and own-process heap aliases; PICA200 behavior at command boundaries | [3DS hardware verification cases](docs/coverage/3ds/NEEDS-HARDWARE.md) and `relift/tests/e2e_3ds_geometry.rs`. Report inaccessible calls as such; use ordinary authorized homebrew. |
+| Neo Geo Pocket | `CPIR`/`CPDR` interrupt ordering and work RAM sentinels across HALT | Use the [Neo Geo Pocket coverage notes](docs/coverage/ngp/notes.tsv) and the fixtures described in its section below. A console timing sweep is still needed. |
+| PlayStation | Scanline and timer edges, CD audio and drive events, and DMA arbitration | Existing [PlayStation runtime fixtures](runtime/guests/ps1/tests/) give synthetic starting cases. Run equivalent authored console tests and record register reads and IRQs together. |
+| GameCube and Wii | DSP task timing from handoff to completion | Start with the DSP task fixtures in `runtime/guests/gc/tests/` and the GameCube section below. |
+| Wii U | Latte color rounding and interpolation near input boundaries | Start with the programmable cases listed in the Wii U section below. Record raw target values, not screenshots. |
+| Xbox 360 | Xenon floating-point results at rounding and exceptional-value boundaries | See the Xenon translator section below for the reference cases. Report raw result bits, operands and modes. |
+| Switch and Switch 2 | Unbound vertex attributes, texture-object comparison and shading-rate output | See the isolated command tests in the Switch and Switch 2 sections below. A host GPU run does not give a console answer. |
+| PlayStation 5 | AGC command and flip behavior, wave and export boundaries, and measured return layouts for specific API calls | The [PS5 coverage notes](docs/coverage/ps5/notes.tsv) distinguish authored fixtures and known answers from unresolved behavior. Use only authorized native test programs. |
 
 ---
 
