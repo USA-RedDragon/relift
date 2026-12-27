@@ -2168,6 +2168,10 @@ $(GENESIS_TESTS): $(GENESIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GENESIS_OBJ
 $(DC_TESTS): $(DC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(DC_OBJS)
 $(GENESIS_VDP_REPLAY): $(BUILD)/obj/guests/genesis/tests/tool/vdp_replay.o $(call obj,guests/genesis/vdp.c core/crc32.c)
 $(GENESIS_TESTS) $(GENESIS_VDP_REPLAY): $(call obj,guests/sms/vdp.c)
+$(GENESIS_TESTS): $(call obj,guests/genesis/run/ports.c guests/genesis/run/ports_gen.c)
+$(call obj,guests/genesis/run/ports.c guests/genesis/run/ports_gen.c): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS) guests/genesis/run/genesismain.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS_BASE) $(GENESIS_INC) $(CFLAGS) -c $< -o $@
 $(GENESIS_YM2612_SCRIPT): $(BUILD)/obj/guests/genesis/tests/tool/ym2612_script.o $(call obj,guests/genesis/ym2612.c)
 $(A2600_TESTS): $(A2600_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(A2600_OBJS)
 $(NES_TESTS): $(NES_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(NES_OBJS)

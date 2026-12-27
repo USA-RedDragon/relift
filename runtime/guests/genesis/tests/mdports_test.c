@@ -1,0 +1,167 @@
+#include "runner.h"
+#include "run/genesismain.h"
+#include <relift/settings.h>
+
+TEST(md_native_ea_tap_routes_four_distinct_host_pads)
+{
+    static md_machine m;
+    md_accessories accessories = {0};
+    md_io_reset(&m.io, 53693175, true, false, true, false);
+    CHECK(md_declare_pads());
+    CHECK(md_accessories_declare());
+    char *argv[] = {"fixture", "--relift-set", "genesis.p1.device=ea-tap", "--relift-set", "bind.p2.up=gamepad2:dpad_right"};
+    rl_settings_args(5, argv);
+    md_accessories_attach(&accessories, &m.io);
+
+    rl_input_snapshot input = {0};
+    const unsigned button[] = {RL_BTN_DPAD_UP, RL_BTN_DPAD_DOWN, RL_BTN_DPAD_LEFT, RL_BTN_DPAD_RIGHT};
+    for (unsigned i = 0; i < 4; i++) {
+        input.pads[i].connected = true;
+        input.pads[i].buttons = 1u << button[i];
+    }
+    rl_input_publish(&input);
+    md_poll_pads(&m, &accessories, 0);
+    rl_input_publish(&(rl_input_snapshot){0});
+
+    md_io_write(&m.io, 0, 4, 0x40);
+    md_io_write(&m.io, 0, 5, 0x7f);
+    md_io_write(&m.io, 0, 1, 0x40);
+    const uint8_t expected[] = {0x3e, 0x3d, 0x3b, 0x36};
+    for (unsigned i = 0; i < 4; i++) {
+        uint64_t t = 1000 + 2000 * i;
+        md_io_write(&m.io, t, 2, (uint8_t)(0x0cu | (i << 4)));
+        CHECK_EQ(md_io_read(&m.io, t + 1000, 1) & 0x3f, expected[i]);
+    }
+    md_accessories_free(&accessories, &m.io);
+}
+
+static void read_nibbles(md_io *io, unsigned reg, uint64_t t, const uint8_t *packet, unsigned size)
+{
+    md_io_write(io, t, reg + 3, 0x60);
+    md_io_write(io, t, reg, 0x60);
+    for (unsigned i = 0; i < size; i++) {
+        uint8_t tr = i % 2 ? 0 : 0x20;
+        md_io_write(io, t, reg, tr);
+        t += 10000;
+        CHECK_EQ(md_io_read(io, t, reg) & 31, (tr >> 1) | packet[i]);
+    }
+    md_io_write(io, t, reg, 0x60);
+}
+
+TEST(md_native_mouse_keyboard_and_keypad_sample_host_input)
+{
+    static md_machine m;
+    md_accessories accessories = {0};
+    md_io_reset(&m.io, 53693175, true, false, true, false);
+    CHECK(md_declare_pads());
+    CHECK(md_accessories_declare());
+    char *argv[] = {"fixture", "--relift-set", "genesis.p1.device=mouse", "--relift-set", "genesis.p2.device=keyboard",
+                    "--relift-set", "genesis.ext.device=keypad"};
+    rl_settings_args(7, argv);
+    md_accessories_attach(&accessories, &m.io);
+
+    rl_input_snapshot input = {0};
+    input.pointer.dx = -17;
+    input.pointer.dy = -32;
+    input.pointer.buttons = 1;
+    input.keys[0] = UINT64_C(1) << 4;
+    input.keys[1] = UINT64_C(1) << (0x5a - 64);
+    rl_input_publish(&input);
+    md_poll_pads(&m, &accessories, 0);
+
+    const uint8_t mouse[] = {11, 15, 15, 1, 1, 14, 15, 2, 0};
+    read_nibbles(&m.io, 1, 0, mouse, sizeof mouse);
+    const uint8_t key_make[] = {1, 3, 4, 15, 15, 15, 8, 0, 14, 1, 12, 0, 1};
+    read_nibbles(&m.io, 2, 0, key_make, sizeof key_make);
+    md_io_write(&m.io, 0, 6, 0x60);
+    md_io_write(&m.io, 0, 3, 0x60);
+    for (unsigned i = 0; i < 20; i++) {
+        uint8_t tr = i % 2 ? 0 : 0x20;
+        md_io_write(&m.io, 10000 * i, 3, tr);
+        CHECK_EQ(md_io_read(&m.io, 10000 * (i + 1), 3) & 15, i == 8 ? 4 : 0);
+    }
+
+    rl_input_publish(&(rl_input_snapshot){0});
+    md_poll_pads(&m, &accessories, 1);
+    const uint8_t mouse_idle[] = {11, 15, 15, 0, 0, 0, 0, 0, 0};
+    read_nibbles(&m.io, 1, 250000, mouse_idle, sizeof mouse_idle);
+    const uint8_t keypad_make[] = {1, 3, 4, 15, 15, 15, 8, 0, 14, 7, 2, 0, 1};
+    read_nibbles(&m.io, 2, 250000, keypad_make, sizeof keypad_make);
+    const uint8_t key_break[] = {1, 3, 4, 15, 15, 15, 8, 0, 7, 1, 12, 0, 1};
+    read_nibbles(&m.io, 2, 500000, key_break, sizeof key_break);
+    md_accessories_free(&accessories, &m.io);
+}
+
+TEST(md_native_team_player_samples_pads_and_pointer)
+{
+    static md_machine m;
+    md_accessories accessories = {0};
+    md_io_reset(&m.io, 53693175, true, false, true, false);
+    CHECK(md_declare_pads());
+    CHECK(md_accessories_declare());
+    char *argv[] = {"fixture", "--relift-set", "genesis.p1.device=sega-tap",
+                    "--relift-set", "genesis.p1.slot1=pad3", "--relift-set", "genesis.p1.slot3=mouse",
+                    "--relift-set", "genesis.p1.slot4=none"};
+    rl_settings_args(9, argv);
+    md_accessories_attach(&accessories, &m.io);
+    rl_input_snapshot input = {0};
+    input.pads[0].connected = input.pads[2].connected = true;
+    input.pads[0].buttons = 1u << RL_BTN_DPAD_UP | 1u << RL_BTN_SOUTH;
+    input.pads[2].buttons = 1u << RL_BTN_START | 1u << RL_BTN_LEFT_SHOULDER;
+    input.pointer.dx = -1;
+    input.pointer.dy = -3;
+    input.pointer.buttons = 1;
+    rl_input_publish(&input);
+    md_poll_pads(&m, &accessories, 0);
+    rl_input_publish(&(rl_input_snapshot){0});
+    const uint8_t packet[] = {15, 0, 0, 0, 1, 2, 15, 14, 14, 15, 7, 11, 1, 1, 15, 15, 0, 3};
+    read_nibbles(&m.io, 1, 0, packet, sizeof packet);
+    md_accessories_free(&accessories, &m.io);
+}
+
+TEST(md_native_saturn_keyboard_reports_the_documented_us_scan_codes)
+{
+    static md_machine m;
+    md_accessories accessories = {0};
+    md_io_reset(&m.io, 53693175, true, false, true, false);
+    CHECK(md_declare_pads());
+    CHECK(md_accessories_declare());
+    char *argv[] = {"fixture", "--relift-set", "genesis.p2.device=keyboard"};
+    rl_settings_args(3, argv);
+    md_accessories_attach(&accessories, &m.io);
+
+    static const struct { uint8_t code, hid; } keys[] = {
+        {0x01, 0x42}, {0x03, 0x3e}, {0x04, 0x3c}, {0x05, 0x3a}, {0x06, 0x3b}, {0x07, 0x45},
+        {0x09, 0x43}, {0x0a, 0x41}, {0x0b, 0x3f}, {0x0c, 0x3d}, {0x0d, 0x2b}, {0x0e, 0x35},
+        {0x11, 0xe2}, {0x12, 0xe1}, {0x14, 0xe0}, {0x15, 0x14}, {0x16, 0x1e}, {0x17, 0xe6},
+        {0x18, 0xe4}, {0x19, 0x58}, {0x1a, 0x1d}, {0x1b, 0x16}, {0x1c, 0x04}, {0x1d, 0x1a},
+        {0x1e, 0x1f}, {0x1f, 0xe3}, {0x21, 0x06}, {0x22, 0x1b}, {0x23, 0x07}, {0x24, 0x08},
+        {0x25, 0x21}, {0x26, 0x20}, {0x27, 0xe7}, {0x29, 0x2c}, {0x2a, 0x19}, {0x2b, 0x09},
+        {0x2c, 0x17}, {0x2d, 0x15}, {0x2e, 0x22}, {0x2f, 0x65}, {0x31, 0x11}, {0x32, 0x05},
+        {0x33, 0x0b}, {0x34, 0x0a}, {0x35, 0x1c}, {0x36, 0x23}, {0x3a, 0x10}, {0x3b, 0x0d},
+        {0x3c, 0x18}, {0x3d, 0x24}, {0x3e, 0x25}, {0x41, 0x36}, {0x42, 0x0e}, {0x43, 0x0c},
+        {0x44, 0x12}, {0x45, 0x27}, {0x46, 0x26}, {0x49, 0x37}, {0x4a, 0x38}, {0x4b, 0x0f},
+        {0x4c, 0x33}, {0x4d, 0x13}, {0x4e, 0x2d}, {0x52, 0x34}, {0x54, 0x2f}, {0x55, 0x2e},
+        {0x58, 0x39}, {0x59, 0xe5}, {0x5a, 0x28}, {0x5b, 0x30}, {0x5d, 0x31}, {0x66, 0x2a},
+        {0x69, 0x59}, {0x6b, 0x5c}, {0x6c, 0x5f}, {0x70, 0x62}, {0x71, 0x63}, {0x72, 0x5a},
+        {0x73, 0x5d}, {0x74, 0x5e}, {0x75, 0x60}, {0x76, 0x29}, {0x77, 0x53}, {0x78, 0x44},
+        {0x79, 0x57}, {0x7a, 0x5b}, {0x7b, 0x56}, {0x7c, 0x55}, {0x7d, 0x61}, {0x7e, 0x47},
+        {0x80, 0x54}, {0x81, 0x49}, {0x82, 0x48}, {0x83, 0x40}, {0x84, 0x46}, {0x85, 0x4c},
+        {0x86, 0x50}, {0x87, 0x4a}, {0x88, 0x4d}, {0x89, 0x52}, {0x8a, 0x51}, {0x8b, 0x4b},
+        {0x8c, 0x4e}, {0x8d, 0x4f},
+    };
+    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+        rl_input_snapshot input = {0};
+        unsigned hid = keys[i].hid;
+        uint8_t packet[] = {1, 3, 4, 15, 15, 15, 8, 0, 14, (uint8_t)(keys[i].code >> 4), (uint8_t)(keys[i].code & 15), 0, 1};
+        input.keys[hid / 64] = UINT64_C(1) << (hid % 64);
+        rl_input_publish(&input);
+        md_poll_pads(&m, &accessories, (uint64_t)i * 2);
+        read_nibbles(&m.io, 2, 260000 * i, packet, sizeof packet);
+        rl_input_publish(&(rl_input_snapshot){0});
+        md_poll_pads(&m, &accessories, (uint64_t)i * 2 + 1);
+        packet[8] = 7;
+        read_nibbles(&m.io, 2, 260000 * i + 130000, packet, sizeof packet);
+    }
+    md_accessories_free(&accessories, &m.io);
+}
