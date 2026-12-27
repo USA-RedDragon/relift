@@ -103,24 +103,13 @@ static struct {
 } F;
 
 static char g_romfs[PATH_MAX];
-static bool g_warned;
 static fs_handle g_base = FS_HANDLE_INVALID;
 static char g_prefix[PATH_MAX];
-static char g_name[128] = "program";
 
-void ctr_fs_configure(const char *romfs, const char *name)
+void ctr_fs_configure(const char *romfs)
 {
     const char *env = getenv("RELIFT_ROMFS");
     snprintf(g_romfs, sizeof g_romfs, "%s", env && *env ? env : romfs ? romfs : "");
-    size_t n = 0;
-    for (const char *p = name && *name ? name : "program"; *p && n + 1 < sizeof g_name; p++) {
-        char ch = *p;
-        bool keep = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' ||
-                    ch == '_' || ch == '.';
-        g_name[n++] = keep ? ch : '_';
-    }
-    g_name[n] = 0;
-    g_warned = false;
     if (g_base != FS_HANDLE_INVALID)
         fs_host_close(g_base);
     g_base = FS_HANDLE_INVALID;
@@ -164,7 +153,7 @@ static uint32_t host_error(int e)
 
 static fs_handle walk_host_root(const char *path, bool create);
 
-static bool project_dir(const char *leaf, const char *legacy, char *out, size_t size)
+static bool project_dir(const char *leaf, char *out, size_t size)
 {
     const char *id = rl_settings_game();
     char name[128], root[PATH_MAX];
@@ -179,32 +168,14 @@ static bool project_dir(const char *leaf, const char *legacy, char *out, size_t 
     } else if (strlen(g_prefix) != prefix || memcmp(g_prefix, root, prefix)) {
         return false;
     }
-    if (!g_warned) {
-        fs_handle dir = walk_host_root(out, false);
-        if (dir != FS_HANDLE_INVALID) {
-            fs_host_close(dir);
-        } else if (errno == ENOENT) {
-            char old[PATH_MAX], base[sizeof g_name + 64];
-            snprintf(base, sizeof base, "%s-%s", g_name, legacy);
-            if (rl_file_save_path(old, sizeof old, base, "")) {
-                dir = walk_host_root(old, false);
-                if (dir != FS_HANDLE_INVALID) {
-                    fs_host_close(dir);
-                    fprintf(stderr, "relift-3ds: legacy folder %s left untouched; new folder: %s\n", old, out);
-                    g_warned = true;
-                }
-            }
-        }
-    }
     return true;
 }
 
 static bool extra_dir(uint8_t media, uint32_t hi, uint32_t lo, char *out, size_t size)
 {
-    char leaf[48], legacy[48];
+    char leaf[48];
     snprintf(leaf, sizeof leaf, "extdata/%u-%08x%08x", (unsigned)media, hi, lo);
-    snprintf(legacy, sizeof legacy, "extdata-%08x%08x", hi, lo);
-    return project_dir(leaf, legacy, out, size);
+    return project_dir(leaf, out, size);
 }
 
 bool ctr_fs_host_dir(uint32_t archive, char *out, size_t size)
@@ -212,9 +183,9 @@ bool ctr_fs_host_dir(uint32_t archive, char *out, size_t size)
     switch (archive) {
     case AR_SDMC:
     case AR_SDMC_WRITE_ONLY:
-        return project_dir("sdmc", "sdmc", out, size);
+        return project_dir("sdmc", out, size);
     case AR_SAVEDATA:
-        return project_dir("savedata", "save", out, size);
+        return project_dir("savedata", out, size);
     default:
         return false;
     }

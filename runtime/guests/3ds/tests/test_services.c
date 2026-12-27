@@ -959,7 +959,7 @@ TEST(fs_reads_the_romfs_and_writes_the_sd_card_and_save_data)
         return;
     fputs("ROMFS level three", f);
     fclose(f);
-    ctr_fs_configure(romfs, "fs test");
+    ctr_fs_configure(romfs);
     rl_ctx *c = caller();
     uint32_t fs = service(c, "fs:USER");
     CHECK(fs != 0);
@@ -1048,7 +1048,7 @@ TEST(fs_host_archive_opens_require_owned_regular_entries)
         return;
     rl_settings_declare_runtime();
     CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
-    ctr_fs_configure(NULL, "confinement test");
+    ctr_fs_configure(NULL);
     rl_ctx *c = caller();
     uint32_t fs = service(c, "fs:USER");
     uint32_t hi = 0, lo = sdmc_archive(c, fs, 9, &hi);
@@ -1086,7 +1086,7 @@ TEST(fs_creates_entries_only_inside_owned_directories)
         return;
     rl_settings_declare_runtime();
     CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
-    ctr_fs_configure(NULL, "create test");
+    ctr_fs_configure(NULL);
     rl_ctx *c = caller();
     uint32_t fs = service(c, "fs:USER");
     uint32_t hi = 0, lo = sdmc_archive(c, fs, 9, &hi);
@@ -1138,7 +1138,7 @@ TEST(fs_deletes_entries_only_inside_owned_directories)
         return;
     rl_settings_declare_runtime();
     CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
-    ctr_fs_configure(NULL, "delete test");
+    ctr_fs_configure(NULL);
     rl_ctx *c = caller();
     uint32_t fs = service(c, "fs:USER"), hi = 0, lo = sdmc_archive(c, fs, 9, &hi);
     CHECK(lo != 0);
@@ -1197,7 +1197,7 @@ TEST(fs_archive_metadata_uses_the_project_sd_handle)
         return;
     rl_settings_declare_runtime();
     CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
-    ctr_fs_configure(NULL, "metadata");
+    ctr_fs_configure(NULL);
     rl_ctx *c = caller();
     uint32_t fs = service(c, "fs:USER"), hi = 0, lo = sdmc_archive(c, fs, 9, &hi), out[16];
     CHECK(lo != 0);
@@ -1238,10 +1238,9 @@ TEST(fs_archive_metadata_uses_the_project_sd_handle)
     CHECK_EQ(request(c, fs, resource, 2, out), RL_PENDING);
 }
 
-TEST(fs_project_roots_keep_legacy_data_separate)
+TEST(fs_project_roots_follow_the_program_identity)
 {
-    char dir[512], old[600], next[600], path[700], log[600], text[2048];
-    char physical[480];
+    char dir[512], next[600], path[700], physical[480];
     if (!T_FIXTURE(t_fixture_mkdtemp(physical, sizeof physical, "rl_3ds_project_XXXXXX")) || !T_FIXTURE(boot()))
         return;
     snprintf(dir, sizeof dir, "%s/linked", physical);
@@ -1249,35 +1248,17 @@ TEST(fs_project_roots_keep_legacy_data_separate)
     rl_settings_declare_runtime();
     CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
     rl_settings_set_game("alpha");
-    ctr_fs_configure(NULL, "same title");
-    snprintf(old, sizeof old, "%s/same_title-sdmc", dir);
+    ctr_fs_configure(NULL);
     snprintf(next, sizeof next, "%s/3ds-alpha/sdmc", dir);
-    snprintf(log, sizeof log, "%s/messages", dir);
-    if (!T_FIXTURE(mkdir(old, 0700) == 0))
-        return;
-    FILE *capture = fopen(log, "wb");
-    int saved = dup(STDERR_FILENO);
-    if (!T_FIXTURE(capture && saved >= 0 && dup2(fileno(capture), STDERR_FILENO) >= 0))
-        return;
-    bool resolved = ctr_fs_host_dir(9, path, sizeof path) && ctr_fs_host_dir(9, path, sizeof path);
-    fflush(stderr);
-    int restored = dup2(saved, STDERR_FILENO);
-    close(saved);
-    fclose(capture);
-    CHECK(restored >= 0);
-    CHECK(resolved);
+    CHECK(ctr_fs_host_dir(9, path, sizeof path));
     CHECK(!strcmp(path, next));
-    CHECK(host_text(log, text, sizeof text));
-    const char *warning = strstr(text, old);
-    CHECK(warning && strstr(text, next));
-    CHECK(!strstr(warning + strlen(old), old));
-    CHECK(access(old, F_OK) == 0 && access(next, F_OK) != 0);
+    CHECK(access(next, F_OK) != 0);
     rl_ctx *c = caller();
     uint32_t fs = service(c, "fs:USER"), hi = 0;
     CHECK(sdmc_archive(c, fs, 9, &hi) != 0);
-    CHECK(access(old, F_OK) == 0 && access(next, F_OK) == 0);
+    CHECK(access(next, F_OK) == 0);
     rl_settings_set_game("beta");
-    ctr_fs_configure(NULL, "same title");
+    ctr_fs_configure(NULL);
     snprintf(next, sizeof next, "%s/3ds-beta/savedata", dir);
     CHECK(ctr_fs_host_dir(4, path, sizeof path));
     CHECK(!strcmp(path, next));
@@ -1290,7 +1271,7 @@ TEST(fs_delete_extdata_unlinks_only_the_link)
         return;
     rl_settings_declare_runtime();
     CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
-    ctr_fs_configure(NULL, "extra");
+    ctr_fs_configure(NULL);
     snprintf(tree, sizeof tree, "%s/3ds-fixture", dir);
     CHECK_EQ(mkdir(tree, 0700), 0);
     snprintf(tree, sizeof tree, "%s/3ds-fixture/extdata", dir);
@@ -1334,7 +1315,7 @@ TEST(fs_savedata_publishes_only_whole_generations)
     CHECK_EQ(symlink(physical, dir), 0);
     rl_settings_declare_runtime();
     CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
-    ctr_fs_configure(NULL, "journal");
+    ctr_fs_configure(NULL);
     CHECK(ctr_fs_host_dir(4, save, sizeof save));
     snprintf(other, sizeof other, "%s/3ds-fixture", dir);
     CHECK_EQ(mkdir(other, 0700), 0);
@@ -1385,7 +1366,7 @@ TEST(fs_recursive_delete_does_not_follow_directory_links)
         return;
     rl_settings_declare_runtime();
     CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
-    ctr_fs_configure(NULL, "tree test");
+    ctr_fs_configure(NULL);
     rl_ctx *c = caller();
     uint32_t fs = service(c, "fs:USER"), hi = 0, lo = sdmc_archive(c, fs, 9, &hi);
     CHECK(lo != 0);
@@ -1439,7 +1420,7 @@ TEST(fs_rename_stays_in_one_archive_without_replacement)
         return;
     rl_settings_declare_runtime();
     CHECK_EQ(rl_settings_set("save.dir", root), RL_SETTING_OK);
-    ctr_fs_configure(NULL, "rename test");
+    ctr_fs_configure(NULL);
     rl_ctx *c = caller();
     uint32_t fs = service(c, "fs:USER"), hi = 0, lo = sdmc_archive(c, fs, 9, &hi);
     CHECK(lo != 0);
@@ -1523,7 +1504,7 @@ TEST(fs_linked_base_is_pinned_for_all_three_archives)
         const char *suffix = i ? "/new/sub" : "";
         snprintf(base, sizeof base, "%s%s", alias, suffix);
         CHECK_EQ(rl_settings_set("save.dir", base), RL_SETTING_OK);
-        ctr_fs_configure(NULL, "linked");
+        ctr_fs_configure(NULL);
         uint32_t sd = sdmc_archive(c, fs, 9, &hi);
         CHECK(sd != 0);
         CHECK_EQ(unlink(alias), 0);
@@ -1569,14 +1550,14 @@ TEST(fs_sdmc_archive_root_does_not_follow_host_links)
         return;
     rl_settings_declare_runtime();
     CHECK_EQ(rl_settings_set("save.dir", alias), RL_SETTING_OK);
-    ctr_fs_configure(NULL, "root test");
+    ctr_fs_configure(NULL);
     rl_ctx *c = caller();
     uint32_t fs = service(c, "fs:USER"), hi = 0;
     CHECK(ctr_fs_host_dir(9, root, sizeof root));
     CHECK(sdmc_archive(c, fs, 9, &hi) != 0);
     CHECK(access(root, F_OK) == 0);
     CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
-    ctr_fs_configure(NULL, "root test");
+    ctr_fs_configure(NULL);
     CHECK(ctr_fs_host_dir(9, root, sizeof root));
     snprintf(escaped, sizeof escaped, "%s/3ds-fixture", dir);
     CHECK_EQ(mkdir(escaped, 0700), 0);
@@ -1689,7 +1670,7 @@ TEST(fs_directory_listing_ignores_host_links)
         return;
     rl_settings_declare_runtime();
     CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
-    ctr_fs_configure(NULL, "list test");
+    ctr_fs_configure(NULL);
     rl_ctx *c = caller();
     uint32_t fs = service(c, "fs:USER"), hi = 0, lo = sdmc_archive(c, fs, 9, &hi);
     CHECK(lo != 0);
@@ -1739,7 +1720,7 @@ TEST(fs_lists_the_romfs_directories)
         return;
     fwrite(img, 1, n, f);
     fclose(f);
-    ctr_fs_configure(romfs, "romfs dir test");
+    ctr_fs_configure(romfs);
     rl_ctx *c = caller();
     uint32_t fs = service(c, "fs:USER");
     CHECK(fs != 0);

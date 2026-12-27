@@ -116,7 +116,7 @@ int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
     rl_report_info("guest", "3ds");
     if (p->title)
         rl_report_info("title", p->title);
-    ctr_fs_configure(p->romfs, p->title);
+    ctr_fs_configure(p->romfs);
     ctr_shared_font_use(p->font);
     rl_report_info("shared font", p->font ? "game.font" : "relift's own");
     for (uint32_t i = 0; i < p->segment_count; i++) {
