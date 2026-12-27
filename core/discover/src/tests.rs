@@ -916,6 +916,44 @@ fn a_merged_unknown_keeps_the_concrete_arm_as_a_seed() {
     }
 }
 
+#[test]
+fn stored_target_join() {
+    let mut t = Toy::new();
+
+    t.put(0x110, |b| (b, Next::Const(0x130), Flow::Jump));
+    t.put(0x120, |mut b| {
+        let v = b.konst(Width::W16, 0x300);
+        b.set(R0, v);
+        (b, Next::Const(0x130), Flow::Jump)
+    });
+    t.put(0x130, |mut b| {
+        let v = b.get(R0);
+        let a = b.konst(Width::W16, u128::from(CELL));
+        b.store(a, v, Endian::Little, Order::Plain);
+        (b, Next::Const(0x132), Flow::Jump)
+    });
+    t.put(0x132, |mut b| {
+        let a = b.konst(Width::W16, u128::from(CELL));
+        let v = b.load(a, Width::W16, Endian::Little, Order::Plain);
+        (b, Next::Dynamic(v), Flow::Jump)
+    });
+    for (taken, other) in [(0x110, 0x120), (0x120, 0x110)] {
+        t.branch(0x100, taken, other);
+        let mut e = Engine::new(&t, vec![], Limits { steps: 100_000 });
+        e.root(0x100, "reset");
+        e.run();
+        assert!(!e.truncated);
+        let site = &e.indirect[&0x132];
+        assert!(site.unresolved());
+        assert!(site.proven.is_empty());
+        assert_eq!(site.targets, BTreeSet::from([0x300]));
+        assert_eq!(
+            e.found.keys().copied().collect::<BTreeSet<_>>(),
+            BTreeSet::from([0x100, 0x110, 0x120, 0x130, 0x132, 0x300])
+        );
+    }
+}
+
 use crate::engine::mapped::{self, Fetch, Map, Mapping, Site};
 
 impl Map for Toy {

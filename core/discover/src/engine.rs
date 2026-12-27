@@ -181,7 +181,7 @@ struct PtrWatch {
 
 /// A state's place: frame, block address and the stack depth it is kept
 /// apart by ([`ANY_DEPTH`] when the stack pointer is not a known offset).
-/// At a register transfer, keep finite destinations apart from unknown ones.
+/// Separate finite register targets from unknown ones at jumps and RAM pointer stores.
 type SKey = (Fid, u64, u32, bool);
 
 /// The depth of states whose stack pointer is not a known offset.
@@ -402,8 +402,25 @@ impl<'a> Engine<'a> {
         }
         let finite = self.arch.lift(pc).is_some_and(|ins| {
             let b = &ins.block;
-            let Next::Dynamic(x) = b.exit.next else {
-                return false;
+            let x = match b.exit.next {
+                Next::Dynamic(x) => x,
+                Next::Const(_) => {
+                    let Some(x) = b.insts.iter().find_map(|inst| {
+                        let Op::Store { addr, value, .. } = inst.op else {
+                            return None;
+                        };
+                        let Op::Const(a) = b.insts[addr.index()].op else {
+                            return None;
+                        };
+                        (b.width_of(value)?.bits() == self.arch.aw()
+                            && self.arch.ram(a.get() as u32).is_some())
+                        .then_some(value)
+                    }) else {
+                        return false;
+                    };
+                    x
+                }
+                Next::Select { .. } => return false,
             };
             let Op::Get(r) = b.insts[x.index()].op else {
                 return false;
