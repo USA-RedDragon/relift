@@ -2394,10 +2394,10 @@ static int run_scanout(void *arg)
     scan_dcb_close = r->dcb_case == 5;
     scan_dcb_case = scan_dcb_close ? 3 : r->dcb_case;
     bool fake = r->close_after || r->queue || scan_dcb_case == 3;
-    if (fake) {
-        unsetenv(RL_WINDOW_ENV);
+    if (unsetenv(RL_WINDOW_ENV) != 0)
+        return 41;
+    if (fake)
         rl_window_set_backend(&scan_backend);
-    }
     const char *mode = fake ? "auto" : r->capture || r->default_aa ? "offscreen" : "headless";
     if (rl_settings_set("video", mode) != RL_SETTING_OK)
         return 41;
