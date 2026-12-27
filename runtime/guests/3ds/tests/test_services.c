@@ -844,6 +844,88 @@ TEST(fs_recursive_delete_does_not_follow_directory_links)
     CHECK(out[1] != CTR_OK);
     CHECK(access(sd, F_OK) == 0);
 }
+
+static void rename_path(uint32_t cmd[14], unsigned slot, const char *path)
+{
+    uint32_t addr = BUF + 0x900u + slot * 0x100u;
+    cmd[5 + slot * 4] = (uint32_t)strlen(path) + 1;
+    cmd[10 + slot * 2] = text_at(addr, path, slot + 1);
+    cmd[11 + slot * 2] = addr;
+}
+
+TEST(fs_rename_stays_in_one_archive_without_replacement)
+{
+    char root[512], sd[600], other[600], entry[700], target[700], text[32];
+    if (!T_FIXTURE(t_fixture_mkdtemp(root, sizeof root, "rl_3ds_rename_XXXXXX")) || !T_FIXTURE(boot()))
+        return;
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", root), RL_SETTING_OK);
+    ctr_fs_configure(NULL, "rename test");
+    rl_ctx *c = caller();
+    uint32_t fs = service(c, "fs:USER"), hi = 0, lo = sdmc_archive(c, fs, 9, &hi);
+    CHECK(lo != 0);
+    if (!T_FIXTURE(ctr_fs_host_dir(9, sd, sizeof sd)))
+        return;
+    snprintf(other, sizeof other, "%s/other", root);
+    snprintf(entry, sizeof entry, "%s/linked", sd);
+    if (!T_FIXTURE(mkdir(other, 0700) == 0) || !T_FIXTURE(symlink(other, entry) == 0))
+        return;
+    snprintf(target, sizeof target, "%s/sentinel", other);
+    FILE *f = fopen(target, "wb");
+    if (!T_FIXTURE(f != NULL))
+        return;
+    fputs("outside", f);
+    fclose(f);
+    uint32_t result, out[16];
+    CHECK(open_file(c, fs, lo, hi, "/owned", 6, &result) != 0);
+    uint32_t cmd[14] = { 0x08050244u, 0, lo, hi, 3, 0, lo, hi, 3 };
+    rename_path(cmd, 0, "/owned");
+    rename_path(cmd, 1, "/linked/escaped");
+    CHECK_EQ(request(c, fs, cmd, 14, out), RL_OK);
+    uint32_t linked_destination_result = out[1];
+    CHECK(linked_destination_result != CTR_OK);
+    snprintf(entry, sizeof entry, "%s/escaped", other);
+    CHECK(access(entry, F_OK) != 0);
+    rename_path(cmd, 0, "/linked/sentinel");
+    rename_path(cmd, 1, "/imported");
+    CHECK_EQ(request(c, fs, cmd, 14, out), RL_OK);
+    CHECK(out[1] != CTR_OK);
+    CHECK(host_text(target, text, sizeof text));
+    CHECK(!strcmp(text, "outside"));
+    snprintf(entry, sizeof entry, "%s/dangling", sd);
+    if (!T_FIXTURE(symlink("absent", entry) == 0))
+        return;
+    rename_path(cmd, 0, "/owned");
+    rename_path(cmd, 1, "/dangling");
+    CHECK_EQ(request(c, fs, cmd, 14, out), RL_OK);
+    CHECK_EQ(out[1], 0xC82044BEu);
+    CHECK_EQ(readlink(entry, text, sizeof text), 6);
+    CHECK(!memcmp(text, "absent", 6));
+    uint32_t other_hi = 0, other_lo = sdmc_archive(c, fs, 0xA, &other_hi);
+    CHECK(other_lo != 0);
+    cmd[6] = other_lo;
+    cmd[7] = other_hi;
+    rename_path(cmd, 1, "/moved");
+    CHECK_EQ(request(c, fs, cmd, 14, out), RL_OK);
+    CHECK_EQ(out[1], 0xE0C046F8u);
+    cmd[6] = lo;
+    cmd[7] = hi;
+    CHECK_EQ(request(c, fs, cmd, 14, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK(open_file(c, fs, lo, hi, "/moved", 1, &result) != 0);
+    snprintf(entry, sizeof entry, "%s/nested", sd);
+    if (!T_FIXTURE(mkdir(entry, 0700) == 0))
+        return;
+    cmd[0] = 0x080A0244u;
+    rename_path(cmd, 0, "/nested");
+    rename_path(cmd, 1, "/renamed");
+    CHECK_EQ(request(c, fs, cmd, 14, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK(access(entry, F_OK) != 0);
+    snprintf(entry, sizeof entry, "%s/renamed", sd);
+    struct stat st;
+    CHECK(stat(entry, &st) == 0 && S_ISDIR(st.st_mode));
+}
 #endif
 
 #define RNONE 0xFFFFFFFFu
