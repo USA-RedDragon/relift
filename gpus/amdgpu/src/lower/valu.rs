@@ -108,6 +108,22 @@ impl Tx {
         self.flush_bits(sum)
     }
 
+    /// RDNA 1 §6.2.2: scale after MAD has rounded and flushed. Preserve
+    /// non-finite results, saturate exponent overflow to infinity and map −0 to +0.
+    fn double_mad_result(&mut self, r: u32) -> u32 {
+        let zero = self.cu(0);
+        let magnitude = self.opk(op::BITWISE_AND, r, 0x7fffffff);
+        let finite = self.testk(op::U_LESS_THAN, magnitude, 0x7f800000);
+        let overflow = self.testk(op::U_GREATER_THAN, magnitude, 0x7effffff);
+        let sign = self.opk(op::BITWISE_AND, r, 0x80000000);
+        let inf = self.opk(op::BITWISE_OR, sign, 0x7f800000);
+        let scaled = self.opk(op::I_ADD, r, 0x00800000);
+        let scaled = self.sel(overflow, inf, scaled);
+        let scaled = self.sel(finite, scaled, r);
+        let nonzero = self.nz(magnitude);
+        self.sel(nonzero, scaled, zero)
+    }
+
     fn vsrc(&mut self, i: &Inst, code: u32) -> Res<Src> {
         if code >= 256 {
             return Ok(Src::Vgpr(code - 256));
@@ -906,7 +922,11 @@ impl Tx {
         if vop3 && get("OP_SEL") != 0 {
             return unsupported(i, "OP_SEL");
         }
-        if matches!(name, "V_MAC_F32" | "V_MAD_F32" | "V_CVT_PKRTZ_F16_F32") && get("OMOD") != 0 {
+        let mad_double = vop3 && name == "V_MAD_F32" && get("OMOD") == 1 && abs == 0 && neg == 0;
+        if matches!(name, "V_MAC_F32" | "V_MAD_F32" | "V_CVT_PKRTZ_F16_F32")
+            && get("OMOD") != 0
+            && !mad_double
+        {
             return unsupported(i, "OMOD");
         }
         let is_cmp = name.starts_with("V_CMP");
@@ -914,7 +934,7 @@ impl Tx {
         let bits = i.raw[1];
         let unused = if destination { (bits >> 11) & 3 } else { 0 };
         let dst = Subword::new(i, if destination { (bits >> 8) & 7 } else { 6 })?;
-        if self.flush && !self.ieee && vop3 && get("OMOD") != 0 {
+        if self.flush && !self.ieee && vop3 && get("OMOD") != 0 && !mad_double {
             return unsupported(i, "VOP3 OMOD");
         }
         let saturating_add = name == "V_ADD_NC_U32" && get("CLAMP") != 0;
@@ -1076,6 +1096,9 @@ impl Tx {
                         let overflow = t.test(op::U_LESS_THAN, r, x[0]);
                         let max = t.cu(u32::MAX);
                         r = t.sel(overflow, max, r);
+                    }
+                    if mad_double && !t.ieee && !t.output_denorm {
+                        r = t.double_mad_result(r);
                     }
                     if half_scale {
                         let half = t.cu(0x3f00_0000);

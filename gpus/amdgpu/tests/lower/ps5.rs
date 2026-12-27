@@ -151,6 +151,68 @@ fn ps5_mode_c0_preserves_raw_bits_and_flushes_numeric_values() {
 }
 
 #[test]
+fn ps5_mad_double_scales_the_flushed_result() {
+    let p = Isa::Ps5
+        .decode_all(&prog(&[vec![0xd5410001, 0x0c120702]]))
+        .unwrap();
+    let mut w = Wave::new();
+    for bits in [0x14120702, 0x1c120702, 0x2c120702] {
+        let p = Isa::Ps5
+            .decode_all(&prog(&[vec![0xd5410001, bits]]))
+            .unwrap();
+        assert!(
+            Isa::Ps5
+                .lower(&p, &options())
+                .is_err_and(|e| e.to_string().contains("V_MAD_F32"))
+        );
+    }
+    for (ieee, mode, scale) in [
+        (false, 0, true),
+        (false, 0x10, true),
+        (false, 0x20, false),
+        (false, 0xc0, true),
+        (true, 0xc0, false),
+        (false, 0xf0, false),
+    ] {
+        let mut o = options();
+        o.ieee = ieee;
+        o.float_mode = mode;
+        let spv = Isa::Ps5.lower(&p, &o).unwrap();
+        spirv_val(&spv);
+        let m = Module::parse(&spv);
+        let plain = Isa::Ps5
+            .decode_all(&prog(&[vec![0xd5410001, 0x04120702]]))
+            .unwrap();
+        let plain = Module::parse(&Isa::Ps5.lower(&plain, &o).unwrap());
+        for nan in [0x7fc01234, 0xff800001] {
+            w.splat(2, nan);
+            w.splat(3, 0x3f800000);
+            w.splat(4, 0);
+            let out = run_module(&m, &w).v[1];
+            assert!(f32::from_bits(out[0]).is_nan());
+            assert_eq!(out, run_module(&plain, &w).v[1]);
+        }
+        for (a, b, c, plain, doubled) in [
+            (0x3f800000, 0x40000000, 0x3f800000, 0x40400000, 0x40c00000),
+            (0x80000000, 0x3f800000, 0x80000000, 0x80000000, 0),
+            (0x00800000, 0x3f800000, 0x807fffff, 0x00800000, 0x01000000),
+            (0x00800000, 0x3f800000, 0x80ffffff, 0x80000000, 0),
+            (0xff7fffff, 0x3f800000, 0, 0xff7fffff, 0xff800000),
+            (0x3f800001, 0x3f7ffffe, 0xbf800000, 0, 0),
+            (0xff800000, 0x3f800000, 0, 0xff800000, 0xff800000),
+        ] {
+            w.splat(2, a);
+            w.splat(3, b);
+            w.splat(4, c);
+            assert_eq!(
+                run_module(&m, &w).v[1],
+                [if scale { doubled } else { plain }; 32]
+            );
+        }
+    }
+}
+
+#[test]
 fn ps5_mad_rounds_twice_and_flushes() {
     let mut wave = Wave::new();
     wave.splat(1, 0xbf800000);
