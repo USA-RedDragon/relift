@@ -1,6 +1,11 @@
 #ifndef RELIFT_WASM_SIMD_FLOAT_H
 #define RELIFT_WASM_SIMD_FLOAT_H
 
+#include <relift/abi_core.h>
+#include <relift/wasm/scalar_float.h>
+#include <stdint.h>
+#include <string.h>
+
 static inline uint32_t rl_wasm_simd_canon32(uint32_t a)
 {
     return (a & UINT32_C(0x7fffffff)) > UINT32_C(0x7f800000) ? UINT32_C(0x7fc00000) : a;

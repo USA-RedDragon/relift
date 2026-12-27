@@ -3,6 +3,7 @@
 Nintendo DS or Master System test program for one host target.
 
   python3 -I gbcross.py --target windows-x64 --relift BIN --work DIR [--guest gba|n64|nds|sms] [--run]
+  CC=clang python3 -I gbcross.py --headers-only [--target windows-x64]
 
 The Game Boy program is lifted from a generated 32 KiB ROM that loads the
 Mooneye pass registers and stops at `ld b,b`; the Game Boy Advance program
@@ -589,6 +590,7 @@ def check_headers(tool):
     flags = ["-I" + os.path.dirname(d) for d in includes]
     arch_flags = ["-mcx16"] if tool.target["arch"] == "x86_64" else []
     bad = []
+    count = 0
     with tempfile.TemporaryDirectory() as temp:
         obj = os.path.join(temp, "header.o")
         for d in includes:
@@ -596,6 +598,7 @@ def check_headers(tool):
                 name = os.path.relpath(h, os.path.dirname(d)).replace(os.sep, "/")
                 if name in NOT_ALONE:
                     continue
+                count += 1
                 source = os.path.join(temp, "header.c")
                 with open(source, "w") as f:
                     f.write(f"#include <{name}>\n")
@@ -604,13 +607,15 @@ def check_headers(tool):
                     bad.append(f"{name}:\n{r.stderr.strip()}")
     if bad:
         sys.exit("public headers that do not compile on their own:\n" + "\n".join(bad))
+    return count
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--target", required=True, choices=sorted(TARGETS))
-    ap.add_argument("--relift", required=True)
-    ap.add_argument("--work", required=True)
+    ap.add_argument("--target", choices=sorted(TARGETS))
+    ap.add_argument("--relift")
+    ap.add_argument("--work")
+    ap.add_argument("--headers-only", action="store_true", help="only check public headers, using CC on the host unless --target is given")
     ap.add_argument("--guest", choices=["gb", "gba", "n64", "nds", "sms"], default="gb")
     ap.add_argument("--rom", help="build this ROM instead of the generated one")
     ap.add_argument("--run", action="store_true")
@@ -619,14 +624,23 @@ def main():
     ap.add_argument("--rust-toolchain")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     args = ap.parse_args()
-    args.relift = os.path.abspath(args.relift)
-    args.work = os.path.abspath(args.work)
-    os.makedirs(args.work, exist_ok=True)
+    if not args.headers_only and not (args.target and args.relift and args.work):
+        ap.error("--target, --relift and --work are required unless --headers-only is set")
     try:
-        tool = tool_for(args.target)
-        print(f"{args.target}: {tool.note}")
-        check_headers(tool)
-        print("public headers compile on their own")
+        if args.target:
+            tool = tool_for(args.target)
+        else:
+            cc = shlex.split(os.environ.get("CC") or "cc")
+            libc_flags = ["-D_GNU_SOURCE"] if platform.system() == "Linux" else []
+            tool = Tool("host", {"arch": platform.machine()}, cc + libc_flags, [], [], [], [], shlex.join(cc))
+        print(f"{tool.name}: {tool.note}")
+        count = check_headers(tool)
+        print(f"{count} public headers compile on their own")
+        if args.headers_only:
+            return
+        args.relift = os.path.abspath(args.relift)
+        args.work = os.path.abspath(args.work)
+        os.makedirs(args.work, exist_ok=True)
         none = os.path.join(args.work, "no-host-libraries")
         env = dict(os.environ, RELIFT_CACHE_DIR=os.path.join(args.work, "cache"), RELIFT_JOBS=str(args.jobs), RELIFT_PACKAGE_APPIMAGE="never",
                    RELIFT_SDL3_DIR=none, RELIFT_OPUS_DIR=none, RELIFT_MOLTENVK_DIR=none)
