@@ -331,6 +331,45 @@ TEST(cfg_answers_the_blocks_libctru_reads)
     CHECK_EQ(ctr_p.exit_code, RL_EXIT_SOFTWARE);
 }
 
+TEST(network_initializers_follow_libctru_buffer_lifetimes)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t soc = service(c, "soc:U"), out[16];
+    CHECK(soc != 0);
+    uint32_t http = service(c, "http:C");
+    CHECK(http != 0);
+    uint32_t h = 0;
+    CHECK_EQ(ctr_memblock_create(BUF, CTR_PAGE, 0, 3, &h), CTR_OK);
+    ctr_memblock *block = ctr_handle_kind(ctr_self(c), h, CTR_K_MEMBLOCK);
+    CHECK(block != NULL);
+    uint32_t refs = block->o.refs;
+    uint32_t init[] = { 0x00010044u, CTR_PAGE, 0x20, 0, 0, h };
+    uint32_t shutdown[] = { 0x00190000u };
+    CHECK_EQ(request(c, soc, init, 6, out), RL_OK);
+    CHECK_EQ(out[0], 0x00010040u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(block->o.refs, refs + 1);
+    CHECK_EQ(request(c, soc, shutdown, 1, out), RL_OK);
+    CHECK_EQ(out[0], 0x00190040u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(block->o.refs, refs);
+    CHECK_EQ(request(c, soc, init, 6, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(ctr_handle_close(soc), CTR_OK);
+    CHECK_EQ(block->o.refs, refs);
+    CHECK_EQ(request(c, http, init, 6, out), RL_OK);
+    CHECK_EQ(out[0], 0x00010040u);
+    CHECK_EQ(out[1], 0xD8A0A046u);
+    CHECK_EQ(block->o.refs, refs);
+    init[1] = init[5] = 0;
+    CHECK_EQ(request(c, http, init, 6, out), RL_OK);
+    CHECK_EQ(out[1], 0xD8A0A046u);
+    CHECK_EQ(ctr_handle_close(h), CTR_OK);
+    uint32_t create[] = { 0x00020082u, 0, 0, 0, 0 };
+    CHECK_EQ(request(c, http, create, 5, out), RL_PENDING);
+}
 TEST(ptm_ndm_and_ac_describe_a_charged_offline_console)
 {
     if (!T_FIXTURE(boot()))
