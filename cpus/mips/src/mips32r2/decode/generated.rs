@@ -57,8 +57,24 @@ pub enum Encoding {
     Div,
     /// `DIVU`.
     Divu,
+    /// `BEQL`.
+    Beql,
     /// `BNE`.
     Bne,
+    /// `BNEL`.
+    Bnel,
+    /// `BLTZL`.
+    Bltzl,
+    /// `BLTZALL`.
+    Bltzall,
+    /// `BGEZL`.
+    Bgezl,
+    /// `BGEZALL`.
+    Bgezall,
+    /// `BGTZL`.
+    Bgtzl,
+    /// `BLEZL`.
+    Blezl,
     /// `SYSCALL`.
     Syscall,
     /// `TGE`.
@@ -115,9 +131,9 @@ pub enum Encoding {
 pub(crate) const NAMES: &[&str] = &[
     "EXT", "INS", "WSBH", "SEB", "SEH", "ROTR", "ROTRV", "ADDIU", "LUI", "SLL", "SLLV", "SRA",
     "SRAV", "SRL", "SRLV", "MOVN", "MOVZ", "MFHI", "MFLO", "MTHI", "MTLO", "MULT", "MULTU", "DIV",
-    "DIVU", "BNE", "SYSCALL", "TGE", "TGEU", "TLT", "TLTU", "TEQ", "TNE", "TEQI", "TNEI", "TGEI",
-    "TGEIU", "TLTI", "TLTIU", "LB", "LBU", "LH", "LHU", "LW", "SB", "SH", "SW", "LWL", "LWR",
-    "SWL", "SWR",
+    "DIVU", "BEQL", "BNE", "BNEL", "BLTZL", "BLTZALL", "BGEZL", "BGEZALL", "BGTZL", "BLEZL",
+    "SYSCALL", "TGE", "TGEU", "TLT", "TLTU", "TEQ", "TNE", "TEQI", "TNEI", "TGEI", "TGEIU", "TLTI",
+    "TLTIU", "LB", "LBU", "LH", "LHU", "LW", "SB", "SH", "SW", "LWL", "LWR", "SWL", "SWR",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
@@ -148,7 +164,15 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
     (Encoding::Multu, 0xfc00ffff, 0x00000019, "base"),
     (Encoding::Div, 0xfc00ffff, 0x0000001a, "base"),
     (Encoding::Divu, 0xfc00ffff, 0x0000001b, "base"),
+    (Encoding::Beql, 0xfc000000, 0x50000000, "base"),
     (Encoding::Bne, 0xfc000000, 0x14000000, "base"),
+    (Encoding::Bnel, 0xfc000000, 0x54000000, "base"),
+    (Encoding::Bltzl, 0xfc1f0000, 0x04020000, "base"),
+    (Encoding::Bltzall, 0xfc1f0000, 0x04120000, "base"),
+    (Encoding::Bgezl, 0xfc1f0000, 0x04030000, "base"),
+    (Encoding::Bgezall, 0xfc1f0000, 0x04130000, "base"),
+    (Encoding::Bgtzl, 0xfc1f0000, 0x5c000000, "base"),
+    (Encoding::Blezl, 0xfc1f0000, 0x58000000, "base"),
     (Encoding::Syscall, 0xfc00003f, 0x0000000c, "base"),
     (Encoding::Tge, 0xfc00003f, 0x00000030, "base"),
     (Encoding::Tgeu, 0xfc00003f, 0x00000031, "base"),

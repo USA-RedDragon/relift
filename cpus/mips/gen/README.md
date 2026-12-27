@@ -46,6 +46,11 @@ The conditional register and immediate traps use the pinned `TRAPREG` and
 A taken trap enters the shared exception guard; Linux signal delivery is
 not yet implemented for MIPS32r2. BREAK is not selected.
 
+The branch-likely forms reuse `BEQ` and `BCMPZ` and the shared delay-slot
+annul path. The Linux byte-access guards suppress a load or store in an
+annulled slot. Likely link forms write register 31 even when the slot is
+annulled, according to the pinned clause.
+
 An overlay names its profile with a `$relift profile NAME` line (`vr4300`
 without one). `src/profile.rs` gives each profile its mnemonic table, its
 template classes, the register file the cut checks register names against

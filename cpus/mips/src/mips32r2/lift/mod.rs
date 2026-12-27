@@ -53,7 +53,7 @@ impl fmt::Display for LiftError {
             Self::UnalignedPc(pc) => write!(f, "unaligned MIPS32r2 PC {pc:#010x}"),
             Self::Truncated => f.write_str("truncated MIPS32r2 instruction"),
             Self::Unsupported(word) => write!(f, "unsupported MIPS32r2 word {word:#010x}"),
-            Self::MissingDelaySlot => f.write_str("missing delay slot for MIPS32r2 BNE"),
+            Self::MissingDelaySlot => f.write_str("missing delay slot for MIPS32r2 branch"),
             Self::InDelaySlot(enc) => {
                 write!(f, "unsupported MIPS32r2 {} in delay slot", enc.name())
             }
@@ -90,9 +90,10 @@ impl Profile for St {
     }
 
     fn slot_ok(enc: Encoding) -> Result<(), LiftError> {
-        match enc {
-            Encoding::Bne | Encoding::Syscall => Err(LiftError::InDelaySlot(enc)),
-            _ => Ok(()),
+        if enc.has_delay_slot() || enc == Encoding::Syscall {
+            Err(LiftError::InDelaySlot(enc))
+        } else {
+            Ok(())
         }
     }
 }

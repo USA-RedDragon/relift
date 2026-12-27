@@ -66,6 +66,10 @@ impl St {
         self.core.delay_slot();
     }
 
+    pub(super) fn annul(&mut self, b: &mut Builder, _: u64, g: Option<Value>) {
+        self.core.annul(b, g);
+    }
+
     pub(super) fn partial_range(&self, b: &mut Builder, addr: Value, left: bool) -> (Value, Value) {
         let addr = b.trunc(addr, Width::W32);
         let off = b.extract(addr, 0, Width::new(2));
