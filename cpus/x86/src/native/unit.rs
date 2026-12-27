@@ -8,42 +8,45 @@ impl Plan {
     /// Emit one dispatch unit and link the patched payload directly into RX text.
     /// The adapter defines `native_service` with the signature used here.
     pub fn unit(&self, id: [u8; 32], adapter: &str) -> String {
-        let mut source = String::from(
+        let prefix = self.entry & 4095;
+        let mut source = format!(
             r#"#include <relift/x64/native.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
-extern const unsigned char native_text[];
-__asm__(".pushsection .text\n.balign 16\nnative_text:\n.incbin \"c/native.bin\"\n.popsection");
+#include <sys/mman.h>
+extern const unsigned char native_image[];
+__asm__(".pushsection .rodata\n.balign 4096\nnative_image:\n.fill {prefix},1,0xcc\n.incbin \"c/native.bin\"\n.balign 4096,0xcc\n.popsection");
 "#,
         );
+        let size = (self.code.len() + prefix as usize).next_multiple_of(4096);
+        writeln!(source, "#define IMAGE_SIZE {size}").unwrap();
         source.push_str(adapter);
         writeln!(source, "\n#define GUEST_ENTRY UINT64_C({:#x})", self.entry).unwrap();
         source.push_str(
-            r#"static int dispatch(rl_ctx *c, uint8_t *mem, uint64_t arg)
+            r#"static uint64_t enter(rl_ctx *c, uint8_t *mem)
 {
-    uint64_t resume = c->pc;
-    uint64_t guest = GUEST_ENTRY + (resume - (uintptr_t)native_text);
-    c->pc = guest;
-    if (!arg) c->r[1] = guest;
-    int result = native_service(c, mem, arg);
-    if (result) return result;
-    if (c->pc != guest) return -1;
-    c->pc = resume;
-    return 0;
-}
-static uint64_t enter(rl_ctx *c, uint8_t *mem)
-{
+    uintptr_t page = GUEST_ENTRY & ~UINT64_C(4095);
+    if (rl_x64_native_view(page, native_image, IMAGE_SIZE)) {
+        fputs("native-x64-address: cannot place executable at guest address\n", stderr);
+        exit(1);
+    }
     static const rl_x64_native_site sites[] = {
 "#,
         );
         for s in &self.sites {
-            writeln!(source,"        {{ (uintptr_t)(native_text + {}), (uintptr_t)(native_text + {}), UINT64_C({:#x}) }},",s.pc,s.next,s.arg).unwrap();
+            writeln!(
+                source,
+                "        {{ GUEST_ENTRY + {}, GUEST_ENTRY + {}, UINT64_C({:#x}) }},",
+                s.pc, s.next, s.arg
+            )
+            .unwrap();
         }
         source.push_str(r#"    };
-    c->pc = (uintptr_t)native_text;
-    int result = rl_x64_native_run(c, mem, sites, sizeof sites / sizeof sites[0], dispatch);
+    c->pc = GUEST_ENTRY;
+    int result = rl_x64_native_run(c, mem, sites, sizeof sites / sizeof sites[0], native_service);
+    if (munmap((void *)page, IMAGE_SIZE)) result = -1;
     if (result != RL_PENDING || c->pend.kind == RL_PEND_NONE) {
         fputs("native-x64-unavailable: need Linux x86-64, XSAVE, OSXSAVE, SSE2, enabled x87/SSE, Syscall User Dispatch, SIGSYS and SIGILL delivery; check the guest boundary\n", stderr);
         exit(1);
