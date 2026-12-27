@@ -1170,11 +1170,10 @@ static uint32_t image_gpu_at(uint64_t at, uint64_t *lo, uint64_t *hi)
     return prot;
 }
 
-bool rl_orbis_image_gpu_access(uint64_t addr, size_t size, uint32_t need)
+static bool image_gpu_access_locked(uint64_t addr, size_t size, uint32_t need)
 {
     if (size > UINT64_MAX - addr)
         return false;
-    pthread_mutex_lock(&g_lock);
     uint64_t end = addr + size;
     bool allowed = true;
     for (uint64_t at = addr; at < end;) {
@@ -1186,8 +1185,27 @@ bool rl_orbis_image_gpu_access(uint64_t addr, size_t size, uint32_t need)
         }
         at = hi;
     }
+    return allowed;
+}
+
+bool rl_orbis_image_gpu_access(uint64_t addr, size_t size, uint32_t need)
+{
+    pthread_mutex_lock(&g_lock);
+    bool allowed = image_gpu_access_locked(addr, size, need);
     pthread_mutex_unlock(&g_lock);
     return allowed;
+}
+
+bool rl_orbis_compute_view_read_locked(uint64_t addr, void *dst, size_t n)
+{
+    return image_gpu_access_locked(addr, n, RL_ORBIS_PROT_GPU_READ) &&
+           rl_orbis_guest_accessible(addr, n, RL_VM_R) && rl_orbis_read(addr, dst, n);
+}
+
+bool rl_orbis_compute_view_write_locked(uint64_t addr, const void *src, size_t n)
+{
+    return image_gpu_access_locked(addr, n, RL_ORBIS_PROT_GPU_WRITE) &&
+           rl_orbis_guest_accessible(addr, n, RL_VM_W) && rl_orbis_write(addr, src, n);
 }
 
 static void image_gpu_insert(image_gpu_range **p, image_gpu_range *r)

@@ -369,7 +369,11 @@ static bool agc_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet 
         reason = rl_orbis_compute_view_lock(bound_kernel.base, &bound_kernel.base, &bound_kernel.bytes);
         if (reason)
             shader_miss(p, d, reason);
+        p->read = rl_orbis_compute_view_read_locked;
+        p->write = rl_orbis_compute_view_write_locked;
         bool ok = rl_orbis_compute_dispatch(&bound_kernel, p, packet, d);
+        p->read = agc_read;
+        p->write = agc_write;
         rl_orbis_compute_view_unlock();
         return ok;
     }

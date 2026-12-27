@@ -9298,6 +9298,28 @@ TEST(orbis_ps5_mprotect_rounds_a_direct_subrange_without_touching_adjacent_pages
     CHECK_EQ(H2("sceKernelReleaseDirectMemory", offset, size), 0);
 }
 
+#ifndef _WIN32
+static int compute_view_image_access(void *arg)
+{
+    uint64_t base;
+    size_t bytes;
+    uint32_t word = 0;
+    alarm(5);
+    if (rl_orbis_compute_view_lock(DATA, &base, &bytes))
+        return 1;
+    bool ok;
+    if (*(bool *)arg) {
+        ok = !rl_orbis_compute_view_write_locked(DATA, &word, sizeof word) &&
+             rl_orbis_compute_view_write_locked(DATA + 0x30000, &word, sizeof word);
+    } else {
+        ok = rl_orbis_compute_view_read_locked(DATA, &word, sizeof word) && word == 0x55667788;
+    }
+    rl_orbis_compute_view_unlock();
+    alarm(0);
+    return ok ? 0 : 2;
+}
+#endif
+
 TEST(orbis_ps5_mprotect_adds_only_gpu_metadata_to_a_writable_image)
 {
     CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
@@ -9316,6 +9338,15 @@ TEST(orbis_ps5_mprotect_adds_only_gpu_metadata_to_a_writable_image)
     CHECK(rl_orbis_image_gpu_access(DATA, size, RL_ORBIS_PROT_GPU_READ));
     CHECK(!rl_orbis_image_gpu_access(DATA, size, RL_ORBIS_PROT_GPU_WRITE));
     CHECK(rl_orbis_image_gpu_access(end, page, RL_ORBIS_PROT_GPU_WRITE));
+#ifndef _WIN32
+    char out[512];
+    bool writing = false;
+    int read_status = in_child(compute_view_image_access, &writing, out, sizeof out);
+    writing = true;
+    int write_status = in_child(compute_view_image_access, &writing, out, sizeof out);
+    CHECK_EQ(read_status, 0);
+    CHECK_EQ(write_status, 0);
+#endif
     for (size_t i = 0; i < sizeof probes / sizeof probes[0]; ++i) {
         uint64_t addr = probes[i];
         CHECK_EQ(rl_orbis_ld64(addr), marker);
