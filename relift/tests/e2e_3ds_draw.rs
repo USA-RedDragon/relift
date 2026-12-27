@@ -88,6 +88,7 @@ enum Kind {
     Logic,
     Procedural,
     Cube,
+    Border,
     /// Two additive draws of [`Kind::src`] into a colour target of the
     /// given raw format, over [`Kind::background`].
     Blend(u32),
@@ -131,7 +132,7 @@ impl Kind {
 
     fn draws(self) -> usize {
         match self {
-            Kind::Blend(_) | Kind::FlushBlend | Kind::Depth16 | Kind::Logic => 2,
+            Kind::Blend(_) | Kind::FlushBlend | Kind::Depth16 | Kind::Logic | Kind::Border => 2,
             _ => 1,
         }
     }
@@ -347,10 +348,19 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
         | Kind::Depth16 => {}
         Kind::Procedural => proctex(&mut l),
         Kind::Cube => cube(&mut l),
+        Kind::Border => {
+            cube(&mut l);
+            l.one(0x083, 1 << 12);
+        }
     }
     l.one(0x25E, 0);
     let per_draw = vertices(kind).len() as u32 / 8 / if kind == Kind::Depth16 { 2 } else { 1 };
     for n in 0..kind.draws() as u32 {
+        if kind == Kind::Border && n == 1 {
+            l.one(0x081, 0xFF33_2211);
+            l.one(0x22E, 1);
+            l.one(0x081, u32::MAX);
+        }
         if kind == Kind::Logic {
             l.one(0x102, if n == 0 { 5 } else { 11 });
         }
@@ -479,7 +489,7 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
     let mut blob = list.to_vec();
     blob.resize(VERTS_AT as usize / 4, 0);
     blob.extend(vertices(kind));
-    if kind == Kind::Cube {
+    if matches!(kind, Kind::Cube | Kind::Border) {
         assert!(
             blob.len() <= TEX_AT as usize / 4,
             "the vertices fit before the texture"
@@ -607,9 +617,16 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
         } else {
             kind.draws()
         };
+    let stops = usize::from(kind == Kind::Border);
+    if kind == Kind::Border {
+        assert!(
+            err.contains("unsupported texture border RGBA 17,34,51,255"),
+            "{err}"
+        );
+    }
     assert!(
         err.contains(&format!(
-            "{} draws, {tris} triangles, 0 not drawn",
+            "{} draws, {tris} triangles, {stops} not drawn",
             kind.draws()
         )),
         "{err}"
@@ -660,6 +677,26 @@ fn a_synthetic_3dsx_draws_a_triangle_through_the_pica200() {
         })
         .count();
     assert!(wrong < 1000, "{wrong} pixels off the bottom-right half");
+}
+
+#[test]
+fn border_color_changes_without_reuploading_the_texture() {
+    let Some(top) = draw("border", SHADER_PT, Kind::Border) else {
+        return;
+    };
+    let mut white = 0usize;
+    let mut red = 0usize;
+    for p in top.chunks(3) {
+        match p {
+            [255, 255, 255] => white += 1,
+            [255, 0, 0] => red += 1,
+            [0, 0, 0] => {}
+            _ => panic!("unexpected texture pixel {p:?}"),
+        }
+    }
+    let tri = 400 * 240 / 2;
+    assert!(white.abs_diff(tri * 3 / 4) < tri / 100, "{white} white");
+    assert!(red.abs_diff(tri / 4) < tri / 100, "{red} red");
 }
 
 #[test]

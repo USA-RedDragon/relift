@@ -66,6 +66,8 @@
 #define MIPMAP_LINEAR 1
 #define ADDRESS_CLAMP_TO_BORDER 3
 #define BORDER_TRANSPARENT_BLACK 0
+#define BORDER_OPAQUE_BLACK 2
+#define BORDER_OPAQUE_WHITE 4
 #define FRONT_FACE_CLOCKWISE 1
 #define IMAGE_CREATE_CUBE_COMPATIBLE 0x10u
 #define VIEW_TYPE_CUBE 3
@@ -105,7 +107,7 @@ typedef struct pica {
     pass passes[MAX_PASSES];
     uint32_t npasses;
     rlvk_handle dsl, layout, dpool, cpool, cmd, fence;
-    rlvk_handle samplers[64];
+    rlvk_handle samplers[3][64];
     rlvk_buf arena, stage, rb, geo;
     size_t arena_used, stage_used, geo_used;
     pipe computes[MAX_COMPUTE];
@@ -699,8 +701,21 @@ static rlvk_handle sampler(const rlpc_texture *t)
     static const int32_t wrap[4] = { GXV_ADDRESS_CLAMP_TO_EDGE, ADDRESS_CLAMP_TO_BORDER, GXV_ADDRESS_REPEAT,
                                      GXV_ADDRESS_MIRRORED_REPEAT };
     unsigned i = (t->wrap_s & 3u) * 16u + (t->wrap_t & 3u) * 4u + (t->mag_linear ? 2u : 0u) + (t->min_linear ? 1u : 0u);
-    if (g->samplers[i])
-        return g->samplers[i];
+    unsigned border = BORDER_TRANSPARENT_BLACK;
+    if (t->faces == 1 && (t->wrap_s == 1 || t->wrap_t == 1)) {
+        const uint8_t *c = t->border;
+        if (c[0] == 255 && c[1] == 255 && c[2] == 255 && c[3] == 255)
+            border = BORDER_OPAQUE_WHITE;
+        else if (!c[0] && !c[1] && !c[2] && c[3] == 255)
+            border = BORDER_OPAQUE_BLACK;
+        else if (c[0] || c[1] || c[2] || c[3]) {
+            rl_log(RL_LOG_WARN, "3ds-gpu", "unsupported texture border RGBA %u,%u,%u,%u", c[0], c[1], c[2], c[3]);
+            return 0;
+        }
+    }
+    rlvk_handle *slot = &g->samplers[border / 2u][i];
+    if (*slot)
+        return *slot;
     rlvk_sampler_create_info si = { .sType = RLVK_ST_SAMPLER_CREATE_INFO,
                                     .magFilter = t->mag_linear ? FILTER_LINEAR : GXV_FILTER_NEAREST,
                                     .minFilter = t->min_linear ? FILTER_LINEAR : GXV_FILTER_NEAREST,
@@ -710,10 +725,10 @@ static rlvk_handle sampler(const rlpc_texture *t)
                                     .addressModeW = GXV_ADDRESS_CLAMP_TO_EDGE,
                                     .maxAnisotropy = 1.0f,
                                     .maxLod = 16.0f,
-                                    .borderColor = BORDER_TRANSPARENT_BLACK };
-    if (!ok(g->f.vkCreateSampler(g->d->device, &si, NULL, &g->samplers[i]), "vkCreateSampler"))
-        g->samplers[i] = 0;
-    return g->samplers[i];
+                                    .borderColor = (int32_t)border };
+    if (!ok(g->f.vkCreateSampler(g->d->device, &si, NULL, slot), "vkCreateSampler"))
+        *slot = 0;
+    return *slot;
 }
 
 static bool tex_upload(tex *t, const uint8_t *rgba)
@@ -959,8 +974,10 @@ static bool draw_record(const rlpc_draw *dr, target *t, rlvk_handle p, tex *cons
     rlvk_descriptor_image_info imgs[3];
     for (int n = 0; n < 3; n++) {
         tex *x = tx[n] ? tx[n] : &g->dummy;
-        imgs[n] = (rlvk_descriptor_image_info){ tx[n] ? sampler(&dr->tex[n]) : g->samplers[0], x->view,
-                                                GXV_LAYOUT_SHADER_READ_ONLY };
+        rlvk_handle smp = tx[n] ? sampler(&dr->tex[n]) : g->samplers[0][0];
+        if (!smp)
+            return false;
+        imgs[n] = (rlvk_descriptor_image_info){ smp, x->view, GXV_LAYOUT_SHADER_READ_ONLY };
     }
     rlvk_write_descriptor_set w[6] = {
         { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = RLPC_BIND_FRAG, .descriptorCount = 1,
@@ -1149,7 +1166,8 @@ static void on_draw(void *user, const rlpc_draw *dr)
         if (vo == SIZE_MAX || at.uo == SIZE_MAX || at.fo == SIZE_MAX || at.lo == SIZE_MAX)
             return;
     }
-    draw_record(dr, t, p, tx, g->arena.buffer, vo, dr->vertex_count, &at);
+    if (!draw_record(dr, t, p, tx, g->arena.buffer, vo, dr->vertex_count, &at))
+        g->stats.stops++;
 }
 
 /** @brief Publish render targets before the command processor reads later texture or framebuffer data. */
@@ -1334,9 +1352,10 @@ void ctr_pica_stop(void)
     for (uint32_t i = 0; i < g->ntex; i++)
         image_free(&g->texs[i].img, &g->texs[i].mem, &g->texs[i].view);
     image_free(&g->dummy.img, &g->dummy.mem, &g->dummy.view);
-    for (size_t i = 0; i < sizeof g->samplers / sizeof g->samplers[0]; i++)
-        if (g->samplers[i])
-            g->f.vkDestroySampler(d->device, g->samplers[i], NULL);
+    for (size_t b = 0; b < sizeof g->samplers / sizeof g->samplers[0]; b++)
+        for (size_t i = 0; i < sizeof g->samplers[b] / sizeof g->samplers[b][0]; i++)
+            if (g->samplers[b][i])
+                g->f.vkDestroySampler(d->device, g->samplers[b][i], NULL);
     rl_vkdev_buf_free(d, &g->arena);
     rl_vkdev_buf_free(d, &g->stage);
     rl_vkdev_buf_free(d, &g->rb);
