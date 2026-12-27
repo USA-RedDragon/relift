@@ -15,6 +15,9 @@ impl Encoding {
     }
 
     pub fn has_delay_slot(self) -> bool {
-        self == Self::Bne
+        matches!(
+            self,
+            Self::Beq | Self::Bne | Self::Bltz | Self::Bgez | Self::Bgtz | Self::Blez
+        )
     }
 }

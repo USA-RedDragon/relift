@@ -205,7 +205,8 @@ pub static MIPS64R2: Profile = Profile {
         ("MIPS64_DROTRV", &["DROTRV"], "base"),
         ("MOVN", &["MOVN"], "base"),
         ("MOVZ", &["MOVZ"], "base"),
-        ("BEQ", &["BNE"], "base"),
+        ("BEQ", &["BEQ", "BNE"], "base"),
+        ("BCMPZ", &["BLTZ", "BGEZ", "BGTZ", "BLEZ"], "base"),
         (
             "Load",
             &["LB", "LBU", "LH", "LHU", "LW", "LWU", "LD"],
@@ -248,7 +249,20 @@ impl Profile {
                 ]
                 .iter()
                 .any(|prefix| body.starts_with(prefix)),
-                "BEQ" => body.starts_with("Some(BEQ(rs, rt, imm, true , false))"),
+                "BEQ" => [
+                    "Some(BEQ(rs, rt, imm, false, false))",
+                    "Some(BEQ(rs, rt, imm, true , false))",
+                ]
+                .iter()
+                .any(|prefix| body.starts_with(prefix)),
+                "BCMPZ" => [
+                    "Some(BCMPZ(rs, imm, LT, false, false))",
+                    "Some(BCMPZ(rs, imm, GE, false, false))",
+                    "Some(BCMPZ(rs, imm, GT, false, false))",
+                    "Some(BCMPZ(rs, imm, LE, false, false))",
+                ]
+                .iter()
+                .any(|prefix| body.starts_with(prefix)),
                 _ => self.mnemonics.iter().any(|(name, _, _)| *name == ctor),
             };
         }
