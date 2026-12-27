@@ -27,7 +27,7 @@ pub(super) fn live_load(i: &Inst) -> bool {
     }
     i.name().starts_with("S_BUFFER_LOAD_DWORD")
         && i.field("SBASE").is_some_and(|s| s % 2 == 0)
-        && matches!(source, Some(NULL | 106 | VCC_HI))
+        && matches!(source, Some(NULL | 0..=VCC_HI))
 }
 
 impl Tx {

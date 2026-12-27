@@ -364,3 +364,43 @@ fn ps5_live_scalar_buffer_vcc_offsets() {
         assert_eq!(&a[38..], &[0; 4]);
     }
 }
+#[test]
+fn ps5_live_scalar_buffer_sgpr_offsets() {
+    let mut abi = [0; 42];
+    abi[2] = 16;
+    abi[4] = 5;
+    let mem = [7, 8, 9, 10];
+    let code = scalar_copy(9, 4, 4);
+    let (a, m) = run_live(&code, &abi, &mem);
+    assert_eq!((a[33], m[0]), (0, 10));
+    abi[4] = u32::MAX;
+    let (a, _) = run_live(&code, &abi, &mem);
+    assert_eq!(a[33], fault::RESOURCE);
+    assert_eq!(&a[38..], &[0; 4]);
+    for bad in [
+        smem(8, 16, 0, 4, -4),
+        smem(8, 16, 0, 108, 4),
+        smem(0, 16, 0, 4, 4),
+    ] {
+        let p = Isa::Ps5.decode_all(&prog(&[bad])).unwrap();
+        assert!(lower_ps5_live_v1(&p, &Options::compute_wave(8, [1, 1, 1], 0, 0)).is_err());
+    }
+}
+#[test]
+fn ps5_live_scalar_buffer_offset_sources_together() {
+    let code = [
+        0xbeea0384, 0xbeeb0388, 0xbe88038c, 0xf4200400, 0xfa000010, 0xf4200440, 0xd4000010,
+        0xf4200480, 0xd6000010, 0xf42004c0, 0x10000010, 0xbf8c0000, 0x7e020210, 0x7e040211,
+        0x7e060212, 0x7e080213, 0xe0780000, 0x80010100, 0xbbfd0000, 0xbf810000,
+    ];
+    let mut abi = [0; 42];
+    abi[..8].copy_from_slice(&[0, 0, 32, 0x31014fac, 0, 0, 16, 0x31014fac]);
+    let mem = [1, 2, 3, 4, 0xface1234, 6, 7, 8];
+    let (a, m) = run_live(&code, &abi, &mem);
+    assert_eq!(a[33], 0);
+    assert_eq!(m, [0xface1234, 6, 7, 8, 0xface1234, 6, 7, 8]);
+    abi[2] = 31;
+    let (a, _) = run_live(&code, &abi, &mem);
+    assert_eq!(a[33], fault::RESOURCE);
+    assert_eq!(&a[38..], &[0; 4]);
+}
