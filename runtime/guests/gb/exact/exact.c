@@ -26,6 +26,7 @@
 #include "crash.h"
 #include "sm83.h"
 
+#include <relift/pad_audio.h>
 #include <relift/sm83/hook.h>
 #include "gdbstub.h"
 
@@ -52,6 +53,7 @@ static const uint8_t g_len[256] = {
 typedef struct gbx {
     rlgbd *h;
     bool dmg, mbc1;
+    bool rumble;
     const uint8_t *rom;
     size_t rom_len;
     rl_fn *banks[BANKS];
@@ -910,9 +912,18 @@ void rl_gb_io_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint6
     rl_gdb_watch_write(addr, size);
     for (uint32_t i = 0; i < size; i++) {
         fill_to((uint32_t)-c->time.budget + 4 * i);
-        rlgbd_write(G.h, (uint16_t)(addr + i), (uint8_t)(value >> (8 * i)));
+        const uint16_t at = (uint16_t)(addr + i);
+        rlgbd_write(G.h, at, (uint8_t)(value >> (8 * i)));
+        if (at >= 0x4000u && at < 0x6000u) {
+            const bool active = rlgbd_rumble_active(G.h) != 0;
+            if (active != G.rumble) {
+                const uint8_t duty[2] = {active ? UINT8_MAX : 0, 0};
+                G.rumble = active;
+                (void)rl_pad_output(0, RL_PAD_OUTPUT_RUMBLE, duty, sizeof duty);
+            }
+        }
         G.off += 4;
-        if (hits_dma((uint16_t)(addr + i)))
+        if (hits_dma(at))
             dma_started();
     }
 }

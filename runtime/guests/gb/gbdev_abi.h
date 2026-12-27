@@ -57,6 +57,9 @@ rlgbd *rlgbd_new_with(uint32_t model, const uint8_t *rom, size_t len, uint32_t f
 void rlgbd_free(rlgbd *h);
 /** @brief The instruction boundary: the opcode to run (fetch charged, pc past it), or -1 when the boundary used the step. */
 int32_t rlgbd_begin(rlgbd *h);
+
+/** @brief Current cartridge rumble-motor state. */
+uint8_t rlgbd_rumble_active(rlgbd *h);
 uint8_t rlgbd_read(rlgbd *h, uint16_t addr);
 void rlgbd_write(rlgbd *h, uint16_t addr, uint8_t value);
 void rlgbd_internal(rlgbd *h);

@@ -985,6 +985,15 @@ pub unsafe extern "C" fn rlgbd_set_buttons(h: *mut Rlgbd, mask: u8) {
     me(h).set_buttons(mask);
 }
 
+/// The current cartridge rumble motor state.
+///
+/// # Safety
+/// `h` is a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlgbd_rumble_active(h: *mut Rlgbd) -> u8 {
+    u8::from(me(h).gb.cartridge().is_some_and(Cartridge::rumble_active))
+}
+
 /// A read with no lazy sync and no timing effect (what a test runner polls).
 ///
 /// # Safety

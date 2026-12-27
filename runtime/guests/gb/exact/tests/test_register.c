@@ -1,5 +1,19 @@
 #include "runner.h"
 #include "gbmain.h"
+#include "relift/pad_audio.h"
+
+static uint8_t motors[2];
+static unsigned motor_events;
+
+static rl_pad_output_result capture_motor(uint32_t player, rl_pad_output_kind kind, const uint8_t *value, size_t bytes)
+{
+    if (player != 0 || kind != RL_PAD_OUTPUT_RUMBLE || bytes != sizeof motors)
+        return RL_PAD_OUTPUT_UNSUPPORTED;
+    motors[0] = value[0];
+    motors[1] = value[1];
+    motor_events++;
+    return RL_PAD_OUTPUT_ACCEPTED;
+}
 
 #if defined(__linux__)
 int __wrap_rl_gbx_run(rl_ctx *c, uint8_t *mem, uint16_t pc);
@@ -25,6 +39,39 @@ struct rl_thread *__wrap_rl_thread_alloc(void)
 #endif
 
 #include "../exact.c"
+
+TEST(gbx_mbc5_motor_writes_reach_host_output)
+{
+    static const rl_pad_hw host = {.output = capture_motor};
+    static const uint8_t rom[0x8000] = {[0x147] = 0x1c};
+    const uint8_t values[] = {0x08, 0x09, 0x01};
+    uint8_t low[sizeof values];
+    uint8_t high[sizeof values];
+    unsigned events[sizeof values];
+    rl_ctx c = {0};
+    c.time.budget = -4;
+    G.h = rlgbd_new(0, rom, sizeof rom);
+    CHECK(G.h != NULL);
+    rl_pad_hw_set(&host);
+    for (size_t i = 0; i < sizeof values; i++) {
+        (void)rlgbd_begin(G.h);
+        G.off = 4;
+        rl_gb_io_write(&c, NULL, 0x4000, 1, values[i]);
+        rlgbd_end(G.h, 8);
+        low[i] = motors[0];
+        high[i] = motors[1];
+        events[i] = motor_events;
+    }
+    rlgbd_free(G.h);
+    G.h = NULL;
+    rl_pad_hw_set(NULL);
+    CHECK(low[0] > 0 || high[0] > 0);
+    CHECK_EQ(events[0], 1u);
+    CHECK_EQ(events[1], 1u);
+    CHECK_EQ(events[2], 2u);
+    CHECK_EQ(low[2], 0u);
+    CHECK_EQ(high[2], 0u);
+}
 
 static uint64_t bank_entry(rl_ctx *c, uint8_t *mem)
 {

@@ -26,3 +26,12 @@ void rl_pad_haptics(uint32_t player, uint32_t side, const rl_haptic *h)
     (void)side;
     (void)h;
 }
+
+rl_pad_output_result rl_pad_output(uint32_t player, rl_pad_output_kind kind, const uint8_t *value, size_t bytes)
+{
+    (void)player;
+    (void)kind;
+    (void)value;
+    (void)bytes;
+    return RL_PAD_OUTPUT_NO_DEVICE;
+}
