@@ -799,6 +799,43 @@ TEST(fs_deletes_entries_only_inside_owned_directories)
     CHECK(access(local, F_OK) != 0);
 }
 
+TEST(fs_delete_extdata_unlinks_only_the_link)
+{
+    char dir[512], tree[600], other[600], link[640], sentinel[640], text[32];
+    if (!T_FIXTURE(t_fixture_mkdtemp(dir, sizeof dir, "rl_3ds_extra_XXXXXX")) || !T_FIXTURE(boot()))
+        return;
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
+    ctr_fs_configure(NULL, "extra");
+    snprintf(tree, sizeof tree, "%s/extra-extdata-0000000000001234", dir);
+    snprintf(other, sizeof other, "%s/other", dir);
+    snprintf(link, sizeof link, "%s/link", tree);
+    snprintf(sentinel, sizeof sentinel, "%s/sentinel", other);
+    if (!T_FIXTURE(mkdir(tree, 0700) == 0) || !T_FIXTURE(mkdir(other, 0700) == 0) ||
+        !T_FIXTURE(symlink(other, link) == 0))
+        return;
+    FILE *file = fopen(sentinel, "wb");
+    if (!T_FIXTURE(file != NULL))
+        return;
+    fputs("keep", file);
+    CHECK_EQ(fclose(file), 0);
+    rl_ctx *c = caller();
+    uint32_t fs = service(c, "fs:USER"), out[16];
+    uint32_t cmd[] = { 0x08520100u, 1, 0x1234, 0, 0 };
+    CHECK_EQ(request(c, fs, cmd, 5, out), RL_OK);
+    CHECK(host_text(sentinel, text, sizeof text));
+    CHECK(!strcmp(text, "keep"));
+    CHECK_EQ(out[1], CTR_OK);
+    struct stat st;
+    CHECK(lstat(link, &st) != 0);
+    CHECK(lstat(tree, &st) != 0);
+    CHECK_EQ(symlink(other, tree), 0);
+    CHECK_EQ(request(c, fs, cmd, 5, out), RL_OK);
+    CHECK(out[1] != CTR_OK);
+    CHECK(host_text(sentinel, text, sizeof text));
+    CHECK(!strcmp(text, "keep"));
+}
+
 TEST(fs_recursive_delete_does_not_follow_directory_links)
 {
     char dir[512], sd[600], tree[640], outside[640], name[700], sentinel[700], text[32];
