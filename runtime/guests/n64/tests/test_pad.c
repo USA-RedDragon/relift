@@ -172,3 +172,50 @@ TEST(n64_startup_binding_override_reaches_auxiliary_joybus_port)
     rl_ports_reset();
     rl_settings_reset();
 }
+
+static void keyboard_joybus(rl_n64 *m, uint8_t command, uint8_t send, uint8_t recv, uint8_t b[64])
+{
+    memset(b, 0, 64);
+    b[3] = send;
+    b[4] = recv;
+    b[5] = command;
+    b[5u + send + recv] = 0xFE;
+    b[63] = 1;
+    rl_n64_rdram_put(m, 0, b, 64);
+    rl_n64_pif_dma_write(m, 0x1FC007C0u, 0);
+    rl_n64_pif_dma_read(m, 0x1FC007C0u, 0x1000);
+    rl_n64_rdram_get(m, 0x1000, b, 64);
+}
+
+TEST(n64_randnet_keyboard_reports_matrix_positions_and_rollover)
+{
+    uint8_t rom[0x2000] = {0}, b[64];
+    rl_n64_declare_settings(NULL);
+    CHECK_EQ(rl_settings_set("n64.p4.device", "keyboard"), RL_SETTING_OK);
+    rl_n64 *m = rl_n64_create(rom, sizeof rom);
+    CHECK(m);
+    rl_input_snapshot snapshot = {0};
+    rl_input_set_source(pads_source, &snapshot);
+    rl_n64_pad_use_ports(m, true);
+    keyboard_joybus(m, 0, 1, 3, b);
+    const uint8_t id[] = {0, 2, 0};
+    CHECK(!memcmp(b + 6, id, sizeof id));
+    snapshot.keys[0] = (UINT64_C(1) << 4) | (UINT64_C(1) << 5);
+    keyboard_joybus(m, 0x13, 2, 7, b);
+    const uint8_t held[] = {7, 8, 13, 7, 0, 0, 0};
+    CHECK(!memcmp(b + 7, held, sizeof held));
+    snapshot.keys[0] |= (UINT64_C(1) << 6) | (UINT64_C(1) << 7);
+    keyboard_joybus(m, 0x13, 2, 7, b);
+    const uint8_t rollover[] = {0, 0, 0, 0, 0, 0, 0x10};
+    CHECK(!memcmp(b + 7, rollover, sizeof rollover));
+    snapshot.keys[0] = 0;
+    keyboard_joybus(m, 0x13, 2, 7, b);
+    const uint8_t idle[7] = {0};
+    CHECK(!memcmp(b + 7, idle, sizeof idle));
+    keyboard_joybus(m, 2, 1, 3, b);
+    CHECK_EQ(b[4], 0x83);
+    rl_input_set_source(NULL, NULL);
+    rl_n64_destroy(m);
+    rl_ports_reset();
+    rl_settings_reset();
+}

@@ -38,6 +38,9 @@ static const char *const port_ids[] = {"p1", "n64_p2", "n64_p3", "n64_p4"};
 static const char *const devices[] = {"controller", "mouse"};
 static const rl_setting_def device = {.key = "n64.p1.device", .type = RL_SETTING_ENUM, .choices = devices,
                                       .nchoices = 2, .apply = RL_APPLY_LIVE};
+static const char *const devices_p4[] = {"controller", "keyboard"};
+static const rl_setting_def device_p4 = {.key = "n64.p4.device", .type = RL_SETTING_ENUM, .choices = devices_p4,
+                                         .nchoices = 2, .apply = RL_APPLY_LIVE};
 
 enum {
     STICK_MAX = 85,
@@ -197,6 +200,7 @@ static bool declare_aux_ports(void)
 void rl_n64_pad_declare(void)
 {
     rl_settings_declare(&device, 1);
+    rl_settings_declare(&device_p4, 1);
     bool added = !rl_ports_control_count(port_ids[0]) && rl_ports_declare(rl_n64_ports, rl_n64_ports_count);
     static const rl_control_decl reset = {"reset", RL_CONTROL_BUTTON, NULL};
     static const rl_port_decl system = {"n64_system", "Nintendo 64 console", 1, &reset};
@@ -213,7 +217,9 @@ static void sample_ports(rl_n64 *m)
     if (!m->pif.pad_mouse)
         sample_port(m, 0, &snapshot);
     for (unsigned i = 1; i < 4; ++i) {
-        if (snapshot.pads[i].connected)
+        if (i == 3 && m->pif.pad_keyboard)
+            memcpy(m->pif.keyboard_keys, snapshot.keys, sizeof m->pif.keyboard_keys);
+        else if (snapshot.pads[i].connected)
             sample_port(m, i, &snapshot);
         else if (m->pif.pad[i].present)
             rl_n64_pad_remove(m, i);
@@ -233,6 +239,7 @@ void rl_n64_pad_use_ports(rl_n64 *m, bool on)
             rl_mouse_hid_request(false);
             m->pif.pad_mouse = false;
         }
+        m->pif.pad_keyboard = false;
         for (unsigned i = 0; i < 4; ++i)
             rl_n64_pad_remove(m, i);
     }
@@ -248,9 +255,63 @@ void rl_n64_pad_refresh(rl_n64 *m)
             m->pif.pad_mouse = mouse;
             m->pif.pad[0].present = mouse;
         }
+        bool keyboard = rl_setting_enum(device_p4.key) == 1;
+        if (m->pif.pad_keyboard != keyboard) {
+            rl_n64_pad_remove(m, 3);
+            m->pif.pad_keyboard = keyboard;
+            m->pif.pad[3].present = keyboard;
+        }
         sample_ports(m);
     }
     rl_n64_pak_refresh(m);
+}
+
+/** @brief USB usages to compressed matrix positions, from https://n64brew.dev/wiki/Keyboard. */
+static const uint8_t key_matrix[256] = {
+    [4] = 0xB6, 0x57, 0x37, 0x36, 0x40, 0x46, 0x56, 0x66, 0x63, 0x76, 0x72, 0x62,
+          0x77, 0x67, 0x53, 0x43, 0xA0, 0x50, 0xA6, 0x60, 0x73, 0x47, 0x30, 0xA7, 0x70, 0xB7,
+    [30] = 0xA4, 0x34, 0x44, 0x54, 0x64, 0x74, 0x75, 0x65, 0x55, 0x45,
+    [40] = 0xB3, 0x87, 0xB5, 0xB0, 0x41, 0x35, 0x52, 0xA3, 0x25, 0xE3,
+    [52] = 0x33, 0xA5, 0x71, 0x61, 0x51, 0xD4,
+    [58] = 0x90, 0x80, 0x97, 0x86, 0x96, 0x81, 0x91, 0x82, 0x92, 0x83, 0x02, 0x95,
+    [74] = 0xEF, 0x07, 0x00, 0x05, 0x06, 0x24, 0x04, 0x14, 0x03, 0x84,
+    [101] = 0x94,
+    [138] = 0xC1, 0xE1,
+    [224] = 0xF6, 0xC0, 0xE7, 0xD6, [229] = 0xC5,
+};
+
+static unsigned keyboard_comm(const rl_n64 *m, const uint8_t *in, unsigned send, unsigned recv, uint8_t *out)
+{
+    if (send == 1 && (in[0] == 0 || in[0] == 0xFF)) {
+        out[0] = 0;
+        out[1] = 2;
+        out[2] = 0;
+        return 1u | (recv > 3 ? 2u : 0u);
+    }
+    if (send != 2 || in[0] != 0x13)
+        return 0;
+    uint8_t pressed[3];
+    unsigned count = 0;
+    for (unsigned key = 0; key < sizeof key_matrix; ++key) {
+        uint8_t code = key_matrix[key];
+        if (!code || !(m->pif.keyboard_keys[key / 64] & (UINT64_C(1) << (key % 64))))
+            continue;
+        if (count == sizeof pressed) {
+            out[6] = 0x10;
+            return 1u | (recv > 7 ? 2u : 0u);
+        }
+        unsigned i = count++;
+        while (i && pressed[i - 1] > code) {
+            pressed[i] = pressed[i - 1];
+            --i;
+        }
+        pressed[i] = code;
+    }
+    for (unsigned i = 0; i < count; ++i) {
+        out[2 * i] = (uint8_t)((pressed[i] >> 4) + 2u);
+        out[2 * i + 1] = (uint8_t)((pressed[i] & 15u) + 1u);
+    }
+    return 1u | (recv > 7 ? 2u : 0u);
 }
 
 static uint8_t mouse_axis(int64_t count)
@@ -287,6 +348,8 @@ unsigned rl_n64_pad_comm(rl_n64 *m, unsigned port, unsigned send, unsigned recv,
 {
     if (port == 0 && m->pif.pad_mouse)
         return send ? mouse_comm(input[0], recv, output) : 0;
+    if (port == 3 && m->pif.pad_keyboard)
+        return keyboard_comm(m, input, send, recv, output);
     bool valid = false, over = false;
 
     /* coverage: n64/registers joybus:0xFF */

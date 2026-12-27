@@ -272,8 +272,10 @@ struct rl_n64 {
         bool joy_reset[5];
         n64_pad pad[4];
         n64_pak pak[4];
+        uint64_t keyboard_keys[4];
         bool pad_ports;
         bool pad_mouse;
+        bool pad_keyboard;
     } pif;
 
     struct {

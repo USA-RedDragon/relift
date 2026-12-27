@@ -118,6 +118,11 @@ and at least half a second of emulated time. This models the basic path from
 [Developer News 1.5](https://ultra64.ca/files/documentation/online-manuals/man/developerNews/news-05.html),
 not reset delays caused by SI contention. It does not reset 64DD sessions.
 
+Set `n64.p4.device=keyboard` to use the Randnet keyboard on native port 4.
+It reports common held keys using the [documented key matrix](https://n64brew.dev/wiki/Keyboard)
+and the [measured Joybus packet](https://sites.google.com/site/consoleprotocols/home/nintendo-joy-bus-documentation/n64-specific/randnet-keyboard).
+LED output and the full Japanese key layout are not emulated.
+
 The picture is what VI scans out (ares' software path: 640 by 480, or 576
 for a PAL cartridge, scaled and window-clipped by the video registers, one
 field per frame when interlaced; no anti-aliasing, dither, divot or gamma)

@@ -30,6 +30,7 @@ modes	n/a	pif.boot.region	A region mismatch cannot occur: relift runs the cartri
 modes	partial	pif.pak.bio	Provides a deterministic 60 BPM pulse; no physical pulse input or hardware timing measurement
 modes	partial	pif.pak.transfer	Reads user-supplied mapper-free 32 KiB ROMs through the accessory window; no MBC, cartridge RAM, or verified reset status
 modes	partial	pif.pad.mouse	Native port 1 supplies mouse ID, two buttons and signed relative motion; physical clipping, packet timing and browser input are unverified
+modes	partial	pif.pad.keyboard	Native port 4 reports a keyboard and maps common host keys to the Randnet matrix; Japanese-only keys and LED outputs are not fully modeled
 modes	partial	pif.rtc	Optional cartridge clock supports BCD and stop, set and run; write timing is not hardware-verified
 modes	partial	save.eeprom-4k	Selected only when a 512-byte .eep file exists; not found by the game's behavior
 modes	partial	save.flashram-id	One chip ID is answered
@@ -67,6 +68,7 @@ registers	n/a	0x1FC007FF:0x20 0x1FC007FF:0x40	Sent only by IPL2 in the PIF boot,
 registers	n/a	0x1FC007FF:0x80	Set by the PIF for IPL1 and IPL2, which relift does not run
 registers	partial	joybus:0x02 joybus:0x03	Controller Pak, Rumble Pak, virtual Bio Sensor and mapper-free Transfer Pak transfers work; mapper and timing behavior are not covered
 registers	partial	joybus:0x06 joybus:0x07 joybus:0x08	Clock commands support status and three blocks; write completion and calibration effects are not hardware-verified
+registers	partial	joybus:0x13	Randnet poll reports held matrix keys and four-key rollover; LED control and physical packet ordering are not verified
 registers	n/a	joybus:0x0E joybus:0x10	Reserved by the spec
 registers	n/a	joybus:0x0F	Unknown to the spec; no device uses it
 registers	n/a	joybus:0x14.gba joybus:0x15	GameCube and GBA link command; no N64 device answers it
