@@ -15,6 +15,43 @@ static void put(rl_mdprinter *printer, const uint8_t *bytes, size_t count)
         rl_mdprinter_feed(printer, bytes[i]);
 }
 
+TEST(md_printer_color_planes_overprint_and_black_masks_all_channels)
+{
+    T_SCOPED_DIR(dir);
+    if (!t_scoped_dir_make(&dir, "relift-mdprinter-XXXXXX")) {
+        CHECK(false);
+        return;
+    }
+    rl_mdprinter printer = {0};
+    const uint8_t stream[] = {
+        0x1B, 'r', 4, 0x1B, 'L', 4, 0, 0x80, 0x80, 0, 0, '\r',
+        0x1B, 'r', 2, 0x1B, 'L', 4, 0, 0x80, 0, 0x80, 0, '\r',
+        0x1B, 'r', 1, 0x1B, 'L', 4, 0, 0, 0x80, 0, 0, '\r',
+        0x1B, 'r', 0, 0x1B, 'L', 4, 0, 0, 0, 0x80, 0,
+    };
+    put(&printer, stream, sizeof stream);
+    CHECK(rl_mdprinter_flush(&printer, dir.path));
+    char path[1024];
+    CHECK(rl_file_save_path_in(path, sizeof path, dir.path, "printer.ppm"));
+    FILE *file = rl_file_save_open(path);
+    CHECK(file != NULL);
+    if (!file) {
+        rl_mdprinter_reset(&printer);
+        return;
+    }
+    const char header[] = "P6\n4 16\n255\n";
+    char bytes[sizeof header] = {0};
+    CHECK_EQ(fread(bytes, 1, sizeof header - 1, file), sizeof header - 1);
+    CHECK(strcmp(bytes, header) == 0);
+    const uint8_t first[] = {0, 255, 0, 255, 0, 0, 0, 0, 0, 255, 255, 255};
+    for (unsigned y = 0; y < 16; y++)
+        for (unsigned i = 0; i < sizeof first; i++)
+            CHECK_EQ(fgetc(file), y < 2 ? first[i] : 255);
+    CHECK_EQ(fgetc(file), EOF);
+    CHECK_EQ(fclose(file), 0);
+    rl_mdprinter_reset(&printer);
+}
+
 static void expect_image(const char *dir, const char *header, const uint8_t *rows, size_t row_bytes, size_t height)
 {
     char path[1024];
