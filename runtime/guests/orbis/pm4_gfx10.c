@@ -155,7 +155,7 @@ static bool load_indirect_register_pairs(rl_orbis_pm4 *p, const rl_orbis_pm4_pac
     }
     for (unsigned i = 0; i < count; ++i) {
         uint32_t offset = pairs[2 * i];
-        p->regs[space][offset] = pairs[2 * i + 1];
+        rl_orbis_pm4_set(p, space, range.first + offset, pairs + 2 * i + 1, 1);
         if (space == RL_PM4_UCONFIG && offset == 0x243)
             p->index_type_invalid = false;
     }
@@ -214,14 +214,62 @@ static bool decode_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     return rl_orbis_pm4_draw_index_2(p, k);
 }
 
+/** @brief Mesa gfx103.json. The register file persists across submissions;
+ * never infer a write from the zero-initialized value. */
+static bool reported(rl_orbis_pm4 *p, uint32_t reg, const char *name)
+{
+    rl_orbis_pm4_space space = reg < 0xC000 ? RL_PM4_CONTEXT : RL_PM4_UCONFIG;
+    if (!p->written[space][reg - p->profile->ranges[space].first]) {
+        rl_orbis_pm4_detail(p, "%s=unset", name);
+        return false;
+    }
+    rl_orbis_pm4_detail(p, "%s=0x%08x written", name, rl_orbis_pm4_reg(p, reg));
+    return true;
+}
+
+static void subgroup(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    if (reported(p, 0xA2D5, "VGT_SHADER_STAGES_EN")) {
+        uint32_t stages = rl_orbis_pm4_reg(p, 0xA2D5);
+        rl_orbis_pm4_detail(p, "GS_W32_EN=%u wave_size=%u PRIMGEN_PASSTHRU_EN=%u PRIMGEN_PASSTHRU_NO_MSG=%u",
+                            (stages >> 22) & 1, stages & (1u << 22) ? 32 : 64, (stages >> 25) & 1, (stages >> 26) & 1);
+    }
+    if (reported(p, 0xC25B, "GE_CNTL")) {
+        uint32_t ge = rl_orbis_pm4_reg(p, 0xC25B);
+        rl_orbis_pm4_detail(p, "VERT_GRP_SIZE=%u PRIM_GRP_SIZE=%u high=%#x BREAK_WAVE_AT_EOI=%u PACKET_TO_ONE_PA=%u",
+                            (ge >> 9) & 511, ge & 511, ge >> 18, (ge >> 18) & 1, (ge >> 19) & 1);
+    }
+    if (reported(p, 0xA1FF, "GE_MAX_OUTPUT_PER_SUBGROUP"))
+        rl_orbis_pm4_detail(p, "MAX_VERTS_PER_SUBGROUP=%u", rl_orbis_pm4_reg(p, 0xA1FF) & 1023);
+    if (reported(p, 0xA291, "VGT_GS_ONCHIP_CNTL")) {
+        uint32_t onchip = rl_orbis_pm4_reg(p, 0xA291);
+        rl_orbis_pm4_detail(p, "ES_VERTS_PER_SUBGRP=%u GS_PRIMS_PER_SUBGRP=%u GS_INST_PRIMS_IN_SUBGRP=%u",
+                            onchip & 2047, (onchip >> 11) & 2047, onchip >> 22);
+    }
+    reported(p, 0xA2A5, "VGT_MULTI_PRIM_IB_RESET_EN");
+    reported(p, 0xC24A, "GE_INDX_OFFSET");
+    reported(p, 0xA102, "VGT_INDX_OFFSET");
+    if (reported(p, 0xC242, "VGT_PRIMITIVE_TYPE"))
+        rl_orbis_pm4_detail(p, "topology=%u", rl_orbis_pm4_reg(p, 0xC242));
+    if (reported(p, 0xC24D, "VGT_NUM_INSTANCES"))
+        rl_orbis_pm4_detail(p, "instances=%u", rl_orbis_pm4_reg(p, 0xC24D));
+    bool automatic = k->opcode == RL_PM4_DRAW_INDEX_AUTO;
+    bool set = reported(p, 0xC243, "VGT_INDEX_TYPE");
+    uint32_t type = rl_orbis_pm4_reg(p, 0xC243);
+    const char *width = automatic ? "AUTO" : !set ? "unset" : p->index_type_invalid || type > 2 ? "invalid" :
+                        type == 0 ? "16" : type == 1 ? "32" : "8";
+    rl_orbis_pm4_detail(p, "indexed=%u index_width=%s", !automatic, width);
+    unsigned count = automatic ? 2 : k->opcode == RL_PM4_DRAW_INDEX_2 ? 5 : 4;
+    if (k->count == count)
+        rl_orbis_pm4_detail(p, "index_count=%u", k->body[count - 2]);
+}
+
 static bool direct_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
     if (decode_draw(p, k))
         return true;
     uint32_t z = rl_orbis_pm4_reg(p, 0xA010), ctrl = rl_orbis_pm4_reg(p, 0xA200);
-    rl_orbis_pm4_detail(p, "topology=%u index_type=%u instances=%u indexed=%u",
-                      rl_orbis_pm4_reg(p, 0xC242), rl_orbis_pm4_reg(p, 0xC243), rl_orbis_pm4_reg(p, 0xC24D),
-                      k->opcode != RL_PM4_DRAW_INDEX_AUTO);
+    subgroup(p, k);
     rl_orbis_pm4_detail(p, "depth.format=%u tiling=%u test=%u write=%u compare=%u stencil=%u",
                       z & 3, (z >> 4) & 31, (ctrl >> 1) & 1, (ctrl >> 2) & 1, (ctrl >> 4) & 7, ctrl & 1);
     for (unsigned i = 0; i < 8; i++) {
@@ -546,7 +594,7 @@ static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orb
 {
     uint32_t primitive = rl_orbis_pm4_reg(p, 0xC242);
     if (primitive > RL_ORBIS_PRIM_TRIANGLE_STRIP)
-        rl_orbis_pm4_fail(p, k, "unsupported VGT_PRIMITIVE_TYPE %#x", primitive);
+        rl_orbis_pm4_fail(p, k, "unsupported VGT_PRIMITIVE_TYPE");
     raster(p, k, &d->raster);
     attachments(p, k, d);
     d->primitive = (rl_orbis_primitive)primitive;
@@ -563,7 +611,7 @@ static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orb
     if (type & (1u << 14))
         rl_orbis_pm4_fail(p, k, "unsupported VGT_INDEX_TYPE[14]");
     if (type > 2)
-        rl_orbis_pm4_fail(p, k, "unsupported VGT_INDEX_TYPE %#x", type);
+        rl_orbis_pm4_fail(p, k, "unsupported VGT_INDEX_TYPE");
     d->index_stride = type == 0 ? 2 : type == 1 ? 4 : 1;
     bool offset = d->opcode == RL_PM4_DRAW_INDEX_OFFSET_2;
     const char *name = offset ? "DRAW_INDEX_OFFSET_2" : "DRAW_INDEX_2";
@@ -583,7 +631,7 @@ static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orb
         rl_orbis_pm4_fail(p, k, "%s index address overflow", name);
     uint32_t restart = rl_orbis_pm4_reg(p, 0xA2A5);
     if (restart)
-        rl_orbis_pm4_fail(p, k, "unsupported VGT_MULTI_PRIM_IB_RESET_EN %#x", restart);
+        rl_orbis_pm4_fail(p, k, "unsupported VGT_MULTI_PRIM_IB_RESET_EN");
     return !p->error[0];
 }
 

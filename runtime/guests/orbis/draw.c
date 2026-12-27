@@ -812,7 +812,7 @@ static void check_targets(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
     const rl_orbis_raster *r = &d->raster;
     const rl_orbis_attachment *a = &d->color[0].image;
     if (d->primitive != RL_ORBIS_PRIM_TRIANGLES)
-        rl_orbis_pm4_fail(p, k, "unsupported primitive %u", d->primitive);
+        rl_orbis_pm4_fail(p, k, "unsupported primitive");
     if (!d->color[0].write_mask)
         rl_orbis_pm4_fail(p, k, "missing color target 0");
     const rl_orbis_attachment *z = &d->depth.image;
@@ -905,7 +905,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             uint32_t ge = rl_orbis_pm4_reg(p, 0xC25B);
             uint32_t prims = ge & 511, verts = (ge >> 9) & 511, wave = pair->vertex->wave_size;
             if (ge >> 18 || verts < 29 || verts > wave || prims > wave || verts < d->count || prims < d->count / 3)
-                rl_orbis_pm4_fail(p, k, "unsupported NGG GE_CNTL %#x for %u vertices wave%u", ge, d->count, wave);
+                rl_orbis_pm4_fail(p, k, "unsupported NGG GE_CNTL for vertex count or wave size");
             if (rl_orbis_pm4_reg(p, 0xA1FF) != verts)
                 rl_orbis_pm4_fail(p, k, "NGG GE_MAX_OUTPUT_PER_SUBGROUP != VERT_GRP_SIZE");
             if (rl_orbis_pm4_reg(p, 0xA291) != (verts | (prims << 11) | (prims << 22)))

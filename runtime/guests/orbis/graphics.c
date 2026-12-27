@@ -157,12 +157,12 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
     }
     size_t used = strlen(pair->error);
     snprintf(pair->error + used, sizeof pair->error - used,
-             "%s%s: %s; %sUSER_SGPR=%u %sRSRC1_MODE=%#x %swave=%u %sSPI_PS_INPUT_ADDR=%#x "
-             "%sSPI_SHADER_COL_FORMAT=%#x VGT_SHADER_STAGES_EN=%#x",
+             "%s%s: %s; %sUSER_SGPR=%u %sRSRC1_MODE=%#x %swave %sSPI_PS_INPUT_ADDR=%#x "
+             "%sSPI_SHADER_COL_FORMAT=%#x",
              used ? "; " : "", found ? "unsupported state" : different ? "AOT state mismatch" : "no AOT code match",
              ps ? "pixel" : ngg ? "NGG" : "vertex", different & 1 ? "*" : "", users,
-             different & 2 ? "*" : "", mode, different & 4 ? "*" : "", wave, different & 8 ? "*" : "", inputs,
-             different & 16 ? "*" : "", color, stages);
+             different & 2 ? "*" : "", mode, different & 4 ? "*" : "", different & 8 ? "*" : "", inputs,
+             different & 16 ? "*" : "", color);
     return false;
 }
 

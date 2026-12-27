@@ -2890,7 +2890,8 @@ TEST(orbis_gfx10_submit_graphics)
     memcpy(bad_state, errors, sizeof errors);
     memcpy(bad_state + sizeof errors, commands + prefix, 44);
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PROVOKING_VTX_LAST") &&
-          strstr(out, "SPI_SHADER_Z_FORMAT") && strstr(out, "VGT_STRMOUT_CONFIG") && !strstr(out, "fnv1a64"));
+          strstr(out, "SPI_SHADER_Z_FORMAT") && strstr(out, "VGT_STRMOUT_CONFIG") && !strstr(out, "fnv1a64") &&
+          !strstr(out, "VGT_SHADER_STAGES_EN=") && !strstr(out, "wave="));
     memcpy(g_data + (DCB - DATA) + 8, &extended, 4);
     memcpy(bad_state, commands + prefix, 44);
     g_data[WORDS - DATA + 4] = 2;
@@ -2903,7 +2904,8 @@ TEST(orbis_gfx10_submit_graphics)
     stages[0].requirements = 1u << 31;
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "NGG requirements"));
     stages[0].requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GE_CNTL"));
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GE_CNTL") && !strstr(out, "GE_CNTL 0x") &&
+          !strstr(out, "vertices wave"));
     uint32_t group[] = {
         0xC0017900, 0x25B, (32 << 9) | 32, 0xC0016900, 0x1FF, 32,
         0xC0016900, 0x291, 32 | (32 << 11) | (32 << 22),
@@ -3211,6 +3213,8 @@ TEST(orbis_gfx10_submit_graphics)
           strstr(out, "sampler LOD") && !strstr(out, "texture.type=") && !strstr(out, "topology=") && !strstr(out, "fnv1a64"));
     char detail[16384] = { 0 };
     private_gpu_report(private_dir.path, detail, sizeof detail);
+    CHECK(!strstr(out, "GS_W32_EN=") && !strstr(out, "index_count=") && !strstr(out, "VERT_GRP_SIZE="));
+    CHECK(strstr(detail, "GS_W32_EN=1") && strstr(detail, "index_count=3") && strstr(detail, "index_width=AUTO"));
     CHECK(strstr(detail, "texture.type=9 format=56 tiling=0 mip_count=1") && strstr(detail, "sampler.clamp=7,2,0") &&
           strstr(detail, "pixel.fnv1a64=") && strstr(detail, "ngg.fnv1a64=") && strstr(detail, "topology=4") &&
           strstr(detail, "target0.format=") && strstr(detail, "depth.format=") && strstr(detail, "blend0.enable="));

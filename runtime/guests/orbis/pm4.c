@@ -86,7 +86,9 @@ rl_orbis_pm4 *rl_orbis_pm4_new(const rl_orbis_pm4_profile *profile, rl_orbis_pm4
         if (!profile->ranges[s].count)
             continue;
         p->regs[s] = calloc(profile->ranges[s].count, sizeof(uint32_t));
-        if (!p->regs[s]) {
+        if (profile == &rl_orbis_pm4_gfx10)
+            p->written[s] = calloc(profile->ranges[s].count, 1);
+        if (!p->regs[s] || (profile == &rl_orbis_pm4_gfx10 && !p->written[s])) {
             rl_orbis_pm4_free(p);
             return NULL;
         }
@@ -98,8 +100,10 @@ void rl_orbis_pm4_free(rl_orbis_pm4 *p)
 {
     if (!p)
         return;
-    for (unsigned s = 0; s < RL_PM4_SPACES; s++)
+    for (unsigned s = 0; s < RL_PM4_SPACES; s++) {
         free(p->regs[s]);
+        free(p->written[s]);
+    }
     free(p);
 }
 
@@ -119,6 +123,8 @@ bool rl_orbis_pm4_set(rl_orbis_pm4 *p, rl_orbis_pm4_space s, uint32_t reg, const
     if (!r.count || reg < r.first || reg - r.first >= r.count || n > r.count - (reg - r.first))
         return false;
     memcpy(p->regs[s] + (reg - r.first), v, (size_t)n * 4);
+    if (p->written[s])
+        memset(p->written[s] + (reg - r.first), 1, n);
     return true;
 }
 

@@ -196,6 +196,7 @@ struct rl_orbis_pm4 {
     bool (*write)(uint64_t addr, const void *src, size_t n);
     /** @brief The register file, one array per space, profile->ranges[s].count words each. */
     uint32_t *regs[RL_PM4_SPACES];
+    uint8_t *written[RL_PM4_SPACES];
     /** @brief The guest addresses SET_BASE set. */
     uint64_t base[RL_ORBIS_PM4_BASES];
     /** @brief GFX10 auto-index draws require a new index type before the next DMA draw. */

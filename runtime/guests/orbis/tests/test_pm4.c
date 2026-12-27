@@ -256,7 +256,7 @@ TEST(pm4_gfx10_draw_reports_independent_state_without_addresses)
     memcpy(g_mem, words, sizeof words);
     CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
     CHECK_EQ(s.draws, 0);
-    CHECK(strstr(p->detail, "topology=55 index_type=0 instances=0") && strstr(p->detail, "target0.format=10 tiling=27") &&
+    CHECK(strstr(p->detail, "topology=55") && strstr(p->detail, "target0.format=10 tiling=27") &&
           strstr(p->detail, "depth.format=3 tiling=31") && strstr(p->detail, "blend0.enable=0"));
     const char *fields[] = { "USE_OPAQUE", "INDEX_BASE_HI", "MAX_SIZE", "VGT_PRIMITIVE_TYPE", "PROVOKING_VTX_LAST",
                              "UCP_ENA", "CB_COLOR0_INFO.DCC_ENABLE", "FAST_CLEAR", "CB_COLOR1_INFO.DCC_ENABLE",
@@ -272,6 +272,37 @@ TEST(pm4_gfx10_draw_reports_independent_state_without_addresses)
     CHECK(strstr(p->detail, "\n[report cut]\n") && strstr(p->error, "\n[report cut]\n"));
     CHECK(rl_orbis_pm4_run(p, BASE, 0));
     CHECK(!p->detail[0] && !p->error[0]);
+    rl_orbis_pm4_free(p);
+
+    p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(p != NULL);
+    uint32_t draw[] = { hdr(RL_PM4_DRAW_INDEX_2, 5), 3, 0, 0, 3, 64 };
+    memcpy(g_mem, draw, sizeof draw);
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof draw / 4));
+    CHECK(strstr(p->detail, "GE_CNTL=unset") && strstr(p->detail, "VGT_SHADER_STAGES_EN=unset") &&
+          strstr(p->detail, "VGT_GS_ONCHIP_CNTL=unset") && strstr(p->detail, "GE_MAX_OUTPUT_PER_SUBGROUP=unset") &&
+          strstr(p->detail, "GE_INDX_OFFSET=unset") && strstr(p->detail, "VGT_MULTI_PRIM_IB_RESET_EN=unset"));
+    uint32_t setup[] = {
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x2D5, (1u << 25) | (1u << 22),
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x291, 32 | (9 << 11) | (9 << 22),
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x1FF, 32,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x2A5, 0,
+        hdr(RL_PM4_SET_UCONFIG_REG, 2), 0x243, 1,
+        hdr(0x64, 4), BASE + 80, 0, 0x80000000u, 2,
+        0x25B, (1 << 18) | (32 << 9) | 9, 0x24A, 0,
+    };
+    memcpy(g_mem, setup, sizeof setup);
+    CHECK(rl_orbis_pm4_run(p, BASE, 20));
+    memcpy(g_mem, draw, sizeof draw);
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof draw / 4));
+    CHECK(strstr(p->detail, "GE_CNTL=0x00044009 written") && strstr(p->detail, "GS_W32_EN=1") &&
+          strstr(p->detail, "PRIMGEN_PASSTHRU_EN=1") && strstr(p->detail, "VERT_GRP_SIZE=32 PRIM_GRP_SIZE=9") &&
+          strstr(p->detail, "ES_VERTS_PER_SUBGRP=32 GS_PRIMS_PER_SUBGRP=9 GS_INST_PRIMS_IN_SUBGRP=9") &&
+          strstr(p->detail, "GE_MAX_OUTPUT_PER_SUBGROUP=0x00000020 written") &&
+          strstr(p->detail, "VGT_MULTI_PRIM_IB_RESET_EN=0x00000000 written") &&
+          strstr(p->detail, "GE_INDX_OFFSET=0x00000000 written") && strstr(p->detail, "VGT_INDX_OFFSET=unset") &&
+          strstr(p->detail, "index_count=3") && strstr(p->detail, "index_width=32"));
+    CHECK(!strstr(p->error, "GS_W32_EN=") && !strstr(p->error, "index_count="));
     rl_orbis_pm4_free(p);
 }
 
