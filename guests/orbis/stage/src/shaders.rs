@@ -17,11 +17,36 @@ mod tests;
 #[derive(Default)]
 pub(super) struct Shaders {
     compute: Catalog,
+    refused: BTreeMap<Compute, Refusal>,
     widths: Widths,
     graphics: graphics::Catalog,
 }
 
+#[derive(PartialEq)]
+enum Refusal {
+    Decode,
+    Translation,
+    NoDirectStoreRoot,
+    NoLiveViewRoot,
+    BoundedRaw,
+}
+
 impl Shaders {
+    /// Distinct exact live candidates after legacy admission, across all modules.
+    pub(super) fn live_summary(&self) -> String {
+        let admitted = self.compute.values().filter(|k| k.view_abi != 0).count();
+        let count = |reason| self.refused.values().filter(|r| **r == reason).count();
+        let direct = count(Refusal::NoDirectStoreRoot);
+        let live = count(Refusal::NoLiveViewRoot);
+        let bounded = count(Refusal::BoundedRaw);
+        let translated = admitted + direct + live + bounded;
+        format!(
+            "PS5 live views: translated={translated} admitted={admitted} no_direct_store_root={direct} no_live_view_root={live} bounded_raw_not_admitted={bounded} refused_translation={} refused_decode={}",
+            count(Refusal::Translation),
+            count(Refusal::Decode)
+        )
+    }
+
     pub(super) fn discover(
         &mut self,
         p: &Program,
@@ -31,6 +56,7 @@ impl Shaders {
             discover(
                 p,
                 &mut self.compute,
+                &mut self.refused,
                 &mut self.graphics,
                 &mut self.widths,
                 found,
@@ -241,23 +267,39 @@ fn direct_store_root(program: &[Inst]) -> Option<(u32, i32)> {
     base.then_some((0, 0))
 }
 
+fn translate_live(pc: u64, h: &width::Header<'_>, options: &Options) -> Result<Kernel, Refusal> {
+    let (_, program) = reachable(h.code).map_err(|_| Refusal::Decode)?;
+    let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v1(&program, options)
+        .map_err(|_| Refusal::Translation)?;
+    let users = options.user_sgprs;
+    let raw = program.iter().any(|i| i.field("SRSRC").is_some());
+    let (pair, first) = if !raw {
+        direct_store_root(&program).ok_or(Refusal::NoDirectStoreRoot)?
+    } else if buffer_window(&program, users).is_err() {
+        live_view_root(&program, users).ok_or(Refusal::NoLiveViewRoot)?
+    } else {
+        return Err(Refusal::BoundedRaw);
+    };
+    Ok(Kernel {
+        source: pc,
+        spv,
+        pair,
+        raw,
+        first,
+        bytes: 0,
+        group_stride: 0,
+        recipe: None,
+        view_abi: 1,
+    })
+}
+
 fn add_live(
     catalog: &mut Catalog,
+    refused: &mut BTreeMap<Compute, Refusal>,
     pc: u64,
     h: &width::Header<'_>,
     options: &Options,
-) -> Result<(), String> {
-    let (_, program) = reachable(h.code)?;
-    let users = options.user_sgprs;
-    let raw = program.iter().any(|i| i.field("SRSRC").is_some());
-    let root = if !raw {
-        direct_store_root(&program)
-    } else if buffer_window(&program, users).is_err() {
-        live_view_root(&program, users)
-    } else {
-        None
-    };
-    let (pair, first) = root.ok_or("no proven live view root")?;
+) {
     let key = Compute {
         code: h
             .code
@@ -273,22 +315,18 @@ fn add_live(
         threads: h.threads,
         wave64: options.wave64,
     };
-    if let std::collections::btree_map::Entry::Vacant(slot) = catalog.entry(key) {
-        let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v1(&program, options)
-            .map_err(|e| e.to_string())?;
-        slot.insert(Kernel {
-            source: pc,
-            spv,
-            pair,
-            raw,
-            first,
-            bytes: 0,
-            group_stride: 0,
-            recipe: None,
-            view_abi: 1,
-        });
+    if !refused.contains_key(&key)
+        && let std::collections::btree_map::Entry::Vacant(slot) = catalog.entry(key)
+    {
+        match translate_live(pc, h, options) {
+            Ok(kernel) => {
+                slot.insert(kernel);
+            }
+            Err(reason) => {
+                refused.insert(slot.into_key(), reason);
+            }
+        }
     }
-    Ok(())
 }
 
 fn add(
@@ -476,7 +514,13 @@ fn add_header(catalog: &mut Catalog, pc: u64, h: &width::Header<'_>) -> Result<(
 
 /// Resolve adjacent header and code pointer slots after ELF relocation.
 /// A marker alone, or even a complete unreferenced header, is insufficient.
-fn referenced(p: &Program, loads: &[(u64, &[u8])], catalog: &mut Catalog, widths: &mut Widths) {
+fn referenced(
+    p: &Program,
+    loads: &[(u64, &[u8])],
+    catalog: &mut Catalog,
+    refused: &mut BTreeMap<Compute, Refusal>,
+    widths: &mut Widths,
+) {
     let Some(dynamic) = &p.elf.dynamic else {
         return;
     };
@@ -516,10 +560,8 @@ fn referenced(p: &Program, loads: &[(u64, &[u8])], catalog: &mut Catalog, widths
                 Err(_) => {}
             }
         }
-        if let Some(options) = live
-            && let Err(e) = add_live(catalog, pc, &h, &options)
-        {
-            eprintln!("warning: PS5 gfx10.3 compute at {pc:#x} omitted: {e}");
+        if let Some(options) = live {
+            add_live(catalog, refused, pc, &h, &options);
         }
     }
 }
@@ -546,6 +588,7 @@ fn add_dcb(
 fn discover(
     p: &Program,
     catalog: &mut Catalog,
+    refused: &mut BTreeMap<Compute, Refusal>,
     graphics: &mut graphics::Catalog,
     widths: &mut Widths,
     found: &relift_orbis::Discovered,
@@ -564,7 +607,7 @@ fn discover(
         }
     }
     graphics.discover(&loads, found);
-    referenced(p, &loads, catalog, widths);
+    referenced(p, &loads, catalog, refused, widths);
     let mut entries = BTreeSet::new();
     let mut seen = BTreeSet::new();
     for &(_, data) in &loads {

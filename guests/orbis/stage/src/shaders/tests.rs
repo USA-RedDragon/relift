@@ -107,6 +107,16 @@ const CHAIN: [u32; 12] = [
 ];
 
 fn referenced_catalog(shader: &[u32], states: &[([u32; 3], u32, Option<bool>)]) -> Catalog {
+    let mut shaders = Shaders::default();
+    discover_headers(&mut shaders, shader, states);
+    shaders.compute
+}
+
+fn discover_headers(
+    shaders: &mut Shaders,
+    shader: &[u32],
+    states: &[([u32; 3], u32, Option<bool>)],
+) {
     use relift_orbis_formats::synth::{self, Spec};
     let mut code = vec![0; 512 + 256 * states.len()];
     code[0] = 0xc3;
@@ -142,9 +152,32 @@ fn referenced_catalog(shader: &[u32], states: &[([u32; 3], u32, Option<bool>)]) 
         &pointers,
     );
     let p = Program::parse(&synth::ps5_self(&elf, 0, 0)).unwrap();
-    let mut shaders = Shaders::default();
     shaders.discover(&p, &relift_orbis::discover(&p)).unwrap();
-    shaders.compute
+}
+
+#[test]
+fn live_summary_counts_distinct_translations_before_root_proof() {
+    let mut shaders = Shaders::default();
+    let launch = ([8, 8, 1], 0x1390, Some(true));
+    for _ in 0..2 {
+        for code in [
+            IDS.as_slice(),
+            &[0xbf810000],
+            &[0xe0300000, 0x80040000, 0xbf810000],
+            &[0xe0300000, 0x80000000, 0xbf810000],
+            &[0xbf8a0000, 0xbf810000],
+            &[0xf4041a80],
+        ] {
+            discover_headers(&mut shaders, code, &[launch, launch]);
+        }
+    }
+    assert_eq!(shaders.compute.len(), 1);
+    let summary = shaders.live_summary();
+    eprintln!("{summary}");
+    assert_eq!(
+        summary,
+        "PS5 live views: translated=4 admitted=1 no_direct_store_root=1 no_live_view_root=1 bounded_raw_not_admitted=1 refused_translation=1 refused_decode=1"
+    );
 }
 
 #[test]

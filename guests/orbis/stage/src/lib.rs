@@ -427,6 +427,9 @@ fn build(
     ui.done(row, Line::new().text(noun(blobs, "data blob")));
     let screenfx_llvm = tk.compile((&out, &cdir), (&files, &sources), &LAYERS, release, ui)?;
     let exe = out.join(tk.program());
+    if program.ps5 {
+        ui.summary(&Line::new().text(shaders.live_summary()));
+    }
     ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
     Ok(Built {
         exe,
