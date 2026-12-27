@@ -36,6 +36,7 @@ cpus/mips	ps2	CPU: COP0, COP1, COP2, MMI, VU
 cpus/mips	ps2	R5900 instructions	
 cpus/mips	linux	MIPS32 Release 2 instructions	
 cpus/mips	psp	Allegrex instructions	
+cpus/mips	linux	MIPS64 Release 2 instructions	Linux n32 and n64 instruction lifting
 cpus/m6809	vectrex	6809 instructions	
 cpus/mos6502	a2600	6507 instructions	
 cpus/mos6502	a5200	6502C instructions	
@@ -486,6 +487,8 @@ runtime/guests/linux	linux	Arm EABI syscalls
 runtime/guests/linux	linux	i386 syscalls	
 runtime/guests/linux	linux	x86-64 syscalls	
 runtime/guests/linux	linux	MIPS o32 syscalls	Linux o32 syscall dispatch
+runtime/guests/linux	linux	MIPS n32 syscalls	Linux n32 syscall dispatch
+runtime/guests/linux	linux	MIPS n64 syscalls	Linux n64 syscall dispatch
 runtime/guests/macos	macos	BSD syscalls	
 runtime/guests/macos	macos	MIG services	
 runtime/guests/macos	macos	Mach traps	
