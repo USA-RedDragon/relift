@@ -48,6 +48,46 @@ fn two_trapping_waves_do_not_merge_ids() {
     );
 }
 #[test]
+fn divergent_waves_rejoin_before_exchanging_lds() {
+    let p = prog(&[
+        vop1(1, 4, int(9)),
+        vop1(2, 10, v(0)),
+        sopc(6, 10, int(0)),
+        sopp(4, 1),
+        vop1(1, 4, int(7)),
+        vop2(26, 1, int(2), 0),
+        vec![0xd8340000, 0x00000401],
+        sopp(10, 0),
+        vec![vop2(29, 2, 255, 1)[0], 128],
+        vec![0xd8d80000, 0x03000002],
+        global(28, 0, 1, 3, 0, 0),
+    ]);
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.workgroup.as_mut().unwrap().lds_blocks = 1;
+    let mut done = run(&p, &o);
+    for lane in 0..64u64 {
+        assert_eq!(
+            done.mem.read(0x100000 + 4 * lane, 4),
+            if lane < 32 { 9 } else { 7 }
+        );
+    }
+    assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
+    for code in [
+        prog(&[sopp(5, 1), sopp(1, 0), sopp(10, 0)]),
+        prog(&[sopp(5, -1), sopp(10, 0)]),
+        prog(&[sopp(5, 1), sopp(10, 0), sopp(10, 0)]),
+        prog(&[sopp(10, 0), sopp(5, -2)]),
+    ] {
+        assert!(
+            lower_with(&code, &o)
+                .unwrap_err()
+                .to_string()
+                .contains("S_BARRIER")
+        );
+    }
+}
+
+#[test]
 fn lds_shares_values_between_two_guest_waves() {
     let p = prog(&[
         vop2(26, 1, int(2), 0),

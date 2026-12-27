@@ -908,6 +908,12 @@ impl Tx {
         self.window_store(word, v, Some(m), ok);
     }
 
+    fn rendezvous(&mut self) {
+        let wg = self.cu(2);
+        let sem = self.cu(0x148);
+        self.m.emit_void(op::CONTROL_BARRIER, &[wg, wg, sem]);
+    }
+
     /// One instruction that does not end its block.
     fn inst(&mut self, i: &Inst) -> Res<()> {
         let enc = i.encoding().name;
@@ -915,9 +921,7 @@ impl Tx {
             "ENC_DS" => self.ds(i),
             "VOP2_VOP_DPP16" => self.dpp16(i),
             "ENC_SOPP" if i.name() == "S_BARRIER" && self.waves.is_some() => {
-                let wg = self.cu(2);
-                let sem = self.cu(0x148);
-                self.m.emit_void(op::CONTROL_BARRIER, &[wg, wg, sem]);
+                self.rendezvous();
                 Ok(())
             }
             "ENC_SOP1" | "SOP1_INST_LITERAL" | "ENC_SOP2" | "SOP2_INST_LITERAL" | "ENC_SOPK"
@@ -1230,6 +1234,54 @@ fn target(p: &[Inst], starts: &[usize], len: usize, k: usize) -> Res<usize> {
     }
 }
 
+/// Propagate the next barrier backwards, stopping at barriers. A conditional
+/// joins only after both successors prove the same next rendezvous. A missing
+/// arm can exit, trap, or cycle without arriving. Tails with no future barrier
+/// impose no constraint on one another.
+fn common_barriers(p: &[Inst], live: &[bool], starts: &[usize], len: usize) -> Res<()> {
+    let mut pred = vec![Vec::new(); p.len()];
+    let mut ready = Vec::new();
+    for (k, i) in p.iter().enumerate() {
+        if !live[k] {
+            continue;
+        }
+        match i.name() {
+            "S_BARRIER" => ready.push((k, k)),
+            "S_ENDPGM" | "S_TRAP" => {}
+            n => {
+                if is_branch(n) {
+                    pred[target(p, starts, len, k)?].push(k);
+                }
+                if n != "S_BRANCH" {
+                    pred[k + 1].push(k);
+                }
+            }
+        }
+    }
+    let mut waiting = vec![None; p.len()];
+    while let Some((at, barrier)) = ready.pop() {
+        for &prev in &pred[at] {
+            if p[prev].name().starts_with("S_CBRANCH_") {
+                match waiting[prev].take() {
+                    None => {
+                        waiting[prev] = Some(barrier);
+                        continue;
+                    }
+                    Some(other) if other != barrier => {
+                        return unsupported(&p[barrier], "different barriers on branch arms");
+                    }
+                    _ => {}
+                }
+            }
+            ready.push((prev, barrier));
+        }
+    }
+    if let Some(barrier) = waiting.into_iter().flatten().next() {
+        return unsupported(&p[barrier], "branch can bypass workgroup barrier");
+    }
+    Ok(())
+}
+
 pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     translate(p, o, false)
 }
@@ -1316,6 +1368,11 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     if o.wave64 && !point {
         return form("gfx10_3: only wave32");
     }
+    let phases = o.workgroup.is_some()
+        && p.iter().zip(&live).any(|(i, &l)| l && is_branch(i.name()))
+        && p.iter()
+            .zip(&live)
+            .any(|(i, &l)| l && i.name() == "S_BARRIER");
     let mut leader = vec![false; p.len() + 1];
     leader[0] = true;
     for (k, i) in p.iter().enumerate() {
@@ -1326,7 +1383,7 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
         if is_branch(name) {
             leader[target(p, &starts, len, k)?] = true;
         }
-        if ends_block(name) {
+        if ends_block(name) || (phases && name == "S_BARRIER") {
             leader[k + 1] = true;
         }
     }
@@ -1383,14 +1440,8 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
         t.graphics_inputs(o)?;
     }
     if let Some(g) = o.workgroup {
-        if t.waves != Some(1)
-            && p.iter().zip(&live).any(|(i, &l)| l && is_branch(i.name()))
-            && let Some((i, _)) = p
-                .iter()
-                .zip(&live)
-                .find(|(i, l)| **l && i.name() == "S_BARRIER")
-        {
-            return unsupported(i, "workgroup uniformity not proven");
+        if t.waves != Some(1) && phases {
+            common_barriers(p, &live, &starts, len)?;
         }
         if p.iter()
             .zip(&live)
@@ -1405,6 +1456,20 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     }
     let pc = t.var(0);
     let running = t.var(1);
+    let phase = if phases && t.waves != Some(1) {
+        let next = t.var(0);
+        let [outer, begin, sync, exit] = [(); 4].map(|_| t.m.id());
+        t.m.emit_void(op::BRANCH, &[outer]);
+        t.m.emit_void(op::LABEL, &[outer]);
+        t.m.emit_void(op::LOOP_MERGE, &[exit, sync, 0]);
+        t.m.emit_void(op::BRANCH, &[begin]);
+        t.m.emit_void(op::LABEL, &[begin]);
+        let zero = t.cu(0);
+        t.st(next, zero);
+        Some((next, outer, sync, exit))
+    } else {
+        None
+    };
     let [header, body, cont, merge, sw_merge, dflt] = [(); 6].map(|_| t.m.id());
     t.m.emit_void(op::BRANCH, &[header]);
     t.m.emit_void(op::LABEL, &[header]);
@@ -1431,6 +1496,15 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
             let name = i.name();
             end = match name {
                 "S_ENDPGM" => End::Stop,
+                "S_BARRIER" => {
+                    if let Some((next, ..)) = phase {
+                        let one = t.cu(1);
+                        t.st(next, one);
+                    } else {
+                        t.inst(i)?;
+                    }
+                    End::Next
+                }
                 "S_TRAP" if o.workgroup.is_some() => {
                     t.trap(i)?;
                     End::Stop
@@ -1481,9 +1555,23 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     t.m.emit_void(op::BRANCH, &[cont]);
     t.m.emit_void(op::LABEL, &[cont]);
     let r = t.ld(running);
-    let go = t.nz(r);
+    let mut go = t.nz(r);
+    if let Some((next, ..)) = phase {
+        let n = t.ld(next);
+        let more = t.testk(op::I_EQUAL, n, 0);
+        go = t.and_b(go, more);
+    }
     t.m.emit_void(op::BRANCH_CONDITIONAL, &[go, header, merge]);
     t.m.emit_void(op::LABEL, &[merge]);
+    if let Some((next, outer, sync, exit)) = phase {
+        let n = t.ld(next);
+        let again = t.nz(n);
+        t.m.emit_void(op::BRANCH_CONDITIONAL, &[again, sync, exit]);
+        t.m.emit_void(op::LABEL, &[sync]);
+        t.rendezvous();
+        t.m.emit_void(op::BRANCH, &[outer]);
+        t.m.emit_void(op::LABEL, &[exit]);
+    }
     if let Some(valid) = t.valid {
         let v = t.ld(valid);
         let b = t.opk(op::BITWISE_AND, v, 1);
