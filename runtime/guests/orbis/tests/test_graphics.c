@@ -265,6 +265,28 @@ TEST(orbis_graphics_exact_variants)
                                0xA1C4, 0xA000, 0xC263 };
     for (unsigned i = 0; i < sizeof state / sizeof *state; i++)
         set(p, state[i], 0);
+    rl_orbis_graphics original = catalog[0];
+    catalog[0].requirements = 32768 | 256;
+    catalog[0].ps_input_addr = 2;
+    catalog[0].color_format = 9;
+    catalog[0].dx10_clamp_key = 0;
+    catalog[0].rsrc1_mode = 0xC0000;
+    set(p, 0x2C0A, 0xC0000);
+    set(p, 0xA1B3, 2);
+    set(p, 0xA1B4, 2);
+    set(p, 0xA1C5, 9);
+    set(p, 0xA203, 0);
+    CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    const unsigned restricted[] = { 0xA200, 0xA203, 0xA292, 0xA2F8 };
+    for (unsigned i = 0; i < sizeof restricted / sizeof *restricted; i++) {
+        set(p, restricted[i], 1);
+        CHECK(rl_orbis_graphics_select(&program, p, &pair));
+        set(p, restricted[i], 0);
+    }
+    catalog[0] = original;
+    set(p, 0xA1B3, 0x2002);
+    set(p, 0xA1B4, 0x2002);
+    set(p, 0xA1C5, 4);
     set(p, 0xA203, 0x40);
     for (unsigned clamp = 0; clamp < 2; clamp++) {
         catalog[0].rsrc1_mode = 0xC0000 | (clamp << 21);

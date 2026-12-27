@@ -126,6 +126,72 @@ impl State {
     }
 }
 
+/// An exact covered fragment starts live. Nothing below changes EXEC,
+/// reads another lane or has side effects. Helpers cannot influence active
+/// lanes; only the terminal MRT0 VM publishes a result. The runtime checks
+/// single-sample late-Z state with depth, stencil and kill disabled.
+fn projected(program: &[Inst], users: u32) -> Result<u32, String> {
+    let [first, body @ .., exp, end] = program else {
+        return Err("PS unknown helper/entry mask".into());
+    };
+    if users > 32
+        || first.raw[0] != 0xbefc0300 | users
+        || exp.raw[0] != 0xf800180f
+        || end.name() != "S_ENDPGM"
+    {
+        return Err("PS projected entry or terminal MRT0 VM".into());
+    }
+    let mut state = State {
+        values: [Value::Undefined; 256],
+        primitive: true,
+        uniform_scc: false,
+        scalars: (1u128 << users) - 1,
+        exported: false,
+    };
+    let mut flags = 32768 | 256;
+    let mut flow = Vec::new();
+    for i in body {
+        if matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P2_F32") {
+            flags |= state.interpolate(i)?;
+            continue;
+        }
+        let src = i.raw[0] & 511;
+        if src >= 256 {
+            state.require(src - 256)?;
+        } else if !state.scalar(src, false) && !matches!(src, 240..=248) {
+            return Err("PS observable wave packing".into());
+        }
+        let compare = i.encoding().name == "ENC_VOPC"
+            && i.name().starts_with("V_CMP_")
+            && (i.name().ends_with("_U32") || i.name().ends_with("_I32"));
+        if i.words() != 1 || !(compare || matches!(i.name(), "V_MOV_B32" | "V_CNDMASK_B32")) {
+            return Err("PS unknown helper/entry mask".into());
+        }
+        if compare || i.name() == "V_CNDMASK_B32" {
+            state.require(i.raw[0] >> 9 & 255)?;
+        }
+        if !compare {
+            let dst = (i.raw[0] >> 17 & 255) as usize;
+            if dst < 2 {
+                return Err("PS overwrites center I/J".into());
+            }
+            state.values[dst] = Value::Ready;
+        }
+        flow.push(*i);
+    }
+    flow.push(*end);
+    for reg in exp.raw[1].to_le_bytes() {
+        state.require(u32::from(reg))?;
+    }
+    if ![false, true]
+        .iter()
+        .all(|&wide| relift_gpu_amdgpu::lower::vertex_lane_local(&flow, wide))
+    {
+        return Err("PS observable wave packing".into());
+    }
+    Ok(flags)
+}
+
 pub(super) fn fallback(
     program: &[Inst],
     users: u32,
@@ -145,6 +211,12 @@ pub(super) fn fallback(
         return Ok(256 | 2048 | if clamp { 8192 } else { 0 });
     }
     if !program.iter().any(|i| i.name().starts_with("S_CBRANCH_")) {
+        if (colour, inputs, mode) == (9, 2, 0xc0000)
+            && program.iter().any(|i| i.name() == "V_CNDMASK_B32")
+            && program.iter().any(|i| i.name() == "V_INTERP_P2_F32")
+        {
+            return projected(program, users);
+        }
         return Err(reason);
     }
     if users > 32 || inputs != 2 || !matches!(colour, 4 | 9) || mode != 0xc0000 {

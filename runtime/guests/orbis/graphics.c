@@ -212,7 +212,7 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
 }
 
 /** @brief Mesa c2d46a57 gfx103.json: single-sample, fine, late-Z discard. */
-static void discard_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair)
+static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair, bool kill)
 {
     static const struct { unsigned reg, mask; const char *name; } fields[] = {
         { 0xA292, 1, "PA_SC_MODE_CNTL_0.MSAA_ENABLE" },
@@ -277,7 +277,7 @@ static void discard_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair)
             if (!i || fields[i - 1].reg != reg)
                 issue(pair, "unwritten discard state");
             issue(pair, fields[i].name);
-        } else if ((rl_orbis_pm4_reg(p, reg) ^ (reg == 0xA203 ? 0x40u : 0)) & fields[i].mask) {
+        } else if ((rl_orbis_pm4_reg(p, reg) ^ (kill && reg == 0xA203 ? 0x40u : 0)) & fields[i].mask) {
             issue(pair, fields[i].name);
         }
     }
@@ -296,6 +296,12 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
          * zero, one interpolator, perspective center enabled only. */
         uint32_t gs = pair->vertex->requirements, ps = pair->pixel->requirements;
         bool param = (gs & RL_ORBIS_GS_PARAM0) != 0;
+        if ((ps & ~RL_ORBIS_PS_PARAM0_ZW) == (RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_PERSP_PARAM0)) {
+            if (pair->pixel->color_format != 9 || pair->pixel->rsrc1_mode != 0xC0000)
+                issue(pair, "projected pixel requirements");
+            single_sample_state(p, pair, false);
+            ps &= ~RL_ORBIS_PS_PROJECTED;
+        }
         bool discard = (ps & RL_ORBIS_PS_DISCARD) != 0;
         if (discard || (ps & RL_ORBIS_PS_QUAD_CONTROL)) {
             const rl_orbis_graphics *v = pair->pixel;
@@ -310,7 +316,7 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
             /** @brief Mesa gfx103.json: FRONT_FACE_ALL_BITS has no consumer with
              * only PERSP_CENTER_ENA. Keep all interpolation controls at zero. */
             if (discard && ps == required)
-                discard_state(p, pair);
+                single_sample_state(p, pair, true);
             else if (joined && (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24)))
                 issue(pair, "quad SPI_BARYC_CNTL");
             if (v->user_sgprs != (joined ? 6u : 4u))

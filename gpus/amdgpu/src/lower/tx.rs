@@ -1907,14 +1907,19 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                     | "S_AND_B32"
                     | "S_CSELECT_B64"
                     | "S_CMP_LE_U32"
-            ) || o.combined_sampler
-                && (i.name() == "S_WAITCNT"
-                    || size && matches!(i.name(), "IMAGE_GET_RESINFO" | "V_CVT_F32_I32")
-                    || (i.name() == "IMAGE_SAMPLE"
-                        && i.words() == 2
-                        && i.raw[0] & !1 == 0xf0800108
-                        && i.raw[1] >> 16 == 0x40
-                        && i.raw[1] & 255 != 255))
+            ) || i.words() == 1
+                && (i.name() == "V_CNDMASK_B32"
+                    || i.encoding().name == "ENC_VOPC"
+                        && i.name().starts_with("V_CMP_")
+                        && (i.name().ends_with("_U32") || i.name().ends_with("_I32")))
+                || o.combined_sampler
+                    && (i.name() == "S_WAITCNT"
+                        || size && matches!(i.name(), "IMAGE_GET_RESINFO" | "V_CVT_F32_I32")
+                        || (i.name() == "IMAGE_SAMPLE"
+                            && i.words() == 2
+                            && i.raw[0] & !1 == 0xf0800108
+                            && i.raw[1] >> 16 == 0x40
+                            && i.raw[1] & 255 != 255))
         });
     if size
         && (!center

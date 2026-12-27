@@ -630,6 +630,35 @@ fn vertex_graphics_form() {
     }
 }
 
+#[test]
+fn projected_pixel_selects_its_own_interpolant() {
+    let mut o = Options::graphics(Stage::Pixel, 4, 2);
+    o.color_format = 9;
+    o.float_mode = 0xc0;
+    let words = [
+        0xbefc0304, 0xc8080000, 0xc8090001, 0x7e0602f2, 0x7d840480, 0x02080702, 0xf800180f,
+        0x04040404, 0xbf810000,
+    ];
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    let program = Isa::Ps5.decode_all(&words).unwrap();
+    let spv = Isa::Ps5.lower(&program, &o).unwrap();
+    spirv_val(&spv);
+    for (x, expected) in [(0., 1.), (0.25, 0.25)] {
+        let inv = Invocation {
+            abi: abi(&[0; 4], 0),
+            mem: vec![0; 4],
+            inputs: vec![
+                (builtin(1, 5286), vec![f(1.), 0, 0]),
+                (in_loc(0), vec![f(x); 12]),
+                (in_loc(1), vec![0; 12]),
+            ],
+            outputs: vec![(out_loc(0), 4)],
+        };
+        let r = execute_module(&spv, &o, &inv, [0; 3], 0);
+        assert_eq!(r.outputs[0], [f(expected); 4]);
+    }
+}
+
 /// Graphics form: PERSP_CENTER's I and J are `BaryCoordKHR`'s y and z
 /// in v0 and v1; attribute `a` is the `PerVertexKHR` input at location
 /// `a`, with P10 = P1 - P0 and P20 = P2 - P0; MRT0 is output location 0.

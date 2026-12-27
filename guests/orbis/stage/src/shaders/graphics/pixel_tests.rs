@@ -68,6 +68,32 @@ fn catalog_bary(
 }
 
 #[test]
+fn projected_pixel_keeps_only_local_predicates() {
+    let words = [
+        0xbefc0304, 0xc8080000, 0xc8090001, 0x7e0602f2, 0x7d840480, 0x02080702, 0xf800180f,
+        0x04040404, 0xbf810000,
+    ];
+    let c = catalog(&words, 9, 2, 2, 4).unwrap();
+    let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 32768 | 256);
+    assert_eq!(spv[0], 0x07230203);
+    for (k, bad) in [
+        (2, 0xc8090101),
+        (4, 0x7d840a80),
+        (4, 0x7da40480),
+        (4, 0x7e08027e),
+        (4, 0xbf800000),
+        (5, 0x0208076a),
+        (6, 0xf800080f),
+        (7, 0x05050505),
+    ] {
+        let mut p = words;
+        p[k] = bad;
+        assert!(compile(&p).is_err(), "{bad:x}");
+    }
+}
+
+#[test]
 fn pixel_fallback_reports_unproven_branch_masks() {
     assert_eq!(
         compile(&[0xbf880001, 0x7e000201, 0xf800180f, 0, 0xbf810000]).unwrap_err(),
