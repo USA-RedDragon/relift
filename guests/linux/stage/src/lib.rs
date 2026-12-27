@@ -1205,6 +1205,57 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
         }
     };
     let settings = tk.emit_settings();
+    let (lifted_build, native) = tk.execution()?;
+    if native {
+        use relift_cpu_x86::native::{Boundary, Transfer, plan};
+        if !cfg!(all(target_os = "linux", target_arch = "x86_64"))
+            || cross.is_some()
+            || program.arch != relift_linux::cpu::Arch::X64
+            || placed.iter().skip(1).any(|m| m.role != program::Role::Vdso)
+        {
+            return Err(
+                "native-x64-unavailable: need one static x86-64 ELF on Linux x86-64".into(),
+            );
+        }
+        let o = &placed[0].object;
+        for rx in o.segments.iter().filter(|s| s.perm.exec && s.mem_size != 0) {
+            if o.segments.iter().any(|s| {
+                s.perm.write
+                    && s.mem_size != 0
+                    && s.addr / 4096 < (rx.addr + rx.mem_size).div_ceil(4096)
+                    && rx.addr / 4096 < (s.addr + s.mem_size).div_ceil(4096)
+            }) {
+                return Err("native-x64-writable-code".into());
+            }
+        }
+        let s = o
+            .segments
+            .iter()
+            .find(|s| s.perm.exec && s.contains(o.entry))
+            .ok_or("native-x64-unproved-edge: entry")?;
+        let text = s
+            .data
+            .get((o.entry - s.addr) as usize..)
+            .ok_or("native-x64-unproved-edge: text")?;
+        let region = plan(o.entry, text, |t| match t {
+            Transfer::Syscall(1) => Some(Boundary::Resume),
+            Transfer::Syscall(60 | 231) => Some(Boundary::Exit),
+            _ => None,
+        })?;
+        let source = region.unit(
+            id,
+            r#"static int native_service(rl_ctx *c, uint8_t *mem, uint64_t slot)
+{
+    if (slot) return -1;
+    return rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL);
+}
+"#,
+        );
+        relift_cache::write_if_changed(&cdir.join("native.bin"), &region.code)?;
+        let path = cdir.join("native.c");
+        relift_cache::write_if_changed(&path, source.as_bytes())?;
+        file_sources.push(path);
+    }
     let emit = lift::Emit {
         hooks: program
             .bundled_mods
@@ -1220,17 +1271,21 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
         }),
     };
     relift_proc::memlog::phase("load");
-    let results = discover_elf(ui, &rows, |on| {
-        lift::lift_program_taking_progress(
-            &mut program.modules,
-            (program.arch, p.cpu),
-            id,
-            &emit,
-            &write,
-            on,
-        )
-    })
-    .map_err(|e| format!("{}: {e}", p.title))?;
+    let results = if lifted_build {
+        discover_elf(ui, &rows, |on| {
+            lift::lift_program_taking_progress(
+                &mut program.modules,
+                (program.arch, p.cpu),
+                id,
+                &emit,
+                &write,
+                on,
+            )
+        })
+        .map_err(|e| format!("{}: {e}", p.title))?
+    } else {
+        Vec::new()
+    };
     let placed = &program.modules;
     if let Some(e) = failed
         .into_inner()
@@ -1240,6 +1295,9 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
     }
     let mut files = Vec::new();
     let mut units = Vec::new();
+    if native {
+        units.push("rl_unit_native".to_owned());
+    }
     let mut maps = Vec::new();
     let mut list = String::new();
     let (mut functions, mut instructions, mut not_lifted) = (0, 0, 0);

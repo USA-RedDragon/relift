@@ -736,6 +736,7 @@ pub fn program_c(
     image_id: [u8; 32],
     trampoline: bool,
 ) -> String {
+    let dual = units.len() > 1 && units[0] == "rl_unit_native";
     let mut t = String::from(
         "#include <stdint.h>\n#include <relift/finish.h>\n#include \"linux.h\"\n#include \"core.h\"\nvoid rl_rtcode_program(void);\n",
     );
@@ -780,6 +781,9 @@ pub fn program_c(
             );
         }
         t.push_str("};\n");
+    }
+    if dual {
+        t.push_str("#include <stdlib.h>\n#include <string.h>\n");
     }
     for u in units {
         let _ = writeln!(t, "extern const rl_unit {u};");
@@ -886,6 +890,20 @@ pub fn program_c(
         .filter_map(|m| m.object.high())
         .max()
         .unwrap_or(0);
+    let run = if dual {
+        r#"    rl_linux_program selected = rl_program;
+    const char *mode = getenv("RELIFT_CPU_EXEC");
+    if (mode && strcmp(mode, "native") == 0) {
+        selected.unit_count = 1;
+        selected.code_map_count = 0;
+    } else {
+        ++selected.units;
+        --selected.unit_count;
+    }
+    return rl_finish_main(rl_linux_main(&selected, argc, argv));"#
+    } else {
+        "    return rl_finish_main(rl_linux_main(&rl_program, argc, argv));"
+    };
     let vdso = program.vdso_base.unwrap_or(0);
     let thunk = program.thunk_base.unwrap_or(0);
     let high = if vdso == 0 && thunk == 0 {
@@ -895,7 +913,7 @@ pub fn program_c(
     };
     let _ = write!(
         t,
-        "}};\nstatic const uint8_t image_id[32] = {{ {} }};\nconst rl_linux_program rl_program = {{\n    .name = {},\n    .exec_path = {},\n    .modules = modules,\n    .module_count = {}u,\n    .code_lo = UINT64_C({:#x}),\n    .code_hi = UINT64_C({:#x}),\n    .stack_size = UINT64_C({:#x}),\n    .hwcap = UINT64_C({:#x}),\n    .hwcap2 = UINT64_C({:#x}),\n    .units = static_units,\n    .unit_count = {}u,\n    .image_id = image_id,\n    .code_maps = code_maps,\n    .code_map_count = {}u,\n    .root = {},\n    .vdso_base = UINT64_C({:#x}),\n    .thunk_base = UINT64_C({:#x}),\n    .thunk_slots = {}u,\n{}{}    .read_implies_exec = {},\n}};\nRL_TEXT_BOUNDS_DEFINE()\nint main(int argc, char **argv)\n{{\n{}{}    return rl_finish_main(rl_linux_main(&rl_program, argc, argv));\n}}\n",
+        "}};\nstatic const uint8_t image_id[32] = {{ {} }};\nconst rl_linux_program rl_program = {{\n    .name = {},\n    .exec_path = {},\n    .modules = modules,\n    .module_count = {}u,\n    .code_lo = UINT64_C({:#x}),\n    .code_hi = UINT64_C({:#x}),\n    .stack_size = UINT64_C({:#x}),\n    .hwcap = UINT64_C({:#x}),\n    .hwcap2 = UINT64_C({:#x}),\n    .units = static_units,\n    .unit_count = {}u,\n    .image_id = image_id,\n    .code_maps = code_maps,\n    .code_map_count = {}u,\n    .root = {},\n    .vdso_base = UINT64_C({:#x}),\n    .thunk_base = UINT64_C({:#x}),\n    .thunk_slots = {}u,\n{}{}    .read_implies_exec = {},\n}};\nRL_TEXT_BOUNDS_DEFINE()\nint main(int argc, char **argv)\n{{\n{}{}{run}\n}}\n",
         id.join(", "),
         c_string(modules.first().map_or("program", |m| m.name.as_str())),
         c_path(exec_path.as_ref()),

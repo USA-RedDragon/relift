@@ -66,6 +66,77 @@ fn program() -> Vec<u8> {
     .build()
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn native_raw_write_and_exit() {
+    let root = tiny::scratch("linux-native");
+    let cache = root.join("cache");
+    let image = root.join("raw");
+    let text = vec![
+        0x48, 0x8d, 0x35, 0xf9, 0x0f, 0, 0, 0xbf, 1, 0, 0, 0, 0xba, 10, 0, 0, 0, 0xb8, 1, 0, 0, 0,
+        0x0f, 5, 0x31, 0xff, 0x48, 0x83, 0xf8, 10, 0x40, 0x0f, 0x95, 0xc7, 0xb8, 60, 0, 0, 0, 0x31,
+        0xf6, 0x31, 0xd2, 0x0f, 5,
+    ];
+    let elf = Builder {
+        machine: 62,
+        entry: BASE,
+        segments: vec![
+            SegmentSpec {
+                addr: BASE,
+                mem_size: text.len() as u64,
+                data: text,
+                flags: 5,
+            },
+            SegmentSpec {
+                addr: BASE + 0x1000,
+                mem_size: 10,
+                data: b"raw write\n".to_vec(),
+                flags: 4,
+            },
+        ],
+        ..Builder::default()
+    }
+    .build();
+    relift_cache::write_if_changed(&image, &elf).unwrap();
+    for mode in ["lifted", "native", "both"] {
+        let project = root.join(mode);
+        std::fs::create_dir_all(&project).unwrap();
+        for args in [
+            vec!["import", image.to_str().unwrap()],
+            vec!["build", "--emit.exec", mode],
+        ] {
+            let mut cmd = vec!["--cache-dir", cache.to_str().unwrap(), "-j", "4"];
+            cmd.extend(args);
+            let out = tiny::relift_env(&project, &cmd, &[("RELIFT_TEST_SEED", "off")]);
+            assert!(out.status.success(), "{mode}: {out:?}");
+        }
+        let dir = cache.join("projects").join(mode).join("build/host");
+        if mode == "native" {
+            assert!(!dir.join("c/unit").exists());
+        }
+        for engine in ["lifted", "native"] {
+            if mode != "both" && mode != engine {
+                continue;
+            }
+            let out = relift_proc::command(dir.join(mode))
+                .current_dir(&project)
+                .env("RELIFT_CPU_EXEC", engine)
+                .env("RELIFT_X64_NATIVE_TRACE", "1")
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(0), "{mode}/{engine}: {out:?}");
+            assert_eq!(out.stdout, b"raw write\n");
+            assert_eq!(
+                String::from_utf8_lossy(&out.stderr)
+                    .matches("native-x64: boundary")
+                    .count(),
+                if engine == "native" { 2 } else { 0 }
+            );
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 fn built(
     project: &Path,
     program: &Path,
