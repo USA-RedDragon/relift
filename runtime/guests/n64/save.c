@@ -130,7 +130,7 @@ int rl_n64_save_load(rl_n64 *m, const char *base)
     free(buf);
     m->cart.dirty &= (uint8_t)~m->cart.save_blocked;
     if (m->cart.save_blocked != blocked)
-        rl_log(RL_LOG_WARN, "n64", "a save of %s does not fit this cartridge; it is ignored", base);
+        rl_log(RL_LOG_WARN, "n64", "a save of %s could not be loaded; the file is kept as it is and this run does not save to it", base);
     int transfer = rl_n64_transfer_save(m, base, false);
     return m->cart.save_blocked || transfer < 0 ? -1 : loaded + transfer;
 }
