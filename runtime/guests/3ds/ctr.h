@@ -147,6 +147,7 @@ typedef struct ctr_guest_session {
     ctr_obj o;
     struct ctr_guest_session *peer;
     ctr_thread *request;
+    ctr_thread *request_tail;
     ctr_thread *receiver;
     ctr_guest_port *port;
     ctr_guest_port *queued_on;
@@ -255,6 +256,7 @@ struct ctr_thread {
     int64_t seq;
     ctr_mutex *owned_mutexes;
     uint32_t ipc_received;
+    ctr_thread *ipc_next;
     /** @brief The wait: its objects, whether all must be ready, the index of the one that was, its result. */
     ctr_obj *wobj[CTR_WAIT_MAX];
     int32_t wn;

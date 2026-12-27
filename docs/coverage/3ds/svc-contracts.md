@@ -188,18 +188,21 @@ receiving, the no-reply target zero and the `0xC920181A` disconnect result.
 The general invalid-handle result is `0xD8E007F7`. On the supported path the
 client blocks until the server replies or closes the corresponding endpoint.
 
-This guest supports one pending request per session within the single
-process it runs, and normal-word messages. The receive set accepts up to
-`CTR_WAIT_MAX` server port and server session handles. It returns the
-zero-based index of a ready handle in array order. A pending port can be
+Within the guest's single process, a server session queues synchronous
+normal-word requests in arrival order and receives one at a time. The
+[KServerSession layout](https://3dbrew.org/wiki/KServerSession) documents
+first and last waiting request threads. Closing either endpoint releases
+both the currently received request and any queued clients. The receive set
+accepts up to `CTR_WAIT_MAX` server port and server session handles. It returns
+the zero-based index of a ready handle in array order. A pending port can be
 accepted separately; a disconnected session returns `0xC920181A` with
 that session's index. A disconnected server port remains a named stop.
 Other waitable object kinds are not supported by this call.
 Reply-only with an empty receive set follows the behavior reported by
 [Azahar](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/kernel/svc.cpp)
-and is not hardware-verified. Guest translation descriptors, simultaneous
-clients on one pair, and an exiting server thread with an unreplied request
-stop explicitly. The host-service IPC path is unchanged.
+and is not hardware-verified. Guest translation descriptors and an exiting
+server thread with an unreplied request stop explicitly. The host-service IPC
+path is unchanged.
 
 ## 0x47 CreatePort, 0x48 CreateSessionToPort, 0x4A AcceptSession, 0x2D ConnectToPort
 

@@ -250,6 +250,75 @@ static uint64_t ipc_client_wait_set(rl_ctx *c, uint8_t *mem)
     return ipc_client_run(c, TEXT + 0x900u);
 }
 
+static uint64_t ipc_queue_client(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    const unsigned id = c->r[0];
+    const uint32_t tls = ctr_cmdbuf(ctr_self(c));
+    const bool closing = ctr_read32(LOG + 0x914u) != 0;
+    ctr_write32(tls, 0x00010040u);
+    ctr_write32(tls + 4, id);
+    c->r[0] = ctr_read32(LOG + 0x910u);
+    log_ch((char)('0' + id));
+    if (svc(c, 0x32))
+        return RL_PENDING;
+    bool correct = closing ? c->r[0] == 0xC920181Au : c->r[0] == CTR_OK && ctr_read32(tls + 4) == 100u + id;
+    log_ch(correct ? (char)('A' + id - 1u) : '!');
+    return (uint64_t)svc(c, 0x09);
+}
+
+static uint64_t ipc_queue_server(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    const bool closing = ctr_read32(LOG + 0x914u) != 0;
+    if (svc(c, 0x49) || c->r[0] != CTR_OK)
+        return RL_PENDING;
+    const uint32_t server = c->r[1];
+    const uint32_t handles = LOG + 0x918u;
+    ctr_write32(LOG + 0x910u, c->r[2]);
+    ctr_write32(handles, server);
+    uint32_t workers[2];
+    for (unsigned i = 0; i < 2; i++) {
+        c->r[0] = 0x28;
+        c->r[1] = TEXT + 0xA00u;
+        c->r[2] = i + 1u;
+        c->r[3] = CTR_STACK_TOP - (i + 1u) * CTR_PAGE;
+        c->r[4] = 0;
+        if (svc(c, 0x08) || c->r[0] != CTR_OK)
+            return RL_PENDING;
+        workers[i] = c->r[1];
+    }
+    log_ch('S');
+    const uint32_t tls = ctr_cmdbuf(ctr_self(c));
+    for (unsigned i = 1; i <= (closing ? 1u : 2u); i++) {
+        c->r[1] = handles;
+        c->r[2] = 1;
+        c->r[3] = i == 1 ? 0 : server;
+        if (svc(c, 0x4F) || c->r[0] != CTR_OK || c->r[1] != 0)
+            return RL_PENDING;
+        if (ctr_read32(tls) != 0x00010040u || ctr_read32(tls + 4) != i)
+            return RL_PENDING;
+        ctr_write32(tls + 4, 100u + i);
+    }
+    if (!closing) {
+        c->r[2] = 0;
+        c->r[3] = server;
+        if (svc(c, 0x4F) || c->r[0] != CTR_OK)
+            return RL_PENDING;
+    }
+    c->r[0] = server;
+    if (svc(c, 0x23) || c->r[0] != CTR_OK)
+        return RL_PENDING;
+    for (unsigned i = 0; i < 2; i++) {
+        c->r[0] = workers[i];
+        c->r[2] = 100000000u;
+        c->r[3] = 0;
+        if (svc(c, 0x24) || c->r[0] != CTR_OK)
+            return RL_PENDING;
+    }
+    return (uint64_t)svc(c, 0x03);
+}
+
 static const rl_fn_entry g_fns[] = {
     { TEXT + 0x000u, 4, RL_FN_MAY_UNWIND, main_wait },
     { TEXT + 0x100u, 4, RL_FN_MAY_UNWIND, thread_b },
@@ -261,6 +330,8 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 0x700u, 4, RL_FN_MAY_UNWIND, ipc_server },
     { TEXT + 0x800u, 4, RL_FN_MAY_UNWIND, ipc_client_wait_set },
     { TEXT + 0x900u, 4, RL_FN_MAY_UNWIND, ipc_server_wait_set },
+    { TEXT + 0xA00u, 4, RL_FN_MAY_UNWIND, ipc_queue_client },
+    { TEXT + 0xB00u, 4, RL_FN_MAY_UNWIND, ipc_queue_server },
 };
 
 /** @brief A fresh process with the code set above and its lifted functions in the dispatch table. */
@@ -1015,6 +1086,31 @@ TEST(guest_session_copies_a_request_and_reply_between_threads)
     CHECK_EQ(code, 0);
     CHECK_EQ(ctr_read32(LOG), 1);
     CHECK_EQ(ctr_read32(LOG + 4), 'I');
+}
+
+TEST(guest_ipc_queue_replies_to_each_client_in_request_order)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t code = 0;
+    CHECK_EQ(ctr_run_main(TEXT + 0xB00u, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+    char log[8];
+    log_text(log, sizeof log);
+    CHECK(strcmp(log, "12SAB") == 0 || strcmp(log, "12SBA") == 0);
+}
+
+TEST(guest_ipc_queue_disconnect_releases_active_and_waiting_clients)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    ctr_write32(LOG + 0x914u, 1);
+    uint32_t code = 0;
+    CHECK_EQ(ctr_run_main(TEXT + 0xB00u, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+    char log[8];
+    log_text(log, sizeof log);
+    CHECK(strcmp(log, "12SAB") == 0 || strcmp(log, "12SBA") == 0);
 }
 
 TEST(guest_reply_receive_copies_the_request_from_a_nonfirst_wait_handle)

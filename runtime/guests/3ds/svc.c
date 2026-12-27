@@ -787,7 +787,12 @@ static int svc_connect(rl_ctx *c, ctr_thread *t)
 static void finish_guest_ipc(ctr_guest_session *s, uint32_t result)
 {
     ctr_thread *request = s->request;
-    s->request = NULL;
+    if (request) {
+        s->request = request->ipc_next;
+        if (!s->request)
+            s->request_tail = NULL;
+        request->ipc_next = NULL;
+    }
     if (s->receiver) {
         s->receiver->ipc_received--;
         s->receiver = NULL;
@@ -805,7 +810,8 @@ void ctr_guest_session_disconnect(ctr_obj *o)
     s->peer = NULL;
     peer->peer = NULL;
     ctr_guest_session *server = o->kind == CTR_K_GUEST_SERVER ? s : peer;
-    finish_guest_ipc(server, CTR_SESSION_CLOSED);
+    while (server->request)
+        finish_guest_ipc(server, CTR_SESSION_CLOSED);
     ctr_obj_signaled(&server->o);
     if (server->port) {
         ctr_guest_port *port = server->port;
@@ -998,15 +1004,19 @@ static int send_guest_ipc(rl_ctx *c, ctr_thread *t, ctr_guest_session *client)
         c->r[0] = CTR_SESSION_CLOSED;
         return RL_OK;
     }
-    if (server->request)
-        return stop(c, "svcSendSyncRequest: concurrent requests on one guest session");
     if (!guest_ipc_bytes(t))
         return stop(c, "svcSendSyncRequest: unsupported guest IPC header or translation descriptors");
     t->wn = 0;
     t->warb = NULL;
     t->wdone = false;
-    server->request = t;
-    ctr_obj_signaled(&server->o);
+    t->ipc_next = NULL;
+    if (server->request_tail)
+        server->request_tail->ipc_next = t;
+    else
+        server->request = t;
+    server->request_tail = t;
+    if (!server->receiver)
+        ctr_obj_signaled(&server->o);
     ctr_block(t, 0);
     c->r[0] = t->wresult;
     return RL_OK;
@@ -1046,6 +1056,8 @@ static int svc_guest_reply_receive(rl_ctx *c, ctr_thread *t)
         if (!guest_ipc_copy(t, server->request))
             return stop(c, "svcReplyAndReceive: unsupported or inaccessible guest reply");
         finish_guest_ipc(server, CTR_OK);
+        if (server->request)
+            ctr_obj_signaled(&server->o);
     }
     while (count) {
         uint32_t result;
