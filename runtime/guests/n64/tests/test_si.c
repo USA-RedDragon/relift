@@ -176,6 +176,142 @@ TEST(n64_transfer_pak_maps_mbc1_rom_and_ram_through_si_dma)
     CHECK_EQ(remove(path), 0);
 }
 
+static void transfer_mapper_new(mach *t, char path[512], uint8_t type, unsigned rom_code, uint8_t ram_code)
+{
+    unsigned banks = 2u << rom_code;
+    uint8_t gb[0x4000] = {0};
+    snprintf(path, 512, "%s/n64-tpak-%02x.gb", t_tmpdir(), (unsigned)type);
+    FILE *file = fopen(path, "wb");
+    CHECK(file);
+    gb[0x147] = type;
+    gb[0x148] = (uint8_t)rom_code;
+    gb[0x149] = ram_code;
+    for (unsigned bank = 0; bank < banks; ++bank) {
+        gb[0] = (uint8_t)bank;
+        gb[1] = (uint8_t)(bank >> 8);
+        CHECK_EQ(fwrite(gb, 1, sizeof gb, file), sizeof gb);
+        if (!bank)
+            memset(gb, 0, sizeof gb);
+    }
+    CHECK_EQ(fclose(file), 0);
+    mach_new(t);
+    rl_n64_pad_use_ports(t->m, true);
+    CHECK_EQ(rl_settings_set("n64.p1.transfer_rom", path), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("n64.p1.pak", "transfer"), RL_SETTING_OK);
+    rl_n64_pad_refresh(t->m);
+    uint8_t out[3];
+    const uint8_t info[] = {0};
+    transfer_exchange(t, info, 1, out, 3);
+    CHECK_EQ(out[2] & 1u, 1u);
+    transfer_write(t, 0x8001, 0x84, false);
+    transfer_write(t, 0xB010, 1, false);
+}
+
+static void transfer_mapper_free(mach *t, const char *path)
+{
+    CHECK_EQ(rl_settings_set("n64.p1.pak", "none"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("n64.p1.transfer_rom", ""), RL_SETTING_OK);
+    mach_free(t);
+    CHECK_EQ(remove(path), 0);
+}
+
+TEST(n64_transfer_pak_mbc2_uses_a8_and_mirrors_nibble_ram)
+{
+    mach t;
+    char path[512];
+    transfer_mapper_new(&t, path, 0x06, 1, 0);
+    uint8_t out[33];
+    transfer_write(&t, 0xA00C, 0, false);
+    transfer_write(&t, 0xC10D, 3, false);
+    transfer_write(&t, 0xC01B, 0x0A, false);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_read(&t, 0xC01B, out);
+    CHECK_EQ(out[0], 3);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_write(&t, 0xE016, 0x40, true);
+    transfer_read(&t, 0xE20F, out);
+    for (unsigned i = 0; i < 32; ++i)
+        CHECK_EQ(out[i], 0xF0u | (i & 15u));
+    transfer_write(&t, 0xA00C, 0, false);
+    transfer_write(&t, 0xC01B, 0, false);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_read(&t, 0xE20F, out);
+    CHECK_EQ(out[0], 0xFF);
+    transfer_mapper_free(&t, path);
+}
+
+TEST(n64_transfer_pak_mbc3_selects_ram_and_latches_a_halted_clock)
+{
+    mach t;
+    char path[512];
+    transfer_mapper_new(&t, path, 0x10, 1, 3);
+    uint8_t out[33];
+    transfer_write(&t, 0xA00C, 0, false);
+    transfer_write(&t, 0xE016, 3, false);
+    transfer_write(&t, 0xC01B, 0xA, false);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_read(&t, 0xC01B, out);
+    CHECK_EQ(out[0], 3);
+    transfer_write(&t, 0xC01B, 0x0C, false);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_write(&t, 0xE016, 0x40, false);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_write(&t, 0xC01B, 8, false);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_write(&t, 0xE016, 32, false);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_write(&t, 0xE016, 0, false);
+    transfer_write(&t, 0xE016, 1, false);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_read(&t, 0xE016, out);
+    CHECK_EQ(out[0], 32);
+    CHECK_EQ(out[31], 32);
+    transfer_write(&t, 0xE016, 45, false);
+    transfer_read(&t, 0xE016, out);
+    CHECK_EQ(out[0], 32);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_write(&t, 0xC01B, 3, false);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_write(&t, 0xE016, 0x41, true);
+    transfer_read(&t, 0xE016, out);
+    CHECK_EQ(out[31], 0x60);
+    transfer_mapper_free(&t, path);
+}
+
+TEST(n64_transfer_pak_mbc5_preserves_nine_rom_bank_bits)
+{
+    mach t;
+    char path[512];
+    transfer_mapper_new(&t, path, 0x1B, 8, 4);
+    uint8_t out[33];
+    transfer_write(&t, 0xA00C, 0, false);
+    transfer_write(&t, 0xE016, 0, false);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_read(&t, 0xC01B, out);
+    CHECK_EQ(out[0], 0);
+    CHECK_EQ(out[1], 0);
+    transfer_write(&t, 0xA00C, 0, false);
+    transfer_write(&t, 0xF00A, 1, false);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_read(&t, 0xC01B, out);
+    CHECK_EQ(out[0], 0);
+    CHECK_EQ(out[1], 1);
+    transfer_write(&t, 0xA00C, 0, false);
+    transfer_write(&t, 0xC01B, 0x0A, false);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_write(&t, 0xC01B, 9, false);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_write(&t, 0xE016, 0x71, true);
+    transfer_read(&t, 0xE016, out);
+    CHECK_EQ(out[31], 0x90);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_write(&t, 0xC01B, 1, false);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_read(&t, 0xE016, out);
+    CHECK_EQ(out[31], 0);
+    transfer_mapper_free(&t, path);
+}
+
 TEST(n64_si_dma_to_the_pif_takes_its_time_then_raises_the_interrupt)
 {
     mach t;

@@ -14,6 +14,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 enum { PAK_NONE, PAK_CONTROLLER, PAK_RUMBLE, PAK_BIO, PAK_TRANSFER };
 
@@ -39,13 +40,16 @@ void rl_n64_pak_declare(void)
     rl_settings_declare(transfer_path, sizeof transfer_path / sizeof transfer_path[0]);
 }
 
-enum { GB_ROM_BANK = 0x4000, GB_RAM_BANK = 0x2000, TPAK_ROM, TPAK_MBC1 };
+enum { GB_ROM_BANK = 0x4000, GB_RAM_BANK = 0x2000 };
+enum { TPAK_ROM, TPAK_MBC1, TPAK_MBC2, TPAK_MBC3, TPAK_MBC5 };
 
 struct n64_transfer {
     size_t rom_banks, ram_size;
     uint8_t *ram;
     unsigned mapper, rom_bank, high;
-    bool ram_enabled, ram_mode;
+    bool ram_enabled, ram_mode, has_clock, rumble_board;
+    uint64_t clock_stamp;
+    uint8_t clock[5], latched[5], latch_write;
     uint8_t rom[];
 };
 
@@ -66,18 +70,44 @@ void rl_n64_pak_free(rl_n64 *m)
 
 static n64_transfer *transfer_image(FILE *f)
 {
-    const size_t ram_sizes[] = {0, 0, 0x2000, 0x8000};
+    static const size_t ram_sizes[] = {0, 0, 0x2000, 0x8000, 0x20000, 0x10000};
     uint8_t header[0x150];
-    if (fread(header, 1, sizeof header, f) != sizeof header || header[0x148] > 6 ||
-        header[0x149] >= sizeof ram_sizes / sizeof *ram_sizes)
+    if (fread(header, 1, sizeof header, f) != sizeof header || header[0x148] > 8 ||
+        header[0x149] >= sizeof ram_sizes / sizeof *ram_sizes || header[0x149] == 1)
         return NULL;
     unsigned type = header[0x147];
     size_t banks = (size_t)2u << header[0x148];
     size_t ram = ram_sizes[header[0x149]];
-    bool mbc1 = type >= 1 && type <= 3;
-    if (header[0x149] == 1 || (!mbc1 && type != 0) || (!mbc1 && banks != 2) ||
-        ((type >= 2) != (ram != 0)))
+    unsigned mapper, max_banks, max_ram;
+    bool external_ram, has_clock = type == 0x0F || type == 0x10;
+    bool rumble_board = type >= 0x1C && type <= 0x1E;
+    if (type <= 3) {
+        mapper = type ? TPAK_MBC1 : TPAK_ROM;
+        max_banks = type ? 128 : 2;
+        max_ram = 0x8000;
+        external_ram = type >= 2;
+    } else if (type == 5 || type == 6) {
+        mapper = TPAK_MBC2;
+        max_banks = 16;
+        max_ram = 0;
+        external_ram = false;
+    } else if (type >= 0x0F && type <= 0x13) {
+        mapper = TPAK_MBC3;
+        max_banks = ram == 0x10000 ? 256 : 128;
+        max_ram = 0x10000;
+        external_ram = type != 0x0F && type != 0x11;
+    } else if (type >= 0x19 && type <= 0x1E) {
+        mapper = TPAK_MBC5;
+        max_banks = 512;
+        max_ram = rumble_board ? 0x10000 : 0x20000;
+        external_ram = type != 0x19 && type != 0x1C;
+    } else {
         return NULL;
+    }
+    if (banks > max_banks || ram > max_ram || external_ram != (ram != 0))
+        return NULL;
+    if (mapper == TPAK_MBC2)
+        ram = 512;
     size_t bytes = banks * GB_ROM_BANK;
     if (fseek(f, 0, SEEK_END) || ftell(f) != (long)bytes || fseek(f, 0, SEEK_SET))
         return NULL;
@@ -90,7 +120,11 @@ static n64_transfer *transfer_image(FILE *f)
     }
     c->rom_banks = banks;
     c->ram_size = ram;
-    c->mapper = mbc1 ? TPAK_MBC1 : TPAK_ROM;
+    c->mapper = mapper;
+    c->has_clock = has_clock;
+    c->rumble_board = rumble_board;
+    time_t now = has_clock ? time(NULL) : 0;
+    c->clock_stamp = now < 0 ? 0 : (uint64_t)now;
     if (ram && !(c->ram = calloc(1, ram))) {
         free(c);
         return NULL;
@@ -118,42 +152,117 @@ static void transfer_reset(n64_transfer *c)
     c->ram_enabled = c->ram_mode = false;
     c->rom_bank = 1;
     c->high = 0;
+    c->latch_write = 0xFF;
+}
+
+static void transfer_clock_update(n64_transfer *c)
+{
+    time_t wall = time(NULL);
+    if (wall < 0)
+        return;
+    uint64_t now = (uint64_t)wall;
+    uint64_t elapsed = now > c->clock_stamp ? now - c->clock_stamp : 0;
+    c->clock_stamp = now;
+    if ((c->clock[4] & 0x40u) || !elapsed)
+        return;
+    unsigned days = ((c->clock[4] & 1u) << 8) | c->clock[3];
+    uint64_t seconds = ((days * 24u + c->clock[2]) * 60u + c->clock[1]) * 60u + c->clock[0] + elapsed;
+    uint64_t day = seconds / 86400u;
+    c->clock[0] = (uint8_t)(seconds % 60u);
+    c->clock[1] = (uint8_t)(seconds / 60u % 60u);
+    c->clock[2] = (uint8_t)(seconds / 3600u % 24u);
+    c->clock[3] = (uint8_t)day;
+    c->clock[4] = (uint8_t)((c->clock[4] & 0xC0u) | ((day >> 8) & 1u) | (day >= 512 ? 0x80u : 0u));
+}
+
+static unsigned transfer_ram_bank(const n64_transfer *c)
+{
+    if (c->mapper == TPAK_MBC1)
+        return c->ram_mode ? c->high : 0;
+    return c->high;
 }
 
 static size_t transfer_ram_index(const n64_transfer *c, unsigned addr)
 {
-    return ((c->ram_mode ? c->high : 0u) * GB_RAM_BANK + addr - 0xA000u) % c->ram_size;
+    return (transfer_ram_bank(c) * GB_RAM_BANK + addr - 0xA000u) % c->ram_size;
+}
+
+static bool transfer_ram_selected(const n64_transfer *c)
+{
+    return c->ram_size && (c->mapper != TPAK_MBC3 || c->high < (c->ram_size == 0x10000 ? 8u : 4u));
 }
 
 static uint8_t transfer_cart_read(const n64_transfer *c, unsigned addr)
 {
     if (addr < 0x8000u) {
-        unsigned bank = addr >= GB_ROM_BANK;
+        unsigned bank = addr >= GB_ROM_BANK ? c->rom_bank : 0;
         if (c->mapper == TPAK_MBC1) {
             unsigned high = c->high << 5;
-            bank = bank ? high | c->rom_bank : c->ram_mode ? high : 0;
+            bank = addr >= GB_ROM_BANK ? high | c->rom_bank : c->ram_mode ? high : 0;
         }
         return c->rom[(bank % c->rom_banks) * GB_ROM_BANK + (addr & (GB_ROM_BANK - 1u))];
     }
-    if (addr >= 0xA000u && addr < 0xC000u && c->ram_enabled && c->ram_size)
-        return c->ram[transfer_ram_index(c, addr)];
-    return 0xFFu;
+    if (addr < 0xA000u || addr >= 0xC000u || !c->ram_enabled)
+        return 0xFFu;
+    if (c->mapper == TPAK_MBC2)
+        return (uint8_t)(0xF0u | c->ram[addr & 0x1FFu]);
+    if (c->has_clock && c->high >= 8 && c->high <= 12)
+        return c->latched[c->high - 8];
+    return transfer_ram_selected(c) ? c->ram[transfer_ram_index(c, addr)] : 0xFFu;
+}
+
+static void transfer_control(n64_transfer *c, unsigned addr, uint8_t byte)
+{
+    if (c->mapper == TPAK_ROM)
+        return;
+    if (c->mapper == TPAK_MBC2) {
+        if (addr < 0x4000u) {
+            if (addr & 0x100u)
+                c->rom_bank = (byte & 15u) ? byte & 15u : 1u;
+            else
+                c->ram_enabled = (byte & 15u) == 0xAu;
+        }
+        return;
+    }
+    if (addr < 0x2000u) {
+        c->ram_enabled = (byte & 15u) == 0xAu;
+    } else if (addr < 0x4000u) {
+        if (c->mapper == TPAK_MBC5) {
+            c->rom_bank = addr < 0x3000u ? (c->rom_bank & 0x100u) | byte
+                                        : (c->rom_bank & 0xFFu) | ((byte & 1u) << 8);
+        } else {
+            unsigned mask = c->mapper == TPAK_MBC1 ? 31u : c->rom_banks == 256 ? 255u : 127u;
+            c->rom_bank = (byte & mask) ? byte & mask : 1;
+        }
+    } else if (addr < 0x6000u) {
+        c->high = byte & (c->mapper == TPAK_MBC1 ? 3u : c->rumble_board ? 7u : 15u);
+    } else if (c->mapper == TPAK_MBC1) {
+        c->ram_mode = (byte & 1u) != 0;
+    } else if (c->has_clock) {
+        if (!c->latch_write && byte == 1) {
+            transfer_clock_update(c);
+            memcpy(c->latched, c->clock, sizeof c->clock);
+        }
+        c->latch_write = byte;
+    }
 }
 
 static void transfer_cart_write(n64_transfer *c, unsigned addr, uint8_t byte)
 {
-    if (c->mapper != TPAK_MBC1)
-        return;
-    if (addr < 0x2000u)
-        c->ram_enabled = (byte & 15u) == 0xAu;
-    else if (addr < 0x4000u)
-        c->rom_bank = (byte & 31u) ? byte & 31u : 1u;
-    else if (addr < 0x6000u)
-        c->high = byte & 3u;
-    else if (addr < 0x8000u)
-        c->ram_mode = (byte & 1u) != 0;
-    else if (addr >= 0xA000u && addr < 0xC000u && c->ram_enabled && c->ram_size)
-        c->ram[transfer_ram_index(c, addr)] = byte;
+    if (addr < 0x8000u) {
+        transfer_control(c, addr, byte);
+    } else if (addr >= 0xA000u && addr < 0xC000u && c->ram_enabled) {
+        if (c->mapper == TPAK_MBC2) {
+            c->ram[addr & 0x1FFu] = byte & 15u;
+        } else if (c->has_clock && c->high >= 8 && c->high <= 12) {
+            static const uint8_t masks[] = {0x3F, 0x3F, 0x1F, 0xFF, 0xC1};
+            unsigned reg = c->high - 8;
+            transfer_clock_update(c);
+            c->clock[reg] = byte & masks[reg];
+        } else if (transfer_ram_selected(c)) {
+            c->ram[transfer_ram_index(c, addr)] = byte;
+        }
+    }
 }
 
 static void format(rl_n64 *m, unsigned port)
