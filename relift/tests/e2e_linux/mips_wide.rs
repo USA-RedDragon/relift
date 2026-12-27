@@ -113,6 +113,7 @@ wide_fixture!(memory, "mips64r2_memory.S", b"mips memory\n", 32);
 wide_fixture!(unaligned, "mips64r2_unaligned.S", b"mips unaligned\n", 33);
 wide_fixture!(movcond, "mips64r2_movcond.S", b"mips movcond\n", 34);
 wide_fixture!(branches, "mips64r2_branches.S", b"mips branches\n", 35);
+wide_fixture!(transfers, "mips64r2_transfers.S", b"mips transfers\n", 36);
 
 fn check_fixture(
     (n64, little, emulator, write_nr, exit_nr): (bool, bool, &str, u32, u32),
