@@ -148,7 +148,8 @@ def run_local(bios, output, relift):
             pass
         results.update(compare(spec, ram))
     try:
-        (output / "results.tsv").write_text("".join(f"{entry}\t{status}\n" for entry, status in results.items()))
+        with (output / "results.tsv").open("x") as handle:
+            handle.writelines(f"{entry}\t{status}\n" for entry, status in results.items())
     except OSError:
         return print_report(dict.fromkeys(results, "unresolved"))
     return print_report(results)
