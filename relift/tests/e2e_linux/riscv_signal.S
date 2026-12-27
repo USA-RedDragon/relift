@@ -1,3 +1,19 @@
+#if __riscv_xlen == 64
+#define LOAD ld
+#define STORE sd
+#define ACTION_BYTES 24
+#define UC_PC 176
+#define UC_TP 208
+#define UC_S0 240
+#else
+#define LOAD lw
+#define STORE sw
+#define ACTION_BYTES 16
+#define UC_PC 160
+#define UC_TP 176
+#define UC_S0 192
+#endif
+
 .option norelax
 .option norvc
 .text
@@ -14,9 +30,9 @@ _start:
     ecall
     bnez a0, fail
     la t0, old_action
-    ld t1, 0(t0)
+    LOAD t1, 0(t0)
     bnez t1, fail
-    lbu t1, 24(t0)
+    lbu t1, ACTION_BYTES(t0)
     li t2, 165
     bne t1, t2, fail
     li a7, 172
@@ -54,17 +70,17 @@ handler:
     bne t1, t0, fail
     andi t0, sp, 15
     bnez t0, fail
-    ld t0, 176(a2)
+    LOAD t0, UC_PC(a2)
     la t1, resumed
     bne t0, t1, fail
-    ld t0, 208(a2)
+    LOAD t0, UC_TP(a2)
     li t1, 53
     bne t0, t1, fail
-    ld t0, 240(a2)
+    LOAD t0, UC_S0(a2)
     li t1, 61
     bne t0, t1, fail
     li t0, 73
-    sd t0, 240(a2)
+    STORE t0, UC_S0(a2)
     li tp, 97
     ret
 .size handler, . - handler
@@ -73,9 +89,13 @@ msg:
     .ascii "riscv signal\n"
 .balign 8
 action:
+#if __riscv_xlen == 64
     .quad handler, 4, 2048
+#else
+    .word handler, 4, 2048, 0
+#endif
 .data
 .balign 8
 old_action:
-    .space 24
+    .space ACTION_BYTES
     .byte 165

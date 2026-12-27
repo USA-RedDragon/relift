@@ -41,6 +41,17 @@ fn rv64_clone_preserves_parent_tls_and_installs_child_tls() {
     check_program(64, "tls", include_str!("riscv_tls.S"), b"riscv tls\n", 10);
 }
 
+#[test]
+fn rv32_signal_frame_restores_the_modified_user_context() {
+    check_program(
+        32,
+        "signal",
+        include_str!("riscv_signal.S"),
+        b"riscv signal\n",
+        9,
+    );
+}
+
 fn check_program(xlen: u8, name: &str, assembly: &str, stdout: &[u8], status: i32) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
