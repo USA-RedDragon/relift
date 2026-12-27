@@ -841,6 +841,89 @@ TEST(orbis_compute_live_view_retries_inside_a_huge_span_without_publishing_failu
     }
 }
 
+TEST(orbis_compute_live_view_protects_input_pages)
+{
+    static const uint32_t shader[] = {
+        0xf4000203, 0xfa000008, 0xbf8c0000, 0x7e020208, 0xe0700000, 0x80000100, 0xbbfd0000,
+        0xdc308000, 0x02040000, 0xbf8c0000, 0xdc708004, 0x00040200, 0xbbfd0000, 0xbf810000,
+    };
+    static const uint32_t spv[] = {
+#include "compute_guarded_spv.inc"
+    };
+    static const uint32_t atomic[] = { 0x7e020206, 0xe0c84000, 0x80000100, 0xbf8c0000, 0xe0700000, 0x80010100, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t atomic_spv[] = {
+#include "compute_guarded_atomic_spv.inc"
+    };
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    const uint64_t page = RL_ORBIS_PAGE, io = UINT64_C(0x400000000), left = io + page;
+    const uint64_t center = left + page, right = center + page;
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE | RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE;
+    const uint32_t input = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_GPU_READ;
+    CHECK_EQ(rl_orbis_map_fixed(io, page, 3), 0);
+    for (uint64_t a = left; a <= right; a += page) {
+        CHECK(rl_orbis_write(io, &a, sizeof a));
+        CHECK_EQ(rl_orbis_flex_map(io, page, rw, true, true, NULL), 0);
+    }
+    uint32_t expected[3 * RL_ORBIS_PAGE / 4] = { 1 }, got[3 * RL_ORBIS_PAGE / 4];
+    expected[page / 4 + 2] = 37;
+    expected[page / 2] = expected[page / 2 + 1] = 29;
+    CHECK(rl_orbis_write(left, expected, sizeof expected));
+    CHECK_EQ(rl_orbis_flex_protect(center, page, input), 0);
+    for (unsigned pass = 0; pass < 6; ++pass) {
+        bool add = pass == 4;
+        bool success = pass == 1 || pass == 2;
+        uint64_t dst = add ? center : left;
+        uint64_t src = pass == 5 ? io : right;
+        CHECK_EQ(rl_orbis_flex_protect(right, page, pass == 0 ? input | RL_ORBIS_PROT_WRITE : rw), 0);
+        CHECK_EQ(rl_orbis_flex_protect(center, page, pass == 3 ? RL_ORBIS_PROT_READ : input), 0);
+        const uint32_t commands[] = {
+            SH(0x207, 3), 1, 1, 1, SH(0x20c, 2), 8, 0, SH(0x212, 2), 0xc0000, 0x90,
+            SH(0x240, 8), (uint32_t)dst, (uint32_t)(dst >> 32), 4, 0x31014fac,
+            (uint32_t)src, (uint32_t)(src >> 32), add ? 4 : (uint32_t)center, add ? 0x31014fac : (uint32_t)(center >> 32),
+        };
+        memcpy(mem + 64, commands, sizeof commands);
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+        CHECK(p != NULL);
+        p->read = read_retry;
+        p->write = write_retry;
+        CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+        const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+        const rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = pass == 1 ? 1 : 2, .y = pass == 1 ? 1 : 3, .z = pass == 1 ? 1 : 4, .initiator = 0x41 };
+        rl_orbis_compute k = {
+            .code = add ? atomic : shader, .code_bytes = add ? sizeof atomic : sizeof shader,
+            .spv = add ? atomic_spv : spv, .spv_bytes = add ? sizeof atomic_spv : sizeof spv,
+            .rsrc2 = 0x90, .threads = { 1, 1, 1 }, .rsrc1_mode = 0xc0000,
+            .raw_buffer = true, .wave64 = true, .view_abi = 2, .pointer_pair = 1,
+        };
+        memcpy(mem + 512, k.code, k.code_bytes);
+        CHECK(!rl_orbis_compute_bind(&k, p, &d));
+        CHECK(!rl_orbis_compute_view_lock(k.base, &k.base, &k.bytes));
+        retry_read_count = retry_writes = 0;
+        retry_bytes_read = retry_bytes_written = 0;
+        bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
+        rl_orbis_compute_view_unlock();
+        fprintf(stderr, "guarded pass %u: %s attempts %u read %zu publish %zu\n", pass, p->error, retry_read_count,
+                retry_bytes_read, retry_bytes_written);
+        CHECK(rl_orbis_read(left, got, sizeof got));
+        if (pass == 1)
+            expected[0] = 37;
+        CHECK(!memcmp(got, expected, sizeof got));
+        CHECK_EQ(ok, success);
+        if (success) {
+            CHECK_EQ(retry_bytes_read, 3 * page);
+            CHECK_EQ(retry_bytes_written, 2 * page);
+        } else {
+            CHECK_EQ(retry_writes, 0);
+            const char *why = pass == 3 ? "GPU read" : pass == 5 ? "mix image" : "store to input-only";
+            CHECK(strstr(p->error, why) != NULL);
+        }
+        rl_orbis_pm4_free(p);
+    }
+}
+
 TEST(orbis_compute_dispatch_uses_the_checked_window_without_rebinding)
 {
     static const uint32_t spv_header[] = { 0x07230203, 0x10000, 0, 1, 0 };

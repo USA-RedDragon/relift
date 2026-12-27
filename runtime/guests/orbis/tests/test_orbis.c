@@ -10555,9 +10555,9 @@ TEST(orbis_sce_direct_subviews_alias_only_their_shared_pages)
     uint64_t page = RL_ORBIS_PAGE;
     CHECK_EQ(H6("sceKernelAllocateDirectMemory", 0, 8 * page, 4 * page, page, 12, io), 0);
     uint64_t offset = rl_orbis_ld64(io);
-    CHECK_EQ(H6("sceKernelMapDirectMemory", a_out, page, 3, 0, offset + page, page), 0);
+    CHECK_EQ(H6("sceKernelMapDirectMemory", a_out, page, 3 | RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE, 0, offset + page, page), 0);
     CHECK_EQ(H6("sceKernelMapDirectMemory", b_out, page, 3, 0, offset + 2 * page, page), 0);
-    CHECK_EQ(H6("sceKernelMapDirectMemory", both_out, 2 * page, 3, 0, offset + page, page), 0);
+    CHECK_EQ(H6("sceKernelMapDirectMemory", both_out, 2 * page, 3 | RL_ORBIS_PROT_GPU_READ, 0, offset + page, page), 0);
     uint64_t a = rl_orbis_ld64(a_out), b = rl_orbis_ld64(b_out), both = rl_orbis_ld64(both_out);
     CHECK(a && b && both && a != b && a != both && b != both);
     CHECK_EQ(b, a + page);
