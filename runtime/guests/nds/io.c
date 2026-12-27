@@ -59,6 +59,8 @@ static bool dma_reg(unsigned cpu, uint32_t off) { return off >= 0xB0 && off < (c
  */
 static uint32_t read32(rl_nds *m, unsigned cpu, uint32_t off, uint64_t now, bool peek)
 {
+    if (m->dsi.on && cpu == RL_NDS_ARM9 && off >= 0x4200 && off < 0x4218)
+        return nds_camera_read(m, off, peek);
     if (m->dsi.on && cpu == RL_NDS_ARM7 && nds_dsidev_has(off))
         return nds_dsidev_read(m, off, now, peek);
     if (m->dsi.on && nds_scfg_has(off))
@@ -126,6 +128,10 @@ static uint32_t read32(rl_nds *m, unsigned cpu, uint32_t off, uint64_t now, bool
 
 static void write32(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t mask, uint64_t now)
 {
+    if (m->dsi.on && cpu == RL_NDS_ARM9 && off >= 0x4200 && off < 0x4218) {
+        nds_camera_write(m, off, v, mask, now);
+        return;
+    }
     if (m->dsi.on && cpu == RL_NDS_ARM7 && nds_dsidev_has(off)) {
         nds_dsidev_write(m, off, v, mask, now);
         return;

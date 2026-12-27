@@ -560,8 +560,29 @@ typedef struct nds_aes {
     uint32_t left;
 } nds_aes;
 
-/** @brief The DSi's ARM7 control devices. */
+/** @brief The MT9V113 register window and I2C address/data assembler. */
+typedef struct nds_sensor {
+    uint16_t reg[0x2000], addr, word;
+    uint8_t mcu[0x8000], phase;
+} nds_sensor;
+
+typedef struct nds_camera {
+    nds_sensor sensor[2];
+    uint8_t device;
+    uint16_t module, ctrl;
+    uint32_t start, end, first, last, width, line, rows, words, pos;
+    bool mirror;
+    rl_event event;
+} nds_camera;
+
+void nds_camera_reset(rl_nds *m);
+bool nds_camera_select(rl_nds *m, uint8_t device);
+uint8_t nds_camera_byte(rl_nds *m, bool read, uint8_t data);
+uint32_t nds_camera_read(rl_nds *m, uint32_t off, bool peek);
+void nds_camera_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now);
+
 typedef struct nds_dsidev {
+    nds_camera camera;
     nds_i2c i2c;
     nds_tsc tsc;
     nds_mic mic;

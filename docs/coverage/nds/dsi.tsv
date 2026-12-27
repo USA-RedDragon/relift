@@ -248,8 +248,8 @@ i2c.bptwl.fwupdate	BPTWL 77h: firmware updater	i2c
 i2c.bptwl.tapdelay	BPTWL 80h-81h: power button tap and hold delays	i2c
 i2c.bptwl.shutdown	Shutdown request through the power button and BPTWL	i2c
 i2c.bptwl.buttons	Volume up and down button events	i2c
-i2c.camera.inner	Aptina camera at device 78h	i2c
-i2c.camera.outer	Aptina camera at device 7Ah	i2c
+i2c.camera.inner	Aptina camera at device 7Ah	i2c
+i2c.camera.outer	Aptina camera at device 78h	i2c
 i2c.camera.alt	Alternate cameras at devices A0h and E0h	i2c
 i2c.camera.init	Aptina initialization and activation code lists	i2c
 i2c.camera.sysctl	Aptina SYSCTL registers 0000h-0051h	i2c

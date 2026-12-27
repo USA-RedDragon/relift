@@ -1,11 +1,10 @@
 /**
  * @file i2c.c
  * @brief The DSi's I2C bus on the ARM7 (I2C_DATA and I2C_CNT: start and stop conditions, the data direction, the ack
- * bit, the busy bit and the interrupt of IF2 bit 13) and the one device behind it that relift models, the BPTWL power
+ * bit, the busy bit and the interrupt of IF2 bit 13), the two Aptina sensors on the shared bus and the BPTWL power
  * micro (device 4Ah): its register file with the version, the power button status and tapping modes, the battery, the
  * LEDs, the volume and backlight levels and the boot flags, and the power and volume buttons of the host's input.
- * The cameras (devices 78h, 7Ah, A0h and E0h) and every other address do not answer: the address byte is not
- * acknowledged.
+ * Unpowered sensors and all other addresses do not acknowledge the address byte.
  *
  * Fresh C from GBATEK ("DSi I2C Bus", "DSi I2C Device 4Ah (BPTWL chip)", "DSi Power Button").
  */
@@ -162,12 +161,14 @@ static void begin(rl_nds *m, uint8_t cnt, uint64_t now)
     if (!(cnt & CNT_ERROR)) {
         if (cnt & CNT_START) {
             c->started = true;
-            c->present = (c->data >> 1) == BPTWL;
+            c->present = nds_camera_select(m, c->data) || (c->data >> 1) == BPTWL;
             c->indexed = false;
             c->ack = c->present;
         } else if (!c->started || !c->present) {
             c->ack = 0;
             c->out = 0xFF;
+        } else if (m->dd.camera.device) {
+            c->out = nds_camera_byte(m, (cnt & CNT_READ) != 0, c->data);
         } else if (cnt & CNT_READ) {
             c->out = bp_read(c, c->index++);
         } else if (!c->indexed) {

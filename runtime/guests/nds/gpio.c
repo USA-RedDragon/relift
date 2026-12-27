@@ -172,6 +172,7 @@ void nds_dsidev_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64
 
 void nds_dsidev_reset(rl_nds *m)
 {
+    nds_camera_reset(m);
     nds_i2c_reset(m);
     nds_tsc_reset(m);
     nds_mic_reset(m);
