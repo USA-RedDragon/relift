@@ -342,6 +342,48 @@ TEST(multi_block_write_and_read_through_fifo32_with_the_automatic_stop)
     CHECK_EQ(r7(t, SD(0x10C), 4), 0x03000000u);
 }
 
+TEST(sdmmc_fifo32_block_counter_is_a_progress_gauge_not_a_transfer_limit)
+{
+    ndst *t = machine(true);
+    ramdev *r = fat_image(false);
+    rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &r->b);
+    sd_init(t);
+    w7(t, SD(0x108), 2, 0xFFFE);
+    CHECK_EQ(r7(t, SD(0x108), 2), 0xFFFE);
+    CHECK_EQ(cmd(t, 17, 0) & (RXRDY | DATAEND), RXRDY | DATAEND);
+    for (unsigned i = 0; i < 256; ++i)
+        r7(t, SD(0x30), 2);
+    CHECK_EQ(r7(t, SD(0x108), 2), 0xFFFE);
+
+    data32(t);
+    w7(t, SD(0x08), 2, 0x100);
+    w7(t, SD(0x0A), 2, 3);
+    w7(t, SD(0x108), 2, 2);
+    CHECK(cmd(t, 25, 1000 * 512) & TXRQ);
+    for (unsigned b = 0; b < 3; ++b) {
+        CHECK_EQ(r7(t, SD(0x108), 2), b ? 1 : 2);
+        for (unsigned i = 0; i < 128; ++i)
+            w7(t, SD(0x10C), 4, 0xDE000000u | (b << 16) | i);
+        advance(t, 20000);
+        CHECK_EQ(r7(t, SD(0x108), 2), 1);
+        CHECK_EQ(status(t) & DATAEND, b == 2 ? DATAEND : 0);
+    }
+
+    w7(t, SD(0x108), 2, 4);
+    CHECK(cmd(t, 18, 1000 * 512) & RXRDY);
+    for (unsigned b = 0; b < 3; ++b) {
+        CHECK_EQ(status(t) & (RXRDY | DATAEND), RXRDY | (b == 2 ? DATAEND : 0));
+        CHECK_EQ(r7(t, SD(0x108), 2), 4 - b);
+        for (unsigned i = 0; i < 127; ++i)
+            CHECK_EQ(r7(t, SD(0x10C), 4), 0xDE000000u | (b << 16) | i);
+        CHECK_EQ(r7(t, SD(0x108), 2), 4 - b);
+        CHECK_EQ(r7(t, SD(0x10C), 4), 0xDE000000u | (b << 16) | 127);
+        CHECK_EQ(r7(t, SD(0x108), 2), 3 - b);
+        advance(t, 20000);
+    }
+    CHECK(status(t) & DATAEND);
+}
+
 TEST(a_larger_card_is_sdhc_with_block_addresses)
 {
     ndst *t = machine(true);
