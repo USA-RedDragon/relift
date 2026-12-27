@@ -694,6 +694,9 @@ static const struct {
     { UINT64_C(0x0be2a1b5b6f1da0f), 26, "sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizesForEach" },
     { UINT64_C(0x784e12ce5f2c8a5f), 26, "sceKernelAprSubmitCommandBuffer" },
     { UINT64_C(0x012a16e5613f50fa), 26, "sceKernelAprSubmitCommandBufferAndGetResult" },
+    { UINT64_C(0xaaf3140b2c9a0922), 26, "sceKernelAprSubmitCommandBufferAndGetId" },
+    { UINT64_C(0x3a6afd5fe6264fb2), 26, "sceKernelAprSubmitCommandBuffer_TEST" },
+    { UINT64_C(0xd1eaecd4de02f426), 26, "sceKernelAprSubmitCommandBufferAndGetResult_TEST" },
     { UINT64_C(0xaeac05288e0f0223), 26, "sceKernelAprWaitCommandBuffer" },
     { UINT64_C(0xd0d4c737534a38d2), 26, "sceKernelConvertLocaltimeToUtc" },
     { UINT64_C(0xfe8e6e103a4dfa86), 26, "sceKernelConvertUtcToLocaltime" },
@@ -736,6 +739,9 @@ static const char *detail_import_name(const bound *b)
 
 static void stop_module_query(const char *name, const uint64_t args[6])
 {
+    if (!strncmp(name, "sceKernelAprSubmitCommandBuffer", sizeof "sceKernelAprSubmitCommandBuffer" - 1) ||
+        !strcmp(name, "sceKernelAprWaitCommandBuffer"))
+        rl_orbis_stop("orbis-apr", "%s: unsupported submit or wait variant", name);
     const char *reason;
     if (!strcmp(name, "sceKernelGetModuleInfoForUnwind"))
         reason = "unverified module name/visibility";

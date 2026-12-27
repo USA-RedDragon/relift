@@ -33,6 +33,8 @@ static bool overlap(uint64_t a, uint64_t an, uint64_t b, uint64_t bn)
     return a < b ? b - a < an : a - b < bn;
 }
 
+#include "apr_commands.inc"
+
 static _Noreturn void set_stop(const rl_orbis_call *k, const char *reason)
 {
     rl_orbis_stop_import_args(k->a, "orbis-ampr", "sceAmprCommandBufferSetBuffer", reason);
@@ -71,6 +73,9 @@ uint64_t h_sceAmprCommandBufferSetBuffer(rl_orbis_call *k)
         set_stop(k, "backing buffer is not writable");
     if (state.buffer || state.used || state.count || state.capacity) {
         const uint64_t old = ampr_u64(state.buffer);
+        apr_chain previous;
+        if (old == buf && capacity == 0x100 && ampr_u32(state.capacity) == capacity && apr_pair(obj, state, &previous))
+            return 0;
         if (old && capacity == 0x10 && ampr_u32(state.capacity) == 0x1000 && !state.used && !state.count &&
             !(old & 3) && !overlap(obj, sizeof state, old, 0x1000) && rl_orbis_guest_accessible(old, 0x1000, RL_VM_W))
             return AMPR_EBUSY;
@@ -104,6 +109,8 @@ uint64_t h_sceAmprCommandBufferWriteAddress_04_00(rl_orbis_call *k)
 {
     const uint64_t obj = k->a[0], addr = k->a[1];
     const uint32_t value = (uint32_t)k->a[2];
+    if (value == 4 && (uint32_t)k->a[3] == 0 && apr_append_completion(obj, addr))
+        return 0;
     if ((uint32_t)k->a[3])
         write_stop(k, "unsupported write mode");
     if (!addr || (addr & 3) || addr >> 35)

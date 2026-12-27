@@ -153,6 +153,10 @@ static uint64_t table_nid(const char *name)
 }
 
 static const char *const g_imports[] = {
+    "sceAmprAprCommandBufferConstructor",
+    "sceAmprAprCommandBufferReadFile",
+    "sceAmprCommandBufferReset",
+    "sceKernelAprSubmitCommandBuffer",
     "sceAmprCommandBufferConstructor", "sceAmprCommandBufferGetCurrentOffset",
     "sceAmprCommandBufferSetBuffer", "sceAmprCommandBufferWriteAddress_04_00",
     "sceNetCtlCheckCallback", "sceNetCtlGetState", "sceNetCtlRegisterCallback", "sceNetCtlUnregisterCallback",

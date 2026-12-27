@@ -42,6 +42,10 @@ sceAgcDriverRegisterResource	libSceAgcDriver	ps5
 sceAgcDriverSetHsOffchipParam	libSceAgcDriver	ps5
 sceAgcDriverSetTFRing	libSceAgcDriver	ps5
 sceAgcDriverSubmitDcb	libSceAgcDriver	ps5
+sceAmprAprCommandBufferConstructor	libSceAmpr	ps5
+sceAmprAprCommandBufferReadFile	libSceAmpr	ps5
+sceAmprCommandBufferReset	libSceAmpr	ps5
+sceKernelAprSubmitCommandBuffer	libkernel	ps5
 sceAmprCommandBufferConstructor	libSceAmpr	ps5
 sceAmprCommandBufferGetCurrentOffset	libSceAmpr	ps5
 sceAmprCommandBufferSetBuffer	libSceAmpr	ps5

@@ -156,6 +156,8 @@ size_t rl_orbis_import_count(void);
 bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm);
 const char *rl_orbis_compute_view_lock(uint64_t anchor, uint64_t *base, size_t *bytes);
 void rl_orbis_compute_view_unlock(void);
+bool rl_orbis_apr_file_known(uint32_t id);
+const char *rl_orbis_apr_read_file(uint32_t id, uint64_t dst, uint64_t len, uint64_t offset);
 /** @brief Validates and registers the program's static TLS templates before thread allocation. */
 bool rl_orbis_configure_tls(const rl_orbis_program *p);
 /** @brief Whether the whole range is backed by private, non-aliasing guest pages. */

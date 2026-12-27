@@ -593,6 +593,44 @@ static int64_t positional_read(int fd, void *buf, size_t n, uint64_t offset)
 #endif
 }
 
+bool rl_orbis_apr_file_known(uint32_t id)
+{
+    pthread_mutex_lock(&g_apr_lock);
+    bool known = id && id <= g_apr_count;
+    pthread_mutex_unlock(&g_apr_lock);
+    return known;
+}
+
+const char *rl_orbis_apr_read_file(uint32_t id, uint64_t dst, uint64_t len, uint64_t offset)
+{
+    pthread_mutex_lock(&g_apr_lock);
+    const char *error = "unresolved file ID";
+    if (id && id <= g_apr_count) {
+        const int fd = g_apr_files[id - 1].fd;
+        uint8_t bytes[8192];
+        error = NULL;
+        while (len) {
+            size_t n = len > sizeof bytes ? sizeof bytes : (size_t)len;
+            int64_t got = positional_read(fd, bytes, n, offset);
+            if (got < 0 && errno == EINTR)
+                continue;
+            if (got < 0 || (uint64_t)got != n) {
+                error = got < 0 ? "host read failed" : "short read";
+                break;
+            }
+            if (!rl_orbis_guest_accessible(dst, n, RL_VM_W) || !rl_orbis_write(dst, bytes, n)) {
+                error = "destination is not writable";
+                break;
+            }
+            len -= n;
+            dst += n;
+            offset += n;
+        }
+    }
+    pthread_mutex_unlock(&g_apr_lock);
+    return error;
+}
+
 static int64_t read_bytes(rl_orbis_call *k, bool positional, const char *api)
 {
     uint64_t n = k->a[2], addr = k->a[1], done = 0, offset = positional ? k->a[3] : 0;
