@@ -216,6 +216,7 @@ impl Rlgbd {
 
     /// The instruction boundary; see [`rlgbd_begin`].
     pub fn begin(&mut self) -> Option<u8> {
+        // coverage: gb/modes mem.memory-map.jump-vectors-in-first-rom-bank
         // coverage: gb/modes irq.interrupts.interrupt-priorities irq.interrupts.nested-interrupt-handling
         let op = self.gb.ext_begin(&mut self.st);
         self.mid = op.is_some();
@@ -224,12 +225,20 @@ impl Rlgbd {
 
     /// A bus read inside an instruction.
     pub fn read(&mut self, addr: u16) -> u8 {
+        // coverage: gb/modes mem.memory-map.external-memory-and-hardware
+        // coverage: gb/modes ppu.stat.lcd-status-registers
         // coverage: gb/modes ppu.stat.line-153 ppu.accessing-vram-and-oam.vram-memory-area-at-8000-9fff-is-accessible-duri
         self.gb.ext_read(&mut self.st, addr)
     }
 
     /// A bus write inside an instruction.
     pub fn write(&mut self, addr: u16, value: u8) {
+        // coverage: gb/modes mem.memory-map.vram-memory-map ppu.lcdc.lcdc-2-obj-size
+        // coverage: gb/modes ppu.oam-corruption-bug.write-corruption
+        // coverage: gb/modes ppu.palettes.palettes
+        // coverage: gb/modes sgb.cmd11
+        // coverage: gb/modes sgb.sgb-command-multiplayer.sgb-command-11-mlt-req
+        // coverage: gb/modes sgb.sgb-command-packet.command-packet-transfers
         // coverage: gb/modes ppu.lcdc.lcdc-6-window-tile-map-area ppu.lcdc.lcdc-4-bg-and-window-tile-data-area
         // coverage: gb/modes ppu.lcdc.lcdc-3-bg-tile-map-area ppu.lcdc.lcdc-1-obj-enable ppu.stat.spurious-stat-interrupts
         // coverage: gb/modes apu.audio-details.pulse-channel-with-sweep-ch1 cpu.reducing-power-consumption.disabling-the-sound-controller
@@ -248,6 +257,11 @@ impl Rlgbd {
 
     /// The end of an instruction body of `total` dots.
     pub fn end(&mut self, total: u32) {
+        // coverage: gb/modes ppu.oam.drawing-priority ppu.oam.object-attribute-memory-oam ppu.oam.selection-priority
+        // coverage: gb/modes ppu.pixel-fifo.pixel-rendering ppu.tile-data.data-format ppu.tile-maps.background-bg
+        // coverage: gb/modes ppu.tile-maps.bg-map-attributes-cgb-mode-only
+        // coverage: gb/modes ppu.tile-maps.bg-to-obj-priority-in-cgb-mode ppu.tile-maps.tile-indexes
+        // coverage: gb/modes ppu.tile-maps.window
         // coverage: gb/modes ppu.rendering.obj-penalty-algorithm
         self.gb.ext_end(&mut self.st, total);
         self.mid = false;
@@ -257,6 +271,7 @@ impl Rlgbd {
     /// HALT, DI, EI or an unused opcode, which locks the CPU) and ends it:
     /// its dots, or `None`, with nothing done, for any other opcode.
     pub fn control(&mut self, op: u8) -> Option<u32> {
+        // coverage: gb/modes cpu.reducing-power-consumption.using-the-halt-instruction
         let c = self.gb.ext_control(&mut self.st, op);
         if c.is_some() {
             self.mid = false;
