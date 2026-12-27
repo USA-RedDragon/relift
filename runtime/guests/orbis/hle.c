@@ -892,6 +892,9 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     } };
     int64_t result;
     switch ((uint32_t)c->r[RL_X64_RAX]) {
+    case 6: result = -rl_orbis_fd_close((int32_t)k.a[0]); break;
+    case 89: result = rl_orbis_fd_limit(); break;
+    case 95: result = rl_orbis_fd_sync((int32_t)k.a[0]); break;
     case 116: result = rl_orbis_sys_gettimeofday(&k); break;
     case 475: result = rl_orbis_sys_pread(&k); break;
     default:

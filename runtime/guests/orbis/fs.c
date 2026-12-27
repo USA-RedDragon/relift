@@ -154,6 +154,23 @@ static int fd_dup(int fd, bool sce_write)
 
 int rl_orbis_fd_dup(int fd) { return fd_dup(fd, false); }
 
+int rl_orbis_fd_limit(void) { return MAX_FDS; }
+
+int rl_orbis_fd_sync(int fd)
+{
+    int h = rl_orbis_fd_dup(fd);
+    if (h < 0)
+        return -rl_orbis_errno_from_host(errno);
+#ifdef _WIN32
+    int rc = _commit(h);
+#else
+    int rc = fsync(h);
+#endif
+    int error = rc < 0 ? rl_orbis_errno_from_host(errno) : 0;
+    close(h);
+    return -error;
+}
+
 int rl_orbis_fd_install(int h, bool sce_writable, void *data, void (*drop)(void *))
 {
     pthread_mutex_lock(&g_lock);
