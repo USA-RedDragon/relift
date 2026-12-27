@@ -1169,8 +1169,10 @@ mod native_ps5 {
         for _ in 0..2 {
             code.extend([0x64, 0x48, 0x8b, 4, 0x25, 0, 0, 0, 0]);
         }
-        code.extend([0x29, 0xc7, 0xff, 0x15]);
-        code.extend((0x4000_i32 - 35).to_le_bytes());
+        code.extend([0x29, 0xc7, 0xb9, 0, 0x10, 0, 0, 0x39, 0xcf]);
+        code.extend([0xbf, 2, 0, 0, 0, 0x75, 5, 0xbf, 1, 0, 0, 0, 0xff, 0x15]);
+        let next = i32::try_from(code.len() + 4).unwrap();
+        code.extend((0x4000_i32 - next).to_le_bytes());
         let bytes = synth::build_split(
             &Spec {
                 code,
@@ -1195,7 +1197,7 @@ mod native_ps5 {
                 .env("RELIFT_X64_NATIVE_TRACE", "1")
                 .output()
                 .unwrap();
-            assert_eq!(out.status.code(), Some(0x40), "{out:?}");
+            assert_eq!(out.status.code(), Some(1), "{out:?}");
             assert_eq!(
                 String::from_utf8_lossy(&out.stderr)
                     .matches("native-x64: boundary")

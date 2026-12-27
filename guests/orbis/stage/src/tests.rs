@@ -5,7 +5,7 @@ use relift_orbis_formats::synth::{self, Spec};
 fn ps5_program_c_distinguishes_empty_and_nonempty_tls_headers() {
     use relift_orbis_formats::elf::Segment as ElfSegment;
 
-    let mut p = Program::parse(&synth::ps5_self(&synth::build(&Spec::default()), 0, 0)).unwrap();
+    let bytes = synth::ps5_self(&synth::build(&Spec::default()), 0, 0);
     let empty = ElfSegment {
         kind: elf::PT_TLS,
         flags: 4,
@@ -15,27 +15,44 @@ fn ps5_program_c_distinguishes_empty_and_nonempty_tls_headers() {
         memsz: 0,
         align: 0,
     };
-    p.elf.segments.push(empty);
-    let mut nonempty = p.clone();
-    *nonempty.elf.segments.last_mut().unwrap() = ElfSegment {
-        filesz: 8,
-        memsz: 16,
-        align: 16,
-        ..empty
-    };
     let launch = Launch::snapshot(true, "sample".into(), None).unwrap();
-    for (image, needs_tls) in [(&p, false), (&nonempty, true)] {
+    for needs_tls in [false, true] {
+        let mut main = Program::parse(&bytes).unwrap();
+        let mut other = Program::parse_at(&bytes, 0x1000_0000).unwrap();
+        for image in [&mut main, &mut other] {
+            let load = image.elf.segment(elf::PT_LOAD).unwrap();
+            image.elf.segments.push(if needs_tls {
+                ElfSegment {
+                    offset: load.offset,
+                    vaddr: load.vaddr,
+                    filesz: 8,
+                    memsz: 16,
+                    align: 16,
+                    ..empty
+                }
+            } else {
+                empty
+            });
+        }
+        let tls = tls::Tls::layout(&mut main, std::slice::from_mut(&mut other)).unwrap();
+        let mut mapped = segments(&main).unwrap();
+        mapped.extend(segments(&other).unwrap());
         let text = program_c(
-            &[image, image],
-            &shaders::Shaders::default(),
+            &[&main, &other],
+            (&shaders::Shaders::default(), &tls),
             &launch,
-            (&segments(image).unwrap(), &modules::DataBindings::default()),
+            (&mapped, &modules::DataBindings::default()),
             &[],
             (&["orbis".into()], false),
         )
         .unwrap();
         assert!(text.contains(&format!(".needs_tls = {needs_tls}")));
-        assert_eq!(text.contains(".tls_init = "), needs_tls);
+        assert_eq!(text.contains(".tls_templates = tls_templates"), needs_tls);
+        assert!(text.contains(if needs_tls {
+            ".tls_module_id = 2"
+        } else {
+            ".tls_module_id = 0"
+        }));
     }
 }
 
@@ -72,7 +89,7 @@ fn ps5_program_c_records_staged_companion_dependencies() {
         .collect();
     let text = program_c(
         &[&main, &first, &second],
-        &shaders::Shaders::default(),
+        (&shaders::Shaders::default(), &tls::Tls::default()),
         &Launch::snapshot(true, "sample".into(), None).unwrap(),
         (&segs, &modules::DataBindings::default()),
         &[],
@@ -94,7 +111,7 @@ fn ps5_program_c_records_staged_companion_dependencies() {
         .unwrap()
         .minor = 1;
     let mut c = String::new();
-    companions::emit(&mut c, &[&main, &first, &second], &[]).unwrap();
+    companions::emit(&mut c, &[&main, &first, &second], &[], &tls::Tls::default()).unwrap();
     assert!(c.contains("static const size_t companion_deps_0[] = { SIZE_MAX, }"));
 
     let d = first.elf.dynamic.as_mut().unwrap();
@@ -105,12 +122,56 @@ fn ps5_program_c_records_staged_companion_dependencies() {
         &mut c,
         &[&main, &first],
         &["synthetic-unreadable.sprx".into()],
+        &tls::Tls::default(),
     )
     .unwrap();
     assert!(c.contains("static const size_t companion_deps_0[] = { 1, }"));
     assert!(c.contains(".unavailable = \"encrypted or compressed\""));
     assert!(!c.contains("synthetic-unreadable.sprx"));
     assert!(c.contains(&format!(".init_array = {{{:#x}ull, 8ull}}", first.bias)));
+}
+
+#[test]
+fn companion_tls_layout_keeps_an_empty_header_slot_before_an_installed_template() {
+    let bytes = synth::build(&Spec::default());
+    let mut main = Program::parse(&bytes).unwrap();
+    let mut empty = Program::parse_at(&bytes, 0x1000_0000).unwrap();
+    let mut nonempty = Program::parse_at(&bytes, 0x2000_0000).unwrap();
+    let (offset, vaddr) = {
+        let load = nonempty.elf.segment(elf::PT_LOAD).unwrap();
+        (load.offset, load.vaddr)
+    };
+    empty.elf.segments.push(elf::Segment {
+        kind: elf::PT_TLS,
+        flags: 4,
+        offset: 0,
+        vaddr: 0,
+        filesz: 0,
+        memsz: 0,
+        align: 0,
+    });
+    nonempty.elf.segments.push(elf::Segment {
+        kind: elf::PT_TLS,
+        flags: 4,
+        offset,
+        vaddr,
+        filesz: 1,
+        memsz: 32,
+        align: 32,
+    });
+    let mut modules = [empty, nonempty];
+    let tls = tls::Tls::layout(&mut main, &mut modules).unwrap();
+    assert_eq!(tls.module_id(0), 0);
+    assert_eq!(tls.module_id(1), 0);
+    assert_eq!(tls.module_id(2), 3);
+    let mut c = String::new();
+    tls.declarations(&mut c).unwrap();
+    tls.initializer(&mut c).unwrap();
+    assert_eq!(c.matches("{ 0x0ull, 0ull, 0ull, 0ull }").count(), 2);
+    assert!(c.contains(".tls_count = 3, .tls_extent = 32ull, .tls_max_align = 32ull"));
+    companions::emit(&mut c, &[&main, &modules[0], &modules[1]], &[], &tls).unwrap();
+    assert!(c.contains(".needs_tls = false, .tls_module_id = 0"));
+    assert!(c.contains(".needs_tls = true, .tls_module_id = 3"));
 }
 
 #[test]
@@ -491,7 +552,7 @@ fn the_container_selects_the_cpu_and_gpu_together() {
         let p = Program::parse(&bytes).unwrap();
         let text = program_c(
             &[&p],
-            &shaders::Shaders::default(),
+            (&shaders::Shaders::default(), &tls::Tls::default()),
             &Launch::snapshot(p.ps5, "sample".into(), None).unwrap(),
             (&segments(&p).unwrap(), &modules::DataBindings::default()),
             &p.imports,
@@ -525,7 +586,7 @@ fn ps5_package_memory_is_snapshotted_for_program_c() {
     let emit = |launch: &Launch| {
         program_c(
             &[&p],
-            &shaders::Shaders::default(),
+            (&shaders::Shaders::default(), &tls::Tls::default()),
             launch,
             (&segments(&p).unwrap(), &modules::DataBindings::default()),
             &[],
@@ -674,7 +735,7 @@ fn staged_image_metadata_retains_main_and_companion_elf_ranges() {
     mapped.extend(segments(&companion).unwrap());
     let text = program_c(
         &[&main, &companion],
-        &shaders::Shaders::default(),
+        (&shaders::Shaders::default(), &tls::Tls::default()),
         &Launch::snapshot(main.ps5, "sample".into(), None).unwrap(),
         (&mapped, &modules::DataBindings::default()),
         &[],
@@ -743,7 +804,7 @@ fn a_graphics_call_binds_its_header_and_program() {
         shaders.discover(&p, &relift_orbis::discover(&p)).unwrap();
         let output = program_c(
             &[&p],
-            &shaders,
+            (&shaders, &tls::Tls::default()),
             &Launch::snapshot(p.ps5, "sample".into(), None).unwrap(),
             (&segments(&p).unwrap(), &modules::DataBindings::default()),
             &p.imports,
@@ -1454,7 +1515,7 @@ fn ps5_main_and_companion_share_the_same_guest_stack_guard_object() {
     let segs = segments(&main).unwrap();
     let generated = program_c(
         &[&main],
-        &shaders::Shaders::default(),
+        (&shaders::Shaders::default(), &tls::Tls::default()),
         &Launch::snapshot(main.ps5, "sample".into(), None).unwrap(),
         (&segs, &data),
         &[],
@@ -1512,7 +1573,7 @@ fn ps5_unresolved_objects_get_distinct_nonzero_addresses() {
     );
     let text = program_c(
         &[&main],
-        &shaders::Shaders::default(),
+        (&shaders::Shaders::default(), &tls::Tls::default()),
         &Launch::snapshot(main.ps5, "sample".into(), None).unwrap(),
         (&segments(&main).unwrap(), &data),
         &[],

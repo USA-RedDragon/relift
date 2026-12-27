@@ -19,17 +19,45 @@ static _Thread_local rl_orbis_thread *t_self;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_ended = PTHREAD_COND_INITIALIZER;
 static rl_orbis_thread *g_threads;
-static uint64_t g_tls_init, g_tls_init_size, g_tls_size, g_tls_align;
+static rl_orbis_tls_template g_single;
+static const rl_orbis_tls_template *g_tls;
+static size_t g_tls_count;
+static uint64_t g_tls_extent, g_tls_align;
 static uint64_t g_proc_param;
-
-enum { DTV_OFFSET = 0x40 };
 
 void rl_orbis_set_tls_template(uint64_t init, uint64_t init_size, uint64_t size, uint64_t align)
 {
-    g_tls_init = init;
-    g_tls_init_size = init_size;
-    g_tls_size = size;
+    align = align < 8 ? 8 : align;
     g_tls_align = align;
+    g_tls_extent = (size + align - 1) & ~(align - 1);
+    g_single = (rl_orbis_tls_template){ init, init_size, size, g_tls_extent };
+    g_tls = &g_single;
+    g_tls_count = 1;
+}
+
+bool rl_orbis_configure_tls(const rl_orbis_program *p)
+{
+    if (!p->tls_count) {
+        rl_orbis_set_tls_template(p->tls_init, p->tls_init_size, p->tls_size, p->tls_align);
+        return true;
+    }
+    uint64_t align = p->tls_max_align;
+    if (!p->tls_templates || align < 8 || (align & (align - 1)))
+        return false;
+    uint64_t end = 0;
+    for (size_t i = 0; i < p->tls_count; i++) {
+        const rl_orbis_tls_template *t = &p->tls_templates[i];
+        if (!t->size && !t->init_size)
+            continue;
+        if (t->init_size > t->size || t->offset < t->size || t->offset - t->size < end || t->offset > p->tls_extent)
+            return false;
+        end = t->offset;
+    }
+    g_tls = p->tls_templates;
+    g_tls_count = p->tls_count;
+    g_tls_extent = p->tls_extent;
+    g_tls_align = align;
+    return true;
 }
 
 static bool read_tls_index(uint64_t addr, uint64_t (*index)[2])
@@ -54,25 +82,20 @@ static bool read_tls_index(uint64_t addr, uint64_t (*index)[2])
     return ok;
 }
 
-static uint64_t tls_extent(void)
-{
-    uint64_t align = g_tls_align < 8 ? 8 : g_tls_align;
-    return (g_tls_size + align - 1) & ~(align - 1);
-}
-
 uint64_t h___tls_get_addr(rl_orbis_call *k)
 {
     uint64_t index[2];
     if (!read_tls_index(k->a[0], &index))
         rl_stop("orbis-tls", "unreadable index at %#" PRIx64, k->a[0]);
-    if (index[0] != 1)
-        rl_stop("orbis-tls", "unknown module %" PRIu64 " at offset %" PRIu64 " (module 1 TLS size %" PRIu64 ")", index[0], index[1], g_tls_size);
-    if (index[1] >= g_tls_size)
-        rl_stop("orbis-tls", "offset %" PRIu64 " outside module %" PRIu64 " TLS size %" PRIu64, index[1], index[0], g_tls_size);
+    if (!index[0] || index[0] > g_tls_count)
+        rl_stop("orbis-tls", "unknown module %" PRIu64 " at offset %" PRIu64 " (TLS size unavailable)", index[0], index[1]);
+    const rl_orbis_tls_template *m = &g_tls[index[0] - 1];
+    if (index[1] >= m->size)
+        rl_stop("orbis-tls", "offset %" PRIu64 " outside module %" PRIu64 " TLS size %" PRIu64, index[1], index[0], m->size);
     rl_orbis_thread *t = rl_orbis_self();
     if (!t)
-        rl_stop("orbis-tls", "no current thread for module %" PRIu64 " offset %" PRIu64 " TLS size %" PRIu64, index[0], index[1], g_tls_size);
-    return t->tp - tls_extent() + index[1];
+        rl_stop("orbis-tls", "no current thread for module %" PRIu64 " offset %" PRIu64 " TLS size %" PRIu64, index[0], index[1], m->size);
+    return t->tp - m->offset + index[1];
 }
 
 void rl_orbis_set_proc_param(uint64_t addr) { g_proc_param = addr; }
@@ -107,35 +130,50 @@ int rl_orbis_errno(void)
 
 bool rl_orbis_thread_block(rl_orbis_thread *t)
 {
-    uint64_t tls_align = g_tls_align < 8 ? 8 : g_tls_align;
-    uint64_t align = tls_align < 64 ? 64 : tls_align;
-    uint64_t tls = tls_extent();
-    uint64_t len = tls + align + RL_ORBIS_TCB_SIZE;
+    uint64_t align = g_tls_align < 64 ? 64 : g_tls_align;
+    const uint64_t limit = rl_orbis_vm()->size;
+    if (align > limit || g_tls_extent > limit - align || RL_ORBIS_TCB_SIZE > limit - align - g_tls_extent)
+        return false;
+    uint64_t len = g_tls_extent + align + RL_ORBIS_TCB_SIZE;
+    uint64_t words_available = (limit - len) / sizeof(uint64_t);
+    if (words_available < 2 || g_tls_count > words_available - 2)
+        return false;
+    len += ((uint64_t)g_tls_count + 2) * sizeof(uint64_t);
     uint64_t a = rl_orbis_kernel_alloc(len);
     if (!a)
         return false;
+    uint64_t tp = (a + g_tls_extent + align - 1) & ~(align - 1);
+    uint64_t dtv = tp + RL_ORBIS_TCB_SIZE;
+    uint64_t words[2] = { tp, dtv }, header[2] = { 1, (uint64_t)g_tls_count };
+    if (!rl_orbis_write(tp, words, sizeof words) || !rl_orbis_write(tp + RL_ORBIS_TCB_SELF2, &tp, 8) ||
+        !rl_orbis_write(dtv, header, sizeof header))
+        goto fail;
+    for (size_t i = 0; i < g_tls_count; i++) {
+        const rl_orbis_tls_template *m = &g_tls[i];
+        if (!m->size)
+            continue;
+        uint64_t base = tp - m->offset;
+        if (!rl_orbis_write(dtv + ((uint64_t)i + 2) * 8, &base, 8))
+            goto fail;
+        uint8_t buf[4096];
+        for (uint64_t n = 0; n < m->init_size;) {
+            uint64_t take = m->init_size - n;
+            if (take > sizeof buf)
+                take = sizeof buf;
+            if (!rl_orbis_read(m->addr + n, buf, (size_t)take) || !rl_orbis_write(base + n, buf, (size_t)take))
+                goto fail;
+            n += take;
+        }
+    }
     t->block = a;
     t->block_len = len;
-    uint64_t tp = (a + tls + align - 1) & ~(align - 1);
     t->tp = tp;
-    uint64_t tls_base = tp - tls;
-    if (g_tls_init_size && g_tls_init) {
-        uint8_t *tmp = malloc(g_tls_init_size);
-        if (!tmp || !rl_orbis_read(g_tls_init, tmp, g_tls_init_size) || !rl_orbis_write(tls_base, tmp, g_tls_init_size)) {
-            free(tmp);
-            rl_orbis_release(a, len);
-            return false;
-        }
-        free(tmp);
-    }
-    uint64_t dtv = tp + DTV_OFFSET;
-    uint64_t words[2] = { tp, dtv };
-    uint64_t dtv_words[3] = { 1, tls_base, 0 };
-    if (!rl_orbis_write(tp, words, sizeof words) || !rl_orbis_write(tp + RL_ORBIS_TCB_SELF2, &tp, 8) ||
-        !rl_orbis_write(dtv, dtv_words, sizeof dtv_words))
-        return false;
+    t->tls_templates = g_tls;
     t->ctx->fs_base = tp;
     return true;
+fail:
+    rl_orbis_release(a, len);
+    return false;
 }
 
 static void priority_hint(struct rl_thread *rt, int32_t priority)

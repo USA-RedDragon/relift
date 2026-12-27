@@ -331,6 +331,11 @@ typedef struct rl_orbis_image {
     rl_orbis_image_range eh_frame_hdr, eh_frame;
 } rl_orbis_image;
 
+typedef struct rl_orbis_tls_template {
+    uint64_t addr, init_size;
+    uint64_t size, offset;
+} rl_orbis_tls_template;
+
 /** @brief Everything the start needs of a lifted program. */
 typedef struct rl_orbis_program {
     /** @brief Name for reports. */
@@ -345,6 +350,9 @@ typedef struct rl_orbis_program {
     uint64_t entry;
     /** @brief The PT_TLS initial image address, its size, the whole TLS size and alignment (zero when none). */
     uint64_t tls_init, tls_init_size, tls_size, tls_align;
+    const rl_orbis_tls_template *tls_templates;
+    size_t tls_count;
+    uint64_t tls_extent, tls_max_align;
     /** @brief The proc param address, or 0. */
     uint64_t proc_param;
     uint64_t stack_guard;

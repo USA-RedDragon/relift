@@ -1822,6 +1822,7 @@ static uint64_t tls_lookup_fn(rl_ctx *c, uint8_t *mem)
     if (!mode) {
         uint64_t dtv = rl_ld64(mem, c->fs_base + 8);
         rl_st64(mem, dtv + 8, 0);
+        rl_st64(mem, dtv + 16, 0);
         c->r[RL_X64_RDI] = index;
         CALL_SLOT(SLOT_MISSING, CODE + 0x911, CODE + 0x910);
         valid &= c->r[RL_X64_RAX] == addr;
@@ -1829,6 +1830,19 @@ static uint64_t tls_lookup_fn(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_RDI] = valid ? 43 : 44;
     CALL_SLOT(SLOT_EXIT, CODE + 0x920, CODE + 0x910);
     return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+static uint64_t tls_worker_fn(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t base = c->fs_base;
+    uint64_t dtv = rl_ld64(mem, base + 8);
+    bool valid = (base & 31) == 0 && rl_ld64(mem, dtv) == 1 && rl_ld64(mem, dtv + 8) == 3 &&
+                 rl_ld64(mem, dtv + 16) == base - 16 && rl_ld64(mem, dtv + 24) == 0 &&
+                 rl_ld64(mem, dtv + 32) == base - 64 && rl_ld8(mem, base - 16) == 21 &&
+                 rl_ld8(mem, base - 64) == 43 && rl_ld8(mem, base - 63) == 0;
+    rl_st8(mem, base - 64, 91);
+    c->r[RL_X64_RAX] = valid ? 42 : 1;
+    return pop64(c, mem);
 }
 
 enum { SLOT_TESS_RING = DATA + 0x700, SLOT_HS_OFFCHIP = DATA + 0x708, TESS_RING_BASE = 0x800000, TESS_RING_BYTES = 0x20000 };
@@ -2133,6 +2147,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x8b0, 0x10, 0, data_guard_companion_fn },
     { CODE + 0x8c0, 0x10, 0, data_import_entry_fn },
     { CODE + 0x900, 0x30, 0, tls_lookup_fn },
+    { CODE + 0x980, 0x30, 0, tls_worker_fn },
     { CODE + 0xa00, 0x60, 0, video_output_status_fn },
     { CODE + 0xb00, 0x40, 0, tess_state_fn },
     { CODE + 0xc00, 0x40, 0, agc_resource_fn },
@@ -2399,6 +2414,17 @@ static uint64_t companion_b_init(rl_ctx *c, uint8_t *mem)
     return pop64(c, mem);
 }
 
+static uint64_t companion_b_tls_init(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t dtv = rl_ld64(mem, c->fs_base + 8);
+    const uint64_t tls = rl_ld64(mem, dtv + 32);
+    const bool copied = tls == c->fs_base - 64 && rl_ld8(mem, tls + 2) == 57 && rl_ld8(mem, tls + 3) == 0;
+    if (copied)
+        rl_st64(mem, COMP_LOG, rl_ld64(mem, COMP_LOG) * 10 + 2);
+    c->r[RL_X64_RAX] = copied ? 0 : 17;
+    return pop64(c, mem);
+}
+
 static uint64_t companion_main(rl_ctx *c, uint8_t *mem)
 {
     const uint64_t mode = rl_ld64(mem, COMP_MODE);
@@ -2412,7 +2438,7 @@ static uint64_t companion_main(rl_ctx *c, uint8_t *mem)
         }
         c->r[RL_X64_RDI] = loaded ? 43 : 44;
     } else {
-        const uint64_t expected = mode < 2 ? 12 : mode == 2 || mode == 4 || mode >= 9 ? 1 : 0;
+        const uint64_t expected = mode < 2 || mode == 15 ? 12 : mode == 2 || mode == 4 || mode >= 9 ? 1 : 0;
         c->r[RL_X64_RDI] = rl_ld64(mem, COMP_LOG) == expected ? 43 : 44;
     }
     CALL_SLOT(SLOT_EXIT, CODE + 1, CODE);
@@ -2436,11 +2462,13 @@ TEST(orbis_companions_initialize_dependency_first_before_main)
     rl_orbis_segment segs[4];
     fill_segments(segs);
     segs[2] = (rl_orbis_segment){ COMP_A, 0x4000, NULL, 0, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC };
-    segs[3] = (rl_orbis_segment){ COMP_B, 0x4000, NULL, 0, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC };
+    static const uint8_t b_image[0x103] = { [0x102] = 57 };
+    segs[3] = (rl_orbis_segment){ COMP_B, 0x4000, b_image, sizeof b_image, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC };
     const rl_fn_entry fns[] = {
         { CODE, 0x10, 0, companion_main }, { COMP_A, 0x10, 0, companion_a_init }, { COMP_B, 0x10, 0, companion_b_init },
         { COMP_B + 0x20, 0x10, RL_FN_FRAGMENT, companion_b_init },
         { COMP_B + 0x40, 0x10, RL_FN_RANGE, companion_b_init },
+        { COMP_B + 0x60, 0x10, 0, companion_b_tls_init },
     };
     const rl_unit unit = { .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx),
         .fn_count = sizeof fns / sizeof fns[0], .fns = fns, .name = "companions" };
@@ -2468,11 +2496,16 @@ TEST(orbis_companions_initialize_dependency_first_before_main)
         "b: initializer is not a mapped lifted entry", "sceSysmoduleLoadModule: bundled module start is not verified",
         "bundled module start is not verified", "companion TLS and DT_PREINIT_ARRAY are not initialized", "encrypted or compressed",
         "b: initializer is not a mapped lifted entry", "b: initializer is not a mapped lifted entry",
-        "b: init array is not readable companion storage", NULL, "bundled module start is not verified", "a: companion TLS is not initialized" };
+        "b: init array is not readable companion storage", NULL, "bundled module start is not verified", "a: companion TLS is not initialized",
+        NULL, "b: companion TLS is not initialized", "b: companion TLS is not initialized",
+        "b: companion DT_PREINIT_ARRAY is not verified", "b: companion TLS is not initialized" };
     for (size_t i = 0; i < sizeof expected / sizeof expected[0]; i++) {
         rl_orbis_companion rows[] = {
             { .name = "b", .image_base = COMP_B, .entry = COMP_B, .dependencies = &b_dep, .dependency_count = 1, .startup = true },
             { .name = "a", .image_base = COMP_A, .init = COMP_A, .startup = true },
+        };
+        rl_orbis_tls_template tls[] = {
+            { TDATA, 4, 16, 16 }, { COMP_A, 1, 16, 32 }, { COMP_B + 0x100, 3, 32, 64 },
         };
         if (i == 2)
             rows[0].entry = 0;
@@ -2505,6 +2538,20 @@ TEST(orbis_companions_initialize_dependency_first_before_main)
         else if (i == 11) {
             rows[0].entry = 0;
             rows[0].init_array = (rl_orbis_image_range){ COMP_MODE + 8, 8 };
+        } else if (i >= 15) {
+            rows[0].entry = COMP_B + 0x60;
+            rows[0].needs_tls = true;
+            rows[0].tls_module_id = i == 16 ? 2 : 3;
+            if (i == 17)
+                tls[2] = (rl_orbis_tls_template){0};
+            else if (i == 18)
+                rows[0].preinit.size = 8;
+            else if (i == 19)
+                tls[2].addr = COMP_A;
+            p.tls_templates = tls;
+            p.tls_count = sizeof tls / sizeof tls[0];
+            p.tls_extent = 64;
+            p.tls_max_align = 32;
         }
         rl_st64(g_data, COMP_MODE - DATA, i);
         rl_st64(g_data, COMP_MODE + 8 - DATA, COMP_B);
@@ -5033,6 +5080,46 @@ TEST(orbis_tls_lookup_uses_the_thread_pointer_and_zero_fills_tbss)
     CHECK(strstr(out, "orbis-nid") != NULL);
 }
 
+TEST(orbis_later_thread_blocks_reinitialize_all_static_tls_templates)
+{
+    uint64_t page = DATA + 3 * RL_ORBIS_PAGE;
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(page, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    uint8_t image[] = { 21, 43 };
+    CHECK(rl_orbis_write(page, image, sizeof image));
+    const rl_orbis_tls_template templates[] = {
+        { page, 1, 16, 16 },
+        { 0, 0, 0, 0 },
+        { page + 1, 1, 32, 64 },
+    };
+    const rl_orbis_program p = { .tls_templates = templates, .tls_count = 3, .tls_extent = 64, .tls_max_align = 32 };
+    CHECK(rl_orbis_configure_tls(&p));
+    rl_ctx c1 = {0}, c2 = {0};
+    rl_orbis_thread t1 = { .ctx = &c1 }, t2 = { .ctx = &c2 };
+    CHECK(rl_orbis_thread_block(&t1));
+    uint8_t *mem = rl_orbis_mem();
+    CHECK_EQ(rl_ld8(mem, c1.fs_base - 16), 21);
+    CHECK_EQ(rl_ld8(mem, c1.fs_base - 64), 43);
+    rl_st8(mem, c1.fs_base - 64, 92);
+    CHECK(rl_orbis_thread_block(&t2));
+    CHECK(c1.fs_base != c2.fs_base);
+    CHECK_EQ(c2.fs_base & 31, 0);
+    CHECK_EQ(rl_ld8(mem, c2.fs_base - 16), 21);
+    CHECK_EQ(rl_ld8(mem, c2.fs_base - 64), 43);
+    CHECK_EQ(rl_ld8(mem, c2.fs_base - 63), 0);
+    CHECK_EQ(rl_ld8(mem, c1.fs_base - 64), 92);
+    uint64_t dtv = rl_ld64(mem, c2.fs_base + 8);
+    CHECK_EQ(rl_ld64(mem, dtv), 1);
+    CHECK_EQ(rl_ld64(mem, dtv + 8), 3);
+    CHECK_EQ(rl_ld64(mem, dtv + 16), c2.fs_base - 16);
+    CHECK_EQ(rl_ld64(mem, dtv + 24), 0);
+    CHECK_EQ(rl_ld64(mem, dtv + 32), c2.fs_base - 64);
+    rl_orbis_release(t1.block, t1.block_len);
+    rl_orbis_release(t2.block, t2.block_len);
+    rl_orbis_release(page, RL_ORBIS_PAGE);
+    rl_orbis_set_tls_template(0, 0, 0, 0);
+}
+
 TEST(orbis_pad_speaker_mix_level_stops_by_name)
 {
     rl_orbis_segment segs[2];
@@ -5442,6 +5529,33 @@ static uint64_t scratch(void)
 {
     uint64_t a = rl_orbis_kernel_alloc(RL_ORBIS_PAGE);
     return a;
+}
+
+TEST(orbis_sce_pthread_create_copies_each_tls_template_to_each_worker)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t a = scratch();
+    CHECK(a != 0);
+    uint8_t image[] = { 21, 43 };
+    CHECK(rl_orbis_write(a, image, sizeof image));
+    const rl_orbis_tls_template templates[] = {
+        { a, 1, 16, 16 },
+        { 0, 0, 0, 0 },
+        { a + 1, 1, 32, 64 },
+    };
+    const rl_orbis_program p = { .tls_templates = templates, .tls_count = 3, .tls_extent = 64, .tls_max_align = 32 };
+    CHECK(rl_orbis_configure_tls(&p));
+    for (int i = 0; i < 2; i++) {
+        CHECK_EQ(H6("scePthreadCreate", a + 8, 0, CODE + 0x980, 0, 0, 0), 0);
+        CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(a + 8), a + 16), 0);
+        CHECK_EQ(rl_orbis_ld64(a + 16), 42);
+    }
+    uint8_t out[2] = {0};
+    CHECK(rl_orbis_read(a, out, sizeof out));
+    CHECK(!memcmp(image, out, sizeof out));
+    rl_orbis_set_tls_template(0, 0, 0, 0);
+    rl_orbis_release(a, RL_ORBIS_PAGE);
 }
 
 #ifndef _WIN32

@@ -6,7 +6,7 @@ use relift_orbis::Program;
 use relift_orbis_formats::elf::PT_TLS;
 use relift_stage::BoxError;
 
-use super::{c_string, optional};
+use super::{c_string, optional, tls::Tls};
 
 const WEB_API: &str = "libSceNpCppWebApi";
 
@@ -74,6 +74,7 @@ pub(super) fn emit(
     c: &mut String,
     programs: &[&Program],
     unavailable: &[OsString],
+    tls: &Tls,
 ) -> Result<usize, BoxError> {
     let (main, companions) = programs.split_first().ok_or("no Orbis main image")?;
     let count = companions
@@ -122,9 +123,10 @@ pub(super) fn emit(
         let (pre, presz) = range(p, d.and_then(|d| d.preinit_array))?;
         let (init, initsz) = range(p, d.and_then(|d| d.init_array))?;
         let (fini, finisz) = range(p, d.and_then(|d| d.fini_array))?;
+        let module_id = tls.module_id(i + 1);
         writeln!(
             c,
-            "    {{ .name = {}, .image_base = {:#x}ull, .sysmodule_id = {id:#x}u, .startup = {}, .needs_tls = {},",
+            "    {{ .name = {}, .image_base = {:#x}ull, .sysmodule_id = {id:#x}u, .startup = {}, .needs_tls = {}, .tls_module_id = {module_id},",
             optional(name),
             p.base,
             startup[i],

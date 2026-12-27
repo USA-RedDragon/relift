@@ -12,6 +12,7 @@ typedef struct rl_orbis_companion {
     rl_orbis_image_range preinit, init_array, fini_array;
     const size_t *dependencies;
     size_t dependency_count;
+    size_t tls_module_id;
     uint32_t sysmodule_id;
     bool startup, needs_tls;
 } rl_orbis_companion;

@@ -18,6 +18,7 @@ mod modules;
 mod shaders;
 #[cfg(test)]
 mod tests;
+mod tls;
 
 pub const STAGE: Stage = Stage {
     key: "orbis",
@@ -189,7 +190,7 @@ fn build(
         return Err("Orbis builds support native targets without mods".into());
     }
     let load_row = ui.row("");
-    let (project, companions, encrypted, data_bindings) = track(
+    let (project, companions, encrypted, data_bindings, tls) = track(
         ui,
         load_row,
         "load",
@@ -203,8 +204,9 @@ fn build(
             };
             let encrypted_count = encrypted.len();
             project.launch.unavailable_companions = encrypted;
+            let tls = tls::Tls::layout(&mut project.program, &mut companions)?;
             let data_bindings = modules::bind(&mut project.program, &mut companions)?;
-            Ok::<_, BoxError>((project, companions, encrypted_count, data_bindings))
+            Ok::<_, BoxError>((project, companions, encrypted_count, data_bindings, tls))
         },
     )?;
     ui.done(
@@ -392,7 +394,7 @@ fn build(
         }
         let prog = program_c(
             &programs,
-            &shaders,
+            (&shaders, &tls),
             &launch,
             (&segs, &data_bindings),
             &imports,
@@ -533,7 +535,7 @@ fn optional(value: Option<&str>) -> String {
 
 fn program_c(
     programs: &[&Program],
-    shaders: &shaders::Shaders,
+    (shaders, tls): (&shaders::Shaders, &tls::Tls),
     launch: &Launch,
     (segs, data_bindings): (&[Segment], &modules::DataBindings),
     imports: &[relift_orbis::Import],
@@ -651,8 +653,9 @@ extern int relift_info_main(void);
         "units"
     };
     let bindings = shaders.emit(&mut c)?;
+    tls.declarations(&mut c)?;
     let companion_count = if p.ps5 {
-        companions::emit(&mut c, programs, &launch.unavailable_companions)?
+        companions::emit(&mut c, programs, &launch.unavailable_companions, tls)?
     } else {
         0
     };
@@ -681,16 +684,7 @@ extern int relift_info_main(void);
             data_bindings.missing.len()
         )?;
     }
-    if let Some(s) = p.elf.segment(elf::PT_TLS).filter(|s| s.memsz != 0) {
-        writeln!(
-            c,
-            "        .tls_init = {:#x}ull, .tls_init_size = {}ull, .tls_size = {}ull, .tls_align = {}ull,",
-            s.vaddr.checked_add(p.bias).ok_or("invalid TLS address")?,
-            s.filesz,
-            s.memsz,
-            s.align
-        )?;
-    }
+    tls.initializer(&mut c)?;
     if let Some(s) = p.elf.segment(elf::PT_SCE_PROCPARAM) {
         writeln!(
             c,

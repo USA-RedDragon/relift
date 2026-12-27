@@ -942,6 +942,22 @@ static bool companion_call(rl_ctx *c, const rl_orbis_companion *m, uint64_t addr
     return true;
 }
 
+static bool companion_has_tls(const rl_orbis_program *p, const rl_ctx *c, const rl_orbis_companion *m)
+{
+    const size_t id = m->tls_module_id;
+    const rl_orbis_thread *t = rl_orbis_self();
+    if (id < 2 || id > p->tls_count || id > p->image_count || !p->tls_templates || !p->images ||
+        !t || t->ctx != c || t->tp != c->fs_base || t->tls_templates != p->tls_templates)
+        return false;
+    const rl_orbis_image *image = &p->images[id - 1];
+    const rl_orbis_tls_template *tls = &p->tls_templates[id - 1];
+    if (image->base != m->image_base || !tls->size)
+        return false;
+    return !tls->init_size ||
+           (tls->init_size - 1 <= UINT64_MAX - tls->addr && rl_orbis_find_image(p, tls->addr) == image &&
+            rl_orbis_find_image(p, tls->addr + tls->init_size - 1) == image);
+}
+
 static bool companion_read_init(const rl_orbis_program *p, const rl_orbis_companion *m, uint64_t addr, uint64_t *target)
 {
     const rl_orbis_image *image = rl_orbis_find_image(p, addr);
@@ -960,7 +976,7 @@ static bool companion_read_init(const rl_orbis_program *p, const rl_orbis_compan
 static bool companion_init(const rl_orbis_program *p, rl_ctx *c, const rl_orbis_companion *m)
 {
     const uint64_t first = m->init ? m->init : m->entry;
-    if (m->needs_tls) {
+    if ((m->needs_tls || m->tls_module_id) && !companion_has_tls(p, c, m)) {
         companion_warning(m, m->preinit.size ? "companion TLS and DT_PREINIT_ARRAY are not initialized"
                                                : "companion TLS is not initialized", first);
         return false;
@@ -1170,7 +1186,8 @@ static int start(companion_run *run)
         if (!rl_orbis_write(p->stack_guard, guard, sizeof guard))
             rl_stop("orbis-data", "could not write the guest __stack_chk_guard object");
     }
-    rl_orbis_set_tls_template(p->tls_init, p->tls_init_size, p->tls_size, p->tls_align);
+    if (!rl_orbis_configure_tls(p))
+        return 64 + 7;
     rl_orbis_set_proc_param(p->proc_param);
     g_agc = p->gfx10 ? p : NULL;
     if (rl_orbis_bind_imports(p->imports, p->import_count) != 0)

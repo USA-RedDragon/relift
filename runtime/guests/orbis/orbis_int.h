@@ -105,6 +105,7 @@ struct rl_orbis_thread {
     uint64_t block, block_len;
     /** @brief The thread pointer FS addresses (the control block's self pointer). */
     uint64_t tp;
+    const rl_orbis_tls_template *tls_templates;
     /** @brief Its stack. */
     uint64_t stack, stack_len, stack_guard;
     /** @brief The routine and argument pthread_create got. */
@@ -154,6 +155,8 @@ size_t rl_orbis_import_count(void);
 bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm);
 const char *rl_orbis_compute_view_lock(uint64_t anchor, uint64_t *base, size_t *bytes);
 void rl_orbis_compute_view_unlock(void);
+/** @brief Validates and registers the program's static TLS templates before thread allocation. */
+bool rl_orbis_configure_tls(const rl_orbis_program *p);
 /** @brief Whether the whole range is backed by private, non-aliasing guest pages. */
 bool rl_orbis_guest_private(uint64_t addr, size_t n);
 /** @brief Discards process-local dialog initialization state. */
