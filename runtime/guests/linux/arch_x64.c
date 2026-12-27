@@ -649,6 +649,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_set_mempolicy_home_node: id = NR_set_mempolicy_home_node; break;
     case X64_cachestat: id = NR_cachestat; break;
     case X64_map_shadow_stack: id = NR_map_shadow_stack; break;
+    case X64_mseal: id = NR_mseal; break;
     case X64_clone: id = NR_clone; break;
     case X64_pause:
         id = NR_ppoll;

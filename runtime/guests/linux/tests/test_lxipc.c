@@ -528,6 +528,28 @@ TEST(shared_memory_attaches_report_and_remove_segments_as_the_kernel_does)
     drop_dir();
 }
 
+TEST(mseal_keeps_a_shared_memory_fragment_and_its_attachment_on_shmdt)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint64_t m = scratch(c);
+    int64_t id = sys(c, NR_shmget, 0, 2 * L_PAGE, 0600, 0, 0, 0);
+    CHECK(id >= 0);
+    int64_t mapping = sys(c, NR_shmat, (uint64_t)id, 0, 0, 0, 0, 0);
+    CHECK(mapping > 0);
+    uint64_t a = (uint64_t)mapping;
+    at(a + L_PAGE)[0] = 42;
+    CHECK_EQ(sys(c, 462, a + L_PAGE, L_PAGE, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_shmdt, a, 0, 0, 0, 0, 0), 0);
+    CHECK(!lx_mapped(a, L_PAGE));
+    CHECK(lx_mapped(a + L_PAGE, L_PAGE));
+    CHECK_EQ(at(a + L_PAGE)[0], 42);
+    CHECK_EQ(sys(c, NR_shmctl, (uint64_t)id, 2, m, 0, 0, 0), 0);
+    CHECK_EQ(rd64(m + 88), 1);
+    CHECK_EQ(sys(c, NR_shmctl, (uint64_t)id, 0, 0, 0, 0, 0), 0);
+    drop_dir();
+}
+
 /** @brief Opens POSIX queue name (written at m) with flags and attributes at attr (0 for none). */
 static int64_t mq_open_at(rl_ctx *c, uint64_t m, const char *name, uint32_t flags, uint64_t attr)
 {

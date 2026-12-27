@@ -400,14 +400,17 @@ int64_t lx_sys_mprotect(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     if (len == 0)
         return 0;
-    if (exec_refused(c, prot))
-        return LX_PENDING;
-    uint64_t size = lx_page_up(len);
+    const uint64_t original = lx_page_up(len);
+    if (!original || addr + original < addr || !lx_mapped(addr, L_PAGE))
+        return -L_ENOMEM;
+    uint64_t size = lx_vma_unsealed_prefix(addr, original);
+    if (!size)
+        return -L_EPERM;
     if (!lx_mapped(addr, size))
         return -L_ENOMEM;
-    if (lx_vma_check_sealed(addr, size) < 0)
-        return -L_EPERM;
-    int64_t rc = 0;
+    if (exec_refused(c, prot))
+        return LX_PENDING;
+    int64_t rc = size < original ? -L_EPERM : 0;
     if ((lx_mdwe() & 1) && (prot & L_PROT_EXEC)) {
         uint64_t ok = addr;
         while (ok < addr + size) {
@@ -572,6 +575,7 @@ int64_t lx_sys_madvise(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             at = stop;
             continue;
         }
+        stop = lx_vma_advice_end(at, stop, advice);
         int64_t r = lx_vma_advise(at, stop - at, advice, b.perm);
         if (r < 0)
             return r;

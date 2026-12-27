@@ -232,6 +232,49 @@ TEST(mseal_stops_unmap_protect_remap_and_fixed_maps_and_discard_of_read_only_mem
     CHECK_EQ(sys(c, NR_munmap, a, 2 * P, 0, 0, 0, 0), 0);
 }
 
+TEST(mseal_checks_anonymous_discard_per_vma)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint64_t a = fresh(c, 2, RW);
+    CHECK(a);
+    CHECK_EQ(sys(c, NR_mmap, a, P, RW, L_MAP_SHARED | L_MAP_ANONYMOUS | L_MAP_FIXED, ~0ull, 0), (int64_t)a);
+    at(a + P)[0] = 42;
+    CHECK_EQ(sys(c, NR_mprotect, a, 2 * P, L_PROT_READ, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_mseal, a + P, P, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_madvise, a, 2 * P, 4, 0, 0, 0), -L_EPERM);
+    CHECK_EQ(at(a + P)[0], 42);
+}
+
+TEST(mseal_stops_mprotect_at_the_seal_before_a_later_hole)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint64_t a = fresh(c, 2, RW);
+    CHECK(a);
+    CHECK_EQ(sys(c, NR_mseal, a + P, P, 0, 0, 0, 0), 0);
+    CHECK(!lx_mapped(a + 2 * P, P));
+    CHECK_EQ(sys(c, NR_mprotect, a, 3 * P, L_PROT_READ, 0, 0, 0), -L_EPERM);
+    CHECK(!lx_ok(a, 1, RL_VM_W));
+    CHECK(lx_ok(a + P, 1, RL_VM_W));
+}
+
+TEST(mseal_madvise_keeps_the_effect_before_an_intermediate_locked_vma)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint64_t a = fresh(c, 3, RW);
+    CHECK(a);
+    at(a)[0] = at(a + P)[0] = at(a + 2 * P)[0] = 42;
+    CHECK_EQ(sys(c, NR_mprotect, a, 3 * P, L_PROT_READ, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_mlock, a + P, P, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_mseal, a + 2 * P, P, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_madvise, a, 3 * P, 4, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(at(a)[0], 0);
+    CHECK_EQ(at(a + P)[0], 42);
+    CHECK_EQ(at(a + 2 * P)[0], 42);
+}
+
 TEST(mremap_moves_to_a_fixed_address_and_keeps_the_old_range_with_dontunmap)
 {
     rl_ctx *c = boot();

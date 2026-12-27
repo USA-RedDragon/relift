@@ -124,6 +124,7 @@ enum {
     X64_set_mempolicy_home_node = 450,
     X64_cachestat = 451,
     X64_map_shadow_stack = 453,
+    X64_mseal = 462,
 };
 
 enum {
@@ -268,6 +269,10 @@ lx_sys_fn *lx_mem_call(uint32_t nr);
  * is sealed (mseal), else 0.
  */
 int64_t lx_vma_check_sealed(uint64_t addr, uint64_t size);
+/** @brief Under lx_big, bytes before the first sealed page of the range. */
+uint64_t lx_vma_unsealed_prefix(uint64_t addr, uint64_t size);
+/** @brief Under lx_big, end of a single VMA for seal-sensitive advice. */
+uint64_t lx_vma_advice_end(uint64_t addr, uint64_t end, int advice);
 /** @brief Under lx_big, after mem.c unmapped [addr, addr + size): the range's locks, policies and flags end with it. */
 void lx_vma_unmapped(uint64_t addr, uint64_t size);
 /** @brief Under lx_big, after a new mapping of [addr, addr + size) of kind LX_MAP_*: mlockall(MCL_FUTURE) locks it. */

@@ -1415,18 +1415,21 @@ static int64_t do_shmdt(uint64_t addr)
     for (size_t i = 0; i < g_natt; i++) {
         if (g_att[i].lo != addr)
             continue;
-        uint64_t lo = g_att[i].lo, hi = g_att[i].hi;
-        int32_t id = g_att[i].shmid;
-        local_del(i);
-        int64_t e;
-        ipc_ns *ns = ns_lock(&e);
-        if (ns) {
-            att_del(ns, id);
-            ns_unlock();
+        uint64_t hi = g_att[i].hi;
+        size_t count = g_natt;
+        const uint8_t *live = g_att[i].live;
+        for (uint64_t lo = addr; lo < hi && g_natt == count;) {
+            if (!live[(lo - addr) / L_PAGE] || lx_vma_check_sealed(lo, L_PAGE) < 0) {
+                lo += L_PAGE;
+                continue;
+            }
+            uint64_t end = lo + L_PAGE;
+            while (end < hi && live[(end - addr) / L_PAGE] && lx_vma_check_sealed(end, L_PAGE) == 0)
+                end += L_PAGE;
+            uint64_t args[6] = { lo, end - lo };
+            lx_sys_munmap(NULL, NULL, args);
+            lo = end;
         }
-        rl_vm_set(&lx.vm, lo, hi - lo, RL_VM_NONE, 0, RL_VM_DISCARD);
-        lx_code_unmapped(lo, hi - lo);
-        lx_vma_unmapped(lo, hi - lo);
         r = 0;
         break;
     }

@@ -118,6 +118,25 @@ TEST(x64_memory_calls_reach_the_shared_handlers)
     CHECK_EQ(sys(c, X64_cachestat, 999, 0, 0, 0, 0, 0), -L_EBADF);
 }
 
+TEST(x64_mseal_protects_the_guest_mapping)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint64_t page = L_PAGE;
+    int64_t mapping = sys(c, X64_mmap, 0, 2 * page, L_PROT_READ | L_PROT_WRITE, L_MAP_PRIVATE | L_MAP_ANONYMOUS, ~0ull, 0);
+    CHECK(mapping > 0);
+    uint64_t a = (uint64_t)mapping;
+    CHECK_EQ(sys(c, X64_mseal, a + page, 1, 0, 0, 0, 0), 0);
+    rl_mem_base()[a + page] = 42;
+    CHECK_EQ(sys(c, X64_munmap, a, 2 * page, 0, 0, 0, 0), -L_EPERM);
+    CHECK(lx_ok(a, 1, RL_VM_W));
+    CHECK_EQ(sys(c, X64_mprotect, a, 2 * page, L_PROT_READ, 0, 0, 0), -L_EPERM);
+    CHECK(!lx_ok(a, 1, RL_VM_W));
+    CHECK(lx_ok(a + page, 1, RL_VM_W));
+    CHECK_EQ(sys(c, X64_mremap, a + page, page, page, 0, 0, 0), -L_EPERM);
+    CHECK_EQ(rl_mem_base()[a + page], 42);
+}
+
 TEST(x64_time_calls_reach_the_shared_handlers)
 {
     rl_ctx *c = boot();

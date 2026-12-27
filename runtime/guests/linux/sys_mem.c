@@ -1429,7 +1429,19 @@ static int64_t sys_cachestat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 /** @brief The guest's mappings of [lo, hi): whether [lo, hi) holds anonymous private memory only (no file, not shared). */
 static bool anon_private(uint64_t lo, uint64_t hi) { return !any_flag(lo, hi, V_FILE | V_SHARED); }
 
-int64_t lx_vma_check_sealed(uint64_t addr, uint64_t size) { return any_flag(addr, addr + size, V_SEALED) ? -L_EPERM : 0; }
+uint64_t lx_vma_unsealed_prefix(uint64_t addr, uint64_t size)
+{
+    for (size_t i = 0; i < g_nseg; i++) {
+        const vseg *s = &g_seg[i];
+        if (s->lo >= addr + size)
+            break;
+        if (s->hi > addr && (s->flags & V_SEALED))
+            return s->lo > addr ? s->lo - addr : 0;
+    }
+    return size;
+}
+
+int64_t lx_vma_check_sealed(uint64_t addr, uint64_t size) { return lx_vma_unsealed_prefix(addr, size) < size ? -L_EPERM : 0; }
 
 /** @brief The range's locks, policies and flags end, without telling the IPC attaches (a move keeps them). */
 static void vma_clear(uint64_t addr, uint64_t size)
@@ -1533,15 +1545,23 @@ void lx_vma_file(uint64_t addr, uint64_t size, int host, uint64_t off)
     }
 }
 
+uint64_t lx_vma_advice_end(uint64_t addr, uint64_t end, int advice)
+{
+    switch (advice) {
+    case 4: case 8: case 9: case 10: case 18: case 24: case 102:
+        return run_end(addr, end, V_SEALED | V_FILE | V_SHARED | V_LOCKED);
+    default: return end;
+    }
+}
+
 int64_t lx_vma_advise(uint64_t addr, uint64_t size, int advice, uint32_t perm)
 {
     uint64_t end = addr + size;
     bool anon = anon_private(addr, end);
-    bool sealed = any_flag(addr, end, V_SEALED);
     bool locked = any_flag(addr, end, V_LOCKED);
     switch (advice) {
     case 4: case 8: case 9: case 10: case 18: case 24: case 102:
-        if (sealed && anon && !(perm & RL_VM_W))
+        if (!(perm & RL_VM_W) && anon && (seg_at(addr).flags & V_SEALED))
             return -L_EPERM;
         break;
     default: break;
