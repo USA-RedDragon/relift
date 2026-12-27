@@ -1708,6 +1708,59 @@ TEST(open_tree_gives_a_path_descriptor_and_never_clones_a_mount)
     CHECK_EQ(sys(c, NR_open_tree_attr, (uint64_t)-100, F, 0x4, 0, 0), -L_EINVAL);
 }
 
+TEST(listmount_walks_the_active_guest_mount_table)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint32_t root[3] = { 0, 0, 0 };
+    lx_cred_seed(root, root, NULL, 0, true);
+    fixture();
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, str(M, "dd/sub"), 0755, 0), 0);
+    uint64_t parent_path = str(M, "dd"), child_path = str(M + 0x80, "dd/sub");
+    CHECK_EQ(sys(c, NR_mount, parent_path, parent_path, 0, 0x1000, 0), 0);
+    CHECK_EQ(sys(c, NR_mount, child_path, child_path, 0, 0x1000, 0), 0);
+    const uint64_t B = M + 0x400, R = M + 0x300;
+    uint64_t parent, child;
+    CHECK_EQ(sys(c, NR_statx, CWD, parent_path, 0, 0x4000, B), 0);
+    memcpy(&parent, at(B + 144), 8);
+    CHECK_EQ(sys(c, NR_statx, CWD, child_path, 0, 0x4000, B), 0);
+    memcpy(&child, at(B + 144), 8);
+    CHECK(child > parent);
+    uint64_t req[4] = { 24, parent, 0, 0 };
+    memcpy(at(R), req, sizeof(req));
+    CHECK_EQ(S4(c, NR_listmount, R, B, 64, 0), 1);
+    uint64_t found;
+    memcpy(&found, at(B), 8);
+    CHECK_EQ(found, child);
+    req[2] = child;
+    memcpy(at(R), req, sizeof(req));
+    CHECK_EQ(S4(c, NR_listmount, R, B, 64, 0), 0);
+    req[1] = UINT64_MAX;
+    req[2] = 0;
+    memcpy(at(R), req, sizeof(req));
+    int64_t count = S4(c, NR_listmount, R, B, 64, 1);
+    CHECK(count > 2 && count <= 64);
+    uint64_t ids[64];
+    memcpy(ids, at(B), (size_t)count * 8);
+    bool see_parent = false, see_child = false;
+    for (int64_t i = 0; i < count; ++i) {
+        if (i)
+            CHECK(ids[i] < ids[i - 1]);
+        see_parent |= ids[i] == parent;
+        see_child |= ids[i] == child;
+    }
+    CHECK(see_parent && see_child);
+    CHECK_EQ(S2(c, NR_umount2, child_path, 2), 0);
+    req[1] = parent;
+    memcpy(at(R), req, sizeof(req));
+    CHECK_EQ(S4(c, NR_listmount, R, B, 64, 0), 0);
+    req[1] = child;
+    memcpy(at(R), req, sizeof(req));
+    CHECK_EQ(S4(c, NR_listmount, R, B, 64, 0), -L_ENOENT);
+    CHECK_EQ(S2(c, NR_umount2, parent_path, 2), 0);
+}
+
 TEST(listmount_and_statmount_read_the_mounts)
 {
     T_SCOPED_DIR(d);

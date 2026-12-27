@@ -630,6 +630,16 @@ static int64_t sys_listmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int64_t rc = mnt_req(a[0], r);
     if (rc < 0)
         return rc;
+    if (lx_mnt_active()) {
+        if (r[3])
+            return -L_ENOENT;
+        uint64_t parent = r[1] == LSMT_ROOT_ID ? 0 : r[1];
+        if (r[1] != LSMT_ROOT_ID && parent < MNT_UNIQUE_ID_OFFSET)
+            return -L_EINVAL;
+        uint64_t guest_ids[LX_MNT_MAX];
+        rc = lx_mnt_list(parent, r[2], (flags & LISTMOUNT_REVERSE) != 0, guest_ids, (size_t)nr);
+        return rc > 0 && !lx_put_u64s(a[1], guest_ids, (size_t)rc) ? -L_EFAULT : rc;
+    }
     uint64_t *ids = nr ? malloc(nr * 8) : NULL;
     if (nr && !ids)
         return -L_ENOMEM;

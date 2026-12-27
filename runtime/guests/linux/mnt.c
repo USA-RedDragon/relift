@@ -23,7 +23,7 @@
 #include <string.h>
 
 enum {
-    MNT_MAX = 128,
+    MNT_MAX = LX_MNT_MAX,
     MNT_PATH = 1024,
     MNT_STR = 256,
     FSTYPE_LEN = 32,
@@ -1150,6 +1150,60 @@ static void mount_opts(uint32_t f, char *o, size_t cap)
 {
     snprintf(o, cap, "%s%s%s%s%s%s", (f & LX_MS_RDONLY) ? "ro" : "rw", (f & LX_MS_NOSUID) ? ",nosuid" : "", (f & LX_MS_NODEV) ? ",nodev" : "", (f & LX_MS_NOEXEC) ? ",noexec" : "",
              (f & LX_MS_NOATIME) ? ",noatime" : (f & LX_MS_STRICTATIME) ? "" : ",relatime", (f & LX_MS_NODIRATIME) ? ",nodiratime" : "");
+}
+
+static int mount_id_slot(uint64_t id)
+{
+    for (uint32_t k = 0; k < T->count; ++k) {
+        int i = T->live[k];
+        if (T->e[i].id == id)
+            return i;
+    }
+    return -1;
+}
+
+int64_t lx_mnt_list(uint64_t parent, uint64_t cursor, bool reverse, uint64_t *ids, size_t limit)
+{
+    uint64_t matches[MNT_MAX];
+    size_t n = 0;
+    lock();
+    int root = parent ? mount_id_slot(parent) : -1;
+    if (parent && root < 0) {
+        unlock();
+        return -L_ENOENT;
+    }
+    int parents[MNT_MAX];
+    if (parent) {
+        for (uint32_t k = 0; k < T->count; ++k) {
+            int i = T->live[k];
+            uint64_t up = T->e[i].parent;
+            parents[i] = up == T->e[i].id ? -1 : mount_id_slot(up);
+        }
+    }
+    for (uint32_t k = 0; k < T->count; ++k) {
+        int i = T->live[k];
+        uint64_t id = T->e[i].id;
+        if (i == root || (cursor && (reverse ? id >= cursor : id <= cursor)))
+            continue;
+        if (parent) {
+            int p = parents[i];
+            for (uint32_t depth = 0; p >= 0 && p != root && depth < T->count; ++depth)
+                p = parents[p];
+            if (p != root)
+                continue;
+        }
+        size_t at = n++;
+        while (at && (reverse ? id > matches[at - 1] : id < matches[at - 1])) {
+            matches[at] = matches[at - 1];
+            --at;
+        }
+        matches[at] = id;
+    }
+    unlock();
+    n = n < limit ? n : limit;
+    if (n)
+        memcpy(ids, matches, n * sizeof(*ids));
+    return (int64_t)n;
 }
 
 size_t lx_mnt_render(char *buf, size_t cap, bool info)

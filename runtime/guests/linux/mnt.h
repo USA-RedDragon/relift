@@ -21,6 +21,8 @@ enum {
     LX_MNT_TMPFS = 4,
 };
 
+#define LX_MNT_MAX 128
+
 /** @brief The mount flags a mount keeps, as MS_ flags. */
 enum {
     LX_MS_RDONLY = 1,
@@ -110,6 +112,9 @@ int64_t lx_mnt_resolve(const char *guest, bool follow, char *resolved, char *hos
 
 /** @brief The guest path of the directory guest descriptor fd is open on: 0, -EBADF or -ENOENT. */
 int64_t lx_fd_guest_dir(int fd, char *out, size_t cap);
+
+/** @brief Enumerates mount IDs in one guest subtree (parent=0 for the table), excluding the parent and the cursor. */
+int64_t lx_mnt_list(uint64_t parent, uint64_t cursor, bool reverse, uint64_t *ids, size_t limit);
 
 /** @brief Renders /proc/self/mountinfo (info) or /proc/self/mounts into buf: the length. */
 size_t lx_mnt_render(char *buf, size_t cap, bool info);
