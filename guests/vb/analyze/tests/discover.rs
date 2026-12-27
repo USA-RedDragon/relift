@@ -65,15 +65,48 @@ fn image(code: impl Fn(&mut Asm)) -> Vec<u8> {
     rom
 }
 
-#[test]
-fn an_unbounded_jump_table_is_reported_not_guessed() {
-    let rom = image(|a| {
+fn unbounded() -> Vec<u8> {
+    image(|a| {
         a.ld_b(0x10, 0, 20)
             .shl_i(2, 20)
             .movhi(0x0700, 20, 21)
             .ld_w(0x600, 21, 22)
             .jmp(22);
+    })
+}
+
+fn bounded() -> Vec<u8> {
+    let mut rom = image(|a| {
+        let top = a.here();
+        a.ld_b(0x10, 0, 20)
+            .cmp_i(2, 20)
+            .b(cond::NL, top)
+            .shl_i(2, 20)
+            .movhi(0x0700, 20, 21)
+            .ld_w(0x200, 21, 22)
+            .jmp(22);
     });
+    let mut t = Asm::new(0x0700_0200);
+    t.word(0xFFFF_0100).word(0x0700_0100);
+    t.place(&mut rom);
+    rom
+}
+
+fn ram() -> Vec<u8> {
+    image(|a| {
+        a.li(0x0500_0100, 10).jmp(10);
+    })
+}
+
+fn unknown_call() -> Vec<u8> {
+    image(|a| {
+        a.ld_w(0, 0, 10).movea(0x10, 0, 31).jmp(10).halt();
+    })
+}
+
+#[test]
+fn an_unbounded_jump_table_is_reported_not_guessed() {
+    let rom = unbounded();
     let r = analyze(&rom, Config::default());
     assert_eq!(
         r.count(&[UnresolvedKind::Jump]),
@@ -86,20 +119,7 @@ fn an_unbounded_jump_table_is_reported_not_guessed() {
 
 #[test]
 fn a_bounded_table_gives_each_target() {
-    let rom = image(|a| {
-        let top = a.here();
-        a.ld_b(0x10, 0, 20)
-            .cmp_i(2, 20)
-            .b(cond::NL, top)
-            .shl_i(2, 20)
-            .movhi(0x0700, 20, 21)
-            .ld_w(0x200, 21, 22)
-            .jmp(22);
-    });
-    let mut rom = rom;
-    let mut t = Asm::new(0x0700_0200);
-    t.word(0xFFFF_0100).word(0x0700_0100);
-    t.place(&mut rom);
+    let rom = bounded();
     let r = analyze(&rom, Config::default());
     assert!(r.unresolved.is_empty(), "{}", r.unresolved_text());
     assert_eq!(
@@ -113,9 +133,7 @@ fn a_bounded_table_gives_each_target() {
 
 #[test]
 fn a_jump_into_work_ram_and_an_unknown_call_are_reported() {
-    let rom = image(|a| {
-        a.li(0x0500_0100, 10).jmp(10);
-    });
+    let rom = ram();
     let r = analyze(&rom, Config::default());
     assert_eq!(
         r.count(&[UnresolvedKind::Ram]),
@@ -123,9 +141,7 @@ fn a_jump_into_work_ram_and_an_unknown_call_are_reported() {
         "{}",
         r.unresolved_text()
     );
-    let rom = image(|a| {
-        a.ld_w(0, 0, 10).movea(0x10, 0, 31).jmp(10).halt();
-    });
+    let rom = unknown_call();
     let r = analyze(&rom, Config::default());
     assert_eq!(
         r.count(&[UnresolvedKind::Jump]),
@@ -133,4 +149,108 @@ fn a_jump_into_work_ram_and_an_unknown_call_are_reported() {
         "{}",
         r.unresolved_text()
     );
+}
+
+fn cached() -> Vec<u8> {
+    let mut rom = synth::homebrew(LEN);
+    let mut reset = Asm::new(0xFFFF_FFF0);
+    reset.mov_i(2, 1).ldsr(1, 24).li(0x0700_0100, 1).jmp(1);
+    reset.place(&mut rom);
+    rom
+}
+
+fn stray() -> Vec<u8> {
+    let mut rom = synth::rom(&Spec {
+        len: LEN,
+        ..Spec::default()
+    });
+    let mut a = Asm::new(0xFFFF_FFF0);
+    a.li(0x0500_0100, 10).jmp(10);
+    a.place(&mut rom);
+    rom
+}
+
+/// Adds 1 to the first byte of cartridge RAM, copies it to work RAM's first
+/// byte and waits.
+fn counter() -> Vec<u8> {
+    let mut rom = synth::rom(&Spec {
+        len: LEN,
+        ..Spec::default()
+    });
+    let start = (0x1_0000_0000u64 - LEN as u64) as u32;
+    let mut a = Asm::new(start);
+    a.movhi(0x0600, 0, 10)
+        .ld_b(0, 10, 11)
+        .add_i(1, 11)
+        .st_b(11, 0, 10)
+        .movhi(0x0500, 0, 12)
+        .st_b(11, 0, 12);
+    let wait = a.here();
+    a.halt().b(cond::R, wait);
+    a.place(&mut rom);
+    rom
+}
+
+/// Exact semantic output at 2469af500. Each run records its first PC and
+/// one length digit per instruction. The input checksum is FNV-1a 64.
+fn snapshot(name: &str, rom: &[u8]) -> String {
+    use std::fmt::Write;
+
+    let r = analyze(rom, Config::default());
+    assert!(!r.stats.truncated, "{name}: incomplete walk");
+    let checksum = rom.iter().fold(0xcbf29ce484222325u64, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x100000001b3)
+    });
+    let mut s = format!("{name} {} {checksum:016x}\n", rom.len());
+    let mut next = None;
+    for (pc, len) in r.instructions {
+        if next != Some(pc) {
+            if next.is_some() {
+                s.push('\n');
+            }
+            write!(s, "code {pc:08x} ").unwrap();
+        }
+        assert!(matches!(len, 2 | 4));
+        write!(s, "{len}").unwrap();
+        next = Some(pc.wrapping_add(u32::from(len)));
+    }
+    s.push('\n');
+    for pc in r.entries {
+        writeln!(s, "entry {pc:08x}").unwrap();
+    }
+    for (site, targets) in r.tables {
+        for dest in targets {
+            writeln!(s, "edge {site:08x} {dest:08x}").unwrap();
+        }
+    }
+    for (site, kinds) in r.unresolved {
+        for kind in kinds {
+            writeln!(s, "open {site:08x} {kind:?}").unwrap();
+        }
+    }
+    s
+}
+
+#[test]
+fn discovery_matches_the_frozen_cartridges() {
+    let (steps, _) = synth::vsu_program(&synth::vsu_cases());
+    let mut expected = include_str!("parity.txt").lines();
+    for (name, rom) in [
+        ("homebrew", synth::homebrew(LEN)),
+        ("unbounded", unbounded()),
+        ("bounded", bounded()),
+        ("ram", ram()),
+        ("unknown-call", unknown_call()),
+        ("cached", cached()),
+        ("stray", stray()),
+        ("vsu", synth::vsu(LEN, &steps)),
+        ("timing", synth::timing(LEN)),
+        ("timing-hw", synth::timing_hw(LEN)),
+        ("counter", counter()),
+    ] {
+        for line in snapshot(name, &rom).lines() {
+            assert_eq!(Some(line), expected.next(), "{name}: discovery changed");
+        }
+    }
+    assert_eq!(expected.next(), None, "missing discovery records");
 }

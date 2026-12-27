@@ -1,0 +1,327 @@
+homebrew 65536 bd58bba9ceba69e7
+code 07000100 444424424242244424442442444422244244444444422
+code 07000400 24444244244422
+code fffffe00 2
+code fffffe10 442
+code fffffe20 2
+code fffffe30 2
+code fffffe40 2
+code ffffff60 2
+code ffffff80 2
+code ffffff90 2
+code ffffffa0 2
+code ffffffb0 2
+code ffffffc0 2
+code ffffffd0 2
+code fffffff0 442
+entry fffffe00
+entry fffffe10
+entry fffffe20
+entry fffffe30
+entry fffffe40
+entry ffffff60
+entry ffffff80
+entry ffffff90
+entry ffffffa0
+entry ffffffb0
+entry ffffffc0
+entry ffffffd0
+entry fffffff0
+edge 0700016e 07000170
+edge 0700016e 0700017c
+edge 0700016e 07000188
+unbounded 65536 eb8204105af2d0ca
+code ffff0100 42442
+code fffffe00 2
+code fffffe10 2
+code fffffe20 2
+code fffffe30 2
+code fffffe40 2
+code ffffff60 2
+code ffffff80 2
+code ffffff90 2
+code ffffffa0 2
+code ffffffb0 2
+code ffffffc0 2
+code ffffffd0 2
+code fffffff0 4
+entry fffffe00
+entry fffffe10
+entry fffffe20
+entry fffffe30
+entry fffffe40
+entry ffffff60
+entry ffffff80
+entry ffffff90
+entry ffffffa0
+entry ffffffb0
+entry ffffffc0
+entry ffffffd0
+entry fffffff0
+open ffff010e Jump
+bounded 65536 6b550ab9b6dcbe0e
+code 07000100 4222442
+code ffff0100 4222442
+code fffffe00 2
+code fffffe10 2
+code fffffe20 2
+code fffffe30 2
+code fffffe40 2
+code ffffff60 2
+code ffffff80 2
+code ffffff90 2
+code ffffffa0 2
+code ffffffb0 2
+code ffffffc0 2
+code ffffffd0 2
+code fffffff0 4
+entry fffffe00
+entry fffffe10
+entry fffffe20
+entry fffffe30
+entry fffffe40
+entry ffffff60
+entry ffffff80
+entry ffffff90
+entry ffffffa0
+entry ffffffb0
+entry ffffffc0
+entry ffffffd0
+entry fffffff0
+edge 07000112 07000100
+edge 07000112 ffff0100
+edge ffff0112 07000100
+edge ffff0112 ffff0100
+ram 65536 c8560b3ba2006d07
+code ffff0100 442
+code fffffe00 2
+code fffffe10 2
+code fffffe20 2
+code fffffe30 2
+code fffffe40 2
+code ffffff60 2
+code ffffff80 2
+code ffffff90 2
+code ffffffa0 2
+code ffffffb0 2
+code ffffffc0 2
+code ffffffd0 2
+code fffffff0 4
+entry fffffe00
+entry fffffe10
+entry fffffe20
+entry fffffe30
+entry fffffe40
+entry ffffff60
+entry ffffff80
+entry ffffff90
+entry ffffffa0
+entry ffffffb0
+entry ffffffc0
+entry ffffffd0
+entry fffffff0
+open ffff0108 Ram
+unknown-call 65536 b534845c15e471f0
+code ffff0100 442
+code fffffe00 2
+code fffffe10 2
+code fffffe20 2
+code fffffe30 2
+code fffffe40 2
+code ffffff60 2
+code ffffff80 2
+code ffffff90 2
+code ffffffa0 2
+code ffffffb0 2
+code ffffffc0 2
+code ffffffd0 2
+code fffffff0 4
+entry fffffe00
+entry fffffe10
+entry fffffe20
+entry fffffe30
+entry fffffe40
+entry ffffff60
+entry ffffff80
+entry ffffff90
+entry ffffffa0
+entry ffffffb0
+entry ffffffc0
+entry ffffffd0
+entry fffffff0
+open ffff0108 Jump
+cached 65536 93350e1da4a3922d
+code 07000100 444424424242244424442442444422244244444444422
+code 07000400 24444244244422
+code fffffe00 2
+code fffffe10 442
+code fffffe20 2
+code fffffe30 2
+code fffffe40 2
+code ffffff60 2
+code ffffff80 2
+code ffffff90 2
+code ffffffa0 2
+code ffffffb0 2
+code ffffffc0 2
+code ffffffd0 2
+code fffffff0 22442
+entry fffffe00
+entry fffffe10
+entry fffffe20
+entry fffffe30
+entry fffffe40
+entry ffffff60
+entry ffffff80
+entry ffffff90
+entry ffffffa0
+entry ffffffb0
+entry ffffffc0
+entry ffffffd0
+entry fffffff0
+edge 0700016e 07000170
+edge 0700016e 0700017c
+edge 0700016e 07000188
+stray 65536 cb713900d8ef82d9
+code ffff0000 2222222222222
+code fffffe00 4
+code fffffe10 4
+code fffffe20 4
+code fffffe30 4
+code fffffe40 4
+code ffffff60 4
+code ffffff80 4
+code ffffff90 4
+code ffffffa0 4
+code ffffffb0 4
+code ffffffc0 4
+code ffffffd0 4
+code fffffff0 442
+entry fffffe00
+entry fffffe10
+entry fffffe20
+entry fffffe30
+entry fffffe40
+entry ffffff60
+entry ffffff80
+entry ffffff90
+entry ffffffa0
+entry ffffffb0
+entry ffffffc0
+entry ffffffd0
+entry fffffff0
+open ffff0018 Jump
+open fffffff8 Ram
+vsu 65536 7bce9aeb7402cce4
+code 07000100 442444
+code 07000120 444444444224442224424424
+code fffffe00 2
+code fffffe10 2
+code fffffe20 2
+code fffffe30 2
+code fffffe40 2
+code ffffff60 2
+code ffffff80 2
+code ffffff90 2
+code ffffffa0 2
+code ffffffb0 2
+code ffffffc0 2
+code ffffffd0 2
+code fffffff0 442
+entry fffffe00
+entry fffffe10
+entry fffffe20
+entry fffffe30
+entry fffffe40
+entry ffffff60
+entry ffffff80
+entry ffffff90
+entry ffffffa0
+entry ffffffb0
+entry ffffffc0
+entry ffffffd0
+entry fffffff0
+timing 65536 1cdef19b5d2bc6a0
+code ffff0000 44444444422444444442244444444224444444422444444442244244444442244244444444222422
+code fffffe00 4
+code fffffe10 4
+code fffffe20 4
+code fffffe30 4
+code fffffe40 4
+code ffffff60 4
+code ffffff80 4
+code ffffff90 4
+code ffffffa0 4
+code ffffffb0 4
+code ffffffc0 4
+code ffffffd0 4
+code fffffff0 4
+entry fffffe00
+entry fffffe10
+entry fffffe20
+entry fffffe30
+entry fffffe40
+entry ffffff60
+entry ffffff80
+entry ffffff90
+entry ffffffa0
+entry ffffffb0
+entry ffffffc0
+entry ffffffd0
+entry fffffff0
+timing-hw 65536 63622c7490b4cc67
+code ffff0000 444422444444444444444444444442244444444444444224444444444444422444444444444442244444444444444224444424444444444224444424444444444422244444444444422
+code fffffe00 4
+code fffffe10 4
+code fffffe20 4
+code fffffe30 4
+code fffffe40 4
+code ffffff60 4
+code ffffff80 4
+code ffffff90 4
+code ffffffa0 4
+code ffffffb0 4
+code ffffffc0 4
+code ffffffd0 4
+code fffffff0 4
+entry fffffe00
+entry fffffe10
+entry fffffe20
+entry fffffe30
+entry fffffe40
+entry ffffff60
+entry ffffff80
+entry ffffff90
+entry ffffffa0
+entry ffffffb0
+entry ffffffc0
+entry ffffffd0
+entry fffffff0
+counter 65536 700a14bfccb71df3
+code ffff0000 44244422
+code fffffe00 4
+code fffffe10 4
+code fffffe20 4
+code fffffe30 4
+code fffffe40 4
+code ffffff60 4
+code ffffff80 4
+code ffffff90 4
+code ffffffa0 4
+code ffffffb0 4
+code ffffffc0 4
+code ffffffd0 4
+code fffffff0 4
+entry fffffe00
+entry fffffe10
+entry fffffe20
+entry fffffe30
+entry fffffe40
+entry ffffff60
+entry ffffff80
+entry ffffff90
+entry ffffffa0
+entry ffffffb0
+entry ffffffc0
+entry ffffffd0
+entry fffffff0
