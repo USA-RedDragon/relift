@@ -20,6 +20,36 @@ pub(super) struct Header<'a> {
 }
 
 impl Header<'_> {
+    pub(super) fn live_options(&self) -> Option<relift_gpu_amdgpu::lower::Options> {
+        let wave64 = self.wave64?;
+        let lanes = self.threads.into_iter().try_fold(1u32, u32::checked_mul)?;
+        let users = (self.rsrc2 >> 1) & 31;
+        let groups = (self.rsrc2 >> 7) & 7;
+        let components = (self.rsrc2 >> 11) & 3;
+        let blocks = (self.rsrc2 >> 15) & 0x1ff;
+        if !self.legacy_unique
+            || self.rsrc3 != 0
+            || self.rsrc2 & !0x00ff_9bbe != 0
+            || !(2..=16).contains(&users)
+            || components > 2
+            || blocks > 128
+            || !(1..=if wave64 { 64 } else { 32 }).contains(&lanes)
+        {
+            return None;
+        }
+        let mut o = relift_gpu_amdgpu::lower::Options::compute_wave(
+            users,
+            self.threads,
+            groups,
+            components,
+        );
+        o.workgroup.as_mut()?.lds_blocks = blocks;
+        o.wave64 = wave64;
+        o.float_mode = (self.rsrc1 >> 12) as u8;
+        o.ieee = self.rsrc1 & 0x800000 != 0;
+        Some(o)
+    }
+
     pub(super) fn legacy(&self) -> bool {
         self.legacy_unique
             && self.rsrc3 == 0

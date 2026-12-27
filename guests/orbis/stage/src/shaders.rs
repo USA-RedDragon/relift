@@ -223,6 +223,74 @@ fn live_view_root(program: &[Inst], users: u32) -> Option<(u32, i32)> {
     (pair + 1 < users && offset >= 0 && offset % 4 == 0).then_some((pair, offset))
 }
 
+/// A straight-line store stream through the unmodified first user pair.
+/// Keep the zero-offset root; the live shader checks each lane's address.
+fn direct_store_root(program: &[Inst]) -> Option<(u32, i32)> {
+    let mut base = false;
+    for i in program {
+        match i.name() {
+            "GLOBAL_STORE_DWORD" if i.field("SADDR") == Some(0) && i.field("LDS") == Some(0) => {
+                base |= i.field("OFFSET") == Some(0);
+            }
+            "S_ENDPGM" | "S_WAITCNT" | "S_WAITCNT_VSCNT" | "DS_WRITE_B32" | "DS_READ_B32"
+            | "DS_BPERMUTE_B32" | "V_MOV_B32" => {}
+            _ if i.encoding().name == "ENC_VOP2" => {}
+            _ => return None,
+        }
+    }
+    base.then_some((0, 0))
+}
+
+fn add_live(
+    catalog: &mut Catalog,
+    pc: u64,
+    h: &width::Header<'_>,
+    options: &Options,
+) -> Result<(), String> {
+    let (_, program) = reachable(h.code)?;
+    let users = options.user_sgprs;
+    let raw = program.iter().any(|i| i.field("SRSRC").is_some());
+    let root = if !raw {
+        direct_store_root(&program)
+    } else if buffer_window(&program, users).is_err() {
+        live_view_root(&program, users)
+    } else {
+        None
+    };
+    let (pair, first) = root.ok_or("no proven live view root")?;
+    let key = Compute {
+        code: h
+            .code
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(u32::from_le_bytes)
+            .collect(),
+        rsrc2: h.rsrc2,
+        mode: h.rsrc1 & 0x8ff000,
+        group_store: false,
+        threads: h.threads,
+        wave64: options.wave64,
+    };
+    if let std::collections::btree_map::Entry::Vacant(slot) = catalog.entry(key) {
+        let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v1(&program, options)
+            .map_err(|e| e.to_string())?;
+        slot.insert(Kernel {
+            source: pc,
+            spv,
+            pair,
+            raw,
+            first,
+            bytes: 0,
+            group_stride: 0,
+            recipe: None,
+            view_abi: 1,
+        });
+    }
+    Ok(())
+}
+
 fn add(
     catalog: &mut Catalog,
     pc: u64,
@@ -286,35 +354,7 @@ fn add(
         } else {
             None
         };
-        if wave64
-            && native
-            && raw
-            && !multi_lane
-            && declared == Some(true)
-            && rsrc2 == (0x80 | (users << 1))
-            && recipe.is_none()
-            && buffer_window(&program, users).is_err()
-            && let Some((pair, first)) = live_view_root(&program, users)
-        {
-            let mut options = Options::compute_wave(users, threads, 1, 0);
-            options.wave64 = true;
-            options.float_mode = (mode >> 12) as u8;
-            options.ieee = mode & 0x800000 != 0;
-            let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v1(&program, &options)
-                .map_err(|e| e.to_string())?;
-            slot.insert(Kernel {
-                source: pc,
-                spv,
-                pair,
-                raw,
-                first,
-                bytes: 0,
-                group_stride: 0,
-                recipe: None,
-                view_abi: 1,
-            });
-            continue;
-        }
+
         let (buffer, group_stride) = if let Some((quad, first, bytes, _)) = &recipe {
             (Some((*quad, *first, *bytes)), 0)
         } else if multi_lane {
@@ -460,13 +500,25 @@ fn referenced(p: &Program, loads: &[(u64, &[u8])], catalog: &mut Catalog, widths
             continue;
         };
         widths.insert(pc, &h);
-        if h.legacy() {
-            headers.push((pc, h));
+        let live = h.live_options();
+        if h.legacy() || live.is_some() {
+            headers.push((pc, h, live));
         }
     }
-    for (pc, mut h) in headers {
-        h.wave64 = widths.resolve(pc, h.code);
-        if let Err(e) = add_header(catalog, pc, &h) {
+    for (pc, mut h, live) in headers {
+        if h.legacy() {
+            h.wave64 = widths.resolve(pc, h.code);
+            match add_header(catalog, pc, &h) {
+                Ok(()) => continue,
+                Err(e) if live.is_none() => {
+                    eprintln!("warning: PS5 gfx10.3 compute at {pc:#x} omitted: {e}");
+                }
+                Err(_) => {}
+            }
+        }
+        if let Some(options) = live
+            && let Err(e) = add_live(catalog, pc, &h, &options)
+        {
             eprintln!("warning: PS5 gfx10.3 compute at {pc:#x} omitted: {e}");
         }
     }

@@ -101,26 +101,162 @@ fn native_raw_x_grid_proves_disjoint_group_stride() {
     assert!(err.contains("X groups have overlapping windows"), "{err}");
 }
 
+const CHAIN: [u32; 12] = [
+    0xf4041a80, 0xfa000010, 0xbf8c0000, 0xf4080435, 0xfa000020, 0xbf8c0000, 0xe0300000, 0x80040000,
+    0xbf8c0000, 0xe0700004, 0x80040000, 0xbf810000,
+];
+
+fn referenced_catalog(shader: &[u32], states: &[([u32; 3], u32, Option<bool>)]) -> Catalog {
+    use relift_orbis_formats::synth::{self, Spec};
+    let mut code = vec![0; 512 + 256 * states.len()];
+    code[0] = 0xc3;
+    let shader = bytes(shader);
+    code[256..256 + shader.len()].copy_from_slice(&shader);
+    let mut pointers = Vec::new();
+    for (i, &([x, y, z], rsrc2, wave64)) in states.iter().enumerate() {
+        let start = 512 + i * 256;
+        let slot = (i as u64 + 1) * 16;
+        pointers.extend([(slot, start as u64), (slot + 8, 256)]);
+        let h = &mut code[start..start + 256];
+        h[..8].copy_from_slice(b"1234\x18\0\0\0");
+        h[32..40].copy_from_slice(&64u64.to_le_bytes());
+        h[64..68].copy_from_slice(&256u32.to_le_bytes());
+        h[68..72].copy_from_slice(&(shader.len() as u32).to_le_bytes());
+        if let Some(wide) = wave64 {
+            h[40..48].copy_from_slice(&152u64.to_le_bytes());
+            h[88..90].copy_from_slice(&20u16.to_le_bytes());
+            h[208..212].copy_from_slice(&(u32::from(!wide) << 15).to_le_bytes());
+        }
+        h[92] = 8;
+        h[96..160].copy_from_slice(&bytes(&[
+            0x207, x, 0x208, y, 0x209, z, 0x20c, 0, 0x20d, 0, 0x212, 0xc0000, 0x213, rsrc2, 0x228,
+            0,
+        ]));
+    }
+    let elf = synth::build_with_pointers(
+        &Spec {
+            code,
+            ps5_tags: true,
+            ..Spec::default()
+        },
+        &pointers,
+    );
+    let p = Program::parse(&synth::ps5_self(&elf, 0, 0)).unwrap();
+    let mut shaders = Shaders::default();
+    shaders.discover(&p, &relift_orbis::discover(&p)).unwrap();
+    shaders.compute
+}
+
+#[test]
+fn live_views_use_each_referenced_headers_exact_wave_and_launch() {
+    let states = [
+        ([8, 8, 1], 0x0984, Some(true)),
+        ([4, 4, 4], 0x1384, Some(true)),
+        ([64, 1, 1], 0x84, Some(true)),
+        ([8, 4, 1], 0x0904, Some(false)),
+        ([3, 2, 2], 0x1004, Some(false)),
+        ([3, 2, 2], 0x1004, Some(true)),
+    ];
+    let control = referenced_catalog(&CHAIN, &[([1; 3], 0x84, Some(true))]);
+    assert_eq!(control.len(), 1);
+    let mut mixed = states.to_vec();
+    mixed.push(([7, 1, 1], 0x84, None));
+    let catalog = referenced_catalog(&CHAIN, &mixed);
+    let mut c = String::new();
+    let (_, count) = emit(&catalog, &mut c).unwrap();
+    eprintln!("live catalog: singleton={} exact={count}", control.len());
+    assert_eq!(count, states.len());
+    assert_eq!(c.matches(".view_abi = 1").count(), count);
+    let (_, program) = reachable(&bytes(&CHAIN)).unwrap();
+    for (threads, rsrc2, wave) in states {
+        let wave64 = wave.unwrap();
+        let (_, kernel) = catalog
+            .iter()
+            .find(|(k, _)| (k.threads, k.rsrc2, k.wave64) == (threads, rsrc2, wave64))
+            .unwrap();
+        let mut o = Options::compute_wave(2, threads, (rsrc2 >> 7) & 7, (rsrc2 >> 11) & 3);
+        o.wave64 = wave64;
+        o.float_mode = 0xc0;
+        o.ieee = false;
+        let expected = relift_gpu_amdgpu::lower::lower_ps5_live_v1(&program, &o).unwrap();
+        assert_eq!(kernel.spv, expected);
+    }
+}
+
+const IDS: [u32; 28] = [
+    0x7e060208, 0x7e080209, 0x7e0a020a, 0x340c0283, 0x340e0486, 0x380c0d00, 0x380c0d07, 0x340e0686,
+    0x380c0d07, 0x340e0887, 0x380c0d07, 0x340e0a88, 0x380c0d07, 0x340c0c85, 0xdc708000, 0x00000006,
+    0xdc708004, 0x00000106, 0xdc708008, 0x00000206, 0xdc70800c, 0x00000306, 0xdc708010, 0x00000406,
+    0xdc708014, 0x00000506, 0xbbfd0000, 0xbf810000,
+];
+
+const LDS: [u32; 12] = [
+    0x7e020280, 0x7e0402a5, 0xd8340000, 0x00000201, 0xbf8c0000, 0xd8d80000, 0x03000001, 0xbf8c0000,
+    0xdc708000, 0x00000301, 0xbbfd0000, 0xbf810000,
+];
+
+#[test]
+fn live_views_preserve_direct_store_ids_and_lds_allocation() {
+    let cases = [
+        ("ids98", IDS.as_slice(), [8, 8, 1], 0x1390, 7, 2, 0),
+        ("lds98", LDS.as_slice(), [1; 3], 0x8010, 0, 0, 1),
+    ];
+    let mut counts = Vec::new();
+    for (name, shader, threads, rsrc2, groups, components, blocks) in cases {
+        let catalog = referenced_catalog(shader, &[(threads, rsrc2, Some(true))]);
+        let mut c = String::new();
+        let (_, count) = emit(&catalog, &mut c).unwrap();
+        eprintln!("live catalog: {name}={count}");
+        counts.push(count);
+        let (_, program) = reachable(&bytes(shader)).unwrap();
+        let mut o = Options::compute_wave(8, threads, groups, components);
+        o.wave64 = true;
+        o.float_mode = 0xc0;
+        o.ieee = false;
+        o.workgroup.as_mut().unwrap().lds_blocks = blocks;
+        let expected = relift_gpu_amdgpu::lower::lower_ps5_live_v1(&program, &o).unwrap();
+        for (key, kernel) in catalog {
+            assert!(key.wave64 && !key.group_store && !kernel.raw);
+            assert_eq!((key.threads, key.rsrc2), (threads, rsrc2));
+            assert_eq!((kernel.view_abi, kernel.pair, kernel.first), (1, 0, 0));
+            assert_eq!(kernel.spv, expected);
+            assert!(c.contains(".pointer_pair = 1, .raw_buffer = false, .displacement = 0"));
+        }
+    }
+    assert_eq!(counts, [1, 1]);
+}
+
+#[test]
+fn live_views_refuse_invalid_state_and_unproven_roots() {
+    let invalid = [
+        ([0, 1, 1], 0x84, Some(false)),
+        ([33, 1, 1], 0x84, Some(false)),
+        ([4, 4, 5], 0x84, Some(true)),
+        ([u32::MAX, u32::MAX, 1], 0x84, Some(true)),
+        ([2, 1, 1], 0x84, None),
+        ([1; 3], 0x85, Some(true)),
+        ([1; 3], 0x484, Some(true)),
+        ([1; 3], 0x1884, Some(true)),
+        ([1; 3], 0x408084, Some(true)),
+        ([1; 3], 0xa2, Some(true)),
+    ];
+    assert!(referenced_catalog(&CHAIN, &invalid).is_empty());
+    assert!(referenced_catalog(&LDS, &[([1; 3], 0x10, Some(true))]).is_empty());
+    let state = [([8, 8, 1], 0x1390, Some(true))];
+    for prefix in [0xbe800380, 0xbf8a0000] {
+        let mut shader = vec![prefix];
+        shader.extend(IDS);
+        assert!(referenced_catalog(&shader, &state).is_empty());
+    }
+    let mut wrong_pair = IDS;
+    wrong_pair[15] |= 8 << 16;
+    assert!(referenced_catalog(&wrong_pair, &state).is_empty());
+}
+
 #[test]
 fn native_scalar_pointer_chain_gets_a_checked_view_catalog_entry() {
-    let shader = [
-        0xf4041a80, 0xfa000010, 0xbf8c0000, 0xf4080435, 0xfa000020, 0xbf8c0000, 0xe0300000,
-        0x80040000, 0xbf8c0000, 0xe0700004, 0x80040000, 0xbf810000,
-    ];
-    let mut catalog = Catalog::new();
-    let result = add(
-        &mut catalog,
-        0x300,
-        &bytes(&shader),
-        0x84,
-        0xc0000,
-        [1, 1, 1],
-        Some(width::Extent {
-            bytes: shader.len() * 4,
-            wave64: Some(true),
-        }),
-    );
-    assert!(result.is_ok(), "checked view catalog admission: {result:?}");
+    let catalog = referenced_catalog(&CHAIN, &[([1; 3], 0x84, Some(true))]);
+    assert_eq!(catalog.len(), 1);
     let mut c = String::new();
     emit(&catalog, &mut c).unwrap();
     assert!(c.contains(".view_abi = 1"));
