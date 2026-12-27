@@ -40,6 +40,9 @@ pub fn region(p: &Program, found: &Discovered) -> Result<Plan, String> {
                 .functions
                 .get(&at)
                 .ok_or("native-x64-unproved-edge: function")?;
+            if f.kind == relift_analyze::EntryKind::Root(relift_guest::RootKind::Table) {
+                return Err("native-x64-unproved-edge: continuation".into());
+            }
             pending.extend(f.calls.iter().map(|&(target, _)| target));
         }
     }

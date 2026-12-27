@@ -31,6 +31,7 @@ use relift_ir::{Block, Flow, IoKind, Next, Op, Reg, Value};
 
 use crate::consts;
 
+pub(crate) mod continuations;
 mod tail;
 
 /// The most instructions between the conditional branch and the jump.

@@ -622,7 +622,7 @@ pub fn emit_with(
     let mut out = Output::default();
     out.undefined = emit_core(
         fe,
-        (&heads, &[]),
+        (&heads, &[], &BTreeMap::new()),
         overrides,
         opts,
         on,
@@ -844,6 +844,30 @@ pub fn emit_reusing_grouped(
     on: &mut dyn FnMut(usize, usize),
     sink: &mut dyn FnMut(File),
 ) -> usize {
+    emit_with_owners(
+        fe,
+        from,
+        overrides,
+        opts,
+        (groups, &BTreeMap::new()),
+        on,
+        sink,
+    )
+}
+
+/// Like [`emit_reusing_grouped`], with independent dispatch entries attributed
+/// to an enclosing guest function. These entries are not direct-call or
+/// inlining candidates. Hooks remain keyed by actual instruction address.
+pub fn emit_with_owners(
+    fe: &(dyn Frontend + Sync),
+    from: &Stream<'_>,
+    overrides: &[Override],
+    opts: &Options,
+    placement: (&[&[u64]], &BTreeMap<u64, u64>),
+    on: &mut dyn FnMut(usize, usize),
+    sink: &mut dyn FnMut(File),
+) -> usize {
+    let (groups, owners) = placement;
     let Stream { heads, lend, store } = *from;
     assert!(store.is_none() || opts.indexed_guard_handler(fe).is_none());
     let salt = reuse::salt(fe, opts);
@@ -859,7 +883,7 @@ pub fn emit_reusing_grouped(
     };
     emit_core(
         fe,
-        (heads, groups),
+        (heads, groups, owners),
         overrides,
         opts,
         on,
@@ -953,14 +977,14 @@ type Programs<'c> = dyn FnMut(&[usize], &BTreeMap<u64, Target>) -> Vec<(u64, cal
 /// run of indices into them, and gives each file to `sink`.
 fn emit_core(
     fe: &dyn Frontend,
-    layout: (&[Head], &[&[u64]]),
+    layout: (&[Head], &[&[u64]], &BTreeMap<u64, u64>),
     overrides: &[Override],
     opts: &Options,
     on: &mut dyn FnMut(usize, usize),
     code: (&mut Programs<'_>, &mut Compute<'_>),
     sink: &mut dyn FnMut(File),
 ) -> usize {
-    let (heads, groups) = layout;
+    let (heads, groups, owners) = layout;
     let (programs, compute) = code;
     let mut targets: BTreeMap<u64, Target> = heads
         .iter()
@@ -996,6 +1020,9 @@ fn emit_core(
     let kept: Vec<usize> = (0..heads.len())
         .filter(|&k| targets.get(&heads[k].entry).is_some_and(|t| t.lifted))
         .collect();
+    for pc in owners.keys() {
+        targets.remove(pc);
+    }
     for o in &opts.calls {
         if targets.get(&o.entry).is_none_or(|t| t.lifted) {
             targets.insert(
@@ -1015,7 +1042,10 @@ fn emit_core(
     let shape = callee::Shape::of(fe);
     let solve = shape.any() && !opts.trampoline;
     if solve || regions_enabled(opts) {
-        let progs: BTreeMap<u64, callee::Prog> = programs(&kept, &targets).into_iter().collect();
+        let progs: BTreeMap<u64, callee::Prog> = programs(&kept, &targets)
+            .into_iter()
+            .filter(|(pc, _)| !owners.contains_key(pc))
+            .collect();
         if solve {
             for (e, k) in callee::solve(&shape, &progs) {
                 if let Some(t) = targets.get_mut(&e).filter(|t| t.lifted) {
@@ -1039,6 +1069,7 @@ fn emit_core(
         fns: Vec::new(),
     });
     let mut w = Shards {
+        owners,
         header: format!(
             "{}#include \"{PRELUDE_NAME}\"\n{}",
             includes(fe),
@@ -1284,6 +1315,7 @@ enum ShardWindow {
 
 /// The shards written so far.
 struct Shards<'a> {
+    owners: &'a BTreeMap<u64, u64>,
     header: String,
     indexed_guard_handler: Option<&'static str>,
     opts: &'a Options,
@@ -1379,7 +1411,7 @@ impl Shards<'_> {
                 infos,
                 "    {{ UINT64_C({:#x}), UINT64_C({:#x}), {}u, {}, {}, {}, {} }},",
                 f.entry,
-                f.fn_addr,
+                self.owners.get(&f.fn_addr).copied().unwrap_or(f.fn_addr),
                 u32::try_from(size).unwrap_or(u32::MAX),
                 f.flags,
                 f.host,

@@ -248,7 +248,7 @@ pub(super) fn discover_input(
         }
     }
     unlifted.sort_by_key(|u| u.at);
-    Discovered {
+    let mut result = Discovered {
         module,
         layout,
         pointers: pointer_roots,
@@ -257,7 +257,9 @@ pub(super) fn discover_input(
         instructions,
         library_calls,
         unresolved: unresolved.into_iter().collect(),
-    }
+    };
+    result.add_continuations(p, ordered, None);
+    result
 }
 
 fn host_name(entry: u64) -> String {
@@ -280,6 +282,74 @@ pub fn lift_ordered(p: &Program, ordered: bool) -> Lifted {
 }
 
 impl Discovered {
+    /// Add dispatch copies only within the supplied exact function starts.
+    /// Omit the filter for all unresolved transfers in unwind records.
+    pub fn add_continuations(
+        &mut self,
+        p: &Program,
+        ordered: bool,
+        only: Option<&BTreeSet<u64>>,
+    ) -> relift_analyze::ContinuationStats {
+        let fe = frontend(p, ordered);
+        let unresolved: BTreeSet<_> = self.unresolved.iter().copied().collect();
+        let ranges = p.function_ranges();
+        let mut high = 0;
+        let mut ambiguous = 0;
+        let selected: Vec<_> = ranges
+            .iter()
+            .enumerate()
+            .filter_map(|(i, r)| {
+                let overlap = high > r.start || ranges.get(i + 1).is_some_and(|n| n.start < r.end);
+                high = high.max(r.end);
+                if !(only.is_none_or(|set| set.contains(&r.start))
+                    && unresolved.range(r.clone()).next().is_some())
+                {
+                    return None;
+                }
+                if overlap {
+                    ambiguous += 1;
+                    return None;
+                }
+                Some(r.clone())
+            })
+            .collect();
+        let mut stats =
+            relift_analyze::continuations(&fe, &self.module, &mut self.layout, &selected);
+        stats.ambiguous += ambiguous;
+        if stats.owners.is_empty() {
+            return stats;
+        }
+        let mut fresh = BTreeSet::new();
+        let mut misses = unresolved;
+        let slots = p.import_slots();
+        for entry in stats.owners.keys() {
+            let o = &self.layout.functions[entry];
+            for (pc, i) in o.lift(&fe, &self.module).insts {
+                fresh.insert(pc);
+                if let Insn::Lifted(b) = i
+                    && matches!(b.exit.next, Next::Dynamic(_))
+                    && matches!(b.exit.flow, Flow::Jump | Flow::Call { .. })
+                {
+                    if let Some(import) = slot_target(&b, &slots).and_then(|s| p.import_at(s)) {
+                        self.library_calls.insert(pc, import.clone());
+                    } else {
+                        misses.insert(pc);
+                    }
+                }
+            }
+        }
+        for (e, o) in &self.layout.functions {
+            if !stats.owners.contains_key(e) {
+                for pc in o.pcs() {
+                    fresh.remove(&pc);
+                }
+            }
+        }
+        self.instructions += fresh.len();
+        self.unresolved = misses.into_iter().collect();
+        stats
+    }
+
     /// Identifies a unit's module, frontend, effective options and lifting code.
     pub fn emit_key(&self, p: &Program, ordered: bool, tool: &str, unit: &str) -> String {
         let input = crate::checkpoint::input_key(p, ordered, tool, &self.module);
@@ -363,7 +433,19 @@ impl Discovered {
             lend: &lend,
             store,
         };
-        relift_emit::emit_reusing(&fe, &from, &[], &opts, &mut |_, _| {}, sink)
+        let starts = p.function_ranges();
+        let mut owners = BTreeMap::new();
+        for o in &outlines {
+            if o.kind == EntryKind::Root(RootKind::Table)
+                && let Some(i) = starts
+                    .partition_point(|r| r.start <= o.entry)
+                    .checked_sub(1)
+                && starts[i].contains(&o.entry)
+            {
+                owners.insert(o.entry, starts[i].start);
+            }
+        }
+        relift_emit::emit_with_owners(&fe, &from, &[], &opts, (&[], &owners), &mut |_, _| {}, sink)
     }
 }
 
