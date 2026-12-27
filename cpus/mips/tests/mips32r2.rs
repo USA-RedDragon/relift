@@ -64,8 +64,59 @@ fn startup_slice_executes_with_both_byte_orders() {
     }
 }
 
+#[test]
+fn conditional_moves_preserve_or_replace_the_destination() {
+    for endian in [Endian::Big, Endian::Little] {
+        for (funct, zero) in [(0x0a, true), (0x0b, false)] {
+            for rt in [0, 9] {
+                for rd in [0, 8, 9, 10] {
+                    for predicate in [0, 0x8000_0000] {
+                        let word = (8 << 21) | (rt << 16) | (rd << 11) | funct;
+                        let lifted = lift::lift(0x1000, &bytes(word, endian), None, endian)
+                            .unwrap_or_else(|err| panic!("conditional move {word:#010x}: {err}"));
+                        let mut state = State::new(32);
+                        state.regs[8] = 0x89ab_4567;
+                        state.regs[9] = predicate;
+                        state.regs[10] = 42;
+                        let mut want = state.regs.clone();
+                        if rd != 0 && (rt == 0 || predicate == 0) == zero {
+                            want[rd as usize] = want[8];
+                        }
+                        let mut mem = FlatMemory {
+                            base: 0,
+                            bytes: vec![],
+                        };
+                        let out =
+                            interp::run(&lifted.block, &mut state, &mut mem, &mut NoIntrinsics)
+                                .expect("conditional move runs");
+                        assert_eq!(out.next, 0x1004);
+                        assert_eq!(state.regs, want, "{endian:?} {word:#010x}");
+                        assert!(!lifted.block.insts.iter().any(|i| {
+                            matches!(i.op, Op::Tick(_) | Op::TickIf(..) | Op::Intrinsic(_))
+                        }));
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn memory_word(opcode: u32, target: u32, offset: i16) -> u32 {
     (opcode << 26) | (8 << 21) | (target << 16) | u32::from(offset as u16)
+}
+
+#[test]
+fn partial_words_lift_for_every_offset_and_byte_order() {
+    for endian in [Endian::Big, Endian::Little] {
+        for opcode in [0x22, 0x26, 0x2a, 0x2e] {
+            for offset in -4..0 {
+                let word = memory_word(opcode, 9, offset);
+                let lifted = lift::lift(0x1000, &bytes(word, endian), None, endian)
+                    .unwrap_or_else(|err| panic!("partial memory word {word:#010x}: {err}"));
+                assert!(lifted.block.verify().is_ok());
+            }
+        }
+    }
 }
 
 fn run_memory(

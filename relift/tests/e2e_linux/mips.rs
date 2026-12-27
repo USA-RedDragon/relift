@@ -42,15 +42,135 @@ fn mips_o32_little_endian_aligned_memory() {
     );
 }
 
+#[test]
+fn mips_o32_big_endian_unaligned_memory() {
+    unaligned("mips", false);
+}
+
+#[test]
+fn mips_o32_little_endian_unaligned_memory() {
+    unaligned("mipsel", true);
+}
+
+fn unaligned(arch: &str, little: bool) {
+    let seed = [
+        0xfd, 0x8e, 0x7b, 0x0c, 0x11, 0x83, 0x25, 0xe7, 0x49, 0xdb, 0x6d, 0xff, 0xab, 0x5c, 0xcf,
+        0x70,
+    ];
+    let sentinel = [0x91, 0xa2, 0xb3, 0xc4];
+    let mut stdout = Vec::new();
+    let mut record = |mut reg: [u8; 4], mem: [u8; 16]| {
+        if little {
+            reg.reverse();
+        }
+        stdout.extend(reg);
+        stdout.extend(mem);
+    };
+    for (store, left) in [(false, true), (false, false), (true, true), (true, false)] {
+        for address in 4..12 {
+            let word = address & !3;
+            let pivot = if little { 3 - address % 4 } else { address % 4 };
+            let mut reg = sentinel;
+            let mut mem = seed;
+            let (first, last, reg_start) = if left {
+                (pivot, 4, 0)
+            } else {
+                (0, pivot + 1, 3 - pivot)
+            };
+            for (r, m) in (reg_start..).zip(first..last) {
+                let m = word + if little { 3 - m } else { m };
+                if store {
+                    mem[m] = reg[r];
+                } else {
+                    reg[r] = mem[m];
+                }
+            }
+            record(reg, mem);
+        }
+    }
+    for store in [false, false, true, true] {
+        for address in 4..8 {
+            let mut reg = sentinel;
+            let mut mem = seed;
+            if store {
+                let mut bytes = reg;
+                if little {
+                    bytes.reverse();
+                }
+                mem[address..address + 4].copy_from_slice(&bytes);
+            } else {
+                reg.copy_from_slice(&mem[address..address + 4]);
+                if little {
+                    reg.reverse();
+                }
+            }
+            record(reg, mem);
+        }
+    }
+    check_program(arch, 4001, include_bytes!("mips_unaligned.S"), &stdout, 0);
+}
+
+#[test]
+fn mips_o32_big_endian_shifts_and_rotates() {
+    check_program(
+        "mips",
+        4001,
+        include_bytes!("mips_shift.S"),
+        b"mips shift\n",
+        15,
+    );
+}
+
+#[test]
+fn mips_o32_little_endian_shifts_and_rotates() {
+    check_program(
+        "mipsel",
+        4246,
+        include_bytes!("mips_shift.S"),
+        b"mips shift\n",
+        15,
+    );
+}
+
+#[test]
+fn mips_o32_big_endian_conditional_moves() {
+    conditional_moves("mips", u32::to_be_bytes);
+}
+
+#[test]
+fn mips_o32_little_endian_conditional_moves() {
+    conditional_moves("mipsel", u32::to_le_bytes);
+}
+
+fn conditional_moves(arch: &str, encode: fn(u32) -> [u8; 4]) {
+    let source = 0x89ab_4567;
+    let mut stdout = Vec::new();
+    for zero in [false, true] {
+        for dest in [2, 0, 1, 3] {
+            for predicate in [0, u32::MAX] {
+                let mut row = [source, predicate, 42, 0];
+                if dest != 3 && (predicate == 0) == zero {
+                    row[dest] = source;
+                }
+                stdout.extend(row.into_iter().flat_map(encode));
+            }
+        }
+    }
+    check_program(arch, 4001, include_bytes!("mips_movcond.S"), &stdout, 0);
+}
+
 fn check_program(arch: &str, exit_nr: u32, assembly: &[u8], stdout: &[u8], code: i32) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("ld.lld"),
     ) else {
+        assert!(std::env::var_os("RELIFT_TEST_MIPS_REQUIRE_QEMU").is_none());
         relift_build::skip_test("no clang with ld.lld on PATH");
         return;
     };
-    let root = super::tiny::scratch(&format!("{arch}-{code}"));
+    static NEXT_FIXTURE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let id = NEXT_FIXTURE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let root = super::tiny::scratch(&format!("{arch}-{code}-{id}"));
     let source = root.join("start.S");
     let image = root.join("start");
     relift_cache::write_if_changed(&source, assembly).unwrap();
@@ -79,6 +199,7 @@ fn check_program(arch: &str, exit_nr: u32, assembly: &[u8], stdout: &[u8], code:
         let oracle = relift_proc::command("timeout")
             .args(["-k", "10", "10"])
             .arg(qemu)
+            .args(["-cpu", "24Kc"])
             .current_dir(&root)
             .arg(&image)
             .output()
