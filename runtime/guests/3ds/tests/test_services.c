@@ -366,6 +366,41 @@ TEST(cfg_answers_the_blocks_libctru_reads)
     CHECK_EQ(ctr_p.exit_code, RL_EXIT_SOFTWARE);
 }
 
+TEST(boss_caller_sessions_report_missing_tasks_without_creating_them)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t user = service(c, "boss:U"), out[16];
+    CHECK(user != 0);
+    uint32_t priv = service(c, "boss:P");
+    CHECK(priv != 0);
+    uint32_t init[] = { 0x00010082u, 123, 0, 0x20, 0 };
+    CHECK_EQ(request(c, user, init, 5, out), RL_OK);
+    CHECK_EQ(out[0], 0x00010040u);
+    CHECK_EQ(out[1], CTR_OK);
+    ctr_write(BUF, "job", 4);
+    uint32_t cancel[] = { 0x001E0042u, 4, 0x4A, BUF };
+    CHECK_EQ(request(c, user, cancel, 4, out), RL_OK);
+    CHECK_EQ(out[0], 0x001E0042u);
+    CHECK_EQ(out[1], 0xC8A0F833u);
+    CHECK_EQ(out[2], 0x4Au);
+    CHECK_EQ(out[3], BUF);
+    init[0] = 0x04010082u;
+    init[1] = 0;
+    CHECK_EQ(request(c, priv, init, 5, out), RL_OK);
+    CHECK_EQ(out[0], 0x04010040u);
+    CHECK_EQ(out[1], CTR_OK);
+    uint32_t state[] = { 0x00200082u, 4, 0, 0x4A, BUF };
+    CHECK_EQ(request(c, priv, state, 5, out), RL_OK);
+    CHECK_EQ(out[0], 0x00200102u);
+    CHECK_EQ(out[1], 0xC8A0F833u);
+    CHECK_EQ(out[5], 0x4Au);
+    CHECK_EQ(out[6], BUF);
+    init[1] = 123;
+    CHECK_EQ(request(c, priv, init, 5, out), RL_PENDING);
+}
+
 TEST(soc_offline_descriptors_close_and_reset_with_the_buffer)
 {
     if (!T_FIXTURE(boot()))
