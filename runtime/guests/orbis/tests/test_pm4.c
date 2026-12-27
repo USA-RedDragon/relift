@@ -507,6 +507,49 @@ static rlvk_result RLVK_CALL fail_submit(rlvk_handle queue, uint32_t count, cons
     return RLVK_ERROR_OUT_OF_DEVICE_MEMORY;
 }
 
+TEST(pm4_gfx10_index_offset_and_parser_order)
+{
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(p != NULL);
+    p->write = write_mem;
+    uint32_t words[] = {
+        hdr(0x7A, 2), 0x20000243, 1,
+        hdr(0x26, 2), BASE + 0x400, 1,
+        hdr(0x13, 1), 5,
+        hdr(RL_PM4_WRITE_DATA, 4), (1u << 20) | (5u << 8), BASE + 15 * 4, 0, hdr(0x35, 4),
+        hdr(0x42, 1), 0,
+        ~hdr(0x35, 4), 5, 2, 3, 0,
+    };
+    memcpy(g_mem, words, sizeof words);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK_EQ(s.draws, 1);
+    CHECK_EQ(s.draw.opcode, 0x35);
+    CHECK_EQ(s.draw.index_addr, (UINT64_C(1) << 32) + BASE + 0x408);
+    CHECK_EQ(s.draw.count, 3);
+    CHECK_EQ(s.draw.index_stride, 4);
+    g_mem[8] = hdr(RL_PM4_NOP, 4);
+    g_mem[7] = 4;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(strstr(p->error, "INDEX_BUFFER_SIZE") != NULL);
+    g_mem[7] = 5;
+    g_mem[16] = 4;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(strstr(p->error, "MAX_SIZE") != NULL);
+    g_mem[16] = 5;
+    g_mem[17] = UINT32_MAX;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(strstr(p->error, "INDEX_BUFFER_SIZE") != NULL);
+    g_mem[14] = 1;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(strstr(p->error, "PFP_SYNC_ME") != NULL);
+    g_mem[5] = 0x10000;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(strstr(p->error, "INDEX_BASE") != NULL);
+    CHECK_EQ(s.draws, 1);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_gfx10_vulkan_scissored_draw)
 {
 static const uint32_t fullscreen[] = {
@@ -619,6 +662,13 @@ static const uint32_t fullscreen[] = {
         g_mem[5] += stride;
         CHECK(!rl_orbis_pm4_run(p, BASE, sizeof indexed / 4));
         CHECK(strstr(p->error, "index buffer read") != NULL);
+        uint32_t offset[] = { hdr(0x26, 2), BASE + sizeof g_mem - 4 * stride, 0, hdr(0x13, 1), 4,
+                              hdr(0x35, 4), 4, 1, 3, 0 };
+        memcpy(g_mem, offset, sizeof offset);
+        for (unsigned i = 0; i < 1024; i++)
+            g_mem[1024 + i] = 0xFF200000u | i;
+        CHECK(rl_orbis_pm4_run(p, BASE, sizeof offset / 4));
+        CHECK(!memcmp(reference, g_mem + 1024, sizeof reference));
     }
     uint32_t blend[] = { hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x1E0, (3u << 29) | (1u << 24) | (1u << 8) | (4u << 5) | 1,
                          hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2 };

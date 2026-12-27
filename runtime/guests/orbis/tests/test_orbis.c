@@ -1385,25 +1385,10 @@ static uint64_t agc_dcb_instances_fn(rl_ctx *c, uint8_t *mem)
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
     if (!p)
         return rl_guest_fatal(c, "test", "could not allocate packet processor");
-    bool ok = rl_orbis_pm4_run(p, INSTANCE_WORDS + 4, 2) && rl_orbis_pm4_reg(p, 0xc24d) == 1;
+    bool ok = rl_orbis_pm4_run(p, INSTANCE_WORDS + 4, 9) && rl_orbis_pm4_reg(p, 0xc24d) == 1;
     rl_orbis_pm4_free(p);
     if (!ok)
-        return rl_guest_fatal(c, "test", "packet processor did not apply NUM_INSTANCES");
-    const struct { unsigned offset, words; const char *name; } unsupported[] = {
-        { 12, 3, "INDEX_BASE" }, { 24, 2, "INDEX_BUFFER_SIZE" }, { 32, 2, "PFP_SYNC_ME" },
-    };
-    for (unsigned i = 0; i < sizeof unsupported / sizeof unsupported[0]; i++) {
-        p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
-        if (!p)
-            return rl_guest_fatal(c, "test", "could not allocate packet processor");
-        ok = !rl_orbis_pm4_run(p, INSTANCE_WORDS + unsupported[i].offset, unsupported[i].words) &&
-             strstr(p->error, unsupported[i].name) != NULL;
-        if (!ok)
-            fprintf(stderr, "expected %s stop; got %s\n", unsupported[i].name, p->error);
-        rl_orbis_pm4_free(p);
-        if (!ok)
-            return rl_guest_fatal(c, "test", "builder packet did not stop by name");
-    }
+        return rl_guest_fatal(c, "test", "packet processor rejected DCB state or parser stall");
     c->r[RL_X64_RDI] = 46;
     CALL_SLOT(SLOT_EXIT, CODE + 0xd60, CODE + 0xd50);
     return rl_guest_fatal(c, "test", "_exit returned");

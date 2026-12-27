@@ -35,6 +35,7 @@ enum {
     RL_PM4_DISPATCH_INDIRECT = 0x16,
     RL_PM4_DRAW_INDEX_2 = 0x27,
     RL_PM4_DRAW_INDEX_AUTO = 0x2D,
+    RL_PM4_DRAW_INDEX_OFFSET_2 = 0x35,
     RL_PM4_WRITE_DATA = 0x37,
     RL_PM4_INDIRECT_BUFFER = 0x3F,
     RL_PM4_SET_CONFIG_REG = 0x68,
@@ -127,7 +128,7 @@ typedef struct rl_orbis_pm4_draw {
     /** @brief The packet's guest address and opcode. */
     uint64_t addr;
     uint32_t opcode;
-    /** @brief Indices to draw; for DRAW_INDEX_2 also the index buffer's guest address and its size in indices. */
+    /** @brief Indices to draw; for DMA draws also the index buffer's guest address and its size in indices. */
     uint32_t count;
     uint64_t index_addr;
     uint32_t index_max;
@@ -198,6 +199,10 @@ struct rl_orbis_pm4 {
     uint64_t base[RL_ORBIS_PM4_BASES];
     /** @brief GFX10 auto-index draws require a new index type before the next DMA draw. */
     bool index_type_invalid;
+    /** @brief GFX10 DMA binding, independent of SET_BASE and in units of indices. */
+    uint64_t index_base;
+    uint32_t index_size;
+    bool have_index_base, have_index_size;
     /** @brief The indirect buffer depth of the walk and the chain hops of the submit. */
     unsigned depth, hops;
     /** @brief Packets the walk handled. */
@@ -230,6 +235,9 @@ bool rl_orbis_pm4_set(rl_orbis_pm4 *p, rl_orbis_pm4_space s, uint32_t reg, const
 
 /** @brief Synchronous memory destinations of WRITE_DATA after profile-specific control validation. */
 bool rl_orbis_pm4_write_data(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_t allowed);
+
+/** @brief Prepare and submit one decoded draw through the profile and callbacks. */
+bool rl_orbis_pm4_emit_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d);
 
 /** @brief The shared handlers a profile lists. */
 rl_orbis_pm4_handler rl_orbis_pm4_nop, rl_orbis_pm4_set_base, rl_orbis_pm4_set_config_reg, rl_orbis_pm4_set_sh_reg,

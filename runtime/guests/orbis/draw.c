@@ -627,7 +627,8 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     if (!programs || p->profile != &rl_orbis_pm4_gfx10)
         return rl_orbis_pm4_fail(p, k, "missing GFX10 draw programs or wrong profile");
     if (!((d->opcode == RL_PM4_DRAW_INDEX_AUTO && !d->index_stride) ||
-          (d->opcode == RL_PM4_DRAW_INDEX_2 && (d->index_stride == 1 || d->index_stride == 2 || d->index_stride == 4))))
+          ((d->opcode == RL_PM4_DRAW_INDEX_2 || d->opcode == RL_PM4_DRAW_INDEX_OFFSET_2) &&
+           (d->index_stride == 1 || d->index_stride == 2 || d->index_stride == 4))))
         return rl_orbis_pm4_fail(p, k, "unsupported draw opcode %#x or index stride %u", d->opcode, d->index_stride);
     check_targets(p, k, d);
     if (p->error[0])

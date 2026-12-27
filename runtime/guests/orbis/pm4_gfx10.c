@@ -90,10 +90,31 @@ static bool num_instances(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     return rl_orbis_pm4_set(p, RL_PM4_UCONFIG, 0xC24D, k->body, 1);
 }
 
-static bool unsupported_builder_packet(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+/** @brief Mesa d31140da radv_dgc.c: binding an index buffer sets its
+ * byte address and maximum index count, not the SET_BASE argument pointer. */
+static bool index_state(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
-    const char *name = k->opcode == 0x13 ? "INDEX_BUFFER_SIZE" : k->opcode == 0x26 ? "INDEX_BASE" : "PFP_SYNC_ME";
-    return rl_orbis_pm4_fail(p, k, "%s execution is not implemented", name);
+    if (k->opcode == 0x26) {
+        if (k->count != 2 || (k->header & 0xFF) || k->body[1] >> 16)
+            return rl_orbis_pm4_fail(p, k, "unsupported INDEX_BASE length, control or INDEX_BASE_HI");
+        p->index_base = ((uint64_t)k->body[1] << 32) | k->body[0];
+        p->have_index_base = true;
+    } else {
+        if (k->count != 1 || (k->header & 0xFF))
+            return rl_orbis_pm4_fail(p, k, "unsupported INDEX_BUFFER_SIZE length or control");
+        p->index_size = k->body[0];
+        p->have_index_size = true;
+    }
+    return true;
+}
+
+/** @brief Mesa ac_cmdbuf_cp.c: PFP waits for prior ME commands. The
+ * synchronous walker completes each handler before fetching the next header. */
+static bool pfp_sync_me(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    if (k->count != 1 || (k->header & 0xFF) || k->body[0])
+        return rl_orbis_pm4_fail(p, k, "unsupported PFP_SYNC_ME length, control or payload");
+    return true;
 }
 
 /** @brief LOAD_*_REG_INDEX opcodes from AMD PAL c5e80007,
@@ -107,9 +128,10 @@ static bool unsupported_indirect_register_packet(rl_orbis_pm4 *p, const rl_orbis
 
 static bool direct_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
-    bool indexed = k->opcode == RL_PM4_DRAW_INDEX_2;
-    const char *name = indexed ? "DRAW_INDEX_2" : "DRAW_INDEX_AUTO";
-    if (k->count != (indexed ? 5u : 2u))
+    bool offset = k->opcode == RL_PM4_DRAW_INDEX_OFFSET_2;
+    bool indexed = k->opcode != RL_PM4_DRAW_INDEX_AUTO;
+    const char *name = offset ? "DRAW_INDEX_OFFSET_2" : indexed ? "DRAW_INDEX_2" : "DRAW_INDEX_AUTO";
+    if (k->count != (offset ? 4u : indexed ? 5u : 2u))
         return rl_orbis_pm4_fail(p, k, "%s with %" PRIu32 " dwords", name, k->count);
     if (k->header & 0xFF)
         rl_orbis_pm4_fail(p, k, "%s unsupported %s", name, k->predicate ? "predicate" : k->compute ? "shader type" : "header control");
@@ -130,6 +152,11 @@ static bool direct_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
         rl_orbis_pm4_fail(p, k, "unsupported VGT_DRAW_INITIATOR.reserved %#x", init);
     if (!indexed)
         return rl_orbis_pm4_draw_index_auto(p, k);
+    if (offset) {
+        rl_orbis_pm4_draw d = { .addr = k->addr, .opcode = k->opcode, .index_max = k->body[0],
+                                .index_addr = p->index_base, .count = k->body[2], .initiator = init };
+        return rl_orbis_pm4_emit_draw(p, k, &d);
+    }
     if (k->body[2] >> 16)
         rl_orbis_pm4_fail(p, k, "DRAW_INDEX_2 unsupported INDEX_BASE_HI");
     if (k->body[3] > k->body[0])
@@ -434,10 +461,22 @@ static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orb
     if (type > 2)
         rl_orbis_pm4_fail(p, k, "unsupported VGT_INDEX_TYPE %#x", type);
     d->index_stride = type == 0 ? 2 : type == 1 ? 4 : 1;
+    bool offset = d->opcode == RL_PM4_DRAW_INDEX_OFFSET_2;
+    const char *name = offset ? "DRAW_INDEX_OFFSET_2" : "DRAW_INDEX_2";
+    if (offset) {
+        uint64_t first = k->body[1], end = first + d->count;
+        if (!p->have_index_base)
+            rl_orbis_pm4_fail(p, k, "DRAW_INDEX_OFFSET_2 missing INDEX_BASE");
+        if (!p->have_index_size || end > p->index_size)
+            rl_orbis_pm4_fail(p, k, "DRAW_INDEX_OFFSET_2 outside INDEX_BUFFER_SIZE");
+        if (end > d->index_max)
+            rl_orbis_pm4_fail(p, k, "DRAW_INDEX_OFFSET_2 exceeds MAX_SIZE");
+        d->index_addr += first * d->index_stride;
+    }
     if (d->index_addr % d->index_stride)
-        rl_orbis_pm4_fail(p, k, "DRAW_INDEX_2 INDEX_BASE alignment %u", d->index_stride);
-    if ((uint64_t)d->count * d->index_stride > (UINT64_C(1) << 48) - d->index_addr)
-        rl_orbis_pm4_fail(p, k, "DRAW_INDEX_2 index address overflow");
+        rl_orbis_pm4_fail(p, k, "%s INDEX_BASE alignment %u", name, d->index_stride);
+    if (d->index_addr >= (UINT64_C(1) << 48) || (uint64_t)d->count * d->index_stride > (UINT64_C(1) << 48) - d->index_addr)
+        rl_orbis_pm4_fail(p, k, "%s index address overflow", name);
     uint32_t restart = rl_orbis_pm4_reg(p, 0xA2A5);
     if (restart)
         rl_orbis_pm4_fail(p, k, "unsupported VGT_MULTI_PRIM_IB_RESET_EN %#x", restart);
@@ -455,16 +494,17 @@ const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
     .handlers = {
         [RL_PM4_NOP] = rl_orbis_pm4_nop,
         [RL_PM4_SET_BASE] = rl_orbis_pm4_set_base,
-        [0x13] = unsupported_builder_packet,
+        [0x13] = index_state,
         [RL_PM4_DISPATCH_DIRECT] = rl_orbis_pm4_dispatch_direct,
         [RL_PM4_DISPATCH_INDIRECT] = rl_orbis_pm4_dispatch_indirect,
-        [0x26] = unsupported_builder_packet,
+        [0x26] = index_state,
         [RL_PM4_DRAW_INDEX_2] = direct_draw,
         [RL_PM4_DRAW_INDEX_AUTO] = direct_draw,
         [0x2F] = num_instances,
+        [RL_PM4_DRAW_INDEX_OFFSET_2] = direct_draw,
         [RL_PM4_WRITE_DATA] = write_data,
         [RL_PM4_INDIRECT_BUFFER] = rl_orbis_pm4_indirect_buffer,
-        [0x42] = unsupported_builder_packet,
+        [0x42] = pfp_sync_me,
         [RELEASE_MEM] = release_mem,
         [ACQUIRE_MEM] = acquire_mem,
         [0x63] = unsupported_indirect_register_packet,

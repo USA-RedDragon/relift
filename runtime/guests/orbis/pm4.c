@@ -27,7 +27,8 @@ enum { IB_SIZE_MASK = 0xFFFFF, IB_CHAIN = 1u << 20, TYPE_SHIFT = 30, COUNT_SHIFT
 bool rl_orbis_pm4_fail(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const char *fmt, ...)
 {
     bool drawing = p->profile == &rl_orbis_pm4_gfx10 && k &&
-                   (k->opcode == RL_PM4_DRAW_INDEX_AUTO || k->opcode == RL_PM4_DRAW_INDEX_2);
+                   (k->opcode == RL_PM4_DRAW_INDEX_AUTO || k->opcode == RL_PM4_DRAW_INDEX_2 ||
+                    k->opcode == RL_PM4_DRAW_INDEX_OFFSET_2);
     if (drawing) {
         size_t used = strlen(p->error);
         if (used + 2 >= sizeof p->error)
@@ -180,7 +181,7 @@ bool rl_orbis_pm4_indirect_buffer(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     return ok;
 }
 
-static bool draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d)
+bool rl_orbis_pm4_emit_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d)
 {
     if (p->profile->prepare_draw && !p->profile->prepare_draw(p, k, d)) {
         if (p->diagnose_draw)
@@ -199,7 +200,7 @@ bool rl_orbis_pm4_draw_index_auto(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     if (k->count < 2)
         return rl_orbis_pm4_fail(p, k, "DRAW_INDEX_AUTO with %" PRIu32 " dwords", k->count);
     rl_orbis_pm4_draw d = { .addr = k->addr, .opcode = k->opcode, .count = k->body[0], .initiator = k->body[1] };
-    return draw(p, k, &d);
+    return rl_orbis_pm4_emit_draw(p, k, &d);
 }
 
 bool rl_orbis_pm4_draw_index_2(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
@@ -214,7 +215,7 @@ bool rl_orbis_pm4_draw_index_2(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
         .count = k->body[3],
         .initiator = k->body[4],
     };
-    return draw(p, k, &d);
+    return rl_orbis_pm4_emit_draw(p, k, &d);
 }
 
 static bool dispatch(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_dispatch *d)
