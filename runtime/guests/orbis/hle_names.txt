@@ -1,4 +1,6 @@
+sceAgcDcbSetCxRegisterDirect
 sceAgcDcbSetIndexBuffer
+sceAgcDcbSetUcRegisterDirect
 sceAgcDcbSetIndexCount
 sceAgcDcbSetNumInstances
 sceAgcDcbStallCommandBufferParser

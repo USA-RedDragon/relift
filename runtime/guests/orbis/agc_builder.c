@@ -59,3 +59,28 @@ uint64_t h_sceAgcDcbStallCommandBufferParserGetSize(rl_orbis_call *k)
     (void)k;
     return 2 * sizeof(uint32_t);
 }
+
+static uint64_t append_packed_register(rl_orbis_call *k, uint32_t header, uint32_t limit, const char *name)
+{
+    uint32_t offset = (uint32_t)k->a[1];
+    if (offset >= limit)
+        rl_orbis_stop("orbis-agc", "%s: unsupported register offset", name);
+    uint32_t words[] = { header, offset, (uint32_t)(k->a[1] >> 32) };
+    return append_dcb(k->a[0], words, sizeof words, name);
+}
+
+/** @brief Writes the observed packed offset/value as SET_CONTEXT_REG.
+ * obSCEne de5efc40 report-20261013-172400.log:23225-23229.
+ */
+uint64_t h_sceAgcDcbSetCxRegisterDirect(rl_orbis_call *k)
+{
+    return append_packed_register(k, 0xc0016900u, 0x2000u, "sceAgcDcbSetCxRegisterDirect");
+}
+
+/** @brief Writes the observed packed offset/value as SET_UCONFIG_REG.
+ * obSCEne de5efc40 report-20261013-172400.log:23232-23236.
+ */
+uint64_t h_sceAgcDcbSetUcRegisterDirect(rl_orbis_call *k)
+{
+    return append_packed_register(k, 0xc0017900u, 0x4000u, "sceAgcDcbSetUcRegisterDirect");
+}

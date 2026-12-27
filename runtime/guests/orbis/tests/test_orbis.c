@@ -10,6 +10,7 @@
 #include "orbis.h"
 #include "agc_tess.h"
 #include "compute.h"
+#include "pm4.h"
 #include "surface_gfx10.h"
 #include "videoout.h"
 #include "vkdev.h"
@@ -50,6 +51,7 @@ static const char *const g_imports[] = {
     "sceNetCtlCheckCallback", "sceNetCtlGetState", "sceNetCtlRegisterCallback", "sceNetCtlUnregisterCallback",
     "sceNpGetAccountIdA",
     "sceAgcDcbSetIndexBuffer", "sceAgcDcbSetIndexCount", "sceAgcDcbSetNumInstances",
+    "sceAgcDcbSetCxRegisterDirect", "sceAgcDcbSetUcRegisterDirect",
     "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
     "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
@@ -1382,6 +1384,39 @@ static uint64_t agc_dcb_instances_fn(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+enum { SLOT_DCB_CX_DIRECT = DATA + 0xe00, SLOT_DCB_UC_DIRECT = DATA + 0xe08 };
+
+static uint64_t agc_dcb_packed_register_fn(rl_ctx *c, uint8_t *mem)
+{
+    rl_st64(mem, INSTANCE_DCB, INSTANCE_WORDS);
+    rl_st64(mem, INSTANCE_DCB + 8, INSTANCE_WORDS + 24);
+    rl_st64(mem, INSTANCE_DCB + 16, INSTANCE_WORDS);
+    rl_st64(mem, INSTANCE_DCB + 24, INSTANCE_WORDS + 24);
+    c->r[RL_X64_RDI] = INSTANCE_DCB;
+    c->r[RL_X64_RSI] = UINT64_C(0x7654321000000200);
+    CALL_SLOT(SLOT_DCB_CX_DIRECT, CODE + 0xe10, CODE + 0xe00);
+    if (c->r[RL_X64_RAX] != INSTANCE_WORDS || rl_ld64(mem, INSTANCE_DCB + 16) != INSTANCE_WORDS + 12 ||
+        rl_ld32(mem, INSTANCE_WORDS) != 0xc0016900u)
+        return rl_guest_fatal(c, "test", "wrong packed-context packet or cursor");
+    c->r[RL_X64_RDI] = INSTANCE_DCB;
+    c->r[RL_X64_RSI] = UINT64_C(0x0000000400000242);
+    CALL_SLOT(SLOT_DCB_UC_DIRECT, CODE + 0xe20, CODE + 0xe10);
+    if (c->r[RL_X64_RAX] != INSTANCE_WORDS + 12 || rl_ld64(mem, INSTANCE_DCB + 16) != INSTANCE_WORDS + 24 ||
+        rl_ld32(mem, INSTANCE_WORDS + 12) != 0xc0017900u)
+        return rl_guest_fatal(c, "test", "wrong packed-uconfig packet or cursor");
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    if (!p)
+        return rl_guest_fatal(c, "test", "could not allocate packet processor");
+    bool ok = rl_orbis_pm4_run(p, INSTANCE_WORDS, 6) && p->packets == 2 &&
+              rl_orbis_pm4_reg(p, 0xa200) == 0x76543210 && rl_orbis_pm4_reg(p, 0xc242) == 4;
+    rl_orbis_pm4_free(p);
+    if (!ok)
+        return rl_guest_fatal(c, "test", "packet processor did not apply both emitted register writes");
+    c->r[RL_X64_RDI] = 47;
+    CALL_SLOT(SLOT_EXIT, CODE + 0xe30, CODE + 0xe20);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
 static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
@@ -1395,6 +1430,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0xb00, 0x40, 0, tess_state_fn },
     { CODE + 0xc00, 0x40, 0, agc_resource_fn },
     { CODE + 0xd00, 0x70, 0, agc_dcb_instances_fn },
+    { CODE + 0xe00, 0x40, 0, agc_dcb_packed_register_fn },
 };
 
 static rl_unit g_unit;
@@ -1517,6 +1553,26 @@ TEST(orbis_ps5_agc_appends_dcb_packets_in_order_at_the_cursor)
     if (status != 46)
         fprintf(stderr, "%s", out);
     CHECK_EQ(status, 46);
+}
+
+TEST(orbis_ps5_agc_packed_register_builders_feed_the_packet_processor)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOT_DCB_CX_DIRECT, UINT64_C(0x2c715746b9533c3f), "libSceAgc", "libSceAgc" },
+        { SLOT_DCB_UC_DIRECT, UINT64_C(0xc38fddd27eb485da), "libSceAgc", "libSceAgc" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+    p.entry = CODE + 0xe00;
+    p.gfx10 = true;
+    run_args a = { &p, NULL };
+    char out[4096];
+    int status = in_child(run_it, &a, out, sizeof out);
+    if (status != 47)
+        fprintf(stderr, "%s", out);
+    CHECK_EQ(status, 47);
 }
 
 TEST(orbis_ps5_agc_refuses_retail_resource_registration)
