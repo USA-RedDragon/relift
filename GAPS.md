@@ -234,7 +234,7 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 
 #### Cartridge banking and devices (small to medium each)
 
-- Missing: MMM01 and TAMA5 lack complete support. The device library models MBC6, MBC7, Pocket Camera, HuC3 and HuC1, but discovery does not model their banking. The portable machine has only four MBC30 RAM banks. Camera, tilt, infrared and rumble also need host connections where the mapper uses them.
+- Missing: MMM01 lacks complete support. Code that runs from MBC6 cartridge flash is not lifted; the program stops and names the flash. Tilt, the camera image and infrared need host connections.
 - Why: ROMs using these mappers need their banking rules and, for some mappers, new devices such as an accelerometer, clock or camera.
 - Where: `runtime/guests/gb/cart.c`, `runtime/guests/gb/mbc.c`, `guests/gb/formats`, `guests/gb/devices`.
 - Read first: Pan Docs and the device library's cartridge interface.
