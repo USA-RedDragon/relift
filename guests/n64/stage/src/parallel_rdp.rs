@@ -122,7 +122,7 @@ pub fn url() -> String {
 }
 
 /// The prepared-tree revision, independent of the downloaded archive pin.
-const PREPARED: &str = "lod-copy-alpha-v3";
+const PREPARED: &str = "lod-copy-alpha-optimized-v4";
 
 /// SPIR-V replacements indexed by their word offsets in the pinned bank.
 const COPY_LOD_MODULES: &[(usize, &[u8])] = &[

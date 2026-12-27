@@ -1,7 +1,9 @@
 """Rebuild the staged copy-LOD modules from the pinned parallel-rdp archive.
 
-Run with glslangValidator 16.6.0 and spirv-val on PATH, passing the archive
-and a fresh output directory to compare with this directory's .spv files.
+Run with glslangValidator 16.6.0 and SPIRV-Tools 2026.4 on PATH, passing the
+archive and a fresh output directory to compare with this directory's .spv
+files. The explicit optimizer sequence avoids folding narrow storage types
+into arithmetic constants in the storage-only variants.
 The renderer and shader sources are MIT; see runtime/guests/n64/rdp/NOTICE.
 """
 from hashlib import file_digest
@@ -12,6 +14,22 @@ import tempfile
 
 
 EXPECTED = "0bced396618af285e7b3a78a20e624d18779f11433ef4b46192a0e2021fe00d5"
+VULKAN = 'vulkan1.1'
+OPTIMIZE = '''
+--wrap-opkill --eliminate-dead-branches --merge-return --eliminate-dead-functions
+--eliminate-dead-code-aggressive --private-to-local --eliminate-local-single-block
+--eliminate-local-single-store --eliminate-dead-code-aggressive --scalar-replacement=0
+--convert-local-access-chains --eliminate-local-single-block --eliminate-local-single-store
+--eliminate-dead-code-aggressive --ssa-rewrite --eliminate-dead-code-aggressive
+--eliminate-dead-code-aggressive --loop-unroll --eliminate-dead-branches
+--redundancy-elimination --combine-access-chains --scalar-replacement=0
+--convert-local-access-chains --eliminate-local-single-block --eliminate-local-single-store
+--eliminate-dead-code-aggressive --ssa-rewrite --eliminate-dead-code-aggressive
+--vector-dce --eliminate-dead-inserts --eliminate-dead-branches --if-conversion
+--copy-propagate-arrays --reduce-load-size --eliminate-dead-code-aggressive
+--merge-blocks --redundancy-elimination --eliminate-dead-branches --merge-blocks
+--strip-debug --compact-ids
+'''.split()
 
 
 def prepare(shader):
@@ -96,6 +114,10 @@ def main():
     version = subprocess.check_output([compiler, '--version'], text=True)
     if 'Glslang Version: 11:16.6.0' not in version.splitlines():
         raise SystemExit('glslangValidator 16.6.0 is required')
+    optimizer = 'spirv-opt'
+    version = subprocess.check_output([optimizer, '--version'], stderr=subprocess.STDOUT, text=True)
+    if 'SPIRV-Tools v2026.4 v2026.4.rc2-0-gef96ed763' not in version.splitlines():
+        raise SystemExit('spirv-opt 2026.4 (ef96ed763) is required')
     out.mkdir()
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(['tar', '-xf', archive, '--strip-components=1', '-C', tmp], check=True)
@@ -112,8 +134,10 @@ def main():
                     if subgroup is not None:
                         args.append(f'-DSUBGROUP={subgroup}')
                     output = out / f'{kind}-{small}-{subgroup}.spv'
-                    subprocess.run([compiler, '--target-env', 'vulkan1.1', '-V', '-Od', *args, source.name, '-o', output], cwd=shader, check=True)
-                    subprocess.run(['spirv-val', '--target-env', 'vulkan1.1', output], check=True)
+                    raw = Path(tmp, 'unoptimized.spv')
+                    subprocess.run([compiler, '--target-env', VULKAN, '-V', '-Od', *args, source.name, '-o', raw], cwd=shader, check=True)
+                    subprocess.run([optimizer, f'--target-env={VULKAN}', '--validate-after-all', *OPTIMIZE, raw, '-o', output], check=True)
+                    subprocess.run(['spirv-val', '--target-env', VULKAN, output], check=True)
 
 
 if __name__ == '__main__':
