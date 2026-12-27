@@ -137,6 +137,37 @@ impl Tx {
         self.op(op::BITWISE_OR, sign, value)
     }
 
+    /// PAL gfx9ColorTargetView ROUND_BY_HALF, linear UNORM8 without blending.
+    fn unorm8_export(&mut self, bits: u32, target: u32) -> u32 {
+        let mask = self.m.spec_u32(0, 0x554e);
+        let bit = self.opk(op::BITWISE_AND, mask, 1 << target);
+        let enabled = self.nz(bit);
+        let exp = self.opk(op::SHIFT_RIGHT_LOGICAL, bits, 23);
+        let fraction = self.opk(op::BITWISE_AND, bits, 0x007f_ffff);
+        let significand = self.opk(op::BITWISE_OR, fraction, 0x0080_0000);
+        let product = self.opk(op::I_MUL, significand, 255);
+        let bias = self.cu(149);
+        let shift = self.op(op::I_SUB, bias, exp);
+        let shift = self.opk(op::BITWISE_AND, shift, 31);
+        let twice = self.op(op::SHIFT_RIGHT_LOGICAL, product, shift);
+        let rounded = self.opk(op::I_ADD, twice, 1);
+        let rounded = self.opk(op::SHIFT_RIGHT_LOGICAL, rounded, 1);
+        let tiny = self.testk(op::U_LESS_THAN, exp, 118);
+        let zero = self.cu(0);
+        let rounded = self.sel(tiny, zero, rounded);
+        let high = self.testk(op::U_GREATER_THAN_EQUAL, bits, 0x3f80_0000);
+        let full = self.cu(255);
+        let rounded = self.sel(high, full, rounded);
+        let negative_or_nan = self.testk(op::U_GREATER_THAN, bits, 0x7f80_0000);
+        let rounded = self.sel(negative_or_nan, zero, rounded);
+        let f = self.m.t_f32();
+        let value = self.m.emit(op::CONVERT_U_TO_F, f, &[rounded]);
+        let scale = self.m.c_f32(255f32.to_bits());
+        let fraction = self.m.emit(op::F_DIV, f, &[value, scale]);
+        let result = self.u(fraction);
+        self.sel(enabled, result, bits)
+    }
+
     pub(super) fn export(&mut self, i: &Inst) -> Res<()> {
         let compressed = self.xfield(i, "COMPR")? != 0;
         let tgt = self.xfield(i, "TGT")?;
@@ -209,6 +240,15 @@ impl Tx {
                             }
                         } else {
                             t.vreg(src[c as usize], lane)
+                        };
+                        let v = if i.isa == crate::Isa::Ps5
+                            && t.stage == Stage::Pixel
+                            && tgt < 8
+                            && matches!(format, 1..=6 | 9)
+                        {
+                            t.unorm8_export(v, tgt)
+                        } else {
+                            v
                         };
                         let component = t.component_type(tgt);
                         let fv = if component == t.u32t {

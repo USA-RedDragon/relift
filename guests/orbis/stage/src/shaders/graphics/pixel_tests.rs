@@ -223,6 +223,42 @@ fn pixel_quad_sdwa_requires_full_width_defined_operands() {
     assert_eq!(refusal(&bad, 4), "pixel undefined VGPR on incoming edge");
 }
 
+fn rounding_fixture(mrt: bool) -> Catalog {
+    let mut code = Vec::new();
+    let users = if mrt { 8 } else { 4 };
+    for index in 0..users {
+        code.push(0x7e000200 | (index << 17) | index);
+    }
+    if mrt {
+        code.extend([
+            0xf800140f, 0x0100, 0xf800041f, 0x0302, 0xf800042f, 0x0504, 0xf8000c3f, 0x0706,
+        ]);
+    } else {
+        code.extend([0xf800180f, 0x03020100]);
+    }
+    code.push(0xbf810000);
+    catalog(&code, if mrt { 0x4444 } else { 9 }, 0, 0, users).unwrap()
+}
+
+#[test]
+fn pixel_unorm8_mask_is_unique_and_off_by_default() {
+    for mrt in [false, true] {
+        let rows = rounding_fixture(mrt);
+        let (_, (_, words)) = rows.entries.first_key_value().unwrap();
+        let ids: Vec<_> = words
+            .windows(4)
+            .filter(|w| w[0] == (4 << 16 | 71) && w[2..] == [1, 0x554e])
+            .map(|w| w[1])
+            .collect();
+        assert_eq!(ids.len(), 1);
+        assert!(
+            words
+                .windows(4)
+                .any(|w| w[0] == (4 << 16 | 50) && w[2..] == [ids[0], 0])
+        );
+    }
+}
+
 const SCHEDULED: [u32; 15] = [
     0xbfa00001, 0xbefc0304, 0xc8080000, 0xc80c0100, 0xc8090001, 0xc80d0101, 0xbf070080, 0xbf840002,
     0x5e080702, 0xbf820001, 0x5e080503, 0x5e0a0503, 0xf8001c0f, 0x0504, 0xbf810000,
