@@ -112,6 +112,7 @@ static const char *const g_imports[] = {
     "scePthreadAttrSetschedparam", "scePthreadAttrSetstacksize", "scePthreadCondBroadcast", "scePthreadCondDestroy",
     "scePthreadCondInit", "scePthreadCondSignal", "scePthreadCondTimedwait", "scePthreadCondWait",
     "scePthreadCreate", "scePthreadDetach", "scePthreadGetname", "scePthreadJoin",
+    "scePthreadGetspecific", "scePthreadKeyCreate", "scePthreadKeyDelete", "scePthreadSetspecific",
     "scePthreadMutexDestroy", "scePthreadMutexInit", "scePthreadMutexLock", "scePthreadMutexTrylock",
     "scePthreadMutexUnlock", "scePthreadMutexattrDestroy", "scePthreadMutexattrInit", "scePthreadMutexattrSettype",
     "scePthreadRwlockRdlock", "scePthreadRwlockUnlock", "scePthreadRwlockWrlock", "scePthreadSelf",
@@ -1712,6 +1713,11 @@ static uint64_t av_free_fn(rl_ctx *c, uint8_t *mem)
     return pop64(c, mem);
 }
 
+static uint64_t key_worker_fn(rl_ctx *c, uint8_t *mem);
+static uint64_t key_destructor_fn(rl_ctx *c, uint8_t *mem);
+
+enum { KEY_WORKER = CODE + 0x460, KEY_DESTRUCTOR = CODE + 0x470, KEY_LOG = DATA + 0x1800 };
+
 static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x180, 0x40, 0, argc_fn },
@@ -1721,6 +1727,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x3e0, 8, 0, net_errno_probe_fn },
     { CODE + 0x3f0, 8, 0, timed_reader_fn },
     { CODE + 0x400, 0x20, 0, gpu_entry },
+    { KEY_WORKER, 8, 0, key_worker_fn }, { KEY_DESTRUCTOR, 8, 0, key_destructor_fn },
     { CODE + 0x500, 0x30, 0, submit_fn },
     { CODE + 0x600, 0x50, 0, video_open_fn },
     { CODE + 0x700, 0x80, 0, video_scanout_fn },
@@ -5878,6 +5885,103 @@ TEST(orbis_sce_pthread_rwlock_try_reports_contention_without_blocking)
     CHECK_EQ(H1("scePthreadRwlockTrywrlock", lock), 0x80020010u);
     CHECK_EQ(H1("scePthreadRwlockUnlock", lock), 0);
     CHECK_EQ(H1("scePthreadRwlockDestroy", lock), 0);
+}
+
+static uint64_t key_worker_fn(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t key = c->r[RL_X64_RDI];
+    c->r[RL_X64_RAX] = 1;
+    if (H1("scePthreadGetspecific", key) == 0 && H2("scePthreadSetspecific", key, KEY_LOG) == 0) {
+        c->r[RL_X64_RAX] = 0;
+        if (rl_ld32(mem, KEY_LOG + 8)) {
+            if (H1("scePthreadKeyDelete", key) != 0 || H2("scePthreadKeyCreate", KEY_LOG + 12, KEY_DESTRUCTOR) != 0 ||
+                rl_ld32(mem, KEY_LOG + 12) != key || H1("scePthreadGetspecific", key) != 0)
+                c->r[RL_X64_RAX] = 2;
+        }
+    }
+    return pop64(c, mem);
+}
+
+static uint64_t key_destructor_fn(rl_ctx *c, uint8_t *mem)
+{
+    uint32_t key = rl_ld32(mem, KEY_LOG + 12);
+    uint64_t value = c->r[RL_X64_RDI];
+    rl_st32(mem, KEY_LOG, rl_ld32(mem, KEY_LOG) + 1);
+    if (value != KEY_LOG || H1("scePthreadGetspecific", key) != 0 || H2("scePthreadSetspecific", key, value) != 0)
+        rl_st32(mem, KEY_LOG + 4, 1);
+    return pop64(c, mem);
+}
+
+TEST(orbis_ps5_pthread_keys_reuse_and_cleanup)
+{
+    const char *const nids[] = { "geDaqgH9lTg", "PrdHuuDekhY", "eoht7mQOCmo", "+BzXYkqYeLE" };
+    const char *const names[] = { "scePthreadKeyCreate", "scePthreadKeyDelete", "scePthreadGetspecific", "scePthreadSetspecific" };
+    for (size_t i = 0; i < sizeof nids / sizeof *nids; i++) {
+        uint64_t nid;
+        CHECK(rl_orbis_nid_parse(nids[i], &nid));
+        const rl_orbis_hle *row = rl_orbis_hle_find(nid);
+        CHECK(row != NULL);
+        CHECK(!strcmp(row->name, names[i]));
+        CHECK(row->library && !strcmp(row->library, "libkernel"));
+        CHECK_EQ(row->profiles, RL_ORBIS_HLE_PS5);
+    }
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint8_t *mem = rl_orbis_mem();
+    uint64_t out = scratch(), thread = out + 8, result = out + 16;
+    CHECK(out != 0);
+    rl_st64(mem, out, UINT64_C(0xfeedcafebabebeef));
+    CHECK_EQ(H2("scePthreadKeyCreate", out, KEY_DESTRUCTOR), 0);
+    CHECK_EQ(rl_ld32(mem, out + 4), 0xfeedcafeu);
+    uint32_t key = rl_ld32(mem, out);
+    CHECK(key < 256);
+    CHECK_EQ(H1("scePthreadGetspecific", key), 0);
+    uint64_t wide_key = key | UINT64_C(0xdeadbeef00000000), value = UINT64_C(0xfaab12340000cad0);
+    CHECK_EQ(H2("scePthreadSetspecific", wide_key, value), 0);
+    CHECK_EQ(H1("scePthreadGetspecific", wide_key), value);
+    CHECK_EQ(H1("scePthreadKeyDelete", wide_key), 0);
+    CHECK_EQ(H1("scePthreadKeyDelete", key), 0x80020016u);
+    CHECK_EQ(H2("scePthreadSetspecific", key, 1), 0x80020016u);
+    CHECK_EQ(H1("scePthreadGetspecific", key), 0);
+    CHECK_EQ(H2("pthread_key_create", out, KEY_DESTRUCTOR), 0);
+    CHECK_EQ(rl_ld32(mem, out), key);
+    CHECK_EQ(H1("pthread_getspecific", key), 0);
+    CHECK_EQ(H2("pthread_setspecific", key, value), 0);
+    CHECK_EQ(H1("scePthreadGetspecific", key), value);
+
+    rl_st32(mem, KEY_LOG + 8, 1);
+    CHECK_EQ(H6("scePthreadCreate", thread, 0, KEY_WORKER, key, 0, 0), 0);
+    CHECK_EQ(H2("scePthreadJoin", rl_ld64(mem, thread), result), 0);
+    CHECK_EQ(rl_ld64(mem, result), 0);
+    CHECK_EQ(rl_ld32(mem, KEY_LOG), 0);
+    CHECK_EQ(H1("scePthreadGetspecific", key), 0);
+
+    rl_st32(mem, KEY_LOG + 8, 0);
+    CHECK_EQ(H6("scePthreadCreate", thread, 0, KEY_WORKER, key, 0, 0), 0);
+    CHECK_EQ(H2("scePthreadJoin", rl_ld64(mem, thread), result), 0);
+    CHECK_EQ(rl_ld64(mem, result), 0);
+    CHECK_EQ(rl_ld32(mem, KEY_LOG), 4);
+    CHECK_EQ(rl_ld32(mem, KEY_LOG + 4), 0);
+    CHECK_EQ(H1("scePthreadKeyDelete", key), 0);
+}
+
+TEST(orbis_ps5_pthread_keys_report_exhaustion_and_bounds)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t out = scratch();
+    CHECK(out != 0);
+    CHECK_EQ(H2("scePthreadKeyCreate", CODE, 0), 0x8002000eu);
+    for (unsigned i = 0; i < 256; i++)
+        CHECK_EQ(H2("scePthreadKeyCreate", out + 4 * i, 0), 0);
+    rl_st32(rl_orbis_mem(), out + 1024, 0x12345678);
+    CHECK_EQ(H2("scePthreadKeyCreate", out + 1024, 0), 0x80020023u);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), out + 1024), 0x12345678u);
+    CHECK_EQ(H1("scePthreadKeyDelete", UINT32_MAX), 0x80020016u);
+    CHECK_EQ(H2("scePthreadSetspecific", UINT32_MAX, 1), 0x80020016u);
+    CHECK_EQ(H1("scePthreadGetspecific", UINT32_MAX), 0);
+    for (unsigned i = 0; i < 256; i++)
+        CHECK_EQ(H1("scePthreadKeyDelete", rl_ld32(rl_orbis_mem(), out + 4 * i)), 0);
 }
 
 TEST(orbis_rwlocks_keys_once_and_thread_identity)

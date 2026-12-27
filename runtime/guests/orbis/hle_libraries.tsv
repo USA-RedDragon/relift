@@ -175,6 +175,10 @@ scePthreadAttrSetdetachstate	libkernel	ps5
 scePthreadEqual	libkernel	ps5
 scePthreadRwlockInit	libkernel	ps5
 scePthreadRwlockDestroy	libkernel	ps5
+scePthreadGetspecific	libkernel	ps5
+scePthreadKeyCreate	libkernel	ps5
+scePthreadKeyDelete	libkernel	ps5
+scePthreadSetspecific	libkernel	ps5
 scePthreadRwlockTryrdlock	libkernel	ps5
 scePthreadRwlockTrywrlock	libkernel	ps5
 scePthreadMutexTimedlock	libkernel	ps5

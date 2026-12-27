@@ -153,6 +153,10 @@ scePthreadRwlockUnlock
 scePthreadRwlockWrlock
 scePthreadRwlockInit
 scePthreadRwlockDestroy
+scePthreadGetspecific
+scePthreadKeyCreate
+scePthreadKeyDelete
+scePthreadSetspecific
 scePthreadRwlockTryrdlock
 scePthreadRwlockTrywrlock
 scePthreadMutexTimedlock

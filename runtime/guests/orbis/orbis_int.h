@@ -110,7 +110,7 @@ struct rl_orbis_thread {
     /** @brief The blocked signals and the raised ones held back (bit n - 1 of 128). */
     uint32_t mask[4], pending[4];
     /** @brief Values of pthread keys. */
-    uint64_t keys[RL_ORBIS_KEYS];
+    struct { uint64_t value, generation; } keys[RL_ORBIS_KEYS];
     /** @brief The next thread of the process. */
     struct rl_orbis_thread *next;
 };

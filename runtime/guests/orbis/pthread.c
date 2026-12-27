@@ -35,7 +35,7 @@ typedef struct object {
 static pthread_mutex_t g_reg = PTHREAD_MUTEX_INITIALIZER;
 static object **g_objs;
 static size_t g_nobjs;
-static struct { bool used; uint64_t destructor; } g_keys[RL_ORBIS_KEYS];
+static struct { bool used; uint64_t destructor, generation; } g_keys[RL_ORBIS_KEYS];
 
 static uint64_t handle_of(unsigned kind, size_t idx) { return ((uint64_t)kind << 40) | (idx + 1); }
 
@@ -543,53 +543,91 @@ uint64_t h_pthread_rwlock_unlock(rl_orbis_call *k)
     return (uint64_t)rc;
 }
 
-uint64_t h_pthread_key_create(rl_orbis_call *k)
+static int key_create(uint64_t out, uint64_t destructor)
 {
     pthread_mutex_lock(&g_reg);
-    uint32_t key = RL_ORBIS_KEYS;
+    int rc = RL_ORBIS_EAGAIN;
     for (uint32_t i = 0; i < RL_ORBIS_KEYS; i++)
         if (!g_keys[i].used) {
-            g_keys[i].used = true;
-            g_keys[i].destructor = k->a[1];
-            key = i;
+            rc = RL_ORBIS_EFAULT;
+            if (rl_orbis_write(out, &i, sizeof i)) {
+                g_keys[i].generation++;
+                g_keys[i].used = true;
+                g_keys[i].destructor = destructor;
+                rc = 0;
+            }
             break;
         }
     pthread_mutex_unlock(&g_reg);
-    if (key == RL_ORBIS_KEYS)
-        return RL_ORBIS_EAGAIN;
-    return rl_orbis_write(k->a[0], &key, 4) ? 0 : RL_ORBIS_EFAULT;
+    return rc;
 }
 
-uint64_t h_pthread_setspecific(rl_orbis_call *k)
+static int key_delete(uint32_t key)
 {
-    rl_orbis_thread *t = rl_orbis_self();
-    uint32_t key = (uint32_t)k->a[0];
-    if (!t || key >= RL_ORBIS_KEYS || !g_keys[key].used)
+    if (key >= RL_ORBIS_KEYS)
         return RL_ORBIS_EINVAL;
-    t->keys[key] = k->a[1];
-    return 0;
+    pthread_mutex_lock(&g_reg);
+    bool used = g_keys[key].used;
+    g_keys[key].used = false;
+    g_keys[key].destructor = 0;
+    pthread_mutex_unlock(&g_reg);
+    return used ? 0 : RL_ORBIS_EINVAL;
 }
 
-uint64_t h_pthread_getspecific(rl_orbis_call *k)
+static int key_set(uint32_t key, uint64_t value)
 {
     rl_orbis_thread *t = rl_orbis_self();
-    uint32_t key = (uint32_t)k->a[0];
-    if (!t || key >= RL_ORBIS_KEYS || !g_keys[key].used)
-        return 0;
-    return t->keys[key];
+    if (!t || key >= RL_ORBIS_KEYS)
+        return RL_ORBIS_EINVAL;
+    pthread_mutex_lock(&g_reg);
+    bool used = g_keys[key].used;
+    if (used) {
+        t->keys[key].value = value;
+        t->keys[key].generation = g_keys[key].generation;
+    }
+    pthread_mutex_unlock(&g_reg);
+    return used ? 0 : RL_ORBIS_EINVAL;
 }
+
+static uint64_t key_get(uint32_t key)
+{
+    rl_orbis_thread *t = rl_orbis_self();
+    if (!t || key >= RL_ORBIS_KEYS)
+        return 0;
+    pthread_mutex_lock(&g_reg);
+    uint64_t v = g_keys[key].used && g_keys[key].generation == t->keys[key].generation ? t->keys[key].value : 0;
+    pthread_mutex_unlock(&g_reg);
+    return v;
+}
+
+uint64_t h_pthread_key_create(rl_orbis_call *k) { return (uint64_t)key_create(k->a[0], k->a[1]); }
+uint64_t h_pthread_setspecific(rl_orbis_call *k) { return (uint64_t)key_set((uint32_t)k->a[0], k->a[1]); }
+uint64_t h_pthread_getspecific(rl_orbis_call *k) { return key_get((uint32_t)k->a[0]); }
+
+uint64_t h_scePthreadKeyCreate(rl_orbis_call *k)
+{
+    if (!rl_orbis_guest_accessible(k->a[0], sizeof(uint32_t), RL_VM_W))
+        return rl_orbis_sce_error(RL_ORBIS_EFAULT);
+    return rl_orbis_sce_error(key_create(k->a[0], k->a[1]));
+}
+
+uint64_t h_scePthreadKeyDelete(rl_orbis_call *k) { return rl_orbis_sce_error(key_delete((uint32_t)k->a[0])); }
+uint64_t h_scePthreadSetspecific(rl_orbis_call *k) { return rl_orbis_sce_error(key_set((uint32_t)k->a[0], k->a[1])); }
+uint64_t h_scePthreadGetspecific(rl_orbis_call *k) { return key_get((uint32_t)k->a[0]); }
 
 void rl_orbis_run_key_destructors(rl_ctx *c, rl_orbis_thread *t)
 {
     for (int round = 0; round < 4; round++) {
         bool any = false;
         for (uint32_t i = 0; i < RL_ORBIS_KEYS; i++) {
-            uint64_t v = t->keys[i], d;
+            uint64_t v = t->keys[i].value;
+            if (!v)
+                continue;
+            t->keys[i].value = 0;
             pthread_mutex_lock(&g_reg);
-            d = g_keys[i].used ? g_keys[i].destructor : 0;
+            uint64_t d = g_keys[i].used && g_keys[i].generation == t->keys[i].generation ? g_keys[i].destructor : 0;
             pthread_mutex_unlock(&g_reg);
-            if (v && d) {
-                t->keys[i] = 0;
+            if (d) {
                 any = true;
                 (void)rl_orbis_call_guest(c, d, v, 0, 0);
             }

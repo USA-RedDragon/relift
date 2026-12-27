@@ -4626,7 +4626,10 @@ scePthreadEqual	relift
 scePthreadGetaffinity	relift
 scePthreadGetname	relift
 scePthreadGetprio	relift
+scePthreadGetspecific	relift
 scePthreadJoin	relift
+scePthreadKeyCreate	relift
+scePthreadKeyDelete	relift
 scePthreadMutexDestroy	relift
 scePthreadMutexInit	relift
 scePthreadMutexLock	relift
@@ -4648,6 +4651,7 @@ scePthreadRwlockWrlock	relift
 scePthreadSelf	relift
 scePthreadSetaffinity	relift
 scePthreadSetprio	relift
+scePthreadSetspecific	relift
 scePthreadYield	relift
 sceRandomGetRandomNumber	orbdata
 sceRtcFormatRFC3339	relift
