@@ -184,3 +184,5 @@ syscalls-arm	partial	0xffff0f60 0xffff0fa0 0xffff0fc0 0xffff0fe0 0xffff0ffc	the 
 isa-mips32r2	partial	teq teqi tge tgei tgeiu tgeu tlt tlti tltiu tltu tne tnei	A trap that is not taken continues; a taken trap stops the program by name instead of raising SIGTRAP.
 isa-mips32r2	partial	div divu	A zero divisor stops the program by name at the division.
 isa-mips32r2	partial	sync	Only SYNC with stype 0 is decoded.
+isa-mips32r2	partial	add addi sub	A signed overflow stops the program by name instead of raising SIGFPE.
+isa-mips32r2	partial	beq bne bltz bltzal bgez bgezal bgtz blez j jal jr jalr	A branch, jump or system call in the delay slot stops by name.
