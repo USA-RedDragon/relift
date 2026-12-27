@@ -3,10 +3,15 @@
  * Native initial status and first load/unload: obSCEne de5efc406319ade18df00654025494804405a7fb,
  * reports/hardware/report-20261013-172400.log:1950-2008,6522-6540. The first-load result
  * for other named IDs is an inference; their initial status, unload and repeated load are not inferred.
+ * The 13.60 status census (orezraey gist cd0ba9c059768de8cba81383c6847aa5,
+ * revision 36d915a8409c7e1a49ad668551da71c166e57494, psysmod3.log:4) measured
+ * the four unknown IDs tagged UNLOADED_ASSUME_FIRST_LOAD as initially unloaded.
+ * Accepting their first load is Relift compatibility policy, not a native load measurement.
  */
 #include "orbis_int.h"
 #include "hle_handlers.h"
 
+#include <inttypes.h>
 #include <stdatomic.h>
 
 #define SYSMODULE_INVALID UINT32_C(0x805a1000)
@@ -15,7 +20,7 @@
 static struct sysmodule {
     uint32_t id;
     const char *name;
-    enum { UNMEASURED, UNLOADED, PRELOADED } initial;
+    enum { UNMEASURED, UNLOADED, PRELOADED, UNLOADED_ASSUME_FIRST_LOAD } initial;
     atomic_bool registered;
 } modules[] = {
 #include "sysmodule_ids.inc"
@@ -65,7 +70,7 @@ uint64_t h_sceSysmoduleIsLoaded(rl_orbis_call *k)
     if (m) {
         if (atomic_load(&m->registered) || m->initial == PRELOADED)
             return 0;
-        if (m->initial == UNLOADED)
+        if (m->initial == UNLOADED || m->initial == UNLOADED_ASSUME_FIRST_LOAD)
             return SYSMODULE_NOT_LOADED;
     }
     rl_orbis_stop_import_args_detail(k->a, "orbis-sysmodule", "sceSysmoduleIsLoaded",
@@ -82,9 +87,12 @@ static uint64_t transition(rl_orbis_call *k, const char *api, bool load)
         return SYSMODULE_INVALID;
     struct sysmodule *m = find_module(id);
     bool expected = !load;
-    if (m && id != 0x0115 && (load || m->initial != UNMEASURED) &&
-        atomic_compare_exchange_strong(&m->registered, &expected, load))
+    if (m && id != 0x0115 && (load || m->initial == UNLOADED || m->initial == PRELOADED) &&
+        atomic_compare_exchange_strong(&m->registered, &expected, load)) {
+        if (load && m->initial == UNLOADED_ASSUME_FIRST_LOAD)
+            rl_log(RL_LOG_WARN, "orbis-sysmodule", "accepting unmeasured first load for unknown module 0x%04" PRIx32, id);
         return 0;
+    }
     const char *reason = id == 0x0115 ? "bundled module start is not verified" : "module transition is not verified";
     rl_orbis_stop_import_args_detail(k->a, "orbis-sysmodule", api, reason, m ? m->name : NULL);
 }

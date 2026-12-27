@@ -5826,6 +5826,30 @@ static int sysmodule_stop_child(void *arg)
     return 82;
 }
 
+static int sysmodule_compatibility_child(void *arg)
+{
+    const uint32_t id = *(const uint32_t *)arg;
+    g_c = boot(NULL);
+    if (!g_c || H1("sceSysmoduleIsLoaded", id) != UINT64_C(0x805a1001) ||
+        H1("sceSysmoduleLoadModule", id) != 0 || H1("sceSysmoduleIsLoaded", id) != 0)
+        return 81;
+    (void)H1("sceSysmoduleLoadModule", id);
+    return 82;
+}
+
+TEST(orbis_sysmodule_warns_once_on_unmeasured_first_load)
+{
+    uint32_t ids[] = { 0x010b, 0x0110, 0x0125, 0x0137 };
+    for (size_t i = 0; i < sizeof ids / sizeof ids[0]; i++) {
+        char out[8192], message[128];
+        snprintf(message, sizeof message, "accepting unmeasured first load for unknown module 0x%04" PRIx32, ids[i]);
+        CHECK_EQ(in_child(sysmodule_compatibility_child, &ids[i], out, sizeof out), 70);
+        const char *warning = strstr(out, message);
+        CHECK(warning && !strstr(warning + 1, message));
+        CHECK(strstr(out, "sceSysmoduleLoadModule: module transition is not verified") != NULL);
+    }
+}
+
 TEST(orbis_sysmodule_keeps_unverified_transitions_and_imports_named)
 {
     const sysmodule_case cases[] = {
@@ -5834,6 +5858,7 @@ TEST(orbis_sysmodule_keeps_unverified_transitions_and_imports_named)
         { "sceSysmoduleUnloadModule", "module transition is not verified", 0x0106, true },
         { "sceSysmoduleIsLoaded", "module status is not verified", 0x0106, false },
         { "sceSysmoduleLoadModule", "module transition is not verified", 0xabcd0096, false },
+        { "sceSysmoduleLoadModule", "module transition is not verified", 0x0111, false },
         { "sceSysmoduleLoadModule", "bundled module start is not verified", 0x0115, false },
         { "sceImeDialogInit", "Orbis has no text-entry window integration", 0x0096, true },
     };
