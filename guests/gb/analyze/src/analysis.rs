@@ -98,7 +98,9 @@ fn analyze_once(rom: &[u8], seen: &[Loc]) -> Result<Report, AnalyzeError> {
             let kind = cart.mapper();
             (
                 kind.name(),
-                BankModel::new(kind, banks).unwrap_or_else(|| BankModel::opaque(banks)),
+                BankModel::new(kind, banks)
+                    .unwrap_or_else(|| BankModel::opaque(banks))
+                    .with_ram_banks(cart.header.layout.ram_banks),
             )
         }
         Err(FormatError::UnknownCartridgeType(_)) => ("unknown", BankModel::opaque(banks)),

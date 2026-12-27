@@ -350,6 +350,32 @@ TEST(mbc3_without_a_clock_ignores_the_clock_registers)
     free(rom);
 }
 
+TEST(mbc30_maps_eight_rom_bits_and_eight_distinct_ram_banks)
+{
+    uint8_t *rom = gbt_rom(256, 0x10, 0x05, 0);
+    rl_gb *g = gbt_machine(RL_GB_DMG, rom, 256);
+    CHECK_EQ(gbt_bank_at(g, 0x4000), 1);
+    put(g, 0x2000, 0x80);
+    CHECK_EQ(gbt_bank_at(g, 0x4000), 0x80);
+    put(g, 0x2000, 0xFF);
+    CHECK_EQ(gbt_bank_at(g, 0x4000), 0xFF);
+    put(g, 0x2000, 0x00);
+    CHECK_EQ(gbt_bank_at(g, 0x4000), 1);
+    put(g, 0x0000, 0x0A);
+    for (unsigned bank = 0; bank < 8; bank++) {
+        put(g, 0x4000, (uint8_t)bank);
+        put(g, 0xA000, (uint8_t)(0x70 + bank));
+        put(g, 0xBFFF, (uint8_t)(0x30 + bank));
+    }
+    for (unsigned bank = 0; bank < 8; bank++) {
+        put(g, 0x4000, (uint8_t)bank);
+        CHECK_EQ(rl_gb_read(g, NULL, 0xA000), 0x70 + bank);
+        CHECK_EQ(rl_gb_read(g, NULL, 0xBFFF), 0x30 + bank);
+    }
+    rl_gb_destroy(g);
+    free(rom);
+}
+
 TEST(mbc5_has_a_nine_bit_rom_bank)
 {
     uint8_t *rom = gbt_rom(512, 0x19, 0, 0);

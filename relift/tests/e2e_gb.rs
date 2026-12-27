@@ -35,6 +35,11 @@ fn tama5_release_executes_reset_zero_and_high_nibble_rom_banks() {
     banked_release_runs(0xfd, 0x05, [(1, 1), (0, 0), (0x2a, 0x2a)]);
 }
 
+#[test]
+fn mbc30_release_executes_high_rom_banks_and_reads_eight_ram_banks() {
+    banked_release_runs(0x10, 0x07, [(1, 1), (0x80, 0x80), (0xff, 0xff)]);
+}
+
 fn banked_release_runs(cart_type: u8, rom_size: u8, banks: [(u8, u8); 3]) {
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");
@@ -45,15 +50,40 @@ fn banked_release_runs(cart_type: u8, rom_size: u8, banks: [(u8, u8); 3]) {
     std::fs::create_dir_all(&project).unwrap();
     let image = root.join("banked.gbc");
     let cache = root.join("cache").display().to_string();
+    let mbc30 = cart_type == 0x10;
     let mut rom = synth::rom(&synth::Spec {
         cart_type,
         rom_size,
+        ram_size: if mbc30 { 0x05 } else { 0 },
         ..synth::Spec::default()
     });
     rom[0x150..].fill(0xd3);
-    let mut pc = 0x150;
-    for ((selector, bank), marker) in banks.into_iter().zip([0x5a, 0xa5, 0x3c]) {
-        if pc != 0x150 {
+    let mut code = Vec::new();
+    if mbc30 {
+        code.extend([0x3e, 0x0a, 0xea, 0, 0]);
+        for bank in 0..8 {
+            code.extend([0x3e, bank, 0xea, 0, 0x40, 0x3e, 0x71 + bank, 0xea, 0, 0xa0]);
+        }
+        for bank in 0..8 {
+            code.extend([
+                0x3e,
+                bank,
+                0xea,
+                0,
+                0x40,
+                0xfa,
+                0,
+                0xa0,
+                0xfe,
+                0x71 + bank,
+                0x28,
+                1,
+                0xd3,
+            ]);
+        }
+    }
+    for (i, ((selector, bank), marker)) in banks.into_iter().zip([0x5a, 0xa5, 0x3c]).enumerate() {
+        if i != 0 {
             let tama5 = [
                 0xaf,
                 0xea,
@@ -81,16 +111,14 @@ fn banked_release_runs(cart_type: u8, rom_size: u8, banks: [(u8, u8); 3]) {
             } else {
                 &direct[..]
             };
-            rom[pc..pc + switch.len()].copy_from_slice(switch);
-            pc += switch.len();
+            code.extend_from_slice(switch);
         }
-        let call_and_assert = [0xcd, 0, 0x42, 0xfe, marker, 0x28, 1, 0xd3];
-        rom[pc..pc + call_and_assert.len()].copy_from_slice(&call_and_assert);
-        pc += call_and_assert.len();
+        code.extend([0xcd, 0, 0x42, 0xfe, marker, 0x28, 1, 0xd3]);
         let offset = usize::from(bank) * 0x4000 + 0x200;
         rom[offset..offset + 3].copy_from_slice(&[0x3e, marker, 0xc9]);
     }
-    rom[pc..pc + 2].copy_from_slice(&[0x18, 0xfe]);
+    code.extend([0x18, 0xfe]);
+    rom[0x150..0x150 + code.len()].copy_from_slice(&code);
     synth::fix_checksums(&mut rom);
     relift_cache::write_if_changed(&image, &rom).unwrap();
     for args in [

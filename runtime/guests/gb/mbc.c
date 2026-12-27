@@ -9,6 +9,10 @@
 
 static bool rtc_selected(const rl_gb *g) { return g->cart.mbc == RL_GB_MBC3 && g->ram_reg >= 8 && g->ram_reg <= 0xC; }
 
+static bool mbc30(const rl_gb *g) { return g->rom_banks > 128 || g->ram_len > 4 * GB_RAM_BANK; }
+
+static unsigned mbc3_ram_banks(const rl_gb *g) { return mbc30(g) ? 8u : 4u; }
+
 static void select_banks(rl_gb *g)
 {
     g->bank0 = 0;
@@ -39,10 +43,10 @@ static void select_banks(rl_gb *g)
     /* coverage: gb/registers mbc3:0x0000 mbc3:0x2000 */
     /* coverage: gb/modes map.mbc3 */
     case RL_GB_MBC3:
-        g->bank1 = g->rom_reg & 0x7Fu ? g->rom_reg & 0x7Fu : 1u;
+        g->bank1 = g->rom_reg ? g->rom_reg : 1u;
         /* coverage: gb/registers mbc3:0x4000 */
         /* coverage: gb/modes map.mbc30 */
-        g->rambank = g->ram_reg & 3u;
+        g->rambank = g->ram_reg & (mbc3_ram_banks(g) - 1u);
         break;
     /* coverage: gb/registers mbc5:0x0000 mbc5:0x2000 mbc5:0x3000 */
     /* coverage: gb/modes map.mbc5 */
@@ -63,7 +67,7 @@ static bool ram_direct(const rl_gb *g)
 {
     if (!g->ram || !g->ram_enable || g->ram_len < GB_RAM_BANK || g->cart.mbc == RL_GB_MBC2)
         return false;
-    return g->cart.mbc != RL_GB_MBC3 || g->ram_reg < 4;
+    return g->cart.mbc != RL_GB_MBC3 || g->ram_reg < mbc3_ram_banks(g);
 }
 
 static size_t ram_index(const rl_gb *g, uint16_t addr)
@@ -137,7 +141,7 @@ void gb_mbc_write(rl_gb *g, uint16_t addr, uint8_t value)
         if (addr < 0x2000)
             g->ram_enable = (value & 0xFu) == 0xA;
         else if (addr < 0x4000)
-            g->rom_reg = value & 0x7Fu;
+            g->rom_reg = value & (mbc30(g) ? 0xFFu : 0x7Fu);
         else if (addr < 0x6000)
             g->ram_reg = value & 0xFu;
         else {
@@ -177,7 +181,7 @@ uint8_t gb_ram_read(rl_gb *g, uint16_t addr)
         return (uint8_t)(g->ram[addr & 0x1FFu] | 0xF0u);
     if (rtc_selected(g))
         return g->cart.rtc ? g->rtc.latched[g->ram_reg - 8] : 0xFF;
-    if (!g->ram || (g->cart.mbc == RL_GB_MBC3 && g->ram_reg >= 4))
+    if (!g->ram || (g->cart.mbc == RL_GB_MBC3 && g->ram_reg >= mbc3_ram_banks(g)))
         return 0xFF;
     return g->ram[ram_index(g, addr)];
 }
@@ -198,7 +202,7 @@ void gb_ram_write(rl_gb *g, uint16_t addr, uint8_t value)
             gb_rtc_write(g, g->ram_reg - 8, value);
         return;
     }
-    if (!g->ram || (g->cart.mbc == RL_GB_MBC3 && g->ram_reg >= 4))
+    if (!g->ram || (g->cart.mbc == RL_GB_MBC3 && g->ram_reg >= mbc3_ram_banks(g)))
         return;
     g->ram[ram_index(g, addr)] = value;
 }

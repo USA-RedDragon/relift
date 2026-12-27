@@ -24,6 +24,7 @@ pub struct OutOfRange(pub u16);
 pub struct BankModel {
     kind: Option<MapperKind>,
     banks: usize,
+    ram_banks: usize,
 }
 
 impl BankModel {
@@ -45,6 +46,7 @@ impl BankModel {
             | MapperKind::Tama5 => Some(BankModel {
                 kind: Some(kind),
                 banks,
+                ram_banks: 0,
             }),
             _ => None,
         }
@@ -64,7 +66,15 @@ impl BankModel {
     // coverage: gb/registers tama5:0xA001
     // coverage: gb/modes map.mbc6 map.mbc7 map.huc1 map.huc3 map.camera map.tama5 map.unl
     pub fn opaque(banks: usize) -> BankModel {
-        BankModel { kind: None, banks }
+        BankModel {
+            kind: None,
+            banks,
+            ram_banks: 0,
+        }
+    }
+
+    pub(crate) fn with_ram_banks(self, ram_banks: usize) -> Self {
+        Self { ram_banks, ..self }
     }
 
     /// The mapper kind, or `None` when its banking is not modelled.
@@ -129,6 +139,7 @@ impl BankModel {
         match (kind, reg) {
             (MapperKind::Mbc1, BankReg::Lo) => v & 0x1F,
             (MapperKind::Mbc1M | MapperKind::Mbc2, BankReg::Lo) => v & 0x0F,
+            (MapperKind::Mbc3, BankReg::Lo) if self.banks > 128 || self.ram_banks > 4 => v,
             (MapperKind::Mbc3, BankReg::Lo) => v & 0x7F,
             (MapperKind::Mbc5, BankReg::Lo) => v,
             (MapperKind::Tama5, _) => v & 0x0F,
