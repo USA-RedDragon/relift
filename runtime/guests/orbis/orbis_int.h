@@ -143,6 +143,7 @@ void rl_orbis_cxx_reset(void);
 
 /** @brief Discards player records when the guest process is finished. */
 void rl_orbis_avplayer_reset(void);
+void rl_orbis_offline_web_reset(void);
 
 /** @brief Retires private kernel synchronization objects and wakes parked waiters. */
 void rl_orbis_kernel_sync_reset(void);

@@ -4489,6 +4489,8 @@ sceAvPlayerPostInit	relift
 sceAvPlayerStop	relift
 sceAvPlayerStreamCount	relift
 sceCommonDialogInitialize	orbdata,relift
+sceHttp2Init	relift
+sceHttp2Term	relift
 sceImeClose	orbdata
 sceImeDialogGetResult	relift
 sceImeDialogGetStatus	orbdata,relift
@@ -4613,6 +4615,7 @@ sceRtcGetTick	relift
 sceRtcGetTime_t	relift
 sceRtcSetTick	relift
 sceRtcSetTime_t	relift
+sceSslInit	relift
 sceSystemServiceGetStatus	relift
 sceSystemServiceReceiveEvent	relift
 sceUserServiceGetAccessibilityChatTranscription	relift

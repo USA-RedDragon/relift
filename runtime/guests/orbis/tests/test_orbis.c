@@ -86,6 +86,7 @@ static const char *const g_imports[] = {
     "__tls_get_addr",
     "memcpy", "memset", "strcmp", "strlen", "strncat", "strncmp", "strncpy", "strstr",
     "__cxa_atexit", "__cxa_finalize",
+    "sceSslInit", "sceHttp2Init", "sceHttp2Term",
     "scePadSetVibration", "scePadSetLightBar", "scePadResetLightBar", "scePadSetTriggerEffect", "scePadGetTriggerEffectState",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
@@ -3145,6 +3146,26 @@ TEST(orbis_ps5_agc_dcb_write_data_builder_models_observed_controls)
         rl_orbis_pm4_free(p);
         CHECK(ok);
     }
+}
+
+TEST(orbis_offline_http2_contexts_have_distinct_local_lifetimes)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t ssl = H1("sceSslInit", 0x40000);
+    CHECK((int32_t)ssl > 0);
+    uint64_t a = H6("sceHttp2Init", 0, ssl, 0x40000, 1, 0, 0);
+    CHECK((int32_t)a > 0);
+    uint64_t b = H6("sceHttp2Init", 0, ssl, 0x40000, 1, 0, 0);
+    CHECK((int32_t)b > 0);
+    CHECK(a != b);
+    CHECK_EQ(H1("sceHttp2Term", a), 0);
+    CHECK_EQ(H1("sceHttp2Term", a), UINT64_C(0x817b1100));
+    uint64_t c = H6("sceHttp2Init", 0, ssl, 0x40000, 1, 0, 0);
+    CHECK((int32_t)c > 0);
+    CHECK(c != a && c != b);
+    CHECK_EQ(H1("sceHttp2Term", b), 0);
+    CHECK_EQ(H1("sceHttp2Term", c), 0);
 }
 
 TEST(orbis_sce_pthread_attrs_and_synchronization_share_guest_state)

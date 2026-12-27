@@ -558,6 +558,7 @@ static int run_program(void *arg)
     rl_orbis_audio_out_reset();
     rl_orbis_avplayer_reset();
     rl_orbis_cxx_reset();
+    rl_orbis_offline_web_reset();
     rl_orbis_dialogs_reset();
     return r;
 }

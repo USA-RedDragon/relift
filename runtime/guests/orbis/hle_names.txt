@@ -56,6 +56,9 @@ strncpy
 strstr
 __cxa_atexit
 __cxa_finalize
+sceSslInit
+sceHttp2Init
+sceHttp2Term
 mmap
 sigprocmask
 fstat
