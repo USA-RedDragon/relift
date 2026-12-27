@@ -235,15 +235,29 @@ bool rl_orbis_pm4_dispatch_direct(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     return dispatch(p, k, &d);
 }
 
+/** @brief AMD PAL c5e80007 PM4_MEC_DISPATCH_INDIRECT carries an absolute address on GFX10.
+ * Its three payload words differ from the two-word graphics-engine form.
+ */
 bool rl_orbis_pm4_dispatch_indirect(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
     if (k->count < 2)
         return rl_orbis_pm4_fail(p, k, "DISPATCH_INDIRECT with %" PRIu32 " dwords", k->count);
-    uint64_t at = p->base[1] + k->body[0];
+    bool mec = p->profile == &rl_orbis_pm4_gfx10 && k->count == 3;
+    uint64_t at;
+    uint32_t initiator;
+    if (mec) {
+        at = ((uint64_t)k->body[1] << 32) | k->body[0];
+        initiator = k->body[2];
+        if (k->header != 0xc0021600u || initiator != 0x41 || (at & 3))
+            return rl_orbis_pm4_fail(p, k, "unsupported MEC DISPATCH_INDIRECT control, initiator or alignment");
+    } else {
+        at = p->base[1] + k->body[0];
+        initiator = k->body[1];
+    }
     uint32_t xyz[3];
-    if (!p->base[1] || !p->read(at, xyz, sizeof xyz))
+    if ((mec ? !at : !p->base[1]) || !p->read(at, xyz, sizeof xyz))
         return rl_orbis_pm4_fail(p, k, "DISPATCH_INDIRECT reads its group counts at %#" PRIx64 ", which is not mapped", at);
-    rl_orbis_pm4_dispatch d = { k->addr, k->opcode, xyz[0], xyz[1], xyz[2], k->body[1], k->header };
+    rl_orbis_pm4_dispatch d = { k->addr, k->opcode, xyz[0], xyz[1], xyz[2], initiator, k->header };
     return dispatch(p, k, &d);
 }
 

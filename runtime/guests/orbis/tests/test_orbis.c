@@ -69,7 +69,7 @@ static const char *const g_imports[] = {
     "sceAgcAcbAcquireMem", "sceAgcAcbAcquireMemGetSize", "sceAgcDcbAcquireMem", "sceAgcDcbAcquireMemGetSize",
     "sceAgcAcbEventWrite", "sceAgcAcbEventWriteGetSize", "sceAgcDcbEventWrite",
     "sceAgcDcbWriteData", "sceAgcDcbWriteDataGetSize",
-    "sceAgcCbDispatch", "sceAgcDcbDispatchIndirect", "sceAgcDcbDrawIndexAuto", "sceAgcCbReleaseMem", "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
+    "sceAgcCbDispatch", "sceAgcAcbDispatchIndirect", "sceAgcDcbDispatchIndirect", "sceAgcDcbDrawIndexAuto", "sceAgcCbReleaseMem", "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
     "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
     "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent", "sceVideoOutClose", "sceVideoOutOpen",
@@ -3801,6 +3801,49 @@ TEST(orbis_ps5_agc_dcb_indirect_dispatch_consumes_base_relative_group_counts)
         CHECK_EQ(seen.initiator, 0x41);
         CHECK_EQ(seen.header, 0xc0011600u);
     }
+}
+
+static bool run_agc_acb_dispatch(uint64_t first, const uint32_t xyz[3])
+{
+    rl_orbis_pm4_dispatch seen = { 0 };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10,
+        (rl_orbis_pm4_callbacks){ .user = &seen, .dispatch = record_agc_dispatch });
+    if (!p)
+        return false;
+    bool ok = rl_orbis_pm4_run(p, first, 4);
+    rl_orbis_pm4_free(p);
+    return ok && seen.addr == first && seen.opcode == RL_PM4_DISPATCH_INDIRECT && seen.header == 0xc0021600u &&
+           seen.x == xyz[0] && seen.y == xyz[1] && seen.z == xyz[2] && seen.initiator == 0x41;
+}
+
+TEST(orbis_ps5_agc_acb_indirect_dispatch_decoder_reads_a_full_address)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t address = UINT64_C(0x534801000), page = address & ~((uint64_t)RL_ORBIS_PAGE - 1);
+    CHECK_EQ(rl_orbis_map_fixed(page, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint32_t xyz[] = { 13, 17, 19 };
+    const uint32_t packet[] = { 0xc0021600u, (uint32_t)address, (uint32_t)(address >> 32), 0x41 };
+    CHECK(rl_orbis_write(address, xyz, sizeof xyz));
+    CHECK(rl_orbis_write(INSTANCE_WORDS, packet, sizeof packet));
+    CHECK(run_agc_acb_dispatch(INSTANCE_WORDS, xyz));
+}
+
+TEST(orbis_ps5_agc_acb_indirect_dispatch_builder_reads_a_full_address)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t address = UINT64_C(0x534801000), page = address & ~((uint64_t)RL_ORBIS_PAGE - 1);
+    CHECK_EQ(rl_orbis_map_fixed(page, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint32_t xyz[] = { 23, 29, 31 };
+    CHECK(rl_orbis_write(address, xyz, sizeof xyz));
+    const uint64_t first = INSTANCE_WORDS + 4, end = first + 16;
+    const uint64_t record[] = { INSTANCE_WORDS, end, first, end };
+    CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
+    CHECK_EQ(H6("sceAgcAcbDispatchIndirect", INSTANCE_DCB, address, UINT64_C(0xa2a2a2a2a2a2a2a2),
+                UINT64_C(0xa3a3a3a3a3a3a3a3), UINT64_C(0xa4a4a4a4a4a4a4a4), UINT64_C(0xa5a5a5a5a5a5a5a5)), first);
+    CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), end);
+    CHECK(run_agc_acb_dispatch(first, xyz));
 }
 
 TEST(orbis_offline_http2_contexts_have_distinct_local_lifetimes)

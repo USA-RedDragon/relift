@@ -152,6 +152,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x8e91639a0002e401ull, "sceKernelDeleteEqueue", h_sceKernelDeleteEqueue, NULL, RL_ORBIS_HLE_BOTH },
     { 0x8f4fb7b893316096ull, "sceAmprCommandBufferWriteAddress_04_00", h_sceAmprCommandBufferWriteAddress_04_00, "libSceAmpr", RL_ORBIS_HLE_PS5 },
     { 0x8f6008a92a893f4cull, "sceKernelGetdents", h_sceKernelGetdents, "libkernel", RL_ORBIS_HLE_PS5 },
+    { 0x8f712dc459122214ull, "sceAgcAcbDispatchIndirect", h_sceAgcAcbDispatchIndirect, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x8f760cbb531534daull, "sceUserServiceInitialize", h_sceUserServiceInitialize, "libSceUserService", RL_ORBIS_HLE_PS5 },
     { 0x8f856258d1c4830cull, "strlen", h_strlen, "libSceLibcInternal", RL_ORBIS_HLE_PS5 },
     { 0x8fa45a01495a2efdull, "sceVideoOutWaitVblank", h_sceVideoOutWaitVblank, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
@@ -297,4 +298,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xff81827d874d175bull, "sceImeUpdate", h_sceImeUpdate, "libSceIme", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 290;
+const size_t rl_orbis_hle_count = 291;

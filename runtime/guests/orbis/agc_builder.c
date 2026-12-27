@@ -390,3 +390,17 @@ uint64_t h_sceAgcDcbDispatchIndirect(rl_orbis_call *k)
     uint32_t packet[] = { 0xc0011600u, offset, 0x41 };
     return append_dcb(k->a[0], packet, sizeof packet, name);
 }
+
+/** @brief Emits the ACB dispatch form measured in obSCEne de5efc40 report-20261013-172400.log:24269-24284.
+ * The record layout is AMD PAL c5e80007 PM4_MEC_DISPATCH_INDIRECT. Direct call sites substantiate
+ * a full-width address in a1; the native probe measures the packet and zero-control initiator.
+ */
+uint64_t h_sceAgcAcbDispatchIndirect(rl_orbis_call *k)
+{
+    const char *name = "sceAgcAcbDispatchIndirect";
+    uint64_t address = k->a[1];
+    if (address & 3)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unaligned indirect dispatch address");
+    uint32_t packet[] = { 0xc0021600u, (uint32_t)address, (uint32_t)(address >> 32), 0x41 };
+    return append_dcb(k->a[0], packet, sizeof packet, name);
+}

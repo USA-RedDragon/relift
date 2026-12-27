@@ -4450,6 +4450,7 @@ scanf	freebsd
 scanf_l	freebsd
 sceAgcAcbAcquireMem	relift
 sceAgcAcbAcquireMemGetSize	relift
+sceAgcAcbDispatchIndirect	relift
 sceAgcAcbEventWrite	relift
 sceAgcAcbEventWriteGetSize	relift
 sceAgcCbDispatch	relift

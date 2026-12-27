@@ -57,6 +57,7 @@ uint64_t h_raise(rl_orbis_call *k);
 uint64_t h_rmdir(rl_orbis_call *k);
 uint64_t h_sceAgcAcbAcquireMem(rl_orbis_call *k);
 uint64_t h_sceAgcAcbAcquireMemGetSize(rl_orbis_call *k);
+uint64_t h_sceAgcAcbDispatchIndirect(rl_orbis_call *k);
 uint64_t h_sceAgcAcbEventWrite(rl_orbis_call *k);
 uint64_t h_sceAgcAcbEventWriteGetSize(rl_orbis_call *k);
 uint64_t h_sceAgcCbDispatch(rl_orbis_call *k);
