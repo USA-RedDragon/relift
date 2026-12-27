@@ -168,6 +168,58 @@ static uint64_t main_reacquires_abandoned_mutex(rl_ctx *c, uint8_t *mem)
     return (uint64_t)svc(c, 0x03);
 }
 
+static uint64_t ipc_server(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t server = c->r[0];
+    ctr_write32(LOG + 0x900u, server);
+    c->r[1] = LOG + 0x900u;
+    c->r[2] = 1;
+    c->r[3] = 0;
+    if (svc(c, 0x4F) || c->r[0] != CTR_OK || c->r[1] != 0)
+        return RL_PENDING;
+    uint32_t tls = ctr_cmdbuf(ctr_self(c));
+    if (ctr_read32(tls) != 0x00010040u || ctr_read32(tls + 4) != 0x10203040u)
+        return (uint64_t)svc(c, 0x03);
+    ctr_write32(tls, 0x00010040u);
+    ctr_write32(tls + 4, 0x40302010u);
+    c->r[1] = LOG + 0x900u;
+    c->r[2] = 0;
+    c->r[3] = server;
+    if (svc(c, 0x4F) || c->r[0] != CTR_OK)
+        return RL_PENDING;
+    c->r[0] = server;
+    if (svc(c, 0x23) || c->r[0] != CTR_OK)
+        return RL_PENDING;
+    return (uint64_t)svc(c, 0x09);
+}
+
+static uint64_t ipc_client(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    if (svc(c, 0x49) || c->r[0] != CTR_OK)
+        return RL_PENDING;
+    uint32_t client = c->r[2];
+    c->r[2] = c->r[1];
+    c->r[0] = 0x28;
+    c->r[1] = TEXT + 0x700u;
+    c->r[3] = CTR_STACK_TOP - CTR_PAGE;
+    c->r[4] = 0;
+    if (svc(c, 0x08) || c->r[0] != CTR_OK)
+        return RL_PENDING;
+    uint32_t tls = ctr_cmdbuf(ctr_self(c));
+    ctr_write32(tls, 0x00010040u);
+    ctr_write32(tls + 4, 0x10203040u);
+    c->r[0] = client;
+    if (svc(c, 0x32) || c->r[0] != CTR_OK || ctr_read32(tls + 4) != 0x40302010u)
+        return RL_PENDING;
+    c->r[0] = client;
+    if (svc(c, 0x32) || c->r[0] != 0xC920181Au)
+        return RL_PENDING;
+    log_ch('I');
+    return (uint64_t)svc(c, 0x03);
+}
+
 static const rl_fn_entry g_fns[] = {
     { TEXT + 0x000u, 4, RL_FN_MAY_UNWIND, main_wait },
     { TEXT + 0x100u, 4, RL_FN_MAY_UNWIND, thread_b },
@@ -175,6 +227,8 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 0x300u, 4, RL_FN_MAY_UNWIND, main_returns },
     { TEXT + 0x400u, 4, RL_FN_MAY_UNWIND, main_reacquires_abandoned_mutex },
     { TEXT + 0x500u, 4, RL_FN_MAY_UNWIND, worker_leaves_mutex_locked },
+    { TEXT + 0x600u, 4, RL_FN_MAY_UNWIND, ipc_client },
+    { TEXT + 0x700u, 4, RL_FN_MAY_UNWIND, ipc_server },
 };
 
 /** @brief A fresh process with the code set above and its lifted functions in the dispatch table. */
@@ -865,6 +919,17 @@ TEST(connect_to_an_unknown_port_stops_the_program)
     c->r[1] = LOG + 0x40u;
     CHECK_EQ(svc(c, 0x2D), RL_PENDING);
     CHECK(ctr_p.exiting);
+}
+
+TEST(guest_session_copies_a_request_and_reply_between_threads)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t code = 0;
+    CHECK_EQ(ctr_run_main(TEXT + 0x600u, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+    CHECK_EQ(ctr_read32(LOG), 1);
+    CHECK_EQ(ctr_read32(LOG + 4), 'I');
 }
 
 TEST(the_exclusive_monitor_fails_after_another_store)

@@ -305,6 +305,43 @@ fn process_protect_program() -> Vec<u8> {
     })
 }
 
+fn guest_session_program() -> Vec<u8> {
+    let mut a = Arm(vec![0xE350_0000, 0x1A00_0000]);
+    a.0.extend([0xEF00_0049, 0xE1A0_6000, 0xE1A0_8002, 0xE1A0_2001]);
+    a.mov32(0, 0x28);
+    a.mov32(1, 0x0010_0000);
+    a.mov32(3, 0x0FFF_F000);
+    a.mov32(4, 0);
+    a.0.extend([0xEF00_0008, 0xE186_6000, 0xEE1D_7F70, 0xE287_7080]);
+    a.request(8, &[0x0001_0040, 0x1020_3040]);
+    a.0.extend([0xE186_6000, 0xE597_0004]);
+    a.mov32(5, 0x4030_2010);
+    a.0.extend([0xE020_0005, 0xE186_6000, 0xE1A0_0008, 0xEF00_0032]);
+    a.mov32(5, 0xC920_181A);
+    a.0.extend([0xE020_0005, 0xE186_6000]);
+    kernel_probe_result(&mut a, DATA);
+    let worker_offset = a.0.len() as u32 - 3;
+    a.0[1] |= worker_offset;
+    a.0.extend([0xE1A0_8000, 0xEE1D_7F70, 0xE287_7080]);
+    a.mov32(6, DATA + 4);
+    a.0.extend([0xE586_8000, 0xE1A0_1006]);
+    a.mov32(2, 1);
+    a.mov32(3, 0);
+    a.0.extend([0xEF00_004F, 0xE180_5001, 0xE597_0004]);
+    a.mov32(4, 0x1020_3040);
+    a.0.extend([0xE020_0004, 0xE185_5000]);
+    a.mov32(4, 0x4030_2010);
+    a.0.extend([0xE024_4005, 0xE587_4004, 0xE1A0_1006]);
+    a.mov32(2, 0);
+    a.0.extend([0xE1A0_3008, 0xEF00_004F, 0xE1A0_0008, 0xEF00_0023]);
+    a.0.extend([0xEF00_0009, 0xEAFF_FFFE]);
+    x3dsx(&X3dsxSpec {
+        code: a.0,
+        data: vec![u32::from_le_bytes(*b"?\n\0\0"), 0],
+        ..Default::default()
+    })
+}
+
 fn kernel_probe_result(a: &mut Arm, addr: u32) {
     a.mov32(4, addr);
     a.0.extend([
@@ -353,6 +390,11 @@ fn process_info_tracks_handles_and_reports_standard_selectors() {
 #[test]
 fn control_process_memory_changes_heap_permissions_without_discarding_bytes() {
     run_kernel_probe("protect", &process_protect_program());
+}
+
+#[test]
+fn guest_ipc_session_round_trips_between_arm_threads() {
+    run_kernel_probe("guest-ipc", &guest_session_program());
 }
 
 fn run_kernel_probe(name: &str, program: &[u8]) {
