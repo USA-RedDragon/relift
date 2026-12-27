@@ -2,6 +2,7 @@
  * @brief Single-threaded WASI: no fault handlers and no guest thread placement (exit and the thread object come from core/thread.c).
  */
 #include "core.h"
+#include <relift/pad_audio.h>
 #include <stdlib.h>
 
 bool rl_fault_reports_exec_access(void) { return false; }
@@ -17,3 +18,11 @@ void rl_place_guest_core(int core, int ncores)
 }
 
 void rl_place_guest_core_release(void) {}
+
+/** @brief The channel to the page carries no controller output, so rumble has nowhere to go. */
+void rl_pad_haptics(uint32_t player, uint32_t side, const rl_haptic *h)
+{
+    (void)player;
+    (void)side;
+    (void)h;
+}
