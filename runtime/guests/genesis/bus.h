@@ -31,6 +31,7 @@
 #define RELIFT_GENESIS_BUS_H
 
 #include "md_eeprom.h"
+#include "md_spi_eeprom.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -114,6 +115,8 @@ typedef struct md_cart {
     const md_cart_time *time;
     /** @brief A serial EEPROM board uses the sram pointer as its persistent backing store instead of parallel SRAM. */
     const md_eeprom_config *eeprom;
+    /** @brief A cartridge with a 64 KiB SPI EEPROM in sram, selected by its private /TIME mapper. */
+    bool spi_eeprom;
 } md_cart;
 
 /**
@@ -170,6 +173,7 @@ typedef struct md_bus {
     bool save_dirty;
     const char *save_path;
     md_eeprom eeprom;
+    md_spi_eeprom spi;
     bool eeprom_active;
 
     uint8_t ram[0x10000];

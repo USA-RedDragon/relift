@@ -9,7 +9,7 @@ int md_cart_save_attach(md_bus *b, const char *path)
 {
     b->save_path = NULL;
     b->save_dirty = false;
-    if (b->cart.eeprom && !b->eeprom.data)
+    if ((b->cart.eeprom && !b->eeprom.data) || (b->cart.spi_eeprom && !b->spi.data))
         return -1;
     if (!path || !*path || !b->cart.sram || !b->cart.sram_size)
         return 0;

@@ -56,7 +56,8 @@ static const eeprom_wires *eeprom_wiring(const md_bus *b)
 static bool sram_overlaps(const md_bus *b, uint32_t lo, uint32_t hi)
 {
     const md_cart *c = &b->cart;
-    return !c->eeprom && c->sram && c->sram_size && c->sram_lanes != MD_SRAM_NONE && c->sram_start <= hi && c->sram_end >= lo;
+    return !c->eeprom && !c->spi_eeprom && c->sram && c->sram_size && c->sram_lanes != MD_SRAM_NONE &&
+           c->sram_start <= hi && c->sram_end >= lo;
 }
 
 static md_page cart_page(const md_bus *b, unsigned p)
@@ -117,11 +118,14 @@ void md_bus_reset(md_bus *b, const md_cart *cart, bool tmss)
     if (cart)
         b->cart = *cart;
     const md_eeprom_config *eeprom = b->cart.eeprom;
-    if (eeprom && !b->cart.ssf_extended && (unsigned)eeprom->wiring < sizeof eeprom_boards / sizeof eeprom_boards[0] &&
+    if (eeprom && !b->cart.spi_eeprom && !b->cart.ssf_extended && (unsigned)eeprom->wiring < sizeof eeprom_boards / sizeof eeprom_boards[0] &&
         md_eeprom_init(&b->eeprom, eeprom->model, b->cart.sram, b->cart.sram_size)) {
         b->cart.sram_size = (uint32_t)(b->eeprom.capacity_mask + 1u);
         b->eeprom_active = eeprom->wiring != MD_EEPROM_WIRE_SPLIT;
     }
+    if (b->cart.spi_eeprom && !eeprom && !b->cart.ssf_extended &&
+        md_spi_eeprom_init(&b->spi, b->cart.sram, b->cart.sram_size))
+        b->cart.sram_size = 0x10000u;
     for (unsigned i = 0; i < 8; i++)
         b->bank[i] = b->cart.ssf2 || b->cart.ssf_extended || b->cart.rom_size > (uint32_t)i << 19 ? (uint8_t)i : MD_BANK_NONE;
     b->sram_enable = false;
@@ -371,6 +375,8 @@ static uint16_t io_read(md_bus *b, uint64_t now, uint32_t addr, bool upper, bool
     const md_cart_time *time = b->cart.time;
     if (addr >= 0xA13000u && addr <= 0xA130FFu && time && time->read)
         return time->read(time->opaque, now, addr, upper, lower, data);
+    if (addr == 0xA13008u && lower && b->spi.data)
+        return (uint16_t)((data & ~1u) | (md_spi_eeprom_read(&b->spi) ? 1u : 0u));
     if (addr >= 0xA12000u && addr <= 0xA120FFu && b->exp && b->exp->read_io)
         data = b->exp->read_io(b->exp->opaque, now, addr, upper, lower, data);
     if (addr >= 0xA10000u && addr <= 0xA100FFu) {
@@ -393,6 +399,17 @@ static void io_write(md_bus *b, uint64_t now, uint32_t addr, bool upper, bool lo
     if (addr >= 0xA13000u && addr <= 0xA130FFu && time && time->write &&
         time->write(time->opaque, now, addr, upper, lower, data))
         return;
+    if (b->cart.spi_eeprom && addr >= 0xA13000u && addr <= 0xA130FFu) {
+        if (lower && (addr == 0xA13002u || addr == 0xA13004u || addr == 0xA13006u)) {
+            b->bank[4u + ((addr & 0xFu) >> 1)] = (uint8_t)(data & 0x0Fu);
+            map_pages(b);
+        } else if (lower && addr == 0xA13008u && b->spi.data) {
+            md_spi_eeprom_lines(&b->spi, (uint8_t)data);
+            b->save_dirty |= b->spi.dirty;
+            b->spi.dirty = false;
+        }
+        return;
+    }
     if (addr >= 0xA130F0u && addr <= 0xA130FFu) {
         if (b->cart.ssf_extended) {
             unsigned slot = (addr & 0xFu) >> 1;
