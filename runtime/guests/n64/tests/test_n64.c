@@ -316,6 +316,91 @@ TEST(n64_dp_runs_whole_commands_and_raises_its_interrupt_at_sync_full)
     mach_free(&t);
 }
 
+static bool rdp_crashed(void *user) { return ((rdp_seen *)user)->commands != 0; }
+
+TEST(n64_dp_does_not_signal_sync_after_renderer_crashes)
+{
+    static const rl_n64_rdp_ops ops = {rdp_command, rdp_sync, rdp_crashed, NULL, NULL, NULL};
+    mach t = mach_new(0x2000);
+    rdp_seen r = {0};
+    rl_n64_set_rdp(t.m, &ops, &r);
+    put64(t.m, 0x1000, 0x3600000000000000ull);
+    put64(t.m, 0x1008, 0x2900000000000000ull);
+    rl_n64_write(t.m, 0x04100000u, 4, 0x1000u);
+    rl_n64_write(t.m, 0x04100004u, 4, 0x1010u);
+    CHECK_EQ(r.commands, 1u);
+    CHECK_EQ(r.syncs, 0u);
+    CHECK_EQ(rl_n64_read(t.m, 0x04300008u, 4) & 0x20u, 0u);
+    CHECK_EQ(rl_n64_read(t.m, 0x0410000Cu, 4) & 0x22u, 0x22u);
+    rl_n64_write(t.m, 0x0410000Cu, 4, 0x4u);
+    CHECK_EQ(rl_n64_read(t.m, 0x0410000Cu, 4) & 0x2u, 0x2u);
+    CHECK_EQ(r.commands, 1u);
+    mach_free(&t);
+}
+
+TEST(n64_dp_clock_counts_rcp_cycles_through_freeze_and_wraps)
+{
+    mach t = mach_new(0x2000);
+    const uint32_t clock = 0x04100010u, status = 0x0410000Cu;
+    advance(&t, 63u);
+    CHECK_EQ(rl_n64_read(t.m, clock, 4), 42u);
+    rl_n64_write(t.m, status, 4, 0x208u);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 12u, 42u), 0u);
+    advance(&t, 27u);
+    CHECK_EQ(rl_n64_read(t.m, clock, 4), 18u);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 12u, 60u), 18u);
+    advance(&t, 3ull * (1u << 23));
+    CHECK_EQ(rl_n64_read(t.m, clock, 4), 18u);
+    mach_free(&t);
+}
+
+TEST(n64_dp_pipe_counter_reset_leaves_pipeline_active_until_sync)
+{
+    mach t = mach_new(0x2000);
+    const uint32_t pipe = 0x04100018u, status = 0x0410000Cu;
+    put64(t.m, 0x1000, 0x3600000000000000ull);
+    put64(t.m, 0x1008, 0x2900000000000000ull);
+    rl_n64_write(t.m, 0x04100000u, 4, 0x1000u);
+    rl_n64_write(t.m, 0x04100004u, 4, 0x1008u);
+    advance(&t, 18u);
+    CHECK_EQ(rl_n64_read(t.m, pipe, 4), 12u);
+    rl_n64_write(t.m, status, 4, 0x80u);
+    CHECK_EQ(rl_n64_read(t.m, pipe, 4), 0u);
+    CHECK_EQ(rl_n64_read(t.m, status, 4) & 0x20u, 0x20u);
+    advance(&t, 30u);
+    rl_n64_write(t.m, 0x04100004u, 4, 0x1010u);
+    CHECK_EQ(rl_n64_read(t.m, status, 4) & 0x20u, 0u);
+    advance(&t, 90u);
+    CHECK_EQ(rl_n64_read(t.m, pipe, 4), 20u);
+    mach_free(&t);
+}
+
+TEST(n64_dps_span_diagnostics_apply_the_four_word_lane_masks)
+{
+    mach t = mach_new(0x2000);
+    const uint32_t mode = 0x04200004u, addr = 0x04200008u, data = 0x0420000Cu;
+    const uint32_t values[] = {0x12345678u, 0x9ABCDEF0u, 0x13579BDFu, 0x2468ACE0u};
+    const uint32_t masks[] = {UINT32_MAX, UINT32_MAX, 0xFFu, 0u};
+    rl_n64_write(t.m, mode, 4, 0xFFFFFFFFu);
+    CHECK_EQ(rl_n64_read(t.m, mode, 4) & 1u, 1u);
+    for (unsigned col = 0; col < 4; col++) {
+        rl_n64_write(t.m, addr, 4, 0xFFFFFFFCu | col);
+        CHECK_EQ(rl_n64_read(t.m, addr, 4), 0x7Cu | col);
+        rl_n64_write(t.m, data, 4, values[col]);
+    }
+    rl_n64_write(t.m, mode, 4, 0u);
+    rl_n64_write(t.m, addr, 4, 0x7Cu);
+    rl_n64_write(t.m, data, 4, 0u);
+    rl_n64_write(t.m, mode, 4, 1u);
+    for (unsigned col = 0; col < 4; col++) {
+        rl_n64_write(t.m, addr, 4, 0x7Cu | col);
+        CHECK_EQ(rl_n64_read(t.m, data, 4), values[col] & masks[col]);
+        rl_n64_write(t.m, addr, 4, col);
+        CHECK_EQ(rl_n64_read(t.m, data, 4), 0u);
+    }
+    mach_free(&t);
+}
+
 static void vi_ntsc(rl_n64 *m, uint32_t control, uint32_t origin, uint32_t width, uint32_t intr)
 {
     rl_n64_write(m, 0x04400000u, 4, control);

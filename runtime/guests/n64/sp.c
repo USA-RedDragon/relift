@@ -326,13 +326,27 @@ static const uint8_t dp_length[64] = {
     1, 1, 1, 1, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
 };
 
+static uint32_t dp_pipe_count(const rl_n64 *m, uint64_t at)
+{
+    uint64_t running = m->dp.pipe_busy ? at - m->dp.pipe_base : 0u;
+    return (m->dp.pipe_count + (uint32_t)running) & 0xFFFFFFu;
+}
+
+static bool dp_failed(rl_n64 *m)
+{
+    if (m->dp.ops && m->dp.ops->crashed && m->dp.ops->crashed(m->dp.user))
+        m->dp.crashed = true;
+    return m->dp.crashed;
+}
+
 /** @brief The DP's Sync_Full: everything drawn, the DP interrupt raised. */
 /* coverage: n64/modes rdp.cmd.0x29 */
-static void dp_sync_full(rl_n64 *m)
+static void dp_sync_full(rl_n64 *m, uint64_t at)
 {
     if (!m->dp.crashed) {
         rl_n64_mi_raise(m, RL_N64_IRQ_DP);
         m->dp.buffer_busy = false;
+        m->dp.pipe_count = dp_pipe_count(m, at);
         m->dp.pipe_busy = false;
     }
     m->dp.start_gclk = false;
@@ -341,7 +355,7 @@ static void dp_sync_full(rl_n64 *m)
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 
 /** @brief Takes the commands [current, end) into the queue and runs every whole one. */
-static void dp_render(rl_n64 *m)
+static void dp_render(rl_n64 *m, uint64_t at)
 {
     uint32_t current = m->dp.current & ~7u, end = m->dp.end & ~7u;
     if (current >= end)
@@ -364,6 +378,8 @@ static void dp_render(rl_n64 *m)
     }
     const rl_n64_rdp_ops *ops = m->dp.ops;
     while (m->dp.queue_offset < m->dp.queue_size) {
+        if (dp_failed(m))
+            return;
         const uint32_t *w = q + m->dp.queue_offset * 2u;
         uint32_t code = w[0] >> 24 & 63u, n = dp_length[code];
         if (m->dp.queue_offset + n > m->dp.queue_size) {
@@ -381,7 +397,9 @@ static void dp_render(rl_n64 *m)
         if (code == 0x29u) {
             if (ops && ops->sync_full)
                 ops->sync_full(m->dp.user);
-            dp_sync_full(m);
+            if (dp_failed(m))
+                return;
+            dp_sync_full(m, at);
         }
         m->dp.queue_offset += n;
     }
@@ -391,20 +409,19 @@ static void dp_render(rl_n64 *m)
 }
 
 /** @brief Hands the command list [current, end) to the RDP, as ares's flushCommands. */
-static void dp_flush(rl_n64 *m)
+static void dp_flush(rl_n64 *m, uint64_t at)
 {
     if (m->dp.freeze || m->dp.crashed || m->dp.end <= m->dp.current)
         return;
     m->stats.dp_submits++;
     m->dp.buffer_busy = true;
-    m->dp.pipe_busy = true;
-    m->dp.start_gclk = true;
-    dp_render(m);
-    if (m->dp.ops && m->dp.ops->crashed && m->dp.ops->crashed(m->dp.user)) {
-        /* coverage: n64/modes rdp.crash */
-        m->dp.crashed = true;
+    if (!m->dp.pipe_busy) {
+        m->dp.pipe_base = at;
         m->dp.pipe_busy = true;
     }
+    m->dp.start_gclk = true;
+    dp_render(m, at);
+    dp_failed(m);
     m->dp.buffer_busy = false;
     m->dp.ready = true;
 }
@@ -441,7 +458,7 @@ static uint32_t dp_reg_read(rl_n64 *m, unsigned i, uint64_t at)
         return m->dp.buffer_busy ? 1u : 0u;
     case 6:
         /* coverage: n64/registers 0x04100018 */
-        return m->dp.pipe_busy ? 1u : 0u;
+        return dp_pipe_count(m, at);
     default:
         return 0;
     }
@@ -464,7 +481,7 @@ static void dp_reg_write(rl_n64 *m, unsigned i, uint32_t v, uint64_t at)
             m->dp.current = m->dp.start;
             m->dp.start_valid = false;
         }
-        dp_flush(m);
+        dp_flush(m, at);
         break;
     case 3:
         if (v & 0x1u)
@@ -473,7 +490,7 @@ static void dp_reg_write(rl_n64 *m, unsigned i, uint32_t v, uint64_t at)
             m->dp.xbus = true;
         if (v & 0x4u) {
             m->dp.freeze = false;
-            dp_flush(m);
+            dp_flush(m, at);
         }
         if (v & 0x8u)
             m->dp.freeze = true;
@@ -484,8 +501,10 @@ static void dp_reg_write(rl_n64 *m, unsigned i, uint32_t v, uint64_t at)
         /* coverage: n64/registers 0x0410001C */
         if ((v & 0x40u) && !m->dp.crashed)
             m->dp.tmem_busy = false;
-        if ((v & 0x80u) && !m->dp.crashed)
-            m->dp.pipe_busy = false;
+        if ((v & 0x80u) && !m->dp.crashed) {
+            m->dp.pipe_count = 0;
+            m->dp.pipe_base = at;
+        }
         if ((v & 0x100u) && !m->dp.crashed)
             m->dp.buffer_busy = false;
         if (v & 0x200u)

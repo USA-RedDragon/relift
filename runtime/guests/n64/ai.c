@@ -114,6 +114,8 @@ static void sample(rl_n64 *m)
 
 static void catch_up(rl_n64 *m, uint64_t now)
 {
+    if (!m->ai.bitrate)
+        return;
     while (m->ai.next <= now * 2u) {
         sample(m);
         m->ai.next += m->ai.period;
@@ -124,7 +126,7 @@ static void catch_up(rl_n64 *m, uint64_t now)
 static void reschedule(rl_n64 *m)
 {
     rl_sched_cancel(m->s, &m->ai.done);
-    if (!m->ai.count)
+    if (!m->ai.bitrate || !m->ai.count)
         return;
     uint64_t at;
     if (m->ai.len[0] == 0)
@@ -149,6 +151,7 @@ void rl_n64_ai_init(rl_n64 *m)
     m->ai.ring = calloc((size_t)RL_N64_AUDIO_RING * 2u, sizeof *m->ai.ring);
     m->ai.done.fire = done_event;
     m->ai.done.opaque = m;
+    m->ai.bitrate = 15u;
     set_rate(m, 44100u);
 }
 
@@ -203,11 +206,16 @@ void rl_n64_ai_write(rl_n64 *m, unsigned i, uint32_t v)
         m->ai.dacrate = v & 0x3FFFu;
         update_rate(m);
         break;
-    case 5:
-        /* coverage: n64/registers 0x04500014 */
-        /* coverage: n64/modes ai.bitrate-regs */
-        m->ai.bitrate = v & 0xFu;
+    case 5: {
+        uint32_t next_rate = v & 0xFu;
+        uint64_t now = rl_n64_now(m) * 2u;
+        if (m->ai.bitrate && !next_rate)
+            m->ai.next -= now;
+        else if (!m->ai.bitrate && next_rate)
+            m->ai.next += now;
+        m->ai.bitrate = next_rate;
         break;
+    }
     default:
         break;
     }

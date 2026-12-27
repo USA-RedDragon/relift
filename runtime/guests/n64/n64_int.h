@@ -216,7 +216,11 @@ struct rl_n64 {
         uint32_t start, end, current;
         bool start_valid, end_valid, xbus, freeze, flush, ready, start_gclk, crashed;
         bool buffer_busy, pipe_busy, tmem_busy;
-        uint64_t clock_base;
+        uint64_t clock_base, pipe_base;
+        uint32_t pipe_count;
+        uint8_t span_addr;
+        bool span_test;
+        uint32_t span[128];
         /** @brief Command words taken but not yet run: a command cut by DPC_END waits here for the rest (64-bit words size, from offset). */
         uint32_t queue_size, queue_offset;
         uint32_t queue[RL_N64_DP_QUEUE * 2u];

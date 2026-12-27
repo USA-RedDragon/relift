@@ -324,6 +324,14 @@ guests/snes/formats/src/header.rs	coverage	snes/modes	map.header map.copier
 guests/snes/formats/src/map.rs	coverage	snes/modes	map.lorom map.hirom map.exhirom map.sram
 guests/n64/stage/src/lib.rs	coverage	n64/disk	ipl.import save.disk-swap
 guests/n64/analyze/tests/ipl.rs	coverage-test	n64/disk	ipl.lift boot.ipl
+runtime/guests/n64/machine.c	coverage	n64/registers	0x04200004 0x04200008 0x0420000C
+runtime/guests/n64/tests/test_n64.c	coverage-test	n64/registers	0x04100010 0x04100018 0x04200004 0x04200008 0x0420000C
+runtime/guests/n64/tests/test_n64.c	coverage-test	n64/modes	rdp.crash
+runtime/guests/n64/sp.c	coverage	n64/modes	rdp.crash
+runtime/guests/n64/ai.c	coverage	n64/modes	ai.bitrate-regs
+runtime/guests/n64/ai.c	coverage	n64/registers	0x04500014
+runtime/guests/n64/tests/test_ai.c	coverage-test	n64/modes	ai.bitrate-regs
+runtime/guests/n64/tests/test_ai.c	coverage-test	n64/registers	0x04500014
 runtime/guests/n64/si.c	coverage	n64/modes	si.dma.4byte
 runtime/guests/n64/si.c	coverage	n64/registers	0x04800008 0x04800014 0x1FC00800
 runtime/guests/n64/tests/test_si.c	coverage-test	n64/modes	si.dma.4byte

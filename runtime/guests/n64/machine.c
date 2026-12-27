@@ -322,6 +322,40 @@ static uint32_t ri_read(const rl_n64 *m, unsigned k)
     return r[k];
 }
 
+static uint32_t span_read(const rl_n64 *m, unsigned r)
+{
+    switch (r & 3u) {
+    case 1:
+        return m->dp.span_test;
+    case 2:
+        return m->dp.span_addr;
+    case 3:
+        return m->dp.span_test ? m->dp.span[m->dp.span_addr] : 0u;
+    default:
+        return 0u;
+    }
+}
+
+static void span_write(rl_n64 *m, unsigned r, uint32_t v)
+{
+    switch (r & 3u) {
+    case 1:
+        m->dp.span_test = (v & 1u) != 0;
+        break;
+    case 2:
+        m->dp.span_addr = (uint8_t)(v & 0x7Fu);
+        break;
+    case 3:
+        if (m->dp.span_test) {
+            static const uint32_t masks[] = {UINT32_MAX, UINT32_MAX, 0xFFu, 0u};
+            m->dp.span[m->dp.span_addr] = v & masks[m->dp.span_addr & 3u];
+        }
+        break;
+    default:
+        break;
+    }
+}
+
 /** @brief A word read at a word-aligned physical address outside RDRAM. */
 static uint32_t read_word(rl_n64 *m, uint32_t a)
 {
@@ -338,6 +372,8 @@ static uint32_t read_word(rl_n64 *m, uint32_t a)
         return rl_n64_sp_read(m, a);
     case 0x041:
         return rl_n64_dp_read(m, r & 7u);
+    case 0x042:
+        return span_read(m, r);
     case 0x043:
         return mi_read(m, r);
     case 0x044:
@@ -386,6 +422,9 @@ static void write_word(rl_n64 *m, uint32_t a, uint32_t v)
     case 0x041:
         rl_n64_dp_write(m, r & 7u, v);
         return;
+    case 0x042:
+        span_write(m, r, v);
+        return;
     case 0x043:
         mi_write(m, r, v);
         return;
@@ -431,6 +470,9 @@ static bool peek_word(rl_n64 *m, uint32_t a, uint32_t *out)
             break;
         case 0x041:
             *out = rl_n64_dp_peek(m, r & 7u);
+            break;
+        case 0x042:
+            *out = span_read(m, r);
             break;
         case 0x043:
             *out = mi_read(m, r);

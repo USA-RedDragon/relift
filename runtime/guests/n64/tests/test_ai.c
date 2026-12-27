@@ -144,6 +144,37 @@ TEST(n64_ai_does_not_play_while_disabled)
     mach_free(&t);
 }
 
+TEST(n64_ai_zero_bitrate_pauses_a_queued_transfer_until_clock_resumes)
+{
+    mach t;
+    mach_new(&t, 'E');
+    rl_n64_write(t.m, AI_DACRATE, 4, 1103u);
+    rl_n64_write(t.m, AI_BITRATE, 4, 15u);
+    rl_n64_write(t.m, AI_CONTROL, 4, 1u);
+    play(&t, BUF, 128u);
+    play(&t, BUF + 128u, 128u);
+    rl_n64_write(t.m, AI_STATUS, 4, 0u);
+    advance(&t, 4u * sample_ticks(&t));
+    uint32_t remaining = rl_n64_read(t.m, AI_LEN, 4);
+    CHECK(remaining > 0u && remaining < 128u);
+    rl_n64_write(t.m, AI_BITRATE, 4, 0x10u);
+    int16_t pcm[1024 * 2];
+    CHECK(rl_n64_audio_take(t.m, pcm, 1024u) > 0u);
+    advance(&t, 200u * sample_ticks(&t));
+    CHECK_EQ(rl_n64_read(t.m, AI_LEN, 4), remaining);
+    CHECK_EQ(rl_n64_read(t.m, AI_BITRATE, 4), remaining);
+    CHECK(!irq(&t));
+    CHECK_EQ(rl_n64_audio_take(t.m, pcm, 1024u), 0u);
+    rl_n64_write(t.m, AI_BITRATE, 4, 0x1Fu);
+    advance(&t, 4u * sample_ticks(&t));
+    CHECK(rl_n64_read(t.m, AI_LEN, 4) < remaining);
+    CHECK(!irq(&t));
+    advance(&t, 30u * sample_ticks(&t));
+    CHECK(irq(&t));
+    CHECK(rl_n64_audio_take(t.m, pcm, 1024u) > 0u);
+    mach_free(&t);
+}
+
 TEST(n64_ai_hands_out_one_frame_per_output_period_and_the_samples_it_read)
 {
     mach t;
