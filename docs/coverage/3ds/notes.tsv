@@ -8,10 +8,11 @@ svc	partial	0x13 0x14	mutex creation, recursive ownership and release are implem
 svc	partial	0x17 0x18 0x19 0x1A 0x1B 0x1C 0x1D	event and timer lifecycle is implemented; pulse event semantics and precise hardware timing are unverified
 svc	partial	0x29 0x2A	answers the info types libctru asks for; any other type stops with a report
 svc	partial	0x2B	current application process and selectors 0, 2 and 4–20; unknown selectors and full physical-memory accounting remain unmodelled
-svc	partial	0x2D	connects to the srv: port only; any other port stops with a report
+svc	partial	0x2D	connects to srv: or a guest-created named port in the same relift process; unknown ports stop with a report
+svc	partial	0x47 0x48 0x4A	private and named in-process ports, bounded session queue and accept; malformed and closed-port edge cases are partial
 svc	partial	0x33 0x34 0x7D	current process only; special and exited-thread reopen cases and full per-page flags are not modelled
 svc	partial	0x49	paired in-process guest session handles, one synchronous request in flight
-svc	partial	0x4F	guest server session only; one receive handle or reply-only, normal words only
+svc	partial	0x4F	one guest server session or port receive handle, or reply-only; normal words only
 svc	partial	0x70	non-executable R/RW protection on mapped private heap pages in the current process through a real handle only; other operations or ranges stop
 ipc	partial	cfg:u:0x0001	the configuration blocks libctru reads; any other block stops with a report
 ipc	partial	APT:U:0x000D APT:U:0x000E APT:U:0x0035 APT:U:0x004B	parameters and deliver arguments with a receive buffer that holds them, and the applet utilities libctru's start and close sequence calls; anything else stops with a report

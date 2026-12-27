@@ -195,3 +195,26 @@ Reply-only with an empty receive set follows the behavior reported by
 and is not hardware-verified. Guest translation descriptors, simultaneous
 clients on one pair, and an exiting server thread with an unreplied request
 stop explicitly. The host-service IPC path is unchanged.
+
+## 0x47 CreatePort, 0x48 CreateSessionToPort, 0x4A AcceptSession, 0x2D ConnectToPort
+
+The [libctru SVC wrappers](https://github.com/devkitPro/libctru/blob/b6a148795aa173d5708ddf8352bc6411c1671fad/libctru/source/svc.s)
+pass the name pointer and connection limit in `r2` and `r3` for `CreatePort`,
+returning server and client port handles in `r1` and `r2`. The other three
+calls take respectively a client port handle, server port handle, or name
+pointer in `r1`, and return the session handle in `r1`. The result is in `r0`.
+[3dbrew IPC](https://www.3dbrew.org/wiki/IPC#Ports) describes private ports
+(null name), named ports, incoming connections and readiness for the server.
+An incoming session becomes available to `AcceptSession` after connection;
+waiting on the port does not consume it. The server takes the oldest queued
+connection. A bad endpoint handle returns `0xD8E007F7`.
+
+Relift models ports only in the guest process it runs. Names of one to eight
+bytes and positive signed 16-bit connection limits are supported; unsupported
+names and limits, including duplicates and collisions with `srv:`, stop.
+The host `srv:` implementation is unchanged, and absent names remain named
+stops. `0xD0401834` for a full port and `0xD8401823` with no pending session
+are emulator evidence from [Azahar's error definitions](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/kernel/errors.h),
+not console measurements. Relift cancels unaccepted sessions on endpoint
+close and does not close accepted sessions when the port itself closes;
+precise close and capacity-release parity remains unverified.

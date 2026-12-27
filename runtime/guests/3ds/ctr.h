@@ -120,7 +120,9 @@ typedef enum ctr_kind {
     CTR_K_SESSION,
     CTR_K_RESLIMIT,
     CTR_K_GUEST_CLIENT,
-    CTR_K_GUEST_SERVER
+    CTR_K_GUEST_SERVER,
+    CTR_K_PORT_CLIENT,
+    CTR_K_PORT_SERVER
 } ctr_kind;
 
 /** @brief Reset types of events and timers. */
@@ -138,13 +140,27 @@ typedef struct ctr_obj {
     void (*drop)(struct ctr_obj *o);
 } ctr_obj;
 
+typedef struct ctr_guest_port ctr_guest_port;
+
 /** @brief One endpoint; the server tracks the client and receiving threads of its active request. */
 typedef struct ctr_guest_session {
     ctr_obj o;
     struct ctr_guest_session *peer;
     ctr_thread *request;
     ctr_thread *receiver;
+    ctr_guest_port *port;
+    ctr_guest_port *queued_on;
+    struct ctr_guest_session *next_pending;
 } ctr_guest_session;
+
+/** @brief A port endpoint; the server owns the receive queue and a reference to the client endpoint. */
+struct ctr_guest_port {
+    ctr_obj o;
+    ctr_guest_port *peer;
+    ctr_guest_session *pending;
+    uint32_t active, limit;
+    char name[9];
+};
 
 /** @brief A mutex: its owner and lock count. */
 typedef struct ctr_mutex {
@@ -426,6 +442,8 @@ void ctr_timers_kick(void);
 static inline uint32_t ctr_cmdbuf(const ctr_thread *t) { return t->tls + CTR_CMDBUF; }
 /** @brief Disconnects a guest session endpoint when its last handle or owning reference goes away. */
 void ctr_guest_session_disconnect(ctr_obj *o);
+/** @brief Closes a server port without closing accepted sessions. */
+void ctr_guest_port_close(ctr_obj *o);
 /** @brief svcSendSyncRequest on session s from t. Returns RL_OK or RL_PENDING (a stop). */
 int ctr_ipc_request(rl_ctx *c, ctr_thread *t, ctr_session *s, uint32_t *result);
 /** @brief A new client session to service. */

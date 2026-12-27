@@ -721,6 +721,21 @@ static int svc_thread_info(rl_ctx *c, ctr_thread *t)
     return RL_OK;
 }
 
+static uint32_t connect_guest_port(ctr_guest_port *port, uint32_t *handle);
+
+static ctr_guest_port *find_guest_port(const char *name)
+{
+    for (uint32_t i = 1; i < ctr_p.handle_cap; i++) {
+        ctr_obj *o = ctr_p.handles[i];
+        if (!o || o->kind != CTR_K_PORT_SERVER)
+            continue;
+        ctr_guest_port *server = (ctr_guest_port *)o;
+        if (server->name[0] && strcmp(server->name, name) == 0)
+            return server->peer;
+    }
+    return NULL;
+}
+
 static int svc_connect(rl_ctx *c, ctr_thread *t)
 {
     (void)t;
@@ -736,6 +751,13 @@ static int svc_connect(rl_ctx *c, ctr_thread *t)
             break;
     }
     if (strcmp(name, "srv:") != 0) {
+        ctr_guest_port *port = find_guest_port(name);
+        if (port) {
+            uint32_t h = 0;
+            c->r[0] = connect_guest_port(port, &h);
+            c->r[1] = h;
+            return RL_OK;
+        }
         char what[64];
         snprintf(what, sizeof what, "svcConnectToPort \"%s\": the port is not implemented", name);
         return stop(c, what);
@@ -772,6 +794,21 @@ void ctr_guest_session_disconnect(ctr_obj *o)
     ctr_guest_session *server = o->kind == CTR_K_GUEST_SERVER ? s : peer;
     finish_guest_ipc(server, CTR_SESSION_CLOSED);
     ctr_obj_signaled(&server->o);
+    if (server->port) {
+        ctr_guest_port *port = server->port;
+        server->port = NULL;
+        port->active--;
+        ctr_obj_unref(&port->o);
+    }
+    if (server->queued_on) {
+        ctr_guest_session **at = &server->queued_on->pending;
+        while (*at != server)
+            at = &(*at)->next_pending;
+        *at = server->next_pending;
+        server->queued_on = NULL;
+        server->next_pending = NULL;
+        ctr_obj_unref(&server->o);
+    }
 }
 
 static uint32_t new_guest_session(ctr_guest_session **server, ctr_guest_session **client)
@@ -788,6 +825,124 @@ static uint32_t new_guest_session(ctr_guest_session **server, ctr_guest_session 
     (*server)->o.drop = ctr_guest_session_disconnect;
     (*client)->o.drop = ctr_guest_session_disconnect;
     return CTR_OK;
+}
+
+void ctr_guest_port_close(ctr_obj *o)
+{
+    ctr_guest_port *server = (ctr_guest_port *)o;
+    if (!server->peer)
+        return;
+    ctr_guest_port *client = server->peer;
+    server->peer = NULL;
+    client->peer = NULL;
+    while (server->pending) {
+        ctr_guest_session *session = server->pending;
+        server->pending = session->next_pending;
+        session->next_pending = NULL;
+        session->queued_on = NULL;
+        ctr_obj_unref(&session->o);
+    }
+    ctr_obj_signaled(o);
+    ctr_obj_unref(&client->o);
+}
+
+static int svc_create_guest_port(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    char name[9] = {0};
+    uint32_t addr = c->r[2], limit = c->r[3];
+    if (!limit || limit > INT16_MAX)
+        return stop(c, "svcCreatePort: unsupported session limit");
+    if (addr) {
+        size_t n = 0;
+        for (; n < sizeof name; n++) {
+            if (!ctr_read(addr + (uint32_t)n, &name[n], 1)) {
+                c->r[0] = CTR_INVALID_ADDRESS;
+                return RL_OK;
+            }
+            if (!name[n])
+                break;
+        }
+        if (!n || n == sizeof name || strcmp(name, "srv:") == 0 || find_guest_port(name))
+            return stop(c, "svcCreatePort: empty, overlong, duplicate or reserved name");
+    }
+    ctr_guest_port *server = ctr_obj_new(CTR_K_PORT_SERVER, sizeof *server);
+    ctr_guest_port *client = ctr_obj_new(CTR_K_PORT_CLIENT, sizeof *client);
+    uint32_t sh = 0, ch = 0, result = CTR_OUT_OF_MEMORY;
+    if (server && client) {
+        memcpy(server->name, name, sizeof name);
+        client->limit = limit;
+        client->peer = server;
+        server->peer = client;
+        server->o.drop = ctr_guest_port_close;
+        ctr_obj_ref(&client->o);
+        result = ctr_handle_add(&server->o, &sh);
+        if (result == CTR_OK)
+            result = ctr_handle_add(&client->o, &ch);
+        if (result != CTR_OK && sh)
+            ctr_handle_close(sh);
+    }
+    ctr_obj_unref(server ? &server->o : NULL);
+    ctr_obj_unref(client ? &client->o : NULL);
+    c->r[0] = result;
+    c->r[1] = result == CTR_OK ? sh : 0;
+    c->r[2] = ch;
+    return RL_OK;
+}
+
+static uint32_t connect_guest_port(ctr_guest_port *port, uint32_t *handle)
+{
+    if (!port->peer)
+        return CTR_SESSION_CLOSED;
+    if (port->active >= port->limit)
+        return 0xD0401834u;
+    ctr_guest_session *server, *client;
+    uint32_t result = new_guest_session(&server, &client);
+    if (result != CTR_OK)
+        return result;
+    result = ctr_handle_add(&client->o, handle);
+    if (result == CTR_OK) {
+        server->port = port;
+        ctr_obj_ref(&port->o);
+        port->active++;
+        server->queued_on = port->peer;
+        ctr_guest_session **tail = &port->peer->pending;
+        while (*tail)
+            tail = &(*tail)->next_pending;
+        *tail = server;
+        ctr_obj_signaled(&port->peer->o);
+    } else {
+        ctr_obj_unref(&server->o);
+    }
+    ctr_obj_unref(&client->o);
+    return result;
+}
+
+static int svc_session_to_port(rl_ctx *c, ctr_thread *t)
+{
+    ctr_guest_port *port = ctr_handle_kind(t, c->r[1], CTR_K_PORT_CLIENT);
+    uint32_t h = 0;
+    if (port && !port->peer)
+        return stop(c, "svcCreateSessionToPort: server port closed");
+    c->r[0] = port ? connect_guest_port(port, &h) : CTR_INVALID_HANDLE;
+    c->r[1] = h;
+    return RL_OK;
+}
+
+static int svc_accept_guest_session(rl_ctx *c, ctr_thread *t)
+{
+    ctr_guest_port *port = ctr_handle_kind(t, c->r[1], CTR_K_PORT_SERVER);
+    uint32_t h = 0;
+    ctr_guest_session *s = port ? port->pending : NULL;
+    c->r[0] = s ? ctr_handle_add(&s->o, &h) : port ? 0xD8401823u : CTR_INVALID_HANDLE;
+    if (c->r[0] == CTR_OK) {
+        port->pending = s->next_pending;
+        s->next_pending = NULL;
+        s->queued_on = NULL;
+        ctr_obj_unref(&s->o);
+    }
+    c->r[1] = h;
+    return RL_OK;
 }
 
 static int svc_create_guest_session(rl_ctx *c, ctr_thread *t)
@@ -855,7 +1010,8 @@ static int svc_guest_reply_receive(rl_ctx *c, ctr_thread *t)
             return RL_OK;
         }
         handle = rl_guest_order32(handle);
-        if (!ctr_handle_kind(t, handle, CTR_K_GUEST_SERVER)) {
+        ctr_obj *wait = ctr_handle_get(t, handle);
+        if (!wait || (wait->kind != CTR_K_GUEST_SERVER && wait->kind != CTR_K_PORT_SERVER)) {
             c->r[0] = CTR_INVALID_HANDLE;
             return RL_OK;
         }
@@ -878,17 +1034,20 @@ static int svc_guest_reply_receive(rl_ctx *c, ctr_thread *t)
         finish_guest_ipc(server, CTR_OK);
     }
     while (count) {
+        ctr_guest_port *port = ctr_handle_kind(t, handle, CTR_K_PORT_SERVER);
+        if (port && port->pending)
+            break;
         ctr_guest_session *server = ctr_handle_kind(t, handle, CTR_K_GUEST_SERVER);
-        if (!server) {
+        if (!port && !server) {
             c->r[0] = CTR_INVALID_HANDLE;
             return RL_OK;
         }
-        if (!server->peer) {
+        if (server && !server->peer) {
             c->r[0] = CTR_SESSION_CLOSED;
             c->r[1] = 0;
             return RL_OK;
         }
-        if (server->request && !server->receiver) {
+        if (server && server->request && !server->receiver) {
             if (!guest_ipc_copy(server->request, t))
                 return stop(c, "svcReplyAndReceive: inaccessible guest request");
             server->receiver = t;
@@ -1052,7 +1211,7 @@ static int svc_cache(rl_ctx *c, ctr_thread *t)
 
 /// coverage: 3ds/svc 0x01 0x02 0x03 0x08 0x09 0x0A 0x0B 0x0C 0x0D 0x0F 0x11 0x13 0x14 0x15 0x16 0x17 0x18 0x19 0x1A 0x1B 0x1C 0x1D 0x1E 0x1F 0x20 0x21 0x22 0x23 0x24 0x25 0x27 0x28 0x29 0x2A 0x2B 0x2C 0x2D 0x32 0x35 0x36 0x37 0x38 0x39 0x3A 0x3C 0x3D 0x52 0x53 0x54
 /// coverage: 3ds/svc 0x0E 0x10 0x26 0x2E 0x2F 0x30 0x31 0x3B 0x4B 0x4C 0x4D 0x4E 0x74
-/// coverage: 3ds/svc 0x33 0x34 0x49 0x4F 0x70 0x7D
+/// coverage: 3ds/svc 0x33 0x34 0x47 0x48 0x49 0x4A 0x4F 0x70 0x7D
 static svc_fn *const g_svcs[256] = {
     [0x01] = svc_control_memory,
     [0x02] = svc_query_memory,
@@ -1110,11 +1269,14 @@ static svc_fn *const g_svcs[256] = {
     [0x3b] = svc_native_firm_stub,
     [0x3c] = svc_break,
     [0x3d] = svc_debug_string,
+    [0x47] = svc_create_guest_port,
+    [0x48] = svc_session_to_port,
+    [0x49] = svc_create_guest_session,
+    [0x4a] = svc_accept_guest_session,
     [0x4b] = svc_native_firm_stub,
     [0x4c] = svc_native_firm_stub,
     [0x4d] = svc_native_firm_stub,
     [0x4e] = svc_native_firm_stub,
-    [0x49] = svc_create_guest_session,
     [0x4f] = svc_guest_reply_receive,
     [0x52] = svc_cache,
     [0x53] = svc_cache,
