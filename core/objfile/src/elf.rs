@@ -1430,14 +1430,14 @@ mod tests {
         bad[16] = 1;
         assert!(parse(&bad).is_err());
         let other = Builder {
-            machine: 8,
+            machine: 42,
             entry: 0x1000,
             segments: vec![text(0x1000)],
             ..Builder::default()
         };
         assert_eq!(
             parse(&other.build()).expect("parses").machine,
-            Machine::Other(8)
+            Machine::Other(42)
         );
     }
 

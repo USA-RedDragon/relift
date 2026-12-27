@@ -30,11 +30,15 @@ pub fn reservation(machine: relift_objfile::Machine) -> u64 {
         | Machine::Arm
         | Machine::Riscv32
         | Machine::Mips32
-        | Machine::Mips32El => 1 << 32,
+        | Machine::Mips32El
+        | Machine::MipsN32
+        | Machine::MipsN32El => 1 << 32,
         Machine::Aarch64
         | Machine::X86_64
         | Machine::Ppc64
         | Machine::Riscv64
+        | Machine::Mips64
+        | Machine::Mips64El
         | Machine::Other(_) => 1 << 36,
     }
 }

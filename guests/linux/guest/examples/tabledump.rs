@@ -32,7 +32,12 @@ fn main() {
             relift_linux::cpu::Arch::Ppc => discover(&lift::frontend_ppc(), &m),
             relift_linux::cpu::Arch::Riscv64 => discover(&relift_linux::riscv::RV64, &m),
             relift_linux::cpu::Arch::Riscv32 => discover(&relift_linux::riscv::RV32, &m),
-            relift_linux::cpu::Arch::MipsO32 | relift_linux::cpu::Arch::MipsO32El => {
+            relift_linux::cpu::Arch::MipsO32
+            | relift_linux::cpu::Arch::MipsO32El
+            | relift_linux::cpu::Arch::MipsN32
+            | relift_linux::cpu::Arch::MipsN32El
+            | relift_linux::cpu::Arch::MipsN64
+            | relift_linux::cpu::Arch::MipsN64El => {
                 discover(&relift_linux::mips::Mips::for_object(&placed.object), &m)
             }
             relift_linux::cpu::Arch::Arm => discover(&relift_linux::arm::ArmLinux::default(), &m),

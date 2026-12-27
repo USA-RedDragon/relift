@@ -194,7 +194,7 @@ pub fn place_with(
                 this.name()
             ));
         }
-        if matches!(this, Arch::MipsO32 | Arch::MipsO32El) {
+        if object.machine.is_mips() {
             crate::mips::validate_executable(&object).map_err(|e| format!("{name}: {e}"))?;
         }
         let arch = *arch.get_or_insert(this);
@@ -763,6 +763,9 @@ pub fn program_c(
             Arch::Arm => "#include \"abi_arm.h\"\n",
             Arch::Riscv64 | Arch::Riscv32 => "#include \"abi_riscv.h\"\n",
             Arch::MipsO32 | Arch::MipsO32El => "#include \"abi_mips.h\"\n",
+            Arch::MipsN32 | Arch::MipsN32El | Arch::MipsN64 | Arch::MipsN64El => {
+                "#include \"abi_mips64.h\"\n"
+            }
         });
     }
     if !program.wrapped.is_empty() {
@@ -981,7 +984,11 @@ pub fn program_c(
                 | Arch::Riscv64
                 | Arch::Riscv32
                 | Arch::MipsO32
-                | Arch::MipsO32El,
+                | Arch::MipsO32El
+                | Arch::MipsN32
+                | Arch::MipsN32El
+                | Arch::MipsN64
+                | Arch::MipsN64El,
             ) => "",
             (true, Arch::Aarch64) => {
                 "    rl_arm64_set_trampoline(1);\n    rl_rtcode_program();\n"
@@ -991,7 +998,15 @@ pub fn program_c(
             (true, Arch::Ppc) => "    rl_ppc_set_trampoline(1);\n",
             (true, Arch::Arm) => "    rl_lx_arm_set_trampoline(1);\n",
             (true, Arch::Riscv64 | Arch::Riscv32) => "    rl_riscv_set_trampoline();\n",
-            (true, Arch::MipsO32 | Arch::MipsO32El) => "    rl_mips_set_trampoline();\n",
+            (
+                true,
+                Arch::MipsO32
+                | Arch::MipsO32El
+                | Arch::MipsN32
+                | Arch::MipsN32El
+                | Arch::MipsN64
+                | Arch::MipsN64El,
+            ) => "    rl_mips_set_trampoline();\n",
         },
         if program.bundled_mods {
             "    if (rl_mods_choose(&RL_MODS_BUNDLED, NULL) != 0) return 1;\n"

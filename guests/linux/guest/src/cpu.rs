@@ -101,6 +101,14 @@ pub enum Arch {
     MipsO32,
     /// MIPS32r2 o32 soft-float, little-endian.
     MipsO32El,
+    /// MIPS64r2 n32 soft-float, big-endian.
+    MipsN32,
+    /// MIPS64r2 n32 soft-float, little-endian.
+    MipsN32El,
+    /// MIPS64r2 n64 soft-float, big-endian.
+    MipsN64,
+    /// MIPS64r2 n64 soft-float, little-endian.
+    MipsN64El,
 }
 
 impl Arch {
@@ -116,6 +124,10 @@ impl Arch {
             relift_objfile::Machine::Riscv32 => Some(Arch::Riscv32),
             relift_objfile::Machine::Mips32 => Some(Arch::MipsO32),
             relift_objfile::Machine::Mips32El => Some(Arch::MipsO32El),
+            relift_objfile::Machine::MipsN32 => Some(Arch::MipsN32),
+            relift_objfile::Machine::MipsN32El => Some(Arch::MipsN32El),
+            relift_objfile::Machine::Mips64 => Some(Arch::MipsN64),
+            relift_objfile::Machine::Mips64El => Some(Arch::MipsN64El),
             _ => None,
         }
     }
@@ -132,6 +144,10 @@ impl Arch {
             Arch::Riscv32 => relift_objfile::Machine::Riscv32,
             Arch::MipsO32 => relift_objfile::Machine::Mips32,
             Arch::MipsO32El => relift_objfile::Machine::Mips32El,
+            Arch::MipsN32 => relift_objfile::Machine::MipsN32,
+            Arch::MipsN32El => relift_objfile::Machine::MipsN32El,
+            Arch::MipsN64 => relift_objfile::Machine::Mips64,
+            Arch::MipsN64El => relift_objfile::Machine::Mips64El,
         }
     }
 
@@ -147,6 +163,10 @@ impl Arch {
             Arch::Riscv32 => "riscv32",
             Arch::MipsO32 => "mips",
             Arch::MipsO32El => "mipsel",
+            Arch::MipsN32 => "mipsn32",
+            Arch::MipsN32El => "mipsn32el",
+            Arch::MipsN64 => "mips64",
+            Arch::MipsN64El => "mips64el",
         }
     }
 
@@ -160,7 +180,14 @@ impl Arch {
             Arch::X64 => 0x4000_0000,
             Arch::Ppc => 0x0040_0000,
             Arch::Arm => 0x0040_0000,
-            Arch::Riscv64 | Arch::Riscv32 | Arch::MipsO32 | Arch::MipsO32El => 0x4000_0000,
+            Arch::Riscv64
+            | Arch::Riscv32
+            | Arch::MipsO32
+            | Arch::MipsO32El
+            | Arch::MipsN32
+            | Arch::MipsN32El
+            | Arch::MipsN64
+            | Arch::MipsN64El => 0x4000_0000,
         }
     }
 
@@ -173,8 +200,10 @@ impl Arch {
             Arch::X64 => 1 << 36,
             Arch::Ppc => 0xc000_0000,
             Arch::Arm => 0xbf00_0000,
-            Arch::Riscv64 => 1 << 36,
-            Arch::Riscv32 | Arch::MipsO32 | Arch::MipsO32El => 1 << 32,
+            Arch::Riscv64 | Arch::MipsN64 | Arch::MipsN64El => 1 << 36,
+            Arch::Riscv32 | Arch::MipsO32 | Arch::MipsO32El | Arch::MipsN32 | Arch::MipsN32El => {
+                1 << 32
+            }
         }
     }
 
@@ -188,7 +217,12 @@ impl Arch {
             Arch::Ppc => PPC_HWCAP_750,
             Arch::Arm => ARM_HWCAP_V6K,
             Arch::Riscv64 | Arch::Riscv32 => (1 << (b'I' - b'A')) | (1 << (b'M' - b'A')),
-            Arch::MipsO32 | Arch::MipsO32El => 0,
+            Arch::MipsO32
+            | Arch::MipsO32El
+            | Arch::MipsN32
+            | Arch::MipsN32El
+            | Arch::MipsN64
+            | Arch::MipsN64El => 0,
         }
     }
 }

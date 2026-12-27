@@ -1,14 +1,18 @@
-//! Linux MIPS32r2 o32 frontend over the Sail-derived integer profile.
+//! Linux MIPS o32, n32 and n64 frontend over the Sail-derived integer profiles.
 
 use relift_cpu_mips::mips32r2::{lift, regs};
+use relift_cpu_mips::mips64r2;
 use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, Module, ReturnLink};
 use relift_ir::{Block, Endian, Flow, FpOp, Inst, Konst, Next, Op, Reg, RegFile, Value, Width};
-use relift_objfile::{Kind, Object};
+use relift_objfile::{Kind, Machine, Object};
 
 const EF_MIPS32R2_O32: u32 = 0x7000_1000;
+const EF_MIPS64R2_N32: u32 = 0x8000_0020;
+const EF_MIPS64R2_N64: u32 = 0x8000_0000;
 const EF_MIPS_LINK_FLAGS: u32 = 7;
 const MIPS_ABI_FP_SOFT: u8 = 3;
 const TRAP_PC: &str = "mips.linux.trap_pc";
+const WIDE_INTRINSICS: &[IntrinsicSig] = &[intrinsic(TRAP_PC, 1, false)];
 const fn intrinsic(name: &'static str, args: usize, result: bool) -> IntrinsicSig {
     IntrinsicSig { name, args, result }
 }
@@ -27,7 +31,13 @@ const INTRINSICS: &[IntrinsicSig] = &[
 ];
 
 pub(crate) fn validate_executable(object: &Object) -> Result<(), &'static str> {
-    if object.flags & !EF_MIPS_LINK_FLAGS != EF_MIPS32R2_O32
+    let expected = match object.machine {
+        Machine::Mips32 | Machine::Mips32El => EF_MIPS32R2_O32,
+        Machine::MipsN32 | Machine::MipsN32El => EF_MIPS64R2_N32,
+        Machine::Mips64 | Machine::Mips64El => EF_MIPS64R2_N64,
+        _ => return Err("not a supported MIPS ELF machine"),
+    };
+    if object.flags & !EF_MIPS_LINK_FLAGS != expected
         || object.mips_fp_abi != Some(MIPS_ABI_FP_SOFT)
         || object.kind != Kind::Fixed
         || object.interpreter.is_some()
@@ -35,29 +45,47 @@ pub(crate) fn validate_executable(object: &Object) -> Result<(), &'static str> {
         || object.tls.is_some()
     {
         return Err(
-            "MIPS currently requires a fixed-address MIPS32r2 o32 soft-float executable without TLS",
+            "MIPS currently requires a fixed-address MIPS32r2 o32 or MIPS64r2 n32/n64 soft-float executable without TLS",
         );
     }
     Ok(())
 }
 
-/// The same Linux MIPS32r2 profile for either ELF byte order.
-pub struct Mips(Endian);
+/// A Linux MIPS profile selected by the ELF machine and byte order.
+pub struct Mips {
+    endian: Endian,
+    machine: Machine,
+}
 
 impl Mips {
     /// Select instruction and data byte order from a validated MIPS ELF image.
     #[must_use]
     pub fn for_object(object: &Object) -> Self {
-        Self(if object.big_endian {
-            Endian::Big
+        Self {
+            endian: if object.big_endian {
+                Endian::Big
+            } else {
+                Endian::Little
+            },
+            machine: object.machine,
+        }
+    }
+
+    fn o32(&self) -> bool {
+        matches!(self.machine, Machine::Mips32 | Machine::Mips32El)
+    }
+
+    fn address_width(&self) -> Width {
+        if matches!(self.machine, Machine::Mips64 | Machine::Mips64El) {
+            Width::W64
         } else {
-            Endian::Little
-        })
+            Width::W32
+        }
     }
 
     fn word(&self, bytes: &[u8]) -> u64 {
         bytes.first_chunk::<4>().copied().map_or(0, |word| {
-            u64::from(match self.0 {
+            u64::from(match self.endian {
                 Endian::Big => u32::from_be_bytes(word),
                 Endian::Little => u32::from_le_bytes(word),
             })
@@ -65,7 +93,7 @@ impl Mips {
     }
 
     fn memory_order(&self, bits: usize, value: &str) -> String {
-        if self.0 == Endian::Big && bits > 8 {
+        if self.endian == Endian::Big && bits > 8 {
             format!("__builtin_bswap{bits}((uint{bits}_t)({value}))")
         } else {
             format!("(uint{bits}_t)({value})")
@@ -76,7 +104,7 @@ impl Mips {
         let load = if n == 3 {
             let half = self.memory_order(16, &format!("rl_ld16(mem, {addr})"));
             let byte = format!("(uint32_t)rl_ld8(mem, ({addr}) + 2u)");
-            if self.0 == Endian::Big {
+            if self.endian == Endian::Big {
                 format!("((uint32_t)({half}) << 8) | ({byte})")
             } else {
                 format!("({half}) | (({byte}) << 16)")
@@ -90,7 +118,7 @@ impl Mips {
 
     fn store_part(&self, n: usize, cond: &str, addr: &str, value: &str) -> String {
         let store = if n == 3 {
-            let (half, byte) = if self.0 == Endian::Big {
+            let (half, byte) = if self.endian == Endian::Big {
                 (format!("({value}) >> 8"), format!("({value})"))
             } else {
                 (format!("({value})"), format!("({value}) >> 16"))
@@ -108,7 +136,7 @@ impl Mips {
 
 impl Frontend for Mips {
     fn address_bits(&self) -> u32 {
-        32
+        self.address_width().bits()
     }
 
     fn granule(&self) -> u64 {
@@ -116,7 +144,11 @@ impl Frontend for Mips {
     }
 
     fn regs(&self) -> RegFile {
-        *regs::file()
+        if self.o32() {
+            *regs::file()
+        } else {
+            *mips64r2::regs::file()
+        }
     }
 
     fn stack_pointer(&self) -> Option<Reg> {
@@ -136,11 +168,18 @@ impl Frontend for Mips {
             insn: self.word(bytes),
             message,
         };
-        let addr =
-            u32::try_from(pc).map_err(|_| fail(format!("MIPS32 PC out of range: {pc:#x}")))?;
-        let mut block = lift::lift(addr, bytes, bytes.get(4..8), self.0)
-            .map_err(|err| fail(err.to_string()))?
-            .block;
+        let slot = bytes.get(4..8);
+        let mut block = if self.o32() {
+            let addr =
+                u32::try_from(pc).map_err(|_| fail(format!("MIPS32 PC out of range: {pc:#x}")))?;
+            lift::lift(addr, bytes, slot, self.endian)
+                .map_err(|err| fail(err.to_string()))?
+                .block
+        } else {
+            mips64r2::lift::lift(pc, bytes, slot, self.endian, self.address_width())
+                .map_err(|err| fail(err.to_string()))?
+                .block
+        };
         if let (Flow::Trap(lift::SYSCALL), Next::Const(resume)) = (block.exit.flow, block.exit.next)
         {
             let at = Value(u32::try_from(block.insts.len()).expect("MIPS instruction IR fits u32"));
@@ -159,14 +198,18 @@ impl Frontend for Mips {
     }
 
     fn abi_headers(&self) -> &'static [&'static str] {
-        &["abi_mips.h"]
+        if self.o32() {
+            &["abi_mips.h"]
+        } else {
+            &["abi_mips64.h"]
+        }
     }
 
     fn home(&self, reg: Reg) -> Home {
         Home::Field(match reg {
-            regs::HI => "c->hi".into(),
-            regs::LO => "c->lo".into(),
-            regs::USER_LOCAL => "c->userlocal".into(),
+            regs::HI if self.o32() => "c->hi".into(),
+            regs::LO if self.o32() => "c->lo".into(),
+            regs::USER_LOCAL if self.o32() => "c->userlocal".into(),
             _ => format!("c->r[{}]", reg.index()),
         })
     }
@@ -188,7 +231,11 @@ impl Frontend for Mips {
     }
 
     fn intrinsic_list(&self) -> &'static [IntrinsicSig] {
-        INTRINSICS
+        if self.o32() {
+            INTRINSICS
+        } else {
+            WIDE_INTRINSICS
+        }
     }
 
     fn trap(&self, code: u32) -> String {
@@ -223,7 +270,7 @@ impl Frontend for Mips {
     }
 
     fn guard_slow(&self, code: u32, pc: u64, insn: u64) -> Option<String> {
-        if code & !lift::IN_DELAY == lift::DIVISION_BY_ZERO {
+        if self.o32() && code & !lift::IN_DELAY == lift::DIVISION_BY_ZERO {
             return Some(format!("rl_mips_division_by_zero(c, UINT64_C({pc:#x}))"));
         }
         Some(format!(

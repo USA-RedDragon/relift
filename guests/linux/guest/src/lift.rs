@@ -849,7 +849,12 @@ fn lift_arch(
             lift_with_progress(&fe, placed, from, image_id, emit, sink, on)
         }
         Arch::Ppc => lift_with_progress(&frontend_ppc(), placed, from, image_id, emit, sink, on),
-        Arch::MipsO32 | Arch::MipsO32El => lift_with_progress(
+        Arch::MipsO32
+        | Arch::MipsO32El
+        | Arch::MipsN32
+        | Arch::MipsN32El
+        | Arch::MipsN64
+        | Arch::MipsN64El => lift_with_progress(
             &crate::mips::Mips::for_object(&placed[0].object),
             placed,
             from,

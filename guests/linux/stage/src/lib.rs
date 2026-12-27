@@ -328,6 +328,42 @@ const LINUX_LAYERS_MIPS: Layers = Layers {
     ..LINUX_LAYERS_MIPSEL
 };
 
+const LINUX_LAYERS_MIPS64EL: Layers = Layers {
+    dirs: &["core", "guests/linux", "guests/linux/mips64"],
+    lifted_inc: &["core/include", "guests/linux", "guests/linux/mips64"],
+    rt_inc: &[
+        "core/include",
+        "core",
+        "guests/linux",
+        "guests/linux/mips64",
+    ],
+    cache: "linux-runtime-mips64el",
+    ..LINUX_LAYERS_MIPSEL
+};
+
+const LINUX_LAYERS_MIPS64: Layers = Layers {
+    cache: "linux-runtime-mips64",
+    rt_defines: |_| vec!["-DRL_LINUX_MIPS_BIG=1".into()],
+    ..LINUX_LAYERS_MIPS64EL
+};
+
+const LINUX_LAYERS_MIPSN32EL: Layers = Layers {
+    cache: "linux-runtime-mipsn32el",
+    rt_defines: |_| vec!["-DRL_LINUX_MIPS_N32=1".into()],
+    ..LINUX_LAYERS_MIPS64EL
+};
+
+const LINUX_LAYERS_MIPSN32: Layers = Layers {
+    cache: "linux-runtime-mipsn32",
+    rt_defines: |_| {
+        vec![
+            "-DRL_LINUX_MIPS_N32=1".into(),
+            "-DRL_LINUX_MIPS_BIG=1".into(),
+        ]
+    },
+    ..LINUX_LAYERS_MIPS64EL
+};
+
 /// The runtime layers of a program's architecture.
 fn layers_of(arch: relift_linux::cpu::Arch) -> &'static Layers {
     match arch {
@@ -340,11 +376,14 @@ fn layers_of(arch: relift_linux::cpu::Arch) -> &'static Layers {
         relift_linux::cpu::Arch::Riscv32 => &LINUX_LAYERS_RISCV32,
         relift_linux::cpu::Arch::MipsO32 => &LINUX_LAYERS_MIPS,
         relift_linux::cpu::Arch::MipsO32El => &LINUX_LAYERS_MIPSEL,
+        relift_linux::cpu::Arch::MipsN32 => &LINUX_LAYERS_MIPSN32,
+        relift_linux::cpu::Arch::MipsN32El => &LINUX_LAYERS_MIPSN32EL,
+        relift_linux::cpu::Arch::MipsN64 => &LINUX_LAYERS_MIPS64,
+        relift_linux::cpu::Arch::MipsN64El => &LINUX_LAYERS_MIPS64EL,
     }
 }
 
-/// Whether `path` is an aarch64, i386, x86-64 or 32-bit PowerPC ELF
-/// executable or shared object.
+/// Whether `path` is an ELF executable or shared object of a known Linux guest architecture.
 #[must_use]
 pub fn is_executable(path: &Path) -> bool {
     if !relift_stage::header::<8>(path).is_some_and(|(b, _)| elf::is_elf(&b)) {
@@ -352,20 +391,7 @@ pub fn is_executable(path: &Path) -> bool {
     }
     std::fs::read(path).is_ok_and(|b| {
         elf::is_elf(&b)
-            && elf::parse(&b).is_ok_and(|o| {
-                matches!(
-                    o.machine,
-                    Machine::Aarch64
-                        | Machine::X86
-                        | Machine::X86_64
-                        | Machine::Ppc
-                        | Machine::Arm
-                        | Machine::Riscv64
-                        | Machine::Riscv32
-                        | Machine::Mips32
-                        | Machine::Mips32El
-                )
-            })
+            && elf::parse(&b).is_ok_and(|o| relift_linux::cpu::Arch::of(o.machine).is_some())
     })
 }
 
@@ -927,7 +953,11 @@ fn thunk_sources(
         | relift_linux::cpu::Arch::Riscv64
         | relift_linux::cpu::Arch::Riscv32
         | relift_linux::cpu::Arch::MipsO32
-        | relift_linux::cpu::Arch::MipsO32El => return Vec::new(),
+        | relift_linux::cpu::Arch::MipsO32El
+        | relift_linux::cpu::Arch::MipsN32
+        | relift_linux::cpu::Arch::MipsN32El
+        | relift_linux::cpu::Arch::MipsN64
+        | relift_linux::cpu::Arch::MipsN64El => return Vec::new(),
     };
     if let Some((dir, arch_c)) = lp64 {
         let core = rt.join("gpuapi/lp64");
@@ -1423,7 +1453,12 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
                     (&cdir, &emit),
                     ui,
                 )?,
-                relift_linux::cpu::Arch::MipsO32 | relift_linux::cpu::Arch::MipsO32El => emit_cold(
+                relift_linux::cpu::Arch::MipsO32
+                | relift_linux::cpu::Arch::MipsO32El
+                | relift_linux::cpu::Arch::MipsN32
+                | relift_linux::cpu::Arch::MipsN32El
+                | relift_linux::cpu::Arch::MipsN64
+                | relift_linux::cpu::Arch::MipsN64El => emit_cold(
                     &*tk,
                     &relift_linux::mips::Mips::for_object(&placed[0].object),
                     &placed[i],
@@ -1548,7 +1583,11 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
         | relift_linux::cpu::Arch::Riscv64
         | relift_linux::cpu::Arch::Riscv32
         | relift_linux::cpu::Arch::MipsO32
-        | relift_linux::cpu::Arch::MipsO32El => None,
+        | relift_linux::cpu::Arch::MipsO32El
+        | relift_linux::cpu::Arch::MipsN32
+        | relift_linux::cpu::Arch::MipsN32El
+        | relift_linux::cpu::Arch::MipsN64
+        | relift_linux::cpu::Arch::MipsN64El => None,
     };
     let mut libs = Vec::new();
     if let Some((text, feature)) = engine {

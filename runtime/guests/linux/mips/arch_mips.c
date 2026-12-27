@@ -1,7 +1,7 @@
 #include "abi_mips.h"
-#include "abi_mips_linux.h"
 #include "arch.h"
 #include "gorder.h"
+#include "mips_errno.h"
 
 #ifndef RL_LINUX_MIPS_BIG
 #define RL_LINUX_MIPS_BIG 0
@@ -125,28 +125,9 @@ void lx_arch_sys_args(const rl_ctx *c, uint32_t *nr, uint64_t a[6])
     a[4] = a[5] = 0;
 }
 
-static uint32_t o32_errno(uint32_t e)
-{
-    if (e >= L_ENOTSOCK && e <= L_ENOPROTOOPT)
-        return e + 7;
-    if (e >= L_EPROTONOSUPPORT && e <= L_ENOTCONN)
-        return e + 27;
-    if (e >= L_ESHUTDOWN && e <= L_EINPROGRESS)
-        return e + 35;
-    switch (e) {
-    case L_EDEADLK: return 45;
-    case L_ENAMETOOLONG: return 78;
-    case L_ENOSYS: return LX_MIPS_ENOSYS;
-    case L_ENOTEMPTY: return 93;
-    case L_ELOOP: return 90;
-    case L_EOVERFLOW: return 79;
-    default: return e;
-    }
-}
-
 void lx_arch_sys_result(rl_ctx *c, int64_t r)
 {
-    lx_mips_result result = r < 0 ? lx_mips_error(o32_errno((uint32_t)-r)) : lx_mips_success((uint64_t)r);
+    lx_mips_result result = r < 0 ? lx_mips_error(lx_mips_errno((uint32_t)-r)) : lx_mips_success((uint64_t)r);
     c->r[2] = (uint32_t)result.v0;
     c->r[7] = (uint32_t)result.a3;
 }
