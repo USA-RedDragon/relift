@@ -160,7 +160,7 @@ static const char *const g_imports[] = {
     "sceAmprCommandBufferConstructor", "sceAmprCommandBufferGetCurrentOffset",
     "sceAmprCommandBufferSetBuffer", "sceAmprCommandBufferWriteAddress_04_00",
     "sceNetCtlCheckCallback", "sceNetCtlGetState", "sceNetCtlRegisterCallback", "sceNetCtlUnregisterCallback",
-    "sceNetErrnoLoc", "sceNetInetPton", "sceNetSocketClose",
+    "sceNetErrnoLoc", "sceNetGetSockInfo", "sceNetInetPton", "sceNetSocketClose",
     "sceNetPoolCreate", "sceNetRecv", "sceNetSend", "sceNetCtlGetResult",
     "sceNpGetAccountIdA", "sceNpGetState",
     "sceNpGetAccountCountryA", "sceNpCheckCallback", "sceNpGameIntentInitialize", "sceRtcGetCurrentNetworkTick",

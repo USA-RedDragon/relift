@@ -203,6 +203,7 @@ uint64_t h_sceNetCtlGetState(rl_orbis_call *k);
 uint64_t h_sceNetCtlRegisterCallback(rl_orbis_call *k);
 uint64_t h_sceNetCtlUnregisterCallback(rl_orbis_call *k);
 uint64_t h_sceNetErrnoLoc(rl_orbis_call *k);
+uint64_t h_sceNetGetSockInfo(rl_orbis_call *k);
 uint64_t h_sceNetInetPton(rl_orbis_call *k);
 uint64_t h_sceNetPoolCreate(rl_orbis_call *k);
 uint64_t h_sceNetRecv(rl_orbis_call *k);

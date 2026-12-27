@@ -93,6 +93,7 @@ sceNetCtlGetResult	libSceNetCtl	ps5
 sceNetCtlRegisterCallback	libSceNetCtl	ps5
 sceNetCtlUnregisterCallback	libSceNetCtl	ps5
 sceNetErrnoLoc	libSceNet	ps5
+sceNetGetSockInfo	libSceNet	ps5
 sceNetInetPton	libSceNet	ps5
 sceNetPoolCreate	libSceNet	ps5
 sceNetRecv	libSceNet	ps5

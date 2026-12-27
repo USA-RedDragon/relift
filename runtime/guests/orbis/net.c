@@ -46,6 +46,21 @@ uint64_t h_sceNetSocketClose(rl_orbis_call *k)
     return net_error(NET_EBADF, "sceNetSocketClose");
 }
 
+/** @brief Reject positive absent socket IDs in the measured query modes only.
+ * obSCEne de5efc40, report-20261018-gt14-census.log:2517-2536.
+ * The offline runtime owns no socket IDs. This does not implement enumeration,
+ * a success record, or unmeasured errno side effects.
+ */
+uint64_t h_sceNetGetSockInfo(rl_orbis_call *k)
+{
+    const int32_t id = (int32_t)k->a[0];
+    const uint32_t count = (uint32_t)k->a[2];
+    if (id <= 0 || (count != 1 && count != 4) || (uint32_t)k->a[3] || !k->a[1] ||
+        !rl_orbis_guest_accessible(k->a[1], 0x200, RL_VM_W))
+        rl_orbis_stop("orbis-net", "sceNetGetSockInfo: unsupported socket query");
+    return UINT32_C(0x80410109);
+}
+
 static bool decimal_digit(char c)
 {
     return c >= '0' && c <= '9';

@@ -4597,6 +4597,7 @@ sceNetCtlGetState	relift
 sceNetCtlRegisterCallback	relift
 sceNetCtlUnregisterCallback	relift
 sceNetErrnoLoc	relift
+sceNetGetSockInfo	relift
 sceNetInetPton	relift
 sceNetPoolCreate	relift
 sceNetRecv	relift

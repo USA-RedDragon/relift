@@ -203,6 +203,7 @@ sceNetCtlGetResult
 sceNetCtlRegisterCallback
 sceNetCtlUnregisterCallback
 sceNetErrnoLoc
+sceNetGetSockInfo
 sceNetInetPton
 sceNetPoolCreate
 sceNetRecv
