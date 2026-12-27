@@ -93,6 +93,21 @@ uint64_t h_sceAmprCommandBufferSetBuffer(rl_orbis_call *k)
     return 0;
 }
 
+static bool apr_private_cursor(uint64_t obj, uint32_t used)
+{
+    if (used != sizeof(apr_read_record) && used != sizeof(apr_chain))
+        return false;
+    ampr_object state;
+    if (!apr_range(obj, sizeof state, RL_VM_R) || !rl_orbis_read(obj, &state, sizeof state))
+        return false;
+    const uint64_t buf = ampr_u64(state.buffer);
+    const uint32_t cap = ampr_u32(state.capacity);
+    uint32_t tag;
+    return cap == 0x100 && ampr_u32(state.count) == (used == sizeof(apr_chain) ? 2u : 1u) &&
+           !(buf & 3) && !overlap(obj, 40, buf, cap) && apr_range(buf, used, RL_VM_R) &&
+           rl_orbis_read(buf, &tag, sizeof tag) && ampr_u32(tag) == APR_READ_TAG;
+}
+
 uint64_t h_sceAmprCommandBufferGetCurrentOffset(rl_orbis_call *k)
 {
     uint32_t used;
@@ -101,7 +116,10 @@ uint64_t h_sceAmprCommandBufferGetCurrentOffset(rl_orbis_call *k)
     if (!obj || !rl_orbis_guest_accessible(obj, offset + sizeof used, RL_VM_R) ||
         !rl_orbis_read(obj + offset, &used, sizeof used))
         rl_orbis_stop_import_args(k->a, "orbis-ampr", "sceAmprCommandBufferGetCurrentOffset", "invalid object address");
-    return ampr_u32(used);
+    used = ampr_u32(used);
+    if (apr_private_cursor(obj, used))
+        apr_stop("sceAmprCommandBufferGetCurrentOffset", "native APR cursor is not established");
+    return used;
 }
 
 /** @brief Encodes the observed inline and wide-immediate records only. */
