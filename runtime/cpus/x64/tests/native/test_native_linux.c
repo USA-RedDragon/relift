@@ -25,8 +25,9 @@ __asm__(".pushsection .text\n"
         "missed: syscall\n"
         "after_miss: ud2\n"
         "start: movq %rax, (%rsp)\n"
+        "paddq %xmm5, %xmm5; cvtss2si %xmm7, %r10d\n"
         "first: ud2; .fill 4,1,0x90\n"
-        "resume: adcq $0, %r14; cld\n"
+        "resume: adcq $0, %r14; cld; paddq %xmm5, %xmm5\n"
         "last: ud2\n"
         "end: nop\n"
         ".popsection");
@@ -48,6 +49,20 @@ static int repeat(rl_ctx *c, uint8_t *mem, uint64_t arg)
     }
     assert(arg == 2 && c->r[0] == 5 && c->r[15] == 0);
     return 41;
+}
+
+extern const uint8_t vector_entry[], vector_exit[], vector_end[];
+__asm__(".pushsection .text\n"
+        "vector_entry: vperm2f128 $1, %ymm6, %ymm6, %ymm5; vxorps %ymm6,%ymm6,%ymm6\n"
+        "vector_exit: ud2\n"
+        "vector_end: nop\n"
+        ".popsection");
+
+static int vector_result(rl_ctx *c, uint8_t *mem, uint64_t arg)
+{
+    assert(!mem && arg == 1 && c->xmm[5] == 88 && c->ymmh[5] == 77);
+    assert(!c->xmm[6] && !c->ymmh[6]);
+    return 43;
 }
 
 static uint64_t stack[17];
@@ -74,7 +89,9 @@ static int dispatch(rl_ctx *c, uint8_t *mem, uint64_t arg)
     assert(!raise(SIGILL) && forwarded);
     assert(sigprocmask(SIG_SETMASK, NULL, &mask) == 0 && !sigismember(&mask, SIGILL));
     assert(!mem && c->r[4] == (uintptr_t)&stack[16]);
-    assert(c->mxcsr == 0x3f80 && c->fcw == 0x77f && c->xmm[5] == 77 && c->ymmh[6] == 88 && c->st[7] == 99);
+    assert(c->mxcsr == 0x3fa0 && c->fcw == 0x77f && c->ymmh[6] == 88 && c->st[7] == 99);
+    assert(c->xmm[5] == (calls ? 246 : 154));
+    c->xmm[5] = 123;
     uint32_t mxcsr;
     uint16_t fcw;
     __asm__ volatile("stmxcsr %0; fnstcw %1" : "=m"(mxcsr), "=m"(fcw));
@@ -84,7 +101,7 @@ static int dispatch(rl_ctx *c, uint8_t *mem, uint64_t arg)
         assert(stack[16] == 0xfeed000000000000);
         for (unsigned i = 0; i < 16; ++i)
             if (i != 4) {
-                assert(c->r[i] == 0xfeed000000000000 + i);
+                assert(c->r[i] == (i == 10 ? 1 : 0xfeed000000000000 + i));
                 c->r[i] = 0xbad0000000000000 + i;
             }
         assert(rl_x64_rflags(c) == 0xed6);
@@ -119,13 +136,27 @@ TEST(x64_native_transition)
     }
     assert(!prctl(PR_SET_SYSCALL_USER_DISPATCH, 0UL, 0UL, 0UL, 0UL));
     rl_ctx c = {.pc = (uintptr_t)start, .pf = 1, .af = 1, .zf = 1, .sf = 1, .df = 1, .of = 1, .if_ = 1,
-                .mxcsr = 0x3f80, .fcw = 0x77f, .xmm[5] = 77, .ymmh[6] = 88, .st[7] = 99};
+                .mxcsr = 0x3f80, .fcw = 0x77f, .xmm[5] = 77, .xmm[7] = 0x3fc00000, .ymmh[6] = 88, .st[7] = 99};
     for (unsigned i = 0; i < 16; ++i)
         c.r[i] = 0xfeed000000000000 + i;
     c.r[4] = (uintptr_t)&stack[16];
     memset(stack, 0xa5, sizeof(stack));
     const rl_x64_native_site sites[] = {{(uintptr_t)first, (uintptr_t)resume, 0x1234567887654321},
                                         {(uintptr_t)last, (uintptr_t)end, 0}};
+    rl_ctx invalid = c;
+    invalid.mxcsr = 0x10000;
+    assert(rl_x64_native_run(&invalid, NULL, sites, 2, dispatch) == -1 && !calls);
+    if (ecx & bit_AVX) {
+        __asm__ volatile("xgetbv" : "=a"(a), "=d"(d) : "c"(0));
+        if ((a & 6) == 6) {
+            rl_ctx vector = c;
+            vector.pc = (uintptr_t)vector_entry;
+            vector.xmm[6] = 77;
+            const rl_x64_native_site stop = {(uintptr_t)vector_exit, (uintptr_t)vector_end, 1};
+            assert(rl_x64_native_run(&vector, NULL, &stop, 1, vector_result) == 43);
+            puts("native x64: AVX high halves and VEX zeroing passed");
+        }
+    }
     sigset_t blocked, original;
     sigemptyset(&blocked);
     sigaddset(&blocked, SIGILL);

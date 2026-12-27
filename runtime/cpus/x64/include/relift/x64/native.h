@@ -1,5 +1,5 @@
 /** @file relift/x64/native.h
- * @brief Entry to closed, preplanned x86-64 integer code on Linux.
+ * @brief Entry to closed, preplanned x86-64 code on Linux.
  */
 #ifndef RELIFT_X64_NATIVE_H
 #define RELIFT_X64_NATIVE_H
@@ -20,8 +20,9 @@ typedef struct {
 /**
  * @brief Run from c->pc with sites sorted by address. The final site must not return.
  *
- * The caller supplies immutable RX code and proves the entry and each continuation. No guest
- * SIMD, FP, segment or untranslatable memory access is permitted. Only one run may own
+ * The caller supplies immutable RX code and proves the entry and each continuation. The caller
+ * must check support for any SIMD operations and exclude x87, unmasked exceptions, segment
+ * overrides and untranslatable memory accesses. Only one run may own
  * SIGILL and SIGSYS. The caller supplies a thread with Syscall User Dispatch off.
  * Dispatch runs on the host stack with the original mem and site arg. It must return nonzero
  * to stop (returned verbatim), or leave c->pc at next to resume. Bridge failures return -1.
