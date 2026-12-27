@@ -253,11 +253,22 @@ fn install_sub_traps(sub: &mut [u8], handlers: [u32; 16]) {
     }
 }
 
-fn trap_rom() -> Vec<u8> {
+fn trap_rom(toc_fixture: bool) -> Vec<u8> {
     let mut rom = vec![0; 0x20000];
     let mut sub = vec![0; 0x6000];
     emit_words(&mut sub, 0, &[0, 0x5e00, 0, 0x200]);
     install_sub_traps(&mut sub, std::array::from_fn(|i| 0x6400 + 4 * i as u32));
+    if toc_fixture {
+        emit_words(&mut sub, 0x5f22, &[0x4ef9, 0, 0x0700]);
+        emit_words(
+            &mut sub,
+            0x700,
+            &[
+                0x0c40, 0x0083, 0x6702, 0x4e75, 0x0c41, 1, 0x660a, 0x203c, 0x0002, 0x0001, 0x72ff,
+                0x4e75, 0x0c41, 2, 0x660a, 0x203c, 0x0002, 0x3202, 0x7200, 0x4e75, 0x7000, 0x4e75,
+            ],
+        );
+    }
     let mut loader = Vec::new();
     for (port, data) in [
         (0x8036, 4),
@@ -285,7 +296,11 @@ fn trap_rom() -> Vec<u8> {
     emit_words(&mut sub, 0x200, &loader);
     emit_words(&mut rom, 0, &[0xff, 0xfc00, 0, 0x200]);
     let mut main = vec![0x13fc, 2, 0xa1, 0x2001];
-    for (start, size) in [(0, 0xc0), (0x200, 0x100), (0x5fa0, 0x60)] {
+    for (start, size) in [(0, 0xc0), (0x200, 0x100), (0x5fa0, 0x60)]
+        .into_iter()
+        .chain(toc_fixture.then_some((0x700, 0x80)))
+        .chain(toc_fixture.then_some((0x5f22, 6)))
+    {
         main.extend([
             0x41f9,
             0,
@@ -372,6 +387,45 @@ fn trap_disc() -> Vec<u8> {
     image
 }
 
+fn toc_disc() -> Vec<u8> {
+    let mut image = trap_disc();
+    let mut probe = vec![0x7400, 0x244f];
+    for (track, time, kind) in [(1, 0x0002_0001, 0xff), (2, 0x0002_3202, 0)] {
+        probe.extend([0x303c, 0x0083, 0x323c, track, 0x4eb8, 0x5f22, 0x0c80]);
+        probe.extend(long_words(time));
+        probe.extend([0x660c, 0x0c01, kind, 0x6606, 0xb5cf, 0x6602, 0x5242]);
+    }
+    probe.extend([
+        0x303c, 0x0083, 0x323c, 3, 0x4eb8, 0x5f22, 0x4a00, 0x6606, 0xb5cf, 0x6602, 0x5242, 0x31c2,
+        0x8020, 0x31fc, 0x600d, 0x8022, 0x4e75,
+    ]);
+    emit_words(&mut image, 0x830, &probe);
+    image
+}
+
+#[test]
+fn disc_calls_authored_cdbios_for_toc_entries() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-segacd-toc");
+    std::fs::create_dir_all(&root).unwrap();
+    let image = root.join("toc.cue");
+    relift_cache::write_if_changed(
+        &image,
+        b"FILE \"data.bin\" BINARY\n TRACK 01 MODE1/2048\n INDEX 01 00:00:00\n\
+          FILE \"audio.bin\" BINARY\n TRACK 02 AUDIO\n INDEX 01 00:00:00\n",
+    )
+    .unwrap();
+    relift_cache::write_if_changed(&root.join("data.bin"), &toc_disc()).unwrap();
+    relift_cache::write_if_changed(&root.join("audio.bin"), &[0; 32 * 2352]).unwrap();
+    let ram = run_probe(&root, &image, &trap_rom(true));
+    assert_eq!(&ram[0x1002..0x1004], &[0x60, 0x0d], "TOC probe returned");
+    assert_eq!(&ram[0x1000..0x1002], &[0, 3], "TOC ABI matches");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 #[test]
 fn disc_system_program_returns_from_each_sub_trap() {
     if relift_build::find_tool("clang").is_none() {
@@ -382,7 +436,14 @@ fn disc_system_program_returns_from_each_sub_trap() {
     std::fs::create_dir_all(&root).unwrap();
     let image = root.join("traps.iso");
     relift_cache::write_if_changed(&image, &trap_disc()).unwrap();
-    let exe = compile(&root, &image, &trap_rom());
+    let ram = run_probe(&root, &image, &trap_rom(false));
+    assert_eq!(&ram[0x1004..0x1006], &[0, 16]);
+    assert_eq!(&ram[0x1000..0x1004], &[0, 16, 0x60, 0x0d]);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+fn run_probe(root: &Path, image: &Path, rom: &[u8]) -> Vec<u8> {
+    let exe = compile(root, image, rom);
     let out = relift_proc::command(&exe)
         .args([
             "--headless",
@@ -393,8 +454,8 @@ fn disc_system_program_returns_from_each_sub_trap() {
             "--save",
             "backup.bin",
         ])
-        .current_dir(&root)
-        .env("RELIFT_REPORT_DIR", &root)
+        .current_dir(root)
+        .env("RELIFT_REPORT_DIR", root)
         .output()
         .unwrap();
     assert!(
@@ -403,9 +464,5 @@ fn disc_system_program_returns_from_each_sub_trap() {
         String::from_utf8_lossy(&out.stderr)
     );
     success(&out);
-    let ram = std::fs::read(root.join("ram.bin")).unwrap();
-    println!("Sub and Main traps: {:02x?}", &ram[0x1000..0x1006]);
-    assert_eq!(&ram[0x1004..0x1006], &[0, 16]);
-    assert_eq!(&ram[0x1000..0x1004], &[0, 16, 0x60, 0x0d]);
-    std::fs::remove_dir_all(&root).unwrap();
+    std::fs::read(root.join("ram.bin")).unwrap()
 }
