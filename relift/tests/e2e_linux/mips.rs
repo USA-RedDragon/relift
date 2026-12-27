@@ -430,6 +430,28 @@ fn check_open_syscalls(arch: &str, exit_nr: u32) {
 }
 
 #[test]
+fn mips_o32_big_endian_seek_syscalls() {
+    check_seek_syscalls("mips", 4001);
+}
+
+#[test]
+fn mips_o32_little_endian_seek_syscalls() {
+    check_seek_syscalls("mipsel", 4246);
+}
+
+fn check_seek_syscalls(arch: &str, exit_nr: u32) {
+    check_source(
+        arch,
+        exit_nr,
+        include_bytes!("mips_seek_syscalls.S"),
+        b"le",
+        40,
+        None,
+        Some(b"file"),
+    );
+}
+
+#[test]
 fn mips_o32_big_endian_read() {
     check_read("mips", 4001);
 }
