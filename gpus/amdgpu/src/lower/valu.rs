@@ -802,6 +802,53 @@ impl Tx {
         })
     }
 
+    /// RDNA VOP3 888: OP_SEL=2 selects BOUND_CTRL with fetch-inactive off.
+    fn permlanex16(&mut self, i: &Inst) -> Res<()> {
+        if (!self.kat && self.waves.is_none())
+            || self.vfield(i, "OP_SEL")? != 2
+            || ["CLAMP", "ABS", "NEG", "OMOD"]
+                .iter()
+                .any(|f| i.field(f) != Some(0))
+        {
+            return unsupported(i, "wave32 with OP_SEL=2 and no modifiers required");
+        }
+        let a = self.vfield(i, "SRC0")?;
+        if a < 256 {
+            return unsupported(i, "source must be a VGPR");
+        }
+        let lo = self.scode32(i, self.vfield(i, "SRC1")?)?;
+        let hi = self.scode32(i, self.vfield(i, "SRC2")?)?;
+        let exec = self.sreg(EXEC_LO);
+        let zero = self.cu(0);
+        let d = self.vfield(i, "VDST")?;
+        self.lanes(exec, |t, l| {
+            let high = t.opk(op::BITWISE_AND, l, 8);
+            let high = t.nz(high);
+            let selectors = t.sel(high, hi, lo);
+            let idx = t.opk(op::BITWISE_AND, l, 7);
+            let bits = t.opk(op::SHIFT_LEFT_LOGICAL, idx, 2);
+            let nibble = t.op(op::SHIFT_RIGHT_LOGICAL, selectors, bits);
+            let col = t.opk(op::BITWISE_AND, nibble, 15);
+            let row = t.opk(op::BITWISE_AND, l, 16);
+            let other = t.opk(op::BITWISE_XOR, row, 16);
+            let src = t.op(op::BITWISE_OR, other, col);
+            let active = t.op(op::SHIFT_RIGHT_LOGICAL, exec, src);
+            let active = t.opk(op::BITWISE_AND, active, 1);
+            let active = t.nz(active);
+            let value = t.vreg(a - 256, src);
+            let value = t.sel(active, value, zero);
+            let p = t.staged_lane(l);
+            t.st(p, value);
+            Ok(())
+        })?;
+        self.lanes(exec, |t, l| {
+            let p = t.staged_lane(l);
+            let r = t.ld(p);
+            t.set_vreg(d, l, r);
+            Ok(())
+        })
+    }
+
     pub(super) fn valu(&mut self, i: &Inst) -> Res<()> {
         let name = i.name();
         let enc = i.encoding().name;
@@ -809,6 +856,9 @@ impl Tx {
         let sdwa = enc.contains("SDWA");
         let get = |f: &str| i.field(f).unwrap_or(0);
         let (abs, neg) = (get("ABS"), get("NEG"));
+        if name == "V_PERMLANEX16_B32" {
+            return self.permlanex16(i);
+        }
         if vop3 && get("OP_SEL") != 0 {
             return unsupported(i, "OP_SEL");
         }

@@ -2,6 +2,52 @@ use super::common::*;
 use relift_gpu_spvi::Module;
 
 #[test]
+fn ps5_permlanex16_stages_both_rows() {
+    let mut w = Wave::new();
+    w.v[2] = std::array::from_fn(|i| 100 + i as u32);
+    w.s[4] = 0x89abcdef;
+    w.s[6] = 0x01234567;
+    let exec = 0xfffeff7fu32;
+    w.s[EXEC_LO as usize] = exec;
+    {
+        let flags = 2;
+        let mut words = vop3(888, 2, [v(2), 4, 6]);
+        words[0] |= flags << 11;
+        let p = Isa::Ps5.decode_all(&prog(&[words])).unwrap();
+        let module = Isa::Ps5.lower(&p, &options()).unwrap();
+        spirv_val(&module);
+        let out = run_module(&Module::parse(&module), &w);
+        for l in 0..32 {
+            let src = 31 - l;
+            let want = if exec >> l & 1 == 0 {
+                w.v[2][l]
+            } else if exec >> src & 1 == 0 {
+                0
+            } else {
+                w.v[2][src]
+            };
+            assert_eq!(out.v[2][l], want, "lane {l} flags {flags}");
+        }
+    }
+    for (lo, hi) in [
+        (0, 0),
+        (1 << 11, 0),
+        (3 << 11, 0),
+        (6 << 11, 0),
+        (2 << 11 | 1 << 8, 0),
+        (2 << 11 | 1 << 15, 0),
+        (2 << 11, 1 << 27),
+        (2 << 11, 1 << 29),
+    ] {
+        let mut words = vop3(888, 2, [v(2), 4, 6]);
+        words[0] |= lo;
+        words[1] |= hi;
+        let p = Isa::Ps5.decode_all(&prog(&[words])).unwrap();
+        assert!(Isa::Ps5.lower(&p, &options()).is_err());
+    }
+}
+
+#[test]
 fn ps5_mode_c0_refuses_unimplemented_vop3_omod() {
     let p = Isa::Ps5
         .decode_all(&prog(&[vop3m(259, 10, [v(2), v(3), 0], 0, 0, 3)]))
