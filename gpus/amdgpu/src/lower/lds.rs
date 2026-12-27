@@ -11,6 +11,15 @@ impl Tx {
             return unsupported(i, "GDS");
         }
         if self.wave64
+            && !matches!(
+                i.name(),
+                "DS_MIN_F32"
+                    | "DS_MAX_F32"
+                    | "DS_MAX_U32"
+                    | "DS_AND_B32"
+                    | "DS_ADD_U32"
+                    | "DS_ADD_RTN_U32"
+            )
             && (!i.name().starts_with("DS_READ") && !i.name().starts_with("DS_WRITE")
                 || i.name().contains("ADDTID"))
         {
@@ -126,6 +135,14 @@ impl Tx {
                         for k in 0..width {
                             t.set_vreg(f("VDST") + width * j + k, lane, zero);
                         }
+                    }
+                    if i.name() == "DS_ADD_RTN_U32" {
+                        let outside = t.not_b(inside);
+                        t.when(outside, |t| {
+                            let zero = t.cu(0);
+                            t.set_vreg(f("VDST"), lane, zero);
+                            Ok(())
+                        })?;
                     }
                     let end = (4 * words.next_multiple_of(256)).saturating_sub(offset);
                     let possible = t.testk(op::U_LESS_THAN, base, end);

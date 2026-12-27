@@ -190,6 +190,56 @@ fn run_spv(spv: &[u32], o: &Options) -> relift_gpu_spvi::group::Done {
     .unwrap()
 }
 #[test]
+fn ps5_wave64_lds_atomics_respect_exec_and_return_pre_op_values() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.wave64 = true;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    o.workgroup.as_mut().unwrap().lds_blocks = 2;
+    for (op, initial, data, want) in [
+        (0xd8480000, 0x40000000u32, 0x3f800000, 0x3f800020u32),
+        (0xd84c0000, 0, 0x3f800000, 0x3f80003f),
+        (0xd8200000, 0, 0x80000000, 0x8000003f),
+        (0xd8240000, u32::MAX, 0x80000000, 0x80000020),
+        (0xd8000000, 0, 0, 1520),
+    ] {
+        let p = prog(&[
+            vop1(1, 1, int(0)),
+            vec![vop2(29, 2, 255, 0)[0], data],
+            vec![vop1(1, 3, 255)[0], initial],
+            vop1(1, 5, int(1)),
+            sop1(4, EXEC_LO, int(1)),
+            vec![0xd8340000, 0x301],
+            sopp(12, 0),
+            sop1(3, EXEC_LO, int(0)),
+            sop1(3, EXEC_HI, int(-1)),
+            vec![op, 0x201],
+            sopp(12, 0),
+            sop1(4, EXEC_LO, int(-1)),
+            vec![0xd8d80000, 0x04000001],
+            sopp(12, 0),
+            vop2(26, 6, int(2), 0),
+            global(28, 0, 6, 4, 0, 0),
+            vec![0xd8800000, 0x07000501],
+            sopp(12, 0),
+            global(28, 0, 6, 7, 0, 256),
+            sopp(12, 0),
+        ]);
+        let p = Isa::Ps5.decode_all(&p).unwrap();
+        let mut done = run_spv(&Isa::Ps5.lower(&p, &o).unwrap(), &o);
+        assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
+        let mut old = Vec::new();
+        for l in 0..64u64 {
+            assert_eq!(done.mem.read(0x100000 + 4 * l, 4), u64::from(want));
+            old.push(done.mem.read(0x100100 + 4 * l, 4) as u32);
+        }
+        old.sort_unstable();
+        assert_eq!(old, (want..want + 64).collect::<Vec<_>>());
+    }
+}
+
+#[test]
 fn ps5_wave64_lds_padding_is_distinct_from_out_of_range() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
     let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
@@ -248,11 +298,11 @@ fn ps5_wave64_lds_both_halves_share_one_allocation() {
             vec![write, 0x00060401],
             sopp(12, 0),
             vec![vop2(29, 3, 255, 1)[0], 32 << shift],
-            vec![read, 0x08000003],
+            vec![read, 0x03000003],
             sopp(12, 0),
         ];
         for j in 0..count {
-            code.push(global(28, 0, 2, 8 + j, 0, 256 * j as i32));
+            code.push(global(28, 0, 2, 3 + j, 0, 256 * j as i32));
         }
         let p = Isa::Ps5.decode_all(&prog(&code)).unwrap();
         let mut done = run_spv(&Isa::Ps5.lower(&p, &o).unwrap(), &o);
