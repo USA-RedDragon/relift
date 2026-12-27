@@ -49,7 +49,7 @@ typedef struct direct_view {
     struct direct_view *next;
     direct_alloc *alloc;
     uint64_t addr, size;
-    uint32_t protection;
+    uint32_t protection, requested_protection;
 } direct_view;
 
 struct direct_alloc {
@@ -63,7 +63,7 @@ static direct_alloc *g_direct_allocs;
 static uint64_t g_direct_limit, g_flex_limit;
 static direct_view *g_direct_views;
 enum { DIRECT_TAG = 8, RESERVATION_TAG = 9 };
-static uint64_t g_reservation_id;
+static uint64_t g_reservation_id, g_direct_view_id;
 
 enum { KERNEL_LO = 0x40000000ull, KERNEL_HI = 0x50000000ull, MMAP_LO = 0x100000000ull };
 enum { FLEX_TAG = 7, FLEX_TAG_SHIFT = 8, FLEX_TAG_MASK = (1 << FLEX_TAG_SHIFT) - 1 };
@@ -150,6 +150,16 @@ uint64_t rl_orbis_mmap_lo(void) { return g_mmap_lo; }
 uint64_t rl_orbis_mmap_hi(void) { return g_mmap_hi; }
 
 static uint64_t page_up(uint64_t v) { return (v + RL_ORBIS_PAGE - 1) & ~(RL_ORBIS_PAGE - 1); }
+
+/** Retail 13.60 protection query observations: https://github.com/boykopovar/AnyPS5/pull/6825 */
+static uint32_t direct_protection(uint32_t prot)
+{
+    if (prot & RL_ORBIS_PROT_WRITE)
+        prot |= RL_ORBIS_PROT_READ;
+    if (prot & RL_ORBIS_AMPR_WRITE)
+        prot |= RL_ORBIS_AMPR_READ;
+    return prot;
+}
 
 static uint32_t perm_of(uint32_t prot)
 {
@@ -371,6 +381,14 @@ static bool empty_backing(uint64_t addr, uint64_t len, bool allow_free)
 
 static bool is_flex(uint64_t tag) { return (tag & FLEX_TAG_MASK) == FLEX_TAG; }
 
+#define FLEX_PROT_SHIFT 56
+#define FLEX_PROT_MASK (UINT64_C(0xff) << FLEX_PROT_SHIFT)
+
+static uint64_t flex_tag(uint64_t tag, uint32_t prot)
+{
+    return (tag & ~FLEX_PROT_MASK) | ((uint64_t)prot << FLEX_PROT_SHIFT);
+}
+
 bool rl_orbis_guest_private(uint64_t addr, size_t n)
 {
     if (n > UINT64_MAX - addr)
@@ -494,7 +512,7 @@ static void flex_names_prune(uint64_t addr, uint64_t end)
         bool live = addr >= n->end || end <= n->start;
         for (uint64_t a = n->start; !live && a < n->end;) {
             rl_vm_block b = rl_vm_query(&g_vm, a);
-            live = b.tag == n->tag;
+            live = (b.tag & ~FLEX_PROT_MASK) == n->tag;
             a = b.addr + b.size;
         }
         if (live) {
@@ -651,8 +669,10 @@ int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t a
     return rc;
 }
 
-int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, bool fixed, uint64_t offset, uint64_t align)
+int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags, uint64_t offset, uint64_t align)
 {
+    if (!align)
+        align = RL_ORBIS_PAGE;
     if (!size || size % RL_ORBIS_PAGE || offset % RL_ORBIS_PAGE || !direct_align(align))
         return RL_ORBIS_EINVAL;
     uint64_t addr = 0;
@@ -666,13 +686,18 @@ int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, bool fixed, 
     int rc = !a || size > a->size - inside ? RL_ORBIS_EINVAL : 0;
     if (!rc && ((inside | size) & (g_vm.host_page - 1)))
         rc = RL_ORBIS_DIRECT_HOST_PAGE;
-    if (!rc && fixed) {
+    if (!rc && (flags & RL_ORBIS_MAP_FIXED)) {
         if (addr % align || addr < g_mmap_lo || addr >= g_mmap_hi || size > g_mmap_hi - addr)
             rc = RL_ORBIS_EINVAL;
         else if (addr & (g_vm.host_page - 1))
             rc = RL_ORBIS_DIRECT_HOST_PAGE;
         else if (!empty_backing(addr, size, true) || (out < addr + size && addr < out + sizeof addr))
             rc = RL_ORBIS_EOPNOTSUPP;
+        else if (flags & RL_ORBIS_DIRECT_NO_OVERWRITE) {
+            uint64_t next;
+            if (!range_free(addr, size, &next))
+                rc = RL_ORBIS_EOPNOTSUPP;
+        }
     } else if (!rc) {
         if (align < g_vm.host_page)
             align = g_vm.host_page;
@@ -683,17 +708,25 @@ int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, bool fixed, 
             rc = RL_ORBIS_ENOMEM;
     }
     if (!rc) {
+        uint64_t id = g_direct_view_id + 1;
+        if (id > (UINT64_MAX >> FLEX_TAG_SHIFT)) {
+            pthread_mutex_unlock(&g_lock);
+            return RL_ORBIS_ENOMEM;
+        }
+        uint64_t tag = (id << FLEX_TAG_SHIFT) | DIRECT_TAG;
+        uint32_t effective = direct_protection(prot);
         direct_view *v = calloc(1, sizeof *v);
         if (!v) {
             rc = RL_ORBIS_ENOMEM;
         } else if (rl_vm_map_shm_range(&g_vm, addr, size, &a->backing, inside)) {
             free(v);
             rc = RL_ORBIS_ENOMEM;
-        } else if (rl_vm_set(&g_vm, addr, size, perm_of(prot), DIRECT_TAG, RL_VM_KEEP)) {
+        } else if (rl_vm_set(&g_vm, addr, size, perm_of(effective), tag, RL_VM_KEEP)) {
             free(v);
             rc = rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, RL_VM_DISCARD) ? RL_ORBIS_EIO : RL_ORBIS_ENOMEM;
         } else {
-            *v = (direct_view){ g_direct_views, a, addr, size, prot };
+            g_direct_view_id = id;
+            *v = (direct_view){ g_direct_views, a, addr, size, effective, prot };
             g_direct_views = v;
             if (!rl_orbis_write(out, &addr, sizeof addr))
                 rc = RL_ORBIS_EIO;
@@ -703,12 +736,18 @@ int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, bool fixed, 
     return rc;
 }
 
-bool rl_orbis_direct_view_info(uint64_t addr, uint32_t *type, uint32_t *protection)
+static direct_view *direct_view_at(uint64_t addr)
 {
-    pthread_mutex_lock(&g_lock);
     direct_view *v = g_direct_views;
     while (v && (addr < v->addr || addr - v->addr >= v->size))
         v = v->next;
+    return v;
+}
+
+bool rl_orbis_direct_view_info(uint64_t addr, uint32_t *type, uint32_t *protection)
+{
+    pthread_mutex_lock(&g_lock);
+    direct_view *v = direct_view_at(addr);
     bool found = v != NULL;
     if (found) {
         if (type)
@@ -869,10 +908,10 @@ int rl_orbis_flex_map(uint64_t out, uint64_t len, uint32_t prot, bool fixed, boo
             rc = RL_ORBIS_ENOMEM;
     }
     flex_name *entry = !rc && name ? calloc(1, sizeof *entry) : NULL;
-    if (!rc && ((name && !entry) || g_flex_id == (UINT64_MAX >> FLEX_TAG_SHIFT)))
+    if (!rc && ((name && !entry) || g_flex_id == ((UINT64_C(1) << (FLEX_PROT_SHIFT - FLEX_TAG_SHIFT)) - 1)))
         rc = RL_ORBIS_ENOMEM;
     uint64_t tag = ((g_flex_id + 1) << FLEX_TAG_SHIFT) | FLEX_TAG;
-    if (!rc && rl_vm_set(&g_vm, addr, len, perm_of(prot), tag, content) != 0)
+    if (!rc && rl_vm_set(&g_vm, addr, len, perm_of(prot), flex_tag(tag, prot), content) != 0)
         rc = RL_ORBIS_ENOMEM;
     if (!rc) {
         g_flex_id++;
@@ -900,11 +939,25 @@ int rl_orbis_flex_protect(uint64_t addr, uint64_t len, uint32_t prot)
     if (!len || (addr | len) % RL_ORBIS_PAGE || addr > g_vm.size || len > g_vm.size - addr)
         return RL_ORBIS_EINVAL;
     pthread_mutex_lock(&g_lock);
+    direct_view *view = direct_view_at(addr);
+    if (view) {
+        int rc = RL_ORBIS_EOPNOTSUPP;
+        if (view->addr == addr && view->size == len) {
+            rl_vm_block block = rl_vm_query(&g_vm, addr);
+            rc = rl_vm_set(&g_vm, addr, len, perm_of(prot), block.tag, RL_VM_KEEP) ? RL_ORBIS_ENOMEM : 0;
+            if (!rc) {
+                view->protection = prot;
+                view->requested_protection = prot;
+            }
+        }
+        pthread_mutex_unlock(&g_lock);
+        return rc;
+    }
     int rc = flex_range(addr, len, false);
     for (uint64_t p = addr; !rc && p < addr + len;) {
         rl_vm_block b = rl_vm_query(&g_vm, p);
         uint64_t end = b.addr + b.size < addr + len ? b.addr + b.size : addr + len;
-        if (rl_vm_set(&g_vm, p, end - p, perm_of(prot), b.tag, RL_VM_KEEP) != 0)
+        if (rl_vm_set(&g_vm, p, end - p, perm_of(prot), flex_tag(b.tag, prot), RL_VM_KEEP) != 0)
             rc = RL_ORBIS_ENOMEM;
         p = end;
     }
@@ -934,15 +987,13 @@ static int query_flex(uint64_t addr, flex_info *info)
     if (!is_flex(b.tag))
         return RL_ORBIS_EOPNOTSUPP;
     *info = (flex_info){ .start = b.addr, .end = b.addr + b.size, .attributes = 1 };
-    if (b.perm & RL_VM_R)
-        info->protection |= RL_ORBIS_PROT_READ;
-    if (b.perm & RL_VM_W)
-        info->protection |= RL_ORBIS_PROT_WRITE;
-    const char *name = flex_name_find(b.tag);
+    info->protection = (uint32_t)(b.tag >> FLEX_PROT_SHIFT);
+    uint64_t identity = b.tag & ~FLEX_PROT_MASK;
+    const char *name = flex_name_find(identity);
     if (name)
         memcpy(info->name, name, sizeof info->name);
     else
-        snprintf(info->name, sizeof info->name, "anon:%012" PRIx64, b.tag >> FLEX_TAG_SHIFT);
+        snprintf(info->name, sizeof info->name, "anon:%012" PRIx64, identity >> FLEX_TAG_SHIFT);
     return 0;
 }
 
@@ -961,7 +1012,12 @@ int rl_orbis_flex_query_protection(uint64_t addr, uint64_t start, uint64_t end, 
 {
     pthread_mutex_lock(&g_lock);
     flex_info info;
-    int rc = query_flex(addr, &info);
+    const direct_view *view = direct_view_at(addr);
+    int rc = 0;
+    if (view)
+        info = (flex_info){ .start = view->addr, .end = view->addr + view->size, .protection = view->protection };
+    else
+        rc = query_flex(addr, &info);
     if (!rc && (!user_access(start, sizeof info.start, RL_VM_W) || !user_access(end, sizeof info.end, RL_VM_W) ||
                 !user_access(prot, sizeof info.protection, RL_VM_W) || !rl_orbis_write(start, &info.start, sizeof info.start) ||
                 !rl_orbis_write(end, &info.end, sizeof info.end) || !rl_orbis_write(prot, &info.protection, sizeof info.protection)))

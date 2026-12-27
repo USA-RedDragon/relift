@@ -33,6 +33,10 @@
 #include <string.h>
 #include <time.h>
 
+#if defined(__linux__)
+#include <sys/mman.h>
+#endif
+
 #ifdef _WIN32
 #include <direct.h>
 #else
@@ -126,8 +130,8 @@ TEST(orbis_native_identity_shares_image_stack_heap_and_direct_views)
     *(volatile uint64_t *)(uintptr_t)heap = rl_orbis_ld64(stack) + 1;
     CHECK_EQ(rl_orbis_ld64(heap), 125);
     CHECK_EQ(rl_orbis_direct_allocate(0, page, page, page, RL_ORBIS_DIRECT_CACHED_SHARED, DATA), 0);
-    CHECK_EQ(rl_orbis_direct_map(DATA + 8, page, rw, false, 0, page), 0);
-    CHECK_EQ(rl_orbis_direct_map(DATA + 16, page, rw, false, 0, page), 0);
+    CHECK_EQ(rl_orbis_direct_map(DATA + 8, page, rw, 0, 0, page), 0);
+    CHECK_EQ(rl_orbis_direct_map(DATA + 16, page, rw, 0, 0, page), 0);
     uint64_t a = rl_orbis_ld64(DATA + 8), b = rl_orbis_ld64(DATA + 16);
     CHECK(a && b && a != b);
     *(volatile uint64_t *)(uintptr_t)a = 126;
@@ -6561,6 +6565,61 @@ TEST(orbis_ps5_direct_type11_backs_cpu_views_for_both_allocators)
 
 #endif
 
+TEST(orbis_ps5_maps_fixed_direct_view_over_full_reservation_with_device_protection)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t io = scratch(), granule = 4 * RL_ORBIS_PAGE;
+    const uint64_t base = rl_orbis_mmap_lo() + (UINT64_C(48) << 20);
+    const uint32_t prot = 0xf3;
+    CHECK(io != 0);
+    CHECK(rl_orbis_write(io, &base, sizeof base));
+    CHECK_EQ(H6("sceKernelReserveVirtualRange", io, granule, 0x400090, granule, 0, 0), 0);
+    CHECK_EQ(H6("sceKernelAllocateDirectMemory", 0, 2 * granule, granule, granule, 12, io + 8), 0);
+    CHECK_EQ(H6("sceKernelMapDirectMemory", io, granule, prot, 0x400010, rl_orbis_ld64(io + 8), granule), 0);
+    CHECK_EQ(rl_orbis_ld64(io), base);
+    CHECK_EQ(rl_vm_query(rl_orbis_vm(), base).perm, RL_VM_RW);
+#if defined(__linux__)
+    unsigned char residency[64];
+    const uint64_t host_page = rl_orbis_vm()->host_page;
+    CHECK(granule / host_page <= sizeof residency);
+    CHECK_EQ(mincore(rl_vm_host(rl_orbis_vm(), base), granule, residency), 0);
+    for (size_t i = 0; i < granule / host_page; ++i)
+        CHECK_EQ(residency[i] & 1, 0);
+#endif
+    uint32_t type = 0, stored = 0;
+    CHECK(rl_orbis_direct_view_info(base, &type, &stored));
+    CHECK_EQ(type, RL_ORBIS_DIRECT_CACHED_SHARED);
+    CHECK_EQ(stored, prot);
+    CHECK_EQ(H6("sceKernelQueryMemoryProtection", base, io + 16, io + 24, io + 32, 0, 0), 0);
+    CHECK_EQ(rl_orbis_ld64(io + 16), base);
+    CHECK_EQ(rl_orbis_ld64(io + 24), base + granule);
+    CHECK(rl_orbis_read(io + 32, &stored, sizeof stored));
+    CHECK_EQ(stored, prot);
+    CHECK_EQ(H3("sceKernelMprotect", base, granule, 0xf1), 0);
+    CHECK_EQ(rl_vm_query(rl_orbis_vm(), base).perm, RL_VM_R);
+    CHECK(rl_orbis_direct_view_info(base, NULL, &stored));
+    CHECK_EQ(stored, 0xf1);
+    CHECK_EQ(H2("sceKernelMunmap", base, granule), 0);
+    CHECK_EQ(H2("sceKernelReleaseDirectMemory", rl_orbis_ld64(io + 8), granule), 0);
+    CHECK_EQ(H6("sceKernelMapFlexibleMemory", io, granule, prot, 0x10, 0, 0), 0);
+    CHECK_EQ(H6("sceKernelQueryMemoryProtection", base, io + 16, io + 24, io + 32, 0, 0), 0);
+    CHECK(rl_orbis_read(io + 32, &stored, sizeof stored));
+    CHECK_EQ(stored, prot);
+    CHECK_EQ(H3("sceKernelMprotect", base, granule, 0xf1), 0);
+    CHECK_EQ(H6("sceKernelVirtualQuery", base, 0, io + 128, 72, 0, 0), 0);
+    CHECK(rl_orbis_read(io + 152, &stored, sizeof stored));
+    CHECK_EQ(stored, 0xf1);
+    CHECK_EQ(H2("sceKernelMunmap", base, granule), 0);
+    CHECK_EQ(H6("sceKernelAllocateDirectMemory", 0, 2 * granule, granule, granule, 12, io + 8), 0);
+    CHECK_EQ(H6("sceKernelMapDirectMemory", io, granule, 0xa2, 0x10, rl_orbis_ld64(io + 8), granule), 0);
+    CHECK_EQ(H6("sceKernelQueryMemoryProtection", base, io + 16, io + 24, io + 32, 0, 0), 0);
+    CHECK(rl_orbis_read(io + 32, &stored, sizeof stored));
+    CHECK_EQ(stored, 0xe3);
+    CHECK_EQ(H2("sceKernelMunmap", base, granule), 0);
+    CHECK_EQ(H2("sceKernelReleaseDirectMemory", rl_orbis_ld64(io + 8), granule), 0);
+}
+
 TEST(orbis_sce_direct_views_share_backing_across_unmap)
 {
     g_c = boot(NULL);
@@ -6643,7 +6702,7 @@ static int unsupported_direct_call(void *arg)
     if (which == 7)
         H6("sceKernelVirtualQuery", addr, 0, io + 64, 72, 0, 0);
     if (which == 8)
-        H6("sceKernelQueryMemoryProtection", addr, io + 64, io + 72, io + 80, 0, 0);
+        H6("sceKernelQueryMemoryProtection", DATA, io + 64, io + 72, io + 80, 0, 0);
     if (which == 9)
         H6("sceKernelMapFlexibleMemory", map, 2 * page, 3, 0x10, 0, 0);
     if (which == 10)

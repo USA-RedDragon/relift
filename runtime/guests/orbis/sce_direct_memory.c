@@ -23,14 +23,23 @@ uint64_t h_sceKernelAllocateDirectMemory(rl_orbis_call *k)
     return rl_orbis_sce_error(rl_orbis_direct_allocate(k->a[0], k->a[1], k->a[2], k->a[3], type, k->a[5]));
 }
 
+/** PS5 13.60 wrapper admits the device protection bits and mapping flags:
+ * https://github.com/orbkit-dev/orbdata/blob/4d899a8687592a2d0a50ca5fd6f002dfd1677b67/annotations/ps5/13.60/libkernel.yaml#L142
+ * GPU read/write are 0x10/0x20; the next pair 0x40/0x80 is AMPR, not CPU access.
+ * https://github.com/boykopovar/AnyPS5/pull/6825 records the permissions seen on retail 13.60.
+ * https://github.com/LightningMods/etaHEN/blob/dafa13b562ddb137a4b4a97b9aaa287c0c57cc9c/Source%20Code/include/global.h#L24-L35 corroborates names/constants only.
+ * This path does not implement GPU or AMPR permission enforcement.
+ * Windows pagefile-backed shared sections charge commit up front; delayed commit needs a separate SEC_RESERVE design.
+ */
 uint64_t h_sceKernelMapDirectMemory(rl_orbis_call *k)
 {
     uint32_t prot = (uint32_t)k->a[2], flags = (uint32_t)k->a[3];
-    if (prot != 0 && prot != 1 && prot != 3)
+    const uint32_t allowed = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE | RL_ORBIS_DEVICE_PROT;
+    if (prot & ~allowed)
         rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelMapDirectMemory", "unsupported protection");
-    if (flags != 0 && flags != 0x10)
+    if (flags & ~(uint32_t)(RL_ORBIS_MAP_FIXED | RL_ORBIS_DIRECT_NO_OVERWRITE | RL_ORBIS_DIRECT_NO_COALESCE))
         rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelMapDirectMemory", "unsupported flags");
-    int rc = rl_orbis_direct_map(k->a[0], k->a[1], prot, flags == 0x10, k->a[4], k->a[5]);
+    int rc = rl_orbis_direct_map(k->a[0], k->a[1], prot, flags, k->a[4], k->a[5]);
     if (rc == RL_ORBIS_DIRECT_HOST_PAGE)
         rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelMapDirectMemory", "view exceeds host page granularity");
     if (rc == RL_ORBIS_EOPNOTSUPP)
