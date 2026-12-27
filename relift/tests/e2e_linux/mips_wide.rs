@@ -116,6 +116,13 @@ wide_fixture!(logic, "mips64r2_logic.S", b"mips logic\n", 29);
 wide_fixture!(shifts, "mips64r2_shifts.S", b"mips shifts\n", 30);
 wide_fixture!(rotates, "mips64r2_rotates.S", b"mips rotates\n", 31);
 wide_fixture!(memory, "mips64r2_memory.S", b"mips memory\n", 32);
+wide_fixture!(
+    memory_syscalls,
+    "mips_memory_syscalls.S",
+    b"Z",
+    38,
+    Some(&super::super::mips::memory_input())
+);
 wide_fixture!(unaligned, "mips64r2_unaligned.S", b"mips unaligned\n", 33);
 wide_fixture!(movcond, "mips64r2_movcond.S", b"mips movcond\n", 34);
 wide_fixture!(branches, "mips64r2_branches.S", b"mips branches\n", 35);

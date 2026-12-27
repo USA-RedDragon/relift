@@ -389,9 +389,13 @@ fn mips_o32_little_endian_memory_syscalls() {
     check_memory_syscalls("mipsel", 4246);
 }
 
-fn check_memory_syscalls(arch: &str, exit_nr: u32) {
+pub(super) fn memory_input() -> [u8; 8192] {
     let mut input = [0; 8192];
     input[4096] = b'Z';
+    input
+}
+
+fn check_memory_syscalls(arch: &str, exit_nr: u32) {
     check_source(
         arch,
         exit_nr,
@@ -399,7 +403,7 @@ fn check_memory_syscalls(arch: &str, exit_nr: u32) {
         b"Z",
         38,
         None,
-        Some(&input),
+        Some(&memory_input()),
     );
 }
 
