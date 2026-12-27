@@ -584,7 +584,8 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
         VkSamplerCreateInfo sampler = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = filter, .minFilter = filter,
             .addressModeU = modes[programs->texture->clamp_x], .addressModeV = modes[programs->texture->clamp_y],
             .addressModeW = programs->texture->volume ? modes[programs->texture->clamp_z] : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
-        VkFormat fmt = programs->texture->block_format ? (VkFormat)programs->texture->block_format : VK_FORMAT_R8G8B8A8_UNORM;
+        VkFormat fmt = programs->texture->block_format ? (VkFormat)programs->texture->block_format :
+                       (VkFormat)programs->texture->sampled_format;
         if (!create_image(j, &programs->texture->image, SAMPLED, fmt,
                           programs->texture->volume ? programs->texture->depth : 0) ||
             rl_vkdev_result(j->CreateSampler(j->device, &sampler, NULL, &j->sampler)))
@@ -686,13 +687,22 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         rl_orbis_pm4_fail(p, k, "unsupported texture BASE_LEVEL, LAST_LEVEL or MAX_MIP");
     uint32_t format = (t[1] >> 20) & 511;
     switch (format) {
-    case 56: break;
+    case 56: texture->sampled_format = VK_FORMAT_R8G8B8A8_UNORM; break;
+    case 130:
+        if (!texture->combined)
+            rl_orbis_pm4_fail(p, k, "sRGB texture requires combined sampler");
+        texture->sampled_format = VK_FORMAT_R8G8B8A8_SRGB;
+        break;
     case 169: texture->block_format = VK_FORMAT_BC1_RGBA_UNORM_BLOCK; break;
+    case 170: texture->block_format = VK_FORMAT_BC1_RGBA_SRGB_BLOCK; break;
     case 171: texture->block_format = VK_FORMAT_BC2_UNORM_BLOCK; break;
+    case 172: texture->block_format = VK_FORMAT_BC2_SRGB_BLOCK; break;
     case 173: texture->block_format = VK_FORMAT_BC3_UNORM_BLOCK; break;
+    case 174: texture->block_format = VK_FORMAT_BC3_SRGB_BLOCK; break;
     case 175: texture->block_format = VK_FORMAT_BC4_UNORM_BLOCK; break;
     case 177: texture->block_format = VK_FORMAT_BC5_UNORM_BLOCK; break;
     case 181: texture->block_format = VK_FORMAT_BC7_UNORM_BLOCK; break;
+    case 182: texture->block_format = VK_FORMAT_BC7_SRGB_BLOCK; break;
     default: rl_orbis_pm4_fail(p, k, "unsupported texture FORMAT %u", format); break;
     }
     if (t[1] & 0x200FFF00)
@@ -762,7 +772,7 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         h = (h >> level) ? h >> level : 1;
         pitch = (w + 63) & ~63u;
         t[0] = (uint32_t)(address >> 8);
-        t[1] = ((w - 1) << 30) | (56 << 20) | (uint32_t)(address >> 40);
+        t[1] = ((w - 1) << 30) | (format << 20) | (uint32_t)(address >> 40);
         t[2] = 0x80000000u | ((h - 1) << 14) | ((w - 1) >> 2);
         t[3] &= ~0xFF000u;
         t[5] &= ~0xF0u;
@@ -786,7 +796,7 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
      * the block pitch to 256 bytes. Vulkan extents remain in texels. */
     uint32_t bytes = 4;
     if (texture->block_format) {
-        bytes = format == 169 || format == 175 ? 8 : 16;
+        bytes = format == 169 || format == 170 || format == 175 ? 8 : 16;
         if (mode) {
             address += bc_level(texture, w, h, bytes, level, max_mip, &pitch, &rows);
             w = (w >> level) ? w >> level : 1;

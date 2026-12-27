@@ -1104,11 +1104,15 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                             blue += filter == 1 ? (x >= 8 ? 128 : 0) : step;
                         }
                         expected = 0xFF000000u | (blue << 16) | (green << 8) | red;
+                        if (rl_ld32(mem, DATA + 0x78))
+                            expected = rl_ld32(mem, DATA + 0x78);
                         unsigned bc = rl_ld32(mem, DATA + 0x6C);
                         if (bc) {
                             unsigned split = rl_ld32(mem, DATA + 0x74) == 2 ? 8 : 9;
                             expected = bc == 4 ? 0xFFFFFFFFu : 0xFF000000u | (x >= split ? 255u : 0) |
                                        (bc != 5 && y >= split ? 0xFF00u : 0);
+                            if (x < split && y < split)
+                                expected |= rl_ld32(mem, DATA + 0x78);
                         }
                     }
                 }
@@ -3279,6 +3283,20 @@ TEST(orbis_gfx10_submit_graphics)
     stages[1].requirements |= RL_ORBIS_PS_COMBINED_SAMPLER;
     image[0x5C] = 1;
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    uint32_t srgb[sizeof sample / 4];
+    memcpy(srgb, sample, sizeof srgb);
+    srgb[10] = (DATA + 0x4000) >> 8;
+    srgb[11] = (3u << 30) | (130 << 20);
+    memcpy(image + (tail - g_data), srgb, sizeof srgb);
+    memset(image + 0x4000, 198, 2048);
+    uint32_t converted = 0xC6909090;
+    memcpy(image + 0x78, &converted, 4);
+    stages[1].requirements &= ~RL_ORBIS_PS_COMBINED_SAMPLER;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "sRGB texture requires combined sampler"));
+    stages[1].requirements |= RL_ORBIS_PS_COMBINED_SAMPLER;
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    memset(image + 0x78, 0, 4);
+    memset(image + 0x4000, 0, 2048);
     uint32_t bad_sample[sizeof sample / 4];
     memcpy(bad_sample, sample, sizeof sample);
     bad_sample[13] ^= 1;
@@ -3336,6 +3354,22 @@ TEST(orbis_gfx10_submit_graphics)
         }
         CHECK_EQ(result, 33);
         fprintf(stderr, "GFX10 BC format %u: 256 pixels matched\n", formats[i]);
+        if (i < 4) {
+            bc[11] += 1u << 20;
+            memcpy(image + (tail - g_data), bc, sizeof bc);
+            if (i < 3) {
+                uint16_t red = 24 << 11;
+                memcpy(image + 0x4000 + bytes - 8, &red, 2);
+                image[0x78] = 144;
+            }
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+            fprintf(stderr, "GFX10 BC sRGB format %u: 256 pixels matched\n", formats[i] + 1);
+            bc[11] -= 1u << 20;
+            if (i < 3) {
+                memset(image + 0x4000 + bytes - 8, 0, 2);
+                image[0x78] = 0;
+            }
+        }
         if (i == 0 || i == 5) {
             uint32_t tiled[sizeof bc / 4];
             memcpy(tiled, bc, sizeof bc);
