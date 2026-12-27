@@ -305,6 +305,105 @@ TEST(orbis_compute_live_view_orders_access_and_discards_failed_attempts)
     }
 }
 
+struct view_live_case {
+    const uint32_t *code, *spv;
+    size_t code_bytes, spv_bytes;
+};
+
+static void run_view_live_case(const struct view_live_case *c, const uint32_t sgpr[8], const uint32_t *initial,
+                               const uint32_t *expected, size_t bytes, const char *failure)
+{
+    const rl_orbis_compute kernel = {
+        .code = c->code, .code_bytes = c->code_bytes, .spv = c->spv, .spv_bytes = c->spv_bytes,
+        .rsrc2 = 0x90, .threads = { 1, 1, 1 }, .rsrc1_mode = 0xc0000,
+        .base = 16, .bytes = bytes, .raw_buffer = true, .wave64 = true, .view_abi = 1,
+    };
+    uint32_t commands[] = {
+        SH(0x207, 3), 1, 1, 1, SH(0x20c, 2), 8, 0,
+        SH(0x212, 2), 0xc0000, 0x90, SH(0x240, 8), 0, 0, 0, 0, 0, 0, 0, 0,
+    };
+    memcpy(commands + sizeof commands / sizeof *commands - 8, sgpr, 8 * sizeof *sgpr);
+    memcpy(mem + 4, initial, bytes);
+    memcpy(mem + 64, commands, sizeof commands);
+    memcpy(mem + 512, c->code, c->code_bytes);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = rd;
+    p->write = view_write;
+    CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+    const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = 1, .y = 1, .z = 1, .initiator = 0x41 };
+    view_writes = 0;
+    CHECK_EQ(rl_orbis_compute_dispatch(&kernel, p, &packet, &d), failure == NULL);
+    CHECK_EQ(view_writes, failure ? 0 : 1);
+    CHECK_EQ(memcmp(mem + 4, expected, bytes), 0);
+    if (failure) {
+        fprintf(stderr, "%s\n", p->error);
+        CHECK(strstr(p->error, failure) != NULL);
+    }
+    rl_orbis_pm4_free(p);
+}
+
+TEST(orbis_compute_live_view_executes_wider_buffer_forms)
+{
+    static const uint32_t idx_code[] = { 0x7e0602a5, 0xe0700000, 0x80000300, 0xbbfd0000, 0x7e020281, 0x7e0602ab, 0xe0702000, 0x80010301, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t off_code[] = { 0x7e0602a5, 0xe0700000, 0x80000300, 0xbbfd0000, 0x7e020284, 0x7e0602ab, 0xe0701000, 0x80010301, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t vector_code[] = { 0xe0380010, 0x80000100, 0xbf8c0000, 0xe0780000, 0x80010100, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t narrow_code[] = { 0xe0200013, 0x80000100, 0xe0280012, 0x80000200, 0xbf8c0000, 0xe0740000, 0x80010100, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t xyz_code[] = { 0xe0080000, 0x80000100, 0xbf8c0000, 0xe07c0000, 0x80010100, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t idx_spv[] = {
+#include "compute_idx83_spv.inc"
+    };
+    static const uint32_t off_spv[] = {
+#include "compute_off83_spv.inc"
+    };
+    static const uint32_t vector_spv[] = {
+#include "compute_vector84_spv.inc"
+    };
+    static const uint32_t narrow_spv[] = {
+#include "compute_narrow85_spv.inc"
+    };
+    static const uint32_t xyz_spv[] = {
+#include "compute_xyz87_spv.inc"
+    };
+    const struct view_live_case idx = { idx_code, idx_spv, sizeof idx_code, sizeof idx_spv };
+    const struct view_live_case off = { off_code, off_spv, sizeof off_code, sizeof off_spv };
+    const struct view_live_case vector = { vector_code, vector_spv, sizeof vector_code, sizeof vector_spv };
+    const struct view_live_case narrow = { narrow_code, narrow_spv, sizeof narrow_code, sizeof narrow_spv };
+    const struct view_live_case xyz = { xyz_code, xyz_spv, sizeof xyz_code, sizeof xyz_spv };
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    uint32_t sgpr[] = { 16, 0, 16, 0x31014004, 16, 8 << 16, 2, 0x01014004 };
+    const uint32_t zero[4] = { 0 };
+    run_view_live_case(&idx, sgpr, zero, (const uint32_t[]){ 37, 0, 43, 0 }, sizeof zero, NULL);
+    run_view_live_case(&off, sgpr, zero, (const uint32_t[]){ 37, 43, 0, 0 }, sizeof zero, NULL);
+    const struct { unsigned word, bit; const char *name; } faults[] = {
+        { 5, 31, "swizzle" }, { 7, 23, "ADD_TID" }, { 7, 25, "reserved V# control" },
+    };
+    for (size_t i = 0; i < sizeof faults / sizeof *faults; ++i) {
+        sgpr[faults[i].word] ^= 1u << faults[i].bit;
+        run_view_live_case(&idx, sgpr, zero, zero, sizeof zero, faults[i].name);
+        sgpr[faults[i].word] ^= 1u << faults[i].bit;
+    }
+    const uint32_t input[] = { 1, 2, 3, 4, 0xface1234, 6, 7, 8 };
+    const uint32_t raw_sgpr[] = { 16, 0, 32, 0x31014fac, 16, 0, 16, 0x31014fac };
+    memcpy(sgpr, raw_sgpr, sizeof sgpr);
+    run_view_live_case(&vector, sgpr, input, (const uint32_t[]){ 0xface1234, 6, 7, 8, 0xface1234, 6, 7, 8 }, sizeof input, NULL);
+    run_view_live_case(&narrow, sgpr, input, (const uint32_t[]){ 0xfa, 0xface, 3, 4, 0xface1234, 6, 7, 8 }, sizeof input, NULL);
+    sgpr[2] = 31;
+    run_view_live_case(&vector, sgpr, input, (const uint32_t[]){ 0xface1234, 6, 7, 0, 0xface1234, 6, 7, 8 }, sizeof input, NULL);
+    sgpr[0] = 32;
+    sgpr[2] = 12;
+    sgpr[3] = 0x31048fac;
+    run_view_live_case(&xyz, sgpr, input, (const uint32_t[]){ 0xface1234, 6, 7, 4, 0xface1234, 6, 7, 8 }, sizeof input, NULL);
+    sgpr[2] = 11;
+    run_view_live_case(&xyz, sgpr, input, (const uint32_t[]){ 0, 0, 0, 4, 0xface1234, 6, 7, 8 }, sizeof input, NULL);
+    sgpr[2] = 12;
+    sgpr[3] = 0x31048fad;
+    run_view_live_case(&xyz, sgpr, input, input, sizeof input, "compute live view fault");
+}
+
 TEST(orbis_compute_dispatch_uses_the_checked_window_without_rebinding)
 {
     static const uint32_t spv_header[] = { 0x07230203, 0x10000, 0, 1, 0 };

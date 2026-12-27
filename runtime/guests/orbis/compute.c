@@ -13,7 +13,8 @@
 #include <string.h>
 
 enum { SHADER_INT64 = offsetof(VkPhysicalDeviceFeatures, shaderInt64) / sizeof(uint32_t), ABI_WORDS = 36, ABI_FAULT = 33, ABI_BASE = 34, USER_DATA = 0x2e40 };
-enum { VIEW_WORDS = 42, VIEW_BASE = 36, VIEW_MISS = 38, VIEW_WRAP = 0x10000 };
+enum { VIEW_WORDS = 42, VIEW_BASE = 36, VIEW_MISS = 38, VIEW_WRAP = 0x10000,
+       VIEW_SWIZZLE = 0x20000, VIEW_ADD_TID = 0x40000, VIEW_RESERVED = 0x80000 };
 static bool registered, missing_shader_int64;
 
 static size_t abi_bytes(const rl_orbis_compute *k)
@@ -512,7 +513,10 @@ bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const
                                 abi[VIEW_MISS + 3], fault);
             return rl_orbis_pm4_fail(p, packet, "compute live view miss (%u bytes; fault %#x)", abi[VIEW_MISS + 3], fault);
         }
-        return rl_orbis_pm4_fail(p, packet, "compute live view fault %#x", fault);
+        return rl_orbis_pm4_fail(p, packet, "compute live view fault %#x:%s%s%s", fault,
+                                 fault & VIEW_SWIZZLE ? " unsupported V# swizzle;" : "",
+                                 fault & VIEW_ADD_TID ? " unsupported V# ADD_TID;" : "",
+                                 fault & VIEW_RESERVED ? " reserved V# control;" : "");
     }
     if (fault) {
         char trap[48] = { 0 };
