@@ -89,6 +89,7 @@ const R_PPC_DTPREL32: u32 = 78;
 const EM_PPC: u16 = 20;
 const EM_PPC64: u16 = 21;
 const EM_ARM: u16 = 40;
+const EM_RISCV: u16 = 243;
 /// 32-bit Arm dynamic relocations (the AAELF's `R_ARM_*`).
 const R_ARM_ABS32: u32 = 2;
 const R_ARM_TLS_DESC: u32 = 13;
@@ -298,6 +299,7 @@ fn parse_inner(file: &[u8], seal: Option<&mut Vec<std::ops::Range<u64>>>) -> Res
         Some(EM_PPC) => Machine::Ppc,
         Some(EM_PPC64) => Machine::Ppc64,
         Some(EM_ARM) => Machine::Arm,
+        Some(EM_RISCV) if lay.wide && !lay.big => Machine::Riscv64,
         Some(m) => Machine::Other(u32::from(m)),
         None => return err("truncated ELF header"),
     };

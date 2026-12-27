@@ -4222,6 +4222,7 @@ dependencies = [
  "relift-cpu-arm32",
  "relift-cpu-arm64",
  "relift-cpu-ppc",
+ "relift-cpu-riscv",
  "relift-cpu-x86",
  "relift-emit",
  "relift-guest",

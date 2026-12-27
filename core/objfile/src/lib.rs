@@ -59,6 +59,8 @@ pub enum Machine {
     Ppc64,
     /// 32-bit Arm (A32 and T32), little-endian.
     Arm,
+    /// 64-bit little-endian RISC-V.
+    Riscv64,
     /// Another machine, by its format's code.
     Other(u32),
 }

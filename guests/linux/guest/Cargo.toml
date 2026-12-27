@@ -15,6 +15,7 @@ relift-analyze = { workspace = true }
 relift-cpu-arm32 = { workspace = true }
 relift-cpu-arm64 = { workspace = true }
 relift-cpu-ppc = { workspace = true }
+relift-cpu-riscv = { workspace = true }
 relift-cpu-x86 = { workspace = true }
 relift-emit = { workspace = true }
 relift-guest = { workspace = true }

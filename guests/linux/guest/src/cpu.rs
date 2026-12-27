@@ -93,6 +93,8 @@ pub enum Arch {
     /// 32-bit little-endian Arm, the kernel's EABI (`svc #0`), lifted for
     /// the ARMv6K ARM11 MPCore in ARM state with VFPv2.
     Arm,
+    /// 64-bit little-endian RISC-V Linux.
+    Riscv64,
 }
 
 impl Arch {
@@ -104,6 +106,7 @@ impl Arch {
             relift_objfile::Machine::X86_64 => Some(Arch::X64),
             relift_objfile::Machine::Ppc => Some(Arch::Ppc),
             relift_objfile::Machine::Arm => Some(Arch::Arm),
+            relift_objfile::Machine::Riscv64 => Some(Arch::Riscv64),
             _ => None,
         }
     }
@@ -116,6 +119,7 @@ impl Arch {
             Arch::X64 => relift_objfile::Machine::X86_64,
             Arch::Ppc => relift_objfile::Machine::Ppc,
             Arch::Arm => relift_objfile::Machine::Arm,
+            Arch::Riscv64 => relift_objfile::Machine::Riscv64,
         }
     }
 
@@ -127,6 +131,7 @@ impl Arch {
             Arch::X64 => "x86_64",
             Arch::Ppc => "ppc",
             Arch::Arm => "arm",
+            Arch::Riscv64 => "riscv64",
         }
     }
 
@@ -140,6 +145,7 @@ impl Arch {
             Arch::X64 => 0x4000_0000,
             Arch::Ppc => 0x0040_0000,
             Arch::Arm => 0x0040_0000,
+            Arch::Riscv64 => 0x4000_0000,
         }
     }
 
@@ -152,6 +158,7 @@ impl Arch {
             Arch::X64 => 1 << 36,
             Arch::Ppc => 0xc000_0000,
             Arch::Arm => 0xbf00_0000,
+            Arch::Riscv64 => 1 << 36,
         }
     }
 
@@ -164,6 +171,7 @@ impl Arch {
             Arch::X64 => X64_CPUID_EDX,
             Arch::Ppc => PPC_HWCAP_750,
             Arch::Arm => ARM_HWCAP_V6K,
+            Arch::Riscv64 => (1 << (b'I' - b'A')) | (1 << (b'M' - b'A')),
         }
     }
 }

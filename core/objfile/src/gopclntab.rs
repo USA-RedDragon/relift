@@ -39,7 +39,12 @@ pub fn targets(o: &Object) -> Vec<u64> {
 fn code_alignment(machine: Machine) -> u64 {
     match machine {
         Machine::X86 | Machine::X86_64 => 1,
-        Machine::Aarch64 | Machine::Ppc | Machine::Ppc64 | Machine::Arm | Machine::Other(_) => 4,
+        Machine::Aarch64
+        | Machine::Ppc
+        | Machine::Ppc64
+        | Machine::Arm
+        | Machine::Riscv64
+        | Machine::Other(_) => 4,
     }
 }
 

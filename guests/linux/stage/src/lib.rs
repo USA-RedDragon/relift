@@ -288,6 +288,26 @@ const LINUX_LAYERS_ARM: Layers = Layers {
     ..Layers::BASE
 };
 
+const LINUX_LAYERS_RISCV: Layers = Layers {
+    dirs: &["core", "guests/linux", "guests/linux/riscv"],
+    lifted_inc: &["core/include", "guests/linux", "guests/linux/riscv"],
+    rt_inc: &["core/include", "core", "guests/linux", "guests/linux/riscv"],
+    lifted_opt: LIFTED_OPT,
+    cache: "linux-runtime-riscv64",
+    cx16: false,
+    share_lifted: true,
+    skip: &[
+        "guests/linux/arch_arm64.c",
+        "guests/linux/arch_i386.c",
+        "guests/linux/vdso_i386.c",
+        "guests/linux/arch_x64.c",
+        "guests/linux/vdso_x64.c",
+        "guests/linux/arch_ppc.c",
+        "guests/linux/arch_arm.c",
+    ],
+    ..Layers::BASE
+};
+
 /// The runtime layers of a program's architecture.
 fn layers_of(arch: relift_linux::cpu::Arch) -> &'static Layers {
     match arch {
@@ -296,6 +316,7 @@ fn layers_of(arch: relift_linux::cpu::Arch) -> &'static Layers {
         relift_linux::cpu::Arch::X64 => &LINUX_LAYERS_X64,
         relift_linux::cpu::Arch::Ppc => &LINUX_LAYERS_PPC,
         relift_linux::cpu::Arch::Arm => &LINUX_LAYERS_ARM,
+        relift_linux::cpu::Arch::Riscv64 => &LINUX_LAYERS_RISCV,
     }
 }
 
@@ -311,7 +332,12 @@ pub fn is_executable(path: &Path) -> bool {
             && elf::parse(&b).is_ok_and(|o| {
                 matches!(
                     o.machine,
-                    Machine::Aarch64 | Machine::X86 | Machine::X86_64 | Machine::Ppc | Machine::Arm
+                    Machine::Aarch64
+                        | Machine::X86
+                        | Machine::X86_64
+                        | Machine::Ppc
+                        | Machine::Arm
+                        | Machine::Riscv64
                 )
             })
     })
@@ -870,7 +896,9 @@ fn thunk_sources(
         relift_linux::cpu::Arch::I386 => None,
         relift_linux::cpu::Arch::X64 => Some(("x86_64", "arch_x64.c")),
         relift_linux::cpu::Arch::Aarch64 => Some(("aarch64", "arch_a64.c")),
-        relift_linux::cpu::Arch::Ppc | relift_linux::cpu::Arch::Arm => return Vec::new(),
+        relift_linux::cpu::Arch::Ppc
+        | relift_linux::cpu::Arch::Arm
+        | relift_linux::cpu::Arch::Riscv64 => return Vec::new(),
     };
     if let Some((dir, arch_c)) = lp64 {
         let core = rt.join("gpuapi/lp64");
@@ -1358,6 +1386,14 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
                     (&cdir, &emit),
                     ui,
                 )?,
+                relift_linux::cpu::Arch::Riscv64 => emit_cold(
+                    &*tk,
+                    &relift_linux::riscv::Riscv64,
+                    &placed[i],
+                    (i, lifted),
+                    (&cdir, &emit),
+                    ui,
+                )?,
                 relift_linux::cpu::Arch::Arm => emit_cold(
                     &*tk,
                     &relift_linux::arm::ArmLinux::for_object(&placed[0].object)?,
@@ -1463,7 +1499,8 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
         )),
         relift_linux::cpu::Arch::X64
         | relift_linux::cpu::Arch::Ppc
-        | relift_linux::cpu::Arch::Arm => None,
+        | relift_linux::cpu::Arch::Arm
+        | relift_linux::cpu::Arch::Riscv64 => None,
     };
     let mut libs = Vec::new();
     if let Some((text, feature)) = engine {

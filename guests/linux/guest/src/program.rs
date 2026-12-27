@@ -186,6 +186,13 @@ pub fn place_with(
                 object.machine
             )
         })?;
+        if this == Arch::Riscv64
+            && (object.flags != 0 || object.kind != Kind::Fixed || object.interpreter.is_some())
+        {
+            return Err(format!(
+                "{name}: RISC-V currently requires a fixed-address RV64IM soft-float executable"
+            ));
+        }
         let arch = *arch.get_or_insert(this);
         if this != arch {
             return Err(format!(
@@ -750,6 +757,7 @@ pub fn program_c(
             Arch::X64 => "#include \"x64.h\"\n",
             Arch::Ppc => "#include \"ppc.h\"\n",
             Arch::Arm => "#include \"abi_arm.h\"\n",
+            Arch::Riscv64 => "#include \"abi_riscv.h\"\n",
         });
     }
     if !program.wrapped.is_empty() {
@@ -959,7 +967,7 @@ pub fn program_c(
         u8::from(program.read_implies_exec),
         match (trampoline, program.arch) {
             (false, Arch::Aarch64) => "    rl_rtcode_program();\n",
-            (false, Arch::I386 | Arch::X64 | Arch::Ppc | Arch::Arm) => "",
+            (false, Arch::I386 | Arch::X64 | Arch::Ppc | Arch::Arm | Arch::Riscv64) => "",
             (true, Arch::Aarch64) => {
                 "    rl_arm64_set_trampoline(1);\n    rl_rtcode_program();\n"
             }
@@ -967,6 +975,7 @@ pub fn program_c(
             (true, Arch::X64) => "    rl_x64_set_trampoline(1);\n",
             (true, Arch::Ppc) => "    rl_ppc_set_trampoline(1);\n",
             (true, Arch::Arm) => "    rl_lx_arm_set_trampoline(1);\n",
+            (true, Arch::Riscv64) => "    rl_riscv_set_trampoline();\n",
         },
         if program.bundled_mods {
             "    if (rl_mods_choose(&RL_MODS_BUNDLED, NULL) != 0) return 1;\n"

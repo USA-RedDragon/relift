@@ -545,6 +545,23 @@ impl Target for crate::arm::ArmLinux {
     }
 }
 
+impl Target for crate::riscv::Riscv64 {
+    fn clone_continuations_in(&self, _: &relift_analyze::Function) -> Vec<u64> {
+        Vec::new()
+    }
+
+    fn maps_executable_in(&self, _: &relift_analyze::Function) -> Option<u64> {
+        None
+    }
+
+    fn raw(&self, module: &relift_guest::Module, pc: u64) -> u64 {
+        module
+            .bytes_at(pc)
+            .and_then(|bytes| bytes.first_chunk::<4>().copied())
+            .map_or(0, |word| u64::from(u32::from_le_bytes(word)))
+    }
+}
+
 /// What [`mode_reason`] needs of one function, read from its lifted code:
 /// its first trap that maps executable memory, and its stack pointer writes
 /// ([`relift_analyze::stack::function_writes`]).
@@ -832,6 +849,15 @@ fn lift_arch(
             lift_with_progress(&fe, placed, from, image_id, emit, sink, on)
         }
         Arch::Ppc => lift_with_progress(&frontend_ppc(), placed, from, image_id, emit, sink, on),
+        Arch::Riscv64 => lift_with_progress(
+            &crate::riscv::Riscv64,
+            placed,
+            from,
+            image_id,
+            emit,
+            sink,
+            on,
+        ),
         Arch::Arm => {
             let fe = crate::arm::ArmLinux::for_object(&placed[0].object)?;
             lift_with_progress(&fe, placed, from, image_id, emit, sink, on)

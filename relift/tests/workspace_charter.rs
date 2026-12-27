@@ -3068,12 +3068,13 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-linux",
-        why: "the Linux guest: a static aarch64 ELF program lifted and emitted as one unit, over the ELF reader, the ARM64 frontend, discovery and the C emitter",
+        why: "the Linux guest: ELF loading and CPU frontends feeding discovery and the C emitter",
         normal: &[
             "relift-analyze",
             "relift-cpu-arm32",
             "relift-cpu-arm64",
             "relift-cpu-ppc",
+            "relift-cpu-riscv",
             "relift-cpu-x86",
             "relift-emit",
             "relift-guest",
