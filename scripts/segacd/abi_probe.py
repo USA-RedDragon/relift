@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 
 
@@ -15,6 +16,7 @@ REPORT_AT = 0x1000
 REPORT = struct.Struct(">H4I3H")
 DONE = 0xA55A
 CASES = ("cdbios",)
+DEFAULT_TIMEOUT_SECONDS = 600
 
 
 def words(*items):
@@ -78,31 +80,38 @@ def generate(spec, root):
     )
 
 
+def probe_record(ram, idx):
+    at = REPORT_AT + (idx - 1) * REPORT.size
+    if len(ram) >= at + REPORT.size:
+        ident, *values, marker = REPORT.unpack_from(ram, at)
+        if marker == DONE and ident == idx:
+            return values
+    return None
+
+
 def compare(spec, ram, synthetic=False):
     """Return one verdict per entry; no raw result records leave the run."""
     results = {}
     for idx, row in enumerate(spec["cases"], 1):
-        at = REPORT_AT + (idx - 1) * REPORT.size
         status = "unresolved"
-        if len(ram) >= at + REPORT.size:
-            ident, d0, d1, a0, a1, sr, stack, marker = REPORT.unpack_from(ram, at)
-            if marker == DONE and ident == idx:
-                observed = dict(d0=d0, d1=d1, a0=a0, a1=a1)
-                expected = row["expected"]
-                ok = stack == 0xFF
-                for name, value in expected.items():
-                    if name == "carry":
-                        ok &= (sr & 1) == value
-                    elif name == "a0_range":
-                        ok &= value[0] <= a0 <= value[1] and a0 % 2 == 0
-                    else:
-                        mask, wanted = value
-                        ok &= (observed[name] & mask) == wanted
-                status = "pass" if ok else "fail"
-                if status == "pass" and not synthetic and row["strictness"] not in {
-                    "carry", "masked registers",
-                }:
-                    status = "unresolved"
+        if (record := probe_record(ram, idx)) is not None:
+            d0, d1, a0, a1, sr, stack = record
+            observed = dict(d0=d0, d1=d1, a0=a0, a1=a1)
+            expected = row["expected"]
+            ok = stack == 0xFF
+            for name, value in expected.items():
+                if name == "carry":
+                    ok &= (sr & 1) == value
+                elif name == "a0_range":
+                    ok &= value[0] <= a0 <= value[1] and a0 % 2 == 0
+                else:
+                    mask, wanted = value
+                    ok &= (observed[name] & mask) == wanted
+            status = "pass" if ok else "fail"
+            if status == "pass" and not synthetic and row["strictness"] not in {
+                "carry", "masked registers",
+            }:
+                status = "unresolved"
         ident = row["id"]
         order = {"pass": 0, "unresolved": 1, "fail": 2}
         if ident not in results or order[status] > order[results[ident]]:
@@ -116,7 +125,7 @@ def print_report(entries):
     return 1 if "fail" in entries.values() else 2 if "unresolved" in entries.values() else 0
 
 
-def run_local(bios, output, relift):
+def run_local(bios, output, relift, timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
     """Run authorized local firmware only; no source, build, or RAM dump is exported."""
     inventory = HERE.parents[1] / "docs/coverage/segacd/bios.tsv"
     results = {
@@ -127,6 +136,7 @@ def run_local(bios, output, relift):
     for group in CASES:
         spec = layout(group)
         ram = b""
+        stage = "import"
         try:
             output.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=output) as directory:
@@ -136,24 +146,34 @@ def run_local(bios, output, relift):
                 generate(spec, root)
                 base = [relift, "--cache-dir", str(root / "cache")]
                 opts = dict(cwd=project, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            check=True, timeout=120,
+                            check=True, timeout=timeout_seconds,
                             env={**os.environ, "RELIFT_REPORT_DIR": str(root)})
                 subprocess.run(base + ["import", "--guest", "segacd", str(root / "probe.cue")], **opts)
                 manifest = project / "relift.toml"
                 with manifest.open("a") as handle:
                     handle.write("\nbios = " + json.dumps(str(bios.resolve())) + "\n")
+                stage = "build"
                 subprocess.run(base + ["-j", "4", "build"], **opts)
                 exe = root / "cache/projects/probe/build/host/probe"
+                stage = "run"
                 subprocess.run([str(exe), "--headless", "--frames", "600", "--dump-ram", "ram.bin",
                                 "--save", "disposable-save.bin"], **opts)
+                stage = "report"
                 ram = (project / "ram.bin").read_bytes()
+        except subprocess.TimeoutExpired:
+            print(f"{group}: {stage} timed out", file=sys.stderr)
         except (OSError, subprocess.SubprocessError):
-            pass
+            detail = "no report" if stage == "report" else f"{stage} failed"
+            print(f"{group}: {detail}", file=sys.stderr)
+        else:
+            if not any(probe_record(ram, i) for i in range(1, len(spec["cases"]) + 1)):
+                print(f"{group}: no report", file=sys.stderr)
         results.update(compare(spec, ram))
     try:
         with (output / "results.tsv").open("x") as handle:
             handle.writelines(f"{entry}\t{status}\n" for entry, status in results.items())
     except OSError:
+        print("results: no report", file=sys.stderr)
         return print_report(dict.fromkeys(results, "unresolved"))
     return print_report(results)
 
@@ -169,14 +189,19 @@ def main():
     run.add_argument("bios", type=Path)
     run.add_argument("output", type=Path)
     run.add_argument("--relift", default="relift")
+    run.add_argument("--timeout-seconds", type=int, default=DEFAULT_TIMEOUT_SECONDS,
+                     help="limit per import, build, and run step (default: %(default)s)")
     args = parser.parse_args()
     if args.command == "generate":
         generate(layout(args.group), args.path)
         return 0
     if args.command == "compare-authored":
         return print_report(compare(layout(args.group), args.path.read_bytes(), synthetic=True))
+    if args.timeout_seconds <= 0:
+        parser.error("--timeout-seconds must be positive")
     relift = shutil.which(args.relift)
-    return run_local(args.bios, args.output, str(Path(relift).resolve()) if relift else args.relift)
+    command = str(Path(relift).resolve()) if relift else args.relift
+    return run_local(args.bios, args.output, command, args.timeout_seconds)
 
 
 if __name__ == "__main__":
