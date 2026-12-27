@@ -3,11 +3,12 @@
 #include "user_service.h"
 
 #define USER_PROFILE_NOT_INITIALIZED UINT32_C(0x80960002)
+#define USER_PROFILE_PARAMETER UINT32_C(0x80960005)
 #define USER_PROFILE_NOT_LOGGED_IN UINT32_C(0x80960009)
 
 static const struct {
     char name[17];
-    uint32_t chat_transcription, hold_delay, trigger_effect, vibration, zoom;
+    uint32_t chat_transcription, hold_delay, trigger_effect, vibration, zoom, zoom_follow_focus;
 } local_profile = {
     .name = "User1",
     .chat_transcription = 0,
@@ -15,6 +16,7 @@ static const struct {
     .trigger_effect = 1,
     .vibration = 1,
     .zoom = 0,
+    .zoom_follow_focus = 1,
 };
 
 static void write_profile_value(uint64_t dest, const void *src, size_t size, const char *api)
@@ -69,4 +71,23 @@ uint64_t h_sceUserServiceGetAccessibilityVibration(rl_orbis_call *k)
 uint64_t h_sceUserServiceGetAccessibilityZoomEnabled(rl_orbis_call *k)
 {
     return read_accessibility(k, local_profile.zoom, "sceUserServiceGetAccessibilityZoomEnabled");
+}
+
+uint64_t h_sceUserServiceGetAccessibilityZoomFollowFocus(rl_orbis_call *k)
+{
+    if (!k->a[1] && (uint32_t)k->a[0] == RL_ORBIS_LOCAL_USER_ID && rl_orbis_user_service_initialized())
+        return USER_PROFILE_PARAMETER;
+    return read_accessibility(k, local_profile.zoom_follow_focus, "sceUserServiceGetAccessibilityZoomFollowFocus");
+}
+
+uint64_t h_sceUserServiceGetAgeLevel(rl_orbis_call *k)
+{
+    (void)k;
+    rl_orbis_stop("orbis-user-profile", "sceUserServiceGetAgeLevel: virtual age policy is not configured");
+}
+
+uint64_t h_sceUserServiceGetGamePresets(rl_orbis_call *k)
+{
+    (void)k;
+    rl_orbis_stop("orbis-user-profile", "sceUserServiceGetGamePresets: virtual preset policy is not configured");
 }

@@ -45,6 +45,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x3af6f675224e02e1ull, "strcmp", h_strcmp, "libSceLibcInternal", RL_ORBIS_HLE_PS5 },
     { 0x3b1f62d1cecbe70dull, "scePthreadRwlockRdlock", h_scePthreadRwlockRdlock, NULL, RL_ORBIS_HLE_BOTH },
     { 0x3b2e88a7082d60e9ull, "lseek", h_lseek, NULL, RL_ORBIS_HLE_BOTH },
+    { 0x3ba216d7f0f09bfcull, "sceUserServiceGetAccessibilityZoomFollowFocus", h_sceUserServiceGetAccessibilityZoomFollowFocus, "libSceUserService", RL_ORBIS_HLE_PS5 },
     { 0x3e34b9b804b0715full, "sceVideoOutSetBufferAttribute2", h_sceVideoOutSetBufferAttribute2, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
     { 0x4018bb1c22b4de1cull, "sceKernelClockGettime", h_sceKernelClockGettime, NULL, RL_ORBIS_HLE_BOTH },
     { 0x40e42d6de0eab13eull, "sceAudioOutOutput", h_sceAudioOutOutput, "libSceAudioOut", RL_ORBIS_HLE_BOTH },
@@ -160,6 +161,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xbe28b014c68d6a60ull, "strstr", h_strstr, "libSceLibcInternal", RL_ORBIS_HLE_PS5 },
     { 0xc15c0f539d294b57ull, "sceAudioOutSetMixLevelPadSpk", h_sceAudioOutSetMixLevelPadSpk, "libSceAudioOut", RL_ORBIS_HLE_PS5 },
     { 0xc16fa4db57266f04ull, "_ioctl", h__ioctl, NULL, RL_ORBIS_HLE_BOTH },
+    { 0xc28369bbee3944b9ull, "sceUserServiceGetAgeLevel", h_sceUserServiceGetAgeLevel, "libSceUserService", RL_ORBIS_HLE_PS5 },
     { 0xc2e0aba081a3b768ull, "open", h_open, NULL, RL_ORBIS_HLE_BOTH },
     { 0xc38fddd27eb485daull, "sceAgcDcbSetUcRegisterDirect", h_sceAgcDcbSetUcRegisterDirect, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xc64d0071aacfdd5eull, "scePadOpen", h_scePadOpen, "libScePad", RL_ORBIS_HLE_PS5 },
@@ -219,8 +221,9 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xfaee9d2922d6336aull, "sceAgcDcbStallCommandBufferParserGetSize", h_sceAgcDcbStallCommandBufferParserGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xfc738e0a7d09638full, "sceAgcDcbSetShRegistersIndirect", h_sceAgcDcbSetShRegistersIndirect, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xfcece7d05d401518ull, "sceVideoOutDeleteFlipEvent", h_sceVideoOutDeleteFlipEvent, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
+    { 0xfec0f4da6143061eull, "sceUserServiceGetGamePresets", h_sceUserServiceGetGamePresets, "libSceUserService", RL_ORBIS_HLE_PS5 },
     { 0xff62115023bffcf3ull, "sceKernelReadTsc", h_sceKernelReadTsc, NULL, RL_ORBIS_HLE_BOTH },
     { 0xff763918efbf8bbfull, "sceUserServiceGetAccessibilityTriggerEffect", h_sceUserServiceGetAccessibilityTriggerEffect, "libSceUserService", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 216;
+const size_t rl_orbis_hle_count = 219;
