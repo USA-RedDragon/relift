@@ -78,12 +78,16 @@ sceNetRecv	libSceNet	ps5
 sceNetSend	libSceNet	ps5
 sceNetSocketClose	libSceNet	ps5
 sceNpGetAccountIdA	libSceNpManager	ps5
+sceNpGetAccountCountryA	libSceNpManager	ps5
+sceNpCheckCallback	libSceNpManager	ps5
+sceNpGameIntentInitialize	libSceNpGameIntent	ps5
 sceNpUniversalDataSystemInitialize	libSceNpUniversalDataSystem	ps5
 sceNpUniversalDataSystemCreateContext	libSceNpUniversalDataSystem	ps5
 sceNpUniversalDataSystemCreateHandle	libSceNpUniversalDataSystem	ps5
 sceRtcFormatRFC3339	libSceRtc	ps5
 sceRtcGetCurrentClock	libSceRtc	ps5
 sceRtcGetCurrentClockLocalTime	libSceRtc	ps5
+sceRtcGetCurrentNetworkTick	libSceRtc	ps5
 sceRtcGetCurrentTick	libSceRtc	ps5
 sceRtcGetTick	libSceRtc	ps5
 sceRtcGetTime_t	libSceRtc	ps5

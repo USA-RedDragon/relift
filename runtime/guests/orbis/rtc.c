@@ -147,6 +147,11 @@ uint64_t h_sceRtcGetCurrentTick(rl_orbis_call *k)
     rl_orbis_stop_import_args(k->a, "orbis-rtc", "sceRtcGetCurrentTick", "native current-tick ABI is not verified");
 }
 
+uint64_t h_sceRtcGetCurrentNetworkTick(rl_orbis_call *k)
+{
+    rl_orbis_stop_import_args(k->a, "orbis-rtc", "sceRtcGetCurrentNetworkTick", "offline network clock result is not verified");
+}
+
 uint64_t h_sceRtcGetCurrentClock(rl_orbis_call *k)
 {
     if (!rl_orbis_guest_accessible(k->a[0], sizeof(rtc_date), RL_VM_W))

@@ -4566,6 +4566,9 @@ sceNetPoolCreate	relift
 sceNetRecv	relift
 sceNetSend	relift
 sceNetSocketClose	relift
+sceNpCheckCallback	relift
+sceNpGameIntentInitialize	relift
+sceNpGetAccountCountryA	relift
 sceNpGetAccountIdA	relift
 sceNpUniversalDataSystemCreateContext	relift
 sceNpUniversalDataSystemCreateHandle	relift
@@ -4628,6 +4631,7 @@ sceRandomGetRandomNumber	orbdata
 sceRtcFormatRFC3339	relift
 sceRtcGetCurrentClock	relift
 sceRtcGetCurrentClockLocalTime	relift
+sceRtcGetCurrentNetworkTick	relift
 sceRtcGetCurrentTick	relift
 sceRtcGetTick	relift
 sceRtcGetTime_t	relift
