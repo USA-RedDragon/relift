@@ -463,11 +463,12 @@ bool rl_orbis_compute_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_p
         char trap[48] = { 0 };
         if (fault & 64)
             snprintf(trap, sizeof trap, " a wave hit S_TRAP id %u;", (fault >> 8) & 255);
-        return rl_orbis_pm4_fail(p, packet, "compute dispatch fault %#x:%s%s%s%s%s%s%s%s", fault, trap,
+        return rl_orbis_pm4_fail(p, packet, "compute dispatch fault %#x:%s%s%s%s%s%s%s%s%s", fault, trap,
                                  fault & 1 ? " misaligned memory access;" : "", fault & 2 ? " outside memory window;" : "",
                                  fault & 4 ? " unsupported buffer resource;" : "", fault & 8 ? " ran past shader end;" : "",
                                  fault & 16 ? " unsupported image, sampler or buffer format;" : "", fault & 32 ? " VGPR index out of range;" : "",
-                                 fault & ~(fault & 64 ? 0xff7fu : 63u) ? " unknown fault bits;" : "");
+                                 fault & 128 ? " ambiguous LDS allocation padding;" : "",
+                                 fault & ~(fault & 64 ? 0xffffu : 191u) ? " unknown fault bits;" : "");
     }
     return ok;
 }

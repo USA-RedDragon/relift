@@ -179,12 +179,100 @@ fn run_spv(spv: &[u32], o: &Options) -> relift_gpu_spvi::group::Done {
         &env,
         &Memory { regions: vec![] },
         mem,
-        [o.workgroup.unwrap().threads[0].div_ceil(32), 1, 1],
+        [
+            o.workgroup.unwrap().threads[0].div_ceil(if o.wave64 { 64 } else { 32 }),
+            1,
+            1,
+        ],
         1,
         1000000,
     )
     .unwrap()
 }
+#[test]
+fn ps5_wave64_lds_padding_is_distinct_from_out_of_range() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.wave64 = true;
+    o.workgroup.as_mut().unwrap().lds_blocks = 1;
+    for (addr, value, fault) in [
+        (508, 42, 0),
+        (512, 0, 128),
+        (1020, 0, 128),
+        (1024, 0, 0),
+        (65532, 0, 0),
+    ] {
+        let p = prog(&[
+            sop1(3, EXEC_LO, int(0)),
+            sop1(3, EXEC_HI, int(1)),
+            vop1(1, 1, int(0)),
+            vop1(1, 2, int(42)),
+            vop1(1, 3, int(17)),
+            vec![0xd8340000 | addr, 0x201],
+            sopp(12, 0),
+            vec![0xd8d80000 | addr, 0x03000001],
+            sopp(12, 0),
+            global(28, 0, 1, 3, 0, 0),
+            sopp(12, 0),
+        ]);
+        let p = Isa::Ps5.decode_all(&p).unwrap();
+        let mut done = run_spv(&Isa::Ps5.lower(&p, &o).unwrap(), &o);
+        assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), fault);
+        assert_eq!(done.mem.read(0x100000, 4), value);
+    }
+}
+
+#[test]
+fn ps5_wave64_lds_both_halves_share_one_allocation() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.wave64 = true;
+    o.workgroup.as_mut().unwrap().lds_blocks = 2;
+    for (write, read, shift, count) in [
+        (0xd8340000, 0xd8d80000, 2, 1),
+        (0xd9340000, 0xd9d80000, 3, 2),
+        (0xdb780000, 0xdbf80000, 4, 3),
+        (0xdb7c0000, 0xdbfc0000, 4, 4),
+        (0xd8384000, 0xd8dc4000, 2, 2),
+        (0xd9384000, 0xd9dc4000, 3, 4),
+        (0xd83c0100, 0xd8e00100, 2, 2),
+        (0xd93c0100, 0xd9e00100, 3, 4),
+    ] {
+        let mut code = vec![
+            vop2(26, 1, int(shift), 0),
+            vop2(26, 2, int(2), 0),
+            vop1(1, 4, v(0)),
+            vop1(1, 5, int(9)),
+            vop1(1, 6, int(11)),
+            vop1(1, 7, int(13)),
+            vec![write, 0x00060401],
+            sopp(12, 0),
+            vec![vop2(29, 3, 255, 1)[0], 32 << shift],
+            vec![read, 0x08000003],
+            sopp(12, 0),
+        ];
+        for j in 0..count {
+            code.push(global(28, 0, 2, 8 + j, 0, 256 * j as i32));
+        }
+        let p = Isa::Ps5.decode_all(&prog(&code)).unwrap();
+        let mut done = run_spv(&Isa::Ps5.lower(&p, &o).unwrap(), &o);
+        assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
+        for l in 0..64u64 {
+            let want = [l ^ 32, if shift == 2 { 11 } else { 9 }, 11, 13];
+            for j in 0..4 {
+                assert_eq!(
+                    done.mem.read(0x100000 + 4 * l + 256 * j, 4),
+                    if j < u64::from(count) {
+                        want[j as usize]
+                    } else {
+                        u64::from(u32::MAX)
+                    }
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn three_dwords_cross_waves_without_touching_a_fourth() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};

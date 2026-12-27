@@ -540,5 +540,6 @@ pub mod fault {
     pub const VGPR: u32 = 32;
     /// One wave reached S_TRAP. Bits 8..15 give its ID, including zero.
     pub const TRAP: u32 = 64;
+    pub const LDS_PADDING: u32 = 128;
     pub const QUAD_LAYOUT: u32 = 0x4000_0000;
 }

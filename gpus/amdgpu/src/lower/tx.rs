@@ -1586,7 +1586,7 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
                 || matches!(i.name(), "V_PERMLANEX16_B32" | "S_BARRIER")
                 || matches!(
                     i.encoding().name,
-                    "ENC_DS" | "VOP2_VOP_DPP16" | "ENC_EXP" | "ENC_VINTRP"
+                    "VOP2_VOP_DPP16" | "ENC_EXP" | "ENC_VINTRP"
                 )
             {
                 return unsupported(i, "wave64 compute");

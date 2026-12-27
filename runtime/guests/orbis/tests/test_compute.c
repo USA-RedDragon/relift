@@ -30,7 +30,7 @@ static bool wr(uint64_t a, const void *src, size_t n)
     memcpy((uint8_t *)mem + a, src, n);
     return true;
 }
-enum variant { DIRECT, CHANGED_CODE, START, LOCAL_SIZE, SYSTEM_SGPR, OUTSIDE, GROUPS, WAVE64, PREDICATE, GRAPHICS, INDIRECT, TOO_LARGE, UNALIGNED_X2 };
+enum variant { DIRECT, CHANGED_CODE, START, LOCAL_SIZE, SYSTEM_SGPR, OUTSIDE, GROUPS, WAVE64, PREDICATE, GRAPHICS, INDIRECT, TOO_LARGE, UNALIGNED_X2, LDS_PADDING };
 
 #define SH(offset, n) (0xc0007602u | ((n) << 16)), (offset)
 static void attempt(const rl_orbis_pm4_profile *profile, rl_orbis_pm4_callbacks cb, enum variant change, bool success)
@@ -64,6 +64,11 @@ static void attempt(const rl_orbis_pm4_profile *profile, rl_orbis_pm4_callbacks 
     CHECK_EQ(ok, success);
     if (change == UNALIGNED_X2)
         CHECK(strstr(p->error, "Int64Atomics") != NULL);
+    if (change == LDS_PADDING) {
+        fprintf(stderr, "padding: %s\n", p->error);
+        CHECK(strstr(p->error, "LDS allocation padding") != NULL);
+        CHECK(strstr(p->error, "unknown fault bits") == NULL);
+    }
     if (change == OUTSIDE) {
         fprintf(stderr, "outside: %s\n", p->error);
         CHECK(strstr(p->error, "outside memory window") != NULL);
@@ -168,6 +173,15 @@ TEST(orbis_compute_one_vulkan)
         attempt(&rl_orbis_pm4_gfx10, cb, change, false);
     attempt(&rl_orbis_pm4_gfx10, cb, DIRECT, true);
     attempt(&rl_orbis_pm4_gfx10, cb, INDIRECT, true);
+    uint32_t padding[sizeof spv / sizeof *spv];
+    memcpy(padding, spv, sizeof padding);
+    CHECK_EQ(padding[182], 0x4002b);
+    CHECK_EQ(padding[575], 0x700f1);
+    padding[185] = 128;
+    padding[581] = padding[184];
+    kernel.spv = padding;
+    attempt(&rl_orbis_pm4_gfx10, cb, LDS_PADDING, false);
+    kernel.spv = spv;
     kernel.bytes = ((size_t)info.limits.maxStorageBufferRange & ~(size_t)3) + 4;
     fprintf(stderr, "maxStorageBufferRange=%u rejected size=%zu\n", info.limits.maxStorageBufferRange, kernel.bytes);
     window_reads = 0;

@@ -10,6 +10,12 @@ impl Tx {
         if f("GDS") != 0 {
             return unsupported(i, "GDS");
         }
+        if self.wave64
+            && (!i.name().starts_with("DS_READ") && !i.name().starts_with("DS_WRITE")
+                || i.name().contains("ADDTID"))
+        {
+            return unsupported(i, "wave64 compute");
+        }
         if i.name() == "DS_BPERMUTE_B32" && self.waves.is_some() {
             let exec = self.sreg(EXEC_LO);
             let zero = self.cu(0);
@@ -35,7 +41,7 @@ impl Tx {
             });
         }
         let Some((var, words)) = self.lds else {
-            return unsupported(i, "requires wave32 LDS allocation");
+            return unsupported(i, "requires LDS allocation");
         };
         let float = i.isa == crate::Isa::Ps5
             && matches!(
@@ -57,14 +63,18 @@ impl Tx {
             && matches!(i.name(), "DS_READ_ADDTID_B32" | "DS_WRITE_ADDTID_B32");
         let st64 = i.isa == crate::Isa::Ps5
             && matches!(i.name(), "DS_READ2ST64_B32" | "DS_WRITE2ST64_B32");
+        let st64_wide = self.wave64 && matches!(i.name(), "DS_READ2ST64_B64" | "DS_WRITE2ST64_B64");
         let (width, pair) = match i.name() {
+            _ if st64_wide && f("OFFSET0") != f("OFFSET1") => (2, true),
             _ if st64 && f("OFFSET0") != f("OFFSET1") => (1, true),
             "DS_READ_B32" | "DS_WRITE_B32" => (1, false),
             _ if addtid || float || atomic.is_some() => (1, false),
             "DS_READ_B64" | "DS_WRITE_B64" => (2, false),
             "DS_READ_B96" | "DS_WRITE_B96" if i.isa == crate::Isa::Ps5 => (3, false),
             "DS_READ_B128" | "DS_WRITE_B128" => (4, false),
-            "DS_READ2_B32" | "DS_WRITE2_B32" => (1, true),
+            "DS_READ2_B32" | "DS_WRITE2_B32" if !self.wave64 || f("OFFSET0") != f("OFFSET1") => {
+                (1, true)
+            }
             "DS_READ2_B64" | "DS_WRITE2_B64" if f("OFFSET0") != f("OFFSET1") => (2, true),
             _ => return unsupported(i, "LDS operation"),
         };
@@ -88,7 +98,11 @@ impl Tx {
             };
             for j in 0..count {
                 let offset = if pair {
-                    let stride = if st64 { 256 } else { 4 * width };
+                    let stride = if st64 || st64_wide {
+                        256 * width
+                    } else {
+                        4 * width
+                    };
                     stride * if j == 0 { f("OFFSET0") } else { f("OFFSET1") }
                 } else {
                     i.raw[0] & 65535
@@ -106,7 +120,21 @@ impl Tx {
                 let inside = t.testk(op::U_LESS_THAN, base, limit);
                 let ok = t.and_b(aligned, inside);
                 let mis = t.selk(aligned, 0, fault::MISALIGNED);
-                let out = t.selk(inside, 0, fault::OUTSIDE);
+                let out = if t.wave64 {
+                    if read {
+                        let zero = t.cu(0);
+                        for k in 0..width {
+                            t.set_vreg(f("VDST") + width * j + k, lane, zero);
+                        }
+                    }
+                    let end = (4 * words.next_multiple_of(256)).saturating_sub(offset);
+                    let possible = t.testk(op::U_LESS_THAN, base, end);
+                    let reason = t.selk(inside, 0, fault::LDS_PADDING);
+                    let zero = t.cu(0);
+                    t.sel(possible, reason, zero)
+                } else {
+                    t.selk(inside, 0, fault::OUTSIDE)
+                };
                 let bits = t.op(op::BITWISE_OR, mis, out);
                 t.fault(bits);
                 t.when(ok, |t| {
