@@ -453,6 +453,8 @@ void rl_n64_flash_attach(rl_n64 *m);
 unsigned rl_n64_cart_joybus(rl_n64 *m, unsigned send, unsigned recv, const uint8_t *input, uint8_t *output);
 /** @brief Sets up the EEPROM's event. */
 void rl_n64_eeprom_attach(rl_n64 *m);
+void rl_n64_eeprom_init(rl_n64 *m);
+void rl_n64_eeprom_declare(void);
 void rl_n64_rtc_declare(void);
 unsigned rl_n64_rtc_comm(rl_n64 *m, unsigned send, unsigned recv, const uint8_t *input, uint8_t *output);
 bool rl_n64_rtc_save_load(rl_n64 *m, const uint8_t *data, size_t len);

@@ -33,7 +33,6 @@ modes	partial	pif.pad.mouse	Native port 1 supplies mouse ID, two buttons and sig
 modes	partial	pif.pad.keyboard	Native port 4 reports a keyboard and maps common host keys to the Randnet matrix; Japanese-only keys and LED outputs are not fully modeled
 modes	partial	pif.pad.train	Native port 1 reports train buttons and settled lever positions; transient lever states and physical packet timing are not modeled
 modes	partial	pif.rtc	Optional cartridge clock supports BCD and stop, set and run; write timing is not hardware-verified
-modes	partial	save.eeprom-4k	Selected only when a 512-byte .eep file exists; not found by the game's behavior
 modes	partial	save.flashram-id	One chip ID is answered
 registers	partial	0x00000000	Always 8 MiB (the Expansion Pak size); no 4 MiB console size, no RI-driven sizing, no bank error flags, no RDRAM address swizzle
 registers	partial	0x03F00004	Device IDs select the chip register file; plain lifted RAM accesses still use a fixed mapping

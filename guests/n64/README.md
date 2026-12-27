@@ -86,9 +86,11 @@ default. Their bindings use `bind.n64_p2.<control>` through
 still exposes its existing single-controller input manifest.
 Saves go in the user folder's `save` folder as `<rom name>.eep`, `.sra` and `.fla` (`save.dir` or
 `--save BASE` change the place, `--no-save` turns it off); only the stores
-the game changed are written. EEPROM is reported as 16 Kbit unless a 512-byte
-`.eep` exists; a game that only addresses blocks below 64 works the same
-either way. Set `n64.p1.pak` through `n64.p4.pak` to `controller`, `rumble`,
+the game changed are written. Set `n64.cart.eeprom=4k` to start with a
+[512-byte, 64-block EEPROM](https://danielcosenza.com/posts/rg-n64-cartridge-eeprom-joybus-block-contracts/)
+or `16k` to start with 2 KiB. The default `auto` starts with 16 Kbit. An
+existing `.eep` keeps its capacity regardless of the setting.
+Set `n64.p1.pak` through `n64.p4.pak` to `controller`, `rumble`,
 or `bio` to insert a virtual accessory; the default is `none`. The Bio Sensor
 supplies a simulated 60 BPM pulse. A 32 KiB Controller
 Pak starts with an empty filesystem and uses a per-game, per-port save

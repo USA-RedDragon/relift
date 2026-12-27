@@ -334,5 +334,6 @@ void rl_n64_declare_settings(const char *const *picture)
     rl_n64_pad_declare();
     rl_n64_pak_declare();
     rl_n64_rtc_declare();
+    rl_n64_eeprom_declare();
     rl_n64_declare_picture(picture);
 }

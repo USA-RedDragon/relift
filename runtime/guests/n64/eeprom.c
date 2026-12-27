@@ -23,11 +23,28 @@
  */
 #include "n64_int.h"
 
+#include <relift/settings.h>
+#include <string.h>
+
 enum {
     WRITE_TICKS = 6 * 93750,
     /* coverage: n64/modes save.eeprom-4k */
     SIZE_4K = 512,
 };
+
+static const char *const eeprom_types[] = {"auto", "4k", "16k"};
+static const rl_setting_def eeprom_type = {.key = "n64.cart.eeprom", .type = RL_SETTING_ENUM,
+                                          .choices = eeprom_types, .nchoices = 3};
+
+void rl_n64_eeprom_declare(void) { rl_settings_declare(&eeprom_type, 1); }
+
+void rl_n64_eeprom_init(rl_n64 *m)
+{
+    rl_n64_eeprom_declare();
+    unsigned type = rl_setting_enum(eeprom_type.key);
+    memset(m->cart.eeprom, 0xFF, sizeof m->cart.eeprom);
+    m->cart.eeprom_len = type == 1 ? SIZE_4K : sizeof m->cart.eeprom;
+}
 
 static void write_done(rl_sched *s, rl_event *e, uint64_t when)
 {

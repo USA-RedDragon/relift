@@ -341,6 +341,40 @@ static size_t file_size(const char *base, const char *ext)
     return n;
 }
 
+TEST(n64_explicit_4k_eeprom_starts_without_an_existing_save)
+{
+    rl_n64_declare_settings(NULL);
+    CHECK_EQ(rl_settings_set("n64.cart.eeprom", "4k"), RL_SETTING_OK);
+    char base[512];
+    path_of(base, sizeof base, "4k");
+    mach t;
+    mach_new(&t);
+    uint8_t status[] = {1, 3, 0, 0, 0, 0}, reply[16];
+    eeprom_block(&t, status, sizeof status, reply);
+    CHECK_EQ(reply[4], 0x80u);
+    uint8_t write[] = {10, 1, 5, 63, 0xAB, 2, 3, 4, 5, 6, 7, 0xCD, 0};
+    eeprom_block(&t, write, sizeof write, reply);
+    CHECK_EQ(reply[12], 0u);
+    advance(&t, 6 * MS);
+    CHECK_EQ(rl_n64_save_write(t.m, base), 1);
+    CHECK_EQ(file_size(base, ".eep"), 512u);
+    mach_free(&t);
+    mach_new(&t);
+    CHECK_EQ(rl_n64_save_load(t.m, base), 1);
+    uint8_t read[] = {2, 8, 4, 63, 0, 0, 0, 0, 0, 0, 0, 0};
+    eeprom_block(&t, read, sizeof read, reply);
+    CHECK(!memcmp(reply + 4, write + 4, 8));
+    mach_free(&t);
+    CHECK_EQ(rl_settings_set("n64.cart.eeprom", "16k"), RL_SETTING_OK);
+    mach_new(&t);
+    CHECK_EQ(rl_n64_save_load(t.m, base), 1);
+    eeprom_block(&t, status, sizeof status, reply);
+    CHECK_EQ(reply[4], 0x80u);
+    mach_free(&t);
+    remove_saves(base);
+    CHECK_EQ(rl_settings_set("n64.cart.eeprom", "auto"), RL_SETTING_OK);
+}
+
 TEST(n64_save_path_preserves_root_precedence_and_stem)
 {
     static const struct {

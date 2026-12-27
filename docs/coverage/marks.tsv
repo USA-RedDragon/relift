@@ -337,7 +337,7 @@ runtime/guests/n64/tests/test_pak.c	coverage-test	n64/modes	pif.pak.controller p
 runtime/guests/n64/tests/test_pak.c	coverage-test	n64/registers	joybus:0x02 joybus:0x03
 runtime/guests/n64/cart_rtc.c	coverage	n64/modes	pif.rtc save.rtc
 runtime/guests/n64/cart_rtc.c	coverage	n64/registers	joybus:0x06 joybus:0x07 joybus:0x08
-runtime/guests/n64/tests/test_save.c	coverage-test	n64/modes	pif.rtc save.rtc
+runtime/guests/n64/tests/test_save.c	coverage-test	n64/modes	pif.rtc save.rtc save.eeprom-4k
 runtime/guests/n64/tests/test_save.c	coverage-test	n64/registers	joybus:0x06 joybus:0x07 joybus:0x08
 runtime/guests/n64/run/tests/test_run.c	coverage-test	n64/disk	boot.ipl
 runtime/guests/n64/run/cpu.c	coverage	n64/modes	pif.boot.reset vr4300.irq.pre-nmi

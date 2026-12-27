@@ -47,8 +47,7 @@ void rl_n64_cart_init(rl_n64 *m)
 {
     memset(m->cart.sram, 0, sizeof m->cart.sram);
     memset(m->cart.flash, 0xFF, sizeof m->cart.flash);
-    memset(m->cart.eeprom, 0xFF, sizeof m->cart.eeprom);
-    m->cart.eeprom_len = sizeof m->cart.eeprom;
+    rl_n64_eeprom_init(m);
     rl_n64_flash_power(m);
 }
 
