@@ -606,6 +606,25 @@ fn check_native_cases(
     }
 }
 
+fn check_compute_stop(text: &str, reason: &str, report_dir: &std::path::Path) {
+    const COMPUTE: &str = "compute at 0x800200";
+    const HASH: &str = "code hash fnv1a64=";
+    assert!(!text.contains(HASH), "{text}");
+    let path = text
+        .lines()
+        .find_map(|line| {
+            let (_, stop) = line.split_once("[relift error stop] orbis-agc: ")?;
+            let (summary, path) = stop.split_once("; report written to ")?;
+            assert!(!summary.contains("0x800200"), "{line}");
+            (!summary.is_empty() && summary.starts_with(reason))
+                .then_some(std::path::Path::new(path))
+        })
+        .unwrap_or_else(|| panic!("missing public compute stop for {reason:?}: {text}"));
+    assert_eq!(path.parent(), Some(report_dir));
+    let report = std::fs::read_to_string(path).expect("read the private compute stop report");
+    assert!(report.contains(&format!("{COMPUTE}, {HASH}")), "{report}");
+}
+
 #[test]
 fn gfx10_compute() {
     let root = tiny::scratch("orbis-compute");
@@ -667,6 +686,7 @@ fn gfx10_compute() {
             relift_cache::write_if_changed(&input, &compute_image(first, change, name)).unwrap();
             input
         };
+        let report_dir = project.join("reports");
         for args in [
             vec!["import", input.to_str().unwrap()],
             vec!["build"],
@@ -674,7 +694,11 @@ fn gfx10_compute() {
         ] {
             let mut cmd = vec!["--cache-dir", cache.to_str().unwrap(), "-j", "4"];
             cmd.extend(&args);
-            let out = tiny::relift(&project, &cmd);
+            let out = tiny::relift_env(
+                &project,
+                &cmd,
+                &[("RELIFT_REPORT_DIR", report_dir.to_str().unwrap())],
+            );
             let text = format!(
                 "{}{}",
                 String::from_utf8_lossy(&out.stdout),
@@ -695,24 +719,22 @@ fn gfx10_compute() {
             {
                 eprintln!("{name}: {text}");
                 assert_eq!(out.status.code(), Some(70), "{text}");
-                assert!(
-                    text.contains(&format!("V# {field}")) && text.contains("code hash fnv1a64="),
-                    "{text}"
-                );
+                assert!(!text.contains("0x800200"), "{text}");
+                check_compute_stop(&text, &format!("V# {field}"), &report_dir);
                 break;
             }
             if args[0] == "run" && (name == "unsupported" || name.starts_with("paired_") || change)
             {
                 eprintln!("{name}: {text}");
-                assert!(
-                    !out.status.success()
-                        && text.contains("compute at 0x800200, code hash fnv1a64="),
-                    "{text}"
-                );
+                assert_eq!(out.status.code(), Some(70), "{text}");
+                if change {
+                    assert!(!text.contains("0x800200"), "{text}");
+                }
+                check_compute_stop(&text, "", &report_dir);
                 break;
             }
             if args[0] == "run" {
-                eprintln!("{text}");
+                eprintln!("{name}: {text}");
                 let want = std::env::var("RELIFT_VK_DEVICE").unwrap_or_default();
                 if want.is_empty()
                     && out.status.code() == Some(70)
