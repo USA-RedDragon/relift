@@ -63,3 +63,37 @@ fn pixel_fallback_checks_all_forward_edges_and_termination() {
         program[index] = old;
     }
 }
+const DIAMOND: [u32; 8] = [
+    0xbf070080, 0xbf840002, 0x7e000201, 0xbf820001, 0x7e000202, 0xf800180f, 0, 0xbf810000,
+];
+
+#[test]
+fn pixel_fallback_joins_both_uniform_paths() {
+    assert_eq!(compile(&DIAMOND), Ok(1));
+    let mut other = DIAMOND;
+    other[1] = 0xbf850002;
+    assert_eq!(compile(&other), Ok(1));
+}
+
+#[test]
+fn pixel_fallback_requires_path_and_lane_proofs() {
+    for (index, value, reason) in [
+        (4, 0x7e020202, "pixel undefined VGPR on incoming edge"),
+        (1, 0xbf840005, "pixel export missing on one path"),
+        (0, 0xbf077e80, "pixel varying SCC condition"),
+        (0, 0xbf800000, "pixel undefined SCC on incoming edge"),
+        (5, 0xf800100f, "pixel requires MRT0 ABGR32 DONE VM"),
+    ] {
+        let mut bad = DIAMOND;
+        bad[index] = value;
+        assert_eq!(compile(&bad).unwrap_err(), reason);
+    }
+    for (prefix, reason) in [
+        ([0xd7650000, 0x020100c1], "pixel observes lane numbering"),
+        ([0x7d840080, 0xbf076a80], "pixel varying SCC condition"),
+    ] {
+        let mut bad = prefix.to_vec();
+        bad.extend_from_slice(&DIAMOND[1..]);
+        assert_eq!(compile(&bad).unwrap_err(), reason);
+    }
+}

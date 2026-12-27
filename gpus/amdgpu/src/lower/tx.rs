@@ -1716,6 +1716,18 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
                         | "BUFFER_LOAD_DWORDX4"
                         | "S_WAITCNT"
                 ))
+                || (o.stage == Stage::Pixel
+                    && i.isa == crate::Isa::Ps5
+                    && matches!(
+                        i.name(),
+                        "S_CMP_EQ_U32"
+                            | "S_CMP_LG_U32"
+                            | "S_CBRANCH_SCC0"
+                            | "S_CBRANCH_SCC1"
+                            | "S_BRANCH"
+                            | "S_NOP"
+                            | "S_INST_PREFETCH"
+                    ))
                 || (o.flat_param0 && matches!(i.name(), "V_INTERP_MOV_F32" | "S_MOV_B32"))
                 || matches!(
                     i.name(),
