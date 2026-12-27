@@ -25,7 +25,12 @@ enum {
     SFD_NONBLOCK_ = 04000,
     SSI_BYTES = 128,
     SIGCHLD_ = 17,
+    SIGPOLL_ = 29,
+    SIGSYS_ = 31,
     SI_TIMER_ = -2,
+    SI_SIGIO_ = -5,
+    POLL_CODE_MAX = 6,
+    SYS_CODE_MAX = 2,
 };
 
 /** @brief SIGKILL and SIGSTOP, which a signalfd never takes. */
@@ -179,8 +184,17 @@ static int64_t put_ssi(uint64_t addr, const uint8_t *info)
     int32_t signo = (int32_t)info32(info, 0), err = (int32_t)info32(info, 4), code = (int32_t)info32(info, 8);
     uint32_t f[12] = { (uint32_t)signo, (uint32_t)err, (uint32_t)code };
     uint64_t q[4] = { 0 };
+    uint32_t syscall_nr = 0, audit_arch = 0;
+    uint64_t call_addr = 0;
     bool fault = (signo == 4 || signo == 5 || signo == 7 || signo == 8 || signo == 11) && code > 0;
-    if (fault) {
+    if (code == SI_SIGIO_ || (signo == SIGPOLL_ && code > 0 && code <= POLL_CODE_MAX)) {
+        f[5] = info32(info, u + w);
+        f[7] = (uint32_t)info_word(info, u);
+    } else if (signo == SIGSYS_ && code > 0 && code <= SYS_CODE_MAX) {
+        call_addr = info_word(info, u);
+        syscall_nr = info32(info, u + w);
+        audit_arch = info32(info, u + w + 4);
+    } else if (fault) {
         q[3] = info_word(info, u);
     } else if (signo == SIGCHLD_ && code > 0) {
         f[3] = info32(info, u);
@@ -204,6 +218,9 @@ static int64_t put_ssi(uint64_t addr, const uint8_t *info)
     memset(o, 0, sizeof o);
     memcpy(o, f, 48);
     memcpy(o + 48, q, 32);
+    memcpy(o + 84, &syscall_nr, 4);
+    memcpy(o + 88, &call_addr, 8);
+    memcpy(o + 96, &audit_arch, 4);
     return lx_put_as(addr, o, "12w4q2hwqw28b") ? 0 : -L_EFAULT;
 }
 

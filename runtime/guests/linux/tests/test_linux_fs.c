@@ -6,7 +6,9 @@
  * results and errors the Linux kernel gives in the same situation
  * (recorded with a native program on a Linux host).
  */
+#include "arch.h"
 #include "arm64.h"
+#include "compat.h"
 #include "hostio.h"
 #include "linux_priv.h"
 #include "runner.h"
@@ -1031,6 +1033,62 @@ static uint32_t ssi32(uint64_t where, unsigned i)
     uint32_t v;
     memcpy(&v, at(where + 4 * i), 4);
     return v;
+}
+
+TEST(signalfd_preserves_kernel_poll_and_syscall_payloads)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    uint64_t mask = (1ull << 28) | (1ull << 30);
+    memcpy(at(M), &mask, 8);
+    CHECK_EQ(S4(c, NR_rt_sigprocmask, 0, M, 0, 8), 0);
+    int64_t s = S4(c, NR_signalfd4, (uint64_t)-1, M, 8, L_O_NONBLOCK);
+    CHECK(s >= 0);
+    const uint64_t B = M + 0x400;
+    uint8_t info[L_SIGINFO_BYTES] = { 0 };
+    uint32_t u = lx_siginfo_union_offset();
+    CHECK_EQ(lx_arch_word, 8);
+    const uint64_t band = 0x1234, call = 0x123456789ull;
+    const uint32_t fd = 123, nr = 424, audit = 0xc000003e;
+    const int32_t codes[] = { 1, -5 };
+    for (size_t i = 0; i < sizeof codes / sizeof *codes; ++i) {
+        memcpy(info, (uint32_t[]){ 29, 0, (uint32_t)codes[i] }, 12);
+        memcpy(info + u, &band, 8);
+        memcpy(info + u + 8, &fd, 4);
+        lx_signal_post_info(NULL, 29, info);
+        CHECK_EQ(S4(c, NR_read, s, B, 128, 0), 128);
+        CHECK_EQ(ssi32(B, 0), 29);
+        CHECK_EQ(ssi32(B, 2), (uint32_t)codes[i]);
+        CHECK_EQ(ssi32(B, 5), fd);
+        CHECK_EQ(ssi32(B, 7), band);
+        CHECK_EQ(ssi32(B, 3), 0);
+    }
+    memcpy(info, (uint32_t[]){ 31, 0, 1 }, 12);
+    memcpy(info + u, &call, 8);
+    memcpy(info + u + 8, &nr, 4);
+    memcpy(info + u + 12, &audit, 4);
+    lx_signal_post_info(NULL, 31, info);
+    CHECK_EQ(S4(c, NR_read, s, B, 128, 0), 128);
+    CHECK_EQ(ssi32(B, 0), 31);
+    CHECK_EQ(ssi32(B, 21), nr);
+    uint64_t actual;
+    memcpy(&actual, at(B + 88), 8);
+    CHECK_EQ(actual, call);
+    CHECK_EQ(ssi32(B, 24), audit);
+    CHECK_EQ(ssi32(B, 3), 0);
+    memcpy(info, (uint32_t[]){ 31, 0, (uint32_t)-1 }, 12);
+    memcpy(info + u, (uint32_t[]){ 10, 1000 }, 8);
+    memcpy(info + u + 8, (uint64_t[]){ 0x98765 }, 8);
+    lx_signal_post_info(NULL, 31, info);
+    CHECK_EQ(S4(c, NR_read, s, B, 128, 0), 128);
+    CHECK_EQ(ssi32(B, 3), 10);
+    CHECK_EQ(ssi32(B, 4), 1000);
+    memcpy(&actual, at(B + 48), 8);
+    CHECK_EQ(actual, 0x98765);
+    CHECK_EQ(ssi32(B, 21), 0);
+    CHECK_EQ(ssi32(B, 24), 0);
+    CHECK_EQ(S1(c, NR_close, s), 0);
 }
 
 TEST(signalfd_reads_pending_signals_as_signalfd_siginfo)
