@@ -326,7 +326,7 @@ S1C88_HDRS := $(CORE_HDRS) $(wildcard cpus/s1c88/include/relift/s1c88/*.h cpus/s
 SH_HDRS := $(CORE_HDRS) $(wildcard cpus/sh/include/relift/sh/*.h cpus/sh/*.h cpus/sh/sh7604/*.h)
 SATURN_HDRS := $(SH_HDRS) $(wildcard guests/saturn/*.h guests/saturn/tests/*.h)
 MOS6502_HDRS := $(CORE_HDRS) $(wildcard cpus/mos6502/include/relift/mos6502/*.h cpus/mos6502/*.h)
-GENESIS_HDRS := $(CORE_HDRS) $(wildcard guests/genesis/*.h) guests/sms/psg.h
+GENESIS_HDRS := $(CORE_HDRS) $(wildcard guests/genesis/*.h) guests/sms/psg.h guests/sms/vdp.h
 DC_HDRS := $(CORE_HDRS) $(wildcard guests/dreamcast/*.h)
 A2600_HDRS := $(CORE_HDRS) $(wildcard guests/a2600/*.h)
 NES_HDRS := $(CORE_HDRS) $(wildcard guests/nes/*.h)
@@ -2166,6 +2166,7 @@ $(MOS6502_TESTS): $(MOS6502_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MOS6502_OBJ
 $(GENESIS_TESTS): $(GENESIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GENESIS_OBJS) $(M68K_OBJS) $(Z80_OBJS) $(call obj,guests/sms/psg.c)
 $(DC_TESTS): $(DC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(DC_OBJS)
 $(GENESIS_VDP_REPLAY): $(BUILD)/obj/guests/genesis/tests/tool/vdp_replay.o $(call obj,guests/genesis/vdp.c core/crc32.c)
+$(GENESIS_TESTS) $(GENESIS_VDP_REPLAY): $(call obj,guests/sms/vdp.c)
 $(GENESIS_YM2612_SCRIPT): $(BUILD)/obj/guests/genesis/tests/tool/ym2612_script.o $(call obj,guests/genesis/ym2612.c)
 $(A2600_TESTS): $(A2600_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(A2600_OBJS)
 $(NES_TESTS): $(NES_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(NES_OBJS)

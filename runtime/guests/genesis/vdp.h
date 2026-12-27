@@ -1,6 +1,7 @@
 /**
  * @file vdp.h
- * @brief The Mega Drive's video display processor (315-5313) in mode 5:
+ * @brief The Mega Drive's video display processor (315-5313), sharing the
+ * Master System's planar renderer in Mode 4. In Mode 5 it implements
  * the data, control and H/V counter ports and the debug registers, the
  * command words, VRAM, CRAM and VSRAM, the registers, the four-slot write
  * FIFO and the read prefetch, DMA (68000 to VDP with the 68000 held off
@@ -30,6 +31,8 @@
  */
 #ifndef RELIFT_GENESIS_VDP_H
 #define RELIFT_GENESIS_VDP_H
+
+#include "../sms/vdp.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -100,6 +103,8 @@ typedef struct md_vdp_sprite_map {
 typedef struct md_vdp {
     bool pal;
 
+    sms_vdp sms;
+    bool sms_dirty;
     uint16_t vram[0x8000];
     bool vram_mode;
     bool refreshing;

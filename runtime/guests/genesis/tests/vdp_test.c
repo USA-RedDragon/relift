@@ -790,6 +790,109 @@ TEST(md_vdp_shadow_glass_uses_transparent_plane_priority_but_sprite_14_stays_lit
     CHECK_EQ(px(16, 0), 1u << 9 | 7);
 }
 
+TEST(md_vdp_first_frame_reaches_the_ntsc_counter_jump)
+{
+    boot(false);
+    mode5(false, true);
+    run_to(224u * MD_VDP_LINE_MCLK);
+    CHECK_EQ(frames, 0);
+    CHECK_EQ(v.st.vcounter, 224);
+    CHECK(v.st.vblank);
+    run_to(234u * MD_VDP_LINE_MCLK);
+    CHECK_EQ(frames, 1);
+    CHECK_EQ(v.last_rows_drawn, 224);
+}
+
+TEST(md_vdp_mode4_debug_plane_b_uses_delayed_odd_tile_and_extra_word)
+{
+    picture_setup(false);
+    v.cram[1] = 3;
+    v.cram[8] = 32;
+    cmd(vram_w(0x3804));
+    data(1);
+    cmd(vram_w(0x40));
+    data(0x0080);
+    cmd(vram_w(0x42));
+    data(0x4000);
+    run_to(now + 1000);
+    reg(2, 14);
+    reg(5, 0x7E);
+    reg(1, 0x40);
+    md_vdp_write(&v, &now, 0x1C, 0x1C0);
+    run_frames(3);
+    CHECK_EQ(px(16, 0) & 511u, 6);
+    CHECK_EQ(px(17, 0) & 511u, 0x100);
+    CHECK_EQ(px(8, 0) & 511u, 0);
+}
+
+TEST(md_vdp_mode4_h40_sprite_can_extend_past_the_32nd_column)
+{
+    picture_setup(true);
+    v.cram[17] = 3;
+    cmd(vram_w(0x3E02));
+    data(0xD00F);
+    cmd(vram_w(0x3F02));
+    data(0x01FC);
+    cmd(vram_w(0x40));
+    data(0x00FF);
+    run_to(now + 1000);
+    reg(2, 14);
+    reg(5, 0x7E);
+    reg(1, 0x40);
+    run_frames(3);
+    CHECK_EQ(v.row_width[16], 320);
+    CHECK_EQ(px(252, 16) & 511u, 6);
+    CHECK_EQ(px(259, 16) & 511u, 6);
+    CHECK_EQ(px(260, 16) & 511u, 0);
+}
+
+TEST(md_vdp_mode4_shares_vram_and_scrolls_planar_tiles)
+{
+    boot(false);
+    mode5(false, false);
+    cmd(vram_w(0x3800));
+    data(0x0001);
+    cmd(vram_w(0x40));
+    data(0x0080);
+    cmd(vram_w(0x3E02));
+    data(0x00D0);
+    run_to(now + 1000);
+    reg(2, 0x0E);
+    reg(5, 0x7E);
+    reg(8, 8);
+    reg(9, 40);
+    reg(1, 0x40);
+    cmd(cram_w(2));
+    data(0x0F06);
+    cmd(vram_r(0x3800));
+    CHECK_EQ(rd(), 1);
+    run_frames(3);
+    CHECK_EQ(v.height, 192);
+    CHECK_EQ(px(8, 184) & 511u, 6);
+    CHECK_EQ(px(9, 184) & 511u, 0);
+    reg(9, 0);
+    reg(8, 0);
+    run_frames(2);
+    CHECK_EQ(px(0, 0) & 511u, 6);
+    CHECK_EQ(px(8, 184) & 511u, 0);
+    reg(1, 0x94);
+    reg(15, 8);
+    reg(19, 2);
+    reg(20, 0);
+    reg(21, 0);
+    reg(22, 0);
+    reg(23, 0);
+    src_words[0] = 0xAA40;
+    src_words[1] = 0xBB20;
+    cmd(vram_w(0x40) | 0x80u);
+    run_to(now + 500);
+    reg(1, 0x40);
+    run_frames(2);
+    CHECK_EQ(px(0, 0) & 511u, 0);
+    CHECK_EQ(px(1, 0) & 511u, 6);
+    CHECK_EQ(px(2, 1) & 511u, 6);
+}
+
 TEST(md_vdp_shadow_highlight_modes)
 {
     picture_setup(true);

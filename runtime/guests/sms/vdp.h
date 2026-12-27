@@ -124,6 +124,11 @@ typedef struct sms_vdp {
     void *user;
 } sms_vdp;
 
+/** @brief Latch Mode 4 scroll and evaluate sprites for a shared renderer scanline. */
+void sms_vdp_mode4_line(sms_vdp *v, unsigned y);
+/** @brief Raw Mode 4 plane and sprite indices before palette lookup, with plane priority in bit 5. */
+void sms_vdp_mode4_dot(sms_vdp *v, unsigned x, unsigned y, uint8_t *plane, uint8_t *object);
+
 /** @brief Power on. */
 void sms_vdp_reset(sms_vdp *v, sms_vdp_mode mode, uint8_t revision, bool pal);
 /** @brief Does the work of every position up to and including last. */

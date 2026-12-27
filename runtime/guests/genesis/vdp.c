@@ -56,7 +56,24 @@ enum {
     OP_REFRESH,
 };
 
+static bool mode4(const md_vdp *v) { return v->io.mode4 && !v->io.mode5; }
 static bool h40(const md_vdp *v) { return v->latch.width; }
+
+/** @brief Kabuto, Address mapping: SMS A9 drives the second column bit; A1-A8 drive the row. */
+static unsigned sms_word(unsigned a)
+{
+    return ((a & 0xFC00u) >> 1) | (a & 0x1FEu) | ((a >> 9) & 1u);
+}
+
+static uint8_t sms_byte(const md_vdp *v, unsigned a)
+{
+    return (uint8_t)(v->vram[sms_word(a)] >> ((a & 1u) * 8u));
+}
+
+static unsigned active_height(const md_vdp *v)
+{
+    return mode4(v) ? sms_vdp_vlines(&v->sms) : v->io.overscan ? 240u : 224u;
+}
 static bool display_enable(const md_vdp *v) { return v->latch.display && !v->st.vblank; }
 static bool interlace2(const md_vdp *v) { return v->io.interlace == 3; }
 static unsigned line_limit(const md_vdp *v) { return v->latch.width ? 20u : 16u; }
@@ -119,6 +136,8 @@ static uint16_t vram_index(const md_vdp *v, uint16_t address)
 
 static uint16_t vram_read(const md_vdp *v, uint16_t address)
 {
+    if (mode4(v))
+        return v->vram[sms_word((address * 2u) & 0x3FFFu)];
     if (!v->vram_mode)
         return v->vram[address & 0x7FFFu];
     uint16_t w = v->vram[vram_index(v, address)];
@@ -128,6 +147,13 @@ static uint16_t vram_read(const md_vdp *v, uint16_t address)
 
 static void vram_write(md_vdp *v, uint16_t address, uint16_t data)
 {
+    if (mode4(v)) {
+        unsigned a = (address * 2u) & 0x3FFFu;
+        v->vram[sms_word(a)] = data;
+        v->sms.vram[a] = (uint8_t)data;
+        v->sms.vram[a + 1] = (uint8_t)(data >> 8);
+        return;
+    }
     if (!v->vram_mode) {
         v->vram[address & 0x7FFFu] = data;
     } else {
@@ -137,6 +163,7 @@ static void vram_write(md_vdp *v, uint16_t address, uint16_t data)
         else
             v->vram[i] = (uint16_t)((v->vram[i] & 0xFF00u) | (data & 0xFFu));
     }
+    v->sms_dirty = true;
     sprite_cache_write(v, address, data);
 }
 
@@ -175,12 +202,16 @@ static void vsram_write(md_vdp *v, unsigned address, uint16_t data)
 static uint16_t cram_read(const md_vdp *v, unsigned address)
 {
     uint16_t d = v->cram[address & 63u];
+    if (mode4(v))
+        return (uint16_t)((d & 7u) << 1 | (d & 56u) << 2);
     return (uint16_t)((d & 7u) << 1 | ((d >> 3) & 7u) << 5 | ((d >> 6) & 7u) << 9);
 }
 
 static void cram_write(md_vdp *v, unsigned address, uint16_t data)
 {
     uint16_t d = (uint16_t)(((data >> 1) & 7u) | ((data >> 5) & 7u) << 3 | ((data >> 9) & 7u) << 6);
+    if (mode4(v))
+        d &= 63u;
     v->cram[address & 63u] = d;
     v->cram_bus_data = d;
     v->cram_bus_active = true;
@@ -796,8 +827,60 @@ static void dac_dot(md_vdp *v, unsigned hpos, uint16_t color)
     put(v, x, (uint16_t)(0x5u << 9 | color));
 }
 
+static uint8_t sms_plane_b(const md_vdp *v, unsigned x, unsigned y)
+{
+    const sms_vdp *s = &v->sms;
+    unsigned scroll = s->hscroll_lock && y < 16 ? 0 : s->latch_hscroll;
+    unsigned u = (x - scroll) & 255u;
+    unsigned col = (u - 8u) & 255u;
+    bool second = ((x - (scroll & 7u)) & 8u) != 0;
+    if (second)
+        col = (col - 8u) & 255u;
+    if (!s->vscroll_lock || col < 192)
+        y += s->latch_vscroll;
+    bool short_frame = sms_vdp_vlines(s) == 192;
+    y %= short_frame ? 224u : 256u;
+    unsigned base = short_frame ? (s->name_table & 14u) << 10 : ((s->name_table & 12u) << 10) | 0x700u;
+    unsigned name = (base + (y >> 3) * 64u + (col >> 3) * 2u) & 0x3FFFu;
+    unsigned tile = v->vram[sms_word(name)];
+    unsigned attr = second ? v->vram[sms_word(name + 512u)] : tile;
+    unsigned row = (tile & 0x1FFu) * 32u + ((y ^ (tile & 0x400u ? 7u : 0u)) & 7u) * 4u;
+    row += second ? 2u : 0u;
+    unsigned bit = (u & 7u) ^ (attr & (second ? 0x800u : 0x200u) ? 0u : 7u);
+    unsigned color = second ? (attr >> 9) & 48u : (attr >> 7) & 16u;
+    for (unsigned i = 0; i < 4; i++)
+        color |= ((sms_byte(v, row + (i & 1u) + (i >> 1) * 512u) >> bit) & 1u) << i;
+    return (uint8_t)color;
+}
+
+static void sms_pixel(md_vdp *v, unsigned x, bool draw)
+{
+    unsigned y = (unsigned)v->row;
+    unsigned index = 16u | (v->io.background & 15u);
+    if (draw && !(v->io.left_blank && x < 8)) {
+        uint8_t a, s;
+        sms_vdp_mode4_dot(&v->sms, x, y, &a, &s);
+        v->spr.collision |= v->sms.collision;
+        v->sms.collision = false;
+        index = s && !(a & 32u) ? 16u | s : a & 31u;
+        if (v->test.disable_layers)
+            index = 16u | (v->io.background & 15u);
+        if (v->test.force_layer) {
+            unsigned f = v->test.force_layer == 1 ? 16u | s : v->test.force_layer == 2 ? a & 31u : sms_plane_b(v, x, y);
+            index = v->test.disable_layers ? f : index & f;
+        }
+    }
+    unsigned color = v->cram[index];
+    unsigned word = (color & 3u) << 1 | (color & 12u) << 2 | (color & 48u) << 3;
+    put(v, (int32_t)x, (uint16_t)(0x200u | word));
+}
+
 static void dac_pixel(md_vdp *v, unsigned x, bool draw)
 {
+    if (mode4(v)) {
+        sms_pixel(v, x, draw);
+        return;
+    }
     if (!draw || (v->io.left_blank && x < 8u)) {
         put(v, (int32_t)x, (uint16_t)(0x5u << 9 | v->cram[v->io.background & 63u]));
         return;
@@ -884,7 +967,7 @@ static void vblank_line(md_vdp *v, bool line)
 
 static void vblank_check(md_vdp *v)
 {
-    unsigned first = v->io.overscan ? 0x0F0u : 0x0E0u;
+    unsigned first = active_height(v);
     if (v->st.vcounter == first)
         vblank_line(v, true);
     if (v->st.vcounter == 0x1FF)
@@ -1045,7 +1128,7 @@ static uint8_t tick_op(const md_vdp *v, unsigned i, bool *refresh)
 static int32_t picture_row(const md_vdp *v)
 {
     uint32_t y = v->st.vcounter;
-    uint32_t h = v->io.overscan || !v->st.vblank ? 240u : 224u;
+    uint32_t h = mode4(v) || v->st.vblank ? active_height(v) : 240u;
     if (y >= h)
         return -1;
     if (v->latch.interlace && v->io.interlace == 3)
@@ -1064,6 +1147,16 @@ static void line_begin(md_vdp *v)
     sprite_begin(v);
     v->row = picture_row(v);
     if (v->row >= 0) {
+        if (mode4(v)) {
+            if (v->sms_dirty) {
+                for (unsigned i = 0; i < sizeof v->sms.vram; i++)
+                    v->sms.vram[i] = sms_byte(v, i);
+                v->sms_dirty = false;
+            }
+            v->sms.overflow = false;
+            sms_vdp_mode4_line(&v->sms, (unsigned)v->row);
+            v->spr.overflow |= v->sms.overflow && v->io.display;
+        }
         v->row_width[v->row] = v->line_h40 ? 320 : 256;
         v->rows_drawn++;
     }
@@ -1076,7 +1169,7 @@ static void line_end(md_vdp *v)
         return;
     v->latch.interlace = v->io.interlace & 1u;
     v->latch.overscan = v->io.overscan;
-    unsigned height = v->io.overscan ? 240u : 224u;
+    unsigned height = active_height(v);
     if (v->rows_drawn > height && v->rows_drawn <= 240u)
         height = v->rows_drawn;
     v->height = height * (v->io.interlace == 3 ? 2u : 1u);
@@ -1139,6 +1232,12 @@ static void post(md_vdp *v, unsigned i, uint8_t op)
     bool block = i < nb * 8u;
     unsigned b = i >> 3, j = i & 7u;
     unsigned t = i - nb * 8u;
+    if (mode4(v) && (op == OP_S_MAP || op == OP_S_PAT || op == OP_S_PAT_SCAN ||
+                     op == OP_A_PAT_SCAN || op == OP_B_PAT_SCAN)) {
+        if (!display_enable(v))
+            slot(v);
+        return;
+    }
     switch (op) {
     case OP_SLOT:
         slot(v);
@@ -1257,9 +1356,12 @@ void md_vdp_reset(md_vdp *v, bool pal)
     v->dma_read = dma_read;
     v->user = user;
     v->pal = pal;
+    sms_vdp_reset(&v->sms, SMS_VDP_MS, 2, pal);
+    v->sms_dirty = true;
     v->prefetch.upper = v->prefetch.lower = true;
     v->dma.wait = true;
     v->height = 224;
+    update_screen_params(v);
     line_begin(v);
     begin_tick(v);
 }
@@ -1335,6 +1437,11 @@ static void write_register(md_vdp *v, uint16_t data)
     uint8_t d = (uint8_t)data;
     if (!v->io.mode5 && reg > 0xA)
         return;
+    if (reg <= 10) {
+        v->sms.latch_control = false;
+        sms_vdp_control(&v->sms, d);
+        sms_vdp_control(&v->sms, (uint8_t)(0x80u | reg));
+    }
     switch (reg) {
     case 0x00:
         v->io.overlay = d & 1u;

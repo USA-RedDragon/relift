@@ -12,5 +12,8 @@ modes	partial	vdp-debug.debug-register-0 kabuto-hardware-notes.the-mighty-debug-
 modes	partial	vdp-debug.general-remarks	bits 11-8 select a register; not all registers and readback are modeled
 modes	partial	kabuto-hardware-notes.precise-details-of-sprite-rendering.sprites-beyond-80	H32 scans retained entries 64-79 and maps them through 0-15; links 80-127 have no cache and their unstable latch decay is not modeled
 modes	partial	kabuto-hardware-notes.timing-tricks-with-the-h40-mode-flags	all four line periods are modeled; switching clock sources mid-line and the resulting corruption are not
+modes	partial	kabuto-hardware-notes.mode-4.broken-h40-mode	H40 keeps the 320-pixel output and allows sprites across column 32; idle DRAM pixels and prefetch conflicts are not modeled
+modes	partial	kabuto-hardware-notes.mode-4.bus-activity	Mode 4 evaluates the sprite table and fetches planar tiles and extra words, but access slots still follow the Mode 5 schedule
+modes	partial	kabuto-hardware-notes.mode-4	SMS scroll, tiles, sprites, palette and debug plane B are shared with the 16-bit VDP interface; bus timing and extended H40 output remain incomplete
 modes	partial	kabuto-hardware-notes.v28-v30-tricks	missing the border compare keeps the horizontal counter running and exposes rows through 239; the upper border and lines beyond the active picture are not captured
 sound	partial	ym:0:0x27	timer A overflow keys all four channel 3 operators for one sample in mode 2, independently of its status-enable bit (YMFM OPN timer); initial LOAD and total-level envelope timing still require hardware comparison (see Nuked-OPN2)

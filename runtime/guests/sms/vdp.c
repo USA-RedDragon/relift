@@ -324,6 +324,22 @@ static uint8_t sprite_m4(sms_vdp *v, unsigned hoffset, unsigned voffset)
     return out;
 }
 
+void sms_vdp_mode4_line(sms_vdp *v, unsigned y)
+{
+    v->latch_hscroll = v->hscroll;
+    v->latch_vscroll = v->vscroll;
+    sprite_setup(v, y);
+}
+
+void sms_vdp_mode4_dot(sms_vdp *v, unsigned x, unsigned y, uint8_t *plane, uint8_t *object)
+{
+    bg_out bg = {0};
+    if (x < SMS_VDP_W)
+        graphics3(v, x, y, sms_vdp_vlines(v), &bg);
+    *plane = (uint8_t)(bg.priority << 5 | bg.palette << 4 | bg.color);
+    *object = sprite_m4(v, x, y);
+}
+
 static uint8_t sprite(sms_vdp *v, unsigned x, unsigned y)
 {
     switch (v->video_mode) {
