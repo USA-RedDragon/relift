@@ -78,6 +78,7 @@ pub(super) struct Tx {
     inits: Vec<(u32, u32)>,
     lane_var: Option<u32>,
     pub ieee: bool,
+    pub point: bool,
     pub waves: Option<u32>,
     pub lds: Option<(u32, u32)>,
     lane_array: Option<u32>,
@@ -172,6 +173,7 @@ impl Tx {
             inits: Vec::new(),
             lane_var: None,
             ieee: o.ieee,
+            point: false,
             waves: None,
             lds: None,
             lane_array: None,
@@ -1031,6 +1033,21 @@ impl Tx {
                 self.set_vreg(3, zero, i);
                 Ok(())
             }
+            Stage::Pixel if self.point => {
+                let f = self.m.t_f32();
+                let xyzw = self.m.t_vec(f, 4);
+                let coord = self.io_var(STORAGE_INPUT, xyzw, None, Some(15));
+                let ptr = self.m.t_ptr(STORAGE_INPUT, f);
+                let zero = self.cu(0);
+                for c in 0..2 {
+                    let idx = self.cu(c);
+                    let component = self.m.emit(op::ACCESS_CHAIN, ptr, &[coord, idx]);
+                    let val = self.m.emit(op::LOAD, f, &[component]);
+                    let bits = self.u(val);
+                    self.set_vreg(c + 2, zero, bits);
+                }
+                Ok(())
+            }
             Stage::Pixel => self.pixel_inputs(o.ps_input_addr),
             Stage::Compute => {
                 if let Some(g) = o.workgroup {
@@ -1085,6 +1102,14 @@ fn target(p: &[Inst], starts: &[usize], len: usize, k: usize) -> Res<usize> {
 }
 
 pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+    translate(p, o, false)
+}
+
+pub(super) fn lower_point(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+    translate(p, o, true)
+}
+
+fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     let form = |why: &str| Err(LowerError::Unsupported(why.to_string()));
     if o.workgroup.is_some() && (o.known_answer || o.stage != Stage::Compute) {
         return form("gfx10_3: workgroup requires runtime compute");
@@ -1151,7 +1176,7 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     if !matches!(o.stage, Stage::Compute | Stage::Vertex | Stage::Pixel) {
         return form("gfx10_3: only compute, vertex and pixel programs");
     }
-    if o.wave64 {
+    if o.wave64 && !point {
         return form("gfx10_3: only wave32");
     }
     let mut leader = vec![false; p.len() + 1];
@@ -1177,6 +1202,7 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
         }
     };
     let mut t = Tx::new(o);
+    t.point = point;
     let void = t.m.t_void();
     let fnt = t.m.t_fn(void);
     let main = t.m.id();
@@ -1352,10 +1378,11 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
                 | "S_WAITCNT"
         )
     });
-    if (float_ops || (t.m.has_f32() && !bitwise_exports))
+    if !point
+        && (float_ops || (t.m.has_f32() && !bitwise_exports))
         && (o.float_mode & 3 != 0 || (!explicit_flush && (o.float_mode >> 4) & 3 != 3))
     {
         return form("gfx10_3: only round to nearest even with single-precision denormals kept");
     }
-    Ok(t.finish(main, splice_at, bitwise_exports))
+    Ok(t.finish(main, splice_at, bitwise_exports || point))
 }

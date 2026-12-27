@@ -429,6 +429,12 @@ impl Tx {
             "V_ADD_F32" => self.farith(op::F_ADD, a, b),
             "V_SUB_F32" => self.farith(op::F_SUB, a, b),
             "V_SUBREV_F32" => self.farith(op::F_SUB, b, a),
+            "V_MUL_F32" if self.point => {
+                let a = self.mad_flush(a);
+                let b = self.mad_flush(b);
+                let product = self.farith(op::F_MUL, a, b);
+                self.mad_flush(product)
+            }
             "V_MUL_F32" => self.farith(op::F_MUL, a, b),
             "V_MUL_LEGACY_F32" => {
                 let p = self.farith(op::F_MUL, a, b);

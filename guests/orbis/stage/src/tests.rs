@@ -183,6 +183,44 @@ fn a_graphics_call_binds_its_header_and_program() {
         unsupported[at] = value;
         assert!(emit(unsupported).contains(".graphics_count = 0"));
     }
+    let mut texture = compressed.clone();
+    texture[286] = 12;
+    texture[292] = 30;
+    texture[341] = 3;
+    texture[349] = 3;
+    let sample = [
+        0xbe90_047eu32,
+        0xbefe_0a7e,
+        0x100c_040c,
+        0x100e_060d,
+        0xf080_0f08,
+        0x0040_0806,
+        0xbf8c_3f70,
+        0xbefe_0410,
+        0x5e00_1308,
+        0x5e02_170a,
+        0xf800_1c0f,
+        0xffff_0100,
+        0xbf81_0000,
+    ];
+    texture[196] = (sample.len() * 4) as u8;
+    for (chunk, word) in texture[512..].as_chunks_mut::<4>().0.iter_mut().zip(sample) {
+        chunk.copy_from_slice(&word.to_le_bytes());
+    }
+    assert!(emit(texture.clone()).contains(".requirements = 3"));
+    for (at, value) in [
+        (520, 4),
+        (528, 16),
+        (534, 1),
+        (534, 0),
+        (540, 14),
+        (544, 0),
+        (292, 24),
+    ] {
+        let mut bad = texture.clone();
+        bad[at] = value;
+        assert!(emit(bad).contains(".graphics_count = 0"), "{at}");
+    }
     let mut live = image.clone();
     live[513] |= 1;
     assert!(!emit(live).contains(".requirements = 4"));

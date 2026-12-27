@@ -186,7 +186,12 @@ impl Catalog {
             64
         };
         let mode = sh.get(&10).ok_or("SPI_SHADER_PGM_RSRC1_PS")? & 0x8ff000;
-        let requirements = independent(&program, users, colour)?;
+        let requirements = if inputs == 0x302 && program.iter().any(|i| i.name() == "IMAGE_SAMPLE")
+        {
+            3
+        } else {
+            independent(&program, users, colour)?
+        };
         let key = Variant {
             stage: 1,
             code,
@@ -198,7 +203,11 @@ impl Catalog {
             requirements,
         };
         if let std::collections::btree_map::Entry::Vacant(slot) = self.entries.entry(key) {
-            let mut options = Options::graphics(Stage::Pixel, users, 0);
+            let mut options = Options::graphics(
+                Stage::Pixel,
+                users,
+                if requirements == 3 { inputs } else { 0 },
+            );
             options.float_mode = (mode >> 12) as u8;
             options.ieee = mode & (1 << 23) != 0;
             options.color_format = colour;
