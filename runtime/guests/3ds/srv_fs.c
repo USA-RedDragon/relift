@@ -315,7 +315,7 @@ static fs_handle descend(fs_handle parent, const char *name)
     return next;
 }
 
-static fs_handle file_root(const char *path)
+static fs_handle walk_host_root(const char *path, bool create)
 {
     char full[PATH_MAX];
 #if defined(_WIN32)
@@ -357,12 +357,22 @@ static fs_handle file_root(const char *path)
         char *end = p + strcspn(p, "/");
         char sep = *end;
         *end = 0;
-        if (*p && strcmp(p, "."))
-            dir = descend(dir, p);
+        if (*p && strcmp(p, ".")) {
+            fs_handle next = fs_host_directory(dir, p);
+            if (next == FS_HANDLE_INVALID && create && errno == ENOENT &&
+                (!fs_host_mkdir(dir, p) || errno == EEXIST))
+                next = fs_host_directory(dir, p);
+            int e = errno;
+            fs_host_close(dir);
+            dir = next;
+            errno = e;
+        }
         p = end + (sep != 0);
     }
     return dir;
 }
+
+static fs_handle file_root(const char *path) { return walk_host_root(path, false); }
 
 static bool owned_file(int fd)
 {
@@ -968,10 +978,21 @@ static uint32_t open_archive(ctr_call *k, uint32_t id, uint32_t type, uint32_t s
         a->read_only = true;
         break;
     case AR_SDMC:
-    case AR_SDMC_WRITE_ONLY:
-        if (!ctr_fs_host_dir(id, a->root, sizeof a->root) || !make_dirs(a->root))
+    case AR_SDMC_WRITE_ONLY: {
+        if (!ctr_fs_host_dir(id, a->root, sizeof a->root))
             return FS_IO;
+        fs_handle dir = walk_host_root(a->root, true);
+        if (dir == FS_HANDLE_INVALID) {
+            int e = errno;
+            if (e == ENOSYS) {
+                *stop = ctr_unsupported(k, "host handle-relative 3DS SD archive root");
+                return CTR_OK;
+            }
+            return host_error(e);
+        }
+        fs_host_close(dir);
         break;
+    }
     case AR_SAVEDATA: {
         char dir[PATH_MAX];
         char probe[PATH_MAX + 2];
