@@ -1,7 +1,7 @@
 //! Exports (ISA chapter 11) and parameter interpolation (§10.4.2).
 //!
 //! EXP: targets MRT0-7 (0-7), Z (8), NULL (9), POS0-3 (12-15) and
-//! PARAM0-31 (32-63). COMPR is limited to FP16, UINT16, SINT16 and UNORM16 MRT0 in the pixel
+//! PARAM0-31 (32-63). COMPR is limited to FP16, UINT16, SINT16 and UNORM16 MRTs in the pixel
 //! graphics form (RDNA 1 and 2, section 11.1). The lanes EXEC
 //! holds export the components EN enables; VM makes EXEC the pixel valid
 //! mask, and DONE marks the last colour or position export. In the
@@ -64,10 +64,18 @@ impl Tx {
         }
     }
 
+    fn mrt_format(&self, tgt: u32) -> u32 {
+        if tgt < 8 {
+            self.color_format >> (4 * tgt) & 15
+        } else {
+            0
+        }
+    }
+
     fn component_type(&mut self, tgt: u32) -> u32 {
-        match (tgt, self.color_format) {
-            (0, 7) => self.u32t,
-            (0, 8) => self.i32t,
+        match self.mrt_format(tgt) {
+            7 => self.u32t,
+            8 => self.i32t,
             _ => self.m.t_f32(),
         }
     }
@@ -136,20 +144,20 @@ impl Tx {
             return unsupported(i, &format!("target {tgt}"));
         }
         let en = self.xfield(i, "EN")?;
+        let format = self.mrt_format(tgt);
         if compressed
             && (self.kat
                 || self.stage != Stage::Pixel
-                || tgt != 0
-                || !matches!(self.color_format, 4 | 5 | 7 | 8)
+                || !matches!(format, 4 | 5 | 7 | 8)
                 || !matches!(en, 3 | 12 | 15))
         {
             return unsupported(
                 i,
-                "COMPR requires a supported 16-bit MRT0 format and paired channels",
+                "COMPR requires a supported 16-bit MRT format and paired channels",
             );
         }
-        if tgt == 0 && !compressed && matches!(self.color_format, 5 | 7 | 8) {
-            return unsupported(i, "packed MRT0 format requires COMPR");
+        if !compressed && matches!(format, 5 | 7 | 8) {
+            return unsupported(i, "packed MRT format requires COMPR");
         }
         let done = self.xfield(i, "DONE")? != 0;
         let vm = self.xfield(i, "VM")? != 0;
@@ -169,7 +177,7 @@ impl Tx {
                         }
                         let v = if compressed {
                             let pair = t.vreg(src[(c / 2) as usize], lane);
-                            match t.color_format {
+                            match format {
                                 4 => t.half_channel(pair, c),
                                 8 => {
                                     let left =
@@ -179,7 +187,7 @@ impl Tx {
                                 _ => {
                                     let bits = t.opk(op::SHIFT_RIGHT_LOGICAL, pair, 16 * (c & 1));
                                     let n = t.opk(op::BITWISE_AND, bits, 65535);
-                                    if t.color_format == 5 {
+                                    if format == 5 {
                                         let f = t.m.t_f32();
                                         let x = t.m.emit(op::CONVERT_U_TO_F, f, &[n]);
                                         let scale = t.m.c_f32(65535f32.to_bits());

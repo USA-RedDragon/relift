@@ -262,6 +262,8 @@ typedef struct rl_orbis_segment {
 #define RL_ORBIS_PS_FLAT_PARAM0 64u
 #define RL_ORBIS_PS_PARAM0_ZW 128u
 #define RL_ORBIS_PS_PERSP_PARAM0 256u
+/** @brief Dense MRT outputs; requires a separate attachment mapping for each format nibble. */
+#define RL_ORBIS_PS_MRT 512u
 #define RL_ORBIS_GS_PARAM0 2u
 #define RL_ORBIS_GS_FLAT_PARAM0 RL_ORBIS_GS_PARAM0
 #define RL_ORBIS_GS_RAW_BUFFER 4u

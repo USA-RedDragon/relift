@@ -536,6 +536,61 @@ fn a_graphics_call_binds_its_header_and_program() {
         bad[at] ^= bit;
         assert!(emit(bad).contains(".graphics_count = 0"), "PKRTZ byte {at}");
     }
+    for (format, tail) in [
+        (
+            0x4444u32,
+            &[
+                0x5e080300u32,
+                0x5e0a0702,
+                0xf800140f,
+                0xffff0504,
+                0xf800041f,
+                0xffff0405,
+                0xf800042f,
+                0xffff0404,
+                0xf8000c3f,
+                0xffff0505,
+                0xbf810000,
+            ][..],
+        ),
+        (
+            0x74,
+            &[
+                0x5e080300, 0xd76a0005, 0x02020702, 0xf8001403, 0xffffff04, 0xf8000c13, 0xffffff05,
+                0xbf810000,
+            ][..],
+        ),
+    ] {
+        let mut mrt = narrow.clone();
+        mrt[332..336].copy_from_slice(&format.to_le_bytes());
+        mrt[196] = (20 + 4 * tail.len()) as u8;
+        for (dst, word) in mrt[532..].as_chunks_mut::<4>().0.iter_mut().zip(tail) {
+            *dst = word.to_le_bytes();
+        }
+        let text = emit(mrt.clone());
+        assert!(text.contains(".requirements = 704 "));
+        assert!(text.contains(&format!(".color_format = {format},")));
+        let first = if format == 0x74 { 544 } else { 540 };
+        for (at, bit) in [
+            (first, 1),
+            (first + 1, 16),
+            (first + 1, 8),
+            (first + 1, 4),
+            (first + 4, 128),
+            (first + 8, 16),
+            (first + 9, 16),
+            (first + 9, 8),
+            (first + 12, 128),
+            (333, 128),
+        ] {
+            let mut bad = mrt.clone();
+            bad[at] ^= bit;
+            assert!(
+                emit(bad).contains(".graphics_count = 0"),
+                "MRT {format} byte {at}"
+            );
+        }
+    }
     flat[332] = 2;
     flat[520..536].copy_from_slice(&[2, 1, 6, 200, 3, 24, 0, 248, 0, 1, 0, 0, 0, 0, 129, 191]);
     assert!(emit(flat).contains(".requirements = 64 "));

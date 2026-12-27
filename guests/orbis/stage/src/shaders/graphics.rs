@@ -63,35 +63,69 @@ fn table(
 /// Only register moves and paired conversions; no initial VGPRs
 /// or lane masks. Retain the float mode in the key.
 fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String> {
-    const PROVEN_NO_LIVE_INPUT: u32 = 4;
-    let [moves @ .., export, end] = program else {
+    const MRT: u32 = 512;
+    let [body @ .., end] = program else {
         return Err("missing export".into());
     };
-    if end.name() != "S_ENDPGM"
-        || export.name() != "EXP"
-        || export.field("TGT") != Some(0)
-        || export.field("VM") != Some(1)
-        || export.field("DONE") != Some(1)
-    {
-        return Err("expected a final MRT0 export with VM and DONE".into());
+    if end.name() != "S_ENDPGM" {
+        return Err("missing S_ENDPGM".into());
     }
-    let packed = matches!(colour, 4 | 5 | 7 | 8);
-    if export.field("COMPR") != Some(u32::from(packed)) {
-        return Err("EXP COMPR and SPI_SHADER_COL_FORMAT mismatch or unsupported format".into());
-    }
+    let count = match colour {
+        0x74 => 2,
+        0x4444 => 4,
+        _ => 1,
+    };
+    let split = body.len().checked_sub(count).ok_or("missing export")?;
+    let (moves, exports) = body.split_at(split);
+    let ar_xy = colour == 3 && exports[0].field("EN") == Some(3);
     const AR_TO_RG: u32 = 32;
-    let ar_xy = colour == 3 && export.field("EN") == Some(3);
     let mask = match colour {
         1 => 1,
-        2 => 3,
+        2 | 0x74 => 3,
         3 if ar_xy => 3,
         3 => 9,
-        4 | 5 | 7..=9 => 15,
+        4 | 5 | 7..=9 | 0x4444 => 15,
         _ => return Err("SPI_SHADER_COL_FORMAT".into()),
     };
-    if export.field("EN") != Some(mask) {
-        return Err("EXP channel mask".into());
+    let packed = matches!(colour, 4 | 5 | 7 | 8 | 0x74 | 0x4444);
+    let (flags, defined) = defined_moves(moves, users, colour)?;
+    for (index, export) in exports.iter().enumerate() {
+        if export.name() != "EXP"
+            || export.field("TGT") != Some(index as u32)
+            || export.field("VM") != Some(u32::from(index == 0))
+            || export.field("DONE") != Some(u32::from(index + 1 == count))
+        {
+            return Err("expected consecutive MRT exports with VM first and DONE last".into());
+        }
+        if export.field("COMPR") != Some(u32::from(packed)) {
+            return Err(
+                "EXP COMPR and SPI_SHADER_COL_FORMAT mismatch or unsupported format".into(),
+            );
+        }
+        if export.field("EN") != Some(mask) {
+            return Err("EXP channel mask".into());
+        }
+        for c in 0..4 {
+            if mask >> c & 1 != 0 {
+                let src = if packed { c / 2 } else { c };
+                if !defined[((export.raw[1] >> (src * 8)) & 255) as usize] {
+                    return Err("EXP reads an undefined VGPR".into());
+                }
+            }
+        }
     }
+    Ok(flags
+        | if ar_xy {
+            AR_TO_RG
+        } else if count > 1 {
+            MRT
+        } else {
+            0
+        })
+}
+
+fn defined_moves(moves: &[Inst], users: u32, colour: u32) -> Result<(u32, [bool; 256]), String> {
+    const PROVEN_NO_LIVE_INPUT: u32 = 4;
     const FLAT_PARAM0: u32 = 64;
     const PARAM0_ZW: u32 = 128;
     let flat = moves.iter().any(|i| i.name() == "V_INTERP_MOV_F32");
@@ -126,7 +160,7 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String>
             continue;
         }
         if flat
-            && colour == 4
+            && matches!(colour, 4 | 0x74 | 0x4444)
             && i.name() == "V_CVT_PKRTZ_F16_F32"
             && i.encoding().name == "ENC_VOP2"
         {
@@ -141,7 +175,7 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String>
             (colour, i.name(), i.raw[0] & !255),
             (4, "V_CVT_PKRTZ_F16_F32", 0xd52f_0000)
                 | (5, "V_CVT_PKNORM_U16_F32", 0xd769_0000)
-                | (7, "V_CVT_PK_U16_U32", 0xd76a_0000)
+                | (7 | 0x74, "V_CVT_PK_U16_U32", 0xd76a_0000)
                 | (8, "V_CVT_PK_I16_I32", 0xd76b_0000)
         ) {
             let pair = i.raw[1];
@@ -165,13 +199,7 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String>
         }
         defined[((i.raw[0] >> 17) & 255) as usize] = true;
     }
-    let sources = if packed { 2 } else { 4 };
-    for c in 0..sources {
-        if mask >> c & 1 != 0 && !defined[((export.raw[1] >> (c * 8)) & 255) as usize] {
-            return Err("EXP reads an undefined VGPR".into());
-        }
-    }
-    Ok(flags | if ar_xy { AR_TO_RG } else { 0 })
+    Ok((flags, defined))
 }
 
 /// Only complete P1/P2 pairs using the original perspective-center I/J.

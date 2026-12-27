@@ -3015,6 +3015,9 @@ TEST(orbis_gfx10_submit_graphics)
     memcpy(regs, commands + prefix, 44);
     p.graphics = flat;
     flat[0].requirements &= ~RL_ORBIS_GS_RAW_BUFFER;
+    flat[1].requirements |= RL_ORBIS_PS_MRT;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "multiple render targets"));
+    flat[1].requirements &= ~RL_ORBIS_PS_MRT;
     flat[1].requirements |= RL_ORBIS_PS_NO_LIVE_INPUTS;
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM0 requirements"));
     flat[1].requirements &= ~RL_ORBIS_PS_NO_LIVE_INPUTS;
