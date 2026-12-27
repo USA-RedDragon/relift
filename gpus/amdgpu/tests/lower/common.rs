@@ -300,7 +300,17 @@ pub fn run_invocation(
 ) -> Ran {
     let spv = lower_with(words, o).expect("lower");
     spirv_val(&spv);
-    let m = Module::parse(&spv);
+    execute_module(&spv, o, inv, group, index)
+}
+
+pub fn execute_module(
+    spv: &[u32],
+    o: &Options,
+    inv: &Invocation,
+    group: [u32; 3],
+    index: u32,
+) -> Ran {
+    let m = Module::parse(spv);
     let bytes = |w: &[u32]| -> Vec<u8> { w.iter().flat_map(|x| x.to_le_bytes()).collect() };
     let abi_at = 0x1_0000u64;
     let mem_at = 0x10_0000u64;

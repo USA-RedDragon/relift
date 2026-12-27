@@ -15,6 +15,55 @@ use relift_gpu_nv::spirv::norm_f32;
 
 const ONE: u32 = 0x3f80_0000;
 
+#[test]
+fn single_triangle_ngg() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    let words = prog(&[
+        vec![0x9390_ff03, 0x80008],
+        vec![0x8713_ff03, 255],
+        sop2(30, 17, 16, int(12)),
+        sop2(16, 124, 17, 19),
+        sopp(16, 9),
+        sop2(3, 18, int(64), 16),
+        sop2(33, EXEC_LO, int(-1), 18),
+        exp(20, 1, true, false, [0; 4]),
+        sop2(3, 21, int(64), 19),
+        sop2(33, EXEC_LO, int(-1), 21),
+        vop1(5, 6, v(5)),
+        vop1(1, 9, 242),
+        exp(13, 4, false, false, [0, 0, 8, 0]),
+        exp(12, 15, true, false, [6, 9, 6, 9]),
+    ]);
+    let o = Options::graphics(Stage::Geometry, 0, 0);
+    let program = Isa::Ps5.decode_all(&words).unwrap();
+    let spv = Isa::Ps5.lower(&program, &o).unwrap();
+    spirv_val(&spv);
+    let inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![0; 4],
+        inputs: vec![(builtin(1, 42), vec![2]), (builtin(1, 43), vec![0])],
+        outputs: vec![(builtin(3, 0), 4)],
+    };
+    assert_eq!(
+        execute_module(&spv, &o, &inv, [0; 3], 0).outputs[0],
+        [f(2.0), ONE, f(2.0), ONE]
+    );
+    for (at, bit) in [
+        (1, 1),
+        (5, 1),
+        (6, 1),
+        (8, 1),
+        (10, 1),
+        (12, 1),
+        (16, 1 << 16),
+    ] {
+        let mut bad = words.clone();
+        bad[at] ^= bit;
+        let p = Isa::Ps5.decode_all(&bad).unwrap();
+        assert!(Isa::Ps5.lower(&p, &o).is_err(), "word {at}");
+    }
+}
+
 /// A V#: `dst` the four DST_SEL fields, `oob` OOB_SELECT.
 fn vsharp(base: u32, stride: u32, num: u32, format: u32, dst: [u32; 4], oob: u32) -> [u32; 4] {
     [

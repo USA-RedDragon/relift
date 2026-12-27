@@ -84,6 +84,73 @@ fn a_graphics_call_binds_its_header_and_program() {
         )
         .unwrap()
     };
+    let mut primitive = image.clone();
+    primitive[218] = 2;
+    let shader = [
+        0x9390_ff03u32,
+        0x80008,
+        0x8713_ff03,
+        255,
+        0x8f118c10,
+        0x887c1311,
+        0xbf800000,
+        0xbf900009,
+        0x819210c0,
+        0x90fe12c1,
+        0xf8000941,
+        0,
+        0x819513c0,
+        0x90fe15c1,
+        0x361a0a81,
+        0x361c0a82,
+        0x341a1a82,
+        0x341c1c81,
+        0x4a1a1ac1,
+        0x4a1c1cc1,
+        0x7e140b0d,
+        0x7e160b0e,
+        0x7e1802f2,
+        0x7e1e0280,
+        0xf80000d4,
+        0x80000,
+        0xf80008cf,
+        0xc0f0b0a,
+        0xbf810000,
+    ];
+    primitive[196..200].copy_from_slice(&(shader.len() as u32 * 4).to_le_bytes());
+    for (at, words) in [
+        (256, &[6, 0, 200, 0, 201, 0, 138, 0, 139, 0][..]),
+        (
+            320,
+            &[
+                0x1b1, 128, 0x1c3, 0x44, 0x207, 0x1240000, 0x1c2, 1, 0x2d3, 1, 0x2e4, 0,
+            ],
+        ),
+        (512, &shader),
+    ] {
+        for (dst, word) in primitive[at..].as_chunks_mut::<4>().0.iter_mut().zip(words) {
+            dst.copy_from_slice(&word.to_le_bytes());
+        }
+    }
+    primitive[220] = 6;
+    primitive[256] = 0x80;
+    primitive[296] = 0x80;
+    primitive[300] = 2;
+    let mut duplicate = primitive.clone();
+    duplicate[296] = 138;
+    assert!(emit(duplicate).contains(".graphics_count = 0"));
+    let mut context = primitive.clone();
+    for at in [352, 360] {
+        context[at..at + 4].copy_from_slice(&6u32.to_le_bytes());
+    }
+    assert!(emit(context).contains(".graphics_count = 0"));
+    let variants = emit(primitive.clone());
+    assert_eq!(variants.matches(".stage = 2,").count(), 2);
+    for wave in [32, 64] {
+        assert!(variants.contains(&format!(".wave_size = {wave}")));
+    }
+    primitive[324] = 0;
+    assert!(emit(primitive).contains(".graphics_count = 0"));
     let text = emit(image.clone());
     assert!(text.contains(".graphics = graphics, .graphics_count = 1"));
     assert!(text.contains("0x07230203,"));

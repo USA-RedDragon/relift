@@ -52,6 +52,7 @@ mod export;
 mod format;
 mod lds;
 mod mimg;
+mod ngg;
 mod salu;
 mod smem;
 mod tx;
@@ -66,6 +67,8 @@ pub enum Stage {
     Vertex,
     Pixel,
     Compute,
+    /// On PS5, single-wave NGG passthrough: one AUTO triangle at base zero,
+    /// one instance at layer zero, no amplification, parameters or streamout.
     Geometry,
     Hull,
     Domain,
@@ -201,6 +204,9 @@ impl Lower for Isa {
                     )));
                 }
             }
+        }
+        if *self == Isa::Ps5 && options.stage == Stage::Geometry {
+            return ngg::lower(program, options);
         }
         tx::lower(program, options).map_err(|LowerError::Unsupported(why)| {
             if let Some(reason) = why.strip_prefix("gfx10_3:") {

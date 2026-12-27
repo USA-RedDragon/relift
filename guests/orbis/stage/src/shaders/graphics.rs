@@ -1,5 +1,4 @@
-//! Direct x64 call arguments and AGC v24 pixel variants. Only accept a
-//! lane-local sequence that overwrites every exported VGPR before use.
+//! Direct x64 call arguments and AGC v24 pixel and single-triangle primitive variants.
 
 use super::{BoxError, Inst, Isa, Lower, Options, at, reachable, word};
 use relift_gpu_amdgpu::lower::Stage;
@@ -9,7 +8,8 @@ use std::fmt::Write;
 type Loads<'a> = &'a [(u64, &'a [u8])];
 
 #[derive(Ord, PartialOrd, Eq, PartialEq)]
-struct Pixel {
+struct Variant {
+    stage: u8,
     code: Vec<u32>,
     users: u32,
     mode: u32,
@@ -21,7 +21,7 @@ struct Pixel {
 
 #[derive(Default)]
 pub(super) struct Catalog {
-    entries: BTreeMap<Pixel, (u64, Vec<u32>)>,
+    entries: BTreeMap<Variant, (u64, Vec<u32>)>,
     omitted: BTreeMap<String, usize>,
 }
 
@@ -51,7 +51,8 @@ fn table(
     let mut regs = BTreeMap::new();
     for pair in data.as_chunks::<8>().0 {
         let reg = word(pair);
-        if reg != 6 && regs.insert(reg, word(&pair[4..])).is_some() {
+        let checksum = matches!((field, h[90], reg), (32, 1, 6) | (32, 2, 0x80));
+        if !checksum && regs.insert(reg, word(&pair[4..])).is_some() {
             return None;
         }
     }
@@ -112,9 +113,6 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String>
 
 impl Catalog {
     fn add(&mut self, loads: Loads<'_>, addr: u64, pc: u64, h: &[u8]) -> Result<(), String> {
-        if h[90] != 1 {
-            return Err("NGG primitive stage".into());
-        }
         let len = word(&h[68..]) as usize;
         if !pc.is_multiple_of(256) || len == 0 || !len.is_multiple_of(4) {
             return Err("unaligned entry or invalid code extent".into());
@@ -124,6 +122,43 @@ impl Catalog {
             .ok_or("code outside file-backed load")?;
         let sh = table(loads, addr, h, 32, usize::from(h[92])).ok_or("invalid SH table")?;
         let ctx = table(loads, addr, h, 24, 6).ok_or("invalid context prefix")?;
+        let (code, program) = reachable(data)?;
+        if h[90] == 2 {
+            if sh.get(&0xc8) != Some(&0) || sh.get(&0xc9) != Some(&0) {
+                return Err("NGG ES program registers".into());
+            }
+            for (reg, value, name) in [
+                (0x1b1, 0x80, "SPI_VS_OUT_CONFIG"),
+                (0x1c3, 0x44, "SPI_SHADER_POS_FORMAT"),
+                (0x207, 0x1240000, "PA_CL_VS_OUT_CNTL"),
+            ] {
+                if ctx.get(&reg) != Some(&value) {
+                    return Err(format!("NGG {name}"));
+                }
+            }
+            let mode = sh.get(&0x8a).ok_or("SPI_SHADER_PGM_RSRC1_GS")? & 0x8ff000;
+            let rsrc2 = *sh.get(&0x8b).ok_or("SPI_SHADER_PGM_RSRC2_GS")?;
+            if rsrc2 & ((31 << 1) | (1 << 27)) != 0 || mode & 0x3000 != 0 {
+                return Err("NGG user SGPRs or non-nearest rounding".into());
+            }
+            let spv = Isa::Ps5
+                .lower(&program, &Options::graphics(Stage::Geometry, 0, 0))
+                .map_err(|e| e.to_string())?;
+            for wave in [32, 64] {
+                let key = Variant {
+                    stage: 2,
+                    code: code.clone(),
+                    users: 0,
+                    mode,
+                    inputs: 0,
+                    colour: 0,
+                    wave,
+                    requirements: 0,
+                };
+                self.entries.entry(key).or_insert_with(|| (pc, spv.clone()));
+            }
+            return Ok(());
+        }
         if sh.get(&8) != Some(&0) || sh.get(&9) != Some(&0) {
             return Err("PS program registers".into());
         }
@@ -143,9 +178,9 @@ impl Catalog {
             64
         };
         let mode = sh.get(&10).ok_or("SPI_SHADER_PGM_RSRC1_PS")? & 0x8ff000;
-        let (code, program) = reachable(data)?;
         let requirements = independent(&program, users, colour)?;
-        let key = Pixel {
+        let key = Variant {
+            stage: 1,
             code,
             users,
             mode,
@@ -202,8 +237,8 @@ impl Catalog {
             }
             writeln!(
                 rows,
-                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = 1, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {} }},",
-                key.users, key.mode, key.inputs, key.colour, key.wave, key.requirements
+                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {} }},",
+                key.stage, key.users, key.mode, key.inputs, key.colour, key.wave, key.requirements
             )?;
         }
         writeln!(
