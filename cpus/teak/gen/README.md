@@ -32,4 +32,15 @@ cargo run -p relift-cpu-teak-gen -- control > cpus/teak/src/lift/control.rs
 TEAKRA=/path/to/the/pinned/checkout bash cpus/teak/gen/differential.sh
 ```
 
-The second command is an offline Linux x86-64 check using Clang, C++20 and the cached Cargo dependencies. It tests NOP, the eight control loads, interrupt enables, signed EXT/SV immediate loads, PRPAGE, Viterbi clears product clears and two-word R6/REPC/STEPI0/STEPJ0 loads. `control.cpp` runs Teakra for one instruction with no pending interrupts or repeats, for every word in those forms and eight deterministic random initial states per word. Branches use all 64 absolute forms and four relative offsets at all 16 conditions. The flag slot packs FZ, FM, FN, FC0, FV, FE, FLM, FVL, FR, IU0 and IU1 from bit zero up. Separately, `emit.rs` lifts the same words to IR and emits one C function per word. The harness uses the emitter test convention of borrowing ARM64 ABI slots as storage only. It compares all 28 register slots and the next PC. SV page, SP to R6 and R7-relative REPC transfers additionally check exactly one bus access, its word address, direction and data against ordinary Teakra RAM. Teakra is never linked to the generated functions or the guest runtime.
+The second command is an offline Linux x86-64 check using Clang, C++20 and the cached Cargo dependencies. `emit.rs` lifts cases to IR and emits C functions and an input list. `control.cpp` runs Teakra separately for one instruction per case, with no pending interrupt or repeat. The C harness borrows the ARM64 emitter test ABI for dispatch only. It compares 47 register slots, the next PC, and each bus access including direction, count, address and value. The flag slot packs FZ, FM, FN, FC0, FV, FE, FLM, FVL, FR, IU0 and IU1 from bit zero up. Teakra never links to lifted functions or the guest runtime.
+
+The differential covers 51,336 initial states. This includes 2,880 arithmetic opcodes with eight states each (random registers plus accumulator boundary cases). For page addresses and short literals the sample uses zero, the signed boundary pair and all ones. All other arithmetic operand selectors are included, except the named stops below. Separate Rust tests check lifting and IR verification for every arithmetic opcode. Branches use every absolute selector and four relative offsets for all 16 predicates. The other classes include all control loads, interrupt enables, EXT/SV, PRPAGE, Viterbi and product clears, two-word register loads, and SV/REPC/SP data transfers. The bus comparison uses ordinary RAM, not device registers.
+
+## Arithmetic stops
+
+The pinned oracle does not define the following combinations. They reject lifting before any effects:
+
+- `teak.arithmetic.pc-bus`: PC as ALM or ALB register operand.
+- `teak.alm.undefined-wide-source`: P, A0 or A1 outside OR, AND, XOR, ADD, CMP and SUB.
+- `teak.alb.full-accumulator`: A0 or A1 instead of a high/low half.
+- `teak.alb.reserved-stt`: selector 3 in the STT/MOD group.

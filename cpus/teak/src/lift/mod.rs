@@ -1,5 +1,6 @@
 use relift_ir::{Block, Builder, Exit, Flow, Next, Reg, RegDecl, RegFile, Width};
 
+mod alu;
 mod control;
 
 mod rt {
@@ -38,10 +39,29 @@ const STEPJ0: Reg = Reg(24);
 const FLAGS: Reg = Reg(25);
 const R7: Reg = Reg(26);
 const SP: Reg = Reg(27);
+const A0: Reg = Reg(28);
+const A1: Reg = Reg(29);
+const B0: Reg = Reg(30);
+const B1: Reg = Reg(31);
+const R0: Reg = Reg(32);
+const R1: Reg = Reg(33);
+const R2: Reg = Reg(34);
+const R3: Reg = Reg(35);
+const R4: Reg = Reg(36);
+const R5: Reg = Reg(37);
+const Y0: Reg = Reg(38);
+const X0: Reg = Reg(39);
+const LC: Reg = Reg(40);
+const M0: Reg = Reg(41);
+const M1: Reg = Reg(42);
+const M2: Reg = Reg(43);
+const M3: Reg = Reg(44);
+const STT2: Reg = Reg(45);
+const FC1: Reg = Reg(46);
 
 /// Control register slots. The architectural field widths are enforced by the model.
 pub fn registers() -> RegFile {
-    static DECLS: [RegDecl; 28] = [
+    static DECLS: [RegDecl; 47] = [
         RegDecl {
             name: "ps0",
             width: Width::W16,
@@ -154,6 +174,82 @@ pub fn registers() -> RegFile {
             name: "sp",
             width: Width::W16,
         },
+        RegDecl {
+            name: "a0",
+            width: Width::W64,
+        },
+        RegDecl {
+            name: "a1",
+            width: Width::W64,
+        },
+        RegDecl {
+            name: "b0",
+            width: Width::W64,
+        },
+        RegDecl {
+            name: "b1",
+            width: Width::W64,
+        },
+        RegDecl {
+            name: "r0",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "r1",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "r2",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "r3",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "r4",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "r5",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "y0",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "x0",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "lc",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "m0",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "m1",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "m2",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "m3",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "stt2",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "fc1",
+            width: Width::W16,
+        },
     ];
     RegFile::new("teak", &DECLS)
 }
@@ -230,6 +326,9 @@ pub fn lift_words(pc: u32, words: &[u16]) -> Result<Block, u16> {
     };
     let mut b = Builder::new(registers(), Width::W32, u64::from(pc));
     let mut next = Next::Const(u64::from(pc.wrapping_add(len as u32) & 0x3ffff));
+    if crate::named_stop(word).is_some() {
+        return Err(word);
+    }
     if !control::control(&mut b, id, raw, &mut next) {
         return Err(word);
     }

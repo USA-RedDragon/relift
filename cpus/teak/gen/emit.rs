@@ -35,7 +35,7 @@ impl Frontend for Check {
         &["relift/arm64/abi.h"]
     }
     fn home(&self, r: Reg) -> Home {
-        Home::Field(format!("c->x[{}]", r.index()))
+        Home::Field(format!("teak_regs[{}]", r.index()))
     }
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
         match name {
@@ -81,8 +81,19 @@ impl Frontend for Check {
 }
 fn main() {
     let dir = PathBuf::from(std::env::args_os().nth(1).unwrap());
+    let mut inputs = String::new();
     let blocks: Vec<_> = (0..=u16::MAX)
         .filter(|&word| {
+            if let Some((id @ 4..=47, _, _)) = decode(word) {
+                if relift_cpu_teak::named_stop(word).is_some() {
+                    return false;
+                }
+                return match id {
+                    4 | 26 | 31 => matches!(word & 255, 0 | 127 | 128 | 255),
+                    27 => matches!(word & 127, 0 | 63 | 64 | 127),
+                    _ => true,
+                };
+            }
             matches!(word & 0xfff0, 0x5020 | 0x53e0 | 0x5400 | 0x57e0)
                 || matches!(
                     decode(word),
@@ -110,6 +121,7 @@ fn main() {
         })
         .map(|word| {
             let imm = word.wrapping_mul(0x91af) ^ 0xaaaa | 1;
+            writeln!(inputs, "{word} {} {imm}", decode(word).unwrap().0).unwrap();
             let block = Check
                 .lift(
                     &[word.to_le_bytes(), imm.to_le_bytes()].concat(),
@@ -120,6 +132,7 @@ fn main() {
             (word, block)
         })
         .collect();
+    relift_cache::write_if_changed(&dir.join("inputs"), inputs.as_bytes()).unwrap();
     let mut table = String::from("#include <relift/arm64/abi.h>\n");
     let functions: Vec<_> = blocks
         .iter()

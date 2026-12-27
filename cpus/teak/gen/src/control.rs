@@ -12,6 +12,35 @@ struct Teak;
 
 impl Cpu for Teak {
     fn cut(g: &mut Gen<'_, Self>, name: &str, args: &[V], _: Option<u32>) -> R<Option<V>> {
+        let method = match name {
+            "AlmPage" => "alm_page",
+            "AlmStep" => "alm_step",
+            "AlmReg" => "alm_reg",
+            "AlmR6" => "alm_r6",
+            "AluAbs" => "alu_abs",
+            "AluOffset" => "alu_offset",
+            "AluImmediate" => "alu_immediate",
+            "AluByte" => "alu_byte",
+            "OrAcc" => "or_acc",
+            "AlbPage" => "alb_page",
+            "AlbStep" => "alb_step",
+            "AlbReg" => "alb_reg",
+            "AlbR6" => "alb_r6",
+            "AlbStatus" => "alb_status",
+            "AccSum" => "acc_sum",
+            "ProductSum" => "product_sum",
+            _ => "",
+        };
+        if !method.is_empty() {
+            g.used_cut.insert("Arithmetic");
+            let params = args
+                .iter()
+                .map(|a| g.sx(a))
+                .collect::<R<Vec<_>>>()?
+                .join(", ");
+            g.effect(format!("alu::State::new(b).{method}({params});"));
+            return Ok(Some(V::Unit));
+        }
         match name {
             "DataRead" => {
                 let addr = g.dx(&args[0])?;
@@ -129,7 +158,7 @@ pub fn generate() -> String {
                 panic!("constructor")
             };
             let id = ctor[1..4].parse::<usize>().unwrap();
-            if !matches!(id, 0 | 104 | 105 | 120..=127 | 166 | 167 | 200 | 227 | 261 | 263 | 283 | 207..=210 | 212 | 232..=235 | 237 | 307..=309 | 314..=316)
+            if !matches!(id, 0 | 4..=47 | 104 | 105 | 120..=127 | 166 | 167 | 200 | 227 | 261 | 263 | 283 | 207..=210 | 212 | 232..=235 | 237 | 307..=309 | 314..=316)
             {
                 continue;
             }
@@ -142,14 +171,21 @@ pub fn generate() -> String {
         model.define("control", clauses);
         for p in stage::clauses(&model, "control", bits) {
             let id = ids[p.index];
+            let pattern = if (23..=27).contains(&id) {
+                format!("{id} if w & {:#x} == {:#x}", p.mask, p.value)
+            } else {
+                id.to_string()
+            };
             let template = stage::template::<Teak>(&model, &Control(p, bits)).unwrap();
-            writeln!(out, "        {id} => {{").unwrap();
+            writeln!(out, "        {pattern} => {{").unwrap();
             for line in template.lines {
                 if let Line::Stmt(s) = line {
                     writeln!(
                         out,
                         "            {}",
-                        s.to_string().replace("(w >> 0)", "w")
+                        s.to_string()
+                            .replace("(w >> 0)", "w")
+                            .replace("(0x0u128 << 1) | ", "")
                     )
                     .unwrap();
                 }

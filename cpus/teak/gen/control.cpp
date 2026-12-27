@@ -30,82 +30,116 @@ int main() {
                             (unsigned(state.iu[0]) << 9) |
                             (unsigned(state.iu[1]) << 10));
         std::printf(" %u %u", unsigned(state.r[7]), unsigned(state.sp));
+        for (auto v : {state.a[0], state.a[1], state.b[0], state.b[1]})
+            std::printf(" %llu", static_cast<unsigned long long>(v));
+        for (unsigned i = 0; i < 6; ++i) std::printf(" %u", unsigned(state.r[i]));
+        std::printf(" %u %u %u %u %u %u %u %u %u", unsigned(state.y[0]), unsigned(state.x[0]),
+                    unsigned(state.Lc()), state.Get<Teakra::mod0>() & 0x3ffu,
+                    state.Get<Teakra::mod1>() & 0xf000u, unsigned(state.Get<Teakra::mod2>()),
+                    state.Get<Teakra::mod3>() & 0xef7fu, state.Get<Teakra::stt2>() & 0xf00fu,
+                    unsigned(state.fc1));
     };
-    for (auto [base, size] : {std::pair{0, 1}, {0x4d80, 4}, {0xdb80, 128}, {0xdf80, 128},
-                              {0x0400, 256}, {0x0200, 512}, {0x0a00, 512}, {0xd7d8, 8},
-                              {0x0010, 16}, {0x43c0, 1}, {0x4380, 1}, {0x2900, 256}, {0x2d00, 256},
-                              {0x3900, 256}, {0x3d00, 256}, {0x0500, 256}, {0x5dd0, 16},
-                              {0x5f45, 3}, {0x5dfd, 3}, {0x0023, 1}, {0x0001, 1}, {0x8971, 1}, {0x8979, 1},
-                              {0x4180, 64}, {0x5020, 16}, {0x53e0, 16}, {0x5400, 16}, {0x57e0, 16},
-                              {0x6d00, 256}, {0x7d00, 256}, {0xd3c8, 8}, {0xd2dc, 4}, {0xd6dc, 4},
-                              {0xd29c, 4}, {0xd69c, 4}}) {
-        for (int word = base; word < base + size; ++word) {
-            const unsigned pc = word * 4;
-            memory.ProgramWrite(pc, word);
-            const unsigned imm = (((unsigned(word) * 0x91afu) ^ 0xaaaau) | 1) & 65535;
-            memory.ProgramWrite(pc + 1, imm);
-            for (int trial = 0; trial < 8; ++trial) {
-                state.pc = pc;
-                state.fz = rng() & 1;
-                state.fm = rng() & 1;
-                state.fn = rng() & 1;
-                state.fc0 = rng() & 1;
-                state.fv = rng() & 1;
-                state.fe = rng() & 1;
-                state.flm = rng() & 1;
-                state.fvl = rng() & 1;
-                state.fr = rng() & 1;
-                state.iu[0] = rng() & 1;
-                state.iu[1] = rng() & 1;
+    unsigned word, form, imm;
+    while (std::scanf("%u%u%u", &word, &form, &imm) == 3) {
+        const unsigned pc = word * 4;
+        memory.ProgramWrite(pc, word);
+        memory.ProgramWrite(pc + 1, imm);
+        for (int trial = 0; trial < 8; ++trial) {
+            state = {};
+            state.Set<Teakra::mod0>(rng());
+            state.Set<Teakra::mod1>(rng());
+            state.Set<Teakra::mod2>(rng());
+            state.Set<Teakra::mod3>(rng());
+            state.Lc() = rng();
+            state.fc1 = rng() & 1;
+            state.x[0] = rng();
+            state.y[0] = rng();
+            for (auto& v : state.r) v = rng();
+            auto random_acc = [&]() -> uint64_t {
+                uint64_t raw = ((uint64_t(rng() & 255) << 32) | rng());
+                if (trial == 0) raw = 0;
+                if (trial == 1) raw = 0x7fffffffff;
+                if (trial == 2) raw = 0x8000000000;
+                return raw & (1ull << 39) ? raw | 0xffffff0000000000ull : raw;
+            };
+            for (auto& v : state.a) v = random_acc();
+            for (auto& v : state.b) v = random_acc();
+            state.pc = pc;
+            state.fz = rng() & 1;
+            state.fm = rng() & 1;
+            state.fn = rng() & 1;
+            state.fc0 = rng() & 1;
+            state.fv = rng() & 1;
+            state.fe = rng() & 1;
+            state.flm = rng() & 1;
+            state.fvl = rng() & 1;
+            state.fr = rng() & 1;
+            state.iu[0] = rng() & 1;
+            state.iu[1] = rng() & 1;
 
-                state.r[6] = rng();
-                state.repc = rng();
-                state.stepi0 = rng();
-                state.stepj0 = rng();
-                state.prpage = 0;
-                for (auto& v : state.ext) v = rng();
-                state.sv = rng();
-                state.vtr0 = rng();
-                state.vtr1 = rng();
-                for (auto& v : state.p) v = rng();
-                for (auto& v : state.pe) v = rng() & 1;
-                state.ps[0] = rng() & 3;
-                state.ps[1] = rng() & 3;
-                state.stepi = rng() & 127;
-                state.stepj = rng() & 127;
-                state.page = rng() & 255;
-                state.modi = rng() & 511;
-                state.modj = rng() & 511;
-                state.pcmhi = rng() & 3;
-                state.ie = rng() & 1;
-                unsigned addr = rng() & 0x7fff;
-                state.sp = rng();
-                state.r[7] = rng();
-                unsigned kind = 0;
-                switch (base) {
-                case 0x6d00: case 0x7d00:
-                    state.page &= 127;
-                    addr = (state.page << 8) | (word & 255);
-                    kind = base == 0x6d00 ? 1 : 2;
-                    break;
-                case 0xd3c8: case 0xd2dc: case 0xd6dc:
-                    state.r[7] = addr - imm;
-                    kind = base == 0xd3c8 ? 2 : 1;
-                    break;
-                case 0xd29c: case 0xd69c:
-                    state.sp = addr;
-                    kind = 1;
-                    break;
+            state.r[6] = rng();
+            state.repc = rng();
+            state.stepi0 = rng();
+            state.stepj0 = rng();
+            state.prpage = 0;
+            for (auto& v : state.ext) v = rng();
+            state.sv = rng();
+            state.vtr0 = rng();
+            state.vtr1 = rng();
+            for (auto& v : state.p) v = rng();
+            for (auto& v : state.pe) v = rng() & 1;
+            state.ps[0] = rng() & 3;
+            state.ps[1] = rng() & 3;
+            state.stepi = rng() & 127;
+            state.stepj = rng() & 127;
+            state.page = rng() & 255;
+            state.modi = rng() & 511;
+            state.modj = rng() & 511;
+            state.pcmhi = rng() & 3;
+            state.ie = rng() & 1;
+            unsigned addr = rng() & 0x7fff;
+            state.sp = rng();
+            state.r[7] = rng();
+            unsigned kind = 0;
+            const auto op = (word >> 9) & 7;
+            const bool modify = op <= 3 || op == 7;
+            switch (form) {
+            case 4: case 31: case 200: case 227:
+                state.page &= 127;
+                addr = (state.page << 8) | (word & 255);
+                kind = form == 227 ? 2 : form == 31 && modify ? 3 : 1;
+                break;
+            case 5: case 32: {
+                const unsigned r = word & 7;
+                unsigned original = addr;
+                if (state.br[r] && !state.m[r]) {
+                    original = 0;
+                    for (unsigned bit = 0; bit < 16; ++bit)
+                        original |= ((addr >> bit) & 1) << (15 - bit);
                 }
-                const unsigned before = rng() & 65535;
-                if (kind) memory.DataWrite(addr, before);
-                std::printf("%d", word);
-                dump();
-                cpu.Run(1);
-                dump();
-                std::printf(" %u %u %u %u %u\n", state.pc, kind, addr, before,
-                            kind ? unsigned(memory.DataRead(addr)) : before);
+                state.r[r] = original;
+                kind = form == 32 && modify ? 3 : 1;
+                break;
             }
+            case 23: addr = imm; kind = 1; break;
+            case 24: case 261: case 263:
+                state.r[7] = addr - imm;
+                kind = form == 261 ? 2 : 1;
+                break;
+            case 27:
+                state.r[7] = addr - (int(word & 127) - ((word & 64) ? 128 : 0));
+                kind = 1;
+                break;
+            case 283: state.sp = addr; kind = 1; break;
+            }
+            const unsigned before = rng() & 65535;
+            if (kind) memory.DataWrite(addr, before);
+            std::printf("%u", word);
+            dump();
+            cpu.Run(1);
+            dump();
+            std::printf(" %u %u %u %u %u\n", state.pc, kind, addr, before,
+                        kind ? unsigned(memory.DataRead(addr)) : before);
         }
     }
 }

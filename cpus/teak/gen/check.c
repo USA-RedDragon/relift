@@ -3,10 +3,11 @@
 #include <stdlib.h>
 
 extern const rl_fn cases[65536];
+uint64_t teak_regs[47];
 static unsigned target, access_kind, access_addr, data;
 uint16_t teak_data_read(uint16_t addr) {
-    if (access_kind != 1 || addr != access_addr) abort();
-    access_kind = 0;
+    if ((access_kind != 1 && access_kind != 3) || addr != access_addr) abort();
+    access_kind &= 2;
     return (uint16_t)data;
 }
 void teak_data_write(uint16_t addr, uint16_t value) {
@@ -25,17 +26,17 @@ int main(void) {
     while (scanf("%u", &word) == 1) {
         if (word > 65535 || !cases[word]) return 1;
         rl_ctx c = {0};
-        enum { slots = 28 };
-        unsigned values[2 * slots + 1];
-        for (unsigned i = 0; i < 2 * slots + 1; i++) if (scanf("%u", &values[i]) != 1) return 2;
-        for (unsigned i = 0; i < slots; i++) c.x[i] = values[i];
+        enum { slots = 47 };
+        unsigned long long values[2 * slots + 1];
+        for (unsigned i = 0; i < 2 * slots + 1; i++) if (scanf("%llu", &values[i]) != 1) return 2;
+        for (unsigned i = 0; i < slots; i++) teak_regs[i] = values[i];
         unsigned after;
         if (scanf("%u%u%u%u", &access_kind, &access_addr, &data, &after) != 4) return 5;
         target = 0;
         if (cases[word](&c, mem) != RL_OK || target != values[2 * slots]) return 3;
         for (unsigned i = 0; i < slots; i++) {
-            if (c.x[i] != values[slots + i]) {
-                fprintf(stderr, "%04x slot %u: expected %u, got %llu\n", word, i, values[slots+i], (unsigned long long)c.x[i]);
+            if (teak_regs[i] != values[slots + i]) {
+                fprintf(stderr, "%04x slot %u: expected %llu, got %llu\n", word, i, values[slots+i], (unsigned long long)teak_regs[i]);
                 return 4;
             }
         }
@@ -43,5 +44,5 @@ int main(void) {
         ++rows;
     }
     printf("%u random states compared\n", rows);
-    return rows != 28296;
+    return rows != 51336;
 }
