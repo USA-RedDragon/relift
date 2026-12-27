@@ -25,6 +25,7 @@ struct Variant {
     colour: u32,
     wave: u32,
     requirements: u32,
+    raw_quads: u32,
     raw: Option<relift_gpu_amdgpu::lower::RawWindow>,
     indirect: Option<indirect::Record>,
 }
@@ -370,6 +371,7 @@ impl Catalog {
                         | flags
                         | if raw.is_some() { RAW_BUFFER } else { 0 },
                     raw,
+                    raw_quads: 0,
                     indirect: None,
                 };
                 self.entries.entry(key).or_insert_with(|| (pc, spv.clone()));
@@ -448,6 +450,7 @@ impl Catalog {
                 wave,
                 requirements,
                 raw: None,
+                raw_quads: 0,
                 indirect: Some(record),
             };
             self.entries.entry(key).or_insert((pc, spv));
@@ -506,6 +509,7 @@ impl Catalog {
             wave,
             requirements: requirements | if resolved.is_some() { 1024 } else { 0 },
             raw: None,
+            raw_quads: 0,
             indirect: resolved.as_ref().map(|(record, _)| *record),
         };
         if let std::collections::btree_map::Entry::Vacant(slot) = self.entries.entry(key) {
@@ -638,6 +642,11 @@ impl Catalog {
                 c.push_str("};\n");
             }
             let raw=key.raw.map(|r|format!(", .raw_pair = {}, .raw_base_lshift = {}, .raw_size_word = {}, .raw_size_rshift = {}, .raw_size_lshift = {}",r.pair,r.base_lshift,r.size_word,r.size_rshift,r.size_lshift)).unwrap_or_default();
+            let quads = if key.raw_quads != 0 {
+                format!(", .raw_quads = {},", key.raw_quads)
+            } else {
+                String::new()
+            };
             let clamp = if key.stage == 1 && key.requirements & 8192 != 0 {
                 format!(", .dx10_clamp_key = {}", 1 + ((key.mode >> 21) & 1))
             } else {
@@ -645,7 +654,7 @@ impl Catalog {
             };
             writeln!(
                 rows,
-                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {}{raw}{clamp} }},",
+                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {}{raw}{clamp}{quads} }},",
                 key.stage, key.users, key.mode, key.inputs, key.colour, key.wave, key.requirements
             )?;
         }

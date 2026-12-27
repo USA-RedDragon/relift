@@ -56,6 +56,24 @@ fn legacy_vertex_routes_mask_observers_only() {
 }
 
 #[test]
+fn vertex_union_keeps_all_user_descriptors() {
+    for wave_read in [0x7e080280, 0x7e08027e] {
+        let body = [wave_read, 0xe0301000, 0x80020503, 0xe0301000, 0x80000403];
+        let words = [&body[..], &END].concat();
+        let c = catalog(&words, 12);
+        assert_eq!(c.entries.len(), 2, "{:?}", c.omitted);
+        let mut emitted = String::new();
+        c.emit(&mut emitted).unwrap();
+        assert_eq!(emitted.matches(".raw_quads = 5,").count(), 2);
+        for key in c.entries.keys() {
+            let raw = key.raw.unwrap();
+            assert_eq!((raw.pair, raw.size_word), (1, 3));
+        }
+        assert!(catalog(&words, 11).entries.is_empty());
+    }
+}
+
+#[test]
 fn vertex_branch_loads_a_bounded_descriptor() {
     let body = [0xbf06877e, 0xbf840002, 0xe0301000, 0x80000403];
     let c = catalog(&[&body[..], &END].concat(), 4);

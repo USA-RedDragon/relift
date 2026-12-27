@@ -3,11 +3,11 @@ use relift_gpu_amdgpu::Decode;
 use relift_gpu_amdgpu::lower::{RawWindow, check_vertex_exports, vertex_lane_local, vertex_reader};
 use std::collections::BTreeMap;
 
-/// The runtime snapshots a single V# byte range. Binding 1 always has
+/// The runtime snapshots the contiguous union of V# byte ranges. Binding 1 always has
 /// exactly this range; the ordinary wave access checks apply to every load,
 /// including addresses computed after a branch or a descriptor update.
-fn window(program: &[Inst], users: u32) -> Result<Option<RawWindow>, String> {
-    let mut quad = None;
+fn window(program: &[Inst], users: u32) -> Result<(Option<RawWindow>, u32), String> {
+    let mut bases = 0u32;
     let mut address = false;
     for i in program {
         let q = if i.name().starts_with("BUFFER_LOAD_") {
@@ -21,19 +21,34 @@ fn window(program: &[Inst], users: u32) -> Result<Option<RawWindow>, String> {
             }
             continue;
         };
-        if q + 4 > users || quad.is_some_and(|r| r != q) {
-            return Err("VS needs one user V# window".into());
+        if q + 4 > users {
+            return Err("VS V# window exceeds user SGPRs".into());
         }
-        quad = Some(q);
+        bases |= 1 << q;
     }
-    if address && quad.is_none() {
-        return Err("VS pointer load without bounded V# window".into());
+    if bases == 0 {
+        return if address {
+            Err("VS pointer load without bounded V# window".into())
+        } else {
+            Ok((None, 0))
+        };
     }
-    Ok(quad.map(|q| RawWindow {
-        pair: q + 1,
-        size_word: q + 3,
+    let first = bases.trailing_zeros();
+    let mut quads = 0;
+    if bases.count_ones() > 1 {
+        if bases & !0x1111_1111 != 0 {
+            return Err("VS multiple V# windows require aligned quads".into());
+        }
+        for q in 0..8 {
+            quads |= ((bases >> (4 * q)) & 1) << q;
+        }
+    }
+    let raw = RawWindow {
+        pair: first + 1,
+        size_word: first + 3,
         ..RawWindow::default()
-    }))
+    };
+    Ok((Some(raw), quads))
 }
 
 impl Catalog {
@@ -72,7 +87,7 @@ impl Catalog {
             .collect();
         let program = Isa::Ps5.decode_all(&code).map_err(|e| e.to_string())?;
         check_vertex_exports(&program).map_err(|e| e.to_string())?;
-        let raw = window(&program, users)?;
+        let (raw, raw_quads) = window(&program, users)?;
         for wave in [32, 64] {
             let mut o = Options::graphics(Stage::Vertex, users, 0);
             o.float_mode = (mode >> 12) as u8;
@@ -105,6 +120,7 @@ impl Catalog {
                     | if packed { 16 } else { 0 }
                     | if raw.is_some() { 4 } else { 0 },
                 raw,
+                raw_quads,
                 indirect: None,
             };
             self.entries.entry(key).or_insert((pc, spv));
