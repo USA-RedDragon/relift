@@ -99,6 +99,59 @@ impl Cpu {
 }
 
 #[test]
+fn unpredictable_exclusive_pairs() {
+    use Encoding::{LDREXD_A1, STREXD_A1};
+    use Profile::{V6k, V7};
+
+    let cases = [
+        (V6k, 0xe1bf_ff9f, 0x0275_3534, LDREXD_A1),
+        (V6k, 0xe1af_ff9f, 0x0240_9ce0, STREXD_A1),
+        (V7, 0xe1bf_ff9f, 0x02ec_2b14, LDREXD_A1),
+        (V7, 0x91b3_ff9f, 0x0246_72b0, LDREXD_A1),
+        (V7, 0xe1af_ff9f, 0x021d_5e60, STREXD_A1),
+    ];
+    for (profile, word, pc, enc) in cases {
+        let vec = lift::VecMode {
+            len: if profile == V6k { 2 } else { 1 },
+            stride: 1,
+        };
+        assert_eq!(
+            lift::lift_vec(word, pc, false, profile, vec).err(),
+            Some(LiftError::Unpredictable(enc))
+        );
+    }
+}
+
+#[test]
+fn exclusive_pair_register_constraints() {
+    for profile in [Profile::V6k, Profile::V7] {
+        for word in [
+            0xe1bf_0f9f,
+            0xe1b2_1f9f,
+            0xe1b2_ef9f,
+            0xe1af_0f92,
+            0xe1a1_0f93,
+            0xe1a1_0f9e,
+            0xe1a1_ff92,
+            0xe1a1_1f92,
+            0xe1a1_2f92,
+            0xe1a1_3f92,
+        ] {
+            assert!(
+                matches!(
+                    lift::lift_for(word, 0, false, profile),
+                    Err(LiftError::Unpredictable(_))
+                ),
+                "{word:#x}"
+            );
+        }
+        for word in [0xe1be_cf9f, 0xe1ac_ef9c] {
+            assert!(lift::lift_for(word, 0, false, profile).is_ok(), "{word:#x}");
+        }
+    }
+}
+
+#[test]
 fn every_v6k_class_lifts_and_runs() {
     let v5: Vec<Encoding> = forms_for(Profile::V5te).iter().map(|f| f.0).collect();
     let mut new = 0;

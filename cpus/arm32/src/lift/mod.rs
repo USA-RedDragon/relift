@@ -92,6 +92,19 @@ pub fn lift_vec(
         decode::decode_a32_for(word, profile)
     }
     .ok_or(LiftError::Unallocated(word))?;
+    if matches!(enc, Encoding::LDREXD_A1 | Encoding::STREXD_A1) {
+        let n = (word >> 16) & 15;
+        let d = (word >> 12) & 15;
+        let store = enc == Encoding::STREXD_A1;
+        let t = if store { word & 15 } else { d };
+        if n == 15
+            || t & 1 != 0
+            || t == 14
+            || (store && (d == 15 || d == n || d == t || d == t + 1))
+        {
+            return Err(LiftError::Unpredictable(enc));
+        }
+    }
     let f = generated::template(enc, profile).ok_or(LiftError::Unsupported(enc))?;
     let run = |guard: bool| -> Result<(Builder, St), LiftError> {
         let mut b = Builder::new(regs::regs_for(profile), Width::W32, u64::from(pc));
