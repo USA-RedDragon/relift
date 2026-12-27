@@ -385,6 +385,11 @@ struct Process {
     services: Option<Vec<String>>,
 }
 
+fn save_identity(_input: Input, _bytes: &[u8]) -> Result<String, BoxError> {
+    let project = relift_stage::canonical(Path::new("."))?;
+    Ok(relift_3ds::program::sha256_hex(project.as_os_str().as_encoded_bytes()))
+}
+
 /// `relift build` of the 3DS project in the working directory: discovery,
 /// C emission, and the program compiled and linked with the runtime's 3DS
 /// layer for this host.
@@ -501,8 +506,7 @@ pub fn build(
     } else {
         p.title.clone()
     };
-    let project = relift_stage::canonical(Path::new("."))?;
-    let id = relift_3ds::program::sha256_hex(project.as_os_str().as_encoded_bytes());
+    let id = save_identity(p.input, &p.bytes)?;
     let romfs_file = out.join("romfs.bin");
     let romfs = match relift_3ds::program::romfs_level3(&p.bytes)? {
         Some(level3) => {
@@ -635,6 +639,35 @@ mod tests {
         let c = relift_3ds_formats::synth::ncch(&relift_3ds_formats::synth::NcchSpec::default());
         assert_eq!(kind_of(&c), Some(Input::Cxi));
         assert_eq!(kind_of(&[0u8; 0x200]), None);
+    }
+
+    #[test]
+    fn save_identity_survives_a_project_move() -> Result<(), BoxError> {
+        let root = std::env::temp_dir().join(format!("relift-3ds-save-{}", std::process::id()));
+        let before = root.join("before");
+        let after = root.join("after");
+        std::fs::create_dir_all(&before)?;
+        let bytes = relift_3ds_formats::synth::x3dsx(&relift_3ds_formats::synth::X3dsxSpec {
+            code: vec![0xE12F_FF1E],
+            ..Default::default()
+        });
+        relift_cache::write_if_changed(&before.join("game.3dsx"), &bytes)?;
+        let first = save_identity(Input::X3dsx, &std::fs::read(before.join("game.3dsx"))?)?;
+        std::fs::rename(&before, &after)?;
+        let second = save_identity(Input::X3dsx, &std::fs::read(after.join("game.3dsx"))?)?;
+        std::fs::remove_dir_all(&root)?;
+        assert_eq!(first, second);
+        assert_eq!(first, relift_3ds::program::sha256_hex(&bytes));
+        Ok(())
+    }
+
+    #[test]
+    fn save_identity_prefers_nonzero_ncch_program_id() -> Result<(), BoxError> {
+        let mut image = relift_3ds_formats::synth::ncch(&relift_3ds_formats::synth::NcchSpec::default());
+        assert_eq!(save_identity(Input::Cxi, &image)?, "0004000000123400");
+        image[0x118..0x120].fill(0);
+        assert_eq!(save_identity(Input::Cxi, &image)?, relift_3ds::program::sha256_hex(&image));
+        Ok(())
     }
 
     fn test_font() -> (Vec<u8>, Vec<u32>) {
