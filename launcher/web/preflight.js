@@ -224,6 +224,36 @@ export const schema = {
   "title": "Configuration",
   "type": "object",
   "x-relift-build-types": {
+    "c64": {
+      "default": "release",
+      "enum": [
+        "release",
+        "dev"
+      ],
+      "title": "Build type",
+      "type": "string",
+      "x-relift-help": "Development favors shorter builds.",
+      "x-relift-labels": [
+        "Release",
+        "Development"
+      ],
+      "x-relift-launcher": "settings"
+    },
+    "channelf": {
+      "default": "release",
+      "enum": [
+        "release",
+        "dev"
+      ],
+      "title": "Build type",
+      "type": "string",
+      "x-relift-help": "Development favors shorter builds.",
+      "x-relift-labels": [
+        "Release",
+        "Development"
+      ],
+      "x-relift-launcher": "settings"
+    },
     "gb": {
       "default": "release",
       "enum": [
@@ -269,6 +299,36 @@ export const schema = {
       ],
       "x-relift-launcher": "settings"
     },
+    "genesis": {
+      "default": "release",
+      "enum": [
+        "release",
+        "dev"
+      ],
+      "title": "Build type",
+      "type": "string",
+      "x-relift-help": "Development favors shorter builds.",
+      "x-relift-labels": [
+        "Release",
+        "Development"
+      ],
+      "x-relift-launcher": "settings"
+    },
+    "java": {
+      "default": "release",
+      "enum": [
+        "release",
+        "dev"
+      ],
+      "title": "Build type",
+      "type": "string",
+      "x-relift-help": "Development favors shorter builds.",
+      "x-relift-labels": [
+        "Release",
+        "Development"
+      ],
+      "x-relift-launcher": "settings"
+    },
     "n64": {
       "default": "release",
       "enum": [
@@ -299,7 +359,112 @@ export const schema = {
       ],
       "x-relift-launcher": "settings"
     },
+    "ngp": {
+      "default": "release",
+      "enum": [
+        "release",
+        "dev"
+      ],
+      "title": "Build type",
+      "type": "string",
+      "x-relift-help": "Development favors shorter builds.",
+      "x-relift-labels": [
+        "Release",
+        "Development"
+      ],
+      "x-relift-launcher": "settings"
+    },
+    "odyssey2": {
+      "default": "release",
+      "enum": [
+        "release",
+        "dev"
+      ],
+      "title": "Build type",
+      "type": "string",
+      "x-relift-help": "Development favors shorter builds.",
+      "x-relift-labels": [
+        "Release",
+        "Development"
+      ],
+      "x-relift-launcher": "settings"
+    },
+    "pce": {
+      "default": "release",
+      "enum": [
+        "release",
+        "dev"
+      ],
+      "title": "Build type",
+      "type": "string",
+      "x-relift-help": "Development favors shorter builds.",
+      "x-relift-labels": [
+        "Release",
+        "Development"
+      ],
+      "x-relift-launcher": "settings"
+    },
+    "pokemini": {
+      "default": "release",
+      "enum": [
+        "release",
+        "dev"
+      ],
+      "title": "Build type",
+      "type": "string",
+      "x-relift-help": "Development favors shorter builds.",
+      "x-relift-labels": [
+        "Release",
+        "Development"
+      ],
+      "x-relift-launcher": "settings"
+    },
     "sms": {
+      "default": "release",
+      "enum": [
+        "release",
+        "dev"
+      ],
+      "title": "Build type",
+      "type": "string",
+      "x-relift-help": "Development favors shorter builds.",
+      "x-relift-labels": [
+        "Release",
+        "Development"
+      ],
+      "x-relift-launcher": "settings"
+    },
+    "supervision": {
+      "default": "release",
+      "enum": [
+        "release",
+        "dev"
+      ],
+      "title": "Build type",
+      "type": "string",
+      "x-relift-help": "Development favors shorter builds.",
+      "x-relift-labels": [
+        "Release",
+        "Development"
+      ],
+      "x-relift-launcher": "settings"
+    },
+    "vb": {
+      "default": "release",
+      "enum": [
+        "release",
+        "dev"
+      ],
+      "title": "Build type",
+      "type": "string",
+      "x-relift-help": "Development favors shorter builds.",
+      "x-relift-labels": [
+        "Release",
+        "Development"
+      ],
+      "x-relift-launcher": "settings"
+    },
+    "vectrex": {
       "default": "release",
       "enum": [
         "release",
