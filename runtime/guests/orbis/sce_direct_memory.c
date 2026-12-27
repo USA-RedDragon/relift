@@ -43,6 +43,8 @@ uint64_t h_sceKernelMapDirectMemory(rl_orbis_call *k)
     if (flags & ~(uint32_t)(RL_ORBIS_MAP_FIXED | RL_ORBIS_DIRECT_NO_OVERWRITE | RL_ORBIS_DIRECT_NO_COALESCE))
         rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelMapDirectMemory", "unsupported flags");
     int rc = rl_orbis_direct_map(k->a[0], k->a[1], prot, flags, k->a[4], k->a[5]);
+    if (rc == RL_ORBIS_FIXED_RANGE)
+        rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelMapDirectMemory", "address outside supported guest mapping range");
     if (rc == RL_ORBIS_DIRECT_HOST_PAGE)
         rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelMapDirectMemory", "view exceeds host page granularity");
     if (rc == RL_ORBIS_EOPNOTSUPP)

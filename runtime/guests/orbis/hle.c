@@ -693,7 +693,9 @@ static int start(const rl_orbis_program *p)
         return 64 + 9;
     if (p->native_unit && !rl_cfg()->loaded)
         rl_config_load();
-    if (rl_orbis_init_space(p->app0, p->native_unit != NULL) != 0)
+    const bool want_native = p->native_unit != NULL;
+    int space = p->gfx10 ? rl_orbis_init_ps5_space(p->app0, want_native, p->import_count) : rl_orbis_init_space(p->app0, want_native);
+    if (space != 0)
         return 64 + 1;
     rl_orbis_exit_reset();
     if (p->gfx10)

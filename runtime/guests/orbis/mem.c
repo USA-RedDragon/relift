@@ -32,6 +32,7 @@ static unsigned g_bits;
 static unsigned g_want_bits = 40;
 static bool g_ready;
 static uint64_t g_mmap_lo, g_mmap_hi, g_stub_base;
+static bool g_ps5_space;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static void (*g_stop_hook)(const char *kind, const char *text);
 static uint64_t g_flex_id;
@@ -173,9 +174,13 @@ static uint32_t perm_of(uint32_t prot)
     return p;
 }
 
-int rl_orbis_init(const char *app0) { return rl_orbis_init_space(app0, false); }
-
-int rl_orbis_init_space(const char *app0, bool direct)
+/** PS5 12.09 probes reserved 16 GiB at hints through 512 GiB and obtained nothing at or above 1 TiB:
+ * https://github.com/mihawk-99/PS5_PayloadSDK/blob/88d6e41ec7ee7e76d871ff14cd78b5cc4c8e5989/platform/docs/PROBE.md#L92-L106
+ * Fixed placement above the measured hints and below the Relift stub tail is a compatibility choice,
+ * not a claim about the original kernel's exact allowable ranges. The tail holds only this run's
+ * import stubs plus the two synthetic returns, rounded to a guest page.
+ */
+static int init_space(const char *app0, bool direct, bool ps5, size_t imports)
 {
     rl_orbis_time_reset();
     if (g_ready)
@@ -196,12 +201,31 @@ int rl_orbis_init_space(const char *app0, bool direct)
     uint64_t size = 1ull << bits;
     g_mmap_lo = MMAP_LO;
     g_mmap_hi = size / 8 * 7;
-    g_stub_base = g_mmap_hi;
+    if (ps5 && imports > (size - g_mmap_hi) / RL_ORBIS_STUB_SIZE - 2) {
+        rl_vm_destroy(&g_vm);
+        return -1;
+    }
+    g_stub_base = ps5 ? size - page_up((imports + 2) * RL_ORBIS_STUB_SIZE) : g_mmap_hi;
+    g_ps5_space = ps5;
     rl_x64_set_address_bits(bits);
     rl_set_mem_base(g_vm.base);
     rl_fault_install(&g_vm);
     g_ready = true;
     return rl_orbis_fs_init(app0);
+}
+
+int rl_orbis_init(const char *app0) { return rl_orbis_init_space(app0, false); }
+int rl_orbis_init_space(const char *app0, bool direct) { return init_space(app0, direct, false, 0); }
+int rl_orbis_init_ps5_space(const char *app0, bool direct, size_t imports) { return init_space(app0, direct, true, imports); }
+
+static int fixed_range_error(void)
+{
+    return g_ps5_space ? RL_ORBIS_FIXED_RANGE : RL_ORBIS_EINVAL;
+}
+
+static bool fixed_user_range(uint64_t addr, uint64_t size)
+{
+    return addr >= g_mmap_lo && addr < g_stub_base && size <= g_stub_base - addr;
 }
 
 static bool is_reservation(uint64_t tag) { return (tag & FLEX_TAG_MASK) == RESERVATION_TAG; }
@@ -337,7 +361,7 @@ void rl_orbis_stack_free(uint64_t base, uint64_t size) { rl_orbis_stack_free_gua
 int rl_orbis_map_fixed(uint64_t addr, uint64_t len, uint32_t prot)
 {
     len = page_up(len);
-    if (addr % RL_ORBIS_PAGE || len == 0 || addr + len < addr || addr + len > g_mmap_hi)
+    if (addr % RL_ORBIS_PAGE || len == 0 || addr + len < addr || addr + len > g_stub_base)
         return RL_ORBIS_EINVAL;
     pthread_mutex_lock(&g_lock);
     uint64_t next = 0;
@@ -439,7 +463,7 @@ int rl_orbis_mmap(uint64_t addr, uint64_t len, int prot, int flags, int fd, int6
     uint64_t a = 0;
     int rc = 0;
     if (flags & RL_ORBIS_MAP_FIXED) {
-        if (addr % RL_ORBIS_PAGE || addr < g_mmap_lo || addr + size > g_mmap_hi || addr + size < addr)
+        if (addr % RL_ORBIS_PAGE || !fixed_user_range(addr, size))
             rc = RL_ORBIS_EINVAL;
         else if (!replaceable(addr, size, false))
             rc = RL_ORBIS_ENOMEM;
@@ -547,8 +571,10 @@ int rl_orbis_munmap(uint64_t addr, uint64_t len)
     if (addr % RL_ORBIS_PAGE || len == 0)
         return RL_ORBIS_EINVAL;
     uint64_t size = page_up(len);
-    if (size < len || addr < g_mmap_lo || addr > g_mmap_hi || size > g_mmap_hi - addr)
+    if (size < len)
         return RL_ORBIS_EINVAL;
+    if (!fixed_user_range(addr, size))
+        return fixed_range_error();
     pthread_mutex_lock(&g_lock);
     bool direct = false;
     int rc = unmap_direct(addr, size, &direct);
@@ -687,7 +713,9 @@ int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t fla
     if (!rc && ((inside | size) & (g_vm.host_page - 1)))
         rc = RL_ORBIS_DIRECT_HOST_PAGE;
     if (!rc && (flags & RL_ORBIS_MAP_FIXED)) {
-        if (addr % align || addr < g_mmap_lo || addr >= g_mmap_hi || size > g_mmap_hi - addr)
+        if (!fixed_user_range(addr, size))
+            rc = fixed_range_error();
+        else if (addr % align)
             rc = RL_ORBIS_EINVAL;
         else if (addr & (g_vm.host_page - 1))
             rc = RL_ORBIS_DIRECT_HOST_PAGE;
@@ -831,8 +859,9 @@ int rl_orbis_reserve_range(uint64_t out, uint64_t len, bool fixed, bool no_overw
         uint64_t next;
         if (!addr)
             rc = RL_ORBIS_EOPNOTSUPP;
-        else if (addr % align || addr < g_mmap_lo || addr >= g_mmap_hi || len > g_mmap_hi - addr ||
-                 !rl_vm_contains(&g_vm, addr, len))
+        else if (!fixed_user_range(addr, len) || !rl_vm_contains(&g_vm, addr, len))
+            rc = fixed_range_error();
+        else if (addr % align)
             rc = RL_ORBIS_EINVAL;
         else if (!range_free(addr, len, &next) && (no_overwrite || !empty_backing(addr, len, true)))
             rc = RL_ORBIS_EOPNOTSUPP;
@@ -867,7 +896,9 @@ int rl_orbis_flex_map(uint64_t out, uint64_t len, uint32_t prot, bool fixed, boo
     if (!user_access(out, sizeof addr, RL_VM_RW) || !rl_orbis_read(out, &addr, sizeof addr)) {
         rc = RL_ORBIS_EFAULT;
     } else if (fixed) {
-        if (addr % RL_ORBIS_PAGE || addr < g_mmap_lo || addr >= g_mmap_hi || len > g_mmap_hi - addr)
+        if (!fixed_user_range(addr, len))
+            rc = fixed_range_error();
+        else if (addr % RL_ORBIS_PAGE)
             rc = RL_ORBIS_EINVAL;
         else {
             bool occupied = !range_free(addr, len, &next);
@@ -892,7 +923,7 @@ int rl_orbis_flex_map(uint64_t out, uint64_t len, uint32_t prot, bool fixed, boo
     }
     if (!rc && g_flex_limit) {
         uint64_t used = 0, replaced = 0;
-        for (uint64_t p = g_mmap_lo; p < g_mmap_hi;) {
+        for (uint64_t p = g_mmap_lo; p < g_stub_base;) {
             rl_vm_block block = rl_vm_query(&g_vm, p);
             uint64_t end = block.addr + block.size;
             if (is_flex(block.tag)) {
@@ -936,7 +967,11 @@ int rl_orbis_flex_map(uint64_t out, uint64_t len, uint32_t prot, bool fixed, boo
 
 int rl_orbis_flex_protect(uint64_t addr, uint64_t len, uint32_t prot)
 {
-    if (!len || (addr | len) % RL_ORBIS_PAGE || addr > g_vm.size || len > g_vm.size - addr)
+    if (!len || (addr | len) % RL_ORBIS_PAGE)
+        return RL_ORBIS_EINVAL;
+    if (g_ps5_space && (addr >= g_stub_base || len > g_stub_base - addr))
+        return RL_ORBIS_FIXED_RANGE;
+    if (addr > g_vm.size || len > g_vm.size - addr)
         return RL_ORBIS_EINVAL;
     pthread_mutex_lock(&g_lock);
     direct_view *view = direct_view_at(addr);
@@ -977,6 +1012,8 @@ _Static_assert(sizeof(flex_info) == RL_ORBIS_VQUERY_SIZE, "VirtualQuery record s
 
 static int query_flex(uint64_t addr, flex_info *info)
 {
+    if (g_ps5_space && addr >= g_stub_base)
+        return RL_ORBIS_FIXED_RANGE;
     if (addr >= g_vm.size)
         return RL_ORBIS_EACCES;
     rl_vm_block b = rl_vm_query(&g_vm, addr);

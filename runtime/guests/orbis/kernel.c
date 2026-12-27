@@ -39,6 +39,8 @@ uint64_t h_mmap(rl_orbis_call *k)
 uint64_t h_munmap(rl_orbis_call *k)
 {
     int e = rl_orbis_munmap(k->a[0], k->a[1]);
+    if (e == RL_ORBIS_FIXED_RANGE)
+        e = RL_ORBIS_EINVAL;
     if (e == RL_ORBIS_EOPNOTSUPP)
         rl_orbis_stop("orbis-memory", "munmap: unsupported partial direct view unmap");
     if (e == RL_ORBIS_EIO)

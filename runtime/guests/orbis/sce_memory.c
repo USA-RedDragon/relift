@@ -3,6 +3,8 @@
 
 static uint64_t checked_result(rl_orbis_call *k, const char *name, int rc)
 {
+    if (rc == RL_ORBIS_FIXED_RANGE)
+        rl_orbis_stop_import_args(k->a, "orbis-memory", name, "address outside supported guest mapping range");
     if (rc == RL_ORBIS_EOPNOTSUPP)
         rl_orbis_stop_import_args(k->a, "orbis-memory", name, "unsupported backing or overlapping mapping output");
     if (rc == RL_ORBIS_EIO)
@@ -60,7 +62,7 @@ uint64_t h_sceKernelReserveVirtualRange(rl_orbis_call *k)
         rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelReserveVirtualRange", "unverified reservation overlap or null fixed address policy");
     if (rc == RL_ORBIS_EIO)
         rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelReserveVirtualRange", "reservation could not be rolled back");
-    return rl_orbis_sce_error(rc);
+    return checked_result(k, "sceKernelReserveVirtualRange", rc);
 }
 
 uint64_t h_sceKernelMapFlexibleMemory(rl_orbis_call *k) { return map_flexible(k, false); }
@@ -79,7 +81,7 @@ uint64_t h_sceKernelMunmap(rl_orbis_call *k)
         rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelMunmap", "unsupported partial direct view unmap");
     if (rc == RL_ORBIS_EIO)
         rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelMunmap", "could not discard the direct view");
-    return rl_orbis_sce_error(rc);
+    return checked_result(k, "sceKernelMunmap", rc);
 }
 
 uint64_t h_sceKernelQueryMemoryProtection(rl_orbis_call *k)
