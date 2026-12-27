@@ -14,7 +14,7 @@ impl Tx {
             return unsupported(i, "GDS");
         }
         let (width, pair) = match i.name() {
-            "DS_READ_B32" | "DS_WRITE_B32" => (1, false),
+            "DS_READ_B32" | "DS_WRITE_B32" | "DS_ADD_U32" | "DS_ADD_RTN_U32" => (1, false),
             "DS_READ_B64" | "DS_WRITE_B64" => (2, false),
             "DS_READ_B128" | "DS_WRITE_B128" => (4, false),
             "DS_READ2_B32" | "DS_WRITE2_B32" => (1, true),
@@ -55,7 +55,17 @@ impl Tx {
                             t.set_vreg(f("VDST") + width * j + k, lane, v);
                         } else {
                             let v = t.vreg(if j == 0 { f("DATA0") } else { f("DATA1") } + k, lane);
-                            t.st(p, v);
+                            if matches!(i.name(), "DS_ADD_U32" | "DS_ADD_RTN_U32") {
+                                let workgroup = t.cu(2);
+                                let relaxed = t.cu(0);
+                                let old =
+                                    t.m.emit(op::ATOMIC_I_ADD, t.u32t, &[p, workgroup, relaxed, v]);
+                                if i.name() == "DS_ADD_RTN_U32" {
+                                    t.set_vreg(f("VDST"), lane, old);
+                                }
+                            } else {
+                                t.st(p, v);
+                            }
                         }
                     }
                     Ok(())

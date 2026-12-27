@@ -107,6 +107,32 @@ fn run(p: &[u32], o: &Options) -> relift_gpu_spvi::group::Done {
     .unwrap()
 }
 #[test]
+fn two_waves_atomically_increment_one_lds_word() {
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.workgroup.as_mut().unwrap().lds_blocks = 1;
+    let p = prog(&[
+        vop1(1, 1, int(0)),
+        vop1(1, 2, int(-1)),
+        vop1(1, 3, int(1)),
+        vopc(210, int(0), 0),
+        vec![0xd83401fc, 0x00000201],
+        sop1(3, EXEC_LO, int(-1)),
+        sopp(10, 0),
+        vec![0xd80001fc, 0x00000301],
+        sopp(10, 0),
+        vec![0xd88001fc, 0x03000301],
+        vop2(26, 4, int(2), 0),
+        global(28, 0, 4, 3, 0, 0),
+    ]);
+    let mut done = run(&p, &o);
+    let mut prior: Vec<_> = (0..64u64)
+        .map(|j| done.mem.read(0x100000 + 4 * j, 4))
+        .collect();
+    prior.sort_unstable();
+    assert_eq!(prior, (63..127).collect::<Vec<_>>());
+    assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
+}
+#[test]
 fn lds_widths_offsets_and_faults() {
     let mut o = Options::compute_wave(2, [1, 1, 1], 0, 0);
     o.workgroup.as_mut().unwrap().lds_blocks = 1;
@@ -132,6 +158,8 @@ fn lds_widths_offsets_and_faults() {
         }
     }
     for (op, fault) in [
+        (0xd8800200, relift_gpu_amdgpu::lower::fault::OUTSIDE),
+        (0xd8000001, relift_gpu_amdgpu::lower::fault::MISALIGNED),
         (0xd8340200, relift_gpu_amdgpu::lower::fault::OUTSIDE),
         (0xd8340001, relift_gpu_amdgpu::lower::fault::MISALIGNED),
     ] {
