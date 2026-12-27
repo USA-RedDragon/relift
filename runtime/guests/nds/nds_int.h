@@ -575,6 +575,10 @@ typedef struct nds_camera {
     rl_event event;
 } nds_camera;
 
+void nds_dsp_reset(rl_nds *m);
+void nds_dsp_clock(rl_nds *m, uint64_t now);
+uint32_t nds_dsp_read(rl_nds *m, uint32_t off, bool peek, uint64_t now);
+void nds_dsp_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now);
 void nds_camera_reset(rl_nds *m);
 bool nds_camera_select(rl_nds *m, uint8_t device);
 uint8_t nds_camera_byte(rl_nds *m, bool read, uint8_t data);
@@ -594,6 +598,13 @@ void nds_sdio_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t
 typedef struct nds_dsidev {
     nds_sdio sdio;
     nds_camera camera;
+    struct nds_dsp {
+        rl_event event;
+        uint16_t cfg, addr, outgoing, incoming, mask, dsp_mask, cmd[3], reply[3], flags;
+        uint16_t tx[16], rx[16], tx_addr[16], tx_space[16];
+        unsigned head, tail, written, filled, left;
+        bool posted;
+    } dsp;
     nds_i2c i2c;
     nds_tsc tsc;
     nds_mic mic;

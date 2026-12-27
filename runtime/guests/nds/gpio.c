@@ -181,6 +181,7 @@ void nds_dsidev_reset(rl_nds *m)
 {
     nds_camera_reset(m);
     nds_sdio_reset(m);
+    nds_dsp_reset(m);
     nds_i2c_reset(m);
     nds_tsc_reset(m);
     nds_mic_reset(m);
