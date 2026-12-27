@@ -72,35 +72,42 @@ arithmetic!(
     6205
 );
 
-mod logic {
-    fn check(abi: (bool, bool, &str, u32, u32)) {
-        super::check_fixture(
-            abi,
-            include_bytes!("mips64r2_logic.S"),
-            ("logic", b"mips logic\n", 29),
-        );
-    }
+macro_rules! wide_fixture {
+    ($case:ident, $source:literal, $stdout:literal, $code:literal) => {
+        mod $case {
+            fn check(abi: (bool, bool, &str, u32, u32)) {
+                super::check_fixture(
+                    abi,
+                    include_bytes!($source),
+                    (stringify!($case), $stdout, $code),
+                );
+            }
 
-    #[test]
-    fn n64_be() {
-        check((true, false, "mips64", 5001, 5058));
-    }
+            #[test]
+            fn n64_be() {
+                check((true, false, "mips64", 5001, 5058));
+            }
 
-    #[test]
-    fn n64_le() {
-        check((true, true, "mips64el", 5001, 5205));
-    }
+            #[test]
+            fn n64_le() {
+                check((true, true, "mips64el", 5001, 5205));
+            }
 
-    #[test]
-    fn n32_be() {
-        check((false, false, "mipsn32", 6001, 6058));
-    }
+            #[test]
+            fn n32_be() {
+                check((false, false, "mipsn32", 6001, 6058));
+            }
 
-    #[test]
-    fn n32_le() {
-        check((false, true, "mipsn32el", 6001, 6205));
-    }
+            #[test]
+            fn n32_le() {
+                check((false, true, "mipsn32el", 6001, 6205));
+            }
+        }
+    };
 }
+
+wide_fixture!(logic, "mips64r2_logic.S", b"mips logic\n", 29);
+wide_fixture!(shifts, "mips64r2_shifts.S", b"mips shifts\n", 30);
 
 fn check_fixture(
     (n64, little, emulator, write_nr, exit_nr): (bool, bool, &str, u32, u32),
