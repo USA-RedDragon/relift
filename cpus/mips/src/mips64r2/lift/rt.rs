@@ -2,7 +2,7 @@ use relift_ir::{Builder, Endian, Order, Value, Width};
 
 use super::super::regs;
 use crate::common::rt::Core;
-pub(super) use crate::common::rt::{Exc, Target, sext};
+pub(super) use crate::common::rt::{Exc, Target, sext, sint};
 
 pub(super) struct St {
     pub(super) core: Core,

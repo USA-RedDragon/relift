@@ -4,6 +4,7 @@
 file	kind	table	ids
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	addiu bne daddiu dsll dsll32 dsrl32 ld lui lw sll syscall
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	add addi addu sub subu dadd daddi daddu dsub dsubu
+cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	and andi or ori xor xori nor slt sltu slti sltiu
 runtime/guests/linux/mips64/arch_mips64.c	coverage	linux/syscalls-mips-n32	6001 6058 6205
 runtime/guests/linux/mips64/arch_mips64.c	coverage	linux/syscalls-mips-n64	5001 5058 5205
 runtime/guests/segacd/machine.c	coverage	segacd/modes	cart.mode

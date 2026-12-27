@@ -31,6 +31,20 @@ pub enum Encoding {
     Sub,
     /// `SUBU`.
     Subu,
+    /// `AND`.
+    And,
+    /// `ANDI`.
+    Andi,
+    /// `OR`.
+    Or,
+    /// `ORI`.
+    Ori,
+    /// `NOR`.
+    Nor,
+    /// `XOR`.
+    Xor,
+    /// `XORI`.
+    Xori,
     /// `LUI`.
     Lui,
     /// `DSLL`.
@@ -41,6 +55,14 @@ pub enum Encoding {
     Dsrl32,
     /// `SLL`.
     Sll,
+    /// `SLT`.
+    Slt,
+    /// `SLTI`.
+    Slti,
+    /// `SLTU`.
+    Sltu,
+    /// `SLTIU`.
+    Sltiu,
     /// `BNE`.
     Bne,
     /// `SYSCALL`.
@@ -54,7 +76,8 @@ pub enum Encoding {
 /// The mnemonic of every encoding, in `Encoding` order.
 pub(crate) const NAMES: &[&str] = &[
     "DADDIU", "DADDU", "DADDI", "DADD", "ADD", "ADDI", "ADDU", "ADDIU", "DSUBU", "DSUB", "SUB",
-    "SUBU", "LUI", "DSLL", "DSLL32", "DSRL32", "SLL", "BNE", "SYSCALL", "LW", "LD",
+    "SUBU", "AND", "ANDI", "OR", "ORI", "NOR", "XOR", "XORI", "LUI", "DSLL", "DSLL32", "DSRL32",
+    "SLL", "SLT", "SLTI", "SLTU", "SLTIU", "BNE", "SYSCALL", "LW", "LD",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
@@ -72,11 +95,22 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
     (Encoding::Dsub, 0xfc0007ff, 0x0000002e, "base"),
     (Encoding::Sub, 0xfc0007ff, 0x00000022, "base"),
     (Encoding::Subu, 0xfc0007ff, 0x00000023, "base"),
+    (Encoding::And, 0xfc0007ff, 0x00000024, "base"),
+    (Encoding::Andi, 0xfc000000, 0x30000000, "base"),
+    (Encoding::Or, 0xfc0007ff, 0x00000025, "base"),
+    (Encoding::Ori, 0xfc000000, 0x34000000, "base"),
+    (Encoding::Nor, 0xfc0007ff, 0x00000027, "base"),
+    (Encoding::Xor, 0xfc0007ff, 0x00000026, "base"),
+    (Encoding::Xori, 0xfc000000, 0x38000000, "base"),
     (Encoding::Lui, 0xffe00000, 0x3c000000, "base"),
     (Encoding::Dsll, 0xffe0003f, 0x00000038, "base"),
     (Encoding::Dsll32, 0xffe0003f, 0x0000003c, "base"),
     (Encoding::Dsrl32, 0xffe0003f, 0x0000003e, "base"),
     (Encoding::Sll, 0xffe0003f, 0x00000000, "base"),
+    (Encoding::Slt, 0xfc0007ff, 0x0000002a, "base"),
+    (Encoding::Slti, 0xfc000000, 0x28000000, "base"),
+    (Encoding::Sltu, 0xfc0007ff, 0x0000002b, "base"),
+    (Encoding::Sltiu, 0xfc000000, 0x2c000000, "base"),
     (Encoding::Bne, 0xfc000000, 0x14000000, "base"),
     (Encoding::Syscall, 0xfc00003f, 0x0000000c, "base"),
     (Encoding::Lw, 0xfc000000, 0x8c000000, "base"),
