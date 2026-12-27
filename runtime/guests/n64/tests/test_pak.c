@@ -7,7 +7,120 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
+
+static void write_fixture(const char *path, const uint8_t *bytes, size_t size)
+{
+    FILE *f = fopen(path, "wb");
+    CHECK(f);
+    CHECK_EQ(fwrite(bytes, 1, size, f), size);
+    CHECK_EQ(fclose(f), 0);
+}
+
+static void check_fixture(const char *path, const uint8_t *bytes, size_t size)
+{
+    uint8_t actual[512];
+    CHECK(size <= sizeof actual);
+    FILE *f = fopen(path, "rb");
+    CHECK(f);
+    CHECK_EQ(fread(actual, 1, size, f), size);
+    CHECK(!memcmp(actual, bytes, size));
+    CHECK_EQ(fgetc(f), EOF);
+    CHECK(!ferror(f));
+    CHECK_EQ(fclose(f), 0);
+}
+
+static void battery_pair(rl_n64 **machine, const char *base, char path[600], char saves[2][600])
+{
+    static const uint8_t rom[0x2000];
+    static const uint8_t gb[0x8000] = {[0x147] = 6};
+    const char *sha = "826508fa56f46a677d73cd6f955d0e4305f975233a7f6ce298b952ee99a053f2";
+    snprintf(path, 600, "%s.gb", base);
+    write_fixture(path, gb, sizeof gb);
+    for (unsigned i = 0; i < 2; ++i)
+        snprintf(saves[i], 600, "%s.p%u.%s.tpk", base, i + 1, sha);
+    rl_n64 *m = rl_n64_create(rom, sizeof rom);
+    CHECK(m);
+    CHECK_EQ(rl_settings_set("n64.p1.transfer_rom", path), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("n64.p2.transfer_rom", path), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("n64.p1.pak", "transfer"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("n64.p2.pak", "transfer"), RL_SETTING_OK);
+    rl_n64_pad_refresh(m);
+    for (unsigned i = 0; i < 2; ++i) {
+        rl_n64_pak_write(m, i, 0x8000, (const uint8_t[]){0x84}, 1);
+        rl_n64_pak_write(m, i, 0xB000, (const uint8_t[]){1}, 1);
+        rl_n64_pak_write(m, i, 0xA000, (const uint8_t[]){0}, 1);
+        rl_n64_pak_write(m, i, 0xC000, (const uint8_t[]){0x0A}, 1);
+        rl_n64_pak_write(m, i, 0xA000, (const uint8_t[]){2}, 1);
+    }
+    *machine = m;
+}
+
+static void battery_pair_free(rl_n64 *m, const char *path)
+{
+    CHECK_EQ(rl_settings_set("n64.p1.pak", "none"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("n64.p2.pak", "none"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("n64.p1.transfer_rom", ""), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("n64.p2.transfer_rom", ""), RL_SETTING_OK);
+    rl_n64_destroy(m);
+    CHECK_EQ(remove(path), 0);
+}
+
+TEST(n64_transfer_pak_bad_load_preserves_both_ports_saves)
+{
+    char base[512], path[600], saves[2][600];
+    snprintf(base, sizeof base, "%s/n64-tpak-bad-load", t_tmpdir());
+    rl_n64 *m = NULL;
+    battery_pair(&m, base, path, saves);
+    CHECK(m);
+    const uint8_t truncated[] = {0x23, 0x45, 0x67};
+    uint8_t valid[512];
+    memset(valid, 5, sizeof valid);
+    write_fixture(saves[0], truncated, sizeof truncated);
+    write_fixture(saves[1], valid, sizeof valid);
+
+    CHECK_EQ(rl_n64_save_load(m, base), -1);
+    uint8_t ram = 0;
+    rl_n64_pak_read(m, 1, 0xE000, &ram, 1);
+    CHECK_EQ(ram, 0xF5);
+    rl_n64_pak_write(m, 0, 0xE000, (const uint8_t[]){7}, 1);
+    rl_n64_pak_read(m, 0, 0xE000, &ram, 1);
+    CHECK_EQ(ram, 0xF7);
+    rl_n64_pak_write(m, 1, 0xE000, (const uint8_t[]){9}, 1);
+    valid[0] = 9;
+    int written = rl_n64_save_write(m, base);
+    check_fixture(saves[0], truncated, sizeof truncated);
+    check_fixture(saves[1], valid, sizeof valid);
+    CHECK_EQ(written, 1);
+    CHECK(!rl_n64_save_dirty(m));
+    CHECK_EQ(remove(saves[0]), 0);
+    CHECK_EQ(remove(saves[1]), 0);
+    battery_pair_free(m, path);
+}
+
+TEST(n64_transfer_pak_bad_write_keeps_later_ports_saving)
+{
+    char base[512], path[600], saves[2][600];
+    snprintf(base, sizeof base, "%s/n64-tpak-bad-write", t_tmpdir());
+    rl_n64 *m = NULL;
+    battery_pair(&m, base, path, saves);
+    CHECK(m);
+    CHECK_EQ(rl_n64_save_load(m, base), 0);
+    CHECK_EQ(mkdir(saves[0], 0700), 0);
+    rl_n64_pak_write(m, 0, 0xE000, (const uint8_t[]){7}, 1);
+    rl_n64_pak_write(m, 1, 0xE000, (const uint8_t[]){9}, 1);
+    CHECK_EQ(rl_n64_save_write(m, base), -1);
+    uint8_t valid[512] = {9};
+    check_fixture(saves[1], valid, sizeof valid);
+    CHECK_EQ(rmdir(saves[0]), 0);
+    CHECK_EQ(rl_n64_save_write(m, base), 1);
+    valid[0] = 7;
+    check_fixture(saves[0], valid, sizeof valid);
+    CHECK_EQ(remove(saves[0]), 0);
+    CHECK_EQ(remove(saves[1]), 0);
+    battery_pair_free(m, path);
+}
 
 static uint8_t pak_info(rl_n64 *m)
 {

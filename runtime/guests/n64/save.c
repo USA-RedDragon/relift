@@ -109,6 +109,7 @@ int rl_n64_save_load(rl_n64 *m, const char *base)
     if (!path || !buf) {
         free(path);
         free(buf);
+        rl_log(RL_LOG_WARN, "n64", "a save of %s does not fit this cartridge; it is ignored", base);
         return -1;
     }
     for (unsigned i = 0; i < sizeof stores / sizeof stores[0]; i++) {
@@ -126,6 +127,8 @@ int rl_n64_save_load(rl_n64 *m, const char *base)
     }
     free(path);
     free(buf);
+    if (failed)
+        rl_log(RL_LOG_WARN, "n64", "a save of %s does not fit this cartridge; it is ignored", base);
     int transfer = rl_n64_transfer_save(m, base, false);
     return failed || transfer < 0 ? -1 : loaded + transfer;
 }

@@ -505,8 +505,8 @@ static int run_body(void *arg)
     rl_n64_pad_use_ports(m, true);
     if (p->renderer)
         rl_n64_cache_init(p->rom, p->rom_len, H->save, p->rom_identity);
-    if (H->save[0] && rl_n64_save_load(m, H->save) < 0)
-        rl_log(RL_LOG_WARN, "n64", "a save of %s does not fit this cartridge; it is ignored", H->save);
+    if (H->save[0])
+        rl_n64_save_load(m, H->save);
     rl_n64_set_frame_hook(m, on_frame, H);
     H->run.check = on_check;
     H->run.check_user = H;

@@ -13,6 +13,7 @@
 #include <relift/pad_audio.h>
 #include <relift/settings.h>
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -48,7 +49,7 @@ struct n64_transfer {
     size_t rom_banks, ram_size;
     uint8_t *ram;
     unsigned mapper, rom_bank, high;
-    bool ram_enabled, ram_mode, has_clock, rumble_board, battery, dirty;
+    bool ram_enabled, ram_mode, has_clock, rumble_board, battery, dirty, save_blocked;
     uint64_t changed;
     char identity[65];
     uint64_t clock_stamp;
@@ -278,7 +279,7 @@ static void transfer_cart_write(n64_transfer *c, unsigned addr, uint8_t byte, ui
         } else {
             return;
         }
-        if (c->battery) {
+        if (c->battery && !c->save_blocked) {
             c->dirty = true;
             c->changed = tick;
         }
@@ -305,76 +306,86 @@ bool rl_n64_transfer_save_dirty(const rl_n64 *m, uint64_t *changed)
     return dirty;
 }
 
+static int transfer_save_file(n64_transfer *c, const char *path, bool write)
+{
+    size_t n = c->ram_size + (c->has_clock ? 13u : 0u);
+    uint8_t *bytes = malloc(n ? n : 1);
+    if (!bytes)
+        return -1;
+    uint8_t *rtc = bytes + c->ram_size;
+    bool ok;
+    if (write) {
+        if (c->ram_size)
+            memcpy(bytes, c->ram, c->ram_size);
+        if (c->has_clock) {
+            transfer_clock_update(c);
+            memcpy(rtc, c->clock, 5);
+            for (unsigned b = 0; b < 8; ++b)
+                rtc[5 + b] = (uint8_t)(c->clock_stamp >> (8u * b));
+        }
+        ok = rl_n64_write_file(path, bytes, n);
+    } else {
+        FILE *file = rl_file_save_open(path);
+        if (!file) {
+            int result = errno == ENOENT ? 0 : -1;
+            free(bytes);
+            return result;
+        }
+        ok = fread(bytes, 1, n, file) == n && fgetc(file) == EOF && !ferror(file);
+        if (fclose(file) != 0)
+            ok = false;
+        if (ok && c->has_clock) {
+            ok = !(rtc[0] & 0xC0u) && !(rtc[1] & 0xC0u) && !(rtc[2] & 0xE0u) && !(rtc[4] & 0x3Eu);
+            if (ok) {
+                memcpy(c->clock, rtc, 5);
+                c->clock_stamp = 0;
+                for (unsigned b = 0; b < 8; ++b)
+                    c->clock_stamp |= (uint64_t)rtc[5 + b] << (8u * b);
+                transfer_clock_update(c);
+            }
+        }
+        if (ok && c->ram_size) {
+            if (c->mapper == TPAK_MBC2)
+                for (size_t b = 0; b < c->ram_size; ++b)
+                    bytes[b] &= 15u;
+            memcpy(c->ram, bytes, c->ram_size);
+        }
+    }
+    free(bytes);
+    return ok ? 1 : -1;
+}
+
 int rl_n64_transfer_save(rl_n64 *m, const char *base, bool write)
 {
     size_t cap = strlen(base) + sizeof ".p1..tpk" + 64;
     char *path = malloc(cap);
-    if (!path)
-        return -1;
-    int result = 0;
+    int saved = 0;
+    bool failed = write && !path;
     for (unsigned i = 0; i < 4; ++i) {
         if (!write)
             transfer_load(&m->pif.pak[i], i);
         n64_transfer *c = m->pif.pak[i].transfer;
         if (!c || !c->battery || (write && !c->dirty))
             continue;
-        if (!transfer_save_path(path, cap, base, c, i)) {
-            result = -1;
-            break;
+        if (c->save_blocked) {
+            failed |= !write;
+            continue;
         }
-        size_t n = c->ram_size + (c->has_clock ? 13u : 0u);
-        uint8_t *bytes = malloc(n ? n : 1);
-        if (!bytes) {
-            result = -1;
-            break;
+        int result = path && transfer_save_path(path, cap, base, c, i) ? transfer_save_file(c, path, write) : -1;
+        if (result < 0) {
+            failed = true;
+            if (!write) {
+                c->save_blocked = true;
+                c->dirty = false;
+                rl_log(RL_LOG_WARN, "n64", "Transfer Pak port %u: could not load its save; saving is disabled", i + 1);
+            }
+        } else if (result > 0) {
+            c->dirty = false;
+            saved++;
         }
-        uint8_t *rtc = bytes + c->ram_size;
-        bool ok = true;
-        if (write) {
-            if (c->ram_size)
-                memcpy(bytes, c->ram, c->ram_size);
-            if (c->has_clock) {
-                transfer_clock_update(c);
-                memcpy(rtc, c->clock, 5);
-                for (unsigned b = 0; b < 8; ++b)
-                    rtc[5 + b] = (uint8_t)(c->clock_stamp >> (8u * b));
-            }
-            ok = rl_n64_write_file(path, bytes, n);
-        } else {
-            FILE *file = rl_file_save_open(path);
-            if (!file) {
-                free(bytes);
-                continue;
-            }
-            ok = fread(bytes, 1, n, file) == n && fgetc(file) == EOF && !ferror(file);
-            fclose(file);
-            if (ok && c->has_clock) {
-                ok = !(rtc[0] & 0xC0u) && !(rtc[1] & 0xC0u) && !(rtc[2] & 0xE0u) && !(rtc[4] & 0x3Eu);
-                if (ok) {
-                    memcpy(c->clock, rtc, 5);
-                    c->clock_stamp = 0;
-                    for (unsigned b = 0; b < 8; ++b)
-                        c->clock_stamp |= (uint64_t)rtc[5 + b] << (8u * b);
-                    transfer_clock_update(c);
-                }
-            }
-            if (ok && c->ram_size) {
-                if (c->mapper == TPAK_MBC2)
-                    for (size_t b = 0; b < c->ram_size; ++b)
-                        bytes[b] &= 15u;
-                memcpy(c->ram, bytes, c->ram_size);
-            }
-        }
-        free(bytes);
-        if (!ok) {
-            result = -1;
-            break;
-        }
-        c->dirty = false;
-        ++result;
     }
     free(path);
-    return result;
+    return failed ? -1 : saved;
 }
 
 static void format(rl_n64 *m, unsigned port)
