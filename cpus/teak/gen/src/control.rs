@@ -62,7 +62,6 @@ impl Cpu for Teak {
             "LoadPage" => "load_page",
             "FromSpecial" => "move_special",
             "LoadImmediate" => "load_immediate",
-            "StepMove" => "step_move",
             "SpecialBus" => "special_bus",
             "RegToB" => "reg_to_b",
             "RegCopy" => "reg_copy",
@@ -126,13 +125,17 @@ impl Cpu for Teak {
             return Ok(Some(V::Unit));
         }
         match name {
-            "NextRn" => {
+            "MoveSource" => {
                 let r = g.sx(&args[0])?;
-                let s = g.sx(&args[1])?;
-                return Ok(Some(g.dy(
-                    K::Bits(16),
-                    format!("alu::State::new(b).step_values({r}, {s}).1"),
-                )));
+                return Ok(Some(
+                    g.dy(K::Bits(16), format!("alu::State::new(b).mov_src({r})")),
+                ));
+            }
+            "MoveDestination" => {
+                let r = g.sx(&args[0])?;
+                let v = g.dx(&args[1])?;
+                g.effect(format!("alu::State::new(b).mov_dst({r}, {v});"));
+                return Ok(Some(V::Unit));
             }
             "ReadRn" => {
                 let r = g.sx(&args[0])?;
@@ -200,13 +203,6 @@ impl Cpu for Teak {
                     g.dy(K::Bits(16), format!("alu::State::new(b).bus({i})")),
                 ));
             }
-            "StepAddress" => {
-                let r = g.sx(&args[0])?;
-                let s = g.sx(&args[1])?;
-                return Ok(Some(
-                    g.dy(K::Bits(16), format!("alu::State::new(b).step({r}, {s})")),
-                ));
-            }
             "DataRead" => {
                 let addr = g.dx(&args[0])?;
                 g.used_cut.insert("DataRead");
@@ -258,11 +254,20 @@ impl Cpu for Teak {
     }
 
     fn read_reg(g: &mut Gen<'_, Self>, name: &str) -> Option<R<V>> {
-        let width = match name {
-            "PAGE" => 8,
-            "M2" | "M0" | "R6" | "Y0" | "FLAGS" | "SV" | "R7" | "SP" | "REPC" => 16,
-            _ => return None,
-        };
+        let width =
+            match name {
+                "PAGE" => 8,
+                "STEPI" | "STEPJ" | "MODI" | "MODJ" => {
+                    let width = if name.starts_with("STEP") { 7 } else { 9 };
+                    let raw = g.dy(K::Bits(16), format!("b.get({name})"));
+                    return Some(g.dx(&raw).map(|v| {
+                        g.dy(K::Bits(width), format!("b.trunc({v}, Width::new({width}))"))
+                    }));
+                }
+                "STEPI0" | "STEPJ0" | "M1" | "M2" | "M0" | "R6" | "Y0" | "FLAGS" | "SV" | "R7"
+                | "SP" | "REPC" => 16,
+                _ => return None,
+            };
         g.used_cut.insert("STATE");
         Some(Ok(g.dy(K::Bits(width), format!("b.get({name})"))))
     }
@@ -322,6 +327,7 @@ pub fn generate() -> String {
     model.load_text(include_str!("../arithmetic.sail"));
     model.load_text(include_str!("../transform.sail"));
     model.load_text(include_str!("../shift.sail"));
+    model.load_text(include_str!("../address.sail"));
     let mut out = String::from(
         "use super::*;\nuse relift_ir::{BinOp, CmpOp, UnOp};\n\npub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) -> bool {\n    let w = u128::from(word);\n    match id {\n",
     );
@@ -452,4 +458,9 @@ fn accumulator_shifts_are_staged_from_sail() {
             "{prefix}"
         );
     }
+}
+#[test]
+fn direct_address_steps_are_staged_from_sail() {
+    let templates = generate();
+    assert!(!templates.contains("State::new(b).step"));
 }

@@ -16,14 +16,14 @@ impl State<'_> {
             _ => None,
         }
     }
-    pub(super) fn mov_src(&self, r: u128) -> V {
+    pub(in crate::lift) fn mov_src(&self, r: u128) -> V {
         if let Some((reg, n)) = Self::half(r) {
             self.field(self.saturated(reg), n, 16)
         } else {
             self.bus(r)
         }
     }
-    pub(super) fn mov_dst(&self, r: u128, v: V) {
+    pub(in crate::lift) fn mov_dst(&self, r: u128, v: V) {
         if let Some((reg, n)) = Self::half(r) {
             self.put_half(reg, n != 0, v);
         } else if matches!(r, 24 | 25) {
@@ -171,21 +171,6 @@ impl State<'_> {
             3 | 5 => self.put_half(ACC[2 + r as usize], kind == 3, v),
             6 => self.set_status(r, v),
             _ => self.set_status(8 + r, v),
-        }
-    }
-    pub(in crate::lift) fn step_move(&self, r: u128, s: u128, d: u128, kind: u128) {
-        match kind {
-            0 => self.put_signed(ACC[d as usize], self.read(self.step(r, s))),
-            1 => self.mov_dst(d, self.read(self.step(r, s))),
-            2 | 3 => {
-                let v = if kind == 2 {
-                    self.mov_src(d)
-                } else {
-                    self.get(R6)
-                };
-                self.store(self.step(r, s), v);
-            }
-            _ => self.set(R6, self.read(self.step(r, s))),
         }
     }
     pub(in crate::lift) fn special_bus(&self, r: u128, k: u128) {
