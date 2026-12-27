@@ -654,8 +654,6 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
     rl_mods_reset();
     if (rl_mods_attach(p->mods, NULL, NULL, NULL) != 0)
         return 1;
-    rl_ports_declare(rl_n64_ports, rl_n64_ports_count);
-    rl_ports_bind_defaults();
     if (!no_save) {
         if (save)
             snprintf(H.save, sizeof H.save, "%s", save);

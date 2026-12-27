@@ -142,3 +142,33 @@ TEST(n64_mouse_joybus_reports_buttons_and_consumes_relative_motion)
     rl_ports_reset();
     CHECK_EQ(rl_settings_set("n64.p1.device", "controller"), RL_SETTING_OK);
 }
+
+TEST(n64_startup_binding_override_reaches_auxiliary_joybus_port)
+{
+    static char *argv[] = {"relift-n64-binding-test", "--relift-settings=relift-n64-test-no-settings.toml",
+                           "--relift-set=bind.n64_p2.a=gamepad2:north"};
+    rl_ports_reset();
+    rl_settings_reset();
+    rl_n64_declare_settings(NULL);
+    CHECK_EQ(rl_settings_args(sizeof argv / sizeof argv[0], argv), 1);
+    uint8_t rom[0x2000] = {0}, b[64] = {0, 1, 4, 1};
+    b[8] = 0xFE;
+    b[63] = 1;
+    rl_n64 *m = rl_n64_create(rom, sizeof rom);
+    CHECK(m);
+    rl_input_snapshot snapshot = {0};
+    snapshot.pads[1].connected = true;
+    snapshot.pads[1].buttons = 1u << RL_BTN_NORTH;
+    rl_input_set_source(pads_source, &snapshot);
+    rl_n64_pad_use_ports(m, true);
+    rl_n64_rdram_put(m, 0, b, 64);
+    rl_n64_pif_dma_write(m, 0x1FC007C0u, 0);
+    rl_n64_pif_dma_read(m, 0x1FC007C0u, 0x1000);
+    rl_n64_rdram_get(m, 0x1000, b, 64);
+    CHECK_EQ(b[2], 4);
+    CHECK_EQ(b[4], 0x80);
+    rl_input_set_source(NULL, NULL);
+    rl_n64_destroy(m);
+    rl_ports_reset();
+    rl_settings_reset();
+}

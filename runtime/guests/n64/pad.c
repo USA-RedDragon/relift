@@ -39,8 +39,6 @@ static const char *const devices[] = {"controller", "mouse"};
 static const rl_setting_def device = {.key = "n64.p1.device", .type = RL_SETTING_ENUM, .choices = devices,
                                       .nchoices = 2, .apply = RL_APPLY_LIVE};
 
-void rl_n64_pad_declare(void) { rl_settings_declare(&device, 1); }
-
 enum {
     STICK_MAX = 85,
     STICK_DEADZONE = 7,
@@ -164,12 +162,13 @@ static void sample_port(rl_n64 *m, unsigned port, const rl_input_snapshot *snaps
  * without adding Controls-page rows. These use numbered host gamepads
  * with the standard button map; only p1 inherits keyboard defaults.
  */
-static void declare_aux_ports(void)
+static bool declare_aux_ports(void)
 {
     enum { CONTROL_COUNT = sizeof keys / sizeof keys[0] + 2 };
     const rl_port_decl *base = &rl_n64_ports[0];
     if (base->count != CONTROL_COUNT)
-        return;
+        return false;
+    bool added = false;
     for (unsigned i = 1; i < 4; ++i) {
         if (rl_ports_control_count(port_ids[i]))
             continue;
@@ -189,8 +188,18 @@ static void declare_aux_ports(void)
             }
         }
         const rl_port_decl p = {port_ids[i], base->kind, CONTROL_COUNT, controls};
-        rl_ports_declare(&p, 1);
+        if (rl_ports_declare(&p, 1))
+            added = true;
     }
+    return added;
+}
+
+void rl_n64_pad_declare(void)
+{
+    rl_settings_declare(&device, 1);
+    bool added = !rl_ports_control_count(port_ids[0]) && rl_ports_declare(rl_n64_ports, rl_n64_ports_count);
+    if (declare_aux_ports() || added)
+        rl_ports_bind_defaults();
 }
 
 /** @brief Samples all four Joybus controller channels from one host snapshot. */
