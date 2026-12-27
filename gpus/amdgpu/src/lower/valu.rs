@@ -716,6 +716,12 @@ impl Tx {
         }
         match name {
             "V_NOP" => return Ok(()),
+            "V_MOVRELD_B32" | "V_MOVRELS_B32" | "V_MOVRELSD_B32" => {
+                if sdwa || abs != 0 || neg != 0 || get("OMOD") != 0 {
+                    return unsupported(i, "relative modifiers");
+                }
+                return self.relative_move(i);
+            }
             "V_READFIRSTLANE_B32" | "V_READLANE_B32" | "V_WRITELANE_B32" => {
                 return self.lane_access(i);
             }

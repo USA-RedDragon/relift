@@ -578,6 +578,44 @@ fn integer_compares() {
 }
 
 #[test]
+fn relative_moves_share_static_vgprs() {
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options};
+    let mut w = Wave::new();
+    w.s[M0 as usize] = 10;
+    w.s[EXEC_LO as usize] = 5;
+    w.v[7] = I;
+    w.splat(15, 4);
+    w.splat(5, 7);
+    let code = prog(&[vop1(66, 5, v(7)), vop1(67, 5, v(5)), vop1(68, 8, v(5))]);
+    let out = run(&code, &w);
+    for l in 0..32 {
+        let active = l == 0 || l == 2;
+        assert_eq!(out.v[15][l], if active { w.v[7][l] } else { 4 });
+        assert_eq!(out.v[5][l], if active { w.v[7][l] } else { 7 });
+        assert_eq!(out.v[18][l], if active { w.v[7][l] } else { w.v[18][l] });
+    }
+    w.s[M0 as usize] = 251;
+    assert_ne!(run(&code, &w).fault, 0);
+    let code = prog(&[
+        sop1(3, M0, int(10)),
+        vop1(66, 5, v(0)),
+        vop1(67, 4, v(5)),
+        vop2(26, 1, int(2), 0),
+        global(28, 0, 1, 4, 0, 0),
+    ]);
+    let inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![u32::MAX; 32],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    let o = Options::compute_wave(2, [32, 1, 1], 0, 0);
+    let r = run_graphics(&code, &o, &inv);
+    assert_eq!(r.abi[ABI_FAULT as usize], 0);
+    assert_eq!(r.mem, (0..32).collect::<Vec<_>>());
+}
+
+#[test]
 fn wide_integer_masks() {
     let mut w = Wave::new();
     let exec = 0x7fff_f7ff;

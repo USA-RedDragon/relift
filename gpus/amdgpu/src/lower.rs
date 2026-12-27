@@ -282,4 +282,6 @@ pub mod fault {
     /// outside the subset that lowers; the access read zero or was
     /// dropped.
     pub const IMAGE: u32 = 16;
+    /// A relative move exceeded the architectural VGPR bank.
+    pub const VGPR: u32 = 32;
 }

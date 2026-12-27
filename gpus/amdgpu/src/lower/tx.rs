@@ -81,6 +81,7 @@ pub(super) struct Tx {
     pub waves: Option<u32>,
     pub lds: Option<(u32, u32)>,
     lane_array: Option<u32>,
+    indexed_bank: Option<u32>,
     /// The graphics form's registers: scalar by operand code (SCC at
     /// [`KAT_SCC`]'s code), vector by number.
     sregs: BTreeMap<u32, u32>,
@@ -174,6 +175,7 @@ impl Tx {
             waves: None,
             lds: None,
             lane_array: None,
+            indexed_bank: None,
             sregs: BTreeMap::new(),
             vregs: BTreeMap::new(),
             interface,
@@ -507,7 +509,78 @@ impl Tx {
         self.opk(op::I_ADD, lane, KAT_VGPR + 32 * n)
     }
 
+    fn indexed_ptr(&mut self, reg: u32, lane: u32) -> u32 {
+        let base = self.opk(op::SHIFT_LEFT_LOGICAL, reg, 5);
+        let index = self.op(op::I_ADD, base, lane);
+        if self.kat {
+            let word = self.opk(op::I_ADD, index, KAT_VGPR);
+            return self.ptr(word);
+        }
+        let pt = self.m.t_ptr(STORAGE_FUNCTION, self.u32t);
+        self.m.emit(
+            op::ACCESS_CHAIN,
+            pt,
+            &[self.indexed_bank.expect("indexed register file"), index],
+        )
+    }
+
+    /// RDNA §6.6: a relative VGPR and a statically addressed one share storage.
+    pub(super) fn relative_move(&mut self, i: &Inst) -> Res<()> {
+        if !self.kat && self.indexed_bank.is_none() {
+            return unsupported(i, "relative move outside wave compute");
+        }
+        let src = i.field("SRC0").unwrap_or(0);
+        let dst = i.field("VDST").unwrap_or(0);
+        let read = i.name() != "V_MOVRELD_B32";
+        let write = i.name() != "V_MOVRELS_B32";
+        if read && src < 256 {
+            return unsupported(i, "relative source requires a VGPR");
+        }
+        let m = self.sreg(124);
+        let exec = self.sreg(EXEC_LO);
+        let from = self.opk(op::I_ADD, m, src & 255);
+        let to = self.opk(op::I_ADD, m, dst);
+        let uniform = if src < 256 {
+            Some(self.scode32(i, src)?)
+        } else {
+            None
+        };
+        let ok_src = self.testk(op::U_LESS_THAN, m, 256 - (src & 255));
+        let ok_dst = self.testk(op::U_LESS_THAN, m, 256 - dst);
+        let valid = if !read {
+            ok_dst
+        } else if !write {
+            ok_src
+        } else {
+            self.and_b(ok_src, ok_dst)
+        };
+        self.lanes(exec, |t, lane| {
+            let bits = t.selk(valid, 0, fault::VGPR);
+            t.fault(bits);
+            t.when(valid, |t| {
+                let value = if read {
+                    let p = t.indexed_ptr(from, lane);
+                    t.ld(p)
+                } else if let Some(v) = uniform {
+                    v
+                } else {
+                    t.vreg(src & 255, lane)
+                };
+                if write {
+                    let p = t.indexed_ptr(to, lane);
+                    t.st(p, value);
+                } else {
+                    t.set_vreg(dst, lane, value);
+                }
+                Ok(())
+            })
+        })
+    }
     fn lane_ptr(&mut self, n: u32, lane: u32) -> u32 {
+        if self.indexed_bank.is_some() {
+            let reg = self.cu(n);
+            return self.indexed_ptr(reg, lane);
+        }
         let var = if let Some(&v) = self.vregs.get(&n) {
             v
         } else {
@@ -1101,6 +1174,22 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     t.m.emit_void(op::FUNCTION, &[void, main, 0, fnt]);
     t.m.emit_void(op::LABEL, &[entry]);
     let splice_at = t.m.body.len();
+    if o.workgroup.is_some()
+        && p.iter().zip(&live).any(|(i, &l)| {
+            l && matches!(
+                i.name(),
+                "V_MOVRELD_B32" | "V_MOVRELS_B32" | "V_MOVRELSD_B32"
+            )
+        })
+    {
+        let ty = t.m.t_array(t.u32t, 256 * 32);
+        let pt = t.m.t_ptr(STORAGE_FUNCTION, ty);
+        let var = t.m.id();
+        inst(&mut t.prologue, op::VARIABLE, &[pt, var, STORAGE_FUNCTION]);
+        let zero = t.m.c_null(ty);
+        t.inits.push((var, zero));
+        t.indexed_bank = Some(var);
+    }
     if !o.known_answer {
         t.graphics_inputs(o)?;
     }
