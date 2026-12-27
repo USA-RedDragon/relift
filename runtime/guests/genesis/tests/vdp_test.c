@@ -591,6 +591,36 @@ TEST(md_vdp_sprite_line_limit_drops_the_21st_and_sets_overflow)
     CHECK_EQ(stat() & 0x40, 0);
 }
 
+TEST(md_vdp_h32_scans_retained_upper_cache_but_maps_low_entries)
+{
+    picture_setup(true);
+    sprite(0, 128, 0, 0, 0, 79);
+    sprite(79, 192, 168, 0, 2, 0);
+    sprite(15, 152, 136, 0, 0x2001, 0);
+    show();
+    CHECK_EQ(px(64, 40), 1u << 9 | 0x038);
+    reg(12, 0);
+    run_frames(2);
+    CHECK_EQ(px(24, 40), 1u << 9 | 0x1C0);
+    CHECK_EQ(px(64, 40) >> 11, 1);
+    CHECK_EQ(px(24, 8) >> 11, 1);
+}
+
+TEST(md_vdp_sprite_dot_budget_counts_invisible_tiles_and_splits_a_sprite)
+{
+    for (unsigned wide = 0; wide < 2; wide++) {
+        picture_setup(wide != 0);
+        unsigned last = wide ? 10 : 8;
+        for (unsigned i = 0; i < last; i++)
+            sprite(i, 1, 168, i == 0 ? 8 : 12, 0, i + 1);
+        sprite(last, 144, 168, 4, 0x2001, 0);
+        show();
+        CHECK_EQ(px(23, 40), 1u << 9 | 0x1C0);
+        CHECK_EQ(px(24, 40) >> 11, 1);
+        CHECK_EQ(stat() & 0x40, 0);
+    }
+}
+
 TEST(md_vdp_sprite_at_x0_masks_the_lower_sprites_on_its_lines)
 {
     picture_setup(true);
@@ -623,6 +653,45 @@ TEST(md_vdp_shadow_highlight_modes)
     CHECK_EQ(px(40, 0), 1u << 11 | 0u << 9 | 0x000);
     CHECK_EQ(md_vdp_rgb(px(0, 0)), 0x820000u);
     CHECK_EQ(md_vdp_rgb((uint16_t)(2u << 9 | 0x007)), 0xFF8282u);
+}
+
+TEST(md_vdp_rs_flags_select_independent_line_width_and_clock)
+{
+    static const uint8_t flags[] = {0, 1, 0x81, 0x80};
+    static const unsigned duration[] = {3420, 3360, 3420, 2736};
+    for (unsigned i = 0; i < 4; i++) {
+        boot(false);
+        mode5(false, true);
+        reg(12, flags[i]);
+        run_to(MD_VDP_LINE_MCLK);
+        run_to(now + duration[i] - 1);
+        CHECK_EQ(v.tick, flags[i] & 1 ? 209 : 170);
+        run_to(now + 1);
+        CHECK_EQ(v.tick, 0);
+    }
+}
+
+TEST(md_vdp_v30_then_v28_skips_the_border_and_keeps_hirq_counting)
+{
+    picture_setup(true);
+    map_a(0, 29, 1);
+    reg(10, 5);
+    show();
+    while (v.st.vcounter != 220)
+        run_to(now + 16);
+    reg(1, 0x4C);
+    while (v.st.vcounter != 226)
+        run_to(now + 16);
+    reg(1, 0x44);
+    while (v.st.vcounter != 232)
+        run_to(now + 16);
+    CHECK(!v.st.vblank);
+    uint8_t counter = v.irq.h_counter;
+    run_to(now + MD_VDP_LINE_MCLK);
+    CHECK_EQ(v.irq.h_counter, counter ? counter - 1 : 5);
+    CHECK_EQ(px(0, 232), 1u << 9 | 0x007);
+    run_frames(1);
+    CHECK(v.height > 232);
 }
 
 TEST(md_vdp_short_frame_after_a_v30_switch_is_blank)

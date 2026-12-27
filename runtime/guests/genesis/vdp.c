@@ -669,6 +669,8 @@ static void sprite_mapping(md_vdp *v)
     unsigned il = interlace2(v);
     int32_t y = sprite_line_y(v);
     uint8_t id = v->spr.visible[v->spr.map_count % 20u];
+    if (!h40(v))
+        id &= 63u;
     const md_vdp_object *o = &v->spr.cache[id];
     int32_t height = (int32_t)((1u + o->height) << (3 + il));
     uint16_t base = v->spr.nametable;
@@ -764,7 +766,7 @@ static void sprite_scan(md_vdp *v)
         uint8_t id = v->spr.visible_link;
         const md_vdp_object *o = &v->spr.cache[id % 80u];
         v->spr.visible_link = o->link;
-        if (!v->spr.visible_link || v->spr.visible_link >= frame_limit(v))
+        if (!v->spr.visible_link || v->spr.visible_link >= 80u)
             v->spr.visible_stop = true;
         int32_t oy = (int32_t)(o->y & (il ? 1023u : 511u));
         int32_t height = (int32_t)((1u + o->height) << (3 + il));
@@ -955,7 +957,7 @@ static uint32_t slot_clocks(md_vdp *v)
     static const uint8_t edclk[17] = {5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4};
     uint8_t h = v->st.hcounter;
     bool sync = v->line_h40 ? (h >= 0xE6 && h <= 0xF6) : (h >= 0xEC && h <= 0xFC);
-    if (v->latch.clock_select && sync) {
+    if (v->line_h40 && v->latch.clock_select && sync) {
         uint32_t c = 0;
         for (unsigned i = 0; i < 4; i++) {
             c += edclk[v->st.edclk_pos];
@@ -963,7 +965,7 @@ static uint32_t slot_clocks(md_vdp *v)
         }
         return c;
     }
-    return v->line_h40 ? 16u : 20u;
+    return v->line_h40 || v->latch.clock_select ? 16u : 20u;
 }
 
 static unsigned ticks_per_line(bool wide) { return wide ? 210u : 171u; }
@@ -1043,7 +1045,7 @@ static uint8_t tick_op(const md_vdp *v, unsigned i, bool *refresh)
 static int32_t picture_row(const md_vdp *v)
 {
     uint32_t y = v->st.vcounter;
-    uint32_t h = v->io.overscan ? 240u : 224u;
+    uint32_t h = v->io.overscan || !v->st.vblank ? 240u : 224u;
     if (y >= h)
         return -1;
     if (v->latch.interlace && v->io.interlace == 3)
@@ -1074,7 +1076,10 @@ static void line_end(md_vdp *v)
         return;
     v->latch.interlace = v->io.interlace & 1u;
     v->latch.overscan = v->io.overscan;
-    v->height = (v->io.overscan ? 240u : 224u) * (v->io.interlace == 3 ? 2u : 1u);
+    unsigned height = v->io.overscan ? 240u : 224u;
+    if (v->rows_drawn > height && v->rows_drawn <= 240u)
+        height = v->rows_drawn;
+    v->height = height * (v->io.interlace == 3 ? 2u : 1u);
     v->frames++;
     v->last_rows_drawn = v->rows_drawn;
     v->rows_drawn = 0;
