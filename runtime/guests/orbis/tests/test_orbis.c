@@ -727,7 +727,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
     }
     c->r[RL_X64_RDI] = rl_ld64(mem, DATA + 0x40);
     CALL_SLOT(SLOT_MISSING, CODE + 0x510, CODE + 0x500);
-    bool done = c->r[RL_X64_RAX] == 0 && rl_ld32(mem, FENCE) == 0x12345678 && rl_ld32(mem, OUTPUT) == 0x76543210;
+    bool done = c->r[RL_X64_RAX] == 0 && rl_ld32(mem, FENCE) == 0x12345678 && rl_ld32(mem, OUTPUT) == 0x76543210 &&
+                rl_ld32(mem, OUTPUT + 4) == 0x76543210;
     if (rl_ld32(mem, DATA + 0x4C)) {
         done = c->r[RL_X64_RAX] == 0 && rl_ld32(mem, FENCE) == 0x12345678;
         for (unsigned y = 0; y < 16; y++) {
@@ -750,6 +751,10 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 if (kind == 9) {
                     unsigned u = !x ? 0 : x > 8 ? 7 : x - 1;
                     unsigned v = !y ? 0 : y > 8 ? 7 : y - 1;
+                    if (rl_ld32(mem, DATA + 0x60)) {
+                        u -= u != 0;
+                        v -= v != 0;
+                    }
                     expected = 0xFF220000 | (v << 13) | (u << 5);
                     unsigned filter = rl_ld32(mem, DATA + 0x5C);
                     bool volume = filter > 2;
@@ -2071,6 +2076,10 @@ TEST(orbis_gfx10_submit_dcb_import)
         0xc0027602, 0x212, 0x8f0000, 6,
         0xc0037602, 0x240, OUTPUT, 0, 0x76543210,
         0xc0031502, 1, 1, 1, 0x8001,
+        0xc0004600, 0x407,
+        0xc0037602, 0x240, OUTPUT + 4, 0, 0,
+        0xc0036300, OUTPUT - 4, 0, 0x80000000, 1,
+        0xc0031502, 1, 1, 1, 0x8001,
         0xc0064900, 0x514, 1u << 29, FENCE, 0, 0x12345678, 0, 0,
     };
     rl_orbis_segment segs[2];
@@ -2090,6 +2099,8 @@ TEST(orbis_gfx10_submit_dcb_import)
     char out[4096];
     memcpy(g_data + (WORDS - DATA), commands, sizeof commands);
     memcpy(g_data + (SHADER - DATA), code, sizeof code);
+    uint32_t user2 = 0x242;
+    memcpy(g_data + (OUTPUT - DATA) - 4, &user2, 4);
     const uint32_t n = sizeof commands / 4;
     const struct { uint64_t record, addr; uint32_t count; uint8_t flag; const char *error; } cases[] = {
         { 0, WORDS, n, 0, "descriptor" }, { DCB, WORDS, 0, 0, "count" }, { DCB, WORDS, 0x100000, 0, "count" },
@@ -2396,6 +2407,21 @@ TEST(orbis_gfx10_submit_graphics)
     memcpy(image + 0x54, &target_address, 4);
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
     memset(image + 0x50, 0, 8);
+    uint32_t redraw[] = {
+        0xC0016900, 0x318, (DATA + 0x3000) >> 8, 0xC0012D00, 3, 2,
+        0xC0004600, 0x40F, 0xC0004600, 0x410, 0xC0004600, 0x24,
+        0xC0017600, 0x0C, (DATA + 0x3000) >> 8, 0xC0016900, 0x318, (DATA + 0x1000) >> 8,
+    };
+    uint8_t *second = image + (tail - g_data) + sizeof sample;
+    uint32_t twice = nwords + sizeof redraw / 4;
+    memcpy(image + (DCB - DATA) + 8, &twice, 4);
+    memcpy(second, redraw, sizeof redraw);
+    memcpy(second + sizeof redraw, commands + prefix, 44);
+    image[0x60] = 1;
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    image[0x60] = 0;
+    memcpy(image + (DCB - DATA) + 8, &nwords, 4);
+    memcpy(second, commands + prefix, 44);
     const struct { unsigned word; uint32_t value; const char *field; } invalid[] = {
         { 0, (DATA + 0x1000) >> 8, "texture overlaps" }, { 0, 0xFFFFFF, "texture read failed" },
         { 3, 0x90010FAC, "LAST_LEVEL" }, { 3, 0xA0000FAC, "texture TYPE" },

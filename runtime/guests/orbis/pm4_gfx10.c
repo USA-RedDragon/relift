@@ -163,9 +163,17 @@ static bool load_indirect_register_pairs(rl_orbis_pm4 *p, const rl_orbis_pm4_pac
     return true;
 }
 
-static bool unsupported_event_write(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+/** @brief Mesa gfx103.json, ac_cmdbuf.h and ac_barrier.c: VGT_FLUSH
+ * uses index 0, CS/VS/PS_PARTIAL_FLUSH use 4. Draw and dispatch wait
+ * for their Vulkan fences and commit guest writes before returning. */
+static bool event_write(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
-    return rl_orbis_pm4_fail(p, k, "EVENT_WRITE execution is not implemented");
+    uint32_t word = k->body[0];
+    if (k->count == 1 && !(k->header & 0xFF) &&
+        (word == 0x24 || word == 0x407 || word == 0x40F || word == 0x410))
+        return true;
+    return rl_orbis_pm4_fail(p, k, "unsupported EVENT_WRITE type=%u index=%u length=%u control=%#x payload=%#x",
+                             word & 63, (word >> 8) & 15, k->count, k->header & 0xFF, word & ~0xF3Fu);
 }
 
 static bool direct_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
@@ -554,7 +562,7 @@ const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
         [RL_PM4_WRITE_DATA] = write_data,
         [RL_PM4_INDIRECT_BUFFER] = rl_orbis_pm4_indirect_buffer,
         [0x42] = pfp_sync_me,
-        [0x46] = unsupported_event_write,
+        [0x46] = event_write,
         [RELEASE_MEM] = release_mem,
         [ACQUIRE_MEM] = acquire_mem,
         [0x63] = load_indirect_register_pairs,

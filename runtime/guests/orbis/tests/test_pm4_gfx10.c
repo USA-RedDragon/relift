@@ -11,6 +11,7 @@
 #include "pm4.h"
 #include "runner.h"
 
+#include <stdio.h>
 #include <string.h>
 
 enum { BASE = 0x20000, WORDS = 0x400, FENCE = BASE + 0x800 };
@@ -92,6 +93,48 @@ static void release(uint32_t *w, unsigned data_sel, unsigned int_sel, uint64_t a
 }
 
 static bool fence64(uint64_t *out) { return read_mem(FENCE, out, 8); }
+
+TEST(pm4_gfx10_event_write_synchronous_flushes)
+{
+    memset(g_mem, 0, sizeof g_mem);
+    sink s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s, true, true);
+    CHECK(p != NULL);
+    const uint32_t flushes[] = { 0x407, 0x40F, 0x410, 0x24 };
+    for (unsigned i = 0; i < 4; i++) {
+        g_mem[2 * i] = hdr(0x46, 1);
+        g_mem[2 * i + 1] = flushes[i];
+    }
+    release(g_mem + 8, 2, 0, FENCE, 0x5566778899AABBCCull);
+    CHECK(rl_orbis_pm4_run(p, BASE, 16));
+    uint64_t v = 0;
+    CHECK(fence64(&v));
+    CHECK_EQ(v, 0x5566778899AABBCCull);
+    CHECK_EQ(s.interrupts, 0);
+    const uint32_t stops[] = { 0, 0x3D, 0x3E, 7, 15, 16, 0x424, 0x80000407, 0x407 | 64, 0x2E, 0x138 };
+    for (unsigned i = 0; i < sizeof stops / sizeof stops[0]; i++) {
+        g_mem[1] = stops[i];
+        CHECK(!rl_orbis_pm4_run(p, BASE, 2));
+        char why[64];
+        snprintf(why, sizeof why, "EVENT_WRITE type=%u index=%u", stops[i] & 63, (stops[i] >> 8) & 15);
+        CHECK(strstr(p->error, why) != NULL);
+    }
+    g_mem[1] = flushes[0];
+    for (unsigned bit = 0; bit < 8; bit++) {
+        g_mem[0] = hdr(0x46, 1) | (1u << bit);
+        CHECK(!rl_orbis_pm4_run(p, BASE, 2));
+        CHECK(strstr(p->error, "EVENT_WRITE") != NULL);
+    }
+    g_mem[0] = hdr(0x46, 3);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 4));
+    CHECK(strstr(p->error, "EVENT_WRITE") != NULL);
+    rl_orbis_pm4_free(p);
+    p = make(&rl_orbis_pm4_gfx7, &s, true, true);
+    CHECK(p != NULL);
+    g_mem[0] = hdr(0x46, 1);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 2));
+    rl_orbis_pm4_free(p);
+}
 
 TEST(pm4_gfx10_release_mem_writes_values_and_the_clock)
 {
