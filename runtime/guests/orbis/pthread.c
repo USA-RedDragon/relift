@@ -207,18 +207,40 @@ uint64_t h_pthread_mutex_destroy(rl_orbis_call *k)
     int rc = 0;
     if (!o)
         rc = RL_ORBIS_EINVAL;
-    else if (o->owner)
-        rc = RL_ORBIS_EBUSY;
     else {
-        drop(h);
-        uint64_t d = HANDLE_DESTROYED;
-        (void)rl_orbis_write(k->a[0], &d, 8);
+        pthread_mutex_lock(&o->m);
+        if (o->owner || o->waiters)
+            rc = RL_ORBIS_EBUSY;
+        pthread_mutex_unlock(&o->m);
+        if (!rc) {
+            drop(h);
+            uint64_t d = HANDLE_DESTROYED;
+            (void)rl_orbis_write(k->a[0], &d, 8);
+        }
     }
     pthread_mutex_unlock(&g_reg);
     return (uint64_t)rc;
 }
 
-static int mutex_lock(object *o, bool wait)
+static bool relative_deadline(uint32_t us, struct timespec *until)
+{
+    if (!timespec_get(until, TIME_UTC))
+        return false;
+    uint64_t nsec = (uint64_t)until->tv_nsec + (uint64_t)us * 1000;
+    until->tv_sec += (time_t)(nsec / 1000000000);
+    until->tv_nsec = (long)(nsec % 1000000000);
+    return true;
+}
+
+static int lock_wait(object *o, const struct timespec *until)
+{
+    o->waiters++;
+    int rc = until ? pthread_cond_timedwait(&o->cv, &o->m, until) : pthread_cond_wait(&o->cv, &o->m);
+    o->waiters--;
+    return rc == ETIMEDOUT ? RL_ORBIS_ETIMEDOUT : rc ? RL_ORBIS_EINVAL : 0;
+}
+
+static int mutex_lock(object *o, bool wait, const struct timespec *until)
 {
     uint64_t me = self_handle();
     pthread_mutex_lock(&o->m);
@@ -237,7 +259,10 @@ static int mutex_lock(object *o, bool wait)
                 rc = RL_ORBIS_EBUSY;
                 break;
             }
-            pthread_cond_wait(&o->cv, &o->m);
+            rc = lock_wait(o, until);
+            if (rc && o->owner)
+                break;
+            rc = 0;
         }
         if (rc == 0) {
             o->owner = me;
@@ -269,14 +294,24 @@ uint64_t h_pthread_mutex_lock(rl_orbis_call *k)
 {
     int err = 0;
     object *o = resolve(k->a[0], KIND_MUTEX, TYPE_ERRORCHECK, &err);
-    return o ? (uint64_t)mutex_lock(o, true) : (uint64_t)err;
+    return o ? (uint64_t)mutex_lock(o, true, NULL) : (uint64_t)err;
 }
 
 uint64_t h_pthread_mutex_trylock(rl_orbis_call *k)
 {
     int err = 0;
     object *o = resolve(k->a[0], KIND_MUTEX, TYPE_ERRORCHECK, &err);
-    return o ? (uint64_t)mutex_lock(o, false) : (uint64_t)err;
+    return o ? (uint64_t)mutex_lock(o, false, NULL) : (uint64_t)err;
+}
+
+int rl_orbis_mutex_timedlock(uint64_t addr, uint32_t us)
+{
+    struct timespec until;
+    if (!relative_deadline(us, &until))
+        return RL_ORBIS_EINVAL;
+    int err = 0;
+    object *o = resolve(addr, KIND_MUTEX, TYPE_ERRORCHECK, &err);
+    return o ? mutex_lock(o, true, &until) : err;
 }
 
 uint64_t h_pthread_mutex_unlock(rl_orbis_call *k)
@@ -349,12 +384,8 @@ static uint64_t cond_wait(rl_orbis_call *k, bool timed, bool relative)
         return (uint64_t)err;
     struct timespec until = { 0, 0 };
     if (relative) {
-        if (!timespec_get(&until, TIME_UTC))
+        if (!relative_deadline((uint32_t)k->a[2], &until))
             rl_orbis_stop("orbis-pthread", "scePthreadCondTimedwait: no host realtime clock");
-        uint32_t us = (uint32_t)k->a[2];
-        uint64_t nsec = (uint64_t)until.tv_nsec + (uint64_t)us * 1000;
-        until.tv_sec += (time_t)(nsec / 1000000000);
-        until.tv_nsec = (long)(nsec % 1000000000);
     } else if (timed) {
         int64_t ts[2];
         if (!rl_orbis_read(k->a[2], ts, sizeof ts))
@@ -385,7 +416,7 @@ static uint64_t cond_wait(rl_orbis_call *k, bool timed, bool relative)
     }
     c->waiters--;
     pthread_mutex_unlock(&c->m);
-    (void)mutex_lock(m, true);
+    (void)mutex_lock(m, true, NULL);
     return (uint64_t)rc;
 }
 
@@ -443,39 +474,55 @@ int rl_orbis_rwlock_destroy(uint64_t addr)
     return rc;
 }
 
-static int rw_acquire(uint64_t addr, bool write, bool nonblock)
+static bool rw_busy(const object *o, bool write)
+{
+    return o->owner || (write && o->readers);
+}
+
+static int rw_acquire(uint64_t addr, bool write, bool nonblock, const struct timespec *until)
 {
     int rc = 0;
     object *o = resolve(addr, KIND_RWLOCK, 0, &rc);
     if (!o)
         return rc;
     uint64_t me = self_handle();
-    if (nonblock && (o->owner || (write && o->readers))) {
+    if (nonblock && rw_busy(o, write)) {
         rc = RL_ORBIS_EBUSY;
     } else if (o->owner && o->owner == me) {
         rc = RL_ORBIS_EDEADLK;
     } else {
-        while (o->owner || (write && o->readers)) {
-            o->waiters++;
-            pthread_cond_wait(&o->cv, &o->m);
-            o->waiters--;
+        while (rw_busy(o, write)) {
+            rc = lock_wait(o, until);
+            if (rc && rw_busy(o, write))
+                break;
+            rc = 0;
         }
-        if (write)
-            o->owner = me;
-        else if (o->readers == INT32_MAX)
-            rc = RL_ORBIS_EAGAIN;
-        else
-            o->readers++;
+        if (!rc) {
+            if (write)
+                o->owner = me;
+            else if (o->readers == INT32_MAX)
+                rc = RL_ORBIS_EAGAIN;
+            else
+                o->readers++;
+        }
     }
     pthread_mutex_unlock(&o->m);
     return rc;
 }
 
-int rl_orbis_rwlock_try(uint64_t addr, bool write) { return rw_acquire(addr, write, true); }
+int rl_orbis_rwlock_try(uint64_t addr, bool write) { return rw_acquire(addr, write, true, NULL); }
 
-uint64_t h_pthread_rwlock_rdlock(rl_orbis_call *k) { return (uint64_t)rw_acquire(k->a[0], false, false); }
+int rl_orbis_rwlock_timedlock(uint64_t addr, bool write, uint32_t us)
+{
+    struct timespec until;
+    if (!relative_deadline(us, &until))
+        return RL_ORBIS_EINVAL;
+    return rw_acquire(addr, write, false, &until);
+}
 
-uint64_t h_pthread_rwlock_wrlock(rl_orbis_call *k) { return (uint64_t)rw_acquire(k->a[0], true, false); }
+uint64_t h_pthread_rwlock_rdlock(rl_orbis_call *k) { return (uint64_t)rw_acquire(k->a[0], false, false, NULL); }
+
+uint64_t h_pthread_rwlock_wrlock(rl_orbis_call *k) { return (uint64_t)rw_acquire(k->a[0], true, false, NULL); }
 
 uint64_t h_pthread_rwlock_unlock(rl_orbis_call *k)
 {

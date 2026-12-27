@@ -155,6 +155,9 @@ scePthreadRwlockInit
 scePthreadRwlockDestroy
 scePthreadRwlockTryrdlock
 scePthreadRwlockTrywrlock
+scePthreadMutexTimedlock
+scePthreadRwlockTimedrdlock
+scePthreadRwlockTimedwrlock
 scePthreadSelf
 scePthreadYield
 sceAudioOutOpen

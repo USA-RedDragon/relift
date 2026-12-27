@@ -116,6 +116,7 @@ static const char *const g_imports[] = {
     "scePthreadMutexUnlock", "scePthreadMutexattrDestroy", "scePthreadMutexattrInit", "scePthreadMutexattrSettype",
     "scePthreadRwlockRdlock", "scePthreadRwlockUnlock", "scePthreadRwlockWrlock", "scePthreadSelf",
     "scePthreadRwlockInit", "scePthreadRwlockDestroy", "scePthreadRwlockTryrdlock", "scePthreadRwlockTrywrlock",
+    "scePthreadMutexTimedlock", "scePthreadRwlockTimedrdlock", "scePthreadRwlockTimedwrlock",
     "scePthreadYield",
     "sceAudioOutOpen", "sceAudioOutOutput", "sceAudioOutClose", "sceAudioOutSetVolume",
     "sceAudioOutSetMixLevelPadSpk",
@@ -1679,6 +1680,17 @@ static uint64_t av_alloc_fn(rl_ctx *c, uint8_t *mem)
     return pop64(c, mem);
 }
 
+static uint64_t timed_reader_fn(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t rw = c->r[RL_X64_RDI], nid = 0;
+    rl_orbis_call k = { .c = c, .mem = mem, .a = { rw, 0xdeadbeef00004e20ull } };
+    const rl_orbis_hle *h = rl_orbis_nid_parse("iPtZRWICjrM", &nid) ? rl_orbis_hle_find(nid) : NULL;
+    uint64_t start = rl_clock_ns();
+    c->r[RL_X64_RAX] = h ? h->fn(&k) : 0xdeadbeef;
+    rl_st64(mem, rw + 8, rl_clock_ns() - start);
+    return pop64(c, mem);
+}
+
 static uint64_t av_free_fn(rl_ctx *c, uint8_t *mem)
 {
     rl_st64(mem, AV_CB_LOG + 32, rl_ld64(mem, AV_CB_LOG + 32) + 1);
@@ -1693,6 +1705,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
     { CODE + 0x3c0, 8, 0, policy_probe_fn },
     { CODE + 0x3e0, 8, 0, net_errno_probe_fn },
+    { CODE + 0x3f0, 8, 0, timed_reader_fn },
     { CODE + 0x400, 0x20, 0, gpu_entry },
     { CODE + 0x500, 0x30, 0, submit_fn },
     { CODE + 0x600, 0x50, 0, video_open_fn },
@@ -5751,6 +5764,65 @@ TEST(orbis_sce_pthread_rwlock_initializes_and_refuses_live_destruction)
     CHECK_EQ(H1("scePthreadRwlockRdlock", lock), 0x80020016u);
     CHECK_EQ(H3("scePthreadRwlockInit", lock, 0, 0), 0);
     CHECK_EQ(H1("scePthreadRwlockDestroy", lock), 0);
+}
+
+TEST(orbis_ps5_pthread_timed_locks_use_relative_low_32_bit_microseconds)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t m = scratch(), attr = m + 16, rw = m + 32;
+    const uint64_t zero_us = 0xdeadbeef00000000ull;
+    const uint64_t short_us = zero_us | 20000;
+    CHECK_EQ(H1("scePthreadMutexattrInit", attr), 0);
+    CHECK_EQ(H2("scePthreadMutexattrSettype", attr, 3), 0);
+    CHECK_EQ(H3("scePthreadMutexInit", m, attr, 0), 0);
+    CHECK_EQ(H1("scePthreadMutexattrDestroy", attr), 0);
+    CHECK_EQ(H2("scePthreadMutexTimedlock", m, zero_us), 0);
+    CHECK_EQ((uint32_t)H2("scePthreadMutexTimedlock", m, zero_us), 0x8002003cu);
+    uint64_t start = rl_clock_ns();
+    CHECK_EQ((uint32_t)H2("scePthreadMutexTimedlock", m, short_us), 0x8002003cu);
+    CHECK(rl_clock_ns() - start >= 15000000ull);
+    CHECK_EQ(H1("scePthreadMutexUnlock", m), 0);
+    CHECK_EQ(H1("scePthreadMutexDestroy", m), 0);
+    CHECK_EQ((uint32_t)H2("scePthreadMutexTimedlock", m, 0), 0x80020016u);
+
+    CHECK_EQ(H3("scePthreadRwlockInit", rw, 0, 0), 0);
+    CHECK_EQ(H2("scePthreadRwlockTimedrdlock", rw, zero_us), 0);
+    start = rl_clock_ns();
+    CHECK_EQ((uint32_t)H2("scePthreadRwlockTimedwrlock", rw, short_us), 0x8002003cu);
+    CHECK(rl_clock_ns() - start >= 15000000ull);
+    CHECK_EQ(H1("scePthreadRwlockUnlock", rw), 0);
+    CHECK_EQ(H2("scePthreadRwlockTimedwrlock", rw, zero_us), 0);
+    CHECK_EQ((uint32_t)H2("scePthreadRwlockTimedrdlock", rw, zero_us), 0x8002000bu);
+    CHECK_EQ(H1("scePthreadRwlockUnlock", rw), 0);
+    CHECK_EQ(H1("scePthreadRwlockDestroy", rw), 0);
+    CHECK_EQ((uint32_t)H2("scePthreadRwlockTimedwrlock", rw, 0), 0x80020016u);
+}
+
+TEST(orbis_ps5_pthread_timed_locks_read_deadline_and_bindings)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t rw = scratch(), thread = rw + 16, result = rw + 32;
+    const char *names[] = { "scePthreadMutexTimedlock", "scePthreadRwlockTimedrdlock", "scePthreadRwlockTimedwrlock" };
+    const char *nids[] = { "IafI2PxcPnQ", "iPtZRWICjrM", "adh--6nIqTk" };
+    CHECK_EQ(H3("scePthreadRwlockInit", rw, 0, 0), 0);
+    CHECK_EQ(H1("scePthreadRwlockWrlock", rw), 0);
+    CHECK_EQ(H6("scePthreadCreate", thread, 0, CODE + 0x3f0, rw, 0, 0), 0);
+    CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(thread), result), 0);
+    CHECK_EQ((uint32_t)rl_orbis_ld64(result), 0x8002003cu);
+    CHECK(rl_orbis_ld64(rw + 8) >= 15000000ull);
+    CHECK_EQ(H1("scePthreadRwlockUnlock", rw), 0);
+    CHECK_EQ(H1("scePthreadRwlockDestroy", rw), 0);
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+        uint64_t nid;
+        CHECK(rl_orbis_nid_parse(nids[i], &nid));
+        const rl_orbis_hle *entry = rl_orbis_hle_find(nid);
+        CHECK(entry != NULL);
+        CHECK(strcmp(entry->name, names[i]) == 0);
+        CHECK_EQ(entry->profiles, RL_ORBIS_HLE_PS5);
+        CHECK(entry->library != NULL && strcmp(entry->library, "libkernel") == 0);
+    }
 }
 
 TEST(orbis_sce_pthread_rwlock_try_reports_contention_without_blocking)

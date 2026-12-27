@@ -319,6 +319,21 @@ SCE_PTHREAD(RwlockRdlock, rwlock_rdlock)
 SCE_PTHREAD(RwlockWrlock, rwlock_wrlock)
 SCE_PTHREAD(RwlockUnlock, rwlock_unlock)
 
+uint64_t h_scePthreadMutexTimedlock(rl_orbis_call *k)
+{
+    return rl_orbis_sce_error(rl_orbis_mutex_timedlock(k->a[0], (uint32_t)k->a[1]));
+}
+
+uint64_t h_scePthreadRwlockTimedrdlock(rl_orbis_call *k)
+{
+    return rl_orbis_sce_error(rl_orbis_rwlock_timedlock(k->a[0], false, (uint32_t)k->a[1]));
+}
+
+uint64_t h_scePthreadRwlockTimedwrlock(rl_orbis_call *k)
+{
+    return rl_orbis_sce_error(rl_orbis_rwlock_timedlock(k->a[0], true, (uint32_t)k->a[1]));
+}
+
 uint64_t h_scePthreadRwlockInit(rl_orbis_call *k)
 {
     if (k->a[1])

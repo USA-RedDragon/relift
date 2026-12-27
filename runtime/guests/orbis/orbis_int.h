@@ -41,6 +41,8 @@ int rl_orbis_cond_init(uint64_t addr);
 int rl_orbis_rwlock_init(uint64_t addr);
 int rl_orbis_rwlock_destroy(uint64_t addr);
 int rl_orbis_rwlock_try(uint64_t addr, bool write);
+int rl_orbis_rwlock_timedlock(uint64_t addr, bool write, uint32_t us);
+int rl_orbis_mutex_timedlock(uint64_t addr, uint32_t us);
 /** @brief Waits on a condition variable for a relative number of microseconds. */
 int rl_orbis_cond_timedwait(rl_orbis_call *k);
 /** @brief The maximum guest thread name storage including NUL. */
