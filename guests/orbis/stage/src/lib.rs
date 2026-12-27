@@ -156,7 +156,7 @@ struct Launch {
     title: String,
     app: Option<String>,
     download: Option<download::Mount>,
-    memory: Option<memory::Parameters>,
+    package: memory::Snapshot,
     unavailable_companions: Vec<std::ffi::OsString>,
 }
 
@@ -166,7 +166,7 @@ impl Launch {
             title,
             app: app.map(|path| path.display().to_string()),
             download: download::snapshot(ps5, app),
-            memory: memory::snapshot(ps5, app)?,
+            package: memory::snapshot(ps5, app)?,
             unavailable_companions: Vec::new(),
         })
     }
@@ -694,10 +694,29 @@ extern int relift_info_main(void);
     if p.ps5 {
         c.push_str("#include \"orbis_companion.h\"\n");
     }
-    if launch.memory.is_some() {
+    if launch.package.memory.is_some() {
         c.push_str(
             "#include <stdio.h>\nextern int rl_orbis_set_memory_parameters(uint64_t flexible_bytes, bool extended);\n",
         );
+    }
+    let app_params = &launch.package.app_params;
+    let app_param_count = app_params.iter().flatten().count();
+    if app_param_count != 0 {
+        c.push_str(
+            "#include \"app_content_runner.h\"\nstatic const rl_orbis_app_param app_params[] = {\n",
+        );
+        for (index, value) in app_params.iter().enumerate() {
+            let Some(value) = value else {
+                continue;
+            };
+            let literal = if *value == i32::MIN {
+                "INT32_MIN".into()
+            } else {
+                value.to_string()
+            };
+            writeln!(c, "    {{ {}u, {literal} }},", index + 1)?;
+        }
+        c.push_str("};\n");
     }
     for unit in units {
         writeln!(c, "extern const rl_unit rl_unit_{unit};")?;
@@ -868,7 +887,7 @@ int main(int argc, char **argv)
     if let Some(memory::Parameters {
         flexible_bytes,
         extended,
-    }) = launch.memory
+    }) = launch.package.memory
     {
         writeln!(
             c,
@@ -881,6 +900,12 @@ int main(int argc, char **argv)
     }
 "#,
         );
+    }
+    if app_param_count != 0 {
+        writeln!(
+            c,
+            "    if (!rl_orbis_app_content_set_params(app_params, {app_param_count}))\n        return rl_finish_main(1);"
+        )?;
     }
     if let Some(mount) = &launch.download {
         writeln!(

@@ -791,6 +791,143 @@ fn ps5_package_memory_rejects_bad_fields_instead_of_defaulting() {
     std::fs::remove_dir_all(app).unwrap();
 }
 
+fn app_param_fixture(name: &str) -> PathBuf {
+    let app = std::env::temp_dir().join(format!("orbis-app-param-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(app.join("sce_sys")).unwrap();
+    app
+}
+
+fn app_param_runner(p: &Program, launch: &Launch) -> String {
+    program_c(
+        &[p],
+        (&shaders::Shaders::default(), &tls::Tls::default()),
+        launch,
+        (&segments(p).unwrap(), &modules::DataBindings::default()),
+        &[],
+        (&["orbis".into()], false),
+    )
+    .unwrap()
+}
+
+#[test]
+fn ps5_app_params_snapshot_merges_only_specified_selectors() {
+    let app = app_param_fixture("snapshot");
+    let sys = app.join("sce_sys");
+    let p = Program::parse(&synth::ps5_self(&synth::build(&Spec::default()), 0, 0)).unwrap();
+    let snapshot = || Launch::snapshot(p.ps5, "sample".into(), Some(&app)).unwrap();
+    write_if_changed(
+        &sys.join("param.json"),
+        br#"{"userDefinedParam2":0,"userDefinedParam4":2147483647,"userDefinedParam5":"irrelevant"}"#,
+    )
+    .unwrap();
+    write_if_changed(
+        &sys.join("target-param.json"),
+        br#"{"userDefinedParam1":-2147483648,"userDefinedParam2":0}"#,
+    )
+    .unwrap();
+    let sparse = snapshot();
+    write_if_changed(
+        &sys.join("origin-param.json"),
+        br#"{"userDefinedParam3":-17,"userDefinedParam4":2147483647}"#,
+    )
+    .unwrap();
+    let full = snapshot();
+    std::fs::remove_dir_all(app).unwrap();
+    let sparse = app_param_runner(&p, &sparse);
+    let full = app_param_runner(&p, &full);
+    assert!(full.contains(
+        "static const rl_orbis_app_param app_params[] = {\n    { 1u, INT32_MIN },\n    { 2u, 0 },\n    { 3u, -17 },\n    { 4u, 2147483647 },\n};"
+    ));
+    assert!(sparse.contains(
+        "static const rl_orbis_app_param app_params[] = {\n    { 1u, INT32_MIN },\n    { 2u, 0 },\n    { 4u, 2147483647 },\n};"
+    ));
+    assert!(full.contains("#include \"app_content_runner.h\""));
+    let (_, boot) = full.split_once("relift_info_main());").unwrap();
+    let (before_run, _) = boot
+        .split_once("rl_orbis_run_with_companions(&program,")
+        .unwrap();
+    assert!(before_run.contains(
+        "if (!rl_orbis_app_content_set_params(app_params, 4))\n        return rl_finish_main(1);"
+    ));
+    assert_eq!(full.matches("rl_orbis_app_content_set_params").count(), 1);
+    assert!(sparse.contains("rl_orbis_app_content_set_params(app_params, 3)"));
+}
+
+#[test]
+fn ps5_app_params_reject_nonintegers_and_overflow() {
+    let app = app_param_fixture("invalid");
+    let path = app.join("sce_sys/origin-param.json");
+    for value in [
+        "null",
+        "true",
+        "\"8\"",
+        "{}",
+        "[]",
+        "1.0",
+        "1e0",
+        "2147483648",
+        "-2147483649",
+    ] {
+        write_if_changed(
+            &path,
+            format!("{{\"userDefinedParam3\":{value}}}").as_bytes(),
+        )
+        .unwrap();
+        let error = Launch::snapshot(true, "sample".into(), Some(&app))
+            .err()
+            .unwrap_or_else(|| panic!("accepted invalid userDefinedParam3: {value}"))
+            .to_string();
+        assert!(error.contains("origin-param.json") && error.contains("userDefinedParam3"));
+    }
+    std::fs::remove_dir_all(app).unwrap();
+}
+
+#[test]
+fn ps5_app_params_reject_conflicting_explicit_values() {
+    let app = app_param_fixture("conflict");
+    let sys = app.join("sce_sys");
+    write_if_changed(&sys.join("param.json"), br#"{"userDefinedParam1":11}"#).unwrap();
+    write_if_changed(&sys.join("target-param.json"), br#"{}"#).unwrap();
+    write_if_changed(
+        &sys.join("origin-param.json"),
+        br#"{"userDefinedParam1":0}"#,
+    )
+    .unwrap();
+    let error = Launch::snapshot(true, "sample".into(), Some(&app))
+        .err()
+        .expect("accepted conflicting userDefinedParam1 values")
+        .to_string();
+    assert!(error.contains("userDefinedParam1") && error.contains("origin-param.json"));
+    assert!(error.contains("param.json conflicts with"));
+    std::fs::remove_dir_all(app).unwrap();
+}
+
+#[test]
+fn app_params_do_not_change_ps4_or_an_empty_ps5_launch() {
+    let app = app_param_fixture("isolation");
+    let path = app.join("sce_sys/param.json");
+    let elf = synth::build(&Spec::default());
+    let ps4 = Program::parse(&synth::fake_self(&elf, 0, 0)).unwrap();
+    let ps5 = Program::parse(&synth::ps5_self(&elf, 0, 0)).unwrap();
+    write_if_changed(
+        &path,
+        br#"{"userDefinedParam1":31,"userDefinedParam2":null}"#,
+    )
+    .unwrap();
+    let ps4_launch = Launch::snapshot(ps4.ps5, "sample".into(), Some(&app)).unwrap();
+    write_if_changed(&path, br#"{"userDefinedParam5":31}"#).unwrap();
+    let ps5_launch = Launch::snapshot(ps5.ps5, "sample".into(), Some(&app)).unwrap();
+    std::fs::remove_dir_all(app).unwrap();
+    for text in [
+        app_param_runner(&ps4, &ps4_launch),
+        app_param_runner(&ps5, &ps5_launch),
+    ] {
+        assert!(!text.contains("app_content_runner.h"));
+        assert!(!text.contains("rl_orbis_app_content_set_params"));
+        assert!(!text.contains("rl_orbis_app_param"));
+    }
+}
+
 #[test]
 fn staged_image_metadata_retains_main_and_companion_elf_ranges() {
     const PAGE: usize = 0x4000;
