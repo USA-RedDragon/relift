@@ -742,6 +742,12 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                     unsigned u = !x ? 0 : x > 8 ? 7 : x - 1;
                     unsigned v = !y ? 0 : y > 8 ? 7 : y - 1;
                     expected = 0xFF220000 | (v << 13) | (u << 5);
+                    unsigned filter = rl_ld32(mem, DATA + 0x5C);
+                    if (filter) {
+                        unsigned red = filter == 1 ? (x / 2) * 32 : !x ? 0 : x >= 15 ? 224 : x * 16 - 8;
+                        unsigned green = filter == 1 ? (y / 2) * 32 : !y ? 0 : y >= 15 ? 224 : y * 16 - 8;
+                        expected = 0xFF220000 | (green << 8) | red;
+                    }
                 }
                 if (value != (x < (kind >= 3 && kind != 9 ? 32 : 16) ? expected : 0))
                     done = false;
@@ -2158,6 +2164,7 @@ TEST(orbis_gfx10_submit_graphics)
     CHECK_EQ(rc, 33);
     /** @brief Synthetic NGG passthrough from the Orbis stage triangle fixture. */
 #include "prim_spv.inc"
+#include "filtered_spv.inc"
     rl_orbis_graphics stages[] = { { PrimCode, Prim, sizeof PrimCode, sizeof Prim, 2, 0, 0, 0, 0, 32, .source = SHADER }, catalog[1] };
     memcpy(g_data + (SHADER - DATA), PrimCode, sizeof PrimCode);
     p.graphics = stages;
@@ -2272,7 +2279,7 @@ TEST(orbis_gfx10_submit_graphics)
     stages[1].ps_input_addr = 0x302;
     stages[1].color_format = 4;
     stages[1].user_sgprs = 12;
-    stages[1].requirements = 3;
+    stages[1].requirements = RL_ORBIS_PS_POSITION_XY | RL_ORBIS_PS_TEXTURE;
     uint32_t sample[] = {
         0xC0026900, 0x1B3, 0x302, 0x302, 0xC0016900, 0x1C5, 4,
         0xC00D7600, 0x0B, 24, (DATA + 0x2000) >> 8, (3u << 30) | (56 << 20),
@@ -2291,6 +2298,28 @@ TEST(orbis_gfx10_submit_graphics)
         }
     }
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    stages[1].spv = Filtered;
+    stages[1].spv_bytes = sizeof Filtered;
+    stages[1].requirements |= RL_ORBIS_PS_COMBINED_SAMPLER;
+    image[0x5C] = 1;
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    uint32_t filtered[sizeof sample / sizeof *sample];
+    memcpy(filtered, sample, sizeof filtered);
+    filtered[18] = 18;
+    filtered[20] = 5 << 20;
+    memcpy(image + (tail - g_data), filtered, sizeof filtered);
+    image[0x5C] = 2;
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    filtered[20] = 1 << 20;
+    memcpy(image + (tail - g_data), filtered, sizeof filtered);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "FILTER"));
+    stages[1].requirements |= 1u << 7;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unknown pixel requirement"));
+    stages[1].spv = Point;
+    stages[1].spv_bytes = sizeof Point;
+    stages[1].requirements = RL_ORBIS_PS_POSITION_XY | RL_ORBIS_PS_TEXTURE;
+    image[0x5C] = 0;
+    memcpy(image + (tail - g_data), sample, sizeof sample);
     uint32_t texture = DATA + (uint32_t)(tail - g_data) + 10 * 4;
     uint32_t target_address = 0;
     for (unsigned i = 0; i + 2 < prefix; i++)

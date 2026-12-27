@@ -12,7 +12,7 @@
 #include <string.h>
 
 #define DRAW_PROCS(X) \
-    X(CreateImage) X(GetImageMemoryRequirements) X(AllocateMemory) X(BindImageMemory) X(CreateImageView) \
+    X(CreateSampler) X(DestroySampler) X(CreateImage) X(GetImageMemoryRequirements) X(AllocateMemory) X(BindImageMemory) X(CreateImageView) \
     X(CreateRenderPass) X(CreateFramebuffer) X(CreateShaderModule) X(CreatePipelineLayout) X(CreateGraphicsPipelines) \
     X(CreateCommandPool) X(AllocateCommandBuffers) X(BeginCommandBuffer) X(CmdPipelineBarrier) X(CmdCopyBufferToImage) \
     X(CmdBeginRenderPass) X(CmdBindPipeline) X(CmdDraw) X(CmdEndRenderPass) X(CmdCopyImageToBuffer) X(EndCommandBuffer) \
@@ -25,9 +25,11 @@ typedef struct draw_job {
     DRAW_PROCS(FIELD)
 #undef FIELD
     VkDevice device;
-    VkImage image[2];
-    VkDeviceMemory memory[2];
-    VkImageView view[2];
+    VkImage image[3];
+    VkDeviceMemory memory[3];
+    VkImageView view[3];
+    VkSampler sampler;
+    VkExtent3D texture_extent;
     size_t depth_offset;
     uint8_t *texels;
     size_t texture_bytes;
@@ -97,7 +99,9 @@ static void destroy(rlvk_retired *entry)
         j->DestroyFramebuffer(j->device, j->frame, NULL);
     if (j->pass)
         j->DestroyRenderPass(j->device, j->pass, NULL);
-    for (unsigned i = 0; i < 2; i++) {
+    if (j->sampler)
+        j->DestroySampler(j->device, j->sampler, NULL);
+    for (unsigned i = 0; i < 3; i++) {
         if (j->view[i])
             j->DestroyImageView(j->device, j->view[i], NULL);
         if (j->image[i])
@@ -118,6 +122,10 @@ static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, 
     VkImageCreateInfo image = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
         .format = fmt, .extent = { a->width, a->height, 1 }, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
         .usage = (i ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT };
+    if (i == 2) {
+        image.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        j->texture_extent = image.extent;
+    }
     if (rl_vkdev_result(j->CreateImage(j->device, &image, NULL, &j->image[i])))
         return false;
     VkMemoryRequirements req;
@@ -127,7 +135,7 @@ static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, 
         return false;
     VkMemoryAllocateInfo alloc = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size, .memoryTypeIndex = (unsigned)type };
     VkImageViewCreateInfo view = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = j->image[i],
-        .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = fmt, .subresourceRange = { i ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+        .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = fmt, .subresourceRange = { i == 1 ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
     if (rl_vkdev_result(j->AllocateMemory(j->device, &alloc, NULL, &j->memory[i])) ||
         rl_vkdev_result(j->BindImageMemory(j->device, j->image[i], j->memory[i], 0)) ||
         rl_vkdev_result(j->CreateImageView(j->device, &view, NULL, &j->view[i])))
@@ -183,7 +191,10 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36])
     for (unsigned i = 0; i < 3; i++) {
         size_t n = i == 2 ? (j->texels ? j->texture_bytes : sizeof empty) : sizeof abi[i];
         rlvk_buf *b = &j->storage[i];
-        if (!rl_vkdev_buf_make(v, b, n, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true))
+        uint32_t usage = RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        if (i == 2 && j->sampler)
+            usage |= RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        if (!rl_vkdev_buf_make(v, b, n, usage, true, true))
             return false;
         if (i == 2 && j->texels)
             memcpy(b->map, j->texels, n);
@@ -196,19 +207,22 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36])
         }
     }
     for (unsigned i = 0; i < 2; i++) {
-        rlvk_descriptor_set_layout_binding binds[2];
+        rlvk_descriptor_set_layout_binding binds[3];
         for (unsigned b = 0; b < 2; b++)
             binds[b] = (rlvk_descriptor_set_layout_binding){ .binding = b, .descriptorCount = 1,
                 .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                 .stageFlags = i ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT };
+        binds[2] = (rlvk_descriptor_set_layout_binding){ .binding = 3, .descriptorCount = 1,
+            .descriptorType = RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT };
         rlvk_descriptor_set_layout_create_info sl = { .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-            .bindingCount = 2, .pBindings = binds };
+            .bindingCount = i && j->sampler ? 3 : 2, .pBindings = binds };
         if (rl_vkdev_result(v->vkCreateDescriptorSetLayout(dev, &sl, NULL, &j->bindings[i])))
             return false;
     }
-    rlvk_descriptor_pool_size ps = { .type = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 4 };
+    rlvk_descriptor_pool_size ps[] = { { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 },
+                                       { RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1 } };
     rlvk_descriptor_pool_create_info dp = { .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO,
-        .maxSets = 2, .poolSizeCount = 1, .pPoolSizes = &ps };
+        .maxSets = 2, .poolSizeCount = j->sampler ? 2 : 1, .pPoolSizes = ps };
     if (rl_vkdev_result(v->vkCreateDescriptorPool(dev, &dp, NULL, &j->descriptors)))
         return false;
     rlvk_descriptor_set_allocate_info da = { .sType = RLVK_ST_DESCRIPTOR_SET_ALLOCATE_INFO,
@@ -223,6 +237,13 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36])
                 .dstBinding = b, .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .pBufferInfo = &info };
             v->vkUpdateDescriptorSets(dev, 1, &w, 0, NULL);
         }
+    }
+    if (j->sampler) {
+        rlvk_descriptor_image_info info = { .sampler = (rlvk_handle)j->sampler, .imageView = (rlvk_handle)j->view[2],
+            .imageLayout = RLVK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->sets[1], .dstBinding = 3,
+            .descriptorType = RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1, .pImageInfo = &info };
+        v->vkUpdateDescriptorSets(dev, 1, &w, 0, NULL);
     }
     return true;
 }
@@ -285,7 +306,7 @@ static void transition(draw_job *j, unsigned i, VkCommandBuffer cmd, VkImageLayo
 {
     VkImageMemoryBarrier barrier = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = src, .dstAccessMask = dst,
         .oldLayout = from, .newLayout = to, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .image = j->image[i], .subresourceRange = { i ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+        .image = j->image[i], .subresourceRange = { i == 1 ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
     j->CmdPipelineBarrier(cmd, before, after, 0, 0, NULL, 0, NULL, 1, &barrier);
 }
 
@@ -300,6 +321,14 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
     if (rl_vkdev_result(j->AllocateCommandBuffers(j->device, &alloc, out)) || rl_vkdev_result(j->BeginCommandBuffer(*out, &begin)))
         return false;
     VkCommandBuffer cmd = *out;
+    if (j->sampler) {
+        VkBufferImageCopy copy = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = j->texture_extent };
+        transition(j, 2, cmd, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
+                   VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        j->CmdCopyBufferToImage(cmd, (VkBuffer)j->storage[2].buffer, j->image[2], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+        transition(j, 2, cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                   VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    }
     const rl_orbis_attachment *a = &d->color[0].image;
     VkBufferImageCopy region = { .bufferRowLength = a->width, .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
         .imageExtent = { a->width, a->height, 1 } };
@@ -425,6 +454,15 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
 #define LOAD(name) if (!(j->name = (PFN_vk##name)(uintptr_t)v->vkGetDeviceProcAddr(v->device, "vk" #name))) return false;
     DRAW_PROCS(LOAD)
 #undef LOAD
+    if (programs->texture && programs->texture->combined) {
+        VkFilter filter = programs->texture->linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+        VkSamplerCreateInfo sampler = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = filter, .minFilter = filter,
+            .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+            .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
+        if (!create_image(j, &programs->texture->image, 2, VK_FORMAT_R8G8B8A8_UNORM) ||
+            rl_vkdev_result(j->CreateSampler(j->device, &sampler, NULL, &j->sampler)))
+            return rl_orbis_pm4_fail(p, k, "Vulkan sampled image or sampler creation failed");
+    }
     if (!rl_vkdev_buf_make(v, &j->staging, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true))
         return false;
     const rl_orbis_attachment *a = &d->color[0].image;
@@ -457,8 +495,9 @@ static bool overlaps(const rl_orbis_attachment *a, const rl_orbis_attachment *b)
  * ac_descriptors.c and gpus/amdgpu/src/lower/mimg.rs. Only the private ABI
  * copy receives the dense pitch; the guest descriptor stays unchanged. */
 static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_t *t,
-                          const rl_orbis_pm4_draw *d, rl_orbis_attachment *image)
+                          const rl_orbis_pm4_draw *d, rl_orbis_texture *texture)
 {
+    rl_orbis_attachment *image = &texture->image;
     if ((t[3] >> 28) != 9)
         rl_orbis_pm4_fail(p, k, "unsupported texture TYPE");
     if (t[6] & (3 << 20)) {
@@ -491,9 +530,10 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         rl_orbis_pm4_fail(p, k, "unsupported tiled texture DEPTH or PITCH");
     if ((t[8] & 63) != 18)
         rl_orbis_pm4_fail(p, k, "unsupported sampler CLAMP_X or CLAMP_Y");
-    if ((t[8] & ~0x81FFu) != (1u << 27))
+    texture->linear = texture->combined && t[10] == (5u << 20);
+    if ((t[8] & ~0x81FFu) != (texture->linear ? 0 : 1u << 27))
         rl_orbis_pm4_fail(p, k, "unsupported sampler TRUNC_COORD, anisotropy or control");
-    if (t[9] || t[10] || t[11])
+    if (t[9] || (!texture->linear && t[10]) || t[11])
         rl_orbis_pm4_fail(p, k, "unsupported sampler LOD, FILTER or border control");
     uint32_t w = 1 + ((t[1] >> 30) | ((t[2] & 4095) << 2));
     uint32_t h = 1 + ((t[2] >> 14) & 16383);
@@ -587,10 +627,18 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
         rl_orbis_pm4_fail(p, k, "NGG single triangle requires non-indexed triangle list with three vertices");
     if (ngg && rl_orbis_pm4_reg(p, 0xA2A5))
         rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
-    bool sampled = pair.pixel && pair.pixel->requirements == 3;
+    uint32_t req = pair.pixel ? pair.pixel->requirements : 0;
+    uint32_t point = RL_ORBIS_PS_POSITION_XY | RL_ORBIS_PS_TEXTURE;
+    uint32_t unknown = req & ~(point | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_3D | RL_ORBIS_PS_NO_LIVE_INPUTS);
+    if (unknown)
+        rl_orbis_pm4_fail(p, k, "unknown pixel requirement bits %#x", unknown);
+    if (req & RL_ORBIS_PS_3D)
+        rl_orbis_pm4_fail(p, k, "unsupported RL_ORBIS_PS_3D");
+    bool combined = req == (point | RL_ORBIS_PS_COMBINED_SAMPLER);
+    bool sampled = req == point || combined;
     if (sampled && (pair.pixel->user_sgprs < 12 || pair.pixel->ps_input_addr != 0x302 || pair.pixel->color_format != 4))
         rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
-    if (pair.pixel && !sampled && ((pair.pixel->requirements & ~4u) || (pair.pixel->ps_input_addr && pair.pixel->requirements != 4)))
+    if (pair.pixel && !sampled && ((req & ~RL_ORBIS_PS_NO_LIVE_INPUTS) || (pair.pixel->ps_input_addr && req != RL_ORBIS_PS_NO_LIVE_INPUTS)))
         rl_orbis_pm4_fail(p, k, "unsupported live pixel inputs or resources: SPI_PS_INPUT_ADDR %#x, requirements %#x",
                                  pair.pixel->ps_input_addr, pair.pixel->requirements);
     unsigned format = rl_orbis_pm4_reg(p, 0xA1C5);
@@ -608,7 +656,7 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     if (!match)
         rl_orbis_pm4_fail(p, k, "unsupported SPI_SHADER_COL_FORMAT %#x or CB_SHADER_MASK %#x for target", format, mask);
     uint32_t abi[2][36] = { 0 };
-    rl_orbis_attachment texture;
+    rl_orbis_texture texture = { .combined = combined };
     if (pair.pixel) {
         for (unsigned i = 0; i < pair.pixel->user_sgprs; i++)
             abi[1][i] = rl_orbis_pm4_reg(p, 0x2C0C + i);
@@ -663,7 +711,11 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
         return rl_orbis_pm4_fail(p, k, "out of memory allocating Vulkan draw");
     j->v = v;
     if (pair->texture) {
-        const rl_orbis_attachment *tex = pair->texture;
+        const rl_orbis_attachment *tex = &pair->texture->image;
+        if (pair->texture->combined && (tex->width > l->maxImageDimension2D || tex->height > l->maxImageDimension2D)) {
+            free(j);
+            return rl_orbis_pm4_fail(p, k, "texture exceeds maxImageDimension2D");
+        }
         j->texture_bytes = (size_t)tex->width * tex->height * 4;
         if (j->texture_bytes > l->maxStorageBufferRange || !(j->texels = malloc(j->texture_bytes))) {
             free(j);

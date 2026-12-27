@@ -9,12 +9,17 @@
 
 bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
 
+typedef struct rl_orbis_texture {
+    rl_orbis_attachment image;
+    bool combined, linear;
+} rl_orbis_texture;
+
 typedef struct rl_orbis_draw_programs {
     const uint32_t *vertex, *pixel;
     size_t vertex_bytes, pixel_bytes;
     const struct rlvk_dev *device;
     const uint32_t (*abi)[36];
-    const rl_orbis_attachment *texture;
+    const rl_orbis_texture *texture;
 } rl_orbis_draw_programs;
 
 bool rl_orbis_draw_require(void);
