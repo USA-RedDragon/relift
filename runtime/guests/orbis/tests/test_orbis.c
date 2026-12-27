@@ -2281,7 +2281,9 @@ TEST(orbis_gfx10_submit_graphics)
     const struct { unsigned word; uint32_t value; const char *field; } invalid[] = {
         { 0, (DATA + 0x1000) >> 8, "texture overlaps" }, { 0, 0xFFFFFF, "texture read failed" },
         { 3, 0x90010FAC, "LAST_LEVEL" }, { 3, 0xA0000FAC, "texture TYPE" },
-        { 4, 7, "texture PITCH" }, { 4, 1 << 16, "BASE_ARRAY" }, { 6, 1 << 21, "COMPRESSION_EN" },
+        { 4, 7, "texture PITCH" }, { 4, 1 << 16, "BASE_ARRAY" },
+        { 6, 1 << 21, "COMPRESSION_EN=1 WRITE_COMPRESS_ENABLE=0 layout=0 format=56 samples=1 layers=0..0 mips=0..0 max_mip=0" },
+        { 6, 1 << 20, "COMPRESSION_EN=0 WRITE_COMPRESS_ENABLE=1" },
         { 8, 1 << 27, "CLAMP_X" }, { 10, 5 << 20, "FILTER" },
     };
     for (unsigned i = 0; i < sizeof invalid / sizeof *invalid; i++) {

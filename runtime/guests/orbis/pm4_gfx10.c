@@ -334,8 +334,12 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO[31]", i);
     if (attr & (1u << 31))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3[31]", i);
-    if (info & (1u << 28))
-        rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO.DCC_ENABLE", i);
+    if (info & (1u << 28)) {
+        uint32_t slices = rl_orbis_pm4_reg(p, base + 3), samples = rl_orbis_pm4_reg(p, base + 5);
+        rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO.DCC_ENABLE layout=%u format=%u type=%u samples=%u layers=%u..%u mip=%u max_mip=%u",
+                          i, (attr >> 14) & 31, (info >> 2) & 31, type, 1u << ((samples >> 12) & 7),
+                          slices & 8191, (slices >> 13) & 8191, (slices >> 26) & 15, size >> 28);
+    }
     if (info & 0x2000)
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO.FAST_CLEAR", i);
     if (info & 0x4000)
@@ -414,8 +418,11 @@ static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_
     if (!(ctrl & 2))
         return;
     uint32_t info = rl_orbis_pm4_reg(p, 0xA010), size = rl_orbis_pm4_reg(p, 0xA007);
-    if (info & (1u << 29))
-        rl_orbis_pm4_fail(p, k, "unsupported DB_Z_INFO.TILE_SURFACE_ENABLE (HTILE)");
+    if (info & (1u << 29)) {
+        uint32_t view = rl_orbis_pm4_reg(p, 0xA002), last = ((view >> 13) & 2047) | ((view >> 30) << 11);
+        rl_orbis_pm4_fail(p, k, "unsupported DB_Z_INFO.TILE_SURFACE_ENABLE (HTILE) layout=%u format=%u samples=%u layers=%u..%u mip=%u max_mip=%u",
+                          (info >> 4) & 31, info & 3, 1u << ((info >> 2) & 3), view & 8191, last, (view >> 26) & 15, (info >> 16) & 15);
+    }
     if (info & 12)
         rl_orbis_pm4_fail(p, k, "unsupported DB_Z_INFO.NUM_SAMPLES");
     uint32_t mode = (info >> 4) & 31;

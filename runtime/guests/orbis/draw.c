@@ -461,8 +461,16 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
 {
     if ((t[3] >> 28) != 9)
         rl_orbis_pm4_fail(p, k, "unsupported texture TYPE");
-    if (t[6] & (3 << 20))
-        rl_orbis_pm4_fail(p, k, "unsupported texture COMPRESSION_EN or WRITE_COMPRESS_ENABLE");
+    if (t[6] & (3 << 20)) {
+        uint32_t type = t[3] >> 28, last_level = (t[3] >> 16) & 15;
+        bool msaa = type == 14 || type == 15;
+        bool pitch = type == 8 || type == 9 || type == 14;
+        rl_orbis_pm4_fail(p, k, "unsupported texture COMPRESSION_EN=%u WRITE_COMPRESS_ENABLE=%u layout=%u format=%u samples=%u "
+                          "layers=%u..%u mips=%u..%u max_mip=%u type=%u", (t[6] >> 21) & 1, (t[6] >> 20) & 1,
+                          (t[3] >> 20) & 31, (t[1] >> 20) & 511, msaa ? 1u << last_level : 1u,
+                          (t[4] >> 16) & 8191, pitch ? 0 : t[4] & 8191, (t[3] >> 12) & 15,
+                          msaa ? 0 : last_level, msaa ? 0 : (t[5] >> 4) & 15, type);
+    }
     if (t[6] || t[7])
         rl_orbis_pm4_fail(p, k, "unsupported texture metadata or control");
     uint32_t level = (t[3] >> 12) & 15, last = (t[3] >> 16) & 15, max_mip = (t[5] >> 4) & 15;

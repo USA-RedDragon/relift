@@ -199,10 +199,13 @@ TEST(pm4_gfx10_draw_reports_independent_state_without_addresses)
         hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x204, 1, 1 << 19,
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x202, 0xCC0010,
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x8E, 0xFF,
-        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x31C, (1 << 28) | (1 << 13),
+        hdr(RL_PM4_SET_CONTEXT_REG, 4), 0x31B, (2 << 26) | (5 << 13) | 3, (1 << 28) | (1 << 13) | 40, 2 << 12,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x3B0, 4 << 28,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x3B8, 27 << 14,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 2, (1u << 30) | (1 << 26) | (4 << 13) | 9,
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x32B, 1 << 28,
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x200, 3,
-        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x10, (1 << 29) | 4,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x10, (1 << 29) | (3 << 16) | (31 << 4) | 7,
         hdr(RL_PM4_SET_UCONFIG_REG, 2), 0x242, 55,
         hdr(RL_PM4_DRAW_INDEX_2, 5), 2, 0xDEADBEEF, 0xFACECAFE, 3, 64,
     };
@@ -211,7 +214,9 @@ TEST(pm4_gfx10_draw_reports_independent_state_without_addresses)
     CHECK_EQ(s.draws, 0);
     const char *fields[] = { "USE_OPAQUE", "INDEX_BASE_HI", "MAX_SIZE", "VGT_PRIMITIVE_TYPE", "PROVOKING_VTX_LAST",
                              "UCP_ENA", "CB_COLOR0_INFO.DCC_ENABLE", "FAST_CLEAR", "CB_COLOR1_INFO.DCC_ENABLE",
-                             "STENCIL_ENABLE", "HTILE", "NUM_SAMPLES" };
+                             "STENCIL_ENABLE", "HTILE", "NUM_SAMPLES",
+                             "DCC_ENABLE layout=27 format=10 type=0 samples=4 layers=3..5 mip=2 max_mip=4",
+                             "HTILE) layout=31 format=3 samples=2 layers=9..2052 mip=1 max_mip=3" };
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++)
         CHECK(strstr(p->error, fields[i]) != NULL);
     CHECK(!strstr(p->error, " at 0x") && !strstr(p->error, "deadbeef") && !strstr(p->error, "facecafe"));
