@@ -23,6 +23,10 @@ mod tiny;
 #[path = "e2e_linux/library_native.rs"]
 mod library_native;
 
+#[cfg(target_os = "linux")]
+#[path = "e2e_linux/riscv.rs"]
+mod riscv;
+
 use std::path::Path;
 
 use relift_objfile::synth::{Builder, SegmentSpec};
