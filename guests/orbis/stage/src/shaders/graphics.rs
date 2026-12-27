@@ -125,6 +125,18 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String>
             defined[(i.raw[0] >> 18 & 255) as usize] = true;
             continue;
         }
+        if flat
+            && colour == 4
+            && i.name() == "V_CVT_PKRTZ_F16_F32"
+            && i.encoding().name == "ENC_VOP2"
+        {
+            let w = i.raw[0];
+            if w & 256 == 0 || !defined[(w & 255) as usize] || !defined[(w >> 9 & 255) as usize] {
+                return Err("V_CVT_PKRTZ_F16_F32 requires two defined VGPRs".into());
+            }
+            defined[(w >> 17 & 255) as usize] = true;
+            continue;
+        }
         if matches!(
             (colour, i.name(), i.raw[0] & !255),
             (4, "V_CVT_PKRTZ_F16_F32", 0xd52f_0000)

@@ -505,6 +505,37 @@ fn a_graphics_call_binds_its_header_and_program() {
         bad[at] ^= 4;
         assert!(emit(bad).contains(".graphics_count = 0"), "flat byte {at}");
     }
+    let fp16 = |pack: &[u32]| {
+        let mut b = flat.clone();
+        b[332] = 4;
+        b[286] = 12;
+        let mut tail = pack.to_vec();
+        tail.extend([0xf8001c0f, 0xffff0504, 0xbf810000]);
+        b[196] = (20 + tail.len() * 4) as u8;
+        for (dst, word) in b[532..].as_chunks_mut::<4>().0.iter_mut().zip(tail) {
+            *dst = word.to_le_bytes();
+        }
+        b
+    };
+    let narrow = fp16(&[0x5e080300, 0x5e0a0702]);
+    let wide = fp16(&[0xd52f0004, 0x02020300, 0xd52f0005, 0x02020702]);
+    let translated = emit(narrow.clone());
+    assert!(translated.contains(".requirements = 192 "));
+    let module = |c: String| {
+        c.split_once("ps_spv0[] = {")
+            .unwrap()
+            .1
+            .split_once("};")
+            .unwrap()
+            .0
+            .to_owned()
+    };
+    assert_eq!(module(translated), module(emit(wide)));
+    for (at, bit) in [(532, 8), (533, 1), (533, 16), (286, 12), (332, 1)] {
+        let mut bad = narrow.clone();
+        bad[at] ^= bit;
+        assert!(emit(bad).contains(".graphics_count = 0"), "PKRTZ byte {at}");
+    }
     flat[332] = 2;
     flat[520..536].copy_from_slice(&[2, 1, 6, 200, 3, 24, 0, 248, 0, 1, 0, 0, 0, 0, 129, 191]);
     assert!(emit(flat).contains(".requirements = 64 "));
