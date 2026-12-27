@@ -270,6 +270,28 @@ fn mips_o32_little_endian_full_sync() {
 }
 
 #[test]
+fn mips_o32_big_endian_linked_word() {
+    check_program(
+        "mips",
+        4001,
+        include_bytes!("mips_llsc.S"),
+        b"mips llsc\n",
+        21,
+    );
+}
+
+#[test]
+fn mips_o32_little_endian_linked_word() {
+    check_program(
+        "mipsel",
+        4246,
+        include_bytes!("mips_llsc.S"),
+        b"mips llsc\n",
+        21,
+    );
+}
+
+#[test]
 fn mips_o32_big_endian_integer_alu() {
     check_program(
         "mips",
