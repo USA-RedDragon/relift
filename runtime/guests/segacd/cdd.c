@@ -294,9 +294,9 @@ void segacd_cdd_tick(segacd_cdd *d)
         }
         break;
     case SEGACD_CDD_PLAYING:
-        load_subcode(d);
         if (track_is_audio(d, d->track))
             break;
+        load_subcode(d);
         if (d->cdc)
             segacd_cdc_decode(d->cdc, d->sector, read_sector(d, d->sector) ? d->raw : NULL);
         advance(d, 1);
@@ -329,6 +329,8 @@ void segacd_cdd_sample(segacd_cdd *d)
 {
     int16_t l = 0, r = 0;
     if (d->status_code == SEGACD_CDD_PLAYING && track_is_audio(d, d->track)) {
+        if (!d->sample && d->host_clock)
+            load_subcode(d);
         if (read_sector(d, d->sector)) {
             const uint8_t *p = d->raw + d->sample;
             l = (int16_t)(uint16_t)(p[0] | p[1] << 8);

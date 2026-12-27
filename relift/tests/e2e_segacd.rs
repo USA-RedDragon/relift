@@ -37,7 +37,9 @@ fn bios(compare: u16, envelope: u16) -> Vec<u8> {
         0x1039, 0x00fe, 1, 0x31c0, 0x8022, 0x13fc, 0x005a, 0x00fe, 1, 0x13fc, 0x0080, 0x00ff,
         0x000f, 0x13fc, 0x00bf, 0x00ff, 0x2001, 0x13fc, 0x00c0, 0x00ff, 0x000f, 0x13fc, envelope,
         0x00ff, 0x0001, 0x13fc, 0x00ff, 0x00ff, 0x0003, 0x13fc, 0x00fe, 0x00ff, 0x0011, 0x31fc,
-        0xcafe, 0x8020, 0x4e75,
+        0xcafe, 0x8020, 0x31fc, 4, 0x8036, 0x31fc, 0x0300, 0x8042, 0x31fc, 0, 0x8044, 0x31fc, 2,
+        0x8046, 0x31fc, 4, 0x8048, 0x31fc, 6, 0x804a, 0x4a78, 0x8068, 0x67fa, 0x31f8, 0x8162,
+        0x8024, 0x31f8, 0x8110, 0x8026, 0x31f8, 0x8140, 0x8028, 0x31fc, 1, 0x802a, 0x4e75,
     ];
     for (i, word) in sub.into_iter().enumerate() {
         main.extend([0x33fc, word, 0x0002, 0x0300 + 2 * i as u16]);
@@ -45,7 +47,8 @@ fn bios(compare: u16, envelope: u16) -> Vec<u8> {
     main.extend([
         0x13fc, 1, 0x00a1, 0x2001, 0x0c79, compare, 0x00a1, 0x2020, 0x66f6, 0x33fc, 0x8144, 0x00c0,
         4, 0x33fc, 0xc000, 0x00c0, 4, 0x33fc, 0, 0x00c0, 4, 0x33fc, 14, 0x00c0, 0, 0x13f9, 0x00a1,
-        0x2023, 0x00ff, 1, 0x13f9, 0x00a1, 3, 0x00ff, 0, 0x60f4,
+        0x2023, 0x00ff, 1, 0x13f9, 0x00a1, 3, 0x00ff, 0, 0x23f9, 0x00a1, 0x2024, 0x00ff, 4, 0x23f9,
+        0x00a1, 0x2028, 0x00ff, 8, 0x60e0,
     ]);
     emit_words(&mut image, 0x200, &main);
     image
@@ -68,12 +71,30 @@ fn success(out: &std::process::Output) {
     );
 }
 
-fn build(root: &Path, compare: u16, envelope: u16) -> PathBuf {
+fn build(root: &Path, compare: u16, envelope: u16, graphics: bool) -> PathBuf {
     let project = root.join("sample");
     std::fs::create_dir_all(&project).unwrap();
-    let image = root.join("test.iso");
+    let image = root.join("test.cue");
+    relift_cache::write_if_changed(
+        &image,
+        b"FILE \"data.bin\" BINARY\n TRACK 01 MODE1/2048\n INDEX 01 00:00:00\n\
+          FILE \"audio.bin\" BINARY\n TRACK 02 AUDIO\n INDEX 01 00:00:00\n",
+    )
+    .unwrap();
+    relift_cache::write_if_changed(&root.join("data.bin"), &disc()[..2048]).unwrap();
+    relift_cache::write_if_changed(&root.join("audio.bin"), &[0; 31 * 2352]).unwrap();
+    if graphics {
+        let mut sub = [0; 32 * 96];
+        let frame = &mut sub[96..192];
+        frame[48] = 0x80;
+        frame[84] = 0xc0;
+        for channel in 2..8 {
+            frame[channel * 12 + 5] = 1;
+        }
+        frame[95] = 1;
+        relift_cache::write_if_changed(&root.join("test.sub"), &sub).unwrap();
+    }
     let firmware = root.join("own-bios.bin");
-    relift_cache::write_if_changed(&image, &disc()).unwrap();
     relift_cache::write_if_changed(&firmware, &bios(compare, envelope)).unwrap();
     let cache = root.join("cache");
     let cache = cache.to_str().unwrap();
@@ -173,8 +194,8 @@ fn lifted_sub_boot_reaches_pixels_sound_input_and_persistent_backup_ram() {
     let root = tiny::scratch("e2e-segacd-bios");
     let positive_root = root.join("positive");
     let negative_root = root.join("negative");
-    let positive_exe = build(&positive_root, 0xcafe, 0xff);
-    let negative_exe = build(&negative_root, 0xbeef, 0);
+    let positive_exe = build(&positive_root, 0xcafe, 0xff, true);
+    let negative_exe = build(&negative_root, 0xbeef, 0, false);
     let positive = run(&positive_root, &positive_exe, "");
     let negative = run(&negative_root, &negative_exe, "");
     assert_eq!(positive.pixel, [255, 0, 0]);
@@ -194,5 +215,23 @@ fn lifted_sub_boot_reaches_pixels_sound_input_and_persistent_backup_ram() {
             .zip(&negative.sound)
             .any(|(&a, &b)| i32::from(a) - i32::from(b) > 512)
     );
+    let out = relift_proc::command(&positive_exe)
+        .args([
+            "--headless",
+            "--frames",
+            "24",
+            "--dump-ram",
+            "graphics.bin",
+            "--save",
+            "backup.bin",
+        ])
+        .current_dir(&positive_root)
+        .env("RELIFT_REPORT_DIR", &positive_root)
+        .output()
+        .unwrap();
+    success(&out);
+    let ram = std::fs::read(positive_root.join("graphics.bin")).unwrap();
+    assert_eq!(&ram[10..12], &[0, 1]);
+    assert_eq!(&ram[4..10], &[9, 1, 0, 0x3f, 0, 1]);
     std::fs::remove_dir_all(&root).unwrap();
 }

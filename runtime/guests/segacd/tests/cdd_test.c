@@ -430,6 +430,37 @@ TEST(cdd_irq4_follows_hock_and_the_75hz_tick)
     CHECK_EQ(d.ticks, t1);
 }
 
+static bool audio_subcode(void *user, int32_t lba, uint8_t *out)
+{
+    (void)user;
+    memset(out, 0, 96);
+    out[0] = (uint8_t)(lba >> 8);
+    out[1] = (uint8_t)lba;
+    return true;
+}
+
+TEST(cdd_graphics_follow_each_audio_sector_even_between_drive_ticks)
+{
+    boot();
+    d.disc.read_subcode = audio_subcode;
+    d.track = 2;
+    d.sector = 300;
+    d.status_code = SEGACD_CDD_PLAYING;
+    segacd_cdd_sample(&d);
+    CHECK_EQ(d.subcode_address, 98);
+    CHECK_EQ(segacd_cdd_io_read(&d, 0x162), 300);
+    d.subcode_pending = false;
+    segacd_cdd_tick(&d);
+    for (unsigned i = 1; i < 588; ++i)
+        segacd_cdd_sample(&d);
+    CHECK(!d.subcode_pending);
+    CHECK_EQ(d.sector, 301);
+    segacd_cdd_sample(&d);
+    CHECK(d.subcode_pending);
+    CHECK_EQ(d.subcode_address, 68);
+    CHECK_EQ(segacd_cdd_io_read(&d, 0x144), 301);
+}
+
 TEST(cdd_audio_track_feeds_the_dac_at_44100_hz)
 {
     ready();
