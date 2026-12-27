@@ -1,0 +1,13 @@
+{
+  "group": "CD-BIOS selectors",
+  "entry": 24354,
+  "cases": [
+    {"id": "cdbios.0x0080", "case": "idle", "selector": 128, "input": [0, 0, 0], "expected": {"carry": 0}, "strictness": "carry", "source": "Sega Mega-CD BIOS Manual §3-B p.20"},
+    {"id": "cdbios.0x0081", "case": "status-pointer", "selector": 129, "input": [0, 0, 0], "expected": {"a0_range": [512, 524256]}, "strictness": "range; status contents not yet compared", "source": "Sega Mega-CD BIOS Manual §3-B pp.20–21"},
+    {"id": "cdbios.0x0083", "case": "data", "selector": 131, "input": [1, 0, 0], "expected": {"d0": [4294967295, 131073], "d1": [255, 255]}, "strictness": "masked registers", "source": "Sega Mega-CD BIOS Manual §3-B p.21"},
+    {"id": "cdbios.0x0083", "case": "audio", "selector": 131, "input": [2, 0, 0], "expected": {"d0": [4294967295, 143874], "d1": [255, 0]}, "strictness": "masked registers", "source": "Sega Mega-CD BIOS Manual §3-B p.21"},
+    {"id": "cdbios.0x0083", "case": "missing", "selector": 131, "input": [3, 0, 0], "expected": {"d0": [255, 0]}, "strictness": "masked registers", "source": "Sega Mega-CD BIOS Manual §3-B p.21"},
+    {"id": "cdbios.0x0089", "case": "stop-decoding", "selector": 137, "input": [0, 0, 0], "expected": {}, "strictness": "unresolved: stopping side effect not separately observed", "source": "Sega Mega-CD BIOS Manual §3-C p.24"},
+    {"id": "cdbios.0x008a", "case": "no-sector-after-stop", "selector": 138, "input": [0, 0, 0], "expected": {"carry": 1}, "strictness": "carry; prepared-data case still missing", "source": "Sega Mega-CD BIOS Manual §3-C p.24"}
+  ]
+}

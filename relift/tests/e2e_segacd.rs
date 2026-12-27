@@ -426,6 +426,88 @@ fn disc_calls_authored_cdbios_for_toc_entries() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+fn group_probe_rom(receiver: &[u8]) -> Vec<u8> {
+    let mut rom = trap_rom(true);
+    let mut dispatcher = Vec::new();
+    for (selector, body) in [
+        (0x0080, &[0x023c, 0x00fe, 0x4e75][..]),
+        (0x0081, &[0x41f8, 0x5e80, 0x4e75]),
+        (
+            0x0083,
+            &[
+                0x0c41, 1, 0x660a, 0x203c, 0x0002, 0x0001, 0x72ff, 0x4e75, 0x0c41, 2, 0x660a,
+                0x203c, 0x0002, 0x3202, 0x7200, 0x4e75, 0x7000, 0x4e75,
+            ],
+        ),
+        (0x0089, &[0x31fc, 0x000a, 0x8004, 0x31fc, 0, 0x8006, 0x4e75]),
+        (0x008a, &[0x003c, 0x0001, 0x4e75]),
+    ] {
+        dispatcher.extend([0x0c40, selector, 0x6600 | (2 * body.len()) as u16]);
+        dispatcher.extend_from_slice(body);
+    }
+    dispatcher.push(0x4e75);
+    assert!(dispatcher.len() <= 0x40);
+    emit_words(&mut rom, 0x1700, &dispatcher);
+    let mut main = vec![0x13fc, 2, 0xa1, 0x2001];
+    for (start, size) in [(0, 8), (0x200, 0x100), (0x700, 0x80), (0x5f22, 6)] {
+        main.extend([
+            0x41f9,
+            0,
+            0x1000 + start,
+            0x43f9,
+            2,
+            start,
+            0x303c,
+            size / 2 - 1,
+            0x32d8,
+            0x51c8,
+            0xfffc,
+        ]);
+    }
+    main.extend([0x13fc, 1, 0xa1, 0x2001]);
+    emit_words(&mut rom, 0x200, &main);
+    let entry = 0x200 + 2 * main.len();
+    rom[entry..entry + receiver.len()].copy_from_slice(receiver);
+    rom
+}
+
+#[test]
+fn disc_records_a_cdbios_group_in_main_ram() {
+    if relift_build::find_tool("clang").is_none() || relift_build::find_tool("python3").is_none() {
+        relift_build::skip_test("clang and python3 are required");
+        return;
+    }
+    let root = tiny::scratch("e2e-segacd-cdbios-group");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/segacd/abi_probe.py");
+    success(
+        &relift_proc::command("python3")
+            .arg(&script)
+            .args(["generate", "cdbios"])
+            .arg(&root)
+            .output()
+            .unwrap(),
+    );
+    let receiver = std::fs::read(root.join("receiver.bin")).unwrap();
+    let ram = run_probe(&root, &root.join("probe.cue"), &group_probe_rom(&receiver));
+    assert_eq!(
+        &ram[0x10a6..0x10a8],
+        &[0xa5, 0x5a],
+        "all group calls returned"
+    );
+    let compared = relift_proc::command("python3")
+        .arg(&script)
+        .args(["compare-authored", "cdbios"])
+        .arg(root.join("ram.bin"))
+        .output()
+        .unwrap();
+    assert!(
+        compared.status.success(),
+        "CD-BIOS ABI matches: {}",
+        String::from_utf8_lossy(&compared.stdout)
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 #[test]
 fn disc_system_program_returns_from_each_sub_trap() {
     if relift_build::find_tool("clang").is_none() {
