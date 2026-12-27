@@ -12,7 +12,7 @@ cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	lwl lw
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	movn movz
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	beq bltz bgez bgtz blez
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	j jal jr jalr
-runtime/guests/linux/mips/arch_mips.c	coverage	linux/syscalls-mips-o32	4003 4005 4006 4045 4091 4125 4210 4288
+runtime/guests/linux/mips/arch_mips.c	coverage	linux/syscalls-mips-o32	4003 4005 4006 4019 4045 4091 4125 4140 4210 4288
 runtime/guests/linux/mips64/arch_mips64.c	coverage	linux/syscalls-mips-n32	6000 6001 6002 6003 6009 6010 6011 6012 6058 6205 6251
 runtime/guests/linux/mips64/arch_mips64.c	coverage	linux/syscalls-mips-n64	5000 5001 5002 5003 5009 5010 5011 5012 5058 5205 5247
 runtime/guests/segacd/machine.c	coverage	segacd/modes	cart.mode
