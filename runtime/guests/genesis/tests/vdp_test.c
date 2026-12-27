@@ -760,6 +760,37 @@ TEST(md_vdp_debug_selects_register_with_high_byte_and_mixes_before_cram)
     }
 }
 
+TEST(md_vdp_debug_sprite_border_carries_four_bottom_tiles_to_raster_511)
+{
+    picture_setup(false);
+    reg(7, 2);
+    for (unsigned i = 0; i < 5; i++)
+        sprite(i, 128 + 8 * i, 352, 0, 1, i < 4 ? i + 1 : 0);
+    sprite(5, 128, 128, 0, 2, 0);
+    md_vdp_write(&v, &now, 0x1C, 0x80);
+    show();
+    CHECK_EQ(px(256, 1) & 511u, 0);
+    CHECK_EQ(px(269, 1) & 511u, 0);
+    CHECK_EQ(px(270, 1) & 511u, 0x038);
+    CHECK_EQ(v.top_border[0] & 511u, 7);
+    CHECK_EQ(v.top_border[31] & 511u, 7);
+    CHECK_EQ(v.top_border[32] & 511u, 0);
+    CHECK_EQ(px(0, 0) & 511u, 0);
+    map_a(0, 31, 2);
+    md_vdp_write(&v, &now, 0x1C, 0x140);
+    run_frames(2);
+    CHECK_EQ(v.top_border[0] & 511u, 0x038);
+    sprite(0, 128, 129, 0, 1, 1);
+    sprite(1, 136, 129, 0, 2, 0);
+    map_a(31, 0, 2);
+    v.vram[0xFC00u >> 1] = 4;
+    run_frames(2);
+    CHECK_EQ(px(256, 0) & 511u, 0x038);
+    CHECK_EQ(px(259, 0) & 511u, 0x038);
+    CHECK_EQ(px(260, 0) & 511u, 7);
+    CHECK_EQ(px(268, 0) & 511u, 0x038);
+}
+
 TEST(md_vdp_debug_transparent_sprite_priority_lifts_shadow_only_while_masking)
 {
     picture_setup(true);

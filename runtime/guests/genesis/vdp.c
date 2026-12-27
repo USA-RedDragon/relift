@@ -727,9 +727,11 @@ static void sprite_mapping(md_vdp *v)
     m->address = (uint16_t)((m->address + (((unsigned)y & (7u + il * 8u)) << 1)) & 0x7FFFu);
 }
 
-static void sprite_pattern(md_vdp *v)
+static unsigned blocks_per_line(bool wide) { return wide ? 20u : 16u; }
+
+static void sprite_pattern(md_vdp *v, bool finish_line)
 {
-    if (!display_enable(v)) {
+    if (!display_enable(v) && !finish_line) {
         slot(v);
         return;
     }
@@ -755,6 +757,9 @@ static void sprite_pattern(md_vdp *v)
             unsigned tile_x = x >> 3;
             unsigned tile_number = tile_x * (height >> (3 + il));
             uint16_t tile = (uint16_t)((o->address + (tile_number << (4 + il))) & 0x7FFFu);
+            unsigned slot_index = v->tick - blocks_per_line(v->line_h40) * 8u - 2u;
+            if (slot_index < 6)
+                v->spr.fetch[slot_index] = (uint16_t)(v->spr.generator | tile);
             uint16_t hi = vram_read(v, (uint16_t)(v->spr.generator | tile));
             tile = (uint16_t)((tile + 1u) & 0x7FFFu);
             uint16_t lo = vram_read(v, (uint16_t)(v->spr.generator | tile));
@@ -1052,7 +1057,6 @@ static uint32_t slot_clocks(md_vdp *v)
 }
 
 static unsigned ticks_per_line(bool wide) { return wide ? 210u : 171u; }
-static unsigned blocks_per_line(bool wide) { return wide ? 20u : 16u; }
 
 static uint8_t tick_op(const md_vdp *v, unsigned i, bool *refresh)
 {
@@ -1237,6 +1241,26 @@ static void pre(md_vdp *v, unsigned i)
     }
 }
 
+static void right_border(md_vdp *v)
+{
+    md_vdp_layer *l = v->test.force_layer == 2 ? &v->a : &v->b;
+    unsigned scroll = l->attr.hscroll & 15u;
+    unsigned first = l == &v->a ? 0u : 4u;
+    for (unsigned x = 0; x < 14; x++) {
+        unsigned index;
+        if (x < scroll) {
+            unsigned shift = (scroll - x - 1u) * 4u;
+            index = nibble128(l->colors, shift) | (nibble128(l->extras, shift) & 3u) << 4;
+        } else {
+            unsigned p = x - scroll;
+            uint16_t address = v->spr.fetch[first + (p >> 3)];
+            uint16_t data = vram_read(v, (uint16_t)(address + ((p >> 2) & 1u)));
+            index = ((data >> ((3u - (p & 3u)) * 4u)) & 15u) | v->b.map[p >> 3].palette << 4;
+        }
+        v->pixels[(uint32_t)v->row * MD_VDP_W + 256 + x] = (uint16_t)(0x200u | v->cram[index]);
+    }
+}
+
 static void post(md_vdp *v, unsigned i, uint8_t op)
 {
     unsigned nb = blocks_per_line(v->line_h40);
@@ -1269,10 +1293,13 @@ static void post(md_vdp *v, unsigned i, uint8_t op)
         sprite_mapping(v);
         break;
     case OP_S_PAT:
-        sprite_pattern(v);
+        sprite_pattern(v, v->latch.display && v->row >= 0 && v->st.vcounter == active_height(v));
+        if (t == 5 && v->st.vcounter == active_height(v))
+            for (unsigned x = 0; x < MD_VDP_W; x++)
+                v->spr.carried[x] = v->spr.pixels[x].color;
         break;
     case OP_S_PAT_SCAN:
-        sprite_pattern(v);
+        sprite_pattern(v, false);
         sprite_scan(v);
         break;
     case OP_A_PAT_SCAN:
@@ -1289,14 +1316,32 @@ static void post(md_vdp *v, unsigned i, uint8_t op)
     default:
         break;
     }
+    if (t == 7 && !v->line_h40 && v->row >= 0 && !mode4(v) && v->test.force_layer >= 2)
+        right_border(v);
+    if (block && j == 7 && v->line_top && v->st.vcounter == 511u && !mode4(v)) {
+        for (unsigned x = b * 16u; x < b * 16u + 16u; x++) {
+            unsigned index = v->io.background;
+            if (v->test.force_layer == 1)
+                index = v->spr.carried[x];
+            if (v->test.force_layer == 2)
+                index = v->a.pixels[16 + x].color;
+            if (v->test.force_layer == 3)
+                index = v->b.pixels[16 + x].color;
+            v->top_border[x] = (uint16_t)(0x200u | v->cram[index & 63u]);
+        }
+    }
     if (block && j == 7 && v->row >= 0) {
         bool draw = v->block_den && !v->line_top;
         for (unsigned p = 0; p < 16; p++)
             dac_pixel(v, b * 16u + p, draw);
         if (!v->line_h40 && b == nb - 1u) {
             uint16_t border = (uint16_t)(0x5u << 9 | v->cram[v->io.background & 63u]);
-            for (unsigned x = 256; x < MD_VDP_W; x++)
-                v->pixels[(uint32_t)v->row * MD_VDP_W + x] = border;
+            for (unsigned x = 256; x < MD_VDP_W; x++) {
+                uint16_t word = border;
+                if (!mode4(v) && x < 270 && v->test.force_layer == 1)
+                    word = (uint16_t)(0x200u | v->cram[0]);
+                v->pixels[(uint32_t)v->row * MD_VDP_W + x] = word;
+            }
         }
     }
 }
