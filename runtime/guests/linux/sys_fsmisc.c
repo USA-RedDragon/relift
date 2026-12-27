@@ -14,6 +14,7 @@
 #include "sys_fs.h"
 #include "arch.h"
 #include "compat.h"
+#include "gorder.h"
 #include "hostfs2.h"
 #include "hostfsat.h"
 #include "linux_priv.h"
@@ -360,12 +361,61 @@ static int64_t sys_io_uring_register(rl_ctx *c, uint8_t *mem, const uint64_t a[6
     return not_a_ring((int32_t)a[0]);
 }
 
-/** @brief landlock_create_ruleset(2), as a kernel that did not enable Landlock at boot: relift does not enforce Landlock rules on its file system calls. */
-static int64_t sys_landlock_create_ruleset(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+/** @brief Landlock is disabled at boot in the guest. */
+static int64_t sys_landlock_disabled(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
     (void)a;
+    return -L_ENOTSUP;
+}
+
+enum { LSM_ID_CAPABILITY = 100, LSM_FLAG_SINGLE = 1, LSM_CTX_HEADER = 32 };
+
+static int64_t sys_lsm_list_modules(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    if ((uint32_t)a[2])
+        return -L_EINVAL;
+    uint32_t size;
+    if (!lx_get_u32(a[1], &size) || !lx_put_u32(a[1], 8))
+        return -L_EFAULT;
+    if (size < 8)
+        return -L_E2BIG;
+    return lx_put_u64(a[0], LSM_ID_CAPABILITY) ? 1 : -L_EFAULT;
+}
+
+static int64_t sys_lsm_get_self_attr(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    uint32_t flags = (uint32_t)a[3];
+    if (!(uint32_t)a[0] || !a[2] || (flags & ~(uint32_t)LSM_FLAG_SINGLE) || (flags && !a[1]))
+        return -L_EINVAL;
+    uint32_t size;
+    if (!lx_get_u32(a[2], &size))
+        return -L_EFAULT;
+    uint64_t id;
+    if (flags && !lx_get_u64(a[1], &id))
+        return -L_EFAULT;
+    return lx_put_u32(a[2], 0) ? -L_ENOTSUP : -L_EFAULT;
+}
+
+static int64_t sys_lsm_set_self_attr(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    uint32_t size = (uint32_t)a[2];
+    if ((uint32_t)a[3] || size < LSM_CTX_HEADER)
+        return -L_EINVAL;
+    if (size > L_PAGE)
+        return -L_E2BIG;
+    uint64_t len, ctx_len;
+    if (!a[1] || !lx_ok(a[1], size, RL_VM_R) || !lx_get_u64(a[1] + 16, &len) || !lx_get_u64(a[1] + 24, &ctx_len))
+        return -L_EFAULT;
+    if (len < LSM_CTX_HEADER || len > size || ctx_len > len - LSM_CTX_HEADER)
+        return -L_EINVAL;
     return -L_ENOTSUP;
 }
 
@@ -383,7 +433,12 @@ lx_sys_fn *lx_sys_fsmisc_call(uint32_t nr)
     case NR_io_uring_setup: return sys_io_uring_setup;
     case NR_io_uring_enter: return sys_io_uring_enter;
     case NR_io_uring_register: return sys_io_uring_register;
-    case NR_landlock_create_ruleset: return sys_landlock_create_ruleset;
+    case NR_landlock_create_ruleset:
+    case NR_landlock_add_rule:
+    case NR_landlock_restrict_self: return sys_landlock_disabled;
+    case NR_lsm_get_self_attr: return sys_lsm_get_self_attr;
+    case NR_lsm_set_self_attr: return sys_lsm_set_self_attr;
+    case NR_lsm_list_modules: return sys_lsm_list_modules;
     default: return NULL;
     }
 }

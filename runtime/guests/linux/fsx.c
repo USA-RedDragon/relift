@@ -482,7 +482,12 @@ lx_sys_fn *lx_fsx_call(uint32_t nr)
     case NR_io_uring_setup:
     case NR_io_uring_enter:
     case NR_io_uring_register:
-    case NR_landlock_create_ruleset: return lx_sys_fs_call(nr);
+    case NR_landlock_create_ruleset:
+    case NR_landlock_add_rule:
+    case NR_landlock_restrict_self:
+    case NR_lsm_get_self_attr:
+    case NR_lsm_set_self_attr:
+    case NR_lsm_list_modules: return lx_sys_fs_call(nr);
     default: return NULL;
     }
     /* coverage:end */

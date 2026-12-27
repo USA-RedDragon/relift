@@ -6,6 +6,7 @@
  */
 #include "arm64.h"
 #include "compat.h"
+#include "gorder.h"
 #include "hostio.h"
 #include "linux_priv.h"
 #include "runner.h"
@@ -139,4 +140,46 @@ TEST(calls_that_need_the_initial_namespace_return_eperm_even_for_a_guest_root)
         CHECK_EQ(pv_sys(c, NR_ioperm, 65535, 2, 1, 0), -L_EINVAL);
     }
     seed(false);
+}
+
+TEST(landlock_reports_disabled_for_every_entrypoint)
+{
+    rl_ctx *c = pv_boot();
+    CHECK(c != NULL);
+    seed(false);
+    CHECK_EQ(pv_sys(c, 444, 0, 0, 1, 0), -L_ENOTSUP);
+    CHECK_EQ(pv_sys(c, 445, UINT32_MAX, 1, 0, 0), -L_ENOTSUP);
+    CHECK_EQ(pv_sys(c, 446, UINT32_MAX, 0, 0, 0), -L_ENOTSUP);
+    CHECK_EQ(pv_sys(c, 446, UINT32_MAX, 1, 0, 0), -L_ENOTSUP);
+}
+
+TEST(lsm_lists_only_the_guest_capability_module_and_does_not_fabricate_labels)
+{
+    rl_ctx *c = pv_boot();
+    CHECK(c != NULL);
+    uint32_t size;
+    uint64_t module;
+    CHECK(lx_put_u32(PM, 0));
+    CHECK(lx_put_u64(UTS, UINT64_MAX));
+    CHECK_EQ(pv_sys(c, 461, 0, PM, 0, 0), -L_E2BIG);
+    CHECK(lx_get_u32(PM, &size));
+    CHECK_EQ(size, 8);
+    CHECK_EQ(pv_sys(c, 461, UTS, PM, 0, 0), 1);
+    CHECK(lx_get_u64(UTS, &module));
+    CHECK_EQ(module, 100);
+    CHECK_EQ(pv_sys(c, 461, UTS, 0, 0, 0), -L_EFAULT);
+    CHECK_EQ(pv_sys(c, 461, 0, PM, 0, 0), -L_EFAULT);
+    CHECK_EQ(pv_sys(c, 461, UTS, PM, 1, 0), -L_EINVAL);
+    CHECK_EQ(pv_sys(c, 459, 100, UTS, PM, 0), -L_ENOTSUP);
+    CHECK_EQ(pv_sys(c, 459, 100, UTS, PM, 1), -L_ENOTSUP);
+    CHECK(lx_get_u32(PM, &size));
+    CHECK_EQ(size, 0);
+    CHECK_EQ(pv_sys(c, 459, 0, UTS, PM, 0), -L_EINVAL);
+    CHECK_EQ(pv_sys(c, 459, 100, 0, PM, 1), -L_EINVAL);
+    CHECK(lx_put_u64(UTS + 8, 0));
+    CHECK(lx_put_u64(UTS + 16, 32));
+    CHECK(lx_put_u64(UTS + 24, 0));
+    CHECK_EQ(pv_sys(c, 460, 100, UTS, 32, 0), -L_ENOTSUP);
+    CHECK_EQ(pv_sys(c, 460, 100, UTS, 31, 0), -L_EINVAL);
+    CHECK_EQ(pv_sys(c, 460, 100, 0, 32, 0), -L_EFAULT);
 }

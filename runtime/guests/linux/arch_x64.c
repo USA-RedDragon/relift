@@ -883,6 +883,11 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_io_uring_enter: id = NR_io_uring_enter; break;
     case X64_io_uring_register: id = NR_io_uring_register; break;
     case X64_landlock_create_ruleset: id = NR_landlock_create_ruleset; break;
+    case X64_landlock_add_rule: id = NR_landlock_add_rule; break;
+    case X64_landlock_restrict_self: id = NR_landlock_restrict_self; break;
+    case X64_lsm_get_self_attr: id = NR_lsm_get_self_attr; break;
+    case X64_lsm_set_self_attr: id = NR_lsm_set_self_attr; break;
+    case X64_lsm_list_modules: id = NR_lsm_list_modules; break;
     case X64_name_to_handle_at: id = NR_name_to_handle_at; break;
     case X64_open_by_handle_at: id = NR_open_by_handle_at; break;
     case X64_open_tree: id = NR_open_tree; break;

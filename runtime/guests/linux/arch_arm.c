@@ -1304,6 +1304,11 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case ARM_io_uring_enter: id = NR_io_uring_enter; break;
     case ARM_io_uring_register: id = NR_io_uring_register; break;
     case ARM_landlock_create_ruleset: id = NR_landlock_create_ruleset; break;
+    case ARM_landlock_add_rule: id = NR_landlock_add_rule; break;
+    case ARM_landlock_restrict_self: id = NR_landlock_restrict_self; break;
+    case ARM_lsm_get_self_attr: id = NR_lsm_get_self_attr; break;
+    case ARM_lsm_set_self_attr: id = NR_lsm_set_self_attr; break;
+    case ARM_lsm_list_modules: id = NR_lsm_list_modules; break;
     case ARM_usr26:
     case ARM_usr32: {
         int64_t tid = lx_dispatch(c, mem, NR_gettid, b);
