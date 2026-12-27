@@ -6,7 +6,7 @@ use relift_ir::{BinOp, Block, Endian, ExtKind, Flow, Next, Op};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Expr {
     Unknown,
     Constant(u64),
@@ -75,24 +75,64 @@ fn step(b: &Block, regs: &mut BTreeMap<relift_ir::Reg, Expr>) -> Option<u64> {
         None
     }
 }
-fn base_of(l: &mut Lifter<'_>, start: u64, site: u64) -> Option<u64> {
-    let mut pc = start;
-    let mut regs = BTreeMap::new();
-    while pc <= site {
-        let Insn::Lifted(b) = l.get(pc) else {
+type Facts = BTreeMap<relift_ir::Reg, Expr>;
+
+/// A register carries an expression only if every incoming edge agrees.
+/// Seed independent entries with no assumptions, including landing pads.
+fn base_of(
+    l: &mut Lifter<'_>,
+    owner: &crate::Outline,
+    site: u64,
+    entries: &BTreeSet<u64>,
+) -> Option<u64> {
+    use std::collections::btree_map::Entry;
+    let pcs = owner.pcs().collect::<BTreeSet<_>>();
+    let mut todo = pcs
+        .intersection(entries)
+        .copied()
+        .chain(owner.pads.iter().copied())
+        .collect::<BTreeSet<_>>();
+    let mut states = todo
+        .iter()
+        .map(|pc| (*pc, Facts::new()))
+        .collect::<BTreeMap<_, _>>();
+    while let Some(pc) = todo.pop_first() {
+        let insn = l.get(pc);
+        let Insn::Lifted(b) = &insn else {
             return None;
         };
-        let base = step(&b, &mut regs);
-        if pc == site {
-            return base;
+        let mut out = states[&pc].clone();
+        if b.exit.flow == Flow::Jump {
+            step(b, &mut out);
+            out.retain(|_, x| !matches!(x, Expr::Unknown));
+        } else {
+            out.clear();
         }
-        let next = pc.checked_add(u64::from(b.len))?;
-        if next <= pc || b.exit.flow != Flow::Jump || b.exit.next != Next::Const(next) {
-            return None;
+        let mut next = crate::successors(l.module, entries, owner.entry, &insn);
+        if let Some(table) = owner.tables.get(&pc) {
+            next.extend(table);
+            out.clear();
         }
-        pc = next;
+        for target in next.into_iter().filter(|t| pcs.contains(t)) {
+            match states.entry(target) {
+                Entry::Vacant(v) => {
+                    v.insert(out.clone());
+                    todo.insert(target);
+                }
+                Entry::Occupied(mut v) => {
+                    let before = v.get().len();
+                    v.get_mut().retain(|r, x| out.get(r) == Some(x));
+                    if before != v.get().len() {
+                        todo.insert(target);
+                    }
+                }
+            }
+        }
     }
-    None
+    let Insn::Lifted(j) = l.get(site) else {
+        return None;
+    };
+    step(&j, states.get_mut(&site)?)
 }
 
 /// Add only independent entries, never table edges. The caller supplies exact
@@ -138,7 +178,7 @@ pub fn register_continuations(
         if !matches!((j.exit.flow, j.exit.next), (Flow::Jump, Next::Dynamic(_))) {
             continue;
         }
-        let Some(base) = base_of(&mut l, r.start, site) else {
+        let Some(base) = base_of(&mut l, owner, site, &entries) else {
             continue;
         };
         let Some(section) = m

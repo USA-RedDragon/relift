@@ -10,6 +10,9 @@ fn image(words: &[i32], size: i32, readonly: bool) -> Program {
         0x48, 0x63, 0x04, 0xb1, 0x48, 0x01, 0xc8, 0xff, 0xe0, 0xb8, 1, 0, 0, 0, 0xc3, 0xb8, 2, 0,
         0, 0, 0xc3, 0xc3,
     ]);
+    from_code(code, words, size, readonly)
+}
+fn from_code(mut code: Vec<u8>, words: &[i32], size: i32, readonly: bool) -> Program {
     code.resize(4096, 0xc3);
     let mut data = vec![];
     for i in words {
@@ -109,4 +112,75 @@ fn a_byte_limit_or_missing_metadata_can_only_remove_coverage() {
     let d = discover(&p);
     assert!(d.layout.functions.contains_key(&(p.entry() + 18)));
     assert!(!d.layout.functions.contains_key(&(p.entry() + 24)));
+}
+#[test]
+fn the_table_base_must_agree_on_both_sides_of_a_branch() {
+    for alt in [0x4000i32, 0x4004] {
+        let mut code = vec![0x85, 0xff, 0x74, 9, 0x48, 0x8d, 0x0d];
+        code.extend((0x4000i32 - 11).to_le_bytes());
+        code.extend([0xeb, 7, 0x48, 0x8d, 0x0d]);
+        code.extend((alt - 20).to_le_bytes());
+        code.extend([
+            0x48, 0x63, 0x04, 0xb1, 0x48, 0x01, 0xc8, 0xff, 0xe0, 0xb8, 1, 0, 0, 0, 0xc3, 0xb8, 2,
+            0, 0, 0, 0xc3,
+        ]);
+        let p = from_code(code, &[29, 35, 41], 41, true);
+        let d = discover(&p);
+        let e = p.entry();
+        assert!(d.unresolved.contains(&(e + 27)));
+        assert!(d.layout.functions[&e].tables.is_empty());
+        for off in [29, 35] {
+            assert_eq!(d.layout.functions.contains_key(&(e + off)), alt == 0x4000);
+        }
+    }
+}
+
+fn around_base(before: &[u8], after: &[u8]) -> Program {
+    let mut code = before.to_vec();
+    code.extend([0x48, 0x8d, 0x0d]);
+    code.extend((0x4000i32 - code.len() as i32 - 4).to_le_bytes());
+    code.extend(after);
+    code.extend([0x48, 0x63, 0x04, 0xb1, 0x48, 0x01, 0xc8, 0xff, 0xe0]);
+    let first = code.len() as i32;
+    code.extend([0xc3, 0xc3]);
+    from_code(code, &[first, first + 1, first + 2], first + 2, true)
+}
+fn starts(p: &Program) -> bool {
+    let d = discover(p);
+    let e = p.function_ranges()[0].end;
+    assert!(d.unresolved.contains(&(e - 4)));
+    d.layout.functions.contains_key(&(e - 2))
+}
+#[test]
+fn calls_kill_only_the_facts_available_before_the_return() {
+    let call = [0xe8, 0x60, 0, 0, 0];
+    assert!(starts(&around_base(&call, &[])));
+    assert!(!starts(&around_base(&[], &call)));
+}
+#[test]
+fn a_back_edge_must_reproduce_the_base() {
+    assert!(starts(&around_base(&[], &[0xff, 0xcf, 0x75, 0xfc])));
+    assert!(!starts(&around_base(
+        &[],
+        &[0x85, 0xff, 0x74, 4, 0x31, 0xc9, 0xeb, 0xf8]
+    )));
+}
+#[test]
+fn a_landing_pad_after_the_base_has_no_register_facts() {
+    let p = around_base(&[], &[]);
+    let mut d = discover(&p);
+    let e = p.entry();
+    let last = p.function_ranges()[0].end;
+    assert!(d.layout.functions.remove(&(last - 2)).is_some());
+    d.layout.functions.remove(&(last - 1));
+    d.layout.functions.get_mut(&e).unwrap().pads.insert(e + 7);
+    let stats = relift_analyze::register_continuations(
+        &relift_orbis::frontend(&p, false),
+        &d.module,
+        &mut d.layout,
+        &p.function_ranges(),
+        &d.unresolved.iter().copied().collect(),
+        &|_| true,
+    );
+    assert!(stats.owners.is_empty());
 }
