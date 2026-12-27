@@ -63,6 +63,7 @@ uint64_t h_sceAgcCbReleaseMem(rl_orbis_call *k);
 uint64_t h_sceAgcCbSetShRegisterRangeDirect(rl_orbis_call *k);
 uint64_t h_sceAgcDcbAcquireMem(rl_orbis_call *k);
 uint64_t h_sceAgcDcbAcquireMemGetSize(rl_orbis_call *k);
+uint64_t h_sceAgcDcbDrawIndexAuto(rl_orbis_call *k);
 uint64_t h_sceAgcDcbEventWrite(rl_orbis_call *k);
 uint64_t h_sceAgcDcbSetCxRegisterDirect(rl_orbis_call *k);
 uint64_t h_sceAgcDcbSetCxRegistersIndirect(rl_orbis_call *k);

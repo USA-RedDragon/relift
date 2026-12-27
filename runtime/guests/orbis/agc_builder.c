@@ -363,3 +363,16 @@ uint64_t h_sceAgcCbDispatch(rl_orbis_call *k)
     uint32_t packet[] = { 0xc0031500u, (uint32_t)k->a[1], (uint32_t)k->a[2], (uint32_t)k->a[3], 0x41 };
     return append_dcb(k->a[0], packet, sizeof packet, "sceAgcCbDispatch");
 }
+
+/** @brief Appends the measured automatic-index draw form.
+ * obSCEne de5efc40 agc.c:4355-4383, report-20261013-172400.log:23247-23251.
+ */
+uint64_t h_sceAgcDcbDrawIndexAuto(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDcbDrawIndexAuto";
+    uint32_t initiator = (uint32_t)k->a[2];
+    if (initiator != 2)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured automatic-index draw initiator");
+    uint32_t packet[] = { 0xc0012d00u, (uint32_t)k->a[1], initiator };
+    return append_dcb(k->a[0], packet, sizeof packet, name);
+}

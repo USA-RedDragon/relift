@@ -4456,6 +4456,7 @@ sceAgcCbReleaseMem	relift
 sceAgcCbSetShRegisterRangeDirect	relift
 sceAgcDcbAcquireMem	relift
 sceAgcDcbAcquireMemGetSize	relift
+sceAgcDcbDrawIndexAuto	relift
 sceAgcDcbEventWrite	relift
 sceAgcDcbSetCxRegisterDirect	relift
 sceAgcDcbSetCxRegistersIndirect	relift

@@ -66,7 +66,7 @@ static const char *const g_imports[] = {
     "sceAgcAcbAcquireMem", "sceAgcAcbAcquireMemGetSize", "sceAgcDcbAcquireMem", "sceAgcDcbAcquireMemGetSize",
     "sceAgcAcbEventWrite", "sceAgcAcbEventWriteGetSize", "sceAgcDcbEventWrite",
     "sceAgcDcbWriteData", "sceAgcDcbWriteDataGetSize",
-    "sceAgcCbDispatch", "sceAgcCbReleaseMem", "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
+    "sceAgcCbDispatch", "sceAgcDcbDrawIndexAuto", "sceAgcCbReleaseMem", "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
     "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
     "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent", "sceVideoOutClose", "sceVideoOutOpen",
@@ -3684,6 +3684,38 @@ TEST(orbis_ps5_agc_cb_dispatch_reaches_the_pm4_callback)
         CHECK_EQ(seen.initiator, 0x41);
         CHECK_EQ(seen.header, 0xc0031500u);
     }
+}
+
+static bool record_agc_draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet,
+                            const rl_orbis_pm4_draw *draw)
+{
+    (void)p;
+    (void)packet;
+    *(rl_orbis_pm4_draw *)user = *draw;
+    return true;
+}
+
+TEST(orbis_ps5_agc_auto_index_builder_reaches_the_pm4_draw_callback)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t first = INSTANCE_WORDS + 4, end = first + 12;
+    const uint64_t record[] = { INSTANCE_WORDS, end, first, end };
+    CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
+    CHECK_EQ(H3("sceAgcDcbDrawIndexAuto", INSTANCE_DCB, 3, 2), first);
+    CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), end);
+    rl_orbis_pm4_draw seen = { 0 };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10,
+        (rl_orbis_pm4_callbacks){ .user = &seen, .draw = record_agc_draw });
+    CHECK(p != NULL);
+    bool ok = rl_orbis_pm4_run(p, first, (end - first) / 4);
+    rl_orbis_pm4_free(p);
+    CHECK(ok);
+    CHECK_EQ(seen.addr, first);
+    CHECK_EQ(seen.opcode, RL_PM4_DRAW_INDEX_AUTO);
+    CHECK_EQ(seen.count, 3);
+    CHECK_EQ(seen.initiator, 2);
+    CHECK_EQ(seen.index_stride, 0);
 }
 
 TEST(orbis_offline_http2_contexts_have_distinct_local_lifetimes)
