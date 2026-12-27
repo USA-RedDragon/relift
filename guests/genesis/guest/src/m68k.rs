@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use relift_cpu_m68k::lift::rt::{SITE, XSITE};
-use relift_cpu_m68k::{M68k, SyncPolicy, autovector, entry, site_addr, xsite_addr};
+use relift_cpu_m68k::{HALT, M68k, SyncPolicy, autovector, entry, site_addr, xsite_addr};
 use relift_emit::Output;
 use relift_guest::Frontend;
 use relift_ir::{Flow, Op};
@@ -47,7 +47,40 @@ pub fn emit(
     {
         insert(&bus, &mut blocks, pc, &[])?;
     }
-    emit_unit(&bus, name, &blocks, image_id)
+    emit_unit(&bus, name, &compact(blocks)?, image_id)
+}
+
+fn target(pc: u64, code: u32) -> u64 {
+    if code >= XSITE {
+        xsite_addr(pc, code - XSITE)
+    } else {
+        site_addr(pc, code - SITE)
+    }
+}
+
+/// The hardware PC is 24 bits. The CPU model also names exception paths
+/// above 4 GiB. Pack only those synthetic paths after HALT so the runtime's
+/// flat table need not span all their encoded site and subsite numbers.
+fn compact(blocks: Blocks) -> Result<Blocks, String> {
+    let names: BTreeMap<_, _> = blocks
+        .range(HALT + 1..)
+        .zip(HALT + 1..)
+        .map(|((&pc, _), id)| (pc, id))
+        .collect();
+    let mut out = Blocks::new();
+    for (pc, (mut block, raw)) in blocks {
+        for i in &mut block.insts {
+            if let Op::Guard(_, code) = &mut i.op
+                && *code >= SITE
+            {
+                *code = u32::try_from(names[&target(pc, *code)])
+                    .map_err(|_| "too many 68000 exception sites")?;
+            }
+        }
+        block.pc = names.get(&pc).copied().unwrap_or(pc);
+        out.insert(block.pc, (block, raw));
+    }
+    Ok(out)
 }
 
 fn insert(bus: &Bus<'_>, blocks: &mut Blocks, pc: u64, bytes: &[u8]) -> Result<(), String> {
@@ -66,8 +99,7 @@ fn insert(bus: &Bus<'_>, blocks: &mut Blocks, pc: u64, bytes: &[u8]) -> Result<(
         .insts
         .iter()
         .filter_map(|i| match i.op {
-            Op::Guard(_, code) if code >= XSITE => Some(xsite_addr(pc, code - XSITE)),
-            Op::Guard(_, code) if code >= SITE => Some(site_addr(pc, code - SITE)),
+            Op::Guard(_, code) if code >= SITE => Some(target(pc, code)),
             _ => None,
         })
         .collect();

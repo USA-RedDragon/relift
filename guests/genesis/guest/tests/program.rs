@@ -47,6 +47,40 @@ fn emits_both_buses_from_a_driver_upload() {
 }
 
 #[test]
+fn exception_guards_fit_in_the_cpu_dispatch_table() {
+    use relift_cpu_m68k::HALT;
+    use std::collections::BTreeMap;
+
+    let output = relift_genesis::m68k::emit(
+        &BTreeMap::from([(0x200, vec![0x4a, 0xfc])]),
+        "sub",
+        &["sub.h"],
+        ("sub_read", "sub_write"),
+        [0; 32],
+    )
+    .unwrap();
+    let mut sites: Vec<_> = output
+        .files
+        .iter()
+        .flat_map(|file| &file.fns)
+        .map(|f| f.0)
+        .filter(|pc| *pc > HALT)
+        .collect();
+    sites.sort_unstable();
+    assert!(!sites.is_empty());
+    for (i, pc) in sites.iter().enumerate() {
+        assert_eq!(*pc, HALT + 1 + i as u64);
+    }
+    let source = output
+        .files
+        .iter()
+        .map(|f| f.text.as_str())
+        .collect::<String>();
+    assert!(source.contains("rl_m68k_take"));
+    assert!(!source.contains("rl_m68k_retake("));
+}
+
+#[test]
 fn refuses_a_missing_reset_entry() {
     let mut cart = Cart::new();
     cart.vector(1, 0x10000);

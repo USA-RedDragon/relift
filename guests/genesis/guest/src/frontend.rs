@@ -110,10 +110,13 @@ impl Frontend for Bus<'_> {
     }
 
     fn guard_exit(&self, code: u32, pc: u64, insn: u64) -> Option<String> {
+        if u64::from(code) > relift_cpu_m68k::HALT {
+            return Some(format!("(c->pc = UINT64_C({code:#x}), rl_m68k_take)"));
+        }
         self.cpu.guard_exit(code, pc, insn)
     }
 
     fn guard_ends(&self, code: u32) -> bool {
-        self.cpu.guard_ends(code)
+        u64::from(code) > relift_cpu_m68k::HALT || self.cpu.guard_ends(code)
     }
 }
