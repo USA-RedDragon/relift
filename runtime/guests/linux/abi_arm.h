@@ -152,6 +152,7 @@ enum {
     ARM_getresgid = 171,
     ARM_prctl = 172,
     ARM_seccomp = 383,
+    ARM_ptrace = 26,
     ARM_rt_sigreturn = 173,
     ARM_rt_sigaction = 174,
     ARM_rt_sigprocmask = 175,

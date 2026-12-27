@@ -707,6 +707,25 @@ TEST(the_kernel_header_values_match_the_uapi_headers_where_the_host_has_them)
 #endif
 }
 
+TEST(ptrace_rejects_same_group_and_requires_an_attached_target)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint32_t pid = (uint32_t)lx.pid;
+    CHECK_EQ(sys(c, 117, 16, pid, 0, 0, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, 117, 16, -1, 0, 0, 0, 0), -L_ESRCH);
+    CHECK_EQ(sys(c, 117, 0x4206, pid, 1, 0, 0, 0), -L_EIO);
+    CHECK_EQ(sys(c, 117, 0x4206, -1, 1, 0, 0, 0), -L_ESRCH);
+    CHECK_EQ(sys(c, 117, 0x4206, pid, 0, 0x10000, 0, 0), -L_EIO);
+    CHECK_EQ(sys(c, 117, 0x4206, pid, 0, 0x200000, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, 117, 0x4206, pid, 0, 0x400000, 0, 0), -L_EIO);
+    CHECK_EQ(sys(c, 117, 0x4207, pid, 0, 0, 0, 0), -L_ESRCH);
+    CHECK_EQ(sys(c, 117, 2, pid, 1, 1, 0, 0), -L_ESRCH);
+    CHECK_EQ(sys(c, 117, 7, pid, 0, 999, 0, 0), -L_ESRCH);
+    CHECK_EQ(sys(c, 117, 9, pid, 0, 0, 0, 0), -L_ESRCH);
+    CHECK_EQ(sys(c, 117, -1, pid, 0, 0, 0, 0), -L_ESRCH);
+}
+
 TEST(seccomp_exec_restores_the_reserved_filter_chain_before_guest_entry)
 {
     const char *state = "mask=0;sc=2:0004:200000000000000015000001ac0000000600000048000500060000000000ff7f;fds=";

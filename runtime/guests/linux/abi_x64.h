@@ -102,6 +102,7 @@ enum rl_x64_nr {
     X64_sched_getscheduler = 145,
     X64_prctl = 157,
     X64_seccomp = 317,
+    X64_ptrace = 101,
     X64_arch_prctl = 158,
     X64_setrlimit = 160,
     X64_gettid = 186,

@@ -1072,6 +1072,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_getrandom: id = NR_getrandom; break;
     case I386_prctl: id = NR_prctl; break;
     case I386_seccomp: id = NR_seccomp; break;
+    case I386_ptrace: id = NR_ptrace; break;
     case I386_sched_yield: id = NR_sched_yield; break;
     case I386_sched_getaffinity: id = NR_sched_getaffinity; break;
     case I386_set_tid_address: id = NR_set_tid_address; break;

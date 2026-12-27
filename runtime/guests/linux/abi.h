@@ -128,6 +128,7 @@ enum rl_linux_nr {
     NR_umask = 166,
     NR_prctl = 167,
     NR_seccomp = 277,
+    NR_ptrace = 117,
     NR_gettimeofday = 169,
     NR_getpid = 172,
     NR_getppid = 173,

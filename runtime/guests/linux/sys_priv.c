@@ -151,6 +151,31 @@ static int64_t sys_ioperm(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return (int32_t)a[2] ? -L_EPERM : 0;
 }
 
+/** @brief No guest tracer can run in its target's thread group. Separate
+ * runtime processes have no trace channel; never delegate to a host debugger.
+ */
+static int64_t sys_ptrace(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    enum { TRACE_ME = 0, ATTACH = 16, SEIZE = 0x4206, OPTIONS = 0x3000ff };
+    if (a[0] == TRACE_ME)
+        return -L_EPERM;
+    int32_t tid = (int32_t)a[1];
+    if (tid <= 0 || (a[0] != ATTACH && a[0] != SEIZE))
+        return -L_ESRCH;
+    bool local = tid == lx.pid;
+    lx_mutex_lock(&lx_big);
+    for (lx_thread *t = lx.threads; t && !local; t = t->next)
+        local = t->tid == tid;
+    lx_mutex_unlock(&lx_big);
+    if (!local && hio_kill(tid, 0) == -L_ESRCH)
+        return -L_ESRCH;
+    if (a[0] == SEIZE && (a[2] || (a[3] & ~(uint64_t)OPTIONS)))
+        return -L_EIO;
+    return -L_EPERM;
+}
+
 lx_px_fn *lx_priv_call(uint32_t nr)
 {
     if (nr == NR_iopl)
@@ -159,6 +184,7 @@ lx_px_fn *lx_priv_call(uint32_t nr)
         return sys_ioperm;
     /// coverage:region linux/syscalls-arm64
     switch (nr) {
+    case NR_ptrace: return sys_ptrace;
     case NR_sethostname: return sys_sethostname;
     case NR_setdomainname: return sys_setdomainname;
     case NR_vhangup:
