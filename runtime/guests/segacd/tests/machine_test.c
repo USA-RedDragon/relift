@@ -312,7 +312,7 @@ static int boot(harness *h)
     const rl_unit *units[] = {sub_unit()};
     if (!h->k || segacd_machine_attach(h->m, h->s, h->k, (uint32_t)id, units, 1) != 0)
         return -1;
-    segacd_machine_expansion(h->m, &h->exp, false);
+    segacd_machine_expansion(h->m, &h->exp, NULL);
     return 0;
 }
 
@@ -888,10 +888,12 @@ TEST(machine_expansion_boots_through_the_genesis_bus)
     CHECK_EQ(segacd_machine_init(m, NULL), 0);
     segacd_machine_set_bios(m, fake_bios, sizeof fake_bios);
     rl_md_expansion exp;
-    segacd_machine_expansion(m, &exp, true);
+    md_cart none = {0};
+    segacd_machine_expansion(m, &exp, NULL);
+    CHECK(exp.boot);
+    segacd_machine_expansion(m, &exp, &none);
     CHECK(exp.boot);
     CHECK(exp.opaque == m);
-    md_cart none = {0};
     md_bus_reset(&bus, &none, false);
     md_bus_set_expansion(&bus, &exp);
     CHECK_EQ(md_bus_page_kind(&bus, 0), MD_PAGE_EXP);
@@ -908,11 +910,36 @@ TEST(machine_expansion_boots_through_the_genesis_bus)
     CHECK_EQ(md_bus_read16(&bus, 35, 0x020010u), 0x4E71);
     md_bus_write16(&bus, 42, 0x200000u, 0x5A5A);
     CHECK_EQ(m->gate.word[0], 0x5A5A);
-    segacd_machine_expansion(m, &exp, false);
-    CHECK(!exp.boot);
+    segacd_machine_free(m);
+    free(m);
+}
+
+TEST(machine_cartridge_mode_maps_cart_and_relates_every_cd_window)
+{
+    segacd_machine *m = calloc(1, sizeof *m);
+    static md_bus bus;
+    static const uint8_t rom[] = {0x00, 0xFF, 0xFF, 0x80, 0x00, 0x00, 0x01, 0x00, 0xAB, 0xCD};
+    md_cart cart = {.rom = rom, .rom_size = sizeof rom};
+    rl_md_expansion exp;
+    CHECK(m != NULL);
+    CHECK_EQ(segacd_machine_init(m, NULL), 0);
+    segacd_machine_set_bios(m, fake_bios, sizeof fake_bios);
+    const md_cart *inserted = &cart;
+    segacd_machine_expansion(m, &exp, inserted);
+    md_bus_reset(&bus, inserted, false);
     md_bus_set_expansion(&bus, &exp);
-    CHECK_EQ(md_bus_page_kind(&bus, 0x400000u), MD_PAGE_EXP);
-    CHECK_EQ(md_bus_read16(&bus, 49, 0x400008u), 0x1234);
+
+    CHECK_EQ(md_bus_read16(&bus, 0, 0x000008u), 0xABCD);
+    CHECK_EQ(md_bus_read16(&bus, 0, 0x400008u), 0x1234);
+    md_bus_write16(&bus, 7, 0xA12000u, 0x0002);
+    md_bus_write16(&bus, 14, 0x420010u, 0x4E71);
+    CHECK_EQ(md_bus_read16(&bus, 21, 0x420010u), 0x4E71);
+    CHECK_EQ(segacd_machine_sub_read(m, 0x10, true, true), 0x4E71);
+    md_bus_write16(&bus, 28, 0x600000u, 0x5A5A);
+    CHECK_EQ(md_bus_read16(&bus, 35, 0x600000u), 0x5A5A);
+    CHECK_EQ(m->gate.word[0], 0x5A5A);
+    md_bus_write16(&bus, 42, 0x200000u, 0xBEEF);
+    CHECK_EQ(m->gate.word[0], 0x5A5A);
     segacd_machine_free(m);
     free(m);
 }

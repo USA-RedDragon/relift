@@ -728,11 +728,11 @@ static void exp_write_io(void *opaque, uint64_t now, uint32_t addr, bool upper, 
     }
 }
 
-void segacd_machine_expansion(segacd_machine *m, rl_md_expansion *out, bool boot)
+void segacd_machine_expansion(segacd_machine *m, rl_md_expansion *out, const md_cart *cart)
 {
     *out = (rl_md_expansion){
         .opaque = m,
-        .boot = boot,
+        .boot = !cart || !cart->rom || !cart->rom_size,
         .read = exp_read,
         .write = exp_write,
         .read_io = exp_read_io,

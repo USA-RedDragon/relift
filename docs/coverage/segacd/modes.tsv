@@ -22,7 +22,7 @@ prg.sub	Sub side $000000-$07FFFF PRG-RAM	Word RAM and memory map
 backup.ram	Backup RAM at $FE0000-$FE3FFF, odd bytes only, 8 KiB	Word RAM and memory map
 boot.rom	Boot ROM at main $000000-$01FFFF (128 KiB)	Word RAM and memory map
 main.hint	H-INT level 4 vector at main $000070 overridden by $A12006	Word RAM and memory map
-cart.mode	System mode 1 (cartridge at $000000, boot ROM at $400000) and mode 2	Word RAM and memory map
+cart.mode	System modes 1 (cartridge at $000000, Boot ROM at $400000) and 2 (Boot ROM at $000000)	Word RAM and memory map
 irq.1	Sub CPU interrupt level 1: graphics ASIC operation complete	Interrupts, timer and communication
 irq.2	Sub CPU interrupt level 2: software interrupt from the main CPU ($A12000 bit 8)	Interrupts, timer and communication
 irq.3	Sub CPU interrupt level 3: general purpose timer	Interrupts, timer and communication

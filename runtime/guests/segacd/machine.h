@@ -67,6 +67,7 @@
 #include "m68k.h"
 #include "pcm.h"
 
+struct md_cart;
 struct rl_md_expansion;
 
 /** @brief The NTSC master clock, the default timeline rate. */
@@ -157,10 +158,12 @@ void segacd_machine_set_bios(segacd_machine *m, const uint8_t *bios, size_t size
 void segacd_machine_insert_disc(segacd_machine *m, const segacd_disc_ops *disc);
 
 /**
- * @brief Fills out with the expansion hooks a Genesis bus plugs in (md_bus_set_expansion); boot is true when no
- * cartridge is in the slot, so the Mega-CD answers $000000-$3FFFFF. Main accesses carry the master clock now.
+ * @brief Fills the hooks for md_bus_set_expansion. Pass the Genesis bus's cartridge: with a ROM
+ * it boots in System Mode 1, with the CD window at $400000-$7FFFFF. A NULL or empty cartridge
+ * selects the CD boot map (System Mode 2 with a disc), with the CD window at $000000-$3FFFFF.
+ * Main accesses carry the master clock now.
  */
-void segacd_machine_expansion(segacd_machine *m, struct rl_md_expansion *out, bool boot);
+void segacd_machine_expansion(segacd_machine *m, struct rl_md_expansion *out, const struct md_cart *cart);
 
 /** @brief Brings every device to timeline tick (nothing when the devices are there). */
 void segacd_machine_catch_up(segacd_machine *m, uint64_t tick);
