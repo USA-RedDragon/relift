@@ -147,8 +147,8 @@ runtime/guests/wiiu/fs.c	region	wiiu/exports	anchor=g_fns[] kind=entries
 runtime/guests/wiiu/gx2.c	region	wiiu/exports	anchor=g_fns[] kind=entries
 runtime/guests/wiiu/sysmods.c	region	wiiu/exports	anchor=g_fns[] kind=entries
 runtime/guests/wiiu/threads.c	region	wiiu/exports	anchor=g_fns[] kind=entries
-guests/nds/formats/src/header.rs	coverage	nds/formats	hdr.title hdr.gamecode hdr.makercode hdr.unitcode hdr.seed hdr.capacity hdr.version hdr.autostart hdr.arm9 hdr.arm7 hdr.fnt hdr.fat hdr.ovt hdr.securecrc hdr.usedsize hdr.headersize hdr.logo hdr.crc
-guests/nds/formats/src/banner.rs	coverage	nds/formats	hdr.icon icon.version icon.crc icon.bitmap icon.titles
+guests/nds/formats/src/header.rs	coverage	nds/formats	hdr.title hdr.gamecode hdr.makercode hdr.unitcode hdr.seed hdr.capacity hdr.version hdr.autostart hdr.arm9 hdr.arm7 hdr.fnt hdr.fat hdr.ovt hdr.securecrc hdr.usedsize hdr.headersize hdr.logo hdr.crc hdr.region hdr.portsettings hdr.autoload hdr.nand hdr.debug
+guests/nds/formats/src/banner.rs	coverage	nds/formats	hdr.icon icon.version icon.crc icon.bitmap icon.titles icon.anim
 guests/nds/formats/src/fs.rs	coverage	nds/formats	fs.fnt fs.fat
 guests/nds/formats/src/overlay.rs	coverage	nds/formats	fs.overlay
 guests/esp32/formats/src/image.rs	coverage	esp32/formats	image.magic image.segment_count image.spi_mode image.spi_speed image.spi_size image.entry_addr image.wp_pin image.spi_pin_drv image.chip_id image.min_chip_rev image.min_chip_rev_full image.max_chip_rev_full image.reserved image.hash_appended image.segment image.checksum image.sha256 class.irom class.drom class.iram class.dram class.rtc_fast class.rtc_slow desc.magic desc.secure_version desc.version desc.project_name desc.time desc.date desc.idf_ver desc.app_elf_sha256

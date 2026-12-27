@@ -1,4 +1,6 @@
 //! The cartridge header at `0x000-0x1FF`.
+//!
+//! Field layout: <https://problemkaputt.de/gbatek-ds-cartridge-header.htm>.
 
 use crate::bytes::{u16_at, u32_at};
 use crate::checksum::{self, crc16};
@@ -81,6 +83,8 @@ pub struct Header {
     pub seed_select: u8,
     /// The device capacity at `0x14`.
     pub capacity: u8,
+    /// The raw NDS region byte at `0x1D`.
+    pub region: u8,
     /// The software version at `0x1E`.
     pub version: u8,
     /// The auto-start flags at `0x1F`.
@@ -97,6 +101,22 @@ pub struct Header {
     pub ovt9: Table,
     /// The ARM7 overlay table.
     pub ovt7: Table,
+    /// ROMCTRL settings for normal commands.
+    pub romctrl_normal: u32,
+    /// The stored ROMCTRL settings for KEY1 commands (metadata only).
+    pub romctrl_key1: u32,
+    /// The ARM9 autoload list hook address.
+    pub arm9_autoload_hook: u32,
+    /// The ARM7 autoload list hook address.
+    pub arm7_autoload_hook: u32,
+    /// NAND ROM end in header units (128 KiB for DS, 512 KiB for DSi).
+    pub nand_rom_end_units: u16,
+    /// NAND writable-area start in the same units, zero if absent.
+    pub nand_rw_start_units: u16,
+    /// The optional debug ROM offset and length, zero if absent.
+    pub debug_rom: Table,
+    /// The optional debug ROM load address.
+    pub debug_rom_ram: u32,
     /// The secure area CRC as stored.
     pub secure_crc: u16,
     /// The secure area CRC computed from the image, when it reaches the
@@ -179,6 +199,7 @@ impl Header {
             unit_code: rom[0x12],
             seed_select: rom[0x13],
             capacity: rom[0x14],
+            region: rom[0x1D],
             version: rom[0x1E],
             autostart: rom[0x1F],
             arm9,
@@ -187,6 +208,14 @@ impl Header {
             fat: table(rom, 0x48),
             ovt9: table(rom, 0x50),
             ovt7: table(rom, 0x58),
+            romctrl_normal: word(rom, 0x60),
+            romctrl_key1: word(rom, 0x64),
+            arm9_autoload_hook: word(rom, 0x70),
+            arm7_autoload_hook: word(rom, 0x74),
+            nand_rom_end_units: u16_at(rom, 0x94).unwrap_or(0),
+            nand_rw_start_units: u16_at(rom, 0x96).unwrap_or(0),
+            debug_rom: table(rom, 0x160),
+            debug_rom_ram: word(rom, 0x168),
             secure_crc: u16_at(rom, SECURE_CRC).unwrap_or(0),
             secure_crc_computed,
             total_size: word(rom, 0x80),

@@ -50,6 +50,18 @@ impl<'a> Rom<'a> {
         self.bytes
     }
 
+    /// Read the optional debugging payload without executing it.
+    ///
+    /// # Errors
+    /// The declared range lies outside the image.
+    pub fn debug_rom_bytes(&self) -> Result<Option<&'a [u8]>> {
+        let t = self.header.debug_rom;
+        if t.offset == 0 || t.size == 0 {
+            return Ok(None);
+        }
+        slice(self.bytes, "debug ROM", t.offset.into(), t.size.into()).map(Some)
+    }
+
     /// The ARM9 static binary.
     ///
     /// # Errors

@@ -139,6 +139,46 @@ fn static_icon_unpacks_low_nibble_first_across_tile_rows() {
 }
 
 #[test]
+fn animation_selects_independent_bitmap_and_palette_and_flips_each_axis() {
+    let mut data = blank(0x103, 0x23c0);
+    data[0x1240 + 7 * 0x200] = 0x21;
+    let palette = 0x2240 + 6 * 0x20;
+    data[palette + 2..palette + 4].copy_from_slice(&0x001fu16.to_le_bytes());
+    data[palette + 4..palette + 6].copy_from_slice(&0x7c00u16.to_le_bytes());
+    for (i, token) in [0x3702u16, 0x7703, 0xb704, 0xf705, 0, 0x3706]
+        .into_iter()
+        .enumerate()
+    {
+        let start = 0x2340 + 2 * i;
+        data[start..start + 2].copy_from_slice(&token.to_le_bytes());
+    }
+    seal(&mut data);
+    let banner = Banner::parse(&data).unwrap();
+    let frames = banner.animation.as_ref().unwrap();
+    assert_eq!(frames.len(), 4);
+    for (frame, (ticks, x, y, next_x)) in
+        frames
+            .iter()
+            .zip([(2, 0, 0, 1), (3, 31, 0, 30), (4, 0, 31, 1), (5, 31, 31, 30)])
+    {
+        assert_eq!(frame.duration_ticks, ticks);
+        assert_eq!(frame.rgba.len(), 32 * 32 * 4);
+        let pixel = |x: usize, y: usize| &frame.rgba[4 * (y * 32 + x)..4 * (y * 32 + x) + 4];
+        assert_eq!(pixel(x, y), [255, 0, 0, 255]);
+        assert_eq!(pixel(next_x, y), [0, 0, 255, 255]);
+        assert_eq!(pixel(15, 15), [0, 0, 0, 0]);
+    }
+    assert!(banner.icon_rgba.iter().all(|&byte| byte == 0));
+    assert!(
+        Banner::parse(&blank(0x103, 0x23c0))
+            .unwrap()
+            .animation
+            .is_none()
+    );
+    assert!(Banner::parse(&blank(3, 0xa40)).unwrap().animation.is_none());
+}
+
+#[test]
 fn missing_or_damaged_banner_does_not_prevent_header_fallback() {
     use relift_nds_formats::Header;
     use relift_nds_formats::synth::{self, Spec};

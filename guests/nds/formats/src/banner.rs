@@ -1,4 +1,6 @@
 //! Optional cartridge metadata (GBATEK, DS Icon/Title).
+//!
+//! Banner layout: <https://problemkaputt.de/gbatek-ds-cartridge-icon-title.htm>.
 
 use crate::bytes::{u16_at, u32_at};
 use crate::checksum::crc16;
@@ -15,6 +17,17 @@ pub struct Banner {
     pub titles: Vec<String>,
     /// Static 32 by 32 icon in row-major RGBA8, palette index zero transparent.
     pub icon_rgba: Vec<u8>,
+    /// Decoded animation sequence, or no sequence for a static icon.
+    pub animation: Option<Vec<AnimationFrame>>,
+}
+
+/// A display-ready frame from an animated cartridge banner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AnimationFrame {
+    /// Number of 60 Hz ticks that the frame is shown.
+    pub duration_ticks: u8,
+    /// Row-major 32 by 32 RGBA8 pixels with both flips applied.
+    pub rgba: Vec<u8>,
 }
 
 impl Banner {
@@ -78,7 +91,10 @@ impl Banner {
         Some(Self {
             version,
             titles,
-            icon_rgba: decode_icon(data),
+            icon_rgba: decode_icon(&data[0x20..0x220], &data[0x220..0x240], false, false),
+            animation: (version == 0x103)
+                .then(|| decode_animation(bytes))
+                .flatten(),
         })
     }
 }
@@ -96,13 +112,31 @@ fn decode_title(slot: &[u8; 0x100]) -> String {
         .unwrap_or_default()
 }
 
-fn decode_icon(data: &[u8]) -> Vec<u8> {
+fn decode_animation(bytes: &[u8]) -> Option<Vec<AnimationFrame>> {
+    let mut frames = Vec::new();
+    for pair in bytes[0x2340..0x23c0].as_chunks::<2>().0 {
+        let [ticks, selectors] = *pair;
+        if ticks == 0 {
+            break;
+        }
+        let bitmap = 0x1240 + usize::from(selectors & 7) * 0x200;
+        let palette = 0x2240 + usize::from((selectors >> 3) & 7) * 0x20;
+        frames.push(AnimationFrame {
+            duration_ticks: ticks,
+            rgba: decode_icon(
+                &bytes[bitmap..bitmap + 0x200],
+                &bytes[palette..palette + 0x20],
+                selectors & 0x40 != 0,
+                selectors & 0x80 != 0,
+            ),
+        });
+    }
+    (!frames.is_empty()).then_some(frames)
+}
+
+fn decode_icon(bitmap: &[u8], colors: &[u8], flip_x: bool, flip_y: bool) -> Vec<u8> {
     let mut palette = [[0u8; 4]; 16];
-    for (entry, pair) in palette
-        .iter_mut()
-        .zip(data[0x220..0x240].as_chunks::<2>().0.iter())
-        .skip(1)
-    {
+    for (entry, pair) in palette.iter_mut().zip(colors.as_chunks::<2>().0).skip(1) {
         let color = u16::from_le_bytes(*pair);
         let channel = |shift: u32| {
             let v = ((color >> shift) & 31) as u8;
@@ -111,12 +145,14 @@ fn decode_icon(data: &[u8]) -> Vec<u8> {
         *entry = [channel(0), channel(5), channel(10), 255];
     }
     let mut rgba = Vec::with_capacity(32 * 32 * 4);
-    for y in 0..32 {
-        for x in (0..32).step_by(2) {
+    for row in 0..32 {
+        let y = if flip_y { 31 - row } else { row };
+        for col in 0..32 {
+            let x = if flip_x { 31 - col } else { col };
             let tile = (y / 8) * 4 + x / 8;
-            let pair = data[0x20 + tile * 32 + (y % 8) * 4 + (x % 8) / 2];
-            rgba.extend_from_slice(&palette[usize::from(pair & 15)]);
-            rgba.extend_from_slice(&palette[usize::from(pair >> 4)]);
+            let pair = bitmap[tile * 32 + (y % 8) * 4 + (x % 8) / 2];
+            let index = (pair >> (4 * (x & 1))) & 15;
+            rgba.extend_from_slice(&palette[usize::from(index)]);
         }
     }
     rgba
