@@ -105,6 +105,7 @@ lx_px *lx_px_of(lx_thread *t)
 void lx_px_clone(lx_thread *child, lx_thread *parent)
 {
     child->px = *lx_px_of(parent);
+    lx_filter_ref(&child->px);
     child->px.robust_head = 0;
     child->px.robust_len = 0;
     lx_prctl_clone(&child->px);
@@ -538,6 +539,7 @@ lx_px_fn *lx_px_call(uint32_t nr)
 void lx_px_end(lx_thread *t)
 {
     lx_robust_exit(t);
+    lx_filter_drop(&t->px);
     if (t->px.ready)
         groups_unref(t->px.cred.groups);
     t->px.ready = false;

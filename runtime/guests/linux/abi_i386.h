@@ -70,6 +70,7 @@ enum rl_i386_nr {
     I386_mremap = 163,
     I386_poll = 168,
     I386_prctl = 172,
+    I386_seccomp = 354,
     I386_rt_sigreturn = 173,
     I386_rt_sigaction = 174,
     I386_rt_sigprocmask = 175,

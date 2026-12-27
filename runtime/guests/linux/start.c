@@ -292,6 +292,7 @@ int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
     case NR_madvise: return locked(lx_sys_madvise, c, mem, a);
     case NR_clone: return lx_clone_call(c, mem, a);
     case NR_rt_sigreturn: return lx_sigreturn(c);
+    case NR_seccomp: return lx_seccomp((uint32_t)a[0], (uint32_t)a[1], a[2]);
     case NR_rseq: return -L_ENOSYS;
     case NR_execveat:
     case NR_execve: return lx_io_call(lx_process_call(nr), c, mem, a);
@@ -380,6 +381,11 @@ int lx_syscall_entry(rl_ctx *c, uint8_t *mem)
     uint64_t a[6];
     uint32_t nr;
     lx_arch_sys_args(c, &nr, a);
+    if (lx_cur()->px.seccomp) {
+        int filtered = lx_seccomp_check(c, mem, nr, a);
+        if (filtered >= 0)
+            return filtered;
+    }
     lx_arch_untag_args(nr, a);
     for (;;) {
         if (rl_cfg()->trace_os)

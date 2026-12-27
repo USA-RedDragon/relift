@@ -691,6 +691,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_wait4: id = NR_wait4; break;
     case X64_getrandom: id = NR_getrandom; break;
     case X64_prctl: id = NR_prctl; break;
+    case X64_seccomp: id = NR_seccomp; break;
     case X64_arch_prctl: return sys_arch_prctl(c, a[0], a[1]);
     case X64_sched_yield: id = NR_sched_yield; break;
     case X64_sched_getaffinity: id = NR_sched_getaffinity; break;

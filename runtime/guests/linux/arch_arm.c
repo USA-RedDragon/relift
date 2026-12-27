@@ -885,6 +885,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case ARM_getrusage: id = NR_getrusage; break;
     case ARM_getrandom: id = NR_getrandom; break;
     case ARM_prctl: id = NR_prctl; break;
+    case ARM_seccomp: id = NR_seccomp; break;
     case ARM_sched_yield: id = NR_sched_yield; break;
     case ARM_sched_getscheduler: id = NR_sched_getscheduler; break;
     case ARM_sched_getaffinity: id = NR_sched_getaffinity; break;

@@ -252,6 +252,8 @@ typedef struct lx_px {
     uint8_t spec[3];
     /** @brief The core-scheduling cookie (PR_SCHED_CORE), 0 for none. */
     uint64_t core_cookie;
+    uint8_t seccomp;
+    struct lx_filter *filter;
     /** @brief x86 PR_SET_TSC: 0 or PR_TSC_ENABLE 1, or PR_TSC_SIGSEGV 2. */
     uint8_t tsc;
     /** @brief arm64 pointer authentication keys disabled by PR_PAC_SET_ENABLED_KEYS. */
@@ -281,6 +283,11 @@ void lx_px_init(void);
 void lx_sched_start(struct lx_thread *t, lx_px *px);
 /** @brief The handlers of sys_sched.c by id, or NULL. */
 struct rl_ctx;
+void lx_filter_ref(lx_px *px);
+void lx_filter_drop(lx_px *px);
+int64_t lx_seccomp(uint32_t op, uint32_t flags, uint64_t arg);
+/** @brief Negative permits dispatch; otherwise the guest return or signal is already set. */
+int lx_seccomp_check(struct rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t args[6]);
 typedef int64_t lx_px_fn(struct rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 lx_px_fn *lx_sched_call(uint32_t nr);
 /** @brief The handlers of sys_prctl.c by id (prctl), or NULL. */

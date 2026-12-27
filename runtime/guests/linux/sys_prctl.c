@@ -455,7 +455,11 @@ static int64_t sys_prctl(rl_ctx *c, uint8_t *mem, const uint64_t a0[6])
             memcpy(n, comm_of(px), 15);
         return lx_put(a[1], n, sizeof n) ? 0 : -L_EFAULT;
     }
-    case PR_GET_SECCOMP: return 0;
+    case PR_GET_SECCOMP: return px->seccomp;
+    case 22:
+        if (a[1] == 1)
+            return lx_seccomp(0, 0, 0);
+        return a[1] == 2 ? lx_seccomp(1, 0, a[2]) : -L_EINVAL;
     case PR_CAPBSET_READ: return cap_valid(a[1]) ? (int64_t)((cr->bounding >> a[1]) & 1) : -L_EINVAL;
     case PR_CAPBSET_DROP:
         if (!lx_cred_capable(CAP_SETPCAP))

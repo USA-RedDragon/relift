@@ -387,6 +387,10 @@ static int64_t sys_execveat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 
 static int64_t exec_self(uint64_t args, uint64_t env)
 {
+    if (lx_cur()->px.seccomp) {
+        rl_report_unknown(0x4c58534543455845ull, "linux", "seccomp: exec refused because the replacement process cannot inherit the guest filter");
+        return -L_EACCES;
+    }
     int64_t err, rc;
     char **argv = read_strings(args, &err);
     if (!argv)

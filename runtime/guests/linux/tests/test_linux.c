@@ -707,6 +707,54 @@ TEST(the_kernel_header_values_match_the_uapi_headers_where_the_host_has_them)
 #endif
 }
 
+TEST(seccomp_checks_filters_and_runs_the_snapshot_before_dispatch)
+{
+    const char *path = prog.exec_path;
+    prog.exec_path = ".";
+    rl_ctx *c = boot();
+    prog.exec_path = path;
+    CHECK(c != NULL);
+    const uint64_t p = 0x401000, insn = p + 64;
+    uint64_t header[] = {4, insn};
+    uint32_t code[] = {0x20, 0, 0x01000015, NR_getpid, 6, 0x50047, 6, 0x7fff0000};
+    rl_vm_kernel_write(&lx.vm, p, header, sizeof header);
+    rl_vm_kernel_write(&lx.vm, insn, code, sizeof code);
+    CHECK_EQ(sys(c, 277, 7, 0, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, 277, 1, UINT32_MAX, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, 277, 0, 0, p, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, 277, 3, 0, p + 16, 0, 0, 0), 0);
+    uint16_t sizes[3];
+    CHECK(lx_get(sizes, p + 16, sizeof sizes));
+    CHECK_EQ(sizes[0], 80);
+    CHECK_EQ(sizes[1], 24);
+    CHECK_EQ(sizes[2], 64);
+    CHECK_EQ(sys(c, 277, 1, 0, 0, 0, 0, 0), -L_EFAULT);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0, 0), 0);
+    CHECK(lx_put_u16(p, 0));
+    CHECK_EQ(sys(c, 277, 1, 0, p, 0, 0, 0), -L_EINVAL);
+    CHECK(lx_put_u16(p, 4));
+    CHECK(lx_put_u32(insn + 4, 3));
+    CHECK_EQ(sys(c, 277, 1, 0, p, 0, 0, 0), -L_EINVAL);
+    CHECK(lx_put_u32(insn + 4, 0));
+    CHECK_EQ(sys(c, 277, 1, 0, p, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_prctl, 21, 0, 0, 0, 0, 0), 2);
+    CHECK(lx_put_u32(insn + 20, 0x50048));
+    CHECK_EQ(sys(c, NR_getpid, 0, 0, 0, 0, 0, 0), -71);
+    CHECK_EQ(sys(c, NR_gettid, 0, 0, 0, 0, 0, 0), lx_cur()->tid);
+    CHECK_EQ(sys(c, NR_prctl, 22, 2, p, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_getpid, 0, 0, 0, 0, 0, 0), -72);
+    CHECK(lx_put_u32(insn + 20, 0x7ff00000));
+    CHECK_EQ(sys(c, NR_seccomp, 1, 0, p, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_getpid, 0, 0, 0, 0, 0, 0), -72);
+    CHECK(lx_put_u32(insn + 12, UINT32_MAX));
+    CHECK(lx_put_u32(insn + 20, 0x5ffff));
+    CHECK_EQ(sys(c, NR_seccomp, 1, 0, p, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, UINT32_MAX, 0, 0, 0, 0, 0, 0), -4095);
+    put_str(p + 128, "/proc/self/exe");
+    CHECK_EQ(sys(c, NR_execve, p + 128, 1, 1, 0, 0, 0), -L_EACCES);
+}
+
+
 TEST(rseq_is_absent_from_the_syscalls_auxv_and_membarrier)
 {
     rl_ctx *c = boot();
