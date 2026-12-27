@@ -222,6 +222,24 @@ fn lone_prefix() {
 }
 
 #[test]
+fn ld_iyh_immediate_preserves_the_low_byte_and_flags() {
+    let mut cpu = Cpu::new(&[0xFD, 0x26, 0x56]);
+    cpu.set(regs::IY, 0x1234);
+    cpu.set(regs::IX, 0xBEEF);
+    cpu.set(regs::H, 0xAB);
+    cpu.set(regs::FS, 1);
+    cpu.set(regs::FC, 1);
+    let flags = cpu.f();
+    assert_eq!(cpu.step(0), 3);
+    assert_eq!(cpu.clock(), 11);
+    assert_eq!(cpu.get(regs::R), 2);
+    assert_eq!(cpu.get(regs::IY), 0x5634);
+    assert_eq!(cpu.get(regs::IX), 0xBEEF);
+    assert_eq!(cpu.get(regs::H), 0xAB);
+    assert_eq!(cpu.f(), flags);
+}
+
+#[test]
 fn load_and_add() {
     let mut cpu = Cpu::new(&[0x3E, 0x7F, 0x80]);
     cpu.set(regs::B, 1);
