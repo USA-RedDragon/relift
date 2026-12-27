@@ -2,19 +2,57 @@
 
 use super::Inst;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Value {
+    Undefined,
+    First(u8),
+    Ready,
+    Packed,
+}
+
+#[derive(Clone, Copy)]
 struct State {
-    defined: [u64; 4],
+    values: [Value; 256],
+    primitive: bool,
     uniform_scc: bool,
     exported: bool,
 }
 
 impl State {
-    fn require(self, reg: u32) -> Result<(), String> {
-        if self.defined[reg as usize / 64] & (1 << (reg % 64)) == 0 {
-            return Err("pixel undefined VGPR on incoming edge".into());
+    fn require(&self, reg: u32) -> Result<Value, String> {
+        match self.values[reg as usize] {
+            Value::Undefined => Err("pixel undefined VGPR on incoming edge".into()),
+            Value::First(_) => Err("pixel incomplete interpolation".into()),
+            value => Ok(value),
         }
-        Ok(())
+    }
+
+    fn interpolate(&mut self, i: &Inst) -> Result<u32, String> {
+        if !self.primitive {
+            return Err("pixel interpolation without primitive mask".into());
+        }
+        let first = i.name() == "V_INTERP_P1_F32";
+        let dst = (i.raw[0] >> 18 & 255) as usize;
+        if dst < 2 {
+            return Err("pixel interpolation overwrites center I/J".into());
+        }
+        if i.encoding().name != "ENC_VINTRP" || i.field("VSRC") != Some(u32::from(!first)) {
+            return Err("pixel interpolation requires center I/J".into());
+        }
+        let attr = (i.raw[0] >> 8) as u8;
+        if first {
+            if attr >= 4 {
+                return Err("pixel interpolation requires ATTR0".into());
+            }
+            self.values[dst] = Value::First(attr);
+        } else {
+            match self.values[dst] {
+                Value::First(a) if a == attr => self.values[dst] = Value::Ready,
+                Value::First(_) => return Err("pixel P2 attribute mismatch".into()),
+                _ => return Err("pixel P2 without matching P1".into()),
+            }
+        }
+        Ok(if attr >= 2 { 128 } else { 0 })
     }
 
     fn join(&mut self, other: Self) -> Result<(), String> {
@@ -22,8 +60,14 @@ impl State {
             return Err("pixel export missing on one path".into());
         }
         self.uniform_scc &= other.uniform_scc;
-        for (live, incoming) in self.defined.iter_mut().zip(other.defined) {
-            *live &= incoming;
+        self.primitive &= other.primitive;
+        for (live, incoming) in self.values.iter_mut().zip(other.values) {
+            if *live != incoming {
+                *live = match (*live, incoming) {
+                    (Value::Ready, Value::Packed) | (Value::Packed, Value::Ready) => Value::Ready,
+                    _ => Value::Undefined,
+                };
+            }
         }
         Ok(())
     }
@@ -40,8 +84,8 @@ pub(super) fn fallback(
     if !program.iter().any(|i| i.name().starts_with("S_CBRANCH_")) {
         return Err(reason);
     }
-    if users > 32 || inputs != 2 || colour != 9 || mode != 0xc0000 {
-        return Err("pixel branch requires center inputs, MRT0 ABGR32 and mode c0".into());
+    if users > 32 || inputs != 2 || !matches!(colour, 4 | 9) || mode != 0xc0000 {
+        return Err("pixel branch requires center inputs, MRT0 ABGR32 or FP16 and mode c0".into());
     }
     let mut offset = 0;
     let starts: Vec<_> = program
@@ -53,7 +97,22 @@ pub(super) fn fallback(
         })
         .collect();
     let mut incoming = vec![None; program.len()];
-    incoming[0] = Some(State::default());
+    let perspective = program
+        .iter()
+        .any(|i| matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P2_F32"));
+    const PROVEN_NO_LIVE_INPUT: u32 = 4;
+    const PERSP_PARAM0: u32 = 256;
+    let mut flags = if perspective {
+        PERSP_PARAM0
+    } else {
+        PROVEN_NO_LIVE_INPUT
+    };
+    incoming[0] = Some(State {
+        values: [Value::Undefined; 256],
+        primitive: false,
+        uniform_scc: false,
+        exported: false,
+    });
     for (k, i) in program.iter().enumerate() {
         let Some(mut state) = incoming[k] else {
             continue;
@@ -92,6 +151,31 @@ pub(super) fn fallback(
             n if n.starts_with("S_CBRANCH_") => {
                 return Err("pixel branch observes EXEC or VCC".into());
             }
+            "S_MOV_B32" if i.raw[0] >> 16 & 127 == 124 => {
+                if i.raw[0] != (0xbefc0300 | users) {
+                    return Err("pixel M0 primitive source".into());
+                }
+                state.primitive = true;
+            }
+            "V_INTERP_P1_F32" | "V_INTERP_P2_F32" => flags |= state.interpolate(i)?,
+            "V_CVT_PKRTZ_F16_F32" if i.encoding().name == "ENC_VOP2" && i.raw[0] & 256 != 0 => {
+                state.require(i.raw[0] & 255)?;
+                state.require(i.raw[0] >> 9 & 255)?;
+                let dst = (i.raw[0] >> 17 & 255) as usize;
+                if perspective && dst < 2 {
+                    return Err("pixel pack overwrites center I/J".into());
+                }
+                state.values[dst] = Value::Packed;
+            }
+            "EXP" if colour == 4 && i.raw[0] == 0xf8001c0f => {
+                for reg in &i.raw[1].to_le_bytes()[..2] {
+                    if state.require(u32::from(*reg))? != Value::Packed {
+                        return Err("pixel export requires PKRTZ pairs".into());
+                    }
+                }
+                state.exported = true;
+            }
+            "EXP" if colour == 4 => return Err("pixel requires packed MRT0 FP16 DONE VM".into()),
             "EXP" if i.raw[0] == 0xf800180f => {
                 for reg in i.raw[1].to_le_bytes() {
                     state.require(u32::from(reg))?;
@@ -109,13 +193,19 @@ pub(super) fn fallback(
             }
             "V_MOV_B32" if i.raw[0] & 0xfe01_fe00 == 0x7e00_0200 => {
                 let src = i.raw[0] & 511;
+                if src == 124 {
+                    return Err("pixel raw M0 read".into());
+                }
                 if src >= 256 {
                     state.require(src - 256)?;
                 } else if src >= users && !matches!(src, 128..=208 | 240..=248 | 255) {
                     return Err("pixel move reads unknown scalar".into());
                 }
                 let dst = (i.raw[0] >> 17) & 255;
-                state.defined[dst as usize / 64] |= 1 << (dst % 64);
+                if perspective && dst < 2 {
+                    return Err("pixel move overwrites center I/J".into());
+                }
+                state.values[dst as usize] = Value::Ready;
             }
             "V_MBCNT_LO_U32_B32" | "V_MBCNT_HI_U32_B32" => {
                 return Err("pixel observes lane numbering".into());
@@ -126,6 +216,5 @@ pub(super) fn fallback(
         }
         edge(k + 1, state)?;
     }
-    const PROVEN_NO_LIVE_INPUT: u32 = 4;
-    Ok(PROVEN_NO_LIVE_INPUT)
+    Ok(flags)
 }

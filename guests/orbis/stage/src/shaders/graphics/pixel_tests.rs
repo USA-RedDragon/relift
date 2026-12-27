@@ -1,14 +1,18 @@
 use super::Catalog;
 
 fn compile(words: &[u32]) -> Result<usize, String> {
+    launch(words, 9, 2, 2)
+}
+
+fn launch(words: &[u32], colour: u32, ena: u32, addr: u32) -> Result<usize, String> {
     let mut blob = [0u8; 192];
     blob[24..32].copy_from_slice(&72i64.to_le_bytes());
     blob[32..40].copy_from_slice(&112i64.to_le_bytes());
     blob[90] = 1;
     blob[92] = 4;
     for (bytes, value) in blob[96..].as_chunks_mut::<4>().0.iter_mut().zip([
-        0x1c4u32, 0, 0x1c5, 9, 0x1b3, 2, 0x1b4, 2, 0x1b6, 0, 0x1b8, 0, 8, 0, 9, 0, 10, 0xc0000, 11,
-        8,
+        0x1c4u32, 0, 0x1c5, colour, 0x1b3, ena, 0x1b4, addr, 0x1b6, 1, 0x1b8, 0, 8, 0, 9, 0, 10,
+        0xc0000, 11, 8,
     ]) {
         *bytes = value.to_le_bytes();
     }
@@ -44,7 +48,7 @@ fn pixel_fallback_checks_all_forward_edges_and_termination() {
     ];
     assert_eq!(
         refusal(&program, 33),
-        "pixel branch requires center inputs, MRT0 ABGR32 and mode c0"
+        "pixel branch requires center inputs, MRT0 ABGR32 or FP16 and mode c0"
     );
     assert_eq!(refusal(&program[..5], 4), "pixel fallthrough past end");
     for (index, word, reason) in [
@@ -95,5 +99,47 @@ fn pixel_fallback_requires_path_and_lane_proofs() {
         let mut bad = prefix.to_vec();
         bad.extend_from_slice(&DIAMOND[1..]);
         assert_eq!(compile(&bad).unwrap_err(), reason);
+    }
+}
+const SCHEDULED: [u32; 15] = [
+    0xbfa00001, 0xbefc0304, 0xc8080000, 0xc80c0100, 0xc8090001, 0xc80d0101, 0xbf070080, 0xbf840002,
+    0x5e080702, 0xbf820001, 0x5e080503, 0x5e0a0503, 0xf8001c0f, 0x0504, 0xbf810000,
+];
+
+#[test]
+fn scheduled_center_and_branched_half_export() {
+    assert_eq!(launch(&SCHEDULED, 4, 2, 2), Ok(1));
+    assert_eq!(launch(&SCHEDULED[1..], 4, 2, 2), Ok(1));
+    let mut direct = SCHEDULED;
+    direct[0..6].copy_from_slice(&[
+        0xbf800000, 0xbf800000, 0x7e040201, 0x7e060202, 0xbf800000, 0xbf800000,
+    ]);
+    assert_eq!(launch(&direct, 4, 2, 2), Ok(1));
+}
+
+#[test]
+fn scheduled_center_provenance_and_masks() {
+    for (index, word, reason) in [
+        (2, 0xbf800000, "pixel P2 without matching P1"),
+        (4, 0xc8090101, "pixel P2 attribute mismatch"),
+        (4, 0xc8090401, "pixel P2 attribute mismatch"),
+        (1, 0xbefc0303, "pixel M0 primitive source"),
+        (1, 0xbf800000, "pixel interpolation without primitive mask"),
+        (3, 0x7e06027c, "pixel raw M0 read"),
+        (10, 0xbf800000, "pixel undefined VGPR on incoming edge"),
+        (10, 0x7e080202, "pixel export requires PKRTZ pairs"),
+        (2, 0xc8000000, "pixel interpolation overwrites center I/J"),
+    ] {
+        let mut bad = SCHEDULED;
+        bad[index] = word;
+        assert_eq!(launch(&bad, 4, 2, 2).unwrap_err(), reason, "{index}");
+    }
+    for (ena, addr, reason) in [
+        (3, 2, "PS input enable or depth export"),
+        (2, 3, "PS input enable or depth export"),
+        (3, 3, "PS requires one center parameter"),
+        (0x2002, 0x2002, "pixel ANCILLARY input unsupported"),
+    ] {
+        assert_eq!(launch(&SCHEDULED, 4, ena, addr).unwrap_err(), reason);
     }
 }

@@ -1498,7 +1498,20 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
         && p.iter().all(|i| {
             matches!(
                 i.name(),
-                "V_INTERP_P1_F32" | "V_INTERP_P2_F32" | "EXP" | "S_ENDPGM" | "S_MOV_B32"
+                "V_INTERP_P1_F32"
+                    | "V_INTERP_P2_F32"
+                    | "EXP"
+                    | "S_ENDPGM"
+                    | "S_MOV_B32"
+                    | "S_INST_PREFETCH"
+                    | "S_NOP"
+                    | "V_MOV_B32"
+                    | "S_BRANCH"
+                    | "S_CBRANCH_SCC0"
+                    | "S_CBRANCH_SCC1"
+                    | "S_CMP_LG_U32"
+                    | "S_CMP_EQ_U32"
+                    | "V_CVT_PKRTZ_F16_F32"
             )
         });
     t.flush = o.float_mode == 0xc0

@@ -364,12 +364,20 @@ impl Catalog {
         let persp = program
             .iter()
             .any(|i| matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P2_F32"));
+        if persp && inputs & 0x2000 != 0 {
+            return Err("pixel ANCILLARY input unsupported".into());
+        }
         if (flat || persp) && (inputs != 2 || ctx[&0x1b6] & 31 != 1) {
             return Err("PS requires one center parameter".into());
         }
         let sample = program.iter().find(|i| i.name() == "IMAGE_SAMPLE");
         let requirements = if persp {
-            perspective(&program, users, colour, mode)?
+            perspective(&program, users, colour, mode).or_else(|reason| {
+                if ctx[&0x1b6] & !0x8000 != 1 {
+                    return Err(reason);
+                }
+                pixel::fallback(&program, users, colour, inputs, mode, reason)
+            })?
         } else if let (0x302, Some(i)) = (inputs, sample) {
             const POSITION_TEXTURE_COMBINED: u32 = 1 | 2 | 16;
             const VOLUME: u32 = 8;
