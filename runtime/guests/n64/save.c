@@ -332,5 +332,7 @@ void rl_n64_declare_settings(const char *const *picture)
 {
     rl_settings_declare_runtime();
     rl_n64_pad_declare();
+    rl_n64_pak_declare();
+    rl_n64_rtc_declare();
     rl_n64_declare_picture(picture);
 }

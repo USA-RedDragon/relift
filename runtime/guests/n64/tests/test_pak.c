@@ -147,3 +147,24 @@ TEST(n64_controller_pak_formats_the_filesystem_and_is_saved_per_game)
     CHECK_EQ(rl_settings_set("n64.p1.pak", "none"), RL_SETTING_OK);
     rl_n64_destroy(m);
 }
+TEST(n64_startup_settings_accept_accessories_and_clock_before_machine_creation)
+{
+    static char *argv[] = {"relift-n64-startup-test", "--relift-settings=relift-n64-test-no-settings.toml",
+                           "--relift-set=n64.p1.pak=rumble", "--relift-set=n64.p4.pak=controller",
+                           "--relift-set=n64.cart.rtc=true"};
+    rl_settings_reset();
+    rl_n64_declare_settings(NULL);
+    CHECK_EQ(rl_settings_args(sizeof argv / sizeof argv[0], argv), 3);
+    const uint8_t rom[0x2000] = {0};
+    rl_n64 *m = rl_n64_create(rom, sizeof rom);
+    CHECK(m);
+    rl_n64_pad_refresh(m);
+    CHECK_EQ(rl_n64_pak_status(m, 0) & 1u, 1u);
+    CHECK_EQ(rl_n64_pak_status(m, 3) & 1u, 1u);
+    const uint8_t clock[1] = {6};
+    uint8_t reply[3] = {0};
+    CHECK_EQ(rl_n64_cart_joybus(m, 1, 3, clock, reply), 1u);
+    CHECK_EQ(reply[1], 0x10u);
+    rl_n64_destroy(m);
+    rl_settings_reset();
+}
