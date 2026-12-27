@@ -366,6 +366,53 @@ TEST(cfg_answers_the_blocks_libctru_reads)
     CHECK_EQ(ctr_p.exit_code, RL_EXIT_SOFTWARE);
 }
 
+TEST(soc_offline_descriptors_close_and_reset_with_the_buffer)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t soc = service(c, "soc:U"), out[16], h;
+    CHECK(soc != 0);
+    CHECK_EQ(ctr_memblock_create(BUF, CTR_PAGE, 0, 3, &h), CTR_OK);
+    uint32_t init[] = { 0x00010044u, CTR_PAGE, 0x20, 0, 0, h };
+    uint32_t open[] = { 0x000200C2u, 2, 1, 0, 0x20, 0 };
+    CHECK_EQ(request(c, soc, init, 6, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(request(c, soc, open, 6, out), RL_OK);
+    CHECK_EQ(out[0], 0x00020080u);
+    CHECK_EQ(out[1], CTR_OK);
+    uint32_t first = out[2];
+    CHECK((int32_t)first >= 0);
+    open[2] = 2;
+    CHECK_EQ(request(c, soc, open, 6, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK(out[2] != first && (int32_t)out[2] >= 0);
+    uint32_t close[] = { 0x000B0042u, out[2], 0x20, 0 };
+    uint8_t addr[] = { 8, 2, 0, 80, 192, 0, 2, 1 };
+    ctr_write(BUF, addr, sizeof addr);
+    uint32_t connect[] = { 0x00060084u, first, 16, 0x20, 0, 0x20002, BUF };
+    CHECK_EQ(request(c, soc, connect, 7, out), RL_OK);
+    CHECK_EQ(out[0], 0x00060080u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], (uint32_t)-38);
+    CHECK_EQ(request(c, soc, close, 4, out), RL_OK);
+    CHECK_EQ(out[0], 0x000B0080u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 0u);
+    CHECK_EQ(request(c, soc, close, 4, out), RL_OK);
+    CHECK_EQ(out[2], (uint32_t)-8);
+    uint32_t shutdown[] = { 0x00190000u };
+    CHECK_EQ(request(c, soc, shutdown, 1, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(request(c, soc, init, 6, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    close[1] = first;
+    CHECK_EQ(request(c, soc, close, 4, out), RL_OK);
+    CHECK_EQ(out[2], (uint32_t)-8);
+    open[1] = 23;
+    CHECK_EQ(request(c, soc, open, 6, out), RL_PENDING);
+}
+
 TEST(network_initializers_follow_libctru_buffer_lifetimes)
 {
     if (!T_FIXTURE(boot()))
