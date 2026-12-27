@@ -40,7 +40,7 @@ typedef struct draw_job {
     VkPipeline pipeline;
     VkCommandPool pool;
     rlvk_handle fence;
-    rlvk_buf staging, indices, storage[3];
+    rlvk_buf staging, indices, storage[4];
     rlvk_handle sets[2], descriptors, bindings[2];
     uint8_t *before, *after;
 } draw_job;
@@ -149,7 +149,7 @@ static void destroy(rlvk_retired *entry)
     for (unsigned i = 0; i < 2; i++)
         if (j->bindings[i])
             v->vkDestroyDescriptorSetLayout(dev, j->bindings[i], NULL);
-    for (unsigned i = 0; i < 3; i++)
+    for (unsigned i = 0; i < 4; i++)
         rl_vkdev_buf_free(v, &j->storage[i]);
     if (j->frame)
         j->DestroyFramebuffer(j->device, j->frame, NULL);
@@ -292,7 +292,8 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36])
         return false;
     for (unsigned i = 0; i < 2; i++) {
         for (unsigned b = 0; b < 2; b++) {
-            const rlvk_buf *buf = &j->storage[b ? 2 : i];
+            unsigned window = !i && j->storage[3].buffer ? 3 : 2;
+            const rlvk_buf *buf = &j->storage[b ? window : i];
             rlvk_descriptor_buffer_info info = { .buffer = buf->buffer, .range = buf->size };
             rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->sets[i],
                 .dstBinding = b, .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .pBufferInfo = &info };
@@ -479,6 +480,27 @@ static bool transfer(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, uint8_
             }
             x += n;
         }
+    }
+    return true;
+}
+
+static bool upload_raw(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_draw_programs *pair,
+                       uint32_t limit)
+{
+    rlvk_buf *b = &j->storage[3];
+    if (!pair->abi)
+        return rl_orbis_pm4_fail(p, k, "missing V# ABI");
+    if (pair->raw_bytes > limit)
+        return rl_orbis_pm4_fail(p, k, "V# exceeds maxStorageBufferRange");
+    if (!rl_vkdev_buf_make(j->v, b, pair->raw_bytes, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true))
+        return rl_orbis_pm4_fail(p, k, "V# allocation failed");
+    uint64_t base = ((uint64_t)pair->abi[0][35] << 32) | pair->abi[0][34];
+    if (!p->read(base, b->map, pair->raw_bytes))
+        return rl_orbis_pm4_fail(p, k, "V# read failed");
+    if (!b->coherent) {
+        rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE, .memory = b->memory, .size = UINT64_MAX };
+        if (rl_vkdev_result(j->v->vkFlushMappedMemoryRanges(j->v->device, 1, &range)))
+            return rl_orbis_pm4_fail(p, k, "V# flush failed");
     }
     return true;
 }
@@ -695,6 +717,36 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     t[35] = (uint32_t)(address >> 32);
 }
 
+static bool raw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                       const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes)
+{
+    if (s->stage != 2 || !(s->requirements & RL_ORBIS_GS_RAW_BUFFER)) {
+        if (s->raw_pair || s->raw_base_lshift || s->raw_size_word || s->raw_size_rshift || s->raw_size_lshift)
+            return rl_orbis_pm4_fail(p, k, "unexpected V# metadata");
+        return true;
+    }
+    if (!s->raw_pair || !s->raw_size_word)
+        return rl_orbis_pm4_fail(p, k, "GS_RAW_BUFFER missing AOT V# address, bounds and control proof");
+    uint32_t lo = s->raw_pair - 1;
+    if ((lo & 1) || s->raw_pair >= s->user_sgprs || s->raw_size_word > s->user_sgprs)
+        return rl_orbis_pm4_fail(p, k, "V# user indices");
+    if (s->raw_base_lshift >= 32 || s->raw_size_rshift >= 32 || s->raw_size_lshift >= 32)
+        return rl_orbis_pm4_fail(p, k, "V# shift outside 32 bits");
+    uint64_t end = UINT64_C(1) << 48;
+    uint64_t pair = ((uint64_t)abi[lo + 1] << 32) | abi[lo];
+    uint64_t base = (pair << s->raw_base_lshift) & (end - 1);
+    uint32_t n = (abi[s->raw_size_word - 1] >> s->raw_size_rshift) << s->raw_size_lshift;
+    if (!n || ((base | n) & 3) || n > end - base)
+        return rl_orbis_pm4_fail(p, k, "V# span empty, unaligned or wraps guest address");
+    rl_orbis_attachment window = { .address = base, .pitch = n, .storage_rows = 1 };
+    if (overlaps(&window, &d->color[0].image) || (d->depth.test && overlaps(&window, &d->depth.image)))
+        return rl_orbis_pm4_fail(p, k, "V# overlaps active attachment");
+    abi[34] = (uint32_t)base;
+    abi[35] = (uint32_t)(base >> 32);
+    *bytes = n;
+    return true;
+}
+
 static void check_targets(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
 {
     const rl_orbis_raster *r = &d->raster;
@@ -729,8 +781,8 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
         rl_orbis_pm4_fail(p, k, "NGG layer export requires exactly one instance at base zero");
     if (ngg && pair.vertex) {
         uint32_t flags = pair.vertex->requirements;
-        if (flags & RL_ORBIS_GS_RAW_BUFFER)
-            rl_orbis_pm4_fail(p, k, "GS_RAW_BUFFER missing AOT V# address, bounds and control proof");
+        if ((flags & RL_ORBIS_GS_RAW_BUFFER) && !(flags & RL_ORBIS_GS_VERTEX_PASSTHROUGH))
+            rl_orbis_pm4_fail(p, k, "GS_RAW_BUFFER needs passthrough");
         if (flags & ~(RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW | RL_ORBIS_GS_RAW_BUFFER))
             rl_orbis_pm4_fail(p, k, "unsupported NGG requirements %#x", flags);
         if (!flags && d->count != 3)
@@ -813,8 +865,11 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     }
     for (unsigned i = 0; i < pair.vertex->user_sgprs; i++)
         abi[0][i] = rl_orbis_pm4_reg(p, (ngg ? 0x2C8C : 0x2C4C) + i);
+    uint32_t raw_bytes = 0;
+    if (!raw_window(p, k, d, pair.vertex, abi[0], &raw_bytes) || !raw_window(p, k, d, pair.pixel, abi[1], &raw_bytes))
+        return false;
     rl_orbis_draw_programs modules = { pair.vertex->spv, pair.pixel->spv, pair.vertex->spv_bytes, pair.pixel->spv_bytes,
-                                       rl_vkdev(), abi, sampled ? &texture : NULL };
+                                       rl_vkdev(), abi, sampled ? &texture : NULL, raw_bytes };
     if ((req & RL_ORBIS_PS_PERSP_PARAM0) && !perspective)
         return rl_orbis_pm4_fail(p, k, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric, Vulkan 1.2 and FP32 RTE and signed zero/Inf/NaN preservation");
     if (!writable_stages)
@@ -895,7 +950,8 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     VkCommandBuffer cmd;
     bool ok = false;
     const char *reason = "Vulkan draw preparation failed";
-    if ((!d->index_stride || upload_indices(j, p, k, d, l->maxDrawIndexedIndexValue)) && prepare(j, p, k, d, programs, bytes, &cmd)) {
+    if ((!pair->raw_bytes || upload_raw(j, p, k, pair, l->maxStorageBufferRange)) &&
+        (!d->index_stride || upload_indices(j, p, k, d, l->maxDrawIndexedIndexValue)) && prepare(j, p, k, d, programs, bytes, &cmd)) {
         rlvk_handle handle = (uintptr_t)cmd;
         rlvk_submit_info submit = { .sType = RLVK_ST_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &handle };
         rl_vkdev_guest_queue_lock();

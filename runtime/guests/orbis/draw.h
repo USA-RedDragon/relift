@@ -23,6 +23,7 @@ typedef struct rl_orbis_draw_programs {
     const struct rlvk_dev *device;
     const uint32_t (*abi)[36];
     const rl_orbis_texture *texture;
+    uint32_t raw_bytes;
 } rl_orbis_draw_programs;
 
 bool rl_orbis_draw_require(void);
