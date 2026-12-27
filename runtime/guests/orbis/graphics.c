@@ -51,7 +51,11 @@ static void vs_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pai
 {
     vertex_inputs(p, pair);
     uint32_t param = RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW;
-    if ((flags & ~(param | RL_ORBIS_GS_RAW_BUFFER | RL_ORBIS_VS_PACKED)) || ((flags & param) && (flags & param) != param))
+    uint32_t layout = flags >> 8;
+    uint32_t count = layout ? layout - 1 : (flags & param ? 2 : 0);
+    if ((flags & ~(param | RL_ORBIS_GS_RAW_BUFFER | RL_ORBIS_VS_PACKED | 0x3F00u)) || count > 32 ||
+        (!!count != !!(flags & RL_ORBIS_GS_PARAM0)) || (!count && (flags & RL_ORBIS_GS_PARAM0_ZW)) ||
+        (!layout && count && (flags & param) != param))
         issue(pair, "unsupported VS requirements");
     if (r2 & ~(0x3Eu | (1u << 27)))
         issue(pair, "SPI_SHADER_PGM_RSRC2_VS");
@@ -61,7 +65,7 @@ static void vs_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pai
         issue(pair, "SPI_SHADER_IDX_FORMAT");
     if (rl_orbis_pm4_reg(p, 0xA1C3) != 4)
         issue(pair, "SPI_SHADER_POS_FORMAT");
-    if (rl_orbis_pm4_reg(p, 0xA1B1) != (flags & param ? 2 : 0x80))
+    if (rl_orbis_pm4_reg(p, 0xA1B1) != (count ? (count - 1) * 2 : 0x80))
         issue(pair, "SPI_VS_OUT_CONFIG");
 }
 

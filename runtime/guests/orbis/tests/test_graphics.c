@@ -82,6 +82,14 @@ TEST(orbis_graphics_exact_variants)
     set(p, 0xA1B1, 0x80);
     set(p, 0xA1C3, 4);
     CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    catalog[1].requirements = 16 | (1u << 8);
+    CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    set(p, 0xA1B1, 0);
+    CHECK(strstr(rl_orbis_graphics_select(&program, p, &pair), "SPI_VS_OUT_CONFIG"));
+    set(p, 0xA1B1, 0x80);
+    catalog[1].requirements = 16 | (34u << 8);
+    CHECK(strstr(rl_orbis_graphics_select(&program, p, &pair), "unsupported VS requirements"));
+    catalog[1].requirements = 16;
     catalog[1].spv_bytes -= 4;
     reason = rl_orbis_graphics_select(&program, p, &pair);
     CHECK(reason && strstr(reason, "invalid AOT module"));

@@ -51,6 +51,72 @@ fn window(program: &[Inst], users: u32) -> Result<(Option<RawWindow>, u32), Stri
     Ok((Some(raw), quads))
 }
 
+/// The draw disables stream-out and admits at most one interpolator,
+/// referencing PARAM0. Keep the existing three-vector interface: fill only
+/// unobservable channels from POS0 and discard unused parameter exports.
+/// A branch must still reach the start of this uninterrupted suffix.
+fn exports(program: &mut Vec<Inst>, config: u32) -> Result<u32, String> {
+    let count = match config {
+        128 => 0,
+        0..=62 if config & 1 == 0 => config / 2 + 1,
+        _ => return Err("VS SPI_VS_OUT_CONFIG".into()),
+    };
+    let start = program
+        .len()
+        .checked_sub(count as usize + 2)
+        .ok_or("VS export count")?;
+    let pos = program[start];
+    if pos.name() != "EXP" || pos.raw[0] != 0xf80008cf {
+        return Err("VS requires full POS0 before parameters".into());
+    }
+    let mut args = [pos.raw[1]; 2];
+    let mut seen = 0u32;
+    let mut channels = 0;
+    for i in &program[start + 1..program.len() - 1] {
+        let Some(target @ 32..=63) = i.field("TGT") else {
+            return Err("VS parameter target".into());
+        };
+        let index = target - 32;
+        let mask = i.raw[0] & 15;
+        if i.name() != "EXP"
+            || i.raw[0] != 0xf8000000 | target << 4 | mask
+            || mask == 0
+            || index >= count
+            || seen & (1 << index) != 0
+        {
+            return Err("VS parameter export format or duplicate target".into());
+        }
+        seen |= 1 << index;
+        if index == 0 {
+            channels = match mask {
+                3 => 2,
+                15 => 10,
+                _ => return Err("VS PARAM0 requires XY or XYZW".into()),
+            };
+        }
+        if let Some(arg) = args.get_mut(index as usize) {
+            for k in 0..4 {
+                if mask & (1 << k) != 0 {
+                    let bits = 255 << (8 * k);
+                    *arg = (*arg & !bits) | (i.raw[1] & bits);
+                }
+            }
+        }
+    }
+    let end = program.pop().ok_or("VS termination")?;
+    program.truncate(start + 1);
+    for (target, arg) in [0xf800020f, 0xf800021f].into_iter().zip(args) {
+        program.push(Isa::Ps5.decode(&[target, arg]).map_err(|e| e.to_string())?);
+    }
+    program.push(end);
+    check_vertex_exports(program).map_err(|e| e.to_string())?;
+    Ok(if count == 2 && channels == 10 {
+        channels
+    } else {
+        channels | ((count + 1) << 8)
+    })
+}
+
 impl Catalog {
     /// Distinguish the legacy VS from merged ES/GS by the explicit
     /// SPI_SHADER_PGM_LO/HI_VS pair, not the header type alone.
@@ -68,9 +134,8 @@ impl Catalog {
         {
             return Err("ambiguous VS program registers".into());
         }
-        if ctx.get(&0x1b1) != Some(&2) || ctx.get(&0x1c3) != Some(&4) || ctx.get(&0x207) != Some(&0)
-        {
-            return Err("VS requires POS0 and two full parameters".into());
+        if ctx.get(&0x1c3) != Some(&4) || ctx.get(&0x207) != Some(&0) {
+            return Err("VS requires POS0 without additional position outputs".into());
         }
         let mode = sh.get(&0x4a).ok_or("SPI_SHADER_PGM_RSRC1_VS")? & 0x8ff000;
         let r2 = *sh.get(&0x4b).ok_or("SPI_SHADER_PGM_RSRC2_VS")?;
@@ -85,8 +150,8 @@ impl Catalog {
             .copied()
             .map(u32::from_le_bytes)
             .collect();
-        let program = Isa::Ps5.decode_all(&code).map_err(|e| e.to_string())?;
-        check_vertex_exports(&program).map_err(|e| e.to_string())?;
+        let mut program = Isa::Ps5.decode_all(&code).map_err(|e| e.to_string())?;
+        let flags = exports(&mut program, *ctx.get(&0x1b1).ok_or("SPI_VS_OUT_CONFIG")?)?;
         let (raw, raw_quads) = window(&program, users)?;
         for wave in [32, 64] {
             let mut o = Options::graphics(Stage::Vertex, users, 0);
@@ -115,8 +180,7 @@ impl Catalog {
                 inputs: 0,
                 colour: 0,
                 wave,
-                requirements: 2
-                    | 8
+                requirements: flags
                     | if packed { 16 } else { 0 }
                     | if raw.is_some() { 4 } else { 0 },
                 raw,

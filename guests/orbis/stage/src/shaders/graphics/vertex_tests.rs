@@ -1,6 +1,10 @@
 use super::Catalog;
 
 fn catalog(words: &[u32], users: u32) -> Catalog {
+    catalog_config(words, users, 2)
+}
+
+fn catalog_config(words: &[u32], users: u32, config: u32) -> Catalog {
     let mut blob = vec![0u8; 200];
     let len = words.len() as u32 * 4;
     blob[..4].copy_from_slice(&192u32.to_le_bytes());
@@ -13,7 +17,7 @@ fn catalog(words: &[u32], users: u32) -> Catalog {
     h[90] = 2;
     h[92] = 4;
     for (pair, (reg, value)) in h[96..].as_chunks_mut::<8>().0.iter_mut().zip([
-        (0x1b1u32, 2u32),
+        (0x1b1u32, config),
         (0x1c3, 4),
         (0x207, 0),
         (0x1c2, 0),
@@ -36,6 +40,32 @@ fn catalog(words: &[u32], users: u32) -> Catalog {
 const END: [u32; 7] = [
     0xf80008cf, 0x07030504, 0xf800020f, 0x07030307, 0xf800021f, 0x03030303, 0xbf810000,
 ];
+
+#[test]
+fn vertex_parameter_count_matches_config() {
+    for entry in [0x7e080280, 0x7e08027e] {
+        for count in [0, 1, 2, 3, 32] {
+            let mut words = vec![entry, END[0], END[1]];
+            for k in (0..count).rev() {
+                words.extend([0xf8000203 + 16 * k, END[3]]);
+            }
+            words.push(END[6]);
+            let config = if count == 0 { 128 } else { (count - 1) * 2 };
+            let c = catalog_config(&words, 0, config);
+            assert_eq!(c.entries.len(), 2, "{:?}", c.omitted);
+            for key in c.entries.keys() {
+                assert_eq!(key.requirements & 10, if count > 0 { 2 } else { 0 });
+                assert_eq!(key.requirements >> 8, count + 1);
+            }
+            assert!(catalog_config(&words, 0, config ^ 2).entries.is_empty());
+        }
+    }
+    let mut duplicate = END;
+    duplicate[4] = duplicate[2];
+    assert!(catalog(&duplicate, 0).entries.is_empty());
+    duplicate[4] = 0xf8000210;
+    assert!(catalog(&duplicate, 0).entries.is_empty());
+}
 
 #[test]
 fn legacy_vertex_routes_mask_observers_only() {
