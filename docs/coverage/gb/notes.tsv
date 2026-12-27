@@ -19,3 +19,47 @@ registers	partial	mbc7:0xA020	no tilt sensor input; the device library (rustyboi
 registers	partial	huc1:0x0000 huc1:0xA000	the infrared link has no peer; the device library (rustyboi-core cartridge code) models the chip; discovery has no bank model for it (opaque guess of 0x2000-0x3FFF); no ROM using it runs in CI
 registers	partial	huc3:0xA000	no host speaker or infrared peer; the device library (rustyboi-core cartridge code) models the chip; discovery has no bank model for it (opaque guess of 0x2000-0x3FFF); no ROM using it runs in CI
 registers	partial	camera:0xA000	no camera image source feeds the sensor; the device library (rustyboi-core cartridge code) models the chip; discovery has no bank model for it (opaque guess of 0x2000-0x3FFF); no ROM using it runs in CI
+modes	n/a	mem.memory-map.memory-map	Overview table of mapped regions; each range is already a separate registers row.
+modes	n/a	mem.memory-map.cartridge-header-in-first-rom-bank	The section only locates the cartridge header and points to its field definitions; no additional behavior beyond the header and fixed-bank mapping rows.
+modes	n/a	ppu.rendering.rendering-overview	Heading for the rendering behaviors below; no independent assertion.
+modes	n/a	ppu.rendering.ppu-modes	Index of the four modes already represented by ppu.mode0 through ppu.mode3.
+modes	n/a	ppu.accessing-vram-and-oam.accessing-vram-and-oam	Parent heading; the two child rows are the access contracts.
+modes	n/a	ppu.pixel-fifo.pixel-fifo	Page heading; fetch steps and output have their own rows.
+modes	n/a	ppu.lcdc.lcd-control	LCDC overview; bits and enable timing have separate rows.
+modes	n/a	ppu.lcdc.faux-layer-textbox-status-bar	Example of software combining window and LCDC changes; not additional hardware.
+modes	n/a	ppu.graphics.graphics-overview	Page heading; no independent observable behavior.
+modes	n/a	ppu.graphics.tiles	Overview of tile structures; separate data-format and tile-map rows carry the behavior.
+modes	n/a	ppu.graphics.palettes	Graphics primer points to palette behavior, audited under ppu.palettes.palettes.
+modes	n/a	ppu.graphics.layers	Inventory of BG, window and OBJ; separate layer and priority rows cover it.
+modes	n/a	ppu.graphics.background	Graphics primer for BG; separate ppu.tile-maps.background-bg row grades it.
+modes	n/a	ppu.graphics.window	Graphics primer for window; ppu.window and ppu.tile-maps.window cover the behavior.
+modes	n/a	ppu.graphics.objects	Graphics primer for OBJ; ppu.oam and pixel-FIFO OBJ rows cover the behavior.
+modes	n/a	ppu.tile-maps.vram-tile-maps	Parent heading; map indexing, attributes and BG/window behavior audited below.
+modes	n/a	dma.oam-dma-transfer.best-practices	Software guidance (HRAM routine and waiting); underlying DMA transfer and bus behavior are elsewhere.
+modes	n/a	cgb.cgb-registers.gbc-enhancements	Inventory of CGB enhancements; not a standalone device or register.
+modes	n/a	cgb.cgb-registers.documented-registers	Index of registers already enumerated separately (KEY1, VBK, HDMA, RP, palette, SVBK).
+modes	n/a	cgb.cgb-registers.undocumented-registers	Index of undocumented registers, listed separately in the register table; no standalone behavior.
+modes	n/a	cpu.cpu-registers-and-flags.cpu-registers-and-flags	Chapter parent; register and flag behavior is evaluated in the child rows.
+modes	n/a	cpu.reducing-power-consumption.reducing-power-consumption	Programming and battery-life overview, not a separate emulated state.
+modes	n/a	irq.interrupts.interrupts	Chapter parent; IME, IF, IE, entry, priority and nesting are separate rows.
+modes	n/a	irq.interrupt-sources.interrupt-sources	Chapter parent; each source has its own vector row.
+modes	n/a	timer.timer-obscure-behaviour.timer-global-circuit	Schematic parent with no extra observable independent of the divider-edge and overflow sections.
+modes	n/a	serial.gameboy-printer.commands	Command-list heading; packet behavior is audited under communication and the individual opcode rows.
+modes	n/a	cgb.ir.gbc-infrared-communication	Page heading; separate register, transport and analog behavior below.
+modes	n/a	apu.audio.audio-overview	Intro about the meaning of 8-bit audio; no independent device behavior.
+modes	n/a	apu.audio.common-concepts	Organizational heading for clock, triggering, envelope, length and period rows.
+modes	n/a	apu.audio-registers.audio-registers	Register chapter parent; concrete registers are already enumerated under registers and channel-specific modes.
+modes	n/a	apu.audio-details.audio-details	Introductory signal-chain overview; PCM, DAC, mixer and channels carry the observable behaviors.
+modes	n/a	apu.audio-details.finer-technical-explanation	Organizational parent for the technical subsections.
+modes	n/a	boot.power-up-sequence.legal-implications	Historical/legal discussion; no guest-observable behavior to implement.
+modes	n/a	sgb.sgb-functions.general-description	Hardware introduction; no extra executable behavior beyond model and feature rows.
+modes	n/a	sgb.sgb-functions.more-technical-description	Architecture overview; no separate command, timing or device behavior.
+modes	n/a	sgb.sgb-unlocking.unlocking-and-detecting-sgb-functions	Parent heading: cartridge gating and MLT_REQ-based hardware detection are audited in the two child rows.
+modes	n/a	sgb.sgb-vram-transfer.overview	Restates packet versus video capture transfer; no separate behavior from VRAM Transfers/Transfer Data rows.
+modes	n/a	sgb.sgb-color-palettes.color-palettes-overview	Summary heading; color format, palette banks and shade mapping are separate rows.
+modes	n/a	sgb.sgb-command-multiplayer.multiplayer-command	Parent heading of MLT_REQ and controller reads; no separate behavior.
+modes	n/a	sgb.sgb-command-undocumented.undocumented-sgb-commands	Heading about command IDs with no distinct effect; acceptance/no-op behavior is under stubbed-commands.
+modes	n/a	map.mbcs	Mapper chapter navigation; concrete chip contracts are listed below it.
+modes	n/a	map.mbcs.how-mappers-work	Explanatory introduction to control writes and mapped windows, already counted per chip and register.
+modes	n/a	map.othermbc	Navigation for a collection of distinct boards, not a separate mapper to execute.
+modes	n/a	map.multicart-mbcs	Grouping for different boards with distinct geometries; exact behaviors belong to per-board and detection rows.
