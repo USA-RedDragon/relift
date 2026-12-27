@@ -404,7 +404,7 @@ static bool fifo_run(md_vdp *v)
         }
     }
     if (s->target == T_VRAM_WRITE && v->vram_mode)
-        vram_write_byte(v, s->address | 1u, (uint8_t)s->data);
+        vram_write(v, (uint16_t)(s->address >> 1), s->data);
     else if (s->target == T_CRAM_WRITE)
         cram_write(v, s->address >> 1, s->data);
     else if (s->target == T_VSRAM_WRITE)
@@ -820,7 +820,7 @@ static void dac_pixel(md_vdp *v, unsigned x, bool draw)
     md_vdp_pixel pixel = fg_s ? s : bg;
     unsigned mode = 1;
     if (v->io.shadow_highlight) {
-        mode = a.priority || b.priority;
+        mode = a.priority || b.priority || (v->test.force_layer == 1 && s.priority);
         if (fg_s) {
             switch (s.color) {
             case 0x0E:
@@ -1483,7 +1483,7 @@ void md_vdp_write(md_vdp *v, uint64_t *now, uint32_t port, uint16_t data)
         return;
     }
     if (port >= 0x18 && port < 0x1C) {
-        v->test_address = data & 15u;
+        v->test_address = (data >> 8) & 15u;
         return;
     }
     if (port >= 0x1C && v->test_address == 0) {

@@ -339,6 +339,81 @@ TEST(md_vdp_external_interrupt_is_level_2_and_z80_int_lasts_one_line)
     CHECK_EQ(z80_rises, r + 1);
 }
 
+TEST(md_vdp_nested_interrupt_priorities_and_vblank_dma_queue)
+{
+    boot(false);
+    mode5(true, true);
+    reg(0, 0x14);
+    reg(1, 0x74);
+    reg(11, 8);
+    settle();
+    md_vdp_external(&v, true);
+    run_to(now + 400);
+    CHECK(v.st.vblank);
+    CHECK_EQ(md_vdp_irq_level(&v), 6);
+    md_vdp_ack(&v, 6);
+    CHECK_EQ(md_vdp_irq_level(&v), 4);
+    md_vdp_ack(&v, 4);
+    CHECK_EQ(md_vdp_irq_level(&v), 2);
+    md_vdp_ack(&v, 2);
+    CHECK_EQ(md_vdp_irq_level(&v), 0);
+    static const unsigned dest[] = {0x3000, 0x1800, 0x3002};
+    for (unsigned i = 0; i < 3; i++) {
+        src_words[2 * i] = (uint16_t)(0xAB00 + i);
+        src_words[2 * i + 1] = (uint16_t)(0xCD00 + i);
+        reg(19, 2);
+        reg(20, 0);
+        reg(21, (uint8_t)(2 * i));
+        reg(22, 0);
+        reg(23, 0);
+        cmd(vram_w(dest[i]) | 0x80u);
+    }
+    run_to(now + 500);
+    CHECK(v.st.vblank);
+    CHECK_EQ(v.vram[0x1800], 0xAB00);
+    CHECK_EQ(v.vram[0x1801], 0xAB02);
+    CHECK_EQ(v.vram[0x1802], 0xCD02);
+    CHECK_EQ(v.vram[0xC00], 0xAB01);
+    CHECK_EQ(v.vram[0xC01], 0xCD01);
+}
+
+TEST(md_vdp_128k_maps_byte_dma_and_keeps_both_bytes_in_sprite_cache)
+{
+    boot(false);
+    mode5(true, false);
+    settle();
+    reg(1, 0x94);
+    reg(5, 0x80);
+    reg(15, 2);
+    cmd(vram_w(0x10001));
+    data(0x0134);
+    data(0x0D56);
+    run_to(now + 400);
+    CHECK_EQ(v.vram[0x4000], 0x5634);
+    CHECK_EQ(v.spr.cache[0].y, 0x134);
+    CHECK_EQ(v.spr.cache[0].width, 3);
+    CHECK_EQ(v.spr.cache[0].height, 1);
+    CHECK_EQ(v.spr.cache[0].link, 0x56);
+    cmd(vram_r(0x10000));
+    CHECK_EQ(rd(), 0x3434);
+    CHECK_EQ(rd(), 0x5656);
+    for (unsigned i = 0; i < 4; i++)
+        src_words[i] = (uint16_t)(0xAA11u + i);
+    reg(15, 4);
+    reg(19, 4);
+    reg(20, 0);
+    reg(21, 0);
+    reg(22, 0);
+    reg(23, 0);
+    cmd(vram_w(0x3FC) | 0x80u);
+    run_to(now + 500);
+    reg(1, 4);
+    CHECK_EQ(v.vram[0x1FE], 0x11);
+    CHECK_EQ(v.vram[1], 0x12);
+    CHECK_EQ(v.vram[3], 0x13);
+    CHECK_EQ(v.vram[5], 0x14);
+}
+
 TEST(md_vdp_dma_fill_writes_the_high_byte_after_the_first_word)
 {
     boot(false);
@@ -631,6 +706,88 @@ TEST(md_vdp_sprite_at_x0_masks_the_lower_sprites_on_its_lines)
     CHECK_EQ(px(50, 62), 1u << 9 | 0x1FF);
     CHECK_EQ(px(50, 64) >> 11, 1);
     CHECK_EQ(px(5, 64), 1u << 9 | 0x1C0);
+}
+
+TEST(md_vdp_128k_sprite_pattern_bank_is_independent_of_the_table)
+{
+    picture_setup(true);
+    reg(5, 0x40);
+    reg(1, 0x84);
+    cmd(vram_w(0x8000));
+    data(0x00A8);
+    data(0);
+    data(1);
+    data(0x90);
+    cmd(vram_w(0x2020));
+    data(0x11);
+    data(0x11);
+    cmd(vram_w(0x12020));
+    data(0x22);
+    data(0x22);
+    run_to(now + 2000);
+    reg(1, 0xC4);
+    run_frames(3);
+    CHECK_EQ(px(16, 40), 1u << 9 | 7);
+    reg(6, 0x20);
+    run_frames(2);
+    CHECK_EQ(px(16, 40), 1u << 9 | 0x38);
+}
+
+TEST(md_vdp_debug_selects_register_with_high_byte_and_mixes_before_cram)
+{
+    picture_setup(true);
+    tile(3, 3);
+    tile(4, 5);
+    tile(5, 6);
+    map_a(0, 0, 3);
+    map_b(0, 0, 4);
+    sprite(0, 128, 128, 0, 5, 0);
+    for (unsigned i = 0; i < 8; i++)
+        v.cram[i] = (uint16_t)(100 - i);
+    reg(7, 7);
+    show();
+    md_vdp_write(&v, &now, 0x18, 0x0100);
+    md_vdp_write(&v, &now, 0x1C, 0x0040);
+    run_frames(2);
+    CHECK_EQ(px(0, 0) & 511u, 94);
+    md_vdp_write(&v, &now, 0x18, 0x0001);
+    static const unsigned index[] = {6, 7, 6, 6, 2, 3, 4, 5};
+    for (unsigned i = 0; i < 8; i++) {
+        md_vdp_write(&v, &now, 0x1C, (uint16_t)(i << 6));
+        run_frames(2);
+        CHECK_EQ(px(0, 0) & 511u, 100 - index[i]);
+        CHECK_EQ(px(16, 0) & 511u, i < 2 ? 93 : 100);
+    }
+}
+
+TEST(md_vdp_debug_transparent_sprite_priority_lifts_shadow_only_while_masking)
+{
+    picture_setup(true);
+    reg(12, 0x89);
+    map_a(0, 0, 0x2001);
+    sprite(0, 128, 128, 0, 0xA000, 0);
+    v.cram[16] = 7;
+    show();
+    CHECK_EQ(px(0, 0), 0x1C0);
+    md_vdp_write(&v, &now, 0x1C, 0x80);
+    run_frames(2);
+    CHECK_EQ(px(0, 0), 1u << 9 | 7);
+}
+
+TEST(md_vdp_shadow_glass_uses_transparent_plane_priority_but_sprite_14_stays_lit)
+{
+    picture_setup(true);
+    reg(12, 0x89);
+    map_b(0, 0, 1);
+    map_b(1, 0, 1);
+    map_a(1, 0, 0x8000);
+    tile(3, 14);
+    v.cram[14] = 7;
+    sprite(0, 144, 128, 0, 3, 0);
+    show();
+    CHECK_EQ(px(0, 0), 7);
+    CHECK_EQ(px(8, 0), 1u << 9 | 7);
+    CHECK_EQ(px(16, 0), 1u << 9 | 7);
 }
 
 TEST(md_vdp_shadow_highlight_modes)
