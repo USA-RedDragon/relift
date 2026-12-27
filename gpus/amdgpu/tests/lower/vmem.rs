@@ -267,7 +267,7 @@ fn ps5_atomic_x2_updates_and_returns_a_single_qword() {
 }
 
 #[test]
-fn float_atomics_flush_inputs_but_return_raw_memory() {
+fn float_atomics_follow_input_mode_but_return_raw_memory() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
     let mut w = wave_with_memory();
     raw_resource(&mut w, 1, 0x400, 128);
@@ -287,19 +287,32 @@ fn float_atomics_flush_inputs_but_return_raw_memory() {
         w.v[2][l] = 4 * l as u32;
         w.v[6][l] = x;
     }
-    for op in [63, 64] {
-        for glc in [true, false] {
-            let mut code = mubuf(op, 6, 2, 1, int(0), 0);
-            code[0] |= u32::from(glc) << 14;
-            let p = Isa::Ps5.decode_all(&prog(&[code])).unwrap();
-            let spv = Isa::Ps5.lower(&p, &options()).unwrap();
-            spirv_val(&spv);
-            let out = run_module(&relift_gpu_spvi::Module::parse(&spv), &w);
-            for (l, &(old, x, min, max)) in cases.iter().enumerate() {
-                assert_eq!(out.mem[256 + l], if op == 63 { min } else { max });
-                assert_eq!(out.v[6][l], if glc { old } else { x });
+    for mode in [0xc0, 0xd0, 0xe0, 0xf0] {
+        let mut o = options();
+        o.float_mode = mode;
+        for op in [63, 64] {
+            for glc in [true, false] {
+                let mut code = mubuf(op, 6, 2, 1, int(0), 0);
+                code[0] |= u32::from(glc) << 14;
+                let p = Isa::Ps5.decode_all(&prog(&[code])).unwrap();
+                let spv = Isa::Ps5.lower(&p, &o).unwrap();
+                spirv_val(&spv);
+                let out = run_module(&relift_gpu_spvi::Module::parse(&spv), &w);
+                for (l, &(old, x, min, max)) in cases.iter().enumerate() {
+                    let (min, max) = if old == 1 && mode & 0x10 != 0 {
+                        (x, old)
+                    } else {
+                        (min, max)
+                    };
+                    assert_eq!(
+                        out.mem[256 + l],
+                        if op == 63 { min } else { max },
+                        "mode {mode:x}"
+                    );
+                    assert_eq!(out.v[6][l], if glc { old } else { x });
+                }
+                assert_eq!(out.fault, 0);
             }
-            assert_eq!(out.fault, 0);
         }
     }
 }

@@ -170,7 +170,12 @@ impl Tx {
                         } else {
                             let v = t.vreg(if j == 0 { f("DATA0") } else { f("DATA1") } + k, lane);
                             if float {
-                                let old = t.atomic_float(p, v, i.name().starts_with("DS_MAX"), 2);
+                                let old = t.atomic_float(
+                                    p,
+                                    v,
+                                    i.name().starts_with("DS_MAX"),
+                                    super::atomic::Target::Lds,
+                                );
                                 if i.name().contains("_RTN_") {
                                     t.set_vreg(f("VDST"), lane, old);
                                 }

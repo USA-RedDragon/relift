@@ -390,7 +390,12 @@ impl Tx {
                 return t.when(ok, |t| {
                     let p = t.window_ptr(word);
                     let old = match atomic {
-                        None => t.atomic_float(p, x, i.name() == "BUFFER_ATOMIC_FMAX", 1),
+                        None => t.atomic_float(
+                            p,
+                            x,
+                            i.name() == "BUFFER_ATOMIC_FMAX",
+                            super::atomic::Target::Buffer,
+                        ),
                         Some(o @ op::ATOMIC_COMPARE_EXCHANGE) => {
                             let cmp = t.vreg(data + 1, lane);
                             let scope = t.cu(1);
