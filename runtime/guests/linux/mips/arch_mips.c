@@ -18,6 +18,26 @@ const char lx_arch_platform[] = MIPS_NAME;
 const unsigned lx_arch_word = 4;
 const bool lx_arch_big = RL_LINUX_MIPS_BIG != 0;
 
+#define MIPS_SIGRETURN UINT32_C(0xfffff000)
+enum {
+    MIPS_SIGUSR1 = 16,
+    MIPS_SA_SIGINFO = 8,
+    MIPS_SIGSET_BYTES = 16,
+    MIPS_SIGACTION_WORDS = 6,
+    MIPS_NR_RT_SIGRETURN = 4193,
+    MIPS_NR_RT_SIGACTION = 4194,
+    MIPS_NR_GETTID = 4222,
+    MIPS_NR_TKILL = 4236,
+    FRAME_INFO = 24,
+    FRAME_UC = 152,
+    FRAME_PC = 184,
+    FRAME_GPRS = 192,
+    FRAME_HI = 728,
+    FRAME_LO = 736,
+    FRAME_MASK = 768,
+    FRAME_BYTES = FRAME_MASK + MIPS_SIGSET_BYTES,
+};
+
 static bool trampoline;
 static const rl_guest_desc linux_guest = {
     .name = "linux",
@@ -161,11 +181,60 @@ static int64_t sys_fstat64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return lx_put(a[1], out, sizeof out) ? 0 : -L_EFAULT;
 }
 
+static int64_t signal_stop(rl_ctx *c, const char *reason)
+{
+    rl_guest_stop_at(c, "MIPS o32 signal", c->pc, "%s", reason);
+    return LX_PENDING;
+}
+
+static int64_t sys_rt_sigaction(rl_ctx *c, const uint64_t a[6])
+{
+    if (a[3] != MIPS_SIGSET_BYTES)
+        return -L_EINVAL;
+    if (a[0] != MIPS_SIGUSR1)
+        return signal_stop(c, "unsupported MIPS o32 rt_sigaction signal number");
+    lx_sigaction next = {0};
+    if (a[1]) {
+        uint32_t in[MIPS_SIGACTION_WORDS];
+        if (!lx_get_u32s(a[1], in, MIPS_SIGACTION_WORDS))
+            return -L_EFAULT;
+        if ((in[0] != MIPS_SA_SIGINFO && (in[0] || in[1] > L_SIG_IGN)) ||
+            in[2] || in[3] || in[4] || in[5])
+            return signal_stop(c, "unsupported MIPS o32 rt_sigaction flags or signal mask");
+        next.handler = in[1];
+        next.flags = in[0] ? L_SA_SIGINFO : 0;
+    }
+    if (a[2]) {
+        const lx_sigaction *old = &lx.sig[L_SIGUSR1];
+        const uint32_t out[MIPS_SIGACTION_WORDS] = {
+            old->flags ? MIPS_SA_SIGINFO : 0, (uint32_t)old->handler,
+        };
+        if (!lx_put_u32s(a[2], out, MIPS_SIGACTION_WORDS))
+            return -L_EFAULT;
+    }
+    return a[1] ? lx_sigaction_swap(L_SIGUSR1, &next, NULL) : 0;
+}
+
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     if (nr == LX_MIPS_O32_SET_THREAD_AREA) {
         c->userlocal = (uint32_t)a[0];
         return 0;
+    }
+    switch (nr) {
+    case MIPS_NR_RT_SIGACTION: return sys_rt_sigaction(c, a);
+    case MIPS_NR_GETTID: return lx_dispatch(c, mem, NR_gettid, a);
+    case MIPS_NR_TKILL: {
+        if (a[1] != MIPS_SIGUSR1)
+            return signal_stop(c, "unsupported MIPS o32 tkill signal number");
+        const uint64_t translated[6] = {a[0], L_SIGUSR1};
+        return lx_dispatch(c, mem, NR_tkill, translated);
+    }
+    case MIPS_NR_RT_SIGRETURN:
+        if (!c->signal_frame || c->r[29] != c->signal_frame)
+            return signal_stop(c, "MIPS o32 rt_sigreturn does not name the active frame");
+        return lx_dispatch(c, mem, NR_rt_sigreturn, a);
+    default: break;
     }
     const char *name = "unknown";
     switch (lx_mips_call_id(LX_MIPS_O32, nr)) {
@@ -197,21 +266,47 @@ size_t lx_arch_aux_extra(const rl_linux_program *p, uint64_t (*out)[2])
 
 int lx_arch_map_extra(void) { return 0; }
 uint64_t lx_arch_space_top(const rl_vm *vm) { return vm->size; }
-uint64_t lx_arch_frame_bytes(void) { return 0; }
-uint64_t lx_arch_frame_place(uint64_t sp) { return sp; }
+uint64_t lx_arch_frame_bytes(void) { return FRAME_BYTES; }
+uint64_t lx_arch_frame_place(uint64_t sp) { return (sp - 32 - FRAME_BYTES) & ~UINT64_C(7); }
 
 int lx_arch_frame_build(rl_ctx *c, uint8_t *mem, uint64_t frame, int sig, const lx_pending_sig *p, const lx_sigaction *act, uint64_t resume)
 {
-    (void)c; (void)mem; (void)frame; (void)sig; (void)p; (void)act; (void)resume;
-    return -1;
+    (void)mem;
+    if (sig != L_SIGUSR1 || p->full || p->code != L_SI_TKILL || act->flags != L_SA_SIGINFO ||
+        lx_cur()->altstack_size || lx_cur()->blocked || c->signal_frame)
+        return -1;
+    uint8_t out[FRAME_BYTES] = {0};
+    rl_st32(out, FRAME_INFO, lx_g32(MIPS_SIGUSR1));
+    rl_st32(out, FRAME_INFO + 4, lx_g32((uint32_t)p->code));
+    rl_st32(out, FRAME_INFO + 12, lx_g32((uint32_t)p->pid));
+    rl_st32(out, FRAME_INFO + 16, lx_g32(p->uid));
+    rl_st32(out, FRAME_UC + 16, lx_g32(L_SS_DISABLE));
+    rl_st64(out, FRAME_PC, lx_g64(resume));
+    for (unsigned i = 1; i < 32; ++i)
+        rl_st64(out, FRAME_GPRS + 8 * i, lx_g64(c->r[i]));
+    rl_st64(out, FRAME_HI, lx_g64(c->hi));
+    rl_st64(out, FRAME_LO, lx_g64(c->lo));
+    if (!lx_put(frame, out, sizeof out))
+        return -1;
+    c->signal_frame = (uint32_t)frame;
+    c->r[4] = MIPS_SIGUSR1;
+    c->r[5] = (uint32_t)frame + FRAME_INFO;
+    c->r[6] = (uint32_t)frame + FRAME_UC;
+    c->r[25] = (uint32_t)act->handler;
+    c->r[29] = (uint32_t)frame;
+    c->r[31] = MIPS_SIGRETURN;
+    return 0;
 }
 
 uint64_t lx_arch_frame_restore(rl_ctx *c, uint8_t *mem, uint64_t frame, uint64_t *mask)
 {
-    (void)mem; (void)frame;
+    for (unsigned i = 1; i < 32; ++i)
+        c->r[i] = (uint32_t)lx_g64(rl_ld64(mem, frame + FRAME_GPRS + 8 * i));
+    c->hi = (uint32_t)lx_g64(rl_ld64(mem, frame + FRAME_HI));
+    c->lo = (uint32_t)lx_g64(rl_ld64(mem, frame + FRAME_LO));
+    c->signal_frame = 0;
     *mask = 0;
-    rl_guest_stop_at(c, "MIPS o32 signal", c->pc, "unsupported MIPS o32 signal frame restore");
-    return c->pc;
+    return lx_g64(rl_ld64(mem, frame + FRAME_PC));
 }
 
 void lx_arch_redirect(rl_ctx *c, uint64_t resume) { c->pc = resume; }
@@ -234,6 +329,7 @@ void lx_arch_start_regs(rl_ctx *c, uint64_t sp, uint64_t entry)
     lx_arch_set_sp(c, sp);
     c->pc = entry;
     c->userlocal = 0;
+    c->signal_frame = 0;
 }
 
 static int run(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t ret)
@@ -252,11 +348,16 @@ static int run(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t ret)
 
 int lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry)
 {
+    uint32_t frame = c->signal_frame;
     int rc = run(c, mem, entry, c->r[31]);
     if (rc == RL_PENDING && c->pend.kind == RL_PEND_RETURN) {
         c->pend.kind = RL_PEND_NONE;
-        return RL_OK;
+        rc = RL_OK;
     }
+    if (rc == RL_OK && frame &&
+        (c->r[29] != frame || !lx_ok(frame, FRAME_BYTES, RL_VM_R) ||
+         rl_ld64(mem, frame + FRAME_MASK) || rl_ld64(mem, frame + FRAME_MASK + 8)))
+        return rl_guest_stop_at(c, "MIPS o32 signal", c->pc, "invalid MIPS o32 signal frame or unsupported restored signal mask");
     return rc;
 }
 int lx_arch_start_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return run(c, mem, entry, UINT64_MAX); }
