@@ -517,8 +517,10 @@ static void hscroll_fetch(md_vdp *v)
     static const uint32_t mask[4] = {0u, 7u, ~7u, ~0u};
     uint16_t address = v->layers.hscroll_address;
     address = (uint16_t)(address + (((uint8_t)v->st.vcounter & mask[v->layers.hscroll_mode]) << 1));
-    v->a.hscroll = vram_read(v, address) & 0x3FFu;
-    v->b.hscroll = vram_read(v, (uint16_t)(address + 1u)) & 0x3FFu;
+    v->scroll_bus[0] = vram_read(v, address);
+    v->scroll_bus[1] = vram_read(v, (uint16_t)(address + 1u));
+    v->a.hscroll = v->scroll_bus[0] & 0x3FFu;
+    v->b.hscroll = v->scroll_bus[1] & 0x3FFu;
 }
 
 static void vscroll_fetch_full(md_vdp *v)
@@ -674,6 +676,7 @@ static void sprite_end(md_vdp *v)
     v->spr.visible_count = 0;
     v->spr.visible_stop = false;
     v->spr.visible_full = false;
+    v->spr.fetch_index = 0;
     v->spr.pattern_index = 0;
     v->spr.pattern_slice = 0;
     v->spr.mask_active = false;
@@ -734,6 +737,7 @@ static unsigned blocks_per_line(bool wide) { return wide ? 20u : 16u; }
 
 static void sprite_pattern(md_vdp *v, bool finish_line)
 {
+    unsigned slot_index = v->spr.fetch_index++;
     if (!display_enable(v) && !finish_line) {
         slot(v);
         return;
@@ -760,8 +764,7 @@ static void sprite_pattern(md_vdp *v, bool finish_line)
             unsigned tile_x = x >> 3;
             unsigned tile_number = tile_x * (height >> (3 + il));
             uint16_t tile = (uint16_t)((o->address + (tile_number << (4 + il))) & 0x7FFFu);
-            unsigned slot_index = v->tick - blocks_per_line(v->line_h40) * 8u - 2u;
-            if (slot_index < 6)
+            if (slot_index < 40)
                 v->spr.fetch[slot_index] = (uint16_t)(v->spr.generator | tile);
             uint16_t hi = vram_read(v, (uint16_t)(v->spr.generator | tile));
             tile = (uint16_t)((tile + 1u) & 0x7FFFu);
@@ -1248,6 +1251,34 @@ static void pre(md_vdp *v, unsigned i)
     }
 }
 
+static void left_border(md_vdp *v)
+{
+    const md_vdp_layer *l = v->test.force_layer == 2 ? &v->a : &v->b;
+    unsigned scroll = l->attr.hscroll & 15u;
+    unsigned width = v->line_h40 ? 13u : 14u;
+    for (unsigned x = 0; x < width; x++) {
+        unsigned p = 16u - width + x;
+        unsigned index;
+        if (p >= scroll) {
+            index = l->pixels[p].color;
+        } else {
+            unsigned pos = 16u + p - scroll;
+            unsigned half = (pos >> 2) & 1u;
+            uint16_t data;
+            if (l == &v->a && pos >= 8) {
+                data = v->scroll_bus[half];
+            } else {
+                unsigned first = v->line_h40 ? 36u : 28u;
+                uint16_t address = l == &v->b ? v->spr.fetch[first + (pos >> 3)] :
+                    v->line_h40 ? v->spr.fetch[33] : (uint16_t)(v->spr.fetch[25] + 512u);
+                data = vram_read(v, (uint16_t)(address + half));
+            }
+            index = ((data >> ((3u - (pos & 3u)) * 4u)) & 15u) | v->border_palette[pos >> 3] << 4;
+        }
+        v->left_border[v->row][x] = (uint16_t)(0x200u | v->cram[index]);
+    }
+}
+
 static void right_border(md_vdp *v)
 {
     md_vdp_layer *l = v->test.force_layer == 2 ? &v->a : &v->b;
@@ -1264,7 +1295,10 @@ static void right_border(md_vdp *v)
             uint16_t data = vram_read(v, (uint16_t)(address + ((p >> 2) & 1u)));
             index = ((data >> ((3u - (p & 3u)) * 4u)) & 15u) | v->b.map[p >> 3].palette << 4;
         }
-        v->pixels[(uint32_t)v->row * MD_VDP_W + 256 + x] = (uint16_t)(0x200u | v->cram[index]);
+        uint16_t color = (uint16_t)(0x200u | v->cram[index]);
+        v->right_border[v->row][x] = color;
+        if (!v->line_h40)
+            v->pixels[(uint32_t)v->row * MD_VDP_W + 256 + x] = color;
     }
 }
 
@@ -1327,8 +1361,20 @@ static void post(md_vdp *v, unsigned i, uint8_t op)
     default:
         break;
     }
-    if (t == 7 && !v->line_h40 && v->row >= 0 && !mode4(v) && v->test.force_layer >= 2)
-        right_border(v);
+    if (!mode4(v) && v->row >= 0) {
+        if (i == 0) {
+            memset(v->left_border[v->row], 0, sizeof v->left_border[0]);
+            memset(v->right_border[v->row], 0, sizeof v->right_border[0]);
+            if (v->test.force_layer >= 2)
+                left_border(v);
+        }
+        if (t == 7) {
+            v->border_palette[0] = v->b.map[0].palette;
+            v->border_palette[1] = v->b.map[1].palette;
+            if (v->test.force_layer >= 2)
+                right_border(v);
+        }
+    }
     if (block && j == 7 && v->line_top && v->st.vcounter == 511u && !mode4(v)) {
         for (unsigned x = b * 16u; x < b * 16u + 16u; x++) {
             unsigned index = v->io.background;

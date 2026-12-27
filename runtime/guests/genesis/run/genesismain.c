@@ -27,7 +27,7 @@ typedef struct host {
     int peak;
     bool headless, muted, quit, failed;
     char save[RL_FILE_SAVE_PATH_CAP], print_dir[RL_FILE_SAVE_PATH_CAP];
-    uint8_t rgb[MD_VDP_W * MD_VDP_H * 3];
+    uint8_t rgb[MD_DUMP_W * MD_DUMP_H * 3];
 } host;
 
 static void on_window(void *user, rl_window *w, int event)
@@ -52,9 +52,8 @@ static bool frame(void *user, md_machine *m, const int16_t *pcm, size_t n)
         h->failed = true;
     if (h->out)
         rl_audio_write(h->out, pcm, (uint32_t)n);
-    if (h->picture || h->win)
-        md_picture(&m->vdp, h->rgb);
     if (h->win) {
+        md_picture(&m->vdp, h->rgb);
         rl_window_present_rgb(h->win, h->rgb, MD_VDP_W, m->vdp.height);
         uint64_t delay = rl_pacing_frame_wait_ratio_ns(&h->clock, rl_clock_ns(),
             1000000000ull * MD_VDP_LINE_MCLK * (h->cfg->pal ? 313u : 262u),
@@ -70,14 +69,14 @@ static bool frame(void *user, md_machine *m, const int16_t *pcm, size_t n)
     return false;
 }
 
-static bool dump(const char *path, const void *bytes, size_t size, uint32_t height)
+static bool dump(const char *path, const void *bytes, size_t size, uint32_t width, uint32_t height)
 {
     if (!path)
         return true;
     FILE *f = fopen(path, "wb");
     if (!f)
         return false;
-    bool ok = !height || fprintf(f, "P6\n%u %u\n255\n", MD_VDP_W, height) > 0;
+    bool ok = !height || fprintf(f, "P6\n%u %u\n255\n", width, height) > 0;
     ok = ok && fwrite(bytes, 1, size, f) == size;
     return fclose(f) == 0 && ok;
 }
@@ -122,9 +121,11 @@ static int run(void *arg)
         rl_audio_close(h->out);
     if (h->win)
         b->close(h->win);
-    uint32_t height = h->m.vdp.height;
-    if (!dump(h->picture, h->rgb, MD_VDP_W * height * 3, height) ||
-        !dump(h->ram, h->m.bus.ram, sizeof h->m.bus.ram, 0))
+    uint32_t width = 0, height = 0;
+    if (h->picture && h->frames)
+        md_dump_picture(&h->m.vdp, h->rgb, &width, &height);
+    if (!dump(h->picture, h->rgb, width * height * 3, width, height) ||
+        !dump(h->ram, h->m.bus.ram, sizeof h->m.bus.ram, 0, 0))
         h->failed = true;
     if (h->limit && h->frames == h->limit)
         printf("frames %llu %s\naudio frames %llu peak %d\n", (unsigned long long)h->frames,

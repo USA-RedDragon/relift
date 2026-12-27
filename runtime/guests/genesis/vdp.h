@@ -184,12 +184,15 @@ typedef struct md_vdp {
     } window;
 
     md_vdp_layer a, b;
+    uint8_t border_palette[2];
+    uint16_t scroll_bus[2];
 
     struct {
         uint16_t generator, nametable;
         bool collision, overflow;
         md_vdp_pixel pixels[512];
-        uint16_t fetch[6];
+        uint16_t fetch[40];
+        uint8_t fetch_index;
         md_vdp_object cache[80];
         md_vdp_sprite_map map[21];
         uint8_t map_count;
@@ -220,6 +223,7 @@ typedef struct md_vdp {
     uint16_t row_width[MD_VDP_H];
     /** @brief The normally cropped raster 511, visible when a debug layer overrides the border. */
     uint16_t top_border[MD_VDP_W];
+    uint16_t left_border[MD_VDP_H][14], right_border[MD_VDP_H][14];
     uint32_t height;
     /** @brief Picture rows drawn in the frame in progress, and in the last complete frame. A frame with none (a short frame after a V28/V30 switch) is blank: outside the active rows the VDP outputs only border, blanking and sync (the V28/V30 switch moves only the lines where those start; kabuto's hardware notes, plutiedev.com/mirror/kabuto-hardware-notes, "V28/V30 tricks"). */
     uint32_t rows_drawn, last_rows_drawn, upper_rows;

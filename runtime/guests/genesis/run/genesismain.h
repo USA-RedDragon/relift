@@ -11,6 +11,9 @@ int md_main(md_machine_config *cfg, const char *title, const char *id, bool batt
 bool md_console_declare(void);
 int md_start(md_machine *m, const md_machine_config *cfg);
 void md_picture(const md_vdp *vdp, uint8_t *rgb);
+#define MD_DUMP_W (MD_VDP_W + 28u)
+#define MD_DUMP_H (MD_VDP_H + 1u)
+void md_dump_picture(const md_vdp *vdp, uint8_t *rgb, uint32_t *width, uint32_t *height);
 bool md_declare_pads(void);
 void md_poll_pads(md_machine *m, md_accessories *accessories, uint64_t frame);
 

@@ -10,6 +10,7 @@
  */
 #include "runner.h"
 #include "vdp.h"
+#include "run/genesismain.h"
 
 #include <string.h>
 
@@ -760,6 +761,75 @@ TEST(md_vdp_debug_selects_register_with_high_byte_and_mixes_before_cram)
     }
 }
 
+static uint8_t dump_rgb[MD_DUMP_W * MD_DUMP_H * 3];
+
+static uint32_t dump_pixel(unsigned width, unsigned x, unsigned y)
+{
+    const uint8_t *p = &dump_rgb[3u * (width * y + x)];
+    return (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
+}
+
+TEST(md_vdp_debug_plane_borders_follow_the_fine_scroll_and_fetch_bus)
+{
+    for (unsigned wide = 0; wide < 2; wide++) {
+        unsigned width = wide ? 320 : 256;
+        unsigned left = wide ? 13 : 14;
+        picture_setup(wide != 0);
+        map_a(62, 0, 1);
+        map_a(63, 0, 2);
+        map_b(62, 0, 2);
+        map_b(63, 0, 1);
+        map_a(width / 8 - 1, 0, 2);
+        map_b(width / 8 - 1, 0, 1);
+        sprite(0, 128, 129, 0, 1, 0);
+        v.vram[0xFC00u >> 1] = 12;
+        v.vram[(0xFC00u >> 1) + 1] = 2;
+        md_vdp_write(&v, &now, 0x1C, 0x140);
+        show();
+        CHECK_EQ(v.left_border[0][left - 5] & 511u, 0x038);
+        CHECK_EQ(v.left_border[0][left - 4] & 511u, 7);
+        CHECK_EQ(v.left_border[0][left - 1] & 511u, 7);
+        CHECK_EQ(v.right_border[0][11] & 511u, 0x038);
+        CHECK_EQ(v.right_border[0][12] & 511u, 7);
+        uint32_t w, h;
+        md_dump_picture(&v, dump_rgb, &w, &h);
+        CHECK_EQ(w, MD_DUMP_W);
+        CHECK_EQ(h, v.height + 1);
+        CHECK_EQ(dump_pixel(w, 9, 1), 0x00FF00u);
+        CHECK_EQ(dump_pixel(w, 13, 1), 0xFF0000u);
+        CHECK_EQ(dump_pixel(w, 14, 1), md_vdp_rgb(px(0, 0)));
+        CHECK_EQ(dump_pixel(w, 14 + width + 11, 1), 0x00FF00u);
+        CHECK_EQ(dump_pixel(w, 14 + width + 12, 1), 0xFF0000u);
+        md_vdp_write(&v, &now, 0x1C, 0x1C0);
+        run_frames(2);
+        CHECK_EQ(v.left_border[0][0] & 511u, 0x038);
+        CHECK_EQ(v.left_border[0][left - 1] & 511u, 7);
+        CHECK_EQ(v.right_border[0][1] & 511u, 7);
+        CHECK_EQ(v.right_border[0][2] & 511u, 0);
+        md_dump_picture(&v, dump_rgb, &w, &h);
+        CHECK_EQ(dump_pixel(w, 14 - left, 1), 0x00FF00u);
+        CHECK_EQ(dump_pixel(w, 14 + width + 1, 1), 0xFF0000u);
+        if (!wide)
+            CHECK_EQ(px(257, 0), v.right_border[0][1]);
+        for (unsigned i = 0; i < 10; i++)
+            sprite(i, 128 + i * 8, 129, 12, 8, i == 9 ? 0 : i + 1);
+        for (unsigned i = 0; i < 4; i++)
+            tile(8 + i, 1 + (i & 1u));
+        map_b(width / 8 - 2, 0, 0x2000);
+        v.vram[(0xFC00u >> 1) + 1] = 15;
+        run_frames(2);
+        CHECK_EQ(v.left_border[1][0] & 511u, 0x1C0);
+        CHECK_EQ(v.left_border[1][left - 2] & 511u, 0x038);
+        CHECK_EQ(v.left_border[1][left - 1] & 511u, 0x038);
+        v.vram[0xFC00u >> 1] = 0x100F;
+        md_vdp_write(&v, &now, 0x1C, 0x140);
+        run_frames(2);
+        CHECK_EQ(v.left_border[1][left - 9] & 511u, 7);
+        if (wide)
+            CHECK_EQ(v.left_border[1][0] & 511u, 0x1FF);
+    }
+}
+
 TEST(md_vdp_debug_sprite_border_carries_four_bottom_tiles_to_raster_511)
 {
     picture_setup(false);
@@ -775,6 +845,15 @@ TEST(md_vdp_debug_sprite_border_carries_four_bottom_tiles_to_raster_511)
     CHECK_EQ(v.top_border[0] & 511u, 7);
     CHECK_EQ(v.top_border[31] & 511u, 7);
     CHECK_EQ(v.top_border[32] & 511u, 0);
+    uint32_t w, h;
+    md_dump_picture(&v, dump_rgb, &w, &h);
+    CHECK_EQ(dump_pixel(w, 14 + 31, 0), 0xFF0000u);
+    CHECK_EQ(dump_pixel(w, 14 + 32, 0), 0);
+    md_vdp_write(&v, &now, 0x1C, 0);
+    md_dump_picture(&v, dump_rgb, &w, &h);
+    CHECK_EQ(w, MD_VDP_W);
+    CHECK_EQ(h, v.height);
+    CHECK_EQ(dump_pixel(w, 31, 0), md_vdp_rgb(px(31, 0)));
     CHECK_EQ(px(0, 0) & 511u, 0);
     map_a(0, 31, 2);
     md_vdp_write(&v, &now, 0x1C, 0x140);
