@@ -23,7 +23,7 @@ typedef struct rl_orbis_compute {
      * plus the first accessed displacement; bytes covers the access span.
      */
     uint64_t source;
-    uint32_t pointer_pair;
+    uint32_t pointer_pair, group_stride;
     int32_t displacement;
     bool raw_buffer, group_store, wave64;
 } rl_orbis_compute;

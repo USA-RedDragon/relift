@@ -60,6 +60,7 @@ struct Kernel {
     raw: bool,
     first: i32,
     bytes: i32,
+    group_stride: u32,
 }
 
 type Catalog = BTreeMap<Compute, Kernel>;
@@ -227,10 +228,14 @@ fn add(
         let std::collections::btree_map::Entry::Vacant(slot) = catalog.entry(key) else {
             continue;
         };
-        let buffer = if multi_lane {
-            Some(ps5_raw_lane_copy_window(&program, users, threads[0])?)
+        let (buffer, group_stride) = if multi_lane {
+            let proof = ps5_raw_lane_copy_window(&program, users, threads[0])?;
+            (
+                Some((proof.quad, proof.first, proof.bytes)),
+                proof.group_stride,
+            )
         } else {
-            raw.then(|| buffer_window(&program, users)).transpose()?
+            (raw.then(|| buffer_window(&program, users)).transpose()?, 0)
         };
         let mut options = if native {
             Options::compute_wave(users, threads, 1, 0)
@@ -260,6 +265,7 @@ fn add(
             raw,
             first,
             bytes,
+            group_stride,
         });
     }
     Ok(())
@@ -453,7 +459,7 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
         }
         writeln!(
             rows,
-            "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .rsrc2 = {:#x}, .rsrc1_mode = {:#x}, .source = {:#x}ull, .pointer_pair = {}, .raw_buffer = {}, .displacement = {}, .bytes = {}, .group_store = {}, .threads = {{ {}, {}, {} }}, .wave64 = {} }},",
+            "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .rsrc2 = {:#x}, .rsrc1_mode = {:#x}, .source = {:#x}ull, .pointer_pair = {}, .raw_buffer = {}, .displacement = {}, .bytes = {}, .group_store = {}, .threads = {{ {}, {}, {} }}, .wave64 = {}, .group_stride = {} }},",
             key.rsrc2,
             key.mode,
             k.source,
@@ -465,7 +471,8 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
             key.threads[0],
             key.threads[1],
             key.threads[2],
-            key.wave64
+            key.wave64,
+            k.group_stride
         )?;
     }
     writeln!(c, "static const rl_orbis_compute kernels[] = {{\n{rows}}};")?;

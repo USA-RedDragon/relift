@@ -312,14 +312,56 @@ pub(super) fn ps5_single_lane_raw_copy(program: &[Inst], users: u32) -> bool {
         })
 }
 
+/// Bounded raw-copy window and optional distance between X workgroups.
+pub struct Ps5RawCopyWindow {
+    pub quad: u32,
+    pub first: i32,
+    pub bytes: i32,
+    pub group_stride: u32,
+}
+
+fn ps5_raw_group_stride(prefix: &[Inst], users: u32, offset: Option<u32>) -> Result<u32, String> {
+    let [mov, scale, add] = prefix else {
+        return Err("native raw X grid instruction count".into());
+    };
+    let group = mov.field("VDST");
+    if mov.name() != "V_MOV_B32"
+        || mov.encoding().name != "ENC_VOP1"
+        || mov.field("SRC0") != Some(users)
+        || group.is_none()
+        || group == offset
+        || scale.name() != "V_LSHLREV_B32"
+        || scale.encoding().name != "ENC_VOP2"
+        || scale.field("VDST") != group
+        || scale.field("VSRC1") != group
+        || add.name() != "V_ADD_NC_U32"
+        || add.encoding().name != "ENC_VOP2"
+        || add.field("VDST") != offset
+        || add.field("VSRC1") != offset
+        || add.field("SRC0") != group.map(|g| 256 + g)
+    {
+        return Err("unproven native raw X group address".into());
+    }
+    let shift = scale
+        .field("SRC0")
+        .filter(|s| (130..=144).contains(s))
+        .ok_or("native raw X grid requires a bounded group stride")?
+        - 128;
+    Ok(1 << shift)
+}
+
 /// Prove a single descriptor and disjoint dword ranges for local-X raw copies.
 pub fn ps5_raw_lane_copy_window(
     program: &[Inst],
     users: u32,
     x: u32,
-) -> Result<(u32, i32, i32), String> {
-    let [shift, load, wait, store, end] = program else {
-        return Err("native raw copy instruction count".into());
+) -> Result<Ps5RawCopyWindow, String> {
+    let (shift, group, load, wait, store, end) = match program {
+        [shift, load, wait, store, end] => (shift, &[][..], load, wait, store, end),
+        [shift, group @ .., load, wait, store, end] if group.len() == 3 => {
+            (shift, group, load, wait, store, end)
+        }
+        _ => return Err("native raw copy instruction count".into()),
     };
     let reg = shift.field("VDST");
     if program.iter().any(|i| i.isa != Isa::Ps5)
@@ -359,11 +401,20 @@ pub fn ps5_raw_lane_copy_window(
         return Err("native raw copy has overlapping spans".into());
     }
     let bytes = a.abs_diff(b) + span;
-    Ok((
+    let group_stride = if group.is_empty() {
+        0
+    } else {
+        ps5_raw_group_stride(group, users, reg)?
+    };
+    if group_stride != 0 && group_stride < bytes {
+        return Err("native raw X groups have overlapping windows".into());
+    }
+    Ok(Ps5RawCopyWindow {
         quad,
-        a.min(b) as i32,
-        i32::try_from(bytes).map_err(|_| "native raw span too large")?,
-    ))
+        first: a.min(b) as i32,
+        bytes: i32::try_from(bytes).map_err(|_| "native raw span too large")?,
+        group_stride,
+    })
 }
 
 /// RDNA 2 SOPC/SOPP guard around a resolved, single-level 2D sample.

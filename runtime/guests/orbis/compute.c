@@ -140,8 +140,6 @@ const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dis
     if (native) {
         if (d->initiator != (1u | 1u << 6) && !wave32)
             return "unsupported native COMPUTE_DISPATCH_INITIATOR controls";
-        if ((wave32 || multi_lane) && d->x != 1)
-            return "native multi-lane raw V# requires a single workgroup";
         if (wave32 && (local_x < 2 || local_x > 64))
             return "unsupported native wave32 COMPUTE_NUM_THREAD_X (expected 2..64)";
         if (!wave32 && local_x > 32)
@@ -379,8 +377,14 @@ const rl_orbis_compute *rl_orbis_compute_select(const rl_orbis_compute *kernels,
  */
 const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
 {
-    if (native_raw(k) && (d->x != 1 || d->y != 1 || d->z != 1))
-        return "native raw V# requires a single workgroup";
+    if (native_raw(k) && d->x != 1) {
+        if (!k->group_stride || k->group_stride < k->bytes || k->group_stride % 4 || !d->x || d->y != 1 || d->z != 1)
+            return "native raw V# lacks a disjoint X group stride";
+        uint64_t span = (uint64_t)(d->x - 1) * k->group_stride + k->bytes;
+        if (span > UINT32_MAX)
+            return "native raw X group window exceeds 32-bit offset range";
+        k->bytes = (size_t)span;
+    }
     if (k->group_store) {
         if (!d->x || d->x > 65535 || d->y != 1 || d->z != 1 || k->bytes != 4 || k->raw_buffer || !k->pointer_pair)
             return "invalid per-group dword window";

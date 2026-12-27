@@ -40,6 +40,50 @@ fn native_wave64_catalog_keeps_a_bounded_raw_buffer() {
 }
 
 #[test]
+fn native_raw_x_grid_proves_disjoint_group_stride() {
+    let code = bytes(&[
+        0x3402_0082,
+        0x7e04_0204,
+        0x3404_0489,
+        0x4a02_0302,
+        0xe030_1000,
+        0x8000_0401,
+        0xbf8c_0000,
+        0xe070_1100,
+        0x8000_0401,
+        0xbf81_0000,
+    ]);
+    let (_, program) = reachable(&code).unwrap();
+    assert_eq!(program[1].name(), "V_MOV_B32");
+    assert_eq!(program[1].field("SRC0"), Some(4));
+    assert_eq!(program[2].field("SRC0"), Some(137));
+    assert_eq!(program[3].name(), "V_ADD_NC_U32");
+    assert_eq!(program[3].field("SRC0"), Some(258));
+    assert_eq!(program[3].field("VSRC1"), Some(1));
+    let mut catalog = Catalog::new();
+    add(&mut catalog, 0x300, &code, 0x88, 0xc0000, [3, 1, 1])
+        .expect("native raw copies with a disjoint stride per X workgroup");
+    assert_eq!(catalog.len(), 2);
+    assert!(
+        catalog
+            .values()
+            .all(|kernel| kernel.raw && kernel.bytes == 268 && kernel.group_stride == 512)
+    );
+    let mut overlaps = code;
+    overlaps[8] = 0x88;
+    let err = add(
+        &mut Catalog::new(),
+        0x300,
+        &overlaps,
+        0x88,
+        0xc0000,
+        [3, 1, 1],
+    )
+    .unwrap_err();
+    assert!(err.contains("X groups have overlapping windows"), "{err}");
+}
+
+#[test]
 fn native_wave64_raw_copy_uses_multiple_low_lanes() {
     let code = bytes(&[
         0x3402_0082,
