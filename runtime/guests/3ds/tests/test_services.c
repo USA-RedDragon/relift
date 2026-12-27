@@ -926,6 +926,37 @@ TEST(fs_rename_stays_in_one_archive_without_replacement)
     struct stat st;
     CHECK(stat(entry, &st) == 0 && S_ISDIR(st.st_mode));
 }
+TEST(fs_sdmc_archive_root_does_not_follow_host_links)
+{
+    char dir[512], outside[600], alias[600], root[700], escaped[800];
+    if (!T_FIXTURE(t_fixture_mkdtemp(dir, sizeof dir, "rl_3ds_root_XXXXXX")) || !T_FIXTURE(boot()))
+        return;
+    snprintf(outside, sizeof outside, "%s/outside", dir);
+    snprintf(alias, sizeof alias, "%s/alias", dir);
+    if (!T_FIXTURE(mkdir(outside, 0700) == 0) || !T_FIXTURE(symlink(outside, alias) == 0))
+        return;
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", alias), RL_SETTING_OK);
+    ctr_fs_configure(NULL, "root test");
+    rl_ctx *c = caller();
+    uint32_t fs = service(c, "fs:USER"), hi = 0;
+    CHECK(ctr_fs_host_dir(9, root, sizeof root));
+    const char *leaf = strrchr(root, '/');
+    if (!T_FIXTURE(leaf != NULL))
+        return;
+    snprintf(escaped, sizeof escaped, "%s%s", outside, leaf);
+    uint32_t linked_root = sdmc_archive(c, fs, 9, &hi);
+    CHECK_EQ(linked_root, 0u);
+    CHECK(access(escaped, F_OK) != 0);
+    CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
+    CHECK(ctr_fs_host_dir(9, root, sizeof root));
+    if (!T_FIXTURE(symlink(outside, root) == 0))
+        return;
+    CHECK_EQ(sdmc_archive(c, fs, 9, &hi), 0u);
+    CHECK_EQ(unlink(root), 0);
+    CHECK(sdmc_archive(c, fs, 9, &hi) != 0);
+    CHECK(access(root, F_OK) == 0);
+}
 #endif
 
 #define RNONE 0xFFFFFFFFu
