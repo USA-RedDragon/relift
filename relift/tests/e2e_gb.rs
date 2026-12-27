@@ -46,10 +46,6 @@ fn banked_release_runs(cart_type: u8, rom_size: u8, banks: [(u8, u8); 3]) {
         return;
     }
     let root = tiny::scratch(&format!("e2e-gb-banks-{cart_type:02x}"));
-    let project = root.join("sample");
-    std::fs::create_dir_all(&project).unwrap();
-    let image = root.join("banked.gbc");
-    let cache = root.join("cache").display().to_string();
     let mbc30 = cart_type == 0x10;
     let mut rom = synth::rom(&synth::Spec {
         cart_type,
@@ -117,10 +113,22 @@ fn banked_release_runs(cart_type: u8, rom_size: u8, banks: [(u8, u8); 3]) {
         let offset = usize::from(bank) * 0x4000 + 0x200;
         rom[offset..offset + 3].copy_from_slice(&[0x3e, marker, 0xc9]);
     }
-    code.extend([0x18, 0xfe]);
+    finish_banked_case(&root, &mut rom, code);
+}
+
+fn finish_banked_case(root: &std::path::Path, rom: &mut [u8], mut code: Vec<u8>) {
+    code.extend([
+        0x06, 3, 0x0e, 5, 0x16, 8, 0x1e, 13, 0x26, 21, 0x2e, 34, 0x40, 0x18, 0xfe,
+    ]);
     rom[0x150..0x150 + code.len()].copy_from_slice(&code);
-    synth::fix_checksums(&mut rom);
-    relift_cache::write_if_changed(&image, &rom).unwrap();
+    synth::fix_checksums(rom);
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).unwrap();
+    let image = root.join("banked.gbc");
+    let case = root.join("banked.case");
+    let cache = root.join("cache").display().to_string();
+    relift_cache::write_if_changed(&image, rom).unwrap();
+    relift_cache::write_if_changed(&case, b"protocol=mooneye\ncycles=200000\n").unwrap();
     for args in [
         vec!["--cache-dir", &cache, "import", image.to_str().unwrap()],
         vec!["--cache-dir", &cache, "-j", "2", "build"],
@@ -140,14 +148,18 @@ fn banked_release_runs(cart_type: u8, rom_size: u8, banks: [(u8, u8); 3]) {
         "--headless",
         "--no-save",
         "--no-audio",
-        "--frames",
-        "2",
+        "--case",
+        case.to_str().unwrap(),
         "--stats",
     ])
     .output()
     .unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success(), "{err}");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && stdout.contains("relift-gb: pass:"),
+        "{stdout}\n{err}"
+    );
     let lifted = err
         .split_once("relift-gb stats: lifted ")
         .and_then(|(_, stats)| stats.split_whitespace().next())
