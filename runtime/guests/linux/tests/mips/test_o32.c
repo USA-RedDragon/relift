@@ -189,7 +189,7 @@ TEST(mips_o32_unsupported_syscall_stops_instead_of_returning_errno)
 {
     rl_ctx *c = boot();
     CHECK(c != NULL);
-    CHECK_EQ(syscall_o32(c, 4003, 0, 0, 0, 0), RL_PENDING);
+    CHECK_EQ(syscall_o32(c, 4999, 0, 0, 0, 0), RL_PENDING);
     CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
     CHECK_EQ(c->pend.code, RL_EXIT_SOFTWARE);
 }

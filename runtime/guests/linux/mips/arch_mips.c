@@ -217,16 +217,15 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         return lx_dispatch(c, mem, NR_rt_sigreturn, a);
     default: break;
     }
-    const char *name = "unknown";
     switch (lx_mips_call_id(LX_MIPS_O32, nr)) {
+    case LX_MIPS_READ: return lx_dispatch(c, mem, NR_read, a);
     case LX_MIPS_WRITE: return lx_dispatch(c, mem, NR_write, a);
     case LX_MIPS_EXIT: return lx_dispatch(c, mem, NR_exit, a);
     case LX_MIPS_EXIT_GROUP: return lx_dispatch(c, mem, NR_exit_group, a);
-    case LX_MIPS_READ: name = "read"; break;
     case LX_MIPS_FSTAT64_LAYOUT: return lx_io_call(sys_fstat64, c, mem, a);
     case LX_MIPS_UNMAPPED: break;
     }
-    rl_guest_stop_at(c, "MIPS o32 syscall", c->pc - 4, "unsupported MIPS o32 syscall %u (%s)", nr, name);
+    rl_guest_stop_at(c, "MIPS o32 syscall", c->pc - 4, "unsupported MIPS o32 syscall %u (unknown)", nr);
     return LX_PENDING;
 }
 
