@@ -859,6 +859,9 @@ impl Gpu {
                 ));
             }
         };
+        if unit.wrap_s > 3 || unit.wrap_t > 3 {
+            return Err(format!("texture wrap S={} T={}", unit.wrap_s, unit.wrap_t));
+        }
         let fmt = texture::Format::from_raw(u32::from(unit.format))
             .ok_or_else(|| format!("texture format {}", unit.format))?;
         let (w, h) = (u32::from(unit.width), u32::from(unit.height));
@@ -928,8 +931,8 @@ impl Gpu {
                 t
             }
         };
-        t.wrap_s = unit.wrap_s & 3;
-        t.wrap_t = unit.wrap_t & 3;
+        t.wrap_s = unit.wrap_s;
+        t.wrap_t = unit.wrap_t;
         t.mag_linear = unit.mag_linear;
         t.min_linear = unit.min_linear;
         t.mip_linear = unit.mip_linear;

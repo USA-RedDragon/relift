@@ -436,6 +436,30 @@ fn textured(pre: &[u32], tex: &[u8]) -> Result<relift_gpu_pica::cmd::Texture, St
     seen.pop().expect("one draw")
 }
 
+#[test]
+fn unknown_wrap_encodings_do_not_alias_documented_modes() {
+    for axis in [8, 12] {
+        for wrap in 0..8 {
+            let mut pre = Vec::new();
+            cmd(
+                &mut pre,
+                TEXUNIT0,
+                &[0, 8 << 16 | 8, wrap << axis, 0, TEX_AT >> 3],
+            );
+            let tex = textured(&pre, &[0; 256]);
+            if wrap < 4 {
+                let t = tex.expect("documented wrap");
+                assert_eq!(u32::from(if axis == 8 { t.wrap_t } else { t.wrap_s }), wrap);
+            } else {
+                assert!(
+                    tex.is_err_and(|s| s.contains("texture wrap")),
+                    "{axis}:{wrap}"
+                );
+            }
+        }
+    }
+}
+
 /// The first texel in memory is the one the sampler reads at the top-left
 /// corner (s = 0, t = 1): the draw's image has it in its last row.
 #[test]
