@@ -1077,6 +1077,9 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
             return rl_guest_fatal(c, "test", "_exit returned");
         }
     }
+    if (rl_ld32(mem, DATA + 0x4C) == 31)
+        for (unsigned i = 0; i < 1024; i++)
+            rl_st32(mem, DATA + 0x1000 + 4 * i, 0x55555555);
     if (rl_ld32(mem, DATA + 0x4C) == 12) {
         for (unsigned y = 0; y < 16; y++)
             for (unsigned x = 0; x < 32; x++) {
@@ -1098,6 +1101,12 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 if (slice && (rl_ld32(mem, DATA + 0x4000 + off) || rl_ld32(mem, DATA + 0x6000 + off)))
                     done = false;
                 unsigned kind = rl_ld32(mem, DATA + 0x4C);
+                if (kind == 31) {
+                    uint32_t expected = x < rl_ld32(mem, DATA + 0x6C) ? rl_ld32(mem, DATA + 0x68) : 0x55555555;
+                    if (value != expected)
+                        done = false;
+                    continue;
+                }
                 if (kind == 28 || kind == 29) {
                     bool hit = x < 16 && (kind == 28 ? x + y <= 6 : x + y >= 24);
                     uint32_t want = hit ? rl_ld32(mem, DATA + 0x68) << 24 : 0x55555555;
@@ -3253,6 +3262,7 @@ static void submit_graphics(enum graphics_feature feature)
     if (rc != 33)
         fprintf(stderr, "%s", out);
     CHECK_EQ(rc, 33);
+#include "unorm_spv.inc"
     if (feature == GFX_MRT_UNORM8) {
 #include "mrt_spv.inc"
         rl_orbis_graphics mrt[] = { catalog[0], catalog[1] };
@@ -3288,7 +3298,6 @@ static void submit_graphics(enum graphics_feature feature)
             CHECK_EQ(rc, 33);
             fprintf(stderr, "GFX10 MRT %u: 256 pixels and padding matched on each attachment\n", n);
             if (!dual) {
-#include "unorm_spv.inc"
                 targets[5] = 0xFFFF;
                 for (unsigned i = 0; i < 4; i++) {
                     targets[12 + i * 15] = 10 << 2;
@@ -3724,6 +3733,41 @@ static void submit_graphics(enum graphics_feature feature)
         tail[4 * 6] = 1;
         stages[1].color_format = 1;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
+        const struct { unsigned format, export_type, write, shader, expected; } narrow[] = {
+            { 1, 1, 1, 1, 0xFFFFFFFF }, { 1, 4, 1, 15, 0xFFFFFFFF },
+            { 3, 4, 3, 3, 0x80FF80FF }, { 3, 4, 2, 15, 0x80558055 }, { 3, 4, 1, 1, 0x55FF55FF },
+            { 1, 4, 1, 15, 0x80808080 }, { 3, 4, 3, 15, 0x80808080 },
+        };
+        g_data[0x4C] = 31;
+        for (unsigned i = 0; i < sizeof narrow / sizeof *narrow; i++) {
+            uint32_t target[] = {
+                0xC0026900, 0x8E, narrow[i].write, narrow[i].shader, 0xC0016900, 0x31C, (narrow[i].format << 2) | 0x28000,
+                0xC0027600, 0x0C, 0x3F800000, 0x3F008081,
+            };
+            /** @brief Probe the pipeline specialization separately from the legacy mask fixture.
+             * RoundOne supplies float outputs with the same four user inputs and SpecId 0x554E. */
+            if (i >= 5) {
+                target[9] = target[10] = 0x3F000000;
+                stages[1].spv = RoundOneSpv;
+                stages[1].spv_bytes = sizeof RoundOneSpv;
+            }
+            uint32_t length = final + sizeof target / 4;
+            memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+            memcpy(tail + sizeof unused, target, sizeof target);
+            memcpy(tail + sizeof unused + sizeof target, commands + prefix, 44);
+            tail[4 * 6] = narrow[i].export_type;
+            stages[1].color_format = narrow[i].export_type;
+            memcpy(g_data + 0x68, &narrow[i].expected, 4);
+            g_data[0x6C] = narrow[i].format == 1 ? 4 : 8;
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+            tail[sizeof unused + 12] = narrow[i].write ^ 3;
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
+            tail[sizeof unused + 8] = 4;
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_TARGET_MASK"));
+        }
+        stages[1].spv = Pixel;
+        stages[1].spv_bytes = sizeof Pixel;
+        fprintf(stderr, "GFX10 R8/RG8: masks, half-up ties, pixels and padding matched\n");
         for (unsigned n = 1; n <= 2; n++) {
             uint32_t mask = (1u << n) - 1;
             uint32_t target[] = {

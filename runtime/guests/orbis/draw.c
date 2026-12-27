@@ -432,6 +432,8 @@ static VkFormat color_format(const rl_orbis_color *c)
                               : (c->srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM);
     switch (c->format) {
     case RL_ORBIS_RGBA8: break;
+    case RL_ORBIS_R8: fmt = VK_FORMAT_R8_UNORM; break;
+    case RL_ORBIS_RG8: fmt = VK_FORMAT_R8G8_UNORM; break;
     case RL_ORBIS_RG16F: fmt = VK_FORMAT_R16G16_SFLOAT; break;
     case RL_ORBIS_RG16_UINT: fmt = VK_FORMAT_R16G16_UINT; break;
     case RL_ORBIS_R32F: fmt = VK_FORMAT_R32_SFLOAT; break;
@@ -575,7 +577,8 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
     uint32_t unorm8 = 0;
     for (unsigned i = 0; i < j->colors; i++) {
         const rl_orbis_color *target = &d->color[i];
-        if (target->format == RL_ORBIS_RGBA8 && !target->srgb && !target->blend)
+        bool normalized = target->format == RL_ORBIS_RGBA8 || target->format == RL_ORBIS_R8 || target->format == RL_ORBIS_RG8;
+        if (normalized && !target->srgb && !target->blend)
             unorm8 |= 1u << i;
     }
     VkSpecializationMapEntry entry = { .constantID = 0x554E, .size = sizeof unorm8 };
@@ -1458,6 +1461,10 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     } else switch (d->color[0].format) {
     case RL_ORBIS_RG16F:
     case RL_ORBIS_RG16_UINT: break;
+    /** @brief Mesa d31140da ac_shader_util.c:896 selects FP16_ABGR for 8-bit
+     * UNORM and permits 32_R for R8. Every stored component must be exported. */
+    case RL_ORBIS_R8: match = (format == 1 && mask == 1) || (format == 4 && (mask & 1) && mask <= 15); break;
+    case RL_ORBIS_RG8: match = format == 4 && mask <= 15 && !(d->color[0].write_mask & ~mask); break;
     case RL_ORBIS_RGBA8: match = (format == 4 || format == 9) && mask == 15; break;
     /** @brief Mesa ac_shader_util.c: COLOR_32 SWAP_STD can receive 32_AR.
      * CB_SHADER_MASK includes alpha, but only R is stored without blending. */

@@ -475,7 +475,10 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     uint32_t base = 0xA318 + 15 * i, info = rl_orbis_pm4_reg(p, base + 4);
     uint32_t size = rl_orbis_pm4_reg(p, 0xA3B0 + i), attr = rl_orbis_pm4_reg(p, 0xA3B8 + i);
     unsigned type = (info >> 8) & 7, swap = (info >> 11) & 3;
-    if (info & (1u << 15))
+    /** @brief Mesa d31140da ac_descriptors.c:1480-1502 sets BLEND_CLAMP and SIMPLE_FLOAT
+     * for UNORM. Accept that exact control pair on non-blended narrow targets. */
+    bool narrow = info == (0x28000 | (1 << 2)) || info == (0x28000 | (3 << 2));
+    if (!narrow && (info & (1u << 15)))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO[15]", i);
     if (info & (1u << 31))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO[31]", i);
@@ -495,6 +498,8 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     if (info & 0x4000)
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO.COMPRESSION", i);
     switch (info) {
+    case 0x28000 | (1 << 2): c->format = RL_ORBIS_R8; break;
+    case 0x28000 | (3 << 2): c->format = RL_ORBIS_RG8; break;
     case (7 << 8) | (5 << 2): c->format = RL_ORBIS_RG16F; break;
     case (7 << 16) | (4 << 8) | (5 << 2): c->format = RL_ORBIS_RG16_UINT; break;
     case (7 << 8) | (4 << 2): c->format = RL_ORBIS_R32F; break;
@@ -512,6 +517,8 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     }
     bool rg = c->format == RL_ORBIS_RG16F || c->format == RL_ORBIS_RG16_UINT;
     unsigned bytes = rg || c->format == RL_ORBIS_RGBA8 || c->format == RL_ORBIS_R32F ? 4 : 8;
+    if (narrow)
+        bytes = c->format == RL_ORBIS_R8 ? 1 : 2;
     uint32_t view = rl_orbis_pm4_reg(p, base + 3);
     uint32_t slice = view & 0x1FFF, last = attr & 0x1FFF;
     if ((view >> 13) != slice || slice > last || size >> 28)
@@ -533,7 +540,7 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     if (blend & 0x8000E000u)
         rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL %#x", i, blend);
     c->blend = (blend & (1u << 30)) != 0;
-    unsigned channels = c->format == RL_ORBIS_R32F ? 1 : rg || c->format == RL_ORBIS_RG32F ? 2 : 4;
+    unsigned channels = narrow ? bytes : c->format == RL_ORBIS_R32F ? 1 : rg || c->format == RL_ORBIS_RG32F ? 2 : 4;
     /** @brief Mesa d31140da ac_shader_util.c:910-942 selects FP16_ABGR with or without
      * blending for FLOAT. Normalized 16-bit blending needs full-width exports. */
     uint32_t export_type = (rl_orbis_pm4_reg(p, 0xA1C5) >> (4 * i)) & 15;
