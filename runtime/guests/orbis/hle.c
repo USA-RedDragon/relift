@@ -16,6 +16,7 @@
  * interpreted or compiled at run time.
  */
 #include "orbis_int.h"
+#include "orbis_companion.h"
 #include "service_import_stops.h"
 #include "equeue.h"
 #include "compute.h"
@@ -31,6 +32,7 @@
 #include "wave_report.h"
 
 #include <inttypes.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -880,8 +882,257 @@ static uint64_t push_string(uint64_t *top, const char *s)
     return *top;
 }
 
-static int start(const rl_orbis_program *p)
+typedef struct companion_run {
+    const rl_orbis_program *program;
+    const rl_orbis_companion *rows;
+    size_t count;
+    atomic_uchar *state;
+    rl_ctx *main_ctx;
+} companion_run;
+
+enum { COMP_PENDING, COMP_READY, COMP_FAILED, COMP_LATE, COMP_STARTING };
+
+static pthread_mutex_t companion_lock = PTHREAD_MUTEX_INITIALIZER;
+static const companion_run *companion_inventory;
+
+static void companion_warning(const rl_orbis_companion *m, const char *reason, uint64_t address)
 {
+    const char *name = m->name ? m->name : "unnamed companion";
+    char detail[256];
+    snprintf(detail, sizeof detail, "%s: %s (image=%#" PRIx64 ", callback=%#" PRIx64 ")", name, reason, m->image_base, address);
+    rl_report_info("companion startup", detail);
+    rl_log(RL_LOG_WARN, "orbis-companion", "%s: %s", name, reason);
+}
+
+static bool companion_target(const rl_orbis_program *p, const rl_orbis_companion *m, uint64_t addr)
+{
+    const rl_orbis_image *image = rl_orbis_find_image(p, addr);
+    if (!image || image->base != m->image_base || !rl_orbis_guest_accessible(addr, 1, RL_VM_X))
+        return false;
+    rl_fn bound = rl_dispatch_find(addr);
+    if (!bound)
+        return false;
+    for (uint32_t u = 0; u < p->unit_count; u++)
+        for (uint32_t i = 0; i < p->units[u]->fn_count; i++) {
+            const rl_fn_entry *f = &p->units[u]->fns[i];
+            if (f->guest_addr != addr || (f->flags & (RL_FN_FRAGMENT | RL_FN_RANGE)))
+                continue;
+            if ((f->flags & (RL_FN_OVERRIDE | RL_FN_LIFTED)) == RL_FN_OVERRIDE)
+                continue;
+            if (f->fn == bound)
+                return true;
+        }
+    return false;
+}
+
+static bool companion_call(rl_ctx *c, const rl_orbis_companion *m, uint64_t addr, bool result)
+{
+    unsigned char saved[offsetof(rl_ctx, pend)];
+    memcpy(saved, c, sizeof saved);
+    int32_t value = (int32_t)rl_orbis_call_guest(c, addr, 0, 0, 0);
+    if (rl_common(c)->pend.kind != RL_PEND_NONE)
+        return false;
+    memcpy(c, saved, sizeof saved);
+    if (result && value) {
+        char reason[80];
+        snprintf(reason, sizeof reason, "initializer returned %" PRId32, value);
+        companion_warning(m, reason, addr);
+        return false;
+    }
+    return true;
+}
+
+static bool companion_read_init(const rl_orbis_program *p, const rl_orbis_companion *m, uint64_t addr, uint64_t *target)
+{
+    const rl_orbis_image *image = rl_orbis_find_image(p, addr);
+    if (!image || image->base != m->image_base || rl_orbis_find_image(p, addr + 7) != image ||
+        !rl_orbis_guest_accessible(addr, sizeof *target, RL_VM_R) || !rl_orbis_read(addr, target, sizeof *target)) {
+        companion_warning(m, "init array is not readable companion storage", addr);
+        return false;
+    }
+    return true;
+}
+
+/** @brief Infer dependency-first initialization on the main thread from generic ELF rtld.
+ * Native PS5 LoadStart observations do not establish this callback ABI. For an isolated
+ * module entry or DT_INIT we supply no startup block (zero integer arguments).
+ */
+static bool companion_init(const rl_orbis_program *p, rl_ctx *c, const rl_orbis_companion *m)
+{
+    const uint64_t first = m->init ? m->init : m->entry;
+    if (m->needs_tls) {
+        companion_warning(m, m->preinit.size ? "companion TLS and DT_PREINIT_ARRAY are not initialized"
+                                               : "companion TLS is not initialized", first);
+        return false;
+    }
+    if (m->preinit.size) {
+        companion_warning(m, "companion DT_PREINIT_ARRAY is not verified", m->preinit.addr);
+        return false;
+    }
+    if ((m->entry && m->init && m->entry != m->init) || (first && m->init_array.size)) {
+        companion_warning(m, "initializer ownership is ambiguous", first);
+        return false;
+    }
+    if (first && !companion_target(p, m, first)) {
+        companion_warning(m, "initializer is not a mapped lifted entry", first);
+        return false;
+    }
+    const rl_orbis_image_range a = m->init_array;
+    if (a.size && (a.size % 8 || a.size > UINT64_MAX - a.addr)) {
+        companion_warning(m, "init array is not readable companion storage", a.addr);
+        return false;
+    }
+    for (uint64_t at = 0; at < a.size; at += 8) {
+        uint64_t target;
+        if (!companion_read_init(p, m, a.addr + at, &target))
+            return false;
+        if (target && !companion_target(p, m, target)) {
+            companion_warning(m, "init array entry is not a mapped lifted entry", target);
+            return false;
+        }
+    }
+    if (first && !companion_call(c, m, first, true))
+        return false;
+    for (uint64_t at = 0; at < a.size; at += 8) {
+        uint64_t target;
+        if (!companion_read_init(p, m, a.addr + at, &target))
+            return false;
+        if (target && (!companion_target(p, m, target) || !companion_call(c, m, target, false))) {
+            if (rl_common(c)->pend.kind == RL_PEND_NONE)
+                companion_warning(m, "init array entry changed during startup", target);
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool companion_web_api(const companion_run *run, const rl_orbis_companion *m)
+{
+    if (m->sysmodule_id != 0x0115)
+        return true;
+    if (!m->name || strcmp(m->name, "libSceNpCppWebApi") || !m->init || m->entry || m->init_array.size)
+        return false;
+    for (size_t i = 0; i < run->count; i++)
+        if (&run->rows[i] != m && run->rows[i].sysmodule_id == m->sysmodule_id)
+            return false;
+    return true;
+}
+
+enum rl_orbis_companion_load rl_orbis_sysmodule_companion(uint32_t id, const char **name, rl_ctx *c)
+{
+    pthread_mutex_lock(&companion_lock);
+    const companion_run *run = companion_inventory;
+    size_t which = SIZE_MAX;
+    enum rl_orbis_companion_load status = RL_COMPANION_ABSENT;
+    for (size_t i = 0; run && id && i < run->count; i++) {
+        if (run->rows[i].sysmodule_id != id)
+            continue;
+        if (status == RL_COMPANION_UNVERIFIED || !*name || !run->rows[i].name || strcmp(*name, run->rows[i].name)) {
+            which = SIZE_MAX;
+            status = RL_COMPANION_UNVERIFIED;
+            break;
+        }
+        status = RL_COMPANION_UNVERIFIED;
+        which = i;
+    }
+    if (which == SIZE_MAX || !run->state) {
+        pthread_mutex_unlock(&companion_lock);
+        return id == 0x0115 ? RL_COMPANION_UNVERIFIED : status;
+    }
+    const rl_orbis_companion *m = &run->rows[which];
+    atomic_uchar *slot = &run->state[which];
+    const unsigned char state = atomic_load(slot);
+    const bool has_init = companion_web_api(run, m) && (m->entry || m->init || m->init_array.size);
+    if (state == COMP_READY && has_init)
+        status = RL_COMPANION_READY;
+    if (state != COMP_LATE || !c || c != run->main_ctx || id != 0x0115 || !has_init ||
+        (m->dependency_count && !m->dependencies)) {
+        pthread_mutex_unlock(&companion_lock);
+        return status;
+    }
+    for (size_t j = 0; j < m->dependency_count; j++) {
+        const size_t d = m->dependencies[j];
+        if (d >= run->count || atomic_load(&run->state[d]) != COMP_READY) {
+            pthread_mutex_unlock(&companion_lock);
+            companion_warning(m, "companion dependency was not initialized", 0);
+            return status;
+        }
+    }
+    unsigned char expected = COMP_LATE;
+    const bool enter = atomic_compare_exchange_strong(slot, &expected, COMP_STARTING);
+    pthread_mutex_unlock(&companion_lock);
+    if (!enter)
+        return status;
+    const bool ready = companion_init(run->program, c, m);
+    atomic_store(slot, ready ? COMP_READY : COMP_FAILED);
+    if (rl_common(c)->pend.kind != RL_PEND_NONE)
+        return RL_COMPANION_LEAVING;
+    return ready ? RL_COMPANION_READY : status;
+}
+
+static bool start_companions(const companion_run *run, rl_ctx *c)
+{
+    if (!run->count)
+        return true;
+    atomic_uchar *state = run->state;
+    if (!state) {
+        for (size_t i = 0; i < run->count; i++)
+            companion_warning(&run->rows[i], "cannot allocate initializer state", 0);
+        return true;
+    }
+    for (size_t i = 0; i < run->count; i++) {
+        const rl_orbis_companion *m = &run->rows[i];
+        if (m->unavailable) {
+            companion_warning(m, m->unavailable, 0);
+            atomic_store(&state[i], COMP_FAILED);
+        } else if (!companion_web_api(run, m)) {
+            companion_warning(m, "companion identity or DT_INIT is not verified", 0);
+            atomic_store(&state[i], COMP_FAILED);
+        } else if (!m->startup) {
+            atomic_store(&state[i], COMP_LATE);
+        }
+    }
+    bool advanced;
+    do {
+        advanced = false;
+        for (size_t i = 0; i < run->count; i++) {
+            if (atomic_load(&state[i]) != COMP_PENDING)
+                continue;
+            const rl_orbis_companion *m = &run->rows[i];
+            bool waiting = false, failed = m->dependency_count && !m->dependencies;
+            for (size_t j = 0; !failed && j < m->dependency_count; j++) {
+                const size_t d = m->dependencies[j];
+                if (d >= run->count || atomic_load(&state[d]) == COMP_FAILED || atomic_load(&state[d]) == COMP_LATE)
+                    failed = true;
+                else if (atomic_load(&state[d]) != COMP_READY)
+                    waiting = true;
+            }
+            if (failed) {
+                companion_warning(m, "companion dependency was not initialized", 0);
+                atomic_store(&state[i], COMP_FAILED);
+            } else if (waiting) {
+                continue;
+            } else {
+                atomic_store(&state[i], COMP_STARTING);
+                const bool ready = companion_init(run->program, c, m);
+                atomic_store(&state[i], ready ? COMP_READY : COMP_FAILED);
+                if (rl_common(c)->pend.kind != RL_PEND_NONE)
+                    return false;
+            }
+            advanced = true;
+        }
+    } while (advanced);
+    for (size_t i = 0; i < run->count; i++)
+        if (atomic_load(&state[i]) == COMP_PENDING) {
+            atomic_store(&state[i], COMP_FAILED);
+            companion_warning(&run->rows[i], "companion dependency cycle", 0);
+        }
+    return true;
+}
+
+static int start(companion_run *run)
+{
+    const rl_orbis_program *p = run->program;
     if (p->gfx10 && (!rl_orbis_compute_require() || !rl_orbis_draw_require()))
         return 64 + 9;
     if (p->native_unit && !rl_cfg()->loaded)
@@ -975,7 +1226,10 @@ static int start(const rl_orbis_program *p)
     c->r[RL_X64_RDI] = block;
     c->r[RL_X64_RDX] = 0;
     rl_orbis_process_set_args(argc, block + 8);
-    int rc = rl_x64_start_guest(c, rl_orbis_mem(), p->entry);
+    pthread_mutex_lock(&companion_lock);
+    run->main_ctx = c;
+    pthread_mutex_unlock(&companion_lock);
+    int rc = start_companions(run, c) ? rl_x64_start_guest(c, rl_orbis_mem(), p->entry) : RL_PENDING;
     fflush(stdout);
     fflush(stderr);
     int status = 0;
@@ -987,12 +1241,22 @@ static int start(const rl_orbis_program *p)
 
 static int run_program(void *arg)
 {
-    const rl_orbis_program *p = arg;
+    companion_run *run = arg;
+    const rl_orbis_program *p = run->program;
+    if (run->count) {
+        run->state = calloc(run->count, sizeof *run->state);
+        if (run->state)
+            for (size_t i = 0; i < run->count; i++)
+                atomic_init(&run->state[i], COMP_PENDING);
+    }
+    pthread_mutex_lock(&companion_lock);
+    companion_inventory = run;
+    pthread_mutex_unlock(&companion_lock);
     if (p->gfx10) {
         rl_orbis_wave_start(p);
         rl_orbis_videoout_title(p->name);
     }
-    int r = start(p);
+    int r = start(run);
     if (p->missing_data_count) {
         __atomic_store_n(&g_data_faults, NULL, __ATOMIC_SEQ_CST);
         while (__atomic_load_n(&g_data_fault_readers, __ATOMIC_SEQ_CST))
@@ -1024,10 +1288,23 @@ static int run_program(void *arg)
     rl_orbis_sysmodule_reset();
     rl_orbis_dialogs_reset();
     rl_orbis_process_set_args(-1, 0);
+    pthread_mutex_lock(&companion_lock);
+    companion_inventory = NULL;
+    pthread_mutex_unlock(&companion_lock);
+    free(run->state);
     return r;
 }
 
 int rl_orbis_run(const rl_orbis_program *p)
 {
-    return p->gfx10 ? rl_window_main(run_program, (void *)p) : run_program((void *)p);
+    companion_run run = { .program = p };
+    return p->gfx10 ? rl_window_main(run_program, &run) : run_program(&run);
+}
+
+int rl_orbis_run_with_companions(const rl_orbis_program *p, const rl_orbis_companion *companions, size_t count)
+{
+    if (count && !companions)
+        return 64;
+    companion_run run = { .program = p, .rows = companions, .count = count };
+    return p->gfx10 ? rl_window_main(run_program, &run) : run_program(&run);
 }

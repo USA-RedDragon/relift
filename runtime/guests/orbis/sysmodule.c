@@ -11,6 +11,7 @@
  * Relift infers this behavior for other accepted IDs, without releasing native preloads.
  */
 #include "orbis_int.h"
+#include "orbis_companion.h"
 #include "hle_handlers.h"
 
 #include <inttypes.h>
@@ -72,6 +73,13 @@ uint64_t h_sceSysmoduleIsLoaded(rl_orbis_call *k)
     if (id == 0 || id == 0x7fff || invalid_module(id))
         return SYSMODULE_INVALID;
     struct sysmodule *m = find_module(id);
+    const char *name = m ? m->name : NULL;
+    enum rl_orbis_companion_load bundled = rl_orbis_sysmodule_companion(id, &name, NULL);
+    if (bundled == RL_COMPANION_READY)
+        return 0;
+    if (bundled != RL_COMPANION_ABSENT)
+        rl_orbis_stop_import_args_detail(k->a, "orbis-sysmodule", "sceSysmoduleIsLoaded",
+                                         "bundled module status is not verified", name);
     if (m) {
         const unsigned state = atomic_load(&m->state);
         if ((state & COUNT_MASK) || m->initial == PRELOADED)
@@ -92,7 +100,14 @@ static uint64_t transition(rl_orbis_call *k, const char *api, bool load)
     if (invalid_module(id))
         return SYSMODULE_INVALID;
     struct sysmodule *m = find_module(id);
-    if (m && id != 0x0115) {
+    const char *name = m ? m->name : NULL;
+    enum rl_orbis_companion_load bundled = rl_orbis_sysmodule_companion(id, &name, load ? k->c : NULL);
+    if (load && (bundled == RL_COMPANION_READY || bundled == RL_COMPANION_LEAVING))
+        return 0;
+    if (bundled != RL_COMPANION_ABSENT)
+        rl_orbis_stop_import_args_detail(k->a, "orbis-sysmodule", api,
+                                         load ? "bundled module start is not verified" : "bundled module unload is not verified", name);
+    if (m) {
         unsigned state = atomic_load(&m->state);
         for (;;) {
             const unsigned refs = state & COUNT_MASK;
@@ -111,8 +126,7 @@ static uint64_t transition(rl_orbis_call *k, const char *api, bool load)
             }
         }
     }
-    const char *reason = id == 0x0115 ? "bundled module start is not verified" : "module transition is not verified";
-    rl_orbis_stop_import_args_detail(k->a, "orbis-sysmodule", api, reason, m ? m->name : NULL);
+    rl_orbis_stop_import_args_detail(k->a, "orbis-sysmodule", api, "module transition is not verified", name);
 }
 
 uint64_t h_sceSysmoduleLoadModule(rl_orbis_call *k)

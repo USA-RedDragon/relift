@@ -8,6 +8,7 @@
  * links the core, the x86-64 layer and the orbis layer only.
  */
 #include "orbis_int.h"
+#include "orbis_companion.h"
 #include "core.h"
 #include "agc_tess.h"
 #include "data_sha256.h"
@@ -2379,6 +2380,143 @@ static int run_it(void *a)
     if (r->reports)
         rl_report_set_dir(r->reports);
     return rl_orbis_run(r->p);
+}
+
+enum { COMP_A = CODE + 0x10000, COMP_B = CODE + 0x20000, COMP_LOG = DATA + 0xbf0, COMP_MODE = COMP_LOG + 8 };
+
+static uint64_t companion_a_init(rl_ctx *c, uint8_t *mem)
+{
+    const bool zero_args = !c->r[RL_X64_RDI] && !c->r[RL_X64_RSI] && !c->r[RL_X64_RDX];
+    rl_st64(mem, COMP_LOG, rl_ld64(mem, COMP_LOG) * 10 + (zero_args ? 1 : 9));
+    c->r[RL_X64_RAX] = 0;
+    return pop64(c, mem);
+}
+
+static uint64_t companion_b_init(rl_ctx *c, uint8_t *mem)
+{
+    rl_st64(mem, COMP_LOG, rl_ld64(mem, COMP_LOG) * 10 + 2);
+    c->r[RL_X64_RAX] = rl_ld64(mem, COMP_MODE) == 1 ? 17 : 0;
+    return pop64(c, mem);
+}
+
+static uint64_t companion_main(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t mode = rl_ld64(mem, COMP_MODE);
+    if (mode == 5 || mode == 6 || mode == 12 || mode == 13 || mode == 14) {
+        const rl_orbis_hle *load = rl_orbis_hle_find(table_nid("sceSysmoduleLoadModule"));
+        rl_orbis_call call = { .c = c, .mem = mem, .a = { 0x0115 } };
+        bool loaded = (mode != 14 || rl_ld64(mem, COMP_LOG) == 2) && load && load->fn(&call) == 0;
+        if (loaded && (mode == 12 || mode == 14)) {
+            const rl_orbis_hle *status = rl_orbis_hle_find(table_nid("sceSysmoduleIsLoaded"));
+            loaded = status && status->fn(&call) == 0 && load->fn(&call) == 0 && rl_ld64(mem, COMP_LOG) == (mode == 14 ? 2 : 12);
+        }
+        c->r[RL_X64_RDI] = loaded ? 43 : 44;
+    } else {
+        const uint64_t expected = mode < 2 ? 12 : mode == 2 || mode == 4 || mode >= 9 ? 1 : 0;
+        c->r[RL_X64_RDI] = rl_ld64(mem, COMP_LOG) == expected ? 43 : 44;
+    }
+    CALL_SLOT(SLOT_EXIT, CODE + 1, CODE);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+typedef struct companion_test_run {
+    const rl_orbis_program *program;
+    const rl_orbis_companion *rows;
+    size_t count;
+} companion_test_run;
+
+static int run_companion_test(void *arg)
+{
+    const companion_test_run *run = arg;
+    return rl_orbis_run_with_companions(run->program, run->rows, run->count);
+}
+
+TEST(orbis_companions_initialize_dependency_first_before_main)
+{
+    rl_orbis_segment segs[4];
+    fill_segments(segs);
+    segs[2] = (rl_orbis_segment){ COMP_A, 0x4000, NULL, 0, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC };
+    segs[3] = (rl_orbis_segment){ COMP_B, 0x4000, NULL, 0, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC };
+    const rl_fn_entry fns[] = {
+        { CODE, 0x10, 0, companion_main }, { COMP_A, 0x10, 0, companion_a_init }, { COMP_B, 0x10, 0, companion_b_init },
+        { COMP_B + 0x20, 0x10, RL_FN_FRAGMENT, companion_b_init },
+        { COMP_B + 0x40, 0x10, RL_FN_RANGE, companion_b_init },
+    };
+    const rl_unit unit = { .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx),
+        .fn_count = sizeof fns / sizeof fns[0], .fns = fns, .name = "companions" };
+    const rl_unit *const units[] = { &unit };
+    const rl_orbis_import imports[] = { { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" } };
+    rl_orbis_program p = make_program(segs, imports, 1, NULL, 0);
+    p.segment_count = 4;
+    p.units = units;
+    p.unit_count = 1;
+    p.code_hi = COMP_B + 0x4000;
+    const rl_orbis_image_segment ranges[] = {
+        { CODE, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC },
+        { COMP_A, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC },
+        { COMP_B, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC },
+    };
+    const rl_orbis_image images[] = {
+        { .base = CODE, .segments = &ranges[0], .segment_count = 1 },
+        { .base = COMP_A, .segments = &ranges[1], .segment_count = 1 },
+        { .base = COMP_B, .segments = &ranges[2], .segment_count = 1 },
+    };
+    p.images = images;
+    p.image_count = sizeof images / sizeof images[0];
+    const size_t a_dep = 0, b_dep = 1;
+    const char *const expected[] = { NULL, "b: initializer returned 17", NULL, "companion dependency cycle",
+        "b: initializer is not a mapped lifted entry", "sceSysmoduleLoadModule: bundled module start is not verified",
+        "bundled module start is not verified", "companion TLS and DT_PREINIT_ARRAY are not initialized", "encrypted or compressed",
+        "b: initializer is not a mapped lifted entry", "b: initializer is not a mapped lifted entry",
+        "b: init array is not readable companion storage", NULL, "bundled module start is not verified", "a: companion TLS is not initialized" };
+    for (size_t i = 0; i < sizeof expected / sizeof expected[0]; i++) {
+        rl_orbis_companion rows[] = {
+            { .name = "b", .image_base = COMP_B, .entry = COMP_B, .dependencies = &b_dep, .dependency_count = 1, .startup = true },
+            { .name = "a", .image_base = COMP_A, .init = COMP_A, .startup = true },
+        };
+        if (i == 2)
+            rows[0].entry = 0;
+        else if (i == 3) {
+            rows[1].dependencies = &a_dep;
+            rows[1].dependency_count = 1;
+        } else if (i == 4)
+            rows[0].entry++;
+        else if (i == 5 || i == 12 || i == 14) {
+            rows[0].name = "libSceNpCppWebApi";
+            rows[0].sysmodule_id = 0x0115;
+            rows[0].startup = i == 14;
+            rows[0].entry = 0;
+            rows[0].init = COMP_B;
+            rows[0].needs_tls = i == 5;
+            if (i == 14) {
+                rows[0].dependencies = NULL;
+                rows[0].dependency_count = 0;
+                rows[1].needs_tls = true;
+            }
+        } else if (i == 7) {
+            rows[1].needs_tls = true;
+            rows[1].preinit.size = 8;
+        } else if (i == 8)
+            rows[1].unavailable = "encrypted or compressed";
+        else if (i == 9)
+            rows[0].entry = COMP_B + 0x20;
+        else if (i == 10)
+            rows[0].entry = COMP_B + 0x41;
+        else if (i == 11) {
+            rows[0].entry = 0;
+            rows[0].init_array = (rl_orbis_image_range){ COMP_MODE + 8, 8 };
+        }
+        rl_st64(g_data, COMP_MODE - DATA, i);
+        rl_st64(g_data, COMP_MODE + 8 - DATA, COMP_B);
+        companion_test_run a = { &p, rows, i == 13 ? 0 : 2 };
+        char out[8192];
+        int status = in_child(run_companion_test, &a, out, sizeof out);
+        const int expected_status = i == 5 || i == 6 || i == 13 ? 70 : 43;
+        if (status != expected_status || (expected[i] && !strstr(out, expected[i])))
+            fprintf(stderr, "companion test mode %zu\n%s", i, out);
+        CHECK_EQ(status, expected_status);
+        CHECK(expected[i] ? strstr(out, expected[i]) != NULL : strstr(out, "warn orbis-companion") == NULL);
+    }
 }
 
 TEST(orbis_ps5_stack_guard_is_initialized_before_both_modules_read_it)
