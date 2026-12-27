@@ -107,7 +107,7 @@ typedef struct pica {
     pass passes[MAX_PASSES];
     uint32_t npasses;
     rlvk_handle dsl, layout, dpool, cpool, cmd, fence;
-    rlvk_handle samplers[3][64];
+    rlvk_handle samplers[3][128];
     rlvk_buf arena, stage, rb, geo;
     size_t arena_used, stage_used, geo_used;
     pipe computes[MAX_COMPUTE];
@@ -701,6 +701,8 @@ static rlvk_handle sampler(const rlpc_texture *t)
     static const int32_t wrap[4] = { GXV_ADDRESS_CLAMP_TO_EDGE, ADDRESS_CLAMP_TO_BORDER, GXV_ADDRESS_REPEAT,
                                      GXV_ADDRESS_MIRRORED_REPEAT };
     unsigned i = (t->wrap_s & 3u) * 16u + (t->wrap_t & 3u) * 4u + (t->mag_linear ? 2u : 0u) + (t->min_linear ? 1u : 0u);
+    if (t->mip_linear)
+        i += 64u;
     unsigned border = BORDER_TRANSPARENT_BLACK;
     if (t->faces == 1 && (t->wrap_s == 1 || t->wrap_t == 1)) {
         const uint8_t *c = t->border;
@@ -719,7 +721,7 @@ static rlvk_handle sampler(const rlpc_texture *t)
     rlvk_sampler_create_info si = { .sType = RLVK_ST_SAMPLER_CREATE_INFO,
                                     .magFilter = t->mag_linear ? FILTER_LINEAR : GXV_FILTER_NEAREST,
                                     .minFilter = t->min_linear ? FILTER_LINEAR : GXV_FILTER_NEAREST,
-                                    .mipmapMode = MIPMAP_LINEAR,
+                                    .mipmapMode = t->mip_linear ? MIPMAP_LINEAR : 0,
                                     .addressModeU = wrap[t->wrap_s & 3u],
                                     .addressModeV = wrap[t->wrap_t & 3u],
                                     .addressModeW = GXV_ADDRESS_CLAMP_TO_EDGE,
