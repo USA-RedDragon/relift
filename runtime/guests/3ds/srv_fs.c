@@ -26,6 +26,7 @@
 #include "services.h"
 
 #include <relift/filesave.h>
+#include <relift/settings.h>
 #include "save_journal.h"
 
 #include <dirent.h>
@@ -102,6 +103,7 @@ static struct {
 } F;
 
 static char g_romfs[PATH_MAX];
+static bool g_warned;
 static char g_name[128] = "program";
 
 void ctr_fs_configure(const char *romfs, const char *name)
@@ -116,6 +118,7 @@ void ctr_fs_configure(const char *romfs, const char *name)
         g_name[n++] = keep ? ch : '_';
     }
     g_name[n] = 0;
+    g_warned = false;
 }
 
 static void fresh(void)
@@ -153,23 +156,42 @@ static uint32_t host_error(int e)
     }
 }
 
-/** @brief Makes dir and its parents. */
-static bool make_dirs(const char *dir)
+static fs_handle walk_host_root(const char *path, bool create);
+
+static bool project_dir(const char *leaf, const char *legacy, char *out, size_t size)
 {
-    char probe[PATH_MAX];
-    if (snprintf(probe, sizeof probe, "%s/x", dir) >= (int)sizeof probe)
+    const char *id = rl_settings_game();
+    char name[128], root[PATH_MAX];
+    if (!id || !*id || id[strspn(id, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-")] ||
+        snprintf(name, sizeof name, "3ds-%s", id) >= (int)sizeof name ||
+        !rl_file_save_path(root, sizeof root, name, "") || !rl_file_save_path_in(out, size, root, leaf))
         return false;
-    if (!rl_file_save_make_parents(probe))
-        return false;
-    struct stat st;
-    return stat(dir, &st) == 0 && S_ISDIR(st.st_mode);
+    if (!g_warned) {
+        fs_handle dir = walk_host_root(out, false);
+        if (dir != FS_HANDLE_INVALID) {
+            fs_host_close(dir);
+        } else if (errno == ENOENT) {
+            char old[PATH_MAX], base[sizeof g_name + 64];
+            snprintf(base, sizeof base, "%s-%s", g_name, legacy);
+            if (rl_file_save_path(old, sizeof old, base, "")) {
+                dir = walk_host_root(old, false);
+                if (dir != FS_HANDLE_INVALID) {
+                    fs_host_close(dir);
+                    fprintf(stderr, "relift-3ds: legacy folder %s left untouched; new folder: %s\n", old, out);
+                    g_warned = true;
+                }
+            }
+        }
+    }
+    return true;
 }
 
-static bool named_dir(const char *suffix, char *out, size_t size)
+static bool extra_dir(uint8_t media, uint32_t hi, uint32_t lo, char *out, size_t size)
 {
-    char name[sizeof g_name + 64];
-    snprintf(name, sizeof name, "%s-%s", g_name, suffix);
-    return rl_file_save_path(out, size, name, "");
+    char leaf[48], legacy[48];
+    snprintf(leaf, sizeof leaf, "extdata/%u-%08x%08x", (unsigned)media, hi, lo);
+    snprintf(legacy, sizeof legacy, "extdata-%08x%08x", hi, lo);
+    return project_dir(leaf, legacy, out, size);
 }
 
 bool ctr_fs_host_dir(uint32_t archive, char *out, size_t size)
@@ -177,9 +199,9 @@ bool ctr_fs_host_dir(uint32_t archive, char *out, size_t size)
     switch (archive) {
     case AR_SDMC:
     case AR_SDMC_WRITE_ONLY:
-        return named_dir("sdmc", out, size);
+        return project_dir("sdmc", "sdmc", out, size);
     case AR_SAVEDATA:
-        return named_dir("save", out, size);
+        return project_dir("savedata", "save", out, size);
     default:
         return false;
     }
@@ -436,16 +458,6 @@ static fs_archive *archive_of(uint32_t lo, uint32_t hi)
         if (F.ar[i].used && F.ar[i].handle == h)
             return &F.ar[i];
     return NULL;
-}
-
-static bool exists(const char *p, bool *dir)
-{
-    struct stat st;
-    if (stat(p, &st) != 0)
-        return false;
-    if (dir)
-        *dir = S_ISDIR(st.st_mode);
-    return true;
 }
 
 /** @name File sessions. */
@@ -989,13 +1001,17 @@ static uint32_t open_archive(ctr_call *k, uint32_t id, uint32_t type, uint32_t s
         memcpy(b, path, 12);
         uint32_t lo = b[4] | (uint32_t)b[5] << 8 | (uint32_t)b[6] << 16 | (uint32_t)b[7] << 24;
         uint32_t hi = b[8] | (uint32_t)b[9] << 8 | (uint32_t)b[10] << 16 | (uint32_t)b[11] << 24;
-        char suffix[48];
-        snprintf(suffix, sizeof suffix, "extdata-%08x%08x", hi, lo);
-        bool dir = false;
-        if (!named_dir(suffix, a->root, sizeof a->root))
+        if (!extra_dir(b[0], hi, lo, a->root, sizeof a->root))
             return FS_IO;
-        if (!exists(a->root, &dir) || !dir)
-            return FS_NOT_FOUND;
+        fs_handle dir = file_root(a->root);
+        if (dir == FS_HANDLE_INVALID) {
+            if (errno == ENOSYS) {
+                *stop = ctr_unsupported(k, "host handle-relative 3DS extdata root");
+                return CTR_OK;
+            }
+            return host_error(errno);
+        }
+        fs_host_close(dir);
         break;
     }
     default:
@@ -1496,12 +1512,19 @@ static int fs_get_free_bytes(ctr_call *k)
 static int fs_sdmc_resource(ctr_call *k)
 {
     char dir[PATH_MAX];
-    uint64_t total = 0x80000000ull, avail = 0x40000000ull;
-    struct statvfs sv;
-    if (ctr_fs_host_dir(AR_SDMC, dir, sizeof dir) && make_dirs(dir) && rl_statvfs_fn(dir, &sv) == 0) {
-        total = (uint64_t)sv.f_blocks * sv.f_frsize;
-        avail = (uint64_t)sv.f_bavail * sv.f_frsize;
+    uint64_t total, avail;
+    if (!ctr_fs_host_dir(AR_SDMC, dir, sizeof dir))
+        return ctr_reply(k, FS_IO, 1);
+    fs_handle root = walk_host_root(dir, true);
+    int e = errno;
+    if (root != FS_HANDLE_INVALID) {
+        e = fs_host_space(root, true, &total) || fs_host_space(root, false, &avail) ? errno : 0;
+        fs_host_close(root);
     }
+    if (e == ENOSYS)
+        return ctr_unsupported(k, "host handle-relative 3DS SD capacity");
+    if (e)
+        return ctr_reply(k, host_error(e), 1);
     uint64_t cluster = 0x8000;
     uint64_t t = total / cluster, f = avail / cluster;
     k->cmd[2] = 0x200;
@@ -1517,10 +1540,16 @@ static int fs_is_sdmc_writable(ctr_call *k) { return word(k, 1); }
 static int fs_create_ext_save_data(ctr_call *k)
 {
     uint32_t lo = k->cmd[2], hi = k->cmd[3];
-    char suffix[48], dir[PATH_MAX];
-    snprintf(suffix, sizeof suffix, "extdata-%08x%08x", hi, lo);
-    if (!named_dir(suffix, dir, sizeof dir) || !make_dirs(dir))
+    char dir[PATH_MAX];
+    if (!extra_dir((uint8_t)k->cmd[1], hi, lo, dir, sizeof dir))
         return ctr_reply(k, FS_IO, 1);
+    fs_handle root = walk_host_root(dir, true);
+    if (root == FS_HANDLE_INVALID) {
+        if (errno == ENOSYS)
+            return ctr_unsupported(k, "host handle-relative 3DS create extdata");
+        return ctr_reply(k, host_error(errno), 1);
+    }
+    fs_host_close(root);
     ctr_reply(k, CTR_OK, 1);
     ctr_reply_mapped(k, 0);
     return 0;
@@ -1529,9 +1558,8 @@ static int fs_create_ext_save_data(ctr_call *k)
 static int fs_delete_ext_save_data(ctr_call *k)
 {
     uint32_t lo = k->cmd[2], hi = k->cmd[3];
-    char suffix[48], dir[PATH_MAX];
-    snprintf(suffix, sizeof suffix, "extdata-%08x%08x", hi, lo);
-    if (!named_dir(suffix, dir, sizeof dir))
+    char dir[PATH_MAX];
+    if (!extra_dir((uint8_t)k->cmd[1], hi, lo, dir, sizeof dir))
         return ctr_reply(k, FS_NOT_FOUND, 1);
     char *slash = strrchr(dir, '/');
     const char *name = slash ? slash + 1 : dir;

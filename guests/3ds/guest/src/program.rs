@@ -410,7 +410,7 @@ fn c_string(s: &str) -> String {
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn program_c(
-    title: &str,
+    (title, project): (&str, &str),
     lifted: &Lifted,
     segs: &[Segment],
     entry: u32,
@@ -486,10 +486,11 @@ pub fn program_c(
     };
     let _ = write!(
         s,
-        "static const rl_3ds_program prog = {{ {}, units, {}u, segs, {}u, {entry:#x}u, {priority}, {stack:#x}u, {list}, {}, {font_ref} }};\n\
+        "static const rl_3ds_program prog = {{ {}, {}, units, {}u, segs, {}u, {entry:#x}u, {priority}, {stack:#x}u, {list}, {}, {font_ref} }};\n\
          extern int relift_info_main(void);\n\
          int main(int argc, char **argv)\n{{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    return rl_finish_main(rl_3ds_main(&prog, argc, argv));\n}}\n",
         c_string(title),
+        c_string(project),
         lifted.units.len(),
         segs.len(),
         romfs.map_or_else(|| "NULL".to_string(), c_string),

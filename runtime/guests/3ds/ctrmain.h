@@ -37,6 +37,8 @@ typedef struct rl_3ds_font {
 typedef struct rl_3ds_program {
     /** @brief The title, for reports. */
     const char *title;
+    /** @brief Identity of the canonical project directory, independent of the display title. */
+    const char *project;
     const rl_unit *const *units;
     uint32_t unit_count;
     /** @brief The code set: text, rodata, data with bss. */

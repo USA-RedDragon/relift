@@ -10,9 +10,8 @@
 #include <stdint.h>
 
 /**
- * @brief The program's RomFS (a file holding its level 3 image, NULL for none; RELIFT_ROMFS overrides it) and the name
- * its host directories are kept under (the title; NULL keeps "program"): the SD card in <save folder>/<name>-sdmc, the
- * save data in <name>-save and the extra data in <name>-extdata-<id>.
+ * @brief Configure RomFS and the legacy display title. New archives live below 3ds-<project>
+ * in the selected save directory. Never import an old title-based archive automatically.
  */
 void ctr_fs_configure(const char *romfs, const char *name);
 

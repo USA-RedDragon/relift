@@ -63,6 +63,7 @@ static bool boot(void)
     const rl_unit *list[] = { &u };
     if (rl_units_register(list, 1) != 0)
         return false;
+    rl_settings_set_game("fixture");
     ctr_process_init();
     ctr_services_install();
     if (ctr_mem_init(g_segs, 2, 0x10000) != 0)
@@ -850,7 +851,11 @@ TEST(fs_delete_extdata_unlinks_only_the_link)
     rl_settings_declare_runtime();
     CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
     ctr_fs_configure(NULL, "extra");
-    snprintf(tree, sizeof tree, "%s/extra-extdata-0000000000001234", dir);
+    snprintf(tree, sizeof tree, "%s/3ds-fixture", dir);
+    CHECK_EQ(mkdir(tree, 0700), 0);
+    snprintf(tree, sizeof tree, "%s/3ds-fixture/extdata", dir);
+    CHECK_EQ(mkdir(tree, 0700), 0);
+    snprintf(tree, sizeof tree, "%s/3ds-fixture/extdata/1-0000000000001234", dir);
     snprintf(other, sizeof other, "%s/other", dir);
     snprintf(link, sizeof link, "%s/link", tree);
     snprintf(sentinel, sizeof sentinel, "%s/sentinel", other);
@@ -888,6 +893,8 @@ TEST(fs_savedata_publishes_only_whole_generations)
     CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
     ctr_fs_configure(NULL, "journal");
     CHECK(ctr_fs_host_dir(4, save, sizeof save));
+    snprintf(other, sizeof other, "%s/3ds-fixture", dir);
+    CHECK_EQ(mkdir(other, 0700), 0);
     snprintf(first, sizeof first, "%s/a", save);
     snprintf(second, sizeof second, "%s/b", save);
     snprintf(other, sizeof other, "%s/other", dir);
@@ -1079,6 +1086,8 @@ TEST(fs_sdmc_archive_root_does_not_follow_host_links)
     CHECK(access(escaped, F_OK) != 0);
     CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
     CHECK(ctr_fs_host_dir(9, root, sizeof root));
+    snprintf(escaped, sizeof escaped, "%s/3ds-fixture", dir);
+    CHECK_EQ(mkdir(escaped, 0700), 0);
     if (!T_FIXTURE(symlink(outside, root) == 0))
         return;
     CHECK_EQ(sdmc_archive(c, fs, 9, &hi), 0u);

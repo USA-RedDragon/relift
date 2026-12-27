@@ -97,6 +97,7 @@ int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
         return fail("cannot open the --debug-out file");
     if (!rl_cfg()->loaded)
         rl_config_load();
+    rl_settings_set_game(p->project);
     rl_settings_args(argc, argv);
     ctr_pica_require();
     static const rl_guest_desc guest = { .name = "3ds", .page_size = CTR_PAGE, .address_bits = 32, .tick_hz = CTR_TICK_HZ };

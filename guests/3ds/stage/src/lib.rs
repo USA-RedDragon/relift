@@ -501,6 +501,8 @@ pub fn build(
     } else {
         p.title.clone()
     };
+    let project = relift_stage::canonical(Path::new("."))?;
+    let id = relift_3ds::program::sha256_hex(project.as_os_str().as_encoded_bytes());
     let romfs_file = out.join("romfs.bin");
     let romfs = match relift_3ds::program::romfs_level3(&p.bytes)? {
         Some(level3) => {
@@ -550,7 +552,7 @@ pub fn build(
         (
             "program.c",
             relift_3ds::program::program_c(
-                &title,
+                (&title, &id),
                 &lifted,
                 &segs,
                 proc_info.entry,
@@ -772,7 +774,7 @@ mod tests {
             unlifted: Vec::new(),
         };
         let with = relift_3ds::program::program_c(
-            "t",
+            ("t", "project-id"),
             &lifted,
             &[],
             0x100000,
@@ -786,9 +788,10 @@ mod tests {
             with.contains("rl_3ds_user_font, 0x4000u, font_pointers, 2u, 2u"),
             "{with}"
         );
+        assert!(with.contains("\"project-id\", units,"), "{with}");
         assert!(with.contains(", &font };"), "{with}");
         let without = relift_3ds::program::program_c(
-            "t",
+            ("t", "project-id"),
             &lifted,
             &[],
             0x100000,
