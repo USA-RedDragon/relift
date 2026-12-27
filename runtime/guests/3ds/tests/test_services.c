@@ -19,6 +19,7 @@
 
 #include <string.h>
 #if !defined(_WIN32)
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -796,6 +797,52 @@ TEST(fs_deletes_entries_only_inside_owned_directories)
     CHECK_EQ(out[1], CTR_OK);
     snprintf(local, sizeof local, "%s%s", sd, path);
     CHECK(access(local, F_OK) != 0);
+}
+
+TEST(fs_recursive_delete_does_not_follow_directory_links)
+{
+    char dir[512], sd[600], tree[640], outside[640], name[700], sentinel[700], text[32];
+    if (!T_FIXTURE(t_fixture_mkdtemp(dir, sizeof dir, "rl_3ds_tree_XXXXXX")) || !T_FIXTURE(boot()))
+        return;
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
+    ctr_fs_configure(NULL, "tree test");
+    rl_ctx *c = caller();
+    uint32_t fs = service(c, "fs:USER"), hi = 0, lo = sdmc_archive(c, fs, 9, &hi);
+    CHECK(lo != 0);
+    if (!T_FIXTURE(ctr_fs_host_dir(9, sd, sizeof sd)))
+        return;
+    snprintf(tree, sizeof tree, "%s/tree", sd);
+    snprintf(outside, sizeof outside, "%s/other", dir);
+    if (!T_FIXTURE(mkdir(tree, 0700) == 0) || !T_FIXTURE(mkdir(outside, 0700) == 0))
+        return;
+    snprintf(sentinel, sizeof sentinel, "%s/sentinel", outside);
+    FILE *f = fopen(sentinel, "wb");
+    if (!T_FIXTURE(f != NULL))
+        return;
+    fputs("outside", f);
+    fclose(f);
+    snprintf(name, sizeof name, "%s/link", tree);
+    if (!T_FIXTURE(symlink(outside, name) == 0))
+        return;
+    snprintf(name, sizeof name, "%s/nested", tree);
+    if (!T_FIXTURE(mkdir(name, 0700) == 0))
+        return;
+    uint32_t result;
+    CHECK(open_file(c, fs, lo, hi, "/tree/nested/file", 6, &result) != 0);
+    uint32_t d = text_at(BUF + 0x900u, "/tree", 0), out[16];
+    uint32_t cmd[] = { 0x08070142u, 0, lo, hi, 3, 6, d, BUF + 0x900u };
+    CHECK_EQ(request(c, fs, cmd, 8, out), RL_OK);
+    bool outside_survived = host_text(sentinel, text, sizeof text);
+    CHECK(outside_survived);
+    CHECK(!strcmp(text, "outside"));
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK(access(tree, F_OK) != 0);
+    cmd[5] = 2;
+    cmd[6] = text_at(BUF + 0x900u, "/", 0);
+    CHECK_EQ(request(c, fs, cmd, 8, out), RL_OK);
+    CHECK(out[1] != CTR_OK);
+    CHECK(access(sd, F_OK) == 0);
 }
 #endif
 
