@@ -203,6 +203,28 @@ fn mips_o32_little_endian_hilo() {
     );
 }
 
+#[test]
+fn mips_o32_big_endian_conditional_traps() {
+    check_program(
+        "mips",
+        4001,
+        include_bytes!("mips_trap.S"),
+        b"mips trap\n",
+        18,
+    );
+}
+
+#[test]
+fn mips_o32_little_endian_conditional_traps() {
+    check_program(
+        "mipsel",
+        4246,
+        include_bytes!("mips_trap.S"),
+        b"mips trap\n",
+        18,
+    );
+}
+
 fn check_program(arch: &str, exit_nr: u32, assembly: &[u8], stdout: &[u8], code: i32) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
