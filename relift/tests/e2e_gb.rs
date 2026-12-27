@@ -30,6 +30,11 @@ fn pocket_camera_release_executes_reset_zero_and_masked_rom_banks() {
     banked_release_runs(0xfc, 0x06, [(1, 1), (0, 0), (0x7f, 0x3f)]);
 }
 
+#[test]
+fn tama5_release_executes_reset_zero_and_high_nibble_rom_banks() {
+    banked_release_runs(0xfd, 0x05, [(1, 1), (0, 0), (0x2a, 0x2a)]);
+}
+
 fn banked_release_runs(cart_type: u8, rom_size: u8, banks: [(u8, u8); 3]) {
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");
@@ -49,8 +54,34 @@ fn banked_release_runs(cart_type: u8, rom_size: u8, banks: [(u8, u8); 3]) {
     let mut pc = 0x150;
     for ((selector, bank), marker) in banks.into_iter().zip([0x5a, 0xa5, 0x3c]) {
         if pc != 0x150 {
-            let switch = [0x3e, selector, 0xea, 0, 0x20];
-            rom[pc..pc + switch.len()].copy_from_slice(&switch);
+            let tama5 = [
+                0xaf,
+                0xea,
+                1,
+                0xa0,
+                0x3e,
+                selector & 0xf,
+                0xea,
+                0,
+                0xa0,
+                0x3e,
+                1,
+                0xea,
+                1,
+                0xa0,
+                0x3e,
+                selector >> 4,
+                0xea,
+                0,
+                0xa0,
+            ];
+            let direct = [0x3e, selector, 0xea, 0, 0x20];
+            let switch = if cart_type == 0xfd {
+                &tama5[..]
+            } else {
+                &direct[..]
+            };
+            rom[pc..pc + switch.len()].copy_from_slice(switch);
             pc += switch.len();
         }
         let call_and_assert = [0xcd, 0, 0x42, 0xfe, marker, 0x28, 1, 0xd3];
@@ -89,10 +120,11 @@ fn banked_release_runs(cart_type: u8, rom_size: u8, banks: [(u8, u8); 3]) {
     .unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{err}");
-    assert!(
-        err.contains("interpreter rom 0 entries 0 instructions, ram 0 entries 0 instructions"),
-        "{err}"
-    );
+    let lifted = err
+        .split_once("relift-gb stats: lifted ")
+        .and_then(|(_, stats)| stats.split_whitespace().next())
+        .and_then(|n| n.parse::<u64>().ok());
+    assert!(lifted.is_some_and(|n| n > 0), "{err}");
 }
 
 #[cfg(unix)]

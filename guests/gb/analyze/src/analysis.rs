@@ -244,6 +244,7 @@ fn join(a: &Summary, b: &Summary) -> Summary {
         regs: std::array::from_fn(|i| merge_val(ra.regs[i], rb.regs[i])),
         lo: merge_bv(ra.lo, rb.lo),
         hi: merge_bv(ra.hi, rb.hi),
+        cart_selector: merge_bv(ra.cart_selector, rb.cart_selector),
         exits: a.exits.union(&b.exits).copied().collect(),
         ctx: a.ctx || b.ctx,
         touches: a.touches || b.touches,
@@ -284,6 +285,7 @@ fn summarize(o: &Outcome) -> Summary {
     let mut regs: Option<[Val; 7]> = None;
     let mut lo: Option<Bv> = None;
     let mut hi: Option<Bv> = None;
+    let mut cart_selector: Option<Bv> = None;
     for (k, s) in &o.exits {
         exits.insert(*k);
         regs = Some(match regs {
@@ -292,6 +294,8 @@ fn summarize(o: &Outcome) -> Summary {
         });
         lo = Some(lo.map_or(s.lo, |l| merge_bv(l, s.lo)));
         hi = Some(hi.map_or(s.hi, |h| merge_bv(h, s.hi)));
+        cart_selector =
+            Some(cart_selector.map_or(s.cart_selector, |b| merge_bv(b, s.cart_selector)));
     }
     let assumed = exits.is_empty()
         && (o.waits || (!o.popped_ret && !(o.unresolved.is_empty() && o.ram.is_empty())));
@@ -305,16 +309,19 @@ fn summarize(o: &Outcome) -> Summary {
     let kept = if o.touches { Bv::Unknown } else { Bv::Entry };
     let lo = lo.unwrap_or(kept);
     let hi = hi.unwrap_or(kept);
+    let cart_selector = cart_selector.unwrap_or(kept);
     let exit_dep = regs
         .iter()
         .any(|v| v.depends_on_entry() && !matches!(v, Val::Entry(_)))
         || lo == Bv::Param
-        || hi == Bv::Param;
+        || hi == Bv::Param
+        || cart_selector == Bv::Param;
     Summary {
         exits,
         regs,
         lo,
         hi,
+        cart_selector,
         ctx: o.entry_dep || o.computed_dep || o.store_dep || exit_dep || !o.escapes.is_empty(),
         touches: o.touches,
         bank_reg: o.bank_reg,
@@ -347,6 +354,7 @@ impl Driver<'_> {
         start.regs = [Val::Top; 7];
         start.lo = reset.lo;
         start.hi = reset.hi;
+        start.cart_selector = reset.cart_selector;
         self.roots.insert(Loc::fixed(0x100), start);
         self.add_entry(Loc::fixed(0x100), Origin::Root);
         for v in VECTORS {

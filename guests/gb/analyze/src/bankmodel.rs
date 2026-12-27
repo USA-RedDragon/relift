@@ -41,7 +41,8 @@ impl BankModel {
             | MapperKind::Mbc7
             | MapperKind::Huc1
             | MapperKind::Huc3
-            | MapperKind::PocketCamera => Some(BankModel {
+            | MapperKind::PocketCamera
+            | MapperKind::Tama5 => Some(BankModel {
                 kind: Some(kind),
                 banks,
             }),
@@ -100,6 +101,19 @@ impl BankModel {
         }
     }
 
+    pub(crate) fn tama5_port(&self, addr: u16) -> Option<bool> {
+        (self.kind == Some(MapperKind::Tama5) && (0xA000..0xC000).contains(&addr))
+            .then_some(addr & 1 != 0)
+    }
+
+    pub(crate) fn tama5_register(selector: u16) -> Option<BankReg> {
+        match selector {
+            0 => Some(BankReg::Lo),
+            1 => Some(BankReg::Hi),
+            _ => None,
+        }
+    }
+
     /// The register content after writing `value` to `reg`.
     #[must_use]
     pub fn register_value(&self, reg: BankReg, value: u8) -> u16 {
@@ -117,6 +131,7 @@ impl BankModel {
             (MapperKind::Mbc1M | MapperKind::Mbc2, BankReg::Lo) => v & 0x0F,
             (MapperKind::Mbc3, BankReg::Lo) => v & 0x7F,
             (MapperKind::Mbc5, BankReg::Lo) => v,
+            (MapperKind::Tama5, _) => v & 0x0F,
             (MapperKind::Mbc1 | MapperKind::Mbc1M, BankReg::Hi) => v & 3,
             (MapperKind::Mbc5, BankReg::Hi) => v & 1,
             _ => 0,
@@ -140,6 +155,7 @@ impl BankModel {
             Some(MapperKind::Mbc1) => self.banks > 32,
             Some(MapperKind::Mbc1M) => self.banks > 16,
             Some(MapperKind::Mbc5) => self.banks > 256,
+            Some(MapperKind::Tama5) => self.banks > 16 || !self.banks.is_power_of_two(),
             _ => false,
         }
     }
@@ -192,6 +208,7 @@ impl BankModel {
             Some(MapperKind::Mbc1) => (bank & 0x1F, hi(5)),
             Some(MapperKind::Mbc1M) => (bank & 0x0F, hi(4)),
             Some(MapperKind::Mbc5) => (bank & 0xFF, hi(8)),
+            Some(MapperKind::Tama5) => (bank & 0x0F, hi(4)),
             _ => (bank, 0),
         }
     }
@@ -213,6 +230,10 @@ impl BankModel {
                 Err(OutOfRange(raw))
             };
         };
+        if kind == MapperKind::Tama5 {
+            let raw = u16::from(hi & 0x0F) << 4 | (lo & 0x0F);
+            return Ok(u16::try_from(usize::from(raw) % self.banks.max(1)).unwrap_or(u16::MAX));
+        }
         if let Some(mask) = Self::direct_mask(kind) {
             let bank = usize::from(lo & mask) % self.banks.max(1);
             return Ok(u16::try_from(bank).unwrap_or(u16::MAX));

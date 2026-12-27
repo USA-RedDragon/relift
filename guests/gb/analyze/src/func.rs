@@ -35,6 +35,7 @@ pub(crate) struct Summary {
     pub regs: [Val; 7],
     pub lo: Bv,
     pub hi: Bv,
+    pub cart_selector: Bv,
     /// It has to be run inside each caller.
     pub ctx: bool,
     /// It writes a bank register, itself or through a callee.
@@ -831,6 +832,11 @@ impl<'a> Run<'a> {
             Bv::Param => Bv::Unknown,
             v => v,
         };
+        s.cart_selector = match sum.cart_selector {
+            Bv::Entry => st.cart_selector,
+            Bv::Param => Bv::Unknown,
+            v => v,
+        };
         s.kill_memory();
         s
     }
@@ -980,6 +986,7 @@ impl<'a> Run<'a> {
         norm.clear_stack();
         norm.lo = st.lo;
         norm.hi = st.hi;
+        norm.cart_selector = st.cart_selector;
         let cx = self.cx();
         for r in 0..7 {
             norm.set(

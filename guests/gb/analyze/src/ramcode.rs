@@ -274,6 +274,7 @@ struct Frame {
     sp: Sp,
     lo: Option<u16>,
     hi: Option<u8>,
+    cart_selector: Option<u8>,
     svbk: Option<u8>,
     at: u32,
     resumable: bool,
@@ -313,6 +314,7 @@ struct Path {
     pc: u16,
     lo: Option<u16>,
     hi: Option<u8>,
+    cart_selector: Option<u8>,
     svbk: Option<u8>,
     mem: Mem,
     memh: u64,
@@ -373,6 +375,7 @@ impl Path {
             self.pc = fr.ret;
             self.lo = fr.lo;
             self.hi = fr.hi;
+            self.cart_selector = fr.cart_selector;
             self.svbk = fr.svbk;
             for f in &mut self.frames {
                 f.at = self.steps;
@@ -843,14 +846,29 @@ impl Machine<'_> {
 
     fn write(&self, p: &mut Path, f: &mut Found, a: Option<u16>, b: B) {
         let Some(a) = a else { return };
-        if a < 0x8000 {
-            if let Some(reg) = self.model.classify(a) {
-                let v = b.v.map(|v| self.model.register_value(reg, v));
-                match reg {
-                    BankReg::Lo => p.lo = v,
-                    BankReg::Hi => p.hi = v.map(|v| u8::try_from(v).unwrap_or(0)),
-                }
+        let reg = match self.model.tama5_port(a) {
+            Some(true) => {
+                p.cart_selector = b.v;
+                return;
             }
+            Some(false) => {
+                let Some(selector) = p.cart_selector else {
+                    p.lo = None;
+                    p.hi = None;
+                    return;
+                };
+                BankModel::tama5_register(u16::from(selector))
+            }
+            None => self.model.classify(a),
+        };
+        if let Some(reg) = reg {
+            let v = b.v.map(|v| self.model.register_value(reg, v));
+            match reg {
+                BankReg::Lo => p.lo = v,
+                BankReg::Hi => p.hi = v.map(|v| u8::try_from(v).unwrap_or(0)),
+            }
+        }
+        if a < 0x8000 || self.model.tama5_port(a).is_some() {
             return;
         }
         if a == 0xFF70 {
@@ -1136,7 +1154,10 @@ fn state_hash(p: &Path) -> u64 {
         Sp::Unknown => 1 << 18,
     };
     h = mix(h ^ sp << 8);
-    h = mix(h ^ p.lo.map_or(0x000F_FFFF, u64::from) ^ p.hi.map_or(0x1FF, u64::from) << 20);
+    h = mix(h
+        ^ p.lo.map_or(0x000F_FFFF, u64::from)
+        ^ p.hi.map_or(0x1FF, u64::from) << 20
+        ^ p.cart_selector.map_or(0, |v| u64::from(v) + 1) << 29);
     mix(h ^ p.svbk.map_or(9, u64::from) << 40 ^ p.memh)
 }
 
@@ -1549,6 +1570,7 @@ impl Machine<'_> {
             sp: p.sp,
             lo: p.lo,
             hi: p.hi,
+            cart_selector: p.cart_selector,
             svbk: p.svbk,
             at: p.steps,
             resumable,
@@ -1871,6 +1893,7 @@ impl Machine<'_> {
                                     {
                                         p.lo = fr.lo;
                                         p.hi = fr.hi;
+                                        p.cart_selector = fr.cart_selector;
                                     }
                                     p.frames.truncate(keep);
                                 }
@@ -2014,6 +2037,8 @@ impl Machine<'_> {
             pc: at.addr,
             lo,
             hi,
+            cart_selector: (at.addr == 0x100 && self.model.tama5_port(0xA001).is_some())
+                .then_some(0),
             svbk: None,
             mem: Mem::default(),
             memh: 0,

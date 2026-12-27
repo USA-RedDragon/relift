@@ -184,6 +184,11 @@ fn walk(
                             Bv::Param => Bv::Unknown,
                             v => v,
                         };
+                        st.cart_selector = match sum.cart_selector {
+                            Bv::Entry => before.cart_selector,
+                            Bv::Param => Bv::Unknown,
+                            v => v,
+                        };
                         pc = Loc { addr: next, ..pc };
                         continue;
                     }
@@ -239,6 +244,7 @@ fn walk(
                     {
                         st.lo = Bv::Unknown;
                         st.hi = Bv::Unknown;
+                        st.cart_selector = Bv::Unknown;
                     }
                 }
                 if st.sp.is_none_or(|s| s > base + 2) {

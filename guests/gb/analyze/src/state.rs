@@ -383,6 +383,7 @@ pub(crate) struct State {
     pub ver: [u16; 7],
     pub lo: Bv,
     pub hi: Bv,
+    pub cart_selector: Bv,
     pub sp: Option<i16>,
     stack: Frame,
     pub cells: Stored,
@@ -414,6 +415,7 @@ impl State {
             ver: [0; 7],
             lo: Bv::Unknown,
             hi: Bv::Unknown,
+            cart_selector: Bv::Unknown,
             sp: Some(0),
             stack: Frame::TOP,
             cells: Stored::NONE,
@@ -435,6 +437,7 @@ impl State {
         State {
             lo: Bv::Known(lo),
             hi: Bv::Known(u16::from(hi)),
+            cart_selector: Bv::Known(0),
             ..State::blank()
         }
     }
@@ -448,6 +451,7 @@ impl State {
         }
         st.lo = Bv::Entry;
         st.hi = Bv::Entry;
+        st.cart_selector = Bv::Entry;
         let ret = Sym::at(Base::Ret, 0);
         let mut slots = [Val::Top; SLOTS];
         let at = |off: i16| (off - STACK_LO) as usize;
@@ -478,6 +482,9 @@ impl State {
         }
         if self.hi != other.hi {
             self.hi = Bv::Unknown;
+        }
+        if self.cart_selector != other.cart_selector {
+            self.cart_selector = Bv::Unknown;
         }
         if self.sp != other.sp {
             self.sp = None;
@@ -1426,24 +1433,59 @@ fn step_alu(
     }
 }
 
+fn store_bank(cx: &Ctx<'_>, st: &mut State, reg: BankReg, v: Val, events: &mut Vec<Write>) {
+    let b = match v {
+        Val::Const(c) => Bv::Known(cx.model.register_value(reg, c)),
+        Val::At(s) if s.base == Base::Abs && s.step == 0 && s.off >= 0x8000 => Bv::Cell(s.off),
+        v if v.depends_on_entry() => Bv::Param,
+        _ => Bv::Unknown,
+    };
+    match reg {
+        BankReg::Lo => st.lo = b,
+        BankReg::Hi => st.hi = b,
+    }
+    events.push(Write::Bank(BankWrite { reg, val: v }));
+}
+
 fn store(cx: &Ctx<'_>, st: &mut State, a: Addr, v: Val, events: &mut Vec<Write>) {
+    if let Addr::Abs(x) = a
+        && let Some(selector_port) = cx.model.tama5_port(x)
+    {
+        if selector_port {
+            st.cart_selector = match v {
+                Val::Const(c) => Bv::Known(u16::from(c)),
+                v if v.depends_on_entry() => Bv::Param,
+                _ => Bv::Unknown,
+            };
+            events.push(Write::Ram { addr: x, val: v });
+        } else {
+            match st.cart_selector {
+                Bv::Known(s) => {
+                    if let Some(reg) = BankModel::tama5_register(s) {
+                        store_bank(cx, st, reg, v, events);
+                    } else {
+                        events.push(Write::Ram { addr: x, val: v });
+                    }
+                }
+                selector => {
+                    let bank = if matches!(selector, Bv::Entry | Bv::Param) {
+                        Bv::Param
+                    } else {
+                        Bv::Unknown
+                    };
+                    st.lo = bank;
+                    st.hi = bank;
+                    events.push(Write::Ram { addr: x, val: v });
+                }
+            }
+        }
+        return;
+    }
     match a {
         Addr::Stack(off) => st.set_slot(off, v),
         Addr::Abs(x) if x < 0x8000 => {
             if let Some(reg) = cx.model.classify(x) {
-                let b = match v {
-                    Val::Const(c) => Bv::Known(cx.model.register_value(reg, c)),
-                    Val::At(s) if s.base == Base::Abs && s.step == 0 && s.off >= 0x8000 => {
-                        Bv::Cell(s.off)
-                    }
-                    v if v.depends_on_entry() => Bv::Param,
-                    _ => Bv::Unknown,
-                };
-                match reg {
-                    BankReg::Lo => st.lo = b,
-                    BankReg::Hi => st.hi = b,
-                }
-                events.push(Write::Bank(BankWrite { reg, val: v }));
+                store_bank(cx, st, reg, v, events);
             }
         }
         Addr::Abs(x) => {
