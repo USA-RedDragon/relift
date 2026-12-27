@@ -236,6 +236,8 @@ pub struct Engine<'a> {
     ptrseen: HashSet<(Fid, Val, u32, Fid, u64)>,
     pub assumed: BTreeSet<u64>,
     pub stops: BTreeMap<u64, Stop>,
+    /// The number of abstract path visits that ended at a fault.
+    pub fault_paths: usize,
     pub invalid: BTreeMap<u64, Fid>,
     pub ram_targets: BTreeSet<(u32, &'static str)>,
     pub accesses: BTreeSet<Access>,
@@ -294,6 +296,7 @@ impl<'a> Engine<'a> {
             ptrseen: HashSet::new(),
             assumed: BTreeSet::new(),
             stops: BTreeMap::new(),
+            fault_paths: 0,
             invalid: BTreeMap::new(),
             ram_targets: BTreeSet::new(),
             accesses: BTreeSet::new(),
@@ -590,6 +593,15 @@ impl<'a> Engine<'a> {
                 }
             }
             if let Some(s) = stop {
+                if let Stop::Fault(code) = s {
+                    self.fault_paths += 1;
+                    if let Some(target) = arch.fault_target(pc, code) {
+                        self.site(pc, "exception", "vector").targets.insert(target);
+                        if arch.code(target) {
+                            self.add_frame(target, "exception", Rc::from(Vec::new()));
+                        }
+                    }
+                }
                 self.stops.insert(pc, s);
                 return;
             }
@@ -709,6 +721,7 @@ impl<'a> Engine<'a> {
                     return;
                 }
                 (Flow::Trap(_), _) => {
+                    self.fault_paths += 1;
                     self.stops.insert(pc, Stop::Fault(0));
                     return;
                 }

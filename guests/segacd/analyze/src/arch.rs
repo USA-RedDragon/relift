@@ -94,8 +94,7 @@ impl M68k {
         })
     }
 
-    fn lift_uncached(&self, pc: u64) -> Option<Rc<Insn>> {
-        let a = u32::try_from(pc).ok()?;
+    fn lift_at(&self, pc: u64, a: u32) -> Option<relift_cpu_m68k::lift::Lifted> {
         if a & 1 != 0 || !self.code(a) {
             return None;
         }
@@ -114,10 +113,13 @@ impl M68k {
             return None;
         }
         let l = relift_cpu_m68k::lift_bytes(&b, pc, &self.opts).ok()?;
-        if usize::from(l.len) > n {
-            return None;
-        }
-        let word = u16::from_be_bytes([b[0], b[1]]);
+        (usize::from(l.len) <= n).then_some(l)
+    }
+
+    fn lift_uncached(&self, pc: u64) -> Option<Rc<Insn>> {
+        let a = u32::try_from(pc).ok()?;
+        let l = self.lift_at(pc, a)?;
+        let word = u16::from_be_bytes([self.byte(a)?, self.byte(a + 1)?]);
         let ast = relift_cpu_m68k::decode(word).ast();
         let bad = matches!(l.vector, Some(v) if !(32..48).contains(&v))
             || matches!(ast, "RESET" | "STOP" | "ILLEGAL");
@@ -228,6 +230,16 @@ impl Arch for M68k {
 
     fn halt(&self) -> Option<u64> {
         Some(relift_cpu_m68k::HALT)
+    }
+
+    fn fault_target(&self, pc: u64, code: u32) -> Option<u32> {
+        let index = code.checked_sub(relift_cpu_m68k::lift::rt::SITE)?;
+        let taken = self.lift_at(
+            relift_cpu_m68k::site_addr(pc, index),
+            u32::try_from(pc).ok()?,
+        )?;
+        let target = self.long(taken.vector? * 4)? & 0xFF_FFFF;
+        (target >= self.low() && target & 1 == 0).then_some(target)
     }
 
     fn low(&self) -> u32 {

@@ -63,6 +63,7 @@ fn code_of(arch: &dyn Arch, e: &Engine<'_>, roots: &BTreeSet<u32>) -> Code {
         functions: e.funcs.clone(),
         steps: e.steps,
         truncated: e.truncated,
+        fault_paths: e.fault_paths,
         ..Code::default()
     };
     for (pc, s) in &e.indirect {

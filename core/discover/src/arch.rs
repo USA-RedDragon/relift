@@ -62,7 +62,7 @@ pub trait Arch {
     fn sp(&self) -> u16;
     /// The slots whose constant values make a call context.
     fn arg_slots(&self) -> &'static [u16];
-    /// Whether an entry slot holds an even pointer when used as one.
+    /// Whether an entry slot is likely to be a pointer for discovery heuristics.
     fn aligned(&self, slot: u8) -> bool;
     /// The instruction at block address `pc`.
     fn lift(&self, pc: u64) -> Option<Rc<Insn>>;
@@ -101,6 +101,10 @@ pub trait Arch {
     fn halts(&self, name: &str, args: &[Val]) -> bool;
     /// The block address of a halted CPU.
     fn halt(&self) -> Option<u64>;
+    /// The known handler for a fault guard at this instruction.
+    fn fault_target(&self, _pc: u64, _code: u32) -> Option<u32> {
+        None
+    }
     /// Whether to follow a table inferred from plausibility without a finite index.
     fn guess_tables(&self) -> bool {
         true

@@ -212,7 +212,6 @@ pub(crate) fn transfer<const SYMBOLIC: bool>(
     }
     let aw = arch.aw();
     let big = arch.big();
-    let aligned = |r: u8| arch.aligned(r);
     let mut vals: Vec<Val> = Vec::with_capacity(block.insts.len());
     let mut idx: Vec<bool> = Vec::with_capacity(block.insts.len());
     let mut origin: Vec<Option<(u16, u8, u32)>> = Vec::with_capacity(block.insts.len());
@@ -258,7 +257,7 @@ pub(crate) fn transfer<const SYMBOLIC: bool>(
                 is_idx = from < aw && w >= aw;
                 val::ext(*kind, g(x), from, w, aw)
             }
-            Op::Extract(x, lo) => val::extract_with(g(x), *lo, w, aw, &aligned),
+            Op::Extract(x, lo) => val::extract_with(g(x), *lo, w, aw),
             Op::Concat(h, l) => val::concat(g(h), g(l), width_of(block, *l), w, aw),
             Op::Load { addr, endian, .. } | Op::IoLoad { addr, endian, .. } => {
                 let v = load_at(arch, &out, g(addr), (w / 8) as u8, mem);

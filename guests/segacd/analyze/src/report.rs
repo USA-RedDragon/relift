@@ -55,6 +55,8 @@ pub struct Code {
     pub assumed_returns: BTreeSet<u32>,
     /// Instructions whose block ends every path through them.
     pub stops: BTreeMap<u32, Stop>,
+    /// The number of abstract path visits that ended at a fault.
+    pub fault_paths: usize,
     /// Abstract states the walk ran.
     pub steps: u64,
     /// The walk ran out of steps.
@@ -207,6 +209,13 @@ impl Report {
                 n[0], n[1], n[2], n[3]
             );
         }
+        let _ = writeln!(
+            t,
+            "discovery paths ending on a fault: {} main, {} sub, {} resident sub",
+            self.main.fault_paths,
+            self.sub.fault_paths,
+            self.sub_release.as_ref().map_or(0, |sub| sub.fault_paths),
+        );
         match &self.sub_image {
             Some(i) => {
                 let (lo, hi) = i.extent.unwrap_or((0, 0));

@@ -5,6 +5,58 @@
 
 use relift_segacd_analyze::{Config, Open, PRG_RAM_LEN, Report, analyze};
 
+#[test]
+fn unknown_data_addresses_keep_main_and_sub_fallthroughs() {
+    for op in [0x2010, 0x2080, 0x5290] {
+        let mut rom = Img(vec![0; 0x2_0000]);
+        rom.long(0, 0xFF_FE00);
+        rom.long(4, 0x200);
+        rom.words(0x200, &[0x4E71; 21]);
+        rom.words(
+            0x22A,
+            &[0x2039, 0x00A1, 0, 0x2040, 0x5288, op, 0x7042, 0x60FE],
+        );
+        let report = analyze(&rom.0, Config::default());
+        assert_eq!(report.main.instructions.get(&0x234), Some(&2));
+        assert_eq!(
+            report.main.instructions.get(&0x236),
+            Some(&2),
+            "{:?}",
+            report.main.stops
+        );
+        assert!(!report.main.stops.contains_key(&0x234));
+
+        let mut rom = Img(bios());
+        rom.words(
+            SUB_SRC + SUB_RESET,
+            &[0x2039, 0x00FD, 0, 0x2040, 0x5288, op, 0x7042, 0x60FE],
+        );
+        let report = analyze(&rom.0, Config::default());
+        assert_eq!(report.sub.instructions.get(&(SUB_RESET + 10)), Some(&2));
+        assert_eq!(report.sub.instructions.get(&(SUB_RESET + 12)), Some(&2));
+        assert!(!report.sub.stops.contains_key(&(SUB_RESET + 10)));
+    }
+}
+
+#[test]
+fn proven_odd_data_address_follows_the_address_error_vector() {
+    let handler = 0x300;
+    let mut rom = Img(vec![0; 0x2_0000]);
+    rom.long(0, 0xFF_FE00);
+    rom.long(4, 0x200);
+    rom.long(12, handler);
+    rom.words(0x200, &[0x207C, 0x00A1, 1, 0x2010, 0x7042, 0x60FE]);
+    rom.words(handler, &[0x60FE]);
+    let main = analyze(&rom.0, Config::default()).main;
+    assert!(matches!(
+        main.stops.get(&0x206),
+        Some(relift_segacd_analyze::Stop::Fault(_))
+    ));
+    assert!(!main.instructions.contains_key(&0x208));
+    assert!(main.indirect[&0x206].targets.contains(&handler));
+    assert!(main.instructions.contains_key(&handler));
+}
+
 const MAIN_STUB: u32 = 0x300;
 const MAIN_HBLANK: u32 = 0x380;
 const MAIN_VBLANK: u32 = 0x3A0;

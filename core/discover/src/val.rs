@@ -483,13 +483,11 @@ pub fn ext(kind: ExtKind, a: &Val, from: u32, to: u32, aw: u32) -> Val {
     }
 }
 
-/// Bits `lo..lo + w` of `a`; `aligned` says whether an entry slot holds an
-/// even pointer.
-pub fn extract_with(a: &Val, lo: u8, w: u32, aw: u32, aligned: &dyn Fn(u8) -> bool) -> Val {
+/// Bits `lo..lo + w` of `a`, including low bits known from a stride or stack offset.
+pub fn extract_with(a: &Val, lo: u8, w: u32, aw: u32) -> Val {
     if lo == 0 && w == 1 {
         let bit = match a {
-            Val::In(r, o) if aligned(*r) => Some(o & 1),
-            Val::Sp(o) | Val::Ret(o) | Val::Unk(o) => Some(o & 1),
+            Val::Sp(o) | Val::Ret(o) => Some(o & 1),
             Val::Idx(b, s) if s & 1 == 0 => Some(b & 1),
             _ => None,
         };
@@ -656,10 +654,9 @@ mod tests {
                 add: 0x400
             })
         );
-        assert_eq!(
-            extract_with(&Val::Sp(0xFFFF_FFFC), 0, 1, 32, &|_| false),
-            Val::K(0)
-        );
+        assert_eq!(extract_with(&Val::Sp(0xFFFF_FFFC), 0, 1, 32), Val::K(0));
+        assert!(!extract_with(&Val::Unk(1), 0, 1, 32).konst());
+        assert!(!extract_with(&Val::In(8, 1), 0, 1, 32).konst());
         assert_eq!(Val::of((0..300).collect()), Val::Top);
     }
 }
