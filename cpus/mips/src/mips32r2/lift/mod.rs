@@ -4,7 +4,7 @@ mod rt;
 use std::fmt;
 
 pub use relift_ir::Endian;
-use relift_ir::{Block, Builder, Flow, Width};
+use relift_ir::{Block, Builder, Flow, Next, Width};
 
 use super::{
     decode::{self, Encoding},
@@ -134,6 +134,20 @@ pub fn lift(
     let mut body = lift::body(&mut b, &mut st, pc, word, slot)?;
     if st.syscall {
         body.exit.flow = Flow::Trap(SYSCALL);
+    } else {
+        let ret = u64::from((pc as u32).wrapping_add(8));
+        match enc {
+            Encoding::Jal => body.exit.flow = Flow::Call { ret },
+            Encoding::Jalr if (word >> 11) & 31 == 31 => body.exit.flow = Flow::Call { ret },
+            Encoding::Jr if (word >> 21) & 31 == 31 => body.exit.flow = Flow::Return,
+            Encoding::Bgezal if (word >> 21) & 31 == 0 => {
+                if let Next::Select { taken, .. } = body.exit.next {
+                    body.exit.next = Next::Const(taken);
+                }
+                body.exit.flow = Flow::Call { ret };
+            }
+            _ => {}
+        }
     }
     Ok(Lifted {
         block: lift::finish(b, &body),

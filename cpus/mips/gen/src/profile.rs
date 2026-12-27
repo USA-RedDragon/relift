@@ -115,10 +115,17 @@ pub static MIPS32R2: Profile = Profile {
         ("SRLV", &["SRLV"], "base"),
         ("MIPS32_ROTR", &["ROTR"], "base"),
         ("MIPS32_ROTRV", &["ROTRV"], "base"),
-        ("BEQ", &["BEQL", "BNE", "BNEL"], "base"),
+        ("J", &["J"], "base"),
+        ("JAL", &["JAL"], "base"),
+        ("JR", &["JR"], "base"),
+        ("JALR", &["JALR"], "base"),
+        ("BEQ", &["BEQ", "BEQL", "BNE", "BNEL"], "base"),
         (
             "BCMPZ",
-            &["BLTZL", "BLTZALL", "BGEZL", "BGEZALL", "BGTZL", "BLEZL"],
+            &[
+                "BLTZ", "BLTZAL", "BLTZL", "BLTZALL", "BGEZ", "BGEZAL", "BGEZL", "BGEZALL", "BGTZ",
+                "BGTZL", "BLEZ", "BLEZL",
+            ],
             "base",
         ),
         ("SYSCALL", &["SYSCALL"], "base"),
@@ -151,8 +158,6 @@ impl Profile {
             return true;
         }
         match ctor {
-            "BEQ" => !body.starts_with("Some(BEQ(rs, rt, imm, false, false))"),
-            "BCMPZ" => body.ends_with(", true))"),
             "Load" => [
                 "Some(Load(B, true,  false, base, rt, offset))",
                 "Some(Load(B, false, false, base, rt, offset))",

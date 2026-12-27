@@ -95,22 +95,44 @@ pub enum Encoding {
     Div,
     /// `DIVU`.
     Divu,
+    /// `J`.
+    J,
+    /// `JAL`.
+    Jal,
+    /// `JR`.
+    Jr,
+    /// `JALR`.
+    Jalr,
+    /// `BEQ`.
+    Beq,
     /// `BEQL`.
     Beql,
     /// `BNE`.
     Bne,
     /// `BNEL`.
     Bnel,
+    /// `BLTZ`.
+    Bltz,
+    /// `BLTZAL`.
+    Bltzal,
     /// `BLTZL`.
     Bltzl,
     /// `BLTZALL`.
     Bltzall,
+    /// `BGEZ`.
+    Bgez,
+    /// `BGEZAL`.
+    Bgezal,
     /// `BGEZL`.
     Bgezl,
     /// `BGEZALL`.
     Bgezall,
+    /// `BGTZ`.
+    Bgtz,
     /// `BGTZL`.
     Bgtzl,
+    /// `BLEZ`.
+    Blez,
     /// `BLEZL`.
     Blezl,
     /// `SYSCALL`.
@@ -172,10 +194,11 @@ pub(crate) const NAMES: &[&str] = &[
     "CLZ", "CLO", "EXT", "INS", "WSBH", "SEB", "SEH", "ROTR", "ROTRV", "ADD", "ADDI", "ADDU",
     "ADDIU", "SUB", "SUBU", "AND", "ANDI", "OR", "ORI", "NOR", "XOR", "XORI", "LUI", "SLL", "SLLV",
     "SRA", "SRAV", "SRL", "SRLV", "SLT", "SLTI", "SLTU", "SLTIU", "MOVN", "MOVZ", "MFHI", "MFLO",
-    "MTHI", "MTLO", "MUL", "MULT", "MULTU", "DIV", "DIVU", "BEQL", "BNE", "BNEL", "BLTZL",
-    "BLTZALL", "BGEZL", "BGEZALL", "BGTZL", "BLEZL", "SYSCALL", "TGE", "TGEU", "TLT", "TLTU",
-    "TEQ", "TNE", "TEQI", "TNEI", "TGEI", "TGEIU", "TLTI", "TLTIU", "LB", "LBU", "LH", "LHU", "LW",
-    "SB", "SH", "SW", "LWL", "LWR", "SWL", "SWR", "SYNC",
+    "MTHI", "MTLO", "MUL", "MULT", "MULTU", "DIV", "DIVU", "J", "JAL", "JR", "JALR", "BEQ", "BEQL",
+    "BNE", "BNEL", "BLTZ", "BLTZAL", "BLTZL", "BLTZALL", "BGEZ", "BGEZAL", "BGEZL", "BGEZALL",
+    "BGTZ", "BGTZL", "BLEZ", "BLEZL", "SYSCALL", "TGE", "TGEU", "TLT", "TLTU", "TEQ", "TNE",
+    "TEQI", "TNEI", "TGEI", "TGEIU", "TLTI", "TLTIU", "LB", "LBU", "LH", "LHU", "LW", "SB", "SH",
+    "SW", "LWL", "LWR", "SWL", "SWR", "SYNC",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
@@ -225,14 +248,25 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
     (Encoding::Multu, 0xfc00ffff, 0x00000019, "base"),
     (Encoding::Div, 0xfc00ffff, 0x0000001a, "base"),
     (Encoding::Divu, 0xfc00ffff, 0x0000001b, "base"),
+    (Encoding::J, 0xfc000000, 0x08000000, "base"),
+    (Encoding::Jal, 0xfc000000, 0x0c000000, "base"),
+    (Encoding::Jr, 0xfc1ff83f, 0x00000008, "base"),
+    (Encoding::Jalr, 0xfc1f003f, 0x00000009, "base"),
+    (Encoding::Beq, 0xfc000000, 0x10000000, "base"),
     (Encoding::Beql, 0xfc000000, 0x50000000, "base"),
     (Encoding::Bne, 0xfc000000, 0x14000000, "base"),
     (Encoding::Bnel, 0xfc000000, 0x54000000, "base"),
+    (Encoding::Bltz, 0xfc1f0000, 0x04000000, "base"),
+    (Encoding::Bltzal, 0xfc1f0000, 0x04100000, "base"),
     (Encoding::Bltzl, 0xfc1f0000, 0x04020000, "base"),
     (Encoding::Bltzall, 0xfc1f0000, 0x04120000, "base"),
+    (Encoding::Bgez, 0xfc1f0000, 0x04010000, "base"),
+    (Encoding::Bgezal, 0xfc1f0000, 0x04110000, "base"),
     (Encoding::Bgezl, 0xfc1f0000, 0x04030000, "base"),
     (Encoding::Bgezall, 0xfc1f0000, 0x04130000, "base"),
+    (Encoding::Bgtz, 0xfc1f0000, 0x1c000000, "base"),
     (Encoding::Bgtzl, 0xfc1f0000, 0x5c000000, "base"),
+    (Encoding::Blez, 0xfc1f0000, 0x18000000, "base"),
     (Encoding::Blezl, 0xfc1f0000, 0x58000000, "base"),
     (Encoding::Syscall, 0xfc00003f, 0x0000000c, "base"),
     (Encoding::Tge, 0xfc00003f, 0x00000030, "base"),

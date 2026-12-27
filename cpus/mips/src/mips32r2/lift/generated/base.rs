@@ -855,6 +855,132 @@ fn divu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     Ok(())
 }
 
+/// `J`.
+///
+/// Cut: MIPS_Branch, SignalException.
+fn j(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = w & 0x3ffffff;
+    let s2: u128 = u128::from(st.in_delay());
+    let s3: bool = s2 == 1;
+    if s3 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s4: bool = !s3;
+    let s5: u128 = st.pc().wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s6: u128 = (s5 >> 28) & 0xfffffffff;
+    let s7: u128 = s1 << 2;
+    let s8: u128 = (s6 << 28) | s7;
+    if s4 {
+        st.branch(b, Target::Const((s8) as u64), None);
+    }
+    Ok(())
+}
+
+/// `Jal`.
+///
+/// Cut: MIPS_Branch, SignalException, wGPR.
+fn jal(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = w & 0x3ffffff;
+    let s2: u128 = u128::from(st.in_delay());
+    let s3: bool = s2 == 1;
+    if s3 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s4: bool = !s3;
+    let s5: u128 = st.pc().wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s6: u128 = (s5 >> 28) & 0xfffffffff;
+    let s7: u128 = s1 << 2;
+    let s8: u128 = (s6 << 28) | s7;
+    if s4 {
+        st.branch(b, Target::Const((s8) as u64), None);
+    }
+    let s9: u128 = st.pc().wrapping_add(0x8u128) & 0xffffffffffffffff;
+    let v10 = b.konst(Width::new(64), s9);
+    if s4 {
+        st.set_gpr(b, (0x1fu128) as u8, v10, None);
+    }
+    Ok(())
+}
+
+/// `Jr`.
+///
+/// Cut: MIPS_Branch, SignalException, rGPR.
+fn jr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s3: u128 = u128::from(st.in_delay());
+    let s4: bool = s3 == 1;
+    if s4 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s5: bool = !s4;
+    let v6 = st.gpr(b, (s1) as u8);
+    if s5 {
+        st.branch(b, Target::Dynamic(v6), None);
+    }
+    Ok(())
+}
+
+/// `Jalr`.
+///
+/// Cut: MIPS_Branch, SignalException, rGPR, wGPR.
+fn jalr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 11) & 0x1f;
+    let s4: u128 = u128::from(st.in_delay());
+    let s5: bool = s4 == 1;
+    if s5 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s6: bool = !s5;
+    let v7 = st.gpr(b, (s1) as u8);
+    if s6 {
+        st.branch(b, Target::Dynamic(v7), None);
+    }
+    let s8: u128 = st.pc().wrapping_add(0x8u128) & 0xffffffffffffffff;
+    let v9 = b.konst(Width::new(64), s8);
+    if s6 {
+        st.set_gpr(b, (s2) as u8, v9, None);
+    }
+    Ok(())
+}
+
+/// `Beq`.
+///
+/// Cut: DELAY, MIPS_Branch, SignalException, rGPR.
+fn beq(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = w & 0xffff;
+    let s4: u128 = u128::from(st.in_delay());
+    let s5: bool = s4 == 1;
+    if s5 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s6: bool = !s5;
+    let v7 = st.gpr(b, (s1) as u8);
+    let v8 = st.gpr(b, (s2) as u8);
+    let v9 = b.cmp(CmpOp::Eq, v7, v8);
+    let v10 = b.konst(Width::new(1), 0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    let s12: u128 = s3 << 2;
+    let s13: u128 = rt::sext(s12, 18, 64);
+    let s14: u128 = s13.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s15: u128 = st.pc().wrapping_add(s14) & 0xffffffffffffffff;
+    if s6 {
+        st.branch(b, Target::Const((s15) as u64), Some(v11));
+    }
+    let v16 = b.not(v11);
+    if s6 {
+        st.delay_slot(b, Some(v16));
+    }
+    Ok(())
+}
+
 /// `Beql`.
 ///
 /// Cut: DELAY, MIPS_Branch, SignalException, rGPR.
@@ -956,6 +1082,73 @@ fn bnel(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     Ok(())
 }
 
+/// `Bltz`.
+///
+/// Cut: DELAY, MIPS_Branch, SignalException, rGPR.
+fn bltz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = w & 0xffff;
+    let s3: u128 = u128::from(st.in_delay());
+    let s4: bool = s3 == 1;
+    if s4 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s5: bool = !s4;
+    let v7 = st.gpr(b, (s1) as u8);
+    let v8 = b.sext(v7, Width::W128);
+    let v9 = b.konst(Width::new(128), 0u128);
+    let v10 = b.cmp(CmpOp::Slt, v8, v9);
+    let s11: u128 = s2 << 2;
+    let s12: u128 = rt::sext(s11, 18, 64);
+    let s13: u128 = s12.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s14: u128 = st.pc().wrapping_add(s13) & 0xffffffffffffffff;
+    if s5 {
+        st.branch(b, Target::Const((s14) as u64), Some(v10));
+    }
+    let v15 = b.not(v10);
+    if s5 {
+        st.delay_slot(b, Some(v15));
+    }
+    Ok(())
+}
+
+/// `Bltzal`.
+///
+/// Cut: DELAY, MIPS_Branch, SignalException, rGPR, wGPR.
+fn bltzal(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = w & 0xffff;
+    let s3: u128 = u128::from(st.in_delay());
+    let s4: bool = s3 == 1;
+    if s4 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s5: bool = !s4;
+    let s6: u128 = st.pc().wrapping_add(0x8u128) & 0xffffffffffffffff;
+    let v7 = st.gpr(b, (s1) as u8);
+    let v8 = b.sext(v7, Width::W128);
+    let v9 = b.konst(Width::new(128), 0u128);
+    let v10 = b.cmp(CmpOp::Slt, v8, v9);
+    let s11: u128 = s2 << 2;
+    let s12: u128 = rt::sext(s11, 18, 64);
+    let s13: u128 = s12.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s14: u128 = st.pc().wrapping_add(s13) & 0xffffffffffffffff;
+    if s5 {
+        st.branch(b, Target::Const((s14) as u64), Some(v10));
+    }
+    let v15 = b.not(v10);
+    if s5 {
+        st.delay_slot(b, Some(v15));
+    }
+    let v16 = b.konst(Width::new(64), s6);
+    if s5 {
+        st.set_gpr(b, (0x1fu128) as u8, v16, None);
+    }
+    Ok(())
+}
+
 /// `Bltzl`.
 ///
 /// Cut: DELAY, MIPS_Branch, SignalException, rGPR.
@@ -1021,6 +1214,73 @@ fn bltzall(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v17 = b.konst(Width::new(64), s6);
     if s5 {
         st.set_gpr(b, (0x1fu128) as u8, v17, None);
+    }
+    Ok(())
+}
+
+/// `Bgez`.
+///
+/// Cut: DELAY, MIPS_Branch, SignalException, rGPR.
+fn bgez(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = w & 0xffff;
+    let s3: u128 = u128::from(st.in_delay());
+    let s4: bool = s3 == 1;
+    if s4 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s5: bool = !s4;
+    let v7 = st.gpr(b, (s1) as u8);
+    let v8 = b.sext(v7, Width::W128);
+    let v9 = b.konst(Width::new(128), 0u128);
+    let v10 = b.cmp(CmpOp::Sle, v9, v8);
+    let s11: u128 = s2 << 2;
+    let s12: u128 = rt::sext(s11, 18, 64);
+    let s13: u128 = s12.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s14: u128 = st.pc().wrapping_add(s13) & 0xffffffffffffffff;
+    if s5 {
+        st.branch(b, Target::Const((s14) as u64), Some(v10));
+    }
+    let v15 = b.not(v10);
+    if s5 {
+        st.delay_slot(b, Some(v15));
+    }
+    Ok(())
+}
+
+/// `Bgezal`.
+///
+/// Cut: DELAY, MIPS_Branch, SignalException, rGPR, wGPR.
+fn bgezal(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = w & 0xffff;
+    let s3: u128 = u128::from(st.in_delay());
+    let s4: bool = s3 == 1;
+    if s4 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s5: bool = !s4;
+    let s6: u128 = st.pc().wrapping_add(0x8u128) & 0xffffffffffffffff;
+    let v7 = st.gpr(b, (s1) as u8);
+    let v8 = b.sext(v7, Width::W128);
+    let v9 = b.konst(Width::new(128), 0u128);
+    let v10 = b.cmp(CmpOp::Sle, v9, v8);
+    let s11: u128 = s2 << 2;
+    let s12: u128 = rt::sext(s11, 18, 64);
+    let s13: u128 = s12.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s14: u128 = st.pc().wrapping_add(s13) & 0xffffffffffffffff;
+    if s5 {
+        st.branch(b, Target::Const((s14) as u64), Some(v10));
+    }
+    let v15 = b.not(v10);
+    if s5 {
+        st.delay_slot(b, Some(v15));
+    }
+    let v16 = b.konst(Width::new(64), s6);
+    if s5 {
+        st.set_gpr(b, (0x1fu128) as u8, v16, None);
     }
     Ok(())
 }
@@ -1094,6 +1354,37 @@ fn bgezall(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     Ok(())
 }
 
+/// `Bgtz`.
+///
+/// Cut: DELAY, MIPS_Branch, SignalException, rGPR.
+fn bgtz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = w & 0xffff;
+    let s3: u128 = u128::from(st.in_delay());
+    let s4: bool = s3 == 1;
+    if s4 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s5: bool = !s4;
+    let v7 = st.gpr(b, (s1) as u8);
+    let v8 = b.sext(v7, Width::W128);
+    let v9 = b.konst(Width::new(128), 0u128);
+    let v10 = b.cmp(CmpOp::Slt, v9, v8);
+    let s11: u128 = s2 << 2;
+    let s12: u128 = rt::sext(s11, 18, 64);
+    let s13: u128 = s12.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s14: u128 = st.pc().wrapping_add(s13) & 0xffffffffffffffff;
+    if s5 {
+        st.branch(b, Target::Const((s14) as u64), Some(v10));
+    }
+    let v15 = b.not(v10);
+    if s5 {
+        st.delay_slot(b, Some(v15));
+    }
+    Ok(())
+}
+
 /// `Bgtzl`.
 ///
 /// Cut: DELAY, MIPS_Branch, SignalException, rGPR.
@@ -1122,6 +1413,37 @@ fn bgtzl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let s16: u128 = st.pc().wrapping_add(0x8u128) & 0xffffffffffffffff;
     if s5 {
         st.annul(b, (s16) as u64, Some(v15));
+    }
+    Ok(())
+}
+
+/// `Blez`.
+///
+/// Cut: DELAY, MIPS_Branch, SignalException, rGPR.
+fn blez(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = w & 0xffff;
+    let s3: u128 = u128::from(st.in_delay());
+    let s4: bool = s3 == 1;
+    if s4 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s5: bool = !s4;
+    let v7 = st.gpr(b, (s1) as u8);
+    let v8 = b.sext(v7, Width::W128);
+    let v9 = b.konst(Width::new(128), 0u128);
+    let v10 = b.cmp(CmpOp::Sle, v8, v9);
+    let s11: u128 = s2 << 2;
+    let s12: u128 = rt::sext(s11, 18, 64);
+    let s13: u128 = s12.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s14: u128 = st.pc().wrapping_add(s13) & 0xffffffffffffffff;
+    if s5 {
+        st.branch(b, Target::Const((s14) as u64), Some(v10));
+    }
+    let v15 = b.not(v10);
+    if s5 {
+        st.delay_slot(b, Some(v15));
     }
     Ok(())
 }
@@ -1774,14 +2096,25 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         Encoding::Multu => multu,
         Encoding::Div => div,
         Encoding::Divu => divu,
+        Encoding::J => j,
+        Encoding::Jal => jal,
+        Encoding::Jr => jr,
+        Encoding::Jalr => jalr,
+        Encoding::Beq => beq,
         Encoding::Beql => beql,
         Encoding::Bne => bne,
         Encoding::Bnel => bnel,
+        Encoding::Bltz => bltz,
+        Encoding::Bltzal => bltzal,
         Encoding::Bltzl => bltzl,
         Encoding::Bltzall => bltzall,
+        Encoding::Bgez => bgez,
+        Encoding::Bgezal => bgezal,
         Encoding::Bgezl => bgezl,
         Encoding::Bgezall => bgezall,
+        Encoding::Bgtz => bgtz,
         Encoding::Bgtzl => bgtzl,
+        Encoding::Blez => blez,
         Encoding::Blezl => blezl,
         Encoding::Syscall => syscall,
         Encoding::Tge => tge,

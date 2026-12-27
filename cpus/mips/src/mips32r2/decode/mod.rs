@@ -9,6 +9,8 @@ pub fn decode(word: u32) -> Option<Encoding> {
     let pos = (word >> 6) & 31;
     let top = (word >> 11) & 31;
     match enc {
+        Encoding::Jr | Encoding::Jalr if pos != 0 => None,
+        Encoding::Jalr if (word >> 21) & 31 == top => None,
         Encoding::Clz | Encoding::Clo if (word >> 16) & 31 != top => None,
         Encoding::Sync if word != 0x0000_000f => None,
         Encoding::Ext if pos + top >= 32 => None,
@@ -26,6 +28,17 @@ impl Encoding {
         matches!(
             self,
             Self::Bne
+                | Self::Beq
+                | Self::Bltz
+                | Self::Bltzal
+                | Self::Bgez
+                | Self::Bgezal
+                | Self::Bgtz
+                | Self::Blez
+                | Self::J
+                | Self::Jal
+                | Self::Jr
+                | Self::Jalr
                 | Self::Beql
                 | Self::Bnel
                 | Self::Bltzl
