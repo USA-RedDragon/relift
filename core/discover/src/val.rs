@@ -509,6 +509,9 @@ pub fn extract_with(a: &Val, lo: u8, w: u32, aw: u32, aligned: &dyn Fn(u8) -> bo
 
 /// Bits `lo..lo + w` of `a`.
 pub fn extract(a: &Val, lo: u8, w: u32, aw: u32) -> Val {
+    if a.konst() && u32::from(lo) + w > 32 {
+        return Val::Top;
+    }
     if let Some(v) = lift(&[a], &|v| (v[0] >> lo) & mask(w)) {
         return v;
     }
@@ -537,6 +540,9 @@ pub fn extract(a: &Val, lo: u8, w: u32, aw: u32) -> Val {
 
 /// `hi` above `lo`, whose width is `lb` bits, in `w` bits.
 pub fn concat(hi: &Val, lo: &Val, lb: u32, w: u32, aw: u32) -> Val {
+    if (w > 32 || lb >= 32) && hi.konst() && lo.konst() {
+        return Val::Cat(Rc::new(hi.clone()), Rc::new(lo.clone()), lb as u8);
+    }
     if let Some(v) = lift(&[hi, lo], &|v| ((v[0] << lb) | (v[1] & mask(lb))) & mask(w)) {
         return v;
     }
@@ -582,6 +588,18 @@ pub fn concat(hi: &Val, lo: &Val, lb: u32, w: u32, aw: u32) -> Val {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wide_slices_do_not_alias_low_bits() {
+        let lo = Val::of(vec![1, 3]);
+        assert_eq!(extract(&Val::K(1), 32, 1, 32), Val::Top);
+        assert_eq!(extract(&lo, 31, 2, 32), Val::Top);
+        let hi = Val::K(2);
+        let pair = concat(&hi, &lo, 32, 64, 32);
+        assert_eq!(extract(&pair, 32, 32, 32), hi);
+        assert_eq!(extract(&pair, 0, 32, 32), lo);
+        assert_eq!(extract(&pair, 31, 2, 32), Val::Top);
+    }
 
     #[test]
     fn constants_sets_and_symbols() {

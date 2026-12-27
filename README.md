@@ -206,7 +206,7 @@ What's still missing for each platform is listed in [GAPS.md](GAPS.md).
 
 **PC-FX (`pcfx`)**<br>Suites: not wired<br>State: The reader inspects BIN/CUE, ISO and raw BIN disc images, the boot record and the program. The V810 frontend exists, but there is no PC-FX runtime yet.
 
-**Pokémon Mini (`pokemini`)**<br>Suites: not wired<br>State: The cartridge reader, S1C88 lifter and discovery code are present. Machine devices include timers, interrupts, LCD, sound, input and EEPROM. There is no guest build stage yet.
+**Pokémon Mini (`pokemini`)**<br>Suites: not wired<br>State: The native stage imports and lifts cartridges and runs reset-slot code with LCD output. BIOS services and accepted interrupts stop by name. Execution from RAM, host audio and input, and EEPROM persistence are not wired into the runner.
 
 **PlayStation (`ps1`)**<br>Suites: ps1-tests (JaCzekanski) (results unreadable); relift C unit tests for the PlayStation devices; relift lifted PS-EXE on the IR interpreter (and 3 run in part or by hand)<br>State: The R3000A, GTE, GPU software renderer, sound chip, CD-ROM, MDEC, DMA and timers are in the runtime; the GPU matches the ps1-tests reference images, and no comparison against a reference emulator has run yet.
 
