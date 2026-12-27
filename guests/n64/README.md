@@ -118,11 +118,13 @@ For a [Transfer Pak](https://n64brew.dev/wiki/Transfer_Pak) on port 1, set
 `n64.p1.pak=transfer` and `n64.p1.transfer_rom=/path/to/cart.gb` before launch;
 replace `p1` with `p2`, `p3` or `p4` for another port. The cartridge image is
 read-only. ROM-only, MBC1, MBC2, MBC3 (including its clock), and MBC5
-cartridges are supported; their RAM and clock are volatile across runs.
+cartridges are supported. Battery-backed boards save RAM and clock under the
+N64 game’s save location as `.pN.<cartridge SHA-256>.tpk`, independent of the
+Controller Pak and the read-only Game Boy ROM.
 The [ares register model](https://github.com/ares-emulator/ares/blob/master/ares/n64/controller/gamepad/transfer-pak.cpp)
 describes the window and power controls; [Pan Docs](https://gbdev.io/pandocs/The_Cartridge_Header.html)
-describes the cartridge type and size fields. Battery saves
-and hardware reset timing are not modeled.
+describes the cartridge type and size fields. Hardware reset timing is not
+modeled.
 
 On a cartridge-only run, `--relift-set bind.n64_system.reset=key:f12` binds F12
 to console reset. A press raises Pre-NMI; the guest re-enters boot after release

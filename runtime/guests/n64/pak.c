@@ -9,6 +9,7 @@
  */
 #include "n64_int.h"
 
+#include <relift/datacheck.h>
 #include <relift/pad_audio.h>
 #include <relift/settings.h>
 
@@ -47,7 +48,9 @@ struct n64_transfer {
     size_t rom_banks, ram_size;
     uint8_t *ram;
     unsigned mapper, rom_bank, high;
-    bool ram_enabled, ram_mode, has_clock, rumble_board;
+    bool ram_enabled, ram_mode, has_clock, rumble_board, battery, dirty;
+    uint64_t changed;
+    char identity[65];
     uint64_t clock_stamp;
     uint8_t clock[5], latched[5], latch_write;
     uint8_t rom[];
@@ -123,6 +126,9 @@ static n64_transfer *transfer_image(FILE *f)
     c->mapper = mapper;
     c->has_clock = has_clock;
     c->rumble_board = rumble_board;
+    c->battery = type == 3 || type == 6 || has_clock || type == 0x13 || type == 0x1B || type == 0x1E;
+    if (c->battery)
+        rl_data_sha256(c->rom, bytes, c->identity);
     time_t now = has_clock ? time(NULL) : 0;
     c->clock_stamp = now < 0 ? 0 : (uint64_t)now;
     if (ram && !(c->ram = calloc(1, ram))) {
@@ -134,7 +140,8 @@ static n64_transfer *transfer_image(FILE *f)
 
 static void transfer_load(n64_pak *p, unsigned port)
 {
-    transfer_free(p);
+    if (p->transfer)
+        return;
     const char *path = rl_setting_str(transfer_path[port].key);
     if (!path || !*path)
         return;
@@ -247,22 +254,127 @@ static void transfer_control(n64_transfer *c, unsigned addr, uint8_t byte)
     }
 }
 
-static void transfer_cart_write(n64_transfer *c, unsigned addr, uint8_t byte)
+static void transfer_cart_write(n64_transfer *c, unsigned addr, uint8_t byte, uint64_t tick)
 {
     if (addr < 0x8000u) {
         transfer_control(c, addr, byte);
     } else if (addr >= 0xA000u && addr < 0xC000u && c->ram_enabled) {
         if (c->mapper == TPAK_MBC2) {
-            c->ram[addr & 0x1FFu] = byte & 15u;
+            uint8_t *dst = &c->ram[addr & 0x1FFu];
+            byte &= 15u;
+            if (*dst == byte)
+                return;
+            *dst = byte;
         } else if (c->has_clock && c->high >= 8 && c->high <= 12) {
             static const uint8_t masks[] = {0x3F, 0x3F, 0x1F, 0xFF, 0xC1};
             unsigned reg = c->high - 8;
             transfer_clock_update(c);
             c->clock[reg] = byte & masks[reg];
         } else if (transfer_ram_selected(c)) {
-            c->ram[transfer_ram_index(c, addr)] = byte;
+            uint8_t *dst = &c->ram[transfer_ram_index(c, addr)];
+            if (*dst == byte)
+                return;
+            *dst = byte;
+        } else {
+            return;
+        }
+        if (c->battery) {
+            c->dirty = true;
+            c->changed = tick;
         }
     }
+}
+
+static bool transfer_save_path(char *path, size_t cap, const char *base, const n64_transfer *c, unsigned port)
+{
+    int n = snprintf(path, cap, "%s.p%u.%s.tpk", base, port + 1, c->identity);
+    return n >= 0 && (size_t)n < cap;
+}
+
+bool rl_n64_transfer_save_dirty(const rl_n64 *m, uint64_t *changed)
+{
+    bool dirty = false;
+    for (unsigned i = 0; i < 4; ++i) {
+        const n64_transfer *c = m->pif.pak[i].transfer;
+        if (c && c->dirty) {
+            dirty = true;
+            if (changed && c->changed > *changed)
+                *changed = c->changed;
+        }
+    }
+    return dirty;
+}
+
+int rl_n64_transfer_save(rl_n64 *m, const char *base, bool write)
+{
+    size_t cap = strlen(base) + sizeof ".p1..tpk" + 64;
+    char *path = malloc(cap);
+    if (!path)
+        return -1;
+    int result = 0;
+    for (unsigned i = 0; i < 4; ++i) {
+        if (!write)
+            transfer_load(&m->pif.pak[i], i);
+        n64_transfer *c = m->pif.pak[i].transfer;
+        if (!c || !c->battery || (write && !c->dirty))
+            continue;
+        if (!transfer_save_path(path, cap, base, c, i)) {
+            result = -1;
+            break;
+        }
+        size_t n = c->ram_size + (c->has_clock ? 13u : 0u);
+        uint8_t *bytes = malloc(n ? n : 1);
+        if (!bytes) {
+            result = -1;
+            break;
+        }
+        uint8_t *rtc = bytes + c->ram_size;
+        bool ok = true;
+        if (write) {
+            if (c->ram_size)
+                memcpy(bytes, c->ram, c->ram_size);
+            if (c->has_clock) {
+                transfer_clock_update(c);
+                memcpy(rtc, c->clock, 5);
+                for (unsigned b = 0; b < 8; ++b)
+                    rtc[5 + b] = (uint8_t)(c->clock_stamp >> (8u * b));
+            }
+            ok = rl_n64_write_file(path, bytes, n);
+        } else {
+            FILE *file = rl_file_save_open(path);
+            if (!file) {
+                free(bytes);
+                continue;
+            }
+            ok = fread(bytes, 1, n, file) == n && fgetc(file) == EOF && !ferror(file);
+            fclose(file);
+            if (ok && c->has_clock) {
+                ok = !(rtc[0] & 0xC0u) && !(rtc[1] & 0xC0u) && !(rtc[2] & 0xE0u) && !(rtc[4] & 0x3Eu);
+                if (ok) {
+                    memcpy(c->clock, rtc, 5);
+                    c->clock_stamp = 0;
+                    for (unsigned b = 0; b < 8; ++b)
+                        c->clock_stamp |= (uint64_t)rtc[5 + b] << (8u * b);
+                    transfer_clock_update(c);
+                }
+            }
+            if (ok && c->ram_size) {
+                if (c->mapper == TPAK_MBC2)
+                    for (size_t b = 0; b < c->ram_size; ++b)
+                        bytes[b] &= 15u;
+                memcpy(c->ram, bytes, c->ram_size);
+            }
+        }
+        free(bytes);
+        if (!ok) {
+            result = -1;
+            break;
+        }
+        c->dirty = false;
+        ++result;
+    }
+    free(path);
+    return result;
 }
 
 static void format(rl_n64 *m, unsigned port)
@@ -329,8 +441,6 @@ void rl_n64_pak_refresh(rl_n64 *m)
             p->bio_start = rl_n64_now(m);
         if (kind == PAK_TRANSFER)
             transfer_load(p, i);
-        else
-            transfer_free(p);
     }
 }
 
@@ -376,7 +486,7 @@ static void transfer_read(const n64_pak *p, unsigned address, uint8_t *data, uns
     }
 }
 
-static void transfer_write(n64_pak *p, unsigned address, const uint8_t *payload, unsigned n)
+static void transfer_write(n64_pak *p, unsigned address, const uint8_t *payload, unsigned n, uint64_t tick)
 {
     uint8_t data = payload[0];
     if (address >= 0x8000u && address < 0xA000u) {
@@ -398,7 +508,7 @@ static void transfer_write(n64_pak *p, unsigned address, const uint8_t *payload,
     } else if (p->transfer_power && p->transfer_cart && p->transfer && address >= 0xC000u) {
         unsigned offset = p->transfer_bank * GB_ROM_BANK + address - 0xC000u;
         for (unsigned i = 0; i < n; ++i)
-            transfer_cart_write(p->transfer, offset + i, payload[i]);
+            transfer_cart_write(p->transfer, offset + i, payload[i], tick);
     }
 }
 
@@ -431,5 +541,5 @@ void rl_n64_pak_write(rl_n64 *m, unsigned port, unsigned address, const uint8_t 
         else
             motor(m, port, (data[0] & 1u) != 0);
     } else if (p->kind == PAK_TRANSFER)
-        transfer_write(p, address, data, n);
+        transfer_write(p, address, data, n, rl_n64_now(m));
 }

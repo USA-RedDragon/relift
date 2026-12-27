@@ -59,7 +59,10 @@ static uint8_t *data_of(rl_n64 *m, uint8_t store, size_t *len)
     }
 }
 
-bool rl_n64_save_dirty(const rl_n64 *m) { return m->cart.dirty != 0; }
+bool rl_n64_save_dirty(const rl_n64 *m)
+{
+    return m->cart.dirty != 0 || rl_n64_transfer_save_dirty(m, NULL);
+}
 
 static int load_store(rl_n64 *m, uint8_t store, const uint8_t *data, size_t len)
 {
@@ -123,7 +126,8 @@ int rl_n64_save_load(rl_n64 *m, const char *base)
     }
     free(path);
     free(buf);
-    return failed ? -1 : loaded;
+    int transfer = rl_n64_transfer_save(m, base, false);
+    return failed || transfer < 0 ? -1 : loaded + transfer;
 }
 
 bool rl_n64_write_file(const char *path, const uint8_t *data, size_t len)
@@ -160,12 +164,16 @@ int rl_n64_save_write(rl_n64 *m, const char *base)
         written++;
     }
     free(path);
-    return written;
+    int transfer = rl_n64_transfer_save(m, base, true);
+    return transfer < 0 ? -1 : written + transfer;
 }
 
 int rl_n64_save_poll(rl_n64 *m, const char *base, uint64_t quiet)
 {
-    if (!m->cart.dirty || rl_n64_now(m) < m->cart.changed + quiet)
+    uint64_t changed = m->cart.dirty ? m->cart.changed : 0;
+    bool transfer = rl_n64_transfer_save_dirty(m, &changed);
+    uint64_t now = rl_n64_now(m);
+    if ((!m->cart.dirty && !transfer) || now < changed || now - changed < quiet)
         return 0;
     int rc = rl_n64_save_write(m, base);
     return rc < 0 ? -1 : rc > 0 ? 1 : 0;

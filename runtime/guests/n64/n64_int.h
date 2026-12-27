@@ -512,6 +512,8 @@ uint32_t rl_n64_pif_estimate(const rl_n64 *m);
 unsigned rl_n64_pad_comm(rl_n64 *m, unsigned port, unsigned send, unsigned recv, const uint8_t *input, uint8_t *output);
 void rl_n64_pak_declare(void);
 void rl_n64_pak_free(rl_n64 *m);
+int rl_n64_transfer_save(rl_n64 *m, const char *base, bool write);
+bool rl_n64_transfer_save_dirty(const rl_n64 *m, uint64_t *changed);
 void rl_n64_pak_disconnect(rl_n64 *m, unsigned port);
 void rl_n64_pak_refresh(rl_n64 *m);
 uint8_t rl_n64_pak_status(rl_n64 *m, unsigned port);

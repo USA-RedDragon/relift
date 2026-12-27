@@ -312,6 +312,53 @@ TEST(n64_transfer_pak_mbc5_preserves_nine_rom_bank_bits)
     transfer_mapper_free(&t, path);
 }
 
+TEST(n64_transfer_pak_battery_ram_and_clock_survive_reopen)
+{
+    mach t;
+    char path[512], save[512];
+    snprintf(save, sizeof save, "%s/n64-tpak-battery", t_tmpdir());
+    transfer_mapper_new(&t, path, 0x10, 1, 3);
+    transfer_write(&t, 0xA00C, 0, false);
+    transfer_write(&t, 0xC01B, 0x0A, false);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_write(&t, 0xE016, 0x40, true);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_write(&t, 0xC01B, 0x0C, false);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_write(&t, 0xE016, 0x40, false);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_write(&t, 0xC01B, 8, false);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_write(&t, 0xE016, 39, false);
+    CHECK(rl_n64_save_dirty(t.m));
+    CHECK_EQ(rl_n64_save_write(t.m, save), 1);
+    CHECK(!rl_n64_save_dirty(t.m));
+    mach_free(&t);
+
+    mach_new(&t);
+    rl_n64_pad_use_ports(t.m, true);
+    CHECK_EQ(rl_n64_save_load(t.m, save), 1);
+    uint8_t out[33];
+    const uint8_t info[] = {0};
+    transfer_exchange(&t, info, 1, out, 3);
+    transfer_write(&t, 0x8001, 0x84, false);
+    transfer_write(&t, 0xB010, 1, false);
+    transfer_write(&t, 0xA00C, 0, false);
+    transfer_write(&t, 0xC01B, 0x0A, false);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_read(&t, 0xE016, out);
+    for (unsigned i = 0; i < 32; ++i)
+        CHECK_EQ(out[i], 0x40u + i);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_write(&t, 0xC01B, 8, false);
+    transfer_write(&t, 0xE016, 0, false);
+    transfer_write(&t, 0xE016, 1, false);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_read(&t, 0xE016, out);
+    CHECK_EQ(out[0], 39);
+    transfer_mapper_free(&t, path);
+}
+
 TEST(n64_si_dma_to_the_pif_takes_its_time_then_raises_the_interrupt)
 {
     mach t;
