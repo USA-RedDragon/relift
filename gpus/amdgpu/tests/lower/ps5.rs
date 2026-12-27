@@ -2,6 +2,109 @@ use super::common::*;
 use relift_gpu_spvi::Module;
 
 #[test]
+fn ps5_mode_c0_refuses_unimplemented_vop3_omod() {
+    let p = Isa::Ps5
+        .decode_all(&prog(&[vop3m(259, 10, [v(2), v(3), 0], 0, 0, 3)]))
+        .unwrap();
+    let mut o = options();
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let result = Isa::Ps5.lower(&p, &o);
+    assert!(result.is_err_and(|e| e.to_string().contains("VOP3 OMOD")));
+}
+
+#[test]
+fn ps5_mode_c0_preserves_raw_bits_and_flushes_numeric_values() {
+    let mut o = options();
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let mut w = Wave::new();
+    w.splat(1, 1);
+    w.splat(2, 0x80000001);
+    w.splat(3, 0x00800001);
+    w.splat(4, 0x00800000);
+    w.splat(5, 0x80000000);
+    w.splat(6, 0x7f800001);
+    w.splat(7, 0x7e800000);
+    w.splat(8, 0x10);
+    let p = Isa::Ps5
+        .decode_all(&prog(&[
+            vop1(1, 11, v(1)),
+            vop2(8, 12, v(1), 7),
+            vop2(4, 13, v(4), 3),
+            vop2(4, 14, v(3), 4),
+            vop2(15, 15, v(1), 2),
+            vop2(16, 16, v(1), 2),
+            vop2(15, 17, v(6), 4),
+            vop2(16, 18, v(4), 6),
+            vop3(337, 19, [v(6), v(1), v(2)]),
+            vop3(340, 20, [v(6), v(1), v(2)]),
+            vop1(13, 21, v(2)),
+            vopc(136, v(2), 8),
+            vop1(1, 22, VCC_LO),
+            vopc(2, v(1), 5),
+            vop1(1, 23, VCC_LO),
+            vop1(6, 24, v(1)),
+            vop2(3, 25, v(2), 5),
+            vop2(3, 26, v(1), 2),
+            vop2(4, 27, v(5), 1),
+        ]))
+        .unwrap();
+    let spv = Isa::Ps5.lower(&p, &o).unwrap();
+    spirv_val(&spv);
+    let modes = |spv: &[u32]| {
+        let mut modes = Vec::new();
+        let mut words = &spv[5..];
+        while !words.is_empty() {
+            let (ins, rest) = words.split_at((words[0] >> 16) as usize);
+            if ins[0] as u16 == 16 && ins.len() == 4 {
+                modes.push(ins[2]);
+            }
+            words = rest;
+        }
+        modes
+    };
+    o.native_f32_flush = true;
+    let native = Isa::Ps5.lower(&p, &o).unwrap();
+    spirv_val(&native);
+    let hw = modes(&native);
+    assert!(!hw.contains(&4459));
+    assert!(hw.contains(&4460));
+    assert!(hw.contains(&4461));
+    assert!(hw.contains(&4462));
+    let modes = modes(&spv);
+    assert!(!modes.contains(&4459));
+    assert!(!modes.contains(&4460));
+    assert!(modes.contains(&4461));
+    assert!(modes.contains(&4462));
+    let result = run_module(&Module::parse(&spv), &w);
+    for (r, want) in [
+        1,
+        0,
+        0x80000000,
+        0,
+        0x80000000,
+        0,
+        0x00800000,
+        0x00800000,
+        0x80000000,
+        0,
+        0,
+        u32::MAX,
+        u32::MAX,
+        1f32.to_bits(),
+        0x80000000,
+        0,
+        0x80000000,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(result.v[r + 11], [want; 32], "v{}", r + 11);
+    }
+}
+
+#[test]
 fn ps5_mad_rounds_twice_and_flushes() {
     let mut wave = Wave::new();
     wave.splat(1, 0xbf800000);

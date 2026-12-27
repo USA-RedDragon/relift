@@ -26,10 +26,10 @@
 //!
 //! Float arithmetic is IEEE 754 binary32 with the MODE register the
 //! dispatch gives ([`Options::float_mode`], `COMPUTE_PGM_RSRC1.FLOAT_MODE`,
-//! ISA §3.12.1): only round to nearest even with single-precision denormals
-//! kept on input and output (`FP_DENORM[1:0] = 3`) lowers, and the module
-//! asks for `DenormPreserve`, `SignedZeroInfNanPreserve` and
-//! `RoundingModeRTE` on 32-bit floats. Fused operations use
+//! ISA §3.12.1). PS5 compute MODE 0xc0 flushes binary32 subnormals
+//! on input and output; see [`Options::native_f32_flush`]. The ordinary
+//! preserving mode requests `DenormPreserve`. Both request
+//! `SignedZeroInfNanPreserve` and `RoundingModeRTE`. Fused operations use
 //! `GLSL.std.450 Fma`, which the host must run fused. The bits of a NaN
 //! produced by arithmetic are not specified by the manual and not modelled;
 //! the min, max and median family follow the manual to the bit, quieting
@@ -101,6 +101,10 @@ pub struct Options {
     pub float_mode: u8,
     /// MODE.IEEE: the min and max family quiet signalling NaNs.
     pub ieee: bool,
+    /// Emit DenormFlushToZero for PS5 compute MODE 0xc0 only when the
+    /// target advertises shaderDenormFlushToZeroFloat32. Otherwise use
+    /// integer-bit flushing without requesting either denormal mode.
+    pub native_f32_flush: bool,
     /// Graphics form: the user SGPRs the wave starts with
     /// (`SPI_SHADER_PGM_RSRC2_*.USER_SGPR`), read from the ABI buffer.
     pub user_sgprs: u32,
@@ -122,6 +126,7 @@ impl Options {
             known_answer: true,
             float_mode: 0xf0,
             ieee: true,
+            native_f32_flush: false,
             user_sgprs: 0,
             ps_input_addr: 0,
             color_format: 0,

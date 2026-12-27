@@ -38,6 +38,8 @@ const MODE_DEPTH_REPLACING: u32 = 12;
 const MODEL_VERTEX: u32 = 0;
 const MODEL_FRAGMENT: u32 = 4;
 const CAP_DENORM_PRESERVE: u32 = 4464;
+const CAP_DENORM_FLUSH: u32 = 4465;
+const MODE_DENORM_FLUSH: u32 = 4460;
 const CAP_SZINP: u32 = 4466;
 const CAP_RTE: u32 = 4467;
 const MODE_LOCAL_SIZE: u32 = 17;
@@ -79,6 +81,8 @@ pub(super) struct Tx {
     lane_var: Option<u32>,
     pub ieee: bool,
     pub point: bool,
+    pub flush: bool,
+    native_flush: bool,
     pub waves: Option<u32>,
     pub lds: Option<(u32, u32)>,
     lane_array: Option<u32>,
@@ -174,6 +178,8 @@ impl Tx {
             lane_var: None,
             ieee: o.ieee,
             point: false,
+            flush: false,
+            native_flush: false,
             waves: None,
             lds: None,
             lane_array: None,
@@ -386,13 +392,25 @@ impl Tx {
         self.op64(op::BITWISE_OR, l, h)
     }
 
+    /// RDNA2 §6.4. Only numeric inputs and results cross this boundary.
+    /// Integer selects, moves, raw loads and V_CMP_CLASS inspect the bits.
     pub fn f(&mut self, bits: u32) -> u32 {
+        let bits = if self.flush && !self.native_flush {
+            self.flush_bits(bits)
+        } else {
+            bits
+        };
         let f32t = self.m.t_f32();
         self.m.bitcast(f32t, bits)
     }
 
     pub fn u(&mut self, f: u32) -> u32 {
-        self.m.bitcast(self.u32t, f)
+        let bits = self.m.bitcast(self.u32t, f);
+        if self.flush && !self.native_flush {
+            self.flush_bits(bits)
+        } else {
+            bits
+        }
     }
 
     pub fn ext(&mut self, ty: u32, e: u32, args: &[u32]) -> u32 {
@@ -918,8 +936,18 @@ impl Tx {
         self.m.body.splice(splice_at..splice_at, pro);
         let mut caps = vec![CAP_SHADER, CAP_INT64];
         let float = self.m.has_f32() && !bitwise_exports;
+        let denorm = if !self.flush {
+            Some((CAP_DENORM_PRESERVE, MODE_DENORM_PRESERVE))
+        } else if self.native_flush {
+            Some((CAP_DENORM_FLUSH, MODE_DENORM_FLUSH))
+        } else {
+            None
+        };
         if float {
-            caps.extend([CAP_DENORM_PRESERVE, CAP_SZINP, CAP_RTE]);
+            if let Some((cap, _)) = denorm {
+                caps.push(cap);
+            }
+            caps.extend([CAP_SZINP, CAP_RTE]);
         }
         if self.sample_rate {
             caps.push(CAP_SAMPLE_RATE_SHADING);
@@ -970,7 +998,11 @@ impl Tx {
             _ => {}
         }
         if float {
-            for mode in [MODE_DENORM_PRESERVE, MODE_SZINP, MODE_RTE] {
+            for mode in denorm
+                .map(|(_, mode)| mode)
+                .into_iter()
+                .chain([MODE_SZINP, MODE_RTE])
+            {
                 inst(&mut self.m.modes, op::EXECUTION_MODE, &[main, mode, 32]);
             }
         }
@@ -1220,6 +1252,11 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     };
     let mut t = Tx::new(o);
     t.point = point;
+    t.flush = o.float_mode == 0xc0
+        && o.stage == Stage::Compute
+        && (o.workgroup.is_some() || o.known_answer)
+        && p.first().is_some_and(|i| i.isa == crate::Isa::Ps5);
+    t.native_flush = t.flush && o.native_f32_flush;
     let void = t.m.t_void();
     let fnt = t.m.t_fn(void);
     let main = t.m.id();
@@ -1400,6 +1437,7 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
         )
     });
     if !point
+        && !t.flush
         && (float_ops || (t.m.has_f32() && !bitwise_exports))
         && (o.float_mode & 3 != 0 || (!explicit_flush && (o.float_mode >> 4) & 3 != 3))
     {

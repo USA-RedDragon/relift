@@ -90,7 +90,7 @@ const QUIET: u32 = 0x40_0000;
 impl Tx {
     /// AMD RDNA §12.12 specifies flushing for MAD. Mesa d31140da86c6
     /// aco_ir.h:140 extends it to MAC and both literal variants. Preserve sign.
-    fn mad_flush(&mut self, bits: u32) -> u32 {
+    pub(super) fn flush_bits(&mut self, bits: u32) -> u32 {
         let exponent = self.opk(op::BITWISE_AND, bits, 0x7f800000);
         let tiny = self.testk(op::I_EQUAL, exponent, 0);
         let sign = self.opk(op::BITWISE_AND, bits, 0x80000000);
@@ -101,11 +101,11 @@ impl Tx {
     /// AMDGPU VOP3Instructions.td and SIInstructions.td select MAD and MAC.
     /// Mesa aco_optimizer.cpp:1117 substitutes MADMK and MADAK for MAD.
     fn mad(&mut self, a: u32, b: u32, c: u32) -> u32 {
-        let [a, b, c] = [a, b, c].map(|x| self.mad_flush(x));
+        let [a, b, c] = [a, b, c].map(|x| self.flush_bits(x));
         let product = self.farith(op::F_MUL, a, b);
-        let product = self.mad_flush(product);
+        let product = self.flush_bits(product);
         let sum = self.farith(op::F_ADD, product, c);
-        self.mad_flush(sum)
+        self.flush_bits(sum)
     }
 
     fn vsrc(&mut self, i: &Inst, code: u32) -> Res<Src> {
@@ -139,6 +139,7 @@ impl Tx {
     /// signalling NaN comes back quieted, otherwise a NaN loses to the
     /// other operand; -0 is below +0.
     pub(super) fn fminmax(&mut self, max: bool, a: u32, b: u32) -> u32 {
+        let [a, b] = [a, b].map(|x| if self.flush { self.flush_bits(x) } else { x });
         let r = if max {
             let o = if self.ieee {
                 op::F_ORD_GREATER_THAN_EQUAL
@@ -200,6 +201,7 @@ impl Tx {
     /// Truncation to a 32-bit integer with NaN giving 0 and values out of
     /// range saturating (V_CVT_I32_F32, V_CVT_U32_F32).
     fn f2i(&mut self, a: u32, signed: bool) -> u32 {
+        let a = if self.flush { self.flush_bits(a) } else { a };
         self.m.f32_to_int_sat(self.glsl, a, signed)
     }
 
@@ -430,10 +432,10 @@ impl Tx {
             "V_SUB_F32" => self.farith(op::F_SUB, a, b),
             "V_SUBREV_F32" => self.farith(op::F_SUB, b, a),
             "V_MUL_F32" if self.point => {
-                let a = self.mad_flush(a);
-                let b = self.mad_flush(b);
+                let a = self.flush_bits(a);
+                let b = self.flush_bits(b);
                 let product = self.farith(op::F_MUL, a, b);
-                self.mad_flush(product)
+                self.flush_bits(product)
             }
             "V_MUL_F32" => self.farith(op::F_MUL, a, b),
             "V_MUL_LEGACY_F32" => {
@@ -818,6 +820,9 @@ impl Tx {
         let bits = i.raw[1];
         let unused = if destination { (bits >> 11) & 3 } else { 0 };
         let dst = Subword::new(i, if destination { (bits >> 8) & 7 } else { 6 })?;
+        if self.flush && !self.ieee && vop3 && get("OMOD") != 0 {
+            return unsupported(i, "VOP3 OMOD");
+        }
         let saturating_add = name == "V_ADD_NC_U32" && get("CLAMP") != 0;
         if destination
             && (unused == 3 || get("OMOD") != 0 || (get("CLAMP") != 0 && !saturating_add))
