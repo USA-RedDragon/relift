@@ -57,6 +57,7 @@ enum {
 };
 
 static char g_root[PATH_MAX];
+static bool g_sdmc_follow_root;
 static char g_save[PATH_MAX] = "./save";
 
 typedef struct fs_mount {
@@ -1040,10 +1041,9 @@ static rl_result set_current_process(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
-/** @brief Takes the save mount (if any) and pins the root for the lifetime of the session. */
-static rl_result push_mount(rl_ipc_req *r, const char *root, rl_save_mount *save)
+/** @brief Takes ownership of the root handle and optional save mount. */
+static rl_result push_mount(rl_ipc_req *r, fs_handle dir, rl_save_mount *save)
 {
-    fs_handle dir = fs_host_root(root);
     if (dir == FS_HANDLE_INVALID) {
         rl_result rc = errno_result(errno);
         if (save)
@@ -1066,7 +1066,11 @@ static rl_result push_mount(rl_ipc_req *r, const char *root, rl_save_mount *save
     return rl_ipc_push_object(r, o);
 }
 
-static rl_result open_sd_card_file_system(rl_ipc_req *r) { return push_mount(r, g_root, NULL); }
+static rl_result open_sd_card_file_system(rl_ipc_req *r)
+{
+    fs_handle dir = g_sdmc_follow_root ? fs_host_user_base(g_root) : fs_host_root(g_root);
+    return push_mount(r, dir, NULL);
+}
 
 static rl_result disable_auto_save_data_creation(rl_ipc_req *r)
 {
@@ -1182,7 +1186,7 @@ static rl_result open_save_data_file_system(rl_ipc_req *r)
             }
         }
     }
-    return push_mount(r, rl_save_root(mount), mount);
+    return push_mount(r, fs_host_root(rl_save_root(mount)), mount);
 }
 
 static rl_result open_data_file_system_current(rl_ipc_req *r)
@@ -1216,7 +1220,7 @@ static const rl_ipc_class proxy_class = { "nn::fssrv::sf::IFileSystemProxy", pro
 
 static rl_ipc_object *proxy_factory(void) { return rl_ipc_object_new(&proxy_class, NULL); }
 
-void rl_hos_fs_init(const char *sdmc_host_dir)
+static void init_sdmc(const char *sdmc_host_dir, bool follow_root)
 {
     size_t n;
     if (!sdmc_host_dir || !*sdmc_host_dir)
@@ -1228,8 +1232,11 @@ void rl_hos_fs_init(const char *sdmc_host_dir)
     while (n > 1 && g_root[n - 1] == '/')
         n--;
     g_root[n] = 0;
+    g_sdmc_follow_root = follow_root;
     rl_ipc_register_service("fsp-srv", proxy_factory);
 }
+
+void rl_hos_fs_init(const char *sdmc_host_dir) { init_sdmc(sdmc_host_dir, false); }
 
 void rl_hos_fs_set_save(const char *dir)
 {
@@ -1265,10 +1272,9 @@ static void make_dirs(const char *path)
 void rl_srv_install_fs(void)
 {
     const char *sdmc = getenv("RELIFT_SDMC");
-    if (!sdmc || !*sdmc)
-        sdmc = "./sdmc";
-    make_dirs(sdmc);
-    rl_hos_fs_init(sdmc);
+    bool configured = sdmc && *sdmc;
+    make_dirs(configured ? sdmc : "./sdmc");
+    init_sdmc(sdmc, configured);
     rl_switch_declare_settings();
     const char *save = rl_setting_str("save.dir");
     char user[4096], fallback[4200];
