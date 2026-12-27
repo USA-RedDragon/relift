@@ -240,6 +240,12 @@ pub fn analyze(rom: &[u8], config: Config) -> Report {
     rep
 }
 
+/// Walk a captured 8 KiB Z80 RAM image with its mask of known upload bytes.
+#[must_use]
+pub fn z80_upload_code(bytes: &[u8; 0x2000], mask: &[bool; 0x2000], config: Config) -> Code {
+    z80_code(bytes, mask, &HashSet::new(), config).0
+}
+
 /// The most patched variants of a Z80 image the walk tries.
 const VARIANTS: usize = 64;
 

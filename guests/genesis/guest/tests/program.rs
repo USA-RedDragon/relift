@@ -1,5 +1,32 @@
-use relift_genesis::lift;
+use relift_genesis::{lift, lift_z80_uploads};
 use relift_genesis_analyze::synth::Cart;
+
+#[test]
+fn z80_upload_without_proven_reset_emits_no_unit() {
+    assert!(lift_z80_uploads([], [0; 32]).unwrap().is_none());
+    let mut bytes = [0; 0x2000];
+    let mut mask = [false; 0x2000];
+    bytes[0x38] = 0x76;
+    mask[0x38] = true;
+    assert!(
+        lift_z80_uploads([(&bytes[..], &mask[..])], [0; 32])
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn z80_uploads_with_conflicting_reset_opcodes_are_refused() {
+    let mut halt = [0; 0x2000];
+    let mut spin = [0; 0x2000];
+    let mut mask = [false; 0x2000];
+    halt[0] = 0x76;
+    spin[..2].copy_from_slice(&[0x18, 0xfe]);
+    mask[..2].fill(true);
+    let error =
+        lift_z80_uploads([(&halt[..], &mask[..]), (&spin[..], &mask[..])], [0; 32]).unwrap_err();
+    assert_eq!(error, "conflicting Z80 upload opcodes at 0x0");
+}
 
 #[test]
 fn emits_both_buses_from_a_driver_upload() {

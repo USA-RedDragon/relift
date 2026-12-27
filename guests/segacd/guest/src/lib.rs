@@ -1,10 +1,12 @@
-//! Static units for both 68000s of the Sega CD boot ROM.
+//! Static units for both 68000s and any Z80 driver uploaded during Sega CD boot.
 
 use std::collections::BTreeMap;
 
 use relift_emit::Output;
-use relift_genesis::m68k;
-use relift_segacd_analyze::{BIOS_LEN, Code, Config, Moment, Report, analyze_boot_media};
+use relift_genesis::{lift_z80_uploads, m68k};
+use relift_segacd_analyze::{
+    BIOS_LEN, Code, Config, Moment, Report, Z80Moment, analyze_boot_media,
+};
 pub use relift_segacd_analyze::{IP_BASE, SP_BASE};
 use sha2::{Digest, Sha256};
 
@@ -14,6 +16,8 @@ pub struct Bios {
     pub main: Output,
     pub sub: Output,
     pub sub_overlay: Option<SubOverlay>,
+    /// Guarded Z80 lift if a release snapshot contains proved reset code.
+    pub z80: Option<Output>,
     pub report: Report,
 }
 
@@ -164,22 +168,32 @@ fn lift_programs(
     for (&pc, bytes) in &report.main_stubs {
         main_code.insert(pc, bytes.to_vec());
     }
+    let main_id = if ip.is_empty() {
+        image_id
+    } else {
+        Sha256::new()
+            .chain_update(rom)
+            .chain_update(ip)
+            .finalize()
+            .into()
+    };
     let main = m68k::emit_with_guard(
         &main_code,
         "segacd_main",
         &["md_main.h", "segacd/main_code.h"],
         ("md_main_read", "md_main_write"),
-        if ip.is_empty() {
-            image_id
-        } else {
-            Sha256::new()
-                .chain_update(rom)
-                .chain_update(ip)
-                .finalize()
-                .into()
-        },
+        main_id,
         guarded && !ip.is_empty(),
     )?;
+    let z80 = lift_z80_uploads(
+        report
+            .z80_uploads
+            .iter()
+            .filter(|upload| upload.moment != Z80Moment::End)
+            .map(|upload| (upload.bytes.as_slice(), upload.mask.as_slice())),
+        main_id,
+    )?
+    .map(|unit| unit.output);
     let disc_code = code_bytes(&report.sub, &image, &[], "sub")?;
     let sub_id = if sp.is_empty() {
         image_id
@@ -262,6 +276,7 @@ fn lift_programs(
         main,
         sub,
         sub_overlay,
+        z80,
         report,
     })
 }

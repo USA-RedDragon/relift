@@ -171,7 +171,7 @@ impl Map for Boot<'_> {
     }
 
     fn store_lane(&self, start: u32, size: usize, lane: usize) -> bool {
-        !self.z80 || !z80_ram(start) || size == 1 || lane % 2 == 0
+        !self.z80 || !z80_ram(start) || size == 1 || lane.is_multiple_of(2)
     }
 
     fn device_read(&mut self, a: u32) -> Option<u8> {

@@ -11,6 +11,7 @@ typedef struct segacd_program {
     const uint8_t *bios;
     const rl_unit *const *main_units;
     const rl_unit *const *sub_units;
+    const rl_unit *z80_unit;
     uint32_t main_count, sub_count;
     const rl_rc_table *main_code, *sub_code;
     uint32_t main_code_end, sub_code_end;

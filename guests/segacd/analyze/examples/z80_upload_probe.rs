@@ -75,6 +75,7 @@ struct Candidate<'a> {
     rom_reads: &'a [(u32, u32)],
     ram_reads: &'a [(u32, u32)],
     write_runs: usize,
+    moment: Z80Moment,
 }
 
 fn reads_in(reads: &[(u32, u32)], start: u32, end: u32) -> u8 {
@@ -87,6 +88,7 @@ fn render<'a>(
     candidates: impl IntoIterator<Item = Candidate<'a>>,
 ) -> String {
     let mut summaries = String::new();
+    let mut seen = Vec::new();
     for candidate in candidates {
         let comparison = compare(rom, snapshot, candidate.bytes, candidate.mask);
         let shape = match comparison.written {
@@ -98,13 +100,21 @@ fn render<'a>(
         if !summaries.is_empty() {
             summaries.push(',');
         }
+        let image = (candidate.bytes, candidate.mask);
+        let group = seen
+            .iter()
+            .position(|prior| *prior == image)
+            .unwrap_or_else(|| {
+                seen.push(image);
+                seen.len() - 1
+            });
         write!(
             summaries,
             concat!(
                 "{{\"written_bytes\":{},\"shape\":\"{}\",\"pre_release_write_runs\":{},",
                 "\"replay\":\"{}\",\"contiguous_boot_rom\":\"{}\",",
                 "\"boot_rom_reads_observed\":{},\"work_ram_reads_observed\":{},",
-                "\"word_ram_reads_observed\":{}}}"
+                "\"word_ram_reads_observed\":{},\"event\":\"{}\",\"image_group\":{}}}"
             ),
             comparison.written,
             shape,
@@ -114,6 +124,8 @@ fn render<'a>(
             reads_in(candidate.rom_reads, 0, rom.len() as u32),
             reads_in(candidate.ram_reads, 0xe00000, 0x1000000),
             reads_in(candidate.ram_reads, 0x200000, 0x240000),
+            candidate.moment.name(),
+            group,
         )
         .expect("writing to a String cannot fail");
     }
@@ -140,6 +152,7 @@ fn inspect(rom: &[u8], snapshot: Option<&[u8]>) -> Option<String> {
                 rom_reads: &upload.rom_reads,
                 ram_reads: &upload.ram_reads,
                 write_runs: upload.write_runs,
+                moment: upload.moment,
             }),
             Z80Moment::End => None,
         });
@@ -230,6 +243,7 @@ mod tests {
                     rom_reads: &[(1, 4)],
                     ram_reads: &[(0x23ffff, 0x240000), (0xffffff, 0x1000000)],
                     write_runs: 2,
+                    moment: Z80Moment::ResetRelease,
                 }],
             ),
             concat!(
@@ -237,7 +251,7 @@ mod tests {
                 "\"written_bytes\":3,\"shape\":\"contiguous\",\"pre_release_write_runs\":2,",
                 "\"replay\":\"match\",\"contiguous_boot_rom\":\"no_match\",",
                 "\"boot_rom_reads_observed\":1,\"work_ram_reads_observed\":1,",
-                "\"word_ram_reads_observed\":1}]}"
+                "\"word_ram_reads_observed\":1,\"event\":\"reset-release\",\"image_group\":0}]}"
             )
         );
     }
@@ -265,9 +279,35 @@ mod tests {
                 "\"written_bytes\":3,\"shape\":\"contiguous\",\"pre_release_write_runs\":1,",
                 "\"replay\":\"match\",\"contiguous_boot_rom\":\"match\",",
                 "\"boot_rom_reads_observed\":1,\"work_ram_reads_observed\":0,",
-                "\"word_ram_reads_observed\":0}]}"
+                "\"word_ram_reads_observed\":0,\"event\":\"bus-release\",\"image_group\":0}]}"
             ))
         );
+    }
+
+    #[test]
+    fn groups_equal_images_without_exposing_their_bytes() {
+        let first = [0; ZRAM_LEN];
+        let second = [1; ZRAM_LEN];
+        let mask = [true; ZRAM_LEN];
+        let candidate = |bytes, moment| Candidate {
+            bytes,
+            mask: &mask,
+            rom_reads: &[],
+            ram_reads: &[],
+            write_runs: 1,
+            moment,
+        };
+        let summary = render(
+            &[],
+            None,
+            [
+                candidate(&first, Z80Moment::ResetRelease),
+                candidate(&first, Z80Moment::BusRelease),
+                candidate(&second, Z80Moment::ResetRelease),
+            ],
+        );
+        assert_eq!(summary.matches("\"image_group\":0").count(), 2);
+        assert_eq!(summary.matches("\"image_group\":1").count(), 1);
     }
 
     #[test]

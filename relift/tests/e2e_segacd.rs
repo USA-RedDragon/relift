@@ -17,10 +17,17 @@ fn long_words(value: u32) -> [u16; 2] {
     [(value >> 16) as u16, value as u16]
 }
 
-fn bios(compare: u16, envelope: u16) -> Vec<u8> {
+const Z80_MARKER: u8 = 0xa7;
+
+fn bios(compare: u16, envelope: u16, z80_upload: bool) -> Vec<u8> {
     let mut image = vec![0; 0x20000];
     emit_words(&mut image, 0, &[0x00ff, 0xff00, 0x0000, 0x0200]);
-    let mut main = vec![0x13fc, 2, 0x00a1, 0x2001];
+    let mut main = Vec::new();
+    if z80_upload {
+        main.extend([0x4eb9, 0, 0x0800]);
+        emit_z80_upload(&mut image);
+    }
+    main.extend([0x13fc, 2, 0x00a1, 0x2001]);
     for (where_, value) in [
         (0x0000, 0x00002000),
         (0x0004, 0x00000200),
@@ -45,13 +52,69 @@ fn bios(compare: u16, envelope: u16) -> Vec<u8> {
         main.extend([0x33fc, word, 0x0002, 0x0300 + 2 * i as u16]);
     }
     main.extend([
-        0x13fc, 1, 0x00a1, 0x2001, 0x0c79, compare, 0x00a1, 0x2020, 0x66f6, 0x33fc, 0x8144, 0x00c0,
-        4, 0x33fc, 0xc000, 0x00c0, 4, 0x33fc, 0, 0x00c0, 4, 0x33fc, 14, 0x00c0, 0, 0x13f9, 0x00a1,
-        0x2023, 0x00ff, 1, 0x13f9, 0x00a1, 3, 0x00ff, 0, 0x23f9, 0x00a1, 0x2024, 0x00ff, 4, 0x23f9,
-        0x00a1, 0x2028, 0x00ff, 8, 0x60e0,
+        0x13fc, 1, 0x00a1, 0x2001, 0x0c79, compare, 0x00a1, 0x2020, 0x66f6,
+    ]);
+    if z80_upload {
+        main.extend([
+            0x33fc, 0x0100, 0x00a1, 0x1100, 0x0839, 0, 0x00a1, 0x1100, 0x66f6, 0x13f9, 0x00a0,
+            0x0100, 0x00ff, 0x1000, 0x33fc, 0, 0x00a1, 0x1100,
+        ]);
+    }
+    main.extend([
+        0x33fc, 0x8144, 0x00c0, 4, 0x33fc, 0xc000, 0x00c0, 4, 0x33fc, 0, 0x00c0, 4, 0x33fc, 14,
+        0x00c0, 0, 0x13f9, 0x00a1, 0x2023, 0x00ff, 1, 0x13f9, 0x00a1, 3, 0x00ff, 0, 0x23f9, 0x00a1,
+        0x2024, 0x00ff, 4, 0x23f9, 0x00a1, 0x2028, 0x00ff, 8, 0x60e0,
     ]);
     emit_words(&mut image, 0x200, &main);
     image
+}
+
+fn emit_z80_upload(image: &mut [u8]) {
+    const DRIVER: [u8; 7] = [0x3e, Z80_MARKER, 0x32, 0, 1, 0x18, 0xfe];
+    image[0x1000..0x1000 + DRIVER.len()].copy_from_slice(&DRIVER);
+    emit_words(
+        image,
+        0x800,
+        &[
+            0x33fc,
+            0x0100,
+            0x00a1,
+            0x1100,
+            0x33fc,
+            0x0100,
+            0x00a1,
+            0x1200,
+            0x0839,
+            0,
+            0x00a1,
+            0x1100,
+            0x66f6,
+            0x41f9,
+            0,
+            0x1000,
+            0x43f9,
+            0x00a0,
+            0,
+            0x303c,
+            DRIVER.len() as u16 - 1,
+            0x12d8,
+            0x51c8,
+            0xfffc,
+            0x33fc,
+            0,
+            0x00a1,
+            0x1200,
+            0x33fc,
+            0x0100,
+            0x00a1,
+            0x1200,
+            0x33fc,
+            0,
+            0x00a1,
+            0x1100,
+            0x4e75,
+        ],
+    );
 }
 
 fn disc() -> Vec<u8> {
@@ -93,7 +156,7 @@ fn build(root: &Path, compare: u16, envelope: u16, graphics: bool) -> PathBuf {
         frame[95] = 1;
         relift_cache::write_if_changed(&root.join("test.sub"), &sub).unwrap();
     }
-    compile(root, &image, &bios(compare, envelope))
+    compile(root, &image, &bios(compare, envelope, false))
 }
 
 fn compile(root: &Path, image: &Path, rom: &[u8]) -> PathBuf {
@@ -188,6 +251,23 @@ fn run(root: &Path, exe: &Path, input: &str) -> Frame {
         restored: ram[1],
         sound,
     }
+}
+
+#[test]
+fn main_boot_rom_runs_the_z80_driver_uploaded_by_a_byte_loop() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-segacd-z80-upload");
+    let image = root.join("z80.iso");
+    relift_cache::write_if_changed(&image, &disc()).unwrap();
+    let ram = run_probe(&root, &image, &bios(0xcafe, 0xff, true));
+    assert_eq!(
+        ram[0x1000], Z80_MARKER,
+        "Main read the Z80 execution marker"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 #[test]

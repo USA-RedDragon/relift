@@ -65,6 +65,7 @@ const LAYERS: Layers = Layers {
     lifted_inc: &[
         "core/include",
         "cpus/m68k/include",
+        "cpus/z80/include",
         "guests",
         "guests/genesis",
     ],
@@ -382,7 +383,9 @@ fn launcher(
     id: &str,
     (ip, sub_code_end, later): (&LoadedCode, u32, Option<&LoadedCode>),
     (main, sub): (&Versions, &Versions),
+    z80: bool,
 ) -> String {
+    let z80_unit = if z80 { "&rl_unit_md_z80" } else { "NULL" };
     let main_code_end = ip.end();
     let later_base = later.map_or(0, |p| p.base);
     let later_end = later.map_or(0, LoadedCode::end);
@@ -420,7 +423,7 @@ fn launcher(
 #include <string.h>
 RL_TEXT_BOUNDS_DEFINE()
 extern const uint8_t segacd_bios[];
-extern const rl_unit rl_unit_segacd_main, rl_unit_segacd_sub, rl_unit_segacd_sub_sp;
+extern const rl_unit rl_unit_segacd_main, rl_unit_segacd_sub, rl_unit_segacd_sub_sp, rl_unit_md_z80;
 extern int relift_info_main(void);
 static const rl_unit *const main_units[] = {{ &rl_unit_segacd_main }};
 static const rl_unit *const sub_units[] = {{ &rl_unit_segacd_sub{sub_overlay} }};
@@ -432,6 +435,7 @@ int main(int argc, char **argv) {{
     if (argc > 1 && !strcmp(argv[1], "--relift-info")) return rl_finish_main(relift_info_main());
     static const segacd_program program = {{ .bios = segacd_bios,
         .main_units = main_units, .main_count = 1, .sub_units = sub_units, .sub_count = sizeof sub_units / sizeof *sub_units,
+        .z80_unit = {z80_unit},
         .main_code = {main_code_end} ? &main_code : NULL, .main_code_end = {main_code_end},
         .sub_code = {sub_code_end} ? &sub_code : NULL, .sub_code_end = {sub_code_end},
         .later_base = {later_base}, .later_end = {later_end},
@@ -492,9 +496,11 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
         )),
     );
     let mut files = Vec::new();
+    let has_z80 = bios.z80.is_some();
     for (side, unit) in [("main", bios.main), ("sub", bios.sub)]
         .into_iter()
         .chain(bios.sub_overlay.map(|overlay| ("sub_sp", overlay.output)))
+        .chain(bios.z80.map(|unit| ("z80", unit)))
     {
         let dir = cdir.join(side);
         std::fs::create_dir_all(&dir)?;
@@ -542,6 +548,7 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
                 &disc_id,
                 (&ip, sub_code_end, later.as_ref()),
                 (&main_code, &sub_code),
+                has_z80,
             ),
         ),
         ("game_settings.c", tk.settings_c(&game_settings, &defaults)),

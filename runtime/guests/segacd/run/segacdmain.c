@@ -295,6 +295,7 @@ int segacd_main(const segacd_program *program, int argc, char **argv)
         .bind = bind_main, .attach = attach, .spawn = spawn, .stop = stop, .mix_audio = mix_audio};
     run->md_cfg = (md_machine_config){.pal = program->pal, .japan = program->japan,
         .expansion = &expansion, .main_units = program->main_units, .main_count = program->main_count,
+        .z80_units = program->z80_unit ? &program->z80_unit : NULL, .z80_count = program->z80_unit != NULL,
         .guest_name = "segacd", .pending_exit_status = program->main_code || program->sub_code};
     segacd_machine_expansion(&run->cd, &expansion.exp, &run->md_cfg.cart);
     if (run->main_code_mem)

@@ -7,7 +7,7 @@ mod z80;
 use std::collections::BTreeMap;
 
 use relift_emit::{Function, Insn, Options, Output};
-use relift_genesis_analyze::{Config, analyze};
+use relift_genesis_analyze::{Config, analyze, z80_upload_code};
 use relift_ir::Block;
 use sha2::{Digest, Sha256};
 
@@ -114,10 +114,38 @@ pub fn lift(rom: &[u8]) -> Result<Lifted, String> {
             image_id,
         )?,
     };
+    let images = report.images.iter().map(|i| (i.bytes.as_slice(), &i.code));
     Ok(Lifted {
-        units: vec![main, z80::unit(&report.images, image_id)?],
+        units: vec![main, z80::unit(images, image_id)?],
         program_c: PROGRAM.into(),
     })
+}
+
+/// Lift known Z80 release snapshots, or return no unit without proved reset code.
+///
+/// # Errors
+/// A snapshot is not 8 KiB, discovered opcodes conflict, or the lift failed.
+pub fn lift_z80_uploads<'a>(
+    uploads: impl IntoIterator<Item = (&'a [u8], &'a [bool])>,
+    image_id: [u8; 32],
+) -> Result<Option<Unit>, String> {
+    let mut images = Vec::new();
+    for (bytes, mask) in uploads {
+        let code = z80_upload_code(
+            bytes.try_into().map_err(|_| "Z80 upload must be 8 KiB")?,
+            mask.try_into()
+                .map_err(|_| "Z80 upload mask must be 8 KiB")?,
+            Config::default(),
+        );
+        images.push((bytes, code));
+    }
+    if !images
+        .iter()
+        .any(|(_, code)| code.instructions.contains_key(&0))
+    {
+        return Ok(None);
+    }
+    z80::unit(images.iter().map(|(b, code)| (*b, code)), image_id).map(Some)
 }
 
 const PROGRAM: &str = r#"#include "machine.h"
