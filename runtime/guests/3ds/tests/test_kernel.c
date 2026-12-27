@@ -168,15 +168,22 @@ static uint64_t main_reacquires_abandoned_mutex(rl_ctx *c, uint8_t *mem)
     return (uint64_t)svc(c, 0x03);
 }
 
-static uint64_t ipc_server(rl_ctx *c, uint8_t *mem)
+static uint64_t ipc_server_wait(rl_ctx *c, bool multi)
 {
-    (void)mem;
     uint32_t server = c->r[0];
-    ctr_write32(LOG + 0x900u, server);
+    uint32_t selected = multi ? 1u : 0u;
+    if (multi) {
+        c->r[2] = 0;
+        c->r[3] = 1;
+        if (svc(c, 0x47) || c->r[0] != CTR_OK)
+            return RL_PENDING;
+        ctr_write32(LOG + 0x900u, c->r[1]);
+    }
+    ctr_write32(LOG + 0x900u + selected * 4u, server);
     c->r[1] = LOG + 0x900u;
-    c->r[2] = 1;
+    c->r[2] = selected + 1u;
     c->r[3] = 0;
-    if (svc(c, 0x4F) || c->r[0] != CTR_OK || c->r[1] != 0)
+    if (svc(c, 0x4F) || c->r[0] != CTR_OK || c->r[1] != selected)
         return RL_PENDING;
     uint32_t tls = ctr_cmdbuf(ctr_self(c));
     if (ctr_read32(tls) != 0x00010040u || ctr_read32(tls + 4) != 0x10203040u)
@@ -194,15 +201,26 @@ static uint64_t ipc_server(rl_ctx *c, uint8_t *mem)
     return (uint64_t)svc(c, 0x09);
 }
 
-static uint64_t ipc_client(rl_ctx *c, uint8_t *mem)
+static uint64_t ipc_server(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
+    return ipc_server_wait(c, false);
+}
+
+static uint64_t ipc_server_wait_set(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    return ipc_server_wait(c, true);
+}
+
+static uint64_t ipc_client_run(rl_ctx *c, uint32_t server_entry)
+{
     if (svc(c, 0x49) || c->r[0] != CTR_OK)
         return RL_PENDING;
     uint32_t client = c->r[2];
     c->r[2] = c->r[1];
     c->r[0] = 0x28;
-    c->r[1] = TEXT + 0x700u;
+    c->r[1] = server_entry;
     c->r[3] = CTR_STACK_TOP - CTR_PAGE;
     c->r[4] = 0;
     if (svc(c, 0x08) || c->r[0] != CTR_OK)
@@ -220,6 +238,18 @@ static uint64_t ipc_client(rl_ctx *c, uint8_t *mem)
     return (uint64_t)svc(c, 0x03);
 }
 
+static uint64_t ipc_client(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    return ipc_client_run(c, TEXT + 0x700u);
+}
+
+static uint64_t ipc_client_wait_set(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    return ipc_client_run(c, TEXT + 0x900u);
+}
+
 static const rl_fn_entry g_fns[] = {
     { TEXT + 0x000u, 4, RL_FN_MAY_UNWIND, main_wait },
     { TEXT + 0x100u, 4, RL_FN_MAY_UNWIND, thread_b },
@@ -229,6 +259,8 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 0x500u, 4, RL_FN_MAY_UNWIND, worker_leaves_mutex_locked },
     { TEXT + 0x600u, 4, RL_FN_MAY_UNWIND, ipc_client },
     { TEXT + 0x700u, 4, RL_FN_MAY_UNWIND, ipc_server },
+    { TEXT + 0x800u, 4, RL_FN_MAY_UNWIND, ipc_client_wait_set },
+    { TEXT + 0x900u, 4, RL_FN_MAY_UNWIND, ipc_server_wait_set },
 };
 
 /** @brief A fresh process with the code set above and its lifted functions in the dispatch table. */
@@ -983,6 +1015,65 @@ TEST(guest_session_copies_a_request_and_reply_between_threads)
     CHECK_EQ(code, 0);
     CHECK_EQ(ctr_read32(LOG), 1);
     CHECK_EQ(ctr_read32(LOG + 4), 'I');
+}
+
+TEST(guest_reply_receive_copies_the_request_from_a_nonfirst_wait_handle)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t code = 0;
+    CHECK_EQ(ctr_run_main(TEXT + 0x800u, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+    CHECK_EQ(ctr_read32(LOG), 1);
+    CHECK_EQ(ctr_read32(LOG + 4), 'I');
+}
+
+TEST(guest_reply_receive_selects_a_ready_port_or_reports_the_session_index)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    const uint32_t handles = LOG + 0x908u;
+    uint32_t ports[2], clients[2];
+    for (unsigned i = 0; i < 2; i++) {
+        c->r[2] = 0;
+        c->r[3] = 1;
+        CHECK_EQ(svc(c, 0x47), RL_OK);
+        CHECK_EQ(c->r[0], CTR_OK);
+        ports[i] = c->r[1];
+        clients[i] = c->r[2];
+        ctr_write32(handles + i * 4u, ports[i]);
+    }
+
+    for (unsigned remaining = 2; remaining; --remaining) {
+        const unsigned i = remaining - 1u;
+        c->r[1] = clients[i];
+        CHECK_EQ(svc(c, 0x48), RL_OK);
+        CHECK_EQ(c->r[0], CTR_OK);
+        c->r[1] = handles;
+        c->r[2] = 2;
+        c->r[3] = 0;
+        CHECK_EQ(svc(c, 0x4F), RL_OK);
+        CHECK_EQ(c->r[0], CTR_OK);
+        CHECK_EQ(c->r[1], i);
+    }
+
+    c->r[1] = ports[0];
+    CHECK_EQ(svc(c, 0x4A), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(svc(c, 0x49), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    ctr_write32(handles + 4u, c->r[1]);
+    c->r[0] = c->r[2];
+    CHECK_EQ(svc(c, 0x23), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    c->r[1] = handles;
+    c->r[2] = 2;
+    c->r[3] = 0;
+    CHECK_EQ(svc(c, 0x4F), RL_OK);
+    CHECK_EQ(c->r[0], 0xC920181Au);
+    CHECK_EQ(c->r[1], 1);
 }
 
 TEST(guest_ports_queue_connections_and_accept_only_on_the_server_end)

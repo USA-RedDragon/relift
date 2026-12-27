@@ -189,7 +189,12 @@ The general invalid-handle result is `0xD8E007F7`. On the supported path the
 client blocks until the server replies or closes the corresponding endpoint.
 
 This guest supports one pending request per session within the single
-process it runs, one server receive handle per call, and normal-word messages.
+process it runs, and normal-word messages. The receive set accepts up to
+`CTR_WAIT_MAX` server port and server session handles. It returns the
+zero-based index of a ready handle in array order. A pending port can be
+accepted separately; a disconnected session returns `0xC920181A` with
+that session's index. A disconnected server port remains a named stop.
+Other waitable object kinds are not supported by this call.
 Reply-only with an empty receive set follows the behavior reported by
 [Azahar](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/kernel/svc.cpp)
 and is not hardware-verified. Guest translation descriptors, simultaneous

@@ -1014,16 +1014,17 @@ static int send_guest_ipc(rl_ctx *c, ctr_thread *t, ctr_guest_session *client)
 
 static int svc_guest_reply_receive(rl_ctx *c, ctr_thread *t)
 {
-    uint32_t count = c->r[2], target = c->r[3], handle = 0;
-    if (count > 1 || (!count && !target))
+    const uint32_t count = c->r[2], target = c->r[3];
+    uint32_t handles[CTR_WAIT_MAX];
+    if (count > CTR_WAIT_MAX || (!count && !target))
         return stop(c, "svcReplyAndReceive: unsupported guest wait set");
-    if (count) {
-        if (!ctr_read(c->r[1], &handle, sizeof handle)) {
-            c->r[0] = CTR_INVALID_ADDRESS;
-            return RL_OK;
-        }
-        handle = rl_guest_order32(handle);
-        ctr_obj *wait = ctr_handle_get(t, handle);
+    if (count && !ctr_read(c->r[1], handles, count * 4u)) {
+        c->r[0] = CTR_INVALID_ADDRESS;
+        return RL_OK;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        handles[i] = rl_guest_order32(handles[i]);
+        ctr_obj *wait = ctr_handle_get(t, handles[i]);
         if (!wait || (wait->kind != CTR_K_GUEST_SERVER && wait->kind != CTR_K_PORT_SERVER)) {
             c->r[0] = CTR_INVALID_HANDLE;
             return RL_OK;
@@ -1047,31 +1048,47 @@ static int svc_guest_reply_receive(rl_ctx *c, ctr_thread *t)
         finish_guest_ipc(server, CTR_OK);
     }
     while (count) {
-        ctr_guest_port *port = ctr_handle_kind(t, handle, CTR_K_PORT_SERVER);
-        if (port && port->pending)
-            break;
-        ctr_guest_session *server = ctr_handle_kind(t, handle, CTR_K_GUEST_SERVER);
-        if (!port && !server) {
+        uint32_t result;
+        int32_t index;
+        wait_on(t, handles, (int32_t)count, false, -1, &result, &index);
+        c->r[0] = result;
+        if (result != CTR_OK) {
+            c->r[1] = (uint32_t)index;
+            return RL_OK;
+        }
+        if ((uint32_t)index >= count)
+            return stop(c, "svcReplyAndReceive: invalid ready index");
+        uint32_t handle = handles[index];
+        ctr_obj *ready = ctr_handle_get(t, handle);
+        if (!ready) {
             c->r[0] = CTR_INVALID_HANDLE;
             return RL_OK;
         }
-        if (server && !server->peer) {
-            c->r[0] = CTR_SESSION_CLOSED;
-            c->r[1] = 0;
+        if (ready->kind == CTR_K_PORT_SERVER) {
+            ctr_guest_port *port = (ctr_guest_port *)ready;
+            if (port->pending) {
+                c->r[1] = (uint32_t)index;
+                return RL_OK;
+            }
+            if (!port->peer)
+                return stop(c, "svcReplyAndReceive: server port disconnected");
+            continue;
+        }
+        if (ready->kind != CTR_K_GUEST_SERVER) {
+            c->r[0] = CTR_INVALID_HANDLE;
             return RL_OK;
         }
-        if (server && server->request && !server->receiver) {
+        ctr_guest_session *server = (ctr_guest_session *)ready;
+        if (!server->peer) {
+            c->r[0] = CTR_SESSION_CLOSED;
+            c->r[1] = (uint32_t)index;
+            return RL_OK;
+        }
+        if (server->request && !server->receiver) {
             if (!guest_ipc_copy(server->request, t))
                 return stop(c, "svcReplyAndReceive: inaccessible guest request");
             server->receiver = t;
             t->ipc_received++;
-            break;
-        }
-        uint32_t result;
-        int32_t index;
-        wait_on(t, &handle, 1, false, -1, &result, &index);
-        if (result != CTR_OK) {
-            c->r[0] = result;
             c->r[1] = (uint32_t)index;
             return RL_OK;
         }
