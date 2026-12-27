@@ -106,7 +106,8 @@ static void update_level(const md_ym2612 *y, const md_ym_channel *ch, md_ym_op *
     uint32_t depth = tremolos[op->tremolo_enable * ch->tremolo];
     bool invert = op->ssg_attack != op->ssg_invert && op->env_state != RELEASE;
     uint32_t value = (op->ssg_enable && invert ? 0x200u - op->env_value : op->env_value) & 0x3FFu;
-    op->output_level = (uint16_t)((((uint32_t)op->total_level << 3) + value + ((lfo << 1) >> depth)) << 3);
+    uint32_t total = ch->mode == 2 ? 0u : (uint32_t)op->total_level << 3;
+    op->output_level = (uint16_t)((total + value + ((lfo << 1) >> depth)) << 3);
 }
 
 static void update_pitch(const md_ym2612 *y, const md_ym_channel *ch, md_ym_op *op)
@@ -172,6 +173,10 @@ static void run_envelope(md_ym2612 *y, md_ym_channel *ch, md_ym_op *op)
 static void run_phase(md_ym2612 *y, md_ym_channel *ch, md_ym_op *op, bool csm_key)
 {
     update_key_state(y, ch, op, csm_key);
+    if (csm_key) {
+        op->env_value |= (uint16_t)((uint32_t)op->total_level << 3);
+        update_level(y, ch, op);
+    }
     op->phase_value = (op->phase_value + op->phase_delta) & 0xFFFFFu;
     if (!(op->ssg_enable && op->env_value >= 0x200))
         return;
@@ -260,12 +265,13 @@ static bool timer_a(md_ym2612 *y)
     md_ym_timer *t = &y->s.timer_a;
     t->counter = (t->counter + 1u) & 0x3FFu;
     bool overflow = !t->counter && t->enable_latch;
-    if (!t->counter)
-        t->line |= t->irq & t->enable_latch;
-    if (t->enable_latch < t->enable || !t->counter)
+    bool start = t->enable && !t->enable_latch;
+    if (overflow)
+        t->line |= t->irq;
+    if (start || !t->counter)
         t->counter = t->period;
     t->enable_latch = t->enable;
-    return overflow;
+    return start || overflow;
 }
 
 static void timer_b(md_ym2612 *y)
@@ -448,8 +454,11 @@ static void write_data(md_ym2612 *y, uint8_t data)
         if (data & 0x20u)
             s->timer_b.line = false;
         s->ch[2].mode = (data >> 6) & 3u;
-        for (unsigned i = 0; i < 4; i++)
-            update_pitch(y, &s->ch[2], &s->ch[2].op[i]);
+        for (unsigned i = 0; i < 4; i++) {
+            md_ym_op *channel_three_op = &s->ch[2].op[i];
+            update_pitch(y, &s->ch[2], channel_three_op);
+            update_level(y, &s->ch[2], channel_three_op);
+        }
         break;
     case 0x028: {
         unsigned index = data & 7u;
