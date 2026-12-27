@@ -484,7 +484,8 @@ guests/macppc/formats/src/hfsplus/catalog.rs	coverage	macppc/formats	hfsplus.cat
 guests/macppc/formats/src/hfsplus/fork.rs	coverage	macppc/formats	hfsplus.extents
 guests/macppc/formats/src/hfsplus/unicode.rs	coverage	macppc/formats	hfsplus.hfsx
 guests/macppc/formats/src/hfsplus/journal.rs	coverage	macppc/formats	hfsplus.journal
-cpus/mips/src/mips32r2/lift/generated/base.rs	coverage	linux/isa-mips32r2	ext ins wsbh seb seh rotr rotrv addiu lui sll sllv sra srav srl srlv movn movz mfhi mflo mthi mtlo mult multu beql bne bnel bltzl bltzall bgezl bgezall bgtzl blezl syscall lb lbu lh lhu lw sb sh sw lwl lwr swl swr teq teqi tge tgei tgeiu tgeu tlt tlti tltiu tltu tne tnei div divu sync add addi addu sub subu and andi or ori xor xori nor slt sltu slti sltiu mul clz clo beq bltz bltzal bgez bgezal bgtz blez j jal jr jalr
+cpus/mips/src/mips32r2/lift/generated/base.rs	coverage	linux/isa-mips32r2	ext ins wsbh seb seh rotr rotrv addiu lui sll sllv sra srav srl srlv movn movz mfhi mflo mthi mtlo mult multu beql bne bnel bltzl bltzall bgezl bgezall bgtzl blezl syscall lb lbu lh lhu lw sb sh sw lwl lwr swl swr teq teqi tge tgei tgeiu tgeu tlt tlti tltiu tltu tne tnei div divu sync add addi addu sub subu and andi or ori xor xori nor slt sltu slti sltiu mul clz clo beq bltz bltzal bgez bgezal bgtz blez j jal jr jalr rdhwr
+runtime/guests/linux/mips/arch_mips.c	coverage	linux/syscalls-mips-o32	4001 4004 4193 4194 4215 4222 4236 4246 4283
 cpus/riscv/src/lift/generated/rv64/int.rs	coverage	linux/isa-rv64gc	lui auipc addi slti sltiu andi ori xori slli srli srai add slt sltu and or xor sll srl sub sra addiw addw subw sllw srlw sraw slliw srliw sraiw
 cpus/riscv/src/lift/generated/rv64/branch.rs	coverage	linux/isa-rv64gc	jal jalr beq bne blt bge bltu bgeu
 cpus/riscv/src/lift/generated/rv64/ldst.rs	coverage	linux/isa-rv64gc	lbu lhu lwu lb lh lw ld sb sh sw sd

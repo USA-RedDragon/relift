@@ -186,3 +186,7 @@ isa-mips32r2	partial	div divu	A zero divisor stops the program by name at the di
 isa-mips32r2	partial	sync	Only SYNC with stype 0 is decoded.
 isa-mips32r2	partial	add addi sub	A signed overflow stops the program by name instead of raising SIGFPE.
 isa-mips32r2	partial	beq bne bltz bltzal bgez bgezal bgtz blez j jal jr jalr	A branch, jump or system call in the delay slot stops by name.
+isa-mips32r2	partial	rdhwr	Only selector 29 reads the Linux thread pointer; all other hardware register selectors stop by name.
+syscalls-mips-o32	partial	4193	Only returns from the tested normal-stack SIGUSR1 frame with an empty saved mask; alternate stacks and floating-point or DSP context are not supported.
+syscalls-mips-o32	partial	4194	Only SIGUSR1 actions with SA_SIGINFO and an empty mask are tested; other signal numbers, masks and action flags are not supported.
+syscalls-mips-o32	partial	4236	Only sending SIGUSR1 to the calling thread is tested; other signals stop by name and o32 does not yet create additional threads.

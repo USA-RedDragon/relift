@@ -485,6 +485,7 @@ runtime/guests/linux	linux	arm64 syscalls
 runtime/guests/linux	linux	Arm EABI syscalls	
 runtime/guests/linux	linux	i386 syscalls	
 runtime/guests/linux	linux	x86-64 syscalls	
+runtime/guests/linux	linux	MIPS o32 syscalls	Linux o32 syscall dispatch
 runtime/guests/macos	macos	BSD syscalls	
 runtime/guests/macos	macos	MIG services	
 runtime/guests/macos	macos	Mach traps	
