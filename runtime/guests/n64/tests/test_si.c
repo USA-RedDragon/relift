@@ -291,6 +291,43 @@ TEST(n64_pif_ram_by_the_cpu_and_the_write_window_of_the_bus)
     mach_free(&t);
 }
 
+TEST(n64_si_short_write_uses_the_latched_pif_address_not_rdram)
+{
+    mach t;
+    mach_new(&t);
+    rl_n64_write(t.m, SI_DRAM, 4, BLOCK);
+    CHECK_EQ(rl_n64_read(t.m, PIF_RAM + 12, 4), 0u);
+    rl_n64_write(t.m, SI_PIF_RD + 4, 4, 0xA4C3F986u);
+    CHECK_EQ(rl_n64_read(t.m, SI_STATUS, 4) & 1u, 1u);
+    advance(&t, 10000);
+    CHECK_EQ(rl_n64_read(t.m, SI_STATUS, 4) & 1u, 0u);
+    CHECK_EQ(rl_n64_read(t.m, PIF_RAM + 12, 4), 0xA4C3F986u);
+    CHECK_EQ(rl_n64_read(t.m, PIF_RAM + 16, 4), 0u);
+    CHECK_EQ(rl_n64_read(t.m, BLOCK, 4), 0u);
+    CHECK_EQ(rl_n64_read(t.m, SI_DRAM, 4), BLOCK);
+    mach_free(&t);
+}
+
+TEST(n64_si_short_read_replaces_the_shared_data_latch)
+{
+    mach t;
+    mach_new(&t);
+    rl_n64_write(t.m, PIF_RAM + 8, 4, 0x917F4823u);
+    advance(&t, 10000);
+    rl_n64_write(t.m, SI_STATUS, 4, 0);
+    rl_n64_write(t.m, SI_DRAM, 4, REPLY);
+    CHECK_EQ(rl_n64_read(t.m, PIF_RAM + 8, 4), 0x917F4823u);
+    rl_n64_write(t.m, SI_PIF_WR + 4, 4, 0x1FC007CCu);
+    CHECK_EQ(rl_n64_read(t.m, SI_STATUS, 4) & 1u, 1u);
+    advance(&t, 10000);
+    CHECK_EQ(rl_n64_read(t.m, SI_STATUS, 4) & 1u, 0u);
+    CHECK_EQ(rl_n64_read(t.m, SI_PIF_WR + 4, 4), 0x917F4823u);
+    CHECK_EQ(rl_n64_read(t.m, SI_PIF_RD + 4, 4), 0x917F4823u);
+    CHECK_EQ(rl_n64_read(t.m, REPLY, 4), 0u);
+    CHECK_EQ(rl_n64_read(t.m, SI_DRAM, 4), REPLY);
+    mach_free(&t);
+}
+
 TEST(n64_the_cpu_can_write_a_command_block_word_by_word)
 {
     mach t;

@@ -231,6 +231,9 @@ struct rl_n64 {
         uint32_t rd_addr;
         uint32_t wr_addr;
         uint32_t latch;
+        uint32_t word_addr;
+        uint32_t short_addr, short_data;
+        bool short_read, short_busy;
         bool dma_busy;
         bool io_busy;
         bool interrupt;
@@ -239,6 +242,7 @@ struct rl_n64 {
         rl_event dma_read;
         rl_event dma_write;
         rl_event bus_write;
+        rl_event short_done;
     } si;
 
     struct {

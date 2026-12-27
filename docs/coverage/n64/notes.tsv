@@ -20,6 +20,7 @@ modes	n/a	vi.type.reserved	Reserved by the spec; no program sets it
 modes	partial	vi.pixel-advance	Passed to the renderer with VI_CTRL; the software path ignores it
 modes	partial	ai.bitrate-regs	Stored only
 modes	partial	si.bus-access	PIF RAM works; PIF ROM reads give 0
+modes	partial	si.dma.4byte	The registers perform short PIF bus transfers via the shared latch, not RDRAM DMA; timing and overlap are not hardware-verified
 modes	partial	pif.boot.hle	IPL1 and IPL2 are replaced by their end state; IPL3 runs lifted for known variants
 modes	partial	pif.boot.cic-6105	Boot variant known; the checksum check is not computed and the challenge protocol is not answered
 modes	partial	pif.boot.cic-7102	Boot variant known; the checksum check is not computed
@@ -50,6 +51,7 @@ registers	partial	0x04700008	Stored; no current control; no effect on RDRAM timi
 registers	partial	0x0470000C 0x04700010	Stored; boot value set; no effect on RDRAM timing
 registers	partial	0x04700018	Stored; no error or over-range flags are ever set; no effect on RDRAM timing
 registers	partial	0x0470001C	Stored; bank status is not computed; no effect on RDRAM timing
+registers	partial	0x04800008 0x04800014	Shared latch transfers use the last direct PIF address; exact busy and interrupt behavior needs hardware measurement
 registers	partial	0x1FC00000	Reads give 0; the console's PIF boot is not run, the runtime sets what it leaves
 registers	n/a	0x1FC00800	Reserved, unknown usage; no program uses it
 registers	n/a	0x1FD00000 0x20000000	Unused address range forwarded to the PI bus; no device answers

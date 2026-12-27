@@ -7,7 +7,9 @@
  *
  * A PIF to RDRAM DMA runs the joybus commands at its end, so the
  * controller state the game reads is the state at that moment; an RDRAM
- * to PIF DMA copies RDRAM at its end.
+ * to PIF DMA copies RDRAM at its end. The 4-byte register commands use
+ * the current PIF bus word address and the shared data latch, not RDRAM.
+ * See https://n64brew.dev/wiki/Serial_Interface#Registers.
  *
  * The register rules, the DMA durations and the bus write window are
  * ported from ares (n64/si/io.cpp and dma.cpp), which carries this notice:
@@ -81,6 +83,38 @@ static void bus_write_done(rl_sched *s, rl_event *e, uint64_t when)
     finished(m);
 }
 
+static void short_done(rl_sched *s, rl_event *e, uint64_t when)
+{
+    (void)s;
+    (void)when;
+    rl_n64 *m = e->opaque;
+    m->si.short_busy = false;
+    if (m->si.short_read) {
+        m->si.latch = rl_n64_pif_read(m, m->si.short_addr);
+        m->si.dma_busy = false;
+        m->si.pch_state = 0;
+        m->si.dma_state = 0;
+    } else {
+        rl_n64_pif_write(m, m->si.short_addr, m->si.short_data);
+        finished(m);
+    }
+}
+
+static void short_start(rl_n64 *m, bool read, uint32_t data)
+{
+    if (m->si.dma_busy)
+        return;
+    m->si.short_busy = true;
+    m->si.short_read = read;
+    m->si.short_addr = m->si.word_addr;
+    m->si.short_data = data;
+    m->si.latch = data;
+    m->si.dma_busy = true;
+    m->si.dma_state = read ? DMA_READ_STATE : BUS_WRITE_STATE;
+    m->si.pch_state = read ? DMA_READ_PCH : BUS_WRITE_PCH;
+    rl_sched_post(m->s, &m->si.short_done, rl_n64_now(m) + ticks(BUS_WRITE_CYCLES));
+}
+
 void rl_n64_si_attach(rl_n64 *m)
 {
     m->si.dma_read.fire = dma_read_done;
@@ -89,6 +123,8 @@ void rl_n64_si_attach(rl_n64 *m)
     m->si.dma_write.opaque = m;
     m->si.bus_write.fire = bus_write_done;
     m->si.bus_write.opaque = m;
+    m->si.short_done.fire = short_done;
+    m->si.short_done.opaque = m;
 }
 
 void rl_n64_si_detach(rl_n64 *m)
@@ -98,6 +134,7 @@ void rl_n64_si_detach(rl_n64 *m)
     rl_sched_cancel(m->s, &m->si.dma_read);
     rl_sched_cancel(m->s, &m->si.dma_write);
     rl_sched_cancel(m->s, &m->si.bus_write);
+    rl_sched_cancel(m->s, &m->si.short_done);
 }
 
 uint32_t rl_n64_si_read(rl_n64 *m, uint32_t a)
@@ -107,6 +144,9 @@ uint32_t rl_n64_si_read(rl_n64 *m, uint32_t a)
         return m->si.dram;
     case 1:
         return m->si.rd_addr;
+    case 2:
+    case 5:
+        return m->si.latch;
     case 4:
         return m->si.wr_addr;
     case 6:
@@ -125,6 +165,8 @@ void rl_n64_si_write(rl_n64 *m, uint32_t a, uint32_t v)
         m->si.dram = v & 0xFFFFF8u;
         break;
     case 1:
+        if (m->si.short_busy)
+            break;
         /* coverage: n64/registers 0x04800004 */
         m->si.rd_addr = v & ~1u;
         m->si.dma_busy = true;
@@ -132,13 +174,21 @@ void rl_n64_si_write(rl_n64 *m, uint32_t a, uint32_t v)
         m->si.pch_state = DMA_READ_PCH;
         rl_sched_post(m->s, &m->si.dma_read, rl_n64_now(m) + ticks(rl_n64_pif_estimate(m)));
         break;
+    case 2:
+        short_start(m, false, v);
+        break;
     case 4:
+        if (m->si.short_busy)
+            break;
         /* coverage: n64/registers 0x04800010 */
         m->si.wr_addr = v & ~1u;
         m->si.dma_busy = true;
         m->si.dma_state = DMA_WRITE_STATE;
         m->si.pch_state = DMA_WRITE_PCH;
         rl_sched_post(m->s, &m->si.dma_write, rl_n64_now(m) + ticks(DMA_WRITE_CYCLES));
+        break;
+    case 5:
+        short_start(m, true, v);
         break;
     case 6:
         /* coverage: n64/registers 0x04800018 */
@@ -158,13 +208,16 @@ uint32_t rl_n64_si_bus_read(rl_n64 *m, uint32_t a)
         m->si.io_busy = false;
         return m->si.latch;
     }
-    return rl_n64_pif_read(m, a);
+    m->si.word_addr = a & 0x7FCu;
+    m->si.latch = rl_n64_pif_read(m, m->si.word_addr);
+    return m->si.latch;
 }
 
 void rl_n64_si_bus_write(rl_n64 *m, uint32_t a, uint32_t v)
 {
-    if (m->si.io_busy)
+    if (m->si.io_busy || m->si.short_busy)
         return;
+    m->si.word_addr = a & 0x7FCu;
     m->si.io_busy = true;
     m->si.dma_busy = true;
     m->si.pch_state = BUS_WRITE_PCH;
