@@ -41,6 +41,34 @@ pub struct Fetch {
     pub interrupt_return: bool,
     pub resume: Option<u64>,
 }
+impl Fetch {
+    /// Rebase a certified single-byte fallthrough inside a power-of-two page.
+    /// The caller must check the encoding and the frontend's page contract.
+    pub fn relocate(&mut self, pc: u64, page: u64) -> bool {
+        let old = self.block.pc;
+        if !page.is_power_of_two()
+            || self.bytes.len() != 1
+            || self.block.len != 1
+            || self.block.bank.is_some()
+            || self.interrupt_return
+            || self.resume.is_some()
+            || !matches!(self.block.exit.flow, Flow::Jump)
+        {
+            return false;
+        }
+        let mask = page - 1;
+        if old & !mask != pc & !mask
+            || old & mask == mask
+            || pc & mask == mask
+            || self.block.exit.next != Next::Const(old + 1)
+        {
+            return false;
+        }
+        self.block.pc = pc;
+        self.block.exit.next = Next::Const(pc + 1);
+        true
+    }
+}
 /// A byte-addressed mapping. The source and full block PC identify a fetch.
 /// The mask at a sync point has one bit per vector, set when disabled.
 pub trait Map: Arch {
@@ -53,6 +81,30 @@ pub trait Map: Arch {
     /// Only a single byte at an exact address can carry a known latch value.
     fn write(&self, m: &mut Mapping, range: RangeInclusive<u32>, v: Option<u32>);
     fn masked(&self, m: Mapping, regs: &[Val]) -> u32;
+    /// Initial register values outside reset (interrupt and fallback roots).
+    fn asynchronous(&self) -> Vec<Val> {
+        self.entry()
+    }
+    /// Partition incoming paths by an independent address latch before joining.
+    fn address_latch(&self, _: &[Val]) -> Option<u32> {
+        None
+    }
+    /// Observe peripheral stores alongside the committed selector registers.
+    fn observes_stores(&self) -> bool {
+        false
+    }
+    /// Return true for a selector write, even when the bank stays the same.
+    fn select(
+        &self,
+        _: &mut Mapping,
+        _: &Block,
+        _: &mut [Val],
+        _: &[(RangeInclusive<u32>, Option<u32>)],
+    ) -> bool {
+        false
+    }
+    /// Forget selector inputs an interrupt could have changed.
+    fn forget_selector(&self, _: &mut [Val]) {}
     /// Memory-mapped bank selector, including writes made by handlers.
     fn bank_register(&self) -> Option<u32> {
         None
@@ -69,6 +121,11 @@ pub trait Map: Arch {
     /// When enabled, lifts at a given PC depend only on the bytes read, not the bank.
     fn bank_independent_lift(&self) -> bool {
         false
+    }
+    /// Opt in only if a single-byte fallthrough depends on its location
+    /// solely through the aligned page and the fallthrough PC. Zero disables reuse.
+    fn linear_page(&self) -> u64 {
+        0
     }
     /// Keep an unseen call continuation as a root even if the callee never returned.
     fn continuation_roots(&self) -> bool {
@@ -87,6 +144,7 @@ pub trait Map: Arch {
 struct Path {
     m: Mapping,
     vector: [Option<u8>; 2],
+    address: Option<u32>,
     guessed: bool,
 }
 impl Report {
@@ -162,6 +220,7 @@ struct Bus<'a, M> {
     path: Path,
     switched: bool,
     installed: Vec<u64>,
+    stores: Vec<(RangeInclusive<u32>, Option<u32>)>,
     unknown: bool,
     prior: &'a [Effect],
     next: &'a mut [Effect],
@@ -205,6 +264,9 @@ impl<M: Map> Mem for Bus<'_, M> {
                 }
             }
         }
+        if self.map.observes_stores() {
+            self.stores.push((range.clone(), value));
+        }
         self.map.write(&mut self.path.m, range, value);
         if let Some(i) = self.path.m.handler {
             if let Some(a) = k(a) {
@@ -228,6 +290,7 @@ impl<M: Map> Bus<'_, M> {
             if e.bank {
                 self.path.m.bank = None;
                 self.path.m.masked = 0;
+                self.map.forget_selector(&mut st.regs);
             }
             if e.all || !e.written.is_empty() {
                 st.mem.retain(|loc, _| {
@@ -279,7 +342,7 @@ impl<M: Map> Sources<'_, M> {
     }
     fn empty(&self) -> State {
         State {
-            regs: self.map.entry(),
+            regs: self.map.asynchronous(),
             mem: BTreeMap::new(),
             facts: Facts::default(),
         }
@@ -311,7 +374,8 @@ impl<M: Map> Sources<'_, M> {
             self.enqueue(pc, path, st)
         }
     }
-    fn enqueue(&mut self, pc: u64, path: Path, st: State) {
+    fn enqueue(&mut self, pc: u64, mut path: Path, st: State) {
+        path.address = self.map.address_latch(&st.regs);
         let Some(src) = self.map.source(pc, path.m.bank) else {
             return;
         };
@@ -394,7 +458,11 @@ pub fn discover<M: Map>(
                     m: reset.1,
                     ..Path::default()
                 },
-                w.empty(),
+                State {
+                    regs: map.entry(),
+                    mem: BTreeMap::new(),
+                    facts: Facts::default(),
+                },
             );
         }
         for &pc in extra {
@@ -427,9 +495,14 @@ pub fn discover<M: Map>(
                         .or_insert_with(|| map.fetch(pc, m.bank))
                         .as_ref(),
                     Lifts::Stream if map.bank_independent_lift() && map.window(pc) => {
-                        if !recent.as_ref().is_some_and(|(at, f)| {
-                            *at == pc
-                                && !f.bytes.is_empty()
+                        if !recent.as_mut().is_some_and(|(at, f)| {
+                            if *at != pc {
+                                if !f.relocate(pc, map.linear_page()) {
+                                    return false;
+                                }
+                                *at = pc;
+                            }
+                            !f.bytes.is_empty()
                                 && f.bytes.iter().enumerate().all(|(i, &x)| {
                                     map.byte(addr.wrapping_add(i as u32), m.bank) == Some(x)
                                 })
@@ -464,6 +537,7 @@ pub fn discover<M: Map>(
                     path,
                     switched: false,
                     installed: Vec::new(),
+                    stores: Vec::new(),
                     unknown: false,
                     prior: &effects,
                     next: &mut next,
@@ -478,6 +552,12 @@ pub fn discover<M: Map>(
                     },
                     &mut bus,
                 );
+                if map.select(&mut bus.path.m, &f.block, &mut done.state.regs, &bus.stores) {
+                    bus.switched = true;
+                    if let Some(i) = m.handler {
+                        bus.next[i].bank = true;
+                    }
+                }
                 let instruction_bank = bus.path.m.bank;
                 if f.block
                     .insts
