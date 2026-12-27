@@ -625,6 +625,49 @@ mod native_ps5 {
     }
 
     #[test]
+    fn guest_fs_loads_use_the_orbis_thread_pointer() {
+        let root = tiny::scratch("orbis-fs-read");
+        let mut code = vec![0x64, 0x48, 0x8b, 0x3c, 0x25, 8, 0, 0, 0];
+        for _ in 0..2 {
+            code.extend([0x64, 0x48, 0x8b, 4, 0x25, 0, 0, 0, 0]);
+        }
+        code.extend([0x29, 0xc7, 0xff, 0x15]);
+        code.extend((0x4000_i32 - 35).to_le_bytes());
+        let bytes = synth::build_split(
+            &Spec {
+                code,
+                imports: vec![ImportSpec {
+                    library: "libkernel".into(),
+                    library_id: 1,
+                    module: "libkernel".into(),
+                    module_id: 1,
+                    funcs: vec!["_exit".into()],
+                }],
+                ps5_tags: true,
+                ..Spec::default()
+            },
+            &[],
+        );
+        let (dir, built) = build(&root, "fs-run", &bytes, "both");
+        assert!(built.status.success(), "{built:?}");
+        for engine in ["lifted", "native"] {
+            let out = relift_proc::command(dir.join("fs-run"))
+                .current_dir(root.join("fs-run"))
+                .env("RELIFT_CPU_EXEC", engine)
+                .env("RELIFT_X64_NATIVE_TRACE", "1")
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(0x40), "{out:?}");
+            assert_eq!(
+                String::from_utf8_lossy(&out.stderr)
+                    .matches("native-x64: boundary")
+                    .count(),
+                if engine == "native" { 4 } else { 0 }
+            );
+        }
+    }
+
+    #[test]
     fn register_simd_matches_lifted_exit_on_both_profiles() {
         let root = tiny::scratch("orbis-native-simd");
         for ps5_tags in [false, true] {

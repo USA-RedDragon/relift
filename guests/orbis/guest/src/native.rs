@@ -102,6 +102,14 @@ static int native_service(rl_ctx *c, uint8_t *mem, uint64_t slot)
     switch (slot) {
 "#,
     );
+    let mut loads = std::collections::BTreeSet::new();
+    for site in &plan.sites {
+        if let Some((dst, disp)) = site.fs_read()
+            && loads.insert(site.arg)
+        {
+            writeln!(adapter, "    case UINT64_C({:#x}): return rl_orbis_read(c->fs_base + UINT64_C({:#x}), &c->r[{dst}], 8) ? 0 : -1;", site.arg, disp).unwrap();
+        }
+    }
     for (i, import) in p.imports.iter().enumerate() {
         writeln!(
             adapter,

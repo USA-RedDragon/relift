@@ -55,6 +55,22 @@ pub fn outlined_data(
         let mut trap = None;
         let size = match text.get(off..).ok_or_else(fail)? {
             [0x90, ..] => 1,
+            [
+                0x64,
+                rex @ (0x48 | 0x4c),
+                0x8b,
+                rm,
+                0x25,
+                disp @ (0 | 8),
+                0,
+                0,
+                0,
+                ..,
+            ] if rm & 0xc7 == 4 && !(*rex == 0x48 && *rm == 0x24) => {
+                let dst = ((rm >> 3) & 7) | ((rex & 4) << 1);
+                trap = Some((1 << 63) | (u64::from(dst) << 32) | u64::from(*disp));
+                9
+            }
             [0x66, 0x0f, 0x6e | 0xd4 | 0xef | 0xfe, 0xc0..=0xff, ..] => 4,
             [0x66, 0x0f, 0x7e, reg @ 0xc0..=0xff, ..] if reg & 7 != 4 => 4,
             [0xc6, 5, a, b, c, d, _, ..] if plain(relative(7, disp(*a, *b, *c, *d))?, 1, true) => 7,
@@ -96,7 +112,7 @@ pub fn outlined_data(
             }
             [0xff, 0x15, a, b, c, d, ..] => {
                 let slot = relative(6, disp(*a, *b, *c, *d))?;
-                if slot == 0 {
+                if slot == 0 || slot >> 63 != 0 {
                     return Err(fail());
                 }
                 if import(slot).ok_or_else(fail)? == Boundary::Exit {
@@ -130,7 +146,12 @@ pub fn outlined_data(
             return Err(stop(pc));
         }
     }
-    if sites.last().and_then(|s| import(s.arg)) != Some(Boundary::Exit) {
+    if sites
+        .last()
+        .filter(|s| s.fs_read().is_none())
+        .and_then(|s| import(s.arg))
+        != Some(Boundary::Exit)
+    {
         return Err(stop(entry));
     }
     Ok(Plan {

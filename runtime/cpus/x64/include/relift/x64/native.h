@@ -13,7 +13,7 @@ RL_RUNTIME_API int rl_x64_native_view(uint64_t addr, const uint8_t *image, size_
 typedef struct {
     uint64_t pc;
     uint64_t next;
-    /** @brief Zero for SYSCALL, otherwise the guest import slot. */
+    /** @brief Zero for SYSCALL, otherwise a build-time service identifier. */
     uint64_t arg;
 } rl_x64_native_site;
 

@@ -30,8 +30,15 @@ pub struct Site {
     pub pc: usize,
     /// Offset of the continuation.
     pub next: usize,
-    /// Zero for a syscall, otherwise the guest import slot.
+    /// Zero for a syscall, a low guest import slot, or a tagged FS load.
     pub arg: u64,
+}
+
+impl Site {
+    /// Destination GPR and TCB offset for a build-time FS load.
+    pub fn fs_read(&self) -> Option<(u8, u8)> {
+        (self.arg >> 63 != 0).then_some((((self.arg >> 32) & 15) as u8, self.arg as u8))
+    }
 }
 
 /// An immutable executable copy. A direct view replaces the corresponding text pages.
@@ -247,6 +254,22 @@ mod tests {
         bad[28] = 5;
         let gap = make(&bad).unwrap();
         assert_eq!(&gap.code[27..29], &[0xcc, 0xcc]);
+    }
+
+    #[test]
+    fn thread_pointer_reads_are_patched_without_changing_host_fs() {
+        let make = |seg, reg| {
+            let text = [
+                seg, 0x48, 0x8b, reg, 0x25, 8, 0, 0, 0, 0xff, 0x15, 1, 0, 0, 0,
+            ];
+            outlined(0, &text, [(0, 0), (9, 0)], |_| Some(Boundary::Exit))
+        };
+        let p = make(0x64, 0x3c).unwrap();
+        assert_eq!(&p.code[..2], &[15, 11]);
+        assert_eq!(p.sites[0].next, 9);
+        assert_eq!(p.sites[0].fs_read(), Some((7, 8)));
+        assert!(make(0x65, 0x3c).is_err());
+        assert!(make(0x64, 0x24).is_err());
     }
 
     #[test]
