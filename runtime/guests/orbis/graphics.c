@@ -186,16 +186,25 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
         bool param = stage == 2 && (gs & RL_ORBIS_GS_PARAM0);
         if (ps & RL_ORBIS_PS_QUAD_CONTROL) {
             const rl_orbis_graphics *v = pair->pixel;
-            if ((ps & ~RL_ORBIS_PS_DX10_CLAMP) != (RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_QUAD_CONTROL) || !param ||
+            bool joined = (ps & RL_ORBIS_PS_GUARDED_JOIN) != 0;
+            unsigned required = RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_QUAD_CONTROL;
+            if (joined)
+                required |= RL_ORBIS_PS_GUARDED_JOIN | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER |
+                            RL_ORBIS_PS_INDIRECT | RL_ORBIS_PS_DX10_CLAMP;
+            if ((joined ? ps : ps & ~RL_ORBIS_PS_DX10_CLAMP) != required || !param ||
                 gs != (RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0))
                 issue(pair, ps & RL_ORBIS_PS_GUARDED_JOIN ? "quad requirements; guarded perspective requirements" : "quad requirements");
-            if (v->user_sgprs != 4)
+            /** @brief Mesa gfx103.json: FRONT_FACE_ALL_BITS has no consumer with
+             * only PERSP_CENTER_ENA. Keep all interpolation controls at zero. */
+            if (joined && (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24)))
+                issue(pair, "quad SPI_BARYC_CNTL");
+            if (v->user_sgprs != (joined ? 6u : 4u))
                 issue(pair, "quad USER_SGPR");
             if (v->wave_size != 64)
                 issue(pair, "quad wave");
             if ((v->rsrc1_mode & ~(1u << 21)) != 0xC0000)
                 issue(pair, "quad RSRC1_MODE");
-            if (v->color_format != 9)
+            if (v->color_format != (joined ? 4u : 9u))
                 issue(pair, "quad SPI_SHADER_COL_FORMAT");
             ps = RL_ORBIS_PS_PERSP_PARAM0;
         }

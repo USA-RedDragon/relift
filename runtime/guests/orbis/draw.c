@@ -54,6 +54,7 @@ typedef struct draw_job {
 static bool writable_stages, block_compression, perspective, independent_blend, depth_bounds;
 
 static bool rectangular_lines, provoking_vertex;
+static unsigned draw_features;
 
 static bool has_extension(rl_vkdev_build *b, const char *name)
 {
@@ -120,7 +121,7 @@ static bool enable_perspective(rl_vkdev_build *b)
     PFN_vkGetPhysicalDeviceProperties2 props = (PFN_vkGetPhysicalDeviceProperties2)
         b->gipa(b->instance, "vkGetPhysicalDeviceProperties2");
     VkPhysicalDevice phys = (VkPhysicalDevice)(uintptr_t)b->phys;
-    if (!features || !props || !has_extension(b, name))
+    if (!features || !props)
         return false;
     VkPhysicalDeviceProperties2 info = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
     props(phys, &info);
@@ -129,15 +130,26 @@ static bool enable_perspective(rl_vkdev_build *b)
     VkPhysicalDeviceFloatControlsProperties fp = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES };
     info.pNext = &fp;
     props(phys, &info);
-    if (!fp.shaderRoundingModeRTEFloat32 || !fp.shaderSignedZeroInfNanPreserveFloat32)
+    draw_features |= RL_DRAW_VK12;
+    if (fp.shaderRoundingModeRTEFloat32)
+        draw_features |= RL_DRAW_RTE;
+    if (fp.shaderSignedZeroInfNanPreserveFloat32)
+        draw_features |= RL_DRAW_PRESERVE;
+    if (!has_extension(b, name))
         return false;
     feature.type = (VkStructureType)1000203000;
     feature.next = NULL;
     feature.barycentric = 0;
     VkPhysicalDeviceFeatures2 query = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &feature };
     features(phys, &query);
-    if (!feature.barycentric || !rl_vkdev_add_ext(b, name))
+    if (feature.barycentric)
+        draw_features |= RL_DRAW_BARYCENTRIC;
+    if (!feature.barycentric || !fp.shaderRoundingModeRTEFloat32 || !fp.shaderSignedZeroInfNanPreserveFloat32)
         return false;
+    if (!rl_vkdev_add_ext(b, name)) {
+        draw_features &= ~RL_DRAW_BARYCENTRIC;
+        return false;
+    }
     rl_vkdev_chain(b, &feature);
     return true;
 }
@@ -180,6 +192,23 @@ const char *rl_orbis_quad_stop(bool control, bool reconvergence, bool fragment)
     if (!fragment)
         return "quad requires fragment subgroup QUAD operations";
     return NULL;
+}
+
+const char *rl_orbis_joined_quad_stop(unsigned available)
+{
+    if (!(available & RL_DRAW_VK12))
+        return "joined quad requires Vulkan 1.2";
+    if (!(available & RL_DRAW_BARYCENTRIC))
+        return "joined quad requires VK_KHR_fragment_shader_barycentric";
+    if (!(available & RL_DRAW_RTE))
+        return "joined quad requires FP32 RTE";
+    if (!(available & RL_DRAW_PRESERVE))
+        return "joined quad requires FP32 signed zero/Inf/NaN preservation";
+    if (!(available & RL_DRAW_VERTEX_STORES))
+        return "joined quad requires vertexPipelineStoresAndAtomics";
+    if (!(available & RL_DRAW_FRAGMENT_STORES))
+        return "joined quad requires fragmentStoresAndAtomics";
+    return rl_orbis_quad_stop(available & RL_DRAW_QUAD_CONTROL, available & RL_DRAW_RECONVERGENCE, available & RL_DRAW_FRAGMENT_QUAD);
 }
 
 /** @brief vk.xml KHR single-boolean feature structures outside vkg_types.h.
@@ -261,7 +290,7 @@ static bool check_bounds_writes(rl_vkdev_build *b)
     return driver.driverID == VK_DRIVER_ID_MESA_LLVMPIPE && info.properties.driverVersion <= ((26u << 22) | (2u << 12) | 4u);
 }
 
-static bool draw_features(void *user, rl_vkdev_build *b)
+static bool enable_draw_features(void *user, rl_vkdev_build *b)
 {
     (void)user;
     size_t full = offsetof(VkPhysicalDeviceFeatures, fullDrawIndexUint32) / sizeof(uint32_t);
@@ -273,6 +302,7 @@ static bool draw_features(void *user, rl_vkdev_build *b)
     b->want[bounds] = b->have[bounds];
     depth_bounds = b->have[bounds] != 0;
     broken_bounds_writes = depth_bounds && check_bounds_writes(b);
+    draw_features = 0;
     perspective = enable_perspective(b);
     rectangular_lines = enable_lines(b);
     enable_quads(b);
@@ -282,6 +312,16 @@ static bool draw_features(void *user, rl_vkdev_build *b)
     b->want[bc] = b->have[bc];
     size_t vs = offsetof(VkPhysicalDeviceFeatures, vertexPipelineStoresAndAtomics) / sizeof(uint32_t);
     size_t ps = offsetof(VkPhysicalDeviceFeatures, fragmentStoresAndAtomics) / sizeof(uint32_t);
+    if (b->have[vs])
+        draw_features |= RL_DRAW_VERTEX_STORES;
+    if (b->have[ps])
+        draw_features |= RL_DRAW_FRAGMENT_STORES;
+    if (maximal_reconvergence)
+        draw_features |= RL_DRAW_RECONVERGENCE;
+    if (quad_control)
+        draw_features |= RL_DRAW_QUAD_CONTROL;
+    if (fragment_quad)
+        draw_features |= RL_DRAW_FRAGMENT_QUAD;
     writable_stages = b->have[vs] && b->have[ps];
     if (writable_stages)
         b->want[vs] = b->want[ps] = 1;
@@ -294,7 +334,7 @@ bool rl_orbis_draw_require(void)
     if (!registered) {
         if (rl_vkdev_made())
             return false;
-        rl_vkdev_require("Orbis GFX10 draw", RLVK_API_VERSION_1_1, RLVK_QUEUE_GRAPHICS_BIT, draw_features, NULL);
+        rl_vkdev_require("Orbis GFX10 draw", RLVK_API_VERSION_1_1, RLVK_QUEUE_GRAPHICS_BIT, enable_draw_features, NULL);
         registered = true;
     }
     return true;
@@ -1462,6 +1502,11 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     }
     rl_orbis_draw_programs modules = { pair->vertex->spv, pair->pixel->spv, pair->vertex->spv_bytes, pair->pixel->spv_bytes,
                                        rl_vkdev(), abi, sampled ? &texture : NULL, raw_bytes };
+    if (joined && quad) {
+        const char *stop = rl_orbis_joined_quad_stop(draw_features);
+        if (stop)
+            return rl_orbis_pm4_fail(p, k, "%s", stop);
+    }
     if ((req & RL_ORBIS_PS_PERSP_PARAM0) && !perspective)
         return rl_orbis_pm4_fail(p, k, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric, Vulkan 1.2 and FP32 RTE and signed zero/Inf/NaN preservation");
     if (quad) {

@@ -1098,6 +1098,15 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 if (slice && (rl_ld32(mem, DATA + 0x4000 + off) || rl_ld32(mem, DATA + 0x6000 + off)))
                     done = false;
                 unsigned kind = rl_ld32(mem, DATA + 0x4C);
+                if (kind == 28 || kind == 29) {
+                    bool hit = x < 16 && (kind == 28 ? x + y <= 6 : x + y >= 24);
+                    uint32_t want = hit ? rl_ld32(mem, DATA + 0x68) << 24 : 0x55555555;
+                    if (value != want && done) {
+                        fprintf(stderr, "joined quad %u,%u: %08x != %08x\n", x, y, value, want);
+                        done = false;
+                    }
+                    continue;
+                }
                 if (kind >= 17 && kind <= 26) {
                     for (unsigned i = 0; i < (kind < 21 ? 1u : 4u); i++) {
                         uint32_t expected = 0;
@@ -3126,12 +3135,58 @@ enum graphics_feature {
     GFX_QUADS,
     GFX_EXPORTS,
     GFX_GUARDED,
+    GFX_WALK_CLEAR,
+    GFX_WALK_SET,
     GFX_INDIRECT,
     GFX_SAMPLED_FORMATS,
     GFX_BLOCK_COMPRESSION,
     GFX_FILTERS_VOLUME,
     GFX_COHERENCY,
 };
+
+/** @brief Two AOT modules from the same synthetic shader. Only the DX10_CLAMP operand differs. */
+static void walk_row(unsigned clamp, bool packed, rl_orbis_graphics *row, rl_orbis_indirect *proof)
+{
+#include "walk_spv.inc"
+    static const uint32_t packed_code[] = {
+    0xbfa00001,0xbefc0306,0xbea0047e,0xbefe0a7e,0xbf070280,0xc8080000,0xc80c0100,0x7e082804,
+    0xc8090001,0xc80d0101,0x100808ff,0x3b808081,0xbf840045,0x7e0a0280,0x906a8805,0xf40c0400,
+    0xfa000000,0x8f6a856a,0x876bff05,0x000000ff,0xbf8cc07f,0xf42c060a,0xd4000000,0xbf8cc07f,
+    0xf0380308,0x00060505,0x8f6b846b,0xf4280008,0xd6000000,0xbf8cc07f,0xf0800109,0x00060702,
+    0xbf8c3f71,0x7e0a0b05,0x7e0c0b06,0xbf8c3f70,0xd5410007,0x03c60ef2,0x10100b03,0x10120d02,
+    0x7e1402fa,0xff080007,0x7e1602fa,0xff080008,0x7e1802fa,0xff080009,0x081a16fa,0xff085508,
+    0x081c16fa,0xff08aa08,0x081e18fa,0xff085509,0x082018fa,0xff08aa09,0x061a1cf9,0x2626060d,
+    0x082214fa,0xff085507,0x061e20f9,0x2626060f,0x082414fa,0xff08aa07,0xd554000d,0x04361ef0,
+    0x062224f9,0x26260611,0x10221af9,0x0606c611,0xd5570011,0x03fe22f0,0x3f001234,0x102422f4,
+    0x06262307,0x102424f2,0x102626f9,0x06062612,0x102826f9,0x06160613,0x422a26f4,0x3f011234,
+    0x102c2904,0x3e082d15,0x7e0a2204,0x7e0c2404,0x7e0e2604,0xbe8003ff,0x3b808081,0x876aff04,
+    0x000001ff,0x42100a00,0x3d432345,0x42120c00,0x3d432345,0x42140e00,0x3d432345,0x93ebff04,
+    0x00080008,0x9382ff04,0x00080010,0x101010f2,0x101212f2,0x101414f2,0xbf0b8a6a,0x100a0aff,
+    0x39123456,0x101010ff,0x4019999a,0x101212ff,0x4019999a,0x101414ff,0x4019999a,0x100c0cff,
+    0x39123456,0x100e0eff,0x39123456,0x101010f2,0x101212f2,0x101414f2,0x8580807e,0xbf0b8a6b,
+    0xd5010005,0x00020b08,0x8580807e,0xbf0b8a02,0xd5010006,0x00020d09,0x85ea807e,0x020e0f0a,
+    0x5e0a0d05,0x5e0e0907,0xbefe0420,0xf8001c0f,0x00000705,0xbf810000,
+    };
+    static uint32_t set[sizeof ps_spv0 / 4];
+    if (clamp) {
+        CHECK_EQ(ps_spv0[7736], 1345);
+        memcpy(set, ps_spv0, sizeof set);
+        set[7736] = 20;
+    }
+    *row = (rl_orbis_graphics){ .code = ps_code0, .code_bytes = sizeof ps_code0,
+        .spv = clamp ? set : ps_spv0, .spv_bytes = sizeof ps_spv0, .stage = 1, .user_sgprs = 6,
+        .rsrc1_mode = 0xC0000 | (clamp << 21), .ps_input_addr = 2, .color_format = 4, .wave_size = 64,
+        .source = 0x100, .requirements = 15634, .dx10_clamp_key = 1 + clamp };
+    if (packed) {
+        row->code = packed_code;
+        row->code_bytes = sizeof packed_code;
+        *proof = (rl_orbis_indirect){ .row = 0, .version = 1, .image = { 0, 0, 4, 0, 8, 2, 5, 0, 8, 5 },
+            .sampler = { 0, 0, 0, 0, 4, 1, 5, 255, 0, 4 }, .guard = 3, .guard_value = 0 };
+        return;
+    }
+    *proof = (rl_orbis_indirect){ .row = 0, .version = 1, .image = { 0, 32, 0, 16, 8, 2, 2, 0, 4, 5 },
+        .sampler = { 0, 32, 4, 16, 4, 1, 2, 291, 0, 4 }, .guard = 3, .guard_value = 0 };
+}
 
 static void submit_graphics(enum graphics_feature feature)
 {
@@ -3531,7 +3586,8 @@ static void submit_graphics(enum graphics_feature feature)
     center[1].spv = PerspPixel;
     center[1].spv_bytes = sizeof PerspPixel;
     center[1].requirements = RL_ORBIS_PS_PERSP_PARAM0;
-    if (feature == GFX_PERSPECTIVE || feature == GFX_QUADS || feature == GFX_GUARDED) {
+    bool walk = feature == GFX_WALK_CLEAR || feature == GFX_WALK_SET;
+    if (feature == GFX_PERSPECTIVE || feature == GFX_QUADS || feature == GFX_GUARDED || walk) {
         p.graphics = center;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_PS_INPUT_CNTL_0"));
         draw[36 + 45] = 0;
@@ -3572,12 +3628,19 @@ static void submit_graphics(enum graphics_feature feature)
             return;
         }
     }
-    if (feature == GFX_QUADS) {
-        center[1].requirements |= RL_ORBIS_PS_QUAD_CONTROL;
-        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "quad SPI_SHADER_COL_FORMAT"));
-        center[1].requirements &= ~RL_ORBIS_PS_QUAD_CONTROL;
-        {
+    rl_orbis_graphics edges[2];
+    if (feature == GFX_QUADS || walk) {
 #include "quad_spv.inc"
+        if (walk) {
+            edges[0] = edges[1] = center[0];
+            edges[0].spv = QuadTL;
+            edges[0].spv_bytes = sizeof QuadTL;
+            edges[1].spv = QuadBR;
+            edges[1].spv_bytes = sizeof QuadBR;
+        } else {
+            center[1].requirements |= RL_ORBIS_PS_QUAD_CONTROL;
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "quad SPI_SHADER_COL_FORMAT"));
+            center[1].requirements &= ~RL_ORBIS_PS_QUAD_CONTROL;
             rl_orbis_graphics quad[] = { center[0], QuadRows[0] };
             p.graphics = quad;
             memcpy(g_data + (SHADER - DATA) + 0x200, ps_code0, sizeof ps_code0);
@@ -3625,8 +3688,8 @@ static void submit_graphics(enum graphics_feature feature)
             }
             fprintf(stderr, "GFX10 fragment quads: %s\n", refused ? "device refusal" : "both edges and shifted origin matched");
             memcpy(g_data + (SHADER - DATA) + 0x200, ps, sizeof ps);
+            return;
         }
-        return;
     }
     g_data[0x4C] = 1;
     p.graphics = stages;
@@ -3790,7 +3853,7 @@ static void submit_graphics(enum graphics_feature feature)
     stages[1].spv_bytes = sizeof Filtered;
     stages[1].requirements |= RL_ORBIS_PS_COMBINED_SAMPLER;
     image[0x5C] = 1;
-    if (feature == GFX_GUARDED || feature == GFX_INDIRECT) {
+    if (feature == GFX_GUARDED || feature == GFX_INDIRECT || walk) {
         stages[1].requirements |= RL_ORBIS_PS_INDIRECT;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "missing indirect descriptor metadata"));
         rl_orbis_indirect paths[2] = { {
@@ -3812,7 +3875,7 @@ static void submit_graphics(enum graphics_feature feature)
         memcpy(image + 0x6830, sample + 18, 16);
         memcpy(image + (tail - g_data), indirect, sizeof indirect);
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-        if (feature == GFX_GUARDED) {
+        if (feature == GFX_GUARDED || walk) {
 #include "join_spv.inc"
             rl_orbis_graphics joined[] = { JoinRows[0], center[0] };
             joined[1].spv = WeightedVertex;
@@ -3834,6 +3897,47 @@ static void submit_graphics(enum graphics_feature feature)
             memcpy(stream + 36, setup, sizeof setup);
             memcpy(stream + 36 + sizeof setup, commands + prefix, 44);
             memcpy(image + 0x6820, sample + 18, 16);
+            if (walk) {
+                unsigned clamp = feature == GFX_WALK_SET;
+                uint32_t bary[] = { 0xC0016900, 0x1B8, 1u << 24 };
+                joined_count += sizeof bary / 4;
+                memcpy(image + (DCB - DATA) + 8, &joined_count, 4);
+                memcpy(stream + 36 + sizeof setup, bary, sizeof bary);
+                memcpy(stream + 36 + sizeof setup + sizeof bary, commands + prefix, 44);
+                setup[29] = 0;
+                setup[30] = 0xFF000000;
+                memset(image + 0x1000, 0x55, 4096);
+                for (unsigned reverse = 0; reverse < 2; reverse++) {
+                    walk_row(clamp, reverse != 0, joined, &proof);
+                    memcpy(image + (SHADER - DATA) + 0x200, joined[0].code, joined[0].code_bytes);
+                    setup[24] = joined[0].rsrc1_mode;
+                    if (reverse) {
+                        setup[31] = 0x102;
+                        memcpy(image + 0x6000, table + 4, 16);
+                        memcpy(image + 0x6010, table, 16);
+                        memcpy(image + 0x6420, sample + 10, 32);
+                        memcpy(image + 0x6820, sample + 18, 16);
+                    }
+                    joined[1] = edges[reverse];
+                    for (unsigned pass = 0; pass < 3; pass++) {
+                        image[0x4C] = 28 + reverse;
+                        image[0x68] = pass == 1 ? 0 : 255;
+                        setup[26] = pass ? DATA + 0x6000 : 0xF0000000;
+                        setup[28] = pass ? (reverse ? 1 : 17) : 0;
+                        memset(image + 0x2000, pass == 1 ? 255 : 0, 2048);
+                        memcpy(stream + 36, setup, sizeof setup);
+                        rc = in_child(run_it, &a, out, sizeof out);
+                        if (rc != 33) {
+                            fprintf(stderr, "GFX10 joined quad: %s\n", out);
+                            CHECK(!pass && !reverse && rc > 0 && (strstr(out, "joined quad requires") ||
+                                  strstr(out, "quad requires VK_KHR_shader_") || strstr(out, "quad requires fragment subgroup QUAD")));
+                            return;
+                        }
+                        fprintf(stderr, "GFX10 joined quad clamp=%u reverse=%u path=%u pixels and padding matched\n", clamp, reverse, pass);
+                    }
+                }
+                return;
+            }
             CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "missing perspective guard"));
             proof.guard = JoinProofs[0].guard;
             const struct { unsigned word, value; } mips[] = { { 3, 1u << 12 }, { 3, 1u << 16 }, { 5, 1u << 4 } };
@@ -4444,6 +4548,16 @@ TEST(orbis_gfx10_submit_graphics_quads)
 TEST(orbis_gfx10_submit_graphics_exports)
 {
     submit_graphics(GFX_EXPORTS);
+}
+
+TEST(orbis_gfx10_submit_graphics_walk_clear)
+{
+    submit_graphics(GFX_WALK_CLEAR);
+}
+
+TEST(orbis_gfx10_submit_graphics_walk_set)
+{
+    submit_graphics(GFX_WALK_SET);
 }
 
 TEST(orbis_gfx10_submit_graphics_guarded)

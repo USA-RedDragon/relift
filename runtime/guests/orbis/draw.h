@@ -28,6 +28,12 @@ typedef struct rl_orbis_draw_programs {
     uint32_t raw_bytes;
 } rl_orbis_draw_programs;
 
+enum {
+    RL_DRAW_VK12 = 1, RL_DRAW_BARYCENTRIC = 2, RL_DRAW_RTE = 4, RL_DRAW_PRESERVE = 8,
+    RL_DRAW_VERTEX_STORES = 16, RL_DRAW_FRAGMENT_STORES = 32, RL_DRAW_RECONVERGENCE = 64,
+    RL_DRAW_QUAD_CONTROL = 128, RL_DRAW_FRAGMENT_QUAD = 256,
+};
+const char *rl_orbis_joined_quad_stop(unsigned available);
 const char *rl_orbis_quad_stop(bool control, bool reconvergence, bool fragment);
 bool rl_orbis_draw_require(void);
 bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);

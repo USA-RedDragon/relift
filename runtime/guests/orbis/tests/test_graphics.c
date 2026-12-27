@@ -166,33 +166,73 @@ TEST(orbis_graphics_exact_variants)
     catalog[0].dx10_clamp_key = 0;
     catalog[0].rsrc1_mode = 0xC0000;
     set(p, 0x2C0A, 0xC0000);
-    const struct { unsigned reg, value; uint32_t *field; unsigned key; const char *stop; } bad[] = {
-        { 0x2C0B, 12, &catalog[0].user_sgprs, 6, "quad USER_SGPR" },
-        { 0x2C0A, 0x8C0000, &catalog[0].rsrc1_mode, 0x8C0000, "quad RSRC1_MODE" },
-        { 0xA1B6, 0x8001, &catalog[0].wave_size, 32, "quad wave" },
-        { 0xA1C5, 4, &catalog[0].color_format, 4, "quad SPI_SHADER_COL_FORMAT" },
-        { 0xA1B3, 0, NULL, 0, "SPI_PS_INPUT_ENA" },
-        { 0xA1B4, 0, &catalog[0].ps_input_addr, 0, "SPI_PS_INPUT_ENA" },
-        { 0xA1B6, 2, NULL, 0, "SPI_PS_IN_CONTROL" },
-        { 0xA191, 1, NULL, 0, "SPI_PS_INPUT_CNTL_0" },
-        { 0xA191, 0, &catalog[1].requirements, RL_ORBIS_GS_PARAM0, "quad requirements" },
-    };
-    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
-        uint32_t previous = rl_orbis_pm4_reg(p, bad[i].reg);
-        uint32_t *field = bad[i].field, key = field ? *field : 0;
-        set(p, bad[i].reg, bad[i].value);
-        if (field)
-            *field = bad[i].key;
-        reason = rl_orbis_graphics_select(&program, p, &pair);
-        CHECK(reason && strstr(reason, bad[i].stop));
-        if (field)
-            *field = key;
-        set(p, bad[i].reg, previous);
+    for (unsigned variant = 0; variant < 3; variant++) {
+        bool joined = variant != 0;
+        unsigned clamp = variant == 2, other_users = joined ? 4 : 6, other_color = joined ? 9 : 4;
+        unsigned ieee = 0x8C0000 | (clamp << 21);
+        if (joined) {
+            catalog[0].requirements = 15634;
+            catalog[0].user_sgprs = 6;
+            catalog[0].color_format = 4;
+            catalog[0].rsrc1_mode = 0xC0000 | (clamp << 21);
+            set(p, 0x2C0B, 12);
+            set(p, 0xA1C5, 4);
+            set(p, 0x2C0A, catalog[0].rsrc1_mode);
+            catalog[0].dx10_clamp_key = 2 - clamp;
+            reason = rl_orbis_graphics_select(&program, p, &pair);
+            CHECK(reason && strstr(reason, "DX10_CLAMP key"));
+            catalog[0].dx10_clamp_key = 1 + clamp;
+            for (uint32_t bit = 1; bit; bit <<= 1) {
+                set(p, 0xA1B8, bit);
+                reason = rl_orbis_graphics_select(&program, p, &pair);
+                if (bit == (1u << 24))
+                    CHECK(!reason);
+                else
+                    CHECK(reason && strstr(reason, "SPI_BARYC_CNTL"));
+            }
+            set(p, 0xA1B8, 1u << 24);
+            for (uint32_t bit = 1; bit; bit <<= 1) {
+                catalog[0].requirements ^= bit;
+                reason = rl_orbis_graphics_select(&program, p, &pair);
+                CHECK(reason && strstr(reason, "quad requirements"));
+                catalog[0].requirements ^= bit;
+            }
+        }
+        const struct { unsigned reg, value; uint32_t *field; unsigned key; const char *stop; } bad[] = {
+            { 0x2C0B, other_users * 2, &catalog[0].user_sgprs, other_users, "quad USER_SGPR" },
+            { 0x2C0A, ieee, &catalog[0].rsrc1_mode, ieee, "quad RSRC1_MODE" },
+            { 0xA1B6, 0x8001, &catalog[0].wave_size, 32, "quad wave" },
+            { 0xA1C5, other_color, &catalog[0].color_format, other_color, "quad SPI_SHADER_COL_FORMAT" },
+            { 0xA1B3, 0, NULL, 0, "SPI_PS_INPUT_ENA" },
+            { 0xA1B4, 0, &catalog[0].ps_input_addr, 0, "SPI_PS_INPUT_ENA" },
+            { 0xA1B6, 2, NULL, 0, "SPI_PS_IN_CONTROL" },
+            { 0xA191, 1, NULL, 0, "SPI_PS_INPUT_CNTL_0" },
+            { 0xA191, 0, &catalog[1].requirements, RL_ORBIS_GS_PARAM0, "quad requirements" },
+        };
+        for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+            uint32_t previous = rl_orbis_pm4_reg(p, bad[i].reg);
+            uint32_t *field = bad[i].field, key = field ? *field : 0;
+            set(p, bad[i].reg, bad[i].value);
+            if (field)
+                *field = bad[i].key;
+            reason = rl_orbis_graphics_select(&program, p, &pair);
+            CHECK(reason && strstr(reason, bad[i].stop));
+            if (field)
+                *field = key;
+            set(p, bad[i].reg, previous);
+        }
+        CHECK(!rl_orbis_graphics_select(&program, p, &pair));
     }
-    CHECK(!rl_orbis_graphics_select(&program, p, &pair));
     CHECK(strstr(rl_orbis_quad_stop(false, true, true), "VK_KHR_shader_quad_control"));
     CHECK(strstr(rl_orbis_quad_stop(true, false, true), "VK_KHR_shader_maximal_reconvergence"));
     CHECK(strstr(rl_orbis_quad_stop(true, true, false), "fragment subgroup QUAD"));
     CHECK(!rl_orbis_quad_stop(true, true, true));
+    const char *const missing[] = { "Vulkan 1.2", "barycentric", "RTE", "signed zero", "vertexPipelineStoresAndAtomics",
+                                    "fragmentStoresAndAtomics", "maximal_reconvergence", "quad_control", "subgroup QUAD" };
+    for (unsigned i = 0; i < sizeof missing / sizeof *missing; i++) {
+        reason = rl_orbis_joined_quad_stop(0x1FFu ^ (1u << i));
+        CHECK(reason && strstr(reason, missing[i]));
+    }
+    CHECK(!rl_orbis_joined_quad_stop(0x1FF));
     rl_orbis_pm4_free(p);
 }
