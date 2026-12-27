@@ -724,16 +724,13 @@ static rlvk_handle sampler(const rlpc_texture *t, unsigned border)
     unsigned i = (t->wrap_s & 3u) * 16u + (t->wrap_t & 3u) * 4u + (t->mag_linear ? 2u : 0u) + (t->min_linear ? 1u : 0u);
     if (t->mip_linear)
         i += 64u;
-    uint32_t key = i | border << 7 | (uint32_t)t->min_level << 10 | (uint32_t)(uint16_t)t->lod_bias << 14;
+    int16_t bias = t->lod_bias < -512 || t->lod_bias > 512 ? 0 : t->lod_bias;
+    uint32_t key = i | border << 7 | (uint32_t)t->min_level << 10 | (uint32_t)(uint16_t)bias << 14;
     for (uint32_t j = 0; j < g->nsamplers; j++)
         if (g->sampler_keys[j] == key)
             return g->samplers[j];
     if (g->nsamplers == sizeof g->samplers / sizeof g->samplers[0]) {
         rl_log(RL_LOG_WARN, "3ds-gpu", "texture sampler cache full within one submission");
-        return 0;
-    }
-    if (t->lod_bias < -512 || t->lod_bias > 512) {
-        rl_log(RL_LOG_WARN, "3ds-gpu", "texture LOD bias %d/256 outside portable Vulkan range", t->lod_bias);
         return 0;
     }
     rlvk_sampler_create_info si = { .sType = RLVK_ST_SAMPLER_CREATE_INFO,
@@ -743,7 +740,7 @@ static rlvk_handle sampler(const rlpc_texture *t, unsigned border)
                                     .addressModeU = wrap[t->wrap_s & 3u],
                                     .addressModeV = wrap[t->wrap_t & 3u],
                                     .addressModeW = GXV_ADDRESS_CLAMP_TO_EDGE,
-                                    .mipLodBias = (float)t->lod_bias / 256.0f,
+                                    .mipLodBias = (float)bias / 256.0f,
                                     .maxAnisotropy = 1.0f,
                                     .minLod = (float)t->min_level,
                                     .maxLod = 16.0f,

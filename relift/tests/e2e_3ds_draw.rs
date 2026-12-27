@@ -303,12 +303,15 @@ fn border_probe(l: &mut List, unit: u16, mode: u16) {
     let format = [0x08E, 0x096, 0x09E][i];
     let filter = match mode {
         1 => 6,
-        4 => 1 << 24,
+        4 | 7 => 1 << 24,
         _ => 0,
     };
     let bias = match mode {
         3 => 0x100,
         4 => 0x80,
+        5 => 0x300,
+        6 => 0x1D00,
+        7 => 0x380,
         _ => 0,
     };
     l.one(0x080, 1 << unit);
@@ -504,8 +507,18 @@ fn vertices(kind: Kind) -> Vec<u32> {
         return tri
             .iter()
             .flat_map(|&[x, y]| {
-                let s = if mode == 1 { 0.0 } else { x };
-                let t = if mode >= 2 { y * 12.5 } else { 0.5 };
+                let s = match mode {
+                    1 => 0.0,
+                    7 => x * 0.5,
+                    _ => x,
+                };
+                let t = match mode {
+                    5 => y * 3.125,
+                    6 => y * 100.0,
+                    7 => y * 1.5625,
+                    2..=4 => y * 12.5,
+                    _ => 0.5,
+                };
                 [x, y, -0.5, 1.0, s, t, 0.0, 1.0]
             })
             .map(f32::to_bits)
@@ -851,6 +864,23 @@ fn all_texture_units_filter_arbitrary_border_color() {
                 let border = top.as_chunks::<3>().0.iter().filter(|&&p| p == [24, 48, 72]).count();
                 assert!(border > 35_000, "{name}: {border} border pixels");
             }
+        }
+    }
+}
+
+#[test]
+fn mip_lod_bias_beyond_two_is_applied_without_clamping() {
+    for unit in 0..3 {
+        let shader = probe_shader(unit);
+        for (mode, inside) in [(5, [0, 160, 0]), (6, [200, 0, 0]), (7, [100, 80, 0])] {
+            let name = format!("wide-lod-{unit}-{mode}");
+            let Some(top) = draw(&name, &shader, Kind::BorderProbe(unit, mode)) else {
+                return;
+            };
+            let n = top.chunks_exact(3).filter(|&p| p == inside).count();
+            let border = top.chunks_exact(3).filter(|&p| p == [24, 48, 72]).count();
+            assert!(n > 10_000, "{name}: {n} biased texel pixels");
+            assert!(border > 35_000, "{name}: {border} border pixels");
         }
     }
 }

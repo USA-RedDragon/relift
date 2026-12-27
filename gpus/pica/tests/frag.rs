@@ -513,6 +513,12 @@ fn fragment_forms() {
         c.alpha_test = at;
         spirv_val(&frag::shader(&c).expect("fragment form"));
     }
+    let wide = Config {
+        tex_custom_border: [true; 3],
+        tex_wide_lod: 7,
+        ..c
+    };
+    spirv_val(&frag::shader(&wide).expect("wide biased 2D textures"));
     c.tex2_uses_coord1 = true;
     c.tex_enabled = [false; 4];
     spirv_val(&frag::shader(&c).expect("fragment form"));
@@ -539,6 +545,8 @@ fn fragment_forms() {
     cube.tex0_kind = 1;
     cube.stages[4] = stage([T0, P, P], func::REPLACE);
     spirv_val(&frag::shader(&cube).expect("cube fragment form"));
+    cube.tex_wide_lod = 1;
+    spirv_val(&frag::shader(&cube).expect("wide biased cube"));
     for kind in [2, 3, 4, 5] {
         cube.tex0_kind = kind;
         assert!(refused(&cube), "type {kind}");

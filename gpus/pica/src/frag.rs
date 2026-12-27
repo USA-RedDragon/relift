@@ -104,6 +104,7 @@ pub struct Config {
     /// Texture units 0-2 enabled, and texture 3 (procedural).
     pub tex_enabled: [bool; 4],
     pub tex_custom_border: [bool; 3],
+    pub tex_wide_lod: u8,
     /// Texture unit 0's type (0 2D, 1 cube; the others are refused).
     pub tex0_kind: u8,
     pub tex2_uses_coord1: bool,
@@ -140,6 +141,9 @@ impl Config {
                     && t.kind == 0
                     && (t.wrap_s == 1 || t.wrap_t == 1)
                     && !matches!(t.border, [0, 0, 0, 0 | 255] | [255, 255, 255, 255])
+            }),
+            tex_wide_lod: s.tex.iter().enumerate().fold(0, |a, (i, t)| {
+                a | (u8::from(t.enabled && lod_bias(t.lod_bias).unsigned_abs() > 512) << i)
             }),
             tex0_kind: s.tex[0].kind,
             tex2_uses_coord1: s.tex_config.tex2_uses_coord1,
@@ -192,7 +196,8 @@ impl Config {
             self.alpha_test.map_or(0, |f| 0x100 | u32::from(f)),
             tex | u32::from(self.tex0_kind) << 4
                 | u32::from(self.tex2_uses_coord1) << 8
-                | custom_border << 9,
+                | custom_border << 9
+                | u32::from(self.tex_wide_lod) << 12,
             u32::from(self.lighting),
         ]);
         if self.lighting {
@@ -243,7 +248,12 @@ pub const DATA_FOG_LUT: u32 = 9;
 /// on, f32) take [`proctex::DATA_ELEMENTS`] elements.
 pub const DATA_PROCTEX: u32 = light::LIGHT_DATA_END;
 const DATA_BORDER: u32 = DATA_PROCTEX + proctex::DATA_ELEMENTS;
-pub const DATA_LEN: u32 = DATA_BORDER + 3;
+const DATA_LOD_BIAS: u32 = DATA_BORDER + 3;
+pub const DATA_LEN: u32 = DATA_LOD_BIAS + 1;
+
+pub(crate) fn lod_bias(raw: u16) -> i16 {
+    (raw << 3) as i16 >> 3
+}
 /// The tables follow the data, and the fragment form reads them from
 /// [`LUT_BINDING`]: the lighting tables ([`light::LUT_LEN`] elements),
 /// then the procedural texture's ([`proctex::LUT_LEN`], from
@@ -275,6 +285,11 @@ pub fn data(s: &FragState) -> Vec<u32> {
         for (k, &v) in t.border.iter().enumerate() {
             put(DATA_BORDER + i as u32, k, (f32::from(v) / 255.0).to_bits());
         }
+        put(
+            DATA_LOD_BIAS,
+            i,
+            (f32::from(lod_bias(t.lod_bias)) / 256.0).to_bits(),
+        );
     }
     put(DATA_PARAMS, 0, u32::from(s.alpha_test.reference));
     put(DATA_PARAMS, 1, u32::from(s.fog.linear_slope));
@@ -552,6 +567,16 @@ impl<'a> Gen<'a> {
         self.m.emit(op::LOAD, ty, &[var])
     }
 
+    fn sample_at(&mut self, ty: u32, image: u32, coord: u32, lod: Option<u32>) -> u32 {
+        if let Some(lod) = lod {
+            self.m
+                .emit(op::IMAGE_SAMPLE_EXPLICIT_LOD, ty, &[image, coord, 2, lod])
+        } else {
+            self.m
+                .emit(op::IMAGE_SAMPLE_IMPLICIT_LOD, ty, &[image, coord])
+        }
+    }
+
     fn sample(&mut self, unit: u32) -> Result<Rgba, Unsupported> {
         let cube = unit == 0 && self.c.tex0_kind == 1;
         if unit == 0 && !matches!(self.c.tex0_kind, 0 | 1) {
@@ -588,12 +613,21 @@ impl<'a> Gen<'a> {
         } else {
             self.m.emit(op::VECTOR_SHUFFLE, v2, &[t, t, 0, 1])
         };
-        let texel = self.m.emit(op::IMAGE_SAMPLE_IMPLICIT_LOD, v4, &[s, st]);
+        let lod = if self.c.tex_wide_lod & (1 << unit) != 0 {
+            let query = self.m.emit(op::IMAGE_QUERY_LOD, v2, &[s, st]);
+            let lambda = self.m.emit(op::COMPOSITE_EXTRACT, self.f32t, &[query, 1]);
+            let bits = self.data(DATA_LOD_BIAS, unit);
+            let bias = self.m.emit(op::BITCAST, self.f32t, &[bits]);
+            Some(self.f2(op::F_ADD, lambda, bias))
+        } else {
+            None
+        };
+        let texel = self.sample_at(v4, s, st, lod);
         let mut comps =
             [0, 1, 2, 3].map(|c| self.m.emit(op::COMPOSITE_EXTRACT, self.f32t, &[texel, c]));
         if self.c.tex_custom_border[unit as usize] {
             let white = self.sampled_image(si, BORDER_BINDING + unit);
-            let sample = self.m.emit(op::IMAGE_SAMPLE_IMPLICIT_LOD, v4, &[white, st]);
+            let sample = self.sample_at(v4, white, st, lod);
             let alpha = self.m.emit(op::COMPOSITE_EXTRACT, self.f32t, &[sample, 3]);
             let weight = self.f2(op::F_SUB, alpha, comps[3]);
             for (c, v) in comps.iter_mut().enumerate() {
@@ -1230,6 +1264,9 @@ fn header(g: &mut Gen<'_>, model: u32, main: u32) {
 
 fn build(c: &Config, kat: bool) -> Result<Vec<u32>, Unsupported> {
     let mut g = Gen::new(c, kat);
+    if !kat && c.tex_wide_lod != 0 {
+        inst(&mut g.m.caps, op::CAPABILITY, &[50]);
+    }
     let void = g.m.t_void();
     let fnt = g.m.t_fn(void);
     let main = g.m.id();

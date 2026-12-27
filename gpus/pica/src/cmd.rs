@@ -948,7 +948,7 @@ impl Gpu {
         t.min_linear = unit.min_linear;
         t.mip_linear = unit.mip_linear;
         t.min_level = unit.min_level;
-        t.lod_bias = (unit.lod_bias << 3) as i16 >> 3;
+        t.lod_bias = frag::lod_bias(unit.lod_bias);
         t.border = unit.border;
         Ok(t)
     }
