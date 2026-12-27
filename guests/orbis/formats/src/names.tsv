@@ -4447,10 +4447,13 @@ scanf	freebsd
 scanf_l	freebsd
 sceAgcCbSetShRegisterRangeDirect	relift
 sceAgcDcbSetCxRegisterDirect	relift
+sceAgcDcbSetCxRegistersIndirect	relift
 sceAgcDcbSetIndexBuffer	relift
 sceAgcDcbSetIndexCount	relift
 sceAgcDcbSetNumInstances	relift
+sceAgcDcbSetShRegistersIndirect	relift
 sceAgcDcbSetUcRegisterDirect	relift
+sceAgcDcbSetUcRegistersIndirect	relift
 sceAgcDcbStallCommandBufferParser	relift
 sceAgcDcbStallCommandBufferParserGetSize	relift
 sceAgcDriverRegisterOwner	relift
@@ -4458,6 +4461,8 @@ sceAgcDriverRegisterResource	relift
 sceAgcDriverSetHsOffchipParam	relift
 sceAgcDriverSetTFRing	relift
 sceAgcDriverSubmitDcb	relift
+sceAgcSetCxRegIndirectPatchSetAddress	relift
+sceAgcSetUcRegIndirectPatchSetAddress	relift
 sceAppContentAppParamGetInt	relift
 sceAppContentInitialize	relift
 sceAudioOutClose	relift

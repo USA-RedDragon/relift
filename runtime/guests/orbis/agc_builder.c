@@ -101,3 +101,65 @@ uint64_t h_sceAgcCbSetShRegisterRangeDirect(rl_orbis_call *k)
         rl_orbis_stop("orbis-agc", "sceAgcCbSetShRegisterRangeDirect: unreadable register values");
     return append_dcb(k->a[0], words, bytes + 2 * sizeof words[0], "sceAgcCbSetShRegisterRangeDirect");
 }
+
+static uint64_t append_empty_indirect_regs(rl_orbis_call *k, uint32_t header, const char *name)
+{
+    if (k->a[1] > 1 || (uint32_t)k->a[2] != 0)
+        rl_orbis_stop("orbis-agc", "%s: unmeasured populated indirect register arguments", name);
+    uint32_t packet[] = { header, (uint32_t)k->a[1] << 12, 0, 0x80000000u, 0 };
+    return append_dcb(k->a[0], packet, sizeof packet, name);
+}
+
+/** @brief The empty five-word form observed in obSCEne de5efc40,
+ * report-20261013-172400.log:24642-24653.
+ */
+uint64_t h_sceAgcDcbSetCxRegistersIndirect(rl_orbis_call *k)
+{
+    return append_empty_indirect_regs(k, 0xc0039f00u, "sceAgcDcbSetCxRegistersIndirect");
+}
+
+/** @brief The empty five-word form observed in obSCEne de5efc40,
+ * report-20261013-172400.log:24775-24788.
+ */
+uint64_t h_sceAgcDcbSetShRegistersIndirect(rl_orbis_call *k)
+{
+    return append_empty_indirect_regs(k, 0xc0036300u, "sceAgcDcbSetShRegistersIndirect");
+}
+
+/** @brief The empty five-word form observed in obSCEne de5efc40,
+ * report-20261013-172400.log:24796-24809.
+ */
+uint64_t h_sceAgcDcbSetUcRegistersIndirect(rl_orbis_call *k)
+{
+    return append_empty_indirect_regs(k, 0xc0036400u, "sceAgcDcbSetUcRegistersIndirect");
+}
+
+static uint64_t patch_indirect_address(rl_orbis_call *k, uint32_t header, const char *name)
+{
+    uint64_t at = k->a[0], address = k->a[1];
+    uint32_t packet[5];
+    if (!at || (at & 3) || !rl_orbis_guest_accessible(at, sizeof packet, RL_VM_R) || !rl_orbis_read(at, packet, sizeof packet))
+        rl_orbis_stop("orbis-agc", "%s: unreadable indirect register packet", name);
+    if (packet[0] != header || (packet[1] & 3u) || packet[3] != 0x80000000u || (address & 3) || address >> 48)
+        rl_orbis_stop("orbis-agc", "%s: unsupported indirect register address or packet form", name);
+    uint32_t value[] = { (uint32_t)address, (uint32_t)(address >> 32) };
+    if (!rl_orbis_guest_accessible(at + 4, sizeof value, RL_VM_W) || !rl_orbis_write(at + 4, value, sizeof value))
+        rl_orbis_stop("orbis-agc", "%s: indirect register address is not writable", name);
+    return 0;
+}
+
+/** @brief Patch only the measured directly addressed Cx packet fields.
+ * obSCEne de5efc40 report-20261013-172400.log:19460-19466,25036-25045.
+ */
+uint64_t h_sceAgcSetCxRegIndirectPatchSetAddress(rl_orbis_call *k)
+{
+    return patch_indirect_address(k, 0xc0039f00u, "sceAgcSetCxRegIndirectPatchSetAddress");
+}
+
+/** @brief Patch only the measured directly addressed Uc packet fields.
+ * obSCEne de5efc40 report-20261013-172400.log:25092-25101.
+ */
+uint64_t h_sceAgcSetUcRegIndirectPatchSetAddress(rl_orbis_call *k)
+{
+    return patch_indirect_address(k, 0xc0036400u, "sceAgcSetUcRegIndirectPatchSetAddress");
+}

@@ -96,6 +96,15 @@ static bool unsupported_builder_packet(rl_orbis_pm4 *p, const rl_orbis_pm4_packe
     return rl_orbis_pm4_fail(p, k, "%s execution is not implemented", name);
 }
 
+/** @brief LOAD_*_REG_INDEX opcodes from AMD PAL c5e80007,
+ * gfx9_plus_merged_pm4_it_opcodes.h:101-102,138 (MIT, facts only).
+ */
+static bool unsupported_indirect_register_packet(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    const char *name = k->opcode == 0x63 ? "LOAD_SH_REG_INDEX" : k->opcode == 0x64 ? "LOAD_UCONFIG_REG_INDEX" : "LOAD_CONTEXT_REG_INDEX";
+    return rl_orbis_pm4_fail(p, k, "%s execution is not implemented", name);
+}
+
 static bool direct_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
     bool indexed = k->opcode == RL_PM4_DRAW_INDEX_2;
@@ -458,9 +467,12 @@ const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
         [0x42] = unsupported_builder_packet,
         [RELEASE_MEM] = release_mem,
         [ACQUIRE_MEM] = acquire_mem,
+        [0x63] = unsupported_indirect_register_packet,
+        [0x64] = unsupported_indirect_register_packet,
         [RL_PM4_SET_CONTEXT_REG] = rl_orbis_pm4_set_context_reg,
         [RL_PM4_SET_SH_REG] = rl_orbis_pm4_set_sh_reg,
         [RL_PM4_SET_UCONFIG_REG] = uconfig,
         [0x7A] = uconfig,
+        [0x9F] = unsupported_indirect_register_packet,
     },
 };

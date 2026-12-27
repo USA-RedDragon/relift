@@ -52,6 +52,8 @@ static const char *const g_imports[] = {
     "sceNpGetAccountIdA",
     "sceAgcDcbSetIndexBuffer", "sceAgcDcbSetIndexCount", "sceAgcDcbSetNumInstances",
     "sceAgcDcbSetCxRegisterDirect", "sceAgcDcbSetUcRegisterDirect", "sceAgcCbSetShRegisterRangeDirect",
+    "sceAgcDcbSetCxRegistersIndirect", "sceAgcDcbSetShRegistersIndirect", "sceAgcDcbSetUcRegistersIndirect",
+    "sceAgcSetCxRegIndirectPatchSetAddress", "sceAgcSetUcRegIndirectPatchSetAddress",
     "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
     "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
@@ -2701,6 +2703,48 @@ TEST(orbis_ps5_agc_register_builder_refusal_preserves_cursor_and_buffer)
     }
 }
 #endif
+
+TEST(orbis_ps5_agc_indirect_register_builders_and_address_patches_share_a_packet)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const struct {
+        const char *builder, *patch, *packet;
+        uint32_t header;
+    } cases[] = {
+        { "sceAgcDcbSetCxRegistersIndirect", "sceAgcSetCxRegIndirectPatchSetAddress", "LOAD_CONTEXT_REG_INDEX", 0xc0039f00u },
+        { "sceAgcDcbSetShRegistersIndirect", NULL, "LOAD_SH_REG_INDEX", 0xc0036300u },
+        { "sceAgcDcbSetUcRegistersIndirect", "sceAgcSetUcRegIndirectPatchSetAddress", "LOAD_UCONFIG_REG_INDEX", 0xc0036400u },
+    };
+    const uint64_t first = INSTANCE_WORDS + 4;
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        uint64_t record[] = { INSTANCE_WORDS, first + 20, first, first + 20 };
+        CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
+        CHECK_EQ(H6(cases[i].builder, INSTANCE_DCB, 1, 0, 0, 0, 0), first);
+        CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), first + 20);
+        uint32_t expect[] = { cases[i].header, 0x1000, 0, 0x80000000u, 0 }, words[5];
+        CHECK(rl_orbis_read(first, words, sizeof words));
+        CHECK(!memcmp(words, expect, sizeof words));
+        if (cases[i].patch) {
+            uint64_t addr = i == 0 ? UINT64_C(0x234560000) : UINT64_C(0x34560000);
+            CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
+            CHECK_EQ(H6(cases[i].builder, INSTANCE_DCB, 0, 0, 0, 0, 0), first);
+            CHECK_EQ(H2(cases[i].patch, first, addr), 0);
+            expect[1] = (uint32_t)addr;
+            expect[2] = (uint32_t)(addr >> 32);
+            CHECK(rl_orbis_read(first, words, sizeof words));
+            CHECK(!memcmp(words, expect, sizeof words));
+            CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), first + 20);
+        }
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+        CHECK(p != NULL);
+        bool ok = !rl_orbis_pm4_run(p, first, 5) && strstr(p->error, cases[i].packet) != NULL;
+        if (!ok)
+            fprintf(stderr, "expected %s stop; got %s\n", cases[i].packet, p->error);
+        rl_orbis_pm4_free(p);
+        CHECK(ok);
+    }
+}
 
 TEST(orbis_sce_pthread_attrs_and_synchronization_share_guest_state)
 {
