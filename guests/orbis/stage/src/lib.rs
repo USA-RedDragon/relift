@@ -11,6 +11,7 @@ use relift_progress::{Discovery, Line, Paint, count, discover_events, noun, trac
 use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
 
 mod emission;
+mod memory;
 mod metadata;
 mod modules;
 mod shaders;
@@ -124,8 +125,23 @@ fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError
 
 struct Project {
     program: Program,
+    launch: Launch,
+}
+
+struct Launch {
     title: String,
     app: Option<String>,
+    memory: Option<memory::Parameters>,
+}
+
+impl Launch {
+    fn snapshot(ps5: bool, title: String, app: Option<&Path>) -> Result<Self, BoxError> {
+        Ok(Self {
+            title,
+            app: app.map(|path| path.display().to_string()),
+            memory: memory::snapshot(ps5, app)?,
+        })
+    }
 }
 
 fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
@@ -133,18 +149,15 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
     let game = manifest.get("game").ok_or("relift.toml has no [game]")?;
     let file = tk.cartridge(game, MODULE, None)?;
     tk.verify(&file, &file.bytes)?;
-    Ok(Project {
-        program: parse(&file.bytes)?,
-        title: game
-            .get("title")
-            .and_then(toml::Value::as_str)
-            .unwrap_or(MODULE)
-            .to_owned(),
-        app: file
-            .source
-            .is_dir()
-            .then(|| file.source.display().to_string()),
-    })
+    let program = parse(&file.bytes)?;
+    let title = game
+        .get("title")
+        .and_then(toml::Value::as_str)
+        .unwrap_or(MODULE)
+        .to_owned();
+    let app = file.source.is_dir().then_some(file.source.as_path());
+    let launch = Launch::snapshot(program.ps5, title, app)?;
+    Ok(Project { program, launch })
 }
 
 fn acquire_build_lock(out: &Path, waiting: impl FnOnce(String)) -> std::io::Result<std::fs::File> {
@@ -181,7 +194,7 @@ fn build(
         |report| {
             let mut project = project(tk)?;
             report(Discovery::new(1, "executable loaded"));
-            let (mut companions, encrypted) = match project.app.as_deref() {
+            let (mut companions, encrypted) = match project.launch.app.as_deref() {
                 Some(path) => modules::load(&project.program, Path::new(path))?,
                 None => (Vec::new(), 0),
             };
@@ -196,16 +209,12 @@ fn build(
             noun(companions.len() as u64, "bundled module"),
         )),
     );
-    let Project {
-        program,
-        title,
-        app,
-    } = project;
+    let Project { program, launch } = project;
     let (name, out) = tk.project_out()?;
     std::fs::create_dir_all(&out)?;
     let _build_lock = acquire_build_lock(&out, |text| ui.summary(&Line::new().text(text)))?;
     let cdir = out.join("c");
-    ui.title(&format!("relift build: {name} ({title})"));
+    ui.title(&format!("relift build: {name} ({})", launch.title));
     if encrypted != 0 {
         ui.summary(&Line::new().text(format!(
             "warning: decrypted input required for {}",
@@ -379,15 +388,14 @@ fn build(
         let prog = program_c(
             &programs,
             &shaders,
-            &title,
-            app.as_deref(),
+            &launch,
             (&segs, &data_bindings),
             &imports,
             (&units, native && !lifted),
         )?;
         let mut doc = tk.info();
         doc.identity.platform = STAGE.key.into();
-        doc.identity.names = [("default".to_owned(), title.clone())]
+        doc.identity.names = [("default".to_owned(), launch.title.clone())]
             .into_iter()
             .collect();
         doc.identity.default_language = doc.identity.first_language();
@@ -413,7 +421,7 @@ fn build(
     Ok(Built {
         exe,
         source: PathBuf::new(),
-        title,
+        title: launch.title,
         screenfx_llvm,
     })
 }
@@ -521,8 +529,7 @@ fn optional(value: Option<&str>) -> String {
 fn program_c(
     programs: &[&Program],
     shaders: &shaders::Shaders,
-    title: &str,
-    app: Option<&str>,
+    launch: &Launch,
     (segs, data_bindings): (&[Segment], &modules::DataBindings),
     imports: &[relift_orbis::Import],
     (units, prefer_native): (&[String], bool),
@@ -535,6 +542,11 @@ fn program_c(
 extern int relift_info_main(void);
 "#,
     );
+    if launch.memory.is_some() {
+        c.push_str(
+            "#include <stdio.h>\nextern int rl_orbis_set_memory_parameters(uint64_t flexible_bytes, bool extended);\n",
+        );
+    }
     for unit in units {
         writeln!(c, "extern const rl_unit rl_unit_{unit};")?;
     }
@@ -685,11 +697,9 @@ extern int relift_info_main(void);
         .argc = argc, .argv = (const char *const *)argv,
         .gfx10 = {},
         {bindings}
-    }};
-    return rl_finish_main(rl_orbis_run(&program));
-}}"#,
-        c_string(title),
-        optional(app),
+    }};"#,
+        c_string(&launch.title),
+        optional(launch.app.as_deref()),
         segs.len()
             + usize::from(data_bindings.guard.is_some())
             + usize::from(data_bindings.progname.is_some()),
@@ -699,5 +709,23 @@ extern int relift_info_main(void);
         if dual { 1 } else { units.len() },
         p.ps5
     )?;
+    if let Some(memory::Parameters {
+        flexible_bytes,
+        extended,
+    }) = launch.memory
+    {
+        writeln!(
+            c,
+            "    int memory_error = rl_orbis_set_memory_parameters({flexible_bytes}ull, {extended});"
+        )?;
+        c.push_str(
+            r#"    if (memory_error != 0) {
+        fprintf(stderr, "orbis: invalid PS5 package memory parameters (%d)\n", memory_error);
+        return rl_finish_main(1);
+    }
+"#,
+        );
+    }
+    c.push_str("    return rl_finish_main(rl_orbis_run(&program));\n}");
     Ok(c)
 }

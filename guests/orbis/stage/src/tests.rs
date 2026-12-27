@@ -380,17 +380,144 @@ fn the_container_selects_the_cpu_and_gpu_together() {
         let text = program_c(
             &[&p],
             &shaders::Shaders::default(),
-            "sample",
-            None,
+            &Launch::snapshot(p.ps5, "sample".into(), None).unwrap(),
             (&segments(&p).unwrap(), &modules::DataBindings::default()),
             &p.imports,
             (&["orbis".into()], false),
         )
         .unwrap();
         assert!(text.contains(&format!(".gfx10 = {ps5},")), "{text}");
+        if ps5 {
+            let (_, main) = text.split_once("int main(").unwrap();
+            let (before_run, _) = main.split_once("rl_orbis_run(&program)").unwrap();
+            assert!(
+                before_run.contains("rl_orbis_set_memory_parameters(469762048ull, false)"),
+                "PS5 program.c did not set the default memory parameters before runtime entry"
+            );
+        } else {
+            assert!(!text.contains("rl_orbis_set_memory_parameters"));
+        }
         assert!(text.contains(".kernels = NULL, .kernel_count = 0"));
         assert!(text.contains(".imports = NULL, .import_count = 0"));
     }
+}
+
+#[test]
+fn ps5_package_memory_is_snapshotted_for_program_c() {
+    let app = std::env::temp_dir().join(format!("orbis-memory-snapshot-{}", std::process::id()));
+    let sys = app.join("sce_sys");
+    std::fs::create_dir_all(&sys).unwrap();
+    let p = Program::parse(&synth::ps5_self(&synth::build(&Spec::default()), 0, 0)).unwrap();
+    let emit = |launch: &Launch| {
+        program_c(
+            &[&p],
+            &shaders::Shaders::default(),
+            launch,
+            (&segments(&p).unwrap(), &modules::DataBindings::default()),
+            &[],
+            (&["orbis".into()], false),
+        )
+        .unwrap()
+    };
+    for name in ["param.json", "target-param.json", "origin-param.json"] {
+        let path = sys.join(name);
+        write_if_changed(
+            &path,
+            br#"{"applicationCategoryType":0,"attribute3":4194368,"kernel":{"flexibleMemorySize":"0x14000000"}}"#,
+        )
+        .unwrap();
+        let launch = Launch::snapshot(p.ps5, "sample".into(), Some(&app)).unwrap();
+        write_if_changed(&path, br#"{"attribute3":64}"#).unwrap();
+        let fresh = Launch::snapshot(p.ps5, "sample".into(), Some(&app)).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let text = emit(&launch);
+        let (_, main) = text.split_once("int main(").unwrap();
+        let (_, boot) = main.split_once("relift_info_main());").unwrap();
+        let (before_run, _) = boot.split_once("rl_orbis_run(&program)").unwrap();
+        assert!(text.contains(
+            "extern int rl_orbis_set_memory_parameters(uint64_t flexible_bytes, bool extended);"
+        ));
+        assert!(before_run.contains("rl_orbis_set_memory_parameters(335544320ull, true)"));
+        assert!(emit(&fresh).contains("rl_orbis_set_memory_parameters(469762048ull, false)"));
+    }
+    let path = sys.join("param.json");
+    write_if_changed(&path, br#"{"attribute3":4194304}"#).unwrap();
+    let only_extended = Launch::snapshot(p.ps5, "sample".into(), Some(&app)).unwrap();
+    assert!(emit(&only_extended).contains("rl_orbis_set_memory_parameters(469762048ull, true)"));
+    write_if_changed(
+        &path,
+        br#"{"applicationCategoryType":65536,"attribute3":4194304,"kernel":{"flexibleMemorySize":335544320}}"#,
+    )
+    .unwrap();
+    let media = Launch::snapshot(p.ps5, "sample".into(), Some(&app)).unwrap();
+    assert!(!emit(&media).contains("rl_orbis_set_memory_parameters"));
+    std::fs::remove_dir_all(app).unwrap();
+}
+
+#[test]
+fn ps5_package_memory_does_not_guess_param_precedence() {
+    let app = std::env::temp_dir().join(format!("orbis-param-precedence-{}", std::process::id()));
+    let sys = app.join("sce_sys");
+    std::fs::create_dir_all(&sys).unwrap();
+    let origin = sys.join("origin-param.json");
+    let target = sys.join("target-param.json");
+    let param = sys.join("param.json");
+    let snapshot = || Launch::snapshot(true, "sample".into(), Some(&app));
+    write_if_changed(&origin, br#"{"attribute3":4194304}"#).unwrap();
+    write_if_changed(
+        &target,
+        br#"{"attribute3":4194368,"kernel":{"flexibleMemorySize":469762048}}"#,
+    )
+    .unwrap();
+    assert!(snapshot().is_ok());
+    write_if_changed(
+        &target,
+        br#"{"attribute3":4194304,"kernel":{"flexibleMemorySize":335544320}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        snapshot().err().unwrap().to_string(),
+        "ambiguous PS5 package memory parameters: target-param.json conflicts with origin-param.json; effective file precedence is unverified"
+    );
+    write_if_changed(&param, br#"{"attribute3":4194304}"#).unwrap();
+    assert_eq!(
+        snapshot().err().unwrap().to_string(),
+        "ambiguous PS5 package memory parameters: param.json conflicts with target-param.json; effective file precedence is unverified"
+    );
+    std::fs::remove_dir_all(app).unwrap();
+}
+
+#[test]
+fn ps5_package_memory_rejects_bad_fields_instead_of_defaulting() {
+    let app = std::env::temp_dir().join(format!("orbis-param-invalid-{}", std::process::id()));
+    let sys = app.join("sce_sys");
+    std::fs::create_dir_all(&sys).unwrap();
+    let path = sys.join("param.json");
+    for (json, field) in [
+        (&b"{"[..], "param.json"),
+        (&br#"{"kernel":4}"#[..], "kernel"),
+        (
+            &br#"{"kernel":{"flexibleMemorySize":-1}}"#[..],
+            "kernel.flexibleMemorySize",
+        ),
+        (&br#"{"attribute3":"4194304"}"#[..], "attribute3"),
+        (
+            &br#"{"applicationCategoryType":null}"#[..],
+            "applicationCategoryType",
+        ),
+    ] {
+        write_if_changed(&path, json).unwrap();
+        let error = Launch::snapshot(true, "sample".into(), Some(&app))
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            error.contains("sce_sys") && error.contains("param.json") && error.contains(field),
+            "{error}"
+        );
+        assert!(Launch::snapshot(false, "sample".into(), Some(&app)).is_ok());
+    }
+    std::fs::remove_dir_all(app).unwrap();
 }
 
 #[test]
@@ -432,8 +559,7 @@ fn staged_image_metadata_retains_main_and_companion_elf_ranges() {
     let text = program_c(
         &[&main, &companion],
         &shaders::Shaders::default(),
-        "sample",
-        None,
+        &Launch::snapshot(main.ps5, "sample".into(), None).unwrap(),
         (&mapped, &modules::DataBindings::default()),
         &[],
         (&["orbis".into(), "orbis_1".into()], false),
@@ -502,8 +628,7 @@ fn a_graphics_call_binds_its_header_and_program() {
         let output = program_c(
             &[&p],
             &shaders,
-            "sample",
-            None,
+            &Launch::snapshot(p.ps5, "sample".into(), None).unwrap(),
             (&segments(&p).unwrap(), &modules::DataBindings::default()),
             &p.imports,
             (&["orbis".into()], false),
@@ -1214,8 +1339,7 @@ fn ps5_main_and_companion_share_the_same_guest_stack_guard_object() {
     let generated = program_c(
         &[&main],
         &shaders::Shaders::default(),
-        "sample",
-        None,
+        &Launch::snapshot(main.ps5, "sample".into(), None).unwrap(),
         (&segs, &data),
         &[],
         (&[], false),
@@ -1273,8 +1397,7 @@ fn ps5_unresolved_objects_get_distinct_nonzero_addresses() {
     let text = program_c(
         &[&main],
         &shaders::Shaders::default(),
-        "sample",
-        None,
+        &Launch::snapshot(main.ps5, "sample".into(), None).unwrap(),
         (&segments(&main).unwrap(), &data),
         &[],
         (&[], false),
