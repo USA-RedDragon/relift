@@ -98,6 +98,37 @@ fn a_draw_reads_its_vertices_through_the_loaders_and_permutation() {
 }
 
 #[test]
+fn depth_transform_gate_is_independent_of_w_buffering() {
+    let mut l = Vec::new();
+    cmd(&mut l, 0x04c, &[0, 0x40_0000, 0x3f_0000]);
+    cmd(&mut l, id::DEPTHMAP_ENABLE, &[1]);
+    l.extend(list(3, 0));
+    for (transform, mode) in [(1, 1), (1, 0), (0, 0)] {
+        cmd(&mut l, 0x04c, &[transform]);
+        cmd(&mut l, id::DEPTHMAP_ENABLE, &[mode]);
+        cmd(&mut l, id::DRAWARRAYS, &[1]);
+    }
+    let mut seen = Vec::new();
+    Gpu::new().run(&l, &ram(), &mut |event| {
+        if let Event::Draw(draw) = event {
+            let i = 4 * translate::UNIFORM_DEPTH as usize;
+            seen.push(draw.uniforms[i..i + 3].to_vec());
+        }
+    });
+    let default = (-1.0f32).to_bits();
+    let (scale, offset) = (2.0f32.to_bits(), 1.0f32.to_bits());
+    assert_eq!(
+        seen,
+        [
+            [default, 0, 0],
+            [scale, offset, 0],
+            [scale, offset, 1],
+            [default, 0, 1],
+        ]
+    );
+}
+
+#[test]
 fn early_depth_is_not_silently_replaced_by_ordinary_depth() {
     use relift_gpu_pica::regs::id as rid;
     for enable in [rid::EARLYDEPTH_TEST1, rid::EARLYDEPTH_TEST2] {

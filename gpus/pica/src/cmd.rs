@@ -29,6 +29,7 @@ pub mod id {
     pub const FACECULLING_CONFIG: u16 = 0x040;
     pub const VIEWPORT_WIDTH: u16 = 0x041;
     pub const VIEWPORT_HEIGHT: u16 = 0x043;
+    pub const DEPTHMAP_TRANSFORM_ENABLE: u16 = 0x04C;
     pub const DEPTHMAP_SCALE: u16 = 0x04D;
     pub const DEPTHMAP_OFFSET: u16 = 0x04E;
     pub const SH_OUTMAP_TOTAL: u16 = 0x04F;
@@ -346,7 +347,8 @@ impl Gpu {
         Gpu::default()
     }
 
-    /// coverage: 3ds/gpu pica:0x0010 pica:0x0040 pica:0x0041 pica:0x0043 pica:0x004D pica:0x004E pica:0x004F pica:0x0050
+    /// coverage: 3ds/gpu pica:0x0010 pica:0x0040 pica:0x0041 pica:0x0043 pica:0x004C
+    /// coverage: 3ds/gpu pica:0x004D pica:0x004E pica:0x004F pica:0x0050
     /// coverage: 3ds/gpu pica:0x0051 pica:0x0052 pica:0x0053 pica:0x0054 pica:0x0055 pica:0x0056 pica:0x0065 pica:0x0066
     /// coverage: 3ds/gpu pica:0x0067 pica:0x0068 pica:0x006D pica:0x0110 pica:0x0200 pica:0x0201 pica:0x0202 pica:0x0203
     /// coverage: 3ds/gpu pica:0x0204 pica:0x0205 pica:0x0206 pica:0x0207 pica:0x0208 pica:0x0209 pica:0x020A pica:0x020B
@@ -828,8 +830,12 @@ impl Gpu {
         }
         u[4 * 100] = self.regs.get(id::VSH_BOOLUNIFORM - d) & 0xffff;
         let d = 4 * UNIFORM_DEPTH as usize;
-        u[d] = f24_value(self.regs.get(id::DEPTHMAP_SCALE)).to_bits();
-        u[d + 1] = f24_value(self.regs.get(id::DEPTHMAP_OFFSET)).to_bits();
+        if self.regs.get(id::DEPTHMAP_TRANSFORM_ENABLE) & 1 != 0 {
+            u[d] = f24_value(self.regs.get(id::DEPTHMAP_SCALE)).to_bits();
+            u[d + 1] = f24_value(self.regs.get(id::DEPTHMAP_OFFSET)).to_bits();
+        } else {
+            u[d] = (-1.0f32).to_bits();
+        }
         u[d + 2] = u32::from(self.regs.get(id::DEPTHMAP_ENABLE) & 1 == 0);
         u
     }
