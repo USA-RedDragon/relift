@@ -219,6 +219,20 @@ fn pixel_reciprocal_requires_a_ready_whole_quad_source() {
     }
 }
 
+#[test]
+fn pixel_exponents_and_logs_use_defined_quad_vectors() {
+    for op in [0x7e0e4b05, 0x7e0e4f05] {
+        let mut words = QUAD.to_vec();
+        words[13] = 0x07040605;
+        words.insert(11, op);
+        assert_eq!(compile(&words), Ok(1));
+        for bad in [op + 2, op - 0x105, op - 0xc0000] {
+            words[11] = bad;
+            assert!(compile(&words).is_err());
+        }
+    }
+}
+
 fn arithmetic_quad() -> Vec<u32> {
     let mut words = QUAD.to_vec();
     words[13] = 0x0a090807;
