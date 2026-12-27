@@ -153,8 +153,40 @@ pub static MIPS32R2: Profile = Profile {
     has_slot: |n| matches!(n, "HI" | "LO" | "CP0UserLocal"),
 };
 
+pub static MIPS64R2: Profile = Profile {
+    name: "mips64r2",
+    title: "MIPS64r2",
+    module: "crate::mips64r2",
+    classes: &["base"],
+    mnemonics: &[
+        ("ADDIU", &["ADDIU"], "base"),
+        ("DADDIU", &["DADDIU"], "base"),
+        ("LUI", &["LUI"], "base"),
+        ("SLL", &["SLL"], "base"),
+        ("DSLL", &["DSLL"], "base"),
+        ("DSLL32", &["DSLL32"], "base"),
+        ("DSRL32", &["DSRL32"], "base"),
+        ("BEQ", &["BNE"], "base"),
+        ("Load", &["LW", "LD"], "base"),
+        ("SYSCALL", &["SYSCALL"], "base"),
+    ],
+    has_slot: |_| false,
+};
+
 impl Profile {
     pub fn keeps_clause(&self, ctor: &str, body: &str) -> bool {
+        if self.name == "mips64r2" {
+            return match ctor {
+                "Load" => [
+                    "Some(Load(W, true,  false, base, rt, offset))",
+                    "Some(Load(D, false, false, base, rt, offset))",
+                ]
+                .iter()
+                .any(|prefix| body.starts_with(prefix)),
+                "BEQ" => body.starts_with("Some(BEQ(rs, rt, imm, true , false))"),
+                _ => self.mnemonics.iter().any(|(name, _, _)| *name == ctor),
+            };
+        }
         if self.name != "mips32r2" {
             return true;
         }
@@ -182,7 +214,7 @@ impl Profile {
 
 /// The profile named `name`.
 pub fn by_name(name: &str) -> Option<&'static Profile> {
-    [&VR4300, &R3000A, &R5900, &ALLEGREX, &MIPS32R2]
+    [&VR4300, &R3000A, &R5900, &ALLEGREX, &MIPS32R2, &MIPS64R2]
         .into_iter()
         .find(|p| p.name == name)
 }

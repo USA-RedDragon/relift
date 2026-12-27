@@ -21,6 +21,7 @@
 pub mod allegrex;
 mod common;
 pub mod mips32r2;
+pub mod mips64r2;
 pub mod r3000a;
 pub mod r5900;
 pub mod vr4300;

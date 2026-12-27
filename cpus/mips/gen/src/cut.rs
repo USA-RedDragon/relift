@@ -486,7 +486,7 @@ fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
             g.effect(format!("st.branch(b, {t}, {gd});"));
             V::Unit
         }
-        "TLBTranslate" if profile().name == "mips32r2" => a[0].clone(),
+        "TLBTranslate" if matches!(profile().name, "mips32r2" | "mips64r2") => a[0].clone(),
         "MIPS_DivZero" => {
             let gd = g.gd();
             g.effect(format!("st.div_zero(b, {gd});"));

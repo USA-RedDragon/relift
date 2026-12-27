@@ -13,6 +13,14 @@ generated files are committed and never edited by hand.
 | `allegrex` | PlayStation Portable CPU: MIPS32, 32-bit registers, no load delay, likely branches, LL/SC, CLZ/CLO, MIN/MAX, MADD family, ROTR, SEB/SEH/WSBH/WSBW/BITREV, EXT/INS, HALT, MFIC/MTIC; single-precision FPU (COP1), no double and no 64-bit moves; VFPU (COP2) | `gen/allegrex.sail`, `gen/allegrex-fpu.sail`, `gen/vfpu.sail`, `gen/vfpu-b.sail` | lifts the integer, load and store, branch, system and cop1 classes; SYSCALL, CACHE, COP0 and the interrupt controller leave through intrinsics (`tests/allegrex.rs`); the FPU is IEEE single precision with the console's rounding, flush-to-zero, NaN and FCR31 rules (`tests/allegrex_fpu.rs`); the VFPU's registers, prefixes, loads and stores, moves, VCMP and its branches and plain arithmetic lift (`tests/allegrex_vfpu.rs`), and so do the transcendentals, conversions and packing, sorts, matrix operations, VROT and VRND (`tests/allegrex_vfpu_b.rs`); VSBN and VWBN are reserved |
 | `r3000a` | PlayStation CPU: MIPS I, 32-bit registers, load delay slots, no FPU, no TLB, GTE as COP2 | `gen/r3000a.sail`, `gen/gte.sail` | lifts every MIPS I instruction and the GTE; the 1150 ps1-tests GTE answers pass; no runtime layer yet |
 | `mips32r2` | MIPS32r2 user mode, 32-bit GPRs and addresses | `gen/mips32r2.sail` | ADDIU, LUI, BNE, SYSCALL; SLL, SRL, SRA, SLLV, SRLV, SRAV, ROTR, ROTRV; MOVN, MOVZ; LB, LBU, LH, LHU, LW, SB, SH, SW; LWL, LWR, SWL, SWR |
+| `mips64r2` | MIPS64r2 user mode, 64-bit GPRs with 32-bit or 64-bit addresses | `gen/mips64r2.sail` | ADDIU, DADDIU, LUI, SLL, DSLL, DSLL32, DSRL32, BNE, LW, LD, SYSCALL |
+
+The `mips64r2` startup profile uses the same untimed branch/delay driver as
+`mips32r2`. Instruction and data endianness are explicit. GPRs remain 64-bit
+with either address width; LW and 32-bit arithmetic sign-extend their word
+results. Misaligned LW and LD stop with `lift::ADDRESS_ERROR_LOAD` and add
+`lift::IN_DELAY` in a slot. SYSCALL is IR trap zero; branch or SYSCALL in a
+slot, and instruction words outside the startup slice, are lift errors.
 
 The `mips32r2` profile takes an explicit byte order for instruction fetch
 and data transfers. It uses plain 32-bit virtual addresses, emits no cycle

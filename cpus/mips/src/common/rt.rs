@@ -229,7 +229,7 @@ impl Core {
     /// its effects are guarded by "not annulled".
     pub(crate) fn enter_delay_slot(&mut self, b: &mut Builder) {
         self.in_delay = true;
-        self.pc += 4;
+        self.pc = self.pc.wrapping_add(4);
         self.slot_guard = match self.annul {
             Some(Some(g)) => Some(b.not(g)),
             _ => None,

@@ -253,8 +253,8 @@ fn write_class(
     class: &str,
     fails: &mut Vec<(String, String)>,
 ) -> String {
-    if p.name == "mips32r2" {
-        return write_mips32r2_class(p, m, encs, fails);
+    if matches!(p.name, "mips32r2" | "mips64r2") {
+        return write_user_class(p, m, encs, fails);
     }
     let mut s = header(p);
     s.push_str("\n#![allow(non_snake_case, unused, clippy::all)]\n\n");
@@ -295,14 +295,19 @@ fn write_class(
     s
 }
 
-fn write_mips32r2_class(
+fn write_user_class(
     p: &Profile,
     m: &Model,
     encs: &[Enc],
     fails: &mut Vec<(String, String)>,
 ) -> String {
     let mut out = header(p);
-    out.push_str("\nuse relift_ir::{BinOp, Builder, CmpOp, UnOp, Width};\nuse crate::mips32r2::decode::Encoding;\nuse crate::mips32r2::lift::{GenFn, LiftError, rt::{self, Exc, St, Target}};\n\n");
+    let unop = if p.name == "mips32r2" { "UnOp, " } else { "" };
+    let module = p.module;
+    let _ = write!(
+        out,
+        "\nuse relift_ir::{{BinOp, Builder, CmpOp, {unop}Width}};\nuse {module}::decode::Encoding;\nuse {module}::lift::{{GenFn, LiftError, rt::{{self, Exc, St, Target}}}};\n\n"
+    );
     for e in encs {
         match stage::template::<Mips>(m, e) {
             Ok(t) => {

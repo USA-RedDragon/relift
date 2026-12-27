@@ -15,6 +15,13 @@ folder. Neither the generator nor the Sail sources are needed to build;
 | `r3000a` | `r3000a.sail`, `gte.sail` | `int`, `ldst`, `branch`, `system`, `cop2` |
 | `r5900` | `r5900.sail`, `r5900-mmi.sail`, `r5900-fpu.sail`, `vu.sail`, `r5900-cop0.sail` | `int`, `mmi`, `cop1`, `cop2`, `ldst`, `branch`, `system` |
 | `mips32r2` | `mips32r2.sail` | `base` |
+| `mips64r2` | `mips64r2.sail` | `base` |
+
+The MIPS64r2 profile generates only the startup forms used by the wide ABI
+probes: ADDIU, DADDIU, LUI, SLL (including NOP), DSLL, DSLL32, DSRL32, BNE,
+LW, LD and SYSCALL. It retains the pinned model's full-width arithmetic,
+32-bit signed results and load alignment checks, without console timing or
+translation. Both profiles use the same Sail-to-IR cut for plain addresses.
 
 The MIPS32r2 profile selects a user-mode subset of the non-CHERI decode
 and execute clauses at the same pinned revision: startup instructions,

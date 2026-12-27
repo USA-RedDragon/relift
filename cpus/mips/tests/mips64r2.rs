@@ -1,4 +1,4 @@
-use relift_cpu_mips::mips32r2::{lift, regs};
+use relift_cpu_mips::mips64r2::{lift, regs};
 use relift_ir::interp::{self, FlatMemory, NoIntrinsics, State};
 use relift_ir::{Block, Endian, Flow, Width};
 
@@ -9,13 +9,14 @@ fn bytes(word: u32, endian: Endian) -> [u8; 4] {
     }
 }
 
-fn block(pc: u64, word: u32, slot: Option<u32>, endian: Endian, _: Width) -> Block {
+fn block(pc: u64, word: u32, slot: Option<u32>, endian: Endian, width: Width) -> Block {
     let slot = slot.map(|word| bytes(word, endian));
     lift::lift(
-        pc as u32,
+        pc,
         &bytes(word, endian),
         slot.as_ref().map(|b| &b[..]),
         endian,
+        width,
     )
     .unwrap_or_else(|e| panic!("startup word {word:#010x}: {e}"))
     .block
@@ -117,4 +118,110 @@ fn standalone_syscall_is_trap_zero_and_keeps_wide_continuation() {
     let block = block(0x1_0000_1000, 0x0000_000c, None, Endian::Little, Width::W64);
     assert_eq!(block.exit.flow, Flow::Trap(0));
     assert_eq!(block.exit.next, relift_ir::Next::Const(0x1_0000_1004));
+}
+
+#[test]
+fn delays_and_unknown_words_have_named_stops() {
+    use lift::LiftError;
+    use relift_cpu_mips::mips64r2::decode::{self, Encoding};
+
+    let lifted = |word: u32, slot: Option<&[u8]>| {
+        lift::lift(0x1000, &word.to_be_bytes(), slot, Endian::Big, Width::W64)
+    };
+    let bne = 0x158d_0003u32;
+    let syscall = 0x0000_000cu32;
+    let outside_slice = 0xffff_ffffu32;
+    let nop = [0; 4];
+    assert!(decode::decode(bne).expect("BNE").has_delay_slot());
+    assert!(!decode::decode(syscall).expect("SYSCALL").has_delay_slot());
+    assert_eq!(lifted(bne, None).err(), Some(LiftError::MissingDelaySlot));
+    assert_eq!(
+        lifted(bne, Some(&nop[..3])).err(),
+        Some(LiftError::Truncated)
+    );
+    assert_eq!(
+        lifted(bne, Some(&bne.to_be_bytes())).err(),
+        Some(LiftError::InDelaySlot(Encoding::Bne))
+    );
+    assert_eq!(
+        lifted(bne, Some(&syscall.to_be_bytes())).err(),
+        Some(LiftError::InDelaySlot(Encoding::Syscall))
+    );
+    for result in [
+        lifted(outside_slice, None),
+        lifted(bne, Some(&outside_slice.to_be_bytes())),
+    ] {
+        let err = result.err().expect("outside startup slice");
+        assert_eq!(err, LiftError::Unsupported(outside_slice));
+        assert_eq!(err.to_string(), "unsupported MIPS64r2 word 0xffffffff");
+    }
+    let lifted = lifted(bne, Some(&nop)).expect("branch and nop");
+    assert_eq!(lifted.encs, [Encoding::Bne, Encoding::Sll]);
+    assert!(
+        lifted
+            .block
+            .insts
+            .iter()
+            .all(|i| !matches!(i.op, relift_ir::Op::Tick(..) | relift_ir::Op::TickIf(..)))
+    );
+}
+
+#[test]
+fn stack_bytes_follow_endian_and_misaligned_delay_load_traps() {
+    for endian in [Endian::Big, Endian::Little] {
+        for (word, width, data, expected) in [
+            (
+                0x8fac_0000,
+                Width::W32,
+                vec![0x80, 0x12, 0x34, 0x80],
+                match endian {
+                    Endian::Big => 0xffff_ffff_8012_3480,
+                    Endian::Little => 0xffff_ffff_8034_1280,
+                },
+            ),
+            (
+                0xdfac_0000,
+                Width::W64,
+                vec![0x81, 0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde],
+                match endian {
+                    Endian::Big => 0x8112_3456_789a_bcde,
+                    Endian::Little => 0xdebc_9a78_5634_1281,
+                },
+            ),
+        ] {
+            let mut state = State::new(regs::file().len());
+            let mut mem = FlatMemory {
+                base: 0x2000,
+                bytes: data,
+            };
+            let load = block(0x1000, word, None, endian, width);
+            state.regs[29] = 0x2000;
+            interp::run(&load, &mut state, &mut mem, &mut NoIntrinsics).expect("aligned load");
+            assert_eq!(state.regs[12], expected);
+            state.regs[29] = 0x2001;
+            let fault = interp::run(&load, &mut state, &mut mem, &mut NoIntrinsics)
+                .expect("alignment trap");
+            assert_eq!(fault.flow, Flow::Trap(lift::ADDRESS_ERROR_LOAD));
+            let branch = block(0x1000, 0x1400_0003, Some(word), endian, width);
+            let fault = interp::run(&branch, &mut state, &mut mem, &mut NoIntrinsics)
+                .expect("slot alignment trap");
+            assert_eq!(
+                fault.flow,
+                Flow::Trap(lift::ADDRESS_ERROR_LOAD | lift::IN_DELAY)
+            );
+            assert_eq!(state.regs[12], expected);
+        }
+    }
+}
+
+#[test]
+fn wide_pc_wraps_entering_delay_slot() {
+    let branch = block(u64::MAX - 3, 0x1400_0003, Some(0), Endian::Big, Width::W64);
+    let mut state = State::new(regs::file().len());
+    let mut mem = FlatMemory {
+        base: 0,
+        bytes: vec![],
+    };
+    let exit = interp::run(&branch, &mut state, &mut mem, &mut NoIntrinsics).expect("wraps");
+    assert_eq!(exit.next, 4);
 }
