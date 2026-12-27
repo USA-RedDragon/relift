@@ -10,6 +10,7 @@
 #include "n64.h"
 #include "n64_int.h"
 
+#include <relift/settings.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -81,6 +82,98 @@ static uint64_t read_block(mach *t, uint8_t *out)
 static void block_new(uint8_t *b)
 {
     memset(b, 0xFF, 64);
+}
+
+static uint8_t transfer_crc(const uint8_t *data, unsigned len)
+{
+    uint8_t crc = 0;
+    for (unsigned i = 0; i < len; ++i) {
+        crc ^= data[i];
+        for (unsigned b = 0; b < 8; ++b)
+            crc = (uint8_t)((crc << 1) ^ ((crc & 0x80u) ? 0x85u : 0u));
+    }
+    return crc;
+}
+
+static void transfer_exchange(mach *t, const uint8_t *tx, unsigned nt, uint8_t *rx, unsigned nr)
+{
+    uint8_t b[64];
+    block_new(b);
+    b[0] = (uint8_t)nt;
+    b[1] = (uint8_t)nr;
+    memcpy(b + 2, tx, nt);
+    b[2 + nt + nr] = 0xFE;
+    b[63] = 1;
+    send_block(t, b);
+    CHECK(read_block(t, b) < 1000000);
+    CHECK_EQ(b[1], nr);
+    memcpy(rx, b + 2 + nt, nr);
+}
+
+static void transfer_write(mach *t, uint16_t encoded, uint8_t value, bool ramp)
+{
+    uint8_t tx[35] = {3, (uint8_t)(encoded >> 8), (uint8_t)encoded}, rx = 0;
+    for (unsigned i = 0; i < 32; ++i)
+        tx[i + 3] = (uint8_t)(value + (ramp ? i : 0));
+    transfer_exchange(t, tx, sizeof tx, &rx, 1);
+    CHECK_EQ(rx, transfer_crc(tx + 3, 32));
+}
+
+static void transfer_read(mach *t, uint16_t encoded, uint8_t rx[33])
+{
+    const uint8_t tx[] = {2, (uint8_t)(encoded >> 8), (uint8_t)encoded};
+    transfer_exchange(t, tx, sizeof tx, rx, 33);
+    CHECK_EQ(rx[32], transfer_crc(rx, 32));
+}
+
+TEST(n64_transfer_pak_maps_mbc1_rom_and_ram_through_si_dma)
+{
+    uint8_t gb[0x4000] = {0};
+    char path[512];
+    snprintf(path, sizeof path, "%s/n64-tpak-mbc1.gb", t_tmpdir());
+    FILE *file = fopen(path, "wb");
+    CHECK(file);
+    gb[0x147] = 0x03;
+    gb[0x148] = 0x01;
+    gb[0x149] = 0x03;
+    for (unsigned bank = 0; bank < 4; ++bank) {
+        gb[0] = (uint8_t)(0x10 + bank);
+        CHECK_EQ(fwrite(gb, 1, sizeof gb, file), sizeof gb);
+        memset(gb, 0, sizeof gb);
+    }
+    CHECK_EQ(fclose(file), 0);
+    mach t;
+    mach_new(&t);
+    rl_n64_pad_use_ports(t.m, true);
+    CHECK_EQ(rl_settings_set("n64.p1.transfer_rom", path), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("n64.p1.pak", "transfer"), RL_SETTING_OK);
+    rl_n64_pad_refresh(t.m);
+    uint8_t out[33];
+    const uint8_t info[] = {0};
+    transfer_exchange(&t, info, 1, out, 3);
+    CHECK_EQ(out[2] & 1u, 1u);
+    transfer_write(&t, 0x8001, 0x84, false);
+    transfer_write(&t, 0xB010, 1, false);
+    transfer_read(&t, 0xB010, out);
+    CHECK_EQ(out[0] & 0xC1, 0x81);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_read(&t, 0xC01B, out);
+    CHECK_EQ(out[0], 0x11u);
+    transfer_write(&t, 0xA00C, 0, false);
+    transfer_write(&t, 0xE016, 2, false);
+    transfer_write(&t, 0xC01B, 0x0A, false);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_read(&t, 0xC01B, out);
+    CHECK_EQ(out[0], 0x12u);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_write(&t, 0xE016, 0x50, true);
+    transfer_read(&t, 0xE016, out);
+    for (unsigned i = 0; i < 32; ++i)
+        CHECK_EQ(out[i], 0x50u + i);
+    CHECK_EQ(rl_settings_set("n64.p1.pak", "none"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("n64.p1.transfer_rom", ""), RL_SETTING_OK);
+    mach_free(&t);
+    CHECK_EQ(remove(path), 0);
 }
 
 TEST(n64_si_dma_to_the_pif_takes_its_time_then_raises_the_interrupt)

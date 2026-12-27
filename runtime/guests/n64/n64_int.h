@@ -115,14 +115,16 @@ enum {
 
 enum { RL_N64_PAK_SIZE = 0x8000, RL_N64_RTC_SAVE_SIZE = 40 };
 enum { RL_N64_SRAM_BANK = 0x8000, RL_N64_SRAM_BANKED = 3 * RL_N64_SRAM_BANK };
+typedef struct n64_transfer n64_transfer;
+
 typedef struct n64_pak {
     uint8_t ram[RL_N64_PAK_SIZE];
-    uint8_t transfer_rom[0x8000];
+    n64_transfer *transfer;
     uint64_t bio_start;
     uint8_t kind;
     uint8_t transfer_bank;
     bool formatted, changed, address_error, probe, rumbling;
-    bool transfer_present, transfer_power, transfer_cart;
+    bool transfer_power, transfer_cart;
 } n64_pak;
 
 typedef struct n64_cart_rtc {
@@ -509,6 +511,7 @@ uint32_t rl_n64_pif_estimate(const rl_n64 *m);
 /** @brief One standard controller's joybus command: send bytes in input, recv expected back in output. Returns bit 0 valid, bit 1 over. */
 unsigned rl_n64_pad_comm(rl_n64 *m, unsigned port, unsigned send, unsigned recv, const uint8_t *input, uint8_t *output);
 void rl_n64_pak_declare(void);
+void rl_n64_pak_free(rl_n64 *m);
 void rl_n64_pak_disconnect(rl_n64 *m, unsigned port);
 void rl_n64_pak_refresh(rl_n64 *m);
 uint8_t rl_n64_pak_status(rl_n64 *m, unsigned port);

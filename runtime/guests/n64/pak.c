@@ -12,6 +12,7 @@
 #include <relift/pad_audio.h>
 #include <relift/settings.h>
 
+#include <stdlib.h>
 #include <string.h>
 
 enum { PAK_NONE, PAK_CONTROLLER, PAK_RUMBLE, PAK_BIO, PAK_TRANSFER };
@@ -38,23 +39,121 @@ void rl_n64_pak_declare(void)
     rl_settings_declare(transfer_path, sizeof transfer_path / sizeof transfer_path[0]);
 }
 
+enum { GB_ROM_BANK = 0x4000, GB_RAM_BANK = 0x2000, TPAK_ROM, TPAK_MBC1 };
+
+struct n64_transfer {
+    size_t rom_banks, ram_size;
+    uint8_t *ram;
+    unsigned mapper, rom_bank, high;
+    bool ram_enabled, ram_mode;
+    uint8_t rom[];
+};
+
+static void transfer_free(n64_pak *p)
+{
+    if (p->transfer) {
+        free(p->transfer->ram);
+        free(p->transfer);
+        p->transfer = NULL;
+    }
+}
+
+void rl_n64_pak_free(rl_n64 *m)
+{
+    for (unsigned i = 0; i < 4; ++i)
+        transfer_free(&m->pif.pak[i]);
+}
+
+static n64_transfer *transfer_image(FILE *f)
+{
+    const size_t ram_sizes[] = {0, 0, 0x2000, 0x8000};
+    uint8_t header[0x150];
+    if (fread(header, 1, sizeof header, f) != sizeof header || header[0x148] > 6 ||
+        header[0x149] >= sizeof ram_sizes / sizeof *ram_sizes)
+        return NULL;
+    unsigned type = header[0x147];
+    size_t banks = (size_t)2u << header[0x148];
+    size_t ram = ram_sizes[header[0x149]];
+    bool mbc1 = type >= 1 && type <= 3;
+    if (header[0x149] == 1 || (!mbc1 && type != 0) || (!mbc1 && banks != 2) ||
+        ((type >= 2) != (ram != 0)))
+        return NULL;
+    size_t bytes = banks * GB_ROM_BANK;
+    if (fseek(f, 0, SEEK_END) || ftell(f) != (long)bytes || fseek(f, 0, SEEK_SET))
+        return NULL;
+    n64_transfer *c = calloc(1, sizeof *c + bytes);
+    if (!c)
+        return NULL;
+    if (fread(c->rom, 1, bytes, f) != bytes || fgetc(f) != EOF || ferror(f)) {
+        free(c);
+        return NULL;
+    }
+    c->rom_banks = banks;
+    c->ram_size = ram;
+    c->mapper = mbc1 ? TPAK_MBC1 : TPAK_ROM;
+    if (ram && !(c->ram = calloc(1, ram))) {
+        free(c);
+        return NULL;
+    }
+    return c;
+}
+
 static void transfer_load(n64_pak *p, unsigned port)
 {
-    p->transfer_present = false;
+    transfer_free(p);
     const char *path = rl_setting_str(transfer_path[port].key);
     if (!path || !*path)
         return;
     FILE *f = rl_file_save_open(path);
     if (f) {
-        p->transfer_present = fseek(f, 0, SEEK_END) == 0 && ftell(f) == (long)sizeof p->transfer_rom &&
-                              fseek(f, 0, SEEK_SET) == 0 &&
-                              fread(p->transfer_rom, 1, sizeof p->transfer_rom, f) == sizeof p->transfer_rom &&
-                              fgetc(f) == EOF && !ferror(f) && p->transfer_rom[0x147] == 0 &&
-                              p->transfer_rom[0x148] == 0 && p->transfer_rom[0x149] == 0;
+        p->transfer = transfer_image(f);
         fclose(f);
     }
-    if (!p->transfer_present)
-        rl_log(RL_LOG_WARN, "n64", "Transfer Pak on port %u requires a readable 32 KiB mapper-free ROM", port + 1);
+    if (!p->transfer)
+        rl_log(RL_LOG_WARN, "n64", "Transfer Pak on port %u could not open a supported Game Boy cartridge", port + 1);
+}
+
+static void transfer_reset(n64_transfer *c)
+{
+    c->ram_enabled = c->ram_mode = false;
+    c->rom_bank = 1;
+    c->high = 0;
+}
+
+static size_t transfer_ram_index(const n64_transfer *c, unsigned addr)
+{
+    return ((c->ram_mode ? c->high : 0u) * GB_RAM_BANK + addr - 0xA000u) % c->ram_size;
+}
+
+static uint8_t transfer_cart_read(const n64_transfer *c, unsigned addr)
+{
+    if (addr < 0x8000u) {
+        unsigned bank = addr >= GB_ROM_BANK;
+        if (c->mapper == TPAK_MBC1) {
+            unsigned high = c->high << 5;
+            bank = bank ? high | c->rom_bank : c->ram_mode ? high : 0;
+        }
+        return c->rom[(bank % c->rom_banks) * GB_ROM_BANK + (addr & (GB_ROM_BANK - 1u))];
+    }
+    if (addr >= 0xA000u && addr < 0xC000u && c->ram_enabled && c->ram_size)
+        return c->ram[transfer_ram_index(c, addr)];
+    return 0xFFu;
+}
+
+static void transfer_cart_write(n64_transfer *c, unsigned addr, uint8_t byte)
+{
+    if (c->mapper != TPAK_MBC1)
+        return;
+    if (addr < 0x2000u)
+        c->ram_enabled = (byte & 15u) == 0xAu;
+    else if (addr < 0x4000u)
+        c->rom_bank = (byte & 31u) ? byte & 31u : 1u;
+    else if (addr < 0x6000u)
+        c->high = byte & 3u;
+    else if (addr < 0x8000u)
+        c->ram_mode = (byte & 1u) != 0;
+    else if (addr >= 0xA000u && addr < 0xC000u && c->ram_enabled && c->ram_size)
+        c->ram[transfer_ram_index(c, addr)] = byte;
 }
 
 static void format(rl_n64 *m, unsigned port)
@@ -119,8 +218,10 @@ void rl_n64_pak_refresh(rl_n64 *m)
             format(m, i);
         else if (kind == PAK_BIO)
             p->bio_start = rl_n64_now(m);
-        else if (kind == PAK_TRANSFER)
+        if (kind == PAK_TRANSFER)
             transfer_load(p, i);
+        else
+            transfer_free(p);
     }
 }
 
@@ -158,18 +259,17 @@ static void transfer_read(const n64_pak *p, unsigned address, uint8_t *data, uns
     else if (address < 0xB000u)
         memset(data, p->transfer_bank, n);
     else if (address < 0xC000u)
-        memset(data, 0x80u | (p->transfer_present ? 0u : 0x40u) | p->transfer_cart, n);
+        memset(data, 0x80u | (p->transfer ? 0u : 0x40u) | p->transfer_cart, n);
     else if (p->transfer_cart) {
-        unsigned offset = p->transfer_bank * 0x4000u + address - 0xC000u;
-        if (p->transfer_present && offset < sizeof p->transfer_rom)
-            memcpy(data, p->transfer_rom + offset, n);
-        else
-            memset(data, 0xFF, n);
+        unsigned offset = p->transfer_bank * GB_ROM_BANK + address - 0xC000u;
+        for (unsigned i = 0; i < n; ++i)
+            data[i] = p->transfer ? transfer_cart_read(p->transfer, offset + i) : 0xFFu;
     }
 }
 
-static void transfer_write(n64_pak *p, unsigned address, uint8_t data)
+static void transfer_write(n64_pak *p, unsigned address, const uint8_t *payload, unsigned n)
 {
+    uint8_t data = payload[0];
     if (address >= 0x8000u && address < 0xA000u) {
         if (data == 0x84u && !p->transfer_power) {
             p->transfer_power = true;
@@ -182,7 +282,14 @@ static void transfer_write(n64_pak *p, unsigned address, uint8_t data)
     } else if (p->transfer_power && address >= 0xA000u && address < 0xB000u) {
         p->transfer_bank = data > 3 ? 0 : data;
     } else if (p->transfer_power && address >= 0xB000u && address < 0xC000u) {
-        p->transfer_cart = (data & 1u) != 0;
+        bool enable = (data & 1u) != 0;
+        if (enable && !p->transfer_cart && p->transfer)
+            transfer_reset(p->transfer);
+        p->transfer_cart = enable;
+    } else if (p->transfer_power && p->transfer_cart && p->transfer && address >= 0xC000u) {
+        unsigned offset = p->transfer_bank * GB_ROM_BANK + address - 0xC000u;
+        for (unsigned i = 0; i < n; ++i)
+            transfer_cart_write(p->transfer, offset + i, payload[i]);
     }
 }
 
@@ -215,5 +322,5 @@ void rl_n64_pak_write(rl_n64 *m, unsigned port, unsigned address, const uint8_t 
         else
             motor(m, port, (data[0] & 1u) != 0);
     } else if (p->kind == PAK_TRANSFER)
-        transfer_write(p, address, data[0]);
+        transfer_write(p, address, data, n);
 }
