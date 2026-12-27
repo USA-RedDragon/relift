@@ -360,6 +360,69 @@ fn a_graphics_call_binds_its_header_and_program() {
         context[at..at + 4].copy_from_slice(&6u32.to_le_bytes());
     }
     assert!(emit(context).contains(".graphics_count = 0"));
+    let mut raw = primitive.clone();
+    raw[324] = 0;
+    raw[332] = 4;
+    raw[340..344].fill(0);
+    raw[292] = 4;
+    let body = [
+        0x8f808408u32,
+        0x90028c09,
+        0x8f028202,
+        0x8701ff01,
+        65535,
+        0x8801ff01,
+        65536,
+        0xbe8303ff,
+        0x30000000,
+        0xf4200400,
+        0xfa000030,
+        0x340e0a84,
+        0xe0381000,
+        0x80000a07,
+        0xbf8c0070,
+        0x7e1c0210,
+        0xf80008cf,
+        0x0d0c0b0a,
+        0xf800020f,
+        0x0e0e0c0e,
+        0xbf810000,
+    ];
+    raw[196..200].copy_from_slice(&((14 + body.len() as u32) * 4).to_le_bytes());
+    for (dst, word) in raw[568..].as_chunks_mut::<4>().0.iter_mut().zip(body) {
+        *dst = word.to_le_bytes();
+    }
+    let out = emit(raw.clone());
+    for field in [
+        ".requirements = 15",
+        ".raw_pair = 1",
+        ".raw_base_lshift = 4",
+        ".raw_size_word = 2",
+        ".raw_size_rshift = 12",
+        ".raw_size_lshift = 2",
+    ] {
+        assert_eq!(out.matches(field).count(), 2, "{field}");
+    }
+    for (index, bit) in [
+        (0, 1u32),
+        (1, 2),
+        (4, 1),
+        (6, 1),
+        (8, 1 << 23),
+        (9, 2),
+        (12, 1 << 13),
+        (13, 1 << 16),
+        (14, 1),
+        (15, 1),
+    ] {
+        let mut bad = raw.clone();
+        let at = 568 + index * 4;
+        bad[at..at + 4].copy_from_slice(&(body[index] ^ bit).to_le_bytes());
+        assert!(
+            emit(bad).contains(".graphics_count = 0"),
+            "raw word {index}"
+        );
+    }
     let mut param = primitive.clone();
     param[324] = 0;
     param[332] = 4;

@@ -54,6 +54,7 @@ mod format;
 mod lds;
 mod mimg;
 mod ngg;
+pub use ngg::RawWindow;
 mod point;
 mod rcp;
 mod salu;
@@ -209,6 +210,19 @@ pub trait Lower {
 /// non-indexed triangles at first vertex zero, sole instance zero and no
 /// restart. No other geometry lowering grants this draw contract.
 pub fn lower_ngg_passthrough(program: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {
+    if options.user_sgprs != 0 {
+        return Err(LowerError::Unsupported(
+            "NGG raw input requires a window proof".into(),
+        ));
+    }
+    lower_ngg_window(program, options).map(|(spv, _)| spv)
+}
+
+/// As `lower_ngg_passthrough`, returning the live raw buffer binding proof as well.
+pub fn lower_ngg_window(
+    program: &[Inst],
+    options: &Options,
+) -> Result<(Vec<u32>, Option<RawWindow>), LowerError> {
     if options.stage != Stage::Geometry {
         return Err(LowerError::Unsupported(
             "NGG requires geometry stage".into(),

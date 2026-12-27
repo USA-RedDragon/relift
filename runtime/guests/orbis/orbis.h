@@ -276,6 +276,8 @@ typedef struct rl_orbis_graphics {
     uint64_t source;
     /** @brief Stage 1: RL_ORBIS_PS_* flags. Stage 2: RL_ORBIS_GS_* flags, zero for a single triangle. */
     uint32_t requirements;
+    /** @brief GS raw byte window: one-based user indices, base=(pair<<shift)&low48, bytes=(word>>right)<<left. */
+    uint32_t raw_pair, raw_base_lshift, raw_size_word, raw_size_rshift, raw_size_lshift;
 } rl_orbis_graphics;
 
 /** @brief Everything the start needs of a lifted program. */

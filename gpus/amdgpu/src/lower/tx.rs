@@ -1470,7 +1470,24 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
     let bitwise_exports = !o.known_answer
         && matches!(o.stage, Stage::Vertex | Stage::Pixel)
         && p.iter().all(|i| {
-            (o.flat_param0 && matches!(i.name(), "V_INTERP_MOV_F32" | "S_MOV_B32"))
+            (o.stage == Stage::Vertex
+                && i.isa == crate::Isa::Ps5
+                && matches!(
+                    i.name(),
+                    "S_LSHL_B64"
+                        | "S_LSHR_B32"
+                        | "S_LSHL_B32"
+                        | "S_OR_B32"
+                        | "S_AND_B32"
+                        | "S_MOV_B32"
+                        | "S_BUFFER_LOAD_DWORD"
+                        | "V_LSHLREV_B32"
+                        | "BUFFER_LOAD_DWORDX2"
+                        | "BUFFER_LOAD_DWORDX3"
+                        | "BUFFER_LOAD_DWORDX4"
+                        | "S_WAITCNT"
+                ))
+                || (o.flat_param0 && matches!(i.name(), "V_INTERP_MOV_F32" | "S_MOV_B32"))
                 || matches!(
                     i.name(),
                     "V_MOV_B32"

@@ -17,6 +17,7 @@ struct Variant {
     colour: u32,
     wave: u32,
     requirements: u32,
+    raw: Option<relift_gpu_amdgpu::lower::RawWindow>,
 }
 
 #[derive(Default)]
@@ -263,25 +264,30 @@ impl Catalog {
             }
             let mode = sh.get(&0x8a).ok_or("SPI_SHADER_PGM_RSRC1_GS")? & 0x8ff000;
             let rsrc2 = *sh.get(&0x8b).ok_or("SPI_SHADER_PGM_RSRC2_GS")?;
-            if rsrc2 & ((31 << 1) | (1 << 27)) != 0 || mode & 0x3000 != 0 {
+            let users = ((rsrc2 >> 1) & 31) | ((rsrc2 >> 22) & 32);
+            if users > 32 || mode & 0x3000 != 0 {
                 return Err("NGG user SGPRs or non-nearest rounding".into());
             }
             const VERTEX_PASSTHROUGH: u32 = 1;
-            let spv = relift_gpu_amdgpu::lower::lower_ngg_passthrough(
+            const RAW_BUFFER: u32 = 4;
+            let (spv, raw) = relift_gpu_amdgpu::lower::lower_ngg_window(
                 &program,
-                &Options::graphics(Stage::Geometry, 0, 0),
+                &Options::graphics(Stage::Geometry, users, 0),
             )
             .map_err(|e| e.to_string())?;
             for wave in [32, 64] {
                 let key = Variant {
                     stage: 2,
                     code: code.clone(),
-                    users: 0,
+                    users,
                     mode,
                     inputs: 0,
                     colour: 0,
                     wave,
-                    requirements: VERTEX_PASSTHROUGH | flags,
+                    requirements: VERTEX_PASSTHROUGH
+                        | flags
+                        | if raw.is_some() { RAW_BUFFER } else { 0 },
+                    raw,
                 };
                 self.entries.entry(key).or_insert_with(|| (pc, spv.clone()));
             }
@@ -336,6 +342,7 @@ impl Catalog {
             colour,
             wave,
             requirements,
+            raw: None,
         };
         if let std::collections::btree_map::Entry::Vacant(slot) = self.entries.entry(key) {
             let mut options = Options::graphics(
@@ -436,9 +443,10 @@ impl Catalog {
                 }
                 c.push_str("};\n");
             }
+            let raw=key.raw.map(|r|format!(", .raw_pair = {}, .raw_base_lshift = {}, .raw_size_word = {}, .raw_size_rshift = {}, .raw_size_lshift = {}",r.pair,r.base_lshift,r.size_word,r.size_rshift,r.size_lshift)).unwrap_or_default();
             writeln!(
                 rows,
-                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {} }},",
+                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {}{raw} }},",
                 key.stage, key.users, key.mode, key.inputs, key.colour, key.wave, key.requirements
             )?;
         }

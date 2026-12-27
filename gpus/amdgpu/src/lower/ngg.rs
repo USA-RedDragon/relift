@@ -7,11 +7,13 @@
 //! before vertex work. Either POS1 reads the untouched instance v8 or
 //! PARAM0 exports defined XY or XYZW after POS0. Only v5 is
 //! defined for POS0 data flow: every accepted vector operation depends
-//! solely on VertexIndex, prior lane-local values and inline constants.
+//! on VertexIndex, prior lane-local values, inline constants or a bounded raw V#.
 
+mod raw;
 use super::tx::{Res, unsupported};
 use super::{LowerError, Options, Stage, tx};
 use crate::{Decode, Inst, Isa};
+pub use raw::RawWindow;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Value {
@@ -96,10 +98,10 @@ fn vector(i: &Inst, defined: &mut [bool; 256]) -> Res<()> {
     Ok(())
 }
 
-pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>)> {
     if o.known_answer
         || o.workgroup.is_some()
-        || o.user_sgprs != 0
+        || o.user_sgprs > 32
         || o.float_mode & 3 != 0
         || o.ps_input_addr != 0
         || o.color_format != 0
@@ -118,7 +120,34 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     let mut vertex = vec![Isa::Ps5.decode(&[0x7e0a_0300]).expect("v_mov_b32 v5, v0")];
     let mut exported = false;
     let mut parameter = false;
+    let mut reads = raw::Reads::default();
+    let mut skip = 0;
     for (n, i) in p.iter().enumerate() {
+        if n < skip {
+            continue;
+        }
+        if o.user_sgprs != 0 && wave.vertices && !wave.position {
+            if reads.window.is_none() {
+                if (8..8 + o.user_sgprs).any(|s| wave.scalar[s as usize] != Value::Unknown) {
+                    return unsupported(i, "NGG clobbered user data");
+                }
+                reads.window = Some(raw::descriptor(&p[n..], o.user_sgprs)?);
+                for k in (0..o.user_sgprs).rev() {
+                    vertex.push(
+                        Isa::Ps5
+                            .decode(&[0xbe800300 | ((8 + k) << 16) | k])
+                            .expect("s_mov_b32 merged user"),
+                    );
+                }
+                skip = n + 6;
+                vertex.extend_from_slice(&p[n..skip]);
+                continue;
+            }
+            if reads.consume(i, &mut defined)? {
+                vertex.push(*i);
+                continue;
+            }
+        }
         match i.name() {
             "S_INST_PREFETCH" | "S_NOP" | "S_WAITCNT" => (),
             "S_SENDMSG"
@@ -175,7 +204,11 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
                 if n + 1 == p.len() && exported && wave.position && (wave.layer != parameter) =>
             {
                 vertex.push(*i);
-                return tx::lower(&vertex, &Options::graphics(Stage::Vertex, 0, 0));
+                if o.user_sgprs != 0 && (!reads.ready() || !parameter) {
+                    return unsupported(i, "NGG incomplete raw read or parameter");
+                }
+                let spv = tx::lower(&vertex, &Options::graphics(Stage::Vertex, o.user_sgprs, 0))?;
+                return Ok((spv, reads.window));
             }
             name if name.starts_with("V_") && wave.vertices && !wave.position => {
                 vector(i, &mut defined)?;
