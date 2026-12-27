@@ -47,6 +47,7 @@ typedef enum md_io_device {
     MD_IO_SEGA_TAP = 7,
     MD_IO_EA_TAP = 8,
     MD_IO_SATURN_KEYBOARD = 9,
+    MD_IO_SMS_PAD = 10,
 } md_io_device;
 
 /** @brief Motion to send in the next mouse packet, positive right and up; buttons are Start, middle, right and left (bits 3–0). */

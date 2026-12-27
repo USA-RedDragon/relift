@@ -384,6 +384,8 @@ static void update(md_io *io, md_io_port *p, uint64_t now)
         pad_write(io, p, now, host);
         uint8_t dirs = (uint8_t)(p->up | p->down << 1 | p->left << 2 | p->right << 3);
         in = pad_data(p->select, p->device == MD_IO_PAD6 ? p->counter : 0u, p->buttons, dirs) | 0x40u;
+    } else if (p->device == MD_IO_SMS_PAD) {
+        in = pad_data(true, 0, p->buttons, (uint8_t)(p->buttons & 0x0fu)) | 0x40u;
     } else if (p->device == MD_IO_EA_TAP && p == &io->port[0]) {
         in = ea_lines(io, p, now, host);
     } else if (is_mouse(p)) {

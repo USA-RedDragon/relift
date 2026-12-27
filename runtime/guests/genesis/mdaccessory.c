@@ -4,7 +4,7 @@
 #include <string.h>
 
 static const char *const devices[] = {"none", "pad3", "pad6", "mouse", "mouse2", "printer", "keypad",
-                                     "sega-tap", "ea-tap", "keyboard"};
+                                     "sega-tap", "ea-tap", "keyboard", "sms-pad"};
 
 #define DEVICE(key_, def_) {.key = key_, .type = RL_SETTING_ENUM, .label = key_, .audience = RL_AUDIENCE_DEBUG, \
                             .apply = RL_APPLY_START, .def_int = def_, .choices = devices, \
@@ -134,7 +134,7 @@ void md_accessories_sample(md_accessories *a, md_io *io, const rl_input_snapshot
     for (unsigned port = 0; port < 3; port++) {
         md_io_port *p = &io->port[port];
         uint16_t bits = player_buttons[port];
-        if (p->device == MD_IO_PAD3 || p->device == MD_IO_PAD6) {
+        if (p->device == MD_IO_PAD3 || p->device == MD_IO_PAD6 || p->device == MD_IO_SMS_PAD) {
             md_io_set_buttons(io, port, bits);
         } else if (mouse_kind((md_io_device)p->device)) {
             md_io_add_mouse(io, port, s->pointer.dx, dy, (uint8_t)(mouse | (bits & MD_PAD_START ? 8u : 0u)));
