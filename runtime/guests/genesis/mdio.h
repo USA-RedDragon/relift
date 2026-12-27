@@ -51,6 +51,7 @@ typedef enum md_io_device {
     MD_IO_SATURN_KEYBOARD = 9,
     MD_IO_SMS_PAD = 10,
     MD_IO_SATURN_PAD = 11,
+    MD_IO_SMS_PADDLE = 12,
 } md_io_device;
 
 /** @brief Motion to send in the next mouse packet, positive right and up; buttons are Start, middle, right and left (bits 3–0). */
@@ -117,6 +118,8 @@ typedef struct md_io_port {
     md_io_keyboard keyboard;
     uint8_t keypad[10];
     uint8_t printer_pins, printer_shift, printer_bits;
+    uint8_t paddle_position, paddle_sample;
+    uint64_t paddle_sample_cycle;
     void (*printer_byte)(void *, uint8_t);
     void *printer_user;
 } md_io_port;
@@ -139,6 +142,7 @@ void md_io_reset(md_io *io, uint32_t mclk, bool overseas, bool pal, bool no_expa
 void md_io_connect(md_io *io, unsigned port, md_io_device device);
 /** @brief The buttons held on port's pad. */
 void md_io_set_buttons(md_io *io, unsigned port, uint16_t buttons);
+void md_io_move_paddle(md_io *io, unsigned port, int32_t dx);
 /** @brief Add mouse motion (positive right and up), replacing the held buttons. */
 void md_io_add_mouse(md_io *io, unsigned port, int32_t dx, int32_t dy, uint8_t buttons);
 /** @brief Update the externally driven parallel pin mask and levels at now. */

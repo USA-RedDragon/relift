@@ -62,6 +62,8 @@ void md_io_connect(md_io *io, unsigned port, md_io_device device)
     memset(p->tap_packet, 0, sizeof p->tap_packet);
     p->keyboard = (md_io_keyboard){0};
     memset(p->keypad, 0, sizeof p->keypad);
+    p->paddle_position = p->paddle_sample = 128;
+    p->paddle_sample_cycle = UINT64_MAX;
     p->printer_pins = 7;
     p->printer_shift = p->printer_bits = 0;
 }
@@ -70,6 +72,15 @@ void md_io_set_buttons(md_io *io, unsigned port, uint16_t buttons)
 {
     if (port < 3)
         io->port[port].buttons = buttons;
+}
+
+void md_io_move_paddle(md_io *io, unsigned port, int32_t dx)
+{
+    if (port >= 3 || io->port[port].device != MD_IO_SMS_PADDLE)
+        return;
+    md_io_port *p = &io->port[port];
+    int64_t position = (int64_t)p->paddle_position + dx;
+    p->paddle_position = (uint8_t)(position < 0 ? 0 : position > UINT8_MAX ? UINT8_MAX : position);
 }
 
 static void expire(md_io_port *p, uint64_t now)
@@ -384,6 +395,21 @@ static uint8_t saturn_pad_lines(uint16_t buttons, uint8_t host)
     return lines;
 }
 
+static uint8_t sms_paddle_lines(const md_io *io, md_io_port *p, uint64_t now)
+{
+    const uint64_t edges_per_second = 16000;
+    uint64_t clock = io->mclk ? io->mclk : 1;
+    uint64_t edge = now / clock * edges_per_second + now % clock * edges_per_second / clock;
+    uint64_t cycle = edge >> 1;
+    if (cycle != p->paddle_sample_cycle) {
+        p->paddle_sample_cycle = cycle;
+        p->paddle_sample = p->paddle_position;
+    }
+    bool high = (edge & 1u) != 0;
+    uint8_t nibble = high ? p->paddle_sample >> 4 : p->paddle_sample & 15u;
+    return (uint8_t)(0x40u | (high ? 0x20u : 0u) | (p->buttons & MD_PAD_B ? 0u : 0x10u) | nibble);
+}
+
 static void update(md_io *io, md_io_port *p, uint64_t now)
 {
     uint8_t out_mask = (uint8_t)(0x80u | p->control);
@@ -403,6 +429,8 @@ static void update(md_io *io, md_io_port *p, uint64_t now)
         in = pad_data(p->select, p->device == MD_IO_PAD6 ? p->counter : 0u, p->buttons, dirs) | 0x40u;
     } else if (p->device == MD_IO_SMS_PAD) {
         in = pad_data(true, 0, p->buttons, (uint8_t)(p->buttons & 0x0fu)) | 0x40u;
+    } else if (p->device == MD_IO_SMS_PADDLE) {
+        in = sms_paddle_lines(io, p, now);
     } else if (p->device == MD_IO_SATURN_PAD) {
         in = saturn_pad_lines(p->buttons, host);
     } else if (p->device == MD_IO_EA_TAP && p == &io->port[0]) {
