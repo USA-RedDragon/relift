@@ -177,7 +177,7 @@ static uint32_t slot_word(const rl_nds *m, unsigned reg)
  * coverage: nds/dsi scfg.ext7.vram scfg.ext7.ramlimit scfg.ext7.access.ndma scfg.ext7.access.aes scfg.ext7.access.sdmmc
  * coverage: nds/dsi scfg.ext7.access.sdio scfg.ext7.access.mic scfg.ext7.access.sndex scfg.ext7.access.i2c
  * coverage: nds/dsi scfg.ext7.access.gpio scfg.ext7.slot2 scfg.ext7.access.wram scfg.ext7.access.scfg scfg.ext7.default
- * coverage: nds/dsi scfg.mc.insertdelay scfg.mc.pwroffdelay scfg.wl scfg.op scfg.access.unavailable
+ * coverage: nds/dsi scfg.mc.insertdelay scfg.mc.pwroffdelay scfg.wl scfg.op scfg.access.unavailable scfg.enablebits
  * coverage: nds/registers arm9:0x04004000 arm9:0x04004004 arm9:0x04004006 arm9:0x04004008 arm9:0x04004010
  * coverage: nds/registers arm7:0x04004000 arm7:0x04004004 arm7:0x04004006 arm7:0x04004008 arm7:0x04004010
  * coverage: nds/registers arm7:0x04004012 arm7:0x04004014 arm7:0x04004020 arm7:0x04004024

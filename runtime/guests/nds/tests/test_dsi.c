@@ -175,6 +175,40 @@ TEST(dsi_scfg_bit31_locks_the_window)
     CHECK_EQ(r7(t, MBK(9), 4), 0);
 }
 
+TEST(dsi_scfg_access_bits_preserve_inactive_device_registers)
+{
+    ndst *t = dsi();
+    const uint32_t ext9 = r9(t, SCFG_EXT, 4);
+    const uint32_t ext7 = r7(t, SCFG_EXT, 4);
+    const uint32_t ndma = 0x04004104u, trim = 0x04004210u;
+    w9(t, ndma, 4, 0x02000400u);
+    w7(t, ndma, 4, 0x02000800u);
+    w9(t, trim, 4, 0x00010020u);
+    CHECK_EQ(r9(t, ndma, 4), 0x02000400u);
+    CHECK_EQ(r7(t, ndma, 4), 0x02000800u);
+    CHECK_EQ(r9(t, trim, 4), 0x00010020u);
+
+    w9(t, SCFG_EXT, 4, ext9 & ~(1u << 16));
+    w9(t, ndma, 4, 0x02000C00u);
+    CHECK_EQ(r9(t, ndma, 4), 0);
+    CHECK_EQ(r7(t, ndma, 4), 0x02000800u);
+    CHECK_EQ(r9(t, trim, 4), 0x00010020u);
+    w9(t, SCFG_EXT, 4, ext9 & ~(1u << 17));
+    CHECK_EQ(r9(t, ndma, 4), 0x02000400u);
+    w9(t, trim, 4, 0x00020040u);
+    CHECK_EQ(r9(t, trim, 4), 0);
+    w9(t, SCFG_EXT, 4, ext9);
+    CHECK_EQ(r9(t, trim, 4), 0x00010020u);
+
+    w7(t, SCFG_EXT, 4, ext7 & ~(1u << 16));
+    w7(t, ndma, 4, 0x02001000u);
+    CHECK_EQ(r7(t, ndma, 4), 0);
+    CHECK_EQ(r9(t, ndma, 4), 0x02000400u);
+    CHECK_EQ(r9(t, trim, 4), 0x00010020u);
+    w7(t, SCFG_EXT, 4, ext7);
+    CHECK_EQ(r7(t, ndma, 4), 0x02000800u);
+}
+
 TEST(dsi_main_ram_limit_modes)
 {
     ndst *t = dsi();
