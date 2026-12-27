@@ -358,6 +358,19 @@ static bool dsi_handler(void *user)
     return true;
 }
 
+TEST(ds_mode_arm7_intr_wait_ignores_the_extended_mask_after_mode_change)
+{
+    ndst *t = dsi();
+    rl_nds_set_dsi(t->m, false);
+    rl_nds_bios_reset reset;
+    w7(t, 0x0380FFF8u, 4, RL_NDS_IRQ_VBLANK | RL_NDS_IRQ_TIMER0);
+    w7(t, 0x0380FFC0u, 4, 0x100u);
+    u32 r[4] = {0, RL_NDS_IRQ_VBLANK, 0x100u, 0};
+    CHECK_EQ(call(t, RL_NDS_ARM7, 0x04, r, NULL, &reset), RL_NDS_SWI_OK);
+    CHECK_EQ(r7(t, 0x0380FFF8u, 4), RL_NDS_IRQ_TIMER0);
+    CHECK_EQ(r7(t, 0x0380FFC0u, 4), 0x100u);
+}
+
 TEST(dsi_arm7_intr_wait_with_r2_waits_on_the_ie2_check_word_only)
 {
     ndst *t = dsi();

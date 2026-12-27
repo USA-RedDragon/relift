@@ -29,6 +29,10 @@
 /** @brief The offsets and size of the SHA-1 structure in guest memory. */
 enum { ST_BITS = 0x14, ST_BUF = 0x1C, ST_FRAG = 0x5C, ST_SIZE = 0x60 };
 
+/**
+ * @brief GBATEK DSi NDS Mode: both processors revert to the original DS BIOS calls in compatibility mode.
+ * coverage: nds/dsi bios.ndsmode
+ */
 bool nds_bios_dsi(const nds_bios_env *e)
 {
     const nds_dsi *d = &e->m->dsi;
