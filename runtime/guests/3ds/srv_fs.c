@@ -1335,27 +1335,102 @@ static int fs_create_directory(ctr_call *k)
     return rc ? create_error(k, e) : ctr_reply(k, CTR_OK, 1);
 }
 
+static int list_owned_directory(fs_handle dir, fs_dir *d)
+{
+    fs_iter it;
+    if (fs_iter_start(dir, &it))
+        return errno;
+    size_t cap = 0;
+    int next = 0, error = 0;
+    char name[FS_GUEST_PATH + 1];
+    while ((next = fs_iter_next(dir, &it, name)) > 0) {
+        size_t length = strlen(name);
+        if (!strcmp(name, ".") || !strcmp(name, "..") || strpbrk(name, ":\\") || length >= sizeof d->e[0].name)
+            continue;
+        fs_entry entry;
+        if (fs_host_stat(dir, name, &entry)) {
+            if (errno == ENOENT)
+                continue;
+            error = errno;
+            break;
+        }
+        if (!entry.directory && !entry.regular)
+            continue;
+        if (d->n == cap) {
+            size_t grown = cap ? cap * 2 : 16;
+            if (grown <= cap || grown > UINT32_MAX || grown > SIZE_MAX / sizeof *d->e) {
+                error = ENOMEM;
+                break;
+            }
+            fs_dirent *entries = realloc(d->e, grown * sizeof *entries);
+            if (!entries) {
+                error = ENOMEM;
+                break;
+            }
+            d->e = entries;
+            cap = grown;
+        }
+        fs_dirent *entry_out = &d->e[d->n++];
+        memcpy(entry_out->name, name, length + 1);
+        entry_out->dir = entry.directory;
+        entry_out->size = entry.directory ? 0 : entry.size;
+    }
+    if (next < 0)
+        error = errno;
+    fs_iter_end(&it);
+    if (!error && d->n > 1)
+        qsort(d->e, d->n, sizeof *d->e, entry_cmp);
+    return error;
+}
+
+static int list_archive_directory(const char *root, char *path, fs_dir *d)
+{
+    fs_handle dir;
+    if (!*path) {
+        dir = file_root(root);
+    } else {
+        char *name;
+        dir = entry_parent(root, path, &name);
+        if (dir != FS_HANDLE_INVALID)
+            dir = descend(dir, name);
+    }
+    if (dir == FS_HANDLE_INVALID)
+        return errno;
+    int error = list_owned_directory(dir, d);
+    fs_host_close(dir);
+    return error;
+}
+
 static int fs_open_directory(ctr_call *k)
 {
     fs_archive *a = archive_of(k->cmd[1], k->cmd[2]);
     uint32_t type = k->cmd[3], size = k->cmd[4];
     if (!a)
         return ctr_reply(k, FS_BAD_ARCHIVE, 1);
-    char path[0x400], host[PATH_MAX];
+    char path[FS_GUEST_PATH + 1], relative[FS_GUEST_PATH + 1];
     uint32_t len = 0;
     uint32_t r = read_path(k, 0, type, size, path, sizeof path, &len);
     if (r == CTR_OK && a->id == AR_ROMFS && type != PATH_ASCII && type != PATH_UTF16 && type != PATH_EMPTY)
         r = FS_INVALID_PATH;
     if (r == CTR_OK && a->id != AR_ROMFS)
-        r = host_path(a->root, path, host, sizeof host);
-    bool dir = false;
-    if (r == CTR_OK && a->id != AR_ROMFS && (!exists(host, &dir) || !dir))
-        r = FS_NOT_FOUND;
+        r = host_path("", path, relative, sizeof relative);
     fs_dir *d = r == CTR_OK ? calloc(1, sizeof *d) : NULL;
     if (r == CTR_OK && !d)
         r = CTR_OUT_OF_MEMORY;
-    if (r == CTR_OK)
-        r = a->id == AR_ROMFS ? romfs_list(path, d) : list_dir(host, d);
+    if (r == CTR_OK) {
+        if (a->id == AR_ROMFS) {
+            r = romfs_list(path, d);
+        } else {
+            int error = list_archive_directory(a->root, relative, d);
+            if (error == ENOSYS) {
+                free(d->e);
+                free(d);
+                return ctr_unsupported(k, "host handle-relative 3DS directory listing");
+            }
+            if (error)
+                r = error == ENOMEM ? CTR_OUT_OF_MEMORY : host_error(error);
+        }
+    }
     ctr_session *s = r == CTR_OK ? ctr_session_new(&g_dir_service) : NULL;
     if (r == CTR_OK && !s)
         r = CTR_OUT_OF_MEMORY;
