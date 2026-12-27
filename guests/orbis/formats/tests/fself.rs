@@ -52,7 +52,6 @@ fn a_fake_self_unwraps_to_the_same_elf() {
     assert_eq!(to_elf(&f).unwrap(), ElfFile::plain(&f));
 }
 
-/// coverage-test: orbis/formats self.refuse
 #[test]
 fn an_encrypted_segment_is_refused() {
     let s = synth::fake_self(&elf(), AUTH, PROP_ENCRYPTED);
@@ -131,7 +130,6 @@ fn a_version_segment_not_at_the_end_is_refused() {
     assert!(matches!(FakeSelf::parse(&s), Err(Error::Format(m)) if m.contains("version")));
 }
 
-/// coverage-test: orbis/formats self.refuse
 #[test]
 fn an_encrypted_or_compressed_ps5_segment_is_refused() {
     let s = synth::ps5_self(&elf(), AUTH, PROP_ENCRYPTED);

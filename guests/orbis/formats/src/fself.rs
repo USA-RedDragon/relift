@@ -158,7 +158,7 @@ impl<'a> FakeSelf<'a> {
     /// when the magic is wrong, a segment is compressed, the entries do not
     /// match the program headers or the bytes after the container are not
     /// the version segment; [`Error::Range`] when a table runs past the end.
-    /// coverage: orbis/formats self.unwrap self.refuse
+    /// coverage: orbis/formats self.unwrap
     pub fn parse(b: &'a [u8]) -> Result<Self> {
         let ps5 = match container(b) {
             Container::SelfPs4 => false,

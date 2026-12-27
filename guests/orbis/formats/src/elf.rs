@@ -447,7 +447,7 @@ pub struct SonyElf {
 impl SonyElf {
     /// Reads a decrypted Sony ELF64. A SELF or SPRX container is refused
     /// with [`Error::Encrypted`].
-    /// coverage: orbis/formats elf.header elf.segments self.refuse
+    /// coverage: orbis/formats elf.header elf.segments
     pub fn parse(b: &[u8]) -> Result<SonyElf> {
         Self::from_file(&crate::fself::ElfFile::plain(b))
     }

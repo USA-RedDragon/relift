@@ -3,6 +3,8 @@
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing. The PS4 syscall and GCN shader tables are in this folder; the PS5 tables stay in docs/coverage/ps5 until the PS5 guest has its own folder
 # class: os
 # cpus: x86-64
+# Binary formats: the table includes documented PS4 application and package formats, but its retail inventory is not known to be exhaustive. Refusing an encrypted input is not support for it.
+# Sources checked: https://github.com/pedrocluis/sce-elf/tree/2b7c12d8d05ecd7d7ded8c7a6c613515eeef1b70 (MIT OR Apache-2.0; SELF/ELF parser, no PKG inventory); https://github.com/maxton/LibOrbisPkg/tree/643477263b2644e0803e0f58b8726ea4e3f3b7d4 (LGPL-3.0; package tooling, not a complete console format catalog).
 area	kind	table	groups
 Binary formats: Sony ELF, SELF and parameter files	formats	formats	*
 x86-64 opcodes	cpu	x86:cpus/x86/gen/missing64.txt	-

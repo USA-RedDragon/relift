@@ -209,7 +209,6 @@ fn module_exports_resolve_to_their_library() {
     assert!(d.imports().is_empty());
 }
 
-/// coverage-test: orbis/formats self.refuse
 #[test]
 fn self_containers_are_refused() {
     let mut ps4 = vec![0x4F, 0x15, 0x3D, 0x1D, 0, 1, 1, 0x12];
@@ -286,7 +285,6 @@ fn param_sfo_round_trips() {
     ));
 }
 
-/// coverage-test: orbis/formats param.json
 #[test]
 fn param_json_reads_the_fields_and_drops_asa() {
     let text = br#"{

@@ -1,6 +1,6 @@
-# title: PlayStation 4 and PlayStation 5 file formats relift reads (guests/orbis/formats)
-# source: psdevwiki PS4 SELF File Format and PS5 Param.json pages (GFDL 1.2), facts only, https://www.psdevwiki.com/ps4/SELF_File_Format and https://www.psdevwiki.com/ps5/Param.json, retrieved 2026-12-25; FreeBSD ELF definitions
-# scope: The decrypted inputs relift reads for both consoles: Sony ELF64 executables and modules, NIDs, the parameter files and the application tree. Out: encrypted containers (SELF contents, PKG, PFS): relift reads decrypted inputs only and only detects them to refuse them.
+# title: PlayStation 4 application and package formats
+# source: psdevwiki PS4 SELF File Format (GFDL-1.2; interface facts only), https://www.psdevwiki.com/ps4/SELF_File_Format, retrieved 2026-12-25; FreeBSD ELF definitions (BSD-2-Clause), https://github.com/freebsd/freebsd-src/tree/cf678cafceedbc4029c506edec5c6f793ea26655/sys/sys; LibOrbisPkg (LGPL-3.0; format names and facts only), https://github.com/maxton/LibOrbisPkg/tree/643477263b2644e0803e0f58b8726ea4e3f3b7d4
+# scope: Publicly described PS4 application executables, metadata and distribution formats. No source establishes an exhaustive inventory across retail revisions. Relift accepts decrypted input by design; encrypted SELF, package data and PFS stay in the count as missing. PS5-specific metadata does not apply to this PS4 table.
 # evidence: tests
 id	name	group
 elf.header	Sony ELF64 header: x86-64, Sony e_type (ET_SCE_EXEC, RELEXEC, STUBLIB, DYNEXEC, DYNAMIC)	elf
@@ -16,8 +16,12 @@ elf.procparam	Process parameter (ORBI magic, SDK version)	elf
 nid.hash	NID of a symbol name (SHA-1 with the public suffix)	nid
 nid.decode	NID text form and library and module ids (the console's base64 alphabet)	nid
 nid.names	Names for NIDs from permissively licensed symbol lists and the runtime's own names, NIDs computed from names	nid
-self.refuse	SELF and SPRX containers (PS4 and PS5 magic) with an encrypted segment detected and refused	container
-param.sfo	PS4 param.sfo	param
-param.json	PS5 param.json	param
-app.tree	Extracted application tree: eboot.bin, sce_module, sce_sys	container
-self.unwrap	Fake SELF (PS4 or PS5 magic) with plain (unencrypted, uncompressed) segments and the trailing version segment, unwrapped	container
+self.encrypted	Encrypted SELF and SPRX segment payloads	container
+param.sfo	PS4 SFO application metadata	param
+app.tree	Extracted application tree	container
+self.unwrap	Fake SELF with plain uncompressed segments and trailing version segment	container
+pkg.header	PKG header and properties	package
+pkg.entries	PKG entry table and metadata payloads (including PlayGo)	package
+pkg.protected	Protected PKG entry payloads	package
+pfs.filesystem	PFS filesystem image	package
+pfs.compressed	PFSC compressed filesystem image	package

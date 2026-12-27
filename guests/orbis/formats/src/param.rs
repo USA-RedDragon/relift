@@ -48,7 +48,6 @@ fn version(v: &Value) -> Option<u64> {
 
 impl ParamJson {
     /// Reads a `param.json`. A UTF-8 byte order mark is skipped.
-    /// coverage: orbis/formats param.json
     pub fn parse(b: &[u8]) -> Result<ParamJson> {
         let b = b.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(b);
         let v: Value = match serde_json::from_slice(b) {
