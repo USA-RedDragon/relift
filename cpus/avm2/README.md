@@ -37,13 +37,14 @@ Every primitive returns a 32-bit status:
 
 On `RL_PENDING` the block goes to the exception dispatch of its
 instruction's offset. Every block of a method has an address (`Site`): the
-instruction at byte `o` is at `base + o`; the others carry a kind in bits 56
-and up, so they never collide with an instruction:
+instruction at byte `o` is at `base + o`; the other sites encode a kind in
+bits 56 and up. Kinds 1 through 4 stay below bit 63, so these addresses
+cannot collide with the emitter's alternative keys:
 
 | site | what it does |
 |---|---|
 | `Insn(o)` | the instruction |
-| `Slow(o)` (bit 63) | the instruction's slow path: calls its primitive, nothing else |
+| `Slow(o)` (kind 4, `SLOW = 4 << KIND`) | the instruction's slow path: calls its primitive, nothing else |
 | `Dispatch { key, step }` | step `step` of the handlers covering offset `key`: `rl_avm2_catch_match(handler)`, on a match to `Catch(target)`, else to the next step or `Unwind` |
 | `Catch(t)` | `rl_avm2_take_exception(num_locals)`, then `Insn(t)` |
 | `Unwind` | returns from the method with the exception still pending |
