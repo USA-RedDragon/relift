@@ -4445,7 +4445,11 @@ scandirat	freebsd
 scandirat_b	freebsd
 scanf	freebsd
 scanf_l	freebsd
+sceAgcAcbAcquireMem	relift
+sceAgcAcbAcquireMemGetSize	relift
 sceAgcCbSetShRegisterRangeDirect	relift
+sceAgcDcbAcquireMem	relift
+sceAgcDcbAcquireMemGetSize	relift
 sceAgcDcbSetCxRegisterDirect	relift
 sceAgcDcbSetCxRegistersIndirect	relift
 sceAgcDcbSetIndexBuffer	relift

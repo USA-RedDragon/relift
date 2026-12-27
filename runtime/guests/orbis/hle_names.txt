@@ -1,3 +1,7 @@
+sceAgcAcbAcquireMem
+sceAgcAcbAcquireMemGetSize
+sceAgcDcbAcquireMem
+sceAgcDcbAcquireMemGetSize
 sceAgcCbSetShRegisterRangeDirect
 sceAgcDcbSetCxRegistersIndirect
 sceAgcDcbSetShRegistersIndirect

@@ -200,3 +200,50 @@ uint64_t h_sceAgcSetUcRegIndirectPatchAddRegisters(rl_orbis_call *k)
 {
     return patch_indirect_add_one(k, 0xc0036400u, "sceAgcSetUcRegIndirectPatchAddRegisters");
 }
+
+enum { ACQUIRE_DWORDS = 8 };
+
+static uint64_t append_acquire(rl_orbis_call *k, uint32_t control, const char *name)
+{
+    uint32_t packet[ACQUIRE_DWORDS] = { 0xc0065800u, 0, 0, 0, 0, 0, 0, control };
+    return append_dcb(k->a[0], packet, sizeof packet, name);
+}
+
+/** @brief The observed zero-range ACB barrier, including the GCR selector.
+ * obSCEne de5efc40 report-20261013-172400.log:23581-23597.
+ */
+uint64_t h_sceAgcAcbAcquireMem(rl_orbis_call *k)
+{
+    const char *name = "sceAgcAcbAcquireMem";
+    if ((uint32_t)k->a[1] > 1 || k->a[2] || k->a[3] || (uint32_t)k->a[4])
+        rl_orbis_stop("orbis-agc", "%s: unmeasured cache control, memory range or poll interval", name);
+    return append_acquire(k, (uint32_t)k->a[1] << 12, name);
+}
+
+/** @brief The observed zero-range DCB barrier; both tested engine values emit the same packet.
+ * obSCEne de5efc40 report-20261013-172400.log:23675-23691,24168-24174.
+ */
+uint64_t h_sceAgcDcbAcquireMem(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDcbAcquireMem";
+    uint64_t sp = k->c->r[RL_X64_RSP];
+    uint32_t poll;
+    if (!sp || sp > UINT64_MAX - 8 || !rl_orbis_guest_accessible(sp + 8, sizeof poll, RL_VM_R) ||
+        !rl_orbis_read(sp + 8, &poll, sizeof poll))
+        rl_orbis_stop("orbis-agc", "%s: unreadable poll interval argument", name);
+    if ((uint8_t)k->a[1] > 1 || (uint32_t)k->a[2] || (uint32_t)k->a[3] || k->a[4] || k->a[5] || poll)
+        rl_orbis_stop("orbis-agc", "%s: unmeasured engine, cache control, memory range or poll interval", name);
+    return append_acquire(k, 0, name);
+}
+
+uint64_t h_sceAgcAcbAcquireMemGetSize(rl_orbis_call *k)
+{
+    (void)k;
+    return ACQUIRE_DWORDS * sizeof(uint32_t);
+}
+
+uint64_t h_sceAgcDcbAcquireMemGetSize(rl_orbis_call *k)
+{
+    (void)k;
+    return ACQUIRE_DWORDS * sizeof(uint32_t);
+}
