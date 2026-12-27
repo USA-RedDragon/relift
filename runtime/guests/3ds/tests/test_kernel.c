@@ -387,6 +387,32 @@ TEST(resource_limits_and_ids_answer)
     CHECK_EQ(c->r[0], CTR_INVALID_ENUM);
 }
 
+TEST(thread_info_distinguishes_bad_handles_from_bad_selectors)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    c->r[1] = CTR_CUR_THREAD;
+    CHECK_EQ(svc(c, 0x27), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t thread = c->r[1];
+    c->r[1] = thread;
+    c->r[2] = 0xFFFFFFFFu;
+    int status = svc(c, 0x2C);
+    CHECK_EQ(status, RL_OK);
+    if (status != RL_OK)
+        return;
+    CHECK_EQ(c->r[0], 0xD8E007EDu);
+    c->r[0] = thread;
+    CHECK_EQ(svc(c, 0x23), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    c->r[1] = thread;
+    c->r[2] = 0;
+    CHECK_EQ(svc(c, 0x2C), RL_OK);
+    CHECK_EQ(c->r[0], 0xD8E007F7u);
+}
+
 TEST(an_unimplemented_svc_stops_the_program)
 {
     if (!T_FIXTURE(boot()))

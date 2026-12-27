@@ -113,6 +113,77 @@ impl Arm {
 }
 
 const DATA: u32 = 0x0010_1000;
+
+fn thread_info_program() -> Vec<u8> {
+    let mut a = Arm::default();
+    a.mov32(6, 0);
+    for (handle, selector, want) in [
+        (0xFFFF_8000, 0, 0xD8E0_07ED),
+        (0xFFFF_8000, u32::MAX, 0xD8E0_07ED),
+        (0xFFFF_8001, 0, 0xD8E0_07F7),
+        (0, u32::MAX, 0xD8E0_07F7),
+    ] {
+        a.mov32(1, handle);
+        a.mov32(2, selector);
+        a.0.push(0xEF00_002C);
+        a.mov32(5, want);
+        a.0.extend([0xE020_0005, 0xE186_6000]);
+    }
+    a.mov32(4, DATA);
+    a.0.extend([
+        0xE356_0000,
+        0x03A0_0050,
+        0x13A0_0046,
+        0xE5C4_0000,
+        0xE1A0_0004,
+        0xE3A0_1002,
+        0xEF00_003D,
+        0xEF00_0003,
+        0xEAFF_FFFE,
+    ]);
+    x3dsx(&X3dsxSpec {
+        code: a.0,
+        data: vec![u32::from_le_bytes(*b"?\n\0\0")],
+        ..Default::default()
+    })
+}
+
+#[test]
+fn thread_info_validates_the_handle_and_rejects_every_selector() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-3ds-thread-info");
+    let project = root.join("info");
+    std::fs::create_dir_all(&project).expect("the project dir is creatable");
+    let image = root.join("info.3dsx");
+    relift_cache::write_if_changed(&image, &thread_info_program()).expect("the 3DSX is writable");
+    let cache = root.join("cache").display().to_string();
+    let image = image.display().to_string();
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "import", &image]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(err.contains(", 0 not lifted"), "{err}");
+    let reports = root.join("reports");
+    let host = root.join("cache/projects/info/build/host");
+    let out = relift_proc::command(host.join(format!("info{}", std::env::consts::EXE_SUFFIX)))
+        .args(["--headless", "--debug-out", "-"])
+        .env("RELIFT_REPORT_DIR", &reports)
+        .output()
+        .expect("the program runs");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    assert_eq!(out.stdout, b"P\n", "{err}");
+    assert_eq!(std::fs::read_dir(&reports).map_or(0, Iterator::count), 0);
+}
+
 const FB_TOP: u32 = 0x1F00_0000;
 const FB_BOTTOM: u32 = 0x1F04_8000;
 const TOP_BYTES: u32 = 400 * 240 * 3;

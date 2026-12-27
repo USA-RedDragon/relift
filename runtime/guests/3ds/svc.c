@@ -630,10 +630,8 @@ static int svc_process_info(rl_ctx *c, ctr_thread *t)
 
 static int svc_thread_info(rl_ctx *c, ctr_thread *t)
 {
-    (void)t;
-    char what[64];
-    snprintf(what, sizeof what, "svcGetThreadInfo type %u is not implemented", c->r[2]);
-    return stop(c, what);
+    c->r[0] = ctr_handle_kind(t, c->r[1], CTR_K_THREAD) ? 0xD8E007EDu : CTR_INVALID_HANDLE;
+    return RL_OK;
 }
 
 static int svc_connect(rl_ctx *c, ctr_thread *t)
