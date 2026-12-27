@@ -951,6 +951,9 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
             return false;
         previous = address;
         const uint32_t *v = table + path->buffer_word;
+        /** @brief RDNA 2 ISA section 7.2.1: S_BUFFER_LOAD uses stride only for
+         * bounds, not addressing. Unswizzled stride 1 counts single bytes, so
+         * NUM_RECORDS is a byte limit just as for raw stride 0 (see smem.rs). */
         if (v[1] >> 16 > 1 || v[3] != 0x31014FAC)
             return rl_orbis_pm4_fail(p, k, "indirect V# control, swizzle or stride");
         uint64_t base = (uint64_t)(v[1] & 65535) << 32 | v[0];

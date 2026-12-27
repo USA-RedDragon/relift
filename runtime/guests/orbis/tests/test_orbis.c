@@ -11,6 +11,7 @@
 #include "core.h"
 #include "agc_tess.h"
 #include "compute.h"
+#include "draw.h"
 #include "pm4.h"
 #include "surface_gfx10.h"
 #include "videoout.h"
@@ -2820,6 +2821,19 @@ static void private_gpu_report(const char *dir, char *text, size_t capacity)
     CHECK_EQ(count, 1);
 }
 
+static bool unordered_read(uint64_t addr, void *dst, size_t size)
+{
+    if (addr < DATA || size > sizeof g_data || addr - DATA > sizeof g_data - size)
+        return false;
+    memcpy(dst, g_data + (addr - DATA), size);
+    return true;
+}
+
+static bool unordered_draw(void *user, rl_orbis_pm4 *pm, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
+{
+    return rl_orbis_draw_catalog(user, pm, k, d);
+}
+
 /** @brief Synthetic stages and SPIR-V from cargo run -p relift-gpu-amdgpu --example orbis_graphics. */
 TEST(orbis_gfx10_submit_graphics)
 {
@@ -3315,6 +3329,53 @@ TEST(orbis_gfx10_submit_graphics)
     memcpy(image + 0x6830, sample + 18, 16);
     memcpy(image + (tail - g_data), indirect, sizeof indirect);
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    rl_orbis_pm4_callbacks callbacks = { .user = &p, .draw = unordered_draw };
+    rl_orbis_pm4 *unordered = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, callbacks);
+    CHECK(unordered && !unordered->ordered_memory);
+    unordered->read = unordered_read;
+    memcpy(tail, indirect, sizeof indirect);
+    CHECK(!rl_orbis_pm4_run(unordered, WORDS, nwords));
+    CHECK(strstr(unordered->error, "unordered indirect descriptor reads"));
+    rl_orbis_pm4_free(unordered);
+    memcpy(tail, sample, sizeof sample);
+    uint8_t *packet = image + (tail - g_data);
+    indirect[11] = 65536;
+    memcpy(packet, indirect, sizeof indirect);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect descriptor user address"));
+    indirect[11] = 0;
+    indirect[7] = 0xC0057600;
+    indirect[14] = 0xC0061000;
+    memcpy(packet, indirect, sizeof indirect);
+    paths[0].guard = 5;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unwritten indirect guard"));
+    paths[0].guard = 0;
+    paths[0].image.offset_user = 4;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unwritten indirect descriptor source"));
+    paths[0] = paths[1];
+    indirect[7] = 0xC00D7600;
+    indirect[14] = 0;
+    memcpy(packet, indirect, sizeof indirect);
+    uint32_t overflow[] = { 0xFFFFFFC0, 65535 };
+    memcpy(image + 0x6020, overflow, sizeof overflow);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect V# bounds"));
+    uint32_t color_base = DATA + 0x1000 - 48;
+    memcpy(image + 0x6020, table, sizeof table);
+    memcpy(image + 0x6020, &color_base, 4);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect descriptor overlaps color"));
+    memcpy(image + 0x6020, table, sizeof table);
+    const uint32_t zbase = (DATA + 0x6000) >> 8;
+    uint32_t depth[] = { 0xC0016900, 0x200, 0x76, 0xC0016900, 0x10, 3, 0xC0016900, 7, (15 << 16) | 15,
+                         0xC0016900, 0x12, zbase, 0xC0016900, 0x14, zbase };
+    uint32_t with_depth = nwords + sizeof depth / 4;
+    memcpy(packet + sizeof indirect, depth, sizeof depth);
+    memcpy(packet + sizeof indirect + sizeof depth, commands + prefix, 44);
+    memcpy(image + (DCB - DATA) + 8, &with_depth, 4);
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "indirect descriptor overlaps depth"));
+    memcpy(packet + sizeof indirect, commands + prefix, 44);
+    memcpy(image + (DCB - DATA) + 8, &nwords, 4);
+    image[0x6026] = 1;
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    image[0x6026] = 0;
     p.indirect_count = 2;
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "duplicate indirect"));
     p.indirect_count = 1;

@@ -741,8 +741,67 @@ static const uint32_t fullscreen[] = {
         g_mem[1024 + i] = 0xFF200000u | i;
     CHECK(rl_orbis_pm4_run(p, BASE, sizeof strip / 4));
     CHECK(!memcmp(reference, g_mem + 1024, sizeof reference));
-    g_mem[2] = RL_ORBIS_PRIM_TRIANGLES;
+    /** @brief gl_Position = vec4((gl_VertexIndex & 1) * 2 - 1, (gl_VertexIndex & 2) - 1, 0.5, 1).
+     * glslangValidator -V -Os, spirv-opt -O --strip-debug. */
+    static const uint32_t quad[] = {
+        0x07230203u, 0x00010000u, 0x0008000bu, 0x00000022u, 0x00000000u, 0x00020011u, 0x00000001u, 0x0006000bu,
+        0x00000001u, 0x4c534c47u, 0x6474732eu, 0x3035342eu, 0x00000000u, 0x0003000eu, 0x00000000u, 0x00000001u,
+        0x0007000fu, 0x00000000u, 0x00000004u, 0x6e69616du, 0x00000000u, 0x0000000du, 0x00000011u, 0x00030047u,
+        0x0000000bu, 0x00000002u, 0x00050048u, 0x0000000bu, 0x00000000u, 0x0000000bu, 0x00000000u, 0x00050048u,
+        0x0000000bu, 0x00000001u, 0x0000000bu, 0x00000001u, 0x00050048u, 0x0000000bu, 0x00000002u, 0x0000000bu,
+        0x00000003u, 0x00050048u, 0x0000000bu, 0x00000003u, 0x0000000bu, 0x00000004u, 0x00040047u, 0x00000011u,
+        0x0000000bu, 0x0000002au, 0x00020013u, 0x00000002u, 0x00030021u, 0x00000003u, 0x00000002u, 0x00030016u,
+        0x00000006u, 0x00000020u, 0x00040017u, 0x00000007u, 0x00000006u, 0x00000004u, 0x00040015u, 0x00000008u,
+        0x00000020u, 0x00000000u, 0x0004002bu, 0x00000008u, 0x00000009u, 0x00000001u, 0x0004001cu, 0x0000000au,
+        0x00000006u, 0x00000009u, 0x0006001eu, 0x0000000bu, 0x00000007u, 0x00000006u, 0x0000000au, 0x0000000au,
+        0x00040020u, 0x0000000cu, 0x00000003u, 0x0000000bu, 0x0004003bu, 0x0000000cu, 0x0000000du, 0x00000003u,
+        0x00040015u, 0x0000000eu, 0x00000020u, 0x00000001u, 0x0004002bu, 0x0000000eu, 0x0000000fu, 0x00000000u,
+        0x00040020u, 0x00000010u, 0x00000001u, 0x0000000eu, 0x0004003bu, 0x00000010u, 0x00000011u, 0x00000001u,
+        0x0004002bu, 0x0000000eu, 0x00000013u, 0x00000001u, 0x0004002bu, 0x0000000eu, 0x00000015u, 0x00000002u,
+        0x0004002bu, 0x00000006u, 0x0000001du, 0x3f000000u, 0x0004002bu, 0x00000006u, 0x0000001eu, 0x3f800000u,
+        0x00040020u, 0x00000020u, 0x00000003u, 0x00000007u, 0x00050036u, 0x00000002u, 0x00000004u, 0x00000000u,
+        0x00000003u, 0x000200f8u, 0x00000005u, 0x0004003du, 0x0000000eu, 0x00000012u, 0x00000011u, 0x000500c7u,
+        0x0000000eu, 0x00000014u, 0x00000012u, 0x00000013u, 0x00050084u, 0x0000000eu, 0x00000016u, 0x00000014u,
+        0x00000015u, 0x00050082u, 0x0000000eu, 0x00000017u, 0x00000016u, 0x00000013u, 0x0004006fu, 0x00000006u,
+        0x00000018u, 0x00000017u, 0x000500c7u, 0x0000000eu, 0x0000001au, 0x00000012u, 0x00000015u, 0x00050082u,
+        0x0000000eu, 0x0000001bu, 0x0000001au, 0x00000013u, 0x0004006fu, 0x00000006u, 0x0000001cu, 0x0000001bu,
+        0x00070050u, 0x00000007u, 0x0000001fu, 0x00000018u, 0x0000001cu, 0x0000001du, 0x0000001eu, 0x00050041u,
+        0x00000020u, 0x00000021u, 0x0000000du, 0x0000000fu, 0x0003003eu, 0x00000021u, 0x0000001fu, 0x000100fdu,
+        0x00010038u,
+    };
+    const uint16_t corners[] = { 0, 1, 2, 3 };
+    memcpy((uint8_t *)g_mem + sizeof g_mem - 8, corners, sizeof corners);
+    programs.vertex = quad;
+    programs.vertex_bytes = sizeof quad;
+    uint32_t control[] = { hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x2A5, 1 };
+    memcpy(g_mem, control, sizeof control);
+    memcpy(g_mem + 3, strip, sizeof strip);
+    uint32_t strip_words = 3 + sizeof strip / 4;
+    CHECK(!rl_orbis_pm4_run(p, BASE, strip_words));
+    CHECK(strstr(p->error, "VGT_MULTI_PRIM_IB_RESET_EN"));
+    g_mem[2] = 0;
     CHECK(rl_orbis_pm4_run(p, BASE, 3));
+    g_mem[1] = 0x2D5;
+    g_mem[2] = 1u << 13;
+    CHECK(!rl_orbis_pm4_run(p, BASE, strip_words));
+    CHECK(strstr(p->error, "unsupported NGG triangle strip"));
+    g_mem[2] = 0;
+    CHECK(rl_orbis_pm4_run(p, BASE, 3));
+    g_mem[1] = 0x205;
+    g_mem[2] = 2;
+    for (unsigned i = 0; i < 1024; i++)
+        g_mem[1024 + i] = 0xFF200000u | i;
+    CHECK(rl_orbis_pm4_run(p, BASE, strip_words));
+    for (unsigned i = 0; i < 1024; i++)
+        CHECK_EQ(g_mem[1024 + i], 0xFF200000u | i);
+    g_mem[2] = 6;
+    CHECK(rl_orbis_pm4_run(p, BASE, strip_words));
+    CHECK(!memcmp(reference, g_mem + 1024, sizeof reference));
+    g_mem[2] = 0;
+    g_mem[5] = RL_ORBIS_PRIM_TRIANGLES;
+    CHECK(rl_orbis_pm4_run(p, BASE, 6));
+    programs.vertex = fullscreen;
+    programs.vertex_bytes = sizeof fullscreen;
     for (unsigned type = 0; type < 3; type++) {
         unsigned stride = type == 2 ? 1 : type == 0 ? 2 : 4;
         uint32_t indexed[] = { hdr(0x7A, 2), 0x20000243, type, hdr(RL_PM4_DRAW_INDEX_2, 5), 3,
