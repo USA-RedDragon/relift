@@ -408,6 +408,28 @@ fn check_memory_syscalls(arch: &str, exit_nr: u32) {
 }
 
 #[test]
+fn mips_o32_big_endian_open_syscalls() {
+    check_open_syscalls("mips", 4001);
+}
+
+#[test]
+fn mips_o32_little_endian_open_syscalls() {
+    check_open_syscalls("mipsel", 4246);
+}
+
+fn check_open_syscalls(arch: &str, exit_nr: u32) {
+    check_source(
+        arch,
+        exit_nr,
+        include_bytes!("mips_open_syscalls.S"),
+        b"file",
+        39,
+        None,
+        Some(b"file"),
+    );
+}
+
+#[test]
 fn mips_o32_big_endian_read() {
     check_read("mips", 4001);
 }
