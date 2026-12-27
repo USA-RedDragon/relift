@@ -192,6 +192,7 @@ fn build(
         )));
     }
     let ordered = tk.weakly_ordered();
+    let tool = tk.lift_hash(STAGE.key);
     let mut notes = String::new();
     let mut files = Vec::new();
     let mut imports = Vec::new();
@@ -209,22 +210,38 @@ fn build(
         };
         let unit = cdir.join(&name);
         std::fs::create_dir_all(&unit)?;
-        let found = discover_events(
+        let checkpoint = out.join("analysis").join(format!("{i}.zst"));
+        let (found, cached, cache_error) = discover_events(
             ui,
             row,
             "discover",
             "",
-            |mut report| relift_orbis::discover_ordered_with(p, ordered, &mut report),
+            |mut report| match tool {
+                Some(tool) => {
+                    relift_orbis::discover_cached(p, ordered, &checkpoint, tool, &mut report)
+                }
+                None => (
+                    relift_orbis::discover_ordered_with(p, ordered, &mut report),
+                    false,
+                    None,
+                ),
+            },
             |ui, event| render_discovery(ui, row, event),
         );
+        if let Some(error) = cache_error {
+            ui.summary(
+                &Line::new().text(format!("could not checkpoint module {}: {error}", i + 1)),
+            );
+        }
         ui.done(
             row,
             Line::new().text(format!(
-                "{}, {} instructions, {} not lifted, {} unresolved transfers",
+                "{}, {} instructions, {} not lifted, {} unresolved transfers{}",
                 noun(found.layout.functions.len() as u64, "function"),
                 found.instructions,
                 found.unlifted.len(),
-                found.unresolved.len()
+                found.unresolved.len(),
+                if cached { " (discovery cached)" } else { "" },
             )),
         );
         let before = files.len();

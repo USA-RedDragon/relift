@@ -144,7 +144,15 @@ fn main() {
     relift_cache::write_if_changed(&out, &pack).expect("the runtime pack can be written");
     let h = lift_hash::linux_hash(root).expect("the Linux lifting sources can be read");
     let hex: String = h.iter().map(|b| format!("{b:02x}")).collect();
-    println!("cargo:rustc-env=RELIFT_GUEST_LIFT_HASHES=gc={gc_lift_hash};linux={hex}");
+    for c in lift_hash::orbis_crates(root).expect("the Orbis crates can be listed") {
+        println!("cargo:rerun-if-changed=../{c}");
+    }
+    println!("cargo:rerun-if-changed=../guests/orbis/stage/src/modules.rs");
+    let orbis = lift_hash::orbis_hash(root).expect("the Orbis lifting sources can be read");
+    let orbis_hex: String = orbis.iter().map(|b| format!("{b:02x}")).collect();
+    println!(
+        "cargo:rustc-env=RELIFT_GUEST_LIFT_HASHES=gc={gc_lift_hash};linux={hex};orbis={orbis_hex}"
+    );
     for c in lift_hash::switch_crates(root).expect("the Switch crates can be listed") {
         println!("cargo:rerun-if-changed=../{c}");
     }

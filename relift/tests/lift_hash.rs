@@ -272,6 +272,7 @@ fn switch_tree(name: &str) -> PathBuf {
     );
     let mut all: BTreeSet<String> = lift_hash::CRATES.iter().map(|c| (*c).to_string()).collect();
     all.extend(lift_hash::switch_crates(&real).expect("closure"));
+    all.extend(lift_hash::orbis_crates(&real).expect("closure"));
     for c in &all {
         put(
             &root,
@@ -288,6 +289,23 @@ fn switch_tree(name: &str) -> PathBuf {
 
 fn switch_hash(root: &Path) -> [u8; 32] {
     lift_hash::switch_hash(root).expect("hash")
+}
+
+#[test]
+fn the_orbis_hash_tracks_the_lifter_and_binding_but_not_other_guests() {
+    let root = switch_tree("lift-hash-orbis");
+    let binder = "guests/orbis/stage/src/modules.rs";
+    let cpu = "cpus/x86/src/lib.rs";
+    let hash = || lift_hash::orbis_hash(&root).unwrap();
+    put(&root, binder, b"fn bind() {}");
+    let before = hash();
+    put(&root, "guests/switch/guest/src/lib.rs", b"fn changed() {}");
+    assert_eq!(hash(), before);
+    put(&root, cpu, b"fn changed() {}");
+    let changed = hash();
+    assert_ne!(changed, before);
+    put(&root, binder, b"fn changed() {}");
+    assert_ne!(hash(), changed);
 }
 
 #[test]

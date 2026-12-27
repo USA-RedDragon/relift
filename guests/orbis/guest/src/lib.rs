@@ -8,8 +8,11 @@
 //! - [`lift`]: discovery and emission, with a structured report of what did
 //!   not lift and which computed transfers go to which import.
 
+mod checkpoint;
 pub mod lift;
 pub mod program;
+
+pub use checkpoint::discover_cached;
 
 pub use lift::{
     Discovered, Lifted, Unlifted, discover, discover_ordered, discover_ordered_with, frontend,

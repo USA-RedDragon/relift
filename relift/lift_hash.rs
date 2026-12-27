@@ -265,6 +265,19 @@ pub fn switch_hash(root: &Path) -> io::Result<[u8; 32]> {
     hash_files(root, &files_of(root, dirs.iter(), &[])?)
 }
 
+pub fn orbis_crates(root: &Path) -> io::Result<Vec<String>> {
+    closure(root, &["guests/orbis/guest"])
+}
+
+pub fn orbis_hash(root: &Path) -> io::Result<[u8; 32]> {
+    let crates = orbis_crates(root)?;
+    let dirs: Vec<&str> = crates.iter().map(String::as_str).collect();
+    hash_files(
+        root,
+        &files_of(root, dirs.iter(), &["guests/orbis/stage/src/modules.rs"])?,
+    )
+}
+
 fn skip(rel: &str) -> bool {
     rel.split('/')
         .any(|c| matches!(c, "target" | "tests" | "benches" | ".git"))

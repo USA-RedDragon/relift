@@ -2,6 +2,141 @@ use super::*;
 use relift_orbis_formats::synth::{self, Spec};
 
 #[test]
+fn completed_discovery_does_not_explore_again() {
+    let out = std::env::temp_dir().join(format!("orbis-discovery-{}", std::process::id()));
+    let p = Program::parse(&synth::build(&Spec::default())).unwrap();
+    let discover = |name: &str| {
+        let path = out.join("analysis").join(name);
+        let mut progress = 0;
+        let (result, cached, error) =
+            relift_orbis::discover_cached(&p, false, &path, "test", &mut |_| progress += 1);
+        assert!(error.is_none());
+        assert_eq!(cached, progress == 0);
+        let mut c = Vec::new();
+        result.emit_unit(&p, false, None, "orbis", &mut |f: relift_emit::File| {
+            c.push((f.name, f.text));
+        });
+        (progress, c)
+    };
+    let cold = discover("0.zst");
+    let warm = discover("0.zst");
+    std::fs::remove_dir_all(out).unwrap();
+    assert!(cold.0 > 0);
+    assert_eq!(warm.1, cold.1);
+    assert_eq!(warm.0, 0, "warm module performed discovery");
+}
+
+#[test]
+fn changed_or_damaged_checkpoints_force_discovery() {
+    let dir = std::env::temp_dir().join(format!("orbis-invalid-{}", std::process::id()));
+    let path = dir.join("analysis/0.zst");
+    let parse = |code| {
+        Program::parse(&synth::build(&Spec {
+            code,
+            ..Spec::default()
+        }))
+        .unwrap()
+    };
+    let p = parse(vec![0xc3]);
+    let changed = parse(vec![0x90, 0xc3]);
+    let cached = |p: &Program, ordered: bool, tool: &str| {
+        let mut progress = 0;
+        let (result, hit, error) =
+            relift_orbis::discover_cached(p, ordered, &path, tool, &mut |_| progress += 1);
+        assert!(error.is_none());
+        assert_eq!(hit, progress == 0);
+        (result, hit)
+    };
+    assert!(!cached(&p, false, "first").1);
+    assert!(cached(&p, false, "first").1);
+    assert!(!cached(&changed, false, "first").1);
+    assert!(!cached(&changed, false, "second").1);
+    assert!(!cached(&changed, true, "second").1);
+    let mut ps5 = changed;
+    ps5.ps5 = true;
+    assert!(!cached(&ps5, true, "second").1);
+    let original = std::fs::read(&path).unwrap();
+    let mut corrupted = original.clone();
+    *corrupted.last_mut().unwrap() ^= 1;
+    for damaged in [&original[..original.len() / 2], corrupted.as_slice()] {
+        write_if_changed(&path, damaged).unwrap();
+        let (rebuilt, hit) = cached(&ps5, true, "second");
+        assert!(!hit);
+        assert_eq!(rebuilt.instructions, 2);
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn interrupted_discovery_reuses_only_published_modules() {
+    use std::io::{BufRead as _, Write as _};
+    use std::process::Stdio;
+
+    const CHILD: &str = "RELIFT_TEST_ORBIS_DISCOVERY_CHILD";
+    const TEST: &str = "tests::interrupted_discovery_reuses_only_published_modules";
+    const READY: &str = "second module entered discovery";
+    let child_dir = std::env::var_os(CHILD);
+    let dir = child_dir.clone().map_or_else(
+        || std::env::temp_dir().join(format!("orbis-interrupted-{}", std::process::id())),
+        PathBuf::from,
+    );
+    let paths = [dir.join("analysis/0.zst"), dir.join("analysis/1.zst")];
+    let discover = |i: usize, on: &mut dyn FnMut(Progress)| {
+        let mut p = Program::parse(&synth::build(&Spec::default())).unwrap();
+        p.image[0] ^= u8::try_from(i).unwrap();
+        let (_, hit, error) = relift_orbis::discover_cached(&p, false, &paths[i], "test", on);
+        assert!(error.is_none());
+        hit
+    };
+    if child_dir.is_some() {
+        assert!(!discover(0, &mut |_| {}));
+        discover(1, &mut |_| {
+            println!("{READY}");
+            std::io::stdout().flush().unwrap();
+            std::io::stdin().read_line(&mut String::new()).unwrap();
+        });
+        panic!("interrupted child resumed");
+    }
+    let mut child = relift_proc::command(std::env::current_exe().unwrap())
+        .args(["--exact", TEST, "--nocapture"])
+        .env(CHILD, &dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let output = std::io::BufReader::new(child.stdout.take().unwrap());
+    let ready = output
+        .lines()
+        .map_while(Result::ok)
+        .any(|line| line.contains(READY));
+    child.kill().unwrap();
+    assert!(!child.wait().unwrap().success());
+    assert!(ready);
+    assert!(paths[0].is_file());
+    assert!(!paths[1].exists());
+    assert!(discover(0, &mut |_| panic!(
+        "completed module was rediscovered"
+    )));
+    assert!(!discover(1, &mut |_| {}));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn an_unwritable_checkpoint_leaves_discovery_usable() {
+    let dir = std::env::temp_dir().join(format!("orbis-blocked-{}", std::process::id()));
+    let path = dir.join("analysis/0.zst");
+    std::fs::create_dir_all(&path).unwrap();
+    let p = Program::parse(&synth::build(&Spec::default())).unwrap();
+    let (found, hit, error) = relift_orbis::discover_cached(&p, false, &path, "test", &mut |_| {});
+    assert!(!hit);
+    assert!(error.is_some());
+    assert_eq!(found.instructions, 1);
+    assert!(path.is_dir());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn the_container_selects_the_cpu_and_gpu_together() {
     for ps5 in [false, true] {
         let elf = synth::build(&Spec {

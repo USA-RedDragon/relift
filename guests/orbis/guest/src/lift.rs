@@ -33,7 +33,7 @@ pub fn frontend(p: &Program, ordered: bool) -> X64 {
 }
 
 /// An instruction that did not lift.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Unlifted {
     /// Where.
     pub at: u64,
@@ -131,10 +131,15 @@ pub fn discover_ordered_with(
     ordered: bool,
     on: &mut dyn FnMut(relift_analyze::Progress),
 ) -> Discovered {
-    let fe = frontend(p, ordered);
+    let (module, named, pointers) = discovery_input(p);
+    discover_input(p, ordered, module, &named, pointers, on)
+}
+
+pub(super) fn discovery_input(p: &Program) -> (Module, BTreeSet<u64>, usize) {
     let mut roots = p.named_roots();
     let mut known: BTreeSet<u64> = roots.iter().map(|r| r.addr).collect();
-    for &a in &p.unwind_roots() {
+    let unwind = p.unwind_roots();
+    for &a in &unwind {
         if known.insert(a) {
             roots.push(Root {
                 addr: a,
@@ -144,7 +149,6 @@ pub fn discover_ordered_with(
         }
     }
     let named = known.clone();
-    let unwind = p.unwind_roots();
     let mut pointer_roots = 0;
     let span = unwind
         .iter()
@@ -162,7 +166,18 @@ pub fn discover_ordered_with(
             });
         }
     }
-    let module = p.module(roots);
+    (p.module(roots), named, pointer_roots)
+}
+
+pub(super) fn discover_input(
+    p: &Program,
+    ordered: bool,
+    module: Module,
+    named: &BTreeSet<u64>,
+    pointer_roots: usize,
+    on: &mut dyn FnMut(relift_analyze::Progress),
+) -> Discovered {
+    let fe = frontend(p, ordered);
     let slots = p.import_slots();
     let (mut layout, seen) =
         relift_analyze::outline_visit(&fe, &module, on, &|f: &relift_analyze::Function| {

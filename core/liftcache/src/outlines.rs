@@ -2,10 +2,12 @@
 //! is not outlined again at all, and a guest that changes a few functions
 //! can outline again only those ([`relift_analyze::rediscover`]).
 
+use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::Path;
 
 use relift_analyze::{Analysis, Layout};
 use relift_guest::{Frontend, Module};
+use sha2::{Digest as _, Sha256};
 
 use crate::{BoxError, sha256};
 
@@ -45,6 +47,65 @@ pub fn write(path: &Path, key: &str, l: &Layout) -> Result<(), BoxError> {
         std::fs::create_dir_all(d)?;
     }
     relift_cache::write_if_changed(path, &z)?;
+    Ok(())
+}
+
+/// Reads a layout and its guest-specific auxiliary data from one checkpoint.
+pub fn read_checkpoint(path: &Path, key: &str) -> Option<(Layout, Vec<u8>)> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut header = [0; 68];
+    file.read_exact(&mut header).ok()?;
+    if &header[..4] != b"RLC2" || header[4..36] != sha256(key.as_bytes()) {
+        return None;
+    }
+    let mut hash = Sha256::new();
+    let mut chunk = [0; 32 * 1024];
+    loop {
+        let n = file.read(&mut chunk).ok()?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&chunk[..n]);
+    }
+    if hash.finalize()[..] != header[36..] {
+        return None;
+    }
+    file.seek(SeekFrom::Start(header.len() as u64)).ok()?;
+    let bytes = zstd::decode_all(file).ok()?;
+    let (head, body) = bytes.split_at_checked(8)?;
+    let size = usize::try_from(u64::from_le_bytes(head.try_into().ok()?)).ok()?;
+    let (outline, extra) = body.split_at_checked(size)?;
+    let (stored, layout) = relift_analyze::from_bytes(outline).ok()?;
+    (key == stored).then(|| (layout, extra.to_vec()))
+}
+
+/// Atomically publishes a layout and its guest-specific auxiliary data.
+///
+/// # Errors
+///
+/// Compression or publication failed.
+pub fn write_checkpoint(
+    path: &Path,
+    key: &str,
+    layout: &Layout,
+    extra: &[u8],
+) -> Result<(), BoxError> {
+    let outline = relift_analyze::to_bytes(layout, key);
+    let mut frame = Vec::from(*b"RLC2");
+    frame.extend_from_slice(&sha256(key.as_bytes()));
+    frame.resize(68, 0);
+    let mut enc = zstd::stream::Encoder::new(frame, 3)?;
+    enc.include_checksum(true)?;
+    enc.write_all(&(outline.len() as u64).to_le_bytes())?;
+    enc.write_all(&outline)?;
+    enc.write_all(extra)?;
+    let mut frame = enc.finish()?;
+    let hash = sha256(&frame[68..]);
+    frame[36..68].copy_from_slice(&hash);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    relift_cache::write_if_changed(path, &frame)?;
     Ok(())
 }
 

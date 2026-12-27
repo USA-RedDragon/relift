@@ -16,8 +16,11 @@ relift-cpu-x86 = { workspace = true }
 relift-emit = { workspace = true }
 relift-guest = { workspace = true }
 relift-ir = { workspace = true }
+relift-liftcache = { workspace = true }
 relift-objfile = { workspace = true }
 relift-orbis-formats = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

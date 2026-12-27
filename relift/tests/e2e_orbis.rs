@@ -363,6 +363,74 @@ fn gfx10_compute() {
 use relift_orbis_formats::synth::{self, ImportSpec, Spec};
 
 #[test]
+fn completed_module_discovery_is_reused() {
+    let root = tiny::scratch("orbis-checkpoint");
+    let project = root.join("project");
+    let app = root.join("app");
+    let modules = app.join("sce_module");
+    let cache = root.join("cache");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(&modules).unwrap();
+    relift_cache::write_if_changed(
+        &app.join("eboot.bin"),
+        &synth::build(&Spec {
+            code: vec![0x31, 0xc0, 0xc3],
+            ps5_tags: true,
+            ..Spec::default()
+        }),
+    )
+    .unwrap();
+    relift_cache::write_if_changed(
+        &modules.join("companion.sprx"),
+        &synth::build(&Spec {
+            code: vec![0x31, 0xc0, 0xc3],
+            e_type: relift_orbis_formats::elf::ET_SCE_DYNAMIC,
+            module: ("companion".into(), 4),
+            sdk_version: None,
+            ..Spec::default()
+        }),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let mut cmd = vec!["--cache-dir", cache.to_str().unwrap(), "-j", "2"];
+        cmd.extend(args);
+        let result = tiny::relift(&project, &cmd);
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(result.status.success(), "{cmd:?}: {text}");
+        text
+    };
+    run(&["import", app.to_str().unwrap()]);
+    let cold = run(&["build"]);
+    let snapshots = || {
+        let c = cache.join("projects/project/build/host/c");
+        let mut files = std::collections::BTreeMap::new();
+        for directory in [c.clone(), c.join("orbis"), c.join("orbis_1")] {
+            for entry in std::fs::read_dir(directory).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().is_some_and(|ext| ext == "c" || ext == "h") {
+                    files.insert(
+                        path.strip_prefix(&c).unwrap().to_owned(),
+                        std::fs::read(&path).unwrap(),
+                    );
+                }
+            }
+        }
+        assert!(files.keys().any(|path| path.starts_with("orbis_1")));
+        files
+    };
+    let original = snapshots();
+    let warm = run(&["build"]);
+    assert_eq!(cold.matches("discovery cached").count(), 0, "{cold}");
+    assert_eq!(warm.matches("discovery cached").count(), 2, "{warm}");
+    assert_eq!(snapshots(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn lifted_programs_exit_through_the_kernel() {
     let root = tiny::scratch("orbis");
     let cache = root.join("cache");

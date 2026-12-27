@@ -4605,8 +4605,11 @@ dependencies = [
  "relift-emit",
  "relift-guest",
  "relift-ir",
+ "relift-liftcache",
  "relift-objfile",
  "relift-orbis-formats",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
