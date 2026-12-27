@@ -450,6 +450,8 @@ typedef struct rl_vm {
     bool native_exec;
     /** @brief First usable address; zero except in an identity space. */
     uint64_t first;
+    /** @brief Only explicit linked views may be executable, never guest allocations. */
+    bool linked_only;
 } rl_vm;
 
 #if !defined(RL_NO_NATIVE_EXEC) && !defined(RL_NATIVE_EXEC) && !defined(_WIN32) &&                                    \
@@ -486,6 +488,8 @@ RL_RUNTIME_API int rl_vm_init_size(rl_vm *vm, uint64_t size, uint64_t host_page)
  * reserved and nothing may be mapped. Returns -1 when the range is taken.
  */
 RL_RUNTIME_API int rl_vm_init_identity(rl_vm *vm, uint64_t lo, uint64_t size, uint64_t host_page);
+/** @brief Identity data with exact permissions and separately mapped linked code. Rejects software write marks. */
+RL_RUNTIME_API int rl_vm_init_direct(rl_vm *vm, uint64_t lo, uint64_t size);
 /**
  * @brief Native execution: maps the file pages that hold host [src, src + size) at guest addr, read and execute, from
  * the file the process mapped them from (the program's own library or executable), so guest code runs from

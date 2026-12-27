@@ -143,7 +143,7 @@ static int prot_of(const rl_vm *vm, uint32_t perm)
     int p = PROT_NONE;
     if (perm & RL_VM_R)
         p |= PROT_READ;
-    if (vm->native_exec && (perm & RL_VM_X))
+    if (vm->native_exec && !vm->linked_only && (perm & RL_VM_X))
         return p | exec_prot();
     if (perm & RL_VM_W)
         p |= PROT_READ | PROT_WRITE;
@@ -251,6 +251,23 @@ int rl_vm_init_identity(rl_vm *vm, uint64_t lo, uint64_t size, uint64_t host_pag
         return -1;
     }
     return rl_vm_init_alloc(vm, lo, size, host_page, calloc);
+}
+
+int rl_vm_init_direct(rl_vm *vm, uint64_t lo, uint64_t size)
+{
+    const rl_guest_desc *guest = rl_core_guest();
+    if (!guest || guest->write_marks) {
+        memset(vm, 0, sizeof *vm);
+        return -1;
+    }
+    if (rl_vm_init_identity(vm, lo, size, 0))
+        return -1;
+    if (vm->host_page != vm->guest_page) {
+        rl_vm_destroy(vm);
+        return -1;
+    }
+    vm->linked_only = true;
+    return 0;
 }
 
 uint8_t *rl_addr_tbl[RL_SLOT_COUNT];

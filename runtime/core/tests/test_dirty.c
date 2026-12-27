@@ -84,6 +84,23 @@ TEST(vm_block_allocation_failure_releases_the_reservation_and_preserves_dirty_ma
 }
 
 #if defined(RL_NATIVE_EXEC)
+TEST(vm_identity_candidate_store_keeps_required_write_marks)
+{
+    const uint64_t lo = 1ull << 31, addr = lo + 0x1000;
+    rl_vm vm;
+    CHECK_EQ(rl_core_init(&marked_guest, &dirty_cpu), 0);
+    if (rl_vm_init_direct(&vm, lo, 1ull << 32) != 0)
+        CHECK_EQ(rl_vm_init(&vm, 32, 0), 0);
+    CHECK_EQ(rl_vm_set(&vm, addr, 0x1000, RL_VM_RW, 1, RL_VM_FRESH), 0);
+    if (vm.native_exec)
+        *(volatile uint64_t *)(uintptr_t)addr = 42;
+    else
+        store(vm.base, addr, 8, 42);
+    CHECK(rl_dirty_any(&vm, addr, addr + 8));
+    CHECK(!vm.native_exec);
+    rl_vm_destroy(&vm);
+}
+
 TEST(vm_identity_block_allocation_failure_releases_the_reservation)
 {
     rl_vm failed;
