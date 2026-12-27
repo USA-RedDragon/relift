@@ -131,6 +131,32 @@ static bool open_for(const rl_nds *m, unsigned cpu)
 
 static unsigned slot_base(unsigned reg) { return reg == 0 ? 0 : 4 * reg; }
 
+/**
+ * @brief GBATEK SCFG_MC: a request for power off lasts SCFG_CARD_PWROFF_DELAY units of 1024 ticks.
+ * coverage: nds/dsi scfg.mc.power cartridge.slot.power
+ */
+static uint16_t mc_value(const rl_nds *m, unsigned cpu)
+{
+    uint16_t mc = m->dsi.mc;
+    if ((mc & 12u) == 12u && nds_now(m, cpu) >= m->dsi.mc_off_at)
+        mc &= (uint16_t)~12u;
+    return mc;
+}
+
+static void mc_write(rl_nds *m, uint32_t v, uint32_t mask)
+{
+    nds_dsi *d = &m->dsi;
+    uint16_t old = mc_value(m, RL_NDS_ARM7);
+    d->mc = (uint16_t)merge(old, v, mask, MC_BITS);
+    if (!((d->mc ^ old) & 12u))
+        return;
+    uint64_t now = nds_now(m, RL_NDS_ARM7);
+    if ((d->mc & 12u) == 12u)
+        d->mc_off_at = now + (uint64_t)d->pwroff_delay * 1024;
+    if ((d->mc & 12u) != 8u)
+        nds_cart_assert_reset(m, now);
+}
+
 /** @brief MBK1 to MBK5 (reg 0 to 4) as one word of four bank bytes: A0-A3, B0-B3, B4-B7, C0-C3, C4-C7. */
 static uint32_t slot_word(const rl_nds *m, unsigned reg)
 {
@@ -177,7 +203,7 @@ uint32_t nds_scfg_read(rl_nds *m, unsigned cpu, uint32_t off)
         case 0x4008:
             return ext9_value(m);
         case 0x4010:
-            return d->mc;
+            return mc_value(m, cpu);
         default:
             return 0;
         }
@@ -190,7 +216,7 @@ uint32_t nds_scfg_read(rl_nds *m, unsigned cpu, uint32_t off)
     case 0x4008:
         return ext7_value(m);
     case 0x4010:
-        return d->mc | (uint32_t)d->insert_delay << 16;
+        return mc_value(m, cpu) | (uint32_t)d->insert_delay << 16;
     case 0x4014:
         return d->pwroff_delay;
     case 0x4020:
@@ -266,7 +292,7 @@ void nds_scfg_write(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t 
         d->ext7 = merge(d->ext7, v, mask, EXT7_BITS);
         break;
     case 0x4010:
-        d->mc = (uint16_t)merge(d->mc, v, mask & 0xFFFF, MC_BITS);
+        mc_write(m, v, mask);
         d->insert_delay = (uint16_t)merge(d->insert_delay, v >> 16, mask >> 16, 0xFFFF);
         break;
     case 0x4014:

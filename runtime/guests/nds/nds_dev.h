@@ -157,7 +157,9 @@ uint32_t nds_cart_read(rl_nds *m, uint32_t off, uint64_t now);
 /** @brief nds_cart_read for a debugger: no settle, and the data port gives the last word without taking the next. */
 uint32_t nds_cart_peek(const rl_nds *m, uint32_t off, uint64_t now);
 /** @brief A write of the mask bits of v to one of them. */
-void nds_cart_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now);
+void nds_cart_write(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t mask, uint64_t now);
+/** @brief Stop slot traffic and assert reset without discarding the inserted image or its backup memory. */
+void nds_cart_assert_reset(rl_nds *m, uint64_t now);
 /** @brief Raises a cartridge DMA request for tick t if a word waits in the data port. */
 void nds_cart_poke(rl_nds *m, uint64_t t);
 

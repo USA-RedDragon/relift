@@ -264,9 +264,10 @@ uint32_t nds_cart_read(rl_nds *m, uint32_t off, uint64_t now)
 /* coverage: nds/registers arm9:0x040001B0 arm9:0x040001B4 arm9:0x040001B8 arm9:0x040001BA */
 /* coverage: nds/registers arm7:0x040001A0 arm7:0x040001A2 arm7:0x040001A4 arm7:0x040001A8 */
 /* coverage: nds/registers arm7:0x040001B0 arm7:0x040001B4 arm7:0x040001B8 arm7:0x040001BA */
-void nds_cart_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now)
+void nds_cart_write(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t mask, uint64_t now)
 {
     nds_cart *c = &m->cart;
+    bool powered = !m->dsi.on || (m->dsi.mc & 12u) == 8u;
     settle(c, now);
     switch (off) {
     case 0x1A0:
@@ -276,7 +277,7 @@ void nds_cart_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t
             if (!(c->auxcnt & AUX_ENABLE) || !(c->auxcnt & AUX_SERIAL))
                 select_device(m, false, now);
         }
-        if ((mask & 0x00FF0000u) && (c->auxcnt & AUX_ENABLE) && (c->auxcnt & AUX_SERIAL) && now >= c->spi_end) {
+        if (powered && (mask & 0x00FF0000u) && (c->auxcnt & AUX_ENABLE) && (c->auxcnt & AUX_SERIAL) && now >= c->spi_end) {
             static const uint32_t bus[4] = {67, 134, 268, 536};
             bool hold = (c->auxcnt & AUX_HOLD) != 0;
             uint8_t tx = (uint8_t)(v >> 16);
@@ -296,8 +297,16 @@ void nds_cart_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t
             return;
         uint32_t keep = ~mask;
         uint32_t nv = (c->romctrl & keep) | (v & mask);
-        c->romctrl = (nv & ROM_MASK & ~ROM_DRQ) | (c->romctrl & ROM_RESB) | (nv & ROM_RESB);
-        if ((v & mask & ROM_START) && (c->auxcnt & AUX_ENABLE))
+        /**
+         * @brief GBATEK SCFG_MC: only the DSi ARM7 can drive the reset pin low again.
+         * coverage: nds/dsi scfg.mc.reset
+         */
+        if (!m->dsi.on || cpu != RL_NDS_ARM7)
+            nv |= c->romctrl & ROM_RESB;
+        if (!powered)
+            nv &= ~ROM_RESB;
+        c->romctrl = nv & ROM_MASK & ~ROM_DRQ;
+        if ((v & mask & ROM_START) && (c->auxcnt & AUX_ENABLE) && (c->romctrl & ROM_RESB))
             start(c, now);
         repost(c);
         return;
@@ -311,6 +320,18 @@ void nds_cart_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t
     default:
         return;
     }
+}
+
+void nds_cart_assert_reset(rl_nds *m, uint64_t now)
+{
+    nds_cart *c = &m->cart;
+    settle(c, now);
+    c->busy = false;
+    c->next = NDS_NEVER;
+    c->romctrl &= ~ROM_RESB;
+    c->spi_end = now;
+    select_device(m, false, now);
+    repost(c);
 }
 
 void nds_cart_reset(rl_nds *m)

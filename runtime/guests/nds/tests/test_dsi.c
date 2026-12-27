@@ -44,6 +44,47 @@ TEST(dsi_scfg_reset_values_and_a9rom)
     CHECK_EQ(r9(t, SCFG_CLK, 2), 0x84);
 }
 
+TEST(dsi_slot_power_off_delay_and_manual_reset_release)
+{
+    ndst *t = dsi();
+    uint32_t mc = 0x04004010u, ctrl = 0x040001A4u;
+    w9(t, mc, 2, 0);
+    CHECK_EQ(r7(t, mc, 2), 0x18);
+    w7(t, mc + 4, 2, 2);
+    w7(t, mc, 1, 12);
+    CHECK_EQ(r9(t, mc, 2), 0x1C);
+    ndst_both(t, 1900);
+    CHECK_EQ(r7(t, mc, 2), 0x1C);
+    ndst_both(t, 2200);
+    CHECK_EQ(r9(t, mc, 2), 0x10);
+    w7(t, mc, 1, 4);
+    CHECK_EQ(r9(t, ctrl, 4) & 0x20000000u, 0);
+    w7(t, mc, 1, 8);
+    CHECK_EQ(r9(t, ctrl, 4) & 0x20000000u, 0);
+    w9(t, ctrl, 4, 0x87000000u);
+    CHECK_EQ(r9(t, ctrl, 4) & 0x80000000u, 0);
+    w7(t, ctrl, 4, 0x20000000u);
+    w9(t, ctrl, 4, 0xA7000000u);
+    CHECK_EQ(r9(t, ctrl, 4) & 0x80000000u, 0x80000000u);
+    w7(t, mc, 1, 12);
+    CHECK_EQ(r9(t, ctrl, 4) & 0x80000000u, 0);
+}
+
+TEST(dsi_slot_reset_is_reversible_only_from_arm7_in_dsi_mode)
+{
+    ndst *t = ndst_new();
+    uint32_t ctrl = 0x040001A4u;
+    w7(t, ctrl, 4, 0);
+    CHECK_EQ(r7(t, ctrl, 4) & 0x20000000u, 0x20000000u);
+    rl_nds_set_dsi(t->m, true);
+    w9(t, ctrl, 4, 0);
+    CHECK_EQ(r9(t, ctrl, 4) & 0x20000000u, 0x20000000u);
+    w7(t, ctrl + 3, 1, 0);
+    CHECK_EQ(r9(t, ctrl, 4) & 0x20000000u, 0);
+    w7(t, ctrl + 3, 1, 0x20);
+    CHECK_EQ(r7(t, ctrl, 4) & 0x20000000u, 0x20000000u);
+}
+
 TEST(dsi_scfg_set_once_and_read_only_bits)
 {
     ndst *t = dsi();

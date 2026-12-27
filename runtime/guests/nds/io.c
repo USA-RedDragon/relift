@@ -164,7 +164,7 @@ static void write32(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t 
         return;
     }
     if (off >= 0x1A0 && off < 0x1C0) {
-        nds_cart_write(m, off, v, mask, now);
+        nds_cart_write(m, cpu, off, v, mask, now);
         return;
     }
     if (cpu == RL_NDS_ARM7 && off == 0x1C0) {

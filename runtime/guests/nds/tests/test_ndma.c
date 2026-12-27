@@ -166,6 +166,25 @@ TEST(ndma_address_update_modes)
     CHECK_EQ(r9(t, 0x02400004u, 4), 0);
 }
 
+TEST(dsi_old_dma_uses_all_four_fill_registers_without_ndma)
+{
+    ndst *t = dsi();
+    w9(t, SCFG_EXT, 4, 0x8306F100u);
+    for (unsigned i = 0; i < 4; i++) {
+        uint32_t fill = 0x040000E0u + 4 * i;
+        uint32_t dst = 0x02400000u + 16 * i;
+        uint32_t dma = 0x040000B0u + 12 * i;
+        w9(t, fill, 4, 0x87654320u + i);
+        w9(t, dma, 4, fill);
+        w9(t, dma + 4, 4, dst);
+        w9(t, dma + 8, 4, 0x85000003u);
+        run_to(t, 4000 * (i + 1));
+        for (unsigned j = 0; j < 3; j++)
+            CHECK_EQ(r9(t, dst + 4 * j, 4), 0x87654320u + i);
+        CHECK_EQ(r9(t, dst + 12, 4), 0);
+    }
+}
+
 TEST(ndma_fill_mode_writes_fdata)
 {
     ndst *t = dsi();

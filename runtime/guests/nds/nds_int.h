@@ -429,6 +429,8 @@ typedef struct nds_dsi {
     /** @brief SCFG_EXT9 without its read-only mirror bits, and SCFG_EXT7 as the ARM7 sets it. */
     uint32_t ext9, ext7;
     uint16_t clk9, clk7, rst, jtag, mc, insert_delay, pwroff_delay, wl, op;
+    /** @brief First tick when a requested slot power-off reads as complete. */
+    uint64_t mc_off_at;
     /** @brief 1 while the ARM9 runs at 134 MHz (SCFG_CLK bit 0): its clock counts half ticks (nds_scfg_clock). */
     uint8_t fast9;
     /** @brief MBK1 to MBK5 as one byte per bank: WRAM-A0 to A3, B0 to B7, C0 to C7. */

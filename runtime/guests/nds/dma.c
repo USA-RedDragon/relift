@@ -336,6 +336,10 @@ void nds_dma_start(rl_nds *m, unsigned cpu, unsigned timing, uint64_t tick)
 
 static unsigned reg_channel(uint32_t off) { return (off - 0xB0u) / 12u; }
 
+/**
+ * @brief Includes the ARM9 fixed-source fill words (GBATEK, DMA0FILL to DMA3FILL).
+ * coverage: nds/dsi ndma.fill.dma
+ */
 uint32_t nds_dma_read(rl_nds *m, unsigned cpu, uint32_t off)
 {
     nds_dma *d = &m->dma[cpu];
