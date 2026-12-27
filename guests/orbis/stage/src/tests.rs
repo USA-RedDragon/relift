@@ -288,7 +288,7 @@ fn the_container_selects_the_cpu_and_gpu_together() {
             &shaders::Shaders::default(),
             "sample",
             None,
-            &segments(&p).unwrap(),
+            (&segments(&p).unwrap(), &modules::DataBindings::default()),
             &p.imports,
             &["orbis".into()],
         )
@@ -347,7 +347,7 @@ fn a_graphics_call_binds_its_header_and_program() {
             &shaders,
             "sample",
             None,
-            &segments(&p).unwrap(),
+            (&segments(&p).unwrap(), &modules::DataBindings::default()),
             &p.imports,
             &["orbis".into()],
         )
@@ -872,6 +872,240 @@ fn bundled_binding_requires_both_names_and_uses_the_relocated_export() {
             assert_eq!(stored, if binds { lib.entry() } else { 0 });
         }
     }
+}
+
+fn ps5_data_import(
+    name: &str,
+    library: &str,
+    module: &str,
+    kind: u32,
+    addend: i64,
+) -> (Program, u64) {
+    use relift_orbis_formats::{elf::r, synth::ImportSpec};
+    let mut p = Program::parse(&synth::build(&Spec {
+        ps5_tags: true,
+        imports: vec![ImportSpec {
+            library: library.into(),
+            library_id: 1,
+            module: module.into(),
+            module_id: 9,
+            funcs: vec![name.into()],
+        }],
+        ..Spec::default()
+    }))
+    .unwrap();
+    let d = p.elf.dynamic.as_mut().unwrap();
+    let rel = &mut d.jmprel[0];
+    rel.kind = kind;
+    rel.addend = addend;
+    d.symbols[rel.sym as usize].kind = 1;
+    let slot = p.imports[0].slot;
+    if kind == r::X86_64_64 {
+        p.imports.clear();
+    }
+    (p, slot)
+}
+
+fn ps5_slot(p: &Program, slot: u64) -> u64 {
+    let offset = usize::try_from(slot - p.base).unwrap();
+    u64::from_le_bytes(p.image[offset..offset + 8].try_into().unwrap())
+}
+
+#[test]
+fn ps5_main_and_companion_share_the_same_guest_stack_guard_object() {
+    use relift_orbis_formats::elf::r;
+    let (mut main, main_slot) = ps5_data_import(
+        "__stack_chk_guard",
+        "libkernel",
+        "libkernel",
+        r::GLOB_DAT,
+        0,
+    );
+    let (mut other, other_slot) = ps5_data_import(
+        "__stack_chk_guard",
+        "libkernel",
+        "libkernel",
+        r::X86_64_64,
+        0,
+    );
+    other.base += 0x1000_0000;
+    other.bias += 0x1000_0000;
+    let other_slot = other_slot + 0x1000_0000;
+    let mut modules = [other];
+    let data = modules::bind(&mut main, &mut modules).unwrap();
+    let addr = data.guard.unwrap();
+    assert_eq!(ps5_slot(&main, main_slot), addr);
+    assert_eq!(ps5_slot(&modules[0], other_slot), addr);
+    assert!(main.imports.is_empty() && modules[0].imports.is_empty());
+    let segs = segments(&main).unwrap();
+    let generated = program_c(
+        &main,
+        &shaders::Shaders::default(),
+        "sample",
+        None,
+        (&segs, &data),
+        &[],
+        &[],
+    )
+    .unwrap();
+    assert!(generated.contains(&format!(".stack_guard = {addr:#x}ull")));
+    assert!(generated.contains(&format!(
+        "{{ {addr:#x}ull, {PAGE:#x}ull, NULL, 0ull, RL_ORBIS_PROT_READ }}"
+    )));
+}
+
+#[test]
+fn ps5_guard_import_rejects_a_function_type() {
+    use relift_orbis_formats::elf::r;
+    for kind in [r::GLOB_DAT, r::X86_64_64] {
+        let (mut p, _) = ps5_data_import("__stack_chk_guard", "libkernel", "libkernel", kind, 0);
+        let d = p.elf.dynamic.as_mut().unwrap();
+        d.symbols[d.jmprel[0].sym as usize].kind = 2;
+        let reason = modules::bind(&mut p, &mut []).unwrap_err().to_string();
+        assert!(
+            reason.contains("__stack_chk_guard") && reason.contains("STT_OBJECT"),
+            "{reason}"
+        );
+    }
+}
+
+#[test]
+fn ps5_progname_import_gets_guest_pointer_storage() {
+    use relift_orbis_formats::elf::r;
+    let (mut p, slot) = ps5_data_import("__progname", "libkernel", "libkernel", r::GLOB_DAT, 0);
+    let data = modules::bind(&mut p, &mut []).unwrap();
+    assert_eq!(ps5_slot(&p, slot), data.progname.unwrap());
+    assert!(p.imports.is_empty());
+}
+
+#[test]
+fn ps5_unresolved_objects_get_distinct_nonzero_addresses() {
+    use relift_orbis_formats::elf::r;
+    let (mut main, a) = ps5_data_import("missing_alpha", "api", "absent", r::GLOB_DAT, 0);
+    let (mut other, b) = ps5_data_import("missing_beta", "api", "absent", r::X86_64_64, 0);
+    other.base += 0x1000_0000;
+    other.bias += 0x1000_0000;
+    let mut modules = [other];
+    let data = modules::bind(&mut main, &mut modules).unwrap();
+    let a = ps5_slot(&main, a);
+    let b = ps5_slot(&modules[0], b + 0x1000_0000);
+    assert!(a != 0 && b != 0 && a != b);
+    assert_eq!(
+        data.missing
+            .iter()
+            .map(|(addr, _, _)| *addr)
+            .collect::<std::collections::BTreeSet<_>>(),
+        std::collections::BTreeSet::from([a, b])
+    );
+    let text = program_c(
+        &main,
+        &shaders::Shaders::default(),
+        "sample",
+        None,
+        (&segments(&main).unwrap(), &data),
+        &[],
+        &[],
+    )
+    .unwrap();
+    assert!(text.contains(".missing_data = missing_data, .missing_data_count = 2"));
+    assert!(main.imports.is_empty() && modules[0].imports.is_empty());
+}
+
+#[test]
+fn ps5_missing_object_keeps_signed_addends_inside_its_full_reserved_extent() {
+    use relift_orbis_formats::elf::r;
+    let (mut a, a_slot) = ps5_data_import("missing_alpha", "api", "absent", r::X86_64_64, -8);
+    let (mut b, b_slot) = ps5_data_import("missing_alpha", "api", "absent", r::X86_64_64, 0x100);
+    let large = 2 * PAGE;
+    let d = a.elf.dynamic.as_mut().unwrap();
+    d.symbols[d.jmprel[0].sym as usize].size = large;
+    b.base += 0x1000_0000;
+    b.bias += 0x1000_0000;
+    let mut companions = [b];
+    let data = modules::bind(&mut a, &mut companions).unwrap();
+    let low = ps5_slot(&a, a_slot);
+    let high = ps5_slot(&companions[0], b_slot + 0x1000_0000);
+    assert_eq!(high.checked_sub(low), Some(0x108));
+    assert_eq!(data.missing.len(), 1);
+    let (start, span, _) = &data.missing[0];
+    assert!(low >= *start && low + 8 + large <= *start + *span && high < *start + *span);
+}
+
+#[test]
+fn ps5_rejects_overlapping_object_and_function_relocations() {
+    use relift_orbis_formats::elf::r;
+    let (mut p, _) = ps5_data_import(
+        "__stack_chk_guard",
+        "libkernel",
+        "libkernel",
+        r::GLOB_DAT,
+        0,
+    );
+    let d = p.elf.dynamic.as_mut().unwrap();
+    let mut rel = d.jmprel[0];
+    let mut func = d.symbols[rel.sym as usize].clone();
+    func.kind = 2;
+    rel.kind = r::JUMP_SLOT;
+    rel.sym = u32::try_from(d.symbols.len()).unwrap();
+    d.symbols.push(func);
+    d.jmprel.push(rel);
+    for delta in [0, 4] {
+        let mut candidate = p.clone();
+        candidate.elf.dynamic.as_mut().unwrap().jmprel[1].offset += delta;
+        let error = modules::bind(&mut candidate, &mut [])
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("conflicting PS5 data relocation"), "{error}");
+    }
+}
+
+#[test]
+fn ps5_object_import_uses_typed_provider_size_and_abs64_addend() {
+    use relift_orbis_formats::{
+        elf::{ET_SCE_DYNAMIC, r},
+        synth::ExportSpec,
+    };
+    let mut provider = Program::parse_at(
+        &synth::build(&Spec {
+            ps5_tags: true,
+            e_type: ET_SCE_DYNAMIC,
+            module: ("provider".into(), 1),
+            code: vec![0; 32],
+            exports: vec![ExportSpec {
+                library: "api".into(),
+                library_id: 3,
+                funcs: vec![("sample_object".into(), 8)],
+            }],
+            ..Spec::default()
+        }),
+        0x20_0000_0000,
+    )
+    .unwrap();
+    let sym = provider
+        .elf
+        .dynamic
+        .as_mut()
+        .unwrap()
+        .symbols
+        .iter_mut()
+        .find(|s| s.nid.is_some())
+        .unwrap();
+    sym.kind = 1;
+    sym.size = 8;
+    for (kind, addend, expected) in [(r::GLOB_DAT, 3, 8), (r::X86_64_64, 3, 11)] {
+        let (mut p, slot) = ps5_data_import("sample_object", "api", "provider", kind, addend);
+        modules::bind(&mut p, &mut [provider.clone()]).unwrap();
+        assert_eq!(ps5_slot(&p, slot), provider.entry() + expected);
+        assert!(p.imports.is_empty());
+    }
+
+    let (mut p, _) = ps5_data_import("sample_object", "api", "provider", r::GLOB_DAT, 0);
+    let d = p.elf.dynamic.as_mut().unwrap();
+    d.symbols[d.jmprel[0].sym as usize].size = 9;
+    let reason = modules::bind(&mut p, &mut [provider])
+        .unwrap_err()
+        .to_string();
+    assert!(reason.contains("size"), "{reason}");
 }
 
 #[test]

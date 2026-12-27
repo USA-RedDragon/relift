@@ -1818,6 +1818,41 @@ static uint64_t key_worker_fn(rl_ctx *c, uint8_t *mem);
 static uint64_t key_destructor_fn(rl_ctx *c, uint8_t *mem);
 
 enum { KEY_WORKER = CODE + 0x460, KEY_DESTRUCTOR = CODE + 0x470, KEY_LOG = DATA + 0x1800 };
+static uint64_t data_guard_companion_fn(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t from_main = c->r[RL_X64_RDI];
+    uint64_t from_companion = rl_ld64(mem, DATA + 0x980);
+    c->r[RL_X64_RAX] = from_main == from_companion &&
+                       rl_ld64(mem, from_companion) != 0 && rl_ld64(mem, from_companion + 56) != 0;
+    return pop64(c, mem);
+}
+
+static uint64_t data_guard_entry_fn(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t addr = rl_ld64(mem, DATA + 0x978);
+    uint64_t valid = rl_orbis_call_guest(c, CODE + 0x8b0, addr, 0, 0);
+    c->r[RL_X64_RDI] = valid == 1 && rl_ld64(mem, addr) != 0 ? 43 : 44;
+    CALL_SLOT(SLOT_EXIT, CODE + 0x881, CODE + 0x880);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+static uint64_t data_import_entry_fn(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t argv0 = rl_ld64(mem, c->r[RL_X64_RDI] + 8);
+    uint64_t name = rl_ld64(mem, DATA + 0x970);
+    uint64_t target = rl_ld64(mem, DATA + 0x988);
+    uint8_t mode = rl_ld8(mem, DATA + 0x990);
+    if (mode) {
+        fputs("guest reached the data use\n", stderr);
+        if (mode == 1)
+            c->r[RL_X64_RAX] = rl_ld64(mem, target + RL_ORBIS_PAGE);
+        else
+            rl_st64(mem, target + 2 * RL_ORBIS_PAGE + 8, 0x55);
+    }
+    c->r[RL_X64_RDI] = name == argv0 && rl_ld8(mem, name) == 's' ? 45 : 46;
+    CALL_SLOT(SLOT_EXIT, CODE + 0x8c1, CODE + 0x8c0);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
 
 static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
@@ -1834,6 +1869,9 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x500, 0x30, 0, submit_fn },
     { CODE + 0x600, 0x50, 0, video_open_fn },
     { CODE + 0x700, 0x80, 0, video_scanout_fn },
+    { CODE + 0x880, 0x10, 0, data_guard_entry_fn },
+    { CODE + 0x8b0, 0x10, 0, data_guard_companion_fn },
+    { CODE + 0x8c0, 0x10, 0, data_import_entry_fn },
     { CODE + 0x900, 0x30, 0, tls_lookup_fn },
     { CODE + 0xa00, 0x60, 0, video_output_status_fn },
     { CODE + 0xb00, 0x40, 0, tess_state_fn },
@@ -2081,6 +2119,86 @@ static int run_it(void *a)
     if (r->reports)
         rl_report_set_dir(r->reports);
     return rl_orbis_run(r->p);
+}
+
+TEST(orbis_ps5_stack_guard_is_initialized_before_both_modules_read_it)
+{
+    rl_orbis_segment segs[3];
+    fill_segments(segs);
+    const uint64_t guard = DATA + 2 * RL_ORBIS_PAGE;
+    segs[2] = (rl_orbis_segment){ .addr = guard, .size = RL_ORBIS_PAGE, .prot = RL_ORBIS_PROT_READ };
+    rl_st64(g_data, 0x978, guard);
+    rl_st64(g_data, 0x980, guard);
+    const rl_orbis_import imports[] = { { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" } };
+    rl_orbis_program p = make_program(segs, imports, 1, NULL, 0);
+    p.entry = CODE + 0x880;
+    p.segment_count = 3;
+    p.stack_guard = guard;
+    run_args a = { &p, NULL };
+    char out[4096];
+    int status = in_child(run_it, &a, out, sizeof out);
+    rl_st64(g_data, 0x978, 0);
+    rl_st64(g_data, 0x980, 0);
+    CHECK_EQ(status, 43);
+}
+
+TEST(orbis_ps5_unresolved_data_stops_only_when_accessed)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const uint64_t missing = DATA + 2 * RL_ORBIS_PAGE;
+    const uint64_t name = DATA + 0x970;
+    const char msg[] = "orbis-data: unresolved data import missing_alpha (api/absent)\n";
+    const char other[] = "orbis-data: unresolved data import missing_beta (api/absent)\n";
+    const rl_orbis_missing_data objects[] = {
+        { missing, 2 * RL_ORBIS_PAGE, msg, sizeof msg - 1 },
+        { missing + 2 * RL_ORBIS_PAGE, RL_ORBIS_PAGE, other, sizeof other - 1 },
+    };
+    const rl_orbis_import imports[] = { { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" } };
+    const char *argv[] = { "sample" };
+    rl_orbis_program p = make_program(segs, imports, 1, argv, 1);
+    p.entry = CODE + 0x8c0;
+    p.progname = name;
+    p.missing_data = objects;
+    p.missing_data_count = sizeof objects / sizeof objects[0];
+    run_args a = { &p, NULL };
+    char out[4096];
+    rl_st64(g_data, 0x988, missing);
+    int statuses[3];
+    bool named_stop[2];
+    for (uint8_t mode = 0; mode < 3; mode++) {
+        T_SCOPED_DIR(dir);
+        CHECK(t_scoped_dir_make(&dir, "orbis-data-XXXXXX"));
+        a.reports = dir.path;
+        g_data[0x990] = mode;
+        statuses[mode] = in_child(run_it, &a, out, sizeof out);
+        if (mode) {
+            bool stop_report = false;
+            DIR *files = opendir(dir.path);
+            CHECK(files != NULL);
+            struct dirent *e;
+            while ((e = readdir(files))) {
+                if (strncmp(e->d_name, "relift-stop-", 12) != 0)
+                    continue;
+                char path[PATH_MAX + 256], text[1024];
+                snprintf(path, sizeof path, "%s/%s", dir.path, e->d_name);
+                FILE *file = fopen(path, "rb");
+                if (!file)
+                    continue;
+                text[fread(text, 1, sizeof text - 1, file)] = 0;
+                fclose(file);
+                stop_report |= strstr(text, mode == 1 ? msg : other) != NULL;
+            }
+            closedir(files);
+            named_stop[mode - 1] = strstr(out, "guest reached the data use") && stop_report;
+        }
+    }
+    rl_st64(g_data, 0x988, 0);
+    g_data[0x990] = 0;
+    CHECK_EQ(statuses[0], 45);
+    CHECK_EQ(statuses[1], 70);
+    CHECK_EQ(statuses[2], 70);
+    CHECK(named_stop[0] && named_stop[1]);
 }
 
 TEST(orbis_ps5_agc_appends_dcb_packets_in_order_at_the_cursor)

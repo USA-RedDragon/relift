@@ -280,6 +280,12 @@ typedef struct rl_orbis_graphics {
     uint32_t raw_pair, raw_base_lshift, raw_size_word, raw_size_rshift, raw_size_lshift;
 } rl_orbis_graphics;
 
+typedef struct rl_orbis_missing_data {
+    uint64_t addr, size;
+    const char *message;
+    size_t message_size;
+} rl_orbis_missing_data;
+
 /** @brief Everything the start needs of a lifted program. */
 typedef struct rl_orbis_program {
     /** @brief Name for reports. */
@@ -296,6 +302,10 @@ typedef struct rl_orbis_program {
     uint64_t tls_init, tls_init_size, tls_size, tls_align;
     /** @brief The proc param address, or 0. */
     uint64_t proc_param;
+    uint64_t stack_guard;
+    uint64_t progname;
+    const rl_orbis_missing_data *missing_data;
+    size_t missing_data_count;
     /** @brief The PLT slots to fill. */
     const rl_orbis_import *imports;
     /** @brief Number of imports. */

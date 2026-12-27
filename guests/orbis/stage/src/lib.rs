@@ -155,7 +155,7 @@ fn build(
         return Err("Orbis builds support native targets without mods".into());
     }
     let load_row = ui.row("");
-    let (project, companions, encrypted) = track(
+    let (project, companions, encrypted, data_bindings) = track(
         ui,
         load_row,
         "load",
@@ -167,8 +167,8 @@ fn build(
                 Some(path) => modules::load(&project.program, Path::new(path))?,
                 None => (Vec::new(), 0),
             };
-            modules::bind(&mut project.program, &mut companions)?;
-            Ok::<_, BoxError>((project, companions, encrypted))
+            let data_bindings = modules::bind(&mut project.program, &mut companions)?;
+            Ok::<_, BoxError>((project, companions, encrypted, data_bindings))
         },
     )?;
     ui.done(
@@ -202,6 +202,18 @@ fn build(
             || encrypted != 0)
     {
         return Err("native-x64-unavailable: need one decrypted module on Linux x86-64".into());
+    }
+    for (_, _, name) in &data_bindings.missing {
+        ui.summary(&Line::new().text(format!(
+            "warning: unresolved PS5 data import {name}; stops if accessed"
+        )));
+    }
+    if native
+        && (data_bindings.guard.is_some()
+            || data_bindings.progname.is_some()
+            || !data_bindings.missing.is_empty())
+    {
+        return Err("native-x64-unavailable: PS5 guest data imports need the lifted runner".into());
     }
     let ordered = tk.weakly_ordered();
     let tool = tk.lift_hash(STAGE.key);
@@ -331,7 +343,7 @@ fn build(
             &shaders,
             &title,
             app.as_deref(),
-            &segs,
+            (&segs, &data_bindings),
             &imports,
             &units,
         )?;
@@ -417,8 +429,9 @@ struct Segment {
     bytes: Vec<u8>,
 }
 
+const PAGE: u64 = 0x4000;
+
 fn segments(p: &Program) -> Result<Vec<Segment>, BoxError> {
-    const PAGE: u64 = 0x4000;
     let mut pages = std::collections::BTreeMap::new();
     for s in &p.elf.segments {
         if !matches!(s.kind, elf::PT_LOAD | elf::PT_SCE_RELRO) || s.memsz == 0 {
@@ -472,7 +485,7 @@ fn program_c(
     shaders: &shaders::Shaders,
     title: &str,
     app: Option<&str>,
-    segs: &[Segment],
+    (segs, data_bindings): (&[Segment], &modules::DataBindings),
     imports: &[relift_orbis::Import],
     units: &[String],
 ) -> Result<String, BoxError> {
@@ -518,7 +531,34 @@ extern int relift_info_main(void);
             s.prot
         )?;
     }
+    for (addr, prot) in [
+        (data_bindings.guard, "RL_ORBIS_PROT_READ"),
+        (
+            data_bindings.progname,
+            "RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE",
+        ),
+    ] {
+        if let Some(addr) = addr {
+            writeln!(
+                c,
+                "    {{ {addr:#x}ull, {PAGE:#x}ull, NULL, 0ull, {prot} }},"
+            )?;
+        }
+    }
     c.push_str("};\n");
+    if !data_bindings.missing.is_empty() {
+        c.push_str("static const rl_orbis_missing_data missing_data[] = {\n");
+        for (addr, size, name) in &data_bindings.missing {
+            let message = format!("orbis-data: unresolved data import {name}\n");
+            writeln!(
+                c,
+                "    {{ {addr:#x}ull, {size:#x}ull, {}, {}u }},",
+                c_string(&message),
+                message.len()
+            )?;
+        }
+        c.push_str("};\n");
+    }
     let bound = if imports.is_empty() {
         "NULL"
     } else {
@@ -557,6 +597,19 @@ extern int relift_info_main(void);
         r#"    const rl_orbis_program program = {
 "#,
     );
+    if let Some(addr) = data_bindings.guard {
+        writeln!(c, "        .stack_guard = {addr:#x}ull,")?;
+    }
+    if let Some(addr) = data_bindings.progname {
+        writeln!(c, "        .progname = {addr:#x}ull,")?;
+    }
+    if !data_bindings.missing.is_empty() {
+        writeln!(
+            c,
+            "        .missing_data = missing_data, .missing_data_count = {},",
+            data_bindings.missing.len()
+        )?;
+    }
     if let Some(s) = p.elf.segment(elf::PT_TLS) {
         writeln!(
             c,
@@ -590,7 +643,9 @@ extern int relift_info_main(void);
 }}"#,
         c_string(title),
         optional(app),
-        segs.len(),
+        segs.len()
+            + usize::from(data_bindings.guard.is_some())
+            + usize::from(data_bindings.progname.is_some()),
         p.entry(),
         imports.len(),
         if dual { 1 } else { units.len() },

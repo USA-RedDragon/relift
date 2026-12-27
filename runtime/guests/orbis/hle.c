@@ -32,6 +32,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include "fault_exit.h"
+#include <sys/stat.h>
+#endif
 
 typedef struct bound {
     uint64_t nid;
@@ -43,7 +49,39 @@ typedef struct bound {
 static bound *g_bound;
 static size_t g_nbound;
 static const rl_orbis_program *g_agc;
+static const rl_orbis_program *g_data_faults;
+static unsigned g_data_fault_readers;
 static pthread_mutex_t g_submit = PTHREAD_MUTEX_INITIALIZER;
+
+static bool data_fault(const rl_fault *f)
+{
+    if (f->guard_slot)
+        return false;
+    __atomic_add_fetch(&g_data_fault_readers, 1, __ATOMIC_SEQ_CST);
+    const rl_orbis_program *p = __atomic_load_n(&g_data_faults, __ATOMIC_SEQ_CST);
+    for (size_t i = 0; p && i < p->missing_data_count; i++) {
+        const rl_orbis_missing_data *d = &p->missing_data[i];
+        if (f->guest_addr - d->addr >= d->size)
+            continue;
+#if defined(_WIN32)
+        rl_emergency_report(d->message);
+        HANDLE sink = GetStdHandle(STD_ERROR_HANDLE);
+        if (GetFileType(sink) == FILE_TYPE_DISK) {
+            DWORD written;
+            (void)WriteFile(sink, d->message, (DWORD)d->message_size, &written, NULL);
+        }
+        (void)TerminateProcess(GetCurrentProcess(), 70);
+        _Exit(70);
+#else
+        struct stat st;
+        if (fstat(STDERR_FILENO, &st) == 0 && S_ISREG(st.st_mode))
+            (void)write(STDERR_FILENO, d->message, d->message_size);
+        rl_signal_stop(d->message, d->message_size);
+#endif
+    }
+    __atomic_sub_fetch(&g_data_fault_readers, 1, __ATOMIC_SEQ_CST);
+    return false;
+}
 
 bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm)
 {
@@ -593,6 +631,23 @@ static int start(const rl_orbis_program *p)
         if (s->data_size && (!s->data || !rl_orbis_write(s->addr, s->data, s->data_size)))
             return 64 + 2;
     }
+    for (size_t i = 0; i < p->missing_data_count; i++) {
+        const rl_orbis_missing_data *d = &p->missing_data[i];
+        if (rl_orbis_map_fixed(d->addr, d->size, 0) != 0)
+            rl_stop("orbis-data", "could not reserve inaccessible data import: %s", d->message);
+    }
+    if (p->missing_data_count) {
+        if (!rl_fault_installed() || !rl_fault_add_hook(data_fault))
+            rl_stop("orbis-data", "could not install the missing data fault handler");
+        __atomic_store_n(&g_data_faults, p, __ATOMIC_SEQ_CST);
+    }
+    if (p->stack_guard) {
+        uint8_t guard[64];
+        if (!rl_host_random(guard, sizeof guard))
+            rl_stop("orbis-data", "could not initialize __stack_chk_guard with host entropy");
+        if (!rl_orbis_write(p->stack_guard, guard, sizeof guard))
+            rl_stop("orbis-data", "could not write the guest __stack_chk_guard object");
+    }
     rl_orbis_set_tls_template(p->tls_init, p->tls_init_size, p->tls_size, p->tls_align);
     rl_orbis_set_proc_param(p->proc_param);
     g_agc = p->gfx10 ? p : NULL;
@@ -626,6 +681,11 @@ static int start(const rl_orbis_program *p)
         return 64 + 8;
     for (int i = 0; i < argc; i++)
         strs[i] = push_string(&top, p->argv[i]);
+    if (p->progname) {
+        uint64_t name = argc ? strs[0] : push_string(&top, "");
+        if (!rl_orbis_write(p->progname, &name, sizeof name))
+            rl_stop("orbis-data", "could not write the guest __progname object");
+    }
     uint64_t words = 1 + (uint64_t)argc + 1 + 1 + 1;
     top = (top - words * 8) & ~15ull;
     uint64_t block = top;
@@ -658,6 +718,11 @@ static int run_program(void *arg)
     if (p->gfx10)
         rl_orbis_videoout_title(p->name);
     int r = start(p);
+    if (p->missing_data_count) {
+        __atomic_store_n(&g_data_faults, NULL, __ATOMIC_SEQ_CST);
+        while (__atomic_load_n(&g_data_fault_readers, __ATOMIC_SEQ_CST))
+            rl_host_yield();
+    }
     if (p->gfx10)
         rl_orbis_videoout_reset();
     pthread_mutex_lock(&g_submit);
