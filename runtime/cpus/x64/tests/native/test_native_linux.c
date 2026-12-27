@@ -1,0 +1,122 @@
+/** @file Standalone Linux x86-64 native transition test. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include <relift/x64/native.h>
+
+#include <assert.h>
+#include <asm/prctl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+extern const uint8_t start[], first[], resume[], last[], end[];
+__asm__(".pushsection .text\n"
+        "start: movq %rax, (%rsp)\n"
+        "first: ud2; .fill 4,1,0x90\n"
+        "resume: adcq $0, %r14; cld\n"
+        "last: ud2\n"
+        "end: nop\n"
+        ".popsection");
+
+static uint64_t stack[17];
+static unsigned calls;
+static uint32_t host_mxcsr;
+static uint16_t host_fcw;
+static uint8_t host_stack[65536];
+static volatile sig_atomic_t forwarded;
+
+static void prior(int sig)
+{
+    forwarded = sig == SIGILL;
+}
+
+static int dispatch(rl_ctx *c, uint8_t *mem, uint64_t arg)
+{
+    stack_t ss;
+    sigset_t mask;
+    unsigned long flags;
+    __asm__ volatile("pushfq; popq %0" : "=r"(flags));
+    assert(!(flags & 0x400));
+    assert(sigaltstack(NULL, &ss) == 0 && !(ss.ss_flags & SS_ONSTACK));
+    assert(ss.ss_sp == host_stack);
+    assert(!raise(SIGILL) && forwarded);
+    assert(sigprocmask(SIG_SETMASK, NULL, &mask) == 0 && !sigismember(&mask, SIGILL));
+    assert(!mem && c->r[4] == (uintptr_t)&stack[16]);
+    assert(c->mxcsr == 0x3f80 && c->fcw == 0x77f && c->xmm[5] == 77 && c->ymmh[6] == 88 && c->st[7] == 99);
+    uint32_t mxcsr;
+    uint16_t fcw;
+    __asm__ volatile("stmxcsr %0; fnstcw %1" : "=m"(mxcsr), "=m"(fcw));
+    assert(mxcsr == host_mxcsr && fcw == host_fcw);
+    if (!calls++) {
+        assert(arg == 0x1234567887654321 && c->pc == (uintptr_t)resume);
+        assert(stack[16] == 0xfeed000000000000);
+        for (unsigned i = 0; i < 16; ++i)
+            if (i != 4) {
+                assert(c->r[i] == 0xfeed000000000000 + i);
+                c->r[i] = 0xbad0000000000000 + i;
+            }
+        assert(rl_x64_rflags(c) == 0xed6);
+        c->cf = 1;
+        __asm__ volatile("ldmxcsr %0; fldcw %1" : : "m"(c->mxcsr), "m"(c->fcw));
+        return 0;
+    }
+    assert(!arg && c->pc == (uintptr_t)end && c->r[1] == c->pc);
+    assert(c->r[11] == rl_x64_rflags(c) && c->r[11] == 0x286);
+    for (unsigned i = 0; i < 16; ++i)
+        if (i != 1 && i != 4 && i != 11)
+            assert(c->r[i] == 0xbad0000000000000 + i + (i == 14));
+    __asm__ volatile("ldmxcsr %0; fldcw %1" : : "m"(c->mxcsr), "m"(c->fcw));
+    return 37;
+}
+
+int main(void)
+{
+    rl_ctx c = {.pc = (uintptr_t)start, .pf = 1, .af = 1, .zf = 1, .sf = 1, .df = 1, .of = 1, .if_ = 1,
+                .mxcsr = 0x3f80, .fcw = 0x77f, .xmm[5] = 77, .ymmh[6] = 88, .st[7] = 99};
+    for (unsigned i = 0; i < 16; ++i)
+        c.r[i] = 0xfeed000000000000 + i;
+    c.r[4] = (uintptr_t)&stack[16];
+    memset(stack, 0xa5, sizeof(stack));
+    const rl_x64_native_site sites[] = {{(uintptr_t)first, (uintptr_t)resume, 0x1234567887654321},
+                                        {(uintptr_t)last, (uintptr_t)end, 0}};
+    sigset_t blocked, original;
+    sigemptyset(&blocked);
+    sigaddset(&blocked, SIGILL);
+    assert(!sigprocmask(SIG_BLOCK, &blocked, &original));
+    assert(rl_x64_native_run(&c, NULL, sites, 2, dispatch) == -1);
+    assert(!calls && stack[16] == 0xa5a5a5a5a5a5a5a5);
+    assert(!sigprocmask(SIG_SETMASK, &original, NULL));
+    const rl_x64_native_site unpatched = {(uintptr_t)start, (uintptr_t)first, 0};
+    assert(rl_x64_native_run(&c, NULL, &unpatched, 1, dispatch) == -1);
+    assert(!calls && stack[16] == 0xa5a5a5a5a5a5a5a5);
+    if (!syscall(SYS_arch_prctl, ARCH_SET_CPUID, 0UL)) {
+        int rc = rl_x64_native_run(&c, NULL, sites, 2, dispatch);
+        assert(!syscall(SYS_arch_prctl, ARCH_SET_CPUID, 1UL));
+        assert(rc == -1 && !calls && stack[16] == 0xa5a5a5a5a5a5a5a5);
+        puts("native x64: disabled CPUID refused");
+    }
+    struct sigaction host = {.sa_handler = prior}, saved, restored;
+    stack_t ss = {.ss_sp = host_stack, .ss_size = sizeof(host_stack)}, old;
+    assert(!sigaction(SIGILL, &host, &saved) && !sigaltstack(&ss, &old));
+    rl_ctx unexpected = c;
+    unexpected.pc = (uintptr_t)first;
+    unexpected.r[4] = 1;
+    assert(rl_x64_native_run(&unexpected, NULL, sites + 1, 1, dispatch) == -1);
+    assert(!calls && !forwarded && unexpected.pc == (uintptr_t)first && unexpected.r[4] == 1);
+    __asm__ volatile("stmxcsr %0; fnstcw %1" : "=m"(host_mxcsr), "=m"(host_fcw));
+    assert(rl_x64_native_run(&c, NULL, sites, 2, dispatch) == 37);
+    assert(calls == 2);
+    uint32_t mxcsr;
+    uint16_t fcw;
+    __asm__ volatile("stmxcsr %0; fnstcw %1" : "=m"(mxcsr), "=m"(fcw));
+    assert(mxcsr == host_mxcsr && fcw == host_fcw);
+    assert(!sigaction(SIGILL, &saved, &restored) && restored.sa_handler == prior);
+    assert(!sigaltstack(&old, &ss) && ss.ss_sp == host_stack);
+    for (unsigned i = 0; i < 16; ++i)
+        assert(stack[i] == 0xa5a5a5a5a5a5a5a5);
+    puts("native x64: blocked SIGILL refused; import and syscall round trip passed");
+    return 0;
+}

@@ -1,0 +1,202 @@
+/**
+ * @file native_linux.c
+ * @brief Linux x86-64 integer-only transitions through paired signal returns.
+ *
+ * The first UD2 saves the host continuation and enters the guest via sigreturn.
+ * The second returns to that continuation before any service runs. Neither transition
+ * spills to the guest stack. The kernel round-trips the interrupted extended state;
+ * the admitted guest cannot observe or modify it. Guest FP lives only in rl_ctx.
+ */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include <relift/x64/native.h>
+
+#if defined(__linux__) && defined(__x86_64__) && !defined(__ILP32__)
+#include <asm/prctl.h>
+#include <cpuid.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/syscall.h>
+#include <ucontext.h>
+#include <unistd.h>
+
+static const int registers[] = {
+    REG_RAX, REG_RCX, REG_RDX, REG_RBX, REG_RSP, REG_RBP, REG_RSI, REG_RDI,
+    REG_R8, REG_R9, REG_R10, REG_R11, REG_R12, REG_R13, REG_R14, REG_R15,
+};
+
+typedef struct {
+    gregset_t host;
+    sigset_t host_mask;
+    sigset_t guest_mask;
+    rl_ctx *ctx;
+    uintptr_t gate;
+    volatile sig_atomic_t running;
+} native_frame;
+
+static _Thread_local native_frame *active;
+static atomic_flag busy = ATOMIC_FLAG_INIT;
+static struct sigaction previous;
+static _Alignas(64) uint8_t alternate[65536];
+
+/** @brief Require the Linux signal ABI and OS-managed x87/SSE state before entering code. */
+static unsigned state_mask(void)
+{
+    unsigned a, b, c, d;
+    if (syscall(SYS_arch_prctl, ARCH_GET_CPUID, 0UL) != 1 || !__get_cpuid(1, &a, &b, &c, &d) ||
+        !(c & bit_XSAVE) || !(c & bit_OSXSAVE) || !(d & bit_SSE2))
+        return 0;
+    __asm__ volatile("xgetbv" : "=a"(a), "=d"(d) : "c"(0));
+    return (a & 3) == 3 ? a & 7 : 0;
+}
+
+/** @brief Only arithmetic flags and DF change in the admitted instruction set. RF on #UD is synthetic. */
+static void capture(rl_ctx *c, const greg_t *g)
+{
+    for (unsigned i = 0; i < 16; ++i)
+        c->r[i] = (uint64_t)g[registers[i]];
+    c->pc = (uint64_t)g[REG_RIP];
+    unsigned flags = (unsigned)g[REG_EFL];
+    c->cf = flags & 1;
+    c->pf = flags >> 2 & 1;
+    c->af = flags >> 4 & 1;
+    c->zf = flags >> 6 & 1;
+    c->sf = flags >> 7 & 1;
+    c->df = flags >> 10 & 1;
+    c->of = flags >> 11 & 1;
+}
+
+static void redirect(int sig, siginfo_t *info, void *context)
+{
+    native_frame *f = active;
+    ucontext_t *uc = context;
+    greg_t *g = uc->uc_mcontext.gregs;
+    if (f && info->si_code == ILL_ILLOPN) {
+        if (f->running) {
+            capture(f->ctx, g);
+            for (int i = 0; i <= REG_EFL; ++i)
+                g[i] = f->host[i];
+            uc->uc_sigmask = f->host_mask;
+            f->running = 0;
+            return;
+        }
+        if ((uintptr_t)g[REG_RIP] == f->gate) {
+            for (int i = 0; i <= REG_EFL; ++i)
+                f->host[i] = g[i];
+            f->host[REG_RIP] += 2;
+            f->host[REG_EFL] &= ~0x10000;
+            for (unsigned i = 0; i < 16; ++i)
+                g[registers[i]] = (greg_t)f->ctx->r[i];
+            g[REG_RIP] = (greg_t)f->ctx->pc;
+            g[REG_EFL] = (greg_t)rl_x64_rflags(f->ctx);
+            uc->uc_sigmask = f->guest_mask;
+            f->running = 1;
+            return;
+        }
+    }
+    if (previous.sa_handler == SIG_DFL) {
+        sigaction(sig, &previous, NULL);
+        raise(sig);
+    } else if (previous.sa_handler != SIG_IGN) {
+        if (previous.sa_flags & SA_SIGINFO)
+            previous.sa_sigaction(sig, info, context);
+        else
+            previous.sa_handler(sig);
+    }
+}
+
+/** @brief Protect host FP state even if a service changes rounding modes or sticky bits. */
+static int service(unsigned mask, rl_ctx *c, uint8_t *mem, uint64_t arg, int (*dispatch)(rl_ctx *, uint8_t *, uint64_t))
+{
+    _Alignas(64) uint8_t state[832] = {0};
+    __asm__ volatile("xsave64 %0" : "+m"(state) : "a"(mask), "d"(0));
+    int result = dispatch(c, mem, arg);
+    __asm__ volatile("xrstor64 %0" : : "m"(state), "a"(mask), "d"(0) : "memory");
+    return result;
+}
+
+/** @brief Borrow signal facilities only for the native interval, never for a service call. */
+static int enter(native_frame *f)
+{
+    if (sigprocmask(SIG_SETMASK, NULL, &f->host_mask) || sigismember(&f->host_mask, SIGILL))
+        return -1;
+    struct sigaction action = {.sa_sigaction = redirect, .sa_flags = SA_SIGINFO | SA_ONSTACK};
+    sigfillset(&action.sa_mask);
+    stack_t old, stack = {.ss_sp = alternate, .ss_size = sizeof(alternate)};
+    if (sigaltstack(&stack, &old))
+        return -1;
+    int result = sigaction(SIGILL, &action, &previous);
+    if (!result) {
+        active = f;
+        __asm__ volatile("leaq 1f(%%rip), %%rax; movq %%rax, %0; 1: ud2" : "=m"(f->gate) : : "rax", "memory");
+        active = NULL;
+        result = sigaction(SIGILL, &previous, NULL);
+    }
+    return sigaltstack(&old, NULL) ? -1 : result;
+}
+
+static int execute(native_frame *f, unsigned mask, uint8_t *mem, const rl_x64_native_site *sites, size_t count,
+                   int (*dispatch)(rl_ctx *, uint8_t *, uint64_t))
+{
+    rl_ctx *c = f->ctx;
+    const char *option = getenv("RELIFT_X64_NATIVE_TRACE");
+    int trace = option && !strcmp(option, "1");
+    for (size_t i = 0; i < count; ++i) {
+        const rl_x64_native_site *site = &sites[i];
+        if (!c->pc || c->pc > site->pc || c->tf || c->rf || c->ac || c->nt || c->iopl)
+            return -1;
+        if (enter(f) || c->pc != site->pc)
+            return -1;
+        c->pc = site->next;
+        if (!site->arg) {
+            c->r[1] = c->pc;
+            c->r[11] = rl_x64_rflags(c);
+        }
+        if (trace)
+            fputs("native-x64: boundary\n", stderr);
+        int result = service(mask, c, mem, site->arg, dispatch);
+        if (result)
+            return result;
+        if (c->pc != site->next)
+            return -1;
+    }
+    return -1;
+}
+#endif
+
+int rl_x64_native_run(rl_ctx *c, uint8_t *mem, const rl_x64_native_site *sites, size_t count,
+                      int (*dispatch)(rl_ctx *, uint8_t *, uint64_t))
+{
+#if defined(__linux__) && defined(__x86_64__) && !defined(__ILP32__)
+    unsigned mask = state_mask();
+    native_frame frame = {.ctx = c};
+    if (!mask || !c || !sites || !count || !dispatch)
+        return -1;
+    for (size_t i = 0; i < count; ++i) {
+        const uint8_t *pc = (const uint8_t *)(uintptr_t)sites[i].pc;
+        if (!pc || sites[i].next <= sites[i].pc || sites[i].next - sites[i].pc < 2 ||
+            (i && sites[i].pc < sites[i - 1].next) || pc[0] != 0x0f || pc[1] != 0x0b)
+            return -1;
+    }
+    if (atomic_flag_test_and_set(&busy))
+        return -1;
+    sigfillset(&frame.guest_mask);
+    sigdelset(&frame.guest_mask, SIGILL);
+    sigdelset(&frame.guest_mask, SIGSEGV);
+    sigdelset(&frame.guest_mask, SIGBUS);
+    sigdelset(&frame.guest_mask, SIGFPE);
+    int result = execute(&frame, mask, mem, sites, count, dispatch);
+    atomic_flag_clear(&busy);
+    return result;
+#else
+    (void)c;
+    (void)mem;
+    (void)sites;
+    (void)count;
+    (void)dispatch;
+    return -1;
+#endif
+}

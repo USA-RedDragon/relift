@@ -1,0 +1,28 @@
+/** @file relift/x64/native.h
+ * @brief Entry to closed, preplanned x86-64 integer code on Linux.
+ */
+#ifndef RELIFT_X64_NATIVE_H
+#define RELIFT_X64_NATIVE_H
+
+#include <relift/x64/abi.h>
+
+/** @brief A planned UD2 at host address pc; next skips the whole original instruction. */
+typedef struct {
+    uint64_t pc;
+    uint64_t next;
+    /** @brief Zero for SYSCALL, otherwise the guest import slot. */
+    uint64_t arg;
+} rl_x64_native_site;
+
+/**
+ * @brief Run a single straight-line entry at host address c->pc with sites in execution order.
+ *
+ * The caller supplies immutable RX code and proves the entry and each continuation. No guest
+ * SIMD, FP, segment or untranslatable memory access is permitted. Only one run may own SIGILL.
+ * Dispatch runs on the host stack with the original mem and site arg. It must return nonzero
+ * to stop (returned verbatim), or leave c->pc at next to resume. Bridge failures return -1.
+ */
+RL_RUNTIME_API int rl_x64_native_run(rl_ctx *c, uint8_t *mem, const rl_x64_native_site *sites, size_t count,
+                                     int (*dispatch)(rl_ctx *, uint8_t *, uint64_t));
+
+#endif
