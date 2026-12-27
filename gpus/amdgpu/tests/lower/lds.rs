@@ -109,6 +109,37 @@ fn run_spv(spv: &[u32], o: &Options) -> relift_gpu_spvi::group::Done {
     .unwrap()
 }
 #[test]
+fn addtid_uses_low_m0_and_wave_local_lane() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.workgroup.as_mut().unwrap().lds_blocks = 1;
+    let p = Isa::Ps5
+        .decode_all(&[
+            0x7e140500, 0x8f7c820a, 0x887cf47c, 0xdac00100, 0x0, 0xbf8a0000, 0x897cff7c, 0x80,
+            0xdac40100, 0x3000000, 0x34020082, 0xdc708000, 0x301, 0xbf810000,
+        ])
+        .unwrap();
+    let mut done = run_spv(&Isa::Ps5.lower(&p, &o).unwrap(), &o);
+    for lane in 0..64u64 {
+        assert_eq!(done.mem.read(0x100000 + 4 * lane, 4), lane ^ 32);
+    }
+    let fault = 0x10000 + 4 * u64::from(ABI_FAULT);
+    assert_eq!(done.mem.read(fault, 4), 0);
+    for (base, offset, why) in [
+        (1, 3, relift_gpu_amdgpu::lower::fault::MISALIGNED),
+        (0, 512, relift_gpu_amdgpu::lower::fault::OUTSIDE),
+    ] {
+        let code = prog(&[
+            sop1(3, M0, int(base)),
+            vec![0xdac40000 | offset, 0x03000000],
+        ]);
+        let p = Isa::Ps5.decode_all(&code).unwrap();
+        let mut done = run_spv(&Isa::Ps5.lower(&p, &o).unwrap(), &o);
+        assert_eq!(done.mem.read(fault, 4), u64::from(why));
+    }
+}
+
+#[test]
 fn integer_extrema_and_bits_are_atomic_across_waves() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
     let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);

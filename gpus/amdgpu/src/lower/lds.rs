@@ -53,9 +53,11 @@ impl Tx {
             "DS_OR_B32" | "DS_OR_RTN_B32" => Some(op::ATOMIC_OR),
             _ => None,
         };
+        let addtid = i.isa == crate::Isa::Ps5
+            && matches!(i.name(), "DS_READ_ADDTID_B32" | "DS_WRITE_ADDTID_B32");
         let (width, pair) = match i.name() {
             "DS_READ_B32" | "DS_WRITE_B32" => (1, false),
-            _ if float || atomic.is_some() => (1, false),
+            _ if addtid || float || atomic.is_some() => (1, false),
             "DS_READ_B64" | "DS_WRITE_B64" => (2, false),
             "DS_READ_B128" | "DS_WRITE_B128" => (4, false),
             "DS_READ2_B32" | "DS_WRITE2_B32" => (1, true),
@@ -72,7 +74,14 @@ impl Tx {
         let ptr = self.m.t_ptr(4, self.u32t);
         let exec = self.sreg(EXEC_LO);
         self.lanes(exec, |t, lane| {
-            let base = t.vreg(f("ADDR"), lane);
+            let base = if addtid {
+                let m0 = t.sreg(124);
+                let low = t.opk(op::BITWISE_AND, m0, 0xffff);
+                let bytes = t.opk(op::SHIFT_LEFT_LOGICAL, lane, 2);
+                t.op(op::I_ADD, low, bytes)
+            } else {
+                t.vreg(f("ADDR"), lane)
+            };
             for j in 0..count {
                 let offset = if pair {
                     4 * width * if j == 0 { f("OFFSET0") } else { f("OFFSET1") }
@@ -81,7 +90,12 @@ impl Tx {
                 };
                 let address = t.opk(op::I_ADD, base, offset);
                 let align_mask = if pair { 4 * width - 1 } else { 3 };
-                let bits = t.opk(op::BITWISE_AND, address, align_mask);
+                let check = if addtid {
+                    t.op(op::BITWISE_OR, address, base)
+                } else {
+                    address
+                };
+                let bits = t.opk(op::BITWISE_AND, check, align_mask);
                 let aligned = t.testk(op::I_EQUAL, bits, 0);
                 let limit = (4 * (words - width) + 1).saturating_sub(offset);
                 let inside = t.testk(op::U_LESS_THAN, base, limit);
