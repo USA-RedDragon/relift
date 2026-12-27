@@ -4610,6 +4610,7 @@ scePthreadAttrGetstacksize	relift
 scePthreadAttrInit	relift
 scePthreadAttrSetaffinity	relift
 scePthreadAttrSetdetachstate	relift
+scePthreadAttrSetguardsize	relift
 scePthreadAttrSetinheritsched	relift
 scePthreadAttrSetschedparam	relift
 scePthreadAttrSetschedpolicy	relift
@@ -4623,6 +4624,7 @@ scePthreadCondWait	relift
 scePthreadCreate	relift
 scePthreadDetach	relift
 scePthreadEqual	relift
+scePthreadExit	relift
 scePthreadGetaffinity	relift
 scePthreadGetname	relift
 scePthreadGetprio	relift
@@ -4639,6 +4641,7 @@ scePthreadMutexUnlock	relift
 scePthreadMutexattrDestroy	relift
 scePthreadMutexattrInit	relift
 scePthreadMutexattrSettype	relift
+scePthreadOnce	relift
 scePthreadRwlockDestroy	relift
 scePthreadRwlockInit	relift
 scePthreadRwlockRdlock	relift

@@ -637,35 +637,47 @@ void rl_orbis_run_key_destructors(rl_ctx *c, rl_orbis_thread *t)
     }
 }
 
-enum { ONCE_NEEDS_INIT = 0, ONCE_IN_PROGRESS = 1, ONCE_DONE = 2 };
-
 static pthread_mutex_t g_once_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_once_cv = PTHREAD_COND_INITIALIZER;
 
-uint64_t h_pthread_once(rl_orbis_call *k)
+static int once(rl_orbis_call *k, bool ps5)
 {
-    uint32_t state;
-    if (!k->a[1] || !rl_orbis_read(k->a[0], &state, 4))
+    if (!k->a[1])
         return RL_ORBIS_EINVAL;
+    const uint32_t busy = ps5 ? 2 : 1, done = ps5 ? 1 : 2;
+    uint32_t state;
     pthread_mutex_lock(&g_once_lock);
-    while (state == ONCE_IN_PROGRESS) {
+    for (;;) {
+        if (!rl_orbis_guest_accessible(k->a[0], sizeof state, RL_VM_R) || !rl_orbis_read(k->a[0], &state, sizeof state)) {
+            pthread_mutex_unlock(&g_once_lock);
+            return RL_ORBIS_EINVAL;
+        }
+        if (state == done) {
+            pthread_mutex_unlock(&g_once_lock);
+            return 0;
+        }
+        if (!state)
+            break;
+        if (state != busy && (!ps5 || state != 3)) {
+            pthread_mutex_unlock(&g_once_lock);
+            return RL_ORBIS_EINVAL;
+        }
         pthread_cond_wait(&g_once_cv, &g_once_lock);
-        (void)rl_orbis_read(k->a[0], &state, 4);
     }
-    if (state == ONCE_DONE) {
+    if (!rl_orbis_guest_accessible(k->a[0], sizeof state, RL_VM_W) || !rl_orbis_write(k->a[0], &busy, sizeof busy)) {
         pthread_mutex_unlock(&g_once_lock);
-        return 0;
+        return RL_ORBIS_EINVAL;
     }
-    state = ONCE_IN_PROGRESS;
-    (void)rl_orbis_write(k->a[0], &state, 4);
     pthread_mutex_unlock(&g_once_lock);
     (void)rl_orbis_call_guest(k->c, k->a[1], 0, 0, 0);
-    state = ONCE_DONE;
+    k->leave = rl_orbis_pending(k->c);
+    state = k->leave && ps5 ? 0 : done;
     pthread_mutex_lock(&g_once_lock);
-    (void)rl_orbis_write(k->a[0], &state, 4);
+    bool stored = rl_orbis_guest_accessible(k->a[0], sizeof state, RL_VM_W) && rl_orbis_write(k->a[0], &state, sizeof state);
     pthread_cond_broadcast(&g_once_cv);
     pthread_mutex_unlock(&g_once_lock);
-    if (rl_orbis_pending(k->c))
-        k->leave = true;
-    return 0;
+    return stored ? 0 : RL_ORBIS_EINVAL;
 }
+
+uint64_t h_pthread_once(rl_orbis_call *k) { return (uint64_t)once(k, false); }
+uint64_t h_scePthreadOnce(rl_orbis_call *k) { return rl_orbis_sce_error(once(k, true)); }

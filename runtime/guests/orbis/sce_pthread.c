@@ -8,7 +8,7 @@ enum { SCHED_EXPLICIT = 0, SCHED_OTHER_GUEST = 2, SCHED_RR_GUEST = 3 };
 typedef struct thread_attr {
     struct thread_attr *next;
     uint64_t handle;
-    uint64_t stack, stack_addr;
+    uint64_t stack, stack_addr, guard;
     uint32_t detached;
     rl_orbis_sched sched;
     uint32_t inherit;
@@ -37,7 +37,7 @@ uint64_t h_scePthreadAttrInit(rl_orbis_call *k)
     if (!a)
         return rl_orbis_sce_error(RL_ORBIS_ENOMEM);
     rl_mutex_lock(&g_attrs_lock);
-    *a = (thread_attr){ .handle = ++g_next_attr, .stack = 2u << 20,
+    *a = (thread_attr){ .handle = ++g_next_attr, .stack = 2u << 20, .guard = RL_ORBIS_PAGE,
         .sched = { RL_ORBIS_PRIO_DEFAULT, RL_ORBIS_SCHED_FIFO, 0 }, .inherit = RL_ORBIS_SCHED_INHERIT };
     bool ok = rl_orbis_write(k->a[0], &a->handle, sizeof a->handle);
     if (ok) {
@@ -68,6 +68,16 @@ uint64_t h_scePthreadAttrDestroy(rl_orbis_call *k)
     }
     rl_mutex_unlock(&g_attrs_lock);
     return rl_orbis_sce_error(rc);
+}
+
+uint64_t h_scePthreadAttrSetguardsize(rl_orbis_call *k)
+{
+    rl_mutex_lock(&g_attrs_lock);
+    thread_attr **p = attr_slot(k->a[0]);
+    if (p)
+        (*p)->guard = k->a[1];
+    rl_mutex_unlock(&g_attrs_lock);
+    return rl_orbis_sce_error(p ? 0 : RL_ORBIS_EINVAL);
 }
 
 uint64_t h_scePthreadAttrSetstacksize(rl_orbis_call *k)
@@ -131,6 +141,7 @@ uint64_t h_scePthreadAttrGet(rl_orbis_call *k)
     if (!e) {
         (*p)->sched = info.sched;
         (*p)->stack = info.stack_size;
+        (*p)->guard = info.guard_size;
         (*p)->stack_addr = info.stack_addr;
         (*p)->inherit = info.inherit;
         (*p)->detached = info.detached;
@@ -259,7 +270,7 @@ uint64_t h_scePthreadCreate(rl_orbis_call *k)
         }
         return rl_orbis_sce_error(rc);
     }
-    thread_attr attr = { .stack = 2u << 20, .inherit = RL_ORBIS_SCHED_INHERIT };
+    thread_attr attr = { .stack = 2u << 20, .guard = RL_ORBIS_PAGE, .inherit = RL_ORBIS_SCHED_INHERIT };
     if (k->a[1]) {
         rl_mutex_lock(&g_attrs_lock);
         thread_attr **p = attr_slot(k->a[1]);
@@ -281,7 +292,20 @@ uint64_t h_scePthreadCreate(rl_orbis_call *k)
         sched.affinity = parent.affinity;
     if (attr.stack_addr)
         rl_orbis_stop("orbis-pthread", "scePthreadCreate: cannot reuse a running thread's stack");
-    return rl_orbis_sce_error(rl_orbis_thread_spawn(k, attr.stack, name, sched, attr.inherit, attr.detached != 0));
+    rl_orbis_thread_attrs launch = { .sched = sched, .stack_size = attr.stack, .guard_size = attr.guard,
+                                   .inherit = attr.inherit, .detached = attr.detached };
+    return rl_orbis_sce_error(rl_orbis_thread_spawn(k, launch, name));
+}
+
+uint64_t h_scePthreadExit(rl_orbis_call *k)
+{
+    rl_orbis_thread *t = rl_orbis_self();
+    if (!t || t->is_main)
+        rl_orbis_stop("orbis-pthread", "scePthreadExit: main-thread exit is not supported");
+    k->c->r[RL_X64_RAX] = k->a[0];
+    (void)rl_pend_exit_thread(k->c);
+    k->leave = true;
+    return 0;
 }
 
 uint64_t h_scePthreadSelf(rl_orbis_call *k) { return h_pthread_self(k); }

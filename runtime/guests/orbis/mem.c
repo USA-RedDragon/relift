@@ -271,19 +271,36 @@ void rl_orbis_release(uint64_t addr, uint64_t len)
     pthread_mutex_unlock(&g_lock);
 }
 
-uint64_t rl_orbis_stack_alloc(uint64_t size)
+uint64_t rl_orbis_stack_alloc_guarded(uint64_t size, uint64_t guard)
 {
-    size = page_up(size);
-    uint64_t a = rl_orbis_alloc(size + RL_ORBIS_PAGE, RL_ORBIS_PAGE, g_mmap_lo, g_mmap_hi, RL_ORBIS_TAG_STACK, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE);
-    if (!a)
+    if (!size || size > UINT64_MAX - (RL_ORBIS_PAGE - 1) || guard > UINT64_MAX - (RL_ORBIS_PAGE - 1))
         return 0;
+    size = page_up(size);
+    guard = page_up(guard);
+    if (size > UINT64_MAX - guard || size + guard > g_mmap_hi - g_mmap_lo)
+        return 0;
+    const uint64_t len = size + guard;
+    uint64_t a = rl_orbis_alloc(len, RL_ORBIS_PAGE, g_mmap_lo, g_mmap_hi, RL_ORBIS_TAG_STACK, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE);
+    if (!a || !guard)
+        return a;
     pthread_mutex_lock(&g_lock);
-    (void)rl_vm_set(&g_vm, a, RL_ORBIS_PAGE, RL_VM_NONE, RL_ORBIS_TAG_GUARD, RL_VM_KEEP);
+    int rc = rl_vm_set(&g_vm, a, guard, RL_VM_NONE, RL_ORBIS_TAG_GUARD, RL_VM_KEEP);
     pthread_mutex_unlock(&g_lock);
-    return a + RL_ORBIS_PAGE;
+    if (rc) {
+        rl_orbis_release(a, len);
+        return 0;
+    }
+    return a + guard;
 }
 
-void rl_orbis_stack_free(uint64_t base, uint64_t size) { rl_orbis_release(base - RL_ORBIS_PAGE, page_up(size) + RL_ORBIS_PAGE); }
+void rl_orbis_stack_free_guarded(uint64_t base, uint64_t size, uint64_t guard)
+{
+    guard = page_up(guard);
+    rl_orbis_release(base - guard, page_up(size) + guard);
+}
+
+uint64_t rl_orbis_stack_alloc(uint64_t size) { return rl_orbis_stack_alloc_guarded(size, RL_ORBIS_PAGE); }
+void rl_orbis_stack_free(uint64_t base, uint64_t size) { rl_orbis_stack_free_guarded(base, size, RL_ORBIS_PAGE); }
 
 int rl_orbis_map_fixed(uint64_t addr, uint64_t len, uint32_t prot)
 {

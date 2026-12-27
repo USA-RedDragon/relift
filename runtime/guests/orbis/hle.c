@@ -447,9 +447,6 @@ static const struct {
     { UINT64_C(0x4694092552938853), 26, "sceKernelGetModuleInfoForUnwind" },
     { UINT64_C(0x7fb28139a7f2b17a), 26, "sceKernelGetModuleInfoFromAddr" },
     { UINT64_C(0xfd84d6faa5dcdc24), 26, "sceKernelInternalMemoryGetModuleSegmentInfo" },
-    { UINT64_C(0x125f9c436d03ca75), 26, "scePthreadAttrSetguardsize" },
-    { UINT64_C(0xde483bad3d0d408b), 26, "scePthreadExit" },
-    { UINT64_C(0xd786ce00200d4c1a), 26, "scePthreadOnce" },
     { UINT64_C(0x5400dcdcc350ddc3), 26, "signal" },
 };
 
@@ -525,7 +522,7 @@ uint64_t rl_orbis_call_guest(rl_ctx *c, uint64_t fn, uint64_t a0, uint64_t a1, u
     c->r[RL_X64_RDX] = a2;
     int rc = rl_x64_call_guest(c, rl_orbis_mem(), fn);
     uint64_t v = c->r[RL_X64_RAX];
-    if (rc == RL_OK) {
+    if (rc == RL_OK || rl_common(c)->pend.kind == RL_PEND_EXIT_THREAD) {
         c->r[RL_X64_RSP] = saved_sp;
         c->pc = saved_pc;
     }

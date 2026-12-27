@@ -130,6 +130,9 @@ scePthreadAttrInit
 scePthreadAttrSetinheritsched
 scePthreadAttrSetschedparam
 scePthreadAttrSetstacksize
+scePthreadOnce
+scePthreadExit
+scePthreadAttrSetguardsize
 scePthreadCondBroadcast
 scePthreadCondDestroy
 scePthreadCondInit

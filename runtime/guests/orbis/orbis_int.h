@@ -64,12 +64,14 @@ enum { RL_ORBIS_PRIO_MIN = 256, RL_ORBIS_PRIO_MAX = 767, RL_ORBIS_PRIO_DEFAULT =
 /** @brief Snapshot of the thread attributes observable by the guest. */
 typedef struct rl_orbis_thread_attrs {
     rl_orbis_sched sched;
-    uint64_t stack_addr, stack_size;
+    uint64_t stack_addr, stack_size, guard_size;
     uint32_t inherit, detached;
 } rl_orbis_thread_attrs;
 
 /** @brief Launches a lifted routine on a new guest thread. */
-int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *name, rl_orbis_sched sched, uint32_t inherit, bool detached);
+int rl_orbis_thread_spawn(rl_orbis_call *k, rl_orbis_thread_attrs attrs, const char *name);
+uint64_t rl_orbis_stack_alloc_guarded(uint64_t size, uint64_t guard);
+void rl_orbis_stack_free_guarded(uint64_t base, uint64_t size, uint64_t guard);
 /** @brief Takes a snapshot while the target handle still refers to a live thread. */
 int rl_orbis_thread_attrs_get(uint64_t handle, rl_orbis_thread_attrs *out);
 /** @brief Reads scheduler parameters by guest thread handle. */
@@ -98,7 +100,7 @@ struct rl_orbis_thread {
     /** @brief The thread pointer FS addresses (the control block's self pointer). */
     uint64_t tp;
     /** @brief Its stack. */
-    uint64_t stack, stack_len;
+    uint64_t stack, stack_len, stack_guard;
     /** @brief The routine and argument pthread_create got. */
     uint64_t start, arg;
     /** @brief What the routine returned. */

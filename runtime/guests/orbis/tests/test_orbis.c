@@ -7,7 +7,6 @@
  * NID and an unlifted computed call, and the Jaguar CPUID mask. This binary
  * links the core, the x86-64 layer and the orbis layer only.
  */
-#include "orbis.h"
 #include "orbis_int.h"
 #include "core.h"
 #include "agc_tess.h"
@@ -170,7 +169,7 @@ static const char *const g_imports[] = {
     "scePthreadRwlockRdlock", "scePthreadRwlockUnlock", "scePthreadRwlockWrlock", "scePthreadSelf",
     "scePthreadRwlockInit", "scePthreadRwlockDestroy", "scePthreadRwlockTryrdlock", "scePthreadRwlockTrywrlock",
     "scePthreadMutexTimedlock", "scePthreadRwlockTimedrdlock", "scePthreadRwlockTimedwrlock",
-    "scePthreadYield",
+    "scePthreadYield", "scePthreadOnce", "scePthreadExit", "scePthreadAttrSetguardsize",
     "sceAudioOutOpen", "sceAudioOutOutput", "sceAudioOutClose", "sceAudioOutSetVolume",
     "sceAudioOutSetMixLevelPadSpk",
     "sceKernelCreateEqueue", "sceKernelCreateEventFlag", "sceKernelCreateSema",
@@ -902,6 +901,49 @@ static uint64_t proc_param_fn(rl_ctx *c, uint8_t *mem)
     uint64_t addr = c->r[RL_X64_RAX];
     c->r[RL_X64_RDI] = addr == TEST_PROC_PARAM && rl_ld64(mem, addr) == 0x12345678 ? 23 : 1;
     CALL_SLOT(SLOT_EXIT, CODE + 0x1e0, CODE + 0x1d0);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+#define THREAD_EXIT_VALUE UINT64_C(0xfedcba9800000007)
+
+static uint64_t guard_probe_fn(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t stack = rl_orbis_self()->stack;
+    uint64_t n = c->r[RL_X64_RDI];
+    bool valid = rl_vm_query(rl_orbis_vm(), stack).perm == RL_VM_RW;
+    for (uint64_t i = 1; i <= n; ++i) {
+        rl_vm_block info = rl_vm_query(rl_orbis_vm(), stack - i * RL_ORBIS_PAGE);
+        valid = valid && info.tag == RL_ORBIS_TAG_GUARD && info.perm == RL_VM_NONE;
+    }
+    valid = valid && rl_vm_query(rl_orbis_vm(), stack - (n + 1) * RL_ORBIS_PAGE).tag != RL_ORBIS_TAG_GUARD;
+    c->r[RL_X64_RAX] = valid;
+    return pop64(c, mem);
+}
+
+static uint64_t exit_worker_fn(rl_ctx *c, uint8_t *mem)
+{
+    c->r[RL_X64_RDI] = THREAD_EXIT_VALUE;
+    CALL_SLOT(SLOT_MISSING, CODE + 0x290, CODE + 0x280);
+    rl_st64(mem, DATA + 0x818, 1);
+    return pop64(c, mem);
+}
+
+static uint64_t exit_thread_probe_fn(rl_ctx *c, uint8_t *mem)
+{
+    c->r[RL_X64_RDI] = DATA + 0x800;
+    c->r[RL_X64_RSI] = 0;
+    c->r[RL_X64_RDX] = CODE + 0x280;
+    c->r[RL_X64_RCX] = 0;
+    c->r[RL_X64_R8] = 0;
+    CALL_SLOT(SLOT_WRITE, CODE + 0x250, CODE + 0x240);
+    if (c->r[RL_X64_RAX] != 0)
+        return rl_guest_fatal(c, "test", "thread creation failed");
+    c->r[RL_X64_RDI] = rl_ld64(mem, DATA + 0x800);
+    c->r[RL_X64_RSI] = DATA + 0x808;
+    CALL_SLOT(SLOT_ERROR, CODE + 0x260, CODE + 0x250);
+    c->r[RL_X64_RDI] = !c->r[RL_X64_RAX] && rl_ld64(mem, DATA + 0x808) == THREAD_EXIT_VALUE &&
+                       !rl_ld64(mem, DATA + 0x818) ? 23 : 1;
+    CALL_SLOT(SLOT_EXIT, CODE + 0x270, CODE + 0x260);
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
@@ -1781,6 +1823,8 @@ static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x180, 0x40, 0, argc_fn },
     { CODE + 0x1c0, 0x30, 0, proc_param_fn },
+    { CODE + 0x240, 0x38, 0, exit_thread_probe_fn }, { CODE + 0x280, 0x18, 0, exit_worker_fn },
+    { CODE + 0x2c0, 8, 0, guard_probe_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
     { CODE + 0x3c0, 8, 0, policy_probe_fn },
     { CODE + 0x3e0, 8, 0, net_errno_probe_fn },
@@ -3232,6 +3276,27 @@ TEST(orbis_sce_get_proc_param_returns_main_program_pointer_or_stops_by_name)
     CHECK(strstr(out, "sceKernelGetProcParam: no staged process parameter") != NULL);
 }
 
+TEST(orbis_sce_pthread_exit_delivers_worker_result_without_returning)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOT_MISSING, UINT64_C(0xde483bad3d0d408b), "libkernel", "libkernel" },
+        { SLOT_WRITE, table_nid("scePthreadCreate"), "libkernel", "libkernel" },
+        { SLOT_ERROR, table_nid("scePthreadJoin"), "libkernel", "libkernel" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, 4, NULL, 0);
+    p.gfx10 = true;
+    p.entry = CODE + 0x240;
+    run_args a = { &p, NULL };
+    char out[2048];
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 23);
+    p.entry = CODE + 0x280;
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+    CHECK(strstr(out, "scePthreadExit: main-thread exit") != NULL);
+}
+
 TEST(orbis_tls_lookup_uses_the_thread_pointer_and_zero_fills_tbss)
 {
     rl_orbis_segment segs[2];
@@ -3330,9 +3395,6 @@ static void check_selected_import_reports(const char *only)
         { "sceKernelGetModuleInfoForUnwind", "libkernel", UINT64_C(0x4694092552938853) },
         { "sceKernelGetModuleInfoFromAddr", "libkernel", UINT64_C(0x7fb28139a7f2b17a) },
         { "sceKernelInternalMemoryGetModuleSegmentInfo", "libkernel", UINT64_C(0xfd84d6faa5dcdc24) },
-        { "scePthreadAttrSetguardsize", "libkernel", UINT64_C(0x125f9c436d03ca75) },
-        { "scePthreadExit", "libkernel", UINT64_C(0xde483bad3d0d408b) },
-        { "scePthreadOnce", "libkernel", UINT64_C(0xd786ce00200d4c1a) },
         { "signal", "libkernel", UINT64_C(0x5400dcdcc350ddc3) },
         { "sceAppContentInitialize", "libSceAppContent", UINT64_C(0x47d940f363ab68db) },
         { "sceAppContentAppParamGetInt", "libSceAppContent", UINT64_C(0xf7d6fcd88297a47e) },
@@ -3493,9 +3555,6 @@ TEST(orbis_report_remaining_kernel_calls_in_private)
     check_selected_import_reports("sceKernelGetModuleInfoForUnwind");
     check_selected_import_reports("sceKernelGetModuleInfoFromAddr");
     check_selected_import_reports("sceKernelInternalMemoryGetModuleSegmentInfo");
-    check_selected_import_reports("scePthreadAttrSetguardsize");
-    check_selected_import_reports("scePthreadExit");
-    check_selected_import_reports("scePthreadOnce");
     check_selected_import_reports("signal");
 }
 
@@ -5288,6 +5347,45 @@ TEST(orbis_libkernel_underscored_time_and_mask_preserve_posix_results)
     CHECK_EQ(H3("_sigprocmask", UINT64_C(0xfeedbeef00000003), out, out + 16), 0);
     CHECK_EQ(H3("_sigprocmask", 4, out, 0), UINT64_MAX);
     CHECK_EQ(rl_ld32(rl_orbis_mem(), err), 22);
+}
+
+TEST(orbis_sce_pthread_startup_once_uses_ps5_control_state)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t addr = scratch();
+    uint32_t control[4] = { 1, 0x88776655, 0x44332211, 0xaabbccdd };
+    CHECK(rl_orbis_write(addr, control, sizeof control));
+    g_once_hits = 0;
+    CHECK_EQ(H2("scePthreadOnce", addr, CODE + 0x340), 0);
+    CHECK_EQ(g_once_hits, 0);
+    CHECK(rl_orbis_write(addr, &(uint32_t){0}, 4));
+    CHECK_EQ(H2("scePthreadOnce", addr, CODE + 0x340), 0);
+    CHECK_EQ(H2("scePthreadOnce", addr, CODE + 0x340), 0);
+    CHECK_EQ(g_once_hits, 1);
+    uint32_t actual[4];
+    CHECK(rl_orbis_read(addr, actual, sizeof actual));
+    CHECK(!memcmp(actual, control, sizeof actual));
+    CHECK_EQ(H2("scePthreadOnce", addr, 0), UINT32_C(0x80020016));
+}
+
+TEST(orbis_sce_pthread_startup_guard_size_changes_mapped_worker_stack)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t out = scratch(), attr = out + 8, ret = out + 16;
+    CHECK_EQ(H2("scePthreadAttrSetguardsize", 0, 1), UINT32_C(0x80020016));
+    CHECK_EQ(H1("scePthreadAttrInit", attr), 0);
+    CHECK_EQ(H2("scePthreadAttrSetstacksize", attr, 0x20000), 0);
+    CHECK_EQ(H2("scePthreadAttrSetguardsize", attr, RL_ORBIS_PAGE + 1), 0);
+    CHECK_EQ(H6("scePthreadCreate", out, attr, CODE + 0x2c0, 2, 0, 0), 0);
+    CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(out), ret), 0);
+    CHECK_EQ(rl_orbis_ld64(ret), 1);
+    CHECK_EQ(H2("scePthreadAttrSetguardsize", attr, 0), 0);
+    CHECK_EQ(H6("scePthreadCreate", out, attr, CODE + 0x2c0, 0, 0, 0), 0);
+    CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(out), ret), 0);
+    CHECK_EQ(rl_orbis_ld64(ret), 1);
+    CHECK_EQ(H1("scePthreadAttrDestroy", attr), 0);
 }
 
 TEST(orbis_sce_fs_reads_app0_without_writing_input)
