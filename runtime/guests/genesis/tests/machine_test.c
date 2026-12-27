@@ -184,6 +184,109 @@ TEST(md_machine_routes_uart_receive_and_parallel_th_to_level_two)
     md_machine_free(m);
 }
 
+enum {
+    PIN_IRQ_RESUME = 0x200,
+    PIN_IRQ_LOG = 0xff0040,
+    PIN_IRQ_BYTE = 0x96,
+};
+
+struct pin_irq_fixture {
+    bool serial;
+    unsigned edge;
+};
+
+static void pin_irq_drive(rl_sched *s, rl_event *e, uint64_t when)
+{
+    struct pin_irq_fixture *probe = e->opaque;
+    if (!probe->serial) {
+        md_io_drive(&machine.io, 0, when, 0x40, 0);
+        return;
+    }
+    unsigned edge = probe->edge++;
+    bool high = edge == 9 || (edge && (PIN_IRQ_BYTE & (1u << (edge - 1))));
+    md_io_drive(&machine.io, 0, when, 0x20, high ? 0x20 : 0);
+    if (edge < 9)
+        rl_sched_post(s, e, 3420 + (edge + 1) * (uint64_t)MD_MCLK_NTSC / 4800);
+}
+
+static RL_LIFTED(pin_irq_reset)
+{
+    rl_m68k_set_sr(c, 0x2000);
+    c->isp = 0xfffff0;
+    md_main_write(c, mem, 0xc00004, 2, 0x0481);
+    md_main_write(c, mem, 0xc00004, 2, 0x088b);
+    md_main_write(c, mem, 0xa10009, 1, 0x80);
+    md_main_write(c, mem, 0xa10013, 1, 0x28);
+    for (;;) {
+        c->time.budget -= 16;
+        if (rl_sync(c, mem, PIN_IRQ_RESUME))
+            return RL_PENDING;
+        if (c->d0)
+            md_main_write(c, mem, PIN_IRQ_LOG + 4, 1, 0xa5);
+    }
+}
+
+static RL_LIFTED(pin_irq_handler)
+{
+    md_main_write(c, mem, PIN_IRQ_LOG, 1, ++c->d0);
+    md_main_write(c, mem, PIN_IRQ_LOG + 1, 1, c->level);
+    uint8_t status = (uint8_t)md_main_read(c, mem, 0xa10013, 1);
+    md_main_write(c, mem, PIN_IRQ_LOG + 2, 1, status);
+    if (status & 2u)
+        md_main_write(c, mem, PIN_IRQ_LOG + 3, 1, md_main_read(c, mem, 0xa10011, 1));
+    for (unsigned i = 0; i < 4; i++)
+        mem[c->isp - 4 + i] = (uint8_t)(c->ret >> (24 - 8 * i));
+    rl_m68k_set_sr(c, 0x2000);
+    return RL_OK;
+}
+
+static bool pin_irq_stop(void *opaque, md_machine *m, const int16_t *samples, size_t n)
+{
+    (void)opaque;
+    (void)m;
+    (void)samples;
+    (void)n;
+    return true;
+}
+
+static void test_pin_irq(bool serial)
+{
+    static const rl_fn_entry fns[] = {
+        {RL_M68K_ENTRY, 2, 0, pin_irq_reset},
+        {RL_M68K_ENTRY + RL_M68K_AUTOVECTOR_BASE + 2, 2, 0, pin_irq_handler},
+    };
+    static const rl_unit main = {
+        .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 2, .fns = fns, .name = "main",
+    };
+    const rl_unit *units[] = {&main};
+    const md_machine_config cfg = {
+        .cart = {.rom = rom, .rom_size = sizeof rom}, .main_units = units, .main_count = 1, .frame = pin_irq_stop,
+    };
+    struct pin_irq_fixture probe = {.serial = serial};
+    rl_event input = {.fire = pin_irq_drive, .opaque = &probe};
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    rl_sched_post(machine.sched, &input, 3420);
+    CHECK_EQ(md_machine_run(&machine), 0);
+    CHECK_EQ(md_bus_read8(&machine.bus, machine.vdp.clock, PIN_IRQ_LOG), 1);
+    CHECK_EQ(md_bus_read8(&machine.bus, machine.vdp.clock, PIN_IRQ_LOG + 1), 2);
+    CHECK_EQ(md_bus_read8(&machine.bus, machine.vdp.clock, PIN_IRQ_LOG + 2), serial ? 0x2a : 0x28);
+    CHECK_EQ(md_bus_read8(&machine.bus, machine.vdp.clock, PIN_IRQ_LOG + 3), serial ? PIN_IRQ_BYTE : 0);
+    CHECK_EQ(md_bus_read8(&machine.bus, machine.vdp.clock, PIN_IRQ_LOG + 4), 0xa5);
+    CHECK_EQ(machine.state->main_thread->ctx->irq_level, 0);
+    md_machine_free(&machine);
+}
+
+TEST(md_machine_running_68000_takes_th_autovector)
+{
+    test_pin_irq(false);
+}
+
+TEST(md_machine_running_68000_takes_rx_autovector)
+{
+    test_pin_irq(true);
+}
+
 extern const rl_unit md_test_z80;
 
 static RL_LIFTED(reset)
