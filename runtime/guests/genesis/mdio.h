@@ -33,6 +33,8 @@ enum {
     MD_PAD_Y = 1u << 9,
     MD_PAD_Z = 1u << 10,
     MD_PAD_MODE = 1u << 11,
+    MD_PAD_L = 1u << 12,
+    MD_PAD_R = 1u << 13,
 };
 
 /** @brief What a port has plugged in. */
@@ -48,6 +50,7 @@ typedef enum md_io_device {
     MD_IO_EA_TAP = 8,
     MD_IO_SATURN_KEYBOARD = 9,
     MD_IO_SMS_PAD = 10,
+    MD_IO_SATURN_PAD = 11,
 } md_io_device;
 
 /** @brief Motion to send in the next mouse packet, positive right and up; buttons are Start, middle, right and left (bits 3–0). */

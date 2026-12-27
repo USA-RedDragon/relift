@@ -367,6 +367,23 @@ static uint8_t printer_lines(md_io_port *p, uint8_t host)
     return 0x77;
 }
 
+static uint8_t saturn_pad_lines(uint16_t buttons, uint8_t host)
+{
+    static const uint16_t pages[][4] = {
+        {MD_PAD_Z, MD_PAD_Y, MD_PAD_X, MD_PAD_R},
+        {MD_PAD_B, MD_PAD_C, MD_PAD_A, MD_PAD_START},
+        {MD_PAD_UP, MD_PAD_DOWN, MD_PAD_LEFT, MD_PAD_RIGHT},
+    };
+    const unsigned page = (host >> 5) & 3u;
+    if (page == 3)
+        return (buttons & MD_PAD_L) ? 0x74 : 0x7c;
+    uint8_t lines = 0x7f;
+    for (unsigned bit = 0; bit < 4; bit++)
+        if (buttons & pages[page][bit])
+            lines &= (uint8_t)~(1u << bit);
+    return lines;
+}
+
 static void update(md_io *io, md_io_port *p, uint64_t now)
 {
     uint8_t out_mask = (uint8_t)(0x80u | p->control);
@@ -386,6 +403,8 @@ static void update(md_io *io, md_io_port *p, uint64_t now)
         in = pad_data(p->select, p->device == MD_IO_PAD6 ? p->counter : 0u, p->buttons, dirs) | 0x40u;
     } else if (p->device == MD_IO_SMS_PAD) {
         in = pad_data(true, 0, p->buttons, (uint8_t)(p->buttons & 0x0fu)) | 0x40u;
+    } else if (p->device == MD_IO_SATURN_PAD) {
+        in = saturn_pad_lines(p->buttons, host);
     } else if (p->device == MD_IO_EA_TAP && p == &io->port[0]) {
         in = ea_lines(io, p, now, host);
     } else if (is_mouse(p)) {
