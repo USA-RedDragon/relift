@@ -39,3 +39,17 @@ libraries	partial	libSceNet	Local IPv4 and IPv6 text conversion, guest-thread ne
 libraries	partial	libSceNetCtl	Disconnected state, process-local callback registration, and successful polling of the always-empty callback queue. Registration does not generate events and no transport produces them. PS5 12.40 ABI: project-oops/obSCEne de5efc406319ade18df00654025494804405a7fb (MIT OR Apache-2.0), src/probe/sections/base.c lines 8315-8401, report-20261013-172400.log lines 3649-3706 (idle polls at 3649 and 3684-3698). Disconnected state enum: Inori/Kyty 1d43b81773e17a4779e9317d4c1acdf1f08aa0d9 (MIT), Network.cpp lines 550-558. Network info, event results and callback dispatch are not implemented.
 libraries	partial	libSceNpManager	GetAccountIdA reports the local user signed out and clears the eight-byte account output, matching PS5 12.40 (project-oops/obSCEne de5efc406319ade18df00654025494804405a7fb, MIT OR Apache-2.0, src/probe/sections/base.c lines 2629-2645 and report-20261013-172400.log lines 3037-3046). No network sessions, online identity or requests.
 libraries	partial	libSceRtc	Explicit and local clocks, tick/calendar conversion, GetTime_t and RFC3339 for the supported calendar. PS5 12.40 ABI: project-oops/obSCEne de5efc406319ade18df00654025494804405a7fb (MIT OR Apache-2.0), src/probe/sections/base.c lines 9557-9587, 9630-9752, 9846-9864 and 9946-9962, report-20261013-172400.log lines 3795-3867. GetCurrentTick, network time, nonnegative SetTime_t and unverified calendar extremes are not implemented.
+formats	partial	type.exec type.relexec type.stublib	The type is recognized but this variant has no dedicated loading fixture.
+formats	partial	elf.sprx	Build-time companion binding only; no general runtime load and unload of arbitrary modules.
+formats	partial	ph.tls	The initial TLS image is described, not a general dynamic TLS loader.
+formats	partial	ph.gnu_eh_frame	Uses frame information for discovery, not full exception unwinding.
+formats	partial	ph.sce_procparam	Reads the header and SDK version; does not model every process parameter.
+formats	partial	ph.sce_module_param	Retains raw bytes; does not interpret the record.
+formats	partial	ph.sce_relro	Maps the segment but does not establish the complete console RELRO contract.
+formats	partial	ph.sce_comment	Retains raw bytes without interpreting the comment records.
+formats	partial	dt.needed dt.hash dt.init dt.fini dt.soname dt.init_array dt.fini_array dt.init_arraysz dt.fini_arraysz dt.preinit_array dt.preinit_arraysz	Parsed metadata, without full dynamic-linker semantics or dedicated positive coverage.
+formats	partial	dt.sce_fingerprint dt.sce_original_filename dt.sce_export_lib_attr dt.sce_original_filename_ps5 dt.sce_export_lib_ps5	Parsed metadata without a dedicated positive assertion.
+formats	partial	rela.1 rela.6	Works for supported defined symbols and typed companion data providers; arbitrary providers are not emulated.
+formats	partial	rela.8	The loader applies the image bias and addend; the formats fixture verifies parsing but not the relocated value.
+formats	partial	self.extended	Only the synthetic clear form and authorization ID are exercised; no authenticity check.
+formats	partial	param.json	Reads identifiers, versions and titles only; not a complete metadata schema validator.

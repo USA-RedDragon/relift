@@ -1,0 +1,172 @@
+# title: PlayStation 5 application and package formats
+# source: ELF gABI (Xinuos, copyright notice; identifiers only), https://gabi.xinuos.com/elf/07-pheader.html and https://gabi.xinuos.com/elf/08-dynamic.html; GNU ELF extensions and x86-64 relocation identifiers from glibc elf/elf.h (LGPL-2.1-or-later; identifiers only), https://sourceware.org/git/?p=glibc.git;a=blob;f=elf/elf.h
+# source: sce-elf (MIT OR Apache-2.0; format facts only), https://github.com/pedrocluis/sce-elf/tree/2b7c12d8d05ecd7d7ded8c7a6c613515eeef1b70; relift's shared Orbis parser (MIT)
+# source: PS5 Developer Wiki Param.json (GFDL-1.2; filename facts only), https://www.psdevwiki.com/ps5/Param.json; LibProsperoPKG (GPL-3.0-or-later; README format names only), https://github.com/SvenGDK/LibProsperoPKG/tree/748eabf1b7d17819528cabf367d8e27109d8fce3
+# scope: Publicly documented application container and metadata structures plus the x86-64 ELF baseline. Inclusion of a generic ELF type does not assert that Sony uses it. Reserved values are not entries. Public sources do not establish an exhaustive retail inventory. Encrypted SELF, protected packages and unsupported filesystem layers count as missing, as on PS4.
+# evidence: tests
+id	name	group
+elf.header	Little-endian x86-64 ELF64 file and program headers	elf
+type.exec	ET_SCE_EXEC	elf
+type.relexec	ET_SCE_RELEXEC	elf
+type.stublib	ET_SCE_STUBLIB	elf
+type.dynexec	ET_SCE_DYNEXEC	elf
+type.dynamic	ET_SCE_DYNAMIC	elf
+elf.sections	ELF section table, extended numbering and section-based loading	elf
+elf.sprx	Bundled clear Sony dynamic modules (SPRX)	elf
+ph.null	PT_NULL	program
+ph.load	PT_LOAD	program
+ph.dynamic	PT_DYNAMIC	program
+ph.interp	PT_INTERP	program
+ph.note	PT_NOTE	program
+ph.phdr	PT_PHDR	program
+ph.tls	PT_TLS	program
+ph.gnu_eh_frame	PT_GNU_EH_FRAME	program
+ph.gnu_stack	PT_GNU_STACK	program
+ph.gnu_relro	PT_GNU_RELRO	program
+ph.gnu_property	PT_GNU_PROPERTY	program
+ph.sce_rela	PT_SCE_RELA	program
+ph.sce_dynlibdata	PT_SCE_DYNLIBDATA	program
+ph.sce_procparam	PT_SCE_PROCPARAM	program
+ph.sce_module_param	PT_SCE_MODULE_PARAM	program
+ph.sce_relro	PT_SCE_RELRO	program
+ph.sce_comment	PT_SCE_COMMENT	program
+ph.sce_version	PT_SCE_VERSION	program
+dt.null	DT_NULL	dynamic
+dt.needed	DT_NEEDED	dynamic
+dt.pltrelsz	DT_PLTRELSZ	dynamic
+dt.pltgot	DT_PLTGOT	dynamic
+dt.hash	DT_HASH	dynamic
+dt.strtab	DT_STRTAB	dynamic
+dt.symtab	DT_SYMTAB	dynamic
+dt.rela	DT_RELA	dynamic
+dt.relasz	DT_RELASZ	dynamic
+dt.relaent	DT_RELAENT	dynamic
+dt.strsz	DT_STRSZ	dynamic
+dt.syment	DT_SYMENT	dynamic
+dt.init	DT_INIT	dynamic
+dt.fini	DT_FINI	dynamic
+dt.soname	DT_SONAME	dynamic
+dt.rpath	DT_RPATH	dynamic
+dt.symbolic	DT_SYMBOLIC	dynamic
+dt.rel	DT_REL	dynamic
+dt.relsz	DT_RELSZ	dynamic
+dt.relent	DT_RELENT	dynamic
+dt.pltrel	DT_PLTREL	dynamic
+dt.debug	DT_DEBUG	dynamic
+dt.textrel	DT_TEXTREL	dynamic
+dt.jmprel	DT_JMPREL	dynamic
+dt.bind_now	DT_BIND_NOW	dynamic
+dt.init_array	DT_INIT_ARRAY	dynamic
+dt.fini_array	DT_FINI_ARRAY	dynamic
+dt.init_arraysz	DT_INIT_ARRAYSZ	dynamic
+dt.fini_arraysz	DT_FINI_ARRAYSZ	dynamic
+dt.runpath	DT_RUNPATH	dynamic
+dt.flags	DT_FLAGS	dynamic
+dt.preinit_array	DT_PREINIT_ARRAY	dynamic
+dt.preinit_arraysz	DT_PREINIT_ARRAYSZ	dynamic
+dt.symtab_shndx	DT_SYMTAB_SHNDX	dynamic
+dt.relrsz	DT_RELRSZ	dynamic
+dt.relr	DT_RELR	dynamic
+dt.relrent	DT_RELRENT	dynamic
+dt.symtabsz	DT_SYMTABSZ	dynamic
+dt.gnu_hash	DT_GNU_HASH	dynamic
+dt.versym	DT_VERSYM	dynamic
+dt.verdef	DT_VERDEF	dynamic
+dt.verdefnum	DT_VERDEFNUM	dynamic
+dt.verneed	DT_VERNEED	dynamic
+dt.verneednum	DT_VERNEEDNUM	dynamic
+dt.flags_1	DT_FLAGS_1	dynamic
+dt.relacount	DT_RELACOUNT	dynamic
+dt.relcount	DT_RELCOUNT	dynamic
+dt.sce_fingerprint	DT_SCE_FINGERPRINT	dynamic
+dt.sce_original_filename	DT_SCE_ORIGINAL_FILENAME	dynamic
+dt.sce_module_info	DT_SCE_MODULE_INFO	dynamic
+dt.sce_needed_module	DT_SCE_NEEDED_MODULE	dynamic
+dt.sce_module_attr	DT_SCE_MODULE_ATTR	dynamic
+dt.sce_export_lib	DT_SCE_EXPORT_LIB	dynamic
+dt.sce_import_lib	DT_SCE_IMPORT_LIB	dynamic
+dt.sce_export_lib_attr	DT_SCE_EXPORT_LIB_ATTR	dynamic
+dt.sce_import_lib_attr	DT_SCE_IMPORT_LIB_ATTR	dynamic
+dt.sce_hash	DT_SCE_HASH	dynamic
+dt.sce_pltgot	DT_SCE_PLTGOT	dynamic
+dt.sce_jmprel	DT_SCE_JMPREL	dynamic
+dt.sce_pltrel	DT_SCE_PLTREL	dynamic
+dt.sce_pltrelsz	DT_SCE_PLTRELSZ	dynamic
+dt.sce_rela	DT_SCE_RELA	dynamic
+dt.sce_relasz	DT_SCE_RELASZ	dynamic
+dt.sce_relaent	DT_SCE_RELAENT	dynamic
+dt.sce_strtab	DT_SCE_STRTAB	dynamic
+dt.sce_strsz	DT_SCE_STRSZ	dynamic
+dt.sce_symtab	DT_SCE_SYMTAB	dynamic
+dt.sce_syment	DT_SCE_SYMENT	dynamic
+dt.sce_hashsz	DT_SCE_HASHSZ	dynamic
+dt.sce_symtabsz	DT_SCE_SYMTABSZ	dynamic
+dt.sce_original_filename_ps5	DT_SCE_ORIGINAL_FILENAME_PS5	dynamic
+dt.sce_module_info_ps5	DT_SCE_MODULE_INFO_PS5	dynamic
+dt.sce_needed_module_ps5	DT_SCE_NEEDED_MODULE_PS5	dynamic
+dt.sce_export_lib_ps5	DT_SCE_EXPORT_LIB_PS5	dynamic
+dt.sce_import_lib_ps5	DT_SCE_IMPORT_LIB_PS5	dynamic
+elf.symbols	Dynamic NID#library#module symbol bindings	dynamic
+rela.0	R_X86_64_NONE (0)	relocation
+rela.1	R_X86_64_64 (1)	relocation
+rela.2	R_X86_64_PC32 (2)	relocation
+rela.3	R_X86_64_GOT32 (3)	relocation
+rela.4	R_X86_64_PLT32 (4)	relocation
+rela.5	R_X86_64_COPY (5)	relocation
+rela.6	R_X86_64_GLOB_DAT (6)	relocation
+rela.7	R_X86_64_JUMP_SLOT (7)	relocation
+rela.8	R_X86_64_RELATIVE (8)	relocation
+rela.9	R_X86_64_GOTPCREL (9)	relocation
+rela.10	R_X86_64_32 (10)	relocation
+rela.11	R_X86_64_32S (11)	relocation
+rela.12	R_X86_64_16 (12)	relocation
+rela.13	R_X86_64_PC16 (13)	relocation
+rela.14	R_X86_64_8 (14)	relocation
+rela.15	R_X86_64_PC8 (15)	relocation
+rela.16	R_X86_64_DTPMOD64 (16)	relocation
+rela.17	R_X86_64_DTPOFF64 (17)	relocation
+rela.18	R_X86_64_TPOFF64 (18)	relocation
+rela.19	R_X86_64_TLSGD (19)	relocation
+rela.20	R_X86_64_TLSLD (20)	relocation
+rela.21	R_X86_64_DTPOFF32 (21)	relocation
+rela.22	R_X86_64_GOTTPOFF (22)	relocation
+rela.23	R_X86_64_TPOFF32 (23)	relocation
+rela.24	R_X86_64_PC64 (24)	relocation
+rela.25	R_X86_64_GOTOFF64 (25)	relocation
+rela.26	R_X86_64_GOTPC32 (26)	relocation
+rela.27	R_X86_64_GOT64 (27)	relocation
+rela.28	R_X86_64_GOTPCREL64 (28)	relocation
+rela.29	R_X86_64_GOTPC64 (29)	relocation
+rela.30	R_X86_64_GOTPLT64 (30)	relocation
+rela.31	R_X86_64_PLTOFF64 (31)	relocation
+rela.32	R_X86_64_SIZE32 (32)	relocation
+rela.33	R_X86_64_SIZE64 (33)	relocation
+rela.34	R_X86_64_GOTPC32_TLSDESC (34)	relocation
+rela.35	R_X86_64_TLSDESC_CALL (35)	relocation
+rela.36	R_X86_64_TLSDESC (36)	relocation
+rela.37	R_X86_64_IRELATIVE (37)	relocation
+rela.38	R_X86_64_RELATIVE64 (38)	relocation
+rela.41	R_X86_64_GOTPCRELX (41)	relocation
+rela.42	R_X86_64_REX_GOTPCRELX (42)	relocation
+self.clear	Clear PS5 SELF header, entry mapping and embedded ELF	self
+self.extended	SELF extended program metadata	self
+self.encrypted	Encrypted SELF segments	self
+self.signed	SELF signature and authenticity checks	self
+self.compressed	Compressed SELF segments	self
+self.blocks	SELF block maps and digest tables	self
+app.tree	Already extracted application directory with eboot.bin	metadata
+param.json	sce_sys/param.json application metadata	metadata
+param.origin	origin-param.json	metadata
+param.target	target-param.json	metadata
+pkg.retail	Retail application, patch and add-on PKG	package
+pkg.debug	Debug or fake package image (FIH)	package
+pkg.manifest	Split disc backup package and app.json manifest	package
+pkg.header	CNT metadata container header	package
+pkg.entries	CNT entry directory and metadata records	package
+pkg.protected	Protected package entry payloads	package
+pkg.playgo	PlayGo chunk metadata	package
+pkg.outer-pfs	Outer PFS image	package
+pkg.inner-pfs	Inner PFS application filesystem	package
+pkg.protected-pfs	Encrypted package filesystem	package
+pkg.license	RIF package entitlement metadata	package
+pkg.integrity	Package authenticity and integrity records	package
