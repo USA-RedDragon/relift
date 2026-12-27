@@ -113,6 +113,7 @@ const STANDALONE: &[&str] = &[
     "relift-cpu-spc700",
     "relift-cpu-sh",
     "relift-cpu-rsp",
+    "relift-cpu-teak",
     "relift-cpu-spu",
     "relift-emit-wasm",
     "relift-wasm",
@@ -552,6 +553,13 @@ const CHARTERS: &[Charter] = &[
         why: "the PowerPC (Xenon, Gekko, Broadway) decoder and lifter over the templates generated from the Sail POWER model, with its emitter frontend over relift-guest",
         normal: &["relift-guest", "relift-ir"],
         dev: &["relift-cache"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-teak",
+        why: "shared TeakLite II instruction decoder for ahead-of-time lifting",
+        normal: NONE,
+        dev: NONE,
         build: NONE,
     },
     Charter {
@@ -3452,6 +3460,13 @@ const CHARTERS: &[Charter] = &[
         why: "the RISC-V decode table and template generator over the official Sail RISC-V model, the lifter's profiles and the Sail frontend, run by hand; nothing links it",
         normal: &["relift-cpu-riscv", "relift-sail"],
         dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-teak-gen",
+        why: "TeakLite II decoder generator over the shared Sail frontend",
+        normal: &["relift-sail"],
+        dev: &["relift-cpu-teak"],
         build: NONE,
     },
     Charter {

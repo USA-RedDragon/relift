@@ -1,0 +1,20 @@
+[package]
+name = "relift-cpu-teak-gen"
+description = "TeakLite II decoder generator over the shared Sail frontend"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "3"
+
+[lints]
+workspace = true
+
+[dependencies]
+relift-sail = { workspace = true }
+
+[dev-dependencies]
+relift-cpu-teak = { workspace = true }

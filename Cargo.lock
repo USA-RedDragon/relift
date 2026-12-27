@@ -3102,6 +3102,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-teak"
+version = "0.0.0"
+
+[[package]]
+name = "relift-cpu-teak-gen"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-teak",
+ "relift-sail",
+]
+
+[[package]]
 name = "relift-cpu-tlcs900h"
 version = "0.0.0"
 dependencies = [
