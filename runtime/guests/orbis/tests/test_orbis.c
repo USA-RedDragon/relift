@@ -25,6 +25,7 @@
 #include <relift/window.h>
 
 #include <errno.h>
+#include <inttypes.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,6 +50,8 @@ static uint64_t table_nid(const char *name)
 }
 
 static const char *const g_imports[] = {
+    "sceAmprCommandBufferConstructor", "sceAmprCommandBufferGetCurrentOffset",
+    "sceAmprCommandBufferSetBuffer", "sceAmprCommandBufferWriteAddress_04_00",
     "sceNetCtlCheckCallback", "sceNetCtlGetState", "sceNetCtlRegisterCallback", "sceNetCtlUnregisterCallback",
     "sceNetErrnoLoc", "sceNetInetPton", "sceNetSocketClose",
     "sceNpGetAccountIdA",
@@ -149,6 +152,108 @@ TEST(orbis_the_nid_table_holds_the_imports_sorted)
     for (size_t i = 0; i < sizeof g_imports / sizeof g_imports[0]; i++)
         CHECK(table_nid(g_imports[i]) != 0);
     CHECK(rl_orbis_hle_find(0x1122334455667788ull) == NULL);
+}
+
+static const rl_orbis_hle *ampr_import(const char *text)
+{
+    uint64_t nid = 0;
+    if (!rl_orbis_nid_parse(text, &nid))
+        return NULL;
+    const rl_orbis_hle *h = rl_orbis_hle_find(nid);
+    return h && h->profiles == RL_ORBIS_HLE_PS5 && h->library && !strcmp(h->library, "libSceAmpr") ? h : NULL;
+}
+
+TEST(orbis_ps5_ampr_constructs_exactly_24_guest_bytes)
+{
+    const rl_orbis_hle *ctor = ampr_import("8aI7R7WaOlc");
+    CHECK(ctor != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    uint8_t bytes[32];
+    memset(bytes, 0xa5, sizeof bytes);
+    CHECK(rl_orbis_write(DATA, bytes, sizeof bytes));
+    rl_ctx c = {0};
+    c.r[RL_X64_RAX] = UINT64_C(0xa5a512345678abcd);
+    rl_orbis_call k = { .c = &c, .a = { DATA + 4 } };
+    CHECK_EQ(ctor->fn(&k), c.r[RL_X64_RAX]);
+    CHECK(rl_orbis_read(DATA, bytes, sizeof bytes));
+    for (size_t i = 0; i < sizeof bytes; i++)
+        CHECK_EQ(bytes[i], i >= 4 && i < 28 ? 0 : 0xa5);
+}
+
+TEST(orbis_ps5_ampr_set_buffer_records_capacity_and_pointer)
+{
+    const rl_orbis_hle *set = ampr_import("N-FSPA4S3nI");
+    CHECK(set != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint64_t buffer = DATA + 0x100;
+    uint32_t obj[7] = {0, 0, 0, 0, 0, 0, 0xa5a5a5a5};
+    CHECK(rl_orbis_write(DATA, obj, sizeof obj));
+    rl_orbis_call k = { .a = { DATA, buffer, 32 } };
+    CHECK_EQ(set->fn(&k), 0);
+    CHECK_EQ((uint32_t)rl_orbis_ld64(DATA + 12), 32);
+    CHECK_EQ(rl_orbis_ld64(DATA + 16), buffer);
+    CHECK_EQ((uint32_t)rl_orbis_ld64(DATA + 24), 0xa5a5a5a5u);
+    CHECK(rl_orbis_write(DATA, obj, sizeof obj));
+    k.a[2] = 0x401;
+    CHECK_EQ(set->fn(&k), 0x80020016u);
+    CHECK_EQ(rl_orbis_ld64(DATA + 12), 0);
+    k.a[1] = DATA + 0x400;
+    k.a[0] = DATA + RL_ORBIS_PAGE - 24;
+    k.a[2] = 0x1000;
+    CHECK_EQ(set->fn(&k), 0);
+    k.a[1] += 0x1000;
+    k.a[2] = 0x10;
+    CHECK_EQ(set->fn(&k), 0x80020010u);
+    CHECK_EQ((uint32_t)rl_orbis_ld64(k.a[0] + 12), 0x1000);
+    CHECK_EQ(rl_orbis_ld64(k.a[0] + 16), DATA + 0x400);
+}
+
+TEST(orbis_ps5_ampr_get_offset_reads_used_bytes)
+{
+    const rl_orbis_hle *get = ampr_import("GnxKOHEawhk");
+    CHECK(get != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint32_t obj[] = {0, 20, 2, 32};
+    CHECK(rl_orbis_write(DATA, obj, sizeof obj));
+    rl_orbis_call k = { .a = { DATA } };
+    CHECK_EQ(get->fn(&k), 20);
+}
+
+TEST(orbis_ps5_ampr_write_address_appends_without_executing)
+{
+    const rl_orbis_hle *write = ampr_import("j0+3uJMxYJY");
+    CHECK(write != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint32_t buf = DATA + 0x100, slot = DATA + 0x200;
+    const uint32_t obj[] = {0, 0, 0, 24, buf, 0};
+    CHECK(rl_orbis_write(DATA, obj, sizeof obj));
+    uint32_t actual[7];
+    memset(actual, 0xa5, sizeof actual);
+    CHECK(rl_orbis_write(buf, actual, sizeof actual));
+    const uint64_t canary = UINT64_C(0x1234567887654321);
+    CHECK(rl_orbis_write(slot, &canary, sizeof canary));
+    rl_orbis_call k = { .a = { DATA, slot + 4, 0x81234565 } };
+    CHECK_EQ(write->fn(&k), 0x80020016u);
+    k.a[1] = slot;
+    CHECK_EQ((uint32_t)rl_orbis_ld64(DATA + 4), 0);
+    CHECK_EQ((uint32_t)rl_orbis_ld64(buf), 0xa5a5a5a5u);
+    CHECK_EQ(write->fn(&k), 0);
+    k.a[1] = UINT64_C(0x634567890);
+    k.a[2] = 3;
+    CHECK_EQ(write->fn(&k), 0);
+    k.a[1] = slot;
+    k.a[2] = 0x81234565;
+    CHECK_EQ(write->fn(&k), 0x80020010u);
+    CHECK_EQ((uint32_t)rl_orbis_ld64(DATA + 4), 20);
+    CHECK_EQ((uint32_t)rl_orbis_ld64(DATA + 8), 2);
+    CHECK_EQ(rl_orbis_ld64(slot), canary);
+    CHECK(rl_orbis_read(buf, actual, sizeof actual));
+    const uint32_t expected[] = {0x5205, slot, 0x2048d159, 0x00063105, 0x34567890, 0xa5a5a5a5, 0xa5a5a5a5};
+    CHECK_EQ(memcmp(actual, expected, sizeof expected), 0);
 }
 
 TEST(orbis_user_service_reports_one_local_login)
@@ -1635,6 +1740,156 @@ static int in_child(int (*fn)(void *), void *arg, char *out, size_t n)
     int st = 0;
     waitpid(pid, &st, 0);
     return WIFEXITED(st) ? WEXITSTATUS(st) : 1000 + WTERMSIG(st);
+}
+
+typedef struct ampr_guard {
+    const char *nid, *reason;
+    uint64_t args[6];
+    uint32_t used, count, capacity;
+    uint64_t buffer;
+} ampr_guard;
+
+static uint64_t ampr_before[3];
+static const uint64_t ampr_guard_buffer = DATA + 0x800;
+static const uint64_t ampr_guard_canary = UINT64_C(0xa5a5a5a5a5a5a5a5);
+
+static void ampr_guard_snapshot(const char *kind, const char *text)
+{
+    (void)kind;
+    (void)text;
+    uint64_t obj[3];
+    uint64_t words[2];
+    if (!rl_orbis_read(DATA, obj, sizeof obj) || memcmp(obj, ampr_before, sizeof obj) ||
+        !rl_orbis_read(ampr_guard_buffer, words, sizeof words) ||
+        words[0] != ampr_guard_canary || words[1] != ampr_guard_canary)
+        _exit(93);
+}
+
+static int ampr_guard_child(void *argument)
+{
+    const ampr_guard *g = argument;
+    const rl_orbis_hle *h = ampr_import(g->nid);
+    if (!h || rl_orbis_init(NULL) != 0 ||
+        rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE) != 0)
+        return 91;
+    ampr_before[0] = (uint64_t)g->used << 32;
+    ampr_before[1] = (uint64_t)g->capacity << 32 | g->count;
+    ampr_before[2] = g->buffer;
+    const uint64_t words[] = {ampr_guard_canary, ampr_guard_canary};
+    if (!rl_orbis_write(DATA, ampr_before, sizeof ampr_before) ||
+        !rl_orbis_write(ampr_guard_buffer, words, sizeof words))
+        return 92;
+    rl_orbis_set_stop_hook(ampr_guard_snapshot);
+    rl_orbis_call k = {0};
+    memcpy(k.a, g->args, sizeof k.a);
+    uint64_t result = h->fn(&k);
+    printf("returned 0x%" PRIx64 "\n", result);
+    return 94;
+}
+
+static void ampr_guard_case(ampr_guard g, const char *name)
+{
+    char out[4096];
+    const int status = in_child(ampr_guard_child, &g, out, sizeof out);
+    if (status != 70 || !strstr(out, g.reason))
+        fprintf(stderr, "%s: expected %s; child status %d: %s", name, g.reason, status, out);
+    CHECK_EQ(status, 70);
+    CHECK(strstr(out, "orbis-ampr") && strstr(out, name) && strstr(out, g.reason));
+}
+
+TEST(orbis_ps5_ampr_stops_for_unmeasured_write_operands)
+{
+    ampr_guard g = { "j0+3uJMxYJY", "unsupported immediate encoding",
+                     {DATA, DATA + 0x400}, 0, 0, 32, DATA + 0x800 };
+    static const uint32_t values[] = {4, 0x0fffffff, 0xf0000000, 0xfffffffd, UINT32_MAX};
+    const char *name = "sceAmprCommandBufferWriteAddress_04_00";
+    for (size_t i = 0; i < sizeof values / sizeof values[0]; ++i) {
+        g.args[2] = values[i];
+        ampr_guard_case(g, name);
+    }
+    g.args[2] = 0x81234565;
+    g.args[3] = 1;
+    g.reason = "unsupported write mode";
+    ampr_guard_case(g, name);
+    g.args[3] = 0;
+    g.reason = "unsupported target address";
+    g.args[1] = UINT64_C(1) << 35;
+    ampr_guard_case(g, name);
+    g.args[1] = 0;
+    ampr_guard_case(g, name);
+    g.args[1] = DATA + 0x401;
+    ampr_guard_case(g, name);
+}
+
+TEST(orbis_ps5_ampr_stops_for_unmeasured_write_buffer_state)
+{
+    const char *name = "sceAmprCommandBufferWriteAddress_04_00";
+    ampr_guard g = { "j0+3uJMxYJY", "invalid object address",
+                     {0, DATA + 0x400, 0x81234565}, 0, 0, 32, DATA + 0x800 };
+    ampr_guard_case(g, name);
+    g.args[0] = DATA;
+    g.reason = "command buffer is not configured";
+    g.buffer = 0;
+    ampr_guard_case(g, name);
+    g.buffer = DATA + 0x800;
+    g.reason = "invalid command buffer state";
+    g.used = 36;
+    ampr_guard_case(g, name);
+    g.used = 2;
+    ampr_guard_case(g, name);
+    g.used = 0;
+    g.count = UINT32_MAX;
+    g.reason = "command count would overflow";
+    ampr_guard_case(g, name);
+    g.count = 0;
+    g.buffer = DATA;
+    g.reason = "command bytes overlap the object";
+    ampr_guard_case(g, name);
+    g.buffer = DATA + RL_ORBIS_PAGE;
+    g.reason = "command bytes are not writable";
+    ampr_guard_case(g, name);
+}
+
+TEST(orbis_ps5_ampr_stops_for_unmeasured_set_buffer_inputs)
+{
+    const char *name = "sceAmprCommandBufferSetBuffer";
+    ampr_guard g = { "N-FSPA4S3nI", "invalid object address", {0, DATA + 0x800, 32}, 0, 0, 0, 0 };
+    ampr_guard_case(g, name);
+    g.args[0] = DATA;
+    g.reason = "unsupported reserved arguments";
+    g.args[3] = 1;
+    ampr_guard_case(g, name);
+    g.args[3] = 0;
+    g.args[5] = 1;
+    ampr_guard_case(g, name);
+    g.args[5] = 0;
+    g.args[4] = DATA + 0x400;
+    g.reason = "unsupported auxiliary buffer";
+    ampr_guard_case(g, name);
+    g.args[4] = 0;
+    g.args[1] = DATA;
+    g.reason = "backing buffer overlaps the object";
+    ampr_guard_case(g, name);
+    g.args[1] = DATA + RL_ORBIS_PAGE;
+    g.reason = "backing buffer is not writable";
+    ampr_guard_case(g, name);
+    g.args[1] = DATA + 0x800;
+    g.args[2] = 0;
+    g.reason = "unsupported capacity";
+    ampr_guard_case(g, name);
+    g.args[2] = 36;
+    ampr_guard_case(g, name);
+    g.args[2] = 32;
+    g.args[1] = 0;
+    g.reason = "unsupported backing buffer address";
+    ampr_guard_case(g, name);
+    g.args[1] = DATA + 0x801;
+    ampr_guard_case(g, name);
+    g.args[1] = DATA + 0x800;
+    g.buffer = DATA + 0x400;
+    g.capacity = 32;
+    g.reason = "unsupported buffer replacement";
+    ampr_guard_case(g, name);
 }
 
 typedef struct run_args {

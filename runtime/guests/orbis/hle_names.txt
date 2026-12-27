@@ -28,6 +28,10 @@ sceAgcDriverRegisterResource
 sceAgcDriverSetHsOffchipParam
 sceAgcDriverSetTFRing
 sceAgcDriverSubmitDcb
+sceAmprCommandBufferConstructor
+sceAmprCommandBufferGetCurrentOffset
+sceAmprCommandBufferSetBuffer
+sceAmprCommandBufferWriteAddress_04_00
 sceKernelUsleep
 sceVideoOutAddFlipEvent
 sceVideoOutClose

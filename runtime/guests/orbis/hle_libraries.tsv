@@ -29,6 +29,10 @@ sceAgcDriverRegisterResource	libSceAgcDriver	ps5
 sceAgcDriverSetHsOffchipParam	libSceAgcDriver	ps5
 sceAgcDriverSetTFRing	libSceAgcDriver	ps5
 sceAgcDriverSubmitDcb	libSceAgcDriver	ps5
+sceAmprCommandBufferConstructor	libSceAmpr	ps5
+sceAmprCommandBufferGetCurrentOffset	libSceAmpr	ps5
+sceAmprCommandBufferSetBuffer	libSceAmpr	ps5
+sceAmprCommandBufferWriteAddress_04_00	libSceAmpr	ps5
 sceAudioOutClose	libSceAudioOut	both
 sceAudioOutOpen	libSceAudioOut	both
 sceAudioOutOutput	libSceAudioOut	both
