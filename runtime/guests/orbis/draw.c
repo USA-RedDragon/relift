@@ -687,6 +687,10 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         rl_orbis_pm4_fail(p, k, "unsupported texture BASE_LEVEL, LAST_LEVEL or MAX_MIP");
     uint32_t format = (t[1] >> 20) & 511;
     switch (format) {
+    case 1: texture->sampled_format = VK_FORMAT_R8_UNORM; break;
+    case 14: texture->sampled_format = VK_FORMAT_R8G8_UNORM; break;
+    case 36: texture->sampled_format = VK_FORMAT_B10G11R11_UFLOAT_PACK32; break;
+    case 71: texture->sampled_format = VK_FORMAT_R16G16B16A16_SFLOAT; break;
     case 56: texture->sampled_format = VK_FORMAT_R8G8B8A8_UNORM; break;
     case 130:
         if (!texture->combined)
@@ -711,12 +715,16 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         rl_orbis_pm4_fail(p, k, "unsupported texture RESOURCE_LEVEL or WORD5");
     /** @brief SQ_SEL X001 or XY01 for BC4/BC5 respectively: Vulkan fills
      * absent color components with zero and absent alpha with one. */
-    uint32_t selectors = format == 175 ? 0x204 : format == 177 ? 0x22C : 0xFAC;
+    uint32_t selectors = format == 175 || format == 1 ? 0x204 :
+                         format == 177 || format == 14 ? 0x22C : format == 36 ? 0x3AC : 0xFAC;
     if ((t[3] & 0xE000FFF) != selectors)
         rl_orbis_pm4_fail(p, k, "unsupported texture DST_SEL or BC_SWIZZLE");
     if (t[4] >> 14)
         rl_orbis_pm4_fail(p, k, "unsupported texture BASE_ARRAY");
     uint32_t mode = (t[3] >> 20) & 31;
+    if (!texture->block_format && format != 56 && format != 130 &&
+        (!texture->combined || texture->volume || mode))
+        rl_orbis_pm4_fail(p, k, "unsupported sampled FORMAT %u ABI, TYPE or SW_MODE", format);
     if (texture->block_format && (!texture->combined || texture->volume || t[4] || (max_mip && !mode)))
         rl_orbis_pm4_fail(p, k, "unsupported BC sampler ABI, TYPE, PITCH, MAX_MIP or SW_MODE");
     if (texture->volume) {
@@ -744,8 +752,10 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         rl_orbis_pm4_fail(p, k, "unsupported sampler LOD, FILTER or border control");
     uint32_t w = 1 + ((t[1] >> 30) | ((t[2] & 4095) << 2));
     uint32_t h = 1 + ((t[2] >> 14) & 16383);
-    uint32_t pitch = !texture->volume && t[4] ? t[4] + 1 : (w + 63) & ~63u;
-    if (pitch < w || pitch % 64)
+    uint32_t bytes = format == 1 ? 1 : format == 14 ? 2 : format == 71 ? 8 : 4;
+    uint32_t align = 256 / bytes;
+    uint32_t pitch = !texture->volume && t[4] ? t[4] + 1 : (w + align - 1) & ~(align - 1);
+    if (pitch < w || pitch % align)
         rl_orbis_pm4_fail(p, k, "unsupported texture PITCH");
     uint64_t address = ((uint64_t)(t[1] & 255) << 40) | ((uint64_t)t[0] << 8);
     if (max_mip) {
@@ -764,13 +774,13 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         for (uint32_t i = max_mip; i > level; i--) {
             uint32_t cols = (w >> i) ? w >> i : 1;
             uint32_t lines = (h >> i) ? h >> i : 1;
-            address += (uint64_t)((cols + 63) & ~63u) * lines * 4;
+            address += (uint64_t)((cols + align - 1) & ~(align - 1)) * lines * bytes;
         }
         if (address >= (UINT64_C(1) << 48))
             rl_orbis_pm4_fail(p, k, "unsupported texture mip address overflow");
         w = (w >> level) ? w >> level : 1;
         h = (h >> level) ? h >> level : 1;
-        pitch = (w + 63) & ~63u;
+        pitch = (w + align - 1) & ~(align - 1);
         t[0] = (uint32_t)(address >> 8);
         t[1] = ((w - 1) << 30) | (format << 20) | (uint32_t)(address >> 40);
         t[2] = 0x80000000u | ((h - 1) << 14) | ((w - 1) >> 2);
@@ -794,7 +804,6 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         return;
     /** @brief Mesa addrlib Gfx10Lib::HwlComputeSurfaceInfoLinear aligns
      * the block pitch to 256 bytes. Vulkan extents remain in texels. */
-    uint32_t bytes = 4;
     if (texture->block_format) {
         bytes = format == 169 || format == 170 || format == 175 ? 8 : 16;
         if (mode) {
@@ -1118,6 +1127,17 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
         v->gipa(v->instance, "vkGetPhysicalDeviceFormatProperties");
     if (!query)
         return rl_orbis_pm4_fail(p, k, "Vulkan missing vkGetPhysicalDeviceFormatProperties");
+    if (pair->texture && pair->texture->combined) {
+        const rl_orbis_texture *sample = pair->texture;
+        VkFormat fmt = (VkFormat)(sample->block_format ? sample->block_format : sample->sampled_format);
+        VkFormatProperties sample_props;
+        query((VkPhysicalDevice)(uintptr_t)v->phys, fmt, &sample_props);
+        uint32_t required = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+        if (sample->linear)
+            required |= VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+        if ((sample_props.optimalTilingFeatures & required) != required)
+            return rl_orbis_pm4_fail(p, k, "missing Vulkan sampled texture format features for %u", (unsigned)fmt);
+    }
     uint64_t total = 0;
     size_t offsets[MAX_COLORS];
     for (unsigned i = 0; i < colors; i++) {

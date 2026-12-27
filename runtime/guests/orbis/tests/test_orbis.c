@@ -3297,6 +3297,30 @@ TEST(orbis_gfx10_submit_graphics)
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
     memset(image + 0x78, 0, 4);
     memset(image + 0x4000, 0, 2048);
+    static const struct {
+        uint32_t format, selectors, bytes, expected;
+        uint64_t texel;
+    } sampled[] = {
+        { 1, 0x204, 1, 0xFF000040, 0x40 },
+        { 14, 0x22C, 2, 0xFF008040, 0x8040 },
+        { 71, 0xFAC, 8, 0xFF00FF00, UINT64_C(0x3C0000003C000000) },
+        { 36, 0x3AC, 4, 0xFFFF00FF, (15u << 27) | (15 << 6) },
+    };
+    for (unsigned i = 0; i < sizeof sampled / sizeof sampled[0]; i++) {
+        uint32_t bytes = sampled[i].bytes;
+        srgb[11] = (3u << 30) | (sampled[i].format << 20);
+        srgb[13] = 0x90000000 | sampled[i].selectors;
+        srgb[14] = 0;
+        memcpy(image + (tail - g_data), srgb, sizeof srgb);
+        for (unsigned y = 0; y < 8; y++)
+            for (unsigned x = 0; x < 8; x++)
+                memcpy(image + 0x4000 + y * 256 + x * bytes, &sampled[i].texel, bytes);
+        memcpy(image + 0x78, &sampled[i].expected, 4);
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        fprintf(stderr, "GFX10 sampled format %u: 256 pixels matched\n", sampled[i].format);
+        memset(image + 0x4000, 0, 2048);
+    }
+    memset(image + 0x78, 0, 4);
     uint32_t bad_sample[sizeof sample / 4];
     memcpy(bad_sample, sample, sizeof sample);
     bad_sample[13] ^= 1;
