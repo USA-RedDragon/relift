@@ -4451,6 +4451,7 @@ sceAgcAcbAcquireMem	relift
 sceAgcAcbAcquireMemGetSize	relift
 sceAgcAcbEventWrite	relift
 sceAgcAcbEventWriteGetSize	relift
+sceAgcCbDispatch	relift
 sceAgcCbReleaseMem	relift
 sceAgcCbSetShRegisterRangeDirect	relift
 sceAgcDcbAcquireMem	relift

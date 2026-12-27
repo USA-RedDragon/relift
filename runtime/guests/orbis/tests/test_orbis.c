@@ -66,7 +66,7 @@ static const char *const g_imports[] = {
     "sceAgcAcbAcquireMem", "sceAgcAcbAcquireMemGetSize", "sceAgcDcbAcquireMem", "sceAgcDcbAcquireMemGetSize",
     "sceAgcAcbEventWrite", "sceAgcAcbEventWriteGetSize", "sceAgcDcbEventWrite",
     "sceAgcDcbWriteData", "sceAgcDcbWriteDataGetSize",
-    "sceAgcCbReleaseMem", "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
+    "sceAgcCbDispatch", "sceAgcCbReleaseMem", "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
     "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
     "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent", "sceVideoOutClose", "sceVideoOutOpen",
@@ -3548,6 +3548,48 @@ TEST(orbis_ps5_agc_dcb_write_data_builder_models_observed_controls)
             fprintf(stderr, "expected %s, got %s\n", cases[i].stop, p->error);
         rl_orbis_pm4_free(p);
         CHECK(ok);
+    }
+}
+
+static bool record_agc_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet,
+                                const rl_orbis_pm4_dispatch *dispatch)
+{
+    (void)p;
+    (void)packet;
+    *(rl_orbis_pm4_dispatch *)user = *dispatch;
+    return true;
+}
+
+TEST(orbis_ps5_agc_cb_dispatch_reaches_the_pm4_callback)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t first = INSTANCE_WORDS + 4, end = first + 20;
+    const uint64_t record[] = { INSTANCE_WORDS, end, first, end };
+    const uint32_t shapes[][3] = { { 0x11, 0, 0 }, { 0, 0x22, 0 }, { 0, 0, 0x33 } };
+    for (unsigned i = 0; i < sizeof shapes / sizeof shapes[0]; ++i) {
+        CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
+        CHECK_EQ(H6("sceAgcCbDispatch", INSTANCE_DCB, shapes[i][0], shapes[i][1], shapes[i][2],
+                    UINT64_C(0x9988776600000000), UINT64_C(0x47cbeca128b54f33)), first);
+        CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), end);
+        CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
+        CHECK_EQ(H6("sceAgcCbDispatch", INSTANCE_DCB, shapes[i][0], shapes[i][1], shapes[i][2],
+                    UINT64_C(0x9988776655443322), UINT64_C(0x47cbeca128b54f33)), first);
+        CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), end);
+        rl_orbis_pm4_dispatch seen = { 0 };
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10,
+            (rl_orbis_pm4_callbacks){ .user = &seen, .dispatch = record_agc_dispatch });
+        CHECK(p != NULL);
+        bool ok = rl_orbis_pm4_run(p, first, (end - first) / 4);
+        rl_orbis_pm4_free(p);
+        CHECK(ok);
+        CHECK_EQ(seen.addr, first);
+        CHECK_EQ(seen.opcode, RL_PM4_DISPATCH_DIRECT);
+        CHECK_EQ(seen.x, shapes[i][0]);
+        CHECK_EQ(seen.y, shapes[i][1]);
+        CHECK_EQ(seen.z, shapes[i][2]);
+        CHECK_EQ(seen.initiator, 0x41);
+        CHECK_EQ(seen.header, 0xc0031500u);
     }
 }
 

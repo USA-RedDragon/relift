@@ -353,3 +353,13 @@ uint64_t h_sceAgcDcbWriteDataGetSize(rl_orbis_call *k)
         rl_orbis_stop_import_args(k->a, "orbis-agc", "sceAgcDcbWriteDataGetSize", "unmeasured data word count");
     return (4 + count) * sizeof(uint32_t);
 }
+
+/** @brief Writes the three measured group dimensions to a baseline dispatch packet.
+ * obSCEne de5efc40 report-20261013-172400.log:24374-24444 shows that independently varying R8
+ * or R9 leaves the packet unchanged. The four-input shape is inferred from direct call sites.
+ */
+uint64_t h_sceAgcCbDispatch(rl_orbis_call *k)
+{
+    uint32_t packet[] = { 0xc0031500u, (uint32_t)k->a[1], (uint32_t)k->a[2], (uint32_t)k->a[3], 0x41 };
+    return append_dcb(k->a[0], packet, sizeof packet, "sceAgcCbDispatch");
+}

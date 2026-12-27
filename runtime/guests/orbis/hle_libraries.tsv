@@ -8,6 +8,7 @@ sceAgcAcbEventWriteGetSize	libSceAgc	ps5
 sceAgcDcbEventWrite	libSceAgc	ps5
 sceAgcDcbWriteData	libSceAgc	ps5
 sceAgcDcbWriteDataGetSize	libSceAgc	ps5
+sceAgcCbDispatch	libSceAgc	ps5
 sceAgcCbReleaseMem	libSceAgc	ps5
 sceAgcCbSetShRegisterRangeDirect	libSceAgc	ps5
 sceAgcDcbSetCxRegistersIndirect	libSceAgc	ps5
