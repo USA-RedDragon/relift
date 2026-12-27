@@ -3435,6 +3435,11 @@ TEST(orbis_gfx10_submit_graphics)
                 memcpy(image + (tail - g_data), tiled, sizeof tiled);
                 CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
             }
+            tiled[10] = (DATA + 0x5000) >> 8;
+            tiled[13] &= ~(31u << 20);
+            memcpy(image + 0x5200, image + 0x4000, 512);
+            memcpy(image + (tail - g_data), tiled, sizeof tiled);
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
             image[0x74] = 0;
         }
     }
@@ -3619,6 +3624,18 @@ TEST(orbis_gfx10_submit_graphics)
     mip[15] = 5 << 4;
     memcpy(image + (tail - g_data), mip, sizeof mip);
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "MAX_MIP"));
+    mip[10] = 0x41CF;
+    mip[13] |= RL_ORBIS_64KB_R_X << 20;
+    mip[15] = 4 << 4;
+    memcpy(image + (tail - g_data), mip, sizeof mip);
+    for (unsigned y = 0; y < 8; y++) {
+        for (unsigned x = 0; x < 8; x++) {
+            uint64_t offset;
+            CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_R_X, 4, 128, x, y + 64, 0xCF, &offset));
+            memcpy(image + 0xC000 + offset, image + 0x2000 + y * 256 + x * 4, 4);
+        }
+    }
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
     sample[10] = 0x41CF;
     sample[13] |= RL_ORBIS_64KB_R_X << 20;
     sample[14] = 0;

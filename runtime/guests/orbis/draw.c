@@ -632,20 +632,22 @@ static bool overlaps(const rl_orbis_attachment *a, const rl_orbis_attachment *b)
 
 /** @brief Mesa Gfx10Lib::HwlComputeSurfaceInfoTiled and Lib::GetMipTailDim,
  * thin 64 KiB R_X, single slice. Pack small levels in one tile before
- * full tiles in descending mip order. Coordinates are compressed blocks. */
-static uint64_t bc_level(rl_orbis_texture *texture, uint32_t w, uint32_t h, uint32_t bytes,
+ * full tiles in descending mip order. Coordinates are in storage elements. */
+static uint64_t tiled_level(rl_orbis_texture *texture, uint32_t w, uint32_t h, uint32_t bytes,
                          uint32_t level, uint32_t last, uint32_t *pitch, uint32_t *rows)
 {
-    uint32_t width = 1024 / bytes, first = 0;
+    uint32_t height_align = bytes == 4 ? 128 : 64;
+    uint32_t width = 65536 / height_align / bytes, first = 0;
+    uint32_t unit = texture->block_format ? 4 : 1;
     uint64_t offset = 0;
     for (; first <= last; first++) {
         uint32_t x = (w >> first) ? w >> first : 1;
         uint32_t y = (h >> first) ? h >> first : 1;
-        uint32_t cols = (x + 3) / 4, lines = (y + 3) / 4;
-        if (last && cols <= width / 2 && lines <= 64 && last - first < 12)
+        uint32_t cols = (x + unit - 1) / unit, lines = (y + unit - 1) / unit;
+        if (last && cols <= width / 2 && lines <= height_align && last - first < 12)
             break;
         uint32_t stride = (cols + width - 1) & ~(width - 1);
-        uint32_t height = (lines + 63) & ~63u;
+        uint32_t height = (lines + height_align - 1) & ~(height_align - 1);
         if (first == level) {
             *pitch = stride;
             *rows = height;
@@ -663,10 +665,10 @@ static uint64_t bc_level(rl_orbis_texture *texture, uint32_t w, uint32_t h, uint
         x |= ((slot >> (2 * i + 1)) & 1) << i;
         y |= ((slot >> (2 * i)) & 1) << i;
     }
-    texture->tail_x = x * (64 / bytes);
-    texture->tail_y = y * 4;
+    texture->tail_x = x * (width / 16);
+    texture->tail_y = y * (height_align / 16);
     *pitch = width;
-    *rows = 64;
+    *rows = height_align;
     return 0;
 }
 
@@ -742,8 +744,8 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     if (!texture->block_format && format != 56 && format != 130 &&
         (!texture->combined || texture->volume || mode))
         rl_orbis_pm4_fail(p, k, "unsupported sampled FORMAT %u ABI, TYPE or SW_MODE", format);
-    if (texture->block_format && (!texture->combined || texture->volume || t[4] || (max_mip && !mode)))
-        rl_orbis_pm4_fail(p, k, "unsupported BC sampler ABI, TYPE, PITCH, MAX_MIP or SW_MODE");
+    if (texture->block_format && (!texture->combined || texture->volume || t[4]))
+        rl_orbis_pm4_fail(p, k, "unsupported BC sampler ABI, TYPE, or PITCH");
     if (texture->volume) {
         if (mode)
             rl_orbis_pm4_fail(p, k, "unsupported 3D texture SW_MODE");
@@ -770,14 +772,14 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     uint32_t w = 1 + ((t[1] >> 30) | ((t[2] & 4095) << 2));
     uint32_t h = 1 + ((t[2] >> 14) & 16383);
     uint32_t bytes = format == 1 ? 1 : format == 14 ? 2 : format == 71 ? 8 : 4;
+    if (texture->block_format)
+        bytes = format == 169 || format == 170 || format == 175 ? 8 : 16;
     uint32_t align = 256 / bytes;
     uint32_t pitch = !texture->volume && t[4] ? t[4] + 1 : (w + align - 1) & ~(align - 1);
     if (pitch < w || pitch % align)
         rl_orbis_pm4_fail(p, k, "unsupported texture PITCH");
     uint64_t address = ((uint64_t)(t[1] & 255) << 40) | ((uint64_t)t[0] << 8);
     if (max_mip) {
-        if (mode && !texture->block_format)
-            rl_orbis_pm4_fail(p, k, "unsupported tiled texture MAX_MIP");
         if (t[4])
             rl_orbis_pm4_fail(p, k, "unsupported linear texture mip PITCH");
         if ((w & (w - 1)) || (h & (h - 1)))
@@ -791,6 +793,10 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         for (uint32_t i = max_mip; i > level; i--) {
             uint32_t cols = (w >> i) ? w >> i : 1;
             uint32_t lines = (h >> i) ? h >> i : 1;
+            if (texture->block_format) {
+                cols = (cols + 3) / 4;
+                lines = (lines + 3) / 4;
+            }
             address += (uint64_t)((cols + align - 1) & ~(align - 1)) * lines * bytes;
         }
         if (address >= (UINT64_C(1) << 48))
@@ -798,11 +804,6 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         w = (w >> level) ? w >> level : 1;
         h = (h >> level) ? h >> level : 1;
         pitch = (w + align - 1) & ~(align - 1);
-        t[0] = (uint32_t)(address >> 8);
-        t[1] = ((w - 1) << 30) | (format << 20) | (uint32_t)(address >> 40);
-        t[2] = 0x80000000u | ((h - 1) << 14) | ((w - 1) >> 2);
-        t[3] &= ~0xFF000u;
-        t[5] &= ~0xF0u;
     }
     /** @brief Mesa Gfx10Lib::HwlComputeSurfaceInfoLinear: single-mip
      * slices use the 256-byte aligned pitch and unpadded height. */
@@ -821,16 +822,20 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         return;
     /** @brief Mesa addrlib Gfx10Lib::HwlComputeSurfaceInfoLinear aligns
      * the block pitch to 256 bytes. Vulkan extents remain in texels. */
-    if (texture->block_format) {
-        bytes = format == 169 || format == 170 || format == 175 ? 8 : 16;
-        if (mode) {
-            address += bc_level(texture, w, h, bytes, level, max_mip, &pitch, &rows);
-            w = (w >> level) ? w >> level : 1;
-            h = (h >> level) ? h >> level : 1;
-        } else {
-            pitch = ((w + 3) / 4 * bytes + 255) / 256 * (256 / bytes);
-            rows = (h + 3) / 4;
-        }
+    if (mode && (texture->block_format || max_mip)) {
+        address += tiled_level(texture, w, h, bytes, level, max_mip, &pitch, &rows);
+        w = (w >> level) ? w >> level : 1;
+        h = (h >> level) ? h >> level : 1;
+    } else if (texture->block_format) {
+        pitch = ((w + 3) / 4 * bytes + 255) / 256 * (256 / bytes);
+        rows = (h + 3) / 4;
+    }
+    if (max_mip) {
+        t[0] = (uint32_t)(address >> 8);
+        t[1] = ((w - 1) << 30) | (format << 20) | (uint32_t)(address >> 40);
+        t[2] = 0x80000000u | ((h - 1) << 14) | ((w - 1) >> 2);
+        t[3] &= ~0xFF000u;
+        t[5] &= ~0xF0u;
     }
     if (address >= (UINT64_C(1) << 48) || (uint64_t)pitch * rows * bytes > (UINT64_C(1) << 48) - address)
         rl_orbis_pm4_fail(p, k, "unsupported texture address overflow");
