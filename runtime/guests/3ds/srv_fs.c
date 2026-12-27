@@ -338,25 +338,6 @@ static fs_handle descend(fs_handle parent, const char *name)
     return next;
 }
 
-/** @brief Follow links only in the user-selected save directory, never in the project or archive. */
-static fs_handle open_save_base(void)
-{
-#if defined(_WIN32)
-    wchar_t *wide = rl_file_save_wide_path(g_prefix);
-    if (!wide)
-        return FS_HANDLE_INVALID;
-    DWORD access = FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
-    DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
-    fs_handle dir = fs_win_directory(CreateFileW(wide, access, share, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL));
-    int error = errno;
-    free(wide);
-    errno = error;
-    return dir;
-#else
-    return open(g_prefix, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-#endif
-}
-
 static fs_handle walk_host_root(const char *path, bool create)
 {
     size_t prefix = strlen(g_prefix);
@@ -365,9 +346,9 @@ static fs_handle walk_host_root(const char *path, bool create)
         return FS_HANDLE_INVALID;
     }
     if (g_base == FS_HANDLE_INVALID) {
-        g_base = open_save_base();
+        g_base = fs_host_user_base(g_prefix);
         if (g_base == FS_HANDLE_INVALID && create && errno == ENOENT && rl_file_save_make_parents(g_prefix))
-            g_base = open_save_base();
+            g_base = fs_host_user_base(g_prefix);
         if (g_base == FS_HANDLE_INVALID)
             return FS_HANDLE_INVALID;
     }

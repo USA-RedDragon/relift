@@ -42,7 +42,8 @@ void rl_save_close(rl_save_mount *m);
  * @brief Test hook: the next commit stops at step 1 to 5 as if the process
  * died there (1 after the new copy is synced, 2 after the marker, 3 after
  * the old state is moved aside, 4 after the new state is moved in, 5 after
- * the marker is removed). 0 clears it.
+ * the marker is removed). -1, -2, -3 return ENOSPC once at marker creation,
+ * moving the old directory, or publishing the new directory. 0 clears it.
  */
 void rl_save_set_fault(int step);
 

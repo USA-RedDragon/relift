@@ -50,6 +50,7 @@ struct rl_save_mount {
     int direct;
     int read_only;
     int crashed;
+    bool recovery_pending;
     int lock_fd;
     void *context;
 };
@@ -57,15 +58,16 @@ struct rl_save_mount {
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_fault;
 
-static bool owned_file(int fd)
+static bool regular_file(int fd, bool exclusive)
 {
 #if defined(_WIN32)
     BY_HANDLE_FILE_INFORMATION info;
     fs_handle h = (fs_handle)_get_osfhandle(fd);
-    return GetFileInformationByHandle(h, &info) && info.nNumberOfLinks == 1;
+    return GetFileInformationByHandle(h, &info) && !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+           (!exclusive || info.nNumberOfLinks == 1);
 #else
     struct stat st;
-    return fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_nlink == 1;
+    return fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && (!exclusive || st.st_nlink == 1);
 #endif
 }
 
@@ -148,7 +150,7 @@ static int copy_file(fs_handle src, fs_handle dst, const char *name, int sync)
     char *buf;
     if (in < 0)
         return errno;
-    if (!owned_file(in)) {
+    if (!regular_file(in, false)) {
         close(in);
         return EACCES;
     }
@@ -282,7 +284,7 @@ static int lock_save(fs_handle parent, const char *path, int *out)
     int fd = fs_host_file(parent, path, O_RDWR | O_CREAT);
     if (fd < 0)
         return errno;
-    if (!owned_file(fd)) {
+    if (!regular_file(fd, true)) {
         close(fd);
         return EACCES;
     }
@@ -333,7 +335,7 @@ static int mount_save(const char *dir, int mode, fs_handle base, rl_save_mount *
     if (base == FS_HANDLE_INVALID) {
         char parent[PATH_MAX];
         snprintf(parent, sizeof parent, "%.*s", slash == dir ? 1 : (int)(slash - dir), dir);
-        m->parent = fs_host_root(parent);
+        m->parent = fs_host_user_base(parent);
     } else {
         m->parent = fs_host_directory(base, ".");
     }
@@ -412,6 +414,14 @@ static int fault_at(rl_save_mount *m, int step)
     return EIO;
 }
 
+static int transient_at(int step)
+{
+    if (g_fault != -step)
+        return 0;
+    g_fault = 0;
+    return ENOSPC;
+}
+
 int rl_save_commit(rl_save_mount *m)
 {
     int e;
@@ -421,6 +431,14 @@ int rl_save_commit(rl_save_mount *m)
     if (m->crashed) {
         pthread_mutex_unlock(&g_lock);
         return EIO;
+    }
+    if (m->recovery_pending) {
+        e = recover_dir(m);
+        if (e) {
+            pthread_mutex_unlock(&g_lock);
+            return e;
+        }
+        m->recovery_pending = false;
     }
     e = remove_tree(m->parent, m->stage);
     if (!e)
@@ -434,6 +452,8 @@ int rl_save_commit(rl_save_mount *m)
         return e;
     }
     e = sync_dir(m->parent);
+    if (!e)
+        e = transient_at(1);
     if (!e) {
         int fd = fs_host_file(m->parent, m->marker, O_WRONLY | O_CREAT | O_EXCL);
         if (fd < 0) {
@@ -446,16 +466,16 @@ int rl_save_commit(rl_save_mount *m)
     }
     if (!e)
         e = sync_dir(m->parent);
-    if (e) {
-        m->crashed = 1;
-        pthread_mutex_unlock(&g_lock);
-        return e;
-    }
-    e = fault_at(m, 2);
+    if (!e)
+        e = fault_at(m, 2);
+    if (!e)
+        e = transient_at(2);
     if (!e && fs_host_rename(m->parent, m->dir, m->parent, m->old) != 0)
         e = errno;
     if (!e)
         e = fault_at(m, 3);
+    if (!e)
+        e = transient_at(3);
     if (!e && fs_host_rename(m->parent, m->stage, m->parent, m->dir) != 0)
         e = errno;
     if (!e)
@@ -470,8 +490,8 @@ int rl_save_commit(rl_save_mount *m)
         e = fault_at(m, 5);
     if (!e)
         e = remove_tree(m->parent, m->old);
-    if (e)
-        m->crashed = 1;
+    if (e && !m->crashed)
+        m->recovery_pending = recover_dir(m) != 0;
     pthread_mutex_unlock(&g_lock);
     return e;
 }

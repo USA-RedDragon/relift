@@ -12,6 +12,8 @@ typedef struct fs_entry {
 } fs_entry;
 
 #if defined(_WIN32)
+#include "core.h"
+#include <stdlib.h>
 #include <winternl.h>
 
 typedef HANDLE fs_handle;
@@ -114,6 +116,20 @@ static inline fs_handle fs_win_directory(fs_handle h)
     fs_host_close(h);
     errno = ENOTDIR;
     return FS_HANDLE_INVALID;
+}
+
+/** @brief Follow links only when pinning a user-selected save base, never a guest component. */
+static inline fs_handle fs_host_user_base(const char *path)
+{
+    wchar_t *wide = rl_file_save_wide_path(path);
+    if (!wide)
+        return FS_HANDLE_INVALID;
+    fs_handle dir = fs_win_directory(CreateFileW(wide, FS_WIN_DIR_ACCESS, FS_WIN_SHARE, NULL, OPEN_EXISTING,
+                                                FILE_FLAG_BACKUP_SEMANTICS, NULL));
+    int error = errno;
+    free(wide);
+    errno = error;
+    return dir;
 }
 
 static inline fs_handle fs_host_root(const char *path)
@@ -308,6 +324,11 @@ typedef int fs_handle;
 #define FS_HANDLE_INVALID (-1)
 
 static inline void fs_host_close(fs_handle h) { close(h); }
+
+static inline fs_handle fs_host_user_base(const char *path)
+{
+    return open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+}
 
 static inline fs_handle fs_host_root(const char *path)
 {
