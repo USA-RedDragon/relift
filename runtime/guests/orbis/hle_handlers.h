@@ -324,6 +324,7 @@ uint64_t h_sched_yield(rl_orbis_call *k);
 uint64_t h_sigaction(rl_orbis_call *k);
 uint64_t h_signal(rl_orbis_call *k);
 uint64_t h_sigprocmask(rl_orbis_call *k);
+uint64_t h_stat(rl_orbis_call *k);
 uint64_t h_strcmp(rl_orbis_call *k);
 uint64_t h_strlen(rl_orbis_call *k);
 uint64_t h_strncat(rl_orbis_call *k);

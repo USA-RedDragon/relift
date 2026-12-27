@@ -367,17 +367,17 @@ uint64_t h_sceKernelClose(rl_orbis_call *k)
     return rl_orbis_sce_error(e);
 }
 
-uint64_t h_sceKernelStat(rl_orbis_call *k)
+static int path_stat(rl_orbis_call *k, const char *api)
 {
     char path[PATH_BYTES];
-    const char *api = "sceKernelStat", *leaf;
+    const char *leaf;
     fs_handle parent;
     bool directory;
     int e = read_path(k->a[0], path, api);
     if (!e)
         e = resolve(path, api, &parent, &leaf, &directory);
     if (e)
-        return rl_orbis_sce_error(e);
+        return e;
     uint8_t b[STAT_BYTES] = { 0 };
     e = copy_path_stat(parent, leaf, b);
     fs_host_close(parent);
@@ -385,7 +385,18 @@ uint64_t h_sceKernelStat(rl_orbis_call *k)
         e = RL_ORBIS_ENOTDIR;
     if (!e && (!rl_orbis_guest_accessible(k->a[1], sizeof b, RL_VM_W) || !rl_orbis_write(k->a[1], b, sizeof b)))
         e = RL_ORBIS_EFAULT;
-    return rl_orbis_sce_error(e);
+    return e;
+}
+
+uint64_t h_sceKernelStat(rl_orbis_call *k)
+{
+    return rl_orbis_sce_error(path_stat(k, "sceKernelStat"));
+}
+
+uint64_t h_stat(rl_orbis_call *k)
+{
+    int e = path_stat(k, "stat");
+    return e ? rl_orbis_fail(e) : 0;
 }
 
 uint64_t h_sceKernelFstat(rl_orbis_call *k)

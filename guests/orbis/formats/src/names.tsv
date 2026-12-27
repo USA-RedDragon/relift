@@ -4864,7 +4864,7 @@ srandom	freebsd
 srandomdev	freebsd
 sscanf	freebsd
 sscanf_l	freebsd
-stat	freebsd
+stat	freebsd,relift
 statvfs	freebsd
 stdc_bit_ceil_uc	freebsd
 stdc_bit_ceil_ui	freebsd

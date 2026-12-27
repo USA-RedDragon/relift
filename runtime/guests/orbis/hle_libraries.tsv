@@ -158,6 +158,7 @@ sceKernelUnlink	libkernel	ps5
 sceKernelRmdir	libkernel	ps5
 rmdir	libkernel	ps5
 unlink	libkernel	ps5
+stat	libkernel	ps5
 _open	libkernel	ps5
 _read	libkernel	ps5
 _close	libkernel	ps5

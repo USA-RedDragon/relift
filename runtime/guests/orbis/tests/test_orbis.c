@@ -198,6 +198,7 @@ static const char *const g_imports[] = {
     "sceKernelOpen", "sceKernelClose", "sceKernelStat", "sceKernelFstat", "sceKernelRead", "sceKernelGetdents", "sceKernelPread",
     "sceKernelUnlink", "sceKernelRename", "sceKernelUtimes", "sceKernelMkdir",
     "sceKernelRmdir", "rmdir", "unlink",
+    "stat",
     "_open", "_read", "_close", "_nanosleep", "_sigprocmask",
     "__tls_get_addr",
     "memcpy", "memset", "strcmp", "strlen", "strncat", "strncmp", "strncpy", "strstr",
@@ -5156,6 +5157,28 @@ TEST(orbis_ps5_posix_gettimeofday_shares_only_the_kernel_binding)
     }
 }
 
+TEST(orbis_ps5_stat_binds_only_the_two_verified_libraries)
+{
+    static const struct { const char *library; bool ps5; int status; } cases[] = {
+        { "libScePosix", true, 92 }, { "libkernel", true, 92 },
+        { "libSceFake", true, 70 }, { "libScePosix", false, 70 },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        rl_orbis_segment segs[2];
+        fill_segments(segs);
+        const rl_orbis_import imports[] = {
+            { SLOT_MISSING, UINT64_C(0x13a6a8df8c0fc3e5), cases[i].library, "libkernel" },
+            { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+        };
+        rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+        p.entry = CODE + 0x2e0;
+        p.gfx10 = cases[i].ps5;
+        run_args a = { &p, NULL };
+        char out[4096];
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), cases[i].status);
+    }
+}
+
 TEST(orbis_an_unimplemented_nid_stops_naming_it_its_library_and_module)
 {
     rl_orbis_segment segs[2];
@@ -7767,6 +7790,75 @@ TEST(orbis_libkernel_underscored_io_exports_share_app0_and_errno)
     CHECK_EQ(rl_ld32(rl_orbis_mem(), err), 9);
     CHECK_EQ(H3("_open", name, 1, 0), UINT64_MAX);
     CHECK_EQ(rl_ld32(rl_orbis_mem(), err), 30);
+}
+
+TEST(orbis_ps5_posix_stat_preserves_app0_layout_and_uses_thread_errno)
+{
+    uint64_t nid;
+    CHECK(rl_orbis_nid_parse("E6ao34wPw+U", &nid));
+    const rl_orbis_hle *entry = rl_orbis_hle_find(nid);
+    CHECK(entry != NULL);
+    CHECK(!strcmp(entry->name, "stat"));
+    CHECK(entry->library && !strcmp(entry->library, "libkernel"));
+    CHECK_EQ(entry->profiles, RL_ORBIS_HLE_PS5);
+
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-posix-statXXXXXX"));
+    char host[PATH_MAX + 32];
+    snprintf(host, sizeof host, "%s/file", dir.path);
+    FILE *f = fopen(host, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite("abcdef", 1, 6, f), 6);
+    CHECK_EQ(fclose(f), 0);
+#ifndef _WIN32
+    snprintf(host, sizeof host, "%s/link", dir.path);
+    CHECK_EQ(symlink("file", host), 0);
+#endif
+    g_c = boot(dir.path);
+    CHECK(g_c != NULL);
+    uint64_t p = scratch(), st = p + 129, sce = p + 256, err = H0("__error");
+    CHECK(err != 0);
+    uint8_t bytes[122], expected[120], guard[122];
+    memset(guard, 0xa5, sizeof guard);
+    CHECK(rl_orbis_write(st - 1, guard, sizeof guard));
+    CHECK(rl_orbis_write(p, "/app0/file", sizeof "/app0/file"));
+    rl_st32(rl_orbis_mem(), err, RL_ORBIS_EINVAL);
+    CHECK_EQ(H2("stat", p, st), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), err), RL_ORBIS_EINVAL);
+    CHECK_EQ(rl_orbis_ld64(st + 72), 6);
+    CHECK_EQ(H2("sceKernelStat", p, sce), 0);
+    CHECK(rl_orbis_read(sce, expected, sizeof expected));
+    CHECK(rl_orbis_read(st - 1, bytes, sizeof bytes));
+    CHECK(!memcmp(bytes + 1, expected, sizeof expected));
+    CHECK_EQ(bytes[0], guard[0]);
+    CHECK_EQ(bytes[121], guard[121]);
+    CHECK_EQ(H2("stat", p, CODE), UINT64_MAX);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), err), RL_ORBIS_EFAULT);
+    CHECK_EQ(H2("stat", 0, st), UINT64_MAX);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), err), RL_ORBIS_EFAULT);
+
+    CHECK(rl_orbis_write(st - 1, guard, sizeof guard));
+    const struct { const char *path; int error; } failures[] = {
+        { "/app0/missing", RL_ORBIS_ENOENT },
+        { "/app0/file/", RL_ORBIS_ENOTDIR },
+        { "/app0/../file", RL_ORBIS_EACCES },
+        { "/other/file", RL_ORBIS_ENOENT },
+#ifndef _WIN32
+        { "/app0/link", 62 },
+#endif
+    };
+    for (size_t i = 0; i < sizeof failures / sizeof failures[0]; i++) {
+        const char *name = failures[i].path;
+        CHECK(rl_orbis_write(p, name, strlen(name) + 1));
+        CHECK_EQ(H2("stat", p, st), UINT64_MAX);
+        CHECK_EQ(rl_ld32(rl_orbis_mem(), err), failures[i].error);
+        CHECK(rl_orbis_read(st - 1, bytes, sizeof bytes));
+        CHECK(!memcmp(bytes, guard, sizeof guard));
+    }
+    CHECK(rl_orbis_write(p, "/app0/missing", sizeof "/app0/missing"));
+    CHECK_EQ(H2("stat", p, st), UINT64_MAX);
+    CHECK_EQ(H2("sceKernelStat", 0, st), UINT32_C(0x8002000e));
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), err), RL_ORBIS_ENOENT);
 }
 
 TEST(orbis_libkernel_underscored_time_and_mask_preserve_posix_results)
