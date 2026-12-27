@@ -10,7 +10,7 @@ modes	partial	vr4300.quirk.cop0-hazard	The latch of unused registers is kept; ha
 modes	partial	vr4300.timing	Per-instruction costs plus cache and bus stalls; not a pipeline model
 modes	partial	rsp.pipeline-timing	A cycle model exists; the GAPS entry tracks the stalls it does not cover
 modes	partial	rdp.crash	Renderer validation faults stop subsequent list consumption and suppress Sync Full; hardware hazard and freeze timing remain unmodeled
-modes	partial	rdp.exactness	Pinned parallel-rdp documents differences from Angrylion-Plus: first-cycle combined RGBA and memory color, one-cycle LODFrac, copy TexLOD, two-cycle alpha compare and Texel1 lookahead, and nondeterministic noise
+modes	partial	rdp.exactness	Single-cycle LODFrac selects the renderer's LOD calculation; bit-exact span-boundary LOD, first-cycle combined RGBA and memory color, copy TexLOD, two-cycle alpha compare and Texel1 lookahead, and noise are not verified
 modes	n/a	vi.type.reserved	Reserved by the spec; no program sets it
 modes	partial	vi.pixel-advance	Passed to the renderer with VI_CTRL; the software path ignores it
 modes	partial	vi.test-mode	Idle indexed diagnostic accesses work; scanout does not share the diagnostic line-buffer storage

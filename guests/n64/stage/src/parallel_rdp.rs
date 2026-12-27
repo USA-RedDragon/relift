@@ -121,10 +121,16 @@ pub fn url() -> String {
     format!("{HOME}/archive/{COMMIT}.tar.gz")
 }
 
+/// The prepared-tree revision, independent of the downloaded archive pin.
+const PREPARED: &str = "1cycle-lodfrac-v1";
+
 /// Where the unpacked tree sits in the cache.
 #[must_use]
 pub fn tree(cache_root: &Path) -> PathBuf {
-    cache_root.join("sdk").join("parallel-rdp").join(COMMIT)
+    cache_root
+        .join("sdk")
+        .join("parallel-rdp")
+        .join(format!("{COMMIT}-{PREPARED}"))
 }
 
 /// Where the archive sits in the cache while it is unpacked, and where one
@@ -142,7 +148,22 @@ const DONE: &str = ".relift-unpacked";
 /// What the tree's marker holds once it is unpacked and its SPIR-V
 /// converted.
 fn marker() -> String {
-    format!("{SHA256}\nspirv: local access chains\n")
+    format!("{SHA256}\nspirv: local access chains\nrenderer: {PREPARED}\n")
+}
+
+/// The one-cycle combiner uses the second mux, including LODFrac. The
+/// pinned SPIR-V already evaluates LOD when the renderer sets USES_LOD.
+fn enable_one_cycle_lod(dir: &Path) -> Result<(), String> {
+    const OLD: &str = "static bool combiner_uses_lod_frac(const StaticRasterizationState &state)\n{\n\tif ((state.flags & RASTERIZATION_MULTI_CYCLE_BIT) != 0)\n\t\treturn combiner_accesses_lod_frac(state.combiner[0]) || combiner_accesses_lod_frac(state.combiner[1]);\n\telse\n\t\treturn false;\n}";
+    const NEW: &str = "static bool combiner_uses_lod_frac(const StaticRasterizationState &state)\n{\n\treturn combiner_accesses_lod_frac(state.combiner[1]) ||\n\t       ((state.flags & RASTERIZATION_MULTI_CYCLE_BIT) != 0 && combiner_accesses_lod_frac(state.combiner[0]));\n}";
+    let path = dir.join("parallel-rdp").join("rdp_renderer.cpp");
+    let source = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if source.matches(OLD).count() != 1 {
+        return Err(format!("{}: unexpected LODFrac classifier", path.display()));
+    }
+    relift_cache::write_if_changed(&path, source.replacen(OLD, NEW, 1).as_bytes())
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(())
 }
 
 fn complete(dir: &Path) -> bool {
@@ -150,14 +171,9 @@ fn complete(dir: &Path) -> bool {
         && dir.join("parallel-rdp").join("rdp_device.cpp").is_file()
 }
 
-/// The tree at `dir`, unpacked before relift converted its SPIR-V.
-fn unconverted(dir: &Path) -> bool {
-    std::fs::read_to_string(dir.join(DONE)).is_ok_and(|s| s.trim() == SHA256)
-        && dir.join("parallel-rdp").join("rdp_device.cpp").is_file()
-}
-
-/// Converts the SPIR-V bank of the tree at `dir` and marks it complete.
+/// Prepares the renderer and SPIR-V bank at `dir` and marks it complete.
 fn convert(dir: &Path) -> Result<(), String> {
+    enable_one_cycle_lod(dir)?;
     let path = dir
         .join("parallel-rdp")
         .join("shaders")
@@ -192,10 +208,6 @@ pub fn ensure(cache_root: &Path, fetch: &dyn Fetch) -> Result<PathBuf, BoxError>
     }
     let dest = tree(cache_root);
     if complete(&dest) {
-        return Ok(dest);
-    }
-    if unconverted(&dest) {
-        convert(&dest).map_err(|e| format!("parallel-rdp: {e}"))?;
         return Ok(dest);
     }
     let tarball = archive(cache_root);
@@ -289,7 +301,10 @@ mod tests {
     #[test]
     fn the_tree_and_archive_live_under_the_sdk_by_commit() {
         let c = Path::new("/c");
-        assert_eq!(tree(c), Path::new("/c/sdk/parallel-rdp").join(COMMIT));
+        assert_eq!(
+            tree(c),
+            Path::new("/c/sdk/parallel-rdp").join(format!("{COMMIT}-{PREPARED}"))
+        );
         assert_eq!(
             archive(c),
             Path::new("/c/sdk/parallel-rdp").join(format!("{COMMIT}.tar.gz"))

@@ -557,6 +557,62 @@ fn the_rdp_and_vi_draw_the_picture_ares_draws() {
     assert!(stdout.contains(VI_ARES), "{stdout}{err}");
 }
 
+/// With no detail or sharpening and maximum tile level zero, LODFrac is
+/// saturated. The first rectangle uses unmultiplied primitive red; the
+/// second multiplies that red by LODFrac, without enabling LOD tile selection.
+#[test]
+fn rdp_one_cycle_combiner_reads_lod_fraction() {
+    let dl = [
+        0xFF10_013F,
+        0x0030_0000,
+        0xED00_0000,
+        0x0050_03C0,
+        0xEF00_00F0,
+        0,
+        0xFA00_0000,
+        0xFF00_00FF,
+        0xFC00_0010,
+        0x081C_00FB,
+        0xE402_0020,
+        0,
+        0,
+        0x0400_0400,
+        0xE700_0000,
+        0,
+        0xFC00_006D,
+        0x081C_01FB,
+        0xE406_0020,
+        0x0004_0000,
+        0,
+        0x0400_0400,
+        0xE900_0000,
+        0,
+    ];
+    let Some((root, host)) = build("e2e-n64-rdp-lod", &vi_rom_with(&dl, false), &[]) else {
+        return;
+    };
+    let dump = root.join("lod");
+    let out = relift_proc::command(host.join("sample"))
+        .args(["--headless", "--no-audio", "--frames", "3", "--dump"])
+        .arg(&dump)
+        .output()
+        .expect("the program runs");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    if err.contains("the RDP draws nothing") {
+        assert!(std::env::var_os("RELIFT_VK_REQUIRE").is_none(), "{err}");
+        relift_build::skip_test(&format!("no Vulkan device for parallel-rdp ({err})"));
+        return;
+    }
+    let rdram = std::fs::read(dump.with_extension("rdram")).expect("the RDRAM dump");
+    let pixel = |x: usize| {
+        let at = 0x30_0000 + 320 * 2 + 2 * x;
+        u16::from_be_bytes(rdram[at..at + 2].try_into().expect("pixel"))
+    };
+    assert_eq!(pixel(4), 0xF801, "primitive-color control");
+    assert_eq!(pixel(20), 0xF801, "one-cycle LODFrac at the last tile");
+}
+
 #[test]
 fn the_rdp_worker_reports_a_fault_and_suppresses_the_guest_sync_irq() {
     let mut dl = VI_DL;
