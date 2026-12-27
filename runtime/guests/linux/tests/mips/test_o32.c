@@ -2,6 +2,7 @@
 #include "arch.h"
 #include "hostio.h"
 #include "mips_mman.h"
+#include "mips_open.h"
 #include "runner.h"
 
 #ifndef RL_LINUX_MIPS_BIG
@@ -215,6 +216,53 @@ TEST(mips_o32_mmap2_checks_the_stacked_arguments)
     CHECK_EQ(c->r[2], L_EFAULT);
     CHECK_EQ(c->r[7], 1);
     CHECK_EQ(syscall_o32(c, 4210, 0, L_PAGE, L_PROT_READ, 0x022), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+}
+
+TEST(mips_open_modes_and_flags_translate_each_uapi_value)
+{
+    const struct { uint32_t guest, canonical; } cases[] = {
+        { 0, L_O_RDONLY }, { 1, L_O_WRONLY }, { 2, L_O_RDWR },
+        { 0x8, L_O_APPEND }, { 0x10, L_O_DSYNC }, { 0x80, L_O_NONBLOCK },
+        { 0x100, L_O_CREAT }, { 0x200, L_O_TRUNC }, { 0x400, L_O_EXCL },
+        { 0x800, L_O_NOCTTY }, { 0x2000, L_O_LARGEFILE }, { 0x4010, L_O_SYNC },
+        { 0x10000, L_O_DIRECTORY }, { 0x20000, L_O_NOFOLLOW }, { 0x80000, L_O_CLOEXEC },
+        { 0x80582, L_O_CLOEXEC | L_O_CREAT | L_O_EXCL | L_O_NONBLOCK | L_O_RDWR },
+    };
+    uint32_t out = 0;
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        CHECK(lx_mips_open_decode(cases[i].guest, &out));
+        CHECK_EQ(out, cases[i].canonical);
+    }
+    CHECK(!lx_mips_open_decode(3, &out));
+    CHECK(!lx_mips_open_decode(0x4000, &out));
+    CHECK(!lx_mips_open_decode(0x8000, &out));
+    CHECK(!lx_mips_open_decode(UINT64_C(1) << 32, &out));
+}
+
+TEST(mips_errno_translates_every_admitted_errno_value)
+{
+    const struct { uint32_t canonical, guest; } cases[] = {
+        { 35, 45 }, { 36, 78 }, { 38, 89 }, { 39, 93 }, { 40, 90 }, { 75, 79 },
+        { 88, 95 }, { 89, 96 }, { 90, 97 }, { 91, 98 }, { 92, 99 }, { 93, 120 },
+        { 94, 121 }, { 95, 122 }, { 96, 123 }, { 97, 124 }, { 98, 125 }, { 99, 126 },
+        { 100, 127 }, { 101, 128 }, { 102, 129 }, { 103, 130 }, { 104, 131 },
+        { 105, 132 }, { 106, 133 }, { 107, 134 }, { 108, 143 }, { 109, 144 },
+        { 110, 145 }, { 111, 146 }, { 112, 147 }, { 113, 148 }, { 114, 149 }, { 115, 150 },
+    };
+    for (uint32_t i = 1; i <= 34; ++i)
+        CHECK_EQ(lx_mips_errno_lookup(i), i);
+    CHECK_EQ(lx_mips_errno_lookup(61), 61);
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i)
+        CHECK_EQ(lx_mips_errno_lookup(cases[i].canonical), cases[i].guest);
+    CHECK_EQ(lx_mips_errno_lookup(4095), 0);
+}
+
+TEST(mips_o32_open_unmapped_flags_stop_before_path_resolution)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK_EQ(syscall_o32(c, 4005, 0, 0x4000, 0, 0), RL_PENDING);
     CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
 }
 

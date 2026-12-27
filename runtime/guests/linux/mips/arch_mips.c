@@ -3,6 +3,7 @@
 #include "gorder.h"
 #include "mips_errno.h"
 #include "mips_mman.h"
+#include "mips_open.h"
 
 #ifndef RL_LINUX_MIPS_BIG
 #define RL_LINUX_MIPS_BIG 0
@@ -25,6 +26,8 @@ enum {
     MIPS_SA_SIGINFO = 8,
     MIPS_SIGSET_BYTES = 16,
     MIPS_SIGACTION_WORDS = 6,
+    MIPS_NR_OPEN = 4005,
+    MIPS_NR_CLOSE = 4006,
     MIPS_NR_BRK = 4045,
     MIPS_NR_MUNMAP = 4091,
     MIPS_NR_MPROTECT = 4125,
@@ -33,6 +36,7 @@ enum {
     MIPS_NR_RT_SIGACTION = 4194,
     MIPS_NR_GETTID = 4222,
     MIPS_NR_TKILL = 4236,
+    MIPS_NR_OPENAT = 4288,
     FRAME_INFO = 24,
     FRAME_UC = 152,
     FRAME_PC = 184,
@@ -226,6 +230,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         return 0;
     }
     switch (nr) {
+    case MIPS_NR_OPEN: return lx_mips_openat(c, mem, "MIPS o32", (uint64_t)(int64_t)L_AT_FDCWD, a[0], a[1], a[2]);
+    case MIPS_NR_OPENAT: return lx_mips_openat(c, mem, "MIPS o32", a[0], a[1], a[2], a[3]);
+    case MIPS_NR_CLOSE: return lx_mips_file_result(c, "MIPS o32", lx_dispatch(c, mem, NR_close, a));
     case MIPS_NR_BRK: return lx_dispatch(c, mem, NR_brk, a);
     case MIPS_NR_MUNMAP: return lx_dispatch(c, mem, NR_munmap, a);
     case MIPS_NR_MPROTECT:
