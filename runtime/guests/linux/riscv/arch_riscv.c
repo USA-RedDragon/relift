@@ -119,6 +119,14 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 134: return lx_dispatch(c, mem, NR_rt_sigaction, a);
     case 139: return lx_dispatch(c, mem, NR_rt_sigreturn, a);
     case 172: return lx_dispatch(c, mem, NR_getpid, a);
+    case 220:
+        if (a[0] & ~(UINT64_C(0xff) | L_CLONE_SETTLS))
+            return -L_ENOSYS;
+        return lx_dispatch(c, mem, NR_clone, a);
+    case 260:
+        if (a[3])
+            return -L_ENOSYS;
+        return lx_dispatch(c, mem, NR_wait4, a);
     default: return -L_ENOSYS;
     }
 }
@@ -182,8 +190,11 @@ int lx_arch_clone_regs(rl_ctx *n, const rl_ctx *c, uint64_t flags, const uint64_
 unsigned lx_arch_clone_ctid_arg(void) { return 4; }
 int lx_arch_fork_regs(rl_ctx *c, uint64_t flags, const uint64_t a[6])
 {
-    (void)c; (void)flags; (void)a;
-    return -L_ENOSYS;
+    if (flags & L_CLONE_SETTLS)
+        c->x[4] = a[3];
+    if (a[1])
+        c->x[2] = a[1];
+    return 0;
 }
 bool lx_arch_has_guarded_pages(const rl_linux_program *p) { (void)p; return false; }
 void lx_arch_set_guarded(uint64_t addr, uint64_t size, bool on) { (void)addr; (void)size; (void)on; }
