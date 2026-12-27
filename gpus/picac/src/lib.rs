@@ -14,7 +14,7 @@ use std::ffi::CString;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// The version of this ABI; `rlpc.h`'s `RLPC_ABI` must equal it.
-pub const ABI: u32 = 5;
+pub const ABI: u32 = 6;
 
 const _: () = assert!(VERTEX_FLOATS == 64, "RLPC_VERTEX_FLOATS");
 const _: () = assert!(relift_gpu_pica::frag::DATA_BINDING == 0, "RLPC_BIND_FRAG");
@@ -90,6 +90,8 @@ pub struct RlpcTexture {
     pub min_linear: u8,
     pub mip_linear: u8,
     pub border: [u8; 4],
+    pub min_level: u8,
+    pub lod_bias: i16,
 }
 
 /// `rlpc_vk`.
@@ -213,6 +215,8 @@ fn texture(t: &Option<relift_gpu_pica::cmd::Texture>) -> RlpcTexture {
             min_linear: u8::from(t.min_linear),
             mip_linear: u8::from(t.mip_linear),
             border: t.border,
+            min_level: t.min_level,
+            lod_bias: t.lod_bias,
         },
         None => RlpcTexture {
             used: 0,
@@ -228,6 +232,8 @@ fn texture(t: &Option<relift_gpu_pica::cmd::Texture>) -> RlpcTexture {
             min_linear: 0,
             mip_linear: 0,
             border: [0; 4],
+            min_level: 0,
+            lod_bias: 0,
         },
     }
 }

@@ -89,7 +89,7 @@ enum Kind {
     Procedural,
     Cube,
     Border,
-    Mip,
+    Mip(u32),
     /// Two additive draws of [`Kind::src`] into a colour target of the
     /// given raw format, over [`Kind::background`].
     Blend(u32),
@@ -138,7 +138,7 @@ impl Kind {
             | Kind::Depth16
             | Kind::Logic
             | Kind::Border
-            | Kind::Mip => 2,
+            | Kind::Mip(_) => 2,
             _ => 1,
         }
     }
@@ -354,7 +354,7 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
         | Kind::Depth16 => {}
         Kind::Procedural => proctex(&mut l),
         Kind::Cube => cube(&mut l),
-        Kind::Mip => {
+        Kind::Mip(_) => {
             cube(&mut l);
             l.one(0x082, 16 << 16 | 16);
             l.one(0x084, 1 << 16);
@@ -367,8 +367,11 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
     l.one(0x25E, 0);
     let per_draw = vertices(kind).len() as u32 / 8 / if kind == Kind::Depth16 { 2 } else { 1 };
     for n in 0..kind.draws() as u32 {
-        if kind == Kind::Mip {
+        if let Kind::Mip(lod) = kind {
             l.one(0x083, (1 - n) << 24);
+            if n == 1 {
+                l.one(0x084, 1 << 16 | lod);
+            }
         }
         if kind == Kind::Border && n == 1 {
             l.one(0x081, 0xFF33_2211);
@@ -503,7 +506,7 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
     let mut blob = list.to_vec();
     blob.resize(VERTS_AT as usize / 4, 0);
     blob.extend(vertices(kind));
-    if kind == Kind::Mip {
+    if matches!(kind, Kind::Mip(_)) {
         blob.resize(TEX_AT as usize / 4, 0);
         blob.extend(std::iter::repeat_n(0xFF00_00FF, 16 * 16));
         blob.extend(std::iter::repeat_n(0x00FF_00FF, 8 * 8));
@@ -699,18 +702,29 @@ fn a_synthetic_3dsx_draws_a_triangle_through_the_pica200() {
 }
 
 /// A tenfold coordinate gradient gives a mip level of log2(10 * 16 / 120),
-/// between zero and one half. Only the first draw should mix in level one.
+/// between zero and one half. Level zero is red and level one is green.
 #[test]
 fn changing_the_mipmap_filter_selects_the_nearest_level() {
     let shader = SHADER_PT.replace(
         "mov outtc0, inpos",
         "add r0, inpos, inpos\n    add r1, r0, r0\n    add r1, r1, r1\n    add outtc0, r1, r0",
     );
-    let Some(top) = draw("mip", &shader, Kind::Mip) else {
-        return;
-    };
-    let red = top.chunks(3).filter(|p| *p == [255, 0, 0]).count();
-    assert!(red.abs_diff(400 * 240 / 2) < 200, "{red} red pixels");
+    let mut failures = Vec::new();
+    for (label, lod, want) in [
+        ("mip", 0, [255, 0, 0]),
+        ("mipbias", 0x100, [0, 255, 0]),
+        ("mipnegative", 0x1F00, [255, 0, 0]),
+        ("mipmin", 1 << 24 | 0x1F00, [0, 255, 0]),
+    ] {
+        let Some(top) = draw(label, &shader, Kind::Mip(lod)) else {
+            return;
+        };
+        let count = top.chunks(3).filter(|p| *p == want).count();
+        if count.abs_diff(400 * 240 / 2) >= 200 {
+            failures.push((label, count));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
 }
 
 #[test]

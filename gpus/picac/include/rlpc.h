@@ -21,7 +21,7 @@ extern "C" {
 #endif
 
 /** @brief The ABI version this header describes; rlpc_abi() must equal it. */
-#define RLPC_ABI 5
+#define RLPC_ABI 6
 
 /** @brief Floats a set-up vertex takes: the shader inputs v0..v15, four components each, at vertex locations 0..15. */
 #define RLPC_VERTEX_FLOATS 64
@@ -70,6 +70,9 @@ typedef struct rlpc_texture {
     /** @brief Wrap per axis: 0 clamp to edge, 1 clamp to border, 2 repeat, 3 mirrored repeat. */
     uint8_t wrap_s, wrap_t, mag_linear, min_linear, mip_linear;
     uint8_t border[4];
+    uint8_t min_level;
+    /** @brief Signed mip bias in 1/256 levels. */
+    int16_t lod_bias;
 } rlpc_texture;
 
 /** @brief The output merger as Vulkan state (VkBlendFactor, VkBlendOp, VkCompareOp, VkStencilOp and VkLogicOp

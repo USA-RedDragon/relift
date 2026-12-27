@@ -107,7 +107,8 @@ typedef struct pica {
     pass passes[MAX_PASSES];
     uint32_t npasses;
     rlvk_handle dsl, layout, dpool, cpool, cmd, fence;
-    rlvk_handle samplers[3][128];
+    rlvk_handle samplers[1024];
+    uint32_t sampler_keys[1024], nsamplers;
     rlvk_buf arena, stage, rb, geo;
     size_t arena_used, stage_used, geo_used;
     pipe computes[MAX_COMPUTE];
@@ -360,6 +361,9 @@ static bool submit(void)
     g->f.vkResetDescriptorPool(d->device, g->dpool, 0);
     g->arena_used = g->stage_used = g->geo_used = 0;
     g->sets_used = 0;
+    if (g->nsamplers > 512)
+        while (g->nsamplers > 1)
+            g->f.vkDestroySampler(d->device, g->samplers[--g->nsamplers], NULL);
     if (nb) {
         if (!ok(rl_vkdev_read_begin(d, &g->rb), "readback"))
             goto failed;
@@ -715,9 +719,18 @@ static rlvk_handle sampler(const rlpc_texture *t)
             return 0;
         }
     }
-    rlvk_handle *slot = &g->samplers[border / 2u][i];
-    if (*slot)
-        return *slot;
+    uint32_t key = i | border << 7 | (uint32_t)t->min_level << 10 | (uint32_t)(uint16_t)t->lod_bias << 14;
+    for (uint32_t j = 0; j < g->nsamplers; j++)
+        if (g->sampler_keys[j] == key)
+            return g->samplers[j];
+    if (g->nsamplers == sizeof g->samplers / sizeof g->samplers[0]) {
+        rl_log(RL_LOG_WARN, "3ds-gpu", "texture sampler cache full within one submission");
+        return 0;
+    }
+    if (t->lod_bias < -512 || t->lod_bias > 512) {
+        rl_log(RL_LOG_WARN, "3ds-gpu", "texture LOD bias %d/256 outside portable Vulkan range", t->lod_bias);
+        return 0;
+    }
     rlvk_sampler_create_info si = { .sType = RLVK_ST_SAMPLER_CREATE_INFO,
                                     .magFilter = t->mag_linear ? FILTER_LINEAR : GXV_FILTER_NEAREST,
                                     .minFilter = t->min_linear ? FILTER_LINEAR : GXV_FILTER_NEAREST,
@@ -725,12 +738,17 @@ static rlvk_handle sampler(const rlpc_texture *t)
                                     .addressModeU = wrap[t->wrap_s & 3u],
                                     .addressModeV = wrap[t->wrap_t & 3u],
                                     .addressModeW = GXV_ADDRESS_CLAMP_TO_EDGE,
+                                    .mipLodBias = (float)t->lod_bias / 256.0f,
                                     .maxAnisotropy = 1.0f,
+                                    .minLod = (float)t->min_level,
                                     .maxLod = 16.0f,
                                     .borderColor = (int32_t)border };
-    if (!ok(g->f.vkCreateSampler(g->d->device, &si, NULL, slot), "vkCreateSampler"))
-        *slot = 0;
-    return *slot;
+    rlvk_handle handle = 0;
+    if (!ok(g->f.vkCreateSampler(g->d->device, &si, NULL, &handle), "vkCreateSampler"))
+        return 0;
+    g->sampler_keys[g->nsamplers] = key;
+    g->samplers[g->nsamplers++] = handle;
+    return handle;
 }
 
 static bool tex_upload(tex *t, const uint8_t *rgba)
@@ -976,7 +994,7 @@ static bool draw_record(const rlpc_draw *dr, target *t, rlvk_handle p, tex *cons
     rlvk_descriptor_image_info imgs[3];
     for (int n = 0; n < 3; n++) {
         tex *x = tx[n] ? tx[n] : &g->dummy;
-        rlvk_handle smp = tx[n] ? sampler(&dr->tex[n]) : g->samplers[0][0];
+        rlvk_handle smp = tx[n] ? sampler(&dr->tex[n]) : g->samplers[0];
         if (!smp)
             return false;
         imgs[n] = (rlvk_descriptor_image_info){ smp, x->view, GXV_LAYOUT_SHADER_READ_ONLY };
@@ -1354,10 +1372,8 @@ void ctr_pica_stop(void)
     for (uint32_t i = 0; i < g->ntex; i++)
         image_free(&g->texs[i].img, &g->texs[i].mem, &g->texs[i].view);
     image_free(&g->dummy.img, &g->dummy.mem, &g->dummy.view);
-    for (size_t b = 0; b < sizeof g->samplers / sizeof g->samplers[0]; b++)
-        for (size_t i = 0; i < sizeof g->samplers[b] / sizeof g->samplers[b][0]; i++)
-            if (g->samplers[b][i])
-                g->f.vkDestroySampler(d->device, g->samplers[b][i], NULL);
+    for (uint32_t i = 0; i < g->nsamplers; i++)
+        g->f.vkDestroySampler(d->device, g->samplers[i], NULL);
     rl_vkdev_buf_free(d, &g->arena);
     rl_vkdev_buf_free(d, &g->stage);
     rl_vkdev_buf_free(d, &g->rb);

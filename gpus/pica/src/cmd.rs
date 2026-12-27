@@ -121,6 +121,9 @@ pub struct Texture {
     pub mag_linear: bool,
     pub min_linear: bool,
     pub mip_linear: bool,
+    pub min_level: u8,
+    /// Signed fixed-point bias in 1/256 levels (3dbrew TEXUNITi_LOD).
+    pub lod_bias: i16,
     pub border: [u8; 4],
 }
 
@@ -922,6 +925,8 @@ impl Gpu {
                     mag_linear: false,
                     min_linear: false,
                     mip_linear: false,
+                    min_level: 0,
+                    lod_bias: 0,
                     border: [0; 4],
                 };
                 if self.tex_cache.len() > 256 {
@@ -936,6 +941,8 @@ impl Gpu {
         t.mag_linear = unit.mag_linear;
         t.min_linear = unit.min_linear;
         t.mip_linear = unit.mip_linear;
+        t.min_level = unit.min_level;
+        t.lod_bias = (unit.lod_bias << 3) as i16 >> 3;
         t.border = unit.border;
         Ok(t)
     }
