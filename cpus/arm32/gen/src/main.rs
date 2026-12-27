@@ -111,6 +111,9 @@ impl Form for Enc {
     fn word_bits(&self) -> u32 {
         t32::word_bits(self.group, self.thumb)
     }
+    fn split_bits_per_function(&self) -> u32 {
+        if self.group == T32 { 6 } else { u32::MAX }
+    }
     fn group(&self) -> Option<&'static str> {
         Some(self.group)
     }

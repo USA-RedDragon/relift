@@ -48,6 +48,10 @@ pub trait Form {
     fn takes_clause(&self, _mask: u64, _value: u64) -> bool {
         true
     }
+    /// Cap the split bits handled by a single generated match body.
+    fn split_bits_per_function(&self) -> u32 {
+        u32::MAX
+    }
 }
 
 /// Builder calls and state reads without effects, which the dead-line pass
@@ -442,39 +446,77 @@ pub fn template<C: Stage>(m: &Model, enc: &dyn Form) -> Result<Template, String>
                 C::WORD_TYPE
             ),
         );
-        raw(
-            &mut code,
-            format!("const ENC: Encoding = Encoding::{name};"),
-        );
-        raw(&mut code, "let w = u128::from(word);".into());
-        raw(&mut code, "let pc = u128::from(b.pc());".into());
-        if split == 0 {
-            code.extend(arms[0].1.iter().cloned().map(Line::Stmt));
-            raw(&mut code, "Ok(())".into());
-        } else {
-            raw(&mut code, format!("match word & {split:#010x} {{"));
-            let mut groups: Vec<(Vec<u64>, &Vec<Stmt>, Vec<String>)> = Vec::new();
-            let merge = C::merge_arms();
-            for (val, lines) in &arms {
-                let text: Vec<String> = lines.iter().map(ToString::to_string).collect();
-                match groups.iter_mut().find(|(_, _, t)| merge && *t == text) {
-                    Some((vals, _, _)) => vals.push(*val),
-                    None => groups.push((vec![*val], lines, text)),
-                }
-            }
-            for (vals, lines, _) in groups {
-                let pats: Vec<String> = vals.iter().map(|v| format!("{v:#010x}")).collect();
-                raw(&mut code, format!("{} => {{", pats.join(" | ")));
-                code.extend(lines.iter().cloned().map(Line::Stmt));
-                raw(&mut code, "Ok(())".into());
-                raw(&mut code, "}".into());
+        let split_bits = enc.split_bits_per_function();
+        if split.count_ones() > split_bits {
+            let inner = deposit((1u64 << split_bits) - 1, split);
+            let outer = split ^ inner;
+            let chunks = arms.chunk_by(|a, b| a.0 & outer == b.0 & outer);
+            raw(&mut code, format!("match word & {outer:#010x} {{"));
+            for (i, chunk) in chunks.clone().enumerate() {
+                let key = chunk[0].0 & outer;
+                raw(
+                    &mut code,
+                    format!("{key:#010x} => {fname}_split_{i}(word, b, st),"),
+                );
             }
             raw(&mut code, "_ => unreachable!(),".into());
             raw(&mut code, "}".into());
+            raw(&mut code, "}".into());
+            for (i, chunk) in chunks.enumerate() {
+                raw(&mut code, String::new());
+                raw(
+                    &mut code,
+                    format!(
+                        "fn {fname}_split_{i}(word: {}, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {{",
+                        C::WORD_TYPE
+                    ),
+                );
+                template_locals(&mut code, &name);
+                split_match(&mut code, chunk, inner, C::merge_arms());
+                raw(&mut code, "}".into());
+            }
+        } else {
+            template_locals(&mut code, &name);
+            if split == 0 {
+                code.extend(arms[0].1.iter().cloned().map(Line::Stmt));
+                raw(&mut code, "Ok(())".into());
+            } else {
+                split_match(&mut code, &arms, split, C::merge_arms());
+            }
+            raw(&mut code, "}".into());
         }
-        raw(&mut code, "}".into());
         return Ok(Template::new(code));
     }
+}
+
+fn template_locals(code: &mut Vec<Line>, name: &str) {
+    code.push(Line::Raw(format!(
+        "const ENC: Encoding = Encoding::{name};"
+    )));
+    code.push(Line::Raw("let w = u128::from(word);".into()));
+    code.push(Line::Raw("let pc = u128::from(b.pc());".into()));
+}
+
+fn split_match(code: &mut Vec<Line>, arms: &[(u64, Vec<Stmt>)], mask: u64, merge: bool) {
+    code.push(Line::Raw(format!("match word & {mask:#010x} {{")));
+    let mut groups: Vec<(Vec<u64>, &Vec<Stmt>, Vec<String>)> = Vec::new();
+    for (val, lines) in arms {
+        let text: Vec<String> = lines.iter().map(ToString::to_string).collect();
+        let val = val & mask;
+        match groups.iter_mut().find(|(_, _, t)| merge && *t == text) {
+            Some((vals, _, _)) => vals.push(val),
+            None => groups.push((vec![val], lines, text)),
+        }
+    }
+    for (vals, lines, _) in groups {
+        let pats: Vec<String> = vals.iter().map(|v| format!("{v:#010x}")).collect();
+        code.push(Line::Raw(format!("{} => {{", pats.join(" | "))));
+        code.extend(lines.iter().cloned().map(Line::Stmt));
+        code.push(Line::Raw("Ok(())".into()));
+        code.push(Line::Raw("}".into()));
+    }
+    code.push(Line::Raw("_ => unreachable!(),".into()));
+    code.push(Line::Raw("}".into()));
 }
 
 /// The local a statement defines: a `let`'s name, or the name a CPU
