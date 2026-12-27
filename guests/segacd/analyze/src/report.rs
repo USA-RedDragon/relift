@@ -142,6 +142,10 @@ pub struct Report {
     pub upload_sites: BTreeSet<u32>,
     /// The concrete runs of those instructions' frames.
     pub runs: Vec<Run>,
+    /// Concrete main CPU sound-RAM writer replays.
+    pub z80_runs: Vec<Run>,
+    /// Sound RAM images observed when the Z80 was released.
+    pub z80_uploads: Vec<relift_discover::upload::Upload<crate::Z80Moment>>,
     /// The sub BIOS image, when a run made one.
     pub sub_image: Option<SubImage>,
     /// The sub CPU's code in that image.
@@ -242,6 +246,10 @@ impl Report {
                 "run {:06x}: {}, {} steps, {} bytes",
                 r.entry, r.result, r.steps, r.written
             );
+        }
+        for image in &self.z80_uploads {
+            let written = image.mask.iter().filter(|&&written| written).count();
+            let _ = writeln!(t, "Z80 {}: {written} bytes written", image.moment.name());
         }
         for (a, sl) in &self.jump_table {
             let _ = writeln!(t, "slot {a:04x}: {} {:06x}", sl.op, sl.target);

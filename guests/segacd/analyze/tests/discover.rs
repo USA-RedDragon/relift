@@ -179,6 +179,93 @@ fn bios() -> Vec<u8> {
     r.0
 }
 
+fn z80_boot(steps: &[u16]) -> Report {
+    let mut rom = Img(bios());
+    rom.words(0x266, &[0x6000, 0x0198]);
+    rom.words(0x400, steps);
+    rom.words(0x1800, &[0x3E42, 0x18FE]);
+    rom.words(0x1810, &[0x6418, 0x42A4]);
+    rom.words(0x1820, &[0x3E42, 0x0718, 0xFE00]);
+    analyze(&rom.0, Config::default())
+}
+
+#[test]
+fn z80_register_copy_is_recovered_at_release() {
+    let report = z80_boot(&[
+        0x33FC, 0x0100, 0x00A1, 0x1100, 0x33FC, 0x0100, 0x00A1, 0x1200, 0x41F9, 0, 0x1800, 0x43F9,
+        0x00A0, 0, 0x7003, 0x12D8, 0x51C8, 0xFFFC, 0x33FC, 0, 0x00A1, 0x1100, 0x60FE,
+    ]);
+    assert!(report.sub_image.is_some());
+    let image = &report.z80_uploads[0];
+    assert_eq!(image.moment, relift_segacd_analyze::Z80Moment::BusRelease);
+    assert_eq!(&image.bytes[..4], &[0x3E, 0x42, 0x18, 0xFE]);
+    assert_eq!(image.mask.iter().filter(|&&b| b).count(), 4);
+    assert_eq!(image.write_runs, 1);
+    assert!(
+        report
+            .summary()
+            .contains("Z80 bus-release: 4 bytes written")
+    );
+}
+
+#[test]
+fn z80_replay_uses_generated_ram_and_does_not_join_unwritten_bytes() {
+    for hi in [0x00FF, 0x0020] {
+        let report = z80_boot(&[
+            0x33FC, 0x0100, 0x00A1, 0x1100, 0x33FC, 0x0100, 0x00A1, 0x1200, 0x41F9, 0, 0x1810,
+            0x43F9, hi, 0x2000, 0x7003, 0x1218, 0x0A01, 0x005A, 0x12C1, 0x51C8, 0xFFF6, 0x41F9, hi,
+            0x2000, 0x43F9, 0x00A0, 0, 0x7003, 0x4EB9, 0, 0x0280, 0x33FC, 0, 0x00A1, 0x1200,
+            0x33FC, 0, 0x00A1, 0x1100, 0x33FC, 0x0100, 0x00A1, 0x1200, 0x60FE,
+        ]);
+        let image = &report.z80_uploads[0];
+        assert_eq!(image.moment, relift_segacd_analyze::Z80Moment::ResetRelease);
+        assert_eq!(&image.bytes[..4], &[0x3E, 0x42, 0x18, 0xFE]);
+        assert_eq!(image.mask.iter().filter(|&&b| b).count(), 4);
+        let address = (u32::from(hi) << 16) | 0x2000;
+        assert!(image.ram_reads.contains(&(address, address + 4)));
+    }
+}
+
+#[test]
+fn z80_replay_expands_a_zero_run_before_upload() {
+    let report = z80_boot(&[
+        0x33FC, 0x0100, 0x00A1, 0x1100, 0x33FC, 0x0100, 0x00A1, 0x1200, 0x41F9, 0, 0x1820, 0x43F9,
+        0x00FF, 0x2000, 0x12D8, 0x12D8, 0x7000, 0x1018, 0x4219, 0x51C8, 0xFFFC, 0x12D8, 0x12D8,
+        0x41F9, 0x00FF, 0x2000, 0x43F9, 0x00A0, 0, 0x700B, 0x4EB9, 0, 0x0280, 0x33FC, 0, 0x00A1,
+        0x1100, 0x60FE,
+    ]);
+    let image = &report.z80_uploads[0];
+    assert_eq!(
+        &image.bytes[..12],
+        &[0x3E, 0x42, 0, 0, 0, 0, 0, 0, 0, 0, 0x18, 0xFE]
+    );
+    assert!(image.mask[..12].iter().all(|&b| b));
+    assert!(image.mask[12..].iter().all(|&b| !b));
+    assert!(image.rom_reads.contains(&(0x1820, 0x1825)));
+}
+
+#[test]
+fn z80_replay_preserves_release_versions_and_actual_bus_lanes() {
+    let report = z80_boot(&[
+        0x33FC, 0x3E42, 0x00A0, 4, 0x33FC, 0x0100, 0x00A1, 0x1100, 0x33FC, 0x0100, 0x00A1, 0x1200,
+        0x13FC, 0x003E, 0x00A0, 0, 0x13FC, 0x0042, 0x00A0, 1, 0x33FC, 0x18FF, 0x00A0, 2, 0x13FC,
+        0x00FE, 0x00A0, 3, 0x33FC, 0, 0x00A1, 0x1100, 0x33FC, 0x0100, 0x00A1, 0x1100, 0x13FC,
+        0x0017, 0x00A0, 1, 0x33FC, 0, 0x00A1, 0x1200, 0x33FC, 0x0100, 0x00A1, 0x1200, 0x33FC, 0,
+        0x00A1, 0x1100, 0x60FE,
+    ]);
+    let first = &report.z80_uploads[0];
+    let second = &report.z80_uploads[1];
+    assert_eq!(&first.bytes[..4], &[0x3E, 0x42, 0x18, 0xFE]);
+    assert_eq!(&second.bytes[..4], &[0x3E, 0x17, 0x18, 0xFE]);
+    assert_eq!(first.moment, relift_segacd_analyze::Z80Moment::BusRelease);
+    assert_eq!(
+        second.moment,
+        relift_segacd_analyze::Z80Moment::ResetRelease
+    );
+    assert_eq!(&first.mask[..6], &[true, true, true, true, false, false]);
+    assert_eq!(&second.mask[..6], &first.mask[..6]);
+}
+
 fn expected_prg() -> (Vec<u8>, Vec<bool>) {
     let (p, t, b) = sub_program();
     let mut bytes = vec![0u8; PRG_RAM_LEN as usize];

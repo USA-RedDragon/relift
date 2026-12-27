@@ -359,6 +359,19 @@ pub fn analyze_boot_media(
         rounds,
         ..Report::default()
     };
+    if eng
+        .accesses
+        .iter()
+        .any(|a| a.write && (0xA0_0000..0xA1_0000).contains(&a.addr))
+    {
+        let (sound, _) = walk(
+            &main,
+            &roots,
+            Some((0xA0_0000, 0xA0_0000, 0xA0_FFFF)),
+            config,
+        );
+        (rep.z80_runs, rep.z80_uploads) = boot::recover_z80(&main, &sound, bios);
+    }
     let (runs, ups, power_on) = boot::recover(&main, &eng, bios);
     rep.runs = runs;
     let pick = ups

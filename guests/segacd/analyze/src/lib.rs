@@ -34,4 +34,5 @@ pub use analysis::{
     Config, analyze, analyze_boot, analyze_boot_media, analyze_with_sp, vector_name,
 };
 pub use arch::{BIOS_LEN, IP_BASE, JUMP_TABLE, PRG_RAM_LEN, SP_BASE};
+pub use boot::Z80Moment;
 pub use report::{Access, Code, Moment, Open, Report, Run, Site, Slot, Stats, Stop, SubImage};

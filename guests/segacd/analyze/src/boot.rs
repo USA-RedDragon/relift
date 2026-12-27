@@ -47,18 +47,71 @@ impl Moment {
     }
 }
 
+/// When the Genesis Z80 image was observed during Sega CD boot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Z80Moment {
+    /// The 68000 released Z80 reset.
+    ResetRelease,
+    /// The 68000 returned the bus to the running Z80.
+    BusRelease,
+    /// The replay ended without a release.
+    End,
+}
+
+impl Z80Moment {
+    /// The name in the report.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ResetRelease => "reset-release",
+            Self::BusRelease => "bus-release",
+            Self::End => "end",
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Event {
+    Boot(Moment),
+    Z80(Z80Moment),
+}
+
 struct Boot<'r> {
     bios: &'r [u8],
     gate: [u8; 0x40],
     bank: Option<u32>,
     vdp: u8,
+    z80: bool,
+    z80_bus_request: bool,
+    z80_reset_released: bool,
+}
+
+impl Boot<'_> {
+    fn bank_offset(&self, a: u32) -> Option<usize> {
+        if !(PRG_WINDOW.0..PRG_WINDOW.1).contains(&a) {
+            return None;
+        }
+        Some((self.bank? * 0x2_0000 + (a - PRG_WINDOW.0)) as usize)
+    }
+
+    fn z80_granted(&self) -> bool {
+        self.z80_bus_request && self.z80_reset_released
+    }
+}
+
+fn z80_ram(a: u32) -> bool {
+    (0xA0_0000..0xA1_0000).contains(&a) && a & 0x4000 == 0
 }
 
 impl Map for Boot<'_> {
-    type Moment = Moment;
+    type Moment = Event;
 
-    fn end(&self) -> Moment {
-        Moment::End
+    fn end(&self) -> Event {
+        if self.z80 {
+            Event::Z80(Z80Moment::End)
+        } else {
+            Event::Boot(Moment::End)
+        }
     }
 
     fn addr(&self, a: u32) -> u32 {
@@ -70,34 +123,62 @@ impl Map for Boot<'_> {
     }
 
     fn ram_len(&self) -> usize {
-        0x1_0000 + (MAIN_WORD_RAM.1 - MAIN_WORD_RAM.0) as usize
+        let base = 0x1_0000 + (MAIN_WORD_RAM.1 - MAIN_WORD_RAM.0) as usize;
+        if self.z80 {
+            base + PRG_RAM_LEN as usize
+        } else {
+            base
+        }
     }
 
     fn ram(&self, a: u32) -> Option<usize> {
         if a >= 0xE0_0000 {
             return Some((a & 0xFFFF) as usize);
         }
-        (MAIN_WORD_RAM.0..MAIN_WORD_RAM.1)
-            .contains(&a)
-            .then(|| 0x1_0000 + (a - MAIN_WORD_RAM.0) as usize)
+        if (MAIN_WORD_RAM.0..MAIN_WORD_RAM.1).contains(&a) {
+            return Some(0x1_0000 + (a - MAIN_WORD_RAM.0) as usize);
+        }
+        if self.z80 {
+            return self
+                .bank_offset(a)
+                .map(|pos| 0x1_0000 + (MAIN_WORD_RAM.1 - MAIN_WORD_RAM.0) as usize + pos);
+        }
+        None
     }
 
     fn window_len(&self) -> usize {
-        PRG_RAM_LEN as usize
+        if self.z80 {
+            0x2000
+        } else {
+            PRG_RAM_LEN as usize
+        }
     }
 
     fn window(&self, a: u32) -> Option<usize> {
-        if !(PRG_WINDOW.0..PRG_WINDOW.1).contains(&a) {
-            return None;
+        if self.z80 {
+            return (self.z80_granted() && z80_ram(a)).then_some((a & 0x1FFF) as usize);
         }
-        let bank = self.bank?;
-        Some((bank * 0x2_0000 + (a - PRG_WINDOW.0)) as usize)
+        self.bank_offset(a)
+    }
+
+    fn read_lane(&self, start: u32, size: usize, lane: usize) -> u32 {
+        let lane = if self.z80 && z80_ram(self.addr(start)) && size > 1 {
+            lane & !1
+        } else {
+            lane
+        };
+        start.wrapping_add(lane as u32)
+    }
+
+    fn store_lane(&self, start: u32, size: usize, lane: usize) -> bool {
+        !self.z80 || !z80_ram(start) || size == 1 || lane % 2 == 0
     }
 
     fn device_read(&mut self, a: u32) -> Option<u8> {
         match a {
             0xA1_2003 => Some(self.gate[3] | 1),
             0xA1_2000..=0xA1_203F => Some(self.gate[(a - GATE) as usize]),
+            0xA1_1100 if self.z80 => Some(u8::from(!self.z80_granted())),
             0xA1_1100 | 0xA1_1101 => Some(0),
             0xC0_0004..=0xC0_0007 => {
                 self.vdp ^= 1;
@@ -117,7 +198,23 @@ impl Map for Boot<'_> {
         }
     }
 
-    fn device_write(&mut self, a: u32, v: u8) -> Option<Moment> {
+    fn device_write(&mut self, a: u32, v: u8) -> Option<Event> {
+        if self.z80 {
+            let active = v & 1 != 0;
+            match a {
+                0xA1_1100 => {
+                    let released = self.z80_granted() && !active;
+                    self.z80_bus_request = active;
+                    return released.then_some(Event::Z80(Z80Moment::BusRelease));
+                }
+                0xA1_1200 => {
+                    let released = !self.z80_reset_released && active;
+                    self.z80_reset_released = active;
+                    return released.then_some(Event::Z80(Z80Moment::ResetRelease));
+                }
+                _ => {}
+            }
+        }
         if !(GATE..GATE + 0x40).contains(&a) {
             return None;
         }
@@ -125,7 +222,7 @@ impl Map for Boot<'_> {
         let was = self.gate[i];
         self.gate[i] = v;
         match i {
-            1 if v & 1 == 1 && was & 1 == 0 => Some(Moment::SubRelease),
+            1 if !self.z80 && v & 1 == 1 && was & 1 == 0 => Some(Event::Boot(Moment::SubRelease)),
             3 => {
                 self.bank = Some(u32::from(v >> 6));
                 None
@@ -171,6 +268,56 @@ impl Map for Boot<'_> {
     }
 }
 
+fn boot(bios: &[u8], bank: Option<u32>, z80: bool) -> Boot<'_> {
+    Boot {
+        bios,
+        gate: [0; 0x40],
+        bank,
+        vdp: 0,
+        z80,
+        z80_bus_request: false,
+        z80_reset_released: false,
+    }
+}
+
+fn event_upload<T>(u: Upload<Event>, moment: T) -> Upload<T> {
+    Upload {
+        bytes: u.bytes,
+        mask: u.mask,
+        moment,
+        run: u.run,
+        rom_reads: u.rom_reads,
+        ram_reads: u.ram_reads,
+        write_runs: u.write_runs,
+    }
+}
+
+fn boot_uploads(ups: Vec<Upload<Event>>) -> Vec<Upload<Moment>> {
+    ups.into_iter()
+        .filter_map(|u| match u.moment {
+            Event::Boot(moment) => Some(event_upload(u, moment)),
+            Event::Z80(_) => None,
+        })
+        .collect()
+}
+
+pub(crate) fn recover_z80(
+    arch: &M68k,
+    eng: &Engine<'_>,
+    bios: &[u8],
+) -> (Vec<Run>, Vec<Upload<Z80Moment>>) {
+    let (runs, ups) =
+        upload::recover_at_release(arch, eng, regs::DECLS.len(), &|| boot(bios, Some(0), true));
+    let ups = ups
+        .into_iter()
+        .filter_map(|u| match u.moment {
+            Event::Z80(moment) => Some(event_upload(u, moment)),
+            Event::Boot(_) => None,
+        })
+        .collect();
+    (runs, ups)
+}
+
 /// Runs every frame that writes PRG-RAM, walking up to callers when a
 /// frame cannot run alone; with the bank unknown first, then, if that made
 /// no image, from the power-on bank 0. The flag says whether bank 0 was
@@ -180,17 +327,10 @@ pub(crate) fn recover(
     eng: &Engine<'_>,
     bios: &[u8],
 ) -> (Vec<Run>, Vec<Upload<Moment>>, bool) {
-    let mk = |bank: Option<u32>| {
-        move || Boot {
-            bios,
-            gate: [0; 0x40],
-            bank,
-            vdp: 0,
-        }
-    };
+    let mk = |bank: Option<u32>| move || boot(bios, bank, false);
     let (runs, ups) = upload::recover(arch, eng, regs::DECLS.len(), &mk(None), None);
     if !ups.is_empty() {
-        return (runs, ups, false);
+        return (runs, boot_uploads(ups), false);
     }
     let (mut more, ups) = upload::recover(arch, eng, regs::DECLS.len(), &mk(Some(0)), None);
     let mut all = runs;
@@ -203,5 +343,5 @@ pub(crate) fn recover(
             u
         })
         .collect();
-    (all, ups, true)
+    (all, boot_uploads(ups), true)
 }
