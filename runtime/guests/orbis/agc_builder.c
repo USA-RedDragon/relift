@@ -90,19 +90,81 @@ uint64_t h_sceAgcCreateShader(rl_orbis_call *k)
     return 0;
 }
 
-static uint64_t append_dcb(uint64_t dcb, const uint32_t *words, size_t bytes, const char *name)
+/** @brief obSCEne de5efc40 agc.c:22378,22476; report-20261013-172400.log:
+ * 23441-23454, 23561-23564, 23624-23627, 23668-23671, 23762-23765, 24462-24465.
+ * Only the measured six-register tuples are known, not the declared arities. */
+static uint64_t measured_reservation(rl_orbis_call *k, const char *name, uint64_t bytes)
+{
+    for (unsigned i = 0; i < 6; ++i)
+        if (k->a[i])
+            rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured reservation inputs");
+    return bytes;
+}
+
+uint64_t h_sceAgcCbNopGetSize(rl_orbis_call *k)
+{
+    uint64_t n = k->a[0];
+    if ((n != 0 && n != 1 && n != 2 && n != 4 && n != 8) || k->a[1] || k->a[2] || k->a[3] || k->a[4] || k->a[5])
+        rl_orbis_stop_import_args(k->a, "orbis-agc", "sceAgcCbNopGetSize", "unmeasured reservation inputs");
+    return 4 * n;
+}
+
+uint64_t h_sceAgcCbQueueEndOfPipeActionGetSize(rl_orbis_call *k)
+{
+    return measured_reservation(k, "sceAgcCbQueueEndOfPipeActionGetSize", 32);
+}
+
+uint64_t h_sceAgcAcbJumpGetSize(rl_orbis_call *k)
+{
+    return measured_reservation(k, "sceAgcAcbJumpGetSize", 16);
+}
+
+uint64_t h_sceAgcDcbJumpGetSize(rl_orbis_call *k)
+{
+    return measured_reservation(k, "sceAgcDcbJumpGetSize", 16);
+}
+
+uint64_t h_sceAgcDcbCondExecGetSize(rl_orbis_call *k)
+{
+    return measured_reservation(k, "sceAgcDcbCondExecGetSize", 20);
+}
+
+uint64_t h_sceAgcDcbRewindGetSize(rl_orbis_call *k)
+{
+    return measured_reservation(k, "sceAgcDcbRewindGetSize", 8);
+}
+
+static uint64_t reserve_dcb(uint64_t dcb, const uint32_t *words, size_t bytes, size_t reserved, const char *name)
 {
     uint64_t limits[4];
     if (!dcb || !rl_orbis_guest_accessible(dcb, sizeof limits, RL_VM_R) || !rl_orbis_read(dcb, limits, sizeof limits))
         rl_orbis_stop("orbis-agc", "%s: unreadable command buffer builder", name);
     uint64_t at = limits[2];
-    if (!limits[0] || (at & 3) || at < limits[0] || limits[1] < limits[3] || at > limits[3] || limits[3] - at < bytes)
+    if (!limits[0] || (at & 3) || at < limits[0] || limits[1] < limits[3] || at > limits[3] || limits[3] - at < reserved)
         rl_orbis_stop("orbis-agc", "%s: invalid builder cursor or overflow callback required", name);
-    uint64_t next = at + bytes;
+    uint64_t next = at + reserved;
     if (!rl_orbis_guest_accessible(at, bytes, RL_VM_W) || !rl_orbis_guest_accessible(dcb + 16, sizeof next, RL_VM_W) ||
         !rl_orbis_write(at, words, bytes) || !rl_orbis_write(dcb + 16, &next, sizeof next))
         rl_orbis_stop("orbis-agc", "%s: command buffer write is unavailable", name);
     return at;
+}
+
+static uint64_t append_dcb(uint64_t dcb, const uint32_t *words, size_t bytes, const char *name)
+{
+    return reserve_dcb(dcb, words, bytes, bytes, name);
+}
+
+/** @brief obSCEne de5efc40 agc.c:22874-22923 and report-20261013-172400.log:24060-24077.
+ * Count two reserves a payload word without writing it. */
+uint64_t h_sceAgcCbNop(rl_orbis_call *k)
+{
+    const char *name = "sceAgcCbNop";
+    if (k->a[1] > 2)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured NOP count");
+    if (!k->a[1])
+        return 0;
+    uint32_t header = k->a[1] == 1 ? 0xffff1000u : 0xc0001000u;
+    return reserve_dcb(k->a[0], &header, sizeof header, (size_t)k->a[1] * 4, name);
 }
 
 /** @brief Appends the observed GFX10 NUM_INSTANCES packet.

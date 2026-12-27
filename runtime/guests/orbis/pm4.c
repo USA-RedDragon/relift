@@ -306,6 +306,8 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
             return rl_orbis_pm4_fail(p, &k, "type %u packet %#" PRIx32 " (only types 2 and 3 are read)", type, k.header);
         k.opcode = (k.header >> 8) & 0xFF;
         k.count = ((k.header >> COUNT_SHIFT) & COUNT_MASK) + 1;
+        if (p->profile == &rl_orbis_pm4_gfx10 && k.header == 0xffff1000u)
+            k.count = 0;
         k.predicate = (k.header & 1) != 0;
         k.compute = (k.header & 2) != 0;
         if (addr + 4 + (uint64_t)k.count * 4 > end) {
@@ -313,7 +315,7 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
                 p->observe(p, &k);
             return rl_orbis_pm4_fail(p, &k, "opcode %#" PRIx32 " with %" PRIu32 " dwords runs past the buffer's end", k.opcode, k.count);
         }
-        if (!p->read(addr + 4, p->body, (size_t)k.count * 4)) {
+        if (k.count && !p->read(addr + 4, p->body, (size_t)k.count * 4)) {
             if (p->observe)
                 p->observe(p, &k);
             return rl_orbis_pm4_fail(p, &k, "the body of opcode %#" PRIx32 " is not mapped", k.opcode);

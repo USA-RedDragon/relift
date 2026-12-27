@@ -1,4 +1,11 @@
 sceAgcCreateShader
+sceAgcCbNopGetSize
+sceAgcCbQueueEndOfPipeActionGetSize
+sceAgcAcbJumpGetSize
+sceAgcDcbJumpGetSize
+sceAgcDcbCondExecGetSize
+sceAgcDcbRewindGetSize
+sceAgcCbNop
 sceAgcAcbAcquireMem
 sceAgcAcbAcquireMemGetSize
 sceAgcDcbAcquireMem

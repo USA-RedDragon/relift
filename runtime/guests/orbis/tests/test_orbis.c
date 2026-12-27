@@ -170,6 +170,13 @@ static const char *const g_imports[] = {
     "sceAgcAcbAcquireMem", "sceAgcAcbAcquireMemGetSize", "sceAgcDcbAcquireMem", "sceAgcDcbAcquireMemGetSize",
     "sceAgcAcbEventWrite", "sceAgcAcbEventWriteGetSize", "sceAgcDcbEventWrite",
     "sceAgcCreateShader",
+    "sceAgcCbNopGetSize",
+    "sceAgcCbQueueEndOfPipeActionGetSize",
+    "sceAgcAcbJumpGetSize",
+    "sceAgcDcbJumpGetSize",
+    "sceAgcDcbCondExecGetSize",
+    "sceAgcDcbRewindGetSize",
+    "sceAgcCbNop",
     "sceAgcDcbWriteData", "sceAgcDcbWriteDataGetSize",
     "sceAgcCbDispatch", "sceAgcAcbDispatchIndirect", "sceAgcDcbDispatchIndirect", "sceAgcDcbDrawIndexAuto", "sceAgcCbReleaseMem", "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
     "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
@@ -5706,6 +5713,8 @@ static int agc_builder_refusal_child(void *value)
 TEST(orbis_ps5_agc_register_builder_refusal_preserves_cursor_and_buffer)
 {
     agc_builder_refusal cases[] = {
+        { "sceAgcCbNop", "unmeasured", 3, 0, 24, false },
+        { "sceAgcCbNop", "overflow callback required", 2, 0, 4, false },
         { "sceAgcDcbSetCxRegisterDirect", "unsupported register offset", 0x2000, 0, 24, true },
         { "sceAgcDcbSetUcRegisterDirect", "unsupported register offset", 0x4000, 0, 24, true },
         { "sceAgcCbSetShRegisterRangeDirect", "unsupported register range", 0x400, 1, 24, true },
@@ -6132,6 +6141,63 @@ TEST(orbis_ps5_agc_create_shader_preserves_bad_headers)
     }
 }
 #endif
+
+#ifndef _WIN32
+static int unmeasured_agc_size(void *arg)
+{
+    return (int)H1((const char *)arg, 3);
+}
+#endif
+
+TEST(orbis_ps5_agc_measured_reservations)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const unsigned words[] = { 0, 1, 2, 4, 8 };
+    for (unsigned i = 0; i < sizeof words / sizeof words[0]; ++i)
+        CHECK_EQ(H1("sceAgcCbNopGetSize", words[i]), 4 * words[i]);
+    CHECK_EQ(H0("sceAgcAcbJumpGetSize"), 16);
+    CHECK_EQ(H0("sceAgcDcbJumpGetSize"), 16);
+    CHECK_EQ(H0("sceAgcDcbCondExecGetSize"), 20);
+    CHECK_EQ(H0("sceAgcDcbRewindGetSize"), 8);
+    CHECK_EQ(H0("sceAgcCbQueueEndOfPipeActionGetSize"), 32);
+#ifndef _WIN32
+    char out[4096];
+    CHECK_EQ(in_child(unmeasured_agc_size, "sceAgcCbNopGetSize", out, sizeof out), 70);
+    CHECK(strstr(out, "sceAgcCbNopGetSize: unmeasured"));
+    CHECK_EQ(in_child(unmeasured_agc_size, "sceAgcDcbJumpGetSize", out, sizeof out), 70);
+    CHECK(strstr(out, "sceAgcDcbJumpGetSize: unmeasured"));
+#endif
+}
+
+TEST(orbis_ps5_agc_nop_reserves_without_touching_payload)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t first = INSTANCE_WORDS + 4, end = first + 12;
+    const uint64_t record[] = { INSTANCE_WORDS, end + 4, first, end };
+    const uint32_t sentinel[] = { 11, 22, 33, 44, 55 };
+    CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
+    CHECK(rl_orbis_write(INSTANCE_WORDS, sentinel, sizeof sentinel));
+    CHECK_EQ(H2("sceAgcCbNop", INSTANCE_DCB, 0), 0);
+    CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), first);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), first), 22);
+    CHECK_EQ(H2("sceAgcCbNop", INSTANCE_DCB, 1), first);
+    CHECK_EQ(H2("sceAgcCbNop", INSTANCE_DCB, 2), first + 4);
+    CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), end);
+    const uint32_t expected[] = { 11, 0xffff1000, 0xc0001000, 44, 55 };
+    for (unsigned i = 0; i < 5; ++i)
+        CHECK_EQ(rl_ld32(rl_orbis_mem(), INSTANCE_WORDS + i * 4), expected[i]);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    CHECK(rl_orbis_pm4_run(p, first, 3));
+    CHECK_EQ(p->packets, 2);
+    rl_orbis_pm4_free(p);
+    p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx7, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    CHECK(!rl_orbis_pm4_run(p, first, 3));
+    rl_orbis_pm4_free(p);
+}
 
 TEST(orbis_ps5_agc_dcb_write_data_builder_models_observed_controls)
 {
