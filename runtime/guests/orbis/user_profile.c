@@ -82,12 +82,10 @@ uint64_t h_sceUserServiceGetAccessibilityZoomFollowFocus(rl_orbis_call *k)
 
 uint64_t h_sceUserServiceGetAgeLevel(rl_orbis_call *k)
 {
-    (void)k;
-    rl_orbis_stop("orbis-user-profile", "sceUserServiceGetAgeLevel: virtual age policy is not configured");
+    rl_orbis_stop_import_args(k->a, "orbis-user-profile", "sceUserServiceGetAgeLevel", "virtual age policy is not configured");
 }
 
 uint64_t h_sceUserServiceGetGamePresets(rl_orbis_call *k)
 {
-    (void)k;
-    rl_orbis_stop("orbis-user-profile", "sceUserServiceGetGamePresets: virtual preset policy is not configured");
+    rl_orbis_stop_import_args(k->a, "orbis-user-profile", "sceUserServiceGetGamePresets", "virtual preset policy is not configured");
 }

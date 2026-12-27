@@ -688,7 +688,7 @@ static uint64_t start_fn(rl_ctx *c, uint8_t *mem)
 static uint64_t missing_fn(rl_ctx *c, uint8_t *mem)
 {
     c->r[RL_X64_RDI] = DATA + 0x800;
-    c->r[RL_X64_RSI] = UINT64_MAX;
+    c->r[RL_X64_RSI] = rl_ld8(mem, DATA + 0x7ff) == 0x5f ? 1 : UINT64_MAX;
     c->r[RL_X64_RDX] = 0;
     c->r[RL_X64_RCX] = DATA + RL_ORBIS_PAGE - 16;
     CALL_SLOT(SLOT_MISSING, CODE + 0x110, CODE + 0x100);
@@ -2565,7 +2565,7 @@ TEST(orbis_registered_video_status_stops_with_local_argument_detail)
     check_video_scanout(NULL, false, 0, false, false, 6);
 }
 
-TEST(orbis_selected_import_stops_dump_arguments_only_to_the_report_file)
+static void check_selected_import_reports(const char *only)
 {
     static const struct { const char *name, *lib; uint64_t nid; } cases[] = {
         { "sceAudioOut2Initialize", "libSceAudioOut2", UINT64_C(0x836b558852288471) },
@@ -2576,6 +2576,14 @@ TEST(orbis_selected_import_stops_dump_arguments_only_to_the_report_file)
         { "sceKernelMapDirectMemory2", "libkernel", UINT64_C(0x0504278a8963f6d4) },
         { "sceAppContentInitialize", "libSceAppContent", UINT64_C(0x47d940f363ab68db) },
         { "sceAppContentAppParamGetInt", "libSceAppContent", UINT64_C(0xf7d6fcd88297a47e) },
+        { "sceWebBrowserDialogInitialize", "libSceWebBrowserDialog", UINT64_C(0x8ea6fb1e7b454057) },
+        { "sceKernelMtypeprotect", "libkernel", UINT64_C(0xf5b7dd2c8caec026) },
+        { "sceKernelAprGetFileStat", "libkernel", UINT64_C(0x0299186876fc49e9) },
+        { "sceRtcGetCurrentTick", "libSceRtc", UINT64_C(0xd7c076352d72f545) },
+        { "sceRtcSetTime_t", "libSceRtc", UINT64_C(0x6c311554fe1b4e34) },
+        { "sceAgcGetIsTrinityMode", "libSceAgc", UINT64_C(0x05f0436466ed8bb0) },
+        { "sceUserServiceGetAgeLevel", "libSceUserService", UINT64_C(0xc28369bbee3944b9) },
+        { "sceUserServiceGetGamePresets", "libSceUserService", UINT64_C(0xfec0f4da6143061e) },
         { "sceAgcAcbAtomicMemGetSize", "libSceAgc", UINT64_C(0x75ad529bcfd00e85) },
         { "sceAgcAcbCondExec", "libSceAgc", UINT64_C(0xab23366f16053c09) },
         { "sceAgcAcbCondExecGetSize", "libSceAgc", UINT64_C(0xa332b304fe1a922e) },
@@ -2599,7 +2607,11 @@ TEST(orbis_selected_import_stops_dump_arguments_only_to_the_report_file)
         { "sceVideoOutUnregisterBuffers", "libSceVideoOut", UINT64_C(0x379283b642238c9e) },
     };
     char expected[129], edge[33];
+    bool found = false;
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        if (only && strcmp(only, cases[i].name))
+            continue;
+        found = true;
         rl_orbis_segment segs[3];
         fill_segments(segs);
         segs[2] = (rl_orbis_segment){ .addr = DATA + RL_ORBIS_PAGE, .size = RL_ORBIS_PAGE };
@@ -2609,6 +2621,8 @@ TEST(orbis_selected_import_stops_dump_arguments_only_to_the_report_file)
         }
         uint8_t edge_data[RL_ORBIS_PAGE] = {0};
         memcpy(edge_data, g_data, sizeof g_data);
+        const bool rtc_set_time = strcmp(cases[i].name, "sceRtcSetTime_t") == 0;
+        edge_data[0x7ff] = rtc_set_time ? 0x5f : 0;
         for (unsigned j = 0; j < 16; j++) {
             edge_data[RL_ORBIS_PAGE - 16 + j] = (uint8_t)(0x31 + j);
             snprintf(edge + j * 2, 3, "%02x", 0x31 + j);
@@ -2647,7 +2661,8 @@ TEST(orbis_selected_import_stops_dump_arguments_only_to_the_report_file)
             CHECK(strstr(text, cases[i].name) != NULL);
             CHECK(strstr(text, "argument rdi=0x0000000000404800 bytes=") != NULL);
             CHECK(strstr(text, expected) != NULL);
-            CHECK(strstr(text, "argument rsi=0xffffffffffffffff unreadable\n") != NULL);
+            CHECK(strstr(text, rtc_set_time ? "argument rsi=0x0000000000000001 unreadable\n" :
+                         "argument rsi=0xffffffffffffffff unreadable\n") != NULL);
             CHECK(strstr(text, "argument rdx=0x0000000000000000 null\n") != NULL);
             const char *edge_line = strstr(text, "argument rcx=0x0000000000407ff0 bytes=");
             CHECK(edge_line != NULL);
@@ -2662,6 +2677,34 @@ TEST(orbis_selected_import_stops_dump_arguments_only_to_the_report_file)
         closedir(files);
         CHECK_EQ(count, 1);
     }
+    CHECK(found);
+}
+
+TEST(orbis_selected_import_stops_dump_arguments_only_to_the_report_file)
+{
+    check_selected_import_reports(NULL);
+}
+
+TEST(orbis_report_current_tick_stop_is_private)
+{
+    check_selected_import_reports("sceRtcGetCurrentTick");
+}
+
+TEST(orbis_report_nonnegative_set_time_stop_is_private)
+{
+    check_selected_import_reports("sceRtcSetTime_t");
+}
+
+TEST(orbis_report_missing_kernel_and_apr_stops_are_private)
+{
+    check_selected_import_reports("sceKernelMtypeprotect");
+    check_selected_import_reports("sceKernelAprGetFileStat");
+}
+
+TEST(orbis_report_unconfigured_user_profile_stops_are_private)
+{
+    check_selected_import_reports("sceUserServiceGetAgeLevel");
+    check_selected_import_reports("sceUserServiceGetGamePresets");
 }
 
 TEST(orbis_a_computed_call_to_an_unlifted_target_stops_naming_both_addresses)

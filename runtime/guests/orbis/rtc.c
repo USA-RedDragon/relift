@@ -144,8 +144,7 @@ static bool offset_tick(uint64_t tick, int32_t minutes, uint64_t *out)
 
 uint64_t h_sceRtcGetCurrentTick(rl_orbis_call *k)
 {
-    (void)k;
-    rl_orbis_stop("orbis-rtc", "sceRtcGetCurrentTick: native current-tick ABI is not verified");
+    rl_orbis_stop_import_args(k->a, "orbis-rtc", "sceRtcGetCurrentTick", "native current-tick ABI is not verified");
 }
 
 uint64_t h_sceRtcGetCurrentClock(rl_orbis_call *k)
@@ -196,7 +195,7 @@ uint64_t h_sceRtcSetTime_t(rl_orbis_call *k)
 {
     if (k->a[1] > INT64_MAX)
         return RTC_VALUE;
-    rl_orbis_stop("orbis-rtc", "sceRtcSetTime_t: nonnegative Unix seconds conversion is not verified");
+    rl_orbis_stop_import_args(k->a, "orbis-rtc", "sceRtcSetTime_t", "nonnegative Unix seconds conversion is not verified");
 }
 
 uint64_t h_sceRtcFormatRFC3339(rl_orbis_call *k)
