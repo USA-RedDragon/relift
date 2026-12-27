@@ -38,6 +38,9 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
 #if !defined(_WIN32)
 #include <sys/statvfs.h>
 #endif
@@ -80,6 +83,7 @@ enum {
 #define FS_DENIED 0xC8A04554u
 #define FS_IO 0xC8804464u
 #define FS_BAD_ARCHIVE 0xC8804470u
+#define FS_DIFFERENT_ARCHIVES 0xE0C046F8u
 
 typedef struct fs_archive {
     bool used;
@@ -372,9 +376,8 @@ static bool owned_file(int fd)
 #endif
 }
 
-static fs_handle entry_parent(const char *root, char *path, char **leaf)
+static fs_handle walk_to_parent(fs_handle dir, char *path, char **leaf)
 {
-    fs_handle dir = file_root(root);
     char *name = path + 1;
     while (dir != FS_HANDLE_INVALID) {
         char *slash = strchr(name, '/');
@@ -386,6 +389,11 @@ static fs_handle entry_parent(const char *root, char *path, char **leaf)
     }
     *leaf = name;
     return dir;
+}
+
+static fs_handle entry_parent(const char *root, char *path, char **leaf)
+{
+    return walk_to_parent(file_root(root), path, leaf);
 }
 
 static int confined_open(const char *root, char *path, int flags)
@@ -1097,7 +1105,7 @@ static int fs_open_file_directly(ctr_call *k)
 
 /** @brief The host path of the path an archive command sent (archive in words lo, hi; path type, size at t, s). */
 static uint32_t command_entry(ctr_call *k, uint32_t lo, uint32_t hi, uint32_t type, uint32_t size, uint32_t index,
-                              char *host, size_t cap, fs_archive **out, bool relative)
+                              char *host, size_t cap, fs_archive **out)
 {
     fs_archive *a = archive_of(lo, hi);
     if (!a)
@@ -1111,20 +1119,14 @@ static uint32_t command_entry(ctr_call *k, uint32_t lo, uint32_t hi, uint32_t ty
         return r;
     if (out)
         *out = a;
-    return host_path(relative ? "" : a->root, path, host, cap);
-}
-
-static uint32_t command_path(ctr_call *k, uint32_t lo, uint32_t hi, uint32_t type, uint32_t size, uint32_t index,
-                             char *host, size_t cap, fs_archive **out)
-{
-    return command_entry(k, lo, hi, type, size, index, host, cap, out, false);
+    return host_path("", path, host, cap);
 }
 
 static int unlink_entry(ctr_call *k, bool directory)
 {
     char path[0x400];
     fs_archive *a = NULL;
-    uint32_t r = command_entry(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 0, path, sizeof path, &a, true);
+    uint32_t r = command_entry(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 0, path, sizeof path, &a);
     if (r != CTR_OK || !path[0])
         return ctr_reply(k, r != CTR_OK ? r : directory ? FS_DENIED : FS_NOT_FOUND, 1);
     char *name;
@@ -1148,20 +1150,69 @@ static int unlink_entry(ctr_call *k, bool directory)
 static int fs_delete_file(ctr_call *k) { return unlink_entry(k, false); }
 static int fs_delete_directory(ctr_call *k) { return unlink_entry(k, true); }
 
+static int rename_exclusive(fs_handle src, const char *from, fs_handle dst, const char *to)
+{
+#if defined(_WIN32)
+    return fs_host_rename(src, from, dst, to);
+#elif defined(__linux__) && defined(SYS_renameat2)
+    enum { NO_REPLACE = 1 };
+    return (int)syscall(SYS_renameat2, src, from, dst, to, NO_REPLACE);
+#elif defined(__APPLE__)
+    return renameatx_np(src, from, dst, to, RENAME_EXCL);
+#else
+    (void)src;
+    (void)from;
+    (void)dst;
+    (void)to;
+    errno = ENOSYS;
+    return -1;
+#endif
+}
+
+static int rename_below(fs_handle root, char *from, char *to, bool want_dir)
+{
+    char *old, *name;
+    fs_handle src = walk_to_parent(fs_host_directory(root, "."), from, &old);
+    if (src == FS_HANDLE_INVALID)
+        return errno;
+    fs_handle dst = walk_to_parent(fs_host_directory(root, "."), to, &name);
+    int e = errno;
+    if (dst != FS_HANDLE_INVALID) {
+        fs_entry entry;
+        if (fs_host_stat(src, old, &entry))
+            e = errno;
+        else if (want_dir ? !entry.directory : !entry.regular)
+            e = ENOENT;
+        else
+            e = rename_exclusive(src, old, dst, name) ? errno : 0;
+        fs_host_close(dst);
+    }
+    fs_host_close(src);
+    return e;
+}
+
 static int rename_entry(ctr_call *k, bool want_dir)
 {
-    char from[PATH_MAX], to[PATH_MAX];
-    uint32_t r = command_path(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 1, from, sizeof from, NULL);
+    char from[FS_GUEST_PATH + 1], to[FS_GUEST_PATH + 1];
+    fs_archive *a = NULL, *b = NULL;
+    uint32_t r = command_entry(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 1, from, sizeof from, &a);
     if (r == CTR_OK)
-        r = command_path(k, k->cmd[6], k->cmd[7], k->cmd[8], k->cmd[9], 2, to, sizeof to, NULL);
-    bool dir = false;
-    if (r == CTR_OK && (!exists(from, &dir) || dir != want_dir))
-        r = FS_NOT_FOUND;
-    if (r == CTR_OK && exists(to, NULL))
-        r = FS_EXISTS;
-    if (r == CTR_OK && rename(from, to) != 0)
-        r = host_error(errno);
-    return ctr_reply(k, r, 1);
+        r = command_entry(k, k->cmd[6], k->cmd[7], k->cmd[8], k->cmd[9], 2, to, sizeof to, &b);
+    if (r != CTR_OK)
+        return ctr_reply(k, r, 1);
+    if (a != b)
+        return ctr_reply(k, FS_DIFFERENT_ARCHIVES, 1);
+    if (!from[0] || !to[0])
+        return ctr_reply(k, FS_DENIED, 1);
+    fs_handle root = file_root(a->root);
+    int e = errno;
+    if (root != FS_HANDLE_INVALID) {
+        e = rename_below(root, from, to, want_dir);
+        fs_host_close(root);
+    }
+    if (e == ENOSYS || e == EOPNOTSUPP)
+        return ctr_unsupported(k, "host no-replace 3DS archive rename");
+    return ctr_reply(k, e ? host_error(e) : CTR_OK, 1);
 }
 
 static int fs_rename_file(ctr_call *k) { return rename_entry(k, false); }
@@ -1224,7 +1275,7 @@ static int fs_delete_directory_recursively(ctr_call *k)
 {
     char path[FS_GUEST_PATH + 1];
     fs_archive *a = NULL;
-    uint32_t r = command_entry(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 0, path, sizeof path, &a, true);
+    uint32_t r = command_entry(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 0, path, sizeof path, &a);
     if (r != CTR_OK || !path[0])
         return ctr_reply(k, r != CTR_OK ? r : FS_DENIED, 1);
     size_t remaining = FS_GUEST_PATH - strlen(path);
@@ -1251,7 +1302,7 @@ static int fs_create_file(ctr_call *k)
 {
     char path[0x400];
     fs_archive *a = NULL;
-    uint32_t r = command_entry(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 0, path, sizeof path, &a, true);
+    uint32_t r = command_entry(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 0, path, sizeof path, &a);
     if (r != CTR_OK || !path[0])
         return ctr_reply(k, r != CTR_OK ? r : FS_EXISTS, 1);
     uint64_t size = u64_of(&k->cmd[7]);
@@ -1271,7 +1322,7 @@ static int fs_create_directory(ctr_call *k)
 {
     char path[0x400];
     fs_archive *a = NULL;
-    uint32_t r = command_entry(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 0, path, sizeof path, &a, true);
+    uint32_t r = command_entry(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 0, path, sizeof path, &a);
     if (r != CTR_OK || !path[0])
         return ctr_reply(k, r != CTR_OK ? r : FS_EXISTS, 1);
     char *name;
