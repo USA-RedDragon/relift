@@ -98,6 +98,32 @@ fn vector(i: &Inst, defined: &mut [bool; 256], raw: bool) -> Res<()> {
     Ok(())
 }
 
+/// After the last fetch, no scalar VCC aliases are live inputs. The
+/// projection proof checks reaching predicate definitions at both widths.
+fn predicate(i: &Inst, defined: &mut [bool; 256]) -> Res<()> {
+    let src = i.raw[0] & 511;
+    let known = match src {
+        128..=208 | 240..=248 => true,
+        256..=511 => defined[(src - 256) as usize],
+        _ => false,
+    };
+    let rhs = (i.raw[0] >> 9 & 255) as usize;
+    if known && defined[rhs] && i.words() == 1 {
+        if i.encoding().name == "ENC_VOPC"
+            && i.name().starts_with("V_CMP_")
+            && i.op().operands.iter().all(|o| !o.input || o.bits <= 32)
+        {
+            return Ok(());
+        }
+        let dst = (i.raw[0] >> 17 & 255) as usize;
+        if i.name() == "V_CNDMASK_B32" && dst != 8 {
+            defined[dst] = true;
+            return Ok(());
+        }
+    }
+    unsupported(i, "NGG lane packing or undefined vertex input")
+}
+
 pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>)> {
     if o.known_answer
         || o.workgroup.is_some()
@@ -118,6 +144,8 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>
     let mut defined = [false; 256];
     defined[5] = true;
     let mut vertex = vec![Isa::Ps5.decode(&[0x7e0a_0300]).expect("v_mov_b32 v5, v0")];
+    let mut projected = false;
+    let mut suffix = 0;
     let mut exported = false;
     let mut parameter = false;
     let mut reads = raw::Reads::default();
@@ -126,7 +154,7 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>
         if n < skip {
             continue;
         }
-        if o.user_sgprs != 0 && wave.vertices && !wave.position {
+        if o.user_sgprs != 0 && wave.vertices && !wave.position && !projected {
             if reads.window.is_none() {
                 if (8..8 + o.user_sgprs).any(|s| wave.scalar[s as usize] != Value::Unknown) {
                     return unsupported(i, "NGG clobbered user data");
@@ -142,15 +170,18 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>
                 }
                 skip = n + len;
                 vertex.extend_from_slice(&p[n..skip]);
+                suffix = vertex.len();
                 continue;
             }
             if i.name() == "S_CMP_LG_U32" {
                 skip = n + reads.guarded(&p[n..], &defined)?;
                 vertex.extend_from_slice(&p[n..skip]);
+                suffix = vertex.len();
                 continue;
             }
             if reads.consume(i, &mut defined)? {
                 vertex.push(*i);
+                suffix = vertex.len();
                 continue;
             }
         }
@@ -214,11 +245,24 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>
                 if o.user_sgprs != 0 && (!reads.ready() || !parameter) {
                     return unsupported(i, "NGG incomplete raw read or parameter");
                 }
+                let body = &vertex[suffix..];
+                if ![false, true]
+                    .iter()
+                    .all(|&wide| super::vertex_lane_local(body, wide))
+                {
+                    return unsupported(i, "NGG lane packing or primitive grouping observable");
+                }
                 let spv = tx::lower(&vertex, &Options::graphics(Stage::Vertex, o.user_sgprs, 0))?;
                 return Ok((spv, reads.window));
             }
             name if name.starts_with("V_") && wave.vertices && !wave.position => {
-                vector(i, &mut defined, false)?;
+                if vector(i, &mut defined, false).is_err() {
+                    if reads.window.is_some() && !reads.ready() {
+                        return unsupported(i, "NGG predicate before completed fetch");
+                    }
+                    projected = true;
+                    predicate(i, &mut defined)?;
+                }
                 vertex.push(*i);
             }
             name if name.starts_with("S_") && !wave.vertices && i.raw[0] >> 30 == 2 => {

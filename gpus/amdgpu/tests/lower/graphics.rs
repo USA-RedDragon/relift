@@ -130,6 +130,27 @@ fn single_wave_ngg_passthrough() {
             [x, ONE, x, ONE]
         );
     }
+    let mut selected = words.clone();
+    selected.splice(15..15, [0x7d84_0a80, 0x020c_1306]);
+    let lower = |words: &[u32]| Isa::Ps5.lower(&Isa::Ps5.decode_all(words).unwrap(), &o);
+    let predicated = lower(&selected).unwrap();
+    spirv_val(&predicated);
+    for vertex in [0, 1, 2, 31, 32, 62] {
+        inv.inputs[0].1[0] = vertex;
+        let x = if vertex == 0 { ONE } else { f(vertex as f32) };
+        assert_eq!(
+            execute_module(&predicated, &o, &inv, [0; 3], 0).outputs[0],
+            [x, ONE, x, ONE]
+        );
+    }
+    selected[15] = 0x7d84_0080;
+    assert!(lower(&selected).is_err());
+    selected.remove(15);
+    assert!(lower(&selected).is_err());
+    selected[15] = 0x7e0c_026a;
+    assert!(
+        matches!(lower(&selected), Err(LowerError::Unsupported(e)) if e.contains("NGG lane packing"))
+    );
     for (at, bit) in [
         (1, 1),
         (5, 1),
