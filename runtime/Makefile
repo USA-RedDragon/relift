@@ -2676,6 +2676,14 @@ test-saturn: $(SATURN_TESTS)
 test-segacd: $(SEGACD_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(SEGACD_TESTS))"
 
+.PHONY: test-win32-embed-files
+test-win32-embed-files:
+	@set -eu; work=$$(mktemp -d); trap 'rm -rf -- "$$work"' EXIT; \
+	$(CC) -std=c11 -D_POSIX_C_SOURCE=200809L $(WARN) $(TARGET_FLAGS) \
+		-I. -Icore/include -Icpus/x64/include -Icpus/x86/include \
+		guests/windows/tests/embed_files.c -lm -o "$$work/embed-files"; \
+	"$$work/embed-files" "$$work"
+
 .PHONY: test-core-runner-results
 test-core-runner-results: $(CORE_TESTS)
 	sh core/tests/runner-results.sh $(abspath $(CORE_TESTS))
@@ -2689,7 +2697,7 @@ test: test-core-runner-results test-notice-parser
 ifeq ($(and $(findstring linux,$(MACHINE)),$(if $(ANDROID),,1)),1)
 .PHONY: test-console-close
 
-test: test-console-close test-wasm-measure
+test: test-console-close test-wasm-measure test-win32-embed-files
 
 .PHONY: test-wasm-measure
 test-wasm-measure: $(CORE_LIB)

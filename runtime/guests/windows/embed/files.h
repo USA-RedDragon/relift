@@ -9,7 +9,7 @@
 enum { WIN_FILE_BASE = 0x7ff50000, WIN_SEARCH_BASE = 0x7ff60000 };
 static int win_files_open(embed_image *im, const char *root)
 {
-    im->drive_c = 1 + open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+    im->drive_c = 1 + open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     return im->drive_c ? SUCCESS : ARGUMENT;
 }
 static void win_file_drop(struct win_file *f)
