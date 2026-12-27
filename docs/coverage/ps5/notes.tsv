@@ -14,7 +14,6 @@ syscalls	partial	54	every request on an open descriptor returns ENOTTY
 syscalls	partial	75	the range and advice are checked, the advice itself has no effect
 syscalls	partial	209	open descriptors always report the requested events ready, without waiting
 syscalls	partial	272	SCE import only; enumerates regular files and subdirectories on SCE-opened app0 directories, excluding dot entries and symlinks; no guest directory seek
-syscalls	partial	475	SCE positional read only, not raw syscall dispatch; read-only regular file descriptors, no asynchronous I/O
 syscalls	partial	416	handlers run only for signals the program raises itself
 syscalls	partial	477	a shared writable file mapping is refused
 syscalls	partial	74 547 572	libkernel HLE serves CPU protection and mode-zero queries for anonymous flexible mappings only; virtual query returns the supplied name or a synthetic anonymous name, with no physical backing metadata

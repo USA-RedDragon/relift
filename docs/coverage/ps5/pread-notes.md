@@ -1,0 +1,5 @@
+# Raw Orbis positional read (475)
+
+The x64 trap reads the raw number from RAX and argument four from R10. It returns a positive errno in RAX with carry set on failure, or a byte count with carry clear. Unsupported raw numbers remain named stops. The PS4 and PS5 `raw_pread_preserves_position_and_reports_bsd_errors` fixtures cover short reads, EOF, preserved file position, and bad descriptors, offset and destination protection.
+
+Sources: FreeBSD 11.0 (`8d2708de5d6112a492744d367cfdfb8fd219227a`, BSD), [`sys/amd64/amd64/exception.S:358–382`](https://github.com/freebsd/freebsd-src/blob/8d2708de5d6112a492744d367cfdfb8fd219227a/sys/amd64/amd64/exception.S#L358-L382), [`sys/amd64/amd64/vm_machdep.c:382–416`](https://github.com/freebsd/freebsd-src/blob/8d2708de5d6112a492744d367cfdfb8fd219227a/sys/amd64/amd64/vm_machdep.c#L382-L416), and [`sys/kern/sys_generic.c:223–240,324–344`](https://github.com/freebsd/freebsd-src/blob/8d2708de5d6112a492744d367cfdfb8fd219227a/sys/kern/sys_generic.c#L223-L344).
