@@ -14,9 +14,9 @@
 
 #include <string.h>
 
-enum { PAK_NONE, PAK_CONTROLLER, PAK_RUMBLE, PAK_BIO };
+enum { PAK_NONE, PAK_CONTROLLER, PAK_RUMBLE, PAK_BIO, PAK_TRANSFER };
 
-static const char *const kinds[] = {"none", "controller", "rumble", "bio"};
+static const char *const kinds[] = {"none", "controller", "rumble", "bio", "transfer"};
 enum { KIND_COUNT = sizeof kinds / sizeof kinds[0] };
 static const rl_setting_def settings[] = {
     {.key = "n64.p1.pak", .type = RL_SETTING_ENUM, .choices = kinds, .nchoices = KIND_COUNT, .apply = RL_APPLY_LIVE},
@@ -25,9 +25,36 @@ static const rl_setting_def settings[] = {
     {.key = "n64.p4.pak", .type = RL_SETTING_ENUM, .choices = kinds, .nchoices = KIND_COUNT, .apply = RL_APPLY_LIVE},
 };
 
+static const rl_setting_def transfer_path[] = {
+    {.key = "n64.p1.transfer_rom", .type = RL_SETTING_STRING},
+    {.key = "n64.p2.transfer_rom", .type = RL_SETTING_STRING},
+    {.key = "n64.p3.transfer_rom", .type = RL_SETTING_STRING},
+    {.key = "n64.p4.transfer_rom", .type = RL_SETTING_STRING},
+};
+
 void rl_n64_pak_declare(void)
 {
     rl_settings_declare(settings, sizeof settings / sizeof settings[0]);
+    rl_settings_declare(transfer_path, sizeof transfer_path / sizeof transfer_path[0]);
+}
+
+static void transfer_load(n64_pak *p, unsigned port)
+{
+    p->transfer_present = false;
+    const char *path = rl_setting_str(transfer_path[port].key);
+    if (!path || !*path)
+        return;
+    FILE *f = rl_file_save_open(path);
+    if (f) {
+        p->transfer_present = fseek(f, 0, SEEK_END) == 0 && ftell(f) == (long)sizeof p->transfer_rom &&
+                              fseek(f, 0, SEEK_SET) == 0 &&
+                              fread(p->transfer_rom, 1, sizeof p->transfer_rom, f) == sizeof p->transfer_rom &&
+                              fgetc(f) == EOF && !ferror(f) && p->transfer_rom[0x147] == 0 &&
+                              p->transfer_rom[0x148] == 0 && p->transfer_rom[0x149] == 0;
+        fclose(f);
+    }
+    if (!p->transfer_present)
+        rl_log(RL_LOG_WARN, "n64", "Transfer Pak on port %u requires a readable 32 KiB mapper-free ROM", port + 1);
 }
 
 static void format(rl_n64 *m, unsigned port)
@@ -75,6 +102,8 @@ void rl_n64_pak_disconnect(rl_n64 *m, unsigned port)
     m->pif.pak[port].probe = false;
     m->pif.pak[port].changed = true;
     m->pif.pak[port].address_error = false;
+    m->pif.pak[port].transfer_power = false;
+    m->pif.pak[port].transfer_cart = false;
 }
 
 void rl_n64_pak_refresh(rl_n64 *m)
@@ -90,6 +119,8 @@ void rl_n64_pak_refresh(rl_n64 *m)
             format(m, i);
         else if (kind == PAK_BIO)
             p->bio_start = rl_n64_now(m);
+        else if (kind == PAK_TRANSFER)
+            transfer_load(p, i);
     }
 }
 
@@ -118,6 +149,43 @@ bool rl_n64_pak_address(rl_n64 *m, unsigned port, uint16_t encoded)
     return !p->address_error;
 }
 
+static void transfer_read(const n64_pak *p, unsigned address, uint8_t *data, unsigned n)
+{
+    if (!p->transfer_power || address < 0x8000u)
+        return;
+    if (address < 0xA000u)
+        memset(data, 0x84, n);
+    else if (address < 0xB000u)
+        memset(data, p->transfer_bank, n);
+    else if (address < 0xC000u)
+        memset(data, 0x80u | (p->transfer_present ? 0u : 0x40u) | p->transfer_cart, n);
+    else if (p->transfer_cart) {
+        unsigned offset = p->transfer_bank * 0x4000u + address - 0xC000u;
+        if (p->transfer_present && offset < sizeof p->transfer_rom)
+            memcpy(data, p->transfer_rom + offset, n);
+        else
+            memset(data, 0xFF, n);
+    }
+}
+
+static void transfer_write(n64_pak *p, unsigned address, uint8_t data)
+{
+    if (address >= 0x8000u && address < 0xA000u) {
+        if (data == 0x84u && !p->transfer_power) {
+            p->transfer_power = true;
+            p->transfer_bank = 3;
+            p->transfer_cart = false;
+        } else if (data == 0xFEu) {
+            p->transfer_power = false;
+            p->transfer_cart = false;
+        }
+    } else if (p->transfer_power && address >= 0xA000u && address < 0xB000u) {
+        p->transfer_bank = data > 3 ? 0 : data;
+    } else if (p->transfer_power && address >= 0xB000u && address < 0xC000u) {
+        p->transfer_cart = (data & 1u) != 0;
+    }
+}
+
 void rl_n64_pak_read(const rl_n64 *m, unsigned port, unsigned address, uint8_t *data, unsigned n)
 {
     const n64_pak *p = &m->pif.pak[port];
@@ -131,7 +199,8 @@ void rl_n64_pak_read(const rl_n64 *m, unsigned port, unsigned address, uint8_t *
         uint64_t age = now >= p->bio_start ? now - p->bio_start : 0;
         uint8_t pulse = age % RL_N64_HZ < RL_N64_HZ / 5u ? 0u : 3u;
         memset(data, address < 0xC000u ? 0x81u : pulse, n);
-    }
+    } else if (p->kind == PAK_TRANSFER)
+        transfer_read(p, address, data, n);
 }
 
 void rl_n64_pak_write(rl_n64 *m, unsigned port, unsigned address, const uint8_t *data, unsigned n)
@@ -145,5 +214,6 @@ void rl_n64_pak_write(rl_n64 *m, unsigned port, unsigned address, const uint8_t 
             p->probe = data[0] == 0x80u;
         else
             motor(m, port, (data[0] & 1u) != 0);
-    }
+    } else if (p->kind == PAK_TRANSFER)
+        transfer_write(p, address, data[0]);
 }

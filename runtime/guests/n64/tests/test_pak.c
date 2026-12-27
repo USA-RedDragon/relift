@@ -168,3 +168,60 @@ TEST(n64_startup_settings_accept_accessories_and_clock_before_machine_creation)
     rl_n64_destroy(m);
     rl_settings_reset();
 }
+
+TEST(n64_transfer_pak_requires_cart_enable_and_reads_user_supplied_rom_banks)
+{
+    uint8_t gb[0x8000] = {0}, rom[0x2000] = {0};
+    for (unsigned i = 0; i < 32; ++i) {
+        gb[i] = (uint8_t)(0x20 + i);
+        gb[0x4000 + i] = (uint8_t)(0x60 + i);
+    }
+    char path[512];
+    snprintf(path, sizeof path, "%s/n64-transfer-%d.gb", t_tmpdir(), (int)getpid());
+    FILE *f = fopen(path, "wb");
+    CHECK(f);
+    CHECK_EQ(fwrite(gb, 1, sizeof gb, f), sizeof gb);
+    CHECK_EQ(fclose(f), 0);
+    rl_n64 *m = rl_n64_create(rom, sizeof rom);
+    CHECK(m);
+    CHECK_EQ(rl_settings_set("n64.p1.transfer_rom", path), RL_SETTING_OK);
+    CHECK_EQ(configure_pad(m, "transfer"), RL_SETTING_OK);
+    CHECK_EQ(pak_info(m), 3);
+    uint8_t out[33];
+    pak_write(m, 0x8001u, 0x84);
+    pak_read(m, 0x8001u, out);
+    CHECK_EQ(out[0], 0x84);
+    pak_write(m, 0xA00Cu, 0);
+    pak_read(m, 0xC01Bu, out);
+    CHECK_EQ(out[0], 0);
+    pak_write(m, 0xB010u, 1);
+    pak_read(m, 0xB010u, out);
+    CHECK_EQ(out[0] & 0xC1u, 0x81);
+    pak_read(m, 0xC01Bu, out);
+    CHECK(!memcmp(out, gb, 32));
+    pak_write(m, 0xA00Cu, 1);
+    pak_read(m, 0xC01Bu, out);
+    CHECK(!memcmp(out, gb + 0x4000, 32));
+    pak_write(m, 0xA00Cu, 2);
+    pak_read(m, 0xC01Bu, out);
+    CHECK_EQ(out[0], 0xFF);
+    pak_write(m, 0x8001u, 0xFE);
+    pak_read(m, 0x8001u, out);
+    CHECK_EQ(out[0], 0);
+    rl_n64_destroy(m);
+    f = fopen(path, "ab");
+    CHECK(f);
+    CHECK_EQ(fputc(0, f), 0);
+    CHECK_EQ(fclose(f), 0);
+    m = rl_n64_create(rom, sizeof rom);
+    CHECK(m);
+    CHECK_EQ(configure_pad(m, "transfer"), RL_SETTING_OK);
+    CHECK_EQ(pak_info(m), 3);
+    pak_write(m, 0x8001u, 0x84);
+    pak_read(m, 0xB010u, out);
+    CHECK_EQ(out[0] & 0xC1u, 0xC0);
+    CHECK_EQ(rl_settings_set("n64.p1.pak", "none"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("n64.p1.transfer_rom", ""), RL_SETTING_OK);
+    rl_n64_destroy(m);
+    CHECK_EQ(remove(path), 0);
+}

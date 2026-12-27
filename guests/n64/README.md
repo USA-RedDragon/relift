@@ -103,6 +103,15 @@ mouse capture control; the mouse does not accept controller accessories. Its
 identification and relative packet layout follow the
 [ares mouse model](https://github.com/ares-emulator/ares/blob/master/ares/n64/controller/mouse/mouse.cpp).
 
+For a [Transfer Pak](https://n64brew.dev/wiki/Transfer_Pak) on port 1, set
+`n64.p1.pak=transfer` and `n64.p1.transfer_rom=/path/to/cart.gb` before launch;
+replace `p1` with `p2`, `p3` or `p4` for another port. Only a user-supplied
+read-only 32 KiB ROM with no mapper or RAM is currently supported. The
+[ares register model](https://github.com/ares-emulator/ares/blob/master/ares/n64/controller/gamepad/transfer-pak.cpp)
+describes the window and power controls; [Pan Docs](https://gbdev.io/pandocs/The_Cartridge_Header.html)
+describes the cartridge type and size fields. Bank controllers, battery saves
+and hardware reset timing are not modeled.
+
 The picture is what VI scans out (ares' software path: 640 by 480, or 576
 for a PAL cartridge, scaled and window-clipped by the video registers, one
 field per frame when interlaced; no anti-aliasing, dither, divot or gamma)

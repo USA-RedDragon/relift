@@ -115,9 +115,12 @@ enum {
 enum { RL_N64_PAK_SIZE = 0x8000, RL_N64_RTC_SAVE_SIZE = 40 };
 typedef struct n64_pak {
     uint8_t ram[RL_N64_PAK_SIZE];
+    uint8_t transfer_rom[0x8000];
     uint64_t bio_start;
     uint8_t kind;
+    uint8_t transfer_bank;
     bool formatted, changed, address_error, probe, rumbling;
+    bool transfer_present, transfer_power, transfer_cart;
 } n64_pak;
 
 typedef struct n64_cart_rtc {

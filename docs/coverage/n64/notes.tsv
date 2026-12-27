@@ -26,6 +26,7 @@ modes	partial	pif.boot.cic-8303	Variant named only; no 64DD
 modes	partial	pif.boot.checksum	Computed for 6101, 6102, 6103 and 6106 only
 modes	n/a	pif.boot.region	A region mismatch cannot occur: relift runs the cartridge on its own region's console
 modes	partial	pif.pak.bio	Provides a deterministic 60 BPM pulse; no physical pulse input or hardware timing measurement
+modes	partial	pif.pak.transfer	Reads user-supplied mapper-free 32 KiB ROMs through the accessory window; no MBC, cartridge RAM, or verified reset status
 modes	partial	pif.pad.mouse	Native port 1 supplies mouse ID, two buttons and signed relative motion; physical clipping, packet timing and browser input are unverified
 modes	partial	pif.rtc	Optional cartridge clock supports BCD and stop, set and run; write timing is not hardware-verified
 modes	partial	save.eeprom-4k	Selected only when a 512-byte .eep file exists; not found by the game's behavior
@@ -62,7 +63,7 @@ registers	partial	0x1FC007FF:0x02	The flag skips the joybus run; the 15-byte cha
 registers	n/a	0x1FC007FF:0x10	Sent only by the PIF-ROM boot code, which relift does not run
 registers	n/a	0x1FC007FF:0x20 0x1FC007FF:0x40	Sent only by IPL2 in the PIF boot, which relift does not run
 registers	n/a	0x1FC007FF:0x80	Set by the PIF for IPL1 and IPL2, which relift does not run
-registers	partial	joybus:0x02 joybus:0x03	Controller Pak, Rumble Pak and virtual Bio Sensor transfers work; Transfer Pak is not implemented
+registers	partial	joybus:0x02 joybus:0x03	Controller Pak, Rumble Pak, virtual Bio Sensor and mapper-free Transfer Pak transfers work; mapper and timing behavior are not covered
 registers	partial	joybus:0x06 joybus:0x07 joybus:0x08	Clock commands support status and three blocks; write completion and calibration effects are not hardware-verified
 registers	n/a	joybus:0x0E joybus:0x10	Reserved by the spec
 registers	n/a	joybus:0x0F	Unknown to the spec; no device uses it
