@@ -215,7 +215,10 @@ struct rl_n64 {
     struct {
         uint32_t start, end, current;
         bool start_valid, end_valid, xbus, freeze, flush, ready, start_gclk, crashed;
-        bool buffer_busy, pipe_busy, tmem_busy;
+        bool pipe_busy;
+        uint32_t limit, cmd_count, tmem_count, tmem_left, tex_size;
+        uint64_t cycle;
+        rl_event event;
         uint64_t clock_base, pipe_base;
         uint32_t pipe_count;
         uint8_t span_addr;

@@ -458,8 +458,8 @@ RL_RUNTIME_API bool rl_n64_rsp_halted(const rl_n64 *m);
 /** @brief SP_PC: where the RSP starts or stopped. */
 RL_RUNTIME_API uint32_t rl_n64_sp_pc(const rl_n64 *m);
 
-/** @brief The most 64-bit command words the DP takes in one list, as ares's queue. */
-#define RL_N64_DP_QUEUE 0x8000u
+/** @brief Command FIFO capacity in 64-bit words, enough for the longest triangle. */
+#define RL_N64_DP_QUEUE 32u
 
 /** @brief Lines of the CPU's data cache. */
 #define RL_N64_DCACHE_LINES 512u

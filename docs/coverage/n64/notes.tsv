@@ -10,7 +10,6 @@ modes	partial	vr4300.quirk.cop0-hazard	The latch of unused registers is kept; ha
 modes	partial	vr4300.timing	Per-instruction costs plus cache and bus stalls; not a pipeline model
 modes	partial	rsp.pipeline-timing	A cycle model exists; the GAPS entry tracks the stalls it does not cover
 modes	partial	rsp.start-halt	Single step is stored and does not step
-modes	partial	rdp.cmd.0x29	Raises the DP interrupt when the list is handed over, not at the console's completion time
 modes	partial	rdp.crash	Renderer validation faults stop subsequent list consumption and suppress Sync Full; hardware hazard and freeze timing remain unmodeled
 modes	partial	rdp.exactness	Pinned parallel-rdp documents differences from Angrylion-Plus: first-cycle combined RGBA and memory color, one-cycle LODFrac, copy TexLOD, two-cycle alpha compare and Texel1 lookahead, and nondeterministic noise
 modes	n/a	vi.type.reserved	Reserved by the spec; no program sets it
@@ -44,11 +43,6 @@ registers	partial	0x03F00010 0x03F00014 0x03F00018 0x03F0001C 0x03F00020	Per-chi
 registers	partial	0x04040010	The io_full bit is never set and single-step is stored but the RSP is not stepped
 registers	partial	0x04080000	Read while running returns the sampled PC (the console returns garbage); a write does not model the pipeline discard
 registers	n/a	0x040C0000	Unmapped by the RCP: an access freezes the CPU, and no program does one
-registers	partial	0x04100008	Jumps to END when the list is handed over; no incremental fetch timing
-registers	partial	0x0410000C	XBUS, freeze, flush, busy and ready bits are kept, but a list is finished at once, so the busy bits never show a draw in progress
-registers	partial	0x04100014	Clear at once after a list; no counting of busy cycles
-registers	partial	0x04100018	Counts RCP cycles while the pipe is active; start and Sync Full still take effect at submission
-registers	partial	0x0410001C	Reads 0; no TMEM load counting (the status bit is kept)
 registers	partial	0x04200004 0x0420000C	Idle span test access and the word masks are implemented; spans and counters do not reflect live rendering
 registers	partial	0x04300000	Upper selects odd register readback and repeat affects Rambus register writes; plain RAM accesses bypass MI
 registers	n/a	0x04300014 0x0430002C 0x04300038 0x0430003C 0x04600040 0x04600048 0x0460004C 0x04600058 0x0460005C 0x04600060 0x04600070 0x04610000 0x04610500	iQue Player only; not on a retail console

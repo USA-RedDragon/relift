@@ -285,6 +285,80 @@ static void put64(rl_n64 *m, uint32_t a, uint64_t v)
     }
 }
 
+TEST(n64_dp_fetches_incrementally_and_drains_before_interrupt)
+{
+    static const rl_n64_rdp_ops ops = {rdp_command, rdp_sync, NULL, NULL, NULL, NULL};
+    mach t = mach_new(0x2000);
+    rdp_seen r = {0};
+    rl_n64_set_rdp(t.m, &ops, &r);
+    put64(t.m, 0x1000, 0x3D10000000000000ull);
+    put64(t.m, 0x1008, 0x330000000000F000ull);
+    put64(t.m, 0x1010, 0x2900000000000000ull);
+    rl_n64_rsp_mtc0(t.m, 8, 0x1000, 0);
+    rl_n64_rsp_mtc0(t.m, 9, 0x1010, 0);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 10, 0), 0x1000u);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 11, 0) & 0x120u, 0x120u);
+    advance(&t, 2);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 10, 1), 0x1008u);
+    rl_n64_rsp_mtc0(t.m, 9, 0x1018, 1);
+    advance(&t, 4);
+    CHECK_EQ(rl_n64_read(t.m, 0x04100008u, 4), 0x1018u);
+    CHECK_EQ(rl_n64_read(t.m, 0x0410000Cu, 4) & 0x170u, 0x70u);
+    CHECK_EQ(rl_n64_read(t.m, 0x04100014u, 4), 3u);
+    CHECK_EQ(rl_n64_read(t.m, 0x0410001Cu, 4), 1u);
+    rl_n64_write(t.m, 0x0410000Cu, 4, 0x140u);
+    CHECK_EQ(rl_n64_read(t.m, 0x0410000Cu, 4) & 0x70u, 0x70u);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 13, 4), 0u);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 15, 4), 0u);
+    advance(&t, 5);
+    CHECK_EQ(r.syncs, 0u);
+    CHECK_EQ(rl_n64_read(t.m, 0x04300008u, 4) & 0x20u, 0u);
+    advance(&t, 1);
+    CHECK_EQ(r.syncs, 1u);
+    CHECK_EQ(rl_n64_read(t.m, 0x04300008u, 4) & 0x20u, 0x20u);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 13, 8), 4u);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 15, 8), 3u);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 14, 8), 8u);
+    mach_free(&t);
+}
+
+TEST(n64_dp_freezes_buffers_and_flushes_in_flight_dma)
+{
+    mach t = mach_new(0x2000);
+    rl_n64_rsp_mtc0(t.m, 8, 0x1000, 0);
+    rl_n64_rsp_mtc0(t.m, 9, 0x1020, 0);
+    rl_n64_rsp_mtc0(t.m, 11, 8, 1);
+    rl_n64_rsp_mtc0(t.m, 8, 0x2000, 2);
+    rl_n64_rsp_mtc0(t.m, 9, 0x2020, 2);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 11, 10) & 0x702u, 0x702u);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 10, 10), 0x1008u);
+    rl_n64_rsp_mtc0(t.m, 11, 4, 10);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 10, 12), 0x1018u);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 10, 14), 0x2008u);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 11, 14) & 0x700u, 0x100u);
+    rl_n64_rsp_mtc0(t.m, 11, 32, 14);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 11, 20) & 0x744u, 4u);
+    mach_free(&t);
+}
+
+TEST(n64_dp_xbus_wraps_and_backpressures_a_tmem_load)
+{
+    mach t = mach_new(0x2000);
+    rl_n64_write(t.m, 0x04000FF8u, 4, 0x30000000u);
+    rl_n64_write(t.m, 0x04000FFCu, 4, 0x000FC000u);
+    rl_n64_write(t.m, 0x04000100u, 4, 0x29000000u);
+    rl_n64_rsp_mtc0(t.m, 11, 2, 0);
+    rl_n64_rsp_mtc0(t.m, 8, 0xFF8, 0);
+    rl_n64_rsp_mtc0(t.m, 9, 0x1108, 0);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 10, 45), 0x1100u);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 11, 45) & 0x1F1u, 0x171u);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 15, 66), 64u);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 10, 67), 0x1108u);
+    CHECK_EQ(rl_n64_rsp_mfc0(t.m, 11, 99) & 0x1F1u, 0x81u);
+    CHECK_EQ(rl_n64_read(t.m, 0x04300008u, 4) & 0x20u, 0x20u);
+    mach_free(&t);
+}
+
 TEST(n64_dp_runs_whole_commands_and_raises_its_interrupt_at_sync_full)
 {
     static const rl_n64_rdp_ops ops = {rdp_command, rdp_sync, NULL, NULL, NULL, NULL};
@@ -299,12 +373,14 @@ TEST(n64_dp_runs_whole_commands_and_raises_its_interrupt_at_sync_full)
     put64(t.m, 0x1028, 0x2900000000000000ull);
     rl_n64_write(t.m, 0x04100000u, 4, 0x1000u);
     rl_n64_write(t.m, 0x04100004u, 4, 0x1018u);
+    advance(&t, 6);
     CHECK_EQ(r.commands, 1);
     CHECK_EQ(r.syncs, 0);
     CHECK_EQ(rl_n64_read(t.m, 0x04100008u, 4), 0x1018u);
     CHECK_EQ(rl_n64_read(t.m, 0x04300008u, 4) & 0x20u, 0);
-    CHECK_EQ(rl_n64_read(t.m, 0x0410000Cu, 4) & 0xE8u, 0xA8u);
+    CHECK_EQ(rl_n64_read(t.m, 0x0410000Cu, 4) & 0xE8u, 0xE8u);
     rl_n64_write(t.m, 0x04100004u, 4, 0x1030u);
+    advance(&t, 6);
     CHECK_EQ(r.commands, 3);
     CHECK_EQ(r.words, 2 + 8 + 2);
     CHECK_EQ(r.first[0], 0x36000000u);
@@ -328,6 +404,7 @@ TEST(n64_dp_does_not_signal_sync_after_renderer_crashes)
     put64(t.m, 0x1008, 0x2900000000000000ull);
     rl_n64_write(t.m, 0x04100000u, 4, 0x1000u);
     rl_n64_write(t.m, 0x04100004u, 4, 0x1010u);
+    advance(&t, 6);
     CHECK_EQ(r.commands, 1u);
     CHECK_EQ(r.syncs, 0u);
     CHECK_EQ(rl_n64_read(t.m, 0x04300008u, 4) & 0x20u, 0u);
@@ -369,9 +446,10 @@ TEST(n64_dp_pipe_counter_reset_leaves_pipeline_active_until_sync)
     CHECK_EQ(rl_n64_read(t.m, status, 4) & 0x20u, 0x20u);
     advance(&t, 30u);
     rl_n64_write(t.m, 0x04100004u, 4, 0x1010u);
+    advance(&t, 3);
     CHECK_EQ(rl_n64_read(t.m, status, 4) & 0x20u, 0u);
     advance(&t, 90u);
-    CHECK_EQ(rl_n64_read(t.m, pipe, 4), 20u);
+    CHECK_EQ(rl_n64_read(t.m, pipe, 4), 22u);
     mach_free(&t);
 }
 

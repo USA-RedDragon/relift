@@ -109,12 +109,17 @@ static void dma_advance(rl_n64 *m, uint64_t at)
     }
 }
 
+static void dp_advance(rl_n64 *m, uint64_t at);
+
 /** @brief The SP side's time for an access at RSP cycle at: never before an earlier access. */
+
 static uint64_t sp_time(rl_n64 *m, uint64_t at)
 {
     if (at > m->sp.last)
         m->sp.last = at;
     dma_advance(m, m->sp.last);
+    if (m->dp.cycle < m->sp.last)
+        dp_advance(m, m->sp.last);
     return m->sp.last;
 }
 
@@ -155,6 +160,8 @@ static void dma_fire(rl_sched *s, rl_event *e, uint64_t when)
 
 void rl_n64_sp_attach(rl_n64 *m)
 {
+    m->dp.event.fire = dma_fire;
+    m->dp.event.opaque = m;
     m->sp.slice.fire = slice_fire;
     m->sp.slice.opaque = m;
     m->sp.dma_event.fire = dma_fire;
@@ -345,7 +352,6 @@ static void dp_sync_full(rl_n64 *m, uint64_t at)
 {
     if (!m->dp.crashed) {
         rl_n64_mi_raise(m, RL_N64_IRQ_DP);
-        m->dp.buffer_busy = false;
         m->dp.pipe_count = dp_pipe_count(m, at);
         m->dp.pipe_busy = false;
     }
@@ -354,76 +360,147 @@ static void dp_sync_full(rl_n64 *m, uint64_t at)
 
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 
-/** @brief Takes the commands [current, end) into the queue and runs every whole one. */
-static void dp_render(rl_n64 *m, uint64_t at)
+static uint32_t dp_words(const rl_n64 *m)
 {
-    uint32_t current = m->dp.current & ~7u, end = m->dp.end & ~7u;
-    if (current >= end)
-        return;
-    uint32_t length = (end - current) / 8u;
-    if (m->dp.queue_size + length >= RL_N64_DP_QUEUE)
-        return;
-    uint32_t *q = m->dp.queue;
-    for (; length; length--, current += 8u) {
-        uint32_t i = m->dp.queue_size++ * 2u;
-        if (m->dp.xbus) {
-            /* coverage: n64/modes rdp.source.dmem */
-            q[i] = be32(m->spmem + (current & 0xFFCu));
-            q[i + 1] = be32(m->spmem + ((current + 4u) & 0xFFCu));
-        } else {
-            /* coverage: n64/modes rdp.source.rdram */
-            q[i] = rl_n64_rd32(m, current);
-            q[i + 1] = rl_n64_rd32(m, current + 4u);
-        }
-    }
-    const rl_n64_rdp_ops *ops = m->dp.ops;
-    while (m->dp.queue_offset < m->dp.queue_size) {
-        if (dp_failed(m))
-            return;
-        const uint32_t *w = q + m->dp.queue_offset * 2u;
-        uint32_t code = w[0] >> 24 & 63u, n = dp_length[code];
-        if (m->dp.queue_offset + n > m->dp.queue_size) {
-            m->dp.start = m->dp.current = m->dp.end;
-            return;
-        }
-        /* coverage: n64/modes rdp.cmd.0x00 rdp.cmd.0x01 rdp.cmd.0x02 rdp.cmd.0x03 rdp.cmd.0x04 */
-        /* coverage: n64/modes rdp.cmd.0x05 rdp.cmd.0x06 rdp.cmd.0x07 rdp.cmd.0x10 rdp.cmd.0x11 */
-        /* coverage: n64/modes rdp.cmd.0x12 rdp.cmd.0x13 rdp.cmd.0x14 rdp.cmd.0x15 rdp.cmd.0x16 */
-        /* coverage: n64/modes rdp.cmd.0x17 rdp.cmd.0x18 rdp.cmd.0x19 rdp.cmd.0x1A rdp.cmd.0x1B */
-        /* coverage: n64/modes rdp.cmd.0x1C rdp.cmd.0x1D rdp.cmd.0x1E rdp.cmd.0x1F rdp.cmd.0x20 */
-        /* coverage: n64/modes rdp.cmd.0x21 rdp.cmd.0x22 rdp.cmd.0x23 rdp.cmd.0x31 */
-        if (code >= 8u && ops && ops->command)
-            ops->command(m->dp.user, w, n * 2u);
-        if (code == 0x29u) {
-            if (ops && ops->sync_full)
-                ops->sync_full(m->dp.user);
-            if (dp_failed(m))
-                return;
-            dp_sync_full(m, at);
-        }
-        m->dp.queue_offset += n;
-    }
-    m->dp.queue_offset = 0;
-    m->dp.queue_size = 0;
-    m->dp.current = m->dp.end;
+    return m->dp.queue_size - m->dp.queue_offset;
 }
 
-/** @brief Hands the command list [current, end) to the RDP, as ares's flushCommands. */
-static void dp_flush(rl_n64 *m, uint64_t at)
+static bool dp_complete(const rl_n64 *m)
 {
-    if (m->dp.freeze || m->dp.crashed || m->dp.end <= m->dp.current)
+    uint32_t n = dp_words(m);
+    return n && n >= dp_length[m->dp.queue[m->dp.queue_offset * 2u] >> 24 & 63u];
+}
+
+static void dp_start(rl_n64 *m, uint64_t at)
+{
+    if (m->dp.freeze || m->dp.crashed || m->dp.flush)
         return;
-    m->stats.dp_submits++;
-    m->dp.buffer_busy = true;
-    if (!m->dp.pipe_busy) {
+    if (m->dp.current >= m->dp.limit && m->dp.end_valid) {
+        m->dp.current = m->dp.start;
+        m->dp.limit = m->dp.end;
+        m->dp.start_valid = m->dp.end_valid = false;
+    }
+    if (m->dp.current < m->dp.limit && !m->dp.pipe_busy) {
         m->dp.pipe_base = at;
         m->dp.pipe_busy = true;
+        m->dp.start_gclk = true;
     }
-    m->dp.start_gclk = true;
-    dp_render(m, at);
-    dp_failed(m);
-    m->dp.buffer_busy = false;
-    m->dp.ready = true;
+}
+
+static void dp_fetch(rl_n64 *m)
+{
+    if (m->dp.queue_size == RL_N64_DP_QUEUE) {
+        uint32_t words = dp_words(m);
+        for (uint32_t i = 0; i < words * 2u; i++)
+            m->dp.queue[i] = m->dp.queue[m->dp.queue_offset * 2u + i];
+        m->dp.queue_size = words;
+        m->dp.queue_offset = 0;
+    }
+    uint32_t current = m->dp.current;
+    uint32_t *q = m->dp.queue + 2u * m->dp.queue_size++;
+    if (m->dp.xbus) {
+        /* coverage: n64/modes rdp.source.dmem */
+        q[0] = be32(m->spmem + (current & 0xFFCu));
+        q[1] = be32(m->spmem + ((current + 4u) & 0xFFCu));
+    } else {
+        /* coverage: n64/modes rdp.source.rdram */
+        q[0] = rl_n64_rd32(m, current);
+        q[1] = rl_n64_rd32(m, current + 4u);
+    }
+    m->dp.current += 8u;
+}
+
+static uint32_t dp_load_clocks(const rl_n64 *m, uint32_t code, const uint32_t *w)
+{
+    uint32_t sl = w[0] >> 12 & 4095u, sh = w[1] >> 12 & 4095u;
+    uint32_t tl = w[0] & 4095u, th = w[1] & 4095u;
+    if (code == 0x33u)
+        return ((((sh - sl) & 4095u) + 1u) * (4u << m->dp.tex_size) + 63u) / 64u;
+    uint32_t width = (((sh >> 2) - (sl >> 2)) & 1023u) + 1u;
+    uint32_t height = (((th >> 2) - (tl >> 2)) & 1023u) + 1u;
+    if (code == 0x30u)
+        return width * height;
+    return height * ((width * (4u << m->dp.tex_size) + 63u) / 64u);
+}
+
+static void dp_issue(rl_n64 *m, uint64_t at)
+{
+    const rl_n64_rdp_ops *ops = m->dp.ops;
+    const uint32_t *w = m->dp.queue + m->dp.queue_offset * 2u;
+    uint32_t code = w[0] >> 24 & 63u, n = dp_length[code];
+    /* coverage: n64/modes rdp.cmd.0x00 rdp.cmd.0x01 rdp.cmd.0x02 rdp.cmd.0x03 rdp.cmd.0x04 */
+    /* coverage: n64/modes rdp.cmd.0x05 rdp.cmd.0x06 rdp.cmd.0x07 rdp.cmd.0x10 rdp.cmd.0x11 */
+    /* coverage: n64/modes rdp.cmd.0x12 rdp.cmd.0x13 rdp.cmd.0x14 rdp.cmd.0x15 rdp.cmd.0x16 */
+    /* coverage: n64/modes rdp.cmd.0x17 rdp.cmd.0x18 rdp.cmd.0x19 rdp.cmd.0x1A rdp.cmd.0x1B */
+    /* coverage: n64/modes rdp.cmd.0x1C rdp.cmd.0x1D rdp.cmd.0x1E rdp.cmd.0x1F rdp.cmd.0x20 */
+    /* coverage: n64/modes rdp.cmd.0x21 rdp.cmd.0x22 rdp.cmd.0x23 rdp.cmd.0x31 */
+    if (code >= 8u && ops && ops->command)
+        ops->command(m->dp.user, w, n * 2u);
+    m->dp.queue_offset += n;
+    if (code == 0x3Du)
+        m->dp.tex_size = (w[0] >> 19) & 3u;
+    if (code == 0x30u || code == 0x33u || code == 0x34u)
+        m->dp.tmem_left = dp_load_clocks(m, code, w);
+    if (code == 0x29u) {
+        if (ops && ops->sync_full)
+            ops->sync_full(m->dp.user);
+        if (!dp_failed(m))
+            dp_sync_full(m, at);
+    } else {
+        dp_failed(m);
+    }
+}
+
+static uint32_t dp_next(const rl_n64 *m)
+{
+    if (m->dp.freeze || m->dp.crashed || m->dp.flush)
+        return 0;
+    if (m->dp.current < m->dp.limit && m->dp.ready)
+        return 1;
+    if (m->dp.tmem_left)
+        return m->dp.tmem_left;
+    return dp_complete(m) ? 1u : 0u;
+}
+
+static void dp_schedule(rl_n64 *m)
+{
+    if (!m->s)
+        return;
+    uint32_t next = dp_next(m);
+    if (!next)
+        rl_sched_cancel(m->s, &m->dp.event);
+    else if (!m->dp.event.slot || m->dp.event.when != tick_at(m->dp.cycle + next))
+        rl_sched_post(m->s, &m->dp.event, tick_at(m->dp.cycle + next));
+}
+
+static void dp_advance(rl_n64 *m, uint64_t at)
+{
+    if (!m->dp.pipe_busy && !dp_words(m) && !m->dp.tmem_left) {
+        m->dp.cycle = at;
+        return;
+    }
+    while (m->dp.cycle < at) {
+        uint64_t delta = at - m->dp.cycle;
+        uint32_t next = dp_next(m);
+        if (next && next < delta)
+            delta = next;
+        if (dp_words(m))
+            m->dp.cmd_count = (m->dp.cmd_count + (uint32_t)delta) & 0xFFFFFFu;
+        m->dp.cycle += delta;
+        if (!next || dp_failed(m))
+            continue;
+        if (m->dp.tmem_left) {
+            m->dp.tmem_count = (m->dp.tmem_count + (uint32_t)delta) & 0xFFFFFFu;
+            m->dp.tmem_left -= (uint32_t)delta;
+        } else if (dp_complete(m)) {
+            dp_issue(m, m->dp.cycle);
+        }
+        if (!m->dp.crashed && m->dp.current < m->dp.limit && dp_words(m) < RL_N64_DP_QUEUE)
+            dp_fetch(m);
+        m->dp.ready = dp_words(m) < RL_N64_DP_QUEUE;
+        dp_start(m, m->dp.cycle);
+    }
+    dp_schedule(m);
 }
 
 void rl_n64_set_rdp(rl_n64 *m, const rl_n64_rdp_ops *ops, void *user)
@@ -446,21 +523,22 @@ static uint32_t dp_reg_read(rl_n64 *m, unsigned i, uint64_t at)
     case 3:
         /* coverage: n64/registers 0x0410000C */
         return (m->dp.xbus ? 0x1u : 0u) | (m->dp.freeze || m->dp.crashed ? 0x2u : 0u) |
-               (m->dp.flush ? 0x4u : 0u) | (m->dp.start_gclk ? 0x8u : 0u) | (m->dp.tmem_busy ? 0x10u : 0u) |
-               (m->dp.pipe_busy ? 0x20u : 0u) | (m->dp.buffer_busy ? 0x40u : 0u) |
-               (m->dp.ready ? 0x80u : 0u) | (m->dp.end_valid ? 0x200u : 0u) |
-               (m->dp.start_valid ? 0x400u : 0u);
+               (m->dp.flush ? 0x4u : 0u) | (m->dp.start_gclk ? 0x8u : 0u) |
+               (m->dp.tmem_left && !m->dp.freeze && !m->dp.crashed ? 0x10u : 0u) |
+               (m->dp.pipe_busy ? 0x20u : 0u) | (dp_words(m) ? 0x40u : 0u) |
+               (m->dp.ready ? 0x80u : 0u) | (m->dp.current < m->dp.limit ? 0x100u : 0u) |
+               (m->dp.end_valid ? 0x200u : 0u) | (m->dp.start_valid ? 0x400u : 0u);
     case 4:
         /* coverage: n64/registers 0x04100010 */
         return (uint32_t)(at - m->dp.clock_base) & 0xFFFFFFu;
     case 5:
         /* coverage: n64/registers 0x04100014 */
-        return m->dp.buffer_busy ? 1u : 0u;
+        return m->dp.cmd_count;
     case 6:
         /* coverage: n64/registers 0x04100018 */
         return dp_pipe_count(m, at);
     default:
-        return 0;
+        return m->dp.tmem_count;
     }
 }
 
@@ -470,28 +548,26 @@ static void dp_reg_write(rl_n64 *m, unsigned i, uint32_t v, uint64_t at)
     switch (i & 7u) {
     case 0:
         /* coverage: n64/registers 0x04100000 */
-        if (!m->dp.start_valid)
-            m->dp.start = v & 0xFFFFF8u;
+        m->dp.start = v & 0xFFFFF8u;
         m->dp.start_valid = true;
         break;
     case 1:
         /* coverage: n64/registers 0x04100004 */
         m->dp.end = v & 0xFFFFF8u;
-        if (m->dp.start_valid) {
-            m->dp.current = m->dp.start;
-            m->dp.start_valid = false;
-        }
-        dp_flush(m, at);
+        if (m->dp.start_valid)
+            m->dp.end_valid = true;
+        else
+            m->dp.limit = m->dp.end;
+        if (!m->dp.flush && !m->dp.crashed && m->dp.end > (m->dp.start_valid ? m->dp.start : m->dp.current))
+            m->stats.dp_submits++;
         break;
     case 3:
         if (v & 0x1u)
             m->dp.xbus = false;
         if (v & 0x2u)
             m->dp.xbus = true;
-        if (v & 0x4u) {
+        if (v & 0x4u)
             m->dp.freeze = false;
-            dp_flush(m, at);
-        }
         if (v & 0x8u)
             m->dp.freeze = true;
         if (v & 0x10u)
@@ -500,19 +576,27 @@ static void dp_reg_write(rl_n64 *m, unsigned i, uint32_t v, uint64_t at)
             m->dp.flush = true;
         /* coverage: n64/registers 0x0410001C */
         if ((v & 0x40u) && !m->dp.crashed)
-            m->dp.tmem_busy = false;
+            m->dp.tmem_count = 0;
         if ((v & 0x80u) && !m->dp.crashed) {
             m->dp.pipe_count = 0;
             m->dp.pipe_base = at;
         }
         if ((v & 0x100u) && !m->dp.crashed)
-            m->dp.buffer_busy = false;
+            m->dp.cmd_count = 0;
         if (v & 0x200u)
             m->dp.clock_base = at;
         break;
     default:
         break;
     }
+    if (m->dp.flush) {
+        m->dp.limit = m->dp.current;
+        m->dp.start_valid = m->dp.end_valid = false;
+        m->dp.queue_size = m->dp.queue_offset = m->dp.tmem_left = 0;
+        m->dp.ready = true;
+    }
+    dp_start(m, at);
+    dp_schedule(m);
 }
 
 uint32_t rl_n64_sp_read(rl_n64 *m, uint32_t a)
