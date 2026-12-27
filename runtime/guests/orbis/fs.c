@@ -13,6 +13,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -207,11 +208,33 @@ int rl_orbis_fd_install_flags(int h, bool sce_writable, bool cloexec, void *data
                                    .cloexec = cloexec, .data = data, .drop = drop });
 }
 
-static void drop_socket(void *socket) { rl_net_close(socket); }
+typedef struct socket_ref {
+    rl_net_sock *handle;
+    atomic_uint count;
+} socket_ref;
+
+static void drop_socket(void *data)
+{
+    socket_ref *ref = data;
+    if (atomic_fetch_sub_explicit(&ref->count, 1, memory_order_acq_rel) == 1) {
+        rl_net_close(ref->handle);
+        free(ref);
+    }
+}
 
 int rl_orbis_fd_install_socket(rl_net_sock *socket)
 {
-    return install_slot((fd_slot){ .host = -1, .used = true, .socket = true, .data = socket, .drop = drop_socket });
+    socket_ref *ref = malloc(sizeof *ref);
+    if (!ref)
+        return -RL_ORBIS_ENOMEM;
+    ref->handle = socket;
+    atomic_init(&ref->count, 1);
+    int fd = install_slot((fd_slot){ .host = -1, .used = true, .socket = true, .data = ref, .drop = drop_socket });
+    if (fd < 0) {
+        free(ref);
+        return -RL_ORBIS_EMFILE;
+    }
+    return fd;
 }
 
 int rl_orbis_fd_install(int h, bool sce_writable, void *data, void (*drop)(void *))
@@ -236,8 +259,14 @@ int64_t rl_orbis_fd_visit_socket(int fd, int64_t (*visit)(rl_net_sock *, void *)
         return -RL_ORBIS_EBADF;
     pthread_mutex_lock(&g_lock);
     fd_slot s = g_fds[fd];
-    int64_t result = !s.used ? -RL_ORBIS_EBADF : !s.socket ? -RL_ORBIS_ENOTSOCK : visit(s.data, arg);
+    socket_ref *ref = s.used && s.socket ? s.data : NULL;
+    if (ref)
+        atomic_fetch_add_explicit(&ref->count, 1, memory_order_relaxed);
     pthread_mutex_unlock(&g_lock);
+    if (!ref)
+        return s.used ? -RL_ORBIS_ENOTSOCK : -RL_ORBIS_EBADF;
+    int64_t result = visit(ref->handle, arg);
+    drop_socket(ref);
     return result;
 }
 

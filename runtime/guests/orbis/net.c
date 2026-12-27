@@ -20,8 +20,91 @@ const char *rl_orbis_sys_socket(const rl_orbis_call *k, int64_t *result)
     int fd = rl_orbis_fd_install_socket(socket);
     if (fd < 0)
         rl_net_close(socket);
-    *result = fd < 0 ? -RL_ORBIS_EMFILE : fd;
+    *result = fd;
     return NULL;
+}
+
+enum { BSD_SOCKADDR_IN_SIZE = 16, BSD_SOCKADDR_MAX = 255, BSD_EADDRINUSE = 48, BSD_EADDRNOTAVAIL = 49 };
+static const uint32_t loopback_v4 = UINT32_C(0x7f000001);
+
+typedef struct bind_args {
+    uint8_t bytes[BSD_SOCKADDR_MAX];
+    uint32_t len;
+    const char *stop;
+} bind_args;
+
+static int64_t bind_socket(rl_net_sock *socket, void *arg)
+{
+    bind_args *a = arg;
+    if (a->len != BSD_SOCKADDR_IN_SIZE)
+        return -RL_ORBIS_EINVAL;
+    const uint8_t *b = a->bytes;
+    uint32_t ip = (uint32_t)b[4] << 24 | (uint32_t)b[5] << 16 | (uint32_t)b[6] << 8 | b[7];
+    if (b[1] != NET_AF_INET || ip != loopback_v4) {
+        a->stop = "bind: only an IPv4 127.0.0.1 address is modeled";
+        return 0;
+    }
+    int error;
+    uint16_t port = (uint16_t)((unsigned)b[2] << 8 | b[3]);
+    if (rl_net_bind(socket, ip, port, &error))
+        return 0;
+    switch (error) {
+    case EADDRINUSE: return -BSD_EADDRINUSE;
+    case EADDRNOTAVAIL: return -BSD_EADDRNOTAVAIL;
+    case ENOBUFS: return -RL_ORBIS_ENOBUFS;
+    default: return -rl_orbis_errno_from_host(error);
+    }
+}
+
+const char *rl_orbis_sys_bind(const rl_orbis_call *k, int64_t *result)
+{
+    bind_args a = { .len = (uint32_t)k->a[2] };
+    if (a.len < 2)
+        *result = -RL_ORBIS_EINVAL;
+    else if (a.len > sizeof a.bytes)
+        *result = -RL_ORBIS_ENAMETOOLONG;
+    else if (!rl_orbis_guest_accessible(k->a[1], a.len, RL_VM_R) || !rl_orbis_read(k->a[1], a.bytes, a.len))
+        *result = -RL_ORBIS_EFAULT;
+    else
+        *result = rl_orbis_fd_visit_socket((int32_t)k->a[0], bind_socket, &a);
+    return a.stop;
+}
+
+static int64_t socket_address(rl_net_sock *socket, void *arg)
+{
+    uint32_t ip;
+    uint16_t port;
+    if (!rl_net_local(socket, &ip, &port))
+        return -RL_ORBIS_EIO;
+    uint8_t *b = arg;
+    b[0] = BSD_SOCKADDR_IN_SIZE;
+    b[1] = NET_AF_INET;
+    b[2] = (uint8_t)(port >> 8);
+    b[3] = (uint8_t)port;
+    b[4] = (uint8_t)(ip >> 24);
+    b[5] = (uint8_t)(ip >> 16);
+    b[6] = (uint8_t)(ip >> 8);
+    b[7] = (uint8_t)ip;
+    return 0;
+}
+
+int64_t rl_orbis_sys_getsockname(const rl_orbis_call *k)
+{
+    uint32_t len;
+    uint64_t addr = k->a[1], len_addr = k->a[2];
+    if (!rl_orbis_guest_accessible(len_addr, sizeof len, RL_VM_R) || !rl_orbis_read(len_addr, &len, sizeof len))
+        return -RL_ORBIS_EFAULT;
+    uint8_t bytes[BSD_SOCKADDR_IN_SIZE] = { 0 };
+    int64_t result = rl_orbis_fd_visit_socket((int32_t)k->a[0], socket_address, bytes);
+    if (result < 0)
+        return result;
+    if (len > sizeof bytes)
+        len = sizeof bytes;
+    if (len && (!rl_orbis_guest_accessible(addr, len, RL_VM_W) || !rl_orbis_write(addr, bytes, len)))
+        return -RL_ORBIS_EFAULT;
+    if (!rl_orbis_guest_accessible(len_addr, sizeof len, RL_VM_W) || !rl_orbis_write(len_addr, &len, sizeof len))
+        return -RL_ORBIS_EFAULT;
+    return 0;
 }
 
 static uint64_t net_errno_addr(const char *name)

@@ -52,7 +52,7 @@ RL_RUNTIME_API bool rl_net_pick_iface(const char *want, rl_net_iface *out);
 /** Opens a blocking, unbound IPv4 UDP socket. On failure, writes a host errno value. */
 RL_RUNTIME_API rl_net_sock *rl_net_udp_open(int *error);
 /** Binds a socket to ip:port (port 0 picks one). */
-RL_RUNTIME_API bool rl_net_bind(rl_net_sock *s, uint32_t ip, uint16_t port);
+RL_RUNTIME_API bool rl_net_bind(rl_net_sock *s, uint32_t ip, uint16_t port, int *error);
 /** @brief A UDP socket bound to ip:port (port 0 picks one), with SO_REUSEADDR and broadcast sending allowed. */
 RL_RUNTIME_API rl_net_sock *rl_net_udp(uint32_t ip, uint16_t port);
 RL_RUNTIME_API rl_net_sock *rl_net_udp_iface(uint32_t ip, uint16_t port, const rl_net_iface *iface);

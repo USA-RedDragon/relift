@@ -37,6 +37,8 @@ int rl_orbis_fd_install_flags(int host, bool sce_writable, bool cloexec, void *d
 int rl_orbis_fd_install_socket(rl_net_sock *socket);
 int64_t rl_orbis_fd_visit_socket(int fd, int64_t (*visit)(rl_net_sock *, void *), void *arg);
 const char *rl_orbis_sys_socket(const rl_orbis_call *k, int64_t *result);
+const char *rl_orbis_sys_bind(const rl_orbis_call *k, int64_t *result);
+int64_t rl_orbis_sys_getsockname(const rl_orbis_call *k);
 int64_t rl_orbis_sys_dup(rl_orbis_call *k, bool fixed);
 int64_t rl_orbis_sys_fcntl(rl_orbis_call *k);
 /** Visits a descriptor under its table lock. The callback must not reenter the table. */

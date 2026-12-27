@@ -74,6 +74,9 @@ static bool set_nonblock(host_sock s)
 
 struct rl_net_sock {
     host_sock fd;
+#ifdef _WIN32
+    bool opened_udp;
+#endif
 #if defined(__linux__)
     uint32_t tx_index, tx_ip;
 #endif
@@ -131,13 +134,32 @@ rl_net_sock *rl_net_udp_open(int *error)
         return NULL;
     }
     *s = (rl_net_sock){ .fd = fd };
+#ifdef _WIN32
+    s->opened_udp = true;
+#endif
     return s;
 }
 
-bool rl_net_bind(rl_net_sock *s, uint32_t ip, uint16_t port)
+bool rl_net_bind(rl_net_sock *s, uint32_t ip, uint16_t port, int *error)
 {
     struct sockaddr_in sa = to_sa(ip, port);
-    return bind(s->fd, (struct sockaddr *)&sa, sizeof sa) == 0;
+    if (bind(s->fd, (struct sockaddr *)&sa, sizeof sa) == 0)
+        return true;
+    if (error) {
+#ifdef _WIN32
+        switch (WSAGetLastError()) {
+        case WSAEACCES: *error = EACCES; break;
+        case WSAEADDRINUSE: *error = EADDRINUSE; break;
+        case WSAEADDRNOTAVAIL: *error = EADDRNOTAVAIL; break;
+        case WSAEINVAL: *error = EINVAL; break;
+        case WSAENOBUFS: *error = ENOBUFS; break;
+        default: *error = EIO; break;
+        }
+#else
+        *error = errno;
+#endif
+    }
+    return false;
 }
 
 static rl_net_sock *wrap(host_sock fd)
@@ -340,8 +362,15 @@ bool rl_net_local(rl_net_sock *s, uint32_t *ip, uint16_t *port)
 {
     struct sockaddr_in sa;
     sock_len len = sizeof sa;
-    if (getsockname(s->fd, (struct sockaddr *)&sa, &len) != 0)
+    if (getsockname(s->fd, (struct sockaddr *)&sa, &len) != 0) {
+#ifdef _WIN32
+        if (!s->opened_udp || WSAGetLastError() != WSAEINVAL)
+            return false;
+        sa = to_sa(0, 0);
+#else
         return false;
+#endif
+    }
     if (ip)
         *ip = ntohl(sa.sin_addr.s_addr);
     if (port)
