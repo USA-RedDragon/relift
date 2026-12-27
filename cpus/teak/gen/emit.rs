@@ -37,8 +37,11 @@ impl Frontend for Check {
     fn home(&self, r: Reg) -> Home {
         Home::Field(format!("c->x[{}]", r.index()))
     }
-    fn intrinsic(&self, _: &str, _: &[String]) -> Option<String> {
-        None
+    fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
+        match name {
+            "teak_data_read" | "teak_data_write" => Some(format!("{name}({})", args.join(", "))),
+            _ => None,
+        }
     }
     fn trap(&self, _: u32) -> String {
         panic!("unexpected trap")
@@ -89,6 +92,11 @@ fn main() {
                         | 120..=127
                         | 166
                         | 167
+                        | 200
+                        | 227
+                        | 261
+                        | 263
+                        | 283
                         | 207..=210
                         | 212
                         | 232..=235

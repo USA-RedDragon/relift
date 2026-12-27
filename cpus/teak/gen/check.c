@@ -3,7 +3,17 @@
 #include <stdlib.h>
 
 extern const rl_fn cases[65536];
-static unsigned target;
+static unsigned target, access_kind, access_addr, data;
+uint16_t teak_data_read(uint16_t addr) {
+    if (access_kind != 1 || addr != access_addr) abort();
+    access_kind = 0;
+    return (uint16_t)data;
+}
+void teak_data_write(uint16_t addr, uint16_t value) {
+    if (access_kind != 2 || addr != access_addr) abort();
+    access_kind = 0;
+    data = value;
+}
 uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem) { (void)mem; target = c->pc; return RL_OK; }
 uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem) { return rl_dispatch_miss(c, mem); }
 _Noreturn void rl_bad_resume(rl_ctx *c, uint8_t *mem, uint64_t fn) { (void)c; (void)mem; (void)fn; abort(); }
@@ -15,10 +25,12 @@ int main(void) {
     while (scanf("%u", &word) == 1) {
         if (word > 65535 || !cases[word]) return 1;
         rl_ctx c = {0};
-        enum { slots = 26 };
+        enum { slots = 28 };
         unsigned values[2 * slots + 1];
         for (unsigned i = 0; i < 2 * slots + 1; i++) if (scanf("%u", &values[i]) != 1) return 2;
         for (unsigned i = 0; i < slots; i++) c.x[i] = values[i];
+        unsigned after;
+        if (scanf("%u%u%u%u", &access_kind, &access_addr, &data, &after) != 4) return 5;
         target = 0;
         if (cases[word](&c, mem) != RL_OK || target != values[2 * slots]) return 3;
         for (unsigned i = 0; i < slots; i++) {
@@ -27,8 +39,9 @@ int main(void) {
                 return 4;
             }
         }
+        if (access_kind || data != after) return 6;
         ++rows;
     }
     printf("%u random states compared\n", rows);
-    return rows != 24008;
+    return rows != 28296;
 }

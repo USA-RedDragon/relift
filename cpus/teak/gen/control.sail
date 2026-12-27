@@ -26,6 +26,12 @@ register REPC : bits(16)
 register STEPI0 : bits(16)
 register STEPJ0 : bits(16)
 
+register R7 : bits(16)
+register SP : bits(16)
+val DataRead : bits(16) -> bits(16)
+val DataWrite : (bits(16), bits(16)) -> unit
+val Offset : (bits(16), bits(16)) -> bits(16)
+val Paged : (bits(8), bits(8)) -> bits(16)
 register FLAGS : bits(16)
 val Branch : (bits(18), bits(1), bits(4), bits(96), bits(96), bits(16)) -> unit
 val branch : (bits(18), bits(1), bits(4)) -> unit
@@ -63,4 +69,9 @@ function clause execute(T234_mov_stepi0(x)) = STEPI0 = x
 function clause execute(T235_mov_stepj0(x)) = STEPJ0 = x
 function clause execute(T104_br(low, high, cc)) = branch(high @ low, 0b0, cc)
 function clause execute(T105_brr(off, cc)) = branch(sign_extend(off, 18), 0b1, cc)
+function clause execute(T200_mov_sv(x)) = SV = DataRead(Paged(PAGE, x))
+function clause execute(T227_mov_sv_to(x)) = DataWrite(Paged(PAGE, x), SV)
+function clause execute(T261_mov_repc_to(x, _, _, _)) = DataWrite(Offset(R7, x), REPC)
+function clause execute(T263_mov_repc(x, _, _, _)) = REPC = DataRead(Offset(R7, x))
+function clause execute(T283_mov_memsp_r6(_, _, _)) = R6 = DataRead(SP)
 end execute

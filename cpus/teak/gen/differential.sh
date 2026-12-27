@@ -17,5 +17,5 @@ for dep in cpus/teak core/emit core/ir core/guest core/cache; do
     printf '%s = { path = "%s/%s" }\n' "$name" "$PWD" "$dep" >> "$out/Cargo.toml"
 done
 cargo run --offline --manifest-path "$out/Cargo.toml" -- "$out"
-clang -std=c11 -O1 -mcx16 -D_GNU_SOURCE -Iruntime/core/include -Iruntime/cpus/arm64/include -Iruntime/core -Iruntime/cpus/arm64 "$out"/shard*.c "$out/cases.c" cpus/teak/gen/check.c -o "$out/check"
+clang -include cpus/teak/gen/bus.h -std=c11 -O1 -mcx16 -D_GNU_SOURCE -Iruntime/core/include -Iruntime/cpus/arm64/include -Iruntime/core -Iruntime/cpus/arm64 "$out"/shard*.c "$out/cases.c" cpus/teak/gen/check.c -o "$out/check"
 "$out/check" < "$out/vectors"

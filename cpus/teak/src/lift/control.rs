@@ -53,6 +53,13 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
         167 => {
             write(b, IE, 0x1u128);
         }
+        200 => {
+            let s1: u128 = w & 0xff;
+            let v2 = b.get(PAGE);
+            let v3 = paged(b, v2, s1);
+            let v4 = data_read(b, v3);
+            b.set(SV, v4);
+        }
         207 => {
             let s1: u128 = w & 0xff;
             let s2: u128 = rt::sext(s1, 8, 16);
@@ -78,9 +85,21 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let s2: u128 = rt::sext(s1, 8, 16);
             write(b, SV, s2);
         }
+        227 => {
+            let s1: u128 = w & 0xff;
+            let v2 = b.get(PAGE);
+            let v3 = paged(b, v2, s1);
+            let v4 = b.get(SV);
+            data_write(b, v3, v4);
+        }
         237 => {
             let s1: u128 = w & 0xf;
             write(b, PRPAGE, s1);
+        }
+        283 => {
+            let v4 = b.get(SP);
+            let v5 = data_read(b, v4);
+            b.set(R6, v5);
         }
         307 => {
             write(b, VTR0, 0x0u128);
@@ -131,6 +150,20 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
         235 => {
             let s1: u128 = w & 0xffff;
             write(b, STEPJ0, s1);
+        }
+        261 => {
+            let s4: u128 = w & 0xffff;
+            let v5 = b.get(R7);
+            let v6 = offset(b, v5, s4);
+            let v7 = b.get(REPC);
+            data_write(b, v6, v7);
+        }
+        263 => {
+            let s4: u128 = w & 0xffff;
+            let v5 = b.get(R7);
+            let v6 = offset(b, v5, s4);
+            let v7 = data_read(b, v6);
+            b.set(REPC, v7);
         }
         _ => return false,
     }

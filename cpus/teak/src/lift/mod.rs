@@ -36,10 +36,12 @@ const REPC: Reg = Reg(22);
 const STEPI0: Reg = Reg(23);
 const STEPJ0: Reg = Reg(24);
 const FLAGS: Reg = Reg(25);
+const R7: Reg = Reg(26);
+const SP: Reg = Reg(27);
 
 /// Control register slots. The architectural field widths are enforced by the model.
 pub fn registers() -> RegFile {
-    static DECLS: [RegDecl; 26] = [
+    static DECLS: [RegDecl; 28] = [
         RegDecl {
             name: "ps0",
             width: Width::W16,
@@ -144,8 +146,35 @@ pub fn registers() -> RegFile {
             name: "flags",
             width: Width::W16,
         },
+        RegDecl {
+            name: "r7",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "sp",
+            width: Width::W16,
+        },
     ];
     RegFile::new("teak", &DECLS)
+}
+
+fn offset(b: &mut Builder, base: relift_ir::Value, imm: u128) -> relift_ir::Value {
+    let off = b.konst(Width::W16, imm);
+    b.add(base, off)
+}
+
+fn paged(b: &mut Builder, base: relift_ir::Value, imm: u128) -> relift_ir::Value {
+    let page = b.extract(base, 0, Width::W8);
+    let off = b.konst(Width::W8, imm);
+    b.concat(page, off)
+}
+
+fn data_read(b: &mut Builder, addr: relift_ir::Value) -> relift_ir::Value {
+    b.intrinsic("teak_data_read", &[addr], Some(Width::W16))
+}
+
+fn data_write(b: &mut Builder, addr: relift_ir::Value, val: relift_ir::Value) {
+    b.intrinsic("teak_data_write", &[addr, val], None);
 }
 
 fn branch(

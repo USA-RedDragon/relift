@@ -3,7 +3,7 @@ use relift_sail::{
     eval::{Cpu, Gen, R},
     model::Model,
     stage::{self, Form, Line, Stage},
-    value::V,
+    value::{K, V},
 };
 use std::fmt::Write;
 
@@ -12,8 +12,30 @@ struct Teak;
 
 impl Cpu for Teak {
     fn cut(g: &mut Gen<'_, Self>, name: &str, args: &[V], _: Option<u32>) -> R<Option<V>> {
-        if name != "Branch" {
-            return Ok(None);
+        match name {
+            "DataRead" => {
+                let addr = g.dx(&args[0])?;
+                g.used_cut.insert("DataRead");
+                return Ok(Some(g.dy(K::Bits(16), format!("data_read(b, {addr})"))));
+            }
+            "DataWrite" => {
+                let addr = g.dx(&args[0])?;
+                let val = g.dx(&args[1])?;
+                g.used_cut.insert("DataWrite");
+                g.effect(format!("data_write(b, {addr}, {val});"));
+                return Ok(Some(V::Unit));
+            }
+            "Offset" | "Paged" => {
+                let base = g.dx(&args[0])?;
+                let offset = g.sx(&args[1])?;
+                let helper = if name == "Offset" { "offset" } else { "paged" };
+                g.used_cut.insert("Address");
+                return Ok(Some(
+                    g.dy(K::Bits(16), format!("{helper}(b, {base}, {offset})")),
+                ));
+            }
+            "Branch" => (),
+            _ => return Ok(None),
         }
         let [
             address,
@@ -41,7 +63,22 @@ impl Cpu for Teak {
         Ok(Some(V::Unit))
     }
 
+    fn read_reg(g: &mut Gen<'_, Self>, name: &str) -> Option<R<V>> {
+        let width = match name {
+            "PAGE" => 8,
+            "SV" | "R7" | "SP" | "REPC" => 16,
+            _ => return None,
+        };
+        g.used_cut.insert("STATE");
+        Some(Ok(g.dy(K::Bits(width), format!("b.get({name})"))))
+    }
+
     fn assign_reg(g: &mut Gen<'_, Self>, name: &str, value: &V) -> Option<R<()>> {
+        if let V::D(_, v) = value {
+            g.used_cut.insert("STATE");
+            g.effect(format!("b.set({name}, {v});"));
+            return Some(Ok(()));
+        }
         Some(g.sx(value).map(|v| {
             g.used_cut.insert("STATE");
             g.effect(format!("write(b, {name}, {v});"));
@@ -92,7 +129,7 @@ pub fn generate() -> String {
                 panic!("constructor")
             };
             let id = ctor[1..4].parse::<usize>().unwrap();
-            if !matches!(id, 0 | 104 | 105 | 120..=127 | 166 | 167 | 207..=210 | 212 | 232..=235 | 237 | 307..=309 | 314..=316)
+            if !matches!(id, 0 | 104 | 105 | 120..=127 | 166 | 167 | 200 | 227 | 261 | 263 | 283 | 207..=210 | 212 | 232..=235 | 237 | 307..=309 | 314..=316)
             {
                 continue;
             }
