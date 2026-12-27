@@ -370,6 +370,36 @@ impl Tx {
         self.op(op::BITWISE_OR, sign, result)
     }
 
+    /// RDNA 2 section 12.12, opcodes 873-875. Saturate each component
+    /// separately before assembling the low and high halves. Negative
+    /// values, both NaN signs and all subnormals map to zero for UNORM.
+    fn packed_channel(&mut self, name: &str, a: u32) -> u32 {
+        match name {
+            "V_CVT_PK_U16_U32" => {
+                let hi = self.cu(65535);
+                self.ext(self.u32t, glsl::U_MIN, &[a, hi])
+            }
+            "V_CVT_PK_I16_I32" => {
+                let x = self.m.emit(op::BITCAST, self.i32t, &[a]);
+                let lo = self.m.c_i32(-32768);
+                let hi = self.m.c_i32(32767);
+                let x = self.ext(self.i32t, glsl::S_CLAMP, &[x, lo, hi]);
+                let bits = self.u(x);
+                self.opk(op::BITWISE_AND, bits, 65535)
+            }
+            _ => {
+                let invalid = self.testk(op::U_GREATER_THAN, a, 0x7f80_0000);
+                let x = self.selk_keep(invalid, 0, a);
+                let one = self.cu(1f32.to_bits());
+                let x = self.ext(self.u32t, glsl::U_MIN, &[x, one]);
+                let scale = self.cu(65535f32.to_bits());
+                let x = self.farith(op::F_MUL, x, scale);
+                let rounded = self.fext(glsl::ROUND_EVEN, x);
+                self.f2i(rounded, false)
+            }
+        }
+    }
+
     /// The value one lane of a value-producing instruction computes.
     fn vvalue(&mut self, i: &Inst, x: &[u32], lane: u32, d: u32, mask: u32) -> Res<u32> {
         let name = i.name();
@@ -391,6 +421,20 @@ impl Tx {
             "V_FFBH_U32" => self.clz(a),
             "V_FFBL_B32" => self.lsb(a),
             "V_FFBH_I32" => self.cls(a),
+            "V_CVT_PK_U16_U32" | "V_CVT_PK_I16_I32" | "V_CVT_PKNORM_U16_F32" => {
+                if self.stage != super::Stage::Pixel
+                    || self.kat
+                    || i.words() != 2
+                    || i.raw[0] & 0xff00 != 0
+                    || !matches!(i.raw[1] >> 18, 0 | 128)
+                {
+                    return unsupported(i, "packed pixel conversion modifiers or stage");
+                }
+                let lo = self.packed_channel(name, a);
+                let hi = self.packed_channel(name, b);
+                let hi = self.opk(op::SHIFT_LEFT_LOGICAL, hi, 16);
+                self.op(op::BITWISE_OR, lo, hi)
+            }
             "V_CVT_PKRTZ_F16_F32" => {
                 let lo = self.half_rtz(a);
                 let hi = self.half_rtz(b);

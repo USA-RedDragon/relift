@@ -1,7 +1,7 @@
 //! Exports (ISA chapter 11) and parameter interpolation (§10.4.2).
 //!
 //! EXP: targets MRT0-7 (0-7), Z (8), NULL (9), POS0-3 (12-15) and
-//! PARAM0-31 (32-63). COMPR is limited to FP16_ABGR MRT0 in the pixel
+//! PARAM0-31 (32-63). COMPR is limited to FP16, UINT16, SINT16 and UNORM16 MRT0 in the pixel
 //! graphics form (RDNA 1 and 2, section 11.1). The lanes EXEC
 //! holds export the components EN enables; VM makes EXEC the pixel valid
 //! mask, and DONE marks the last colour or position export. In the
@@ -64,6 +64,14 @@ impl Tx {
         }
     }
 
+    fn component_type(&mut self, tgt: u32) -> u32 {
+        match (tgt, self.color_format) {
+            (0, 7) => self.u32t,
+            (0, 8) => self.i32t,
+            _ => self.m.t_f32(),
+        }
+    }
+
     /// The graphics form's output variable of export target `tgt`.
     fn target_var(&mut self, i: &Inst, tgt: u32) -> Res<Option<u32>> {
         let (vertex, pixel) = (self.stage == Stage::Vertex, self.stage == Stage::Pixel);
@@ -83,8 +91,12 @@ impl Tx {
         if let Some(&v) = self.outputs.get(&tgt) {
             return Ok(Some(v));
         }
-        let f32t = self.m.t_f32();
-        let ty = if scalar { f32t } else { self.m.t_vec(f32t, 4) };
+        let component = self.component_type(tgt);
+        let ty = if scalar {
+            component
+        } else {
+            self.m.t_vec(component, 4)
+        };
         let v = self.io_var(STORAGE_OUTPUT, ty, loc, builtin);
         self.outputs.insert(tgt, v);
         Ok(Some(v))
@@ -128,10 +140,16 @@ impl Tx {
             && (self.kat
                 || self.stage != Stage::Pixel
                 || tgt != 0
-                || self.color_format != 4
+                || !matches!(self.color_format, 4 | 5 | 7 | 8)
                 || !matches!(en, 3 | 12 | 15))
         {
-            return unsupported(i, "COMPR requires FP16_ABGR MRT0 and paired channels");
+            return unsupported(
+                i,
+                "COMPR requires a supported 16-bit MRT0 format and paired channels",
+            );
+        }
+        if tgt == 0 && !compressed && matches!(self.color_format, 5 | 7 | 8) {
+            return unsupported(i, "packed MRT0 format requires COMPR");
         }
         let done = self.xfield(i, "DONE")? != 0;
         let vm = self.xfield(i, "VM")? != 0;
@@ -151,16 +169,40 @@ impl Tx {
                         }
                         let v = if compressed {
                             let pair = t.vreg(src[(c / 2) as usize], lane);
-                            t.half_channel(pair, c)
+                            match t.color_format {
+                                4 => t.half_channel(pair, c),
+                                8 => {
+                                    let left =
+                                        t.opk(op::SHIFT_LEFT_LOGICAL, pair, 16 * (1 - (c & 1)));
+                                    t.opk(op::SHIFT_RIGHT_ARITHMETIC, left, 16)
+                                }
+                                _ => {
+                                    let bits = t.opk(op::SHIFT_RIGHT_LOGICAL, pair, 16 * (c & 1));
+                                    let n = t.opk(op::BITWISE_AND, bits, 65535);
+                                    if t.color_format == 5 {
+                                        let f = t.m.t_f32();
+                                        let x = t.m.emit(op::CONVERT_U_TO_F, f, &[n]);
+                                        let scale = t.m.c_f32(65535f32.to_bits());
+                                        let fraction = t.m.emit(op::F_DIV, f, &[x, scale]);
+                                        t.u(fraction)
+                                    } else {
+                                        n
+                                    }
+                                }
+                            }
                         } else {
                             t.vreg(src[c as usize], lane)
                         };
-                        let fv = t.f(v);
+                        let component = t.component_type(tgt);
+                        let fv = if component == t.u32t {
+                            v
+                        } else {
+                            t.m.emit(op::BITCAST, component, &[v])
+                        };
                         let p = if scalar {
                             var
                         } else {
-                            let f32t = t.m.t_f32();
-                            let pt = t.m.t_ptr(STORAGE_OUTPUT, f32t);
+                            let pt = t.m.t_ptr(STORAGE_OUTPUT, component);
                             let k = t.cu(c);
                             t.m.emit(op::ACCESS_CHAIN, pt, &[var, k])
                         };

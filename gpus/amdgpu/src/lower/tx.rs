@@ -1405,6 +1405,9 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
                 i.name(),
                 "V_MOV_B32"
                     | "V_CVT_PKRTZ_F16_F32"
+                    | "V_CVT_PK_U16_U32"
+                    | "V_CVT_PK_I16_I32"
+                    | "V_CVT_PKNORM_U16_F32"
                     | "V_AND_B32"
                     | "V_XOR_B32"
                     | "V_LSHRREV_B32"
@@ -1418,7 +1421,7 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
         return form("PKRTZ requires FP16 denormal output preservation");
     }
     let float_ops = reachable().any(|i| {
-        i.name() != "V_CVT_PKRTZ_F16_F32"
+        !matches!(i.name(), "V_CVT_PKRTZ_F16_F32" | "V_CVT_PKNORM_U16_F32")
             && (i.name().contains("_F32")
                 || i.op().operands.iter().any(|arg| arg.format == "NUM_F32"))
     });

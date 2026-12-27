@@ -178,6 +178,24 @@ fn a_graphics_call_binds_its_header_and_program() {
         chunk.copy_from_slice(&word.to_le_bytes());
     }
     assert!(emit(convert.clone()).contains(".requirements = 4"));
+    for (format, opcode) in [(5, 873u32), (7, 874), (8, 875)] {
+        let mut ints = convert.clone();
+        ints[332] = format;
+        for (dst, src) in [(10u32, 0u32), (11, 2)] {
+            let at = 512 + (src as usize) * 4;
+            let op = 0xd400_0000 | (opcode << 16) | dst;
+            ints[at..at + 4].copy_from_slice(&op.to_le_bytes());
+            ints[at + 4..at + 8]
+                .copy_from_slice(&(src | ((src + 1) << 9) | (128 << 18)).to_le_bytes());
+        }
+        ints[532..534].copy_from_slice(&[10, 11]);
+        assert!(emit(ints.clone()).contains(".requirements = 4"));
+        for (at, value) in [(332, 6), (513, 128), (516, 4), (519, 32)] {
+            let mut invalid = ints.clone();
+            invalid[at] = value;
+            assert!(emit(invalid).contains(".graphics_count = 0"));
+        }
+    }
     for (at, value) in [(286, 0), (513, 128), (516, 4), (517, 1)] {
         let mut unsupported = convert.clone();
         unsupported[at] = value;

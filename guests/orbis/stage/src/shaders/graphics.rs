@@ -59,8 +59,8 @@ fn table(
     Some(regs)
 }
 
-/// Only register moves and bitwise FP16 packing; no initial VGPRs,
-/// arithmetic or lane masks. Retain the float mode in the key.
+/// Only register moves and paired conversions; no initial VGPRs
+/// or lane masks. Retain the float mode in the key.
 fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String> {
     const PROVEN_NO_LIVE_INPUT: u32 = 4;
     let [moves @ .., export, end] = program else {
@@ -74,7 +74,7 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String>
     {
         return Err("expected a final MRT0 export with VM and DONE".into());
     }
-    let packed = colour == 4;
+    let packed = matches!(colour, 4 | 5 | 7 | 8);
     if export.field("COMPR") != Some(u32::from(packed)) {
         return Err("EXP COMPR and SPI_SHADER_COL_FORMAT mismatch or unsupported format".into());
     }
@@ -82,7 +82,7 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String>
         1 => 1,
         2 => 3,
         3 => 9,
-        4 | 9 => 15,
+        4 | 5 | 7..=9 => 15,
         _ => return Err("SPI_SHADER_COL_FORMAT".into()),
     };
     if export.field("EN") != Some(mask) {
@@ -90,10 +90,16 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String>
     }
     let mut defined = [false; 256];
     for i in moves {
-        if i.name() == "V_CVT_PKRTZ_F16_F32" && packed && i.raw[0] & !255 == 0xd52f_0000 {
+        if matches!(
+            (colour, i.name(), i.raw[0] & !255),
+            (4, "V_CVT_PKRTZ_F16_F32", 0xd52f_0000)
+                | (5, "V_CVT_PKNORM_U16_F32", 0xd769_0000)
+                | (7, "V_CVT_PK_U16_U32", 0xd76a_0000)
+                | (8, "V_CVT_PK_I16_I32", 0xd76b_0000)
+        ) {
             let pair = i.raw[1];
             if !matches!(pair >> 18, 0 | 128) || pair & 511 >= users || (pair >> 9) & 511 >= users {
-                return Err("PKRTZ needs two direct user SGPRs".into());
+                return Err(format!("{} needs two direct user SGPRs", i.name()));
             }
             defined[(i.raw[0] & 255) as usize] = true;
             continue;
