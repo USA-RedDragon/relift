@@ -28,6 +28,7 @@ typedef struct rl_orbis_draw_programs {
     uint32_t raw_bytes;
 } rl_orbis_draw_programs;
 
+const char *rl_orbis_quad_stop(bool control, bool reconvergence, bool fragment);
 bool rl_orbis_draw_require(void);
 bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
 

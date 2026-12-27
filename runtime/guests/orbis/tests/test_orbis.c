@@ -1020,8 +1020,38 @@ static uint64_t gpu_entry(rl_ctx *c, uint8_t *mem)
 
 enum { DCB = DATA + 0x100, WORDS = DATA + 0x200, SHADER = DATA + 0x800, OUTPUT = DATA + 0x900, FENCE = OUTPUT + 16 };
 
+static double quad_value(unsigned x, unsigned y, bool reverse)
+{
+    double i = 2 * (reverse ? 15 - x : x) + 1, j = 2 * (reverse ? 15 - y : y) + 1;
+    double a = reverse ? 197 : 22, b = reverse ? 164 : 113, c = reverse ? 61 : 212;
+    return (2 * (15 - i - j) * a + i * b + j * c) / (256 * (30 - i - j));
+}
+
+static uint32_t quad_pixel(unsigned x, unsigned y, bool reverse)
+{
+    if (x >= 16 || (reverse ? 30 - x - y : x + y) > 6)
+        return 0;
+    unsigned left = x & ~1u, top = y & ~1u;
+    double tl = quad_value(left, top, reverse);
+    double dx = quad_value(left + 1, top, reverse) - tl;
+    double dy = quad_value(left, top + 1, reverse) - tl;
+    return (uint32_t)(dx * 255 + 0.5) | ((uint32_t)(dy * 255 + 0.5) << 8) |
+           ((uint32_t)(tl * 255 + 0.5) << 16) | ((uint32_t)(quad_value(x, y, reverse) * 255 + 0.5) << 24);
+}
+
+static void quad_snapshot(const char *kind, const char *text)
+{
+    (void)kind;
+    (void)text;
+    uint8_t data[4096];
+    if (rl_orbis_read(DATA + 0x1000, data, sizeof data) && !memcmp(data, (uint8_t[4096]){ 0 }, sizeof data))
+        fprintf(stderr, "quad target unchanged\n");
+}
+
 static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
 {
+    if (rl_ld32(mem, DATA + 0x4C) == 16)
+        rl_orbis_set_stop_hook(quad_snapshot);
     if (rl_ld32(mem, DATA + 0x48)) {
         int status = rl_vkdev_probe();
         if (status != 1) {
@@ -1051,6 +1081,15 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 if (slice && (rl_ld32(mem, DATA + 0x4000 + off) || rl_ld32(mem, DATA + 0x6000 + off)))
                     done = false;
                 unsigned kind = rl_ld32(mem, DATA + 0x4C);
+                if (kind == 14 || kind == 15) {
+                    uint32_t expected = quad_pixel(x, y, kind == 15);
+                    if (value != expected) {
+                        if (done)
+                            fprintf(stderr, "quad %u,%u expected=%08x actual=%08x\n", x, y, expected, value);
+                        done = false;
+                    }
+                    continue;
+                }
                 if (kind == 13) {
                     /** @brief At pixel center t=(2x+1)/64 is the second vertex's screen weight.
                      * Its W=2 gives u=2*(t/2)/(1-t/2); sample the 8-wide red ramp. */
@@ -3224,6 +3263,48 @@ TEST(orbis_gfx10_submit_graphics)
         fprintf(stderr, "%s", out);
     CHECK(rc == 33 || unsupported);
     fprintf(stderr, "GFX10 perspective PARAM0: %s\n", rc == 33 ? "256 RG32F pixels matched" : "device refusal");
+    center[1].requirements |= RL_ORBIS_PS_QUAD_CONTROL;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "quad SPI_SHADER_COL_FORMAT"));
+    center[1].requirements &= ~RL_ORBIS_PS_QUAD_CONTROL;
+    {
+#include "quad_spv.inc"
+        rl_orbis_graphics quad[] = { center[0], QuadRows[0] };
+        p.graphics = quad;
+        memcpy(g_data + (SHADER - DATA) + 0x200, ps_code0, sizeof ps_code0);
+        uint32_t state[] = { 0xC0027600, 0x0A, 0xC0000, 8, 0xC0016900, 0x1B6, 1 };
+        uint32_t n = flat_count + sizeof state / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &n, 4);
+        memcpy(regs, state, sizeof state);
+        memcpy(regs + sizeof state, commands + prefix, 44);
+        bool refused = false;
+        for (unsigned i = 0; i < 2; i++) {
+            quad[0].spv = i ? QuadBR : QuadTL;
+            quad[0].spv_bytes = i ? sizeof QuadBR : sizeof QuadTL;
+            g_data[0x4C] = 14 + i;
+            rc = in_child(run_it, &a, out, sizeof out);
+            bool missing = rc > 0 && (strstr(out, "VK_KHR_shader_quad_control") ||
+                strstr(out, "VK_KHR_shader_maximal_reconvergence") || strstr(out, "fragment subgroup QUAD") ||
+                (unsupported && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric")));
+            if (rc != 33)
+                fprintf(stderr, "quad %u: %s\n", i, out);
+            CHECK(rc == 33 || missing);
+            CHECK(!i || missing == refused);
+            refused = missing;
+        }
+        if (!refused) {
+            uint32_t shifted[sizeof ps_spv0 / 4];
+            memcpy(shifted, ps_spv0, sizeof shifted);
+            /** @brief Shift the X origin from lane 0 to lane 1 in the first quad broadcast. */
+            CHECK_EQ(shifted[592], 20);
+            shifted[592] = 25;
+            quad[1].spv = shifted;
+            g_data[0x4C] = 16;
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "fragment quads are not at even origins") &&
+                  strstr(out, "quad target unchanged"));
+        }
+        fprintf(stderr, "GFX10 fragment quads: %s\n", refused ? "device refusal" : "both edges and shifted origin matched");
+        memcpy(g_data + (SHADER - DATA) + 0x200, ps, sizeof ps);
+    }
     g_data[0x4C] = 1;
     memcpy(g_data + (DCB - DATA) + 8, &flat_count, 4);
     memcpy(draw + 36 + sizeof params, commands + prefix, 44);

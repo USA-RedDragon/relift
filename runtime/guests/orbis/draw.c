@@ -141,6 +141,74 @@ static bool enable_perspective(rl_vkdev_build *b)
     return true;
 }
 
+static bool quad_control, maximal_reconvergence, fragment_quad;
+
+const char *rl_orbis_quad_stop(bool control, bool reconvergence, bool fragment)
+{
+    if (!reconvergence)
+        return "quad requires VK_KHR_shader_maximal_reconvergence";
+    if (!control)
+        return "quad requires VK_KHR_shader_quad_control";
+    if (!fragment)
+        return "quad requires fragment subgroup QUAD operations";
+    return NULL;
+}
+
+/** @brief vk.xml KHR single-boolean feature structures outside vkg_types.h.
+ * Quad control depends on maximal reconvergence and Vulkan 1.2 here.
+ * Vulkan shaders-scope-quad defines TL,TR,BL,BR independent of subgroup width.
+ * Mesa d31140da radv_nir_lower_opt_fs_frag_pos.c uses even GFX origins at 1x1;
+ * the pixel module checks that additional property before guest publication. */
+static void enable_quads(rl_vkdev_build *b)
+{
+    static struct {
+        VkStructureType type;
+        void *next;
+        VkBool32 enabled;
+    } control, reconvergence;
+    const char *quad = "VK_KHR_shader_quad_control";
+    const char *maximal = "VK_KHR_shader_maximal_reconvergence";
+    quad_control = maximal_reconvergence = fragment_quad = false;
+    if (!perspective)
+        return;
+    PFN_vkGetPhysicalDeviceProperties2 props = (PFN_vkGetPhysicalDeviceProperties2)
+        b->gipa(b->instance, "vkGetPhysicalDeviceProperties2");
+    PFN_vkGetPhysicalDeviceFeatures2 features = (PFN_vkGetPhysicalDeviceFeatures2)
+        b->gipa(b->instance, "vkGetPhysicalDeviceFeatures2");
+    VkPhysicalDevice phys = (VkPhysicalDevice)(uintptr_t)b->phys;
+    VkPhysicalDeviceSubgroupProperties group = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES };
+    VkPhysicalDeviceProperties2 info = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &group };
+    props(phys, &info);
+    fragment_quad = (group.supportedStages & VK_SHADER_STAGE_FRAGMENT_BIT) && (group.supportedOperations & VK_SUBGROUP_FEATURE_QUAD_BIT);
+    if (!has_extension(b, maximal))
+        return;
+    reconvergence.type = (VkStructureType)1000434000;
+    reconvergence.next = NULL;
+    reconvergence.enabled = 0;
+    VkPhysicalDeviceFeatures2 query = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &reconvergence };
+    features(phys, &query);
+    maximal_reconvergence = reconvergence.enabled != 0;
+    if (!maximal_reconvergence || !has_extension(b, quad))
+        return;
+    control.type = (VkStructureType)1000235000;
+    control.next = NULL;
+    control.enabled = 0;
+    query.pNext = &control;
+    features(phys, &query);
+    if (!control.enabled || !fragment_quad) {
+        quad_control = control.enabled != 0;
+        return;
+    }
+    uint32_t previous = b->nexts;
+    if (!rl_vkdev_add_ext(b, maximal) || !rl_vkdev_add_ext(b, quad)) {
+        b->nexts = previous;
+        return;
+    }
+    control.next = &reconvergence;
+    rl_vkdev_chain(b, &control);
+    quad_control = true;
+}
+
 static bool draw_features(void *user, rl_vkdev_build *b)
 {
     (void)user;
@@ -151,6 +219,7 @@ static bool draw_features(void *user, rl_vkdev_build *b)
     independent_blend = b->have[blend] != 0;
     perspective = enable_perspective(b);
     rectangular_lines = enable_lines(b);
+    enable_quads(b);
     size_t bc = offsetof(VkPhysicalDeviceFeatures, textureCompressionBC) / sizeof(uint32_t);
     block_compression = b->have[bc] != 0;
     b->want[bc] = b->have[bc];
@@ -1189,6 +1258,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (ngg && rl_orbis_pm4_reg(p, 0xA2A5))
         rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
     uint32_t req = pair->pixel ? pair->pixel->requirements : 0;
+    bool quad = (req & RL_ORBIS_PS_QUAD_CONTROL) != 0;
+    req &= ~RL_ORBIS_PS_QUAD_CONTROL;
     bool indirect = (req & RL_ORBIS_PS_INDIRECT) != 0;
     req &= ~RL_ORBIS_PS_INDIRECT;
     bool joined = (req & RL_ORBIS_PS_GUARDED_JOIN) != 0;
@@ -1289,6 +1360,11 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
                                        rl_vkdev(), abi, sampled ? &texture : NULL, raw_bytes };
     if ((req & RL_ORBIS_PS_PERSP_PARAM0) && !perspective)
         return rl_orbis_pm4_fail(p, k, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric, Vulkan 1.2 and FP32 RTE and signed zero/Inf/NaN preservation");
+    if (quad) {
+        const char *stop = rl_orbis_quad_stop(quad_control, maximal_reconvergence, fragment_quad);
+        if (stop)
+            return rl_orbis_pm4_fail(p, k, "%s", stop);
+    }
     if (!writable_stages)
         return rl_orbis_pm4_fail(p, k, "graphics ABI requires Vulkan vertex and fragment stores");
     return rl_orbis_draw_execute(&modules, p, k, d);
@@ -1453,6 +1529,8 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
                 rl_vkdev_read_end();
                 if (fault) {
                     destroy(&j->retired);
+                    if (i && (fault & 0x40000000u))
+                        return rl_orbis_pm4_fail(p, k, "fragment quads are not at even origins or not in TL/TR/BL/BR order");
                     return rl_orbis_pm4_fail(p, k, "%s shader fault %#x", i ? "pixel" : "vertex", fault);
                 }
             }

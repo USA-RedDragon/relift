@@ -2,6 +2,7 @@
  * @brief Exact shader selection from command state and guest memory.
  */
 #include "graphics.h"
+#include "draw.h"
 #include "runner.h"
 #include <string.h>
 
@@ -112,5 +113,54 @@ TEST(orbis_graphics_exact_variants)
         reason = rl_orbis_graphics_select(&program, p, &pair);
         CHECK(reason && strstr(reason, "VGT_SHADER_STAGES_EN") && !pair.vertex && !pair.pixel);
     }
+    set(p, 0xA2D5, passthrough);
+    set(p, 0xA207, 0);
+    set(p, 0xA1B1, 0);
+    set(p, 0xA1C3, 4);
+    set(p, 0xA1B6, 1);
+    set(p, 0xA1B3, 2);
+    set(p, 0xA1B4, 2);
+    set(p, 0x2C0A, 0xC0000);
+    catalog[0].requirements = RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_QUAD_CONTROL;
+    catalog[0].rsrc1_mode = 0xC0000;
+    catalog[0].ps_input_addr = 2;
+    catalog[1].requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0;
+    CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    for (uint32_t bit = 1; bit; bit <<= 1) {
+        if (bit == RL_ORBIS_PS_QUAD_CONTROL)
+            continue;
+        catalog[0].requirements ^= bit;
+        reason = rl_orbis_graphics_select(&program, p, &pair);
+        CHECK(reason && strstr(reason, "quad requirements"));
+        catalog[0].requirements ^= bit;
+    }
+    const struct { unsigned reg, value; uint32_t *field; unsigned key; const char *stop; } bad[] = {
+        { 0x2C0B, 12, &catalog[0].user_sgprs, 6, "quad USER_SGPR" },
+        { 0x2C0A, 0x8C0000, &catalog[0].rsrc1_mode, 0x8C0000, "quad RSRC1_MODE" },
+        { 0xA1B6, 0x8001, &catalog[0].wave_size, 32, "quad wave" },
+        { 0xA1C5, 4, &catalog[0].color_format, 4, "quad SPI_SHADER_COL_FORMAT" },
+        { 0xA1B3, 0, NULL, 0, "SPI_PS_INPUT_ENA" },
+        { 0xA1B4, 0, &catalog[0].ps_input_addr, 0, "SPI_PS_INPUT_ENA" },
+        { 0xA1B6, 2, NULL, 0, "SPI_PS_IN_CONTROL" },
+        { 0xA191, 1, NULL, 0, "SPI_PS_INPUT_CNTL_0" },
+        { 0xA191, 0, &catalog[1].requirements, RL_ORBIS_GS_PARAM0, "quad requirements" },
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        uint32_t previous = rl_orbis_pm4_reg(p, bad[i].reg);
+        uint32_t *field = bad[i].field, key = field ? *field : 0;
+        set(p, bad[i].reg, bad[i].value);
+        if (field)
+            *field = bad[i].key;
+        reason = rl_orbis_graphics_select(&program, p, &pair);
+        CHECK(reason && strstr(reason, bad[i].stop));
+        if (field)
+            *field = key;
+        set(p, bad[i].reg, previous);
+    }
+    CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    CHECK(strstr(rl_orbis_quad_stop(false, true, true), "VK_KHR_shader_quad_control"));
+    CHECK(strstr(rl_orbis_quad_stop(true, false, true), "VK_KHR_shader_maximal_reconvergence"));
+    CHECK(strstr(rl_orbis_quad_stop(true, true, false), "fragment subgroup QUAD"));
+    CHECK(!rl_orbis_quad_stop(true, true, true));
     rl_orbis_pm4_free(p);
 }

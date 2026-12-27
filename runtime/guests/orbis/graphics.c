@@ -179,6 +179,21 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
          * zero, one interpolator, perspective center enabled only. */
         uint32_t gs = pair->vertex->requirements, ps = pair->pixel->requirements;
         bool param = stage == 2 && (gs & RL_ORBIS_GS_PARAM0);
+        if (ps & RL_ORBIS_PS_QUAD_CONTROL) {
+            const rl_orbis_graphics *v = pair->pixel;
+            if (ps != (RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_QUAD_CONTROL) || !param ||
+                gs != (RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0))
+                issue(pair, ps & RL_ORBIS_PS_GUARDED_JOIN ? "quad requirements; guarded perspective requirements" : "quad requirements");
+            if (v->user_sgprs != 4)
+                issue(pair, "quad USER_SGPR");
+            if (v->wave_size != 64)
+                issue(pair, "quad wave");
+            if (v->rsrc1_mode != 0xC0000)
+                issue(pair, "quad RSRC1_MODE");
+            if (v->color_format != 9)
+                issue(pair, "quad SPI_SHADER_COL_FORMAT");
+            ps = RL_ORBIS_PS_PERSP_PARAM0;
+        }
         if (ps & RL_ORBIS_PS_GUARDED_JOIN) {
             const rl_orbis_graphics *v = pair->pixel;
             if (ps != (RL_ORBIS_PS_GUARDED_JOIN | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_TEXTURE |
