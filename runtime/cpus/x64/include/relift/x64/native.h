@@ -22,8 +22,9 @@ typedef struct {
  *
  * The caller supplies immutable RX code and proves the entry and each continuation. The caller
  * must check support for any SIMD operations and exclude x87, unmasked exceptions, segment
- * overrides and untranslatable memory accesses. Only one run may own
- * SIGILL and SIGSYS. The caller supplies a thread with Syscall User Dispatch off.
+ * overrides and untranslatable memory accesses. Serialize native intervals across threads;
+ * after relinquishing SIGILL and SIGSYS, a service may reenter on its own guest context.
+ * The caller supplies a thread with Syscall User Dispatch off.
  * Dispatch runs on the host stack with the original mem and site arg. It must return nonzero
  * to stop (returned verbatim), or leave c->pc at next to resume. Bridge failures return -1.
  */

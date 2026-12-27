@@ -255,7 +255,11 @@ static int execute(native_frame *f, unsigned mask, uint8_t *mem, const rl_x64_na
     const char *option = getenv("RELIFT_X64_NATIVE_TRACE");
     int trace = option && !strcmp(option, "1");
     for (;;) {
-        if (!c->pc || c->tf || c->rf || c->ac || c->nt || c->iopl || enter(f, mask))
+        if (!c->pc || c->tf || c->rf || c->ac || c->nt || c->iopl || atomic_flag_test_and_set(&busy))
+            return -1;
+        int status = enter(f, mask);
+        atomic_flag_clear(&busy);
+        if (status)
             return -1;
         size_t lo = 0, hi = count;
         while (lo < hi) {
@@ -298,17 +302,13 @@ int rl_x64_native_run(rl_ctx *c, uint8_t *mem, const rl_x64_native_site *sites, 
             (i && sites[i].pc < sites[i - 1].next) || pc[0] != 0x0f || pc[1] != 0x0b)
             return -1;
     }
-    if (atomic_flag_test_and_set(&busy))
-        return -1;
     sigfillset(&frame.guest_mask);
     sigdelset(&frame.guest_mask, SIGILL);
     sigdelset(&frame.guest_mask, SIGSYS);
     sigdelset(&frame.guest_mask, SIGSEGV);
     sigdelset(&frame.guest_mask, SIGBUS);
     sigdelset(&frame.guest_mask, SIGFPE);
-    int result = execute(&frame, mask, mem, sites, count, dispatch);
-    atomic_flag_clear(&busy);
-    return result;
+    return execute(&frame, mask, mem, sites, count, dispatch);
 #else
     (void)c;
     (void)mem;

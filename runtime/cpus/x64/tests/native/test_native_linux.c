@@ -14,6 +14,7 @@
 #ifndef PR_SET_SYSCALL_USER_DISPATCH
 #define PR_SET_SYSCALL_USER_DISPATCH 59
 #endif
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
@@ -65,6 +66,16 @@ static int vector_result(rl_ctx *c, uint8_t *mem, uint64_t arg)
     return 43;
 }
 
+static void *callback(void *arg)
+{
+    uint64_t local[17];
+    rl_ctx loop = {.pc = (uintptr_t)again, .r[4] = (uintptr_t)&local[16], .r[15] = 5};
+    const rl_x64_native_site repeated[] = {{(uintptr_t)again, (uintptr_t)step, 1},
+                                           {(uintptr_t)finished, (uintptr_t)done, 2}};
+    assert(rl_x64_native_run(&loop, NULL, repeated, 2, repeat) == 41);
+    return arg;
+}
+
 static uint64_t stack[17];
 static unsigned calls;
 static uint32_t host_mxcsr;
@@ -97,6 +108,11 @@ static int dispatch(rl_ctx *c, uint8_t *mem, uint64_t arg)
     __asm__ volatile("stmxcsr %0; fnstcw %1" : "=m"(mxcsr), "=m"(fcw));
     assert(mxcsr == host_mxcsr && fcw == host_fcw);
     if (!calls++) {
+        assert(callback(c) == c);
+        pthread_t thread;
+        void *result;
+        assert(!pthread_create(&thread, NULL, callback, c));
+        assert(!pthread_join(thread, &result) && result == c);
         assert(arg == 0x1234567887654321 && c->pc == (uintptr_t)resume);
         assert(stack[16] == 0xfeed000000000000);
         for (unsigned i = 0; i < 16; ++i)
@@ -203,10 +219,6 @@ TEST(x64_native_transition)
     __asm__ volatile("stmxcsr %0; fnstcw %1" : "=m"(host_mxcsr), "=m"(host_fcw));
     assert(rl_x64_native_run(&c, NULL, sites, 2, dispatch) == 37);
     assert(calls == 2);
-    rl_ctx loop = {.pc = (uintptr_t)again, .r[4] = (uintptr_t)&stack[16], .r[15] = 5};
-    const rl_x64_native_site repeated[] = {{(uintptr_t)again, (uintptr_t)step, 1},
-                                           {(uintptr_t)finished, (uintptr_t)done, 2}};
-    assert(rl_x64_native_run(&loop, NULL, repeated, 2, repeat) == 41);
     uint32_t mxcsr;
     uint16_t fcw;
     __asm__ volatile("stmxcsr %0; fnstcw %1" : "=m"(mxcsr), "=m"(fcw));
