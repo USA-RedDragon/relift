@@ -159,6 +159,9 @@ scePadClose	libScePad	ps5
 scePadReadState	libScePad	ps5
 sceVideoOutRegisterBuffers2	libSceVideoOut	ps5
 sceVideoOutSetBufferAttribute2	libSceVideoOut	ps5
+sceVideoOutSetFlipMaster	libSceVideoOut	ps5
+sceVideoOutSetFlipRate	libSceVideoOut	ps5
+sceVideoOutSubmitChangeBufferAttribute2	libSceVideoOut	ps5
 sceVideoOutSubmitFlip	libSceVideoOut	ps5
 sceVideoOutWaitVblank	libSceVideoOut	ps5
 scePadGetControllerInformation	libScePad	ps5

@@ -64,6 +64,9 @@ sceVideoOutGetOutputStatus
 sceVideoOutOpen
 sceVideoOutRegisterBuffers2
 sceVideoOutSetBufferAttribute2
+sceVideoOutSetFlipMaster
+sceVideoOutSetFlipRate
+sceVideoOutSubmitChangeBufferAttribute2
 sceVideoOutSubmitFlip
 sceVideoOutWaitVblank
 sysconf

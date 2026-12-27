@@ -206,6 +206,7 @@ static const char *const g_imports[] = {
     "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
     "sceImeKeyboardOpen", "sceImeKeyboardClose", "sceImeUpdate",
     "sceVideoOutGetFlipStatus", "sceVideoOutGetOutputStatus", "sceVideoOutRegisterBuffers2", "sceVideoOutSetBufferAttribute2",
+    "sceVideoOutSetFlipMaster", "sceVideoOutSetFlipRate", "sceVideoOutSubmitChangeBufferAttribute2",
     "sceVideoOutSubmitFlip", "sceVideoOutWaitVblank",
     "scePadGetControllerInformation",
     "sceVideoOutAddFlipEvent", "sceVideoOutDeleteFlipEvent", "sceVideoOutGetEventCount", "sceVideoOutGetEventData", "sceVideoOutGetEventId",
@@ -1568,6 +1569,43 @@ static uint64_t video_output_status_fn(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+static uint64_t video_refusal_fn(rl_ctx *c, uint8_t *mem)
+{
+    const uint32_t which = rl_ld32(mem, DATA + 0x80);
+    const uint32_t expected = rl_ld32(mem, DATA + 0x84);
+    c->r[RL_X64_RDI] = 0xff;
+    c->r[RL_X64_RSI] = 0;
+    c->r[RL_X64_RDX] = 0;
+    c->r[RL_X64_RCX] = 0;
+    CALL_SLOT(SLOT_VIDEO_OPEN, CODE + 0xa70, CODE + 0xa60);
+    uint32_t handle = (uint32_t)c->r[RL_X64_RAX];
+    if (!handle || handle > INT32_MAX)
+        return rl_guest_fatal(c, "test", "could not open the video output");
+    if (which == 1) {
+        c->r[RL_X64_RDI] = handle;
+        CALL_SLOT(SLOT_VIDEO_CLOSE, CODE + 0xa80, CODE + 0xa70);
+        if (c->r[RL_X64_RAX] != 0)
+            return rl_guest_fatal(c, "test", "could not close the video output");
+    }
+    for (unsigned i = 0; i < 88; ++i)
+        rl_st8(mem, OUTPUT_STATUS + i, 0x7b);
+    c->r[RL_X64_RDI] = which == 2 ? UINT32_MAX : which == 3 ? 99 : handle;
+    c->r[RL_X64_RSI] = rl_ld32(mem, DATA + 0x88);
+    c->r[RL_X64_RDX] = OUTPUT_STATUS + 4;
+    c->r[RL_X64_RCX] = rl_ld32(mem, DATA + 0x8c) ? OUTPUT_STATUS + 0x100 : 0;
+    for (unsigned i = 0; i < 64; ++i)
+        rl_st8(mem, OUTPUT_STATUS + 0x100 + i, 0);
+    CALL_SLOT(SLOT_MISSING, CODE + 0xa90, CODE + 0xa80);
+    if ((uint32_t)c->r[RL_X64_RAX] != expected)
+        return rl_guest_fatal(c, "test", "wrong result from measured VideoOut refusal");
+    for (unsigned i = 0; i < 88; ++i)
+        if (rl_ld8(mem, OUTPUT_STATUS + i) != 0x7b)
+            return rl_guest_fatal(c, "test", "VideoOut refusal wrote its input or guards");
+    c->r[RL_X64_RDI] = 41;
+    CALL_SLOT(SLOT_EXIT, CODE + 0xaa0, CODE + 0xa90);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
 enum {
     SCAN_W = 1920, SCAN_H = 1080, SCAN_BASE = 0x800000, SCAN_LENGTH = 0xa00000,
     SLOT_VIDEO_ATTR = DATA + 0x88, SLOT_VIDEO_BUFFERS = DATA + 0x90,
@@ -2375,6 +2413,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x980, 0x30, 0, tls_worker_fn },
     { CODE + 0x9c0, 0x20, 0, coredump_register_fn },
     { CODE + 0xa00, 0x60, 0, video_output_status_fn },
+    { CODE + 0xa60, 0x50, 0, video_refusal_fn },
     { CODE + 0xb00, 0x40, 0, tess_state_fn },
     { CODE + 0xc00, 0x40, 0, agc_resource_fn },
     { CODE + 0xd00, 0x70, 0, agc_dcb_instances_fn },
@@ -3045,6 +3084,53 @@ TEST(orbis_ps5_video_reports_the_initial_output_status)
     if (status != 41)
         fprintf(stderr, "%s", out);
     CHECK_EQ(status, 41);
+}
+
+TEST(orbis_ps5_video_refusals_match_console_probes)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_import imports[] = {
+        { SLOT_VIDEO_OPEN, UINT64_C(0x529dfa3d393af3b1), "libSceVideoOut", "libSceVideoOut" },
+        { SLOT_VIDEO_CLOSE, UINT64_C(0xbaab951f8fc3bbbf), "libSceVideoOut", "libSceVideoOut" },
+        { SLOT_MISSING, 0, "libSceVideoOut", "libSceVideoOut" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+    p.entry = CODE + 0xa60;
+    p.gfx10 = true;
+    run_args a = { &p, NULL };
+    const struct { uint64_t nid; uint32_t args[4]; } cases[] = {
+        { UINT64_C(0x0818aee26084d430), { 0, 0x80290001, UINT32_MAX, 0 } },
+        { UINT64_C(0x0818aee26084d430), { 0, 0x80290001, 30, 0 } },
+        { UINT64_C(0x0818aee26084d430), { 0, 0x80290001, 60, 0 } },
+        { UINT64_C(0x0818aee26084d430), { 0, 0x80290001, INT32_MAX, 0 } },
+        { UINT64_C(0x0818aee26084d430), { 1, 0x8029000b, 0, 0 } },
+        { UINT64_C(0x0818aee26084d430), { 2, 0x8029000b, 0, 0 } },
+        { UINT64_C(0x0818aee26084d430), { 3, 0x8029000b, 0, 0 } },
+        { UINT64_C(0x5a462dc8e837d1da), { 0, 0x8029000b, 0, 0 } },
+        { UINT64_C(0x5a462dc8e837d1da), { 0, 0x8029000b, 1, 0 } },
+        { UINT64_C(0x5a462dc8e837d1da), { 2, 0x8029000b, 0, 0 } },
+        { UINT64_C(0x1ee5625b81e7acec), { 0, 0x8029000a, 0, 0 } },
+        { UINT64_C(0x1ee5625b81e7acec), { 0, 0x8029000a, 3, 0 } },
+        { UINT64_C(0x1ee5625b81e7acec), { 0, 0x8029000a, 4, 0 } },
+        { UINT64_C(0x1ee5625b81e7acec), { 0, 0x8029000a, 100, 0 } },
+        { UINT64_C(0x1ee5625b81e7acec), { 0, 0x8029000a, UINT32_MAX, 0 } },
+        { UINT64_C(0x1ee5625b81e7acec), { 0, 0x8029001a, 0, 1 } },
+        { UINT64_C(0x1ee5625b81e7acec), { 1, 0x8029000b, 0, 0 } },
+    };
+    unsigned failed = 0;
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        memcpy(g_data + 0x80, cases[i].args, sizeof cases[i].args);
+        imports[2].nid = cases[i].nid;
+        char out[4096];
+        int status = in_child(run_it, &a, out, sizeof out);
+        if (status != 41) {
+            fprintf(stderr, "VideoOut refusal %zu: status %d\n%s", i, status, out);
+            ++failed;
+        }
+    }
+    CHECK_EQ(failed, 0);
 }
 
 typedef struct scan_run {
@@ -5790,6 +5876,8 @@ static void check_selected_import_reports(const char *only)
         { "sceVideoOutSubmitChangeBufferAttribute2", "libSceVideoOut", UINT64_C(0x1ee5625b81e7acec) },
         { "sceVideoOutSetFlipRate", "libSceVideoOut", UINT64_C(0x0818aee26084d430) },
         { "sceVideoOutUnregisterBuffers", "libSceVideoOut", UINT64_C(0x379283b642238c9e) },
+        { "sceAmprAmmGetVirtualAddressRanges", "libSceAmpr", UINT64_C(0xc24411f7ec5314a6) },
+        { "sceAmprAmmGiveDirectMemory", "libSceAmpr", UINT64_C(0x434ec9ed7a6f86b5) },
         { "sceAppContentAddcontDelete", "libSceAppContent", UINT64_C(0x662013a4ff601240) },
         { "sceImeDialogGetPanelSizeExtended", "libSceImeDialog", UINT64_C(0x0910fe8d212b1094) },
         { "sceMsgDialogGetResult", "libSceMsgDialog.native", UINT64_C(0x2ebf28bc71fd97a0) },

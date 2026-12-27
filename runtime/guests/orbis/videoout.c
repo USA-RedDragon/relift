@@ -307,6 +307,54 @@ uint64_t h_sceVideoOutClose(rl_orbis_call *k)
     return 0;
 }
 
+uint64_t h_sceVideoOutSetFlipRate(rl_orbis_call *k)
+{
+    uint32_t handle = (uint32_t)k->a[0], rate = (uint32_t)k->a[1];
+    pthread_mutex_lock(&port_lock);
+    bool fresh = active_handle(handle) && !port.registered;
+    bool closed = handle == PRIMARY_HANDLE && !port.open && port.generation != 0 && !port.shutdown && !port.registered;
+    pthread_mutex_unlock(&port_lock);
+    if (rate == 0 && (handle == UINT32_MAX || handle == 99 || closed))
+        return UINT32_C(0x8029000b);
+    if (fresh && (rate == UINT32_MAX || rate == 30 || rate == 60 || rate == INT32_MAX))
+        return UINT32_C(0x80290001);
+    rl_orbis_stop_import_args(k->a, "orbis-import-abi", "sceVideoOutSetFlipRate", "unverified flip-rate behavior");
+}
+
+uint64_t h_sceVideoOutSetFlipMaster(rl_orbis_call *k)
+{
+    uint32_t handle = (uint32_t)k->a[0], master = (uint32_t)k->a[1];
+    pthread_mutex_lock(&port_lock);
+    bool fresh = active_handle(handle) && !port.registered;
+    pthread_mutex_unlock(&port_lock);
+    if ((fresh && master <= 1) || (handle == UINT32_MAX && master == 0))
+        return UINT32_C(0x8029000b);
+    rl_orbis_stop_import_args(k->a, "orbis-import-abi", "sceVideoOutSetFlipMaster", "unverified flip-master behavior");
+}
+
+uint64_t h_sceVideoOutSubmitChangeBufferAttribute2(rl_orbis_call *k)
+{
+    uint32_t handle = (uint32_t)k->a[0], set = (uint32_t)k->a[1];
+    pthread_mutex_lock(&port_lock);
+    bool fresh = active_handle(handle) && !port.registered;
+    bool closed = handle == PRIMARY_HANDLE && !port.open && port.generation != 0 && !port.shutdown && !port.registered;
+    pthread_mutex_unlock(&port_lock);
+    if ((fresh || closed) && k->a[2] && rl_orbis_guest_accessible(k->a[2], ATTR_BYTES, RL_VM_R)) {
+        if (!k->a[3]) {
+            if (closed && set == 0)
+                return UINT32_C(0x8029000b);
+            if (fresh && (set == 0 || set == 3 || set == 4 || set == 100 || set == UINT32_MAX))
+                return UINT32_C(0x8029000a);
+        } else if (fresh && set == 0) {
+            uint8_t option[64], zero[64] = {0};
+            if (rl_orbis_guest_accessible(k->a[3], sizeof option, RL_VM_R) &&
+                rl_orbis_read(k->a[3], option, sizeof option) && !memcmp(option, zero, sizeof option))
+                return UINT32_C(0x8029001a);
+        }
+    }
+    rl_orbis_stop_import_args(k->a, "orbis-import-abi", "sceVideoOutSubmitChangeBufferAttribute2", "unverified buffer-attribute change");
+}
+
 uint64_t h_sceVideoOutSetBufferAttribute2(rl_orbis_call *k)
 {
     uint64_t stack[2];
