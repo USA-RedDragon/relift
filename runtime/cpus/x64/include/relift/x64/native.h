@@ -18,7 +18,7 @@ typedef struct {
 } rl_x64_native_site;
 
 /**
- * @brief Run a single straight-line entry at host address c->pc with sites in execution order.
+ * @brief Run from c->pc with sites sorted by address. The final site must not return.
  *
  * The caller supplies immutable RX code and proves the entry and each continuation. No guest
  * SIMD, FP, segment or untranslatable memory access is permitted. Only one run may own

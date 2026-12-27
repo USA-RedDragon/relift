@@ -23,6 +23,25 @@ __asm__(".pushsection .text\n"
         "end: nop\n"
         ".popsection");
 
+extern const uint8_t again[], step[], finished[], done[];
+__asm__(".pushsection .text\n"
+        "again: ud2\n"
+        "step: dec %r15; jnz again\n"
+        "finished: ud2\n"
+        "done: nop\n"
+        ".popsection");
+
+static int repeat(rl_ctx *c, uint8_t *mem, uint64_t arg)
+{
+    assert(!mem);
+    if (arg == 1) {
+        ++c->r[0];
+        return 0;
+    }
+    assert(arg == 2 && c->r[0] == 5 && c->r[15] == 0);
+    return 41;
+}
+
 static uint64_t stack[17];
 static unsigned calls;
 static uint32_t host_mxcsr;
@@ -130,6 +149,10 @@ int main(void)
     __asm__ volatile("stmxcsr %0; fnstcw %1" : "=m"(host_mxcsr), "=m"(host_fcw));
     assert(rl_x64_native_run(&c, NULL, sites, 2, dispatch) == 37);
     assert(calls == 2);
+    rl_ctx loop = {.pc = (uintptr_t)again, .r[4] = (uintptr_t)&stack[16], .r[15] = 5};
+    const rl_x64_native_site repeated[] = {{(uintptr_t)again, (uintptr_t)step, 1},
+                                           {(uintptr_t)finished, (uintptr_t)done, 2}};
+    assert(rl_x64_native_run(&loop, NULL, repeated, 2, repeat) == 41);
     uint32_t mxcsr;
     uint16_t fcw;
     __asm__ volatile("stmxcsr %0; fnstcw %1" : "=m"(mxcsr), "=m"(fcw));

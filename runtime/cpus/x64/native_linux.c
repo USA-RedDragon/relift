@@ -232,12 +232,20 @@ static int execute(native_frame *f, unsigned mask, uint8_t *mem, const rl_x64_na
     rl_ctx *c = f->ctx;
     const char *option = getenv("RELIFT_X64_NATIVE_TRACE");
     int trace = option && !strcmp(option, "1");
-    for (size_t i = 0; i < count; ++i) {
-        const rl_x64_native_site *site = &sites[i];
-        if (!c->pc || c->pc > site->pc || c->tf || c->rf || c->ac || c->nt || c->iopl)
+    for (;;) {
+        if (!c->pc || c->tf || c->rf || c->ac || c->nt || c->iopl || enter(f))
             return -1;
-        if (enter(f) || c->pc != site->pc)
+        size_t lo = 0, hi = count;
+        while (lo < hi) {
+            size_t mid = lo + (hi - lo) / 2;
+            if (sites[mid].pc < c->pc)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        if (lo == count || sites[lo].pc != c->pc)
             return -1;
+        const rl_x64_native_site *site = &sites[lo];
         c->pc = site->next;
         if (!site->arg) {
             c->r[1] = c->pc;
@@ -248,10 +256,9 @@ static int execute(native_frame *f, unsigned mask, uint8_t *mem, const rl_x64_na
         int result = service(mask, c, mem, site->arg, dispatch);
         if (result)
             return result;
-        if (c->pc != site->next)
+        if (c->pc != site->next || lo + 1 == count)
             return -1;
     }
-    return -1;
 }
 #endif
 
