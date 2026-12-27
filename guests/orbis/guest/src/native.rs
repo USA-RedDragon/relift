@@ -1,12 +1,12 @@
 //! Closed PS5 entry regions in the direct guest window.
 
-use crate::Program;
-use relift_cpu_x86::native::{Boundary, Plan, Transfer, plan};
+use crate::{Discovered, Program};
+use relift_cpu_x86::native::{Boundary, Plan, outlined};
 use relift_orbis_formats::{elf::PT_LOAD, nid};
 use std::fmt::Write as _;
 
 /// Build a closed entry region and bind each call to its exact import index.
-pub fn region(p: &Program) -> Result<Plan, String> {
+pub fn region(p: &Program, found: &Discovered) -> Result<Plan, String> {
     if !p.ps5 {
         return Err("native-x64-profile: need PS5".into());
     }
@@ -34,15 +34,31 @@ pub fn region(p: &Program) -> Result<Plan, String> {
     }
     let start = (entry - p.base) as usize;
     let end = (s.vaddr + p.bias + s.filesz - p.base) as usize;
-    plan(
+    let mut functions = std::collections::BTreeSet::new();
+    let mut pending = vec![entry];
+    while let Some(at) = pending.pop() {
+        if functions.insert(at) {
+            let f = found
+                .layout
+                .functions
+                .get(&at)
+                .ok_or("native-x64-unproved-edge: function")?;
+            pending.extend(f.calls.iter().map(|&(target, _)| target));
+        }
+    }
+    let starts = functions.into_iter().flat_map(|owner| {
+        let f = &found.layout.functions[&owner];
+        f.pcs()
+            .filter(|pc| !f.failed.iter().any(|(bad, _)| pc == bad))
+            .map(move |pc| (pc, owner))
+    });
+    outlined(
         entry,
         p.image
             .get(start..end)
             .ok_or("native-x64-unproved-edge: text")?,
-        |t| {
-            let Transfer::Import(slot) = t else {
-                return None;
-            };
+        starts,
+        |slot| {
             let import = p.import_at(slot)?;
             match import.nid.nid {
                 n if n == nid("_write") => Some(Boundary::Resume),

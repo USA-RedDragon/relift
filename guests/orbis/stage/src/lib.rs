@@ -290,7 +290,7 @@ fn build(
             if segments(p)?.iter().any(|s| s.prot & 6 == 6) {
                 return Err("native-x64-writable-code".into());
             }
-            let region = relift_orbis::native::region(p)?;
+            let region = relift_orbis::native::region(p, &found)?;
             let path = cdir.join("native.c");
             write_if_changed(&cdir.join("native.bin"), &region.code)?;
             use sha2::{Digest as _, Sha256};

@@ -567,14 +567,16 @@ mod native_ps5 {
     const MESSAGE: &[u8] = b"ps5 write\n";
 
     fn image() -> Vec<u8> {
-        let mut code = vec![0xbf, 1, 0, 0, 0, 0x48, 0x8d, 0x35];
-        code.extend((0x4000_i32 - 12).to_le_bytes());
+        let mut code = vec![0xb9, 2, 0, 0, 0, 0xe8, 38, 0, 0, 0, 0xff, 0xc9, 0x75, 0xf7];
+        code.extend([0xbf, 1, 0, 0, 0, 0x48, 0x8d, 0x35]);
+        code.extend((0x4000_i32 - 26).to_le_bytes());
         code.push(0xba);
         code.extend((MESSAGE.len() as u32).to_le_bytes());
         code.extend([0xff, 0x15]);
-        code.extend((0x4010_i32 - 23).to_le_bytes());
+        code.extend((0x4010_i32 - 37).to_le_bytes());
         code.extend([0xbf, 37, 0, 0, 0, 0xff, 0x15]);
-        code.extend((0x4018_i32 - 34).to_le_bytes());
+        code.extend((0x4018_i32 - 48).to_le_bytes());
+        code.extend([0xe8, 1, 0, 0, 0, 0xc3, 0x83, 0xc0, 1, 0xc3]);
         synth::build_split(
             &Spec {
                 code,

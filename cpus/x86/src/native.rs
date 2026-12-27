@@ -1,6 +1,9 @@
 //! Closed straight-line native regions for x86-64.
 
+mod outline;
 mod unit;
+
+pub use outline::outlined;
 
 /// A boundary proven by the guest to return or to terminate execution.
 #[derive(Debug, PartialEq, Eq)]
@@ -201,6 +204,49 @@ mod tests {
         assert_eq!(&p.code[..7], &[0xbe, 0, 0x40, 0, 0, 0x90, 0x90]);
         assert_eq!(p.sites[0].arg, 0x4010);
         assert!(plan(0x4000, &bytes, |_| Some(Boundary::Resume)).is_err());
+    }
+
+    #[test]
+    fn repeated_calls_and_nested_returns_use_only_known_starts() {
+        let text = [
+            0xb9, 2, 0, 0, 0, 0xe8, 10, 0, 0, 0, 0xff, 0xc9, 0x75, 0xf7, 0xff, 0x15, 1, 0, 0, 0,
+            0xe8, 1, 0, 0, 0, 0xc3, 0x83, 0xc0, 1, 0xc3,
+        ];
+        let starts = [
+            (0, 0),
+            (5, 0),
+            (10, 0),
+            (12, 0),
+            (14, 0),
+            (20, 20),
+            (25, 20),
+            (26, 26),
+            (29, 26),
+        ];
+        let make = |input: &[u8]| {
+            outlined(0, input, starts, |slot| {
+                (slot == 21).then_some(Boundary::Exit)
+            })
+        };
+        let p = make(&text).unwrap();
+        assert_eq!(&p.code[..14], &text[..14]);
+        assert_eq!(&p.code[20..], &text[20..]);
+        assert_eq!(p.sites[0].pc, 14);
+        let mut bad = text;
+        bad[13] = 0xf8;
+        assert!(make(&bad).is_err());
+        assert!(
+            outlined(0, &text, starts[1..].iter().copied(), |_| Some(
+                Boundary::Exit
+            ))
+            .is_err()
+        );
+        bad = text;
+        bad[26] = 0xc3;
+        bad[27] = 0x0f;
+        bad[28] = 5;
+        let gap = make(&bad).unwrap();
+        assert_eq!(&gap.code[27..29], &[0xcc, 0xcc]);
     }
 
     #[test]
