@@ -44,11 +44,23 @@ class PrivateReportTests(unittest.TestCase):
                     self.assertEqual(run_local(root / "absent-bios.bin", root, "private-cli"), 2)
                 self.assertEqual(diagnostic.getvalue(), f"cdbios: {detail}\n")
                 self.assertEqual(child.call_count, len(steps))
-                for call in child.call_args_list:
+                for index, call in enumerate(child.call_args_list):
                     self.assertEqual(call.kwargs["timeout"], 600)
                     self.assertEqual(call.kwargs["stdout"], subprocess.DEVNULL)
-                    self.assertEqual(call.kwargs["stderr"], subprocess.DEVNULL)
+                    expected = subprocess.PIPE if index == 1 else subprocess.DEVNULL
+                    self.assertEqual(call.kwargs["stderr"], expected)
                 self.assertTrue(all(line.endswith("\tunresolved") for line in output.getvalue().splitlines()))
+
+    def test_build_reports_the_last_error_line(self):
+        error = subprocess.CalledProcessError(1, "private-build", stderr=b"private preceding output\nerror: Sega CD system program exceeds PRG RAM\n\n")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            diagnostic = io.StringIO()
+            with (contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(diagnostic),
+                  patch("abi_probe.subprocess.run", side_effect=[None, error])):
+                self.assertEqual(run_local(root / "absent-bios.bin", root, "private-cli"), 2)
+            self.assertEqual(diagnostic.getvalue(),
+                             "cdbios: build failed: error: Sega CD system program exceeds PRG RAM\n")
 
     def test_cli_sets_the_per_stage_timeout(self):
         with tempfile.TemporaryDirectory() as directory:

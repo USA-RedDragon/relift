@@ -153,7 +153,7 @@ def run_local(bios, output, relift, timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
                 with manifest.open("a") as handle:
                     handle.write("\nbios = " + json.dumps(str(bios.resolve())) + "\n")
                 stage = "build"
-                subprocess.run(base + ["-j", "4", "build"], **opts)
+                subprocess.run(base + ["-j", "4", "build"], **(opts | {"stderr": subprocess.PIPE}))
                 exe = root / "cache/projects/probe/build/host/probe"
                 stage = "run"
                 subprocess.run([str(exe), "--headless", "--frames", "600", "--dump-ram", "ram.bin",
@@ -162,8 +162,12 @@ def run_local(bios, output, relift, timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
                 ram = (project / "ram.bin").read_bytes()
         except subprocess.TimeoutExpired:
             print(f"{group}: {stage} timed out", file=sys.stderr)
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, subprocess.SubprocessError) as error:
             detail = "no report" if stage == "report" else f"{stage} failed"
+            if stage == "build" and isinstance(error, subprocess.CalledProcessError) and error.stderr:
+                lines = error.stderr.decode(errors="replace").strip().splitlines()
+                if lines:
+                    detail += f": {lines[-1]}"
             print(f"{group}: {detail}", file=sys.stderr)
         else:
             if not any(probe_record(ram, i) for i in range(1, len(spec["cases"]) + 1)):
