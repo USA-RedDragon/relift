@@ -5,7 +5,7 @@
 # cpus: Zen 2
 # Binary formats: publicly documented inventory with clear-input tests; see formats-notes.md for boundaries and fixture names.
 # Audio: firmware 13.60 legacy libSceAudioOut exports only; other audio namespaces are unmeasured. See audio-notes.md.
-# Graphics API: unmeasured. https://github.com/OpenAGC/OpenAGC/tree/3c7e8072f0d7684e930454794fd5c02056946d73 (Apache-2.0) explicitly does not claim complete ABI coverage. Its recovered helpers and runtime do not establish the full AGC command and driver surface. The separate shader meter does not measure AGC.
+# Graphics API: AGC stays unmeasured because the Apache-2.0 OpenAGC recovered ABI (https://github.com/OpenAGC/OpenAGC/tree/3c7e8072f0d7684e930454794fd5c02056946d73) and the homebrew link-stub proposal (https://github.com/ps5-payload-dev/sdk/issues/69) both describe subsets, not a complete AGC function or command inventory.
 # OS libraries: module-level only. https://github.com/orbkit-dev/orbdata/tree/6f2b242497671257e39bf245f4ff9313248c428d (Unlicense for its original names and measurements) names only a subset; https://github.com/zecoxao/sce_symbols/tree/6fd62a1ecd9574ee3394343fff84e3b4568217c1 (no stated license) is a symbol collection, not a licensed complete export inventory. Do not extrapolate a function denominator or count partly implemented modules as complete.
 area	kind	table	groups
 x86-64 opcodes (Zen 2)	cpu	x86:cpus/x86/gen/missing64.txt	-
