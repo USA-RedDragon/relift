@@ -106,7 +106,7 @@ pub(super) struct Tx {
     /// Graphics form, pixel stage: the valid mask's variable (bit 0).
     pub valid: Option<u32>,
     pub barycentric: bool,
-    quad: bool,
+    pub(super) quad: bool,
     pub flat_param0: bool,
     /// Graphics form: an input is read per sample.
     pub sample_rate: bool,

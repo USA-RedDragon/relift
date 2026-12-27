@@ -121,6 +121,7 @@ impl Masks {
                 "V_CVT_F32_UBYTE0" | "V_CVT_F32_UBYTE1" | "V_CVT_F32_UBYTE2" | "V_CVT_F32_UBYTE3",
                 "ENC_VOP1",
             ) if self.user(a) => (),
+            ("V_RCP_F32", "ENC_VOP1") => read(a)?,
             ("V_ADD_F32" | "V_MAC_F32", "ENC_VOP2") => {
                 read(a)?;
                 read(b)?;

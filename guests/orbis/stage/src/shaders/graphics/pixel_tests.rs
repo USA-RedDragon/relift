@@ -196,6 +196,18 @@ fn pixel_clamp_key_is_only_required_for_sensitive_rows() {
     }
 }
 
+#[test]
+fn pixel_reciprocal_requires_a_ready_whole_quad_source() {
+    let mut words = QUAD.to_vec();
+    words[13] = 0x07040605;
+    words.insert(11, 0x7e0e5505);
+    assert_eq!(compile(&words), Ok(1));
+    for bad in [0x7e0e5507, 0x7e0e5400, 0x7e025505, 0x7e0e5705] {
+        words[11] = bad;
+        assert!(compile(&words).is_err());
+    }
+}
+
 fn arithmetic_quad() -> Vec<u32> {
     let mut words = QUAD.to_vec();
     words[13] = 0x0a090807;

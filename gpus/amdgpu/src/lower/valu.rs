@@ -599,7 +599,9 @@ impl Tx {
             {
                 self.ps5_rcp(a)
             }
-            "V_RCP_F32" if i.isa == crate::Isa::Ps5 && (self.kat || self.waves.is_some()) => {
+            "V_RCP_F32"
+                if i.isa == crate::Isa::Ps5 && (self.kat || self.waves.is_some() || self.quad) =>
+            {
                 self.ps5_rcp(a)
             }
             "V_TRUNC_F32" => self.fext(glsl::TRUNC, a),
