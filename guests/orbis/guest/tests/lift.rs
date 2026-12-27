@@ -87,6 +87,24 @@ fn program() -> Program {
 }
 
 #[test]
+fn canonical_faults_share_cold_dispatch_without_losing_sites() {
+    let raw = synth::build(&Spec {
+        code: vec![0x48, 0x01, 0x17, 0x48, 0x01, 0x17, 0xc3],
+        ..Spec::default()
+    });
+    let p = Program::parse(&raw).expect("program");
+    let found = discover(&p);
+    let mut outputs = Vec::new();
+    assert_eq!(found.emit_c(&p, false, None, &mut |f| outputs.push(f)), 0);
+    let body = outputs.iter().find(|f| f.name == "shard0000.c").unwrap();
+    assert_eq!(body.text.matches("rl_x64_guard_trap(c, mem,").count(), 1);
+    assert_eq!(body.text.matches("rl_guard_sites =").count(), 1);
+    for pc in [at(0), at(3), at(6)] {
+        assert!(body.text.contains(&format!("UINT64_C({pc:#x})")));
+    }
+}
+
+#[test]
 fn entry_exports_and_plt_calls_are_found() {
     let p = program();
     assert_eq!(p.entry(), at(0));

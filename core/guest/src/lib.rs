@@ -528,6 +528,11 @@ pub trait Frontend {
     /// no such path (the emitter then reports the instruction as undefined).
     fn guard_slow(&self, code: u32, pc: u64, insn: u64) -> Option<String>;
 
+    /// A uniform C handler `(ctx, mem, code, pc)` for all shared guards.
+    fn indexed_guard_handler(&self) -> Option<&'static str> {
+        None
+    }
+
     /// An `rl_fn` C expression for guards with slow-path `code` that leave
     /// the function instead: with the context fully stored, the lifted
     /// function tail-calls the function it gives, which runs the guest from

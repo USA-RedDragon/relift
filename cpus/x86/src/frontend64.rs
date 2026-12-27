@@ -378,6 +378,10 @@ impl Frontend for X64 {
         ))
     }
 
+    fn indexed_guard_handler(&self) -> Option<&'static str> {
+        Some("rl_x64_guard_trap")
+    }
+
     fn guard_ends(&self, code: u32) -> bool {
         (FAULT_BASE..FAULT_BASE + 32).contains(&code)
     }

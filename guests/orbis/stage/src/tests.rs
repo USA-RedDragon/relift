@@ -2,6 +2,66 @@ use super::*;
 use relift_orbis_formats::synth::{self, Spec};
 
 #[test]
+fn completed_c_with_the_old_guard_layout_is_not_reused() {
+    struct Legacy;
+    impl relift_emit::Store for Legacy {
+        fn key(&self, _: &[u8]) -> relift_emit::Key {
+            [0; 32]
+        }
+
+        fn get(&self, _: &relift_emit::Key) -> Option<Vec<u8>> {
+            None
+        }
+
+        fn keep(&self, _: u64, _: &relift_emit::Key, _: Vec<u8>, _: bool) {}
+    }
+
+    let out = std::env::temp_dir().join(format!("orbis-guard-layout-{}", std::process::id()));
+    std::fs::create_dir_all(&out).unwrap();
+    let p = Program::parse(&synth::build(&Spec {
+        code: vec![0x48, 0x01, 0x17, 0xc3],
+        ..Spec::default()
+    }))
+    .unwrap();
+    let found = relift_orbis::discover(&p);
+    let indexed = found.emit_key(&p, false, "test", "orbis");
+    assert!(indexed.contains(", indexed_guards: true"));
+    let legacy = indexed.replace(", indexed_guards: true", "");
+    let old = emission::complete(
+        &out,
+        Some(legacy),
+        |sink| {
+            assert_eq!(found.emit_c(&p, false, Some(&Legacy), sink), 0);
+        },
+        |_| {},
+    )
+    .unwrap();
+    assert!(!old.reused);
+    let shard = out.join("shard0000.c");
+    assert!(
+        !std::fs::read_to_string(&shard)
+            .unwrap()
+            .contains("rl_guard_sites")
+    );
+    let fresh = emission::complete(
+        &out,
+        Some(indexed),
+        |sink| {
+            assert_eq!(found.emit_c(&p, false, None, sink), 0);
+        },
+        |_| {},
+    )
+    .unwrap();
+    assert!(!fresh.reused);
+    assert!(
+        std::fs::read_to_string(&shard)
+            .unwrap()
+            .contains("rl_guard_sites")
+    );
+    std::fs::remove_dir_all(out).unwrap();
+}
+
+#[test]
 fn a_held_output_lock_reports_before_waiting() {
     use std::sync::mpsc;
     use std::time::Duration;

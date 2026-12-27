@@ -224,6 +224,9 @@ pub struct Options {
     /// fails (module `ranges`). Off for the cold copy itself and for builds
     /// without one, which keep every guard.
     pub cold_unit: bool,
+    /// Emit a shard-local indexed dispatcher for a frontend's shared guards.
+    /// This is available only when not using a per-function emission Store.
+    pub indexed_guards: bool,
     /// Host C functions run before the instruction at an address, in order:
     /// each is called as `int f(rl_ctx *c, uint8_t *mem)` with the
     /// registers in the context, and the registers are read again after
@@ -242,6 +245,14 @@ pub struct Options {
 }
 
 impl Options {
+    fn indexed_guard_handler(&self, fe: &dyn Frontend) -> Option<&'static str> {
+        if self.indexed_guards && !self.parts {
+            fe.indexed_guard_handler()
+        } else {
+            None
+        }
+    }
+
     fn hooks_at(&self, key: u64) -> Option<&[Hook]> {
         self.hooks
             .get(&key)
@@ -498,6 +509,7 @@ impl Default for Options {
             count_insns: false,
             write_marks: false,
             cold_unit: false,
+            indexed_guards: false,
             hooks: BTreeMap::new(),
             alternatives: BTreeMap::new(),
             entry_guard: false,
@@ -833,6 +845,7 @@ pub fn emit_reusing_grouped(
     sink: &mut dyn FnMut(File),
 ) -> usize {
     let Stream { heads, lend, store } = *from;
+    assert!(store.is_none() || opts.indexed_guard_handler(fe).is_none());
     let salt = reuse::salt(fe, opts);
     let solve = callee::Shape::of(fe).any() && !opts.trampoline;
     let index: std::collections::HashMap<u64, usize> = if regions_enabled(opts) {
@@ -1038,6 +1051,7 @@ fn emit_core(
         cur: Shard::default(),
         window: ShardWindow::Sequential,
         last: None,
+        indexed_guard_handler: opts.indexed_guard_handler(fe),
     };
     let mut flags = Vec::with_capacity(fns.len());
     let mut inner: BTreeMap<u64, String> = BTreeMap::new();
@@ -1082,13 +1096,9 @@ fn emit_core(
                 on(done, fns.len());
             }
             w.cur.callees.extend(e.callees);
-            let p = e
-                .pieces
-                .into_iter()
-                .next()
-                .map(|p| p.text)
-                .unwrap_or_default();
-            w.push(&f.name, &p);
+            if let Some(p) = e.pieces.into_iter().next() {
+                w.push(&f.name, &p);
+            }
             w.cur.defined.push(f.name.clone());
             w.cur.fns.push(MapEntry {
                 host: f.name.clone(),
@@ -1151,7 +1161,7 @@ fn emit_core(
                     (start, stop.saturating_sub(start))
                 }
             };
-            w.push(&f.name, &p.text);
+            w.push(&f.name, &p);
             let mut row = MapEntry {
                 entry: start,
                 span: size,
@@ -1256,6 +1266,7 @@ struct MapEntry {
 #[derive(Default)]
 struct Shard {
     body: String,
+    guards: Vec<(u64, u32)>,
     callees: BTreeSet<u64>,
     /// The C functions it defines.
     defined: Vec<String>,
@@ -1274,6 +1285,7 @@ enum ShardWindow {
 /// The shards written so far.
 struct Shards<'a> {
     header: String,
+    indexed_guard_handler: Option<&'static str>,
     opts: &'a Options,
     targets: &'a BTreeMap<u64, Target>,
     /// The map and the file name of each shard written.
@@ -1289,11 +1301,20 @@ struct Shards<'a> {
 impl Shards<'_> {
     /// Adds C of the guest function named `part` to the current shard,
     /// inside its part guard when the module is emitted in parts.
-    fn push(&mut self, part: &str, text: &str) {
+    fn push(&mut self, part: &str, piece: &func::Piece) {
+        if !piece.guards.is_empty() {
+            let _ = writeln!(
+                self.cur.body,
+                "enum {{ rl_guard_base_{} = {} }};",
+                piece.name,
+                self.cur.guards.len()
+            );
+            self.cur.guards.extend_from_slice(&piece.guards);
+        }
         if self.opts.parts {
             let _ = writeln!(self.cur.body, "#if defined(RL_PART_{part}) == RL_PART");
         }
-        self.cur.body.push_str(text);
+        self.cur.body.push_str(&piece.text);
         if self.opts.parts {
             self.cur.body.push_str("#endif\n");
         }
@@ -1325,6 +1346,24 @@ impl Shards<'_> {
             if decl.insert(d) {
                 let _ = writeln!(text, "RL_LIFTED({d});");
             }
+        }
+        if let Some(handler) = self.indexed_guard_handler.filter(|_| !sh.guards.is_empty()) {
+            let n = sh.guards.len();
+            let _ = writeln!(
+                text,
+                "static const struct {{ uint64_t pc[{n}]; uint32_t code[{n}]; }} rl_guard_sites = {{ .pc = {{"
+            );
+            for (pc, _) in &sh.guards {
+                let _ = writeln!(text, "    UINT64_C({pc:#x}),");
+            }
+            text.push_str("}, .code = {\n");
+            for (_, code) in &sh.guards {
+                let _ = writeln!(text, "    {code:#x}u,");
+            }
+            let _ = writeln!(
+                text,
+                "}} }};\nstatic __attribute__((cold, noinline)) int rl_cold_guard(rl_ctx *c, uint8_t *mem, unsigned i) {{\n    return {handler}(c, mem, rl_guard_sites.code[i], rl_guard_sites.pc[i]);\n}}"
+            );
         }
         text.push_str(&sh.body);
         let mut infos = String::new();

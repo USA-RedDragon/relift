@@ -30,6 +30,15 @@ pub(crate) struct Piece {
     pub(crate) text: String,
     /// The lowest guest address of the instructions it holds; none for a stub.
     pub(crate) first_pc: Option<u64>,
+    pub(crate) guards: Vec<(u64, u32)>,
+}
+
+struct SlowGuard {
+    call: String,
+    to: u64,
+    pc: u64,
+    code: u32,
+    class: usize,
 }
 
 /// What one function emitted.
@@ -116,7 +125,7 @@ struct Ctx<'a> {
     /// The slow calls of the guards that share slow paths, with the
     /// address each continues at, the guard's own address and the class of
     /// slow path it shares ([`Plan::class`]).
-    slow: Vec<(String, u64, u64, usize)>,
+    slow: Vec<SlowGuard>,
     /// The sync points that share slow paths: each one's call and the
     /// statements that go on after it.
     sync_slow: Vec<(String, String)>,
@@ -952,6 +961,7 @@ pub(crate) fn emit_linked(
                 name: f.name.clone(),
                 text: whole.text,
                 first_pc: None,
+                guards: whole.guards,
             }],
             callees: whole.callees,
             undefined: whole.undefined,
@@ -995,6 +1005,7 @@ pub(crate) fn emit_linked(
             split.names[split.piece_of[&f.entry]]
         ),
         first_pc: None,
+        guards: Vec::new(),
     }];
     let mut callees = BTreeSet::new();
     let mut undefined = 0;
@@ -1013,6 +1024,7 @@ pub(crate) fn emit_linked(
             name: name.clone(),
             text: p.text,
             first_pc: pcs.first().copied(),
+            guards: p.guards,
         });
     }
     for (pc, name) in &more {
@@ -1024,6 +1036,7 @@ pub(crate) fn emit_linked(
                 split.names[split.piece_of[pc]]
             ),
             first_pc: None,
+            guards: Vec::new(),
         });
     }
     let mut inner: BTreeMap<u64, String> = extras
@@ -1138,6 +1151,7 @@ struct Cost {
 /// One emitted C function over the instructions `pcs` of `f`.
 struct Written {
     text: String,
+    guards: Vec<(u64, u32)>,
     callees: BTreeSet<u64>,
     undefined: usize,
     flags: &'static str,
@@ -1483,32 +1497,43 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
             cost.sites += cx.slow.len() + cx.sync_slow.len() - sites;
         }
     }
+    let mut guards = Vec::new();
     if let Some(classes) = plan.shared() {
         let slow = std::mem::take(&mut cx.slow);
+        let indexed = env.opts.indexed_guard_handler(fe).is_some();
+        if indexed {
+            guards.extend(slow.iter().map(|s| (s.pc, s.code)));
+        }
         cx.dirty = Regs::new(regs.len());
         for (class, (store, reload)) in classes.iter().enumerate() {
             let st = cx.store(store);
             let rl = cx.reload(reload);
-            let mine: Vec<usize> = (0..slow.len()).filter(|&k| slow[k].3 == class).collect();
+            let mine: Vec<usize> = (0..slow.len())
+                .filter(|&k| slow[k].class == class)
+                .collect();
             for (g, ks) in mine.chunks(SHARED_GUARDS).enumerate() {
-                let _ = writeln!(
-                    t,
-                    "{}:\n{}    switch (rl_k) {{",
-                    slow_label(class, g * SHARED_GUARDS),
-                    Ctx::line(&st, "    ")
-                );
-                for &k in ks {
-                    let _ = writeln!(t, "    case {k}: rc = {}; break;", slow[k].0);
+                let _ = writeln!(t, "{}:", slow_label(class, g * SHARED_GUARDS),);
+                t.push_str(&Ctx::line(&st, "    "));
+                if indexed {
+                    let _ = writeln!(
+                        t,
+                        "    rc = rl_cold_guard(c, mem, rl_guard_base_{name} + rl_k);"
+                    );
+                } else {
+                    t.push_str("    switch (rl_k) {\n");
+                    for &k in ks {
+                        let _ = writeln!(t, "    case {k}: rc = {}; break;", slow[k].call);
+                    }
+                    t.push_str("    default: __builtin_unreachable();\n    }\n");
                 }
                 let _ = writeln!(
                     t,
-                    "    default: __builtin_unreachable();\n    }}\n    if (RL_UNLIKELY(rc))\n        return RL_PENDING;\n{}    switch (rl_k) {{",
+                    "    if (RL_UNLIKELY(rc))\n        return RL_PENDING;\n{}    switch (rl_k) {{",
                     Ctx::line(&rl, "    ")
                 );
                 for &k in ks {
-                    let (_, to, at, _) = &slow[k];
-                    cx.site = *at;
-                    let _ = writeln!(t, "    case {k}: {}", cx.jump(*to));
+                    cx.site = slow[k].pc;
+                    let _ = writeln!(t, "    case {k}: {}", cx.jump(slow[k].to));
                 }
                 t.push_str("    default: __builtin_unreachable();\n    }\n");
             }
@@ -1573,6 +1598,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
     // group waits in memory until the sink takes it.
     t.shrink_to_fit();
     Written {
+        guards,
         text: t,
         callees: cx.callees,
         undefined,
@@ -2114,8 +2140,14 @@ fn block(
                 if cx.plan.shared().is_some() {
                     let k = cx.slow.len();
                     let class = cx.plan.class(key);
-                    let n = cx.slow.iter().filter(|s| s.3 == class).count();
-                    cx.slow.push((slow, to, b.pc, class));
+                    let n = cx.slow.iter().filter(|s| s.class == class).count();
+                    cx.slow.push(SlowGuard {
+                        call: slow,
+                        to,
+                        pc: b.pc,
+                        code,
+                        class,
+                    });
                     let _ = writeln!(
                         s,
                         "    if (RL_UNLIKELY({cond})) {{ rl_k = {k}; goto {}; }}",

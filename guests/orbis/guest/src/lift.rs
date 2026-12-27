@@ -354,7 +354,10 @@ impl Discovered {
                 );
             });
         };
-        let opts = unit_options(p.base, unit);
+        let opts = Options {
+            indexed_guards: store.is_none(),
+            ..unit_options(p.base, unit)
+        };
         let from = relift_emit::Stream {
             heads: &heads,
             lend: &lend,
@@ -369,6 +372,7 @@ fn unit_options(base: u64, unit: &str) -> Options {
         unit_name: unit.into(),
         unit_symbol: format!("rl_unit_{unit}"),
         module_base: base,
+        indexed_guards: true,
         ..Options::default()
     }
 }

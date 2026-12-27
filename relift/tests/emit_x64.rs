@@ -290,7 +290,15 @@ fn compile(
             }
         })
         .collect();
-    let out = emit(fe, &fns, &[], &Options::default());
+    let out = emit(
+        fe,
+        &fns,
+        &[],
+        &Options {
+            indexed_guards: true,
+            ..Options::default()
+        },
+    );
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(dir).expect("scratch dir");
     let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");

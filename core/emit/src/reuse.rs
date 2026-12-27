@@ -283,6 +283,7 @@ fn read(bytes: &[u8], all: &BTreeMap<u64, Target>) -> Result<Option<Emitted1>, B
             _ => return Err(BinError("bad piece")),
         };
         pieces.push(Piece {
+            guards: Vec::new(),
             name,
             text,
             first_pc,
