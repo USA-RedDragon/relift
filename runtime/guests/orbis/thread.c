@@ -269,7 +269,7 @@ static void run_thread(struct rl_thread *rt)
     t_self = NULL;
 }
 
-int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *name, rl_orbis_sched sched, uint32_t inherit)
+int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *name, rl_orbis_sched sched, uint32_t inherit, bool detached)
 {
     if (!k->a[0] || !k->a[2])
         return RL_ORBIS_EINVAL;
@@ -291,6 +291,7 @@ int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *nam
     t->stack_len = stack_size;
     t->sched = sched;
     t->inherit = inherit;
+    t->detached = detached;
     memcpy(t->name, name, strlen(name) + 1);
     t->stack = rl_orbis_stack_alloc(stack_size);
     if (!t->stack || !rl_orbis_thread_block(t)) {

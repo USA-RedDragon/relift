@@ -244,6 +244,9 @@ sceKernelPread
 scePthreadAttrGet
 scePthreadAttrGetstackaddr
 scePthreadAttrGetdetachstate
+scePthreadAttrGetstacksize
+scePthreadAttrSetdetachstate
+scePthreadEqual
 scePthreadAttrGetaffinity
 scePthreadAttrGetinheritsched
 scePthreadAttrGetschedpolicy

@@ -232,6 +232,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xd99f8fa58e826898ull, "pthread_mutex_unlock", h_pthread_mutex_unlock, NULL, RL_ORBIS_HLE_BOTH },
     { 0xdbb6c08222663a1dull, "pthread_cond_timedwait", h_pthread_cond_timedwait, NULL, RL_ORBIS_HLE_BOTH },
     { 0xdc909ede509b43c0ull, "sceHttp2Init", h_sceHttp2Init, "libSceHttp2", RL_ORBIS_HLE_PS5 },
+    { 0xdcfb55ea9dd0357eull, "scePthreadEqual", h_scePthreadEqual, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0xdd14396907e7b2d5ull, "sceSystemServiceGetNoticeScreenSkipFlag", h_sceSystemServiceGetNoticeScreenSkipFlag, "libSceSystemService", RL_ORBIS_HLE_PS5 },
     { 0xdeac603387b31130ull, "scePthreadAttrSetaffinity", h_scePthreadAttrSetaffinity, NULL, RL_ORBIS_HLE_BOTH },
     { 0xe09dac5099ae1d94ull, "sceKernelGetProcessTime", h_sceKernelGetProcessTime, NULL, RL_ORBIS_HLE_BOTH },
@@ -271,6 +272,8 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xfaee9d2922d6336aull, "sceAgcDcbStallCommandBufferParserGetSize", h_sceAgcDcbStallCommandBufferParserGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xfc738e0a7d09638full, "sceAgcDcbSetShRegistersIndirect", h_sceAgcDcbSetShRegistersIndirect, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xfcece7d05d401518ull, "sceVideoOutDeleteFlipEvent", h_sceVideoOutDeleteFlipEvent, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
+    { 0xfd6adea6bb6ed10bull, "scePthreadAttrSetdetachstate", h_scePthreadAttrSetdetachstate, "libkernel", RL_ORBIS_HLE_PS5 },
+    { 0xfdf03eed99460d0bull, "scePthreadAttrGetstacksize", h_scePthreadAttrGetstacksize, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0xfec0f4da6143061eull, "sceUserServiceGetGamePresets", h_sceUserServiceGetGamePresets, "libSceUserService", RL_ORBIS_HLE_PS5 },
     { 0xfef9e54cf3d73ebcull, "sceAgcDcbAcquireMemGetSize", h_sceAgcDcbAcquireMemGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xff62115023bffcf3ull, "sceKernelReadTsc", h_sceKernelReadTsc, NULL, RL_ORBIS_HLE_BOTH },
@@ -278,4 +281,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xff81827d874d175bull, "sceImeUpdate", h_sceImeUpdate, "libSceIme", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 271;
+const size_t rl_orbis_hle_count = 274;

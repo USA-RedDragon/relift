@@ -4588,8 +4588,10 @@ scePthreadAttrGetinheritsched	relift
 scePthreadAttrGetschedparam	relift
 scePthreadAttrGetschedpolicy	relift
 scePthreadAttrGetstackaddr	relift
+scePthreadAttrGetstacksize	relift
 scePthreadAttrInit	relift
 scePthreadAttrSetaffinity	relift
+scePthreadAttrSetdetachstate	relift
 scePthreadAttrSetinheritsched	relift
 scePthreadAttrSetschedparam	relift
 scePthreadAttrSetschedpolicy	relift
@@ -4602,6 +4604,7 @@ scePthreadCondTimedwait	relift
 scePthreadCondWait	relift
 scePthreadCreate	relift
 scePthreadDetach	relift
+scePthreadEqual	relift
 scePthreadGetaffinity	relift
 scePthreadGetname	relift
 scePthreadGetprio	relift

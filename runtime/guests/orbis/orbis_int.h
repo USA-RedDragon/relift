@@ -61,7 +61,7 @@ typedef struct rl_orbis_thread_attrs {
 } rl_orbis_thread_attrs;
 
 /** @brief Launches a lifted routine on a new guest thread. */
-int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *name, rl_orbis_sched sched, uint32_t inherit);
+int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *name, rl_orbis_sched sched, uint32_t inherit, bool detached);
 /** @brief Takes a snapshot while the target handle still refers to a live thread. */
 int rl_orbis_thread_attrs_get(uint64_t handle, rl_orbis_thread_attrs *out);
 /** @brief Reads scheduler parameters by guest thread handle. */

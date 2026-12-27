@@ -145,6 +145,9 @@ sceKernelMapDirectMemory2	libkernel	ps5
 getargc	libkernel	ps5
 clock_gettime	libkernel	ps5
 gettimeofday	libkernel	ps5
+scePthreadAttrGetstacksize	libkernel	ps5
+scePthreadAttrSetdetachstate	libkernel	ps5
+scePthreadEqual	libkernel	ps5
 sceKernelReleaseDirectMemory	libkernel	ps5
 scePadSetVibration	libScePad	ps5
 scePadSetLightBar	libScePad	ps5

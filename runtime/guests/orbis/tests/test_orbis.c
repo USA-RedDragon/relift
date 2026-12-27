@@ -122,6 +122,7 @@ static const char *const g_imports[] = {
     "sceKernelMapDirectMemory", "sceKernelMapDirectMemory2", "sceKernelReleaseDirectMemory",
     "sceKernelMunmap", "sceKernelQueryMemoryProtection", "sceKernelVirtualQuery",
     "scePthreadAttrGet", "scePthreadAttrGetstackaddr", "scePthreadAttrGetdetachstate",
+    "scePthreadAttrGetstacksize", "scePthreadAttrSetdetachstate", "scePthreadEqual",
     "scePthreadAttrGetaffinity", "scePthreadAttrGetinheritsched", "scePthreadAttrGetschedpolicy",
     "scePthreadAttrSetaffinity", "scePthreadAttrSetschedpolicy", "scePthreadGetaffinity",
     "scePthreadGetprio", "scePthreadSetaffinity", "scePthreadSetprio",
@@ -4080,6 +4081,58 @@ TEST(orbis_audioout_close_wakes_a_draining_thread_and_leaves_gain_accessible)
     rl_menu_close();
     CHECK_EQ(H1("sceAudioOutClose", reopened), 0);
     rl_audio_set_backend(NULL);
+}
+
+TEST(orbis_sce_pthread_attributes_report_configured_stack_size)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t attr = scratch(), out = attr + 16;
+    CHECK_EQ(H1("scePthreadAttrInit", attr), 0);
+    CHECK_EQ(H2("scePthreadAttrSetstacksize", attr, 0x18000), 0);
+    CHECK_EQ(H2("scePthreadAttrGetstacksize", attr, out), 0);
+    CHECK_EQ(rl_orbis_ld64(out), 0x18000);
+    CHECK_EQ(H2("scePthreadAttrGetstacksize", attr, UINT64_MAX), 0x8002000eu);
+    CHECK_EQ(H1("scePthreadAttrDestroy", attr), 0);
+    CHECK_EQ(H2("scePthreadAttrGetstacksize", attr, out), 0x80020016u);
+}
+
+TEST(orbis_sce_pthread_attributes_start_detached_threads)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t attr = scratch(), thread = attr + 8, out = attr + 16, snapshot = attr + 24;
+    CHECK_EQ(H1("scePthreadAttrInit", attr), 0);
+    CHECK_EQ(H1("scePthreadAttrInit", snapshot), 0);
+    CHECK_EQ(H2("scePthreadAttrSetdetachstate", attr, 1), 0);
+    CHECK_EQ(H2("scePthreadAttrSetdetachstate", attr, 2), 0x80020016u);
+    CHECK_EQ(H2("scePthreadAttrGetdetachstate", attr, out), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), out), 1);
+    CHECK_EQ(H6("scePthreadCreate", thread, attr, CODE + 0x380, 42, 0, 0), 0);
+    uint64_t detached = rl_orbis_ld64(thread);
+    CHECK_EQ(H2("scePthreadAttrGet", detached, snapshot), 0);
+    CHECK_EQ(H2("scePthreadAttrGetdetachstate", snapshot, out), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), out), 1);
+    CHECK_EQ(H2("scePthreadJoin", detached, out), 0x80020016u);
+    CHECK_EQ(H2("scePthreadAttrSetdetachstate", attr, 0), 0);
+    CHECK_EQ(H6("scePthreadCreate", thread, attr, CODE + 0x380, 42, 0, 0), 0);
+    CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(thread), out), 0);
+    CHECK_EQ(rl_orbis_ld64(out), 142);
+    CHECK_EQ(H1("scePthreadAttrDestroy", snapshot), 0);
+    CHECK_EQ(H1("scePthreadAttrDestroy", attr), 0);
+}
+
+TEST(orbis_sce_pthread_attributes_share_handle_identity)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t self = H0("scePthreadSelf"), out = scratch();
+    CHECK_EQ(H6("scePthreadCreate", out, 0, CODE + 0x380, 42, 0, 0), 0);
+    uint64_t worker = rl_orbis_ld64(out);
+    CHECK_EQ(H2("scePthreadEqual", self, self) != 0, true);
+    CHECK_EQ(H2("scePthreadEqual", self, worker), 0);
+    CHECK_EQ(H2("pthread_equal", worker, worker), H2("scePthreadEqual", worker, worker));
+    CHECK_EQ(H2("scePthreadJoin", worker, out + 8), 0);
 }
 
 TEST(orbis_sce_pthread_attr_get_snapshots_live_thread)
