@@ -397,6 +397,11 @@ static void dp_start(rl_n64 *m, uint64_t at)
     }
 }
 
+/**
+ * @brief Reads the next display list word pair from DMEM or RDRAM into the queue.
+ * coverage: n64/modes rdp.source.dmem
+ * coverage: n64/modes rdp.source.rdram
+ */
 static void dp_fetch(rl_n64 *m)
 {
     if (m->dp.queue_size == RL_N64_DP_QUEUE) {
@@ -409,11 +414,9 @@ static void dp_fetch(rl_n64 *m)
     uint32_t current = m->dp.current;
     uint32_t *q = m->dp.queue + 2u * m->dp.queue_size++;
     if (m->dp.xbus) {
-        /* coverage: n64/modes rdp.source.dmem */
         q[0] = be32(m->spmem + (current & 0xFFCu));
         q[1] = be32(m->spmem + ((current + 4u) & 0xFFCu));
     } else {
-        /* coverage: n64/modes rdp.source.rdram */
         q[0] = rl_n64_rd32(m, current);
         q[1] = rl_n64_rd32(m, current + 4u);
     }
@@ -433,17 +436,20 @@ static uint32_t dp_load_clocks(const rl_n64 *m, uint32_t code, const uint32_t *w
     return height * ((width * (4u << m->dp.tex_size) + 63u) / 64u);
 }
 
+/**
+ * @brief Hands the queued command to the renderer and accounts for its time.
+ * coverage: n64/modes rdp.cmd.0x00 rdp.cmd.0x01 rdp.cmd.0x02 rdp.cmd.0x03 rdp.cmd.0x04
+ * coverage: n64/modes rdp.cmd.0x05 rdp.cmd.0x06 rdp.cmd.0x07 rdp.cmd.0x10 rdp.cmd.0x11
+ * coverage: n64/modes rdp.cmd.0x12 rdp.cmd.0x13 rdp.cmd.0x14 rdp.cmd.0x15 rdp.cmd.0x16
+ * coverage: n64/modes rdp.cmd.0x17 rdp.cmd.0x18 rdp.cmd.0x19 rdp.cmd.0x1A rdp.cmd.0x1B
+ * coverage: n64/modes rdp.cmd.0x1C rdp.cmd.0x1D rdp.cmd.0x1E rdp.cmd.0x1F rdp.cmd.0x20
+ * coverage: n64/modes rdp.cmd.0x21 rdp.cmd.0x22 rdp.cmd.0x23 rdp.cmd.0x31
+ */
 static void dp_issue(rl_n64 *m, uint64_t at)
 {
     const rl_n64_rdp_ops *ops = m->dp.ops;
     const uint32_t *w = m->dp.queue + m->dp.queue_offset * 2u;
     uint32_t code = w[0] >> 24 & 63u, n = dp_length[code];
-    /* coverage: n64/modes rdp.cmd.0x00 rdp.cmd.0x01 rdp.cmd.0x02 rdp.cmd.0x03 rdp.cmd.0x04 */
-    /* coverage: n64/modes rdp.cmd.0x05 rdp.cmd.0x06 rdp.cmd.0x07 rdp.cmd.0x10 rdp.cmd.0x11 */
-    /* coverage: n64/modes rdp.cmd.0x12 rdp.cmd.0x13 rdp.cmd.0x14 rdp.cmd.0x15 rdp.cmd.0x16 */
-    /* coverage: n64/modes rdp.cmd.0x17 rdp.cmd.0x18 rdp.cmd.0x19 rdp.cmd.0x1A rdp.cmd.0x1B */
-    /* coverage: n64/modes rdp.cmd.0x1C rdp.cmd.0x1D rdp.cmd.0x1E rdp.cmd.0x1F rdp.cmd.0x20 */
-    /* coverage: n64/modes rdp.cmd.0x21 rdp.cmd.0x22 rdp.cmd.0x23 rdp.cmd.0x31 */
     if (code >= 8u && ops && ops->command)
         ops->command(m->dp.user, w, n * 2u);
     m->dp.queue_offset += n;
