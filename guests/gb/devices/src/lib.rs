@@ -148,7 +148,7 @@ impl Rlgbd {
     /// A machine as [`Rlgbd::new`] builds it, with the creation `flags`
     /// ([`NEW_BOOT_RESIDUE`], [`NEW_LAZY_SRAM_CS`]).
     pub fn new_with(model: u32, rom: &[u8], flags: u32) -> Option<Self> {
-        // coverage: gb/modes cgb.cgb-registers.detecting-gbc
+        // coverage: gb/modes cgb.cgb-registers.detecting-gbc sgb.sgb-unlocking.cartridge-header
         let cart = Cartridge::from_bytes(rom).ok()?;
         let mut gb = GB::new(hardware(model));
         gb.insert(cart);
@@ -216,6 +216,7 @@ impl Rlgbd {
 
     /// The instruction boundary; see [`rlgbd_begin`].
     pub fn begin(&mut self) -> Option<u8> {
+        // coverage: gb/modes irq.interrupts.interrupt-priorities irq.interrupts.nested-interrupt-handling
         let op = self.gb.ext_begin(&mut self.st);
         self.mid = op.is_some();
         op
@@ -223,7 +224,7 @@ impl Rlgbd {
 
     /// A bus read inside an instruction.
     pub fn read(&mut self, addr: u16) -> u8 {
-        // coverage: gb/modes ppu.stat.line-153
+        // coverage: gb/modes ppu.stat.line-153 ppu.accessing-vram-and-oam.vram-memory-area-at-8000-9fff-is-accessible-duri
         self.gb.ext_read(&mut self.st, addr)
     }
 
@@ -231,7 +232,7 @@ impl Rlgbd {
     pub fn write(&mut self, addr: u16, value: u8) {
         // coverage: gb/modes ppu.lcdc.lcdc-6-window-tile-map-area ppu.lcdc.lcdc-4-bg-and-window-tile-data-area
         // coverage: gb/modes ppu.lcdc.lcdc-3-bg-tile-map-area ppu.lcdc.lcdc-1-obj-enable ppu.stat.spurious-stat-interrupts
-        // coverage: gb/modes apu.audio-details.pulse-channel-with-sweep-ch1
+        // coverage: gb/modes apu.audio-details.pulse-channel-with-sweep-ch1 cpu.reducing-power-consumption.disabling-the-sound-controller
         self.gb.ext_write(&mut self.st, addr, value);
     }
 

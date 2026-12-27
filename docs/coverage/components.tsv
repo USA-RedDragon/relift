@@ -182,6 +182,7 @@ guests/nes/tools	-		command line tool over the formats crate
 guests/gb/analyze	-		function discovery tool for lifting, no platform part
 guests/gb/devices	gb	Audio: APU	rustyboi APU bus and playback boundary
 guests/gb/devices	gb	Graphics: PPU and CGB	rustyboi PPU bus and frame boundary
+guests/gb/devices	gb	Hardware: CPU, timers, DMA, serial, SGB	rustyboi instruction and I/O bus boundary
 guests/gb/formats	gb	Cartridge: mappers and header	
 guests/gb/guest	gb	Hardware: CPU, timers, DMA, serial, SGB	
 guests/gb/guest	gb	SM83 opcodes	
