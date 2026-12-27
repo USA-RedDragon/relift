@@ -12,7 +12,6 @@ modes	partial	kabuto-hardware-notes.the-mighty-debug-register kabuto-hardware-no
 modes	partial	vdp-debug.debug-register-1	ZCLK drives both the PSG and the Z80 at the selected rate; EDCLK pin contention is not modeled
 modes	partial	vdp-debug.general-remarks	bits 11-8 select a register; not all registers and readback are modeled
 modes	partial	kabuto-hardware-notes.precise-details-of-sprite-rendering.sprites-beyond-80	H32 scans retained entries 64-79 and maps them through 0-15; links 80-127 have no cache and their unstable latch decay is not modeled
-modes	partial	kabuto-hardware-notes.precise-details-of-sprite-rendering.topmost-and-bottommost-raster-line	raster 511 carries the first four sprite tiles across vertical blank; the exceptional zero-X continuation is not modeled
 modes	partial	kabuto-hardware-notes.debug-display-mode-combinations-of-bits-8-7-6.horizontal-border-for-plane-a-b	the H32 right border shows fine-scroll spill and sprite bus fetches; the cropped left border is not captured
 modes	partial	kabuto-hardware-notes.debug-display-mode-combinations-of-bits-8-7-6.vertical-border-for-plane-a-b-also-for-disabled-display	raster 511 outputs the preceding tile row, without the repeating idle DRAM stream on other blank lines
 modes	partial	kabuto-hardware-notes.timing-tricks-with-the-h40-mode-flags	all four line periods are modeled; switching clock sources mid-line and the resulting corruption are not

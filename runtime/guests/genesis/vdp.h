@@ -188,7 +188,6 @@ typedef struct md_vdp {
         uint16_t generator, nametable;
         bool collision, overflow;
         md_vdp_pixel pixels[512];
-        uint8_t carried[MD_VDP_W];
         uint16_t fetch[6];
         md_vdp_object cache[80];
         md_vdp_sprite_map map[21];

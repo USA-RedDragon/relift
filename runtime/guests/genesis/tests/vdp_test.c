@@ -791,6 +791,23 @@ TEST(md_vdp_debug_sprite_border_carries_four_bottom_tiles_to_raster_511)
     CHECK_EQ(px(268, 0) & 511u, 0x038);
 }
 
+TEST(md_vdp_debug_top_border_restarts_after_zero_x_fetches)
+{
+    picture_setup(true);
+    sprite(0, 0, 352, 12, 1, 1);
+    sprite(1, 144, 352, 0, 2, 2);
+    sprite(2, 128, 128, 0, 1, 0);
+    md_vdp_write(&v, &now, 0x1C, 0xC0);
+    show();
+    CHECK_EQ(v.top_border[16] & 511u, 0x038);
+    CHECK_EQ(px(0, 0) & 511u, 7);
+    CHECK_EQ(px(16, 0) & 511u, 0);
+    sprite(0, 176, 352, 12, 1, 1);
+    run_frames(2);
+    CHECK_EQ(v.top_border[16] & 511u, 0);
+    CHECK_EQ(v.top_border[48] & 511u, 7);
+}
+
 TEST(md_vdp_debug_transparent_sprite_priority_lifts_shadow_only_while_masking)
 {
     picture_setup(true);

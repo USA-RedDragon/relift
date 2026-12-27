@@ -658,6 +658,8 @@ static void layer_pattern(md_vdp *v, md_vdp_layer *l, unsigned index)
 
 static void sprite_begin(md_vdp *v)
 {
+    if (v->st.vblank)
+        return;
     for (unsigned i = 0; i < 21; i++)
         v->spr.map[i].valid = false;
     v->spr.map_count = 0;
@@ -665,8 +667,9 @@ static void sprite_begin(md_vdp *v)
 
 static void sprite_end(md_vdp *v)
 {
-    for (unsigned i = 0; i < 512; i++)
-        v->spr.pixels[i].color = 0;
+    if (!v->st.vblank)
+        for (unsigned i = 0; i < 512; i++)
+            v->spr.pixels[i] = (md_vdp_pixel){0};
     v->spr.visible_link = 0;
     v->spr.visible_count = 0;
     v->spr.visible_stop = false;
@@ -1293,10 +1296,14 @@ static void post(md_vdp *v, unsigned i, uint8_t op)
         sprite_mapping(v);
         break;
     case OP_S_PAT:
+        if (v->row < 0 && v->st.vcounter == 511u && v->st.topline == 511u) {
+            slot(v);
+            break;
+        }
         sprite_pattern(v, v->latch.display && v->row >= 0 && v->st.vcounter == active_height(v));
-        if (t == 5 && v->st.vcounter == active_height(v))
-            for (unsigned x = 0; x < MD_VDP_W; x++)
-                v->spr.carried[x] = v->spr.pixels[x].color;
+        if (t == 5 && v->st.vblank && v->st.vcounter == active_height(v))
+            for (unsigned k = 0; k < (unsigned)v->spr.pattern_index + (v->spr.pattern_slice != 0); k++)
+                v->spr.map[k].x = 0;
         break;
     case OP_S_PAT_SCAN:
         sprite_pattern(v, false);
@@ -1322,7 +1329,7 @@ static void post(md_vdp *v, unsigned i, uint8_t op)
         for (unsigned x = b * 16u; x < b * 16u + 16u; x++) {
             unsigned index = v->io.background;
             if (v->test.force_layer == 1)
-                index = v->spr.carried[x];
+                index = v->spr.pixels[x].color;
             if (v->test.force_layer == 2)
                 index = v->a.pixels[16 + x].color;
             if (v->test.force_layer == 3)
