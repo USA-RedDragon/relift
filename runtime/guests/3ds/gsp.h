@@ -73,7 +73,7 @@ bool ctr_display_transfer(const uint8_t *in, size_t in_size, uint8_t *out, size_
 bool ctr_texture_copy(const uint8_t *in, size_t in_size, uint8_t *out, size_t out_size, uint32_t size, uint32_t in_line,
                       uint32_t out_line);
 
-/** @brief A memory fill of size bytes at p with value: width 0 writes halfwords, 1 three bytes, 2 words. */
+/** @brief 3dbrew GPU/External Registers, Memory Fill: width 0 writes halfwords, 1 or 3 three bytes, 2 words. */
 void ctr_memory_fill(uint8_t *p, uint32_t size, uint32_t value, uint32_t width);
 
 /**

@@ -172,7 +172,7 @@ bool ctr_texture_copy(const uint8_t *in, size_t in_size, uint8_t *out, size_t ou
 
 void ctr_memory_fill(uint8_t *p, uint32_t size, uint32_t value, uint32_t width)
 {
-    uint32_t n = width == 2 ? 4u : width == 1 ? 3u : 2u;
+    uint32_t n = width == 2 ? 4u : (width & 1u) ? 3u : 2u;
     uint8_t v[4] = { (uint8_t)value, (uint8_t)(value >> 8), (uint8_t)(value >> 16), (uint8_t)(value >> 24) };
     for (uint32_t i = 0; i < size; i++)
         p[i] = v[i % n];

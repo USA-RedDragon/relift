@@ -246,6 +246,25 @@ TEST(display_transfer_scales_the_register_dimensions_before_checking_the_output_
     CHECK_EQ(shm8(0xC), CTR_IRQ_PPF);
 }
 
+TEST(psc1_fills_the_last_vram_bytes_with_the_alternate_24_bit_code)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t ev, code;
+    CHECK(registered(caller(), &ev, &code) != 0);
+    uint32_t last = CTR_VRAM + CTR_VRAM_SIZE - 24u, pa = ctr_gsp_to_phys(last);
+    ctr_lock();
+    ctr_gsp_reg_write(CTR_GX_REGS + 0x20u, pa >> 3);
+    ctr_gsp_reg_write(CTR_GX_REGS + 0x24u, (pa + 24u) >> 3);
+    ctr_gsp_reg_write(CTR_GX_REGS + 0x28u, 0xFFAABBCCu);
+    ctr_gsp_reg_write(CTR_GX_REGS + 0x2Cu, 3u << 8 | 1u);
+    ctr_unlock();
+    CHECK_EQ(ctr_read32(last), 0xCCAABBCCu);
+    CHECK_EQ(ctr_read32(last + 20u), 0xAABBCCAAu);
+    CHECK_EQ(ctr_gsp_reg_read(CTR_GX_REGS + 0x2Cu), 0x302u);
+    CHECK_EQ(shm8(0xC), CTR_IRQ_PSC1);
+}
+
 TEST(a_memory_fill_runs_from_its_registers)
 {
     if (!T_FIXTURE(boot()))

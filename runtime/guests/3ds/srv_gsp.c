@@ -256,7 +256,9 @@ static void started(uint32_t gx_off, uint32_t v)
 {
     if ((gx_off == 0x1Cu || gx_off == 0x2Cu) && (v & 1u)) {
         uint32_t base = gx_off - 0xCu;
-        memory_fill(ctr_gsp_to_virt(*reg(base) << 3), ctr_gsp_to_virt(*reg(base + 4u) << 3), *reg(base + 8u), v);
+        uint32_t end = *reg(base + 4u) << 3;
+        uint32_t last = end ? ctr_gsp_to_virt(end - 1u) : 0;
+        memory_fill(ctr_gsp_to_virt(*reg(base) << 3), last ? last + 1u : 0, *reg(base + 8u), v);
         *reg(gx_off) = (v & ~1u) | 2u;
         ctr_gsp_irq(gx_off == 0x1Cu ? CTR_IRQ_PSC0 : CTR_IRQ_PSC1);
     } else if (gx_off == 0xC18u && (v & 1u)) {
