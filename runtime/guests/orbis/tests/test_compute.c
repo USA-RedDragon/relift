@@ -112,7 +112,7 @@ TEST(orbis_compute_rsrc2_refuses_unmatched_shader_state_by_field)
         CHECK(p != NULL);
         p->read = rd;
         bool ok = rl_orbis_pm4_run(p, 256, sizeof commands / 4);
-        const char *reason = rl_orbis_compute_state(p, &dispatch);
+        const char *reason = rl_orbis_compute_state(p, &dispatch, NULL);
         rl_orbis_pm4_free(p);
         CHECK(ok);
         if (cases[i].field) {
@@ -125,6 +125,44 @@ TEST(orbis_compute_rsrc2_refuses_unmatched_shader_state_by_field)
     }
 }
 
+TEST(orbis_compute_live_state_checks_wave_extent_and_exact_header)
+{
+    const struct { uint32_t x, y, z; bool wide; const char *error; } cases[] = {
+        { 1, 1, 1, true, NULL }, { 1, 1, 1, false, NULL }, { 8, 8, 1, true, NULL },
+        { 4, 4, 4, true, NULL }, { 64, 1, 1, true, NULL }, { 4, 2, 3, false, NULL },
+        { 33, 1, 1, false, "one wave" }, { 4, 4, 5, true, "one wave" },
+        { 1, 0, 1, true, "COMPUTE_NUM_THREAD" }, { UINT32_MAX, UINT32_MAX, 4, true, "one wave" },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        rl_orbis_compute k = { .view_abi = 1, .wave64 = cases[i].wide, .rsrc2 = 0x9390,
+                               .threads = { cases[i].x, cases[i].y, cases[i].z } };
+        const rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = 1, .y = 1, .z = 1,
+                                         .initiator = k.wave64 ? 0x41 : 0x8041 };
+        const uint32_t commands[] = { SH(0x207, 3), k.threads[0], k.threads[1], k.threads[2], SH(0x213, 1), k.rsrc2 };
+        memcpy(mem + 64, commands, sizeof commands);
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+        CHECK(p != NULL);
+        p->read = rd;
+        CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+        const char *error = rl_orbis_compute_state(p, &d, &k);
+        if (cases[i].error) {
+            CHECK(error && strstr(error, cases[i].error));
+        } else {
+            CHECK(!error);
+            const struct { uint32_t mask; const char *name; } changes[] = {
+                { 0x80, "TGID_X_EN" }, { 0x100, "TGID_Y_EN" }, { 0x200, "TGID_Z_EN" },
+                { 0x1000, "TIDIG_COMP_CNT" }, { 0x8000, "LDS_SIZE" },
+            };
+            for (size_t j = 0; j < sizeof changes / sizeof *changes; ++j) {
+                k.rsrc2 ^= changes[j].mask;
+                error = rl_orbis_compute_state(p, &d, &k);
+                CHECK(error && strstr(error, changes[j].name));
+                k.rsrc2 ^= changes[j].mask;
+            }
+        }
+        rl_orbis_pm4_free(p);
+    }
+}
 TEST(orbis_compute_native_selector_refuses_the_opposite_width)
 {
     const uint32_t commands[] = {
@@ -146,15 +184,15 @@ TEST(orbis_compute_native_selector_refuses_the_opposite_width)
     p->read = rd;
     CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
     rl_orbis_pm4_dispatch dispatch = { .header = 0xc0031500u, .x = 1, .y = 1, .z = 1, .initiator = 0x41 };
-    CHECK(rl_orbis_compute_state(p, &dispatch) == NULL);
-    CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch) == NULL);
+    CHECK(rl_orbis_compute_state(p, &dispatch, NULL) == NULL);
+    CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch, NULL) == NULL);
     kernel.wave64 = true;
-    CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch) == &kernel);
+    CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch, NULL) == &kernel);
     dispatch.initiator = 0x8041;
-    CHECK(rl_orbis_compute_state(p, &dispatch) == NULL);
-    CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch) == NULL);
+    CHECK(rl_orbis_compute_state(p, &dispatch, NULL) == NULL);
+    CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch, NULL) == NULL);
     kernel.wave64 = false;
-    CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch) == &kernel);
+    CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch, NULL) == &kernel);
     rl_orbis_pm4_free(p);
 }
 
@@ -311,17 +349,22 @@ struct view_live_case {
     size_t code_bytes, spv_bytes;
 };
 
-static void run_view_at(const struct view_live_case *c, const uint32_t sgpr[8], const uint32_t *initial,
-                               const uint32_t *expected, size_t bytes, const char *failure, uint32_t base)
+struct view_shape {
+    uint32_t threads[3], rsrc2;
+    bool wave64;
+};
+
+static void run_view_shape(const struct view_live_case *c, const uint32_t sgpr[8], const uint32_t *initial,
+                               const uint32_t *expected, size_t bytes, const char *failure, uint32_t base, struct view_shape shape)
 {
     const rl_orbis_compute kernel = {
         .code = c->code, .code_bytes = c->code_bytes, .spv = c->spv, .spv_bytes = c->spv_bytes,
-        .rsrc2 = 0x90, .threads = { 1, 1, 1 }, .rsrc1_mode = 0xc0000,
-        .base = base, .bytes = bytes, .raw_buffer = true, .wave64 = true, .view_abi = 1,
+        .rsrc2 = shape.rsrc2, .threads = { shape.threads[0], shape.threads[1], shape.threads[2] }, .rsrc1_mode = 0xc0000,
+        .base = base, .bytes = bytes, .raw_buffer = true, .wave64 = shape.wave64, .view_abi = 1,
     };
     uint32_t commands[] = {
-        SH(0x207, 3), 1, 1, 1, SH(0x20c, 2), 8, 0,
-        SH(0x212, 2), 0xc0000, 0x90, SH(0x240, 8), 0, 0, 0, 0, 0, 0, 0, 0,
+        SH(0x207, 3), shape.threads[0], shape.threads[1], shape.threads[2], SH(0x20c, 2), 8, 0,
+        SH(0x212, 2), 0xc0000, shape.rsrc2, SH(0x240, 8), 0, 0, 0, 0, 0, 0, 0, 0,
     };
     memcpy(commands + sizeof commands / sizeof *commands - 8, sgpr, 8 * sizeof *sgpr);
     memcpy(mem + base / 4, initial, bytes);
@@ -333,7 +376,7 @@ static void run_view_at(const struct view_live_case *c, const uint32_t sgpr[8], 
     p->write = view_write;
     CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
     const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
-    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = 1, .y = 1, .z = 1, .initiator = 0x41 };
+    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = 1, .y = 1, .z = 1, .initiator = shape.wave64 ? 0x41 : 0x8041 };
     view_writes = 0;
     CHECK_EQ(rl_orbis_compute_dispatch(&kernel, p, &packet, &d), failure == NULL);
     CHECK_EQ(view_writes, failure ? 0 : 1);
@@ -343,6 +386,117 @@ static void run_view_at(const struct view_live_case *c, const uint32_t sgpr[8], 
         CHECK(strstr(p->error, failure) != NULL);
     }
     rl_orbis_pm4_free(p);
+}
+
+static void run_view_at(const struct view_live_case *c, const uint32_t sgpr[8], const uint32_t *initial,
+                               const uint32_t *expected, size_t bytes, const char *failure, uint32_t base)
+{
+    run_view_shape(c, sgpr, initial, expected, bytes, failure, base, (struct view_shape){ { 1, 1, 1 }, 0x90, true });
+}
+
+static void check_ids(const struct view_live_case *c, struct view_shape shape)
+{
+    const uint32_t sgpr[8] = { 4096 };
+    uint32_t input[64 * 8], expected[64 * 8];
+    memset(input, 0xa5, sizeof input);
+    memcpy(expected, input, sizeof input);
+    size_t at = 0;
+    for (uint32_t z = 0; z < shape.threads[2]; ++z) {
+        for (uint32_t y = 0; y < shape.threads[1]; ++y) {
+            for (uint32_t x = 0; x < shape.threads[0]; ++x) {
+                const uint32_t ids[] = { x, y, z, 0, 0, 0 };
+                memcpy(expected + at, ids, sizeof ids);
+                at += 8;
+            }
+        }
+    }
+    run_view_shape(c, sgpr, input, expected, sizeof input, NULL, sgpr[0], shape);
+}
+
+TEST(orbis_compute_live_view_writes_only_active_xyz_lanes)
+{
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    static const uint32_t code_x[] = { 0x7e060208, 0x7e080209, 0x7e0a020a, 0x340c0286, 0x340e0486, 0x380c0d00, 0x380c0d07, 0x340e0686, 0x380c0d07, 0x340e0887, 0x380c0d07, 0x340e0a88, 0x380c0d07, 0x340c0c85, 0xdc708000, 0x00000006, 0xdc708004, 0x00000106, 0xdc708008, 0x00000206, 0xdc70800c, 0x00000306, 0xdc708010, 0x00000406, 0xdc708014, 0x00000506, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t spv_x[] = {
+#include "compute_ids_x_spv.inc"
+    };
+    const struct view_live_case ids_x = { code_x, spv_x, sizeof code_x, sizeof spv_x };
+    check_ids(&ids_x, (struct view_shape){ { 64, 1, 1 }, 0x1390, true });
+    static const uint32_t code_xy[] = { 0x7e060208, 0x7e080209, 0x7e0a020a, 0x340c0283, 0x340e0486, 0x380c0d00, 0x380c0d07, 0x340e0686, 0x380c0d07, 0x340e0887, 0x380c0d07, 0x340e0a88, 0x380c0d07, 0x340c0c85, 0xdc708000, 0x00000006, 0xdc708004, 0x00000106, 0xdc708008, 0x00000206, 0xdc70800c, 0x00000306, 0xdc708010, 0x00000406, 0xdc708014, 0x00000506, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t spv_xy[] = {
+#include "compute_ids_xy_spv.inc"
+    };
+    const struct view_live_case ids_xy = { code_xy, spv_xy, sizeof code_xy, sizeof spv_xy };
+    check_ids(&ids_xy, (struct view_shape){ { 8, 8, 1 }, 0x1390, true });
+    static const uint32_t code_xyz[] = { 0x7e060208, 0x7e080209, 0x7e0a020a, 0x340c0282, 0x340e0484, 0x380c0d00, 0x380c0d07, 0x340e0686, 0x380c0d07, 0x340e0887, 0x380c0d07, 0x340e0a88, 0x380c0d07, 0x340c0c85, 0xdc708000, 0x00000006, 0xdc708004, 0x00000106, 0xdc708008, 0x00000206, 0xdc70800c, 0x00000306, 0xdc708010, 0x00000406, 0xdc708014, 0x00000506, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t spv_xyz[] = {
+#include "compute_ids_xyz_spv.inc"
+    };
+    const struct view_live_case ids_xyz = { code_xyz, spv_xyz, sizeof code_xyz, sizeof spv_xyz };
+    check_ids(&ids_xyz, (struct view_shape){ { 4, 4, 4 }, 0x1390, true });
+    static const uint32_t code_tail[] = { 0x7e060208, 0x7e080209, 0x7e0a020a, 0x340c0282, 0x340e0484, 0x380c0d00, 0x380c0d07, 0x340e0686, 0x380c0d07, 0x340e0887, 0x380c0d07, 0x340e0a88, 0x380c0d07, 0x340c0c85, 0xdc708000, 0x00000006, 0xdc708004, 0x00000106, 0xdc708008, 0x00000206, 0xdc70800c, 0x00000306, 0xdc708010, 0x00000406, 0xdc708014, 0x00000506, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t spv_tail[] = {
+#include "compute_ids_tail_spv.inc"
+    };
+    const struct view_live_case ids_tail = { code_tail, spv_tail, sizeof code_tail, sizeof spv_tail };
+    check_ids(&ids_tail, (struct view_shape){ { 4, 4, 3 }, 0x1390, true });
+    static const uint32_t code_small[] = { 0x7e060208, 0x7e080209, 0x7e0a020a, 0x340c0282, 0x340e0484, 0x380c0d00, 0x380c0d07, 0x340e0686, 0x380c0d07, 0x340e0887, 0x380c0d07, 0x340e0a88, 0x380c0d07, 0x340c0c85, 0xdc708000, 0x00000006, 0xdc708004, 0x00000106, 0xdc708008, 0x00000206, 0xdc70800c, 0x00000306, 0xdc708010, 0x00000406, 0xdc708014, 0x00000506, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t spv_small[] = {
+#include "compute_ids_small_spv.inc"
+    };
+    const struct view_live_case ids_small = { code_small, spv_small, sizeof code_small, sizeof spv_small };
+    check_ids(&ids_small, (struct view_shape){ { 4, 4, 2 }, 0x1390, false });
+    static const uint32_t code_partial[] = { 0x7e060208, 0x7e080209, 0x7e0a020a, 0x340c0282, 0x340e0483, 0x380c0d00, 0x380c0d07, 0x340e0686, 0x380c0d07, 0x340e0887, 0x380c0d07, 0x340e0a88, 0x380c0d07, 0x340c0c85, 0xdc708000, 0x00000006, 0xdc708004, 0x00000106, 0xdc708008, 0x00000206, 0xdc70800c, 0x00000306, 0xdc708010, 0x00000406, 0xdc708014, 0x00000506, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t spv_partial[] = {
+#include "compute_ids_partial_spv.inc"
+    };
+    const struct view_live_case ids_partial = { code_partial, spv_partial, sizeof code_partial, sizeof spv_partial };
+    check_ids(&ids_partial, (struct view_shape){ { 4, 2, 3 }, 0x1390, false });
+}
+TEST(orbis_compute_live_view_executes_paired_atomics_and_group_memory)
+{
+    static const uint32_t pair95_code[] = { 0x7e020206, 0x7e040207, 0xe1684000, 0x80000100, 0xbf8c0000, 0xe0740000, 0x80010100, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t pair95_spv[] = {
+#include "compute_pair95_spv.inc"
+    };
+    const struct view_live_case pair95 = { pair95_code, pair95_spv, sizeof pair95_code, sizeof pair95_spv };
+    static const uint32_t lds98_code[] = { 0x7e020280, 0x7e0402a5, 0xd8340000, 0x00000201, 0xbf8c0000, 0xd8d80000, 0x03000001, 0xbf8c0000, 0xdc708000, 0x00000301, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t lds98_spv[] = {
+#include "compute_lds98_spv.inc"
+    };
+    const struct view_live_case lds98 = { lds98_code, lds98_spv, sizeof lds98_code, sizeof lds98_spv };
+    static const uint32_t uninit98_code[] = { 0x7e020280, 0x7e0402a5, 0xd8340000, 0x00000201, 0xbf8c0000, 0xd8d80004, 0x03000001, 0xbf8c0000, 0xdc708000, 0x00000301, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t uninit98_spv[] = {
+#include "compute_uninit98_spv.inc"
+    };
+    const struct view_live_case uninit98 = { uninit98_code, uninit98_spv, sizeof uninit98_code, sizeof uninit98_spv };
+    static const uint32_t bounds98_code[] = { 0x7e020280, 0x7e0402a5, 0xd8340000, 0x00000201, 0xbf8c0000, 0xd8d80200, 0x03000001, 0xbf8c0000, 0xdc708000, 0x00000301, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t bounds98_spv[] = {
+#include "compute_bounds98_spv.inc"
+    };
+    const struct view_live_case bounds98 = { bounds98_code, bounds98_spv, sizeof bounds98_code, sizeof bounds98_spv };
+    static const uint32_t conflict98_code[] = { 0x7e020280, 0x7e0402a5, 0xd8340000, 0x00000201, 0xbf8c0000, 0xbf810000 };
+    static const uint32_t conflict98_spv[] = {
+#include "compute_conflict98_spv.inc"
+    };
+    const struct view_live_case conflict98 = { conflict98_code, conflict98_spv, sizeof conflict98_code, sizeof conflict98_spv };
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    const uint32_t args[] = { 16, 0, 8, 0x31014fac, 24, 0, 8, 0x31014fac };
+    const uint32_t input[] = { 3, 5, 9, 10 };
+    const struct view_shape single = { { 1, 1, 1 }, 0x10, true };
+    run_view_shape(&pair95, args, input, (const uint32_t[]){ 11, 0x31014fad, 3, 5 }, sizeof input, NULL, 16, single);
+    const uint32_t sgpr[8] = { 16 };
+    const uint32_t guard = 0xfeedface, result = 37;
+    struct view_shape shape = { { 1, 1, 1 }, 0x8010, true };
+    run_view_shape(&lds98, sgpr, &guard, &result, sizeof guard, NULL, 16, shape);
+    run_view_shape(&uninit98, sgpr, &guard, &guard, sizeof guard, "read of uninitialized group memory", 16, shape);
+    run_view_shape(&bounds98, sgpr, &guard, &guard, sizeof guard, "group memory bounds", 16, shape);
+    shape.threads[0] = 2;
+    run_view_shape(&conflict98, sgpr, &guard, &guard, sizeof guard, "conflicting store to group memory", 16, shape);
 }
 
 static void run_view_live_case(const struct view_live_case *c, const uint32_t sgpr[8], const uint32_t *initial,

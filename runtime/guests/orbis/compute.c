@@ -140,20 +140,26 @@ static const char *rsrc2_mismatch(uint32_t live, uint32_t compiled)
  * and ORDER_MODE; W32 selects the bounded singleton raw profile. FORCE_START,
  * THREAD_DIMENSIONS and PARTIAL_TG remain unsupported.
  */
-const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
+const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d, const rl_orbis_compute *k)
 {
     if (p->profile != &rl_orbis_pm4_gfx10)
         return "unsupported compute profile";
     uint32_t local_x = rl_orbis_pm4_reg(p, 0x2e07);
     bool native = native_dispatch(d);
     bool wave32 = native_wave32(d);
+    bool live = k && k->view_abi;
     bool multi_lane = native && local_x > 1;
+    uint32_t remaining = wave32 ? 32 : 64;
+    if (live && (!native || k->wave64 == wave32))
+        return "compute live view wave width mismatch";
+    if (live && (d->x != 1 || d->y != 1 || d->z != 1))
+        return "compute live view requires one workgroup";
     if (native) {
         if (d->initiator != (1u | 1u << 6) && !wave32)
             return "unsupported native COMPUTE_DISPATCH_INITIATOR controls";
-        if (wave32 && (local_x < 2 || local_x > 64))
+        if (!live && wave32 && (local_x < 2 || local_x > 64))
             return "unsupported native wave32 COMPUTE_NUM_THREAD_X (expected 2..64)";
-        if (!wave32 && local_x > 32)
+        if (!live && !wave32 && local_x > 32)
             return "unsupported native wave64 COMPUTE_NUM_THREAD_X (expected 1..32)";
         if (!d->x || d->x > 65535 || d->y != 1 || d->z != 1)
             return "unsupported native workgroup counts (expected X=1..65535 and Y=Z=1)";
@@ -169,13 +175,27 @@ const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dis
         if (rl_orbis_pm4_reg(p, 0x2e04 + i))
             return "unsupported COMPUTE_START offset";
         uint32_t threads = rl_orbis_pm4_reg(p, 0x2e07 + i);
-        if (threads != 1 && (i != 0 || !multi_lane))
+        if (live) {
+            if (!threads || threads != k->threads[i])
+                return "compute live view COMPUTE_NUM_THREAD state mismatch";
+            if (threads > remaining)
+                return "compute live view requires at most one wave per workgroup";
+            remaining /= threads;
+        } else if (threads != 1 && (i != 0 || !multi_lane))
             return "unsupported COMPUTE_NUM_THREAD state";
     }
     uint32_t rsrc2 = rl_orbis_pm4_reg(p, 0x2e13);
     uint32_t compiled = multi_lane ? 0x88 : (rsrc2 & USER_SGPR_MASK) | (native ? TGID_X_EN : 0);
     if (user_sgprs(rsrc2) > 16)
         return "unsupported COMPUTE_PGM_RSRC2.USER_SGPR count";
+    if (live) {
+        if ((rsrc2 & 0x1800u) == 0x1800u)
+            return "unsupported COMPUTE_PGM_RSRC2.TIDIG_COMP_CNT";
+        const char *field = rsrc2_mismatch(rsrc2, k->rsrc2);
+        if (field)
+            return field;
+        compiled = rsrc2 & (USER_SGPR_MASK | 0x380u | 0x1800u | 0xff8000u);
+    }
     const char *mismatch = rsrc2_mismatch(rsrc2, compiled);
     if (mismatch)
         return mismatch;
@@ -192,7 +212,7 @@ static bool native_raw(const rl_orbis_compute *k)
 static bool matches(const rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
 {
     const bool native = native_dispatch(d);
-    if (!k || (k->group_store || native_raw(k)) != native ||
+    if (!k || (k->view_abi || k->group_store || native_raw(k)) != native ||
         k->wave64 != (native && !native_wave32(d)))
         return false;
     for (unsigned i = 0; i < 3; ++i)
@@ -201,13 +221,12 @@ static bool matches(const rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_o
     if (!k->code || !k->code_bytes || k->code_bytes % 4 || !k->spv || k->spv_bytes < 20 || k->spv_bytes % 4)
         return false;
     if (k->view_abi) {
-        if (k->view_abi != 1 || !native || !k->wave64 || d->x != 1 || d->y != 1 || d->z != 1 ||
-            k->threads[0] != 1 || k->threads[1] != 1 || k->threads[2] != 1 || k->recipe || k->recipe_count)
+        if (k->view_abi != 1 || k->group_store || k->recipe || k->recipe_count)
             return false;
     } else if (!k->bytes || k->bytes % 4 || k->base % 4 || k->base > UINT64_MAX - k->bytes) {
         return false;
     }
-    if (rsrc2_mismatch(rl_orbis_pm4_reg(p, 0x2e13), k->rsrc2) ||
+    if ((!k->view_abi && rsrc2_mismatch(rl_orbis_pm4_reg(p, 0x2e13), k->rsrc2)) ||
         (rl_orbis_pm4_reg(p, 0x2e12) & 0x8ff000u) != k->rsrc1_mode)
         return false;
     uint32_t hi = rl_orbis_pm4_reg(p, 0x2e0d);
@@ -373,18 +392,29 @@ static bool execute(const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d, u
     return ok;
 }
 
-const rl_orbis_compute *rl_orbis_compute_select(const rl_orbis_compute *kernels, size_t count, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
+const rl_orbis_compute *rl_orbis_compute_select(const rl_orbis_compute *kernels, size_t count, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d, const char **reason)
 {
-    if (rl_orbis_compute_state(p, d))
-        return NULL;
+    const char *legacy = rl_orbis_compute_state(p, d, NULL);
+    const char *failure = legacy;
     const rl_orbis_compute *found = NULL;
     for (size_t i = 0; kernels && i < count; i++) {
-        if (!matches(&kernels[i], p, d))
+        const rl_orbis_compute *k = &kernels[i];
+        if ((!k->view_abi && legacy) || !matches(k, p, d))
             continue;
-        if (found)
-            return NULL;
-        found = &kernels[i];
+        const char *error = rl_orbis_compute_state(p, d, k);
+        if (error) {
+            failure = error;
+            continue;
+        }
+        if (found) {
+            found = NULL;
+            failure = "ambiguous AOT shader";
+            break;
+        }
+        found = k;
     }
+    if (reason)
+        *reason = found ? NULL : failure;
     return found;
 }
 
@@ -555,7 +585,10 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
 
 bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
 {
-    if (!registered || rl_orbis_compute_state(p, d) || !matches(k, p, d))
+    const char *error = rl_orbis_compute_state(p, d, k);
+    if (error && k && k->view_abi)
+        return rl_orbis_pm4_fail(p, packet, "%s", error);
+    if (!registered || error || !matches(k, p, d))
         return false;
     const rlvk_dev *v = rl_vkdev();
     if (!v)

@@ -45,9 +45,9 @@ typedef struct rl_orbis_compute {
 /** @brief Register once at startup before creating the shared Vulkan device. */
 bool rl_orbis_compute_require(void);
 /** @brief Describe unsupported dispatch controls or return NULL for valid state. */
-const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d);
+const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d, const rl_orbis_compute *k);
 /** @brief Select one unambiguous AOT program by code and dispatch state. */
-const rl_orbis_compute *rl_orbis_compute_select(const rl_orbis_compute *kernels, size_t count, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d);
+const rl_orbis_compute *rl_orbis_compute_select(const rl_orbis_compute *kernels, size_t count, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d, const char **reason);
 /** @brief Validate a live binding and derive the exact guest transfer span. */
 const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d);
 /** @brief Execute the validated binding for this dispatch without recomputing its window. */

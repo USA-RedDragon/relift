@@ -329,12 +329,10 @@ static bool agc_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet 
         rl_orbis_stop("orbis-agc", "call capture unavailable");
 #endif
     }
-    const char *state = rl_orbis_compute_state(p, d);
-    if (state)
-        shader_miss(p, d, state);
-    const rl_orbis_compute *kernel = rl_orbis_compute_select(g_agc->kernels, g_agc->kernel_count, p, d);
+    const char *state = NULL;
+    const rl_orbis_compute *kernel = rl_orbis_compute_select(g_agc->kernels, g_agc->kernel_count, p, d, &state);
     if (!kernel)
-        shader_miss(p, d, "no unique supported AOT shader");
+        shader_miss(p, d, state ? state : "no unique supported AOT shader");
     rl_orbis_compute bound_kernel = *kernel;
     const char *reason = rl_orbis_compute_bind(&bound_kernel, p, d);
     if (reason)
