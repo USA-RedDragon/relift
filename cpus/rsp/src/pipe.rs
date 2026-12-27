@@ -123,7 +123,7 @@ pub fn op(word: u32) -> Op {
             }
             0x0D => o.flags |= BRANCH,
             0x20..=0x27 | 0x2A | 0x2B => alu(&mut o, rd, &[rs, rt]),
-            _ => {}
+            _ => alu(&mut o, rd, &[rs]),
         },
         0x01 => match rt {
             0x00 | 0x01 => {

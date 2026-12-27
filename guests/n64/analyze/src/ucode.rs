@@ -552,7 +552,7 @@ struct Run<'a> {
 
 /// Whether `w` is RSP code: it decodes, or is zero.
 fn is_code(w: u32) -> bool {
-    w == 0 || decode::decode(w).is_some()
+    w == 0 || decode::decode(decode::execution_word(w)).is_some()
 }
 
 fn simm(w: u32) -> u32 {
@@ -739,6 +739,7 @@ impl Run<'_> {
             self.worlds[wi].unknown = true;
             return;
         };
+        let w = decode::execution_word(w);
         let Some(enc) = decode::decode(w) else {
             return;
         };
@@ -799,6 +800,7 @@ impl Run<'_> {
             self.worlds[wi].unknown = true;
             return;
         };
+        let s = decode::execution_word(s);
         let dma = match decode::decode(s) {
             Some(e) if !e.has_delay_slot() && e != Encoding::Break => {
                 exec(&mut st, s, e, &mut self.inits)
@@ -1109,6 +1111,7 @@ fn live_in(lay: &[Word], pc: u16) -> u32 {
         let Some(w) = lay[usize::from(i) % WORDS].map(|w| w.0) else {
             continue;
         };
+        let w = decode::execution_word(w);
         let Some(enc) = decode::decode(w) else {
             continue;
         };
@@ -1123,7 +1126,7 @@ fn live_in(lay: &[Word], pc: u16) -> u32 {
             continue;
         }
         if let Some(s) = lay[usize::from(next)].map(|w| w.0) {
-            let (r2, w2) = uses(s);
+            let (r2, w2) = uses(decode::execution_word(s));
             live |= r2 & !written;
             written |= w2;
         }

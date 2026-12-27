@@ -128,6 +128,7 @@ static op decode(uint32_t word)
             alu(&o, rd, 1u << rs | 1u << rt);
             break;
         default:
+            alu(&o, rd, 1u << rs);
             break;
         }
         break;

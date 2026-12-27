@@ -68,6 +68,7 @@ fn template(word: u32) -> Result<Option<(Encoding, GenFn)>, LiftError> {
 /// the same block; otherwise `slot` is not read.
 pub fn lift(pc: u64, word: u32, slot: u32) -> Result<Lifted, LiftError> {
     let pc = pc & rt::ADDR_MASK;
+    let word = decode::execution_word(word);
     let first = template(word)?;
     let mut b = Builder::new(regs::regs(), Width::W32, pc);
     let mut st = St::new(pc);
@@ -78,6 +79,7 @@ pub fn lift(pc: u64, word: u32, slot: u32) -> Result<Lifted, LiftError> {
     let mut len = 4;
     if st.has_delay_slot() {
         len = 8;
+        let slot = decode::execution_word(slot);
         let second = template(slot)?;
         if let Some((senc, sf)) = second {
             if senc.has_delay_slot() {

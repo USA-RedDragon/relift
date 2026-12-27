@@ -105,6 +105,24 @@ fn decodes_known_words() {
 }
 
 #[test]
+fn reserved_special_shifts_rs_by_itself_even_in_a_delay_slot() {
+    let mut c = Cpu::new();
+    c.set_gpr(1, 0x8000_0004);
+    c.set_gpr(2, 0x4444_4444);
+    for f in [1, 5, 12, 16, 24, 25, 26, 27, 44, 63] {
+        c.set_gpr(3, 42);
+        let w = r_type(1, 2, 3, 7, f);
+        assert_eq!(c.run(w), 0x104);
+        assert_eq!(c.gpr(3), 0x0800_0000, "SPECIAL {f}");
+        c.set_gpr(3, 42);
+        assert_eq!(c.run2(0x100, i_type(4, 0, 0, 2), w), 0x10c);
+        assert_eq!(c.gpr(3), 0x0800_0000);
+    }
+    assert_eq!(c.run(i_type(0x14, 1, 2, 4)), 0x104);
+    assert_eq!(c.gpr(2), 0x4444_4444);
+}
+
+#[test]
 fn arithmetic_wraps_without_traps() {
     let mut c = Cpu::new();
     c.set_gpr(1, 0x7FFF_FFFF);

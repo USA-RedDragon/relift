@@ -336,7 +336,8 @@ pub(crate) fn rsp_regions(cpu: &Words) -> Vec<(usize, usize)> {
     let mut marker = vec![false; n];
     for i in 0..n {
         let x = cpu.w[i];
-        match relift_cpu_rsp::decode::decode(x) {
+        let word = relift_cpu_rsp::decode::execution_word(x);
+        match relift_cpu_rsp::decode::decode(word) {
             Some(e) => {
                 good[i] = true;
                 let c = e.class();
