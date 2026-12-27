@@ -29,6 +29,32 @@ impl Cpu for Teak {
             "AlbStatus" => "alb_status",
             "AccSum" => "acc_sum",
             "ProductSum" => "product_sum",
+            "App" => "app",
+            "PairSum" => "pair_sum",
+            "PairSv" => "pair_sv",
+            "MulLoad" => "mul_load",
+            "MulRn" => "mul_rn",
+            "MulReg" => "mul_reg",
+            "MulPair" => "mul_pair",
+            "MulR6" => "mul_r6",
+            "MulPage" => "mul_page",
+            "MulByte" => "mul_byte",
+            "MsuPair" => "msu_pair",
+            "MsuLoad" => "msu_load",
+            "Msusu" => "msusu",
+            "MacSwap" => "mac_swap",
+            "MacOne" => "mac_one",
+            "Pacr" => "pacr",
+            "Square" => "square",
+            "SquareMem" => "square_mem",
+            "SquareMix" => "square_mix",
+            "LoadApp" => "load_app",
+            "Mma" => "mma",
+            "MmaPair" => "mma_pair",
+            "MmaAr" => "mma_ar",
+            "MmaStore" => "mma_store",
+            "MmaCounter" => "mma_counter",
+            "AddHigh" => "add_high",
             _ => "",
         };
         if !method.is_empty() {
@@ -158,7 +184,7 @@ pub fn generate() -> String {
                 panic!("constructor")
             };
             let id = ctor[1..4].parse::<usize>().unwrap();
-            if !matches!(id, 0 | 4..=47 | 104 | 105 | 120..=127 | 166 | 167 | 200 | 227 | 261 | 263 | 283 | 207..=210 | 212 | 232..=235 | 237 | 307..=309 | 314..=316)
+            if !matches!(id, 0 | 4..=83 | 86 | 326..=328 | 350..=359 | 363..=442 | 104 | 105 | 120..=127 | 166 | 167 | 200 | 227 | 261 | 263 | 283 | 207..=210 | 212 | 232..=235 | 237 | 307..=309 | 314..=316)
             {
                 continue;
             }

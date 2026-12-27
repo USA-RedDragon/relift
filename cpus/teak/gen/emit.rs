@@ -39,7 +39,9 @@ impl Frontend for Check {
     }
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
         match name {
-            "teak_data_read" | "teak_data_write" => Some(format!("{name}({})", args.join(", "))),
+            "teak_data_read" | "teak_data_write" | "teak_check_minus_modulo" => {
+                Some(format!("{name}({})", args.join(", ")))
+            }
             _ => None,
         }
     }
@@ -82,8 +84,25 @@ impl Frontend for Check {
 fn main() {
     let dir = PathBuf::from(std::env::args_os().nth(1).unwrap());
     let mut inputs = String::new();
+    let mut samples = [0; 443];
     let blocks: Vec<_> = (0..=u16::MAX)
         .filter(|&word| {
+            if let Some((id @ (48..=83 | 86 | 326..=328 | 350..=359 | 363..=442), _, _)) =
+                decode(word)
+            {
+                if relift_cpu_teak::named_stop(word).is_some() {
+                    return false;
+                }
+                samples[id] += 1;
+                return match id {
+                    74 | 76 => true,
+                    72 | 73 | 75 => {
+                        matches!(word & 31, 0 | 31) && (id != 75 || matches!(word & 96, 0 | 96))
+                    }
+                    77 | 78 => matches!(word & 255, 0 | 127 | 128 | 255),
+                    _ => samples[id] <= 4,
+                };
+            }
             if let Some((id @ 4..=47, _, _)) = decode(word) {
                 if relift_cpu_teak::named_stop(word).is_some() {
                     return false;

@@ -3,6 +3,8 @@ use relift_ir::{BinOp, CmpOp, UnOp, Value as V};
 use std::cell::RefCell;
 mod address;
 mod arithmetic;
+mod indirect;
+mod product;
 mod registers;
 
 const ACC: [Reg; 4] = [B0, B1, A0, A1];

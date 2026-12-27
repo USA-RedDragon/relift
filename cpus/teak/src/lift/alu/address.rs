@@ -1,6 +1,6 @@
 use super::*;
 impl State<'_> {
-    fn modulo(&self, address: V, s: V, modulus: V, legacy: V) -> V {
+    pub(super) fn modulo(&self, address: V, s: V, modulus: V, legacy: V) -> V {
         let zero = self.k(0);
         let negative = self.bit(s, 15);
         let magnitude = self.sel(negative, self.inv(s), s);

@@ -58,10 +58,18 @@ const M2: Reg = Reg(43);
 const M3: Reg = Reg(44);
 const STT2: Reg = Reg(45);
 const FC1: Reg = Reg(46);
+const X1: Reg = Reg(47);
+const Y1: Reg = Reg(48);
+const AR0: Reg = Reg(49);
+const AR1: Reg = Reg(50);
+const ARP0: Reg = Reg(51);
+const ARP1: Reg = Reg(52);
+const ARP2: Reg = Reg(53);
+const ARP3: Reg = Reg(54);
 
 /// Control register slots. The architectural field widths are enforced by the model.
 pub fn registers() -> RegFile {
-    static DECLS: [RegDecl; 47] = [
+    static DECLS: [RegDecl; 55] = [
         RegDecl {
             name: "ps0",
             width: Width::W16,
@@ -248,6 +256,38 @@ pub fn registers() -> RegFile {
         },
         RegDecl {
             name: "fc1",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "x1",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "y1",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "ar0",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "ar1",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "arp0",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "arp1",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "arp2",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "arp3",
             width: Width::W16,
         },
     ];

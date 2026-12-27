@@ -6,7 +6,7 @@ export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$PWD/target}
 mkdir -p "$CARGO_TARGET_DIR"
 out=$(mktemp -d "$CARGO_TARGET_DIR/teak-diff.XXXXXXXX")
 trap 'rm -rf "$out"' EXIT
-c++ -std=c++20 -I"$s" -I"$i" -I"$i/teakra/impl" cpus/teak/gen/control.cpp "$s"/{memory_interface,mmio,dma,ahbm,apbp,btdmp,timer}.cpp -o "$out/oracle"
+c++ -std=c++20 -I"$s" -I"$i" -I"$i/teakra/impl" cpus/teak/gen/control.cpp "$s"/timer.cpp -o "$out/oracle"
 cp cpus/teak/gen/emit.rs "$out/main.rs"
 cp Cargo.lock "$out/Cargo.lock"
 printf '%s\n' '[workspace]' '[package]' 'name = "teak-diff"' 'version = "0.0.0"' 'edition = "2024"' '[[bin]]' 'name = "teak-diff"' 'path = "main.rs"' '[dependencies]' > "$out/Cargo.toml"

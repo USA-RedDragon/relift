@@ -77,6 +77,9 @@ fn layout(r: u128) -> &'static [(Reg, u32, u32, u32)] {
 }
 impl State<'_> {
     pub(super) fn bus(&self, r: u128) -> V {
+        if matches!(r, 24 | 25) {
+            return self.z(self.get([A0, A1][r as usize - 24]), 16);
+        }
         if r == 11 {
             return self.field(self.product(0), 16, 16);
         }

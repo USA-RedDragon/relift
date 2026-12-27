@@ -55,6 +55,33 @@ val AlbStatus : (bits(3), bits(16), bits(3)) -> unit
 val AccSum : (bits(1), bits(2), bits(2)) -> unit
 val ProductSum : (bits(1), bits(1), bits(2)) -> unit
 
+val App : (bits(2), bits(12)) -> unit
+val PairSum : (bits(1), bits(1), bits(1), bits(2), bits(4)) -> unit
+val PairSv : (bits(1), bits(1), bits(2), bits(4)) -> unit
+val MulLoad : (bits(3), bits(3), bits(2), bits(16), bits(1)) -> unit
+val MulRn : (bits(3), bits(3), bits(2), bits(1)) -> unit
+val MulReg : (bits(3), bits(5), bits(1)) -> unit
+val MulPair : (bits(3), bits(1), bits(2), bits(2), bits(2), bits(1)) -> unit
+val MulR6 : (bits(3), bits(1)) -> unit
+val MulPage : (bits(2), bits(8), bits(1)) -> unit
+val MulByte : bits(8) -> unit
+val MsuPair : (bits(1), bits(2), bits(2), bits(2), bits(1)) -> unit
+val MsuLoad : (bits(3), bits(2), bits(16), bits(1)) -> unit
+val Msusu : (bits(2), bits(2), bits(1)) -> unit
+val MacSwap : bits(1) -> unit
+val MacOne : (bits(1), bits(1), bits(1), bits(1)) -> unit
+val Pacr : bits(1) -> unit
+val Square : (bits(2), bits(2)) -> unit
+val SquareMem : (bits(2), bits(2), bits(2)) -> unit
+val SquareMix : (bits(2), bits(2)) -> unit
+val LoadApp : (bits(2), bits(2), bits(2), bits(12)) -> unit
+val Mma : (bits(2), bits(12)) -> unit
+val MmaPair : (bits(2), bits(2), bits(2), bits(2), bits(12)) -> unit
+val MmaAr : (bits(2), bits(2), bits(2), bits(12), bits(4)) -> unit
+val MmaStore : (bits(1), bits(1), bits(2), bits(2), bits(2), bits(12)) -> unit
+val MmaCounter : (bits(2), bits(2), bits(2), bits(12)) -> unit
+val AddHigh : (bits(2), bits(2), bits(1), bits(1)) -> unit
+
 val execute : instruction -> unit
 scattered function execute
 function clause execute(T000_nop()) = ()
@@ -135,4 +162,134 @@ function clause execute(T044_sub(a, d)) = AccSum(0b1, a, 0b0 @ d)
 function clause execute(T045_sub(a, d)) = AccSum(0b1, 0b0 @ a, 0b1 @ d)
 function clause execute(T046_sub_p1(d)) = ProductSum(0b1, 0b1, 0b1 @ d)
 function clause execute(T047_sub(a, d)) = ProductSum(0b1, a, 0b0 @ d)
+function clause execute(T048_app(a)) = App(a, 0x000)
+function clause execute(T049_app(a)) = App(a, 0x020)
+function clause execute(T050_app(a)) = App(a, 0x001)
+function clause execute(T051_app(a)) = App(a, 0x021)
+function clause execute(T052_app(a)) = App(a, 0x029)
+function clause execute(T053_app(a)) = App(a, 0x010)
+function clause execute(T054_app(a)) = App(a, 0x030)
+function clause execute(T055_app(a)) = App(a, 0x015)
+function clause execute(T056_app(a)) = App(a, 0x035)
+function clause execute(T057_app(a)) = App(a, 0x03d)
+function clause execute(T058_app(a)) = App(a, 0x011)
+function clause execute(T059_app(a)) = App(a, 0x005)
+function clause execute(T060_app(a)) = App(a, 0x031)
+function clause execute(T061_app(a)) = App(a, 0x025)
+function clause execute(T062_add_add(a, b, c, d)) = PairSum(a, b, c, d, 0x0)
+function clause execute(T063_add_sub(a, b, c, d)) = PairSum(a, b, c, d, 0x1)
+function clause execute(T064_sub_add(a, b, c, d)) = PairSum(a, b, c, d, 0x2)
+function clause execute(T065_sub_sub(a, b, c, d)) = PairSum(a, b, c, d, 0x3)
+function clause execute(T066_add_sub_sv(a, b, c)) = PairSv(a, b, c, 0x4)
+function clause execute(T067_sub_add_sv(a, b, c)) = PairSv(a, b, c, 0x5)
+function clause execute(T068_sub_add_i_mov_j_sv(a, b, c, d)) = PairSum(a, b, c, d, 0x6)
+function clause execute(T069_sub_add_j_mov_i_sv(a, b, c, d)) = PairSum(a, b, c, d, 0x7)
+function clause execute(T070_add_sub_i_mov_j(a, b, c, d)) = PairSum(a, b, c, d, 0x8)
+function clause execute(T071_add_sub_j_mov_i(a, b, c, d)) = PairSum(a, b, c, d, 0x9)
+function clause execute(T072_mul(a, b, c, d, e)) = MulLoad(a, b, c, d, e)
+function clause execute(T073_mul_y0(a, b, c, d)) = MulRn(a, b, c, d)
+function clause execute(T074_mul_y0(a, b, c)) = MulReg(a, b, c)
+function clause execute(T075_mul(a, b, c, d, e, f)) = MulPair(a, b, c, d, e, f)
+function clause execute(T076_mul_y0_r6(a, b)) = MulR6(a, b)
+function clause execute(T077_mul_y0(a, b, c)) = MulPage(a, b, c)
+function clause execute(T078_mpyi(a)) = MulByte(a)
+function clause execute(T079_msu(a, b, c, d, e)) = MsuPair(a, b, c, d, e)
+function clause execute(T080_msu(a, b, c, d)) = MsuLoad(a, b, c, d)
+function clause execute(T081_msusu(a, b, c)) = Msusu(a, b, c)
+function clause execute(T082_mac_x1to0(a, _)) = MacSwap(a)
+function clause execute(T083_mac1(a, b, c, d)) = MacOne(a, b, c, d)
+function clause execute(T086_pacr1(a)) = Pacr(a)
+function clause execute(T326_sqr_sqr_add3(a, b)) = Square(a, b)
+function clause execute(T327_sqr_sqr_add3(a, b, c)) = SquareMem(a, b, c)
+function clause execute(T328_sqr_mpysu_add3a(a, b)) = SquareMix(a, b)
+function clause execute(T350_mov_sv_app(a, b, c)) = LoadApp(0b0 @ a, 0b0 @ b, 0b0 @ c, 0x006)
+function clause execute(T351_mov_sv_app(a, b, c)) = LoadApp(0b0 @ a, 0b1 @ b, 0b0 @ c, 0x006)
+function clause execute(T352_mov_sv_app(a, b, c)) = LoadApp(0b0 @ a, 0b0 @ b, 0b0 @ c, 0x007)
+function clause execute(T353_mov_sv_app(a, b, c)) = LoadApp(0b0 @ a, 0b1 @ b, 0b0 @ c, 0x007)
+function clause execute(T354_mov_sv_app(a, b)) = LoadApp(0b0 @ a, 0b0 @ b, 0b00, 0x016)
+function clause execute(T355_mov_sv_app(a, b)) = LoadApp(0b0 @ a, 0b0 @ b, 0b01, 0x016)
+function clause execute(T356_mov_sv_app(a, b, c)) = LoadApp(0b0 @ a, 0b1 @ b, 0b0 @ c, 0x016)
+function clause execute(T357_mov_sv_app(a, b)) = LoadApp(0b0 @ a, 0b0 @ b, 0b00, 0x017)
+function clause execute(T358_mov_sv_app(a, b)) = LoadApp(0b0 @ a, 0b0 @ b, 0b01, 0x017)
+function clause execute(T359_mov_sv_app(a, b, c)) = LoadApp(0b0 @ a, 0b1 @ b, 0b0 @ c, 0x017)
+function clause execute(T363_mma(a)) = Mma(0b1 @ a, 0x3d0)
+function clause execute(T364_mma(a)) = Mma(0b0 @ a, 0x3d0)
+function clause execute(T365_mma(a)) = Mma(a, 0x3c0)
+function clause execute(T366_mma(a)) = Mma(a, 0x3c1)
+function clause execute(T367_mma(a)) = Mma(a, 0x3e1)
+function clause execute(T368_mma(a)) = Mma(a, 0x3d5)
+function clause execute(T369_mma(a)) = Mma(a, 0x3f5)
+function clause execute(T370_mma(a)) = Mma(a, 0x3e9)
+function clause execute(T371_mma(a)) = Mma(a, 0x3d1)
+function clause execute(T372_mma(a)) = Mma(0b1 @ a, 0x1d0)
+function clause execute(T373_mma(a)) = Mma(0b0 @ a, 0x1d0)
+function clause execute(T374_mma(a)) = Mma(a, 0x1c0)
+function clause execute(T375_mma(a)) = Mma(a, 0x1c1)
+function clause execute(T376_mma(a)) = Mma(a, 0x1e1)
+function clause execute(T377_mma(a)) = Mma(a, 0x1d5)
+function clause execute(T378_mma(a)) = Mma(a, 0x1f5)
+function clause execute(T379_mma(a)) = Mma(a, 0x1e9)
+function clause execute(T380_mma(a)) = Mma(a, 0x1d1)
+function clause execute(T381_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x2b5)
+function clause execute(T382_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x1b5)
+function clause execute(T383_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x2bd)
+function clause execute(T384_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x1bd)
+function clause execute(T385_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x2a1)
+function clause execute(T386_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x1a1)
+function clause execute(T387_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x2a9)
+function clause execute(T388_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x1a9)
+function clause execute(T389_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x2d5)
+function clause execute(T390_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x1d5)
+function clause execute(T391_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x2f5)
+function clause execute(T392_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x1f5)
+function clause execute(T393_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x2c1)
+function clause execute(T394_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x1c1)
+function clause execute(T395_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x2e1)
+function clause execute(T396_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x1e1)
+function clause execute(T397_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, 0b1 @ d, 0x9e1)
+function clause execute(T398_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, 0b1 @ d, 0x5e1)
+function clause execute(T399_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, 0b1 @ d, 0xde1)
+function clause execute(T400_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, 0b1 @ d, 0xbc1)
+function clause execute(T401_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, 0b1 @ d, 0x7c1)
+function clause execute(T402_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, 0b1 @ d, 0xfc1)
+function clause execute(T403_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, 0b1 @ d, 0xbe1)
+function clause execute(T404_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, 0b1 @ d, 0x7e1)
+function clause execute(T405_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, 0b1 @ d, 0xfe1)
+function clause execute(T406_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x3d1)
+function clause execute(T407_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x3f1)
+function clause execute(T408_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x3c0)
+function clause execute(T409_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x3e0)
+function clause execute(T410_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x3e1)
+function clause execute(T411_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x3f5)
+function clause execute(T412_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x3d0)
+function clause execute(T413_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, d, 0x3f0)
+function clause execute(T414_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, 0b1 @ d, 0x3c2)
+function clause execute(T415_mma(a, b, c, d)) = MmaPair(0b0 @ a, 0b0 @ b, 0b0 @ c, 0b1 @ d, 0x3c3)
+function clause execute(T416_mma(a, b, c, d)) = MmaPair(a, b, c, d, 0x3c1)
+function clause execute(T417_mma(a, b, c, d)) = MmaPair(a, b, c, d, 0x3d5)
+function clause execute(T418_mma_mx_xy(a, b, c)) = MmaAr(0b0 @ a, 0b0 @ b, 0b1 @ c, 0x3d5, 0x0)
+function clause execute(T419_mma_mx_xy(a, b, c)) = MmaAr(0b0 @ a, 0b0 @ b, 0b1 @ c, 0x3c1, 0x0)
+function clause execute(T420_mma_xy_mx(a, b, c)) = MmaAr(0b0 @ a, 0b0 @ b, 0b1 @ c, 0x3d5, 0x1)
+function clause execute(T421_mma_xy_mx(a, b, c)) = MmaAr(0b0 @ a, 0b0 @ b, 0b1 @ c, 0x3c1, 0x1)
+function clause execute(T422_mma_my_my(a, b, c)) = MmaAr(0b0 @ a, 0b0 @ b, 0b1 @ c, 0x1d5, 0x2)
+function clause execute(T423_mma_my_my(a, b, c)) = MmaAr(0b0 @ a, 0b0 @ b, 0b1 @ c, 0x1f5, 0x2)
+function clause execute(T424_mma_my_my(a, b, c)) = MmaAr(0b0 @ a, 0b0 @ b, 0b1 @ c, 0x1c1, 0x2)
+function clause execute(T425_mma_my_my(a, b, c)) = MmaAr(0b0 @ a, 0b0 @ b, 0b1 @ c, 0x1e1, 0x2)
+function clause execute(T426_mma_my_my(a, b, c)) = MmaAr(0b0 @ a, 0b0 @ b, 0b1 @ c, 0x3d5, 0x2)
+function clause execute(T427_mma_my_my(a, b, c)) = MmaAr(0b0 @ a, 0b0 @ b, 0b1 @ c, 0x2d5, 0x2)
+function clause execute(T428_mma_my_my(a, b, c)) = MmaAr(0b0 @ a, 0b0 @ b, 0b1 @ c, 0x3f5, 0x2)
+function clause execute(T429_mma_my_my(a, b, c)) = MmaAr(0b0 @ a, 0b0 @ b, 0b1 @ c, 0x2f5, 0x2)
+function clause execute(T430_mma_my_my(a, b, c)) = MmaAr(0b0 @ a, 0b0 @ b, 0b1 @ c, 0x3c1, 0x2)
+function clause execute(T431_mma_my_my(a, b, c)) = MmaAr(0b0 @ a, 0b0 @ b, 0b1 @ c, 0x2c1, 0x2)
+function clause execute(T432_mma_my_my(a, b, c)) = MmaAr(0b0 @ a, 0b0 @ b, 0b1 @ c, 0x3e1, 0x2)
+function clause execute(T433_mma_my_my(a, b, c)) = MmaAr(0b0 @ a, 0b0 @ b, 0b1 @ c, 0x2e1, 0x2)
+function clause execute(T434_mma_mov(a, b, c, d, e)) = MmaStore(a, b, 0b0 @ c, 0b0 @ d, e, 0x3c1)
+function clause execute(T435_mma_mov(a, b, c, d, e)) = MmaStore(a, b, 0b0 @ c, 0b0 @ d, e, 0x3d1)
+function clause execute(T436_mma_mov(a, b, c, d, e)) = MmaStore(a, b, 0b0 @ c, 0b0 @ d, 0b1 @ e, 0x3d2)
+function clause execute(T437_mma_mov(a, b, c, d, e)) = MmaStore(a, b, 0b0 @ c, 0b0 @ d, 0b1 @ e, 0x3d3)
+function clause execute(T438_mma_mov(a, b, c, d, e)) = MmaStore(a, b, 0b0 @ c, 0b0 @ d, 0b1 @ e, 0x3c2)
+function clause execute(T439_mma_mov(a, b, c, d, e)) = MmaStore(a, b, 0b0 @ c, 0b0 @ d, 0b1 @ e, 0x3c3)
+function clause execute(T440_mma_mov(a, b, c)) = MmaCounter(a, 0b0 @ b, 0b1 @ c, 0x3d2)
+function clause execute(T441_mma_mov(a, b, c)) = MmaCounter(a, 0b0 @ b, 0b1 @ c, 0x3d3)
+function clause execute(T442_addhp(a, b, c, d)) = AddHigh(a, b, c, d)
 end execute

@@ -3,6 +3,25 @@
 #include "interpreter.h"
 #include "shared_memory.h"
 
+#include <vector>
+struct Event { unsigned write, address, data; };
+static std::vector<Event> events;
+static uint16_t data_ram[65536];
+namespace Teakra {
+MemoryInterface::MemoryInterface(SharedMemory& ram, MemoryInterfaceUnit& unit)
+    : shared_memory(ram), memory_interface_unit(unit) {}
+u16 MemoryInterface::ProgramRead(u32 pc) const { return shared_memory.ReadWord(pc); }
+void MemoryInterface::ProgramWrite(u32 pc, u16 word) { shared_memory.WriteWord(pc, word); }
+u16 MemoryInterface::DataRead(u16 address, bool) {
+    events.push_back({0, address, data_ram[address]});
+    return data_ram[address];
+}
+void MemoryInterface::DataWrite(u16 address, u16 value, bool) {
+    events.push_back({1, address, value});
+    data_ram[address] = value;
+}
+}
+
 int main() {
     Teakra::CoreTiming timer;
     Teakra::SharedMemory ram;
@@ -11,6 +30,7 @@ int main() {
     Teakra::RegisterState state;
     Teakra::Interpreter cpu(timer, state, memory);
     std::mt19937 rng(0x71ea);
+    for (auto& v : data_ram) v = rng();
     auto dump = [&] {
         for (auto v : {state.ps[0], state.ps[1], state.stepi, state.stepj, state.page,
                        state.modi, state.modj, state.pcmhi, state.ie, state.ext[0], state.ext[1],
@@ -38,6 +58,10 @@ int main() {
                     state.Get<Teakra::mod1>() & 0xf000u, unsigned(state.Get<Teakra::mod2>()),
                     state.Get<Teakra::mod3>() & 0xef7fu, state.Get<Teakra::stt2>() & 0xf00fu,
                     unsigned(state.fc1));
+        for (auto v : {state.x[1], state.y[1], state.Get<Teakra::ar0>(), state.Get<Teakra::ar1>(),
+                       state.Get<Teakra::arp0>(), state.Get<Teakra::arp1>(),
+                       state.Get<Teakra::arp2>(), state.Get<Teakra::arp3>()})
+            std::printf(" %u", unsigned(v));
     };
     unsigned word, form, imm;
     while (std::scanf("%u%u%u", &word, &form, &imm) == 3) {
@@ -97,49 +121,26 @@ int main() {
             state.modj = rng() & 511;
             state.pcmhi = rng() & 3;
             state.ie = rng() & 1;
-            unsigned addr = rng() & 0x7fff;
             state.sp = rng();
-            state.r[7] = rng();
-            unsigned kind = 0;
-            const auto op = (word >> 9) & 7;
-            const bool modify = op <= 3 || op == 7;
-            switch (form) {
-            case 4: case 31: case 200: case 227:
-                state.page &= 127;
-                addr = (state.page << 8) | (word & 255);
-                kind = form == 227 ? 2 : form == 31 && modify ? 3 : 1;
-                break;
-            case 5: case 32: {
-                const unsigned r = word & 7;
-                unsigned original = addr;
-                if (state.br[r] && !state.m[r]) {
-                    original = 0;
-                    for (unsigned bit = 0; bit < 16; ++bit)
-                        original |= ((addr >> bit) & 1) << (15 - bit);
-                }
-                state.r[r] = original;
-                kind = form == 32 && modify ? 3 : 1;
-                break;
-            }
-            case 23: addr = imm; kind = 1; break;
-            case 24: case 261: case 263:
-                state.r[7] = addr - imm;
-                kind = form == 261 ? 2 : 1;
-                break;
-            case 27:
-                state.r[7] = addr - (int(word & 127) - ((word & 64) ? 128 : 0));
-                kind = 1;
-                break;
-            case 283: state.sp = addr; kind = 1; break;
-            }
-            const unsigned before = rng() & 65535;
-            if (kind) memory.DataWrite(addr, before);
+            state.x[1] = rng();
+            state.y[1] = rng();
+            state.Set<Teakra::ar0>(rng());
+            state.Set<Teakra::ar1>(rng());
+            state.Set<Teakra::arp0>(rng());
+            state.Set<Teakra::arp1>(rng());
+            state.Set<Teakra::arp2>(rng());
+            state.Set<Teakra::arp3>(rng());
+            if (trial == 7) state.Set<Teakra::mod2>(0);
+            else for (auto offsets : {&state.aroffset, &state.arpoffseti, &state.arpoffsetj})
+                for (auto& off : *offsets) if (off == 2) off = trial & 1 ? 3 : 1;
             std::printf("%u", word);
             dump();
+            events.clear();
             cpu.Run(1);
             dump();
-            std::printf(" %u %u %u %u %u\n", state.pc, kind, addr, before,
-                        kind ? unsigned(memory.DataRead(addr)) : before);
+            std::printf(" %u %zu", state.pc, events.size());
+            for (auto e : events) std::printf(" %u %u %u", e.write, e.address, e.data);
+            std::printf("\n");
         }
     }
 }

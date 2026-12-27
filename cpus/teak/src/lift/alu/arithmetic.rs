@@ -10,7 +10,7 @@ impl State<'_> {
         self.flag(2, self.or(zero, self.and(self.inv(ext), normalized)));
         ext
     }
-    fn finish_sum(&self, reg: Reg, v: V, compare: bool) {
+    pub(super) fn finish_sum(&self, reg: Reg, v: V, compare: bool) {
         let ext = self.acc_flags(v);
         if compare {
             return;
@@ -24,7 +24,7 @@ impl State<'_> {
         );
         self.set(reg, self.sel(clamp, limit, v));
     }
-    fn add_sub(&self, x: V, y: V, sub: bool) -> V {
+    pub(super) fn add_sub(&self, x: V, y: V, sub: bool) -> V {
         let mask = self.wide(0xffffffffff);
         let a = self.and(x, mask);
         let b = self.and(y, mask);
