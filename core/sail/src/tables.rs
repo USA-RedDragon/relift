@@ -39,6 +39,8 @@ pub struct Spec {
     /// of one array, declared at the top of each template); `false` when
     /// the generator already writes slots.
     pub flatten: bool,
+    /// Whether flattened slots are stored in a fixed array instead of a vector.
+    pub stack_slots: bool,
     /// Whether tables may hold state calls: register reads and writes by a
     /// constant register (`st.get`, `st.set`) and byte marks (`st.used`).
     pub state: bool,
@@ -87,7 +89,7 @@ impl<'s> Pass<'s> {
     pub fn template(&mut self, lines: &[Line]) -> Result<Vec<Line>, String> {
         let flat;
         let lines = if self.spec.flatten {
-            flat = flatten_ir(lines);
+            flat = flatten_ir(lines, self.spec.stack_slots);
             &flat
         } else {
             lines
@@ -329,7 +331,7 @@ fn builder_op(call: &str, d: u16, at: bool, args: &[Ex]) -> Option<String> {
 
 /// One template's lines with its values `vN` as slots `v[N]` of one
 /// array, declared after the signature.
-fn flatten_ir(lines: &[Line]) -> Vec<Line> {
+fn flatten_ir(lines: &[Line], stack_slots: bool) -> Vec<Line> {
     let Some(sig) = lines.iter().position(|l| {
         matches!(l, Line::Raw(r) if r.starts_with("pub(super) fn ") && r.trim_end().ends_with('{'))
     }) else {
@@ -375,8 +377,9 @@ fn flatten_ir(lines: &[Line]) -> Vec<Line> {
     }
     let mut out = lines[..=sig].to_vec();
     if let Some(m) = max.get() {
+        let storage = if stack_slots { "" } else { "vec!" };
         out.push(Line::Raw(format!(
-            "    let mut v = vec![relift_ir::Value(0); {}];",
+            "    let mut v = {storage}[relift_ir::Value(0); {}];",
             m + 1
         )));
     }
@@ -675,6 +678,7 @@ mod tests {
 
     const PLAIN: Spec = Spec {
         flatten: false,
+        stack_slots: false,
         state: true,
         use_line: "use t::{self, Op};",
         after: "use rt::",
@@ -684,6 +688,7 @@ mod tests {
 
     const FLAT: Spec = Spec {
         flatten: true,
+        stack_slots: false,
         state: false,
         use_line: "use t::{self, Op};",
         after: "use rt::",
@@ -730,6 +735,29 @@ mod tests {
         assert!(out.contains("    let mut v = vec![relift_ir::Value(0); 4];\n"));
         assert!(out.contains("static T0: [Op; 2] = [Op::Not(2, 1), Op::Not(3, 2)];"));
         assert!(out.contains("use rt::x;\nuse t::{self, Op};\n"));
+    }
+
+    #[test]
+    fn fixed_slots_preserve_the_builder_operations() {
+        let f = func(
+            SIG,
+            vec![
+                Stmt::Text("let v1 = st.get(b, regs::CF);".into()),
+                let_v(2, b("not", vec![atom("v1")])),
+                let_v(3, b("not", vec![atom("v2")])),
+            ],
+        );
+        let vector = run(&FLAT, &f).expect("vector slots");
+        let array = run(
+            &Spec {
+                stack_slots: true,
+                ..FLAT
+            },
+            &f,
+        )
+        .expect("fixed slots");
+        assert!(array.contains("    let mut v = [relift_ir::Value(0); 4];\n"));
+        assert_eq!(array, vector.replacen("vec![", "[", 1));
     }
 
     #[test]

@@ -9,6 +9,7 @@ use relift_sail::tables::Spec;
 /// The arm64 templates.
 pub const SPEC: Spec = Spec {
     flatten: true,
+    stack_slots: false,
     state: false,
     use_line: "use crate::lift::sail::tab::{self, Op};",
     after: "use crate::lift::sail::rt::",

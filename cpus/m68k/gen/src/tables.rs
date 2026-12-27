@@ -8,6 +8,7 @@ use relift_sail::tables::Spec;
 /// The 68000 templates.
 pub const SPEC: Spec = Spec {
     flatten: true,
+    stack_slots: true,
     state: false,
     use_line: "use crate::lift::tab::{self, Op};",
     after: "use crate::lift::rt::",

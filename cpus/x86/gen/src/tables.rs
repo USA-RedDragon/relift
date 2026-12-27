@@ -9,6 +9,7 @@ use relift_sail::tables::Spec;
 /// The x86 templates.
 pub const SPEC: Spec = Spec {
     flatten: false,
+    stack_slots: false,
     state: true,
     use_line: "use relift_cpu_x86_rt::lift::tab::{self, Op};",
     after: "use relift_cpu_x86_rt::lift::rt::",

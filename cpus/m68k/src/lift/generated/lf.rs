@@ -16,7 +16,7 @@ use crate::regs;
 ///
 /// Cut: CTRL, EXC, STATE, TIME.
 pub(super) fn FF000_F000(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 57];
+    let mut v = [relift_ir::Value(0); 57];
     const ENC: Encoding = Encoding(0x10ba);
     let w = u128::from(word);
     let pc = u128::from(b.pc());

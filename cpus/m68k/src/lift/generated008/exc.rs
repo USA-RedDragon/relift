@@ -16,7 +16,7 @@ use crate::regs;
 ///
 /// Cut: BUS, CTRL, EXC, STATE, TIME.
 pub(super) fn X000_1F0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 2544];
+    let mut v = [relift_ir::Value(0); 2544];
     const ENC: Encoding = Encoding(0x90bb);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1621,7 +1621,7 @@ pub(super) fn X000_1F0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
 ///
 /// Cut: BUS, CTRL, EXC, STATE, TIME.
 pub(super) fn X100_1F0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 2079];
+    let mut v = [relift_ir::Value(0); 2079];
     const ENC: Encoding = Encoding(0x90bc);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2996,7 +2996,7 @@ pub(super) fn X100_1F0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
 ///
 /// Cut: BUS, CTRL, EXC, STATE, TIME.
 pub(super) fn X110_1F0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 2014];
+    let mut v = [relift_ir::Value(0); 2014];
     const ENC: Encoding = Encoding(0x90bd);
     let w = u128::from(word);
     let pc = u128::from(b.pc());

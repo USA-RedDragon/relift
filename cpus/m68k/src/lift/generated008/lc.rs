@@ -16,7 +16,7 @@ use crate::regs;
 ///
 /// Cut: CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC000_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 67];
+    let mut v = [relift_ir::Value(0); 67];
     const ENC: Encoding = Encoding(0x0fce);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -79,7 +79,7 @@ pub(super) fn FC000_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC040_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 67];
+    let mut v = [relift_ir::Value(0); 67];
     const ENC: Encoding = Encoding(0x0fcf);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -142,7 +142,7 @@ pub(super) fn FC040_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, STATE, TIME.
 pub(super) fn FC008_F1B8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 65];
+    let mut v = [relift_ir::Value(0); 65];
     const ENC: Encoding = Encoding(0x0fd0);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -202,7 +202,7 @@ pub(super) fn FC008_F1B8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC010_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 95];
+    let mut v = [relift_ir::Value(0); 95];
     const ENC: Encoding = Encoding(0x0fd1);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -277,7 +277,7 @@ pub(super) fn FC010_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC050_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 127];
+    let mut v = [relift_ir::Value(0); 127];
     const ENC: Encoding = Encoding(0x0fd2);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -378,7 +378,7 @@ pub(super) fn FC050_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC018_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 105];
+    let mut v = [relift_ir::Value(0); 105];
     const ENC: Encoding = Encoding(0x0fd3);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -471,7 +471,7 @@ pub(super) fn FC018_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC058_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 135];
+    let mut v = [relift_ir::Value(0); 135];
     const ENC: Encoding = Encoding(0x0fd4);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -587,7 +587,7 @@ pub(super) fn FC058_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC020_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 105];
+    let mut v = [relift_ir::Value(0); 105];
     const ENC: Encoding = Encoding(0x0fd5);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -681,7 +681,7 @@ pub(super) fn FC020_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC060_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 135];
+    let mut v = [relift_ir::Value(0); 135];
     const ENC: Encoding = Encoding(0x0fd6);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -798,7 +798,7 @@ pub(super) fn FC060_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC028_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 100];
+    let mut v = [relift_ir::Value(0); 100];
     const ENC: Encoding = Encoding(0x0fd7);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -882,7 +882,7 @@ pub(super) fn FC028_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC068_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 132];
+    let mut v = [relift_ir::Value(0); 132];
     const ENC: Encoding = Encoding(0x0fd8);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -992,7 +992,7 @@ pub(super) fn FC068_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC030_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 136];
+    let mut v = [relift_ir::Value(0); 136];
     const ENC: Encoding = Encoding(0x0fd9);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1096,7 +1096,7 @@ pub(super) fn FC030_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC070_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 168];
+    let mut v = [relift_ir::Value(0); 168];
     const ENC: Encoding = Encoding(0x0fda);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1226,7 +1226,7 @@ pub(super) fn FC070_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC038_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 86];
+    let mut v = [relift_ir::Value(0); 86];
     const ENC: Encoding = Encoding(0x0fdb);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1300,7 +1300,7 @@ pub(super) fn FC038_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC078_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 109];
+    let mut v = [relift_ir::Value(0); 109];
     const ENC: Encoding = Encoding(0x0fdc);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1406,7 +1406,7 @@ pub(super) fn FC078_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC039_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 88];
+    let mut v = [relift_ir::Value(0); 88];
     const ENC: Encoding = Encoding(0x0fdd);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1483,7 +1483,7 @@ pub(super) fn FC039_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC079_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 111];
+    let mut v = [relift_ir::Value(0); 111];
     const ENC: Encoding = Encoding(0x0fde);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1592,7 +1592,7 @@ pub(super) fn FC079_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC03A_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 87];
+    let mut v = [relift_ir::Value(0); 87];
     const ENC: Encoding = Encoding(0x0fdf);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1667,7 +1667,7 @@ pub(super) fn FC03A_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC07A_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 110];
+    let mut v = [relift_ir::Value(0); 110];
     const ENC: Encoding = Encoding(0x0fe0);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1774,7 +1774,7 @@ pub(super) fn FC07A_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC03B_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 124];
+    let mut v = [relift_ir::Value(0); 124];
     const ENC: Encoding = Encoding(0x0fe1);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1870,7 +1870,7 @@ pub(super) fn FC03B_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC07B_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 156];
+    let mut v = [relift_ir::Value(0); 156];
     const ENC: Encoding = Encoding(0x0fe2);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1992,7 +1992,7 @@ pub(super) fn FC07B_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC03C_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 66];
+    let mut v = [relift_ir::Value(0); 66];
     const ENC: Encoding = Encoding(0x0fe3);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2061,7 +2061,7 @@ pub(super) fn FC03C_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC07C_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 65];
+    let mut v = [relift_ir::Value(0); 65];
     const ENC: Encoding = Encoding(0x0fe4);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2129,7 +2129,7 @@ pub(super) fn FC07C_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, STATE, TIME.
 pub(super) fn FC03D_F1BF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 64];
+    let mut v = [relift_ir::Value(0); 64];
     const ENC: Encoding = Encoding(0x0fe5);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2189,7 +2189,7 @@ pub(super) fn FC03D_F1BF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC080_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 58];
+    let mut v = [relift_ir::Value(0); 58];
     const ENC: Encoding = Encoding(0x0fe6);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2250,7 +2250,7 @@ pub(super) fn FC080_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, STATE, TIME.
 pub(super) fn FC088_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 55];
+    let mut v = [relift_ir::Value(0); 55];
     const ENC: Encoding = Encoding(0x0fe7);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2308,7 +2308,7 @@ pub(super) fn FC088_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC090_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 119];
+    let mut v = [relift_ir::Value(0); 119];
     const ENC: Encoding = Encoding(0x0fe8);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2407,7 +2407,7 @@ pub(super) fn FC090_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC098_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 127];
+    let mut v = [relift_ir::Value(0); 127];
     const ENC: Encoding = Encoding(0x0fe9);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2521,7 +2521,7 @@ pub(super) fn FC098_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0A0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 127];
+    let mut v = [relift_ir::Value(0); 127];
     const ENC: Encoding = Encoding(0x0fea);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2636,7 +2636,7 @@ pub(super) fn FC0A0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0A8_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 124];
+    let mut v = [relift_ir::Value(0); 124];
     const ENC: Encoding = Encoding(0x0feb);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2744,7 +2744,7 @@ pub(super) fn FC0A8_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0B0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 160];
+    let mut v = [relift_ir::Value(0); 160];
     const ENC: Encoding = Encoding(0x0fec);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2872,7 +2872,7 @@ pub(super) fn FC0B0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0B8_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 101];
+    let mut v = [relift_ir::Value(0); 101];
     const ENC: Encoding = Encoding(0x0fed);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2976,7 +2976,7 @@ pub(super) fn FC0B8_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0B9_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 103];
+    let mut v = [relift_ir::Value(0); 103];
     const ENC: Encoding = Encoding(0x0fee);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3083,7 +3083,7 @@ pub(super) fn FC0B9_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0BA_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 102];
+    let mut v = [relift_ir::Value(0); 102];
     const ENC: Encoding = Encoding(0x0fef);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3188,7 +3188,7 @@ pub(super) fn FC0BA_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0BB_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 148];
+    let mut v = [relift_ir::Value(0); 148];
     const ENC: Encoding = Encoding(0x0ff0);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3308,7 +3308,7 @@ pub(super) fn FC0BB_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0BC_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 61];
+    let mut v = [relift_ir::Value(0); 61];
     const ENC: Encoding = Encoding(0x0ff1);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3378,7 +3378,7 @@ pub(super) fn FC0BC_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, STATE, TIME.
 pub(super) fn FC0BD_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 54];
+    let mut v = [relift_ir::Value(0); 54];
     const ENC: Encoding = Encoding(0x0ff2);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3436,7 +3436,7 @@ pub(super) fn FC0BD_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0C0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 117];
+    let mut v = [relift_ir::Value(0); 117];
     const ENC: Encoding = Encoding(0x0ff3);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3501,7 +3501,7 @@ pub(super) fn FC0C0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0D0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 177];
+    let mut v = [relift_ir::Value(0); 177];
     const ENC: Encoding = Encoding(0x0ff4);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3604,7 +3604,7 @@ pub(super) fn FC0D0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0D8_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 185];
+    let mut v = [relift_ir::Value(0); 185];
     const ENC: Encoding = Encoding(0x0ff5);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3722,7 +3722,7 @@ pub(super) fn FC0D8_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0E0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 185];
+    let mut v = [relift_ir::Value(0); 185];
     const ENC: Encoding = Encoding(0x0ff6);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3841,7 +3841,7 @@ pub(super) fn FC0E0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0E8_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 182];
+    let mut v = [relift_ir::Value(0); 182];
     const ENC: Encoding = Encoding(0x0ff7);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3953,7 +3953,7 @@ pub(super) fn FC0E8_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0F0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 218];
+    let mut v = [relift_ir::Value(0); 218];
     const ENC: Encoding = Encoding(0x0ff8);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4085,7 +4085,7 @@ pub(super) fn FC0F0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0F8_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 159];
+    let mut v = [relift_ir::Value(0); 159];
     const ENC: Encoding = Encoding(0x0ff9);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4193,7 +4193,7 @@ pub(super) fn FC0F8_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0F9_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 161];
+    let mut v = [relift_ir::Value(0); 161];
     const ENC: Encoding = Encoding(0x0ffa);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4304,7 +4304,7 @@ pub(super) fn FC0F9_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0FA_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 160];
+    let mut v = [relift_ir::Value(0); 160];
     const ENC: Encoding = Encoding(0x0ffb);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4413,7 +4413,7 @@ pub(super) fn FC0FA_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0FB_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 206];
+    let mut v = [relift_ir::Value(0); 206];
     const ENC: Encoding = Encoding(0x0ffc);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4537,7 +4537,7 @@ pub(super) fn FC0FB_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC0FC_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 99];
+    let mut v = [relift_ir::Value(0); 99];
     const ENC: Encoding = Encoding(0x0ffd);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4643,7 +4643,7 @@ pub(super) fn FC0FC_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC100_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 119];
+    let mut v = [relift_ir::Value(0); 119];
     const ENC: Encoding = Encoding(0x0ffe);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4709,7 +4709,7 @@ pub(super) fn FC100_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC108_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 213];
+    let mut v = [relift_ir::Value(0); 213];
     const ENC: Encoding = Encoding(0x0fff);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4838,7 +4838,7 @@ pub(super) fn FC108_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC110_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 113];
+    let mut v = [relift_ir::Value(0); 113];
     const ENC: Encoding = Encoding(0x1000);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4916,7 +4916,7 @@ pub(super) fn FC110_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC118_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 123];
+    let mut v = [relift_ir::Value(0); 123];
     const ENC: Encoding = Encoding(0x1001);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5012,7 +5012,7 @@ pub(super) fn FC118_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC120_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 123];
+    let mut v = [relift_ir::Value(0); 123];
     const ENC: Encoding = Encoding(0x1002);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5109,7 +5109,7 @@ pub(super) fn FC120_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC128_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 118];
+    let mut v = [relift_ir::Value(0); 118];
     const ENC: Encoding = Encoding(0x1003);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5196,7 +5196,7 @@ pub(super) fn FC128_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC130_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 154];
+    let mut v = [relift_ir::Value(0); 154];
     const ENC: Encoding = Encoding(0x1004);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5303,7 +5303,7 @@ pub(super) fn FC130_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC138_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 104];
+    let mut v = [relift_ir::Value(0); 104];
     const ENC: Encoding = Encoding(0x1005);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5382,7 +5382,7 @@ pub(super) fn FC138_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC139_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 106];
+    let mut v = [relift_ir::Value(0); 106];
     const ENC: Encoding = Encoding(0x1006);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5464,7 +5464,7 @@ pub(super) fn FC139_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, STATE, TIME.
 pub(super) fn FC13A_F1FE(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 67];
+    let mut v = [relift_ir::Value(0); 67];
     const ENC: Encoding = Encoding(0x1007);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5524,7 +5524,7 @@ pub(super) fn FC13A_F1FE(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, STATE, TIME.
 pub(super) fn FC13C_F1FC(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 59];
+    let mut v = [relift_ir::Value(0); 59];
     const ENC: Encoding = Encoding(0x1008);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5584,7 +5584,7 @@ pub(super) fn FC13C_F1FC(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC140_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 50];
+    let mut v = [relift_ir::Value(0); 50];
     const ENC: Encoding = Encoding(0x1009);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5638,7 +5638,7 @@ pub(super) fn FC140_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC148_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 76];
+    let mut v = [relift_ir::Value(0); 76];
     const ENC: Encoding = Encoding(0x100a);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5732,7 +5732,7 @@ pub(super) fn FC148_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC150_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 177];
+    let mut v = [relift_ir::Value(0); 177];
     const ENC: Encoding = Encoding(0x100b);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5862,7 +5862,7 @@ pub(super) fn FC150_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC158_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 185];
+    let mut v = [relift_ir::Value(0); 185];
     const ENC: Encoding = Encoding(0x100c);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6007,7 +6007,7 @@ pub(super) fn FC158_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC160_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 185];
+    let mut v = [relift_ir::Value(0); 185];
     const ENC: Encoding = Encoding(0x100d);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6153,7 +6153,7 @@ pub(super) fn FC160_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC168_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 182];
+    let mut v = [relift_ir::Value(0); 182];
     const ENC: Encoding = Encoding(0x100e);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6292,7 +6292,7 @@ pub(super) fn FC168_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC170_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 218];
+    let mut v = [relift_ir::Value(0); 218];
     const ENC: Encoding = Encoding(0x100f);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6451,7 +6451,7 @@ pub(super) fn FC170_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC178_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 154];
+    let mut v = [relift_ir::Value(0); 154];
     const ENC: Encoding = Encoding(0x1010);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6594,7 +6594,7 @@ pub(super) fn FC178_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC179_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 156];
+    let mut v = [relift_ir::Value(0); 156];
     const ENC: Encoding = Encoding(0x1011);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6740,7 +6740,7 @@ pub(super) fn FC179_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC188_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 63];
+    let mut v = [relift_ir::Value(0); 63];
     const ENC: Encoding = Encoding(0x1012);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6814,7 +6814,7 @@ pub(super) fn FC188_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC190_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 169];
+    let mut v = [relift_ir::Value(0); 169];
     const ENC: Encoding = Encoding(0x1013);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6942,7 +6942,7 @@ pub(super) fn FC190_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC198_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 177];
+    let mut v = [relift_ir::Value(0); 177];
     const ENC: Encoding = Encoding(0x1014);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7085,7 +7085,7 @@ pub(super) fn FC198_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC1A0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 177];
+    let mut v = [relift_ir::Value(0); 177];
     const ENC: Encoding = Encoding(0x1015);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7229,7 +7229,7 @@ pub(super) fn FC1A0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC1A8_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 174];
+    let mut v = [relift_ir::Value(0); 174];
     const ENC: Encoding = Encoding(0x1016);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7366,7 +7366,7 @@ pub(super) fn FC1A8_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC1B0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 210];
+    let mut v = [relift_ir::Value(0); 210];
     const ENC: Encoding = Encoding(0x1017);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7523,7 +7523,7 @@ pub(super) fn FC1B0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC1B8_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 146];
+    let mut v = [relift_ir::Value(0); 146];
     const ENC: Encoding = Encoding(0x1018);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7663,7 +7663,7 @@ pub(super) fn FC1B8_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC1B9_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 148];
+    let mut v = [relift_ir::Value(0); 148];
     const ENC: Encoding = Encoding(0x1019);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7806,7 +7806,7 @@ pub(super) fn FC1B9_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC1C0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 121];
+    let mut v = [relift_ir::Value(0); 121];
     const ENC: Encoding = Encoding(0x101a);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7871,7 +7871,7 @@ pub(super) fn FC1C0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC1D0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 181];
+    let mut v = [relift_ir::Value(0); 181];
     const ENC: Encoding = Encoding(0x101b);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7974,7 +7974,7 @@ pub(super) fn FC1D0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC1D8_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 189];
+    let mut v = [relift_ir::Value(0); 189];
     const ENC: Encoding = Encoding(0x101c);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8092,7 +8092,7 @@ pub(super) fn FC1D8_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC1E0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 189];
+    let mut v = [relift_ir::Value(0); 189];
     const ENC: Encoding = Encoding(0x101d);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8211,7 +8211,7 @@ pub(super) fn FC1E0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC1E8_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 186];
+    let mut v = [relift_ir::Value(0); 186];
     const ENC: Encoding = Encoding(0x101e);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8323,7 +8323,7 @@ pub(super) fn FC1E8_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC1F0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 222];
+    let mut v = [relift_ir::Value(0); 222];
     const ENC: Encoding = Encoding(0x101f);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8455,7 +8455,7 @@ pub(super) fn FC1F0_F1F8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC1F8_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 163];
+    let mut v = [relift_ir::Value(0); 163];
     const ENC: Encoding = Encoding(0x1020);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8563,7 +8563,7 @@ pub(super) fn FC1F8_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC1F9_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 165];
+    let mut v = [relift_ir::Value(0); 165];
     const ENC: Encoding = Encoding(0x1021);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8674,7 +8674,7 @@ pub(super) fn FC1F9_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC1FA_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 164];
+    let mut v = [relift_ir::Value(0); 164];
     const ENC: Encoding = Encoding(0x1022);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8783,7 +8783,7 @@ pub(super) fn FC1FA_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC1FB_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 210];
+    let mut v = [relift_ir::Value(0); 210];
     const ENC: Encoding = Encoding(0x1023);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8907,7 +8907,7 @@ pub(super) fn FC1FB_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn FC1FC_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 102];
+    let mut v = [relift_ir::Value(0); 102];
     const ENC: Encoding = Encoding(0x1024);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
