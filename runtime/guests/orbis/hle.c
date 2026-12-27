@@ -125,9 +125,12 @@ static _Noreturn void shader_miss(const rl_orbis_pm4 *p, const rl_orbis_pm4_disp
             hash = (hash ^ word[i]) * UINT64_C(1099511628211);
         n += sizeof word;
     }
-    rl_orbis_stop("orbis-agc", "%s: compute at %#" PRIx64 ", code hash fnv1a64=%016" PRIx64
-                              " (%zu bytes%s), RSRC1=%#x RSRC2=%#x, dispatch at %#" PRIx64,
-                  reason, pc, hash, n, !n ? ", unreadable" : n == bytes ? "" : ", prefix", rl_orbis_pm4_reg(p, 0x2e12), rl_orbis_pm4_reg(p, 0x2e13), d->addr);
+    char detail[320];
+    snprintf(detail, sizeof detail, "compute at %#" PRIx64 ", code hash fnv1a64=%016" PRIx64
+             " (%zu bytes%s), RSRC1=%#x RSRC2=%#x, dispatch at %#" PRIx64,
+             pc, hash, n, !n ? ", unreadable" : n == bytes ? "" : ", prefix",
+             rl_orbis_pm4_reg(p, 0x2e12), rl_orbis_pm4_reg(p, 0x2e13), d->addr);
+    rl_orbis_stop_private("orbis-agc", reason, detail);
 }
 
 static bool agc_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)

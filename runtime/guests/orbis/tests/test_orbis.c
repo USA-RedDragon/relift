@@ -2613,6 +2613,8 @@ TEST(orbis_only_gfx10_registers_compute_before_guest_entry)
     CHECK_EQ(rl_orbis_run(&p), 64 + 9);
 }
 
+static void private_gpu_report(const char *dir, char *text, size_t capacity);
+
 TEST(orbis_gfx10_submit_dcb_import)
 {
     static const uint32_t code[] = { 0x7e080202, 0xdc708000, 0x00000400, 0xbf810000 };
@@ -2680,8 +2682,15 @@ TEST(orbis_gfx10_submit_dcb_import)
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "orbis-pm4"));
     memcpy(g_data + (WORDS - DATA), commands, sizeof commands);
     g_data[SHADER - DATA] ^= 1;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "AOT shader"));
-    CHECK(strstr(out, "code hash") && strstr(out, "compute") && strstr(out, "RSRC1") && strstr(out, "RSRC2"));
+    T_SCOPED_DIR(miss_dir);
+    CHECK(t_scoped_dir_make(&miss_dir, "missXXXXXX"));
+    run_args miss = { &p, miss_dir.path };
+    CHECK(in_child(run_it, &miss, out, sizeof out) > 0 && strstr(out, "AOT shader"));
+    CHECK(!strstr(out, "fnv1a64") && !strstr(out, "compute at") && !strstr(out, "dispatch at") && !strstr(out, "RSRC1"));
+    char report[16384] = { 0 };
+    private_gpu_report(miss_dir.path, report, sizeof report);
+    CHECK(strstr(report, "compute at") && strstr(report, "code hash fnv1a64=") && strstr(report, "dispatch at") &&
+          strstr(report, "RSRC1") && strstr(report, "RSRC2"));
     g_data[SHADER - DATA] ^= 1;
     rl_orbis_compute table[] = { kernel, kernel };
     p.kernels = table;
