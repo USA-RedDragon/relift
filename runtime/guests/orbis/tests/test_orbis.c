@@ -4367,6 +4367,29 @@ static void submit_graphics(enum graphics_feature feature)
     uint8_t *regs = draw + 36 + sizeof params;
     if (feature == GFX_FLAT_RAW) {
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        uint16_t ids[66];
+        for (unsigned i = 0; i < 66; i++)
+            ids[i] = (i + 2) % 3;
+        memcpy(g_data + (SHADER - DATA) + 0x300, ids, sizeof ids);
+        uint32_t indexed[] = { 0xC0017A00, 0x20000243, 0, 0xC0042700, 66, SHADER + 0x300, 0, 66, 0 };
+        uint32_t index_count = flat_count + 6;
+        memcpy(g_data + (DCB - DATA) + 8, &index_count, 4);
+        memcpy(regs, indexed, sizeof indexed);
+        memcpy(regs + sizeof indexed, commands + prefix + 3, 32);
+        g_data[0x64] = 2;
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "%s", out);
+        CHECK_EQ(rc, 33);
+        g_data[WORDS - DATA + 4] = 2;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        g_data[WORDS - DATA + 4] = 1;
+        g_data[0x64] = 0;
+        memcpy(g_data + (DCB - DATA) + 8, &flat_count, 4);
+        memcpy(regs, commands + prefix, 44);
+        regs[4] = 66;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        regs[4] = 3;
         for (unsigned extra = 1; extra <= 31; extra += 30) {
             flat[0].requirements |= extra << 8;
             CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_VS_OUT_CONFIG"));
@@ -4518,9 +4541,9 @@ static void submit_graphics(enum graphics_feature feature)
             memcpy(end + sizeof strip, commands + prefix, 44);
             end[sizeof strip + 4] = 6;
             rc = in_child(run_it, &a, out, sizeof out);
-            if (!strstr(out, "NGG requires a non-indexed triangle list"))
+            if (!strstr(out, "NGG requires a complete triangle list without restart"))
                 fprintf(stderr, "%s", out);
-            CHECK(rc > 0 && strstr(out, "NGG requires a non-indexed triangle list") && strstr(out, "unsupported NGG triangle strip"));
+            CHECK(rc > 0 && strstr(out, "NGG requires a complete triangle list without restart") && strstr(out, "unsupported NGG triangle strip"));
             return;
         }
     }

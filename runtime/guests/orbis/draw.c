@@ -1492,7 +1492,13 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     /** @brief Mesa d31140da radv_shader.c:1900, gfx103.json: GFX10 supplies InstanceID in v3. */
     if (!ngg && d->instances > 1 && ((rl_orbis_pm4_reg(p, 0x2C4A) >> 24) & 3) != 3)
         return rl_orbis_pm4_fail(p, k, "instanced VS requires VGPR_COMP_CNT=3");
-    if (ngg && d->instances != 1)
+    /** @brief A passthrough with PARAM0 has no layer export or instance input.
+     * The proven body depends only on v5, constants and immutable V# reads.
+     * Reuse and partitioning into nonempty single-wave groups cannot change
+     * any output. PRIM forwards the hardware connectivity unchanged. */
+    uint32_t pure = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0;
+    bool independent = ngg && pair->vertex && (pair->vertex->requirements & pure) == pure;
+    if (ngg && d->instances != 1 && (!independent || !d->instances))
         rl_orbis_pm4_fail(p, k, "NGG layer export requires exactly one instance at base zero");
     if (ngg && pair->vertex) {
         uint32_t flags = pair->vertex->requirements;
@@ -1503,16 +1509,18 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             rl_orbis_pm4_fail(p, k, "unsupported NGG requirements %#x", flags);
         if (!flags && d->count != 3)
             rl_orbis_pm4_fail(p, k, "NGG single triangle requires three vertices");
-        if (d->opcode != RL_PM4_DRAW_INDEX_AUTO || !d->count || d->count % 3 || d->primitive != RL_ORBIS_PRIM_TRIANGLES)
-            rl_orbis_pm4_fail(p, k, "NGG requires a non-indexed triangle list");
+        if (!d->count || d->count % 3 || d->primitive != RL_ORBIS_PRIM_TRIANGLES || d->restart)
+            rl_orbis_pm4_fail(p, k, "NGG requires a complete triangle list without restart");
+        if (!independent && d->opcode != RL_PM4_DRAW_INDEX_AUTO)
+            rl_orbis_pm4_fail(p, k, "NGG indexed vertex reuse or grouping not proven unobservable");
         if (d->count > 3 || (flags & RL_ORBIS_GS_PARAM0)) {
             /** @brief Mesa ac_shader_util.c and radv_shader_graphics.c: GFX10.3
-             * needs at least 29 ES slots. Bound both launches to one wave;
-             * each complete non-indexed triangle supplies ES and GS lanes. */
+             * needs at least 29 ES slots. Bound each group to one wave. */
             uint32_t ge = rl_orbis_pm4_reg(p, 0xC25B);
             uint32_t prims = ge & 511, verts = (ge >> 9) & 511, wave = pair->vertex->wave_size;
-            if (ge >> 18 || verts < 29 || verts > wave || prims > wave || verts < d->count || prims < d->count / 3)
-                rl_orbis_pm4_fail(p, k, "unsupported NGG GE_CNTL for vertex count or wave size");
+            if (ge >> 18 || verts < 29 || verts > wave || !prims || prims > wave ||
+                (!independent && (verts < d->count || prims < d->count / 3)))
+                rl_orbis_pm4_fail(p, k, "unsupported NGG GE_CNTL: single-wave grouping not proven");
             if (rl_orbis_pm4_reg(p, 0xA1FF) != verts)
                 rl_orbis_pm4_fail(p, k, "NGG GE_MAX_OUTPUT_PER_SUBGROUP != VERT_GRP_SIZE");
             if (rl_orbis_pm4_reg(p, 0xA291) != (verts | (prims << 11) | (prims << 22)))
