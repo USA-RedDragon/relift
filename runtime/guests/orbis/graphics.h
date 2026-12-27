@@ -9,6 +9,7 @@
 
 typedef struct rl_orbis_graphics_pair {
     const rl_orbis_graphics *vertex, *pixel;
+    const rl_orbis_graphics *diagnostic_vertex, *diagnostic_pixel;
     char error[2048];
 } rl_orbis_graphics_pair;
 

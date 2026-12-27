@@ -2579,6 +2579,30 @@ TEST(orbis_gfx10_submit_dcb_import)
     CHECK_EQ(rc, 33);
 }
 
+static void private_gpu_report(const char *dir, char *text, size_t capacity)
+{
+    DIR *files = opendir(dir);
+    CHECK(files != NULL);
+    unsigned count = 0;
+    struct dirent *e;
+    while ((e = readdir(files))) {
+        if (strncmp(e->d_name, "relift-stop-", 12))
+            continue;
+        char path[PATH_MAX + 256];
+        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        struct stat st;
+        CHECK_EQ(stat(path, &st), 0);
+        CHECK_EQ(st.st_mode & 0777, 0600);
+        FILE *file = fopen(path, "rb");
+        CHECK(file != NULL);
+        text[fread(text, 1, capacity - 1, file)] = 0;
+        fclose(file);
+        count++;
+    }
+    closedir(files);
+    CHECK_EQ(count, 1);
+}
+
 /** @brief Synthetic stages and SPIR-V from cargo run -p relift-gpu-amdgpu --example orbis_graphics. */
 TEST(orbis_gfx10_submit_graphics)
 {
@@ -2980,6 +3004,23 @@ TEST(orbis_gfx10_submit_graphics)
     stages[1].requirements |= RL_ORBIS_PS_COMBINED_SAMPLER;
     image[0x5C] = 1;
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    uint32_t bad_sample[sizeof sample / 4];
+    memcpy(bad_sample, sample, sizeof sample);
+    bad_sample[13] ^= 1;
+    bad_sample[18] |= 7;
+    bad_sample[19] = 1;
+    memcpy(image + (tail - g_data), bad_sample, sizeof bad_sample);
+    T_SCOPED_DIR(private_dir);
+    CHECK(t_scoped_dir_make(&private_dir, "drawXXXXXX"));
+    run_args refused = { &p, private_dir.path };
+    CHECK(in_child(run_it, &refused, out, sizeof out) > 0 && strstr(out, "DST_SEL") && strstr(out, "CLAMP_X") &&
+          strstr(out, "sampler LOD") && !strstr(out, "texture.type=") && !strstr(out, "topology=") && !strstr(out, "fnv1a64"));
+    char detail[16384] = { 0 };
+    private_gpu_report(private_dir.path, detail, sizeof detail);
+    CHECK(strstr(detail, "texture.type=9 format=56 tiling=0 mip_count=1") && strstr(detail, "sampler.clamp=7,2,0") &&
+          strstr(detail, "pixel.fnv1a64=") && strstr(detail, "ngg.fnv1a64=") && strstr(detail, "topology=4") &&
+          strstr(detail, "target0.format=") && strstr(detail, "depth.format=") && strstr(detail, "blend0.enable="));
+    memcpy(image + (tail - g_data), sample, sizeof sample);
     static const uint32_t formats[] = { 169, 171, 173, 181, 175, 177 };
     uint32_t bc[sizeof sample / sizeof *sample];
     memcpy(bc, sample, sizeof bc);

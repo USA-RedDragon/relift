@@ -68,6 +68,13 @@ void rl_orbis_set_bits(unsigned bits) { g_want_bits = bits; }
 
 void rl_orbis_set_stop_hook(void (*hook)(const char *kind, const char *text)) { g_stop_hook = hook; }
 
+_Noreturn void rl_orbis_stop_private(const char *kind, const char *summary, const char *detail)
+{
+    if (g_stop_hook)
+        g_stop_hook(kind, summary);
+    rl_stop_local(kind, summary, detail);
+}
+
 _Noreturn void rl_orbis_stop(const char *kind, const char *fmt, ...)
 {
     char text[900];
@@ -97,8 +104,6 @@ _Noreturn void rl_orbis_stop_import_args(const uint64_t args[6], const char *kin
 {
     char summary[192];
     snprintf(summary, sizeof summary, "%s: %s", name, reason);
-    if (g_stop_hook)
-        g_stop_hook(kind, summary);
     static const char *const regs[] = { "rdi", "rsi", "rdx", "rcx", "r8", "r9" };
     static const char hex[] = "0123456789abcdef";
     char detail[1200];
@@ -119,7 +124,7 @@ _Noreturn void rl_orbis_stop_import_args(const uint64_t args[6], const char *kin
         used += (size_t)written;
     }
     detail[used] = 0;
-    rl_stop_local(kind, summary, detail);
+    rl_orbis_stop_private(kind, summary, detail);
 }
 
 rl_vm *rl_orbis_vm(void) { return &g_vm; }

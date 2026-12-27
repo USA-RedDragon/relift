@@ -176,7 +176,7 @@ static bool event_write(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
                              word & 63, (word >> 8) & 15, k->count, k->header & 0xFF, word & ~0xF3Fu);
 }
 
-static bool direct_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+static bool decode_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
     bool offset = k->opcode == RL_PM4_DRAW_INDEX_OFFSET_2;
     bool indexed = k->opcode != RL_PM4_DRAW_INDEX_AUTO;
@@ -212,6 +212,31 @@ static bool direct_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     if (k->body[3] > k->body[0])
         rl_orbis_pm4_fail(p, k, "DRAW_INDEX_2 count %u exceeds MAX_SIZE %u", k->body[3], k->body[0]);
     return rl_orbis_pm4_draw_index_2(p, k);
+}
+
+static bool direct_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    if (decode_draw(p, k))
+        return true;
+    uint32_t z = rl_orbis_pm4_reg(p, 0xA010), ctrl = rl_orbis_pm4_reg(p, 0xA200);
+    rl_orbis_pm4_detail(p, "topology=%u index_type=%u instances=%u indexed=%u",
+                      rl_orbis_pm4_reg(p, 0xC242), rl_orbis_pm4_reg(p, 0xC243), rl_orbis_pm4_reg(p, 0xC24D),
+                      k->opcode != RL_PM4_DRAW_INDEX_AUTO);
+    rl_orbis_pm4_detail(p, "depth.format=%u tiling=%u test=%u write=%u compare=%u stencil=%u",
+                      z & 3, (z >> 4) & 31, (ctrl >> 1) & 1, (ctrl >> 2) & 1, (ctrl >> 4) & 7, ctrl & 1);
+    for (unsigned i = 0; i < 8; i++) {
+        uint32_t mask = (rl_orbis_pm4_reg(p, 0xA08E) >> (4 * i)) & 15;
+        if (i && !mask)
+            continue;
+        uint32_t info = rl_orbis_pm4_reg(p, 0xA31C + 15 * i), b = rl_orbis_pm4_reg(p, 0xA1E0 + i);
+        uint32_t alpha = b & (1u << 29) ? b >> 16 : b;
+        rl_orbis_pm4_detail(p, "target%u.format=%u tiling=%u type=%u mask=%u", i, (info >> 2) & 31,
+                          (rl_orbis_pm4_reg(p, 0xA3B8 + i) >> 14) & 31, (info >> 8) & 7, mask);
+        rl_orbis_pm4_detail(p, "blend%u.enable=%u rgb_src=%u rgb_dst=%u rgb_op=%u alpha_src=%u alpha_dst=%u alpha_op=%u",
+                          i, (b >> 30) & 1, b & 31, (b >> 8) & 31, (b >> 5) & 7,
+                          alpha & 31, (alpha >> 8) & 31, (alpha >> 5) & 7);
+    }
+    return false;
 }
 
 /** @brief Mesa ac_cmdbuf.h and radv_cmd_buffer.c: the indexed packet

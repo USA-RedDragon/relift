@@ -8,6 +8,7 @@
 #include "surface_gfx10.h"
 #include "vkdev.h"
 #include "vkg_types.h"
+#include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -779,17 +780,66 @@ static void check_targets(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
             rl_orbis_pm4_fail(p, k, "unsupported extra color target %u", i);
 }
 
-bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
+static void shader_identity(rl_orbis_pm4 *p, const char *name, uint32_t reg,
+                            const rl_orbis_graphics *stage)
 {
-    rl_orbis_graphics_pair pair;
-    const char *error = rl_orbis_graphics_select(program, p, &pair);
-    if (error)
+    uint64_t hi = rl_orbis_pm4_reg(p, reg + 1);
+    uint64_t pc = (hi << 40) | ((uint64_t)rl_orbis_pm4_reg(p, reg) << 8);
+    uint64_t hash = UINT64_C(14695981039346656037);
+    size_t n = 0;
+    if (stage) {
+        const uint8_t *code = (const uint8_t *)stage->code;
+        while (n < stage->code_bytes)
+            hash = (hash ^ code[n++]) * UINT64_C(1099511628211);
+    } else if (hi <= 255 && pc) {
+        uint8_t word[4];
+        while (n < 256 && p->read(pc + n, word, sizeof word)) {
+            for (unsigned i = 0; i < sizeof word; i++)
+                hash = (hash ^ word[i]) * UINT64_C(1099511628211);
+            n += sizeof word;
+        }
+    }
+    if (n)
+        rl_orbis_pm4_detail(p, "%s.fnv1a64=%016" PRIx64 " %s=%zu", name, hash, stage ? "bytes" : "prefix_bytes", n);
+    else
+        rl_orbis_pm4_detail(p, "%s.hash=unavailable", name);
+}
+
+static void resources(rl_orbis_pm4 *p, const rl_orbis_graphics_pair *pair)
+{
+    bool ngg = (rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13)) != 0;
+    shader_identity(p, ngg ? "ngg" : "vertex", ngg ? 0x2CC8 : 0x2C48, pair->diagnostic_vertex);
+    const rl_orbis_graphics *ps = pair->diagnostic_pixel;
+    shader_identity(p, "pixel", 0x2C08, ps);
+    if (!ps || !(ps->requirements & RL_ORBIS_PS_TEXTURE) || ps->user_sgprs < 12) {
+        const char *state = ps && !(ps->requirements & RL_ORBIS_PS_TEXTURE) ? "none" : "unresolved";
+        rl_orbis_pm4_detail(p, "texture=%s sampler=%s", state, state);
+        return;
+    }
+    uint32_t t = rl_orbis_pm4_reg(p, 0x2C0F), type = t >> 28, base = (t >> 12) & 15, last = (t >> 16) & 15;
+    uint32_t s = rl_orbis_pm4_reg(p, 0x2C14), filter = rl_orbis_pm4_reg(p, 0x2C16);
+    rl_orbis_pm4_detail(p, "texture.type=%u format=%u tiling=%u mip_count=%u base=%u last=%u",
+                      type, (rl_orbis_pm4_reg(p, 0x2C0D) >> 20) & 511, (t >> 20) & 31,
+                      type >= 14 ? 1 : last < base ? 0 : last - base + 1, base, last);
+    rl_orbis_pm4_detail(p, "sampler.clamp=%u,%u,%u mag=%u min=%u z=%u mip=%u",
+                      s & 7, (s >> 3) & 7, (s >> 6) & 7, (filter >> 20) & 3, (filter >> 22) & 3,
+                      (filter >> 24) & 3, (filter >> 26) & 3);
+}
+
+static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
+                         const rl_orbis_pm4_draw *d, rl_orbis_graphics_pair *pair)
+{
+    const char *error = rl_orbis_graphics_select(program, p, pair);
+    if (error) {
         rl_orbis_pm4_fail(p, k, "%s", error);
+        pair->vertex = pair->diagnostic_vertex;
+        pair->pixel = pair->diagnostic_pixel;
+    }
     bool ngg = (rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13)) != 0;
     if (ngg && d->instances != 1)
         rl_orbis_pm4_fail(p, k, "NGG layer export requires exactly one instance at base zero");
-    if (ngg && pair.vertex) {
-        uint32_t flags = pair.vertex->requirements;
+    if (ngg && pair->vertex) {
+        uint32_t flags = pair->vertex->requirements;
         if ((flags & RL_ORBIS_GS_RAW_BUFFER) && !(flags & RL_ORBIS_GS_VERTEX_PASSTHROUGH))
             rl_orbis_pm4_fail(p, k, "GS_RAW_BUFFER needs passthrough");
         if (flags & ~(RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW | RL_ORBIS_GS_RAW_BUFFER))
@@ -803,7 +853,7 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
              * needs at least 29 ES slots. Bound both launches to one wave;
              * each complete non-indexed triangle supplies ES and GS lanes. */
             uint32_t ge = rl_orbis_pm4_reg(p, 0xC25B);
-            uint32_t prims = ge & 511, verts = (ge >> 9) & 511, wave = pair.vertex->wave_size;
+            uint32_t prims = ge & 511, verts = (ge >> 9) & 511, wave = pair->vertex->wave_size;
             if (ge >> 18 || verts < 29 || verts > wave || prims > wave || verts < d->count || prims < d->count / 3)
                 rl_orbis_pm4_fail(p, k, "unsupported NGG GE_CNTL %#x for %u vertices wave%u", ge, d->count, wave);
             if (rl_orbis_pm4_reg(p, 0xA1FF) != verts)
@@ -814,11 +864,11 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     }
     if (ngg && rl_orbis_pm4_reg(p, 0xA2A5))
         rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
-    uint32_t req = pair.pixel ? pair.pixel->requirements : 0;
+    uint32_t req = pair->pixel ? pair->pixel->requirements : 0;
     bool param = (req & (RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PERSP_PARAM0)) != 0;
     bool ar = req == (RL_ORBIS_PS_NO_LIVE_INPUTS | RL_ORBIS_PS_AR_TO_RG);
     if (ar) {
-        if (pair.pixel->color_format != 3)
+        if (pair->pixel->color_format != 3)
             rl_orbis_pm4_fail(p, k, "32_AR requirements need SPI_SHADER_COL_FORMAT 3");
         req &= ~RL_ORBIS_PS_AR_TO_RG;
     }
@@ -831,12 +881,12 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
         rl_orbis_pm4_fail(p, k, "unsupported RL_ORBIS_PS_3D combination");
     bool combined = volume || req == (point | RL_ORBIS_PS_COMBINED_SAMPLER);
     bool sampled = req == point || combined;
-    if (sampled && (pair.pixel->user_sgprs < 12 || pair.pixel->ps_input_addr != 0x302 || pair.pixel->color_format != 4))
+    if (sampled && (pair->pixel->user_sgprs < 12 || pair->pixel->ps_input_addr != 0x302 || pair->pixel->color_format != 4))
         rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
-    if (pair.pixel && !sampled && !param &&
-        ((req & ~RL_ORBIS_PS_NO_LIVE_INPUTS) || (pair.pixel->ps_input_addr && req != RL_ORBIS_PS_NO_LIVE_INPUTS)))
+    if (pair->pixel && !sampled && !param &&
+        ((req & ~RL_ORBIS_PS_NO_LIVE_INPUTS) || (pair->pixel->ps_input_addr && req != RL_ORBIS_PS_NO_LIVE_INPUTS)))
         rl_orbis_pm4_fail(p, k, "unsupported live pixel inputs or resources: SPI_PS_INPUT_ADDR %#x, requirements %#x",
-                                 pair.pixel->ps_input_addr, pair.pixel->requirements);
+                                 pair->pixel->ps_input_addr, pair->pixel->requirements);
     unsigned format = rl_orbis_pm4_reg(p, 0xA1C5);
     unsigned mask = rl_orbis_pm4_reg(p, 0xA08F);
     bool match = false;
@@ -862,28 +912,40 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
         rl_orbis_pm4_fail(p, k, "unsupported SPI_SHADER_COL_FORMAT %#x or CB_SHADER_MASK %#x for target", format, mask);
     uint32_t abi[2][36] = { 0 };
     rl_orbis_texture texture = { .combined = combined, .volume = volume };
-    if (pair.pixel) {
-        for (unsigned i = 0; i < pair.pixel->user_sgprs; i++)
+    if (pair->pixel) {
+        for (unsigned i = 0; i < pair->pixel->user_sgprs; i++)
             abi[1][i] = rl_orbis_pm4_reg(p, 0x2C0C + i);
-        if (sampled && pair.pixel->user_sgprs >= 12)
+        if (sampled && pair->pixel->user_sgprs >= 12)
             sampled_image(p, k, abi[1], d, &texture);
     }
+    uint32_t raw_bytes = 0;
+    if (pair->vertex) {
+        for (unsigned i = 0; i < pair->vertex->user_sgprs; i++)
+            abi[0][i] = rl_orbis_pm4_reg(p, (ngg ? 0x2C8C : 0x2C4C) + i);
+        raw_window(p, k, d, pair->vertex, abi[0], &raw_bytes);
+    }
+    if (pair->pixel)
+        raw_window(p, k, d, pair->pixel, abi[1], &raw_bytes);
     if (p->error[0]) {
         check_targets(p, k, d);
         return false;
     }
-    for (unsigned i = 0; i < pair.vertex->user_sgprs; i++)
-        abi[0][i] = rl_orbis_pm4_reg(p, (ngg ? 0x2C8C : 0x2C4C) + i);
-    uint32_t raw_bytes = 0;
-    if (!raw_window(p, k, d, pair.vertex, abi[0], &raw_bytes) || !raw_window(p, k, d, pair.pixel, abi[1], &raw_bytes))
-        return false;
-    rl_orbis_draw_programs modules = { pair.vertex->spv, pair.pixel->spv, pair.vertex->spv_bytes, pair.pixel->spv_bytes,
+    rl_orbis_draw_programs modules = { pair->vertex->spv, pair->pixel->spv, pair->vertex->spv_bytes, pair->pixel->spv_bytes,
                                        rl_vkdev(), abi, sampled ? &texture : NULL, raw_bytes };
     if ((req & RL_ORBIS_PS_PERSP_PARAM0) && !perspective)
         return rl_orbis_pm4_fail(p, k, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric, Vulkan 1.2 and FP32 RTE and signed zero/Inf/NaN preservation");
     if (!writable_stages)
         return rl_orbis_pm4_fail(p, k, "graphics ABI requires Vulkan vertex and fragment stores");
     return rl_orbis_draw_execute(&modules, p, k, d);
+}
+
+bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
+{
+    rl_orbis_graphics_pair diagnostic;
+    if (catalog_draw(program, p, k, d, &diagnostic))
+        return true;
+    resources(p, &diagnostic);
+    return false;
 }
 
 bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)

@@ -210,6 +210,7 @@ struct rl_orbis_pm4 {
     uint64_t packets;
     /** @brief The first failed packet, including independent GFX10 draw issues. */
     char error[16384];
+    char detail[16384];
     /** @brief One packet body. */
     uint32_t body[RL_ORBIS_PM4_MAX_BODY];
     void (*diagnose_draw)(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
@@ -228,6 +229,7 @@ bool rl_orbis_pm4_run(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords);
 void rl_orbis_pm4_submit(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords);
 /** @brief Records the walk's failure at the packet k and gives false. */
 bool rl_orbis_pm4_fail(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const char *fmt, ...) RL_PRINTF(3, 4);
+void rl_orbis_pm4_detail(rl_orbis_pm4 *p, const char *fmt, ...) RL_PRINTF(2, 3);
 
 /** @brief The register at dword offset reg (byte offset / 4) in any space, 0 outside the profile's ranges. */
 uint32_t rl_orbis_pm4_reg(const rl_orbis_pm4 *p, uint32_t reg);

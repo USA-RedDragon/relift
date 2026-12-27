@@ -120,7 +120,7 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
     if (!ps && (stages & ~0xE78000u) != (ngg ? 0x02002010u : 0))
         issue(pair, "VGT_SHADER_STAGES_EN");
     const rl_orbis_graphics *found = NULL;
-    unsigned different = 0;
+    unsigned different = 0, candidates = 0;
     for (size_t i = 0; program->graphics && i < program->graphics_count; i++) {
         const rl_orbis_graphics *v = &program->graphics[i];
         if (v->stage != stage || hi > 255)
@@ -137,7 +137,14 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             issue(pair, "invalid AOT module");
         if (found)
             issue(pair, "ambiguous AOT shader");
+        candidates++;
         found = v;
+    }
+    if (candidates == 1 && users <= 32) {
+        if (ps)
+            pair->diagnostic_pixel = found;
+        else
+            pair->diagnostic_vertex = found;
     }
     if (ngg)
         ngg_outputs(p, r2, pair, found && (found->requirements & RL_ORBIS_GS_PARAM0));

@@ -256,6 +256,8 @@ TEST(pm4_gfx10_draw_reports_independent_state_without_addresses)
     memcpy(g_mem, words, sizeof words);
     CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
     CHECK_EQ(s.draws, 0);
+    CHECK(strstr(p->detail, "topology=55 index_type=0 instances=0") && strstr(p->detail, "target0.format=10 tiling=27") &&
+          strstr(p->detail, "depth.format=3 tiling=31") && strstr(p->detail, "blend0.enable=0"));
     const char *fields[] = { "USE_OPAQUE", "INDEX_BASE_HI", "MAX_SIZE", "VGT_PRIMITIVE_TYPE", "PROVOKING_VTX_LAST",
                              "UCP_ENA", "CB_COLOR0_INFO.DCC_ENABLE", "FAST_CLEAR", "CB_COLOR1_INFO.DCC_ENABLE",
                              "STENCIL_ENABLE", "HTILE", "NUM_SAMPLES",
@@ -264,6 +266,12 @@ TEST(pm4_gfx10_draw_reports_independent_state_without_addresses)
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++)
         CHECK(strstr(p->error, fields[i]) != NULL);
     CHECK(!strstr(p->error, " at 0x") && !strstr(p->error, "deadbeef") && !strstr(p->error, "facecafe"));
+    rl_orbis_pm4_packet pkt = { .opcode = RL_PM4_DRAW_INDEX_2 };
+    rl_orbis_pm4_detail(p, "%20000s", "test");
+    rl_orbis_pm4_fail(p, &pkt, "%20000s", "test");
+    CHECK(strstr(p->detail, "\n[report cut]\n") && strstr(p->error, "\n[report cut]\n"));
+    CHECK(rl_orbis_pm4_run(p, BASE, 0));
+    CHECK(!p->detail[0] && !p->error[0]);
     rl_orbis_pm4_free(p);
 }
 

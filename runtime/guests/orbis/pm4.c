@@ -14,7 +14,7 @@
 #include "agc_flip.h"
 #include "pm4.h"
 
-#include "orbis.h"
+#include "orbis_int.h"
 
 #include <inttypes.h>
 #include <stdarg.h>
@@ -24,22 +24,41 @@
 
 enum { IB_SIZE_MASK = 0xFFFFF, IB_CHAIN = 1u << 20, TYPE_SHIFT = 30, COUNT_SHIFT = 16, COUNT_MASK = 0x3FFF };
 
+static void append(char *dst, size_t size, const char *separator, const char *fmt, va_list args)
+{
+    static const char cut[] = "\n[report cut]\n";
+    size_t used = strlen(dst), sep = used ? strlen(separator) : 0;
+    if (used >= size - 1) {
+        memcpy(dst + size - sizeof cut, cut, sizeof cut);
+        return;
+    }
+    if (used + sep < size) {
+        memcpy(dst + used, separator, sep);
+        used += sep;
+        int n = vsnprintf(dst + used, size - used, fmt, args);
+        if (n >= 0 && (size_t)n < size - used)
+            return;
+    }
+    memcpy(dst + size - sizeof cut, cut, sizeof cut);
+}
+
+void rl_orbis_pm4_detail(rl_orbis_pm4 *p, const char *fmt, ...)
+{
+    va_list args;
+    va_start(args, fmt);
+    append(p->detail, sizeof p->detail, "\n", fmt, args);
+    va_end(args);
+}
+
 bool rl_orbis_pm4_fail(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const char *fmt, ...)
 {
     bool drawing = p->profile == &rl_orbis_pm4_gfx10 && k &&
                    (k->opcode == RL_PM4_DRAW_INDEX_AUTO || k->opcode == RL_PM4_DRAW_INDEX_2 ||
                     k->opcode == RL_PM4_DRAW_INDEX_OFFSET_2);
     if (drawing) {
-        size_t used = strlen(p->error);
-        if (used + 2 >= sizeof p->error)
-            return false;
-        if (used) {
-            p->error[used++] = ';';
-            p->error[used++] = ' ';
-        }
         va_list args;
         va_start(args, fmt);
-        vsnprintf(p->error + used, sizeof p->error - used, fmt, args);
+        append(p->error, sizeof p->error, "; ", fmt, args);
         va_end(args);
         return false;
     }
@@ -314,6 +333,7 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
 bool rl_orbis_pm4_run(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
 {
     p->error[0] = 0;
+    p->detail[0] = 0;
     p->depth = 0;
     p->hops = 0;
     return walk(p, addr, dwords);
@@ -331,6 +351,11 @@ void rl_orbis_pm4_submit(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
                 length = 800;
             rl_log(RL_LOG_WARN, "orbis-pm4", "%.*s", (int)length, part);
             part += length;
+        }
+        if (p->detail[0]) {
+            if (part != p->error)
+                rl_orbis_pm4_detail(p, "refusals: %s", p->error);
+            rl_orbis_stop_private("orbis-pm4", part, p->detail);
         }
         rl_orbis_stop("orbis-pm4", "%s", part);
     }
