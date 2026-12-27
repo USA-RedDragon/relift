@@ -123,11 +123,58 @@ static uint64_t main_returns(rl_ctx *c, uint8_t *mem)
     return RL_OK;
 }
 
+static uint64_t worker_leaves_mutex_locked(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t mutex = c->r[0];
+    for (int i = 0; i != 2; ++i) {
+        c->r[0] = mutex;
+        c->r[2] = 0;
+        c->r[3] = 0;
+        if (svc(c, 0x24))
+            return RL_PENDING;
+        if (c->r[0] != CTR_OK)
+            return RL_OK;
+    }
+    log_ch('B');
+    return (uint64_t)svc(c, 0x09);
+}
+
+static uint64_t main_reacquires_abandoned_mutex(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    c->r[1] = 0;
+    if (svc(c, 0x13) || c->r[0] != CTR_OK)
+        return RL_OK;
+    uint32_t mutex = c->r[1];
+    c->r[0] = 0x38;
+    c->r[1] = TEXT + 0x500u;
+    c->r[2] = mutex;
+    c->r[3] = CTR_STACK_TOP - CTR_PAGE;
+    c->r[4] = 0;
+    if (svc(c, 0x08) || c->r[0] != CTR_OK)
+        return RL_OK;
+    c->r[0] = c->r[1];
+    c->r[2] = 100000000u;
+    c->r[3] = 0;
+    if (svc(c, 0x24) || c->r[0] != CTR_OK)
+        return RL_OK;
+    c->r[0] = mutex;
+    c->r[2] = 0;
+    c->r[3] = 0;
+    if (svc(c, 0x24))
+        return RL_PENDING;
+    log_ch(c->r[0] == CTR_OK ? 'A' : '!');
+    return (uint64_t)svc(c, 0x03);
+}
+
 static const rl_fn_entry g_fns[] = {
     { TEXT + 0x000u, 4, RL_FN_MAY_UNWIND, main_wait },
     { TEXT + 0x100u, 4, RL_FN_MAY_UNWIND, thread_b },
     { TEXT + 0x200u, 4, RL_FN_MAY_UNWIND, main_arbiter },
     { TEXT + 0x300u, 4, RL_FN_MAY_UNWIND, main_returns },
+    { TEXT + 0x400u, 4, RL_FN_MAY_UNWIND, main_reacquires_abandoned_mutex },
+    { TEXT + 0x500u, 4, RL_FN_MAY_UNWIND, worker_leaves_mutex_locked },
 };
 
 /** @brief A fresh process with the code set above and its lifted functions in the dispatch table. */
@@ -457,6 +504,19 @@ TEST(thread_affinity_and_ideal_processor_reflect_creation)
     c->r[1] = CTR_CUR_PROCESS;
     CHECK_EQ(svc(c, 0x0F), RL_OK);
     CHECK_EQ(c->r[0], CTR_INVALID_HANDLE);
+}
+
+TEST(thread_exit_releases_every_level_of_an_owned_mutex)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t code = 0;
+    CHECK_EQ(ctr_run_main(TEXT + 0x400u, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+    char log[8];
+    log_text(log, sizeof log);
+    CHECK_EQ(log[0], 'B');
+    CHECK_EQ(log[1], 'A');
 }
 
 TEST(an_unimplemented_svc_stops_the_program)

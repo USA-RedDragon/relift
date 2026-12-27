@@ -156,6 +156,43 @@ fn thread_core_program() -> Vec<u8> {
     })
 }
 
+fn abandoned_mutex_program() -> Vec<u8> {
+    let mut a = Arm(vec![0xE350_0000, 0x1A00_0000]);
+    a.mov32(1, 0);
+    a.0.extend([0xEF00_0013, 0xE1A0_6000, 0xE1A0_8001]);
+    a.mov32(0, 0x38);
+    a.mov32(1, 0x0010_0000);
+    a.0.push(0xE1A0_2008);
+    a.mov32(3, 0x0FFF_F000);
+    a.mov32(4, 0);
+    a.0.extend([0xEF00_0008, 0xE186_6000, 0xE1A0_0001]);
+    a.mov32(2, 2_000_000_000);
+    a.mov32(3, 0);
+    a.0.extend([0xEF00_0024, 0xE186_6000, 0xE1A0_0008]);
+    a.mov32(2, 0);
+    a.0.extend([0xEF00_0024, 0xE186_6000]);
+    a.mov32(4, DATA);
+    a.0.extend([0xE594_0004, 0xE186_6000]);
+    kernel_probe_result(&mut a, DATA);
+    let worker_offset = a.0.len() as u32 - 3;
+    a.0[1] |= worker_offset;
+    a.0.push(0xE1A0_8000);
+    a.mov32(6, 0);
+    for _ in 0..2 {
+        a.0.push(0xE1A0_0008);
+        a.mov32(2, 0);
+        a.mov32(3, 0);
+        a.0.extend([0xEF00_0024, 0xE186_6000]);
+    }
+    a.mov32(4, DATA);
+    a.0.extend([0xE584_6004, 0xEF00_0009, 0xEAFF_FFFE]);
+    x3dsx(&X3dsxSpec {
+        code: a.0,
+        data: vec![u32::from_le_bytes(*b"?\n\0\0"), u32::MAX],
+        ..Default::default()
+    })
+}
+
 fn kernel_probe_result(a: &mut Arm, addr: u32) {
     a.mov32(4, addr);
     a.0.extend([
@@ -179,6 +216,11 @@ fn thread_info_validates_the_handle_and_rejects_every_selector() {
 #[test]
 fn the_main_thread_reports_its_affinity_and_ideal_processor() {
     run_kernel_probe("core", &thread_core_program());
+}
+
+#[test]
+fn an_exiting_threads_recursively_locked_mutex_can_be_acquired() {
+    run_kernel_probe("mutex", &abandoned_mutex_program());
 }
 
 fn run_kernel_probe(name: &str, program: &[u8]) {

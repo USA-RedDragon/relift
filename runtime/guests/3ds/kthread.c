@@ -333,6 +333,7 @@ void ctr_thread_exit(ctr_thread *t)
 {
     t->state = CTR_TS_DEAD;
     leave_core(t);
+    ctr_mutex_release_owned(t);
     ctr_p.tls_used &= ~(1ull << t->slot);
     ctr_p.current[2]--;
     ctr_obj_signaled(&t->o);

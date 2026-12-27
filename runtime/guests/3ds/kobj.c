@@ -51,10 +51,23 @@ void *ctr_obj_new(ctr_kind kind, size_t size)
 
 void ctr_obj_ref(ctr_obj *o) { o->refs++; }
 
+static void mutex_disown(ctr_mutex *m)
+{
+    ctr_mutex **link = &m->owner->owned_mutexes;
+    while (*link != m)
+        link = &(*link)->owned_next;
+    *link = m->owned_next;
+    m->owned_next = NULL;
+    m->owner = NULL;
+    m->count = 0;
+}
+
 void ctr_obj_unref(ctr_obj *o)
 {
     if (!o || --o->refs)
         return;
+    if (o->kind == CTR_K_MUTEX && ((ctr_mutex *)o)->owner)
+        mutex_disown((ctr_mutex *)o);
     if (o->drop)
         o->drop(o);
     if (o != &ctr_p.o && o != &ctr_p.reslimit)
@@ -152,7 +165,11 @@ void ctr_obj_acquire(ctr_obj *o, ctr_thread *t)
     switch (o->kind) {
     case CTR_K_MUTEX: {
         ctr_mutex *m = (ctr_mutex *)o;
-        m->owner = t;
+        if (!m->owner) {
+            m->owner = t;
+            m->owned_next = t->owned_mutexes;
+            t->owned_mutexes = m;
+        }
         m->count++;
         break;
     }
@@ -169,6 +186,26 @@ void ctr_obj_acquire(ctr_obj *o, ctr_thread *t)
     default:
         break;
     }
+}
+
+static void mutex_unlock(ctr_mutex *m)
+{
+    mutex_disown(m);
+    ctr_obj_signaled(&m->o);
+}
+
+void ctr_mutex_release(ctr_mutex *m)
+{
+    if (m->count > 1)
+        m->count--;
+    else
+        mutex_unlock(m);
+}
+
+void ctr_mutex_release_owned(ctr_thread *t)
+{
+    while (t->owned_mutexes)
+        mutex_unlock(t->owned_mutexes);
 }
 
 static bool waits_on(const ctr_thread *t, const ctr_obj *o)

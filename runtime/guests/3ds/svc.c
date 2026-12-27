@@ -228,10 +228,8 @@ static int svc_create_mutex(rl_ctx *c, ctr_thread *t)
 {
     bool locked = c->r[1] != 0;
     ctr_mutex *m = new_counted(c, CTR_K_MUTEX, sizeof *m, 4);
-    if (m && locked) {
-        m->owner = t;
-        m->count = 1;
-    }
+    if (m && locked)
+        ctr_obj_acquire(&m->o, t);
     return RL_OK;
 }
 
@@ -243,10 +241,7 @@ static int svc_release_mutex(rl_ctx *c, ctr_thread *t)
     else if (m->owner != t)
         c->r[0] = CTR_NOT_OWNER;
     else {
-        if (--m->count == 0) {
-            m->owner = NULL;
-            ctr_obj_signaled(&m->o);
-        }
+        ctr_mutex_release(m);
         c->r[0] = CTR_OK;
     }
     return RL_OK;

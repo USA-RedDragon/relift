@@ -39,3 +39,27 @@ settings, and [libctru `svc.h`](https://github.com/devkitPro/libctru/blob/b6a148
 for the affinity buffer type and processor count. The legacy two-byte
 buffer interpretation and special ideal-processor values are not yet
 checked against physical hardware.
+
+## 0x09 ExitThread and recursive mutex ownership
+
+`ExitThread` consumes no argument registers, does not return, and releases
+mutexes owned by the exiting thread. This also releases a lock acquired
+recursively: the recursion depth belongs to the old owner and is not
+inherited by the next waiter.
+
+For the mutex path, `0x13 CreateMutex` takes the initial-lock boolean in
+`r1` and returns the result in `r0` and the mutex handle in `r1`. A
+successful initially locked creation owns one level. `0x14 ReleaseMutex`
+takes the mutex handle in `r0` and returns its result there. The owner
+releases one level at a time. An invalid/wrong-type handle returns
+`0xD8E007F7`; the runtime's existing non-owner result is `0xD8E0041F`.
+`0x24 WaitSynchronization1` uses `r0` for the handle, `r2:r3` (low/high) for
+the timeout, and `r0` for the result. A zero timeout still acquires an
+available mutex; an unavailable mutex returns `0x09401BFE`. The regression
+probes join a thread that acquired two levels before exiting, then acquire
+its mutex with a zero timeout. Priority donation is not modeled.
+
+Sources: [libctru `svc.s`](https://github.com/devkitPro/libctru/blob/b6a148795aa173d5708ddf8352bc6411c1671fad/libctru/source/svc.s)
+for registers, [3dbrew, ExitThread](https://www.3dbrew.org/wiki/Multi-threading#ExitThread)
+for release at exit, and [3dbrew, Queueable mutex state](https://www.3dbrew.org/wiki/KMutex)
+for the per-thread ownership list.

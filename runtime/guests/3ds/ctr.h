@@ -139,6 +139,7 @@ typedef struct ctr_obj {
 typedef struct ctr_mutex {
     ctr_obj o;
     ctr_thread *owner;
+    struct ctr_mutex *owned_next;
     uint32_t count;
 } ctr_mutex;
 
@@ -225,6 +226,7 @@ struct ctr_thread {
     pthread_cond_t cv;
     /** @brief Ready order within a priority (lower runs first). */
     int64_t seq;
+    ctr_mutex *owned_mutexes;
     /** @brief The wait: its objects, whether all must be ready, the index of the one that was, its result. */
     ctr_obj *wobj[CTR_WAIT_MAX];
     int32_t wn;
@@ -362,6 +364,8 @@ uint32_t ctr_handle_close(uint32_t h);
 /** @brief Whether o is ready for t to take, and takes it (a mutex, a semaphore count, a one-shot event). */
 bool ctr_obj_ready(const ctr_obj *o, const ctr_thread *t);
 void ctr_obj_acquire(ctr_obj *o, ctr_thread *t);
+void ctr_mutex_release(ctr_mutex *m);
+void ctr_mutex_release_owned(ctr_thread *t);
 /** @brief o became ready: satisfies the waits it ends, in priority order. */
 void ctr_obj_signaled(ctr_obj *o);
 /** @brief Names a kind for reports. */
