@@ -4469,6 +4469,7 @@ sceAgcCbNopGetSize	relift
 sceAgcCbQueueEndOfPipeActionGetSize	relift
 sceAgcCbReleaseMem	relift
 sceAgcCbSetShRegisterRangeDirect	relift
+sceAgcCreatePrimState	relift
 sceAgcCreateShader	relift
 sceAgcDcbAcquireMem	relift
 sceAgcDcbAcquireMemGetSize	relift

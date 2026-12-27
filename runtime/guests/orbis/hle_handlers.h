@@ -78,6 +78,7 @@ uint64_t h_sceAgcCbNopGetSize(rl_orbis_call *k);
 uint64_t h_sceAgcCbQueueEndOfPipeActionGetSize(rl_orbis_call *k);
 uint64_t h_sceAgcCbReleaseMem(rl_orbis_call *k);
 uint64_t h_sceAgcCbSetShRegisterRangeDirect(rl_orbis_call *k);
+uint64_t h_sceAgcCreatePrimState(rl_orbis_call *k);
 uint64_t h_sceAgcCreateShader(rl_orbis_call *k);
 uint64_t h_sceAgcDcbAcquireMem(rl_orbis_call *k);
 uint64_t h_sceAgcDcbAcquireMemGetSize(rl_orbis_call *k);

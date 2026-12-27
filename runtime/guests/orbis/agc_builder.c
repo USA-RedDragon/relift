@@ -90,6 +90,44 @@ uint64_t h_sceAgcCreateShader(rl_orbis_call *k)
     return 0;
 }
 
+static bool prim_overlap(uint64_t a, uint64_t an, uint64_t b, uint64_t bn)
+{
+    return a <= b ? b - a < an : a - b < bn;
+}
+
+/** @brief Native obSCEne de5efc40, agc.c:4394-4497 and report-20261013-172400.log:23254-23287.
+ * Sentinel observations cover the described ES, null HS and topologies 4 and 17 only.
+ * GFX10 context and uconfig register identities agree with Kyty 4733b7e1 (MIT) and Mesa gfx103.json. */
+uint64_t h_sceAgcCreatePrimState(rl_orbis_call *k)
+{
+    const uint64_t cx = k->a[0], uc = k->a[1], shader = k->a[3];
+    const uint32_t topology = (uint32_t)k->a[4];
+    if (k->a[2] || (topology != 4 && topology != 17))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", "sceAgcCreatePrimState", "unmeasured HS or topology");
+
+    agc_shader_header h;
+    uint32_t specials[12];
+    const uint32_t measured_specials[] = { 0, 0, 0, 0, 1, 0x90000, 0, 0, 0, 0, 0x262, 0 };
+    if (!shader || (shader & 7) || !rl_orbis_guest_accessible(shader, sizeof h, RL_VM_R) ||
+        !rl_orbis_read(shader, &h, sizeof h) || h.magic != 0x34333231 || h.version != 24 || h.stage != 2 ||
+        h.size != 304 || !h.code || !h.length || h.special_size != sizeof specials ||
+        h.specials != shader + sizeof h || !rl_orbis_guest_accessible(shader, h.size, RL_VM_R) ||
+        !rl_orbis_guest_accessible(h.code, h.length, RL_VM_R) || !rl_orbis_read(h.specials, specials, sizeof specials) ||
+        memcmp(specials, measured_specials, sizeof specials))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", "sceAgcCreatePrimState", "unmeasured shader specials");
+
+    const uint32_t cx_pairs[] = { 0, 0, 0x29b, topology == 4 ? 2 : 4 };
+    const uint32_t uc_pairs[] = { 0, 0, 0x262, 0, 0x242, topology };
+    if (!cx || !uc || ((cx | uc) & 3) || !rl_orbis_guest_accessible(cx, sizeof cx_pairs, RL_VM_W) ||
+        !rl_orbis_guest_accessible(uc, sizeof uc_pairs, RL_VM_W) || prim_overlap(cx, sizeof cx_pairs, uc, sizeof uc_pairs) ||
+        prim_overlap(cx, sizeof cx_pairs, shader, h.size) || prim_overlap(uc, sizeof uc_pairs, shader, h.size) ||
+        prim_overlap(cx, sizeof cx_pairs, h.code, h.length) || prim_overlap(uc, sizeof uc_pairs, h.code, h.length))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", "sceAgcCreatePrimState", "invalid or overlapping output spans");
+    if (!rl_orbis_write(cx, cx_pairs, sizeof cx_pairs) || !rl_orbis_write(uc, uc_pairs, sizeof uc_pairs))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", "sceAgcCreatePrimState", "output write failed");
+    return 0;
+}
+
 /** @brief obSCEne de5efc40 agc.c:22378,22476; report-20261013-172400.log:
  * 23441-23454, 23561-23564, 23624-23627, 23668-23671, 23762-23765, 24462-24465.
  * Only the measured six-register tuples are known, not the declared arities. */

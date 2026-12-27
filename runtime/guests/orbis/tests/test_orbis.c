@@ -175,6 +175,7 @@ static const char *const g_imports[] = {
     "sceAgcAcbAcquireMem", "sceAgcAcbAcquireMemGetSize", "sceAgcDcbAcquireMem", "sceAgcDcbAcquireMemGetSize",
     "sceAgcAcbEventWrite", "sceAgcAcbEventWriteGetSize", "sceAgcDcbEventWrite",
     "sceAgcCreateShader",
+    "sceAgcCreatePrimState",
     "sceAgcCbNopGetSize",
     "sceAgcCbQueueEndOfPipeActionGetSize",
     "sceAgcAcbJumpGetSize",
@@ -6952,6 +6953,78 @@ static void agc_header(uint32_t h[76], unsigned stage)
         h[58 + 2 * j] = 72 - 8 * j;
     h[72] = 0x56478539;
 }
+
+static void agc_prim_shader(void)
+{
+    uint32_t h[76];
+    agc_header(h, 2);
+    h[28] = 1;
+    h[29] = 0x90000;
+    h[34] = 0x262;
+    CHECK(rl_orbis_write(WORDS, h, sizeof h));
+    CHECK_EQ(H3("sceAgcCreateShader", OUTPUT, WORDS, SHADER), 0);
+}
+
+TEST(orbis_ps5_agc_create_prim_state_writes_only_measured_register_pairs)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    agc_prim_shader();
+    const uint64_t cx = DATA + 0xa00, uc = DATA + 0xc00;
+    const uint32_t topologies[] = { 4, 17 };
+    const uint32_t output_types[] = { 2, 4 };
+    for (unsigned i = 0; i < sizeof topologies / sizeof topologies[0]; ++i) {
+        uint32_t got_cx[16], got_uc[16];
+        memset(got_cx, 0xa5, sizeof got_cx);
+        memset(got_uc, 0xa5, sizeof got_uc);
+        CHECK(rl_orbis_write(cx, got_cx, sizeof got_cx));
+        CHECK(rl_orbis_write(uc, got_uc, sizeof got_uc));
+        CHECK_EQ(H6("sceAgcCreatePrimState", cx, uc, 0, WORDS, topologies[i], UINT64_MAX), 0);
+        CHECK(rl_orbis_read(cx, got_cx, sizeof got_cx));
+        CHECK(rl_orbis_read(uc, got_uc, sizeof got_uc));
+        const uint32_t expected_cx[] = { 0, 0, 0x29b, output_types[i] };
+        const uint32_t expected_uc[] = { 0, 0, 0x262, 0, 0x242, topologies[i] };
+        CHECK(!memcmp(got_cx, expected_cx, sizeof expected_cx));
+        CHECK(!memcmp(got_uc, expected_uc, sizeof expected_uc));
+        for (unsigned j = 4; j < sizeof got_cx / sizeof got_cx[0]; ++j)
+            CHECK_EQ(got_cx[j], 0xa5a5a5a5);
+        for (unsigned j = 6; j < sizeof got_uc / sizeof got_uc[0]; ++j)
+            CHECK_EQ(got_uc[j], 0xa5a5a5a5);
+    }
+    const rl_orbis_hle *entry = rl_orbis_hle_find(table_nid("sceAgcCreatePrimState"));
+    CHECK(entry && entry->profiles == RL_ORBIS_HLE_PS5 && !strcmp(entry->library, "libSceAgc"));
+}
+
+#ifndef _WIN32
+static int agc_prim_state_refusal(void *arg)
+{
+    unsigned mode = *(const unsigned *)arg;
+    g_c = boot(NULL);
+    if (!g_c)
+        return 91;
+    agc_prim_shader();
+    const uint64_t cx = DATA + 0xa00, uc = DATA + 0xc00;
+    if (mode == 2) {
+        uint32_t different = 3;
+        if (!rl_orbis_write(WORDS + 112, &different, sizeof different))
+            return 92;
+    }
+    return (int)H6("sceAgcCreatePrimState", cx, mode == 3 ? cx + 4 : uc,
+                   mode == 1 ? WORDS : 0, WORDS, mode == 0 ? 8 : 4, 0);
+}
+
+TEST(orbis_ps5_agc_create_prim_state_refuses_unmeasured_inputs)
+{
+    const char *const reasons[] = { "unmeasured HS or topology", "unmeasured HS or topology",
+                                    "unmeasured shader specials", "invalid or overlapping output spans" };
+    for (unsigned mode = 0; mode < sizeof reasons / sizeof reasons[0]; ++mode) {
+        char out[4096];
+        CHECK_EQ(in_child(agc_prim_state_refusal, &mode, out, sizeof out), 70);
+        CHECK(strstr(out, "sceAgcCreatePrimState"));
+        CHECK(strstr(out, reasons[mode]));
+    }
+}
+#endif
 
 TEST(orbis_ps5_agc_create_shader_relocates_self_relative_header)
 {
