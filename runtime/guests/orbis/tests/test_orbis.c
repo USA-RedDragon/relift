@@ -6222,6 +6222,182 @@ static void raw_duplicate_contract(bool ps5)
 TEST(orbis_ps5_raw_descriptor_duplication) { raw_duplicate_contract(true); }
 TEST(orbis_ps4_raw_descriptor_duplication) { raw_duplicate_contract(false); }
 #endif
+static void raw_process_call(uint32_t nr, uint64_t a, uint64_t b, bool carry, uint64_t result)
+{
+    g_c->r[RL_X64_RAX] = nr;
+    g_c->r[RL_X64_RDI] = a;
+    g_c->r[RL_X64_RSI] = b;
+    g_c->cf = !carry;
+    CHECK_EQ(rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL), RL_OK);
+    CHECK_EQ(g_c->cf, carry);
+    CHECK_EQ(g_c->r[RL_X64_RAX], result);
+}
+
+static void raw_process_identity(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    raw_process_call(20, 0, 0, false, 1);
+    raw_process_call(39, 0, 0, false, 0);
+    raw_process_call(81, 0, 0, false, 1);
+    raw_process_call(24, 0, 0, false, 1000);
+    raw_process_call(25, 0, 0, false, 1000);
+    raw_process_call(43, 0, 0, false, 1000);
+    raw_process_call(47, 0, 0, false, 1000);
+    raw_process_call(253, 0, 0, false, 0);
+}
+
+static void raw_process_umask(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    raw_process_call(60, UINT64_C(0xdeadbeefffffffff), 0, false, 022);
+    raw_process_call(60, 0137, 0, false, 07777);
+    raw_process_call(60, 0, 0, false, 0137);
+}
+
+static void raw_process_limits(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t end = DATA + RL_ORBIS_PAGE;
+    const uint64_t sentinel = UINT64_MAX;
+    CHECK(rl_orbis_write(end - 24, &sentinel, sizeof sentinel));
+    raw_process_call(194, UINT64_C(0xdeadbeef00000008), end - 16, false, 0);
+    CHECK_EQ(rl_orbis_ld64(end - 24), sentinel);
+    CHECK_EQ(rl_orbis_ld64(end - 16), 1024);
+    CHECK_EQ(rl_orbis_ld64(end - 8), 1024);
+    raw_process_call(194, 8, end - 15, true, RL_ORBIS_EFAULT);
+    raw_process_call(194, 8, CODE, true, RL_ORBIS_EFAULT);
+    raw_process_call(194, 15, 0, true, RL_ORBIS_EINVAL);
+    raw_process_call(195, 8, end - 15, true, RL_ORBIS_EFAULT);
+    raw_process_call(195, 15, 0, true, RL_ORBIS_EFAULT);
+    raw_process_call(195, 15, end - 16, true, RL_ORBIS_EINVAL);
+    raw_process_call(195, 8, end - 16, false, 0);
+    CHECK(rl_orbis_write(end - 8, &sentinel, sizeof sentinel));
+    raw_process_call(195, 8, end - 16, true, RL_ORBIS_EPERM);
+    raw_process_call(194, 8, end - 16, false, 0);
+    CHECK_EQ(rl_orbis_ld64(end - 8), 1024);
+}
+
+static void raw_process_usage(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t out = DATA + RL_ORBIS_PAGE - 144;
+    uint8_t bytes[145];
+    memset(bytes, 0xa5, sizeof bytes);
+    CHECK(rl_orbis_write(out - 1, bytes, sizeof bytes));
+    raw_process_call(117, UINT32_MAX, out, false, 0);
+    CHECK(rl_orbis_read(out - 1, bytes, sizeof bytes));
+    CHECK_EQ(bytes[0], 0xa5);
+    for (size_t i = 1; i < sizeof bytes; ++i)
+        CHECK_EQ(bytes[i], 0);
+    raw_process_call(117, UINT32_MAX, out + 1, true, RL_ORBIS_EFAULT);
+    raw_process_call(117, UINT32_MAX, 0, true, RL_ORBIS_EFAULT);
+    raw_process_call(117, 2, 0, true, RL_ORBIS_EINVAL);
+}
+
+static void raw_process_sched(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t sentinel = UINT64_C(0xaabbccddeeff1122);
+    CHECK(rl_orbis_write(DATA, &sentinel, sizeof sentinel));
+    raw_process_call(331, 0, 0, false, 0);
+    raw_process_call(330, UINT64_C(0xdeadbeef00000001), 0, false, 1);
+    raw_process_call(330, 0, 0, false, 1);
+    raw_process_call(330, 2, 0, true, RL_ORBIS_ESRCH);
+    raw_process_call(328, 0, DATA, false, 0);
+    CHECK_EQ(rl_orbis_ld64(DATA), UINT64_C(0xaabbccdd000002bc));
+    raw_process_call(328, 1, CODE, true, RL_ORBIS_EFAULT);
+    raw_process_call(328, 2, 0, true, RL_ORBIS_ESRCH);
+    raw_process_call(332, 1, 0, false, 767);
+    raw_process_call(333, 3, 0, false, 256);
+    raw_process_call(332, 0, 0, true, RL_ORBIS_EINVAL);
+    raw_process_call(333, 4, 0, true, RL_ORBIS_EINVAL);
+    raw_process_call(334, 2, 0, true, RL_ORBIS_ESRCH);
+    const uint32_t priority = 444;
+    CHECK(rl_orbis_write(DATA, &priority, sizeof priority));
+    CHECK_EQ(H3("pthread_setschedparam", H0("pthread_self"), 3, DATA), 0);
+    raw_process_call(330, 0, 0, false, 3);
+    raw_process_call(330, 1, 0, false, 3);
+    CHECK(rl_orbis_write(DATA, &sentinel, sizeof sentinel));
+    raw_process_call(328, 1, DATA, false, 0);
+    CHECK_EQ(rl_orbis_ld64(DATA), UINT64_C(0xaabbccdd000001bc));
+}
+
+static void raw_process_credentials(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    uint64_t first = DATA + 0x100, second = first + 8, third = second + 8;
+    const uint64_t canary = UINT64_C(0xaabbccdd11223344);
+    raw_process_call(79, 0, UINT64_MAX, false, 1);
+    raw_process_call(79, 1, CODE, true, RL_ORBIS_EFAULT);
+    CHECK(rl_orbis_write(first, &canary, sizeof canary));
+    raw_process_call(79, 2, first, false, 1);
+    CHECK_EQ(rl_orbis_ld64(first), UINT64_C(0xaabbccdd000003e8));
+    for (uint32_t nr = 360; nr <= 361; nr++) {
+        CHECK(rl_orbis_write(first, &canary, sizeof canary));
+        CHECK(rl_orbis_write(second, &canary, sizeof canary));
+        CHECK(rl_orbis_write(third, &canary, sizeof canary));
+        g_c->r[RL_X64_RDX] = third;
+        raw_process_call(nr, CODE, second, true, RL_ORBIS_EFAULT);
+        CHECK_EQ(rl_orbis_ld64(first), canary);
+        CHECK_EQ(rl_orbis_ld64(second), UINT64_C(0xaabbccdd000003e8));
+        CHECK_EQ(rl_orbis_ld64(third), UINT64_C(0xaabbccdd000003e8));
+        g_c->r[RL_X64_RDX] = 0;
+        raw_process_call(nr, first, 0, false, 0);
+        CHECK_EQ(rl_orbis_ld64(first), UINT64_C(0xaabbccdd000003e8));
+        raw_process_call(nr, 0, 0, false, 0);
+    }
+}
+
+#ifndef _WIN32
+static int run_virtual_id_reads(void *profile)
+{
+    g_c = boot_profile(NULL, *(bool *)profile);
+    if (!g_c)
+        return 92;
+    const uint32_t queries[] = { 20, 39, 24, 253 };
+    for (size_t i = 0; i < sizeof queries / sizeof *queries; i++) {
+        g_c->r[RL_X64_RAX] = queries[i];
+        if (rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL) != RL_OK || g_c->cf)
+            return 93;
+    }
+    return 0;
+}
+
+static void virtual_id_notice(bool ps5)
+{
+    char out[4096];
+    const char *key = "returning unmeasured virtual process IDs or credential status";
+    CHECK_EQ(in_child(run_virtual_id_reads, &ps5, out, sizeof out), 0);
+    const char *first = strstr(out, key);
+    CHECK(first != NULL);
+    CHECK(strstr(first + strlen(key), key) == NULL);
+    CHECK_EQ(in_child(run_virtual_id_reads, &ps5, out, sizeof out), 0);
+    CHECK(strstr(out, key) != NULL);
+}
+
+TEST(orbis_ps5_logs_virtual_id_once) { virtual_id_notice(true); }
+TEST(orbis_ps4_logs_virtual_id_once) { virtual_id_notice(false); }
+#endif
+
+TEST(orbis_ps5_raw_process_credentials) { raw_process_credentials(true); }
+TEST(orbis_ps4_raw_process_credentials) { raw_process_credentials(false); }
+
+TEST(orbis_ps5_raw_process_identity) { raw_process_identity(true); }
+TEST(orbis_ps4_raw_process_identity) { raw_process_identity(false); }
+TEST(orbis_ps5_raw_process_umask) { raw_process_umask(true); }
+TEST(orbis_ps4_raw_process_umask) { raw_process_umask(false); }
+TEST(orbis_ps5_raw_process_limits) { raw_process_limits(true); }
+TEST(orbis_ps4_raw_process_limits) { raw_process_limits(false); }
+TEST(orbis_ps5_raw_process_usage) { raw_process_usage(true); }
+TEST(orbis_ps4_raw_process_usage) { raw_process_usage(false); }
+TEST(orbis_ps5_raw_process_sched) { raw_process_sched(true); }
+TEST(orbis_ps4_raw_process_sched) { raw_process_sched(false); }
 
 static uint64_t scratch(void)
 {

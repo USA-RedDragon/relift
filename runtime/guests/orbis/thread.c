@@ -201,6 +201,7 @@ rl_orbis_thread *rl_orbis_thread_main(struct rl_thread *rt, uint64_t stack_size)
     }
     t->ctx->r[RL_X64_RSP] = t->stack + t->stack_len;
     priority_hint(rt, t->sched.priority);
+    rl_orbis_proc_reset();
     pthread_mutex_lock(&g_lock);
     t->next = g_threads;
     g_threads = t;
@@ -377,6 +378,22 @@ int rl_orbis_thread_attrs_get(uint64_t handle, rl_orbis_thread_attrs *out)
         *out = (rl_orbis_thread_attrs){ t->sched, t->stack, t->stack_len, t->stack_guard, t->inherit, t->detached ? 1u : 0u };
     pthread_mutex_unlock(&g_lock);
     return live ? 0 : RL_ORBIS_ESRCH;
+}
+
+bool rl_orbis_proc_sched(bool caller, rl_orbis_sched *out)
+{
+    pthread_mutex_lock(&g_lock);
+    const rl_orbis_thread *t = t_self;
+    if (!caller) {
+        t = g_threads;
+        while (t && !t->is_main)
+            t = t->next;
+    }
+    const bool live = t && !t->finished;
+    if (live)
+        *out = t->sched;
+    pthread_mutex_unlock(&g_lock);
+    return live;
 }
 
 int rl_orbis_thread_sched_get(uint64_t handle, rl_orbis_sched *out)

@@ -4,6 +4,13 @@
 # host difference: D16 depth 0.5 rounds to 0x7fff on RTX 3090 and 0x8000 on Radeon 890M and llvmpipe. Console rounding is unverified; exact depth comparisons can differ.
 # Single-mip RGBA8 pixel samples with equal nearest or linear MIN/MAG use explicit LOD zero and normalized clamp-to-edge. Linear filter weights have host GPU precision, not console bit parity.
 table	status	ids	note
+syscalls	partial	20 24 25 39 43 47 79 81 360 361	Call and argument handling follow FreeBSD. Returned IDs are relift's own virtual values and are not measured on console.
+syscalls	partial	253	Returns the virtual process's unchanged credential status. The console value is unverified.
+syscalls	partial	60	process mask is stored but not applied to guest file creation
+syscalls	partial	117	no guest children; self and thread accounting stop by name
+syscalls	partial	194 195	descriptor ceiling query and unchanged limit only; unenforced reductions and other resources stop by name
+syscalls	partial	328 330 332 333	queries report virtual thread policy and existing priority metadata, not exact console scheduling
+syscalls	partial	334	unknown PID returns ESRCH; valid target stops because no virtual round-robin quantum is modeled
 isa	partial	exp:0x00	compressed MRT0 supports FP16, UINT16, SINT16 and UNORM16 ABGR; paired integer and UNORM conversions are pixel-only without modifiers; NGG proves lane-local POS0 and instance layer zero for primitive passthrough; multiple triangles additionally require draw-time proof of one nonempty wave; PS5 POS4 target 16 is covered in the known-answer buffer (AMD RDNA 2 ISA chapter 11, ps5_pos4_records_enabled_components_and_lanes), not graphics position routing
 isa	partial	vop1:0x2a vop3:0x1aa	wave32 compute V_RCP_F32 uses integer arithmetic fitted to matching gfx1036 and gfx1150 measurements; identical PS5 silicon behavior remains an assumption
 libraries	partial	libSceAudioOut	legacy main and BGM playback support 48 kHz mono and stereo PCM with per-port timing and channel gain; a null buffer drains existing PCM and returns the grain size as in Kyty, unverified on hardware; dedicated mono controller speaker ports route only to pad audio; port state, the pad speaker mix level, surround, and AudioOut2 are not implemented

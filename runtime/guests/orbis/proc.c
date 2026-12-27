@@ -1,0 +1,151 @@
+/**
+ * @file proc.c
+ * @brief Raw process queries for the single guest process and its threads.
+ */
+#include "orbis_int.h"
+#include "hle_handlers.h"
+
+#include <stdatomic.h>
+
+enum {
+    PROC_PID = 1, PROC_PARENT = 0, PROC_UID = 1000, PROC_GID = 1000,
+    UMASK_DEFAULT = 022, UMASK_ALLPERMS = 07777,
+    LIMIT_NOFILE = 8, LIMIT_COUNT = 15,
+    USAGE_CHILDREN = -1, USAGE_SELF = 0, USAGE_THREAD = 1,
+    SCHED_OTHER_GUEST = 2, SCHED_RR_GUEST = 3,
+};
+
+static atomic_uint g_umask = UMASK_DEFAULT;
+static atomic_bool g_identity_logged;
+
+void rl_orbis_proc_reset(void)
+{
+    atomic_store_explicit(&g_umask, UMASK_DEFAULT, memory_order_relaxed);
+    atomic_store_explicit(&g_identity_logged, false, memory_order_relaxed);
+}
+
+static void virtual_identity_notice(uint32_t nr)
+{
+    if (!atomic_exchange_explicit(&g_identity_logged, true, memory_order_relaxed))
+        rl_log(RL_LOG_WARN, "orbis-process", "syscall %u: returning unmeasured virtual process IDs or credential status", nr);
+}
+
+static bool copy_in(uint64_t addr, void *out, size_t n)
+{
+    return rl_orbis_guest_accessible(addr, n, RL_VM_R) && rl_orbis_read(addr, out, n);
+}
+
+static int64_t copy_out(uint64_t addr, const void *in, size_t n)
+{
+    return rl_orbis_guest_accessible(addr, n, RL_VM_W) && rl_orbis_write(addr, in, n) ? 0 : -RL_ORBIS_EFAULT;
+}
+
+static const char *limits(bool set, uint32_t which, uint64_t addr, int64_t *result)
+{
+    int64_t requested[2];
+    if (set && !copy_in(addr, requested, sizeof requested)) {
+        *result = -RL_ORBIS_EFAULT;
+        return NULL;
+    }
+    if (which >= LIMIT_COUNT) {
+        *result = -RL_ORBIS_EINVAL;
+        return NULL;
+    }
+    if (which != LIMIT_NOFILE)
+        return set ? "setrlimit: resource not modeled" : "getrlimit: resource not modeled";
+
+    const int64_t cap = rl_orbis_fd_limit();
+    const int64_t current[2] = { cap, cap };
+    if (!set) {
+        *result = copy_out(addr, current, sizeof current);
+        return NULL;
+    }
+    for (size_t i = 0; i < 2; ++i)
+        if (requested[i] < 0 || requested[i] > cap) {
+            *result = -RL_ORBIS_EPERM;
+            return NULL;
+        }
+    if (requested[0] != cap || requested[1] != cap)
+        return "setrlimit: descriptor limit changes not enforced";
+    *result = 0;
+    return NULL;
+}
+
+static const char *usage(int32_t who, uint64_t addr, int64_t *result)
+{
+    switch (who) {
+    case USAGE_CHILDREN: {
+        const int64_t zero[18] = { 0 };
+        *result = copy_out(addr, zero, sizeof zero);
+        return NULL;
+    }
+    case USAGE_SELF: return "getrusage: guest process accounting unavailable";
+    case USAGE_THREAD: return "getrusage: guest thread accounting unavailable";
+    default:
+        *result = -RL_ORBIS_EINVAL;
+        return NULL;
+    }
+}
+
+static int64_t sched_query(uint32_t nr, int32_t pid, uint64_t addr)
+{
+    rl_orbis_sched sched;
+    if ((pid != 0 && pid != PROC_PID) || !rl_orbis_proc_sched(pid == 0, &sched))
+        return -RL_ORBIS_ESRCH;
+    if (nr == 330)
+        return sched.policy;
+    return copy_out(addr, &sched.priority, sizeof sched.priority);
+}
+
+const char *rl_orbis_proc_syscall(rl_orbis_call *k, uint32_t nr, int64_t *result)
+{
+    const uint32_t a = (uint32_t)k->a[0];
+    switch (nr) {
+    case 20: case 24: case 25: case 39: case 43: case 47: case 79: case 81: case 253: case 360: case 361:
+        virtual_identity_notice(nr);
+        break;
+    default: break;
+    }
+    switch (nr) {
+    case 20: case 81: *result = PROC_PID; break;
+    case 24: case 25: *result = PROC_UID; break;
+    case 39: *result = PROC_PARENT; break;
+    case 43: case 47: *result = PROC_GID; break;
+    case 60: *result = atomic_exchange_explicit(&g_umask, a & UMASK_ALLPERMS, memory_order_relaxed); break;
+    case 117: return usage((int32_t)a, k->a[1], result);
+    case 194: case 195: return limits(nr == 195, a, k->a[1], result);
+    case 79: {
+        const uint32_t group = PROC_GID;
+        *result = a ? copy_out(k->a[1], &group, sizeof group) : 0;
+        if (!*result)
+            *result = 1;
+        break;
+    }
+    case 253: *result = 0; break;
+    case 360: case 361: {
+        const uint32_t id = nr == 360 ? PROC_UID : PROC_GID;
+        *result = 0;
+        for (unsigned i = 0; i < 3; i++) {
+            int64_t e = k->a[i] ? copy_out(k->a[i], &id, sizeof id) : 0;
+            if (!*result)
+                *result = e;
+        }
+        break;
+    }
+    case 328: case 330: *result = sched_query(nr, (int32_t)a, k->a[1]); break;
+    case 331: *result = (int64_t)h_sched_yield(k); break;
+    case 332: case 333:
+        if (a != RL_ORBIS_SCHED_FIFO && a != SCHED_OTHER_GUEST && a != SCHED_RR_GUEST)
+            *result = -RL_ORBIS_EINVAL;
+        else
+            *result = nr == 332 ? RL_ORBIS_PRIO_MAX : RL_ORBIS_PRIO_MIN;
+        break;
+    case 334:
+        if (a == 0 || a == PROC_PID)
+            return "sched_rr_get_interval: guest scheduler quantum unavailable";
+        *result = -RL_ORBIS_ESRCH;
+        break;
+    default: return "process syscall not modeled";
+    }
+    return NULL;
+}

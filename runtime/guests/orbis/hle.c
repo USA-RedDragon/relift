@@ -890,8 +890,16 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
         c->r[RL_X64_RDI], c->r[RL_X64_RSI], c->r[RL_X64_RDX],
         c->r[RL_X64_R10], c->r[RL_X64_R8], c->r[RL_X64_R9],
     } };
+    const uint32_t nr = (uint32_t)c->r[RL_X64_RAX];
     int64_t result;
-    switch ((uint32_t)c->r[RL_X64_RAX]) {
+    switch (nr) {
+    case 20: case 24: case 25: case 39: case 43: case 47: case 60: case 79: case 81: case 117:
+    case 194: case 195: case 253: case 328: case 330: case 331: case 332: case 333: case 334: case 360: case 361: {
+        const char *stop = rl_orbis_proc_syscall(&k, nr, &result);
+        if (stop)
+            return rl_guest_fatal(c, "orbis-syscall", "%s", stop);
+        break;
+    }
     case 6: result = -rl_orbis_fd_close((int32_t)k.a[0]); break;
     case 89: result = rl_orbis_fd_limit(); break;
     case 95: result = rl_orbis_fd_sync((int32_t)k.a[0]); break;
