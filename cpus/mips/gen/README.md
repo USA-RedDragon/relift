@@ -36,6 +36,11 @@ fallbacks. WSBH swaps bytes within each halfword; WSBW is not selected.
 The fixture assembles the standard mnemonics and checks them with QEMU in
 both ELF byte orders.
 
+The MIPS32r2 multiply and HI/LO moves reuse the original Sail clauses.
+The divide overlay keeps round-toward-zero quotient and remainder, truncates
+both to 32 bits as the pinned clauses do, and replaces only the undefined
+zero-divisor path with a profile stop rather than inventing register values.
+
 An overlay names its profile with a `$relift profile NAME` line (`vr4300`
 without one). `src/profile.rs` gives each profile its mnemonic table, its
 template classes, the register file the cut checks register names against

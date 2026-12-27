@@ -24,7 +24,7 @@ fn shifts_use_the_low_five_bits_and_distinguish_signed_and_rotated_words() {
             let block = lift::lift(0x1000, &bytes, None, endian)
                 .unwrap_or_else(|e| panic!("{word:#010x}: {e}"))
                 .block;
-            let mut state = State::new(32);
+            let mut state = State::new(regs::file().len());
             state.regs[regs::gpr(8).index()] = 0x8123_4567;
             state.regs[regs::gpr(9).index()] = count;
             let mut memory = FlatMemory {

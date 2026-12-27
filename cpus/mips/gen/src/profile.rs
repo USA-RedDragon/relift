@@ -74,6 +74,14 @@ pub static MIPS32R2: Profile = Profile {
     classes: &["base"],
     mnemonics: &[
         ("ADDIU", &["ADDIU"], "base"),
+        ("MFHI", &["MFHI"], "base"),
+        ("MFLO", &["MFLO"], "base"),
+        ("MTHI", &["MTHI"], "base"),
+        ("MTLO", &["MTLO"], "base"),
+        ("MULT", &["MULT"], "base"),
+        ("MULTU", &["MULTU"], "base"),
+        ("DIV", &["DIV"], "base"),
+        ("DIVU", &["DIVU"], "base"),
         ("LUI", &["LUI"], "base"),
         ("EXT", &["EXT"], "base"),
         ("INS", &["INS"], "base"),
@@ -99,7 +107,7 @@ pub static MIPS32R2: Profile = Profile {
         ("SWL", &["SWL"], "base"),
         ("SWR", &["SWR"], "base"),
     ],
-    has_slot: |_| false,
+    has_slot: |n| matches!(n, "HI" | "LO"),
 };
 
 impl Profile {

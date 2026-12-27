@@ -103,6 +103,7 @@ const CUT: &[&str] = &[
     "rFPR",
     "wFPR",
     "MIPS_Branch",
+    "MIPS_DivZero",
     "TLBTranslate",
     "MEMr_wrapper",
     "MEMr_reserve_wrapper",
@@ -485,6 +486,11 @@ fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
             V::Unit
         }
         "TLBTranslate" if profile().name == "mips32r2" => a[0].clone(),
+        "MIPS_DivZero" => {
+            let gd = g.gd();
+            g.effect(format!("st.div_zero(b, {gd});"));
+            V::Unit
+        }
         "TLBTranslate" => {
             let kind = enum_name(g, &a[1], "MemAccessType")?;
             let x = g.dx(&a[0])?;

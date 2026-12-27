@@ -41,6 +41,22 @@ pub enum Encoding {
     Movn,
     /// `MOVZ`.
     Movz,
+    /// `MFHI`.
+    Mfhi,
+    /// `MFLO`.
+    Mflo,
+    /// `MTHI`.
+    Mthi,
+    /// `MTLO`.
+    Mtlo,
+    /// `MULT`.
+    Mult,
+    /// `MULTU`.
+    Multu,
+    /// `DIV`.
+    Div,
+    /// `DIVU`.
+    Divu,
     /// `BNE`.
     Bne,
     /// `SYSCALL`.
@@ -74,8 +90,9 @@ pub enum Encoding {
 /// The mnemonic of every encoding, in `Encoding` order.
 pub(crate) const NAMES: &[&str] = &[
     "EXT", "INS", "WSBH", "SEB", "SEH", "ROTR", "ROTRV", "ADDIU", "LUI", "SLL", "SLLV", "SRA",
-    "SRAV", "SRL", "SRLV", "MOVN", "MOVZ", "BNE", "SYSCALL", "LB", "LBU", "LH", "LHU", "LW", "SB",
-    "SH", "SW", "LWL", "LWR", "SWL", "SWR",
+    "SRAV", "SRL", "SRLV", "MOVN", "MOVZ", "MFHI", "MFLO", "MTHI", "MTLO", "MULT", "MULTU", "DIV",
+    "DIVU", "BNE", "SYSCALL", "LB", "LBU", "LH", "LHU", "LW", "SB", "SH", "SW", "LWL", "LWR",
+    "SWL", "SWR",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
@@ -98,6 +115,14 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
     (Encoding::Srlv, 0xfc0007ff, 0x00000006, "base"),
     (Encoding::Movn, 0xfc0007ff, 0x0000000b, "base"),
     (Encoding::Movz, 0xfc0007ff, 0x0000000a, "base"),
+    (Encoding::Mfhi, 0xffff07ff, 0x00000010, "base"),
+    (Encoding::Mflo, 0xffff07ff, 0x00000012, "base"),
+    (Encoding::Mthi, 0xfc1fffff, 0x00000011, "base"),
+    (Encoding::Mtlo, 0xfc1fffff, 0x00000013, "base"),
+    (Encoding::Mult, 0xfc00ffff, 0x00000018, "base"),
+    (Encoding::Multu, 0xfc00ffff, 0x00000019, "base"),
+    (Encoding::Div, 0xfc00ffff, 0x0000001a, "base"),
+    (Encoding::Divu, 0xfc00ffff, 0x0000001b, "base"),
     (Encoding::Bne, 0xfc000000, 0x14000000, "base"),
     (Encoding::Syscall, 0xfc00003f, 0x0000000c, "base"),
     (Encoding::Lb, 0xfc000000, 0x80000000, "base"),

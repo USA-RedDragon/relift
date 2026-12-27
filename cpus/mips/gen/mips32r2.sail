@@ -43,6 +43,26 @@ union clause ast = SEH : (regno, regno)
 function clause decode (0b011111 @ 0b00000 @ rt : regno @ rd : regno @ 0b11000 @ 0b100000) = Some(SEH(rt, rd))
 function clause execute (SEH(rt, rd)) = wGPR(rd) = sign_extend(rGPR(rt)[15 .. 0])
 
+val MIPS_DivZero : unit -> unit
+
+function clause execute (DIV(rs, rt)) = {
+  let n = signed(rGPR(rs)[31 .. 0]);
+  let d = signed(rGPR(rt)[31 .. 0]);
+  if d == 0 then MIPS_DivZero() else {
+    LO = sign_extend(get_slice_int(32, quot_round_zero(n, d), 0));
+    HI = sign_extend(get_slice_int(32, rem_round_zero(n, d), 0))
+  }
+}
+
+function clause execute (DIVU(rs, rt)) = {
+  let n = unsigned(rGPR(rs)[31 .. 0]);
+  let d = unsigned(rGPR(rt)[31 .. 0]);
+  if d == 0 then MIPS_DivZero() else {
+    LO = sign_extend(get_slice_int(32, quot_round_zero(n, d), 0));
+    HI = sign_extend(get_slice_int(32, rem_round_zero(n, d), 0))
+  }
+}
+
 function isAddressAligned (addr, wordType) = match wordType {
   B => true,
   H => addr[0] == bitzero,

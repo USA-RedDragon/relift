@@ -162,7 +162,11 @@ impl Frontend for Mips {
     }
 
     fn home(&self, reg: Reg) -> Home {
-        Home::Field(format!("c->r[{}]", reg.index()))
+        Home::Field(match reg {
+            regs::HI => "c->hi".into(),
+            regs::LO => "c->lo".into(),
+            _ => format!("c->r[{}]", reg.index()),
+        })
     }
 
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
@@ -216,6 +220,9 @@ impl Frontend for Mips {
     }
 
     fn guard_slow(&self, code: u32, pc: u64, insn: u64) -> Option<String> {
+        if code & !lift::IN_DELAY == lift::DIVISION_BY_ZERO {
+            return Some(format!("rl_mips_division_by_zero(c, UINT64_C({pc:#x}))"));
+        }
         Some(format!(
             "rl_mips_fault(c, mem, {code}u, UINT64_C({pc:#x}), UINT64_C({insn:#x}))"
         ))

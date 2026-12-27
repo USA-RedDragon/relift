@@ -349,6 +349,152 @@ fn movz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     Ok(())
 }
 
+/// `Mfhi`.
+///
+/// Cut: SYS, wGPR.
+fn mfhi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 11) & 0x1f;
+    let v2 = st.reg(b, "HI");
+    st.set_gpr(b, (s1) as u8, v2, None);
+    Ok(())
+}
+
+/// `Mflo`.
+///
+/// Cut: SYS, wGPR.
+fn mflo(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 11) & 0x1f;
+    let v2 = st.reg(b, "LO");
+    st.set_gpr(b, (s1) as u8, v2, None);
+    Ok(())
+}
+
+/// `Mthi`.
+///
+/// Cut: SYS, rGPR.
+fn mthi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let v2 = st.gpr(b, (s1) as u8);
+    st.set_reg(b, "HI", v2, None);
+    Ok(())
+}
+
+/// `Mtlo`.
+///
+/// Cut: SYS, rGPR.
+fn mtlo(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let v2 = st.gpr(b, (s1) as u8);
+    st.set_reg(b, "LO", v2, None);
+    Ok(())
+}
+
+/// `Mult`.
+///
+/// Cut: SYS, rGPR.
+fn mult(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let v3 = st.gpr(b, (s1) as u8);
+    let v4 = st.gpr(b, (s2) as u8);
+    let v5 = b.extract(v3, 0, Width::new(32));
+    let v6 = b.extract(v4, 0, Width::new(32));
+    let v7 = b.sext(v5, Width::new(64));
+    let v8 = b.sext(v6, Width::new(64));
+    let v9 = b.bin(BinOp::Mul, v7, v8);
+    let v10 = b.extract(v9, 32, Width::new(32));
+    let v11 = b.sext(v10, Width::new(64));
+    st.set_reg(b, "HI", v11, None);
+    let v12 = b.extract(v9, 0, Width::new(32));
+    let v13 = b.sext(v12, Width::new(64));
+    st.set_reg(b, "LO", v13, None);
+    Ok(())
+}
+
+/// `Multu`.
+///
+/// Cut: SYS, rGPR.
+fn multu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let v3 = st.gpr(b, (s1) as u8);
+    let v4 = st.gpr(b, (s2) as u8);
+    let v5 = b.extract(v3, 0, Width::new(32));
+    let v6 = b.extract(v4, 0, Width::new(32));
+    let v7 = b.zext(v5, Width::new(64));
+    let v8 = b.zext(v6, Width::new(64));
+    let v9 = b.bin(BinOp::Mul, v7, v8);
+    let v10 = b.extract(v9, 32, Width::new(32));
+    let v11 = b.sext(v10, Width::new(64));
+    st.set_reg(b, "HI", v11, None);
+    let v12 = b.extract(v9, 0, Width::new(32));
+    let v13 = b.sext(v12, Width::new(64));
+    st.set_reg(b, "LO", v13, None);
+    Ok(())
+}
+
+/// `Div`.
+///
+/// Cut: MIPS_DivZero, SYS, rGPR.
+fn div(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let v3 = st.gpr(b, (s1) as u8);
+    let v4 = b.extract(v3, 0, Width::new(32));
+    let v5 = b.sext(v4, Width::W128);
+    let v6 = st.gpr(b, (s2) as u8);
+    let v7 = b.extract(v6, 0, Width::new(32));
+    let v8 = b.sext(v7, Width::W128);
+    let v9 = b.konst(Width::new(128), 0u128);
+    let v10 = b.cmp(CmpOp::Eq, v8, v9);
+    st.div_zero(b, Some(v10));
+    let v11 = b.not(v10);
+    let v12 = b.bin(BinOp::SDiv, v5, v8);
+    let v13 = b.extract(v12, 0, Width::new(32));
+    let v14 = b.sext(v13, Width::new(64));
+    st.set_reg(b, "LO", v14, Some(v11));
+    let v15 = b.bin(BinOp::SRem, v5, v8);
+    let v16 = b.extract(v15, 0, Width::new(32));
+    let v17 = b.sext(v16, Width::new(64));
+    st.set_reg(b, "HI", v17, Some(v11));
+    Ok(())
+}
+
+/// `Divu`.
+///
+/// Cut: MIPS_DivZero, SYS, rGPR.
+fn divu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let v3 = st.gpr(b, (s1) as u8);
+    let v4 = b.extract(v3, 0, Width::new(32));
+    let v5 = b.zext(v4, Width::W128);
+    let v6 = st.gpr(b, (s2) as u8);
+    let v7 = b.extract(v6, 0, Width::new(32));
+    let v8 = b.zext(v7, Width::W128);
+    let v9 = b.konst(Width::new(128), 0u128);
+    let v10 = b.cmp(CmpOp::Eq, v8, v9);
+    st.div_zero(b, Some(v10));
+    let v11 = b.not(v10);
+    let v12 = b.bin(BinOp::SDiv, v5, v8);
+    let v13 = b.extract(v12, 0, Width::new(32));
+    let v14 = b.sext(v13, Width::new(64));
+    st.set_reg(b, "LO", v14, Some(v11));
+    let v15 = b.bin(BinOp::SRem, v5, v8);
+    let v16 = b.extract(v15, 0, Width::new(32));
+    let v17 = b.sext(v16, Width::new(64));
+    st.set_reg(b, "HI", v17, Some(v11));
+    Ok(())
+}
+
 /// `Bne`.
 ///
 /// Cut: DELAY, MIPS_Branch, SignalException, rGPR.
@@ -773,6 +919,14 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         Encoding::Srlv => srlv,
         Encoding::Movn => movn,
         Encoding::Movz => movz,
+        Encoding::Mfhi => mfhi,
+        Encoding::Mflo => mflo,
+        Encoding::Mthi => mthi,
+        Encoding::Mtlo => mtlo,
+        Encoding::Mult => mult,
+        Encoding::Multu => multu,
+        Encoding::Div => div,
+        Encoding::Divu => divu,
         Encoding::Bne => bne,
         Encoding::Syscall => syscall,
         Encoding::Lb => lb,

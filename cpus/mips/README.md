@@ -23,6 +23,13 @@ raise `lift::ADDRESS_ERROR_LOAD` or `lift::ADDRESS_ERROR_STORE`, with
 is a named lift stop. LWL and LWR merge only the selected register bytes;
 SWL and SWR write only the selected memory bytes, without reading memory.
 
+The profile also lifts `MULT`, `MULTU`, `DIV`, `DIVU`, `MFHI`, `MFLO`,
+`MTHI`, and `MTLO`. HI and LO are 32-bit register slots 32 and 33; the GPR
+slots are unchanged. For signed overflow Sail's truncated quotient is
+`0x80000000` with zero remainder. A zero divisor has no defined result in
+the pinned Sail clauses: this profile stops with `lift::DIVISION_BY_ZERO`
+(with `lift::IN_DELAY` in a delay slot) without writing HI or LO.
+
 ```sh
 cargo test -p relift-cpu-mips
 ```

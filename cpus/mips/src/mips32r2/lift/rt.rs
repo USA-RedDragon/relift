@@ -36,6 +36,24 @@ impl St {
         }
     }
 
+    pub(super) fn reg(&mut self, b: &mut Builder, name: &str) -> Value {
+        let reg = regs::file().find(name).expect("Sail register has a slot");
+        let v = self.core.get(b, reg);
+        b.sext(v, Width::W64)
+    }
+
+    pub(super) fn set_reg(&mut self, b: &mut Builder, name: &str, v: Value, g: Option<Value>) {
+        let reg = regs::file().find(name).expect("Sail register has a slot");
+        let v = b.trunc(v, Width::W32);
+        self.core.set(b, reg, v, g);
+    }
+
+    pub(super) fn div_zero(&mut self, b: &mut Builder, condition: Option<Value>) {
+        let bad = condition.unwrap_or_else(|| b.konst(Width::W1, 1));
+        let code = super::DIVISION_BY_ZERO | self.core.delay_flag();
+        self.core.exit_if(b, bad, None, code);
+    }
+
     pub(super) fn branch(&mut self, b: &mut Builder, target: Target, g: Option<Value>) {
         let target = match target {
             Target::Const(addr) => Target::Const(u64::from(addr as u32)),

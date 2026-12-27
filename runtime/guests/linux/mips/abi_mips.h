@@ -23,6 +23,7 @@ RL_RUNTIME_API uint64_t rl_mips_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t p
 RL_RUNTIME_API int rl_mips_trap(rl_ctx *c, uint8_t *mem, uint32_t cause);
 RL_RUNTIME_API int rl_mips_undefined(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t insn);
 RL_RUNTIME_API int rl_mips_fault(rl_ctx *c, uint8_t *mem, uint32_t cause, uint64_t pc, uint64_t insn);
+RL_RUNTIME_API int rl_mips_division_by_zero(rl_ctx *c, uint64_t pc);
 RL_RUNTIME_API void rl_mips_set_trampoline(void);
 
 static inline rl_fn rl_find(const rl_ctx *c, uint64_t target)

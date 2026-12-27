@@ -13,7 +13,7 @@ fn bytes(word: u32, endian: Endian) -> [u8; 4] {
 fn startup_slice_executes_with_both_byte_orders() {
     const BASE: u32 = 0x9000_0000;
     for endian in [Endian::Big, Endian::Little] {
-        let mut state = State::new(32);
+        let mut state = State::new(regs::file().len());
         let mut mem = FlatMemory {
             base: u64::from(BASE),
             bytes: bytes(0x8123_4567, endian).to_vec(),
@@ -74,7 +74,7 @@ fn conditional_moves_preserve_or_replace_the_destination() {
                         let word = (8 << 21) | (rt << 16) | (rd << 11) | funct;
                         let lifted = lift::lift(0x1000, &bytes(word, endian), None, endian)
                             .unwrap_or_else(|err| panic!("conditional move {word:#010x}: {err}"));
-                        let mut state = State::new(32);
+                        let mut state = State::new(regs::file().len());
                         state.regs[8] = 0x89ab_4567;
                         state.regs[9] = predicate;
                         state.regs[10] = 42;
@@ -146,7 +146,7 @@ fn run_memory(
 #[test]
 fn aligned_loads_extend_values_in_both_byte_orders() {
     for endian in [Endian::Big, Endian::Little] {
-        let mut state = State::new(32);
+        let mut state = State::new(regs::file().len());
         let mut mem = FlatMemory {
             base: 0xffff_fffc,
             bytes: bytes(0x8123_a567, endian).to_vec(),
@@ -176,7 +176,7 @@ fn aligned_loads_extend_values_in_both_byte_orders() {
 #[test]
 fn aligned_stores_narrow_values_at_wrapped_addresses_in_both_byte_orders() {
     for endian in [Endian::Big, Endian::Little] {
-        let mut state = State::new(32);
+        let mut state = State::new(regs::file().len());
         let mut mem = FlatMemory {
             base: 0,
             bytes: vec![0x55; 8],
@@ -209,7 +209,7 @@ fn aligned_stores_narrow_values_at_wrapped_addresses_in_both_byte_orders() {
 fn misaligned_accesses_stop_before_touching_memory_or_destination() {
     const ADDRESS_ERROR_STORE: u32 = 0x1005;
     for endian in [Endian::Big, Endian::Little] {
-        let mut state = State::new(32);
+        let mut state = State::new(regs::file().len());
         let mut mem = FlatMemory {
             base: 0x2000,
             bytes: vec![0x55; 4],

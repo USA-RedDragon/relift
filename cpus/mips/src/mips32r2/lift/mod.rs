@@ -35,6 +35,7 @@ pub const STORE_PART: [&str; 4] = [
 ];
 pub const ADDRESS_ERROR_LOAD: u32 = crate::common::rt::EXC_GUARD + rt::Exc::AdEL.code();
 pub const ADDRESS_ERROR_STORE: u32 = crate::common::rt::EXC_GUARD + rt::Exc::AdES.code();
+pub const DIVISION_BY_ZERO: u32 = 0x2000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiftError {

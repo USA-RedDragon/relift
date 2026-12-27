@@ -77,6 +77,11 @@ int rl_mips_fault(rl_ctx *c, uint8_t *mem, uint32_t cause, uint64_t pc, uint64_t
     return rl_guest_stop_at(c, "MIPS32 trap", pc, "unsupported MIPS32 exception %u (word 0x%08llx)", cause, (unsigned long long)insn);
 }
 
+int rl_mips_division_by_zero(rl_ctx *c, uint64_t pc)
+{
+    return rl_guest_stop_at(c, "MIPS32 division", pc, "MIPS32r2 divide by zero is outside the userspace profile");
+}
+
 int rl_mips_undefined(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t insn)
 {
     (void)mem;
