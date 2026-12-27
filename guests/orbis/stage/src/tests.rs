@@ -2,6 +2,118 @@ use super::*;
 use relift_orbis_formats::synth::{self, Spec};
 
 #[test]
+fn ps5_program_c_distinguishes_empty_and_nonempty_tls_headers() {
+    use relift_orbis_formats::elf::Segment as ElfSegment;
+
+    let mut p = Program::parse(&synth::ps5_self(&synth::build(&Spec::default()), 0, 0)).unwrap();
+    let empty = ElfSegment {
+        kind: elf::PT_TLS,
+        flags: 4,
+        offset: 0,
+        vaddr: 0,
+        filesz: 0,
+        memsz: 0,
+        align: 0,
+    };
+    p.elf.segments.push(empty);
+    let mut nonempty = p.clone();
+    *nonempty.elf.segments.last_mut().unwrap() = ElfSegment {
+        filesz: 8,
+        memsz: 16,
+        align: 16,
+        ..empty
+    };
+    let launch = Launch::snapshot(true, "sample".into(), None).unwrap();
+    for (image, needs_tls) in [(&p, false), (&nonempty, true)] {
+        let text = program_c(
+            &[image, image],
+            &shaders::Shaders::default(),
+            &launch,
+            (&segments(image).unwrap(), &modules::DataBindings::default()),
+            &[],
+            (&["orbis".into()], false),
+        )
+        .unwrap();
+        assert!(text.contains(&format!(".needs_tls = {needs_tls}")));
+        assert_eq!(text.contains(".tls_init = "), needs_tls);
+    }
+}
+
+#[test]
+fn ps5_program_c_records_staged_companion_dependencies() {
+    use relift_orbis_formats::elf::ModuleRef;
+
+    let mut main = Program::parse(&synth::ps5_self(&synth::build(&Spec::default()), 0, 0)).unwrap();
+    let mut first = main.clone();
+    let mut second = main.clone();
+    let named = |name: &str| ModuleRef {
+        name: name.into(),
+        id: 1,
+        major: 1,
+        minor: 0,
+    };
+    main.elf.dynamic.as_mut().unwrap().needed_modules = vec![named("libSceNpCppWebApi")];
+    first.base += 0x1000_0000;
+    first.bias += 0x1000_0000;
+    first.elf.entry = 0;
+    let d = first.elf.dynamic.as_mut().unwrap();
+    d.module = Some(named("libSceNpCppWebApi"));
+    d.needed_modules = vec![named("libFixtureDependency")];
+    d.init = Some(main.elf.entry);
+    second.base += 0x2000_0000;
+    second.bias += 0x2000_0000;
+    second.elf.entry = 0;
+    let d = second.elf.dynamic.as_mut().unwrap();
+    d.module = Some(named("libFixtureDependency"));
+    d.needed_modules.clear();
+    let segs: Vec<_> = [&main, &first, &second]
+        .into_iter()
+        .flat_map(|p| segments(p).unwrap())
+        .collect();
+    let text = program_c(
+        &[&main, &first, &second],
+        &shaders::Shaders::default(),
+        &Launch::snapshot(true, "sample".into(), None).unwrap(),
+        (&segs, &modules::DataBindings::default()),
+        &[],
+        (&["orbis".into()], false),
+    )
+    .unwrap();
+    assert!(text.contains("static const size_t companion_deps_0[] = { 1, }"));
+    assert!(text.contains(".sysmodule_id = 0x115u"));
+    assert_eq!(text.matches(".startup = true").count(), 2);
+    assert!(text.contains("rl_orbis_run_with_companions(&program, orbis_companions, 2)"));
+
+    second
+        .elf
+        .dynamic
+        .as_mut()
+        .unwrap()
+        .module
+        .as_mut()
+        .unwrap()
+        .minor = 1;
+    let mut c = String::new();
+    companions::emit(&mut c, &[&main, &first, &second], &[]).unwrap();
+    assert!(c.contains("static const size_t companion_deps_0[] = { SIZE_MAX, }"));
+
+    let d = first.elf.dynamic.as_mut().unwrap();
+    d.init_array = Some((0, 8));
+    d.needed = vec!["synthetic-unreadable.sprx".into()];
+    let mut c = String::new();
+    companions::emit(
+        &mut c,
+        &[&main, &first],
+        &["synthetic-unreadable.sprx".into()],
+    )
+    .unwrap();
+    assert!(c.contains("static const size_t companion_deps_0[] = { 1, }"));
+    assert!(c.contains(".unavailable = \"encrypted or compressed\""));
+    assert!(!c.contains("synthetic-unreadable.sprx"));
+    assert!(c.contains(&format!(".init_array = {{{:#x}ull, 8ull}}", first.bias)));
+}
+
+#[test]
 fn completed_c_with_the_old_guard_layout_is_not_reused() {
     struct Legacy;
     impl relift_emit::Store for Legacy {
@@ -389,7 +501,9 @@ fn the_container_selects_the_cpu_and_gpu_together() {
         assert!(text.contains(&format!(".gfx10 = {ps5},")), "{text}");
         if ps5 {
             let (_, main) = text.split_once("int main(").unwrap();
-            let (before_run, _) = main.split_once("rl_orbis_run(&program)").unwrap();
+            let (before_run, _) = main
+                .split_once("rl_orbis_run_with_companions(&program, NULL, 0)")
+                .unwrap();
             assert!(
                 before_run.contains("rl_orbis_set_memory_parameters(469762048ull, false)"),
                 "PS5 program.c did not set the default memory parameters before runtime entry"
@@ -433,7 +547,9 @@ fn ps5_package_memory_is_snapshotted_for_program_c() {
         let text = emit(&launch);
         let (_, main) = text.split_once("int main(").unwrap();
         let (_, boot) = main.split_once("relift_info_main());").unwrap();
-        let (before_run, _) = boot.split_once("rl_orbis_run(&program)").unwrap();
+        let (before_run, _) = boot
+            .split_once("rl_orbis_run_with_companions(&program, NULL, 0)")
+            .unwrap();
         assert!(text.contains(
             "extern int rl_orbis_set_memory_parameters(uint64_t flexible_bytes, bool extended);"
         ));

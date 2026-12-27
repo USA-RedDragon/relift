@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::Path;
 
 use relift_orbis::{Import, Program, ProgramError};
@@ -8,10 +9,10 @@ use relift_orbis_formats::{
 };
 use relift_stage::BoxError;
 
-pub(super) fn load(main: &Program, app: &Path) -> Result<(Vec<Program>, usize), BoxError> {
+pub(super) fn load(main: &Program, app: &Path) -> Result<(Vec<Program>, Vec<OsString>), BoxError> {
     let dir = match app.join("sce_module").read_dir() {
         Ok(dir) => dir,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((Vec::new(), 0)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((Vec::new(), Vec::new())),
         Err(e) => return Err(e.into()),
     };
     let mut files = Vec::new();
@@ -29,12 +30,16 @@ pub(super) fn load(main: &Program, app: &Path) -> Result<(Vec<Program>, usize), 
     files.sort_unstable();
     let mut end = end_of(main)?;
     let mut modules = Vec::new();
-    let mut encrypted = 0;
+    let mut encrypted = Vec::new();
     for path in files {
-        let mut p = match Program::parse_at(&std::fs::read(path)?, end) {
+        let mut p = match Program::parse_at(&std::fs::read(&path)?, end) {
             Ok(p) => p,
             Err(ProgramError::Encrypted) => {
-                encrypted += 1;
+                encrypted.push(
+                    path.file_name()
+                        .ok_or("missing bundled module file name")?
+                        .to_owned(),
+                );
                 continue;
             }
             Err(e) => return Err(e.into()),

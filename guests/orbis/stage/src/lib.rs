@@ -10,6 +10,7 @@ use relift_orbis_formats::{Container, container, elf};
 use relift_progress::{Discovery, Line, Paint, count, discover_events, noun, track};
 use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
 
+mod companions;
 mod emission;
 mod memory;
 mod metadata;
@@ -132,6 +133,7 @@ struct Launch {
     title: String,
     app: Option<String>,
     memory: Option<memory::Parameters>,
+    unavailable_companions: Vec<std::ffi::OsString>,
 }
 
 impl Launch {
@@ -140,6 +142,7 @@ impl Launch {
             title,
             app: app.map(|path| path.display().to_string()),
             memory: memory::snapshot(ps5, app)?,
+            unavailable_companions: Vec::new(),
         })
     }
 }
@@ -196,10 +199,12 @@ fn build(
             report(Discovery::new(1, "executable loaded"));
             let (mut companions, encrypted) = match project.launch.app.as_deref() {
                 Some(path) => modules::load(&project.program, Path::new(path))?,
-                None => (Vec::new(), 0),
+                None => (Vec::new(), Vec::new()),
             };
+            let encrypted_count = encrypted.len();
+            project.launch.unavailable_companions = encrypted;
             let data_bindings = modules::bind(&mut project.program, &mut companions)?;
-            Ok::<_, BoxError>((project, companions, encrypted, data_bindings))
+            Ok::<_, BoxError>((project, companions, encrypted_count, data_bindings))
         },
     )?;
     ui.done(
@@ -542,6 +547,9 @@ fn program_c(
 extern int relift_info_main(void);
 "#,
     );
+    if p.ps5 {
+        c.push_str("#include \"orbis_companion.h\"\n");
+    }
     if launch.memory.is_some() {
         c.push_str(
             "#include <stdio.h>\nextern int rl_orbis_set_memory_parameters(uint64_t flexible_bytes, bool extended);\n",
@@ -643,6 +651,11 @@ extern int relift_info_main(void);
         "units"
     };
     let bindings = shaders.emit(&mut c)?;
+    let companion_count = if p.ps5 {
+        companions::emit(&mut c, programs, &launch.unavailable_companions)?
+    } else {
+        0
+    };
     c.push_str(
         r#"int main(int argc, char **argv)
 {
@@ -668,7 +681,7 @@ extern int relift_info_main(void);
             data_bindings.missing.len()
         )?;
     }
-    if let Some(s) = p.elf.segment(elf::PT_TLS) {
+    if let Some(s) = p.elf.segment(elf::PT_TLS).filter(|s| s.memsz != 0) {
         writeln!(
             c,
             "        .tls_init = {:#x}ull, .tls_init_size = {}ull, .tls_size = {}ull, .tls_align = {}ull,",
@@ -726,6 +739,18 @@ extern int relift_info_main(void);
 "#,
         );
     }
-    c.push_str("    return rl_finish_main(rl_orbis_run(&program));\n}");
+    if p.ps5 {
+        let rows = if companion_count == 0 {
+            "NULL"
+        } else {
+            "orbis_companions"
+        };
+        write!(
+            c,
+            "    return rl_finish_main(rl_orbis_run_with_companions(&program, {rows}, {companion_count}));\n}}"
+        )?;
+    } else {
+        c.push_str("    return rl_finish_main(rl_orbis_run(&program));\n}");
+    }
     Ok(c)
 }
