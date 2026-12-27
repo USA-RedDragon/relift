@@ -123,6 +123,7 @@ relift-gb-stage = { path = "guests/gb/stage" }
 relift-gc-stage = { path = "guests/gc/stage" }
 relift-gba-stage = { path = "guests/gba/stage" }
 relift-genesis-stage = { path = "guests/genesis/stage" }
+relift-segacd-stage = { path = "guests/segacd/stage" }
 relift-nds-stage = { path = "guests/nds/stage" }
 relift-n64-stage = { path = "guests/n64/stage" }
 relift-ngp-stage = { path = "guests/ngp/stage" }

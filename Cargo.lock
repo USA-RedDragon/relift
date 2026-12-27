@@ -2285,6 +2285,7 @@ dependencies = [
  "relift-ps3-formats",
  "relift-ps3-stage",
  "relift-rtcode",
+ "relift-segacd-stage",
  "relift-sms",
  "relift-sms-formats",
  "relift-sms-stage",
@@ -5087,6 +5088,24 @@ dependencies = [
  "iso9660",
  "rcue",
  "relift-cache",
+]
+
+[[package]]
+name = "relift-segacd-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-emit",
+ "relift-guest",
+ "relift-input",
+ "relift-proc",
+ "relift-progress",
+ "relift-segacd",
+ "relift-segacd-formats",
+ "relift-stage",
+ "sha2 0.11.3",
+ "tempfile",
+ "toml",
 ]
 
 [[package]]

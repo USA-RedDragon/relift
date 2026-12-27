@@ -39,6 +39,9 @@ static void frame(void *opaque)
     md_machine *m = opaque;
     md_state *s = m->state;
     mix(m, m->vdp.clock);
+    const md_machine_expansion *x = s->cfg.expansion;
+    if (x && x->mix_audio)
+        x->mix_audio(x->opaque, m->vdp.clock, s->pcm, s->samples);
     if (s->cfg.frame && s->cfg.frame(s->cfg.user, m, s->pcm, s->samples))
         md_machine_finish(m, 0);
     s->samples = 0;

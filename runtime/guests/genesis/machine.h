@@ -20,6 +20,8 @@ typedef struct md_machine_expansion {
     int (*spawn)(void *opaque);
     void (*stop)(void *opaque);
     void (*bind)(void *opaque, md_machine *m);
+    /** @brief Add expansion sound to the interleaved 48 kHz host frame. */
+    void (*mix_audio)(void *opaque, uint64_t master, int16_t *samples, size_t frames);
 } md_machine_expansion;
 
 typedef struct md_machine_config {
@@ -33,6 +35,8 @@ typedef struct md_machine_config {
     void *user;
     /** @brief Called once per frame. True requests a clean stop. Audio is interleaved stereo at 48000 Hz. */
     bool (*frame)(void *user, md_machine *m, const int16_t *audio, size_t frames);
+    /** @brief Runtime report identity; NULL selects Genesis. */
+    const char *guest_name;
 } md_machine_config;
 
 struct md_machine {

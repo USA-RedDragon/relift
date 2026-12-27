@@ -1,0 +1,198 @@
+mod tiny;
+
+use std::path::{Path, PathBuf};
+
+fn emit_words(image: &mut [u8], address: usize, words: &[u16]) {
+    for (target, word) in image[address..address + 2 * words.len()]
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .zip(words)
+    {
+        target.copy_from_slice(&word.to_be_bytes());
+    }
+}
+
+fn long_words(value: u32) -> [u16; 2] {
+    [(value >> 16) as u16, value as u16]
+}
+
+fn bios(compare: u16, envelope: u16) -> Vec<u8> {
+    let mut image = vec![0; 0x20000];
+    emit_words(&mut image, 0, &[0x00ff, 0xff00, 0x0000, 0x0200]);
+    let mut main = vec![0x13fc, 2, 0x00a1, 0x2001];
+    for (where_, value) in [
+        (0x0000, 0x00002000),
+        (0x0004, 0x00000200),
+        (0x0200, 0x4eb90000),
+        (0x0204, 0x5f2260fe),
+        (0x5f22, 0x4ef90000),
+        (0x5f26, 0x03000000),
+    ] {
+        main.push(0x23fc);
+        main.extend(long_words(value));
+        main.extend(long_words(0x020000 + where_));
+    }
+    let sub = [
+        0x1039, 0x00fe, 1, 0x31c0, 0x8022, 0x13fc, 0x005a, 0x00fe, 1, 0x13fc, 0x0080, 0x00ff,
+        0x000f, 0x13fc, 0x00bf, 0x00ff, 0x2001, 0x13fc, 0x00c0, 0x00ff, 0x000f, 0x13fc, envelope,
+        0x00ff, 0x0001, 0x13fc, 0x00ff, 0x00ff, 0x0003, 0x13fc, 0x00fe, 0x00ff, 0x0011, 0x31fc,
+        0xcafe, 0x8020, 0x4e75,
+    ];
+    for (i, word) in sub.into_iter().enumerate() {
+        main.extend([0x33fc, word, 0x0002, 0x0300 + 2 * i as u16]);
+    }
+    main.extend([
+        0x13fc, 1, 0x00a1, 0x2001, 0x0c79, compare, 0x00a1, 0x2020, 0x66f6, 0x33fc, 0x8144, 0x00c0,
+        4, 0x33fc, 0xc000, 0x00c0, 4, 0x33fc, 0, 0x00c0, 4, 0x33fc, 14, 0x00c0, 0, 0x13f9, 0x00a1,
+        0x2023, 0x00ff, 1, 0x13f9, 0x00a1, 3, 0x00ff, 0, 0x60f4,
+    ]);
+    emit_words(&mut image, 0x200, &main);
+    image
+}
+
+fn disc() -> Vec<u8> {
+    let mut image = vec![0; 32 * 2048];
+    image[..16].copy_from_slice(b"SEGADISCSYSTEM  ");
+    image[0x10..0x1b].copy_from_slice(b"RELIFT PROB");
+    image[0x1f0] = b'U';
+    image
+}
+
+fn success(out: &std::process::Output) {
+    assert!(
+        out.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn build(root: &Path, compare: u16, envelope: u16) -> PathBuf {
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).unwrap();
+    let image = root.join("test.iso");
+    let firmware = root.join("own-bios.bin");
+    relift_cache::write_if_changed(&image, &disc()).unwrap();
+    relift_cache::write_if_changed(&firmware, &bios(compare, envelope)).unwrap();
+    let cache = root.join("cache");
+    let cache = cache.to_str().unwrap();
+    success(&tiny::relift(
+        &project,
+        &[
+            "--cache-dir",
+            cache,
+            "import",
+            "--guest",
+            "segacd",
+            image.to_str().unwrap(),
+        ],
+    ));
+    let manifest = project.join("relift.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    assert!(text.contains("guest = \"segacd\""), "{text}");
+    let missing = tiny::relift(&project, &["--cache-dir", cache, "-j", "4", "build"]);
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("BIOS"));
+    relift_cache::write_if_changed(
+        &manifest,
+        format!(
+            "{text}\nbios = {}\n",
+            toml::Value::String(firmware.display().to_string())
+        )
+        .as_bytes(),
+    )
+    .unwrap();
+    success(&tiny::relift(
+        &project,
+        &["--cache-dir", cache, "-j", "4", "build"],
+    ));
+    root.join("cache/projects/sample/build/host/sample")
+}
+
+struct Frame {
+    pixel: [u8; 3],
+    pad: u8,
+    restored: u8,
+    sound: Vec<i16>,
+}
+
+fn run(root: &Path, exe: &Path, input: &str) -> Frame {
+    let out = relift_proc::command(exe)
+        .args([
+            "--headless",
+            "--frames",
+            "3",
+            "--dump-frame",
+            "frame.ppm",
+            "--dump-audio",
+            "audio.raw",
+            "--dump-ram",
+            "ram.bin",
+            "--save",
+            "backup.bin",
+        ])
+        .current_dir(root)
+        .env("RELIFT_INPUT_SCRIPT", input)
+        .env("RELIFT_REPORT_DIR", root)
+        .output()
+        .expect("the built Sega CD runner starts");
+    success(&out);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("frames 3 "), "{stdout}");
+    let image = std::fs::read(root.join("frame.ppm")).unwrap();
+    let pixels = image.strip_prefix(b"P6\n320 224\n255\n").expect("P6 frame");
+    assert_eq!(pixels.len(), 320 * 224 * 3);
+    let sample = (320 * 112 + 160) * 3;
+    let ram = std::fs::read(root.join("ram.bin")).unwrap();
+    let raw = std::fs::read(root.join("audio.raw")).unwrap();
+    assert_eq!(raw.len() % 4, 0);
+    let sound = raw
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|frame| {
+            assert_eq!(frame[..2], frame[2..]);
+            i16::from_ne_bytes([frame[0], frame[1]])
+        })
+        .collect();
+    Frame {
+        pixel: pixels[sample..sample + 3].try_into().unwrap(),
+        pad: ram[0],
+        restored: ram[1],
+        sound,
+    }
+}
+
+#[test]
+fn lifted_sub_boot_reaches_pixels_sound_input_and_persistent_backup_ram() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-segacd-bios");
+    let positive_root = root.join("positive");
+    let negative_root = root.join("negative");
+    let positive_exe = build(&positive_root, 0xcafe, 0xff);
+    let negative_exe = build(&negative_root, 0xbeef, 0);
+    let positive = run(&positive_root, &positive_exe, "");
+    let negative = run(&negative_root, &negative_exe, "");
+    assert_eq!(positive.pixel, [255, 0, 0]);
+    assert_eq!(negative.pixel, [0, 0, 0]);
+    assert_eq!((positive.pad & 16, positive.restored), (16, 0));
+    let saved = std::fs::read(positive_root.join("backup.bin")).unwrap();
+    assert_eq!(saved.len(), 8192);
+    assert_eq!(saved[0], 0x5a);
+    let second = run(&positive_root, &positive_exe, "1+10:p1.b");
+    assert_eq!((second.pad & 16, second.restored), (0, 0x5a));
+    assert_eq!(positive.sound.len(), negative.sound.len());
+    assert!(positive.sound.len() > 1000);
+    assert!(
+        positive
+            .sound
+            .iter()
+            .zip(&negative.sound)
+            .any(|(&a, &b)| i32::from(a) - i32::from(b) > 512)
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}

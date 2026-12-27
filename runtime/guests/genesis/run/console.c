@@ -3,7 +3,8 @@
 
 int md_start(md_machine *m, const md_machine_config *cfg)
 {
-    static rl_guest_desc guest = {.name = "genesis", .page_size = 4096, .address_bits = 32};
+    static rl_guest_desc guest = {.page_size = 4096, .address_bits = 32};
+    guest.name = cfg->guest_name ? cfg->guest_name : "genesis";
     guest.tick_hz = cfg->pal ? MD_MCLK_PAL : MD_MCLK_NTSC;
     if (rl_core_init(&guest, rl_m68k_cpu()))
         return 1;

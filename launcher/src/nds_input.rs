@@ -422,7 +422,7 @@ fn cartridge_inputs(
     // Other manifests store an absolute import or a path relative to cwd.
     let cached_import = matches!(
         guest,
-        "gb" | "switch" | "gc" | "wasm" | "ps1" | "ps3" | "xbox"
+        "gb" | "switch" | "gc" | "wasm" | "ps1" | "ps3" | "segacd" | "xbox"
     );
     let import_name = game.get("import_dir").map(string).transpose()?;
     let local_import = import_name.and_then(|name| bundled(dir, name));
@@ -449,6 +449,24 @@ fn cartridge_inputs(
             return Ok(vec![input]);
         }
         "linux" | "macos" => ("program", &["program"]),
+        "segacd" => {
+            return Ok(vec![InputRequirement {
+                key: "game.disc".into(),
+                kind: InputKind::File,
+                candidates: game
+                    .get("disc")
+                    .map(string)
+                    .transpose()?
+                    .and_then(|source| bundled(dir, source))
+                    .into_iter()
+                    .collect(),
+                sha256: None,
+                format: guest.into(),
+                revision: None,
+                linux_import: None,
+                linux_program_sha256: None,
+            }]);
+        }
         "ps1" if game.contains_key("disc") => {
             return Ok(vec![InputRequirement {
                 key: "game.disc".into(),
@@ -785,7 +803,7 @@ impl InputRequirement {
                     })
                     && t.get("namespace").and_then(toml::Value::as_str) == abi.strip_prefix("abi:")
             }),
-            "data" | "ps1" => files.len(path).map_err(input_error)? > 0,
+            "data" | "ps1" | "segacd" => files.len(path).map_err(input_error)? > 0,
             guest => {
                 crate::inspect_in(files, path)
                     .map_err(input_error)?
@@ -1190,9 +1208,11 @@ mod tests {
             Path::new("picked.n64dd")
         );
         files.write(Path::new("other.n64dd"), &[8u8; 64]).unwrap();
-        assert!(only[0]
-            .resolve(&files, Some(Path::new("other.n64dd")))
-            .is_err());
+        assert!(
+            only[0]
+                .resolve(&files, Some(Path::new("other.n64dd")))
+                .is_err()
+        );
         files
             .write(
                 manifest,

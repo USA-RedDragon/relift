@@ -2379,7 +2379,12 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-segacd",
         why: "ahead-of-time Sega CD BIOS emission; Sega CD is a hardware add-on to the Genesis and uses its 68000 emitter with distinct main and sub CPU bus calls",
-        normal: &["relift-emit", "relift-genesis", "relift-segacd-analyze", "sha2"],
+        normal: &[
+            "relift-emit",
+            "relift-genesis",
+            "relift-segacd-analyze",
+            "sha2",
+        ],
         dev: NONE,
         build: NONE,
     },
@@ -2604,6 +2609,26 @@ const CHARTERS: &[Charter] = &[
             "relift-proc",
             "relift-progress",
             "relift-stage",
+            "toml",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-segacd-stage",
+        why: "Sega CD disc import, original BIOS binding, staged sectors, and native two-CPU build",
+        normal: &[
+            "relift-cache",
+            "relift-emit",
+            "relift-guest",
+            "relift-input",
+            "relift-proc",
+            "relift-progress",
+            "relift-segacd",
+            "relift-segacd-formats",
+            "relift-stage",
+            "sha2",
+            "tempfile",
             "toml",
         ],
         dev: NONE,
@@ -3627,6 +3652,7 @@ const CHARTERS: &[Charter] = &[
             "relift-gc-stage",
             "relift-gba-stage",
             "relift-genesis-stage",
+            "relift-segacd-stage",
             "relift-gpu-nv",
             "relift-gpu-sm86",
             "relift-gpu-table",
@@ -4424,8 +4450,8 @@ fn cpus_reach_only_ir_and_guest() {
     );
 }
 
-/// No guest reaches another guest by any route. Each `guests/<name>/` is
-/// one guest, and `testguest/` is another.
+/// No guest reaches another guest by any route except listed shared guest
+/// implementations. Each `guests/<name>/` is one guest.
 #[test]
 fn no_guest_reaches_another_guest() {
     let ws = workspace();
@@ -4448,7 +4474,20 @@ fn no_guest_reaches_another_guest() {
         for (reached, route) in ws.members_reached(id) {
             let ios_on_macos =
                 m.rel.starts_with("guests/ios/") && reached.rel.starts_with("guests/macos/");
-            if reached.folder.is_guest() && reached.folder != m.folder && !ios_on_macos {
+            let segacd_on_genesis =
+                matches!(m.name.as_str(), "relift-segacd" | "relift-segacd-stage")
+                    && matches!(
+                        reached.name.as_str(),
+                        "relift-genesis" | "relift-genesis-analyze" | "relift-genesis-formats"
+                    )
+                    && route.iter().any(|(kind, hop)| {
+                        *kind == Kind::Normal && hop == ws.id_of("relift-genesis")
+                    });
+            if reached.folder.is_guest()
+                && reached.folder != m.folder
+                && !ios_on_macos
+                && !segacd_on_genesis
+            {
                 broken.push(format!(
                     "{} reaches {}: {}",
                     m.name,
@@ -4784,7 +4823,7 @@ const GUEST_WORD_CEILINGS: &[(&str, usize)] = &[
     ("game_settings/schema_tests.rs", 34),
     ("gamedata.rs", 7),
     ("guest_settings.rs", 23),
-    ("guests.rs", 32),
+    ("guests.rs", 33),
     ("handheld_patch.rs", 6),
     ("hints.rs", 1),
     ("hot.rs", 3),

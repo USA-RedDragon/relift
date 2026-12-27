@@ -1,0 +1,24 @@
+#ifndef RELIFT_SEGACD_MAIN_H
+#define RELIFT_SEGACD_MAIN_H
+
+#include "segacd/machine.h"
+
+#define SEGACD_DISC_RAW_BYTES 2352u
+#define SEGACD_DISC_SUB_BYTES 96u
+#define SEGACD_DISC_STRIDE (SEGACD_DISC_RAW_BYTES + 1u + SEGACD_DISC_SUB_BYTES)
+
+typedef struct segacd_program {
+    const uint8_t *bios;
+    const rl_unit *const *main_units;
+    const rl_unit *const *sub_units;
+    uint32_t main_count, sub_count;
+    const segacd_toc *toc;
+    const char *disc_asset;
+    const char *title;
+    const char *id;
+    bool pal, japan;
+} segacd_program;
+
+int segacd_main(const segacd_program *program, int argc, char **argv);
+
+#endif

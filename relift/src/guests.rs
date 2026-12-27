@@ -498,6 +498,7 @@ pub const GUESTS: &[Guest] = &[
     Guest::stage(&relift_3ds_stage::STAGE),
     Guest::stage(&relift_gba_stage::STAGE),
     Guest::stage(&relift_genesis_stage::STAGE),
+    Guest::stage(&relift_segacd_stage::STAGE),
     Guest::stage(&relift_sms_stage::STAGE),
     Guest::stage(&relift_ngp_stage::STAGE),
     Guest::stage(&relift_odyssey2_stage::STAGE),

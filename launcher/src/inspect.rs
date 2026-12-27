@@ -28,6 +28,7 @@ pub(crate) fn guest_name(id: &str) -> &str {
         "channelf" => "Channel F",
         "supervision" => "Supervision",
         "genesis" => "Genesis",
+        "segacd" => "Sega CD",
         "c64" => "Commodore 64",
         "pokemini" => "Pokémon Mini",
         "pce" => "PC Engine",
