@@ -736,3 +736,34 @@ fn lds_widths_offsets_and_faults() {
     o.workgroup.as_mut().unwrap().threads = [64, 1, 1];
     assert!(lower_with(&prog(&[sopp(5, 1), sopp(10, 0)]), &o).is_err());
 }
+#[test]
+fn ps5_lds_float_extrema_follow_input_denorm_mode() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    let mut o = Options::compute_wave(2, [1, 1, 1], 0, 0);
+    o.workgroup.as_mut().unwrap().lds_blocks = 1;
+    for mode in [0xc0, 0xf0, 0xd0, 0xe0] {
+        o.float_mode = mode;
+        for (op, sign) in [(0xd8480000, 0x80000000u32), (0xd84c0000, 0)] {
+            let p = prog(&[
+                vop1(1, 1, int(1)),
+                vec![vop1(1, 2, 255)[0], 0x80000001],
+                vec![0xd8340000, 0x100],
+                sopp(12, 0),
+                vec![op | 0x00800000, 0x03000200],
+                sopp(12, 0),
+                vec![0xd8d80000, 0x04000000],
+                sopp(12, 0),
+                global(29, 0, 0, 3, 0, 0),
+            ]);
+            let p = Isa::Ps5.decode_all(&p).unwrap();
+            let spv = Isa::Ps5.lower(&p, &o).unwrap();
+            let mut done = run_spv(&spv, &o);
+            assert_eq!(done.mem.read(0x100000, 4), 1);
+            assert_eq!(
+                done.mem.read(0x100004, 4),
+                u64::from(sign | u32::from(mode & 0x10 != 0)),
+                "mode {mode:x}"
+            );
+        }
+    }
+}

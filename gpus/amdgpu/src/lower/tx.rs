@@ -2140,6 +2140,11 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     }
     let float_ops = reachable().any(|i| {
         !(o.flat_param0 && i.name() == "V_INTERP_MOV_F32")
+            && !(i.isa == crate::Isa::Ps5
+                && matches!(
+                    i.name(),
+                    "DS_MIN_F32" | "DS_MAX_F32" | "DS_MIN_RTN_F32" | "DS_MAX_RTN_F32"
+                ))
             && !matches!(
                 i.name(),
                 "V_CVT_PKRTZ_F16_F32" | "V_CVT_PKNORM_I16_F32" | "V_CVT_PKNORM_U16_F32"
