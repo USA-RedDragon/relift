@@ -79,8 +79,51 @@ static void publish(const rl_nds_input *in)
     rl_pad_publish(0, &s);
 }
 
+static void card_changed(rl_nds *m, uint64_t tick)
+{
+    if (m->dsi.ext9 & (1u << 8))
+        nds_irq_set(m, RL_NDS_ARM9, 1u << 14, tick);
+}
+
+static void card_insert(rl_sched *s, rl_event *e, uint64_t tick)
+{
+    (void)s;
+    rl_nds *m = e->opaque;
+    m->dsi.mc &= (uint16_t)~1u;
+    card_changed(m, tick);
+}
+
+/**
+ * @brief GBATEK SCFG_MC and SCFG_CARD_INSERT_DELAY: eject is immediate; reinsertion is sensed after a programmable
+ * delay. The ARM9 bit 14 attribution in DS Interrupts is tentative.
+ * coverage: nds/dsi scfg.mc.insert cartridge.slot.insert irq.ie.cardchange9
+ */
+static void slot_input(rl_nds *m, bool ejected)
+{
+    uint64_t now = nds_now(m, RL_NDS_ARM9);
+    if (m->sched)
+        rl_sched_cancel(m->sched, &m->slot1_insert);
+    if (ejected) {
+        if (m->dsi.mc & 1u)
+            return;
+        m->dsi.mc = (uint16_t)((m->dsi.mc & ~12u) | 1u);
+        nds_cart_assert_reset(m, now);
+        if (m->sched)
+            rl_sched_cancel(m->sched, &m->slot1_ireq);
+        card_changed(m, now);
+    } else if (m->dsi.mc & 1u) {
+        m->slot1_insert = (rl_event){.fire = card_insert, .opaque = m};
+        if (m->sched && m->dsi.insert_delay)
+            rl_sched_post(m->sched, &m->slot1_insert, now + (uint64_t)m->dsi.insert_delay * 1024);
+        else
+            card_insert(m->sched, &m->slot1_insert, now);
+    }
+}
+
 void rl_nds_set_input(rl_nds *m, const rl_nds_input *in)
 {
+    if (m->dsi.on && m->pad.in.slot1_ejected != in->slot1_ejected)
+        slot_input(m, in->slot1_ejected);
     uint16_t before = m->pad.in.keys;
     rl_nds_input was = m->pad.in;
     m->pad.in = *in;

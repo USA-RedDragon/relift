@@ -76,6 +76,8 @@ void nds_scfg_clock(rl_nds *m)
 
 void nds_scfg_reset(rl_nds *m)
 {
+    if (m->sched)
+        rl_sched_cancel(m->sched, &m->slot1_insert);
     bool on = m->dsi.on;
     uint8_t fast = m->dsi.fast9;
     m->dsi = (nds_dsi){.on = on, .fast9 = fast};

@@ -20,6 +20,7 @@ dsi	n/a	memory.ram.probe	detects the debugger RAM chip, which retail hardware la
 dsi	n/a	memory.2ndslot.regs	prototype relic: retail consoles have one slot
 dsi	n/a	memory.sdio.junk	an unexplained bug in the spec (GBA area read next to an SDIO port)
 dsi	n/a	scfg.mc.slot2	prototype relic: the 2nd slot is always ejected on retail consoles
+dsi	partial	cartridge.slot.insert irq.ie.cardchange9	Slot-1 eject and delayed reinsertion use the runtime input port; GBATEK tentatively attributes ARM9 IF bit 14 to card changes, so both sensor edges raise it with extended IRQs enabled pending a hardware check
 dsi	n/a	irq.ie.cardchange2	prototype relic: no 2nd slot
 dsi	n/a	irq.ie.slot2	prototype relic: no 2nd slot
 dsi	n/a	ndma.start.slot2	prototype relic: no 2nd slot

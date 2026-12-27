@@ -85,6 +85,33 @@ TEST(dsi_slot_reset_is_reversible_only_from_arm7_in_dsi_mode)
     CHECK_EQ(r7(t, ctrl, 4) & 0x20000000u, 0x20000000u);
 }
 
+TEST(dsi_eject_cuts_power_and_reinsertion_waits_for_the_sensor)
+{
+    ndst *t = dsi();
+    uint32_t mc = 0x04004010u, ctrl = 0x040001A4u, flags = 0x04000214u;
+    rl_nds_input in = {.slot1_ejected = true};
+    w7(t, mc + 2, 2, 2);
+    w9(t, ctrl, 4, 0xA7000000u);
+    rl_nds_set_input(t->m, &in);
+    CHECK_EQ(r9(t, mc, 2), 0x11);
+    CHECK_EQ(r7(t, ctrl, 4) & 0xA0000000u, 0);
+    CHECK_EQ(r9(t, flags, 4) & 0x4000u, 0x4000);
+    w9(t, flags, 4, 0x4000);
+    rl_nds_set_input(t->m, &in);
+    CHECK_EQ(r9(t, flags, 4) & 0x4000u, 0);
+    in.slot1_ejected = false;
+    rl_nds_set_input(t->m, &in);
+    ndst_both(t, 1800);
+    CHECK_EQ(r7(t, mc, 2), 0x11);
+    w7(t, mc, 2, 8);
+    w7(t, ctrl, 4, 0xA7000000u);
+    CHECK_EQ(r7(t, ctrl, 4) & 0x80000000u, 0);
+    ndst_both(t, 2400);
+    CHECK_EQ(r9(t, flags, 4) & 0x4000u, 0x4000);
+    CHECK_EQ(r9(t, mc, 2) & 1u, 0);
+    CHECK_EQ(r7(t, flags, 4) & 0x4000u, 0);
+}
+
 TEST(dsi_scfg_set_once_and_read_only_bits)
 {
     ndst *t = dsi();

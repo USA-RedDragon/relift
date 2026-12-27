@@ -666,6 +666,8 @@ struct rl_nds {
     rl_nds_slot1_device slot1;
     bool slot1_selected;
     rl_event slot1_ireq;
+    /** @brief Debounce completion for a DSi Slot-1 insertion. */
+    rl_event slot1_insert;
     nds_spi spi;
     nds_dsidev dd;
     /** @brief The stop hook and the first stop's reason (empty while none). */

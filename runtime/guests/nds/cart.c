@@ -267,7 +267,7 @@ uint32_t nds_cart_read(rl_nds *m, uint32_t off, uint64_t now)
 void nds_cart_write(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t mask, uint64_t now)
 {
     nds_cart *c = &m->cart;
-    bool powered = !m->dsi.on || (m->dsi.mc & 12u) == 8u;
+    bool powered = !m->dsi.on || (m->dsi.mc & 13u) == 8u;
     settle(c, now);
     switch (off) {
     case 0x1A0:

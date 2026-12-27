@@ -34,6 +34,8 @@ typedef struct rl_nds_input {
     uint8_t touch_x, touch_y;
     /** @brief The DSi's power button and its volume up and down buttons (DSi mode only; no host control sets them yet). */
     bool power, vol_up, vol_down;
+    /** @brief DSi cartridge sensor: true while the boot cartridge is out of Slot-1. */
+    bool slot1_ejected;
 } rl_nds_input;
 
 #endif
