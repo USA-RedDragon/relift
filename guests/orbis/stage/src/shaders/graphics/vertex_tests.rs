@@ -1,0 +1,79 @@
+use super::Catalog;
+
+fn catalog(words: &[u32], users: u32) -> Catalog {
+    let mut blob = vec![0u8; 200];
+    let len = words.len() as u32 * 4;
+    blob[..4].copy_from_slice(&192u32.to_le_bytes());
+    blob[4..8].copy_from_slice(&len.to_le_bytes());
+    let h = &mut blob[8..];
+    h[..8].copy_from_slice(b"1234\x18\0\0\0");
+    h[24..32].copy_from_slice(&72i64.to_le_bytes());
+    h[32..40].copy_from_slice(&112i64.to_le_bytes());
+    h[68..72].copy_from_slice(&len.to_le_bytes());
+    h[90] = 2;
+    h[92] = 4;
+    for (pair, (reg, value)) in h[96..].as_chunks_mut::<8>().0.iter_mut().zip([
+        (0x1b1u32, 2u32),
+        (0x1c3, 4),
+        (0x207, 0),
+        (0x1c2, 0),
+        (0x206, 0),
+        (0x2d5, 0),
+        (0x48, 0),
+        (0x49, 0),
+        (0x4a, 0xc0000),
+        (0x4b, users * 2),
+    ]) {
+        pair[..4].copy_from_slice(&reg.to_le_bytes());
+        pair[4..].copy_from_slice(&value.to_le_bytes());
+    }
+    blob.extend(words.iter().flat_map(|x| x.to_le_bytes()));
+    let mut catalog = Catalog::default();
+    catalog.packed(0x1000, &blob);
+    catalog
+}
+
+const END: [u32; 7] = [
+    0xf80008cf, 0x07030504, 0xf800020f, 0x07030307, 0xf800021f, 0x03030303, 0xbf810000,
+];
+
+#[test]
+fn legacy_vertex_routes_mask_observers_only() {
+    for (prefix, packed) in [(&[0x7e080280][..], false), (&[0x7e08027e][..], true)] {
+        let c = catalog(&[prefix, &END].concat(), 0);
+        assert_eq!(c.entries.len(), 2, "{:?}", c.omitted);
+        for (key, (_, spv)) in c.entries {
+            assert_eq!(key.stage, 3);
+            assert_eq!(key.requirements, if packed { 26 } else { 10 });
+            if packed {
+                assert_eq!(spv[1], 0x07230203);
+                assert_eq!(spv[spv[0] as usize + 1], 0x07230203);
+            } else {
+                assert_eq!(spv[0], 0x07230203);
+            }
+        }
+    }
+}
+
+#[test]
+fn vertex_branch_loads_a_bounded_descriptor() {
+    let body = [0xbf06877e, 0xbf840002, 0xe0301000, 0x80000403];
+    let c = catalog(&[&body[..], &END].concat(), 4);
+    assert_eq!(c.entries.len(), 2, "{:?}", c.omitted);
+    for key in c.entries.keys() {
+        assert_eq!(key.requirements, 30);
+        let raw = key.raw.unwrap();
+        assert_eq!((raw.pair, raw.size_word), (1, 3));
+    }
+    for prefix in [&body[..], &[0xbf820002][..], &[0xdc308000, 0x04000003][..]] {
+        let c = catalog(&[prefix, &END].concat(), 2);
+        assert!(c.entries.is_empty());
+        assert!(
+            c.omitted
+                .keys()
+                .any(|reason| reason.contains("window") || reason.contains("export bypass")),
+            "{:?}",
+            c.omitted
+        );
+    }
+}

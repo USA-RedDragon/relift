@@ -1,0 +1,114 @@
+use super::{Catalog, Inst, Isa, Lower, Options, Stage, Variant};
+use relift_gpu_amdgpu::Decode;
+use relift_gpu_amdgpu::lower::{RawWindow, check_vertex_exports, vertex_lane_local, vertex_reader};
+use std::collections::BTreeMap;
+
+/// The runtime snapshots a single V# byte range. Binding 1 always has
+/// exactly this range; the ordinary wave access checks apply to every load,
+/// including addresses computed after a branch or a descriptor update.
+fn window(program: &[Inst], users: u32) -> Result<Option<RawWindow>, String> {
+    let mut quad = None;
+    let mut address = false;
+    for i in program {
+        let q = if i.name().starts_with("BUFFER_LOAD_") {
+            4 * i.field("SRSRC").ok_or("VS SRSRC")?
+        } else if i.name().starts_with("S_BUFFER_LOAD_") {
+            2 * i.field("SBASE").ok_or("VS SBASE")?
+        } else {
+            address |= i.name().starts_with("GLOBAL_LOAD_") || i.name().starts_with("S_LOAD_");
+            if i.name().starts_with("IMAGE_") {
+                return Err("VS image binding".into());
+            }
+            continue;
+        };
+        if q + 4 > users || quad.is_some_and(|r| r != q) {
+            return Err("VS needs one user V# window".into());
+        }
+        quad = Some(q);
+    }
+    if address && quad.is_none() {
+        return Err("VS pointer load without bounded V# window".into());
+    }
+    Ok(quad.map(|q| RawWindow {
+        pair: q + 1,
+        size_word: q + 3,
+        ..RawWindow::default()
+    }))
+}
+
+impl Catalog {
+    /// Distinguish the legacy VS from merged ES/GS by the explicit
+    /// SPI_SHADER_PGM_LO/HI_VS pair, not the header type alone.
+    pub(super) fn vertex(
+        &mut self,
+        sh: &BTreeMap<u32, u32>,
+        ctx: &BTreeMap<u32, u32>,
+        pc: u64,
+        data: &[u8],
+    ) -> Result<(), String> {
+        if sh.get(&0x48) != Some(&0)
+            || sh.get(&0x49) != Some(&0)
+            || sh.contains_key(&0xc8)
+            || sh.contains_key(&0xc9)
+        {
+            return Err("ambiguous VS program registers".into());
+        }
+        if ctx.get(&0x1b1) != Some(&2) || ctx.get(&0x1c3) != Some(&4) || ctx.get(&0x207) != Some(&0)
+        {
+            return Err("VS requires POS0 and two full parameters".into());
+        }
+        let mode = sh.get(&0x4a).ok_or("SPI_SHADER_PGM_RSRC1_VS")? & 0x8ff000;
+        let r2 = *sh.get(&0x4b).ok_or("SPI_SHADER_PGM_RSRC2_VS")?;
+        let users = ((r2 >> 1) & 31) | ((r2 >> 22) & 32);
+        if users > 32 || mode & 0x3000 != 0 || r2 & !0x0800003e != 0 {
+            return Err("VS SGPRs, system inputs or rounding".into());
+        }
+        let code: Vec<_> = data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(u32::from_le_bytes)
+            .collect();
+        let program = Isa::Ps5.decode_all(&code).map_err(|e| e.to_string())?;
+        check_vertex_exports(&program).map_err(|e| e.to_string())?;
+        let raw = window(&program, users)?;
+        for wave in [32, 64] {
+            let mut o = Options::graphics(Stage::Vertex, users, 0);
+            o.float_mode = (mode >> 12) as u8;
+            o.ieee = mode & (1 << 23) != 0;
+            let projected = vertex_lane_local(&program, wave == 64)
+                .then(|| Isa::Ps5.lower(&program, &o))
+                .and_then(Result::ok);
+            let (spv, packed) = if let Some(v) = projected {
+                (v, false)
+            } else {
+                o.workgroup = Options::compute_wave(users, [wave, 1, 1], 0, 0).workgroup;
+                o.wave64 = wave == 64;
+                let mut prepass = Isa::Ps5
+                    .lower(&program, &o)
+                    .map_err(|e| format!("VS wave{wave}: {e}"))?;
+                prepass.insert(0, prepass.len() as u32);
+                prepass.extend(vertex_reader());
+                (prepass, true)
+            };
+            let key = Variant {
+                stage: 3,
+                code: code.clone(),
+                users,
+                mode,
+                inputs: 0,
+                colour: 0,
+                wave,
+                requirements: 2
+                    | 8
+                    | if packed { 16 } else { 0 }
+                    | if raw.is_some() { 4 } else { 0 },
+                raw,
+                indirect: None,
+            };
+            self.entries.entry(key).or_insert((pc, spv));
+        }
+        Ok(())
+    }
+}

@@ -9,6 +9,9 @@ mod indirect;
 mod pixel;
 #[cfg(test)]
 mod pixel_tests;
+mod vertex;
+#[cfg(test)]
+mod vertex_tests;
 
 type Loads<'a> = &'a [(u64, &'a [u8])];
 
@@ -314,6 +317,9 @@ impl Catalog {
     ) -> Result<(), String> {
         let sh = table(loads, addr, h, 32, usize::from(h[92])).ok_or("invalid SH table")?;
         let ctx = table(loads, addr, h, 24, 6).ok_or("invalid context prefix")?;
+        if h[90] == 2 && sh.contains_key(&0x48) {
+            return self.vertex(&sh, &ctx, pc, data);
+        }
         let (code, program) = reachable(data)?;
         if h[90] == 2 {
             if sh.get(&0xc8) != Some(&0) || sh.get(&0xc9) != Some(&0) {

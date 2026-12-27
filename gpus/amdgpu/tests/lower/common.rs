@@ -310,6 +310,17 @@ pub fn execute_module(
     group: [u32; 3],
     index: u32,
 ) -> Ran {
+    execute_bound(spv, o, inv, group, index, &[])
+}
+
+pub fn execute_bound(
+    spv: &[u32],
+    o: &Options,
+    inv: &Invocation,
+    group: [u32; 3],
+    index: u32,
+    guest: &[u32],
+) -> Ran {
     let m = Module::parse(spv);
     let bytes = |w: &[u32]| -> Vec<u8> { w.iter().flat_map(|x| x.to_le_bytes()).collect() };
     let abi_at = 0x1_0000u64;
@@ -324,6 +335,10 @@ pub fn execute_module(
         env.uniforms.insert((set, 2), mem_at);
     }
     let mut regions = vec![(abi_at, bytes(&inv.abi)), (mem_at, bytes(&inv.mem))];
+    if !guest.is_empty() {
+        env.uniforms.insert((set, MEMORY_BINDING), 0x20_0000);
+        regions.push((0x20_0000, bytes(guest)));
+    }
     let mut at = 0x100_0000u64;
     for (key, data) in &inv.inputs {
         env.io.insert(*key, at);

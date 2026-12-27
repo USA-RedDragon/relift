@@ -152,13 +152,14 @@ fn packed_triangle_observes_entry_exec() {
         }
         for id in 0..3 {
             inv.inputs = vec![(builtin(1, 42), vec![id]), (builtin(1, 43), vec![0])];
-            let pos = if packed {
-                inv.mem[12 * id as usize..12 * id as usize + 4].to_vec()
-            } else {
-                execute_module(&spv, &o, &inv, [0; 3], 0).outputs.remove(0)
-            };
+            let reader = relift_gpu_amdgpu::lower::vertex_reader();
+            spirv_val(&reader);
+            let result = execute_module(if packed { &reader } else { &spv }, &o, &inv, [0; 3], 0);
+            let pos = &result.outputs[0];
+            assert_eq!(result.outputs[1], [1f32.to_bits(), 0, 0, 1f32.to_bits()]);
+            assert_eq!(result.outputs[2], [0; 4]);
             assert_eq!(
-                pos,
+                *pos,
                 [
                     if id == 1 { 3f32 } else { -1.0 },
                     if id == 2 { 3.0 } else { -1.0 },
@@ -168,5 +169,39 @@ fn packed_triangle_observes_entry_exec() {
                 .map(f32::to_bits)
             );
         }
+    }
+}
+
+#[test]
+fn packed_memory_and_export_buffers_are_distinct() {
+    let words = prog(&[
+        sopc(6, EXEC_LO, int(7)),
+        sopp(4, 3),
+        vop2(26, 1, int(2), 0),
+        mubuf(12, 4, 1, 0, int(0), 0),
+        exp(12, 15, true, false, [4; 4]),
+        exp(32, 15, false, false, [4; 4]),
+        exp(33, 15, false, false, [4; 4]),
+    ]);
+    let mut inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![0; 36],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    inv.abi[..4].copy_from_slice(&[0x1000, 0, 12, 3 << 28]);
+    inv.abi[32] = 3;
+    inv.abi[34] = 0x1000;
+    for width in [32, 64] {
+        let mut o = Options::compute_wave(4, [width, 1, 1], 0, 0);
+        o.wave64 = width == 64;
+        o.stage = Stage::Vertex;
+        let spv = Isa::Ps5
+            .lower(&Isa::Ps5.decode_all(&words).unwrap(), &o)
+            .unwrap();
+        spirv_val(&spv);
+        let result = execute_bound(&spv, &o, &inv, [0; 3], 0, &[101, 202, 303]);
+        assert_eq!(result.abi[ABI_FAULT as usize], 0);
+        assert_eq!(result.mem, [[101; 12], [202; 12], [303; 12]].concat());
     }
 }
