@@ -27,7 +27,7 @@ impl Stage for Teak {
     const MAX_SPLIT: u32 = 0;
 }
 
-struct Control(stage::DecodeClause);
+struct Control(stage::DecodeClause, u32);
 
 impl Form for Control {
     fn name(&self) -> String {
@@ -40,7 +40,7 @@ impl Form for Control {
         self.0.value
     }
     fn word_bits(&self) -> u32 {
-        16
+        self.1
     }
     fn group(&self) -> Option<&'static str> {
         Some("control")
@@ -54,43 +54,45 @@ pub fn generate() -> String {
     let mut model = Model::default();
     model.load_text(include_str!("../teak.sail"));
     model.load_text(include_str!("../control.sail"));
-    let rows = model.decode_rows("encdec16", 16).unwrap();
-    let mut ids = Vec::new();
-    let mut clauses = Vec::new();
-    for r in rows {
-        let Expr::Call(ctor, _) = &r.value else {
-            panic!("constructor")
-        };
-        let id = ctor[1..4].parse::<usize>().unwrap();
-        if !matches!(id, 0 | 120..=127 | 166 | 167 | 207..=210 | 212 | 237 | 307..=309 | 314..=316)
-        {
-            continue;
-        }
-        ids.push(id);
-        clauses.push((
-            r.raw.clone(),
-            r.clause(Expr::Call("execute".into(), vec![r.value.clone()])),
-        ));
-    }
-    model.define("control", clauses);
     let mut out = String::from(
-        "use super::*;\n\npub(super) fn control(b: &mut Builder, id: usize, word: u16) -> bool {\n    let w = u128::from(word);\n    match id {\n",
+        "use super::*;\n\npub(super) fn control(b: &mut Builder, id: usize, word: u32) -> bool {\n    let w = u128::from(word);\n    match id {\n",
     );
-    for p in stage::clauses(&model, "control", 16) {
-        let id = ids[p.index];
-        let template = stage::template::<Teak>(&model, &Control(p)).unwrap();
-        writeln!(out, "        {id} => {{").unwrap();
-        for line in template.lines {
-            if let Line::Stmt(s) = line {
-                writeln!(
-                    out,
-                    "            {}",
-                    s.to_string().replace("(w >> 0)", "w")
-                )
-                .unwrap();
+    for bits in [16, 32] {
+        let rows = model.decode_rows(&format!("encdec{bits}"), bits).unwrap();
+        let mut ids = Vec::new();
+        let mut clauses = Vec::new();
+        for r in rows {
+            let Expr::Call(ctor, _) = &r.value else {
+                panic!("constructor")
+            };
+            let id = ctor[1..4].parse::<usize>().unwrap();
+            if !matches!(id, 0 | 120..=127 | 166 | 167 | 207..=210 | 212 | 232..=235 | 237 | 307..=309 | 314..=316)
+            {
+                continue;
             }
+            ids.push(id);
+            clauses.push((
+                r.raw.clone(),
+                r.clause(Expr::Call("execute".into(), vec![r.value.clone()])),
+            ));
         }
-        out.push_str("        }\n");
+        model.define("control", clauses);
+        for p in stage::clauses(&model, "control", bits) {
+            let id = ids[p.index];
+            let template = stage::template::<Teak>(&model, &Control(p, bits)).unwrap();
+            writeln!(out, "        {id} => {{").unwrap();
+            for line in template.lines {
+                if let Line::Stmt(s) = line {
+                    writeln!(
+                        out,
+                        "            {}",
+                        s.to_string().replace("(w >> 0)", "w")
+                    )
+                    .unwrap();
+                }
+            }
+            out.push_str("        }\n");
+        }
     }
     out.push_str("        _ => return false,\n    }\n    true\n}\n");
     out.replace("=> {\n        }", "=> {}")

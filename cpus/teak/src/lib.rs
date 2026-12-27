@@ -3,7 +3,7 @@
 mod generated;
 
 mod lift;
-pub use lift::{lift, registers};
+pub use lift::{lift, lift_words, registers};
 
 /// The form number, mnemonic and instruction length in words. Unallocated
 /// first words have no decoding. An extension is always a free operand.

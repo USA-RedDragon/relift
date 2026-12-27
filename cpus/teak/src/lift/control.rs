@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn control(b: &mut Builder, id: usize, word: u16) -> bool {
+pub(super) fn control(b: &mut Builder, id: usize, word: u32) -> bool {
     let w = u128::from(word);
     match id {
         0 => {}
@@ -96,6 +96,22 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u16) -> bool {
             write(b, PE0, 0x0u128);
             write(b, P1, 0x0u128);
             write(b, PE1, 0x0u128);
+        }
+        232 => {
+            let s1: u128 = w & 0xffff;
+            write(b, R6, s1);
+        }
+        233 => {
+            let s1: u128 = w & 0xffff;
+            write(b, REPC, s1);
+        }
+        234 => {
+            let s1: u128 = w & 0xffff;
+            write(b, STEPI0, s1);
+        }
+        235 => {
+            let s1: u128 = w & 0xffff;
+            write(b, STEPJ0, s1);
         }
         _ => return false,
     }

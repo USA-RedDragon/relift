@@ -1,6 +1,6 @@
 //! Emit one function per control word for the Teakra differential check.
 
-use relift_cpu_teak::{decode, lift, registers};
+use relift_cpu_teak::{decode, lift_words, registers};
 use relift_emit::{Function, Insn, Options, emit};
 use relift_guest::{Frontend, Home, LiftFailure};
 use relift_ir::{Block, CryptoOp, FpOp, Reg, RegFile, Width};
@@ -22,8 +22,11 @@ impl Frontend for Check {
         Vec::new()
     }
     fn lift(&self, bytes: &[u8], pc: u64) -> Result<Block, LiftFailure> {
-        let word = u16::from_le_bytes(bytes.try_into().unwrap());
-        lift(pc as u32, word).map_err(|w| LiftFailure {
+        let words: Vec<_> = bytes
+            .chunks_exact(2)
+            .map(|v| u16::from_le_bytes([v[0], v[1]]))
+            .collect();
+        lift_words(pc as u32, &words).map_err(|w| LiftFailure {
             insn: w.into(),
             message: "unsupported Teak word".into(),
         })
@@ -80,15 +83,28 @@ fn main() {
             matches!(
                 decode(word),
                 Some((
-                    0 | 120..=127 | 166 | 167 | 207..=210 | 212 | 237 | 307..=309 | 314..=316,
+                    0
+                    | 120..=127
+                    | 166
+                    | 167
+                    | 207..=210
+                    | 212
+                    | 232..=235
+                    | 237
+                    | 307..=309
+                    | 314..=316,
                     _,
                     _,
                 ))
             )
         })
         .map(|word| {
+            let imm = word.wrapping_mul(0x91af) ^ 0xaaaa;
             let block = Check
-                .lift(&word.to_le_bytes(), u64::from(word) * 2)
+                .lift(
+                    &[word.to_le_bytes(), imm.to_le_bytes()].concat(),
+                    u64::from(word) * 2,
+                )
                 .unwrap();
             block.verify().unwrap();
             (word, block)
@@ -104,7 +120,7 @@ fn main() {
                 entry: b.pc,
                 name,
                 guest_name: None,
-                span: 1,
+                span: b.len.into(),
                 insts: BTreeMap::from([(
                     b.pc,
                     Insn::Lifted {

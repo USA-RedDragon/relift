@@ -21,6 +21,11 @@ register P1 : bits(32)
 register PE0 : bits(1)
 register PE1 : bits(1)
 
+register R6 : bits(16)
+register REPC : bits(16)
+register STEPI0 : bits(16)
+register STEPJ0 : bits(16)
+
 val execute : instruction -> unit
 scattered function execute
 function clause execute(T000_nop()) = ()
@@ -46,4 +51,8 @@ function clause execute(T309_vtrclr()) = { VTR0 = 0x0000; VTR1 = 0x0000 }
 function clause execute(T314_clrp0()) = { P0 = 0x00000000; PE0 = 0b0 }
 function clause execute(T315_clrp1()) = { P1 = 0x00000000; PE1 = 0b0 }
 function clause execute(T316_clrp()) = { P0 = 0x00000000; PE0 = 0b0; P1 = 0x00000000; PE1 = 0b0 }
+function clause execute(T232_mov_r6(x)) = R6 = x
+function clause execute(T233_mov_repc(x)) = REPC = x
+function clause execute(T234_mov_stepi0(x)) = STEPI0 = x
+function clause execute(T235_mov_stepj0(x)) = STEPJ0 = x
 end execute

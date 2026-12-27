@@ -15,7 +15,7 @@ int main(void) {
     while (scanf("%u", &word) == 1) {
         if (word > 65535 || !cases[word]) return 1;
         rl_ctx c = {0};
-        enum { slots = 21 };
+        enum { slots = 25 };
         unsigned values[2 * slots + 1];
         for (unsigned i = 0; i < 2 * slots + 1; i++) if (scanf("%u", &values[i]) != 1) return 2;
         for (unsigned i = 0; i < slots; i++) c.x[i] = values[i];
@@ -30,5 +30,5 @@ int main(void) {
         ++rows;
     }
     printf("%u random states compared\n", rows);
-    return rows != 22952;
+    return rows != 22984;
 }

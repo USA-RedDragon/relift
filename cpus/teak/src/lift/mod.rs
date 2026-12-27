@@ -31,10 +31,14 @@ const P0: Reg = Reg(17);
 const P1: Reg = Reg(18);
 const PE0: Reg = Reg(19);
 const PE1: Reg = Reg(20);
+const R6: Reg = Reg(21);
+const REPC: Reg = Reg(22);
+const STEPI0: Reg = Reg(23);
+const STEPJ0: Reg = Reg(24);
 
 /// Control register slots. The architectural field widths are enforced by the model.
 pub fn registers() -> RegFile {
-    static DECLS: [RegDecl; 21] = [
+    static DECLS: [RegDecl; 25] = [
         RegDecl {
             name: "ps0",
             width: Width::W16,
@@ -119,6 +123,22 @@ pub fn registers() -> RegFile {
             name: "pe1",
             width: Width::W16,
         },
+        RegDecl {
+            name: "r6",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "repc",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "stepi0",
+            width: Width::W16,
+        },
+        RegDecl {
+            name: "stepj0",
+            width: Width::W16,
+        },
     ];
     RegFile::new("teak", &DECLS)
 }
@@ -130,17 +150,26 @@ fn write(b: &mut Builder, reg: Reg, bits: u128) {
 
 /// Lift a single-word instruction at a program word address; reject unknown forms.
 pub fn lift(pc: u32, word: u16) -> Result<Block, u16> {
-    let (id, _, 1) = crate::decode(word).ok_or(word)? else {
-        return Err(word);
+    lift_words(pc, &[word])
+}
+
+/// Lift one instruction, rejecting a missing extension before creating any IR.
+pub fn lift_words(pc: u32, words: &[u16]) -> Result<Block, u16> {
+    let word = *words.first().ok_or(0u16)?;
+    let (id, _, len) = crate::decode(word).ok_or(word)?;
+    let raw = match len {
+        1 => u32::from(word),
+        2 => (u32::from(word) << 16) | u32::from(*words.get(1).ok_or(word)?),
+        _ => return Err(word),
     };
     let mut b = Builder::new(registers(), Width::W32, u64::from(pc));
-    if !control::control(&mut b, id, word) {
+    if !control::control(&mut b, id, raw) {
         return Err(word);
     }
     Ok(b.finish(
-        1,
+        len as u32,
         Exit {
-            next: Next::Const(u64::from(pc.wrapping_add(1) & 0x3ffff)),
+            next: Next::Const(u64::from(pc.wrapping_add(len as u32) & 0x3ffff)),
             flow: Flow::Jump,
         },
     ))
