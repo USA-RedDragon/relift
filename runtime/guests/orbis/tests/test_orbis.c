@@ -859,6 +859,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                     done = false;
                 unsigned kind = rl_ld32(mem, DATA + 0x4C);
                 uint32_t expected = kind == 1 ? 0xFFFF00FFu : kind == 3 && x % 2 ? 0x3F000000 : 0x3F800000;
+                if (rl_ld32(mem, DATA + 0x64))
+                    expected = x >= y ? 0xFFFF0080u : 0xFFFF0040u;
                 if (kind == 4)
                     expected = x % 2 ? 0x3C003C00 : 0x38003C00;
                 if (kind == 5)
@@ -2518,7 +2520,35 @@ TEST(orbis_gfx10_submit_graphics)
     uint8_t *draw = g_data + (WORDS - DATA) + 4 * prefix + sizeof launch;
     draw[4] = 6;
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "NGG single triangle"));
-    draw[4] = 3;
+    stages[0].requirements = 2;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "NGG requirements"));
+    stages[0].requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GE_CNTL"));
+    uint32_t group[] = {
+        0xC0017900, 0x25B, (32 << 9) | 32, 0xC0016900, 0x1FF, 32,
+        0xC0016900, 0x291, 32 | (32 << 11) | (32 << 22),
+        0xC0016900, 0x1E0, 0x40000101, 0xC0017600, 0x0C, 0x3E800000,
+    };
+    uint32_t grouped = extended + sizeof group / 4;
+    memcpy(g_data + (DCB - DATA) + 8, &grouped, 4);
+    memcpy(draw, group, sizeof group);
+    memcpy(draw + sizeof group, commands + prefix, 44);
+    draw[sizeof group + 4] = 6;
+    g_data[0x64] = 1;
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    g_data[0x64] = 0;
+    draw[sizeof group + 4] = 33;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GE_CNTL"));
+    draw[sizeof group + 4] = 5;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "triangle list"));
+    draw[sizeof group + 4] = 6;
+    draw[32] = 31;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "VGT_GS_ONCHIP_CNTL"));
+    draw[32] = 32;
+    draw[20] = 31;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GE_MAX_OUTPUT_PER_SUBGROUP"));
+    stages[0].requirements = 0;
+    memcpy(draw, commands + prefix, 44);
     uint32_t qualified = extended + 3;
     memcpy(g_data + (DCB - DATA) + 8, &qualified, 4);
     memcpy(draw + 12, commands + prefix, 44);

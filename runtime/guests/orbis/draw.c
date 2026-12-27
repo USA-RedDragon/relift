@@ -640,8 +640,28 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     bool ngg = (rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13)) != 0;
     if (ngg && d->instances != 1)
         rl_orbis_pm4_fail(p, k, "NGG layer export requires exactly one instance at base zero");
-    if (ngg && (d->opcode != RL_PM4_DRAW_INDEX_AUTO || d->count != 3 || d->primitive != RL_ORBIS_PRIM_TRIANGLES))
-        rl_orbis_pm4_fail(p, k, "NGG single triangle requires non-indexed triangle list with three vertices");
+    if (ngg && pair.vertex) {
+        uint32_t flags = pair.vertex->requirements;
+        if (flags & ~RL_ORBIS_GS_VERTEX_PASSTHROUGH)
+            rl_orbis_pm4_fail(p, k, "unsupported NGG requirements %#x", flags);
+        if (!flags && d->count != 3)
+            rl_orbis_pm4_fail(p, k, "NGG single triangle requires three vertices");
+        if (d->opcode != RL_PM4_DRAW_INDEX_AUTO || !d->count || d->count % 3 || d->primitive != RL_ORBIS_PRIM_TRIANGLES)
+            rl_orbis_pm4_fail(p, k, "NGG requires a non-indexed triangle list");
+        if (d->count > 3) {
+            /** @brief Mesa ac_shader_util.c and radv_shader_graphics.c: GFX10.3
+             * needs at least 29 ES slots. Bound both launches to one wave;
+             * each complete non-indexed triangle supplies ES and GS lanes. */
+            uint32_t ge = rl_orbis_pm4_reg(p, 0xC25B);
+            uint32_t prims = ge & 511, verts = (ge >> 9) & 511, wave = pair.vertex->wave_size;
+            if (ge >> 18 || verts < 29 || verts > wave || prims > wave || verts < d->count || prims < d->count / 3)
+                rl_orbis_pm4_fail(p, k, "unsupported NGG GE_CNTL %#x for %u vertices wave%u", ge, d->count, wave);
+            if (rl_orbis_pm4_reg(p, 0xA1FF) != verts)
+                rl_orbis_pm4_fail(p, k, "NGG GE_MAX_OUTPUT_PER_SUBGROUP != VERT_GRP_SIZE");
+            if (rl_orbis_pm4_reg(p, 0xA291) != (verts | (prims << 11) | (prims << 22)))
+                rl_orbis_pm4_fail(p, k, "NGG VGT_GS_ONCHIP_CNTL inconsistent with GE_CNTL");
+        }
+    }
     if (ngg && rl_orbis_pm4_reg(p, 0xA2A5))
         rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
     uint32_t req = pair.pixel ? pair.pixel->requirements : 0;
