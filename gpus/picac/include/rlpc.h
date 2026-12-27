@@ -48,6 +48,9 @@ extern "C" {
  * from its place on, those under the limit. */
 #define RLPC_GS_COUNT_PASS 0xFFFFFFFFu
 #define RLPC_GS_PLACED_PASS 0xFFFFFFFEu
+/** @brief Count results in place of a primitive count when the invocation did not reach END. */
+#define RLPC_GS_ABORTED 0xFFFFFFFFu
+#define RLPC_GS_STEP_LIMIT 0xFFFFFFFEu
 
 /** @brief The command processor; opaque. */
 typedef struct rlpc rlpc;

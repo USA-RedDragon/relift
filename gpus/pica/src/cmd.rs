@@ -693,7 +693,11 @@ impl Gpu {
                     main: entry,
                     outputs,
                     input_mask: 0,
-                    max_steps: 1 << 16,
+                    max_steps: if u == 1 {
+                        translate::SHADER_STEPS
+                    } else {
+                        1 << 16
+                    },
                 };
                 let what = if u == 1 { "geometry" } else { "vertex" };
                 translate::translate(&p.program(), &o)

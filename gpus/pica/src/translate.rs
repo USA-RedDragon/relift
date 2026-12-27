@@ -72,6 +72,9 @@ pub struct Options {
     pub max_steps: u32,
 }
 
+/// Dispatch budget shared by DVLE and uploaded geometry programs.
+pub const SHADER_STEPS: u32 = 1 << 20;
+
 impl Options {
     /// The known-answer form of a program entered at `main`.
     pub fn kat(main: u32) -> Options {
@@ -81,7 +84,7 @@ impl Options {
             main,
             outputs: Vec::new(),
             input_mask: 0,
-            max_steps: 1 << 20,
+            max_steps: SHADER_STEPS,
         }
     }
 
@@ -99,7 +102,7 @@ impl Options {
             main: d.main,
             outputs: d.outputs.clone(),
             input_mask: d.input_mask,
-            max_steps: 1 << 20,
+            max_steps: SHADER_STEPS,
         }
     }
 }
@@ -136,7 +139,8 @@ pub const GATHER_BINDING: u32 = 9;
 /// Gather word 1 of a counting pass: each invocation runs to its end,
 /// writes no triangle and leaves the primitives it emitted at its place
 /// word, so the runtime can place them all (a running sum) for the
-/// placing pass.
+/// placing pass. An invocation that did not reach END reports `u32::MAX`
+/// for an abnormal exit or `u32::MAX - 1` for an exhausted step budget.
 pub const COUNT_PASS: u32 = u32::MAX;
 /// Gather word 1 of a placing pass: each invocation writes the
 /// primitives it emits from its place on, those under the limit.
@@ -1773,7 +1777,13 @@ fn counted(t: &mut Tx<'_>, index: u32) {
     t.when(counting, &mut |t| {
         let at = place_word(t, index);
         let n = t.ld(t.prims);
-        t.sb_store(GATHER_BINDING, at, n);
+        let end = t.ld(t.ended);
+        let complete = t.bk(op::I_EQUAL, end, 1);
+        let exhausted = t.bk(op::I_EQUAL, end, 0);
+        let aborted = t.cu(u32::MAX);
+        let error = t.selk(exhausted, u32::MAX - 1, aborted);
+        let count = t.sel(complete, n, error);
+        t.sb_store(GATHER_BINDING, at, count);
     });
 }
 

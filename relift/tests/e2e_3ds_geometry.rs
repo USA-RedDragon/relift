@@ -454,6 +454,37 @@ fn a_geometry_shader_doubles_a_triangle_on_the_pica200() {
     assert!(black < half / 100, "{black} black pixels");
 }
 
+/// Two 256-iteration loops cost more than 65536 dispatches before
+/// either primitive, even with a single block as the inner body.
+fn delayed_geometry(repetitions: u8) -> String {
+    GSH.replace(
+        ".proc gmain",
+        &format!(
+            ".consti times({repetitions}, 0, 1, 0)\n.consti full(255, 0, 1, 0)\n.proc gmain\n\
+             for times\n    for full\n        for full\n            nop\n        .end\n        nop\n    .end\n    nop\n.end"
+        ),
+    )
+}
+
+#[test]
+fn a_geometry_shader_can_emit_after_65536_steps() {
+    let Some((err, top)) = capture("e2e-3ds-geometry-long", &delayed_geometry(0)) else {
+        return;
+    };
+    assert!(err.contains("1 draws, 2 triangles, 0 not drawn"), "{err}");
+    let (red, green, black) = census(&top);
+    assert!(red > 47000 && green > 47000 && black < 480, "{err}");
+}
+
+#[test]
+fn exhausted_geometry_reports_the_limit_instead_of_a_short_draw() {
+    let Some((err, _)) = capture("e2e-3ds-geometry-budget", &delayed_geometry(16)) else {
+        return;
+    };
+    assert!(err.contains("geometry shader step limit"), "{err}");
+    assert!(err.contains("0 triangles, 1 not drawn"), "{err}");
+}
+
 #[test]
 fn a_looping_geometry_shader_draws_all_2000_of_its_triangles() {
     let Some((err, top)) = capture("e2e-3ds-geometry-loop", LOOP_GSH) else {

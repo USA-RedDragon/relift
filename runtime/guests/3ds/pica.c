@@ -1008,6 +1008,8 @@ static uint64_t geo_count(const rlpc_draw *dr, uint32_t *tab)
 {
     uint32_t n = dr->geometry->invocations;
     geo_put at;
+    for (uint32_t i = 0; i < n; i++)
+        tab[2u + n + i] = RLPC_GS_ABORTED;
     if (!geo_record(dr, tab, 1, &at))
         return UINT64_MAX;
     mem_barrier(RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, RLVK_ACCESS_SHADER_WRITE_BIT, GXV_STAGE_HOST,
@@ -1020,6 +1022,12 @@ static uint64_t geo_count(const rlpc_draw *dr, uint32_t *tab)
         uint32_t m = n - i < 256u ? n - i : 256u;
         memcpy(counts, (const uint8_t *)g->arena.map + at.tab + (2u + (size_t)n + i) * 4u, (size_t)m * 4u);
         for (uint32_t j = 0; j < m; j++) {
+            if (counts[j] == RLPC_GS_ABORTED || counts[j] == RLPC_GS_STEP_LIMIT) {
+                rl_vkdev_read_end();
+                rl_log(RL_LOG_WARN, "3ds-gpu", "geometry shader %s at invocation %u",
+                       counts[j] == RLPC_GS_STEP_LIMIT ? "step limit" : "aborted before END", i + j);
+                return UINT64_MAX;
+            }
             tab[2u + n + i + j] = (uint32_t)sum;
             sum += counts[j];
         }

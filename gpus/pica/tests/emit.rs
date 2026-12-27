@@ -252,6 +252,18 @@ fn emit_c0_triangles() -> Asm {
 }
 
 #[test]
+fn a_geometry_count_without_end_is_not_a_partial_success() {
+    let mut a = Asm::default();
+    a.setemit(0, true, false)
+        .plain(EMIT)
+        .plain(BREAK)
+        .plain(END);
+    let gather = [1, translate::COUNT_PASS, 5, 0, 0, 0];
+    let (_, counted) = run_geometry(&a.program(), 0, &[pos(0)], &[], &[[[0; 4]; 16]], &gather);
+    assert_eq!(counted[3], u32::MAX, "aborted after one primitive");
+}
+
+#[test]
 fn a_counting_pass_then_a_placed_pass_keep_every_triangle() {
     let a = emit_c0_triangles();
     assert_eq!(emit_bound(&a.program(), 0), None);
