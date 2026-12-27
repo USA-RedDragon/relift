@@ -28,6 +28,8 @@ enum {
     MIPS_SIGACTION_WORDS = 6,
     MIPS_NR_OPEN = 4005,
     MIPS_NR_CLOSE = 4006,
+    MIPS_NR_LSEEK = 4019,
+    MIPS_NR_LLSEEK = 4140,
     MIPS_NR_BRK = 4045,
     MIPS_NR_MUNMAP = 4091,
     MIPS_NR_MPROTECT = 4125,
@@ -223,6 +225,25 @@ static int64_t sys_mmap2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return lx_dispatch(c, mem, NR_mmap, args);
 }
 
+static int64_t sys_seek(rl_ctx *c, uint8_t *mem, const uint64_t a[6], bool wide)
+{
+    uint32_t whence = (uint32_t)a[2];
+    if (wide && !lx_get_u32s((uint64_t)c->r[29] + 16, &whence, 1))
+        return -L_EFAULT;
+    if (whence == 3 || whence == 4) {
+        rl_guest_stop_at(c, "MIPS o32 seek", c->pc - 4, "unsupported MIPS o32 seek whence %u", whence);
+        return LX_PENDING;
+    }
+    uint64_t offset = wide ? (a[1] << 32) | a[2] : (uint64_t)(int64_t)(int32_t)a[1];
+    const uint64_t args[6] = {a[0], offset, whence};
+    int64_t r = lx_mips_file_result(c, "MIPS o32", lx_dispatch(c, mem, NR_lseek, args));
+    if (r < 0)
+        return r;
+    if (wide)
+        return lx_put_u64(a[3], (uint64_t)r) ? 0 : -L_EFAULT;
+    return r <= INT32_MAX ? r : -L_EOVERFLOW;
+}
+
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     if (nr == LX_MIPS_O32_SET_THREAD_AREA) {
@@ -233,6 +254,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case MIPS_NR_OPEN: return lx_mips_openat(c, mem, "MIPS o32", (uint64_t)(int64_t)L_AT_FDCWD, a[0], a[1], a[2]);
     case MIPS_NR_OPENAT: return lx_mips_openat(c, mem, "MIPS o32", a[0], a[1], a[2], a[3]);
     case MIPS_NR_CLOSE: return lx_mips_file_result(c, "MIPS o32", lx_dispatch(c, mem, NR_close, a));
+    case MIPS_NR_LSEEK: return sys_seek(c, mem, a, false);
+    case MIPS_NR_LLSEEK: return sys_seek(c, mem, a, true);
     case MIPS_NR_BRK: return lx_dispatch(c, mem, NR_brk, a);
     case MIPS_NR_MUNMAP: return lx_dispatch(c, mem, NR_munmap, a);
     case MIPS_NR_MPROTECT:

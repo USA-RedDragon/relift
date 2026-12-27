@@ -266,6 +266,24 @@ TEST(mips_o32_open_unmapped_flags_stop_before_path_resolution)
     CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
 }
 
+TEST(mips_o32_llseek_faults_on_unreadable_stack_argument)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    c->r[29] = UINT32_MAX - 15;
+    CHECK_EQ(syscall_o32(c, 4140, UINT32_MAX, 0, 0, 0), RL_OK);
+    CHECK_EQ(c->r[2], L_EFAULT);
+    CHECK_EQ(c->r[7], 1);
+}
+
+TEST(mips_o32_seek_stops_on_unmapped_sparse_whence)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK_EQ(syscall_o32(c, 4019, UINT32_MAX, 0, 3, 0), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+}
+
 TEST(mips_o32_unsupported_syscall_stops_instead_of_returning_errno)
 {
     rl_ctx *c = boot();
