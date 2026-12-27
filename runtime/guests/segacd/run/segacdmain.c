@@ -175,6 +175,20 @@ static void schedule(void *opaque, rl_sched_config *cfg, uint64_t *ticks_per_mas
 
 static void bind_main(void *opaque, md_machine *md) { ((segacd_run *)opaque)->md = md; }
 
+static bool boot_rom_word(const rl_ctx *c, uint64_t addr, uint64_t *word)
+{
+    if (!c || rl_ctx_cpu_id(c) != 0 || !c->ints || addr >= SEGACD_BIOS_BYTES || (addr & 1))
+        return false;
+    const md_machine *md = c->ints->opaque;
+    if (!md || !md->bus.exp || !md->bus.exp->boot)
+        return false;
+    segacd_machine *cd = md->bus.exp->opaque;
+    if (!cd->gate.bios || addr + 1 >= cd->gate.bios_size)
+        return false;
+    *word = segacd_gate_main_read(&cd->gate, (uint32_t)addr, 0);
+    return true;
+}
+
 static void sub_exit(void *opaque, int code)
 {
     segacd_run *run = opaque;
@@ -275,7 +289,9 @@ int segacd_main(const segacd_program *program, int argc, char **argv)
     if (run->main_code_mem)
         expansion.exp.wram_written = main_ram_written;
     run->take_audio = true;
+    rl_report_set_word_reader(boot_rom_word, 2);
     rc = md_main(&run->md_cfg, program->title, program->id, true, argc, argv);
+    rl_report_set_word_reader(NULL, 0);
     if (!rc && !backup_flush(run)) {
         fprintf(stderr, "relift-segacd: unable to save backup RAM\n");
         rc = 1;

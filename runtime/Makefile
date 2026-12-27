@@ -1557,7 +1557,10 @@ $(SEGACD_OBJS): $(BUILD)/obj/%.o: %.c $(SEGACD_HDRS)
 	$(CC) $(CFLAGS_BASE) $(SEGACD_INC) $(CFLAGS) -c $< -o $@
 $(SEGACD_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(SEGACD_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS_BASE) $(SEGACD_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS_BASE) $(SEGACD_INC) -Iguests $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(call obj,guests/segacd/run/segacdmain.c): $(BUILD)/obj/%.o: %.c $(SEGACD_HDRS) guests/segacd/run/segacdmain.h guests/genesis/run/genesismain.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(GENESIS_INC) -Iguests -Iguests/genesis/run $(CFLAGS) -c $< -o $@
 
 $(X86_OBJS): $(BUILD)/obj/%.o: %.c $(X86_HDRS)
 	@mkdir -p $(dir $@)
@@ -2169,7 +2172,7 @@ $(DC_TESTS): $(DC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(DC_OBJS)
 $(GENESIS_VDP_REPLAY): $(BUILD)/obj/guests/genesis/tests/tool/vdp_replay.o $(call obj,guests/genesis/vdp.c core/crc32.c)
 $(GENESIS_TESTS) $(GENESIS_VDP_REPLAY): $(call obj,guests/sms/vdp.c)
 $(GENESIS_TESTS): $(call obj,guests/genesis/run/ports.c guests/genesis/run/ports_gen.c)
-$(call obj,guests/genesis/run/ports.c guests/genesis/run/ports_gen.c): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS) guests/genesis/run/genesismain.h
+$(call obj,guests/genesis/run/ports.c guests/genesis/run/ports_gen.c guests/genesis/run/genesismain.c): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS) guests/genesis/run/genesismain.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS_BASE) $(GENESIS_INC) $(CFLAGS) -c $< -o $@
 $(GENESIS_YM2612_SCRIPT): $(BUILD)/obj/guests/genesis/tests/tool/ym2612_script.o $(call obj,guests/genesis/ym2612.c)
@@ -2214,6 +2217,7 @@ $(PC98_TESTS): $(PC98_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PC98_OBJS) $(INTE
 $(INTEL_CHIPS_TESTS): $(INTEL_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(INTEL_CHIPS_OBJS)
 $(C64_TESTS): $(C64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(C64_OBJS) $(CIA_CHIPS_OBJS) $(VIC2_CHIPS_OBJS) $(SID_CHIPS_OBJS) $(MOS6502_OBJS)
 $(SEGACD_TESTS): $(SEGACD_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SEGACD_OBJS) $(M68K_OBJS) $(GENESIS_OBJS) $(Z80_OBJS) $(call obj,guests/sms/psg.c guests/sms/vdp.c)
+$(SEGACD_TESTS): $(call obj,guests/segacd/run/segacdmain.c guests/genesis/run/genesismain.c guests/genesis/run/console.c guests/genesis/run/ports.c guests/genesis/run/ports_gen.c)
 $(X86_TESTS): $(X86_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X86_OBJS)
 $(X64_TESTS): $(X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X64_OBJS)
 $(ARM32_TESTS): $(ARM32_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS)

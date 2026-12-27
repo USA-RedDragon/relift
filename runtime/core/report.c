@@ -70,12 +70,20 @@ static uint32_t g_info_n;
 static mod_range g_mods[MOD_MAX];
 static uint32_t g_mod_n;
 static const rl_report_guest *g_guest;
+static rl_report_word_reader g_word_reader;
+static uint32_t g_word_bytes;
 static char g_dir[1024];
 static char g_text[96 * 1024];
 static volatile int g_busy;
 static _Thread_local const char *t_stop_detail;
 
 void rl_report_set_guest(const rl_report_guest *g) { g_guest = g; }
+
+void rl_report_set_word_reader(rl_report_word_reader reader, uint32_t word_bytes)
+{
+    g_word_reader = reader;
+    g_word_bytes = word_bytes;
+}
 
 static void copy(char *dst, size_t n, const char *src)
 {
@@ -132,6 +140,7 @@ void rl_report_reset(void)
     g_info_n = 0;
     g_mod_n = 0;
     g_guest = NULL;
+    rl_report_set_word_reader(NULL, 0);
     g_dir[0] = 0;
 }
 
@@ -238,37 +247,47 @@ bool rl_report_peek(uint64_t a, void *out, size_t n)
     return g_guest && g_guest->peek ? g_guest->peek(a, out, n) : peek_code(a, out, n);
 }
 
-/** @brief Writes `<label> 0x<start>: <words>` for the instruction words from before words ahead of a; stops at the first unreadable one. */
-static void put_words(out_buf *o, const char *label, uint64_t a, int before)
+static bool read_word(const rl_ctx *c, uint64_t a, uint32_t w, uint64_t *word)
 {
-    bool (*peek)(uint64_t, void *, size_t) = rl_report_peek;
-    uint32_t w = g_guest && g_guest->word_bytes ? g_guest->word_bytes : 4;
+    if (g_word_reader)
+        return g_word_reader(c, a, word);
+    uint8_t b[8];
+    if (!rl_report_peek(a, b, w))
+        return false;
+    *word = 0;
+    for (uint32_t k = 0; k < w; k++)
+        *word |= (uint64_t)b[k] << (8 * k);
+    return true;
+}
+
+/** @brief Writes `<label> 0x<start>: <words>` for the instruction words from before words ahead of a; stops at the first unreadable one. */
+static void put_words(out_buf *o, const rl_ctx *c, const char *label, uint64_t a, int before)
+{
+    uint32_t w = g_word_reader ? g_word_bytes : g_guest ? g_guest->word_bytes : 0;
+    if (!w)
+        w = 4;
     if (w > 8)
         w = 8;
     a &= ~(uint64_t)(w - 1);
-    uint8_t b[8 * 2 * WORDS];
+    uint64_t words[2 * WORDS];
     uint64_t start = a;
     for (int k = 0; k < before && start >= w; k++) {
-        uint8_t t[8];
-        if (!peek(start - w, t, w))
+        uint64_t word;
+        if (!read_word(c, start - w, w, &word))
             break;
         start -= w;
     }
     int n = 0;
     for (; n < 2 * WORDS && start + (uint64_t)n * w < a + (uint64_t)WORDS * w; n++)
-        if (!peek(start + (uint64_t)n * w, b + (size_t)n * w, w))
+        if (!read_word(c, start + (uint64_t)n * w, w, &words[n]))
             break;
     if (!n) {
         put(o, "%s: unreadable\n", label);
         return;
     }
     put(o, "%s 0x%llx:", label, (unsigned long long)start);
-    for (int i = 0; i < n; i++) {
-        uint64_t v = 0;
-        for (uint32_t k = 0; k < w; k++)
-            v |= (uint64_t)b[(size_t)i * w + k] << (8 * k);
-        put(o, " %0*llx", (int)(2 * w), (unsigned long long)v);
-    }
+    for (int i = 0; i < n; i++)
+        put(o, " %0*llx", (int)(2 * w), (unsigned long long)words[i]);
     put(o, "\n");
 }
 
@@ -355,13 +374,13 @@ static size_t format(rl_ctx *c, const char *kind, const char *summary, const rl_
             put(&o, "at: 0x%llx", (unsigned long long)m->target);
             put_place(&o, m->target);
             put(&o, "\n");
-            put_words(&o, "at words", m->target, WORDS / 2);
+            put_words(&o, c, "at words", m->target, WORDS / 2);
         } else {
             put(&o, "target: 0x%llx", (unsigned long long)m->target);
             put_place(&o, m->target);
             put(&o, "\n");
             put_code(&o, m->target);
-            put_words(&o, "target words", m->target, 0);
+            put_words(&o, c, "target words", m->target, 0);
         }
         rl_fn_hit h;
         if (m->reason == RL_MISS_NONE) {
@@ -379,7 +398,7 @@ static size_t format(rl_ctx *c, const char *kind, const char *summary, const rl_
                 put_fn(&o, &h);
                 put(&o, " +0x%llx\n", (unsigned long long)h.off);
             }
-            put_words(&o, "site words", m->site, WORDS / 2);
+            put_words(&o, c, "site words", m->site, WORDS / 2);
         } else {
             put(&o, "site: unknown\n");
         }

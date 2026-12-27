@@ -1225,6 +1225,8 @@ RL_RUNTIME_API void rl_report_place(uint64_t a, char *buf, size_t n);
 RL_RUNTIME_API bool rl_report_peek(uint64_t a, void *out, size_t n);
 /** @brief Sets the guest layer's report hooks (NULL for none). */
 RL_RUNTIME_API void rl_report_set_guest(const rl_report_guest *g);
+typedef bool (*rl_report_word_reader)(const rl_ctx *c, uint64_t addr, uint64_t *word);
+RL_RUNTIME_API void rl_report_set_word_reader(rl_report_word_reader reader, uint32_t word_bytes);
 /**
  * @brief Adds one `key: value` header line to every stop report, such as
  * `relift`, `guest`, `mods` or `module` (`<name> base 0x<base> size 0x<size>
