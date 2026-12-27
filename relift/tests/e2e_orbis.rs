@@ -210,7 +210,9 @@ fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
     )
 }
 
-fn native_compute_image(indirect: bool) -> Vec<u8> {
+fn native_compute_image(indirect: bool, raw: bool) -> Vec<u8> {
+    let groups: u32 = if raw { 1 } else { 3 };
+    let rsrc2: u32 = if raw { 0x88 } else { 0x84 };
     let base = (synth::BASE * 2) as u32;
     let mut code = Vec::new();
     let call = |out: &mut Vec<u8>, slot: u32| {
@@ -220,7 +222,7 @@ fn native_compute_image(indirect: bool) -> Vec<u8> {
     code.push(0xbf);
     code.extend((base + 0x140).to_le_bytes());
     code.push(0xbe);
-    code.extend((if indirect { 0u32 } else { 3 }).to_le_bytes());
+    code.extend((if indirect { 0 } else { groups }).to_le_bytes());
     code.extend([0xba, 1, 0, 0, 0, 0xb9, 1, 0, 0, 0]);
     call(&mut code, 0x600);
     code.push(0xbf);
@@ -229,9 +231,9 @@ fn native_compute_image(indirect: bool) -> Vec<u8> {
     code.extend([0xbf, 1, 0, 0, 0]);
     for (offset, expected) in [
         (0x340, 0xa5a5a5a5u32),
-        (0x344, 0),
-        (0x348, 1),
-        (0x34c, 2),
+        (0x344, if raw { 0x76543210 } else { 0 }),
+        (0x348, if raw { 0x76543210 } else { 1 }),
+        (0x34c, if raw { 0xa5a5a5a5 } else { 2 }),
         (0x350, 0xa5a5a5a5),
     ] {
         code.extend([0x81, 0x3c, 0x25]);
@@ -259,12 +261,13 @@ fn native_compute_image(indirect: bool) -> Vec<u8> {
         0xc0027602,
         0x212,
         0xc0000,
-        0x84,
-        0xc0027602,
-        0x240,
-        base + 0x344,
-        0,
+        rsrc2,
     ];
+    if raw {
+        pm4.extend([0xc0047602, 0x240, base + 0x344, 0, 8, 0x31014fac]);
+    } else {
+        pm4.extend([0xc0027602, 0x240, base + 0x344, 0]);
+    }
     if indirect {
         pm4.extend([0xc0021100, 1, base + 0x160, 0]);
     }
@@ -278,21 +281,36 @@ fn native_compute_image(indirect: bool) -> Vec<u8> {
     for word in [base + 0x180, end, cursor, end] {
         code.extend(u64::from(word).to_le_bytes());
     }
-    code.extend([3u32, 1, 1].into_iter().flat_map(u32::to_le_bytes));
+    code.extend([groups, 1, 1].into_iter().flat_map(u32::to_le_bytes));
     code.resize(0x180, 0);
     code.extend(pm4.into_iter().flat_map(u32::to_le_bytes));
     code.resize(0x300, 0);
-    let shader = [
-        0x7e000202u32,
-        0x34000082,
-        0x7e020202,
-        0xdc708000,
-        0x100,
-        0xbf810000,
-    ];
+    let shader = if raw {
+        [
+            0xe0300000u32,
+            0x80000400,
+            0xbf8c0000,
+            0xe0700004,
+            0x80000400,
+            0xbf810000,
+        ]
+    } else {
+        [
+            0x7e000202u32,
+            0x34000082,
+            0x7e020202,
+            0xdc708000,
+            0x100,
+            0xbf810000,
+        ]
+    };
     code.extend(shader.into_iter().flat_map(u32::to_le_bytes));
     code.resize(0x340, 0);
-    code.extend([0xa5a5a5a5u32; 5].into_iter().flat_map(u32::to_le_bytes));
+    let mut output = [0xa5a5a5a5u32; 5];
+    if raw {
+        output[1] = 0x76543210;
+    }
+    code.extend(output.into_iter().flat_map(u32::to_le_bytes));
     code.resize(0x400, 0);
     code.extend(*b"1234\x18\0\0\0");
     code.resize(0x420, 0);
@@ -308,7 +326,7 @@ fn native_compute_image(indirect: bool) -> Vec<u8> {
         (0x20c, 0),
         (0x20d, 0),
         (0x212, 0xc0000),
-        (0x213, 0x84),
+        (0x213, rsrc2),
         (0x228, 0),
     ] {
         code.extend(reg.to_le_bytes());
@@ -346,13 +364,26 @@ fn native_compute_image(indirect: bool) -> Vec<u8> {
 
 #[test]
 fn gfx10_native_agc_dispatch_writes_each_group_result() {
-    let root = tiny::scratch("orbis-native-compute");
+    check_native_compute(false);
+}
+
+#[test]
+fn gfx10_native_agc_copies_a_raw_buffer_dword() {
+    check_native_compute(true);
+}
+
+fn check_native_compute(raw: bool) {
+    let root = tiny::scratch(if raw {
+        "orbis-native-raw"
+    } else {
+        "orbis-native-compute"
+    });
     let cache = root.join("cache");
     for (name, indirect) in [("direct", false), ("indirect", true)] {
         let project = root.join(name);
         std::fs::create_dir_all(&project).unwrap();
         let input = project.join("fixture.elf");
-        relift_cache::write_if_changed(&input, &native_compute_image(indirect)).unwrap();
+        relift_cache::write_if_changed(&input, &native_compute_image(indirect, raw)).unwrap();
         for args in [
             vec!["import", input.to_str().unwrap()],
             vec!["build"],

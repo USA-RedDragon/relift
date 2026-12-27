@@ -192,7 +192,9 @@ fn buffer_window(program: &[Inst], users: u32) -> Result<(u32, i32, i32), String
 fn add(catalog: &mut Catalog, pc: u64, data: &[u8], rsrc2: u32, mode: u32) -> Result<(), String> {
     let (code, program) = reachable(data)?;
     let users = (rsrc2 & 0x3e) >> 1;
-    let group_store = rsrc2 & 0x80 != 0;
+    let native = rsrc2 & 0x80 != 0;
+    let raw = program.iter().any(|i| i.field("SRSRC").is_some());
+    let group_store = native && !raw;
     let key = Compute {
         code,
         rsrc2,
@@ -200,14 +202,13 @@ fn add(catalog: &mut Catalog, pc: u64, data: &[u8], rsrc2: u32, mode: u32) -> Re
         group_store,
     };
     if let std::collections::btree_map::Entry::Vacant(slot) = catalog.entry(key) {
-        let raw = program.iter().any(|i| i.field("SRSRC").is_some());
         let buffer = raw.then(|| buffer_window(&program, users)).transpose()?;
-        let mut options = if group_store {
+        let mut options = if native {
             Options::compute_wave(users, [1, 1, 1], 1, 0)
         } else {
             Options::compute_one(users)
         };
-        options.wave64 = group_store;
+        options.wave64 = native;
         options.float_mode = (mode >> 12) as u8;
         options.ieee = mode & 0x800000 != 0;
         let spv = Isa::Ps5

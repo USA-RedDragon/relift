@@ -160,9 +160,14 @@ const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dis
     return NULL;
 }
 
+static bool native_raw(const rl_orbis_compute *k)
+{
+    return k->raw_buffer && (k->rsrc2 & TGID_X_EN);
+}
+
 static bool matches(const rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
 {
-    if (!k || k->group_store != native_dispatch(d))
+    if (!k || (k->group_store || native_raw(k)) != native_dispatch(d))
         return false;
     if (!k->code || !k->code_bytes || k->code_bytes % 4 || !k->spv || k->spv_bytes < 20 || k->spv_bytes % 4 || !k->bytes ||
         k->bytes % 4 || k->base % 4 || k->base > UINT64_MAX - k->bytes)
@@ -354,6 +359,8 @@ const rl_orbis_compute *rl_orbis_compute_select(const rl_orbis_compute *kernels,
  */
 const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
 {
+    if (native_raw(k) && (d->x != 1 || d->y != 1 || d->z != 1))
+        return "native raw V# requires a single workgroup";
     if (k->group_store) {
         if (!d->x || d->x > 65535 || d->y != 1 || d->z != 1 || k->bytes != 4 || k->raw_buffer || !k->pointer_pair)
             return "invalid per-group dword window";

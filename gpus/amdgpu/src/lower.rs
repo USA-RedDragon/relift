@@ -282,6 +282,30 @@ pub fn ps5_group_store(program: &[Inst], users: u32) -> Option<(u32, i32)> {
     (pair.is_multiple_of(2) && pair + 1 < users && off % 4 == 0).then_some((pair, off))
 }
 
+/// A singleton wave64 workgroup copies one dword within one raw descriptor.
+pub(super) fn ps5_single_lane_raw_copy(program: &[Inst], users: u32) -> bool {
+    let [load, wait, store, end] = program else {
+        return false;
+    };
+    (4..=16).contains(&users)
+        && program.iter().all(|i| i.isa == Isa::Ps5)
+        && load.name() == "BUFFER_LOAD_DWORD"
+        && store.name() == "BUFFER_STORE_DWORD"
+        && wait.name() == "S_WAITCNT"
+        && wait.field("SIMM16") == Some(0)
+        && end.name() == "S_ENDPGM"
+        && load.field("VDATA") == store.field("VDATA")
+        && load.field("SRSRC") == store.field("SRSRC")
+        && load.field("SRSRC").is_some_and(|q| 4 * q + 3 < users)
+        && [load, store].into_iter().all(|i| {
+            i.field("OFFSET").is_some_and(|off| off % 4 == 0)
+                && i.field("SOFFSET") == Some(128)
+                && ["IDXEN", "OFFEN", "TFE", "LDS", "GLC", "SLC", "DLC"]
+                    .into_iter()
+                    .all(|f| i.field(f) == Some(0))
+        })
+}
+
 impl Lower for Isa {
     fn lower(&self, program: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {
         if *self == Isa::Ps5 && options.stage == Stage::Geometry {

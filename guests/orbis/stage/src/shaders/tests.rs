@@ -5,6 +5,33 @@ fn bytes(code: &[u32]) -> Vec<u8> {
 }
 
 #[test]
+fn native_wave64_catalog_keeps_a_bounded_raw_buffer() {
+    let code = bytes(&[
+        0xe030_0000,
+        0x8000_0400,
+        0xbf8c_0000,
+        0xe070_0004,
+        0x8000_0400,
+        0xbf81_0000,
+    ]);
+    let mut catalog = Catalog::new();
+    add(&mut catalog, 0x300, &code, 0x88, 0xc0000).expect("native singleton raw buffer");
+    let (key, kernel) = catalog.first_key_value().unwrap();
+    assert_eq!(key.rsrc2, 0x88);
+    assert_eq!(
+        (kernel.raw, kernel.pair, kernel.first, kernel.bytes),
+        (true, 0, 0, 8)
+    );
+    let mut changed = code;
+    changed[7] = 0x81;
+    let err = add(&mut Catalog::new(), 0x300, &changed, 0x88, 0xc0000).unwrap_err();
+    assert!(
+        err.contains("unsupported wave64 workgroup program"),
+        "{err}"
+    );
+}
+
+#[test]
 fn ps5_group_store_discovery_keeps_the_tgid_x_abi() {
     let mut image = vec![0; 0x400];
     image[..8].copy_from_slice(b"1234\x18\0\0\0");

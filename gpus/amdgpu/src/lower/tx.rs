@@ -1414,7 +1414,10 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
                 && g.thread_components == 0
                 && g.lds_blocks == 0
         });
-        if !(singleton && super::ps5_group_store(p, o.user_sgprs).is_some()) {
+        if !(singleton
+            && (super::ps5_group_store(p, o.user_sgprs).is_some()
+                || super::ps5_single_lane_raw_copy(p, o.user_sgprs)))
+        {
             return form("gfx10_3: unsupported wave64 workgroup program");
         }
     }
