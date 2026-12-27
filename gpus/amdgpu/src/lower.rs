@@ -312,6 +312,60 @@ pub(super) fn ps5_single_lane_raw_copy(program: &[Inst], users: u32) -> bool {
         })
 }
 
+/// Prove a single descriptor and disjoint dword ranges for local-X raw copies.
+pub fn ps5_raw_lane_copy_window(
+    program: &[Inst],
+    users: u32,
+    x: u32,
+) -> Result<(u32, i32, i32), String> {
+    let [shift, load, wait, store, end] = program else {
+        return Err("native raw copy instruction count".into());
+    };
+    let reg = shift.field("VDST");
+    if program.iter().any(|i| i.isa != Isa::Ps5)
+        || shift.name() != "V_LSHLREV_B32"
+        || shift.encoding().name != "ENC_VOP2"
+        || shift.field("SRC0") != Some(130)
+        || shift.field("VSRC1") != Some(0)
+        || load.name() != "BUFFER_LOAD_DWORD"
+        || store.name() != "BUFFER_STORE_DWORD"
+        || load.field("VDATA") != store.field("VDATA")
+        || load.field("VDATA") == reg
+        || wait.name() != "S_WAITCNT"
+        || wait.field("SIMM16") != Some(0)
+        || end.name() != "S_ENDPGM"
+        || [load, store].into_iter().any(|i| {
+            i.field("OFFEN") != Some(1)
+                || i.field("VADDR") != reg
+                || i.field("SOFFSET") != Some(128)
+                || ["IDXEN", "GLC", "SLC", "DLC", "TFE", "LDS"]
+                    .into_iter()
+                    .any(|f| i.field(f) != Some(0))
+        })
+    {
+        return Err("unproven native raw copy".into());
+    }
+    let quad = load.field("SRSRC").ok_or("missing raw descriptor")? * 4;
+    if !matches!(x, 2..=64) || quad + 3 >= users || load.field("SRSRC") != store.field("SRSRC") {
+        return Err("unsupported native raw lane count or descriptor".into());
+    }
+    let a = load.field("OFFSET").ok_or("missing load offset")?;
+    let b = store.field("OFFSET").ok_or("missing store offset")?;
+    if a % 4 != 0 || b % 4 != 0 {
+        return Err("unaligned native raw copy offset".into());
+    }
+    let span = 4 * x;
+    if a.abs_diff(b) < span {
+        return Err("native raw copy has overlapping spans".into());
+    }
+    let bytes = a.abs_diff(b) + span;
+    Ok((
+        quad,
+        a.min(b) as i32,
+        i32::try_from(bytes).map_err(|_| "native raw span too large")?,
+    ))
+}
+
 /// RDNA 2 SOPC/SOPP guard around a resolved, single-level 2D sample.
 pub fn lower_guarded_point(
     program: &[Inst],

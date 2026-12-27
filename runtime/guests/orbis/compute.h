@@ -25,7 +25,7 @@ typedef struct rl_orbis_compute {
     uint64_t source;
     uint32_t pointer_pair;
     int32_t displacement;
-    bool raw_buffer, group_store;
+    bool raw_buffer, group_store, wave64;
 } rl_orbis_compute;
 
 /** @brief Register once at startup before creating the shared Vulkan device. */

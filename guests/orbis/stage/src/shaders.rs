@@ -2,7 +2,7 @@
 //! handles guest instructions; the runtime selects immutable byte matches.
 
 use super::{BoxError, Program, elf};
-use relift_gpu_amdgpu::lower::{Lower, Options, ps5_group_store};
+use relift_gpu_amdgpu::lower::{Lower, Options, ps5_group_store, ps5_raw_lane_copy_window};
 use relift_gpu_amdgpu::{Decode, Inst, Isa, decode::MAX_WORDS};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -50,6 +50,7 @@ struct Compute {
     mode: u32,
     group_store: bool,
     threads: [u32; 3],
+    wave64: bool,
 }
 
 struct Kernel {
@@ -191,48 +192,6 @@ fn buffer_window(program: &[Inst], users: u32) -> Result<(u32, i32, i32), String
     Ok((quad.ok_or("no V#")?, lo, hi - lo))
 }
 
-fn wave32_raw_window(program: &[Inst], users: u32, x: u32) -> Result<(u32, i32, i32), String> {
-    let [shift, load, wait, store, end] = program else {
-        return Err("native wave32 raw copy instruction count".into());
-    };
-    let reg = shift.field("VDST");
-    if shift.name() != "V_LSHLREV_B32"
-        || shift.encoding().name != "ENC_VOP2"
-        || shift.field("SRC0") != Some(130)
-        || shift.field("VSRC1") != Some(0)
-        || load.name() != "BUFFER_LOAD_DWORD"
-        || store.name() != "BUFFER_STORE_DWORD"
-        || load.field("VDATA") != store.field("VDATA")
-        || load.field("VDATA") == reg
-        || wait.name() != "S_WAITCNT"
-        || wait.field("SIMM16") != Some(0)
-        || end.name() != "S_ENDPGM"
-        || [load, store].into_iter().any(|i| {
-            i.field("OFFEN") != Some(1)
-                || i.field("VADDR") != reg
-                || i.field("SOFFSET") != Some(128)
-                || ["IDXEN", "GLC", "SLC", "DLC", "TFE", "LDS"]
-                    .into_iter()
-                    .any(|f| i.field(f) != Some(0))
-        })
-    {
-        return Err("unproven native wave32 raw copy".into());
-    }
-    let (quad, first, _) = buffer_window(program, users)?;
-    let a = load.field("OFFSET").ok_or("missing load offset")?;
-    let b = store.field("OFFSET").ok_or("missing store offset")?;
-    let span = 4 * x;
-    if a.abs_diff(b) < span {
-        return Err("native wave32 raw copy has overlapping spans".into());
-    }
-    let bytes = a.abs_diff(b) + span;
-    Ok((
-        quad,
-        first,
-        i32::try_from(bytes).map_err(|_| "native wave32 raw span too large")?,
-    ))
-}
-
 fn add(
     catalog: &mut Catalog,
     pc: u64,
@@ -245,21 +204,31 @@ fn add(
     let users = (rsrc2 & 0x3e) >> 1;
     let native = rsrc2 & 0x80 != 0;
     let raw = program.iter().any(|i| i.field("SRSRC").is_some());
-    let wave32 = threads != [1, 1, 1];
-    if wave32 && (!native || !raw || rsrc2 != 0x88 || !matches!(threads, [2..=64, 1, 1])) {
-        return Err("unsupported native wave32 raw launch shape".into());
+    let multi_lane = threads != [1, 1, 1];
+    if multi_lane && (!native || !raw || rsrc2 != 0x88 || !matches!(threads, [2..=64, 1, 1])) {
+        return Err("unsupported native raw launch shape".into());
     }
     let group_store = native && !raw;
-    let key = Compute {
-        code,
-        rsrc2,
-        mode,
-        group_store,
-        threads,
+    let widths: &[bool] = match (multi_lane, threads[0]) {
+        (true, 2..=32) => &[false, true],
+        (true, _) => &[false],
+        (false, _) if native => &[true],
+        (false, _) => &[false],
     };
-    if let std::collections::btree_map::Entry::Vacant(slot) = catalog.entry(key) {
-        let buffer = if wave32 {
-            Some(wave32_raw_window(&program, users, threads[0])?)
+    for &wave64 in widths {
+        let key = Compute {
+            code: code.clone(),
+            rsrc2,
+            mode,
+            group_store,
+            threads,
+            wave64,
+        };
+        let std::collections::btree_map::Entry::Vacant(slot) = catalog.entry(key) else {
+            continue;
+        };
+        let buffer = if multi_lane {
+            Some(ps5_raw_lane_copy_window(&program, users, threads[0])?)
         } else {
             raw.then(|| buffer_window(&program, users)).transpose()?
         };
@@ -268,7 +237,7 @@ fn add(
         } else {
             Options::compute_one(users)
         };
-        options.wave64 = native && !wave32;
+        options.wave64 = wave64;
         options.float_mode = (mode >> 12) as u8;
         options.ieee = mode & 0x800000 != 0;
         let spv = Isa::Ps5
@@ -484,7 +453,7 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
         }
         writeln!(
             rows,
-            "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .rsrc2 = {:#x}, .rsrc1_mode = {:#x}, .source = {:#x}ull, .pointer_pair = {}, .raw_buffer = {}, .displacement = {}, .bytes = {}, .group_store = {}, .threads = {{ {}, {}, {} }} }},",
+            "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .rsrc2 = {:#x}, .rsrc1_mode = {:#x}, .source = {:#x}ull, .pointer_pair = {}, .raw_buffer = {}, .displacement = {}, .bytes = {}, .group_store = {}, .threads = {{ {}, {}, {} }}, .wave64 = {} }},",
             key.rsrc2,
             key.mode,
             k.source,
@@ -495,7 +464,8 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
             key.group_store,
             key.threads[0],
             key.threads[1],
-            key.threads[2]
+            key.threads[2],
+            key.wave64
         )?;
     }
     writeln!(c, "static const rl_orbis_compute kernels[] = {{\n{rows}}};")?;

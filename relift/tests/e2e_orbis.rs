@@ -210,8 +210,14 @@ fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
     )
 }
 
-fn native_compute_image(indirect: bool, raw: bool, lanes: u32, short: bool) -> Vec<u8> {
-    let wave32 = lanes > 1;
+fn native_compute_image(
+    indirect: bool,
+    raw: bool,
+    lanes: u32,
+    short: bool,
+    wave64: bool,
+) -> Vec<u8> {
+    let multi_lane = lanes > 1;
     let wave_words = 66 + lanes;
     let mut wave_input = vec![0xa5a5a5a5u32; wave_words as usize];
     for lane in 0..lanes {
@@ -224,7 +230,7 @@ fn native_compute_image(indirect: bool, raw: bool, lanes: u32, short: bool) -> V
     let groups: u32 = if raw { 1 } else { 3 };
     let rsrc2: u32 = if raw { 0x88 } else { 0x84 };
     let base = (synth::BASE * 2) as u32;
-    let slots = if wave32 { 0x1800 } else { 0x600 };
+    let slots = if multi_lane { 0x1800 } else { 0x600 };
     let mut code = Vec::new();
     let call = |out: &mut Vec<u8>, offset: u32| {
         out.extend([0xff, 0x15]);
@@ -236,23 +242,26 @@ fn native_compute_image(indirect: bool, raw: bool, lanes: u32, short: bool) -> V
     code.extend((if indirect { 0 } else { groups }).to_le_bytes());
     code.extend([0xba, 1, 0, 0, 0, 0xb9, 1, 0, 0, 0]);
     call(&mut code, 0);
-    let initiator_fixups = if wave32 {
+    let initiator_fixups = if multi_lane {
         code.extend([0xbf, 1, 0, 0, 0, 0x81, 0x3c, 0x25]);
         let first = code.len();
         code.extend([0, 0, 0, 0, 0x41, 0, 0, 0, 0x74, 6]);
         call(&mut code, 16);
-        code.extend([0xc7, 0x04, 0x25]);
-        let second = code.len();
-        code.extend([0, 0, 0, 0, 0x41, 0x80, 0, 0]);
-        Some([first, second])
+        let mut fixups = vec![first];
+        if !wave64 {
+            code.extend([0xc7, 0x04, 0x25]);
+            fixups.push(code.len());
+            code.extend([0, 0, 0, 0, 0x41, 0x80, 0, 0]);
+        }
+        fixups
     } else {
-        None
+        Vec::new()
     };
     code.push(0xbf);
     code.extend((base + 0x100).to_le_bytes());
     call(&mut code, 8);
     code.extend([0xbf, 1, 0, 0, 0]);
-    if wave32 {
+    if multi_lane {
         code.push(0xb9);
         code.extend(wave_words.to_le_bytes());
         code.push(0xbe);
@@ -273,7 +282,7 @@ fn native_compute_image(indirect: bool, raw: bool, lanes: u32, short: bool) -> V
         (0x34c, if raw { 0xa5a5a5a5 } else { 2 }),
         (0x350, 0xa5a5a5a5),
     ] {
-        if wave32 {
+        if multi_lane {
             break;
         }
         code.extend([0x81, 0x3c, 0x25]);
@@ -304,7 +313,7 @@ fn native_compute_image(indirect: bool, raw: bool, lanes: u32, short: bool) -> V
         rsrc2,
     ];
     if raw {
-        let (addr, count) = if wave32 {
+        let (addr, count) = if multi_lane {
             let exact = 256 + 4 * lanes;
             let count = if short {
                 exact - 1
@@ -327,10 +336,8 @@ fn native_compute_image(indirect: bool, raw: bool, lanes: u32, short: bool) -> V
     let cursor = base + 0x180 + 4 * pm4.len() as u32;
     let tail = if indirect { 3 } else { 5 };
     let end = cursor + 4 * tail;
-    if let Some(fixups) = initiator_fixups {
-        for at in fixups {
-            code[at..at + 4].copy_from_slice(&(end - 4).to_le_bytes());
-        }
+    for at in initiator_fixups {
+        code[at..at + 4].copy_from_slice(&(end - 4).to_le_bytes());
     }
     assert!(code.len() <= 0x100);
     code.resize(0x100, 0);
@@ -344,7 +351,7 @@ fn native_compute_image(indirect: bool, raw: bool, lanes: u32, short: bool) -> V
     code.resize(0x180, 0);
     code.extend(pm4.into_iter().flat_map(u32::to_le_bytes));
     code.resize(0x300, 0);
-    let shader: &[u32] = if wave32 {
+    let shader: &[u32] = if multi_lane {
         &[
             0x34020082, 0xe0301000, 0x80000401, 0xbf8c0000, 0xe0701100, 0x80000401, 0xbf810000,
         ]
@@ -395,7 +402,7 @@ fn native_compute_image(indirect: bool, raw: bool, lanes: u32, short: bool) -> V
         code.extend(reg.to_le_bytes());
         code.extend(value.to_le_bytes());
     }
-    if wave32 {
+    if multi_lane {
         code.resize(0xffc, 0);
         code.extend(wave_input.into_iter().flat_map(u32::to_le_bytes));
         code.resize(0x1400, 0);
@@ -447,10 +454,25 @@ fn gfx10_native_agc_copies_wave32_raw_lanes() {
     check_native_cases(
         "orbis-native-wave32",
         true,
+        false,
         &[
             ("direct", false, 2, false),
             ("indirect", true, 33, false),
             ("short", false, 33, true),
+        ],
+    );
+}
+
+#[test]
+fn gfx10_native_agc_copies_wave64_raw_lanes() {
+    check_native_cases(
+        "orbis-native-wave64",
+        true,
+        true,
+        &[
+            ("direct", false, 3, false),
+            ("indirect", true, 32, false),
+            ("short", false, 32, true),
         ],
     );
 }
@@ -463,19 +485,23 @@ fn check_native_compute(raw: bool) {
             "orbis-native-compute"
         },
         raw,
+        true,
         &[("direct", false, 1, false), ("indirect", true, 1, false)],
     );
 }
 
-fn check_native_cases(scratch: &str, raw: bool, cases: &[(&str, bool, u32, bool)]) {
+fn check_native_cases(scratch: &str, raw: bool, wave64: bool, cases: &[(&str, bool, u32, bool)]) {
     let root = tiny::scratch(scratch);
     let cache = root.join("cache");
     for &(name, indirect, lanes, short) in cases {
         let project = root.join(name);
         std::fs::create_dir_all(&project).unwrap();
         let input = project.join("fixture.elf");
-        relift_cache::write_if_changed(&input, &native_compute_image(indirect, raw, lanes, short))
-            .unwrap();
+        relift_cache::write_if_changed(
+            &input,
+            &native_compute_image(indirect, raw, lanes, short, wave64),
+        )
+        .unwrap();
         for args in [
             vec!["import", input.to_str().unwrap()],
             vec!["build"],

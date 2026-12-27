@@ -133,11 +133,19 @@ const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dis
 {
     if (p->profile != &rl_orbis_pm4_gfx10)
         return "unsupported compute profile";
-    if (native_dispatch(d)) {
-        if (d->initiator != (1u | 1u << 6) && !native_wave32(d))
+    uint32_t local_x = rl_orbis_pm4_reg(p, 0x2e07);
+    bool native = native_dispatch(d);
+    bool wave32 = native_wave32(d);
+    bool multi_lane = native && local_x > 1;
+    if (native) {
+        if (d->initiator != (1u | 1u << 6) && !wave32)
             return "unsupported native COMPUTE_DISPATCH_INITIATOR controls";
-        if (native_wave32(d) && d->x != 1)
-            return "native wave32 raw V# requires a single workgroup";
+        if ((wave32 || multi_lane) && d->x != 1)
+            return "native multi-lane raw V# requires a single workgroup";
+        if (wave32 && (local_x < 2 || local_x > 64))
+            return "unsupported native wave32 COMPUTE_NUM_THREAD_X (expected 2..64)";
+        if (!wave32 && local_x > 32)
+            return "unsupported native wave64 COMPUTE_NUM_THREAD_X (expected 1..32)";
         if (!d->x || d->x > 65535 || d->y != 1 || d->z != 1)
             return "unsupported native workgroup counts (expected X=1..65535 and Y=Z=1)";
     } else {
@@ -152,15 +160,11 @@ const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dis
         if (rl_orbis_pm4_reg(p, 0x2e04 + i))
             return "unsupported COMPUTE_START offset";
         uint32_t threads = rl_orbis_pm4_reg(p, 0x2e07 + i);
-        if (i == 0 && native_wave32(d)) {
-            if (threads < 2 || threads > 64)
-                return "unsupported native wave32 COMPUTE_NUM_THREAD_X (expected 2..64)";
-        } else if (threads != 1) {
+        if (threads != 1 && (i != 0 || !multi_lane))
             return "unsupported COMPUTE_NUM_THREAD state";
-        }
     }
     uint32_t rsrc2 = rl_orbis_pm4_reg(p, 0x2e13);
-    uint32_t compiled = native_wave32(d) ? 0x88 : (rsrc2 & USER_SGPR_MASK) | (native_dispatch(d) ? TGID_X_EN : 0);
+    uint32_t compiled = multi_lane ? 0x88 : (rsrc2 & USER_SGPR_MASK) | (native ? TGID_X_EN : 0);
     if (user_sgprs(rsrc2) > 16)
         return "unsupported COMPUTE_PGM_RSRC2.USER_SGPR count";
     const char *mismatch = rsrc2_mismatch(rsrc2, compiled);
@@ -178,8 +182,9 @@ static bool native_raw(const rl_orbis_compute *k)
 
 static bool matches(const rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
 {
-    if (!k || (k->group_store || native_raw(k)) != native_dispatch(d) ||
-        (k->threads[0] > 1) != native_wave32(d))
+    const bool native = native_dispatch(d);
+    if (!k || (k->group_store || native_raw(k)) != native ||
+        k->wave64 != (native && !native_wave32(d)))
         return false;
     for (unsigned i = 0; i < 3; ++i)
         if (rl_orbis_pm4_reg(p, 0x2e07 + i) != k->threads[i])

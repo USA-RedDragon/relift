@@ -40,6 +40,26 @@ fn native_wave64_catalog_keeps_a_bounded_raw_buffer() {
 }
 
 #[test]
+fn native_wave64_raw_copy_uses_multiple_low_lanes() {
+    let code = bytes(&[
+        0x3402_0082,
+        0xe030_1000,
+        0x8000_0401,
+        0xbf8c_0000,
+        0xe070_1100,
+        0x8000_0401,
+        0xbf81_0000,
+    ]);
+    let (_, program) = reachable(&code).unwrap();
+    let mut options = Options::compute_wave(4, [3, 1, 1], 1, 0);
+    options.wave64 = true;
+    let spv = Isa::Ps5
+        .lower(&program, &options)
+        .expect("three active lanes of one native wave64 raw copy");
+    assert_eq!(spv[0], 0x0723_0203);
+}
+
+#[test]
 fn native_wave32_header_preserves_exact_local_shape() {
     let mut image = vec![0; 0x400];
     let shader = bytes(&[
@@ -86,7 +106,17 @@ fn native_wave32_header_preserves_exact_local_shape() {
     for n in [2, 33] {
         add(&mut catalog, 0x300, &shader, rsrc2, mode, [n, 1, 1]).unwrap();
     }
-    assert_eq!(catalog.len(), 2);
+    assert_eq!(catalog.len(), 3);
+    assert!(
+        catalog
+            .keys()
+            .any(|key| key.wave64 && key.threads == [2, 1, 1])
+    );
+    assert!(
+        !catalog
+            .keys()
+            .any(|key| key.wave64 && key.threads == [33, 1, 1])
+    );
     for (key, kernel) in &catalog {
         assert!(kernel.raw);
         assert_eq!(kernel.bytes as u32, 256 + 4 * key.threads[0]);

@@ -1454,9 +1454,17 @@ fn translate(p: &[Inst], o: &Options, point: bool) -> Res<Vec<u32>> {
                 && g.thread_components == 0
                 && g.lds_blocks == 0
         });
-        if !(singleton
-            && (super::ps5_group_store(p, o.user_sgprs).is_some()
-                || super::ps5_single_lane_raw_copy(p, o.user_sgprs)))
+        let bounded_raw = o.workgroup.is_some_and(|g| {
+            matches!(g.threads, [2..=32, 1, 1])
+                && g.group_ids == 1
+                && g.thread_components == 0
+                && g.lds_blocks == 0
+                && super::ps5_raw_lane_copy_window(p, o.user_sgprs, g.threads[0]).is_ok()
+        });
+        if !(bounded_raw
+            || (singleton
+                && (super::ps5_group_store(p, o.user_sgprs).is_some()
+                    || super::ps5_single_lane_raw_copy(p, o.user_sgprs))))
         {
             return form("gfx10_3: unsupported wave64 workgroup program");
         }
