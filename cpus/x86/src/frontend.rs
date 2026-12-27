@@ -9,7 +9,17 @@
 //! no I/O, so code written at run time lifts through it too.
 
 use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink};
-use relift_ir::{Block, FpOp, Reg, RegFile, Width};
+use relift_ir::{Block, CryptoOp, FpOp, Reg, RegFile, Width};
+
+pub(crate) fn crypto_call(op: CryptoOp, arg: &str) -> String {
+    let f = match op {
+        CryptoOp::AesSubBytes => "rl_x86_aes_subbytes",
+        CryptoOp::AesInvSubBytes => "rl_x86_aes_invsubbytes",
+        CryptoOp::AesMixColumns => "rl_x86_aes_mixcolumns",
+        CryptoOp::AesInvMixColumns => "rl_x86_aes_invmixcolumns",
+    };
+    format!("{f}({arg})")
+}
 
 use crate::lift::{
     CPUID, EIP, LOAD_IF, LOAD_SEG, PORT_IN, PORT_OUT, RDMSR, RDTSC, STORE_IF, STR, STRV, SYS,
@@ -210,6 +220,10 @@ impl Frontend for X86Sys {
         sys_intrinsic(name, args).or_else(|| X86.intrinsic(name, args))
     }
 
+    fn crypto(&self, op: CryptoOp, arg: &str) -> Option<String> {
+        X86.crypto(op, arg)
+    }
+
     fn intrinsic_list(&self) -> &'static [IntrinsicSig] {
         static ALL: std::sync::OnceLock<Vec<IntrinsicSig>> = std::sync::OnceLock::new();
         ALL.get_or_init(|| {
@@ -342,6 +356,10 @@ impl Frontend for X86 {
             regs::IF => "c->if_".into(),
             _ => format!("c->{}", regs::DECLS[reg.index()].name),
         })
+    }
+
+    fn crypto(&self, op: CryptoOp, arg: &str) -> Option<String> {
+        Some(crypto_call(op, arg))
     }
 
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {

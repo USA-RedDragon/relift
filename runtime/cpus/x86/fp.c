@@ -21,6 +21,12 @@
 
 #include "../../third_party/softfloat3e/softfloat.c"
 #include "zen2_approx_table.h"
+#include <relift/aes_steps.h>
+
+rl_u128 rl_x86_aes_subbytes(rl_u128 x) { return rl_aes_bytes(x, rl_aes_sbox); }
+rl_u128 rl_x86_aes_invsubbytes(rl_u128 x) { return rl_aes_bytes(x, rl_aes_inv_sbox); }
+rl_u128 rl_x86_aes_mixcolumns(rl_u128 x) { return rl_aes_columns(x, rl_aes_mc_k); }
+rl_u128 rl_x86_aes_invmixcolumns(rl_u128 x) { return rl_aes_columns(x, rl_aes_imc_k); }
 
 uint32_t rl_x86_zen2_rcp_f32(uint32_t bits)
 {

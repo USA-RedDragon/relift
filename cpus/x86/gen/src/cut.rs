@@ -1231,6 +1231,41 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             g.throw("Unsupported")?;
             V::Unit
         }
+        "aes_sub_bytes"
+        | "aes_inv_sub_bytes"
+        | "aes_mix_columns"
+        | "aes_inv_mix_columns"
+        | "aes_sub_word" => {
+            let op = match name {
+                "aes_inv_sub_bytes" => "AesInvSubBytes",
+                "aes_mix_columns" => "AesMixColumns",
+                "aes_inv_mix_columns" => "AesInvMixColumns",
+                _ => "AesSubBytes",
+            };
+            let input = g.bitify(&a[0])?;
+            let word = name == "aes_sub_word";
+            let wide = if word {
+                g.extend(&input, 128, false)?
+            } else {
+                input
+            };
+            let x = g.dx(&wide)?;
+            let call = format!("b.crypto(relift_ir::CryptoOp::{op}, {x})");
+            let v = g.dy(
+                K::Bits(128),
+                match &g.guard.s {
+                    Some((s, _)) => {
+                        format!("if {s} {{ {call} }} else {{ b.konst(Width::W128, 0) }}")
+                    }
+                    None => call,
+                },
+            );
+            if word {
+                g.extract(&v, &V::Int(0), 32)?
+            } else {
+                v
+            }
+        }
         "relift_zen2_rcp" | "relift_zen2_rsqrt" => {
             g.used_cut.insert("STATE");
             let v = g.bitify(&a[0])?;

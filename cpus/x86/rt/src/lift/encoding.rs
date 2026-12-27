@@ -1339,6 +1339,16 @@ pub enum Encoding {
     Op0f38D9,
     /// `Op0f38DA`.
     Op0f38DA,
+    /// `Op0f38DB`.
+    Op0f38DB,
+    /// `Op0f38DC`.
+    Op0f38DC,
+    /// `Op0f38DD`.
+    Op0f38DD,
+    /// `Op0f38DE`.
+    Op0f38DE,
+    /// `Op0f38DF`.
+    Op0f38DF,
     /// `Op0f38E0`.
     Op0f38E0,
     /// `Op0f38E1`.
@@ -1845,6 +1855,8 @@ pub enum Encoding {
     Op0f3aDD,
     /// `Op0f3aDE`.
     Op0f3aDE,
+    /// `Op0f3aDF`.
+    Op0f3aDF,
     /// `Op0f3aE0`.
     Op0f3aE0,
     /// `Op0f3aE1`.
@@ -2843,6 +2855,16 @@ pub enum Encoding {
     OpV0f38D9,
     /// `OpV0f38DA`.
     OpV0f38DA,
+    /// `OpV0f38DB`.
+    OpV0f38DB,
+    /// `OpV0f38DC`.
+    OpV0f38DC,
+    /// `OpV0f38DD`.
+    OpV0f38DD,
+    /// `OpV0f38DE`.
+    OpV0f38DE,
+    /// `OpV0f38DF`.
+    OpV0f38DF,
     /// `OpV0f38E0`.
     OpV0f38E0,
     /// `OpV0f38E1`.
@@ -3347,6 +3369,8 @@ pub enum Encoding {
     OpV0f3aDD,
     /// `OpV0f3aDE`.
     OpV0f3aDE,
+    /// `OpV0f3aDF`.
+    OpV0f3aDF,
     /// `OpV0f3aE0`.
     OpV0f3aE0,
     /// `OpV0f3aE1`.

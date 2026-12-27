@@ -10,7 +10,7 @@
 //! [`crate::lift::TRAP_SYSCALL`].
 
 use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink};
-use relift_ir::{BinOp, Block, Builder, CmpOp, FpOp, Op, Reg, RegFile, Value, Width};
+use relift_ir::{BinOp, Block, Builder, CmpOp, CryptoOp, FpOp, Op, Reg, RegFile, Value, Width};
 
 use crate::lift::{
     CPUID, DESC, EIP, FAULT_BASE, LOAD_IF, LOAD_SEG, RDTSC, STORE_IF, STR, STRV, ZEN2_RCP_F32,
@@ -273,6 +273,10 @@ impl Frontend for X64 {
             regs::IF => "c->if_".into(),
             _ => format!("c->{}", regs::DECLS[reg.index()].name),
         })
+    }
+
+    fn crypto(&self, op: CryptoOp, arg: &str) -> Option<String> {
+        Some(crate::frontend::crypto_call(op, arg))
     }
 
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {

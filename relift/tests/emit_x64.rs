@@ -347,6 +347,78 @@ fn compile(
     exe
 }
 
+#[test]
+fn aes_emitted_c_matches_native_vectors() {
+    let Some(cc) = relift_build::find_tool("clang") else {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    };
+    let fe = X64::zen2();
+    let mut cases = Vec::new();
+    for (map, opcode) in [
+        (2, 0xdb),
+        (2, 0xdc),
+        (2, 0xdd),
+        (2, 0xde),
+        (2, 0xdf),
+        (3, 0xdf),
+    ] {
+        for vex in [false, true] {
+            for rm in [0xc2, 0x02] {
+                let mut code = if vex {
+                    vec![
+                        0xc4,
+                        0xe0 | map,
+                        if map == 3 || opcode == 0xdb {
+                            0x79
+                        } else {
+                            0x71
+                        },
+                        opcode,
+                        rm,
+                    ]
+                } else {
+                    vec![0x66, 0x0f, if map == 2 { 0x38 } else { 0x3a }, opcode, rm]
+                };
+                if map == 3 {
+                    code.push(0x1b);
+                }
+                let pc = CODE + cases.len() as u64 * 0x1000;
+                let block = fe.lift(&code, pc).expect("AES instruction lifts");
+                cases.push((pc, code, block));
+            }
+        }
+    }
+    let mut harness = String::from("static const uint64_t aes_vectors[][7] = {\n");
+    for line in include_str!("../../cpus/x86/tests/aes-native-vectors.txt").lines() {
+        let [op, a, b, result]: [&str; 4] = line
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .try_into()
+            .unwrap();
+        write!(harness, "{{{op},").unwrap();
+        for word in [a, b, result] {
+            let (hi, lo) = word.split_at(16);
+            write!(harness, "UINT64_C(0x{hi}),UINT64_C(0x{lo}),").unwrap();
+        }
+        harness.push_str("},\n");
+    }
+    harness.push_str("};\n");
+    harness.push_str(include_str!("emit_x64_aes.c"));
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("emit-x64-aes");
+    let exe = compile(&cc, &fe, &cases, &dir, &harness, true);
+    let out = relift_proc::command(exe)
+        .output()
+        .expect("AES harness runs");
+    assert!(
+        out.status.success(),
+        "AES harness {:?}: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.stdout, b"576 emitted C AES vectors\n");
+}
+
 struct ApproxVectors(Vec<[u32; 3]>);
 
 impl relift_ir::interp::Intrinsics for ApproxVectors {

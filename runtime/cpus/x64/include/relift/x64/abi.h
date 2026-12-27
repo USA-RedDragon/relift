@@ -488,6 +488,14 @@ uint32_t rl_x86_zen2_rcp_f32(uint32_t bits);
 /** @brief Zen 2 RSQRT, binary32 bits in and out; no MXCSR or flags effect. */
 uint32_t rl_x86_zen2_rsqrt_f32(uint32_t bits);
 
+/** @name FIPS 197 byte substitution and column mixing for Sail AES instructions. */
+/** @{ */
+rl_u128 rl_x86_aes_subbytes(rl_u128 x);
+rl_u128 rl_x86_aes_invsubbytes(rl_u128 x);
+rl_u128 rl_x86_aes_mixcolumns(rl_u128 x);
+rl_u128 rl_x86_aes_invmixcolumns(rl_u128 x);
+/** @} */
+
 /** @name Floating-point operations (runtime/cpus/x86/fp.c, relift-cpu-x86 lift/fp.rs): the operands and the control register, each zero-extended; the result in the low bits, the exception flags at bit 96. */
 /** @{ */
 rl_u128 rl_x86_f32_add(rl_u128, rl_u128, rl_u128);

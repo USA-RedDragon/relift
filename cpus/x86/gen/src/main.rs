@@ -190,23 +190,11 @@ fn load(lib: &str, dir: &str) -> Result<Model, String> {
 }
 
 /// Opcodes the generator does not try, and why.
-const SKIPPED: &[(Map, u8, &str)] = &[
-    (
-        Map::M0f3a,
-        0xCF,
-        "GF2P8AFFINEINVQB: the field inverse unrolls past any useful template size",
-    ),
-    (
-        Map::M0f38,
-        0xDB,
-        "AESIMC: the unrolled InvMixColumns overflows rustc's stack (a runtime intrinsic's work)",
-    ),
-    (Map::M0f38, 0xDC, AES),
-    (Map::M0f38, 0xDD, AES),
-    (Map::M0f38, 0xDE, AES),
-    (Map::M0f38, 0xDF, AES),
-    (Map::M0f3a, 0xDF, AES),
-];
+const SKIPPED: &[(Map, u8, &str)] = &[(
+    Map::M0f3a,
+    0xCF,
+    "GF2P8AFFINEINVQB: the field inverse unrolls past any useful template size",
+)];
 
 /// VEX opcodes the generator does not try, and why: the 256-bit GFNI
 /// forms unroll to some 18,000 and 28,000 `let`s, whose nested scopes
@@ -224,9 +212,6 @@ const VEX_SKIPPED: &[(Map, u8, &str)] = &[
         "VGF2P8AFFINEQB: the affine transform unrolls past LLVM's scope depth (a runtime intrinsic's work)",
     ),
 ];
-
-/// Why the AES rounds are skipped.
-const AES: &str = "AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)";
 
 fn one(m: &Model, o: &Op) -> Result<stage::Template, String> {
     let vex_skip = if o.vex { VEX_SKIPPED } else { &[] };
