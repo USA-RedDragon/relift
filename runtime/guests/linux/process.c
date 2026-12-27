@@ -172,6 +172,9 @@ bool lx_process_start(lx_thread *main_thread)
         const char *per = field(exec, "per");
         if (per)
             lx_personality_restore((uint32_t)strtoul(per, NULL, 16));
+        const char *nnp = field(exec, "nnp");
+        if (nnp && nnp[0] == '1' && (nnp[1] == ';' || !nnp[1]))
+            lx_px_of(main_thread)->no_new_privs = true;
         lx_itimer_restore(field(exec, "it"));
         bool restored = lx_filter_restore(&main_thread->px, field(exec, "sc"));
         hio_unsetenv(EXEC_ENV);
@@ -425,8 +428,8 @@ static int64_t exec_self(uint64_t args, uint64_t env)
     for (int s = 1; s <= L_NSIG; s++)
         if (lx.sig[s].handler == L_SIG_IGN)
             ign |= 1ull << (s - 1);
-    size_t at = (size_t)snprintf(state, cap, EXEC_ENV "=mask=%llx;ign=%llx;per=%x;it=", (unsigned long long)lx_cur()->blocked,
-                                 (unsigned long long)ign, lx_personality());
+    size_t at = (size_t)snprintf(state, cap, EXEC_ENV "=mask=%llx;ign=%llx;per=%x;nnp=%d;it=", (unsigned long long)lx_cur()->blocked,
+                                 (unsigned long long)ign, lx_personality(), (int)lx_no_new_privs());
     at += (size_t)lx_itimer_save(state + at, cap - at);
     at += (size_t)snprintf(state + at, cap - at, ";sc=");
     at += lx_filter_save(&lx_cur()->px, state + at);

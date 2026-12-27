@@ -222,6 +222,7 @@ typedef struct lx_cred {
 /** @brief Per-thread state of the process calls, kept in lx_thread (zero for a thread that takes the process's start values). */
 typedef struct lx_px {
     bool ready;
+    bool no_new_privs;
     lx_cred cred;
     /** @brief The nice value, -20 to 19. */
     int nice;
@@ -311,7 +312,7 @@ uint32_t lx_mdwe(void);
 bool lx_timer_restore_ids(void);
 /** @brief PR_SET_PTRACER: the pid that may trace this process, -1 for any, 0 for the default. */
 int64_t lx_ptracer(void);
-/** @brief The process's no_new_privs bit. */
+/** @brief The calling task's no_new_privs bit. */
 bool lx_no_new_privs(void);
 /** @brief Sets no_new_privs (PR_SET_NO_NEW_PRIVS, seccomp). */
 void lx_set_no_new_privs(void);

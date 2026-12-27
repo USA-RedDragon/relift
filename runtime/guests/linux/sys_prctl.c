@@ -93,7 +93,6 @@ enum {
 };
 
 static int g_dumpable = 1;
-static int g_no_new_privs;
 static int g_subreaper;
 static int g_thp_disable;
 static int g_memory_merge;
@@ -107,7 +106,6 @@ static lx_mutex g_prctl_lock = LX_MUTEX_INIT;
 void lx_prctl_start(void)
 {
     g_dumpable = 1;
-    g_no_new_privs = 0;
     g_subreaper = 0;
     g_thp_disable = 0;
     g_memory_merge = 0;
@@ -123,9 +121,9 @@ bool lx_timer_restore_ids(void) { return __atomic_load_n(&g_restore_ids, __ATOMI
 
 int64_t lx_ptracer(void) { return __atomic_load_n(&g_ptracer, __ATOMIC_ACQUIRE); }
 
-bool lx_no_new_privs(void) { return __atomic_load_n(&g_no_new_privs, __ATOMIC_ACQUIRE) != 0; }
+bool lx_no_new_privs(void) { return lx_px_of(lx_cur())->no_new_privs; }
 
-void lx_set_no_new_privs(void) { __atomic_store_n(&g_no_new_privs, 1, __ATOMIC_RELEASE); }
+void lx_set_no_new_privs(void) { lx_px_of(lx_cur())->no_new_privs = true; }
 
 void lx_prctl_fork_child(void)
 {

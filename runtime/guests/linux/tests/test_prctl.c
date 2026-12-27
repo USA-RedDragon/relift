@@ -359,3 +359,26 @@ TEST(tagged_pointers_reach_the_calls_only_with_the_tagged_address_abi)
     CHECK_EQ(sys4(c, NR_close, (uint64_t)p[0], 0, 0, 0), 0);
     CHECK_EQ(sys4(c, NR_close, (uint64_t)p[1], 0, 0, 0), 0);
 }
+
+TEST(no_new_privs_belongs_to_the_calling_thread_and_is_inherited_by_future_clones)
+{
+    rl_ctx *c = pr_boot();
+    CHECK(c != NULL);
+    lx_thread *parent = lx_cur();
+    lx_thread earlier = {0}, later = {0};
+    lx_px_clone(&earlier, parent);
+    CHECK_EQ(pc(c, L_PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0), 0);
+    CHECK_EQ(pc(c, L_PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0), 0);
+    lx_px_clone(&later, parent);
+    struct rl_thread *rt = rl_thread_current();
+    earlier.rt = later.rt = rt;
+    rt->guest = &earlier;
+    int64_t before = pc(c, L_PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0);
+    rt->guest = &later;
+    int64_t after = pc(c, L_PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0);
+    rt->guest = parent;
+    CHECK_EQ(before, 0);
+    CHECK_EQ(after, 1);
+    CHECK_EQ(pc(c, L_PR_SET_NO_NEW_PRIVS, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(pc(c, L_PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0), 1);
+}
