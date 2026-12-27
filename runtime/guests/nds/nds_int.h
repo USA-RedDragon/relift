@@ -587,8 +587,9 @@ void nds_camera_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64
 
 typedef struct nds_sdio {
     uint32_t host[128], address, remaining, block_size, blocks_left;
-    uint8_t cia[512];
-    bool selected, write, increment, function, irq, infinite;
+    uint8_t cia[512], mail_tx[4], mail_rx[16];
+    uint8_t mail_written, mail_read, mail_left, mail_last, mail_credit, radio_error, radio_mask, radio_error_mask;
+    bool selected, write, increment, function, irq, infinite, card_irq;
 } nds_sdio;
 
 void nds_sdio_reset(rl_nds *m);

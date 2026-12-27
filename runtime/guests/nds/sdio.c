@@ -8,6 +8,9 @@
 
 enum { CMD = 0, ARG = 1, STOP = 2, RESP = 3, STATUS = 7, MASK = 8, CLOCK = 9, DATA_CTL = 0x36, FIFO_CTL = 0x40 };
 enum { END_CMD = 1, END_DATA = 4, TIMED_OUT = 1u << 22, RX = 1u << 24, TX = 1u << 25 };
+enum { CARD_IRQ = 0x34 / 4, CARD_MASK = 0x38 / 4, FIFO_COUNT = 0x108 / 4 };
+enum { CARD_ENABLE = 1, CARD_PENDING = 1u << 16, CARD_BLOCK = 1u << 26 };
+enum { MAIL_DATA = 1, MAIL_ERROR = 0x80, MAIL_TX_OVERFLOW = 1, MAIL_RX_UNDERFLOW = 2 };
 
 static void reset_card(nds_sdio *s)
 {
@@ -20,6 +23,9 @@ static void reset_card(nds_sdio *s)
     s->cia[0x10A] = 0x11;
     s->cia[0x110] = 128;
     s->selected = false;
+    s->mail_written = s->mail_read = s->mail_left = s->mail_last = 0;
+    s->mail_credit = 1;
+    s->radio_error = s->radio_mask = s->radio_error_mask = 0;
     s->remaining = 0;
     s->host[STATUS] &= ~(RX | TX);
 }
@@ -31,7 +37,15 @@ void nds_sdio_reset(rl_nds *m)
     reset_card(s);
     s->host[MASK] = 0x8B7F031D;
     s->host[0xE0 / 4] = 0x90007;
+    s->host[CARD_MASK] = 0xC007;
 }
+
+static uint8_t radio_status(const nds_sdio *s)
+{
+    return (s->mail_left ? MAIL_DATA : 0) | (s->radio_error & s->radio_error_mask ? MAIL_ERROR : 0);
+}
+
+static uint8_t radio_pending(const nds_sdio *s) { return (radio_status(s) & s->radio_mask) ? 2 : 0; }
 
 static void interrupt(rl_nds *m, uint64_t now)
 {
@@ -40,6 +54,15 @@ static void interrupt(rl_nds *m, uint64_t now)
     if (irq && !s->irq)
         nds_irq2_set(m, 1u << 10, now);
     s->irq = irq;
+    unsigned div = s->host[CLOCK] & 0xFF;
+    if ((m->dd.i2c.reg[0x30] & 16) && (s->cia[3] & s->cia[4] & radio_pending(s)) && (s->cia[4] & 1) &&
+        (s->host[CLOCK] & 0x100) && !(div & (div - 1)) && !(s->host[CMD] & CARD_BLOCK) &&
+        (s->host[CARD_IRQ] & CARD_ENABLE))
+        s->host[CARD_IRQ] |= CARD_PENDING;
+    bool card = (s->host[CARD_IRQ] & CARD_PENDING) && !(s->host[CARD_MASK] & 1);
+    if (card && !s->card_irq)
+        nds_irq2_set(m, 1u << 11, now);
+    s->card_irq = card;
 }
 
 /** @brief Minimal card-information tuples for the common area and the radio function. */
@@ -63,13 +86,100 @@ static uint8_t cis(unsigned addr)
     return n < sizeof common ? common[n] : 0xFF;
 }
 
+static unsigned radio_window(unsigned addr)
+{
+    if (addr < 0x100)
+        return 0x100;
+    if (addr >= 0x600 && addr < 0x800)
+        return 0x800;
+    if (addr >= 0x800 && addr < 0x1000)
+        return 0x1000;
+    if (addr >= 0x2800 && addr < 0x4000)
+        return 0x4000;
+    if (addr >= 0x400 && addr < 0x420)
+        return 0x420;
+    if (addr >= 0x450 && addr < 0x454)
+        return 0x454;
+    return 0;
+}
+
+static uint8_t radio_byte(rl_nds *m, unsigned addr, bool wr, uint8_t value, bool peek, unsigned index)
+{
+    nds_sdio *s = &m->dd.sdio;
+    if (addr >= 0x600 && addr < 0x800)
+        return cis(addr);
+    if (addr >= 0x450 && addr < 0x454) {
+        uint8_t credit = addr == 0x450 ? s->mail_credit : 0;
+        if (!peek && addr == 0x450 && credit)
+            --s->mail_credit;
+        return wr ? 0 : credit;
+    }
+    if (addr >= 0x400 && addr < 0x420) {
+        switch (addr) {
+        case 0x400:
+            return radio_status(s);
+        case 0x402:
+            if (wr)
+                s->radio_error &= (uint8_t)~value;
+            return s->radio_error;
+        case 0x405:
+            return s->mail_left >= 4;
+        case 0x408: case 0x409: case 0x40A: case 0x40B:
+            return addr - 0x408 < s->mail_left ? s->mail_rx[s->mail_read + addr - 0x408] : 0;
+        case 0x418:
+            if (wr)
+                s->radio_mask = value;
+            return s->radio_mask;
+        case 0x41A:
+            if (wr)
+                s->radio_error_mask = value & 7;
+            return s->radio_error_mask;
+        default:
+            return 0;
+        }
+    }
+    if (!wr) {
+        if (peek)
+            return index < s->mail_left ? s->mail_rx[s->mail_read + index] : s->mail_last;
+        if (s->mail_left) {
+            --s->mail_left;
+            s->mail_last = s->mail_rx[s->mail_read++];
+        } else {
+            s->radio_error |= MAIL_RX_UNDERFLOW;
+        }
+        return s->mail_last;
+    }
+    if (s->mail_written < sizeof s->mail_tx)
+        s->mail_tx[s->mail_written++] = value;
+    else
+        s->radio_error |= MAIL_TX_OVERFLOW;
+    if (addr + 1 == radio_window(addr)) {
+        static const uint8_t reply[] = {0xFF, 0xFF, 0xFF, 0xFF, 12, 0, 0, 0, 0x88, 1, 0, 0x20, 2, 0, 0, 0};
+        static const uint8_t query[] = {8, 0, 0, 0};
+        if (s->mail_written == sizeof query && !memcmp(s->mail_tx, query, sizeof query) && !s->mail_left &&
+            !(s->radio_error & MAIL_TX_OVERFLOW)) {
+            memcpy(s->mail_rx, reply, sizeof reply);
+            s->mail_read = 0;
+            s->mail_left = sizeof reply;
+            s->mail_credit = 1;
+        } else {
+            nds_stop(m, "DSi SDIO: unsupported offline radio mailbox request");
+        }
+        s->mail_written = 0;
+    }
+    return value;
+}
+
 /**
  * coverage: nds/dsi wifi.sdio.cccr wifi.sdio.fbr wifi.sdio.cis
  */
-static uint8_t card_byte(nds_sdio *s, bool fn, unsigned a, bool wr, uint8_t v)
+static uint8_t card_byte(rl_nds *m, bool fn, unsigned a, bool wr, uint8_t v, bool peek, unsigned index)
 {
+    nds_sdio *s = &m->dd.sdio;
     if (fn)
-        return cis(a);
+        return radio_byte(m, a, wr, v, peek, index);
+    if (a == 5)
+        return radio_pending(s);
     if (a >= 0x1000 && a < 0x3000)
         return cis(a);
     if (a >= sizeof s->cia)
@@ -155,7 +265,8 @@ static void command(rl_nds *m, uint64_t now)
             response |= 0x100;
             break;
         }
-        if (fn && (wr || addr < 0x600 || addr >= 0x800 || (increment && length > 0x800 - addr))) {
+        unsigned end = radio_window(addr);
+        if (fn && (!end || (wr && addr >= 0x600 && addr < 0x800) || (increment && length > end - addr))) {
             nds_stop(m, "DSi SDIO: unsupported offline radio function 1 register or mailbox");
             response |= 0x800;
             break;
@@ -163,7 +274,7 @@ static void command(rl_nds *m, uint64_t now)
         if (cmd == 52) {
             if (wr && !fn && addr == 6 && (arg & 7) == 1 && s->remaining && s->function)
                 end_data(s);
-            uint8_t value = card_byte(s, fn != 0, addr, wr, (uint8_t)arg);
+            uint8_t value = card_byte(m, fn != 0, addr, wr, (uint8_t)arg, false, 0);
             response |= wr && !(arg & (1u << 27)) ? arg & 255 : value;
         } else {
             s->remaining = length;
@@ -200,7 +311,7 @@ static uint32_t fifo(rl_nds *m, bool wr, uint32_t v, bool peek, uint64_t now)
     unsigned addr = s->address;
     uint32_t out = 0;
     for (unsigned i = 0; i < n; i++) {
-        out |= (uint32_t)card_byte(s, s->function, addr, wr, (uint8_t)(v >> (8 * i))) << (8 * i);
+        out |= (uint32_t)card_byte(m, s->function, addr, wr, (uint8_t)(v >> (8 * i)), peek, i) << (8 * i);
         addr += s->increment;
         if (!s->remaining)
             return out;
@@ -209,18 +320,18 @@ static uint32_t fifo(rl_nds *m, bool wr, uint32_t v, bool peek, uint64_t now)
         s->address = addr;
         s->remaining -= n;
         if (!s->remaining) {
-            if (wide(s) && s->host[0x42] > 1)
-                --s->host[0x42];
+            if (wide(s) && s->host[FIFO_COUNT] > 1)
+                --s->host[FIFO_COUNT];
             bool more = s->infinite && (!s->blocks_left || --s->blocks_left);
-            unsigned end = s->function ? 0x800 : 0x20000;
+            unsigned end = s->function ? radio_window(addr - s->increment) : 0x20000;
             if (more && (!s->increment || s->block_size <= end - addr)) {
                 s->remaining = s->block_size;
                 nds_sdio_poke(m, now);
             } else {
                 end_data(s);
-                interrupt(m, now);
             }
         }
+        interrupt(m, now);
     }
     return out;
 }
@@ -255,7 +366,12 @@ void nds_sdio_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t
     }
     if (i == STATUS)
         s->host[i] &= ~mask | v;
-    else if (i == 56 && (mask & 1) && !(v & 1))
+    else if (i == CARD_IRQ) {
+        s->host[i] &= ~(mask & CARD_ENABLE) & ~(mask & CARD_PENDING & ~v);
+        s->host[i] |= mask & v & CARD_ENABLE;
+    } else if (i == CARD_MASK) {
+        s->host[i] = (s->host[i] & ~mask) | (v & mask & 0xC007);
+    } else if (i == 56 && (mask & 1) && !(v & 1))
         nds_sdio_reset(m);
     else if (i <= 2 || i == MASK || i == CLOCK || i == 10 || i == DATA_CTL || (i >= FIFO_CTL && i <= 66))
         s->host[i] = (s->host[i] & ~mask) | (v & mask);

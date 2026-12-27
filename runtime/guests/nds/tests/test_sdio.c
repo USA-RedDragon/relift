@@ -138,3 +138,61 @@ TEST(dsi_sdio_cmd53_rearms_ndma_for_each_block)
     CHECK_EQ(r7(t, SDIO + 0x108, 2), 1);
     CHECK_EQ(r7(t, SDIO + 0x1C, 4) & 4, 4);
 }
+
+static uint32_t direct(ndst *t, unsigned fn, unsigned addr, bool write, uint8_t value)
+{
+    return io_command(t, 0x0434, (write ? 0x88000000u : 0) | (fn << 28) | (addr << 9) | value);
+}
+
+TEST(dsi_sdio_data1_mailbox_is_independent_from_host_irq)
+{
+    ndst *t = ports();
+    static const uint16_t enable[] = {0x8294, 0x8030, 0x8110};
+    for (unsigned i = 0; i < 3; i++) {
+        w7(t, I2C, 2, enable[i]);
+        ndst_both(t, rl_sched_now(t->k[RL_NDS_ARM7]) + 2000);
+    }
+    w7(t, SDIO + 0x24, 2, 0x100);
+    io_command(t, 3, 0);
+    io_command(t, 7, 1u << 16);
+    CHECK_EQ(direct(t, 0, 2, true, 2) & 255, 2);
+    CHECK_EQ(direct(t, 1, 0x418, true, 0x81) & 255, 0x81);
+    CHECK_EQ(direct(t, 1, 0x41A, true, 2) & 255, 2);
+    CHECK_EQ(direct(t, 0, 4, true, 3) & 255, 3);
+    CHECK_EQ(r7(t, SDIO + 0x38, 2), 0xC007);
+    w7(t, SDIO + 0x34, 2, 1);
+    w7(t, SDIO + 0x38, 2, 0xC006);
+    w7(t, SDIO + 0x36, 2, 0xFFFF);
+    CHECK_EQ(r7(t, SDIO + 0x36, 2) & 1, 0);
+    CHECK_EQ(r7(t, 0x0400021C, 4) & 0xC00, 0);
+    w7(t, SDIO + 2, 2, 0x400);
+    CHECK_EQ(direct(t, 1, 0, false, 0) & 0xFF00u, 0x1000);
+    CHECK_EQ(direct(t, 1, 0x402, false, 0) & 255, 2);
+    CHECK_EQ(direct(t, 0, 5, false, 0) & 255, 2);
+    CHECK_EQ(r7(t, SDIO + 0x36, 2) & 1, 0);
+    CHECK_EQ(r7(t, 0x0400021C, 4) & 0xC00, 0);
+    w7(t, SDIO + 2, 2, 0);
+    CHECK_EQ(r7(t, SDIO + 0x36, 2) & 1, 1);
+    CHECK_EQ(r7(t, 0x0400021C, 4) & 0xC00, 0x800);
+    direct(t, 1, 0x402, true, 2);
+    CHECK_EQ(direct(t, 0, 5, false, 0) & 255, 0);
+    w7(t, SDIO + 0x36, 2, 0);
+    w7(t, 0x0400021C, 4, 0x800);
+    CHECK_EQ(r7(t, SDIO + 0x36, 2) & 1, 0);
+
+    CHECK_EQ(direct(t, 1, 0x450, false, 0) & 0xFFFF, 0x1001);
+    CHECK_EQ(direct(t, 1, 0x450, false, 0) & 0xFFFF, 0x1000);
+    io_command(t, 0x0C35, 0x94000004u | (0xFCu << 9));
+    w7(t, SDIO + 0x30, 2, 8);
+    w7(t, SDIO + 0x30, 2, 0);
+    CHECK_EQ(direct(t, 1, 0x405, false, 0) & 1, 1);
+    CHECK_EQ(direct(t, 1, 0x408, false, 0) & 255, 0xFF);
+    CHECK_EQ(direct(t, 0, 5, false, 0) & 255, 2);
+    CHECK_EQ(r7(t, 0x0400021C, 4) & 0xC00, 0x800);
+    io_command(t, 0x1C35, 0x14000010u | (0xF0u << 9));
+    static const uint16_t reply[] = {0xFFFF, 0xFFFF, 12, 0, 0x0188, 0x2000, 2, 0};
+    for (unsigned i = 0; i < sizeof reply / sizeof reply[0]; ++i)
+        CHECK_EQ(r7(t, SDIO + 0x30, 2), reply[i]);
+    CHECK_EQ(direct(t, 0, 5, false, 0) & 255, 0);
+    CHECK_EQ(direct(t, 1, 0x450, false, 0) & 0xFFFF, 0x1001);
+}
