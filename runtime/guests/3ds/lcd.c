@@ -61,7 +61,8 @@ bool ctr_lcd_frame(uint32_t screen, uint32_t eye, uint8_t *rgb, uint32_t *width)
     size_t size = (size_t)w * h * 3u;
     if (width)
         *width = w;
-    if (L.black || L.off[screen & 1u] || !va || !ctr_mem_ok(va, (uint32_t)need, false)) {
+    bool dark = L.black || !s.enabled || (L.off[screen & 1u] && !s.force_backlight);
+    if (dark || !va || !ctr_mem_ok(va, (uint32_t)need, false)) {
         memset(rgb, 0, size);
         return false;
     }

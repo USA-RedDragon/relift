@@ -304,6 +304,9 @@ void ctr_gsp_screen_get(uint32_t screen, ctr_gsp_screen *out)
     uint32_t base = screen ? 0x500u : 0x400u, b = *reg(base + 0x78u) & 1u, fmt = *reg(base + 0x70u);
     out->format = fmt & 7u;
     out->colour = G.colour[screen != 0];
+    out->enabled = (*reg(base + 0x74u) & 1u) != 0;
+    /// coverage: 3ds/gpu gpuext:0x104000C0
+    out->force_backlight = (*reg(0xC0u) & 0x20000000u) != 0;
     out->stride = *reg(base + 0x90u);
     out->select = b;
     out->left = *reg(base + (b ? 0x6Cu : 0x68u));

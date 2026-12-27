@@ -417,6 +417,36 @@ TEST(set_buffer_swap_points_the_top_screen_at_a_framebuffer)
     CHECK_EQ(rgb[2], 0);
 }
 
+TEST(forcing_backlights_on_does_not_override_display_disable_or_force_black)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t gpu = session(&ctr_srv_gsp_gpu), lcd = session(&ctr_srv_gsp_lcd), out[12];
+    uint32_t fb = linear(0x47000);
+    top_pattern(fb, 0, 0);
+    uint32_t swap[] = { 0x00050200u, 0, 0, fb, fb, 720, CTR_PX_RGB8 | 1u << 6, 0, 0 };
+    CHECK_EQ(request(c, gpu, swap, 9, out), RL_OK);
+    uint32_t off[] = { 0x00120040u, 1 };
+    CHECK_EQ(request(c, lcd, off, 2, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    static uint8_t rgb[CTR_TOP_WIDE_W * CTR_SCREEN_H * 3];
+    CHECK(!ctr_lcd_frame(0, CTR_EYE_LEFT, rgb, NULL));
+    ctr_gsp_reg_write(0x4000C0u, 0x20000000u);
+    CHECK(ctr_lcd_frame(0, CTR_EYE_LEFT, rgb, NULL));
+    CHECK_EQ(rgb[0], 255);
+    ctr_gsp_reg_write(0x400474u, 0x10500u);
+    CHECK(!ctr_lcd_frame(0, CTR_EYE_LEFT, rgb, NULL));
+    CHECK_EQ(rgb[0], 0);
+    ctr_gsp_reg_write(0x400474u, 0x10701u);
+    CHECK(ctr_lcd_frame(0, CTR_EYE_LEFT, rgb, NULL));
+    ctr_lcd_force_black(true);
+    CHECK(!ctr_lcd_frame(0, CTR_EYE_LEFT, rgb, NULL));
+    ctr_lcd_force_black(false);
+    ctr_gsp_reg_write(0x4000C0u, 0);
+    CHECK(!ctr_lcd_frame(0, CTR_EYE_LEFT, rgb, NULL));
+}
+
 TEST(a_wide_top_framebuffer_is_read_at_800_columns)
 {
     if (!T_FIXTURE(boot()))

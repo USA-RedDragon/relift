@@ -136,6 +136,8 @@ typedef struct ctr_gsp_screen {
     uint32_t left, right;
     /** @brief PDC colour lookup table, indexed separately for each channel (3dbrew GPU/External Registers). */
     const uint32_t *colour;
+    /** @brief PDC scanout and the common backlight override (3dbrew GPU/External Registers). */
+    bool enabled, force_backlight;
     /** @brief The top screen is in stereoscopic mode (format bit 5). */
     bool stereo;
     /**
