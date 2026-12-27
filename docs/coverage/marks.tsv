@@ -450,3 +450,6 @@ guests/orbis/guest/tests/lift.rs	coverage-test	ps5/formats	ph.load rela.7
 guests/orbis/formats/tests/fself.rs	coverage-test	ps5/formats	ph.sce_version self.clear self.extended
 runtime/guests/orbis/audio_out.c	coverage	ps5/audio	QOQtbeDqsT4 b+uAV89IlxE ekNvsT22rsY s1--uE9mBFw
 runtime/guests/orbis/tests/test_orbis.c	coverage-test	ps5/audio	QOQtbeDqsT4 b+uAV89IlxE ekNvsT22rsY s1--uE9mBFw
+runtime/guests/orbis/pad.c	coverage	ps5/libraries	libScePad
+runtime/guests/orbis/http2_offline.c	coverage	ps5/libraries	libSceSsl libSceHttp2
+runtime/guests/orbis/avplayer.c	coverage	ps5/libraries	libSceAvPlayer
