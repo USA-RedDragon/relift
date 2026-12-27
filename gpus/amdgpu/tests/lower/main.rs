@@ -10,6 +10,7 @@ mod graphics;
 mod image;
 mod lds;
 mod live;
+mod projection;
 mod ps5;
 mod salu;
 mod sdwa;
