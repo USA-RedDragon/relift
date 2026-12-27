@@ -7,6 +7,19 @@ const char lx_arch_platform[] = "riscv64";
 const unsigned lx_arch_word = 8;
 const bool lx_arch_big = false;
 
+#define RISCV_VM_SIZE (UINT64_C(1) << 36)
+/** @brief Internal signal return target; no guest vDSO is advertised. */
+#define RISCV_SIGRETURN RISCV_VM_SIZE
+
+enum {
+    FRAME_UC = 128,
+    UC_STACK = 16,
+    UC_MASK = 40,
+    UC_GPRS = 176,
+    UC_FP = UC_GPRS + 32 * 8,
+    FRAME_BYTES = FRAME_UC + UC_FP + 528,
+};
+
 static bool trampoline;
 static const rl_guest_desc linux_guest = {
     .name = "linux",
@@ -25,7 +38,7 @@ static const rl_cpu_desc cpu = {
 void rl_riscv_set_trampoline(void) { trampoline = true; }
 bool lx_arch_trampoline(void) { return trampoline; }
 int lx_arch_core_init(void) { return rl_core_init(&linux_guest, &cpu); }
-int lx_arch_vm_init(rl_vm *vm) { return rl_vm_init_size(vm, UINT64_C(1) << 36, 0); }
+int lx_arch_vm_init(rl_vm *vm) { return rl_vm_init_size(vm, RISCV_VM_SIZE, 0); }
 void lx_arch_install_hooks(void) {}
 
 uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
@@ -43,6 +56,8 @@ uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
     rl_miss_info m = { c->pc, c->pend.pc, call ? RL_MISS_CALL : RL_MISS_JUMP, 0 };
     c->pend.code = 0;
     c->pend.pc = 0;
+    if (!call && c->pc == RISCV_SIGRETURN && lx_cur()->handlers)
+        return RISCV_SIGRETURN;
     rl_fn f = rl_core_miss_load(c, &m, 0);
     if (f)
         RL_MUSTTAIL return f(c, mem);
@@ -100,6 +115,10 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 80: return lx_dispatch(c, mem, NR_fstat, a);
     case 93: return lx_dispatch(c, mem, NR_exit, a);
     case 94: return lx_dispatch(c, mem, NR_exit_group, a);
+    case 129: return lx_dispatch(c, mem, NR_kill, a);
+    case 134: return lx_dispatch(c, mem, NR_rt_sigaction, a);
+    case 139: return lx_dispatch(c, mem, NR_rt_sigreturn, a);
+    case 172: return lx_dispatch(c, mem, NR_getpid, a);
     default: return -L_ENOSYS;
     }
 }
@@ -121,17 +140,38 @@ size_t lx_arch_aux_extra(const rl_linux_program *p, uint64_t (*out)[2])
 
 int lx_arch_map_extra(void) { return 0; }
 uint64_t lx_arch_space_top(const rl_vm *vm) { return vm->size; }
-uint64_t lx_arch_frame_bytes(void) { return 0; }
-uint64_t lx_arch_frame_place(uint64_t sp) { return sp & ~UINT64_C(15); }
+uint64_t lx_arch_frame_bytes(void) { return FRAME_BYTES; }
+uint64_t lx_arch_frame_place(uint64_t sp) { return (sp - FRAME_BYTES) & ~UINT64_C(15); }
+
 int lx_arch_frame_build(rl_ctx *c, uint8_t *mem, uint64_t frame, int sig, const lx_pending_sig *p, const lx_sigaction *act, uint64_t resume)
 {
-    (void)c; (void)mem; (void)frame; (void)sig; (void)p; (void)act; (void)resume;
-    return -1;
+    (void)act;
+    uint8_t *uc = mem + frame + FRAME_UC;
+    memset(mem + frame, 0, FRAME_BYTES);
+    lx_pending_siginfo(p, sig, mem + frame);
+    uint32_t stack_flags = lx_cur()->on_altstack ? L_SS_ONSTACK : (lx_cur()->altstack_size ? 0 : L_SS_DISABLE);
+    rl_st64(uc, UC_STACK, lx_cur()->altstack_sp);
+    rl_st32(uc, UC_STACK + 8, stack_flags);
+    rl_st64(uc, UC_STACK + 16, lx_cur()->altstack_size);
+    rl_st64(uc, UC_MASK, lx_cur()->blocked);
+    rl_st64(uc, UC_GPRS, resume);
+    for (unsigned i = 1; i < 32; ++i)
+        rl_st64(uc, UC_GPRS + 8 * i, c->x[i]);
+    c->x[1] = RISCV_SIGRETURN;
+    c->x[2] = frame;
+    c->x[10] = (uint64_t)sig;
+    c->x[11] = frame;
+    c->x[12] = frame + FRAME_UC;
+    return 0;
 }
+
 uint64_t lx_arch_frame_restore(rl_ctx *c, uint8_t *mem, uint64_t frame, uint64_t *mask)
 {
-    (void)c; (void)mem; (void)frame; (void)mask;
-    return 0;
+    const uint8_t *uc = mem + frame + FRAME_UC;
+    *mask = rl_ld64(uc, UC_MASK);
+    for (unsigned i = 1; i < 32; ++i)
+        c->x[i] = rl_ld64(uc, UC_GPRS + 8 * i);
+    return rl_ld64(uc, UC_GPRS);
 }
 void lx_arch_redirect(rl_ctx *c, uint64_t resume) { c->pc = resume; }
 int lx_arch_clone_regs(rl_ctx *n, const rl_ctx *c, uint64_t flags, const uint64_t a[6])
@@ -164,7 +204,15 @@ static int run(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t ret)
     return RL_OK;
 }
 
-int lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return run(c, mem, entry, c->x[1] & ~UINT64_C(1)); }
+int lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry)
+{
+    int rc = run(c, mem, entry, c->x[1] & ~UINT64_C(1));
+    if (rc == RL_PENDING && c->pend.kind == RL_PEND_RETURN) {
+        c->pend.kind = RL_PEND_NONE;
+        return RL_OK;
+    }
+    return rc;
+}
 int lx_arch_start_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return run(c, mem, entry, UINT64_MAX); }
 const struct rl_gdb_cpu *lx_arch_gdb(void) { return NULL; }
 int64_t lx_arch_prctl(uint32_t option, const uint64_t a[6]) { (void)option; (void)a; return -L_EINVAL; }
