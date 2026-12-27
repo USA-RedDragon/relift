@@ -208,6 +208,31 @@ fn cases(n: usize) -> BTreeSet<u32> {
 }
 
 #[test]
+fn direct_arithmetic_keeps_only_the_expression_a_table_needs() {
+    let mut t = Toy::new();
+    t.put(0x100, |mut b| {
+        let mut v = b.konst(Width::W16, 0x4012);
+        let one = b.konst(Width::W16, 1);
+        for _ in 0..32 {
+            v = b.add(v, one);
+        }
+        let base = b.konst(Width::W16, 0x4030);
+        let count = b.bin(BinOp::Sub, v, base);
+        b.set(R1, count);
+        (b, Next::Const(0x102), Flow::Jump)
+    });
+    t.set_flag(0x102, |b| {
+        let r = b.get(R0);
+        let bound = b.get(R1);
+        b.cmp(CmpOp::Ult, r, bound)
+    });
+    t.branch(0x104, 0x106, OUT);
+    t.jump_table(0x106, |b| b.get(R0));
+    let (targets, _) = t.targets(0x106);
+    assert_eq!(targets, cases(2));
+}
+
+#[test]
 fn byte_index_proof_distinguishes_surplus_discovery_seeds() {
     let mut t = Toy::new();
     for i in 0..257 {

@@ -159,6 +159,26 @@ fn join_bytes(b: &[Val], big: bool, aw: u32) -> Val {
     }
 }
 
+/// A narrow constant already lives in the value stream. Allocate its
+/// expression only when a symbolic user or an escaping fact needs it.
+enum Shadow {
+    Constant(u32, u16),
+    Ready(Option<Ex>),
+}
+
+impl Shadow {
+    fn read(&mut self) -> Option<Ex> {
+        match self {
+            Self::Constant(k, w) => {
+                let e = Expr::k(u128::from(*k), *w);
+                *self = Self::Ready(Some(e.clone()));
+                Some(e)
+            }
+            Self::Ready(e) => e.clone(),
+        }
+    }
+}
+
 /// Runs `block` from `st`.
 pub fn run(arch: &dyn Arch, block: &Block, st: &State, mem: &mut dyn Mem) -> Done {
     run_owned(arch, block, st.clone(), mem)
@@ -181,7 +201,7 @@ pub(crate) fn run_owned(arch: &dyn Arch, block: &Block, mut out: State, mem: &mu
         loads: 0,
     };
     sc.facts.enter(block.pc);
-    let mut sh: Vec<Option<Ex>> = Vec::with_capacity(block.insts.len());
+    let mut sh: Vec<Shadow> = Vec::with_capacity(block.insts.len());
     for inst in &block.insts {
         let w = inst.width.map_or(8, relift_ir::Width::bits);
         let g = |x: &Value| -> &Val { &vals[x.index()] };
@@ -190,7 +210,7 @@ pub(crate) fn run_owned(arch: &dyn Arch, block: &Block, mut out: State, mem: &mu
             Op::Const(c) => Val::K(c.get() as u32),
             Op::Get(r) => out.regs[r.index()].clone(),
             Op::Set(r, x) => {
-                writes.push((r.index(), g(x).clone(), sh[x.index()].clone()));
+                writes.push((r.index(), g(x).clone(), sh[x.index()].read()));
                 Val::Top
             }
             Op::Un(op, x) => val::un(*op, g(x), w),
@@ -263,12 +283,11 @@ pub(crate) fn run_owned(arch: &dyn Arch, block: &Block, mut out: State, mem: &mu
                 sc.facts.mem.clear();
                 if let Val::Sp(offset) = a
                     && matches!(inst.op, Op::Store { .. })
-                    && let Some(expr) = &sh[value.index()]
+                    && let Some(expr) = sh[value.index()].read()
                 {
-                    sc.facts.mem.insert(
-                        (Loc::Sp(offset), n as u8, *endian == Endian::Big),
-                        expr.clone(),
-                    );
+                    sc.facts
+                        .mem
+                        .insert((Loc::Sp(offset), n as u8, *endian == Endian::Big), expr);
                 }
                 Val::Top
             }
@@ -293,7 +312,10 @@ pub(crate) fn run_owned(arch: &dyn Arch, block: &Block, mut out: State, mem: &mu
             }
             _ => Val::Top,
         };
-        let e = sc.shadow(&inst.op, w, &v, &vals, &sh);
+        let e = match v {
+            Val::K(k) if w <= 32 => Shadow::Constant(k, w as u16),
+            _ => Shadow::Ready(sc.shadow(&inst.op, w, &v, &vals, &mut sh)),
+        };
         sh.push(e);
         origin.push(match &inst.op {
             Op::Get(r) => Some((r.0, 0, w)),
@@ -327,14 +349,14 @@ pub(crate) fn run_owned(arch: &dyn Arch, block: &Block, mut out: State, mem: &mu
             Val::K(1) => Exit::To(taken),
             Val::K(_) => Exit::To(not_taken),
             _ => {
-                cond_ex = sh[cond.index()].clone();
+                cond_ex = sh[cond.index()].read();
                 Exit::Select { taken, not_taken }
             }
         },
         Next::Dynamic(x) => match &vals[x.index()] {
             Val::K(n) => Exit::To(u64::from(*n)),
             v => {
-                target = sh[x.index()].clone();
+                target = sh[x.index()].read();
                 Exit::Dyn(v.clone())
             }
         },
@@ -374,15 +396,9 @@ struct Scope<'a> {
 
 impl Scope<'_> {
     /// The expression of one IR operation over the path's symbols.
-    fn shadow(&mut self, op: &Op, w: u32, v: &Val, vals: &[Val], sh: &[Option<Ex>]) -> Option<Ex> {
+    fn shadow(&mut self, op: &Op, w: u32, v: &Val, vals: &[Val], sh: &mut [Shadow]) -> Option<Ex> {
         let wq = w as u16;
-        let s = |x: &Value| sh[x.index()].clone();
-        if w <= 32
-            && let Val::K(k) = v
-            && !matches!(op, Op::Set(..) | Op::Store { .. } | Op::IoStore { .. })
-        {
-            return Some(Expr::k(u128::from(*k), wq));
-        }
+        let mut s = |x: &Value| sh[x.index()].read();
         match op {
             Op::Const(c) => Some(Expr::k(c.get(), wq)),
             Op::Get(r) => {
