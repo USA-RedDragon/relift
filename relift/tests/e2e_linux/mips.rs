@@ -291,6 +291,28 @@ fn mips_o32_little_endian_integer_alu() {
     );
 }
 
+#[test]
+fn mips_o32_big_endian_direct_and_indirect_control() {
+    check_program(
+        "mips",
+        4001,
+        include_bytes!("mips_control.S"),
+        b"mips control\n",
+        23,
+    );
+}
+
+#[test]
+fn mips_o32_little_endian_direct_and_indirect_control() {
+    check_program(
+        "mipsel",
+        4246,
+        include_bytes!("mips_control.S"),
+        b"mips control\n",
+        23,
+    );
+}
+
 fn check_program(arch: &str, exit_nr: u32, assembly: &[u8], stdout: &[u8], code: i32) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
