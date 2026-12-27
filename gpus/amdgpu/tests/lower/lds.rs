@@ -88,6 +88,52 @@ fn divergent_waves_rejoin_before_exchanging_lds() {
 }
 
 #[test]
+fn ps5_wave64_barriers_publish_between_waves_before_retirement() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    let mut o = Options::compute_wave(2, [128, 1, 1], 0, 0);
+    o.wave64 = true;
+    o.workgroup.as_mut().unwrap().lds_blocks = 1;
+    let lower = |w: &[u32]| Isa::Ps5.lower(&Isa::Ps5.decode_all(w).unwrap(), &o);
+    for retire in [false, true] {
+        let mut code = vec![
+            vop2(26, 1, int(2), 0),
+            vec![0xd8340000, 1],
+            sopp(12, 0),
+            sopp(10, 0),
+        ];
+        if retire {
+            code.extend([vop1(2, 8, v(0)), sopc(6, 8, int(0)), sopp(5, 1), sopp(1, 0)]);
+        }
+        code.extend([
+            vec![vop2(29, 3, 255, 1)[0], 256],
+            vec![0xd8d80000, 0x04000003],
+            sopp(12, 0),
+            sopp(10, 0),
+            global(28, 0, 1, 4, 0, 0),
+            sopp(12, 0),
+        ]);
+        let mut done = run_spv(&lower(&prog(&code)).unwrap(), &o);
+        assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
+        for l in 0..128u64 {
+            assert_eq!(
+                done.mem.read(0x100000 + 4 * l, 4),
+                if retire && l >= 64 {
+                    u64::from(u32::MAX)
+                } else {
+                    l ^ 64
+                }
+            );
+        }
+    }
+    for code in [
+        prog(&[sopp(8, 1), sopp(10, 0), sopp(10, 0)]),
+        prog(&[sopp(10, 0), sopp(5, -2)]),
+    ] {
+        assert!(lower(&code).unwrap_err().to_string().contains("S_BARRIER"));
+    }
+}
+
+#[test]
 fn ps5_waves_can_retire_between_static_rendezvous() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
     let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
