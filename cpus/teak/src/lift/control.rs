@@ -4,6 +4,16 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
     let w = u128::from(word);
     match id {
         0 => {}
+        1 => {
+            let s1: u128 = (w >> 8) & 0x1;
+            let s2: u128 = (w >> 3) & 0x3;
+            let s3: u128 = w & 0x7;
+            alu::State::new(b).norm(s1, s3, s2);
+        }
+        2 => {
+            let s1: u128 = w & 0xf;
+            alu::State::new(b).swap(s1);
+        }
         4 => {
             let s1: u128 = (w >> 9) & 0xf;
             let s2: u128 = (w >> 8) & 0x1;
@@ -405,9 +415,113 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let s4: u128 = w & 0x1;
             alu::State::new(b).mac_one(s2, s4, s3, s1);
         }
+        84 if w & 0xeff0 == 0x6700 => {
+            let s2: u128 = w & 0xf;
+            let s3: u128 = (w >> 12) & 0x3;
+            alu::State::new(b).modify(0x0u128, s3, s2);
+        }
+        84 if w & 0xeff0 == 0x6710 => {
+            let s2: u128 = w & 0xf;
+            let s3: u128 = (w >> 12) & 0x3;
+            alu::State::new(b).modify(0x1u128, s3, s2);
+        }
+        84 if w & 0xeff0 == 0x6720 => {
+            let s2: u128 = w & 0xf;
+            let s3: u128 = (w >> 12) & 0x3;
+            alu::State::new(b).modify(0x2u128, s3, s2);
+        }
+        84 if w & 0xeff0 == 0x6730 => {
+            let s2: u128 = w & 0xf;
+            let s3: u128 = (w >> 12) & 0x3;
+            alu::State::new(b).modify(0x3u128, s3, s2);
+        }
+        84 if w & 0xeff0 == 0x6740 => {
+            let s2: u128 = w & 0xf;
+            let s3: u128 = (w >> 12) & 0x3;
+            alu::State::new(b).modify(0x4u128, s3, s2);
+        }
+        84 if w & 0xeff0 == 0x6750 => {
+            let s2: u128 = w & 0xf;
+            let s3: u128 = (w >> 12) & 0x3;
+            alu::State::new(b).modify(0x5u128, s3, s2);
+        }
+        84 if w & 0xeff0 == 0x6760 => {
+            let s2: u128 = w & 0xf;
+            let s3: u128 = (w >> 12) & 0x3;
+            alu::State::new(b).modify(0x6u128, s3, s2);
+        }
+        84 if w & 0xeff0 == 0x6780 => {
+            let s2: u128 = w & 0xf;
+            let s3: u128 = (w >> 12) & 0x3;
+            alu::State::new(b).modify(0x8u128, s3, s2);
+        }
+        84 if w & 0xeff0 == 0x6790 => {
+            let s2: u128 = w & 0xf;
+            let s3: u128 = (w >> 12) & 0x3;
+            alu::State::new(b).modify(0x9u128, s3, s2);
+        }
+        84 if w & 0xeff0 == 0x67a0 => {
+            let s2: u128 = w & 0xf;
+            let s3: u128 = (w >> 12) & 0x3;
+            alu::State::new(b).modify(0xau128, s3, s2);
+        }
+        84 if w & 0xeff0 == 0x67b0 => {
+            let s2: u128 = w & 0xf;
+            let s3: u128 = (w >> 12) & 0x3;
+            alu::State::new(b).modify(0xbu128, s3, s2);
+        }
+        84 if w & 0xeff0 == 0x67c0 => {
+            let s2: u128 = w & 0xf;
+            let s3: u128 = (w >> 12) & 0x3;
+            alu::State::new(b).modify(0xcu128, s3, s2);
+        }
+        84 if w & 0xeff0 == 0x67d0 => {
+            let s2: u128 = w & 0xf;
+            let s3: u128 = (w >> 12) & 0x3;
+            alu::State::new(b).modify(0xdu128, s3, s2);
+        }
+        84 if w & 0xeff0 == 0x67e0 => {
+            let s2: u128 = w & 0xf;
+            let s3: u128 = (w >> 12) & 0x3;
+            alu::State::new(b).modify(0xeu128, s3, s2);
+        }
+        84 if w & 0xeff0 == 0x67f0 => {
+            let s2: u128 = w & 0xf;
+            let s3: u128 = (w >> 12) & 0x3;
+            alu::State::new(b).modify(0xfu128, s3, s2);
+        }
+        85 => {
+            let s1: u128 = (w >> 12) & 0x1;
+            let s3: u128 = w & 0xf;
+            let s4: u128 = (w >> 4) & 0xf;
+            let s5: u128 = s1;
+            alu::State::new(b).modify(s4, s5, s3);
+        }
         86 => {
             let s1: u128 = w & 0x1;
             alu::State::new(b).pacr(s1);
+        }
+        87 => {
+            let s1: u128 = (w >> 2) & 0x3;
+            let s2: u128 = w & 0x3;
+            alu::State::new(b).clear_pair(s1, s2, 0x0u128);
+        }
+        88 => {
+            let s1: u128 = (w >> 2) & 0x3;
+            let s2: u128 = w & 0x3;
+            alu::State::new(b).clear_pair(s1, s2, 0x1u128);
+        }
+        101 => {
+            let s1: u128 = w & 0x7;
+            alu::State::new(b).reverse(s1, 0x0u128);
+        }
+        102 => {
+            let s1: u128 = w & 0x7;
+            alu::State::new(b).reverse(s1, 0x1u128);
+        }
+        103 => {
+            let s1: u128 = w & 0x7;
+            alu::State::new(b).reverse(s1, 0x2u128);
         }
         105 => {
             let s1: u128 = (w >> 4) & 0x7f;
@@ -452,11 +566,273 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let s3: u128 = (w >> 2) & 0x3;
             write(b, PS1, s3);
         }
+        156 => {
+            let s1: u128 = (w >> 10) & 0x3;
+            let s2: u128 = (w >> 5) & 0x3;
+            let s3: u128 = w & 0xf;
+            alu::State::new(b).shift_cond(s1, s2, s3);
+        }
+        157 => {
+            let s1: u128 = (w >> 10) & 0x3;
+            let s2: u128 = (w >> 7) & 0x3;
+            let s3: u128 = w & 0x3f;
+            alu::State::new(b).shift_imm(s1, s2, s3);
+        }
+        158 => {
+            let s1: u128 = (w >> 10) & 0x3;
+            let s2: u128 = (w >> 8) & 0x3;
+            alu::State::new(b).test_index(s1, s2, 0x0u128);
+        }
+        159 => {
+            let s1: u128 = (w >> 4) & 0x1;
+            let s2: u128 = (w >> 2) & 0x3;
+            let s3: u128 = w & 0x3;
+            let s4: u128 = (0x1u128 << 1) | s1;
+            alu::State::new(b).test_index(s2, s3, s4);
+        }
+        160 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            let s2: u128 = w & 0xff;
+            alu::State::new(b).test_page(s2, s1);
+        }
+        161 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            let s2: u128 = (w >> 3) & 0x3;
+            let s3: u128 = w & 0x7;
+            alu::State::new(b).test_step(s3, s2, s1);
+        }
+        162 if w & 0xf0ff == 0x9000 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x0u128, s1);
+        }
+        162 if w & 0xf0ff == 0x9001 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x1u128, s1);
+        }
+        162 if w & 0xf0ff == 0x9002 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x2u128, s1);
+        }
+        162 if w & 0xf0ff == 0x9003 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x3u128, s1);
+        }
+        162 if w & 0xf0ff == 0x9004 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x4u128, s1);
+        }
+        162 if w & 0xf0ff == 0x9005 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x5u128, s1);
+        }
+        162 if w & 0xf0ff == 0x9006 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x6u128, s1);
+        }
+        162 if w & 0xf0ff == 0x9007 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x7u128, s1);
+        }
+        162 if w & 0xf0ff == 0x9008 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x8u128, s1);
+        }
+        162 if w & 0xf0ff == 0x9009 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x9u128, s1);
+        }
+        162 if w & 0xf0ff == 0x900a => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0xau128, s1);
+        }
+        162 if w & 0xf0ff == 0x900b => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0xbu128, s1);
+        }
+        162 if w & 0xf0ff == 0x900c => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0xcu128, s1);
+        }
+        162 if w & 0xf0ff == 0x900d => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0xdu128, s1);
+        }
+        162 if w & 0xf0ff == 0x900e => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0xeu128, s1);
+        }
+        162 if w & 0xf0ff == 0x900f => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0xfu128, s1);
+        }
+        162 if w & 0xf0ff == 0x9010 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x10u128, s1);
+        }
+        162 if w & 0xf0ff == 0x9011 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x11u128, s1);
+        }
+        162 if w & 0xf0ff == 0x9012 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x12u128, s1);
+        }
+        162 if w & 0xf0ff == 0x9013 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x13u128, s1);
+        }
+        162 if w & 0xf0ff == 0x9014 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x14u128, s1);
+        }
+        162 if w & 0xf0ff == 0x9015 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x15u128, s1);
+        }
+        162 if w & 0xf0ff == 0x9016 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x16u128, s1);
+        }
+        162 if w & 0xf0ff == 0x9017 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x17u128, s1);
+        }
+        162 if w & 0xf0ff == 0x9019 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x19u128, s1);
+        }
+        162 if w & 0xf0ff == 0x901a => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x1au128, s1);
+        }
+        162 if w & 0xf0ff == 0x901b => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x1bu128, s1);
+        }
+        162 if w & 0xf0ff == 0x901c => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x1cu128, s1);
+        }
+        162 if w & 0xf0ff == 0x901d => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x1du128, s1);
+        }
+        162 if w & 0xf0ff == 0x901e => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x1eu128, s1);
+        }
+        162 if w & 0xf0ff == 0x901f => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x1fu128, s1);
+        }
+        163 => {
+            let s1: u128 = (w >> 8) & 0xf;
+            alu::State::new(b).test_reg(0x20u128, s1);
+        }
+        165 => {
+            let s1: u128 = (w >> 12) & 0x1;
+            let s2: u128 = (w >> 2) & 0x3;
+            let s3: u128 = w & 0x3;
+            alu::State::new(b).and_acc(s2, s3, s1);
+        }
         166 => {
             write(b, IE, 0x0u128);
         }
         167 => {
             write(b, IE, 0x1u128);
+        }
+        168 => {
+            let s1: u128 = w & 0x1;
+            let s2: u128 = (0x11u128 << 1) | s1;
+            alu::State::new(b).exp_reg(s2, 0x0u128);
+        }
+        169 => {
+            let s1: u128 = (w >> 8) & 0x1;
+            let s2: u128 = w & 0x1;
+            let s3: u128 = (0x11u128 << 1) | s2;
+            let s4: u128 = (0x1u128 << 1) | s1;
+            alu::State::new(b).exp_reg(s3, s4);
+        }
+        170 => {
+            let s1: u128 = (w >> 3) & 0x3;
+            let s2: u128 = w & 0x7;
+            alu::State::new(b).exp_step(s2, s1, 0x0u128);
+        }
+        171 => {
+            let s1: u128 = (w >> 8) & 0x1;
+            let s2: u128 = (w >> 3) & 0x3;
+            let s3: u128 = w & 0x7;
+            let s4: u128 = (0x1u128 << 1) | s1;
+            alu::State::new(b).exp_step(s3, s2, s4);
+        }
+        172 => {
+            let s2: u128 = w & 0x3f;
+            alu::State::new(b).exp_reg(s2, 0x0u128);
+        }
+        173 => {
+            let s1: u128 = (w >> 8) & 0x1;
+            let s3: u128 = w & 0x3f;
+            let s4: u128 = (0x1u128 << 1) | s1;
+            alu::State::new(b).exp_reg(s3, s4);
+        }
+        174 => {
+            alu::State::new(b).exp_reg(0x20u128, 0x0u128);
+        }
+        175 => {
+            let s1: u128 = (w >> 4) & 0x1;
+            let s2: u128 = (0x1u128 << 1) | s1;
+            alu::State::new(b).exp_reg(0x20u128, s2);
+        }
+        176 => {
+            let s2: u128 = w & 0x7;
+            let s3: u128 = (w >> 3) & 0x7;
+            alu::State::new(b).adjust(s2, s3, 0x0u128);
+        }
+        177 => {
+            let s1: u128 = (w >> 3) & 0x3;
+            let s2: u128 = w & 0x7;
+            let s3: u128 = s1;
+            alu::State::new(b).adjust(s2, s3, 0x1u128);
+        }
+        178 => {
+            let s1: u128 = w & 0x7;
+            alu::State::new(b).adjust(s1, 0x4u128, 0x0u128);
+        }
+        179 => {
+            let s1: u128 = w & 0x7;
+            alu::State::new(b).adjust(s1, 0x4u128, 0x1u128);
+        }
+        180 => {
+            let s1: u128 = w & 0x7;
+            alu::State::new(b).adjust(s1, 0x5u128, 0x0u128);
+        }
+        181 => {
+            let s1: u128 = w & 0x7;
+            alu::State::new(b).adjust(s1, 0x5u128, 0x1u128);
+        }
+        182 => {
+            let s1: u128 = (w >> 10) & 0x3;
+            let s2: u128 = (w >> 5) & 0x3;
+            let s3: u128 = w & 0x3;
+            alu::State::new(b).adjust_pair(s1, s3, s2, 0x0u128);
+        }
+        183 => {
+            let s1: u128 = (w >> 5) & 0x3;
+            let s2: u128 = (w >> 3) & 0x3;
+            let s3: u128 = (w >> 1) & 0x3;
+            alu::State::new(b).adjust_pair(s1, s3, s2, 0x1u128);
+        }
+        184 => {
+            let s1: u128 = (w >> 8) & 0x3;
+            let s2: u128 = (w >> 3) & 0x3;
+            let s3: u128 = w & 0x3;
+            alu::State::new(b).adjust_pair(s1, s3, s2, 0x2u128);
+        }
+        185 => {
+            let s1: u128 = (w >> 5) & 0x3;
+            let s2: u128 = (w >> 3) & 0x3;
+            let s3: u128 = (w >> 1) & 0x3;
+            alu::State::new(b).adjust_pair(s1, s3, s2, 0x3u128);
         }
         200 => {
             let s1: u128 = w & 0xff;
@@ -1664,6 +2040,11 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let mask = table[(s2 >> 3) as usize] >> (12 * (s2 & 7)) & 0xfff;
             let clear = 0x309du128 >> s2 & 1 != 0;
             *next = branch(b, *next, s4, 0x0u128, mask, clear);
+        }
+        164 => {
+            let s1: u128 = (w >> 16) & 0x7;
+            let s2: u128 = w & 0xffff;
+            alu::State::new(b).test_status(s1, s2);
         }
         232 => {
             let s1: u128 = w & 0xffff;

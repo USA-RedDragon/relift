@@ -8,12 +8,13 @@ pub fn named_stop(word: u16) -> Option<&'static str> {
     let (id, _, _) = decode(word)?;
     let reg = word & 31;
     match id {
-        6 | 33 | 74 if reg == 12 => Some("teak.arithmetic.pc-bus"),
+        2 if word & 15 >= 14 => Some("teak.swap.reserved"),
+        6 | 33 | 74 | 162 | 172 | 173 if reg == 12 => Some("teak.arithmetic.pc-bus"),
         6 if matches!(reg, 11 | 24 | 25) && !matches!((word >> 9) & 15, 0..=3 | 6 | 7) => {
             Some("teak.alm.undefined-wide-source")
         }
         33 if matches!(reg, 24 | 25) => Some("teak.alb.full-accumulator"),
-        35..=39 if word & 7 == 3 => Some("teak.alb.reserved-stt"),
+        35..=39 | 164 if word & 7 == 3 => Some("teak.alb.reserved-stt"),
         _ => None,
     }
 }

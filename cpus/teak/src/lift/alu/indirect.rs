@@ -22,11 +22,11 @@ impl State<'_> {
             self.sel(self.eq(unit, self.k(n as u128)), self.get(reg), v)
         })
     }
-    fn dynamic_bit(&self, value: V, unit: V) -> V {
+    pub(super) fn dynamic_bit(&self, value: V, unit: V) -> V {
         let v = self.b.borrow_mut().bin(BinOp::LShr, value, unit);
         self.bit(v, 0)
     }
-    fn indirect(&self, unit: V, mode: V, dmod: bool, offset: bool) -> (V, V) {
+    pub(super) fn indirect(&self, unit: V, mode: V, dmod: bool, offset: bool) -> (V, V) {
         let zero = self.k(0);
         let one = self.k(1);
         let j = self.bit(unit, 2);

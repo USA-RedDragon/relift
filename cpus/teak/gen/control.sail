@@ -95,6 +95,24 @@ val SearchA : (bits(1), bits(1)) -> unit
 val SearchAb : (bits(1), bits(1), bits(1)) -> unit
 val SearchMem : (bits(1), bits(1), bits(1), bits(1)) -> unit
 
+val Norm : (bits(1), bits(3), bits(2)) -> unit
+val Swap : bits(4) -> unit
+val Modify : (bits(4), bits(2), bits(4)) -> unit
+val ClearPair : (bits(2), bits(2), bits(1)) -> unit
+val Reverse : (bits(3), bits(4)) -> unit
+val ShiftCond : (bits(2), bits(2), bits(4)) -> unit
+val ShiftImm : (bits(2), bits(2), bits(6)) -> unit
+val TestIndex : (bits(2), bits(2), bits(2)) -> unit
+val TestPage : (bits(8), bits(4)) -> unit
+val TestStep : (bits(3), bits(2), bits(4)) -> unit
+val TestReg : (bits(6), bits(4)) -> unit
+val TestStatus : (bits(3), bits(16)) -> unit
+val AndAcc : (bits(2), bits(2), bits(1)) -> unit
+val ExpReg : (bits(6), bits(2)) -> unit
+val ExpStep : (bits(3), bits(2), bits(2)) -> unit
+val Adjust : (bits(3), bits(3), bits(1)) -> unit
+val AdjustPair : (bits(2), bits(2), bits(2), bits(2)) -> unit
+
 val execute : instruction -> unit
 scattered function execute
 function clause execute(T000_nop()) = ()
@@ -342,4 +360,41 @@ function clause execute(T349_min2_vtr_movji(a, b, c, d, e)) = VtrPair(a, b, c, d
 function clause execute(T360_cbs(a, b)) = SearchA(a, b)
 function clause execute(T361_cbs(a, b, c)) = SearchAb(a, b, c)
 function clause execute(T362_cbs(a, b, c, d)) = SearchMem(a, b, c, d)
+function clause execute(T001_norm(a, b, c)) = Norm(a, b, c)
+function clause execute(T002_swap(a)) = Swap(a)
+function clause execute(T084_moda4(a, b, c)) = Modify(a, 0b1 @ b, c)
+function clause execute(T085_moda3(a, b, c)) = Modify(0b0 @ a, 0b0 @ b, c)
+function clause execute(T087_clr(a, b)) = ClearPair(a, b, 0b0)
+function clause execute(T088_clrr(a, b)) = ClearPair(a, b, 0b1)
+function clause execute(T101_bitrev(a)) = Reverse(a, 0x0)
+function clause execute(T102_bitrev_dbrv(a)) = Reverse(a, 0x1)
+function clause execute(T103_bitrev_ebrv(a)) = Reverse(a, 0x2)
+function clause execute(T156_shfc(a, b, c)) = ShiftCond(a, b, c)
+function clause execute(T157_shfi(a, b, c)) = ShiftImm(a, b, c)
+function clause execute(T158_tst4b(a, b)) = TestIndex(a, b, 0b00)
+function clause execute(T159_tst4b(a, b, c)) = TestIndex(a, b, 0b1 @ c)
+function clause execute(T160_tstb(a, b)) = TestPage(a, b)
+function clause execute(T161_tstb(a, b, c)) = TestStep(a, b, c)
+function clause execute(T162_tstb(a, b)) = TestReg(0b0 @ a, b)
+function clause execute(T163_tstb_r6(a)) = TestReg(0b100000, a)
+function clause execute(T164_tstb(a, b)) = TestStatus(a, b)
+function clause execute(T165_and_(a, b, c)) = AndAcc(a, b, c)
+function clause execute(T168_exp(a)) = ExpReg(0b10001 @ a, 0b00)
+function clause execute(T169_exp(a, b)) = ExpReg(0b10001 @ a, 0b1 @ b)
+function clause execute(T170_exp(a, b)) = ExpStep(a, b, 0b00)
+function clause execute(T171_exp(a, b, c)) = ExpStep(a, b, 0b1 @ c)
+function clause execute(T172_exp(a)) = ExpReg(0b0 @ a, 0b00)
+function clause execute(T173_exp(a, b)) = ExpReg(0b0 @ a, 0b1 @ b)
+function clause execute(T174_exp_r6()) = ExpReg(0b100000, 0b00)
+function clause execute(T175_exp_r6(a)) = ExpReg(0b100000, 0b1 @ a)
+function clause execute(T176_modr(a, b)) = Adjust(a, 0b0 @ b, 0b0)
+function clause execute(T177_modr_dmod(a, b)) = Adjust(a, 0b0 @ b, 0b1)
+function clause execute(T178_modr_i2(a)) = Adjust(a, 0b100, 0b0)
+function clause execute(T179_modr_i2_dmod(a)) = Adjust(a, 0b100, 0b1)
+function clause execute(T180_modr_d2(a)) = Adjust(a, 0b101, 0b0)
+function clause execute(T181_modr_d2_dmod(a)) = Adjust(a, 0b101, 0b1)
+function clause execute(T182_modr_eemod(a, b, c)) = AdjustPair(a, b, c, 0b00)
+function clause execute(T183_modr_edmod(a, b, c)) = AdjustPair(a, b, c, 0b01)
+function clause execute(T184_modr_demod(a, b, c)) = AdjustPair(a, b, c, 0b10)
+function clause execute(T185_modr_ddmod(a, b, c)) = AdjustPair(a, b, c, 0b11)
 end execute

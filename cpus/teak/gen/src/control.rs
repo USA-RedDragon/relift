@@ -67,6 +67,23 @@ impl Cpu for Teak {
             "SearchA" => "search_a",
             "SearchAb" => "search_ab",
             "SearchMem" => "search_mem",
+            "Norm" => "norm",
+            "Swap" => "swap",
+            "Modify" => "modify",
+            "ClearPair" => "clear_pair",
+            "Reverse" => "reverse",
+            "ShiftCond" => "shift_cond",
+            "ShiftImm" => "shift_imm",
+            "TestIndex" => "test_index",
+            "TestPage" => "test_page",
+            "TestStep" => "test_step",
+            "TestReg" => "test_reg",
+            "TestStatus" => "test_status",
+            "AndAcc" => "and_acc",
+            "ExpReg" => "exp_reg",
+            "ExpStep" => "exp_step",
+            "Adjust" => "adjust",
+            "AdjustPair" => "adjust_pair",
             _ => "",
         };
         if !method.is_empty() {
@@ -196,7 +213,7 @@ pub fn generate() -> String {
                 panic!("constructor")
             };
             let id = ctor[1..4].parse::<usize>().unwrap();
-            if !matches!(id, 0 | 4..=83 | 86 | 104 | 105 | 120..=127 | 166 | 167 | 200 | 227 | 261 | 263 | 283 | 207..=210 | 212 | 232..=235 | 237 | 307..=442)
+            if !matches!(id, 0..=2 | 4..=88 | 101..=105 | 120..=127 | 156..=185 | 200 | 227 | 261 | 263 | 283 | 207..=210 | 212 | 232..=235 | 237 | 307..=442)
             {
                 continue;
             }
@@ -209,7 +226,7 @@ pub fn generate() -> String {
         model.define("control", clauses);
         for p in stage::clauses(&model, "control", bits) {
             let id = ids[p.index];
-            let pattern = if (23..=27).contains(&id) {
+            let pattern = if matches!(id, 23..=27 | 84 | 162) {
                 format!("{id} if w & {:#x} == {:#x}", p.mask, p.value)
             } else {
                 id.to_string()
@@ -221,9 +238,8 @@ pub fn generate() -> String {
                     writeln!(
                         out,
                         "            {}",
-                        s.to_string()
-                            .replace("(w >> 0)", "w")
-                            .replace("(0x0u128 << 1) | ", "")
+                        (1..=16).fold(s.to_string().replace("(w >> 0)", "w"), |expr, n| expr
+                            .replace(&format!("(0x0u128 << {n}) | "), ""))
                     )
                     .unwrap();
                 }

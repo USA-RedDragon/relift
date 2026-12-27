@@ -103,6 +103,15 @@ fn main() {
                     _ => samples[id] <= 4,
                 };
             }
+            if let Some((
+                id @ (1..=2 | 84..=85 | 87..=88 | 101..=103 | 156..=165 | 168..=185),
+                _,
+                _,
+            )) = decode(word)
+            {
+                return relift_cpu_teak::named_stop(word).is_none()
+                    && (id != 160 || matches!(word & 255, 0 | 127 | 128 | 255));
+            }
             if let Some((id @ 4..=47, _, _)) = decode(word) {
                 if relift_cpu_teak::named_stop(word).is_some() {
                     return false;
@@ -143,7 +152,11 @@ fn main() {
                 )
         })
         .map(|word| {
-            let imm = word.wrapping_mul(0x91af) ^ 0xaaaa | 1;
+            let imm = if decode(word).unwrap().0 == 164 {
+                word & 15
+            } else {
+                word.wrapping_mul(0x91af) ^ 0xaaaa | 1
+            };
             writeln!(inputs, "{word} {} {imm}", decode(word).unwrap().0).unwrap();
             let block = Check
                 .lift(

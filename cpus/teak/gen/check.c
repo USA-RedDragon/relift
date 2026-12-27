@@ -48,5 +48,5 @@ int main(void) {
         ++rows;
     }
     printf("%u random states compared\n", rows);
-    return rows != 67728;
+    return rows != 98600;
 }

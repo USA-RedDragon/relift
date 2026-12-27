@@ -4,8 +4,10 @@ use std::cell::RefCell;
 mod address;
 mod arithmetic;
 mod indirect;
+mod modify;
 mod product;
 mod registers;
+mod shift;
 mod viterbi;
 
 const ACC: [Reg; 4] = [B0, B1, A0, A1];
