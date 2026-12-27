@@ -42,11 +42,14 @@ impl Tx {
             "DS_READ_B64" | "DS_WRITE_B64" => (2, false),
             "DS_READ_B128" | "DS_WRITE_B128" => (4, false),
             "DS_READ2_B32" | "DS_WRITE2_B32" => (1, true),
+            "DS_READ2_B64" | "DS_WRITE2_B64" if f("OFFSET0") != f("OFFSET1") => (2, true),
             _ => return unsupported(i, "LDS operation"),
         };
         let read = i.name().starts_with("DS_READ");
         let count = if pair { 2 } else { 1 };
-        if (read && f("VDST") + count * width > 256) || (!read && f("DATA0") + width > 256) {
+        if (read && f("VDST") + count * width > 256)
+            || (!read && (f("DATA0") + width > 256 || (pair && f("DATA1") + width > 256)))
+        {
             return unsupported(i, "VGPR range");
         }
         let ptr = self.m.t_ptr(4, self.u32t);
@@ -55,12 +58,13 @@ impl Tx {
             let base = t.vreg(f("ADDR"), lane);
             for j in 0..count {
                 let offset = if pair {
-                    4 * if j == 0 { f("OFFSET0") } else { f("OFFSET1") }
+                    4 * width * if j == 0 { f("OFFSET0") } else { f("OFFSET1") }
                 } else {
                     i.raw[0] & 65535
                 };
                 let address = t.opk(op::I_ADD, base, offset);
-                let bits = t.opk(op::BITWISE_AND, address, 3);
+                let align_mask = if pair { 4 * width - 1 } else { 3 };
+                let bits = t.opk(op::BITWISE_AND, address, align_mask);
                 let aligned = t.testk(op::I_EQUAL, bits, 0);
                 let limit = (4 * (words - width) + 1).saturating_sub(offset);
                 let inside = t.testk(op::U_LESS_THAN, base, limit);

@@ -156,6 +156,53 @@ fn bpermute_wraps_and_stages_each_wave_without_lds() {
     assert!(lower_with(&prog(&[vec![0xdace0000, 0x02000201]]), &o).is_err());
 }
 #[test]
+fn paired_qwords_use_eight_byte_offsets_and_distinct_register_pairs() {
+    let mut o = Options::compute_wave(2, [1, 1, 1], 0, 0);
+    o.workgroup.as_mut().unwrap().lds_blocks = 1;
+    let mut code = vec![
+        vop1(1, 4, int(11)),
+        vop1(1, 5, int(12)),
+        vop1(1, 6, int(13)),
+        vop1(1, 7, int(14)),
+        vec![0xd9383f04, 0x00060400],
+        vec![0xd9dc043f, 0x08000000],
+        vec![0xd9d80020, 0x0c000000],
+        vec![0xd9d801f8, 0x0e000000],
+    ];
+    for j in 0..8 {
+        code.push(global(28, 0, 0, 8 + j, 0, 4 * j as i32));
+    }
+    let mut done = run(&prog(&code), &o);
+    for (j, v) in [13, 14, 11, 12, 11, 12, 13, 14].into_iter().enumerate() {
+        assert_eq!(done.mem.read(0x100000 + 4 * j as u64, 4), v);
+    }
+    assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
+    for words in [
+        [0xd9380100, 0x00ff0400],
+        [0xd9380100, 0x0006ff00],
+        [0xd9dc0100, 0xfd000000],
+        [0xd9dc0101, 0x08000000],
+        [0xd9380101, 0x00060400],
+    ] {
+        assert!(lower_with(&prog(&[words.to_vec()]), &o).is_err());
+    }
+    let mut misaligned = run(
+        &prog(&[vop1(1, 1, int(4)), vec![0xd9dc0100, 0x08000001]]),
+        &o,
+    );
+    assert_eq!(
+        misaligned.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4),
+        u64::from(relift_gpu_amdgpu::lower::fault::MISALIGNED)
+    );
+    for op in [0xd9384001, 0xd9dc0140] {
+        let mut done = run(&prog(&[vec![op, 0]]), &o);
+        assert_eq!(
+            done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4),
+            u64::from(relift_gpu_amdgpu::lower::fault::OUTSIDE)
+        );
+    }
+}
+#[test]
 fn lds_widths_offsets_and_faults() {
     let mut o = Options::compute_wave(2, [1, 1, 1], 0, 0);
     o.workgroup.as_mut().unwrap().lds_blocks = 1;
