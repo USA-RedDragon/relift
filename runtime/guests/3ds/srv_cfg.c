@@ -101,7 +101,60 @@ static int gen_hash_console_unique(ctr_call *k)
     return ctr_reply(k, CTR_OK, 3);
 }
 
-/// coverage: 3ds/ipc cfg:u:0x0001 cfg:u:0x0002 cfg:u:0x0003 cfg:u:0x0004 cfg:u:0x0005 cfg:u:0x0006 cfg:u:0x000B
+/** @brief https://3dbrew.org/wiki/Country_Code_List associates sparse indices with two ASCII bytes. */
+static const char countries[0xBB][3] = {
+    [1] = "JP", [8] = "AI", [9] = "AG", [10] = "AR", [11] = "AW", [12] = "BS",
+    [13] = "BB", [14] = "BZ", [15] = "BO", [16] = "BR", [17] = "VG", [18] = "CA",
+    [19] = "KY", [20] = "CL", [21] = "CO", [22] = "CR", [23] = "DM", [24] = "DO",
+    [25] = "EC", [26] = "SV", [27] = "GF", [28] = "GD", [29] = "GP", [30] = "GT",
+    [31] = "GY", [32] = "HT", [33] = "HN", [34] = "JM", [35] = "MQ", [36] = "MX",
+    [37] = "MS", [38] = "AN", [39] = "NI", [40] = "PA", [41] = "PY", [42] = "PE",
+    [43] = "KN", [44] = "LC", [45] = "VC", [46] = "SR", [47] = "TT", [48] = "TC",
+    [49] = "US", [50] = "UY", [51] = "VI", [52] = "VE", [64] = "AL", [65] = "AU",
+    [66] = "AT", [67] = "BE", [68] = "BA", [69] = "BW", [70] = "BG", [71] = "HR",
+    [72] = "CY", [73] = "CZ", [74] = "DK", [75] = "EE", [76] = "FI", [77] = "FR",
+    [78] = "DE", [79] = "GR", [80] = "HU", [81] = "IS", [82] = "IE", [83] = "IT",
+    [84] = "LV", [85] = "LS", [86] = "LI", [87] = "LT", [88] = "LU", [89] = "MK",
+    [90] = "MT", [91] = "ME", [92] = "MZ", [93] = "NA", [94] = "NL", [95] = "NZ",
+    [96] = "NO", [97] = "PL", [98] = "PT", [99] = "RO", [100] = "RU", [101] = "RS",
+    [102] = "SK", [103] = "SI", [104] = "ZA", [105] = "ES", [106] = "SZ", [107] = "SE",
+    [108] = "CH", [109] = "TR", [110] = "GB", [111] = "ZM", [112] = "ZW", [113] = "AZ",
+    [114] = "MR", [115] = "ML", [116] = "NE", [117] = "TD", [118] = "SD", [119] = "ER",
+    [120] = "DJ", [121] = "SO", [122] = "AD", [123] = "GI", [124] = "GG", [125] = "IM",
+    [126] = "JE", [127] = "MC", [128] = "TW", [136] = "KR", [144] = "HK", [145] = "MO",
+    [152] = "ID", [153] = "SG", [154] = "TH", [155] = "PH", [156] = "MY", [160] = "CN",
+    [168] = "AE", [169] = "IN", [170] = "EG", [171] = "OM", [172] = "QA", [173] = "KW",
+    [174] = "SA", [175] = "SY", [176] = "BH", [177] = "JO", [184] = "SM", [185] = "VA",
+    [186] = "BM",
+};
+
+static uint16_t country_code(unsigned id)
+{
+    return (uint16_t)(countries[id][0] | countries[id][1] << 8);
+}
+
+/** @brief https://3dbrew.org/wiki/Cfg:GetCountryCodeString and https://3dbrew.org/wiki/Cfg:GetCountryCodeID */
+static int country(ctr_call *k)
+{
+    uint16_t value = (uint16_t)k->cmd[1];
+    if (k->cmd[0] == 0x00090040u) {
+        if (value >= 0xBB || !countries[value][0])
+            return ctr_reply(k, 0xD90103FAu, 1);
+        k->cmd[2] = country_code(value);
+        return ctr_reply(k, CTR_OK, 2);
+    }
+    if (k->cmd[0] == 0x000A0040u && value) {
+        for (unsigned id = 1; id < 0xBB; id++) {
+            if (country_code(id) == value) {
+                k->cmd[2] = id;
+                return ctr_reply(k, CTR_OK, 2);
+            }
+        }
+    }
+    return ctr_unsupported(k, "unknown country string result or unsupported packet");
+}
+
+/// coverage: 3ds/ipc cfg:u:0x0001 cfg:u:0x0002 cfg:u:0x0003 cfg:u:0x0004 cfg:u:0x0005 cfg:u:0x0006 cfg:u:0x0009 cfg:u:0x000A cfg:u:0x000B
 static const ctr_cmd cfg_cmds[] = {
     { 0x0001, "GetConfigInfoBlk2", get_block },
     { 0x0002, "SecureInfoGetRegion", secure_info_get_region },
@@ -109,8 +162,8 @@ static const ctr_cmd cfg_cmds[] = {
     { 0x0004, "GetRegionCanadaUSA", get_region_canada_usa },
     { 0x0005, "GetSystemModel", get_system_model },
     { 0x0006, "GetModelNintendo2DS", get_model_nintendo_2ds },
-    { 0x0009, "GetCountryCodeString", NULL },
-    { 0x000A, "GetCountryCodeID", NULL },
+    { 0x0009, "GetCountryCodeString", country },
+    { 0x000A, "GetCountryCodeID", country },
     { 0x000B, "IsNFCSupported", is_nfc_supported },
     { 0x0401, "GetConfigInfoBlk4", get_block },
     { 0x0801, "GetConfigInfoBlk8", get_block },
