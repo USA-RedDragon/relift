@@ -4532,6 +4532,7 @@ sceImeOpen	orbdata
 sceImeUpdate	relift
 sceKernelAllocateDirectMemory	relift
 sceKernelAllocateMainDirectMemory	relift
+sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes	relift
 sceKernelChmod	relift
 sceKernelClockGetres	relift
 sceKernelClockGettime	relift

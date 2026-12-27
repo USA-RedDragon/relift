@@ -203,6 +203,7 @@ static const char *const g_imports[] = {
     "sceVideoOutSubmitFlip", "sceVideoOutWaitVblank",
     "scePadGetControllerInformation",
     "sceVideoOutAddFlipEvent", "sceVideoOutDeleteFlipEvent", "sceVideoOutGetEventCount", "sceVideoOutGetEventData", "sceVideoOutGetEventId",
+    "sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes",
     "sceKernelOpen", "sceKernelClose", "sceKernelStat", "sceKernelFstat", "sceKernelRead", "sceKernelGetdents", "sceKernelPread",
     "sceKernelUnlink", "sceKernelRename", "sceKernelUtimes", "sceKernelMkdir",
     "sceKernelRmdir", "rmdir", "unlink",

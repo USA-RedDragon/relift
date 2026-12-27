@@ -138,6 +138,7 @@ uint64_t h_sceImeKeyboardOpen(rl_orbis_call *k);
 uint64_t h_sceImeUpdate(rl_orbis_call *k);
 uint64_t h_sceKernelAllocateDirectMemory(rl_orbis_call *k);
 uint64_t h_sceKernelAllocateMainDirectMemory(rl_orbis_call *k);
+uint64_t h_sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes(rl_orbis_call *k);
 uint64_t h_sceKernelChmod(rl_orbis_call *k);
 uint64_t h_sceKernelClockGetres(rl_orbis_call *k);
 uint64_t h_sceKernelClockGettime(rl_orbis_call *k);

@@ -36,13 +36,34 @@ enum {
 static pthread_mutex_t g_mount_lock = PTHREAD_MUTEX_INITIALIZER;
 static fs_handle g_root = FS_HANDLE_INVALID;
 
+enum { APR_BATCH = 32, APR_FILES = 256 };
+static pthread_mutex_t g_apr_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct apr_file {
+    int fd;
+    uint64_t device, inode;
+} g_apr_files[APR_FILES];
+static uint32_t g_apr_count;
+
+static void apr_close(int fd)
+{
+#ifdef _WIN32
+    _close(fd);
+#else
+    close(fd);
+#endif
+}
+
 void rl_orbis_sce_fs_mount(const char *app0)
 {
+    pthread_mutex_lock(&g_apr_lock);
+    while (g_apr_count)
+        apr_close(g_apr_files[--g_apr_count].fd);
     pthread_mutex_lock(&g_mount_lock);
     if (g_root != FS_HANDLE_INVALID)
         fs_host_close(g_root);
     g_root = app0 ? fs_host_root(app0) : FS_HANDLE_INVALID;
     pthread_mutex_unlock(&g_mount_lock);
+    pthread_mutex_unlock(&g_apr_lock);
 }
 
 
@@ -229,6 +250,138 @@ static unsigned stat_type(const uint8_t b[STAT_BYTES])
     uint16_t mode;
     memcpy(&mode, b + 8, sizeof mode);
     return mode & 0170000u;
+}
+
+static int apr_open(char path[PATH_BYTES], const char *api, struct apr_file *file, uint64_t *size)
+{
+    fs_handle parent;
+    const char *leaf;
+    bool directory;
+    int e = resolve(path, api, &parent, &leaf, &directory);
+    if (e)
+        return e;
+    int fd = directory ? -1 : fs_host_file(parent, leaf, O_RDONLY);
+    e = directory ? RL_ORBIS_ENOTDIR : fd < 0 ? guest_errno(errno) : 0;
+    fs_host_close(parent);
+    if (e)
+        return e;
+#ifdef _WIN32
+    BY_HANDLE_FILE_INFORMATION st;
+    if (!GetFileInformationByHandle(fd_handle(fd), &st))
+        e = guest_errno(fs_win_error(GetLastError()));
+    else if (st.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))
+        e = RL_ORBIS_EACCES;
+    else {
+        *file = (struct apr_file){ fd, st.dwVolumeSerialNumber, (uint64_t)st.nFileIndexHigh << 32 | st.nFileIndexLow };
+        *size = (uint64_t)st.nFileSizeHigh << 32 | st.nFileSizeLow;
+    }
+#else
+    struct stat st;
+    if (fstat(fd, &st))
+        e = guest_errno(errno);
+    else if (!S_ISREG(st.st_mode))
+        e = RL_ORBIS_EACCES;
+    else {
+        *file = (struct apr_file){ fd, st.st_dev, st.st_ino };
+        *size = (uint64_t)st.st_size;
+    }
+#endif
+    if (e)
+        apr_close(fd);
+    return e;
+}
+
+static bool apr_array(uint64_t addr, size_t bytes, uint32_t perm)
+{
+    return addr && addr <= UINT64_MAX - bytes && rl_orbis_guest_accessible(addr, bytes, perm);
+}
+
+static bool apr_overlap(uint64_t a, size_t an, uint64_t b, size_t bn)
+{
+    return a < b + bn && b < a + an;
+}
+
+/** @brief Resolve confined app0 files.
+ * obSCEne FW 12.40 observed a zero first word in the last output on first-entry
+ * failure; interpreting it as an index is inferred. Its success value is
+ * unmeasured, so successful calls leave that output untouched.
+ */
+uint64_t h_sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes(rl_orbis_call *k)
+{
+    const char *api = "sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes";
+    const uint32_t count = (uint32_t)k->a[2];
+    uint64_t entries[APR_BATCH], sizes[APR_BATCH];
+    uint32_t ids[APR_BATCH];
+    char paths[APR_BATCH][PATH_BYTES], prefix[PATH_BYTES];
+    if (!count || count > APR_BATCH)
+        rl_orbis_stop("orbis-apr", "%s: unsupported path count", api);
+    const size_t wide = count * sizeof(uint64_t), narrow = count * sizeof(uint32_t);
+    const uint64_t id_out = k->a[3], size_out = k->a[4], last_out = k->a[5];
+    if (!apr_array(k->a[1], wide, RL_VM_R) || !apr_array(id_out, narrow, RL_VM_W) ||
+        !apr_array(size_out, wide, RL_VM_W) || !apr_array(last_out, sizeof(uint32_t), RL_VM_W) ||
+        !rl_orbis_read(k->a[1], entries, wide))
+        rl_orbis_stop("orbis-apr", "%s: APR resolver arrays are not accessible", api);
+    if (apr_overlap(id_out, narrow, size_out, wide) || apr_overlap(id_out, narrow, last_out, 4) ||
+        apr_overlap(size_out, wide, last_out, 4))
+        rl_orbis_stop("orbis-apr", "%s: overlapping outputs", api);
+    if (copy_guest_path(k->a[0], prefix, api))
+        rl_orbis_stop("orbis-apr", "%s: unsupported prefix storage", api);
+    size_t prefix_len = strlen(prefix);
+    bool ends = prefix_len && prefix[prefix_len - 1] == '/';
+    int errors[APR_BATCH];
+    for (uint32_t i = 0; i < count; i++) {
+        char path[PATH_BYTES];
+        errors[i] = copy_guest_path(entries[i], path, api);
+        if (errors[i] == RL_ORBIS_EFAULT)
+            rl_orbis_stop("orbis-apr", "%s: unreadable path storage", api);
+        if (errors[i])
+            continue;
+        bool starts = path[0] == '/';
+        if (!ends || starts)
+            rl_orbis_stop("orbis-apr", "%s: unverified join (prefix ends in separator: %s, path starts with separator: %s)",
+                          api, ends ? "yes" : "no", starts ? "yes" : "no");
+        size_t len = strlen(path);
+        if (len >= PATH_BYTES - prefix_len) {
+            errors[i] = RL_ORBIS_ENAMETOOLONG;
+            continue;
+        }
+        memcpy(paths[i], prefix, prefix_len);
+        memcpy(paths[i] + prefix_len, path, len + 1);
+        if (!is_app0(paths[i]))
+            errors[i] = RL_ORBIS_EACCES;
+    }
+    pthread_mutex_lock(&g_apr_lock);
+    const uint32_t before = g_apr_count;
+    int error = 0;
+    uint32_t i;
+    for (i = 0; i < count; i++) {
+        struct apr_file file;
+        error = errors[i] ? errors[i] : apr_open(paths[i], api, &file, &sizes[i]);
+        if (error)
+            break;
+        uint32_t j = 0;
+        while (j < g_apr_count && (g_apr_files[j].device != file.device || g_apr_files[j].inode != file.inode))
+            j++;
+        if (j < g_apr_count) {
+            apr_close(file.fd);
+        } else if (g_apr_count == APR_FILES) {
+            apr_close(file.fd);
+            error = RL_ORBIS_EMFILE;
+            break;
+        } else {
+            g_apr_files[g_apr_count++] = file;
+        }
+        ids[i] = j + 1;
+    }
+    if (error)
+        while (g_apr_count > before)
+            apr_close(g_apr_files[--g_apr_count].fd);
+    bool wrote = error ? rl_orbis_write(last_out, &i, sizeof i) :
+        (rl_orbis_write(id_out, ids, narrow) && rl_orbis_write(size_out, sizes, wide));
+    pthread_mutex_unlock(&g_apr_lock);
+    if (!wrote)
+        rl_orbis_stop("orbis-apr", "%s: APR resolver output became inaccessible", api);
+    return error ? rl_orbis_fail(error) : 0;
 }
 
 static int open_directory(fs_handle parent, const char *leaf)

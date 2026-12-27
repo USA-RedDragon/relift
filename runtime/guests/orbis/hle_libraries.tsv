@@ -162,6 +162,7 @@ sceKernelWrite	libkernel	ps5
 sceKernelPwrite	libkernel	ps5
 sceKernelChmod	libkernel	ps5
 sceKernelTruncate	libkernel	ps5
+sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes	libkernel	ps5
 sceKernelStat	libkernel	ps5
 sceKernelUnlink	libkernel	ps5
 sceKernelRmdir	libkernel	ps5
