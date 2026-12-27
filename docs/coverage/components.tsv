@@ -185,6 +185,8 @@ guests/gb/stage	-		the relift command's import, build and run of the guest, no p
 guests/gb/tools	-		command line tool over the formats and analysis crates
 guests/genesis/analyze	-		function discovery tool for lifting, no platform part
 guests/genesis/formats	genesis	Cartridge and mappers	
+guests/genesis/formats	genesis	Hardware: CPU, memory, system	
+guests/genesis/formats	genesis	Input	
 guests/genesis/guest	genesis	M68000 instructions	
 guests/genesis/guest	genesis	Z80 opcodes	
 guests/genesis/stage	-		the relift command's import, build and run of the guest, no platform part
