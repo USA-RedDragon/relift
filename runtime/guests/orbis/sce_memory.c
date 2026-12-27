@@ -107,7 +107,10 @@ uint64_t h_sceKernelVirtualQuery(rl_orbis_call *k)
         rl_orbis_stop_import_args(k->a, "orbis-memory", name, "unsupported mode");
     if (k->a[3] != RL_ORBIS_VQUERY_SIZE)
         return rl_orbis_sce_error(RL_ORBIS_EINVAL);
-    int rc = rl_orbis_flex_vquery(k->a[0], k->a[2]);
+    const char *kind = NULL;
+    int rc = rl_orbis_vquery(k->a[0], k->a[2], &kind);
+    if (kind)
+        rl_orbis_stop_import_args_detail(k->a, "orbis-memory", name, "query record for this backing is not verified", kind);
     if (rc == RL_ORBIS_QUERY_RESERVED)
         rl_orbis_stop_import_args(k->a, "orbis-memory", name, "reserved range query record is not verified");
     return checked_result(k, name, rc);

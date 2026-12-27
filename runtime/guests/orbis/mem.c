@@ -1134,6 +1134,11 @@ static const char *protection_kind(uint64_t tag)
     case DIRECT_TAG: return "direct";
     case FLEX_TAG: return "flexible";
     case RL_ORBIS_TAG_IMAGE: return "image";
+    case RL_ORBIS_TAG_STACK: return "stack";
+    case RL_ORBIS_TAG_GUARD: return "guard";
+    case RL_ORBIS_TAG_MMAP: return "mmap";
+    case RL_ORBIS_TAG_FILE: return "file";
+    case RL_ORBIS_TAG_KERNEL: return "kernel";
     case RESERVATION_TAG: return "reserved";
     default: return "other mapped memory";
     }
@@ -1371,7 +1376,41 @@ typedef struct flex_info {
 
 _Static_assert(sizeof(flex_info) == RL_ORBIS_VQUERY_SIZE, "VirtualQuery record size");
 
-static int query_flex(uint64_t addr, flex_info *info)
+/** Mode-zero records measured by obSCEne de5efc40, memory.c:111-245 and
+ * report-20261013-172400.log:5603-5635. For direct subviews the offset belongs
+ * to the view start by inference, and adjacent views are not coalesced. */
+static bool query_ps5_mapping(uint64_t addr, rl_vm_block b, flex_info *info)
+{
+    if ((b.tag & FLEX_TAG_MASK) == DIRECT_TAG) {
+        direct_view *v = direct_view_at(addr);
+        if (!v || v->addr != b.addr || v->size != b.size)
+            return false;
+        *info = (flex_info){ .start = v->addr, .end = v->addr + v->size,
+            .offset = v->alloc->offset + v->offset,
+            .protection = (uint32_t)(b.tag >> FLEX_PROT_SHIFT), .memory_type = v->alloc->type,
+            .attributes = 0x12, .name = "anon" };
+        return true;
+    }
+    if (b.tag == RL_ORBIS_TAG_IMAGE && b.perm == (RL_VM_R | RL_VM_X)) {
+        const rl_orbis_segment *s = image_header_at(addr);
+        if (s && s->prot == RL_ORBIS_PROT_EXEC && s->addr == b.addr && page_up(s->size) == b.size) {
+            *info = (flex_info){ .start = b.addr, .end = b.addr + b.size,
+                .protection = RL_ORBIS_PROT_EXEC, .attributes = 0x11, .name = "executable" };
+            return true;
+        }
+    }
+    if (b.tag == RL_ORBIS_TAG_STACK && b.perm == RL_VM_RW) {
+        const rl_orbis_thread *t = rl_orbis_self();
+        if (t && t->is_main && t->stack == b.addr && page_up(t->stack_len) == b.size) {
+            *info = (flex_info){ .start = b.addr, .end = b.addr + b.size,
+                .protection = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE, .attributes = 0x15, .name = "main stack" };
+            return true;
+        }
+    }
+    return false;
+}
+
+static int query_mapping(uint64_t addr, flex_info *info, const char **kind)
 {
     if (g_ps5_space && addr >= g_stub_base)
         return RL_ORBIS_FIXED_RANGE;
@@ -1382,8 +1421,14 @@ static int query_flex(uint64_t addr, flex_info *info)
         return RL_ORBIS_EACCES;
     if (is_reservation(b.tag))
         return RL_ORBIS_QUERY_RESERVED;
-    if (!is_flex(b.tag))
+    if (!is_flex(b.tag)) {
+        if (g_ps5_space && kind) {
+            if (query_ps5_mapping(addr, b, info))
+                return 0;
+            *kind = protection_kind(b.tag);
+        }
         return RL_ORBIS_EOPNOTSUPP;
+    }
     *info = (flex_info){ .start = b.addr, .end = b.addr + b.size, .attributes = 1 };
     info->protection = (uint32_t)(b.tag >> FLEX_PROT_SHIFT);
     uint64_t identity = b.tag & ~FLEX_PROT_MASK;
@@ -1395,11 +1440,11 @@ static int query_flex(uint64_t addr, flex_info *info)
     return 0;
 }
 
-int rl_orbis_flex_vquery(uint64_t addr, uint64_t out)
+int rl_orbis_vquery(uint64_t addr, uint64_t out, const char **kind)
 {
     pthread_mutex_lock(&g_lock);
     flex_info info;
-    int rc = query_flex(addr, &info);
+    int rc = query_mapping(addr, &info, kind);
     if (!rc && (!user_access(out, sizeof info, RL_VM_W) || !rl_orbis_write(out, &info, sizeof info)))
         rc = RL_ORBIS_EFAULT;
     pthread_mutex_unlock(&g_lock);
@@ -1422,7 +1467,7 @@ int rl_orbis_flex_query_protection(uint64_t addr, uint64_t start, uint64_t end, 
         uint32_t gpu = image_gpu_at(addr, &info.start, &info.end);
         info.protection = RL_ORBIS_PROT_READ | (block.perm & RL_VM_W ? RL_ORBIS_PROT_WRITE : 0) | gpu;
     } else {
-        rc = query_flex(addr, &info);
+        rc = query_mapping(addr, &info, NULL);
     }
     if (!rc && (!user_access(start, sizeof info.start, RL_VM_W) || !user_access(end, sizeof info.end, RL_VM_W) ||
                 !user_access(prot, sizeof info.protection, RL_VM_W) || !rl_orbis_write(start, &info.start, sizeof info.start) ||
