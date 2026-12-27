@@ -253,6 +253,7 @@ sceKernelMapDirectMemory2
 sceKernelReleaseDirectMemory
 sceKernelMprotect
 sceKernelMunmap
+sceKernelReserveVirtualRange
 sceKernelQueryMemoryProtection
 sceKernelVirtualQuery
 sceKernelOpen

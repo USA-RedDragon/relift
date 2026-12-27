@@ -47,6 +47,21 @@ static uint64_t map_flexible(rl_orbis_call *k, bool named)
     return checked_result(name, rc);
 }
 
+/** PS5 13.60 wrapper observations: https://github.com/orbkit-dev/orbdata/blob/4d899a8687592a2d0a50ca5fd6f002dfd1677b67/names/ps5/libkernel.yaml#L445-L461 */
+uint64_t h_sceKernelReserveVirtualRange(rl_orbis_call *k)
+{
+    enum { FIXED = 0x10, NO_OVERWRITE = 0x80, NO_COALESCE = 0x400000 };
+    uint32_t flags = (uint32_t)k->a[2];
+    if (flags & ~(FIXED | NO_OVERWRITE | NO_COALESCE))
+        rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelReserveVirtualRange", "unsupported reservation flags");
+    int rc = rl_orbis_reserve_range(k->a[0], k->a[1], flags & FIXED, flags & NO_OVERWRITE, k->a[3]);
+    if (rc == RL_ORBIS_EOPNOTSUPP)
+        rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelReserveVirtualRange", "unverified reservation overlap or null fixed address policy");
+    if (rc == RL_ORBIS_EIO)
+        rl_orbis_stop_import_args(k->a, "orbis-memory", "sceKernelReserveVirtualRange", "reservation could not be rolled back");
+    return rl_orbis_sce_error(rc);
+}
+
 uint64_t h_sceKernelMapFlexibleMemory(rl_orbis_call *k) { return map_flexible(k, false); }
 uint64_t h_sceKernelMapNamedFlexibleMemory(rl_orbis_call *k) { return map_flexible(k, true); }
 

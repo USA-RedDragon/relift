@@ -164,6 +164,7 @@ uint64_t h_sceKernelRead(rl_orbis_call *k);
 uint64_t h_sceKernelReadTsc(rl_orbis_call *k);
 uint64_t h_sceKernelReleaseDirectMemory(rl_orbis_call *k);
 uint64_t h_sceKernelRename(rl_orbis_call *k);
+uint64_t h_sceKernelReserveVirtualRange(rl_orbis_call *k);
 uint64_t h_sceKernelRmdir(rl_orbis_call *k);
 uint64_t h_sceKernelSetEventFlag(rl_orbis_call *k);
 uint64_t h_sceKernelSignalSema(rl_orbis_call *k);

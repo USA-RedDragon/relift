@@ -506,7 +506,6 @@ static const struct {
     { UINT64_C(0x8e1fbc5e22b82de1), 26, "sceKernelIsAddressSanitizerEnabled" },
     { UINT64_C(0xde4ea4c7fcce3924), 26, "sceKernelMlock" },
     { UINT64_C(0xf5b7dd2c8caec026), 26, "sceKernelMtypeprotect" },
-    { UINT64_C(0xee8c6fdcf3c2ba6a), 26, "sceKernelReserveVirtualRange" },
     { UINT64_C(0x108ff9fe396ad9d1), 26, "scePthreadGetthreadid" },
     { UINT64_C(0x163738fe7d7ecb68), 26, "__elf_phdr_match_addr" },
     { UINT64_C(0x91bc385071d2632d), 26, "__pthread_cxa_finalize" },

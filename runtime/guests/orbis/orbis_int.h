@@ -170,6 +170,7 @@ void rl_orbis_kernel_sync_reset(void);
 void rl_orbis_flex_names_reset(void);
 
 enum { RL_ORBIS_VQUERY_SIZE = 72, RL_ORBIS_FLEX_NAME_SIZE = 32 };
+int rl_orbis_reserve_range(uint64_t out, uint64_t len, bool fixed, bool no_overwrite, uint64_t align);
 int rl_orbis_flex_map(uint64_t out, uint64_t len, uint32_t prot, bool fixed, bool no_overwrite, const char *name);
 int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t align, uint64_t out);
 enum { RL_ORBIS_DIRECT_HOST_PAGE = -1 };

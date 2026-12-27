@@ -169,6 +169,7 @@ sceKernelMapDirectMemory2	libkernel	ps5
 getargc	libkernel	ps5
 getargv	libkernel	ps5
 sceKernelGetProcParam	libkernel	ps5
+sceKernelReserveVirtualRange	libkernel	ps5
 sceKernelHasTrinityMode	libkernel	ps5
 sceKernelIsTrinityMode	libkernel	ps5
 sceAgcGetIsTrinityMode	libSceAgc	ps5

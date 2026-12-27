@@ -59,7 +59,8 @@ struct direct_alloc {
 
 static direct_alloc *g_direct_allocs;
 static direct_view *g_direct_views;
-enum { DIRECT_TAG = 8 };
+enum { DIRECT_TAG = 8, RESERVATION_TAG = 9 };
+static uint64_t g_reservation_id;
 
 enum { KERNEL_LO = 0x40000000ull, KERNEL_HI = 0x50000000ull, MMAP_LO = 0x100000000ull };
 enum { FLEX_TAG = 7, FLEX_TAG_SHIFT = 8, FLEX_TAG_MASK = (1 << FLEX_TAG_SHIFT) - 1 };
@@ -190,6 +191,8 @@ int rl_orbis_init_space(const char *app0, bool direct)
     return rl_orbis_fs_init(app0);
 }
 
+static bool is_reservation(uint64_t tag) { return (tag & FLEX_TAG_MASK) == RESERVATION_TAG; }
+
 bool rl_orbis_mapped(uint64_t addr, uint64_t n)
 {
     if (n == 0)
@@ -198,7 +201,7 @@ bool rl_orbis_mapped(uint64_t addr, uint64_t n)
         return false;
     for (uint64_t p = addr; p < addr + n;) {
         rl_vm_block b = rl_vm_query(&g_vm, p);
-        if (b.tag == 0)
+        if (b.tag == 0 || is_reservation(b.tag))
             return false;
         p = b.addr + b.size;
     }
@@ -350,6 +353,17 @@ int rl_orbis_protect(uint64_t addr, uint64_t len, uint32_t prot)
     }
     pthread_mutex_unlock(&g_lock);
     return rc;
+}
+
+static bool empty_backing(uint64_t addr, uint64_t len, bool allow_free)
+{
+    for (uint64_t p = addr; p < addr + len;) {
+        rl_vm_block b = rl_vm_query(&g_vm, p);
+        if (!is_reservation(b.tag) && (b.tag || !allow_free))
+            return false;
+        p = b.addr + b.size;
+    }
+    return true;
 }
 
 static bool is_flex(uint64_t tag) { return (tag & FLEX_TAG_MASK) == FLEX_TAG; }
@@ -521,7 +535,9 @@ int rl_orbis_munmap(uint64_t addr, uint64_t len)
         pthread_mutex_unlock(&g_lock);
         return rc;
     }
-    if (!replaceable(addr, size, true))
+    if (empty_backing(addr, size, true))
+        rc = rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, RL_VM_KEEP) ? RL_ORBIS_ENOMEM : 0;
+    else if (!replaceable(addr, size, true))
         rc = RL_ORBIS_EINVAL;
     else if (rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, RL_VM_DISCARD) != 0)
         rc = RL_ORBIS_ENOMEM;
@@ -608,12 +624,11 @@ int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, bool fixed, 
     if (!rc && ((inside | size) & (g_vm.host_page - 1)))
         rc = RL_ORBIS_DIRECT_HOST_PAGE;
     if (!rc && fixed) {
-        uint64_t next;
         if (addr % align || addr < g_mmap_lo || addr >= g_mmap_hi || size > g_mmap_hi - addr)
             rc = RL_ORBIS_EINVAL;
         else if (addr & (g_vm.host_page - 1))
             rc = RL_ORBIS_DIRECT_HOST_PAGE;
-        else if (!range_free(addr, size, &next))
+        else if (!empty_backing(addr, size, true) || (out < addr + size && addr < out + sizeof addr))
             rc = RL_ORBIS_EOPNOTSUPP;
     } else if (!rc) {
         if (align < g_vm.host_page)
@@ -692,12 +707,55 @@ static int flex_range(uint64_t addr, uint64_t len, bool allow_free)
         if (!b.tag) {
             if (!allow_free)
                 return RL_ORBIS_ENOMEM;
-        } else if (!is_flex(b.tag)) {
+        } else if (!is_flex(b.tag) && !(allow_free && is_reservation(b.tag))) {
             return RL_ORBIS_EOPNOTSUPP;
         }
         p = b.addr + b.size;
     }
     return 0;
+}
+
+int rl_orbis_reserve_range(uint64_t out, uint64_t len, bool fixed, bool no_overwrite, uint64_t align)
+{
+    uint64_t addr;
+    if (!len || len % RL_ORBIS_PAGE || (align && (align % RL_ORBIS_PAGE || (align & (align - 1)) || align > (UINT64_C(1) << 30))))
+        return RL_ORBIS_EINVAL;
+    if (!align)
+        align = RL_ORBIS_PAGE;
+    pthread_mutex_lock(&g_lock);
+    int rc = 0;
+    if (!user_access(out, sizeof addr, RL_VM_RW) || !rl_orbis_read(out, &addr, sizeof addr)) {
+        rc = RL_ORBIS_EFAULT;
+    } else if (addr % RL_ORBIS_PAGE) {
+        rc = RL_ORBIS_EINVAL;
+    } else if (fixed) {
+        uint64_t next;
+        if (!addr)
+            rc = RL_ORBIS_EOPNOTSUPP;
+        else if (addr % align || addr < g_mmap_lo || addr >= g_mmap_hi || len > g_mmap_hi - addr ||
+                 !rl_vm_contains(&g_vm, addr, len))
+            rc = RL_ORBIS_EINVAL;
+        else if (!range_free(addr, len, &next) && (no_overwrite || !empty_backing(addr, len, true)))
+            rc = RL_ORBIS_EOPNOTSUPP;
+    } else {
+        addr = addr >= g_mmap_lo && addr < g_mmap_hi ? find_gap(addr, g_mmap_hi, len, align) : 0;
+        if (!addr)
+            addr = find_gap(g_mmap_lo, g_mmap_hi, len, align);
+        if (!addr)
+            rc = RL_ORBIS_ENOMEM;
+    }
+    if (!rc) {
+        uint64_t id = g_reservation_id + 1;
+        if (id > (UINT64_MAX >> FLEX_TAG_SHIFT) || rl_vm_set(&g_vm, addr, len, RL_VM_NONE, (id << FLEX_TAG_SHIFT) | RESERVATION_TAG, RL_VM_KEEP)) {
+            rc = RL_ORBIS_ENOMEM;
+        } else if (!rl_orbis_write(out, &addr, sizeof addr)) {
+            rc = rl_vm_set(&g_vm, addr, len, RL_VM_NONE, 0, RL_VM_KEEP) ? RL_ORBIS_EIO : RL_ORBIS_EFAULT;
+        } else {
+            g_reservation_id = id;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return rc;
 }
 
 int rl_orbis_flex_map(uint64_t out, uint64_t len, uint32_t prot, bool fixed, bool no_overwrite, const char *name)
@@ -720,7 +778,7 @@ int rl_orbis_flex_map(uint64_t out, uint64_t len, uint32_t prot, bool fixed, boo
                 rc = RL_ORBIS_EOPNOTSUPP;
             else
                 rc = flex_range(addr, len, true);
-            if (occupied)
+            if (occupied && !empty_backing(addr, len, true))
                 content = RL_VM_DISCARD;
         }
     } else {

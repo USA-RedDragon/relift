@@ -4560,6 +4560,7 @@ sceKernelRead	relift
 sceKernelReadTsc	relift
 sceKernelReleaseDirectMemory	relift
 sceKernelRename	orbdata,relift
+sceKernelReserveVirtualRange	relift
 sceKernelRmdir	orbdata,relift
 sceKernelSetEventFlag	relift
 sceKernelSignalSema	relift

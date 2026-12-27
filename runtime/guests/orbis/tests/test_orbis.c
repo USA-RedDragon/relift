@@ -226,6 +226,7 @@ static const char *const g_imports[] = {
     "sceKernelAllocateDirectMemory", "sceKernelAllocateMainDirectMemory", "sceKernelGetDirectMemorySize",
     "sceKernelMapDirectMemory", "sceKernelMapDirectMemory2", "sceKernelReleaseDirectMemory",
     "sceKernelMunmap", "sceKernelQueryMemoryProtection", "sceKernelVirtualQuery",
+    "sceKernelReserveVirtualRange",
     "scePthreadAttrGet", "scePthreadAttrGetstackaddr", "scePthreadAttrGetdetachstate",
     "scePthreadAttrGetstacksize", "scePthreadAttrSetdetachstate", "scePthreadEqual",
     "scePthreadAttrGetaffinity", "scePthreadAttrGetinheritsched", "scePthreadAttrGetschedpolicy",
@@ -6343,6 +6344,44 @@ TEST(orbis_sce_munmap_unmaps_and_returns_sce_error_without_setting_errno)
     CHECK_EQ(H2("sceKernelMunmap", addr, 100), 0);
     CHECK(!rl_orbis_mapped(addr, 100));
     CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EFAULT);
+}
+
+TEST(orbis_ps5_reserves_exact_large_virtual_range_without_access)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t page = RL_ORBIS_PAGE, align = 4 * page;
+    const uint64_t base = rl_orbis_mmap_lo() + (UINT64_C(32) << 20);
+    const uint64_t len = UINT64_C(0x50000000);
+    const uint64_t io = scratch();
+    CHECK(io != 0);
+    CHECK(rl_orbis_write(io, &base, sizeof base));
+    CHECK_EQ(hle("sceKernelReserveVirtualRange", io, len, 0x400090, align, 0, 0), 0);
+    CHECK_EQ(rl_orbis_ld64(io), base);
+    rl_vm_block reserved = rl_vm_query(rl_orbis_vm(), base + len - 1);
+    CHECK_EQ(reserved.addr, base);
+    CHECK_EQ(reserved.size, len);
+    CHECK(reserved.tag != 0);
+    CHECK_EQ(reserved.perm, RL_VM_NONE);
+    CHECK(!rl_orbis_guest_accessible(base, 1, RL_VM_R));
+    CHECK(!rl_orbis_guest_accessible(base + len - 1, 1, RL_VM_W));
+    uint64_t value = 0x1234;
+    CHECK(!rl_orbis_read(base, &value, sizeof value));
+    CHECK(!rl_orbis_write(base, &value, sizeof value));
+    CHECK_EQ(value, 0x1234);
+    CHECK_EQ(hle("sceKernelReserveVirtualRange", io, page, 0x10, 0, 0, 0), 0);
+    CHECK_EQ(rl_orbis_ld64(io), base);
+    CHECK_EQ(rl_vm_query(rl_orbis_vm(), base).size, page);
+    CHECK_EQ(rl_vm_query(rl_orbis_vm(), base + page).size, len - page);
+    CHECK_EQ(hle("sceKernelMapFlexibleMemory", io, page, 3, 0x10, 0, 0), 0);
+    CHECK_EQ(rl_orbis_ld64(base), 0);
+    CHECK(rl_orbis_write(base, &value, sizeof value));
+    CHECK_EQ(H2("sceKernelMunmap", base, page), 0);
+    CHECK_EQ(rl_vm_query(rl_orbis_vm(), base).tag, 0);
+    CHECK_EQ(rl_vm_query(rl_orbis_vm(), base + page).perm, RL_VM_NONE);
+    CHECK_EQ((uint32_t)hle("sceKernelReserveVirtualRange", io, 1, 0x400090, align, 0, 0), 0x80020016u);
+    CHECK_EQ((uint32_t)hle("sceKernelReserveVirtualRange", io, page, 0x400090, 3 * page, 0, 0), 0x80020016u);
+    CHECK_EQ(rl_orbis_ld64(io), base);
 }
 
 TEST(orbis_sce_flexible_map_protect_and_query)
