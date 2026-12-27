@@ -60,6 +60,7 @@ sceCoredumpRegisterCoredumpHandler	libSceCoredump	ps5
 sceAudioOutClose	libSceAudioOut	both
 sceAudioOutOpen	libSceAudioOut	both
 sceAudioOutOutput	libSceAudioOut	both
+sceAudioOutOutputs	libSceAudioOut	ps5
 sceAudioOutSetMixLevelPadSpk	libSceAudioOut	ps5
 sceAudioOutSetVolume	libSceAudioOut	both
 sceCommonDialogInitialize	libSceCommonDialog	ps5

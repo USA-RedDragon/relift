@@ -124,6 +124,7 @@ uint64_t h_sceAppContentInitialize(rl_orbis_call *k);
 uint64_t h_sceAudioOutClose(rl_orbis_call *k);
 uint64_t h_sceAudioOutOpen(rl_orbis_call *k);
 uint64_t h_sceAudioOutOutput(rl_orbis_call *k);
+uint64_t h_sceAudioOutOutputs(rl_orbis_call *k);
 uint64_t h_sceAudioOutSetMixLevelPadSpk(rl_orbis_call *k);
 uint64_t h_sceAudioOutSetVolume(rl_orbis_call *k);
 uint64_t h_sceAvPlayerClose(rl_orbis_call *k);

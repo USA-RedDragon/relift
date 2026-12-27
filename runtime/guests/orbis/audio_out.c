@@ -247,6 +247,27 @@ uint64_t h_sceAudioOutOutput(rl_orbis_call *k)
     return r;
 }
 
+/** @brief Kyty 4733b7e1 (MIT), AudioOutOutputParam and AudioOutOutputs:
+ * a 32-bit handle and an aligned PCM pointer, returning the lead port's grain.
+ */
+uint64_t h_sceAudioOutOutputs(rl_orbis_call *k)
+{
+    if ((uint32_t)k->a[1] != 1)
+        rl_orbis_stop("orbis-audioout", "sceAudioOutOutputs: unsupported descriptor count");
+    uint64_t descriptor[2];
+    if (!rl_orbis_guest_accessible(k->a[0], sizeof descriptor, RL_VM_R) ||
+        !rl_orbis_read(k->a[0], descriptor, sizeof descriptor) || !descriptor[1])
+        rl_orbis_stop("orbis-audioout", "sceAudioOutOutputs: unreadable descriptor or null PCM");
+    audio_port *p = lock_port((uint32_t)descriptor[0]);
+    if (!p)
+        rl_orbis_stop("orbis-audioout", "sceAudioOutOutputs: invalid or closing port");
+    uint64_t result = output(p, descriptor[1]);
+    pthread_mutex_unlock(&p->lock);
+    if (result == AUDIO_INVALID_POINTER || result == AUDIO_INVALID_PORT)
+        rl_orbis_stop("orbis-audioout", "sceAudioOutOutputs: unreadable PCM or port closed during submit");
+    return result;
+}
+
 uint64_t h_sceAudioOutSetMixLevelPadSpk(rl_orbis_call *k)
 {
     (void)k;

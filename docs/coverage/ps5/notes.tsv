@@ -65,6 +65,7 @@ audio	partial	ekNvsT22rsY	Supports a subset of port types, index zero, selected 
 audio	partial	QOQtbeDqsT4	Supports the opened PCM port subset. Queue pacing and drain behavior depend on the host backend; hardware timing parity is unverified.
 audio	partial	s1--uE9mBFw	Releases a supported local port and wakes waiters. PS5 queued host PCM gets a bounded wait before teardown. Native timing, concurrency and other route behavior are not established.
 audio	partial	b+uAV89IlxE	Supports fixed-point gain through unity on modeled mono and stereo channels. Unsupported gains stop and other channel modes are not implemented.
+audio	partial	w3PdaSTSwGE	Submits one non-null PCM descriptor through a supported port. Multi-port synchronization, null-buffer batches and native invalid-argument returns are not established.
 libraries	partial	libScePad	One local pad lifecycle and scripted state. No full physical controller ABI; see the separate input table. Test: orbis_ps5_pad_lifecycle_and_scripted_state_wire.
 libraries	partial	libSceSsl	One supported local pool initialization; no TLS or transport. Test: orbis_offline_http2_contexts_have_distinct_local_lifetimes.
 libraries	partial	libSceHttp2	Local HTTP/2 context creation and teardown, no requests, transport or TLS. Test: orbis_offline_http2_contexts_have_distinct_local_lifetimes.

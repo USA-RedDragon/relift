@@ -4515,6 +4515,7 @@ sceAppContentInitialize	relift
 sceAudioOutClose	relift
 sceAudioOutOpen	relift
 sceAudioOutOutput	relift
+sceAudioOutOutputs	relift
 sceAudioOutSetMixLevelPadSpk	relift
 sceAudioOutSetVolume	relift
 sceAvPlayerClose	relift

@@ -72,7 +72,7 @@ r1V9IFEE+Ts	Unnamed export r1V9IFEE+Ts	libSceAudioOut
 r5LqvBxfG+0	Unnamed export r5LqvBxfG+0	libSceAudioOut
 rho9DH-0ehs	Unnamed export rho9DH-0ehs	libSceAudioOut
 s1--uE9mBFw	sceAudioOutClose	libSceAudioOut
-w3PdaSTSwGE	Unnamed export w3PdaSTSwGE	libSceAudioOut
+w3PdaSTSwGE	sceAudioOutOutputs	libSceAudioOut
 wVwPU50pS1c	sceAudioOutSetMixLevelPadSpk	libSceAudioOut
 wZakRQsWGos	Unnamed export wZakRQsWGos	libSceAudioOut
 xOZLTgIzN-M	Unnamed export xOZLTgIzN-M	libSceAudioOut

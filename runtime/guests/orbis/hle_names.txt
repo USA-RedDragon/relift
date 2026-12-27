@@ -194,6 +194,7 @@ scePthreadSelf
 scePthreadYield
 sceAudioOutOpen
 sceAudioOutOutput
+sceAudioOutOutputs
 sceAudioOutSetMixLevelPadSpk
 sceAudioOutClose
 sceAudioOutSetVolume

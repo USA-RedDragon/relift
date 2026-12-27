@@ -245,7 +245,7 @@ static const char *const g_imports[] = {
     "scePthreadRwlockInit", "scePthreadRwlockDestroy", "scePthreadRwlockTryrdlock", "scePthreadRwlockTrywrlock",
     "scePthreadMutexTimedlock", "scePthreadRwlockTimedrdlock", "scePthreadRwlockTimedwrlock",
     "scePthreadYield", "scePthreadOnce", "scePthreadExit", "scePthreadAttrSetguardsize",
-    "sceAudioOutOpen", "sceAudioOutOutput", "sceAudioOutClose", "sceAudioOutSetVolume",
+    "sceAudioOutOpen", "sceAudioOutOutput", "sceAudioOutOutputs", "sceAudioOutClose", "sceAudioOutSetVolume",
     "sceAudioOutSetMixLevelPadSpk",
     "sceCoredumpRegisterCoredumpHandler",
     "sceKernelCreateEqueue", "sceKernelCreateEventFlag", "sceKernelCreateSema",
@@ -8171,6 +8171,7 @@ static const rl_audio_backend g_pcm_backend = {
 
 #ifndef _WIN32
 static bool g_audio_close_probe;
+static bool g_audio_batch_probe;
 static uint32_t g_audio_pending_polls;
 
 static uint32_t ps5_close_queued(rl_audio_out *out)
@@ -8200,9 +8201,22 @@ static uint64_t ps5_audio_probe_fn(rl_ctx *c, uint8_t *mem)
         rl_audio_set_backend(&g_ps5_close_backend);
         uint64_t port = H6("sceAudioOutOpen", 255, 0, 0, 512, 48000, 1);
         const int16_t pcm[1024] = {512, -1024, 2048, -4096};
-        if ((int32_t)port <= 0 || !rl_orbis_write(DATA + 0x1000, pcm, sizeof pcm) ||
-            H2("sceAudioOutOutput", port, DATA + 0x1000) != 512 || g_pcm_frames != 512 ||
-            memcmp(g_pcm, pcm, sizeof pcm))
+        if ((int32_t)port <= 0 || !rl_orbis_write(DATA + 0x1000, pcm, sizeof pcm))
+            return rl_guest_fatal(c, "test-audio", "could not prepare stereo PCM");
+        uint64_t rc;
+        if (g_audio_batch_probe) {
+            uint64_t nid = table_nid("sceAudioOutOutputs");
+            const rl_orbis_hle *h = rl_orbis_hle_find(nid);
+            if (!h || h->profiles != RL_ORBIS_HLE_PS5 || !h->library || strcmp(h->library, "libSceAudioOut"))
+                return rl_guest_fatal(c, "test-audio", "missing PS5 AudioOutOutputs batch export");
+            const uint64_t batch[] = {port | UINT64_C(0xdeadbeef00000000), DATA + 0x1000};
+            if (!rl_orbis_write(DATA + 0x1800, batch, sizeof batch))
+                return rl_guest_fatal(c, "test-audio", "could not prepare PCM descriptor");
+            rc = H2("sceAudioOutOutputs", DATA + 0x1800, 1);
+        } else {
+            rc = H2("sceAudioOutOutput", port, DATA + 0x1000);
+        }
+        if (rc != 512 || g_pcm_frames != 512 || memcmp(g_pcm, pcm, sizeof pcm))
             return rl_guest_fatal(c, "test-audio", "PCM did not reach the stereo sink");
         g_audio_pending_polls = 3;
         if (H1("sceAudioOutClose", port) != 0 || g_audio_pending_polls || g_pcm_closes != 1 ||
@@ -8234,6 +8248,24 @@ TEST(orbis_ps5_audioout_measured_rate_rejection_and_queued_close)
     }
     CHECK_EQ(results[0], 43);
     CHECK_EQ(results[1], 43);
+}
+
+TEST(orbis_ps5_audioout_single_descriptor_batch_submits_pcm)
+{
+    rl_orbis_segment segments[2];
+    fill_segments(segments);
+    rl_orbis_import imp = { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" };
+    rl_orbis_program p = make_program(segments, &imp, 1, NULL, 0);
+    p.gfx10 = true;
+    p.entry = CODE + 0xfc0;
+    run_args a = { &p, NULL };
+    char log[2048];
+    g_audio_close_probe = g_audio_batch_probe = true;
+    int rc = in_child(run_it, &a, log, sizeof log);
+    g_audio_close_probe = g_audio_batch_probe = false;
+    if (rc != 43)
+        fputs(log, stderr);
+    CHECK_EQ(rc, 43);
 }
 #endif
 
