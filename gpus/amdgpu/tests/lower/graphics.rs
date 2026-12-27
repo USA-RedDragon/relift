@@ -16,6 +16,39 @@ use relift_gpu_nv::spirv::norm_f32;
 const ONE: u32 = 0x3f80_0000;
 
 #[test]
+fn packed_half_rounds_toward_zero() {
+    let cases = [
+        (0, 0),
+        (0x8000_0000, 0x8000),
+        (0x3fff_ffff, 0x3fff),
+        (0x337f_ffff, 0),
+        (0x3380_0000, 1),
+        (0xb87f_ffff, 0x83ff),
+        (0x3880_0000, 0x0400),
+        (0x7f7f_ffff, 0x7bff),
+        (0xff7f_ffff, 0xfbff),
+        (0x7f80_0000, 0x7c00),
+        (0xff80_0000, 0xfc00),
+        (0x7fc0_0000, 0x7e00),
+        (0x7f80_0001, 0x7e00),
+    ];
+    let mut w = Wave::new();
+    for (lane, &(bits, _)) in cases.iter().enumerate() {
+        w.v[2][lane] = bits;
+        w.v[3][lane] = ONE;
+    }
+    let words = prog(&[
+        vop2(47, 0, v(2), 3),
+        vop3m(303, 1, [v(3), v(2), int(0)], 0, 0, 0),
+    ]);
+    let out = run(&words, &w);
+    for (lane, &(bits, half)) in cases.iter().enumerate() {
+        assert_eq!(out.v[0][lane], 0x3c00_0000 | half, "{bits:x}");
+        assert_eq!(out.v[1][lane], half << 16 | 0x3c00, "{bits:x}");
+    }
+}
+
+#[test]
 fn single_triangle_ngg() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
     let words = prog(&[

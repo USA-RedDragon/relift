@@ -167,6 +167,22 @@ fn a_graphics_call_binds_its_header_and_program() {
     for row in [&text, &packed] {
         assert!(row.contains(".requirements = 4"));
     }
+    let mut convert = compressed.clone();
+    convert[286] = 12;
+    for (chunk, word) in convert[512..528].as_chunks_mut::<4>().0.iter_mut().zip([
+        0xd52f_0000u32,
+        0x0000_0200,
+        0xd52f_0001,
+        0x0200_0602,
+    ]) {
+        chunk.copy_from_slice(&word.to_le_bytes());
+    }
+    assert!(emit(convert.clone()).contains(".requirements = 4"));
+    for (at, value) in [(286, 0), (513, 128), (516, 4), (517, 1)] {
+        let mut unsupported = convert.clone();
+        unsupported[at] = value;
+        assert!(emit(unsupported).contains(".graphics_count = 0"));
+    }
     let mut live = image.clone();
     live[513] |= 1;
     assert!(!emit(live).contains(".requirements = 4"));

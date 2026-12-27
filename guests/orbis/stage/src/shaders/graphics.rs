@@ -59,8 +59,8 @@ fn table(
     Some(regs)
 }
 
-/// No arithmetic, lane masks, or initial VGPRs. Independent of wave
-/// width, float mode and pixel interpolation; retain all three in the key.
+/// Only register moves and bitwise FP16 packing; no initial VGPRs,
+/// arithmetic or lane masks. Retain the float mode in the key.
 fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String> {
     const PROVEN_NO_LIVE_INPUT: u32 = 4;
     let [moves @ .., export, end] = program else {
@@ -90,6 +90,14 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String>
     }
     let mut defined = [false; 256];
     for i in moves {
+        if i.name() == "V_CVT_PKRTZ_F16_F32" && packed && i.raw[0] & !255 == 0xd52f_0000 {
+            let pair = i.raw[1];
+            if !matches!(pair >> 18, 0 | 128) || pair & 511 >= users || (pair >> 9) & 511 >= users {
+                return Err("PKRTZ needs two direct user SGPRs".into());
+            }
+            defined[(i.raw[0] & 255) as usize] = true;
+            continue;
+        }
         if i.name() != "V_MOV_B32" || i.raw[0] & 0xfe01_fe00 != 0x7e00_0200 {
             return Err(format!("{} outside lane-independent moves", i.name()));
         }
@@ -191,6 +199,8 @@ impl Catalog {
         };
         if let std::collections::btree_map::Entry::Vacant(slot) = self.entries.entry(key) {
             let mut options = Options::graphics(Stage::Pixel, users, 0);
+            options.float_mode = (mode >> 12) as u8;
+            options.ieee = mode & (1 << 23) != 0;
             options.color_format = colour;
             let spv = Isa::Ps5
                 .lower(&program, &options)

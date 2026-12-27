@@ -1320,6 +1320,7 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
             matches!(
                 i.name(),
                 "V_MOV_B32"
+                    | "V_CVT_PKRTZ_F16_F32"
                     | "V_AND_B32"
                     | "V_XOR_B32"
                     | "V_LSHRREV_B32"
@@ -1329,8 +1330,13 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
             )
         });
     let reachable = || p.iter().zip(&live).filter_map(|(i, &yes)| yes.then_some(i));
+    if o.float_mode & 0x80 == 0 && reachable().any(|i| i.name() == "V_CVT_PKRTZ_F16_F32") {
+        return form("PKRTZ requires FP16 denormal output preservation");
+    }
     let float_ops = reachable().any(|i| {
-        i.name().contains("_F32") || i.op().operands.iter().any(|arg| arg.format == "NUM_F32")
+        i.name() != "V_CVT_PKRTZ_F16_F32"
+            && (i.name().contains("_F32")
+                || i.op().operands.iter().any(|arg| arg.format == "NUM_F32"))
     });
     let explicit_flush = reachable().all(|i| {
         matches!(

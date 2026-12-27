@@ -334,6 +334,40 @@ impl Tx {
         self.sel(c, a, b)
     }
 
+    /// RDNA VOP2 47. The FP16 subnormal step is 2^-24. For biased
+    /// exponents 103..112 shift the full significand by 126 - exponent.
+    /// Finite overflow rounds toward zero; retain the high NaN payload.
+    fn half_rtz(&mut self, bits: u32) -> u32 {
+        let top = self.opk(op::SHIFT_RIGHT_LOGICAL, bits, 16);
+        let sign = self.opk(op::BITWISE_AND, top, 0x8000);
+        let mag = self.opk(op::BITWISE_AND, bits, 0x7fff_ffff);
+        let exponent = self.opk(op::SHIFT_RIGHT_LOGICAL, mag, 23);
+        let norm = self.opk(op::SHIFT_RIGHT_LOGICAL, mag, 13);
+        let norm = self.opk(op::I_SUB, norm, 112 << 10);
+        let frac = self.opk(op::BITWISE_AND, mag, 0x7f_ffff);
+        let full = self.opk(op::BITWISE_OR, frac, 1 << 23);
+        let bias = self.cu(126);
+        let shift = self.op(op::I_SUB, bias, exponent);
+        let shift = self.opk(op::BITWISE_AND, shift, 31);
+        let sub = self.op(op::SHIFT_RIGHT_LOGICAL, full, shift);
+        let zero = self.cu(0);
+        let tiny = self.testk(op::U_LESS_THAN, exponent, 103);
+        let sub = self.sel(tiny, zero, sub);
+        let small = self.testk(op::U_LESS_THAN, exponent, 113);
+        let finite = self.sel(small, sub, norm);
+        let overflow = self.testk(op::U_GREATER_THAN_EQUAL, exponent, 143);
+        let max = self.cu(0x7bff);
+        let finite = self.sel(overflow, max, finite);
+        let payload = self.opk(op::SHIFT_RIGHT_LOGICAL, frac, 13);
+        let nan = self.opk(op::BITWISE_OR, payload, 0x7e00);
+        let nz = self.nz(frac);
+        let inf = self.cu(0x7c00);
+        let special = self.sel(nz, nan, inf);
+        let nonfinite = self.testk(op::I_EQUAL, exponent, 255);
+        let result = self.sel(nonfinite, special, finite);
+        self.op(op::BITWISE_OR, sign, result)
+    }
+
     /// The value one lane of a value-producing instruction computes.
     fn vvalue(&mut self, i: &Inst, x: &[u32], lane: u32, d: u32, mask: u32) -> Res<u32> {
         let name = i.name();
@@ -355,6 +389,12 @@ impl Tx {
             "V_FFBH_U32" => self.clz(a),
             "V_FFBL_B32" => self.lsb(a),
             "V_FFBH_I32" => self.cls(a),
+            "V_CVT_PKRTZ_F16_F32" => {
+                let lo = self.half_rtz(a);
+                let hi = self.half_rtz(b);
+                let hi = self.opk(op::SHIFT_LEFT_LOGICAL, hi, 16);
+                self.op(op::BITWISE_OR, lo, hi)
+            }
             "V_CVT_F32_I32" => self.i2f(a, true),
             "V_CVT_F32_U32" => self.i2f(a, false),
             "V_CVT_I32_F32" => self.f2i(a, true),
@@ -764,7 +804,7 @@ impl Tx {
         if vop3 && get("OP_SEL") != 0 {
             return unsupported(i, "OP_SEL");
         }
-        if matches!(name, "V_MAC_F32" | "V_MAD_F32") && get("OMOD") != 0 {
+        if matches!(name, "V_MAC_F32" | "V_MAD_F32" | "V_CVT_PKRTZ_F16_F32") && get("OMOD") != 0 {
             return unsupported(i, "OMOD");
         }
         let is_cmp = name.starts_with("V_CMP");
