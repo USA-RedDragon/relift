@@ -108,12 +108,18 @@ typedef struct rl_orbis_equation {
     unsigned source, destination, operation;
 } rl_orbis_equation;
 
+/** @brief Dense MRT contracts proven by the build-time export checker. */
+static inline unsigned rl_orbis_color_count(uint32_t format)
+{
+    return format == 0x74 ? 2 : format == 0x4444 ? 4 : 1;
+}
+
 typedef struct rl_orbis_color {
     rl_orbis_attachment image;
     unsigned write_mask;
     bool srgb, swap_rb, blend;
     enum { RL_ORBIS_RGBA8, RL_ORBIS_R32F, RL_ORBIS_RG32F, RL_ORBIS_RA32F, RL_ORBIS_RGBA16F, RL_ORBIS_RGBA16_UNORM,
-           RL_ORBIS_RGBA16_UINT, RL_ORBIS_RGBA16_SINT } format;
+           RL_ORBIS_RGBA16_UINT, RL_ORBIS_RGBA16_SINT, RL_ORBIS_RG16F, RL_ORBIS_RG16_UINT } format;
     rl_orbis_equation rgb, alpha;
     float constants[4];
 } rl_orbis_color;

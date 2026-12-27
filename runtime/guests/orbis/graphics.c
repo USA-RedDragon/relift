@@ -179,8 +179,11 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
          * zero, one interpolator, perspective center enabled only. */
         uint32_t gs = pair->vertex->requirements, ps = pair->pixel->requirements;
         bool param = stage == 2 && (gs & RL_ORBIS_GS_PARAM0);
-        if (ps & RL_ORBIS_PS_MRT)
-            issue(pair, "unsupported multiple render targets");
+        if (ps & RL_ORBIS_PS_MRT) {
+            if (rl_orbis_color_count(pair->pixel->color_format) == 1)
+                issue(pair, "unsupported multiple render targets");
+            ps &= ~RL_ORBIS_PS_MRT;
+        }
         uint32_t mode = ps & (RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PERSP_PARAM0);
         if (param != !!mode || (!param && ((ps & RL_ORBIS_PS_PARAM0_ZW) || (gs & RL_ORBIS_GS_PARAM0_ZW))))
             issue(pair, "mismatched PARAM0 stages");

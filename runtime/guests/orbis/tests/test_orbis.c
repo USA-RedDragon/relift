@@ -1027,6 +1027,13 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
             return rl_guest_fatal(c, "test", "_exit returned");
         }
     }
+    if (rl_ld32(mem, DATA + 0x4C) == 12) {
+        for (unsigned y = 0; y < 16; y++)
+            for (unsigned x = 0; x < 32; x++) {
+                rl_st32(mem, DATA + 0x2000 + y * 256 + x * 4, 0x34003400);
+                rl_st32(mem, DATA + 0x3000 + y * 256 + x * 4, 0x38003800);
+            }
+    }
     c->r[RL_X64_RDI] = rl_ld64(mem, DATA + 0x40);
     CALL_SLOT(SLOT_MISSING, CODE + 0x510, CODE + 0x500);
     bool done = c->r[RL_X64_RAX] == 0 && rl_ld32(mem, FENCE) == 0x12345678 && rl_ld32(mem, OUTPUT) == 0x76543210 &&
@@ -1041,6 +1048,16 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 if (slice && (rl_ld32(mem, DATA + 0x4000 + off) || rl_ld32(mem, DATA + 0x6000 + off)))
                     done = false;
                 unsigned kind = rl_ld32(mem, DATA + 0x4C);
+                if (kind == 11 || kind == 12) {
+                    static const uint32_t dual[] = { 0x38003C00, 0xFFFF0201 };
+                    static const uint32_t quad[] = { 0x3C003C00, 0x3A003A00, 0x38003800, 0x30003000 };
+                    for (unsigned i = 0; i < (kind == 11 ? 2u : 4u); i++) {
+                        uint32_t want = kind == 11 ? (x < 16 ? dual[i] : 0) : (x < 32 ? quad[i] : 0);
+                        if (rl_ld32(mem, DATA + 0x1000 * (i + 1) + off) != want)
+                            done = false;
+                    }
+                    continue;
+                }
                 uint32_t expected = kind == 1 ? 0xFFFF00FFu : kind == 3 && x % 2 ? 0x3F000000 : 0x3F800000;
                 if (rl_ld32(mem, DATA + 0x64))
                     expected = x >= y ? 0xFFFF0080u : 0xFFFF0040u;
@@ -2863,6 +2880,65 @@ TEST(orbis_gfx10_submit_graphics)
     if (rc != 33)
         fprintf(stderr, "%s", out);
     CHECK_EQ(rc, 33);
+#include "mrt_spv.inc"
+    rl_orbis_graphics mrt[] = { catalog[0], catalog[1] };
+    p.graphics = mrt;
+    segs[1].size = 0x8000;
+    for (unsigned n = 2; n <= 4; n += 2) {
+        bool dual = n == 2;
+        g_data[0x4C] = dual ? 11 : 12;
+        mrt[1].requirements = RL_ORBIS_PS_NO_LIVE_INPUTS | RL_ORBIS_PS_MRT;
+        mrt[1].spv = dual ? Dual : Quad;
+        mrt[1].spv_bytes = dual ? sizeof Dual : sizeof Quad;
+        mrt[1].color_format = dual ? 0x74 : 0x4444;
+        uint32_t targets[96] = { 0xC0016900, 0x1C5, mrt[1].color_format,
+            0xC0026900, 0x8E, dual ? 0x33 : 0xF0FF, dual ? 0x33 : 0xFFFF };
+        unsigned at = 7;
+        for (unsigned i = 0; i < n; i++) {
+            unsigned reg = 0x318 + 15 * i;
+            unsigned info = dual ? (i ? 0x70414 : 0x714) : 0x730;
+            uint32_t slot[] = { 0xC0016900, reg, (DATA + (i + 1) * 0x1000) >> 8,
+                0xC0016900, reg + 4, info, 0xC0016900, 0x3B0 + i, (15 << 14) | 15,
+                0xC0016900, 0x3B8 + i, 1 << 24, 0xC0016900, 0x1E0 + i, !dual && i == 1 ? 0x40000101 : 0 };
+            memcpy(targets + at, slot, sizeof slot);
+            at += sizeof slot / 4;
+        }
+        memcpy(targets + at, commands + count - 11, 44);
+        uint32_t length = count + at;
+        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+        uint8_t *tail = g_data + (WORDS - DATA) + 4 * (count - 11);
+        memcpy(tail, targets, (at + 11) * 4);
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "%s", out);
+        CHECK_EQ(rc, 33);
+        fprintf(stderr, "GFX10 MRT %u: 256 pixels and padding matched on each attachment\n", n);
+        if (dual) {
+            const struct { unsigned index, value; const char *reason; } invalid[] = {
+                { 24, targets[9], "overlapping color targets" },
+                { 27, 0, "export without CB_COLOR1" },
+                { 27, 0x714, "incompatible with CB_COLOR1" },
+                { 30, 15, "CB_COLOR1 size mismatch" },
+                { 36, 0x40000001, "CB_BLEND1_CONTROL" },
+                { 6, 3, "CB_SHADER_MASK" },
+                { 5, 0x133, "extra color target 2" },
+            };
+            for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
+                memcpy(tail + 4 * invalid[i].index, &invalid[i].value, 4);
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, invalid[i].reason));
+                memcpy(tail + 4 * invalid[i].index, targets + invalid[i].index, 4);
+            }
+            uint32_t alias[] = { 0xC0016900, 0x200, 0x76, 0xC0016900, 0x10, 3,
+                0xC0016900, 7, (15 << 16) | 15, 0xC0016900, 0x12, targets[24], 0xC0016900, 0x14, targets[24] };
+            memcpy(tail + 4 * at, alias, sizeof alias);
+            memcpy(tail + 4 * at + sizeof alias, commands + count - 11, 44);
+            length += sizeof alias / 4;
+            memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "overlapping color and depth"));
+        }
+    }
+    g_data[0x4C] = 1;
+    segs[1].size = 0x4000;
     /** @brief Synthetic NGG passthrough from the Orbis stage triangle fixture. */
 #include "prim_spv.inc"
 #include "filtered_spv.inc"

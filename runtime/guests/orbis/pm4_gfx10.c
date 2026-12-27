@@ -476,6 +476,8 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     if (info & 0x4000)
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO.COMPRESSION", i);
     switch (info) {
+    case (7 << 8) | (5 << 2): c->format = RL_ORBIS_RG16F; break;
+    case (7 << 16) | (4 << 8) | (5 << 2): c->format = RL_ORBIS_RG16_UINT; break;
     case (7 << 8) | (4 << 2): c->format = RL_ORBIS_R32F; break;
     case (7 << 8) | (11 << 2): c->format = RL_ORBIS_RG32F; break;
     case (1 << 11) | (7 << 8) | (11 << 2): c->format = RL_ORBIS_RA32F; break;
@@ -488,7 +490,8 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
             rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO format or control %#x", i, info);
         c->format = RL_ORBIS_RGBA8;
     }
-    unsigned bytes = c->format == RL_ORBIS_RGBA8 || c->format == RL_ORBIS_R32F ? 4 : 8;
+    bool rg = c->format == RL_ORBIS_RG16F || c->format == RL_ORBIS_RG16_UINT;
+    unsigned bytes = rg || c->format == RL_ORBIS_RGBA8 || c->format == RL_ORBIS_R32F ? 4 : 8;
     uint32_t view = rl_orbis_pm4_reg(p, base + 3);
     uint32_t slice = view & 0x1FFF, last = attr & 0x1FFF;
     if ((view >> 13) != slice || slice > last || size >> 28)
@@ -510,8 +513,10 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     if (blend & 0x8000E000u)
         rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL %#x", i, blend);
     c->blend = (blend & (1u << 30)) != 0;
-    unsigned channels = c->format == RL_ORBIS_R32F ? 1 : c->format == RL_ORBIS_RG32F ? 2 : 4;
-    if (c->format != RL_ORBIS_RGBA8 && (c->blend || (c->write_mask >> channels)))
+    unsigned channels = c->format == RL_ORBIS_R32F ? 1 : rg || c->format == RL_ORBIS_RG32F ? 2 : 4;
+    bool can_blend = c->format == RL_ORBIS_RGBA8 ||
+                     (c->format == RL_ORBIS_RGBA16F && rl_orbis_pm4_reg(p, 0xA1C5) == 0x4444);
+    if ((!can_blend && c->blend) || (c->write_mask >> channels))
         rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL or CB_TARGET_MASK", i);
     if (c->blend) {
         equation(p, k, i, blend, "COLOR", &c->rgb);
@@ -546,9 +551,14 @@ static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR_CONTROL[1]");
     if (cb && cb != 0xCC0010)
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR_CONTROL.MODE or ROP3 %#x", cb);
+    unsigned n = rl_orbis_color_count(rl_orbis_pm4_reg(p, 0xA1C5));
     for (unsigned i = 0; cb && i < 8; i++) {
         d->color[i].write_mask = (mask >> (4 * i)) & 15;
-        if (d->color[i].write_mask)
+        bool exported = n > 1 && i < n;
+        if (exported && (!p->written[RL_PM4_CONTEXT][0xA318 + 15 * i - p->profile->ranges[RL_PM4_CONTEXT].first] ||
+                         !rl_orbis_pm4_reg(p, 0xA31C + 15 * i)))
+            rl_orbis_pm4_fail(p, k, "export without CB_COLOR%u target", i);
+        if (exported || d->color[i].write_mask)
             color(p, k, i, &d->color[i]);
     }
     uint32_t ctrl = rl_orbis_pm4_reg(p, 0xA200);
