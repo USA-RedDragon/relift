@@ -2177,6 +2177,16 @@ static uint64_t wave_replacement_fn(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+static uint64_t download_mkdir_entry(rl_ctx *c, uint8_t *mem)
+{
+    c->r[RL_X64_RDI] = DATA + 0x100;
+    c->r[RL_X64_RSI] = 0777;
+    CALL_SLOT(SLOT_MISSING, CODE + 0x818, CODE + 0x810);
+    c->r[RL_X64_RDI] = c->r[RL_X64_RAX] ? 93 : 27;
+    CALL_SLOT(SLOT_EXIT, CODE + 0x828, CODE + 0x818);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
 static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x180, 0x40, 0, argc_fn },
@@ -2195,6 +2205,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x500, 0x30, 0, submit_fn },
     { CODE + 0x600, 0x50, 0, video_open_fn },
     { CODE + 0x700, 0x80, 0, video_scanout_fn },
+    { CODE + 0x810, 0x20, 0, download_mkdir_entry },
     { CODE + 0x880, 0x10, 0, data_guard_entry_fn },
     { CODE + 0x8b0, 0x10, 0, data_guard_companion_fn },
     { CODE + 0x8c0, 0x10, 0, data_import_entry_fn },
@@ -8160,6 +8171,42 @@ TEST(orbis_files_read_only_under_app0_with_freebsd_stat_and_flags)
 
 #ifndef _WIN32
 extern void rl_orbis_download_mount_configure(const char *, uint64_t) __attribute__((weak));
+
+static int run_download_mkdir(void *root)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const char path[] = "/download0/launched";
+    memcpy(g_data + 0x100, path, sizeof path);
+    const rl_orbis_import imports[] = {
+        { SLOT_MISSING, table_nid("sceKernelMkdir"), "libkernel", "libkernel" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, 2, NULL, 0);
+    p.entry = CODE + 0x810;
+    p.gfx10 = true;
+    rl_settings_declare_runtime();
+    if (rl_settings_set("save.dir", root) != RL_SETTING_OK)
+        return 94;
+    if (rl_orbis_download_mount_configure)
+        rl_orbis_download_mount_configure("TEST00002", 17);
+    return rl_orbis_run(&p);
+}
+
+TEST(orbis_mkdir_download_mount_survives_guest_launch)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-download-launch-XXXXXX"));
+    char out[4096], path[PATH_MAX];
+    int status = in_child(run_download_mkdir, dir.path, out, sizeof out);
+    if (status != 27)
+        fprintf(stderr, "%s", out);
+    CHECK_EQ(status, 27);
+    CHECK(snprintf(path, sizeof path, "%s/ps5-TEST00002/download0/launched", dir.path) < (int)sizeof path);
+    struct stat st;
+    CHECK_EQ(stat(path, &st), 0);
+    CHECK(S_ISDIR(st.st_mode));
+}
 
 TEST(orbis_mkdir_download_mount_creates_only_a_confined_child)
 {
