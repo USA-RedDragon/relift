@@ -71,8 +71,7 @@ static void set64(uint8_t *p, uint64_t n) { memcpy(p, &n, sizeof n); }
 
 static void stack_pair(const rl_orbis_call *k, uint64_t pair[2], const char *name)
 {
-    uint64_t sp = k->c->r[RL_X64_RSP];
-    if (!sp || !rl_orbis_guest_accessible(sp, sizeof(uint64_t) * 2, RL_VM_R) || !rl_orbis_read(sp, pair, sizeof(uint64_t) * 2))
+    if (!rl_orbis_import_stack_read(k, pair, sizeof(uint64_t) * 2))
         rl_orbis_stop("orbis-videoout", "%s: unreadable stack arguments", name);
 }
 

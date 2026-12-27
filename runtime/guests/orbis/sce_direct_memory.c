@@ -67,13 +67,11 @@ uint64_t h_sceKernelMapDirectMemory(rl_orbis_call *k)
     return rl_orbis_sce_error(rc);
 }
 
-/** The import dispatcher pops the guest return address before invoking a registered handler. */
 uint64_t h_sceKernelMapDirectMemory2(rl_orbis_call *k)
 {
     uint64_t alignment;
     char detail[64];
-    uint64_t sp = k->c ? k->c->r[RL_X64_RSP] : UINT64_MAX;
-    if (rl_orbis_guest_accessible(sp, sizeof alignment, RL_VM_R) && rl_orbis_read(sp, &alignment, sizeof alignment))
+    if (rl_orbis_import_stack_read(k, &alignment, sizeof alignment))
         snprintf(detail, sizeof detail, "alignment (stack)=0x%016" PRIx64, alignment);
     else
         snprintf(detail, sizeof detail, "alignment (stack) unreadable");

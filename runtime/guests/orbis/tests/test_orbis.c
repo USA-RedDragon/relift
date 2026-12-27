@@ -2382,6 +2382,63 @@ static uint64_t download_mkdir_entry(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+typedef struct {
+    uint64_t a[6], stack[7];
+    uint32_t packet[8];
+    size_t words;
+    const char *decode_error;
+} stack_packet_case;
+
+static const stack_packet_case *g_stack_packet;
+
+static uint64_t stack_packet_entry(rl_ctx *c, uint8_t *mem)
+{
+    const stack_packet_case *t = g_stack_packet;
+    const uint64_t top = c->r[RL_X64_RSP];
+    const uint64_t target = rl_ld64(mem, SLOT_MISSING), ret = CODE + 0x818;
+    const uint64_t end = INSTANCE_WORDS + 4 * t->words;
+    rl_st64(mem, INSTANCE_DCB, INSTANCE_WORDS);
+    rl_st64(mem, INSTANCE_DCB + 8, end);
+    rl_st64(mem, INSTANCE_DCB + 16, INSTANCE_WORDS);
+    rl_st64(mem, INSTANCE_DCB + 24, end);
+    rl_st32(mem, INSTANCE_WORDS + 64, 0x12345678);
+    rl_st32(mem, INSTANCE_WORDS + 68, 0x878542cf);
+    rl_st32(mem, INSTANCE_WORDS - 4, 0x419);
+    rl_st32(mem, end, 0x529);
+    for (size_t i = 7; i > 0; --i)
+        push64(c, mem, t->stack[i - 1]);
+    const uint64_t args_sp = c->r[RL_X64_RSP];
+    push64(c, mem, ret);
+    c->r[RL_X64_RDI] = t->a[0];
+    c->r[RL_X64_RSI] = t->a[1];
+    c->r[RL_X64_RDX] = t->a[2];
+    c->r[RL_X64_RCX] = t->a[3];
+    c->r[RL_X64_R8] = t->a[4];
+    c->r[RL_X64_R9] = t->a[5];
+    c->pc = target;
+    rl_fn f = rl_orbis_miss(c, target);
+    const uint64_t next = f(c, mem);
+    bool ok = next == ret && c->r[RL_X64_RSP] == args_sp && rl_ld64(mem, args_sp - 8) == ret &&
+        c->r[RL_X64_RAX] == INSTANCE_WORDS && rl_ld64(mem, INSTANCE_DCB + 16) == end;
+    for (size_t i = 0; i < 7; ++i)
+        ok &= rl_ld64(mem, args_sp + 8 * i) == t->stack[i];
+    for (size_t i = 0; i < t->words; ++i)
+        ok &= rl_ld32(mem, INSTANCE_WORDS + 4 * i) == t->packet[i];
+    ok &= rl_ld32(mem, INSTANCE_WORDS - 4) == 0x419 && rl_ld32(mem, end) == 0x529;
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    if (p) {
+        const bool decoded = rl_orbis_pm4_run(p, INSTANCE_WORDS, t->words);
+        ok &= t->decode_error ? !decoded && strstr(p->error, t->decode_error) != NULL : decoded && p->packets == 1;
+        rl_orbis_pm4_free(p);
+    } else {
+        ok = false;
+    }
+    c->r[RL_X64_RSP] = top;
+    c->r[RL_X64_RDI] = ok ? 43 : 98;
+    CALL_SLOT(SLOT_EXIT, CODE + 0x830, CODE + 0x818);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
 static const rl_fn_entry g_fns[] = {
     { DTOR_ENTRY, 0x18, 0, dtor_register_probe },
     { DTOR_WORKER, 8, 0, dtor_worker_probe }, { DTOR_CALLBACK, 8, 0, dtor_callback_probe },
@@ -6910,66 +6967,92 @@ TEST(orbis_ps5_agc_indirect_add_register_patches_increment_count_and_preserve_th
     }
 }
 
+static int run_stack_packet(const char *name, const stack_packet_case *t)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOT_MISSING, table_nid(name), "libSceAgc", "libSceAgc" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, 2, NULL, 0);
+    const rl_fn_entry entry = { CODE, 0x10, 0, stack_packet_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    p.entry = CODE;
+    p.gfx10 = true;
+    g_stack_packet = t;
+    const int status = rl_orbis_run(&p);
+    g_stack_packet = NULL;
+    return status;
+}
+
+typedef struct { const char *name; const stack_packet_case *packet; } stack_packet_run;
+
+#ifndef _WIN32
+static int stack_packet_child(void *arg)
+{
+    const stack_packet_run *t = arg;
+    return run_stack_packet(t->name, t->packet);
+}
+#endif
+
+static void check_stack_packet(const char *name, const stack_packet_case *t)
+{
+#ifdef _WIN32
+    CHECK_EQ(run_stack_packet(name, t), 43);
+#else
+    stack_packet_run run = { name, t };
+    char out[2048];
+    const int status = in_child(stack_packet_child, &run, out, sizeof out);
+    if (status != 43)
+        fprintf(stderr, "%s import stack: %s\n", name, out);
+    CHECK_EQ(status, 43);
+#endif
+}
+
+TEST(orbis_ps5_agc_import_stack_acquire)
+{
+    const stack_packet_case t = { .a = { INSTANCE_DCB, 0x1000 },
+        .stack = { UINT64_C(0x1234567800000000), 0x190, 0x200 },
+        .packet = { 0xc0065800 }, .words = 8 };
+    check_stack_packet("sceAgcDcbAcquireMem", &t);
+}
+
+TEST(orbis_ps5_agc_import_stack_release)
+{
+    const stack_packet_case t = { .a = { INSTANCE_DCB, 0x2b },
+        .stack = { [6] = 0x123456789 },
+        .packet = { 0xc0064900, 0x52b }, .words = 8 };
+    check_stack_packet("sceAgcCbReleaseMem", &t);
+}
+
+TEST(orbis_ps5_agc_import_stack_write_data)
+{
+    const stack_packet_case t = { .a = { INSTANCE_DCB, 4, 0, 0, INSTANCE_WORDS + 64, 1 },
+        .stack = { UINT64_C(0x12340000), UINT64_C(0x56780001), 0x9abc0002 },
+        .packet = { 0xc0033700, 0x00100200, 0, 0, 0x12345678 }, .words = 5, .decode_error = "WRITE_DATA writes" };
+    check_stack_packet("sceAgcDcbWriteData", &t);
+}
+
 TEST(orbis_ps5_agc_acquire_builders_feed_the_packet_processor)
 {
-    g_c = boot(NULL);
-    CHECK(g_c != NULL);
-    const uint64_t first = INSTANCE_WORDS + 4, stop = first + 32;
-    const uint64_t record[] = { INSTANCE_WORDS, stop + 4, first, stop };
-    g_c->r[RL_X64_RSP] = INSTANCE_WORDS + 96;
-    rl_st64(rl_orbis_mem(), INSTANCE_WORDS + 104, 0);
-    const struct { const char *builder, *size; uint32_t selector, control; } cases[] = {
-        { "sceAgcDcbAcquireMem", "sceAgcDcbAcquireMemGetSize", 0, 0 },
-        { "sceAgcDcbAcquireMem", "sceAgcDcbAcquireMemGetSize", 0x1000, 0 },
-        { "sceAgcAcbAcquireMem", "sceAgcAcbAcquireMemGetSize", 0x1000, 0x1000 },
-    };
-    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
-        CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
-        rl_st32(rl_orbis_mem(), INSTANCE_WORDS, 0x419);
-        rl_st32(rl_orbis_mem(), stop, 0x529);
-        CHECK_EQ(H0(cases[i].size), 32);
-        CHECK_EQ(H2(cases[i].builder, INSTANCE_DCB, cases[i].selector), first);
-        CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), stop);
-        const uint32_t expect[] = { 0xc0065800u, 0, 0, 0, 0, 0, 0, cases[i].control };
-        uint32_t words[sizeof expect / sizeof expect[0]];
-        CHECK(rl_orbis_read(first, words, sizeof words));
-        CHECK(!memcmp(words, expect, sizeof words));
-        CHECK_EQ(rl_ld32(rl_orbis_mem(), INSTANCE_WORDS), 0x419);
-        CHECK_EQ(rl_ld32(rl_orbis_mem(), stop), 0x529);
-        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
-        CHECK(p != NULL);
-        bool ok = rl_orbis_pm4_run(p, first, 8) && p->packets == 1;
-        rl_orbis_pm4_free(p);
-        CHECK(ok);
-    }
+    CHECK_EQ(H0("sceAgcDcbAcquireMemGetSize"), 32);
+    CHECK_EQ(H0("sceAgcAcbAcquireMemGetSize"), 32);
+    stack_packet_case t = { .a = { INSTANCE_DCB, 0 }, .packet = { 0xc0065800 }, .words = 8 };
+    check_stack_packet("sceAgcDcbAcquireMem", &t);
+    t.a[1] = 0x1000;
+    check_stack_packet("sceAgcDcbAcquireMem", &t);
+    t.packet[7] = 0x1000;
+    check_stack_packet("sceAgcAcbAcquireMem", &t);
 }
 
 TEST(orbis_ps5_agc_release_builder_feeds_the_packet_processor)
 {
-    g_c = boot(NULL);
-    CHECK(g_c != NULL);
-    const uint64_t first = INSTANCE_WORDS + 4, end = first + 32;
-    const uint64_t record[] = { INSTANCE_WORDS, end + 4, first, end };
-    CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
-    g_c->r[RL_X64_RSP] = INSTANCE_WORDS + 96;
-    uint64_t extra[7] = { 0 };
-    CHECK(rl_orbis_write(INSTANCE_WORDS + 96, extra, sizeof extra));
-    rl_st32(rl_orbis_mem(), INSTANCE_WORDS, 0x419);
-    rl_st32(rl_orbis_mem(), end, 0x529);
-    CHECK_EQ(H6("sceAgcCbReleaseMem", INSTANCE_DCB, 0x2b, UINT64_C(0x116677aa00000000),
-                UINT64_C(0x2299bbcc00000000), UINT64_C(0x33aaddff00000000), 0), first);
-    CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), end);
-    const uint32_t expect[] = { 0xc0064900u, 0x52b, 0, 0, 0, 0, 0, 0 };
-    uint32_t words[sizeof expect / sizeof expect[0]];
-    CHECK(rl_orbis_read(first, words, sizeof words));
-    CHECK(!memcmp(words, expect, sizeof words));
-    CHECK_EQ(rl_ld32(rl_orbis_mem(), INSTANCE_WORDS), 0x419);
-    CHECK_EQ(rl_ld32(rl_orbis_mem(), end), 0x529);
-    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
-    CHECK(p != NULL);
-    bool ok = rl_orbis_pm4_run(p, first, 8) && p->packets == 1;
-    rl_orbis_pm4_free(p);
-    CHECK(ok);
+    const stack_packet_case t = { .a = { INSTANCE_DCB, 0x2b, UINT64_C(0x116677aa00000000),
+        UINT64_C(0x2299bbcc00000000), UINT64_C(0x33aaddff00000000) },
+        .packet = { 0xc0064900, 0x52b }, .words = 8 };
+    check_stack_packet("sceAgcCbReleaseMem", &t);
 }
 
 TEST(orbis_ps5_agc_event_builders_emit_measured_packets_with_named_stops)
@@ -7316,43 +7399,19 @@ TEST(orbis_ps5_agc_nop_reserves_without_touching_payload)
 
 TEST(orbis_ps5_agc_dcb_write_data_builder_models_observed_controls)
 {
-    g_c = boot(NULL);
-    CHECK(g_c != NULL);
-    const uint64_t first = INSTANCE_WORDS + 4, source = INSTANCE_WORDS + 64;
-    const uint64_t sp = INSTANCE_WORDS + 96;
-    g_c->r[RL_X64_RSP] = sp;
-    const uint32_t payload[] = { 0x912067ab, 0x878542cf };
-    CHECK(rl_orbis_write(source, payload, sizeof payload));
     for (uint64_t i = 0; i <= 2; ++i)
         CHECK_EQ(H1("sceAgcDcbWriteDataGetSize", i), 16 + 4 * i);
-    const struct { uint32_t a1, a2, count, confirm, control; uint64_t addr; const char *stop; } cases[] = {
-        { 4, 0, 1, 1, 0x00100200, 0, "WRITE_DATA writes" },
-        { 4, 2, 1, 1, 0x04021000, UINT64_C(0x234567800), "unsupported WRITE_DATA control" },
-        { 1, 3, 2, 0, 0x46000000, UINT64_C(0x345678900), "unsupported WRITE_DATA control" },
+    const stack_packet_case cases[] = {
+        { .a = { INSTANCE_DCB, 4, 0, 0, INSTANCE_WORDS + 64, 1 }, .stack = { 0, 1 },
+            .packet = { 0xc0033700, 0x00100200, 0, 0, 0x12345678 }, .words = 5, .decode_error = "WRITE_DATA writes" },
+        { .a = { INSTANCE_DCB, 4, 2, UINT64_C(0x234567800), INSTANCE_WORDS + 64, 1 }, .stack = { 0, 1 },
+            .packet = { 0xc0033700, 0x04021000, 0x34567800, 2, 0x12345678 }, .words = 5, .decode_error = "unsupported WRITE_DATA control" },
+        { .a = { INSTANCE_DCB, 1, 3, UINT64_C(0x345678900), INSTANCE_WORDS + 64, 2 },
+            .packet = { 0xc0043700, 0x46000000, 0x45678900, 3, 0x12345678, 0x878542cf },
+            .words = 6, .decode_error = "unsupported WRITE_DATA control" },
     };
-    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
-        uint64_t end = first + 16 + 4 * cases[i].count;
-        const uint64_t record[] = { INSTANCE_WORDS, end, first, end };
-        const uint64_t extra[] = { 0, 0, cases[i].confirm };
-        CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
-        CHECK(rl_orbis_write(sp, extra, sizeof extra));
-        CHECK_EQ(H6("sceAgcDcbWriteData", INSTANCE_DCB, cases[i].a1, cases[i].a2, cases[i].addr, source, cases[i].count), first);
-        CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), end);
-        uint32_t words[6];
-        CHECK(rl_orbis_read(first, words, (size_t)(end - first)));
-        CHECK_EQ(words[0], 0xc0023700u + ((uint32_t)cases[i].count << 16));
-        CHECK_EQ(words[1], cases[i].control);
-        CHECK_EQ(words[2], (uint32_t)cases[i].addr);
-        CHECK_EQ(words[3], (uint32_t)(cases[i].addr >> 32));
-        CHECK(!memcmp(words + 4, payload, cases[i].count * sizeof payload[0]));
-        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
-        CHECK(p != NULL);
-        bool ok = !rl_orbis_pm4_run(p, first, (end - first) / 4) && strstr(p->error, cases[i].stop) != NULL;
-        if (!ok)
-            fprintf(stderr, "expected %s, got %s\n", cases[i].stop, p->error);
-        rl_orbis_pm4_free(p);
-        CHECK(ok);
-    }
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i)
+        check_stack_packet("sceAgcDcbWriteData", &cases[i]);
 }
 
 static bool record_agc_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet,

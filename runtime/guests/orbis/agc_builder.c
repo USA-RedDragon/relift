@@ -422,10 +422,8 @@ uint64_t h_sceAgcAcbAcquireMem(rl_orbis_call *k)
 uint64_t h_sceAgcDcbAcquireMem(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbAcquireMem";
-    uint64_t sp = k->c->r[RL_X64_RSP];
     uint32_t poll;
-    if (!sp || sp > UINT64_MAX - 8 || !rl_orbis_guest_accessible(sp + 8, sizeof poll, RL_VM_R) ||
-        !rl_orbis_read(sp + 8, &poll, sizeof poll))
+    if (!rl_orbis_import_stack_read(k, &poll, sizeof poll))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unreadable poll interval argument");
     uint64_t selector = k->a[1];
     if ((selector != 0 && selector != 0x1000) || (uint32_t)k->a[2] || (uint32_t)k->a[3] || k->a[4] || k->a[5] || poll)
@@ -453,9 +451,8 @@ uint64_t h_sceAgcDcbAcquireMemGetSize(rl_orbis_call *k)
 uint64_t h_sceAgcCbReleaseMem(rl_orbis_call *k)
 {
     const char *name = "sceAgcCbReleaseMem";
-    uint64_t sp = k->c->r[RL_X64_RSP], extra[6];
-    if (!sp || sp > UINT64_MAX - 8 || !rl_orbis_guest_accessible(sp + 8, sizeof extra, RL_VM_R) ||
-        !rl_orbis_read(sp + 8, extra, sizeof extra))
+    uint64_t extra[6];
+    if (!rl_orbis_import_stack_read(k, extra, sizeof extra))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unreadable stack arguments");
     for (unsigned i = 0; i < sizeof extra / sizeof extra[0]; ++i)
         if (extra[i])
@@ -509,9 +506,8 @@ uint64_t h_sceAgcAcbEventWriteGetSize(rl_orbis_call *k)
 uint64_t h_sceAgcDcbWriteData(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbWriteData";
-    uint64_t sp = k->c->r[RL_X64_RSP], flags[2];
-    if (!sp || sp > UINT64_MAX - 8 || !rl_orbis_guest_accessible(sp + 8, sizeof flags, RL_VM_R) ||
-        !rl_orbis_read(sp + 8, flags, sizeof flags))
+    uint64_t flags[2];
+    if (!rl_orbis_import_stack_read(k, flags, sizeof flags))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unreadable stack arguments");
     unsigned first = (uint8_t)k->a[1], second = (uint8_t)k->a[2], count = (uint32_t)k->a[5];
     unsigned increment = (uint8_t)flags[0], confirm = (uint8_t)flags[1];

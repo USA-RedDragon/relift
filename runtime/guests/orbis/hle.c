@@ -125,6 +125,16 @@ bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm)
     return true;
 }
 
+/** Reads a contiguous prefix of the System V stack arguments for an import.
+ * call_import has already popped the return address: RSP is argument seven.
+ * Supply the bytes consumed by the ABI, including intervening slot padding.
+ */
+bool rl_orbis_import_stack_read(const rl_orbis_call *k, void *dst, size_t n)
+{
+    const uint64_t sp = k->c ? k->c->r[RL_X64_RSP] : 0;
+    return sp && rl_orbis_guest_accessible(sp, n, RL_VM_R) && rl_orbis_read(sp, dst, n);
+}
+
 static bool agc_read(uint64_t addr, void *dst, size_t n)
 {
     return rl_orbis_image_gpu_access(addr, n, RL_ORBIS_PROT_GPU_READ) &&
