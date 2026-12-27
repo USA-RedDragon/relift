@@ -35,10 +35,11 @@ const R6: Reg = Reg(21);
 const REPC: Reg = Reg(22);
 const STEPI0: Reg = Reg(23);
 const STEPJ0: Reg = Reg(24);
+const FLAGS: Reg = Reg(25);
 
 /// Control register slots. The architectural field widths are enforced by the model.
 pub fn registers() -> RegFile {
-    static DECLS: [RegDecl; 25] = [
+    static DECLS: [RegDecl; 26] = [
         RegDecl {
             name: "ps0",
             width: Width::W16,
@@ -139,8 +140,44 @@ pub fn registers() -> RegFile {
             name: "stepj0",
             width: Width::W16,
         },
+        RegDecl {
+            name: "flags",
+            width: Width::W16,
+        },
     ];
     RegFile::new("teak", &DECLS)
+}
+
+fn branch(
+    b: &mut Builder,
+    next: Next,
+    address: u128,
+    relative: u128,
+    mask: u128,
+    clear: bool,
+) -> Next {
+    let Next::Const(not_taken) = next else {
+        unreachable!()
+    };
+    let taken = (address as u64 + relative as u64 * not_taken) & 0x3ffff;
+    if mask == 0 {
+        return Next::Const(taken);
+    }
+    let flags = b.get(FLAGS);
+    let test = b.konst(Width::W16, mask);
+    let bits = b.and(flags, test);
+    let zero = b.konst(Width::W16, 0);
+    let op = if clear {
+        relift_ir::CmpOp::Eq
+    } else {
+        relift_ir::CmpOp::Ne
+    };
+    let cond = b.cmp(op, bits, zero);
+    Next::Select {
+        cond,
+        taken,
+        not_taken,
+    }
 }
 
 fn write(b: &mut Builder, reg: Reg, bits: u128) {
@@ -163,13 +200,14 @@ pub fn lift_words(pc: u32, words: &[u16]) -> Result<Block, u16> {
         _ => return Err(word),
     };
     let mut b = Builder::new(registers(), Width::W32, u64::from(pc));
-    if !control::control(&mut b, id, raw) {
+    let mut next = Next::Const(u64::from(pc.wrapping_add(len as u32) & 0x3ffff));
+    if !control::control(&mut b, id, raw, &mut next) {
         return Err(word);
     }
     Ok(b.finish(
         len as u32,
         Exit {
-            next: Next::Const(u64::from(pc.wrapping_add(len as u32) & 0x3ffff)),
+            next,
             flow: Flow::Jump,
         },
     ))

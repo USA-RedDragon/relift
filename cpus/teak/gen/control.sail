@@ -26,6 +26,12 @@ register REPC : bits(16)
 register STEPI0 : bits(16)
 register STEPJ0 : bits(16)
 
+register FLAGS : bits(16)
+val Branch : (bits(18), bits(1), bits(4), bits(96), bits(96), bits(16)) -> unit
+val branch : (bits(18), bits(1), bits(4)) -> unit
+function branch(address, relative, cc) = Branch(address, relative, cc, 0x004 @ 0x003 @ 0x002 @ 0x002 @ 0x003 @ 0x001 @ 0x001 @ 0x000,
+    0x400 @ 0x200 @ 0x200 @ 0x100 @ 0x0c0 @ 0x020 @ 0x010 @ 0x008, 0x309d)
+
 val execute : instruction -> unit
 scattered function execute
 function clause execute(T000_nop()) = ()
@@ -55,4 +61,6 @@ function clause execute(T232_mov_r6(x)) = R6 = x
 function clause execute(T233_mov_repc(x)) = REPC = x
 function clause execute(T234_mov_stepi0(x)) = STEPI0 = x
 function clause execute(T235_mov_stepj0(x)) = STEPJ0 = x
+function clause execute(T104_br(low, high, cc)) = branch(high @ low, 0b0, cc)
+function clause execute(T105_brr(off, cc)) = branch(sign_extend(off, 18), 0b1, cc)
 end execute

@@ -15,12 +15,12 @@ int main(void) {
     while (scanf("%u", &word) == 1) {
         if (word > 65535 || !cases[word]) return 1;
         rl_ctx c = {0};
-        enum { slots = 25 };
+        enum { slots = 26 };
         unsigned values[2 * slots + 1];
         for (unsigned i = 0; i < 2 * slots + 1; i++) if (scanf("%u", &values[i]) != 1) return 2;
         for (unsigned i = 0; i < slots; i++) c.x[i] = values[i];
         target = 0;
-        if (cases[word](&c, mem) != RL_OK || target != word * 2 + values[2 * slots]) return 3;
+        if (cases[word](&c, mem) != RL_OK || target != values[2 * slots]) return 3;
         for (unsigned i = 0; i < slots; i++) {
             if (c.x[i] != values[slots + i]) {
                 fprintf(stderr, "%04x slot %u: expected %u, got %llu\n", word, i, values[slots+i], (unsigned long long)c.x[i]);
@@ -30,5 +30,5 @@ int main(void) {
         ++rows;
     }
     printf("%u random states compared\n", rows);
-    return rows != 22984;
+    return rows != 24008;
 }

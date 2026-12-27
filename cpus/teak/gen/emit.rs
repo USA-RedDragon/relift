@@ -80,30 +80,32 @@ fn main() {
     let dir = PathBuf::from(std::env::args_os().nth(1).unwrap());
     let blocks: Vec<_> = (0..=u16::MAX)
         .filter(|&word| {
-            matches!(
-                decode(word),
-                Some((
-                    0
-                    | 120..=127
-                    | 166
-                    | 167
-                    | 207..=210
-                    | 212
-                    | 232..=235
-                    | 237
-                    | 307..=309
-                    | 314..=316,
-                    _,
-                    _,
-                ))
-            )
+            matches!(word & 0xfff0, 0x5020 | 0x53e0 | 0x5400 | 0x57e0)
+                || matches!(
+                    decode(word),
+                    Some((
+                        0
+                        | 104
+                        | 120..=127
+                        | 166
+                        | 167
+                        | 207..=210
+                        | 212
+                        | 232..=235
+                        | 237
+                        | 307..=309
+                        | 314..=316,
+                        _,
+                        _,
+                    ))
+                )
         })
         .map(|word| {
-            let imm = word.wrapping_mul(0x91af) ^ 0xaaaa;
+            let imm = word.wrapping_mul(0x91af) ^ 0xaaaa | 1;
             let block = Check
                 .lift(
                     &[word.to_le_bytes(), imm.to_le_bytes()].concat(),
-                    u64::from(word) * 2,
+                    u64::from(word) * 4,
                 )
                 .unwrap();
             block.verify().unwrap();

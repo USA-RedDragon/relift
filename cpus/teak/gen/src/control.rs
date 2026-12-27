@@ -11,8 +11,34 @@ use std::fmt::Write;
 struct Teak;
 
 impl Cpu for Teak {
-    fn cut(_: &mut Gen<'_, Self>, _: &str, _: &[V], _: Option<u32>) -> R<Option<V>> {
-        Ok(None)
+    fn cut(g: &mut Gen<'_, Self>, name: &str, args: &[V], _: Option<u32>) -> R<Option<V>> {
+        if name != "Branch" {
+            return Ok(None);
+        }
+        let [
+            address,
+            relative,
+            cc,
+            V::Bits(_, lo),
+            V::Bits(_, hi),
+            V::Bits(_, invert),
+        ] = args
+        else {
+            panic!("branch arguments")
+        };
+        g.used_cut.insert("Branch");
+        let addr = g.sx(address)?;
+        let rel = g.sx(relative)?;
+        let code = g.sx(cc)?;
+        g.effect(format!("let table = [{lo:#x}u128, {hi:#x}u128];"));
+        g.effect(format!(
+            "let mask = table[({code} >> 3) as usize] >> (12 * ({code} & 7)) & 0xfff;"
+        ));
+        g.effect(format!("let clear = {invert:#x}u128 >> {code} & 1 != 0;"));
+        g.effect(format!(
+            "*next = branch(b, *next, {addr}, {rel}, mask, clear);"
+        ));
+        Ok(Some(V::Unit))
     }
 
     fn assign_reg(g: &mut Gen<'_, Self>, name: &str, value: &V) -> Option<R<()>> {
@@ -55,7 +81,7 @@ pub fn generate() -> String {
     model.load_text(include_str!("../teak.sail"));
     model.load_text(include_str!("../control.sail"));
     let mut out = String::from(
-        "use super::*;\n\npub(super) fn control(b: &mut Builder, id: usize, word: u32) -> bool {\n    let w = u128::from(word);\n    match id {\n",
+        "use super::*;\n\npub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) -> bool {\n    let w = u128::from(word);\n    match id {\n",
     );
     for bits in [16, 32] {
         let rows = model.decode_rows(&format!("encdec{bits}"), bits).unwrap();
@@ -66,7 +92,7 @@ pub fn generate() -> String {
                 panic!("constructor")
             };
             let id = ctor[1..4].parse::<usize>().unwrap();
-            if !matches!(id, 0 | 120..=127 | 166 | 167 | 207..=210 | 212 | 232..=235 | 237 | 307..=309 | 314..=316)
+            if !matches!(id, 0 | 104 | 105 | 120..=127 | 166 | 167 | 207..=210 | 212 | 232..=235 | 237 | 307..=309 | 314..=316)
             {
                 continue;
             }

@@ -1,9 +1,18 @@
 use super::*;
 
-pub(super) fn control(b: &mut Builder, id: usize, word: u32) -> bool {
+pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) -> bool {
     let w = u128::from(word);
     match id {
         0 => {}
+        105 => {
+            let s1: u128 = (w >> 4) & 0x7f;
+            let s2: u128 = w & 0xf;
+            let s3: u128 = rt::sext(s1, 7, 18);
+            let table = [0x4003002002003001001000u128, 0x4002002001000c0020010008u128];
+            let mask = table[(s2 >> 3) as usize] >> (12 * (s2 & 7)) & 0xfff;
+            let clear = 0x309du128 >> s2 & 1 != 0;
+            *next = branch(b, *next, s3, 0x1u128, mask, clear);
+        }
         120 => {
             let s1: u128 = w & 0x3;
             write(b, PS0, s1);
@@ -96,6 +105,16 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32) -> bool {
             write(b, PE0, 0x0u128);
             write(b, P1, 0x0u128);
             write(b, PE1, 0x0u128);
+        }
+        104 => {
+            let s1: u128 = (w >> 20) & 0x3;
+            let s2: u128 = (w >> 16) & 0xf;
+            let s3: u128 = w & 0xffff;
+            let s4: u128 = (s1 << 16) | s3;
+            let table = [0x4003002002003001001000u128, 0x4002002001000c0020010008u128];
+            let mask = table[(s2 >> 3) as usize] >> (12 * (s2 & 7)) & 0xfff;
+            let clear = 0x309du128 >> s2 & 1 != 0;
+            *next = branch(b, *next, s4, 0x0u128, mask, clear);
         }
         232 => {
             let s1: u128 = w & 0xffff;
