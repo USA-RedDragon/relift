@@ -1,0 +1,14 @@
+# Raw Orbis file-descriptor transfers
+
+The AMD64 trap dispatches ordinary and vectored I/O on guest descriptors. Transfers use the opened host object, not a host descriptor number supplied by the guest. Vector copyout touches only bytes transferred. The `fstat` result uses the existing 120-byte pre-inode64 encoder. `ftruncate` changes actual file length; a read-only descriptor is not writable. Positional calls use the supplied offset without changing the descriptor cursor on POSIX. Windows does not emulate positional transfers by temporarily moving a shared file cursor.
+
+`dup` and `dup2` share the open file description, including directory iteration state; the duplicate has its own close-on-exec flag. Guest `F_GETFD` and `F_SETFD` do not change host inheritance. On POSIX, `F_SETFL` changes append and nonblocking on owned descriptions only; inherited host streams are not changed. Guest exec, advisory locks, signal ownership, read-ahead, and remaining `fcntl` modes are not supplied by this change.
+
+The authored PS4 and PS5 fixtures use both trap exits, a short positioned scatter, exact stat size and output bounds, file length and cursor, close and descriptor reuse, independent `FD_CLOEXEC`, and duplicate replacement and lifetime. Tests used Linux hosts, not console hardware.
+
+Sources are FreeBSD 11.0 at `8d2708de5d6112a492744d367cfdfb8fd219227a` (BSD):
+
+- Scalar and vector I/O: [`sys/kern/sys_generic.c:190–344`](https://github.com/freebsd/freebsd-src/blob/8d2708de5d6112a492744d367cfdfb8fd219227a/sys/kern/sys_generic.c#L190-L344) and [`403–557`](https://github.com/freebsd/freebsd-src/blob/8d2708de5d6112a492744d367cfdfb8fd219227a/sys/kern/sys_generic.c#L403-L557).
+- Truncation and seek: [`sys/kern/sys_generic.c:619–657`](https://github.com/freebsd/freebsd-src/blob/8d2708de5d6112a492744d367cfdfb8fd219227a/sys/kern/sys_generic.c#L619-L657) and [`sys/kern/vfs_syscalls.c:1790–1810`](https://github.com/freebsd/freebsd-src/blob/8d2708de5d6112a492744d367cfdfb8fd219227a/sys/kern/vfs_syscalls.c#L1790-L1810).
+- Duplicate and flags: [`sys/kern/kern_descrip.c:372–392`](https://github.com/freebsd/freebsd-src/blob/8d2708de5d6112a492744d367cfdfb8fd219227a/sys/kern/kern_descrip.c#L372-L392), [`480–570`](https://github.com/freebsd/freebsd-src/blob/8d2708de5d6112a492744d367cfdfb8fd219227a/sys/kern/kern_descrip.c#L480-L570), [`809–845`](https://github.com/freebsd/freebsd-src/blob/8d2708de5d6112a492744d367cfdfb8fd219227a/sys/kern/kern_descrip.c#L809-L845), and [`sys/sys/fcntl.h:217–249`](https://github.com/freebsd/freebsd-src/blob/8d2708de5d6112a492744d367cfdfb8fd219227a/sys/sys/fcntl.h#L217-L249).
+- File statistics: [`sys/kern/kern_descrip.c:1314–1347`](https://github.com/freebsd/freebsd-src/blob/8d2708de5d6112a492744d367cfdfb8fd219227a/sys/kern/kern_descrip.c#L1314-L1347) and [`sys/sys/stat.h:122–150`](https://github.com/freebsd/freebsd-src/blob/8d2708de5d6112a492744d367cfdfb8fd219227a/sys/sys/stat.h#L122-L150).

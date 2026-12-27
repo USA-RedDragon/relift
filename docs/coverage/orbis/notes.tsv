@@ -5,6 +5,8 @@ table	status	ids	note
 syscalls	n/a	537 589	the wiki says these always return ENOSYS on retail consoles (devkit only at most)
 syscalls	partial	5	only the read-only /app0 folder opens; every other absolute path is refused
 syscalls	partial	54	every request on an open descriptor returns ENOTTY
+syscalls	partial	92	Descriptor duplication and close-on-exec flags work; append and nonblocking status on owned POSIX descriptors work. Advisory locking, owner/signal commands, read-ahead, inherited stream changes and Windows status flags are not modeled.
+syscalls	partial	289 476	Raw positioned I/O preserves the descriptor offset on POSIX; Windows requires an independent, access-checked host file handle and stops. Native direct-memory and device behavior is not claimed.
 syscalls	partial	75	the range and advice are checked, the advice itself has no effect
 syscalls	partial	209	open descriptors always report the requested events ready, without waiting
 syscalls	partial	416	handlers run only for signals the program raises itself

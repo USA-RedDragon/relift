@@ -28,12 +28,19 @@ _Noreturn void rl_orbis_stop_import_args_detail(const uint64_t args[6], const ch
 void rl_orbis_sce_fs_mount(const char *app0);
 /** Installs a host descriptor and optional owned state, or returns -1. */
 int rl_orbis_fd_install(int host, bool sce_writable, void *data, void (*drop)(void *));
+int rl_orbis_fd_install_flags(int host, bool sce_writable, bool cloexec, void *data, void (*drop)(void *));
+int64_t rl_orbis_sys_dup(rl_orbis_call *k, bool fixed);
+int64_t rl_orbis_sys_fcntl(rl_orbis_call *k);
 /** Visits a descriptor under its table lock. The callback must not reenter the table. */
 int64_t rl_orbis_fd_visit(int fd, int64_t (*visit)(int, void *, void *), void *arg);
 /** Takes a private reference to the current descriptor; caller closes it. */
 int rl_orbis_fd_dup(int fd);
 int64_t rl_orbis_sys_gettimeofday(rl_orbis_call *k);
 int64_t rl_orbis_sys_pread(rl_orbis_call *k);
+int64_t rl_orbis_sys_transfer(rl_orbis_call *k, bool output, bool vector, bool positional);
+int64_t rl_orbis_sys_lseek(rl_orbis_call *k);
+int64_t rl_orbis_sys_ftruncate(rl_orbis_call *k);
+int64_t rl_orbis_sys_fstat(rl_orbis_call *k);
 /** Releases a guest descriptor, returning a FreeBSD errno or zero. */
 int rl_orbis_fd_close(int fd);
 int rl_orbis_fd_limit(void);

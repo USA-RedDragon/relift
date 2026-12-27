@@ -637,7 +637,7 @@ uint64_t h_sceKernelOpen(rl_orbis_call *k)
     }
     if (!e && writable)
         e = stat_type(b) == 0100000 ? download_writable_file(h, (flags & FB_O_TRUNC) != 0) : RL_ORBIS_EISDIR;
-    int fd = e ? -1 : rl_orbis_fd_install(h, writable, d, d ? drop_dir : NULL);
+    int fd = e ? -1 : rl_orbis_fd_install_flags(h, writable, (flags & FB_O_CLOEXEC) != 0, d, d ? drop_dir : NULL);
     if (fd < 0) {
         free(d);
         close(h);
@@ -692,18 +692,20 @@ uint64_t h_stat(rl_orbis_call *k)
     return e ? rl_orbis_fail(e) : 0;
 }
 
-uint64_t h_sceKernelFstat(rl_orbis_call *k)
+int64_t rl_orbis_sys_fstat(rl_orbis_call *k)
 {
     int h = rl_orbis_fd_dup((int32_t)k->a[0]);
     if (h < 0)
-        return rl_orbis_sce_error(guest_errno(errno));
+        return -guest_errno(errno);
     uint8_t b[STAT_BYTES] = { 0 };
     int e = copy_stat(fd_handle(h), b, false);
     close(h);
     if (!e && (!rl_orbis_guest_accessible(k->a[1], sizeof b, RL_VM_W) || !rl_orbis_write(k->a[1], b, sizeof b)))
         e = RL_ORBIS_EFAULT;
-    return rl_orbis_sce_error(e);
+    return -e;
 }
+
+uint64_t h_sceKernelFstat(rl_orbis_call *k) { return rl_orbis_sce_error((int)-rl_orbis_sys_fstat(k)); }
 
 static int positional_handle(int fd)
 {

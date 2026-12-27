@@ -6082,6 +6082,147 @@ static void raw_fd_contract(bool ps5)
 TEST(orbis_ps5_raw_fd_reports_table_limit_syncs_and_releases_file) { raw_fd_contract(true); }
 TEST(orbis_ps4_raw_fd_reports_table_limit_syncs_and_releases_file) { raw_fd_contract(false); }
 
+#ifndef _WIN32
+static bool raw_io_result(uint64_t nr, uint64_t fd, uint64_t buf, uint64_t count, uint64_t off, int64_t expected)
+{
+    g_c->r[RL_X64_RAX] = nr;
+    g_c->r[RL_X64_RDI] = fd;
+    g_c->r[RL_X64_RSI] = buf;
+    g_c->r[RL_X64_RDX] = count;
+    g_c->r[RL_X64_R10] = off;
+    g_c->cf = expected >= 0;
+    return rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL) == RL_OK &&
+           g_c->cf == (expected < 0) && g_c->r[RL_X64_RAX] == (uint64_t)(expected < 0 ? -expected : expected);
+}
+
+static void raw_io_contract(bool ps5)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-raw-io-XXXXXX"));
+    char path[PATH_MAX];
+    CHECK(snprintf(path, sizeof path, "%s/data", dir.path) < (int)sizeof path);
+    g_c = boot_profile(dir.path, ps5);
+    CHECK(g_c != NULL);
+    int host = open(path, O_CREAT | O_RDWR | O_EXCL | O_CLOEXEC, 0600);
+    CHECK(host >= 0);
+    int fd = rl_orbis_fd_install(host, true, NULL, NULL);
+    CHECK(fd >= 0);
+    uint64_t first = DATA + 0x100, second = DATA + 0x200, vec = DATA + 0x300, stat_out = DATA + 0x400;
+    const uint64_t iov[] = { first, 2, second, 3 };
+    CHECK(rl_orbis_write(vec, iov, sizeof iov));
+    CHECK(rl_orbis_write(first, "AB!!!", 5));
+    CHECK(rl_orbis_write(second, "CDE!!", 5));
+    CHECK(raw_io_result(4, fd, CODE, 2, 0, 2));
+    CHECK(raw_io_result(121, fd, vec, 2, 0, 5));
+    CHECK(raw_io_result(476, fd, first, 2, 0, 2));
+    CHECK(raw_io_result(478, fd, 0, 1, 0, 7));
+    CHECK(raw_io_result(480, fd, 5, 0, 0, 0));
+    const uint64_t canary = UINT64_C(0xabcdef1029384756);
+    CHECK(rl_orbis_write(stat_out + 120, &canary, sizeof canary));
+    CHECK(raw_io_result(189, fd, stat_out, 0, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(stat_out + 72), 5);
+    CHECK_EQ(rl_orbis_ld64(stat_out + 120), canary);
+    CHECK(raw_io_result(289, fd, vec, 2, 1, 4));
+    char got[5];
+    CHECK(rl_orbis_read(first, got, sizeof got));
+    CHECK(!memcmp(got, "BA!!!", sizeof got));
+    CHECK(rl_orbis_read(second, got, sizeof got));
+    CHECK(!memcmp(got, "BCE!!", sizeof got));
+    CHECK(raw_io_result(478, fd, 0, 1, 0, 7));
+    CHECK(raw_io_result(478, fd, 0, 0, 0, 0));
+    CHECK(raw_io_result(120, fd, vec, 2, 0, 5));
+    CHECK(rl_orbis_read(second, got, sizeof got));
+    CHECK(!memcmp(got, "ABC!!", sizeof got));
+    CHECK(raw_io_result(3, fd, first, 1, 0, 0));
+    CHECK(raw_io_result(478, fd, 4, 0, 0, 4));
+    CHECK(raw_io_result(3, fd, first, 2, 0, 1));
+    CHECK(rl_orbis_read(first, got, sizeof got));
+    CHECK_EQ(got[0], 'C');
+    CHECK(raw_io_result(3, fd, CODE, 1, 0, -RL_ORBIS_EFAULT));
+    CHECK(raw_io_result(4, fd, UINT64_MAX, 1, 0, -RL_ORBIS_EFAULT));
+    CHECK(raw_io_result(189, fd, CODE, 0, 0, -RL_ORBIS_EFAULT));
+    CHECK(raw_io_result(120, fd, UINT64_MAX, 1, 0, -RL_ORBIS_EFAULT));
+    CHECK(raw_io_result(121, fd, vec, 1025, 0, -RL_ORBIS_EINVAL));
+    CHECK(raw_io_result(289, fd, vec, 2, UINT64_MAX, -RL_ORBIS_EINVAL));
+    CHECK(raw_io_result(476, fd, first, 1, UINT64_MAX, -RL_ORBIS_EINVAL));
+    CHECK(raw_io_result(478, fd, 0, 99, 0, -RL_ORBIS_EINVAL));
+    CHECK(raw_io_result(480, fd, UINT64_MAX, 0, 0, -RL_ORBIS_EINVAL));
+    CHECK_EQ(rl_orbis_fd_close(fd), 0);
+    const uint32_t ids[] = { 3, 4, 120, 121, 189, 289, 476, 478, 480 };
+    for (size_t i = 0; i < sizeof ids / sizeof *ids; ++i)
+        CHECK(raw_io_result(ids[i], fd, first, 1, 0, -RL_ORBIS_EBADF));
+}
+
+TEST(orbis_ps5_raw_guest_descriptor_io) { raw_io_contract(true); }
+TEST(orbis_ps4_raw_guest_descriptor_io) { raw_io_contract(false); }
+
+static void raw_duplicate_contract(bool ps5)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-raw-dup-XXXXXX"));
+    char path[PATH_MAX];
+    CHECK(snprintf(path, sizeof path, "%s/file", dir.path) < (int)sizeof path);
+    g_c = boot_profile(dir.path, ps5);
+    CHECK(g_c != NULL);
+    int host = open(path, O_CREAT | O_RDWR | O_EXCL | O_CLOEXEC, 0600);
+    CHECK(host >= 0);
+    CHECK_EQ(write(host, "abc", 3), 3);
+    CHECK_EQ(lseek(host, 0, SEEK_SET), 0);
+    int fd = rl_orbis_fd_install(host, true, NULL, NULL);
+    CHECK_EQ(fd, 3);
+    CHECK(raw_io_result(92, fd, 1, 0, 0, 0));
+    CHECK(raw_io_result(92, fd, 2, 1, 0, 0));
+    CHECK(raw_io_result(41, fd, 0, 0, 0, 4));
+    CHECK(raw_io_result(92, fd, 1, 0, 0, 1));
+    CHECK(raw_io_result(92, 4, 1, 0, 0, 0));
+    CHECK(raw_io_result(92, fd, 17, 7, 0, 7));
+    CHECK(raw_io_result(92, 7, 1, 0, 0, 1));
+    const int independent = open(path, O_RDONLY | O_CLOEXEC);
+    CHECK(independent >= 0);
+    const int independent_fd = rl_orbis_fd_install(independent, false, NULL, NULL);
+    CHECK_EQ(independent_fd, 5);
+    CHECK(raw_io_result(478, independent_fd, 2, 0, 0, 2));
+    CHECK(raw_io_result(90, fd, independent_fd, 0, 0, independent_fd));
+    CHECK(raw_io_result(478, independent_fd, 0, 1, 0, 0));
+    CHECK(raw_io_result(90, fd, 7, 0, 0, 7));
+    CHECK(raw_io_result(92, 7, 1, 0, 0, 0));
+    CHECK(raw_io_result(90, fd, fd, 0, 0, fd));
+    CHECK(raw_io_result(92, fd, 1, 0, 0, 1));
+    CHECK(raw_io_result(92, fd, 3, 0, 0, 2));
+    CHECK(raw_io_result(92, 7, 4, 12, 0, 0));
+    CHECK(raw_io_result(92, fd, 3, 0, 0, 14));
+    CHECK(raw_io_result(92, fd, 4, 0, 0, 0));
+    CHECK(raw_io_result(92, 4, 3, 0, 0, 2));
+    CHECK(raw_io_result(3, 7, DATA, 1, 0, 1));
+    CHECK(raw_io_result(478, fd, 0, 1, 0, 1));
+    CHECK_EQ(rl_orbis_fd_close(fd), 0);
+    CHECK(raw_io_result(3, 4, DATA, 2, 0, 2));
+    char got[2];
+    CHECK(rl_orbis_read(DATA, got, sizeof got));
+    CHECK(!memcmp(got, "bc", sizeof got));
+    CHECK(raw_io_result(41, fd, 0, 0, 0, -RL_ORBIS_EBADF));
+    CHECK(raw_io_result(90, 4, 1024, 0, 0, -RL_ORBIS_EBADF));
+    CHECK(raw_io_result(92, 4, 0, 1024, 0, -RL_ORBIS_EINVAL));
+    CHECK_EQ(rl_orbis_fd_close(4), 0);
+    CHECK_EQ(rl_orbis_fd_close(7), 0);
+    CHECK_EQ(rl_orbis_fd_close(independent_fd), 0);
+    CHECK(rl_orbis_write(DATA, "/app0", sizeof "/app0"));
+    const uint64_t root = H3("sceKernelOpen", DATA, 0x120000, 0);
+    CHECK_EQ(root, 3);
+    CHECK(raw_io_result(92, root, 1, 0, 0, 1));
+    CHECK(raw_io_result(41, root, 0, 0, 0, 4));
+    CHECK_EQ(H1("sceKernelClose", root), 0);
+    CHECK_EQ(H3("sceKernelGetdents", 4, DATA, 128), 16);
+    char name[5];
+    CHECK(rl_orbis_read(DATA + 8, name, sizeof name));
+    CHECK(!memcmp(name, "file", sizeof name));
+    CHECK_EQ(rl_orbis_fd_close(4), 0);
+}
+
+TEST(orbis_ps5_raw_descriptor_duplication) { raw_duplicate_contract(true); }
+TEST(orbis_ps4_raw_descriptor_duplication) { raw_duplicate_contract(false); }
+#endif
+
 static uint64_t scratch(void)
 {
     uint64_t a = rl_orbis_kernel_alloc(RL_ORBIS_PAGE);

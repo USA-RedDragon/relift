@@ -38,7 +38,7 @@ enum { FB_POLLIN = 1, FB_POLLPRI = 2, FB_POLLOUT = 4, FB_POLLRDNORM = 0x40, FB_P
 
 typedef struct fd_slot {
     int host;
-    bool used, sce_writable;
+    bool used, sce_writable, owned, inherited, cloexec;
     void *data;
     void (*drop)(void *data);
 } fd_slot;
@@ -85,13 +85,26 @@ uint64_t rl_orbis_fail(int e)
 
 uint64_t rl_orbis_fail_host(int host_errno) { return rl_orbis_fail(rl_orbis_errno_from_host(host_errno)); }
 
-static int drop_slot(fd_slot s, int fd)
+static fd_slot take_slot(int fd)
+{
+    fd_slot s = g_fds[fd];
+    g_fds[fd] = (fd_slot){ .host = -1 };
+    if (s.drop)
+        for (int i = 0; i < MAX_FDS; i++)
+            if (g_fds[i].used && g_fds[i].drop == s.drop && g_fds[i].data == s.data) {
+                s.drop = NULL;
+                break;
+            }
+    return s;
+}
+
+static int drop_slot(fd_slot s)
 {
     if (!s.used)
         return RL_ORBIS_EBADF;
     if (s.drop)
         s.drop(s.data);
-    return fd >= 3 && close(s.host) ? rl_orbis_errno_from_host(errno) : 0;
+    return s.owned && close(s.host) ? rl_orbis_errno_from_host(errno) : 0;
 }
 
 int rl_orbis_fs_init(const char *app0)
@@ -100,10 +113,10 @@ int rl_orbis_fs_init(const char *app0)
     pthread_mutex_lock(&g_lock);
     free(g_app0);
     g_app0 = app0 ? strdup(app0) : NULL;
-    for (int i = 0; i < MAX_FDS; i++) {
-        (void)drop_slot(g_fds[i], i);
-        g_fds[i] = (fd_slot){ .host = i < 3 ? i : -1, .used = i < 3 };
-    }
+    for (int i = 0; i < MAX_FDS; i++)
+        (void)drop_slot(take_slot(i));
+    for (int i = 0; i < 3; i++)
+        g_fds[i] = (fd_slot){ .host = i, .used = true, .sce_writable = i != 0, .inherited = true };
     pthread_mutex_unlock(&g_lock);
     return 0;
 }
@@ -113,10 +126,8 @@ void rl_orbis_fs_reset(void)
     rl_orbis_download_mount_configure(NULL, 0);
     rl_orbis_sce_fs_mount(NULL);
     pthread_mutex_lock(&g_lock);
-    for (int i = 3; i < MAX_FDS; i++) {
-        (void)drop_slot(g_fds[i], i);
-        g_fds[i] = (fd_slot){ .host = -1 };
-    }
+    for (int i = 0; i < MAX_FDS; i++)
+        (void)drop_slot(take_slot(i));
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -130,6 +141,15 @@ static int host_fd(int fd)
     return h;
 }
 
+static int duplicate_host(int fd)
+{
+#ifdef _WIN32
+    return dup(fd);
+#else
+    return fcntl(fd, F_DUPFD_CLOEXEC, 0);
+#endif
+}
+
 static int fd_dup(int fd, bool sce_write)
 {
     if (fd < 0 || fd >= MAX_FDS) {
@@ -138,13 +158,9 @@ static int fd_dup(int fd, bool sce_write)
     }
     pthread_mutex_lock(&g_lock);
     int h = -1;
-    if (g_fds[fd].used && (!sce_write || fd == 1 || fd == 2 || g_fds[fd].sce_writable)) {
-#ifdef _WIN32
-        h = dup(g_fds[fd].host);
-#else
-        h = fcntl(g_fds[fd].host, F_DUPFD_CLOEXEC, 0);
-#endif
-    } else
+    if (g_fds[fd].used && (!sce_write || g_fds[fd].sce_writable))
+        h = duplicate_host(g_fds[fd].host);
+    else
         errno = EBADF;
     int saved = errno;
     pthread_mutex_unlock(&g_lock);
@@ -171,18 +187,24 @@ int rl_orbis_fd_sync(int fd)
     return -error;
 }
 
-int rl_orbis_fd_install(int h, bool sce_writable, void *data, void (*drop)(void *))
+int rl_orbis_fd_install_flags(int h, bool sce_writable, bool cloexec, void *data, void (*drop)(void *))
 {
     pthread_mutex_lock(&g_lock);
     int fd = -1;
-    for (int i = 3; i < MAX_FDS; i++)
+    for (int i = 0; i < MAX_FDS; i++)
         if (!g_fds[i].used) {
-            g_fds[i] = (fd_slot){ h, true, sce_writable, data, drop };
+            g_fds[i] = (fd_slot){ .host = h, .used = true, .sce_writable = sce_writable, .owned = true,
+                                  .cloexec = cloexec, .data = data, .drop = drop };
             fd = i;
             break;
         }
     pthread_mutex_unlock(&g_lock);
     return fd;
+}
+
+int rl_orbis_fd_install(int h, bool sce_writable, void *data, void (*drop)(void *))
+{
+    return rl_orbis_fd_install_flags(h, sce_writable, false, data, drop);
 }
 
 int64_t rl_orbis_fd_visit(int fd, int64_t (*visit)(int, void *, void *), void *arg)
@@ -267,11 +289,110 @@ int rl_orbis_fd_close(int fd)
     if (fd < 0 || fd >= MAX_FDS)
         return RL_ORBIS_EBADF;
     pthread_mutex_lock(&g_lock);
-    fd_slot s = g_fds[fd];
-    if (s.used)
-        g_fds[fd] = (fd_slot){ .host = -1 };
+    fd_slot s = take_slot(fd);
     pthread_mutex_unlock(&g_lock);
-    return drop_slot(s, fd);
+    return drop_slot(s);
+}
+
+static int64_t duplicate_guest(int source, int target, bool fixed, bool cloexec)
+{
+    if (source < 0 || source >= MAX_FDS || target < 0 || target >= MAX_FDS)
+        return -RL_ORBIS_EBADF;
+    pthread_mutex_lock(&g_lock);
+    fd_slot original = g_fds[source], replaced = { 0 };
+    int result = -RL_ORBIS_EBADF;
+    if (original.used) {
+        if (!fixed)
+            while (target < MAX_FDS && g_fds[target].used)
+                target++;
+        if (target == MAX_FDS) {
+            result = -RL_ORBIS_EMFILE;
+        } else if (fixed && source == target) {
+            g_fds[target].cloexec |= cloexec;
+            result = target;
+        } else {
+            int host = duplicate_host(original.host);
+            if (host < 0) {
+                result = -rl_orbis_errno_from_host(errno);
+            } else {
+                replaced = take_slot(target);
+                original.host = host;
+                original.owned = true;
+                original.cloexec = cloexec;
+                g_fds[target] = original;
+                result = target;
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (replaced.used)
+        (void)drop_slot(replaced);
+    return result;
+}
+
+int64_t rl_orbis_sys_dup(rl_orbis_call *k, bool fixed)
+{
+    return duplicate_guest((int32_t)k->a[0], fixed ? (int32_t)k->a[1] : 0, fixed, false);
+}
+
+static int fd_status(fd_slot *s, int cmd, int flags)
+{
+#ifdef _WIN32
+    (void)s;
+    (void)cmd;
+    (void)flags;
+    return -RL_ORBIS_ENOTSUP;
+#else
+    int old = fcntl(s->host, F_GETFL);
+    if (old < 0)
+        return -rl_orbis_errno_from_host(errno);
+    if (cmd == 3) {
+        int result = (old & O_ACCMODE) == O_RDWR ? FB_O_RDWR : (old & O_ACCMODE) == O_WRONLY ? FB_O_WRONLY : 0;
+        if (old & O_APPEND)
+            result |= FB_O_APPEND;
+        if (old & O_NONBLOCK)
+            result |= FB_O_NONBLOCK;
+        return result;
+    }
+    if (s->inherited || (flags & ~(FB_O_ACCMODE | FB_O_APPEND | FB_O_NONBLOCK)))
+        return -RL_ORBIS_ENOTSUP;
+    int host = old & ~(O_APPEND | O_NONBLOCK);
+    if (flags & FB_O_APPEND)
+        host |= O_APPEND;
+    if (flags & FB_O_NONBLOCK)
+        host |= O_NONBLOCK;
+    return fcntl(s->host, F_SETFL, host) < 0 ? -rl_orbis_errno_from_host(errno) : 0;
+#endif
+}
+
+int64_t rl_orbis_sys_fcntl(rl_orbis_call *k)
+{
+    int fd = (int32_t)k->a[0], cmd = (int32_t)k->a[1], arg = (int32_t)k->a[2];
+    if (fd < 0 || fd >= MAX_FDS)
+        return -RL_ORBIS_EBADF;
+    if (cmd == 0 || cmd == 17) {
+        if (arg < 0 || arg >= MAX_FDS)
+            return -RL_ORBIS_EINVAL;
+        return duplicate_guest(fd, arg, false, cmd == 17);
+    }
+    if (cmd == 10 || cmd == 18)
+        return duplicate_guest(fd, arg, true, cmd == 18);
+    pthread_mutex_lock(&g_lock);
+    fd_slot *s = &g_fds[fd];
+    int result = -RL_ORBIS_EBADF;
+    bool unsupported = false;
+    if (s->used) {
+        switch (cmd) {
+        case 1: result = s->cloexec; break;
+        case 2: s->cloexec = (arg & 1) != 0; result = 0; break;
+        case 3: case 4: result = fd_status(s, cmd, arg); break;
+        default: unsupported = cmd >= 5 && cmd <= 19; result = -RL_ORBIS_EINVAL; break;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (unsupported)
+        rl_orbis_stop("orbis-fcntl", "unsupported FreeBSD fcntl command %d", cmd);
+    return result;
 }
 
 uint64_t h_close(rl_orbis_call *k)
@@ -373,6 +494,156 @@ uint64_t h__writev(rl_orbis_call *k)
             break;
     }
     return (uint64_t)total;
+}
+
+static int64_t host_seek(int fd, int64_t offset, int whence)
+{
+#ifdef _WIN32
+    return _lseeki64(fd, offset, whence);
+#else
+    return lseek(fd, (off_t)offset, whence);
+#endif
+}
+
+static int64_t transfer_bytes(int fd, uint8_t *buf, size_t n, int64_t offset, bool output, bool positional)
+{
+#ifdef _WIN32
+    if (n > INT_MAX) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (positional)
+        rl_orbis_stop("orbis-fd", "Windows positional vector read and write require an independent file handle");
+    (void)offset;
+    return output ? write(fd, buf, (unsigned)n) : read(fd, buf, (unsigned)n);
+#else
+    if (positional)
+        return output ? pwrite(fd, buf, n, (off_t)offset) : pread(fd, buf, n, (off_t)offset);
+    return output ? write(fd, buf, n) : read(fd, buf, n);
+#endif
+}
+
+int64_t rl_orbis_sys_transfer(rl_orbis_call *k, bool output, bool vector, bool positional)
+{
+    const int32_t count = vector ? (int32_t)k->a[2] : 1;
+    if (count < 0 || count > IOV_MAX_GUEST || (!vector && k->a[2] > INT64_MAX))
+        return -RL_ORBIS_EINVAL;
+    int64_t offset = (int64_t)k->a[3];
+    int h = rl_orbis_fd_dup((int32_t)k->a[0]);
+    if (h < 0)
+        return -rl_orbis_errno_from_host(errno);
+    uint64_t iov[IOV_MAX_GUEST][2] = { { k->a[1], k->a[2] } };
+    size_t total = 0;
+    int64_t result = 0;
+    uint8_t *buf = NULL;
+    if (positional && offset < 0) {
+        result = -RL_ORBIS_EINVAL;
+        goto out;
+    }
+    size_t wire = (size_t)count * sizeof iov[0];
+    if (vector && count && (!rl_orbis_guest_accessible(k->a[1], wire, RL_VM_R) || !rl_orbis_read(k->a[1], iov, wire))) {
+        result = -RL_ORBIS_EFAULT;
+        goto out;
+    }
+    for (int i = 0; i < count; i++) {
+        if (iov[i][1] > INT64_MAX - total || iov[i][1] > SIZE_MAX - total) {
+            result = -RL_ORBIS_EINVAL;
+            goto out;
+        }
+        total += (size_t)iov[i][1];
+    }
+    for (int i = 0; i < count; i++) {
+        if (iov[i][1] && !rl_orbis_guest_accessible(iov[i][0], (size_t)iov[i][1], output ? RL_VM_R : RL_VM_W)) {
+            result = -RL_ORBIS_EFAULT;
+            goto out;
+        }
+    }
+    uint8_t empty = 0;
+    uint8_t *data = &empty;
+    if (total) {
+        buf = malloc(total);
+        if (!buf) {
+            result = -RL_ORBIS_ENOMEM;
+            goto out;
+        }
+        data = buf;
+    }
+    size_t cursor = 0;
+    if (output) {
+        for (int i = 0; i < count; i++) {
+            size_t part = (size_t)iov[i][1];
+            if (part && !rl_orbis_read(iov[i][0], data + cursor, part)) {
+                result = -RL_ORBIS_EFAULT;
+                goto out;
+            }
+            cursor += part;
+        }
+    }
+    result = transfer_bytes(h, data, total, offset, output, positional);
+    if (result < 0) {
+        result = -rl_orbis_errno_from_host(errno);
+        goto out;
+    }
+    if (!output) {
+        size_t remain = (size_t)result;
+        for (int i = 0; i < count && remain; i++) {
+            size_t part = iov[i][1] < remain ? (size_t)iov[i][1] : remain;
+            if (part && (!rl_orbis_guest_accessible(iov[i][0], part, RL_VM_W) ||
+                         !rl_orbis_write(iov[i][0], data + cursor, part))) {
+                result = cursor ? (int64_t)cursor : -RL_ORBIS_EFAULT;
+                break;
+            }
+            cursor += part;
+            remain -= part;
+        }
+    }
+out:
+    free(buf);
+    close(h);
+    return result;
+}
+
+int64_t rl_orbis_sys_ftruncate(rl_orbis_call *k)
+{
+    int64_t length = (int64_t)k->a[1];
+    if (length < 0)
+        return -RL_ORBIS_EINVAL;
+    int h = rl_orbis_fd_dup((int32_t)k->a[0]);
+    if (h < 0)
+        return -rl_orbis_errno_from_host(errno);
+#ifdef _WIN32
+    int error = _chsize_s(h, length);
+    if (error == EACCES || error == EBADF)
+        error = EINVAL;
+#else
+    int error = 0;
+    int flags = fcntl(h, F_GETFL);
+    if (flags < 0)
+        error = errno;
+    else if ((flags & O_ACCMODE) == O_RDONLY)
+        error = EINVAL;
+    else if (ftruncate(h, (off_t)length) < 0)
+        error = errno;
+#endif
+    close(h);
+    return -rl_orbis_errno_from_host(error);
+}
+
+int64_t rl_orbis_sys_lseek(rl_orbis_call *k)
+{
+    int h = rl_orbis_fd_dup((int32_t)k->a[0]);
+    if (h < 0)
+        return -rl_orbis_errno_from_host(errno);
+    int whence = (int32_t)k->a[2];
+    int64_t result = -RL_ORBIS_EINVAL;
+    if ((unsigned)whence <= 2) {
+        int origins[] = { SEEK_SET, SEEK_CUR, SEEK_END };
+        result = host_seek(h, (int64_t)k->a[1], origins[whence]);
+        if (result < 0)
+            result = -rl_orbis_errno_from_host(errno);
+    }
+    close(h);
+    return result;
 }
 
 uint64_t h_lseek(rl_orbis_call *k)

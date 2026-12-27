@@ -896,7 +896,19 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     case 89: result = rl_orbis_fd_limit(); break;
     case 95: result = rl_orbis_fd_sync((int32_t)k.a[0]); break;
     case 116: result = rl_orbis_sys_gettimeofday(&k); break;
+    case 3: result = rl_orbis_sys_transfer(&k, false, false, false); break;
+    case 4: result = rl_orbis_sys_transfer(&k, true, false, false); break;
+    case 41: result = rl_orbis_sys_dup(&k, false); break;
+    case 90: result = rl_orbis_sys_dup(&k, true); break;
+    case 92: result = rl_orbis_sys_fcntl(&k); break;
+    case 120: result = rl_orbis_sys_transfer(&k, false, true, false); break;
+    case 121: result = rl_orbis_sys_transfer(&k, true, true, false); break;
+    case 189: result = rl_orbis_sys_fstat(&k); break;
+    case 289: result = rl_orbis_sys_transfer(&k, false, true, true); break;
     case 475: result = rl_orbis_sys_pread(&k); break;
+    case 476: result = rl_orbis_sys_transfer(&k, true, false, true); break;
+    case 478: result = rl_orbis_sys_lseek(&k); break;
+    case 480: result = rl_orbis_sys_ftruncate(&k); break;
     default:
         return rl_guest_fatal(c, "orbis-syscall", "unimplemented syscall %" PRIu32 " at guest pc %#" PRIx64,
                               (uint32_t)c->r[RL_X64_RAX], c->pc);
