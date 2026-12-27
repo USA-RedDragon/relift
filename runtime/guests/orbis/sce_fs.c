@@ -61,18 +61,29 @@ static int named_error(const char *api, const char *reason, int e)
     return e;
 }
 
-static int read_path(uint64_t addr, char path[PATH_BYTES], const char *api)
+static int copy_guest_path(uint64_t addr, char path[PATH_BYTES], const char *api)
 {
     for (size_t i = 0; i < PATH_BYTES; i++) {
-        if (!rl_orbis_guest_accessible(addr + i, 1, RL_VM_R) || !rl_orbis_read(addr + i, path + i, 1))
+        if (!addr || addr + i < addr || !rl_orbis_guest_accessible(addr + i, 1, RL_VM_R) ||
+            !rl_orbis_read(addr + i, path + i, 1))
             return RL_ORBIS_EFAULT;
-        if (!path[i]) {
-            if (!strncmp(path, "/app0", 5) && (path[5] == 0 || path[5] == '/'))
-                return 0;
-            return named_error(api, "unsupported path", RL_ORBIS_ENOENT);
-        }
+        if (!path[i])
+            return 0;
     }
     return named_error(api, "path too long", RL_ORBIS_ENAMETOOLONG);
+}
+
+static bool is_app0(const char path[PATH_BYTES])
+{
+    return !strncmp(path, "/app0", 5) && (path[5] == 0 || path[5] == '/');
+}
+
+static int read_path(uint64_t addr, char path[PATH_BYTES], const char *api)
+{
+    int e = copy_guest_path(addr, path, api);
+    if (e || is_app0(path))
+        return e;
+    return named_error(api, "unsupported path", RL_ORBIS_ENOENT);
 }
 
 static int resolve(char path[PATH_BYTES], const char *api, fs_handle *out, const char **leaf, bool *directory)
@@ -248,6 +259,43 @@ static void drop_dir(void *data)
         fs_iter_end(&d->iter);
     free(d);
 }
+
+static int read_only_path(uint64_t addr, const char *api)
+{
+    char path[PATH_BYTES];
+    int e = copy_guest_path(addr, path, api);
+    if (e)
+        return e;
+    if (!is_app0(path))
+        rl_orbis_stop("orbis-fs", "%s: no writable guest mount registered", api);
+    fs_handle parent;
+    const char *leaf;
+    bool directory;
+    e = resolve(path, api, &parent, &leaf, &directory);
+    if (!e)
+        fs_host_close(parent);
+    return e;
+}
+
+static uint64_t refuse_app0_write(rl_orbis_call *k, const char *api, bool rename, bool utimes)
+{
+    int e = read_only_path(k->a[0], api);
+    if (!e && rename)
+        e = read_only_path(k->a[1], api);
+    if (!e && utimes && k->a[1]) {
+        uint8_t times[32];
+        if (!rl_orbis_guest_accessible(k->a[1], sizeof times, RL_VM_R) || !rl_orbis_read(k->a[1], times, sizeof times))
+            e = RL_ORBIS_EFAULT;
+        else if (rl_ld64(times, 8) > 999999 || rl_ld64(times, 24) > 999999)
+            e = RL_ORBIS_EINVAL;
+    }
+    return rl_orbis_sce_error(e ? e : named_error(api, "app0 is read-only", RL_ORBIS_EROFS));
+}
+
+uint64_t h_sceKernelUnlink(rl_orbis_call *k) { return refuse_app0_write(k, "sceKernelUnlink", false, false); }
+uint64_t h_sceKernelRename(rl_orbis_call *k) { return refuse_app0_write(k, "sceKernelRename", true, false); }
+uint64_t h_sceKernelUtimes(rl_orbis_call *k) { return refuse_app0_write(k, "sceKernelUtimes", false, true); }
+uint64_t h_sceKernelMkdir(rl_orbis_call *k) { return refuse_app0_write(k, "sceKernelMkdir", false, false); }
 
 uint64_t h_sceKernelOpen(rl_orbis_call *k)
 {

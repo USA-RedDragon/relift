@@ -73,6 +73,7 @@ static const char *const g_imports[] = {
     "scePadGetControllerInformation",
     "sceVideoOutAddFlipEvent", "sceVideoOutDeleteFlipEvent", "sceVideoOutGetEventCount", "sceVideoOutGetEventData", "sceVideoOutGetEventId",
     "sceKernelOpen", "sceKernelClose", "sceKernelStat", "sceKernelFstat", "sceKernelRead", "sceKernelGetdents", "sceKernelPread",
+    "sceKernelUnlink", "sceKernelRename", "sceKernelUtimes", "sceKernelMkdir",
     "__tls_get_addr",
     "scePadSetVibration", "scePadSetLightBar", "scePadResetLightBar", "scePadSetTriggerEffect", "scePadGetTriggerEffectState",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
@@ -3590,6 +3591,38 @@ TEST(orbis_files_read_only_under_app0_with_freebsd_stat_and_flags)
     CHECK(rl_orbis_write(s, "/etc/passwd", 12));
     CHECK_EQ(H3("open", s, 0, 0), (uint64_t)-1);
     CHECK_EQ(rl_orbis_errno(), RL_ORBIS_ENOENT);
+}
+
+TEST(orbis_sce_fs_mutations_leave_app0_unchanged)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-roXXXXXX"));
+    char path[PATH_MAX + 32];
+    snprintf(path, sizeof path, "%s/data", dir.path);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite("kept", 1, 4, f), 4);
+    CHECK_EQ(fclose(f), 0);
+    g_c = boot(dir.path);
+    CHECK(g_c != NULL);
+    uint64_t src = scratch(), dst = src + 64, st = src + 128;
+    CHECK(rl_orbis_write(src, "/app0/data", sizeof "/app0/data"));
+    CHECK(rl_orbis_write(dst, "/app0/new", sizeof "/app0/new"));
+    CHECK_EQ(H2("sceKernelStat", src, st), 0);
+    uint64_t mtime = rl_orbis_ld64(st + 40);
+    CHECK_EQ(H1("sceKernelUnlink", src), 0x8002001eu);
+    CHECK_EQ(H2("sceKernelRename", src, dst), 0x8002001eu);
+    CHECK_EQ(H2("sceKernelUtimes", src, 0), 0x8002001eu);
+    CHECK_EQ(H2("sceKernelMkdir", dst, 0700), 0x8002001eu);
+    CHECK_EQ(H2("sceKernelStat", src, st), 0);
+    CHECK_EQ(rl_orbis_ld64(st + 40), mtime);
+    CHECK_EQ(H2("sceKernelStat", dst, st), 0x80020002u);
+    char got[4];
+    f = fopen(path, "rb");
+    CHECK(f != NULL);
+    CHECK_EQ(fread(got, 1, sizeof got, f), sizeof got);
+    CHECK_EQ(fclose(f), 0);
+    CHECK(!memcmp(got, "kept", sizeof got));
 }
 
 TEST(orbis_sce_fs_reads_app0_without_writing_input)

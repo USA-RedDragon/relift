@@ -80,6 +80,10 @@ sceKernelOpen	libkernel	ps5
 sceKernelPread	libkernel	ps5
 sceKernelRead	libkernel	ps5
 sceKernelStat	libkernel	ps5
+sceKernelUnlink	libkernel	ps5
+sceKernelRename	libkernel	ps5
+sceKernelUtimes	libkernel	ps5
+sceKernelMkdir	libkernel	ps5
 sceKernelAllocateDirectMemory	libkernel	ps5
 sceKernelAllocateMainDirectMemory	libkernel	ps5
 sceKernelGetDirectMemorySize	libkernel	ps5

@@ -173,6 +173,10 @@ sceKernelVirtualQuery
 sceKernelOpen
 sceKernelClose
 sceKernelStat
+sceKernelUnlink
+sceKernelRename
+sceKernelUtimes
+sceKernelMkdir
 sceKernelFstat
 sceKernelRead
 sceKernelGetdents

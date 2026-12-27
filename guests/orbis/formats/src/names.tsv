@@ -4499,6 +4499,7 @@ sceKernelGettimeofday	relift
 sceKernelMapDirectMemory	relift
 sceKernelMapFlexibleMemory	relift
 sceKernelMapNamedFlexibleMemory	relift
+sceKernelMkdir	relift
 sceKernelMprotect	relift
 sceKernelMunmap	orbdata,relift
 sceKernelNanosleep	relift
@@ -4510,13 +4511,14 @@ sceKernelQueryMemoryProtection	relift
 sceKernelRead	relift
 sceKernelReadTsc	relift
 sceKernelReleaseDirectMemory	relift
-sceKernelRename	orbdata
+sceKernelRename	orbdata,relift
 sceKernelRmdir	orbdata
 sceKernelSetEventFlag	relift
 sceKernelSignalSema	relift
 sceKernelStat	orbdata,relift
-sceKernelUnlink	orbdata
+sceKernelUnlink	orbdata,relift
 sceKernelUsleep	relift
+sceKernelUtimes	relift
 sceKernelVirtualQuery	relift
 sceKernelWaitEqueue	relift
 sceKernelWaitEventFlag	relift
