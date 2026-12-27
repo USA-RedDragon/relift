@@ -261,6 +261,7 @@ guests/n64/formats/src/disk.rs	coverage	n64/disk	fmt.ndd fmt.d64 fmt.physical la
 guests/n64/formats/tests/disk.rs	coverage-test	n64/disk	fmt.ndd fmt.physical fmt.convert type.0 type.1 type.2 type.3 type.4 type.5 type.6 layout.system-area layout.disk-id fmt.d64 fmt.dev layout.lba layout.defects layout.zones
 runtime/guests/n64/dd.c	coverage	n64/registers	0x05000000 0x05000400 0x05000580 0x06000000 0x05000500 0x05000508 0x0500050C 0x05000510 0x05000514 0x0500051C 0x05000528 0x05000530 0x05000540 0x05000504 0x05000518 0x05000520 0x05000524 0x0500052C 0x05000534 0x05000538 0x0500053C 0x05000544 0x05000548
 runtime/guests/n64/dd.c	coverage	n64/disk	irq.mecha irq.bm drive.motor drive.write-protect layout.zones bm.read bm.c1 bm.block-transfer bm.write save.ram-area rtc.tick cmd.timing drive.disk-change rtc.bcd cmd.undefined irq.ack bm.reset drive.mseq drive.hard-reset ipl.font rtc.save boot.hle save.disk-swap
+runtime/guests/n64/tests/test_n64.c	coverage-test	n64/registers	0x03F00000 0x03F00004 0x03F00008 0x03F0000C 0x03F00010 0x03F00014 0x03F00018 0x03F0001C 0x03F00020 0x03F00024 0x03F80000 0x04300000 0x04700008 0x0470000C 0x0470001C
 cpus/rsp/tests/lift.rs	coverage-test	n64/modes	rsp.invalid-instr
 runtime/cpus/mips/guard.c	coverage	n64/modes	vr4300.exc.23
 runtime/cpus/mips/tests/test_mips.c	coverage-test	n64/modes	vr4300.cp0.18 vr4300.cp0.19 vr4300.exc.23 vr4300.tlb.cache-attr

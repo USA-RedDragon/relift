@@ -8,6 +8,22 @@
  * bytes, and a narrower write writes its bytes shifted into the word as the
  * CPU's bus puts them out. Before any access outside RDRAM the RSP is
  * brought up to the CPU's tick.
+ *
+ * Rambus register behavior follows ares n64/rdram, n64/ri and n64/mi.
+ *
+ * Copyright (c) 2004-2025 ares team, Near et al
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 #include "n64_int.h"
 
@@ -55,6 +71,11 @@ rl_n64 *rl_n64_create(const uint8_t *rom, size_t rom_len)
         free(m->vi.screen);
         free(m);
         return NULL;
+    }
+    for (unsigned i = 0; i < 4; ++i) {
+        m->rdram_regs[i][0] = 0xb4190010u;
+        m->rdram_regs[i][2] = 0x20u;
+        m->rdram_regs[i][9] = 0x500u;
     }
     m->rom = rom;
     m->rom_len = rom_len;
@@ -220,13 +241,91 @@ static void mi_write(rl_n64 *m, unsigned i, uint32_t v)
     }
 }
 
+/** @brief The selector is in MiB units; each 2 MiB chip ignores its low bit.
+ * Only the first disabled part participates in serial enumeration. See
+ * ares n64/rdram/{rdram,io}.cpp and n64brew RDRAM and MIPS Interface.
+ */
+static uint32_t *rdram_select(rl_n64 *m, uint32_t a)
+{
+    bool disabled = false;
+    for (unsigned i = 0; i < 4; ++i) {
+        uint32_t *r = m->rdram_regs[i];
+        if (!(r[3] & 0x02000000u)) {
+            if (disabled)
+                continue;
+            disabled = true;
+        }
+        uint32_t v = r[1];
+        uint32_t id = (v >> 26) | ((v >> 17) & 64u) | ((v >> 1) & 0x7f80u) | ((v << 8) & 0x8000u);
+        if ((id & ~1u) == ((a >> 10) & 0x1feu))
+            return r;
+    }
+    return NULL;
+}
+
+static uint32_t rdram_read(rl_n64 *m, uint32_t a)
+{
+    if (!m->ri.loaded || m->ri.regs[3] != 0x14 || (a & 0x80000u) || ((a & 4u) && !(m->mi.mode & 0x200u)))
+        return 0;
+    uint32_t *r = rdram_select(m, a);
+    if (!r)
+        return 0;
+    if (a & 0x200u)
+        return r[10];
+    unsigned k = (a >> 2) & 15u;
+    if (!(r[3] & 0x02000000u) || k >= 10)
+        return 0;
+    if (k == 2)
+        return r[2] | 0x03030203u;
+    if (k == 3)
+        return r[3] ^ 0xc0c0c0c0u;
+    return r[k];
+}
+
+static void rdram_write(rl_n64 *m, uint32_t a, uint32_t v)
+{
+    unsigned repeat = (m->mi.mode & 0x80u) ? (m->mi.mode & 127u) + 1u : 0;
+    m->mi.mode &= ~0x80u;
+    if (!m->ri.loaded || m->ri.regs[3] != 0x14)
+        return;
+    uint32_t *selected = rdram_select(m, a);
+    unsigned k = (a >> 2) & 15u;
+    for (unsigned i = 0; i < 4; ++i) {
+        uint32_t *r = m->rdram_regs[i];
+        if (!(a & 0x80000u) && r != selected)
+            continue;
+        if (a & 0x200u) {
+            r[10] = v;
+            continue;
+        }
+        if (!k || k >= 9)
+            continue;
+        uint32_t data = v;
+        if ((r[2] & 0x38u) != 8u) {
+            if (repeat < 16)
+                continue;
+            data = (v << 16) | (v >> 16);
+        }
+        r[k] = k == 2 ? data & 0x38381838u : data;
+    }
+}
+
+/** @brief RI_CURRENT_LOAD readback combines bits from adjacent latches (ares n64/ri/io.cpp). */
+static uint32_t ri_read(const rl_n64 *m, unsigned k)
+{
+    const uint32_t *r = m->ri.regs;
+    if (k == 2)
+        return 6u | (r[6] & 1u) | (r[0] & 8u) | (r[3] & 16u);
+    return r[k];
+}
+
 /** @brief A word read at a word-aligned physical address outside RDRAM. */
 static uint32_t read_word(rl_n64 *m, uint32_t a)
 {
     if (a >= 0x03F00000u && a < 0x04000000u)
         /* coverage: n64/registers 0x03F00000 0x03F00004 0x03F00008 0x03F0000C 0x03F00010 0x03F00014 */
         /* coverage: n64/registers 0x03F00018 0x03F0001C 0x03F00020 0x03F00024 */
-        return m->rdram_regs[(a >> 2) & 15u];
+        return rdram_read(m, a);
     /* coverage: n64/registers 0x04002000 */
     if (a >= 0x04000000u && a < 0x04040000u)
         return ld32(m->spmem + (a & 0x1FFCu));
@@ -247,7 +346,7 @@ static uint32_t read_word(rl_n64 *m, uint32_t a)
     case 0x047:
         /* coverage: n64/registers 0x04700000 0x04700004 0x04700008 0x0470000C 0x04700010 0x04700014 */
         /* coverage: n64/registers 0x04700018 0x0470001C */
-        return m->ri.regs[r & 7u];
+        return ri_read(m, r & 7u);
     case 0x048:
         return rl_n64_si_read(m, a);
     default:
@@ -264,7 +363,7 @@ static void write_word(rl_n64 *m, uint32_t a, uint32_t v)
 {
     if (a >= 0x03F00000u && a < 0x04000000u) {
         /* coverage: n64/registers 0x03F80000 */
-        m->rdram_regs[(a >> 2) & 15u] = v;
+        rdram_write(m, a, v);
         return;
     }
     if (a >= 0x04000000u && a < 0x04040000u) {
@@ -297,7 +396,10 @@ static void write_word(rl_n64 *m, uint32_t a, uint32_t v)
         rl_n64_pi_write(m, r, v);
         return;
     case 0x047:
-        m->ri.regs[r & 7u] = v;
+        r &= 7u;
+        if (r == 2)
+            m->ri.loaded = true;
+        m->ri.regs[r] = r == 6 ? 0 : r == 7 ? 0xffu : v;
         return;
     case 0x048:
         rl_n64_si_write(m, a, v);
@@ -316,7 +418,7 @@ static bool peek_word(rl_n64 *m, uint32_t a, uint32_t *out)
 {
     unsigned r = (a >> 2) & 15u;
     if (a >= 0x03F00000u && a < 0x04000000u)
-        *out = m->rdram_regs[r];
+        *out = rdram_read(m, a);
     else if (a >= 0x04000000u && a < 0x04040000u)
         *out = ld32(m->spmem + (a & 0x1FFCu));
     else
@@ -340,7 +442,7 @@ static bool peek_word(rl_n64 *m, uint32_t a, uint32_t *out)
             *out = rl_n64_pi_read(m, r);
             break;
         case 0x047:
-            *out = m->ri.regs[r & 7u];
+            *out = ri_read(m, r & 7u);
             break;
         case 0x048:
             *out = rl_n64_si_read(m, a);
@@ -447,6 +549,7 @@ static void pif_state(rl_n64 *m)
         m->pi.bsd[0].page_size = boot[1] & 0xFu;
         m->pi.bsd[0].release = (boot[1] >> 4) & 3u;
     }
+    m->ri.loaded = true;
     m->ri.regs[0] = 0x0Eu;
     m->ri.regs[1] = 0x40u;
     m->ri.regs[3] = 0x14u;
@@ -465,6 +568,11 @@ bool rl_n64_pif_boot(rl_n64 *m)
 void rl_n64_boot(rl_n64 *m, const rl_n64_boot_info *b)
 {
     pif_state(m);
+    for (unsigned i = 0; i < 4; ++i) {
+        m->rdram_regs[i][1] = i << 27;
+        m->rdram_regs[i][2] = 8;
+        m->rdram_regs[i][3] = 0x02000000u;
+    }
     uint32_t dram = b->entry & 0x1FFFFFFFu;
     uint32_t len = 0x100000u;
     if (m->rom_len < 0x1000u)

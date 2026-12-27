@@ -95,6 +95,55 @@ TEST(n64_every_mi_interrupt_is_up_at_power_on)
     rl_n64_destroy(m);
 }
 
+TEST(n64_rdram_registers_select_individual_chips_and_broadcast_writes)
+{
+    mach t = mach_new(0x102000);
+    rl_n64_boot_info b = {.cic = 6102, .entry = 0x80000400u};
+    rl_n64_boot(t.m, &b);
+    uint32_t base = 0x03F00000u;
+    CHECK_EQ(rl_n64_read(t.m, base + 0x24, 4), 0);
+    rl_n64_write(t.m, 0x04300000u, 4, 0x2000u);
+    for (unsigned i = 0; i < 4; i++) {
+        uint32_t a = base + i * 0x800u;
+        CHECK_EQ(rl_n64_read(t.m, a, 4), 0xb4190010u);
+        CHECK_EQ(rl_n64_read(t.m, a + 4, 4), i << 27);
+        CHECK_EQ(rl_n64_read(t.m, a + 0x24, 4), 0x500u);
+        rl_n64_write(t.m, a, 4, 0);
+        rl_n64_write(t.m, a + 0x24, 4, 0);
+        CHECK_EQ(rl_n64_read(t.m, a, 4), 0xb4190010u);
+        CHECK_EQ(rl_n64_read(t.m, a + 0x24, 4), 0x500u);
+    }
+    for (unsigned off = 0x10; off <= 0x20; off += 4) {
+        rl_n64_write(t.m, base + 0x80000 + off, 4, 0x1234);
+        CHECK_EQ(rl_n64_read(t.m, base + 0x80000 + off, 4), 0);
+        rl_n64_write(t.m, base + 0x800 + off, 4, 0xabcd);
+        CHECK_EQ(rl_n64_read(t.m, base + off, 4), 0x1234);
+        CHECK_EQ(rl_n64_read(t.m, base + 0xc00 + off, 4), 0xabcd);
+        CHECK_EQ(rl_n64_read(t.m, base + 0x1800 + off, 4), 0x1234);
+    }
+    rl_n64_write(t.m, base + 8, 4, 0x20);
+    CHECK_EQ(rl_n64_read(t.m, base + 8, 4), 0x03030223);
+    rl_n64_write(t.m, base + 8, 4, 8);
+    CHECK_EQ(rl_n64_read(t.m, base + 8, 4), 0x03030223);
+    rl_n64_write(t.m, 0x04300000u, 4, 0x10f);
+    rl_n64_write(t.m, base + 8, 4, 8u << 16);
+    CHECK_EQ(rl_n64_read(t.m, base + 8, 4), 0x0303020b);
+    CHECK_EQ(rl_n64_read(t.m, 0x04300000u, 4), 0x20f);
+    rl_n64_write(t.m, base + 12, 4, 0x82000000u);
+    CHECK_EQ(rl_n64_read(t.m, base + 12, 4), 0x42c0c0c0u);
+    CHECK_EQ(rl_n64_read(t.m, 0x04700008u, 4), 0x1e);
+    rl_n64_write(t.m, 0x0470001cu, 4, 0x1234);
+    CHECK_EQ(rl_n64_read(t.m, 0x0470001cu, 4), 0xff);
+    rl_n64_write(t.m, base + 4, 4, 8u << 26);
+    CHECK_EQ(rl_n64_read(t.m, base, 4), 0);
+    CHECK_EQ(rl_n64_read(t.m, base + 0x2004, 4), 8u << 26);
+    rl_n64_write(t.m, 0x0470000cu, 4, 0);
+    CHECK_EQ(rl_n64_read(t.m, base + 0x2000, 4), 0);
+    rl_n64_write(t.m, 0x0470000cu, 4, 0x14);
+    CHECK_EQ(rl_n64_read(t.m, base + 0x2000, 4), 0xb4190010u);
+    mach_free(&t);
+}
+
 TEST(n64_mi_mask_and_version)
 {
     mach t = mach_new(0x2000);

@@ -147,9 +147,10 @@ struct rl_n64 {
 
     struct {
         uint32_t regs[8];
+        bool loaded;
     } ri;
 
-    uint32_t rdram_regs[16];
+    uint32_t rdram_regs[4][11];
 
     struct {
         uint32_t dram;

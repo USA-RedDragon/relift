@@ -27,8 +27,10 @@ modes	partial	pif.pak.status-byte	Always reports no pak
 modes	partial	save.eeprom-4k	Selected only when a 512-byte .eep file exists; not found by the game's behavior
 modes	partial	save.flashram-id	One chip ID is answered
 registers	partial	0x00000000	Always 8 MiB (the Expansion Pak size); no 4 MiB console size, no RI-driven sizing, no bank error flags, no RDRAM address swizzle
-registers	partial	0x03F00000 0x03F00004 0x03F00008 0x03F0000C 0x03F00010 0x03F00014 0x03F00018 0x03F0001C 0x03F00020 0x03F00024	Plain storage shared by every module; no device-id matching, no calibration or timing effect, reads give the last write
-registers	partial	0x03F80000	Handled like the per-module range: one storage, no broadcast semantics, reads are not write-only
+registers	partial	0x03F00004	Device IDs select the chip register file; plain lifted RAM accesses still use a fixed mapping
+registers	partial	0x03F00008	Write delay gates register writes and the boot repeat; no effect on data transfer timing
+registers	partial	0x03F0000C	Enable gates register reads and enumeration; analog current calibration is not modeled
+registers	partial	0x03F00010 0x03F00014 0x03F00018 0x03F0001C 0x03F00020	Per-chip readback and broadcast writes; no refresh, timing or address remapping effect
 registers	partial	0x04040010	The io_full bit is never set and single-step is stored but the RSP is not stepped
 registers	partial	0x04080000	Read while running returns the sampled PC (the console returns garbage); a write does not model the pipeline discard
 registers	n/a	0x040C0000	Unmapped by the RCP: an access freezes the CPU, and no program does one
@@ -38,15 +40,16 @@ registers	partial	0x04100010	Counts RSP cycles from the last reset, not the RDP 
 registers	partial	0x04100014	Clear at once after a list; no counting of busy cycles
 registers	partial	0x04100018	Clear after Sync_Full; no counting of busy cycles
 registers	partial	0x0410001C	Reads 0; no TMEM load counting (the status bit is kept)
-registers	partial	0x04300000	Mode bits and the DP interrupt clear are kept; repeat (init) mode and upper mode have no effect on RDRAM register writes
+registers	partial	0x04300000	Upper selects odd register readback and repeat affects Rambus register writes; plain RAM accesses bypass MI
 registers	n/a	0x04300014 0x0430002C 0x04300038 0x0430003C 0x04600040 0x04600048 0x0460004C 0x04600058 0x0460005C 0x04600060 0x04600070 0x04610000 0x04610500	iQue Player only; not on a retail console
 registers	partial	0x04500014	Stored and read back; it does not change the sample format
 registers	partial	0x04700000	Stored; the boot value is set; no effect on RDRAM timing
 registers	partial	0x04700004 0x04700014	Stored; no effect on RDRAM timing
-registers	partial	0x04700008	Stored; no current control; no effect on RDRAM timing
-registers	partial	0x0470000C 0x04700010	Stored; boot value set; no effect on RDRAM timing
-registers	partial	0x04700018	Stored; no error or over-range flags are ever set; no effect on RDRAM timing
-registers	partial	0x0470001C	Stored; bank status is not computed; no effect on RDRAM timing
+registers	partial	0x04700008	Current load and mixed-bit readback; no analog calibration
+registers	partial	0x0470000C	Gates register access, not direct CPU RAM accesses
+registers	partial	0x04700010	Stored; boot value set; no refresh timing
+registers	partial	0x04700018	Write clears the latch; no error or over-range flags are set
+registers	partial	0x0470001C	Write resets the bank latch; active bank status is not computed
 registers	partial	0x04800008 0x04800014	Shared latch transfers use the last direct PIF address; exact busy and interrupt behavior needs hardware measurement
 registers	partial	0x1FC00000	Reads give 0; the console's PIF boot is not run, the runtime sets what it leaves
 registers	n/a	0x1FC00800	Reserved, unknown usage; no program uses it

@@ -1,6 +1,6 @@
 # title: Nintendo 64 memory-mapped registers and command bytes
 # source: n64brew wiki (Memory map, Reality Signal Processor/Interface, Reality Display Processor/Interface, MIPS Interface, Video Interface, Audio Interface, Parallel Interface, RDRAM Interface, RDRAM, Serial Interface, PIF-NUS, Joybus Protocol), https://n64brew.dev/, retrieved 2026-12-07
-# scope: Every physical-address register of the RCP and the cartridge domains, the PIF RAM command byte bits and the joybus commands. Bit fields are in the notes, not rows. RDRAM modules share one register file, so only module 0's ten registers are listed. iQue-only registers and the unused address ranges are n/a; ISViewer is left n/a.
+# scope: Every physical-address register of the RCP and the cartridge domains, the PIF RAM command byte bits and the joybus commands. Bit fields are in the notes, not rows. RDRAM modules use the same register layout, so only module 0's ten registers are listed. iQue-only registers and the unused address ranges are n/a; ISViewer is left n/a.
 id	name	group
 0x00000000	RDRAM memory	RDRAM
 0x03F00000	RDRAM_DeviceType	RDRAM registers
