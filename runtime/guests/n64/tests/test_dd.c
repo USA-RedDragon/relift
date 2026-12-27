@@ -233,6 +233,38 @@ TEST(n64_dd_programs_and_disables_each_motor_timer)
     mach_free(&t);
 }
 
+TEST(n64_dd_led_command_programs_nonzero_halves_independently)
+{
+    mach t;
+    mach_new(&t, NULL, 0, false);
+    CHECK_EQ(rl_n64_dd_light(t.m).on_units, 4);
+    CHECK_EQ(rl_n64_dd_light(t.m).off_units, 4);
+    CHECK_EQ(cmd(&t, 0x15, 0x0305) & (ST_MECHA | ST_ERROR), ST_MECHA);
+    CHECK_EQ(rl_n64_dd_light(t.m).on_units, 3);
+    CHECK_EQ(rl_n64_dd_light(t.m).off_units, 5);
+    CHECK_EQ(cmd(&t, 0x15, 0x0007) & (ST_MECHA | ST_ERROR), ST_MECHA);
+    CHECK_EQ(rl_n64_dd_light(t.m).on_units, 3);
+    CHECK_EQ(rl_n64_dd_light(t.m).off_units, 7);
+    CHECK_EQ(cmd(&t, 0x15, 0x0200) & (ST_MECHA | ST_ERROR), ST_MECHA);
+    CHECK_EQ(rl_n64_dd_light(t.m).on_units, 2);
+    CHECK_EQ(rl_n64_dd_light(t.m).off_units, 7);
+    wr(&t, ASIC_HARD_RESET, 0xAAAAu << 16);
+    CHECK_EQ(rl_n64_dd_light(t.m).on_units, 4);
+    CHECK_EQ(rl_n64_dd_light(t.m).off_units, 4);
+    CHECK(!rl_n64_dd_light(t.m).active);
+    mach_free(&t);
+    mach_new(&t, NULL, 0, true);
+    wr(&t, ASIC_DATA, 0x1000u << 16);
+    wr(&t, ASIC_CMD, 1u << 16);
+    CHECK(rl_n64_dd_light(t.m).active);
+    advance(&t, 250000000u);
+    CHECK(rd(&t, ASIC_STATUS) & ST_MECHA);
+    CHECK(!rl_n64_dd_light(t.m).active);
+    rl_n64_dd_eject(t.m);
+    CHECK(!rl_n64_dd_light(t.m).active);
+    mach_free(&t);
+}
+
 TEST(n64_dd_index_lock_retry_requires_a_disk_without_moving_the_heads)
 {
     mach t;

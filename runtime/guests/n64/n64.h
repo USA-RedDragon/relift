@@ -109,6 +109,12 @@ RL_RUNTIME_API bool rl_n64_dd_swapping(const rl_n64 *m);
 RL_RUNTIME_API void rl_n64_dd_swap_hook(rl_n64 *m, void (*hook)(void *user, rl_n64 *m), void *user);
 /** @brief Whether the drive's MECHA or BM interrupt is up. */
 RL_RUNTIME_API bool rl_n64_dd_irq(const rl_n64 *m);
+typedef struct rl_n64_dd_light_state {
+    uint8_t on_units, off_units;
+    bool active;
+} rl_n64_dd_light_state;
+/** @brief The configured blink counts and whether the drive is accessing a disk; not an optical phase sample. */
+RL_RUNTIME_API rl_n64_dd_light_state rl_n64_dd_light(const rl_n64 *m);
 /** @brief Sets the drive's clock: BCD year, month, day, hour, minute, second. */
 RL_RUNTIME_API void rl_n64_dd_rtc_set(rl_n64 *m, const uint8_t bcd6[6]);
 /** @brief The drive's clock, as rl_n64_dd_rtc_set takes it. */

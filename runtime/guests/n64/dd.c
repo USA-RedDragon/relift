@@ -84,6 +84,16 @@ bool rl_n64_dd_irq(const rl_n64 *m)
     return d && (d->mecha_line || d->bm_line);
 }
 
+rl_n64_dd_light_state rl_n64_dd_light(const rl_n64 *m)
+{
+    const n64_dd *d = m->dd;
+    if (!d)
+        return (rl_n64_dd_light_state){0};
+    return (rl_n64_dd_light_state){.on_units = d->ctl.led_on,
+                                   .off_units = d->ctl.led_off,
+                                   .active = d->disk && (d->seek || d->bm.start || d->io.req_user || d->io.req_c2)};
+}
+
 static void raise_mecha(rl_n64 *m, bool on)
 {
     m->dd->mecha_line = on;
@@ -448,6 +458,10 @@ static void command(rl_n64 *m, uint16_t cmd)
         d->io.data = ldh(d->rtc + (cmd - 0x12u) * 2u);
         break;
     case 0x15:
+        if (d->io.data >> 8)
+            d->ctl.led_on = (uint8_t)(d->io.data >> 8);
+        if (d->io.data & 0xFFu)
+            d->ctl.led_off = (uint8_t)d->io.data;
         break;
     case 0x1B:
         d->io.data = 0x0003u;
