@@ -356,6 +356,43 @@ fn guest_session_program(port: bool) -> Vec<u8> {
     })
 }
 
+fn process_alias_program() -> Vec<u8> {
+    let mut a = Arm::default();
+    a.mov32(1, 0xFFFF_8001);
+    a.0.extend([0xEF00_0027, 0xE1A0_6000, 0xE1A0_8001]);
+    a.mov32(9, 0x0800_0000);
+    a.mov32(10, 0x1000_0000);
+    a.mov32(0, 3);
+    a.0.push(0xE1A0_1009);
+    a.mov32(2, 0);
+    a.mov32(3, 0x10000);
+    a.mov32(4, 3);
+    a.0.extend([0xEF00_0001, 0xE186_6000]);
+    a.mov32(7, 0x1234_5678);
+    a.0.push(0xE589_7000);
+    for (op, perm) in [(4, 3), (5, 0)] {
+        a.0.extend([0xE1A0_0008, 0xE1A0_100A, 0xE1A0_2009]);
+        a.mov32(3, 0x10000);
+        a.mov32(4, op);
+        a.mov32(5, perm);
+        a.0.extend([0xEF00_0070, 0xE186_6000]);
+        if op == 4 {
+            a.0.extend([0xE59A_0000, 0xE020_0007, 0xE186_6000]);
+            a.mov32(7, 0x89AB_CDEF);
+            a.0.push(0xE58A_7000);
+            a.0.extend([0xE1A0_2009, 0xEF00_0002, 0xE186_6000, 0xE186_6003]);
+        }
+    }
+    a.0.extend([0xE599_0000, 0xE020_0007, 0xE186_6000]);
+    a.0.extend([0xE1A0_200A, 0xEF00_0002, 0xE186_6000, 0xE186_6004]);
+    kernel_probe_result(&mut a, DATA);
+    x3dsx(&X3dsxSpec {
+        code: a.0,
+        data: vec![u32::from_le_bytes(*b"?\n\0\0")],
+        ..Default::default()
+    })
+}
+
 fn kernel_probe_result(a: &mut Arm, addr: u32) {
     a.mov32(4, addr);
     a.0.extend([
@@ -414,6 +451,11 @@ fn guest_ipc_session_round_trips_between_arm_threads() {
 #[test]
 fn guest_ipc_named_port_connects_arm_threads() {
     run_kernel_probe("guest-port", &guest_session_program(true));
+}
+
+#[test]
+fn guest_process_heap_alias_preserves_arm_writes_on_unmap() {
+    run_kernel_probe("guest-process-alias", &process_alias_program());
 }
 
 fn run_kernel_probe(name: &str, program: &[u8]) {

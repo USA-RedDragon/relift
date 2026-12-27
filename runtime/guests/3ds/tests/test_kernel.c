@@ -789,6 +789,59 @@ TEST(control_process_memory_protects_existing_heap_bytes)
     }
 }
 
+TEST(control_process_memory_maps_private_heap_with_a_real_shared_backing)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    const uint32_t src = CTR_HEAP_BASE, dst = CTR_SHARED_BASE, size = 0x10000u;
+    c->r[1] = CTR_CUR_PROCESS;
+    CHECK_EQ(svc(c, 0x27), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t process = c->r[1];
+    c->r[0] = 3;
+    c->r[1] = src;
+    c->r[2] = 0;
+    c->r[3] = size;
+    c->r[4] = CTR_PERM_R | CTR_PERM_W;
+    CHECK_EQ(svc(c, 0x01), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    ctr_write32(src + size - 4, 0x01234567u);
+    c->r[0] = process;
+    c->r[1] = dst;
+    c->r[2] = src;
+    c->r[3] = size;
+    c->r[4] = 4;
+    c->r[5] = CTR_PERM_R | CTR_PERM_W;
+    CHECK_EQ(svc(c, 0x70), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK(!ctr_mem_ok(src, 4, false));
+    CHECK_EQ(ctr_read32(dst + size - 4), 0x01234567u);
+    ctr_write32(dst + size - 4, 0x89ABCDEFu);
+    uint32_t backing = 0;
+    CHECK_EQ(rl_vm_kernel_read_checked(&ctr_p.vm, &backing, src + size - 4, 4), 0);
+    CHECK_EQ(rl_guest_order32(backing), 0x89ABCDEFu);
+    c->r[0] = 1;
+    c->r[1] = src;
+    c->r[2] = 0;
+    c->r[3] = size;
+    c->r[4] = 0;
+    CHECK_EQ(svc(c, 0x01), RL_OK);
+    CHECK(c->r[0] != CTR_OK);
+    c->r[0] = process;
+    c->r[1] = dst;
+    c->r[2] = src;
+    c->r[3] = size;
+    c->r[4] = 5;
+    c->r[5] = 0;
+    CHECK_EQ(svc(c, 0x70), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK(ctr_mem_ok(src, size, true));
+    CHECK(!ctr_mem_ok(dst, 4, false));
+    CHECK_EQ(ctr_read32(src + size - 4), 0x89ABCDEFu);
+}
+
 TEST(an_unimplemented_svc_stops_the_program)
 {
     if (!T_FIXTURE(boot()))
