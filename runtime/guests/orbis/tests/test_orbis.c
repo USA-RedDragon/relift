@@ -1137,7 +1137,9 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                     continue;
                 }
                 uint32_t expected = kind == 1 ? 0xFFFF00FFu : kind == 3 && x % 2 ? 0x3F000000 : 0x3F800000;
-                if (rl_ld32(mem, DATA + 0x64))
+                if (rl_ld32(mem, DATA + 0x64) == 2)
+                    expected = 0xFF00FF00u;
+                else if (rl_ld32(mem, DATA + 0x64))
                     expected = x >= y ? 0xFFFF0080u : 0xFFFF0040u;
                 if (kind == 10) {
                     float coordinate = ((x % 2 ? y : x / 2) + 0.5f) / 16;
@@ -3340,13 +3342,13 @@ static void submit_graphics(enum graphics_feature feature)
         0xC0016900, 0x1E0, 0x40000101, 0xC0017600, 0x0C, 0x3E800000,
     };
     if (feature == GFX_NGG) {
-        uint32_t errors[] = { 0xC0016900, 0x205, 1u << 19, 0xC0016900, 0x1C4, 1, 0xC0016900, 0x2E5, 1 };
+        uint32_t errors[] = { 0xC0016900, 0x205, 1u << 16, 0xC0016900, 0x1C4, 1, 0xC0016900, 0x2E5, 1 };
         uint32_t combined = extended + sizeof errors / 4;
         uint8_t *bad_state = g_data + (WORDS - DATA) + 4 * prefix + sizeof launch;
         memcpy(g_data + (DCB - DATA) + 8, &combined, 4);
         memcpy(bad_state, errors, sizeof errors);
         memcpy(bad_state + sizeof errors, commands + prefix, 44);
-        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PROVOKING_VTX_LAST") &&
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "VTX_WINDOW_OFFSET_ENABLE") &&
               strstr(out, "SPI_SHADER_Z_FORMAT") && strstr(out, "VGT_STRMOUT_CONFIG") && !strstr(out, "fnv1a64") &&
               !strstr(out, "VGT_SHADER_STAGES_EN=") && !strstr(out, "wave="));
         memcpy(g_data + (DCB - DATA) + 8, &extended, 4);
@@ -3405,6 +3407,18 @@ static void submit_graphics(enum graphics_feature feature)
     uint8_t *regs = draw + 36 + sizeof params;
     if (feature == GFX_FLAT_RAW) {
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        uint32_t last[] = { 0xC0016900, 0x205, 1u << 19 };
+        uint32_t last_count = flat_count + 3;
+        memcpy(g_data + (DCB - DATA) + 8, &last_count, 4);
+        memcpy(draw + 36 + sizeof params, last, sizeof last);
+        memcpy(draw + 36 + sizeof params + sizeof last, commands + prefix, 44);
+        g_data[0x64] = 2;
+        rc = in_child(run_it, &a, out, sizeof out);
+        CHECK(rc == 33 || (rc > 0 && strstr(out, "requires VK_EXT_provoking_vertex")));
+        fprintf(stderr, "GFX10 flat PARAM0: %s\n", rc == 33 ? "first magenta, last green" : "device refusal");
+        g_data[0x64] = 0;
+        memcpy(g_data + (DCB - DATA) + 8, &flat_count, 4);
+        memcpy(draw + 36 + sizeof params, commands + prefix, 44);
         flat[0].requirements |= RL_ORBIS_GS_RAW_BUFFER;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GS_RAW_BUFFER") && strstr(out, "V#"));
 #include "raw_spv.inc"

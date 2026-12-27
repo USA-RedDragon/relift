@@ -376,8 +376,8 @@ static void scissor(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_rast
 static void raster(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r)
 {
     uint32_t mode = rl_orbis_pm4_reg(p, 0xA205), clip = rl_orbis_pm4_reg(p, 0xA204);
-    if (mode & (1u << 19))
-        rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.PROVOKING_VTX_LAST");
+    /** @brief Mesa d31140da gfx103.json and radv_cmd_buffer.c:13719 map bit 19 to LAST_VERTEX_EXT. */
+    r->provoking_last = (mode & (1u << 19)) != 0;
     /** @brief Mesa d31140da radv_raster_prim_is_line and radv_emit_raster_state:
      * GFX10 rectangular polygon lines use KEEP_TOGETHER, matching face types,
      * perpendicular endcaps and width in eighths. Scissor rejects stipple. */

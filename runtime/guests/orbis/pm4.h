@@ -91,7 +91,7 @@ typedef enum rl_orbis_primitive {
 
 /** @brief Single GFX10 viewport and intersected, half-open scissor. */
 typedef struct rl_orbis_raster {
-    bool cull_front, cull_back, clockwise, dx_clip, viewport_enabled, w0_format, wireframe, discard;
+    bool cull_front, cull_back, clockwise, dx_clip, viewport_enabled, w0_format, wireframe, discard, provoking_last;
     float x, y, width, height, min_depth, max_depth;
     uint32_t left, top, right, bottom;
 } rl_orbis_raster;

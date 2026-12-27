@@ -240,7 +240,7 @@ TEST(pm4_gfx10_draw_reports_independent_state_without_addresses)
     rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
     CHECK(p != NULL);
     uint32_t words[] = {
-        hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x204, 1, 1 << 19,
+        hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x204, 1, 1 << 16,
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x202, 0xCC0010,
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x8E, 0xFF,
         hdr(RL_PM4_SET_CONTEXT_REG, 4), 0x31B, (2 << 26) | (5 << 13) | 3, (1 << 28) | (1 << 13) | 40, 2 << 12,
@@ -258,7 +258,7 @@ TEST(pm4_gfx10_draw_reports_independent_state_without_addresses)
     CHECK_EQ(s.draws, 0);
     CHECK(strstr(p->detail, "topology=55") && strstr(p->detail, "target0.format=10 tiling=27") &&
           strstr(p->detail, "depth.format=3 tiling=31") && strstr(p->detail, "blend0.enable=0"));
-    const char *fields[] = { "USE_OPAQUE", "INDEX_BASE_HI", "MAX_SIZE", "VGT_PRIMITIVE_TYPE", "PROVOKING_VTX_LAST",
+    const char *fields[] = { "USE_OPAQUE", "INDEX_BASE_HI", "MAX_SIZE", "VGT_PRIMITIVE_TYPE", "VTX_WINDOW_OFFSET_ENABLE",
                              "UCP_ENA", "CB_COLOR0_INFO.DCC_ENABLE", "FAST_CLEAR", "CB_COLOR1_INFO.DCC_ENABLE",
                              "STENCIL_ENABLE", "HTILE", "NUM_SAMPLES",
                              "DCC_ENABLE layout=27 format=10 type=0 samples=4 layers=3..5 mip=2 max_mip=4",
@@ -420,14 +420,15 @@ TEST(pm4_gfx10_raster_state_at_draw)
     CHECK_EQ(r->top, 3);
     CHECK_EQ(r->right, 48);
     CHECK_EQ(r->bottom, 28);
+    CHECK(!r->provoking_last);
     g_mem[3] |= 1u << 19;
-    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
-    CHECK(strstr(p->error, "PROVOKING_VTX_LAST") != NULL);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(r->provoking_last);
     g_mem[3] = 6;
     g_mem[7] = 0x7FC00000;
     CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
     CHECK(strstr(p->error, "VPORT_XSCALE") != NULL);
-    CHECK_EQ(s.draws, 1);
+    CHECK_EQ(s.draws, 2);
     g_mem[2] = 0;
     g_mem[8] = 0x7F7FFFFF;
     g_mem[7] = 0x7F7FFFFF;

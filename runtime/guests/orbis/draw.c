@@ -52,7 +52,7 @@ typedef struct draw_job {
 
 static bool writable_stages, block_compression, perspective, independent_blend;
 
-static bool rectangular_lines;
+static bool rectangular_lines, provoking_vertex;
 
 static bool has_extension(rl_vkdev_build *b, const char *name)
 {
@@ -141,6 +141,33 @@ static bool enable_perspective(rl_vkdev_build *b)
     return true;
 }
 
+/** @brief VkPhysicalDeviceProvokingVertexFeaturesEXT from vk.xml.
+ * Only request provokingVertexLast; no transform feedback. */
+static bool enable_provoking_vertex(rl_vkdev_build *b)
+{
+    static struct {
+        VkStructureType type;
+        void *next;
+        VkBool32 last, feedback;
+    } feature;
+    const char *name = "VK_EXT_provoking_vertex";
+    if (!has_extension(b, name))
+        return false;
+    PFN_vkGetPhysicalDeviceFeatures2 features = (PFN_vkGetPhysicalDeviceFeatures2)
+        b->gipa(b->instance, "vkGetPhysicalDeviceFeatures2");
+    if (!features)
+        return false;
+    memset(&feature, 0, sizeof feature);
+    feature.type = (VkStructureType)1000254000;
+    VkPhysicalDeviceFeatures2 query = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &feature };
+    features((VkPhysicalDevice)(uintptr_t)b->phys, &query);
+    if (!feature.last || !rl_vkdev_add_ext(b, name))
+        return false;
+    feature.feedback = 0;
+    rl_vkdev_chain(b, &feature);
+    return true;
+}
+
 static bool quad_control, maximal_reconvergence, fragment_quad;
 
 const char *rl_orbis_quad_stop(bool control, bool reconvergence, bool fragment)
@@ -220,6 +247,7 @@ static bool draw_features(void *user, rl_vkdev_build *b)
     perspective = enable_perspective(b);
     rectangular_lines = enable_lines(b);
     enable_quads(b);
+    provoking_vertex = enable_provoking_vertex(b);
     size_t bc = offsetof(VkPhysicalDeviceFeatures, textureCompressionBC) / sizeof(uint32_t);
     block_compression = b->have[bc] != 0;
     b->want[bc] = b->have[bc];
@@ -496,8 +524,15 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         uint32_t mode, stippled, factor;
         uint16_t pattern;
     } line = { (VkStructureType)1000259001, NULL, 1, 0, 1, 0 };
+    /** @brief VkPipelineRasterizationProvokingVertexStateCreateInfoEXT, LAST_VERTEX_EXT. */
+    const void *next = r->wireframe ? &line : NULL;
+    const struct {
+        VkStructureType type;
+        const void *next;
+        uint32_t mode;
+    } provoking = { (VkStructureType)1000254001, next, 1 };
     VkPipelineRasterizationStateCreateInfo rs = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-        .pNext = r->wireframe ? &line : NULL, .rasterizerDiscardEnable = r->discard,
+        .pNext = r->provoking_last ? &provoking : next, .rasterizerDiscardEnable = r->discard,
         .polygonMode = r->wireframe ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL,
         .lineWidth = 1, .frontFace = r->clockwise ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE,
         .cullMode = (r->cull_front ? VK_CULL_MODE_FRONT_BIT : 0) | (r->cull_back ? VK_CULL_MODE_BACK_BIT : 0) };
@@ -1407,6 +1442,8 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     const rl_orbis_attachment *z = &d->depth.image;
     const rl_orbis_draw_programs *pair = programs;
     const rlvk_dev *v = pair->device;
+    if (r->provoking_last && !provoking_vertex)
+        return rl_orbis_pm4_fail(p, k, "PA_SU_SC_MODE_CNTL.PROVOKING_VTX_LAST requires VK_EXT_provoking_vertex provokingVertexLast");
     if (r->wireframe && !rectangular_lines)
         return rl_orbis_pm4_fail(p, k, "wireframe requires fillModeNonSolid and rectangularLines");
     if (!v || rl_vkdev_lost())
