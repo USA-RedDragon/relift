@@ -13,6 +13,7 @@
 #endif
 
 static md_machine machine;
+static md_accessories accessories;
 static uint8_t rgb[MD_VDP_W * MD_VDP_H * 3];
 static uint32_t height = 224;
 static bool pal, failed;
@@ -38,8 +39,9 @@ static bool input(void)
     uint32_t pad;
     if (!rl_channel_keys(&pad))
         return false;
-    md_io_set_buttons(&machine.io, 0, (uint16_t)pad);
-    md_io_set_buttons(&machine.io, 1, (uint16_t)(pad >> 16));
+    const uint16_t players[RL_INPUT_PADS] = {(uint16_t)pad, (uint16_t)(pad >> 16)};
+    const rl_input_snapshot snapshot = {0};
+    md_accessories_sample(&accessories, &machine.io, &snapshot, players);
     return true;
 }
 
@@ -57,7 +59,7 @@ int md_main(md_machine_config *cfg, const char *title, const char *id, bool batt
 {
     (void)title;
     (void)id;
-    if (!rl_channel_open())
+    if (!rl_channel_open() || !md_accessories_declare())
         return 1;
     rl_settings_set_app("relift");
     for (int i = 1; i + 1 < argc; i++)
@@ -72,9 +74,13 @@ int md_main(md_machine_config *cfg, const char *title, const char *id, bool batt
     }
     if (md_start(&machine, cfg))
         return 1;
+    md_accessories_attach(&accessories, &machine.io);
     rl_channel_on_flush(flush);
     int rc = input() ? md_machine_run(&machine) : 0;
     rl_channel_on_flush(NULL);
+    if (!md_accessories_flush(&accessories, "/data/relift/save"))
+        failed = true;
+    md_accessories_free(&accessories, &machine.io);
     md_machine_free(&machine);
     return failed ? 1 : rc;
 }

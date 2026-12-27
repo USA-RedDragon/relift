@@ -15,6 +15,7 @@
 
 typedef struct host {
     md_machine m;
+    md_accessories accessories;
     md_machine_config *cfg;
     const char *title, *picture, *ram, *sound;
     FILE *pcm;
@@ -24,7 +25,7 @@ typedef struct host {
     uint64_t limit, frames, samples;
     int peak;
     bool headless, muted, quit, failed;
-    char save[RL_FILE_SAVE_PATH_CAP];
+    char save[RL_FILE_SAVE_PATH_CAP], print_dir[RL_FILE_SAVE_PATH_CAP];
     uint8_t rgb[MD_VDP_W * MD_VDP_H * 3];
 } host;
 
@@ -64,7 +65,7 @@ static bool frame(void *user, md_machine *m, const int16_t *pcm, size_t n)
         h->failed = true;
     if (h->failed || (h->limit && h->frames >= h->limit) || __atomic_load_n(&h->quit, __ATOMIC_ACQUIRE))
         return true;
-    md_poll_pads(m, h->frames);
+    md_poll_pads(m, &h->accessories, h->frames);
     return false;
 }
 
@@ -94,7 +95,8 @@ static int run(void *arg)
         h->out = rl_audio_open(48000, 2);
     if (h->out)
         rl_audio_pause(h->out, false);
-    md_poll_pads(&h->m, 0);
+    md_accessories_attach(&h->accessories, &h->m.io);
+    md_poll_pads(&h->m, &h->accessories, 0);
     int rc = md_machine_run(&h->m);
     if (h->out)
         rl_audio_close(h->out);
@@ -107,6 +109,9 @@ static int run(void *arg)
     if (h->limit && h->frames == h->limit)
         printf("frames %llu %s\naudio frames %llu peak %d\n", (unsigned long long)h->frames,
                h->cfg->pal ? "PAL" : "NTSC", (unsigned long long)h->samples, h->peak);
+    if (!md_accessories_flush(&h->accessories, h->print_dir))
+        h->failed = true;
+    md_accessories_free(&h->accessories, &h->m.io);
     md_machine_free(&h->m);
     if (h->failed) {
         fprintf(stderr, "relift-genesis: save or capture failed\n");
@@ -123,9 +128,22 @@ int md_main(md_machine_config *cfg, const char *title, const char *id, bool batt
     h.title = title;
     cfg->frame = frame;
     cfg->user = &h;
-    if (!md_declare_pads())
+    if (!md_declare_pads() || !md_accessories_declare())
         return 1;
+    rl_settings_set_game(id);
     rl_settings_args(argc, argv);
+    if (rl_settings_game_file(h.print_dir, sizeof h.print_dir)) {
+        char *sep = strrchr(h.print_dir, '/');
+#if defined(_WIN32)
+        char *win = strrchr(h.print_dir, '\\');
+        if (win && (!sep || win > sep))
+            sep = win;
+#endif
+        if (sep)
+            *sep = 0;
+        else
+            h.print_dir[0] = 0;
+    }
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
         if (!strcmp(a, "--headless"))
