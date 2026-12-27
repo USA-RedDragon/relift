@@ -372,7 +372,7 @@ static bool owned_file(int fd)
 #endif
 }
 
-static int confined_open(const char *root, char *path, int flags)
+static fs_handle entry_parent(const char *root, char *path, char **leaf)
 {
     fs_handle dir = file_root(root);
     char *name = path + 1;
@@ -384,11 +384,19 @@ static int confined_open(const char *root, char *path, int flags)
         dir = descend(dir, name);
         name = slash + 1;
     }
+    *leaf = name;
+    return dir;
+}
+
+static int confined_open(const char *root, char *path, int flags)
+{
+    char *name;
+    fs_handle dir = entry_parent(root, path, &name);
     if (dir == FS_HANDLE_INVALID)
         return -1;
     fs_entry entry;
     int fd = -1;
-    if (!fs_host_stat(dir, name, &entry) && !entry.regular)
+    if (!(flags & O_EXCL) && !fs_host_stat(dir, name, &entry) && !entry.regular)
         errno = EACCES;
     else
         fd = fs_host_file(dir, name, flags);
@@ -1088,8 +1096,8 @@ static int fs_open_file_directly(ctr_call *k)
 }
 
 /** @brief The host path of the path an archive command sent (archive in words lo, hi; path type, size at t, s). */
-static uint32_t command_path(ctr_call *k, uint32_t lo, uint32_t hi, uint32_t type, uint32_t size, uint32_t index,
-                             char *host, size_t cap, fs_archive **out)
+static uint32_t command_entry(ctr_call *k, uint32_t lo, uint32_t hi, uint32_t type, uint32_t size, uint32_t index,
+                              char *host, size_t cap, fs_archive **out, bool relative)
 {
     fs_archive *a = archive_of(lo, hi);
     if (!a)
@@ -1103,7 +1111,13 @@ static uint32_t command_path(ctr_call *k, uint32_t lo, uint32_t hi, uint32_t typ
         return r;
     if (out)
         *out = a;
-    return host_path(a->root, path, host, cap);
+    return host_path(relative ? "" : a->root, path, host, cap);
+}
+
+static uint32_t command_path(ctr_call *k, uint32_t lo, uint32_t hi, uint32_t type, uint32_t size, uint32_t index,
+                             char *host, size_t cap, fs_archive **out)
+{
+    return command_entry(k, lo, hi, type, size, index, host, cap, out, false);
 }
 
 static int fs_delete_file(ctr_call *k)
@@ -1173,35 +1187,48 @@ static int delete_directory(ctr_call *k, bool recursive)
 static int fs_delete_directory(ctr_call *k) { return delete_directory(k, false); }
 static int fs_delete_directory_recursively(ctr_call *k) { return delete_directory(k, true); }
 
+static int create_error(ctr_call *k, int e)
+{
+    if (e == ENOSYS)
+        return ctr_unsupported(k, "host handle-relative 3DS entry creation");
+    return ctr_reply(k, host_error(e), 1);
+}
+
 static int fs_create_file(ctr_call *k)
 {
-    char host[PATH_MAX];
+    char path[0x400];
+    fs_archive *a = NULL;
+    uint32_t r = command_entry(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 0, path, sizeof path, &a, true);
+    if (r != CTR_OK || !path[0])
+        return ctr_reply(k, r != CTR_OK ? r : FS_EXISTS, 1);
     uint64_t size = u64_of(&k->cmd[7]);
-    uint32_t r = command_path(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 0, host, sizeof host, NULL);
-    if (r == CTR_OK && exists(host, NULL))
-        r = FS_EXISTS;
-    if (r == CTR_OK) {
-        int fd = open(host, O_RDWR | O_CREAT | O_EXCL | O_BINARY, 0666);
-        if (fd < 0) {
-            r = host_error(errno);
-        } else {
-            if (size && ftruncate(fd, (off_t)size) != 0)
-                r = host_error(errno);
-            close(fd);
-        }
-    }
+    off_t length = (off_t)size;
+    if (length < 0 || (uint64_t)length != size)
+        return ctr_reply(k, FS_NO_SPACE, 1);
+    int fd = confined_open(a->root, path, O_RDWR | O_CREAT | O_EXCL | O_BINARY);
+    if (fd < 0)
+        return create_error(k, errno);
+    if (size && ftruncate(fd, length) != 0)
+        r = host_error(errno);
+    close(fd);
     return ctr_reply(k, r, 1);
 }
 
 static int fs_create_directory(ctr_call *k)
 {
-    char host[PATH_MAX];
-    uint32_t r = command_path(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 0, host, sizeof host, NULL);
-    if (r == CTR_OK && exists(host, NULL))
-        r = FS_EXISTS;
-    if (r == CTR_OK && mkdir(host, 0777) != 0)
-        r = host_error(errno);
-    return ctr_reply(k, r, 1);
+    char path[0x400];
+    fs_archive *a = NULL;
+    uint32_t r = command_entry(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 0, path, sizeof path, &a, true);
+    if (r != CTR_OK || !path[0])
+        return ctr_reply(k, r != CTR_OK ? r : FS_EXISTS, 1);
+    char *name;
+    fs_handle dir = entry_parent(a->root, path, &name);
+    if (dir == FS_HANDLE_INVALID)
+        return create_error(k, errno);
+    int rc = fs_host_mkdir(dir, name);
+    int e = errno;
+    fs_host_close(dir);
+    return rc ? create_error(k, e) : ctr_reply(k, CTR_OK, 1);
 }
 
 static int fs_open_directory(ctr_call *k)
