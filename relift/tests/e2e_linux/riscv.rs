@@ -79,7 +79,7 @@ fn check_program(xlen: u8, name: &str, assembly: &str, stdout: &[u8], status: i3
     let root = super::tiny::scratch(&format!("rv{xlen}-{name}"));
     let source = root.join("start.S");
     let image = root.join("start");
-    std::fs::write(&source, assembly).unwrap();
+    relift_cache::write_if_changed(&source, assembly.as_bytes()).unwrap();
     let (target, march, abi) = if xlen == 64 {
         ("--target=riscv64-linux-gnu", "-march=rv64im", "-mabi=lp64")
     } else {
