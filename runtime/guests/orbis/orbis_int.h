@@ -171,6 +171,7 @@ void rl_orbis_cxx_reset(void);
 void rl_orbis_avplayer_reset(void);
 void rl_orbis_offline_web_reset(void);
 void rl_orbis_sysmodule_reset(void);
+void rl_orbis_coredump_reset(void);
 
 /** @brief Retires private kernel synchronization objects and wakes parked waiters. */
 void rl_orbis_kernel_sync_reset(void);

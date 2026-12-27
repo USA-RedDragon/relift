@@ -228,6 +228,7 @@ static const char *const g_imports[] = {
     "scePthreadYield", "scePthreadOnce", "scePthreadExit", "scePthreadAttrSetguardsize",
     "sceAudioOutOpen", "sceAudioOutOutput", "sceAudioOutClose", "sceAudioOutSetVolume",
     "sceAudioOutSetMixLevelPadSpk",
+    "sceCoredumpRegisterCoredumpHandler",
     "sceKernelCreateEqueue", "sceKernelCreateEventFlag", "sceKernelCreateSema",
     "sceKernelDeleteEqueue", "sceKernelDeleteEventFlag", "sceKernelDeleteSema",
     "sceKernelPollEventFlag", "sceKernelPollSema", "sceKernelSetEventFlag",
@@ -926,6 +927,21 @@ static uint64_t posix_time_fn(rl_ctx *c, uint8_t *mem)
     uint64_t micros = rl_ld64(mem, DATA + 0x808);
     c->r[RL_X64_RDI] = c->r[RL_X64_RAX] == 0 && seconds != 0 && micros < 1000000 ? 46 : 92;
     CALL_SLOT(SLOT_EXIT, CODE + 0x2f0, CODE + 0x2e8);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+static uint64_t coredump_register_fn(rl_ctx *c, uint8_t *mem)
+{
+    c->r[RL_X64_RDI] = rl_ld64(mem, DATA + 0x998);
+    c->r[RL_X64_RSI] = rl_ld64(mem, DATA + 0x9a0);
+    c->r[RL_X64_RDX] = UINT64_C(0x123456789abcdef0);
+    CALL_SLOT(SLOT_MISSING, CODE + 0x9c8, CODE + 0x9c0);
+    bool first = c->r[RL_X64_RAX] == 0;
+    c->r[RL_X64_RDI] = 0;
+    c->r[RL_X64_RSI] = 0;
+    CALL_SLOT(SLOT_MISSING, CODE + 0x9d0, CODE + 0x9c8);
+    c->r[RL_X64_RDI] = first && (uint32_t)c->r[RL_X64_RAX] == UINT32_C(0x81180002) ? 61 : 62;
+    CALL_SLOT(SLOT_EXIT, CODE + 0x9d8, CODE + 0x9d0);
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
@@ -2150,6 +2166,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x8c0, 0x10, 0, data_import_entry_fn },
     { CODE + 0x900, 0x30, 0, tls_lookup_fn },
     { CODE + 0x980, 0x30, 0, tls_worker_fn },
+    { CODE + 0x9c0, 0x20, 0, coredump_register_fn },
     { CODE + 0xa00, 0x60, 0, video_output_status_fn },
     { CODE + 0xb00, 0x40, 0, tess_state_fn },
     { CODE + 0xc00, 0x40, 0, agc_resource_fn },
@@ -5134,6 +5151,47 @@ TEST(orbis_pad_speaker_mix_level_stops_by_name)
     char out[4096];
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
     CHECK(strstr(out, "sceAudioOutSetMixLevelPadSpk: volume ABI is not implemented") != NULL);
+}
+
+TEST(orbis_ps5_coredump_registration_is_exact_and_validates_guest_code)
+{
+    static const struct { const char *library; bool ps5; uint64_t handler, stack; int status; } cases[] = {
+        { "libSceCoredump", true, CODE + 0x300, 0x10000, 61 },
+        { "libSceCoredump", true, CODE + 0x300, 0x4000, 61 },
+        { "libSceCoredump", true, CODE + 0x300, 0x3fff, 70 },
+        { "libSceCoredump", true, CODE + 0x300, 0x20000000, 70 },
+        { "libSceCoredump", true, 0, 0x4000, 70 },
+        { "libSceCoredump", true, DATA, 0x4000, 70 },
+        { "libSceFake", true, CODE + 0x300, 0x4000, 70 },
+        { "libSceCoredump", false, CODE + 0x300, 0x4000, 70 },
+    };
+    const rl_orbis_image_segment image_segments[] = { { CODE, 0x1000, RL_ORBIS_PROT_EXEC } };
+    const rl_orbis_image images[] = { { .base = CODE, .segments = image_segments, .segment_count = 1 } };
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        const rl_orbis_import imports[] = {
+            { SLOT_MISSING, UINT64_C(0xf332d27c47d6e405), cases[i].library, "libkernel" },
+            { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+        };
+        rl_st64(g_data, 0x998, cases[i].handler);
+        rl_st64(g_data, 0x9a0, cases[i].stack);
+        rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+        p.entry = CODE + 0x9c0;
+        p.gfx10 = cases[i].ps5;
+        p.images = images;
+        p.image_count = 1;
+        run_args a = { &p, NULL };
+        char out[4096];
+        int rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != cases[i].status)
+            fputs(out, stderr);
+        CHECK_EQ(rc, cases[i].status);
+        if (cases[i].status == 70 && cases[i].ps5 && i < 6)
+            CHECK(strstr(out, "sceCoredumpRegisterCoredumpHandler: unsupported registration") != NULL);
+    }
+    rl_st64(g_data, 0x998, 0);
+    rl_st64(g_data, 0x9a0, 0);
 }
 
 TEST(orbis_ps5_posix_gettimeofday_shares_only_the_kernel_binding)

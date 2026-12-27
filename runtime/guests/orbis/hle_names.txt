@@ -36,6 +36,7 @@ sceAmprCommandBufferConstructor
 sceAmprCommandBufferGetCurrentOffset
 sceAmprCommandBufferSetBuffer
 sceAmprCommandBufferWriteAddress_04_00
+sceCoredumpRegisterCoredumpHandler
 sceKernelUsleep
 sceVideoOutAddFlipEvent
 sceVideoOutClose

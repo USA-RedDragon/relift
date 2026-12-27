@@ -160,7 +160,6 @@ static const struct {
     { UINT64_C(0xd71499a1d07681e0), "libSceContentSearch", "sceContentSearchTerm" },
     { UINT64_C(0x0e8287994c35ca24), "libSceCoredump", "sceCoredumpAttachUserMemoryFile" },
     { UINT64_C(0x75e8bca14c7a0db5), "libSceCoredump", "sceCoredumpDebugTextOut" },
-    { UINT64_C(0xf332d27c47d6e405), "libSceCoredump", "sceCoredumpRegisterCoredumpHandler" },
     { UINT64_C(0x531aa476d6bbc048), "libSceCoredump", "sceCoredumpSetUserDataType" },
     { UINT64_C(0x0db6e48fa60759da), "libSceCoredump", "sceCoredumpWriteUserData" },
     { UINT64_C(0xdf62904542b5de42), "libSceCoredump", "sceCoredumpWriteUserString" },
