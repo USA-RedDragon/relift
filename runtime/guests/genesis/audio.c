@@ -14,6 +14,7 @@ void md_audio_init(md_audio *a, const sms_psg *psg, const md_ym2612 *ym, uint32_
     memset(a, 0, sizeof *a);
     a->rate = rate ? rate : MD_AUDIO_RATE;
     a->mclk = mclk;
+    a->zclk_div = MD_Z80_DIV;
     a->psg_n = psg->s.samples - psg->count;
     a->ym_n = ym->s.samples - ym->count;
 }
@@ -46,7 +47,7 @@ static void emit(md_audio *a, int16_t *out)
 
 size_t md_audio_take(md_audio *a, sms_psg *psg, md_ym2612 *ym, uint64_t now, int16_t *out, size_t max)
 {
-    md_psg_catch_up(psg, now);
+    sms_psg_catch_up(psg, md_audio_zclk(a, now));
     md_ym_catch_up(ym, now);
     size_t made = 0;
     for (;;) {
@@ -58,7 +59,9 @@ size_t md_audio_take(md_audio *a, sms_psg *psg, md_ym2612 *ym, uint64_t now, int
             a->ym_len = md_ym_drain(ym, a->ym_held, MD_AUDIO_HELD);
             a->ym_at = 0;
         }
-        uint64_t tp = a->psg_at < a->psg_len ? (a->psg_n + 1) * MD_PSG_SAMPLE_MCLK : UINT64_MAX;
+        uint64_t tp = UINT64_MAX;
+        if (a->psg_at < a->psg_len)
+            tp = a->epoch_master + ((a->psg_n + 1) * SMS_PSG_DIV - a->epoch_zclk) * a->zclk_div;
         uint64_t ty = a->ym_at < a->ym_len ? (a->ym_n + 1) * MD_YM_SAMPLE_MCLK : UINT64_MAX;
         uint64_t t = tp < ty ? tp : ty;
         uint64_t end = frame_end(a, a->frames);

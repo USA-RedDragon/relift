@@ -88,6 +88,7 @@ void md_bus_reset(md_bus *b, const md_cart *cart, bool tmss)
     memset(b, 0, sizeof *b);
     b->exp = exp;
     b->ports = ports;
+    b->z80_div = MD_Z80_DIV;
     b->tmss_rom = tmss_rom;
     b->tmss_rom_size = tmss_rom_size;
     if (cart)
@@ -258,9 +259,9 @@ static void z80_space_write(md_bus *b, uint64_t now, uint16_t addr, uint8_t data
 static void z80_external_wait(md_bus *b, uint64_t now)
 {
     uint32_t wait = MD_BUS_Z80_EXTERNAL;
-    uint64_t at = now + (uint64_t)wait * MD_Z80_DIV;
+    uint64_t at = now + (uint64_t)wait * b->z80_div;
     if (at < b->dma_until)
-        wait += (uint32_t)((b->dma_until - at + MD_Z80_DIV - 1u) / MD_Z80_DIV);
+        wait += (uint32_t)((b->dma_until - at + b->z80_div - 1u) / b->z80_div);
     b->z80_wait += wait;
     b->m68k_wait += MD_BUS_Z80_STEAL;
 }
@@ -268,7 +269,7 @@ static void z80_external_wait(md_bus *b, uint64_t now)
 static uint8_t z80_external_read(md_bus *b, uint64_t now, uint32_t addr)
 {
     z80_external_wait(b, now);
-    uint64_t at = now + (uint64_t)b->z80_wait * MD_Z80_DIV;
+    uint64_t at = now + (uint64_t)b->z80_wait * b->z80_div;
     addr &= 0xFFFFFFu;
     if (addr <= 0x9FFFFFu || (addr >= 0xA10000u && addr <= 0xA1FFFFu) || (addr >= 0xC00000u && addr <= 0xC000FFu)) {
         bool odd = addr & 1u;
@@ -281,7 +282,7 @@ static uint8_t z80_external_read(md_bus *b, uint64_t now, uint32_t addr)
 static void z80_external_write(md_bus *b, uint64_t now, uint32_t addr, uint8_t data)
 {
     z80_external_wait(b, now);
-    uint64_t at = now + (uint64_t)b->z80_wait * MD_Z80_DIV;
+    uint64_t at = now + (uint64_t)b->z80_wait * b->z80_div;
     addr &= 0xFFFFFFu;
     if (addr <= 0x9FFFFFu || (addr >= 0xA10000u && addr <= 0xA1FFFFu) || (addr >= 0xC00000u && addr <= 0xC000FFu) ||
         addr >= 0xE00000u) {

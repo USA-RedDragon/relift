@@ -75,6 +75,8 @@ typedef struct sms_psg_state {
     /** @brief The Game Gear stereo port 0x06: bits 4-7 left, bits 0-3 right. */
     uint8_t stereo;
     bool game_gear;
+    /** @brief Force the four outputs to the volume of channel 1-4; zero selects normal mixing. */
+    uint8_t force_volume;
     /** @brief A sms_psg_variant value. */
     uint8_t variant;
     /** @brief Samples made since reset. */

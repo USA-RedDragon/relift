@@ -175,6 +175,8 @@ typedef struct md_bus {
     bool z80_busreq_latch;
     /** @brief The Z80 bank register: 68000 address bits 15-23 of the window at $8000. */
     uint16_t z80_bank;
+    /** @brief Master clocks per Z80 cycle, including the VDP clock select. */
+    uint8_t z80_div;
 
     /** @brief TMSS: whether the console has it, the two halves of the 'SEGA' lock and the cartridge select. */
     bool tmss;

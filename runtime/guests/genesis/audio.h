@@ -32,6 +32,8 @@ typedef struct md_audio {
     uint32_t rate, mclk;
     uint64_t frames;
     uint64_t psg_n, ym_n;
+    uint64_t epoch_master, epoch_zclk;
+    uint32_t zclk_div;
     int64_t psg_sum, ym_sum_l, ym_sum_r;
     uint32_t psg_count, ym_count;
     int32_t psg, ym_l, ym_r;
@@ -40,6 +42,12 @@ typedef struct md_audio {
     size_t psg_at, psg_len, ym_at, ym_len;
     int64_t dc_in[2], dc_out[2];
 } md_audio;
+
+/** @brief Clock since reset, keeping the completed ticks at the last divider change. */
+static inline uint64_t md_audio_zclk(const md_audio *a, uint64_t now)
+{
+    return a->epoch_zclk + (now > a->epoch_master ? (now - a->epoch_master) / a->zclk_div : 0);
+}
 
 /** @brief Starts the resampler at rate frames per second for a console of master clock mclk. */
 void md_audio_init(md_audio *a, const sms_psg *psg, const md_ym2612 *ym, uint32_t mclk, uint32_t rate);

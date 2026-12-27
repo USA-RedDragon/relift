@@ -26,19 +26,19 @@ void md_machine_finish(md_machine *m, int result)
     rl_sched_leave(cpu);
 }
 
-static void mix(md_machine *m)
+static void mix(md_machine *m, uint64_t now)
 {
     md_state *s = m->state;
-    s->samples += md_audio_take(&s->audio, &s->psg, &s->ym, m->vdp.clock,
+    s->samples += md_audio_take(&s->audio, &s->psg, &s->ym, now,
                                 s->pcm + 2 * s->samples, sizeof s->pcm / (2 * sizeof *s->pcm) - s->samples);
-    s->last_audio = m->vdp.clock;
+    s->last_audio = now;
 }
 
 static void frame(void *opaque)
 {
     md_machine *m = opaque;
     md_state *s = m->state;
-    mix(m);
+    mix(m, m->vdp.clock);
     if (s->cfg.frame && s->cfg.frame(s->cfg.user, m, s->pcm, s->samples))
         md_machine_finish(m, 0);
     s->samples = 0;
@@ -48,8 +48,8 @@ static void video(rl_sched *sched, rl_event *event, uint64_t when)
 {
     md_machine *m = event->opaque;
     md_vdp_run(&m->vdp, md_machine_master_of(m, when));
-    if (m->vdp.clock - m->state->last_audio >= SMS_PSG_BUF / 2 * MD_PSG_SAMPLE_MCLK)
-        mix(m);
+    if (m->vdp.clock >= m->state->last_audio + SMS_PSG_BUF / 2 * SMS_PSG_DIV * m->bus.z80_div)
+        mix(m, m->vdp.clock);
     rl_sched_post(sched, event, md_vdp_next_event(&m->vdp) * m->ticks_per_master);
 }
 
@@ -103,7 +103,7 @@ static void wait_port(md_machine *m, uint64_t start, uint64_t end)
     if (end <= start)
         return;
     if (rl_sched_current(m->sched) == m->z80_cpu)
-        m->bus.z80_wait += (uint32_t)((end - start + MD_Z80_DIV - 1) / MD_Z80_DIV);
+        m->bus.z80_wait += (uint32_t)((end - start + m->bus.z80_div - 1) / m->bus.z80_div);
     else
         m->bus.m68k_wait += end - start;
 }
@@ -125,11 +125,27 @@ static void vwrite(void *opaque, uint64_t now, uint32_t port, bool upper, bool l
     md_machine *m = opaque;
     if (port >= 0x10 && port < 0x18) {
         if (lower)
-            md_psg_write(&m->state->psg, now, (uint8_t)data);
+            sms_psg_write(&m->state->psg, md_audio_zclk(&m->state->audio, now), (uint8_t)data);
         return;
     }
     uint64_t start = now;
     md_vdp_write(&m->vdp, &now, port, data);
+    if (port >= 0x1c && m->vdp.test_address == 0) {
+        sms_psg *p = &m->state->psg;
+        sms_psg_catch_up(p, md_audio_zclk(&m->state->audio, now));
+        p->s.force_volume = data & 0x200u ? (uint8_t)(1u + ((data >> 10) & 3u)) : 0;
+    }
+    if (port >= 0x1c && m->vdp.test_address == 1) {
+        uint8_t div = data & 1u ? MD_M68K_DIV : MD_Z80_DIV;
+        if (div != m->bus.z80_div) {
+            mix(m, now);
+            md_audio *a = &m->state->audio;
+            a->epoch_zclk = md_audio_zclk(a, now);
+            a->epoch_master = now;
+            a->zclk_div = m->bus.z80_div = div;
+            rl_sched_set_ratio(m->z80_cpu, (uint32_t)m->ticks_per_master * div);
+        }
+    }
     if (port >= 4 && port < 8 && now > start)
         m->bus.dma_until = now;
     wait_port(m, start, now);
@@ -241,7 +257,7 @@ void md_main_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64
         }
     }
     if (req != m->bus.z80_busreq)
-        rl_sched_post(m->sched, &m->state->request, (now / MD_Z80_DIV + 1) * MD_Z80_DIV * m->ticks_per_master);
+        rl_sched_post(m->sched, &m->state->request, (now / m->bus.z80_div + 1) * m->bus.z80_div * m->ticks_per_master);
     if (reset && !m->bus.z80_res)
         rl_sched_break(m->z80_cpu);
     for (uint32_t i = 0; i < size; i++) {

@@ -33,6 +33,52 @@ TEST(md_machine_psg_uses_the_low_byte_of_all_four_ports)
     md_machine_free(&machine);
 }
 
+TEST(md_machine_debug_selects_a_constant_psg_volume)
+{
+    md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom}};
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    sms_psg *p = &machine.state->psg;
+    for (unsigned i = 0; i < 4; i++) {
+        md_bus_write8(&machine.bus, i * 240, 0xc00011, (uint8_t)(0x90 + 32 * i + i));
+        md_bus_write16(&machine.bus, i * 240, 0xc0001c, (uint16_t)(0x200 | i << 10));
+    }
+    md_bus_write16(&machine.bus, 960, 0xc0001c, 0);
+    md_bus_write8(&machine.bus, 1200, 0xc00013, 0x9f);
+    sms_psg_sample out[5];
+    CHECK_EQ(sms_psg_drain(p, out, 5), 5);
+    for (unsigned i = 0; i < 4; i++) {
+        CHECK(out[i].left == p->level[i]);
+        for (unsigned j = 0; j < 4; j++)
+            CHECK_EQ(out[i].att[j], i);
+    }
+    CHECK(out[4].left < 1.0);
+    md_machine_free(&machine);
+}
+
+TEST(md_machine_debug_clock_changes_both_z80_and_psg_without_retiming_old_samples)
+{
+    md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom}};
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    md_machine *m = &machine;
+    md_bus_write16(&m->bus, 0, 0xc00018, 0x100);
+    md_bus_write16(&m->bus, 240, 0xc0001c, 1);
+    rl_sched_stall(m->z80_cpu, 1);
+    CHECK_EQ(rl_sched_now(m->z80_cpu), 7);
+    md_bus_write8(&m->bus, 351, 0xc00011, 0x90);
+    CHECK_EQ(m->state->psg.s.samples, 1);
+    md_bus_write8(&m->bus, 352, 0xc00013, 0x9f);
+    CHECK_EQ(m->state->psg.s.samples, 2);
+    md_bus_write16(&m->bus, 464, 0xc0001c, 0);
+    rl_sched_stall(m->z80_cpu, 1);
+    CHECK_EQ(rl_sched_now(m->z80_cpu), 22);
+    md_bus_write8(&m->bus, 704, 0xc00011, 0x91);
+    CHECK_EQ(m->state->psg.s.samples, 4);
+    CHECK_EQ(m->state->audio.psg_n, 3);
+    md_machine_free(m);
+}
+
 static void clock_config(void *opaque, rl_sched_config *cfg, uint64_t *ticks)
 {
     (void)opaque;

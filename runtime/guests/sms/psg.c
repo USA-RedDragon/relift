@@ -67,6 +67,11 @@ static void make_sample(sms_psg *p)
     if (s->noise.output)
         out.att[3] = s->noise.volume;
 
+    if (s->force_volume) {
+        unsigned channel = s->force_volume - 1u;
+        uint8_t att = channel < 3 ? s->tone[channel].volume : s->noise.volume;
+        memset(out.att, att, sizeof out.att);
+    }
     if (s->game_gear) {
         double left = 0.0;
         double right = 0.0;
