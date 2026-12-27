@@ -21,7 +21,7 @@ modes	partial	si.dma.4byte	The registers perform short PIF bus transfers via the
 modes	partial	pif.boot.hle	IPL1 and IPL2 are replaced by their end state; IPL3 runs lifted for known variants
 modes	partial	pif.boot.reset	A bound cartridge reset button raises Pre-NMI, waits for release and a half-second minimum, then re-enters boot; 64DD and SI contention are unverified
 modes	partial	vr4300.irq.pre-nmi	Guest handler observes IP4 on a bound cartridge reset press; assertion under SI contention is not measured
-modes	partial	pif.boot.cic-6105	Boot variant known; the checksum check is not computed and the challenge protocol is not answered
+modes	partial	pif.boot.cic-6105	Boot variant known; the checksum check is not computed
 modes	partial	pif.boot.cic-7102	Boot variant known; the checksum check is not computed
 modes	partial	pif.boot.cic-8303	Variant named only; no 64DD
 modes	partial	pif.boot.checksum	Computed for 6101, 6102, 6103 and 6106 only
@@ -56,7 +56,6 @@ registers	partial	0x04800008 0x04800014	Shared latch transfers use the last dire
 registers	partial	0x1FC00000	Reads give 0; the console's PIF boot is not run, the runtime sets what it leaves
 registers	partial	0x1FC00800	PIF RAM aliases are readable and writable across the 1 MiB SI window; ROM aliases share the zero-filled boot replacement
 registers	n/a	0x1FD00000 0x20000000	Unused address range forwarded to the PI bus; no device answers
-registers	partial	0x1FC007FF:0x02	The flag skips the joybus run; the 15-byte challenge is not answered
 registers	n/a	0x1FC007FF:0x10	Sent only by the PIF-ROM boot code, which relift does not run
 registers	n/a	0x1FC007FF:0x20 0x1FC007FF:0x40	Sent only by IPL2 in the PIF boot, which relift does not run
 registers	n/a	0x1FC007FF:0x80	Set by the PIF for IPL1 and IPL2, which relift does not run

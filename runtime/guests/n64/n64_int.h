@@ -282,6 +282,7 @@ struct rl_n64 {
         uint8_t joy_at[5];
         bool joy_skip[5];
         bool joy_reset[5];
+        uint32_t cic;
         n64_pad pad[4];
         n64_pak pak[4];
         uint64_t keyboard_keys[4];

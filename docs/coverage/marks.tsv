@@ -359,8 +359,8 @@ runtime/guests/n64/tests/test_ai.c	coverage-test	n64/modes	ai.bitrate-regs
 runtime/guests/n64/tests/test_ai.c	coverage-test	n64/registers	0x04500014
 runtime/guests/n64/si.c	coverage	n64/modes	si.dma.4byte
 runtime/guests/n64/si.c	coverage	n64/registers	0x04800008 0x04800014 0x1FC00800
-runtime/guests/n64/tests/test_si.c	coverage-test	n64/modes	si.dma.4byte
-runtime/guests/n64/tests/test_si.c	coverage-test	n64/registers	0x04800008 0x04800014 0x1FC00800
+runtime/guests/n64/tests/test_si.c	coverage-test	n64/modes	si.dma.4byte pif.challenge
+runtime/guests/n64/tests/test_si.c	coverage-test	n64/registers	0x04800008 0x04800014 0x1FC00800 0x1FC007FF:0x02
 runtime/guests/n64/pad.c	coverage	n64/modes	pif.ports.1 pif.ports.2-4 pif.pad.mouse pif.pad.keyboard pif.pad.train
 runtime/guests/n64/tests/test_pad.c	coverage-test	n64/modes	pif.ports.2-4 pif.pad.mouse pif.pad.keyboard pif.pad.train
 runtime/guests/n64/pad.c	coverage	n64/registers	joybus:0x13

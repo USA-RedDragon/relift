@@ -8,8 +8,9 @@
  * high-level boot ends it, and PIF ROM reads are 0 as after the boot's
  * lockout.
  *
- * The block parse, the run and the timing estimate are ported from ares
- * (n64/pif/hle.cpp, io.cpp and pif.cpp), which carries this notice:
+ * The block parse, the run, the timing estimate and the CIC-NUS-6105
+ * challenge are ported from ares (n64/pif/hle.cpp, io.cpp and pif.cpp,
+ * n64/cic/commands.cpp), which carries this notice:
  *
  * Copyright (c) 2004-2025 ares team, Near et al
  *
@@ -36,6 +37,8 @@ enum {
     /* coverage: n64/registers 0x1FC007FF:0x02 */
     CMD_CHALLENGE = 0x02,
     CHANNELS = 5,
+    CHALLENGE_AT = 0x30,
+    CHALLENGE_NIBBLES = 30,
 };
 
 static uint32_t ld32(const uint8_t *p)
@@ -140,6 +143,41 @@ static void joy_run(rl_n64 *m)
     }
 }
 
+/**
+ * @brief Runs the challenge the program left at PIF RAM 0x30: the flag is
+ * cleared first, then the boot chip's 15-byte answer replaces the challenge
+ * (GenericHeroGuy/pif-sm5-rom 69dfe40b, pif.sm5.asm, SetChallengeBit and
+ * CicChallenge). Only the 6105 and 7105 answer is known; for any other chip
+ * the 15 bytes are left as they were.
+ * coverage: n64/modes pif.challenge
+ */
+static void challenge(rl_n64 *m)
+{
+    static const uint8_t next_key[2][16] = {
+        {4, 7, 10, 7, 14, 5, 14, 1, 12, 15, 8, 15, 6, 3, 6, 9},
+        {4, 1, 10, 7, 14, 5, 14, 1, 12, 9, 8, 5, 6, 3, 12, 9},
+    };
+    m->pif_ram[CMD_BYTE] &= (uint8_t)~CMD_CHALLENGE;
+    if (m->pif.cic != 6105)
+        return;
+    unsigned key = 11, table = 0;
+    for (unsigned i = 0; i < CHALLENGE_NIBBLES; i++) {
+        uint8_t *p = &m->pif_ram[CHALLENGE_AT + i / 2];
+        unsigned shift = i % 2 ? 0 : 4;
+        unsigned answer = (key + 5u * (*p >> shift & 15u)) & 15u;
+        *p = (uint8_t)((*p & ~(15u << shift)) | answer << shift);
+        key = next_key[table][answer];
+        unsigned high = answer >> 3;
+        unsigned low = (high ? ~answer : answer) & 7u;
+        unsigned pick = low % 3 == 1 ? high : !high;
+        if (table && (answer == 1 || answer == 9))
+            pick = 1;
+        if (table && (answer == 11 || answer == 14))
+            pick = 0;
+        table = pick;
+    }
+}
+
 /* coverage: n64/modes si.dma.timing */
 uint32_t rl_n64_pif_estimate(const rl_n64 *m)
 {
@@ -185,6 +223,8 @@ static void written(rl_n64 *m)
     }
 }
 
+void rl_n64_set_cic(rl_n64 *m, uint32_t cic) { m->pif.cic = cic; }
+
 uint32_t rl_n64_pif_read(rl_n64 *m, uint32_t a)
 {
     a &= 0x7FFu;
@@ -204,7 +244,9 @@ void rl_n64_pif_write(rl_n64 *m, uint32_t a, uint32_t v)
 
 void rl_n64_pif_dma_read(rl_n64 *m, uint32_t a, uint32_t dram)
 {
-    if (!(m->pif_ram[CMD_BYTE] & CMD_CHALLENGE))
+    if (m->pif_ram[CMD_BYTE] & CMD_CHALLENGE)
+        challenge(m);
+    else
         joy_run(m);
     for (uint32_t i = 0; i < 64; i += 4)
         rl_n64_wr32(m, dram + i, rl_n64_pif_read(m, a + i));

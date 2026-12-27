@@ -542,6 +542,9 @@ typedef struct rl_n64_renderer {
  */
 RL_RUNTIME_API bool rl_n64_pif_boot(rl_n64 *m);
 
+/** @brief Names the cartridge's boot chip (6101 to 8303, 0 for unknown), which answers the program's PIF challenges; a reset keeps it. */
+RL_RUNTIME_API void rl_n64_set_cic(rl_n64 *m, uint32_t cic);
+
 /** @brief The boot variant cic (6101 to 8303; 0 boots as 6102) and the entry point of the high-level boot (rl_n64_boot). */
 typedef struct rl_n64_boot_info {
     /** @brief The boot variant. */

@@ -426,6 +426,72 @@ TEST(n64_the_pad_cancels_opposite_directions_and_reads_the_reset_combination)
     mach_free(&t);
 }
 
+/** @brief Sends 15 challenge bytes with the challenge flag and reads the block back; the flag must be cleared. */
+static void ask(mach *t, const uint8_t *question, uint8_t *answer)
+{
+    uint8_t block[64], out[64];
+    block_new(block);
+    memcpy(block + 0x30, question, 15);
+    block[0x3F] = 0x02;
+    send_block(t, block);
+    read_block(t, out);
+    CHECK_EQ(out[0x3F], 0);
+    for (unsigned i = 0; i < 0x30; i++)
+        CHECK_EQ(out[i], 0xFF);
+    memcpy(answer, out + 0x30, 15);
+}
+
+/** @brief The answers and the digest come from mupen64plus-core's independent n64_cic_nus_6105.c run on the same inputs. */
+TEST(n64_the_6105_boot_chip_answers_a_challenge)
+{
+    static const uint8_t expected[4][15] = {
+        {0xBF, 0x9F, 0x9F, 0x9F, 0x9F, 0x9F, 0x9F, 0x9F, 0x9F, 0x9F, 0x9F, 0x9F, 0x9F, 0x9F, 0x9F},
+        {0x69, 0x49, 0xA3, 0x25, 0x0F, 0x49, 0xA3, 0x25, 0x0F, 0x49, 0xA3, 0x25, 0x0F, 0x49, 0xA3},
+        {0xBF, 0xEB, 0xF3, 0x6D, 0x75, 0xE5, 0x35, 0x8F, 0x1F, 0x6B, 0x73, 0xE3, 0x33, 0x8D, 0x95},
+        {0x45, 0xD3, 0x92, 0x60, 0xA3, 0xCA, 0x7E, 0xFF, 0x16, 0x0C, 0x2B, 0x0E, 0x1A, 0x7D, 0x1C},
+    };
+    mach t;
+    mach_new(&t);
+    rl_n64_set_cic(t.m, 6105);
+    uint8_t question[15], answer[15];
+    for (unsigned n = 0; n < 4; n++) {
+        for (unsigned i = 0; i < 15; i++)
+            question[i] = (uint8_t)(n == 0 ? 0 : n == 1 ? 0xFF : n == 2 ? 17 * i : 37 * i + 91);
+        ask(&t, question, answer);
+        for (unsigned i = 0; i < 15; i++)
+            CHECK_EQ(answer[i], expected[n][i]);
+    }
+    uint32_t x = 1, digest = 2166136261u;
+    for (unsigned n = 0; n < 4096; n++) {
+        for (unsigned i = 0; i < 30; i++) {
+            x = x * 1664525u + 1013904223u;
+            question[i / 2] = (uint8_t)(i % 2 ? question[i / 2] | x >> 28 : x >> 28 << 4);
+        }
+        ask(&t, question, answer);
+        for (unsigned i = 0; i < 30; i++)
+            digest = (digest ^ (answer[i / 2] >> (i % 2 ? 0 : 4) & 15u)) * 16777619u;
+    }
+    CHECK_EQ(digest, 0x99CDCF77u);
+    mach_free(&t);
+}
+
+TEST(n64_another_boot_chip_leaves_the_challenge_as_it_was)
+{
+    static const uint32_t chips[] = {0, 6101, 6102, 6103, 6106, 7102, 8303};
+    mach t;
+    mach_new(&t);
+    uint8_t question[15], answer[15];
+    for (unsigned i = 0; i < 15; i++)
+        question[i] = (uint8_t)(37 * i + 91);
+    for (unsigned n = 0; n < sizeof chips / sizeof chips[0]; n++) {
+        rl_n64_set_cic(t.m, chips[n]);
+        ask(&t, question, answer);
+        for (unsigned i = 0; i < 15; i++)
+            CHECK_EQ(answer[i], question[i]);
+    }
+    mach_free(&t);
+}
+
 TEST(n64_the_first_controller_follows_the_port_table_when_asked)
 {
     mach t;

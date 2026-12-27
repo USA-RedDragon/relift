@@ -441,6 +441,7 @@ static int run_init(rl_n64_run *r, rl_n64 *m, uint32_t cic, uint32_t entry, cons
     rl_sched_set_irq_return(r->k, rl_mips_irq_return);
     rl_n64_set_dcache(m, r->c->dcache);
     rl_n64_code_set_stub(m, entry_check);
+    rl_n64_set_cic(m, cic);
     r->timer.fire = timer_fire;
     r->timer.opaque = r;
     if (dd) {
