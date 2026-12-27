@@ -20,10 +20,23 @@ static uint32_t direct_type(rl_orbis_call *k, const char *name, unsigned index)
     return type;
 }
 
+/** PS5 zero alignment uses one guest page by inference, not a console measurement.
+ * Kyty accepts zero for both PS4 allocators without rounding its free cursor:
+ * https://github.com/InoriRus/Kyty/blob/4733b7e1c91b10554a52007903d74dc76c39a230/source/emulator/src/Kernel/Memory.cpp#L587-L647
+ * shadPS4 models both through the same allocator and treats zero as alignment 1:
+ * https://github.com/shadps4-emu/shadPS4/blob/cc8e0583ecf37cfe1f6c48934e055ba8bda1196c/src/core/libraries/kernel/memory.cpp#L76-L101
+ * https://github.com/shadps4-emu/shadPS4/blob/cc8e0583ecf37cfe1f6c48934e055ba8bda1196c/src/core/kernel/dmem_map.cpp#L31-L50
+ * Relift requires whole guest pages, so one page adds no size-based constraint.
+ */
+static uint64_t direct_allocation_alignment(uint64_t align)
+{
+    return !align && rl_orbis_ps5_space() ? RL_ORBIS_PAGE : align;
+}
+
 uint64_t h_sceKernelAllocateDirectMemory(rl_orbis_call *k)
 {
     uint32_t type = direct_type(k, "sceKernelAllocateDirectMemory", 4);
-    return rl_orbis_sce_error(rl_orbis_direct_allocate(k->a[0], k->a[1], k->a[2], k->a[3], type, k->a[5]));
+    return rl_orbis_sce_error(rl_orbis_direct_allocate(k->a[0], k->a[1], k->a[2], direct_allocation_alignment(k->a[3]), type, k->a[5]));
 }
 
 /** PS5 13.60 wrapper admits the device protection bits and mapping flags:
@@ -97,5 +110,5 @@ uint64_t h_sceKernelAllocateMainDirectMemory(rl_orbis_call *k)
     const char *name = "sceKernelAllocateMainDirectMemory";
     uint64_t size = direct_pool(k, name);
     uint32_t type = direct_type(k, name, 2);
-    return rl_orbis_sce_error(rl_orbis_direct_allocate(0, size, k->a[0], k->a[1], type, k->a[3]));
+    return rl_orbis_sce_error(rl_orbis_direct_allocate(0, size, k->a[0], direct_allocation_alignment(k->a[1]), type, k->a[3]));
 }

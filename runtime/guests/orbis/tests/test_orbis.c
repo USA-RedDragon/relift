@@ -7701,6 +7701,36 @@ TEST(orbis_ps5_fixed_direct_view_replaces_only_middle_of_reservation)
     CHECK_EQ(H2("sceKernelReleaseDirectMemory", rl_orbis_ld64(off), granule), 0);
 }
 
+TEST(orbis_ps5_direct_alloc_zero_alignment_uses_guest_page)
+{
+    const uint64_t page = RL_ORBIS_PAGE, len = 4 * page;
+    CHECK_EQ(rl_orbis_set_memory_parameters(UINT64_C(448) << 20, false), 0);
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    uint64_t io = scratch();
+    CHECK(io != 0);
+    CHECK_EQ(H6("sceKernelAllocateDirectMemory", 0, page, page, page, 12, io), 0);
+    CHECK_EQ(rl_orbis_ld64(io), 0);
+    CHECK_EQ(H6("sceKernelAllocateMainDirectMemory", len, 0, 12, io, 0, 0), 0);
+    uint64_t first = rl_orbis_ld64(io);
+    CHECK_EQ(first, page);
+    CHECK_EQ(H6("sceKernelAllocateDirectMemory", first + len - 1, first + 2 * len, len, 0, 12, io), 0);
+    uint64_t second = rl_orbis_ld64(io);
+    CHECK_EQ(second, first + len);
+    const uint64_t bad_alignments[] = { page / 2, 3 * page };
+    const uint64_t sentinel = UINT64_C(0x1122334455667788);
+    for (size_t i = 0; i < sizeof bad_alignments / sizeof bad_alignments[0]; ++i) {
+        uint64_t align = bad_alignments[i];
+        CHECK(rl_orbis_write(io, &sentinel, sizeof sentinel));
+        CHECK_EQ((uint32_t)H6("sceKernelAllocateMainDirectMemory", len, align, 12, io, 0, 0), 0x80020016u);
+        CHECK_EQ(rl_orbis_ld64(io), sentinel);
+        CHECK_EQ((uint32_t)H6("sceKernelAllocateDirectMemory", 0, 16 * page, len, align, 12, io), 0x80020016u);
+        CHECK_EQ(rl_orbis_ld64(io), sentinel);
+    }
+    CHECK_EQ(H2("sceKernelReleaseDirectMemory", second, len), 0);
+    CHECK_EQ(H2("sceKernelReleaseDirectMemory", first, len), 0);
+    CHECK_EQ(H2("sceKernelReleaseDirectMemory", 0, page), 0);
+}
+
 TEST(orbis_ps5_reserves_high_fixed_range_with_40_address_bits)
 {
     rl_orbis_set_bits(40);
