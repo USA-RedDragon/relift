@@ -420,7 +420,8 @@ uint64_t h_sceVideoOutGetOutputStatus(rl_orbis_call *k)
     if (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], sizeof status, RL_VM_W))
         return 0x80290002u;
     if (registered)
-        rl_orbis_stop("orbis-videoout", "sceVideoOutGetOutputStatus: status after buffer registration is not implemented");
+        rl_orbis_stop_import_args(k->a, "orbis-videoout", "sceVideoOutGetOutputStatus",
+                                  "status after buffer registration is not implemented");
     return rl_orbis_write(k->a[1], status, sizeof status) ? 0 : 0x80290002u;
 }
 

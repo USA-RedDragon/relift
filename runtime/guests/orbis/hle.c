@@ -260,7 +260,10 @@ static uint64_t pop_return(rl_ctx *c, uint8_t *mem)
     return ra;
 }
 
-static const char *const detail_libraries[] = { "libSceAudioOut2", "libSceAjm", "libSceAcm", "libSceSaveData_native", "libSceAppContent" };
+static const char *const detail_libraries[] = {
+    "libSceAudioOut2", "libSceAjm", "libSceAcm", "libSceSaveData_native", "libSceAppContent",
+    "libSceAgc", "libSceAgcDriver", "libSceVideoOut",
+};
 
 static const struct {
     uint64_t nid;
@@ -309,6 +312,27 @@ static const struct {
     { UINT64_C(0xb96e2f7d3c0c415a), 3, "sceSaveDataUmount2" },
     { UINT64_C(0x47d940f363ab68db), 4, "sceAppContentInitialize" },
     { UINT64_C(0xf7d6fcd88297a47e), 4, "sceAppContentAppParamGetInt" },
+    { UINT64_C(0x75ad529bcfd00e85), 5, "sceAgcAcbAtomicMemGetSize" },
+    { UINT64_C(0xab23366f16053c09), 5, "sceAgcAcbCondExec" },
+    { UINT64_C(0xa332b304fe1a922e), 5, "sceAgcAcbCondExecGetSize" },
+    { UINT64_C(0xd19386d2373d9d18), 5, "sceAgcAcbRewindGetSize" },
+    { UINT64_C(0x93f269c91d9d6003), 5, "sceAgcAsyncCondExecPatchSetEnd" },
+    { UINT64_C(0x3915acc486e4e131), 5, "sceAgcCondExecPatchSetEnd" },
+    { UINT64_C(0xa33eb342ad49c021), 5, "sceAgcDcbAtomicMemGetSize" },
+    { UINT64_C(0xabcf2543e18fe589), 5, "sceAgcDcbDrawIndex" },
+    { UINT64_C(0x0b897d7c1d7bb7cc), 5, "sceAgcDcbEventWriteGetSize" },
+    { UINT64_C(0x4fac6e570d0a509a), 5, "sceAgcDebugRaiseException" },
+    { UINT64_C(0x325130d5f7977238), 5, "sceAgcQueueEndOfPipeActionPatchData" },
+    { UINT64_C(0xce2540df0869de9e), 5, "sceAgcRewindPatchSetRewindState" },
+    { UINT64_C(0x2b699c88d5715021), 5, "sceAgcSetNop" },
+    { UINT64_C(0x87dcfafb4844c9d9), 5, "sceAgcSuspendPoint" },
+    { UINT64_C(0x812467afbf45f2d4), 6, "sceAgcDriverSubmitAcb" },
+    { UINT64_C(0x4f4ca7418de61ffd), 7, "sceVideoOutClearFlipMaster" },
+    { UINT64_C(0x5a462dc8e837d1da), 7, "sceVideoOutSetFlipMaster" },
+    { UINT64_C(0xa40f31c5ac9297b0), 7, "sceVideoOutSetGlobalBlendSpace" },
+    { UINT64_C(0x1ee5625b81e7acec), 7, "sceVideoOutSubmitChangeBufferAttribute2" },
+    { UINT64_C(0x0818aee26084d430), 7, "sceVideoOutSetFlipRate" },
+    { UINT64_C(0x379283b642238c9e), 7, "sceVideoOutUnregisterBuffers" },
 };
 
 static const char *detail_import_name(const bound *b)

@@ -993,6 +993,13 @@ static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_RSP] = stack;
     if (c->r[RL_X64_RAX] != 0)
         return rl_guest_fatal(c, "test", "sceVideoOutRegisterBuffers2 failed");
+    if (scan_dcb_case == 6) {
+        c->r[RL_X64_RDI] = handle;
+        c->r[RL_X64_RSI] = OUTPUT_STATUS;
+        rl_st64(mem, OUTPUT_STATUS, UINT64_C(0x5af7b12c28d409e3));
+        CALL_SLOT(SLOT_VIDEO_OUTPUT_STATUS, CODE + 0x765, CODE + 0x730);
+        return rl_guest_fatal(c, "test", "registered output status unexpectedly returned");
+    }
     if (scan_events) {
         rl_st32(mem, SCAN_QUEUE_NAME, UINT32_C(0x0074756f));
         c->r[RL_X64_RDI] = SCAN_QUEUE;
@@ -1627,6 +1634,7 @@ TEST(orbis_ps5_video_reports_the_initial_output_status)
 typedef struct scan_run {
     const rl_orbis_program *program;
     const char *capture;
+    const char *reports;
     bool default_aa, queue, events;
     unsigned close_after, dcb_case;
 } scan_run;
@@ -1634,6 +1642,8 @@ typedef struct scan_run {
 static int run_scanout(void *arg)
 {
     const scan_run *r = arg;
+    if (r->reports)
+        rl_report_set_dir(r->reports);
     rl_settings_declare_runtime();
     scan_close_after = r->close_after;
     scan_queue = r->queue;
@@ -1680,15 +1690,43 @@ static void check_video_scanout(const char *capture, bool default_aa, unsigned c
         { SLOT_VIDEO_EVENT_DATA, UINT64_C(0xad651370a7645334), "libSceVideoOut", "libSceVideoOut" },
         { SLOT_VIDEO_EVENT_COUNT, UINT64_C(0x32de101c793190e7), "libSceVideoOut", "libSceVideoOut" },
         { SLOT_SCAN_DCB, UINT64_C(0x5209492198c6b2c3), "libSceAgcDriver", "libSceAgcDriver" },
+        { SLOT_VIDEO_OUTPUT_STATUS, UINT64_C(0xbad3eb55dc62a3ff), "libSceVideoOut", "libSceVideoOut" },
         { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
     };
     rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
     p.entry = CODE + 0x700;
     p.segment_count = sizeof segs / sizeof segs[0];
     p.gfx10 = true;
-    scan_run run = { &p, capture, default_aa, queue, events, close_after, dcb_case };
+    T_SCOPED_DIR(dir);
+    if (dcb_case == 6)
+        CHECK(t_scoped_dir_make(&dir, "registered-video-XXXXXX"));
+    scan_run run = { &p, capture, dcb_case == 6 ? dir.path : NULL, default_aa, queue, events, close_after, dcb_case };
     char out[8192];
     int status = in_child(run_scanout, &run, out, sizeof out);
+    if (dcb_case == 6) {
+        CHECK_EQ(status, 70);
+        CHECK(strstr(out, "sceVideoOutGetOutputStatus: status after buffer registration") != NULL);
+        CHECK(strstr(out, "e309d4282cb1f75a") == NULL);
+        DIR *files = opendir(dir.path);
+        CHECK(files != NULL);
+        unsigned count = 0;
+        struct dirent *e;
+        while ((e = readdir(files))) {
+            if (strncmp(e->d_name, "relift-stop-", 12) != 0)
+                continue;
+            char path[PATH_MAX + 256], text[16384];
+            snprintf(path, sizeof path, "%s/%s", dir.path, e->d_name);
+            FILE *f = fopen(path, "rb");
+            CHECK(f != NULL);
+            text[fread(text, 1, sizeof text - 1, f)] = 0;
+            fclose(f);
+            CHECK(strstr(text, "argument rsi=0x0000000000404480 bytes=e309d4282cb1f75a") != NULL);
+            count++;
+        }
+        closedir(files);
+        CHECK_EQ(count, 1);
+        return;
+    }
     if (dcb_case == 5) {
         if (status || !strstr(out, "command flip returned during window close"))
             fprintf(stderr, "%s", out);
@@ -2282,6 +2320,11 @@ TEST(orbis_an_unimplemented_nid_stops_naming_it_its_library_and_module)
     CHECK(strstr(out, "not implemented") != NULL);
 }
 
+TEST(orbis_registered_video_status_stops_with_local_argument_detail)
+{
+    check_video_scanout(NULL, false, 0, false, false, 6);
+}
+
 TEST(orbis_selected_import_stops_dump_arguments_only_to_the_report_file)
 {
     static const struct { const char *name, *lib; uint64_t nid; } cases[] = {
@@ -2292,6 +2335,27 @@ TEST(orbis_selected_import_stops_dump_arguments_only_to_the_report_file)
         { "sceSaveDataUmount2", "libSceSaveData_native", UINT64_C(0xb96e2f7d3c0c415a) },
         { "sceAppContentInitialize", "libSceAppContent", UINT64_C(0x47d940f363ab68db) },
         { "sceAppContentAppParamGetInt", "libSceAppContent", UINT64_C(0xf7d6fcd88297a47e) },
+        { "sceAgcAcbAtomicMemGetSize", "libSceAgc", UINT64_C(0x75ad529bcfd00e85) },
+        { "sceAgcAcbCondExec", "libSceAgc", UINT64_C(0xab23366f16053c09) },
+        { "sceAgcAcbCondExecGetSize", "libSceAgc", UINT64_C(0xa332b304fe1a922e) },
+        { "sceAgcAcbRewindGetSize", "libSceAgc", UINT64_C(0xd19386d2373d9d18) },
+        { "sceAgcAsyncCondExecPatchSetEnd", "libSceAgc", UINT64_C(0x93f269c91d9d6003) },
+        { "sceAgcCondExecPatchSetEnd", "libSceAgc", UINT64_C(0x3915acc486e4e131) },
+        { "sceAgcDcbAtomicMemGetSize", "libSceAgc", UINT64_C(0xa33eb342ad49c021) },
+        { "sceAgcDcbDrawIndex", "libSceAgc", UINT64_C(0xabcf2543e18fe589) },
+        { "sceAgcDcbEventWriteGetSize", "libSceAgc", UINT64_C(0x0b897d7c1d7bb7cc) },
+        { "sceAgcDebugRaiseException", "libSceAgc", UINT64_C(0x4fac6e570d0a509a) },
+        { "sceAgcQueueEndOfPipeActionPatchData", "libSceAgc", UINT64_C(0x325130d5f7977238) },
+        { "sceAgcRewindPatchSetRewindState", "libSceAgc", UINT64_C(0xce2540df0869de9e) },
+        { "sceAgcSetNop", "libSceAgc", UINT64_C(0x2b699c88d5715021) },
+        { "sceAgcSuspendPoint", "libSceAgc", UINT64_C(0x87dcfafb4844c9d9) },
+        { "sceAgcDriverSubmitAcb", "libSceAgcDriver", UINT64_C(0x812467afbf45f2d4) },
+        { "sceVideoOutClearFlipMaster", "libSceVideoOut", UINT64_C(0x4f4ca7418de61ffd) },
+        { "sceVideoOutSetFlipMaster", "libSceVideoOut", UINT64_C(0x5a462dc8e837d1da) },
+        { "sceVideoOutSetGlobalBlendSpace", "libSceVideoOut", UINT64_C(0xa40f31c5ac9297b0) },
+        { "sceVideoOutSubmitChangeBufferAttribute2", "libSceVideoOut", UINT64_C(0x1ee5625b81e7acec) },
+        { "sceVideoOutSetFlipRate", "libSceVideoOut", UINT64_C(0x0818aee26084d430) },
+        { "sceVideoOutUnregisterBuffers", "libSceVideoOut", UINT64_C(0x379283b642238c9e) },
     };
     char expected[129], edge[33];
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
