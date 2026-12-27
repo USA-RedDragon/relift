@@ -58,10 +58,20 @@ struct direct_alloc {
     direct_alloc *next;
     uint64_t offset, size;
     uint32_t type;
+#if defined(__linux__)
+    uint64_t backing_offset, backing_size;
+    bool mapped;
+#else
     rl_shm backing;
+#endif
 };
 
 static direct_alloc *g_direct_allocs;
+static direct_alloc **g_direct_prefix = &g_direct_allocs;
+static uint64_t g_direct_prefix_end;
+#if defined(__linux__)
+static rl_shm g_direct_backing = { .fd = -1 };
+#endif
 static uint64_t g_direct_limit, g_flex_limit;
 static direct_view *g_direct_views;
 enum { DIRECT_TAG = 8, RESERVATION_TAG = 9 };
@@ -697,6 +707,45 @@ uint64_t rl_orbis_direct_pool(void)
     return limit;
 }
 
+static bool direct_backing_fit(direct_alloc *a)
+{
+#if defined(__linux__)
+    uint64_t page = g_vm.host_page;
+    uint64_t scale = page > RL_ORBIS_PAGE ? page / RL_ORBIS_PAGE : 1;
+    if (a->offset > INT64_MAX / scale)
+        return false;
+    a->backing_offset = a->offset * scale;
+    a->backing_size = (a->size + page - 1) & ~(page - 1);
+    if (a->backing_size > INT64_MAX - a->backing_offset)
+        return false;
+    return !rl_shm_sparse_extend(&g_direct_backing, a->backing_offset + a->backing_size);
+#else
+    return !rl_shm_create(&a->backing, a->size);
+#endif
+}
+
+static int direct_backing_map(direct_alloc *a, uint64_t addr, uint64_t size, uint64_t inside)
+{
+#if defined(__linux__)
+    int rc = rl_vm_map_shm_range(&g_vm, addr, size, &g_direct_backing, a->backing_offset + inside);
+    if (!rc)
+        a->mapped = true;
+    return rc;
+#else
+    return rl_vm_map_shm_range(&g_vm, addr, size, &a->backing, inside);
+#endif
+}
+
+static int direct_backing_release(direct_alloc *a)
+{
+#if defined(__linux__)
+    return a->mapped ? rl_shm_sparse_discard(&g_direct_backing, a->backing_offset, a->backing_size) : 0;
+#else
+    rl_shm_destroy(&a->backing);
+    return 0;
+#endif
+}
+
 int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t align, uint32_t type, uint64_t out)
 {
     if (!size || size % RL_ORBIS_PAGE || !direct_align(align) || lo >= hi || hi > INT64_MAX)
@@ -706,7 +755,9 @@ int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t a
     pthread_mutex_lock(&g_lock);
     if (g_direct_limit && hi > g_direct_limit)
         hi = g_direct_limit;
-    direct_alloc **p = &g_direct_allocs;
+    direct_alloc **p = g_direct_prefix;
+    if (lo < g_direct_prefix_end)
+        lo = g_direct_prefix_end;
     uint64_t offset = (lo + align - 1) & ~(align - 1);
     while (*p) {
         direct_alloc *a = *p;
@@ -721,16 +772,20 @@ int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t a
     if (offset <= hi && size <= hi - offset) {
         direct_alloc *a = calloc(1, sizeof *a);
         if (a) {
-            if (!rl_shm_create(&a->backing, size)) {
+            a->offset = offset;
+            a->size = size;
+            a->type = type;
+            if (direct_backing_fit(a)) {
                 if (rl_orbis_write(out, &offset, sizeof offset)) {
-                    a->offset = offset;
-                    a->size = size;
-                    a->type = type;
                     a->next = *p;
                     *p = a;
+                    while (*g_direct_prefix && (*g_direct_prefix)->offset == g_direct_prefix_end) {
+                        g_direct_prefix_end += (*g_direct_prefix)->size;
+                        g_direct_prefix = &(*g_direct_prefix)->next;
+                    }
                     rc = 0;
                 } else {
-                    rl_shm_destroy(&a->backing);
+                    direct_backing_release(a);
                     rc = RL_ORBIS_EFAULT;
                 }
             }
@@ -793,7 +848,7 @@ int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t fla
         direct_view *v = calloc(1, sizeof *v);
         if (!v) {
             rc = RL_ORBIS_ENOMEM;
-        } else if (rl_vm_map_shm_range(&g_vm, addr, size, &a->backing, inside)) {
+        } else if (direct_backing_map(a, addr, size, inside)) {
             free(v);
             rc = RL_ORBIS_ENOMEM;
         } else if (rl_vm_set(&g_vm, addr, size, perm_of(effective), tag, RL_VM_KEEP)) {
@@ -845,9 +900,14 @@ int rl_orbis_direct_release(uint64_t offset, uint64_t size)
     for (direct_view *v = g_direct_views; !rc && v; v = v->next)
         if (v->alloc == a)
             rc = RL_ORBIS_EBUSY;
+    if (!rc && direct_backing_release(a))
+        rc = RL_ORBIS_EIO;
     if (!rc) {
+        if (offset < g_direct_prefix_end) {
+            g_direct_prefix_end = offset;
+            g_direct_prefix = p;
+        }
         *p = a->next;
-        rl_shm_destroy(&a->backing);
         free(a);
     }
     pthread_mutex_unlock(&g_lock);
@@ -868,9 +928,16 @@ void rl_orbis_direct_reset(void)
     while (g_direct_allocs) {
         direct_alloc *a = g_direct_allocs;
         g_direct_allocs = a->next;
-        rl_shm_destroy(&a->backing);
+#if !defined(__linux__)
+        direct_backing_release(a);
+#endif
         free(a);
     }
+#if defined(__linux__)
+    rl_shm_destroy(&g_direct_backing);
+#endif
+    g_direct_prefix = &g_direct_allocs;
+    g_direct_prefix_end = 0;
     pthread_mutex_unlock(&g_lock);
 }
 

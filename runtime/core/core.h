@@ -758,6 +758,12 @@ typedef struct rl_shm {
 RL_RUNTIME_API int rl_shm_create(rl_shm *s, uint64_t size);
 /** @brief Unmaps the host view and closes the object. */
 RL_RUNTIME_API void rl_shm_destroy(rl_shm *s);
+#if defined(__linux__)
+/** @brief Extends an unmapped sparse shared object; if size is zero, starts empty. */
+RL_RUNTIME_API int rl_shm_sparse_extend(rl_shm *s, uint64_t size);
+/** @brief Discards an unmapped, host-page-aligned range without shrinking the object. */
+RL_RUNTIME_API int rl_shm_sparse_discard(rl_shm *s, uint64_t off, uint64_t size);
+#endif
 /**
  * @brief Maps size bytes of s at guest addr with no access (rl_vm_set then
  * gives the permissions). addr and size must be host-page aligned. Returns 0 or -1.

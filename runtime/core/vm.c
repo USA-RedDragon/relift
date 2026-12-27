@@ -31,6 +31,9 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#if defined(__linux__)
+#include <linux/falloc.h>
+#endif
 
 #ifndef MAP_NORESERVE
 #define MAP_NORESERVE 0
@@ -1119,6 +1122,37 @@ static int os_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s, 
     return kr == KERN_SUCCESS ? 0 : -1;
 }
 #else
+#if defined(__linux__)
+int rl_shm_sparse_extend(rl_shm *s, uint64_t size)
+{
+    if (s->host || size > INT64_MAX || (uint64_t)(off_t)size != size)
+        return -1;
+    if (s->fd < 0) {
+        s->fd = memfd_create("relift-shm-sparse", MFD_CLOEXEC);
+        if (s->fd < 0)
+            return -1;
+    }
+    if (size <= s->size)
+        return 0;
+    if (ftruncate(s->fd, (off_t)size))
+        return -1;
+    s->size = size;
+    return 0;
+}
+
+int rl_shm_sparse_discard(rl_shm *s, uint64_t off, uint64_t size)
+{
+    if (s->fd < 0 || s->host || off > s->size || size > s->size - off ||
+        ((off | size) & (rl_os_page_size() - 1)))
+        return -1;
+    int rc;
+    do {
+        rc = fallocate(s->fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, (off_t)off, (off_t)size);
+    } while (rc && errno == EINTR);
+    return rc;
+}
+#endif
+
 int rl_shm_create(rl_shm *s, uint64_t size)
 {
     static unsigned serial;

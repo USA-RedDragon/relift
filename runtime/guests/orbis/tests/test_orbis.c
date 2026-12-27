@@ -45,6 +45,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -7891,6 +7892,66 @@ TEST(orbis_ps5_direct_alloc_zero_alignment_uses_guest_page)
     CHECK_EQ(H2("sceKernelReleaseDirectMemory", second, len), 0);
     CHECK_EQ(H2("sceKernelReleaseDirectMemory", first, len), 0);
     CHECK_EQ(H2("sceKernelReleaseDirectMemory", 0, page), 0);
+}
+
+TEST(orbis_ps5_direct_pool_survives_nofile_limit_and_reuses_zeroed_pages)
+{
+    const uint64_t size = 0x10000, count = 11648;
+    const uint64_t samples[] = { 0, count / 2, count - 1 };
+#ifndef _WIN32
+    struct rlimit saved, limit;
+    CHECK_EQ(getrlimit(RLIMIT_NOFILE, &saved), 0);
+    limit = saved;
+    if (limit.rlim_cur > 256)
+        limit.rlim_cur = 256;
+    CHECK_EQ(setrlimit(RLIMIT_NOFILE, &limit), 0);
+#endif
+    CHECK_EQ(rl_orbis_set_memory_parameters(UINT64_C(448) << 20, false), 0);
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    uint64_t io = scratch();
+    CHECK(io != 0);
+    clock_t start = clock();
+    uint64_t allocated = 0;
+    uint32_t status = 0;
+    for (; allocated < count; ++allocated) {
+        status = (uint32_t)H6("sceKernelAllocateMainDirectMemory", size, 0, 12, io, 0, 0);
+        if (status)
+            break;
+        CHECK_EQ(rl_orbis_ld64(io), allocated * size);
+    }
+    printf("direct allocations: %" PRIu64 ", status=0x%08" PRIx32 ", cpu=%.3f ms\n",
+           allocated, status, (double)(clock() - start) * 1000 / CLOCKS_PER_SEC);
+    CHECK_EQ(status, 0);
+    CHECK_EQ(allocated, count);
+    const uint64_t zero = 0, marker = UINT64_C(0xc0ffee1234abcdef);
+    for (size_t i = 0; i < sizeof samples / sizeof samples[0]; ++i) {
+        uint64_t offset = samples[i] * size;
+        CHECK(rl_orbis_write(io, &zero, sizeof zero));
+        CHECK(rl_orbis_write(io + 8, &zero, sizeof zero));
+        CHECK_EQ(H6("sceKernelMapDirectMemory", io, size, 3, 0, offset, 0), 0);
+        CHECK_EQ(H6("sceKernelMapDirectMemory", io + 8, size, 3, 0, offset, 0), 0);
+        uint64_t a = rl_orbis_ld64(io), b = rl_orbis_ld64(io + 8);
+        CHECK(a != b);
+        CHECK_EQ(rl_orbis_ld64(a), 0);
+        CHECK(rl_orbis_write(a, &marker, sizeof marker));
+        CHECK_EQ(rl_orbis_ld64(b), marker);
+        CHECK_EQ(H2("sceKernelMunmap", a, size), 0);
+        CHECK_EQ(rl_orbis_ld64(b), marker);
+        CHECK_EQ(H2("sceKernelMunmap", b, size), 0);
+        CHECK_EQ(H2("sceKernelReleaseDirectMemory", offset, size), 0);
+        CHECK_EQ(H6("sceKernelAllocateDirectMemory", offset, offset + size, size, 0, 12, io), 0);
+        CHECK_EQ(rl_orbis_ld64(io), offset);
+        CHECK(rl_orbis_write(io, &zero, sizeof zero));
+        CHECK_EQ(H6("sceKernelMapDirectMemory", io, size, 3, 0, offset, 0), 0);
+        a = rl_orbis_ld64(io);
+        CHECK_EQ(rl_orbis_ld64(a), 0);
+        CHECK_EQ(H2("sceKernelMunmap", a, size), 0);
+    }
+    for (uint64_t i = count; i > 0; --i)
+        CHECK_EQ(H2("sceKernelReleaseDirectMemory", (i - 1) * size, size), 0);
+#ifndef _WIN32
+    CHECK_EQ(setrlimit(RLIMIT_NOFILE, &saved), 0);
+#endif
 }
 
 TEST(orbis_ps5_reserves_high_fixed_range_with_40_address_bits)
