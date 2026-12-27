@@ -1,9 +1,8 @@
 /**
  * @file sys_signalfd.c
  * @brief signalfd(2) and signalfd4(2) for every architecture, over the
- * signal layer's queue (lx_signal_take_info, lx_signal_pending_in,
- * lx_signal_wait_in). A signalfd is a host pipe whose read end the guest
- * holds: the pipe holds one byte while a signal in the descriptor's mask is
+ * signal layer's queue and thread waker. A signalfd is a host pipe whose
+ * read end the guest holds. The pipe holds one byte while a signal in the mask is
  * pending for the thread that looks, so host poll, select and epoll see it
  * readable. Waits that may cover a signalfd look again at least every
  * millisecond (lx_signalfd_sync), because a blocked signal does not end a
@@ -233,17 +232,22 @@ int64_t lx_signalfd_read(int fd, int h, uint64_t buf, uint64_t n)
         return -L_EFAULT;
     lx_mutex_lock(&sfd_lock);
     sfd *s = find(h);
-    uint64_t mask = s ? s->mask : 0;
     bool emulated = s && s->emul && s->nonblock;
     lx_mutex_unlock(&sfd_lock);
     if (!s)
         return -L_EINVAL;
     int64_t fl = hio_get_status_flags(h);
     bool nonblock = emulated || (fl >= 0 && (fl & L_O_NONBLOCK));
+    void *waker = lx_cur()->waker;
     uint64_t done = 0;
     for (;;) {
         uint8_t info[L_SIGINFO_BYTES];
-        while (done + SSI_BYTES <= n && lx_signal_take_info(mask, info)) {
+        while (done + SSI_BYTES <= n) {
+            lx_mutex_lock(&sfd_lock);
+            bool has = lx_signal_take_info(s->mask, info) != 0;
+            lx_mutex_unlock(&sfd_lock);
+            if (!has)
+                break;
             int64_t rc = put_ssi(buf + done, info);
             if (rc < 0)
                 return done ? (int64_t)done : rc;
@@ -251,9 +255,13 @@ int64_t lx_signalfd_read(int fd, int h, uint64_t buf, uint64_t n)
         }
         if (done || nonblock)
             break;
-        int64_t w = lx_signal_wait_in(mask, -1);
-        if (w == -L_EINTR)
+        if (lx_signal_ready())
             return -L_ERESTARTSYS;
+        int64_t w = hio_wait(-1, 0, -1, waker);
+        if (w == -L_EINTR)
+            hio_waker_clear(waker);
+        else if (w < 0)
+            return w;
     }
     lx_signalfd_sync();
     return done ? (int64_t)done : -L_EAGAIN;
@@ -288,7 +296,14 @@ static int64_t sys_signalfd4(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             level(s);
         }
         lx_mutex_unlock(&sfd_lock);
-        return s ? fd : -L_EINVAL;
+        if (!s)
+            return -L_EINVAL;
+        lx_mutex_lock(&lx_big);
+        for (lx_thread *t = lx.threads; t; t = t->next)
+            if (t->waker)
+                hio_waker_kick(t->waker);
+        lx_mutex_unlock(&lx_big);
+        return fd;
     }
     int p[2];
     int64_t rc = hio_pipe(p);
