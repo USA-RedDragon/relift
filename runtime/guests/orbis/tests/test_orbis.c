@@ -870,6 +870,10 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 uint32_t expected = kind == 1 ? 0xFFFF00FFu : kind == 3 && x % 2 ? 0x3F000000 : 0x3F800000;
                 if (rl_ld32(mem, DATA + 0x64))
                     expected = x >= y ? 0xFFFF0080u : 0xFFFF0040u;
+                if (kind == 10) {
+                    float coordinate = ((x % 2 ? y : x / 2) + 0.5f) / 16;
+                    memcpy(&expected, &coordinate, 4);
+                }
                 if (kind == 4)
                     expected = x % 2 ? 0x3C003C00 : 0x38003C00;
                 if (kind == 5)
@@ -2588,6 +2592,43 @@ TEST(orbis_gfx10_submit_graphics)
     draw[36 + 56] = 2;
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_PS_IN_CONTROL"));
     draw[36 + 56] = 1;
+#include "persp_spv.inc"
+    rl_orbis_graphics center[] = { flat[0], flat[1] };
+    center[0].spv = PerspVertex;
+    center[0].spv_bytes = sizeof PerspVertex;
+    center[0].requirements &= ~RL_ORBIS_GS_PARAM0_ZW;
+    center[1].spv = PerspPixel;
+    center[1].spv_bytes = sizeof PerspPixel;
+    center[1].requirements = RL_ORBIS_PS_PERSP_PARAM0;
+    p.graphics = center;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_PS_INPUT_CNTL_0"));
+    draw[36 + 45] = 0;
+    center[1].requirements |= RL_ORBIS_PS_FLAT_PARAM0;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM0 requirements"));
+    center[1].requirements = RL_ORBIS_PS_PERSP_PARAM0;
+    center[1].color_format = 2;
+    center[1].rsrc1_mode = 0xC0000;
+    center[1].wave_size = 64;
+    uint32_t rg[] = {
+        0xC0026900, 0x8E, 3, 3, 0xC0016900, 0x31C, (7 << 8) | (11 << 2),
+        0xC0016900, 0x1C5, 2, 0xC0017600, 0x0A, 0xC0000, 0xC0016900, 0x1B6, 1,
+    };
+    uint32_t center_count = flat_count + sizeof rg / 4;
+    memcpy(g_data + (DCB - DATA) + 8, &center_count, 4);
+    memcpy(draw + 36 + sizeof params, rg, sizeof rg);
+    memcpy(draw + 36 + sizeof params + sizeof rg, commands + prefix, 44);
+    g_data[0x4C] = 10;
+    rc = in_child(run_it, &a, out, sizeof out);
+    bool unsupported = rc > 0 && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric");
+    if (rc != 33 && !unsupported)
+        fprintf(stderr, "%s", out);
+    CHECK(rc == 33 || unsupported);
+    fprintf(stderr, "GFX10 perspective PARAM0: %s\n", rc == 33 ? "256 RG32F pixels matched" : "device refusal");
+    g_data[0x4C] = 1;
+    memcpy(g_data + (DCB - DATA) + 8, &flat_count, 4);
+    memcpy(draw + 36 + sizeof params, commands + prefix, 44);
+    draw[36 + 45] = 4;
+    p.graphics = flat;
     flat[0].requirements &= ~RL_ORBIS_GS_PARAM0_ZW;
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM0_ZW"));
     flat[1].requirements = RL_ORBIS_PS_NO_LIVE_INPUTS;

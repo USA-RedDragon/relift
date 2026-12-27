@@ -45,13 +45,66 @@ typedef struct draw_job {
     uint8_t *before, *after;
 } draw_job;
 
-static bool writable_stages, block_compression;
+static bool writable_stages, block_compression, perspective;
+
+/** @brief VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR (vk.xml,
+ * promoted from NV, structure type 1000203000) is outside vkg_types.h. */
+static bool enable_perspective(rl_vkdev_build *b)
+{
+    static struct {
+        VkStructureType type;
+        void *next;
+        VkBool32 barycentric;
+    } feature;
+    const char *name = "VK_KHR_fragment_shader_barycentric";
+    if (b->instance_api < RLVK_API_VERSION_1_2)
+        return false;
+    PFN_vkEnumerateDeviceExtensionProperties list = (PFN_vkEnumerateDeviceExtensionProperties)
+        b->gipa(b->instance, "vkEnumerateDeviceExtensionProperties");
+    PFN_vkGetPhysicalDeviceFeatures2 features = (PFN_vkGetPhysicalDeviceFeatures2)
+        b->gipa(b->instance, "vkGetPhysicalDeviceFeatures2");
+    PFN_vkGetPhysicalDeviceProperties2 props = (PFN_vkGetPhysicalDeviceProperties2)
+        b->gipa(b->instance, "vkGetPhysicalDeviceProperties2");
+    VkPhysicalDevice phys = (VkPhysicalDevice)(uintptr_t)b->phys;
+    uint32_t n = 0;
+    if (!list || !features || !props || list(phys, NULL, &n, NULL) != VK_SUCCESS || !n)
+        return false;
+    VkExtensionProperties *ext = calloc(n, sizeof *ext);
+    if (!ext)
+        return false;
+    bool found = false;
+    if (list(phys, NULL, &n, ext) == VK_SUCCESS)
+        for (uint32_t i = 0; i < n && !found; i++)
+            found = !strcmp(ext[i].extensionName, name);
+    free(ext);
+    if (!found)
+        return false;
+    VkPhysicalDeviceProperties2 info = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
+    props(phys, &info);
+    if (info.properties.apiVersion < RLVK_API_VERSION_1_2)
+        return false;
+    VkPhysicalDeviceFloatControlsProperties fp = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES };
+    info.pNext = &fp;
+    props(phys, &info);
+    if (!fp.shaderRoundingModeRTEFloat32 || !fp.shaderSignedZeroInfNanPreserveFloat32)
+        return false;
+    feature.type = (VkStructureType)1000203000;
+    feature.next = NULL;
+    feature.barycentric = 0;
+    VkPhysicalDeviceFeatures2 query = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &feature };
+    features(phys, &query);
+    if (!feature.barycentric || !rl_vkdev_add_ext(b, name))
+        return false;
+    rl_vkdev_chain(b, &feature);
+    return true;
+}
 
 static bool draw_features(void *user, rl_vkdev_build *b)
 {
     (void)user;
     size_t full = offsetof(VkPhysicalDeviceFeatures, fullDrawIndexUint32) / sizeof(uint32_t);
     b->want[full] = b->have[full];
+    perspective = enable_perspective(b);
     size_t bc = offsetof(VkPhysicalDeviceFeatures, textureCompressionBC) / sizeof(uint32_t);
     block_compression = b->have[bc] != 0;
     b->want[bc] = b->have[bc];
@@ -678,13 +731,13 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
         uint32_t flags = pair.vertex->requirements;
         if (flags & RL_ORBIS_GS_RAW_BUFFER)
             rl_orbis_pm4_fail(p, k, "GS_RAW_BUFFER missing AOT V# address, bounds and control proof");
-        if (flags & ~(RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_FLAT_PARAM0 | RL_ORBIS_GS_PARAM0_ZW | RL_ORBIS_GS_RAW_BUFFER))
+        if (flags & ~(RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW | RL_ORBIS_GS_RAW_BUFFER))
             rl_orbis_pm4_fail(p, k, "unsupported NGG requirements %#x", flags);
         if (!flags && d->count != 3)
             rl_orbis_pm4_fail(p, k, "NGG single triangle requires three vertices");
         if (d->opcode != RL_PM4_DRAW_INDEX_AUTO || !d->count || d->count % 3 || d->primitive != RL_ORBIS_PRIM_TRIANGLES)
             rl_orbis_pm4_fail(p, k, "NGG requires a non-indexed triangle list");
-        if (d->count > 3 || (flags & RL_ORBIS_GS_FLAT_PARAM0)) {
+        if (d->count > 3 || (flags & RL_ORBIS_GS_PARAM0)) {
             /** @brief Mesa ac_shader_util.c and radv_shader_graphics.c: GFX10.3
              * needs at least 29 ES slots. Bound both launches to one wave;
              * each complete non-indexed triangle supplies ES and GS lanes. */
@@ -701,7 +754,7 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     if (ngg && rl_orbis_pm4_reg(p, 0xA2A5))
         rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
     uint32_t req = pair.pixel ? pair.pixel->requirements : 0;
-    bool flat = (req & RL_ORBIS_PS_FLAT_PARAM0) != 0;
+    bool param = (req & (RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PERSP_PARAM0)) != 0;
     bool ar = req == (RL_ORBIS_PS_NO_LIVE_INPUTS | RL_ORBIS_PS_AR_TO_RG);
     if (ar) {
         if (pair.pixel->color_format != 3)
@@ -710,7 +763,7 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     }
     uint32_t point = RL_ORBIS_PS_POSITION_XY | RL_ORBIS_PS_TEXTURE;
     uint32_t unknown = req & ~(point | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_3D | RL_ORBIS_PS_NO_LIVE_INPUTS);
-    if (unknown & ~(RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PARAM0_ZW))
+    if (unknown & ~(RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW))
         rl_orbis_pm4_fail(p, k, "unknown pixel requirement bits %#x", unknown);
     bool volume = req == (point | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_3D);
     if ((req & RL_ORBIS_PS_3D) && !volume)
@@ -719,7 +772,7 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     bool sampled = req == point || combined;
     if (sampled && (pair.pixel->user_sgprs < 12 || pair.pixel->ps_input_addr != 0x302 || pair.pixel->color_format != 4))
         rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
-    if (pair.pixel && !sampled && !flat &&
+    if (pair.pixel && !sampled && !param &&
         ((req & ~RL_ORBIS_PS_NO_LIVE_INPUTS) || (pair.pixel->ps_input_addr && req != RL_ORBIS_PS_NO_LIVE_INPUTS)))
         rl_orbis_pm4_fail(p, k, "unsupported live pixel inputs or resources: SPI_PS_INPUT_ADDR %#x, requirements %#x",
                                  pair.pixel->ps_input_addr, pair.pixel->requirements);
@@ -762,6 +815,8 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
         abi[0][i] = rl_orbis_pm4_reg(p, (ngg ? 0x2C8C : 0x2C4C) + i);
     rl_orbis_draw_programs modules = { pair.vertex->spv, pair.pixel->spv, pair.vertex->spv_bytes, pair.pixel->spv_bytes,
                                        rl_vkdev(), abi, sampled ? &texture : NULL };
+    if ((req & RL_ORBIS_PS_PERSP_PARAM0) && !perspective)
+        return rl_orbis_pm4_fail(p, k, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric, Vulkan 1.2 and FP32 RTE and signed zero/Inf/NaN preservation");
     if (!writable_stages)
         return rl_orbis_pm4_fail(p, k, "graphics ABI requires Vulkan vertex and fragment stores");
     return rl_orbis_draw_execute(&modules, p, k, d);
