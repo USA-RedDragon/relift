@@ -123,6 +123,27 @@ fn pixel_fallback_requires_path_and_lane_proofs() {
         assert_eq!(compile(&bad).unwrap_err(), reason);
     }
 }
+
+#[test]
+fn pixel_scalar_values_must_be_defined_on_each_edge() {
+    let values = [
+        0x9388ff00, 0x00080008, 0x90098808, 0x87098709, 0x8f098209, 0xbf0b8409, 0x858a80c1,
+        0xbf840001, 0xbe8a0380, 0x7e04020a, 0xf800180f, 0x02020202, 0xbf810000,
+    ];
+    assert_eq!(compile(&values), Ok(1));
+    for (index, word, why) in [
+        (0, 0x9388ff04, "pixel undefined scalar source"),
+        (2, 0x90018808, "pixel user SGPR overwritten"),
+        (3, 0x87048709, "pixel primitive mask overwritten"),
+        (5, 0xbf0b8407, "pixel varying SCC condition"),
+        (6, 0xbf800000, "pixel move reads unknown scalar"),
+        (6, 0x858b80c1, "pixel scalar pair destination"),
+    ] {
+        let mut bad = values;
+        bad[index] = word;
+        assert_eq!(refusal(&bad, 4), why);
+    }
+}
 const SCHEDULED: [u32; 15] = [
     0xbfa00001, 0xbefc0304, 0xc8080000, 0xc80c0100, 0xc8090001, 0xc80d0101, 0xbf070080, 0xbf840002,
     0x5e080702, 0xbf820001, 0x5e080503, 0x5e0a0503, 0xf8001c0f, 0x0504, 0xbf810000,
@@ -234,6 +255,13 @@ fn pixel_guarded_center_rejects_observable_dummy() {
         bad[k] = w;
         assert_eq!(catalog(&bad, 4, 2, 2, 6).err().unwrap(), why);
     }
+    let mut clobber = CENTER_SAMPLE.to_vec();
+    clobber[2] += 1;
+    clobber.insert(20, 0xbe980380);
+    assert_eq!(
+        catalog(&clobber, 4, 2, 2, 6).err().as_deref(),
+        Some("pixel guarded scalar overwrite")
+    );
     let mut race = CENTER_SAMPLE.to_vec();
     race[2] += 2;
     race.splice(22..22, [0xc8200000, 0xc8210001]);

@@ -17,10 +17,50 @@ struct State {
     values: [Value; 256],
     primitive: bool,
     uniform_scc: bool,
+    scalars: u128,
     exported: bool,
 }
 
 impl State {
+    fn scalar(&self, source: u32, pair: bool) -> bool {
+        match source {
+            0..=105 if !pair || source.is_multiple_of(2) => {
+                let mask = if pair { 3 } else { 1 };
+                (self.scalars >> source) & mask == mask
+            }
+            128..=208 | 255 => true,
+            _ => false,
+        }
+    }
+
+    fn scalar_op(&mut self, i: &Inst, users: u32) -> Result<(), String> {
+        let w = i.raw[0];
+        let d = w >> 16 & 127;
+        let wide = i.name().ends_with("_B64");
+        if d < users {
+            return Err("pixel user SGPR overwritten".into());
+        }
+        if d == users {
+            return Err("pixel primitive mask overwritten".into());
+        }
+        if d > 105 || wide && d & 1 != 0 {
+            return Err("pixel scalar pair destination".into());
+        }
+        let select = i.name() == "S_CSELECT_B64";
+        let mov = matches!(i.name(), "S_MOV_B32" | "S_MOV_B64");
+        if select && !self.uniform_scc {
+            return Err("pixel undefined SCC on incoming edge".into());
+        }
+        if !self.scalar(w & 255, wide) || (!mov && !self.scalar(w >> 8 & 255, wide)) {
+            return Err("pixel undefined scalar source".into());
+        }
+        self.scalars |= (if wide { 3 } else { 1 }) << d;
+        if !select && !mov {
+            self.uniform_scc = true;
+        }
+        Ok(())
+    }
+
     fn require(&self, reg: u32) -> Result<Value, String> {
         match self.values[reg as usize] {
             Value::Undefined => Err("pixel undefined VGPR on incoming edge".into()),
@@ -66,6 +106,7 @@ impl State {
             return Err("pixel export missing on one path".into());
         }
         self.uniform_scc &= other.uniform_scc;
+        self.scalars &= other.scalars;
         self.primitive &= other.primitive;
         for (live, incoming) in self.values.iter_mut().zip(other.values) {
             if matches!(incoming, Value::Pending) || *live == Value::Pending {
@@ -132,6 +173,7 @@ pub(super) fn prove(
         values: [Value::Undefined; 256],
         primitive: false,
         uniform_scc: false,
+        scalars: (1u128 << users) - 1,
         exported: false,
     });
     for (k, i) in program.iter().enumerate() {
@@ -178,11 +220,12 @@ pub(super) fn prove(
                 }
                 state.primitive = true;
             }
-            "S_MOV_B32" | "S_MOV_B64" if (i.raw[0] >> 16 & 127) < users => {
-                return Err("pixel user SGPR overwritten".into());
-            }
-            "S_MOV_B32" | "S_MOV_B64" if (i.raw[0] >> 16 & 127) == users => {
-                return Err("pixel primitive mask overwritten".into());
+            "S_MOV_B32" | "S_MOV_B64" | "S_BFE_U32" | "S_LSHR_B32" | "S_LSHL_B32" | "S_AND_B32"
+            | "S_CSELECT_B64" => {
+                if guarded {
+                    return Err("pixel guarded scalar overwrite".into());
+                }
+                state.scalar_op(i, users)?;
             }
             "V_INTERP_P1_F32" | "V_INTERP_P2_F32" => flags |= state.interpolate(i)?,
             "V_CVT_PKRTZ_F16_F32" if i.encoding().name == "ENC_VOP2" && i.raw[0] & 256 != 0 => {
@@ -232,9 +275,9 @@ pub(super) fn prove(
                 state.exported = true;
             }
             "EXP" => return Err("pixel requires MRT0 ABGR32 DONE VM".into()),
-            "S_CMP_LG_U32" | "S_CMP_EQ_U32" => {
+            "S_CMP_LG_U32" | "S_CMP_EQ_U32" | "S_CMP_LE_U32" => {
                 for operand in [i.raw[0] & 255, i.raw[0] >> 8 & 255] {
-                    if operand >= users && !matches!(operand, 128..=208 | 255) {
+                    if !state.scalar(operand, false) {
                         return Err("pixel varying SCC condition".into());
                     }
                 }
@@ -247,7 +290,7 @@ pub(super) fn prove(
                 }
                 if src >= 256 {
                     state.require(src - 256)?;
-                } else if src >= users && !matches!(src, 128..=208 | 240..=248 | 255) {
+                } else if !state.scalar(src, false) && !matches!(src, 240..=248) {
                     return Err("pixel move reads unknown scalar".into());
                 }
                 let dst = (i.raw[0] >> 17) & 255;
