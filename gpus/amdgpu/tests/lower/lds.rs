@@ -133,6 +133,29 @@ fn two_waves_atomically_increment_one_lds_word() {
     assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
 }
 #[test]
+fn bpermute_wraps_and_stages_each_wave_without_lds() {
+    let o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    let p = prog(&[
+        vop2(26, 1, int(2), 0),
+        vec![vop2(29, 2, 255, 0)[0], 128],
+        sop1(3, EXEC_LO, int(-2)),
+        vec![0xdacc007f, 0x02000201],
+        sop1(3, EXEC_LO, int(-1)),
+        global(28, 0, 1, 2, 0, 0),
+    ]);
+    let mut done = run(&p, &o);
+    for l in 0..64u64 {
+        let expected = match l % 32 {
+            0 => l + 128,
+            1 => 0,
+            _ => l + 127,
+        };
+        assert_eq!(done.mem.read(0x100000 + 4 * l, 4), expected, "lane {l}");
+    }
+    assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
+    assert!(lower_with(&prog(&[vec![0xdace0000, 0x02000201]]), &o).is_err());
+}
+#[test]
 fn lds_widths_offsets_and_faults() {
     let mut o = Options::compute_wave(2, [1, 1, 1], 0, 0);
     o.workgroup.as_mut().unwrap().lds_blocks = 1;

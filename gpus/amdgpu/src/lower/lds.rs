@@ -6,13 +6,37 @@ use crate::Inst;
 use relift_gpu_nv::spirv::op;
 impl Tx {
     pub(super) fn ds(&mut self, i: &Inst) -> Res<()> {
-        let Some((var, words)) = self.lds else {
-            return unsupported(i, "requires wave32 LDS allocation");
-        };
         let f = |name| i.field(name).unwrap_or(0);
         if f("GDS") != 0 {
             return unsupported(i, "GDS");
         }
+        if i.name() == "DS_BPERMUTE_B32" && self.waves.is_some() {
+            let exec = self.sreg(EXEC_LO);
+            let zero = self.cu(0);
+            self.lanes(exec, |t, lane| {
+                let addr = t.vreg(f("ADDR"), lane);
+                let addr = t.opk(op::I_ADD, addr, f("OFFSET0"));
+                let src = t.opk(op::SHIFT_RIGHT_LOGICAL, addr, 2);
+                let src = t.opk(op::BITWISE_AND, src, 31);
+                let active = t.op(op::SHIFT_RIGHT_LOGICAL, exec, src);
+                let active = t.opk(op::BITWISE_AND, active, 1);
+                let active = t.nz(active);
+                let value = t.vreg(f("DATA0"), src);
+                let value = t.sel(active, value, zero);
+                let p = t.staged_lane(lane);
+                t.st(p, value);
+                Ok(())
+            })?;
+            return self.lanes(exec, |t, lane| {
+                let p = t.staged_lane(lane);
+                let value = t.ld(p);
+                t.set_vreg(f("VDST"), lane, value);
+                Ok(())
+            });
+        }
+        let Some((var, words)) = self.lds else {
+            return unsupported(i, "requires wave32 LDS allocation");
+        };
         let (width, pair) = match i.name() {
             "DS_READ_B32" | "DS_WRITE_B32" | "DS_ADD_U32" | "DS_ADD_RTN_U32" => (1, false),
             "DS_READ_B64" | "DS_WRITE_B64" => (2, false),
