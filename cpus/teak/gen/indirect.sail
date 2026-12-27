@@ -60,3 +60,54 @@ function AdjustPair(r, i, j, mode) = {
     writeIndexed(a, 0b0, x);
     writeIndexed(b, 0b1, y)
 }
+val ReadAr : bits(1) -> bits(16)
+val CheckOffset : bool -> unit
+val addressPair : (bits(16), bits(3), bits(2), bits(1), bool) -> (bits(16), bits(16))
+function addressPair(addr, r, off, disable, offset) = {
+    let (modulo, br) = addressMode(r, M2);
+    let reverse = and_bool(br, not_bool(modulo));
+    let wrap = and_bool(eq_bits(disable, 0b0), and_bool(modulo, not_bool(br)));
+    let a = if reverse then reverseWord(addr) else addr;
+    if offset then {
+        let modulus = zero_extend(if eq_bits(r[2..2], 0b1) then MODJ else MODI, 16);
+        let m1 = modulus | shift_bits_right(modulus, 1);
+        let m2 = m1 | shift_bits_right(m1, 2);
+        let m4 = m2 | shift_bits_right(m2, 4);
+        let mask = or_vec(or_vec(m4, shift_bits_right(m4, 8)), 0x0001);
+        let boundary = and_bool(wrap, eq_bits(a & mask, modulus));
+        let plus = if boundary then a & not_vec(mask) else add_bits(a, 0x0001);
+        CheckOffset(and_bool(wrap, eq_bits(off, 0b10)));
+        let b = if eq_bits(off[1..1], 0b1) then sub_bits(a, 0x0001) else
+                if eq_bits(off[0..0], 0b1) then plus else a;
+        (a, b)
+    } else (a, a)
+}
+val arAddresses : (bits(2), bits(2), bool) -> (bits(16), bits(16))
+function arAddresses(r, s, offset) = {
+    let a = ReadAr(r[1..1]);
+    let b = ReadAr(s[1..1]);
+    let unit = if eq_bits(r[0..0], 0b0) then a[15..13] else a[12..10];
+    let mode = if eq_bits(s[0..0], 0b0) then b[9..5] else b[4..0];
+    let idx = unit[1..0];
+    let low = indexedWord(idx, 0b0);
+    let high = indexedWord(idx, 0b1);
+    let j = eq_bits(unit[2..2], 0b1);
+    let addr = if j then high else low;
+    let next = updateAddress(addr, unit, mode[2..0], 0b0);
+    writeIndexed(idx, 0b0, if j then low else next);
+    writeIndexed(idx, 0b1, if j then next else high);
+    addressPair(addr, unit, mode[4..3], 0b0, offset)
+}
+val arpAddresses : (bits(2), bits(2), bits(1), bits(1), bool) -> (bits(16), bits(16))
+function arpAddresses(r, s, bank, disable, offset) = {
+    let a = ReadArp(r);
+    let b = ReadArp(s);
+    let j = eq_bits(bank, 0b1);
+    let idx = if j then a[14..13] else a[11..10];
+    let mode = if j then b[9..5] else b[4..0];
+    let unit = bank @ idx;
+    let addr = indexedWord(idx, bank);
+    let next = updateAddress(addr, unit, mode[2..0], disable);
+    writeIndexed(idx, bank, next);
+    addressPair(addr, unit, mode[4..3], disable, offset)
+}

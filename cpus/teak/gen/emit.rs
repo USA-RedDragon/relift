@@ -194,6 +194,12 @@ fn main() {
         })
         .map(|word| (u32::from(word), word, None))
         .chain([(65536, 0x0028, Some(16)), (65537, 0x0028, Some(31))])
+        .chain((1..=5u16).flat_map(|r| {
+            [0x1800, 0x1c00].map(|base| {
+                let word = base | (r << 5) | 8 | r;
+                (u32::from(word), word, None)
+            })
+        }))
         .map(|(case, word, extension)| {
             let imm = extension.unwrap_or_else(|| {
                 if decode(word).unwrap().0 == 164 {

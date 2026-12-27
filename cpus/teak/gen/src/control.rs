@@ -13,32 +13,8 @@ struct Teak;
 impl Cpu for Teak {
     fn cut(g: &mut Gen<'_, Self>, name: &str, args: &[V], _: Option<u32>) -> R<Option<V>> {
         let method = match name {
-            "App" => "app",
             "PairSum" => "pair_sum",
             "PairSv" => "pair_sv",
-            "MulLoad" => "mul_load",
-            "MulRn" => "mul_rn",
-            "MulReg" => "mul_reg",
-            "MulPair" => "mul_pair",
-            "MulR6" => "mul_r6",
-            "MulPage" => "mul_page",
-            "MulByte" => "mul_byte",
-            "MsuPair" => "msu_pair",
-            "MsuLoad" => "msu_load",
-            "Msusu" => "msusu",
-            "MacSwap" => "mac_swap",
-            "MacOne" => "mac_one",
-            "Pacr" => "pacr",
-            "Square" => "square",
-            "SquareMem" => "square_mem",
-            "SquareMix" => "square_mix",
-            "LoadApp" => "load_app",
-            "Mma" => "mma",
-            "MmaPair" => "mma_pair",
-            "MmaAr" => "mma_ar",
-            "MmaStore" => "mma_store",
-            "MmaCounter" => "mma_counter",
-            "AddHigh" => "add_high",
             "VtrMove" => "vtr_move",
             "MinMax" => "min_max",
             "DivStep" => "div_step",
@@ -133,6 +109,19 @@ impl Cpu for Teak {
                 let r = g.sx(&args[0])?;
                 let v = g.dx(&args[1])?;
                 g.effect(format!("alu::State::new(b).mov_dst({r}, {v});"));
+                return Ok(Some(V::Unit));
+            }
+            "ReadAr" => {
+                let r = g.sx(&args[0])?;
+                return Ok(Some(
+                    g.dy(K::Bits(16), format!("b.get([AR0, AR1][{r} as usize])")),
+                ));
+            }
+            "CheckOffset" => {
+                let v = g.dx(&args[0])?;
+                g.effect(format!(
+                    "b.intrinsic(\"teak_check_minus_modulo\", &[{v}], None);"
+                ));
                 return Ok(Some(V::Unit));
             }
             "ReadArp" => {
@@ -269,8 +258,8 @@ impl Cpu for Teak {
                         g.dy(K::Bits(width), format!("b.trunc({v}, Width::new({width}))"))
                     }));
                 }
-                "STEPI0" | "STEPJ0" | "M1" | "M2" | "M0" | "R6" | "Y0" | "FLAGS" | "SV" | "R7"
-                | "SP" | "REPC" => 16,
+                "X0" | "Y1" | "X1" | "STEPI0" | "STEPJ0" | "M1" | "M2" | "M0" | "R6" | "Y0"
+                | "FLAGS" | "SV" | "R7" | "SP" | "REPC" => 16,
                 _ => return None,
             };
         g.used_cut.insert("STATE");
@@ -335,9 +324,11 @@ pub fn generate() -> String {
     model.load_text(include_str!("../shift.sail"));
     model.load_text(include_str!("../address.sail"));
     model.load_text(include_str!("../indirect.sail"));
+    model.load_text(include_str!("../product.sail"));
     let mut out = String::from(
         "use super::*;\nuse relift_ir::{BinOp, CmpOp, UnOp};\n\npub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) -> bool {\n    let w = u128::from(word);\n    match id {\n",
     );
+    let mut helpers = String::new();
     for bits in [16, 32] {
         let rows = model.decode_rows(&format!("encdec{bits}"), bits).unwrap();
         let mut ids = Vec::new();
@@ -361,6 +352,10 @@ pub fn generate() -> String {
             let id = ids[p.index];
             let (shift, count) = match id {
                 2 | 87 | 88 => (0, 16),
+                72 => (24, 8),
+                73..=75 => (8, 8),
+                76 => (1, 8),
+                77 => (9, 4),
                 85 => (4, 8),
                 168 | 169 => (0, 2),
                 4..=6 => (9, 16),
@@ -379,6 +374,7 @@ pub fn generate() -> String {
                 };
                 let template = stage::template::<Teak>(&model, &Control(p, bits)).unwrap();
                 writeln!(out, "        {pattern} => {{").unwrap();
+                let start = out.len();
                 for line in template.lines {
                     if let Line::Stmt(s) = line {
                         let mut text = s.to_string().replace("(w >> 0)", "w");
@@ -409,11 +405,28 @@ pub fn generate() -> String {
                         .unwrap();
                     }
                 }
+                if matches!(id, 48..=61 | 72..=83 | 86 | 326..=328 | 350..=359 | 363..=442) {
+                    let body = out.split_off(start);
+                    let has_word = body.contains("(w ") || body.contains("= w ");
+                    let arg = if has_word { ", w" } else { "" };
+                    let param = if has_word { ", w: u128" } else { "" };
+                    writeln!(out, "            stage_{id}_{selector}(b{arg});").unwrap();
+                    writeln!(
+                        helpers,
+                        "\nfn stage_{id}_{selector}(b: &mut Builder{param}) {{"
+                    )
+                    .unwrap();
+                    for line in body.lines() {
+                        writeln!(helpers, "{}", &line[8..]).unwrap();
+                    }
+                    helpers.push_str("}\n");
+                }
                 out.push_str("        }\n");
             }
         }
     }
     out.push_str("        _ => return false,\n    }\n    true\n}\n");
+    out.push_str(&helpers);
     out.replace("=> {\n        }", "=> {}")
 }
 
@@ -475,4 +488,17 @@ fn direct_address_steps_are_staged_from_sail() {
 fn indirect_address_updates_are_staged_from_sail() {
     let templates = generate();
     assert!(!templates.contains("State::new(b).adjust"));
+}
+#[test]
+fn products_are_staged_from_sail() {
+    let templates = generate();
+    for name in [
+        "mul_", "msu_", "mac_swap", "pacr", "app(", "mma", "msusu", "mac_one", "square",
+        "add_high", "load_app",
+    ] {
+        assert!(
+            !templates.contains(&format!("State::new(b).{name}")),
+            "{name}"
+        );
+    }
 }
