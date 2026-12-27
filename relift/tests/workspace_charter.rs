@@ -2158,7 +2158,7 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-vb-analyze",
         why: "build-time Virtual Boy code discovery over the lifted V810 (NVC) IR: the reset vector and every vector slot, the ROM mirror and bounded jump tables; analysis only",
-        normal: &["relift-cpu-v810", "relift-ir"],
+        normal: &["relift-cpu-v810", "relift-discover", "relift-ir"],
         dev: &["relift-vb-formats"],
         build: NONE,
     },

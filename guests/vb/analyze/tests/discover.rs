@@ -254,3 +254,67 @@ fn discovery_matches_the_frozen_cartridges() {
     }
     assert_eq!(expected.next(), None, "missing discovery records");
 }
+fn callback(enabled: bool, inside: bool) {
+    let mut rom = image(|a| {
+        a.li(0x0500_0000, 10)
+            .li(0xffff_0300, 11)
+            .li(if enabled { 0 } else { 0x1000 }, 12)
+            .ldsr(12, 5)
+            .st_w(11, 0, 10)
+            .jal(0xffff_0200);
+        if !inside {
+            a.ld_w(0, 10, 13).jmp(13);
+        }
+    });
+    let mut callee = Asm::new(0xffff_0200);
+    if inside {
+        callee.ld_w(0, 10, 13).jmp(13);
+    } else {
+        callee.jmp(31);
+    }
+    callee.place(&mut rom);
+    let mut irq = Asm::new(0xffff_fe10);
+    irq.movhi(0x0500, 0, 16)
+        .st_w(0, 0, 16)
+        .reti()
+        .place(&mut rom);
+    Asm::new(0xffff_0300).jr(0xffff_0300).place(&mut rom);
+    let r = analyze(&rom, Config::default());
+    assert!(!r.stats.truncated);
+    assert!(r.instructions.contains_key(&0xffff_fe18));
+    assert_eq!(r.instructions.contains_key(&0xffff_0300), !enabled, "{r:?}");
+    assert_eq!(r.count(&[UnresolvedKind::Jump]), usize::from(enabled));
+}
+
+#[test]
+fn interrupt_writes_inside_a_callee() {
+    callback(true, true);
+    callback(false, true);
+}
+
+#[test]
+fn interrupt_writes_after_a_callee() {
+    callback(true, false);
+    callback(false, false);
+}
+#[test]
+fn unknown_link_without_a_caller_is_reported() {
+    let rom = image(|a| {
+        a.jmp(31);
+    });
+    let report = analyze(&rom, Config::default());
+    assert_eq!(report.count(&[UnresolvedKind::Return]), 1);
+}
+
+#[test]
+fn a_lost_link_still_returns_with_the_callers_registers() {
+    let mut rom = image(|a| {
+        a.li(0xffff_0300, 15).jal(0xffff_0200).jmp(15);
+    });
+    Asm::new(0xffff_0200).ld_w(0, 0, 31).jmp(31).place(&mut rom);
+    Asm::new(0xffff_0300).jr(0xffff_0300).place(&mut rom);
+    let report = analyze(&rom, Config::default());
+    assert!(report.entries.contains(&0xffff_0200));
+    assert!(report.instructions.contains_key(&0xffff_0300));
+    assert!(report.unresolved.is_empty());
+}
