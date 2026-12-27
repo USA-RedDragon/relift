@@ -193,7 +193,7 @@ TEST(orbis_ps5_ampr_set_buffer_records_capacity_and_pointer)
     const uint64_t buffer = DATA + 0x100;
     uint32_t obj[7] = {0, 0, 0, 0, 0, 0, 0xa5a5a5a5};
     CHECK(rl_orbis_write(DATA, obj, sizeof obj));
-    rl_orbis_call k = { .a = { DATA, buffer, 32 } };
+    rl_orbis_call k = { .a = { DATA, buffer, 32, UINT64_C(0x123456789abcdef0), UINT64_MAX, UINT64_C(0xa5a5a5a5a5a5a5a5) } };
     CHECK_EQ(set->fn(&k), 0);
     CHECK_EQ((uint32_t)rl_orbis_ld64(DATA + 12), 32);
     CHECK_EQ(rl_orbis_ld64(DATA + 16), buffer);
@@ -1881,17 +1881,6 @@ TEST(orbis_ps5_ampr_stops_for_unmeasured_set_buffer_inputs)
     ampr_guard g = { "N-FSPA4S3nI", "invalid object address", {0, DATA + 0x800, 32}, 0, 0, 0, 0 };
     ampr_guard_case(g, name);
     g.args[0] = DATA;
-    g.reason = "unsupported reserved arguments";
-    g.args[3] = 1;
-    ampr_guard_case(g, name);
-    g.args[3] = 0;
-    g.args[5] = 1;
-    ampr_guard_case(g, name);
-    g.args[5] = 0;
-    g.args[4] = DATA + 0x400;
-    g.reason = "unsupported auxiliary buffer";
-    ampr_guard_case(g, name);
-    g.args[4] = 0;
     g.args[1] = DATA;
     g.reason = "backing buffer overlaps the object";
     ampr_guard_case(g, name);

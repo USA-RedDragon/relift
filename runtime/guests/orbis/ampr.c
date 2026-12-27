@@ -52,6 +52,10 @@ uint64_t h_sceAmprCommandBufferConstructor(rl_orbis_call *k)
     return k->c->r[RL_X64_RAX];
 }
 
+/** @brief Configures the guest command buffer from the first three registers.
+ * The local forwarding call census did not establish RCX, R8 or R9; treating
+ * their incoming contents as options would reject otherwise valid calls.
+ */
 uint64_t h_sceAmprCommandBufferSetBuffer(rl_orbis_call *k)
 {
     ampr_object state;
@@ -59,10 +63,6 @@ uint64_t h_sceAmprCommandBufferSetBuffer(rl_orbis_call *k)
     const uint32_t capacity = (uint32_t)k->a[2];
     if (!obj || !rl_orbis_guest_accessible(obj, sizeof state, RL_VM_R | RL_VM_W) || !rl_orbis_read(obj, &state, sizeof state))
         set_stop(k, "invalid object address");
-    if (k->a[3] || k->a[5])
-        set_stop(k, "unsupported reserved arguments");
-    if (k->a[4] && (capacity != 0x400 || !rl_orbis_guest_accessible(k->a[4], 1, RL_VM_R)))
-        set_stop(k, "unsupported auxiliary buffer");
     if (!buf || (buf & 3))
         set_stop(k, "unsupported backing buffer address");
     if (capacity && overlap(obj, sizeof state, buf, capacity))
