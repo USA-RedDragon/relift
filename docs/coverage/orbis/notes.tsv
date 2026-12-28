@@ -15,7 +15,7 @@ syscalls	partial	334	unknown PID returns ESRCH; valid target stops because no vi
 syscalls	n/a	537 589	the wiki says these always return ENOSYS on retail consoles (devkit only at most)
 syscalls	partial	5 188	Raw open and stat use the confined /app0 policy. Raw nonblocking status is honored on POSIX and refused on Windows. Raw POSIX follows same-mount symlinks; Linux stat includes available birth time. Windows links, other mounts, general open flags, and console metadata remain incomplete.
 syscalls	partial	54	every request on an open descriptor returns ENOTTY
-syscalls	partial	478	Raw seek supports ordinary origins and sparse origins on hosts and filesystems that provide them; Windows sparse seek and console device behavior are not modeled.
+syscalls	partial	478	Raw regular-file seek supports ordinary and sparse origins on supported backings. Windows uses allocated ranges where available; dense-file and EOF cases verified under Wine, not native Windows. Console device seek is not modeled.
 syscalls	partial	92	Descriptor duplication and close-on-exec flags work; append and nonblocking status on owned POSIX descriptors work. Advisory locking, owner/signal commands, read-ahead, inherited stream changes and Windows status flags are not modeled.
 syscalls	partial	289 476	Raw positioned I/O preserves the descriptor cursor on POSIX and for access-checked, reopenable Windows files under Wine. Native Windows execution is unverified; direct-memory and device behavior are not claimed.
 syscalls	partial	75	the range and advice are checked, the advice itself has no effect

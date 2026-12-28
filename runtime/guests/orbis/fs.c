@@ -21,6 +21,7 @@
 #ifdef _WIN32
 #include <io.h>
 #include <windows.h>
+#include <winioctl.h>
 #include <winternl.h>
 #else
 #include <unistd.h>
@@ -743,6 +744,67 @@ int64_t rl_orbis_sys_ftruncate(rl_orbis_call *k)
     return -rl_orbis_errno_from_host(error);
 }
 
+#ifdef _WIN32
+static int64_t win_sparse_seek(int fd, int64_t offset, bool hole)
+{
+    const HANDLE file = (HANDLE)_get_osfhandle(fd);
+    if (file == INVALID_HANDLE_VALUE)
+        return -RL_ORBIS_EBADF;
+    if (GetFileType(file) != FILE_TYPE_DISK)
+        return -RL_ORBIS_ESPIPE;
+    if (offset < 0)
+        return -RL_ORBIS_EINVAL;
+    BY_HANDLE_FILE_INFORMATION info;
+    LARGE_INTEGER size;
+    if (!GetFileInformationByHandle(file, &info) || !GetFileSizeEx(file, &size))
+        return -RL_ORBIS_EIO;
+    if (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        return -RL_ORBIS_ENOTSUP;
+    const int64_t eof = size.QuadPart;
+    if (offset >= eof)
+        return -RL_ORBIS_ENXIO;
+    int64_t target = hole ? eof : offset;
+    if (info.dwFileAttributes & FILE_ATTRIBUTE_SPARSE_FILE) {
+        int64_t at = offset;
+        while (at < eof) {
+            FILE_ALLOCATED_RANGE_BUFFER in = { .FileOffset.QuadPart = at, .Length.QuadPart = eof - at }, out;
+            DWORD returned = 0;
+            if (!DeviceIoControl(file, FSCTL_QUERY_ALLOCATED_RANGES, &in, sizeof in, &out, sizeof out, &returned, NULL)) {
+                const DWORD error = GetLastError();
+                if (error == ERROR_INVALID_FUNCTION || error == ERROR_NOT_SUPPORTED)
+                    break;
+                if (error != ERROR_MORE_DATA || returned != sizeof out)
+                    return error == ERROR_ACCESS_DENIED ? -RL_ORBIS_EACCES : -RL_ORBIS_EIO;
+            }
+            if (!returned) {
+                if (!hole)
+                    return -RL_ORBIS_ENXIO;
+                target = at;
+                break;
+            }
+            if (returned != sizeof out)
+                return -RL_ORBIS_EIO;
+            const int64_t start = out.FileOffset.QuadPart, len = out.Length.QuadPart;
+            if (start < 0 || len <= 0 || len > INT64_MAX - start || start + len <= at)
+                return -RL_ORBIS_EIO;
+            if (!hole) {
+                target = start > at ? start : at;
+                if (target >= eof)
+                    return -RL_ORBIS_ENXIO;
+                break;
+            }
+            if (start > at) {
+                target = at;
+                break;
+            }
+            at = start + len;
+        }
+    }
+    const int64_t result = host_seek(fd, target, SEEK_SET);
+    return result < 0 ? -rl_orbis_errno_from_host(errno) : result;
+}
+#endif
+
 int64_t rl_orbis_sys_lseek(rl_orbis_call *k)
 {
     int h = rl_orbis_fd_dup((int32_t)k->a[0]);
@@ -758,6 +820,13 @@ int64_t rl_orbis_sys_lseek(rl_orbis_call *k)
 #endif
     };
     int64_t result = -RL_ORBIS_EINVAL;
+#ifdef _WIN32
+    if (whence == 3 || whence == 4) {
+        result = win_sparse_seek(h, (int64_t)k->a[1], whence == 4);
+        close(h);
+        return result;
+    }
+#endif
     if (whence < sizeof origins / sizeof origins[0]) {
         if (origins[whence] < 0) {
             result = -RL_ORBIS_ENOTSUP;
