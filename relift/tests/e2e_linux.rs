@@ -208,6 +208,23 @@ fn io_uring_unavailable_leaves_synchronous_io_usable() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn ppc32_basic_file_mutations_match_the_native_kernel() {
+    check_ppc32_c_fixture(
+        "linux-ppc-basic-fd",
+        include_bytes!("e2e_linux/ppc_basic_fd.c"),
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn ppc32_uses_shared_numa_policy() {
+    check_ppc32_c_fixture(
+        "linux-ppc-numa-policy",
+        include_bytes!("e2e_linux/numa_policy.c"),
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn check_ppc32_c_fixture(name: &str, fixture: &[u8]) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("ld.lld"),
@@ -215,9 +232,9 @@ fn ppc32_basic_file_mutations_match_the_native_kernel() {
         relift_build::skip_test("no clang with ld.lld on PATH");
         return;
     };
-    let root = tiny::scratch("linux-ppc-basic-fd");
+    let root = tiny::scratch(name);
     let source = root.join("start.c");
-    relift_cache::write_if_changed(&source, include_bytes!("e2e_linux/ppc_basic_fd.c")).unwrap();
+    relift_cache::write_if_changed(&source, fixture).unwrap();
     let native = root.join("native");
     let guest = root.join("guest");
     let cross = [
@@ -250,7 +267,11 @@ fn ppc32_basic_file_mutations_match_the_native_kernel() {
         .current_dir(&oracle_dir)
         .output()
         .unwrap();
-    assert_eq!(oracle.status.code(), Some(0), "native: {oracle:?}");
+    if name == "linux-ppc-numa-policy" && oracle.status.code() == Some(169) {
+        eprintln!("native NUMA calls unavailable");
+    } else {
+        assert_eq!(oracle.status.code(), Some(0), "native: {oracle:?}");
+    }
     let (exe, _) = built(
         &root.join("project"),
         &guest,
@@ -262,7 +283,8 @@ fn ppc32_basic_file_mutations_match_the_native_kernel() {
         .current_dir(&root)
         .output()
         .unwrap();
-    assert_eq!(lifted.status.code(), oracle.status.code(), "{lifted:?}");
+    assert_eq!(lifted.status.code(), Some(0), "{lifted:?}");
+    assert_eq!(lifted.stdout, oracle.stdout);
     std::fs::remove_dir_all(root).unwrap();
 }
 

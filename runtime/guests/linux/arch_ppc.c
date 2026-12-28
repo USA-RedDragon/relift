@@ -687,6 +687,12 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_membarrier: id = NR_membarrier; break;
     case PPC_cachestat: id = NR_cachestat; break;
     case PPC_madvise: id = NR_madvise; break;
+    case PPC_mbind: id = NR_mbind; break;
+    case PPC_get_mempolicy: id = NR_get_mempolicy; break;
+    case PPC_set_mempolicy: id = NR_set_mempolicy; break;
+    case PPC_migrate_pages: id = NR_migrate_pages; break;
+    case PPC_move_pages: id = NR_move_pages; break;
+    case PPC_set_mempolicy_home_node: id = NR_set_mempolicy_home_node; break;
     case PPC_mlock: id = NR_mlock; break;
     case PPC_munlock: id = NR_munlock; break;
     case PPC_mlockall:

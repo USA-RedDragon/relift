@@ -13,6 +13,21 @@ static long call(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
     __asm__ volatile("ecall" : "+r"(a0) : "r"(a1), "r"(a2), "r"(a3), "r"(a4), "r"(a5), "r"(a7) : "memory");
     return a0;
 }
+#elif defined(__powerpc__) && !defined(__powerpc64__)
+enum { bind = 259, get = 260, set = 261, migrate = 258, move = 301, map = 192, unmap = 91, quit = 1 };
+
+static long call(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
+{
+    register long r0 __asm__("r0") = nr;
+    register long r3 __asm__("r3") = p0;
+    register long r4 __asm__("r4") = p1;
+    register long r5 __asm__("r5") = p2;
+    register long r6 __asm__("r6") = p3;
+    register long r7 __asm__("r7") = p4;
+    register long r8 __asm__("r8") = p5;
+    __asm__ volatile("sc\n\tbns 1f\n\tneg 3,3\n1:" : "+r"(r3), "+r"(r0) : "r"(r4), "r"(r5), "r"(r6), "r"(r7), "r"(r8) : "cr0", "memory");
+    return r3;
+}
 #elif defined(__x86_64__)
 enum { bind = 237, get = 239, set = 238, migrate = 256, move = 279, map = 9, unmap = 11, quit = 60 };
 
