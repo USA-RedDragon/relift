@@ -478,3 +478,58 @@ TEST(md_machine_mixes_cartridge_audio_pins_into_separate_channels)
     CHECK(trace.last_master <= machine.vdp.clock);
     md_machine_free(&machine);
 }
+
+static bool cart_video_color(void *opaque, uint32_t x, uint32_t y, uint32_t *rgb)
+{
+    (void)x;
+    (void)y;
+    size_t *pixels = opaque;
+    (*pixels)++;
+    *rgb = 0xce1974;
+    return true;
+}
+
+static bool present_cart_frame(void *opaque, md_machine *m, const int16_t *pcm, size_t count)
+{
+    (void)opaque;
+    (void)pcm;
+    (void)count;
+    static uint8_t rgb[MD_VDP_W * MD_VDP_H * 3];
+    md_picture(&m->vdp, rgb);
+    return true;
+}
+
+static void check_cart_av_lines(bool model3)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, reset}};
+    static const rl_unit main = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "main"};
+    const rl_unit *a[] = {&main}, *b[] = {&md_test_z80};
+    size_t pixels = 0;
+    cart_audio_trace trace = {.increasing = true};
+    const md_cart_audio source = {.opaque = &trace, .sample = cart_audio_pins};
+    const md_vdp_underlay underlay = {.opaque = &pixels, .pixel = cart_video_color};
+    const md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom, .audio = &source, .underlay = &underlay},
+        .main_units = a, .z80_units = b, .main_count = 1, .z80_count = 1, .model3_va2 = model3, .frame = present_cart_frame};
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    md_bus_write16(&machine.bus, 0, 0xc00004, 0x8144);
+    CHECK_EQ(md_machine_run(&machine), 0);
+    if (model3) {
+        CHECK_EQ(trace.calls, 0);
+        CHECK_EQ(pixels, 0);
+    } else {
+        CHECK(trace.calls > 0);
+        CHECK(pixels > 0);
+    }
+    md_machine_free(&machine);
+}
+
+TEST(md_machine_early_console_connects_cartridge_av_pins)
+{
+    check_cart_av_lines(false);
+}
+
+TEST(md_machine_model3_va2_does_not_connect_cartridge_av_pins)
+{
+    check_cart_av_lines(true);
+}

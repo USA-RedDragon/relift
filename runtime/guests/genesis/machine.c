@@ -414,13 +414,13 @@ int md_machine_init(md_machine *m, const md_machine_config *cfg)
     md_psg_reset(&s->psg);
     md_ym_reset(&s->ym);
     md_audio_init(&s->audio, &s->psg, &s->ym, hz, MD_AUDIO_RATE);
-    s->audio.cart = cart.audio;
+    s->audio.cart = cfg->model3_va2 ? NULL : cart.audio;
     m->vdp.user = m;
     m->vdp.on_frame = frame;
     m->vdp.on_irq = irq;
     m->vdp.on_z80_int = zint;
     m->vdp.dma_read = dma;
-    m->vdp.underlay = cart.underlay;
+    m->vdp.underlay = cfg->model3_va2 ? NULL : cart.underlay;
     md_vdp_reset(&m->vdp, cfg->pal);
     s->request = (rl_event){.fire = request, .opaque = m};
     s->video = (rl_event){.fire = video, .opaque = m};
