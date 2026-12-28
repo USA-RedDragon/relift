@@ -127,7 +127,7 @@ def one_rom(args, index, rom, cases):
                 continue
             sp = os.path.join(proj, "case.txt")
             with open(sp, "w") as f:
-                f.write(spec(case, args.roms))
+                f.write(spec(case, args.local if case.get("local") else args.roms))
             hw = case.get("hardware", case["mode"])
             t1 = time.monotonic()
             crc, cso, cse = run([game, "--case", sp, "--model", hw, "--stats"], env)

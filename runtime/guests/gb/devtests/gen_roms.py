@@ -9,7 +9,9 @@ with no mapper, ending in the mooneye pass protocol (B, C, D, E, H, L =
 """
 
 import os
+import struct
 import sys
+import zlib
 
 
 def cartridge(code, *, cgb=False, sgb_flag=0, licensee=0):
@@ -284,7 +286,19 @@ def ppu_oam_mode_access():
     main += wait_stat(0) + write(oam, 0x75) + expect(0x75)
     main += wait_stat(1) + expect(0x75) + write(0xFF40, 0)
     main += write(oam, 0xA3) + expect(0xA3)
-    return cartridge([(0x150, main + PASS), *failures], cgb=True)
+    main += PASS[:-2] + bytes([0xC3, 0, 4])
+
+    def vblanks(count):
+        wait = wait_stat(0) + wait_stat(1)
+        return bytes([0x06, count]) + wait + bytes([0x05, 0x20, -(len(wait) + 3) & 0xFF])
+
+    window = write(0xFF47, 0xE4) + write(0xFF42, 0) + write(0xFF43, 0)
+    window += fill_pairs(0x8000, 8, 0, 0) + fill_pairs(0x8010, 8, 0xFF, 0xFF)
+    window += b"".join(fill_pairs(a, 0, 0, 0) for a in (0x9800, 0x9A00))
+    window += b"".join(fill_pairs(a, 0, 1, 1) for a in (0x9C00, 0x9E00))
+    window += write(0xFF4B, 7) + write(0xFF4A, 144) + write(0xFF40, 0xF1)
+    window += vblanks(18) + write(0xFF4A, 0) + bytes([0x18, 0xFE])
+    return cartridge([(0x150, main), (0x400, window), *failures], cgb=True)
 
 
 def ppu_frame_cadence():
@@ -325,12 +339,25 @@ ROMS = {
 }
 
 
+def solid_png(level):
+    """A 160x144 grayscale oracle for the authored WY boundary case."""
+    def chunk(kind, contents):
+        return struct.pack(">I", len(contents)) + kind + contents + struct.pack(">I", zlib.crc32(kind + contents))
+
+    header = struct.pack(">IIBBBBB", 160, 144, 8, 0, 0, 0, 0)
+    rows = (bytes([0]) + bytes([level]) * 160) * 144
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
 def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
     for name, make in ROMS.items():
         with open(os.path.join(out, name), "wb") as f:
             f.write(make())
+    for name, level in (("ppu-bg-white.png", 255), ("ppu-window-black.png", 0)):
+        with open(os.path.join(out, name), "wb") as f:
+            f.write(solid_png(level))
 
 
 if __name__ == "__main__":

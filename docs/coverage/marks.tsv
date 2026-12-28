@@ -747,3 +747,7 @@ guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.opri
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.window
 guests/gb/devices/src/lib.rs	coverage	gb/modes	serial.internal
 guests/gb/devices/src/lib.rs	coverage	gb/modes	timer.div
+
+guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.window.window-behavior
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	ppu.window.window-behavior
+runtime/guests/gb/devtests/gen_roms.py	coverage-test	gb/modes	ppu.window.window-behavior

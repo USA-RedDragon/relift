@@ -1187,3 +1187,113 @@ protocol = "mem"
 addr = 49443
 expect = 1
 timeout_frames = 64
+
+[[case]]
+id = "ppu-window-same-line-reenable-dmg"
+rom = "gambatte/window/on_screen/wx17_weoff_wxA5_weon.gbc"
+mode = "dmg"
+hardware = "dmg"
+protocol = "gambatte_png"
+refs = ["gambatte/window/on_screen/wx17_weoff_wxA5_weon_dmg08.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+
+[[case]]
+id = "ppu-window-same-line-reenable-cgb"
+rom = "gambatte/window/on_screen/wx17_weoff_wxA5_weon.gbc"
+mode = "cgb"
+hardware = "cgb"
+protocol = "gambatte_png"
+refs = ["gambatte/window/on_screen/wx17_weoff_wxA5_weon_cgb04c.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+
+[[case]]
+id = "ppu-window-vertical-reenable-dmg"
+rom = "gambatte/window/on_screen/wxA6_wy01_weoff_ly02_weon_ly60.gbc"
+mode = "dmg"
+hardware = "dmg"
+protocol = "gambatte_png"
+refs = ["gambatte/window/on_screen/wxA6_wy01_weoff_ly02_weon_ly60_dmg08.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+
+[[case]]
+id = "ppu-window-vertical-reenable-cgb"
+rom = "gambatte/window/on_screen/wxA6_wy01_weoff_ly02_weon_ly60.gbc"
+mode = "cgb"
+hardware = "cgb"
+protocol = "gambatte_png"
+refs = ["gambatte/window/on_screen/wxA6_wy01_weoff_ly02_weon_ly60_cgb04c.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+
+[[case]]
+id = "ppu-window-right-offscreen-dmg"
+rom = "gambatte/window/on_screen/wxA6_wy01_wxA7_ly02.gbc"
+mode = "dmg"
+hardware = "dmg"
+protocol = "gambatte_png"
+refs = ["gambatte/window/on_screen/wxA6_wy01_wxA7_ly02_dmg08.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+
+[[case]]
+id = "ppu-window-right-offscreen-cgb"
+rom = "gambatte/window/on_screen/wxA6_wy01_wxA7_ly02.gbc"
+mode = "cgb"
+hardware = "cgb"
+protocol = "gambatte_png"
+refs = ["gambatte/window/on_screen/wxA6_wy01_wxA7_ly02_cgb04c.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+
+[[case]]
+id = "ppu-window-bottom-right-edge-dmg"
+rom = "gambatte/window/on_screen/wxA6_wy8F.gbc"
+mode = "dmg"
+hardware = "dmg"
+protocol = "gambatte_png"
+refs = ["gambatte/window/on_screen/wxA6_wy8F_dmg08.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+
+[[case]]
+id = "ppu-window-bottom-right-edge-cgb"
+rom = "gambatte/window/on_screen/wxA6_wy8F.gbc"
+mode = "cgb"
+hardware = "cgb"
+protocol = "gambatte_png"
+refs = ["gambatte/window/on_screen/wxA6_wy8F_cgb04c.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "ppu-window-y-offscreen-dmg"
+rom = "ppu-oam-mode-access.gb"
+mode = "dmg"
+hardware = "dmg"
+local = true
+protocol = "png_fixed"
+refs = ["ppu-bg-white.png"]
+timeout_frames = 10
+timeout_cycles = 702240
+
+
+[[case]]
+id = "ppu-window-y-visible-dmg"
+rom = "ppu-oam-mode-access.gb"
+mode = "dmg"
+hardware = "dmg"
+local = true
+protocol = "png_fixed"
+refs = ["ppu-window-black.png"]
+timeout_frames = 30
+timeout_cycles = 2106720
