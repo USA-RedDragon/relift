@@ -80,3 +80,89 @@ fn genesis_native_printer_uses_the_game_folder_and_startup_device() {
     assert!(!base.join("printer.pbm").exists());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genesis_printer_outputs_guest_calculated_cmyk_on_native_and_wasi() {
+    let Some(python) = relift_build::find_tool("python3") else {
+        relift_build::skip_test("no python3 to generate the Genesis CMYK cartridge");
+        return;
+    };
+    let Some(node) = relift_build::find_tool("node") else {
+        relift_build::skip_test("no node to run the WASI Genesis CMYK cartridge");
+        return;
+    };
+    if !relift_proc::command(&node)
+        .args(["-e", "process.exit(WebAssembly.Suspending ? 0 : 1)"])
+        .status()
+        .unwrap()
+        .success()
+    {
+        relift_build::skip_test("node lacks WebAssembly JSPI");
+        return;
+    }
+    let root = tiny::scratch("genesis-printer-cmyk");
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).unwrap();
+    let data = root.join("data");
+    let image = root.join("color.md");
+    let cache = root.join("cache");
+    let fixture =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime/host/wasm/tests");
+    let verify = |out: std::process::Output| {
+        assert!(
+            out.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    let oracle = |mode, path: &std::path::Path| {
+        verify(
+            relift_proc::command(&python)
+                .arg(fixture.join("genesis-printer-cmyk.py"))
+                .arg(mode)
+                .arg(path)
+                .output()
+                .unwrap(),
+        );
+    };
+    oracle("rom", &image);
+    let env = [
+        ("XDG_DATA_HOME", data.to_str().unwrap()),
+        ("RELIFT_VIDEO", "headless"),
+        ("RELIFT_REPORT_DIR", root.to_str().unwrap()),
+    ];
+    let run = |args: &[&str]| {
+        let mut cmd = vec!["--cache-dir", cache.to_str().unwrap(), "-j", "4"];
+        cmd.extend(args);
+        verify(tiny::relift_env(&project, &cmd, &env));
+    };
+    run(&["import", image.to_str().unwrap()]);
+    let ram = root.join("ram.bin");
+    run(&[
+        "run",
+        "--",
+        "--headless",
+        "--no-audio",
+        "--frames",
+        "8",
+        "--dump-ram",
+        ram.to_str().unwrap(),
+        "--relift-set",
+        "genesis.p2.device=printer",
+    ]);
+    oracle("ram", &ram);
+    let rom = std::fs::read(image).unwrap();
+    let hash = relift_stage::hex(&relift_stage::sha256(&rom));
+    let paper = data.join(format!("relift/games/genesis-{hash}/printer.ppm"));
+    oracle("ppm", &paper);
+    run(&["build", "--target", "wasm32-wasip1"]);
+    verify(
+        relift_proc::command(node)
+            .arg(fixture.join("genesis-printer-cmyk.mjs"))
+            .arg(project.join("program.wasm"))
+            .output()
+            .unwrap(),
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
