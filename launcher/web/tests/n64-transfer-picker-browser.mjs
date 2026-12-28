@@ -7,18 +7,31 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [, , stock, optional, cartridge, out, missingColor, readColor] = process.argv;
-assert.ok(readColor, 'usage: n64-transfer-picker-browser.mjs STOCK.wasm DEVICE.wasm CART.gbc OUT ABSENT_RGB READ_RGB');
+const [, , stock, optional, cartridge, out, missingColor, readColor, rom] = process.argv;
+assert.ok(rom, 'usage: n64-transfer-picker-browser.mjs STOCK.wasm DEVICE.wasm CART.gbc OUT ABSENT_RGB READ_RGB SOURCE.z64');
 const web = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const page = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><canvas tabindex="0" style="position:fixed;inset:0;width:100%;height:100%"></canvas><script type="module">
-import {relift_run,relift_run_view,relift_set_running,relift_run_frame,relift_run_stop} from './bridge.js';
+import {relift_build,relift_run,relift_run_view,relift_set_running,relift_run_frame,relift_run_stop} from './bridge.js';
 window.start = async () => {
   const canvas = document.querySelector('canvas');
   canvas.focus();
   const paths = window.RELIFT_PACKS = {runtimes:{n64:'/stock.wasm'}, n64TransferPak:'/optional.wasm'};
-  const metadata = {guest:'n64', saveKey:'transfer-picker-proof', optionalProgram:async () => new Uint8Array(await (await fetch(paths.n64TransferPak)).arrayBuffer())};
-  const bytes = new Uint8Array(await (await fetch(paths.runtimes.n64)).arrayBuffer());
-  const run = window.run = await relift_run(bytes, [], metadata);
+  const get = async url => new Uint8Array(await (await fetch(url)).arrayBuffer());
+    const original = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function(message, ...args) {
+      if (message.op !== 'build') return original.call(this, message, ...args);
+      if (message.rom.name !== 'fixture.z64' || message.rom.bytes[0] !== 0x80) throw Error('Wrong authored N64 input');
+      const variant = message.n64TransferPak === true;
+      void get(variant ? paths.n64TransferPak : paths.runtimes.n64).then(program => {
+        this.dispatchEvent(new MessageEvent('message', {data:{id: message.id, done:{program, ...(variant ? {n64TransferPak:true} : {})}}}));
+      });
+    };
+  const first = new URL(location.href).searchParams.get('launch') === '1';
+  const source = first ? await get('/fixture.z64') : null;
+  const bytes = source ? await new Promise((resolve, reject) => relift_build('fixture.z64', source, m => {
+    if (m.done) resolve(m.done); else if (m.error) reject(Error(m.error));
+  }, 1, undefined, 'n64', {}, 'game')) : await get(paths.runtimes.n64);
+  const run = window.run = relift_run(bytes, []);
   relift_run_view(run, 0, 0, innerWidth, innerHeight, 1);
   relift_set_running(true);
   window.color = () => {
@@ -36,10 +49,10 @@ const server = createServer((req, res) => {
   requests.push([req.method, name]);
   try {
     const headers = {'Cross-Origin-Opener-Policy':'same-origin', 'Cross-Origin-Embedder-Policy':'require-corp'};
-    const asset = name === '/stock.wasm' ? stock : name === '/optional.wasm' ? optional : resolve(web, '.' + name);
+    const asset = name === '/stock.wasm' ? stock : name === '/optional.wasm' ? optional : name === '/fixture.z64' ? rom : resolve(web, '.' + name);
     const type = name === '/' ? 'text/html' : name.endsWith('.wasm') ? 'application/wasm' :
-      name.endsWith('.js') ? 'text/javascript' : 'application/octet-stream';
-    assert.ok(name === '/' || asset === stock || asset === optional || asset.startsWith(web + '/'));
+      name.endsWith('.js') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : 'application/octet-stream';
+    assert.ok(name === '/' || asset === stock || asset === optional || (!!rom && asset === rom) || asset.startsWith(web + '/'));
     const content = name === '/' ? page : readFileSync(asset);
     res.writeHead(200, {...headers, 'Content-Type':type, 'Cache-Control':'no-store'}).end(content);
   } catch { res.writeHead(404).end(); }
@@ -99,7 +112,7 @@ async function openControls() {
   await key('Enter', 13);
   for (let i = 0; i < 7 && !await evaluate(`!!(${visible('Controller 1')})`); i++) {
     const count = await evaluate('run.seen?.count ?? 0');
-    await key('ArrowDown', 40);
+    await key('PageDown', 34);
     await until(`(run.seen?.count ?? 0) > ${count} || !!(${visible('Controller 1')})`, 'No menu overlay after navigation');
   }
   await until(visible('Controller 1'), 'N64 in-game Controls does not offer Controller 1');
@@ -146,11 +159,19 @@ try {
   const rejection = 'This file isn’t a usable Game Boy or Game Boy Color cartridge.';
   await until(`[...document.querySelectorAll('[role=alert]')].some(e => e.getClientRects().length && e.textContent.trim() === ${JSON.stringify(rejection)})`, 'The invalid cartridge did not produce the approved error text');
   assert.equal(await evaluate(`document.body.innerText.includes(${JSON.stringify(basename(cartridge))})`), true, 'An invalid file must not replace the valid cartridge');
+  await until(`getComputedStyle(document.querySelector('.rl-n64-transfer')).getPropertyValue('--bg').length > 0`, 'The picker stylesheet did not load');
   for (const [size, width, height, mobile] of [['desktop',1080,760,false],['phone',390,760,true]]) {
     await cdp('Emulation.setDeviceMetricsOverride', {width,height,deviceScaleFactor:1,mobile});
     for (const theme of ['light', 'dark']) {
       await cdp('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme',value:theme}]});
-      await shot(`${size}-${theme}`);
+      const color = theme === 'dark' ? '#14161a' : '#f4f5f7';
+      await until(`getComputedStyle(document.querySelector('.rl-n64-transfer')).getPropertyValue('--bg').trim() === ${JSON.stringify(color)}`, 'Incorrect picker theme');
+      await shot(`${size}-${theme}-detail`);
+      await click('Back to Controls');
+      await until(visible('Controller 4'), 'Controller list did not return');
+      assert.match(await evaluate(`(${visible('Controller 2')}).textContent`), /No cartridge chosen/);
+      await shot(`${size}-${theme}-list`);
+      await click('Controller 1');
     }
   }
   await click('Remove');

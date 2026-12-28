@@ -8,6 +8,7 @@
 #include "menu_host.h"
 #include <relift/audio.h>
 #include <relift/menu.h>
+#include <relift/settings.h>
 #include <relift/touchpad.h>
 #include "cpu.h"
 #include "n64.h"
@@ -127,11 +128,19 @@ static bool next_keys(rl_n64 *m)
                                    RL_N64_PAD_C_UP, RL_N64_PAD_C_DOWN, RL_N64_PAD_C_LEFT, RL_N64_PAD_C_RIGHT};
     static const char *const controls[] = {"a", "b", "z", "start", "right", "left", "up", "down", "r", "l",
                                           "c_up", "c_down", "c_left", "c_right"};
+    static bool picker_open;
+    bool paused;
     uint32_t mask;
     do {
         if (!rl_channel_keys(&mask))
             return false;
-    } while (rl_wasm_menu_frame());
+        paused = rl_wasm_menu_frame();
+        const bool controls = paused && rl_menu_controls_page();
+        if (controls != picker_open) {
+            picker_open = controls;
+            rl_channel_n64_controls(controls);
+        }
+    } while (paused);
     mask |= rl_wasm_pad_bits(controls, sizeof map / sizeof *map);
     uint16_t buttons = 0;
     for (unsigned i = 0; i < sizeof map / sizeof *map; i++)
@@ -222,6 +231,13 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
     run.disk_selected = disk ? 1u : 0;
     rl_wasm_input_declare(rl_n64_ports, rl_n64_ports_count);
     rl_wasm_menu_start("n64", "Nintendo 64", argc, argv);
+    for (unsigned port = 1; port < 4; ++port) {
+        char key[32];
+        snprintf(key, sizeof key, "n64.p%u.transfer_rom", port + 1u);
+        const char *path = rl_setting_str(key);
+        if (path && *path)
+            rl_n64_set_pad(m, port, 0, 0, 0);
+    }
     if (rl_mods_attach(p->mods, NULL, NULL, NULL)) {
         rl_startup_abort(tx);
         rl_n64_run_free(&run);

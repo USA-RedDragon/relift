@@ -15,7 +15,7 @@ from serve import open_regular
 WEB = Path(__file__).absolute().parent
 N64_TRANSFER_PAK = 'runtime-n64-transfer-pak'
 ASSETS = ('manifest.webmanifest', 'audio.js', 'bridge.js', 'build.js', 'data.js',
-          'events.js', 'git.js', 'git-pack.js', 'notice-link.js', 'notices.js', 'pads.js', 'preflight.js', 'run-worker.js', 'save-worker.js',
+          'events.js', 'git.js', 'git-pack.js', 'n64-transfer-picker.css', 'n64-transfer-picker.js', 'notice-link.js', 'notices.js', 'pads.js', 'preflight.js', 'run-worker.js', 'save-worker.js',
           'shared.js', 'slice-worker.js', 'wasi-host.js', 'worker.js',
           'assets/fonts/NotoSans-Bold.ttf', 'assets/fonts/LICENSE-NotoSans.txt')
 

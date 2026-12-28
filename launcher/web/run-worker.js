@@ -5,18 +5,18 @@ import { RingWriter } from './audio.js';
 import { EventRing, OverlayAssembler } from './events.js';
 import { dataScope, loadData, saveData, withPlayData } from './data.js';
 
-onmessage = async ({ data: { bytes, sab, ring, files, events } }) => {
+onmessage = async ({ data: { bytes, sab, ring, files, events, transfer } }) => {
   const ctl = new Int32Array(sab);
   try {
     const module = await WebAssembly.compile(bytes);
     const scope = await dataScope(module, bytes);
-    postMessage(await withPlayData(scope, () => play({ module, scope, ctl, ring, files, events })));
+    postMessage(await withPlayData(scope, () => play({ module, scope, ctl, ring, files, events, transfer })));
   } catch (e) {
     postMessage({ error: String((e && e.stack) || e) });
   }
 };
 
-async function play({ module, scope, ctl, ring, files, events }) {
+async function play({ module, scope, ctl, ring, files, events, transfer }) {
     const writer = ring ? new RingWriter(ring) : null;
     const queue = events ? new EventRing(events) : null;
     const overlay = new OverlayAssembler();
@@ -46,6 +46,8 @@ async function play({ module, scope, ctl, ring, files, events }) {
       files,
       assets,
       data,
+      transfer,
+      onN64Controls: (open) => postMessage({ n64Controls: open }),
       durableData: !!saver,
       onData: (path, bytes, destination) => {
         if (!saver) {

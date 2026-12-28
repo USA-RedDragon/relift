@@ -7,7 +7,8 @@ const glue = 'pkg/relift-launcher.js';
 const files = [
   'index.html', 'manifest.webmanifest', glue, 'pkg/relift-launcher_bg.wasm',
   'assets/fonts/NotoSans-Bold.ttf', 'assets/fonts/LICENSE-NotoSans.txt',
-  'audio.js', 'bridge.js', 'build.js', 'data.js', 'events.js', 'git.js', 'git-pack.js', 'notice-link.js',
+  'audio.js', 'bridge.js', 'build.js', 'data.js', 'events.js', 'git.js', 'git-pack.js',
+  'n64-transfer-picker.css', 'n64-transfer-picker.js', 'notice-link.js',
   'notices.js', 'pads.js', 'preflight.js', 'run-worker.js', 'save-worker.js', 'slice-worker.js', 'shared.js', 'wasi-host.js', 'worker.js',
 ];
 const paths = new Set(files.map(file => new URL(file, scope).href));

@@ -257,23 +257,51 @@ export async function relift_git_project(url) {
  * Optional projectFiles: [{path: string relative to /w, bytes: Uint8Array}], including relift.toml.
  * originals maps slots to staged project-relative names, never to picker paths.
  */
+let n64Build;
+
+async function n64ProgramKey(bytes) {
+  if (!crypto.subtle) return;
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function n64BuildVariant(input) {
+  return new Promise((resolve, reject) => {
+    const sab = new SharedArrayBuffer(16);
+    submit({ ...input, sab, n64TransferPak: true }, {
+      build: true, ctl: new Int32Array(sab),
+      done: message => {
+        if (message.done?.n64TransferPak === true) {
+          resolve({ program: message.done.program, notices: message.done.notices });
+        } else reject(new Error(message.error || WORKER_FAILED));
+      },
+    });
+  });
+}
+
 export function relift_build(name, bytes, on, jobs, projectFiles, projectGuest, originals, projectKind = 'game') {
   // An explicit selection replaces the raw source; never merge in other page files.
   const input = projectFiles === undefined ? { rom: { name, bytes } } : { projectFiles, originals, projectKind };
   const sab = new SharedArrayBuffer(16);
   const ctl = new Int32Array(sab);
-  return submit({ op: 'build', ...input, projectGuest, sab, ...(jobs ? { jobs } : {}) }, {
+  const request = { op: 'build', ...input, projectGuest, ...(jobs ? { jobs } : {}) };
+  const canTransfer = window.RELIFT_PACKS?.n64TransferPak && projectKind === 'game' &&
+    (projectGuest === 'n64' || (projectFiles === undefined && /\.(?:z64|v64|n64)$/i.test(name)));
+  return submit({ ...request, sab }, {
     build: true,
     ctl,
     log: (line) => on({ log: line }),
     done: (m) => {
       if (m.cancelled) on({ cancelled: true });
       else if (m.error) on({ error: m.error, ...(m.errorKind ? { errorKind: m.errorKind } : {}) });
-      else on({
-        done: m.done.program,
-        ...(m.done.notices ? { notices: m.done.notices } : {}),
-        ...(m.done.compilerSha256 ? { compilerSha256: m.done.compilerSha256 } : {}),
-      });
+      else {
+        if (canTransfer) n64Build = { input: request, key: n64ProgramKey(m.done.program) };
+        on({
+          done: m.done.program,
+          ...(m.done.notices ? { notices: m.done.notices } : {}),
+          ...(m.done.compilerSha256 ? { compilerSha256: m.done.compilerSha256 } : {}),
+        });
+      }
     },
   });
 }
@@ -281,6 +309,8 @@ export function relift_build(name, bytes, on, jobs, projectFiles, projectGuest, 
 function finishRun(run) {
   if (run.finished) return;
   run.finished = true;
+  run.n64Picker?.remove();
+  run.n64Picker = null;
   run.launch = null;
   clearTimeout(run.stopTimer);
   run.worker.terminate();
@@ -295,6 +325,8 @@ export function relift_run(program, files) {
   const ctl = new Int32Array(sab);
   const events = new EventRing(new SharedArrayBuffer(EventRing.bytes(256)));
   const run = { sab, ctl, events, frame: undefined, overlays: [], picture: null, area: null, scale: 1, worker: new Worker(new URL('run-worker.js', document.baseURI), { type: 'module' }) };
+  const runtimePack = window.RELIFT_PACKS?.n64TransferPak;
+  let transferContext, transfer, selected, prepare;
   run.worker.onerror = () => finishRun(run);
   run.worker.onmessage = ({ data }) => {
     if (run.finished) return;
@@ -304,6 +336,26 @@ export function relift_run(program, files) {
     if (data.relativeMouse) run.relativeMouse = true;
     if (data.eventsDrained) flushMouse(run);
     if (S.run === run && data.openURL) openNoticeLink(data.openURL);
+    if (S.run === run && transfer && typeof data.n64Controls === 'boolean') {
+      if (data.n64Controls && !run.n64Picker) {
+        const dismiss = () => {
+          run.n64Picker?.remove();
+          run.n64Picker = null;
+          document.querySelector('canvas')?.focus();
+        };
+        run.n64Picker = transfer.makeTransferPicker(transferContext.saveKey, selected, () => {
+          for (const code of ['F1', 'F12']) {
+            run.events.push(keyMessage({ code }, true, 0));
+            run.events.push(keyMessage({ code }, false, 0));
+          }
+          dismiss();
+        }, prepare, dismiss);
+      } else if (!data.n64Controls && run.n64Picker) {
+        run.n64Picker.remove();
+        run.n64Picker = null;
+        document.querySelector('canvas')?.focus();
+      }
+    }
     if (data.error) console.error('program failed', data.error);
     if (data.playBlocked) run.startError = data.playBlocked;
     /** Terminal replies follow any pending /data write. */
@@ -312,13 +364,66 @@ export function relift_run(program, files) {
   const bytes = new Uint8Array(program);
   // Copy wasm-backed inputs now, but don't let a restart read /data until the old worker drains.
   const message = { bytes, sab, ring: engine.ring.sab, events: events.data.buffer, files: files.map(([n, b]) => [n, new Uint8Array(b)]) };
-  run.launch = () => {
+  run.launch = async () => {
     run.launch = null;
-    engine.writer.flush();
-    run.worker.postMessage(message, [bytes.buffer]);
+    try {
+      if (runtimePack) {
+        try {
+          const { dataScope } = await import(new URL('data.js', document.baseURI).href);
+          const module = await WebAssembly.compile(bytes);
+          const scope = await dataScope(module, bytes);
+          if (scope.root?.startsWith('relift_save_v1_n64_')) {
+            const key = await n64ProgramKey(bytes);
+            if (key) {
+              const cache = [new URL(runtimePack, document.baseURI).href, key];
+              const picker = await import(new URL('n64-transfer-picker.js', document.baseURI).href);
+              const cached = await picker.hasTransferProgram(cache);
+              const source = n64Build;
+              if (cached || (source && await source.key === key)) {
+                let variant;
+                transferContext = { guest: 'n64', saveKey: scope.root, optionalProgram: async () => {
+                  if (cached && !variant) variant = await picker.transferProgram(cache);
+                  if (!variant) {
+                    if (!source || await source.key !== key) throw new Error(WORKER_FAILED);
+                    variant = await n64BuildVariant(source.input);
+                    await picker.rememberTransferProgram(cache, variant);
+                    if (n64Build === source) n64Build = undefined;
+                  }
+                  return variant;
+                } };
+              }
+            }
+          }
+        } catch (error) { console.error('Transfer Pak storage', error); }
+      }
+      if (runtimePack && transferContext?.guest === 'n64') {
+        transfer = await import(new URL('n64-transfer-picker.js', document.baseURI).href);
+        selected = await transfer.transferCartridges(transferContext.saveKey);
+        let response;
+        prepare = () => response ??= Promise.resolve().then(transferContext.optionalProgram).catch(error => {
+          response = undefined;
+          throw error;
+        });
+        if (selected.some(Boolean)) {
+          const optional = await prepare();
+          message.bytes = Uint8Array.from(optional.program ?? optional);
+          message.transfer = await Promise.all(selected.map(async file => file && new Uint8Array(await file.arrayBuffer())));
+          if (optional.notices) {
+            message.files = message.files.filter(([name]) => name !== 'licenses/runtime-NOTICES');
+            message.files.push(['licenses/runtime-NOTICES', new Uint8Array(optional.notices)]);
+          }
+        }
+      }
+      if (run.finished || S.run !== run) return;
+      engine.writer.flush();
+      run.worker.postMessage(message, [message.bytes.buffer]);
+    } catch (error) {
+      run.startError = String(error);
+      finishRun(run);
+    }
   };
-  if (!S.stopping) run.launch();
   S.run = run;
+  if (!S.stopping) void run.launch();
   sendDevices(run);
   return run;
 }
@@ -353,7 +458,7 @@ function forwardMouse(run, message) {
 
 function forward(e) {
   const run = S.run;
-  if (!run || !run.area || document.hidden) return;
+  if (!run || !run.area || document.hidden || run.n64Picker?.contains(e.target)) return;
   const contacts = run.contacts ??= new Map();
   const relative = run.relativeMouse && e.pointerType === 'mouse';
   const message = pointerMessage(e, run.area, run.scale, relative, relative && contacts.has(e.pointerId));
@@ -420,7 +525,7 @@ once('forward', () => {
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) addEventListener(type, forward, true);
   for (const [type, down] of [['keydown', true], ['keyup', false]]) {
     addEventListener(type, (e) => {
-      if (!S.run || S.blurred || e.repeat) return;
+      if (!S.run || S.blurred || e.repeat || S.run.n64Picker?.contains(e.target)) return;
       S.run.keyLocks = keyLockFlags(e);
       const message = keyMessage(e, down, S.run.keyLocks);
       if (!message) return;
@@ -435,7 +540,7 @@ once('forward', () => {
   }
   addEventListener('wheel', (e) => {
     const run = S.run, area = run?.area;
-    if (!area || !run.seen?.last.w || !e.deltaY || e.clientX < area.x || e.clientX >= area.x + area.w ||
+    if (!area || run.n64Picker?.contains(e.target) || !run.seen?.last.w || !e.deltaY || e.clientX < area.x || e.clientX >= area.x + area.w ||
         e.clientY < area.y || e.clientY >= area.y + area.h) return;
     e.preventDefault();
     run.events.push(encode(KIND.wheel, Math.sign(e.deltaY) * 100));
@@ -493,6 +598,8 @@ export function relift_run_stop(run) {
   if (S.run === run) {
     S.run = null;
     document.getElementById('relift-notice-link')?.remove();
+    run.n64Picker?.remove();
+    run.n64Picker = null;
   }
   if (run.finished || Atomics.exchange(run.ctl, 2, 1)) return;
   if (run.launch) return finishRun(run); // Never started; no saves to drain.

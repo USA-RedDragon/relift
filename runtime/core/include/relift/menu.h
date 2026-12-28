@@ -138,6 +138,7 @@ RL_RUNTIME_API void rl_menu_open(int what, bool launcher);
 RL_RUNTIME_API void rl_menu_close(void);
 /** @brief What shows (enum rl_menu_state). */
 RL_RUNTIME_API int rl_menu_state(void);
+RL_RUNTIME_API bool rl_menu_controls_page(void);
 /** @brief Monotonic nanoseconds excluding time spent in the pause/settings menu. */
 RL_RUNTIME_API uint64_t rl_menu_game_clock_ns(void);
 /** @brief True when a screen opened before the game started is showing (launcher mode). */

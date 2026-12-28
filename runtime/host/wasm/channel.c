@@ -85,6 +85,12 @@ void rl_channel_flush(void) { if (on_flush) on_flush(); }
 
 bool rl_channel_overlay(const uint8_t *payload, size_t size) { return send('M', NULL, 0, payload, size); }
 
+bool rl_channel_n64_controls(bool open)
+{
+    uint8_t state = open;
+    return send('C', &state, 1, NULL, 0);
+}
+
 bool rl_channel_open_url(const char *url)
 {
     size_t len = strlen(url);

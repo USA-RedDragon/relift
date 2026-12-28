@@ -2201,6 +2201,20 @@ int rl_menu_state(void)
     return s;
 }
 
+bool rl_menu_controls_page(void)
+{
+    pthread_mutex_lock(&g.lock);
+    bool active = false;
+    if (g.state == RL_MENU_SETTINGS && !g.compact && !g.dialog && !*g.choice_key && !(g.home && portrait())) {
+        const char *names[PAGES_MAX];
+        const int count = pages(names, PAGES_MAX);
+        const char *name = *g.sub ? g.sub : g.page >= 0 && g.page < count ? names[g.page] : "";
+        active = !strcmp(name, "Controls");
+    }
+    pthread_mutex_unlock(&g.lock);
+    return active;
+}
+
 bool rl_menu_compact(void)
 {
     pthread_mutex_lock(&g.lock);

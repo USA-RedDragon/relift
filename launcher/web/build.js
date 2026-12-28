@@ -164,7 +164,7 @@ export async function runFrames({ module, keys }) {
  * returning null ends the run. `onFrame(rgb, w, h)`
  * gets each video frame as it is written and `onAudio({rate, channels, samples})` each audio message.
  */
-export async function runStream({ module, onExports, nextKeys, nextEvents = () => null, onFrame, onAudio = () => {}, onOverlay = () => {}, onPicture = () => {}, onOpenURL = () => {}, onTiming = () => {}, flushBeforeEOF = () => false, flushRequested = () => false, onData = () => {}, durableData = false, files = [], assets = [], data = [] }) {
+export async function runStream({ module, onExports, nextKeys, nextEvents = () => null, onFrame, onAudio = () => {}, onOverlay = () => {}, onPicture = () => {}, onOpenURL = () => {}, onN64Controls = () => {}, transfer = [], onTiming = () => {}, flushBeforeEOF = () => false, flushRequested = () => false, onData = () => {}, durableData = false, files = [], assets = [], data = [] }) {
   const tree = new Tree();
   tree.mkdir('/relift');
   tree.mkdir('/work');
@@ -179,6 +179,13 @@ export async function runStream({ module, onExports, nextKeys, nextEvents = () =
   for (const [name, bytes] of files) {
     // The launcher gives this file from beside the module, not from picked working files.
     tree.write((name === 'licenses/runtime-NOTICES' ? '/assets/' : '/work/') + name, bytes);
+  }
+  const transferArgs = [];
+  for (let port = 0; port < 4; port++) {
+    if (!(transfer[port] instanceof Uint8Array)) continue;
+    const path = `/work/.relift-transfer/cart-${port + 1}.gb`;
+    tree.write(path, transfer[port]);
+    transferArgs.push(`--relift-set=n64.p${port + 1}.pak=transfer`, `--relift-set=n64.p${port + 1}.transfer_rom=${path}`);
   }
   let pending = new Uint8Array(0);
   const parsev = (chunks) => {
@@ -217,6 +224,7 @@ export async function runStream({ module, onExports, nextKeys, nextEvents = () =
         onFrame(pending.slice(12, 8 + n), v.getUint16(0, true), v.getUint16(2, true));
       }
       if (pending[0] === 77) onOverlay(pending.subarray(8, 8 + n));
+      if (pending[0] === 67 && n === 1 && pending[8] <= 1) onN64Controls(pending[8] === 1);
       if (pending[0] === 85 && n > 0 && n <= 4096) {
         let url;
         try { url = new TextDecoder('utf-8', { fatal: true }).decode(pending.subarray(8, 8 + n)); } catch { /* reject invalid UTF-8 */ }
@@ -272,6 +280,7 @@ export async function runStream({ module, onExports, nextKeys, nextEvents = () =
   if (files.some(([name]) => name === '.relift-mods/options.json')) {
     args.push('--relift-settings', '/work/.relift-mods/options.json');
   }
+  args.push(...transferArgs);
   try {
     const r = await runWasi({ module, args, tree, preopens: { '/relift': '/relift', '/work': '/work', '/data': '/data', '/assets': '/assets' }, devices, onExports });
     return { code: r.code };
