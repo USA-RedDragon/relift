@@ -4417,13 +4417,13 @@ static void submit_graphics(enum graphics_feature feature)
         0xC0016900, 0x1E0, 0x40000101, 0xC0017600, 0x0C, 0x3E800000,
     };
     if (feature == GFX_NGG) {
-        uint32_t errors[] = { 0xC0016900, 0x205, 1u << 16, 0xC0016900, 0x1C4, 1, 0xC0016900, 0x2E5, 1 };
+        uint32_t errors[] = { 0xC0016900, 0x205, 1u << 20, 0xC0016900, 0x1C4, 1, 0xC0016900, 0x2E5, 1 };
         uint32_t combined = extended + sizeof errors / 4;
         uint8_t *bad_state = g_data + (WORDS - DATA) + 4 * prefix + sizeof launch;
         memcpy(g_data + (DCB - DATA) + 8, &combined, 4);
         memcpy(bad_state, errors, sizeof errors);
         memcpy(bad_state + sizeof errors, commands + prefix, 44);
-        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "VTX_WINDOW_OFFSET_ENABLE") &&
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PERSP_CORR_DIS") &&
               strstr(out, "SPI_SHADER_Z_FORMAT") && strstr(out, "VGT_STRMOUT_CONFIG") && !strstr(out, "fnv1a64") &&
               !strstr(out, "VGT_SHADER_STAGES_EN=") && !strstr(out, "wave="));
         memcpy(g_data + (DCB - DATA) + 8, &extended, 4);
