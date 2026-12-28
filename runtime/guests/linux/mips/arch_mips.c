@@ -321,9 +321,10 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     }
     case MIPS_NR_GETTID: return lx_dispatch(c, mem, NR_gettid, a);
     case MIPS_NR_TKILL: {
-        if (a[1] != MIPS_SIGUSR1)
+        int sig = mips_signal_number((uint32_t)a[1]);
+        if (sig <= 0)
             return signal_stop(c, "unsupported MIPS o32 tkill signal number");
-        const uint64_t translated[6] = {a[0], L_SIGUSR1};
+        const uint64_t translated[6] = {a[0], (uint64_t)sig};
         return lx_dispatch(c, mem, NR_tkill, translated);
     }
     case MIPS_NR_RT_SIGRETURN:

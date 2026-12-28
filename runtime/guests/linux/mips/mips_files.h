@@ -40,6 +40,14 @@ static inline int mips_wait_signal(int sig)
     return (unsigned)sig < sizeof numbers ? numbers[sig] : sig;
 }
 
+static inline int mips_signal_number(uint32_t guest)
+{
+    for (int sig = 0; sig <= L_NSIG; ++sig)
+        if ((uint32_t)mips_wait_signal(sig) == guest)
+            return sig;
+    return -1;
+}
+
 static inline uint64_t mips_signal_set(uint64_t input, bool to_guest)
 {
     uint64_t output = 0;
@@ -86,10 +94,8 @@ static inline int64_t mips_queue_signal(rl_ctx *c, bool thread, const uint64_t a
         return -L_EFAULT;
     uint32_t head[3];
     memcpy(head, info, sizeof head);
-    int sig = 1;
-    while (sig <= L_NSIG && mips_wait_signal(sig) != (int32_t)args[index])
-        ++sig;
-    if ((int32_t)args[0] != lx.pid || sig > L_NSIG || lx_g32(head[1]) != UINT32_MAX) {
+    int sig = mips_signal_number((uint32_t)args[index]);
+    if ((int32_t)args[0] != lx.pid || sig <= 0 || lx_g32(head[1]) != UINT32_MAX) {
         rl_guest_stop_at(c, "MIPS queued signal", c->pc - 4, "unsupported MIPS signal target, number or siginfo code");
         return LX_PENDING;
     }
@@ -903,22 +909,25 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         }
         args[1] = (args[1] & 0x80 ? L_O_NONBLOCK : 0) | (args[1] & 0x400 ? L_O_EXCL : 0);
         break;
-    case MARG_PIDFD_SIGNAL:
-        if (args[1] || args[2] || args[3]) {
+    case MARG_PIDFD_SIGNAL: {
+        int sig = mips_signal_number((uint32_t)args[1]);
+        if (sig < 0 || args[2] || args[3] || (sig && lx_pidfd_pid((int)args[0]) != lx.pid)) {
             rl_guest_stop_at(c, "MIPS pidfd_send_signal", c->pc - 4, "unsupported MIPS pidfd signal, siginfo or flags");
             *result = LX_PENDING;
             return true;
         }
+        args[1] = (uint64_t)sig;
         break;
+    }
     case MARG_SIGNAL: {
         unsigned index = calls[i].call == NR_tgkill ? 2 : 1;
-        uint32_t sig = (uint32_t)args[index];
-        if ((sig && sig != 16) || (index == 1 && (int32_t)args[0] != lx.pid)) {
-            rl_guest_stop_at(c, "MIPS signal", c->pc - 4, "unsupported MIPS syscall %u pid %d signal %u", nr, (int32_t)args[0], sig);
+        int sig = mips_signal_number((uint32_t)args[index]);
+        if (sig < 0 || (index == 1 && (int32_t)args[0] != lx.pid)) {
+            rl_guest_stop_at(c, "MIPS signal", c->pc - 4, "unsupported MIPS syscall %u pid %d signal %u", nr, (int32_t)args[0], (uint32_t)args[index]);
             *result = LX_PENDING;
             return true;
         }
-        args[index] = sig ? L_SIGUSR1 : 0;
+        args[index] = (uint64_t)sig;
         break;
     }
     case MARG_TASK_NAME:

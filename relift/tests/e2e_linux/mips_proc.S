@@ -16,6 +16,7 @@
 .equ SYS_waitsig, 5126
 .equ SYS_tkill, 5192
 .equ SYS_getpid, 5038
+.equ SYS_tgkill, 5225
 .equ SYS_mount, 5160
 .equ SYS_umount2, 5161
 .equ SYS_pivot_root, 5151
@@ -119,6 +120,7 @@
 .equ SYS_tkill, 6192
 .equ SYS_waitsig64, 6421
 .equ SYS_getpid, 6038
+.equ SYS_tgkill, 6229
 .equ SYS_mount, 6160
 .equ SYS_umount2, 6161
 .equ SYS_pivot_root, 6151
@@ -227,6 +229,7 @@
 .equ SYS_tkill, 4236
 .equ SYS_waitsig64, 4421
 .equ SYS_getpid, 4020
+.equ SYS_tgkill, 4266
 .equ SYS_mount, 4021
 .equ SYS_umount, 4022
 .equ SYS_umount2, 4052
@@ -1104,17 +1107,17 @@ mq_done:
     addiu $5, $zero, 16
     call SYS_rt_sigpending
     check_mask 0x8000
-    .macro wait_user nr, code
-    PTR $4, user_mask
+    .macro wait_user nr, code, signo=16, mask=user_mask
+    PTR $4, \mask
     ADD $5, $sp, 1200
     PTR $6, sem_timeout
     addiu $7, $zero, 16
     addiu $8, $zero, 123
     sw $8, 1328($sp)
     call \nr
-    check $2, 16
+    check $2, \signo
     lw $8, 1200($sp)
-    check $8, 16
+    check $8, \signo
     lw $8, 1204($sp)
     check $8, \code
     lw $8, 1208($sp)
@@ -1167,6 +1170,41 @@ mq_done:
     .endm
     queued 0
     queued 1
+    addiu $4, $zero, 1
+    PTR $5, user2_mask
+    move $6, $zero
+    addiu $7, $zero, 16
+    call SYS_rt_sigprocmask
+    move $4, $16
+    addiu $5, $zero, 17
+    call SYS_kill
+    wait_user SYS_waitsig, 0, 17, user2_mask
+    move $4, $16
+    move $5, $16
+    addiu $6, $zero, 17
+    call SYS_tgkill
+    wait_user SYS_waitsig, -6, 17, user2_mask
+    move $4, $16
+    addiu $5, $zero, 17
+    call SYS_tkill
+    wait_user SYS_waitsig, -6, 17, user2_mask
+    move $4, $16
+    move $5, $zero
+    call SYS_pidfd_open
+    move $18, $2
+    move $4, $18
+    addiu $5, $zero, 17
+    move $6, $zero
+    move $7, $zero
+    call SYS_pidfd_send_signal
+    wait_user SYS_waitsig, 0, 17, user2_mask
+    move $4, $18
+    call SYS_close
+    addiu $4, $zero, 2
+    PTR $5, user2_mask
+    move $6, $zero
+    addiu $7, $zero, 16
+    call SYS_rt_sigprocmask
     ADD $4, $sp, 1920
     addiu $5, $zero, 16
     call SYS_rt_sigpending
@@ -1227,6 +1265,12 @@ task_name: .asciz "mips"
 sem_timeout: .dword 0, 0
 sem_probe: .short 0, 0, 2048
 .balign 8
+user2_mask:
+#if ABI_BITS == 64
+    .dword 65536, 0
+#else
+    .word 65536, 0, 0, 0
+#endif
 user_mask:
 #if ABI_BITS == 64
     .dword 0x8000, 0
