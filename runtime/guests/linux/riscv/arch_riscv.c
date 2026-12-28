@@ -263,6 +263,22 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case NR_seccomp: return lx_dispatch(c, mem, nr, a);
     case 166: return lx_dispatch(c, mem, NR_umask, a);
     case 172: return lx_dispatch(c, mem, NR_getpid, a);
+    case 417: return RISCV_XLEN == 32 ? lx_dispatch(c, mem, NR_recvmmsg, a) : -L_ENOSYS;
+    case 198: return lx_dispatch(c, mem, NR_socket, a);
+    case 199: return lx_dispatch(c, mem, NR_socketpair, a);
+    case 200: return lx_dispatch(c, mem, NR_bind, a);
+    case 201: return lx_dispatch(c, mem, NR_listen, a);
+    case 202: return lx_dispatch(c, mem, NR_accept, a);
+    case 203: return lx_dispatch(c, mem, NR_connect, a);
+    case 204: return lx_dispatch(c, mem, NR_getsockname, a);
+    case 205: return lx_dispatch(c, mem, NR_getpeername, a);
+    case 206: return lx_dispatch(c, mem, NR_sendto, a);
+    case 207: return lx_dispatch(c, mem, NR_recvfrom, a);
+    case 208: return lx_dispatch(c, mem, NR_setsockopt, a);
+    case 209: return lx_dispatch(c, mem, NR_getsockopt, a);
+    case 210: return lx_dispatch(c, mem, NR_shutdown, a);
+    case 211: return lx_dispatch(c, mem, NR_sendmsg, a);
+    case 212: return lx_dispatch(c, mem, NR_recvmsg, a);
     case 213: {
         if (RISCV_XLEN == 64)
             return lx_dispatch(c, mem, NR_readahead, a);
@@ -313,9 +329,12 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 237: return lx_dispatch(c, mem, NR_set_mempolicy, a);
     case 238: return lx_dispatch(c, mem, NR_migrate_pages, a);
     case 239: return lx_dispatch(c, mem, NR_move_pages, a);
+    case 242: return lx_dispatch(c, mem, NR_accept4, a);
+    case 243: return RISCV_XLEN == 64 ? lx_dispatch(c, mem, NR_recvmmsg, a) : -L_ENOSYS;
     case 264: return lx_dispatch(c, mem, NR_name_to_handle_at, a);
     case 265: return lx_dispatch(c, mem, NR_open_by_handle_at, a);
     case 267: return lx_dispatch(c, mem, NR_syncfs, a);
+    case 269: return lx_dispatch(c, mem, NR_sendmmsg, a);
     case 276: return lx_dispatch(c, mem, NR_renameat2, a);
     case 279: return lx_dispatch(c, mem, NR_memfd_create, a);
     case 283: return lx_dispatch(c, mem, NR_membarrier, a);

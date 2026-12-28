@@ -164,6 +164,26 @@ fn rv64_uses_shared_numa_policy() {
     check_numa_policy(64);
 }
 
+#[test]
+fn rv32_uses_shared_socket_calls() {
+    check_socket_calls(32);
+}
+
+#[test]
+fn rv64_uses_shared_socket_calls() {
+    check_socket_calls(64);
+}
+
+fn check_socket_calls(xlen: u8) {
+    check_source(
+        xlen,
+        "socket-calls",
+        ("c", include_str!("riscv_socket.c")),
+        b"",
+        0,
+    );
+}
+
 fn check_numa_policy(xlen: u8) {
     check_source(
         xlen,
@@ -256,7 +276,10 @@ fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], 
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
-    if !matches!(name, "seccomp" | "basic-fd" | "numa-policy") {
+    if !matches!(
+        name,
+        "seccomp" | "basic-fd" | "numa-policy" | "socket-calls"
+    ) {
         if let Some(qemu) = relift_build::find_tool(&format!("qemu-riscv{xlen}")) {
             let oracle = relift_proc::command(qemu)
                 .current_dir(&root)
