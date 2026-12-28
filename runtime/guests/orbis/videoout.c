@@ -395,21 +395,22 @@ static uint64_t register_set(uint64_t handle, uint32_t first, uint32_t count, co
     return 0;
 }
 
-/** @brief PS4 VideoOut.h: a 64-byte attribute and an array of guest pointers.
+/** @brief Read only the common 40 bytes of OpenOrbis 0a1aaf9d _types/video.h
+ * and the larger PS4 host SDK VideoOut.h attribute.
  * A8R8G8B8_SRGB (0x80000000) is BGRA in little-endian memory. */
 uint64_t h_sceVideoOutRegisterBuffers(rl_orbis_call *k)
 {
     uint32_t first = (uint32_t)k->a[1], count = (uint32_t)k->a[3];
     if (!count || first >= MAX_BUFFERS || count > MAX_BUFFERS - first)
         rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers: unsupported buffer range");
-    uint8_t a[64], addresses[8 * MAX_BUFFERS];
+    uint8_t a[40], addresses[8 * MAX_BUFFERS];
     size_t size = count * 8u;
     if (!k->a[4] || !rl_orbis_guest_accessible(k->a[4], sizeof a, RL_VM_R) || !rl_orbis_read(k->a[4], a, sizeof a) ||
         !k->a[2] || !rl_orbis_guest_accessible(k->a[2], size, RL_VM_R) || !rl_orbis_read(k->a[2], addresses, size))
         rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers: unreadable attribute or addresses");
     uint32_t width = get32(a + 12), height = get32(a + 16), pitch = get32(a + 20);
     if (get32(a) != 0x80000000u || get32(a + 4) != 1 || get32(a + 8) || get32(a + 24) ||
-        memcmp(a + 28, (uint8_t[36]){ 0 }, 36) || width != 1920 || height != 1080 || pitch < width || pitch > 2048)
+        memcmp(a + 28, (uint8_t[12]){ 0 }, 12) || width != 1920 || height != 1080 || pitch < width || pitch > 2048)
         rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers: unsupported scanout format, layout or dimensions");
     size_t bytes = ((size_t)(height - 1) * pitch + width) * 4u;
     video_buffer buffers[MAX_BUFFERS];

@@ -19,6 +19,7 @@ fn image() -> Vec<u8> {
     {
         word.copy_from_slice(&value.to_le_bytes());
     }
+    data[40..64].fill(0xa5);
     data[64..72].copy_from_slice(&u64::from(pixels).to_le_bytes());
     let slots = 0x4000 + data.len() as u32;
     let call = |code: &mut Vec<u8>, index: u32| {
