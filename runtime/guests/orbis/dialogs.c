@@ -9,10 +9,31 @@
 #define IME_DIALOG_NONZERO_RESERVED UINT32_C(0x80bc0032)
 
 static atomic_bool g_common_initialized;
+static atomic_bool g_signin_initialized;
 
 void rl_orbis_dialogs_reset(void)
 {
     atomic_store(&g_common_initialized, false);
+    atomic_store(&g_signin_initialized, false);
+}
+
+uint64_t h_sceSigninDialogInitialize(rl_orbis_call *k)
+{
+    if (k->a[0])
+        rl_orbis_stop_import_args(k->a, "orbis-signin", "sceSigninDialogInitialize", "unverified dialog options");
+    return atomic_exchange(&g_signin_initialized, true) ? UINT32_C(0x81350002) : 0;
+}
+
+uint64_t h_sceSigninDialogTerminate(rl_orbis_call *k)
+{
+    (void)k;
+    return atomic_exchange(&g_signin_initialized, false) ? 0 : UINT32_C(0x81350001);
+}
+
+uint64_t h_sceSigninDialogUpdateStatus(rl_orbis_call *k)
+{
+    (void)k;
+    return atomic_load(&g_signin_initialized);
 }
 
 uint64_t h_sceCommonDialogInitialize(rl_orbis_call *k)

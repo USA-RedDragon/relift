@@ -296,6 +296,9 @@ scePadOpen
 scePadClose
 scePadReadState
 sceCommonDialogInitialize
+sceSigninDialogInitialize
+sceSigninDialogTerminate
+sceSigninDialogUpdateStatus
 sceImeDialogGetStatus
 sceImeDialogTerm
 sceImeDialogGetResult

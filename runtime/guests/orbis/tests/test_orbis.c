@@ -237,6 +237,7 @@ static const char *const g_imports[] = {
     "sceRtcGetCurrentTick", "sceRtcGetTick", "sceRtcGetTime_t",
     "sceRtcSetTick", "sceRtcSetTime_t",
     "scePadInit", "scePadOpen", "scePadClose", "scePadReadState",
+    "sceSigninDialogInitialize", "sceSigninDialogTerminate", "sceSigninDialogUpdateStatus",
     "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
     "sceImeKeyboardOpen", "sceImeKeyboardClose", "sceImeUpdate",
     "sceGnmSubmitCommandBuffers", "sceVideoOutRegisterBuffers",
@@ -706,6 +707,30 @@ TEST(orbis_system_service_status_writes_the_ps5_record)
     for (size_t i = 1; i <= 136; i++)
         CHECK_EQ(bytes[i], 0);
     CHECK_EQ(bytes[137], 0xa5u);
+}
+
+TEST(orbis_signin_dialog_tracks_the_idle_ps5_lifecycle)
+{
+    const rl_orbis_hle *init = rl_orbis_hle_find(UINT64_C(0x9a56067e6a84ddf4));
+    const rl_orbis_hle *term = rl_orbis_hle_find(UINT64_C(0x2d79664ba3ef25d5));
+    const rl_orbis_hle *update = rl_orbis_hle_find(UINT64_C(0x070df59624c54f70));
+    CHECK(init && term && update);
+    const rl_orbis_hle *calls[] = { init, term, update };
+    for (unsigned i = 0; i < 3; ++i) {
+        CHECK_EQ(calls[i]->profiles, RL_ORBIS_HLE_PS5);
+        CHECK(calls[i]->library && !strcmp(calls[i]->library, "libSceSigninDialog"));
+    }
+    rl_orbis_call k = { 0 };
+    CHECK_EQ(term->fn(&k), UINT32_C(0x81350001));
+    CHECK_EQ(update->fn(&k), 0);
+    CHECK_EQ(init->fn(&k), 0);
+    CHECK_EQ(init->fn(&k), UINT32_C(0x81350002));
+    CHECK_EQ(update->fn(&k), 1);
+    CHECK_EQ(term->fn(&k), 0);
+    CHECK_EQ(update->fn(&k), 0);
+    CHECK_EQ(init->fn(&k), 0);
+    CHECK_EQ(update->fn(&k), 1);
+    CHECK_EQ(term->fn(&k), 0);
 }
 
 TEST(orbis_dialog_calls_distinguish_initialized_and_idle_state)
