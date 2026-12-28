@@ -133,28 +133,45 @@ static uint16_t country_code(unsigned id)
     return (uint16_t)(countries[id][0] | countries[id][1] << 8);
 }
 
+static int translate_country_info(ctr_call *k)
+{
+    if (k->cmd[0] != 0x00080080u)
+        return ctr_ipc_unknown(k->c, k->s, k->cmd[0]);
+    uint32_t info = k->cmd[1];
+    uint8_t direction = (uint8_t)k->cmd[2];
+    if (info >= 0x6E030000u && info <= 0x6E070000u && !(info & 0xFFFFu)) {
+        if (direction == 1)
+            info = info == 0x6E070000u ? 0x6E030000u : info + 0x10000u;
+        else if (direction == 0)
+            info = info == 0x6E030000u ? 0x6E070000u : info - 0x10000u;
+    }
+    return word(k, info);
+}
+
 /** @brief https://3dbrew.org/wiki/Cfg:GetCountryCodeString and https://3dbrew.org/wiki/Cfg:GetCountryCodeID */
 static int country(ctr_call *k)
 {
+    const uint32_t not_found = 0xD90103FAu;
     uint16_t value = (uint16_t)k->cmd[1];
     if (k->cmd[0] == 0x00090040u) {
         if (value >= 0xBB || !countries[value][0])
-            return ctr_reply(k, 0xD90103FAu, 1);
-        k->cmd[2] = country_code(value);
-        return ctr_reply(k, CTR_OK, 2);
+            return ctr_reply(k, not_found, 1);
+        return word(k, country_code(value));
     }
-    if (k->cmd[0] == 0x000A0040u && value) {
-        for (unsigned id = 1; id < 0xBB; id++) {
-            if (country_code(id) == value) {
-                k->cmd[2] = id;
-                return ctr_reply(k, CTR_OK, 2);
+    if (k->cmd[0] == 0x000A0040u) {
+        if (value) {
+            for (unsigned id = 1; id < 0xBB; id++) {
+                if (country_code(id) == value)
+                    return word(k, id);
             }
         }
+        k->cmd[2] = 0xFF;
+        return ctr_reply(k, not_found, 2);
     }
     return ctr_unsupported(k, "unknown country string result or unsupported packet");
 }
 
-/// coverage: 3ds/ipc cfg:u:0x0001 cfg:u:0x0002 cfg:u:0x0003 cfg:u:0x0004 cfg:u:0x0005 cfg:u:0x0006 cfg:u:0x0009 cfg:u:0x000A cfg:u:0x000B
+/// coverage: 3ds/ipc cfg:u:0x0001 cfg:u:0x0002 cfg:u:0x0003 cfg:u:0x0004 cfg:u:0x0005 cfg:u:0x0006 cfg:u:0x0008 cfg:u:0x0009 cfg:u:0x000A cfg:u:0x000B
 static const ctr_cmd cfg_cmds[] = {
     { 0x0001, "GetConfigInfoBlk2", get_block },
     { 0x0002, "SecureInfoGetRegion", secure_info_get_region },
@@ -162,6 +179,7 @@ static const ctr_cmd cfg_cmds[] = {
     { 0x0004, "GetRegionCanadaUSA", get_region_canada_usa },
     { 0x0005, "GetSystemModel", get_system_model },
     { 0x0006, "GetModelNintendo2DS", get_model_nintendo_2ds },
+    { 0x0008, "TranslateCountryInfo", translate_country_info },
     { 0x0009, "GetCountryCodeString", country },
     { 0x000A, "GetCountryCodeID", country },
     { 0x000B, "IsNFCSupported", is_nfc_supported },

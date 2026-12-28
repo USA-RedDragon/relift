@@ -335,8 +335,57 @@ TEST(cfg_country_code_table_round_trips_and_rejects_gaps)
         count++;
     }
     CHECK_EQ(count, 133u);
-    uint32_t unknown[] = { 0x000A0040u, 'Z' | 'Z' << 8 };
-    CHECK_EQ(request(c, cfg, unknown, 2, out), RL_PENDING);
+}
+
+TEST(cfg_country_code_id_returns_not_found_and_ff)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t cfg = service(c, "cfg:u"), out[16];
+    CHECK(cfg != 0);
+    const uint32_t inputs[] = { 0x00005A5Au, 0, 0xABCD5355u };
+    const uint32_t results[] = { 0xD90103FAu, 0xD90103FAu, 0 };
+    const uint32_t ids[] = { 0xFF, 0xFF, 49 };
+    for (unsigned i = 0; i < sizeof inputs / sizeof inputs[0]; i++) {
+        uint32_t req[] = { 0x000A0040u, inputs[i] };
+        CHECK_EQ(request(c, cfg, req, 2, out), RL_OK);
+        CHECK_EQ(out[0], 0x000A0080u);
+        CHECK_EQ(out[1], results[i]);
+        CHECK_EQ(out[2], ids[i]);
+    }
+}
+
+TEST(cfg_translates_country_info_in_both_directions)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t cfg = service(c, "cfg:u"), out[16];
+    CHECK(cfg != 0);
+    const uint32_t codes[][2] = {
+        { 0x6E030000u, 0x6E040000u },
+        { 0x6E040000u, 0x6E050000u },
+        { 0x6E050000u, 0x6E060000u },
+        { 0x6E060000u, 0x6E070000u },
+        { 0x6E070000u, 0x6E030000u },
+        { 0x31030000u, 0x31030000u },
+        { 0x6E030001u, 0x6E030001u },
+    };
+    for (unsigned i = 0; i < sizeof codes / sizeof codes[0]; i++) {
+        for (uint32_t direction = 0; direction <= 1; direction++) {
+            uint32_t req[] = { 0x00080080u, codes[i][1u - direction], 0xABCD1200u | direction };
+            CHECK_EQ(request(c, cfg, req, 3, out), RL_OK);
+            CHECK_EQ(out[0], 0x00080080u);
+            CHECK_EQ(out[1], 0u);
+            CHECK_EQ(out[2], codes[i][direction]);
+        }
+    }
+    uint32_t req[] = { 0x00080080u, 0x6E030000u, 2 };
+    CHECK_EQ(request(c, cfg, req, 3, out), RL_OK);
+    CHECK_EQ(out[0], 0x00080080u);
+    CHECK_EQ(out[1], 0u);
+    CHECK_EQ(out[2], 0x6E030000u);
 }
 
 TEST(cfg_answers_the_blocks_libctru_reads)
