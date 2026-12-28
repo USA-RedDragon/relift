@@ -58,6 +58,7 @@ modes	n/a	sgb.sgb-functions.general-description	Hardware introduction; no extra 
 modes	n/a	sgb.sgb-functions.more-technical-description	Architecture overview; no separate command, timing or device behavior.
 modes	n/a	sgb.sgb-unlocking.unlocking-and-detecting-sgb-functions	Parent heading: cartridge gating and MLT_REQ-based hardware detection are audited in the two child rows.
 modes	n/a	sgb.sgb-vram-transfer.overview	Restates packet versus video capture transfer; no separate behavior from VRAM Transfers/Transfer Data rows.
+modes	partial	sgb.sgb-functions.the-sgb-border	Uploaded border composition and layers are available to native callers; the product window still uses the 160-by-144 game frame.
 modes	n/a	sgb.sgb-color-palettes.color-palettes-overview	Summary heading; color format, palette banks and shade mapping are separate rows.
 modes	n/a	sgb.sgb-command-multiplayer.multiplayer-command	Parent heading of MLT_REQ and controller reads; no separate behavior.
 modes	n/a	sgb.sgb-command-undocumented.undocumented-sgb-commands	Heading about command IDs with no distinct effect; acceptance/no-op behavior is under stubbed-commands.

@@ -113,6 +113,18 @@ int32_t rlgbd_enter(rlgbd *h, uint16_t pc, uint16_t sp, uint8_t ime);
 uint32_t rlgbd_frame_poll(rlgbd *h);
 /** @brief The 160 x 144 x 3 RGB888 bytes of the last taken frame (zeros before the first). */
 const uint8_t *rlgbd_frame_rgb(rlgbd *h);
+/**
+ * @brief Copies the 256 × 224 RGB888 SGB composite without consuming a frame.
+ * Returns false without writing if the buffer is too small or no border is ready.
+ */
+bool rlgbd_sgb_frame_rgb(rlgbd *h, uint8_t *out, size_t cap);
+/**
+ * @brief Copies the screen-free 256 × 224 RGBA8 ring and optional 160 × 144
+ * RGBA8 overlay (window origin 48, 40), without consuming a frame.
+ * Returns 0 for no data (including insufficient buffers), 1 for ring only,
+ * or 2 for ring and overlay. Only the indicated buffers are written.
+ */
+uint32_t rlgbd_sgb_border_rgba(rlgbd *h, uint8_t *ring, size_t ring_cap, uint8_t *overlay, size_t overlay_cap);
 /** @brief Writes the last taken frame to path as an RGB PNG. Returns 0, or -1. */
 int32_t rlgbd_write_png(rlgbd *h, const char *path);
 /** @brief Sets the joypad state, RLGBD_BTN_* bits. */

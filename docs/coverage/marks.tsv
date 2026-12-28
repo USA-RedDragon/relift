@@ -897,3 +897,5 @@ guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.sgb-functions.sgb-clock-speed
 runtime/guests/gb/tests/test_frame_pacing.c	coverage-test	gb/modes	sgb.sgb-functions.sgb-clock-speed
 guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.cmd0A sgb.cmd0B sgb.cmd15 sgb.cmd16 sgb.sgb-color-palettes.system-color-palette-memory sgb.sgb-vram-transfer.vram-transfers sgb.sgb-vram-transfer.transfer-data sgb.sgb-vram-transfer.preparing-the-display
 guests/gb/devices/tests/sgb.rs	coverage-test	gb/modes	sgb.cmd0A sgb.cmd0B sgb.cmd15 sgb.cmd16 sgb.sgb-color-palettes.system-color-palette-memory sgb.sgb-vram-transfer.vram-transfers sgb.sgb-vram-transfer.transfer-data sgb.sgb-vram-transfer.preparing-the-display
+guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.cmd13 sgb.cmd14 sgb.sgb-functions.the-sgb-border sgb.sgb-color-palettes.color-0-restriction
+guests/gb/devices/tests/sgb.rs	coverage-test	gb/modes	sgb.cmd13 sgb.cmd14 sgb.sgb-functions.the-sgb-border sgb.sgb-color-palettes.color-0-restriction

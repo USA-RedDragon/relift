@@ -26,7 +26,7 @@ use rustyboi_core_lib::cartridge::Cartridge;
 use rustyboi_core_lib::cpu::bus::ExtBusState;
 use rustyboi_core_lib::gb::{GB, Hardware, Region};
 use rustyboi_core_lib::input::ButtonState;
-use rustyboi_core_lib::ppu::ColorCorrection;
+use rustyboi_core_lib::ppu::{ColorCorrection, SGB_FRAME_SIZE};
 use std::ffi::{CStr, c_char};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
@@ -954,6 +954,59 @@ pub unsafe extern "C" fn rlgbd_frame_poll(h: *mut Rlgbd) -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rlgbd_frame_rgb(h: *mut Rlgbd) -> *const u8 {
     me(h).frame_rgb().as_ptr()
+}
+
+/// Copy the 256 × 224 RGB888 SGB composite without consuming a frame.
+/// Returns false and writes nothing if no border is ready or the buffer is insufficient.
+///
+/// # Safety
+/// `h` is a live handle. A non-null `out` points to at least `cap` writable bytes
+/// disjoint from the handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlgbd_sgb_frame_rgb(h: *mut Rlgbd, out: *mut u8, cap: usize) -> bool {
+    if out.is_null() || cap < SGB_FRAME_SIZE * 3 {
+        return false;
+    }
+    let Some(frame) = me(h).gb.sgb_composited_frame() else {
+        return false;
+    };
+    unsafe { std::ptr::copy_nonoverlapping(frame.as_ptr(), out, frame.len()) };
+    true
+}
+
+/// Copy the screen-free 256 × 224 RGBA8 border ring and optional 160 × 144
+/// RGBA8 overlay at (48, 40), without consuming a frame.
+/// Returns 0 for no data (including insufficient buffers), 1 for ring only,
+/// or 2 for ring and overlay. Only the indicated buffers are written.
+///
+/// # Safety
+/// `h` is a live handle. Non-null outputs point to their indicated capacities
+/// of writable bytes disjoint from the handle and from each other.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlgbd_sgb_border_rgba(
+    h: *mut Rlgbd,
+    ring: *mut u8,
+    ring_cap: usize,
+    overlay: *mut u8,
+    overlay_cap: usize,
+) -> u32 {
+    if ring.is_null() || ring_cap < SGB_FRAME_SIZE * 4 {
+        return 0;
+    }
+    let Some(layers) = me(h).gb.sgb_border_layers() else {
+        return 0;
+    };
+    let count = if let Some(pixels) = layers.overlay {
+        if overlay.is_null() || overlay_cap < pixels.len() {
+            return 0;
+        }
+        unsafe { std::ptr::copy_nonoverlapping(pixels.as_ptr(), overlay, pixels.len()) };
+        2
+    } else {
+        1
+    };
+    unsafe { std::ptr::copy_nonoverlapping(layers.ring.as_ptr(), ring, layers.ring.len()) };
+    count
 }
 
 /// Writes the last taken frame to `path` as an RGB PNG. Returns 0, or -1.

@@ -1,4 +1,4 @@
-use relift_gb_devices::{FRAME_DOTS, Rlgbd};
+use relift_gb_devices::{FRAME_DOTS, Rlgbd, rlgbd_sgb_border_rgba, rlgbd_sgb_frame_rgb};
 
 fn machine(model: u32) -> Rlgbd {
     let mut rom = vec![0; 0x8000];
@@ -94,5 +94,93 @@ fn uploaded_palette_and_attribute_files_change_game_pixels() {
             &[0, 255, 0],
             "model {model}: ATTR_SET restores first tile"
         );
+    }
+}
+#[test]
+fn uploaded_border_composite_and_layers_match_authored_pixels() {
+    let mut rgb = vec![0x5a; 256 * 224 * 3];
+    let mut ring = vec![0x5a; 256 * 224 * 4];
+    let mut overlay = vec![0x5a; 160 * 144 * 4];
+    for model in [0, 7, 8] {
+        let mut m = machine(model);
+        rgb.fill(0x5a);
+        unsafe {
+            assert!(!rlgbd_sgb_frame_rgb(&mut m, rgb.as_mut_ptr(), rgb.len()));
+        }
+        assert_eq!(rgb[0], 0x5a);
+        if model == 0 {
+            continue;
+        }
+        let mut tiles = [0; 4096];
+        for row in tiles[..16].as_chunks_mut::<2>().0 {
+            row[0] = 0x80;
+        }
+        transfer(&mut m, 0x13, 1, &tiles);
+        let mut map = [0; 4096];
+        for y in 0..28 {
+            for x in 0..32 {
+                if (x, y) == (6, 5) || !((6..26).contains(&x) && (5..23).contains(&y)) {
+                    let i = 2 * (y * 32 + x);
+                    map[i..i + 2].copy_from_slice(&[128, 0x10]);
+                }
+            }
+        }
+        map[0x800..0x804].copy_from_slice(&[0, 0, 0x1f, 0]);
+        transfer(&mut m, 0x14, 0, &map);
+        send(&mut m, 0x00, &[0, 0x7c]);
+        send(&mut m, 0x17, &[2]);
+        run_frames(&mut m);
+        let before = (m.frame_hash(), m.frames(), m.now());
+        unsafe {
+            assert!(!rlgbd_sgb_frame_rgb(
+                &mut m,
+                rgb.as_mut_ptr(),
+                rgb.len() - 1
+            ));
+            assert!(
+                rlgbd_sgb_frame_rgb(&mut m, rgb.as_mut_ptr(), rgb.len()),
+                "model {model}: missing border"
+            );
+            assert_eq!(
+                rlgbd_sgb_border_rgba(
+                    &mut m,
+                    ring.as_mut_ptr(),
+                    ring.len(),
+                    overlay.as_mut_ptr(),
+                    overlay.len()
+                ),
+                2
+            );
+        }
+        assert_eq!(before, (m.frame_hash(), m.frames(), m.now()));
+        assert!(m.frame_rgb().iter().all(|&b| b == 0));
+        for (i, pixel) in rgb.as_chunks::<3>().0.iter().enumerate() {
+            let (x, y) = (i % 256, i / 256);
+            let in_screen = (48..208).contains(&x) && (40..184).contains(&y);
+            let border_pixel: &[u8] = if x % 8 == 0 {
+                &[255, 0, 0]
+            } else {
+                &[0, 0, 255]
+            };
+            let over = x == 48 && (40..48).contains(&y);
+            let ring_pixel = &ring[i * 4..i * 4 + 4];
+            if in_screen {
+                let j = (y - 40) * 160 + x - 48;
+                assert_eq!(ring_pixel[3], 0);
+                assert_eq!(overlay[j * 4 + 3], if over { 255 } else { 0 });
+                if over {
+                    assert_eq!(&overlay[j * 4..j * 4 + 3], border_pixel);
+                }
+                assert_eq!(
+                    pixel,
+                    if over { border_pixel } else { &[0, 0, 0] },
+                    "model {model}: ({x},{y})"
+                );
+            } else {
+                assert_eq!(ring_pixel[3], 255);
+                assert_eq!(&ring_pixel[..3], border_pixel);
+                assert_eq!(pixel, border_pixel, "model {model}: ({x},{y})");
+            }
+        }
     }
 }
