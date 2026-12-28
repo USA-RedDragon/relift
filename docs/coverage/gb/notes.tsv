@@ -73,7 +73,6 @@ modes	partial	ppu.rendering.mode-3-length	Permanent Mooneye cases observe the ba
 registers	partial	0x0000	Fixed ROM and MBC1 lower-bank number are exercised; add distinct byte/instruction markers at 0000 and 3FFF proving the lower window actually reads the alternate bank in mode 1 and restores bank 0 in mode 0.
 registers	partial	0xFEA0	Tail is model-dependent, not always open bus. Need permanent DMG/CGB revision/compatibility/AGB tests for read decode, mirror write/ignore and lock behavior; current OAM tests do not enter FEA0-FEFF.
 registers	partial	0xFF04	Batch 2 imports Mooneye timer/div_write for DMG and CGB. STOP freeze and double-speed divider rate are not both directly asserted.
-registers	partial	0xFF0F	IF requests and priority are tested; full readback and hardware-vs-write races are not. Pinned candidate: mooneye timer_if in Wilbert Pol manifest (verify its mask scope).
 registers	partial	0xFF10	Sweep timing/restart tested; add directed negate-clear/overflow and NR10 forced bit readback at both CGB and DMG boundaries.
 registers	partial	0xFF11	Duty and max length shown; add readback plus nonzero length and powered-down DMG length writes.
 registers	partial	0xFF12	DAC gating/envelope observed; add lifted CGB-C versus CGB-E live NRx2 zombie writes and readback.
@@ -113,7 +112,6 @@ registers	partial	0xFF6B	Lifted native tests cover independent object data, Mode
 registers	partial	0xFF6C	No renderer consumer of $FF6C found at this pin; add same overlapping OBJ pair under both bit-0 settings once wired, plus access/read-mask checks.
 registers	partial	0xFF76	Add direct known unequal outputs for each nibble, DMG $FF and CPU write-ignore; isolated channel timing is not a joint packing/model-gating assertion.
 registers	partial	0xFF77	Add direct known unequal outputs for each nibble, DMG $FF and CPU write-ignore; isolated channel timing is not a joint packing/model-gating assertion.
-registers	partial	0xFFFF	Vector enable is proven; no selected readback or IE stack-side effect probe. Pinned manifest has Mooneye acceptance/interrupts/ie_push.gb.
 modes	partial	apu.ch1	Sweep, envelope, duty, period, retrigger covered; add negate-clear/overflow and live-envelope revision matrix.
 modes	partial	apu.ch2	Period, duty, retrigger and envelope covered; add edge-aligned length enable and live-envelope revision matrix.
 modes	partial	apu.ch3	Add distinct 16-byte DMG/CGB active access/aliasing matrix and DMG retrigger collision timing.
@@ -198,3 +196,4 @@ modes	partial	sgb.sgb-vram-transfer.transfer-data	Native tests check uploaded da
 modes	partial	sgb.sgb-vram-transfer.preparing-the-display	Native tests exercise authored transfer displays. A lifted cartridge still needs to set up and verify the transfer with guest instructions.
 modes	partial	sgb.sgb-command-multiplayer.reading-multiple-controllers-joypads	Native ABI tests distinguish every slot's buttons, releases and selection; lifted user builds still cannot bind independent pads.
 modes	partial	serial.gameboy-printer.detection	Lifted scripted attachment proves the $81 reply to STATUS; ordinary player builds cannot attach a printer. The headless paper oracle does not implement printer output UI.
+registers	partial	0xFF0F	Lifted readback checks all five writable bits and fixed high bits; Wilbert Pol timer_if checks adjacent timer assertion reads and dispatch timing. A competing CPU IF write on the same hardware request cycle remains unproved.

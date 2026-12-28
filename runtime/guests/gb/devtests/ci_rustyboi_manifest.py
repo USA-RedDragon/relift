@@ -6,8 +6,10 @@ import urllib.request
 REV = "0eea93c951a99f5f10663d461745636d929ad4a9"
 SUITES = {
     "mooneye": ("mooneye-test-suite", "4e4afcc24c512e87f7e690f25a45e06bc02cfbb4caeea44e714bf14c56a7a013"),
+    "mooneye_wilbertpol": ("mooneye-test-suite-wilbertpol", "047f7d60b3a51c73c1607455ce38da44eacf4dacd5b03661f55b563aef20f4b4"),
 }
 MODELS = {"dmg": {"dmg0", "dmg", "mgb", "sgb", "sgb2"}, "cgb": {"cgb", "cgb0", "cgbe", "agb"}}
+MARKERS = {"mooneye": 0x40, "mooneye_ed": 0xED}
 
 
 def fetch_manifest(suite):
@@ -47,7 +49,7 @@ def selected_cases(selectors, read=fetch_manifest):
             model = fields[0].removeprefix("rev=") if fields else mode
             if hardware is not None and model not in hardware:
                 continue
-            if protocol != "mooneye" or model not in MODELS.get(mode, ()):
+            if protocol not in MARKERS or model not in MODELS.get(mode, ()):
                 raise ValueError(f"{suite}:{test}: unsupported oracle or hardware: {protocol}/{mode}/{model}")
             path = re.escape(prefix) + r"/(?:acceptance|misc|emulator-only)/(?:[\w-]+/)*[\w-]+\.gbc?"
             if rom != f"gb-test-roms/{test}" or not re.fullmatch(path, test):
@@ -56,7 +58,7 @@ def selected_cases(selectors, read=fetch_manifest):
             if cid in cases:
                 raise ValueError(f"duplicate case: {cid}")
             cases[cid] = dict(id=cid, rom=test, mode=mode, hardware=model, protocol=protocol,
-                              marker=64, timeout_frames=3560, timeout_cycles=249997440)
+                              marker=MARKERS[protocol], timeout_frames=3560, timeout_cycles=249997440)
             count += 1
         if count != expect:
             raise ValueError(f"{suite}:{name}: expected {expect} cases, selected {count}")

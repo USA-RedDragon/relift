@@ -17,3 +17,13 @@ expect = 5
 suite = "mooneye"
 name = 'mooneye-test-suite/acceptance/oam_dma_(start|restart)\.gb'
 expect = 4
+
+[[select]]
+suite = "mooneye"
+name = 'mooneye-test-suite/acceptance/interrupts/ie_push\.gb'
+expect = 2
+
+[[select]]
+suite = "mooneye_wilbertpol"
+name = 'mooneye-test-suite-wilbertpol/acceptance/timer/timer_if\.gb'
+expect = 2

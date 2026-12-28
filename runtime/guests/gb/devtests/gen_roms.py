@@ -1254,7 +1254,41 @@ def register_lcd_bus(cgb):
     return cartridge([(0x150, code + PASS), (FAIL_AT, FAIL), *failures], cgb=cgb)
 
 
+def register_irq_readback(cgb, double):
+    """Pan Docs Interrupts and the hardware-checked Mooneye ie_push test."""
+    failures = []
+
+    def expect(value):
+        slot = len(failures) + 1
+        at = 0x5000 + slot * 8
+        failures.append((at, bytes([0x47, 0x0E, value, 0x16, slot, 0x40, 0x18, 0xFE])))
+        return bytes([0xFE, value, 0xC2, at & 0xFF, at >> 8])
+
+    code = bytearray([0xF3]) + wait_stat(1) + write(0xFF40, 0) + write(0xFF07, 0) + write(0xFF02, 0)
+    if double:
+        code += write(0xFFFF, 0) + write(0xFF0F, 0) + write(0xFF4D, 1)
+        code += bytes([0x10, 0]) + load(0xFF4D) + expect(0xFE)
+    for upper in (0, 0xE0):
+        for bits in (0, 1, 2, 4, 8, 16, 31):
+            requests = 0x1F ^ bits
+            code += write(0xFFFF, upper | bits) + write(0xFF0F, upper | requests)
+            code += load(0xFFFF) + bytes([0xE6, 0x1F]) + expect(bits)
+            code += load(0xFF0F) + expect(0xE0 | requests)
+    enter = bytes([0xC3, 0, 0x20])
+    mistake = bytes([0xC3, FAIL_AT & 0xFF, FAIL_AT >> 8])
+    trial = write(0xFF0F, 0) + write(0xFFFF, 4) + bytes([0x31, 0, 0, 0xFB, 0])
+    trial += write(0xFF0F, 4) + mistake
+    done = bytes([0xF3, 0x31, 0xFE, 0xDF]) + load(0xFFFF) + bytes([0xE6, 0x1F]) + expect(0)
+    done += load(0xFF0F) + expect(0xE4) + PASS
+    return cartridge([(0, bytes([0xC3, 0, 0x21])), (0x50, mistake), (0x150, code + enter),
+                      (0x2000, trial), (0x2100, done), (FAIL_AT, FAIL), *failures], cgb=cgb)
+
+
+
 ROMS = {
+    "register-irq.gb": lambda: register_irq_readback(False, False),
+    "register-irq-ss.gbc": lambda: register_irq_readback(True, False),
+    "register-irq-ds.gbc": lambda: register_irq_readback(True, True),
     "register-lcd-bus.gb": lambda: register_lcd_bus(False),
     "register-lcd-bus.gbc": lambda: register_lcd_bus(True),
     "apu-envelope-paces.gb": apu_envelope_paces,

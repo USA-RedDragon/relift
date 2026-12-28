@@ -4236,3 +4236,223 @@ addr = 0xFF82
 expect = 0x42
 timeout_frames = 50
 refs = ["printer-paper.bin"]
+
+[[case]]
+id = "reg-irq-dmg0-dmg"
+rom = "register-irq.gb"
+local = true
+mode = "dmg"
+hardware = "dmg0"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-dmg-dmg"
+rom = "register-irq.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-mgb-dmg"
+rom = "register-irq.gb"
+local = true
+mode = "dmg"
+hardware = "mgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-sgb-dmg"
+rom = "register-irq.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-sgb2-dmg"
+rom = "register-irq.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-cgb0-dmg"
+rom = "register-irq.gb"
+local = true
+mode = "dmg"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-cgb0-ss"
+rom = "register-irq-ss.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-cgb0-ds"
+rom = "register-irq-ds.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-cgbb-dmg"
+rom = "register-irq.gb"
+local = true
+mode = "dmg"
+hardware = "cgbb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-cgbb-ss"
+rom = "register-irq-ss.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-cgbb-ds"
+rom = "register-irq-ds.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-cgb-dmg"
+rom = "register-irq.gb"
+local = true
+mode = "dmg"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-cgb-ss"
+rom = "register-irq-ss.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-cgb-ds"
+rom = "register-irq-ds.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-cgbe-dmg"
+rom = "register-irq.gb"
+local = true
+mode = "dmg"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-cgbe-ss"
+rom = "register-irq-ss.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-cgbe-ds"
+rom = "register-irq-ds.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-agb-dmg"
+rom = "register-irq.gb"
+local = true
+mode = "dmg"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-agb-ss"
+rom = "register-irq-ss.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "reg-irq-agb-ds"
+rom = "register-irq-ds.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688

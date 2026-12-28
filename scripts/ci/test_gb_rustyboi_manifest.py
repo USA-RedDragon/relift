@@ -32,6 +32,15 @@ class RustyboiManifestTest(unittest.TestCase):
             "timeout_cycles": 249997440,
         }])
 
+    def test_wilbertpol_marker_reaches_case_spec(self):
+        name = "mooneye-test-suite-wilbertpol/acceptance/timer/timer_if.gb"
+        rows = f"{name}|cgb|mooneye_ed|gb-test-roms/{name}\n"
+        case, = self.load(rows, suite="mooneye_wilbertpol", name=name.replace(".", r"\."))
+        self.assertEqual((case["protocol"], case["marker"]), ("mooneye_ed", 0xED))
+        spec = runpy.run_path(str(DEVTESTS / "ci_corpus.py"))["spec"](case, ".")
+        self.assertIn("protocol=mooneye_ed\n", spec)
+        self.assertIn("marker=0xed\n", spec)
+
     def test_absent_selection_fails(self):
         with self.assertRaisesRegex(ValueError, "expected 1.*selected 0"):
             self.load("")
