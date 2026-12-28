@@ -160,6 +160,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 27: return lx_dispatch(c, mem, NR_inotify_add_watch, a);
     case 28: return lx_dispatch(c, mem, NR_inotify_rm_watch, a);
     case 29: return lx_dispatch(c, mem, NR_ioctl, a);
+    case 33: return lx_dispatch(c, mem, NR_mknodat, a);
     case 34: return lx_dispatch(c, mem, NR_mkdirat, a);
     case 35: return lx_dispatch(c, mem, NR_unlinkat, a);
     case 36: return lx_dispatch(c, mem, NR_symlinkat, a);
@@ -170,6 +171,12 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         return RISCV_XLEN == 32 ? lx_io_call(lx_fs_statfs64_aligned, c, mem, a) : lx_dispatch(c, mem, NR_statfs, a);
     case 44:
         return RISCV_XLEN == 32 ? lx_io_call(lx_fs_fstatfs64_aligned, c, mem, a) : lx_dispatch(c, mem, NR_fstatfs, a);
+    case 45: {
+        if (RISCV_XLEN == 64)
+            return lx_dispatch(c, mem, NR_truncate, a);
+        uint64_t b[6] = { a[0], ((uint64_t)(uint32_t)a[2] << 32) | (uint32_t)a[1] };
+        return lx_dispatch(c, mem, NR_truncate, b);
+    }
     case 46: {
         if (RISCV_XLEN == 64)
             return lx_dispatch(c, mem, NR_ftruncate, a);
@@ -186,7 +193,10 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 48: return lx_dispatch(c, mem, NR_faccessat, a);
     case 49: return lx_dispatch(c, mem, NR_chdir, a);
     case 50: return lx_dispatch(c, mem, NR_fchdir, a);
+    case 52: return lx_dispatch(c, mem, NR_fchmod, a);
     case 53: return lx_dispatch(c, mem, NR_fchmodat, a);
+    case 54: return lx_dispatch(c, mem, NR_fchownat, a);
+    case 55: return lx_dispatch(c, mem, NR_fchown, a);
     case 56: return lx_dispatch(c, mem, NR_openat, a);
     case 57: return lx_dispatch(c, mem, NR_close, a);
     case 59: return lx_dispatch(c, mem, NR_pipe2, a);
@@ -241,6 +251,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 421: return RISCV_XLEN == 32 ? lx_dispatch(c, mem, NR_rt_sigtimedwait, a) : -L_ENOSYS;
     case NR_prctl:
     case NR_seccomp: return lx_dispatch(c, mem, nr, a);
+    case 166: return lx_dispatch(c, mem, NR_umask, a);
     case 172: return lx_dispatch(c, mem, NR_getpid, a);
     case 213: {
         if (RISCV_XLEN == 64)
@@ -301,6 +312,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 437: return lx_dispatch(c, mem, NR_openat2, a);
     case 439: return lx_dispatch(c, mem, NR_faccessat2, a);
     case 442: return lx_dispatch(c, mem, NR_mount_setattr, a);
+    case 452: return lx_dispatch(c, mem, NR_fchmodat2, a);
     case 457: return lx_dispatch(c, mem, NR_statmount, a);
     case 458: return lx_dispatch(c, mem, NR_listmount, a);
     case 463: return lx_dispatch(c, mem, NR_setxattrat, a);

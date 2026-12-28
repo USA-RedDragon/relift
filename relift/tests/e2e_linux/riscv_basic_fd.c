@@ -742,6 +742,48 @@ static long openat2_calls(void)
     return 0;
 }
 
+static long fs_mode_calls(void)
+{
+#if defined(__riscv)
+    enum { mknodat = 33, truncate = 45, fchmod = 52, fchownat = 54, fchown = 55, umask = 166 };
+#else
+    enum { mknodat = 259, truncate = 76, fchmod = 91, fchownat = 260, fchown = 93, umask = 95 };
+#endif
+    static const char dot[] = ".", fifo[] = "rv-fifo", file[] = "rv-truncate", empty[] = "";
+    long dfd = call4(N_OPENAT, -100, (long)dot, 0, 0);
+    if (dfd < 0 || call4(mknodat, dfd, (long)fifo, 010600, 0) || call4(mknodat, -100, (long)fifo, 010600, 0) != -17)
+        return 114;
+    long old = call4(umask, 0077, 0, 0, 0);
+    if (old < 0 || call4(umask, 0022, 0, 0, 0) != 0077 || call4(umask, old, 0, 0, 0) != 0022)
+        return 115;
+    long fd = call4(N_OPENAT, dfd, (long)file, 0102, 0600);
+    if (fd < 0 || call4(fchmod, fd, 0640, 0, 0) || call4(fchmod, -1, 0640, 0, 0) != -9)
+        return 116;
+    unsigned char st[256];
+    if (call6(N_STATX, dfd, (long)file, 0, 2, (long)st, 0) || (st[28] | ((unsigned)st[29] << 8)) != 0100640)
+        return 117;
+    if (call4(452, fd, (long)empty, 0600, 0x1000) || call4(452, fd, (long)empty, 0600, 0x40000000) != -22 ||
+        call6(N_STATX, dfd, (long)file, 0, 2, (long)st, 0) || (st[28] | ((unsigned)st[29] << 8)) != 0100600)
+        return 118;
+    if (call4(fchown, fd, -1, -1, 0) || call4(fchown, -1, -1, -1, 0) != -9 ||
+        call6(fchownat, -100, (long)file, -1, -1, 0, 0) || call6(fchownat, -2, (long)file, -1, -1, 0, 0) != -9)
+        return 119;
+    const unsigned long long offset = (1ULL << 32) + 8192;
+#if defined(__riscv) && __riscv_xlen == 32
+    if (call4(truncate, (long)file, 8192, 1, 0) || call4(truncate, (long)file, 8192, -1, 0) != -22)
+        return 120;
+    unsigned long long end;
+    if (call6(N_LSEEK, fd, 0, 0, (long)&end, 2, 0) || end != offset)
+        return 121;
+#else
+    if (call4(truncate, (long)file, (long)offset, 0, 0) || call4(truncate, (long)file, -1, 0, 0) != -22)
+        return 120;
+    if ((unsigned long long)call4(N_LSEEK, fd, 0, 2, 0) != offset)
+        return 121;
+#endif
+    return call4(N_CLOSE, fd, 0, 0, 0) || call4(N_CLOSE, dfd, 0, 0, 0) ? 122 : 0;
+}
+
 static long run(void)
 {
     static const char content[4096] = "file";
@@ -803,7 +845,9 @@ static long run(void)
         rc = xattrat_calls();
     if (!rc)
         rc = inotify_calls();
-    return rc ? rc : openat2_calls();
+    if (!rc)
+        rc = openat2_calls();
+    return rc ? rc : fs_mode_calls();
 }
 
 #if defined(__x86_64__)
