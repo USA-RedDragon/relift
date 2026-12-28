@@ -28,6 +28,7 @@ syscalls	partial	433	Signal zero checks published guest thread IDs and rejects e
 syscalls	partial	73	Raw ordinary guest mappings can be removed; partial direct views and other unmodeled backings are not supported.
 syscalls	partial	431 455	Only raw workers with caller stack and TLS, lifted entry, no flags or priority override. Main-thread exit stops.
 syscalls	partial	454	Aligned private word waits and wakes only (2, 3, 11, 15, 16). No shared aliases, signal interruption or lock operations.
+syscalls	partial	65	Raw synchronous and asynchronous sync on anonymous mappings validates the range; file backing and invalidation stop.
 syscalls	partial	477	Raw anonymous and aligned private-file mappings work; shared file backing, unaligned file offsets, and unmodeled flags stop.
 syscalls	partial	74 547 572	libkernel HLE serves CPU protection and mode-zero queries for anonymous flexible mappings only; virtual query returns the supplied name or a synthetic anonymous name, with no physical backing metadata
 syscalls	partial	538 549	private FIFO objects only; priority, shared names and non-default options stop

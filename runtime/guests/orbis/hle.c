@@ -1046,7 +1046,7 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     }
     case 6: result = -rl_orbis_fd_close((int32_t)k.a[0]); break;
     case 32: result = rl_orbis_sys_getsockname(&k); break;
-    case 73: case 74: case 477: {
+    case 65: case 73: case 74: case 477: {
         const char *stop = rl_orbis_sys_vm(&k, target, &result);
         if (stop)
             return rl_guest_fatal(c, "orbis-memory", "%s", stop);

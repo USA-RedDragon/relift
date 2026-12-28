@@ -473,6 +473,8 @@ static bool empty_backing(uint64_t addr, uint64_t len, bool allow_free)
 
 static bool is_flex(uint64_t tag) { return (tag & FLEX_TAG_MASK) == FLEX_TAG; }
 
+enum { ORBIS_MAP_EXCL = 0x4000, ORBIS_MS_ASYNC = 1, ORBIS_MS_INVALIDATE = 2 };
+
 #define FLEX_PROT_SHIFT 56
 #define FLEX_PROT_MASK (UINT64_C(0xff) << FLEX_PROT_SHIFT)
 
@@ -562,8 +564,11 @@ int rl_orbis_mmap(uint64_t addr, uint64_t len, int prot, int flags, int fd, int6
     uint64_t a = 0;
     int rc = 0;
     if (flags & RL_ORBIS_MAP_FIXED) {
+        uint64_t next = 0;
         if (addr % RL_ORBIS_PAGE || !fixed_user_range(addr, size))
             rc = RL_ORBIS_EINVAL;
+        else if ((flags & ORBIS_MAP_EXCL) && !range_free(addr, size, &next))
+            rc = RL_ORBIS_ENOMEM;
         else if (!replaceable(addr, size, false))
             rc = RL_ORBIS_ENOMEM;
         else
@@ -696,15 +701,17 @@ int rl_orbis_munmap(uint64_t addr, uint64_t len)
 static const char *raw_mmap(rl_orbis_call *k, int64_t *result)
 {
     const uint32_t prot = (uint32_t)k->a[2], flags = (uint32_t)k->a[3];
-    const uint32_t allowed = RL_ORBIS_MAP_SHARED | RL_ORBIS_MAP_PRIVATE | RL_ORBIS_MAP_FIXED | RL_ORBIS_MAP_ANON;
+    const uint32_t allowed = RL_ORBIS_MAP_SHARED | RL_ORBIS_MAP_PRIVATE | RL_ORBIS_MAP_FIXED | RL_ORBIS_MAP_ANON |
+                             ORBIS_MAP_EXCL;
     const uint32_t cpu = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE | RL_ORBIS_PROT_EXEC;
     const int fd = (int32_t)k->a[4];
     const int64_t off = (int64_t)k->a[5];
     const bool anon = (flags & RL_ORBIS_MAP_ANON) != 0;
-    if ((flags & ~allowed) || (prot & ~cpu))
+    if ((flags & ~allowed) || (prot & ~cpu) || ((flags & ORBIS_MAP_EXCL) && !g_ps5_space))
         return "mmap: unmodeled mapping or protection flags";
     const uint32_t sharing = flags & (RL_ORBIS_MAP_SHARED | RL_ORBIS_MAP_PRIVATE);
-    if (!k->a[1] || sharing == (RL_ORBIS_MAP_SHARED | RL_ORBIS_MAP_PRIVATE) ||
+    if (!k->a[1] || ((flags & ORBIS_MAP_EXCL) && !(flags & RL_ORBIS_MAP_FIXED)) ||
+        sharing == (RL_ORBIS_MAP_SHARED | RL_ORBIS_MAP_PRIVATE) ||
         (anon ? fd != -1 || off != 0 : !sharing || off < 0)) {
         *result = -RL_ORBIS_EINVAL;
         return NULL;
@@ -715,6 +722,8 @@ static const char *raw_mmap(rl_orbis_call *k, int64_t *result)
     }
     if (!anon && (sharing == RL_ORBIS_MAP_SHARED || (uint64_t)off % RL_ORBIS_PAGE))
         return "mmap: shared file backing or unaligned file offset is not modeled";
+    if (!anon && (flags & ORBIS_MAP_EXCL))
+        return "mmap: exclusive file backing is not modeled";
     uint64_t out = 0;
     const int e = rl_orbis_mmap(k->a[0], k->a[1], (int)prot, (int)flags, fd, off, &out);
     *result = e ? -e : (int64_t)out;
@@ -749,6 +758,36 @@ static const char *raw_protect(uint64_t addr, uint64_t size, uint32_t prot, int6
     return NULL;
 }
 
+static int64_t msync_unmapped(void) { return g_ps5_space ? -RL_ORBIS_ENOMEM : -RL_ORBIS_EINVAL; }
+
+static const char *raw_msync(uint64_t addr, uint64_t size, uint32_t flags, int64_t *result)
+{
+    if (flags == (ORBIS_MS_ASYNC | ORBIS_MS_INVALIDATE)) {
+        *result = -RL_ORBIS_EINVAL;
+        return NULL;
+    }
+    if (flags != 0 && flags != ORBIS_MS_ASYNC)
+        return "msync: invalidation or nonstandard flags are not modeled";
+    pthread_mutex_lock(&g_lock);
+    bool unmodeled = false;
+    const uint64_t end = addr + (size ? size : 1);
+    for (uint64_t p = addr; p < end;) {
+        const rl_vm_block b = rl_vm_query(&g_vm, p);
+        if (!b.tag || is_reservation(b.tag)) {
+            *result = msync_unmapped();
+            pthread_mutex_unlock(&g_lock);
+            return NULL;
+        }
+        unmodeled |= b.tag != RL_ORBIS_TAG_MMAP;
+        p = b.addr + b.size;
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (unmodeled)
+        return "msync: non-anonymous backing is not modeled";
+    *result = 0;
+    return NULL;
+}
+
 const char *rl_orbis_sys_vm(rl_orbis_call *k, uint32_t nr, int64_t *result)
 {
     if (nr == 477)
@@ -761,9 +800,11 @@ const char *rl_orbis_sys_vm(rl_orbis_call *k, uint32_t nr, int64_t *result)
     }
     const uint64_t size = page_up(len + offset);
     if (!fixed_user_range(addr, size)) {
-        *result = -RL_ORBIS_EINVAL;
+        *result = nr == 65 ? msync_unmapped() : -RL_ORBIS_EINVAL;
         return NULL;
     }
+    if (nr == 65)
+        return raw_msync(addr, size, (uint32_t)k->a[2], result);
     if (nr == 74)
         return raw_protect(addr, size, (uint32_t)k->a[2], result);
     const int e = rl_orbis_munmap(addr, size);

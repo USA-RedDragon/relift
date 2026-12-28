@@ -11993,6 +11993,74 @@ static void raw_vm_mapping_contract(bool ps5)
 TEST(orbis_ps4_raw_vm_mapping_contract) { raw_vm_mapping_contract(false); }
 TEST(orbis_ps5_raw_vm_mapping_contract) { raw_vm_mapping_contract(true); }
 
+static void raw_vm_msync_private(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = H6("mmap", 0, 2 * RL_ORBIS_PAGE, 3,
+                         RL_ORBIS_MAP_PRIVATE | RL_ORBIS_MAP_ANON, UINT64_MAX, 0);
+    CHECK(p != UINT64_MAX);
+    CHECK(rl_orbis_write(p, "z", 1));
+    const uint64_t sync[6] = { p, 0, 0 };
+    CHECK_EQ(raw_vm_call(65, sync), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 0);
+    const uint64_t async[6] = { p + 1, 1, 1 };
+    CHECK_EQ(raw_vm_call(65, async), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 0);
+    char byte = 0;
+    CHECK(rl_orbis_read(p, &byte, 1));
+    CHECK_EQ(byte, 'z');
+    const uint64_t invalid_flags[6] = { p, 1, 3 };
+    CHECK_EQ(raw_vm_call(65, invalid_flags), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EINVAL);
+    raw_process_call(73, p + RL_ORBIS_PAGE, 1, false, 0);
+    const uint64_t gap[6] = { p, 2 * RL_ORBIS_PAGE, 0 };
+    CHECK_EQ(raw_vm_call(65, gap), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], ps5 ? RL_ORBIS_ENOMEM : RL_ORBIS_EINVAL);
+}
+
+TEST(orbis_ps4_raw_vm_msync_private) { raw_vm_msync_private(false); }
+TEST(orbis_ps5_raw_vm_msync_private) { raw_vm_msync_private(true); }
+
+static void raw_vm_mmap_excl(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t flags = RL_ORBIS_MAP_PRIVATE | RL_ORBIS_MAP_ANON;
+    const uint64_t p = H6("mmap", 0, 2 * RL_ORBIS_PAGE, 3, flags, UINT64_MAX, 0);
+    CHECK(p != UINT64_MAX);
+    CHECK(rl_orbis_write(p, "z", 1));
+    raw_process_call(73, p + RL_ORBIS_PAGE, 1, false, 0);
+    const uint64_t place[6] = { p + RL_ORBIS_PAGE, 1, 3, flags | RL_ORBIS_MAP_FIXED | 0x4000, UINT64_MAX, 0 };
+    if (!ps5) {
+        CHECK(raw_vm_call(477, place) != RL_OK);
+        CHECK(!rl_orbis_mapped(p + RL_ORBIS_PAGE, 1));
+        return;
+    }
+    CHECK_EQ(raw_vm_call(477, place), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], p + RL_ORBIS_PAGE);
+    CHECK_EQ(rl_orbis_ld64(p + RL_ORBIS_PAGE), 0);
+    const uint64_t overlap[6] = { p, 1, 3, flags | RL_ORBIS_MAP_FIXED | 0x4000, UINT64_MAX, 0 };
+    CHECK_EQ(raw_vm_call(477, overlap), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_ENOMEM);
+    char byte = 0;
+    CHECK(rl_orbis_read(p, &byte, 1));
+    CHECK_EQ(byte, 'z');
+    const uint64_t no_fixed[6] = { 0, 1, 3, flags | 0x4000, UINT64_MAX, 0 };
+    CHECK_EQ(raw_vm_call(477, no_fixed), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EINVAL);
+}
+
+TEST(orbis_ps4_raw_vm_mmap_excl) { raw_vm_mmap_excl(false); }
+TEST(orbis_ps5_raw_vm_mmap_excl) { raw_vm_mmap_excl(true); }
+
 static void raw_vm_file_read_protect(bool ps5)
 {
     T_SCOPED_DIR(dir);
