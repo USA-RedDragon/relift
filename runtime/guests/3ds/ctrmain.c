@@ -136,16 +136,18 @@ int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
     uint32_t code = 0;
     if (screens.png_dir && !screens.png_every)
         screens.png_every = 1;
-    if (ctr_display_run(&screens, p->entry, p->priority, &code) != 0) {
+    int status = ctr_display_run(&screens, p->entry, p->priority, &code);
+    if (status != 0) {
         ctr_lock();
-        ctr_process_exit(RL_EXIT_SOFTWARE);
+        ctr_process_exit(1);
         ctr_unlock();
-        return fail("cannot start the main thread");
     }
     ctr_pica_stop();
-    rl_log(RL_LOG_INFO, "3ds", "process exited with code %u", code);
     if (g_debug_file && g_debug_file != stdout)
         fclose(g_debug_file);
     g_debug_file = NULL;
+    if (status != 0)
+        return fail("cannot start the main thread");
+    rl_log(RL_LOG_INFO, "3ds", "process exited with code %u", code);
     return (int)code;
 }

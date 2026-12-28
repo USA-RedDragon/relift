@@ -146,7 +146,7 @@ static int body(void *arg)
     if (ctr_thread_create(r->entry, 0, CTR_STACK_TOP, r->prio, 0, &t) != CTR_OK || ctr_thread_start(t) != 0) {
         ctr_unlock();
         r->status = -1;
-        return 1;
+        goto cleanup;
     }
     ctr_unlock();
     rl_pacing_frame_clock clock = { 0 };
@@ -197,6 +197,7 @@ static int body(void *arg)
         }
         dump(r, r->o->png);
     }
+cleanup:
     ctr_lock();
     ctr_csnd_close();
     ctr_dsp_close();
@@ -207,7 +208,7 @@ static int body(void *arg)
     if (r->win)
         b->close(r->win);
     r->win = NULL;
-    return 0;
+    return r->status != 0;
 }
 
 int ctr_display_run(const ctr_display_opts *o, uint32_t entry, int32_t prio, uint32_t *code)
