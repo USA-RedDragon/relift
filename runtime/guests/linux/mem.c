@@ -487,12 +487,16 @@ int64_t lx_sys_mremap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         if (fixed && new_addr < old + osz && old < new_addr + nsz)
             return -L_EINVAL;
     }
-    if (osz == 0)
-        return -L_EINVAL;
-    if (!lx_mapped(old, osz))
+    uint64_t source_size = osz ? osz : L_PAGE;
+    if (!lx_mapped(old, source_size))
         return -L_EFAULT;
-    if (lx_vma_check_sealed(old, osz) < 0)
+    if (lx_vma_check_sealed(old, source_size) < 0)
         return -L_EPERM;
+    if (!osz) {
+        if (fixed && !fixed_ok(new_addr, nsz))
+            return -L_EINVAL;
+        return lx_vma_duplicate(old, fixed ? new_addr : 0, nsz, (flags & L_MREMAP_MAYMOVE) != 0);
+    }
     if (fixed) {
         if (!fixed_ok(new_addr, nsz))
             return -L_EINVAL;

@@ -1515,6 +1515,52 @@ void lx_vma_locked_refresh(uint64_t addr, uint64_t size)
     }
 }
 
+int64_t lx_vma_duplicate(uint64_t old, uint64_t at, uint64_t size, bool maymove)
+{
+    vseg s = seg_at(old);
+    if (!(s.flags & V_SHARED))
+        return -L_EINVAL;
+    if (!maymove)
+        return -L_ENOMEM;
+    if (s.file < 0)
+        return -L_ENODEV;
+    if ((s.flags & V_LOCKED) && locked_pages() + size / L_PAGE > lock_limit_pages())
+        return -L_EAGAIN;
+    if (at) {
+        const uint64_t args[6] = {at, size};
+        int64_t rc = lx_sys_munmap(NULL, NULL, args);
+        if (rc < 0)
+            return rc;
+        if (!lx_mapped(old, L_PAGE))
+            return -L_EFAULT;
+        s = seg_at(old);
+    } else {
+        at = lx_find_free(size);
+        if (!at)
+            return -L_ENOMEM;
+    }
+    uint64_t off = s.off + (old - s.lo);
+    if ((at | size | off) & (host_page() - 1))
+        return -L_ENODEV;
+    uint32_t perm = (s.flags & V_GUARD) ? s.gperm : rl_vm_query(&lx.vm, old).perm;
+    if (rl_vm_map_fd(&lx.vm, at, size, g_files[s.file].host, off) != 0)
+        return -L_ENOMEM;
+    int64_t rc = -L_ENOMEM;
+    if (rl_vm_set(&lx.vm, at, size, perm, 1, RL_VM_KEEP) == 0) {
+        vop op = { .lo = at, .set = s.flags & ~(uint32_t)V_GUARD, .clear = ~0u, .set_file = true, .file = s.file,
+                   .off = off, .set_gperm = true, .set_pol = true, .pol = s.pol };
+        rc = vapply(at, at + size, &op);
+    }
+    if (rc < 0) {
+        rl_vm_set(&lx.vm, at, size, RL_VM_NONE, 0, RL_VM_DISCARD);
+        return rc;
+    }
+    lx_code_protect(at, size, prot_of(perm));
+    lx_arch_copy_guarded(at, old, L_PAGE);
+    lx_vma_locked_refresh(at, size);
+    return (int64_t)at;
+}
+
 void lx_vma_moved(uint64_t old, uint64_t at, uint64_t size)
 {
     vseg *parts = NULL;

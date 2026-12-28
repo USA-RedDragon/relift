@@ -37,6 +37,9 @@ mod mips;
 #[cfg(target_os = "linux")]
 #[path = "e2e_linux/mips_wide.rs"]
 mod mips_wide;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "e2e_linux/mremap_zero.rs"]
+mod mremap_zero;
 
 use std::path::Path;
 

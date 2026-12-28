@@ -1,0 +1,114 @@
+use std::path::Path;
+
+use super::{built, tiny};
+
+fn compile(root: &Path, clang: &Path, lld: &Path, target: &str, opts: &[&str], link: &[&str]) {
+    let image = root.join(target);
+    let obj = image.with_extension("o");
+    let out = relift_proc::command(clang)
+        .args([
+            "-O2",
+            "-ffreestanding",
+            "-fno-builtin",
+            "-fno-stack-protector",
+            "-fno-pic",
+            "-fno-pie",
+            "-c",
+        ])
+        .args(opts)
+        .arg(root.join("fixture.c"))
+        .arg("-o")
+        .arg(&obj)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{target}: {out:?}");
+    let out = relift_proc::command(lld)
+        .args(["-static", "-e", "_start"])
+        .args(link)
+        .arg(obj)
+        .arg("-o")
+        .arg(image)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{target}: {out:?}");
+}
+
+#[test]
+fn mremap_zero_duplicates_shared_mappings() {
+    let (Some(clang), Some(lld)) = (
+        relift_build::find_tool("clang"),
+        relift_build::find_tool("ld.lld"),
+    ) else {
+        relift_build::skip_test("no clang with ld.lld on PATH");
+        return;
+    };
+    let root = tiny::scratch("linux-mremap-zero");
+    relift_cache::write_if_changed(&root.join("fixture.c"), include_bytes!("mremap_zero.c"))
+        .unwrap();
+    let elf = |name: &str, flags: &[&str], link: &[&str]| {
+        compile(&root, &clang, &lld, name, flags, link);
+        if matches!(name, "x64" | "i386") {
+            let native = relift_proc::command(root.join(name)).output().unwrap();
+            assert_eq!(native.status.code(), Some(0), "native {name}: {native:?}");
+        }
+        let (lifted, _) = built(
+            &root.join(format!("project-{name}")),
+            &root.join(name),
+            root.join("cache").to_str().unwrap(),
+            (false, false, true),
+            None,
+        );
+        let out = relift_proc::command(lifted).output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "lifted {name}: {out:?}");
+    };
+    elf("x64", &["--target=x86_64-linux-gnu", "-mno-sse"], &[]);
+    elf("i386", &["--target=i386-linux-gnu"], &[]);
+    elf(
+        "arm",
+        &["--target=armv6-linux-gnueabi", "-marm", "-mfloat-abi=soft"],
+        &[],
+    );
+    elf("arm64", &["--target=aarch64-linux-gnu"], &[]);
+    elf(
+        "ppc32",
+        &["--target=powerpc-linux-gnu", "-mcpu=powerpc"],
+        &[],
+    );
+    elf(
+        "rv32",
+        &["--target=riscv32-linux-gnu", "-march=rv32im", "-mabi=ilp32"],
+        &["--no-relax"],
+    );
+    elf(
+        "rv64",
+        &["--target=riscv64-linux-gnu", "-march=rv64im", "-mabi=lp64"],
+        &["--no-relax"],
+    );
+    for (endian, o32, wide) in [
+        ("be", "--target=mips-linux-gnu", "--target=mips64-linux-gnu"),
+        (
+            "le",
+            "--target=mipsel-linux-gnu",
+            "--target=mips64el-linux-gnu",
+        ),
+    ] {
+        for (abi, flags, cpu, target, link) in [
+            ("o32", "-mabi=32", "-march=mips32r2", o32, [].as_slice()),
+            ("n32", "-mabi=n32", "-march=mips64r2", wide, [].as_slice()),
+            (
+                "n64",
+                "-mabi=64",
+                "-march=mips64r2",
+                wide,
+                ["--image-base=0x120000000"].as_slice(),
+            ),
+        ] {
+            elf(
+                &format!("{abi}{endian}"),
+                &[target, flags, cpu, "-mno-abicalls", "-msoft-float", "-G0"],
+                link,
+            );
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

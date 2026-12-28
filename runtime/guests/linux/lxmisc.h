@@ -281,6 +281,7 @@ void lx_vma_unmapped(uint64_t addr, uint64_t size);
 void lx_vma_mapped(uint64_t addr, uint64_t size, uint32_t kind);
 /** @brief Under lx_big, after mremap moved [old, old + size) to at: its locks, policies and flags move with it. */
 void lx_vma_moved(uint64_t old, uint64_t at, uint64_t size);
+int64_t lx_vma_duplicate(uint64_t old, uint64_t at, uint64_t size, bool maymove);
 /** @brief Under lx_big, pin the backing file, offset and mount of a new mapping. */
 int64_t lx_vma_file(uint64_t addr, uint64_t size, int host, uint64_t off, uint64_t mount_id);
 /** @brief Under lx_big, pin and replace a shared memory VMA in a single metadata update. */
