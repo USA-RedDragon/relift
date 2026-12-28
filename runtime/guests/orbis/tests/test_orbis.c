@@ -227,6 +227,11 @@ static const char *const g_imports[] = {
     "sceSystemServiceDisableNoticeScreenSkipFlagAutoSet", "sceSystemServiceHideSplashScreen",
     "sceSystemServiceSetNoticeScreenSkipFlag",
     "sceAppContentAppParamGetInt", "sceAppContentInitialize",
+    "sceAppContentTemporaryDataMount",
+    "sceAppContentTemporaryDataMount2",
+    "sceAppContentTemporaryDataFormat",
+    "sceAppContentTemporaryDataUnmount",
+    "sceAppContentTemporaryDataGetAvailableSpaceKb",
     "_ZN3sce4Json11InitializerC1Ev",
     "sceSaveDataInitialize3",
     "sceSaveDataGetSaveDataMemory2", "sceSaveDataSetSaveDataMemory2", "sceSaveDataSetupSaveDataMemory2", "sceSaveDataTerminate",
@@ -14159,6 +14164,105 @@ TEST(orbis_mkdir_download_mount_creates_only_a_confined_child)
     CHECK_EQ(H2("sceKernelMkdir", DATA, 0777), 0x8002000du);
     CHECK(snprintf(path, sizeof path, "%s/escape", dir.path) < (int)sizeof path);
     CHECK(stat(path, &st) != 0);
+    rl_orbis_download_mount_configure(NULL, 0);
+}
+
+static int temp_mutation(void *arg)
+{
+    uint64_t *paths = arg;
+    return paths[1] ? (int)H2("sceKernelRename", paths[0], paths[1]) : (int)H1("sceKernelUnlink", paths[0]);
+}
+
+static int temp_repeat(void *arg)
+{
+    return (int)H2("sceAppContentTemporaryDataMount2", 1, *(uint64_t *)arg);
+}
+
+TEST(orbis_temporary_storage_persists_but_format_starts_a_clean_private_directory)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-temp-data-XXXXXX"));
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir.path), RL_SETTING_OK);
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    rl_orbis_download_mount_configure("TEST00001", 0);
+    const uint64_t out = DATA + 128, space = DATA + 160, path = DATA + 256;
+    CHECK_EQ(H2("sceAppContentTemporaryDataMount2", 0, out), UINT32_C(0x80d90001));
+    CHECK_EQ(H2("sceAppContentInitialize", DATA, DATA + 64), 0);
+    CHECK_EQ(H2("sceAppContentTemporaryDataMount2", 0, 0), UINT32_C(0x80d90002));
+    rl_st64(rl_orbis_mem(), out + 16, 77);
+    CHECK_EQ(H2("sceAppContentTemporaryDataMount2", 0, out), 0);
+    char point[16], want[16] = "/temp0";
+    CHECK(rl_orbis_read(out, point, sizeof point) && !memcmp(point, want, sizeof point));
+    CHECK_EQ(rl_orbis_ld64(out + 16), 77);
+    char message[2048];
+    uint64_t repeated = out;
+    CHECK_EQ(in_child(temp_repeat, &repeated, message, sizeof message), 70);
+    CHECK(strstr(message, "sceAppContentTemporaryDataMount2: repeated temporary mount"));
+    CHECK_EQ(H2("sceAppContentTemporaryDataGetAvailableSpaceKb", out, space), 0);
+    CHECK(rl_orbis_ld64(space));
+    const char file[] = "/temp0/item", escape[] = "/temp0/../outside", linked[] = "/temp0/link/outside";
+    CHECK(rl_orbis_write(path, escape, sizeof escape));
+    CHECK_EQ(H3("sceKernelOpen", path, 0xa02, 0600), UINT32_C(0x8002000d));
+    char host[PATH_MAX];
+    CHECK(snprintf(host, sizeof host, "%s/ps5-TEST00001/temp0/g0/link", dir.path) < (int)sizeof host);
+    CHECK_EQ(symlink(dir.path, host), 0);
+    CHECK(rl_orbis_write(path, linked, sizeof linked));
+    CHECK((int32_t)H3("sceKernelOpen", path, 0xa02, 0600) < 0);
+    CHECK(rl_orbis_write(path, file, sizeof file));
+    uint64_t fd = H3("sceKernelOpen", path, 0xa02, 0600);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    CHECK_EQ(H1("sceKernelUnlink", path), 0);
+    CHECK_EQ(H3("sceKernelOpen", path, 0, 0), UINT32_C(0x80020002));
+    fd = H3("sceKernelOpen", path, 0xa02, 0600);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H3("sceKernelWrite", fd, out, 7), 7);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    const uint64_t dest = path + 64;
+    CHECK(rl_orbis_write(dest, "/temp0/moved", sizeof "/temp0/moved"));
+    CHECK_EQ(H2("sceKernelRename", path, dest), 0);
+    CHECK_EQ(H3("sceKernelOpen", path, 0, 0), UINT32_C(0x80020002));
+    CHECK_EQ(H2("sceKernelRename", dest, path), 0);
+    CHECK(rl_orbis_write(dest, "/temp0/link", sizeof "/temp0/link"));
+    CHECK_EQ(H1("sceKernelUnlink", dest), UINT32_C(0x8002003e));
+    CHECK_EQ(H2("sceKernelRename", path, dest), UINT32_C(0x8002003e));
+    struct stat st;
+    CHECK(!lstat(host, &st) && S_ISLNK(st.st_mode));
+    CHECK(rl_orbis_write(dest, "/download0/moved", sizeof "/download0/moved"));
+    uint64_t forward[] = {path, dest}, reverse[] = {dest, path};
+    CHECK_EQ(in_child(temp_mutation, forward, message, sizeof message), 70);
+    CHECK(strstr(message, "sceKernelRename: cross-mount"));
+    CHECK_EQ(in_child(temp_mutation, reverse, message, sizeof message), 70);
+    CHECK(strstr(message, "sceKernelRename: cross-mount"));
+    CHECK(rl_orbis_write(dest, "/temp0/other", sizeof "/temp0/other"));
+    fd = H3("sceKernelOpen", dest, 0xa02, 0600);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    CHECK_EQ(in_child(temp_mutation, forward, message, sizeof message), 70);
+    CHECK(strstr(message, "sceKernelRename: unsupported temporary mutation"));
+    uint64_t root[] = {out, 0};
+    CHECK_EQ(in_child(temp_mutation, root, message, sizeof message), 70);
+    CHECK(strstr(message, "sceKernelUnlink: unsupported temporary mutation"));
+    CHECK_EQ(H1("sceKernelUnlink", dest), 0);
+    CHECK_EQ(H1("sceAppContentTemporaryDataUnmount", out), 0);
+    CHECK_EQ(H3("sceKernelOpen", path, 0, 0), UINT32_C(0x80020002));
+    rl_orbis_download_mount_configure("TEST00002", 0);
+    CHECK_EQ(H2("sceAppContentTemporaryDataMount2", 0, out), 0);
+    CHECK_EQ(H3("sceKernelOpen", path, 0, 0), UINT32_C(0x80020002));
+    rl_orbis_download_mount_configure("TEST00001", 0);
+    CHECK_EQ(H2("sceAppContentTemporaryDataMount2", 0, out), 0);
+    fd = H3("sceKernelOpen", path, 0, 0);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H3("sceKernelRead", fd, space, 7), 7);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    CHECK_EQ(H1("sceAppContentTemporaryDataFormat", out), 0);
+    CHECK_EQ(H3("sceKernelOpen", path, 0, 0), UINT32_C(0x80020002));
+    CHECK_EQ(H1("sceAppContentTemporaryDataUnmount", out), 0);
+    CHECK_EQ(H1("sceAppContentTemporaryDataUnmount", out), UINT32_C(0x80d90004));
+    CHECK_EQ(H1("sceAppContentTemporaryDataMount", out), 0);
+    CHECK_EQ(H1("sceAppContentTemporaryDataUnmount", out), 0);
     rl_orbis_download_mount_configure(NULL, 0);
 }
 

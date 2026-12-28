@@ -21,7 +21,7 @@ fn parse(bytes: &[u8]) -> Result<Option<Mount>, &'static str> {
         return Ok(None);
     };
     let declared_size = size.as_u64().ok_or("invalid downloadDataSize")?;
-    Ok((declared_size > 0).then(|| Mount {
+    Ok(Some(Mount {
         title_id: title_id.to_owned(),
         declared_size,
     }))

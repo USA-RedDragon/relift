@@ -39,9 +39,10 @@ fn download_mount_emits_only_valid_effective_ps5_metadata() {
         .unwrap();
     assert!(before_run.contains("rl_orbis_download_mount_configure(\"TEST00003\", 9ull)"));
     assert!(!emit(false).contains("rl_orbis_download_mount_configure("));
+    write_if_changed(&target, br#"{"titleId":"TEST00003","downloadDataSize":0}"#).unwrap();
+    assert!(emit(true).contains("rl_orbis_download_mount_configure(\"TEST00003\", 0ull)"));
     for bytes in [
-        br#"{"titleId":"TEST00003","downloadDataSize":0}"#.as_slice(),
-        br#"{"titleId":"../bad","downloadDataSize":9}"#,
+        br#"{"titleId":"../bad","downloadDataSize":9}"#.as_slice(),
         br#"{"downloadDataSize":9}"#,
         br#"{"titleId":"TEST00003","downloadDataSize":"9"}"#,
     ] {

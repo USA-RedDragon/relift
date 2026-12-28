@@ -15,6 +15,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 #ifdef __linux__
@@ -111,7 +112,7 @@ static bool is_app0(const char path[PATH_BYTES])
 static int sce_file_path(uint64_t addr, char path[PATH_BYTES], const char *api)
 {
     int e = copy_guest_path(addr, path, api);
-    if (e || is_app0(path) || is_download0(path))
+    if (e || is_app0(path) || is_writable_mount(path))
         return e;
     return named_error(api, "unsupported path", RL_ORBIS_ENOENT);
 }
@@ -133,10 +134,11 @@ static int check_path_components(const char *path, const char *api)
     return 0;
 }
 
-static int open_mount(bool download, fs_handle *out)
+static int open_mount(const char *path, fs_handle *out)
 {
+    bool download = is_writable_mount(path);
     int error = ENOENT;
-    fs_handle dir = download ? download_directory(&error) :
+    fs_handle dir = download ? download_directory(path, &error) :
                     g_root == FS_HANDLE_INVALID ? FS_HANDLE_INVALID : fs_host_directory(g_root, ".");
     if (!download && g_root != FS_HANDLE_INVALID)
         error = errno;
@@ -153,12 +155,12 @@ static int open_mount(bool download, fs_handle *out)
 
 static int resolve_locked(char path[PATH_BYTES], const char *api, fs_handle *out, const char **leaf, bool *directory)
 {
-    const bool download = is_download0(path);
-    const size_t mount_len = download ? 10 : 5;
+    const bool download = is_writable_mount(path);
+    const size_t mount_len = is_temp0(path) ? 6 : download ? 10 : 5;
     *directory = false;
     int e = check_path_components(path + mount_len, api);
     fs_handle dir;
-    if (e || (e = open_mount(download, &dir)))
+    if (e || (e = open_mount(path, &dir)))
         return e;
     char *p = path + mount_len;
     while (*p == '/')
@@ -211,11 +213,11 @@ static int resolve(char path[PATH_BYTES], const char *api, fs_handle *out, const
 static int resolve_raw_locked(char path[PATH_BYTES], const char *api, unsigned flags,
                               fs_handle *out, const char **leaf, bool *directory)
 {
-    const bool download = is_download0(path);
-    const size_t mount_len = download ? 10 : 5;
+    const bool download = is_writable_mount(path);
+    const size_t mount_len = is_temp0(path) ? 6 : download ? 10 : 5;
     int e = check_path_components(path + mount_len, api);
     fs_handle root;
-    if (e || (e = open_mount(download, &root)))
+    if (e || (e = open_mount(path, &root)))
         return e;
     fs_handle dir = root;
     unsigned links = 0;
@@ -253,6 +255,10 @@ static int resolve_raw_locked(char path[PATH_BYTES], const char *api, unsigned f
             name[len] = 0;
             const ssize_t bytes = readlinkat(dir, name, target, sizeof target);
             if (bytes >= 0) {
+                if (is_temp0(path)) {
+                    e = FB_ELOOP;
+                    break;
+                }
                 if (final && !slash && (flags & FB_O_EXCL)) {
                     e = RL_ORBIS_EEXIST;
                     break;
@@ -674,6 +680,24 @@ static int download_file_leaf(fs_handle parent, const char *leaf, bool directory
     return e ? e : stat_type(st) == 040000 ? RL_ORBIS_EISDIR : 0;
 }
 
+static int temp_rename_new(fs_handle source, const char *old, fs_handle target, const char *name)
+{
+#if defined(__linux__) && defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
+    return (int)syscall(SYS_renameat2, source, old, target, name, RENAME_NOREPLACE);
+#elif defined(__APPLE__) && defined(RENAME_EXCL)
+    return renameatx_np(source, old, target, name, RENAME_EXCL);
+#elif defined(_WIN32)
+    return fs_host_rename_mode(source, old, target, name, false);
+#else
+    (void)source;
+    (void)old;
+    (void)target;
+    (void)name;
+    errno = ENOSYS;
+    return -1;
+#endif
+}
+
 static int mutate_file(rl_orbis_call *k, const char *api, bool rename)
 {
     char from[PATH_BYTES], to[PATH_BYTES];
@@ -682,14 +706,17 @@ static int mutate_file(rl_orbis_call *k, const char *api, bool rename)
         e = copy_guest_path(k->a[1], to, api);
     if (e)
         return e;
-    bool src_download = is_download0(from), dst_download = rename && is_download0(to);
+    bool temporary = is_temp0(from);
+    if (rename && temporary != is_temp0(to))
+        rl_orbis_stop("orbis-fs", "%s: cross-mount temporary rename", api);
+    bool src_download = is_writable_mount(from), dst_download = rename && is_writable_mount(to);
     if (!src_download && !dst_download)
         return refuse_app0_write(k, api, rename, false);
     if (is_app0(from) || (rename && is_app0(to)))
         return named_error(api, "app0 is read-only", RL_ORBIS_EROFS);
 
     pthread_mutex_lock(&g_mount_lock);
-    bool enabled = download_id[0] && rl_orbis_ps5_space();
+    bool enabled = temporary ? temp_root != FS_HANDLE_INVALID : download_enabled && download_id[0] && rl_orbis_ps5_space();
     if (!src_download || (rename && !dst_download) || !enabled) {
         pthread_mutex_unlock(&g_mount_lock);
         unsigned index = src_download && rename && !dst_download;
@@ -706,19 +733,30 @@ static int mutate_file(rl_orbis_call *k, const char *api, bool rename)
         return e;
     }
     e = download_file_leaf(source, old, directory, false);
+    bool unsupported = temporary && e == RL_ORBIS_EISDIR;
     if (!rename) {
         if (!e && fs_host_unlink(source, old, false))
             e = guest_errno(errno);
         if (e == RL_ORBIS_EISDIR)
             e = RL_ORBIS_EPERM;
     } else if (!e && !(e = resolve_locked(to, api, &target, &name, &target_directory))) {
-        e = download_file_leaf(target, name, target_directory, true);
-        if (!e && fs_host_rename_mode(source, old, target, name, true))
+        e = download_file_leaf(target, name, target_directory, !temporary);
+        if (temporary) {
+            if (e == RL_ORBIS_ENOENT && !target_directory) {
+                e = temp_rename_new(source, old, target, name) ? guest_errno(errno) : 0;
+                unsupported = e != 0;
+            } else if (!e || e == RL_ORBIS_EISDIR || target_directory) {
+                unsupported = true;
+            }
+        } else if (!e && fs_host_rename_mode(source, old, target, name, true)) {
             e = guest_errno(errno);
+        }
         fs_host_close(target);
     }
     fs_host_close(source);
     pthread_mutex_unlock(&g_mount_lock);
+    if (unsupported)
+        rl_orbis_stop("orbis-fs", "%s: unsupported temporary mutation", api);
     return e;
 }
 
@@ -731,7 +769,7 @@ uint64_t h_sceKernelMkdir(rl_orbis_call *k)
     char path[PATH_BYTES];
     int error = copy_guest_path(k->a[0], path, api);
     if (!error)
-        error = is_download0(path) ? download_mkdir(k, path) : refuse_app0_write(k, api, false, false);
+        error = is_writable_mount(path) ? download_mkdir(k, path) : refuse_app0_write(k, api, false, false);
     return rl_orbis_sce_error(error);
 }
 uint64_t h_sceKernelRmdir(rl_orbis_call *k) { return rl_orbis_sce_error(refuse_app0_write(k, "sceKernelRmdir", false, false)); }
@@ -771,7 +809,7 @@ static int open_path(rl_orbis_call *k, const char *api)
     int e = sce_file_path(k->a[0], path, api);
     if (e)
         return -e;
-    bool download = is_download0(path);
+    bool download = is_writable_mount(path);
     unsigned flags = (uint32_t)k->a[1];
     const unsigned write = FB_O_ACCMODE | FB_O_APPEND | FB_O_CREAT | FB_O_TRUNC;
     const unsigned known = write | FB_O_EXCL | FB_O_NONBLOCK | FB_O_DIRECTORY | FB_O_CLOEXEC | FB_O_NOFOLLOW;

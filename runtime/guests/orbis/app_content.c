@@ -5,6 +5,11 @@
 
 static atomic_bool initialized;
 
+bool rl_orbis_app_content_ready(void)
+{
+    return atomic_load(&initialized);
+}
+
 void rl_orbis_app_content_reset(void)
 {
     atomic_store(&initialized, false);

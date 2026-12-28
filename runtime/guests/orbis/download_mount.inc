@@ -1,4 +1,6 @@
 static char download_id[10];
+static bool download_enabled;
+static fs_handle temp_root = FS_HANDLE_INVALID;
 static fs_handle download_root = FS_HANDLE_INVALID;
 static bool download_announced;
 
@@ -9,9 +11,14 @@ void rl_orbis_download_mount_configure(const char *title_id, uint64_t declared_s
         fs_host_close(download_root);
         download_root = FS_HANDLE_INVALID;
     }
+    if (temp_root != FS_HANDLE_INVALID) {
+        fs_host_close(temp_root);
+        temp_root = FS_HANDLE_INVALID;
+    }
+    download_enabled = declared_size != 0;
     download_announced = false;
     download_id[0] = 0;
-    if (declared_size && title_id && strlen(title_id) == sizeof download_id - 1 &&
+    if (title_id && strlen(title_id) == sizeof download_id - 1 &&
         strspn(title_id, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == 4 && strspn(title_id + 4, "0123456789") == 5)
         memcpy(download_id, title_id, sizeof download_id);
     pthread_mutex_unlock(&g_mount_lock);
@@ -111,7 +118,7 @@ static fs_handle download_pin_host_base(char *path, char *volume, char **tail)
     }
 }
 
-static fs_handle download_open_root(void)
+static fs_handle download_open_root(const char *mount)
 {
     char key[sizeof download_id + 4], path[PATH_BYTES], full[PATH_BYTES];
     bool default_base = !*rl_setting_str("save.dir");
@@ -128,7 +135,7 @@ static fs_handle download_open_root(void)
             return FS_HANDLE_INVALID;
         }
     }
-    if (!rl_file_save_path_in(full, sizeof full, path, "download0")) {
+    if (!rl_file_save_path_in(full, sizeof full, path, mount)) {
         errno = ENAMETOOLONG;
         return FS_HANDLE_INVALID;
     }
@@ -142,7 +149,7 @@ static fs_handle download_open_root(void)
         errno = EACCES;
         return FS_HANDLE_INVALID;
     }
-    char *tail = full + strlen(full) - (sizeof "/download0" - 1) - strlen(key);
+    char *tail = full + strlen(full) - (strlen(mount) + 1) - strlen(key);
     if (default_base)
         tail -= sizeof "save/" - 1;
     if (tail > full + volume)
@@ -177,14 +184,21 @@ static fs_handle download_open_root(void)
     return cur;
 }
 
-static fs_handle download_directory(int *error)
+#include "temporary_mount.inc"
+
+static fs_handle download_directory(const char *path, int *error)
 {
-    if (!download_id[0] || !rl_orbis_ps5_space()) {
+    if (is_temp0(path)) {
+        fs_handle dir = temp_root == FS_HANDLE_INVALID ? FS_HANDLE_INVALID : fs_host_directory(temp_root, ".");
+        *error = temp_root == FS_HANDLE_INVALID ? ENOENT : errno;
+        return dir;
+    }
+    if (!download_enabled || !download_id[0] || !rl_orbis_ps5_space()) {
         *error = ENOENT;
         return FS_HANDLE_INVALID;
     }
     if (download_root == FS_HANDLE_INVALID)
-        download_root = download_open_root();
+        download_root = download_open_root("download0");
     if (download_root == FS_HANDLE_INVALID) {
         *error = errno;
         return FS_HANDLE_INVALID;
@@ -211,6 +225,11 @@ static fs_handle download_directory(int *error)
 static bool is_download0(const char *path)
 {
     return !strncmp(path, "/download0", 10) && (!path[10] || path[10] == '/');
+}
+
+static bool is_writable_mount(const char *path)
+{
+    return is_download0(path) || is_temp0(path);
 }
 
 static const char *mutation_mount(const char *path, unsigned index)
@@ -241,7 +260,7 @@ static int download_mkdir(rl_orbis_call *k, char *path)
 {
     const char *api = "sceKernelMkdir";
     int error = 0;
-    for (const char *p = path + 10; *p;) {
+    for (const char *p = path + (is_temp0(path) ? 6 : 10); *p;) {
         const char *s = ++p;
         p += strcspn(s, "/");
         size_t n = (size_t)(p - s);
@@ -251,8 +270,8 @@ static int download_mkdir(rl_orbis_call *k, char *path)
             return RL_ORBIS_EACCES;
     }
     pthread_mutex_lock(&g_mount_lock);
-    bool enabled = download_id[0] && rl_orbis_ps5_space();
-    fs_handle dir = enabled && (uint32_t)k->a[1] == 0777 ? download_directory(&error) : FS_HANDLE_INVALID;
+    bool enabled = is_temp0(path) ? temp_root != FS_HANDLE_INVALID : download_enabled && download_id[0] && rl_orbis_ps5_space();
+    fs_handle dir = enabled && (uint32_t)k->a[1] == 0777 ? download_directory(path, &error) : FS_HANDLE_INVALID;
     pthread_mutex_unlock(&g_mount_lock);
     if (!enabled || (uint32_t)k->a[1] != 0777)
         rl_orbis_stop_import_args_detail(k->a, "orbis-fs", api,
@@ -262,7 +281,7 @@ static int download_mkdir(rl_orbis_call *k, char *path)
             return RL_ORBIS_ENOSPC;
         rl_orbis_stop_import_args_detail(k->a, "orbis-fs", api, "could not open confined save mount", mutation_mount(path, 0));
     }
-    char *p = path + 10;
+    char *p = path + (is_temp0(path) ? 6 : 10);
     while (true) {
         p += strspn(p, "/");
         if (!*p) {
