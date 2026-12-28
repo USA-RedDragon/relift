@@ -156,8 +156,11 @@ fn native_raw_write_and_exit() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn io_uring_unavailable_leaves_synchronous_io_usable() {
-    let Some(clang) = relift_build::find_tool("clang") else {
-        relift_build::skip_test("no clang on PATH");
+    let (Some(clang), Some(lld)) = (
+        relift_build::find_tool("clang"),
+        relift_build::find_tool("ld.lld"),
+    ) else {
+        relift_build::skip_test("no clang with ld.lld on PATH");
         return;
     };
     let root = tiny::scratch("linux-unavailable-ring");
@@ -170,21 +173,7 @@ fn io_uring_unavailable_leaves_synchronous_io_usable() {
         (&native, ["-DNATIVE_MISSING_RING"].as_slice()),
         (&guest, [].as_slice()),
     ] {
-        let out = relift_proc::command(&clang)
-            .args([
-                "-O2",
-                "-nostdlib",
-                "-static",
-                "-fno-stack-protector",
-                "-fno-builtin",
-            ])
-            .args(definitions)
-            .arg(&source)
-            .arg("-o")
-            .arg(output)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
+        link_freestanding(&clang, &lld, &source, output, definitions, &[]);
     }
     let oracle = relift_proc::command(native).output().unwrap();
     assert_eq!(oracle.status.code(), Some(0), "native: {oracle:?}");

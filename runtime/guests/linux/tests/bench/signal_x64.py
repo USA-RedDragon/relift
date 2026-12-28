@@ -26,8 +26,10 @@ def main():
     relift = args.relift.resolve()
     runtime = Path(__file__).resolve().parents[4]
     native = build / "signal-native"
-    subprocess.run(["clang", "-nostdlib", "-static", str(Path(__file__).with_suffix(".S")),
-                    "-o", str(native)], check=True)
+    obj = build / "signal-native.o"
+    subprocess.run(["clang", "-c", str(Path(__file__).with_suffix(".S")),
+                    "-o", str(obj)], check=True)
+    subprocess.run(["ld.lld", "-static", "-e", "_start", str(obj), "-o", str(native)], check=True)
     check(native, build)
     cache = build / "signal-cache"
     common = [str(relift), "--cache-dir", str(cache)]

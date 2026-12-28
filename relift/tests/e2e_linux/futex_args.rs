@@ -90,7 +90,7 @@ fn sigaction_copyout_matches_linux() {
 }
 
 fn check_static(name: &str, source: &[u8], arg: &str) {
-    let (Some(clang), Some(_)) = (
+    let (Some(clang), Some(lld)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("ld.lld"),
     ) else {
@@ -101,24 +101,11 @@ fn check_static(name: &str, source: &[u8], arg: &str) {
     let fixture = root.join("fixture.c");
     let image = root.join(name);
     relift_cache::write_if_changed(&fixture, source).unwrap();
-    let out = relift_proc::command(clang)
-        .args([
-            "-O2",
-            "-fno-pie",
-            "-fno-stack-protector",
-            "-fuse-ld=lld",
-            "-fno-builtin",
-            "-nostdlib",
-            "-static",
-        ])
-        .args((arg == "-DMASKED" || arg == "-DVECTOR").then_some("-mno-sse"))
-        .arg(arg)
-        .arg(&fixture)
-        .arg("-o")
-        .arg(&image)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "fixture compile: {out:?}");
+    let mut args = vec![arg];
+    args.extend(
+        (arg == "-DMASKED" || arg == "-DVECTOR" || arg == "-DBLOCKING").then_some("-mno-sse"),
+    );
+    super::link_freestanding(&clang, &lld, &fixture, &image, &args, &[]);
     let oracle = relift_proc::command(&image).output().unwrap();
     assert_eq!(oracle.status.code(), Some(0), "kernel oracle: {oracle:?}");
     let (exe, _) = super::built(

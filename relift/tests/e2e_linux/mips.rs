@@ -945,7 +945,7 @@ fn check_source(
     optimization: Option<&str>,
     input: Option<&[u8]>,
 ) {
-    let (Some(clang), Some(_)) = (
+    let (Some(clang), Some(lld)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("ld.lld"),
     ) else {
@@ -976,30 +976,20 @@ fn check_source(
     let hard = source_bytes == include_bytes!("mips_fp.S")
         || source_bytes == include_bytes!("mips_fpe.S")
         || source_bytes == include_bytes!("mips_signal.S");
-    let mut compile = relift_proc::command(clang);
+    let target = format!("--target={arch}-linux-gnu");
+    let define = format!("-DEXIT_NR={exit_nr}");
+    let mut compile_args = vec![
+        target.as_str(),
+        define.as_str(),
+        "-march=mips32r2",
+        "-mabi=32",
+        if hard { "-mhard-float" } else { "-msoft-float" },
+        "-mno-abicalls",
+    ];
     if let Some(optimization) = optimization {
-        compile.args([optimization, "-ffreestanding", "-fno-builtin", "-G0"]);
+        compile_args.extend([optimization, "-ffreestanding", "-G0"]);
     }
-    let out = compile
-        .arg(format!("--target={arch}-linux-gnu"))
-        .arg(format!("-DEXIT_NR={exit_nr}"))
-        .args([
-            "-march=mips32r2",
-            "-mabi=32",
-            if hard { "-mhard-float" } else { "-msoft-float" },
-            "-mno-abicalls",
-            "-fno-pic",
-            "-fuse-ld=lld",
-            "-nostdlib",
-            "-static",
-            "-Wl,-e,_start",
-        ])
-        .arg(&source)
-        .arg("-o")
-        .arg(&image)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{out:?}");
+    super::link_freestanding(&clang, &lld, &source, &image, &compile_args, &[]);
     let status = Some(code);
     if let Some(qemu) = relift_build::find_tool(&format!("qemu-{arch}")) {
         let oracle = run(relift_proc::command("timeout")

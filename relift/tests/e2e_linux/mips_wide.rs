@@ -184,7 +184,7 @@ fn check_fixture(
     (case, stdout, code): (&str, &[u8], i32),
     input: Option<&[u8]>,
 ) {
-    let (Some(clang), Some(_)) = (
+    let (Some(clang), Some(lld)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("ld.lld"),
     ) else {
@@ -212,39 +212,34 @@ fn check_fixture(
         if n64 { 64 } else { 32 },
     );
     relift_cache::write_if_changed(&source, assembly).unwrap();
-    let mut command = relift_proc::command(clang);
-    if n64 {
-        command.arg("-Wl,--image-base=0x120000000");
-    }
+    let target = format!("--target={target}-linux-gnu");
+    let abi = format!("-mabi={abi}");
+    let bits = format!("-DABI_BITS={bits}");
+    let write = format!("-DWRITE_NR={write_nr}");
+    let exit = format!("-DEXIT_NR={exit_nr}");
+    let mut compile_args = vec![
+        target.as_str(),
+        abi.as_str(),
+        bits.as_str(),
+        write.as_str(),
+        exit.as_str(),
+        "-march=mips64r2",
+        if matches!(case, "hard_float" | "wide_signal" | "fpe_signal") {
+            "-mhard-float"
+        } else {
+            "-msoft-float"
+        },
+        "-mno-abicalls",
+    ];
     if is_c {
-        command.args(["-O2", "-ffreestanding", "-fno-builtin", "-G0"]);
+        compile_args.extend(["-ffreestanding", "-G0"]);
     }
-    let compile = command
-        .arg(format!("--target={target}-linux-gnu"))
-        .arg(format!("-mabi={abi}"))
-        .arg(format!("-DABI_BITS={bits}"))
-        .arg(format!("-DWRITE_NR={write_nr}"))
-        .arg(format!("-DEXIT_NR={exit_nr}"))
-        .args([
-            "-march=mips64r2",
-            if matches!(case, "hard_float" | "wide_signal" | "fpe_signal") {
-                "-mhard-float"
-            } else {
-                "-msoft-float"
-            },
-            "-mno-abicalls",
-            "-fno-pic",
-            "-fuse-ld=lld",
-            "-nostdlib",
-            "-static",
-            "-Wl,-e,_start",
-        ])
-        .arg(&source)
-        .arg("-o")
-        .arg(&image)
-        .output()
-        .unwrap();
-    assert!(compile.status.success(), "{compile:?}");
+    let link_args = if n64 {
+        ["--image-base=0x120000000"].as_slice()
+    } else {
+        &[]
+    };
+    super::link_freestanding(&clang, &lld, &source, &image, &compile_args, link_args);
     if let Some(qemu) = relift_build::find_tool(&format!("qemu-{emulator}")) {
         let oracle = run(relift_proc::command("timeout")
             .args(["-k", "10", "10"])
